@@ -537,6 +537,7 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 | `record-lines-exceeded` | warning | GEN-R-19: 파일 `setup`·`teardown`과 테스트의 줄이 쓰는 기록 줄이 `warn_record_lines`의 상한(호출자가 주는 `hbs_record::MAX_RECORD_LINES`)보다 많다. 아래쪽 어림이다: 동작, 대기, 판정하는 줄, `let`, 자원 줄, `operator`, 창의 판정 줄마다 한 줄, 글을 계획이 가진 `ask`(따옴표 글, `$dut.` 값)는 `ask` 줄과 판정 줄의 두 줄(FX-ASK1 검토의 판정 C3, 글을 실행이 채우는 `ask`는 값이 없으면 판정 줄만 쓰므로 한 줄), 계획이 아는 `repeat`의 횟수와 `for each`의 값 수를 곱한다. 횟수를 실행이 채우는 반복은 한 회차도 세지 않는다. 건너뛴 테스트는 세지 않는다. 계획을 거절하지 않는다 | 테스트 제목 줄의 노드 범위 |
 | `ask-while-watching` | error | 꾸러미 FX-ASK1: `watch`가 무장된 동안의 `ask`. `watch` 줄이 있는 테스트의 본문(step, 반복 안 포함)의 줄, 또는 그 본문에서 부른 그룹이 줄 차례로 처음 가진 사람의 줄이 `ask`인 `call` 줄이다(설계 6.6절: 감시는 setup 뒤부터 teardown 전까지 돈다). 그 줄에는 노드가 없고 그 그룹은 펼치지 않는다. 준비와 정리, `watch`가 없는 테스트, 파일 `setup`·`teardown`의 사람의 줄은 받는다. 그룹이 부르는 그룹은 펼칠 때 그 `call` 줄에서 본다 | 그 줄의 노드 범위 |
 | `operator-while-watching` | error | 같은 규칙의 `operator` | 그 줄의 노드 범위 |
+| `unconverted-line` | unresolved | 꾸러미 CSVD(ADR 0056): CSV 초안의 `unconverted` 줄. 테스트 파일의 모든 그런 줄이다: 실행이 건너뛰거나(`duts`, `needs`) 고르지 않은 테스트, 파일 `setup`·`teardown`의 줄도 든다(`build`가 파일의 나무 전체를 본다). 그 줄에는 노드가 없다. 글은 그 줄의 이유 낱말을 든다(`scenario_csv::unconverted_label`) | 그 줄의 노드 범위 |
 
 **두 크레이트의 같은 철자.** 장소 규칙 가운데 글만 보면 되는 것은 `hbs_script`의 것이다(OD-18 (a), 층 `structure`): `always-needs-window`, `never-needs-window`, `hold-needs-window`, `hold-not-allowed`, `empty-window`, `step-in-step`(글로 겹친 `step`), `window-not-attached`. 이 크레이트의 같은 철자는 층으로 가린다.
 
@@ -1686,6 +1687,37 @@ scenario_csv::convert(document, from, registry)는 Format::Csv 또는 Format::Hb
 - **CSV 표.** `Format::csv_table(hbt: &TextDocument, registry: &Registry) -> Result<CsvTable, Vec<Refusal>>`은 `convert(hbt, Format::Hbt, registry)`와 같은 변환을 행으로 준다(같은 거절, 같은 한도). `CsvTable { rows: Vec<CsvRow> }`, `CsvTable::text()`는 머리와 행마다의 레코드에 LF를 붙인 글이고 `convert`가 주는 바이트와 같다. `CsvRow { line, record, cells, source }`: `line`은 CSV 글의 1부터인 줄(머리가 1), `record`는 줄 끝 없는 레코드, `cells: [String; 6]`은 인용 전의 TC#·Sequence·Command·Params·WindowTime·Description, `source: (usize, usize)`는 1부터인 `.hbt` 줄로 그 행의 슬롯 줄(그 행이 선 `within`, 아니면 그 행의 줄)과 그 행의 줄이다. `Format`의 함수인 까닭: `hbs_workspace::scenario_file`이 `Format`과 `convert`를 넘겨 주므로, `hbs_plan`에 직접 닿지 않는 뷰도 이것에 닿는다. `convert`의 바이트는 FU3-PLAN 앞과 같다. 시험: `tests/scenario_csv`의 `the_csv_table_gives_each_row_its_cells_and_its_source_lines`, `a_line_without_a_csv_form_has_no_mapping_with_its_role_and_member`.
 - **손 값.** `fixtures::csv_action_event_registry()`, `csv_wait_map()`, `csv_map(entries)`, `TEXT_CSV_ACTION_EVENT_HBT`, `TEXT_CSV_ACTION_EVENT_CSV`: `fixtures/s7/csv/`의 동작·사건 짝과 그것을 대응하는 레지스트리(팩 `example`, 타입 `example.pulse@1`, `Wait`·`Send`·`Receive`). 변환기 시험과 원문 뷰의 CSV 표 시험이 같은 값을 쓴다.
 
+### CSV 초안 (꾸러미 CSVD, ADR 0056)
+
+[CSV 형식 계약](scenario-csv.md)의 「대응표 판 2」와 「초안 가져오기」의 Rust 표면이다. 모두 `scenario_csv`의 것이고 파일을 열지 않는다. 화면(꾸러미 CSVD-G)과 명령줄(`hbs convert`, [hbs_cli.md](hbs_cli.md) 23절)이 이 표면을 쓴다.
+
+```rust
+pub struct Draft { pub text: String, pub converted: usize, pub unconverted: Vec<(UnconvertedReason, usize)> }
+impl Draft { pub fn unconverted_lines(&self) -> usize; }
+pub fn draft(csv: &TextDocument, registry: &Registry) -> Result<Draft, Vec<Refusal>>;
+pub struct Reconverted { pub patches: Vec<Patch>, pub rows: usize, pub uses: usize, pub holds: usize }
+pub enum ReconvertRefusal { NotUnconverted, Hold, Refused(Vec<Refusal>) }
+pub fn reconvert(document: &TextDocument, line: LineId, registry: &Registry) -> Result<Reconverted, ReconvertRefusal>;
+pub fn unconverted_lines(script: &Script) -> Vec<(LineId, UnconvertedReason)>;
+pub fn unconverted_line(reason: UnconvertedReason, original: &str) -> String;
+pub fn unconverted_reason(reason: &Reason) -> Option<UnconvertedReason>;
+pub fn unconverted_label(reason: UnconvertedReason, language: Language) -> &'static str;
+pub fn draft_label(count: usize, language: Language) -> String;
+```
+
+- **`draft`.** CSV의 초안이다. `text`는 LF로 끝나는 줄들이고, `converted`는 `.hbt` 줄이 된 CSV 행의 수, `unconverted`는 자리가 있는 이유마다의 수를 `UnconvertedReason::ALL`의 차례로 준다(`hold`는 해제 명령마다 하나). `unconverted_lines()`는 그 합이다. 거절은 초안이 없는 CSV의 것이고 엄격한 변환과 같은 `Refusal`이다: 입력의 한도, 대응표 선언 오류(`admit`), 읽히지 않는 행(`cells::read`의 `Syntax`와 `Params`), 슬롯의 대기 넘침(`Limit`), 출력의 한도. 엄격한 변환이 성공하는 CSV의 `text`는 `convert`의 바이트다.
+- **슬롯.** `forward`의 한 함수(`operations`, `shape`)가 엄격한 변환과 초안이 함께 쓰는 슬롯이다. 엄격한 변환의 거절과 그 차례는 꾸러미 CSVD 앞과 같다. 보유(`state::Holdings`)는 엄격한 변환에서는 행마다, 초안에서는 바뀐 슬롯의 행만 센다(`state::Effect`).
+- **`unconverted_reason`.** 거부 이유를 자리의 낱말로 바꾼다: `Unresolved`→`Unresolved`, `Params`→`Param`, `Conflict`→`Conflict`, `Structure`→`Structure`, `Timing`→`Timing`, `Declaration`→`Declaration`. `Syntax`, `Limit`, `Unmapped`은 `None`이다(초안이 없다). `Slot`과 `Hold`는 거부 이유가 아니라 초안이 정한다.
+- **`unconverted_label`.** 이유의 화면 낱말이다. 거부 이유가 있는 낱말은 `Reason::label`과 같고, 둘은 따로다: `Slot`은 `Another row of the slot` / `슬롯의 다른 행`, `Hold`는 `Holding not released` / `놓지 않은 보유`(`ux.md` 3절). 그 둘과 문서의 낱말은 고정 어휘다(수정 회차 1, 판정 J114): `StatusWord::AnotherRowOfTheSlot`, `StatusWord::HoldingNotReleased`, 줄의 이름 `StatusWord::UnconvertedLine`(`변환 안 된 줄` / `Unconverted line`, `unconverted-line`의 글이 든다), 문서의 낱말 `StatusWord::DraftUnconvertedLines`(`초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)`). `draft_label(count: usize, language: Language) -> String`이 그 낱말에 수를 넣는다(탭 표시, `hbs convert --draft`의 요약 줄 머리).
+- **`unconverted_line`.** 들여쓰기 없는 자리 줄 `unconverted <낱말> '<원문>'`(`'`는 `''`)이다.
+- **`unconverted_lines`.** 문서의 `unconverted` 줄을 줄 차례로 준다. 탭 표시의 수(`초안(변환 안 된 줄 <n>)`)와 문제로 가는 길이 이것이다.
+- **`reconvert`.** 자리 줄 `line`을 지금 대응표로 다시 본다(같은 부모 아래, 원문의 TC#와 Sequence가 같은 자리를 함께). 풀리면 `Reconverted`: `patches`는 그 스냅샷의 패치이고 문서 차례이며 겹치지 않는다(첫 자리 줄의 내용 자리에 슬롯의 줄, 다른 자리 줄은 줄째 지움, 선언되지 않은 역할의 `uses` 줄, 테스트가 놓지 않게 된 보유의 `hold` 줄). `rows`는 바뀐 행, `uses`와 `holds`는 더한 줄의 수다. `NotUnconverted`: 그 줄이 자리 줄이 아니거나 이 스냅샷의 줄이 아니다. `Hold`: `hold` 줄이다. `Refused`: 슬롯이 아직 바뀌지 않는다. 거절마다 그 행의 줄(`.hbt`의 줄 번호)과 원문(CSV 행)을 지니고, 문서는 그대로다. 결과를 적용한 문서는 같은 CSV를 그 대응표로 처음부터 초안으로 만든 것과 같다(시험이 본다).
+- **거꾸로.** `.hbt`를 CSV로 바꿀 때 `unconverted` 줄은 `Structure`이고 세부가 그 줄이 원인이라고 말한다(`reverse::cause::unconverted`).
+- **판 2의 두 방향.** `values::from_key`(낱말, 단위), `values::constant`, `values::key_cell`(거꾸로의 칸, 말할 수 없으면 `None`→`Unmapped`), `values::same_value`(상수의 값 비교: 양은 `Quantity::compare`로 같은 양), `reverse::constants_fit`(상수가 항목을 고른다), 범위의 `Expected::Range`, `call` 줄의 `call_row`(대응표가 그 이름의 `call` 항목을 지닐 때만, `mapped_call`). 앞으로: `call` 항목의 명령이 레지스트리에 없으면 `Unresolved`(세부 `이름@major`), 다른 major이거나 둘 이상이면 `Conflict`, 역할을 받는 명령이면 `Declaration`. 거꾸로: 명령이 없으면 `Unresolved`, 둘 이상이면 `Conflict`, 그 id의 항목이 없으면 `Unmapped`. 어느 대응표도 그 이름을 잇지 않는 `call` 줄은 꾸러미 CSVD 앞처럼 `Structure`(CSV 꼴이 없는 줄)다.
+- **진단.** `unconverted-line`(4.12절)은 `build`의 `unconverted_lines`가 테스트 파일의 나무 전체에서 낸다. 결합(`bind`)은 그 줄에 노드를 주지 않는다.
+- **시험.** `tests/csv_draft`: `a_file_the_strict_conversion_converts_is_its_own_draft`와 `the_draft_of_a_file_that_converts_is_the_strict_conversion`(수용 1, 둘째는 속성: 엄격한 변환이 되면 같은 바이트, 아니면 자리가 있고 모든 행이 바뀌었거나 자리다), `each_reason_has_its_hand_draft`, `a_csv_that_does_not_read_has_no_draft`, `the_reasons_have_their_words`, `the_original_of_an_unconverted_line_is_its_row`(수용 2, 속성), `a_plan_with_an_unconverted_line_does_not_run`(수용 3), `a_slot_reason_leaves_every_row_of_the_slot`(수용 4), `converting_again_changes_only_the_lines_of_its_slot`, `converting_again_adds_the_hold_and_uses_lines_it_needs`, `converting_again_is_local`(수용 5, 속성), `an_unconverted_line_has_no_csv_form`, `every_rule_of_version_2_converts_both_ways`(수용 6), `what_version_2_cannot_say_is_refused_with_its_cause`. 엄격한 변환의 시험(`tests/scenario_csv`)은 그대로 통과한다.
+- **손 값.** `fixtures/s7/csv/draft/`(판 2 대응표 `bench-map.toml`, 이유마다의 짝 `strict`, `unresolved`, `param`, `conflict`, `structure`, `timing`, `declaration`, `slot`, `hold`, 판 2 규칙마다의 짝 `v2-words`, `v2-unit`, `v2-const`, `v2-range`, `v2-call`)와 그 레지스트리 `hbs_catalog::fixtures::registry_csv_draft()`, `registry_csv_draft_with(extra)`([hbs_catalog.md](hbs_catalog.md) 「테스트 문서의 CSV 형식」). `fixtures::csv_key(key, hbt)`는 단위와 낱말이 없는 키 하나의 짝 `(String, CsvTarget)`이다.
+
 ### 계획의 낱말 (꾸러미 FU3-PLAN)
 
 `hbs_plan::words`는 화면이 그리는 계획의 낱말을 줄을 바꿀 덩이째 준다(J67: 덩이는 계획이 구조로 준다). 단계 보기와 다이어그램은 이 덩이를 그대로 그리고 글을 쉼표나 단위 낱말로 다시 나누지 않는다. 계획 구간의 글을 짓는 곳은 이 모듈 하나다(꾸러미 FU3-KIT K1): 실행 보기와 조립도 위치 낱말과 시계 이름을 여기서 받는다. `hbs_plan`에 닿지 않는 크레이트(실행 보기)는 `hbs_workspace::plan_words`(이 모듈을 다시 내보낸 것)로 닿는다.
@@ -1700,3 +1732,30 @@ scenario_csv::convert(document, from, registry)는 Format::Csv 또는 Format::Hb
 - `window(WindowAnchor, delay, end, full, Language) -> Words`: 창의 글(설계 6.5절, `ux.md` 3절 「계획 구간의 기준」). 동작 아래 창은 끝과 지연을 응답에서 재고 지령부터 응답까지가 계획이 모르는 구간임을 말한다: `계획 · 상대 · 기준 동작 지령 · 응답 뒤 3 s까지 · 지령부터 응답까지, 모름(장비 동작)`, 지연이 있으면 `… · 응답 뒤 200 ms부터 1 s까지 · …` / `Plan · Relative · Anchor Action command · Until 3 s after the response · Command to response, Unknown (device action)`, `From 200 ms to 1 s after the response`. call 아래와 블록 자리의 창은 `계획 · 상대 · 기준 call 끝 · 길이 1 s · 시작 200 ms`다. `full`이면 끝에 ` · full`.
 - `command_to_response(Language)`(`지령부터 응답까지, 모름(장비 동작)` / `Command to response, Unknown (device action)`)와 `hatched(Language)`(`빗금: …`): 빗금의 글. 상수 `RELATIVE`, `COMMAND_TO_RESPONSE`, `HATCHED`가 그 말이다.
 - 한 곳(꾸러미 FU3-KIT K1): `hbs_workspace`의 `plan_length_text_in`, `plan_interval_text_in`, `PlanAnchor`, `PLAN_POSITION`, `PLAN_CLOCK`을 지웠다. 그 둘을 견주던 지킴 시험(단계 보기의 `the_plan_s_words_are_the_workspace_s_words`)도 거뒀다. 실행 보기(계획 재생의 머리 `계획 재생 · 계획`과 `계획 시간 · 상대 시계`), 조립(원문 보기의 `계획 · n줄`), 단계 보기, 다이어그램이 이 모듈의 `POSITION`, `RELATIVE`, `anchored`, `interval`, `window`를 쓴다. 시험: `src/words.rs`의 `the_head_of_a_plan_interval_is_its_position_clock_and_anchor`(두 언어), `a_person_line_s_interval_is_the_unknown_of_the_person_s_answer`(`hbs_workspace`의 `tests/derived/fx_ask2.rs`에서 옮김).
+
+## P2-C · 실행 묶음의 계획 (계약 변경 P2-C, ADR 0058)
+
+[ADR 0058](../adr/0058-run-suites.md)의 계획 몫이다. 묶음 파일의 복호는 `hbs_bench.md` 34절, 엔진의 정책은 `hbs_engine.md`의 「실행 묶음」이다. 구현은 꾸러미 SUITE-N1이다.
+
+- **입력.** 복호한 묶음, 해석한 범위 파일(있으면), 항목의 파일을 항목 차례로, 레지스트리, 실행 프로필 하나. 프로필 축(`duts`나 여러 `--dut`)은 프로필마다 따로 계획한다(지금의 규칙).
+- **범위 노드.** 묶음 범위는 계획의 맨 바깥 범위 노드다. 범위 파일의 파일 범위 `setup`은 그 노드의 준비, `teardown`은 정리다. 그 줄의 단계 참조는 범위 파일의 입력 다이제스트와 줄, 경로 `["suite","setup"]`·`["suite","teardown"]`(그 아래 `call:<줄>`, `iter:<i>`)다(`hbs_schema`의 경로 마디 `suite`, SUITE-N1). 항목 파일의 노드와 단계 참조는 묶음 밖에서 계획한 같은 파일의 것과 같다: 경로가 `file`로 시작한다.
+- **차례.** 묶음 준비, 그다음 항목마다(항목 차례) 그 파일의 계획(파일 준비, 고른 테스트, 파일 정리), 그다음 묶음 정리. 항목의 `tags`와 `tests`는 그 파일에만 거는 선택이고 뜻은 `Selection`(계약 25) 그대로다. 묶음 실행의 `Selection` 전체는 비어 있다.
+- **범위 파일의 규칙.** 범위 파일이 지닐 수 있는 것은 `uses`, `import`, 그룹, 파일 범위의 `setup`/`teardown`이다. `test`가 있으면 그 줄마다 `suite-scope-test`다(error, structure, 범위는 그 줄의 머리 키워드 `test`). 범위 파일의 `uses`와 그 준비·정리의 줄은 늘 적용되는 줄이다: 그 역할은 실행 프로필에 있어야 하고(4.10절의 역할 규칙), 결합의 모든 검사(한계, 단위, 자원, 안전 순서의 경고)를 받는다.
+- **이름.** 범위 파일의 `let`과 그룹은 그 파일 안에서만 보인다. 항목 파일의 `$이름`이 범위 파일의 `let`을 가리키지 않는다(가리키면 지금처럼 `ref-unknown`). 범위의 보유는 묶음 정리까지 유지된다(16.10절의 범위 규칙을 바깥 노드에 그대로).
+- **빈 항목.** 항목의 선택이 그 파일의 어느 테스트도 고르지 않으면 경고 `suite-entry-empty`다(warning, binding, 범위는 묶음 파일의 그 항목의 `file` 값). 그 항목의 파일 준비와 정리는 돌지 않는다(고른 테스트가 없는 파일과 같다).
+- **입력과 다이제스트.** 계획이 읽은 입력은 `hbs_files.md` 41.2·41.3절의 차례다. 계획은 다이제스트를 계산하지 않는다(지금처럼 IO 계층이 준다).
+- **진단 종류.** `PlanKind`에 `SuiteScopeTest`(`suite-scope-test`)와 `SuiteEntryEmpty`(`suite-entry-empty`)를 더한다. `PlanKind::ALL`의 선언 하나에 든다(꾸러미 BB3-FIX-PROP의 속성 시험이 그것으로 모든 종류를 안다).
+- **손 기준.** `fixtures/s11/suites/refused/scope_test.suite.toml`과 `scope_test.hbt`, `scope_test.diag`(`suite-scope-test`의 위치와 범위). 받는 묶음은 `fixtures/s11/suites/project/suites/`이고 그 기대 기록이 `nightly.run.jsonl`이다.
+
+## P2-C · 따르는 차원과 계산 출처 (계약 변경 P2-C, ADR 0059)
+
+[ADR 0059](../adr/0059-calc-code-commands.md)의 결합 몫이다. 선언의 모델은 `hbs_catalog.md`의 「넓힌 코드 명령」, 실행은 `hbs_engine.md`의 「계산 코드 명령」이다. 구현은 꾸러미 CALC-N1이다.
+
+- **`quantity` 인자.** 양인 값(리터럴, 양의 `$이름`, 양의 `$dut.` 값)을 받는다. 양이 아닌 값은 `value-type`이다. 그 호출에서 그 인자의 차원은 받은 값의 차원이다.
+- **`like:<a>` 인자.** 받은 값의 차원이 그 호출에서 `<a>`가 받은 값의 차원과 같아야 한다. 다르면 그 인자의 값에 `dimension-mismatch`다. `<a>`의 값이 지적을 받았으면 따르는 인자는 보지 않는다(지적을 받은 값에 기대는 확인은 하지 않는다).
+- **출력의 타입.** `like = "<a>"`의 출력은 `<a>`가 받은 값의 차원의 양이다. `like_unit = "<u>"`의 출력은 `<u>`가 받은 단위의 차원의 양이고, `<u>`의 값은 계획 때 아는 단위여야 한다(리터럴 단위나 단위인 `$dut.` 값). 실행 때의 `$이름`이면 `value-type`이다. `type`의 출력은 그 타입이다. 그래서 `let dv = call calc.abs_diff a=$v b=11900mV` 뒤의 `expect $dv <= 200 mV`는 전압끼리의 비교로 검사된다.
+- **허용 오차 없는 `==`.** 출력이 `int`, `bool`, `text`, 열거인 코드 명령은 `==`를 허용 오차 없이 쓴다(`eq-needs-tolerance`는 양에만). `expect call calc.bits value=$reg mask=0xF0 shift=4 == 3`은 지적이 없다.
+- **창.** 창 안의 `call`은 지금처럼 `source-not-sampled`다. 계산은 창 밖의 줄이다.
+- **시뮬레이션.** `calc`의 명령은 `host_only`이므로 시뮬레이션의 사전 점검이 허락을 세운다(6.2.1절, D-8): 제품 자리의 `calc`가 이 PC에서 허락된 상태여야 한다. 허락하지 못하면 지금처럼 `code-host-unavailable`이다.
+- **진단.** 이 절은 새 종류를 더하지 않는다(`dimension-mismatch`, `value-type`, 그리고 선언의 진단 `like-unknown`, `computed-mixed`, `computed-reaches-device`는 레지스트리의 것).
+- **손 기준.** `fixtures/s11/calc/calc.hbt`(지적 없이 묶이고 돈다). 따르는 차원의 거부 사례는 CALC-N1이 결합 시험에 쓴다(`a=1V b=1A`의 `dimension-mismatch`, `like_unit`의 실행 때 단위).

@@ -20,6 +20,7 @@
 // the pinned handle of Windows.
 #[cfg(all(windows, feature = "fixtures"))]
 mod archive;
+mod bench_layers;
 #[cfg(feature = "fixtures")]
 mod chains;
 mod data_files;

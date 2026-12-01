@@ -166,6 +166,16 @@ fn connect_refusal_silence_exit_and_control_eof_never_install_a_plan_or_arm() {
     }
 }
 
+/// The second engine's connect to a device the first holds is refused with the first's session,
+/// and the first keeps its lock and its device until it closes the bench itself.
+///
+/// While the case starts the second engine and waits for its answers, the first holds an open
+/// bench: its lease (3 s, the product's) goes on, so it gets its heartbeat beside the second's
+/// (`Client::read_beside`, package LOAD). Before, it got none until the case turned back to it;
+/// on a loaded machine the second's start and answers took longer than 3 s, the first lost its
+/// control, made the bench safe and released the lock, and the second then opened the device (its
+/// connect failed on the peer, which takes one connection) or the first's stdout ended before its
+/// close. The second ends after the first closed the bench: from then on the first holds nothing.
 #[test]
 fn a_competing_connect_preserves_the_first_owners_lock_and_device() {
     if support::supervised(
@@ -182,16 +192,16 @@ fn a_competing_connect_preserves_the_first_owners_lock_and_device() {
     let open: c::BenchObservation = first.ok(c::Method::Connect, &files);
     let locks = store.device_locks().unwrap();
     assert_eq!(locks.len(), 1);
-    let mut second = Client::open(&case.folder);
+    let mut second = Client::open_beside(&case.folder, &mut [&mut first]);
     let why = second
-        .refused(c::Method::Connect, &files)
+        .refused_beside(c::Method::Connect, &files, &mut [&mut first])
         .data
         .detail
         .unwrap();
     assert!(why.contains(&locks[0].owner.session), "{why}");
     assert_eq!(store.device_locks().unwrap(), locks);
-    let _: c::ShutdownAccepted = second.ok(c::Method::Shutdown, &c::Shutdown {});
-    assert_eq!(second.child.finish().exit_code, Some(0));
+    let _: c::ShutdownAccepted =
+        second.ok_beside(c::Method::Shutdown, &c::Shutdown {}, &mut [&mut first]);
     let closed: c::BenchObservation = first.ok(
         c::Method::CloseBench,
         &c::BenchConnection {
@@ -199,6 +209,7 @@ fn a_competing_connect_preserves_the_first_owners_lock_and_device() {
         },
     );
     assert!(closed.closed);
+    assert_eq!(second.child.finish().exit_code, Some(0));
     let _: c::ShutdownAccepted = first.ok(c::Method::Shutdown, &c::Shutdown {});
     assert_eq!(first.child.finish().exit_code, Some(0));
     peer.finish();

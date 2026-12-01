@@ -1,0 +1,86 @@
+//! The new labels and values of record version 5 (contract change P2-C, ADR 0057-0059;
+//! `hbs_record.md`, "기록 판 5"): the layer of a bench value, the header's suite, the line of a
+//! suite's stop, and an entry of a computed value's inputs.
+//!
+//! The types are real; the layer of a value is `hbs_schema::BenchLayer` and the stop words are
+//! `hbs_schema::StopOn` (one spelling table each, shared with the bench model). The members and
+//! variants that hold them in the existing types (`Header::suite`, `DeviceIdentity::layer`, `EventBody::SuiteStop`, the new
+//! spellings of `InputKind`, `ScopeKind`, `Flow` and `NotRunReason`, the computed inputs of the
+//! `command_value`, `let` and verdict lines) come with the implementation packages LB-N,
+//! SUITE-N1 and CALC-N1: adding them now would break the struct expressions and exhaustive
+//! matches of crates outside this contract package, and stand without their fold rules. The
+//! version this crate writes stays [`RECORD_VERSION`](crate::RECORD_VERSION) until the first of
+//! those packages raises it to 5.
+
+use hbs_schema::{BenchLayer, ClockName, Digest, Name, Nanos, Origin, StepRef, StopOn, Verdict};
+
+/// The layers of one device's values (header `bench.devices[].layer`): the layer of each key
+/// that has a value, in the order `address`, `unit`, `expect`, `settings`. `None`: neither
+/// layer writes that key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeviceLayers {
+    pub address: Option<BenchLayer>,
+    pub unit: Option<BenchLayer>,
+    pub expect: Option<BenchLayer>,
+    pub settings: Option<BenchLayer>,
+}
+
+/// The header member `suite` of a suite run: the suite's name, the digest of the suite file
+/// (the same as its `suite` input) and its stop policy (an empty list is written `[]`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuiteHeader {
+    pub name: Name,
+    pub input: Digest,
+    pub stop_on: Vec<StopOn>,
+}
+
+/// The line `suite_stop`: a test whose verdict the stop policy names has ended, right after
+/// its `leave`. `verdict` is that test's verdict (`fail`, `inconclusive` or `error`); `at` and
+/// `clock` are the engine's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuiteStopEvent {
+    pub step: StepRef,
+    pub verdict: Verdict,
+    pub at: Nanos,
+    pub clock: ClockName,
+}
+
+/// One entry of a computed value's inputs (`from` of a `command_value` line, `computed_from` of
+/// a `let` or verdict line): an argument and an origin its value rests on. An argument whose
+/// value is itself computed is listed with the origins that value rests on, so `origin` is
+/// never the computed origin itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputedInput {
+    pub arg: Name,
+    pub origin: Origin,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device with no layered key has no layer, and a header member is a value of the
+    /// contract's parts (`hbs_record.md`, record version 5). Catches a default that invents a
+    /// layer for a key neither layer writes.
+    #[test]
+    fn the_spellings_of_version_5_are_the_contracts() {
+        let nothing = DeviceLayers::default();
+        assert_eq!(
+            [
+                nothing.address,
+                nothing.unit,
+                nothing.expect,
+                nothing.settings
+            ],
+            [None; 4]
+        );
+        let local = DeviceLayers {
+            address: Some(BenchLayer::Local),
+            ..DeviceLayers::default()
+        };
+        assert_eq!(local.address.map(|layer| layer.as_str()), Some("local"));
+        assert_eq!(local.expect, None);
+        let stop: Vec<&str> = StopOn::ALL.iter().map(StopOn::as_str).collect();
+        assert_eq!(stop, ["fail", "inconclusive", "error"]);
+    }
+}

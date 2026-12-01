@@ -39,6 +39,8 @@ mod cases;
 #[cfg(feature = "fixtures")]
 mod commands;
 #[cfg(feature = "fixtures")]
+mod csv_map;
+#[cfg(feature = "fixtures")]
 mod decode;
 #[cfg(feature = "fixtures")]
 mod demo_pack;

@@ -1,0 +1,11 @@
+hbs-bench-layers 1
+psu1|driver|shared|rigol.dp800
+psu1|address|local|tcp:192.0.2.10:5555
+psu1|expect|local|model=DP832,serial=EXAMPLE0101
+relay1|driver|shared|acme.relay8
+relay1|address|local|serial:usb=FFFF:0001:EXAMPLE0001
+relay1|settings|local|baud=19200,dtr=false,rts=false
+t32|driver|shared|lauterbach.trace32
+t32|address|shared|tcp:localhost:20000
+con1|driver|shared|std.console
+con1|address|none|

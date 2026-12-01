@@ -1,0 +1,4 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,On,,0,
+1,1,Mystery,,0,
+1,2,Off,,0,

@@ -1,7 +1,7 @@
 # tools: gate, build tokens, policy
 
 Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `ops\env.cmd`,
-`ops\setup.cmd` and `ops\build-app.cmd` (section "cmd.exe entries"). PowerShell scripts are ASCII only (5.1
+`ops\setup.cmd`, `ops\build-app.cmd` and `ops\package-app.cmd` (section "cmd.exe entries"). PowerShell scripts are ASCII only (5.1
 reads a UTF-8 file without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both.
 Run `.\ops\env.ps1` (or `ops\env.cmd` in cmd.exe) once per shell, inside the tree (your worktree, a
 clone, or a source bundle without `.git`), before any command below.
@@ -18,12 +18,13 @@ The gate and the self-tests need git; they keep their slots and two jobs in any 
 | File | What it is |
 |---|---|
 | `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
-| `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the third-party list and its writer, the vendored sources and their script, the hook and `ops\worktree.ps1` |
+| `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the portable ZIP scripts, the third-party list and its writer, the vendored sources and their script, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the rules of the tree: the build-token rules in the multi-worktree arrangement, cargo as given anywhere else (use it for every ad-hoc cargo command) |
 | `third-party.ps1` | Write the folder `third-party\` anew from `Cargo.lock` and the package sources in `vendor\`, offline: the external packages the product executables link and their license texts (section "Third-party licenses") |
 | `vendor.ps1` | Write the folder `vendor\` and `.cargo\config.toml` anew from `Cargo.lock` and cargo's own copy of the package sources, offline: the sources every build reads, so a clone builds without network (section "Vendored sources") |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
-| `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the licenses and notices of what the executables carry (section "App folder") |
+| `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release (or, with the argument `dev`, in cargo's dev profile) through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the debugger drivers in their pack templates and the licenses and notices of what the executables carry (section "App folder") |
+| `..\ops\package-app.ps1`, `..\ops\package-app.cmd` | Lay out the app folder of a release build, pack it into `target\dist\hbstudio-<version>.zip` with its SHA-256, and check the ZIP unpacked (section "Portable ZIP") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
 | `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5); with `HBS_CARGO_EXE` defined also the token helper of `cargo.cmd` (class `CargoCmd`) |
 | `lib\RustScan.cs` | Rust tokenizer, path checker, module-source checker and test-code finder, loaded by `Add-Type` (C# 5) |
@@ -59,8 +60,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 .\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_text --all-features -- --nocapture
 
-# The app folder target\app\ (release build of the product executables; section "App folder")
+# The app folder target\app\ (release build of the product executables; section "App folder"),
+# a dev build of it for quick checks, and the portable ZIP of a release build (section "Portable ZIP")
 .\ops\build-app.ps1
+.\ops\build-app.ps1 dev
+.\ops\package-app.ps1
 
 # The vendored package sources and the cargo configuration, after Cargo.lock changed (section
 # "Vendored sources"); then the license texts of the linked packages (section "Third-party licenses")
@@ -75,6 +79,8 @@ ops\env.cmd
 tools\cargo.cmd test -p hbs_text --all-features
 tools\cargo.cmd clippy -p hbs_text --all-targets --all-features -- -D warnings
 ops\build-app.cmd
+ops\build-app.cmd dev
+ops\package-app.cmd
 ```
 
 Run tests and `clippy --all-targets` with `--all-features`, as the gate's `clippy` and `tests` stages
@@ -363,7 +369,10 @@ gate; the gate prints how many crates it checked.
   server, design rule 8) never reaches the engine (`hbs_engine`, `hbs_engine_client`, `hbs_link`,
   `hbs_cli`), the device side (`hbs_transport`, `hbs_adapter`, `hbs_machine_store`, the drivers), the
   stores (`hbs_files`, `hbs_run_store`), `hbs_agent`, `hbs_knowledge_mcp`, model or UI crates;
-  `hbs_testkit` never reaches `hbs_wire`.
+  `hbs_cmd_calc` (the calc command program, design rule 9, ADR 0059) never reaches the engine
+  (`hbs_engine`, `hbs_engine_client`, `hbs_link`, `hbs_cli`), the simulator (`hbs_sim`, `hbs_simhost`),
+  the device side (`hbs_transport`, `hbs_machine_store`, the drivers), the stores (`hbs_files`,
+  `hbs_run_store`), model or UI crates; `hbs_testkit` never reaches `hbs_wire`.
 - `integrationTests`: at most one integration test target per crate (design chapter 12 artifact policy);
   `exempt` lists none (`hbs_rpc`, the last pre-pivot exception, has one target `tests\hbs_rpc.rs`
   since FU-TOOL).
@@ -461,6 +470,12 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   `std::net`. The crate's only way to the app is the conversation's named pipe; the general spawn, ffi
   and device rules apply too (so `windows::Win32::Networking` and extern blocks stay refused). File
   writes are not listed: the app's end of the channel writes nothing, and the review sees the server.
+- **regex-only-in-calc** (every crate except `hbs_cmd_calc`, tests included; design rule 9, ADR 0059,
+  `dependencies.md` regex row): no path of a regular expression crate (`regex`, `regex_lite`,
+  `regex_automata`, `regex_syntax`, `fancy_regex`, `pcre2`, `onig`). The language's `matches` (a
+  wildcard anchored at both ends) and the descriptor templates keep their own grammars. The dependency
+  itself comes with package CALC-N2 (the manifests are protected); the rule holds whatever manifest
+  names a regex crate.
 - **machine-store-app** (`hbs_workspace`, tests included; G plan OD-41 (a), first step): no path of
   `hbs_machine_store`. The one-segment path matches every path of the crate by prefix, as in
   `knowledge`. The edge `hbs_workspace` → `hbs_machine_store` reaches the store's whole surface
@@ -726,6 +741,14 @@ In the arrangement:
   process still reads it (delete pending), counts as free or busy for that round and never stops the
   wait with an error. A slot file without a readable owner record counts as busy while it is younger
   than 30 seconds (a holder may still be writing it) and stale after that.
+- The `.ps1` side sorts a failed open of a slot file by the exception's type in one catch clause, and
+  no try in `lib\tokens.ps1` has more than two catch clauses. Windows PowerShell 5.1 interprets a
+  function for its first 32 calls and then runs a compiled form, built on another thread; that form
+  runs an earlier clause of a try with three or more catch clauses for a match on the third or a later
+  one. Until TOK the slot read had a clause per type, so once a process had looked at slots more than
+  32 times (a wait looks at both every 2 s) a delete-pending slot counted as free (the create that
+  followed failed, so the slot still counted as taken) and a locked one as being released; the
+  self-test case `tokens-vanishing-slot-file-is-busy` failed in runs that had waited for a real slot.
 - Waits up to 60 minutes, printing the holders when it starts waiting and every minute; then fails with
   the holders listed.
 - Refuses before taking a slot when the drive that holds the worktree has less than **30 GB** free, and
@@ -764,7 +787,8 @@ building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, th
 | `ops\setup.cmd` | Checks every prerequisite where the build looks for it and prints one line each (`ok`, `missing`, `unchecked`, `info`) with what to do; changes nothing. `ops\setup.cmd apply` first sets what the repository can set itself, then checks again. Exit 0 when everything is in place (the `info` lines do not count), 1 otherwise, 2 for a wrong argument (an empty one, `""`, is one, also after `apply`) |
 | `ops\env.cmd` | The checks of `ops\env.ps1` in the same order and with the same OK line; on success the calling session keeps the cargo bin folder first on PATH, `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`. A failed check prints `[env.cmd] REFUSED: <reason>`, exits 1 and leaves the session as it was |
 | `tools\cargo.cmd` | The rules of `cargo.ps1` for the tree (section "Build tokens"): in the multi-worktree arrangement on the same slots, elsewhere cargo as given; `[cargo.cmd] REFUSED: <reason>` and exit 2 when it refuses, otherwise cargo's exit code |
-| `ops\build-app.cmd` | What `ops\build-app.ps1` does (section "App folder"), through `ops\env.cmd` and `tools\cargo.cmd`, with the same layout and the same last lines and exit codes; the calling session keeps its folder and its environment |
+| `ops\build-app.cmd` | What `ops\build-app.ps1` does (section "App folder"), through `ops\env.cmd` and `tools\cargo.cmd`, with the same argument, the same layout and the same last lines and exit codes; the calling session keeps its folder and its environment |
+| `ops\package-app.cmd` | What `ops\package-app.ps1` does (section "Portable ZIP"), through `ops\build-app.cmd` and the programs of `%SystemRoot%\System32` (`tar.exe`, `certutil.exe`, `fc.exe`), with the same files and the same last lines and exit codes; the calling session keeps its folder and its environment |
 
 - **`cargo.cmd` and its helper.** cmd.exe has no job object and no file held open with delete-on-close, so
   the slot rules run in a helper: `lib\TokenNative.cs` compiled with `HBS_CARGO_EXE` by the C# compiler of
@@ -833,15 +857,20 @@ There is no installer. These two scripts (one per shell, the same steps) build t
 in release and lay out the app folder `target\app\` of the tree they lie in, the way the programs find
 one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person starts
 `target\app\hbstudio.exe`. People run them; the self-tests run them only in a fixture, with stand-ins.
+They take no argument (a release build) or the one argument `dev`, in lower case (a dev build: cargo's
+dev profile and `target\debug\` in place of `target\release\` below, for quick checks; IMP-013,
+package ONB-2).
 
 1. In the tree's root folder (whatever the current folder is), the checks of `ops\env.ps1` or
    `ops\env.cmd`. A failed check stops the script before anything is built.
-2. `tools\cargo.ps1` or `tools\cargo.cmd` `build --release --locked`, with `-p <package>` and
-   `--bin <bin>` for each executable: the rules of section "Build tokens" for the tree (in the
-   multi-worktree arrangement one slot, two jobs, the 30 GB disk check; anywhere else, a source bundle
-   without `.git` among them, cargo as given). No `-j`, `+toolchain` or `CARGO_TARGET_DIR` of their own.
-3. Each executable must be in `target\release\`, and each copied folder, each notice and the folder
-   `third-party\` in the tree.
+2. `tools\cargo.ps1` or `tools\cargo.cmd` `build --release --locked` (dev: `build --locked`), with
+   `-p <package>` and `--bin <bin>` for each executable and each debugger driver: the rules of section
+   "Build tokens" for the tree (in the multi-worktree arrangement one slot, two jobs, the 30 GB disk
+   check; anywhere else, a source bundle without `.git` among them, cargo as given). No `-j`,
+   `+toolchain` or `CARGO_TARGET_DIR` of their own.
+3. Each executable and each debugger driver must be in `target\release\` (dev: `target\debug\`), and
+   each copied folder, each notice, the folder `third-party\` and the `pack.toml` of each debugger pack
+   template in the tree.
 4. Only then `target\app\` is removed (that folder only: a junction or symbolic link in it is removed as
    a link and not followed, by `Remove-Tree` in the `.ps1` and `rd /s` in the `.cmd`;
    `[IO.Directory]::Delete` with recursion fails on a junction inside the folder) and laid out anew:
@@ -855,7 +884,8 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
 | `hbs_knowledge_mcp.exe` | bin of `hbs_knowledge_mcp` | beside `hbs.exe`: `AppInputs::conversation_places` (`hbstudio` `src/inputs.rs`) |
 | `hbs_control_mcp.exe` | bin of `hbs_control_mcp` | the same |
 | `packs\` | a copy of the tree's `packs\` | `hbs_files::PRODUCT_PACKS` beside the app and beside `hbs.exe`; `hbs-driver-std.exe` reads `packs\<id>` for the ids of `hbs_files::PRODUCT_PACK_TABLE` |
-| `templates\` | a copy of the tree's `templates\` | `Install::templates` forms that path; no product code reads it, the manual names it as the place of the driver template packs |
+| `templates\` | a copy of the tree's `templates\`, and in the folder of each debugger pack template the debugger driver its `pack.toml` lists and runs: `rsp_debugger\hbs-driver-gdb.exe` (bin of `hbs_driver_gdb`), `t32_debugger\hbs-driver-t32.exe` (bin of `hbs_driver_t32`) | `Install::templates` forms that path; no product code reads it, the manual names it as the place of the driver template packs; a debugger driver runs only as a file of the pack in whose folder it runs |
+| `DEV-BUILD.txt` | a dev build only: three ASCII lines with CRLF, the first `dev build: this app folder was laid out from the dev profile of cargo, target\debug\` | no program reads it; it says which build the folder holds and that it is not for distribution |
 | `notices\` | the files the policy entry `appFolder.notices` names, each copied to its path in the tree, and a copy of the tree's `third-party\` (`appFolder.notices.thirdParty`) | no program reads it; it is for the people who get the folder (`docs\architecture\dependencies.md` section 5: the notices go with the installation) |
 
 - What `notices\` holds today (`tools\policy\layers.json`, `appFolder.notices`):
@@ -875,19 +905,32 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
   Each file keeps its path, so the links of a `NOTICE.md` name its license files there too, and
   those of `third-party\README.md` its texts. The license texts are files of the repository or of
   the package sources byte for byte; nothing is written anew.
-- Not laid out: `hbs-sim-faults.exe`, `hbs-adapter-rig.exe` and `hbs-peer.exe` (tests only), and the
-  debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe`, which start only as a file listed by
-  the debugger pack in whose folder they run (`hbs_files::executable_pack::Files::native_driver`), so a
-  copy beside `hbs.exe` would never run.
+- Not laid out: `hbs-sim-faults.exe`, `hbs-adapter-rig.exe` and `hbs-peer.exe` (tests only). The debugger
+  drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe` start only as a file listed by the debugger pack
+  in whose folder they run (`hbs_files::executable_pack::Files::native_driver`), so a copy beside
+  `hbs.exe` would never run: each goes into the folder of the template that lists it, which is then a
+  whole debugger pack a person copies into a project's pack place, completes for the target and allows
+  (the manual, "Debugger packs"). The lists are `$debuggerDrivers` of the `.ps1` (`Package`, `Bin`,
+  `Template`) and `_hbs_debuggers` of the `.cmd` (`<package>:<bin>:<template>`). They are no product
+  packs: the pack digest covers the driver's bytes, which differ from build to build, so the product
+  pack table cannot hold them, and the driver of a product-place pack the table does not verify is not
+  started; the target layout differs from target to target.
 - Output: one `[build-app] target\app\<name>` line per item, then `[build-app] OK: target\app\ is laid out;
-  start target\app\hbstudio.exe` and exit 0. A failed shell check ends with `[build-app] REFUSED: ...;
-  nothing was built.`, a failed build, a missing executable, a missing source folder, a missing notice
-  or a missing `third-party\` with `[build-app] FAILED: ...; target\app\ was not changed.` (for a
-  notice: `this tree has no file <path>`; for a folder: `this tree has no folder <name>\`), a failure
-  while laying out with `[build-app] FAILED: ...;
+  start target\app\hbstudio.exe` and exit 0 (dev: a `DEV-BUILD.txt` line, then `[build-app] OK:
+  target\app\ is laid out from a dev build (not for distribution); start target\app\hbstudio.exe`). A
+  failed shell check ends with `[build-app] REFUSED: ...; nothing was built.`, a failed build, a missing
+  executable or debugger driver, a missing source folder, a missing notice, a missing `third-party\` or
+  a missing template `pack.toml` with `[build-app] FAILED: ...; target\app\ was not changed.` (for a
+  notice or a template: `this tree has no file <path>`; for a folder: `this tree has no folder <name>\`),
+  a failure while laying out with `[build-app] FAILED: ...;
   target\app\ is incomplete.` (a program still running from `target\app\` keeps it from being removed);
-  all exit 1. An argument is refused with exit 2. No option, setting or environment variable of their
-  own, and no other output folder.
+  all exit 1. Another argument than `dev` (`DEV`, an empty one `""`, anything after `dev`) is refused
+  with `[build-app] REFUSED: ops\build-app.<ps1|cmd> takes no argument (a release build) or the one
+  argument dev (a dev build).` and exit 2 before anything runs. No setting or environment variable of
+  their own, and no other output folder.
+- The dev build is for checks on the PC that built it. `DEV-BUILD.txt` says so in the folder; a run
+  without `dev` lays the folder out anew and leaves no such file, and the portable ZIP is always made
+  from a release build (section "Portable ZIP").
 - **Kept in step with the code** by the gate's `layers` stage, in core and full mode (policy entry
   `appFolder`): the layout is read from the lines of product source that form each name (the anchors
   in `Get-AppLayout` of `gate.ps1`: `engine_path` and `PRODUCT_PACKS` in `hbs_files` `src/places.rs`,
@@ -923,6 +966,54 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
   copies whole below the notices folder (`$thirdParty` of the `.ps1`, `_hbs_third_party` of the
   `.cmd`), which must be the folder of `appFolder.notices.thirdParty`; no notice of the entry may
   lie in that folder. What the folder holds is checked as section "Third-party licenses" says.
+- **Not read by the gate** (`gate.ps1` reads the lists above only): the debugger drivers and
+  `DEV-BUILD.txt`. The self-tests check them (`build-app-debugger-*`, `build-app-*-dev-*`): both scripts
+  name the same debugger drivers, each a bin target of its package whose template's `pack.toml` lists it
+  in `files` and runs it (`run = { program = "<bin>.exe" }`), and every template that runs a bin target
+  of the workspace is among them; the drivers link no external package that the six root packages do
+  not, so `notices\third-party\` covers them; a dev build lays out the same files from `target\debug\`
+  with `DEV-BUILD.txt` of the same bytes in both shells, and a release build after it holds none.
+
+## Portable ZIP (`ops\package-app.ps1`, `ops\package-app.cmd`)
+
+The owner's decision C (judgment J112, IMP-013): the app folder goes to other PCs as one portable ZIP;
+no installer and no signature. The two scripts (one per shell, the same steps, no argument) write only
+below `target\` of the tree they lie in:
+
+1. `ops\build-app.ps1` or `ops\build-app.cmd` with no argument: a release build laid out anew in
+   `target\app\`. The ZIP never holds a dev build (its `DEV-BUILD.txt` folder is replaced). When it
+   fails: `[package-app] FAILED: ops\build-app.<ps1|cmd> ended with exit <n> (the lines above say why);
+   nothing was packed.`
+2. The version: `version` in `[workspace.package]` of the tree's `Cargo.toml` (the first line
+   `version = "<value>"` of that table), which every product executable reports as its own
+   (`CARGO_PKG_VERSION`; each package takes `version.workspace = true`). Git is not asked, so a tree
+   without git has one too. Only `A`-`Z`, `a`-`z`, `0`-`9`, `.`, `+` and `-` are taken; otherwise, and
+   without such a line, a `FAILED` line names why.
+3. `target\dist\hbstudio-<version>.zip`: the files of `target\app\` at their paths with `/`, no folder
+   above them (the `.ps1` writes it with .NET's `System.IO.Compression`, entry by entry; the `.cmd` with
+   `%SystemRoot%\System32\tar.exe -a -c`). `target\dist\hbstudio-<version>.zip.sha256`: the SHA-256 of
+   the ZIP in 64 lowercase hex digits, two spaces and the ZIP's name, ASCII, no line end (the `.cmd`
+   takes the digits from `certutil.exe -hashfile`). A file of either name that is there is replaced.
+4. The check: `target\dist\check\` is removed (that folder only, a link as a link) and the ZIP unpacked
+   into it anew; its files must be those of `target\app\`, the same relative paths and the same bytes
+   (SHA-256; the `.cmd` compares with `fc.exe /b`); then `target\dist\check\hbs.exe help`, started by its
+   path with that folder as the current one, must end with exit 0 (the `.ps1` waits 60 s at most; cmd.exe
+   has no bound). The folder stays: it is the copy that was checked.
+
+Output: a line for the ZIP (`(<n> files of target\app\)`), one for the `.sha256` (the digits), one for
+the unpacked copy and one for `hbs.exe help (exit 0)`, then `[package-app] OK: target\dist\<zip> holds
+the app folder of a release build, version <version>; its SHA-256 is in target\dist\<zip>.sha256` and
+exit 0. A failure ends with `[package-app] FAILED: ...` and exit 1 (`hbs.exe help` that does not end with
+exit 0: `... did not end with exit 0 (<why>); target\dist\check\ holds the unpacked copy.`); the `.cmd`
+refuses with `[package-app] REFUSED: this PC has no <program> ...` and exit 1 when a program of Windows it
+needs is missing; an argument is refused with exit 2. No setting or environment variable of their own.
+The self-tests (`package-app-*`) run both in the cmd.exe fixture: after a dev build, each packs the
+release folder (the cargo start is a release build, no `DEV-BUILD.txt` in the ZIP), the ZIP's files and
+bytes are those of `target\app\`, its entry names use `/`, the `.sha256` holds the ZIP's digest and name,
+the unpacked copy holds the same files and the stand-in `hbs.exe` was started once with `help` in it;
+both shells pack the same files; another version names the ZIP by it, a version with other characters
+and a tree without the line are refused, a failing build packs nothing, an `hbs.exe` that ends with exit
+3 fails the check and keeps the copy, and an argument (an empty one too) is refused.
 
 ## Vendored sources (`tools\vendor.ps1`, `vendor\`, `.cargo\config.toml`)
 
@@ -1233,9 +1324,12 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
   fixture profile (`USERPROFILE`) wherever a case must not touch the real toolchain; the real ones run only
   for read-only rustup commands, `rustc -vV`, the linker probe and builds of the fixture workspace. rustup's
   overrides and toolchains are never set: `ops\setup.cmd apply` reaches only the stand-in there, and the
-  git settings and the hook it changes are the fixture's. `ops\build-app.ps1` runs in its own
-  `powershell.exe -File` with the same PATH and fixture profile; both app folder scripts find stand-in
-  files for every bin target in the fixture's `target\release\`, so nothing is compiled or started.
+  git settings and the hook it changes are the fixture's. `ops\build-app.ps1` and `ops\package-app.ps1`
+  run in their own `powershell.exe -File` with the same PATH and fixture profile; both app folder
+  scripts find stand-in files for every bin target in the fixture's `target\release\` and
+  `target\debug\`, so nothing is compiled. The portable ZIP cases put the stand-in program in place of
+  `target\release\hbs.exe` (and once a program that ends with exit 3), so that the check's `hbs.exe help`
+  starts a program of the fixture; the fixture's `Cargo.toml` names the version `7.8.9`.
 
 Git commands that commit or add worktrees run only inside those fixture repositories:
 `GIT_CEILING_DIRECTORIES` keeps git from reaching the enclosing repository and every call first checks
@@ -1344,7 +1438,9 @@ slots, third waits and times out, release, stale owner by start time and by exit
 another process, killed holder frees its slot, a holder killed without its process tree ends its
 stand-in build before its slot is free, the job set to end its processes only while a slot is held,
 the holder staying in the job after its last slot and the next slot setting it again, a
-slot file released while another process reads it (delete pending: busy, never an error), slot files
+slot file released while another process reads it (delete pending: busy, never an error, the same in
+each of 40 looks in a row, past the 32 calls after which PowerShell runs the compiled form of the slot
+read), no try in `lib\tokens.ps1` with more than two catch clauses, slot files
 without an owner record, disk threshold, the 30 GB and two-slot constants, `-j`
 handling, no slot for `fmt` and `metadata`, the wrapper's refusal and its stderr, on a fixture laid out
 as the multi-worktree arrangement so that they do not depend on where the repository lies); the hook (in the arrangement each worktree kind and
@@ -1411,15 +1507,23 @@ the OEM code page, the app folder scripts (the layout read from the code: every 
 executable name formed with `with_file_name` outside it; then for each shell, started from a folder
 below the root over a left-over `target\app\` with a file, a folder and a junction to a folder outside:
 exactly the names the code finds, each executable the bytes of its `target\release\` file, `packs\` and
-`templates\` file for file the repository's, each product pack's `pack.toml`, `notices\` holding exactly
+`templates\` file for file the repository's with each debugger driver in its template's folder (the
+bytes of its built file), each product pack's `pack.toml`, `notices\` holding exactly
 the notices of the repository's policy entry at their paths with the repository's bytes and
 `notices\third-party\` file for file the repository's `third-party\`, one cargo start
-`build -j 2 --release --locked` with the `-p` and `--bin` of each executable, the OK line and exit 0, the
-junction removed and the folder outside kept; cmd.exe keeps the caller's folder; both shells lay out the
-same files; a failing build, a missing executable, a notice the tree lacks, a missing `third-party\`
-and a refused shell check
+`build -j 2 --release --locked` with the `-p` and `--bin` of each executable and debugger driver, the
+OK line and exit 0, the junction removed and the folder outside kept; cmd.exe keeps the caller's
+folder; both shells lay out the same files; with `dev`, the same from `target\debug\` with one cargo
+start `build -j 2 --locked`, `DEV-BUILD.txt` of the expected bytes and the dev OK line, both shells the
+same files, and a release build after it the release files without `DEV-BUILD.txt`; a failing build,
+a missing executable, a missing debugger driver of a dev build, a template `pack.toml` the tree lacks,
+a notice the tree lacks, a missing `third-party\` and a refused shell check
 leave `target\app\` as it was with their last lines and exit 1, the refusal without a cargo start; an
-argument and an empty one (`""`) refused with exit 2 before any start, in both shells), the app
+argument, an empty one (`""`), `DEV`, `dev dev` and `dev ""` refused with exit 2 before any start, in
+both shells; the debugger drivers named alike by both scripts and listed and run by their templates'
+`pack.toml`, every template that runs a workspace bin among them, a template that does not run its
+driver and a driver no script puts into its template reported, the drivers linking no external package
+the six roots do not), the portable ZIP scripts (section "Portable ZIP"), the app
 folder check of the gate (the repository passes; on copies of the files it reads, with the
 repository's notices entry, a renamed executable in the code, a changed
 source line, a new executable name formed with `with_file_name`, a `.ps1` lacking an executable, a
@@ -1554,7 +1658,11 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     dependencies (`hbs_rpc`, `hbs_wire`, and `hbs_record` for tests), the `reach` rule above, and the
     api rule `control-mcp` (no `std::process`, no launching API of `hbs_rpc`, no `std::net`), plus the
     general spawn, ffi and device rules. Not encoded: that the server and the app's end only carry
-    messages and judge nothing (the review sees it).
+    messages and judge nothing (the review sees it). `hbs_cmd_calc` rule 9 is enforced as: the crate
+    row's dependencies (`hbs_text`, `hbs_schema`, `hbs_rpc`, `hbs_wire`, `hbs_adapter` for the stdio
+    loop and its end at EOF), the `reach` rule above, the api rule `regex-only-in-calc` for every other
+    crate, plus the general spawn, ffi and device rules. Not encoded: that the program computes from its
+    arguments only and sends no host callbacks (the host refuses them, `hbs_wire.md` bundle D, P2-C).
 16. The name scan matches the old identifiers as substrings (so a new identifier that merely starts with one would be
     flagged) and the old CSV column name as a whole word. The bare words for "stand-in", "mock" and "job"
     from the stage-0 list are not scanned: they have current meanings (the Windows job object in

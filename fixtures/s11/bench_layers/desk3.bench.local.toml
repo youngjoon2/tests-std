@@ -1,0 +1,10 @@
+schema = 1
+bench = "desk3"
+
+[device.psu1]
+address = "tcp:192.0.2.10:5555"
+expect = { model = "DP832", serial = "EXAMPLE0101" }
+
+[device.relay1]
+address = "serial:usb=FFFF:0001:EXAMPLE0001"
+settings = { baud = 19200, dtr = false, rts = false }

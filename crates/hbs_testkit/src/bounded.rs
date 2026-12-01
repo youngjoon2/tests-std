@@ -64,19 +64,6 @@ pub fn run_bounded(
     run_io(program, args, cwd, stdin, limits, Stdout::Read)
 }
 
-/// Run with stdout deliberately unread until the root exits, and stdin held open after
-/// the supplied bytes. This models a stopped control reader without synthesizing EOF.
-/// The same case/reap bounds and owned process tree as `run_bounded` apply.
-pub fn run_unread_stdout(
-    program: &Path,
-    args: &[OsString],
-    cwd: &Path,
-    stdin: &[u8],
-    limits: Limits,
-) -> Bounded {
-    run_io(program, args, cwd, stdin, limits, Stdout::Unread)
-}
-
 /// Run with the read end of stdout closed before the program is given its first input byte:
 /// every write the program makes to its stdout after that fails (the pipe has no reader), as
 /// when a control side goes away. A program that writes only in answer to its input (the engine
@@ -98,8 +85,6 @@ pub fn run_closed_stdout(
 enum Stdout {
     /// Read to its end while the program runs.
     Read,
-    /// Left unread until the root exits, with stdin held open after its bytes.
-    Unread,
     /// Its read end closed before any input is written.
     Closed,
 }
@@ -112,7 +97,6 @@ fn run_io(
     limits: Limits,
     output: Stdout,
 ) -> Bounded {
-    let unread = output == Stdout::Unread;
     let (job, mut child, start) = spawn_owned("run_bounded", program, args, cwd);
     // Before any input is written below: a program that writes only in answer to its input
     // writes nothing before the read end is gone.
@@ -120,35 +104,13 @@ fn run_io(
     if closed {
         drop(child.stdout.take());
     }
-    let (release, released) = mpsc::channel::<()>();
     let input = match child.stdin.take() {
-        Some(mut pipe) if unread => {
-            let bytes = stdin.to_vec();
-            let (send, receive) = mpsc::channel();
-            thread::Builder::new()
-                .name("unread stdout input".to_owned())
-                .spawn(move || {
-                    let result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
-                    if result.is_ok() {
-                        let _released = released.recv();
-                    }
-                    drop(pipe);
-                    let _collected = send.send(result);
-                })
-                .unwrap_or_else(|error| panic!("starting held input writer: {error}"));
-            receive
-        }
         Some(pipe) => feed(pipe, stdin.to_vec()),
         None => panic!("run_bounded({}): no stdin pipe", program.display()),
     };
-    let mut held_stdout = None;
     let stdout = match child.stdout.take() {
-        Some(pipe) if unread => {
-            held_stdout = Some(pipe);
-            None
-        }
-        Some(pipe) => Some(drain(pipe, "stdout")),
-        None if closed => Some(nothing()),
+        Some(pipe) => drain(pipe, "stdout"),
+        None if closed => nothing(),
         None => panic!("run_bounded({}): no stdout pipe", program.display()),
     };
     let stderr = match child.stderr.take() {
@@ -163,12 +125,6 @@ fn run_io(
     let reap_start = Instant::now();
     let reap_deadline = job::deadline_after(reap_start, limits.reap);
     let reaped = job.reap_by(reap_deadline);
-    drop(release);
-    let stdout = match (stdout, held_stdout) {
-        (Some(stdout), None) => stdout,
-        (None, Some(pipe)) => drain(pipe, "stdout"),
-        _ => unreachable!("exactly one stdout owner"),
-    };
     let run = Run {
         program,
         args,

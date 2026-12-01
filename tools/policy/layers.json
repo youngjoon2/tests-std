@@ -64,6 +64,7 @@
     "hbs_driver_std": { "layer": "exe", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_adapter", "hbs_transport"] },
     "hbs_driver_gdb": { "layer": "exe", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_adapter", "hbs_transport"] },
     "hbs_driver_t32": { "layer": "exe", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_adapter", "hbs_transport"] },
+    "hbs_cmd_calc": { "layer": "exe", "deps": ["hbs_text", "hbs_schema", "hbs_rpc", "hbs_wire", "hbs_adapter"] },
     "hbstudio": { "layer": "exe", "gpui": "all", "deps": ["@pure_data", "@model", "@ui"] },
 
     "hbs_workspace": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_machine_store"] },
@@ -106,7 +107,8 @@
     { "rule": "conversation and review cannot reach run control", "from": ["hbs_view_conversation", "hbs_view_review"], "to": ["hbs_runs", "hbs_station", "hbs_engine_client"] },
     { "rule": "design 11 rule 7 (brief): hbs_knowledge_mcp does not depend on hbs_agent, model or UI crates", "from": ["hbs_knowledge_mcp"], "to": ["hbs_agent", "@model", "@ui"] },
     { "rule": "design 11 rule 8 (ADR 0045, contract 59): the operation server reaches no engine, device, agent, model or UI crate; its only way to the app is the conversation's pipe", "from": ["hbs_control_mcp"], "to": ["hbs_engine", "hbs_engine_client", "hbs_link", "hbs_transport", "hbs_machine_store", "hbs_files", "hbs_run_store", "hbs_adapter", "hbs_agent", "hbs_knowledge_mcp", "hbs_cli", "@drivers", "@model", "@ui"] },
-    { "rule": "design 11 rule 5: the hbs_testkit peer answers with raw fixture lines, without the codec", "from": ["hbs_testkit"], "to": ["hbs_wire"] }
+    { "rule": "design 11 rule 5: the hbs_testkit peer answers with raw fixture lines, without the codec", "from": ["hbs_testkit"], "to": ["hbs_wire"] },
+    { "rule": "design 11 rule 9 (ADR 0059): the calc command program reaches no device, engine, link, store, model or UI crate; it computes from its arguments only", "from": ["hbs_cmd_calc"], "to": ["hbs_engine", "hbs_sim", "hbs_engine_client", "hbs_link", "hbs_transport", "hbs_machine_store", "hbs_files", "hbs_run_store", "hbs_cli", "hbs_simhost", "@drivers", "@model", "@ui"] }
   ],
   "integrationTests": {
     "about": "Design 12 artifact policy: one integration test executable per crate. A listed crate would be an exception; none is listed since hbs_rpc, the last pre-pivot exception, gathered its three targets into tests/hbs_rpc.rs (FU-TOOL).",
@@ -255,6 +257,7 @@
         "hbs_files::USER_PACKS",
         "hbs_files::app_places",
         "hbs_files::basic_string",
+        "hbs_files::bench_layers",
         "hbs_files::check_input_limits",
         "hbs_files::collect_run_inputs",
         "hbs_files::debugger_layout",
@@ -393,6 +396,17 @@
       "paths": ["hbs_wire::device::Invoke", "hbs_wire::device::Method::DeviceInvoke"],
       "macros": [],
       "idents": ["into_parts"]
+    },
+    {
+      "name": "regex-only-in-calc",
+      "about": "ADR 0059 and dependencies.md 1 (the regex row) and 4: the regular expression crate is approved for the calc command program hbs_cmd_calc alone. The language's matches (a wildcard anchored at both ends) and the descriptor templates keep their own grammars; no other crate, tests included, names the regex crates. The dependency itself comes with package CALC-N2 (the manifest is protected); this rule holds whatever manifest names it.",
+      "appliesTo": ["*"],
+      "except": ["hbs_cmd_calc"],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": ["regex", "regex_lite", "regex_automata", "regex_syntax", "fancy_regex", "pcre2", "onig"],
+      "macros": [],
+      "idents": []
     },
     {
       "name": "inflate-in-files",

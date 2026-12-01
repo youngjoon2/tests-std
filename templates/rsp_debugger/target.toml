@@ -1,0 +1,31 @@
+# The target layout of the debugger pack example.rsp_debugger (version 1,
+# docs/interfaces/hbs_driver_gdb.md). It declares what the driver may do on the target, and the
+# driver assumes nothing beyond it. As shipped it declares nothing: the driver writes no memory,
+# reads and writes no register, sets no breakpoint, resets nothing and gives no PC with a stop.
+# It still connects, halts, continues, steps and reads memory.
+#
+# Declare only what the target's own documentation gives. The lines below show the form; the
+# numbers in them are placeholders, not values of any target.
+#
+#   data = [{ first = 4096, last = 4351 }]   # scalar data that write8 .. write64 may write
+#
+#   [register.counter]                       # a data register that write_reg may write
+#   number = 2
+#   bytes = 4
+#   writable = true
+#   pc = false
+#
+#   [register.position]                      # the PC: read for a stop, never written
+#   number = 15
+#   bytes = 4
+#   writable = false
+#   pc = true
+#
+#   [breakpoint]                             # break_set and break_clear
+#   kind = "hardware"                        # or "software"
+#   size = 2
+#
+#   [reset]                                  # reset, only for a server that serves this target alone
+#   server = "openocd"                       # or "pyocd" or "jlink"
+#   dedicated_target = true
+version = 1

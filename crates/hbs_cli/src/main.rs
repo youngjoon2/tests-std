@@ -30,6 +30,9 @@ const USAGE_EN: &str = "Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... 
 /// The usage line of `export` (FX-MEAS2: with the line report `csv-lines` of FX-MEAS).
 const EXPORT_USAGE: &str = "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines";
 
+/// The usage line of `convert` (ADR 0056, `hbs_cli.md` 23.1).
+const CONVERT_USAGE: &str = "사용법: hbs convert <test.csv> <new.hbt> [--draft]";
+
 /// The help of `hbs help` and `hbs --help` (FR-VER-11): the language option and every
 /// command's usage line, each line of its usage error.
 fn help() -> String {
@@ -39,14 +42,15 @@ fn help() -> String {
             "사용법: hbs [--lang en|ko] <명령>",
         ),
         hbs_cli::presentation::label(
-            "Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help",
-            "명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help",
+            "Commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help",
+            "명령: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help",
         ),
         usage_line(&[OsString::from("run")]),
         usage_line(&[OsString::from("fmt")]),
         usage_line(&[OsString::from("check")]),
         usage_line(&[OsString::from("plan")]),
         usage_line(&[OsString::from("export")]),
+        usage_line(&[OsString::from("convert")]),
         usage_line(&[OsString::from("engine")]),
         usage_line(&[OsString::from("pack")]),
         usage_line(&[OsString::from("probe")]),
@@ -96,7 +100,7 @@ fn usage(error: &UsageError) -> String {
         // merge).
         UsageError::Missing {
             option: "<command>",
-        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help","hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다").to_owned(),
+        } => hbs_cli::presentation::label("hbs: missing command. Available commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help","hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help이다").to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
         } => hbs_cli::presentation::label("hbs: missing argument: test file","hbs: 빠진 인자: 테스트 파일").to_owned(),
@@ -146,6 +150,10 @@ fn usage_line(args: &[OsString]) -> &'static str {
         Some("plan") => hbs_cli::presentation::label(
             "Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...",
             PLAN_USAGE,
+        ),
+        Some("convert") => hbs_cli::presentation::label(
+            "Usage: hbs convert <test.csv> <new.hbt> [--draft]",
+            CONVERT_USAGE,
         ),
         Some("engine") => hbs_cli::presentation::label("Usage: hbs engine", ENGINE_USAGE),
         Some("pack") => hbs_cli::presentation::label(
@@ -455,6 +463,13 @@ fn main() -> ExitCode {
                 Err(error) => error.exit_code() as u8,
             }
         }
+        // A CSV test file made a new `.hbt` file (ADR 0056): nothing runs.
+        Command::Convert(request) => {
+            match hbs_cli::convert(&request, &install, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
         // Reads this PC's permit file only; nothing is made or written (FR-GAP-1).
         Command::PermitList(request) => {
             match hbs_cli::permit_list(&request, &root, &mut stdout, &mut stderr) {
@@ -548,7 +563,7 @@ mod tests {
             usage(&UsageError::Missing {
                 option: "<command>"
             }),
-            "hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다"
+            "hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help이다"
         );
     }
 

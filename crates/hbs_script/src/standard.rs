@@ -334,6 +334,12 @@ impl Writer<'_> {
                 self.word("operator");
                 self.value(text, At::Spaced(PLAIN))?;
             }
+            // The row stays as written: only the spaces between the three tokens change.
+            NodeKind::Unconverted(line) => {
+                self.word(crate::node::UNCONVERTED);
+                self.written(line.reason.range)?;
+                self.written(line.original.range)?;
+            }
             NodeKind::Broken | NodeKind::Uninterpreted => return None,
         }
         Some(())

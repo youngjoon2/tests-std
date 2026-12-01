@@ -1,0 +1,7 @@
+hbs-lines 1 control
+{"bench":{"path":"benches/desk3.bench.toml","sha256":"1111111111111111111111111111111111111111111111111111111111111111"},"bench_local":{"path":"benches/desk3.bench.local.toml","sha256":"2222222222222222222222222222222222222222222222222222222222222222"},"profile_chain":[{"path":"duts/ecu_a.dut.toml","sha256":"3333333333333333333333333333333333333333333333333333333333333333"}]}
+{"bench":{"path":"benches/desk3.bench.toml","sha256":"1111111111111111111111111111111111111111111111111111111111111111"},"profile_chain":[{"path":"duts/ecu_a.dut.toml","sha256":"3333333333333333333333333333333333333333333333333333333333333333"}]}
+{"kind":"address","source":"bench_local","subject":{},"requested":{"type":"text","value":"tcp:192.0.2.10:5555"}}
+{"kind":"address","source":"bench_file","subject":{},"unavailable":"no_address"}
+{"kind":"identity_field","source":"bench_local","subject":{"name":"serial"},"requested":{"type":"text","value":"EXAMPLE0101"}}
+{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"bench_local_mismatch"}}

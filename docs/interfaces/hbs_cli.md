@@ -518,7 +518,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|---|
 | `NotUnicode { argument }` | `hbs: 유니코드가 아닌 인자: <인자>` | `hbs: argument is not Unicode: {}` |
 | `Unknown { argument }` | `hbs: 알 수 없는 인자: <인자>` | `hbs: unknown argument: {}` |
-| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다`(지금의 글, FX-CLI3. 그 앞의 글은 20.9절과 FX-CLI 절에 있다. FX-GEN2가 이 행을 지금 동작에 맞췄다) | `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe` |
+| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help이다`(지금의 글, 꾸러미 CSVD가 `convert`를 더했다. FX-CLI3의 글에는 없었다. 그 앞의 글은 20.9절과 FX-CLI 절에 있다. FX-GEN2가 이 행을 지금 동작에 맞췄다) | `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe` |
 | `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` | `hbs: missing argument: test file` |
 | `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) | `hbs: missing argument: {option}` |
 | `Repeated { option: "<test.hbt>" }` (`hbs plan`의 둘째 테스트 파일, 20.3절) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` | `hbs: two test files supplied. plan accepts one test file` |
@@ -2286,6 +2286,44 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 - **판과 판정.** 기록 판은 4 그대로다. 판정, 종료 코드, `run.finished`, 내보내기(`hbs export`의 JUnit, CSV, 줄 단위 CSV)의 바이트는 그 멤버와 상관없다. 결과 줄(7절)은 시작한 쪽을 보이지 않는다(`hbs run`이 시작한 실행의 기록에는 멤버가 없다). `hbs export`는 멤버가 있는 기록을 내보낼 때 stderr에 그것을 한 줄로 알린다(AIC-CLI, 「FR 수정 FX-CLI」의 `hbs export` 문단 아래 「시작한 쪽의 알림」). 내보내기의 바이트와 종료 코드는 그대로다.
 - **시험.** `src/run_bridge.rs`의 `started_by_tests::the_header_says_who_started_the_run_as_the_start_said_it`(읽는 값, 모르는 글, 멤버 없음). `tests/fx_ask2/started_by.rs`의 `the_engine_writes_who_the_start_says_started_the_run_into_its_header`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 테스트 `answered.hbt`): 손 대화록 `fixtures/s10/control/agent-start.transcript`의 시작(모니터 구독과 `requested_by`)으로 돈 실행의 기록이 손 기록 `fixtures/s10/control/agent-started.run.jsonl`과 같고(머리는 가린 뒤), 멤버를 뺀 같은 시작의 기록이 `fixtures/s9/operator/answered.run.jsonl`과 같다.
 
+## 23. `hbs convert` (꾸러미 CSVD, ADR 0056)
+
+CSV 테스트 파일을 새 `.hbt` 파일로 만든다. 엄격한 변환(ADR 0038) 또는 초안 가져오기(ADR 0056, [scenario-csv.md](scenario-csv.md) 「초안 가져오기」)다. 아무것도 실행하지 않고, 엔진과 시뮬레이터를 띄우지 않고, 장비에 닿지 않는다. 꾸러미 CSVD 앞에는 명령줄에 변환 명령이 없었고 앱의 가져오기만 변환했다.
+
+### 23.1 인자
+
+- 꼴: `hbs convert <test.csv> <new.hbt> [--draft]`. CSV 파일, 그다음 새 파일이고, `--draft`는 어디에나 한 번이다. 경로는 받은 글 그대로다.
+- 사용법 줄: `Usage: hbs convert <test.csv> <new.hbt> [--draft]` / `사용법: hbs convert <test.csv> <new.hbt> [--draft]`.
+- 사용법 오류(종료 2, 8.1절의 글): 파일이 없거나 빈 인자면 `Missing { option: "<test.csv>" }` 또는 `Missing { option: "<new.hbt>" }`, 두 번째 `--draft`는 `Repeated { option: "--draft" }`, `-`로 시작하는 다른 인자와 셋째 파일은 `Unknown`, 새 파일의 이름이 `<이름>.hbt`가 아니면(대소문자를 가린다) `NotHbt`다.
+- 표면: `Command::Convert(ConvertRequest { source, destination, draft })`, `convert(&ConvertRequest, &Install, out, err) -> Result<ConvertCode, CliError>`, `ConvertCode::{Converted = 0, Unconverted = 1, Errored = 2}`.
+- 도움말(FR-VER-11)은 13줄이다: `export`의 사용법 줄 다음에 이 줄이 온다. 명령 목록과 명령 없음의 글에 `convert`가 `export` 다음에 든다(`Commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help`).
+
+### 23.2 하는 일
+
+1. 새 파일이 있으면 쓰지 않는다(아래 글, 종료 2).
+2. CSV 파일을 테스트 파일의 한도로 읽는다(`InputClass::Test`). 읽지 못하거나 UTF-8이 아니면 8.2절의 글이고 종료 2다.
+3. 레지스트리는 새 파일의 자리에 있는 테스트 파일이 읽는 것이다: 20.4절의 A2(그 프로젝트와 프로젝트 파일)와 A3(제품 자리, 설치의 사용자 자리, 프로젝트 자리, 이 PC의 신뢰 기록을 검사처럼 읽음)이다(`loader::conversion_registry`). 프로젝트 파일의 진단과 레지스트리 문제 줄을 20.9절대로 쓴다. 멈춤은 그 글을 쓰고 `CliError`다. CSV 파일은 프로젝트 밖에 있어도 된다.
+4. `--draft`가 없으면 `scenario_csv::convert`(CSV에서), 있으면 `scenario_csv::draft`다. 거절되면 거절마다 한 줄을 `err`에 쓰고(`<CSV 경로>:<Refusal::label>`, 예 `a.csv:3 · 변환할 수 없음(풀리지 않음: PowerCycle) · 1,2,PowerCycle,count=3,0,설명`) 마지막 줄을 더한다. 아무것도 만들지 않는다.
+5. 새 파일을 없을 때만 만든다(`hbs_files::save_file`의 `SaveBaseline::Absent`, 임시 파일과 바꾸기). 초안이면 그 한 줄을 `out`에 쓴다. 엄격한 변환은 `out`에 쓰지 않는다.
+
+### 23.3 끝 코드와 글
+
+| 끝 | 코드 | 글 |
+|---|---|---|
+| 만들었고 모든 행이 바뀌었다(엄격한 변환, 또는 자리 없는 초안) | 0 | 초안이면 `out`의 요약 줄 |
+| `unconverted` 줄이 든 초안을 만들었다. 그 파일은 다시 변환하거나 고쳐 쓰기 전에는 돌지 않는다 | 1 | `out`의 요약 줄 |
+| 아무것도 만들지 않았다 | 2 | 아래 |
+
+- 요약 줄: `Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · <이유> <수>, …` / `초안(변환 안 된 줄 <m>) · <새 파일> · 바뀐 행 <n> · <이유> <수>, …`. 머리는 고정 낱말 `초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)`(`StatusWord::DraftUnconvertedLines`, `scenario_csv::draft_label`)이다. 이유는 `UnconvertedReason::ALL`의 차례이고 낱말은 `scenario_csv::unconverted_label`(`ux.md` 3절)이다. 자리가 없으면 이유 부분이 없다: `초안(변환 안 된 줄 0) · <새 파일> · 바뀐 행 <n>`. 수정 회차 1(판정 J114) 앞에는 머리가 `초안`이고 끝에 `변환 안 된 줄 <m>(…)`가 왔다.
+- 새 파일이 있음: `hbs: <새 파일>: the file already exists. Not written` / `hbs: <새 파일>: 파일이 이미 있다. 쓰지 않았다`. 저장 사이에 생긴 파일도 이 글이다.
+- 변환하지 않음: 거절 줄 다음에 `hbs: <CSV 파일>: not converted (<n> listed above). Nothing written` / `hbs: <CSV 파일>: 변환하지 않았다(위에 적은 <n>개). 아무것도 쓰지 않았다`.
+- 저장 실패: 19.8절의 `save_failed`와 남은 임시 파일의 글(`fmt`와 같다).
+- `out`을 쓰지 못하면 8.5절의 `Output` 글을 `err`에 쓰고 코드는 그대로다.
+
+### 23.4 시험
+
+`tests/convert`: 인자의 꼴과 사용법 오류(`convert_takes_a_csv_a_new_hbt_and_draft_once`), 이 프로세스에서 부른 명령으로 판 2 대응표를 지닌 프로젝트 팩을 읽어 엄격한 변환·그 거절·초안과 요약 줄·자리 없는 초안의 바이트(`convert_makes_the_strict_conversion_or_the_draft`), 덮어쓰지 않음·없는 CSV·읽히지 않는 행(`convert_writes_over_nothing_and_needs_a_csv_that_reads`). 도움말과 명령 없음의 글은 `tests/fx_cli`, `tests/binary`, `src/main.rs`의 단위 시험이 본다.
+
 ## 5단계 계약 39 · 코드 명령
 
 사용자가 현재 바이트를 허용한 팩마다 코드 명령 연결 하나를 둔다. 인터프리터는 팩 신뢰 기록에 있는 절대 경로만 쓴다. 팩이 낸 장비 주소나 프로그램 경로를 호스트 콜백으로 해석하지 않는다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)
@@ -2406,7 +2444,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 
 **사용법과 도움말(FR-FNB-22, FR-VER-11).** `run`의 사용법 줄은 설계 7장의 전체 꼴이다: `Usage: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]` / `사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]`. `--arm`과 `--simulated`는 어느 차례든 `Conflict`다(22.2절의 `Missing { --bench }`는 `--simulated` 없이 `--arm`만 있을 때다). `hbs help`와 `hbs --help`(그것 하나만)는 언어 선택 줄, 명령 목록, 명령마다 사용법 줄을 stdout에 쓰고 0이다. 그 뒤에 인자가 있으면 그 인자가 받지 못한 인자다: `hbs help extra`는 `hbs: unknown argument: extra` / `hbs: 알 수 없는 인자: extra`와 `run`의 사용법 줄, 2(`parse_args`. 꾸러미 BB3-FIX-FN, 검토 BB3-FN의 F6: 앞에는 `help`를 모르는 인자로 말했다. 시험 `tests/bb3_fn`의 `help_with_an_argument_names_that_argument`). 명령 없음의 글은 `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help` / `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다`다.
 
-**도움말의 `permit`(FX-CLI3, FX-CLI2 요청 1).** 명령 목록 글은 `Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help` / `명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help`이고, 도움말은 12줄이다: 언어 선택 줄, 명령 목록, 그다음 `run`, `fmt`, `check`, `plan`, `export`, `engine`, `pack`, `probe`, `safe`, `permit`의 사용법 줄(각 명령의 사용법 오류 뒤에 쓰는 그 줄, `permit`은 `Usage: hbs permit list [--format csv]` / `사용법: hbs permit list [--format csv]`). 위의 명령 없음의 글에도 `permit`이 있다. 시험: `tests/fx_cli`의 `help_shows_every_command_and_usage_line_in_the_chosen_language`(12줄 전부)와 `no_command_names_every_command_in_the_chosen_language`(실제 `hbs.exe`, `--lang` 없음·`en`·`ko`), `tests/binary`, `main.rs`의 단위 시험.
+**도움말의 `permit`(FX-CLI3, FX-CLI2 요청 1. 꾸러미 CSVD가 `convert`를 더해 13줄이 되었다, 23.1절).** 명령 목록 글은 `Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help` / `명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help`이고, 도움말은 12줄이다: 언어 선택 줄, 명령 목록, 그다음 `run`, `fmt`, `check`, `plan`, `export`, `engine`, `pack`, `probe`, `safe`, `permit`의 사용법 줄(각 명령의 사용법 오류 뒤에 쓰는 그 줄, `permit`은 `Usage: hbs permit list [--format csv]` / `사용법: hbs permit list [--format csv]`). 위의 명령 없음의 글에도 `permit`이 있다. 시험: `tests/fx_cli`의 `help_shows_every_command_and_usage_line_in_the_chosen_language`(12줄 전부)와 `no_command_names_every_command_in_the_chosen_language`(실제 `hbs.exe`, `--lang` 없음·`en`·`ko`), `tests/binary`, `main.rs`의 단위 시험.
 
 **`pack enable`의 확인(FR-FNB-21).** 허용을 기록하지 않은 끝은 stderr에 한 줄을 쓰고 1이다: 읽은 줄이 팩 id가 아니면 `hbs: Pack <id>: permission not recorded: the line read is not the pack id` / `hbs: 팩 <id>: 허용을 기록하지 않았다: 읽은 줄이 팩 id가 아니다`, 줄 전에 입력이 끝나면 `… the input ended before a line with the pack id` / `… 팩 id의 줄 전에 입력이 끝났다`.
 
@@ -2549,6 +2587,105 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 앞에는 모든 요청이 그 바이트를 그대로 답받았다. 엔진이 읽는 쪽보다 느려, 요청마다 사건 하나(심장박동)를 더하면 받기 큐(사건 16개, `hbs_rpc::EVENT_CAPACITY`)가 먼저 넘쳤다(`protocol_fault`. 이 꾸러미에서 관찰: 요청마다 하나면 1회 중 1회, 넷마다 하나면 4회 중 1회). 이제 답이 엔진에 싸고 요청은 읽는 쪽에 크므로 엔진이 받기 큐를 따라간다(6회와 동시 4회 모두 통과).
 - **기다림의 이름(C-F8).** `tests/bench_run/interactive.rs`의 `Client::journal_line`은 기다리는 줄의 이름을 받고, `JOURNAL_WAIT`(소유자 프로세스의 한도 `support::PROGRAM.case`, 60 s) 안에 그 줄이 오지 않으면 일지 경로와 그 이름으로 실패한다. 앞에는 한도가 사례의 감독 한도(120 s)와 같고 더 늦게 재기 시작해, 감독기가 이름 없이 먼저 끝냈다.
 - 제품의 기한과 상수는 바꾸지 않았다(판정 J78).
+- 뒤에 바뀜(꾸러미 LOAD): 읽지 않는 제어 파이프 시험은 입력을 한 번에 쓰지 않는다. 아래 「꾸러미 LOAD」.
+
+## 꾸러미 LOAD: 부하에서 흔들리던 시험 셋 (판정 J103의 N3)
+
+셋 모두 원인은 시험이 시간에 기댄 것이었다. 제품(엔진, 제어 통로)과 감독기의 기한은 원인이 아니다. 엔진 끝 코드 표(J73·J75·J76), 계약, 제품의 기한과 상수는 바꾸지 않았다. 감독기(`hbs_testkit`의 `supervisor.rs`)의 panic은 작업자가 실패했다는 보고이고, 실패의 자리는 작업자의 panic이다.
+
+- **`tests/control`의 `an_unread_control_pipe_cannot_block_the_run_safety_worker`(속도 가정).**
+  - 관찰: 부하에서 `output_failed`가 아니라 `protocol_fault`로 끝났다. 엔진의 stderr: `receive events · event capacity exceeded or receiver dropped; transport stopped · {"jsonrpc":"2.0","method":"engine.heartbeat","params":{}}`. 입력 전부(요청 34개와 심장박동 32개)를 한 번에 써서, 엔진의 주 스레드가 stdin을 읽는 스레드를 따라가야만 받기 큐(16)가 넘치지 않았다. 받기 큐가 넘치면 연결이 끝나는 것은 계약 10대로다.
+  - 고침: `hbs_testkit::start_unread_stdout`(`hbs_testkit.md` 14절)으로 stdout을 읽지 않은 채 입력을 묶음으로 쓴다. 묶음 끝에 엔진이 모르는 알림(`EXAMPLE_PROBE`, 손으로 쓴 줄 `tests/control/probe.notification`)을 두고, 엔진이 그것을 stderr에 말한 뒤에(사건) 다음 묶음을 쓴다. 그래서 받기 큐에는 한 묶음(많아야 14개)만 있다.
+    - 첫 묶음: `engine.initialize`, 시작, 모르는 메서드의 200 kB 요청(쓰는 쪽이 그 답에서 멈춘다), 심장박동, 알림.
+    - 다음 묶음마다: `engine.shutdown` 열둘(`busy`), 심장박동, 알림. 둘째 묶음이 보내기 큐(16)를 채운다(`output_failed`).
+    - 엔진은 그 뒤 제어를 읽지 않으므로 그 묶음의 알림은 말해지지 않고, stderr는 프로세스와 함께 끝난다. 셋째 묶음까지 받으면 출력이 실패하지 않은 것이라 시험이 실패한다.
+    - 보던 성질(기록의 `ControlLost(output_failed)`, 마지막 `Tail`, 끝 코드 2)은 그대로다.
+  - 남은 실시간 경계는 제품의 것이다: 심장박동 기한 3 s(묶음마다 하나를 보낸다), 시뮬레이터 답 기한 10 s(`HostLimits::PRODUCT.sim_reply`: 붙잡힌 교환이 그 안에 출력 실패를 만나야 한다). 묶음은 셋이다.
+- **`tests/bench_run/interactive/opening.rs`의 `a_competing_connect_preserves_the_first_owners_lock_and_device`(시간 가정).**
+  - 관찰: 부하에서 둘째 엔진의 연결이 잠금으로 거부되지 않고 `open tcp: AddressUnavailable`(10061)로 실패했다. 시험이 둘째 엔진을 띄우고 그 답을 기다리는 동안 첫째에 심장박동을 보내지 않았다. 열린 벤치를 쥔 첫째는 3 s 뒤 제어를 잃고 벤치를 안전화해 잠금을 놓았다. 그러면 둘째는 장비를 열려 했고, 루프백 상대는 연결을 하나만 받는다. 첫째의 stdout이 닫기 전에 끝나는 실패도 같은 뿌리다.
+  - 고침: `Client::read_beside`(와 `open_beside`, `call_beside`, `ok_beside`, `refused_beside`)는 둘째를 기다리는 동안 첫째에도 제때 심장박동을 보낸다(앱이 쥔 엔진마다 보내듯). 둘째의 끝(`finish`)은 첫째가 벤치를 닫은 뒤로 옮겼다: 그때부터 첫째는 쥔 것이 없다. 남은 실시간 경계는 제품의 심장박동 기한 3 s뿐이다.
+- **`tests/bench_run/interactive/debug_faults.rs`의 `pending_manual_read_refuses_four_resume_operations_without_closing_the_debug_session`(시간 가정).**
+  - 원인: 상대가 수동 읽기(`SPEED?`)의 답을 붙잡은 채 시험이 재개 조작 넷의 거부를 하나씩 받았다. 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이고 데모 팩의 `reply_timeout`은 200 ms다. 부하로 넷의 왕복이 200 ms를 넘으면 수동 읽기가 기한으로 끝나 `Done`이 아니었다(그 사례의 `manual.outcome` 단언).
+  - 고침: 이 사례는 `Case::patient_driver`(응답 기한 30 s, 꾸러미 FU3-ENG E2)를 쓰고, 그 팩의 레지스트리 다이제스트를 손으로 다시 지었다(`interactive/safety.rs`의 `PATIENT_REGISTRY`. `sha256sum`과 PowerShell의 .NET SHA-256 둘로 계산했고, 같은 방법이 앞의 `REGISTRY`를 다시 낸다). 남은 실시간 경계는 호출 기한 5 s(제품 상수 `CALL_DEADLINE_MS`)다: 넷의 왕복이 그 안이어야 한다. 넷을 한꺼번에 보낼 수는 없다. 엔진은 디버그 조작을 하나씩 받고, 앞의 것이 답받기 전의 것은 `busy`(`debug_control_pending`)로 거부한다.
+
+## P2-C · 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
+
+구현은 꾸러미 LB-N이다(안전 별도 검토).
+
+- **명령.** 벤치를 쓰는 명령 넷: `hbs run … --bench <파일>`, `hbs check … --bench <파일>`(20.5.2절), `hbs probe --bench <파일>`, `hbs safe --bench <파일>`. 옵션은 그대로이고 새 옵션은 없다.
+- **읽기.** 명령은 `hbs_files::read_bench_layers(<파일>, None, &LocalExpect::Unchecked)`로 두 층을 읽고(`hbs_files.md` 41.1), `hbs_bench`의 `decode_bench`, `decode_bench_local`, `layer_bench`로 합친다(33절). 그 뒤의 길(사전 점검, 잠금, 열기, 탐침, 안전화, 기록)은 합친 벤치를 쓴다.
+- **첫 줄.** 읽기에 성공한 뒤, 그 명령의 다른 어떤 줄보다 먼저 stderr에 한 줄을 쓴다. 바이트는 계약이다(8절의 규칙, `<경로>`는 `Path::display`의 글).
+
+  | 경우 | 메시지 | English |
+  |---|---|---|
+  | 로컬 층이 있음 | `hbs: 벤치 로컬 층: <경로>` | `hbs: bench local layer: <path>` |
+  | 로컬 층이 없음 | `hbs: 벤치 로컬 층: 없음` | `hbs: bench local layer: none` |
+
+- **오류(종료 2, 장비에 닿기 전).**
+
+  | 오류 | 메시지 | English |
+  |---|---|---|
+  | 공용 층의 이름이 `<이름>.bench.toml`이 아님(`NotBenchName`) | `hbs: <경로>: 벤치 파일의 이름이 아니다(<이름>.bench.toml)` | `hbs: <path>: not a bench file name (<name>.bench.toml)` |
+  | 로컬 층을 읽지 못함(`Local`) | `hbs: 벤치 로컬 층 <경로>: 쓸 수 없음(<이유>)` | `hbs: bench local layer <path>: unavailable (<reason>)` |
+  | 로컬 층의 진단 | 다른 TOML 입력처럼 진단 줄(7.3절), 그다음 `hbs: 벤치 로컬 층 <경로>: 쓸 수 없음(문제 <n>개)` | `hbs: bench local layer <path>: unavailable (<n> problems)` |
+
+  `<이유>`는 `InputError`의 글이다(지금의 적재 오류와 같은 글, 8.2절).
+- **주소가 없는 장비.** 벤치 실행의 사전 점검이 그 장비를 거부한다: 사전 점검의 거절 줄 `hbs: [사전 점검] <장비>: 쓸 수 없음(주소 없음)` / `hbs: [Preflight] <device>: Unavailable (no address)`, 그 장비를 열지 않고 종료 2(지금의 벤치 사전 점검 거절과 같은 길, 판정 47). `hbs probe`는 그 장비의 줄에 같은 글을 쓰고 질의하지 않는다(답하지 않은 질의로 세지 않는다: 그 장비는 쓸 수 없다). `hbs safe`는 기록부 항목을 그 장비에 맞추지 않는다(29.1절의 「맞지 않은 이 벤치의 항목」).
+- **기록 머리.** 벤치 실행의 머리 `inputs`에 `bench`(공용 층)와, 로컬 층이 있으면 `bench_local`을 `dut` 사슬 뒤에 넣고 두 파일을 입력 저장소에 둔다(20.8절의 표를 넓힘). 실행 입력 다이제스트의 줄에는 넣지 않는다(20.8절의 「이미지 파일과 벤치 파일」 그대로). 머리 `bench.devices[]`의 `layer`는 `layer_bench`의 층이다. 이것은 판 5의 머리다(`hbs_record.md`).
+- **엔진 모드.** `bench.preflight`·`bench.connect`의 `bench_local`을 `LocalExpect`로 옮겨 같은 읽기를 쓴다(`Absent`는 멤버 없음, `Present(d)`는 멤버의 다이제스트). 다르면 `bench_local_mismatch`다(`hbs_wire.md`의 「P2-C」). `bench.recover`는 `Unchecked`다.
+- **시험(LB-N).** 스크래치 프로젝트에서: 두 층의 첫 줄(있음, 없음, 두 언어), 읽지 못한 로컬 층의 종료 2와 장비에 닿지 않음, 로컬 층의 진단, 주소 없는 장비의 사전 점검 거절(포트를 열지 않음: 메모리 상대와 연습 세션), 머리의 두 입력과 장비의 층, 로컬 층의 `expect`가 바꾼 지문, 주소만 바꾼 잠금 키.
+
+## P2-C · 실행 묶음 (계약 변경 P2-C, ADR 0058)
+
+구현은 꾸러미 SUITE-N1(실행과 기록), SUITE-N2(명령줄과 내보내기)다.
+
+### 명령줄
+
+```
+hbs run --suite <묶음 파일> [--dut <파일>…] ( --simulated | --bench <파일> --arm <허가 id> ) [--image <이름>=<경로>…] [--require verified] --out <폴더>
+hbs check --suite <묶음 파일> [--dut <파일>…] [--bench <파일>]
+hbs plan --suite <묶음 파일> --dut <파일>
+```
+
+- `--suite`는 한 번이다(두 번이면 `Repeated`). 테스트 파일 인자, `--tag`, `--test`와 함께 주면 `Conflict`다(둘째에 쓴 쪽의 자리에서, 22.2절의 꼴): 파일과 선택은 묶음의 항목이 정한다.
+- 묶음이 `duts`를 선언했으면 `--dut`를 주지 않는다: 주면 사용법 오류 `SuiteDeclaresDuts`(아래 표). 그때 프로필 축은 묶음의 `duts`다(20.3.1절의 규칙 그대로: 둘 이상이면 시뮬레이션만, 벤치는 하나). 선언하지 않았으면 `--dut`가 지금처럼 필요하다(`Missing { option: "--dut" }`).
+- 묶음 파일, 범위 파일, 항목 파일, `duts`의 경로는 `hbs_files::resolve_sibling`으로 묶음 파일의 폴더에서 푼다.
+- 읽기와 적재의 오류(묶음 파일을 읽지 못함, 복호의 진단, 항목 파일을 읽지 못함)는 지금의 적재 오류의 길이다(종료 2, 실행 폴더 없음, 8.2절).
+
+| 오류 | 메시지 | English | 종료 |
+|---|---|---|---|
+| `SuiteDeclaresDuts` | `hbs: 묶음 <경로>이 DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다` | `hbs: suite <path> declares its DUT profiles; do not also give --dut` | 2 |
+
+### 실행과 기록
+
+- 계획은 `hbs_plan.md`의 「실행 묶음의 계획」, 엔진은 `hbs_engine.md`의 「실행 묶음」이다. 한 프로필의 묶음 실행은 실행 폴더 하나, 기록 하나다.
+- **기록 머리의 입력**(20.8절의 표를 넓힘, 판 5): 맨 앞에 `suite`(묶음 파일, 받은 경로를 푼 글), 범위가 있으면 `suite_scope`, 그다음 항목 차례의 `test`, `dut` 사슬, `sim`, `import`(범위 파일의 닫힘이 먼저, 그다음 항목 차례로), `procedure`, `listed_dut`, `type`. 실행 입력 다이제스트는 `hbs_files.md` 41.3절의 줄이다. 머리 끝의 `suite`는 `{name, in, stop_on}`이다.
+- **결과 줄(7.1절).** 지금과 같다. `not_run` `suite_stopped`의 테스트는 판정 낱말 `미평가(묶음 중단)` / `Not evaluated (Suite stopped)`의 줄이다. 묶음 준비가 실패한 실행의 테스트는 `오류(묶음 준비 실패)` / `Error (Suite setup failed)`다. 실행 단위 요약 줄은 묶음의 이름을 단다: `[시뮬레이션 실행] 묶음 nightly · …`(꼴은 SUITE-N2가 7.1절에 적는다).
+- **종료 코드.** 기록의 접기가 정한다(`hbs_record.md`의 「기록 판 5」): 묶음 중단은 2를 주지 않는다. 프로필 축의 종료 코드 규칙(20.7.1절)은 그대로다.
+- **손 기준.** `fixtures/s11/suites/nightly.run.jsonl`: `fixtures/s11/suites/project/`에 `fixtures/s1/project/`의 `tests/`와 `duts/`를 더한 프로젝트에서 `hbs run --suite suites/nightly.suite.toml --dut duts/board_a.dut.toml --simulated --out runs`의 기록(가린 머리 밖 바이트가 같다, 종료 1).
+
+### 엔진 제어의 묶음 시작
+
+엔진 모드는 `run.start`의 `suite`(`hbs_wire.md`의 「P2-C」)를 위의 실행으로 돌린다: 묶음 파일을 읽고 다이제스트를 대고, `tests`가 항목을 푼 경로와 같고, `selection`이 비었고, 묶음의 `duts`가 있으면 사슬의 잎이 그 가운데 하나인지 본다. 아니면 실행 폴더 전에 `usage`(`suite_selection`, `suite_entries`, `suite_duts`, `suite_invalid`)다. 실행 입력 다이제스트는 `input_sha256` 하나다.
+
+### 여러 기록의 내보내기
+
+`hbs export <실행 폴더>… --format junit|csv|csv-lines`. 폴더를 하나 이상 받는다(프로필 축의 묶음 실행이 프로필마다 기록을 쓴다).
+
+- 폴더 하나의 바이트는 지금 그대로다(기록 내보내기 절).
+- 둘 이상이면 모든 폴더를 먼저 읽고 확인한다. 하나라도 실패하면 아무것도 쓰지 않고 그 폴더와 원인으로 종료 2다. 같은 폴더(받은 글이 같은 것)를 두 번 주면 `Repeated`다.
+- JUnit: 첫 줄 `<?xml version="1.0" encoding="UTF-8"?>`, 그다음 `<testsuites>`, 폴더마다(받은 차례) 그 폴더 하나의 내보내기에서 첫 줄(XML 선언)을 뺀 줄들을 각 줄 앞에 빈칸 둘을 붙여, 그다음 `</testsuites>`. 줄 끝은 지금과 같다.
+- CSV와 줄 단위 CSV: 머리 행 하나, 그다음 폴더마다(받은 차례) 그 폴더 하나의 내보내기에서 머리 행을 뺀 행들.
+- 알림 줄(꼬리 없는 기록, 시작한 쪽, 찢긴 마지막 줄)은 폴더마다 지금 규칙으로 stderr에 쓰고 폴더의 경로를 앞에 단다.
+- 사용법 줄: `Usage: hbs export <run-folder>... --format junit|csv|csv-lines` / `사용법: hbs export <실행 폴더>… --format junit|csv|csv-lines`.
+- 묶음 기록의 JUnit에는 `suite`, `suite_digest` 속성이 있다(`hbs_record.md`의 「기록 판 5」).
+- **시험(SUITE-N2).** 폴더 하나의 바이트가 그대로임(기존 손 기준), 둘의 JUnit·CSV·줄 단위 CSV(손으로 쓴 기대), 하나가 실패하면 아무것도 쓰지 않음, 같은 폴더 두 번, 두 언어의 사용법 줄.
+
+## P2-C · 계산 코드 명령 (계약 변경 P2-C, ADR 0059)
+
+- 호스트의 몫은 「5단계 계약 39 · 코드 명령」과 「코드 명령 호스트 하나」의 길 그대로다. 더하는 것: 계산 명령의 콜백 거부(`computed_command`), 계산 출력의 대조와 시각(엔진이 받은 순간), 결과의 `detail`을 엔진에 넘김(`hbs_wire.md`의 「P2-C」, `hbs_engine.md`의 「계산 코드 명령」). 구현은 CALC-N1이다.
+- `hbs pack test <팩 폴더>`는 팩이 `command_vectors`를 나열했으면 그 손 계산 벡터를 돌린다(`conformance.md`의 「손 계산 벡터」). 형식 벡터(「코드 명령 팩의 실행·적합성」)는 그대로 돈다. 손 계산 벡터의 줄은 사례마다 `<명령> 사례 <k> 통과` / `<command> case <k> passed`, 실패는 `<명령> 사례 <k> 실패 · <까닭>` / `<command> case <k> failed · <reason>`이고 실패가 하나라도 있으면 종료 1이다(22.4절의 `Failed`). 구현은 CALC-N2다.
+- 제품 팩 `calc`의 자리와 프로그램(`packs\calc\`, `hbs-cmd-calc.exe`)과 앱 폴더 꾸리기는 CALC-N2가 4절과 앱 폴더 표에 적는다.
 
 ## 꾸러미 PKX: 팩 설치 UX와 zip 설치 ([ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
 

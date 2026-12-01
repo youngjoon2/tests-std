@@ -1,0 +1,40 @@
+# hbs-template 1 · 템플릿(미검증)
+# The debugger pack of hbs-driver-t32, the product's driver for the TRACE32 Remote API
+# (docs/interfaces/hbs_driver_t32.md). The app folder holds it complete:
+# ops\build-app.ps1 and ops\build-app.cmd put the driver hbs-driver-t32.exe beside this file
+# (target\app\templates\t32_debugger\). The driver runs only as the file this pack lists, from
+# the pack's own folder. The Remote API library is not part of hbstudio: it is the one of the
+# TRACE32 installation of the PC, a 64-bit DLL.
+#
+# To use it (manual, "Debugger packs"): copy this folder to <project>\.hbstudio\packs\ under the
+# pack id (example.t32_debugger), write the SHA-256 of the DLL in api_sha256 below, declare the
+# target in target.toml, give the DLL's absolute path and the target's byte order in the bench
+# file (settings = { api_library = "...", byte_order = "big" }), then allow the pack in the pack
+# manager. A pack the PC has not allowed starts no driver.
+id = "example.t32_debugger"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT OR Apache-2.0"
+files = ["pack.toml", "hbs-driver-t32.exe", "target.toml"]
+
+[[driver]]
+id = "example.t32_debugger"
+implements = ["debugger@1"]
+groups = []
+transports = ["tcp"]
+open_effects = ["bytes"]
+identify = "none"
+run = { program = "hbs-driver-t32.exe" }
+
+[driver.settings]
+# The absolute path of the Remote API DLL of this PC. No default: the bench file gives it.
+api_library = { type = "text" }
+# The DLL's SHA-256: "sha256:" and 64 lowercase hex digits, written here before the pack is
+# allowed (certutil -hashfile <dll> SHA256 prints them). The driver loads a DLL only when its
+# bytes have this digest; until it is written, it loads none.
+api_sha256 = { type = "text", default = "sha256:write-the-sha-256-of-the-api-dll-here" }
+# The target's byte order. No default: it is a fact of the target, which the bench file gives.
+byte_order = { type = "(little|big)" }
+# The driver takes byte-addressed targets only.
+address_unit_bytes = { type = "int", default = "1" }
+target_layout = { type = "path", default = "'target.toml'" }

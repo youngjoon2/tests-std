@@ -97,7 +97,7 @@
 
 GDB RSP 디버거 드라이버 `hbs-driver-gdb.exe`가 `debugger@1`을 구현한다.
 
-- **입구.** 벤치 파일의 장비 `driver`. GDB 서버(J-Link GDB Server, OpenOCD, pyOCD)를 TCP로 잇는다.
+- **입구.** 벤치 파일의 장비 `driver`. GDB 서버(J-Link GDB Server, OpenOCD, pyOCD)를 TCP로 잇는다. 드라이버는 앱 폴더의 디버거 팩 템플릿 `templates\rsp_debugger\`에 실린다([FS-TYP-13](#fs-typ-13)).
 - **규칙과 한계.** 쓰기와 레지스터 쓰기는 destructive이고 영역 한계를 지난다. flash는 지원하지 않는다.
 - **검증.** ACC-5.2: 자동 몫은 루프백 RSP 상대로 확인. 실제 GDB 서버는 실장비 미검증.
 - **근거.** TYP-7. 설계 [3장](../design/03-device-types.md). [`hbs_driver_gdb.md`](../interfaces/hbs_driver_gdb.md).
@@ -107,7 +107,7 @@ GDB RSP 디버거 드라이버 `hbs-driver-gdb.exe`가 `debugger@1`을 구현한
 
 TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API DLL을 적재해 `debugger@1`을 구현한다.
 
-- **입구.** 벤치 파일의 장비 `driver`와 DLL 경로.
+- **입구.** 벤치 파일의 장비 `driver`와 DLL 경로. 드라이버는 앱 폴더의 디버거 팩 템플릿 `templates\t32_debugger\`에 실린다([FS-TYP-13](#fs-typ-13)).
 - **규칙과 한계.** 제품은 DLL을 싣지 않는다. flash는 지원하지 않는다.
 - **검증.** ACC-5.2: 자동 몫은 시험용 DLL로 확인. 벤더 DLL은 실장비 미검증.
 - **근거.** TYP-7. [`hbs_driver_t32.md`](../interfaces/hbs_driver_t32.md).
@@ -172,6 +172,16 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 - **검증.** ACC-3.15 소유자 확인 필요(장비 없음).
 - **근거.** TYP-10. [`hbs_cli.md`](../interfaces/hbs_cli.md) 22.6절. 설명서 [벤치를 여는 명령](../manual/README.md#벤치를-여는-명령).
 - **크레이트.** [`hbs_cli`], [`hbs_link`].
+
+#### FS-TYP-13
+
+디버거 팩 템플릿 둘을 드라이버와 함께 앱 폴더에 싣고, 팩이 없으면 벤치 설정 마법사가 그 사실과 설치 길을 보인다(꾸러미 ONB-2, IMP-003).
+
+- **입구.** 앱 폴더의 `templates\rsp_debugger\`(`pack.toml`, `target.toml`, `hbs-driver-gdb.exe`)와 `templates\t32_debugger\`(`pack.toml`, `target.toml`, `hbs-driver-t32.exe`). `ops\build-app.ps1`·`ops\build-app.cmd`가 드라이버를 지어 그 폴더에 넣는다. 사람이 폴더를 프로젝트의 `.hbstudio\packs\<팩 id>\`로 복사해 `target.toml`(TRACE32면 `pack.toml`의 `api_sha256`)을 적고 팩 관리자에서 허용한 뒤, 장비를 벤치 파일에 적는다. 벤치 설정 마법사의 드라이버 단계는 고른 타입이 `debugger@1`이고 어느 팩도 그 타입의 드라이버를 선언하지 않으면 「디버거 팩 없음」과 설치 길을 보인다.
+- **규칙과 한계.** 제품 팩이 아니라 템플릿이다: 팩 다이제스트가 빌드마다 다른 드라이버 실행 파일을 덮어 제품 팩 표에 적을 수 없고, 타깃 배치는 타깃마다 다르다. 템플릿의 `target.toml`은 아무것도 선언하지 않고(쓰기, 레지스터 없음), `byte_order`와 TRACE32의 `api_library`는 기본값이 없어 벤치 파일이 준다. TRACE32의 `api_sha256`은 다이제스트가 아닌 자리 표시라 적기 전에는 DLL을 적재하지 않는다. 마법사의 드라이버 목록은 기술 파일 드라이버만 담으므로 디버거 장비는 마법사가 고르지 않는다. 안내는 그 타입의 드라이버를 선언한 팩이 하나라도 있으면(허용 전이라도) 보이지 않는다. 두 드라이버가 링크하는 외부 패키지는 `notices\third-party\`가 덮는다.
+- **검증.** 수용 항목 없음. `hbs_driver_gdb`·`hbs_driver_t32`의 `tests/template`(매니페스트, 빈 배치, 기본값 없는 설정, 나열된 이름으로만 시작, T32는 시험용 DLL로 열기), `hbs_view_bench`의 `tests/setup`(`the_driver_step_says_no_debugger_pack_and_how_to_install_one`, `a_copied_debugger_template_ends_the_missing_pack_guidance`, `the_guidance_names_the_shipped_debugger_templates`), 자체 시험 `build-app-debugger-*`. 실장비 미검증.
+- **근거.** TYP-7. [`hbs_driver_gdb.md`](../interfaces/hbs_driver_gdb.md), [`hbs_driver_t32.md`](../interfaces/hbs_driver_t32.md), [`hbs_view_bench.md`](../interfaces/hbs_view_bench.md) 38.2절, [ux.md 3절](ux.md#3-상태-낱말), [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절. 설명서 [디버거 팩](../manual/README.md#디버거-팩).
+- **크레이트.** [`hbs_view_bench`], [`hbs_driver_gdb`], [`hbs_driver_t32`], [`hbs_schema`] 상태 낱말 하나, `ops\build-app.*`.
 
 ### 1.3 팩과 플러그인 (PCK)
 
@@ -871,6 +881,16 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 - **근거.** UI-16, HBT-1. [ADR 0038](../adr/0038-csv-format-view-convert-import-export.md). [`scenario-csv.md`](../interfaces/scenario-csv.md), [scenario-and-export.md](scenario-and-export.md). 설명서 [CSV 형식으로 보기와 변환](../manual/README.md#csv-형식으로-보기와-변환).
 - **크레이트.** [`hbs_plan`], [`hbs_workspace`], [`hbs_view_source`], [`hbs_catalog`], [`hbstudio`].
 
+#### FS-EDT-15
+
+옛 CSV 테스트 파일을 초안 `.hbt`로 가져온다. 바뀌지 않은 행은 원문을 지닌 「변환 안 된 줄」로 남고, 그런 줄이 남은 동안 그 파일은 돌지 않는다(꾸러미 CSVD, ADR 0056).
+
+- **입구.** 명령줄 `hbs convert <test.csv> <new.hbt> --draft`(`--draft` 없이는 엄격한 변환). 앱의 「테스트 파일 가져오기」의 초안 갈래와 빠른 수정 「이 줄 다시 변환」은 꾸러미 CSVD-G가 단다.
+- **규칙과 한계.** 슬롯(TC#, Sequence)은 통째로 바뀐다: 모든 행이 바뀌고 슬롯의 시간이 `.hbt` 꼴을 가질 때만 엄격한 변환의 줄이고, 아니면 그 슬롯의 모든 행이 `unconverted <이유> '<원문>'` 줄이다. 이유는 `unresolved`, `param`, `conflict`, `structure`, `timing`, `declaration`, `slot`(같은 슬롯의 다른 행이 바뀌지 않음), `hold`(테스트가 잡은 보유를 놓지 않고 끝남, 원문 대신 해제 명령)다. 원문은 CSV 행과 바이트가 같다. 엄격한 변환이 되는 파일의 초안은 그 결과와 바이트가 같다. 형식 오류가 있는 CSV, 한도를 넘는 CSV, 팩의 대응표를 읽지 못하는 경우에는 초안이 없다. 그런 줄마다 정적 검사가 `unconverted-line`(풀리지 않음)을 내어 정적 검사, 사전 점검, 시뮬레이션, 벤치가 모두 거부된다(건너뛰거나 고르지 않은 테스트의 줄도). 다시 변환은 그 줄의 슬롯을 지금 대응표로 다시 보고 그 줄들만 바꾼다(필요한 `uses`와 `hold` 줄을 더할 뿐, `hold` 줄은 사람이 지운다). 초안은 CSV로 다시 내보내지 않는다(`변환할 수 없음`). 팩 대응표 판 2는 `kind = "call"`(역할 없는 그룹·코드 명령), `const`, `words`, `unit`, 기대의 범위(`expected_min`, `expected_max`)를 더하고 판 1은 그대로 읽는다. std 팩의 대응표는 판 1 그대로다. `hbs convert`는 새 파일이 있으면 쓰지 않고, 끝 코드는 0(모두 바뀜), 1(변환 안 된 줄이 든 초안), 2(만들지 않음)다. AI의 가져오기는 초안을 쓰지 않는다.
+- **검증.** 자동 시험으로 확인: `crates/hbs_plan/tests/csv_draft`(초안의 바이트, 이유마다의 손 짝, 원문의 속성 시험, 계획의 거부, 슬롯, 다시 변환의 국소성 속성 시험, 판 2 규칙의 두 방향), `crates/hbs_script/tests/unconverted`(꼴, 자리, 원문의 속성 시험), `crates/hbs_catalog/tests/csv_map`(판 2의 해석과 거부), `crates/hbs_cli/tests/convert`(명령줄). 화면은 CSVD-G의 몫이다.
+- **근거.** [ADR 0056](../adr/0056-csv-draft-import.md), [ADR 0038](../adr/0038-csv-format-view-convert-import-export.md). [`scenario-csv.md`](../interfaces/scenario-csv.md) 「대응표 판 2」, 「초안 가져오기」. 설명서 [CSV 초안으로 가져오기](../manual/README.md#csv-초안으로-가져오기).
+- **크레이트.** [`hbs_script`], [`hbs_catalog`], [`hbs_plan`], [`hbs_cli`].
+
 ### 1.10 검사 (CHK)
 
 요구: [1.10절](requirements.md#110-검사-chk).
@@ -1382,7 +1402,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 빌드는 토큰 스크립트로만 돌리고 디스크 예산을 지킨다.
 
 - **입구.** `tools/cargo.ps1`(PowerShell), `tools/cargo.cmd`(cmd.exe).
-- **규칙과 한계.** 모든 worktree에 빌드 자리가 둘, 작업 수는 2다. 드라이브 여유가 30 GB 아래면 거부한다. 산출물은 worktree의 `target\` 아래다. 앱 실행 폴더는 `ops\build-app.ps1`·`ops\build-app.cmd`가 같은 입구로 release를 지어 `target\app\`에 꾸린다: 제품 실행 파일 여섯, `packs\`, `templates\`, 그리고 라이선스와 고지문 `notices\`(저장소의 라이선스, 실은 글꼴·아이콘·색·GPUI 코드의 고지문, 링크되는 외부 패키지의 목록과 라이선스 본문 `notices\third-party\`). 그 외부 패키지 목록은 `tools\third-party.ps1`이 `Cargo.lock`에서 오프라인으로 다시 쓴다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). `third-party\`에 쓸 이름과 대소문자만 다른 파일이나 폴더(폴더 자신 포함)가 있으면 그 스크립트는 아무것도 바꾸지 않고 두 이름을 말하며 1로 끝난다(Windows는 두 이름을 하나로 연다. 검토 BB3-FN의 F17, 꾸러미 BB3-FIX-TOOL). `build-app`의 두 입구는 인자를 받지 않고, 빈 인자(`""`)도 인자로 보아 2로 거부한다(검토 BB3-FN의 F19). 외부 패키지의 소스는 저장소의 `vendor\`에 있고, `.cargo\config.toml`이 crates.io와 `Cargo.lock`의 git 출처를 모두 그곳으로 바꿔 쥐고 `[net] offline = true`로 돈다. 그래서 두 입구, gate, 앱 실행 폴더의 빌드와 시험에 네트워크가 필요 없고, `vendor\`에 없는 패키지는 cargo의 오류로 실패하며 내려받지 않는다(판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). 툴체인, MSVC와 Windows SDK는 담지 않는다(네트워크 없는 PC의 길은 [setup.md](../process/setup.md#12-네트워크-없는-pc) 12절. Rust의 단독 설치본은 받아들이지 않는다, 판정 J108의 5). 스크립트(`third-party.ps1`)도 cargo를 `--offline`으로만 돌리고, gate의 `cargo metadata --format-version 1 --all-features --locked --offline`(단계 `vendor`가 짓고 `layers`가 쓴다)도 그렇다(검토 BB3-FN의 F18: 판정 J99로 문서를 먼저 사실대로 고쳤고, 꾸러미 VENDOR가 `--offline`을 붙였다). `Cargo.lock`을 바꾸는 꾸러미는 새 패키지를 받는 동안만 네트워크를 쓰고, 그 뒤 `tools\vendor.ps1`, `tools\third-party.ps1`, gate 순서로 돌린다([tools/README.md 「Vendored sources」](../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml)).
+- **규칙과 한계.** 모든 worktree에 빌드 자리가 둘, 작업 수는 2다. 드라이브 여유가 30 GB 아래면 거부한다. 산출물은 worktree의 `target\` 아래다. 앱 실행 폴더는 `ops\build-app.ps1`·`ops\build-app.cmd`가 같은 입구로 release를 지어 `target\app\`에 꾸린다(인자 `dev`면 dev 프로필로 짓고 `DEV-BUILD.txt`를 더한다, 꾸러미 ONB-2): 제품 실행 파일 여섯, `packs\`, `templates\`(디버거 팩 템플릿 둘의 폴더에 그 드라이버, [FS-TYP-13](#fs-typ-13)), 그리고 라이선스와 고지문 `notices\`(저장소의 라이선스, 실은 글꼴·아이콘·색·GPUI 코드의 고지문, 링크되는 외부 패키지의 목록과 라이선스 본문 `notices\third-party\`). 그 외부 패키지 목록은 `tools\third-party.ps1`이 `Cargo.lock`에서 오프라인으로 다시 쓴다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). `third-party\`에 쓸 이름과 대소문자만 다른 파일이나 폴더(폴더 자신 포함)가 있으면 그 스크립트는 아무것도 바꾸지 않고 두 이름을 말하며 1로 끝난다(Windows는 두 이름을 하나로 연다. 검토 BB3-FN의 F17, 꾸러미 BB3-FIX-TOOL). `build-app`의 두 입구는 인자를 받지 않거나 소문자 `dev` 하나만 받고, 다른 인자와 빈 인자(`""`)는 2로 거부한다(검토 BB3-FN의 F19, 꾸러미 ONB-2). 외부 패키지의 소스는 저장소의 `vendor\`에 있고, `.cargo\config.toml`이 crates.io와 `Cargo.lock`의 git 출처를 모두 그곳으로 바꿔 쥐고 `[net] offline = true`로 돈다. 그래서 두 입구, gate, 앱 실행 폴더의 빌드와 시험에 네트워크가 필요 없고, `vendor\`에 없는 패키지는 cargo의 오류로 실패하며 내려받지 않는다(판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). 툴체인, MSVC와 Windows SDK는 담지 않는다(네트워크 없는 PC의 길은 [setup.md](../process/setup.md#12-네트워크-없는-pc) 12절. Rust의 단독 설치본은 받아들이지 않는다, 판정 J108의 5). 스크립트(`third-party.ps1`)도 cargo를 `--offline`으로만 돌리고, gate의 `cargo metadata --format-version 1 --all-features --locked --offline`(단계 `vendor`가 짓고 `layers`가 쓴다)도 그렇다(검토 BB3-FN의 F18: 판정 J99로 문서를 먼저 사실대로 고쳤고, 꾸러미 VENDOR가 `--offline`을 붙였다). `Cargo.lock`을 바꾸는 꾸러미는 새 패키지를 받는 동안만 네트워크를 쓰고, 그 뒤 `tools\vendor.ps1`, `tools\third-party.ps1`, gate 순서로 돌린다([tools/README.md 「Vendored sources」](../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml)).
 - **검증.** ACC-0.3 자동 시험으로 확인. 꾸러미 BB3-FIX-TOOL의 자체 시험(`tools/test-gate.ps1`): `third-party-writer-refuses-a-file-in-another-letter-case`, `…-a-folder-…`, `…-a-top-folder-…`, `third-party-script-refuses-another-letter-case`, `third-party-network-as-the-readme-says`, `build-app-cmd-takes-no-empty-argument`, `build-app-ps1-takes-no-empty-argument`. 네트워크 없는 빌드는 수용 항목 없음: 꾸러미 VENDOR가 빈 cargo 홈으로 빌드, 시험, 전체 gate, `ops\build-app.ps1`을 확인했다(그 보고). 자체 시험 `vendor-script-runs-cargo-offline`, `vendor-config-is-the-text`. 네트워크 없는 실제 PC에서는 해 보지 않았다(setup.md 12절).
 - **근거.** QLT-8. [`tools/README.md`](../../tools/README.md). [ADR 0044](../adr/0044-build-from-cmd.md), [ADR 0055](../adr/0055-vendored-dependencies.md).
 - **크레이트.** 없음(`tools/`).
@@ -1406,6 +1426,16 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 - **검증.** ACC-1.3 자동 시험으로 확인.
 - **근거.** QLT-5. [`hbs_testkit.md`](../interfaces/hbs_testkit.md).
 - **크레이트.** [`hbs_testkit`].
+
+#### FS-QLT-5
+
+앱 실행 폴더의 release 빌드를 다른 PC에 가져갈 포터블 ZIP 하나와 그 SHA-256으로 묶고, 묶은 것을 풀어 확인한다(꾸러미 ONB-2, IMP-013, 소유자 결정 C의 J112).
+
+- **입구.** `ops\package-app.ps1`(PowerShell), `ops\package-app.cmd`(cmd.exe). 인자는 없다.
+- **규칙과 한계.** 먼저 같은 셸의 `build-app`을 인자 없이 돌려 release로 `target\app\`을 새로 꾸린다(그래서 dev 빌드는 묶이지 않는다). 판은 뿌리 `Cargo.toml`의 `[workspace.package]` `version`(실행 파일의 판과 같다)이고 git에 묻지 않는다. 글자는 영문자, 숫자, `.`, `+`, `-`만 받는다. `target\dist\hbstudio-<판>.zip`(맨 위 폴더 없이 `/` 경로)과 `.zip.sha256`(소문자 16진 64자리, 빈칸 둘, 이름, 줄 끝 없음)을 쓰고, 빈 폴더 `target\dist\check\`에 풀어 파일과 바이트가 같은지, 그 폴더의 `hbs.exe help`가 0으로 끝나는지 본다. 설치 프로그램과 서명은 없다. 배포 경로는 사내에서 정한다. cmd.exe 판은 Windows의 `tar.exe`, `certutil.exe`, `fc.exe`를 쓰고 `hbs.exe help`를 기다리는 한도가 없다.
+- **검증.** 수용 항목 없음. 자체 시험(`tools/test-gate.ps1`)의 `package-app-*`(두 셸이 같은 파일을 묶음, dev 빌드 뒤에도 release를 묶음, `.sha256`, 풀린 사본과 `hbs.exe help`의 시작, 판의 이름, 판의 거부, 빌드 실패, `hbs.exe help` 실패, 인자 거부). 실제 release 빌드로 묶는 것은 이 PC에서 사람이 한다.
+- **근거.** QLT-8. [`tools/README.md`](../../tools/README.md)의 Portable ZIP. [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절. 설명서 [다른 PC에 가져갈 ZIP](../manual/README.md#다른-pc에-가져갈-zip).
+- **크레이트.** 없음(`ops/`).
 
 ## 2. 요구와 다른 점
 
@@ -1591,7 +1621,8 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | FS-AST-4 | 사본 폴더는 한 층이다 | 설명서 |
 | FS-AST-10 | 조작 카드는 대화 기록의 끝에 놓이고 도구 행 곁에 놓이지 않는다. 카드에는 상태 줄만 있다. 대화를 닫으면 카드도 보이지 않는다 | 설명서 |
 | FS-AST-13 | 실행 중의 AI 정지·디버그 조작과 벤치 실행 확인의 답은 기록에 없다. `hbs run`의 결과 줄과 내보낸 문서에 시작한 쪽이 없다 | 설명서 |
-| FS-EDT-14 | `.csv` 파일은 보기만. std 팩은 대기만 대응하고 장비 동작과 기대 행은 CSV를 읽으면 `풀리지 않음`, `.hbt`에서 바꾸면 `대응 없음`이다. setup, teardown, 그룹, 반복, `always`, `never`, import, 태그, 사람의 줄은 옮기지 못한다. 부분 변환은 없다 | `packs/std/csv-map.toml` |
+| FS-EDT-14 | `.csv` 파일은 보기만. std 팩은 대기만 대응하고 장비 동작과 기대 행은 CSV를 읽으면 `풀리지 않음`, `.hbt`에서 바꾸면 `대응 없음`이다. setup, teardown, 그룹, 반복, `always`, `never`, import, 태그, 사람의 줄은 옮기지 못한다. 엄격한 변환에 부분 변환은 없다(CSV에서 `.hbt`로는 초안이 있다, FS-EDT-15) | `packs/std/csv-map.toml` |
+| FS-EDT-15 | 슬롯 하나가 한 행 때문에 통째로 변환 안 된 줄이 된다. 다시 변환은 그 슬롯의 자리만 보므로, 슬롯의 일부를 손으로 고쳐 쓴 뒤에는 결과를 보장하지 않는다. `hold` 줄은 해제가 나중에 바뀐 뒤에도 사람이 지운다. 읽히지 않는 행(형식 오류, `Params` 칸의 문법)이 하나라도 있으면 초안이 없다. 화면의 갈래는 아직 없다(CSVD-G) | [ADR 0056](../adr/0056-csv-draft-import.md)의 결과 |
 | FS-EXE-4 | 명령줄은 표준 출력에만 쓴다. 팩 그룹 파일의 줄은 줄 단위 CSV에서 글과 경계가 비고 JUnit·CSV에서 `expected`가 빈다. 판정 줄의 경계를 기록에 적지 않는다 | `crates/hbs_cli/src/command.rs`의 `export_args` |
 | FS-PCK-5 | `modbus_rtu`에서 답 없는 `kick`을 막는 규칙이 없다(보류). 제품 드라이버로 돌리는 적합성의 기한(열기와 안전 호출 5 s, 호출 4 s, 코드 명령의 띄우기·교환·끝 각 5 s)은 제품 상수라, PC의 부하가 크면 사용자의 `hbs pack test`도 그 기한으로 실패할 수 있다(판정 J78). 저장소의 그 시험들은 같은 시험 실행 파일 안에서 혼자 돌아(`hbs_testkit::supervise_alone`) 서로의 부하로는 뒤집히지 않지만, 다른 프로세스의 부하는 막지 않는다(판정 J83, [`hbs_cli.md`](../interfaces/hbs_cli.md)의 「꾸러미 FU3-CONF」) | 설명서 [프로젝트 팩](../manual/README.md#프로젝트-팩)의 「지금의 한계」. 기한은 `crates/hbs_link/src/conformance/connection.rs`의 `LIMIT`, `crates/hbs_link/src/conformance/runner/calls.rs`의 `deadline_ms`, `crates/hbs_cli/src/packs/command_test.rs`의 `LIMIT` |
 | FS-PCK-3 | `hbs pack disable <id>`는 그 팩의 모든 판·자리·폴더의 허용을 한꺼번에 거둔다(하나씩은 팩 관리자의 [허용 해제]). 고정하지 않은 프로젝트 팩의 문제는 `hbs check`의 종료 코드에 세지 않는다 | 설명서 |
@@ -1641,6 +1672,17 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 |---|---|---|
 | ACC-0.4 | O8의 답과 O1의 기본값·기한이 문서에 적혔다 | 소유자 확인(2026-11-19) |
 | ACC-0.5 | `pre-pivot` 태그가 있다 | 자동 시험으로 확인(2026-11-19) |
+
+### 4.6 계약은 있고 구현은 아직인 것 (2단계 개선, 계약 변경 P2-C)
+
+계약, 손 기준, 골격만 병합된 기능이다. 1절의 기능이 아니다: 동작은 물결 2의 구현 꾸러미가 넣고, 그때 1절에 `FS-…` ID를 붙인다. 골격 함수는 「이 단계에 없음」(`NotInThisStage`)을 답한다.
+
+| 기능 | 계약 | 구현 꾸러미 | 지금 판에서 |
+|---|---|---|---|
+| 로컬 벤치 층: 공용 층 `<이름>.bench.toml`과 이 PC의 `<이름>.bench.local.toml`, 값마다의 층, 주소 없음 | [ADR 0057](../adr/0057-local-bench-layer.md), `hbs_bench.md` 33절, `hbs_files.md` 41절, `hbs_wire.md`·`hbs_cli.md`의 「P2-C」 | LB-N(안전 별도 검토), LB-G | 벤치는 한 파일이고 `address`가 필수다. `*.bench.local.toml`은 읽지 않는다 |
+| 실행 묶음: `*.suite.toml`, 묶음 범위, `stop_on`, `hbs run`·`check`·`plan`의 `--suite`, 여러 기록의 내보내기 | [ADR 0058](../adr/0058-run-suites.md), `hbs_bench.md` 34절, `hbs_plan.md`·`hbs_engine.md`·`hbs_cli.md`의 「P2-C」 | SUITE-N1(별도 검토), SUITE-N2, SUITE-G | `--suite`는 모르는 인자다. `hbs export`는 폴더 하나다 |
+| 계산 코드 명령: 제품 팩 `calc`(열둘), 출력 타입·따르는 차원·출처 `계산`, 손 계산 벡터 | [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」·「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | CALC-N1(별도 검토), CALC-N2, CALC-G | 코드 명령의 출력은 단위 있는 양뿐이고 `origin = "computed"`는 `word-unknown`이다. `packs\calc\`가 없다 |
+| 기록 판 5 | `hbs_record.md`의 「기록 판 5」 | 위의 첫 구현 꾸러미가 판을 올린다 | 쓰는 판은 4다 |
 
 ## 5. 수용 항목에서 기능으로
 

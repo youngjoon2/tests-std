@@ -830,3 +830,12 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
   - 남은 한계: 도구 줄이 최소 경로·범위와 팩 항목의 최소 너비(팩 이름의 첫 글자와 말줄임표, 설치 상태 전체)의 합보다 좁으면 줄의 앞부터 가려진다. 경로가 먼저 가려지고(진단 수는 아래 줄 오른쪽에 있다), 그보다 좁으면 진단 수의 왼쪽도 가려진다. 팩의 설치 상태는 끝까지 보인다. +4 영어에서 그 너비는 404 DIP다.
 - 아이콘만인 항목(확인된 팩)은 줄지 않고, 글이 있는 항목의 아이콘도 글에 자리를 내주지 않는다(R2).
 - 시험: `tests/part2/strip.rs`의 `the_toolbar_cuts_no_path_scope_or_pack_name_while_it_has_room`, `a_zoomed_toolbar_keeps_the_size_of_the_verified_pack_icon`, `the_counts_stay_whole_and_apart_from_the_pack_beside_a_scope`(범위 있음, 미검증 팩, +4·기본·최소 크기, 두 언어, 한 줄과 두 줄).
+
+## CSV 초안의 표면 (꾸러미 CSVD, ADR 0056)
+
+꾸러미 CSVD는 이 뷰를 바꾸지 않는다. 엄격한 변환의 보기와 토글, CSV 표, 거부 표는 그대로다. 초안의 화면(가져오기의 초안 갈래, 빠른 수정 「이 줄 다시 변환」 / "Convert this line again", 탭의 `초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)`, 카드와 문제 패널의 자리 줄)은 꾸러미 CSVD-G가 다음 표면으로 짓는다.
+
+- 초안: `hbs_plan::scenario_csv::draft`(글, 바뀐 행 수, 이유마다의 자리 수).
+- 다시 변환: `hbs_plan::scenario_csv::reconvert`(패치, 또는 `NotUnconverted`·`Hold`·`Refused`).
+- 자리의 수와 자리: `hbs_plan::scenario_csv::unconverted_lines(&Script)`, 계획의 진단 `unconverted-line`([hbs_plan.md](hbs_plan.md) 4.12절).
+- 낱말: `hbs_plan::scenario_csv::unconverted_label`과 `ux.md` 3절. 원문 뷰의 토큰은 `hbs_script`의 토큰 부류 그대로다(`unconverted`와 이유는 키워드, 원문은 글, [hbs_script.md](hbs_script.md) 31절).

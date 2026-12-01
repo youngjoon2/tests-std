@@ -14,7 +14,8 @@
 //! read the simulator's inputs, the run input digest and the header of 20.8.
 //! [`run_profiles`] and [`check_profiles`] run and check one profile after another when `--dut`
 //! is given more than once (judgment D-28, 20.5.3, 20.7.1), and [`check_bench`] checks a bench
-//! file without equipment (20.5.2). The
+//! file without equipment (20.5.2). [`convert`] makes a CSV test file a new `.hbt` file, strictly
+//! or as a draft (ADR 0056, section 23). The
 //! user-visible texts (usage, load, decode and store errors, the result lines) are fixed by the
 //! tables of the description document; nothing in the crates below this one prints an error
 //! value to a user.
@@ -24,6 +25,7 @@ mod bench_check;
 mod check;
 mod command;
 mod console;
+mod convert;
 mod diagnostic;
 mod engine_control;
 mod engine_output;
@@ -70,9 +72,10 @@ mod why;
 pub use bench_check::check_bench;
 pub use check::{CheckCode, check, plan};
 pub use command::{
-    BenchRunRequest, CheckBenchRequest, CheckRequest, Command, EachProfile, FmtRequest, InputRef,
-    PlanRequest, RunRequest, UsageError, command_language, parse_args,
+    BenchRunRequest, CheckBenchRequest, CheckRequest, Command, ConvertRequest, EachProfile,
+    FmtRequest, InputRef, PlanRequest, RunRequest, UsageError, command_language, parse_args,
 };
+pub use convert::{ConvertCode, convert};
 pub use error::CliError;
 pub use fmt::{FmtCode, fmt};
 pub use install::Install;

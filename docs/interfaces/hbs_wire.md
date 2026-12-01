@@ -1453,6 +1453,8 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 [묶음 D 손 대화록](../../fixtures/s5/control/command.transcript)
 
+계약 변경 P2-C(ADR 0059)가 이 묶음을 고쳤다: 출처가 `computed`인 출력에는 `t`와 `clock`이 없고, 답에 선택 멤버 `detail`이 더해지고, 계산 명령의 콜백은 `computed_command`로 거부된다(아래 「P2-C: 로컬 벤치 층, 실행 묶음, 계산 출력」). 위 표와 앞 판의 바이트는 그대로다.
+
 ## 5단계 · 실행 디버그 제어
 
 `run.debug_start`는 기존 `run.start`의 본문을 `start`에 넣고 계획에서 해석한 `breakpoints`와 `pause_on_failure`를 함께 준다. `breakpoints`는 기존 계획형 StepRef 배열이며 최대 4096개다. 같은 참조는 한 번만 준다. 입력 해시는 시작 전에 핀한 파일과 맞아야 한다. 일반 시작과 같은 시작 응답·실행 ID·진행·종료 통로를 쓴다. 별도의 다음 실행에 설정이 남지 않는다.
@@ -1704,3 +1706,69 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 - **쓰는 쪽.** `hbs_cli`의 `text::line_fault_in`은 `message_in`을 부른다(글은 전과 같다). `hbs_runs`의 기록 줄이 아닌 줄의 이유는 `<n>행 · 기록 줄이 아님(<글>)` / `Line <n> · Not a record line (<words>)`이다(`hbs_runs.md`). `hbs_view_monitor`의 보낼 수 없는 값(`form.rs`의 `unsendable`)은 아직 `Debug` 철자다: 같은 때 꾸러미 FU-RUN이 그 파일을 고치고 있어 이 꾸러미의 범위 밖이다.
 - **시험.** `tests/fault_words/`: 다섯 갈래의 두 언어 글을 손으로 쓴 글과 견준다(`each_fault_has_its_words_in_both_languages`). 다섯 갈래의 `Display`가 전의 바이트임을 본다(`the_english_display_keeps_its_bytes`).
+
+## P2-C: 로컬 벤치 층, 실행 묶음, 계산 출력 (계약 변경 P2-C, ADR 0057·0058·0059)
+
+2단계 개선의 전송 몫이다. 묶음 C(엔진 제어)와 묶음 D(코드 명령)의 더하기이고 기록 줄은 판 5다. 앞 판의 요청·답·줄은 바이트 그대로 같은 값으로 읽히고, 새 멤버를 쓰지 않는 몸은 앞 판과 같은 바이트를 쓴다. `CONTROL_PROTOCOL`과 장비 프로토콜 판(`PROTOCOL`)은 1 그대로다.
+
+### 엔진 제어: 벤치의 로컬 층 (ADR 0057)
+
+- **입력 몸.** `bench.preflight`와 `bench.connect`의 입력(29절의 「입력」)에 선택 멤버 `bench_local`을 `bench` 바로 뒤에 더한다: `bench, bench_local?, profile_chain`. 꼴은 `bench`와 같은 `{path, sha256}`이다. 클라이언트는 공용 층 곁의 로컬 층(`hbs_files::bench_local_beside`)을 읽었으면 싣고 없었으면 싣지 않는다.
+- **엔진.** 엔진은 `bench.path`에서 로컬 층의 자리를 스스로 정해(`bench_local_beside`) 읽는다(`read_bench_layers`, `hbs_files.md` 41.1). 받은 `bench_local.path`가 그 자리가 아니거나, 있음·없음이 다르거나, 다이제스트가 다르면 오류 답 `invalid_request`/`bench_local_mismatch`다(29절의 입력 거부와 같은 꼴: `{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"bench_local_mismatch"}}`). 로컬 층을 읽지 못하면 지금의 파일 읽기 거부와 같은 오류 답이고 `detail`에 시스템의 원문이 있다. 공용 층만으로 진행하지 않는다.
+- **연결 없는 안전화.** `bench.recover`(29.1절)는 멤버를 더하지 않는다: 엔진이 경로의 공용 층과 그 곁의 로컬 층을 읽어 합친 주소와 unit으로 기록부 항목을 맞춘다. 로컬 층을 읽지 못하면 명령 자체의 오류다(`hbs safe` 종료 2와 같다).
+- **근거.** 관찰의 근거(29절의 「근거」)에 철자 둘을 더한다.
+  - `source`에 `bench_local`: 그 값을 로컬 층이 썼다(`ux.md` 3절의 근거의 출처 축 `벤치 로컬 층`). 공용 층이 쓴 값은 지금처럼 `bench_file`이다. 주소(`address`)와 기대 신원(`identity_field`)의 근거가 그 층을 말한다.
+  - `unavailable`에 `no_address`: 두 층 모두 주소를 쓰지 않은 장비. 그 근거는 `kind` `address`, `source` `bench_file`이고 `requested`가 없다. 그 장비는 열지 않는다(상태 `disconnected`).
+- **가림.** 25.4절의 가림에 `bench_local.path`를 더한다(`bench.path`와 같은 자리).
+
+### 엔진 제어: 실행 묶음의 시작 (ADR 0058)
+
+- **멤버.** `run.start`(디버그 시작의 안쪽 `start`도)에 선택 멤버 `suite`를 맨 뒤에 더한다: `…, real_time?, requested_by?, suite?`. 꼴은 `{path, sha256}`(묶음 파일)이다.
+- **꼴의 규칙(읽기와 쓰기).** `suite`가 있는 시작은 `input_sha256`을 쓰고 `test_inputs`를 쓰지 않는다(실행 하나, 기록 하나). `test_inputs`와 함께 있으면 `WrongType { field: "test_inputs" }`다.
+- **엔진의 규칙.** 엔진은 묶음 파일을 읽어 다이제스트를 대어 보고(다르면 `digest_mismatch`, `path`는 묶음 파일), 복호하고, 다음이 아니면 실행 폴더 전에 `usage`로 거부한다. `detail`은 까닭의 철자다.
+
+  | `detail` | 까닭 |
+  |---|---|
+  | `suite_selection` | `selection`의 두 목록 가운데 하나라도 비지 않았다(선택은 묶음의 항목이 정한다) |
+  | `suite_entries` | `tests`의 경로가 묶음의 항목을 항목 차례로 푼 경로와 같지 않다 |
+  | `suite_duts` | 묶음이 `duts`를 선언했는데 `profile_chain`의 잎이 그 가운데 하나가 아니다 |
+  | `suite_invalid` | 묶음 파일의 복호에 오류가 있다(진단은 엔진의 진단 출력) |
+
+- **가림.** 25.4절의 가림에 `suite.path`를 더한다.
+- **Rust.** 멤버의 꼴은 이미 있는 `control::InputFile { path, sha256 }`이다. `Start::suite: Option<InputFile>`은 SUITE-N1, `BenchFiles::bench_local: Option<InputFile>`은 LB-N이 더한다: 지금 더하면 이 크레이트 밖의 구조체 식이 깨지고 코덱 없이 멤버만 선다.
+
+### 묶음 D: 계산 출력과 실패의 까닭 (ADR 0059, ACC-5.5의 동결을 고침)
+
+32절과 33절의 동결을 이렇게 고친다. 32절의 네 요청과 앞의 답은 바이트 그대로다.
+
+- **계산 출력.** `command.run`의 답 `outputs`의 값 가운데 `origin`이 `computed`인 것은 `value`, `unit?`, `as?`, `origin`이고 `t`와 `clock`이 없다. 값의 철자는 4절·4.1절 그대로다(양은 `unit`, 정수·글·참거짓은 `as`, 낱말은 둘 다 없음). 계산 값에는 장비의 시각이 없고, 그 값의 시각은 엔진이 답을 받은 순간(`command_value`의 `at`)이다.
+- **실패의 까닭.** 답에 선택 멤버 `detail`(글)을 `outputs` 뒤에 더한다: `outcome, outputs, detail?`. `outcome`이 `failed`나 `rejected`일 때만 있다. `calc`의 까닭 낱말은 `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」에 있다. 엔진은 그 글을 그 줄의 오류 원인 글로 기록한다(`node_error`의 `cause.text`).
+- **받는 쪽의 규칙(호스트).**
+  1. 계산 출력에 `t`나 `clock`이 있으면, 계산이 아닌 출력에 그 둘이 없으면, `done`의 답에 `detail`이 있으면 "알아듣지 못함"이다(5절의 받은 뒤: 그 호출은 결과 모름이고 원문이 기록된다).
+  2. 출력의 출처는 선언과 같아야 한다: 선언이 `computed`이면 `computed`만, 아니면 지금 규칙(콜백 값과의 대조). 계산 출력의 값은 선언의 타입과 따르는 차원(인자가 받은 값의 차원, `like_unit` 인자가 준 단위)에 대 본다.
+  3. 계산 명령(출력이 `computed`인 명령)의 콜백(`host.invoke`, `host.wait`, `host.record`)은 모두 오류 답 `rejected`, `detail` `computed_command`다: `{"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"computed_command"}},"id":…,"jsonrpc":"2.0"}`. 장비에 아무것도 보내지 않고 가상 시계를 옮기지 않는다.
+- **앞 판의 호스트.** 모르는 출처 `computed`는 `Known::Unrecognized`, 빠진 `t`는 `Missing { field: "t" }`라 그 답은 알아듣지 못한 답이다. 그래서 판을 올리지 않아도 앞 판이 계산 값을 측정으로 받지 않는다.
+- **Rust(이 판의 타입, 몸 없음).** `command::ComputedValue { value: RawJson, unit: Option<String>, kind: Option<Known<ValueKind>> }`, `command::CommandOutput { Observed(ValueOut), Computed(ComputedValue) }`, `command::CALLBACK_REFUSED_COMPUTED`(`computed_command`). `Finished::outputs`를 `Vec<(String, CommandOutput)>`로, `Finished::detail: Option<String>`을 더하는 것과 그 코덱은 CALC-N1이다.
+
+### 기록 줄: 판 5 (`hbs_record.md`의 「기록 판 5」)
+
+멤버의 자리는 그 절의 표다. 이 크레이트가 쓰고 읽는 바이트의 규칙은 8절 그대로이고 다음을 더한다(구현은 각 몫의 꾸러미).
+
+- 머리: `inputs[].kind`의 철자 넷, `bench.devices[]`의 `layer?`(`reported` 뒤), 끝의 `suite?`. 판 5보다 앞의 머리에 있으면 그 판에 자리가 없다(접기의 `Misplaced { n: 0 }`).
+- 새 줄 `suite_stop`: `k, n, step, verdict, at, clock, source`.
+- `command_value`의 `from?`(`origin` 뒤), `let`과 `verdict`의 `computed_from?`(`origin` 뒤). 원소는 `{"arg":"<인자>","origin":"<출처>"}`이고 빈 목록은 `[]`다. 값 자리는 4.1절의 철자 그대로다.
+- 철자: `ScopeKind`의 `suite_setup`, `suite_teardown`, `Flow`의 `suite_setup_failed`, `NotRunReason`의 `suite_stopped`, 경로 마디 `suite`, `Origin`의 `computed`. 기록 줄의 라벨에는 모르는 철자의 자리가 없다(4.3절): 판 5 앞의 읽는 쪽은 그 줄을 `WrongType`으로 거절한다.
+- 가림: 머리의 가릴 필드(`MASKED_HEADER_FIELDS`)는 그대로다. 새 입력의 `path`는 `inputs[].path`의 가림에 든다.
+
+### 손 기준과 시험
+
+| 파일 | 꼴 | 보는 것 |
+|---|---|---|
+| `fixtures/s11/bench_layers/control.lines` | `hbs-lines 1 control` | 줄 차례로: `bench_local`이 있는 입력, 없는 입력, 출처 `bench_local`의 주소 근거, `no_address`의 근거, 출처 `bench_local`의 신원 근거, `bench_local_mismatch` 오류 |
+| `fixtures/s11/suites/start.lines` | `hbs-lines 1 control` | 줄 차례로: 받는 묶음의 시작, `test_inputs`가 든 시작(읽기 거부), 선택이 비지 않은 시작(엔진의 `suite_selection`), 항목과 다른 `tests`(엔진의 `suite_entries`) |
+| `fixtures/s11/calc/calc.transcript` | `hbs-transcript 1` | 계산의 성공과 실패. `@HASH@`는 매니페스트 다이제스트의 자리 표시, `version`은 가린 `*`다 |
+| `fixtures/s11/calc/variants.lines` | `hbs-lines 1 bundle D` | 줄 차례로: 받는 계산 출력 넷(양, 정수, 참거짓, 낱말)과 실패의 `detail`, 거부하는 꼴 셋(시각이 든 계산 출력, 시각이 없는 측정 출력, `done`의 `detail`), 계산 명령의 콜백과 그 거부 답 |
+| `fixtures/s11/record5/v5.lines`, `suites/nightly.run.jsonl`, `calc/calc.run.jsonl` | 판 5 | 기록 줄의 왕복(구현 꾸러미) |
+
+- 이 판의 시험: `tests/command/mod.rs`의 `the_computed_output_types_hold_their_parts`(새 타입의 값과 거부 답의 철자). 손 바이트의 읽기와 쓰기, 거부는 구현 꾸러미가 쓴다(LB-N: `control.lines`, SUITE-N1: `start.lines`, CALC-N1: `calc.transcript`, `variants.lines`, 판 5 줄).
+- 정책: `tools/policy/wire-fields.txt`에 `computed_from`, `suite_stop`, `bench_local_mismatch`, `computed_command`, `suite_selection`, `suite_entries`, `suite_duts`, `suite_invalid`, `no_address`를 더했다. 흔하거나 다른 크레이트가 철자로 쓰는 이름 `bench_local`, `suite`, `stop_on`, `arg`는 `wire-keys.txt`에 더했다(키로만 막는다. `from`, `detail`, `layer`, `unavailable`은 이미 있다).

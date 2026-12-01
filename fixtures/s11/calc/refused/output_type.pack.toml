@@ -1,0 +1,11 @@
+id = "lab"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "bin/lab.exe"]
+
+[[command]]
+id = "lab.ratio@1"
+run = { program = "bin/lab.exe" }
+params = { a = { type = "quantity" }, b = { type = "like:a" } }
+outputs = { value = { type = "float", origin = "computed", class = "level" } }

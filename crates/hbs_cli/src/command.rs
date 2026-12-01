@@ -99,6 +99,15 @@ pub struct FmtRequest {
     pub check: bool,
 }
 
+/// What `hbs convert` is asked to do (ADR 0056, `hbs_cli.md` 23): the CSV test file, the new
+/// `.hbt` file, and whether the conversion is the draft import (`--draft`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConvertRequest {
+    pub source: PathBuf,
+    pub destination: PathBuf,
+    pub draft: bool,
+}
+
 /// The implemented command surface of `hbs.exe` (contracts 50 and 52).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,6 +141,8 @@ pub enum Command {
     Safe(crate::SafeRequest),
     /// `hbs permit list [--format csv]` (FR-GAP-1): the unattended permits of this PC's store.
     PermitList(crate::PermitListRequest),
+    /// `hbs convert <test.csv> <new.hbt> [--draft]` (ADR 0056).
+    Convert(ConvertRequest),
 }
 
 /// Why the arguments are not a command of this stage. The spellings in `option` are the
@@ -274,6 +285,9 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     if word == "export" {
         return export_args(rest);
     }
+    if word == CONVERT {
+        return convert_args(rest);
+    }
     if word == FMT {
         return fmt_args(rest);
     }
@@ -335,6 +349,63 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         });
     }
     run_args(rest)
+}
+
+/// The command of `hbs_cli.md` 23 and its words in [`UsageError`].
+const CONVERT: &str = "convert";
+const CONVERT_SOURCE: &str = "<test.csv>";
+const CONVERT_DESTINATION: &str = "<new.hbt>";
+const DRAFT: &str = "--draft";
+
+/// The arguments after `convert` (`hbs_cli.md` 23.1): the CSV file, then the new `.hbt` file,
+/// and `--draft` once anywhere. Another argument that starts with `-`, a third file and the
+/// empty argument are refused; the new file's name is `<name>.hbt`. Nothing is read here.
+fn convert_args(args: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
+    let mut files: Vec<&OsString> = Vec::new();
+    let mut draft = false;
+    for arg in args {
+        let word = text(arg)?;
+        if word == DRAFT {
+            if draft {
+                return Err(UsageError::Repeated { option: DRAFT });
+            }
+            draft = true;
+        } else if word.starts_with('-') || files.len() == 2 {
+            return Err(UsageError::Unknown {
+                argument: arg.clone(),
+            });
+        } else if word.is_empty() {
+            let option = if files.is_empty() {
+                CONVERT_SOURCE
+            } else {
+                CONVERT_DESTINATION
+            };
+            return Err(UsageError::Missing { option });
+        } else {
+            files.push(arg);
+        }
+    }
+    let mut files = files.into_iter();
+    let source = files.next().ok_or(UsageError::Missing {
+        option: CONVERT_SOURCE,
+    })?;
+    let destination = files.next().ok_or(UsageError::Missing {
+        option: CONVERT_DESTINATION,
+    })?;
+    let named = Path::new(destination)
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| name.len() > HBT_SUFFIX.len() && name.ends_with(HBT_SUFFIX));
+    if !named {
+        return Err(UsageError::NotHbt {
+            argument: destination.clone(),
+        });
+    }
+    Ok(Command::Convert(ConvertRequest {
+        source: PathBuf::from(source),
+        destination: PathBuf::from(destination),
+        draft,
+    }))
 }
 
 /// One run folder and a requested report encoding.

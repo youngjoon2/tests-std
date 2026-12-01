@@ -1,0 +1,6 @@
+schema = 1
+name = "scope_test"
+scope = "scope_test.hbt"
+
+[[entry]]
+file = "../tests/pass.hbt"

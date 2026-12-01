@@ -1230,6 +1230,57 @@ impl ChainError { pub fn message_with_paths(&self, lang: Language, show: &dyn Fn
 - **자리를 고르는 글.** `message_with_paths`는 `message_in`과 같은 글에 각 자리를 `show`가 고른 이름으로 싣는다. `message_in`은 `show`가 경로 그대로인 것이다.
 - **시험.** `held_path.rs`: `a_folder_that_is_a_reparse_point_is_held_as_a_folder`(앞 이름은 「그 아래 이름을 붙든다」고 말했다. 쥔 핸들은 그 아래 이름을 붙들지 않으므로(J101) 판정 J105가 이름을 바꿨다), `a_name_that_changes_while_it_is_checked_is_said_so`, `a_drive_root_has_no_parent_to_hold`, `a_missing_selection_reads_as_the_systems_not_found`. `save.rs`: `a_selected_save_answers_every_baseline_it_takes`, `a_link_at_the_name_is_compared_as_itself_not_its_target`(새 이름 자리의 링크는 따라가지 않고 링크 자신으로 견준다, 리뷰 FU3 C-F21). `project.rs`: `a_path_below_the_root_is_named_from_it_and_any_other_is_not`.
 
+## 41. 로컬 벤치 층의 짝 파일과 실행 묶음의 입력 (계약 변경 P2-C, ADR 0057·0058)
+
+### 41.1 짝 파일 (`bench_local_beside`, `read_bench_layers`)
+
+로컬 층의 자리는 하나다: 공용 층 파일과 같은 폴더의 `<이름>.bench.local.toml`([ADR 0057](../adr/0057-local-bench-layer.md)). 찾지 않고, 옵션·설정·환경 변수로 바꾸지 않는다.
+
+```rust
+pub mod bench_layers {                             // hbs_files::bench_layers (골격: P2-C, 몸: LB-N)
+    pub struct BenchLayerFiles { pub shared: InputFile, pub local_path: PathBuf, pub local: Option<InputFile> }
+    pub enum BenchLayerError {
+        NotBenchName { path: PathBuf },            // 공용 층의 이름이 `<이름>.bench.toml`이 아니다
+        Shared(InputError),                        // 공용 층을 읽지 못함(다이제스트 다름 포함)
+        Local(InputError),                         // 로컬 층이 있는데 읽지 못함(다이제스트 다름 포함)
+        LocalPresence { expected_present: bool },  // 클라이언트가 본 있음·없음과 다르다
+        NotInThisStage,                            // 골격. LB-N이 없앤다
+    }
+    pub fn bench_local_beside(bench: &Path) -> Result<PathBuf, BenchLayerError>;                    // S
+    pub enum LocalExpect { Unchecked, Absent, Present(Digest) }   // 엔진: 클라이언트가 본 것. 명령줄: Unchecked
+    pub fn read_bench_layers(bench: &Path, expected_shared: Option<&Digest>, expected_local: &LocalExpect)
+        -> Result<BenchLayerFiles, BenchLayerError>;                                               // S
+}
+```
+
+- `bench_local_beside`: 마지막 경로 조각이 대소문자까지 `.bench.toml`로 끝나고 그 앞에 비지 않은 이름이 있어야 한다(아니면 `NotBenchName`). 답은 같은 폴더의 `<이름>.bench.local.toml`이다. 디스크를 보지 않는다.
+- `read_bench_layers`: 공용 층을 `InputClass::Bench`의 한도로 읽고(`read_input_limited`), 짝의 자리를 `InputClass::BenchLocal`의 한도로 읽는다.
+  - 로컬 층이 **없음**은 파일 시스템이 그 이름이 없다고 답한 때뿐이다(`NotFound`): `local`이 `None`이다.
+  - 그 밖의 실패(권한, 폴더, 링크, 한도, UTF-8은 여기서 보지 않는다)는 `Local(InputError)`다. 빈 층으로 바꾸지 않는다(정직성 7).
+  - `expected_shared`와 `expected_local`은 부르는 쪽(엔진)이 클라이언트에게서 받은 것이다. 공용 층의 다이제스트가 다르면 `Shared(InputError::DigestMismatch)`, 로컬 층이 `Present(d)`인데 다르면 `Local(InputError::DigestMismatch)`다. `Present`인데 로컬 층이 없거나 `Absent`인데 있으면 `LocalPresence { expected_present }`다: 엔진은 이 셋을 제어 통로의 `bench_local_mismatch`로 거부한다(`hbs_wire.md`의 「P2-C」). 명령줄(`--bench`)은 `None`과 `Unchecked`를 준다: 읽은 바이트가 그 실행의 것이다.
+- `FileKind`에 `BenchLocal`(`.bench.local.toml`)과 `Suite`(`.suite.toml`)가 더해진다(LB-N, SUITE-N2). `kind_of`는 `.bench.local.toml`을 `.bench.toml`보다 먼저 본다(이름이 `.toml`로 끝나므로 지금은 `Other`다). `InputClass`에 `BenchLocal`과 `Suite`가 더해지고 한도는 `Bench`와 같은 글 한도다.
+
+### 41.2 실행 묶음의 입력
+
+- 묶음 파일은 `InputClass::Suite`의 한도로 읽는다. 범위 파일(`scope`)은 테스트 파일과 같은 한도(`InputClass::Test`)이고 그 `import`의 닫힘은 테스트 파일의 닫힘과 같은 길(`read_import`)이다.
+- 묶음 실행의 입력은 `collect_run_inputs`가 계약 50의 차례로 모은다(39절). 차례는 `hbs_cli.md`의 「실행 묶음」이다.
+
+### 41.3 실행 입력 다이제스트의 줄 (29.3절을 넓힘)
+
+| 줄 | 몇 번 | 무엇 |
+|---|---|---|
+| `suite` | 묶음 실행에서 한 번 | 묶음 파일. 줄의 맨 앞이다 |
+| `suite_scope` | 묶음에 `scope`가 있을 때 한 번 | 범위 파일. `suite` 바로 뒤 |
+| (그 뒤) | | 29.3절의 표 그대로: `test`(항목 차례), `dut`, `sim`, `import`(범위 파일의 닫힘이 먼저, 그다음 항목 차례로 각 파일의 닫힘), `procedure`, `listed_dut`, `registry` |
+
+- 묶음 없는 실행의 글은 바이트 그대로다(새 줄이 없다).
+- 벤치의 두 층은 이 줄에 없다(지금의 벤치 파일처럼, 29.3절). 기록 머리의 `inputs`에는 든다(`hbs_record.md`의 「기록 판 5」).
+- 손 값: `fixtures/s11/suites/nightly.run.jsonl` 머리의 `input_digest`(`25d0d49a…0181`)는 줄 일곱 `suite`, `suite_scope`, `test` 둘, `dut`, `sim`, `registry`의 글이다(`fixtures/README.md`의 「s11/suites」). 해시한 글을 꾸러미 worktree의 `target\` 아래에 써서 `Get-FileHash -Algorithm SHA256`으로 셌고, 같은 방법으로 `a_pass`의 값(`819d9885…15d2`)을 다시 내어 규칙을 확인했다.
+
+### 41.4 시험
+
+이 판: `tests/bench_layers`의 `the_bench_layer_reads_are_skeletons`(골격의 답). LB-N: 짝의 이름, 없음과 읽기 실패의 구별(한글과 빈칸이 든 스크래치 폴더, 권한 없는 파일은 만들지 않고 폴더 자리로), 두 다이제스트의 다름과 있음·없음의 다름, 한도. SUITE-N1·N2: 묶음의 줄(손 값), 묶음 없는 실행의 글이 바이트 그대로임.
+
 ## 팩 zip 설치 (꾸러미 PKX, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
 
 압축 해제는 이 크레이트에만 있다(`executable_pack::archive`, 의존 `miniz_oxide` =0.9.1의 `inflate::core`, 기본 기능 없이. `tools/policy/layers.json`의 api 규칙 `inflate-in-files`).

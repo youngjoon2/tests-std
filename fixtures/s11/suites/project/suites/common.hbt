@@ -1,0 +1,7 @@
+uses supply main
+
+setup
+  main.set voltage=12V limit=2A
+
+teardown
+  main.off

@@ -66,7 +66,7 @@ fn layout(case: &Path) -> (PathBuf, PathBuf) {
 /// FX-CLI3 (FX-CLI2 request 1): the list and the lines name `permit` too, after `safe`. Every
 /// line is held whole, so a command left out of the list, a usage line missing or out of its
 /// place, or a line of the other language is caught. Before FX-CLI3 there were 11 lines and no
-/// `permit`.
+/// `permit`; package CSVD (ADR 0056) added `convert` after `export`, 13 lines.
 #[test]
 fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
     if supervised("fx_cli::help_shows_every_command_and_usage_line_in_the_chosen_language") {
@@ -77,13 +77,15 @@ fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
     for lang in LANGS {
         let english = [
             "Usage: hbs [--lang en|ko] <command>",
-            "Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help",
+            "Commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help",
             run_usage(lang),
             "Usage: hbs fmt <file.hbt>... [--check]",
             "Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>",
             "Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...",
             // FX-MEAS2: the line report of FX-MEAS too.
             "Usage: hbs export <run-folder> --format junit|csv|csv-lines",
+            // CSVD (ADR 0056): the conversion of a CSV test file.
+            "Usage: hbs convert <test.csv> <new.hbt> [--draft]",
             "Usage: hbs engine",
             "Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | dev <project pack folder> [--interpreter <absolute path>] | disable <pack id> | list [<project folder>] | digest <folder or zip> | install <folder or zip> --expect <digest>",
             "Usage: hbs probe --bench <file> [--redacted]",
@@ -92,12 +94,13 @@ fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
         ];
         let korean = [
             "사용법: hbs [--lang en|ko] <명령>",
-            "명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help",
+            "명령: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help",
             run_usage(lang),
             "사용법: hbs fmt <file.hbt>... [--check]",
             "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>",
             "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...",
             "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines",
+            "사용법: hbs convert <test.csv> <new.hbt> [--draft]",
             "사용법: hbs engine",
             "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | disable <팩 id> | list [<프로젝트 폴더>] | digest <폴더 또는 zip> | install <폴더 또는 zip> --expect <다이제스트>",
             "사용법: hbs probe --bench <파일> [--redacted]",
@@ -134,8 +137,8 @@ fn no_command_names_every_command_in_the_chosen_language() {
                 "{}\n{}\n",
                 pick(
                     lang,
-                    "hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help",
-                    "hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다"
+                    "hbs: missing command. Available commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help",
+                    "hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help이다"
                 ),
                 run_usage(lang)
             ),

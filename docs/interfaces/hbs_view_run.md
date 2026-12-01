@@ -305,3 +305,11 @@ impl RunPanel {
 - **Output 탭.** 기록 사실과 출력 줄이 탭보다 길면 키트의 세로 막대(`hbs_ui::scrollbar`)가 탭 위 오른쪽에 보인다(`ux.md` 4절, J57). 앞에는 막대 없이 넘겼다. `output_scrollbar()`는 마지막으로 그린 막대이고, 줄이 탭에 들거나 다른 탭이 앞에 있거나 실행 전 확인이 패널을 덮으면 `None`이다. 시험: `tests/run/fx_ui2d.rs`의 `output_taller_than_its_tab_shows_the_kit_bar`.
 - **실행 전 확인의 줄 목록.** 높이 180 DIP(UI 크기에 비례)의 상자보다 줄이 많으면 상자 위 오른쪽에 세로 막대가 보인다. 커서 키가 줄을 옮기면 막대도 따른다. `review_scrollbar()`는 확인이 그려진 곳(패널이나 실행 설정)의 막대이고, 확인이 없거나 줄이 상자에 들면 `None`이다. 시험: `tests/run/fx_ui2.rs`의 `accepted_lines_taller_than_their_box_show_the_kit_bar`(줄 30개와 1개).
 - **계획 재생의 행의 키.** Run 구역의 재생 시계 행(`계획 · 계획 시간 · 상대 시계`)의 키 `계획` / `Plan`은 계획의 낱말을 짓는 한 곳(`hbs_plan::words::POSITION`, `hbs_workspace::plan_words`로 닿는다)에서 온다. 글자는 전과 같다. 행에는 선택자 `run-plan-row:<키> · <시계>`가 있다. 시험은 조립의 `tests/fx_replay`(두 언어)가 본다: 그린 행의 키가 `POSITION`의 낱말이다.
+
+## P2-C · 실행 설정의 묶음 (계약 변경 P2-C, ADR 0058)
+
+구현은 꾸러미 SUITE-G다.
+
+- 실행 설정의 「무엇을」에 `실행 묶음` / `Run suite` 갈래를 더한다: 프로젝트의 `*.suite.toml`을 고른다. 고르면 테스트 파일·태그·테스트 선택 칸은 그 묶음의 항목으로 바뀌어 읽기 전용으로 보인다(항목의 `tags`, `test` 그대로).
+- 묶음이 `duts`를 선언했으면 DUT 칸은 그 목록이고 `묶음이 정함` / `Set by the suite`이라고 보인다. 다른 프로필을 고르는 길은 없다.
+- 실행 패널의 머리는 묶음의 이름을 단다: `실행 묶음 · nightly` / `Run suite · nightly`. 묶음 중단으로 끝난 실행의 끝 사실은 `미평가(묶음 중단)`의 돌지 않은 테스트 수다(`Info`).

@@ -1,0 +1,6 @@
+uses example.bench main
+test 1
+  step 1
+    unconverted timing '1,1,On,,40,'
+  step 2
+    main.off

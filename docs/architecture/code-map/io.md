@@ -233,7 +233,7 @@ flowchart LR
 | `device.rs`, `device/bundle_c.rs`, `device/settings.rs` | 장비 프로토콜 묶음 A, B, C의 메서드와 몸, 선언한 타입에 대는 값 변환(호스트 쪽과 시뮬레이터 쪽), 장비 대화록의 가림, 기술 파일 설정 사전 | `Method`, `Body`, `Initialize`, `DeviceOpen`, `Invoke`, `value_to_wire`, `value_from_wire`, `arg_from_wire`, `event_from_wire`, `mask_transcript_line`, `Cancel`, `Kick`, `Health`, `settings_from_wire` |
 | `discovery.rs` | 장비를 열지 않는 후보 조회의 몸 | `DiscoveryQuery`, `DiscoveryResult`, `CANDIDATES_MAX` |
 | `control.rs`, `control/shapes.rs`, `control/bench.rs`, `control/debug.rs`, `control/monitor.rs`, `control/packs.rs`, `control/person.rs` | 엔진 제어 프로토콜(계약 33c와 넓힘)의 몸: 시작, 멈춤, 심장박동, 진행, 벤치 세션, 디버그, 수동 조작과 모니터, 팩 관리, 사람의 줄. 제어 대화록의 가림 | `CONTROL_PROTOCOL`, `Start`, `StartReply`, `Heartbeat`, `Progress`, `BenchConnection`, `BenchRecovery`, `DebugStart`, `ManualRequest`, `MonitorUpdate`, `PackReport`, `PersonAsked`, `MASKED_TRANSCRIPT_FIELDS`, `mask_transcript_line` |
-| `command.rs` | 묶음 D(코드 명령, 계약 39)의 메서드와 몸 | `Method`, `Run`, `Invoke`, `Finished` |
+| `command.rs` | 묶음 D(코드 명령, 계약 39)의 메서드와 몸. 계약 변경 P2-C가 계산 출력의 타입(시각 없음)과 계산 명령의 콜백 거부 철자를 더했다. `Finished`가 그것을 지니는 코덱은 CALC-N1이다 | `Method`, `Run`, `Invoke`, `Finished`, `ComputedValue`, `CommandOutput`, `CALLBACK_REFUSED_COMPUTED` |
 | `bodies.rs`와 `bodies/` 아래 열(`bench_control.rs`, `bench_control/evidence.rs`, `bundle_c.rs`, `command.rs`, `control.rs`, `debug_control.rs`, `discovery.rs`, `monitor_control.rs`, `packs.rs`, `person_control.rs`) | 위 몸들의 코덱: 계약 표의 차례로 쓰고, 이 판이 모르는 멤버를 경로로 보고하며 읽는다 | 내부 trait `Shape` |
 | `record.rs` | 기록 줄(`run.jsonl`) 한 줄의 부호화와 복호, 기록의 단위 표, 머리 가림 | `encode_line`, `decode_line`, `unit_table`, `mask_header`, `MASKED_HEADER_FIELDS` |
 | `line_read.rs`, `line_read/stage_three.rs`, `line_read/started_by.rs` | 기록 줄 읽기(멤버 차례 자유, 모르는 멤버는 경로로 보고) | 내부 |
@@ -290,6 +290,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `digests.rs` | 다이제스트: 파일, 타입 집합, 팩, 레지스트리 내용, 실행 입력. 모두 `sha256:`과 소문자 16진수 64자 | `digest`, `registry_digest`, `pack_digest`, `registry_content_digest`, `run_inputs_digest` |
 | `run_inputs.rs` | 저장된 파일에서 실행 다이제스트의 입력을 계약 50의 차례로 짓기 | `collect_run_inputs`, `RunInputFiles`, `RunInputDigests` |
 | `excerpt.rs` | 한 바이트의 발췌: 줄, 열, 그 줄의 글 | `excerpt`, `excerpt_at`, `EXCERPT_WIDTH` |
+| `bench_layers.rs` | 벤치의 두 층(계약 변경 P2-C, ADR 0057): 공용 층과 그 곁의 로컬 층의 자리와 읽기. 골격(`BenchLayerError::NotInThisStage`)이고 LB-N이 채운다 | `bench_layers::read_bench_layers`, `bench_layers::bench_local_beside`, `bench_layers::BenchLayerFiles`, `bench_layers::LocalExpect`, `bench_layers::BenchLayerError` |
 | `chain.rs` | `extends`로 잇는 DUT 프로필 사슬을 정확한 바이트로 읽기 | `read_profile_chain`, `ProfileChain`, `PROFILE_CHAIN_MAX` |
 | `decode_chain.rs` | 읽은 사슬(잎이 먼저)의 공통 복호 | `decode_profile_chain` |
 | `project.rs` | 프로젝트 뿌리(`hbstudio.toml`이 든 가장 가까운 폴더), 프로젝트 팩 자리, 기록 폴더 자리. `relative_in(root, path)`는 `path`가 폴더 `root` 아래이면 그 뒤의 이름들(`path`가 쓴 그대로)이고 아니면 `None`이다: 이름은 대소문자 없이 견주고, `\\?\` 접두어는 그 보통 꼴과 같은 드라이브·공유이며, `..`가 든 경로와 `root` 자신은 `None`이다. 디스크를 보지 않는다. AI 조작의 글이 열린 프로젝트의 자리를 이것으로 말한다(계약 59의 7절 「글의 자리」, 판정 J84, 꾸러미 FU3-FIX-A, main `899fadf5`). 단위 시험이 있다 | `find_project`, `project_pack_place`, `run_folder_place`, `relative_in`, `PROJECT_FILE` |
@@ -743,10 +744,10 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 |---|---|---|
 | `main.rs` | 진입점: 설치 배치와 사용자 팩 자리를 정하고 명령을 고른다. 엔진과 실행의 일꾼이 콘솔과 전원 알림을 단다 | |
 | `lib.rs` | 공개 표면의 재수출 | `parse_args`, `run`, `check`, `plan`, `fmt`, `Install`, `CliError` |
-| `command.rs`, `command/stage_args.rs` | 명령줄 문법. `hbs help`와 `hbs --help`는 인자를 받지 않는다: 뒤의 인자를 모르는 인자로 말한다(`hbs help extra`는 `hbs: unknown argument: extra`, run 사용법 줄, 2. 검토 BB3-FN의 F6, 꾸러미 BB3-FIX-FN. 앞에는 `help` 자신을 말했다) | `parse_args`, `command_language`, `Command`, `UsageError`, `RunRequest`, `BenchRunRequest` |
+| `command.rs`, `command/stage_args.rs` | 명령줄 문법. `hbs help`와 `hbs --help`는 인자를 받지 않는다: 뒤의 인자를 모르는 인자로 말한다(`hbs help extra`는 `hbs: unknown argument: extra`, run 사용법 줄, 2. 검토 BB3-FN의 F6, 꾸러미 BB3-FIX-FN. 앞에는 `help` 자신을 말했다) | `parse_args`, `command_language`, `Command`, `UsageError`, `RunRequest`, `BenchRunRequest`, `ConvertRequest`(꾸러미 CSVD의 `convert_args`) |
 | `install.rs` | `hbs.exe` 곁의 배치: `hbs-sim.exe`, `hbs-driver-std.exe`, `packs`, `templates`, 사용자 팩 자리, PC 저장 뿌리 | `Install`, `beside`, `sim_host`, `packs`, `user_packs` |
 | `limits.rs` | 호스트의 실시간 한도와 호출 기한(엔진 상수) | `HostLimits`, `TYPE_INPUTS_MAX` |
-| `loader.rs` | 계약 50의 적재기(단계 A0~A10): test 파일과 import, 프로젝트, 레지스트리, 프로필 사슬, 모델, 절차 파일, 이미지, 계획 | 내부 |
+| `loader.rs` | 계약 50의 적재기(단계 A0~A10): test 파일과 import, 프로젝트, 레지스트리, 프로필 사슬, 모델, 절차 파일, 이미지, 계획. `conversion_registry`는 `hbs convert`의 새 파일 자리에서 A2·A3만 한다(꾸러미 CSVD) | 내부 |
 | `load_text.rs` | 적재기의 낱말(바이트 계약)과 그 표의 시험 | 내부 |
 | `loader_cases.rs` | 적재기의 사례 시험(`#[cfg(test)]`) | |
 | `run_inputs.rs` | `run`만 하는 일(A11, A12): 시뮬레이터에 줄 타입 파일과 단위, 실행 입력 다이제스트, 머리의 입력 | 내부 |
@@ -757,6 +758,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `check.rs` | `hbs check`와 `hbs plan` | `check`, `plan`, `CheckCode` |
 | `bench_check.rs` | `hbs check --bench`: 장비를 열지 않는 벤치 파일 검사 | `check_bench` |
 | `fmt.rs` | `hbs fmt`: `hbs_script`의 표준 꼴로 저장, 또는 `--check` | `fmt`, `FmtCode` |
+| `convert.rs` | `hbs convert <test.csv> <new.hbt> [--draft]`(꾸러미 CSVD, ADR 0056): 엄격한 변환이나 초안으로 새 파일을 없을 때만 만든다(`SaveBaseline::Absent`). 거절 줄, 초안의 요약 줄, 끝 코드 0·1·2 | `convert`, `ConvertCode`, `ConvertRequest`(`command.rs`) |
 | `export.rs` | `hbs export`: 저장한 기록과 내용 주소의 입력을 읽어 JUnit, CSV, 줄 단위 CSV. 기록과 입력 사본은 준 철자에서 지은 경로로 읽어, 읽기 실패의 글이 그 철자를 쓴다(입력 사본은 `{폴더의 부모}\inputs\{hex}`). 부모는 `parent_as_given`이 그 철자에서 짓는다(마지막 부분이 `.`나 `..`이면 `{폴더}\..`. 검토 BB3-FN의 F7, 꾸러미 BB3-FIX-FN. 앞에는 절대 경로를 썼다) | `export_record`, `Exported`, `parent_as_given` |
 | `stage_three.rs` | 계약 52의 입구: 엔진 모드, 콘솔 실행, `pack`, `probe`, `safe`, 콘솔 신호. 엔진 모드의 끝 코드 `EngineCode`(`Closed` 0, `Errored` 2, `Unconfirmed` 4. 4는 꾸러미 FU3-ENG가 더했다) | `engine`, `engine_at`, `engine_stdio`, `run_console`, `pack_test`, `pack_enable`, `pack_list`, `probe`, `safe`, `ConsoleSignal`, `EngineCode` |
 | `engine_control.rs`, `engine_control/serve_tests.rs` | 엔진 모드의 제어 소유자: 제어 통로를 읽고 답한다. 장비 답을 기다리지 않고 기록을 쓰지 않는다. 끝 코드는 `serve`(판단)와 `serving`(세션)이 나눠, 제어 상실과 내부 실패를 모두 한 판단 `Ending`에 모은다: 통로 고장, 심장박동 만료, 쥔 것(`holds`: 끝을 알리지 않은 실행, 열린 벤치 연결)이 끊겼는지, 끊긴 실행의 접힌 코드가 4인지. 단위 시험 `ending_tests`(꾸러미 FU3-ENG, main `5c76336`, 판정 J73·J75·J76). 세션의 차례마다 `Ending::turn`이 엔진이 실행을 쥐었는지를 적고, 실행을 쥔 차례의 내부 실패는 그 실행의 끝을 읽지 않은 것이라 4로 끝난다(앞에는 2. 꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 A-F6, 판정 J90). `serve_tests.rs`는 이 시험 실행 파일의 프로세스를 엔진으로 띄워 `serve`를 지나는 프로세스 시험 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`다(실행 갱신의 차례를 어기는 실행 일꾼). 콘솔의 `Engine control: Unavailable (Transport message: …)` 줄은 `hbs_rpc`의 `said`다. 꾸러미 BB3-FIX-FN(검토 BB3-FN의 F2·F13, 판정 J96의 2): 입력을 끝내는 제어 사건은 한 갈래에서 `lose`(그 상실을 `Ending`에 알림)를 지나고, 그 줄은 `loss_line`이 짓는다(`transport_words`가 전송의 글을 `Transport message: ` / `통신 원문: ` 뒤에 싣는다. 입력의 끝만으로 온 고장 `Ended(EndReason::Fault)`도 줄이 있고, 닫힘의 끝은 줄이 없다). 닫을 때 마지막 답의 영수증 실패(`finish_output`)는 버리지 않고 stderr 한 줄과 `output_failed`(2, 4가 먼저)로 센다. 답하지 않은 시작 동안의 상실은 그 시작의 답이 정한다: `Ending::awaiting`, `started`(실행 폴더가 생김: 끊긴 실행), `rejected`(폴더 전 거부: 쥔 것 없음. 답이 오지 않으면 쥔 것으로 친다) | `error_message_in`, `Ending`, `Ending::turn`, `holds`, `lose`, `loss_line`, `transport_words` |
@@ -795,7 +797,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `packs/command.rs`, `packs/command/host.rs`, `packs/command/values.rs` | 실행의 코드 명령 호스트 하나(벤치와 시뮬레이션이 함께 씀): 팩마다 연결, 콜백을 엔진 입력으로, 값 검사. 엔진과 기록에 주는 고장의 글은 `Fault::detail`이라 바이트가 앞과 같다(`values.rs`의 `run`, `invoked`, `finished_on`, 꾸러미 FU3-ENG). 인코딩하지 못한 값의 고장은 `hbs_link`의 `Fault::unencodable`을 부른다(꾸러미 BB3-FIX-FN: 이 파일의 사본을 지웠다) | 내부 |
 | `fixtures/console_tests.rs`, `fixtures/protection_tests.rs` | 단위 시험 파일(`#[path]`로 `console.rs`, `bench/observation.rs`가 포함). `fixtures` 기능 모듈이 아니다 | |
 
-**입구.** 라이브러리 함수가 하위 명령마다 하나다(위 표). 시험은 실행 파일 대신 이 함수를 같은 프로세스에서 부르기도 한다(`tests/check/calls.rs`, `tests/fmt/calls.rs`). 설치 배치는 `Install::beside`, 한도는 `HostLimits`.
+**입구.** 라이브러리 함수가 하위 명령마다 하나다(위 표). 시험은 실행 파일 대신 이 함수를 같은 프로세스에서 부르기도 한다(`tests/check/calls.rs`, `tests/fmt/calls.rs`, `tests/convert/mod.rs`). 설치 배치는 `Install::beside`, 한도는 `HostLimits`.
 
 **주의.**
 
@@ -809,12 +811,12 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 - `Install::templates`는 `hbs.exe` 곁의 `templates` 폴더를 가리킨다. 기준 트리에서 이 함수를 부르는 것은 시험(`tests/surface/stage_three.rs`)뿐이다.
 - `testBins.map`: `hbs_simhost`, `hbs_testkit`, `hbs_driver_std`, `hbs_driver_t32`, `hbs_adapter`.
 
-**시험.** 대상 `tests/hbs_cli.rs`와 모듈 폴더 마흔아홉. 무리:
+**시험.** 대상 `tests/hbs_cli.rs`와 모듈 폴더 쉰(꾸러미 CSVD가 `convert`를 더했다). 무리:
 
 | 무리 | 폴더 | 보는 것 |
 |---|---|---|
 | 명령줄과 실행 파일 | `args`, `binary`, `exit`, `install`, `limits`, `surface`, `stage_options` | `parse_args`의 표, 사용법 오류, 종료 코드, 설치 배치 |
-| 적재, 검사, 계획, 정리 | `load`, `check`, `fmt`, `headers`, `results` | 적재 오류, `check`·`plan`의 수용, `fmt`의 파일 일, 기록 머리 |
+| 적재, 검사, 계획, 정리, 변환 | `load`, `check`, `fmt`, `convert`, `headers`, `results` | 적재 오류, `check`·`plan`의 수용, `fmt`의 파일 일, `convert`의 인자와 엄격한 변환·초안(꾸러미 CSVD), 기록 머리 |
 | 시뮬레이션 실행 | `scenarios`(실제 `hbs-sim.exe`와 재생 상대), `streams`, `run_digests` | 1·2단계 시나리오의 결과 줄과 기록, 스트림 받기, 실행 입력 다이제스트 |
 | 링크와 관문 | `link`, `gate`, `machine_host` | 원시 호출 없음, 답 해석, 다시 열기, 고아와 충돌 |
 | 벤치와 엔진 모드 | `bench_run`, `control`, `demo_v2`, `pack_commands`, `pack_projection`, `conformance_data` | 루프백 상대와 실제 표준 드라이버로 하는 벤치 실행, 제어 통로, 팩 명령, 템플릿과 벡터의 다이제스트 |
@@ -956,7 +958,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 **주의.** 스레드: `session.rs`. 시험의 GDB 상대는 `hbs_testkit`의 루프백 상대다(실제 GDB 서버나 대상 없음). 전송과 적합성의 범위는 [hbs_driver_gdb.md](../../interfaces/hbs_driver_gdb.md)다.
 
-**시험.** 대상 `tests/framing.rs`와 `native`. fixture 폴더: `fixtures/s3`, `s5`(`s5/debugger/`), `conformance/debugger@1.vectors`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_gdb --all-features`.
+**시험.** 대상 `tests/framing.rs`와 `native`, `template`(디버거 팩 템플릿 `templates/rsp_debugger/`의 매니페스트와 빈 배치, 그 폴더에서 나열된 이름으로만 시작하는 것, 꾸러미 ONB-2). fixture 폴더: `fixtures/s3`, `s5`(`s5/debugger/`), `conformance/debugger@1.vectors`, `templates/rsp_debugger/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_gdb --all-features`.
 
 ## hbs_driver_t32
 
@@ -991,7 +993,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 **주의.** 시험의 TRACE32는 `hbs_testkit`의 cdylib 대역(`hbs_testkit.dll`, `t32_standin.rs`)이다. 벤더 DLL을 열지 않는다. 구현한 호출과 범위는 [hbs_driver_t32.md](../../interfaces/hbs_driver_t32.md)의 "구현한 호출과 범위" 절이다.
 
-**시험.** 대상 `tests/states.rs`와 `native`. fixture 폴더: `fixtures/s3`, `s5`, `conformance/debugger@1.vectors`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_t32 --all-features`.
+**시험.** 대상 `tests/states.rs`와 `native`, `template`(디버거 팩 템플릿 `templates/t32_debugger/`의 매니페스트, 빈 배치와 다이제스트가 아닌 자리 표시, 시험용 DLL의 다이제스트를 적은 템플릿이 열리는 것, 꾸러미 ONB-2). fixture 폴더: `fixtures/s3`, `s5`, `conformance/debugger@1.vectors`, `templates/t32_debugger/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_t32 --all-features`.
 
 ## hbs_testkit
 
@@ -1076,7 +1078,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 ### templates
 
-설치 폴더의 `templates\`에 실리는 제품 데이터다. 팩 발견 자리 밖이어서 레지스트리와 std 다이제스트에 들지 않는다. 기술 파일 템플릿 여덟과 Python 참조 어댑터 하나는 모두 `템플릿(미검증)`이다(각 파일의 머리 줄). 표준과 지은 값의 경계는 [conformance.md](../../interfaces/conformance.md) 6절이다. 기술 파일 템플릿 여덟의 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(판 4. `file|` 28줄과 `pack|` 8줄, 꾸러미 FU-ENG가 판 3에 `conformance/debugger@1.vectors`의 줄을 더했다, main `6ca81d7`)이고, `python_relay`와 `welcome`은 거기에 들지 않는다. 코드에서 설치 자리를 가리키는 것은 `Install::templates`다.
+설치 폴더의 `templates\`에 실리는 제품 데이터다. 팩 발견 자리 밖이어서 레지스트리와 std 다이제스트에 들지 않는다. 기술 파일 템플릿 여덟, Python 참조 어댑터 하나, 디버거 팩 템플릿 둘은 모두 `템플릿(미검증)`이다(각 파일의 머리 줄). 앱 실행 폴더(`ops\build-app.*`)는 디버거 팩 템플릿의 폴더에 그 드라이버 실행 파일을 넣는다(꾸러미 ONB-2). 표준과 지은 값의 경계는 [conformance.md](../../interfaces/conformance.md) 6절이다. 기술 파일 템플릿 여덟의 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(판 4. `file|` 28줄과 `pack|` 8줄, 꾸러미 FU-ENG가 판 3에 `conformance/debugger@1.vectors`의 줄을 더했다, main `6ca81d7`)이고, `python_relay`와 `welcome`은 거기에 들지 않는다. 코드에서 설치 자리를 가리키는 것은 `Install::templates`다.
 
 | 폴더 | 내용 | 읽는 곳 |
 |---|---|---|
@@ -1086,9 +1088,11 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | `modbus_relay` | `pack.toml`, `relay.driver.toml`: `relay@1`, 시리얼, Modbus | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`. `hbs_driver_std`의 `tests/runtime` |
 | `modbus_tcp_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, Modbus TCP, 지은 레지스터 지도 | `hbs_cli`의 `tests/conformance_data`, `tests/fx_conf` |
 | `python_relay` | `pack.toml`, `adapter.py`: `relay@1`, TCP, 코드 드라이버(인터프리터 `python`)와 메모리 터널용 `[driver.test_peer]` | `hbs_cli`의 `tests/pack_commands/external.rs` |
+| `rsp_debugger` | `pack.toml`, `target.toml`: `debugger@1`, TCP, 실행 드라이버 `hbs-driver-gdb.exe`(앱 실행 폴더에서 함께 든다), 아무것도 선언하지 않은 타깃 배치 | `hbs_driver_gdb`의 `tests/template`. `hbs_view_bench`의 `tests/setup`(안내의 표, 프로젝트 팩 자리에 복사한 팩) |
 | `scpi_serial_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, 시리얼, SCPI | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands` |
 | `scpi_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, TCP, SCPI | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`. `hbs_driver_std`의 `tests/runtime` |
 | `slcan_can` | `pack.toml`, `can.driver.toml`: `can@1`, 시리얼, SLCAN | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`, `tests/bench_run/commands.rs`. `hbs_driver_std`의 `tests/codecs`, `tests/runtime` |
+| `t32_debugger` | `pack.toml`, `target.toml`: `debugger@1`, TCP, 실행 드라이버 `hbs-driver-t32.exe`(같다), `api_sha256`의 자리 표시, 아무것도 선언하지 않은 타깃 배치 | `hbs_driver_t32`의 `tests/template`. `hbs_view_bench`의 `tests/setup`(안내의 표) |
 | `welcome` | `hbstudio.toml`, `board.dut.toml`, `board.sim.toml`, `welcome.hbt`: 환영 쪽의 예제 프로젝트(콘솔 `uart` 하나) | `hbs_workspace`의 `src/example.rs`가 `include_bytes!`로 싣는다. `hbs_cli`의 `tests/fx_eng3` |
 
 고칠 때: 파일의 머리 줄(`# hbs-descriptor <판> - 템플릿(미검증)`, 표준의 근거)과 표의 구분을 지킨다. 바이트를 바꾸면 `fixtures/s4/transport/templates.digests`가 함께 바뀌므로 계약 변경 꾸러미의 일이다([fixtures/README.md](../../../fixtures/README.md)의 3단계 절 "templates").

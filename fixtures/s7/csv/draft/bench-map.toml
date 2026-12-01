@@ -1,0 +1,112 @@
+# The CSV map of the draft fixtures (ADR 0056): version 2, the type example.bench@1 and the
+# group example.cycle@1 of the pack example.
+version = 2
+
+[[command]]
+names = ["Wait", "WaitTime"]
+kind = "wait"
+member = "wait"
+role = "none"
+params = { waitTime = "duration_ms" }
+
+[[command]]
+names = ["On"]
+kind = "action"
+type = "example.bench@1"
+member = "on"
+role = "fixed:main"
+params = {}
+
+[[command]]
+names = ["Off"]
+kind = "action"
+type = "example.bench@1"
+member = "off"
+role = "fixed:main"
+params = {}
+
+[[command]]
+names = ["Mode"]
+kind = "action"
+type = "example.bench@1"
+member = "set"
+role = "fixed:main"
+params = { level = "level", speed = "mode" }
+words = { speed = { FAST = "fast", SLOW = "slow" } }
+
+[[command]]
+names = ["Ramp"]
+kind = "action"
+type = "example.bench@1"
+member = "ramp"
+role = "fixed:main"
+params = { to = "to" }
+unit = { to = "V" }
+
+[[command]]
+names = ["PulseShort"]
+kind = "action"
+type = "example.bench@1"
+member = "pulse"
+role = "fixed:main"
+params = {}
+const = { width = "10ms" }
+
+[[command]]
+names = ["PulseLong"]
+kind = "action"
+type = "example.bench@1"
+member = "pulse"
+role = "fixed:main"
+params = {}
+const = { width = "100ms" }
+
+[[command]]
+names = ["Edge"]
+kind = "expect"
+observe = "event"
+type = "example.bench@1"
+member = "edge"
+role = "fixed:main"
+params = { lo = "expected_min", hi = "expected_max" }
+unit = { lo = "V", hi = "V" }
+
+[[command]]
+names = ["Cycle"]
+kind = "call"
+member = "example.cycle@1"
+role = "none"
+params = { count = "count", off = "off_time" }
+unit = { off = "ms" }
+
+[[command]]
+names = ["Boost"]
+kind = "action"
+type = "example.bench@1"
+member = "boost"
+role = "fixed:main"
+params = {}
+
+[[command]]
+names = ["Broken"]
+kind = "action"
+type = "example.bench@1"
+member = "idle"
+role = "fixed:main"
+params = { x = "nothing" }
+
+[[command]]
+names = ["Twice"]
+kind = "action"
+type = "example.bench@1"
+member = "reset"
+role = "fixed:main"
+params = {}
+
+[[command]]
+names = ["Twice"]
+kind = "action"
+type = "example.bench@1"
+member = "reset"
+role = "fixed:main"
+params = {}

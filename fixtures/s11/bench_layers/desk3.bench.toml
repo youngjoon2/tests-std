@@ -1,0 +1,25 @@
+schema = 2
+name = "desk3"
+
+[device.psu1]
+driver = "rigol.dp800"
+expect = { model = "DP832" }
+
+[device.relay1]
+driver = "acme.relay8"
+settings = { baud = 9600, dtr = false, rts = false }
+
+[device.t32]
+driver = "lauterbach.trace32"
+address = "tcp:localhost:20000"
+
+[device.con1]
+driver = "std.console"
+
+[wiring]
+probe = "t32"
+uart = "con1"
+
+[dut.ecu_a.wiring]
+main = "psu1.ch1"
+ign = "relay1.2"

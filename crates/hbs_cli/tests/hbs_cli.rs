@@ -49,6 +49,7 @@ mod fx_start;
 
 mod fx_live;
 
+mod convert;
 mod export;
 mod fmt;
 mod fx_cli;

@@ -1,0 +1,9 @@
+schema = 1
+name = "duplicate_entry"
+
+[[entry]]
+file = "../tests/pass.hbt"
+
+[[entry]]
+file = "../tests/pass.hbt"
+tags = ["smoke"]

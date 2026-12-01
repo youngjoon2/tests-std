@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 22
+Instruction-Rev: 23
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -60,7 +60,7 @@ Instruction-Rev: 22
 |---|---|
 | 순수: 외부 크레이트, IO, 시계, 스레드 없음 | text, schema, script, catalog, bench, plan, engine, record, sim, debug |
 | IO: gpui 없음 | rpc, wire, files, run_store, machine_store, link, engine_client, adapter, transport, agent, knowledge_mcp, control_mcp |
-| 실행 파일: 창 없음 | cli(`hbs.exe`), simhost(`hbs-sim.exe`), driver_std, driver_gdb, driver_t32 |
+| 실행 파일: 창 없음 | cli(`hbs.exe`), simhost(`hbs-sim.exe`), driver_std, driver_gdb, driver_t32, cmd_calc(`hbs-cmd-calc.exe`, 제품 팩 `calc`의 계산 코드 명령) |
 | 모델: gpui를 쓰되 그리지 않음 | workspace, station, runs, assist |
 | UI | ui, shell, view_* |
 | 실행 파일: 앱 창(gpui를 씀) | `hbstudio`(`hbstudio.exe`, 조립만) |
@@ -76,6 +76,7 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 6. sim과 simhost는 드라이버에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(bench의 기술 파일·템플릿 파서 모듈에 닿지 않는다. api 규칙이 본다, ADR 0032의 O).
 7. knowledge_mcp에는 프로세스 띄우기, 네트워크, 쓰기가 없다.
 8. control_mcp(AI 조작 통로, 계약 59)에는 프로세스 띄우기와 네트워크가 없고 rpc, wire에만 의존한다. 엔진, 장비, 에이전트, 모델, UI 크레이트에 닿지 않는다. 앱 쪽에서 그것을 쓰는 것은 assist뿐이고, 조작은 조립이 사람의 명령과 같은 길로 한다(ADR 0045. reach 규칙과 api 규칙 `control-mcp`가 본다).
+9. cmd_calc는 text, schema, rpc, wire, adapter에만 의존하고 장비, 엔진, 링크, 저장소, 모델, UI 크레이트에 닿지 않는다. 정규식 크레이트는 cmd_calc에만 있다(ADR 0059. reach 규칙과 api 규칙 `regex-only-in-calc`가 본다).
 
 ## 6. 환경
 

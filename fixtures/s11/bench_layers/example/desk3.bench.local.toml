@@ -1,0 +1,9 @@
+schema = 1
+bench = "desk3"
+
+[device.psu1]
+address = "tcp:192.0.2.20:5555"
+expect  = { model = "DP832", serial = "EXAMPLE0102" }
+
+[device.con1]
+address = "serial:usb=FFFF:0002:EXAMPLE0102"

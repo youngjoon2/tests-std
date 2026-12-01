@@ -130,6 +130,9 @@ vocabulary! {
     SetpointReadback => ("Setpoint readback", "설정값 되읽기"),
     Unknown => ("Unknown", "알 수 없음"),
     OperatorAnswer => ("Operator answer", "사람의 답"),
+    // A value a code command computed from its arguments (ADR 0059); its inputs' origins follow
+    // in parentheses (`ux.md` 3).
+    Computed => ("Computed", "계산"),
     Simulation => ("Simulation", "시뮬레이션"),
     BenchDriver => ("Bench driver", "벤치 드라이버"),
     Disconnected => ("Disconnected", "연결 안 됨"),
@@ -209,10 +212,16 @@ vocabulary! {
     UnavailableDriverRefused => ("Unavailable (driver refused)", "쓸 수 없음(드라이버 거부)"),
     ManualSessionLimit => ("Manual session limit", "수동 세션 한계"),
     BenchFile => ("Bench file", "벤치 파일"),
+    // A bench value this PC's local layer wrote (ADR 0057).
+    BenchLocalLayer => ("Local bench layer", "벤치 로컬 층"),
     DutProfile => ("DUT profile", "DUT 프로필"),
     DriverDeclaration => ("Driver declaration", "드라이버 선언"),
     Engine => ("Engine", "엔진"),
     File => ("File", "파일"),
+    // The reasons of a run suite (ADR 0058): not evaluated after the stop policy stopped the
+    // suite, an error because the suite's setup failed.
+    SuiteStopped => ("Suite stopped", "묶음 중단"),
+    SuiteSetupFailed => ("Suite setup failed", "묶음 준비 실패"),
     Unsaved => ("Unsaved", "저장 안 됨"),
     Saving => ("Saving", "저장 중"),
     Problem => ("Problem", "문제"),
@@ -281,8 +290,17 @@ vocabulary! {
     AgentError => ("Agent error", "에이전트 오류"),
     ExplicitlyPermitted => ("Explicitly permitted", "명시 허용"),
     CannotConvert => ("Cannot convert", "변환할 수 없음"),
+    // The CSV draft import (ADR 0056): the line a CSV row that did not convert stays as, the
+    // word of a document that holds such lines (`<n>` is their count), and the two reasons of a
+    // draft alone (the others are the refusal's reasons).
+    UnconvertedLine => ("Unconverted line", "변환 안 된 줄"),
+    DraftUnconvertedLines => ("Draft (<n> unconverted lines)", "초안(변환 안 된 줄 <n>)"),
+    AnotherRowOfTheSlot => ("Another row of the slot", "슬롯의 다른 행"),
+    HoldingNotReleased => ("Holding not released", "놓지 않은 보유"),
     NoOperator => ("No operator", "운영자 없음"),
     OperatorDidNotAnswerInTime => ("Operator did not answer in time", "운영자 응답 시간 넘김"),
+    // Why a bench device is unavailable: neither layer of the bench writes its address (ADR 0057).
+    NoAddress => ("No address", "주소 없음"),
     // Why an AI operation's argument is not taken (contract 59, 4.4); the path follows the word
     // after one space.
     PathInsideAConversationFolder => ("Path inside a conversation folder", "대화 폴더 안의 경로"),
@@ -300,6 +318,9 @@ vocabulary! {
     // Why the conversation's operation channel ended (contract 59, 6); a failed pipe adds `: `
     // and the system's text.
     ChannelClosed => ("Channel closed", "통로가 닫힘"),
+    // The bench setup wizard's Driver step for the type the product's debugger pack templates
+    // implement, while no driver of the registry implements it (package ONB-2, IMP-003).
+    NoDebuggerPack => ("No debugger pack", "디버거 팩 없음"),
     // A stated digest held against the bytes read (ADR 0060): a pack folder's digest, or the
     // SHA-256 of a pack archive, which an archive's install needs.
     DigestMatches => ("Digest matches", "다이제스트 일치"),

@@ -25,6 +25,8 @@ mod stage_three;
 pub mod started_by;
 mod streaming;
 mod value;
+// The new labels and values of record version 5 (contract change P2-C, ADR 0057-0059).
+pub mod version5;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

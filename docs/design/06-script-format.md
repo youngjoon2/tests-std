@@ -39,7 +39,7 @@ test 전원을 넣으면 부팅한다
 - 줄 머리의 탭은 파일당 진단 하나와 일괄 수정으로 처리한다.
 - 토큰은 ASCII 공백으로만 나눈다. 토큰 사이의 탭, 줄바꿈 없는 공백(U+00A0), 전각 공백(U+3000), 둥근 따옴표는 진단과 수정이 붙는다. 따옴표 안과 제목 안은 예외다.
 - 줄의 첫 토큰은 키워드이거나 `역할.명령`이다. 사용자가 지은 이름이 줄 머리에 오지 않는다. 그래서 키워드 오타는 카탈로그 없이도 오타로 잡힌다. 예외는 명령 줄 아래의 인자 줄(`이름=값`)뿐이다.
-- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step within expect always never wait let call start stop attach repeat for in ask operator`. 끝의 둘은 사람의 줄의 머리 키워드다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
+- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step within expect always never wait let call start stop attach repeat for in ask operator`. 끝의 둘은 사람의 줄의 머리 키워드다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). 이 31개는 사람이 쓰는 키워드다. 그 밖에 CSV 초안 가져오기가 쓰는 줄 머리 `unconverted`가 하나 더 있다([ADR 0056](../adr/0056-csv-draft-import.md), 6.6절). 사람이 쓰는 목록, 완성, 도움말에는 나오지 않는다. 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
 - 이름은 `[A-Za-z_][A-Za-z0-9_]*`이고 대소문자를 가린다(`KL30` 가능). 역할, 그룹, 인자, 핸들, 태그, 기능 표지, DUT 프로필, 레일, 변수의 이름이 모두 이 규칙을 따른다. 팩의 것은 점으로 한정한다(`acme.adc_read`).
 - `test`, `step`, `about` 뒤는 줄 끝까지 그대로 제목이나 설명이다. 어느 언어로 써도 된다. 이 줄에서는 `#`도 글자다. `about`은 여러 줄로 반복해 쓸 수 있다.
 - 그 밖의 줄에서 `#`은 줄 머리 또는 공백 뒤에서 주석을 시작한다(따옴표 밖).
@@ -76,7 +76,7 @@ test 전원을 넣으면 부팅한다
 - **범위와 허용 오차.** `lo .. hi`는 양 끝을 포함한다. `v +- tol`의 tol은 같은 차원의 양이면 절대값, `%`이면 v에 대한 비율이다. `+-` 앞뒤는 띄운다.
 - **글자.** `"텍스트"`의 탈출은 `\" \\ \n \r \t \xNN`(NN은 7F 이하)이다. `'원문'`에는 탈출이 없고 작은따옴표는 `''`로 쓴다. 바이트는 `hex"DE AD BE EF"`다. `true`, `false`, 열거 낱말(맨 낱말)이 있다.
 - **경로.** 경로와 이미지 인자는 `'원문'`으로만 쓴다. 큰따옴표로 쓴 Windows 경로는 `\r`, `\t`가 다른 글자로 읽히므로 오류다. 상대 경로는 그 경로가 적힌 파일의 폴더가 기준이고 구분자는 `/`다. TOML 파일도 같은 규칙이다.
-- **참조.** `$이름`은 `param`, 반복 변수, `let` 값을 읽는다. `$dut.<경로>`는 이번 실행의 DUT 프로필을 TOML 경로 그대로 읽는다: `$dut.rail.vbat.nominal`, `$dut.var.boot_banner`, `$dut.image.app`. 값 자리의 맨 낱말은 열거 낱말, 역할, 핸들뿐이다. 횟수와 시간 자리에도 참조를 쓴다(`repeat $dut.var.soak_count`). 산술과 글자 합성은 없다.
+- **참조.** `$이름`은 `param`, 반복 변수, `let` 값을 읽는다. `$dut.<경로>`는 이번 실행의 DUT 프로필을 TOML 경로 그대로 읽는다: `$dut.rail.vbat.nominal`, `$dut.var.boot_banner`, `$dut.image.app`. 값 자리의 맨 낱말은 열거 낱말, 역할, 핸들뿐이다. 횟수와 시간 자리에도 참조를 쓴다(`repeat $dut.var.soak_count`). 산술과 글자 합성은 없다. 차, 비, 전력, 비트 필드, 정규식 같은 계산은 제품 팩 `calc`의 코드 명령으로 하고 그 값을 `let`으로 받는다(6.4절의 값의 흐름, [ADR 0059](../adr/0059-calc-code-commands.md)).
 
 ## 6.4 파일의 구조
 
@@ -99,6 +99,7 @@ item    = action | window
         | "expect" cond | "let" NAME "=" source
         | "stop" NAME | "attach" NAME
         | "ask" value | "operator" value                      # 사람의 줄: 값은 글(6.6절). 창 안에는 쓰지 않는다
+        | "unconverted" REASON 'row'                          # 변환 안 된 CSV 행(ADR 0056). 창 안과 그룹 안에는 쓰지 않는다
         | "repeat" COUNT body
         | "for" "each" NAME [ "in" values ] { "in" values } body
 action  = ROLE "." VERB args | "call" QNAME args | "start" ROLE "." NAME args "as" NAME
@@ -111,6 +112,7 @@ cond    = source [ OP value | "in" range | "contains" text | "matches" text ]
 source  = ROLE "." READING [ "." FIELD ] { NAME "=" value } | "call" QNAME args | "$" NAME [ "." FIELD ]
 OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 values  = value { "," value }
+REASON  = "unresolved" | "param" | "conflict" | "structure" | "timing" | "declaration" | "slot" | "hold"
 ```
 
 - **명령.** `=` 양옆의 공백은 받아들인다. 이름 없는 맨 앞 값은 하나까지이고 스키마가 주 인자를 선언한 곳에서만 된다. 이름 붙인 꼴은 언제나 되고 도구는 그 꼴로 쓴다. 벤더 동작은 `역할.벤더.동작`이다. 역할에 묶이지 않는 것(그룹, 코드 명령, DUT 절차)은 전부 `call`로 부른다.
@@ -126,6 +128,20 @@ values  = value { "," value }
       let v_fw = uart.number pattern="VBAT={} mV" unit=mV   # 펌웨어가 말한 값
   expect main.voltage == $v_fw +- 100 mV                   # 계측기가 잰 값과 견준다
   expect call acme.adc_read ch=1 in 1.1 V .. 1.3 V          # 코드 명령의 출력을 바로 판정한다
+  ```
+
+- **계산.** 언어에는 산술이 없다. 제품 팩 `calc`의 코드 명령이 인자에서 값을 계산하고, 그 값의 출처는 계산이며 입력의 출처를 함께 지닌다(`계산(측정에서)`). 문법은 그대로 `call`과 `let`이다. 따르는 차원(`like`)은 계획이 정적으로 검사하므로 `$dv`는 전압이고 `100 mV`와 견준다. 창 안에서는 `call`을 쓰지 않는다(`source-not-sampled`, 그대로). 사건 사이의 시간차는 없다: 증거의 시각은 값이 아니다([ADR 0059](../adr/0059-calc-code-commands.md)).
+
+  ```
+  uart.send_line text="stat?"
+    within 1 s
+      let line = uart.line contains "STAT"
+  let v_fw = call calc.capture_number text=$line pattern='VBAT=(\d+) mV' unit=mV
+  let v_dmm = main.voltage
+  let dv = call calc.abs_diff a=$v_dmm b=$v_fw
+  expect $dv <= 100 mV
+  let reg = probe.read32 addr=0x40021000
+  expect call calc.bits value=$reg mask=0xF0 shift=4 == 3
   ```
 
 ## 6.5 창과 시간
@@ -180,6 +196,7 @@ values  = value { "," value }
 | `repeat N`, `for each` | 본문, step, 그룹 | 본문을 반복한다 | 안쪽 줄의 규칙대로 |
 | `ask "질문"` | 본문, step, 준비, 정리, 그룹. 창 안과 `watch`가 무장된 동안은 아니다 | 판정하는 줄이다. 사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다 | 물을 사람이 없으면 판정 불가(운영자 없음), 기다림의 한계가 지나면 판정 불가(운영자 응답 시간 넘김) |
 | `operator "지시"` | `ask`와 같다 | 판정하는 줄이 아니다. 사람에게 지시를 보이고, 사람이 확인할 때까지 기다린 뒤 다음 줄로 간다 | 물을 사람이 없거나 한계가 지나면 그 테스트를 거기서 끊는다. 테스트는 판정 불가이고 이유는 `ask`와 같다. 남은 판정 줄은 미평가(그 이유)이고 정리는 돈다 |
+| `unconverted REASON '행'` | 본문, step, 준비, 정리, 반복의 본문. 창 안과 그룹 안(깊이와 상관없이)은 아니다 | 변환 안 된 CSV 행을 원문 그대로 지닌다(CSV 초안, [ADR 0056](../adr/0056-csv-draft-import.md)). `hold`의 원문은 테스트가 닿지 않는 해제 명령이다. 아무것도 실행하지 않는다 | 정적 검사가 줄마다 `unconverted-line`(풀리지 않음)으로 계획을 거부한다. 실행이 건너뛰거나 고르지 않은 테스트의 줄도 그렇다. 다시 변환하거나 `.hbt`로 고쳐 쓴다 |
 
 문맥이 결과의 종류를 정한다. 본문에서는 실패다. `setup` 안에서는 무엇이든 오류(준비 실패)다. `teardown` 안에서는 "정리 실패"라는 별도 결과이고, 계속 진행하며, 판정을 고쳐 쓰지 않는다. 빈 `within`과 빈 `step`, `always … for`, 창 밖에서 사건을 기대하는 줄은 오류다.
 
@@ -192,6 +209,11 @@ values  = value { "," value }
 - **실패 뒤.** 기대가 실패하면 그 step의 남은 줄은 미평가다. 기본(`on fail stop`)은 남은 step도 미평가로 두고 정리로 간다. 테스트 머리에 `on fail continue`를 쓰면 다음 step을 돈다. 오류와 `watch` 위반은 언제나 정리로 간다(O9).
 - **테스트의 setup과 teardown.** setup이 실패하면 테스트는 오류다. teardown은 테스트에 들어갔으면 언제나 돈다. 자기 실패를 넘어 계속하고 기한이 있다.
 - **파일의 setup과 teardown.** 이 파일에서 고른 테스트들의 앞뒤로 한 번씩 돈다. 한 번 굽고 전원을 넣은 뒤 작은 테스트 스무 개를 돌릴 수 있다. 파일 setup이 잡은 자원은 파일 범위가 소유하고 테스트 사이에 유지된다. 파일 setup이 실패하면 그 파일의 테스트는 전부 오류("파일 준비 실패")이고 파일 teardown이 돈다.
+- **실행 묶음.** 파일 사이의 공통 준비·정리와 중단 정책은 실행 묶음 파일(`*.suite.toml`)이 선언한다. 언어는 바뀌지 않는다([ADR 0058](../adr/0058-run-suites.md)).
+  - 묶음 범위(`scope`)는 `uses`, `import`, 그룹, 파일 범위의 `setup`/`teardown`만 든 `.hbt`다. `test`가 있으면 오류다. 그 setup은 첫 항목의 파일 setup 앞에 한 번, teardown은 마지막 항목의 파일 teardown 뒤에 한 번 돈다(setup에 들어갔으면 언제나). 잡은 자원은 파일 사이에 유지된다. 묶음 범위의 `let`은 그 파일의 줄만 읽는다.
+  - 묶음 setup이 실패하면 모든 선택 테스트가 오류("묶음 준비 실패")이고 묶음 teardown이 돈다.
+  - `stop_on`(낱말 `fail`, `inconclusive`, `error`. 기본은 빈 목록)에 드는 판정의 테스트가 끝나면 그 뒤의 선택 테스트는 미평가("묶음 중단")다. 들어간 파일의 teardown과 묶음 teardown은 돈다. 종료 코드는 판정이 정한다: 묶음 중단은 실행을 끊은 것(2)이 아니다.
+  - 한 프로필의 묶음 실행은 실행 하나, 기록 하나다. 프로필 축(아래)은 묶음에도 그대로다. 묶음이 `duts`를 선언하면 그 목록이 프로필 축이고, 명령줄의 `--dut`와 겹치면 거부한다.
 - **자원.** `start … as 이름`은 `stop 이름`까지 자원을 잡는다. 상태 쌍(on/off, close/open)은 (역할, 채널)을 잡는다. 범위(테스트, 파일)를 나갈 때 남은 것은 엔진이 타입의 안전 상태로 역순으로 놓고 "엔진이 해제"를 경고로 기록한다. 그룹이 시작한 자원은 그 그룹이 놓아야 한다. 콘솔 출력 전체를 결과에 붙이려면 `start uart.capture as log`와 `attach log`를 쓴다.
 - **감시.** `watch never uart.line contains "PANIC"`, `watch always main.voltage in 11 V .. 13 V`. 계획에 폴링 주기를 적고, 그보다 짧은 변화는 놓칠 수 있다고 밝힌다.
 - **적용 범위.** `duts a b`는 이 테스트가 해당하는 DUT 프로필의 목록이다. 실행의 프로필이 목록에 없으면 건너뜀("해당 없음")이다. 실행 하나는 프로필 하나(실행의 프로필)로 돈다. 여러 프로필은 프로필마다 따로 실행한다(아래 프로필 축). `needs 기능`은 없으면 건너뜀과 이유를 낸다.

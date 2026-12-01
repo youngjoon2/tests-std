@@ -55,6 +55,12 @@ flowchart TD
 | `hbs-adapter-rig.exe` | `hbs_adapter` | 런타임을 어댑터 프로세스에 올려 그 크레이트 자기 시험을 돌린다 |
 | `hbs-peer.exe` | `hbs_testkit` | 재생 상대. 곁의 대본(`.script`)대로 원문 바이트로 답하고 받은 줄을 일지(`.journal`)에 적는다. `hbs_rpc`를 쓰지 않는다 |
 
+계약만 있고 트리에 아직 없는 실행 파일이 하나 있다(계약 변경 P2-C, [ADR 0059](../adr/0059-calc-code-commands.md)). 크레이트와 팩 폴더를 짓는 것은 꾸러미 CALC-N2다.
+
+| 실행 파일 | 크레이트 | 띄우는 쪽과 통로 |
+|---|---|---|
+| `hbs-cmd-calc.exe` | `hbs_cmd_calc` | 제품 팩 `calc`의 계산 코드 명령 프로그램이다. 자리는 `packs\calc\bin\`이고, 매니페스트의 명령마다 `run = { program = "bin/hbs-cmd-calc.exe" }`다(`fixtures/s11/calc/pack.toml`). 위의 「코드 명령 프로세스」와 같은 자리에서 같은 규칙으로 뜬다: 팩 폴더, `ExplicitOnly`(빈 목록), `OwnedTree`, 묶음 D. 인자만으로 값을 내고 호스트 콜백을 쓰지 않는다(호스트가 `computed_command`로 거부한다). stdin EOF에서 스스로 끝난다([hbs_catalog.md 「계산 코드 명령 팩 `calc`」](../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059), [hbs_wire.md 「P2-C」](../interfaces/hbs_wire.md#p2-c-로컬-벤치-층-실행-묶음-계산-출력-계약-변경-p2-c-adr-005700580059)) |
+
 ### 1.3 수명과 끝
 
 | 짝 | 정상 끝 | 상대가 죽거나 EOF가 오면 | 강제로 끝내는 길 |
@@ -386,6 +392,7 @@ flowchart TD
 | `hbs_control_mcp` | `hbs_control_mcp.exe` | 제품 |
 | `hbs_adapter` | `hbs-adapter-rig.exe` | 시험 |
 | `hbs_testkit` | `hbs-peer.exe` | 시험 |
+| `hbs_cmd_calc` | `hbs-cmd-calc.exe` | 제품 팩 `calc`의 프로그램. 계약만 있고 꾸러미 CALC-N2가 짓는다(1.2절). 설치 배치에서는 `packs\calc\bin\`에 놓이고 `hbs.exe` 곁에 놓이지 않는다 |
 
 - 빌드 결과는 worktree의 `target\debug\`나 `target\release\`다. `CARGO_TARGET_DIR`은 쓰지 않고, `ops\env.ps1`과 `ops\env.cmd`가 그것이 설정돼 있으면 거부한다. 뿌리 `Cargo.toml`에는 `[profile.dev]`만 있고 `[profile.release]`는 없다.
 - `cargo build -p hbstudio`는 그 꾸러미의 실행 파일 `hbstudio.exe`만 짓는다. 엔진, 시뮬레이터, 드라이버, 서버는 그 꾸러미들을 따로 지어야 생긴다. 전체 gate는 `cargo build --workspace --bins`로 모든 실행 파일을 짓고(dev 프로필), 시험은 `--all-features`로 지어 fixture 코드가 링크된 실행 파일을 쓴다. 기본 기능으로 fixture 없이 지어지는지는 전체 gate가 따로 본다([tools/README.md 「Gate stages」](../../tools/README.md#gate-stages)).
@@ -408,12 +415,12 @@ flowchart TD
   - 엔진이 없으면 엔진 세션은 `쓸 수 없음(이유)`이다(`hbs_station`의 `EngineUnavailable::Missing`).
   - 지식 서버가 없으면 대화를 열 수 없다. 조작 서버가 없으면 그 대화의 조작은 쓸 수 없고 대화는 지식 서버만으로 연다.
   - 제품 팩 자리의 팩은 `hbs_files` `src/product.rs`의 기대 id, 판, 다이제스트로 확인한다. 두 실행 파일이 같은 적재기를 쓰므로 같은 상태를 낸다.
-- `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 `Install`이 모른다. 디버거 팩의 매니페스트가 `run = { program = … }`으로 나열하고, 드라이버는 시작할 때 자기 실행 파일이 그 팩의 나열한 드라이버인지 확인한다(`hbs_files` `src/executable_pack.rs`의 `native_driver`).
+- `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 `Install`이 모른다. 디버거 팩의 매니페스트가 `run = { program = … }`으로 나열하고, 드라이버는 시작할 때 자기 실행 파일이 그 팩의 나열한 드라이버인지 확인한다(`hbs_files` `src/executable_pack.rs`의 `native_driver`). 앱 실행 폴더에서 두 드라이버는 `templates\`의 디버거 팩 템플릿 폴더 안에 있다(6.3절, 꾸러미 ONB-2).
 - `templates\`와 `conformance\`는 실행 중에 읽지 않는다. 적합성 벡터는 `hbs_link`가, 환영 쪽 예제(`templates/welcome/`)는 `hbs_workspace`가 컴파일 때 넣는다. 그 밖의 템플릿 팩을 제품 코드가 스스로 읽는 자리는 없다(시험만 읽는다).
 
 ### 6.3 소스 빌드에서 실행 폴더로
 
-설치 프로그램은 없다. 소스 빌드에서 6.2절의 배치를 짓는 길은 두 셸의 스크립트 하나다(꾸러미 APP-DIR): PowerShell의 `ops\build-app.ps1`과 cmd.exe의 `ops\build-app.cmd`가 같은 일을 하고, 사람은 그 뒤 `target\app\hbstudio.exe`를 띄운다. 뿌리 [README.md 「Running a build」](../../README.md#running-a-build)가 쓰는 법을 적는다.
+설치 프로그램은 없다. 소스 빌드에서 6.2절의 배치를 짓는 길은 두 셸의 스크립트 하나다(꾸러미 APP-DIR): PowerShell의 `ops\build-app.ps1`과 cmd.exe의 `ops\build-app.cmd`가 같은 일을 하고, 사람은 그 뒤 `target\app\hbstudio.exe`를 띄운다. 인자는 없거나(release 빌드) `dev` 하나(dev 빌드)다(꾸러미 ONB-2, IMP-013). 그 폴더를 다른 PC에 가져갈 ZIP으로 묶는 것은 `ops\package-app.ps1`과 `ops\package-app.cmd`다(아래 「배포 ZIP」). 뿌리 [README.md 「Running a build」](../../README.md#running-a-build)가 쓰는 법을 적는다.
 
 ```text
 <worktree>\target\app\           스크립트가 짓는 유일한 출력 폴더
@@ -424,20 +431,26 @@ flowchart TD
   hbs_knowledge_mcp.exe          hbs_knowledge_mcp의 bin
   hbs_control_mcp.exe            hbs_control_mcp의 bin
   packs\                         worktree의 packs\ 사본(시험의 제품 자리 hbs_files::fixtures::product_place와 같은 폴더)
-  templates\                     worktree의 templates\ 사본
+  templates\                     worktree의 templates\ 사본, 그리고
+    rsp_debugger\hbs-driver-gdb.exe   hbs_driver_gdb의 bin. 그 템플릿의 pack.toml이 나열하고 띄우는 파일
+    t32_debugger\hbs-driver-t32.exe   hbs_driver_t32의 bin. 같다
   notices\                       라이선스와 고지문. 어느 프로그램도 읽지 않는다(아래)
     LICENSE-MIT, LICENSE-APACHE  저장소의 라이선스
     crates\hbs_ui\…, crates\hbs_shell\…
                                  실행 파일이 싣는 제3자 코드·값·파일의 고지문. 트리의 경로 그대로
     third-party\                 worktree의 third-party\ 사본: 링크되는 외부 패키지의 목록과 라이선스 본문
+  DEV-BUILD.txt                  dev 빌드에만. 그 폴더가 dev 빌드이고 배포용이 아니라는 세 줄(ASCII, CRLF)
 ```
 
-- **차례.** 스크립트는 자기가 놓인 worktree를 짓는다(현재 폴더와 상관없다). 그 뿌리에서 `ops\env.ps1`·`ops\env.cmd`의 확인을 거치고(어긋나면 짓지 않고 멈춘다), `tools\cargo.ps1`·`tools\cargo.cmd`로 `build --release --locked`에 실행 파일마다의 `-p`와 `--bin`을 주어 짓는다. 빌드 자리, 작업 수, 디스크 문턱은 그 입구의 규칙 그대로다(6.4절). 외부 패키지의 소스는 저장소의 `vendor\`에서 읽으므로 빌드에 네트워크가 필요 없다(6.4절). 빌드가 `target\release\`에 실행 파일을 다 남겼는지, 트리에 복사할 폴더와 고지문 파일마다와 `third-party\` 폴더가 있는지 본 뒤에만 `target\app\`을 지우고(그 폴더 안뿐이다. 링크는 따라가지 않고 링크만 지운다) 새로 꾸린다. 그래서 빌드가 실패하거나 고지문이 없으면(`[build-app] FAILED: this tree has no file <경로>; target\app\ was not changed.`) 앞의 `target\app\`이 그대로 남는다.
+- **차례.** 스크립트는 자기가 놓인 worktree를 짓는다(현재 폴더와 상관없다). 그 뿌리에서 `ops\env.ps1`·`ops\env.cmd`의 확인을 거치고(어긋나면 짓지 않고 멈춘다), `tools\cargo.ps1`·`tools\cargo.cmd`로 `build --release --locked`(인자 `dev`면 `build --locked`)에 실행 파일과 디버거 드라이버마다의 `-p`와 `--bin`을 주어 짓는다. 빌드 자리, 작업 수, 디스크 문턱은 그 입구의 규칙 그대로다(6.4절). 외부 패키지의 소스는 저장소의 `vendor\`에서 읽으므로 빌드에 네트워크가 필요 없다(6.4절). 빌드가 `target\release\`(dev면 `target\debug\`)에 실행 파일과 디버거 드라이버를 다 남겼는지, 트리에 복사할 폴더와 고지문 파일마다와 `third-party\` 폴더와 디버거 팩 템플릿마다의 `pack.toml`이 있는지 본 뒤에만 `target\app\`을 지우고(그 폴더 안뿐이다. 링크는 따라가지 않고 링크만 지운다) 새로 꾸린다. 그래서 빌드가 실패하거나 고지문이 없으면(`[build-app] FAILED: this tree has no file <경로>; target\app\ was not changed.`) 앞의 `target\app\`이 그대로 남는다.
 - **`notices\`.** 저장소의 라이선스 둘과, 실행 파일이 싣는 제3자 코드·값·파일의 고지문을 트리의 경로 그대로 둔다: `crates\hbs_ui\NOTICE.md`, `crates\hbs_ui\assets\`의 `LICENSE-ONE-MIT`(One 색 값), `LICENSE-GPUI-APACHE`(GPUI API를 옮긴 코드), `fonts\OFL-IBM.txt`와 `fonts\OFL-D2Coding.txt`(실은 글꼴 셋), `lucide\LICENSE`(Lucide 아이콘), `crates\hbs_shell\NOTICE.md`와 `crates\hbs_shell\LICENSE-GPUI-APACHE`. 그 목록은 정책 `tools/policy/layers.json`의 `appFolder.notices`가 적고, 두 스크립트는 `.ps1`의 `$notices`, `.cmd`의 `_hbs_notices`에 같은 목록을 둔다(꾸러미 FU3-TOOL, main `e9141a23`). 그 밑의 `third-party\`는 트리의 `third-party\`(링크되는 외부 패키지마다 이름, 판, 출처, 라이선스 식, 라이선스 파일의 `README.md`와 본문 `texts\<SHA-256 앞 16자리>.txt`)를 통째로 옮긴 것이다(꾸러미 FU3-LIC, main `7edf2ef9`). 그 폴더는 사람이 `tools\third-party.ps1`로 다시 짓는다([tools/README.md 「Third-party licenses」](../../tools/README.md#third-party-licenses-toolsthird-partyps1-third-party)). 본문은 모두 저장소나 패키지 소스(`vendor\`의 그 패키지 폴더, 꾸러미 VENDOR)의 파일을 바이트 그대로 옮긴 것이고 새로 지은 글은 없다. 경로를 그대로 두므로 `NOTICE.md`와 `third-party\README.md`의 상대 링크가 그 폴더 안에서도 맞는다.
-- **끝.** 종료 코드는 꾸렸으면 0, 셸 확인, 빌드, 꾸리기 가운데 하나가 실패하면 1(마지막 줄 `[build-app] REFUSED: …`나 `[build-app] FAILED: …`가 이유를 말한다), 인자를 주면 2다. 빈 인자(`""`)도 인자다: 두 입구 모두 그것을 2로 거부하고 짓지 않는다(검토 BB3-FN의 F19, 꾸러미 BB3-FIX-TOOL, 판정 J99. 자체 시험 `build-app-cmd-takes-no-empty-argument`, `build-app-ps1-takes-no-empty-argument`). 옵션, 설정, 스크립트 자신의 환경 변수, 다른 출력 폴더는 없다.
-- **넣지 않는 것.** 시험 전용 실행 파일 셋(1.2절)과 디버거 드라이버 `hbs-driver-gdb.exe`, `hbs-driver-t32.exe`. 코드가 디버거 드라이버를 `hbs.exe` 곁에서 찾지 않는다(6.2절의 `native_driver`): 드라이버는 자기를 나열한 디버거 팩의 폴더에서, 그 팩의 파일일 때만 돈다. 그래서 설치 폴더의 사본은 아무도 띄우지 않는다. 디버거 팩을 쓰는 사람은 `.\tools\cargo.ps1 build --release -p hbs_driver_gdb`(또는 `hbs_driver_t32`)로 지어 그 팩 폴더에 넣는다. `conformance\`도 넣지 않는다(실행 중에 읽지 않는다).
+- **끝.** 종료 코드는 꾸렸으면 0, 셸 확인, 빌드, 꾸리기 가운데 하나가 실패하면 1(마지막 줄 `[build-app] REFUSED: …`나 `[build-app] FAILED: …`가 이유를 말한다), `dev` 아닌 인자를 주면 2다. 빈 인자(`""`)도 인자다: 두 입구 모두 그것을 2로 거부하고 짓지 않는다(검토 BB3-FN의 F19, 꾸러미 BB3-FIX-TOOL, 판정 J99. 자체 시험 `build-app-cmd-takes-no-empty-argument`, `build-app-ps1-takes-no-empty-argument`). `dev`는 소문자 그대로만 받고, 그 뒤의 인자(빈 인자도)는 2로 거부한다. 설정, 스크립트 자신의 환경 변수, 다른 출력 폴더는 없다.
+- **dev 빌드(꾸러미 ONB-2, IMP-013).** 인자 `dev`는 cargo의 dev 프로필(뿌리 `Cargo.toml`의 `[profile.dev]`)로 짓고 `target\debug\`의 실행 파일로 같은 배치를 꾸린 뒤 `DEV-BUILD.txt`를 쓴다. 마지막 줄은 `[build-app] OK: target\app\ is laid out from a dev build (not for distribution); start target\app\hbstudio.exe`다. release 빌드의 배치는 그 파일이 없다는 것 말고 바뀌지 않는다. 어느 빌드로 꾸렸는지는 그 파일로 안다: 인자 없는 실행은 `target\app\`을 새로 꾸리므로 dev 빌드의 그 파일이 남지 않는다.
+- **넣지 않는 것.** 시험 전용 실행 파일 셋(1.2절). `conformance\`도 넣지 않는다(실행 중에 읽지 않는다).
+- **디버거 팩 템플릿(꾸러미 ONB-2, IMP-003).** 디버거 드라이버 `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 `hbs.exe` 곁에 두지 않는다. 코드가 그 곁에서 찾지 않고(6.2절의 `native_driver`), 드라이버는 자기를 나열한 디버거 팩의 폴더에서 그 팩의 파일일 때만 돈다. 그래서 두 스크립트는 드라이버를 지어 그것을 나열하고 띄우는 템플릿의 폴더에 넣는다: `templates\rsp_debugger\hbs-driver-gdb.exe`, `templates\t32_debugger\hbs-driver-t32.exe`. 템플릿 폴더 하나(`pack.toml`, `target.toml`, 드라이버)가 그대로 디버거 팩이고, 사람이 프로젝트 팩 자리에 복사해 타깃을 적고 허용한다([설명서 「디버거 팩」](../manual/README.md#디버거-팩)). 목록은 `.ps1`의 `$debuggerDrivers`, `.cmd`의 `_hbs_debuggers`(`<꾸러미>:<bin>:<템플릿>`)다. 제품 팩(`packs\`)으로 싣지 않는 까닭: 팩 다이제스트가 드라이버 실행 파일의 바이트를 덮고 그 바이트는 빌드마다 달라 제품 팩 표(6.2절)에 적을 수 없으며, 표에 없는 제품 자리의 팩(`제품 자리(미검증)`)의 드라이버는 `hbs_link`가 띄우지 않는다(`AdapterAdmission::ProductUnverified`). 또 타깃 배치(`target.toml`)는 타깃마다 다르고 팩이 나열한 파일이어야 한다. 두 드라이버가 링크하는 외부 패키지는 루트 여섯이 링크하는 것 안에 있어 `notices\third-party\`가 덮는다(자체 시험 `build-app-debugger-drivers-link-only-what-the-notices-cover`).
+- **배포 ZIP(꾸러미 ONB-2, IMP-013, 소유자 결정 C의 J112).** `ops\package-app.ps1`과 `ops\package-app.cmd`(인자 없음)는 같은 셸의 `build-app`을 인자 없이 돌려 release 빌드로 `target\app\`을 새로 꾸린 뒤, 판을 읽고 `target\dist\hbstudio-<판>.zip`과 `.zip.sha256`을 쓰고 확인한다. 판은 뿌리 `Cargo.toml`의 `[workspace.package]` `version`이다(모든 꾸러미가 `version.workspace = true`이므로 실행 파일의 `CARGO_PKG_VERSION`, 기록에 남는 판과 같다). git에 묻지 않으므로 git 없는 트리에서도 정해지고, 글자는 영문자·숫자·`.`·`+`·`-`만 받는다. ZIP은 `target\app\`의 파일을 `/` 경로로 맨 위 폴더 없이 담는다(`.ps1`은 .NET의 `System.IO.Compression`, `.cmd`는 Windows의 `tar.exe`). `.sha256`은 소문자 16진 64자리, 빈칸 둘, ZIP 이름이고 줄 끝이 없다(`.cmd`는 `certutil.exe`로 잰다). 확인은 `target\dist\check\`를 지우고 그 빈 폴더에 ZIP을 풀어 파일의 경로와 바이트가 `target\app\`과 같은지 견주고(`.cmd`는 `fc.exe /b`), 그 폴더의 `hbs.exe help`를 경로로 띄워 종료 코드 0을 본다(`.ps1`은 60초 한도, `.cmd`는 한도 없음). 그 폴더는 확인한 사본으로 남는다. 종료 코드는 0, 실패 1(`[package-app] FAILED: …`, `.cmd`가 Windows 프로그램을 못 찾으면 `[package-app] REFUSED: …`), 인자 2다. 설치 프로그램과 서명은 없다.
 - **`templates\`를 넣는 이유.** 코드는 `Install::templates`로 `<설치 폴더>\templates` 경로를 짓기만 하고 읽지 않는다(6.2절). 그러나 [설명서](../manual/README.md)의 「적합성과 템플릿」이 드라이버 템플릿 팩이 설치 폴더의 `templates\`에 있다고 적고, 팩 작성자가 그 폴더를 복사해 쓴다([기능 사양서](../spec/functional-spec.md)). 코드가 짓는 자리와 문서가 말하는 자리가 같으므로 저장소의 `templates\`를 그대로 옮긴다. 환영 쪽 예제 `templates\welcome\`도 함께 옮겨진다(앱은 그것을 컴파일 때 넣었으므로 읽지 않는다).
-- **어긋남의 확인.** gate 자체 시험(`tools\test-gate.ps1`의 `build-app-*`)이 두 스크립트를 stand-in cargo로 돌려, 꾸린 폴더의 이름과 자리가 코드가 짓는 것과 같은지 본다. 이름은 그것을 짓는 소스 줄에서 읽는다(`hbs_files` `src/places.rs`의 `engine_path`와 `PRODUCT_PACKS`, `hbs_cli` `src/install.rs`의 `Install::beside`, `hbstudio` `src/inputs.rs`의 `conversation_places`, `hbs_files` `src/product.rs`의 제품 팩 표). 제품 소스가 `with_file_name`으로 짓는 실행 파일 이름은 모두 배치에 있어야 하고, 실행 파일마다 그것을 짓는 bin 대상(`cargo metadata`)이 빌드 명령에 있어야 한다. 두 셸이 같은 파일을 꾸리는지, 실패에서 폴더가 그대로인지도 본다([tools/README.md 「App folder」](../../tools/README.md#app-folder-opsbuild-appps1-opsbuild-appcmd)). 이 확인은 자체 시험에 있으므로 핵심 gate는 돌리지 않는다. 뒤에 바뀜(꾸러미 FU-TOOL, main `e7fef78`): gate의 `layers` 단계도 모든 모드에서(정책 `appFolder`) 코드가 짓는 배치와 두 스크립트의 목록(이름, bin 대상의 패키지, 같은 이름 폴더의 복사, 제품 팩의 `pack.toml`, `with_file_name`의 실행 파일 이름)을 견준다. 그래서 크레이트만 고치는 꾸러미의 핵심 gate도 어긋남에서 실패한다(`[gate] App folder: …` 줄). 자체 시험의 `build-app-*`는 스크립트를 실제로 돌리는 확인으로 남는다. 뒤에 바뀜(꾸러미 FU3-TOOL, main `e9141a23`): 같은 `layers` 단계가 고지문도 본다(`tools/gate.ps1`의 `Get-AppNotices`). 두 스크립트의 고지문 목록이 정책 `appFolder.notices`와 같고 그 파일이 모두 트리에 있어야 하며, 모든 `crates/*/NOTICE.md`가 그 목록에 든다. `crates/*/src/`(`src/fixtures/`는 빼고)의 `include_str!`·`include_bytes!`가 읽는 파일은 모두 `assets` 항목의 고지문에 덮이거나 저장소 자신의 자리(`own`)에 있어야 하고, `assets` 항목마다 그것을 읽는 곳이 있어야 한다. 이름을 짓지 못하는 읽기도 실패다. 자체 시험의 `build-app-*`는 꾸린 `notices\`의 이름과 바이트를 본다. 뒤에 바뀜(꾸러미 FU3-LIC, main `7edf2ef9`): 같은 단계가 `cargo tree --locked --offline`으로 루트 패키지 여섯(배치의 실행 파일을 짓는 꾸러미)이 링크하는 외부 패키지를 다시 구해 트리의 `third-party\`와 견준다(`Get-ThirdParty`, `Test-ThirdParty`): 빠지거나 남는 패키지, 판, 라이선스 식, 본문의 바이트, 남는 파일. 라이선스 파일이 없는 패키지는 정책 `appFolder.notices.thirdParty.borrowed`가 선언한 다른 패키지의 본문을 싣는다. 줄 `[gate] Third-party licenses: …`가 그 수를 말한다.
+- **어긋남의 확인.** gate 자체 시험(`tools\test-gate.ps1`의 `build-app-*`)이 두 스크립트를 stand-in cargo로 돌려, 꾸린 폴더의 이름과 자리가 코드가 짓는 것과 같은지 본다. 이름은 그것을 짓는 소스 줄에서 읽는다(`hbs_files` `src/places.rs`의 `engine_path`와 `PRODUCT_PACKS`, `hbs_cli` `src/install.rs`의 `Install::beside`, `hbstudio` `src/inputs.rs`의 `conversation_places`, `hbs_files` `src/product.rs`의 제품 팩 표). 제품 소스가 `with_file_name`으로 짓는 실행 파일 이름은 모두 배치에 있어야 하고, 실행 파일마다 그것을 짓는 bin 대상(`cargo metadata`)이 빌드 명령에 있어야 한다. 두 셸이 같은 파일을 꾸리는지, 실패에서 폴더가 그대로인지도 본다([tools/README.md 「App folder」](../../tools/README.md#app-folder-opsbuild-appps1-opsbuild-appcmd)). 이 확인은 자체 시험에 있으므로 핵심 gate는 돌리지 않는다. 뒤에 바뀜(꾸러미 FU-TOOL, main `e7fef78`): gate의 `layers` 단계도 모든 모드에서(정책 `appFolder`) 코드가 짓는 배치와 두 스크립트의 목록(이름, bin 대상의 패키지, 같은 이름 폴더의 복사, 제품 팩의 `pack.toml`, `with_file_name`의 실행 파일 이름)을 견준다. 그래서 크레이트만 고치는 꾸러미의 핵심 gate도 어긋남에서 실패한다(`[gate] App folder: …` 줄). 자체 시험의 `build-app-*`는 스크립트를 실제로 돌리는 확인으로 남는다. 뒤에 바뀜(꾸러미 FU3-TOOL, main `e9141a23`): 같은 `layers` 단계가 고지문도 본다(`tools/gate.ps1`의 `Get-AppNotices`). 두 스크립트의 고지문 목록이 정책 `appFolder.notices`와 같고 그 파일이 모두 트리에 있어야 하며, 모든 `crates/*/NOTICE.md`가 그 목록에 든다. `crates/*/src/`(`src/fixtures/`는 빼고)의 `include_str!`·`include_bytes!`가 읽는 파일은 모두 `assets` 항목의 고지문에 덮이거나 저장소 자신의 자리(`own`)에 있어야 하고, `assets` 항목마다 그것을 읽는 곳이 있어야 한다. 이름을 짓지 못하는 읽기도 실패다. 자체 시험의 `build-app-*`는 꾸린 `notices\`의 이름과 바이트를 본다. 뒤에 바뀜(꾸러미 FU3-LIC, main `7edf2ef9`): 같은 단계가 `cargo tree --locked --offline`으로 루트 패키지 여섯(배치의 실행 파일을 짓는 꾸러미)이 링크하는 외부 패키지를 다시 구해 트리의 `third-party\`와 견준다(`Get-ThirdParty`, `Test-ThirdParty`): 빠지거나 남는 패키지, 판, 라이선스 식, 본문의 바이트, 남는 파일. 라이선스 파일이 없는 패키지는 정책 `appFolder.notices.thirdParty.borrowed`가 선언한 다른 패키지의 본문을 싣는다. 줄 `[gate] Third-party licenses: …`가 그 수를 말한다. 뒤에 바뀜(꾸러미 ONB-2): gate의 `layers` 단계는 디버거 드라이버의 목록과 `DEV-BUILD.txt`를 읽지 않는다(`tools\gate.ps1`은 그대로). 그것은 자체 시험이 본다: 두 스크립트의 디버거 드라이버 목록이 같고 bin 대상이 그 꾸러미의 것이며 템플릿의 `pack.toml`이 그 실행 파일을 나열하고 띄우는지, 워크스페이스의 bin을 띄우는 템플릿이 모두 목록에 있는지(`build-app-debugger-*`), dev 빌드의 배치와 `DEV-BUILD.txt`의 바이트(`build-app-*-dev-*`), 배포 ZIP의 파일과 바이트, `.sha256`, 확인 단계(`package-app-*`).
 - 창 없는 끝에서 끝 시험은 시험마다 스크래치 폴더에 배치를 짓는다: `hbs_cli` `tests/support/mod.rs`(`hbs.exe`, `hbs-sim.exe` 자리에 실제 시뮬레이터나 `hbs-peer.exe`, 저장소의 `packs/`), `hbstudio` `tests/support/engine.rs`(`install_with_packs`: `install\hbs.exe`, `install\hbs-sim.exe`, `install\packs`, 스크래치의 `station`). AI 시험은 `hbs_knowledge_mcp.exe`도 옮긴다.
 
 ### 6.4 두 셸의 준비와 빌드 입구
@@ -447,7 +460,8 @@ flowchart TD
 | 처음 준비 | 사람이 한다([setup.md 4절](../process/setup.md#4-툴체인)) | `ops\setup.cmd`(확인만), `ops\setup.cmd apply`(git 설정, hook, 고정 툴체인, override) |
 | 셸 준비 | `.\ops\env.ps1` | `ops\env.cmd` |
 | 빌드와 시험 | `.\tools\cargo.ps1 build …`, `.\tools\cargo.ps1 test -p <크레이트> --all-features` | `tools\cargo.cmd build …`, `tools\cargo.cmd test -p <크레이트> --all-features` |
-| 앱 실행 폴더(6.3절) | `.\ops\build-app.ps1` | `ops\build-app.cmd` |
+| 앱 실행 폴더(6.3절) | `.\ops\build-app.ps1`, dev 빌드는 `.\ops\build-app.ps1 dev` | `ops\build-app.cmd`, `ops\build-app.cmd dev` |
+| 배포 ZIP(6.3절) | `.\ops\package-app.ps1` | `ops\package-app.cmd` |
 | gate | `tools\gate.ps1`, `tools\test-gate.ps1` | 없다 |
 | 외부 패키지의 소스 `vendor\` 다시 짓기(`Cargo.lock`을 바꿀 때만) | `.\tools\vendor.ps1` | 없다 |
 

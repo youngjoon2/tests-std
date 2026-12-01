@@ -1,0 +1,29 @@
+# hbs-template 1 · 템플릿(미검증)
+# The debugger pack of hbs-driver-gdb, the product's driver for a GDB Remote Serial Protocol
+# server (docs/interfaces/hbs_driver_gdb.md). The app folder holds it complete:
+# ops\build-app.ps1 and ops\build-app.cmd put the driver hbs-driver-gdb.exe beside this file
+# (target\app\templates\rsp_debugger\). The driver runs only as the file this pack lists, from
+# the pack's own folder.
+#
+# To use it (manual, "Debugger packs"): copy this folder to <project>\.hbstudio\packs\ under the
+# pack id (example.rsp_debugger), declare the target in target.toml, give the target's byte
+# order in the bench file (settings = { byte_order = "little" } or "big"), then allow the pack in
+# the pack manager. A pack the PC has not allowed starts no driver.
+id = "example.rsp_debugger"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT OR Apache-2.0"
+files = ["pack.toml", "hbs-driver-gdb.exe", "target.toml"]
+
+[[driver]]
+id = "example.rsp_debugger"
+implements = ["debugger@1"]
+groups = []
+transports = ["tcp"]
+identify = "none"
+run = { program = "hbs-driver-gdb.exe" }
+
+[driver.settings]
+# The target's byte order. No default: it is a fact of the target, which the bench file gives.
+byte_order = { type = "(little|big)" }
+target_layout = { type = "path", default = "'target.toml'" }

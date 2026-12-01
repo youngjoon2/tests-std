@@ -275,6 +275,8 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 지금 실리는 기술 파일 템플릿은 여덟 팩이다: `ascii_relay`, `hex_relay`, `hid_relay`, `modbus_relay`, `modbus_tcp_supply`, `scpi_serial_supply`, `scpi_supply`, `slcan_can`. 그 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(`hbs-conformance-digests 4`)다: `file|<경로>|sha256:<값>` 28줄(`conformance/`의 벡터 일곱, `s3/conformance/`의 다섯, 템플릿 열여섯)과 `pack|<id>|sha256:<값>` 8줄. 판 3은 FX-CONF가 여덟째 `templates/modbus_tcp_supply`(`템플릿(미검증)`, std `supply@1`, Modbus TCP)의 두 파일과 팩을 더한 판이다. 판 4는 FU-ENG가 `conformance/debugger@1.vectors`의 줄을 더한 판이다: 그 파일은 판 3 앞(S5-C2)부터 실렸고 `hbs_link`의 `builtin_vectors`가 싣지만 판 3까지 줄이 없었다. 그 줄의 값은 `Get-FileHash -Algorithm SHA256`과 `certutil -hashfile <파일> SHA256` 두 도구로 따로 계산해 같았다. `hbs_cli`의 `tests/conformance_data/`가 판, 줄 수, 파일마다의 다이제스트와 `conformance/`의 파일마다 줄이 있는지를 보고, `hbs_driver_std`의 `tests/runtime/`이 팩 다이제스트를 찾아 쓴다. 표준과 지은 값의 경계는 `docs/interfaces/conformance.md` 6절이다.
 
+기술 파일이 아닌 템플릿도 있다. Python 참조 어댑터 `python_relay`와, 꾸러미 ONB-2가 더한 디버거 팩 템플릿 둘(`rsp_debugger`: `hbs-driver-gdb.exe`, `t32_debugger`: `hbs-driver-t32.exe`)이다. 디버거 팩 템플릿은 `pack.toml`과 `target.toml`만 저장소에 있고, 나열한 드라이버 실행 파일은 앱 실행 폴더(`ops\build-app.*`)가 지어 그 폴더에 넣는다. 셋 다 `templates.digests` 밖이다. 디버거 팩 템플릿의 바이트는 손 다이제스트가 아니라 시험이 본다: 매니페스트의 꼴과 빈 타깃 배치는 `hbs_driver_gdb`·`hbs_driver_t32`의 `tests/template/`이, 마법사 안내의 표는 `hbs_view_bench`의 `tests/setup/`이, 실행 파일을 넣는 자리는 gate 자체 시험의 `build-app-debugger-*`가 본다.
+
 ### demo
 
 `s3/demo/`는 demo 0.2.0이다. 타입·명령·DUT·모델·테스트는 s2의 같은 바이트이고 프로젝트 고정은 =0.2.0이다. 기술 파일은 지은 ASCII fan 명령, serial/tcp 선언, 안전 stop, 명시 sim, 벤더 indicator와 사건 alarm 구독을 가진다. 실장비 검증은 없다. `demo-pack.md` 12절이 뜻과 한계를 정한다.
@@ -463,6 +465,10 @@ ACP(에이전트 통신) 메시지 한 개짜리 JSON과 재생 상대 각본(`h
 | `refusal.csv`, `refusal.hbt` | CSV, `.hbt` | 줄마다 거부되는 변환 | `hbs_plan`의 `tests/scenario_csv`, `hbstudio`의 `tests/test_formats`, `tests/fx_ui1b/views.rs` |
 | `quoted.csv` | CSV | 주석 줄과 따옴표 칸 | `hbs_plan`의 `src/scenario_csv/cells.rs` 단위 시험 |
 | `std.digests` | `hbs-conformance-digests 1` | 제품 std(지금 0.7.1)의 파일 여덟과 팩 다이제스트(`hbs_files::PRODUCT_PACK_TABLE`의 값과 같다) | `hbs_files`의 `src/product.rs`, `tests/product_check`, `hbs_catalog`의 `src/fixtures/std_pack.rs`, `tests/protects`, `hbs_view_source`의 `tests/part2/completion.rs` |
+| `draft/bench-map.toml` | 대응표 `version = 2` | CSV 초안(꾸러미 CSVD, ADR 0056)의 판 2 대응표: 대기, 타입 `example.bench@1`의 동작(`On`, `Off`, 낱말의 `Mode`, 단위의 `Ramp`, 상수만 다른 `PulseShort`·`PulseLong`, 그룹이 필요한 `Boost`, 선언이 맞지 않는 `Broken`, 별칭이 겹치는 `Twice` 둘), 범위의 기대 `Edge`, 그룹 `example.cycle@1`의 `call` `Cycle` | `hbs_catalog`의 `src/fixtures/csv_draft.rs`(트리와 손 명령)와 `tests/csv_map` |
+| `draft/strict.csv`, `.hbt` 등 이유마다의 짝 아홉(`strict`, `unresolved`, `param`, `conflict`, `structure`, `timing`, `declaration`, `slot`, `hold`) | CSV, `.hbt`(초안) | `strict`는 엄격한 변환이 되는 파일(초안이 그 결과와 같다), 나머지는 그 이유의 `unconverted` 줄이 서는 파일과 그 초안 | `hbs_plan`의 `tests/csv_draft` |
+| `draft/v2-words.csv`, `.hbt`와 `v2-unit`, `v2-const`, `v2-range`, `v2-call` | CSV, `.hbt` | 판 2의 규칙마다 두 방향이 같은 짝 | `hbs_plan`의 `tests/csv_draft` |
+**CSV 초안의 손 기준(꾸러미 CSVD, ADR 0056).** `draft/`의 파일은 모두 손으로 썼고 UTF-8, LF, BOM 없음, 끝 줄바꿈 하나다. 초안의 기대 `.hbt`는 변환기가 낸 것을 옮기지 않았다(규칙 2): 설계 6.6절과 [scenario-csv.md](../docs/interfaces/scenario-csv.md) 「초안 가져오기」의 규칙으로 썼다. 레지스트리는 타입 파일 없이 손 모델(`hbs_catalog::fixtures::bench_v1`, `bench_cycle`)과 대응표의 손 명령(`csv_draft_commands`)으로 짓는다. 그 명령이 `bench-map.toml`을 읽은 결과와 같은지는 `hbs_catalog`의 `tests/csv_map`이 본다. CSV 행의 작은따옴표가 자리의 원문에서 두 번 쓰이는 것은 `unresolved` 짝의 설명(`모름 it's`)이 보인다. 이름은 가짜 팩 `example`이다(규칙 6).
 
 **제품 개정 0.7.1의 재발행(꾸러미 LIC, ADR 0048).** 제품 std의 `pack.toml`이 `license = "MIT OR Apache-2.0"`과 `version = "0.7.1"`을 적어(`docs/interfaces/hbs_catalog.md` 17.7절) 그 파일과 팩의 다이제스트가 바뀌었다. 지금 제품 std를 인용하는 손 기준 넷을 제자리에서 다시 냈다.
 
@@ -796,3 +802,47 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `pack_archive/compress-archive.zip` | 없음(바이트, 749바이트) | 위 폴더로 Windows PowerShell 5.1의 `Compress-Archive -Path <폴더> -DestinationPath <zip>`이 지은 zip 그대로다(시험 대상 코드가 아니다). 이름은 `\` 구분자, 하나의 맨 위 폴더, DEFLATE. SHA-256은 `Get-FileHash -Algorithm SHA256`의 `0e9845fbbae643f2d73f3cf2695e60d9753fe31bafc53a9e1cc09c133cb38cc7`이고 읽는 시험 `hbs_files`의 `tests/archive`(`an_archive_of_compress_archive_stages_as_the_folder_it_was_made_from`)가 그 값을 적는다 |
 
 - 손으로 짓는 그 밖의 zip은 파일이 아니라 시험 코드의 바이트다(`hbs_files::fixtures::zip`, 레코드와 DEFLATE 비트를 손으로 짓는 빌더).
+
+## 2단계 개선의 폴더 (`fixtures/s11/`)
+
+개선 계획 2단계(IMP-009, 005, 008)의 기준이다. 계약 변경 꾸러미 P2-C가 손으로 썼다([ADR 0057](../docs/adr/0057-local-bench-layer.md), [0058](../docs/adr/0058-run-suites.md), [0059](../docs/adr/0059-calc-code-commands.md)). 모두 UTF-8, LF, BOM 없음이고, 시험 대상 코덱이 낸 것을 옮기지 않았다(규칙 2). 다이제스트는 `Get-FileHash -Algorithm SHA256`으로, 실행 입력 다이제스트는 해시한 글을 꾸러미 worktree의 `target\` 아래에 써서 같은 도구로 셌다. 파일마다의 뜻과 그것을 보는 시험은 주인 계약의 절에 있다.
+
+### s11/bench_layers (ADR 0057, `hbs_bench.md` 33절)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `desk3.bench.toml` | `schema = 2` | 공용 층. `psu1`, `relay1`, `con1`에 주소가 없다 |
+| `desk3.bench.local.toml` | `schema = 1`(로컬 층) | 받는 로컬 층: `psu1`의 `address`·`expect`, `relay1`의 `address`·`settings` |
+| `layered.cases` | 첫 줄 `hbs-bench-layers 1` | 두 층을 합친 기대 값과 층: `<장비>\|<키>\|<층>\|<값>`. 층은 `shared`, `local`, 두 층 모두 없는 `address`는 `none`(그 장비는 `쓸 수 없음(주소 없음)`). 값의 표는 `키=값`을 쓴 차례로 `,`로 잇는다 |
+| `example/desk3.bench.local.toml` | `schema = 1` | 설계 14장의 로컬 층 블록과 바이트로 같다. `fixtures/s2/example/benches/desk3.bench.toml`(`schema = 1`) 위에 놓인다 |
+| `refused/<경우>/desk3.bench.local.toml`, `expected.diag` | `hbs-diag 1` | 거부하는 로컬 층 여섯: `driver`(장비의 `driver`), `wiring`(뿌리의 `[wiring]`), `unknown_device`(공용 층에 없는 장비), `bench_name`(`bench`가 다름), `unknown_key`(모르는 키), `schema`(판 2) |
+| `control.lines` | `hbs-lines 1 control` | 엔진 제어의 몸: `bench_local`이 있는 입력, 없는 입력, 출처 `bench_local`의 주소 근거, 주소 없음의 근거, 출처 `bench_local`의 신원 근거, `bench_local_mismatch` 오류 |
+
+### s11/suites (ADR 0058, `hbs_bench.md` 34절)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `project/suites/nightly.suite.toml`, `project/suites/common.hbt` | `schema = 1` | 받는 묶음: 범위 `common.hbt`(준비 `main.set`, 정리 `main.off`), `stop_on = ["fail"]`, 항목 `../tests/fail_current.hbt`와 `../tests/pass.hbt`. 시험은 `project/`에 `fixtures/s1/project/`의 `tests/`와 `duts/`를 더해 프로젝트를 짓는다 |
+| `nightly.run.jsonl` | 머리의 `record` 5 | 그 묶음을 `hbs run --suite suites/nightly.suite.toml --dut duts/board_a.dut.toml --simulated`가 쓰는 기록(가린 머리). 첫 테스트가 실패해 둘째는 `not_run`(`suite_stopped`)이다. 첫 테스트의 줄은 `fixtures/s2/runs/a_fail_current.run.jsonl`의 줄과 `n`만 다르다. 종료 코드는 1이다 |
+| `refused/*.suite.toml`, `*.diag` | `hbs-diag 1` | 거부하는 묶음: `stop_word`(`stop_on`의 모르는 낱말), `duplicate_entry`(같은 파일 두 번), `name`(파일 이름과 다른 `name`), `path_form`(`\` 경로), `scope_test`(범위 파일 `scope_test.hbt`에 `test`가 있다: 계획의 진단, 범위는 `.hbt`의 것) |
+| `start.lines` | `hbs-lines 1 control` | `run.start`의 몸 넷: 받는 묶음의 시작, `test_inputs`가 든 시작(읽기의 거부), 선택이 비지 않은 시작(엔진의 `usage`), 항목과 다른 `tests`(엔진의 `usage`) |
+
+### s11/calc (ADR 0059, `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `pack.toml` | 매니페스트(`host_api = "^1"`) | 제품 팩 `calc`의 매니페스트: 받는 넓힌 선언 열둘. 꾸러미 CALC-N2가 `packs/calc/pack.toml`로 바이트 그대로 싣는다 |
+| `calc.vectors.toml` | `schema = 1` | 손 계산 벡터(`[[case]]`: `command`, `args`, `outputs` 또는 `failed`). 꾸러미 CALC-N2가 `packs/calc/vectors/calc.vectors.toml`로 바이트 그대로 싣는다 |
+| `refused/*.pack.toml`, `*.diag` | `hbs-diag 1` | 거부하는 선언 다섯: `two_kinds`(`unit`과 `type`), `like_unknown`(없는 인자를 따름), `computed_roles`(계산 출력과 역할·효과), `computed_mixed`(계산과 측정 출력), `output_type`(모르는 타입 낱말) |
+| `calc.transcript` | `hbs-transcript 1` | 묶음 D의 손 대화록: 계산한 차(시각 없는 출력)와 0 나눗셈의 실패(`detail`) |
+| `variants.lines` | `hbs-lines 1 bundle D` | 묶음 D의 몸: 받는 계산 출력 넷과 실패, 거부하는 꼴 셋(시각이 든 계산 출력, 시각이 없는 측정 출력, `done`의 `detail`), 계산 명령의 콜백과 그 거부 답 |
+| `calc.hbt`, `calc.run.jsonl` | 머리의 `record` 5 | `calc.abs_diff`로 판정하는 테스트와 그 시뮬레이션 기록. 머리의 `@REGISTRY@`, `@INPUT@`, `@CALC_PACK@`는 자리 표시다: 제품 자리의 `calc` 팩 다이제스트는 빌드한 실행 파일이 덮으므로 시험이 실제 값을 자리 표시로 바꿔 견준다 |
+
+### s11/record5 (`hbs_record.md`의 「기록 판 5」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `v5.lines` | `hbs-lines 1 record` | 판 5의 줄 가운데 위 기록에 없는 꼴: 두 층의 입력과 장비마다의 층이 든 벤치 실행의 머리, 흐름 `suite_setup_failed`, 계획 값만 받은 계산(`from` `[]`), 계산 값의 이름 복사, 약한 근원의 판정 불가 |
+| `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분 |
+
+- 값: 주소는 `192.0.2.x`, `localhost`, 시리얼은 `EXAMPLE01xx`, USB 식별은 `FFFF:000n`이다(규칙 6).
