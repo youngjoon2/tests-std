@@ -73,7 +73,7 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
             &[
                 ("명령 팔레트", Command("hbstudio.show.palette")),
                 ("파일 찾기", Command("shell.finder.file")),
-                ("원문 (.hbt)", Command("hbstudio.editor.view_source")),
+                ("원문", Command("hbstudio.editor.view_source")),
                 ("CSV", Command("hbstudio.view.csv")),
                 ("단계", Command("hbstudio.editor.view_steps")),
                 ("다이어그램", Command("hbstudio.editor.view_diagram")),

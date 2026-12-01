@@ -143,6 +143,11 @@ pub struct RunPanel {
     inspect_vertical_bar: hbs_ui::scrollbar::Scrollbar,
     inspection_scroll: gpui::ScrollHandle,
     inspection_bar: hbs_ui::scrollbar::Scrollbar,
+    /// The Output tab's scroll place and its vertical bar: the record's facts and the console
+    /// lines taller than the tab scroll, and the kit's bar shows it (`ux.md` 4, J57;
+    /// BB3-FIX-REST after BB3-UI F1).
+    output_scroll: gpui::ScrollHandle,
+    output_bar: hbs_ui::scrollbar::Scrollbar,
     /// The breakpoint list (FX-BRK).
     breakpoints: Entity<crate::BreakpointList>,
     /// The plan replay the debug keys walk while there is no run (FX-REPLAY), and what the
@@ -261,6 +266,7 @@ pub fn create_run_panel(
         let summary_scroll = gpui::ScrollHandle::new();
         let inspect_vertical_scroll = gpui::ScrollHandle::new();
         let inspection_scroll = gpui::ScrollHandle::new();
+        let output_scroll = gpui::ScrollHandle::new();
         let mut view = RunPanel {
             last_notice: None,
             services: s,
@@ -298,6 +304,11 @@ pub fn create_run_panel(
                 inspect_vertical_scroll.clone(),
             ),
             inspect_vertical_scroll,
+            output_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                output_scroll.clone(),
+            ),
+            output_scroll,
             breakpoints,
             replaying: None,
             replay_frame: None,
@@ -380,6 +391,21 @@ impl RunPanel {
     /// <필드> · <값> · <출처> · <원천> · 나이 <n> · <시계> 시계`). Empty while the run is not halted.
     pub fn inspection(&self) -> Arc<[(SharedString, Icon)]> {
         self.inspection.lines.clone()
+    }
+    /// The Output tab's vertical bar as last painted (BB3-FIX-REST): `None` while the tab is
+    /// not shown or its lines fit it.
+    pub fn output_scrollbar(&self) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
+        self.output_bar.frame()
+    }
+    /// The vertical bar of the list of accepted lines to confirm before a run, as last painted
+    /// where the confirmation is shown (this panel or the run settings, BB3-FIX-REST): `None`
+    /// without a confirmation or while its lines fit their box.
+    pub fn review_scrollbar(&self, cx: &App) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
+        self.launch
+            .read(cx)
+            .review
+            .as_ref()
+            .and_then(|prompt| prompt.scrollbar_frame())
     }
     /// The host's answer to how many rounds each loop around a running line has
     /// ([`crate::LoopRounds`]): the iteration of a running frame is shown with its total.
@@ -1113,6 +1139,11 @@ impl Render for RunPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.appearance.read(cx).snapshot().language;
         let style = self.appearance.read(cx).snapshot();
+        // The Output tab behind another tab or under the confirmation is not drawn: its bar
+        // holds no frame of an earlier paint.
+        if self.tab != PanelTab::Output {
+            self.output_bar.clear();
+        }
         if let Some(surface) = crate::review::surface(
             true,
             &self.launch,
@@ -1121,6 +1152,7 @@ impl Render for RunPanel {
             &self.focus[1],
             cx,
         ) {
+            self.output_bar.clear();
             return surface;
         }
         let status = self
@@ -1220,11 +1252,15 @@ impl Render for RunPanel {
                 )
             })
             .when_some(self.replay_frame.as_ref(), |section, replay| {
-                section.child(style.section_row_with_label_width(
-                    lang.label("Plan", "계획"),
-                    replay.clock.clone(),
-                    key_width,
-                ))
+                // The position word is the plan's, made in one place (`hbs_plan::words`,
+                // BB3-FIX-REST after BB3-UI F6).
+                let key = hbs_workspace::plan_words::POSITION.label_with(lang.labels());
+                let clock = replay.clock.clone();
+                section.child(
+                    style
+                        .section_row_with_label_width(key, replay.clock.clone(), key_width)
+                        .debug_selector(move || format!("run-plan-row:{key} · {clock}")),
+                )
             });
         let run = run.children(self.positions.iter().enumerate().map(|(i, row)| {
             let position = row.full.clone();
@@ -1369,25 +1405,35 @@ impl Render for RunPanel {
                     .min_h_0()
                     .child(self.breakpoints.clone())
                     .into_any_element(),
+                // Lines taller than the tab scroll with the kit's bar over the tab (`ux.md` 4,
+                // J57).
                 PanelTab::Output => div()
-                    .id("run-output")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .children(self.end_facts.iter().map(|(text, icon)| {
-                        crate::label(lang, text.clone(), *icon, &self.appearance)
-                    }))
-                    .children(self.output.iter().cloned().enumerate().map(|(i, line)| {
-                        hbs_ui::TruncatedLabel::new(
-                            ("run-output-line", i),
-                            line,
-                            self.appearance.clone(),
-                        )
-                        .code()
-                    }))
-                    .when(self.output.is_empty() && self.end_facts.is_empty(), |d| {
-                        d.child(lang.label("No recorded output", "기록된 출력 없음"))
-                    })
+                    .child(
+                        div()
+                            .id("run-output")
+                            .debug_selector(|| "run-output".into())
+                            .size_full()
+                            .track_scroll(&self.output_scroll)
+                            .overflow_y_scroll()
+                            .children(self.end_facts.iter().map(|(text, icon)| {
+                                crate::label(lang, text.clone(), *icon, &self.appearance)
+                            }))
+                            .children(self.output.iter().cloned().enumerate().map(|(i, line)| {
+                                hbs_ui::TruncatedLabel::new(
+                                    ("run-output-line", i),
+                                    line,
+                                    self.appearance.clone(),
+                                )
+                                .code()
+                            }))
+                            .when(self.output.is_empty() && self.end_facts.is_empty(), |d| {
+                                d.child(lang.label("No recorded output", "기록된 출력 없음"))
+                            }),
+                    )
+                    .child(self.output_bar.element(style))
                     .into_any_element(),
                 PanelTab::Inspect => div()
                     .relative()

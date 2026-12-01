@@ -5,7 +5,10 @@ use gpui::{
     div, prelude::*, uniform_list,
 };
 use hbs_runs::reviewed_input::{InputMatch, RunImpact, RunReview};
-use hbs_ui::{Button, UiAppearance, painted_text};
+use hbs_ui::{
+    Button, UiAppearance, painted_text,
+    scrollbar::{ScrollAxis, Scrollbar, ScrollbarFrame},
+};
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 /// The list of lines to confirm is longer than its box: the keys of the prompt move a line
@@ -16,8 +19,13 @@ pub(super) struct Prompt {
     review: RunReview,
     lines: Arc<[Line]>,
     scroll: UniformListScrollHandle,
+    /// The list's vertical bar: lines taller than the box scroll, and the kit's bar shows it
+    /// (`ux.md` 4, J57; BB3-FIX-REST after BB3-UI F1).
+    bar: Scrollbar,
     cursor: Rc<Cell<usize>>,
 }
+/// The height of the box of lines to confirm, before the UI size.
+const LIST_HEIGHT: f32 = 180.;
 /// How many lines Page Up and Page Down move: about the lines the box shows.
 const PAGE_LINES: usize = 4;
 #[derive(Clone)]
@@ -52,12 +60,18 @@ impl Prompt {
                 });
             }
         }
+        let scroll = UniformListScrollHandle::new();
         Rc::new(Self {
             review,
             lines: lines.into(),
-            scroll: UniformListScrollHandle::new(),
+            bar: Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
+            scroll,
             cursor: Rc::new(Cell::new(0)),
         })
+    }
+    /// The list's bar as last painted: `None` while the lines fit the box.
+    pub(super) fn scrollbar_frame(&self) -> Option<ScrollbarFrame> {
+        self.bar.frame()
     }
     /// Moves the cursor by `step` lines, or to the first or last; keeps it in view.
     fn move_cursor(&self, to: Move) {
@@ -108,7 +122,8 @@ pub(super) fn surface(
         return None;
     }
     let prompt = launch.read(cx).review.clone()?;
-    let language = appearance.read(cx).snapshot().language;
+    let style = appearance.read(cx).snapshot();
+    let language = style.language;
     let lines = prompt.lines.clone();
     let cursor = prompt.cursor.clone();
     let count = lines.len();
@@ -140,8 +155,15 @@ pub(super) fn surface(
             .collect()
     })
     .track_scroll(&prompt.scroll)
-    .h(appearance.read(cx).snapshot().metrics.scaled_px(180.))
-    .min_h_0();
+    .size_full();
+    // Lines taller than the box scroll with the kit's bar over the box (`ux.md` 4, J57).
+    let list = div()
+        .debug_selector(|| "reviewed-run-lines".into())
+        .relative()
+        .h(style.metrics.scaled_px(LIST_HEIGHT))
+        .min_h_0()
+        .child(list)
+        .child(prompt.bar.element(style));
     let position = (count > 0).then(|| {
         painted_text(hbs_ui::ui_format!(
             language,

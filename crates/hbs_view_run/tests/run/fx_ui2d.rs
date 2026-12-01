@@ -142,3 +142,51 @@ fn many_unrun_tests_are_counted_beyond_the_panels_bound(cx: &mut TestAppContext)
     let scratch = folder.parent().unwrap_or_else(|| panic!("scratch folder"));
     fs::remove_dir_all(scratch).unwrap_or_else(|e| panic!("{e}"));
 }
+
+/// BB3-FIX-REST (`ux.md` 4, J57; the same failure as BB3-UI F1): the Output tab's record facts
+/// taller than the tab (a low panel) scroll with the kit's vertical bar over the tab; a tab that
+/// holds them shows none, and the bar is gone when another tab is in front. Catches the Output
+/// tab that scrolled without a bar before.
+#[gpui::test]
+fn output_taller_than_its_tab_shows_the_kit_bar(cx: &mut TestAppContext) {
+    let (folder, results) = read("run-panel-output-bar", "00000001", fixtures::STOPPED_RECORD);
+    let (mut v, panel, s) =
+        crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    v.update(|_, cx| panel.update(cx, |p, cx| p.select_tab(hbs_view_run::PanelTab::Output, cx)));
+    let snapshot = fixtures::stopped(&folder, results);
+    v.update(|_, cx| {
+        s.runs()
+            .update(cx, |r, cx| fixtures::publish(r, snapshot, cx))
+    });
+    draw(&mut v);
+    let bar = |v: &mut VisualTestContext| v.update(|_, cx| panel.read(cx).output_scrollbar());
+    assert!(drawn(
+        &mut v,
+        "status:triangle-alert.svg:중단(정지) · Power on"
+    ));
+    assert!(bar(&mut v).is_none(), "five facts fit an 800 x 600 panel");
+    v.simulate_resize(gpui::size(gpui::px(800.), gpui::px(100.)));
+    draw(&mut v);
+    let frame = bar(&mut v).expect("a low panel scrolls its facts with a bar");
+    let shown = v
+        .debug_bounds("run-output")
+        .unwrap_or_else(|| panic!("no Output tab"));
+    assert!(frame.content > frame.viewport, "{frame:?}");
+    assert!(
+        frame.track.top() >= shown.top() && frame.track.bottom() <= shown.bottom(),
+        "{frame:?} outside {shown:?}"
+    );
+    assert!(
+        frame.track.right() <= shown.right() && frame.track.left() >= shown.left(),
+        "{frame:?} outside {shown:?}"
+    );
+    v.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.select_tab(hbs_view_run::PanelTab::Inspect, cx)
+        })
+    });
+    draw(&mut v);
+    assert!(bar(&mut v).is_none(), "the Output tab is behind Inspect");
+    let scratch = folder.parent().unwrap_or_else(|| panic!("scratch folder"));
+    fs::remove_dir_all(scratch).unwrap_or_else(|e| panic!("{e}"));
+}

@@ -292,3 +292,16 @@ Inspect의 자원을 보유한 시험은 스크립트 낱말 `test`로 표시한
 ## 꾸러미 FU3-UI: 여러 프로필 실행의 키 칸
 
 DUT profiles 구역의 행은 실행이 하나이든 여럿이든 Run 구역과 같은 키 칸(58 DIP, 비례)을 쓴다(견본의 Run과 DUT profiles가 같은 키 열). 앞에는 여러 프로필의 행이 130 DIP 키 칸이라 상태가 약 72 DIP 오른쪽에서 시작했다. 시험: `tests/run/fx_start.rs`의 `the_profile_rows_of_a_series_share_the_run_sections_key_column`.
+
+## 꾸러미 BB3-FIX-REST: 넘치는 두 곳의 막대, 계획 낱말 (판정 J102, BB3-UI F1·F6의 같은 꼴)
+
+```rust
+impl RunPanel {
+    pub fn output_scrollbar(&self) -> Option<ScrollbarFrame>;               // Output 탭의 세로 막대
+    pub fn review_scrollbar(&self, cx: &App) -> Option<ScrollbarFrame>;    // 실행 전 확인의 줄 목록의 세로 막대
+}
+```
+
+- **Output 탭.** 기록 사실과 출력 줄이 탭보다 길면 키트의 세로 막대(`hbs_ui::scrollbar`)가 탭 위 오른쪽에 보인다(`ux.md` 4절, J57). 앞에는 막대 없이 넘겼다. `output_scrollbar()`는 마지막으로 그린 막대이고, 줄이 탭에 들거나 다른 탭이 앞에 있거나 실행 전 확인이 패널을 덮으면 `None`이다. 시험: `tests/run/fx_ui2d.rs`의 `output_taller_than_its_tab_shows_the_kit_bar`.
+- **실행 전 확인의 줄 목록.** 높이 180 DIP(UI 크기에 비례)의 상자보다 줄이 많으면 상자 위 오른쪽에 세로 막대가 보인다. 커서 키가 줄을 옮기면 막대도 따른다. `review_scrollbar()`는 확인이 그려진 곳(패널이나 실행 설정)의 막대이고, 확인이 없거나 줄이 상자에 들면 `None`이다. 시험: `tests/run/fx_ui2.rs`의 `accepted_lines_taller_than_their_box_show_the_kit_bar`(줄 30개와 1개).
+- **계획 재생의 행의 키.** Run 구역의 재생 시계 행(`계획 · 계획 시간 · 상대 시계`)의 키 `계획` / `Plan`은 계획의 낱말을 짓는 한 곳(`hbs_plan::words::POSITION`, `hbs_workspace::plan_words`로 닿는다)에서 온다. 글자는 전과 같다. 행에는 선택자 `run-plan-row:<키> · <시계>`가 있다. 시험은 조립의 `tests/fx_replay`(두 언어)가 본다: 그린 행의 키가 `POSITION`의 낱말이다.

@@ -74,10 +74,9 @@ fn view_source_leads_back_from_the_csv_view(cx: &mut TestAppContext) {
 }
 
 /// BB3-UI F7 and J96 8: without a document tab the view menu's `CSV` says `열린 문서 탭 없음`, as
-/// its neighbour `원문 (.hbt)` does; on a `.csv` tab, which has no `.hbt` source, `원문 (.hbt)` is
-/// off with `이 탭에 해당 보기가 없음` and the CSV text is `보기: CSV`'s. Catches `CSV` saying
-/// `이 탭에 해당 보기가 없음` without a tab, and `원문 (.hbt)` picking the CSV text under the
-/// `.hbt` name.
+/// its neighbour `원문` does; on a `.csv` tab, which has no source of that name, `원문` is off
+/// with `이 탭에 해당 보기가 없음` and the CSV text is `보기: CSV`'s. Catches `CSV` saying
+/// `이 탭에 해당 보기가 없음` without a tab, and `원문` picking the CSV text.
 #[gpui::test]
 fn the_view_items_say_why_without_a_tab_and_on_a_csv_tab(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("fx-ui1b-view-items-csv");
@@ -105,9 +104,9 @@ fn the_view_items_say_why_without_a_tab_and_on_a_csv_tab(cx: &mut TestAppContext
     };
     let off = |why: &str| (false, Some(format!("쓸 수 없음({why})")));
     assert_eq!(item(&h, "CSV"), off("열린 문서 탭 없음"));
-    assert_eq!(item(&h, "원문 (.hbt)"), off("열린 문서 탭 없음"));
+    assert_eq!(item(&h, "원문"), off("열린 문서 탭 없음"));
     let id = open(&mut h, &scratch, "bad.csv", NavTarget::Start);
-    assert_eq!(item(&h, "원문 (.hbt)"), off("이 탭에 해당 보기가 없음"));
+    assert_eq!(item(&h, "원문"), off("이 탭에 해당 보기가 없음"));
     assert_eq!(item(&h, "CSV"), (true, None));
     run_title(&mut h, "테스트 형식 전환");
     h.settle();
@@ -115,6 +114,106 @@ fn the_view_items_say_why_without_a_tab_and_on_a_csv_tab(cx: &mut TestAppContext
     run_title(&mut h, "보기: CSV");
     h.settle();
     assert_eq!(subview_of(&h, id), Some(source()));
+}
+
+/// J102 (BB3-FIX-REST): the view menu's source item has the name of the palette's command
+/// `View: Source` / `보기: 원문` after its group, `Source` / `원문`, in both languages, and it picks
+/// the source of the tab in front: the `.hbt` text of a test tab (from its steps), the TOML text
+/// of a DUT profile's tab (from its form, FR-UXA-17); on a `.csv` tab it is off with
+/// `이 탭에 해당 보기가 없음` (J96 8) and leaves the tab's view. Catches the name `원문 (.hbt)`,
+/// which a TOML tab's source is not, and an item that does not do what the palette's command
+/// does.
+#[gpui::test]
+fn the_view_menu_s_source_has_the_palette_s_name_and_picks_the_tab_s_source(
+    cx: &mut TestAppContext,
+) {
+    use hbs_ui::UiLanguage::{English, Korean};
+    use hbstudio::{COMMAND_VIEW_SOURCE, MENU, MenuTarget};
+
+    let scratch = ScratchApp::new("fx-ui1b-view-menu-source");
+    scratch.write(
+        &scratch.settings_file(),
+        b"language = 'ko'
+",
+    );
+    let input = include_str!("../../../../fixtures/s7/csv/refusal.csv");
+    scratch.write(&scratch.project_path("bad.csv"), input.as_bytes());
+    scratch.write(
+        &scratch.project_path("duts/example.dut.toml"),
+        b"schema=1
+",
+    );
+    let mut h = start_scenario(cx, &scratch, None);
+    // The item of the palette's command, and its group, in the menu's order of rows.
+    let (group, index) = MENU
+        .iter()
+        .flat_map(|(group, items)| items.iter().map(move |(_, target)| (group, target)))
+        .enumerate()
+        .find(|(_, (_, target))| **target == MenuTarget::Command(COMMAND_VIEW_SOURCE))
+        .map(|(index, (group, _))| (*group, index))
+        .unwrap_or_else(|| panic!("no menu item of {COMMAND_VIEW_SOURCE}"));
+    let title = hbstudio::COMMANDS_STAGE3
+        .iter()
+        .find(|(id, _)| *id == COMMAND_VIEW_SOURCE)
+        .map(|(_, title)| *title)
+        .unwrap_or_else(|| panic!("no command {COMMAND_VIEW_SOURCE}"));
+    let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
+    let entry =
+        |h: &crate::support::AppHarness| h.read(|_, cx| menu.read(cx).entries()[index].clone());
+    for (lang, name, command) in [
+        (English, "Source", "View: Source"),
+        (Korean, "원문", "보기: 원문"),
+    ] {
+        let label = entry(&h).label_in(lang).to_string();
+        assert_eq!(label, name, "{lang:?}");
+        assert_eq!(title.text(lang), command, "{lang:?}");
+        assert_eq!(
+            format!("{}: {label}", group.text(lang)),
+            command,
+            "{lang:?}"
+        );
+    }
+    let choose = |h: &mut crate::support::AppHarness| {
+        let shell = crate::scenario::shell(h);
+        h.main_window().update(|window, cx| {
+            shell.update(cx, |s, cx| s.choose_menu_entry(index, None, window, cx))
+        });
+        h.settle();
+    };
+    // A test tab: from its steps back to its `.hbt` text.
+    let test = open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
+    run_title(&mut h, "보기: 단계");
+    h.settle();
+    assert_ne!(subview_of(&h, test), Some(source()));
+    assert!(entry(&h).is_enabled());
+    choose(&mut h);
+    assert_eq!(subview_of(&h, test), Some(source()));
+    // A DUT profile's tab: from its form back to its TOML text.
+    let profile = open(&mut h, &scratch, "duts/example.dut.toml", NavTarget::Start);
+    assert_ne!(subview_of(&h, profile), Some(source()));
+    assert!(entry(&h).is_enabled());
+    choose(&mut h);
+    assert_eq!(subview_of(&h, profile), Some(source()));
+    // A `.csv` tab: off, and the tab's converted view stays in front.
+    let csv = open(&mut h, &scratch, "bad.csv", NavTarget::Start);
+    run_title(&mut h, "테스트 형식 전환");
+    h.settle();
+    let shown = subview_of(&h, csv);
+    assert_ne!(shown, Some(source()));
+    let off = entry(&h);
+    assert!(!off.is_enabled());
+    assert_eq!(
+        off.reason_in(Korean).map(ToString::to_string),
+        Some("쓸 수 없음(이 탭에 해당 보기가 없음)".to_owned())
+    );
+    assert_eq!(
+        off.reason_in(English).map(ToString::to_string),
+        Some("Unavailable (no such view for this tab)".to_owned())
+    );
+    choose(&mut h);
+    assert_eq!(subview_of(&h, csv), shown);
+    drop(h);
+    scratch.finish();
 }
 
 /// FR-UXA-57: catches a refused row of the converted view that leads nowhere. `bad.csv` is
