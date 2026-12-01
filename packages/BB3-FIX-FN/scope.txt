@@ -13,3 +13,4 @@ path docs/interfaces/hbs_rpc.md
 path docs/interfaces/hbs_link.md
 path docs/interfaces/hbs_control_mcp.md
 path docs/interfaces/hbs_testkit.md
+path crates/hbs_assist/src/display.rs

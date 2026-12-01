@@ -77,3 +77,10 @@
 - F18의 판단(gate에 `--offline`을 붙이지 않고 문서를 사실대로)을 받아들인다. 네트워크 없는 빌드는 VENDOR(J98)가 닫는다.
 - 요청 둘(`ops\setup.cmd`의 빈 인자, `setup.md` 169행)은 VENDOR가 한다. 같은 파일을 고치기 때문이다.
 - `functional-spec.md`, `runtime.md` 6.3절, `handover.md`의 몫은 BB3-FIX-DOC가 한다.
+
+## J100 BB3-FIX-FN 보고(25b22d63, 자기 gate PASS)
+
+- 받아들인다. 수정 회차 1(`packages/BB3-FIX-FN/fix.md`)에서 N1을 고친다. N1은 `hbs_assist` 시험의 옛 발췌 꼴이고, 전체 gate가 실패하는 자리다.
+- `hbs_engine_client`의 `Lease` 사본은 열어 둔다.
+- 조작 서버의 인자 오류는 1로 둔다(계약 59 6.1절).
+- 수정 회차 뒤 BB3-FN의 Fable 검토 에이전트가 `e63f52ee..`의 차이를 본다(J95). 보는 곳은 `engine_control.rs`와 `said.rs`다.
