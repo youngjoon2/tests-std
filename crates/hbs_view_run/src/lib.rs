@@ -223,6 +223,21 @@ pub(crate) fn operation_place(
         )
 }
 
+/// The words `words` of a failure that hold the engine's own words (an end of the control, an
+/// error of the client), as an AI operation's start is told them: each host location by
+/// [`operation_place`] from the open project `root` (contract 59, 7; judgment J91: `hbs.exe` is
+/// the product, so its words are the host's).
+pub(crate) fn engine_words_placed(
+    root: Option<&Path>,
+    words: &dyn Fn(hbs_ui::UiLanguage, hbs_station::Places<'_>) -> String,
+) -> hbs_schema::language::LocalizedText {
+    crate::words(|lang| {
+        let model = model_language(lang);
+        let show = |path: &Path| operation_place(root, path, model);
+        words(lang, hbs_station::Places::Shown(&show))
+    })
+}
+
 /// How an AI operation's words name a location an engine that cannot be used names (contract
 /// 59, 7; judgment J84; the station's `*_with_paths` words): a place below the open project
 /// `root` by its path from the root; the engine's file `engine` by `Engine program` / `엔진
@@ -394,6 +409,31 @@ impl RunPanelError {
 mod operation_words {
     use super::*;
     use hbs_schema::language::Language;
+
+    /// Judgment J91: the engine's own words in a failure the run panel tells an AI operation's
+    /// start (an end of the control, an error of the client) name each host location by its
+    /// place: in the open project by its path from there, any other `실행 입력`; the screen's
+    /// words keep them as written. Catches the engine's words told to an operation as written.
+    #[test]
+    fn the_engines_words_of_a_start_failure_are_told_with_their_places() {
+        let root = Path::new(r"C:\EXAMPLE\project");
+        let words = |lang: hbs_ui::UiLanguage, places: hbs_station::Places<'_>| {
+            hbs_ui::ui_format!(
+                lang,
+                "Control channel ended · {}",
+                "제어 통로 끝남 · {}",
+                places.engine(r#"["\\\\?\\C:\\EXAMPLE\\project\\a.hbt","C:\\EXAMPLE\\runs"]"#)
+            )
+        };
+        let told = engine_words_placed(Some(root), &words);
+        assert_eq!(
+            told.english,
+            r#"Control channel ended · ["a.hbt","Run input"]"#
+        );
+        assert_eq!(told.korean, r#"제어 통로 끝남 · ["a.hbt","실행 입력"]"#);
+        let screen = words(hbs_ui::UiLanguage::English, hbs_station::Places::Written);
+        assert!(screen.contains(r"C:\\EXAMPLE\\runs"), "{screen}");
+    }
 
     /// Review FU3 A-F1 and fix round 2 (N2, N3): an AI operation's words name the engine's file
     /// `엔진 프로그램`, the folder it is started in `엔진 폴더`, and a place in the open project by

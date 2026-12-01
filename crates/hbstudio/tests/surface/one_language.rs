@@ -1672,8 +1672,8 @@ pub enum BreakpointTarget {",
     ),
     (
         "hbs_station/src/lib.rs",
-        "other.detail_in(lang)",
-        "other.detail_in(hbs_schema::language::Language::Korean)",
+        "error.detail_with(lang, places)",
+        "error.detail_with(hbs_schema::language::Language::Korean, places)",
     ),
     (
         "hbs_runs/src/lib.rs",

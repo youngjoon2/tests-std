@@ -195,3 +195,95 @@ fn every_host_spelling_of_this_version_has_a_word() {
         "Value unknown to this version EXAMPLE_unknown"
     );
 }
+
+/// Judgment J91 (review FU3 lens A re-review R-F2, `EngineEnd::Remote` and the same shape): the
+/// engine's words in an end or an error (an error reply's text, detail and host's reason; a line
+/// it sent; the bytes a transport fault quotes) and the location a transport error holds as a
+/// value are named by their places in an AI operation's words, and the rest stays; a person's
+/// screen (`detail_in`) keeps them as written. Catches an absolute host path left in any of the
+/// engine's words, the transport error's own path named by its spelling instead of its value, and
+/// a screen's words changed.
+#[test]
+fn the_host_locations_in_an_end_or_an_error_are_named_by_their_places() {
+    let store = r"C:\EXAMPLE\machine\trust.json";
+    let remote = ErrorObject {
+        code: 106,
+        message: format!("hbs: {store}: read: EXAMPLE system text"),
+        data: ErrorData {
+            kind: Known::Known(ErrorKind::InvalidRequest),
+            detail: Some(format!(
+                r#"Machine(Io {{ file: "{}" }})"#,
+                store.replace('\\', r"\\")
+            )),
+            reason: Some(Box::new(ErrorReason {
+                english: format!("hbs: {store}: read: EXAMPLE system text"),
+                korean: format!("hbs: {store}: 읽기: EXAMPLE system text"),
+            })),
+        },
+    };
+    let raw = format!(r#"["{}"]"#, r"\\\\?\\C:\\EXAMPLE\\runs\\r1");
+    let fault = hbs_rpc::Error {
+        kind: hbs_rpc::ErrorKind::Read,
+        operation: "read stdout".into(),
+        detail: "EXAMPLE system text".into(),
+        path: Some(r"C:\EXAMPLE\install\hbs.exe".into()),
+        excerpt: format!("hbs: {store}").into_bytes(),
+    };
+    let ends = [
+        (
+            EngineEnd::Remote(remote.clone()),
+            "Code 106 · Invalid request · Engine text · hbs: STORE: read: EXAMPLE system text · Engine detail · Machine(Io { file: \"STORE\" }) · Reason · hbs: STORE: read: EXAMPLE system text",
+        ),
+        (
+            EngineEnd::Protocol(ProtocolFault::Unexpected { raw: raw.clone() }),
+            r#"Unexpected response · ["RECORDS"]"#,
+        ),
+        (
+            EngineEnd::Transport(hbs_rpc::EndReason::Fault(fault.clone())),
+            "read stdout · EXAMPLE system text · PROGRAM · hbs: STORE",
+        ),
+    ];
+    let asked = std::cell::RefCell::new(Vec::new());
+    let show = |path: &std::path::Path| {
+        asked.borrow_mut().push(path.to_path_buf());
+        if path.ends_with("trust.json") {
+            "STORE"
+        } else if path.ends_with("hbs.exe") {
+            "PROGRAM"
+        } else {
+            "RECORDS"
+        }
+        .to_owned()
+    };
+    let places = crate::Places::Shown(&show);
+    for (end, english) in ends {
+        assert_eq!(end.detail_with(English, places), english);
+        assert_eq!(
+            ClientError::Ended(end.clone()).detail_with(English, places),
+            english
+        );
+        for lang in [English, Korean] {
+            let screen = end.detail_with(lang, crate::Places::Written);
+            assert_eq!(screen, end.detail_in(lang));
+            assert!(screen.contains("EXAMPLE"), "{screen}");
+            assert!(!end.detail_with(lang, places).contains(r"C:\"), "{lang:?}");
+        }
+    }
+    assert_eq!(
+        ClientError::Remote(remote).detail_with(Korean, places),
+        "코드 106 · 요청이 올바르지 않음 · 엔진 원문 · hbs: STORE: read: EXAMPLE system text · 엔진 세부 원문 · Machine(Io { file: \"STORE\" }) · 이유 · hbs: STORE: 읽기: EXAMPLE system text"
+    );
+    assert_eq!(
+        ClientError::Launch(fault.clone()).detail_with(Korean, places),
+        "read stdout · EXAMPLE system text · PROGRAM · hbs: STORE"
+    );
+    assert_eq!(
+        ClientError::Transport(fault).detail_in(Korean),
+        format!(r"read stdout · EXAMPLE system text · C:\EXAMPLE\install\hbs.exe · hbs: {store}")
+    );
+    assert!(
+        asked
+            .borrow()
+            .contains(&std::path::PathBuf::from(r"C:\EXAMPLE\install\hbs.exe"))
+    );
+}

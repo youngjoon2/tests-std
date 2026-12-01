@@ -175,6 +175,56 @@ async fn a_refused_close_ends_with_the_stations_words(cx: &mut TestAppContext) {
     o.leave();
 }
 
+/// Judgment J91 (the same shape as review FU3 lens A re-review R-F2): a `bench_close` the engine
+/// refuses with its host's reason naming the bench file the connection sent (by its absolute
+/// path) ends with that reason naming the file by its path from the open project, in both
+/// languages; the bench panel's fault keeps the engine's words as written. Catches the engine's
+/// reason given to the agent with the bench file's absolute path, and the person's words changed.
+#[gpui::test]
+async fn a_refused_close_names_the_engines_host_locations_by_their_places(cx: &mut TestAppContext) {
+    if supervised("aic_f::bench::a_refused_close_names_the_engines_host_locations_by_their_places")
+    {
+        return;
+    }
+    let engine = script("close-refused-placed.script");
+    let mut o = operated(
+        cx,
+        "aic-f-close-placed",
+        b"language = 'ko'\n",
+        Some(&engine),
+    )
+    .await;
+    connect(&mut o, false).await;
+    o.send(&hand("c-close", &[]));
+    let outcome = settled(&mut o, 1, true).await.unwrap();
+    let Outcome::CouldNotPerform { reason, .. } = &outcome else {
+        panic!("not refused: {outcome:?}");
+    };
+    assert_eq!(
+        reason.ko,
+        "코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · bench_request_refused · 이유 · hbs: desk1.bench.toml: EXAMPLE 시스템 글"
+    );
+    assert_eq!(
+        reason.en,
+        "Code 106 · Invalid request · Engine detail · bench_request_refused · Reason · hbs: desk1.bench.toml: EXAMPLE system text"
+    );
+    let bench = o.project.join("desk1.bench.toml").display().to_string();
+    let fault = o.h.read(|a, cx| {
+        let s = a.models().station().unwrap().read(cx).snapshot();
+        s.bench
+            .error
+            .as_ref()
+            .map(|f| f.description_in(hbs_schema::language::Language::Korean))
+    });
+    assert_eq!(
+        fault,
+        Some(format!(
+            "코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · bench_request_refused · 이유 · hbs: {bench}: EXAMPLE 시스템 글"
+        ))
+    );
+    o.leave();
+}
+
 /// `bench_discover` whose engine session does not start (the engine ends before it answers): the
 /// discovery waits for the session it started, and its end is the notice `탐색의 엔진 세션이
 /// 끝남`, the card's reason too. Catches a card ended at once with `결과 불명` while the session

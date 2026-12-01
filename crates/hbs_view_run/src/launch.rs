@@ -448,6 +448,22 @@ impl Launch {
         };
         self.fail_with(screen, operation, cx)
     }
+    /// A failure whose words hold the engine's own words (an end of the control, an error of
+    /// the client): the screen shows them as written, and an AI operation's start it ends is told
+    /// them with each host location by its place ([`crate::operation_place`]; judgment J91:
+    /// `hbs.exe` is the product, so its words are the host's).
+    fn fail_engine(
+        &mut self,
+        words: impl Fn(hbs_ui::UiLanguage, hbs_station::Places<'_>) -> String,
+        cx: &mut Context<Self>,
+    ) {
+        let screen = crate::words(|lang| words(lang, hbs_station::Places::Written));
+        let operation = match &self.operation {
+            Some(start) => crate::engine_words_placed(start.project.as_deref(), &words),
+            None => screen.clone(),
+        };
+        self.fail_with(screen, operation, cx);
+    }
     /// A failure, its words on the screen `detail`, and to an AI operation's start it ends
     /// `operation` (the same words, but for the locations they name). The answer is the words
     /// of whoever started ([`Launch::fail_placed`]).
@@ -1331,15 +1347,15 @@ impl Launch {
                         }),
                         cx,
                     ),
-                    SessionState::ControlEnded(reason) => self.fail(
-                        crate::words(|lang| {
+                    SessionState::ControlEnded(reason) => self.fail_engine(
+                        |lang, places| {
                             hbs_ui::ui_format!(
                                 lang,
                                 "Control channel ended · {}",
                                 "제어 통로 끝남 · {}",
-                                reason.detail_in(crate::model_language(lang))
+                                reason.detail_with(crate::model_language(lang), places)
                             )
-                        }),
+                        },
                         cx,
                     ),
                     _ => {}
@@ -1349,8 +1365,8 @@ impl Launch {
                 if self.generation == Some(*generation) =>
             {
                 if self.pending.is_some() {
-                    self.fail(
-                        crate::words(|lang| error.detail_in(crate::model_language(lang))),
+                    self.fail_engine(
+                        |lang, places| error.detail_with(crate::model_language(lang), places),
                         cx,
                     );
                 } else {
