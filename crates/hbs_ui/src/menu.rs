@@ -1054,7 +1054,7 @@ mod tests {
         let entry = |i: usize, reason: &str| {
             let entry =
                 MenuEntry::new(format!("항목 {i}")).with_english(Some(format!("Item {i}").into()));
-            if i % 2 == 0 {
+            if i.is_multiple_of(2) {
                 entry
                     .disabled_in(reason.to_owned(), reason.to_owned())
                     .unwrap()
