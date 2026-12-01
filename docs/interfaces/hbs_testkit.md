@@ -489,6 +489,8 @@ TestSignal은 프로세스 사이의 수동 해제 사건이다. new는 PID·순
 
 run_unread_stdout(program, argv, cwd, stdin, Limits)는 run_bounded와 같은 감독·배타 Job·사례/거두기 상한을 사용한다. 준 stdin 바이트를 쓰고 뿌리 종료까지 입력 파이프를 열어 두며, stdout은 뿌리가 끝날 때까지 읽지 않는다. stderr는 계속 수집한다. 뿌리 종료 뒤 남은 트리를 거두고 stdout·stderr와 종료 코드를 돌린다. 바깥 프로그램이나 실제 포트를 쓰는 표면이 아니다. 생성물은 작업자의 target 사례 폴더뿐이다.
 
+run_closed_stdout(program, argv, cwd, stdin, Limits)(꾸러미 BB3-FIX-FN)는 run_bounded와 같은 감독·배타 Job·사례/거두기 상한을 사용하고, 프로그램에 입력을 한 바이트도 쓰기 전에 stdout 파이프의 읽는 쪽을 닫는다. 그 뒤에 프로그램이 stdout에 쓰는 것은 모두 실패한다(읽는 쪽이 사라진 제어 쪽). 입력에 답해서만 쓰는 프로그램(엔진 모드)은 모든 쓰기가 실패하고, 읽기 전에 쓰는 프로그램은 닫기와 경합할 수 있다. stdin은 run_bounded처럼 쓰고 닫고, stderr는 수집하며, 돌려주는 stdout은 비어 있다. 쓰는 곳: hbs_cli의 tests/bb3_fn(엔진의 마지막 답을 쓰지 못함). 시험: tests/cases/run_bounded.rs의 a_closed_stdout_fails_the_programs_first_write(대역 hbs-peer가 받은 줄을 일지에 남기고 답을 쓰지 못해 EXIT_IO로 끝난다).
+
 N4e의 실제 engine stdout 과부하 시험이 이 도우미를 사용한다. 제어 출력 큐가 찰 때 기록에 output_failed가 남고 안전 작업자가 꼬리까지 끝내야 한다. EOF를 먼저 넣거나 stdout을 버리는 읽기 스레드로 막힘을 숨기는 변이를 잡는다. 걸린 OS 파이프를 푸는 것은 소유 트리의 종료이며 sleep이나 데스크톱 입력을 쓰지 않는다.
 
 ## 15. 감독된 프로세스와 사건별 대화 (N5c 작은 계약 보완)

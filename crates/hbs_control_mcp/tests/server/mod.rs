@@ -15,7 +15,7 @@ use crate::support::{
 };
 use hbs_control_mcp::host::{Channel, ChannelEnd, ChannelError, ChannelEvent};
 use hbs_control_mcp::{ArgsError, TicketError, load_ticket, parse_server_args};
-use hbs_testkit::{Role, Started, scratch_dir, start_bounded, supervise};
+use hbs_testkit::{Role, Started, run_bounded, scratch_dir, start_bounded, supervise};
 use hbs_wire::operate::{
     ChannelMessage, ChannelReply, RequestId, TICKET_ARG, Ticket, decode_channel_line,
     decode_reply_line, encode_channel_message, encode_outcome, encode_request,
@@ -506,6 +506,50 @@ fn the_arguments_are_one_ticket_pair() {
         parse_server_args(args(&[TICKET_ARG, &absolute])),
         Ok(PathBuf::from(&absolute))
     );
+}
+
+/// FN-F10 of BB3 (6.1): the real server refuses arguments that are not one ticket pair in words
+/// on stderr, `Error: ` and the cause, then the usage line, and ends with 1 before it reads a
+/// ticket or joins a pipe; it writes nothing on stdout. Catches the Rust `Debug` form of before
+/// (`Error: Missing`, `Error: NotAbsolute("…")`), a cause left out, and another code.
+#[test]
+fn the_server_refuses_other_arguments_in_words() {
+    if supervise(
+        "server::the_server_refuses_other_arguments_in_words",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let scratch = scratch_dir("arguments");
+    let absolute = scratch.join("ticket.json").to_string_lossy().into_owned();
+    for (given, cause) in [
+        (vec![], "expected --ticket <absolute path>".to_owned()),
+        (
+            vec![TICKET_ARG],
+            "expected --ticket <absolute path>".to_owned(),
+        ),
+        (vec!["--help"], "unexpected argument --help".to_owned()),
+        (
+            vec![TICKET_ARG, "relative.json"],
+            "the ticket path is not absolute: relative.json".to_owned(),
+        ),
+        (
+            vec![TICKET_ARG, absolute.as_str(), "extra"],
+            "unexpected argument extra".to_owned(),
+        ),
+    ] {
+        let ran = run_bounded(Path::new(SERVER), &args(&given), &scratch, b"", LIMITS);
+        let stderr = String::from_utf8(ran.stderr).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(ran.exit_code, Some(1), "{given:?}: {stderr}");
+        assert!(ran.stdout.is_empty(), "{given:?}");
+        assert_eq!(
+            stderr,
+            format!("Error: {cause}\nUsage: hbs_control_mcp --ticket <absolute path>\n"),
+            "{given:?}"
+        );
+    }
+    std::fs::remove_dir_all(&scratch).unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// The ticket is read once and strictly (6.2): the hand ticket reads as its values; a missing

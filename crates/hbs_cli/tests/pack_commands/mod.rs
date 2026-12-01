@@ -114,6 +114,73 @@ fn list_reads_versions_of_the_pinned_user_id_and_reports_each_place_without_writ
     assert!(!store.as_path().exists());
 }
 
+/// FN-F8 of BB3 (`hbs_cli.md` 22.6: a place not read is no empty success): `pack list` of a
+/// folder that is not there, inside a project or outside one, and of a file is refused with
+/// `폴더 없음` and lists nothing; a folder outside every project is still `프로젝트 파일 없음`,
+/// and the project's own folder lists its packs. Nothing is written to the store. Catches the
+/// missing folder inside a project listing that project's packs (before the fix), a refusal
+/// without its cause, and a refusal of a folder that is there.
+#[test]
+fn list_of_a_folder_that_is_not_there_is_refused_and_lists_nothing() {
+    hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
+    let root = hbs_testkit::scratch_dir("bb3-pack-list");
+    let installed = root.join("installed");
+    support::product_packs(&installed);
+    let project = root.join("project");
+    support::copy_tree(&support::in_repository("fixtures/s3/demo"), &project);
+    let outside = root.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let file = root.join("file.txt");
+    fs::write(&file, b"EXAMPLE").unwrap();
+    let install =
+        Install::beside(&installed.join("hbs.exe")).with_user_packs(root.join("user-packs"));
+    let store = StoreRoot::new(root.join("machine")).unwrap();
+    let list = |folder: &std::path::Path| {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let result = pack_list(
+            &PackListRequest {
+                project: Some(folder.to_path_buf()),
+            },
+            &install,
+            &store,
+            &mut out,
+            &mut err,
+        );
+        (
+            result.is_ok(),
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        )
+    };
+    for missing in [
+        project.join("tests").join("없는 폴더"),
+        root.join("없는 폴더"),
+        file.clone(),
+    ] {
+        let (listed, out, err) = list(&missing);
+        assert!(!listed, "{}", missing.display());
+        assert!(out.is_empty(), "{out}");
+        assert_eq!(
+            err,
+            format!("hbs: 팩 {}: 쓸 수 없음(폴더 없음)\n", missing.display())
+        );
+    }
+    let (listed, out, err) = list(&outside);
+    assert!(!listed);
+    assert!(out.is_empty(), "{out}");
+    assert_eq!(
+        err,
+        format!(
+            "hbs: 팩 {}: 쓸 수 없음(프로젝트 파일 없음)\n",
+            outside.display()
+        )
+    );
+    let (listed, out, _) = list(&project);
+    assert!(listed);
+    assert!(out.contains("project demo"), "{out}");
+    assert!(!store.as_path().exists());
+}
+
 #[test]
 fn shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator() {
     hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();

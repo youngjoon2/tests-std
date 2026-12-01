@@ -244,8 +244,9 @@ fn a_typed_action_uses_only_its_declared_role_verb_and_parameter_keys() {
     }
 }
 
-#[test]
-fn events_that_consume_shared_evidence_cannot_be_converted() {
+/// The parts of two dimensions with the event type `alpha.pulse@1` (its event `edge` of one text
+/// field) in the pack `alpha`, and `commands` as that pack's CSV map.
+fn pulse_registry(commands: Vec<CsvCommand>) -> Registry {
     use hbs_schema::fixtures::{TreeBuilder, TreeItem};
     const TYPE: &str = "type = \"alpha.pulse@1\"\nper_channel = false\nsafe = \"none\"\n[reading.edge]\nclass = \"event\"\norigin = \"measured\"\n[reading.edge.field.text]\ntype = \"text\"\n[twin]\n";
     let tree = TreeBuilder::new("pulse", TYPE)
@@ -267,18 +268,33 @@ fn events_that_consume_shared_evidence_cannot_be_converted() {
         tree,
         text: TYPE.into(),
     });
-    let name = |s| Name::new(s).unwrap();
-    pack.manifest.as_mut().unwrap().csv_map = Some(map(vec![CsvCommand {
+    pack.manifest
+        .as_mut()
+        .unwrap_or_else(|| panic!("hand pack has no manifest"))
+        .csv_map = Some(map(commands));
+    Registry::build(parts, UnitTable::product())
+}
+
+/// The CSV command `Receive` of the event `input.edge` of `alpha.pulse@1`, with `params`, each
+/// key of which may be left out.
+fn receive(params: Vec<(String, Name)>) -> CsvCommand {
+    let name = |s| Name::new(s).unwrap_or_else(|| panic!("invalid hand name {s}"));
+    CsvCommand {
         range: hbs_text::ByteRange { start: 0, end: 0 },
         names: vec!["Receive".into()],
         kind: CsvKind::Event,
         device: hbs_schema::TypeId::parse("alpha.pulse@1"),
         member: name("edge"),
         role: CsvRole::Fixed(name("input")),
-        omit: ["text".to_owned()].into(),
-        params: vec![("text".into(), name("expected"))],
-    }]));
-    let reg = Registry::build(parts, UnitTable::product());
+        omit: params.iter().map(|(key, _)| key.clone()).collect(),
+        params,
+    }
+}
+
+#[test]
+fn events_that_consume_shared_evidence_cannot_be_converted() {
+    let name = |s| Name::new(s).unwrap();
+    let reg = pulse_registry(vec![receive(vec![("text".into(), name("expected"))])]);
     let header = hbs_plan::scenario_csv::HEADER;
     let csv = format!("{header}\n1,1,Receive,text=second,8,\n1,1,Receive,,11,\n");
     let hbt = "uses alpha.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect input.edge == \"second\"\n      expect input.edge\n";
@@ -562,6 +578,100 @@ fn a_line_without_a_csv_form_has_no_mapping_with_its_role_and_member() {
     )
     .unwrap_err();
     assert_eq!(errors[0].reason, Reason::Unresolved);
+}
+
+/// BB3-FIX-FN, FN-F1 and FN-F16 (`hbs_plan.md` 1680, J47): `대응 없음` is a line that resolves
+/// with no CSV form; a member or an argument the role's type does not declare is `풀리지 않음`,
+/// whatever the packs map. The three are told apart, each with its detail: a member the type
+/// does not declare (`main.set_sped`), an argument the verb does not declare
+/// (`main.set_speed · sped`), and a declared action with no map (`main.set_speed`); the same for
+/// a reading's argument (`input.edge · nope`). The other details of the contract: a reading's
+/// expectation whose map has no `expected` key (`input.edge · expected`) and a wait with no map
+/// (`wait`). Catches the map looked for before the declaration (before the fix: `No mapping` for
+/// the two undeclared names), a detail without the role or the argument, and a refusal of a
+/// declared, mapped line.
+#[test]
+fn an_undeclared_member_or_argument_is_unresolved_whatever_the_map() {
+    let said = |text: &str, reg: &Registry| -> Vec<(usize, Reason, String)> {
+        convert(&doc(text), Format::Hbt, reg)
+            .unwrap_err()
+            .into_iter()
+            .map(|e| (e.line, e.reason, e.detail))
+            .collect()
+    };
+    let line = |body: &str| format!("uses alpha.fan main\ntest 1\n  step 1\n    {body}\n");
+    let name = |s| Name::new(s).unwrap();
+    // The action `set_speed` mapped with a key for its argument.
+    let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
+    parts.packs[0].manifest.as_mut().unwrap().csv_map = Some(map(vec![
+        wait_map(),
+        CsvCommand {
+            range: hbs_text::ByteRange { start: 0, end: 0 },
+            names: vec!["SetExample".into()],
+            kind: CsvKind::Action,
+            device: hbs_schema::TypeId::parse("alpha.fan@1"),
+            member: name("set_speed"),
+            role: CsvRole::Parameter(name("device")),
+            omit: Default::default(),
+            params: vec![("v".into(), name("speed"))],
+        },
+    ]));
+    let mapped = Registry::build(parts, UnitTable::product());
+    for reg in [&registry(false), &mapped] {
+        assert_eq!(
+            said(&line("main.set_sped speed=5rpm"), reg),
+            [(4, Reason::Unresolved, "main.set_sped".to_owned())]
+        );
+        assert_eq!(
+            said(&line("main.set_speed sped=5rpm"), reg),
+            [(4, Reason::Unresolved, "main.set_speed · sped".to_owned())]
+        );
+    }
+    assert_eq!(
+        said(&line("main.set_speed speed=5rpm"), &registry(false)),
+        [(4, Reason::Unmapped, "main.set_speed".to_owned())]
+    );
+    let header = hbs_plan::scenario_csv::HEADER;
+    assert_eq!(
+        convert(
+            &doc(&line("main.set_speed speed=5rpm")),
+            Format::Hbt,
+            &mapped
+        )
+        .unwrap(),
+        format!("{header}\n1,1,SetExample,device=main;v=5rpm,0,\n")
+    );
+    // A reading: its undeclared argument, then a map without the `expected` key.
+    let observed = |source: &str| {
+        format!(
+            "uses alpha.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect {source} == \"second\"\n"
+        )
+    };
+    let keyed = pulse_registry(vec![receive(vec![("text".into(), name("expected"))])]);
+    assert_eq!(
+        said(&observed("input.edge nope=1"), &keyed),
+        [(5, Reason::Unresolved, "input.edge · nope".to_owned())]
+    );
+    assert_eq!(
+        convert(&doc(&observed("input.edge")), Format::Hbt, &keyed).unwrap(),
+        format!("{header}\n1,1,Receive,text=second,11,\n")
+    );
+    assert_eq!(
+        said(
+            &observed("input.edge"),
+            &pulse_registry(vec![receive(vec![])])
+        ),
+        [(5, Reason::Unmapped, "input.edge · expected".to_owned())]
+    );
+    // A wait with no map: the member alone, as no role calls it.
+    let unmapped = Registry::build(
+        hbs_catalog::fixtures::parts_two_dimensions(),
+        UnitTable::product(),
+    );
+    assert_eq!(
+        said("test 1\n  step 1\n    wait 12 ms\n", &unmapped),
+        [(3, Reason::Unmapped, "wait".to_owned())]
+    );
 }
 
 /// C-F22 of the independent review of FU3 (TS-5): the registry of the hand pair

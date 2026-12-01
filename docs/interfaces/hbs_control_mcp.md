@@ -205,6 +205,8 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 - 앱(`hbs_assist`, `hbs_agent`)은 대화를 열 때 파이프를 만들고 표를 대화 폴더에 쓴 뒤, ACP `session/new`의 `mcpServers`에 지식 서버(`hbstudio-knowledge`) 다음으로 둘째 서버를 준다: `{"name":"hbstudio-operate","command":"<제품 폴더>\\hbs_control_mcp.exe","args":["--ticket","<표의 절대 경로>"],"env":[]}`.
 - 실행 파일의 자리는 지식 서버와 같다: 설치된 엔진(`hbs.exe`) 곁의 `hbs_control_mcp.exe`(`hbstudio.md`의 `ConversationPlaces`). 파일이 없으면 그 대화의 조작은 `쓸 수 없음(조작 서버 없음 {경로})`이고, 대화는 지식 서버만으로 연다. 다른 실행 파일로 대신하지 않는다.
 - 서버의 인자는 `--ticket <절대 경로>` 한 쌍뿐이다(`hbs_wire::operate::TICKET_ARG`). 서버는 환경 변수를 읽지 않는다.
+- **인자가 그 한 쌍이 아니면**(꾸러미 BB3-FIX-FN, 검토 BB3-FN의 F10) 서버는 표를 읽지 않고 파이프에 붙지 않는다. 표준 출력에는 아무것도 쓰지 않고, 표준 오류에 두 줄을 쓴 뒤 종료 코드 1로 끝난다: `Error: <까닭>`과 `Usage: hbs_control_mcp --ticket <absolute path>`. 까닭은 셋이다(`ArgsError`의 글): 인자가 없거나 `--ticket` 뒤에 경로가 없음 `expected --ticket <absolute path>`, 받지 않는 인자(첫 인자가 `--ticket`이 아니거나 쌍 뒤에 더 있음) `unexpected argument <받은 인자>`, 상대 경로 `the ticket path is not absolute: <받은 경로>`. 글은 영어 하나다(서버는 언어 설정을 읽지 않는다). 앞에는 Rust의 `Debug` 꼴(`Error: Missing`, `Error: NotAbsolute("relative.json")`)이었다. 코드가 1이고 머리가 `Error: `인 것은 표준 라이브러리의 몫이다: `main`이 사람의 글을 `Debug`로 지닌 오류를 돌려주고, 이 크레이트는 `std::process`를 이름 짓지 않는다(`tools/policy/layers.json`의 `control-mcp` 규칙, 설계 11장 규칙 8).
+- **그 밖의 끝.** MCP 입력의 끝은 0이다. MCP 입력을 읽지 못하거나 출력을 쓰지 못해 멈춘 서버는 표준 오류에 `Error: <시스템의 글>` 한 줄을 쓰고 1로 끝난다(`ServeError`의 글. 앞에는 `Debug` 꼴 `Error: Io("…")`였다). 표를 읽지 못함과 파이프에 붙지 못함은 종료가 아니라 MCP 악수의 실패다(6.5, 6.6절). 시험: `tests/server`의 `the_server_refuses_other_arguments_in_words`(실제 `hbs_control_mcp.exe`, 다섯 꼴의 인자).
 
 ### 6.2 표
 

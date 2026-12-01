@@ -256,6 +256,16 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         }
         return Ok(Command::Engine);
     }
+    // `hbs help` and `hbs --help` take no argument: the help of the one word is the caller's
+    // (`main`). The argument after the word is the one not taken (BB3 FN-F6: before, the word
+    // itself was named); the word alone is no command of this function.
+    if word == "help" || word == "--help" {
+        let argument = rest.next().unwrap_or(command);
+        text(argument)?;
+        return Err(UsageError::Unknown {
+            argument: argument.clone(),
+        });
+    }
     if word == "export" {
         return export_args(rest);
     }

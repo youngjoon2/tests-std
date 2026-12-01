@@ -14,7 +14,7 @@
 //! The projects are copies of the regression fixture `fixtures/s8/multi_profile` and of the
 //! example `fixtures/s2/example`; the files written here are named in each test. Every process
 //! test waits for events (a reply, a notification, an exit), never sleeps.
-use crate::support;
+use crate::support::{self, Lease};
 use futures::{StreamExt, executor::block_on};
 use hbs_record::{EventBody, Header};
 use hbs_rpc::{
@@ -33,8 +33,6 @@ use std::{
 /// The handshake of a client that takes the debug and bench control (the app's).
 const ENGINE_TRANSCRIPT: &str = include_str!("../../../../fixtures/s4/control/engine.transcript");
 const LIMIT: Duration = Duration::from_secs(60);
-/// The app's heartbeat interval (`hbs_cli.md` 22.5: the lease is 3 s).
-const HEARTBEAT: Duration = Duration::from_millis(500);
 
 /// The engine mode of an install, initialized as the app initializes it.
 struct Engine {
@@ -42,8 +40,8 @@ struct Engine {
     events: Events,
     /// The engine's diagnostic bytes, for the messages of failed assertions.
     stderr: Vec<u8>,
-    /// When the next heartbeat is due.
-    heartbeat: Instant,
+    /// The control side's heartbeat.
+    lease: Lease,
 }
 
 impl Engine {
@@ -66,7 +64,7 @@ impl Engine {
             connection,
             events,
             stderr: Vec::new(),
-            heartbeat: Instant::now(),
+            lease: Lease::new(),
         };
         let initialize = ENGINE_TRANSCRIPT
             .lines()
@@ -88,17 +86,7 @@ impl Engine {
     /// (FU3-ENG F3; before, a heartbeat went only after a quiet half second, and none while
     /// progress kept coming or an answer was awaited). The time until the next one.
     fn keep(&mut self) -> Duration {
-        let now = Instant::now();
-        if now >= self.heartbeat {
-            self.connection
-                .notify(
-                    c::Method::Heartbeat.as_str(),
-                    Some(&c::Heartbeat {}.encode().unwrap()),
-                )
-                .unwrap();
-            self.heartbeat = now + HEARTBEAT;
-        }
-        self.heartbeat.saturating_duration_since(now)
+        self.lease.keep(&self.connection)
     }
 
     /// A request and its answer, the lease kept while the answer is awaited.

@@ -1,6 +1,6 @@
 use hbs_catalog::{CsvCommand, CsvKind, Param, ReadingClass, Registry, TypeLookup};
 use hbs_schema::{Dimension, Name, Spanned, TypeId, Value, ValueType};
-use hbs_script::ValueExpr;
+use hbs_script::{Argument, ValueExpr};
 use hbs_text::{ByteRange, TextDocument};
 
 use super::{Problem, Reason};
@@ -160,6 +160,44 @@ pub(super) fn duration(expr: &Spanned<ValueExpr>, reg: &Registry) -> Result<u64,
         return Err(bad());
     }
     Ok(n / 1_000_000)
+}
+
+/// The member of a line and its arguments' names as the role's type `id` declares them (BB3
+/// FN-F1, `hbs_plan.md` 1680, J47): a member the type does not declare is `Unresolved` with the
+/// detail `role.member`, an argument it does not declare `Unresolved` with
+/// `role.member · argument`. Only a line that resolves can have no mapping: this is looked at
+/// before the packs' map.
+pub(super) fn declared(
+    reg: &Registry,
+    kind: CsvKind,
+    id: &TypeId,
+    role: &str,
+    member: &Name,
+    args: &[Argument],
+) -> Result<(), Problem> {
+    let unresolved = |text: String| -> Problem { (Reason::Unresolved, text.into()) };
+    let device = reg
+        .type_by_id(id)
+        .ok_or_else(|| unresolved(id.to_string()))?;
+    let params = match kind {
+        CsvKind::Action => device.verb(member).map(|verb| verb.params.as_slice()),
+        CsvKind::Event | CsvKind::LevelEnd => device
+            .reading(member)
+            .map(|reading| reading.params.as_slice()),
+        CsvKind::Wait => None,
+    }
+    .ok_or_else(|| unresolved(mapped(role, member.as_str())))?;
+    match args
+        .iter()
+        .find(|argument| !params.iter().any(|p| p.name == argument.name.value))
+    {
+        Some(argument) => Err(unresolved(format!(
+            "{} · {}",
+            mapped(role, member.as_str()),
+            argument.name.value.as_str()
+        ))),
+        None => Ok(()),
+    }
 }
 
 pub(super) fn reverse_map<'a>(

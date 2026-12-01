@@ -764,7 +764,7 @@ Server의 역방향 요청은 Connection과 동일한 유한 pending 표와 쓰�
 
 | 값 | 글 |
 |---|---|
-| `Error::said()` | `<operation> · <detail>`, 경로가 있으면 ` · <path>`, 발췌가 있으면 ` · <발췌>`. UTF-8이 아닌 발췌는 바이트마다 ` <16진 두 자리>`(` · ` 없이). 언어와 상관없다 |
+| `Error::said()` | `<operation> · <detail>`, 경로가 있으면 ` · <path>`, 발췌가 있으면 ` · <발췌>`. UTF-8이 아닌 발췌도 ` · ` 뒤에 오고, 바이트마다 16진 두 자리를 빈칸 하나로 띄운다(` · ff fe 41`). 언어와 상관없다. 뒤에 바뀜(꾸러미 BB3-FIX-FN, 판정 J96의 5): 앞에는 16진 앞에 ` · `가 없었다(바이트마다 ` <16진 두 자리>`). 설명서 「hbs engine」과 `hbs_cli.md` 22.5의 꼴이 맞았다 |
 | `EndReason::said(labels)` | `StdoutClosed` `Standard output closed` / `표준 출력이 닫힘`, `OwnerDropped` `Connection owner closed` / `연결 소유자가 닫힘`, `InputClosed` `Standard input closed` / `표준 입력이 닫힘`, `Fault(error)`는 `error.said()` |
 | `RequestError::said(labels)` | `No response: <끝 사유>` / `응답 없음: <끝 사유>` |
 | `Reaped::said(labels)` | `Exit code <n>` / `종료 코드 <n>`, 코드 없음 `Exit code unknown` / `종료 코드 알 수 없음`, `StillRunning` `Still running after the limit` / `한도가 지나도 실행 중`, `Failed(error)`는 `error.said()` |
@@ -775,4 +775,4 @@ Server의 역방향 요청은 Connection과 동일한 유한 pending 표와 쓰�
 
 - `Display`(`<operation>: <ErrorKind>: <detail> (<path>) [excerpt: …]`)는 그대로다. 그것을 바이트로 지니는 곳(`hbs_link`의 명령 연결이 기록에 주는 `Fault::detail`)이 있어서다.
 - **글의 자리(꾸러미 FU3-FIX-A 2회차, 판정 J89의 N3).** 오류의 경로는 띄운 프로그램이나 띄우기 검증이 본 작업 폴더다(`LaunchSpec::command`가 없는 작업 폴더를 `validate cwd · existing absolute directory required · <폴더>`로 거부한다). AI 조작의 글은 그 경로를 열린 프로젝트 밖의 절대 경로로 싣지 않는다(계약 59 7절). 그 글을 짓는 쪽이 `said_with_paths`에 자리의 이름을 준다(`hbs_station.md`의 `message_with_paths`, `hbs_view_run.md`의 `engine_place`). 이 크레이트는 자리를 고르지 않는다.
-- 시험: `said::tests::the_values_of_the_transport_are_said_in_words`(손으로 쓴 글: 두 언어, 발췌의 두 꼴, 아래 한계, `show`가 준 경로의 이름). `process::tests::a_missing_working_folder_is_the_path_of_its_refusal`(없는 작업 폴더의 거부가 그 폴더를 경로로 쥐고, `said_with_paths`가 그 이름만 바꾼다).
+- 시험: `said::tests::the_values_of_the_transport_are_said_in_words`(손으로 쓴 글: 두 언어, 발췌의 두 꼴과 UTF-8이 아닌 발췌 앞의 ` · `, 아래 한계, `show`가 준 경로의 이름. 엔진의 줄은 `hbs_cli`의 `tests/bb3_fn`의 `a_control_line_that_is_not_utf8_is_said_in_hex_after_its_separator`). `process::tests::a_missing_working_folder_is_the_path_of_its_refusal`(없는 작업 폴더의 거부가 그 폴더를 경로로 쥐고, `said_with_paths`가 그 이름만 바꾼다).

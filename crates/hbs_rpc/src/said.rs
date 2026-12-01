@@ -13,8 +13,9 @@ pub type Labels = fn(&'static str, &'static str) -> &'static str;
 impl Error {
     /// `<operation> · <detail>`, then ` · <path>` and ` · <excerpt>` when the error has them: the
     /// same in every language, since the words are the operation's and the system's. An excerpt
-    /// that is not UTF-8 is its bytes in hex, each after a space. The kind is a spelling for
-    /// callers, not words, and is not shown.
+    /// that is not UTF-8 is its bytes in hex after the same ` · `, the bytes apart by a space
+    /// (`… · ff fe 41`; package BB3-FIX-FN, J96 5: before, the hex came straight after the part
+    /// before it). The kind is a spelling for callers, not words, and is not shown.
     pub fn said(&self) -> String {
         self.said_with_paths(&|path| path.display().to_string())
     }
@@ -30,9 +31,12 @@ impl Error {
             match std::str::from_utf8(&self.excerpt) {
                 Ok(raw) => text.push_str(&format!(" · {raw}")),
                 Err(_) => {
-                    for byte in &self.excerpt {
-                        text.push_str(&format!(" {byte:02x}"));
-                    }
+                    let hex: Vec<String> = self
+                        .excerpt
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect();
+                    text.push_str(&format!(" · {}", hex.join(" ")));
                 }
             }
         }
@@ -168,10 +172,15 @@ mod tests {
             error(b"{}").said(),
             "stdin · EXAMPLE system text · EXAMPLE.exe · {}"
         );
+        // BB3-FIX-FN (J96 5): the hex of an excerpt that is not UTF-8 comes after the separator
+        // the other parts have. Catches the hex written straight after the path (before).
         assert_eq!(
             error(&[0xff, 0x01]).said(),
-            "stdin · EXAMPLE system text · EXAMPLE.exe ff 01"
+            "stdin · EXAMPLE system text · EXAMPLE.exe · ff 01"
         );
+        let mut pathless = error(&[0xff, 0xfe, 0x41]);
+        pathless.path = None;
+        assert_eq!(pathless.said(), "stdin · EXAMPLE system text · ff fe 41");
         for (reason, english, korean) in [
             (
                 EndReason::StdoutClosed,

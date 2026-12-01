@@ -314,12 +314,33 @@ pub(crate) fn list(
     result
 }
 
+/// The folder `pack list` was given is a folder (BB3 FN-F8): a path that is no folder is refused
+/// with that cause, before a project is looked for above it. Before, a missing folder inside a
+/// project listed the packs of that project.
+fn given_folder(folder: &Path) -> Result<(), CliError> {
+    let no_folder = || {
+        bad(
+            folder,
+            hbs_schema::human_text!("No such folder", "폴더 없음"),
+        )
+    };
+    match std::fs::metadata(folder) {
+        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Ok(_) => Err(no_folder()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(no_folder()),
+        Err(error) => Err(bad(folder, error.to_string())),
+    }
+}
+
 fn list_inner(
     request: &PackListRequest,
     install: &Install,
     root: &StoreRoot,
     out: &mut dyn Write,
 ) -> Result<PackListCode, CliError> {
+    if let Some(folder) = &request.project {
+        given_folder(folder)?;
+    }
     let project = request
         .project
         .as_ref()

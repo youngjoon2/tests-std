@@ -19,7 +19,7 @@ mod stderr;
 mod supervisor;
 mod turns;
 
-pub use bounded::{Bounded, run_bounded, run_unread_stdout};
+pub use bounded::{Bounded, run_bounded, run_closed_stdout, run_unread_stdout};
 pub use journal::wait_for_journal_line;
 pub use loopback::{
     Exchange, LoopbackPeer, loopback_disconnect, loopback_lines, loopback_peer, probe_loopback_port,
