@@ -1,0 +1,7 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,On,,0,전원
+1,2,Wait,waitTime=20,0,
+1,3,Mode,level=3;speed=SLOW,0,
+1,4,Edge,lo=1;hi=2,30,가장자리
+1,5,Cycle,count=2;off=100,0,
+1,6,Off,,0,

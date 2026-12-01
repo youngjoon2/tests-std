@@ -41,7 +41,8 @@ pub use fix::{FixRefusal, quick_fix};
 pub use kind::ScriptKind;
 pub use node::{
     Action, Argument, Call, Judge, Keyword, MAX_DEPTH, Node, NodeKind, OnFail, Param, ParamType,
-    Radix, Reference, Script, Start, Uses, ValueExpr, WatchMode, Within,
+    Radix, Reference, Script, Start, UNCONVERTED, Unconverted, UnconvertedReason, Uses, ValueExpr,
+    WatchMode, Within,
 };
 pub use parse::parse;
 pub use standard::{FormatRefusal, format};

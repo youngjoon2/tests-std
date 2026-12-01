@@ -1,5 +1,5 @@
 use hbs_catalog::{CsvCommand, CsvKind, CsvRole, Registry};
-use hbs_plan::fixtures::{csv_map as map, csv_wait_map as wait_map};
+use hbs_plan::fixtures::{csv_key as key, csv_map as map, csv_wait_map as wait_map};
 use hbs_plan::{
     DutInput, Length, PlanInput, ProjectedKind, SourceFile, build, project,
     scenario_csv::{Format, Reason, convert},
@@ -194,7 +194,7 @@ fn a_typed_action_uses_only_its_declared_role_verb_and_parameter_keys() {
         member: name("set_speed"),
         role: CsvRole::Parameter(name("device")),
         omit: Default::default(),
-        params: vec![("v".into(), name("speed"))],
+        params: vec![key("v", "speed")],
     };
     let level = CsvCommand {
         range: hbs_text::ByteRange { start: 0, end: 0 },
@@ -204,7 +204,7 @@ fn a_typed_action_uses_only_its_declared_role_verb_and_parameter_keys() {
         member: name("speed"),
         role: CsvRole::Fixed(name("main")),
         omit: Default::default(),
-        params: vec![("v".into(), name("expected"))],
+        params: vec![key("v", "expected")],
     };
     pack.manifest.as_mut().unwrap().csv_map = Some(map(vec![set, level, wait_map()]));
     let registry = Registry::build(parts, UnitTable::product());
@@ -277,7 +277,7 @@ fn pulse_registry(commands: Vec<CsvCommand>) -> Registry {
 
 /// The CSV command `Receive` of the event `input.edge` of `alpha.pulse@1`, with `params`, each
 /// key of which may be left out.
-fn receive(params: Vec<(String, Name)>) -> CsvCommand {
+fn receive(params: Vec<hbs_catalog::CsvParam>) -> CsvCommand {
     let name = |s| Name::new(s).unwrap_or_else(|| panic!("invalid hand name {s}"));
     CsvCommand {
         range: hbs_text::ByteRange { start: 0, end: 0 },
@@ -286,15 +286,14 @@ fn receive(params: Vec<(String, Name)>) -> CsvCommand {
         device: hbs_schema::TypeId::parse("alpha.pulse@1"),
         member: name("edge"),
         role: CsvRole::Fixed(name("input")),
-        omit: params.iter().map(|(key, _)| key.clone()).collect(),
+        omit: params.iter().filter_map(|p| p.key()).map(|k| k.key.clone()).collect(),
         params,
     }
 }
 
 #[test]
 fn events_that_consume_shared_evidence_cannot_be_converted() {
-    let name = |s| Name::new(s).unwrap();
-    let reg = pulse_registry(vec![receive(vec![("text".into(), name("expected"))])]);
+    let reg = pulse_registry(vec![receive(vec![key("text", "expected")])]);
     let header = hbs_plan::scenario_csv::HEADER;
     let csv = format!("{header}\n1,1,Receive,text=second,8,\n1,1,Receive,,11,\n");
     let hbt = "uses alpha.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect input.edge == \"second\"\n      expect input.edge\n";
@@ -613,7 +612,7 @@ fn an_undeclared_member_or_argument_is_unresolved_whatever_the_map() {
             member: name("set_speed"),
             role: CsvRole::Parameter(name("device")),
             omit: Default::default(),
-            params: vec![("v".into(), name("speed"))],
+            params: vec![key("v", "speed")],
         },
     ]));
     let mapped = Registry::build(parts, UnitTable::product());
@@ -647,7 +646,7 @@ fn an_undeclared_member_or_argument_is_unresolved_whatever_the_map() {
             "uses alpha.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect {source} == \"second\"\n"
         )
     };
-    let keyed = pulse_registry(vec![receive(vec![("text".into(), name("expected"))])]);
+    let keyed = pulse_registry(vec![receive(vec![key("text", "expected")])]);
     assert_eq!(
         said(&observed("input.edge nope=1"), &keyed),
         [(5, Reason::Unresolved, "input.edge · nope".to_owned())]
@@ -746,7 +745,7 @@ fn the_hand_pair_s_registry_holds_the_fixture_s_hand_values() {
             .iter()
             .map(|command| (
                 command.names.clone(),
-                command.kind,
+                command.kind.clone(),
                 command.member.as_str(),
                 command.params.clone(),
                 command.omit.iter().cloned().collect::<Vec<_>>()
@@ -757,23 +756,21 @@ fn the_hand_pair_s_registry_holds_the_fixture_s_hand_values() {
                 vec!["Wait".to_owned(), "WaitTime".to_owned()],
                 CsvKind::Wait,
                 "wait",
-                vec![("waitTime".to_owned(), Name::new("duration_ms").unwrap())],
+                vec![key("waitTime", "duration_ms")],
                 vec![]
             ),
             (
                 vec!["Send".to_owned()],
                 CsvKind::Action,
                 "write",
-                ["text", "count", "flag"]
-                    .map(|p| (p.to_owned(), Name::new(p).unwrap()))
-                    .to_vec(),
+                ["text", "count", "flag"].map(|p| key(p, p)).to_vec(),
                 vec!["count".to_owned(), "flag".to_owned(), "text".to_owned()]
             ),
             (
                 vec!["Receive".to_owned()],
                 CsvKind::Event,
                 "edge",
-                vec![("text".to_owned(), Name::new("expected").unwrap())],
+                vec![key("text", "expected")],
                 vec![]
             ),
         ]

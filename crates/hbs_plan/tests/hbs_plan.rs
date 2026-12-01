@@ -38,6 +38,8 @@ mod checks;
 #[cfg(feature = "fixtures")]
 mod completion_table;
 #[cfg(feature = "fixtures")]
+mod csv_draft;
+#[cfg(feature = "fixtures")]
 mod descriptor_contract;
 #[cfg(feature = "fixtures")]
 mod handover;

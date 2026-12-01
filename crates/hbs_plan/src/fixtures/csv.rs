@@ -3,9 +3,21 @@
 //! (`Wait`, `Send`, `Receive`). The converter's tests and the CSV table of the source view use
 //! the same values (package FU3-PLAN).
 
-use hbs_catalog::{CsvCommand, CsvKind, CsvMapFile, CsvRole, Registry, TypeFilePart};
+use hbs_catalog::{
+    CsvCommand, CsvKey, CsvKind, CsvMapFile, CsvParam, CsvRole, Registry, TypeFilePart,
+};
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, digest, name};
-use hbs_schema::{Name, TypeId, UnitTable};
+use hbs_schema::{TypeId, UnitTable};
+
+/// The map of the CSV key `key` to the argument `hbt`, without a unit or words.
+pub fn csv_key(key: &str, hbt: &str) -> CsvParam {
+    CsvParam::Key(CsvKey {
+        key: key.to_owned(),
+        name: name(hbt),
+        unit: None,
+        words: Vec::new(),
+    })
+}
 
 /// `fixtures/s7/csv/action-event.hbt`: an action, a wait, an action with arguments and an event
 /// in a window, one per step.
@@ -26,7 +38,7 @@ pub fn csv_wait_map() -> CsvCommand {
         member: name("wait"),
         role: CsvRole::None,
         omit: Default::default(),
-        params: vec![("waitTime".into(), name("duration_ms"))],
+        params: vec![csv_key("waitTime", "duration_ms")],
     }
 }
 
@@ -93,10 +105,7 @@ pub fn csv_action_event_registry() -> Registry {
             device: TypeId::parse("example.pulse@1"),
             member: name(member),
             role: CsvRole::Fixed(name("input")),
-            params: args
-                .iter()
-                .map(|(cell, hbt)| ((*cell).to_owned(), name(hbt)))
-                .collect::<Vec<(String, Name)>>(),
+            params: args.iter().map(|(cell, hbt)| csv_key(cell, hbt)).collect(),
             omit: omit.iter().map(|s| (*s).to_owned()).collect(),
         };
     if let Some(manifest) = example.manifest.as_mut() {
