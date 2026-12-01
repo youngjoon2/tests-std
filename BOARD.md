@@ -121,7 +121,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | FU3-FIX-E | 엔진이 쓴 글의 자리(J91): 적재 거부 글의 호스트 경로(R-F2 차단), 다이제스트 불일치 글의 최종 이름(R-F1) | g1, Opus | running(base 899fadf5) | 렌즈 A의 별도 검토 → 병합 |
 | FU3-FIX-B | 도구 줄 겹침(J86), 잘린 덩이 툴팁(J87), 첨부 줄, 팩 글 한 곳, Timeline 역할 크기(J80), 프로젝트 범위 신선도(J81), 뷰 시험 C-F2·F11~F17·F22·F24, 뷰 계약 D-F2·F3 | g2, Opus | merged(main 3495a78a. 끝 c4ce15c7, main 사본 핵심 gate PASS, J88) | 물결 끝의 전체 gate |
 | FU3-FIX-C | 끝 코드 글(A-F6), 빈 글 채움(A-F7), 감독기 밖 시험(C-F1), gate third-party 배선과 스크립트 시험(C-F3·F4), 심장박동·기다림·끝 코드 시험(C-F5~F10), fixture(C-F23) | n1, Opus | merged(main c9fed135. 끝 e5fe4473, main 사본 핵심 gate PASS, 자체 시험 441 PASS, J90) | 물결 끝의 전체 gate |
-| FU3-FIX-D | 문서: 설명서 AI 줄(D-F4), lead.md·CLAUDE.md의 Codex 예외(D-F5), 목차(D-F6), 기능 사양서(D-F7), ux.md 새 고정 글, 이어받기 안내(기준 커밋, 76d88d55, 새 열린 줄), TS-11, 고침 넷의 문서 몫 | g2, Opus | running(base 899fadf5) | 인수 → 병합 → 전체 gate → push → 소유자에게 알림 |
+| FU3-FIX-D | 문서: 설명서 AI 줄(D-F4), lead.md·CLAUDE.md의 Codex 예외(D-F5), 목차(D-F6), 기능 사양서(D-F7), ux.md 새 고정 글, 이어받기 안내(기준 커밋, 76d88d55, 새 열린 줄), TS-11, 고침 넷의 문서 몫 | g2, Opus | merged(main 811cd59f. 끝 d108d867, main 사본 핵심 gate PASS, J92) | FU3-FIX-E 병합 뒤 이어받기 안내의 커밋 자리 → 전체 gate → push → 소유자에게 알림 |
 
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
