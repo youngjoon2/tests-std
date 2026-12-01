@@ -1,6 +1,6 @@
 # 코드 지도: 색인
 
-main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지, 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef`까지, 세 번째 블랙박스 검토 뒤의 고침 BB3-FIX의 몫은 꾸러미 BB3-FIX-DOC가 main `6756685e`까지 맞췄다). 저장소의 뿌리 폴더, 크레이트 51개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
+main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지, 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef`까지, 세 번째 블랙박스 검토 뒤의 고침 BB3-FIX의 몫은 꾸러미 BB3-FIX-DOC가 main `6756685e`까지, 외부 패키지의 소스를 저장소에 담은 VENDOR의 몫은 꾸러미 VENDOR-DOC가 main `6288a539`까지 맞췄다). 저장소의 뿌리 폴더, 크레이트 51개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
 
 | 지도 | 다루는 것 |
 |---|---|
@@ -25,8 +25,9 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `conformance/` | 적합성 벡터 판 1(파일 일곱) | 계약 변경 꾸러미 | [io.md](io.md#conformance), [conformance.md](../../interfaces/conformance.md) |
 | `fixtures/` | 손으로 만든 시험 데이터(`s1`~`s10`)와 그 규칙·주인의 표 `fixtures/README.md` | 계약 변경 꾸러미. 구현 꾸러미에게는 읽기 전용 | [fixtures/README.md](../../../fixtures/README.md), [io.md](io.md#fixtures) |
 | `docs/` | 설계, 결정 기록, 계약, 규칙, 요구, 화면 기준, 절차, 사용 설명서, 이 지도 | `docs/design/`, `docs/adr/`, `docs/process/`는 보호 경로(주도 세션). `docs/interfaces/`는 계약 변경 꾸러미. 그 밖은 문서 꾸러미. 상태 칸(등록부, 수용 체크리스트, 결정 색인)은 주도 세션의 직접 커밋 | [docs/README.ko.md](../../README.ko.md) |
-| `third-party/` | 제품 실행 파일이 링크하는 외부 패키지의 목록 `README.md`(이름, 판, 출처, 라이선스 식, 라이선스 파일)와 각 본문 `texts/<SHA-256 앞 16자리>.txt`. 앱 실행 폴더의 `notices\third-party\`로 옮겨진다 | 생성물: 손으로 고치지 않고 `tools/third-party.ps1`이 쓴다. `Cargo.lock`이 링크되는 패키지나 판을 바꾸는 계약 꾸러미가 같은 커밋에서 다시 쓴다(범위 파일의 `path third-party/**`, 판정 J79). gate의 `layers`가 목록과 본문을 본다 | [tools/README.md](../../../tools/README.md#third-party-licenses-toolsthird-partyps1-third-party), [runtime.md](../runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절 |
-| `tools/` | gate(`tools/gate.ps1`), 자체 시험, 빌드 토큰 스크립트(`tools/cargo.ps1`, `tools/cargo.cmd`), 외부 패키지 라이선스 목록을 다시 쓰는 `tools/third-party.ps1`, 정책(`tools/policy/`) | 보호 경로. 크레이트를 들이지 않는 정책 조정은 주도 세션의 직접 커밋 | [tools/README.md](../../../tools/README.md) |
+| `third-party/` | 제품 실행 파일이 링크하는 외부 패키지의 목록 `README.md`(이름, 판, 출처, 라이선스 식, 라이선스 파일)와 각 본문 `texts/<SHA-256 앞 16자리>.txt`. 앱 실행 폴더의 `notices\third-party\`로 옮겨진다 | 생성물: 손으로 고치지 않고 `tools/third-party.ps1`이 `vendor/`의 소스에서 쓴다. `Cargo.lock`이 링크되는 패키지나 판을 바꾸는 계약 꾸러미가 같은 커밋에서 `tools/vendor.ps1` 다음에 다시 쓴다(범위 파일의 `path third-party/**`, 판정 J79). gate의 `layers`가 목록과 본문을 본다 | [tools/README.md](../../../tools/README.md#third-party-licenses-toolsthird-partyps1-third-party), [runtime.md](../runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절 |
+| `vendor/` | `Cargo.lock`의 외부 패키지마다 폴더 `<이름>-<판>/` 하나(지을 때 636개: crates.io에서 598개, git 출처 여섯에서 38개)와 `.gitignore`(`!*`: 저장소의 무시 규칙이 닿지 않게). 작업공간을 `x86_64-pc-windows-msvc`로 빌드할 때 컴파일되는 패키지(309개)는 `cargo vendor`가 복사한 소스 그대로이고, 나머지(327개)는 `Cargo.toml`과 타깃마다 빈 대역 파일만 있다. 폴더마다 파일의 SHA-256을 적은 `.cargo-checksum.json`이 있다. cargo는 오프라인으로 이 폴더만 읽는다(`.cargo/config.toml`) | 생성물이고 보호 경로다. 손으로 고치지 않고 `tools/vendor.ps1`이 `Cargo.lock`과 cargo의 캐시에서 짓는다. 보호는 폴더 단위라 범위 파일의 `path vendor/**` 그 자체로만 고친다. `Cargo.lock`을 바꾸는 꾸러미가 같은 꾸러미에서 다시 짓는다(판정 J98). gate의 `vendor` 단계가 보고, 다른 트리 검사(형식, 링크, 훑기, 컴파일된 파일)는 이 폴더를 건너뛴다 | [tools/README.md](../../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml), [ADR 0055](../../adr/0055-vendored-dependencies.md), [setup.md](../../process/setup.md) 6절과 12절 |
+| `tools/` | gate(`tools/gate.ps1`), 자체 시험, 빌드 토큰 스크립트(`tools/cargo.ps1`, `tools/cargo.cmd`), `vendor/`와 `.cargo/config.toml`을 짓는 `tools/vendor.ps1`, 외부 패키지 라이선스 목록을 다시 쓰는 `tools/third-party.ps1`, 정책(`tools/policy/`) | 보호 경로. 크레이트를 들이지 않는 정책 조정은 주도 세션의 직접 커밋 | [tools/README.md](../../../tools/README.md) |
 | `ops/` | 셸 확인(`ops/env.ps1`, `ops/env.cmd`), 처음 준비(`ops/setup.cmd`), 꾸러미 worktree(`ops/worktree.ps1`), 앱 실행 폴더(`ops/build-app.ps1`, `ops/build-app.cmd`), 커밋 hook의 원본(`ops/hooks/pre-commit`) | 보호 경로 | [setup.md](../../process/setup.md) |
 | `Cargo.toml` | 작업공간: `members` 51개, 의존의 판, 산출물 정책 | 보호 경로. 크레이트를 들이는 계약 꾸러미 | [tools/README.md](../../../tools/README.md)의 "Adding a crate", "Artifact policy" |
 | `Cargo.lock` | 잠근 의존 | 보호 경로 | [dependencies.md](../dependencies.md) |
@@ -34,14 +35,14 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `rustfmt.toml` | `edition = "2024"`, `newline_style = "Unix"` | 보호 경로 | |
 | `clippy.toml` | 작업공간의 clippy 설정과 프로세스 띄우기 금지 목록 | 보호 경로 | [tools/README.md](../../../tools/README.md)의 "Forbidden APIs, process spawning and device communication" |
 | `deny.toml` | cargo-deny의 라이선스와 출처 정책 | 보호 경로 | [dependencies.md](../dependencies.md) |
-| `.cargo/config.toml` | `[build] jobs = 2` | 보호 경로 | [setup.md](../../process/setup.md) 6절 |
+| `.cargo/config.toml` | `[build] jobs = 2`, `[net] offline = true`, crates.io와 `Cargo.lock`의 git 출처 여섯을 디렉터리 소스 `vendor/`로 바꿔 쥐는 `[source…]` | 보호 경로. `tools/vendor.ps1`이 `Cargo.lock`에서 짓고 손으로 고치지 않는다. gate의 `vendor` 단계가 그 글을 본다 | [setup.md](../../process/setup.md) 6절, [tools/README.md](../../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml)의 "Vendored sources" |
 | `.gitattributes` | `* -text`: git은 어떤 파일의 줄바꿈도 바꾸지 않는다 | 보호 경로 | [setup.md](../../process/setup.md) 3절 |
 | `.gitignore` | `target/` | | |
 | `AGENTS.md` | 구현·검토 에이전트의 규칙(역할 문서) | 주도 세션(보호 경로) | |
 | `CLAUDE.md` | 주도 세션이 처음 읽는 것 | 주도 세션(보호 경로) | [lead.md](../../process/lead.md) |
 | `README.md`, `README.ko.md` | 저장소 첫 화면(영어, 한국어) | 문서 꾸러미 | |
 | `LICENSE-MIT`, `LICENSE-APACHE` | 저장소의 라이선스 `MIT OR Apache-2.0`의 두 본문. 제3자 출처의 파일은 그 `NOTICE.md`의 라이선스다 | 소유자의 결정([ADR 0048](../../adr/0048-license-mit-or-apache-2.0.md)) | 뿌리 [README](../../../README.md#license)의 「License」 |
-| `target/`(커밋하지 않음) | 빌드 산출물과 모든 생성물: `target\debug\`, `target\release\`, 앱 실행 폴더 `target\app\`(`ops\build-app.*`), 시험 폴더 `target\testkit\`, gate 자체 시험 `target\gate-selftest\`, `cargo.cmd`의 도우미 `target\hbs-tools\`, `setup.cmd`의 검사 파일 `target\hbs-setup\` | 아무도 커밋하지 않는다(git이 무시). 지우는 것은 `.\tools\cargo.ps1 clean` | [AGENTS.md](../../../AGENTS.md) 6절 |
+| `target/`(커밋하지 않음) | 빌드 산출물과 모든 생성물: `target\debug\`, `target\release\`, 앱 실행 폴더 `target\app\`(`ops\build-app.*`), 시험 폴더 `target\testkit\`, gate 자체 시험 `target\gate-selftest\`, `cargo.cmd`의 도우미 `target\hbs-tools\`, `setup.cmd`의 검사 파일 `target\hbs-setup\`, `tools\vendor.ps1`의 작업 폴더 `target\vendor-work\` | 아무도 커밋하지 않는다(git이 무시). 지우는 것은 `.\tools\cargo.ps1 clean` | [AGENTS.md](../../../AGENTS.md) 6절 |
 
 조율 가지 `coord`(보드, 꾸러미 폴더)는 제품 저장소의 트리 밖이다. 이 PC에서는 `D:\hbstudio-wt\coord`에 있다([setup.md](../../process/setup.md) 2절, [workflow.md](../../process/workflow.md) 2절).
 
@@ -241,7 +242,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 | 기능 | 주된 크레이트 | 주된 파일 | 지도 |
 |---|---|---|---|
-| gate와 빌드 토큰 (FS-QLT-1, FS-QLT-2) | 없음(`tools/`) | `tools/gate.ps1`, `tools/policy/layers.json`, `tools/cargo.ps1`. 앱 실행 폴더는 `ops/build-app.ps1`, 그 고지문의 외부 패키지 목록은 `tools/third-party.ps1`(꾸러미 FU3-TOOL, FU3-LIC) | [tools/README.md](../../../tools/README.md) |
+| gate와 빌드 토큰 (FS-QLT-1, FS-QLT-2) | 없음(`tools/`) | `tools/gate.ps1`, `tools/policy/layers.json`, `tools/cargo.ps1`. 앱 실행 폴더는 `ops/build-app.ps1`, 그 고지문의 외부 패키지 목록은 `tools/third-party.ps1`(꾸러미 FU3-TOOL, FU3-LIC). 외부 패키지의 소스 `vendor/`와 `.cargo/config.toml`은 `tools/vendor.ps1`이 짓고 gate의 `vendor` 단계가 본다(꾸러미 VENDOR) | [tools/README.md](../../../tools/README.md) |
 | 반응성 측정과 프로세스 시험 도구 (FS-QLT-3, FS-QLT-4) | `hbstudio`, `hbs_testkit` | `crates/hbstudio/examples/studio_measure/main.rs`, `crates/hbs_testkit/src/supervisor.rs`(`supervise`, 그리고 같은 시험 프로세스의 다른 감독된 사례 없이 혼자 도는 `supervise_alone`), `crates/hbs_testkit/src/turns.rs`(그 차례, 꾸러미 FU3-CONF, main `baf777ae`), `crates/hbs_testkit/src/main.rs` | [app.md](app.md#hbstudio), [io.md](io.md#hbs_testkit) |
 
 ## 4. 고치는 법
@@ -333,7 +334,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 - **지킬 규칙.** DR-1~DR-8, LC-1, RS-3(tokio 없음), RS-6, AR-5. 분류되지 않은 크레이트는 gate가 거부한다.
 - **꾸러미.** 계약 변경. 한 번에 하나만 돈다([lead.md](../../process/lead.md) 4절).
 - **시험.** 새 크레이트와 쓰는 크레이트에 `--all-features`. 핵심 gate는 매니페스트와 lock의 바뀜에 알림만 찍으므로 전체 gate(`-Mode full`)를 돌린다.
-- **외부 의존이 바뀌면.** `Cargo.lock`이 제품 실행 파일이 링크하는 외부 패키지나 그 판을 바꾸면 같은 커밋에서 `.\tools\third-party.ps1`을 돌려 `third-party/`를 다시 쓴다. 범위 파일에 `path third-party/**`를 둔다. 그러지 않으면 gate의 `layers` 단계가 목록의 어긋남으로 실패한다(판정 J79, [lead.md](../../process/lead.md) 4절). `third-party\`에 쓸 이름과 대소문자만 다른 파일이나 폴더(폴더 자신 포함)가 있으면 스크립트는 아무것도 바꾸지 않고 두 이름을 말하며 1로 끝난다. 그 이름을 사람이 고치거나 지운 뒤 다시 돌린다(검토 BB3-FN의 F17, 꾸러미 BB3-FIX-TOOL).
+- **외부 의존이 바뀌면.** cargo는 오프라인으로 `vendor/`만 읽으므로 새 패키지를 찾지 못한다. `Cargo.lock`을 바꾸는 꾸러미는 새 패키지를 받는 동안만 `.cargo/config.toml`의 `[net]`과 `[source…]`를 빼고 네트워크를 쓴다. 그다음 같은 꾸러미에서 `.\tools\vendor.ps1`(`vendor/`를 다시 짓고 설정을 되돌려 쓴다), `.\tools\third-party.ps1`(`third-party/`를 다시 쓴다), gate 순서로 돌린다. 범위 파일에 `path vendor/**`, `protected .cargo/config.toml`, `path third-party/**`를 둔다. 빠뜨리면 gate의 `vendor` 단계나 `layers` 단계가 어긋남으로 실패한다(판정 J79, J98, [lead.md](../../process/lead.md) 4절, [tools/README.md](../../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml)의 "Vendored sources"). `third-party\`에 쓸 이름과 대소문자만 다른 파일이나 폴더(폴더 자신 포함)가 있으면 스크립트는 아무것도 바꾸지 않고 두 이름을 말하며 1로 끝난다. 그 이름을 사람이 고치거나 지운 뒤 다시 돌린다(검토 BB3-FN의 F17, 꾸러미 BB3-FIX-TOOL).
 - **예.** `e50fbff` AIC-C(새 크레이트 `hbs_control_mcp`의 골격: `Cargo.toml`, `Cargo.lock`, 크레이트의 `Cargo.toml`과 시험 대상, `layers.json`의 `sets.io`·`crates`·`reach`·`api` `control-mcp`·`testBins.map`, `AGENTS.md`, `tools/README.md`).
 
 ### 4.11 설정
