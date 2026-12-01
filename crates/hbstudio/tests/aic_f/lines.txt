@@ -71,3 +71,14 @@ f-pack {"id":"@ID@","version":"@VERSION@","place":"@PLACE@","state":{"spelling":
 alias-diagnostics {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_diagnostics","arguments":{"file":"alias/sample.hbt"}}}
 alias-export {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"export_test","arguments":{"source":"physical/sample.hbt","target":"edited.csv"}}}
 alias-save {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"save_document","arguments":{"path":"alias/sample.hbt"}}}
+p-records {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"list_records","arguments":{}}}
+p-record {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"get_record","arguments":{"id":"not-a-run"}}}
+p-export-record {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"export_record","arguments":{"id":"not-a-run","format":"csv","path":"out.csv"}}}
+f-record-role-en "en":"Unavailable (Run record:
+f-record-role-ko "ko":"쓸 수 없음(실행 기록:
+p-import {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"import_test","arguments":{"source":"missing.csv","target":"t.hbt"}}}
+p-export-test {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"export_test","arguments":{"source":"missing.hbt","target":"out.csv"}}}
+p-open {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"open_document","arguments":{"path":"missing.hbt"}}}
+p-start-bad {"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"bad.hbt"}}}
+p-new-nodir {"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"new_test","arguments":{"path":"nodir/new.hbt"}}}
+p-start-main {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"main.hbt"}}}

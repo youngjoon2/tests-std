@@ -96,6 +96,31 @@ pub(super) enum ReplayRefusal {
     Panel(hbs_view_run::RunPanelError),
 }
 
+impl StageFailure {
+    /// [`NoticeError::notice_text`](crate::notices::NoticeError::notice_text) with each host
+    /// location a run input's reason names as `show` names it: an AI operation's `replay_plan`
+    /// names it by its place in the open project (contract 59, 7).
+    pub(super) fn notice_text_with_paths(
+        &self,
+        lang: hbs_ui::UiLanguage,
+        show: &dyn Fn(&std::path::Path, hbs_schema::language::Language) -> String,
+    ) -> String {
+        match self {
+            StageFailure::Replay(ReplayRefusal::Inputs(reason)) => {
+                let model = crate::text::model_language(lang);
+                crate::text::command_failed_text(
+                    hbs_view_run::PLAN_REPLAY.text(lang),
+                    &hbs_schema::language::unavailable(
+                        model,
+                        &hbs_view_run::run_inputs_reason_with_paths(lang, reason, show),
+                    ),
+                )
+            }
+            other => crate::notices::NoticeError::notice_text(other, lang),
+        }
+    }
+}
+
 impl crate::notices::NoticeError for StageFailure {
     fn notice_text(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {

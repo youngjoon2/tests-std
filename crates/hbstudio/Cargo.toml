@@ -91,10 +91,13 @@ hbs_testkit.workspace = true
 [lints]
 workspace = true
 
+# `test = true`: the gate's `cargo test` runs the scene matrix's own test (its 96 default and 72
+# zoomed captures, `scenes.rs`), which draws nothing and opens no window (review FU3 C-F25).
 [[example]]
 name = "uix_scenes"
 path = "examples/uix/main.rs"
 required-features = ["fixtures"]
+test = true
 
 [[example]]
 name = "studio_measure"

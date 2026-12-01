@@ -167,8 +167,11 @@ fn unread_imports_and_the_closure_limit_name_the_failed_input(cx: &mut TestAppCo
         let id = open(&services, &test, cx);
         let observed = state(&services, id, cx);
         assert!(
-            matches!(&observed, State::Unavailable(Reason::Input(detail))
-            if detail.korean.contains(parent) && detail.korean.contains(&dependency) && detail.korean.contains(&reason)),
+            matches!(&observed, State::Unavailable(Reason::Input(problem))
+            if {
+                let korean = problem.message_in(hbs_schema::language::Language::Korean);
+                korean.contains(parent) && korean.contains(&dependency) && korean.contains(&reason)
+            }),
             "{observed:?}"
         );
     }

@@ -197,6 +197,60 @@ pub struct OperationStart {
     /// person's arming or bench run confirmation) or a simulation (`start_simulation`). The run
     /// starts only on that target: a target the person changed meanwhile ends it unavailable.
     pub bench: bool,
+    /// The open project's root (the folder the app opened, judgment J84): the words of a failed
+    /// start the operation is told ([`OperationStep::Failed`]) name a host location below it by
+    /// its path from it and any other by its role ([`operation_place`]), while the panel shows
+    /// the location's path (contract 59, 7).
+    pub project: Option<Arc<Path>>,
+}
+
+/// How a failure's words name a host location in the words' language: the screen's by its path,
+/// an AI operation's by [`operation_place`].
+pub(crate) type Placed<'a> = dyn Fn(&Path, hbs_schema::language::Language) -> String + 'a;
+
+/// How the words an AI operation's start is told name a host location (contract 59, 7; judgment
+/// J84): its path from the open project's root when it is below it (`hbs_workspace::
+/// relative_in`), else its role, `Run input` / `실행 입력`.
+pub(crate) fn operation_place(
+    root: Option<&Path>,
+    path: &Path,
+    lang: hbs_schema::language::Language,
+) -> String {
+    root.and_then(|root| hbs_workspace::relative_in(root, path))
+        .map_or_else(
+            || lang.label("Run input", "실행 입력").to_owned(),
+            |relative| relative.display().to_string(),
+        )
+}
+
+/// How an AI operation's words name a location an engine that cannot be used names (contract
+/// 59, 7; judgment J84; the station's `*_with_paths` words): a place below the open project
+/// `root` by its path from the root; the engine's file `engine` by `Engine program` / `엔진
+/// 프로그램`; any other by `Engine folder` / `엔진 폴더`, since the only other location those words
+/// name is the folder the engine is started in (`hbs_engine_client::launch`: the program's
+/// folder, which a failed launch's error can name).
+pub fn engine_place(
+    lang: hbs_schema::language::Language,
+    root: Option<&Path>,
+    engine: Option<&Path>,
+    path: &Path,
+) -> String {
+    if let Some(relative) = root.and_then(|root| hbs_workspace::relative_in(root, path)) {
+        return relative.display().to_string();
+    }
+    if engine == Some(path) {
+        lang.label("Engine program", "엔진 프로그램").to_owned()
+    } else {
+        lang.label("Engine folder", "엔진 폴더").to_owned()
+    }
+}
+
+/// The engine's file a station's refusal names, for [`engine_place`].
+pub fn station_engine(error: &hbs_station::StationError) -> Option<&Path> {
+    match error {
+        hbs_station::StationError::Unavailable(reason) => reason.path(),
+        _ => None,
+    }
 }
 /// The row that says an AI operation started the run (contract 59, 8; ux 3:
 /// `시작 · AI 에이전트 · <이름> · <승인>`), as the host words it from the run's
@@ -270,6 +324,17 @@ pub fn run_inputs_reason(
     launch::reason(lang, reason)
 }
 
+/// [`run_inputs_reason`] with each location named as `show` names it in the words' language:
+/// the words an AI operation is told name a place in the open project by its path from the
+/// project's root and any other by its role (contract 59, 7).
+pub fn run_inputs_reason_with_paths(
+    lang: hbs_ui::UiLanguage,
+    reason: &hbs_workspace::RunInputsReason,
+    show: &dyn Fn(&Path, hbs_schema::language::Language) -> String,
+) -> String {
+    launch::reason_with_paths(lang, reason, show)
+}
+
 /// The declared number of rounds of each loop around a running line, outermost first, as the
 /// plan of the run's own bytes says (FR-GAP-20 (3)): `Some(n)` when the plan writes the count,
 /// `None` when the run gives it (a loop over a name). The whole answer is `None` when no plan
@@ -322,5 +387,122 @@ impl RunPanelError {
         let Self::Unavailable(value) = self;
         let reason = value.text(model_language(lang));
         hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+    }
+}
+
+#[cfg(test)]
+mod operation_words {
+    use super::*;
+    use hbs_schema::language::Language;
+
+    /// Review FU3 A-F1 and fix round 2 (N2, N3): an AI operation's words name the engine's file
+    /// `엔진 프로그램`, the folder it is started in `엔진 폴더`, and a place in the open project by
+    /// its path from the root; the start's refusal as the panel gives it to an operation names
+    /// them so, made by the station's own words (with the path as `show`'s answer they are the
+    /// screen's). Catches the engine's path or its folder's in an operation's words, a role for
+    /// the wrong location, and the operation's words drifting from the screen's.
+    #[test]
+    fn an_engines_locations_are_named_by_their_places_in_an_operations_words() {
+        let program = Path::new(r"C:\EXAMPLE\install\hbs.exe");
+        let folder = Path::new(r"C:\EXAMPLE\install");
+        let root = Path::new(r"C:\EXAMPLE\project");
+        for (lang, [engine, place]) in [
+            (Language::English, ["Engine program", "Engine folder"]),
+            (Language::Korean, ["엔진 프로그램", "엔진 폴더"]),
+        ] {
+            assert_eq!(
+                engine_place(lang, Some(root), Some(program), program),
+                engine
+            );
+            assert_eq!(engine_place(lang, Some(root), Some(program), folder), place);
+            assert_eq!(
+                engine_place(
+                    lang,
+                    Some(root),
+                    Some(program),
+                    &root.join("tools").join("hbs.exe")
+                ),
+                r"tools\hbs.exe"
+            );
+        }
+        let missing = hbs_station::EngineUnavailable::Missing {
+            path: program.into(),
+        };
+        let block = RunStartBlock::Engine(missing.clone());
+        assert_eq!(block.engine(), Some(program));
+        assert_eq!(
+            station_engine(&hbs_station::StationError::Unavailable(missing)),
+            Some(program)
+        );
+        for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+            let model = model_language(lang);
+            let placed = |p: &Path| engine_place(model, Some(root), block.engine(), p);
+            let display = |p: &Path| p.display().to_string();
+            assert_eq!(
+                block.answer_with_paths(lang, &display),
+                block.answer_in(lang)
+            );
+            assert_eq!(
+                block.clause_with_paths(lang, &display),
+                block.clause_in(lang)
+            );
+            for words in [
+                block.answer_with_paths(lang, &placed),
+                block.clause_with_paths(lang, &placed),
+            ] {
+                assert!(!words.contains("install"), "{words}");
+                assert!(
+                    words.contains(&engine_place(model, None, Some(program), program)),
+                    "{words}"
+                );
+            }
+        }
+    }
+
+    /// Judgment J84: the words an AI operation's start is told name a run input below the open
+    /// project by its path from the project's root, and any other (the project's parent, the
+    /// folder above the open one) by `실행 입력`; a run input's reason names its paths so.
+    /// Catches an absolute path in an operation's words, and a file of the project named only
+    /// by its role.
+    #[test]
+    fn a_run_input_is_named_from_the_open_project_or_by_its_role() {
+        let root = Path::new(r"C:\EXAMPLE\project\opened");
+        let inside = root.join("tests").join("a.hbt");
+        let outside = Path::new(r"C:\EXAMPLE\project\lib.hbt");
+        assert_eq!(
+            operation_place(Some(root), &inside, Language::English),
+            r"tests\a.hbt"
+        );
+        assert_eq!(
+            operation_place(Some(root), outside, Language::Korean),
+            "실행 입력"
+        );
+        assert_eq!(
+            operation_place(None, &inside, Language::English),
+            "Run input"
+        );
+        let unsaved = hbs_workspace::RunInputsReason::Unsaved(
+            vec![Arc::from(inside.as_path()), Arc::from(outside)].into(),
+        );
+        let problem =
+            hbs_workspace::RunInputsReason::Input(Arc::new(hbs_workspace::InputProblem {
+                path: Arc::from(outside),
+                cause: hbs_workspace::InputCause::Input(hbs_workspace::InputError::Read {
+                    path: outside.to_owned(),
+                    detail: "EXAMPLE system".into(),
+                }),
+            }));
+        let placed = |path: &Path, lang: Language| operation_place(Some(root), path, lang);
+        for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+            for reason in [&unsaved, &problem] {
+                let words = run_inputs_reason_with_paths(lang, reason, &placed);
+                assert!(!words.contains(r"C:\EXAMPLE"), "{words}");
+            }
+        }
+        let words = run_inputs_reason_with_paths(hbs_ui::UiLanguage::English, &unsaved, &placed);
+        assert!(
+            words.contains(r"tests\a.hbt") && words.contains("Run input"),
+            "{words}"
+        );
     }
 }

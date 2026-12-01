@@ -42,6 +42,29 @@
 - **테스트 id(계약 변경 꾸러미 AIC-F 수정 회차 2).** `RunResults::test_id(&self, step: &StepRef) -> Result<Option<Name>, ExportFailure>`: 그 `test` 줄의 테스트의 id를 CSV 내보내기가 짓는 그대로 준다(`hbs_record::test_ids`를 기록의 입력 사본에). `None`은 `id` 줄이 없는 테스트다. 사본이 없으면 `ExportFailure::Input`, 사본에 그 테스트가 없거나 id가 둘이면 `ExportFailure::Bytes`다. AI 조작 `get_record`의 `tests[].id`다.
 - **구현(구현 꾸러미 AIC-R).** 셋은 메서드다. 값은 한 곳(선택, 머리)에만 있고 따로 지니지 않는다.
 
+### AI 조작: 고른 파일과 자리의 글 (꾸러미 BB2-FIX-FN, FU3-FIX-A)
+
+리뷰 FU3의 A-F1, A-F3, A-F5와 D-F1이 이 표면을 계약에 적으라고 했다.
+
+```rust
+pub struct RunChoices { /* 앞의 멤버 */ pub selected_file: Option<Arc<Path>> }
+impl RunResults {
+    pub fn read_from(folder: &Path) -> Result<Arc<RunResults>, ResultsError>;
+    pub fn test_id_lookup(&self) -> impl FnMut(&StepRef) -> Result<Option<Name>, ExportFailure> + '_;
+}
+impl ResultsError { pub fn message_with_paths(&self, lang: Language, show: impl Fn(&Path) -> String) -> String; }
+impl ExportFailure { pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
+impl RunOutcome { pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
+impl RunView { pub fn state_words_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
+```
+
+- **고른 파일의 최종 이름.** `RunChoices::selected_file`은 AI 조작이 검사한 첫 테스트 파일의 최종 이름(`HeldPath::path`)이다. 엔진에 넘기는 시작 줄의 파일 경로만 그것을 쓴다(`start_with`). 요청의 파일(`RunRequest::file`)은 작업공간의 이름 그대로다: 실행 패널, 기록 머리, AI 조작 `get_run`의 `file`이 그 이름을 말한다(리뷰 FU3 A-F3). 「마지막 실행 다시」의 `last_choices`에는 싣지 않는다(`started_by`처럼).
+- **기록 하나의 읽기.** `RunResults::read_from(folder)`는 `open_record`와 같은 읽기와 접기를 부른 쪽의 스레드에서 한다(결과 보기와 사건은 그대로). AI 조작 `get_record`와 `export_record`가 배경 실행기에서 부른다.
+- **테스트 id의 묶음 조회.** `test_id_lookup()`은 `test_id`와 같은 답을 주고, 한 쪽의 테스트가 같은 입력 사본을 한 번만 색인하도록 그 사본의 id 표를 쥔다.
+- **자리의 글.** `*_with_paths`는 같은 이름의 글(`message_in`, `state_words`)에 각 자리를 `show`가 고른 이름으로 싣는다: 기록의 파일과 폴더, 입력 사본의 자리, 내보내기의 대상과 남은 임시 파일, 엔진 거부가 되돌려 준 입력의 경로. 엔진이 쓴 글은 그대로다. 이름 없는 쪽은 `show`가 경로 그대로인 것이다. AI 조작의 글이 열린 프로젝트의 자리를 말한다(계약 59의 7절, 판정 J84).
+- **이력의 실패.** `HistoryState::Failed { out, detail }`의 `detail`은 기록 폴더 `out` 자신의 경로를 다시 싣지 않는다: `out`을 읽지 못한 글은 시스템의 글 그대로이고, 그 아래 자리는 `out`에서의 이름이다. 보이는 쪽이 `out`을 곁에 말한다(결과 패널은 경로로 `쓸 수 없음({out}: {detail})`, AI 조작 `list_records`는 자리로).
+- **시험.** `src/export.rs`의 `export_failures_and_run_ends_name_their_files_by_the_callers_words`, `src/load.rs`의 `a_record_folder_that_cannot_be_listed_is_not_named_in_its_reason`. 고른 파일의 최종 이름이 엔진에만 가는 것은 `hbstudio`의 `aic_p::bench::an_armed_bench_run_waits_for_the_persons_confirmation`(요청의 파일이 작업공간의 이름)과 `src/control.rs`의 시작 줄 시험이 본다.
+
 ```rust
 impl RunView    { pub fn started_by(&self) -> Option<StartedBy>; }                      // self.choices.started_by
 impl RunResults { pub fn started_by(&self) -> Option<&StartedByRecord>; }               // 머리의 멤버

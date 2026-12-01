@@ -54,6 +54,15 @@ pub enum SessionEnd {
 }
 impl SessionEnd {
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, &|path| path.display().to_string())
+    }
+    /// [`SessionEnd::message_in`] with each location the end names as `show` names it
+    /// ([`EngineUnavailable::message_with_paths`]).
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
         match self {
             Self::Closed => lang.label("Closed", "닫힘").into(),
             Self::Exited { code } => {
@@ -62,7 +71,7 @@ impl SessionEnd {
             Self::ExitedWithoutCode => lang
                 .label("Exit code unknown", "종료 코드 알 수 없음")
                 .into(),
-            Self::Unavailable(reason) => reason.message_in(lang),
+            Self::Unavailable(reason) => reason.message_with_paths(lang, show),
         }
     }
 }
@@ -118,10 +127,19 @@ pub enum StationError {
 impl StationError {
     /// The reason alone, in `lang`.
     pub fn reason_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.reason_with_paths(lang, &|path| path.display().to_string())
+    }
+    /// [`StationError::reason_in`] with each location the reason names as `show` names it
+    /// ([`EngineUnavailable::message_with_paths`]).
+    pub fn reason_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
         match self {
             Self::Unavailable(e) => {
                 // The engine fault starts with fixed words; the following path and detail stay exact.
-                let mut reason = e.message_in(lang);
+                let mut reason = e.message_with_paths(lang, show);
                 if lang == hbs_schema::language::Language::English
                     && let Some(first) = reason.get_mut(..1)
                 {
@@ -152,11 +170,31 @@ impl StationError {
     }
     /// `쓸 수 없음(이유)` with the reason, in `lang` (`ux.md` 3).
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
-        hbs_schema::language::unavailable(lang, &self.reason_in(lang))
+        self.message_with_paths(lang, &|path| path.display().to_string())
+    }
+    /// [`StationError::message_in`] with each location the reason names as `show` names it.
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
+        hbs_schema::language::unavailable(lang, &self.reason_with_paths(lang, show))
     }
 }
 impl EngineUnavailable {
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, &|path| path.display().to_string())
+    }
+    /// [`EngineUnavailable::message_in`] with each location it names as `show` names it: the
+    /// engine's file, and the places the process's error of a failed start names (the program
+    /// it started, the folder it started it in: `hbs_rpc::Error::said_with_paths`). An AI
+    /// operation's words name them by their place (contract 59, 7). The words are those of
+    /// `message_in` but for those names.
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
         match self {
             Self::NoPlace => lang
                 .label("Engine location unknown", "엔진 자리를 모름")
@@ -165,15 +203,33 @@ impl EngineUnavailable {
                 lang,
                 "Engine file missing: {}",
                 "엔진 파일이 없음: {}",
-                path.display()
+                show(path)
             ),
-            Self::SpawnFailed { path, error } => hbs_schema::human_format!(
-                lang,
-                "Could not start engine: {}: {}",
-                "엔진을 띄울 수 없음: {}: {}",
-                path.display(),
-                error.detail_in(lang)
-            ),
+            Self::SpawnFailed { path, error } => {
+                // The client's words of its error (`ClientError::detail_in`), the process's
+                // error with its locations named by `show`.
+                let detail = match error.as_ref() {
+                    hbs_engine_client::ClientError::Launch(error)
+                    | hbs_engine_client::ClientError::Transport(error) => {
+                        error.said_with_paths(show)
+                    }
+                    other => other.detail_in(lang),
+                };
+                hbs_schema::human_format!(
+                    lang,
+                    "Could not start engine: {}: {}",
+                    "엔진을 띄울 수 없음: {}: {}",
+                    show(path),
+                    detail
+                )
+            }
+        }
+    }
+    /// The engine's file the reason names (`None` for an unknown place).
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::NoPlace => None,
+            Self::Missing { path } | Self::SpawnFailed { path, .. } => Some(path),
         }
     }
 }
@@ -237,3 +293,121 @@ pub use hbs_engine_client::{
     PackOperation, PackPin, PackReport, PackTransport, PackVerification, ReportPlace, ReportState,
     VerificationLevel,
 };
+
+#[cfg(test)]
+mod engine_words {
+    use super::*;
+    use hbs_schema::language::Language;
+
+    /// Review FU3 (fix round 2, N2 and N3): an engine that cannot be used names each location
+    /// its words carry (its file, the program and folder a failed start's error names) as the
+    /// caller names them, and with the path as the caller's answer the words are those of
+    /// `message_in`; so do the station's refusal and the session's end that hold it. Catches a
+    /// location written by itself in an AI operation's words, and words that drift from the
+    /// screen's.
+    #[test]
+    fn an_engines_words_name_its_locations_as_the_caller_names_them() {
+        let program = Path::new(r"C:\EXAMPLE\install\hbs.txt");
+        let folder = Path::new(r"C:\EXAMPLE\install");
+        // A launch the process layer refuses before anything starts: its error names the
+        // program it was asked to start.
+        let launch = || futures::executor::block_on(hbs_engine_client::launch(program)).err();
+        let Some(error) = launch() else {
+            panic!("a program that is no .exe starts");
+        };
+        // The process layer's refusal of a missing working folder (the folder the engine is
+        // started in), worded as it words itself (`hbs_rpc`'s
+        // `a_missing_working_folder_is_the_path_of_its_refusal`; its kind is no part of them):
+        // its error names that folder.
+        let Some(hbs_engine_client::ClientError::Launch(mut cwd)) = launch() else {
+            panic!("a program that is no .exe starts");
+        };
+        cwd.operation = "validate cwd".into();
+        cwd.detail = "existing absolute directory required".into();
+        cwd.path = Some(folder.to_path_buf());
+        // The screen's words, by hand (they are what they were before the places), and an AI
+        // operation's words with the program and the folder by their places.
+        let reasons = [
+            (
+                EngineUnavailable::Missing {
+                    path: program.into(),
+                },
+                [
+                    r"Engine file missing: C:\EXAMPLE\install\hbs.txt",
+                    r"엔진 파일이 없음: C:\EXAMPLE\install\hbs.txt",
+                ],
+                "Engine file missing: PROGRAM",
+            ),
+            (
+                EngineUnavailable::SpawnFailed {
+                    path: program.into(),
+                    error: Arc::new(error),
+                },
+                [
+                    r"Could not start engine: C:\EXAMPLE\install\hbs.txt: validate executable · an .exe path is required · C:\EXAMPLE\install\hbs.txt",
+                    r"엔진을 띄울 수 없음: C:\EXAMPLE\install\hbs.txt: validate executable · an .exe path is required · C:\EXAMPLE\install\hbs.txt",
+                ],
+                "Could not start engine: PROGRAM: validate executable · an .exe path is required · PROGRAM",
+            ),
+            (
+                EngineUnavailable::SpawnFailed {
+                    path: program.into(),
+                    error: Arc::new(hbs_engine_client::ClientError::Launch(cwd)),
+                },
+                [
+                    r"Could not start engine: C:\EXAMPLE\install\hbs.txt: validate cwd · existing absolute directory required · C:\EXAMPLE\install",
+                    r"엔진을 띄울 수 없음: C:\EXAMPLE\install\hbs.txt: validate cwd · existing absolute directory required · C:\EXAMPLE\install",
+                ],
+                "Could not start engine: PROGRAM: validate cwd · existing absolute directory required · FOLDER",
+            ),
+        ];
+        let placed = |path: &Path| {
+            if path == program {
+                "PROGRAM".to_owned()
+            } else if path == folder {
+                "FOLDER".to_owned()
+            } else {
+                "OTHER".to_owned()
+            }
+        };
+        for (reason, [english, korean], operation) in reasons {
+            assert_eq!(reason.path(), Some(program));
+            let station = StationError::Unavailable(reason.clone());
+            let end = SessionEnd::Unavailable(reason.clone());
+            for (lang, screen) in [(Language::English, english), (Language::Korean, korean)] {
+                assert_eq!(reason.message_in(lang), screen);
+                assert_eq!(end.message_in(lang), screen);
+                let display = |path: &Path| path.display().to_string();
+                assert_eq!(reason.message_with_paths(lang, &display), screen);
+                assert_eq!(
+                    station.message_with_paths(lang, &display),
+                    station.message_in(lang)
+                );
+                assert_eq!(
+                    station.reason_with_paths(lang, &display),
+                    station.reason_in(lang)
+                );
+                for words in [
+                    reason.message_with_paths(lang, &placed),
+                    station.message_with_paths(lang, &placed),
+                    end.message_with_paths(lang, &placed),
+                ] {
+                    assert!(!words.contains("install"), "{words}");
+                    assert!(!words.contains("OTHER"), "{words}");
+                }
+            }
+            assert_eq!(
+                reason.message_with_paths(Language::English, &placed),
+                operation
+            );
+            assert_eq!(
+                station.message_with_paths(Language::English, &placed),
+                format!(
+                    "Unavailable ({}{})",
+                    operation[..1].to_lowercase(),
+                    &operation[1..]
+                )
+            );
+        }
+    }
+}

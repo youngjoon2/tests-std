@@ -276,6 +276,21 @@ async fn an_armed_bench_run_waits_for_the_persons_confirmation(cx: &mut TestAppC
             .is_some_and(|run| run.phase == hbs_runs::Phase::Ended)
     })
     .await;
+    // Review FU3 A-F3: the bench run's request names its file by the workspace's name, the one
+    // `get_run`'s `file` is the project path of (as a simulation's start does); the checked
+    // file's final name goes to the engine only. Catches the request made of the final name
+    // (`\\?\…`), which `get_run` would give as a bare file name.
+    let file = runs.read_with(&o.h.cx, |r, _| {
+        r.snapshot()
+            .current
+            .as_ref()
+            .unwrap()
+            .request
+            .file
+            .path
+            .clone()
+    });
+    assert_eq!(&*file, o.project.join("welcome.hbt").as_path());
 
     o.send(agent[1]);
     o.until(2, |s| matches!(s, CardState::AwaitingBenchRun(_)))

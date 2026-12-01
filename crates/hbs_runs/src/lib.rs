@@ -339,6 +339,18 @@ impl RunOutcome {
         self.exit.map(|exit| exit as u8)
     }
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, &|path| path.display().to_string())
+    }
+
+    /// [`RunOutcome::message_in`] with the input a refusal names (the path the engine gave back,
+    /// the one the start sent) as `show` names it: an AI operation's words name a place in the
+    /// open project by its path from the project's root and any other by its role (contract 59,
+    /// 7). The engine's own words stay as the engine wrote them.
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
         use hbs_schema::language::StatusWord as W;
         match &self.cause {
             EndCause::Finished => {
@@ -371,7 +383,8 @@ impl RunOutcome {
                     } => format!(
                         "{} · {} · {expected} / {actual}",
                         lang.label("Input digest mismatch", "입력 해시 불일치"),
-                        path.as_deref().unwrap_or("")
+                        path.as_deref()
+                            .map_or_else(String::new, |p| show(Path::new(p)))
                     ),
                     Busy { run } => format!(
                         "{} · {run}",
@@ -442,6 +455,15 @@ impl RunView {
     /// outcome). The one mapping every screen that names a run's state uses (the run panel, its
     /// debug toolbar, the monitor's head; FX-SIMMON fix F3).
     pub fn state_words(&self, lang: hbs_schema::language::Language) -> String {
+        self.state_words_with_paths(lang, &|path| path.display().to_string())
+    }
+    /// [`RunView::state_words`] with the input an end names as `show` names it
+    /// ([`RunOutcome::message_with_paths`]): the words an AI operation gives of the run.
+    pub fn state_words_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
         use hbs_schema::language::StatusWord as W;
         match self.phase {
             Phase::Starting => W::Starting.text(lang).to_owned(),
@@ -455,7 +477,7 @@ impl RunView {
                         W::OutcomeUnknown.text(lang)
                     )
                 },
-                |outcome| outcome.message_in(lang),
+                |outcome| outcome.message_with_paths(lang, show),
             ),
         }
     }

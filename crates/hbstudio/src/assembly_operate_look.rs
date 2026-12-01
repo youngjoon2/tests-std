@@ -48,15 +48,45 @@ pub(super) fn chosen_name(path: &Path, suffix: &str) -> Option<String> {
         .filter(|stem| !stem.is_empty())
 }
 
-/// A structured host location in a fact is relative to the project or named by role.
-fn fact_location(root: Option<&Path>, path: &Path, role: &str) -> String {
-    root.and_then(|root| path.strip_prefix(root).ok())
-        .filter(|relative| !relative.as_os_str().is_empty())
-        .map_or_else(|| role.to_owned(), |p| p.display().to_string())
-}
+use super::paths::{place_in, role};
 
 fn both(make: impl Fn(Language) -> String) -> Words {
     super::spoken(make)
+}
+
+/// A run's state words as an AI operation gives them: an input an end names by its place in
+/// the open project (contract 59, 7).
+pub(super) fn run_state(run: &hbs_runs::RunView, root: Option<&Path>) -> Words {
+    both(|lang| {
+        run.state_words_with_paths(lang, &|path| place_in(lang, root, path, role::RUN_INPUT))
+    })
+}
+
+/// A record's read failure as an AI operation gives it: each location of the record store by
+/// its place in the open project, which is the folder the app opened (judgment J84: the records
+/// beside a project file found above it are outside it).
+fn record_unread(error: &hbs_runs::ResultsError, root: Option<&Path>) -> Words {
+    super::spoken(|lang| {
+        error.message_with_paths(lang, |path| place_in(lang, root, path, role::RUN_RECORD))
+    })
+}
+
+/// Why the record folder `out` could not be listed, as the results panel says it, with the folder
+/// by its place in the open project: `쓸 수 없음({자리}: {원인})`.
+fn history_failed(
+    out: &Path,
+    detail: &hbs_schema::language::LocalizedText,
+    root: Option<&Path>,
+) -> Words {
+    super::spoken(|lang| {
+        hbs_schema::human_format!(
+            lang,
+            "Unavailable ({}: {})",
+            "쓸 수 없음({}: {})",
+            place_in(lang, root, out, role::RUN_RECORD),
+            detail.text(lang)
+        )
+    })
 }
 
 impl Assembly {
@@ -76,6 +106,7 @@ impl Assembly {
                 .map(Facts::ListRecords),
             Operation::GetRecord { id, offset } => {
                 let history = self.models.runs.read(cx).snapshot();
+                let root = self.project_root(cx);
                 let id = id.clone();
                 let offset = offset.unwrap_or(0);
                 self.look_in_background(
@@ -97,10 +128,13 @@ impl Assembly {
                             hbs_runs::EntryState::Recorded { exit, .. } => Some(exit as i64),
                             _ => None,
                         };
+                        let root = root.as_deref();
                         let results = hbs_runs::RunResults::read_from(&entry.folder)
-                            .map_err(|error| super::spoken(|lang| error.message_in(lang)));
+                            .map_err(|error| record_unread(&error, root));
                         results
-                            .and_then(|results| record_facts(&id, &results, exit_code, offset))
+                            .and_then(|results| {
+                                record_facts(&id, &results, exit_code, offset, root)
+                            })
                             .map(Facts::GetRecord)
                             .map_err(|reason| super::Outcome::CouldNotPerform {
                                 card,
@@ -446,7 +480,7 @@ impl Assembly {
                 connected: station.bench.connection.is_some(),
             },
             run_state: match runs.current.as_deref() {
-                Some(run) => both(|lang| run.state_words(lang)),
+                Some(run) => run_state(run, root.as_deref()),
                 None => super::word(StatusWord::NoActiveRun),
             },
             without_approval: self
@@ -619,7 +653,7 @@ impl Assembly {
             None => run.started_by().map(hbs_runs::StartedByRecord::Read),
         };
         Ok(Some(RunFacts {
-            state: both(|lang| run.state_words(lang)),
+            state: run_state(run, root.as_deref()),
             stage,
             file: named(&request.file.path).ok_or_else(|| unwritable("run.file"))?,
             selection,
@@ -649,7 +683,13 @@ impl Assembly {
         let runs = self.models.runs.read(cx).snapshot();
         let entries = match &runs.history {
             hbs_runs::HistoryState::Ready(entries) => entries.clone(),
-            hbs_runs::HistoryState::Failed { detail, .. } => return Err(super::localized(detail)),
+            hbs_runs::HistoryState::Failed { out, detail } => {
+                return Err(history_failed(
+                    out,
+                    detail,
+                    self.project_root(cx).as_deref(),
+                ));
+            }
             hbs_runs::HistoryState::NotRead | hbs_runs::HistoryState::Reading => {
                 return Err(phrase("Searching", "찾는 중"));
             }
@@ -694,15 +734,9 @@ impl Assembly {
                     },
                     // The results panel's row of a record it could not read: its reason.
                     unreadable: match &entry.state {
-                        hbs_runs::EntryState::Unreadable(error) => Some(super::spoken(|lang| {
-                            error.message_with_paths(lang, |path| {
-                                fact_location(
-                                    root.as_deref(),
-                                    path,
-                                    lang.label("Run record", "실행 기록"),
-                                )
-                            })
-                        })),
+                        hbs_runs::EntryState::Unreadable(error) => {
+                            Some(record_unread(error, root.as_deref()))
+                        }
                         hbs_runs::EntryState::Recorded { .. } => None,
                     },
                 })
@@ -723,6 +757,7 @@ fn record_facts(
     results: &hbs_runs::RunResults,
     exit_code: Option<i64>,
     offset: u64,
+    root: Option<&Path>,
 ) -> Result<RecordFacts, Words> {
     let header = results.header();
     let folded = results.result();
@@ -737,7 +772,9 @@ fn record_facts(
                 text(name.as_str()).ok_or_else(|| unwritable("tests[].id"))?,
             )),
             Ok(None) => Ok(None),
-            Err(error) => Err(super::spoken(|lang| error.message_in(lang))),
+            Err(error) => Err(super::spoken(|lang| {
+                error.message_with_paths(lang, &|path| place_in(lang, root, path, role::RUN_RECORD))
+            })),
         }
     };
     let mut tests = Vec::new();
@@ -845,7 +882,7 @@ fn profiles_facts(root: &Path, files: &[PathBuf]) -> Result<ProfilesFacts, Words
                 path: shown,
                 reason: super::spoken(|lang| {
                     error.message_with_paths(lang, |path| {
-                        fact_location(Some(root), path, lang.label("DUT profile", "DUT 프로필"))
+                        place_in(lang, Some(root), path, role::DUT_PROFILE)
                     })
                 }),
             }),
@@ -895,6 +932,43 @@ fn benches_facts(root: &Path, files: &[PathBuf]) -> Result<BenchesFacts, Words> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review FU3 A-F1 (`get_record`, `list_records`) and judgment J84: a record's read failure
+    /// and the record folder's names its places from the open project's root; when the open
+    /// folder is a subfolder of the project, the records beside the project file above it are
+    /// outside, `실행 기록`. The system's text stays. Catches the absolute record path in the
+    /// reason, a record of the open project named only by its role, and the system's text lost.
+    #[test]
+    fn record_failures_name_the_record_store_from_the_open_folder() {
+        let project = Path::new(r"C:\EXAMPLE\project");
+        let runs = project.join(".hbstudio").join("runs");
+        let error = hbs_runs::ResultsError::Read {
+            path: runs.join("r1").join("run.jsonl").into(),
+            detail: hbs_schema::human_text!("EXAMPLE system", "EXAMPLE system"),
+        };
+        let detail = hbs_schema::human_text!("EXAMPLE listed", "EXAMPLE listed");
+        let opened = project.join("sub");
+        for (root, place) in [
+            (opened.as_path(), ["Run record", "실행 기록"]),
+            (project, [r".hbstudio\runs", r".hbstudio\runs"]),
+        ] {
+            let read = record_unread(&error, Some(root));
+            let listed = history_failed(&runs, &detail, Some(root));
+            for (words, system) in [(&read, "EXAMPLE system"), (&listed, "EXAMPLE listed")] {
+                for (message, place) in [(&words.en, place[0]), (&words.ko, place[1])] {
+                    assert!(
+                        message.contains(place) && message.contains(system),
+                        "{message}"
+                    );
+                    assert!(!message.contains(r"C:\EXAMPLE"), "{message}");
+                }
+            }
+        }
+        assert_eq!(
+            history_failed(&runs, &detail, Some(project)).ko,
+            r"쓸 수 없음(.hbstudio\runs: EXAMPLE listed)"
+        );
+    }
 
     /// Catches a path outside the project given as a fact, a `\` in a project path, and a
     /// chosen file's name that keeps its double extension or its case.

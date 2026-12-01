@@ -16,9 +16,15 @@ impl Error {
     /// that is not UTF-8 is its bytes in hex, each after a space. The kind is a spelling for
     /// callers, not words, and is not shown.
     pub fn said(&self) -> String {
+        self.said_with_paths(&|path| path.display().to_string())
+    }
+
+    /// [`Error::said`] with its path (the program a launch started, or the folder it started it
+    /// in) named as `show` names it: an AI operation names it by its place (contract 59, 7).
+    pub fn said_with_paths(&self, show: &dyn Fn(&std::path::Path) -> String) -> String {
         let mut text = format!("{} · {}", self.operation, self.detail);
         if let Some(path) = &self.path {
-            text.push_str(&format!(" · {}", path.display()));
+            text.push_str(&format!(" · {}", show(path)));
         }
         if !self.excerpt.is_empty() {
             match std::str::from_utf8(&self.excerpt) {
@@ -151,6 +157,12 @@ mod tests {
         assert_eq!(
             error(b"").said(),
             "stdin · EXAMPLE system text · EXAMPLE.exe"
+        );
+        // Review FU3 (fix round 2, N3): the path is named as the caller names it and the rest of
+        // the words stay. Catches the path written by itself in an AI operation's words.
+        assert_eq!(
+            error(b"{}").said_with_paths(&|path| format!("<{}>", path.display())),
+            "stdin · EXAMPLE system text · <EXAMPLE.exe> · {}"
         );
         assert_eq!(
             error(b"{}").said(),

@@ -48,6 +48,7 @@ fn the_start_and_stop_judgments_are_the_buttons(cx: &mut TestAppContext) {
                     debug: false,
                     who: hbs_runs::RunChoices::default(),
                     bench: false,
+                    project: Some(Arc::from(fixture.as_path())),
                 },
                 cx,
             )

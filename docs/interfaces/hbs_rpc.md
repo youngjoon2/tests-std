@@ -771,6 +771,8 @@ Server의 역방향 요청은 Connection과 동일한 유한 pending 표와 쓰�
 | `StderrLoss::said(labels)` | `Discarded stderr bytes: <n>` / `버린 표준 오류 바이트: <n>`. 넘쳐 아래 한계인 수는 뒤에 ` or more` / ` 이상` |
 | `DropCount::said(labels)` | `Discarded messages / faults: <messages> / <faults>` / `버린 메시지 / 형식 위반: <messages> / <faults>`. 넘침은 위와 같다 |
 | `Event::said(labels)` | 메시지는 받은 줄, stderr는 그 바이트(UTF-8이 아닌 바이트는 U+FFFD), 그 밖은 위의 글 |
+| `Error::said_with_paths(show)` | `Error::said()`와 같고 경로만 `show(path)`가 준 이름이다(꾸러미 FU3-FIX-A 2회차) |
 
 - `Display`(`<operation>: <ErrorKind>: <detail> (<path>) [excerpt: …]`)는 그대로다. 그것을 바이트로 지니는 곳(`hbs_link`의 명령 연결이 기록에 주는 `Fault::detail`)이 있어서다.
-- 시험: `said::tests::the_values_of_the_transport_are_said_in_words`(손으로 쓴 글: 두 언어, 발췌의 두 꼴, 아래 한계).
+- **글의 자리(꾸러미 FU3-FIX-A 2회차, 판정 J89의 N3).** 오류의 경로는 띄운 프로그램이나 띄우기 검증이 본 작업 폴더다(`LaunchSpec::command`가 없는 작업 폴더를 `validate cwd · existing absolute directory required · <폴더>`로 거부한다). AI 조작의 글은 그 경로를 열린 프로젝트 밖의 절대 경로로 싣지 않는다(계약 59 7절). 그 글을 짓는 쪽이 `said_with_paths`에 자리의 이름을 준다(`hbs_station.md`의 `message_with_paths`, `hbs_view_run.md`의 `engine_place`). 이 크레이트는 자리를 고르지 않는다.
+- 시험: `said::tests::the_values_of_the_transport_are_said_in_words`(손으로 쓴 글: 두 언어, 발췌의 두 꼴, 아래 한계, `show`가 준 경로의 이름). `process::tests::a_missing_working_folder_is_the_path_of_its_refusal`(없는 작업 폴더의 거부가 그 폴더를 경로로 쥐고, `said_with_paths`가 그 이름만 바꾼다).

@@ -28,7 +28,8 @@ mod analysis;
 mod bench_document;
 mod bench_pins;
 pub use bench_pins::{
-    saved_bench_declaration, saved_bench_devices, saved_bench_files, saved_bench_roles,
+    BenchFilesError, saved_bench_declaration, saved_bench_devices, saved_bench_files,
+    saved_bench_roles,
 };
 pub use hbs_bench::AddressProblem;
 pub use hbs_bench::{Bench as BenchDeclaration, DutProfile as BenchRolesProfile};
@@ -138,10 +139,14 @@ pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, InputLimitExceeded, KnownFolder,
     PatchError, TomlError, excerpt, kind_of,
 };
+/// A file selected and checked for an operation, held at its final name (contract 59, 4.4), and
+/// why a path was not held (judgment J85); the path of a place below the open project (contract
+/// 59, 7; judgment J84), for the words of an AI operation and of a view that says them.
+pub use hbs_files::{HeldPath, HeldPathError, relative_in};
 /// The profile chain as the engine and the run settings read it (the leaf, then each file its
 /// root `extends` names), passed on so that the assembly lists a profile's parents as the chain
 /// read gives them (package AIC-F fix round 1, G2: `list_profiles`' `extends`).
-pub use hbs_files::{HeldPath, ProfileChain, read_profile_chain};
+pub use hbs_files::{ProfileChain, read_profile_chain};
 pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels};
 /// Why a completion list has no candidates (`CompletionList::problem`), so that a view can say
 /// it (`reach_error_text_in`).
@@ -212,7 +217,9 @@ pub use registry::{
     FileFindings, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState, Registries,
     RegistryEvent, RegistryReady, RegistryState,
 };
-pub use run_inputs::{RunInputs, RunInputsReason, RunInputsState, run_folder};
+pub use run_inputs::{
+    InputCause, InputProblem, RunInputs, RunInputsReason, RunInputsState, run_folder,
+};
 pub use settings::{
     BrokenFile, ButtonDepthSetting, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, FontZoom,
     Language, PathReason, PathUse, SETTING_KEYS, SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault,

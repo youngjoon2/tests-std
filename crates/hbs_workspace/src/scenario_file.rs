@@ -26,6 +26,17 @@ pub enum FileError {
 }
 impl FileError {
     pub fn message(&self, lang: crate::Language) -> String {
+        self.message_with_paths(lang, &|path| path.display().to_string())
+    }
+
+    /// [`FileError::message`] with each location it names (the file read, a temporary file a
+    /// failed write left) as `show` names it: an AI operation names the file it was given by the
+    /// path it was given, and any other place by its role (contract 59, 7).
+    pub fn message_with_paths(
+        &self,
+        lang: crate::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
         match self {
             Self::Limit(e) => e.message_in(lang),
             Self::Registry => lang
@@ -45,7 +56,7 @@ impl FileError {
                 "Not a test file: the extension {found} is not lowercase .hbt or .csv",
                 "테스트 파일이 아님: 확장자 {found}는 소문자 .hbt나 .csv가 아님"
             ),
-            Self::Read(e) => e.message_in(lang),
+            Self::Read(e) => e.message_with_paths(lang, show),
             Self::Text(hbs_text::TextError::InvalidUtf8 { valid_up_to, .. }) => {
                 hbs_schema::human_format!(
                     lang,
@@ -72,7 +83,7 @@ impl FileError {
             ) => lang
                 .label("Destination already exists", "대상 파일이 이미 있음")
                 .into(),
-            Self::Write(e) => crate::document_words::save_cause_text_in(lang, e),
+            Self::Write(e) => crate::document_words::save_cause_text_with_paths(lang, e, show),
         }
     }
 }

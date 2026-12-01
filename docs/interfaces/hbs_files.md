@@ -979,6 +979,16 @@ pub enum SaveFailure {
     ChangedOnDisk { disk: SaveVersion },
     Step { step: SaveStep, failure: SaveIoFailure, leftover: Option<SaveLeftover> },
 }
+// 끝의 「고른 파일」(BB2-FIX-FN, FU3-FIX-A): 고른 파일의 저장은 비교하는 기준만 받는다
+pub enum SelectedBaseline<'a> {
+    Unchanged { bytes: &'a [u8], missing: MissingFile },
+    Absent,
+    Seen(&'a SaveVersion),
+}
+impl<'a> From<SelectedBaseline<'a>> for SaveBaseline<'a>;
+pub fn save_selected(selected: &HeldPath, bytes: &[u8], baseline: SelectedBaseline<'_>)
+    -> Result<(), SaveFailure>;
+#[cfg(windows)] pub fn delete_on_close(file: &File) -> std::io::Result<()>;
 ```
 
 `SaveTarget`은 이동해서 한 번만 소비한다. 실패해도 같은 이름을 다시 쓸 수 없다. 배정은 프로세스 전체의 AtomicU64 하나이며 스레드/호출자/폴더와 상관없이 1부터 증가한다. 이름은 대상 옆 `.hbs-save-<프로세스 번호>-<n>.tmp`다. 배정한 뒤 쓰지 않았어도 번호는 돌아오지 않는다. u64 번호를 모두 썼으면 WriteTemporary의 오류 `temporary file numbers are used up`이고 0으로 돌리지 않는다. 파일이 이미 있는 이름이면 배타 생성이 실패하며, 그 파일을 지우거나 다른 이름으로 재시도하지 않는다.
@@ -1179,3 +1189,41 @@ Windows 팩 게시와 실행 기록 격리는 열린 파일 또는 폴더의 핸
 - **그대로인 것.** import(`ImportRead::Unreadable`)와 팩의 나열 파일(`PartProblem::Unreadable`)은 글을 싣는 답이다. 그 `_in` 읽기(`read_import_in`, `read_pack_files_in`, `load_registry_with_drivers_in`)는 지금처럼 받은 언어의 한도 글을 싣는다. `read_limited_exact`, `check_input_limits`, `InputLimitExceeded`의 모양과 글, 35절의 한도 표와 검사의 차례도 그대로다.
 - **기록의 바이트(꾸러미 판단 1).** `executable_pack`의 영어 글 둘(`pack manifest: …`, `vendor DLL identity: …`)은 읽기 오류의 `Debug` 꼴을 싣는다. 그 글은 실행 기록에 닿는다: 코드 명령의 `code-host-unavailable` 거절 `subject`는 `hbs_cli`가 그 영어 까닭을 싣는 자리이고, 드라이버(`hbs_driver_gdb`, `hbs_driver_t32`)가 시작에 실패하며 말한 글은 세션이 일찍 끝나면 고장의 `detail`이 된다(`hbs_cli`의 `session.rs`, `end_early`). 그래서 그 둘은 넘은 한도를 지금까지의 꼴, 곧 `Read { path, detail: "<한도의 영어 글>" }`의 `Debug`로 써서 바이트를 지킨다. 범위 밖의 `hbs_driver_std`(`load.rs`의 `manifest read: {e:?}`)는 같은 `Debug` 꼴을 stderr에 쓰고, 그 매니페스트가 1 MiB를 넘을 때만 그 글이 `Limit { .. }`의 꼴로 바뀐다. 호스트가 그 팩을 발견할 때 같은 한도로 읽으므로, 발견과 드라이버의 시작 사이에 파일이 커질 때뿐이다. 뒤에 바뀜(꾸러미 FU3-ENG, main `5c76336`): `hbs_driver_std`의 그 글은 이제 `Debug` 꼴이 아니라 `InputError::message_in`의 글이다(`load.rs`의 `unread`). 넘은 한도는 `manifest read: <경로> · Unavailable (input limit): size <n> bytes, limit <m> bytes`, 그 밖의 읽기 실패는 `manifest read: <경로> · OS message: <운영체제 원문>`이다([hbs_driver_std.md](hbs_driver_std.md#꾸러미-fu3-eng-팩-읽기의-글)). 위의 `executable_pack`의 두 글은 그대로다.
 - **시험.** `tests/input_limits`: `every_byte_boundary_reads_exact_bytes_and_one_more_refuses_before_decoding`(열다섯 행의 한 바이트 초과가 `Limit`의 값), `import_and_each_chain_layer_use_the_same_budget_without_losing_error_paths`(줄 한도의 값, 조상 층의 값. `read_profile_chain_in`이 언어마다 같은 답이라는 확인은 그 함수와 함께 없앴다, 꾸러미 FU3-UI), `an_exceeded_limit_is_said_in_each_language_and_only_the_systems_words_are_named_so`(두 언어의 손 글, `Read`만 `운영체제 원문` / `OS message`). `tests/surface`의 갈래 표. `tests/install`의 `a_pack_manifest_and_a_vendor_library_over_their_limits_keep_the_words_of_before`(지킨 바이트의 손 글).
+
+## 고른 파일: 연 핸들로 검사하고 읽고 쓰기 (꾸러미 BB2-FIX-FN, FU3-FIX-A)
+
+AI 조작(계약 59의 4.4절)이 경로 인자로 고른 파일을 한 번 열고, 그 핸들의 최종 위치를 검사하고, 같은 핸들로 읽고 쓴다. 판정 J69·J72(BB2), J84·J85(독립 리뷰 FU3)가 정했다.
+
+```rust
+pub struct HeldPath { /* 비공개 */ }
+impl HeldPath {
+    pub fn open(path: &Path, for_save: bool) -> Result<HeldPath, HeldPathError>;
+    pub fn path(&self) -> &Path;                 // 최종 이름(`\\?\…`). 없는 대상은 확인한 부모 + 이름
+    pub fn reader(&self) -> io::Result<MutexGuard<'_, File>>;   // 0 바이트에 되감은 같은 핸들
+    pub fn is_file(&self) -> bool;               // 열 때 본 일반 파일
+    pub fn parent_exists(&self) -> bool;         // 없는 대상의 부모가 있었다
+    pub fn existing(&self) -> bool;              // 열 때 대상이 있었다
+}
+#[derive(Debug)]
+pub enum HeldPathError { System(io::Error), NameChanged, NoParent, NoFileName, NotAFolder }
+impl HeldPathError { pub fn cause_in(&self, lang: Language) -> String; }
+impl From<io::Error> for HeldPathError;
+pub fn read_limited_file(path: &Path, file: &File, limits: InputLimits) -> io::Result<InputFile>;
+pub fn relative_in(root: &Path, path: &Path) -> Option<PathBuf>;
+impl InputError { pub fn message_with_paths(&self, lang: Language, show: impl Fn(&Path) -> String) -> String; }
+impl ChainError { pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
+```
+
+- **열기.** `open`은 주어진 이름을 한 번 따라 연다. 읽기만 공유한다(`FILE_SHARE_READ`): 핸들이 열린 동안 다른 쪽이 그 파일을 쓰거나, 이름을 바꾸거나, 지우지 못한다. `for_save`이면 같은 핸들이 DELETE 권한도 가진다(비교하는 저장이 그 파일을 옆으로 옮긴다).
+  - 대상이 없으면(이름도 링크도 없음) 가장 가까운 있는 조상을 열고, 없는 이름들을 그 최종 이름에 잇는다(`parent_exists`는 거른 이름이 없을 때 참).
+  - 부모 폴더의 최종 이름(`GetFinalPathNameByHandleW`)의 조상을 뿌리부터 모두 링크를 따르지 않고 열어 붙든다. 그 핸들들이 있는 동안 그 이름들은 바뀌지 않는다. 붙든 뒤 폴더와 파일의 최종 이름을 다시 묻고, 처음과 다르면 `NameChanged`다.
+  - 조상은 폴더 속성(`FILE_ATTRIBUTE_DIRECTORY`)을 지니면 붙든다. 재분석 지점 속성(클라우드 자리 표시자, 볼륨 마운트 지점)만으로는 거부하지 않는다(판정 J85): 최종 경로는 이미 풀렸고, 경계는 부르는 쪽이 `path()`로 판정한다. 폴더가 아니면 `NotAFolder`다.
+  - 핸들은 `HeldPath`가 놓일 때까지 유지된다. 조립은 조작이 끝날 때까지(실행은 엔진이 시작을 답할 때까지, 새 파일의 제안은 검토가 끝날 때까지) 쥔다.
+- **거부의 까닭(J85).** `cause_in`은 두 언어의 까닭이다. `System`은 시스템이 거부한 단계의 오류이고 그 글은 운영체제의 것이다. 나머지는 확인이 찾은 사실의 고정 글이다: `확인하는 동안 이름이 바뀜` / `The name changed while it was checked`, `경로에 상위 폴더가 없음` / `The path has no parent folder`(뿌리), `경로에 파일 이름이 없음` / `The path has no file name`, `경로의 한 부분이 폴더가 아님` / `A part of the path is not a folder`. Rust `ErrorKind`의 글을 쓰지 않는다. 이름 바뀜 둘은 핸들이 공유를 막아 보통 닿지 않는 방어이고, 시험은 최종 이름을 묻는 함수를 바꿔 끼워 본다.
+- **없는 선택의 읽기.** 없는 대상을 고른 선택의 `reader`는 그 열기에서 운영체제가 준 "없음"의 코드로 오류를 준다(`from_raw_os_error`). 그 글은 운영체제의 것이다.
+- **저장.** `save_selected`는 고른 핸들을 비교와 교체에 쓴다(36절의 순서). 기준은 비교하는 것(`SelectedBaseline`)만 받는다. 고른 파일은 비교 없이 쓰는 전체 쓰기가 아니므로 `Replace`는 그 타입에 없고, 받은 값에서 멈추는 갈래가 없다(리뷰 FU3 렌즈 C 「확인하지 못한 것」). `From`으로 `save_file`의 기준이 된다.
+- **삭제 예약.** `delete_on_close`는 DELETE 권한이 있는 핸들에 닫힐 때 지움을 건다(실행 기록 쪽의 롤백이 같은 핸들로 지운다).
+- **한도 있는 읽기.** `read_limited_file`은 열린 핸들을 `read_limited_exact`와 같은 한도로 읽는다(35절).
+- **자리의 이름(판정 J84).** `relative_in(root, path)`는 `path`가 폴더 `root` 아래이면 그 뒤의 이름들(`path`가 쓴 그대로)을, 아니면 `None`이다. 둘 다 드라이브나 공유의 절대 경로여야 한다. 이름은 대소문자 없이 견주고, `\\?\C:\`·`\\?\UNC\`는 그 보통 꼴과 같은 드라이브·공유다. 디스크를 보지 않는다: 한쪽에만 있는 링크, 연결점, 짧은 이름은 다른 자리다. `root` 자신, 밖의 경로, 상대 경로, 다른 접두어, `..`가 든 경로는 `None`이다(`.`은 경로의 조각이 아니다). AI 조작의 글이 열린 프로젝트의 자리를 이것으로 말한다(계약 59의 7절).
+- **자리를 고르는 글.** `message_with_paths`는 `message_in`과 같은 글에 각 자리를 `show`가 고른 이름으로 싣는다. `message_in`은 `show`가 경로 그대로인 것이다.
+- **시험.** `held_path.rs`: `a_folder_that_is_a_reparse_point_holds_the_names_below_it`, `a_name_that_changes_while_it_is_checked_is_said_so`, `a_drive_root_has_no_parent_to_hold`, `a_missing_selection_reads_as_the_systems_not_found`. `save.rs`: `a_selected_save_answers_every_baseline_it_takes`, `a_link_at_the_name_is_compared_as_itself_not_its_target`(새 이름 자리의 링크는 따라가지 않고 링크 자신으로 견준다, 리뷰 FU3 C-F21). `project.rs`: `a_path_below_the_root_is_named_from_it_and_any_other_is_not`.

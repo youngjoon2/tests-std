@@ -70,6 +70,32 @@ pub enum SaveBaseline<'a> {
     Replace,
 }
 
+/// The baselines of [`SaveBaseline`] that compare the file there before anything is replaced:
+/// what a save of a selected file ([`save_selected`]) takes. A selected file is a document the
+/// person or an operation saves, never a whole-file write without comparing, so `Replace` is not
+/// one of them: no value it is given leaves the save without an answer.
+#[derive(Clone, Copy, Debug)]
+pub enum SelectedBaseline<'a> {
+    Unchanged {
+        bytes: &'a [u8],
+        missing: MissingFile,
+    },
+    Absent,
+    Seen(&'a SaveVersion),
+}
+
+impl<'a> From<SelectedBaseline<'a>> for SaveBaseline<'a> {
+    fn from(baseline: SelectedBaseline<'a>) -> Self {
+        match baseline {
+            SelectedBaseline::Unchanged { bytes, missing } => {
+                SaveBaseline::Unchanged { bytes, missing }
+            }
+            SelectedBaseline::Absent => SaveBaseline::Absent,
+            SelectedBaseline::Seen(version) => SaveBaseline::Seen(version),
+        }
+    }
+}
+
 /// A single-use save destination. The name is allocated once per process, even across
 /// threads, abandoned saves and failures. No file is created until `save_file`.
 #[derive(Debug)]
@@ -146,30 +172,33 @@ fn save_between(
     baseline: SaveBaseline<'_>,
     moment: &mut dyn FnMut(Moment),
 ) -> Result<(), SaveFailure> {
-    match baseline {
+    let compared = match baseline {
         SaveBaseline::Replace => {
             drop(write_temporary(&target, bytes)?);
             moment(Moment::Written);
-            replace(&target)
+            return replace(&target);
         }
         SaveBaseline::Absent => {
-            compare(&target.target, baseline)?;
+            compare(&target.target, SelectedBaseline::Absent)?;
             let file = write_temporary(&target, bytes)?;
             moment(Moment::Written);
-            publish_new(&target, file, Appeared::Step)
+            return publish_new(&target, file, Appeared::Step);
         }
-        SaveBaseline::Unchanged { .. } | SaveBaseline::Seen(_) => {
-            let held = pin(&target.target)?;
-            save_compared(target, bytes, baseline, held, moment)
+        SaveBaseline::Unchanged { bytes, missing } => {
+            SelectedBaseline::Unchanged { bytes, missing }
         }
-    }
+        SaveBaseline::Seen(version) => SelectedBaseline::Seen(version),
+    };
+    let held = pin(&target.target)?;
+    save_compared(target, bytes, compared, held, moment)
 }
 
-/// Save a selected document against the same opened object checked by its caller.
+/// Save a selected document against the same opened object checked by its caller, with a
+/// baseline that compares ([`SelectedBaseline`]).
 pub fn save_selected(
     selected: &crate::HeldPath,
     bytes: &[u8],
-    baseline: SaveBaseline<'_>,
+    baseline: SelectedBaseline<'_>,
 ) -> Result<(), SaveFailure> {
     let target = prepare_save(selected.path())?;
     let held = if selected.existing() {
@@ -188,7 +217,7 @@ pub fn save_selected(
 fn save_compared(
     target: SaveTarget,
     bytes: &[u8],
-    baseline: SaveBaseline<'_>,
+    baseline: SelectedBaseline<'_>,
     held: Option<File>,
     moment: &mut dyn FnMut(Moment),
 ) -> Result<(), SaveFailure> {
@@ -462,7 +491,7 @@ fn mark_deleted(file: &File, delete: bool) -> io::Result<()> {
     .map_err(crate::rename::system_error)
 }
 
-fn compare(target: &Path, baseline: SaveBaseline<'_>) -> Result<(), SaveFailure> {
+fn compare(target: &Path, baseline: SelectedBaseline<'_>) -> Result<(), SaveFailure> {
     let file = match read_leaf(target) {
         Ok(file) => Some(file),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -483,15 +512,15 @@ fn read_leaf(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-fn compare_file(file: Option<&File>, baseline: SaveBaseline<'_>) -> Result<(), SaveFailure> {
+fn compare_file(file: Option<&File>, baseline: SelectedBaseline<'_>) -> Result<(), SaveFailure> {
     let Some(mut file) = file else {
         return match baseline {
-            SaveBaseline::Unchanged {
+            SelectedBaseline::Unchanged {
                 missing: MissingFile::Create,
                 ..
             }
-            | SaveBaseline::Absent => Ok(()),
-            SaveBaseline::Seen(version) if version.is_missing() => Ok(()),
+            | SelectedBaseline::Absent => Ok(()),
+            SelectedBaseline::Seen(version) if version.is_missing() => Ok(()),
             _ => Err(SaveFailure::ChangedOnDisk {
                 disk: SaveVersion::missing(),
             }),
@@ -509,17 +538,16 @@ fn compare_file(file: Option<&File>, baseline: SaveBaseline<'_>) -> Result<(), S
             Err(error) => return Err(failed(SaveStep::Compare, error, None)),
         };
         chain.feed(&buffer[..count]);
-        if let SaveBaseline::Unchanged { bytes, .. } = baseline {
+        if let SelectedBaseline::Unchanged { bytes, .. } = baseline {
             equal &= bytes.get(offset..offset + count) == Some(&buffer[..count]);
         }
         offset += count;
     }
     let disk = chain.finish();
     let matches = match baseline {
-        SaveBaseline::Unchanged { bytes, .. } => equal && offset == bytes.len(),
-        SaveBaseline::Absent => false,
-        SaveBaseline::Seen(version) => *version == disk,
-        SaveBaseline::Replace => unreachable!("unconditional writes do not compare"),
+        SelectedBaseline::Unchanged { bytes, .. } => equal && offset == bytes.len(),
+        SelectedBaseline::Absent => false,
+        SelectedBaseline::Seen(version) => *version == disk,
     };
     if matches {
         Ok(())
@@ -899,6 +927,69 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"second");
         assert_eq!(fs::read(first.temporary()).unwrap(), b"new");
         drop(held);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Review FU3 (lens C, "not checked"): a save of a selected file answers every baseline it
+    /// takes, the file there compared each time: other bytes and a seen absence are a change on
+    /// disk with the version found and leave the file, the same bytes replace it. (`Replace` is
+    /// no `SelectedBaseline`: it cannot be given.) Catches a comparison skipped for a baseline,
+    /// and a selected save that panics on a value it was given.
+    #[test]
+    fn a_selected_save_answers_every_baseline_it_takes() {
+        let root = hbs_testkit::scratch_dir("files-save-selected");
+        let path = root.join("a.hbt");
+        fs::write(&path, b"old").unwrap();
+        let held = crate::HeldPath::open(&path, true).unwrap();
+        let disk = SaveVersion::of(b"old");
+        for baseline in [
+            SelectedBaseline::Unchanged {
+                bytes: b"other",
+                missing: MissingFile::Create,
+            },
+            SelectedBaseline::Absent,
+            SelectedBaseline::Seen(&SaveVersion::missing()),
+        ] {
+            let refused = save_selected(&held, b"new", baseline);
+            assert_eq!(
+                refused,
+                Err(SaveFailure::ChangedOnDisk { disk: disk.clone() }),
+                "{baseline:?}"
+            );
+            assert_eq!(fs::read(&path).unwrap(), b"old");
+        }
+        save_selected(&held, b"new", SelectedBaseline::Seen(&disk)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        drop(held);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Review FU3 C-F21 (`read_leaf`): a link that stands at the name of a file being saved new
+    /// is compared as the link itself, never as the file it points to: the change on disk is
+    /// the link's own (empty) version, and neither the link nor its target is written. Catches
+    /// a comparison that follows the link (the target's version) and a save over it.
+    #[test]
+    fn a_link_at_the_name_is_compared_as_itself_not_its_target() {
+        use std::os::windows::fs::symlink_file;
+        let root = hbs_testkit::scratch_dir("files-save-link-leaf");
+        let real = root.join("real.hbt");
+        fs::write(&real, b"target bytes").unwrap();
+        let link = root.join("new.hbt");
+        symlink_file(&real, &link).unwrap();
+        let refused = save_file(prepare_save(&link).unwrap(), b"new", SaveBaseline::Absent);
+        let Err(SaveFailure::ChangedOnDisk { disk }) = refused else {
+            panic!("{refused:?}")
+        };
+        assert_ne!(disk, SaveVersion::of(b"target bytes"));
+        assert_eq!(disk, SaveVersion::of(b""));
+        assert_eq!(fs::read(&real).unwrap(), b"target bytes");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        fs::remove_file(&link).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 }

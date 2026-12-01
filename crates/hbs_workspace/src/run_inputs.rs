@@ -24,7 +24,56 @@ pub enum RunInputsReason {
     NoDutProfile,
     Layer(LayerReason),
     NoRunFolder,
-    Input(Arc<LocalizedText>),
+    Input(Arc<InputProblem>),
+}
+
+/// Why one input of a run could not be used: the file it is about and the cause. Its words
+/// ([`InputProblem::message_with_paths`]) name each location as their shower names it: a screen
+/// by its path, an AI operation a place in the open project by its path from the project's root
+/// and any other by its role (contract 59, 7; judgment J84).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InputProblem {
+    pub path: Arc<Path>,
+    pub cause: InputCause,
+}
+
+/// What made a run's input unusable ([`InputProblem`]).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InputCause {
+    /// The test's text is over its input limit.
+    Limit(hbs_files::InputLimitExceeded),
+    /// A file could not be read, or a path written in a profile could not be formed.
+    Input(hbs_files::InputError),
+    /// The DUT profile's chain could not be read.
+    Chain(hbs_files::ChainError),
+    /// An import of the file could not be read: the name as written and why, in words that
+    /// name no host location.
+    Import { name: String, detail: LocalizedText },
+}
+
+impl InputProblem {
+    /// The problem in `lang`, each location by its path.
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, &|path| path.display().to_string())
+    }
+
+    /// The problem in `lang`, each location as `show` names it: `{file} · {cause}`.
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
+        let cause = match &self.cause {
+            InputCause::Limit(exceeded) => exceeded.message_in(lang),
+            InputCause::Input(error) => error.message_with_paths(lang, show),
+            InputCause::Chain(error) => error.message_with_paths(lang, show),
+            InputCause::Import { name, detail } => {
+                format!("import '{name}' · {}", detail.text(lang))
+            }
+        };
+        format!("{} · {cause}", show(&self.path))
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunInputsState {
@@ -106,12 +155,13 @@ fn imported_files(closed: &hbs_plan::Closure<'_>) -> Result<Vec<InputFile>, RunI
                     hbs_schema::human_text!("Reader message: {detail}", "읽기 원문: {detail}")
                 }
             };
-            return Err(RunInputsReason::Input(
-                LocalizedText::render(|lang| {
-                    format!("{path} · import '{name}' · {}", detail.text(lang))
-                })
-                .into(),
-            ));
+            return Err(RunInputsReason::Input(Arc::new(InputProblem {
+                path: Arc::from(Path::new(path)),
+                cause: InputCause::Import {
+                    name: name.to_string(),
+                    detail,
+                },
+            })));
         }
         if index > 0 {
             inputs.push(InputFile {
@@ -141,13 +191,14 @@ pub(crate) fn saved(
         path: Arc::from(f.path.as_path()),
         digest: f.digest.clone(),
     };
-    let message = |p: &Path, e: LocalizedText| {
-        RunInputsReason::Input(Arc::new(LocalizedText::render(|l| {
-            format!("{} · {}", p.display(), e.text(l))
-        })))
+    let message = |p: &Path, cause: InputCause| {
+        RunInputsReason::Input(Arc::new(InputProblem {
+            path: Arc::from(p),
+            cause,
+        }))
     };
     hbs_files::check_input_limits(text.as_bytes(), InputClass::Test.limits())
-        .map_err(|error| message(path, LocalizedText::render(|l| error.message_in(l))))?;
+        .map_err(|error| message(path, InputCause::Limit(error)))?;
     let test = InputFile {
         path: path.to_path_buf(),
         bytes: text.as_bytes().to_vec(),
@@ -174,7 +225,7 @@ pub(crate) fn saved(
     let chain = profile_chain
         .as_ref()
         .as_ref()
-        .map_err(|e| message(leaf, LocalizedText::render(|l| e.message_in(l))))?;
+        .map_err(|e| message(leaf, InputCause::Chain(e.clone())))?;
     let mut side_file =
         |name: &str, written: Option<&str>, class| -> Result<Option<InputFile>, RunInputsReason> {
             let Some(written) = written else {
@@ -182,12 +233,12 @@ pub(crate) fn saved(
             };
             let base = profile.layer_of(profile.profile.source_of(name));
             let path = hbs_files::resolve_sibling(base, written)
-                .map_err(|e| message(base, LocalizedText::render(|l| e.message_in(l))))?;
+                .map_err(|e| message(base, InputCause::Input(e)))?;
             let read = reader.file(&path, class);
             read.as_ref()
                 .as_ref()
                 .map(|file| Some(file.clone()))
-                .map_err(|e| message(&path, LocalizedText::render(|l| e.message_in(l))))
+                .map_err(|e| message(&path, InputCause::Input(e.clone())))
         };
     let sim = side_file(
         "sim",
@@ -297,4 +348,40 @@ fn layers(profile: &crate::derived::ProfileInput) -> Vec<Vec<&ProcedureFile>> {
         .iter()
         .map(|read| read.files().collect())
         .collect()
+}
+
+#[cfg(test)]
+mod input_problem_words {
+    use super::*;
+
+    /// Review FU3 A-F1 (a run's start): a run input's problem names its file and every location
+    /// its cause names as the caller's `show` names them, in both languages, and keeps the
+    /// system's text and the import's name. Catches a location written by its path inside the
+    /// words (as the rendered text of before did): an AI operation's reason would carry it.
+    #[test]
+    fn a_run_input_problem_names_its_files_by_the_callers_words() {
+        let outside: Arc<Path> = Path::new(r"C:\EXAMPLE\outside\board.sim.toml").into();
+        let problems = [
+            InputCause::Input(hbs_files::InputError::Read {
+                path: outside.to_path_buf(),
+                detail: "EXAMPLE system".into(),
+            }),
+            InputCause::Import {
+                name: "EXAMPLE system".into(),
+                detail: hbs_schema::human_text!("File not found", "파일을 찾을 수 없음"),
+            },
+        ];
+        for cause in problems {
+            let problem = InputProblem {
+                path: outside.clone(),
+                cause,
+            };
+            for lang in hbs_schema::language::Language::ALL {
+                let shown = problem.message_with_paths(lang, &|_| "SHOWN".into());
+                assert!(shown.starts_with("SHOWN · "), "{shown}");
+                assert!(shown.contains("EXAMPLE system"), "{shown}");
+                assert!(!shown.contains("outside"), "{shown}");
+            }
+        }
+    }
 }

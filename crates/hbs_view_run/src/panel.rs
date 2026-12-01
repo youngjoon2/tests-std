@@ -54,6 +54,42 @@ impl RunStartBlock {
                 .into(),
         }
     }
+
+    /// [`RunStartBlock::answer_in`] with each location the engine's cause names as `show` names
+    /// it (`EngineUnavailable::message_with_paths`): an AI operation's answer names them by
+    /// their place ([`crate::engine_place`], contract 59, 7).
+    pub fn answer_with_paths(
+        &self,
+        lang: hbs_ui::UiLanguage,
+        show: &dyn Fn(&std::path::Path) -> String,
+    ) -> String {
+        match self {
+            Self::Engine(cause) => cause.message_with_paths(crate::model_language(lang), show),
+            _ => self.answer_in(lang),
+        }
+    }
+
+    /// [`RunStartBlock::clause_in`] with each location the engine's cause names as `show`
+    /// names it (`StationError::reason_with_paths`).
+    pub fn clause_with_paths(
+        &self,
+        lang: hbs_ui::UiLanguage,
+        show: &dyn Fn(&std::path::Path) -> String,
+    ) -> String {
+        match self {
+            Self::Engine(cause) => hbs_station::StationError::Unavailable(cause.clone())
+                .reason_with_paths(crate::model_language(lang), show),
+            _ => self.clause_in(lang),
+        }
+    }
+
+    /// The engine's file the block names, for [`crate::engine_place`].
+    pub fn engine(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Engine(cause) => cause.path(),
+            _ => None,
+        }
+    }
 }
 
 struct PositionRow {
@@ -384,13 +420,22 @@ impl RunPanel {
     /// Starts what an AI operation asked for (contract 59, 3.3, 3.4) on the run settings' own
     /// path, with [`Self::start_reason`] checked first as the button checks it. Its review of
     /// accepted lines is shown on the panel; its steps are told as [`crate::OperationStep`].
+    /// `Err` is a refusal before the start began; once it began, its end is a step.
     pub fn start_for_operation(
         &mut self,
         start: crate::OperationStart,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
-        if let Some(reason) = self.start_reason(cx) {
-            return Err(RunPanelError::Unavailable(reason));
+        // The button's judgment, in the operation's words: the locations it names by their
+        // places (contract 59, 7).
+        if let Some(cause) = self.start_block(cx) {
+            let root = start.project.clone();
+            return Err(RunPanelError::Unavailable(crate::words(|lang| {
+                let model = crate::model_language(lang);
+                cause.answer_with_paths(lang, &|path| {
+                    crate::engine_place(model, root.as_deref(), cause.engine(), path)
+                })
+            })));
         }
         self.launch.update(cx, |l, cx| l.start_operation(start, cx))
     }

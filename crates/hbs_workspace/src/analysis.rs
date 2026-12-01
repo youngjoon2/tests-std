@@ -1642,7 +1642,7 @@ fn profile_problem_cause(
                 language,
                 "{}: Could not read imported file: path is not Unicode",
                 "{}: 들여올 파일을 읽지 못함: 경로가 유니코드가 아님",
-                path.display()
+                show(path)
             ))
         }
         ProfileProblem::Findings(files) => first_error(files, language, show),
@@ -2050,6 +2050,40 @@ impl ReviewIssue {
                 "입력 해시가 다름",
                 format!("{} · {} / {}", path.display(), expected.hex(), actual.hex()),
             ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod layer_reason_paths {
+    use super::*;
+
+    /// Review FU3 A-F4 (b): every location a layer's reason names goes through the caller's
+    /// `show`, the procedure file whose path is not Unicode too, in both languages. Catches a
+    /// branch that writes the path itself (`path.display()`): an AI operation's words would carry
+    /// the absolute path.
+    #[test]
+    fn every_location_of_a_layer_reason_is_the_callers_to_name() {
+        let path: Arc<Path> = Path::new(r"C:\EXAMPLE\outside\duts\proc.hbt").into();
+        let reasons = [
+            ProcedureProblem::NotUnicode { path: path.clone() },
+            ProcedureProblem::NotText {
+                path: path.clone(),
+                valid_up_to: 3,
+                excerpt: None,
+            },
+            ProcedureProblem::Input(hbs_files::InputError::Read {
+                path: path.to_path_buf(),
+                detail: "EXAMPLE system text".into(),
+            }),
+        ];
+        for problem in reasons {
+            let reason = LayerReason::DutProfileNotLoaded(ProfileProblem::Procedures(problem));
+            for language in hbs_schema::language::Language::ALL {
+                let shown = layer_reason_with_paths(&reason, language, &|_| "SHOWN".into());
+                assert!(shown.contains("SHOWN"), "{shown}");
+                assert!(!shown.contains("outside"), "{shown}");
+            }
         }
     }
 }

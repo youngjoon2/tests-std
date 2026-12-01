@@ -142,11 +142,25 @@ pub fn create_refused_text_in(
 
 /// `저장하지 못함: {원인}`: the message of a failed save (`ux.md` 1).
 pub fn save_error_text_in(lang: hbs_ui::UiLanguage, error: &SaveError) -> String {
+    save_error_text_with_paths(lang, error, &|path| path.display().to_string())
+}
+
+/// [`save_error_text_in`] with a temporary file the save left named as `show` names it: an AI
+/// operation's words name it by its place in the open project (contract 59, 7).
+pub(crate) fn save_error_text_with_paths(
+    lang: hbs_ui::UiLanguage,
+    error: &SaveError,
+    show: &dyn Fn(&Path) -> String,
+) -> String {
     hbs_ui::ui_format!(
         lang,
         "Could not save: {}",
         "{STATUS_SAVE_FAILED}: {}",
-        save_cause_text_in(model_language(lang), error)
+        hbs_workspace::document_words::save_cause_text_with_paths(
+            model_language(lang),
+            error,
+            show
+        )
     )
 }
 

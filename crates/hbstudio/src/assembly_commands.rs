@@ -794,7 +794,7 @@ impl Assembly {
         skeleton: bool,
         selected: Option<std::sync::Arc<hbs_workspace::HeldPath>>,
         cx: &mut Context<Self>,
-    ) -> Result<(), hbs_assist::operate::Words> {
+    ) -> Result<(), hbs_workspace::CreateError> {
         let test = skeleton && hbs_workspace::kind_of(path) == hbs_workspace::FileKind::Test;
         let language = crate::text::model_language(self.parts.look().language);
         let created = self.models.documents.update(cx, |documents, cx| {
@@ -807,9 +807,7 @@ impl Assembly {
                 |lang| create_refused_text_in(lang, path, &error),
                 cx,
             );
-            return Err(super::operate::render(|lang| {
-                create_refused_text_in(lang, path, &error)
-            }));
+            return Err(error);
         }
         Ok(())
     }

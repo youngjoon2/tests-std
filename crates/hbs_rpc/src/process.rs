@@ -469,6 +469,39 @@ mod tests {
         assert_eq!(partial.operation, "stderr");
         assert!(partial.detail.contains("EXAMPLE read error"));
     }
+    /// Review FU3 (fix round 2, N3): a launch whose working folder is not there is refused
+    /// before anything starts, its error naming that folder, and the folder is named in its
+    /// words as the caller names it. Catches the folder written by itself in an AI operation's
+    /// words, and another path (the program's) given for it.
+    #[test]
+    fn a_missing_working_folder_is_the_path_of_its_refusal() {
+        let scratch = hbs_testkit::scratch_dir("rpc-cwd-EXAMPLE");
+        let cwd = scratch.join("missing");
+        let refused = LaunchSpec {
+            executable: std::env::current_exe().unwrap(),
+            args: Vec::new(),
+            cwd: cwd.clone(),
+            environment: Environment::InheritAndOverride(Vec::new()),
+            termination: Termination::Cooperative,
+        }
+        .command()
+        .unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::InvalidWorkingDirectory);
+        assert_eq!(refused.path.as_deref(), Some(cwd.as_path()));
+        let named = refused.said_with_paths(&|path| {
+            if path == cwd {
+                "FOLDER".to_owned()
+            } else {
+                path.display().to_string()
+            }
+        });
+        assert_eq!(
+            named,
+            "validate cwd · existing absolute directory required · FOLDER"
+        );
+        assert!(refused.said().contains(&cwd.display().to_string()));
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
     #[test]
     fn capture_limit_is_explicit_and_drains_the_source() {
         // ST-3 and AC7 memory constraint: tiny private limit, same capture path.

@@ -1,18 +1,47 @@
 //! Read-only preparation for engine inspection and opening on a background executor.
 use crate::AnalysisInput;
 use std::{path::Path, sync::Arc};
+
+/// Why the saved files of a bench inspection could not be read: the bench file's read, or the
+/// DUT profile's chain's. Its words ([`BenchFilesError::message_with_paths`]) name each
+/// location as their shower names it: the person's notice by its path, an AI operation by its
+/// place in the open project (contract 59, 7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BenchFilesError {
+    Bench(hbs_files::InputError),
+    Chain(hbs_files::ChainError),
+}
+
+impl BenchFilesError {
+    /// The failure in `lang`, each location by its path.
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, &|path| path.display().to_string())
+    }
+
+    /// The failure in `lang`, each location as `show` names it.
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
+        match self {
+            Self::Bench(error) => error.message_with_paths(lang, show),
+            Self::Chain(error) => error.message_with_paths(lang, show),
+        }
+    }
+}
+
 pub fn saved_bench_files(
     bench: &Path,
     dut: &Path,
-) -> Result<(AnalysisInput, Vec<AnalysisInput>), hbs_schema::language::LocalizedText> {
+) -> Result<(AnalysisInput, Vec<AnalysisInput>), BenchFilesError> {
     let pin = |file: hbs_files::InputFile| AnalysisInput {
         path: Arc::from(file.path),
         digest: file.digest,
     };
     let b = hbs_files::read_input_limited(bench, None, hbs_files::InputClass::Bench.limits())
-        .map_err(|e| hbs_schema::language::LocalizedText::render(|l| e.message_in(l)))?;
-    let chain = hbs_files::read_profile_chain(dut, &[])
-        .map_err(|e| hbs_schema::language::LocalizedText::render(|l| e.message_in(l)))?;
+        .map_err(BenchFilesError::Bench)?;
+    let chain = hbs_files::read_profile_chain(dut, &[]).map_err(BenchFilesError::Chain)?;
     Ok((pin(b), chain.files.into_iter().map(pin).collect()))
 }
 
