@@ -1223,7 +1223,7 @@ CSV 파일을 바꿔 고른 자리에 새 `.hbt`를 만듭니다. 프로젝트 �
 4. 새 탭의 진단을 확인하세요. 파일은 이미 디스크에 있으니, 고쳤을 때만 <kbd>Ctrl+S</kbd>로 저장하세요.
 5. DUT 프로필을 고르고 실행하세요([실행하기](#실행하기)). 가져온 `.hbt`도 다른 테스트처럼 정적 검사와 사전 점검을 거칩니다.
 
-- 바꿀 수 없는 줄이 있으면 파일을 만들지 않고, 상태 표시줄의 메시지 항목에 줄마다 이유가 뜹니다.
+- 바꿀 수 없는 줄이 있으면 파일을 만들지 않고, 상태 표시줄의 메시지 항목에 줄마다 이유가 뜹니다. 몇 행만 걸리는 옛 자산은 초안으로 가져오세요([CSV 초안으로 가져오기](#csv-초안으로-가져오기)).
 - 이미 있는 파일 이름은 받지 않습니다. 어느 창에서든 취소하면 아무 일도 없습니다.
 - 에이전트가 AI 조작으로 가져오기를 시키면 같은 변환을 하지만 파일을 쓰지 않습니다. 변환한 `.hbt`는 검토에 새 파일로 제안되고, 사람이 받아들일 때 쓰입니다([AI가 제안한 새 파일](#ai가-제안한-새-파일)).
 
@@ -1399,6 +1399,85 @@ params = { waitTime = "duration_ms" }
 ```
 
 예를 들어 `WaitTime`, `waitTime=50`, `WindowTime` `100`인 행은 50 ms를 기다린 뒤 슬롯의 남은 50 ms를 채웁니다.
+
+### 대응표 판 2
+
+팩 작성자는 `version = 2`로 대응표에 키 셋과 명령 종류 하나를 더 쓸 수 있습니다. 판 1의 대응표는 그대로 읽힙니다. 판 1에 아래 키를 쓰면 대응표 전체가 선언 오류입니다.
+
+```toml
+version = 2
+
+# 옛 명령 하나를 팩의 그룹에 잇습니다. 역할을 넘기지 않는 그룹이나 코드 명령만 됩니다.
+[[command]]
+names = ["PowerCycle"]
+kind = "call"
+member = "acme.power_cycle@1"
+role = "none"
+params = { count = "count", off = "off_time" }
+unit = { off = "ms" }
+
+# CSV 철자를 .hbt 낱말로 바꿉니다.
+[[command]]
+names = ["Mode"]
+kind = "action"
+type = "acme.bench@1"
+member = "set"
+role = "fixed:main"
+params = { level = "level", speed = "mode" }
+words = { speed = { FAST = "fast", SLOW = "slow" } }
+
+# CSV 칸이 없는 인자에 값 하나를 줍니다.
+[[command]]
+names = ["PulseShort"]
+kind = "action"
+type = "acme.bench@1"
+member = "pulse"
+role = "fixed:main"
+params = {}
+const = { width = "10ms" }
+
+# 기대의 범위: 두 키가 in 낮은 .. 높은의 두 끝입니다.
+[[command]]
+names = ["CheckVolt"]
+kind = "expect"
+observe = "event"
+type = "acme.bench@1"
+member = "edge"
+role = "fixed:main"
+params = { min = "expected_min", max = "expected_max" }
+unit = { min = "V", max = "V" }
+```
+
+- **`kind = "call"`:** `member`는 `이름@major`, `role`은 `"none"`이고 `type`은 쓰지 않습니다. `.hbt`는 `call acme.power_cycle count=3 off_time=100ms`가 됩니다. 역할 인자를 받는 명령은 선언 오류입니다. 레지스트리에 그 명령이 없으면 `풀리지 않음`, 다른 major면 `대응 충돌`입니다. 어느 대응표도 잇지 않는 `call` 줄은 전처럼 CSV로 옮기지 못합니다.
+- **`unit`:** 그 키의 칸은 맨 수여야 합니다(`off=100`). 단위가 붙은 칸이나 낱말은 `매개변수 오류`입니다. `.hbt`를 CSV로 바꿀 때는 그 단위의 수로 정확히 바꿉니다(`1500mV`는 `V`로 `1.5`).
+- **`words`:** 표에 없는 철자는 `매개변수 오류`입니다. 대소문자를 가립니다. 거꾸로는 낱말 하나에 철자가 하나일 때만 됩니다.
+- **`const`:** 값은 `.hbt`로 쓰는 철자입니다(`"10ms"`, `"2A"`). 한 동작에 상수만 다른 명령을 여럿 둘 수 있고, `.hbt`를 CSV로 바꿀 때는 그 값이 맞는 명령을 고릅니다.
+- **범위:** `expected_min`과 `expected_max`는 함께 씁니다. 하나만 쓰거나 `expected`와 함께 쓰면 선언 오류입니다.
+- 규칙 전체와 선언 오류의 원인 낱말은 [CSV 형식 계약](../interfaces/scenario-csv.md)의 「대응표 판 2」에 있습니다. std 팩의 대응표는 판 1 그대로입니다.
+
+### CSV 초안으로 가져오기
+
+몇 행 때문에 가져오기가 거부되는 옛 자산을 옮길 때 씁니다. 바뀌는 슬롯(같은 `TC#`와 `Sequence`의 행)은 엄격한 가져오기와 같은 줄로 바꾸고, 나머지 행은 원문 그대로 지닌 「변환 안 된 줄」로 남깁니다. 모든 행이 바뀌는 파일의 초안은 엄격한 가져오기의 결과와 바이트가 같습니다.
+
+```text
+test 12
+  step 3
+    main.on
+    main.reset
+  step 4
+    unconverted timing '12,4,CheckVolt,"min=11;max=13",100,-'
+    unconverted timing '12,4,RelayOn,"ch=2",100,-'
+  step 5
+    unconverted unresolved '12,5,PowerCycle,"count=3;off=100",0,전원 주기'
+  unconverted hold 'main.off'
+```
+
+- **만들기:** 지금은 명령줄입니다: `hbs.exe convert D:\example\old\boot.csv D:\example\project\tests\boot.hbt --draft`. 새 파일의 자리가 든 프로젝트의 팩 대응표로 바꿉니다([hbs convert](#hbs-convert)). 앱의 「테스트 파일 가져오기」의 초안 갈래는 다음 판에 옵니다.
+- **변환 안 된 줄이 남은 동안 그 파일은 돌지 않습니다.** 정적 검사가 줄마다 `unconverted-line`(풀리지 않음)을 내고, 사전 점검, 시뮬레이션, 벤치가 모두 거부됩니다. 건너뛰거나 고르지 않은 테스트의 줄도 같습니다. 저장은 됩니다.
+- **이유:** `unresolved`(어느 팩도 그 명령을 선언하지 않음), `param`(매개변수 오류), `conflict`(대응 충돌), `structure`(그룹이 필요한 동작 같은 구조), `timing`(슬롯의 시간을 `.hbt`로 쓸 수 없음. 그 슬롯의 모든 행), `declaration`(그 명령의 팩 대응 선언이 맞지 않음), `slot`(그 행은 바뀌지만 같은 슬롯의 다른 행이 바뀌지 않음), `hold`(테스트가 잡은 보유를 놓지 않고 끝남. 원문 대신 놓을 명령이 적힙니다).
+- **슬롯은 통째로 바뀝니다.** 한 행이 바뀌지 않으면 그 슬롯의 다른 행도 `slot`으로 남습니다. 슬롯의 기다림과 관측 창이 모든 행으로 정해지기 때문입니다.
+- **할 일:** 팩 대응표를 채운 뒤 그 줄을 다시 변환하거나(다음 판의 빠른 수정 「이 줄 다시 변환」), 줄을 `.hbt`로 고쳐 쓰세요. 다시 변환은 같은 슬롯의 줄을 함께 보고 그 줄들만 바꿉니다. 필요하면 `uses` 줄과 `hold` 줄을 더합니다. `hold` 줄은 테스트가 그 보유를 놓도록 고친 뒤 직접 지우세요(다시 변환은 지우지 않습니다).
+- **안 되는 것:** 형식 오류가 있는 CSV(행의 꼴, `Params` 칸의 `key=value` 문법)는 초안도 없습니다. 초안을 CSV로 다시 내보내면 변환 안 된 줄마다 「변환할 수 없음」입니다. AI 조작의 가져오기는 초안을 쓰지 않습니다.
 
 ## 명령 패널
 
@@ -4609,16 +4688,17 @@ AI 조작 「테스트 파일 가져오기」는 파일을 쓰지 않고, 옛 CS
 
 ### 명령과 도움말
 
-`hbs.exe help`나 `hbs.exe --help`는 아래 12줄을 표준 출력에 쓰고 종료 코드 0으로 끝납니다. 언어 선택 줄, 명령 목록, 그리고 명령마다 사용법 줄 하나입니다. 파일은 읽지 않습니다.
+`hbs.exe help`나 `hbs.exe --help`는 아래 13줄을 표준 출력에 쓰고 종료 코드 0으로 끝납니다. 언어 선택 줄, 명령 목록, 그리고 명령마다 사용법 줄 하나입니다. 파일은 읽지 않습니다.
 
 ```text
 Usage: hbs [--lang en|ko] <command>
-Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help
+Commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help
 Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]
 Usage: hbs fmt <file.hbt>... [--check]
 Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>
 Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...
 Usage: hbs export <run-folder> --format junit|csv|csv-lines
+Usage: hbs convert <test.csv> <new.hbt> [--draft]
 Usage: hbs engine
 Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | list [<project folder>]
 Usage: hbs probe --bench <file> [--redacted]
@@ -4626,7 +4706,7 @@ Usage: hbs safe --bench <file>
 Usage: hbs permit list [--format csv]
 ```
 
-`hbs.exe --lang ko help`는 같은 12줄을 한국어로 씁니다. 첫 두 줄은 `사용법: hbs [--lang en|ko] <명령>`과 `명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help`입니다. 나머지 줄은 `Usage:`가 `사용법:`이 되고, 몇몇 자리 이름이 한국어(`<파일>`, `<허가 id>`, `<폴더>`, `<실행 폴더>`, `<절대 경로>`, `<프로젝트 폴더>`, `<id 또는 제목>`, `<태그>` 등)가 됩니다.
+`hbs.exe --lang ko help`는 같은 13줄을 한국어로 씁니다. 첫 두 줄은 `사용법: hbs [--lang en|ko] <명령>`과 `명령: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help`입니다. 나머지 줄은 `Usage:`가 `사용법:`이 되고, 몇몇 자리 이름이 한국어(`<파일>`, `<허가 id>`, `<폴더>`, `<실행 폴더>`, `<절대 경로>`, `<프로젝트 폴더>`, `<id 또는 제목>`, `<태그>` 등)가 됩니다.
 
 - `(--dut <file.dut.toml>)...`는 `--dut`를 한 번 이상 쓴다는 뜻입니다. 둘 이상이면 프로필마다 따로 돌거나 검사합니다([여러 보드를 돌리는 지금의 길](#여러-보드를-돌리는-지금의-길)).
 - `check`의 `| --bench <file>`은 벤치 파일 하나를 장비 없이 검사하는 다른 꼴입니다([hbs check와 hbs plan](#hbs-check와-hbs-plan)).
@@ -4639,13 +4719,14 @@ Usage: hbs permit list [--format csv]
 | `check` | 정적 검사: 테스트를 DUT 프로필로 적재하고 계획을 지어 진단을 보입니다. `--bench`로 벤치 파일 하나도 검사합니다. 아무것도 돌리거나 쓰지 않습니다 |
 | `plan` | `check`처럼 적재하고, 테스트 파일 하나의 계획 글(`hbs-plan 1`)을 표준 출력에 씁니다 |
 | `export` | 저장된 실행 기록을 JUnit XML, CSV, 줄 단위 CSV로 내보냅니다([hbs export](#hbs-export)) |
+| `convert` | CSV 테스트 파일을 새 `.hbt` 파일로 바꿉니다. `--draft`는 바뀌지 않은 행을 변환 안 된 줄로 남기는 초안입니다. 아무것도 돌리지 않습니다([hbs convert](#hbs-convert)) |
 | `engine` | 앱이 쓰는 엔진 모드입니다. 사람이 칠 명령이 아닙니다([hbs engine](#hbs-engine)) |
 | `pack` | `pack test`는 팩의 적합성 시험, `pack enable`은 이 PC에서 팩 허용, `pack list`는 팩 자리와 상태를 보입니다([팩 관리자](#팩-관리자)). `pack list <프로젝트 폴더>`에 준 경로가 폴더가 아니면(없는 경로, 파일) 위의 프로젝트를 찾지 않고 「쓸 수 없음(폴더 없음)」(Unavailable (No such folder))으로 아무것도 보이지 않고 종료 코드 2입니다 |
 | `probe`, `safe` | 벤치의 실제 장비를 엽니다([벤치를 여는 명령](#벤치를-여는-명령)) |
 | `permit` | `permit list`는 이 PC의 무인 실행 허가를 보입니다([hbs permit list](#hbs-permit-list)) |
 | `help` | 위의 도움말입니다 |
 
-- 명령 없이 `hbs.exe`만 치면 표준 오류에 `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help`(`--lang ko`: `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다`)와 `run`의 사용법 줄을 쓰고 종료 코드 2로 끝납니다.
+- 명령 없이 `hbs.exe`만 치면 표준 오류에 `hbs: missing command. Available commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help`(`--lang ko`: `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help이다`)와 `run`의 사용법 줄을 쓰고 종료 코드 2로 끝납니다.
 - `fmt`, `export`, `help`는 설치 폴더의 다른 파일 없이 돕니다. 그 밖의 명령은 먼저 `hbs.exe`가 놓인 설치 폴더와 이 PC의 사용자 자리(사용자 팩 자리, PC 저장소)를 찾고, 찾지 못하면 아무것도 읽지 않고 종료 코드 2로 끝납니다. 설치 폴더에는 시뮬레이터 `hbs-sim.exe`와 제품 팩 폴더 `packs`가 있습니다.
 
 ### 사용법 오류
@@ -4926,6 +5007,20 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 
 - `hbs export`로 시작하는 줄은 한 줄이고 `hbs:`가 다시 나오지 않습니다. {폴더}와 {원인} 안의 경로는 명령에 준 철자 그대로입니다: 기록은 `{폴더}\run.jsonl`, 입력 사본은 `{폴더의 부모}\inputs\{해시}`입니다. 폴더를 `.`나 `..`로 주면 그 부모는 `{폴더}\..`로 적힙니다.
 - {원인}의 예: 입력 사본이 기록과 다르면 `Input digest mismatch: expected {a}, found {b}`(「입력 해시 불일치 · 기대 {a} · 읽음 {b}」), 입력 사본을 읽지 못하면 `Input {해시}: {상세}`(「입력 {해시} · {상세}」), 실행 폴더에 위 폴더가 없으면 `Run folder has no parent`(「실행 폴더의 상위 폴더 없음」), 기록의 줄이 틀렸으면 `{기록}:{줄}: …`입니다.
+
+### hbs convert
+
+CSV 테스트 파일을 새 `.hbt` 파일로 바꿉니다. 아무것도 실행하지 않습니다.
+
+```text
+hbs.exe convert <test.csv> <new.hbt> [--draft]
+```
+
+- `--draft` 없이는 엄격한 변환입니다: 한 줄이라도 바꾸지 못하면 파일을 만들지 않고, 줄마다 `<CSV 파일>:<줄> · 변환할 수 없음(<이유>: <세부>) · <원문>`과 마지막 줄 `hbs: <CSV 파일>: 변환하지 않았다(위에 적은 <n>개). 아무것도 쓰지 않았다`를 표준 오류에 씁니다(`--lang ko`일 때. 기본인 영어로는 `Cannot convert`, `hbs: <CSV 파일>: not converted (<n> listed above). Nothing written`).
+- `--draft`는 초안을 만들고 표준 출력에 한 줄을 씁니다: `Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · Unresolved 1, …`(`--lang ko`: `초안(변환 안 된 줄 <m>) · <새 파일> · 바뀐 행 <n> · 풀리지 않음 1, …`)([CSV 초안으로 가져오기](#csv-초안으로-가져오기)).
+- 팩 대응표는 새 파일의 자리가 든 프로젝트에서 읽습니다(`hbs check`가 그 자리의 테스트 파일에 읽는 것과 같은 제품·사용자·프로젝트 팩). CSV 파일은 프로젝트 밖에 있어도 됩니다.
+- 새 파일이 이미 있으면 쓰지 않습니다: `hbs: <새 파일>: the file already exists. Not written`(`--lang ko`: `hbs: <새 파일>: 파일이 이미 있다. 쓰지 않았다`).
+- 종료 코드: 0은 만들었고 모든 행이 바뀌었음, 1은 변환 안 된 줄이 든 초안을 만들었음(그 파일은 아직 돌지 않습니다), 2는 아무것도 만들지 않았음(거부, 읽기 실패, 있는 파일, 쓰기 실패)입니다. 사용법 오류도 2입니다.
 
 ### hbs permit list
 
@@ -5635,6 +5730,7 @@ English 열은 영어 화면에서 쓰는 이름입니다. 이 판에서는 거�
 | 「쓸 수 없음(레지스트리 준비 중)」 | 팩 목록을 아직 읽는 중입니다. 잠시 뒤 다시 하세요 |
 | 「문서 또는 레지스트리가 바뀜」 | 바꾸는 사이 문서나 팩이 바뀌어 쓰지 않았습니다. 다시 하세요 |
 | 「{n} 바이트에서 올바르지 않은 UTF-8」 | 원본 CSV가 UTF-8이 아닙니다. UTF-8로 저장한 뒤 다시 가져오세요 |
+| 초안 `.hbt`가 돌지 않고 줄마다 `unconverted-line` | 변환 안 된 줄이 남아 있습니다([CSV 초안으로 가져오기](#csv-초안으로-가져오기)). 팩 대응표를 채운 뒤 다시 변환하거나 그 줄을 `.hbt`로 고쳐 쓰세요. `unconverted hold` 줄은 테스트가 보유를 놓게 고친 뒤 직접 지우세요 |
 
 벤치가 연결된 동안에는 경로 창 앞에 확인 창 「시스템 경로 창」이 뜹니다. 가져오기에서는 두 번 뜹니다([안전 상태로 단추](#안전-상태로-단추)).
 
@@ -7185,7 +7281,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 - **CSV 파일:** `.csv` 파일은 보기만 합니다. 고치거나, 저장하거나, 실행하거나, 중단점을 걸 수 없습니다. 「테스트 파일 가져오기」로 `.hbt`를 만들어 쓰세요.
 - **명령의 대응:** CSV 형식의 명령 이름은 팩의 대응표로만 풀립니다. std 팩은 대기(`Wait`, `WaitTime`)만 대응하므로, 장비 동작과 기대 행은 장비 팩이 대응표를 실을 때까지 읽을 때 `풀리지 않음`, `.hbt`에서 바꿀 때 `대응 없음`입니다.
 - **옮길 수 없는 구조:** setup, teardown, 그룹, 반복, `always`, `never`, import, 태그, 사람이 답하는 줄(`ask`, `operator`) 같은 `.hbt`의 구조는 CSV 형식으로 옮기지 못하고 줄마다 거부됩니다. 제목이 양의 정수가 아닌 test와 step도 거부됩니다.
-- **부분 변환 없음:** 한 줄이라도 옮기지 못하면 그 방향의 결과 전체를 보이지도 쓰지도 않습니다.
+- **부분 변환 없음:** 한 줄이라도 옮기지 못하면 그 방향의 결과 전체를 보이지도 쓰지도 않습니다. CSV에서 `.hbt`로는 초안이 있습니다([CSV 초안으로 가져오기](#csv-초안으로-가져오기)). 앱의 초안 갈래와 「이 줄 다시 변환」은 아직 없고, 지금은 명령줄 `hbs convert --draft`로 만듭니다.
 - **실행 기록 내보내기:** JUnit XML, CSV, 줄 단위 CSV는 결과 패널, 팔레트, 명령줄 어디서나 됩니다. 명령줄 `hbs export`는 표준 출력에만 쓰고, 출력 파일을 고르는 선택지가 없습니다([실행 기록 내보내기](#실행-기록-내보내기)).
 - **팩 그룹 파일의 줄:** 팩 그룹 명령 파일은 실행에 사본이 없습니다. 그래서 줄 단위 CSV에서 그 줄은 글과 경계가 빈 칸이고, JUnit XML과 CSV에서 그 줄이 근거이면 `expected`가 빈 글입니다. 판 2의 행에는 근거 줄이 어느 파일의 것인지 적는 열이 없어, `evidence_line`은 그 행의 `file`이 아닌 파일의 줄 번호일 수 있습니다. 판정 줄의 경계 자체를 기록에 적는 일(`$dut.` 값과 허용 오차의 끝까지 싣는 일)도 아직 없습니다.
 - **프로필 여럿:** 명령줄의 `--dut` 여러 번은 시뮬레이션 실행과 `hbs check`에만 있습니다. `hbs plan`과 벤치 실행은 프로필 하나입니다([여러 보드를 돌리는 지금의 길](#여러-보드를-돌리는-지금의-길)).

@@ -1,11 +1,40 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use hbs_catalog::{CsvCommand, CsvKind, CsvRole, Registry, TypeLookup};
+use hbs_catalog::{
+    CommandLookup, CsvCommand, CsvKind, CsvRole, EXPECTED_MAX, EXPECTED_MIN, Registry, TypeLookup,
+};
 use hbs_schema::{Name, Spanned, TypeId};
 use hbs_script::{Argument, CompareOp, ConditionTest, Node, NodeKind, Operand, ValueExpr};
 use hbs_text::TextDocument;
 
-use super::{CsvRow, CsvTable, Problem, Reason, Refusal, cells, values};
+use super::{CsvRow, CsvTable, Problem, Reason, Refusal, cells, state::Effect, values};
+
+/// The value an expectation of a CSV row gives: one `expected`, or the two ends of a range
+/// (version 2 `expected_min`, `expected_max`).
+#[derive(Clone, Copy)]
+enum Expected<'n> {
+    Value(&'n Spanned<ValueExpr>),
+    Range(&'n Spanned<ValueExpr>, &'n Spanned<ValueExpr>),
+}
+
+/// Whether the line's arguments give every constant of the map (version 2 `const`) with its
+/// value. A map without constants fits every line, as a version 1 map does.
+fn constants_fit(reg: &Registry, map: &CsvCommand, args: &[Argument]) -> bool {
+    if map.constants().next().is_none() {
+        return true;
+    }
+    let Ok(decl) = values::member(reg, map) else {
+        return false;
+    };
+    map.constants().all(|(name, value)| {
+        let Some(ty) = values::expected_type(&decl, name) else {
+            return false;
+        };
+        args.iter()
+            .find(|a| a.name.value == *name)
+            .is_some_and(|a| values::same_value(&a.value, value, ty, reg))
+    })
+}
 
 struct Writer<'a> {
     doc: &'a TextDocument,
@@ -77,6 +106,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<CsvTable, Ve
                 }
             }
             NodeKind::Uses(_) => w.refuse(n, Reason::Structure, cause::uses_needs()),
+            NodeKind::Unconverted(_) => w.refuse(n, Reason::Structure, cause::unconverted()),
             NodeKind::Test(t) => {
                 let tc = match ascending(&t.value, &mut previous) {
                     Some(tc) => tc,
@@ -91,6 +121,11 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<CsvTable, Ve
                 let mut last = None;
                 for step in &n.children {
                     w.structural_comment(step);
+                    if let NodeKind::Unconverted(_) = step.kind {
+                        // A draft's `hold` line (ADR 0056): it is its own cause.
+                        w.refuse(step, Reason::Structure, cause::unconverted());
+                        continue;
+                    }
                     let NodeKind::Step(Some(title)) = &step.kind else {
                         w.refuse(step, Reason::Structure, cause::outside_step());
                         continue;
@@ -292,11 +327,11 @@ impl Writer<'_> {
         match (&n.kind, window) {
             (NodeKind::Wait(v), None) => {
                 let ms = values::duration(v, self.reg)?;
-                let map = values::reverse_map(self.reg, CsvKind::Wait, None, "", "wait")?;
-                let params = if ms == 0 {
-                    String::new()
-                } else {
-                    format!("{}={ms}", map.params[0].0)
+                let map =
+                    values::reverse_map(self.reg, &CsvKind::Wait, None, "", "wait", |_| true)?;
+                let params = match map.keys().next() {
+                    Some(key) if ms != 0 => format!("{}={ms}", key.key),
+                    _ => String::new(),
                 };
                 Ok((map.names[0].clone(), params))
             }
@@ -319,10 +354,17 @@ impl Writer<'_> {
                     .doc
                     .text(self.doc.lines()[line - 1].content)
                     .unwrap_or("");
-                self.holdings
-                    .action(self.reg, map, &a.role.value, line, original)?;
+                let device = map
+                    .device
+                    .as_ref()
+                    .ok_or_else(|| (Reason::Unresolved, map.member.as_str().into()))?;
+                let effect = Effect::of(self.reg, device, &map.member, &a.role.value)?;
+                self.holdings.apply(effect, line, original);
                 Ok(row)
             }
+            // Version 2 (ADR 0056): a call of a group or a code command that takes no role, when
+            // a pack maps a command of its name. A call no map names has no CSV form, as before.
+            (NodeKind::Call(call), None) if self.mapped_call(call) => self.call_row(call),
             (NodeKind::Expect(j), Some((delay, ms))) if j.hold.is_none() => {
                 let Operand::Reading {
                     role,
@@ -351,31 +393,40 @@ impl Writer<'_> {
                 };
                 // A reading the packs map to no CSV command has no mapping, whatever its test:
                 // the missing map is the cause (FR-VER-8).
-                values::reverse_map(
+                let map = values::reverse_map(
                     self.reg,
-                    kind,
+                    &kind,
                     Some(id),
                     role.value.as_str(),
                     reading.value.as_str(),
+                    |m| constants_fit(self.reg, m, args),
                 )?;
+                // A map with the ends of a range (version 2) takes a range; one with `expected`
+                // takes one value, a quantity as the range of that one value.
+                let ranged = map.key_for(EXPECTED_MIN).is_some();
                 let expected = match &j.condition.test {
                     ConditionTest::Occurs => None,
+                    ConditionTest::InRange { low, high } if ranged => {
+                        Some(Expected::Range(low, high))
+                    }
                     ConditionTest::InRange { low, high }
                         if matches!(low.value, ValueExpr::Quantity { .. })
                             && self.doc.text(low.range) == self.doc.text(high.range) =>
                     {
-                        Some(low)
+                        Some(Expected::Value(low))
                     }
                     ConditionTest::Compare { op, value }
                         if op.value == CompareOp::Eq
                             && !matches!(value.value, ValueExpr::Quantity { .. }) =>
                     {
-                        Some(value)
+                        Some(Expected::Value(value))
                     }
                     _ => return Err((Reason::Structure, cause::expect_test())),
                 };
                 self.member_row(kind, &role.value, &reading.value, args, None, expected)
             }
+            // A draft's `unconverted` line (ADR 0056) is its own cause: its row did not convert.
+            (NodeKind::Unconverted(_), _) => Err((Reason::Structure, cause::unconverted())),
             // Package FX-ASK1 (ADR 0038 decision 4): a person's answer has no CSV form.
             (NodeKind::Ask(_) | NodeKind::Operator(_), _) => {
                 Err((Reason::Structure, cause::person()))
@@ -390,7 +441,7 @@ impl Writer<'_> {
         member: &Name,
         args: &[Argument],
         primary: Option<&Spanned<ValueExpr>>,
-        expected: Option<&Spanned<ValueExpr>>,
+        expected: Option<Expected<'_>>,
     ) -> Result<(String, String), Problem> {
         let (id, _) = self
             .roles
@@ -399,40 +450,99 @@ impl Writer<'_> {
         // The line resolves before its CSV form is looked for (`hbs_plan.md` 1680, J47; BB3
         // FN-F1): a member or an argument the type does not declare is unresolved whatever the
         // packs map, and only a line that resolves can have no mapping.
-        values::declared(self.reg, kind, id, role.as_str(), member, args)?;
-        let map = values::reverse_map(self.reg, kind, Some(id), role.as_str(), member.as_str())?;
+        values::declared(self.reg, &kind, id, role.as_str(), member, args)?;
+        let map = values::reverse_map(
+            self.reg,
+            &kind,
+            Some(id),
+            role.as_str(),
+            member.as_str(),
+            |m| constants_fit(self.reg, m, args),
+        )?;
         let decl = values::member(self.reg, map)?;
+        let label = values::mapped(role.as_str(), member.as_str());
+        let row = self.params_of(map, &decl, Some(role), &label, args, primary, expected)?;
+        self.used.insert(role.clone());
+        Ok((map.names[0].clone(), row))
+    }
+
+    /// Whether a CSV command of the packs' maps calls a command of the name `call` names.
+    fn mapped_call(&self, call: &hbs_script::Call) -> bool {
+        self.reg
+            .csv_commands()
+            .entries()
+            .iter()
+            .any(|m| matches!(&m.kind, CsvKind::Call(id) if id.name == call.name.value))
+    }
+
+    /// `call NAME …` (version 2, ADR 0056): the call resolves to one group or code command of
+    /// the registry before its map is looked for, as a member line does.
+    fn call_row(&mut self, call: &hbs_script::Call) -> Result<(String, String), Problem> {
+        let name = call.name.value.as_str();
+        let def = match self.reg.command(&call.name.value) {
+            CommandLookup::Found(def) => def,
+            CommandLookup::Missing => return Err((Reason::Unresolved, name.into())),
+            CommandLookup::Ambiguous(_) => return Err((Reason::Conflict, name.into())),
+        };
+        let kind = CsvKind::Call(def.id.clone());
+        let map = values::reverse_map(self.reg, &kind, None, "", name, |m| {
+            constants_fit(self.reg, m, &call.args)
+        })?;
+        let decl = values::member(self.reg, map)?;
+        let row = self.params_of(
+            map,
+            &decl,
+            None,
+            name,
+            &call.args,
+            call.primary.as_ref(),
+            None,
+        )?;
+        Ok((map.names[0].clone(), row))
+    }
+
+    /// The `Params` cell of a line of `map`: the role key, then each argument by its CSV key
+    /// (its word or its number in the key's unit, version 2), then the expectation's value.
+    /// A constant (version 2) has no key: the line gives it, and no cell says it. An argument
+    /// or a value the map cannot say has no mapping, with the detail `label · name`.
+    #[allow(clippy::too_many_arguments)] // one call per kind of row; each value is that row's
+    fn params_of(
+        &self,
+        map: &CsvCommand,
+        decl: &values::Member<'_>,
+        role: Option<&Name>,
+        label: &str,
+        args: &[Argument],
+        primary: Option<&Spanned<ValueExpr>>,
+        expected: Option<Expected<'_>>,
+    ) -> Result<String, Problem> {
         let mut kv = Vec::new();
         let mut names = BTreeSet::new();
-        if let CsvRole::Parameter(n) = &map.role {
+        if let (CsvRole::Parameter(n), Some(role)) = (&map.role, role) {
             kv.push(format!("{}={}", n.as_str(), role.as_str()))
         }
         // An argument the map gives no CSV key for has no CSV form: the line resolves.
-        let unmapped = |name: &str| -> Problem {
-            (
-                Reason::Unmapped,
-                format!(
-                    "{} · {name}",
-                    values::mapped(role.as_str(), member.as_str())
-                )
-                .into(),
-            )
-        };
+        let unmapped =
+            |name: &str| -> Problem { (Reason::Unmapped, format!("{label} · {name}").into()) };
+        let constant = |name: &Name| map.constants().any(|(c, _)| c == name);
         let mut add = |name: &Name, val: &Spanned<ValueExpr>| -> Result<(), Problem> {
-            let (key, _) = map
-                .params
-                .iter()
-                .find(|(_, n)| n == name)
-                .ok_or_else(|| unmapped(name.as_str()))?;
+            let key = match map.key_for(name.as_str()) {
+                Some(key) => Some(key),
+                // `constants_fit` chose this map for the constant's value.
+                None if constant(name) => None,
+                None => return Err(unmapped(name.as_str())),
+            };
             if !names.insert(name.clone()) {
                 return Err((Reason::Params, name.as_str().into()));
             }
-            let ty = values::expected_type(&decl, name)
+            let Some(key) = key else {
+                return Ok(());
+            };
+            let ty = values::expected_type(decl, name)
                 .ok_or_else(|| (Reason::Declaration, name.as_str().into()))?;
-            kv.push(format!(
-                "{key}={}",
-                cells::parameter(&values::to_cell(self.doc, val, ty, self.reg)?)
-            ));
+            let cell = values::key_cell(self.doc, val, key, ty, self.reg)?
+                .ok_or_else(|| unmapped(name.as_str()))?;
+            kv.push(format!("{}={}", key.key, cells::parameter(&cell)));
             Ok(())
         };
         if let Some(p) = primary {
@@ -446,9 +556,18 @@ impl Writer<'_> {
         for a in args {
             add(&a.name.value, &a.value)?
         }
-        if let Some(v) = expected {
-            let n = expected_name(map).ok_or_else(|| unmapped("expected"))?;
-            add(n, v)?
+        match expected {
+            None => {}
+            Some(Expected::Value(v)) => {
+                let n = key_name(map, "expected").ok_or_else(|| unmapped("expected"))?;
+                add(n, v)?
+            }
+            Some(Expected::Range(low, high)) => {
+                let n = key_name(map, EXPECTED_MIN).ok_or_else(|| unmapped(EXPECTED_MIN))?;
+                add(n, low)?;
+                let n = key_name(map, EXPECTED_MAX).ok_or_else(|| unmapped(EXPECTED_MAX))?;
+                add(n, high)?
+            }
         }
         if let Some(missing) = decl
             .params
@@ -458,15 +577,13 @@ impl Writer<'_> {
             return Err((Reason::Params, missing.name.as_str().into()));
         }
         values::omissions(map, |name| names.contains(name))?;
-        self.used.insert(role.clone());
-        Ok((map.names[0].clone(), kv.join(";")))
+        Ok(kv.join(";"))
     }
 }
-fn expected_name(map: &CsvCommand) -> Option<&Name> {
-    map.params
-        .iter()
-        .map(|(_, n)| n)
-        .find(|n| n.as_str() == "expected")
+
+/// The `.hbt` name of the map's key for `name` (`expected`, `expected_min`, `expected_max`).
+fn key_name<'m>(map: &'m CsvCommand, name: &str) -> Option<&'m Name> {
+    map.key_for(name).map(|key| key.name)
 }
 
 /// The roles a line and the lines under it read or act on.
@@ -556,6 +673,12 @@ mod cause {
         human_text!(
             "this kind of line has no CSV form",
             "이 종류의 줄에는 CSV 꼴이 없음"
+        )
+    }
+    pub(super) fn unconverted() -> LocalizedText {
+        human_text!(
+            "an unconverted line of a CSV draft has no CSV form: convert it again or write it in .hbt",
+            "CSV 초안의 변환 안 된 줄(unconverted)에는 CSV 꼴이 없음: 다시 변환하거나 .hbt로 고쳐 씀"
         )
     }
     pub(super) fn person() -> LocalizedText {

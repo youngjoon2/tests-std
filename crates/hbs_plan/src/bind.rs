@@ -649,6 +649,9 @@ impl<'a> Binder<'a> {
             NodeKind::Operator(text) => self.person(ctx, node, Keyword::Operator, text, |text| {
                 PlanNodeKind::Operator { text }
             }),
+            // A CSV draft's `unconverted` line has no node: its `unconverted-line` is made once
+            // for the whole test file, a test the run does not apply included (`build`).
+            NodeKind::Unconverted(_) => None,
             // `always`, `never` and a held `expect` outside a window carry the script's
             // finding; broken lines carry theirs; head and file lines are not items.
             _ => None,

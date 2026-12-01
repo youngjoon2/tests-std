@@ -39,7 +39,7 @@ test 전원을 넣으면 부팅한다
 - 줄 머리의 탭은 파일당 진단 하나와 일괄 수정으로 처리한다.
 - 토큰은 ASCII 공백으로만 나눈다. 토큰 사이의 탭, 줄바꿈 없는 공백(U+00A0), 전각 공백(U+3000), 둥근 따옴표는 진단과 수정이 붙는다. 따옴표 안과 제목 안은 예외다.
 - 줄의 첫 토큰은 키워드이거나 `역할.명령`이다. 사용자가 지은 이름이 줄 머리에 오지 않는다. 그래서 키워드 오타는 카탈로그 없이도 오타로 잡힌다. 예외는 명령 줄 아래의 인자 줄(`이름=값`)뿐이다.
-- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step within expect always never wait let call start stop attach repeat for in ask operator`. 끝의 둘은 사람의 줄의 머리 키워드다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
+- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step within expect always never wait let call start stop attach repeat for in ask operator`. 끝의 둘은 사람의 줄의 머리 키워드다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). 이 31개는 사람이 쓰는 키워드다. 그 밖에 CSV 초안 가져오기가 쓰는 줄 머리 `unconverted`가 하나 더 있다([ADR 0056](../adr/0056-csv-draft-import.md), 6.6절). 사람이 쓰는 목록, 완성, 도움말에는 나오지 않는다. 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
 - 이름은 `[A-Za-z_][A-Za-z0-9_]*`이고 대소문자를 가린다(`KL30` 가능). 역할, 그룹, 인자, 핸들, 태그, 기능 표지, DUT 프로필, 레일, 변수의 이름이 모두 이 규칙을 따른다. 팩의 것은 점으로 한정한다(`acme.adc_read`).
 - `test`, `step`, `about` 뒤는 줄 끝까지 그대로 제목이나 설명이다. 어느 언어로 써도 된다. 이 줄에서는 `#`도 글자다. `about`은 여러 줄로 반복해 쓸 수 있다.
 - 그 밖의 줄에서 `#`은 줄 머리 또는 공백 뒤에서 주석을 시작한다(따옴표 밖).
@@ -99,6 +99,7 @@ item    = action | window
         | "expect" cond | "let" NAME "=" source
         | "stop" NAME | "attach" NAME
         | "ask" value | "operator" value                      # 사람의 줄: 값은 글(6.6절). 창 안에는 쓰지 않는다
+        | "unconverted" REASON 'row'                          # 변환 안 된 CSV 행(ADR 0056). 창 안과 그룹 안에는 쓰지 않는다
         | "repeat" COUNT body
         | "for" "each" NAME [ "in" values ] { "in" values } body
 action  = ROLE "." VERB args | "call" QNAME args | "start" ROLE "." NAME args "as" NAME
@@ -111,6 +112,7 @@ cond    = source [ OP value | "in" range | "contains" text | "matches" text ]
 source  = ROLE "." READING [ "." FIELD ] { NAME "=" value } | "call" QNAME args | "$" NAME [ "." FIELD ]
 OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 values  = value { "," value }
+REASON  = "unresolved" | "param" | "conflict" | "structure" | "timing" | "declaration" | "slot" | "hold"
 ```
 
 - **명령.** `=` 양옆의 공백은 받아들인다. 이름 없는 맨 앞 값은 하나까지이고 스키마가 주 인자를 선언한 곳에서만 된다. 이름 붙인 꼴은 언제나 되고 도구는 그 꼴로 쓴다. 벤더 동작은 `역할.벤더.동작`이다. 역할에 묶이지 않는 것(그룹, 코드 명령, DUT 절차)은 전부 `call`로 부른다.
@@ -180,6 +182,7 @@ values  = value { "," value }
 | `repeat N`, `for each` | 본문, step, 그룹 | 본문을 반복한다 | 안쪽 줄의 규칙대로 |
 | `ask "질문"` | 본문, step, 준비, 정리, 그룹. 창 안과 `watch`가 무장된 동안은 아니다 | 판정하는 줄이다. 사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다 | 물을 사람이 없으면 판정 불가(운영자 없음), 기다림의 한계가 지나면 판정 불가(운영자 응답 시간 넘김) |
 | `operator "지시"` | `ask`와 같다 | 판정하는 줄이 아니다. 사람에게 지시를 보이고, 사람이 확인할 때까지 기다린 뒤 다음 줄로 간다 | 물을 사람이 없거나 한계가 지나면 그 테스트를 거기서 끊는다. 테스트는 판정 불가이고 이유는 `ask`와 같다. 남은 판정 줄은 미평가(그 이유)이고 정리는 돈다 |
+| `unconverted REASON '행'` | 본문, step, 준비, 정리, 반복의 본문. 창 안과 그룹 안(깊이와 상관없이)은 아니다 | 변환 안 된 CSV 행을 원문 그대로 지닌다(CSV 초안, [ADR 0056](../adr/0056-csv-draft-import.md)). `hold`의 원문은 테스트가 닿지 않는 해제 명령이다. 아무것도 실행하지 않는다 | 정적 검사가 줄마다 `unconverted-line`(풀리지 않음)으로 계획을 거부한다. 실행이 건너뛰거나 고르지 않은 테스트의 줄도 그렇다. 다시 변환하거나 `.hbt`로 고쳐 쓴다 |
 
 문맥이 결과의 종류를 정한다. 본문에서는 실패다. `setup` 안에서는 무엇이든 오류(준비 실패)다. `teardown` 안에서는 "정리 실패"라는 별도 결과이고, 계속 진행하며, 판정을 고쳐 쓰지 않는다. 빈 `within`과 빈 `step`, `always … for`, 창 밖에서 사건을 기대하는 줄은 오류다.
 

@@ -1900,4 +1900,33 @@ Registry::from_static_declarations는 장비 타입·단위·고정 주판·명�
 
 선택한 팩이 선언한 CSV 명령 대응표를 순수 데이터로 제공한다. 별칭, 종류, 역할과 인자는 [CSV 형식 계약](scenario-csv.md)에 따른다.
 
-CsvCommand는 원문 선언의 바이트 range, names, kind, device, member, role, params와 생략이 선언된 CSV 키 집합 omit를 가진다. CsvKind는 Wait, Action, Event, LevelEnd이다. CsvRole은 None, Fixed(Name), Parameter(Name)이다. ManifestPart.csv_map은 Option<CsvMapFile>이고 CsvMapFile은 원문 text와 해석 결과 declarations를 가진다. CsvMap은 Result<Vec<CsvCommand>, Box<Diagnostic>>이다. decode_csv_map은 TOML Tree를 읽고 csv_diagnostic은 원문 범위와 두 언어의 오류를 묶는다. Registry::csv_commands가 주는 CsvCommands에서 entries와 errors를 읽고 named로 대소문자를 구분하지 않는 별칭을 찾는다. CsvLookup::Unresolved와 Conflict는 각각 제공자 없음과 복수 대응이다.
+CsvCommand는 원문 선언의 바이트 range, names, kind, device, member, role, params(키와 그 대상의 목록, 판 2부터 대상이 `CsvTarget`)와 생략이 선언된 CSV 키 집합 omit를 가진다. CsvKind는 Wait, Action, Event, LevelEnd이고 판 2에서 Call(CommandId)이 더해졌다(아래 「대응표 판 2」). CsvRole은 None, Fixed(Name), Parameter(Name)이다. ManifestPart.csv_map은 Option<CsvMapFile>이고 CsvMapFile은 원문 text와 해석 결과 declarations를 가진다. CsvMap은 Result<Vec<CsvCommand>, Box<Diagnostic>>이다. decode_csv_map은 TOML Tree를 읽고 csv_diagnostic은 원문 범위와 두 언어의 오류를 묶는다. Registry::csv_commands가 주는 CsvCommands에서 entries와 errors를 읽고 named로 대소문자를 구분하지 않는 별칭을 찾는다. CsvLookup::Unresolved와 Conflict는 각각 제공자 없음과 복수 대응이다.
+
+### 대응표 판 2 (꾸러미 CSVD, ADR 0056)
+
+`decode_csv_map`은 `version = 1`과 `version = 2`를 읽는다. 판 1은 꾸러미 CSVD 앞과 같이 읽고, 판 2는 `[[command]]`의 키 `const`, `words`, `unit`과 `kind = "call"`을 더 받는다. 규칙과 거부의 원인 낱말은 [CSV 형식 계약](scenario-csv.md)의 「대응표 판 2」다. 표면의 바뀜:
+
+```rust
+pub enum CsvKind { Wait, Action, Event, LevelEnd, Call(CommandId) }        // Clone, Debug, PartialEq, Eq (Copy가 아니다)
+pub struct CsvCommand { /* range, names, kind, device, member, role, omit 그대로 */ pub params: Vec<(String, CsvTarget)> }
+pub struct CsvTarget { pub name: Name, pub source: CsvSource }
+pub enum CsvSource { Cell { unit: Option<String>, words: Vec<(String, Name)> }, Constant(String) }
+impl CsvTarget { pub fn cell(name: Name) -> CsvTarget; pub fn as_str(&self) -> &str; }
+pub struct CsvKey<'a> { pub key: &'a str, pub name: &'a Name, pub unit: Option<&'a str>, pub words: &'a [(String, Name)] }   // + Copy
+impl CsvCommand {
+    pub fn keys(&self) -> impl Iterator<Item = CsvKey<'_>>;
+    pub fn key(&self, key: &str) -> Option<CsvKey<'_>>;
+    pub fn key_for(&self, name: &str) -> Option<CsvKey<'_>>;
+    pub fn constants(&self) -> impl Iterator<Item = (&Name, &str)>;
+}
+pub const EXPECTED_MIN: &str = "expected_min";
+pub const EXPECTED_MAX: &str = "expected_max";
+```
+
+- `CsvCommand`의 필드 집합(range, names, kind, device, member, role, omit, params)과 `CsvMapFile`(declarations, text), `CsvMap`의 꼴, `params`가 키와 대상의 짝의 목록이라는 꼴은 그대로다. 짝의 둘째가 `Name`에서 `CsvTarget`이 되었다: `params`의 CSV 키마다 `(키, CsvTarget { name, source: Cell { unit, words } })`가 쓴 차례로 오고, 그 뒤에 `const`의 인자마다 `(인자 이름, CsvTarget { name, source: Constant(값) })`가 쓴 차례로 온다. 판 1의 키는 모두 `CsvTarget::cell(name)`(단위도 낱말도 없음)이다.
+- `CsvKey`는 빌린 보기이고 `keys`, `key`, `key_for`가 준다(상수는 들지 않는다). `constants`는 상수의 이름과 `.hbt` 철자의 값이다.
+- `CsvKind::Call(id)`의 `id`는 `member`의 `이름@major`이고, `member`는 그 이름의 마지막 이름이다. `device`는 `None`, `role`은 `CsvRole::None`이다.
+- 기대의 `expected_min`과 `expected_max`는 두 판 모두에서 범위의 두 끝이다(판 1의 표가 그 이름을 썼다면 꾸러미 CSVD 앞에도 변환되지 않았다).
+- `CsvCommands::from_maps`의 제공자 확인(`device`를 그 팩이 주는가)은 그대로다. `call`의 명령은 어느 팩의 것이든 되고, 레지스트리에서 찾는 것은 변환의 일이다(`hbs_plan`).
+- **손 값.** `fixtures::TEXT_CSV_DRAFT_MAP`(`fixtures/s7/csv/draft/bench-map.toml`), `tree_csv_draft_map()`(그 트리, `TreeBuilder`), `csv_draft_commands()`(그 트리를 읽으면 나와야 하는 명령, 손으로 쓴 값. 각 명령의 range는 그 `[[command]]` 머리다), `bench_v1()`(타입 `example.bench@1`: 상태 쌍 `on`·`off`와 안전 동작 `off`, `set`, `ramp`, `pulse`, `idle`, `reset`, 그룹 `extra`의 `boost`, 사건 `edge`), `bench_cycle()`(역할 없는 그룹 `example.cycle@1`), `registry_csv_draft()`, `registry_csv_draft_with(extra)`(대응표 뒤에 `extra`를 더한 것). 레지스트리는 `Registry::assemble_with`와 fixture 전용 `with_csv`, `CsvCommands::from_entries`로 짓는다(해석기를 부르지 않는다).
+- **시험.** `tests/csv_map`: 판 2 손 대응표의 해석이 손 명령과 같음(`call`의 id, 상수, 키의 단위와 낱말), 판 1이 판 2의 키를 받지 않음, 판 2의 규칙마다의 거부(`call / member`, `call / role`, `unit / params`, `words`, `words / params`, `const / params`, `expected / range`), 판 3의 거부.

@@ -47,8 +47,8 @@ pub use checks::{
 };
 pub use completion::{CaseProfile, CaseRegistry, CompletionCase, completion_cases};
 pub use csv::{
-    TEXT_CSV_ACTION_EVENT_CSV, TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry, csv_map,
-    csv_wait_map,
+    TEXT_CSV_ACTION_EVENT_CSV, TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry, csv_key,
+    csv_map, csv_wait_map,
 };
 pub use forms::plan_every_form;
 pub use scenarios::{

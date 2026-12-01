@@ -463,6 +463,10 @@ ACP(에이전트 통신) 메시지 한 개짜리 JSON과 재생 상대 각본(`h
 | `refusal.csv`, `refusal.hbt` | CSV, `.hbt` | 줄마다 거부되는 변환 | `hbs_plan`의 `tests/scenario_csv`, `hbstudio`의 `tests/test_formats`, `tests/fx_ui1b/views.rs` |
 | `quoted.csv` | CSV | 주석 줄과 따옴표 칸 | `hbs_plan`의 `src/scenario_csv/cells.rs` 단위 시험 |
 | `std.digests` | `hbs-conformance-digests 1` | 제품 std(지금 0.7.1)의 파일 여덟과 팩 다이제스트(`hbs_files::PRODUCT_PACK_TABLE`의 값과 같다) | `hbs_files`의 `src/product.rs`, `tests/product_check`, `hbs_catalog`의 `src/fixtures/std_pack.rs`, `tests/protects`, `hbs_view_source`의 `tests/part2/completion.rs` |
+| `draft/bench-map.toml` | 대응표 `version = 2` | CSV 초안(꾸러미 CSVD, ADR 0056)의 판 2 대응표: 대기, 타입 `example.bench@1`의 동작(`On`, `Off`, 낱말의 `Mode`, 단위의 `Ramp`, 상수만 다른 `PulseShort`·`PulseLong`, 그룹이 필요한 `Boost`, 선언이 맞지 않는 `Broken`, 별칭이 겹치는 `Twice` 둘), 범위의 기대 `Edge`, 그룹 `example.cycle@1`의 `call` `Cycle` | `hbs_catalog`의 `src/fixtures/csv_draft.rs`(트리와 손 명령)와 `tests/csv_map` |
+| `draft/strict.csv`, `.hbt` 등 이유마다의 짝 아홉(`strict`, `unresolved`, `param`, `conflict`, `structure`, `timing`, `declaration`, `slot`, `hold`) | CSV, `.hbt`(초안) | `strict`는 엄격한 변환이 되는 파일(초안이 그 결과와 같다), 나머지는 그 이유의 `unconverted` 줄이 서는 파일과 그 초안 | `hbs_plan`의 `tests/csv_draft` |
+| `draft/v2-words.csv`, `.hbt`와 `v2-unit`, `v2-const`, `v2-range`, `v2-call` | CSV, `.hbt` | 판 2의 규칙마다 두 방향이 같은 짝 | `hbs_plan`의 `tests/csv_draft` |
+**CSV 초안의 손 기준(꾸러미 CSVD, ADR 0056).** `draft/`의 파일은 모두 손으로 썼고 UTF-8, LF, BOM 없음, 끝 줄바꿈 하나다. 초안의 기대 `.hbt`는 변환기가 낸 것을 옮기지 않았다(규칙 2): 설계 6.6절과 [scenario-csv.md](../docs/interfaces/scenario-csv.md) 「초안 가져오기」의 규칙으로 썼다. 레지스트리는 타입 파일 없이 손 모델(`hbs_catalog::fixtures::bench_v1`, `bench_cycle`)과 대응표의 손 명령(`csv_draft_commands`)으로 짓는다. 그 명령이 `bench-map.toml`을 읽은 결과와 같은지는 `hbs_catalog`의 `tests/csv_map`이 본다. CSV 행의 작은따옴표가 자리의 원문에서 두 번 쓰이는 것은 `unresolved` 짝의 설명(`모름 it's`)이 보인다. 이름은 가짜 팩 `example`이다(규칙 6).
 
 **제품 개정 0.7.1의 재발행(꾸러미 LIC, ADR 0048).** 제품 std의 `pack.toml`이 `license = "MIT OR Apache-2.0"`과 `version = "0.7.1"`을 적어(`docs/interfaces/hbs_catalog.md` 17.7절) 그 파일과 팩의 다이제스트가 바뀌었다. 지금 제품 std를 인용하는 손 기준 넷을 제자리에서 다시 냈다.
 

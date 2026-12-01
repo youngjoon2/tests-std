@@ -518,7 +518,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|---|
 | `NotUnicode { argument }` | `hbs: 유니코드가 아닌 인자: <인자>` | `hbs: argument is not Unicode: {}` |
 | `Unknown { argument }` | `hbs: 알 수 없는 인자: <인자>` | `hbs: unknown argument: {}` |
-| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다`(지금의 글, FX-CLI3. 그 앞의 글은 20.9절과 FX-CLI 절에 있다. FX-GEN2가 이 행을 지금 동작에 맞췄다) | `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe` |
+| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help이다`(지금의 글, 꾸러미 CSVD가 `convert`를 더했다. FX-CLI3의 글에는 없었다. 그 앞의 글은 20.9절과 FX-CLI 절에 있다. FX-GEN2가 이 행을 지금 동작에 맞췄다) | `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe` |
 | `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` | `hbs: missing argument: test file` |
 | `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) | `hbs: missing argument: {option}` |
 | `Repeated { option: "<test.hbt>" }` (`hbs plan`의 둘째 테스트 파일, 20.3절) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` | `hbs: two test files supplied. plan accepts one test file` |
@@ -2278,6 +2278,44 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
 - **판과 판정.** 기록 판은 4 그대로다. 판정, 종료 코드, `run.finished`, 내보내기(`hbs export`의 JUnit, CSV, 줄 단위 CSV)의 바이트는 그 멤버와 상관없다. 결과 줄(7절)은 시작한 쪽을 보이지 않는다(`hbs run`이 시작한 실행의 기록에는 멤버가 없다). `hbs export`는 멤버가 있는 기록을 내보낼 때 stderr에 그것을 한 줄로 알린다(AIC-CLI, 「FR 수정 FX-CLI」의 `hbs export` 문단 아래 「시작한 쪽의 알림」). 내보내기의 바이트와 종료 코드는 그대로다.
 - **시험.** `src/run_bridge.rs`의 `started_by_tests::the_header_says_who_started_the_run_as_the_start_said_it`(읽는 값, 모르는 글, 멤버 없음). `tests/fx_ask2/started_by.rs`의 `the_engine_writes_who_the_start_says_started_the_run_into_its_header`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 테스트 `answered.hbt`): 손 대화록 `fixtures/s10/control/agent-start.transcript`의 시작(모니터 구독과 `requested_by`)으로 돈 실행의 기록이 손 기록 `fixtures/s10/control/agent-started.run.jsonl`과 같고(머리는 가린 뒤), 멤버를 뺀 같은 시작의 기록이 `fixtures/s9/operator/answered.run.jsonl`과 같다.
 
+## 23. `hbs convert` (꾸러미 CSVD, ADR 0056)
+
+CSV 테스트 파일을 새 `.hbt` 파일로 만든다. 엄격한 변환(ADR 0038) 또는 초안 가져오기(ADR 0056, [scenario-csv.md](scenario-csv.md) 「초안 가져오기」)다. 아무것도 실행하지 않고, 엔진과 시뮬레이터를 띄우지 않고, 장비에 닿지 않는다. 꾸러미 CSVD 앞에는 명령줄에 변환 명령이 없었고 앱의 가져오기만 변환했다.
+
+### 23.1 인자
+
+- 꼴: `hbs convert <test.csv> <new.hbt> [--draft]`. CSV 파일, 그다음 새 파일이고, `--draft`는 어디에나 한 번이다. 경로는 받은 글 그대로다.
+- 사용법 줄: `Usage: hbs convert <test.csv> <new.hbt> [--draft]` / `사용법: hbs convert <test.csv> <new.hbt> [--draft]`.
+- 사용법 오류(종료 2, 8.1절의 글): 파일이 없거나 빈 인자면 `Missing { option: "<test.csv>" }` 또는 `Missing { option: "<new.hbt>" }`, 두 번째 `--draft`는 `Repeated { option: "--draft" }`, `-`로 시작하는 다른 인자와 셋째 파일은 `Unknown`, 새 파일의 이름이 `<이름>.hbt`가 아니면(대소문자를 가린다) `NotHbt`다.
+- 표면: `Command::Convert(ConvertRequest { source, destination, draft })`, `convert(&ConvertRequest, &Install, out, err) -> Result<ConvertCode, CliError>`, `ConvertCode::{Converted = 0, Unconverted = 1, Errored = 2}`.
+- 도움말(FR-VER-11)은 13줄이다: `export`의 사용법 줄 다음에 이 줄이 온다. 명령 목록과 명령 없음의 글에 `convert`가 `export` 다음에 든다(`Commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help`).
+
+### 23.2 하는 일
+
+1. 새 파일이 있으면 쓰지 않는다(아래 글, 종료 2).
+2. CSV 파일을 테스트 파일의 한도로 읽는다(`InputClass::Test`). 읽지 못하거나 UTF-8이 아니면 8.2절의 글이고 종료 2다.
+3. 레지스트리는 새 파일의 자리에 있는 테스트 파일이 읽는 것이다: 20.4절의 A2(그 프로젝트와 프로젝트 파일)와 A3(제품 자리, 설치의 사용자 자리, 프로젝트 자리, 이 PC의 신뢰 기록을 검사처럼 읽음)이다(`loader::conversion_registry`). 프로젝트 파일의 진단과 레지스트리 문제 줄을 20.9절대로 쓴다. 멈춤은 그 글을 쓰고 `CliError`다. CSV 파일은 프로젝트 밖에 있어도 된다.
+4. `--draft`가 없으면 `scenario_csv::convert`(CSV에서), 있으면 `scenario_csv::draft`다. 거절되면 거절마다 한 줄을 `err`에 쓰고(`<CSV 경로>:<Refusal::label>`, 예 `a.csv:3 · 변환할 수 없음(풀리지 않음: PowerCycle) · 1,2,PowerCycle,count=3,0,설명`) 마지막 줄을 더한다. 아무것도 만들지 않는다.
+5. 새 파일을 없을 때만 만든다(`hbs_files::save_file`의 `SaveBaseline::Absent`, 임시 파일과 바꾸기). 초안이면 그 한 줄을 `out`에 쓴다. 엄격한 변환은 `out`에 쓰지 않는다.
+
+### 23.3 끝 코드와 글
+
+| 끝 | 코드 | 글 |
+|---|---|---|
+| 만들었고 모든 행이 바뀌었다(엄격한 변환, 또는 자리 없는 초안) | 0 | 초안이면 `out`의 요약 줄 |
+| `unconverted` 줄이 든 초안을 만들었다. 그 파일은 다시 변환하거나 고쳐 쓰기 전에는 돌지 않는다 | 1 | `out`의 요약 줄 |
+| 아무것도 만들지 않았다 | 2 | 아래 |
+
+- 요약 줄: `Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · <이유> <수>, …` / `초안(변환 안 된 줄 <m>) · <새 파일> · 바뀐 행 <n> · <이유> <수>, …`. 머리는 고정 낱말 `초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)`(`StatusWord::DraftUnconvertedLines`, `scenario_csv::draft_label`)이다. 이유는 `UnconvertedReason::ALL`의 차례이고 낱말은 `scenario_csv::unconverted_label`(`ux.md` 3절)이다. 자리가 없으면 이유 부분이 없다: `초안(변환 안 된 줄 0) · <새 파일> · 바뀐 행 <n>`. 수정 회차 1(판정 J114) 앞에는 머리가 `초안`이고 끝에 `변환 안 된 줄 <m>(…)`가 왔다.
+- 새 파일이 있음: `hbs: <새 파일>: the file already exists. Not written` / `hbs: <새 파일>: 파일이 이미 있다. 쓰지 않았다`. 저장 사이에 생긴 파일도 이 글이다.
+- 변환하지 않음: 거절 줄 다음에 `hbs: <CSV 파일>: not converted (<n> listed above). Nothing written` / `hbs: <CSV 파일>: 변환하지 않았다(위에 적은 <n>개). 아무것도 쓰지 않았다`.
+- 저장 실패: 19.8절의 `save_failed`와 남은 임시 파일의 글(`fmt`와 같다).
+- `out`을 쓰지 못하면 8.5절의 `Output` 글을 `err`에 쓰고 코드는 그대로다.
+
+### 23.4 시험
+
+`tests/convert`: 인자의 꼴과 사용법 오류(`convert_takes_a_csv_a_new_hbt_and_draft_once`), 이 프로세스에서 부른 명령으로 판 2 대응표를 지닌 프로젝트 팩을 읽어 엄격한 변환·그 거절·초안과 요약 줄·자리 없는 초안의 바이트(`convert_makes_the_strict_conversion_or_the_draft`), 덮어쓰지 않음·없는 CSV·읽히지 않는 행(`convert_writes_over_nothing_and_needs_a_csv_that_reads`). 도움말과 명령 없음의 글은 `tests/fx_cli`, `tests/binary`, `src/main.rs`의 단위 시험이 본다.
+
 ## 5단계 계약 39 · 코드 명령
 
 사용자가 현재 바이트를 허용한 팩마다 코드 명령 연결 하나를 둔다. 인터프리터는 팩 신뢰 기록에 있는 절대 경로만 쓴다. 팩이 낸 장비 주소나 프로그램 경로를 호스트 콜백으로 해석하지 않는다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)
@@ -2398,7 +2436,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 
 **사용법과 도움말(FR-FNB-22, FR-VER-11).** `run`의 사용법 줄은 설계 7장의 전체 꼴이다: `Usage: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]` / `사용법: hbs run <test.hbt>... --dut <file.dut.toml> (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]`. `--arm`과 `--simulated`는 어느 차례든 `Conflict`다(22.2절의 `Missing { --bench }`는 `--simulated` 없이 `--arm`만 있을 때다). `hbs help`와 `hbs --help`(그것 하나만)는 언어 선택 줄, 명령 목록, 명령마다 사용법 줄을 stdout에 쓰고 0이다. 그 뒤에 인자가 있으면 그 인자가 받지 못한 인자다: `hbs help extra`는 `hbs: unknown argument: extra` / `hbs: 알 수 없는 인자: extra`와 `run`의 사용법 줄, 2(`parse_args`. 꾸러미 BB3-FIX-FN, 검토 BB3-FN의 F6: 앞에는 `help`를 모르는 인자로 말했다. 시험 `tests/bb3_fn`의 `help_with_an_argument_names_that_argument`). 명령 없음의 글은 `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help` / `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다`다.
 
-**도움말의 `permit`(FX-CLI3, FX-CLI2 요청 1).** 명령 목록 글은 `Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help` / `명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help`이고, 도움말은 12줄이다: 언어 선택 줄, 명령 목록, 그다음 `run`, `fmt`, `check`, `plan`, `export`, `engine`, `pack`, `probe`, `safe`, `permit`의 사용법 줄(각 명령의 사용법 오류 뒤에 쓰는 그 줄, `permit`은 `Usage: hbs permit list [--format csv]` / `사용법: hbs permit list [--format csv]`). 위의 명령 없음의 글에도 `permit`이 있다. 시험: `tests/fx_cli`의 `help_shows_every_command_and_usage_line_in_the_chosen_language`(12줄 전부)와 `no_command_names_every_command_in_the_chosen_language`(실제 `hbs.exe`, `--lang` 없음·`en`·`ko`), `tests/binary`, `main.rs`의 단위 시험.
+**도움말의 `permit`(FX-CLI3, FX-CLI2 요청 1. 꾸러미 CSVD가 `convert`를 더해 13줄이 되었다, 23.1절).** 명령 목록 글은 `Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help` / `명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help`이고, 도움말은 12줄이다: 언어 선택 줄, 명령 목록, 그다음 `run`, `fmt`, `check`, `plan`, `export`, `engine`, `pack`, `probe`, `safe`, `permit`의 사용법 줄(각 명령의 사용법 오류 뒤에 쓰는 그 줄, `permit`은 `Usage: hbs permit list [--format csv]` / `사용법: hbs permit list [--format csv]`). 위의 명령 없음의 글에도 `permit`이 있다. 시험: `tests/fx_cli`의 `help_shows_every_command_and_usage_line_in_the_chosen_language`(12줄 전부)와 `no_command_names_every_command_in_the_chosen_language`(실제 `hbs.exe`, `--lang` 없음·`en`·`ko`), `tests/binary`, `main.rs`의 단위 시험.
 
 **`pack enable`의 확인(FR-FNB-21).** 허용을 기록하지 않은 끝은 stderr에 한 줄을 쓰고 1이다: 읽은 줄이 팩 id가 아니면 `hbs: Pack <id>: permission not recorded: the line read is not the pack id` / `hbs: 팩 <id>: 허용을 기록하지 않았다: 읽은 줄이 팩 id가 아니다`, 줄 전에 입력이 끝나면 `… the input ended before a line with the pack id` / `… 팩 id의 줄 전에 입력이 끝났다`.
 

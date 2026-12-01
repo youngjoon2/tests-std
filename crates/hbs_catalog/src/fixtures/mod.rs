@@ -46,6 +46,12 @@
 //!   word and the faults the rule finds. The decoder's tests and `hbs_engine`'s tests read the
 //!   one table.
 //!
+//! - The CSV draft import (ADR 0056, `fixtures/s7/csv/draft/`): the version 2 map
+//!   [`TEXT_CSV_DRAFT_MAP`], its tree [`tree_csv_draft_map`] and the commands its decoding must
+//!   give [`csv_draft_commands`], the type [`bench_v1`], the group [`bench_cycle`], and the
+//!   registry of them [`registry_csv_draft`] (and [`registry_csv_draft_with`] for a map with
+//!   more commands).
+//!
 //! Nothing here calls [`decode_type`](crate::decode_type), [`Registry::new`](crate::Registry::new),
 //! [`Registry::build`](crate::Registry::build), a TOML reader, `parse_condition`, or a parser of
 //! numbers and quantities. A helper that is given something it cannot build stops with a
@@ -55,6 +61,7 @@
 //! gives stops the fixture with a `panic!` that names the problem.
 
 mod builders;
+mod csv_draft;
 mod demo;
 mod demo_v2;
 mod registry;
@@ -67,6 +74,10 @@ pub use builders::{
     twin_verb, verb,
 };
 
+pub use csv_draft::{
+    TEXT_CSV_DRAFT_MAP, bench_cycle, bench_v1, csv_draft_commands, registry_csv_draft,
+    registry_csv_draft_with, tree_csv_draft_map,
+};
 pub use demo::{
     TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_DEMO, demo_fan_v1, demo_pack_entry, demo_snapshot,
     demo_spin_up, digest_demo_fan_type, digest_demo_pack, digest_demo_registry, registry_demo,

@@ -1,0 +1,4 @@
+uses example.bench main
+test 1
+  step 1
+    main.ramp to=12V

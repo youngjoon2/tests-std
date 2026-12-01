@@ -13,6 +13,9 @@
 //! [`edit`] plan structure edits, [`quick_fix`] fixes one finding and [`format`] writes the
 //! standard form; each returns patches for the snapshot it was given and applies nothing.
 //!
+//! A CSV draft's `unconverted` line (ADR 0056) is a typed node of its own
+//! ([`NodeKind::Unconverted`]); its head word [`UNCONVERTED`] is no [`Keyword`].
+//!
 //! This crate asks nothing about what a verb, a reading or a type declares. A typed node says
 //! what a line is by its text alone; whether it can run is the plan's question.
 
@@ -41,7 +44,8 @@ pub use fix::{FixRefusal, quick_fix};
 pub use kind::ScriptKind;
 pub use node::{
     Action, Argument, Call, Judge, Keyword, MAX_DEPTH, Node, NodeKind, OnFail, Param, ParamType,
-    Radix, Reference, Script, Start, Uses, ValueExpr, WatchMode, Within,
+    Radix, Reference, Script, Start, UNCONVERTED, Unconverted, UnconvertedReason, Uses, ValueExpr,
+    WatchMode, Within,
 };
 pub use parse::parse;
 pub use standard::{FormatRefusal, format};

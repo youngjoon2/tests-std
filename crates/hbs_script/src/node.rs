@@ -128,6 +128,82 @@ pub enum NodeKind {
     /// `operator VALUE`: an instruction a person confirms before the next line runs (design
     /// 6.6). Not a judging line. The value as `Ask` has it.
     Operator(Spanned<ValueExpr>),
+    /// `unconverted REASON 'ROW'`: a row of a CSV draft import that did not become `.hbt`,
+    /// kept with its original (ADR 0056, design 6.6). The plan refuses to run while one is
+    /// left (`unconverted-line` of `hbs_plan`).
+    Unconverted(Unconverted),
+}
+
+/// The head word of the line a CSV draft import writes for a row it did not convert (ADR 0056,
+/// design 6.2). It is no [`Keyword`]: the 31 keywords are the words a person writes, and the
+/// authoring lists, the completion and the keyword help are made of them. The parser reads this
+/// head as well, wherever an item line stands outside a window and outside a group.
+pub const UNCONVERTED: &str = "unconverted";
+
+/// `unconverted REASON 'ROW'` (ADR 0056).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unconverted {
+    /// The closed word after `unconverted`.
+    pub reason: Spanned<UnconvertedReason>,
+    /// The CSV row as the CSV text writes it, without its line ending: the `'...'` value with
+    /// `''` read as one quote. For [`UnconvertedReason::Hold`] it is the release command the
+    /// test does not reach (`main.off`), not a row. The range is the quoted token.
+    pub original: Spanned<String>,
+}
+
+/// Why a CSV row did not convert (ADR 0056): the closed words of an `unconverted` line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum UnconvertedReason {
+    /// No selected pack declares the CSV command, or the type does not declare its member.
+    Unresolved,
+    /// A parameter of the row does not convert (a key the map does not take, a value of
+    /// another type, a missing required argument).
+    Param,
+    /// Two maps or two types for one name.
+    Conflict,
+    /// A structure the `.hbt` form cannot hold for this row.
+    Structure,
+    /// The slot's observation interval differs between the two forms: every row of the slot.
+    Timing,
+    /// The pack's map entry for the command does not fit the declarations it names.
+    Declaration,
+    /// The row converts, but another row of its slot does not: a slot converts as a whole.
+    Slot,
+    /// The test ends while a holding is not released: the original is the release command.
+    Hold,
+}
+
+impl UnconvertedReason {
+    /// Every reason, in declaration order.
+    pub const ALL: [UnconvertedReason; 8] = [
+        UnconvertedReason::Unresolved,
+        UnconvertedReason::Param,
+        UnconvertedReason::Conflict,
+        UnconvertedReason::Structure,
+        UnconvertedReason::Timing,
+        UnconvertedReason::Declaration,
+        UnconvertedReason::Slot,
+        UnconvertedReason::Hold,
+    ];
+
+    /// The word as an `unconverted` line writes it.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            UnconvertedReason::Unresolved => "unresolved",
+            UnconvertedReason::Param => "param",
+            UnconvertedReason::Conflict => "conflict",
+            UnconvertedReason::Structure => "structure",
+            UnconvertedReason::Timing => "timing",
+            UnconvertedReason::Declaration => "declaration",
+            UnconvertedReason::Slot => "slot",
+            UnconvertedReason::Hold => "hold",
+        }
+    }
+
+    /// The reason a word names, exactly as written (letter case counts).
+    pub fn parse(word: &str) -> Option<UnconvertedReason> {
+        Self::ALL.into_iter().find(|reason| reason.as_str() == word)
+    }
 }
 
 /// The keywords that can start a line (design 6.2), in its order: the 29 of the first stages and
