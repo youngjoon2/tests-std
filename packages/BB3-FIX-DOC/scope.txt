@@ -1,0 +1,10 @@
+# BB3-FIX-DOC: documents after the BB3 fixes (manual, functional spec, code map, runtime, handover, glossary, contract wording J101 J103)
+base 6756685e0132fbbb05680f7eb9aa9a4b5eb995bf
+path docs/manual/README.md
+path docs/spec/functional-spec.md
+path docs/spec/glossary.md
+path docs/spec/ux.md
+path docs/architecture/code-map/**
+path docs/architecture/runtime.md
+path docs/interfaces/**
+protected docs/process/handover.md
