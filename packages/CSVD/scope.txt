@@ -1,5 +1,5 @@
 # CSVD: CSV draft import (unconverted lines, re-convert, csv-map v2 with call), ADR 0056 revising 0038 (J113)
-base 65d7fee10590ca84e0e6adeef56905405802574a
+base 7cdbb49651f0db8c48ace2f520a4f5eecd72647b
 protected docs/design/06-script-format.md
 protected docs/design/13-risks-and-exclusions.md
 protected docs/adr/0056-csv-draft-import.md
@@ -14,3 +14,4 @@ path docs/interfaces/**
 path docs/spec/**
 path docs/manual/README.md
 path docs/architecture/code-map/**
+path crates/hbs_schema/**

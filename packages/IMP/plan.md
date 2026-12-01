@@ -126,3 +126,10 @@
   - ONB-1 병합 뒤: PKX(g2). ADR 0060, zip과 vendor, 보안 별도 검토
   - 그 뒤: G 꾸러미(LB-G, CSVD-G, CALC-G, SUITE-G, PKX의 화면 몫)
   - 3단계는 2단계가 끝난 뒤 P3-C1부터 한다.
+
+## 7. 진행 판정
+
+- **J114 (CSVD 보고 2fc97627).** 받아들인다.
+  - 초안과 다른 결정을 받아들인다: 이유 낱말 여덟(`declaration`, `slot` 더함), 슬롯 통째로, 새 명령 `hbs convert`, 대응이 여럿이면 대응 충돌.
+  - 고정 어휘 넷을 `ux.md` 3절과 `StatusWord`에 올린다(수정 회차 1의 N2).
+  - ONB-1이 main에 들어와 gate의 `.cargo\config.toml` 기대 글이 바뀌었다. 그래서 ONB-1 앞에서 시작한 꾸러미(CSVD, P2-C, ONB-2)는 끝나면 main을 합치고 base를 옮긴다.
