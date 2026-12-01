@@ -124,3 +124,11 @@
   - 「고른 기록 없음」의 영어 `No record chosen`을 `No record selected`로
 - 괄호 안의 소문자 꼴(`Unavailable (no record selected)`)은 이유 글의 규칙이므로 그대로 둔다.
 - 요청 4: VENDOR 몫 문서에 더할 것은 없다.
+
+## J105 BB3-FIX-TAIL 1회차 보고(d3da4e0a, 자기 gate PASS)
+
+- 받아들인다. 수정 회차 1(`packages/BB3-FIX-TAIL/fix.md`)이 이어진다.
+  - N1: 시험 이름을 J101에 맞춘다.
+  - N2: `hbs_workspace::document_words::io_text_in`도 J85에 맞춘다. 운영체제 코드가 없으면 `시스템의 글 없음`이다.
+  - N3: 문서를 고친다.
+- 새 파일 메모의 두 꼴(대상을 쥐지 않음, 확인 실패)은 경우가 다르므로 그대로 두고, 설명서가 둘을 적는다.

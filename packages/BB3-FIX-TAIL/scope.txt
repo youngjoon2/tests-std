@@ -5,3 +5,10 @@ path crates/hbstudio/**
 path docs/interfaces/hbstudio.md
 path docs/interfaces/hbs_files.md
 path docs/spec/ux.md
+path crates/hbs_files/**
+path crates/hbs_workspace/**
+path docs/interfaces/hbs_workspace.md
+path docs/manual/README.md
+path docs/architecture/code-map/**
+path docs/spec/glossary.md
+path docs/spec/functional-spec.md
