@@ -253,6 +253,7 @@ tools\cargo.cmd test -p hbs_text --all-features
 ```
 
 - `env`가 먼저 셸을 확인합니다(Rust 1.98.1 MSVC 호스트, override). 어긋나면 이유를 보이고 멈춥니다.
+- 빌드에는 네트워크가 필요 없습니다. 외부 패키지의 소스가 저장소의 `vendor\` 폴더에 있고, cargo는 오프라인으로 그 폴더만 읽습니다(`.cargo\config.toml`, [ADR 0055](docs/adr/0055-vendored-dependencies.md)). 그 폴더에 없는 패키지는 내려받지 않고 cargo의 오류가 됩니다. 툴체인, MSVC, Windows SDK, git은 저장소에 없습니다. 네트워크 없는 PC는 [`docs/process/setup.md`](docs/process/setup.md#12-네트워크-없는-pc) 12절대로 설치합니다.
 - cargo는 `tools\cargo.ps1`이나 `tools\cargo.cmd`로만 돌립니다. 모든 worktree가 빌드 자리 둘을 나눠 쓰고 작업 수는 2이며, 드라이브 여유가 30 GB 아래면 빌드를 거부합니다.
 - PowerShell 프롬프트에서는 cargo의 구분자를 따옴표로 씁니다: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings`.
 
@@ -307,6 +308,7 @@ templates/     환영 쪽 예제와 드라이버 템플릿 팩
 conformance/   장비 타입마다의 적합성 시험 벡터
 fixtures/      손으로 만든 시험 데이터, 단계별
 third-party/   실행 파일이 링크하는 외부 패키지의 라이선스 본문(tools\third-party.ps1이 쓴다)
+vendor/        cargo가 오프라인으로 빌드에 쓰는 외부 패키지의 소스(tools\vendor.ps1이 짓는다)
 docs/          설계, 결정, 계약, 규칙, 명세, 절차, 사용 설명서
 ops/           셸 확인, 처음 준비, 꾸러미 worktree, 커밋 hook
 tools/         gate, 빌드 자리를 지키는 cargo 래퍼, 계층과 훑기 정책

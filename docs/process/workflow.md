@@ -23,7 +23,7 @@
 - 별도 검토는 장비 안전과 프로토콜에 닿는 크레이트(`hbs_engine`, `hbs_rpc`, `hbs_wire`, `hbs_cli`, `hbs_simhost`, `hbs_link`, `hbs_adapter`, `hbs_transport`, `hbs_driver_*`, `hbs_machine_store`)와 3단계 안전 관문의 시험에만 붙는다. 그 꾸러미가 main에 들어가는 것은 보고된 커밋의 판정이 `PASS`일 때(`PASS`는 커밋을 명시한다), 또는 수정 회차의 커밋이면 주도 세션이 `fix.md`와 이전 커밋부터의 차이를 읽고 핵심 gate를 다시 돌렸을 때뿐이다(7절). 수정 회차 뒤에는 재검토가 없다. 그 밖의 꾸러미는 검토 에이전트를 띄우지 않고(4번의 뒤 절반과 5번이 없다) 핵심 gate와 인수 점검으로 병합한다. 단계 끝마다 단계 전체를 보는 검토 하나를 둔다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
 - 구현 에이전트와 검토 에이전트는 서로 다른 에이전트다. 검토 에이전트는 주도 세션의 결론을 받지 않는다.
 - 완료는 에이전트의 마지막 줄이 아니라 디스크에서 읽는다: 보고서, 커밋, gate 출력.
-- 물결 안의 꾸러미는 범위가 겹치지 않는다. 크레이트는 계약 커밋으로만 작업공간에 들어온다. 뿌리 매니페스트, lock 파일, gate의 계층 정책은 계약 꾸러미의 에이전트가 그 커밋에서 고치고(범위 파일이 그 파일들을 `protected`로 정확히 적는다) 주도 세션이 수락해 병합한다. 그런 꾸러미는 한 번에 하나만 돈다([lead.md](lead.md) 4절). `Cargo.lock`이 실행 파일이 링크하는 외부 패키지나 그 판을 바꾸면, 같은 커밋에서 `.\tools\third-party.ps1`을 돌려 `third-party\`를 다시 쓴다. 그 꾸러미의 범위 파일에는 `path third-party/**`를 둔다. 그러지 않으면 gate의 `layers` 단계가 실패한다(판정 J79, [tools/README.md](../../tools/README.md) 「Third-party licenses」).
+- 물결 안의 꾸러미는 범위가 겹치지 않는다. 크레이트는 계약 커밋으로만 작업공간에 들어온다. 뿌리 매니페스트, lock 파일, gate의 계층 정책은 계약 꾸러미의 에이전트가 그 커밋에서 고치고(범위 파일이 그 파일들을 `protected`로 정확히 적는다) 주도 세션이 수락해 병합한다. 그런 꾸러미는 한 번에 하나만 돈다([lead.md](lead.md) 4절). `Cargo.lock`을 바꾸는 꾸러미는 같은 꾸러미에서 `.\tools\vendor.ps1`(`vendor\`와 `.cargo\config.toml`을 다시 짓는다), `.\tools\third-party.ps1`(`third-party\`를 다시 쓴다), gate 순서로 돌린다. 그 꾸러미의 범위 파일에는 `path vendor/**`, `protected .cargo/config.toml`, `path third-party/**`를 둔다. 그러지 않으면 gate의 `vendor` 단계나 `layers` 단계가 실패한다(판정 J79, J98, [lead.md](lead.md) 4절, [tools/README.md](../../tools/README.md) 「Vendored sources」, 「Third-party licenses」).
 - 수용에는 사람, 장비, 스크린샷, 합성 입력, sleep이 필요 없다. 눈으로 봐야 하는 것은 소유자 확인 지점으로 간다([lead.md](lead.md) 12절).
 - 경미한 결함은 병합을 막지 않는다. 주도 세션이 후속 꾸러미로 넘긴다.
 - 문서 꾸러미도 같은 흐름이다. 자체 검사는 이름 훑기(gate의 `scans` 단계)와 링크 검사(gate의 `links` 단계)다. 핵심 gate의 `links`는 바뀐 Markdown 파일의 모든 상대 링크와, 다른 Markdown 파일에서 바뀐 경로로 가는 링크를 본다. 전체 gate는 모든 Markdown 파일의 링크를 본다. 무엇을 링크로 읽고 앵커를 어떻게 짓는지는 [tools/README.md](../../tools/README.md#markdown-links-links-stage-liblinksps1)의 「Markdown links」다. 보고서에는 gate의 `[gate] Links:` 줄을 붙인다. 뒤에 바뀜(꾸러미 FU-TOOL): 그 전에는 링크 검사가 gate에 없어 문서 꾸러미가 스스로 검사하고 방법과 결과를 보고서에 적었다.
@@ -121,10 +121,11 @@ crate hbs_schema
 | `protected <정확한 경로>` | 보호 집합에 든 경로 가운데 이 꾸러미가 고칠 수 있는 것. glob은 받지 않는다. `path`의 glob은 보호 경로를 덮지 못한다 |
 | `crate <이름>` | 없어도 된다. 바뀐 파일의 크레이트 말고도 핵심 gate가 clippy와 시험을 돌릴 작업공간 크레이트 |
 
-보호 집합(대소문자를 가리지 않는다): 모든 `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, 모든 `clippy.toml`, `.cargo/**`, `tools/**`, `ops/**`, `AGENTS.md`, `CLAUDE.md`, `.gitattributes`, `docs/process/**`, `docs/design/**`, `docs/adr/**`.
+보호 집합(대소문자를 가리지 않는다): 모든 `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, 모든 `clippy.toml`, `.cargo/**`, `tools/**`, `ops/**`, `AGENTS.md`, `CLAUDE.md`, `.gitattributes`, `docs/process/**`, `docs/design/**`, `docs/adr/**`, `vendor/**`.
 
+- `vendor/`는 폴더 단위로 보호한다(판정 J98). `tools\vendor.ps1`이 그 아래에 파일 수천 개를 한꺼번에 쓰므로 `protected` 줄로 적지 않는다. 그 아래의 변경(대소문자 상관없이)은 범위 파일의 `path vendor/**` 그 자체(또는 `path vendor/`)로만 허락된다. `path **` 같은 넓은 glob은 덮지 못한다. `Cargo.lock`을 바꾸는 꾸러미는 `tools\vendor.ps1`을 돌리고 범위에 `path vendor/**`와 `protected .cargo/config.toml`을 둔다([lead.md](lead.md) 4절).
 - 경로에는 앞의 `/`, 드라이브, `.`이나 `..` 구간, 공백, 대괄호와 중괄호를 쓰지 않는다.
-- gate는 어느 폴더도 예외로 두지 않는다. 모든 단계가 트리의 모든 파일을 같은 규칙으로 본다(S7-T).
+- gate가 예외로 두는 폴더는 `vendor/` 하나다. 외부 패키지의 소스를 저자의 글 그대로 담으므로 `vendor` 단계만 그 폴더를 읽는다([ADR 0055](../adr/0055-vendored-dependencies.md)). 그 밖의 모든 단계가 트리의 다른 모든 파일을 같은 규칙으로 본다(S7-T).
 - `crate` 항목이 작업공간 크레이트가 아니면 `layers` 단계에서 실패한다.
 - 범위 파일의 오류는 한꺼번에 나열되고 gate는 빌드 전에 `inputs` 단계에서 멈춘다.
 
@@ -253,20 +254,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 |---|---|---|---|---|
 | 1 | `inputs` | 한다 | 한다 | 인자, `-Tree`가 작업 트리의 최상위인지, 범위 파일의 해석, `base`가 커밋이고 HEAD의 조상인지 |
 | 2 | `toolchain` | 한다 | 한다 | cargo가 PATH에 있는지, `rustc -vV`가 1.98.1과 `x86_64-pc-windows-msvc`인지, `CARGO_TARGET_DIR`·`RUSTUP_TOOLCHAIN`·`CLIPPY_CONF_DIR`이 비어 있는지 |
-| 3 | `paths` | 한다 | 안 한다 | `base`부터 바뀐 모든 경로(커밋, index, 작업 트리, untracked)가 범위 파일에 맞는지 |
-| 4 | `format` | 한다 | 한다 | `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`의 LF. PowerShell과 C# 소스의 ASCII. 링크 파일 금지. `cargo fmt --all -- --check` |
-| 5 | `links` | 바뀐 Markdown 파일의 모든 링크와, 다른 Markdown 파일에서 바뀐 경로로 가는 링크 | Markdown 파일 전부 | 상대 링크가 트리의 파일이나 폴더를 그 대소문자로 가리키는지, 앵커가 그 Markdown 파일의 제목(GitHub의 앵커 꼴)인지. 바깥 URL은 따라가지 않는다(네트워크 없음) |
-| 6 | `layers` | 트리 전체 | 트리 전체 | `cargo metadata`를 `tools\policy\layers.json`에 견준다. clippy 설정 파일의 짝. 금지 API 훑기. 앱 실행 폴더(`ops\build-app.*`)의 배치가 코드의 자리와 같은지. 두 스크립트의 고지문 목록이 정책 `appFolder.notices`와 같고 제품 소스가 컴파일 때 읽는 파일마다 고지문이나 저장소 자신의 자리가 있는지(꾸러미 FU3-TOOL). 트리의 `third-party\`가 실행 파일이 링크하는 외부 패키지(`cargo tree --offline`)의 목록·판·라이선스 식·본문과 같은지(꾸러미 FU3-LIC) |
-| 7 | `scans` | 트리 전체 | 트리 전체 | 이름 훑기, 전송 필드 훑기, private 경로, 단계 골격 표지(`NotInThisStage`) |
-| 8 | `dependencies` | 트리 전체 | 트리 전체 | cargo-deny의 라이선스와 출처(Windows 대상 그래프) |
-| 9 | `clippy` | 고른 크레이트 | 작업공간 | `--all-targets --all-features --locked`, 경고 0, 시험 밖의 `unwrap`·`expect`·`dbg!`·`todo!` 거부 |
-| 10 | `tests` | 고른 크레이트 | 작업공간 | 시험에 필요한 실행 파일을 먼저 빌드한 뒤(핵심: `testBins.map` 패키지의 bin과 example) `cargo test --all-features --locked` |
+| 3 | `paths` | 한다 | 안 한다 | `base`부터 바뀐 모든 경로(커밋, index, 작업 트리, untracked)가 범위 파일에 맞는지. `vendor/` 아래의 경로는 `path vendor/**` 그 자체가 있어야 한다 |
+| 4 | `format` | 한다 | 한다 | `vendor/` 밖의 `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`의 LF. PowerShell과 C# 소스의 ASCII. 링크 파일 금지. `cargo fmt --all -- --check` |
+| 5 | `links` | 바뀐 Markdown 파일의 모든 링크와, 다른 Markdown 파일에서 바뀐 경로로 가는 링크 | `vendor/` 밖의 Markdown 파일 전부 | 상대 링크가 트리의 파일이나 폴더(`vendor/` 아래는 아님)를 그 대소문자로 가리키는지, 앵커가 그 Markdown 파일의 제목(GitHub의 앵커 꼴)인지. 바깥 URL은 따라가지 않는다(네트워크 없음) |
+| 6 | `vendor` | 트리 전체 | 트리 전체 | `vendor/`와 `.cargo/config.toml`을 `Cargo.lock`과 견준다: 패키지 폴더의 집합, 폴더마다 `.cargo-checksum.json`의 꼴과 lock의 체크섬, 파일마다의 SHA-256과 목록 밖 파일, 설정의 글. 그다음 `vendor/`를 읽는 `cargo metadata --offline`과 `cargo tree`로, 빌드가 컴파일하는 패키지는 소스를, 나머지는 매니페스트와 빈 대역 파일만 담았는지(꾸러미 VENDOR, [ADR 0055](../adr/0055-vendored-dependencies.md), `tools\README.md`의 "Vendored sources") |
+| 7 | `layers` | 트리 전체 | 트리 전체 | `vendor` 단계의 `cargo metadata`를 `tools\policy\layers.json`에 견준다. clippy 설정 파일의 짝. 금지 API 훑기. 앱 실행 폴더(`ops\build-app.*`)의 배치가 코드의 자리와 같은지. 두 스크립트의 고지문 목록이 정책 `appFolder.notices`와 같고 제품 소스가 컴파일 때 읽는 파일마다 고지문이나 저장소 자신의 자리가 있는지(꾸러미 FU3-TOOL). 트리의 `third-party\`가 실행 파일이 링크하는 외부 패키지(`cargo tree --offline`)의 목록·판·라이선스 식·본문과 같은지(꾸러미 FU3-LIC) |
+| 8 | `scans` | `vendor/` 밖의 트리 전체 | `vendor/` 밖의 트리 전체 | 이름 훑기, 전송 필드 훑기, private 경로, 단계 골격 표지(`NotInThisStage`) |
+| 9 | `dependencies` | 트리 전체 | 트리 전체 | cargo-deny의 라이선스와 출처(Windows 대상 그래프. `vendor/`가 소스를 담은 패키지는 모두 이 그래프 안에 있다) |
+| 10 | `clippy` | 고른 크레이트 | 작업공간 | `--all-targets --all-features --locked`, 경고 0, 시험 밖의 `unwrap`·`expect`·`dbg!`·`todo!` 거부 |
+| 11 | `tests` | 고른 크레이트 | 작업공간 | 시험에 필요한 실행 파일을 먼저 빌드한 뒤(핵심: `testBins.map` 패키지의 bin과 example) `cargo test --all-features --locked` |
 
 - **고른 크레이트(핵심).** 바뀐 파일을 가진 작업공간 크레이트와 범위 파일의 `crate` 항목이다. 고른 것이 없으면 clippy와 tests는 "no crate selected"를 찍고 지나간다.
-- **작업공간 전체에 걸친 파일.** `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `deny.toml`, `.cargo/`가 바뀌면 핵심 gate가 알림을 찍는다. 핵심 gate는 그래도 고른 크레이트만 본다. 나머지는 전체 gate가 본다.
+- **작업공간 전체에 걸친 파일.** `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `deny.toml`, `.cargo/`, `vendor/` 아래의 파일이 바뀌면 핵심 gate가 알림을 찍는다. 핵심 gate는 그래도 고른 크레이트만 본다. 나머지는 전체 gate가 본다.
 - **단계 골격 표지.** `scans`는 `.rs` 파일의 `NotInThisStage`를 매번 센다. `-Mode full -StageEnd`는 하나라도 남아 있으면 실패한다.
 - **정책의 출처.** 계층 정책, `deny.toml`, 훑기 도구는 실행한 `gate.ps1`이 든 저장소의 것을 쓴다. `-Tree`는 검사할 작업 트리만 정한다. 그래서 주도 세션은 인수 점검에서 main의 사본으로 다시 돌린다.
-- **폴더 예외 없음.** 어느 단계도 폴더를 건너뛰지 않는다. 크레이트는 훑기가 덮지 않는 파일(저장소 밖, git이 무시하는 것, `target\` 아래)을 컴파일하지 못한다(S7-T).
+- **폴더 예외는 `vendor/` 하나.** `format`, `links`, `layers`의 파일 검사, `scans`, 컴파일된 파일 검사는 `vendor/` 아래를 건너뛰고, 그 폴더는 `vendor` 단계가 본다. 그 밖의 폴더는 어느 단계도 건너뛰지 않는다. 작업공간 크레이트는 훑기가 덮지 않는 파일(저장소 밖, git이 무시하는 것, `target\` 아래, `vendor\` 아래)을 자기 소스로 컴파일하지 못한다(S7-T, [ADR 0055](../adr/0055-vendored-dependencies.md)).
+- **`vendor` 단계가 못 보는 것.** 파일과 그 폴더 `.cargo-checksum.json`의 그 줄을 함께 바꾸면 통과한다. 오프라인으로는 crates.io의 압축본이나 git 커밋과 견줄 수 없다(`tools\README.md`의 "What the check cannot see").
 - **빌드.** gate의 cargo 단계는 모두 빌드 토큰을 거친다: 자리 둘, 작업 수 2, 디스크 여유 확인, `CARGO_INCREMENTAL=0`. 자리가 없으면 기다린다.
 - **gate 자체 시험.** gate, 훑기 도구, 토큰 스크립트, hook, `ops\worktree.ps1`을 고친 꾸러미는 아래도 돌린다. gpui를 빌드하지 않는다. 마지막 줄은 `[test-gate] PASS (...)`이거나 `[test-gate] FAIL (...)`이다.
 

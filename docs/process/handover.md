@@ -97,6 +97,7 @@ main `6288a53`(`6288a5398534e2d3d918556a2ff37f0560ff7403`) 기준이다. 이 저
 - 실제 에이전트의 로그인과 MCP 상속(ACC-6.1)
 - AI 조작의 실물 창(ACC-7.11)과 실제 에이전트 왕복(ACC-7.14)
 - cmd만 있는 PC의 `ops\setup.cmd apply`([setup.md](setup.md) 11절)
+- 네트워크 없는 PC의 준비([setup.md](setup.md) 12절의 표에서 「해 보지 않음」인 줄, 판정 J109): Git for Windows 설치 파일로 git 설치, 네트워크가 되는 PC에서 만든 Visual Studio Build Tools의 오프라인 배치로 MSVC와 Windows SDK 설치, `rustup-init.exe`를 `--default-toolchain none`으로 설치, 설치된 PC의 `cargo-deny.exe`(0.20.2, gate에만 필요)를 같은 자리로 옮기기. 받은 트리만으로 네트워크 없이 빌드, 시험, 전체 gate, `ops\build-app.ps1`이 되는 것은 이 PC에서 빈 cargo 홈으로 확인했다(꾸러미 VENDOR)
 - 앱 실행 폴더(`ops\build-app.ps1`, `ops\build-app.cmd`)에서 띄운 `target\app\hbstudio.exe`의 실물 창. 창 없이는 그 폴더의 `hbs.exe`로 시뮬레이션 실행과 팩 목록까지만 확인했다(꾸러미 APP-DIR, main `b4e9237`)
 - GitHub에서 README가 그려지는 모양(M-README)
 - 각진 모서리와 토글 손잡이의 구분(J15)
