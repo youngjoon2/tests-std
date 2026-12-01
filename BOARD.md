@@ -142,7 +142,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 - worktree: g1(pkg/FU3-PLAN), g2(pkg/FU3-UI), n1(pkg/FU3-ENG), n4(pkg/FU3-TOOL). 모두 Opus 에이전트가 쓴다. n5(pkg/GEN-X)는 옛 검토 worktree이고 깨끗하다. 하위 에이전트는 보고를 자기 worktree의 `target\fu3\report.md`에 쓰고, 주도 세션이 꾸러미 폴더로 옮긴다. n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
 - 하위 에이전트는 조율 폴더에 보고를 쓰지 못한다. 마지막 메시지의 보고 본문을 주도 세션이 `report.md`로 옮긴다. 옮기기 전에 사용자 경로를 가린다.
 - gate 정책이 바뀐 뒤 그 전 base의 꾸러미 트리는 인수 gate에서 낡은 정책으로 걸린다(FU-LANG, FU-RUN2): main을 그 가지에 합치고 범위의 base를 옮긴다.
-- 띄우는 글에 넣는다: 파일은 절대 경로로, 자기 worktree 밖(특히 `D:\hbstudio`)을 고치지 않음(APP-DIR의 변이 시험이 상대 경로로 main 트리의 한 줄을 1분쯤 바꿨다가 되돌린 일, 판정 파일), `.cmd`는 Git Bash로 고치지 않음.
+- 띄우는 글에 넣는다: .NET 파일 함수(`[IO.File]` 등)에는 절대 경로만(하위 에이전트의 프로세스는 `D:\hbstudio`에서 시작하고, PowerShell의 `Set-Location`은 .NET의 현재 폴더를 바꾸지 않는다. FU3에서 세 번 main 작업 트리에 썼다가 되돌렸다, J90). 파일은 절대 경로로, 자기 worktree 밖(특히 `D:\hbstudio`)을 고치지 않음(APP-DIR의 변이 시험이 상대 경로로 main 트리의 한 줄을 1분쯤 바꿨다가 되돌린 일, 판정 파일), `.cmd`는 Git Bash로 고치지 않음.
 - 전체 gate와 작업공간 시험의 출력은 `D:\hbstudio\target\lead\`에 남긴다.
 - 소유자 리뷰용 앱: `D:\hbstudio\target\app\`(`ops\build-app.ps1`, main ff9eff7에서 빌드). 소유자가 `hbstudio.exe`를 쓰는 동안 다시 빌드하지 않는다(도는 exe는 덮어쓰지 못한다). 다시 빌드하기 전에 그 폴더의 프로세스가 없는지 본다.
 - 설명서 페이지(지금 계정): https://claude.ai/artifact/TMdo5Du78MgKcXbcqrW4HE(main c33f1b2 기준 글). 화면 확인표 1차·2차 페이지와 전 계정의 설명서 판 5 페이지는 지금 계정의 목록에 없다.
