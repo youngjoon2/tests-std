@@ -1,5 +1,5 @@
 # P2-C: stage-2 contract change for the local bench layer, suites, calc code commands and record version 5 (ADR 0057-0059, J113)
-base 7cdbb49651f0db8c48ace2f520a4f5eecd72647b
+base 67c119a1940486839ecce38ce2f520693e91eb5a
 protected docs/design/01-product-and-principles.md
 protected docs/design/02-domain-model.md
 protected docs/design/04-packs.md
