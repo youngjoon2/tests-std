@@ -130,7 +130,9 @@ fn convert_takes_a_csv_a_new_hbt_and_draft_once() {
         ),
         (
             vec!["convert", "a.csv"],
-            UsageError::Missing { option: "<new.hbt>" },
+            UsageError::Missing {
+                option: "<new.hbt>",
+            },
         ),
         (
             vec!["convert", "a.csv", "b.hbt", "--draft", "--draft"],

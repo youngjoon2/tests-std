@@ -262,7 +262,11 @@ pub fn bench_v1() -> DeviceType {
         per_channel: false,
         safe: SafeDecl::Fixed(safe_state(
             name("off"),
-            condition("output == off", &["output"], compare(CompareOp::Eq, word("off"))),
+            condition(
+                "output == off",
+                &["output"],
+                compare(CompareOp::Eq, word("off")),
+            ),
         )),
         limit_kinds: Vec::new(),
         groups: vec![name("extra")],

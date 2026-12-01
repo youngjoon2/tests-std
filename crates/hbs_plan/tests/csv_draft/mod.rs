@@ -6,7 +6,7 @@
 use hbs_catalog::fixtures::{registry_csv_draft, registry_csv_draft_with};
 use hbs_catalog::{CsvCommand, CsvKind, CsvRole, Registry};
 use hbs_plan::scenario_csv::{
-    Format, ReconvertRefusal, Reason, convert, draft, reconvert, unconverted_label,
+    Format, Reason, ReconvertRefusal, convert, draft, reconvert, unconverted_label,
     unconverted_line, unconverted_lines,
 };
 use hbs_plan::{DutInput, PlanInput, Selection, SourceFile, build, build_run_selected};
@@ -17,30 +17,108 @@ use hbs_script::UnconvertedReason as R;
 use hbs_text::{TextBuffer, TextDocument};
 use proptest::prelude::*;
 
-macro_rules! pair {
-    ($name:literal) => {
-        (
-            $name,
-            include_str!(concat!("../../../../fixtures/s7/csv/draft/", $name, ".csv")),
-            include_str!(concat!("../../../../fixtures/s7/csv/draft/", $name, ".hbt")),
-        )
-    };
+/// The hand pairs of `fixtures/s7/csv/draft/`: each name with its CSV and its `.hbt`.
+const PAIRS: [(&str, &str, &str); 14] = [
+    (
+        "strict",
+        include_str!("../../../../fixtures/s7/csv/draft/strict.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/strict.hbt"),
+    ),
+    (
+        "unresolved",
+        include_str!("../../../../fixtures/s7/csv/draft/unresolved.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/unresolved.hbt"),
+    ),
+    (
+        "param",
+        include_str!("../../../../fixtures/s7/csv/draft/param.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/param.hbt"),
+    ),
+    (
+        "conflict",
+        include_str!("../../../../fixtures/s7/csv/draft/conflict.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/conflict.hbt"),
+    ),
+    (
+        "structure",
+        include_str!("../../../../fixtures/s7/csv/draft/structure.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/structure.hbt"),
+    ),
+    (
+        "timing",
+        include_str!("../../../../fixtures/s7/csv/draft/timing.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/timing.hbt"),
+    ),
+    (
+        "declaration",
+        include_str!("../../../../fixtures/s7/csv/draft/declaration.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/declaration.hbt"),
+    ),
+    (
+        "slot",
+        include_str!("../../../../fixtures/s7/csv/draft/slot.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/slot.hbt"),
+    ),
+    (
+        "hold",
+        include_str!("../../../../fixtures/s7/csv/draft/hold.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/hold.hbt"),
+    ),
+    (
+        "v2-words",
+        include_str!("../../../../fixtures/s7/csv/draft/v2-words.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/v2-words.hbt"),
+    ),
+    (
+        "v2-unit",
+        include_str!("../../../../fixtures/s7/csv/draft/v2-unit.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/v2-unit.hbt"),
+    ),
+    (
+        "v2-const",
+        include_str!("../../../../fixtures/s7/csv/draft/v2-const.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/v2-const.hbt"),
+    ),
+    (
+        "v2-range",
+        include_str!("../../../../fixtures/s7/csv/draft/v2-range.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/v2-range.hbt"),
+    ),
+    (
+        "v2-call",
+        include_str!("../../../../fixtures/s7/csv/draft/v2-call.csv"),
+        include_str!("../../../../fixtures/s7/csv/draft/v2-call.hbt"),
+    ),
+];
+
+/// The hand pair `name`.
+fn pair(name: &str) -> (&'static str, &'static str, &'static str) {
+    PAIRS
+        .into_iter()
+        .find(|(found, _, _)| *found == name)
+        .unwrap_or_else(|| panic!("no hand pair {name}"))
 }
 
 /// One hand pair of a reason: its name, the CSV, its draft, the count of each reason, and the
 /// rows that convert.
-type ReasonCase = (&'static str, &'static str, &'static str, Vec<(R, usize)>, usize);
+type ReasonCase = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Vec<(R, usize)>,
+    usize,
+);
 
 /// One hand pair per reason.
 fn reasons() -> Vec<ReasonCase> {
-    let (u, uc, uh) = pair!("unresolved");
-    let (p, pc, ph) = pair!("param");
-    let (c, cc, ch) = pair!("conflict");
-    let (s, sc, sh) = pair!("structure");
-    let (t, tc, th) = pair!("timing");
-    let (d, dc, dh) = pair!("declaration");
-    let (l, lc, lh) = pair!("slot");
-    let (h, hc, hh) = pair!("hold");
+    let (u, uc, uh) = pair("unresolved");
+    let (p, pc, ph) = pair("param");
+    let (c, cc, ch) = pair("conflict");
+    let (s, sc, sh) = pair("structure");
+    let (t, tc, th) = pair("timing");
+    let (d, dc, dh) = pair("declaration");
+    let (l, lc, lh) = pair("slot");
+    let (h, hc, hh) = pair("hold");
     vec![
         (u, uc, uh, vec![(R::Unresolved, 1)], 1),
         (p, pc, ph, vec![(R::Param, 1)], 0),
@@ -77,7 +155,7 @@ fn mystery() -> CsvCommand {
 #[test]
 fn a_file_the_strict_conversion_converts_is_its_own_draft() {
     let reg = registry_csv_draft();
-    let (_, csv, hbt) = pair!("strict");
+    let (_, csv, hbt) = pair("strict");
     assert_eq!(convert(&doc(csv), Format::Csv, &reg).as_deref(), Ok(hbt));
     let made = draft(&doc(csv), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(made.text, hbt);
@@ -299,7 +377,8 @@ fn a_plan_with_an_unconverted_line_does_not_run() {
         assert!(plan.into_runnable().is_err(), "{name}");
     }
     // The same lines converted run: the placeholder is the cause.
-    let converted = "uses example.bench main\ntest 1\n  step 1\n    main.on\n  step 2\n    main.off\n";
+    let converted =
+        "uses example.bench main\ntest 1\n  step 1\n    main.on\n  step 2\n    main.off\n";
     assert!(
         plan_of(converted, &reg, &none).into_runnable().is_ok(),
         "{:?}",
@@ -435,9 +514,7 @@ fn line_id(document: &TextDocument, number: usize) -> hbs_text::LineId {
 
 fn applied(document: &TextDocument, patches: &[hbs_text::Patch]) -> String {
     let mut buffer = TextBuffer::new(document.clone());
-    buffer
-        .apply(patches)
-        .unwrap_or_else(|e| panic!("{e:?}"));
+    buffer.apply(patches).unwrap_or_else(|e| panic!("{e:?}"));
     buffer.snapshot().as_str().to_owned()
 }
 
@@ -448,13 +525,13 @@ fn applied(document: &TextDocument, patches: &[hbs_text::Patch]) -> String {
 /// a line outside the slot rewritten, a result other than the strict conversion's.
 #[test]
 fn converting_again_changes_only_the_lines_of_its_slot() {
-    let (_, csv, hbt) = pair!("slot");
+    let (_, csv, hbt) = pair("slot");
     let reg = registry_csv_draft_with(vec![mystery()]);
     let document = doc(hbt);
-    let first = reconvert(&document, line_id(&document, 4), &reg)
-        .unwrap_or_else(|e| panic!("{e:?}"));
-    let second = reconvert(&document, line_id(&document, 5), &reg)
-        .unwrap_or_else(|e| panic!("{e:?}"));
+    let first =
+        reconvert(&document, line_id(&document, 4), &reg).unwrap_or_else(|e| panic!("{e:?}"));
+    let second =
+        reconvert(&document, line_id(&document, 5), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(first, second);
     assert_eq!((first.rows, first.uses, first.holds), (2, 0, 0));
     let after = applied(&document, &first.patches);
@@ -487,7 +564,7 @@ fn converting_again_changes_only_the_lines_of_its_slot() {
             Err(ReconvertRefusal::NotUnconverted)
         );
     }
-    let (_, _, held) = pair!("hold");
+    let (_, _, held) = pair("hold");
     let held = doc(held);
     assert_eq!(
         reconvert(&held, line_id(&held, 6), &reg),
@@ -510,7 +587,8 @@ fn converting_again_adds_the_hold_and_uses_lines_it_needs() {
         "uses example.bench main\ntest 1\n  step 1\n    unconverted slot '1,1,On,,0,'\n    unconverted unresolved '1,1,Mystery,,0,'\n  step 2\n    wait 3 ms\n"
     );
     let document = doc(&made.text);
-    let again = reconvert(&document, line_id(&document, 5), &reg).unwrap_or_else(|e| panic!("{e:?}"));
+    let again =
+        reconvert(&document, line_id(&document, 5), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!((again.rows, again.uses, again.holds), (2, 0, 1));
     assert_eq!(
         applied(&document, &again.patches),
@@ -524,7 +602,8 @@ fn converting_again_adds_the_hold_and_uses_lines_it_needs() {
     // A draft without `uses`: the role of the converted row is declared.
     let bare = "test 1\n  step 1\n    unconverted unresolved '1,1,Off,,0,'\n";
     let document = doc(bare);
-    let again = reconvert(&document, line_id(&document, 3), &reg).unwrap_or_else(|e| panic!("{e:?}"));
+    let again =
+        reconvert(&document, line_id(&document, 3), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!((again.uses, again.holds), (1, 0));
     assert_eq!(
         applied(&document, &again.patches),
@@ -533,7 +612,8 @@ fn converting_again_adds_the_hold_and_uses_lines_it_needs() {
     // A `hold` line that names the release already: none is added.
     let held = "uses example.bench main\ntest 1\n  step 1\n    unconverted unresolved '1,1,On,,0,'\n  unconverted hold 'main.off'\n";
     let document = doc(held);
-    let again = reconvert(&document, line_id(&document, 4), &reg).unwrap_or_else(|e| panic!("{e:?}"));
+    let again =
+        reconvert(&document, line_id(&document, 4), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(again.holds, 0);
     assert_eq!(
         applied(&document, &again.patches),
@@ -619,7 +699,7 @@ fn an_unconverted_line_has_no_csv_form() {
         );
     }
     assert_eq!(
-        unconverted_lines(&hbs_script::parse(&doc(pair!("slot").2)))
+        unconverted_lines(&hbs_script::parse(&doc(pair("slot").2)))
             .iter()
             .map(|(_, r)| *r)
             .collect::<Vec<_>>(),
@@ -636,12 +716,12 @@ fn an_unconverted_line_has_no_csv_form() {
 fn every_rule_of_version_2_converts_both_ways() {
     let reg = registry_csv_draft();
     for (name, csv, hbt) in [
-        pair!("v2-words"),
-        pair!("v2-unit"),
-        pair!("v2-const"),
-        pair!("v2-range"),
-        pair!("v2-call"),
-        pair!("strict"),
+        pair("v2-words"),
+        pair("v2-unit"),
+        pair("v2-const"),
+        pair("v2-range"),
+        pair("v2-call"),
+        pair("strict"),
     ] {
         assert_eq!(
             convert(&doc(csv), Format::Csv, &reg).as_deref(),

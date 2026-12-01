@@ -170,10 +170,22 @@ fn version_2_refuses_what_its_rules_do_not_take() {
         refusal(&one_command(2, &body, items))
     };
     assert_eq!(call("example.cycle@1", "none", false), None);
-    assert_eq!(call("example.cycle", "none", false), Some("call / member".into()));
-    assert_eq!(call("example.cycle@01", "none", false), Some("call / member".into()));
-    assert_eq!(call("example.cycle@1", "fixed:main", false), Some("call / role".into()));
-    assert_eq!(call("example.cycle@1", "none", true), Some("call / role".into()));
+    assert_eq!(
+        call("example.cycle", "none", false),
+        Some("call / member".into())
+    );
+    assert_eq!(
+        call("example.cycle@01", "none", false),
+        Some("call / member".into())
+    );
+    assert_eq!(
+        call("example.cycle@1", "fixed:main", false),
+        Some("call / role".into())
+    );
+    assert_eq!(
+        call("example.cycle@1", "none", true),
+        Some("call / role".into())
+    );
     let params = (
         "params",
         "params = { level = \"level\" }",
@@ -197,7 +209,10 @@ fn version_2_refuses_what_its_rules_do_not_take() {
         case(vec![(
             "words",
             "words = { level = { ONE = \"1one\" } }",
-            TreeItem::inline(vec![("level", TreeItem::inline(vec![("ONE", text("1one"))]))])
+            TreeItem::inline(vec![(
+                "level",
+                TreeItem::inline(vec![("ONE", text("1one"))])
+            )])
         )]),
         Some("words".into())
     );
@@ -211,7 +226,10 @@ fn version_2_refuses_what_its_rules_do_not_take() {
             (
                 "words",
                 "words = { level = { ONE = \"one\" } }",
-                TreeItem::inline(vec![("level", TreeItem::inline(vec![("ONE", text("one"))]))])
+                TreeItem::inline(vec![(
+                    "level",
+                    TreeItem::inline(vec![("ONE", text("one"))])
+                )])
             ),
         ]),
         Some("words / params".into())
@@ -229,7 +247,10 @@ fn version_2_refuses_what_its_rules_do_not_take() {
         );
     }
     let expect = |params: Vec<(&str, &str)>| {
-        let written: Vec<String> = params.iter().map(|(k, v)| format!("{k} = \"{v}\"")).collect();
+        let written: Vec<String> = params
+            .iter()
+            .map(|(k, v)| format!("{k} = \"{v}\""))
+            .collect();
         let body = format!(
             "names = [\"E\"]\nkind = \"expect\"\nobserve = \"event\"\ntype = \"example.bench@1\"\nmember = \"edge\"\nrole = \"fixed:main\"\nparams = {{ {} }}\n",
             written.join(", ")
@@ -248,10 +269,20 @@ fn version_2_refuses_what_its_rules_do_not_take() {
         ];
         refusal(&one_command(2, &body, items))
     };
-    assert_eq!(expect(vec![("lo", "expected_min"), ("hi", "expected_max")]), None);
-    assert_eq!(expect(vec![("lo", "expected_min")]), Some("expected / range".into()));
     assert_eq!(
-        expect(vec![("lo", "expected_min"), ("hi", "expected_max"), ("v", "expected")]),
+        expect(vec![("lo", "expected_min"), ("hi", "expected_max")]),
+        None
+    );
+    assert_eq!(
+        expect(vec![("lo", "expected_min")]),
+        Some("expected / range".into())
+    );
+    assert_eq!(
+        expect(vec![
+            ("lo", "expected_min"),
+            ("hi", "expected_max"),
+            ("v", "expected")
+        ]),
         Some("expected / range".into())
     );
 }

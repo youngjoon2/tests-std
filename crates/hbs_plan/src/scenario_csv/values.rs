@@ -260,9 +260,7 @@ pub(super) fn same_value(
         return false;
     };
     match (&left, &right) {
-        (Value::Quantity(a), Value::Quantity(b)) => {
-            a.compare(b) == Ok(std::cmp::Ordering::Equal)
-        }
+        (Value::Quantity(a), Value::Quantity(b)) => a.compare(b) == Ok(std::cmp::Ordering::Equal),
         _ => left == right,
     }
 }

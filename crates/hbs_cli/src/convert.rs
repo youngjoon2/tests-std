@@ -120,8 +120,8 @@ fn refused(source: &Path, refusals: &[Refusal], err: &mut dyn Write) -> ConvertC
 
 /// Makes `destination` with `bytes`, only when it is not there (`SaveBaseline::Absent`).
 fn store(destination: &Path, bytes: &[u8], err: &mut dyn Write) -> Result<(), ConvertCode> {
-    let saved = prepare_save(destination)
-        .and_then(|target| save_file(target, bytes, SaveBaseline::Absent));
+    let saved =
+        prepare_save(destination).and_then(|target| save_file(target, bytes, SaveBaseline::Absent));
     match saved {
         Ok(()) => Ok(()),
         Err(SaveFailure::ChangedOnDisk { .. }) => {
@@ -174,7 +174,10 @@ fn summary(
         .unconverted
         .iter()
         .map(|(reason, count)| {
-            format!("{} {count}", scenario_csv::unconverted_label(*reason, language))
+            format!(
+                "{} {count}",
+                scenario_csv::unconverted_label(*reason, language)
+            )
         })
         .collect();
     let total = draft.unconverted_lines();

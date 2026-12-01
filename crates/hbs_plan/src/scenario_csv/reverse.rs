@@ -468,9 +468,11 @@ impl Writer<'_> {
 
     /// Whether a CSV command of the packs' maps calls a command of the name `call` names.
     fn mapped_call(&self, call: &hbs_script::Call) -> bool {
-        self.reg.csv_commands().entries().iter().any(
-            |m| matches!(&m.kind, CsvKind::Call(id) if id.name == call.name.value),
-        )
+        self.reg
+            .csv_commands()
+            .entries()
+            .iter()
+            .any(|m| matches!(&m.kind, CsvKind::Call(id) if id.name == call.name.value))
     }
 
     /// `call NAME …` (version 2, ADR 0056): the call resolves to one group or code command of
@@ -520,7 +522,8 @@ impl Writer<'_> {
             kv.push(format!("{}={}", n.as_str(), role.as_str()))
         }
         // An argument the map gives no CSV key for has no CSV form: the line resolves.
-        let unmapped = |name: &str| -> Problem { (Reason::Unmapped, format!("{label} · {name}").into()) };
+        let unmapped =
+            |name: &str| -> Problem { (Reason::Unmapped, format!("{label} · {name}").into()) };
         let constant = |name: &Name| map.constants().any(|(c, _)| c == name);
         let mut add = |name: &Name, val: &Spanned<ValueExpr>| -> Result<(), Problem> {
             let key = match map.key_for(name.as_str()) {

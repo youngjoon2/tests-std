@@ -35,9 +35,7 @@ fn unconverted(text: &str) -> Vec<(UnconvertedReason, String)> {
     kinds_of(&script)
         .into_iter()
         .filter_map(|kind| match kind {
-            NodeKind::Unconverted(line) => {
-                Some((line.reason.value, line.original.value.clone()))
-            }
+            NodeKind::Unconverted(line) => Some((line.reason.value, line.original.value.clone())),
             _ => None,
         })
         .collect()
@@ -75,7 +73,11 @@ fn the_reasons_are_closed_words_and_the_head_is_no_keyword() {
         Keyword::Ask,
         Keyword::Operator,
     ];
-    assert!(keywords.iter().all(|keyword| keyword.as_str() != UNCONVERTED));
+    assert!(
+        keywords
+            .iter()
+            .all(|keyword| keyword.as_str() != UNCONVERTED)
+    );
 }
 
 /// The places (section 19.1 and 31): a test body, a step, the sections of a test and of the
@@ -165,12 +167,7 @@ fn the_tokens_are_two_keywords_and_a_text() {
     let script = parse(&document);
     let found: Vec<(&str, TokenClass)> = tokens(&document, &script)
         .into_iter()
-        .map(|token| {
-            (
-                &text[token.range.start..token.range.end],
-                token.class,
-            )
-        })
+        .map(|token| (&text[token.range.start..token.range.end], token.class))
         .collect();
     assert_eq!(
         found,

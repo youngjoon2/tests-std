@@ -542,7 +542,10 @@ fn uses_place(document: &TextDocument, script: &Script) -> usize {
         });
     match after.and_then(|node| line_of(document, last_line(node).unwrap_or(node.line))) {
         Some(line) => line.range.end,
-        None => document.lines().first().map_or(0, |line| line.content.start),
+        None => document
+            .lines()
+            .first()
+            .map_or(0, |line| line.content.start),
     }
 }
 
@@ -584,9 +587,7 @@ impl HeldWalk<'_> {
                     if let Some(effect) = self.effect(&action.role.value, &action.verb.value) {
                         let at = line_of(self.document, node.line);
                         let number = at.map_or(0, |l| l.number);
-                        let text = at
-                            .and_then(|l| self.document.text(l.content))
-                            .unwrap_or("");
+                        let text = at.and_then(|l| self.document.text(l.content)).unwrap_or("");
                         self.holdings.apply(effect, number, text);
                     }
                 }

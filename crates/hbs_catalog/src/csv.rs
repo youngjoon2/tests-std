@@ -280,7 +280,9 @@ fn declaration(
         if field("observe").is_some() {
             return Err("kind / observe");
         }
-        let id = string("member").and_then(command_id).ok_or("call / member")?;
+        let id = string("member")
+            .and_then(command_id)
+            .ok_or("call / member")?;
         let last = id.name.as_str().rsplit('.').next().unwrap_or_default();
         let member = Name::new(last).ok_or("call / member")?;
         (CsvKind::Call(id), member)
@@ -405,7 +407,9 @@ fn declaration(
                 }
                 let key = keys.iter_mut().find(|k| k.key == e.key);
                 match key {
-                    Some(key) if !words.is_empty() && key.unit.is_none() && kind != CsvKind::Wait => {
+                    Some(key)
+                        if !words.is_empty() && key.unit.is_none() && kind != CsvKind::Wait =>
+                    {
                         key.words = words
                     }
                     _ => return Err("words / params"),
