@@ -48,6 +48,11 @@
    - 그래서 둘 다 저장소 밖이다. 이 꾸러미는 네트워크 없는 PC가 Rust 1.98.1 MSVC를 갖추는 길을 조사해 `docs\process\setup.md`에 적는다. 예: 오프라인 설치본과 rustup의 관계, `ops\env.ps1`·`ops\setup.cmd`가 그 설치를 받아들이는지.
    - 받아들이지 않으면 바꿀 곳과 까닭을 「리드에게 요청」에 적는다. 툴체인을 설치하거나 지우지 않는다.
 
+## 더 하는 것 (J99, BB3-FIX-TOOL 보고의 요청)
+
+- **`ops\setup.cmd`의 빈 인자.** `ops\setup.cmd ""`와 `ops\setup.cmd apply ""`가 빈 인자를 인자로 보고 2로 거부한다(`build-app.cmd`와 같은 꼴, `packages/BB3-FIX-TOOL/report.md`). 자체 시험이 `setup-cmd-argument` 옆에서 본다.
+- **`docs\process\setup.md` 169행.** 외부 소스가 어디서 오는지 적는 그 줄을 J98 뒤의 사실(`vendor/`)로 고친다.
+
 ## 수용 기준
 
 1. **네트워크 없이 빌드된다.** 아래를 보고에 적는다.

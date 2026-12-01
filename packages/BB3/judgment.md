@@ -70,3 +70,10 @@
   - cargo는 `vendor/`만 보고 오프라인으로 돈다. `vendor/`는 스크립트가 짓고 gate가 지킨다.
   - 툴체인과 MSVC는 저장소 밖이다. 오프라인으로 갖추는 길은 문서로 둔다.
 - **차례.** gate와 `tools/`를 고치므로 BB3 고침 물결(BB3-FIX-TOOL 포함)이 병합된 main에서 시작한다.
+
+## J99 BB3-FIX-TOOL 보고(a8abfd7a, 자기 gate와 자체 시험 448 PASS)
+
+- 받아들인다. 병합은 물결의 마지막이다(J95).
+- F18의 판단(gate에 `--offline`을 붙이지 않고 문서를 사실대로)을 받아들인다. 네트워크 없는 빌드는 VENDOR(J98)가 닫는다.
+- 요청 둘(`ops\setup.cmd`의 빈 인자, `setup.md` 169행)은 VENDOR가 한다. 같은 파일을 고치기 때문이다.
+- `functional-spec.md`, `runtime.md` 6.3절, `handover.md`의 몫은 BB3-FIX-DOC가 한다.
