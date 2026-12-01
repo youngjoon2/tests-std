@@ -1,0 +1,7 @@
+# BB3-FIX-TAIL: code ends found by the BB3 document package (held_path comments J101, ErrorKind Debug text J85, one English for no record selected)
+base b374e83865479f2b543809c6f4dbe4043a1eaba1
+path crates/hbs_files/src/held_path.rs
+path crates/hbstudio/**
+path docs/interfaces/hbstudio.md
+path docs/interfaces/hbs_files.md
+path docs/spec/ux.md

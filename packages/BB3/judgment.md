@@ -114,3 +114,13 @@
   - **N2.** 출력 실패 줄의 LF는 열린 줄이다.
   - **N3.** 부하에서 흔들리는 `control::an_unread_control_pipe_cannot_block_the_run_safety_worker`는 J78·J82 쪽의 열린 줄이다. 전체 gate에서 떨어지면 그때 판단한다.
 - 병합: main 사본 핵심 gate PASS 뒤에 한다.
+
+## J104 BB3-FIX-DOC 보고(f598dd0b, 자기 gate와 main 사본 핵심 gate PASS)
+
+- 받아들인다. 병합했다.
+- 요청 1~3은 새 꾸러미 BB3-FIX-TAIL(g1)이 한다:
+  - `held_path.rs`의 주석 둘(J101)
+  - `assess_new`의 `ErrorKind` `Debug` 꼴(J85)
+  - 「고른 기록 없음」의 영어 `No record chosen`을 `No record selected`로
+- 괄호 안의 소문자 꼴(`Unavailable (no record selected)`)은 이유 글의 규칙이므로 그대로 둔다.
+- 요청 4: VENDOR 몫 문서에 더할 것은 없다.
