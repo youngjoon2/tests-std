@@ -1,6 +1,6 @@
 # 코드 지도: 색인
 
-main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지, 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef`까지 맞췄다). 저장소의 뿌리 폴더, 크레이트 51개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
+main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지, 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef`까지, 세 번째 블랙박스 검토 뒤의 고침 BB3-FIX의 몫은 꾸러미 BB3-FIX-DOC가 main `6756685e`까지 맞췄다). 저장소의 뿌리 폴더, 크레이트 51개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
 
 | 지도 | 다루는 것 |
 |---|---|
@@ -333,7 +333,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 - **지킬 규칙.** DR-1~DR-8, LC-1, RS-3(tokio 없음), RS-6, AR-5. 분류되지 않은 크레이트는 gate가 거부한다.
 - **꾸러미.** 계약 변경. 한 번에 하나만 돈다([lead.md](../../process/lead.md) 4절).
 - **시험.** 새 크레이트와 쓰는 크레이트에 `--all-features`. 핵심 gate는 매니페스트와 lock의 바뀜에 알림만 찍으므로 전체 gate(`-Mode full`)를 돌린다.
-- **외부 의존이 바뀌면.** `Cargo.lock`이 제품 실행 파일이 링크하는 외부 패키지나 그 판을 바꾸면 같은 커밋에서 `.\tools\third-party.ps1`을 돌려 `third-party/`를 다시 쓴다. 범위 파일에 `path third-party/**`를 둔다. 그러지 않으면 gate의 `layers` 단계가 목록의 어긋남으로 실패한다(판정 J79, [lead.md](../../process/lead.md) 4절).
+- **외부 의존이 바뀌면.** `Cargo.lock`이 제품 실행 파일이 링크하는 외부 패키지나 그 판을 바꾸면 같은 커밋에서 `.\tools\third-party.ps1`을 돌려 `third-party/`를 다시 쓴다. 범위 파일에 `path third-party/**`를 둔다. 그러지 않으면 gate의 `layers` 단계가 목록의 어긋남으로 실패한다(판정 J79, [lead.md](../../process/lead.md) 4절). `third-party\`에 쓸 이름과 대소문자만 다른 파일이나 폴더(폴더 자신 포함)가 있으면 스크립트는 아무것도 바꾸지 않고 두 이름을 말하며 1로 끝난다. 그 이름을 사람이 고치거나 지운 뒤 다시 돌린다(검토 BB3-FN의 F17, 꾸러미 BB3-FIX-TOOL).
 - **예.** `e50fbff` AIC-C(새 크레이트 `hbs_control_mcp`의 골격: `Cargo.toml`, `Cargo.lock`, 크레이트의 `Cargo.toml`과 시험 대상, `layers.json`의 `sets.io`·`crates`·`reach`·`api` `control-mcp`·`testBins.map`, `AGENTS.md`, `tools/README.md`).
 
 ### 4.11 설정
