@@ -1,0 +1,9 @@
+# LOAD: three hbs_cli tests that fail under load (cause and deterministic fix)
+base 67c119a1940486839ecce38ce2f520693e91eb5a
+path crates/hbs_cli/**
+path crates/hbs_testkit/**
+path crates/hbs_rpc/**
+path crates/hbs_engine/**
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_testkit.md
+path docs/interfaces/hbs_rpc.md

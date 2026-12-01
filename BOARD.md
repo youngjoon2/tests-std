@@ -139,6 +139,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | CSVD | CSV 초안 가져오기(`unconverted`, 다시 변환, 대응표 판 2), ADR 0056, 계약과 N 구현 | n5, Opus | merged(main 5a2a8dd1. 끝 b72007f6, 수정 회차 1, main 사본 핵심 gate PASS, J114) | CSVD-G |
 | P2-C | 2단계 계약 변경: 로컬 벤치 층, 실행 묶음, 계산 코드 명령, 기록 판 5, ADR 0057~0059 | n4, Opus | 보고(09aed7ab) → 수정 회차 2(main 합침: CSVD·TOK·ONB-2) | LB-N, CALC-N1·N2, SUITE-N1·N2 |
 | TOK | 흔들리는 빌드 자리 자체 시험 `tokens-vanishing-slot-file-is-busy`의 원인과 결정적 고침 | n1, Opus | 보고(01e6b263, 자체 시험 554 PASS, J117: PowerShell 5.1 컴파일 꼴의 catch 고르기 결함) → merged(main 4a06dde4) | PS1-CATCH(모든 .ps1에 규칙) |
+| LOAD | 부하에서 흔들리는 hbs_cli 시험 셋(제어 파이프, 경쟁 연결, 디버그 수동 읽기)의 원인과 결정적 고침 | n1, Opus | 진행 | — |
 | PKX | 팩 설치 UX와 zip 설치(다이제스트 필수), ADR 0060, 보안 별도 검토 | g2, Opus | 진행(base 7cdbb496) | 보안 별도 검토(Fable) |
 ## 세 번째 블랙박스 검토 BB3 (Fable 5.2, 2026-12-01)
 소유자 요청 "fable5.2를 통해서 기능,uiux 독립 검증 및 리뷰 진행". 공통 `packages/BB3/common.md`, 판정 `packages/BB3/judgment.md`(J95~J97), 고침 공통 `packages/BB3-FIX/common.md`. 기준 main e63f52ee.
