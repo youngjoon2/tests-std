@@ -252,6 +252,7 @@ tools\cargo.cmd test -p hbs_text --all-features
 ```
 
 - `env` checks the shell first (Rust 1.98.1 with the MSVC host, the override in place) and stops with the reason when something is off.
+- The build needs no network. The sources of the external packages are in the repository's `vendor\` folder, and cargo reads only that folder, offline (`.cargo\config.toml`, [ADR 0055](docs/adr/0055-vendored-dependencies.md)); a package missing there is cargo's error, never a download. The toolchain, MSVC, the Windows SDK and git are not in the repository: a PC without network installs them as [`docs/process/setup.md`](docs/process/setup.md#12-네트워크-없는-pc) section 12 says.
 - Run cargo only through `tools\cargo.ps1` or `tools\cargo.cmd`: all worktrees share two build slots with two jobs each, and a build is refused when the drive has less than 30 GB free.
 - From a PowerShell prompt, quote cargo's separator: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings`.
 
@@ -306,6 +307,7 @@ templates/     the welcome example and the driver template packs
 conformance/   conformance test vectors per device type
 fixtures/      hand-written test data, by stage
 third-party/   the license texts of the external packages the executables link (written by tools\third-party.ps1)
+vendor/        the sources of the external packages, which cargo builds from offline (written by tools\vendor.ps1)
 docs/          design, decisions, contracts, rules, specifications, process, user manual
 ops/           shell checks, first-time setup, package worktrees, the commit hook
 tools/         the gate, the cargo wrappers with build slots, layer and scan policies

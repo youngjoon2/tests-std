@@ -85,7 +85,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 - **"이 단계에 없음" 오류.** 식별자는 `NotInThisStage`다(`tools\policy\names.json`의 `stageStubMarker`). 필요한 크레이트가 오류의 한 갈래로 정의하고, 마지막 골격 자리를 채우는 꾸러미가 그 갈래를 없앤다. gate는 `.rs` 파일에서 이 식별자를 매번 세고, `-Mode full -StageEnd`는 하나라도 남아 있으면 실패한다.
 - **크레이트를 들이는 일은 계약 커밋이 한다.** 크레이트는 계약 커밋으로만 작업공간에 들어온다. 3단계에는 두 차선의 비계 꾸러미 하나(S3-C0)가 새 크레이트를 모두 들인다([ADR 0032](../adr/0032-stage-3-contract-decisions.md) A). 같은 커밋이 크레이트를 뿌리 `Cargo.toml`, `Cargo.lock`, `tools\policy\layers.json`에 넣는다. 순서는 `tools\README.md`의 "Adding a crate"다.
 - **그 세 파일을 고치는 것은 계약 꾸러미의 에이전트다.** 계약 꾸러미의 범위 파일은 세 파일을 `protected`로 정확히 적는다. 주도 세션은 수락하고 병합한다. 병렬 worktree는 그 파일들을 건드리지 않는다. 이 파일들을 고치는 꾸러미는 한 번에 하나만 돌린다.
-- **의존성을 바꾸면 `third-party\`도 다시 쓴다(판정 J79).** `Cargo.lock`이 실행 파일이 링크하는 외부 패키지나 그 판을 바꾸면, 그 꾸러미의 에이전트가 같은 커밋에서 `.\tools\third-party.ps1`을 돌린다. 주도 세션은 그 꾸러미의 범위 파일에 `path third-party/**`를 둔다. 그러지 않으면 gate의 `layers` 단계가 목록의 어긋남으로 실패한다(`tools\README.md`의 "Third-party licenses").
+- **의존성을 바꾸면 `vendor\`와 `third-party\`도 다시 쓴다(판정 J79, J98).** 주도 세션은 `Cargo.lock`을 바꾸는 꾸러미의 범위 파일에 `path vendor/**`, `protected .cargo/config.toml`, `path third-party/**`를 둔다. `vendor/`는 `path vendor/**` 그 자체로만 허락된다([AGENTS.md](../../AGENTS.md) 7절). 그 꾸러미의 에이전트는 같은 꾸러미에서 다음 순서로 돌린다.
+  1. `.\tools\vendor.ps1`: `vendor\`와 `.cargo\config.toml`을 다시 짓는다
+  2. `.\tools\third-party.ps1`: 실행 파일이 링크하는 외부 패키지의 목록과 본문을 다시 쓴다
+  3. gate
+
+  빠뜨리면 gate의 `vendor` 단계나 `layers` 단계가 어긋남으로 실패한다. 새 패키지를 받는 동안만 네트워크를 쓰는 절차는 `tools\README.md`의 "Vendored sources"에 있고, 목록은 같은 문서의 "Third-party licenses"다([ADR 0055](../adr/0055-vendored-dependencies.md)).
+
+  **받기 단계의 네트워크(주도 세션의 결정, 판정 J109).** `Cargo.lock`을 바꾸는 꾸러미는 그 `brief.md`가 받기 단계를 명시해 허락할 때만 네트워크를 쓴다. 받는 곳은 `deny.toml`의 `[sources]`가 허락한 출처뿐이다: crates.io의 색인과, `rev`로 고정한 git 출처(`allow-git`). 받는 동안만 `.cargo\config.toml`의 `[net]`과 `[source…]`를 빼고, 끝나면 `tools\vendor.ps1`이 그 글을 다시 쓴다(`tools\README.md`의 "Vendored sources"). 시험이 바깥 네트워크를 쓰지 않는다는 [AGENTS.md](../../AGENTS.md) 3절은 그대로다.
 - 계약의 초안도 에이전트가 쓴다. 수락은 주도 세션이 한다. 수락한 뒤 전체 gate를 돌린다.
 - 계약이 병합되기 전에는 그 계약에 기대는 꾸러미를 띄우지 않는다. 병합하면 [interfaces.md](../architecture/interfaces.md)의 상태를 "골격 병합"으로 고친다.
 - 병합된 계약을 바꾸는 것은 계약 변경 꾸러미뿐이다. 기능 꾸러미에 끼워 넣지 않는다. 기준 파일을 다시 만드는 것도 계약 변경 꾸러미뿐이다.

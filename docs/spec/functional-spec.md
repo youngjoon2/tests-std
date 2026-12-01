@@ -1,6 +1,6 @@
 # hbstudio 기능 사양서
 
-기능 조사의 기준은 main `20eff48`이며, 화면과 설정은 ADR 0053 적용 뒤의 구현을 반영했다. 두 번째 블랙박스 검토의 고침(BB2-FIX)과 남은 후속의 정리(FU3)가 바꾼 자리는 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 세 번째 블랙박스 검토의 고침(BB3-FIX-OP, -UI, -FN, -TOOL, -REST)이 바꾼 자리는 꾸러미 BB3-FIX-DOC가 main `6756685e`의 코드로 맞췄다. 이 문서는 지금 트리에 구현된 기능을 기능마다 한 자리에 모은 지도다. 규범이 아니다. 규범은 [요구](requirements.md), [설계](../design/README.md), [화면 기준](ux.md), 계약 문서(`docs/interfaces/`)이고, 이 문서와 그것들이 다르면 규범이 맞다.
+기능 조사의 기준은 main `20eff48`이며, 화면과 설정은 ADR 0053 적용 뒤의 구현을 반영했다. 두 번째 블랙박스 검토의 고침(BB2-FIX)과 남은 후속의 정리(FU3)가 바꾼 자리는 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 세 번째 블랙박스 검토의 고침(BB3-FIX-OP, -UI, -FN, -TOOL, -REST)이 바꾼 자리는 꾸러미 BB3-FIX-DOC가 main `6756685e`의 코드로 맞췄다. 외부 패키지의 소스를 저장소에 담은 꾸러미 VENDOR가 바꾼 자리(FS-QLT-1, FS-QLT-2)는 꾸러미 VENDOR-DOC가 main `6288a539`로 맞췄다. 이 문서는 지금 트리에 구현된 기능을 기능마다 한 자리에 모은 지도다. 규범이 아니다. 규범은 [요구](requirements.md), [설계](../design/README.md), [화면 기준](ux.md), 계약 문서(`docs/interfaces/`)이고, 이 문서와 그것들이 다르면 규범이 맞다.
 
 ## 0. 읽는 법
 
@@ -44,7 +44,7 @@
 옛 실행 도구의 이름과 옛 어휘가 트리에 없다.
 
 - **입구.** gate의 `scans` 단계. 정책은 `tools/policy/names.json`이다.
-- **규칙과 한계.** 추적되는 모든 텍스트 파일과 그 경로를 훑는다. 예외는 정책 파일 자신뿐이고 폴더 예외는 없다. `legacy\`는 지웠다.
+- **규칙과 한계.** 추적되는 모든 텍스트 파일과 그 경로를 훑는다. 예외는 정책 파일 자신과 폴더 하나 `vendor\`다. `legacy\`는 지웠다. `vendor\`는 외부 패키지의 소스를 저자의 글 그대로 담으므로 훑지 않고, gate의 `vendor` 단계가 따로 본다(꾸러미 VENDOR, 판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md), [FS-QLT-1](#fs-qlt-1)). 작업공간 크레이트는 그 폴더의 파일을 자기 소스로 쓸 수 없다: 크레이트 밖을 가리키는 `#[path]`·`include!`는 `layers` 단계가, 훑기가 보지 않는 파일의 컴파일은 `clippy` 단계의 컴파일된 파일 검사가 실패시킨다([`tools/README.md`](../../tools/README.md#gate-stages)의 Gate stages).
 - **검증.** ACC-0.2, ACC-7.1 자동 시험으로 확인.
 - **근거.** PRD-2, PRD-3, D1. 설계 [12장](../design/12-migration.md). [`tools/README.md`](../../tools/README.md)의 Scans.
 - **크레이트.** 없음(`tools/gate.ps1`).
@@ -1372,8 +1372,8 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, 시험을 기계로 검사한다.
 
 - **입구.** `tools/gate.ps1 -Mode core|full`, 자체 시험 `tools/test-gate.ps1`.
-- **규칙과 한계.** 계층과 의존 규칙 DR-1~DR-8은 `tools/policy/layers.json`으로 본다. 의존성은 대장의 것뿐이고 tokio는 없다. private 값의 꼴(사용자 경로)도 훑는다. `links` 단계가 Markdown 링크와 앵커를 본다(꾸러미 FU-TOOL). `layers` 단계는 앱 실행 폴더의 배치가 코드가 찾는 자리와 같은지, 두 스크립트의 고지문 목록이 정책 `appFolder.notices`와 같고 제품 소스가 컴파일 때 읽는 파일마다 고지문이 있는지(꾸러미 FU3-TOOL), 트리의 `third-party/`가 실행 파일이 링크하는 외부 패키지와 그 라이선스 본문과 같은지(꾸러미 FU3-LIC)도 본다. 마지막 줄은 `[gate] PASS (...)`나 `[gate] FAIL [<단계>]: <이유>`다.
-- **검증.** ACC-0.1, ACC-0.3 자동 시험으로 확인.
+- **규칙과 한계.** 계층과 의존 규칙 DR-1~DR-8은 `tools/policy/layers.json`으로 본다. 의존성은 대장의 것뿐이고 tokio는 없다. private 값의 꼴(사용자 경로)도 훑는다. `links` 단계가 Markdown 링크와 앵커를 본다(꾸러미 FU-TOOL). `layers` 단계는 앱 실행 폴더의 배치가 코드가 찾는 자리와 같은지, 두 스크립트의 고지문 목록이 정책 `appFolder.notices`와 같고 제품 소스가 컴파일 때 읽는 파일마다 고지문이 있는지(꾸러미 FU3-TOOL), 트리의 `third-party/`가 실행 파일이 링크하는 외부 패키지와 그 라이선스 본문과 같은지(꾸러미 FU3-LIC)도 본다. 단계 `vendor`(`links` 다음, `layers` 앞, 모든 모드)는 외부 패키지의 소스 `vendor/`와 `.cargo/config.toml`을 `Cargo.lock`과 견준다: 패키지 폴더의 집합, 폴더마다 `.cargo-checksum.json`의 꼴과 lock의 체크섬, 파일마다의 SHA-256과 목록 밖 파일, 설정의 글, 그리고 `cargo metadata --offline`과 `cargo tree`로 빌드가 컴파일하는 패키지는 소스를, 나머지는 매니페스트와 빈 대역 파일만 담았는지(꾸러미 VENDOR, 판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). 줄 `[gate] Vendored sources: …`가 그 수를 말한다. 다른 트리 검사(형식, 링크, `layers`의 파일 검사, 훑기, 컴파일된 파일 검사)는 `vendor/`를 건너뛴다. 이 단계가 못 보는 것: 파일과 `.cargo-checksum.json`의 그 줄을 함께 바꾸면 통과한다(오프라인으로는 crates.io의 압축본이나 git 커밋과 견줄 수 없다). 범위 파일에서 `vendor/`는 폴더 단위로 보호되어 `path vendor/**` 그 자체로만 허락된다. 마지막 줄은 `[gate] PASS (...)`나 `[gate] FAIL [<단계>]: <이유>`다.
+- **검증.** ACC-0.1, ACC-0.3 자동 시험으로 확인. `vendor` 단계는 수용 항목 없음. 자체 시험(`tools/test-gate.ps1`)의 `vendor-*`, `vendor-shape-*`, `vendor-stage-*`(예: `vendor-stage-one-byte-changed`, `vendor-stage-package-missing`), `paths-vendor-needs-its-own-entry`.
 - **근거.** QLT-2, QLT-3, QLT-7. [overview.md](../architecture/overview.md), [dependencies.md](../architecture/dependencies.md). [`tools/README.md`](../../tools/README.md).
 - **크레이트.** 없음(`tools/`).
 
@@ -1382,9 +1382,9 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 빌드는 토큰 스크립트로만 돌리고 디스크 예산을 지킨다.
 
 - **입구.** `tools/cargo.ps1`(PowerShell), `tools/cargo.cmd`(cmd.exe).
-- **규칙과 한계.** 모든 worktree에 빌드 자리가 둘, 작업 수는 2다. 드라이브 여유가 30 GB 아래면 거부한다. 산출물은 worktree의 `target\` 아래다. 앱 실행 폴더는 `ops\build-app.ps1`·`ops\build-app.cmd`가 같은 입구로 release를 지어 `target\app\`에 꾸린다: 제품 실행 파일 여섯, `packs\`, `templates\`, 그리고 라이선스와 고지문 `notices\`(저장소의 라이선스, 실은 글꼴·아이콘·색·GPUI 코드의 고지문, 링크되는 외부 패키지의 목록과 라이선스 본문 `notices\third-party\`). 그 외부 패키지 목록은 `tools\third-party.ps1`이 `Cargo.lock`에서 오프라인으로 다시 쓴다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). `third-party\`에 쓸 이름과 대소문자만 다른 파일이나 폴더(폴더 자신 포함)가 있으면 그 스크립트는 아무것도 바꾸지 않고 두 이름을 말하며 1로 끝난다(Windows는 두 이름을 하나로 연다. 검토 BB3-FN의 F17, 꾸러미 BB3-FIX-TOOL). `build-app`의 두 입구는 인자를 받지 않고, 빈 인자(`""`)도 인자로 보아 2로 거부한다(검토 BB3-FN의 F19). 스크립트(`third-party.ps1`)는 cargo를 `--offline`으로만 돌린다. gate의 `layers` 단계는 같은 `cargo tree --offline`을 그 단계의 메타데이터 위에서 돌리고, 그 메타데이터를 짓는 `cargo metadata --format-version 1 --all-features --locked`는 빌드처럼 `--offline` 없이 돌아 PC에 없는 소스를 받을 수 있다(검토 BB3-FN의 F18, 판정 J99: 문서를 사실대로 고쳤고 gate의 동작은 그대로다. 네트워크 없는 빌드는 꾸러미 VENDOR의 몫).
-- **검증.** ACC-0.3 자동 시험으로 확인. 꾸러미 BB3-FIX-TOOL의 자체 시험(`tools/test-gate.ps1`): `third-party-writer-refuses-a-file-in-another-letter-case`, `…-a-folder-…`, `…-a-top-folder-…`, `third-party-script-refuses-another-letter-case`, `third-party-network-as-the-readme-says`, `build-app-cmd-takes-no-empty-argument`, `build-app-ps1-takes-no-empty-argument`.
-- **근거.** QLT-8. [`tools/README.md`](../../tools/README.md). [ADR 0044](../adr/0044-build-from-cmd.md).
+- **규칙과 한계.** 모든 worktree에 빌드 자리가 둘, 작업 수는 2다. 드라이브 여유가 30 GB 아래면 거부한다. 산출물은 worktree의 `target\` 아래다. 앱 실행 폴더는 `ops\build-app.ps1`·`ops\build-app.cmd`가 같은 입구로 release를 지어 `target\app\`에 꾸린다: 제품 실행 파일 여섯, `packs\`, `templates\`, 그리고 라이선스와 고지문 `notices\`(저장소의 라이선스, 실은 글꼴·아이콘·색·GPUI 코드의 고지문, 링크되는 외부 패키지의 목록과 라이선스 본문 `notices\third-party\`). 그 외부 패키지 목록은 `tools\third-party.ps1`이 `Cargo.lock`에서 오프라인으로 다시 쓴다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). `third-party\`에 쓸 이름과 대소문자만 다른 파일이나 폴더(폴더 자신 포함)가 있으면 그 스크립트는 아무것도 바꾸지 않고 두 이름을 말하며 1로 끝난다(Windows는 두 이름을 하나로 연다. 검토 BB3-FN의 F17, 꾸러미 BB3-FIX-TOOL). `build-app`의 두 입구는 인자를 받지 않고, 빈 인자(`""`)도 인자로 보아 2로 거부한다(검토 BB3-FN의 F19). 외부 패키지의 소스는 저장소의 `vendor\`에 있고, `.cargo\config.toml`이 crates.io와 `Cargo.lock`의 git 출처를 모두 그곳으로 바꿔 쥐고 `[net] offline = true`로 돈다. 그래서 두 입구, gate, 앱 실행 폴더의 빌드와 시험에 네트워크가 필요 없고, `vendor\`에 없는 패키지는 cargo의 오류로 실패하며 내려받지 않는다(판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). 툴체인, MSVC와 Windows SDK는 담지 않는다(네트워크 없는 PC의 길은 [setup.md](../process/setup.md#12-네트워크-없는-pc) 12절. Rust의 단독 설치본은 받아들이지 않는다, 판정 J108의 5). 스크립트(`third-party.ps1`)도 cargo를 `--offline`으로만 돌리고, gate의 `cargo metadata --format-version 1 --all-features --locked --offline`(단계 `vendor`가 짓고 `layers`가 쓴다)도 그렇다(검토 BB3-FN의 F18: 판정 J99로 문서를 먼저 사실대로 고쳤고, 꾸러미 VENDOR가 `--offline`을 붙였다). `Cargo.lock`을 바꾸는 꾸러미는 새 패키지를 받는 동안만 네트워크를 쓰고, 그 뒤 `tools\vendor.ps1`, `tools\third-party.ps1`, gate 순서로 돌린다([tools/README.md 「Vendored sources」](../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml)).
+- **검증.** ACC-0.3 자동 시험으로 확인. 꾸러미 BB3-FIX-TOOL의 자체 시험(`tools/test-gate.ps1`): `third-party-writer-refuses-a-file-in-another-letter-case`, `…-a-folder-…`, `…-a-top-folder-…`, `third-party-script-refuses-another-letter-case`, `third-party-network-as-the-readme-says`, `build-app-cmd-takes-no-empty-argument`, `build-app-ps1-takes-no-empty-argument`. 네트워크 없는 빌드는 수용 항목 없음: 꾸러미 VENDOR가 빈 cargo 홈으로 빌드, 시험, 전체 gate, `ops\build-app.ps1`을 확인했다(그 보고). 자체 시험 `vendor-script-runs-cargo-offline`, `vendor-config-is-the-text`. 네트워크 없는 실제 PC에서는 해 보지 않았다(setup.md 12절).
+- **근거.** QLT-8. [`tools/README.md`](../../tools/README.md). [ADR 0044](../adr/0044-build-from-cmd.md), [ADR 0055](../adr/0055-vendored-dependencies.md).
 - **크레이트.** 없음(`tools/`).
 
 #### FS-QLT-3

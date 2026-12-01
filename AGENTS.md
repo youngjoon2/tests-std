@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 21
+Instruction-Rev: 22
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -83,6 +83,7 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 - 새 셸에서는 먼저 자기 worktree 안에서 `.\ops\env.ps1`을 실행한다(셸 상태가 남지 않는 도구에서는 같은 호출 안에서). Rust 1.98.1 MSVC인지 확인한다. 실패하면 고치지 말고 보고한다. 툴체인을 설치하거나 지우지 않는다.
 - cargo는 토큰 스크립트로만 돌린다: `.\tools\cargo.ps1 test -p <크레이트> --all-features`. 시험과 `clippy --all-targets`는 gate처럼 `--all-features`를 붙인다. 기능 `fixtures` 없이는 열일곱 크레이트의 시험 대상이 `compile_error!`로 멈추고(text, schema, script, catalog, bench, plan, engine, record, workspace, ui, shell, view_source, view_steps, view_command, view_problems, view_diagram, `hbstudio`), 다른 크레이트의 `fixtures` 시험(runs, view_bench의 `approval`, link의 적합성 두 무리 같은 것)은 말없이 빠진다(`tools/README.md`의 Commands). 빌드 자리는 모든 worktree에 둘, 작업 수는 2다. `-j`를 바꾸지 않는다. 자리를 기다리는 것은 정상이다. 드라이브 여유가 30 GB 아래면 `REFUSED`이고 그때는 보고한다. 프롬프트에서는 구분자를 `'--'`로 쓴다.
 - cargo와 gate는 자기 worktree에서만, 한 번에 하나만, Git Bash를 거치지 않고 PowerShell에서 직접 돌린다.
+- 외부 패키지의 소스는 저장소의 `vendor\`에 있다. cargo는 오프라인으로 그곳만 읽는다(`.cargo\config.toml`, [ADR 0055](docs/adr/0055-vendored-dependencies.md)). 네트워크 없이 빌드한다.
 - 생성물(빌드 산출물, 내려받은 것, 실행 기록, 임시 파일)은 전부 자기 worktree의 `target\` 아래에 둔다.
 - PowerShell을 못 쓰는 PC에서는 `cmd.exe`로 `ops\setup.cmd`(필요조건 확인과 준비), `ops\env.cmd`, `tools\cargo.cmd`를 쓴다. 되는 것은 준비, 빌드, 시험, 실행이다. gate, 자체 시험, `ops\worktree.ps1`과 꾸러미 절차는 이 PC에서 PowerShell로 한다(`docs\process\setup.md` 11절).
 
@@ -90,7 +91,8 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 
 - worktree는 주도 세션이 만든다: `D:\hbstudio-wt\n<숫자>`(N 차선, gpui 없음)나 `g<숫자>`(G 차선, gpui). 가지는 `pkg/<id>`이고 `scope.txt`의 `base` 커밋에서 시작한다. 가지를 만들거나 바꾸지 않는다.
 - 쓰는 곳은 자기 worktree와 자기 파일(`report.md`나 `review.md`)뿐이다. 조율 worktree에는 커밋하지 않는다.
-- 고칠 수 있는 것은 `scope.txt`의 `path` 줄(glob)에 맞는 경로다. 보호 경로는 `protected` 줄이 정확히 적은 것만 고친다: 모든 `Cargo.toml`과 `clippy.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.cargo/`, `tools/`, `ops/`, `AGENTS.md`, `CLAUDE.md`, `.gitattributes`, `docs/process/`, `docs/design/`, `docs/adr/`. 범위 밖을 고쳐야 하면 멈추고 보고한다.
+- 고칠 수 있는 것은 `scope.txt`의 `path` 줄(glob)에 맞는 경로다. 보호 경로는 `protected` 줄이 정확히 적은 것만 고친다: 모든 `Cargo.toml`과 `clippy.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.cargo/`, `tools/`, `ops/`, `AGENTS.md`, `CLAUDE.md`, `.gitattributes`, `docs/process/`, `docs/design/`, `docs/adr/`, `vendor/`. 범위 밖을 고쳐야 하면 멈추고 보고한다.
+- `vendor/`만은 폴더 단위로 보호한다. `protected` 줄이 아니라 범위 파일의 `path vendor/**` 그 자체로만 고칠 수 있다(`path **` 같은 넓은 glob은 덮지 못한다). 그 안은 `tools\vendor.ps1`이 짓고 손으로 고치지 않는다. `Cargo.lock`을 바꾸는 꾸러미는 `tools\vendor.ps1`로 `vendor\`를 다시 짓는다(`tools/README.md`의 "Vendored sources").
 - 커밋 메시지는 `<id>: 요약`이고 영어로, 핵심 내용만 쓴다. 귀속 줄(Co-Authored-By 같은 것, 세션이나 도구의 이름)을 넣지 않는다(소유자 지침 2026-11-29). 끝낼 때 작업 트리는 깨끗해야 한다. 전부 커밋한다.
 - 하지 않는다: `git stash`(worktree끼리 공유된다), gc, prune, `git worktree`, push·fetch·pull, 다른 가지 수정, hook 건너뛰기, 보고한 커밋 다시 쓰기.
 - 소스는 LF다. git은 변환하지 않는다(`* -text`). 바이트가 중요한 fixture는 바이트를 명시해 만들고 그 성질을 시험한다. 예외는 `.cmd` 파일이다: ASCII만 쓰고 줄 끝은 CRLF다(cmd.exe가 LF만 있는 일괄 파일에서 레이블을 잘못 찾는다). gate의 형식 단계가 본다.
