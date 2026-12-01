@@ -1,0 +1,20 @@
+# PKX: pack install UX (browse, expected digest, CLI dev mode) and zip install with a required digest, ADR 0060 revising 0039 (J113)
+base 7cdbb49651f0db8c48ace2f520a4f5eecd72647b
+protected docs/adr/0060-pack-install-ux-and-zip.md
+protected docs/adr/README.md
+protected docs/design/04-packs.md
+protected docs/design/10-ui.md
+protected docs/architecture/dependencies.md
+protected tools/policy/layers.json
+protected Cargo.lock
+protected Cargo.toml
+protected crates/hbs_files/Cargo.toml
+protected .cargo/config.toml
+path vendor/**
+path third-party/**
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/README.md
+path docs/architecture/code-map/**
