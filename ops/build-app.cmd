@@ -9,8 +9,10 @@ rem Then start target\app\hbstudio.exe. It builds the tree it lies in, whatever 
 rem (the calling session keeps its folder and its environment), and in this order:
 rem   1. Runs ops\env.cmd in the tree's root folder; it stops when a check fails.
 rem   2. tools\cargo.cmd build --release --locked (dev: build --locked), with -p and --bin for each
-rem      executable and each debugger driver below, under the build-token rules of tools\cargo.cmd
-rem      (a shared slot, two jobs, the 30 GB disk check).
+rem      executable and each debugger driver below, under the rules of tools\cargo.cmd for the tree:
+rem      in the multi-worktree arrangement a shared slot, two jobs and the 30 GB disk check; in any
+rem      other tree (a clone, or a source bundle without .git, which needs no git at all) cargo as
+rem      given.
 rem   3. Checks that the build left each executable and each debugger driver in target\release\
 rem      (dev: target\debug\), and that the tree has each folder and each notice below, the folder
 rem      third-party\ and the pack.toml of each debugger pack template.

@@ -1,7 +1,9 @@
 # Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\links.ps1, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
 # (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, tools\third-party.ps1,
-# tools\vendor.ps1, ops\env.cmd, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\package-app.ps1,
-# ops\package-app.cmd, ops\hooks\pre-commit and ops\worktree.ps1.
+# tools\vendor.ps1, ops\env.cmd, ops\env.ps1, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd,
+# ops\package-app.ps1, ops\package-app.cmd, ops\hooks\pre-commit, ops\worktree.ps1, rust-toolchain.toml
+# and .cargo\config.toml, in the multi-worktree arrangement and outside it (a clone of any name, a tree
+# without .git).
 # Run .\ops\env.ps1 first, then:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
@@ -431,11 +433,8 @@ $script:PureCrates = @('hbs_text', 'hbs_schema', 'hbs_script', 'hbs_catalog')
 $script:FixtureCargoConfig = @'
 # Written by tools\vendor.ps1 from Cargo.lock; the gate checks that it is this text (tools\README.md,
 # "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network
-# (ADR 0055). Builds on this PC run with two jobs (little free memory; design chapter 12);
-# tools\cargo.ps1 and tools\gate.ps1 also pass "-j 2" explicitly.
-[build]
-jobs = 2
-
+# (ADR 0055). No build jobs here: a plain cargo build takes cargo's default for the PC. The gate,
+# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 2" themselves.
 [net]
 offline = true
 
@@ -1306,11 +1305,24 @@ Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
     $plan = Get-HbsCargoPlan @('metadata', '--format-version', '1')
     Record 'cargo-plan-metadata-needs-no-token' (-not $plan.NeedsToken) ($plan.Arguments -join ' ')
 
-    $wrapper = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'cargo.ps1'), 'build', '--jobs=3') 'cargo-wrapper-refuses.log'
+    # The wrapper of a tree in the multi-worktree arrangement: a copy in a fixture repository named
+    # hbstudio with a folder hbstudio-wt beside it, so that these cases do not depend on where this
+    # repository lies (in a clone of another name the real wrapper would pass --jobs=3 to cargo).
+    $wrapperBase = Join-Path $script:Root 'wrapper'
+    $wrapperRepo = Join-Path $wrapperBase 'hbstudio'
+    New-FixtureRepo $wrapperRepo
+    [void][IO.Directory]::CreateDirectory((Join-Path $wrapperBase 'hbstudio-wt'))
+    foreach ($relative in @('tools\cargo.ps1', 'tools\lib\tokens.ps1', 'tools\lib\TokenNative.cs')) {
+        $target = Join-Path $wrapperRepo $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
+    }
+    $wrapperScript = Join-Path $wrapperRepo 'tools\cargo.ps1'
+    $wrapper = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wrapperScript, 'build', '--jobs=3') 'cargo-wrapper-refuses.log'
     Record 'cargo-wrapper-refuses-jobs' ($wrapper.Code -eq 2 -and $wrapper.Text -match 'REFUSED: Cargo jobs are fixed at 2') "exit $($wrapper.Code): $($wrapper.Text)"
     # Cargo's stderr under a caller's stream redirection is printed, not turned into a refusal;
     # the exit code stays cargo's.
-    $command = "& '" + (Join-Path $PSScriptRoot 'cargo.ps1') + "' locate-project --no-such-flag *>&1 | ForEach-Object { `"`$_`" }; exit `$LASTEXITCODE"
+    $command = "& '" + $wrapperScript + "' locate-project --no-such-flag *>&1 | ForEach-Object { `"`$_`" }; exit `$LASTEXITCODE"
     $wrapper = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $command) 'cargo-wrapper-stderr.log'
     Record 'cargo-wrapper-stderr-under-redirection' ($wrapper.Code -eq 1 -and $wrapper.Text -match 'no-such-flag' -and $wrapper.Text -notmatch 'REFUSED') "exit $($wrapper.Code): $($wrapper.Text)"
 }
@@ -1365,18 +1377,6 @@ function Test-Hook {
         $okay = ($expected -eq 0 -and $run.Code -eq 0) -or ($expected -ne 0 -and $run.Code -ne 0 -and $run.Text -match 'pre-commit:' -and $run.Text -match $reason)
         Record ("hook-" + ($case[0] -replace '[\\]', '-') + '-' + ($(if ($case[1]) { $case[1] -replace '/', '-' } else { 'detached' }))) $okay "exit $($run.Code): $($run.Text)"
     }
-    # A worktree in the hbstudio-wt folder beside a main tree that is not the integration tree
-    # (not named hbstudio).
-    $other = Join-Path $base 'alt\other'
-    New-FixtureRepo $other
-    Write-Text (Join-Path $other 'README.md') "fixture`n"
-    [void](Invoke-FixtureGit $other @('add', '-A'))
-    [void](Invoke-FixtureGit $other @('commit', '-q', '-m', 'hook fixture'))
-    $path = Join-Path $base 'alt\hbstudio-wt\n8'
-    [void](Invoke-FixtureGit $other @('worktree', 'add', '-q', '-b', 'pkg/g', $path))
-    Push-Location -LiteralPath $path
-    try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
-    Record 'hook-alt-hbstudio-wt-n8-of-other-main' ($run.Code -ne 0 -and $run.Text -match 'the integration tree is named hbstudio') "exit $($run.Code): $($run.Text)"
     Push-Location -LiteralPath $main
     try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
     Record 'hook-main-on-main' ($run.Code -eq 0) "exit $($run.Code): $($run.Text)"
@@ -1384,6 +1384,62 @@ function Test-Hook {
     Push-Location -LiteralPath $main
     try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
     Record 'hook-main-on-feature' ($run.Code -ne 0 -and $run.Text -match 'only on main') "exit $($run.Code): $($run.Text)"
+
+    # Outside the multi-worktree arrangement the hook allows every commit (IMP-012): each case is a
+    # repository of its own, a folder (with its worktrees, when it has any) where a commit on the
+    # branch given must pass. Each would be refused if the hook kept the arrangement's rules there.
+    #   - a clone named hbstudio with no hbstudio-wt beside it (git clone's folder name), on a
+    #     feature branch, detached, and a worktree of it outside any hbstudio-wt folder;
+    #   - a clone in a folder of another name, and a worktree of it named like a lane in a folder
+    #     named hbstudio-wt beside it (not beside a tree named hbstudio);
+    #   - a repository named hbstudio that keeps its git folder elsewhere (git init
+    #     --separate-git-dir): its common git folder is not a .git folder beside the tree.
+    $outside = @(
+        [pscustomobject]@{ Name = 'hook-clone-named-hbstudio-without-hbstudio-wt-on-a-feature'; Main = 'clone\hbstudio'; Path = ''; Branch = 'feature' }
+        [pscustomobject]@{ Name = 'hook-clone-named-hbstudio-without-hbstudio-wt-detached'; Main = 'clone\hbstudio'; Path = ''; Branch = '' }
+        [pscustomobject]@{ Name = 'hook-clone-named-hbstudio-worktree-anywhere'; Main = 'clone\hbstudio'; Path = 'clone\elsewhere\topic'; Branch = 'topic' }
+        [pscustomobject]@{ Name = 'hook-clone-of-another-name-on-a-feature'; Main = 'any name\my clone'; Path = ''; Branch = 'feature' }
+        [pscustomobject]@{ Name = 'hook-lane-name-beside-a-main-not-named-hbstudio'; Main = 'alt\other'; Path = 'alt\hbstudio-wt\n8'; Branch = 'topic' }
+        [pscustomobject]@{ Name = 'hook-hbstudio-with-a-separate-git-folder'; Main = 'separate\hbstudio'; Path = ''; Branch = 'feature'; GitDir = 'separate\elsewhere.git' }
+    )
+    [void][IO.Directory]::CreateDirectory((Join-Path $base 'separate\hbstudio-wt'))
+    foreach ($case in $outside) {
+        $repo = Join-Path $base $case.Main
+        if (-not (Test-Path -LiteralPath (Join-Path $repo '.git'))) {
+            if ($case.PSObject.Properties['GitDir']) {
+                [void][IO.Directory]::CreateDirectory($repo)
+                $init = Invoke-Native 'git' @('init', '-q', '-b', 'main', '--separate-git-dir', (Join-Path $base $case.GitDir), $repo) ''
+                if ($init.Code -ne 0) { throw "git init --separate-git-dir failed: $($init.Text)" }
+                [void](Invoke-FixtureGit $repo @('config', 'core.autocrlf', 'false'))
+            } else { New-FixtureRepo $repo }
+            Write-Text (Join-Path $repo 'README.md') "fixture`n"
+            [void](Invoke-FixtureGit $repo @('add', '-A'))
+            [void](Invoke-FixtureGit $repo @('commit', '-q', '-m', 'hook fixture'))
+        }
+        $path = $repo
+        if ($case.Path) {
+            $path = Join-Path $base $case.Path
+            [void](Invoke-FixtureGit $repo @('worktree', 'add', '-q', '-b', $case.Branch, $path))
+        } elseif ($case.Branch) { [void](Invoke-FixtureGit $repo @('switch', '-q', '-c', $case.Branch)) }
+        else { [void](Invoke-FixtureGit $repo @('switch', '-q', '--detach')) }
+        Push-Location -LiteralPath $path
+        try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
+        Record $case.Name ($run.Code -eq 0 -and $run.Text.Trim().Length -eq 0) "exit $($run.Code): $($run.Text)"
+    }
+
+    # The arrangement is told without letter case: a main tree HBStudio with hbstudio-wt beside it
+    # keeps the rule of the integration tree (the hook would let it commit on any branch if it
+    # compared the names as written).
+    $cased = Join-Path $base 'cased\HBStudio'
+    New-FixtureRepo $cased
+    [void][IO.Directory]::CreateDirectory((Join-Path $base 'cased\hbstudio-wt'))
+    Write-Text (Join-Path $cased 'README.md') "fixture`n"
+    [void](Invoke-FixtureGit $cased @('add', '-A'))
+    [void](Invoke-FixtureGit $cased @('commit', '-q', '-m', 'hook fixture'))
+    [void](Invoke-FixtureGit $cased @('switch', '-q', '-c', 'feature'))
+    Push-Location -LiteralPath $cased
+    try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
+    Record 'hook-arrangement-told-without-letter-case' ($run.Code -ne 0 -and $run.Text -match 'only on main') "exit $($run.Code): $($run.Text)"
 }
 
 # ---- worktree script (dry run only) ---------------------------------------------------------
@@ -1397,7 +1453,7 @@ function Test-WorktreeScript {
         ,@('worktree-bad-package', @('-Action', 'Add', '-Lane', 'n97', '-Package', 'bad/id', '-Base', $head), 1, '-Package must be')
         ,@('worktree-unknown-base', @('-Action', 'Add', '-Lane', 'n97', '-Package', 'S9-9', '-Base', ('0' * 40)), 1, 'is not a commit')
         ,@('worktree-remove-missing', @('-Action', 'Remove', '-Lane', 'n97'), 1, 'No worktree is registered')
-        ,@('worktree-add-dry-run', @('-Action', 'Add', '-Lane', 'n97', '-Package', 'S9-9-selftest', '-Base', $head), 0, 'worktree add -b pkg/S9-9-selftest .*hbstudio-wt\\n97.*override set 1\.98\.1-x86_64-pc-windows-msvc')
+        ,@('worktree-add-dry-run', @('-Action', 'Add', '-Lane', 'n97', '-Package', 'S9-9-selftest', '-Base', $head), 0, 'worktree add -b pkg/S9-9-selftest .*hbstudio-wt\\n97.*override set 1\.98\.1-x86_64-pc-windows-msvc --path ')
     )
     foreach ($case in $cases) {
         $run = Invoke-Native 'powershell.exe' (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script) + $case[1] + @('-DryRun')) ($case[0] + '.log')
@@ -1405,8 +1461,80 @@ function Test-WorktreeScript {
         $okay = ($run.Code -eq $case[2]) -and ($flat -match $case[3])
         Record $case[0] $okay "exit $($run.Code): $($run.Text)"
     }
+
+    # The override Add sets is the channel of the rust-toolchain.toml beside the script as it is (it
+    # names the host); a channel without the host is refused before anything runs. On a copy in a
+    # fixture repository whose rust-toolchain.toml names only the version.
+    $fixture = Join-Path $script:Root 'worktree-channel\hbstudio'
+    New-FixtureRepo $fixture
+    foreach ($relative in @('ops\worktree.ps1', 'tools\lib\tokens.ps1')) {
+        $target = Join-Path $fixture $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
+    }
+    Write-Text (Join-Path $fixture 'rust-toolchain.toml') "[toolchain]`nchannel = `"1.98.1`"`n"
+    [void](Invoke-FixtureGit $fixture @('add', '-A'))
+    [void](Invoke-FixtureGit $fixture @('commit', '-q', '-m', 'worktree channel fixture'))
+    $fixtureHead = (Invoke-FixtureGit $fixture @('rev-parse', 'HEAD')).Trim()
+    $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $fixture 'ops\worktree.ps1'), '-Action', 'Add', '-Lane', 'n97', '-Package', 'S9-9', '-Base', $fixtureHead, '-DryRun') 'worktree-channel-without-host.log'
+    Record 'worktree-channel-without-host-refused' ($run.Code -eq 1 -and $run.Text -match "REFUSED: rust-toolchain\.toml names the toolchain '1\.98\.1'; this script needs <version>-x86_64-pc-windows-msvc\." -and $run.Text -notmatch '> ') "exit $($run.Code): $($run.Text)"
 }
 
+# ---- toolchain file and cargo configuration (IMP-002, IMP-012) -----------------------------
+
+function Test-ToolchainFile {
+    # rust-toolchain.toml names the pinned toolchain with its host, and rustup takes it from the file
+    # alone: in a fixture folder holding a copy of the file (below this worktree, whose own override
+    # it must win over), rustup show active-toolchain names the pinned toolchain because of that file,
+    # and rustc there says host msvc. Read only: RUSTUP_AUTO_INSTALL=0, and the toolchain is the one
+    # ops\env.ps1 has checked for this shell. With the version alone in the file, rustup would take
+    # the machine default host (on this PC GNU).
+    $text = [IO.File]::ReadAllText((Join-Path $script:Repo 'rust-toolchain.toml'))
+    $channel = [regex]::Match($text, '(?m)^channel\s*=\s*"([^"]+)"').Groups[1].Value
+    $components = [regex]::Match($text, '(?m)^components\s*=\s*\[(.*)\]').Groups[1].Value
+    Record 'toolchain-file-names-the-msvc-host' ($channel -ceq $script:Pinned -and $components -match '"rustfmt"' -and $components -match '"clippy"') "channel '$channel', components [$components]"
+    $dir = Join-Path $script:Root 'toolchain-file\sub dir'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $file = Join-Path (Split-Path -Parent $dir) 'rust-toolchain.toml'
+    [IO.File]::Copy((Join-Path $script:Repo 'rust-toolchain.toml'), $file)
+    $rustup = Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe'
+    $rustc = Join-Path $env:USERPROFILE '.cargo\bin\rustc.exe'
+    $previous = $env:RUSTUP_AUTO_INSTALL
+    Push-Location -LiteralPath $dir
+    try {
+        $env:RUSTUP_AUTO_INSTALL = '0'
+        $active = Invoke-Native $rustup @('show', 'active-toolchain') 'toolchain-file-active.log'
+        $versions = Invoke-Native $rustc @('-vV') 'toolchain-file-rustc.log'
+    } finally {
+        Pop-Location
+        $env:RUSTUP_AUTO_INSTALL = $previous
+    }
+    $expected = $script:Pinned + " (overridden by '" + $file + "')"
+    Record 'toolchain-file-picks-msvc-by-itself' ($active.Code -eq 0 -and [string]::Equals($active.Text.Trim(), $expected, [StringComparison]::OrdinalIgnoreCase) -and
+        $versions.Text -match '(?m)^host: x86_64-pc-windows-msvc$' -and $versions.Text -match '(?m)^release: 1\.98\.1$') "rustup: $($active.Text); rustc: $($versions.Text)"
+
+    # .cargo\config.toml sets no build jobs, so a plain cargo build takes cargo's default for the
+    # PC; the text the gate and tools\vendor.ps1 write (Format-VendorConfig) holds none either.
+    $config = [IO.File]::ReadAllText((Join-Path $script:Repo '.cargo\config.toml'))
+    $written = Format-VendorConfig @() 'vendor'
+    $none = { param($t) $t -notmatch '(?m)^\s*\[build\]' -and $t -notmatch '(?m)^\s*jobs\s*=' -and $t -notmatch '(?m)^\s*build\.jobs\s*=' }
+    Record 'cargo-config-sets-no-jobs' ((& $none $config) -and (& $none $written)) 'a [build] table or a jobs key is in .cargo\config.toml or in what Format-VendorConfig writes'
+}
+
+function Test-ThisRepository {
+    # This repository's own tools\cargo.ps1 tells the arrangement as this test does, from git's
+    # common folder: on the development PC (integration tree hbstudio with hbstudio-wt beside it) it
+    # keeps the build-token rules and says nothing of the arrangement; in a clone elsewhere it says
+    # it is not the arrangement. cargo --version needs no slot and builds nothing.
+    $common = [IO.Path]::GetFullPath((Invoke-Native 'git' @('-C', $script:Repo, 'rev-parse', '--path-format=absolute', '--git-common-dir') '').Text.Trim())
+    $main = Split-Path -Parent $common
+    $arranged = [string]::Equals((Split-Path -Leaf $common), '.git', [StringComparison]::OrdinalIgnoreCase) -and
+        [string]::Equals((Split-Path -Leaf $main), 'hbstudio', [StringComparison]::OrdinalIgnoreCase) -and
+        (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $main) 'hbstudio-wt') -PathType Container)
+    $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $script:Repo 'tools\cargo.ps1'), '--version') 'this-repository-cargo.log'
+    $said = $run.Text -match '(?m)^\[cargo\.ps1\] not the multi-worktree arrangement '
+    Record 'this-repository-arrangement-as-the-scripts-tell-it' ($run.Code -eq 0 -and $said -eq (-not $arranged) -and $run.Text -match '(?m)^cargo 1\.98\.1') "arrangement by git's common folder: $arranged; exit $($run.Code): $($run.Text)"
+}
 # ---- cmd.exe entry points (ops\env.cmd, ops\setup.cmd, tools\cargo.cmd) ---------------------
 # They run in cmd.exe (/d: no AutoRun) with a PATH that holds no folder with powershell.exe or
 # pwsh.exe and, first, a folder whose powershell.exe and pwsh.exe are stand-ins that record any
@@ -1425,8 +1553,9 @@ $script:Hangul = [string][char]0xD55C + [char]0xAE00
 
 $script:StandInSource = @'
 // Stand-in for a program the cmd.exe scripts start (tools\test-gate.ps1). Each start is recorded in
-// calls\<name>-<pid>.txt beside it: name, process id, CARGO_BUILD_JOBS and CARGO_INCREMENTAL ("-"
-// when unset), the current folder and every argument, both as UTF-16 code units in hex. The file
+// calls\<name>-<pid>.txt beside it: name, process id, CARGO_BUILD_JOBS, CARGO_INCREMENTAL and
+// RUSTUP_AUTO_INSTALL ("-" when unset), the current folder and every argument, both as UTF-16 code
+// units in hex. The file
 // <name>.reply beside it says what to answer: blocks "when <arguments joined by spaces>" (a last
 // "when *" matches anything) with lines "out <text>" (<TAB> is a tab), "exit <code>" and "hold" (writes
 // calls\<name>-<pid>.holding and waits until it is killed).
@@ -1453,7 +1582,7 @@ public static class StandIn
         string name = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
         int pid = Process.GetCurrentProcess().Id;
         var record = new StringBuilder(name + "\t" + pid);
-        foreach (string key in new[] { "CARGO_BUILD_JOBS", "CARGO_INCREMENTAL" })
+        foreach (string key in new[] { "CARGO_BUILD_JOBS", "CARGO_INCREMENTAL", "RUSTUP_AUTO_INSTALL" })
             record.Append("\t" + (Environment.GetEnvironmentVariable(key) ?? "-"));
         record.Append("\t" + Hex(Environment.CurrentDirectory));
         foreach (string argument in args) record.Append("\t" + Hex(argument));
@@ -1525,8 +1654,8 @@ function Get-Calls([string]$Dir, [string]$Name) {
     return @(Get-ChildItem -LiteralPath $calls -Filter "$Name-*.txt" | Sort-Object LastWriteTimeUtc | ForEach-Object {
         $fields = [IO.File]::ReadAllText($_.FullName).TrimEnd("`n").Split("`t")
         $arguments = @()
-        for ($k = 5; $k -lt $fields.Length; $k++) { $arguments += ,(ConvertFrom-Hex $fields[$k]) }
-        [pscustomobject]@{ Pid = [int]$fields[1]; Jobs = $fields[2]; Incremental = $fields[3]; Cwd = (ConvertFrom-Hex $fields[4]); Arguments = $arguments }
+        for ($k = 6; $k -lt $fields.Length; $k++) { $arguments += ,(ConvertFrom-Hex $fields[$k]) }
+        [pscustomobject]@{ Pid = [int]$fields[1]; Jobs = $fields[2]; Incremental = $fields[3]; AutoInstall = $fields[4]; Cwd = (ConvertFrom-Hex $fields[5]); Arguments = $arguments }
     })
 }
 
@@ -1630,12 +1759,16 @@ function Stop-FixtureProcesses([string]$Base) {
 }
 
 function New-CmdFixture {
-    # A fixture repository in a folder with a space and parentheses, holding copies of the scripts
-    # under test and a one-crate workspace; a fixture profile with stand-ins; the trap folder.
+    # A fixture repository in a folder with a space and parentheses, laid out as the multi-worktree
+    # arrangement (named hbstudio, a folder hbstudio-wt beside it), holding copies of the scripts
+    # under test, the repository's rust-toolchain.toml and a one-crate workspace; a fixture profile
+    # with stand-ins; the trap folder. (The trees outside the arrangement are made from it later,
+    # New-OtherTrees.)
     $base = Join-Path $script:Root 'cmd x (y)'
-    $repo = Join-Path $base 'repo'
+    $repo = Join-Path $base 'hbstudio'
     New-FixtureRepo $repo
-    foreach ($relative in @('ops\env.cmd', 'ops\env.ps1', 'ops\setup.cmd', 'ops\build-app.cmd', 'ops\build-app.ps1', 'ops\package-app.cmd', 'ops\package-app.ps1', 'ops\hooks\pre-commit', 'tools\cargo.cmd', 'tools\cargo.ps1', 'tools\lib\TokenNative.cs', 'tools\lib\tokens.ps1')) {
+    [void][IO.Directory]::CreateDirectory((Join-Path $base 'hbstudio-wt'))
+    foreach ($relative in @('ops\env.cmd', 'ops\env.ps1', 'ops\setup.cmd', 'ops\build-app.cmd', 'ops\build-app.ps1', 'ops\package-app.cmd', 'ops\package-app.ps1', 'ops\hooks\pre-commit', 'tools\cargo.cmd', 'tools\cargo.ps1', 'tools\lib\TokenNative.cs', 'tools\lib\tokens.ps1', 'rust-toolchain.toml')) {
         $target = Join-Path $repo $relative
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
         [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
@@ -1676,6 +1809,12 @@ mod tests {
     New-StandInFolder $bin @('cargo', 'rustup', 'rustc')
     $noCargo = Join-Path $base 'profile-nocargo'
     New-StandInFolder (Join-Path $noCargo '.cargo\bin') @('rustup', 'rustc')
+    $noRustup = Join-Path $base 'profile-norustup'
+    New-StandInFolder (Join-Path $noRustup '.cargo\bin') @('cargo', 'rustc')
+    # A stand-in for reg.exe: the policy cases of ops\setup.cmd run a copy whose one reg.exe line
+    # names it (Test-SetupPolicy).
+    $reg = Join-Path $base 'reg'
+    New-StandInFolder $reg @('reg')
     $trap = Join-Path $base 'trap'
     New-StandInFolder $trap @('powershell', 'pwsh')
     $entries = @($env:PATH -split ';' | Where-Object {
@@ -1683,8 +1822,23 @@ mod tests {
         $dir.Length -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $dir 'powershell.exe')) -and -not (Test-Path -LiteralPath (Join-Path $dir 'pwsh.exe'))
     })
     $script:CmdPath = (@($trap) + $entries) -join ';'
-    return [pscustomobject]@{ Base = $base; Repo = $repo; Profile = $fakeProfile; Bin = $bin; NoCargo = $noCargo; Trap = $trap
-        Lock = (Join-Path $repo '.git\hbs-build-tokens'); Helper = $null }
+    return [pscustomobject]@{ Base = $base; Repo = $repo; Profile = $fakeProfile; Bin = $bin; NoCargo = $noCargo; NoRustup = $noRustup; Reg = $reg; Trap = $trap
+        Lock = (Join-Path $repo '.git\hbs-build-tokens'); Helper = $null; Bundle = $null; Clone = $null; Layout = $null; Notices = $null; Drivers = $null }
+}
+
+function Get-PowerShellNames([string]$Text) {
+    # The lines of the batch text $Text that could start PowerShell: any that names powershell.exe
+    # or pwsh, and any other but a rem line that names powershell outside its double-quoted
+    # strings. ops\setup.cmd reports the PowerShell execution policy: it names PowerShell in rem
+    # lines, in the texts it sets and in the registry keys it reads, never as a program.
+    $found = @()
+    foreach ($line in $Text.Split([char]"`n")) {
+        $trimmed = $line.Trim()
+        if ($trimmed -match '(?i)powershell\.exe|pwsh') { $found += $trimmed; continue }
+        if ($trimmed -match '(?i)^@?rem(\s|$)') { continue }
+        if (($trimmed -replace '"[^"]*"', '""') -match '(?i)powershell') { $found += $trimmed }
+    }
+    return ,$found
 }
 
 function Test-CmdStatic {
@@ -1692,74 +1846,127 @@ function Test-CmdStatic {
     # only the trap's powershell.exe.
     $files = @(@(Get-ChildItem -LiteralPath (Join-Path $script:Repo 'ops') -Filter '*.cmd') + @(Get-ChildItem -LiteralPath (Join-Path $script:Repo 'tools') -Filter '*.cmd'))
     $names = @($files | ForEach-Object { $_.Name } | Sort-Object) -join ','
-    $hits = @($files | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '(?i)powershell|pwsh' } | ForEach-Object { $_.Name })
+    $hits = @($files | Where-Object { (Get-PowerShellNames ([IO.File]::ReadAllText($_.FullName))).Count -gt 0 } | ForEach-Object { $_.Name })
+    # The rule itself: a bare command, a quoted program path, pwsh and a call after & are caught; a
+    # rem line, a set text and a quoted registry key are not.
+    $caught = @('powershell -NoProfile -File x.ps1', '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -File x.ps1', 'pwsh -c 1', 'echo a & PowerShell -c 1') | Where-Object { (Get-PowerShellNames $_).Count -eq 1 }
+    $passed = @('rem The PowerShell execution policy', 'set "_hbs_text=a PowerShell started as powershell -ExecutionPolicy Bypass runs them"', '"%_hbs_reg%" query "HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell" /v EnableScripts') | Where-Object { (Get-PowerShellNames $_).Count -eq 0 }
+    Record 'cmd-scripts-powershell-rule' (@($caught).Count -eq 4 -and @($passed).Count -eq 3) "caught $(@($caught).Count) of 4, passed $(@($passed).Count) of 3"
     $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'lib\TokenNative.cs'))
     $regions = [regex]::Matches($source, '(?s)#if HBS_CARGO_EXE(.*?)#endif')
     foreach ($region in $regions) { if ($region.Groups[1].Value -match '(?i)powershell|pwsh') { $hits += 'lib\TokenNative.cs (HBS_CARGO_EXE)' } }
     Record 'cmd-scripts-name-no-powershell' ($names -ceq 'build-app.cmd,cargo.cmd,env.cmd,package-app.cmd,setup.cmd' -and $regions.Count -eq 2 -and $hits.Count -eq 0) "scripts: $names; helper regions: $($regions.Count); naming PowerShell: $($hits -join ', ')"
 }
 
-function Test-EnvCmd($Fixture) {
+function Invoke-EnvScript([string]$Shell, [string]$Repo, [string]$Cwd, [hashtable]$Environment, [string]$LogName, [int]$Times = 1) {
+    # $Times calls of ops\env.<Shell> of the tree $Repo in one session (cmd.exe, or one PowerShell
+    # process that calls the .ps1 as a person types .\ops\env.ps1 and reports a refusal as
+    # "[env.ps1] REFUSED: <message>"), then that session's exit code, PATH and git variables: Code,
+    # Lines (the scripts' own lines), Path, Prompt, Manager, Text.
+    if ($Shell -eq 'cmd') {
+        $call = '"' + (Join-Path $Repo 'ops\env.cmd') + '"'
+        $run = Invoke-CmdLine (((@($call) * $Times) -join ' & ') + ' & echo [exit=!errorlevel!] [path=!PATH!] [gtp=!GIT_TERMINAL_PROMPT!] [gcm=!GCM_INTERACTIVE!]') $Cwd $Environment $LogName -Delayed
+    } else {
+        $call = "& '" + (Join-Path $Repo 'ops\env.ps1') + "'"
+        $script = "`$code = 0; try { " + ((@($call) * $Times) -join '; ') + " } catch { Write-Host ('[env.ps1] REFUSED: ' + `$_.Exception.Message); `$code = 1 }; " +
+            "Write-Host ('[exit=' + `$code + '] [path=' + `$env:Path + '] [gtp=' + `$env:GIT_TERMINAL_PROMPT + '] [gcm=' + `$env:GCM_INTERACTIVE + ']'); exit `$code"
+        $run = Invoke-StartInfo (New-CmdInfo ('-NoProfile -ExecutionPolicy Bypass -Command "' + $script + '"') $Cwd $Environment (Join-Path $PSHOME 'powershell.exe')) 'powershell.exe env.ps1' 120
+        if ($LogName) { Write-Text (Join-Path $script:Logs $LogName) ("> env.ps1 x$Times in $Cwd`n" + $run.Text + "`n") }
+    }
+    $tail = [regex]::Match($run.Text, '(?m)^\[exit=(\d+)\] \[path=(.*)\] \[gtp=(.*)\] \[gcm=(.*?)\] *$')
+    $code = -1; $path = ''; $prompt = ''; $manager = ''
+    if ($tail.Success) { $code = [int]$tail.Groups[1].Value; $path = $tail.Groups[2].Value; $prompt = $tail.Groups[3].Value; $manager = $tail.Groups[4].Value }
+    $lines = @($run.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 -and $_ -notmatch '^\[exit=' } | ForEach-Object { $_.TrimEnd() })
+    return [pscustomobject]@{ Code = $code; Lines = $lines; Path = $path; Prompt = $prompt; Manager = $manager; Text = $run.Text }
+}
+
+function Test-EnvScripts($Fixture) {
+    # ops\env.cmd and ops\env.ps1, the same cases for both: the toolchain comes from the tree's
+    # rust-toolchain.toml (no override), rustup is asked which toolchain the folder gets before
+    # rustc starts, and rustc is not started outside the tree or when rustup names another.
     $bin = $Fixture.Bin
-    $envCmd = '"' + (Join-Path $Fixture.Repo 'ops\env.cmd') + '"'
-    $below = Join-Path $Fixture.Repo 'sub dir'
+    $repo = $Fixture.Repo
+    $below = Join-Path $repo 'sub dir'
     [void][IO.Directory]::CreateDirectory($below)
+    # A folder whose path starts with the tree's path as a string but is not below it.
+    $prefix = Join-Path $Fixture.Base 'hbstudio-wt'
     $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
     $rustcOk = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout binary: rustc`nout host: x86_64-pc-windows-msvc`nout release: 1.98.1`nout LLVM version: 21.1.0`n"
-    # rustup pads the folder before the tab. An entry that is a string prefix of the repository but
-    # not a parent folder, and a parent with another toolchain, must not count.
-    $covering = "when override list`nout $($Fixture.Base)\rep    <TAB>$($script:Pinned)`nout $($Fixture.Base)    <TAB>1.98.1-x86_64-pc-windows-gnu`nout $($Fixture.Repo)    <TAB>$($script:Pinned)`n"
-    $notCovering = "when override list`nout $($Fixture.Base)\rep    <TAB>$($script:Pinned)`nout $($Fixture.Base)    <TAB>1.98.1-x86_64-pc-windows-gnu`n"
-    Set-Reply $bin 'rustup' $covering
-    Set-Reply $bin 'rustc' $rustcOk
+    $listed = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`nout $($script:Pinned)`n"
+    $active = $listed + "when show active-toolchain`nout $($script:Pinned) (overridden by '$repo\rust-toolchain.toml')`n"
+    $other = $listed + "when show active-toolchain`nout stable-x86_64-pc-windows-gnu (default)`n"
+    $failing = $listed + "when show active-toolchain`nout error: the toolchain file at '$repo\rust-toolchain.toml' specifies an uninstalled toolchain`nexit 1`n"
+    # rustup 1.29.3 answers a toolchain file that names a host tuple of a toolchain that is not
+    # installed with this error; the scripts must say what to do before rustup is asked.
+    $absent = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`nwhen show active-toolchain`nout error: target tuple in channel name '$($script:Pinned)'`nexit 1`n"
+    $none = [regex]::Escape($script:Pinned)
+    foreach ($shell in @('cmd', 'ps1')) {
+        Set-Reply $bin 'rustup' $active
+        Set-Reply $bin 'rustc' $rustcOk
+        Clear-Calls $bin
+        $run = Invoke-EnvScript $shell $repo $below $fakeProfile "env-$shell-ok.log"
+        $shows = @(Get-CallsWith $bin 'rustup' @('show', 'active-toolchain'))
+        $lists = @(Get-CallsWith $bin 'rustup' @('toolchain', 'list'))
+        $ok = $run.Code -eq 0 -and $run.Lines.Count -eq 1 -and $run.Lines[0] -match ('^hbstudio env OK: release: 1\.98\.1, host: x86_64-pc-windows-msvc, cwd=' + [regex]::Escape($below) + '$') -and
+            $run.Path.StartsWith($bin + ';', [StringComparison]::OrdinalIgnoreCase) -and $run.Prompt -eq '0' -and $run.Manager -eq 'never' -and
+            @(Get-Calls $bin 'rustup').Count -eq 2 -and $shows.Count -eq 1 -and $shows[0].AutoInstall -eq '0' -and [string]::Equals($shows[0].Cwd, $below, [StringComparison]::OrdinalIgnoreCase) -and
+            $lists.Count -eq 1 -and [string]::Equals($lists[0].Cwd.TrimEnd('\'), $bin, [StringComparison]::OrdinalIgnoreCase) -and @(Get-Calls $bin 'rustc').Count -ge 1
+        Record "env-$shell-ok-by-the-toolchain-file" $ok "exit $($run.Code); rustup show calls $($shows.Count) (auto-install $(if ($shows.Count) { $shows[0].AutoInstall })), toolchain list calls $($lists.Count) (in $(if ($lists.Count) { $lists[0].Cwd })): $($run.Text)"
+        $run = Invoke-EnvScript $shell $repo $below $fakeProfile "env-$shell-twice.log" 2
+        Record "env-$shell-cargo-bin-first-once" ($run.Code -eq 0 -and $run.Path.StartsWith($bin + ';', [StringComparison]::OrdinalIgnoreCase) -and -not $run.Path.StartsWith($bin + ';' + $bin + ';', [StringComparison]::OrdinalIgnoreCase)) "PATH starts: $($run.Path.Substring(0, [Math]::Min(200, $run.Path.Length)))"
 
-    Clear-Calls $bin
-    $run = Invoke-CmdLine ($envCmd + ' & echo [exit=!errorlevel!] & echo [path=!PATH!] & echo [gtp=!GIT_TERMINAL_PROMPT!] [gcm=!GCM_INTERACTIVE!]') $below $fakeProfile 'env-cmd-ok.log' -Delayed
-    $path = [regex]::Match($run.Text, '(?m)^\[path=(.*)\] *$').Groups[1].Value
-    $ok = $run.Text -match ('(?m)^hbstudio env OK: release: 1\.98\.1, host: x86_64-pc-windows-msvc, cwd=' + [regex]::Escape($below) + ' *$') -and
-        $run.Text -match '\[exit=0\]' -and $path.StartsWith($bin + ';', [StringComparison]::OrdinalIgnoreCase) -and
-        $run.Text -match '\[gtp=0\] \[gcm=never\]' -and @(Get-Calls $bin 'rustc').Count -eq 2
-    Record 'env-cmd-ok-below-the-override' $ok "exit $($run.Code): $($run.Text)"
-    $run = Invoke-CmdLine ($envCmd + ' & ' + $envCmd + ' & echo [path=!PATH!]') $below $fakeProfile 'env-cmd-twice.log' -Delayed
-    $path = [regex]::Match($run.Text, '(?m)^\[path=(.*)\] *$').Groups[1].Value
-    Record 'env-cmd-cargo-bin-first-once' ($path.StartsWith($bin + ';', [StringComparison]::OrdinalIgnoreCase) -and -not $path.StartsWith($bin + ';' + $bin + ';', [StringComparison]::OrdinalIgnoreCase)) "PATH starts: $($path.Substring(0, [Math]::Min(200, $path.Length)))"
-
-    # Each stop: one reason, exit 1, the session as it was, and rustc not started where the check
-    # comes before it.
-    $cases = @(
-        [pscustomobject]@{ Name = 'env-cmd-no-cargo'; Environment = @{ USERPROFILE = $Fixture.NoCargo }; Rustup = $covering; Rustc = $rustcOk
-            Reason = ('cargo\.exe not found in ' + [regex]::Escape((Join-Path $Fixture.NoCargo '.cargo\bin'))); Bin = (Join-Path $Fixture.NoCargo '.cargo\bin'); RustcRuns = $false }
-        [pscustomobject]@{ Name = 'env-cmd-target-dir-set'; Environment = @{ USERPROFILE = $Fixture.Profile; CARGO_TARGET_DIR = 'D:\elsewhere' }; Rustup = $covering; Rustc = $rustcOk
-            Reason = 'CARGO_TARGET_DIR is set \(D:\\elsewhere\)\. Every worktree must use its own target folder\.'; Bin = $bin; RustcRuns = $false }
-        [pscustomobject]@{ Name = 'env-cmd-rustup-toolchain-set'; Environment = @{ USERPROFILE = $Fixture.Profile; RUSTUP_TOOLCHAIN = 'stable' }; Rustup = $covering; Rustc = $rustcOk
-            Reason = 'RUSTUP_TOOLCHAIN is set \(stable\)\. This repository selects the toolchain with a per-directory rustup override\.'; Bin = $bin; RustcRuns = $false }
-        [pscustomobject]@{ Name = 'env-cmd-no-covering-override'; Environment = $fakeProfile; Rustup = $notCovering; Rustc = $rustcOk
-            Reason = ('No rustup override for 1\.98\.1-x86_64-pc-windows-msvc covers this folder \(' + [regex]::Escape($below) + '\)\. Run env\.cmd with the current folder inside your own worktree\. rustc was not started\.'); Bin = $bin; RustcRuns = $false }
-        [pscustomobject]@{ Name = 'env-cmd-wrong-toolchain'; Environment = $fakeProfile; Rustup = $covering
-            Rustc = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-gnu`nout release: 1.98.1`n"
-            Reason = 'Wrong toolchain \(release: 1\.98\.1 / host: x86_64-pc-windows-gnu\)\. This folder needs: rustup override set 1\.98\.1-x86_64-pc-windows-msvc'; Bin = $bin; RustcRuns = $true }
-        [pscustomobject]@{ Name = 'env-cmd-rustc-fails'; Environment = $fakeProfile; Rustup = $covering; Rustc = "when -vV`nexit 3`n"
-            Reason = 'rustc -vV failed \(exit 3\)'; Bin = $bin; RustcRuns = $true }
-    )
-    foreach ($case in $cases) {
-        Set-Reply $case.Bin 'rustup' $case.Rustup
-        Set-Reply $case.Bin 'rustc' $case.Rustc
-        Clear-Calls $case.Bin
-        $run = Invoke-CmdLine $envCmd $below $case.Environment ($case.Name + '.log')
-        $lines = @($run.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })
-        $rustc = @(Get-Calls $case.Bin 'rustc').Count
-        $ok = $run.Code -eq 1 -and $lines.Count -eq 1 -and $lines[0] -match ('^\[env\.cmd\] REFUSED: ' + $case.Reason + ' *$') -and (($rustc -gt 0) -eq $case.RustcRuns)
-        Record $case.Name $ok "exit $($run.Code), rustc started $rustc time(s): $($run.Text)"
+        # Each stop: one reason, exit 1, and rustup or rustc not started where the check comes
+        # before them.
+        $cases = @(
+            [pscustomobject]@{ Name = 'no-cargo'; Environment = @{ USERPROFILE = $Fixture.NoCargo }; Cwd = $below; Rustup = $active; Rustc = $rustcOk; Bin = (Join-Path $Fixture.NoCargo '.cargo\bin')
+                Reason = ('cargo\.exe not found in ' + [regex]::Escape((Join-Path $Fixture.NoCargo '.cargo\bin'))); RustupRuns = $false; RustcRuns = $false }
+            [pscustomobject]@{ Name = 'no-rustup'; Environment = @{ USERPROFILE = $Fixture.NoRustup }; Cwd = $below; Rustup = $active; Rustc = $rustcOk; Bin = (Join-Path $Fixture.NoRustup '.cargo\bin')
+                Reason = ('rustup\.exe not found in ' + [regex]::Escape((Join-Path $Fixture.NoRustup '.cargo\bin'))); RustupRuns = $false; RustcRuns = $false }
+            [pscustomobject]@{ Name = 'target-dir-set'; Environment = @{ USERPROFILE = $Fixture.Profile; CARGO_TARGET_DIR = 'D:\elsewhere' }; Cwd = $below; Rustup = $active; Rustc = $rustcOk; Bin = $bin
+                Reason = 'CARGO_TARGET_DIR is set \(D:\\elsewhere\)\. Every worktree must use its own target folder\.'; RustupRuns = $false; RustcRuns = $false }
+            [pscustomobject]@{ Name = 'rustup-toolchain-set'; Environment = @{ USERPROFILE = $Fixture.Profile; RUSTUP_TOOLCHAIN = 'stable' }; Cwd = $below; Rustup = $active; Rustc = $rustcOk; Bin = $bin
+                Reason = 'RUSTUP_TOOLCHAIN is set \(stable\)\. This repository selects the toolchain with rust-toolchain\.toml\.'; RustupRuns = $false; RustcRuns = $false }
+            [pscustomobject]@{ Name = 'outside-the-tree'; Environment = $fakeProfile; Cwd = $prefix; Rustup = $active; Rustc = $rustcOk; Bin = $bin
+                Reason = ('The current folder \(' + [regex]::Escape($prefix) + '\) is not inside this tree \(' + [regex]::Escape($repo) + '\)\. Run env\.' + $shell + ' with the current folder inside the tree\. rustc was not started\.'); RustupRuns = $false; RustcRuns = $false }
+            [pscustomobject]@{ Name = 'toolchain-not-installed'; Environment = $fakeProfile; Cwd = $below; Rustup = $absent; Rustc = $rustcOk; Bin = $bin
+                Reason = "The toolchain $none is not installed \(rustup toolchain list\)\. To do: ops\\setup\.cmd apply\. rustc was not started\."; RustupRuns = $true; RustcRuns = $false; ShowRuns = $false }
+            [pscustomobject]@{ Name = 'rustup-names-another'; Environment = $fakeProfile; Cwd = $below; Rustup = $other; Rustc = $rustcOk; Bin = $bin
+                Reason = ("rustup show active-toolchain answers 'stable-x86_64-pc-windows-gnu \(default\)' for this folder, not $none \(the tree's rust-toolchain\.toml names it\)\. rustc was not started\."); RustupRuns = $true; RustcRuns = $false }
+            [pscustomobject]@{ Name = 'rustup-show-fails'; Environment = $fakeProfile; Cwd = $below; Rustup = $failing; Rustc = $rustcOk; Bin = $bin
+                Reason = ("rustup show active-toolchain answers 'error: the toolchain file at '" + [regex]::Escape("$repo\rust-toolchain.toml") + "' specifies an uninstalled toolchain' for this folder, not $none \(the tree's rust-toolchain\.toml names it\)\. rustc was not started\."); RustupRuns = $true; RustcRuns = $false }
+            [pscustomobject]@{ Name = 'wrong-toolchain'; Environment = $fakeProfile; Cwd = $below; Rustup = $active; Bin = $bin
+                Rustc = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-gnu`nout release: 1.98.1`n"
+                Reason = "Wrong toolchain \(release: 1\.98\.1 / host: x86_64-pc-windows-gnu\)\. This tree needs $none, which its rust-toolchain\.toml names\."; RustupRuns = $true; RustcRuns = $true }
+            [pscustomobject]@{ Name = 'rustc-fails'; Environment = $fakeProfile; Cwd = $below; Rustup = $active; Rustc = "when -vV`nexit 3`n"; Bin = $bin
+                Reason = 'rustc -vV failed \(exit 3\)'; RustupRuns = $true; RustcRuns = $true }
+        )
+        foreach ($case in $cases) {
+            [void][IO.Directory]::CreateDirectory($case.Cwd)
+            Set-Reply $case.Bin 'rustup' $case.Rustup
+            Set-Reply $case.Bin 'rustc' $case.Rustc
+            Clear-Calls $case.Bin
+            $run = Invoke-EnvScript $shell $repo $case.Cwd $case.Environment "env-$shell-$($case.Name).log"
+            $rustup = @(Get-Calls $case.Bin 'rustup').Count
+            $shows = @(Get-CallsWith $case.Bin 'rustup' @('show', 'active-toolchain')).Count
+            $rustc = @(Get-Calls $case.Bin 'rustc').Count
+            $showRuns = $case.RustupRuns
+            if ($case.PSObject.Properties['ShowRuns']) { $showRuns = $case.ShowRuns }
+            $ok = $run.Code -eq 1 -and $run.Lines.Count -eq 1 -and $run.Lines[0] -match ('^\[env\.' + $shell + '\] REFUSED: ' + $case.Reason + '$') -and
+                (($rustup -gt 0) -eq $case.RustupRuns) -and (($shows -gt 0) -eq $showRuns) -and (($rustc -gt 0) -eq $case.RustcRuns)
+            Record "env-$shell-$($case.Name)" $ok "exit $($run.Code), rustup started $rustup time(s) ($shows for show), rustc $rustc time(s): $($run.Text)"
+        }
     }
-    Set-Reply $bin 'rustup' $covering
+    Set-Reply $bin 'rustup' $active
     Set-Reply $bin 'rustc' $rustcOk
-    $run = Invoke-CmdLine ($envCmd + ' & echo [path=!PATH!] [gtp=!GIT_TERMINAL_PROMPT!]') $below @{ USERPROFILE = $Fixture.Profile; CARGO_TARGET_DIR = 'D:\elsewhere' } 'env-cmd-refused-session.log' -Delayed
-    $path = [regex]::Match($run.Text, '(?m)^\[path=(.*)\] \[gtp=').Groups[1].Value
-    Record 'env-cmd-refusal-leaves-the-session' ($run.Text -match 'REFUSED' -and [string]::Equals($path, $script:CmdPath, [StringComparison]::OrdinalIgnoreCase) -and $run.Text -notmatch '\[gtp=0\]') $run.Text
+    $run = Invoke-EnvScript 'cmd' $repo $below @{ USERPROFILE = $Fixture.Profile; CARGO_TARGET_DIR = 'D:\elsewhere' } 'env-cmd-refused-session.log'
+    Record 'env-cmd-refusal-leaves-the-session' ($run.Code -eq 1 -and [string]::Equals($run.Path, $script:CmdPath, [StringComparison]::OrdinalIgnoreCase) -and $run.Prompt -ne '0') $run.Text
 
-    # The real toolchain, in the fixture (covered by this worktree's override).
-    $run = Invoke-CmdLine $envCmd $Fixture.Repo @{} 'env-cmd-real.log'
-    Record 'env-cmd-real-toolchain' ($run.Code -eq 0 -and $run.Text -match ('(?m)^hbstudio env OK: release: 1\.98\.1, host: x86_64-pc-windows-msvc, cwd=' + [regex]::Escape($Fixture.Repo) + ' *$')) "exit $($run.Code): $($run.Text)"
+    # The real toolchain, in the fixture: its rust-toolchain.toml (a copy of the repository's) is
+    # what rustup follows there, closer than this worktree's override.
+    foreach ($shell in @('cmd', 'ps1')) {
+        $run = Invoke-EnvScript $shell $repo $repo @{} "env-$shell-real.log"
+        Record "env-$shell-real-toolchain" ($run.Code -eq 0 -and $run.Lines.Count -eq 1 -and $run.Lines[0] -match ('^hbstudio env OK: release: 1\.98\.1, host: x86_64-pc-windows-msvc, cwd=' + [regex]::Escape($repo) + '$')) "exit $($run.Code): $($run.Text)"
+    }
 }
 
 function Test-CargoCmd($Fixture) {
@@ -2071,8 +2278,9 @@ function Test-SetupCmd($Fixture) {
     $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
     $tc = $script:Pinned
     $installLine = "rustup toolchain install $tc --component rustfmt --component clippy --no-self-update"
-    $missing = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`nwhen override list`nout no overrides`n"
-    $present = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`nout $tc`nwhen component list --installed --toolchain $tc`nout cargo-x86_64-pc-windows-msvc`nout clippy-x86_64-pc-windows-msvc`nout rustfmt-x86_64-pc-windows-msvc`nwhen override list`nout no overrides`n"
+    $missing = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`n"
+    $present = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`nout $tc`nwhen component list --installed --toolchain $tc`nout cargo-x86_64-pc-windows-msvc`nout clippy-x86_64-pc-windows-msvc`nout rustfmt-x86_64-pc-windows-msvc`n" +
+        "when show active-toolchain`nout $tc (overridden by '$repo\rust-toolchain.toml')`n"
     Set-Reply $bin 'rustc' "when *`nexit 0`n"
 
     $run = Invoke-CmdLine 'ops\setup.cmd bogus' $repo $fakeProfile 'setup-cmd-argument.log'
@@ -2104,13 +2312,17 @@ function Test-SetupCmd($Fixture) {
         ('^\[setup\] unchecked MSVC linker: needs the toolchain ' + [regex]::Escape($tc) + '$')
         '^\[setup\] (ok        |missing   )fxc\.exe: '
         '^\[setup\] ok        C# compiler: csc\.exe of the \.NET Framework 4'
-        ('^\[setup\] missing   override: no rustup override for ' + [regex]::Escape($repo) + '\. To do: ops\\setup\.cmd apply \(it runs: rustup override set ' + [regex]::Escape($tc) + ' --path ' + [regex]::Escape($repo) + '\)$')
+        ('^\[setup\] unchecked active toolchain: needs the toolchain ' + [regex]::Escape($tc) + '$')
         '^\[setup\] ok        git core\.autocrlf: false$'
         '^\[setup\] missing   git core\.longpaths: not set, wants true\. To do: ops\\setup\.cmd apply \(it runs: git config --local core\.longpaths true\)$'
         '^\[setup\] missing   git core\.quotepath: not set, wants false\.'
         '^\[setup\] missing   git merge\.conflictstyle: not set, wants zdiff3\.'
         '^\[setup\] missing   hook: .*\\\.git\\hooks\\pre-commit is missing or differs from ops\\hooks\\pre-commit\. To do: ops\\setup\.cmd apply'
         '^\[setup\] info      cargo-deny: not in %USERPROFILE%\\\.cargo\\bin; building does not need it, only the gate'
+        '^\[setup\] info      execution policy: MachinePolicy \S+, UserPolicy \S+, CurrentUser \S+, LocalMachine \S+ \(the registry; '
+        '^\[setup\] info      \.ps1 entry points: '
+        '^\[setup\] info      gate: '
+        '^\[setup\] info      cmd path: runs: the execution policy does not apply to ops\\setup\.cmd, ops\\env\.cmd, tools\\cargo\.cmd and ops\\build-app\.cmd$'
         '^\[setup\] NOT READY: \d+ item\(s\) above are missing or could not be checked$'
     )
     $lines = @($run.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })
@@ -2126,7 +2338,8 @@ function Test-SetupCmd($Fixture) {
     $after = Get-SetupState $repo
     Record 'setup-cmd-check-real-toolchain' ($run.Code -eq 1 -and $run.Text -match ('(?m)^\[setup\] ok        toolchain: ' + [regex]::Escape($tc) + ' with rustfmt and clippy$') -and
         $run.Text -match ('(?m)^\[setup\] ok        MSVC linker: rustc ' + [regex]::Escape($tc) + ' linked a test program$') -and
-        $run.Text -match ('(?m)^\[setup\] missing   override: no rustup override for ' + [regex]::Escape($repo) + '\. To do: ') -and [string]::Equals($before, $after, [StringComparison]::Ordinal)) "exit $($run.Code), state changed: $(-not [string]::Equals($before, $after, [StringComparison]::Ordinal)): $($run.Text)"
+        $run.Text -match ('(?m)^\[setup\] ok        active toolchain: ' + [regex]::Escape($tc) + ' \(overridden by ''' + [regex]::Escape("$repo\rust-toolchain.toml") + '''\)$') -and
+        [string]::Equals($before, $after, [StringComparison]::Ordinal)) "exit $($run.Code), state changed: $(-not [string]::Equals($before, $after, [StringComparison]::Ordinal)): $($run.Text)"
 
     # apply: the git settings and the hook in the fixture; the rustup steps reach only the stand-in.
     Clear-Calls $bin
@@ -2140,21 +2353,33 @@ function Test-SetupCmd($Fixture) {
     $ok = $run.Code -eq 1 -and $hookSame -and $configOk -and $installs -eq 1 -and $sets -eq 0 -and
         $run.Text -match '(?m)^> git config --local core\.longpaths true$' -and $run.Text -match '(?m)^> git config --local merge\.conflictstyle zdiff3$' -and
         $run.Text -notmatch 'config --local core\.autocrlf' -and $run.Text -match '(?m)^> copy .*\\ops\\hooks\\pre-commit -> .*\\\.git\\hooks\\pre-commit$' -and
-        $run.Text -match ('(?m)^> ' + [regex]::Escape($installLine) + '$') -and $run.Text -match ('(?m)^\[setup\] the override is not set: ' + [regex]::Escape($tc) + ' is not installed$') -and
+        $run.Text -match ('(?m)^> ' + [regex]::Escape($installLine) + '$') -and $run.Text -notmatch 'override' -and
         $run.Text -match '(?m)^\[setup\] after apply:$' -and $run.Text -match '(?m)^\[setup\] ok        git core\.longpaths: true$' -and $run.Text -match '(?m)^\[setup\] ok        hook: '
     Record 'setup-cmd-apply-git-settings-hook-and-toolchain' $ok "exit $($run.Code), hook same: $hookSame, config: $configOk, installs: $installs, override sets: $($sets): $($run.Text)"
 
-    # apply again with the toolchain in place: only the override is set (with the pinned
-    # toolchain, for the repository root); what is right is left alone.
+    # apply again with the toolchain in place: nothing is set; there is no rustup override to set
+    # (rust-toolchain.toml picks the toolchain), and what is right is left alone. Every rustup and
+    # rustc start runs with RUSTUP_AUTO_INSTALL=0.
     Set-Reply $bin 'rustup' $present
     Clear-Calls $bin
-    $run = Invoke-CmdLine 'ops\setup.cmd apply' $repo $fakeProfile 'setup-cmd-apply-override.log'
-    $sets = @(Get-CallsWith $bin 'rustup' @('override', 'set', $tc, '--path', $repo)).Count
+    $run = Invoke-CmdLine 'ops\setup.cmd apply' $repo $fakeProfile 'setup-cmd-apply-in-place.log'
+    $overrides = @(Get-Calls $bin 'rustup' | Where-Object { $_.Arguments[0] -eq 'override' }).Count
     $installs = @(Get-Calls $bin 'rustup' | Where-Object { $_.Arguments[0] -eq 'toolchain' -and $_.Arguments[1] -eq 'install' }).Count
     $probe = @(Get-CallsWith $bin 'rustc' @(('+' + $tc), '--edition', '2021', '-o', (Join-Path $repo 'target\hbs-setup\probe.exe'), (Join-Path $repo 'target\hbs-setup\probe.rs'))).Count
-    $ok = $sets -eq 1 -and $installs -eq 0 -and $probe -ge 1 -and $run.Text -notmatch '(?m)^> git ' -and $run.Text -notmatch '(?m)^> copy ' -and
-        $run.Text -match ('(?m)^> rustup override set ' + [regex]::Escape($tc) + ' --path ' + [regex]::Escape($repo) + '$') -and $run.Text -match ('(?m)^\[setup\] ok        MSVC linker: ')
-    Record 'setup-cmd-apply-sets-only-what-is-missing' $ok "override sets: $sets, installs: $installs, probes: $($probe): $($run.Text)"
+    $shows = @(Get-CallsWith $bin 'rustup' @('show', 'active-toolchain') | Where-Object { [string]::Equals($_.Cwd, $repo, [StringComparison]::OrdinalIgnoreCase) })
+    $auto = @(@(Get-Calls $bin 'rustup') + @(Get-Calls $bin 'rustc') | Where-Object { $_.AutoInstall -ne '0' }).Count
+    $ok = $overrides -eq 0 -and $installs -eq 0 -and $probe -ge 1 -and $shows.Count -ge 1 -and $auto -eq 0 -and $run.Text -notmatch '(?m)^> ' -and
+        $run.Text -match ('(?m)^\[setup\] ok        MSVC linker: ') -and $run.Text -match ('(?m)^\[setup\] ok        active toolchain: ' + [regex]::Escape($tc) + ' \(overridden by ')
+    Record 'setup-cmd-apply-sets-only-what-is-missing' $ok "override calls: $overrides, installs: $installs, probes: $probe, show calls in the root: $($shows.Count), starts without RUSTUP_AUTO_INSTALL=0: $($auto): $($run.Text)"
+
+    # rustup names another toolchain for the tree's root (an override left there): the line says
+    # what rustup answers and what to do; apply leaves rustup's overrides alone.
+    Set-Reply $bin 'rustup' ($present.Replace("$tc (overridden by '$repo\rust-toolchain.toml')", "stable-x86_64-pc-windows-gnu (directory override for '$repo')"))
+    Clear-Calls $bin
+    $run = Invoke-CmdLine 'ops\setup.cmd apply' $repo $fakeProfile 'setup-cmd-active-other.log'
+    $overrides = @(Get-Calls $bin 'rustup' | Where-Object { $_.Arguments[0] -eq 'override' }).Count
+    Record 'setup-cmd-active-toolchain-other' ($run.Code -eq 1 -and $overrides -eq 0 -and $run.Text -match ('(?m)^\[setup\] missing   active toolchain: rustup show active-toolchain answers ''stable-x86_64-pc-windows-gnu \(directory override for ''' +
+        [regex]::Escape($repo) + '''\)'' in ' + [regex]::Escape($repo) + ', not ' + [regex]::Escape($tc) + ', which the tree''s rust-toolchain\.toml names\. To do: undo what rustup names as the reason')) "exit $($run.Code), override calls $($overrides): $($run.Text)"
 
     # The hook it installs has the bytes ops\worktree.ps1 -Action Hook installs.
     $other = Join-Path $Fixture.Base 'hook-ps1'
@@ -2923,16 +3148,16 @@ function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Driv
     return $problems
 }
 
-function Get-BuildCallProblems($Calls, $Layout, $Drivers, [bool]$Dev) {
-    # How the one cargo start differs from a release build (a dev build: $Dev) of the bin targets
-    # that make the layout's executables and the debugger drivers $Drivers, each with its package.
+function Get-BuildCallProblems($Calls, $Layout, $Drivers, [string[]]$Head = @('build', '-j', [string]$HbsCargoJobs, '--release', '--locked')) {
+    # How the one cargo start differs from a build of the bin targets that make the layout's
+    # executables and the debugger drivers $Drivers, each with its package, after the arguments
+    # $Head (a release build with -j 2 in the multi-worktree arrangement by default; a dev build
+    # without --release; as given elsewhere).
     $Calls = @($Calls)
     if ($Calls.Count -ne 1) { return @("cargo started $($Calls.Count) time(s), not once") }
     $arguments = [string[]]@($Calls[0].Arguments)
     $problems = @()
-    $head = @('build', '-j', [string]$HbsCargoJobs)
-    if (-not $Dev) { $head += '--release' }
-    $head += '--locked'
+    $head = $Head
     if ($arguments.Count -lt $head.Count -or -not (Test-SameList ([string[]]$arguments[0..($head.Count - 1)]) $head)) { $problems += "cargo got $(Format-Items $arguments)" }
     $packages = @(); $bins = @(); $other = @()
     for ($k = $head.Count; $k -lt $arguments.Count; $k++) {
@@ -3007,6 +3232,8 @@ function Test-BuildApp($Fixture) {
     $shown = @($layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
     Record 'build-app-layout-read-from-the-code' ($check.Problems.Count -eq 0) ("layout $(Format-Items $shown), product packs $(Format-Items $layout.PackIds), executable names swept $($layout.Swept.Count), notices in $($notices.Folder)\ $(Format-Items $notices.Files), third-party files read $(@($notices.Assets).Count); " + ($check.Problems -join ' | '))
     if ($check.Problems.Count -gt 0) { return }
+    $Fixture.Layout = $layout
+    $Fixture.Notices = $notices
     Test-AppFolderCases $inputs @(Get-NoticeInputs $inputs $notices)
     Test-ThirdPartyCases $inputs $layout $notices
 
@@ -3029,6 +3256,7 @@ function Test-BuildApp($Fixture) {
     Assert-AppProblems 'build-app-debugger-driver-in-a-template-that-does-not-run-it' ([pscustomobject]@{ Problems = @(Get-TemplateProblems $other $layout $script:Repo $inputs.Files) }) @(
         'templates/ascii_relay/pack\.toml does not list hbs-driver-[a-z0-9]+\.exe in files', 'templates/[a-z0-9_]+/pack\.toml runs hbs-driver-[a-z0-9]+\.exe, a bin target of the workspace, and no debugger driver of the scripts puts it there')
     if ($named.Count -gt 0) { return }
+    $Fixture.Drivers = $drivers
     Test-DebuggerLinks $layout $notices $drivers
 
     $bin = $Fixture.Bin
@@ -3051,7 +3279,7 @@ function Test-BuildApp($Fixture) {
     Copy-Tree (Join-Path $script:Repo $thirdParty) (Join-Path $repo $thirdParty)
     $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
     $rustcOk = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-msvc`nout release: 1.98.1`n"
-    Set-Reply $bin 'rustup' "when override list`nout $repo    <TAB>$($script:Pinned)`n"
+    Set-Reply $bin 'rustup' "when toolchain list`nout $($script:Pinned)`nwhen show active-toolchain`nout $($script:Pinned) (overridden by '$repo\rust-toolchain.toml')`n"
     Set-Reply $bin 'rustc' $rustcOk
     Set-Reply $bin 'cargo' "when *`nexit 0`n"
     $outside = Join-Path $Fixture.Base 'outside the app'
@@ -3069,7 +3297,7 @@ function Test-BuildApp($Fixture) {
         [void](New-Item -ItemType Junction -Path (Join-Path $app 'link') -Target $outside)
         Clear-Calls $bin
         $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell.log"
-        $problems = @(Get-AppProblems $app $layout $release $notices $drivers '') + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers $false)
+        $problems = @(Get-AppProblems $app $layout $release $notices $drivers '') + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers)
         Record "build-app-$shell-lays-out-what-the-code-finds" ($run.Code -eq 0 -and $run.Last -ceq $okLine -and $problems.Count -eq 0) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
         Record "build-app-$shell-removes-only-inside-the-app-folder" ((Test-Path -LiteralPath $kept -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $app 'link'))) "kept outside: $(Test-Path -LiteralPath $kept); link left: $(Test-Path -LiteralPath (Join-Path $app 'link'))"
         $listings[$shell] = Get-Listing $app
@@ -3084,7 +3312,7 @@ function Test-BuildApp($Fixture) {
     foreach ($shell in @('ps1', 'cmd')) {
         Clear-Calls $bin
         $run = Invoke-BuildApp $shell $Fixture @('dev') $fakeProfile "build-app-$shell-dev.log"
-        $problems = @(Get-AppProblems $app $layout $debug $notices $drivers $script:DevMarkerText) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers $true)
+        $problems = @(Get-AppProblems $app $layout $debug $notices $drivers $script:DevMarkerText) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers @('build', '-j', [string]$HbsCargoJobs, '--locked'))
         Record "build-app-$shell-dev-lays-out-a-dev-build-that-says-so" ($run.Code -eq 0 -and $run.Last -ceq $devLine -and $problems.Count -eq 0) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
         $devListings[$shell] = Get-Listing $app
         Clear-Calls $bin
@@ -3254,7 +3482,7 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
                 $problems += "there is no target\dist\$name"
             }
             $problems += @(Get-AppProblems $app $Layout $release $Notices $Drivers '')
-            $problems += @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $Layout $Drivers $false)
+            $problems += @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $Layout $Drivers)
             # The unpacked copy: the files of target\app\ (and the stand-in's record of its start),
             # where hbs.exe help was started once, in that folder.
             if (Test-Path -LiteralPath $check -PathType Container) {
@@ -3319,6 +3547,303 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
     }
 }
 
+# ---- outside the multi-worktree arrangement (IMP-001, IMP-012) and the execution policy (IMP-010)
+# A source bundle without .git (as from a ZIP of the tree) and a clone named hbstudio with no
+# hbstudio-wt beside it (git clone's folder name), both copies of the cmd.exe fixture: there the
+# setup, shell, cargo and app folder scripts work without the arrangement's rules (no hook, no build
+# slot, no disk check, no -j 2) and the bundle without git. The policy cases of ops\setup.cmd run
+# a copy of it whose one reg.exe line names a stand-in that answers from the case's values, so no
+# registry is written; the real registry is only read, and compared with Get-ExecutionPolicy.
+
+function Copy-TreeWithout([string]$From, [string]$To, [string[]]$Skip) {
+    # Copies every file below $From to the same path below $To, but those below the top-level
+    # folders $Skip.
+    foreach ($file in [IO.Directory]::GetFiles($From, '*', [IO.SearchOption]::AllDirectories)) {
+        $relative = $file.Substring($From.Length + 1)
+        if ($Skip -contains $relative.Split('\')[0]) { continue }
+        $target = Join-Path $To $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy($file, $target)
+    }
+}
+
+function New-OtherTrees($Fixture) {
+    # The bundle and the clone, from the fixture repository as Test-BuildApp leaves it (its scripts,
+    # the toolchain file, the workspace, packs\, templates\, the notices and third-party\).
+    $bundle = Join-Path $Fixture.Base 'bundle (no git)'
+    Copy-TreeWithout $Fixture.Repo $bundle @('.git', 'target')
+    $clone = Join-Path $Fixture.Base 'clone\hbstudio'
+    New-FixtureRepo $clone 'topic'
+    Copy-TreeWithout $Fixture.Repo $clone @('.git', 'target')
+    $Fixture.Bundle = $bundle
+    $Fixture.Clone = $clone
+}
+
+function Get-TreeState([string]$Dir) {
+    # Every file below $Dir but those below target\, with its bytes (Get-Listing), and whether it
+    # holds .git; for a repository also its local git configuration and its installed hook.
+    $listing = @(Get-Listing $Dir | Where-Object { -not $_.StartsWith('target\', [StringComparison]::OrdinalIgnoreCase) })
+    $git = 'no .git'
+    if (Test-Path -LiteralPath (Join-Path $Dir '.git')) { $git = (Invoke-Native 'git' @('-C', $Dir, 'config', '--local', '--list') '').Text }
+    return (($listing -join "`n") + "`n----`n" + $git)
+}
+
+function Test-SetupOtherTrees($Fixture) {
+    $bin = $Fixture.Bin
+    $tc = $script:Pinned
+    $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
+    Set-Reply $bin 'rustc' "when *`nexit 0`n"
+    $toolchains = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`nout $tc`nwhen component list --installed --toolchain $tc`nout clippy-x86_64-pc-windows-msvc`nout rustfmt-x86_64-pc-windows-msvc`n"
+
+    # The bundle: one line says it is not a git repository, and no line about git's settings or the
+    # hook follows; the other checks are those of any tree, and the active toolchain is the
+    # bundle's rust-toolchain.toml. Check and apply change nothing but target\hbs-setup\ (apply
+    # with the toolchain in place has nothing to do, and runs no git).
+    $bundle = $Fixture.Bundle
+    Set-Reply $bin 'rustup' ($toolchains + "when show active-toolchain`nout $tc (overridden by '$bundle\rust-toolchain.toml')`n")
+    $before = Get-TreeState $bundle
+    foreach ($mode in @('check', 'apply')) {
+        Clear-Calls $bin
+        $line = 'ops\setup.cmd'
+        if ($mode -eq 'apply') { $line = 'ops\setup.cmd apply' }
+        $run = Invoke-CmdLine $line $bundle $fakeProfile "setup-cmd-bundle-$mode.log"
+        $lines = @($run.Text -split "`n" | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -match '^\[setup\] (ok|missing|unchecked|info) ' })
+        $items = @($lines | ForEach-Object { ($_.Substring(18) -split ':')[0] })
+        $pass = @('git', 'rustup', 'toolchain', 'MSVC linker', 'fxc.exe', 'C# compiler', 'active toolchain', 'cargo-deny', 'execution policy', '.ps1 entry points', 'gate', 'cmd path')
+        $want = $pass
+        if ($mode -eq 'apply') { $want = $pass + $pass }
+        $open = @($lines | Select-Object -Last $pass.Count | Where-Object { $_ -match '^\[setup\] (missing|unchecked) ' }).Count
+        $ok = (Test-SameList $items $want) -and
+            $lines[0] -ceq '[setup] info      git: this tree is not a git repository (it has no .git); git, the git settings and the hook are not checked' -and
+            $run.Text -match ('(?m)^\[setup\] ok        active toolchain: ' + [regex]::Escape($tc) + ' \(overridden by ''' + [regex]::Escape("$bundle\rust-toolchain.toml") + '''\)$') -and
+            $run.Text -notmatch '(?m)^> ' -and (($run.Code -eq 0) -eq ($open -eq 0)) -and -not (Test-Path -LiteralPath (Join-Path $bundle '.git'))
+        Record "setup-cmd-bundle-$mode" $ok "exit $($run.Code), items $(Format-Items $items): $($run.Text)"
+    }
+    Record 'setup-cmd-bundle-changes-nothing' ([string]::Equals((Get-TreeState $bundle), $before, [StringComparison]::Ordinal)) 'a file outside target\ changed or appeared in the bundle'
+
+    # The clone named hbstudio without hbstudio-wt beside it: git and its four settings are
+    # checked, the hook is not needed (one info line says why), and apply sets the settings but
+    # installs no hook.
+    $clone = $Fixture.Clone
+    Set-Reply $bin 'rustup' ($toolchains + "when show active-toolchain`nout $tc (overridden by '$clone\rust-toolchain.toml')`n")
+    $hookLine = '[setup] info      hook: not needed: the commit hook keeps the rules of the multi-worktree arrangement only, and this repository is not that arrangement (no folder hbstudio-wt lies beside its main working tree ' + $clone + ')'
+    $run = Invoke-CmdLine 'ops\setup.cmd' $clone $fakeProfile 'setup-cmd-clone-check.log'
+    $lines = @($run.Text -split "`n" | ForEach-Object { $_.TrimEnd() })
+    Record 'setup-cmd-clone-check' ($run.Code -eq 1 -and ($lines -ccontains $hookLine) -and $run.Text -match '(?m)^\[setup\] ok        git: git version ' -and
+        $run.Text -match '(?m)^\[setup\] ok        git core\.autocrlf: false$' -and $run.Text -match '(?m)^\[setup\] missing   git core\.longpaths: not set, wants true\.') "exit $($run.Code): $($run.Text)"
+    $run = Invoke-CmdLine 'ops\setup.cmd apply' $clone $fakeProfile 'setup-cmd-clone-apply.log'
+    $config = (Invoke-FixtureGit $clone @('config', '--local', '--list')) -split "`n"
+    $hook = Join-Path $clone '.git\hooks\pre-commit'
+    $lines = @($run.Text -split "`n" | ForEach-Object { $_.TrimEnd() })
+    Record 'setup-cmd-clone-apply-installs-no-hook' ((($config -ccontains 'core.longpaths=true') -and ($config -ccontains 'merge.conflictstyle=zdiff3')) -and -not (Test-Path -LiteralPath $hook) -and
+        $run.Text -notmatch '(?m)^> copy ' -and $run.Text -match '(?m)^> git config --local core\.longpaths true$' -and @($lines | Where-Object { $_ -ceq $hookLine }).Count -eq 2) "hook installed: $(Test-Path -LiteralPath $hook): $($run.Text)"
+}
+
+function Get-RegReply([hashtable]$Values) {
+    # The reply file of the reg.exe stand-in: for each value ops\setup.cmd asks for, the lines reg
+    # query prints when the case holds it, else exit 1 (no such key or value).
+    $asked = @(
+        ,@('MachineEnable', 'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell', 'EnableScripts', 'REG_DWORD', 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\PowerShell')
+        ,@('MachinePolicy', 'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell', 'ExecutionPolicy', 'REG_SZ', 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\PowerShell')
+        ,@('UserEnable', 'HKCU\SOFTWARE\Policies\Microsoft\Windows\PowerShell', 'EnableScripts', 'REG_DWORD', 'HKEY_CURRENT_USER\SOFTWARE\Policies\Microsoft\Windows\PowerShell')
+        ,@('UserPolicy', 'HKCU\SOFTWARE\Policies\Microsoft\Windows\PowerShell', 'ExecutionPolicy', 'REG_SZ', 'HKEY_CURRENT_USER\SOFTWARE\Policies\Microsoft\Windows\PowerShell')
+        ,@('CurrentUser', 'HKCU\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell', 'ExecutionPolicy', 'REG_SZ', 'HKEY_CURRENT_USER\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell')
+        ,@('LocalMachine', 'HKLM\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell', 'ExecutionPolicy', 'REG_SZ', 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell')
+    )
+    $text = New-Object Text.StringBuilder
+    foreach ($entry in $asked) {
+        [void]$text.Append("when query $($entry[1]) /v $($entry[2])`n")
+        if ($Values.ContainsKey($entry[0])) { [void]$text.Append("out `nout $($entry[4])`nout     $($entry[2])    $($entry[3])    $($Values[$entry[0]])`nout `nexit 0`n") }
+        else { [void]$text.Append("exit 1`n") }
+    }
+    [void]$text.Append("when *`nexit 1`n")
+    return $text.ToString()
+}
+
+function Get-PolicyLines([string]$Text) {
+    # The four lines of the execution policy, without their prefix: values, .ps1, gate, cmd path.
+    $lines = @($Text -split "`n" | ForEach-Object { $_.TrimEnd() })
+    $found = @()
+    foreach ($item in @('execution policy', '.ps1 entry points', 'gate', 'cmd path')) {
+        $prefix = '[setup] info      ' + $item + ': '
+        $hit = @($lines | Where-Object { $_.StartsWith($prefix, [StringComparison]::Ordinal) })
+        if ($hit.Count -eq 1) { $found += $hit[0].Substring($prefix.Length) } else { $found += "($($hit.Count) lines for $item)" }
+    }
+    return ,$found
+}
+
+function Test-SetupPolicy($Fixture) {
+    $bin = $Fixture.Bin
+    $setup = [IO.File]::ReadAllText((Join-Path $script:Repo 'ops\setup.cmd'))
+    $seam = 'set "_hbs_reg=%SystemRoot%\System32\reg.exe"'
+    $uses = @([regex]::Matches($setup, '"%_hbs_reg%" (\S+)') | ForEach-Object { $_.Groups[1].Value })
+    $seams = ([regex]::Matches($setup, [regex]::Escape($seam))).Count
+    # reg.exe is named once, and every use of it is a query: the script reads the registry only.
+    Record 'setup-cmd-reads-the-registry-only' ($seams -eq 1 -and $uses.Count -ge 1 -and @($uses | Where-Object { $_ -cne 'query' }).Count -eq 0 -and
+        ([regex]::Matches($setup, '(?i)\\reg\.exe"')).Count -eq 1) "reg.exe line $seams time(s); uses: $(Format-Items $uses)"
+    if ($seams -ne 1) { return }
+    $tree = Join-Path $Fixture.Base 'policy'
+    $copy = Join-Path $tree 'ops\setup.cmd'
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $copy))
+    [IO.File]::WriteAllText($copy, $setup.Replace($seam, 'set "_hbs_reg=' + (Join-Path $Fixture.Reg 'reg.exe') + '"'), (New-Object Text.ASCIIEncoding))
+    Set-Reply $bin 'rustup' "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`n"
+    $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
+    $default = 'the default of Windows, as no scope holds one'
+    $bypass = 'a PowerShell started as powershell -ExecutionPolicy Bypass runs them'
+    $group = 'also in a PowerShell started with -ExecutionPolicy Bypass: group policy comes first'
+    $unsigned = ": the repository's scripts are not signed"
+    $web = '; a script that carries the mark of the web, as from a downloaded ZIP, is refused until it is unblocked'
+    $gateRuns = 'runs (powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1; no group policy sets a policy)'
+    $elsewhere = '. On this PC build, test and run go by the cmd path; run the gate on another PC'
+    $cmdPath = 'runs: the execution policy does not apply to ops\setup.cmd, ops\env.cmd, tools\cargo.cmd and ops\build-app.cmd'
+    # Each case: the values reg answers, then the four lines. The mutation each catches: nothing set
+    # read as allowed; group policy ignored or put below CurrentUser; UserPolicy below CurrentUser or
+    # compared with letter case; EnableScripts 0 not Restricted; EnableScripts 1 without a value read
+    # as a policy; a CurrentUser or LocalMachine policy taken for the gate's; LocalMachine before
+    # CurrentUser; an unknown value judged; a group policy that allows taken as refusing.
+    $cases = @(
+        [pscustomobject]@{ Name = 'nothing-set'; Values = @{}
+            Lines = @('MachinePolicy Undefined, UserPolicy Undefined, CurrentUser Undefined, LocalMachine Undefined', "refused at a PowerShell prompt (Restricted from $default); $bypass", $gateRuns) }
+        [pscustomobject]@{ Name = 'machine-allsigned'; Values = @{ MachineEnable = '0x1'; MachinePolicy = 'AllSigned'; CurrentUser = 'RemoteSigned' }
+            Lines = @('MachinePolicy AllSigned, UserPolicy Undefined, CurrentUser RemoteSigned, LocalMachine Undefined', "refused (AllSigned from MachinePolicy$unsigned), $group",
+                "refused (AllSigned from MachinePolicy, which comes before -ExecutionPolicy Bypass$unsigned)$elsewhere") }
+        [pscustomobject]@{ Name = 'user-allsigned'; Values = @{ UserEnable = '0x1'; UserPolicy = 'allsigned'; CurrentUser = 'Bypass' }
+            Lines = @('MachinePolicy Undefined, UserPolicy allsigned, CurrentUser Bypass, LocalMachine Undefined', "refused (allsigned from UserPolicy$unsigned), $group",
+                "refused (allsigned from UserPolicy, which comes before -ExecutionPolicy Bypass$unsigned)$elsewhere") }
+        [pscustomobject]@{ Name = 'machine-scripts-off'; Values = @{ MachineEnable = '0x0'; MachinePolicy = 'Unrestricted' }
+            Lines = @('MachinePolicy Restricted, UserPolicy Undefined, CurrentUser Undefined, LocalMachine Undefined', "refused (Restricted from MachinePolicy), $group",
+                "refused (Restricted from MachinePolicy, which comes before -ExecutionPolicy Bypass)$elsewhere") }
+        [pscustomobject]@{ Name = 'machine-on-without-a-policy'; Values = @{ MachineEnable = '0x1'; LocalMachine = 'RemoteSigned' }
+            Lines = @('MachinePolicy Undefined, UserPolicy Undefined, CurrentUser Undefined, LocalMachine RemoteSigned', "run at a PowerShell prompt (RemoteSigned from LocalMachine)$web", $gateRuns) }
+        [pscustomobject]@{ Name = 'local-machine-allsigned'; Values = @{ LocalMachine = 'AllSigned' }
+            Lines = @('MachinePolicy Undefined, UserPolicy Undefined, CurrentUser Undefined, LocalMachine AllSigned', "refused at a PowerShell prompt (AllSigned from LocalMachine$unsigned); $bypass", $gateRuns) }
+        [pscustomobject]@{ Name = 'current-user-before-local-machine'; Values = @{ CurrentUser = 'Bypass'; LocalMachine = 'AllSigned' }
+            Lines = @('MachinePolicy Undefined, UserPolicy Undefined, CurrentUser Bypass, LocalMachine AllSigned', 'run at a PowerShell prompt (Bypass from CurrentUser)', $gateRuns) }
+        [pscustomobject]@{ Name = 'machine-before-current-user'; Values = @{ MachineEnable = '0x1'; MachinePolicy = 'Unrestricted'; CurrentUser = 'AllSigned' }
+            Lines = @('MachinePolicy Unrestricted, UserPolicy Undefined, CurrentUser AllSigned, LocalMachine Undefined', 'run at a PowerShell prompt (Unrestricted from MachinePolicy)',
+                'runs (Unrestricted from MachinePolicy, which comes before -ExecutionPolicy Bypass)') }
+        [pscustomobject]@{ Name = 'unknown-value'; Values = @{ CurrentUser = 'Sometimes' }
+            Lines = @('MachinePolicy Undefined, UserPolicy Undefined, CurrentUser Sometimes, LocalMachine Undefined', "not judged: CurrentUser holds 'Sometimes', which is no execution policy PowerShell knows", $gateRuns) }
+        [pscustomobject]@{ Name = 'user-remotesigned'; Values = @{ UserEnable = '0x1'; UserPolicy = 'RemoteSigned' }
+            Lines = @('MachinePolicy Undefined, UserPolicy RemoteSigned, CurrentUser Undefined, LocalMachine Undefined', "run at a PowerShell prompt (RemoteSigned from UserPolicy)$web",
+                "runs (RemoteSigned from UserPolicy, which comes before -ExecutionPolicy Bypass)$web") }
+    )
+    foreach ($case in $cases) {
+        Set-Reply $Fixture.Reg 'reg' (Get-RegReply $case.Values)
+        Clear-Calls $Fixture.Reg
+        $run = Invoke-CmdLine 'ops\setup.cmd' $tree $fakeProfile "setup-cmd-policy-$($case.Name).log"
+        $got = Get-PolicyLines $run.Text
+        $want = @(($case.Lines[0] + " (the registry; a running PowerShell's own -ExecutionPolicy is not read)"), $case.Lines[1], $case.Lines[2], $cmdPath)
+        $calls = @(Get-Calls $Fixture.Reg 'reg')
+        $policyCalls = @($calls | Where-Object { $_.Arguments.Count -eq 4 -and $_.Arguments[0] -ceq 'query' -and $_.Arguments[1] -match 'PowerShell' })
+        $ok = (Test-SameList $got $want) -and @($calls | Where-Object { $_.Arguments[0] -cne 'query' }).Count -eq 0 -and $policyCalls.Count -eq 6
+        Record "setup-cmd-policy-$($case.Name)" $ok "got $(Format-Items $got); reg calls $($calls.Count) ($($policyCalls.Count) for the policy)"
+    }
+
+    # The real registry, read only: the values are those Windows PowerShell reads for each scope.
+    $run = Invoke-CmdLine 'ops\setup.cmd' $Fixture.Repo $fakeProfile 'setup-cmd-policy-real.log'
+    $got = (Get-PolicyLines $run.Text)[0]
+    $scopes = @('MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine')
+    $want = (@($scopes | ForEach-Object { $_ + ' ' + [string](Get-ExecutionPolicy -Scope $_) }) -join ', ') + " (the registry; a running PowerShell's own -ExecutionPolicy is not read)"
+    Record 'setup-cmd-policy-real-registry' ([string]::Equals($got, $want, [StringComparison]::OrdinalIgnoreCase)) "setup.cmd: $got; Get-ExecutionPolicy: $want"
+}
+
+function Test-CargoOtherTrees($Fixture) {
+    # tools\cargo.cmd and tools\cargo.ps1 in the bundle and in the clone: one line says the tree is
+    # not the arrangement and why, cargo gets the arguments as given (no -j 2 inserted, another -j
+    # allowed, CARGO_BUILD_JOBS and CARGO_INCREMENTAL not set), no slot is taken and no helper is
+    # built; cargo's exit code; the refusals that stay.
+    $bin = $Fixture.Bin
+    Set-Reply $bin 'cargo' "when build -p fail`nexit 7`nwhen *`nexit 0`n"
+    $trees = @(
+        [pscustomobject]@{ Name = 'bundle'; Dir = $Fixture.Bundle; Why = 'this tree has no .git' }
+        [pscustomobject]@{ Name = 'clone'; Dir = $Fixture.Clone; Why = ('no folder hbstudio-wt lies beside its main working tree ' + $Fixture.Clone) }
+    )
+    $arguments = @('build', '-j', '4', '--features', 'a b', '-p', 'x', '--', 'c d', $script:Hangul)
+    foreach ($tree in $trees) {
+        foreach ($shell in @('cmd', 'ps1')) {
+            $environment = @{ USERPROFILE = $Fixture.Profile; PATH = ($bin + ';' + $script:CmdPath) }
+            $invoke = {
+                param([string]$Line, [string[]]$Words, [hashtable]$Extra, [string]$Log)
+                $all = @{} + $environment
+                foreach ($key in @($Extra.Keys)) { $all[$key] = $Extra[$key] }
+                if ($shell -eq 'cmd') { return Invoke-CmdLine ('tools\cargo.cmd ' + $Line).TrimEnd() $tree.Dir $all $Log }
+                return Invoke-PsFile (Join-Path $tree.Dir 'tools\cargo.ps1') $Words $tree.Dir $all $Log
+            }
+            $note = "[cargo.$shell] not the multi-worktree arrangement ($($tree.Why)): cargo runs as given, with no build slot, no disk check and cargo's own jobs"
+            Clear-Calls $bin
+            $run = & $invoke ('build -j 4 --features "a b" -p x -- "c d" ' + $script:Hangul) @('build', '-j', '4', '--features', '"a b"', '-p', 'x', '--', '"c d"', $script:Hangul) @{} "cargo-$shell-$($tree.Name)-as-given.log"
+            $calls = @(Get-Calls $bin 'cargo')
+            $lines = @($run.Text -split "`n" | ForEach-Object { $_.TrimEnd() })
+            $slots = Test-Path -LiteralPath (Join-Path $tree.Dir '.git\hbs-build-tokens')
+            $ok = $run.Code -eq 0 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $arguments) -and $calls[0].Jobs -eq '-' -and $calls[0].Incremental -eq '-' -and
+                ($lines -ccontains $note) -and $run.Text -notmatch '\[tokens\]' -and -not $slots -and -not (Test-Path -LiteralPath (Join-Path $tree.Dir 'target\hbs-tools'))
+            Record "cargo-$shell-$($tree.Name)-runs-cargo-as-given" $ok ("exit $($run.Code); cargo got $(if ($calls.Count) { Format-Items $calls[0].Arguments } else { 'no call' })" +
+                " jobs=$(if ($calls.Count) { $calls[0].Jobs }) incremental=$(if ($calls.Count) { $calls[0].Incremental }); slot folder: $($slots): $($run.Text)")
+            Clear-Calls $bin
+            $run = & $invoke 'build -p fail' @('build', '-p', 'fail') @{} "cargo-$shell-$($tree.Name)-exit-code.log"
+            Record "cargo-$shell-$($tree.Name)-exit-code-is-cargos" ($run.Code -eq 7 -and @(Get-CallsWith $bin 'cargo' @('build', '-p', 'fail')).Count -eq 1) "exit $($run.Code): $($run.Text)"
+            $refusals = @(
+                ,@('', @(), @{}, 'No cargo arguments given\.')
+                ,@('+nightly build', @('+nightly', 'build'), @{}, "Toolchain overrides \(\+nightly\) are not allowed; the tree's rust-toolchain\.toml selects the toolchain\.")
+                ,@('build', @('build'), @{ CARGO_TARGET_DIR = 'D:\elsewhere' }, 'CARGO_TARGET_DIR is set \(D:\\elsewhere\); the tree builds into its own target folder\.')
+                ,@('fmt', @('fmt'), @{ RUSTUP_TOOLCHAIN = 'stable' }, "RUSTUP_TOOLCHAIN is set \(stable\); the tree's rust-toolchain\.toml selects the toolchain\.")
+            )
+            $failures = @()
+            foreach ($refusal in $refusals) {
+                Clear-Calls $bin
+                $run = & $invoke $refusal[0] $refusal[1] $refusal[2] ''
+                $lines = @($run.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })
+                if (-not ($run.Code -eq 2 -and $lines.Count -eq 1 -and $lines[0] -match ('^\[cargo\.' + $shell + '\] REFUSED: ' + $refusal[3] + ' *$') -and @(Get-Calls $bin 'cargo').Count -eq 0)) {
+                    $failures += "'$($refusal[0])': exit $($run.Code): $($run.Text)"
+                }
+            }
+            Record "cargo-$shell-$($tree.Name)-refusals" ($failures.Count -eq 0) ($failures -join ' | ')
+        }
+    }
+}
+
+function Test-BuildOtherTrees($Fixture) {
+    # The shell scripts and the real cargo in the bundle, which has no .git and needs no git: env
+    # with the real toolchain, tests and a run of the fixture program through both cargo scripts,
+    # and the app folder laid out by both build-app scripts with stand-ins (cargo gets build
+    # --release --locked with no -j 2).
+    $bundle = $Fixture.Bundle
+    foreach ($shell in @('cmd', 'ps1')) {
+        $run = Invoke-EnvScript $shell $bundle $bundle @{} "env-$shell-bundle-real.log"
+        Record "env-$shell-bundle-real-toolchain" ($run.Code -eq 0 -and $run.Lines.Count -eq 1 -and $run.Lines[0] -match ('^hbstudio env OK: release: 1\.98\.1, host: x86_64-pc-windows-msvc, cwd=' + [regex]::Escape($bundle) + '$')) "exit $($run.Code): $($run.Text)"
+    }
+    $run = Invoke-CmdLine 'tools\cargo.cmd test -q -p argdump' $bundle @{} 'cargo-cmd-bundle-real-test.log'
+    Record 'cargo-cmd-bundle-real-test' ($run.Code -eq 0 -and $run.Text -match 'test result: ok\. 1 passed' -and $run.Text -match '\[cargo\.cmd\] not the multi-worktree arrangement \(this tree has no \.git\)') "exit $($run.Code): $($run.Text)"
+    $saved = $env:PATH
+    Push-Location -LiteralPath $bundle
+    try {
+        $env:PATH = (Join-Path $env:USERPROFILE '.cargo\bin') + ';' + $saved
+        $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $bundle 'tools\cargo.ps1'), 'run', '-q', '-p', 'argdump', '--', 'a b') 'cargo-ps1-bundle-real-run.log'
+    } finally {
+        Pop-Location
+        $env:PATH = $saved
+    }
+    $got = @($run.Text -split "`n" | Where-Object { $_ -match '^arg [0-9a-f]*$' } | ForEach-Object { ConvertFrom-Hex ($_.Substring(4)) })
+    Record 'cargo-ps1-bundle-real-run' ($run.Code -eq 0 -and (Test-SameList $got @('a b')) -and $run.Text -match '\[cargo\.ps1\] not the multi-worktree arrangement \(this tree has no \.git\)') "exit $($run.Code), program got $(Format-Items $got): $($run.Text)"
+
+    if ($null -eq $Fixture.Layout) { Record 'build-app-bundle' $false 'the layout was not read (build-app-layout-read-from-the-code)'; return }
+    $bin = $Fixture.Bin
+    $layout = $Fixture.Layout
+    $release = Join-Path $bundle 'target\release'
+    $app = Join-Path $bundle 'target\app'
+    foreach ($name in @($layout.Bins.Keys)) { Write-Text (Join-Path $release "$name.exe") "stand-in for $name.exe`n" }
+    Set-Reply $bin 'rustup' "when toolchain list`nout $($script:Pinned)`nwhen show active-toolchain`nout $($script:Pinned) (overridden by '$bundle\rust-toolchain.toml')`n"
+    Set-Reply $bin 'rustc' "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-msvc`nout release: 1.98.1`n"
+    Set-Reply $bin 'cargo' "when *`nexit 0`n"
+    foreach ($shell in @('ps1', 'cmd')) {
+        Clear-Calls $bin
+        $run = Invoke-BuildApp $shell ([pscustomobject]@{ Repo = $bundle }) @() @{ USERPROFILE = $Fixture.Profile } "build-app-$shell-bundle.log"
+        $problems = @(Get-AppProblems $app $layout $release $Fixture.Notices $Fixture.Drivers '') + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $Fixture.Drivers @('build', '--release', '--locked'))
+        Record "build-app-$shell-bundle-without-git" ($run.Code -eq 0 -and $run.Last -ceq '[build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe' -and $problems.Count -eq 0 -and
+            $run.Text -match ('\[cargo\.' + $shell + '\] not the multi-worktree arrangement \(this tree has no \.git\)') -and -not (Test-Path -LiteralPath (Join-Path $bundle '.git'))) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
+    }
+}
 
 function Test-CmdEntry {
     $fixture = New-CmdFixture
@@ -3327,14 +3852,19 @@ function Test-CmdEntry {
         $where = Invoke-CmdLine 'where powershell.exe pwsh.exe' $fixture.Repo @{} 'cmd-path-where.log'
         $found = @($where.Text -split "`n" | Where-Object { $_ -match '\.exe *$' } | ForEach-Object { $_.Trim() })
         Record 'cmd-path-finds-only-the-trap' ((Test-SameList $found @((Join-Path $fixture.Trap 'powershell.exe'), (Join-Path $fixture.Trap 'pwsh.exe')))) $where.Text
-        Test-EnvCmd $fixture
+        Test-EnvScripts $fixture
         Test-CargoCmd $fixture
         Test-HelperRules $fixture
         Test-HelperSlots $fixture
         Test-CmdSharing $fixture
         Test-SetupCmd $fixture
+        Test-SetupPolicy $fixture
         Test-TokenDirNonAscii $fixture
         Test-BuildApp $fixture
+        New-OtherTrees $fixture
+        Test-SetupOtherTrees $fixture
+        Test-CargoOtherTrees $fixture
+        Test-BuildOtherTrees $fixture
         Test-CargoCmdReal $fixture
         $trapped = @(Get-ChildItem -LiteralPath (Join-Path $fixture.Trap 'calls') -ErrorAction SilentlyContinue)
         Record 'cmd-scripts-start-no-powershell' ($trapped.Count -eq 0) "started: $(@($trapped | ForEach-Object { $_.Name }) -join ', ')"
@@ -5176,6 +5706,8 @@ try {
     Test-Tokens
     Test-Hook
     Test-WorktreeScript
+    Test-ToolchainFile
+    Test-ThisRepository
     Test-CmdEntry
     Test-VendorCases
     New-Template 'template' $script:Repo

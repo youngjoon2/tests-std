@@ -3,14 +3,23 @@
 Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `ops\env.cmd`,
 `ops\setup.cmd`, `ops\build-app.cmd` and `ops\package-app.cmd` (section "cmd.exe entries"). PowerShell scripts are ASCII only (5.1
 reads a UTF-8 file without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both.
-Run `.\ops\env.ps1` (or `ops\env.cmd` in cmd.exe) once per shell, inside your own worktree, before any
-command below.
+Run `.\ops\env.ps1` (or `ops\env.cmd` in cmd.exe) once per shell, inside the tree (your worktree, a
+clone, or a source bundle without `.git`), before any command below.
+
+The build-token rules, the commit hook and the toolchain override of each lane are the rules of the
+multi-worktree arrangement of the development PC: a git repository whose common git folder is a folder
+named `.git`, held by a folder named `hbstudio` (the integration tree) with a folder named `hbstudio-wt`
+beside it, names compared without letter case. There they hold as before. In any other tree (a clone in
+a folder of any name, on any branch, or a source bundle without `.git`) `cargo.ps1` and `cargo.cmd` run
+cargo as given, the hook allows every commit, and `ops\setup.cmd` checks git only in a repository
+(sections "Build tokens", "cmd.exe entries", "Worktrees and hook"; `docs\process\setup.md` section 0).
+The gate and the self-tests need git; they keep their slots and two jobs in any repository.
 
 | File | What it is |
 |---|---|
 | `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
 | `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the portable ZIP scripts, the third-party list and its writer, the vendored sources and their script, the hook and `ops\worktree.ps1` |
-| `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
+| `cargo.ps1` | Run cargo under the rules of the tree: the build-token rules in the multi-worktree arrangement, cargo as given anywhere else (use it for every ad-hoc cargo command) |
 | `third-party.ps1` | Write the folder `third-party\` anew from `Cargo.lock` and the package sources in `vendor\`, offline: the external packages the product executables link and their license texts (section "Third-party licenses") |
 | `vendor.ps1` | Write the folder `vendor\` and `.cargo\config.toml` anew from `Cargo.lock` and cargo's own copy of the package sources, offline: the sources every build reads, so a clone builds without network (section "Vendored sources") |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
@@ -667,6 +676,27 @@ no fixture path); for code the executables compile, the build without features (
 
 ## Build tokens (`cargo.ps1`, `lib\tokens.ps1`)
 
+- **Where they hold.** `cargo.ps1` and `cargo.cmd` keep the rules below in the multi-worktree
+  arrangement only. They tell it from the tree they lie in (the folder above `tools\`): only a tree with
+  `.git` in it is a repository, and git is asked for nothing in any other; for a repository, `git
+  rev-parse --path-format=absolute --git-common-dir` must name a folder called `.git`, the folder that
+  holds it must be called `hbstudio`, and a folder `hbstudio-wt` must lie beside that one (names compared
+  without letter case). A repository whose `.git` is there but git is not on PATH is a refusal: whether
+  it is the arrangement cannot be told.
+- **Anywhere else** (a clone in a folder of any name, on any branch, or a source bundle without `.git`)
+  they print one line, `[cargo.ps1] not the multi-worktree arrangement (<why>): cargo runs as given, with
+  no build slot, no disk check and cargo's own jobs` (`[cargo.cmd] ...` from cmd.exe), and run cargo with
+  the arguments as given: no slot, no disk check, no `-j` inserted or refused, no `CARGO_BUILD_JOBS` or
+  `CARGO_INCREMENTAL`; `cargo.cmd` builds no helper. They refuse only no arguments, a first argument
+  `+toolchain` (the tree's `rust-toolchain.toml` selects the toolchain), and `CARGO_TARGET_DIR` or
+  `RUSTUP_TOOLCHAIN` set, with `[cargo.ps1] REFUSED: <reason>` and exit 2; otherwise the exit code is
+  cargo's. `cargo.ps1` refuses too when no cargo is on PATH. The why is `this tree has no .git`, `its
+  common git folder <folder> is not a folder named .git`, `its main working tree <folder> is not a folder
+  named hbstudio` or `no folder hbstudio-wt lies beside its main working tree <folder>`.
+- **The gate** and the self-tests always hold a slot and pass `-j 2` (they need git anyway).
+
+In the arrangement:
+
 - Two slots shared by all worktrees: `<git common dir>\hbs-build-tokens\slot-1.lock`, `slot-2.lock`
   (`D:\hbstudio\.git\hbs-build-tokens`; every worktree resolves the same common directory).
 - A slot is a file created with CreateNew and held open with DeleteOnClose while cargo runs; it records
@@ -700,7 +730,9 @@ no fixture path); for code the executables compile, the build without features (
   prints the free space (`$HbsTokenMinFreeGB` in `lib\tokens.ps1`; tests pass a threshold directly).
 - Two jobs: inserts `-j 2` after building subcommands (`build check test clippy run bench doc rustc
   rustdoc fix`), refuses any other `-j`/`--jobs` value and `+toolchain`, sets `CARGO_BUILD_JOBS=2` and
-  `CARGO_INCREMENTAL=0`. `.cargo\config.toml` also sets `[build] jobs = 2` (stable cargo key).
+  `CARGO_INCREMENTAL=0`. `.cargo\config.toml` sets no jobs (until ONB-1 it set `[build] jobs = 2`), so a
+  plain `cargo build` takes cargo's default for the PC; on the development PC cargo runs through these
+  scripts only.
 - Subcommands that never compile (`fmt metadata tree deny locate-project pkgid version help
   verify-project read-manifest generate-lockfile update fetch clean search config`) run without a slot.
 - `cargo.ps1` prints `[cargo.ps1] REFUSED: <reason>` and exits 2 when it refuses; otherwise the exit code
@@ -727,9 +759,9 @@ building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, th
 
 | Entry | What it does |
 |---|---|
-| `ops\setup.cmd` | Checks every prerequisite where the build looks for it and prints one line each (`ok`, `missing`, `unchecked`, `info`) with what to do; changes nothing. `ops\setup.cmd apply` first sets what the repository can set itself, then checks again. Exit 0 when everything is in place, 1 otherwise, 2 for a wrong argument (an empty one, `""`, is one, also after `apply`) |
+| `ops\setup.cmd` | Checks every prerequisite where the build looks for it and prints one line each (`ok`, `missing`, `unchecked`, `info`) with what to do; changes nothing. `ops\setup.cmd apply` first sets what the repository can set itself, then checks again. Exit 0 when everything is in place (the `info` lines do not count), 1 otherwise, 2 for a wrong argument (an empty one, `""`, is one, also after `apply`) |
 | `ops\env.cmd` | The checks of `ops\env.ps1` in the same order and with the same OK line; on success the calling session keeps the cargo bin folder first on PATH, `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`. A failed check prints `[env.cmd] REFUSED: <reason>`, exits 1 and leaves the session as it was |
-| `tools\cargo.cmd` | The rules of `cargo.ps1` on the same slots; `[cargo.cmd] REFUSED: <reason>` and exit 2 when it refuses, otherwise cargo's exit code |
+| `tools\cargo.cmd` | The rules of `cargo.ps1` for the tree (section "Build tokens"): in the multi-worktree arrangement on the same slots, elsewhere cargo as given; `[cargo.cmd] REFUSED: <reason>` and exit 2 when it refuses, otherwise cargo's exit code |
 | `ops\build-app.cmd` | What `ops\build-app.ps1` does (section "App folder"), through `ops\env.cmd` and `tools\cargo.cmd`, with the same argument, the same layout and the same last lines and exit codes; the calling session keeps its folder and its environment |
 | `ops\package-app.cmd` | What `ops\package-app.ps1` does (section "Portable ZIP"), through `ops\build-app.cmd` and the programs of `%SystemRoot%\System32` (`tar.exe`, `certutil.exe`, `fc.exe`), with the same files and the same last lines and exit codes; the calling session keeps its folder and its environment |
 
@@ -747,21 +779,46 @@ building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, th
   cargo at `%USERPROFILE%\.cargo\bin\cargo.exe` (the place `ops\env.cmd` checks) and finds `git.exe` in a
   folder of PATH. In the slot folder its owner record is the helper's process. An argument that holds a
   character cmd.exe treats specially (`& | < > ^`) must be quoted.
-- **`ops\setup.cmd`.** It looks where the build looks: git in PATH; rustup in `%USERPROFILE%\.cargo\bin`;
-  the pinned toolchain and rustfmt and clippy (`rustup toolchain list`, `rustup component list
-  --installed`); the MSVC linker by letting rustc of the pinned toolchain link a test program (rustc finds
-  `link.exe` and the Windows SDK libraries itself); `fxc.exe` as the build script of `gpui_windows` finds it
-  for release builds (`GPUI_FXC_PATH` when it names something that exists, else `where.exe fxc.exe`, else
-  `bin\<newest version>\x64\fxc.exe` below the Windows 10 SDK folder that the registry names); the C#
-  compiler `cargo.cmd` needs; a rustup override for the repository root; the four local git settings of
-  `docs\process\setup.md` section 3; the hook (`<git common dir>\hooks\pre-commit` with the bytes of
-  `ops\hooks\pre-commit`); cargo-deny is only reported. The checks write only below `target\hbs-setup\`.
-  `apply` does only this, and only for what is not in place: the git settings; copies the hook (the bytes
-  `ops\worktree.ps1 -Action Hook` copies); with rustup present `rustup toolchain install
-  1.98.1-x86_64-pc-windows-msvc --component rustfmt --component clippy --no-self-update`, then, with the
-  toolchain in place, `rustup override set 1.98.1-x86_64-pc-windows-msvc --path <repository root>`. It never
-  installs git, rustup, Visual Studio or a Windows SDK, never changes the machine's default toolchain, never
-  updates rustup, downloads nothing itself (rustup fetches the toolchain) and never runs cargo.
+- **`ops\setup.cmd`.** It looks where the build looks: in a repository (`.git` in the tree) git in PATH,
+  and in a tree without `.git` one `info` line instead that says git, the git settings and the hook are
+  not checked; rustup in `%USERPROFILE%\.cargo\bin`; the pinned toolchain and rustfmt and clippy (`rustup
+  toolchain list`, `rustup component list --installed`); the MSVC linker by letting rustc of the pinned
+  toolchain link a test program (rustc finds `link.exe` and the Windows SDK libraries itself); `fxc.exe` as
+  the build script of `gpui_windows` finds it for release builds (`GPUI_FXC_PATH` when it names something
+  that exists, else `where.exe fxc.exe`, else `bin\<newest version>\x64\fxc.exe` below the Windows 10 SDK
+  folder that the registry names); the C# compiler `cargo.cmd` needs; the active toolchain (`rustup show
+  active-toolchain` in the tree's root names the pinned one; otherwise the line gives rustup's answer and
+  what to undo); in a repository the four local git settings of `docs\process\setup.md` section 3; in the
+  multi-worktree arrangement the hook (`<git common dir>\hooks\pre-commit` with the bytes of
+  `ops\hooks\pre-commit`), and in another repository an `info` line that it is not needed and why;
+  cargo-deny is only reported; then the PowerShell execution policy, reported only (four `info` lines,
+  next item). rustup and rustc run with `RUSTUP_AUTO_INSTALL=0`, so none installs a toolchain by itself.
+  The checks write only below `target\hbs-setup\`. `apply` does only this, and only for what is not in
+  place: in a repository the git settings; in the arrangement copies the hook (the bytes `ops\worktree.ps1
+  -Action Hook` copies); with rustup present `rustup toolchain install 1.98.1-x86_64-pc-windows-msvc
+  --component rustfmt --component clippy --no-self-update`. It sets no rustup override (until ONB-1 it set
+  one for the repository root): `rust-toolchain.toml` names the toolchain with its host. It never installs
+  git, rustup, Visual Studio or a Windows SDK, never changes the machine's default toolchain or the
+  execution policy, never updates rustup, downloads nothing itself (rustup fetches the toolchain) and never
+  runs cargo.
+- **The execution policy (`ops\setup.cmd`).** It reads, with `reg.exe query` only, what Windows PowerShell
+  5.1 reads for each scope: group policy of the machine and of the user
+  (`Software\Policies\Microsoft\Windows\PowerShell` under `HKLM` and `HKCU`: `EnableScripts` 0 is
+  Restricted, 1 with `ExecutionPolicy` is that policy), then the `ExecutionPolicy` value of
+  `Software\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell` under `HKCU` (CurrentUser) and `HKLM`
+  (LocalMachine); a scope that holds none is Undefined. The policy a running PowerShell has from `-ExecutionPolicy` or its environment is its own
+  and is not read. Lines: `execution policy` (the four values); `.ps1 entry points` (a script at a
+  PowerShell prompt: the first scope in that order that holds a policy, else the Windows default,
+  Restricted; without group policy a PowerShell started with `-ExecutionPolicy Bypass` runs them); `gate`
+  (`powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1`: only group policy comes first);
+  `cmd path` (always runs). Bypass, Unrestricted and RemoteSigned let the repository's scripts run (they
+  are local files; for RemoteSigned the line adds that a script with the mark of the web, as from a
+  downloaded ZIP, is refused until unblocked); AllSigned (the scripts are not signed), Restricted and
+  Default refuse them; any other value is shown as read and not judged. When group policy refuses the
+  gate, its line says so and ends `On this PC build, test and run go by the cmd path; run the gate on
+  another PC` (J112 E). The self-tests run a copy of the script whose one `reg.exe` line names a stand-in
+  that answers each case's values, so no registry is written, and compare the real reading with
+  `Get-ExecutionPolicy -Scope`.
 - **Bytes.** `.cmd` files are ASCII with CRLF line ends: cmd.exe finds labels wrongly in a batch file whose
   lines end in LF alone. Git changes no line ends here (`* -text`), so they are stored as CRLF. The format
   stage fails on a lone LF, a lone CR or a byte above 127 in any `.cmd` file.
@@ -782,9 +839,10 @@ package ONB-2).
 1. In the tree's root folder (whatever the current folder is), the checks of `ops\env.ps1` or
    `ops\env.cmd`. A failed check stops the script before anything is built.
 2. `tools\cargo.ps1` or `tools\cargo.cmd` `build --release --locked` (dev: `build --locked`), with
-   `-p <package>` and `--bin <bin>` for each executable and each debugger driver: the build-token
-   rules of section "Build tokens" (one slot, two jobs, the 30 GB disk check). No `-j`, `+toolchain`
-   or `CARGO_TARGET_DIR` of their own.
+   `-p <package>` and `--bin <bin>` for each executable and each debugger driver: the rules of section
+   "Build tokens" for the tree (in the multi-worktree arrangement one slot, two jobs, the 30 GB disk
+   check; anywhere else, a source bundle without `.git` among them, cargo as given). No `-j`,
+   `+toolchain` or `CARGO_TARGET_DIR` of their own.
 3. Each executable and each debugger driver must be in `target\release\` (dev: `target\debug\`), and
    each copied folder, each notice, the folder `third-party\` and the `pack.toml` of each debugger pack
    template in the tree.
@@ -1128,24 +1186,38 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Hoo
 - **Add** checks the lane name, package id, base commit, that `pkg/<id>` does not exist, the G-lane limit
   and the 30 GB free-space threshold; runs `git worktree add -b pkg/<id> <path> <base>`; sets the
   toolchain override; checks `rustc -vV` inside the new worktree.
-- **Toolchain override.** `rust-toolchain.toml` fixes only the version; for a new folder rustup would use
-  the machine default host (GNU) and the gpui-free crates would build on the wrong toolchain silently.
-  So every worktree root gets `rustup override set 1.98.1-x86_64-pc-windows-msvc --path <worktree>`
-  (stored by absolute path in the rustup home, so it is redone for every new or moved worktree).
-  `ops\env.ps1` refuses to start rustc in a folder that no override covers.
+- **Toolchain.** `rust-toolchain.toml` names the whole toolchain, `1.98.1-x86_64-pc-windows-msvc`, so
+  rustup takes the MSVC host in every folder of the tree whatever the machine's default host is (rustup
+  1.29.3 answers `rustup show active-toolchain` with `1.98.1-x86_64-pc-windows-msvc (overridden by
+  '<folder>\rust-toolchain.toml')` there; with the version alone it took the default host, GNU on the
+  development PC; `docs\process\setup.md` section 4). A clone or a bundle needs no override. In this
+  arrangement **Add** still pins each lane with `rustup override set <channel of rust-toolchain.toml
+  beside the script> --path <worktree>` (stored by absolute path in the rustup home, so it is redone for
+  every new or moved worktree), because a lane may start at a base commit whose file named only the
+  version; a channel that is not `<version>-x86_64-pc-windows-msvc` is refused before anything runs.
+  `ops\env.ps1` and `ops\env.cmd` refuse to start rustc outside the tree, when `rustup toolchain list`
+  (asked in the cargo bin folder) lacks the pinned toolchain, or when `rustup show active-toolchain`
+  (asked with `RUSTUP_AUTO_INSTALL=0`) names another toolchain for the folder. rustup 1.29.3 answers a
+  toolchain file whose channel names the host of a toolchain that is not installed with `error: target
+  tuple in channel name '<name>'` and installs nothing, so a new PC installs it first (`ops\setup.cmd
+  apply`, which runs the install in the cargo bin folder).
 - **Switch** reuses a clean warm worktree: `git switch -c pkg/<id> <base>`, keeping `target\`.
 - **Remove** requires a clean worktree, unsets the override, then `git worktree remove`; the branch stays.
 - **Hook** copies `ops\hooks\pre-commit` into the shared hooks folder (`<git common dir>\hooks`) unless
   the installed copy is identical. Re-run it whenever the hook changes. From cmd.exe, `ops\setup.cmd apply`
   installs the same bytes (it compares bytes; `-Action Hook` compares the text).
 
-Hook rules (`ops\hooks\pre-commit`): the main working tree must be named `hbstudio` and commits only on
-`main`; `coord` commits only on `coord`; `n<digits>` and `g<digits>` commit only on `pkg/<something>`;
-those three must sit in the `hbstudio-wt` folder beside the integration tree: the main working tree
-(the folder holding the common `.git` folder) must be named `hbstudio`, and the worktree's folder must
-be `<folder holding hbstudio>\hbstudio-wt` (compared without letter case); the pre-pivot worktree
-names (`dev-a`..`dev-d`, `review`, `review-<n>`; those worktrees were removed at the end of stage 3)
-and any other name are refused; a detached HEAD is refused everywhere.
+Hook rules (`ops\hooks\pre-commit`). The hook first tells whether the repository is the multi-worktree
+arrangement: the common git folder is a folder named `.git`, the folder holding it (the main working
+tree) is named `hbstudio`, and a folder `hbstudio-wt` lies beside that one, names compared without
+letter case. When it is not (a clone in a folder of another name, one named `hbstudio` with no
+`hbstudio-wt` beside it, a repository whose git folder lies elsewhere), the hook prints nothing and
+allows every commit, on any branch. In the arrangement: the integration tree commits only on `main`;
+`coord` commits only on `coord`; `n<digits>` and `g<digits>` commit only on `pkg/<something>`; those
+three must sit in the `hbstudio-wt` folder beside the integration tree (`<folder holding
+hbstudio>\hbstudio-wt`, compared without letter case); the pre-pivot worktree names (`dev-a`..`dev-d`,
+`review`, `review-<n>`; those worktrees were removed at the end of stage 3) and any other name are
+refused; a detached HEAD is refused everywhere in it.
 
 ## Artifact policy (root `Cargo.toml`)
 
@@ -1217,8 +1289,12 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
 
 - **cmd.exe entries.** They run in `cmd.exe /d` with a PATH that holds no folder with `powershell.exe` or
   `pwsh.exe` and, first, a folder whose `powershell.exe` and `pwsh.exe` are stand-ins that record any start
-  (none may happen); the `.cmd` files and the helper's source must not name either program. The fixture
-  repository lies in a folder with a space and parentheses. cargo, rustup and rustc are stand-ins (a small
+  (none may happen); the `.cmd` files and the helper's source must not name either program (a `.cmd` file
+  may name PowerShell in rem lines and quoted strings: `ops\setup.cmd` reports its execution policy). The
+  fixture repository lies in a folder with a space and parentheses; it is named `hbstudio` with a folder
+  `hbstudio-wt` beside it, so it is the multi-worktree arrangement, and a bundle without `.git` and a clone
+  outside the arrangement are copies of it. reg.exe is a stand-in for the policy cases. cargo, rustup and
+  rustc are stand-ins (a small
   C# program that records its arguments, environment and folder and answers from a reply file) in a
   fixture profile (`USERPROFILE`) wherever a case must not touch the real toolchain; the real ones run only
   for read-only rustup commands, `rustc -vV`, the linker probe and builds of the fixture workspace. rustup's
@@ -1233,7 +1309,8 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
 Git commands that commit or add worktrees run only inside those fixture repositories:
 `GIT_CEILING_DIRECTORIES` keeps git from reaching the enclosing repository and every call first checks
 the fixture's top level. `ops\worktree.ps1` is tested in `-DryRun` only (read-only git on the real
-repository); its real add and remove are the lead's first use.
+repository, and a copy in a fixture repository for its channel check); its real add and remove are the
+lead's first use.
 
 Covered: scope parse errors (no base, two bases, unknown keyword, bad globs, protected globs and
 non-protected entries, unknown base), argument errors, GNU host refusal, paths (outside scope,
@@ -1338,14 +1415,29 @@ stand-in build before its slot is free, the job set to end its processes only wh
 the holder staying in the job after its last slot and the next slot setting it again, a
 slot file released while another process reads it (delete pending: busy, never an error), slot files
 without an owner record, disk threshold, the 30 GB and two-slot constants, `-j`
-handling, no slot for `fmt` and `metadata`, the wrapper's refusal); the hook (each worktree kind and
+handling, no slot for `fmt` and `metadata`, the wrapper's refusal and its stderr, on a fixture laid out
+as the multi-worktree arrangement so that they do not depend on where the repository lies); the hook (in the arrangement each worktree kind and
 branch, detached HEAD, wrong folder, an `hbstudio-wt` folder that is not beside the integration tree
-for `n`, `g` and `coord`, a worktree of a main tree not named `hbstudio`, frozen and unknown names); the
-cmd.exe entries: `ops\env.cmd` (the OK line below an override, the cargo bin folder first once after two
-calls, the git variables kept; each stop with its one reason and exit 1: no cargo.exe, `CARGO_TARGET_DIR`,
-`RUSTUP_TOOLCHAIN`, no covering override (a string prefix that is no parent folder and a parent with
-another toolchain do not cover) without starting rustc, a wrong host, a failing `rustc -vV`; the session as
-it was after a stop; the real toolchain), `tools\cargo.cmd` (spaces, Hangul, an embedded quote and the
+for `n`, `g` and `coord`, frozen and unknown names, and the arrangement told without letter case;
+outside it every commit allowed, with no output: a clone named `hbstudio` with no `hbstudio-wt` beside
+it on a feature branch, detached and in a worktree anywhere, a clone of another name, a lane-named
+worktree in an `hbstudio-wt` folder beside a main tree not named `hbstudio`, and a repository named
+`hbstudio` whose git folder lies elsewhere); the worktree script refusing a `rust-toolchain.toml`
+channel without the host before anything runs (a fixture copy), and its dry run naming the channel as
+the override; the toolchain file (the repository's names the pinned toolchain with its host and
+rustfmt and clippy; the real rustup, asked read-only, takes it from a copy of the file alone in a folder
+below this worktree's override, and rustc there says host msvc) and `.cargo\config.toml` without build
+jobs, nor in what `Format-VendorConfig` writes; this repository's own `tools\cargo.ps1` telling the
+arrangement as the self-tests tell it from git's common folder (on the development PC: the arrangement); the shell entries `ops\env.cmd` and `ops\env.ps1`, the
+same cases for both (the OK line by the toolchain file, rustup asked for its toolchain list in the cargo
+bin folder and once about the folder, with `RUSTUP_AUTO_INSTALL=0`, the cargo bin folder first once after two calls, the git variables kept; each
+stop with its one reason and exit 1: no cargo.exe, no rustup.exe, `CARGO_TARGET_DIR`,
+`RUSTUP_TOOLCHAIN`, a folder outside the tree whose path starts with the tree's (neither rustup nor rustc
+started), the pinned toolchain not installed (rustup not asked about the folder, rustc not started),
+rustup naming another toolchain and rustup failing (rustc not started), a wrong host, a
+failing `rustc -vV`; for `env.cmd` the session as it was after a stop; the real toolchain); the
+cmd.exe entries: the rule that a `.cmd` file names no PowerShell program (powershell.exe, pwsh, the
+word outside rem lines and quoted strings; checked on cases), `tools\cargo.cmd` (spaces, Hangul, an embedded quote and the
 arguments after `--` reach cargo unchanged with `-j 2` after the subcommand and `CARGO_BUILD_JOBS=2`,
 `CARGO_INCREMENTAL=0`; cargo's exit code; `-v build` takes a slot; `fmt`, `metadata` and `clean` without a
 slot and unchanged; the refusals of `-j 4`, `-j4`, `--jobs=3`, `+nightly`, no arguments, `CARGO_TARGET_DIR`
@@ -1362,11 +1454,28 @@ killed without its process tree ends its stand-in build before its slot is free;
 releasing its slot when cargo fails), `ops\setup.cmd` (a wrong argument, and an empty one (`""`) alone
 and after `apply`, refused with exit 2 before rustup or rustc runs, nothing changed; check only: one line per item in
 order with what to do, nothing changed in the fixture, the hook or rustup, also with the real toolchain and
-on this repository, where the exit code follows the lines; apply: the three missing git settings, the hook
-and the toolchain install reach the fixture and the stand-in, the override is not set without the
-toolchain; apply again with the toolchain in place: only the override is set, nothing that is right is
-touched, the linker probe uses the pinned toolchain; the hook bytes equal those `ops\worktree.ps1 -Action
-Hook` installs), the slot folder of a repository whose path is not ASCII named alike by both sides under
+on this repository, where the exit code follows the lines, the active toolchain with the real toolchain
+named by the fixture's `rust-toolchain.toml`; apply: the three missing git settings, the hook and the
+toolchain install reach the fixture and the stand-in, and no override; apply again with the toolchain in
+place: nothing is set, every rustup and rustc start has `RUSTUP_AUTO_INSTALL=0`, the linker probe uses
+the pinned toolchain; rustup naming another toolchain for the root: the line with its answer and what
+to undo, and no override touched; the hook bytes equal those `ops\worktree.ps1 -Action Hook` installs;
+the execution policy: `reg.exe` named once and only queried, then on a copy whose `reg.exe` line names a
+stand-in, ten sets of values with their four lines (nothing set, group policy AllSigned of the machine
+and of the user before CurrentUser, `EnableScripts` 0, `EnableScripts` 1 without a value, LocalMachine
+AllSigned for a prompt but not the gate, CurrentUser before LocalMachine, group policy Unrestricted
+before CurrentUser, an unknown value shown and not judged, group policy RemoteSigned with the web mark
+note), and the real registry read equal to `Get-ExecutionPolicy -Scope` for the four scopes), the trees
+outside the arrangement, made from that fixture: a source bundle without `.git` and a clone named
+`hbstudio` with no `hbstudio-wt` beside it (`ops\setup.cmd` in the bundle, check and apply: one line for
+git and none for its settings or the hook, the active toolchain by the bundle's file, no git command,
+nothing changed outside `target\`; in the clone the git settings checked and set and the hook not needed
+nor installed; `tools\cargo.cmd` and `tools\cargo.ps1` in both: the one line that says why it is not the
+arrangement, cargo with the arguments as given, another `-j` among them, no `CARGO_BUILD_JOBS` or
+`CARGO_INCREMENTAL`, no slot folder, no helper, cargo's exit code, and the four refusals; in the bundle
+the real toolchain through both env scripts, the real cargo testing and running the fixture program
+through both cargo scripts, and both app folder scripts laying out the folder with `build --release
+--locked` and no `-j 2`), the slot folder of a repository whose path is not ASCII named alike by both sides under
 the OEM code page, the app folder scripts (the layout read from the code: every anchor once, no
 executable name formed with `with_file_name` outside it; then for each shell, started from a folder
 below the root over a left-over `target\app\` with a file, a folder and a junction to a folder outside:
