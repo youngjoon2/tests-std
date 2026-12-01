@@ -1,0 +1,12 @@
+# BB3-FIX-OP: AI operate texts and places after the third black-box review (FN-F3/F4/F5/F11/F14/F16, UI-F2/F3/F4/F9/F11, J96)
+base e63f52eea2dec2fee5c80bcfa70f404e3369680e
+path crates/hbstudio/**
+path crates/hbs_view_run/**
+path crates/hbs_runs/**
+path crates/hbs_files/**
+path docs/interfaces/hbs_control_mcp.md
+path docs/interfaces/hbstudio.md
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbs_runs.md
+path docs/interfaces/hbs_files.md
+path docs/spec/ux.md

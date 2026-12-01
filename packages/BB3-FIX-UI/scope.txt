@@ -1,0 +1,27 @@
+# BB3-FIX-UI: screen fixes after the third black-box review (UI-F1, F5-F12, J96)
+base e63f52eea2dec2fee5c80bcfa70f404e3369680e
+path crates/hbs_ui/**
+path crates/hbs_shell/**
+path crates/hbs_view_bench/**
+path crates/hbs_view_command/**
+path crates/hbs_view_conversation/**
+path crates/hbs_view_diagram/**
+path crates/hbs_view_dut/**
+path crates/hbs_view_explorer/**
+path crates/hbs_view_monitor/**
+path crates/hbs_view_packs/**
+path crates/hbs_view_problems/**
+path crates/hbs_view_results/**
+path crates/hbs_view_review/**
+path crates/hbs_view_settings/**
+path crates/hbs_view_source/**
+path crates/hbs_view_steps/**
+path crates/hbs_view_welcome/**
+path crates/hbs_plan/**
+path crates/hbstudio/**
+path docs/interfaces/hbs_ui.md
+path docs/interfaces/hbs_shell.md
+path docs/interfaces/hbs_view_*.md
+path docs/interfaces/hbs_plan.md
+path docs/interfaces/hbstudio.md
+path docs/spec/glossary.md

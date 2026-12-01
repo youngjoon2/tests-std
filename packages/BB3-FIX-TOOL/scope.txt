@@ -1,0 +1,8 @@
+# BB3-FIX-TOOL: tool fixes after the third black-box review (FN-F17, F18, F19)
+base e63f52eea2dec2fee5c80bcfa70f404e3369680e
+protected tools/third-party.ps1
+protected tools/gate.ps1
+protected tools/test-gate.ps1
+protected tools/README.md
+protected ops/build-app.cmd
+protected ops/build-app.ps1

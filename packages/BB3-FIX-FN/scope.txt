@@ -1,0 +1,15 @@
+# BB3-FIX-FN: function fixes after the third black-box review (FN-F1/F2/F6-F10/F13/F15/F16, J96)
+base e63f52eea2dec2fee5c80bcfa70f404e3369680e
+path crates/hbs_plan/**
+path crates/hbs_cli/**
+path crates/hbs_rpc/**
+path crates/hbs_link/**
+path crates/hbs_control_mcp/**
+path crates/hbs_testkit/**
+path docs/interfaces/hbs_plan.md
+path docs/interfaces/scenario-csv.md
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_rpc.md
+path docs/interfaces/hbs_link.md
+path docs/interfaces/hbs_control_mcp.md
+path docs/interfaces/hbs_testkit.md
