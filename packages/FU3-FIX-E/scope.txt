@@ -13,3 +13,9 @@ path docs/interfaces/hbs_engine_client.md
 path docs/interfaces/hbstudio.md
 path docs/interfaces/hbs_view_run.md
 path docs/interfaces/hbs_station.md
+path docs/spec/ux.md
+path docs/spec/functional-spec.md
+path docs/manual/README.md
+path docs/architecture/code-map/io.md
+path docs/architecture/code-map/app.md
+protected docs/process/handover.md
