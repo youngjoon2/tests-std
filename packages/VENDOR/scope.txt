@@ -1,0 +1,23 @@
+# VENDOR: external package sources kept in the repository, cargo offline from vendor/, the gate guards it (owner request 2026-12-01, J98, J99)
+base 70e1c3ed07bb46455885e3211f996b4711fb360e
+path vendor/**
+protected .cargo/config.toml
+protected tools/gate.ps1
+protected tools/test-gate.ps1
+protected tools/README.md
+protected tools/cargo.ps1
+protected tools/third-party.ps1
+protected tools/vendor.ps1
+protected tools/policy/layers.json
+protected tools/policy/names.json
+protected deny.toml
+protected ops/setup.cmd
+protected ops/env.ps1
+protected ops/env.cmd
+protected ops/build-app.ps1
+protected ops/build-app.cmd
+protected docs/process/setup.md
+protected docs/adr/0055-vendored-dependencies.md
+protected docs/adr/README.md
+path docs/architecture/dependencies.md
+path docs/architecture/quality-rules.md
