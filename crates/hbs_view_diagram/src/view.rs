@@ -976,7 +976,10 @@ impl Render for DiagramView {
                                 .border_1()
                                 .border_color(style.theme.color(hbs_ui::theme::Token::Border))
                                 .px(gpui::px(style.metrics.space()))
-                                .child(lang.label("Plan", "계획")),
+                                // The position word of the plan's words (BB3-UI F6).
+                                .child(hbs_ui::painted_text(
+                                    hbs_plan::words::POSITION.text(crate::model_language(lang)),
+                                )),
                         )
                         // The axis's words in the body step and the hatching's after them in the
                         // muted secondary step (견본 6판 `.dg-top`), each chunk whole (package

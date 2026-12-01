@@ -275,6 +275,10 @@ pub struct NewProjectWizard {
     /// The project was written: the wizard does nothing more.
     created: bool,
     draft: Rc<()>,
+    /// The form's scroll place and its vertical bar: a step taller than its window scrolls with
+    /// the kit's bar (BB3-UI F1, `ux.md` 4).
+    scroll: gpui::ScrollHandle,
+    bar: hbs_ui::scrollbar::Scrollbar,
 }
 impl EventEmitter<NewProjectEvent> for NewProjectWizard {}
 impl gpui::Focusable for NewProjectWizard {
@@ -339,6 +343,7 @@ impl NewProjectWizard {
             cx.notify();
         })
         .detach();
+        let scroll = gpui::ScrollHandle::new();
         let mut w = Self {
             registries,
             look,
@@ -354,9 +359,18 @@ impl NewProjectWizard {
             writing: false,
             created: false,
             draft: Rc::new(()),
+            bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                scroll.clone(),
+            ),
+            scroll,
         };
         w.offer_all(cx);
         w
+    }
+    /// The form's bar as last painted (BB3-UI F1): `None` while the step fits its window.
+    pub fn scrollbar_frame(&self) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
+        self.bar.frame()
     }
     /// The wizard an AI operation opens (contract 59, 3.2, `new_project`): besides the folder
     /// [`Self::new`] puts in, the project name of step 1 and the DUT profile name of step 2 are
@@ -1281,8 +1295,10 @@ impl Render for NewProjectWizard {
                     cx.stop_propagation();
                 }
             }))
+            .debug_selector(|| "new-project-form".into())
             .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .child(lang.label("New project", "새 프로젝트"));
@@ -1362,7 +1378,15 @@ impl Render for NewProjectWizard {
                     }),
             );
         }
-        root.child(buttons)
-            .child(hbs_ui::painted_text(self.status.clone()))
+        // A step taller than its window scrolls with the kit's bar (BB3-UI F1).
+        let style = self.look.read(cx).snapshot();
+        div()
+            .relative()
+            .size_full()
+            .child(
+                root.child(buttons)
+                    .child(hbs_ui::painted_text(self.status.clone())),
+            )
+            .child(self.bar.element(style))
     }
 }

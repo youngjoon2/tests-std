@@ -15,7 +15,7 @@ use gpui::{
     ListOffset, ListState, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
     Window, anchored, canvas, deferred, div, list, prelude::*, px, uniform_list,
 };
-use std::{cell::Cell, ops::Range, rc::Rc};
+use std::{cell::Cell, collections::HashMap, ops::Range, rc::Rc};
 
 // A compact floating list shows eight rows before scrolling. This is a kit choice,
 // not an upstream measurement or a limit on the number of supplied entries.
@@ -163,13 +163,39 @@ struct MenuWidths {
     metrics: UiMetrics,
     rows: Vec<f32>,
     submenus: Vec<f32>,
+    /// The width of each row of the entries (and their children) by the words it is made of, at
+    /// `language` and `metrics`. New entries at the same language and size shape only the rows
+    /// whose words are not here (BB3-UI F5): a menu refreshed with one changed reason shapes
+    /// that one row, not every row again.
+    known: HashMap<RowWords, f32>,
+}
+
+/// What a row's width is made of: its name, the words of its right column (a reason or a key)
+/// and whether it draws the submenu arrow.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct RowWords {
+    label: SharedString,
+    right: Option<SharedString>,
+    arrow: bool,
 }
 
 impl MenuWidths {
-    fn measure(entries: &[MenuEntry], style: UiStyle, cx: &gpui::App) -> Self {
-        let text = gpui::WindowTextSystem::new(cx.text_system().clone());
+    /// Measures `entries` at `style`. The rows of `previous` measured at the same language and
+    /// metrics are taken as they are; only the other rows are shaped.
+    fn measure(
+        entries: &[MenuEntry],
+        style: UiStyle,
+        previous: Option<&Self>,
+        cx: &gpui::App,
+    ) -> Self {
         let metrics = style.metrics;
-        let line = |s: &SharedString, size| {
+        let reuse = previous
+            .filter(|p| p.language == style.language && p.metrics == metrics)
+            .map(|p| &p.known);
+        let mut text = None;
+        let mut line = |s: &SharedString, size| {
+            let text =
+                text.get_or_insert_with(|| gpui::WindowTextSystem::new(cx.text_system().clone()));
             let run = gpui::TextRun {
                 len: s.len(),
                 font: gpui::font(FONT_FAMILY),
@@ -177,30 +203,51 @@ impl MenuWidths {
             };
             f32::from(text.shape_line(s.clone(), px(size), &[run], None).width).ceil()
         };
-        let row = |e: &MenuEntry| {
-            let hint = e.right_text(style.language).map_or(0., |s| {
+        let mut known = HashMap::new();
+        let mut row = |e: &MenuEntry| {
+            let words = RowWords {
+                label: e.label_in(style.language).clone(),
+                right: e.right_text(style.language).cloned(),
+                arrow: !e.children.is_empty(),
+            };
+            let found = known
+                .get(&words)
+                .or_else(|| reuse.and_then(|known| known.get(&words)))
+                .copied();
+            if let Some(width) = found {
+                known.insert(words, width);
+                return width;
+            }
+            #[cfg(test)]
+            tests::ROWS_SHAPED.set(tests::ROWS_SHAPED.get() + 1);
+            let hint = words.right.as_ref().map_or(0., |s| {
                 line(s, metrics.secondary_size()) + metrics.padding()
             });
-            let arrow = if e.children.is_empty() {
-                0.
-            } else {
-                metrics.icon_size()
-            };
-            line(e.label_in(style.language), metrics.ui_font_size())
+            let arrow = if words.arrow { metrics.icon_size() } else { 0. };
+            let width = line(&words.label, metrics.ui_font_size())
                 + hint
                 + arrow
                 + metrics.padding() * 2.
-                + metrics.line() * 4.
+                + metrics.line() * 4.;
+            known.insert(words, width);
+            width
         };
-        let (rows, submenus) = entries
-            .iter()
-            .map(|e| (row(e), e.children.iter().map(&row).fold(0., f32::max)))
-            .unzip();
+        let mut rows = Vec::with_capacity(entries.len());
+        let mut submenus = Vec::with_capacity(entries.len());
+        for entry in entries {
+            rows.push(row(entry));
+            let mut widest = 0f32;
+            for child in &entry.children {
+                widest = widest.max(row(child));
+            }
+            submenus.push(widest);
+        }
         Self {
             language: style.language,
             metrics,
             rows,
             submenus,
+            known,
         }
     }
 }
@@ -231,7 +278,7 @@ impl Menu {
             if this.widths.language != style.language
                 || this.widths.metrics.ui_font_size() != style.metrics.ui_font_size()
             {
-                this.widths = MenuWidths::measure(&this.entries, style, cx);
+                this.widths = MenuWidths::measure(&this.entries, style, None, cx);
                 this.select_width();
                 if this.separators > 0 {
                     let anchor = this.section_scroll.logical_scroll_top();
@@ -253,7 +300,7 @@ impl Menu {
             .enumerate()
             .filter_map(|(i, entry)| entry.is_enabled().then_some(i))
             .collect();
-        let widths = MenuWidths::measure(&entries, appearance.read(cx).snapshot(), cx);
+        let widths = MenuWidths::measure(&entries, appearance.read(cx).snapshot(), None, cx);
         let active_width = widths.rows.iter().copied().fold(0., f32::max);
         let scroll = UniformListScrollHandle::new();
         let section_scroll = ListState::new(0, ListAlignment::Top, px(0.));
@@ -476,7 +523,12 @@ impl Menu {
 
     fn replace_entries(&mut self, entries: Vec<MenuEntry>, cx: &gpui::App) {
         if self.entries != entries {
-            self.widths = MenuWidths::measure(&entries, self.appearance.read(cx).snapshot(), cx);
+            self.widths = MenuWidths::measure(
+                &entries,
+                self.appearance.read(cx).snapshot(),
+                Some(&self.widths),
+                cx,
+            );
             self.entries = entries;
         }
         self.rebuild_navigation();
@@ -989,6 +1041,57 @@ mod tests {
     use gpui::{AppContext, Modifiers, TestAppContext, VisualTestContext, point, size};
 
     thread_local! {pub(super) static LABEL_READS: Cell<usize> = const { Cell::new(0) }; }
+    thread_local! {pub(super) static ROWS_SHAPED: Cell<usize> = const { Cell::new(0) }; }
+
+    /// BB3-UI F5: new entries at the same language and size shape only the rows whose words
+    /// changed. A menu of 200 entries (the kit's `MENU_ITEMS_MAX`), each with a reason or a key,
+    /// refreshed with one changed reason shapes one row; before, all 200 (two `shape_line`
+    /// calls each, the name and the right column). A change of the language shapes them all
+    /// again, and the changed row's width is its new words'. Catches a refresh that measures
+    /// every row again, and a row that keeps the width of its old words.
+    #[gpui::test]
+    fn a_refresh_shapes_only_the_rows_whose_words_changed(cx: &mut TestAppContext) {
+        let entry = |i: usize, reason: &str| {
+            let entry =
+                MenuEntry::new(format!("항목 {i}")).with_english(Some(format!("Item {i}").into()));
+            if i % 2 == 0 {
+                entry
+                    .disabled_in(reason.to_owned(), reason.to_owned())
+                    .unwrap()
+            } else {
+                entry.with_shortcut(Some(format!("Ctrl+{i}").into()))
+            }
+        };
+        let entries = |reason: &str| (0..200).map(|i| entry(i, reason)).collect::<Vec<_>>();
+        let (menu, cx) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            ROWS_SHAPED.set(0);
+            let menu = Menu::new("Menu", entries("no file"), appearance, 0, cx);
+            assert_eq!(ROWS_SHAPED.get(), 200);
+            menu
+        });
+        cx.update(|_, cx| {
+            menu.update(cx, |m, cx| {
+                let before = m.widths.rows[0];
+                let mut next = entries("no file");
+                next[0] = entry(0, "a much longer reason than before");
+                ROWS_SHAPED.set(0);
+                m.refresh_open_entries(next, cx);
+                assert_eq!(ROWS_SHAPED.get(), 1, "the unchanged rows were shaped again");
+                assert!(
+                    m.widths.rows[0] > before,
+                    "the changed row kept its old width"
+                );
+                assert_eq!(m.widths.rows.len(), 200);
+                assert_eq!(m.widths.known.len(), 200);
+            });
+            let appearance = menu.read(cx).appearance.clone();
+            ROWS_SHAPED.set(0);
+            appearance.update(cx, |a, cx| a.set_language(UiLanguage::Korean, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(ROWS_SHAPED.get(), 200, "another language is measured again");
+    }
 
     struct Fixture {
         menu: Entity<Menu>,

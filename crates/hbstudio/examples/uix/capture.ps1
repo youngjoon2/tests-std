@@ -34,9 +34,19 @@ try {
     $batch = Join-Path $root "target\uix\sessions\$id"
     New-Item -ItemType Directory -Path $batch | Out-Null
     $shots = Join-Path $root 'target\uix\shots'
-    [IO.Directory]::CreateDirectory($shots) | Out-Null
+    [IO.Directory]::CreateDirectory((Join-Path $root 'target\uix')) | Out-Null
     # Keep rendered paths stable. The exclusive handle also protects simultaneous captures.
     $lock = [IO.File]::Open((Join-Path $root 'target\uix\capture.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    # The gallery shows this invocation's captures only (J96 10): the shots of an earlier one go
+    # before the first capture. The folder is the capture tool's own, under target\.
+    if (Test-Path -LiteralPath $shots) {
+        $old = Get-Item -Force -LiteralPath $shots
+        if ($old.FullName -ne $shots -or ($old.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Cannot clear an unowned shots folder'
+        }
+        Remove-Item -LiteralPath $shots -Recurse -Force
+    }
+    [IO.Directory]::CreateDirectory($shots) | Out-Null
     $workspace = Join-Path $root 'target\uix\workspace'
     if (Test-Path -LiteralPath $workspace) {
         $previous = Get-Item -Force -LiteralPath $workspace

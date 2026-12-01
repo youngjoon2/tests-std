@@ -189,3 +189,9 @@ Bench 구역은 벤치 파일, 아이콘을 붙인 상태, 통전 기록부 순�
 ## 꾸러미 FU3-UI: 벤치 패널의 안쪽 여백
 
 확정 견본의 벤치 패널대로다: Bench 구역, 단추, 안전 단추와 그 줄은 `padding: 10px 12px`(UI 14 기준 DIP, 비례), 그 사이 10 DIP 안에 있다. Bench 구역의 키 칸은 84 DIP다(앞은 78). 장치 목록과 그 위의 구분선은 여백 밖에서 패널의 양 끝까지 간다. 시험: `tests/panel/mod.rs`의 `the_bench_panel_keeps_the_mocks_padding_and_its_device_list_runs_to_the_edges`(UI 14와 18).
+
+## 꾸러미 BB3-FIX-UI: 패널과 설정의 막대, 통전 기록부 줄 (BB3-UI F1, F9)
+
+- **패널의 막대.** 패널이 영역보다 높으면(낮은 도크, 큰 UI 크기, 카운트다운·허가·이유 줄) 패널이 세로로 넘기고 키트의 막대가 패널 위에 보인다(`ux.md` 4절, J57). 시험: `tests/panel/mod.rs`의 `a_panel_taller_than_its_region_shows_the_kit_bar`.
+- **벤치 설정의 막대.** 마법사의 본문(창 높이의 55 %, 최대 32 rem)보다 단계의 행이 높으면 본문이 세로로 넘기고 키트의 막대가 본문 위에 보인다. 시험: `tests/setup/mod.rs`의 `a_body_lower_than_its_rows_shows_the_kit_bar`.
+- **통전 기록부 줄.** 줄의 상태 선택자(`status:<아이콘>:통전 기록부 · <값>`)의 글은 창 없는 시험이 물을 때 값에서 짓는다. 읽는 곳이 없던 필드 `ledger_status`는 지웠다(F9). 그리는 글은 그대로 값(`ledger_value`)이다.

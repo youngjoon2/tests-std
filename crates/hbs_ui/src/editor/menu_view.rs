@@ -37,7 +37,10 @@ pub(super) fn menu(
         .as_ref()
         .and_then(|shown| editor.caret_bounds(shown.anchor));
     editor.view.menu_attach = attach;
-    let attach = attach?;
+    let Some(attach) = attach else {
+        editor.menu_bar.clear();
+        return None;
+    };
     let shown = editor.menu.as_ref()?;
     let theme = style.theme;
     let metrics = style.metrics;
@@ -109,7 +112,8 @@ pub(super) fn menu(
             .track_scroll(&editor.menu_scroll)
             .w_full()
             .h(list_height),
-        );
+        )
+        .child(editor.menu_bar.element(style));
     let help = help.map(|text| {
         style
             .floating(div())

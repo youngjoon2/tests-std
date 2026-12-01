@@ -368,6 +368,26 @@ impl UiStyle {
         value: impl IntoElement,
         label_width: gpui::Pixels,
     ) -> Div {
+        self.section_frame()
+            .child(
+                crate::painted_text(label)
+                    .w(self.metrics.scaled_px(f32::from(label_width).max(0.)))
+                    .max_w(gpui::relative(0.45))
+                    .flex_shrink_0()
+                    .text_color(self.theme.color(Token::TextMuted)),
+            )
+            .child(div().min_w_0().flex_1().child(value))
+    }
+
+    /// A row of a section that is one line without a key column: the value runs across the
+    /// row, in the frame of [`Self::section_row`] (its height, inset, rule and size). For a fact
+    /// whose words are one phrase that has no key of its own (BB3-UI F9: who started a run).
+    pub fn section_line(self, value: impl IntoElement) -> Div {
+        self.section_frame()
+            .child(div().min_w_0().flex_1().child(value))
+    }
+
+    fn section_frame(self) -> Div {
         div()
             .flex()
             .items_center()
@@ -381,14 +401,6 @@ impl UiStyle {
             .py(self.metrics.scaled_px(4.))
             .border_t_1()
             .border_color(self.theme.color(Token::BorderVariant))
-            .child(
-                crate::painted_text(label)
-                    .w(self.metrics.scaled_px(f32::from(label_width).max(0.)))
-                    .max_w(gpui::relative(0.45))
-                    .flex_shrink_0()
-                    .text_color(self.theme.color(Token::TextMuted)),
-            )
-            .child(div().min_w_0().flex_1().child(value))
     }
 
     pub fn code_box(self, text: impl Into<SharedString>) -> Div {

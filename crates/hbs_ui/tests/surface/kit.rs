@@ -616,24 +616,42 @@ fn set_selected_moves_the_selection_without_focus_or_event(cx: &mut TestAppConte
     assert_eq!(harness.read(|bar, _| bar.selected()), Some(2));
 }
 
-/// Package FU3-KIT K5 (FU3-TOOL request 2): the kit's notice, which the app folder carries in
-/// `notices\`, says what the kit bundles: as many Lucide files as the kit has icons, and the
-/// faces its family names name, not the earlier "no font is bundled". Catches an icon added or
-/// removed without its notice line, and the stale font sentence back.
+/// Package FU3-KIT K5, made a test of what the kit bundles (BB3-UI F12): every icon the kit draws
+/// is its own bundled Lucide file (the bytes it draws are that file's, under the name its status
+/// selectors and the notice use), the bundled folder holds no file that no icon draws, and the
+/// kit's notice, which the app folder carries in `notices\`, counts the files the kit draws.
+/// Catches an icon whose name is not the file it draws (two icons drawing one file, a renamed
+/// file left under its old name), a bundled file no icon draws, and an icon added or removed
+/// without the notice's count.
 #[test]
-fn the_kit_notice_counts_the_icons_and_names_the_bundled_faces() {
+fn every_icon_draws_its_own_bundled_file_and_the_notice_counts_them() {
+    use hbs_ui::icons::Icon;
     const NOTICE: &str = include_str!("../../NOTICE.md");
-    let icons = hbs_ui::icons::Icon::ALL.len();
-    assert!(
-        NOTICE.contains(&format!("All {icons} SVG files")),
-        "the notice does not count {icons} SVG files"
-    );
-    assert!(!NOTICE.contains("no font is bundled"));
-    assert!(NOTICE.contains("the three faces that `src/fonts.rs` bundles"));
-    for family in [
-        hbs_ui::metrics::FONT_FAMILY,
-        hbs_ui::metrics::CODE_FONT_FAMILY,
-    ] {
-        assert!(NOTICE.contains(family), "{family}");
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/lucide");
+    let mut drawn = std::collections::BTreeSet::new();
+    for icon in Icon::ALL {
+        let name = icon.file_name();
+        assert!(drawn.insert(name), "{name} is drawn by two icons");
+        let bundled = std::fs::read(folder.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(bundled, icon.bytes(), "{name} draws other bytes");
+        assert!(
+            std::str::from_utf8(icon.bytes()).is_ok_and(|svg| svg.contains("<svg")),
+            "{name} is no SVG document"
+        );
     }
+    let files: std::collections::BTreeSet<String> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".svg"))
+        .collect();
+    assert_eq!(
+        files,
+        drawn.iter().map(|name| name.to_string()).collect(),
+        "the bundled files and the drawn icons differ"
+    );
+    assert!(
+        NOTICE.contains(&format!("All {} SVG files", Icon::ALL.len())),
+        "the notice does not count the {} drawn files",
+        Icon::ALL.len()
+    );
 }

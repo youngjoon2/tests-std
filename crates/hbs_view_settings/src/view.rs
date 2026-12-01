@@ -475,7 +475,7 @@ impl SettingsView {
             let rows = Rc::clone(&unknown_rows);
             let row_appearance = appearance.clone();
             cx.new(|cx| {
-                VirtualList::new(
+                let mut list = VirtualList::new(
                     0,
                     SharedString::default(),
                     appearance.clone(),
@@ -500,7 +500,10 @@ impl SettingsView {
                         .into_any_element()
                     },
                     cx,
-                )
+                );
+                // More unknown keys than the list's height scroll with the kit's bar (BB3-UI F1).
+                list.set_scrollbar(true, cx);
+                list
             })
         };
         let items_scroll = gpui::ScrollHandle::new();
@@ -550,6 +553,12 @@ impl SettingsView {
             unknown.rows = rows.clone();
         }
         frame
+    }
+
+    /// The bar of the list of unknown keys as last painted (BB3-UI F1): `None` while the keys
+    /// fit its rows or no list is shown.
+    pub fn unknown_scrollbar(&self, cx: &App) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
+        self.unknown.read(cx).scrollbar_frame()
     }
 
     fn on_settings_event(

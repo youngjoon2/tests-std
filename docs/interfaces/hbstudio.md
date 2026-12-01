@@ -846,7 +846,7 @@ impl Models {
 
 | id | 제목 | 하는 일 | 쓸 수 없을 때 |
 |---|---|---|---|
-| `hbstudio.editor.view_source` | `보기: 원문` | 활성 탭의 원문 하위 보기를 고른다 | 문서 탭 또는 이 탭의 하위 보기가 없으면 그 까닭 |
+| `hbstudio.editor.view_source` | `보기: 원문` | 활성 탭의 원문 하위 보기를 고른다 | 문서 탭 또는 이 탭의 하위 보기가 없으면 그 까닭. `.csv` 탭은 `.hbt` 원문이 없어 `이 탭에 해당 보기가 없음`(J96의 8) |
 | `hbstudio.editor.view_steps` | `보기: 단계` | 활성 탭의 단계 하위 보기를 고른다 | 문서 탭 또는 이 탭의 단계 보기가 없으면 그 까닭 |
 | `hbstudio.editor.view_diagram` | `보기: 다이어그램` | 활성 탭의 다이어그램 하위 보기를 고른다 | 문서 탭 또는 이 탭의 다이어그램 보기가 없으면 그 까닭 |
 | `shell.problems.show` | `문제: 문제 보기` | 셸이 아래 문제 패널을 보이고 포커스를 준다 | 문제 패널을 만들 수 없는 실제 까닭(49.20) |
@@ -1146,7 +1146,7 @@ FX-UI1b가 셋째 규칙의 `LEFT_TO_OTHERS`에 적은 열한 자리를 고쳤�
 시험 묶음은 `tests/fx_ui1b/`(`views`, `author`, `files`, `palette`, `welcome`, `chrome`, `fields`)와 바뀐 기존 시험이다.
 
 1. **편집기 명령과 줄로 가기**(FR-UXA-16). 원문이 아닌 하위 보기가 앞에 있을 때 편집기 명령(찾기, 바꾸기, 빠른 수정, 다음 진단 같은 것)과 범위로 가는 탐색은 원문 보기로 바꾼 뒤에 돈다.
-2. **「보기: 원문」**(FR-UXA-17). 읽기 전용 탭과 변환 보기에서도 켜져 있다.
+2. **「보기: 원문」**(FR-UXA-17). 읽기 전용 탭과 변환 보기에서도 켜져 있다. 뒤에 바뀜(꾸러미 BB3-FIX-UI, 판정 J96의 8): `.csv` 탭에는 `.hbt` 원문이 없으므로 이 명령(메뉴의 `원문 (.hbt)`)은 그 탭에서 `쓸 수 없음(이 탭에 해당 보기가 없음)`으로 꺼진다. CSV 원문을 그 이름으로 고르지 않는다. `.csv` 탭의 CSV 원문은 `보기: CSV`가 고른다. TOML 탭(DUT 프로필의 폼 같은 것)에서는 그대로 원문 하위 보기로 돌아가는 길이다.
 3. **앱 메뉴**(FR-UXA-18). 메뉴 항목은 명령을 단 항목(`add_command_menu`)이라 쓸 수 없으면 이유와 함께 꺼진다.
 4. **팔레트의 새 명령**(FR-UXA-56, FR-GAP-17, FR-UXA-36, FR-GAP-11). `COMMANDS_WAVE2`의 21개: `프로젝트: 최근 폴더 열기`, `탐색: 탐색 보기`, `개요: 개요 보기`, `명령: 명령 패널 보기`, `벤치: 벤치 패널 보기`, `실행: 실행·디버그 보기`, `결과: 결과 보기`, `작업공간: 벤치 파일 고르기`, `작업공간: 대상 고르기`, `편집기: 문서 정리`, 벤치 패널의 단추 아홉(`벤치: 벤치 설정`, `탐색`, `사전 점검 시작`, `연결`, `무장`, `무장 유지`, `안전 상태로`, `무인 실행 허가`, `연결 닫기`), `대화: 첨부 고르기`, `대화: 세션 닫기`. 벤치 명령은 벤치 패널의 단추와 같은 가용성과 이유이고 같은 동작을 부른다. 벤치 파일과 대상 고르기는 상태 표시줄의 단추와 같은 이유(`choice_reason`)다. 기록 삭제와 기록 걷기의 명령 일곱은 FX-UI1b 뒤에 FX-UI2d가 같은 표에 더했고(49.11.1, 표는 28개), 결과 흐름의 일곱은 FX-RES가 `commands_wave3.rs`에 더했다(49.11.1.1).
    - **FX-WIZ2 · 벤치 명령의 이유는 한 함수(판정 96의 FX-WIZ 요청 3).** 벤치 명령 아홉의 가용성과 이유는 `hbs_view_bench::BenchAction::unavailable(&BenchSnapshot)`의 답이다(`assembly_register.rs`의 가용성이 그것을 부른다). 패널의 단추와 벤치 쪽의 단추가 쓰는 함수와 같다. 조립이 따로 짓던 `bench_reason`은 지웠다. 시험: `tests/fx_wiz/reasons.rs`의 `the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason`. 뒤에 바뀜: AI 조작의 가용성을 위해 `assembly_operate.rs`에 같은 이름의 비공개 메서드 `Assembly::bench_reason`이 다시 생겼다. 그것은 `BenchAction::unavailable`의 답을 조작의 두 언어 글(`Words`)로 감쌀 뿐이라 이유를 짓는 판단은 여전히 그 함수 하나다(main `15fa57c`).
@@ -1236,8 +1236,8 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 동작은 바뀌지 않는다. 사람이 보는 글, 키, 팔레트의 바이트가 그대로다.
 
 - **시작한 쪽의 행.** 조립이 실행 패널에 주는 행(`StartedByWords`, `assembly_operate.rs`의 `started_by_row`)의 글은 `hbs_record`의 `StartedBy::text_in`이 짓는다. 결과 보기와 `hbs export`가 쓰는 같은 함수다(`hbs_record.md`의 「시작한 쪽」). 아이콘은 `StartedBy::warns`면 Warning, 아니면 Info다. 조립은 `hbs_record`에 직접 의존하지 않는다: 그 값은 `hbs_assist::operate::StartedBy`(같은 타입의 다시 내보냄)다. 시험: `assembly_operate.rs`의 단위 시험 `the_run_panels_started_by_row_keeps_its_words_and_icon`(에이전트 셋과 승인 셋, 두 언어, 아이콘을 손으로 적은 전의 글과 견줌)과 전부터 있던 `tests/aic_p/runs.rs`.
-- **보기 → CSV.** `hbstudio.view.csv`는 `.hbt` 탭의 변환 CSV 표 또는 `.csv` 탭의 CSV 원문을 고른다. 같은 보기를 다시 골라도 유지한다. `Ctrl+Alt+V`는 두 형식을 왕복한다.
-- **편집 메뉴와 팔레트.** 원문을 편집할 수 있을 때 잘라내기·복사·붙여넣기는 원문 문맥 메뉴와 같은 판정을 쓴다. 선택이 비면 잘라내기·복사는 ‘선택 없음’, 클립보드에 글이 없으면 붙여넣기는 ‘클립보드에 글 없음’으로 꺼진다.
+- **보기 → CSV.** `hbstudio.view.csv`는 `.hbt` 탭의 변환 CSV 표 또는 `.csv` 탭의 CSV 원문을 고른다. 같은 보기를 다시 골라도 유지한다. `Ctrl+Alt+V`는 두 형식을 왕복한다. 뒤에 바뀜(꾸러미 BB3-FIX-UI, BB3-UI F7): 문서 탭이 없으면 이 항목과 `테스트 형식 전환`, `테스트 파일 내보내기`의 이유는 이웃 항목(원문·단계·다이어그램)과 같은 `열린 문서 탭 없음`이다. 문서 탭이지만 테스트 문서가 아니면 그대로 `이 탭에 해당 보기가 없음`이다. 시험: `tests/fx_ui1b/views.rs`의 `the_view_items_say_why_without_a_tab_and_on_a_csv_tab`.
+- **편집 메뉴와 팔레트.** 원문을 편집할 수 있을 때 잘라내기·복사·붙여넣기는 원문 문맥 메뉴와 같은 판정을 쓴다. 선택이 비면 잘라내기·복사는 ‘선택 없음’, 클립보드에 글이 없으면 붙여넣기는 ‘클립보드에 글 없음’으로 꺼진다. 뒤에 바뀜(꾸러미 BB3-FIX-UI, BB3-UI F11): 클립보드에 글이 있는지는 키트가 아는 값이다(`hbs_ui.md`의 「꾸러미 BB3-FIX-UI」). 메뉴, 팔레트, 탭 전환이 물을 때마다 UI 스레드에서 클립보드를 읽지 않는다: 앱의 쓰기는 곧바로 알리고, 창이 다시 활성이 된 뒤 처음 물을 때 한 번 읽는다. 시험: `tests/fx_auth/context_menu.rs`의 `clipboard_availability_matches_in_edit_menu_and_palette`(두 언어, BB3-UI F12).
 - **셸 키에 묶은 명령.** 조립은 `검토: 변경 열기`(`hbstudio.panel.review`)를 `hbs_shell::CommandKey::OpenReview`에, `테스트 형식 전환`(`hbstudio.test.switch-format`)을 `CommandKey::SwitchTestFormat`에 묶어 등록한다(`assembly_register.rs`의 `shell_key`, `Command::bound_to`). 셸은 그 id를 갖지 않는다(`hbs_shell.md`의 「꾸러미 FU-GB」). 시험: `tests/fu_gb`의 `the_review_key_runs_the_assemblys_review_command`(`ctrl-shift-r`이 가운데에 검토를 보임), 전부터 있던 `tests/test_formats`(`ctrl-alt-v`)와 `tests/fx_ui1b/chrome.rs`의 팔레트 키(`Ctrl+Alt+V`, `Ctrl+Shift+R`).
 - **시험 도움의 폴더 지우기.** `tests/support`의 `ScratchApp::finish`는 폴더를 지우지 못하면(그 안의 파일을 무엇이 아직 쥠, `os error 5`나 `32`) 시험을 깨지 않는다. 폴더는 `target\testkit\` 아래에 그대로 두고, 그 폴더와 원인을 적은 줄 하나를 시험의 stderr에 쓴다(`eprintln!`이 아니라 stderr에 바로 쓴다: 시험 틀은 통과한 시험의 `eprintln!`을 버린다). 다시 시도하지 않고 기다리지 않는다(sleep, 재시도 없음). `hbs_testkit::scratch_dir`는 남은 폴더를 건너 다음 이름을 쓴다. 시험: `tests/support/tests.rs`의 `finish_leaves_a_folder_it_cannot_remove_and_says_which`(나눔 없이 연 파일 하나로 지우기가 곧바로 거절됨).
 - **한 언어 장치의 예외 표.** `tests/surface/one_language.rs`의 `SYSTEM_TEXT`에서 `hbs_workspace/src/registry.rs`의 `e.to_string()`은 시스템의 글이 아니다. 그 값은 `hbs_files::InputLimitExceeded`의 영어 `Display`(프로젝트 파일의 입력 한도)다. 이유 글을 그 값대로 고쳤고, 그 자리는 고치지 않고 표에 남는다(판정 파일 9절의 `WireError` 보류와 함께 본다). 뒤에 바뀜(꾸러미 FU-LANG, main `80c44b1`): 그 자리는 없어졌고 표의 줄도 지웠다(`SYSTEM_TEXT`는 스물넷). 작업공간은 넘은 한도를 값(`ProjectFileProblem::Limit(InputLimitExceeded)`)으로 지니고 보일 때 그 언어로 짓는다(`hbs_workspace.md`의 「꾸러미 FU-LANG: 프로젝트 파일의 입력 한도」).
@@ -1260,4 +1260,8 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 
 뒤에 바뀜(꾸러미 FU3-UI): 확대 장면 열일곱(위의 `uc04-source`, `uc09-bench`와 영어 One Dark +4의 열다섯)은 +4를 두 언어·두 테마로 찍는다. 그래서 촬영 행렬은 168장이다: 보통 크기 96장, +4 68장(열일곱 장면 × 두 언어 × 두 테마), `uc04-source`·`uc09-bench`의 −2 4장(두 언어 One Dark). 모니터 부속 그림은 모니터 장면을 찍을 때마다 한 장이라 8장(두 언어·두 테마의 기본과 +4)이다. 행렬은 `Scene::zooms(theme)`이고 언어를 가리지 않는다. 예제의 시험은 `examples/uix/scenes.rs`의 `capture_matrix_has_96_default_and_72_zoomed_files`다.
 
+뒤에 바뀜(꾸러미 BB3-FIX-UI, 판정 J96의 10): 장면 도구의 세 가지.
+- **옛 그림.** `capture.ps1`은 첫 장을 찍기 전에 `target\uix\shots\`를 비운다(장면 도구의 것인지, 연결된 폴더가 아닌지 먼저 본다). 그래서 갤러리 `index.html`에는 이번에 찍은 그림만 있다. 앞에는 옛 그림이 섞였다.
+- **모니터 메뉴.** 모니터의 열린 머리 메뉴는 장면 `uc10-monitor-menu`가 되었다(`Scene::MonitorMenu`, 모니터와 같은 확대: 기본과 +4, 두 언어·두 테마). 그 그림은 다른 장면처럼 `shots\`에 있고 `--list-variants`, 장 수, 갤러리에 든다. 앞에는 모니터 장면이 `shots\monitor-menu\`에 8장을 따로 써서 장 수와 갤러리 밖이었다. 촬영 행렬은 25개 장면, 176장이다: 보통 크기 100장, +4 72장(열여덟 장면 × 두 언어 × 두 테마), −2 4장. 예제의 시험은 `capture_matrix_has_100_default_and_76_zoomed_files`다.
+- **환영 장면의 최근 폴더.** 환영 장면은 최근 폴더로 문서용 가짜 경로 `C:\EXAMPLE\bench-demo`를 그린다(앞에는 촬영한 worktree의 절대 경로). 환영 쪽은 최근 폴더를 읽지 않고 이름과 경로만 보인다.
 뒤에 바뀜(꾸러미 FU3-UI, 보드 ⑪): 같은 장면을 다시 찍으면 같은 그림이다. 디버그 멈춤이 있는 장면은 멈춤이 캐럿을 옮긴 다음 창을 한 번 그린다. 편집기는 그릴 때 그 줄로 스크롤하므로, 이 그리기가 멈춤의 스크롤을 늘 먼저 받고 그 뒤에 장면이 자기 줄을 드러낸다. 앞에는 창 자신의 프레임이 그 사이에 왔는지에 따라 장면의 드러내기가 멈춤의 스크롤을 대신해 `uc03-project`의 첫 가시 줄이 1이거나 7이었다.

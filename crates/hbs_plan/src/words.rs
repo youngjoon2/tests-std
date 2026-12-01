@@ -103,14 +103,29 @@ pub fn length(value: Length, lang: Language) -> String {
         Length::Unknown(LengthUnknown::Until) => lang
             .label("Unknown (condition wait)", "모름(조건 대기)")
             .into(),
-        Length::Unknown(LengthUnknown::Slot(slot)) => {
-            hbs_schema::human_format!(lang, "Unknown (slot {})", "모름(슬롯 {})", slot.0)
-        }
+        Length::Unknown(LengthUnknown::Slot(slot)) => slot_unknown(slot, lang),
         // FX-ASK2: a person line ends when the person answers; the plan does not know when.
         Length::Unknown(LengthUnknown::Person) => lang
             .label("Unknown (person's answer)", "모름(사람의 답)")
             .into(),
     }
+}
+
+/// `모름(슬롯 n)` / `Unknown (slot n)`: a length, a count or a value the plan does not know because
+/// slot `n` gives it at run time. The steps view's `repeat` count and slot values say it in
+/// these words too (BB3-UI F6).
+pub fn slot_unknown(slot: crate::SlotId, lang: Language) -> String {
+    hbs_schema::human_format!(lang, "Unknown (slot {})", "모름(슬롯 {})", slot.0)
+}
+
+/// `상대 · <length>` / `Relative · <length>`: a length on the plan's clock, counted from its
+/// anchor. The head of the steps view's Timeline says the axis's span in these words; the
+/// clock name is [`RELATIVE`], as everywhere (BB3-UI F6: not a view's own lower-case word).
+pub fn relative_length(value: Length, lang: Language) -> Words {
+    Words::new()
+        .word(lang.text(RELATIVE))
+        .then()
+        .word(length(value, lang))
 }
 
 /// `계획 · 상대 · 기준 <anchor> · 길이 <value>`: a plan interval counted from `anchor` (one of the
@@ -367,6 +382,30 @@ mod tests {
             interval(StatusWord::EndOfPreviousLine, person, Language::English).text(),
             "Plan · Relative · Anchor End of previous line · Length Unknown (person's answer)"
         );
+    }
+
+    /// BB3-UI F6: the Timeline head's words are the clock name [`RELATIVE`] and the axis's span
+    /// in both languages (`Relative · 3 s`, with its capital as the fixed word), and a slot's
+    /// unknown is one chunk in the words of the unknown lengths. Catches the steps view's own
+    /// lower-case `relative · 3 s` and `Repeat unknown (slot 3)` back, and a span cut from its
+    /// unit.
+    #[test]
+    fn a_relative_span_and_a_slot_s_unknown_are_the_plan_s_words() {
+        let three = Length::Known(Nanos(3_000_000_000));
+        for (lang, span, slot) in [
+            (Language::English, "Relative · 3 s", "Unknown (slot 3)"),
+            (Language::Korean, "상대 · 3 s", "모름(슬롯 3)"),
+        ] {
+            let words = relative_length(three, lang);
+            assert_eq!(words.text(), span);
+            assert_eq!(words.chunks().len(), 2);
+            assert_eq!(words.chunks()[0], format!("{} ·", lang.text(RELATIVE)));
+            assert_eq!(slot_unknown(crate::SlotId(3), lang), slot);
+            assert_eq!(
+                length(Length::Unknown(LengthUnknown::Slot(crate::SlotId(3))), lang),
+                slot
+            );
+        }
     }
 
     /// Catches an unknown length drawn as zero and a known one in the wrong unit.

@@ -210,7 +210,6 @@ pub struct BenchPanel {
     ledger_searching: bool,
     /// The station's last recovery without a connection, shown with its answer (FX-SAFE).
     recovery: Option<Arc<hbs_station::LedgerRecovery>>,
-    ledger_status: SharedString,
     ledger_value: SharedString,
     /// The icon of the ledger line; `None` while it is searched for.
     ledger_severity: Option<hbs_station::Severity>,
@@ -246,6 +245,10 @@ pub struct BenchPanel {
     countdown: Option<SharedString>,
     clock: Option<(std::time::Instant, hbs_station::BenchIdleTime)>,
     tick: Option<gpui::Task<()>>,
+    /// The panel's scroll place and its vertical bar: a low dock, a large UI size or the lines of
+    /// a countdown, a permit and a reason make the panel taller than its region (BB3-UI F1).
+    scroll: gpui::ScrollHandle,
+    bar: hbs_ui::scrollbar::Scrollbar,
 }
 impl EventEmitter<BenchAction> for BenchPanel {}
 impl EventEmitter<LedgerSafe> for BenchPanel {}
@@ -312,13 +315,13 @@ impl BenchPanel {
             }
         })
         .detach();
+        let scroll = gpui::ScrollHandle::new();
         let mut panel = Self {
             machine_root,
             station: station.clone(),
             ledger: None,
             ledger_searching: false,
             recovery: None,
-            ledger_status: lang.label("Searching", "찾는 중").into(),
             ledger_value: lang.label("Searching", "찾는 중").into(),
             ledger_severity: None,
             ledger_read: None,
@@ -346,6 +349,11 @@ impl BenchPanel {
             status_severity: hbs_station::Severity::Info,
             detail_fault: false,
             permits: Arc::default(),
+            bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                scroll.clone(),
+            ),
+            scroll,
         };
         panel.refresh(&station.read(cx).snapshot().bench, cx);
         panel.read_ledger(cx);
@@ -690,12 +698,16 @@ impl BenchPanel {
                 }),
             ),
         };
-        self.ledger_status = format!(
+    }
+    /// The ledger line's words for its status selector (`status:<icon>:<words>`): `통전 기록부 ·
+    /// <value>`. Made when a windowless test asks, not each time the value changes: nothing else
+    /// reads them (BB3-UI F9).
+    fn ledger_line(&self, lang: hbs_ui::UiLanguage) -> String {
+        format!(
             "{} · {}",
             lang.label("Energization ledger", "통전 기록부"),
             self.ledger_value
         )
-        .into();
     }
     /// The panel's [통전 기록부 다시 읽기]: reads this PC's energization ledger in the background
     /// and gives the station what it read, so the station's availability of "안전 상태로"
@@ -823,9 +835,8 @@ impl Render for BenchPanel {
         let (icon, _) = self
             .ledger_severity
             .map_or((Icon::Search, StatusTone::Info), severity_style);
-        let ledger_text = self.ledger_status.clone();
         let ledger = div()
-            .debug_selector(move || format!("status:{}:{ledger_text}", icon.file_name()))
+            .debug_selector(|| format!("status:{}:{}", icon.file_name(), self.ledger_line(lang)))
             .flex()
             .min_w_0()
             .items_center()
@@ -939,26 +950,35 @@ impl Render for BenchPanel {
                     look,
                 )
             }));
+        // A panel taller than its region scrolls with the kit's bar (BB3-UI F1, `ux.md` 4).
         div()
-            .id("bench-panel")
-            .debug_selector(|| "bench-panel".into())
+            .relative()
             .size_full()
             .min_w_0()
-            .flex()
-            .flex_col()
-            .overflow_y_scroll()
-            .child(top)
             .child(
                 div()
-                    .debug_selector(|| "bench-device-list".into())
-                    .flex_1()
-                    .min_h(gpui::px(
-                        style.metrics.row_height() + style.metrics.tree_row_height(),
-                    ))
-                    .border_t_1()
-                    .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
-                    .child(self.tree.clone()),
+                    .id("bench-panel")
+                    .debug_selector(|| "bench-panel".into())
+                    .size_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(top)
+                    .child(
+                        div()
+                            .debug_selector(|| "bench-device-list".into())
+                            .flex_1()
+                            .min_h(gpui::px(
+                                style.metrics.row_height() + style.metrics.tree_row_height(),
+                            ))
+                            .border_t_1()
+                            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                            .child(self.tree.clone()),
+                    ),
             )
+            .child(self.bar.element(style))
     }
 }
 

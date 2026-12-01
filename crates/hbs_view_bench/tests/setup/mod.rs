@@ -917,6 +917,30 @@ fn an_existing_bench_prevents_both_setup_writes_and_preserves_its_bytes(cx: &mut
     assert!(!writer.read_with(cx, |w, _| w.can_retry()));
 }
 
+/// BB3-UI F1 (`ux.md` 4, J57): a step whose rows are taller than the dialog's body (a low window
+/// gives the body 55 % of its height) scrolls the body with the kit's vertical bar over the
+/// body; a window that holds the rows shows none. Catches the body that scrolled without a bar
+/// before.
+#[gpui::test]
+fn a_body_lower_than_its_rows_shows_the_kit_bar(cx: &mut TestAppContext) {
+    let rig = rig(cx, "bench-wizard-bar");
+    let (wizard, mut v) = open(cx, &rig);
+    v.run_until_parked();
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(v.update(|_, cx| wizard.read(cx).body_bar.frame()).is_none());
+    v.simulate_resize(size(px(720.), px(160.)));
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    let frame = v
+        .update(|_, cx| wizard.read(cx).body_bar.frame())
+        .expect("a low body scrolls with a bar");
+    let body = v.debug_bounds("bench-setup-body").unwrap();
+    assert!(frame.content > frame.viewport, "{frame:?}");
+    assert!(
+        frame.track.top() >= body.top() && frame.track.bottom() <= body.bottom(),
+        "{frame:?} outside {body:?}"
+    );
+}
+
 /// The numbered segment must have room for its whole label in each window language.
 #[gpui::test]
 fn setup_step_labels_fit_at_ui14(cx: &mut TestAppContext) {

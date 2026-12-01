@@ -314,6 +314,9 @@ pub struct Shell {
     menu_items: Vec<MenuItem>,
     status: Vec<AnyView>,
     status_scroll: ScrollHandle,
+    /// The status bar's horizontal bar: items wider than the bar scroll it, and the kit's bar
+    /// shows it (BB3-UI F1, `ux.md` 4).
+    status_bar: hbs_ui::scrollbar::Scrollbar,
     title: SharedString,
     rejected: Option<RejectedState>,
     frame: Rc<RefCell<ShellFrame>>,
@@ -457,6 +460,7 @@ impl Shell {
             appearance.read(cx).snapshot().metrics.rem_pixels(1.),
             &prepared.state,
         );
+        let status_scroll = ScrollHandle::new();
         let mut this = Self {
             appearance: appearance.clone(),
             state: prepared.state,
@@ -476,7 +480,11 @@ impl Shell {
             menu,
             menu_items: registry.menu,
             status,
-            status_scroll: ScrollHandle::new(),
+            status_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Horizontal,
+                status_scroll.clone(),
+            ),
+            status_scroll,
             title: "".into(),
             rejected: prepared.rejected,
             frame: Rc::new(RefCell::new(ShellFrame::default())),

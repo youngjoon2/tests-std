@@ -202,6 +202,9 @@ pub struct Picker {
     content: PickerContent,
     active: Option<usize>,
     scroll: UniformListScrollHandle,
+    /// The list's vertical bar: a list longer than [`PICKER_MAX_ROWS`] rows scrolls, and the
+    /// kit's bar shows it (`ux.md` 4, J57; BB3-UI F1).
+    bar: crate::scrollbar::Scrollbar,
     frame: Rc<RefCell<PickerFrame>>,
     /// `tab` and `shift-tab` go on to the focus order around the picker instead of being
     /// taken (`set_tab_passes`).
@@ -255,6 +258,7 @@ impl Picker {
             cx.notify();
         })
         .detach();
+        let scroll = UniformListScrollHandle::new();
         Self {
             input,
             appearance,
@@ -265,7 +269,11 @@ impl Picker {
             batch: 0,
             content: PickerContent::Searching,
             active: None,
-            scroll: UniformListScrollHandle::new(),
+            bar: crate::scrollbar::Scrollbar::new(
+                crate::scrollbar::ScrollAxis::Vertical,
+                scroll.clone(),
+            ),
+            scroll,
             frame: Rc::new(RefCell::new(PickerFrame {
                 content: PickerContent::Searching,
                 constructed: 0,
@@ -326,6 +334,12 @@ impl Picker {
             content: self.content,
             ..self.frame.borrow().clone()
         }
+    }
+
+    /// The list's bar as last painted: `None` while the rows fit (at most [`PICKER_MAX_ROWS`])
+    /// or the list shows no items.
+    pub fn scrollbar_frame(&self) -> Option<crate::scrollbar::ScrollbarFrame> {
+        self.bar.frame()
     }
 
     /// Gives the items for `query`. The set is checked first, as a whole: the first item
@@ -702,6 +716,9 @@ impl Render for Picker {
             bounds: None,
             viewport: None,
         };
+        if self.content != PickerContent::Items {
+            self.bar.clear();
+        }
         let shown = match self.content {
             PickerContent::Items => self.items.len().min(PICKER_MAX_ROWS),
             PickerContent::Searching | PickerContent::Empty => 1,
@@ -727,15 +744,17 @@ impl Render for Picker {
                 .size_full(),
             );
         let list = match self.content {
-            PickerContent::Items => list.child(
-                uniform_list(
-                    ("picker-rows", self.batch),
-                    self.items.len(),
-                    cx.processor(Self::rows),
+            PickerContent::Items => list
+                .child(
+                    uniform_list(
+                        ("picker-rows", self.batch),
+                        self.items.len(),
+                        cx.processor(Self::rows),
+                    )
+                    .track_scroll(&self.scroll)
+                    .size_full(),
                 )
-                .track_scroll(&self.scroll)
-                .size_full(),
-            ),
+                .child(self.bar.element(style)),
             PickerContent::Searching | PickerContent::Empty => list
                 .flex()
                 .items_center()

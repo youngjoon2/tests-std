@@ -435,6 +435,43 @@ fn million_repeats_and_overlapping_lanes_keep_source_occurrences(cx: &mut TestAp
     }));
     assert!((1..100).contains(&f.rows_built.unwrap_or_default()));
 }
+/// BB3-UI F6: a `repeat` whose count a slot gives says the count's unknown in the plan's words
+/// (`hbs_plan::words::slot_unknown`), and the head's position word is the plan's. Catches the
+/// diagram's own `Repeat count unknown (slot n)` with its lower-case fixed word, and a head word
+/// written apart from the plan's.
+#[gpui::test]
+fn a_slot_count_says_its_unknown_in_the_plan_s_words(cx: &mut TestAppContext) {
+    let mut h = open(cx);
+    let s = snapshot(&mut h);
+    let repeat = literal(
+        &s,
+        3,
+        ProjectedKind::Repeat {
+            count: Count::Slot(SlotId(3)),
+            parts: vec![literal(
+                &s,
+                4,
+                ProjectedKind::Wait {
+                    length: Length::Known(Nanos(51)),
+                },
+            )],
+        },
+    );
+    publish(&mut h, simple(vec![repeat]));
+    let chain = frame(&mut h).chain.unwrap_or_default();
+    let words = hbs_plan::words::slot_unknown(SlotId(3), hbs_schema::language::Language::Korean);
+    assert_eq!(words, "모름(슬롯 3)");
+    assert!(
+        chain[0].label.ends_with(&format!(" · 반복 횟수 {words}")),
+        "{}",
+        chain[0].label
+    );
+    let plan = hbs_plan::words::POSITION.text(hbs_schema::language::Language::Korean);
+    assert!(
+        h.cx.debug_bounds(Box::leak(hbs_ui::text_selector(plan).into_boxed_str()))
+            .is_some()
+    );
+}
 #[gpui::test]
 fn outside_selection_reveals_the_fold_and_self_selection_emits_once(cx: &mut TestAppContext) {
     let mut h = open(cx);

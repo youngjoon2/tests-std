@@ -220,6 +220,11 @@ fn each_agent_and_approval_and_a_member_this_version_does_not_read_have_their_wo
                     shown(StartedByRecord::Read(StartedBy::Agent { agent, approval })),
                 );
                 assert_eq!(icon_of(&mut v, &view, &started), icon, "{lang:?} {started}");
+                // BB3-UI F9: the line is the record's words whole, drawn across the row, not
+                // cut again at its first separator into a key and a value.
+                let whole: &'static str =
+                    Box::leak(hbs_ui::text_selector(&started).into_boxed_str());
+                assert!(v.debug_bounds(whole).is_some(), "{lang:?} {started}");
             }
         }
         let text = "the member's text as the record holds it";
@@ -239,6 +244,8 @@ fn each_agent_and_approval_and_a_member_this_version_does_not_read_have_their_wo
             Icon::Info,
             "{lang:?} {unknown}"
         );
+        let whole: &'static str = Box::leak(hbs_ui::text_selector(&unknown).into_boxed_str());
+        assert!(v.debug_bounds(whole).is_some(), "{lang:?} {unknown}");
     }
 }
 

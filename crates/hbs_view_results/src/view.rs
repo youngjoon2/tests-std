@@ -111,41 +111,40 @@ pub fn create_results(
                     let Some(item) = data.get(i) else {
                         return div().into_any_element();
                     };
-                    style
-                        .section_row(
-                            item.key.clone(),
-                            div()
-                                .flex()
-                                .items_center()
-                                .min_w_0()
-                                .gap(gpui::px(style.metrics.space()))
-                                .when(
-                                    matches!(
-                                        item.icon,
-                                        Icon::Warning | Icon::Error | Icon::Success
-                                    ),
-                                    |d| {
-                                        d.child(item.icon.draw_status(
-                                            style.theme,
-                                            match item.icon {
-                                                Icon::Error => hbs_ui::theme::Token::Error,
-                                                Icon::Warning => hbs_ui::theme::Token::Warning,
-                                                _ => hbs_ui::theme::Token::Icon,
-                                            },
-                                            style.metrics,
-                                        ))
+                    let value = div()
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .gap(gpui::px(style.metrics.space()))
+                        .when(
+                            matches!(item.icon, Icon::Warning | Icon::Error | Icon::Success),
+                            |d| {
+                                d.child(item.icon.draw_status(
+                                    style.theme,
+                                    match item.icon {
+                                        Icon::Error => hbs_ui::theme::Token::Error,
+                                        Icon::Warning => hbs_ui::theme::Token::Warning,
+                                        _ => hbs_ui::theme::Token::Icon,
                                     },
-                                )
-                                .child(
-                                    hbs_ui::TruncatedLabel::new(
-                                        ("record-detail", i),
-                                        item.value.clone(),
-                                        look.clone(),
-                                    )
-                                    .with_tooltip(item.label.clone()),
-                                ),
+                                    style.metrics,
+                                ))
+                            },
                         )
-                        .into_any_element()
+                        .child(
+                            hbs_ui::TruncatedLabel::new(
+                                ("record-detail", i),
+                                item.value.clone(),
+                                look.clone(),
+                            )
+                            .with_tooltip(item.label.clone()),
+                        );
+                    // A line that is one phrase (who started the run) runs across the row; a
+                    // fact has its key column (BB3-UI F9).
+                    match &item.key {
+                        Some(key) => style.section_row(key.clone(), value),
+                        None => style.section_line(value),
+                    }
+                    .into_any_element()
                 },
                 cx,
             );
@@ -862,7 +861,7 @@ impl ResultsView {
                     .and_then(|id| source.item_of(id.as_ref()))
                     .and_then(|(_, item)| item.facts.clone())
             {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+                hbs_ui::clipboard::write_text(text.to_string(), cx);
                 cx.stop_propagation();
             }
         } else if key.key == "enter"

@@ -123,3 +123,9 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 ## 꾸러미 FU3-UI: 수동 줄의 열
 
 표 아래의 줄(벤치 상태, 수동 줄 `Manual` / `수동 조작`, 요약, 이유)은 표의 글 열에서 시작한다: 머리의 10 DIP와 칸의 안쪽 0.25 rem이다(견본에서 수동 줄과 표의 칸은 같은 10 px 열). 앞은 표 글보다 3~4 DIP 왼쪽이었다. 시험: `tests/form/controls.rs`의 `the_manual_row_starts_at_the_tables_text_column`(UI 14와 18).
+
+## 꾸러미 BB3-FIX-UI: 상세의 막대 (BB3-UI F1)
+
+- 고른 행의 상세는 패널 높이의 30 %까지이고, 글이 더 높으면 상세가 세로로 넘기며 키트의 막대가 상세 위에 보인다(`ux.md` 4절, J57). 고른 행이 없으면 상세도 막대도 없다.
+- 관측 목록(가상 목록)도 표의 높이보다 행이 많으면 키트의 세로 막대를 보인다(`VirtualList::set_scrollbar`). 표의 가로 막대는 전부터 있다.
+- 시험: `tests/session/mod.rs`의 `details_taller_than_their_place_show_the_kit_bar`(상세의 막대, 낮은 창에서 목록의 막대).

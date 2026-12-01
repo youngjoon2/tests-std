@@ -460,11 +460,12 @@ impl Layout {
                     Count::Known(n) => {
                         label.push_str(&hbs_ui::ui_format!(lang, " · Repeat {n}", " · 반복 {n}"))
                     }
+                    // A slot's unknown in the plan's words (BB3-UI F6): `Unknown (slot n)`.
                     Count::Slot(slot) => label.push_str(&hbs_ui::ui_format!(
                         lang,
-                        " · Repeat count unknown (slot {})",
-                        " · 반복 횟수 모름(슬롯 {})",
-                        slot.0
+                        " · Repeat count {}",
+                        " · 반복 횟수 {}",
+                        hbs_plan::words::slot_unknown(*slot, crate::model_language(lang))
                     )),
                 },
                 ProjectedKind::ForEach { values, .. } => label.push_str(&hbs_ui::ui_format!(

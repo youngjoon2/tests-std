@@ -629,7 +629,7 @@ impl ConversationPanel {
                 .history_chosen
                 .and_then(|index| self.history_copy_text(index, cx))
             {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                hbs_ui::clipboard::write_text(text, cx);
                 cx.stop_propagation();
             }
             return;

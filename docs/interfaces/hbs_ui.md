@@ -3008,7 +3008,8 @@ impl DocumentEditor {
   차례로 준다. `detail`은 `EDITOR_KEYMAP`에서 그 동작의 첫 키(`Ctrl+X`)다. 빈 선택의 잘라내기와
   복사는 `선택 없음`(46.7: 아무 일도 하지 않는다), 클립보드에 글이 없을 때의 붙여넣기는
   `클립보드에 글 없음`으로 고를 수 없다. 받은 항목은 주인이 `perform(CONTEXT_CLIPBOARD_ACTIONS[i])`로
-  한다. 키와 같은 일이고 되돌리기 한 걸음이다.
+  한다. 키와 같은 일이고 되돌리기 한 걸음이다. 클립보드에 글이 있는지는 키트가 아는 값이다: 창이
+  다시 활성이 된 뒤 처음 물을 때 한 번 읽는다(아래 「꾸러미 BB3-FIX-UI」의 클립보드의 앎).
 
 ## 4단계 모달 내용 (46.19 확장)
 
@@ -3271,5 +3272,24 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
   - 코드 행이 내용 글꼴로 높아지는 규칙도 이 줄 상자를 쓴다(위 46.18).
 - **쌓은 두 줄(K3).** `TruncatedLabel::stacked()`는 견본이 한 행에 두 라벨을 쌓은 곳(Timeline 역할의 이름과 그 아래 장치 낱말, 견본의 `.tl-lane .rn`, `line-height:1.25`)의 줄 상자 `metrics::STACKED_LABEL_LINE_HEIGHT`(1.25 em)를 쓴다. 이 상자도 두 글꼴의 먹을 담는다. `VirtualList::with_lane_rows()`는 그 두 줄의 행, 견본의 `.tl-lane`(`UiMetrics::lane_row_height`, 2.4 rem)이다.
 - **슬롯 행 높이(K4).** `TreeSource::row_height() -> TreeRowHeight`는 트리의 일반 행 높이다. 기본 `Tree`는 견본의 `.row`(`tree_row_height`, 1.6 rem)이고, `Slot`은 견본의 `.srow2`(`UiMetrics::slot_row_height`, 1.9 rem, UI 14에서 26.6 DIP. 소유자 확인의 「견본 26.5」)다. 트리 하나에 하나이고 행마다 다르지 않다. 일정 높이 목록과 재는 목록, 한 쪽의 행 수, 글꼴이 바뀐 뒤의 추정이 같은 높이를 쓴다. 구역 띠(1.85 rem)는 그대로다. 단계 보기의 Rows만 `Slot`을 준다(`hbs_view_steps.md`). 다른 트리는 기본이라 행 높이가 그대로다.
-- 시험: `src/label_text.rs`의 `a_truncated_label_keeps_the_ink_of_its_glyphs_inside_its_box`(네이티브 글꼴 시스템에서 본문·보조·코드·구역 머리·말줄임·쌓은 두 줄의 글리프마다 래스터 먹이 라벨의 상자와 그 칸 안인지를 UI 14·18·12에서 본다. 고치기 전에는 UI 14 본문의 g가 상자 0..25 아래 26까지 나가 실패했다), `src/tree.rs`의 `ordinary_rows_are_the_height_their_source_declares`(`Tree`와 `Slot`, 일정 높이 목록과 재는 목록, UI 14·18·12에서 그린 행의 높이), `a_measured_tree_counts_its_undrawn_rows_at_their_declared_height`(재는 목록이 아직 그리지 않은 행의 추정이 원천의 높이다: 행이 올 때와 글꼴이 바뀐 뒤, 300행의 스크롤 막대 내용 높이. 꾸러미 FU3-FIX-B, 독립 리뷰 C-F15), `src/metrics.rs`의 치수 시험(`slot_row_height`, `lane_row_height`), `tests/surface/kit.rs`의 `the_kit_notice_counts_the_icons_and_names_the_bundled_faces`(K5: 키트 고지의 아이콘 수와 글꼴 줄이 코드의 사실과 같다).
+- 시험: `src/label_text.rs`의 `a_truncated_label_keeps_the_ink_of_its_glyphs_inside_its_box`(네이티브 글꼴 시스템에서 본문·보조·코드·구역 머리·말줄임·쌓은 두 줄의 글리프마다 래스터 먹이 라벨의 상자와 그 칸 안인지를 UI 14·18·12에서 본다. 고치기 전에는 UI 14 본문의 g가 상자 0..25 아래 26까지 나가 실패했다), `src/tree.rs`의 `ordinary_rows_are_the_height_their_source_declares`(`Tree`와 `Slot`, 일정 높이 목록과 재는 목록, UI 14·18·12에서 그린 행의 높이), `a_measured_tree_counts_its_undrawn_rows_at_their_declared_height`(재는 목록이 아직 그리지 않은 행의 추정이 원천의 높이다: 행이 올 때와 글꼴이 바뀐 뒤, 300행의 스크롤 막대 내용 높이. 꾸러미 FU3-FIX-B, 독립 리뷰 C-F15), `src/metrics.rs`의 치수 시험(`slot_row_height`, `lane_row_height`), `tests/surface/kit.rs`의 `every_icon_draws_its_own_bundled_file_and_the_notice_counts_them`(K5: 아이콘마다 그리는 바이트가 그 이름의 묶인 Lucide 파일이고, 묶인 폴더에 아무 아이콘도 그리지 않는 파일이 없고, 키트 고지가 그 수를 센다. 꾸러미 BB3-FIX-UI가 고지 문장을 보던 시험을 제품의 사실을 보는 시험으로 바꿨다. 묶인 글꼴의 이름은 `src/fonts.rs`의 시험이 네이티브 글꼴 시스템에서 본다).
 - **라벨 크기의 코드 글꼴(꾸러미 FU3-FIX-B, 판정 J80 2).** `TruncatedLabel::code_label()`은 코드 글꼴을 견본의 라벨 크기 `--lbl`(본문 크기, 0.875 rem)로 그린다. `code()`는 내용 글꼴 크기다. 패널의 라벨 사이에 선 코드 이름에 쓴다: 단계 보기 Timeline의 역할 이름(견본 `.tl-lane .rn`). 시험: `hbs_view_steps`의 `the_device_word_under_the_last_role_keeps_its_descenders`.
+
+## 꾸러미 BB3-FIX-UI: 떠 있는 목록의 막대, 메뉴 폭의 재사용, 클립보드의 앎, 키 없는 구역 줄
+
+원천은 세 번째 블랙박스 검토(BB3-UI)의 F1, F5, F9, F11, F12다.
+
+- **떠 있는 목록의 막대(F1, `ux.md` 4절, J57).** 고르기 목록(46.16), 콤보박스의 후보 창(T068), 문서 편집기의 메뉴(28.6)는 보이는 행보다 행이 많으면 넘기고, 그때 키트의 세로 `Scrollbar`가 그 목록 위에 보인다. 행이 다 들거나 목록이 닫히거나 항목 없이 문구만 보이면 그리지 않는다(`Scrollbar::clear`). 막대의 누르는 경계는 목록의 오른쪽 끝 0.5 rem이고 행의 나머지 자리는 그대로 행을 누른다.
+  - 기록: `Picker::scrollbar_frame()`, `ComboBox::scrollbar_frame()`, `DocumentEditor::menu_scrollbar_frame()`. 마지막 paint의 `Option<ScrollbarFrame>`이다.
+  - 시험: `tests/picker/mod.rs`의 `a_list_longer_than_its_rows_shows_the_kit_bar`, `src/combobox_tests.rs`의 `more_candidates_than_the_rows_show_the_kit_bar`, `tests/completion/mod.rs`의 `a_menu_longer_than_its_rows_shows_the_kit_bar`.
+- **메뉴 폭의 재사용(F5, `AGENTS.md` 11절).** `Menu`는 행의 폭을 그 행의 낱말(이름, 오른쪽 칸의 이유나 키, 하위 메뉴 화살표)로 기억한다. 같은 언어와 크기에서 항목을 바꾸면(`refresh_open_entries`, `set_entries`) 낱말이 바뀐 행만 잰다. 그래서 메뉴를 열 때 드는 비용이 항목 수가 아니라 바뀐 항목 수에 묶인다. 언어나 UI 크기가 바뀌면 모두 다시 잰다. 기억은 지금 항목의 행만 둔다.
+  - 잰 값: 이유나 키가 있는 200항목(`MENU_ITEMS_MAX`) 메뉴에서 이유 하나를 바꾸면 앞에는 200행(행마다 `shape_line` 둘)을 다시 쟀고 지금은 1행을 잰다.
+  - 시험: `src/menu.rs`의 `a_refresh_shapes_only_the_rows_whose_words_changed`.
+- **클립보드의 앎(F11).** `clipboard` 모듈이 클립보드에 글이 있는지를 안다. 붙여넣기의 가용성(`DocumentEditor::clipboard_unavailable`, `clipboard_items`)은 클립보드를 읽지 않고 이 앎을 묻는다. gpui의 Windows 플랫폼은 클립보드를 읽을 때 글, 그림, 파일 목록을 모두 복사하고 그림을 디코드한다. 메뉴, 팔레트, 탭 전환이 열릴 때마다 묻는 자리라서 UI 스레드에서 그 일을 하지 않는다.
+  - `clipboard::holds_text(cx)`: 아는 값. 모르면(처음, 또는 창이 다시 활성이 된 뒤) 클립보드를 한 번 읽고 그 답을 둔다.
+  - `clipboard::write_text(text, cx)`: 키트의 모든 쓰기(편집기·한 줄·여러 줄 입력의 복사와 잘라내기, 목록·트리의 `ctrl-c`, 뷰의 복사)가 이것으로 쓰고, 그 자리에서 앎을 고친다(빈 글이면 글 없음).
+  - `clipboard::paste_text(cx)`: 사람이 시킨 붙여넣기의 읽기. 읽은 답을 둔다.
+  - `clipboard::forget(cx)`: 앎을 버린다. 문서 편집기가 창이 다시 활성이 될 때 부른다(다른 프로그램이 그사이 썼을 수 있다). `clipboard::install(cx)`는 편집기를 만들 때 앎의 자리를 둔다.
+  - 한계: 앱의 창이 활성인 채로 활성이 되지 않은 프로그램이 클립보드를 쓰면, 다음 활성이나 다음 붙여넣기 때까지 가용성은 전에 안 값이다. 붙여넣기 키와 명령은 늘 그때의 클립보드를 읽는다.
+  - 시험: `src/clipboard.rs`의 `the_kit_reads_the_clipboard_once_until_it_forgets`, `hbstudio`의 `tests/fx_auth/context_menu.rs`의 `clipboard_availability_matches_in_edit_menu_and_palette`.
+- **키 없는 구역 줄(F9).** `UiStyle::section_line(value)`는 `section_row`와 같은 틀(높이, 여백, 위 선, 크기)의 줄이고 키 칸 없이 값이 줄을 가로지른다. 다른 곳에서 지은 한 구절이라 제 키가 없는 사실(결과 보기의 시작한 쪽)에 쓴다(`hbs_view_results.md`).

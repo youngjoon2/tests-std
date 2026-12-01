@@ -5,6 +5,7 @@ use gpui::{
 };
 use hbs_assist::{Assist, AssistEvent, DiffSide, NewFileRow, ReviewSnapshot, RowChanges};
 use hbs_ui::list::{ListSelection, VirtualList};
+use hbs_ui::scrollbar::{ScrollAxis, Scrollbar};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -14,6 +15,9 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 struct Changes {
     basis: Option<Arc<ReviewSnapshot>>,
     rows: Arc<[Option<RowChanges>]>,
+    /// For each row, the index of its widest changed line ([`widest_line`]): the line the
+    /// detail's list measures for the width it scrolls across (BB3-UI F1).
+    widest: Arc<[usize]>,
 }
 impl Changes {
     /// The comparison of `row` when it was made for `current`.
@@ -22,6 +26,68 @@ impl Changes {
             .as_ref()
             .filter(|b| Arc::ptr_eq(b, current))
             .and_then(|_| self.rows.get(row).cloned().flatten())
+    }
+    fn widest(&self, row: usize) -> usize {
+        self.widest.get(row).copied().unwrap_or(0)
+    }
+}
+
+/// The columns `text` takes in the code font: two for a wide character (Hangul, CJK, full-width
+/// forms), one for any other. The code font gives a wide character twice the advance of a narrow
+/// one, so the line of the most columns is the widest.
+fn columns(text: &str) -> usize {
+    text.chars()
+        .map(|c| {
+            let c = u32::from(c);
+            let wide = matches!(c,
+                0x1100..=0x115F
+                    | 0x2E80..=0x303E
+                    | 0x3041..=0x33FF
+                    | 0x3400..=0x4DBF
+                    | 0x4E00..=0x9FFF
+                    | 0xA000..=0xA4CF
+                    | 0xAC00..=0xD7A3
+                    | 0xF900..=0xFAFF
+                    | 0xFE30..=0xFE4F
+                    | 0xFF00..=0xFF60
+                    | 0xFFE0..=0xFFE6
+                    | 0x1F300..=0x1F64F
+                    | 0x1F900..=0x1F9FF
+                    | 0x20000..=0x3FFFD);
+            if wide { 2 } else { 1 }
+        })
+        .sum()
+}
+
+/// The index of the line of `lines` that takes the most columns as drawn ([`diff_text`]); 0 for
+/// no line. Made with the comparison, off the render.
+fn widest_line(lines: &[hbs_assist::DiffLine]) -> usize {
+    lines
+        .iter()
+        .enumerate()
+        .max_by_key(|(index, line)| (columns(&diff_text(line)), std::cmp::Reverse(*index)))
+        .map_or(0, |(index, _)| index)
+}
+
+/// The scroll place of the changed lines of the fragment `row` and its two bars (BB3-UI F1): a
+/// list taller than the detail scrolls down, and a line wider than it across, each with the
+/// kit's bar. Made again when another fragment is shown, so that it shows its first line.
+struct LineScroll {
+    row: usize,
+    handle: gpui::UniformListScrollHandle,
+    bars: [Scrollbar; 2],
+}
+impl LineScroll {
+    fn new(row: usize) -> Self {
+        let handle = gpui::UniformListScrollHandle::new();
+        Self {
+            row,
+            bars: [
+                Scrollbar::new(ScrollAxis::Vertical, handle.clone()),
+                Scrollbar::new(ScrollAxis::Horizontal, handle.clone()),
+            ],
+            handle,
+        }
     }
 }
 /// The fragment heading carries one warning. Hovering it discloses each distinct raw finding.
@@ -184,14 +250,19 @@ pub fn diff_text(line: &hbs_assist::DiffLine) -> String {
 /// Each line is the mock's `.diffl` (package FU3-UI): the text in the body colour on the
 /// line's background (`deleted.background`, `created.background`), the band across the whole
 /// width of the detail and the text 12 DIP in.
+///
+/// The lines do not wrap. A list taller than the detail scrolls down and a line wider than it
+/// across, each with the kit's bar in the place the list fills (BB3-UI F1, `ux.md` 4): the list
+/// is as wide as its widest line (`widest`, by [`widest_line`]).
 fn diff_lines(
-    row: usize,
+    scroll: &LineScroll,
     lines: Arc<[hbs_assist::DiffLine]>,
+    widest: usize,
     painted: hbs_ui::TextFrame,
     style: hbs_ui::UiStyle,
-) -> gpui::UniformList {
-    gpui::uniform_list(
-        ("review-detail-lines", row),
+) -> gpui::Div {
+    let list = gpui::uniform_list(
+        ("review-detail-lines", scroll.row),
         lines.len(),
         move |range, _, _| {
             range
@@ -214,11 +285,18 @@ fn diff_lines(
                 .collect::<Vec<_>>()
         },
     )
-    .with_sizing_behavior(gpui::ListSizingBehavior::Infer)
-    .flex_1()
-    .min_h(gpui::px(style.metrics.row_height()))
-    .w_full()
-    .debug_selector(|| "review-detail-lines".into())
+    .with_horizontal_sizing_behavior(gpui::ListHorizontalSizingBehavior::Unconstrained)
+    .with_width_from_item(Some(widest))
+    .track_scroll(&scroll.handle)
+    .size_full()
+    .debug_selector(|| "review-detail-lines".into());
+    div()
+        .relative()
+        .flex_1()
+        .min_h(gpui::px(style.metrics.row_height()))
+        .w_full()
+        .child(list)
+        .children(scroll.bars.iter().map(|bar| bar.element(style)))
 }
 
 pub const CONTEXT: &str = "HbsReview";
@@ -293,6 +371,12 @@ pub struct ReviewPanel {
     confirmation: Option<(Arc<ReviewSnapshot>, usize)>,
     changes: Rc<RefCell<Changes>>,
     comparing: Option<gpui::Task<()>>,
+    /// The detail's scroll place and its vertical bar: a note, a source line and the lines'
+    /// least height taller than the detail scroll it down (BB3-UI F1).
+    detail_scroll: gpui::ScrollHandle,
+    detail_bar: Scrollbar,
+    /// The shown fragment's lines' scroll place and bars; `None` while no lines are shown.
+    lines: Option<LineScroll>,
 }
 impl EventEmitter<ReviewAction> for ReviewPanel {}
 impl Focusable for ReviewPanel {
@@ -390,6 +474,7 @@ impl ReviewPanel {
         })
         .detach();
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
+        let detail_scroll = gpui::ScrollHandle::new();
         let mut panel = Self {
             headings: Default::default(),
             painted: Default::default(),
@@ -401,6 +486,9 @@ impl ReviewPanel {
             confirmation: None,
             changes,
             comparing: None,
+            detail_bar: Scrollbar::new(ScrollAxis::Vertical, detail_scroll.clone()),
+            detail_scroll,
+            lines: None,
         };
         panel.compare(cx);
         panel
@@ -421,18 +509,27 @@ impl ReviewPanel {
         }
         let work = basis.clone();
         let task = cx.background_spawn(async move {
-            (0..work.rows.len())
+            let rows = (0..work.rows.len())
                 .map(|row| work.changes(row))
                 .chain((0..work.new_files.len()).map(|file| work.new_file_changes(file)))
-                .collect::<Arc<[_]>>()
+                .collect::<Arc<[_]>>();
+            let widest = rows
+                .iter()
+                .map(|row| {
+                    row.as_ref()
+                        .map_or(0, |changes| widest_line(&changes.lines))
+                })
+                .collect::<Arc<[_]>>();
+            (rows, widest)
         });
         self.comparing = Some(cx.spawn(async move |this, cx| {
-            let rows = task.await;
+            let (rows, widest) = task.await;
             let _ = this.update(cx, |this, cx| {
                 if Arc::ptr_eq(&this.model.read(cx).review(), &basis) {
                     *this.changes.borrow_mut() = Changes {
                         basis: Some(basis),
                         rows,
+                        widest,
                     };
                     this.list.update(cx, |_, cx| cx.notify());
                     cx.notify();
@@ -533,6 +630,8 @@ impl Render for ReviewPanel {
             .on_action(cx.listener(|v, _: &RejectAll, _, cx| v.reject(true, cx)))
             .on_action(cx.listener(|v, _: &CancelConfirmation, w, cx| v.cancel(w, cx)));
         if frame.entries() == 0 {
+            self.detail_bar.clear();
+            self.lines = None;
             return area.child(
                 self.painted
                     .label(lang.label("No proposed changes", "변경 제안 없음")),
@@ -553,91 +652,92 @@ impl Render for ReviewPanel {
             .and_then(|i| i.checked_sub(frame.rows.len()))
             .and_then(|j| frame.new_files.get(j));
         let accepted = selected.and_then(|i| acceptance(&frame, i));
-        if let (Some(index), Some(file)) = (preview, new_file) {
+        let inset = style.metrics.scaled_px(12.);
+        // The detail scrolls down with the kit's bar when its parts are taller than it; its
+        // lines scroll in their own place with their own bars (BB3-UI F1).
+        let detail = |notes| {
+            div()
+                .id("review-detail")
+                .debug_selector(|| "review-detail".into())
+                .children(
+                    note_badge(
+                        notes,
+                        self.appearance.clone(),
+                        |words| self.painted.label(words),
+                        style,
+                    )
+                    .map(|badge| div().px(inset).child(badge)),
+                )
+                .flex()
+                .flex_col()
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.detail_scroll)
+        };
+        // The comparison of the shown entry, made off the render, and the scroll place of its
+        // lines: kept while the same entry stays shown.
+        let shown = preview
+            .filter(|_| active.is_some() || new_file.is_some())
+            .and_then(|index| Some((index, self.row_changes(index, cx)?)));
+        if shown.as_ref().map(|(index, _)| *index) != self.lines.as_ref().map(|l| l.row) {
+            self.lines = shown.as_ref().map(|(index, _)| LineScroll::new(*index));
+        }
+        let widest = shown
+            .as_ref()
+            .map_or(0, |(index, _)| self.changes.borrow().widest(*index));
+        let lines = shown.and_then(|(_, changes)| {
+            Some(diff_lines(
+                self.lines.as_ref()?,
+                changes.lines,
+                widest,
+                self.painted.clone(),
+                style,
+            ))
+        });
+        let mut body = None;
+        if let Some(file) = new_file {
             // A new file (contract 59, 4.4 (b)): where it comes from, whether its analysis is
             // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
             // The lines run across the detail's width; the other parts keep its inset.
-            let inset = style.metrics.scaled_px(12.);
-            let mut detail = div()
-                .id("review-detail")
-                .debug_selector(|| "review-detail".into())
-                .children(
-                    note_badge(
-                        file.notes.clone(),
-                        self.appearance.clone(),
-                        |words| self.painted.label(words),
-                        style,
-                    )
-                    .map(|badge| div().px(inset).child(badge)),
-                )
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .px(inset)
-                        .child(self.painted.label(new_file_source_text(lang, file))),
-                );
+            let mut part = detail(file.notes.clone()).child(
+                div()
+                    .px(inset)
+                    .child(self.painted.label(new_file_source_text(lang, file))),
+            );
             if file.stale {
-                detail =
-                    detail.child(stale_line(style, self.painted.label(stale_word(lang))).px(inset));
+                part =
+                    part.child(stale_line(style, self.painted.label(stale_word(lang))).px(inset));
             }
-            // Its lines come with the comparison, made off the render.
-            if let Some(changes) = self.row_changes(index, cx) {
-                detail = detail.child(diff_lines(
-                    index,
-                    changes.lines,
-                    self.painted.clone(),
-                    style,
-                ));
-            }
-            content = content.child(detail);
-        }
-        if let (Some(index), Some(row)) = (preview, active) {
-            let inset = style.metrics.scaled_px(12.);
-            let mut detail = div()
-                .id("review-detail")
-                .debug_selector(|| "review-detail".into())
-                .children(
-                    note_badge(
-                        row.notes.clone(),
-                        self.appearance.clone(),
-                        |words| self.painted.label(words),
-                        style,
-                    )
-                    .map(|badge| div().px(inset).child(badge)),
-                )
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll();
+            body = Some(part.children(lines));
+        } else if let Some(row) = active {
             // Line by line (FR-UXB-17): each removed and each added line with its sign and
             // number, in the deleted and created colours. Until the comparison is made, and
             // for a row without one, the two excerpts as before.
-            match self.row_changes(index, cx) {
-                Some(changes) => {
-                    detail = detail.child(diff_lines(
-                        index,
-                        changes.lines,
-                        self.painted.clone(),
-                        style,
-                    ));
-                }
-                None => {
-                    detail = detail.child(
-                        div()
-                            .px(inset)
-                            .child(lang.label("Before", "변경 전"))
-                            .child(row.before.clone())
-                            .child(lang.label("Proposed", "제안"))
-                            .child(row.after.clone()),
-                    );
-                }
+            let part = detail(row.notes.clone());
+            body = Some(match lines {
+                Some(lines) => part.child(lines),
+                None => part.child(
+                    div()
+                        .px(inset)
+                        .child(lang.label("Before", "변경 전"))
+                        .child(row.before.clone())
+                        .child(lang.label("Proposed", "제안"))
+                        .child(row.after.clone()),
+                ),
+            });
+        }
+        match body {
+            Some(body) => {
+                content = content.child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(body)
+                        .child(self.detail_bar.element(style)),
+                );
             }
-            content = content.child(detail);
+            None => self.detail_bar.clear(),
         }
         let confirming = self.confirmation.is_some();
         let mut buttons = div()

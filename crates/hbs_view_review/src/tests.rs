@@ -542,6 +542,130 @@ fn five_proposed_files_show_the_review_list_vertical_scrollbar(cx: &mut TestAppC
     }
 }
 
+/// BB3-UI F1 (`ux.md` 4, J57: a region whose content overflows shows the kit's bar in each
+/// direction it overflows): the changed lines of a fragment taller than the detail show the
+/// vertical bar, a line wider than the detail the horizontal bar, both over the lines' own place;
+/// a fragment of two short lines shows neither; and a detail lower than its parts shows its own
+/// vertical bar. Catches the lines that scrolled without a bar and the wide line that was cut
+/// without one before.
+#[test]
+fn overflowing_fragment_lines_and_a_low_detail_show_the_kit_bars() {
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        install_keymap(cx);
+        hbs_ui::install_text_input_keymap(cx).unwrap();
+    });
+    let model = app.new(Assist::new);
+    let base = format!(
+        "test Example\n  step A\n{}  step B\n    wait 3 s\n",
+        "    wait 1 s\n".repeat(60)
+    );
+    let target = format!(
+        "test Example\n  step A\n{}    wait 2 s # {}\n  step B\n    wait 4 s\n",
+        "    wait 2 s\n".repeat(60),
+        "x".repeat(300)
+    );
+    let base = TextBuffer::new(TextDocument::parse(base.as_bytes()).unwrap());
+    let doc = ReviewedDocument::prepare(
+        Proposal {
+            id: AttachmentId(1),
+            base_revision: base.revision(),
+            base: base.snapshot(),
+            target: Arc::new(TextDocument::parse(target.as_bytes()).unwrap()),
+        },
+        ReviewKind::Script,
+        |_| Ok(Assessment::default()),
+    )
+    .unwrap();
+    let review = ReviewSnapshot::prepare(vec![ReviewFile {
+        id: AttachmentId(1),
+        name: "example.hbt".into(),
+        comparison: Ok(doc),
+    }]);
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new(r"C:\EXAMPLE\peer.exe").into()),
+            codex: Err(()),
+            copilot: Err(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    model.update(&mut app, |a, cx| {
+        let t = a.ask_to_launch(line, cx).unwrap();
+        a.accept_launch(&t, cx).unwrap();
+        a.opened(&t, cx);
+        let turn = a.begin_prompt("review".into(), cx).unwrap();
+        assert!(a.finish_reviewed_turn(&turn, &acp::StopReason::EndTurn, review, cx));
+    });
+    let m = model.clone();
+    let window = app.open_window(size(px(620.), px(720.)), move |w, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        ReviewPanel::new(m, appearance, cx)
+    });
+    let panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    let show = |cx: &mut VisualTestContext, row: usize| {
+        cx.update(|_, cx| {
+            panel
+                .read(cx)
+                .list
+                .clone()
+                .update(cx, |l, cx| l.select(row, cx).unwrap());
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        cx.update(|_, cx| {
+            let panel = panel.read(cx);
+            let bars = panel
+                .lines
+                .as_ref()
+                .map(|l| [l.bars[0].frame(), l.bars[1].frame()]);
+            (bars, panel.detail_bar.frame())
+        })
+    };
+    let (bars, detail) = show(&mut cx, 0);
+    let [vertical, horizontal] = bars.expect("the fragment's lines are shown");
+    let vertical = vertical.expect("121 lines scroll down with a bar");
+    let horizontal = horizontal.expect("a 300-character line scrolls across with a bar");
+    assert!(vertical.content > vertical.viewport, "{vertical:?}");
+    assert!(horizontal.content > horizontal.viewport, "{horizontal:?}");
+    let lines = cx.debug_bounds("review-detail-lines").unwrap();
+    for track in [vertical.track, horizontal.track] {
+        assert!(
+            track.left() >= lines.left() - px(0.5)
+                && track.right() <= lines.right() + px(0.5)
+                && track.top() >= lines.top() - px(0.5)
+                && track.bottom() <= lines.bottom() + px(0.5),
+            "{track:?} outside {lines:?}"
+        );
+    }
+    assert!(detail.is_none(), "the detail holds its parts");
+    let (bars, _) = show(&mut cx, 1);
+    assert!(
+        bars.is_some_and(|bars| bars.iter().all(Option::is_none)),
+        "two short lines fit"
+    );
+    // A window so low that the detail is lower than the least height of its lines.
+    let (_, _) = show(&mut cx, 0);
+    let top = cx.debug_bounds("review-detail").unwrap().top();
+    let row = cx.update(|_, cx| {
+        panel
+            .read(cx)
+            .appearance
+            .read(cx)
+            .snapshot()
+            .metrics
+            .row_height()
+    });
+    cx.simulate_resize(size(px(620.), top + px(row / 2.)));
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let detail = cx.update(|_, cx| panel.read(cx).detail_bar.frame());
+    assert!(
+        detail.is_some_and(|f| f.content > f.viewport),
+        "a low detail scrolls down with a bar: {detail:?}"
+    );
+}
+
 /// Package FU3-UI (owner check 3, the mock's review: the fragment's head `padding: 4px 12px 4px
 /// 30px` with a muted `line 24`, and `.diffl` lines whose bands span the pane): the chosen
 /// fragment's place is in the secondary size, 30 DIP in; its comparison lines run across the

@@ -82,3 +82,7 @@
 사슬의 고른 행에는 선택 바탕과 1 DIP 테가 있다. 정보 영역의 폭이 좁으면 Selected 다음 줄에 범례를 놓는다. 축 설명의 모름 상태와 괄호 안 이유는 함께 줄바꿈한다.
 
 사슬과 정보 구역에는 각자의 세로 막대가 있다. 좁은 폭에서는 정보 구역을 내려 일곱 번째 범례까지 볼 수 있다. 띠의 축 설명과 빗금의 글은 계획 배치를 만들 때 `hbs_plan::words`의 덩이로 받는다. 글을 쉼표나 ` · `로 나누어 정하지 않는다(꾸러미 FU3-PLAN).
+
+## 꾸러미 BB3-FIX-UI: 계획의 낱말 (BB3-UI F6)
+
+- 머리의 칸 `계획` / `Plan`은 `hbs_plan::words::POSITION`이고, 슬롯이 주는 `repeat`의 횟수는 `반복 횟수 모름(슬롯 n)` / `Repeat count Unknown (slot n)`이다(`hbs_plan::words::slot_unknown`, 고정 낱말 `Unknown`의 대문자). 뷰가 이 낱말을 따로 짓지 않는다. 앞에는 영어에서 `Repeat count unknown (slot n)`이었다. 시험: `tests/diagram/mod.rs`의 `a_slot_count_says_its_unknown_in_the_plan_s_words`.

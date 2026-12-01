@@ -347,9 +347,7 @@ impl TextInput {
                 "c" | "x" => {
                     let range = self.buffer.selection();
                     if !range.is_empty() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(
-                            self.buffer.text()[range].to_owned(),
-                        ));
+                        crate::clipboard::write_text(self.buffer.text()[range].to_owned(), cx);
                         if key == "x" {
                             self.buffer.delete(false);
                         }

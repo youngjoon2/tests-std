@@ -222,6 +222,53 @@ fn a_runs_values_are_shown_with_their_source_clock_and_the_runs_head(cx: &mut Te
     );
 }
 
+/// BB3-UI F1 (`ux.md` 4, J57): the chosen row's details, at most 30 % of the panel, scroll with
+/// the kit's vertical bar over them when their words are taller; without a chosen row there are
+/// no details and no bar. Catches the details that scrolled without a bar before.
+#[gpui::test]
+fn details_taller_than_their_place_show_the_kit_bar(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(1)));
+    window.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        window
+            .update(|_, cx| panel.read(cx).details_bar.frame())
+            .is_none()
+    );
+    let rows = window.update(|_, cx| panel.read(cx).rows());
+    let index = rows
+        .iter()
+        .position(|r| r.label.starts_with("main.current.current"))
+        .unwrap();
+    window.update(|_, cx| {
+        let list = panel.read(cx).list.clone();
+        list.update(cx, |l, cx| l.select(index, cx).unwrap());
+    });
+    window.simulate_resize(gpui::size(gpui::px(220.), gpui::px(240.)));
+    window.run_until_parked();
+    window.update(|w, cx| w.draw(cx).clear(cx));
+    let frame = window
+        .update(|_, cx| panel.read(cx).details_bar.frame())
+        .expect("long details scroll with a bar");
+    let details = window.debug_bounds("monitor-details").unwrap();
+    assert!(frame.content > frame.viewport, "{frame:?}");
+    assert!(
+        frame.track.top() >= details.top() && frame.track.bottom() <= details.bottom(),
+        "{frame:?} outside {details:?}"
+    );
+    // The readings' list lower than its rows scrolls with its own bar: a window whose table
+    // holds a part of the rows.
+    window.simulate_resize(gpui::size(gpui::px(900.), gpui::px(170.)));
+    window.run_until_parked();
+    window.update(|w, cx| w.draw(cx).clear(cx));
+    let list = window.update(|_, cx| panel.read(cx).list.read(cx).scrollbar_frame());
+    let viewport = window.debug_bounds("monitor-viewport").unwrap();
+    assert!(
+        list.is_some_and(|bar| bar.content > bar.viewport),
+        "{list:?} in {viewport:?}"
+    );
+}
+
 /// Goal 3 and acceptance 2: in a simulation session the manual controls are off with the one
 /// reason, in both languages, and a press of them sends nothing. The slips: the bench's reason
 /// (`연결 안 됨`) shown for a run, a control left on, the label in one language.

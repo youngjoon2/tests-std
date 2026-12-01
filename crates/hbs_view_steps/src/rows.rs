@@ -918,12 +918,8 @@ fn repeat_words(lang: hbs_ui::UiLanguage, count: Count) -> Words {
     let repeat = Words::new().word(lang.label("Repeat", "반복"));
     match count {
         Count::Known(count) => repeat.word(count.to_string()),
-        Count::Slot(slot) => repeat.word(hbs_ui::ui_format!(
-            lang,
-            "unknown (slot {})",
-            "모름(슬롯 {})",
-            slot.0
-        )),
+        // The words of a slot's unknown are the plan's (BB3-UI F6): `Repeat Unknown (slot 3)`.
+        Count::Slot(slot) => repeat.word(words::slot_unknown(slot, crate::model_language(lang))),
     }
 }
 /// The words of a window from the line it stands under (`hbs_plan::words::window`, design
@@ -945,9 +941,7 @@ fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
         PlanValue::Default(value) => {
             hbs_ui::ui_format!(lang, "Default {}", "기본값 {}", literal(value))
         }
-        PlanValue::Slot(slot) => {
-            hbs_ui::ui_format!(lang, "Unknown (slot {})", "모름(슬롯 {})", slot.0)
-        }
+        PlanValue::Slot(slot) => words::slot_unknown(*slot, crate::model_language(lang)),
         other => hbs_ui::ui_format!(
             lang,
             "Value unknown to this version {other:?}",
@@ -965,6 +959,24 @@ mod tests {
     }
     fn length(value: Length) -> String {
         words::length(value, Language::Korean)
+    }
+
+    /// BB3-UI F6: a `repeat` whose count a slot gives, and a slot's value, say the slot's
+    /// unknown in the plan's words in both languages: `Repeat Unknown (slot 3)`, with the fixed
+    /// word's capital. Catches the view's own `Repeat unknown (slot 3)` back.
+    #[test]
+    fn a_slot_count_and_a_slot_value_say_the_plan_s_unknown() {
+        let slot = hbs_plan::SlotId(3);
+        for (lang, count) in [
+            (hbs_ui::UiLanguage::English, "Repeat Unknown (slot 3)"),
+            (hbs_ui::UiLanguage::Korean, "반복 모름(슬롯 3)"),
+        ] {
+            assert_eq!(repeat_words(lang, Count::Slot(slot)).text(), count);
+            assert_eq!(
+                plan_value(lang, &PlanValue::Slot(slot)),
+                words::slot_unknown(slot, crate::model_language(lang))
+            );
+        }
     }
 
     /// C1/C2 and P3 of package FU3-PLAN: catches converting the end T into T-D, a missing

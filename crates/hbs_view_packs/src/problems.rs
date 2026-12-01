@@ -300,12 +300,17 @@ pub fn label(lang: hbs_ui::UiLanguage, p: &P) -> String {
 mod fact_tests {
     use super::*;
 
+    /// The AI's fact names an unreadable pack place by its role and keeps the system's cause;
+    /// the manager's own words keep the path. In both languages (BB3-UI F12: before, English
+    /// only). Catches a fact that carries the host path, a role name missing in one language,
+    /// and a Korean fact in the English words.
     #[test]
     fn unreadable_pack_facts_name_the_role_and_keep_the_system_cause() {
-        for (place, name) in [
-            (hbs_catalog::PackPlace::Product, "Product"),
-            (hbs_catalog::PackPlace::User, "User"),
-            (hbs_catalog::PackPlace::Project, "Project"),
+        use hbs_ui::UiLanguage::{English, Korean};
+        for (place, english, korean) in [
+            (hbs_catalog::PackPlace::Product, "Product", "제품"),
+            (hbs_catalog::PackPlace::User, "User", "사용자"),
+            (hbs_catalog::PackPlace::Project, "Project", "프로젝트"),
         ] {
             let path = r"C:\EXAMPLE\private";
             let issue = P::Place(PlaceProblem::Unreadable {
@@ -314,10 +319,17 @@ mod fact_tests {
                 detail: "EXAMPLE system error (5)".into(),
             });
             assert_eq!(
-                fact_label(hbs_ui::UiLanguage::English, &issue),
-                format!("{name} pack location · EXAMPLE system error (5)")
+                fact_label(English, &issue),
+                format!("{english} pack location · EXAMPLE system error (5)")
             );
-            assert!(label(hbs_ui::UiLanguage::English, &issue).contains(path));
+            assert_eq!(
+                fact_label(Korean, &issue),
+                format!("{korean} 팩 자리 · EXAMPLE system error (5)")
+            );
+            for lang in [English, Korean] {
+                assert!(!fact_label(lang, &issue).contains(path), "{lang:?}");
+                assert!(label(lang, &issue).contains(path), "{lang:?}");
+            }
         }
     }
 }

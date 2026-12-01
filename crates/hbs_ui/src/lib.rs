@@ -8,6 +8,7 @@ mod fonts;
 mod surface;
 pub use fonts::{FontInstallError, install_fonts};
 pub use surface::{ButtonDepth, ButtonKind};
+pub mod clipboard;
 pub mod combobox;
 pub mod debug_display;
 pub mod editor;

@@ -38,10 +38,10 @@ use crate::{
 use completion::{Shown, is_trigger};
 use element::{Metrics, View};
 use gpui::{
-    App, Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render,
-    ScrollHandle, ScrollStrategy, SharedString, Subscription, TextRun, UniformListScrollHandle,
-    Window, font, point, prelude::*, px, size,
+    App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Keystroke,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollHandle,
+    ScrollStrategy, SharedString, Subscription, TextRun, UniformListScrollHandle, Window, font,
+    point, prelude::*, px, size,
 };
 use held::{Held, Shift};
 use layout::RowLayout;
@@ -911,6 +911,9 @@ pub struct DocumentEditor {
     /// Contract 28: the menu the owner shows (`set_menu`).
     menu: Option<Shown>,
     menu_scroll: UniformListScrollHandle,
+    /// The menu's vertical bar: more items than its eight rows scroll, and the kit's bar shows
+    /// it (`ux.md` 4, J57; BB3-UI F1).
+    menu_bar: Scrollbar,
     _query: Subscription,
 }
 
@@ -1139,8 +1142,13 @@ impl DocumentEditor {
             cx.notify();
         })
         .detach();
+        crate::clipboard::install(cx);
         cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() && this.focus.is_focused(window) {
+            if window.is_window_active() {
+                // Another program may have written the clipboard while the window was not
+                // active: the next ask of a paste's availability reads it (BB3-UI F11).
+                crate::clipboard::forget(cx);
+            } else if this.focus.is_focused(window) {
                 this.pending = None;
                 // T058 decision 6: a late native result after this can repeat a syllable.
                 this.commit_local(window, cx);
@@ -1160,6 +1168,7 @@ impl DocumentEditor {
             }
         });
         let scroll = ScrollHandle::new();
+        let menu_scroll = UniformListScrollHandle::new();
         let start = text::first_offset(source.as_ref());
         Self {
             appearance,
@@ -1192,7 +1201,8 @@ impl DocumentEditor {
             paint_error: None,
             held: None,
             menu: None,
-            menu_scroll: UniformListScrollHandle::new(),
+            menu_bar: Scrollbar::new(ScrollAxis::Vertical, menu_scroll.clone()),
+            menu_scroll,
             _query: query,
         }
     }
@@ -1221,6 +1231,10 @@ impl DocumentEditor {
     /// What the last paint submitted.
     pub fn frame(&self) -> &EditorFrame {
         &self.frame
+    }
+    /// The menu's bar as last painted: `None` while its items fit its rows or no menu is shown.
+    pub fn menu_scrollbar_frame(&self) -> Option<crate::scrollbar::ScrollbarFrame> {
+        self.menu_bar.frame()
     }
     /// The caret rectangle at `offset` from the last paint; `None` for a row that was not
     /// painted and for an offset that is not a caret place. Not clipped to the viewport.
@@ -1942,15 +1956,15 @@ impl DocumentEditor {
                     return Err(EditorError::ClipboardNul);
                 }
                 if action == A::Copy {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    crate::clipboard::write_text(text, cx);
                 } else if let Some(plan) = rules::replace(source, range, "", EditKind::Cut)
                     && self.send(plan, window, cx)
                 {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    crate::clipboard::write_text(text, cx);
                 }
             }
             A::Paste => {
-                if let Some(clipboard) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                if let Some(clipboard) = crate::clipboard::paste_text(cx) {
                     let plan = rules::paste(source, &self.options, selection, &clipboard);
                     self.send_plan(plan, window, cx);
                 }

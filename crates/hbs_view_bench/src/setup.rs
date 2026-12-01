@@ -340,6 +340,10 @@ pub struct BenchSetupWizard {
     added: SharedString,
     writer: Option<Entity<SetupWrite>>,
     draft: Rc<()>,
+    /// The body's scroll place and its vertical bar: a step whose rows are taller than the
+    /// dialog's body scrolls it with the kit's bar (BB3-UI F1, `ux.md` 4).
+    body_scroll: gpui::ScrollHandle,
+    body_bar: hbs_ui::scrollbar::Scrollbar,
 }
 /// One line per file: its path and its save state in the window's language.
 fn save_states(writer: &Entity<SetupWrite>, look: &UiAppearance, cx: &App) -> SharedString {
@@ -417,6 +421,7 @@ impl BenchSetupWizard {
             }
         })
         .detach();
+        let body_scroll = gpui::ScrollHandle::new();
         let mut w = Self {
             services,
             folder,
@@ -434,6 +439,11 @@ impl BenchSetupWizard {
             added: "".into(),
             writer: None,
             draft: Rc::new(()),
+            body_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                body_scroll.clone(),
+            ),
+            body_scroll,
         };
         w.offer_all(cx);
         w
@@ -1648,12 +1658,9 @@ impl Render for BenchSetupWizard {
                     cx.stop_propagation();
                 }
             }))
-            .w(style
-                .metrics
-                .scaled_px(560.)
-                .min(window.viewport_size().width * 0.85))
-            .h((window.viewport_size().height * 0.55).min(gpui::px(style.metrics.rem_pixels(32.))))
+            .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.body_scroll)
             .flex()
             .flex_col();
         let gap = gpui::px(style.metrics.padding());
@@ -1698,11 +1705,14 @@ impl Render for BenchSetupWizard {
                     .when(first, |r| r.border_t_0()),
             );
         }
+        // The steps and the fields keep their height: a body lower than them scrolls (BB3-UI
+        // F1). Before, the row shrank to the body and the rows under its bottom could not be
+        // reached.
         root = root.child(
             div()
                 .flex()
                 .flex_1()
-                .min_h_0()
+                .flex_shrink_0()
                 .gap(gap)
                 .p(gap)
                 .child(strip)
@@ -1775,11 +1785,22 @@ impl Render for BenchSetupWizard {
                 }),
             );
         }
+        // The body is the dialog's size; taller rows scroll it with the kit's bar (BB3-UI F1).
+        let body = div()
+            .debug_selector(|| "bench-setup-body".into())
+            .relative()
+            .w(style
+                .metrics
+                .scaled_px(560.)
+                .min(window.viewport_size().width * 0.85))
+            .h((window.viewport_size().height * 0.55).min(gpui::px(style.metrics.rem_pixels(32.))))
+            .child(root)
+            .child(self.body_bar.element(style));
         let view = cx.weak_entity();
         hbs_ui::modal::DialogFrame::new(
             style,
             lang.label("Bench setup", "벤치 설정"),
-            root,
+            body,
             move |_, cx| {
                 let _ = view.update(cx, |_, cx| cx.emit(SetupWizardEvent::Cancel));
             },

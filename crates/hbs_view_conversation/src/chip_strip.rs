@@ -14,6 +14,13 @@ use hbs_ui::{
 };
 use std::sync::Arc;
 
+/// New chips measured on the spot, in the update that attaches them, rather than in the
+/// background (BB3-UI F8): the first attachment and the usual one or two more are drawn in the
+/// frame after the change. Each chip is at most seven short lines shaped (its name, scope,
+/// unopened folder, carried turn, base revision, `낡음` and hidden fields).
+const CHIPS_MEASURED_AT_ONCE: usize = 4;
+
+#[derive(Clone)]
 struct Chip {
     start: Pixels,
     end: Pixels,
@@ -23,6 +30,15 @@ struct Chip {
 }
 
 impl Chip {
+    /// This chip at `start`, its width kept.
+    fn at(&self, start: Pixels) -> Self {
+        Self {
+            start,
+            end: start + (self.end - self.start),
+            ..self.clone()
+        }
+    }
+
     fn prepare(
         copy: &AttachmentChoice,
         start: Pixels,
@@ -111,6 +127,10 @@ impl Chip {
 
 pub(super) struct ChipStrip {
     rows: Arc<[Chip]>,
+    /// The copy each row was made from, in the rows' order.
+    basis: Arc<[AttachmentChoice]>,
+    /// The language and size the rows were measured at; `None` for no rows.
+    measured: Option<(UiLanguage, UiMetrics)>,
     scroll: ScrollHandle,
     bar: Scrollbar,
     preparing: Option<gpui::Task<()>>,
@@ -121,10 +141,40 @@ impl ChipStrip {
         let scroll = ScrollHandle::new();
         Self {
             rows: Arc::default(),
+            basis: Arc::default(),
+            measured: None,
             bar: Scrollbar::new(ScrollAxis::Horizontal, scroll.clone()),
             scroll,
             preparing: None,
         }
+    }
+
+    /// For each of `copies`, its chip as drawn now: `None` when it is not drawn. With `measured`,
+    /// only a chip measured at that language and size counts. One pass over the drawn chips and
+    /// one over the copies.
+    fn drawn_chips(
+        &self,
+        copies: &[AttachmentChoice],
+        measured: Option<(UiLanguage, UiMetrics)>,
+    ) -> Vec<Option<Chip>> {
+        if measured.is_some() && self.measured != measured {
+            return vec![None; copies.len()];
+        }
+        let at: std::collections::BTreeMap<_, _> = self
+            .basis
+            .iter()
+            .enumerate()
+            .map(|(index, copy)| (copy.id, index))
+            .collect();
+        copies
+            .iter()
+            .map(|copy| {
+                let index = *at.get(&copy.id)?;
+                (self.basis.get(index) == Some(copy))
+                    .then(|| self.rows.get(index).cloned())
+                    .flatten()
+            })
+            .collect()
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -187,20 +237,71 @@ impl ChipStrip {
 }
 
 impl ConversationPanel {
-    /// Measures the chips of the attached copies on the background executor. The chips drawn
-    /// stay until the new ones are ready (B-F3 of the independent review of FU3): a change of
-    /// the attachments, the language or the size never draws a frame without the strip while
-    /// copies are attached. No copy attached empties the strip at once.
+    /// Makes the chips of the attached copies, so that the strip is the attachments in the frame
+    /// after a change (BB3-UI F8). A copy whose chip is drawn at the same language and size keeps
+    /// its width; at most [`CHIPS_MEASURED_AT_ONCE`] new chips are measured here, so the first
+    /// attachment is drawn at once and a removed copy's chip leaves at once. More new chips (a
+    /// change of the language or the size of many) are measured on the background executor; till
+    /// then the chips drawn of the copies still attached stay (B-F3 of the independent review of
+    /// FU3) and a removed copy's chip does not. No copy attached empties the strip at once.
     pub(super) fn prepare_chip_strip(&mut self, cx: &mut Context<Self>) {
         self.chip_strip.preparing = None;
         if self.chips.is_empty() {
             self.chip_strip.rows = Arc::default();
+            self.chip_strip.basis = Arc::default();
+            self.chip_strip.measured = None;
             self.chip_strip.bar.clear();
             return;
         }
         let style = self.appearance.read(cx).snapshot();
         let (lang, metrics) = (style.language, style.metrics);
         let basis = self.chips.clone();
+        let measured = self.chip_strip.drawn_chips(&basis, Some((lang, metrics)));
+        let missing = measured.iter().filter(|chip| chip.is_none()).count();
+        let gap = px(metrics.space());
+        if missing <= CHIPS_MEASURED_AT_ONCE {
+            let mut text = None;
+            let mut next = px(0.);
+            let rows = basis
+                .iter()
+                .zip(measured)
+                .map(|(copy, kept)| {
+                    let chip = match kept {
+                        Some(kept) => kept.at(next),
+                        None => {
+                            let text = text.get_or_insert_with(|| {
+                                WindowTextSystem::new(cx.text_system().clone())
+                            });
+                            Chip::prepare(copy, next, lang, metrics, text)
+                        }
+                    };
+                    next = chip.end + gap;
+                    chip
+                })
+                .collect::<Arc<[_]>>();
+            self.chip_strip.rows = rows;
+            self.chip_strip.basis = basis;
+            self.chip_strip.measured = Some((lang, metrics));
+            return;
+        }
+        // Till the background measurement ends: the chips drawn of the copies still attached,
+        // in their new order, each its width; a removed copy's chip is gone.
+        let mut next = px(0.);
+        let mut kept = Vec::new();
+        let mut rows = Vec::new();
+        for (copy, chip) in basis.iter().zip(self.chip_strip.drawn_chips(&basis, None)) {
+            if let Some(chip) = chip {
+                let chip = chip.at(next);
+                next = chip.end + gap;
+                rows.push(chip);
+                kept.push(copy.clone());
+            }
+        }
+        self.chip_strip.rows = rows.into();
+        self.chip_strip.basis = kept.into();
+        if self.chip_strip.rows.is_empty() {
+            self.chip_strip.bar.clear();
+        }
         let source = basis.clone();
         let fonts = cx.text_system().clone();
         let prepare = cx.background_spawn(async move {
@@ -224,6 +325,8 @@ impl ConversationPanel {
                     && style.metrics == metrics
                 {
                     view.chip_strip.rows = rows;
+                    view.chip_strip.basis = basis;
+                    view.chip_strip.measured = Some((lang, metrics));
                     cx.notify();
                 }
             });
