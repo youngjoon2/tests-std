@@ -454,7 +454,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 실행 파일 | 없음 |
 | 계약 | 33d와 37(벤치 제어): [hbs_engine_client.md](../../interfaces/hbs_engine_client.md). 메시지는 [hbs_wire.md](../../interfaces/hbs_wire.md) 25절 |
 | 책임(설계 11장) | 모델 계층이 엔진에 닿는 유일한 길 |
-| `src` | 7 파일, 1573줄 |
+| `src` | 8 파일, 1808줄 |
 
 **의존.** 순수: [hbs_schema](pure.md#hbs_schema). IO: `hbs_rpc`, `hbs_wire`. 외부: `futures`. 쓰는 쪽: 모델의 [hbs_station](app.md#hbs_station), [hbs_runs](app.md#hbs_runs).
 
@@ -466,7 +466,8 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `requests.rs` | 요청: 악수(시뮬레이션, 벤치), 시작, 디버그 시작과 조작, 사람의 답, 멈춤, 심장박동, 내리기 | `handshake`, `handshake_bench`, `start`, `start_debug`, `debug_control`, `answer_person`, `stop`, `heartbeat`, `shutdown` |
 | `events.rs` | 엔진이 보낸 줄을 차례대로 사건으로. 통로 끝은 받은 줄을 다 준 뒤에 하나 | `next_event` |
 | `state.rs` | 클라이언트 상태: 진행 중 실행, 모니터, 디버그 토큰, 사람의 물음 | 내부 |
-| `types.rs` | 모델과 주고받는 값. 엔진이 쓴 메시지는 손대지 않는다. 사람의 글: `EngineEnd::detail_in`의 통로 끝과 `ClientError`의 통신 고장은 `hbs_rpc`의 `said`, `ProtocolFault`의 몸 고장은 `WireError::message_in` 뒤에 받은 줄이다(꾸러미 FU3-ENG, main `5c76336`. 이 크레이트가 따로 짓던 글과 `rpc_detail`은 없앴다) | `ClientEvent`, `ClientError`, `StartOutcome`, `EngineEnd`, `EngineEnd::detail_in`, `ProtocolFault` |
+| `types.rs` | 모델과 주고받는 값. 엔진이 쓴 메시지는 손대지 않는다. 사람의 글: `EngineEnd::detail_in`의 통로 끝과 `ClientError`의 통신 고장은 `hbs_rpc`의 `said`, `ProtocolFault`의 몸 고장은 `WireError::message_in` 뒤에 받은 줄이다(꾸러미 FU3-ENG, main `5c76336`. 이 크레이트가 따로 짓던 글과 `rpc_detail`은 없앴다). AI 조작의 글: `detail_with(lang, places)`가 같은 글을 짓되 엔진의 글(오류 답의 `message`·`detail`·`reason`, 받은 줄, 전송 오류의 발췌)과 전송 오류의 경로를 `Places`로 짓는다(꾸러미 FU3-FIX-E, 판정 J91). `detail_in`은 `Places::Written`이다 | `ClientEvent`, `ClientError`, `StartOutcome`, `EngineEnd`, `EngineEnd::detail_in`, `detail_with`, `ProtocolFault` |
+| `places.rs` | 엔진이 쓴 글 속 호스트 자리(판정 J91): 글이 적은 절대 경로를 찾아(그대로 쓴 꼴, `Debug`·JSON의 따옴표 글 꼴, 최종 이름, 공유) 부르는 쪽이 고른 이름으로 바꾼다. `Written`은 아무것도 바꾸지 않는다(사람의 화면) | `Places`, `Places::path`, `Places::engine`, `engine_words_with_paths` |
 | `bench.rs` | 벤치 제어 trait(관찰의 권위는 엔진이다. 잃은 답을 다시 보내지 않는다) | `BenchControl`, `manage_pack` |
 | `codec.rs` | 몸 코덱은 `hbs_wire`의 것이고, 여기서는 보고된 모르는 멤버만 본다 | 내부 |
 

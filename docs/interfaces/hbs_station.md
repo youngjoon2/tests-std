@@ -161,7 +161,17 @@ SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘,
   }
   ```
 
-  자리는 엔진의 파일(`Missing`, `SpawnFailed`의 `path`)과, 띄우기의 오류(`ClientError::Launch`, `ClientError::Transport`)가 싣는 경로(띄운 프로그램이나 띄우기 검증이 본 작업 폴더, `hbs_rpc::Error::said_with_paths`)다. 그 밖의 원인은 `ClientError::detail_in`의 글 그대로다. `show`가 경로 그대로이면 `message_in`, `reason_in`과 같다. `message_in`과 `reason_in`은 이 함수에 경로를 주어 짓는다. 자리의 이름은 부르는 쪽이 고른다(`hbs_view_run.md`의 `engine_place`). 시험: `src/lib.rs`의 `an_engines_words_name_its_locations_as_the_caller_names_them`(없는 엔진과 띄우기 검증이 거부한 엔진: 경로를 주면 같은 글, 자리를 주면 엔진의 경로가 글에 없음).
+  자리는 엔진의 파일(`Missing`, `SpawnFailed`의 `path`)과, 띄우기의 오류(`ClientError::Launch`, `ClientError::Transport`)가 싣는 경로(띄운 프로그램이나 띄우기 검증이 본 작업 폴더, `hbs_rpc::Error::said_with_paths`)다. `show`가 경로 그대로이면 `message_in`, `reason_in`과 같다. 자리의 이름은 부르는 쪽이 고른다(`hbs_view_run.md`의 `engine_place`). 시험: `src/lib.rs`의 `an_engines_words_name_its_locations_as_the_caller_names_them`(없는 엔진과 띄우기 검증이 거부한 엔진: 경로를 주면 같은 글, 자리를 주면 엔진의 경로가 글에 없음).
+- 엔진이 쓴 글의 자리(꾸러미 FU3-FIX-E, 판정 J91). 엔진이 쓴 글도 호스트가 지은 글이다(계약 59 7절의 「엔진이 쓴 글」). 그래서 위의 그 밖의 원인(시작에 엔진이 답한 오류, 프로토콜 고장)도 `ClientError::detail_with(lang, Places::Shown(show))`로 짓고, 엔진의 글이 지닌 자리를 `show`의 이름으로 싣는다(`hbs_engine_client.md`의 「엔진이 쓴 글의 자리」). 벤치 고장도 같다.
+
+  ```rust
+  pub use hbs_engine_client::Places;   // 다시 내보냄: 뷰가 엔진 클라이언트에 닿지 않고 쓴다
+  impl BenchFault {
+      pub fn description_with(&self, lang: Language, places: Places<'_>) -> String;   // Client(e)는 e.detail_with
+  }
+  ```
+
+  사람의 화면에 주는 글(`message_in`, `reason_in`, `description_in`)은 `Places::Written`으로 짓고 앞과 같은 바이트다: 앞 판처럼 `show`에 경로를 주어 짓지 않는다(엔진의 글을 다시 쓰지 않는다). 시험: `src/lib.rs`의 `an_engines_error_words_name_their_locations_as_the_caller_names_them`(PC 저장소와 벤치 파일을 말하는 오류 답: 벤치 고장과 시작 실패의 글에 자리, 화면의 글은 경로 그대로).
 
 ## FX-UI2 · 발급한 무인 실행 허가 (판정 96, FR-GAP-1)
 

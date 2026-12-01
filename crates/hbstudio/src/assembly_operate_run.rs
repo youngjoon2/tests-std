@@ -11,7 +11,7 @@ use hbs_assist::operate::{
 };
 use hbs_schema::language::StatusWord;
 use hbs_view_bench::{BenchRunAnswer, BenchRunConfirmation, BenchRunRequest, BenchRunSelection};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The id of the bench run confirmation in the shell's dialog layer (55.5).
@@ -729,15 +729,16 @@ impl Assembly {
             };
             self.finish_facts(card, &operation, approval, facts, cx);
         } else if run.phase == hbs_runs::Phase::Ended {
-            // The engine refused the start, or its answer is unknown: the run panel's words, an
-            // input they name by its place in the open project (7).
-            let root = self.project_root(cx);
+            // The engine refused the start, or its answer is unknown: the run panel's words, each
+            // host location they hold (the input a refusal names, those of the engine's own
+            // words) by its place (7, judgment J91).
+            let places = self.host_places(cx);
             let reason = match &run.outcome {
                 Some(outcome) => super::spoken(|lang| {
                     outcome.message_with_paths(lang, &|path| {
-                        super::paths::place_in(
+                        places.place(
                             lang,
-                            root.as_deref(),
+                            Some(&run.request.out),
                             path,
                             super::paths::role::RUN_INPUT,
                         )
@@ -774,7 +775,7 @@ impl Assembly {
                 } else {
                     // The person pressed [무장] and the bench is not armed: why, not a cancel.
                     let reason = match bench.error.as_deref() {
-                        Some(fault) => super::spoken(|lang| fault.description_in(lang)),
+                        Some(fault) => bench_fault(fault, &self.host_places(cx)),
                         None => super::spoken(|lang| bench.status_in(lang.labels())),
                     };
                     self.could_not(card, reason, cx);
@@ -819,7 +820,7 @@ impl Assembly {
                         None => self.could_not(card, unwritable("bench.name"), cx),
                     }
                 } else if let Some(fault) = bench.error.as_deref() {
-                    let reason = super::spoken(|lang| fault.description_in(lang));
+                    let reason = bench_fault(fault, &self.host_places(cx));
                     self.could_not(card, reason, cx);
                 } else if reviewed {
                     self.could_not(
@@ -846,10 +847,10 @@ impl Assembly {
                             .is_none_or(|before| !Arc::ptr_eq(before, now))
                     });
                 if let Some(fault) = bench.error.as_deref() {
-                    let reason = super::spoken(|lang| fault.description_in(lang));
+                    let reason = bench_fault(fault, &self.host_places(cx));
                     self.could_not(card, reason, cx);
                 } else if let Some(report) = answered {
-                    match preflight_problems(report) {
+                    match preflight_problems(report, &self.host_places(cx)) {
                         Ok(problems) => self.finish_facts(
                             card,
                             &operation,
@@ -870,7 +871,7 @@ impl Assembly {
                     let state = super::spoken(|lang| bench.status_in(lang.labels()));
                     self.finish_facts(card, &operation, approval, Facts::BenchClose { state }, cx);
                 } else if let Some(fault) = bench.error.as_deref() {
-                    let reason = super::spoken(|lang| fault.description_in(lang));
+                    let reason = bench_fault(fault, &self.host_places(cx));
                     self.could_not(card, reason, cx);
                 } else if !self.window_open(cx) {
                     self.could_not(card, phrase("Bench not closed", "벤치를 닫지 않음"), cx);
@@ -901,7 +902,7 @@ impl Assembly {
                     (Some(_), None) => self.could_not(card, unwritable("driver, transport"), cx),
                     (None, _) => {
                         let reason = match (bench.error.as_deref(), &snapshot.engine) {
-                            (Some(fault), _) => super::spoken(|lang| fault.description_in(lang)),
+                            (Some(fault), _) => bench_fault(fault, &self.host_places(cx)),
                             // The locations it names by their places (the engine's file and
                             // its folder are in the install, 7).
                             (None, Err(error)) => {
@@ -1155,14 +1156,47 @@ impl Assembly {
     }
 }
 
+/// The station's bench fault as an operation's reason: the person's words of it with each host
+/// location the engine's words of it hold by its place (7, judgment J91), any other by
+/// `벤치 입력`.
+fn bench_fault(fault: &hbs_station::BenchFault, places: &super::paths::HostPlaces) -> Words {
+    super::spoken(|lang| {
+        let show = |path: &Path| places.place(lang, None, path, super::paths::role::BENCH_INPUT);
+        fault.description_with(lang, hbs_station::Places::Shown(&show))
+    })
+}
+
+/// The engine's observation `report` with the engine's own words its rows show (each channel's
+/// detail: a spelling the rows word, or the engine's text of a spelling this version does not
+/// know) naming their host locations as `places` names them (judgment J91). The other values
+/// stay: the rows show no other text of the engine's.
+fn placed_observation(
+    report: &hbs_station::BenchObservation,
+    places: hbs_station::Places<'_>,
+) -> hbs_station::BenchObservation {
+    let mut placed = report.clone();
+    for channel in &mut placed.channels {
+        if let Some(words) = &mut channel.detail {
+            *words = places.engine(words).into_owned();
+        }
+    }
+    placed
+}
+
 /// `bench_preflight`'s problems (3.4, package AIC-F fix round 1, G5): the rows the bench panel
 /// shows of the preflight's observation whose icon is a warning or an error, each by its kind,
-/// the name it points at and its detail in both languages.
+/// the name it points at and its detail in both languages. The engine's words in them name
+/// each host location by its place (7, judgment J91), any other by `벤치 입력`.
 fn preflight_problems(
     report: &hbs_station::BenchObservation,
+    places: &super::paths::HostPlaces,
 ) -> Result<Vec<hbs_assist::operate::PreflightProblem>, Words> {
-    let [en, ko] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-        .map(|lang| hbs_view_bench::observed_rows(lang, report));
+    let [en, ko] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+        let model = crate::text::model_language(lang);
+        let show = |path: &Path| places.place(model, None, path, super::paths::role::BENCH_INPUT);
+        let placed = placed_observation(report, hbs_station::Places::Shown(&show));
+        hbs_view_bench::observed_rows(lang, &placed)
+    });
     let mut problems = Vec::new();
     for (en, ko) in en.into_iter().zip(ko) {
         if !matches!(
@@ -1215,4 +1249,61 @@ fn scope_of(test: Option<&str>, tag: Option<&str>) -> Result<hbs_runs::RunScope,
 fn run_error(error: &hbs_view_run::RunPanelError) -> Words {
     let hbs_view_run::RunPanelError::Unavailable(why) = error;
     localized(why)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Judgment J91 (the same shape as review FU3 lens A re-review R-F2): `bench_preflight`'s
+    /// problems name the host locations of the engine's own words in them (a channel's detail of
+    /// a spelling this version does not know) by their places, in both languages, and the bench
+    /// panel's rows of the same report keep them as written. Catches the engine's text given to an
+    /// AI operation with an absolute path, and the person's rows changed.
+    #[test]
+    fn a_preflights_problems_name_the_host_locations_of_the_engines_words_by_their_places() {
+        let detail = "EXAMPLE_unknown C:/EXAMPLE/vendor/driver.dll";
+        let report = hbs_station::BenchObservation {
+            session: 1,
+            revision: Some(1),
+            idle_time: None,
+            closed: false,
+            state: hbs_station::Known::Known(hbs_station::BenchPhase::Disarmed),
+            fingerprint: None,
+            devices: Vec::new(),
+            channels: vec![hbs_station::BenchChannel {
+                device: "EXAMPLE".into(),
+                endpoint: "out".into(),
+                channel: "1".into(),
+                role: None,
+                outcome: None,
+                detail: Some(detail.into()),
+            }],
+            permit: None,
+            evidence: Vec::new(),
+            detail: None,
+        };
+        let places = super::super::paths::HostPlaces {
+            root: Some(PathBuf::from("C:/EXAMPLE/project")),
+            store: None,
+            engine: None,
+        };
+        let problems = preflight_problems(&report, &places).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let text = &problems[0].text;
+        assert!(
+            text.en.contains("EXAMPLE_unknown Bench input"),
+            "{}",
+            text.en
+        );
+        assert!(text.ko.contains("EXAMPLE_unknown 벤치 입력"), "{}", text.ko);
+        for words in [&text.en, &text.ko] {
+            assert!(!words.contains("vendor"), "{words}");
+        }
+        let rows = hbs_view_bench::observed_rows(hbs_ui::UiLanguage::English, &report);
+        assert!(
+            rows.iter().any(|row| row.detail.contains(detail)),
+            "{rows:?}"
+        );
+    }
 }

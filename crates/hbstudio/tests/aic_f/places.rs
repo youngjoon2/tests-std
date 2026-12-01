@@ -160,6 +160,103 @@ async fn the_files_an_operation_names_are_named_by_their_arguments(cx: &mut Test
     o.finish();
 }
 
+/// The app over the folder `sub` of a project above it (as [`below`]), its engine the replay peer
+/// of the hand script `engine`, and this PC's pack trust record `trust` when one is given.
+async fn below_engine(
+    cx: &mut TestAppContext,
+    name: &str,
+    engine: &str,
+    trust: Option<&[u8]>,
+) -> Operated {
+    operated_below(
+        cx,
+        Setup {
+            name,
+            settings: b"language = 'ko'\n",
+            script: Some(engine),
+            extra: &[],
+            trust,
+            open: true,
+            packs: true,
+        },
+        Above {
+            project_file: PROJECT_FILE,
+            files: &[],
+        },
+    )
+    .await
+}
+
+/// The run's state words in `get_state` and `get_run` (cards `card` and `card + 1`) once the run
+/// ended: both hold `words` in each language, by their places.
+async fn run_end_words(o: &mut Operated, card: u64, words: &[String; 2]) {
+    let id = |card: u64| (card + 10).to_string();
+    for (line, card) in [("c-state-n", card), ("c-get-run", card + 1)] {
+        o.send(&hand_raw(line, &[("N", &id(card))]));
+        let shown = facts(&settled(o, card, true).await.unwrap());
+        placed(o, &[shown.clone(), shown], &[&words[0], &words[1]]);
+    }
+}
+
+/// Review FU3 lens A re-review R-F2 and judgment J91: the engine's words of a start it refused at
+/// its load (its detail and its two languages' words) name the host locations they hold by their
+/// places in an AI operation's words: the record folder the start sent (beside the project file
+/// above the open folder) as `Run record`, the test file it sent by its final name as its path
+/// from the open folder; the system's text stays. This PC's trust record cannot be read here: the
+/// app's registry keeps that problem and the start still goes to the engine (its refusal is the
+/// answer). The same words are the run's state in `get_state` and `get_run`. Catches the
+/// engine's words given with the record folder's absolute path or the file's final name, the
+/// system's text lost, and an app that stops the start itself (no engine words at all).
+#[gpui::test]
+async fn an_engines_load_refusal_names_its_host_locations_by_their_places(cx: &mut TestAppContext) {
+    if supervised("aic_f::places::an_engines_load_refusal_names_its_host_locations_by_their_places")
+    {
+        return;
+    }
+    let engine = super::script("refused-load.script");
+    let trust: &[u8] = b"EXAMPLE not a trust record\n";
+    let mut o = below_engine(cx, "aic-f-places-load", &engine, Some(trust)).await;
+    let refused = reason(&call(&mut o, 1, "c-start-welcome").await);
+    let expected = [
+        "Engine detail · Run record: EXAMPLE system text · Engine text · hbs: Run record: could not create: EXAMPLE system text · welcome.hbt".to_owned(),
+        "엔진 세부 원문 · 실행 기록: EXAMPLE system text · 엔진 원문 · hbs: 실행 기록: 만들지 못했다: EXAMPLE system text · welcome.hbt".to_owned(),
+    ];
+    assert_eq!(refused, expected);
+    placed(&o, &refused, &["welcome.hbt", "welcome.hbt"]);
+    run_end_words(&mut o, 2, &expected).await;
+    o.finish();
+}
+
+/// Review FU3 lens A re-review R-F1 and judgment J91: a start the engine refused for a digest
+/// mismatch of the test file names that file in neither language by the final name the start
+/// sent (`\\?\…`): by its path from the open folder, in the refusal's data and in the engine's
+/// Korean words both; the digests stay. The same words are the run's state in `get_state` and
+/// `get_run`. Catches the engine's Korean message given as written (the final name, the user's
+/// folders), which the hand message `EXAMPLE` of the earlier test did not hold.
+#[gpui::test]
+async fn an_engines_digest_refusal_names_the_file_by_its_project_path(cx: &mut TestAppContext) {
+    if supervised("aic_f::places::an_engines_digest_refusal_names_the_file_by_its_project_path") {
+        return;
+    }
+    let engine = super::script("refused-digest.script");
+    let mut o = below_engine(cx, "aic-f-places-digest", &engine, None).await;
+    let refused = reason(&call(&mut o, 1, "c-start-welcome").await);
+    let (expected, actual) = (
+        "a".repeat(64),
+        "5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc",
+    );
+    let words = [
+        format!("Input digest mismatch · welcome.hbt · {expected} / {actual}"),
+        format!(
+            "입력 해시 불일치 · welcome.hbt · {expected} / {actual} · 엔진 원문 · hbs: welcome.hbt: 다이제스트가 다르다: 기대 {expected}, 읽은 바이트 {actual}"
+        ),
+    ];
+    assert_eq!(refused, words);
+    placed(&o, &refused, &["welcome.hbt", "welcome.hbt"]);
+    run_end_words(&mut o, 2, &words).await;
+    o.finish();
+}
+
 /// Judgment C4 (contract 59, 4.4; fix round 2, J89 N1): a run an AI operation starts saves
 /// nothing for the person. `start_simulation` of a test file whose imported file is open with
 /// unsaved edits is unavailable with `저장 안 된 편집 lib.hbt` (the file by its project path); the

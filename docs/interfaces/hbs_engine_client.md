@@ -205,3 +205,32 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 - **전송의 끝과 고장의 글(FU3-ENG F4).** `EngineEnd::Transport`의 `detail_in`과 `ClientError`의 `Launch`·`Transport`는 `hbs_rpc`가 짓는 글을 쓴다(`EndReason::said(lang.labels())`, `Error::said()`, `hbs_rpc.md`의 「사람이 읽는 글」). 앞에는 이 크레이트가 같은 글(`rpc_detail`과 끝 사유의 두 언어 글)을 따로 지었고, `hbs_link`와 `hbs_cli`의 콘솔이 같은 사실을 다른 낱말로 지었다. 글은 앞과 같다: `Standard output closed` / `표준 출력이 닫힘` 들, `<작업> · <세부>[ · <경로>][ · <발췌>]`(UTF-8이 아닌 발췌는 바이트마다 ` <16진>`). 예기치 않게 버린 제어 사건의 오류 세부(`events.rs`)도 그 셈의 `Debug` 꼴이 아니라 `DropCount::said`의 영어 글이다. 시험: `hbs_rpc`의 `said::tests`, 이 크레이트의 `tests/protocol/messages.rs`.
 - **시험의 심장박동(FU3-ENG F3).** `tests/real`의 실제 엔진 시험은 앱의 주기(`HEARTBEAT_INTERVAL_MS`)마다 심장박동을 제때 보낸다(`Lease`): 진행과 디버그 보고가 이어져도, 시작과 디버그 조작의 답을 기다리는 동안에도. 앞에는 사건 없는 0.5 s가 지나야 보내, 사건이 이어지면 3 s 임대가 끝날 수 있었다.
   - 뒤에 바뀜(꾸러미 FU3-FIX-C, 독립 리뷰 C-F6): 디버그 시작의 답(`Started`)도 임대를 지키며 기다린다. 디버그 사이클 시험 셋의 도우미 `begin_cycle_debug`가 그 답을 `Lease::answered`로 기다리고, 그 임대를 시험에 넘긴다. 앞에는 그 답을 심장박동 없이 기다렸고, 시험은 그 뒤에 새 임대를 열어 첫 심장박동을 0.5 s 뒤에 보냈다. 그 사이가 부하로 3 s를 넘으면 `heartbeat_expired`로 끊길 수 있었다.
+
+## 꾸러미 FU3-FIX-E: 엔진이 쓴 글의 자리 (판정 J91)
+
+- **판정.** `hbs.exe`는 제품이다. 그래서 엔진이 쓴 글(시작 거부의 `message`·`words`·`detail`, 오류 답의 `message`·`detail`·`reason`, 엔진이 보낸 줄, 전송 고장이 옮긴 바이트)도 호스트가 지은 글이고, AI 조작의 글에 실릴 때 계약 59 7절의 「글의 자리」를 따른다(「엔진이 쓴 글」). 사람의 화면은 쓴 그대로다. 전송 필드와 바이트는 그대로다.
+- **표면.**
+
+```rust
+#[derive(Clone, Copy)]
+pub enum Places<'a> { Written, Shown(&'a dyn Fn(&Path) -> String) }
+impl Places<'_> {
+    pub fn path(&self, path: &Path) -> String;               // 값으로 지닌 자리
+    pub fn engine<'t>(&self, words: &'t str) -> Cow<'t, str>; // 엔진의 글: Written이면 그대로
+}
+pub fn engine_words_with_paths(words: &str, show: &dyn Fn(&Path) -> String) -> String;
+impl EngineEnd   { pub fn detail_with(&self, lang: Language, places: Places<'_>) -> String; }
+impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>) -> String; }
+```
+
+- **글 속의 자리.** 전송은 엔진의 글을 글로만 싣고 그 자리를 값으로 싣지 않는다. 그래서 `engine_words_with_paths`가 그 글에서 아래 꼴의 절대 호스트 경로를 찾아 `show`의 이름으로 바꾼다. 모든 꼴을 찾지는 않는다(아래 「찾지 않는 꼴」).
+  - 찾는 꼴: 그대로 쓴 것(`C:\…`, `C:/…`, `\\?\C:\…`, `\\?\UNC\…`, `\\.\…`, `\\server\share\…`)과 따옴표 글이 쓴 것(값의 `Debug` 꼴과 JSON 줄: `C:\\…`, `\\\\?\\C:\\…`처럼 역슬래시가 겹치고 `\u{…}`·`\uXXXX` 문자 부호가 이름의 글자다).
+  - 시작: 드라이브 경로는 앞 글자가 ASCII 글자나 숫자가 아닐 때, 역슬래시 둘로 여는 경로는 앞 글자가 이름의 글자(글자, 숫자, `.`, `_`, `-`, `/`, `\`)가 아닐 때다. 상대 경로, 시각(`12:30`), 웹 주소, 따옴표 글의 다른 이스케이프는 경로가 아니다.
+  - 끝: Windows 이름이 지닐 수 없는 글자(`"`, `<`, `>`, `|`, `*`, `?`, `:`, 제어 글자), 같은 꼴의 다른 경로의 시작, 경로가 열지 않은 닫는 괄호, 글의 끝 앞이다. 따옴표 글에서는 역슬래시 쌍이나 문자 부호가 아닌 이스케이프(`\"`, `\n`) 앞에서도 끝난다. 끝의 공백·마침표·쉼표·쌍반점은 글의 것이다(Windows 이름은 공백과 마침표로 끝나지 않는다).
+  - 끝을 가를 수 없으면(이름 뒤에 쌍점 없이 낱말이 이어짐) 그 낱말까지 자리 하나로 이름 짓는다: 찾은 경로의 조각은 글에 남지 않는다. 그 대신 그 낱말이 자리 이름에 묻힌다. 프로젝트 밖의 경로면 그 뒤의 실패 낱말이 역할 이름에 묻혀 남지 않는다(예: `hbs: <밖의 경로> · profile chain exceeds 8 layers`는 `hbs: 실행 입력`). 고치지 않은 한계다(판정 J94의 E-F2, 계약 59 7절의 「묻히는 낱말」).
+  - 찾지 않는 꼴(판정 J94의 E-F1). 이 꼴은 경로의 전부나 꼬리가 남는다. 앞 글자가 ASCII 글자나 숫자인 드라이브 경로(`x86C:\…`). ASCII 글자나 숫자로 시작하지 않는 서버 이름의 공유. 드라이브 없는 경로(뿌리 상대 `\…`, NT 이름 `\??\…`, 앞이 잘린 꼬리). `Debug` 꼴 이름 안의 짝 없는 대리 부호(`\u{d800}`, 글자로 풀리지 않아 그 앞에서 끝난다). 열지 않은 닫는 괄호가 든 폴더 이름(그 괄호 앞에서 끝난다). 그대로 쓴 글의 겹친 구분자(드라이브 바로 뒤의 `\\`는 따옴표 글의 꼴로 읽혀, 그 뒤의 홑 역슬래시 앞에서 끝난다).
+  - 지금 엔진이 그 꼴을 짓지 않는 근거(코드로 확인, `hbs_cli`의 `engine_control.rs`의 `refusal`·`refusal_words`, `text.rs`·`load_text.rs`의 글, `hbs_machine_store`의 `StoreError`). 엔진과 그 의존은 경로를 `Path::display()`나 값의 `Debug` 꼴로 쓰고, 그 앞은 글의 시작, 공백, `(`, `"`, `: `다. 엔진의 경로는 앱이 보낸 JSON 글(늘 유니코드), `std::path::absolute`(드라이브를 붙이고 겹친 구분자를 모은다), 핸들의 최종 이름(`\\?\C:\…`)에서 오고 NT 이름을 짓지 않는다. 짝 없는 대리 부호는 디스크의 유니코드가 아닌 이름(팩 폴더, 프로젝트 위의 폴더)에서만, 열지 않은 닫는 괄호와 글자·숫자가 아닌 첫 글자의 서버 이름은 사용자가 지은 폴더와 공유의 이름에서만 온다.
+  - 따옴표 글 안에 넣는 이름은 그 글의 철자로 쓴다(역슬래시와 따옴표를 이스케이프).
+- **값으로 지닌 자리.** `ClientError::Launch`·`Transport`와 `EngineEnd::Transport(Fault)`의 경로는 `hbs_rpc::Error::said_with_paths`로 값으로 짓고, 그 오류가 옮긴 엔진의 바이트만 글 속에서 찾는다. 오류 답(`Remote`)은 `message`(종류의 철자가 아니면), `detail`, `reason`의 그 언어 글이 엔진의 글이다. 프로토콜 고장은 받은 줄이다.
+- **사람의 화면.** `detail_in(lang)`은 `detail_with(lang, Places::Written)`이고 앞과 같은 글이다. `Places::Written`은 아무것도 바꾸지 않는다.
+- **시험.** `tests/protocol/places.rs`(단위): `each_form_of_a_host_path_in_the_engines_words_is_named_whole`(진단 줄, `Debug` 꼴, 최종 이름, JSON 줄, 공유, 괄호 안, 여럿, 문자 부호), `words_without_a_host_path_stay_as_they_are`, `a_path_followed_by_words_is_named_with_them`, `a_place_in_a_quoted_path_is_spelled_as_the_string_spells_it`, `written_words_are_the_engines_own`. `tests/protocol/messages.rs`의 `the_host_locations_in_an_end_or_an_error_are_named_by_their_places`(오류 답, 프로토콜 고장의 줄, 전송 고장의 경로와 바이트: 자리로 짓고 화면은 그대로).

@@ -4212,9 +4212,10 @@ Codex는 평소 설정과 따로 hbstudio 전용 홈 폴더 `codex-home`을 씁�
 |---|---|
 | 열린 프로젝트(앱이 연 폴더) 아래 | 그 뿌리에서의 상대 경로. 예: `tests/boot.hbt` |
 | 에이전트가 인자로 준 파일 | 준 글 그대로. 연결 이름으로 연 파일도 그 대상의 이름은 싣지 않습니다 |
-| 그 밖의 자리 | 역할 이름: 「실행 기록」 Run record, 「임시 파일」 Temporary file, 「실행 입력」 Run input, 「프로젝트 파일」 Project file, 「프로필 입력」 Profile input, 「DUT 프로필」 DUT profile, 「벤치 입력」 Bench input, 「엔진 프로그램」 Engine program, 「엔진 폴더」 Engine folder |
+| 그 밖의 자리 | 역할 이름: 「실행 기록」 Run record, 「임시 파일」 Temporary file, 「실행 입력」 Run input, 「프로젝트 파일」 Project file, 「프로필 입력」 Profile input, 「DUT 프로필」 DUT profile, 「벤치 입력」 Bench input, 「엔진 프로그램」 Engine program, 「엔진 폴더」 Engine folder, 「PC 저장소」 PC store |
 
 - **열린 프로젝트는 앱이 연 폴더입니다.** 연 폴더보다 위에서 찾은 `hbstudio.toml`과 그 곁의 실행 기록(`.hbstudio\runs`)은 프로젝트 밖이라 역할 이름(「프로젝트 파일」, 「실행 기록」)으로 갑니다.
+- **엔진이 쓴 글.** 엔진이 시작을 거부하거나 오류로 답한 글이 에이전트에게 갈 때도 그 안의 경로를 위 표대로 말합니다. 그 실행의 기록 폴더는 「실행 기록」, 이 PC의 저장소(팩 신뢰 기록, 통전 기록부, 허가)는 「PC 저장소」, 설치된 엔진은 「엔진 프로그램」·「엔진 폴더」, 그 밖은 「실행 입력」(벤치 요청이면 「벤치 입력」)입니다. 다이제스트가 다르다는 거부도 그 파일을 프로젝트 경로로 말합니다. 실행 패널, 알림, 벤치 패널에는 엔진의 글이 쓴 그대로(경로로) 보입니다. 경로의 끝을 가를 수 없으면 뒤의 낱말까지 역할 이름 하나로 갑니다. 그래서 프로젝트 밖의 경로 뒤에 붙은 실패의 낱말이 빠질 수 있습니다. 그때는 실행 패널의 글을 보세요.
 - **그대로 가는 것.** 운영체제의 글(시스템이 준 원인)은 그대로입니다. 프로젝트에서 읽은 내용(테스트 제목, 원문 줄, 사람이 적은 값)도 경로처럼 생겼어도 원문 그대로 갑니다. 가림은 앱이 지은 글에만 씁니다.
 - **팩 자리의 문제.** 「팩 목록」은 읽지 못한 팩 자리를 화면처럼 경로로 싣지 않고, 자리의 역할(제품, 사용자, 프로젝트)과 시스템의 원인으로 싣습니다.
 - **경로를 받지 않을 때.** 경로 인자는 그 파일을 연 핸들이 가리키는 마지막 위치로 판정합니다. 위 폴더에 재분석 지점 속성이 있다는 것(클라우드 동기화 폴더의 자리 표시자, 볼륨 마운트 지점)만으로는 거부하지 않습니다. 마지막 위치가 프로젝트 밖이면 「프로젝트 밖의 경로 {경로}」입니다. 그 밖에 거부하면 「경로를 확인하지 못함 {경로}: {까닭}」이고, 까닭은 두 언어입니다.
@@ -6828,7 +6829,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「최근 폴더가 아님 {경로}」 | Not a recent folder {path} |
 | 「경로를 확인하지 못함 {경로}: {까닭}」, 「절대 경로가 아님」 | Could not check the path {path}: {reason}, Not an absolute path |
 | 「확인하는 동안 이름이 바뀜」, 「경로에 상위 폴더가 없음」, 「경로에 파일 이름이 없음」, 「경로의 한 부분이 폴더가 아님」(경로를 확인하지 못한 까닭) | The name changed while it was checked, The path has no parent folder, The path has no file name, A part of the path is not a folder |
-| 「실행 기록」, 「임시 파일」, 「실행 입력」, 「프로젝트 파일」, 「프로필 입력」, 「DUT 프로필」, 「벤치 입력」, 「엔진 프로그램」, 「엔진 폴더」(에이전트에게 가는 글의 자리) | Run record, Temporary file, Run input, Project file, Profile input, DUT profile, Bench input, Engine program, Engine folder |
+| 「실행 기록」, 「임시 파일」, 「실행 입력」, 「프로젝트 파일」, 「프로필 입력」, 「DUT 프로필」, 「벤치 입력」, 「엔진 프로그램」, 「엔진 폴더」, 「PC 저장소」(에이전트에게 가는 글의 자리) | Run record, Temporary file, Run input, Project file, Profile input, DUT profile, Bench input, Engine program, Engine folder, PC store |
 | 「프로젝트에 없는 파일 {경로}」 | No such file in the project {path} |
 | 「저장 안 된 편집 {경로}」 | Unsaved edits {path} |
 | 「대상 · 벤치 실행」, 「대상 · 시뮬레이션 실행」(이유) | Target · Bench run, Target · Simulation run |

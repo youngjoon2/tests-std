@@ -642,6 +642,29 @@ impl Assembly {
         super::folder_root(&self.models.project.read(cx).state()).cloned()
     }
 
+    /// The places an AI operation's words name a host location of the engine's own words by
+    /// (judgment J91): the open project, this PC's store, the installed engine.
+    fn host_places(&self, cx: &App) -> paths::HostPlaces {
+        paths::HostPlaces {
+            root: self.project_root(cx).map(|root| root.to_path_buf()),
+            store: self
+                .models
+                .machine_root
+                .as_ref()
+                .and_then(|root| root.as_ref().ok())
+                .map(|root| root.as_path().to_path_buf()),
+            engine: self
+                .models
+                .station
+                .read(cx)
+                .snapshot()
+                .engine
+                .as_ref()
+                .ok()
+                .map(|place| place.path().to_path_buf()),
+        }
+    }
+
     /// The command's availability `id` in a context of no tab and no panel: an operation names
     /// what it acts on by its arguments (3).
     pub(super) fn command_availability(&self, id: &str, cx: &App) -> Availability {

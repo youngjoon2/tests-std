@@ -339,17 +339,28 @@ impl RunOutcome {
         self.exit.map(|exit| exit as u8)
     }
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
-        self.message_with_paths(lang, &|path| path.display().to_string())
+        self.message_with(lang, hbs_engine_client::Places::Written)
     }
 
-    /// [`RunOutcome::message_in`] with the input a refusal names (the path the engine gave back,
-    /// the one the start sent) as `show` names it: an AI operation's words name a place in the
-    /// open project by its path from the project's root and any other by its role (contract 59,
-    /// 7). The engine's own words stay as the engine wrote them.
+    /// [`RunOutcome::message_in`] with each host location it holds as `show` names it: an AI
+    /// operation's words name a place in the open project by its path from the project's root
+    /// and any other by its role (contract 59, 7). That is the input a refusal names (the path
+    /// the engine gave back, the one the start sent) and every location in the engine's own
+    /// words: its refusal's detail and words, its error replies, the lines it sent. `hbs.exe` is
+    /// the product, so those are the host's words (judgment J91); the system's text in them stays.
     pub fn message_with_paths(
         &self,
         lang: hbs_schema::language::Language,
         show: &dyn Fn(&Path) -> String,
+    ) -> String {
+        self.message_with(lang, hbs_engine_client::Places::Shown(show))
+    }
+
+    /// The end's words in `lang` with their host locations as `places` names them.
+    fn message_with(
+        &self,
+        lang: hbs_schema::language::Language,
+        places: hbs_engine_client::Places<'_>,
     ) -> String {
         use hbs_schema::language::StatusWord as W;
         match &self.cause {
@@ -384,15 +395,16 @@ impl RunOutcome {
                         "{} · {} · {expected} / {actual}",
                         lang.label("Input digest mismatch", "입력 해시 불일치"),
                         path.as_deref()
-                            .map_or_else(String::new, |p| show(Path::new(p)))
+                            .map_or_else(String::new, |p| places.path(Path::new(p)))
                     ),
                     Busy { run } => format!(
                         "{} · {run}",
                         lang.label("Run in progress", "실행 중인 테스트가 있음")
                     ),
                     Usage { detail } | Load { detail, .. } => format!(
-                        "{} · {detail}",
-                        lang.label("Engine detail", "엔진 세부 원문")
+                        "{} · {}",
+                        lang.label("Engine detail", "엔진 세부 원문"),
+                        places.engine(detail)
                     ),
                     Unrecognized { kind, .. } => {
                         format!("{} {kind}", W::ValueUnknownToThisVersion.text(lang))
@@ -412,8 +424,9 @@ impl RunOutcome {
                 };
                 match engine {
                     Some(text) => format!(
-                        "{why} · {} · {text}",
-                        lang.label("Engine text", "엔진 원문")
+                        "{why} · {} · {}",
+                        lang.label("Engine text", "엔진 원문"),
+                        places.engine(text)
                     ),
                     None => why,
                 }
@@ -421,17 +434,17 @@ impl RunOutcome {
             EndCause::EngineEnded(reason) => format!(
                 "{} · {}",
                 lang.label("Engine ended", "엔진 종료"),
-                reason.detail_in(lang)
+                reason.detail_with(lang, places)
             ),
             EndCause::ClientError(error) => format!(
                 "{} · {}",
                 lang.label("Control error", "제어 오류"),
-                error.detail_in(lang)
+                error.detail_with(lang, places)
             ),
             EndCause::OutcomeUnknown(reason) => format!(
                 "{} · {}",
                 W::OutcomeUnknown.text(lang),
-                reason.detail_in(lang)
+                reason.detail_with(lang, places)
             ),
         }
     }
@@ -455,14 +468,21 @@ impl RunView {
     /// outcome). The one mapping every screen that names a run's state uses (the run panel, its
     /// debug toolbar, the monitor's head; FX-SIMMON fix F3).
     pub fn state_words(&self, lang: hbs_schema::language::Language) -> String {
-        self.state_words_with_paths(lang, &|path| path.display().to_string())
+        self.state_words_with(lang, hbs_engine_client::Places::Written)
     }
-    /// [`RunView::state_words`] with the input an end names as `show` names it
+    /// [`RunView::state_words`] with each host location an end holds as `show` names it
     /// ([`RunOutcome::message_with_paths`]): the words an AI operation gives of the run.
     pub fn state_words_with_paths(
         &self,
         lang: hbs_schema::language::Language,
         show: &dyn Fn(&Path) -> String,
+    ) -> String {
+        self.state_words_with(lang, hbs_engine_client::Places::Shown(show))
+    }
+    fn state_words_with(
+        &self,
+        lang: hbs_schema::language::Language,
+        places: hbs_engine_client::Places<'_>,
     ) -> String {
         use hbs_schema::language::StatusWord as W;
         match self.phase {
@@ -477,7 +497,7 @@ impl RunView {
                         W::OutcomeUnknown.text(lang)
                     )
                 },
-                |outcome| outcome.message_with_paths(lang, show),
+                |outcome| outcome.message_with(lang, places),
             ),
         }
     }

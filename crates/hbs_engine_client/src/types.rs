@@ -1,6 +1,6 @@
 //! Values crossing the model/client boundary. Engine-authored messages remain untouched.
 
-use crate::{Finished, NotStarted, Progress, Started};
+use crate::{Finished, NotStarted, Places, Progress, Started};
 use hbs_wire::{WireError, control::ErrorObject};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,7 +71,8 @@ pub enum ClientEvent {
 }
 
 impl ProtocolFault {
-    fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
+    /// The fault in `lang`, the line received with its host locations as `places` names them.
+    fn detail_with(&self, lang: hbs_schema::language::Language, places: Places<'_>) -> String {
         match self {
             Self::Version { expected, received } => {
                 hbs_schema::human_format!(
@@ -82,19 +83,23 @@ impl ProtocolFault {
             }
             // The codec's fault in its own words (`WireError::message_in`, package FU-LANG): one
             // place builds the words of a wire fault (package FU3-ENG E5).
-            Self::Body { error, raw } => format!("{} · {raw}", error.message_in(lang)),
+            Self::Body { error, raw } => {
+                format!("{} · {}", error.message_in(lang), places.engine(raw))
+            }
             Self::UnknownMembers { fields, raw } => {
                 hbs_schema::human_format!(
                     lang,
-                    "Value unknown to this version {} · {raw}",
-                    "이 버전이 모르는 값 {} · {raw}",
-                    fields.join(", ")
+                    "Value unknown to this version {} · {}",
+                    "이 버전이 모르는 값 {} · {}",
+                    fields.join(", "),
+                    places.engine(raw)
                 )
             }
             Self::Unexpected { raw } => hbs_schema::human_format!(
                 lang,
-                "Unexpected response · {raw}",
-                "예상하지 않은 답 · {raw}"
+                "Unexpected response · {}",
+                "예상하지 않은 답 · {}",
+                places.engine(raw)
             ),
         }
     }
@@ -105,12 +110,30 @@ impl EngineEnd {
     /// in `hbs_rpc`'s own words of it (`EndReason::said`, package FU3-ENG F4), the one place
     /// they are made.
     pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.detail_with(lang, Places::Written)
+    }
+
+    /// [`EngineEnd::detail_in`] with each host location it holds as `places` names it: the
+    /// engine's words and the lines it sent are the host's words (judgment J91), so an AI
+    /// operation's words name those locations by their places (contract 59, 7).
+    pub fn detail_with(&self, lang: hbs_schema::language::Language, places: Places<'_>) -> String {
         match self {
             Self::Unknown => hbs_schema::language::StatusWord::Unknown.text(lang).into(),
-            Self::Remote(error) => remote_detail(lang, error),
-            Self::Protocol(fault) => fault.detail_in(lang),
+            Self::Remote(error) => remote_detail(lang, error, places),
+            Self::Protocol(fault) => fault.detail_with(lang, places),
+            Self::Transport(hbs_rpc::EndReason::Fault(error)) => rpc_error(error, places),
             Self::Transport(reason) => reason.said(lang.labels()),
         }
+    }
+}
+
+/// The transport's words of its error (`hbs_rpc::Error::said`): the location it holds as a value
+/// (the program a launch started, the folder it started it in) and those in the bytes it
+/// quotes (a line the engine wrote) as `places` names them.
+fn rpc_error(error: &hbs_rpc::Error, places: Places<'_>) -> String {
+    match places {
+        Places::Written => error.said(),
+        Places::Shown(show) => places.engine(&error.said_with_paths(show)).into_owned(),
     }
 }
 /// Select a pair of static labels in a presentation layer without importing its UI or settings model.
@@ -246,7 +269,13 @@ pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
     };
     text.to_owned()
 }
-fn remote_detail(lang: hbs_schema::language::Language, error: &ErrorObject) -> String {
+/// The engine's error reply in `lang`: its kind, its text, its detail and its host's reason, the
+/// engine's words with their host locations as `places` names them.
+fn remote_detail(
+    lang: hbs_schema::language::Language,
+    error: &ErrorObject,
+    places: Places<'_>,
+) -> String {
     let kind = match &error.data.kind {
         hbs_wire::Known::Known(kind) => control_label_in(lang.labels(), kind).to_owned(),
         hbs_wire::Known::Unrecognized(raw) => format!(
@@ -263,10 +292,11 @@ fn remote_detail(lang: hbs_schema::language::Language, error: &ErrorObject) -> S
             "Code {} · {kind} · Engine text · {}",
             "코드 {} · {kind} · 엔진 원문 · {}",
             error.code,
-            error.message
+            places.engine(&error.message)
         ),
     };
     if let Some(detail) = &error.data.detail {
+        let detail = places.engine(detail);
         text.push_str(&hbs_schema::human_format!(
             lang,
             " · Engine detail · {detail}",
@@ -275,10 +305,10 @@ fn remote_detail(lang: hbs_schema::language::Language, error: &ErrorObject) -> S
     }
     // The host's reason in this language (FR-FNB-3).
     if let Some(reason) = &error.data.reason {
-        let reason = match lang {
+        let reason = places.engine(match lang {
             hbs_schema::language::Language::English => &reason.english,
             hbs_schema::language::Language::Korean => &reason.korean,
-        };
+        });
         text.push_str(&hbs_schema::human_format!(
             lang,
             " · Reason · {reason}",
@@ -315,11 +345,18 @@ impl ClientError {
     /// The underlying cause and any original remote text, in `lang`. There is no default
     /// language: the displaying layer passes its window's (S7-LANG4).
     pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.detail_with(lang, Places::Written)
+    }
+
+    /// [`ClientError::detail_in`] with each host location it holds as `places` names it (the
+    /// transport's error with its location as a value, the engine's words by their places:
+    /// judgment J91, contract 59, 7).
+    pub fn detail_with(&self, lang: hbs_schema::language::Language, places: Places<'_>) -> String {
         match self {
-            Self::Launch(error) | Self::Transport(error) => error.said(),
-            Self::Protocol(fault) => fault.detail_in(lang),
-            Self::Remote(error) => remote_detail(lang, error),
-            Self::Ended(reason) => reason.detail_in(lang),
+            Self::Launch(error) | Self::Transport(error) => rpc_error(error, places),
+            Self::Protocol(fault) => fault.detail_with(lang, places),
+            Self::Remote(error) => remote_detail(lang, error, places),
+            Self::Ended(reason) => reason.detail_with(lang, places),
             Self::NotReady => lang
                 .label("Control channel not ready", "제어 통로가 준비되지 않음")
                 .into(),

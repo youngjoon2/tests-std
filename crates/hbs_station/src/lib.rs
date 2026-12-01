@@ -8,6 +8,9 @@ pub mod fixtures;
 mod session;
 pub use bench::*;
 use gpui::{Context, EventEmitter, Task};
+/// How words name the host locations they hold (judgment J91): as written for a person's screen,
+/// by their places for an AI operation's words.
+pub use hbs_engine_client::Places;
 /// The client's error a refused, unsent or lost recovery keeps (FX-SAFE), so that a view can
 /// word it, with the end of the engine it may name.
 pub use hbs_engine_client::{ClientError, EngineEnd};
@@ -54,7 +57,7 @@ pub enum SessionEnd {
 }
 impl SessionEnd {
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
-        self.message_with_paths(lang, &|path| path.display().to_string())
+        self.message_with(lang, Places::Written)
     }
     /// [`SessionEnd::message_in`] with each location the end names as `show` names it
     /// ([`EngineUnavailable::message_with_paths`]).
@@ -63,6 +66,9 @@ impl SessionEnd {
         lang: hbs_schema::language::Language,
         show: &dyn Fn(&Path) -> String,
     ) -> String {
+        self.message_with(lang, Places::Shown(show))
+    }
+    fn message_with(&self, lang: hbs_schema::language::Language, places: Places<'_>) -> String {
         match self {
             Self::Closed => lang.label("Closed", "닫힘").into(),
             Self::Exited { code } => {
@@ -71,7 +77,7 @@ impl SessionEnd {
             Self::ExitedWithoutCode => lang
                 .label("Exit code unknown", "종료 코드 알 수 없음")
                 .into(),
-            Self::Unavailable(reason) => reason.message_with_paths(lang, show),
+            Self::Unavailable(reason) => reason.message_with(lang, places),
         }
     }
 }
@@ -127,7 +133,7 @@ pub enum StationError {
 impl StationError {
     /// The reason alone, in `lang`.
     pub fn reason_in(&self, lang: hbs_schema::language::Language) -> String {
-        self.reason_with_paths(lang, &|path| path.display().to_string())
+        self.reason_with(lang, Places::Written)
     }
     /// [`StationError::reason_in`] with each location the reason names as `show` names it
     /// ([`EngineUnavailable::message_with_paths`]).
@@ -136,10 +142,13 @@ impl StationError {
         lang: hbs_schema::language::Language,
         show: &dyn Fn(&Path) -> String,
     ) -> String {
+        self.reason_with(lang, Places::Shown(show))
+    }
+    fn reason_with(&self, lang: hbs_schema::language::Language, places: Places<'_>) -> String {
         match self {
             Self::Unavailable(e) => {
                 // The engine fault starts with fixed words; the following path and detail stay exact.
-                let mut reason = e.message_with_paths(lang, show);
+                let mut reason = e.message_with(lang, places);
                 if lang == hbs_schema::language::Language::English
                     && let Some(first) = reason.get_mut(..1)
                 {
@@ -170,7 +179,7 @@ impl StationError {
     }
     /// `쓸 수 없음(이유)` with the reason, in `lang` (`ux.md` 3).
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
-        self.message_with_paths(lang, &|path| path.display().to_string())
+        hbs_schema::language::unavailable(lang, &self.reason_in(lang))
     }
     /// [`StationError::message_in`] with each location the reason names as `show` names it.
     pub fn message_with_paths(
@@ -183,18 +192,22 @@ impl StationError {
 }
 impl EngineUnavailable {
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
-        self.message_with_paths(lang, &|path| path.display().to_string())
+        self.message_with(lang, Places::Written)
     }
     /// [`EngineUnavailable::message_in`] with each location it names as `show` names it: the
-    /// engine's file, and the places the process's error of a failed start names (the program
-    /// it started, the folder it started it in: `hbs_rpc::Error::said_with_paths`). An AI
-    /// operation's words name them by their place (contract 59, 7). The words are those of
-    /// `message_in` but for those names.
+    /// engine's file, the places the process's error of a failed start names (the program it
+    /// started, the folder it started it in: `hbs_rpc::Error::said_with_paths`), and those in the
+    /// engine's own words of a start it answered with an error (judgment J91,
+    /// `ClientError::detail_with`). An AI operation's words name them by their place (contract
+    /// 59, 7). The words are those of `message_in` but for those names.
     pub fn message_with_paths(
         &self,
         lang: hbs_schema::language::Language,
         show: &dyn Fn(&Path) -> String,
     ) -> String {
+        self.message_with(lang, Places::Shown(show))
+    }
+    fn message_with(&self, lang: hbs_schema::language::Language, places: Places<'_>) -> String {
         match self {
             Self::NoPlace => lang
                 .label("Engine location unknown", "엔진 자리를 모름")
@@ -203,24 +216,17 @@ impl EngineUnavailable {
                 lang,
                 "Engine file missing: {}",
                 "엔진 파일이 없음: {}",
-                show(path)
+                places.path(path)
             ),
             Self::SpawnFailed { path, error } => {
-                // The client's words of its error (`ClientError::detail_in`), the process's
-                // error with its locations named by `show`.
-                let detail = match error.as_ref() {
-                    hbs_engine_client::ClientError::Launch(error)
-                    | hbs_engine_client::ClientError::Transport(error) => {
-                        error.said_with_paths(show)
-                    }
-                    other => other.detail_in(lang),
-                };
+                // The client's words of its error (`ClientError::detail_with`): the process's
+                // error with its locations, and the engine's words, named by `places`.
                 hbs_schema::human_format!(
                     lang,
                     "Could not start engine: {}: {}",
                     "엔진을 띄울 수 없음: {}: {}",
-                    show(path),
-                    detail
+                    places.path(path),
+                    error.detail_with(lang, places)
                 )
             }
         }
@@ -407,6 +413,63 @@ mod engine_words {
                     operation[..1].to_lowercase(),
                     &operation[1..]
                 )
+            );
+        }
+    }
+
+    /// Judgment J91 (review FU3 lens A re-review, the same shape as R-F2): the engine's own words
+    /// in an error reply (its text, its detail, its host's reason) name their host locations as
+    /// the caller names them, in the words of a start the engine answered with an error and in a
+    /// bench fault; the person's words keep them as written. Catches an engine's error reply
+    /// given to an AI operation with the absolute path of this PC's store or of a bench file.
+    #[test]
+    fn an_engines_error_words_name_their_locations_as_the_caller_names_them() {
+        let store = r"C:\EXAMPLE\machine\permits.json";
+        let reply = hbs_engine_client::ErrorObject {
+            code: 106,
+            message: "invalid_request".into(),
+            data: hbs_engine_client::ErrorData {
+                kind: hbs_engine_client::Known::Known(
+                    hbs_engine_client::ControlErrorKind::InvalidRequest,
+                ),
+                detail: Some(format!("{store}: EXAMPLE system text")),
+                reason: Some(Box::new(hbs_engine_client::ErrorReason {
+                    english: r"hbs: C:\EXAMPLE\desk.bench.toml: invalid TOML: EXAMPLE".into(),
+                    korean: r"hbs: C:\EXAMPLE\desk.bench.toml: TOML이 아니다: EXAMPLE".into(),
+                })),
+            },
+        };
+        let error = ClientError::Remote(reply);
+        let fault = BenchFault::Client(error.clone());
+        let started = EngineUnavailable::SpawnFailed {
+            path: Path::new(r"C:\EXAMPLE\install\hbs.exe").into(),
+            error: Arc::new(error),
+        };
+        let placed = |path: &Path| {
+            if path.ends_with("permits.json") {
+                "STORE".to_owned()
+            } else if path.ends_with("hbs.exe") {
+                "PROGRAM".to_owned()
+            } else {
+                "BENCH".to_owned()
+            }
+        };
+        assert_eq!(
+            fault.description_with(Language::English, Places::Shown(&placed)),
+            "Code 106 · Invalid request · Engine detail · STORE: EXAMPLE system text · Reason · hbs: BENCH: invalid TOML: EXAMPLE"
+        );
+        assert_eq!(
+            started.message_with_paths(Language::Korean, &placed),
+            "엔진을 띄울 수 없음: PROGRAM: 코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · STORE: EXAMPLE system text · 이유 · hbs: BENCH: TOML이 아니다: EXAMPLE"
+        );
+        for lang in Language::ALL {
+            for screen in [fault.description_in(lang), started.message_in(lang)] {
+                assert!(screen.contains(store), "{screen}");
+                assert!(screen.contains(r"C:\EXAMPLE\desk.bench.toml"), "{screen}");
+            }
+            assert_eq!(
+                fault.description_with(lang, Places::Written),
+                fault.description_in(lang)
             );
         }
     }

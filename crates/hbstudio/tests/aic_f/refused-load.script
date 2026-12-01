@@ -1,0 +1,10 @@
+hbs-transcript 1 control heartbeat aside · review FU3 lens A re-review R-F2 (judgment J91): the engine refuses the start at its load, its detail and its words naming the record folder and the test file the start sent, then the session ends
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+! capture @OUT@ "output_parent":" "
+! capture @TEST@ "tests":[{"path":" "
+> initialize
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> start
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"load","data":{"detail":"@OUT@: EXAMPLE system text"},"message":"hbs: @OUT@: 만들지 못했다: EXAMPLE system text · @TEST@","reason":{"en":"hbs: @OUT@: could not create: EXAMPLE system text · @TEST@","ko":"hbs: @OUT@: 만들지 못했다: EXAMPLE system text · @TEST@"}}}
+> shutdown
+< {"id":"rpc:3","jsonrpc":"2.0","result":{}}

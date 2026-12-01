@@ -54,11 +54,15 @@ fn both(make: impl Fn(Language) -> String) -> Words {
     super::spoken(make)
 }
 
-/// A run's state words as an AI operation gives them: an input an end names by its place in
-/// the open project (contract 59, 7).
-pub(super) fn run_state(run: &hbs_runs::RunView, root: Option<&Path>) -> Words {
+/// A run's state words as an AI operation gives them: each host location an end holds (the input
+/// a refusal names, those of the engine's own words) by its place (contract 59, 7; judgment
+/// J91): in the open project by its path from there, the run's record folder, this PC's store
+/// and the installed engine by their roles, any other by `실행 입력`.
+pub(super) fn run_state(run: &hbs_runs::RunView, places: &super::paths::HostPlaces) -> Words {
     both(|lang| {
-        run.state_words_with_paths(lang, &|path| place_in(lang, root, path, role::RUN_INPUT))
+        run.state_words_with_paths(lang, &|path| {
+            places.place(lang, Some(&run.request.out), path, role::RUN_INPUT)
+        })
     })
 }
 
@@ -480,7 +484,7 @@ impl Assembly {
                 connected: station.bench.connection.is_some(),
             },
             run_state: match runs.current.as_deref() {
-                Some(run) => run_state(run, root.as_deref()),
+                Some(run) => run_state(run, &self.host_places(cx)),
                 None => super::word(StatusWord::NoActiveRun),
             },
             without_approval: self
@@ -653,7 +657,7 @@ impl Assembly {
             None => run.started_by().map(hbs_runs::StartedByRecord::Read),
         };
         Ok(Some(RunFacts {
-            state: run_state(run, root.as_deref()),
+            state: run_state(run, &self.host_places(cx)),
             stage,
             file: named(&request.file.path).ok_or_else(|| unwritable("run.file"))?,
             selection,

@@ -70,6 +70,55 @@ pub(super) mod role {
     pub(in crate::assembly) const PROFILE_INPUT: [&str; 2] = ["Profile input", "프로필 입력"];
     pub(in crate::assembly) const DUT_PROFILE: [&str; 2] = ["DUT profile", "DUT 프로필"];
     pub(in crate::assembly) const BENCH_INPUT: [&str; 2] = ["Bench input", "벤치 입력"];
+    /// This PC's store (`hbs_machine_store`: the pack trust record, the energization ledger, the
+    /// permits), which the engine's words can name (judgment J91).
+    pub(in crate::assembly) const PC_STORE: [&str; 2] = ["PC store", "PC 저장소"];
+}
+
+/// The host places outside the open project the engine's own words can name and the app knows
+/// (judgment J91): this PC's store and the installed engine, with the open project's root.
+#[derive(Clone, Debug, Default)]
+pub(super) struct HostPlaces {
+    pub(super) root: Option<PathBuf>,
+    pub(super) store: Option<PathBuf>,
+    pub(super) engine: Option<PathBuf>,
+}
+
+impl HostPlaces {
+    /// How an AI operation's words name a host location the engine's own words hold (contract
+    /// 59, 7; judgment J91: `hbs.exe` is the product, so its words are the host's): below the open
+    /// project by its path from its root, below `records` (the record folder a run writes into)
+    /// `Run record`, below this PC's store `PC store`, the installed engine and its folder by
+    /// `hbs_view_run::engine_place`, any other location by `role`.
+    pub(super) fn place(
+        &self,
+        lang: hbs_schema::language::Language,
+        records: Option<&Path>,
+        path: &Path,
+        role: [&'static str; 2],
+    ) -> String {
+        if let Some(relative) = self
+            .root
+            .as_deref()
+            .and_then(|root| hbs_workspace::relative_in(root, path))
+        {
+            return relative.display().to_string();
+        }
+        // `path` is `place` or below it: a name below `path` is below `place`.
+        let below = |place: &Path| hbs_workspace::relative_in(place, &path.join("_")).is_some();
+        if records.is_some_and(below) {
+            return role_in(lang, role::RUN_RECORD).to_owned();
+        }
+        if self.store.as_deref().is_some_and(below) {
+            return role_in(lang, role::PC_STORE).to_owned();
+        }
+        if let Some(engine) = &self.engine
+            && engine.parent().is_some_and(below)
+        {
+            return hbs_view_run::engine_place(lang, None, Some(engine), path);
+        }
+        role_in(lang, role).to_owned()
+    }
 }
 
 /// `role` in `lang`.
@@ -358,6 +407,90 @@ fn checked_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Judgment J91: a host location the engine's own words hold is named by its place: in the
+    /// open project by its path from there (its final name and its letter case too), below the
+    /// run's record folder `Run record`, below this PC's store `PC store`, the installed engine
+    /// and its folder by their roles, any other by the caller's role; with no place known, by
+    /// that role too. Catches an absolute path given back, a store named as a run input, a
+    /// record folder above the open project named by its path, and the order of the places
+    /// (the project first: a store inside it is the project's file).
+    #[test]
+    fn a_location_of_the_engines_words_is_named_by_its_place() {
+        let places = HostPlaces {
+            root: Some(PathBuf::from(r"C:\EXAMPLE\project\sub")),
+            store: Some(PathBuf::from(r"C:\EXAMPLE\local\machine")),
+            engine: Some(PathBuf::from(r"C:\EXAMPLE\install\hbs.exe")),
+        };
+        let records = Path::new(r"C:\EXAMPLE\project\.hbstudio\runs");
+        let english = hbs_schema::language::Language::English;
+        let korean = hbs_schema::language::Language::Korean;
+        for (path, [en, ko]) in [
+            (
+                r"\\?\c:\example\project\sub\tests\a.hbt",
+                [r"tests\a.hbt"; 2],
+            ),
+            (
+                r"C:\EXAMPLE\project\.hbstudio\runs\r1",
+                ["Run record", "실행 기록"],
+            ),
+            (
+                r"C:\EXAMPLE\project\.hbstudio\runs",
+                ["Run record", "실행 기록"],
+            ),
+            (
+                r"C:\EXAMPLE\local\machine\trust.json",
+                ["PC store", "PC 저장소"],
+            ),
+            (r"\\?\C:\EXAMPLE\local\machine", ["PC store", "PC 저장소"]),
+            (
+                r"C:\EXAMPLE\install\hbs.exe",
+                ["Engine program", "엔진 프로그램"],
+            ),
+            (
+                r"C:\EXAMPLE\install\hbs-sim.exe",
+                ["Engine folder", "엔진 폴더"],
+            ),
+            (r"C:\EXAMPLE\local\machine-2\x", ["Run input", "실행 입력"]),
+            (
+                r"C:\EXAMPLE\project\hbstudio.toml",
+                ["Run input", "실행 입력"],
+            ),
+        ] {
+            let path = Path::new(path);
+            assert_eq!(
+                places.place(english, Some(records), path, role::RUN_INPUT),
+                en,
+                "{}",
+                path.display()
+            );
+            assert_eq!(
+                places.place(korean, Some(records), path, role::RUN_INPUT),
+                ko
+            );
+        }
+        let inside = HostPlaces {
+            store: Some(PathBuf::from(r"C:\EXAMPLE\project\sub\store")),
+            ..places.clone()
+        };
+        assert_eq!(
+            inside.place(
+                english,
+                None,
+                Path::new(r"C:\EXAMPLE\project\sub\store\a"),
+                role::BENCH_INPUT
+            ),
+            r"store\a"
+        );
+        assert_eq!(
+            places.place(english, None, records, role::BENCH_INPUT),
+            "Bench input"
+        );
+        assert_eq!(
+            HostPlaces::default().place(korean, None, Path::new(r"C:\EXAMPLE\a"), role::RUN_INPUT),
+            "실행 입력"
+        );
+    }
 
     #[cfg(windows)]
     #[test]

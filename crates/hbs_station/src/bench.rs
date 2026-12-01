@@ -61,11 +61,20 @@ pub enum BenchFault {
 impl BenchFault {
     /// What went wrong, in `lang`. The connection numbers are written as the engine gave them.
     pub fn description_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.description_with(lang, Places::Written)
+    }
+    /// [`BenchFault::description_in`] with each host location the engine's words of it hold as
+    /// `places` names them (judgment J91, `ClientError::detail_with`): an AI operation's words.
+    pub fn description_with(
+        &self,
+        lang: hbs_schema::language::Language,
+        places: Places<'_>,
+    ) -> String {
         let expected = |expected: &Option<u64>| {
             expected.map_or_else(|| lang.label("None", "없음").to_owned(), |n| n.to_string())
         };
         match self {
-            Self::Client(e) => e.detail_in(lang),
+            Self::Client(e) => e.detail_with(lang, places),
             Self::ReplySession {
                 expected: e,
                 reported,

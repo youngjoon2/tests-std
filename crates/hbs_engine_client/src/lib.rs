@@ -7,6 +7,8 @@ mod bench;
 pub use bench::BenchControl;
 mod codec;
 mod events;
+mod places;
+pub use places::{Places, engine_words_with_paths};
 mod requests;
 mod state;
 mod types;
