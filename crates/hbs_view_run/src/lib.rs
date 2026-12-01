@@ -216,12 +216,17 @@ pub(crate) fn operation_place(
     path: &Path,
     lang: hbs_schema::language::Language,
 ) -> String {
+    let [english, korean] = RUN_INPUT;
     root.and_then(|root| hbs_workspace::relative_in(root, path))
         .map_or_else(
-            || lang.label("Run input", "실행 입력").to_owned(),
+            || lang.label(english, korean).to_owned(),
             |relative| relative.display().to_string(),
         )
 }
+
+/// The role `Run input` / `실행 입력` (contract 59, 7): a run's input outside the open project, and
+/// the location a start's words name that is no other role's.
+pub const RUN_INPUT: [&str; 2] = ["Run input", "실행 입력"];
 
 /// The words `words` of a failure that hold the engine's own words (an end of the control, an
 /// error of the client), as an AI operation's start is told them: each host location by
@@ -241,22 +246,38 @@ pub(crate) fn engine_words_placed(
 /// How an AI operation's words name a location an engine that cannot be used names (contract
 /// 59, 7; judgment J84; the station's `*_with_paths` words): a place below the open project
 /// `root` by its path from the root; the engine's file `engine` by `Engine program` / `엔진
-/// 프로그램`; any other by `Engine folder` / `엔진 폴더`, since the only other location those words
-/// name is the folder the engine is started in (`hbs_engine_client::launch`: the program's
-/// folder, which a failed launch's error can name).
+/// 프로그램`; the folder the engine is started in (`hbs_engine_client::launch`: the program's
+/// folder, which a failed launch's error names as its working folder) by `Engine folder` /
+/// `엔진 폴더`; any other location by the caller's role `other` (judgment J96 7).
+///
+/// The words those callers name are an engine that cannot be used (`EngineUnavailable`: the
+/// engine's file that is missing, or the launch's error with the program it started and the
+/// folder it started it in, and the system's text of it) and the station's refusals that hold
+/// one; none of them holds another host location (no PC store, no run record: a start's own
+/// refusal is the engine's words of a run, named by [`operation_place`] and the host's places).
+/// A location found in those words that is neither is not called the engine's folder.
 pub fn engine_place(
     lang: hbs_schema::language::Language,
     root: Option<&Path>,
     engine: Option<&Path>,
     path: &Path,
+    [english, korean]: [&'static str; 2],
 ) -> String {
     if let Some(relative) = root.and_then(|root| hbs_workspace::relative_in(root, path)) {
         return relative.display().to_string();
     }
-    if engine == Some(path) {
+    // The same place in another spelling (letter case, a final name's `\\?\`) is that place:
+    // a name below `path` is the same name below `place`.
+    let same = |place: &Path| {
+        hbs_workspace::relative_in(place, &path.join("_"))
+            .is_some_and(|rest| rest == Path::new("_"))
+    };
+    if engine.is_some_and(same) {
         lang.label("Engine program", "엔진 프로그램").to_owned()
-    } else {
+    } else if engine.and_then(Path::parent).is_some_and(same) {
         lang.label("Engine folder", "엔진 폴더").to_owned()
+    } else {
+        lang.label(english, korean).to_owned()
     }
 }
 
@@ -436,33 +457,53 @@ mod operation_words {
     }
 
     /// Review FU3 A-F1 and fix round 2 (N2, N3): an AI operation's words name the engine's file
-    /// `엔진 프로그램`, the folder it is started in `엔진 폴더`, and a place in the open project by
-    /// its path from the root; the start's refusal as the panel gives it to an operation names
-    /// them so, made by the station's own words (with the path as `show`'s answer they are the
-    /// screen's). Catches the engine's path or its folder's in an operation's words, a role for
-    /// the wrong location, and the operation's words drifting from the screen's.
+    /// `엔진 프로그램`, the folder it is started in `엔진 폴더` (only that folder: judgment J96 7,
+    /// any other location by the caller's role), and a place in the open project by its path
+    /// from the root; the start's refusal as the panel gives it to an operation names them so,
+    /// made by the station's own words (with the path as `show`'s answer they are the screen's).
+    /// Catches the engine's path or its folder's in an operation's words, a role for the wrong
+    /// location (a file of the install, this PC's store or a record called the engine's folder),
+    /// and the operation's words drifting from the screen's.
     #[test]
     fn an_engines_locations_are_named_by_their_places_in_an_operations_words() {
         let program = Path::new(r"C:\EXAMPLE\install\hbs.exe");
         let folder = Path::new(r"C:\EXAMPLE\install");
         let root = Path::new(r"C:\EXAMPLE\project");
-        for (lang, [engine, place]) in [
-            (Language::English, ["Engine program", "Engine folder"]),
-            (Language::Korean, ["엔진 프로그램", "엔진 폴더"]),
+        for (lang, [engine, place, other]) in [
+            (
+                Language::English,
+                ["Engine program", "Engine folder", "Run input"],
+            ),
+            (
+                Language::Korean,
+                ["엔진 프로그램", "엔진 폴더", "실행 입력"],
+            ),
         ] {
+            let placed =
+                |path: &Path| engine_place(lang, Some(root), Some(program), path, RUN_INPUT);
+            assert_eq!(placed(program), engine);
+            assert_eq!(placed(folder), place);
+            assert_eq!(placed(Path::new(r"\\?\c:\example\install\HBS.EXE")), engine);
+            assert_eq!(placed(Path::new(r"\\?\C:\EXAMPLE\INSTALL")), place);
             assert_eq!(
-                engine_place(lang, Some(root), Some(program), program),
-                engine
-            );
-            assert_eq!(engine_place(lang, Some(root), Some(program), folder), place);
-            assert_eq!(
-                engine_place(
-                    lang,
-                    Some(root),
-                    Some(program),
-                    &root.join("tools").join("hbs.exe")
-                ),
+                placed(&root.join("tools").join("hbs.exe")),
                 r"tools\hbs.exe"
+            );
+            // Judgment J96 7: only the folder the engine is started in is the engine's folder;
+            // a file beside the engine, this PC's store and a run's records are not.
+            for elsewhere in [
+                r"C:\EXAMPLE\install\hbs-sim.exe",
+                r"C:\EXAMPLE\install\packs\demo\pack.toml",
+                r"C:\EXAMPLE\local\station\trust.json",
+                r"C:\EXAMPLE\project-runs\r1\run.jsonl",
+                r"C:\EXAMPLE",
+            ] {
+                assert_eq!(placed(Path::new(elsewhere)), other, "{elsewhere}");
+            }
+            assert_eq!(
+                engine_place(lang, None, None, folder, RUN_INPUT),
+                other,
+                "no engine: no engine's folder"
             );
         }
         let missing = hbs_station::EngineUnavailable::Missing {
@@ -476,7 +517,7 @@ mod operation_words {
         );
         for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
             let model = model_language(lang);
-            let placed = |p: &Path| engine_place(model, Some(root), block.engine(), p);
+            let placed = |p: &Path| engine_place(model, Some(root), block.engine(), p, RUN_INPUT);
             let display = |p: &Path| p.display().to_string();
             assert_eq!(
                 block.answer_with_paths(lang, &display),
@@ -492,7 +533,13 @@ mod operation_words {
             ] {
                 assert!(!words.contains("install"), "{words}");
                 assert!(
-                    words.contains(&engine_place(model, None, Some(program), program)),
+                    words.contains(&engine_place(
+                        model,
+                        None,
+                        Some(program),
+                        program,
+                        RUN_INPUT
+                    )),
                     "{words}"
                 );
             }

@@ -77,15 +77,15 @@ impl HeldPath {
     }
 
     /// Borrow the validated handle at byte zero. More than one worker may read the selection.
-    /// A selection that was not there answers the system's own "not found" of its open.
+    /// A selection that was not there answers the system's own "not found" of its open. Every
+    /// error is the system's (judgment J85): a reader that panicked while it held the handle
+    /// leaves no state of its own, since each borrow rewinds it first ([`lock`]).
     pub fn reader(&self) -> io::Result<MutexGuard<'_, File>> {
         let file = match &self.file {
             Selected::Held(file) => file,
             Selected::Absent { code } => return Err(io::Error::from_raw_os_error(*code)),
         };
-        let mut reader = file
-            .lock()
-            .map_err(|_| io::Error::other("file reader interrupted"))?;
+        let mut reader = lock(file);
         reader.rewind()?;
         Ok(reader)
     }
@@ -150,7 +150,7 @@ fn open_with(
     };
     // A missing file can be published only into an existing directory.
     let parent = match &file {
-        Selected::Held(file) => names(&*lock(file)?)?.parent().map(Path::to_owned),
+        Selected::Held(file) => names(&lock(file))?.parent().map(Path::to_owned),
         Selected::Absent { .. } => path.parent().map(Path::to_owned),
     }
     .ok_or(HeldPathError::NoParent)?;
@@ -182,7 +182,7 @@ fn open_with(
     }
     let path = match &file {
         Selected::Held(file) => {
-            let location = names(&*lock(file)?)?;
+            let location = names(&lock(file))?;
             if location.parent() != Some(physical.as_path()) {
                 return Err(HeldPathError::NameChanged);
             }
@@ -195,7 +195,7 @@ fn open_with(
         }
     };
     let regular_file = match &file {
-        Selected::Held(file) => lock(file)?.metadata()?.is_file(),
+        Selected::Held(file) => lock(file).metadata()?.is_file(),
         Selected::Absent { .. } => false,
     };
     Ok(HeldPath {
@@ -207,11 +207,13 @@ fn open_with(
     })
 }
 
-/// The selected file's handle while this thread opens it (nobody else holds it yet).
-#[cfg(windows)]
-fn lock(file: &Mutex<File>) -> io::Result<MutexGuard<'_, File>> {
+/// The selected file's handle. A worker that panicked while it held it poisoned the lock, but
+/// the handle keeps no state of the lock's: its position is rewound before every read
+/// ([`HeldPath::reader`]). So the lock is taken as it is, and no error of this crate's own
+/// words stands for the system's (judgment J85).
+fn lock(file: &Mutex<File>) -> MutexGuard<'_, File> {
     file.lock()
-        .map_err(|_| io::Error::other("file reader interrupted"))
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A name of the folder's final path, held with these attributes, holds the names below it when
@@ -335,6 +337,35 @@ mod tests {
             refused.cause_in(Language::English),
             "The path has no parent folder"
         );
+        fs::remove_dir_all(scratch).unwrap();
+    }
+
+    /// Review BB3-FN F11 (judgment J85): a reader that panicked while it held the selection
+    /// leaves the next reader the same bytes from byte zero, not an error in this crate's own
+    /// English (`file reader interrupted`) where the system's text belongs. Catches a poisoned
+    /// lock answered with an error, and the panicked reader's position kept.
+    #[test]
+    fn a_reader_that_panicked_leaves_the_selection_readable() {
+        use std::io::Read;
+        let scratch = hbs_testkit::scratch_dir("held-poisoned-EXAMPLE");
+        let file = scratch.join("sample.hbt");
+        fs::write(&file, b"EXAMPLE bytes").unwrap();
+        let held = HeldPath::open(&file, false).unwrap();
+        std::thread::scope(|scope| {
+            let panicked = scope
+                .spawn(|| {
+                    let mut reader = held.reader().unwrap();
+                    let mut first = [0u8; 4];
+                    reader.read_exact(&mut first).unwrap();
+                    panic!("EXAMPLE reader panics while it holds the selection");
+                })
+                .join();
+            assert!(panicked.is_err());
+        });
+        let mut bytes = Vec::new();
+        held.reader().unwrap().read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"EXAMPLE bytes");
+        drop(held);
         fs::remove_dir_all(scratch).unwrap();
     }
 

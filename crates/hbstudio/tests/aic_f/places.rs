@@ -7,7 +7,7 @@
 use super::{facts, hand_raw, settled};
 use crate::aic_p::{Above, LIMITS, Operated, Setup, operated_below, operated_with};
 use gpui::TestAppContext;
-use hbs_assist::operate::Outcome;
+use hbs_assist::operate::{CardAnswer, CardState, Outcome};
 
 fn supervised(name: &str) -> bool {
     hbs_testkit::supervise(name, LIMITS) == hbs_testkit::Role::Supervisor
@@ -48,6 +48,16 @@ async fn below(
 async fn call(o: &mut Operated, card: u64, line: &str) -> Outcome {
     o.send(&hand_raw(line, &[]));
     settled(o, card, true).await.unwrap()
+}
+
+/// The agent sends the hand line `line` as card `card`, which ends unavailable without asking the
+/// person (contract 59, 3, 4.1): its reason, in both languages.
+async fn unasked(o: &mut Operated, card: u64, line: &str) -> [String; 2] {
+    o.send(&hand_raw(line, &[]));
+    match settled(o, card, false).await {
+        Some(Outcome::Unavailable { reason, .. }) => [reason.en, reason.ko],
+        other => panic!("{line}: not unavailable before any approval: {other:?}"),
+    }
 }
 
 /// The reason of an outcome that did not perform, in both languages.
@@ -121,12 +131,14 @@ async fn the_records_above_the_open_folder_are_named_by_their_role(cx: &mut Test
 }
 
 /// The files an operation was given, named by the arguments it was given: `import_test` and
-/// `export_test` of a source that is not there (the system's own "not found", not a Rust error
-/// kind's words), `open_document` of a file that is not there, and `start_simulation` of a file
-/// that is not UTF-8 (the run panel's words of its start); an approved `new_test` whose folder
-/// is not there is refused with `상위 폴더 없음` and makes nothing (review FU3 C-F21). Catches
-/// the selected file's final name (`\\?\…`) or the open folder's absolute path in a reason, the
-/// run panel's words with the file's absolute path, and the missing folder's check left out.
+/// `export_test` of a source that is not there and `open_document` of a file that is not there
+/// are `프로젝트에 없는 파일` before any approval (contract 59, 3, 4.1; review BB3-FN F5), and
+/// `start_simulation` of a file that is not UTF-8 says the run panel's words of its start; a
+/// `new_test` whose folder is not there is unavailable before any approval with judgment J85's
+/// `경로에 상위 폴더가 없음` and makes nothing (review FU3 C-F21, BB3-FN F5). Catches the selected
+/// file's final name (`\\?\…`) or the open folder's absolute path in a reason, the run panel's
+/// words with the file's absolute path, an argument's own reason found only after the person's
+/// approval, and words outside `ux.md`'s fixed ones.
 #[gpui::test]
 async fn the_files_an_operation_names_are_named_by_their_arguments(cx: &mut TestAppContext) {
     if supervised("aic_f::places::the_files_an_operation_names_are_named_by_their_arguments") {
@@ -134,29 +146,258 @@ async fn the_files_an_operation_names_are_named_by_their_arguments(cx: &mut Test
     }
     let bad: &[u8] = b"test 1\n  step \xff\n";
     let mut o = below(cx, "aic-f-places-files", &[("bad.hbt", bad)], &[]).await;
-    let rust = std::io::Error::from(std::io::ErrorKind::NotFound).to_string();
-    let imported = reason(&call(&mut o, 1, "p-import").await);
-    placed(&o, &imported, &["missing.csv", "missing.csv"]);
-    assert!(!imported[0].contains(&rust), "{}", imported[0]);
-    let exported = reason(&call(&mut o, 2, "p-export-test").await);
-    placed(&o, &exported, &["missing.hbt", "missing.hbt"]);
-    let opened = reason(&call(&mut o, 3, "p-open").await);
-    placed(
-        &o,
-        &opened,
-        &["Could not open missing.hbt: ", "열지 못함: missing.hbt: "],
+    assert_eq!(
+        unasked(&mut o, 1, "p-import").await,
+        [
+            "No such file in the project missing.csv",
+            "프로젝트에 없는 파일 missing.csv"
+        ]
+    );
+    assert_eq!(
+        unasked(&mut o, 2, "p-export-test").await,
+        [
+            "No such file in the project missing.hbt",
+            "프로젝트에 없는 파일 missing.hbt"
+        ]
+    );
+    assert_eq!(
+        unasked(&mut o, 3, "p-open").await,
+        [
+            "No such file in the project missing.hbt",
+            "프로젝트에 없는 파일 missing.hbt"
+        ]
     );
     let started = reason(&call(&mut o, 4, "p-start-bad").await);
     placed(&o, &started, &["bad.hbt · ", "bad.hbt · "]);
-    let made = reason(&call(&mut o, 5, "p-new-nodir").await);
     assert_eq!(
-        made,
+        unasked(&mut o, 5, "p-new-nodir").await,
         [
-            "Could not check the path nodir/new.hbt: Parent folder missing".to_owned(),
-            "경로를 확인하지 못함 nodir/new.hbt: 상위 폴더 없음".to_owned(),
+            "Could not check the path nodir/new.hbt: The path has no parent folder",
+            "경로를 확인하지 못함 nodir/new.hbt: 경로에 상위 폴더가 없음",
         ]
     );
     assert!(!o.project.join("nodir").exists());
+    o.finish();
+}
+
+/// Review BB3-FN F5 (contract 59, 3, 4.1): the other arguments whose own reason is known once
+/// the paths are checked are said before any approval: an export (`export_test`) or an import
+/// (`import_test`) whose target is there already, an import whose source is no test file by its
+/// name, an import whose target's folder is not there, and an export whose target is no CSV file
+/// by its name (`.CSV`); nothing is written or proposed and the file there keeps its bytes.
+/// Catches any of them asking the person first and then not performing, and an export that
+/// replaces a file.
+#[gpui::test]
+async fn an_arguments_own_reason_is_said_before_any_approval(cx: &mut TestAppContext) {
+    if supervised("aic_f::places::an_arguments_own_reason_is_said_before_any_approval") {
+        return;
+    }
+    let there: &[u8] = b"EXAMPLE there already\n";
+    let old: &[u8] = b"TC#,Sequence,Command,Params,WindowTime,Description\n";
+    let mut o = below(
+        cx,
+        "aic-f-places-unasked",
+        &[
+            ("there.csv", there),
+            ("there.hbt", there),
+            ("legacy/old.csv", old),
+            ("legacy/old.txt", old),
+        ],
+        &[],
+    )
+    .await;
+    assert_eq!(
+        unasked(&mut o, 1, "p-export-there").await,
+        [
+            "Target already exists there.csv",
+            "대상이 이미 있음 there.csv"
+        ]
+    );
+    assert_eq!(std::fs::read(o.project.join("there.csv")).unwrap(), there);
+    assert_eq!(
+        unasked(&mut o, 2, "p-import-there").await,
+        [
+            "File already exists there.hbt",
+            "파일이 이미 있음 there.hbt"
+        ]
+    );
+    assert_eq!(
+        unasked(&mut o, 3, "p-import-txt").await,
+        [
+            "Choose a .hbt or CSV test file",
+            "테스트 .hbt 또는 CSV 파일을 고르세요"
+        ]
+    );
+    assert_eq!(
+        unasked(&mut o, 4, "p-import-nodir").await,
+        [
+            "Could not check the path nodir/old.hbt: The path has no parent folder",
+            "경로를 확인하지 못함 nodir/old.hbt: 경로에 상위 폴더가 없음",
+        ]
+    );
+    assert_eq!(
+        unasked(&mut o, 5, "p-export-upper").await,
+        [
+            "Not a test file: the extension .CSV is not lowercase .hbt or .csv",
+            "테스트 파일이 아님: 확장자 .CSV는 소문자 .hbt나 .csv가 아님",
+        ]
+    );
+    assert!(!o.project.join("upper.CSV").exists());
+    let review = o.model.read_with(&o.h.cx, |m, _| m.review());
+    assert!(review.new_files.is_empty(), "nothing is proposed");
+    assert_eq!(std::fs::read(o.project.join("there.hbt")).unwrap(), there);
+    o.finish();
+}
+
+/// The `import_test` cards whose target (the folders its `HeldPath` holds) the app holds now.
+fn held(o: &Operated) -> Vec<u64> {
+    o.h.read(|a, _| a.held_import_targets())
+}
+
+/// The `import_test` card `card` (request `card + 40`) of `legacy/<source>` to `dir/t.hbt`, once
+/// it waits for the person's approval with its target held.
+async fn import_waits(o: &mut Operated, card: u64, source: &str) {
+    let id = (card + 40).to_string();
+    o.send(&hand_raw(
+        "p-import-dir",
+        &[("N", id.as_str()), ("SOURCE", source)],
+    ));
+    o.until(card, |s| matches!(s, CardState::AwaitingApproval))
+        .await;
+    assert_eq!(
+        held(o),
+        [card],
+        "card {card} holds its target while it waits"
+    );
+}
+
+/// Review BB3-FN F4 (contract 59, 4.4; `AGENTS.md` 9's hidden state): an `import_test` card holds
+/// its target from its check, and lets go of it however it ends without a proposal in the
+/// review: the person refuses it, the agent withdraws it, its turn ends, its conversion fails
+/// after the approval; a card that proposed holds it until its row goes (the person rejects it).
+/// Catches a held target kept by a card that ended (until another review change or the app's
+/// end), and a proposal's target let go while its row is in the review.
+#[gpui::test]
+async fn an_import_lets_go_of_its_target_however_its_card_ends(cx: &mut TestAppContext) {
+    if supervised("aic_f::places::an_import_lets_go_of_its_target_however_its_card_ends") {
+        return;
+    }
+    let old: &[u8] =
+        b"TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Wait,waitTime=12,0,\n";
+    let bad: &[u8] = b"\xff\xfe EXAMPLE not UTF-8\n";
+    let keep: &[u8] = b"EXAMPLE\n";
+    let mut o = operated_with(
+        cx,
+        "aic-f-places-held",
+        b"language = 'ko'\n",
+        None,
+        &[
+            ("legacy/old.csv", old),
+            ("legacy/bad.csv", bad),
+            ("dir/keep.txt", keep),
+        ],
+        None,
+    )
+    .await;
+    assert!(held(&o).is_empty(), "nothing is held before any import");
+    // The person refuses it.
+    import_waits(&mut o, 1, "old.csv").await;
+    o.answer(1, CardAnswer::Refuse);
+    let (outcome, _) = o.ended(1).await;
+    assert!(matches!(outcome, Outcome::Refused { .. }), "{outcome:?}");
+    assert!(held(&o).is_empty(), "a refused card lets go");
+    // The agent withdraws it (the server answers a cancelled call not at all).
+    import_waits(&mut o, 2, "old.csv").await;
+    o.send(&hand_raw("p-cancel", &[("N", "42")]));
+    o.until(2, |s| matches!(s, CardState::Ended(_))).await;
+    assert!(
+        matches!(o.card(2), Some(CardState::Ended(ref end)) if matches!(**end, Outcome::Withdrawn { .. })),
+        "{:?}",
+        o.card(2)
+    );
+    assert!(held(&o).is_empty(), "a withdrawn card lets go");
+    // Its turn ends without a cancel.
+    import_waits(&mut o, 3, "old.csv").await;
+    let turn = o.model.read_with(&o.h.cx, |m, _| m.active_turn().unwrap());
+    o.model.update(&mut o.h.cx, |m, cx| {
+        assert!(m.finish_turn(&turn, &hbs_assist::acp::StopReason::EndTurn, cx))
+    });
+    o.h.settle();
+    let (outcome, _) = o.ended(3).await;
+    assert!(matches!(outcome, Outcome::Refused { .. }), "{outcome:?}");
+    assert!(held(&o).is_empty(), "a card its turn's end refused lets go");
+    o.model.update(&mut o.h.cx, |m, cx| {
+        m.begin_prompt("operate".into(), cx).unwrap()
+    });
+    o.h.settle();
+    // Its conversion fails after the approval.
+    import_waits(&mut o, 4, "bad.csv").await;
+    o.answer(4, CardAnswer::Allow);
+    let (outcome, _) = o.ended(4).await;
+    assert!(
+        matches!(outcome, Outcome::CouldNotPerform { .. }),
+        "{outcome:?}"
+    );
+    assert!(held(&o).is_empty(), "a card that failed lets go");
+    // A proposal holds it for its row, until the person rejects the row.
+    import_waits(&mut o, 5, "old.csv").await;
+    o.answer(5, CardAnswer::Allow);
+    let (outcome, _) = o.ended(5).await;
+    assert!(matches!(outcome, Outcome::Performed { .. }), "{outcome:?}");
+    assert_eq!(held(&o), [5], "the proposal's row holds its target");
+    o.model.update(&mut o.h.cx, |m, cx| {
+        let review = m.review();
+        assert!(m.reject_review(&review, None, cx));
+    });
+    o.h.settle();
+    assert!(held(&o).is_empty(), "a rejected proposal lets go");
+    assert!(!o.project.join("dir").join("t.hbt").exists());
+    o.finish();
+}
+
+/// Review BB3-FN F3 = BB3-UI F2 (contract 59, 7: a file the operation chose by its argument is
+/// named by that argument): `export_test`'s fact names its target as the agent gave it, whether it
+/// is outside the open project (absolute), inside it in another spelling than the root's (its
+/// final name `\\?\…`, its letters in other case), inside it as the root spells it, or a project
+/// path; each file is written where the argument says. Catches the made-up `export destination`,
+/// a path from the root in place of the absolute argument, and an export written elsewhere.
+#[gpui::test]
+async fn an_exports_target_is_named_by_the_argument_it_was_given(cx: &mut TestAppContext) {
+    if supervised("aic_f::places::an_exports_target_is_named_by_the_argument_it_was_given") {
+        return;
+    }
+    // A test the CSV form holds: its test and step titles are the TC# and Sequence numbers.
+    let num: &[u8] = b"test 1\n  step 1\n    wait 12 ms\n";
+    let mut o = below(cx, "aic-f-places-export", &[("num.hbt", num)], &[]).await;
+    let outside = o.scratch.root().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let targets = [
+        outside.join("out1.csv").display().to_string(),
+        format!(r"\\?\{}", o.project.join("out2.csv").display()),
+        format!(
+            r"{}\out3.csv",
+            o.project.display().to_string().to_uppercase()
+        ),
+        o.project.join("out4.csv").display().to_string(),
+        "out5.csv".to_owned(),
+    ];
+    for (card, target) in (1u64..).zip(&targets) {
+        let id = (card + 30).to_string();
+        o.send(&super::hand(
+            "p-export-to",
+            &[("N", id.as_str()), ("TARGET", target.as_str())],
+        ));
+        let outcome = settled(&mut o, card, true).await.unwrap();
+        assert_eq!(
+            super::facts(&outcome),
+            super::hand("f-export-target", &[("TARGET", target.as_str())]),
+            "{target}"
+        );
+    }
+    assert!(outside.join("out1.csv").is_file());
+    for name in ["out2.csv", "out3.csv", "out4.csv", "out5.csv"] {
+        assert!(o.project.join(name).is_file(), "{name}");
+    }
     o.finish();
 }
 

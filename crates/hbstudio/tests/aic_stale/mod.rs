@@ -105,6 +105,8 @@ async fn a_new_file_row_goes_stale_with_what_its_analysis_reads(cx: &mut TestApp
     let inputs = crate::support::engine::install(&scratch);
     let project = scratch.root().join("stale-project");
     scratch.write(&project.join("example.hbt"), QUIET);
+    let (source, unreadable) = crate::aic_a::UNREADABLE_SOURCE;
+    scratch.write(&project.join(source), unreadable);
     fs::create_dir_all(project.join("tests")).unwrap();
     let dut = project.join("ecu_a.dut.toml");
     for name in ["ecu_a.dut.toml", "ecu_a.sim.toml"] {
@@ -129,8 +131,26 @@ async fn a_new_file_row_goes_stale_with_what_its_analysis_reads(cx: &mut TestApp
     h.settle();
     let (panel, model) = h.read(|a, _| (a.review_panel().unwrap(), a.models().assist().clone()));
     let mut server = operating(&mut h, &model).await;
-    importing(&mut h, &model, &mut server, 1, "tests/deep.hbt", DEEP).await;
-    importing(&mut h, &model, &mut server, 2, "tests/quiet.hbt", QUIET).await;
+    importing(
+        &mut h,
+        &model,
+        &mut server,
+        1,
+        "tests/deep.hbt",
+        DEEP,
+        || {},
+    )
+    .await;
+    importing(
+        &mut h,
+        &model,
+        &mut server,
+        2,
+        "tests/quiet.hbt",
+        QUIET,
+        || {},
+    )
+    .await;
     model
         .condition::<AssistEvent>(&h.cx, |m, _| {
             m.review().new_files.iter().all(|f| f.analysed)

@@ -88,7 +88,10 @@ pub(super) enum Wait {
     Bench(run::BenchWait),
 }
 
-/// Where a proposed file belongs in the workspace, and the parent held until review ends.
+/// Where a proposed file belongs in the workspace, and the parent held until review ends: held
+/// from the `import_test` card's check while the card has not ended or a row of its proposal is
+/// in the review, let go once neither holds, however the card ended (refused, withdrawn, its
+/// turn's end, a failure: review BB3-FN F4; `forget_new_files`).
 pub(super) struct ProposalTarget {
     pub(super) root: PathBuf,
     pub(super) workspace_path: Arc<Path>,
@@ -163,14 +166,15 @@ pub(super) fn spoken(make: impl Fn(hbs_schema::language::Language) -> String) ->
     Words { en, ko }
 }
 
-/// A station's refusal as an operation's reason: the person's notice's words made with each
-/// location by its place in the open project `root` (`StationError::message_with_paths`,
-/// `hbs_view_run::engine_place`: the engine's file and its folder are in the install, contract
-/// 59, 7).
+/// A station's refusal of a bench request as an operation's reason: the person's notice's words
+/// made with each location by its place in the open project `root` (`StationError::
+/// message_with_paths`, `hbs_view_run::engine_place`: the engine's file and the folder it is
+/// started in are in the install; any other location, `벤치 입력`; contract 59, 7).
 pub(super) fn station_words(error: &hbs_station::StationError, root: Option<&Path>) -> Words {
     spoken(|lang| {
         error.message_with_paths(lang, &|path| {
-            hbs_view_run::engine_place(lang, root, hbs_view_run::station_engine(error), path)
+            let engine = hbs_view_run::station_engine(error);
+            hbs_view_run::engine_place(lang, root, engine, path, paths::role::BENCH_INPUT)
         })
     })
 }
@@ -458,19 +462,14 @@ impl Assembly {
             return;
         };
         let (operation, approval) = (held.operation.clone(), held.approval);
-        // The availability again: the check ran in the background.
+        // The availability again: the check ran in the background. Every reason of the
+        // arguments themselves is said here, before any approval (contract 59, 3, 4.1).
         let ready = self
             .operation_available(&operation, cx)
             .and(checked.map_err(OperationRefusal::Words))
             .and_then(|paths| {
-                if paths.project.is_some()
-                    && paths.project.as_deref() != self.project_root(cx).as_deref()
-                {
-                    return Err(OperationRefusal::Words(phrase(
-                        "The open project changed",
-                        "열린 프로젝트가 바뀜",
-                    )));
-                }
+                paths::same_project(&paths, self.project_root(cx).as_deref())
+                    .map_err(OperationRefusal::Words)?;
                 self.argument_state(&operation, &paths, cx)
                     .map_err(OperationRefusal::Words)?;
                 Ok(paths)
@@ -482,6 +481,8 @@ impl Assembly {
                 return;
             }
         };
+        // An import's target is held from its check for the review's row of its proposal; the
+        // card's end lets it go when no row of it is in the review (`forget_new_files`).
         if let Operation::ImportTest { .. } = &*operation
             && let (Some(root), Some(Some(target)), Some(name)) =
                 (&paths.project, paths.files.get(1), paths.names.get(1))
@@ -494,16 +495,6 @@ impl Assembly {
                     selected: target.clone(),
                 },
             );
-        }
-        if approval.is_some()
-            && let Some((arg, _)) = path_args(&operation)
-                .iter()
-                .zip(&paths.files)
-                .find(|(_, file)| file.as_ref().is_some_and(|p| !p.parent_exists()))
-        {
-            let reason = paths::missing_parent(&arg.given);
-            self.could_not(card, reason, cx);
-            return;
         }
         match approval {
             None => {
@@ -529,17 +520,6 @@ impl Assembly {
 
     /// The model ended the held card (`OperateEvent::Ended`): no more of it (4.3, 5).
     fn card_ended(&mut self, card: u64, cx: &mut Context<Self>) {
-        if !self
-            .models
-            .assist
-            .read(cx)
-            .review()
-            .new_files
-            .iter()
-            .any(|row| row.card == card)
-        {
-            self.operate.proposal_targets.remove(&card);
-        }
         let Some(held) = self.operate.held.take_if(|held| held.card == card) else {
             return;
         };
@@ -553,6 +533,13 @@ impl Assembly {
             }
             _ => {}
         }
+    }
+
+    /// The `import_test` cards whose target the assembly holds now ([`ProposalTarget`], in card
+    /// order): the hidden state review BB3-FN F4 found kept, for the tests that see it let go.
+    #[cfg(feature = "fixtures")]
+    pub fn held_import_targets(&self) -> Vec<u64> {
+        self.operate.proposal_targets.keys().copied().collect()
     }
 
     fn finish_refusal(&mut self, card: u64, refusal: OperationRefusal, cx: &mut Context<Self>) {
@@ -570,6 +557,7 @@ impl Assembly {
                         root.as_deref(),
                         cause.engine(),
                         path,
+                        paths::role::RUN_INPUT,
                     )
                 };
                 let answer = render(|language| {
@@ -838,6 +826,29 @@ impl Assembly {
             O::ExportTest { source, .. } if !source.to_ascii_lowercase().ends_with(".hbt") => {
                 Err(one_line(&self.fixed.no_such_view))
             }
+            // The arguments' own reasons, before any approval (3, 4.1; review BB3-FN F5): a
+            // source that is not there (unless its document is open: the export converts the
+            // open document), a target that is no CSV file by its name, a target that is there
+            // already (an export never replaces).
+            O::ExportTest { source, target } => {
+                let source_file = checked.files.first().and_then(Option::as_deref);
+                if source_file.is_some_and(|f| !f.is_file())
+                    && self.selected_document(source_file, cx).is_none()
+                {
+                    return Err(paths::with_path(StatusWord::NoSuchFileInTheProject, source));
+                }
+                let root = self.project_root(cx);
+                act::export_test_target(checked.files.get(1), target, root.as_deref())
+            }
+            O::ImportTest { source, target } => {
+                act::import_state(source, target, checked, self.project_root(cx).as_deref())
+            }
+            O::OpenDocument { path } => match selected {
+                Some(at) if !at.is_file() && self.selected_document(selected, cx).is_none() => {
+                    Err(paths::with_path(StatusWord::NoSuchFileInTheProject, path))
+                }
+                _ => Ok(()),
+            },
             // The debug key's judgment with the file's tab active (G8): a plan replay where the
             // key opens one; then the run's inputs as a run's (4.4).
             O::ReplayPlan { file, profile } => {
@@ -882,8 +893,8 @@ impl Assembly {
                 self.chosen_profile(profile.as_deref(), cx)
             }
             O::ListTests { file: Some(file) } => self.test_file_state(file, paths, cx),
-            O::ExportRecord { id, .. } => match self.record_folder(id, cx) {
-                Some(_) => Ok(()),
+            O::ExportRecord { id, path, .. } => match self.record_folder(id, cx) {
+                Some(_) => act::target_free(checked.files.first(), path),
                 None => Err(act::no_record(id)),
             },
             O::NewTest { path } => match selected {
@@ -896,8 +907,9 @@ impl Assembly {
                 })),
                 _ => Ok(()),
             },
-            O::OpenFolder { path } => match paths.first() {
-                Some(at) if !at.is_dir() => Err(render(|lang| {
+            // Whether the folder is there was asked by the check, off the foreground.
+            O::OpenFolder { path } => match checked.folders.first() {
+                Some(false) => Err(render(|lang| {
                     hbs_ui::ui_format!(lang, "No such folder {path}", "폴더 없음 {path}")
                 })),
                 _ => Ok(()),

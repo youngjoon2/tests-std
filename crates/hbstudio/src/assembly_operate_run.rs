@@ -914,6 +914,7 @@ impl Assembly {
                                             root.as_deref(),
                                             error.path(),
                                             path,
+                                            super::paths::role::BENCH_INPUT,
                                         )
                                     })
                                 })

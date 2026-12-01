@@ -34,38 +34,42 @@ pub(super) fn failure(e: CleanupError) -> RunError {
     RunError::InvalidInput(failure_reason(&e))
 }
 fn failure_reason(e: &CleanupError) -> hbs_schema::language::LocalizedText {
-    failure_with_paths(e, &|p| p.display().to_string())
+    failure_with_paths(e, &|p, _| p.display().to_string())
 }
 
+/// The cleanup's reason in both languages, each location named as `show` names it in that
+/// language ([`super::load::record_member`]).
 fn failure_with_paths(
     e: &CleanupError,
-    show: &dyn Fn(&Path) -> String,
+    show: &dyn Fn(&Path, hbs_schema::language::Language) -> String,
 ) -> hbs_schema::language::LocalizedText {
     match e {
         CleanupError::OutsideSelection => {
             hbs_schema::human_text!("Entry outside selected history", "이력의 삭제 대상과 다름")
         }
         CleanupError::UnexpectedEntry(p) => hbs_schema::human_text!(
-            "Entry is not owned by the run · {}",
+            |lang| "Entry is not owned by the run · {}",
             "실행 기록이 소유하지 않는 항목 · {}",
-            show(p)
+            show(p, lang)
         ),
         CleanupError::IdentityChanged(p) => hbs_schema::human_text!(
-            "Selected entry changed · {}",
+            |lang| "Selected entry changed · {}",
             "삭제 대상을 고른 뒤 바뀜 · {}",
-            show(p)
+            show(p, lang)
         ),
         CleanupError::Pending { folder, cause } => {
             let why = failure_with_paths(cause, show);
             hbs_schema::human_text!(
                 |lang| "Cleanup interrupted · {} · {}",
                 "정리 중단 · {} · {}",
-                show(folder),
+                show(folder, lang),
                 why.text(lang)
             )
         }
         CleanupError::Access { path, detail } => {
-            hbs_schema::language::LocalizedText::same(format!("{} · {detail}", show(path)))
+            hbs_schema::language::LocalizedText::render(|lang| {
+                format!("{} · {detail}", show(path, lang))
+            })
         }
         CleanupError::Record(e) => {
             let why = super::load::store_reason_with_paths(e, show);
@@ -337,7 +341,9 @@ impl Runs {
         if let Err(cause @ CleanupError::Pending { .. }) = &result {
             entry.state = EntryState::Unreadable(ResultsError::Read {
                 path: folder.clone(),
-                detail: failure_with_paths(cause, &|p| super::load::record_member(folder, p)),
+                detail: failure_with_paths(cause, &|p, lang| {
+                    super::load::record_member(folder, p, lang)
+                }),
             });
             self.interrupted_removals
                 .insert(folder.clone(), (entry, store));

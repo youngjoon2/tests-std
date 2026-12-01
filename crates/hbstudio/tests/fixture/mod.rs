@@ -48,6 +48,27 @@ const UX_4_7: &str = "### 4.7 문서를 여는 한도와 저장 [요구]";
 /// The heading of `ux.md` 11, the settings screen.
 const UX_11: &str = "## 11. 설정 화면";
 
+/// Review BB3-FN F5 = BB3-UI F3, F11 (judgment J96 11): the reasons an AI operation's card gives
+/// that package BB3-FIX-OP made or moved are `ux.md` 3's fixed words in both languages, each
+/// written there as its pair (`` `한국어` / `English` ``); the product's words are each the hand
+/// words of the assembly's own tests. Catches a card's reason that is in no document.
+#[test]
+fn the_operations_reasons_are_ux_3s_words() {
+    let words = section(UX, UX_3);
+    for (korean, english) in [
+        ("열린 프로젝트가 바뀜", "The open project changed"),
+        ("경로에 상위 폴더가 없음", "The path has no parent folder"),
+        ("경로에 NUL 글자가 있음", "The path holds a NUL character"),
+        ("시스템의 글 없음", "No system text"),
+        ("대상이 이미 있음 {경로}", "Target already exists {path}"),
+        ("파일이 이미 있음 {경로}", "File already exists {path}"),
+        ("고른 기록 없음", "No record selected"),
+    ] {
+        let pair = format!("`{korean}` / `{english}`");
+        assert!(words.contains(&pair), "{pair} is not in ux.md 3");
+    }
+}
+
 /// Catches a command id or title, or their order, changed in the product but not in the
 /// fixture.
 #[test]

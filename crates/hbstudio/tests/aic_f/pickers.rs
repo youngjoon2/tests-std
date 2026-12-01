@@ -55,15 +55,13 @@ async fn the_pickers_files_are_read_as_the_engine_reads_them(cx: &mut TestAppCon
     let shown = facts(&outcome);
     assert!(shown.contains(&hand("f-profile-board", &[])), "{shown}");
     assert!(shown.contains(&hand("f-profile-child", &[])), "{shown}");
-    let bad_path = o.project.join("bad.dut.toml");
-    let refused = hbs_workspace::read_profile_chain(&bad_path, &[]);
-    let [en, ko] = hbs_schema::language::Language::ALL.map(|lang| match &refused {
-        Err(error) => error.message_in(lang).replace(
-            &*o.project.join("missing.dut.toml").to_string_lossy(),
-            "missing.dut.toml",
-        ),
-        Ok(_) => panic!("the chain of bad cannot be read"),
-    });
+    // The read's own words, written by hand (review BB3-FN F16): the parent that is not there
+    // by its path from the project, the system's text of its open as the system writes it.
+    let system = std::io::Error::from_raw_os_error(2).to_string();
+    let [en, ko] = [
+        format!("missing.dut.toml · OS message: {system}"),
+        format!("missing.dut.toml · 운영체제 원문: {system}"),
+    ];
     let expected = hand_raw(
         "f-profile-bad",
         &[("EN", &json_text(&en)), ("KO", &json_text(&ko))],

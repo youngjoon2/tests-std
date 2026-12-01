@@ -371,7 +371,10 @@ impl Assembly {
                 }
                 // Contract 59 (4.4 (b)): a new file is analysed as a review is.
                 hbs_assist::AssistEvent::NewFileProposed { card } => s.review_new_file(*card, cx),
-                hbs_assist::AssistEvent::ConversationChanged => {}
+                // A card that ended (refused, withdrawn, its turn's end, a failure) lets go of
+                // the import target it held unless its proposal is in the review (review
+                // BB3-FN F4): the operations' snapshot changed with it.
+                hbs_assist::AssistEvent::ConversationChanged => s.let_go_of_targets(cx),
             },
         ));
         self.update_agent_paths(cx);

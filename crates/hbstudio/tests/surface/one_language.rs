@@ -1178,7 +1178,7 @@ const SYSTEM_TEXT: [(&str, &str, &str); 24] = [
 ];
 
 /// More places of the third rule that are the system's text, in the files of the assembly.
-const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 5] = [
+const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 6] = [
     (
         "hbstudio/src/assembly_assist.rs",
         "e.to_string()",
@@ -1198,6 +1198,11 @@ const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 5] = [
         "hbstudio/src/assembly_operate_paths.rs",
         "error.to_string()",
         "the operating system's text of a path it could not resolve (contract 59, 4.4 (a))",
+    ),
+    (
+        "hbstudio/src/assembly_operate_act.rs",
+        "error.to_string()",
+        "the operating system's \"not found\" of an import's source that is not there, as its read says it (contract 59, 4.4; judgment J85)",
     ),
     (
         "hbstudio/src/main.rs",

@@ -3,7 +3,7 @@
 //! the CSV export names; `list_packs` is the pack manager's list, its state words and its
 //! registry problems' words. The engine is the installed one with the simulator twin.
 use super::{facts, hand, hand_raw, json_text, settled};
-use crate::aic_p::{LIMITS, Setup, operated, operated_as};
+use crate::aic_p::{LIMITS, Setup, operated_as, operated_with};
 use gpui::TestAppContext;
 use hbs_assist::operate::Outcome;
 
@@ -141,20 +141,44 @@ async fn a_record_is_the_results_views(cx: &mut TestAppContext) {
     o.leave();
 }
 
+/// The words of a pack state of the pack manager's rows (`ux.md` 3), by its record spelling,
+/// written by hand (review BB3-FN F16).
+fn pack_state_words(spelling: &str) -> [&'static str; 2] {
+    match spelling {
+        "product" => ["Product location (verified)", "제품 자리(확인됨)"],
+        "product_unverified" => ["Product location (unverified)", "제품 자리(미검증)"],
+        "enabled" => ["Explicitly permitted", "명시 허용"],
+        "not_enabled" => ["Not permitted", "허용 안 됨"],
+        "changed" => ["Changed since approval", "허용 뒤 바뀜"],
+        "development" => ["In development", "개발 중"],
+        other => panic!("a pack state without words here: {other}"),
+    }
+}
+
 /// `list_packs` is the pack manager's list: a pack row for each pack and place whose state words
-/// are the ones the manager's row shows, and its registry problems with the manager's words.
-/// Catches a state word or a problem text that is not the manager's, and a pack at a place left
-/// out.
+/// are the ones the manager's row shows, and its registry problems with the manager's words: the
+/// project pins a pack no place has (`nowhere = "=0.1.0"`), `nowhere · 고정한 판 =0.1.0 없음`.
+/// The words are written by hand (review BB3-FN F16). Catches a state word or a problem text that
+/// is not the manager's, a problem left out, and a pack at a place left out.
 #[gpui::test]
 async fn the_packs_are_the_pack_managers(cx: &mut TestAppContext) {
     if supervised("aic_f::views::the_packs_are_the_pack_managers") {
         return;
     }
-    let mut o = operated(cx, "aic-f-packs", b"language = 'ko'\n", None).await;
+    let pinned: &[u8] = b"schema = 1\n\n[pack]\nnowhere = \"=0.1.0\"\n";
+    let mut o = operated_with(
+        cx,
+        "aic-f-packs",
+        b"language = 'ko'\n",
+        None,
+        &[("hbstudio.toml", pinned)],
+        None,
+    )
+    .await;
     super::command(&mut o, "hbstudio.panel.packs").unwrap();
     o.h.main_window().draw();
     o.h.settle();
-    let (rows, packs, problems) = o.h.read(|a, cx| {
+    let (rows, packs) = o.h.read(|a, cx| {
         let panel = a.packs_panel().expect("the pack manager");
         let rows = hbs_view_packs::fixtures::rows(panel.read(cx));
         let state = a.models().registries().unwrap().read(cx).state();
@@ -172,24 +196,20 @@ async fn the_packs_are_the_pack_managers(cx: &mut TestAppContext) {
                         p.version.clone(),
                         place.as_str(),
                         p.state.as_str(),
-                        [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-                            .map(|lang| hbs_view_packs::pack_state_text_in(lang, p.state)),
+                        pack_state_words(p.state.as_str()),
                     )
                 })
             })
             .collect();
-        let problems: Vec<_> = registry
-            .problems()
-            .iter()
-            .map(|p| {
-                let local = hbs_view_packs::registry_problem_text_in(hbs_ui::UiLanguage::Korean, p);
-                let shared = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-                    .map(|lang| hbs_view_packs::registry_problem_fact_in(lang, p));
-                (local, shared)
-            })
-            .collect();
-        (rows, packs, problems)
+        (rows, packs)
     });
+    let problems = [(
+        "nowhere · 고정한 판 =0.1.0 없음",
+        [
+            "nowhere · Pinned version =0.1.0 is missing",
+            "nowhere · 고정한 판 =0.1.0 없음",
+        ],
+    )];
     assert!(!packs.is_empty(), "the product packs are listed");
     o.send(&hand("c-packs", &[]));
     let outcome = settled(&mut o, 1, false).await.unwrap();
@@ -219,7 +239,7 @@ async fn the_packs_are_the_pack_managers(cx: &mut TestAppContext) {
         "{shown}"
     );
     for (local, [en, ko]) in &problems {
-        assert!(rows.iter().any(|r| r.ends_with(local.as_str())), "{rows:?}");
+        assert!(rows.iter().any(|r| r.ends_with(local)), "{rows:?}");
         let expected = hand_raw(
             "f-evidence",
             &[("EN", &json_text(en)), ("KO", &json_text(ko))],
