@@ -171,6 +171,8 @@
 | 고정 문구 | 풀리지 않음 | `unresolved` | 레지스트리에서 찾지 못한 명령 줄과 그 진단의 심각도다. 별도의 심각도다. 줄은 그대로 두고 실행은 거부한다 | 5장, 6.9절 |
 | 변환 | 변환할 수 없음(이유) | cannot convert | 줄의 뜻을 다른 테스트 형식(CSV)에 그대로 옮길 수 없다. 이유와 함께 보인다. 이유의 낱말은 변환기의 한 표다(`hbs_plan::scenario_csv::Reason::label`) | 6장, [ux.md](ux.md) 3절 |
 | 변환 | 대응 없음 | `Unmapped`, No mapping | 변환할 수 없음의 이유 하나. 줄은 풀리지만 팩이 그 동작·읽기·대기 또는 인자에 CSV 꼴(명령, 키)을 선언하지 않았다. 세부는 `역할.동작`이다. 레지스트리가 이름을 선언하지 않은 `풀리지 않음`과 다른 낱말이다(판정 J47) | [ux.md](ux.md) 3절 |
+| 변환 | 초안 가져오기 | draft import, `scenario_csv::draft` | 옛 CSV 테스트 파일을 `.hbt`로 가져오되, 모든 행이 바뀌는 슬롯만 바꾸고 다른 행은 원문을 지닌 변환 안 된 줄로 남기는 것. 엄격한 변환 곁의 갈래이고 엄격한 변환이 되는 파일의 초안은 그 결과와 같다 | [ADR 0056](../adr/0056-csv-draft-import.md), [scenario-csv.md](../interfaces/scenario-csv.md) |
+| 변환 | 변환 안 된 줄 | `unconverted`, Unconverted line | 초안에서 바뀌지 않은 CSV 행을 원문 그대로 지닌 줄 `unconverted <이유> '<원문>'`. 이유는 닫힌 낱말 여덟이다. 그런 줄이 남은 동안 그 파일은 `unconverted-line`(풀리지 않음)으로 어떤 대상으로도 돌지 않는다. 다시 변환하거나 `.hbt`로 고쳐 쓴다 | [ADR 0056](../adr/0056-csv-draft-import.md), 6장, [ux.md](ux.md) 3절 |
 | AI 조작 | 가용성 확인 중 | checking availability | 앱이 받은 조작의 가용성을 사람의 명령과 같은 함수로 보는 중이다 | 계약 59 |
 | AI 조작 | 허용 기다림 | awaiting approval | 바꿈·실행·벤치 조작이 카드에서 사람의 [허용]을 기다린다 | 9장, [ADR 0045](../adr/0045-ai-agent-operates-the-app.md) |
 | AI 조작 승인 | 허용됨 / 늘 허용(이 대화) / 승인 없이 진행 | `asked` / `kind_allowed` / `without_approval` | 카드의 둘째 축이고 상태 뒤에 붙는다. 사람이 이 카드에서 허용했다 / 사람이 그 동작을 이 대화 동안 허용했다 / 설정 11이 켜져 있었다 | 9장, 계약 59 |
@@ -217,6 +219,7 @@
 | 드라이버(능력별) | 이 장비에서 동작·안전 검증 | action- and safety-verified on this device | 사람이 DUT를 떼고 동작 탐침을 돌렸다 | 4장 |
 | 팩 | 코드 없음 / 개발 중 / 허용 뒤 바뀜 / 템플릿(미검증) | no code / in development / changed since enabled / template (unverified) | 팩 관리자의 표시 | 4장, 10장 |
 | 팩 | 허용 안 됨 | not enabled | 이 PC에서 허용되지 않은 팩이다. 2단계에는 코드 없는 팩이 이 상태에서도 선언을 카탈로그, 정적 검사, 시뮬레이션 실행에 주고, 그 선언을 보이는 곳마다 이 낱말이 팩과 함께 붙는다. 코드 있는 팩은 아무것도 주지 않는다 | 4장, [ADR 0028](../adr/0028-stage-2-contract-decisions.md) |
+| 팩 | 디버거 팩 없음 | no debugger pack | 벤치 설정 마법사의 드라이버 단계에서 고른 타입이 제품의 디버거 팩 템플릿이 구현하는 `debugger@1`이고, 레지스트리의 어느 팩도 그 타입의 드라이버를 선언하지 않았다. 설치 길(앱 폴더 `templates\`의 템플릿을 프로젝트 팩 자리로 복사, `target.toml`, 허용)과 함께 보인다. 디버거 팩은 그 템플릿에서 꾸린, `debugger@1`의 실행 드라이버를 담은 팩이다 | 4장, [ux.md](ux.md) 3절, 꾸러미 ONB-2 |
 | 통전 기록부 | 통전 가능성 남음 | may still be energized | 통전 기록부에 아직 지우지 못한 의도가 남은 채널. 벤치·장비·끝점·채널·역할 이름과 함께 보인다. 실제 통전의 확인이나 측정이 아니다 | 7장, 계약 51, [ux.md](ux.md) 3절 |
 | 근거의 출처 | 벤치 로컬 층 | `bench_local` | 벤치의 값(주소, unit, 기대 신원, 설정)을 이 PC의 로컬 층이 썼다. 공용 층이 쓴 값은 `벤치 파일`이다 | 2장, 7장, [ADR 0057](../adr/0057-local-bench-layer.md) |
 | 가용성의 이유 | 주소 없음 | `no_address` | 벤치의 두 층 모두 그 장비의 주소를 쓰지 않았다: `쓸 수 없음(주소 없음)`. 그 장비는 열지 않는다. 정적 검사와 시뮬레이션은 주소를 보지 않는다 | 7장, [ADR 0057](../adr/0057-local-bench-layer.md) |

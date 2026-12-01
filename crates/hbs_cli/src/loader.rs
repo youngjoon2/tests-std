@@ -855,6 +855,37 @@ pub(crate) fn bench_context(
     })
 }
 
+/// What `hbs convert` reads beside the CSV file (ADR 0056, `hbs_cli.md` 23): A2 and A3 for the
+/// new `.hbt` file at `destination`, as for a test file there: its project and project file, and
+/// the registry of the product place, the user place of the install and the project place, with
+/// this PC's trust record as a check reads it. The project file's diagnostics and the registry
+/// problem lines are written (20.9); a stop writes its message and is the error. `destination`
+/// is the file to be made: it need not be there.
+pub(crate) fn conversion_registry(
+    destination: &Path,
+    install: &Install,
+    err: &mut dyn Write,
+) -> Result<Arc<Registry>, CliError> {
+    let mut loader = Loader {
+        read: Read::default(),
+        err,
+    };
+    loader.unicode(destination)?;
+    loader.unicode(install.packs())?;
+    let project = loader.project(&[destination])?;
+    let Registered { snapshot, .. } =
+        loader.registry(install, project.as_ref(), install.machine_root())?;
+    let mut lines = Lines::new(&[]);
+    for shown in &loader.read.project {
+        lines.file(shown, true);
+    }
+    lines.problems(&loader.read.registry);
+    for line in &lines.lines {
+        say(loader.err, line);
+    }
+    Ok(snapshot.registry)
+}
+
 /// A profile a bench file names, read as A8 reads a listed profile (20.5.2): its chain from the
 /// file `leaf`, each file's diagnostics written and counted (the second value: one is an error),
 /// the layers resolved. A profile that cannot be read or used is its reason in both languages

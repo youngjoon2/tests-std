@@ -207,6 +207,28 @@ pub(crate) fn unit_unknown_of(
     }
 }
 
+/// `unconverted-line` (ADR 0056): the reason of the line in the words of `ux.md` 3.
+pub(crate) fn unconverted(reason: hbs_script::UnconvertedReason) -> Wording {
+    use hbs_schema::language::Language;
+    use hbs_schema::language::StatusWord;
+    let words = |language| {
+        (
+            StatusWord::UnconvertedLine.text(language),
+            crate::scenario_csv::unconverted_label(reason, language),
+        )
+    };
+    let (line, english) = words(Language::English);
+    let (korean_line, korean) = words(Language::Korean);
+    Wording {
+        english: format!(
+            "Unresolved. {line} ({english}): a CSV row of the draft did not convert. Convert it again or write it in .hbt. Execution is unavailable."
+        ),
+        korean: format!(
+            "풀리지 않음: {korean_line}({korean}). CSV 초안의 바뀌지 않은 행이다. 다시 변환하거나 .hbt로 고쳐 쓴다. 줄은 그대로 두고 실행은 거부한다."
+        ),
+    }
+}
+
 /// `needs-window` (design 6.9): the source as written.
 pub(crate) fn needs_window(source: &str) -> Wording {
     Wording {

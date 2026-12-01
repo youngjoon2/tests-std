@@ -82,7 +82,7 @@ pub enum ScriptKind { VersionUnknown, TitleDuplicate, SectionOrder, UnknownKeywo
 impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 ```
 
-계약 22가 더한 나머지 표면(`Call`, `Start`, `Param`, `ParamType`, `OnFail`, `WatchMode`, `Radix`, `Reference`, `MAX_DEPTH`, 편집, 빠른 수정, 표준 표기, 토큰, 개요)은 16.1절이다. 계약 15의 부분집합 표지(`NodeKind::Unsupported`, `UnsupportedKind`, `ValueExpr::Unsupported`, `ScriptKind::NotSupportedYet`)는 구현 꾸러미 S2-N4a가 없앴다(16.3절).
+계약 22가 더한 나머지 표면(`Call`, `Start`, `Param`, `ParamType`, `OnFail`, `WatchMode`, `Radix`, `Reference`, `MAX_DEPTH`, 편집, 빠른 수정, 표준 표기, 토큰, 개요)은 16.1절이다. CSV 초안의 줄(`NodeKind::Unconverted`, `Unconverted`, `UnconvertedReason`, `UNCONVERTED`, 꾸러미 CSVD)은 31절이다. `Keyword`는 그 줄의 머리를 갖지 않는다. 계약 15의 부분집합 표지(`NodeKind::Unsupported`, `UnsupportedKind`, `ValueExpr::Unsupported`, `ScriptKind::NotSupportedYet`)는 구현 꾸러미 S2-N4a가 없앴다(16.3절).
 
 | 타입 | 뜻 | 불변식 |
 |---|---|---|
@@ -678,6 +678,7 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 | 정확히 `test`, `about`, `step` | 제목 줄(17.2절). 아래의 글자 검사를 하지 않는다 |
 | (여기서 5.2절의 글자 검사를 한다) | |
 | 부모가 타입 있는 명령, `call`, `start` 줄이고, 첫 조각이 이름이고 둘째 조각이 `=`인 줄 | 인자 줄. 키워드보다 먼저 본다: `id=0x18FF50E5`와 `in = 3`도 인자 줄이다 |
+| 정확히 `unconverted`(꾸러미 CSVD, ADR 0056) | 변환 안 된 줄(31절). 키워드가 아니다 |
 | 머리 키워드 31개(사람의 줄 `ask`, `operator`를 포함해, 꾸러미 FX-ASK1·FX-ASK2) | 그 키워드의 꼴(18.2절) |
 | 이름 둘을 점 하나로 이은 것 | 명령 |
 | 이름 셋을 점으로 이은 것 | 벤더 동작 |
@@ -731,7 +732,7 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 
 ### 19.1 자리가 받는 줄
 
-**항목 줄**은 명령, `call`, `start`, `within`, `wait`, `wait until`, `expect`, `always`, `never`, `let`, `stop`, `attach`, `repeat`, `for each`, 그리고 사람의 줄 `ask`, `operator`다(꾸러미 FX-ASK1). **본문 줄**은 항목 줄과 `step`이다. **머리 줄**은 `about`, `id`, `tags`, `duts`, `needs`, `on`, `watch`다.
+**항목 줄**은 명령, `call`, `start`, `within`, `wait`, `wait until`, `expect`, `always`, `never`, `let`, `stop`, `attach`, `repeat`, `for each`, 그리고 사람의 줄 `ask`, `operator`다(꾸러미 FX-ASK1). CSV 초안의 `unconverted` 줄도 항목 줄이다(꾸러미 CSVD). 다만 그룹 안은 깊이와 상관없이 그 줄을 받지 않는다(31.3절). **본문 줄**은 항목 줄과 `step`이다. **머리 줄**은 `about`, `id`, `tags`, `duts`, `needs`, `on`, `watch`다.
 
 | 부모 | 받는 줄 |
 |---|---|
@@ -923,6 +924,7 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
   - 인자의 값(명령, `call`, `start`, 인자 줄, 읽기의 인자): `이름=값`으로 붙이고, 양은 단위를 붙인다(`voltage=12V`).
   - 그 밖의 양(`within`, `wait`, 비교의 값, 범위, `param`의 범위와 기본값, 값 목록, `for`의 값): 수와 단위 사이에 공백 하나(`within 3 s`, `in 0.1 A .. 0.5 A`).
   - 값 목록의 `,`는 앞 값에 붙이고 뒤에 공백 하나(`9 V, 12 V`). `let`과 `param`의 `=`는 앞뒤에 공백 하나.
+- **변환 안 된 줄.** 세 토큰 사이를 공백 하나로 쓰고 원문 조각은 그대로다(31.4절).
 - **바꾸지 않는 것.** 제목과 `about`의 글, 주석과 줄 끝 주석 앞의 공백 구간, 빈 줄, 따옴표 안의 글, 수의 철자(`0x`, `_`, 부호, 끝의 0), BOM, 줄바꿈, 마지막 줄바꿈의 유무.
 - **거절.** 스크립트에 층 `syntax`나 `structure`의 `error` 진단이 하나라도 있으면 통째로 `HasErrors`이고 패치가 없다(OD-23 (i)). 경고(`window-not-attached`)는 거절하지 않는다.
 - **보장.** 결과에 `format`을 다시 하면 패치가 없다. 정리한 문서는 같은 노드 종류와 값을 같은 순서로 갖고 새 진단이 없다. 이미 표준인 문서는 패치가 없다.
@@ -963,6 +965,8 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 | `Broken` | `Broken`, `Uninterpreted` 줄의 코드 토큰. 그 줄의 줄 끝 주석은 `Comment`다 |
 
 `Operand::Bare`의 부류는 `Member`다: 맨 이름은 그 문맥이 읽는 것의 읽기나 필드다(타입 파일의 `output == off`. 꾸러미 S2-N4a의 읽기 2).
+
+변환 안 된 줄(31절)의 `unconverted`와 이유 낱말은 `Keyword`, 원문 조각은 `Text`다(꾸러미 CSVD).
 
 화면 기준(`ux.md` 9절 "구문 색")의 여섯 종류와의 대응은 G 차선의 `token_kind`가 정한다. 이 문서가 권하는 대응은 키워드 ← `Keyword`, 이름 ← `Role`·`Argument`·`Name`, 명령 ← `Member`, 값 ← `Number`·`Unit`·`Word`, 글 ← `Text`·`Title`, 주석 ← `Comment`이고, `Type`, `Reference`, `Operator`, `Broken`은 색이 없다(`editor.foreground`).
 
@@ -1187,3 +1191,41 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 중복 테스트 제목·id는 파서가 거부한다. 테스트와 그룹을 복제할 때는 `DuplicateNamed`로 새 이름과 필요한 새 id를 함께 받아 복사본의 해당 토큰만 바꾼다. 주석과 나머지 자손은 그대로다.
 
 작성 명령 `insert_at`으로 새 step·반복·관측 창의 머리만 넣으면 새 머리 자체의 `empty-block` 또는 `empty-window` 진단을 그대로 가진 초안이 된다. 첫 자식을 넣기 전에는 이 진단을 실행 가능으로 바꾸지 않는다. 기존 동작 `edit(InsertChild)`의 진단 규칙은 계약 23대로다.
+
+## 31. 변환 안 된 줄 (꾸러미 CSVD, ADR 0056)
+
+CSV 초안 가져오기([scenario-csv.md](scenario-csv.md) 「초안 가져오기」)가 쓰는 줄 `unconverted REASON '행'`이다. 이 크레이트는 그 줄을 읽기만 한다. 실행을 막는 것은 `hbs_plan`의 `unconverted-line`이다([hbs_plan.md](hbs_plan.md) 4.12절).
+
+### 31.1 표면
+
+```rust
+pub const UNCONVERTED: &str = "unconverted";
+#[non_exhaustive] pub enum NodeKind { /* … */ Unconverted(Unconverted) }
+pub struct Unconverted { pub reason: Spanned<UnconvertedReason>, pub original: Spanned<String> }
+pub enum UnconvertedReason { Unresolved, Param, Conflict, Structure, Timing, Declaration, Slot, Hold }   // + Copy, Ord, Hash
+impl UnconvertedReason {
+    pub const ALL: [UnconvertedReason; 8];
+    pub fn as_str(&self) -> &'static str;
+    pub fn parse(word: &str) -> Option<UnconvertedReason>;
+}
+```
+
+- `UNCONVERTED`는 줄 머리 낱말이고 `Keyword`가 아니다. `Keyword`는 사람이 쓰는 31개 그대로다(2절, 18.1절). 작성 목록, 완성, 키워드 도움말(`hbs_catalog`의 `KEYWORD_ENTRIES`)은 `Keyword`로 만들어지므로 이 줄을 내지 않는다. 머리를 가르는 `Head::Unconverted`는 이 크레이트 안의 것이다.
+- `UnconvertedReason`의 철자는 `unresolved`, `param`, `conflict`, `structure`, `timing`, `declaration`, `slot`, `hold`이고 `ALL`의 차례가 그 차례다. `parse`는 철자 그대로만 받는다(대소문자를 가린다).
+- `original`의 값은 작은따옴표 구간의 글이고 `''`는 작은따옴표 하나다(17.7절의 원문 값). 범위는 따옴표를 포함한 조각이다. `Hold`이면 그 값은 CSV 행이 아니라 테스트가 닿지 않는 해제 명령(`main.off`)이다.
+
+### 31.2 꼴
+
+첫 토큰이 정확히 `unconverted`인 줄이다(18.1절의 키워드보다 먼저 본다. `unconverted.on`은 명령이다). 꼴은 `unconverted 낱말 '원문'` 끝이다. 낱말이 이유의 철자가 아니거나, 원문이 `'...'` 조각 하나가 아니거나(`"..."` 글, 닫히지 않은 따옴표, 수), 그 뒤에 조각이 남으면 `Broken`, `line-invalid`다. 원문 안의 `,`, `=`, `#`, `"`, 탭, 공백은 글자다(따옴표 구간 안이다). 원문 뒤의 `#`은 줄 끝 주석이다.
+
+### 31.3 자리
+
+항목 줄이다(19.1절): 테스트 본문, `step`, 반복의 본문, 파일과 테스트의 `setup`·`teardown`이 받는다. `within`과 명령·`call`·`start` 줄은 받지 않고, 그룹 안은 깊이와 상관없이 받지 않는다(그룹 아래의 `step`, 반복 안도). 받지 않으면 `Broken`, `child-not-allowed`다. 구획 순서(19.2절)는 본문 줄의 번호다.
+
+### 31.4 토큰과 표준 표기
+
+`tokens`(26.1절): `unconverted`와 이유 낱말은 `Keyword`, 원문 조각은 `Text`, 줄 끝 주석은 `Comment`다. `format`(25절): 세 토큰 사이를 공백 하나로 쓰고 원문의 바이트는 그대로다. 들여쓰기는 깊이마다 두 칸이다. `outline`에는 들지 않는다.
+
+### 31.5 시험
+
+`tests/unconverted`: 이유 낱말의 철자와 차례, 머리가 키워드가 아님, 자리(받는 아홉 곳, 받지 않는 일곱 곳), 꼴의 거절(아홉), 원문의 따옴표·주석·`''`, 토큰, 표준 표기, 그리고 한 줄짜리 CSV 행이면 무엇이든(따옴표 두 종류, `,`, `#`, `=`, 양 끝 공백, 탭, ASCII 밖 글자) 원문 값이 그 행과 바이트로 같다는 속성 시험이다.

@@ -1,0 +1,5 @@
+uses example.bench main
+test 1
+  step 1
+    within 20 ms full
+      expect main.edge in 1.5V .. 2V

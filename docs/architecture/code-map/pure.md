@@ -233,10 +233,10 @@ flowchart TD
 | 파일 | 하는 일 | 대표 타입·함수 | 계약 절 |
 |---|---|---|---|
 | `lib.rs` | 모듈 선언과 재수출. 이 크레이트는 동작, 읽기, 타입이 무엇을 선언하는지 묻지 않는다는 크레이트 문서 | | 2, 16.1 |
-| `node.rs` | 해석 결과의 모양. 빈 줄도 주석 줄도 아닌 줄마다 노드 하나 | `Script`, `Node`, `NodeKind`, `Keyword`, `ValueExpr`, `Reference`, `Call`, `Judge`, `Within`, `MAX_DEPTH` | 2, 16.1, 17.10 |
-| `parse.rs` | 문서를 위에서 아래로 한 번 읽는다: 줄의 자리, 머리, 부모가 받는지, 꼴. 노드는 평평한 목록에 두고 끝에 나무로 묶어, 파일의 깊이만큼 재귀하지 않는다 | `parse` | 3, 4.1~4.3, 17~20 |
+| `node.rs` | 해석 결과의 모양. 빈 줄도 주석 줄도 아닌 줄마다 노드 하나 | `Script`, `Node`, `NodeKind`, `Keyword`, `ValueExpr`, `Reference`, `Call`, `Judge`, `Within`, `MAX_DEPTH`, CSV 초안의 줄 `Unconverted`, `UnconvertedReason`, `UNCONVERTED`(꾸러미 CSVD. 머리 낱말은 `Keyword`가 아니다) | 2, 16.1, 17.10, 31 |
+| `parse.rs` | 문서를 위에서 아래로 한 번 읽는다: 줄의 자리, 머리, 부모가 받는지, 꼴. 노드는 평평한 목록에 두고 끝에 나무로 묶어, 파일의 깊이만큼 재귀하지 않는다. `unconverted` 줄은 항목 줄이고 `form`이 그룹 안(조상 사슬)을 거절한다(꾸러미 CSVD) | `parse` | 3, 4.1~4.3, 17~20, 31.3 |
 | `scan.rs` | 줄의 토큰, 따옴표 구간, 조각, 따옴표 밖에 올 수 없는 글자 | (내부) `Scan`, `Pieces`, `OPERATORS` | 3.2, 5.2, 17.1, 17.3 |
-| `form.rs` | 줄의 꼴: 무엇이 줄을 시작하는지, 머리와 자리를 안 뒤 조각이 무엇인지 | (내부) `Head`, `LineForm` | 17.2, 18.1, 18.2 |
+| `form.rs` | 줄의 꼴: 무엇이 줄을 시작하는지, 머리와 자리를 안 뒤 조각이 무엇인지 | (내부) `Head`(꾸러미 CSVD의 `Head::Unconverted`), `LineForm` | 17.2, 18.1, 18.2, 31.2 |
 | `value.rs` | 글이 주는 값. 수는 쓴 그대로, 단위는 쓴 낱말 그대로(찾지 않는다), 글은 풀고, 참조는 이름을 둔다 | (내부) `read`, `Place` | 17.4~17.9 |
 | `condition.rs` | 조건 문법. `.hbt`의 판정 줄, 시뮬레이션 모델과 타입 파일의 `when`, `safe.confirm`이 같은 문법을 쓴다 | `parse_condition`, `Condition`, `Operand`, `ConditionTest`, `CompareOp` | 6, 21 |
 | `kind.rs` | 이 크레이트가 내는 지적의 고정 이름과 문장 | `ScriptKind` | 7, 20 |
@@ -268,6 +268,7 @@ flowchart TD
 | `scripts/`, `scripts_read/`, `s2_scripts/`, `builder/` | 손으로 지은 스크립트와 그 빌더, `parse`가 말뭉치 파일에서 정확히 그 스크립트를 내는지 |
 | `test_files/`, `lossless/`, `s2_files/`, `s2_scenarios/` | 말뭉치 파일의 바이트 성질(TS-8)과 다이제스트, 설계 글과의 대조 |
 | `diag/`, `s2_diag/`, `reference/` | 진단 말뭉치(`.diag`)의 꼴과 `parse`가 내는 진단 |
+| `unconverted/` | CSV 초안의 줄(꾸러미 CSVD): 이유 낱말, 자리, 꼴의 거절, 토큰, 표준 표기, 원문이 CSV 행과 같다는 속성 시험 |
 | `condition/`, `conditions_read/` | 조건 fixture와 `parse_condition` |
 | `rules/` | 계약의 규칙 하나씩 |
 | `properties/`(파일 셋) | 아무 글에 대한 `parse`, `parse_condition`, `tokens`의 성질 |
@@ -313,12 +314,12 @@ flowchart TD
 | `command.rs` | 명령 정의의 한 꼴과 타입이 만드는 멤버 명령 | `CommandDef`, `CommandId`, `CommandKind`, `CommandOrigin`, `Effects`, `member_commands`, `group_command`, `MAX_CALL_DEPTH` | 23.5, 23.6 |
 | `group.rs` | 그룹 명령: `group` 줄 하나의 정의와 그 줄들에서 도출하는 효과 | (내부) `define`, `derive` | 23.6 |
 | `code_command.rs` | 코드 명령 선언의 값을 고른 팩의 단위로 푼다 | `CodeDeclaration`, `CodeParameter`, `CodeOutput` | [5단계 계약 39 · 코드 명령](../../interfaces/hbs_catalog.md#5단계-계약-39--코드-명령) |
-| `csv.rs` | 테스트 문서를 CSV와 주고받을 때 쓰는 명령 철자 선언(`csv-map.toml`)의 복호 | `decode_csv_map`, `CsvMapFile`, `CsvCommand`, `CsvCommands`, `CsvLookup` | [테스트 문서의 CSV 형식](../../interfaces/hbs_catalog.md#테스트-문서의-csv-형식) |
+| `csv.rs` | 테스트 문서를 CSV와 주고받을 때 쓰는 명령 철자 선언(`csv-map.toml`)의 복호 | `decode_csv_map`, `CsvMapFile`, `CsvCommand`, `CsvCommands`, `CsvLookup`, 판 2(꾸러미 CSVD)의 `CsvTarget`, `CsvSource`, `CsvKey`(빌린 보기), `CsvKind::Call`, `EXPECTED_MIN`, `EXPECTED_MAX`. 판 1과 판 2를 읽고, 판 2는 `const`, `words`, `unit`, `kind = "call"`, 기대의 범위를 더 받는다 | [테스트 문서의 CSV 형식](../../interfaces/hbs_catalog.md#테스트-문서의-csv-형식) |
 | `keyword.rs` | 엔진 키워드의 카탈로그 항목. `hbs_script`의 줄 머리 키워드마다 한국어 제목과 도움말 한 줄 | `KEYWORD_ENTRIES`, `keyword_entry`, `KeywordEntry` | 25 |
 | `search.rs` | 명령 검색. 어디에 어떻게 맞는지로만 순위를 매기고 뜻이나 쓰임으로 매기지 않는다 | `Hit`, `HitField` | 23.7 |
 | `snapshot.rs` | 주고받는 값: 레지스트리 하나와 세대, 내용 다이제스트. 복제는 포인터 복사다 | `RegistrySnapshot`, `Generation` | 23.8 |
 | `vendor.rs` | 고른 팩의 벤더 확장. 바탕 타입을 바꾸지 않고 이름으로 쌍둥이를 얻지 않는다 | `VendorDeclaration`, `VendorSet`, `VendorConflict`, `bind_vendor` | 28 |
-| `fixtures/`: `mod.rs`, `builders.rs`, `demo.rs`, `demo_v2.rs`, `registry.rs`, `rules.rs`, `std_pack.rs`, `supply.rs` | 손 fixture(기능 `fixtures`). 1단계와 얼린 std 팩의 타입 파일, `demo` 팩, 부품으로 조립한 레지스트리, 안전 동작 규칙의 사례 표, 2단계에 넓힌 구조체의 빌더 | `registry_std`, `std_registry`, `registry_demo`, `std_snapshot`, `supply_v1`, `safe_verb_cases`, `device_type`, `TEXT_PRODUCT_SUPPLY` | 12.2, 19.2, 23.10 |
+| `fixtures/`: `mod.rs`, `builders.rs`, `csv_draft.rs`, `demo.rs`, `demo_v2.rs`, `registry.rs`, `rules.rs`, `std_pack.rs`, `supply.rs` | 손 fixture(기능 `fixtures`). 1단계와 얼린 std 팩의 타입 파일, `demo` 팩, 부품으로 조립한 레지스트리, 안전 동작 규칙의 사례 표, 2단계에 넓힌 구조체의 빌더, CSV 초안의 판 2 대응표와 그 레지스트리(`csv_draft.rs`, 꾸러미 CSVD: `fixtures/s7/csv/draft/bench-map.toml`, 타입 `example.bench@1`, 그룹 `example.cycle@1`) | `registry_std`, `std_registry`, `registry_demo`, `std_snapshot`, `supply_v1`, `safe_verb_cases`, `device_type`, `TEXT_PRODUCT_SUPPLY`, `registry_csv_draft`, `csv_draft_commands`, `tree_csv_draft_map` | 12.2, 19.2, 23.10 |
 
 ### 입구
 
@@ -343,6 +344,7 @@ flowchart TD
 | `type_file/`, `decode/`, `forms/`, `cases/`, `principles/`, `diagnostics/`, `schema/`, `properties/` | `decode_type`: 1단계 타입 파일, 5.1절의 원칙과 5.3절의 참조, 5.2절의 지적 종류마다의 사례, 16.5~16.11절의 키 전체, std 파일 근처의 무작위 트리 |
 | `std_files/`, `std_types/`, `std_decode/`, `std_limit/`, `safe_lookup/`, `protects/`, `twin_cases/`, `twin_complete/`, `extract/`, `grammar/`, `gate_rules/`, `device_type/` | std 팩의 바이트와 타입, 안전 상태 고르기, 그룹의 보호, 쌍둥이 읽기의 갈래, 추출기 `number`, 공개 문법, 안전 관문 규칙, 멤버 찾기 |
 | `registry/`, `build/`, `packs/`, `commands/`, `search/`, `search_rules/`, `keywords/`, `pack_fixtures/`, `demo_pack/`, `vendor_contract/` | 레지스트리의 짓기, 팩과 고정, 멤버 명령과 그룹 명령, 검색, 키워드 항목, 계약 26의 손 값, `demo` 팩, 벤더 색인 |
+| `csv_map/` | CSV 대응표 판 1과 판 2의 해석과 거부(꾸러미 CSVD) |
 | `builders/`, `support/` | 빌더와 도우미 |
 
 - fixture 폴더: `fixtures/s1/types/`, `fixtures/s1/digests/`, `fixtures/s2/demo/`, `fixtures/s2/digests/`, `fixtures/s3/catalog/`, `fixtures/s3/digests/`, `fixtures/s4/frozen-product/`, `fixtures/s7/csv/`, `fixtures/s9/twin/`, 제품 팩 `packs/std/`.
@@ -441,7 +443,7 @@ flowchart TD
 |---|---|---|---|
 | `lib.rs` | 모듈 선언과 재수출. 계획은 허가가 아니고 가드가 호출마다 선언을 읽는다는 크레이트 문서 | | 2, 18.2 |
 | `input.rs` | 계획을 짓는 입력: 테스트 파일과 import 닫힘, 팩 그룹의 명령 파일, 레지스트리, 실행의 DUT 프로필, `duts` 줄이 이름 대는 다른 프로필. 모두 참조이고 계획은 아무것도 쥐지 않는다 | `PlanInput`, `SourceFile`, `ImportTarget`, `DutInput`, `ProcedureLayers`, `Listed` | 2, 4.10 |
-| `build.rs` | 한 실행의 테스트 파일을 레지스트리와 DUT 프로필에 묶는다: 파일, 역할, 파일 범위, 진단의 차례 | `build`, `build_run`, `build_with`, `build_run_with`, `build_selected`, `build_run_selected` | 4, 4.11 |
+| `build.rs` | 한 실행의 테스트 파일을 레지스트리와 DUT 프로필에 묶는다: 파일, 역할, 파일 범위, 진단의 차례 | `build`, `build_run`, `build_with`, `build_run_with`, `build_selected`, `build_run_selected`. 꾸러미 CSVD의 `unconverted_lines`(내부)가 테스트 파일의 모든 `unconverted` 줄에 `unconverted-line`을 낸다 | 4, 4.11, 4.12 |
 | `assemble.rs` | 두 적재기(명령줄과 앱)가 같은 한 길로 테스트 파일 하나의 입력을 모은다. 파일은 부르는 쪽이 읽어 준다 | `assemble`, `build_assembled`, `Assembly`, `ListedSource`, `FileOrigin`, `ProfileProcedures` | 4.10.1 |
 | `bind.rs` | 입력 하나의 결합 상태와 실행 줄 걷기: 파일과 줄 번호, 줄이 읽는 이름, 칸, 단계 번호, 줄마다의 노드 | (내부) `Binder`, `Unit`, `Ctx` | 3.2, 3.3, 4.10 |
 | `roles.rs` | `uses` 줄을 레지스트리의 타입과 DUT 프로필의 역할에 묶고 역할의 안전 상태를 정한다 | (내부) `RoleSlot`, `SafeVerb` | 4.1, 4.10 |
@@ -468,9 +470,9 @@ flowchart TD
 | `settings.rs` | 벤치 장비의 `settings`와 DUT 역할의 `target`을 드라이버의 매개변수 스키마에 대는 검사. 고치거나 깎거나 버리지 않는다 | `check_device`, `check_target`, `check_table`, `DriverSchema`, `DeviceCheck`, `KeyState` | 18.6 |
 | `descriptor.rs`와 `descriptor/`: `check.rs`, `parameters.rs`, `simulation.rs`, `templates.rs`, `vendor.rs` | 기술 파일 선언과 벤더 호출의 호스트 쪽 타입 검사. 드라이버 프로세스에는 레지스트리가 없다. `check.rs`가 본 검사, `parameters.rs`가 값과 타입의 맞음, `simulation.rs`가 `[sim]`, `templates.rs`가 템플릿의 자리 이름과 필드, `vendor.rs`가 벤더 제공자 | `validate_descriptor`, `DescriptorValidation`, `TypedPlaceholder`, `bind_vendor_call`, `BoundVendor`, `VendorBindingError` | 19 |
 | `impact.rs`, `impact/discharge.rs` | 따로 묶은 두 계획의 읽기 전용 비교(제안 검토). 반복은 횟수를 곱하고 펼치지 않는다. `discharge.rs`는 역할마다의 방전 대기 구간 | `impact::compare_plans`, `impact::PlanImpact`, `impact::Impact`, `impact::ImpactKind`, `impact::ImpactInput` | [제안에서 달라진 계획](../../interfaces/hbs_plan.md#제안에서-달라진-계획-6단계-계약-25) |
-| `scenario_csv/`: `mod.rs`, `cells.rs`, `forward.rs`, `reverse.rs`, `state.rs`, `values.rs` | `.hbt`와 여섯 칸 테스트 CSV 사이의 변환. `forward.rs`는 CSV → `.hbt`, `reverse.rs`는 `.hbt` → CSV, `cells.rs`는 칸 읽기와 쓰기, `values.rs`는 값과 대응, `state.rs`는 끝에 쥔 자원 견주기. `Format::csv_table`은 `.hbt`의 CSV 꼴을 행(`CsvRow`: CSV 줄, 레코드, 인용 전의 셀 여섯, 슬롯 줄과 자기 줄)의 `CsvTable`로 주고, `convert`는 그 `text()`다. 거부 이유의 낱말은 `Reason::label` 한 표이고 세부는 `Refusal::detail_in`이다. `Reason::Unmapped`(대응 없음)는 줄이 풀리지만 팩이 CSV 꼴을 선언하지 않은 것이고, `Unresolved`는 이름이 선언되지 않은 것뿐이다(꾸러미 FU3-PLAN, main `fd9a222`, 판정 J47). 뒤에 바뀜(검토 BB3-FN의 F1, 꾸러미 BB3-FIX-FN): `.hbt` → CSV는 대응표를 보기 전에 줄이 풀리는지 본다. `values.rs`의 `declared`가 `reverse_map` 앞에서 역할 타입의 동작·읽기와 인자 이름을 보고, 선언 없는 동작은 `Unresolved`(세부 `역할.동작`), 선언 없는 인자는 `Unresolved`(세부 `역할.동작 · 인자`)다. 대응의 유무와 상관없다. `Unmapped`는 선언된 줄에만 남는다(시험 `tests/scenario_csv/mod.rs`의 `an_undeclared_member_or_argument_is_unresolved_whatever_the_map`) | `scenario_csv::convert`, `scenario_csv::Format`, `Format::csv_table`, `scenario_csv::CsvTable`, `scenario_csv::CsvRow`, `scenario_csv::Refusal`, `scenario_csv::Reason`, `scenario_csv::HEADER` | [테스트 CSV 변환의 Rust 표면](../../interfaces/hbs_plan.md#테스트-csv-변환의-rust-표면) |
+| `scenario_csv/`: `mod.rs`, `cells.rs`, `draft.rs`, `forward.rs`, `reverse.rs`, `state.rs`, `values.rs` | `.hbt`와 여섯 칸 테스트 CSV 사이의 변환. `forward.rs`는 CSV → `.hbt`(엄격한 변환과 초안이 함께 쓰는 슬롯: `operations`, `shape`), `draft.rs`는 CSV 초안과 변환 안 된 줄의 다시 변환(꾸러미 CSVD: `draft`, `reconvert`, `unconverted_lines`), `reverse.rs`는 `.hbt` → CSV(변환 안 된 줄은 그 줄이 원인, 판 2의 `call`·상수·범위), `cells.rs`는 칸 읽기와 쓰기, `values.rs`는 값과 대응(판 2의 낱말·단위·상수), `state.rs`는 끝에 쥔 자원 견주기(`Effect`, 초안의 `hold` 줄). `Format::csv_table`은 `.hbt`의 CSV 꼴을 행(`CsvRow`: CSV 줄, 레코드, 인용 전의 셀 여섯, 슬롯 줄과 자기 줄)의 `CsvTable`로 주고, `convert`는 그 `text()`다. 거부 이유의 낱말은 `Reason::label` 한 표이고 세부는 `Refusal::detail_in`이다. `Reason::Unmapped`(대응 없음)는 줄이 풀리지만 팩이 CSV 꼴을 선언하지 않은 것이고, `Unresolved`는 이름이 선언되지 않은 것뿐이다(꾸러미 FU3-PLAN, main `fd9a222`, 판정 J47). 뒤에 바뀜(검토 BB3-FN의 F1, 꾸러미 BB3-FIX-FN): `.hbt` → CSV는 대응표를 보기 전에 줄이 풀리는지 본다. `values.rs`의 `declared`가 `reverse_map` 앞에서 역할 타입의 동작·읽기와 인자 이름을 보고, 선언 없는 동작은 `Unresolved`(세부 `역할.동작`), 선언 없는 인자는 `Unresolved`(세부 `역할.동작 · 인자`)다. 대응의 유무와 상관없다. `Unmapped`는 선언된 줄에만 남는다(시험 `tests/scenario_csv/mod.rs`의 `an_undeclared_member_or_argument_is_unresolved_whatever_the_map`) | `scenario_csv::convert`, `scenario_csv::Format`, `Format::csv_table`, `scenario_csv::CsvTable`, `scenario_csv::CsvRow`, `scenario_csv::Refusal`, `scenario_csv::Reason`, `scenario_csv::HEADER`, `scenario_csv::draft`, `scenario_csv::reconvert`, `scenario_csv::unconverted_lines`, `scenario_csv::unconverted_label` | [테스트 CSV 변환의 Rust 표면](../../interfaces/hbs_plan.md#테스트-csv-변환의-rust-표면) |
 | `words.rs` | 화면의 계획 낱말을 짓는 한 곳(꾸러미 FU3-PLAN, FU3-KIT): 길이, 기준에서 센 구간, 줄 아래의 창, 지령부터 응답까지의 빗금. 줄바꿈할 덩이(`Words`)로 주어, 단계 보기와 다이어그램이 쉼표나 단위 낱말로 다시 자르지 않는다. 위치 낱말 `POSITION`(= `StatusWord::Plan`), 시계 `RELATIVE`와 머리 `anchored`(`계획 · 상대 · 기준 <기준>`)도 여기다. `hbs_workspace`가 `plan_words`로 다시 내보낸다. 꾸러미 BB3-FIX-UI(검토 BB3-UI의 F6)가 `relative_length`(`Relative · 3 s` / `상대 · 3 s`)와 `slot_unknown`(`Unknown (slot n)` / `모름(슬롯 n)`)을 더했고 `length`의 슬롯 길이도 그것을 쓴다(시험 `a_relative_span_and_a_slot_s_unknown_are_the_plan_s_words`). 단위 시험이 있다 | `Words`, `length`, `interval`, `window`, `anchored`, `command_to_response`, `hatched`, `window_anchor`, `relative_length`, `slot_unknown`, `POSITION`, `RELATIVE` | [계획의 낱말](../../interfaces/hbs_plan.md#계획의-낱말-꾸러미-fu3-plan) |
-| `fixtures/`: `mod.rs`, `checks.rs`, `completion.rs`, `csv.rs`, `forms.rs`, `parts.rs`, `scenarios.rs`, `shapes.rs`, `stage2.rs`, `stage3.rs` | 손 fixture(기능 `fixtures`). 시나리오의 계획과 돌 수 있는 계획, 정적 검사 사례, 완성의 손 표, CSV 두 형식의 손 짝과 그 대응표의 레지스트리(`csv.rs`: `fixtures/s7/csv/action-event.*`, 팩 `example`, 꾸러미 FU3-PLAN. 변환기의 시험과 원문 뷰의 CSV 표가 같은 값을 쓴다), 계획 글의 모든 꼴, 3단계 폼 값과 투영 | `plan_pass`, `runnable_pass`, `plan_s1_boot`, `check_cases`, `completion_cases`, `plan_every_form`, `form_suite_set` | 12.2, 4.13.6, 18.8 |
+| `fixtures/`: `mod.rs`, `checks.rs`, `completion.rs`, `csv.rs`, `forms.rs`, `parts.rs`, `scenarios.rs`, `shapes.rs`, `stage2.rs`, `stage3.rs` | 손 fixture(기능 `fixtures`). 시나리오의 계획과 돌 수 있는 계획, 정적 검사 사례, 완성의 손 표, CSV 두 형식의 손 짝과 그 대응표의 레지스트리(`csv.rs`: `fixtures/s7/csv/action-event.*`, 팩 `example`, 꾸러미 FU3-PLAN. 변환기의 시험과 원문 뷰의 CSV 표가 같은 값을 쓴다. 꾸러미 CSVD의 `csv_key`는 키 하나의 짝 `(String, CsvTarget)`), 계획 글의 모든 꼴, 3단계 폼 값과 투영 | `plan_pass`, `runnable_pass`, `plan_s1_boot`, `check_cases`, `completion_cases`, `plan_every_form`, `form_suite_set` | 12.2, 4.13.6, 18.8 |
 
 ### 입구
 
@@ -499,7 +501,7 @@ flowchart TD
 | `completion_table/` | 완성의 손 표 |
 | `stage3/`(파일 일곱), `keyword_form/` | 3단계 넓힘: 폼 값, 투영, 닿는 그룹, `settings`·`target` 검사, 키워드 줄의 폼 |
 | `descriptor_contract/`(파일 셋) | 기술 파일의 타입 검사와 벤더 결합 |
-| `impact/`, `scenario_csv/` | 계획 비교, CSV 변환 |
+| `impact/`, `scenario_csv/`, `csv_draft/` | 계획 비교, CSV 변환, CSV 초안과 다시 변환과 대응표 판 2의 두 방향(꾸러미 CSVD) |
 | `properties/` | 생성한 파일에 대한 `build`의 성질 |
 | `support/` | 도우미 |
 

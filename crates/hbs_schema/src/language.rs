@@ -290,6 +290,13 @@ vocabulary! {
     AgentError => ("Agent error", "에이전트 오류"),
     ExplicitlyPermitted => ("Explicitly permitted", "명시 허용"),
     CannotConvert => ("Cannot convert", "변환할 수 없음"),
+    // The CSV draft import (ADR 0056): the line a CSV row that did not convert stays as, the
+    // word of a document that holds such lines (`<n>` is their count), and the two reasons of a
+    // draft alone (the others are the refusal's reasons).
+    UnconvertedLine => ("Unconverted line", "변환 안 된 줄"),
+    DraftUnconvertedLines => ("Draft (<n> unconverted lines)", "초안(변환 안 된 줄 <n>)"),
+    AnotherRowOfTheSlot => ("Another row of the slot", "슬롯의 다른 행"),
+    HoldingNotReleased => ("Holding not released", "놓지 않은 보유"),
     NoOperator => ("No operator", "운영자 없음"),
     OperatorDidNotAnswerInTime => ("Operator did not answer in time", "운영자 응답 시간 넘김"),
     // Why a bench device is unavailable: neither layer of the bench writes its address (ADR 0057).
@@ -311,6 +318,9 @@ vocabulary! {
     // Why the conversation's operation channel ended (contract 59, 6); a failed pipe adds `: `
     // and the system's text.
     ChannelClosed => ("Channel closed", "통로가 닫힘"),
+    // The bench setup wizard's Driver step for the type the product's debugger pack templates
+    // implement, while no driver of the registry implements it (package ONB-2, IMP-003).
+    NoDebuggerPack => ("No debugger pack", "디버거 팩 없음"),
 }
 
 /// Render the reason inside the fixed two-language availability label.

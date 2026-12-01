@@ -1055,7 +1055,7 @@ flowchart TD
 | `ledger.rs` | 통전 기록부 읽기를 Station의 값으로 바꾸고, 연결 없는 복구의 답을 행과 알림의 글로 짓는다. 조립의 알림도 이것을 쓴다 | `reading`, `channel_names`, `recovery_state`, `recovery_lines` |
 | `approval.rs` | 무장·허가 대화상자(근거 트리, 장비별 승인 토글, 만료 시간, 테스트 묶음, 워치독 예외)와 연결 확인. 허가 줄과 UTC 시각의 글 | `ApprovalDialog`, `ApprovalPurpose`, `ApprovalClosed`, `ConnectionReview`, `PERMIT_HOURS_MAX` |
 | `editor.rs` | 벤치 쪽: 드라이버 설정 스키마의 항목 행, 값 편집(입력 또는 메뉴), [파일 열기]·[되돌리기]·[다시 하기]·[저장], 패널과 같은 [탐색]·[신원 확인]·[연결], 신원과 탐색의 행 | `BenchEditor`, `BenchEditorServices`, `BenchEditorEvent`, `BenchPageAction` |
-| `setup.rs` | 벤치 설정 마법사: 다섯 단계, 레지스트리와 탐색 답에서 고르는 콤보박스, 그 단계의 거부, 두 파일 쓰기(`SetupWrite`) | `BenchSetupWizard`, `SetupStep`, `SetupField`, `SetupWizardEvent` |
+| `setup.rs` | 벤치 설정 마법사: 다섯 단계, 레지스트리와 탐색 답에서 고르는 콤보박스, 그 단계의 거부, 두 파일 쓰기(`SetupWrite`), 디버거 팩이 없을 때 드라이버 단계의 안내(`DEBUGGER_TYPE`, `DEBUGGER_TEMPLATES`, `missing_debugger_pack`, 꾸러미 ONB-2) | `BenchSetupWizard`, `SetupStep`, `SetupField`, `SetupWizardEvent` |
 | `run_confirm.rs` | AI 벤치 실행 확인 창: 실행의 행과 [시작]·[취소] | `BenchRunConfirmation`, `BenchRunRequest`, `BenchRunSelection`, `BenchRunAnswer`, `BENCH_RUN_TITLE` |
 
 **입구.**
@@ -1081,7 +1081,7 @@ flowchart TD
 - `tests/`의 폴더는 통합 시험 실행 파일이 아니다. `src`의 모듈이 `#[path]`로 단위 시험 모듈로 묶는다.
   - `tests/panel/`(`mod.rs`, `bb_fg.rs`, `fx_safe.rs`) ← `lib.rs`: 기록부 행과 읽기 실패, 그린 행의 원천, 벤치 쪽 값 편집과 [저장]만 디스크를 바꾸는 것, 유휴 카운트다운, 허가 줄, 상태 줄의 아이콘, 탐색 행과 꺼진 단추의 이유, 벤치 쪽의 단추(이 하나는 `fixtures` 기능). `bb_fg.rs`는 기록부 읽기의 차례, `fx_safe.rs`는 기록부 행의 안전 상태로와 엔진의 답.
   - `tests/approval/`(`mod.rs`, `live.rs`) ← `approval.rs`, `fixtures` 기능에서만: 장비별 승인, 허가의 만료·워치독 예외·낡은 검토의 거절, 토글, 키보드 차례, `utc_text`, 테스트 묶음 제안, Ctrl+C. `live.rs`는 `crates/hbs_cli/examples/approval_session.rs`의 실행 파일과 `hbs-driver-std.exe`를 scratch로 복사하고, 루프백 TCP 상대(`hbs_testkit::loopback_lines`)로 무장 근거를 그린다(`hbs_testkit::supervise` 감독). 그 둘은 `testBins.map`이 이 크레이트에 둔 `hbs_cli`(실행 파일과 예제)와 `hbs_driver_std`의 것이다(꾸러미 FU-TOOL, main `e7fef78`. core gate가 시험 전에 `--bins --examples`로 짓는다).
-  - `tests/setup/mod.rs` ← `setup.rs`, `fixtures` 기능에서만: 단계, 고르는 칸과 키보드, 그 단계의 거부, 쓴 바이트(손 기준 `fixtures/s9/bench_wizard/`), 있는 벤치를 덮지 않는 것.
+  - `tests/setup/mod.rs` ← `setup.rs`, `fixtures` 기능에서만: 단계, 고르는 칸과 키보드, 그 단계의 거부, 쓴 바이트(손 기준 `fixtures/s9/bench_wizard/`), 있는 벤치를 덮지 않는 것, 디버거 팩이 없을 때의 안내(두 언어)와 템플릿을 복사한 뒤 사라지는 것, 안내의 표와 `templates/`의 두 매니페스트.
   - `src` 안: `evidence.rs`(낱말의 축), `found.rs`(신원과 탐색의 줄), `rows.rs`(손 기준 `fixtures/s4/bench/channel-rows.txt`, 행 아이콘, `observed_rows`), `run_confirm.rs`.
 - fixture: `fixtures/s3/store/energize.json`, `fixtures/s9/safe/energize.json`, `fixtures/s9/safe/recover.transcript`, `fixtures/s4/bench/settings.bench.toml`, `fixtures/s3/demo/`, `fixtures/s2/example/.hbstudio/packs/acme.relay8/`, `fixtures/s4/frozen-product/packs/std/`, `fixtures/s4/protected_supply/`. Station은 `hbs_station::fixtures`의 `BenchBarrier`, `attach_bench`.
 - 명령: `.\tools\cargo.ps1 test -p hbs_view_bench --all-features`. 기능 없이는 `approval`과 `setup`의 시험이 컴파일되지 않는다(gate는 `--all-features`). 하류: `.\tools\cargo.ps1 test -p hbstudio --all-features`(`fx_wiz`, `fx_safe`, `bb_fg`, `aic_p`, `aic_f`, `fx_ui1b`, `fx_ui2d`, `stage4`, `surface`, `run`).

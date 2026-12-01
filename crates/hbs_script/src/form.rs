@@ -11,8 +11,8 @@ use hbs_text::ByteRange;
 use crate::condition::{self, TEST_WORDS, UNTIL_WORDS};
 use crate::kind::PlainKind;
 use crate::node::{
-    Action, Argument, Call, Judge, Keyword, NodeKind, OnFail, Param, ParamType, Start, Uses,
-    ValueExpr, WatchMode, Within,
+    Action, Argument, Call, Judge, Keyword, NodeKind, OnFail, Param, ParamType, Start, Unconverted,
+    UnconvertedReason, Uses, ValueExpr, WatchMode, Within,
 };
 use crate::scan::{Pieces, dotted_names};
 use crate::value::{self, Fault, Place};
@@ -26,6 +26,9 @@ pub(crate) enum Head {
     Action,
     /// `NAME = value ..` under an action, `call` or `start` line.
     ArgumentLine,
+    /// `unconverted REASON 'ROW'`: the line of a CSV row a draft import did not convert
+    /// (ADR 0056). Its head word is no [`Keyword`] (`crate::UNCONVERTED`).
+    Unconverted,
 }
 
 /// The keywords of a title line (section 17.2).
@@ -115,6 +118,9 @@ pub(crate) fn head(pieces: &Pieces, first: ByteRange, takes_arguments: bool) -> 
         return Some(Head::ArgumentLine);
     }
     let word = &pieces.source[first.start..first.end];
+    if word == crate::node::UNCONVERTED {
+        return Some(Head::Unconverted);
+    }
     if let Some(keyword) = KEYWORDS
         .into_iter()
         .find(|keyword| keyword.as_str() == word)
@@ -188,6 +194,7 @@ impl LineForm<'_> {
         let read = match head {
             Head::Action => self.action(),
             Head::ArgumentLine => self.argument_line(),
+            Head::Unconverted => self.unconverted(),
             Head::Keyword(keyword) => match keyword {
                 Keyword::Hbt => self.version(),
                 Keyword::Uses => self.uses(),
@@ -480,6 +487,24 @@ impl LineForm<'_> {
         let (value, next) = self.value(1, Place::PLAIN)?;
         self.end(next)?;
         Ok(kind(value))
+    }
+
+    /// `unconverted REASON 'ROW'` (ADR 0056): one of the closed reason words, then one raw
+    /// text, and nothing else. A `"..."` text is no form here: the row is written raw.
+    fn unconverted(&self) -> Read<NodeKind> {
+        let (Some(range), Some(word)) = (self.pieces.range(1), self.pieces.text(1)) else {
+            return Err(Fault::Form);
+        };
+        let reason = UnconvertedReason::parse(word).ok_or(Fault::Form)?;
+        let original = value::raw_text(&self.pieces, 2).ok_or(Fault::Form)?;
+        self.end(3)?;
+        Ok(NodeKind::Unconverted(Unconverted {
+            reason: Spanned {
+                value: reason,
+                range,
+            },
+            original,
+        }))
     }
 
     /// `let NAME = SOURCE`: a source without a test.

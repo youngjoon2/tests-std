@@ -49,6 +49,7 @@
 - [DUT 프로필과 상속](#dut-프로필과-상속)
 - [멀티 프로필로 보드 계열 짜기](#멀티-프로필로-보드-계열-짜기)
 - [프로젝트 팩](#프로젝트-팩)
+- [디버거 팩](#디버거-팩)
 - [타입 파일과 쌍둥이](#타입-파일과-쌍둥이)
 - [시뮬레이션 모델](#시뮬레이션-모델)
 
@@ -122,14 +123,39 @@
 
 ## 처음 띄우기와 화면 언어
 
-hbstudio의 화면 글은 영어나 한국어로 보입니다. 이 장에서는 한국어로 바꾸는 법과, 다른 언어가 섞여 보이는 곳을 알려 드립니다.
+hbstudio의 화면 글은 영어나 한국어로 보입니다. 이 장에서는 소스에서 앱 실행 폴더를 꾸리는 법(개발 빌드와 다른 PC에 가져갈 ZIP도), 한국어로 바꾸는 법과, 다른 언어가 섞여 보이는 곳을 알려 드립니다.
 
 ### 처음 띄우면
 
-- 저장소에서 소스로 지었다면 명령 하나로 앱 실행 폴더를 꾸리고 그 폴더의 `hbstudio.exe`를 띄우세요. PowerShell에서는 `.\ops\build-app.ps1`, 명령 프롬프트에서는 `ops\build-app.cmd`이고, 둘 다 제품 실행 파일을 release로 지어 자기 worktree의 `target\app\`에 모읍니다. 그 폴더에 앱이 찾는 것이 함께 있습니다: 엔진 `hbs.exe`, 시뮬레이터 `hbs-sim.exe`, 기술 파일 드라이버 `hbs-driver-std.exe`, AI 도우미의 두 프로그램 `hbs_knowledge_mcp.exe`와 `hbs_control_mcp.exe`, 제품 팩 폴더 `packs\`, 드라이버 템플릿 폴더 `templates\`. 라이선스 폴더 `notices\`도 함께 꾸립니다: 저장소의 라이선스(`LICENSE-MIT`, `LICENSE-APACHE`), 앱이 싣는 글꼴·아이콘·색 값·GPUI 코드의 고지문(`crates\hbs_ui\NOTICE.md` 같은 파일, 저장소의 자리 그대로), 그리고 `notices\third-party\`(실행 파일이 쓰는 외부 패키지마다 판, 출처, 라이선스와 그 본문). 앱은 그 폴더를 읽지 않습니다. 저장소에 고지문 파일이 없으면 스크립트는 `target\app\`을 건드리지 않고 「`[build-app] FAILED: this tree has no file {경로}; target\app\ was not changed.`」로, `third-party\` 폴더가 없으면 「`[build-app] FAILED: this tree has no folder third-party\; target\app\ was not changed.`」로 멈춥니다. 돌릴 때마다 `target\app\`을 새로 꾸리므로, 그 안의 프로그램을 띄워 둔 채로 다시 돌리면 지우지 못해 실패합니다. 먼저 앱을 닫으세요.
+- 저장소에서 소스로 지었다면 명령 하나로 앱 실행 폴더를 꾸리고 그 폴더의 `hbstudio.exe`를 띄우세요. PowerShell에서는 `.\ops\build-app.ps1`, 명령 프롬프트에서는 `ops\build-app.cmd`이고, 둘 다 제품 실행 파일을 release로 지어 자기 worktree의 `target\app\`에 모읍니다. 그 폴더에 앱이 찾는 것이 함께 있습니다: 엔진 `hbs.exe`, 시뮬레이터 `hbs-sim.exe`, 기술 파일 드라이버 `hbs-driver-std.exe`, AI 도우미의 두 프로그램 `hbs_knowledge_mcp.exe`와 `hbs_control_mcp.exe`, 제품 팩 폴더 `packs\`, 드라이버 템플릿 폴더 `templates\`. `templates\`의 디버거 팩 템플릿 둘에는 그 드라이버가 함께 들어갑니다: `templates\rsp_debugger\hbs-driver-gdb.exe`와 `templates\t32_debugger\hbs-driver-t32.exe`([디버거 팩](#디버거-팩)). 라이선스 폴더 `notices\`도 함께 꾸립니다: 저장소의 라이선스(`LICENSE-MIT`, `LICENSE-APACHE`), 앱이 싣는 글꼴·아이콘·색 값·GPUI 코드의 고지문(`crates\hbs_ui\NOTICE.md` 같은 파일, 저장소의 자리 그대로), 그리고 `notices\third-party\`(실행 파일이 쓰는 외부 패키지마다 판, 출처, 라이선스와 그 본문). 앱은 그 폴더를 읽지 않습니다. 저장소에 고지문 파일이 없으면 스크립트는 `target\app\`을 건드리지 않고 「`[build-app] FAILED: this tree has no file {경로}; target\app\ was not changed.`」로, `third-party\` 폴더가 없으면 「`[build-app] FAILED: this tree has no folder third-party\; target\app\ was not changed.`」로 멈춥니다. 돌릴 때마다 `target\app\`을 새로 꾸리므로, 그 안의 프로그램을 띄워 둔 채로 다시 돌리면 지우지 못해 실패합니다. 먼저 앱을 닫으세요.
 - 소스로 짓는 데 네트워크는 필요 없습니다. 빌드가 쓰는 외부 패키지의 소스가 저장소의 `vendor\` 폴더에 함께 들어 있고, 빌드는 그 폴더만 읽습니다. 그 폴더에 없는 패키지는 내려받지 않고 오류로 멈춥니다. 저장소에 들어 있지 않아 미리 설치해 두어야 하는 것은 Rust 1.98.1 MSVC 툴체인, MSVC와 Windows SDK, git입니다([네트워크 없는 PC](../process/setup.md#12-네트워크-없는-pc)).
 - `hbstudio.exe`만 다른 폴더로 옮기면 앱이 엔진을 찾지 못합니다. 앱은 자기 폴더의 `hbs.exe`만 보고, PATH나 다른 폴더에서 엔진을 찾지 않습니다. 엔진을 띄우지 못한 이유는 「엔진 파일이 없음: {경로}」(Engine file missing: {path})입니다.
 - 처음에는 화면 언어가 영어(`en`)입니다. 설정에 언어를 적지 않았으면 늘 영어입니다.
+
+### 개발 빌드로 빨리 꾸리기
+
+release 빌드는 오래 걸립니다(처음에는 15~20분 걸리기도 합니다). 고친 것을 빨리 띄워 보려면 인자 `dev`를 주세요. PowerShell에서는 `.\ops\build-app.ps1 dev`, 명령 프롬프트에서는 `ops\build-app.cmd dev`입니다.
+
+- cargo의 dev 프로필로 짓고(`target\debug\`), 그 실행 파일로 위와 같은 배치를 `target\app\`에 꾸립니다. 최적화하지 않아 짓기는 빠르지만 앱은 release보다 느리게 돌 수 있습니다.
+- 개발 빌드의 `target\app\`에는 `DEV-BUILD.txt`가 있습니다. 첫 줄은 `dev build: this app folder was laid out from the dev profile of cargo, target\debug\`이고, 그 폴더가 배포용이 아니라고 적혀 있습니다. 이 파일이 없는 `target\app\`은 release 빌드입니다(인자 없이 돌리면 `target\app\`을 새로 꾸리므로 개발 빌드의 파일이 남지 않습니다).
+- 마지막 줄은 「`[build-app] OK: target\app\ is laid out from a dev build (not for distribution); start target\app\hbstudio.exe`」입니다.
+- 받는 인자는 소문자 `dev` 하나뿐입니다. 다른 낱말(`DEV`도), 빈 인자(`""`), `dev` 뒤의 인자는 아무것도 짓지 않고 「`[build-app] REFUSED: ops\build-app.ps1 takes no argument (a release build) or the one argument dev (a dev build).`」(명령 프롬프트에서는 `ops\build-app.cmd`)와 종료 코드 2로 거부합니다.
+- 개발 빌드는 다른 PC로 가져갈 ZIP으로 묶지 않습니다. ZIP은 아래 명령이 release 빌드를 스스로 지어 묶습니다.
+
+### 다른 PC에 가져갈 ZIP
+
+설치 프로그램은 없습니다. 앱 실행 폴더를 ZIP 하나로 묶어 다른 PC로 가져갑니다. PowerShell에서는 `.\ops\package-app.ps1`, 명령 프롬프트에서는 `ops\package-app.cmd`입니다. 인자는 받지 않습니다.
+
+1. 먼저 인자 없는 `build-app`을 돌립니다. 그래서 release 빌드가 끝날 때까지 기다립니다(이미 지었으면 짧습니다). 개발 빌드로 꾸린 `target\app\`이 있어도 release 빌드로 새로 꾸리므로, ZIP에는 늘 지금 저장소의 release 빌드가 들어갑니다.
+2. 판을 읽습니다. 판은 저장소 뿌리 `Cargo.toml`의 `[workspace.package]`에 적힌 `version`이고, 실행 파일이 스스로 알리는 판(실행 기록에 남는 판)과 같습니다. git에 묻지 않으므로 압축 파일로 받은 소스에서도 정해집니다. 글자는 영문자, 숫자, `.`, `+`, `-`만 됩니다.
+3. `target\dist\hbstudio-{판}.zip`과 `target\dist\hbstudio-{판}.zip.sha256`을 씁니다. ZIP에는 `target\app\`의 파일이 그 경로 그대로(맨 위 폴더 없이) 들어갑니다. `.sha256`은 ZIP의 SHA-256 16진 64자리(소문자), 빈칸 둘, ZIP 이름이고 줄 끝이 없습니다.
+4. ZIP을 확인합니다. `target\dist\check\`를 지우고 그 빈 폴더에 ZIP을 푼 뒤, 풀린 파일이 `target\app\`의 파일과 경로와 바이트까지 같은지 봅니다. 그다음 그 폴더의 `hbs.exe help`를 띄워 종료 코드 0으로 끝나는지 봅니다. `target\dist\check\`는 확인한 사본으로 남습니다.
+
+끝까지 되면 마지막 줄이 「`[package-app] OK: target\dist\hbstudio-{판}.zip holds the app folder of a release build, version {판}; its SHA-256 is in target\dist\hbstudio-{판}.zip.sha256`」이고 종료 코드는 0입니다. 빌드, 판, 쓰기, 확인 가운데 하나가 실패하면 「`[package-app] FAILED: …`」가 까닭을 말하고 종료 코드는 1, 인자를 주면 2입니다.
+
+- 받는 PC에서는 ZIP을 빈 폴더에 풀고 그 폴더의 `hbstudio.exe`를 띄우세요. 풀기 전에 `certutil -hashfile hbstudio-{판}.zip SHA256`이 보이는 16진이 `.sha256` 파일의 앞 64자와 같은지 견주면, 옮기는 동안 바뀌지 않았는지 알 수 있습니다.
+- ZIP에는 서명이 없습니다. 어디에 올려 나눌지는 사내에서 정합니다.
+- 명령 프롬프트 판은 Windows에 든 `tar.exe`, `certutil.exe`, `fc.exe`(`%SystemRoot%\System32`)를 씁니다. 없으면 「`[package-app] REFUSED: this PC has no …`」로 멈춥니다. PowerShell 판은 `hbs.exe help`를 60초까지 기다리고, 명령 프롬프트 판은 기다리는 한도가 없습니다.
 - 기본 테마는 One Dark입니다. 주 창에서 **Welcome**의 **Start** 아래에 예제, 새 프로젝트, 벤치 설정, 폴더 열기가 보입니다.
 - 앞 세션이 전원을 넣고 안전 상태로 돌리지 못한 채널이 이 PC의 통전 기록부에 남아 있으면, 띄우자마자 상태 표시줄의 메시지 항목에 경고 「통전 가능성 남음 · 벤치 {벤치} · 장비 {장비} · 끝점 {끝점} · 채널 {채널} · 역할 {역할} · [안전 상태로]로 벤치를 연결하지 않고 저장된 안전 계획을 보내거나 장비를 직접 확인하세요」가 뜹니다. 채널이 여럿이면 `;`로 이어집니다. 벤치 패널을 열지 않아도 뜹니다. 확인 창 「통전 가능성 남은 채널」도 함께 뜨고, 그 창의 **[안전 상태로]**가 벤치를 연결하지 않고 엔진으로 안전 계획을 보냅니다([연결 없이 안전 상태로](#연결-없이-안전-상태로)). 기록부를 읽지 못하면 「통전 기록부 · 쓸 수 없음({이유})」가 뜹니다. `통전 가능성 남음`은 잰 값이 아니라 기록부에 남은 기록입니다([벤치 패널](#벤치-패널)).
 
@@ -1223,7 +1249,7 @@ CSV 파일을 바꿔 고른 자리에 새 `.hbt`를 만듭니다. 프로젝트 �
 4. 새 탭의 진단을 확인하세요. 파일은 이미 디스크에 있으니, 고쳤을 때만 <kbd>Ctrl+S</kbd>로 저장하세요.
 5. DUT 프로필을 고르고 실행하세요([실행하기](#실행하기)). 가져온 `.hbt`도 다른 테스트처럼 정적 검사와 사전 점검을 거칩니다.
 
-- 바꿀 수 없는 줄이 있으면 파일을 만들지 않고, 상태 표시줄의 메시지 항목에 줄마다 이유가 뜹니다.
+- 바꿀 수 없는 줄이 있으면 파일을 만들지 않고, 상태 표시줄의 메시지 항목에 줄마다 이유가 뜹니다. 몇 행만 걸리는 옛 자산은 초안으로 가져오세요([CSV 초안으로 가져오기](#csv-초안으로-가져오기)).
 - 이미 있는 파일 이름은 받지 않습니다. 어느 창에서든 취소하면 아무 일도 없습니다.
 - 에이전트가 AI 조작으로 가져오기를 시키면 같은 변환을 하지만 파일을 쓰지 않습니다. 변환한 `.hbt`는 검토에 새 파일로 제안되고, 사람이 받아들일 때 쓰입니다([AI가 제안한 새 파일](#ai가-제안한-새-파일)).
 
@@ -1399,6 +1425,85 @@ params = { waitTime = "duration_ms" }
 ```
 
 예를 들어 `WaitTime`, `waitTime=50`, `WindowTime` `100`인 행은 50 ms를 기다린 뒤 슬롯의 남은 50 ms를 채웁니다.
+
+### 대응표 판 2
+
+팩 작성자는 `version = 2`로 대응표에 키 셋과 명령 종류 하나를 더 쓸 수 있습니다. 판 1의 대응표는 그대로 읽힙니다. 판 1에 아래 키를 쓰면 대응표 전체가 선언 오류입니다.
+
+```toml
+version = 2
+
+# 옛 명령 하나를 팩의 그룹에 잇습니다. 역할을 넘기지 않는 그룹이나 코드 명령만 됩니다.
+[[command]]
+names = ["PowerCycle"]
+kind = "call"
+member = "acme.power_cycle@1"
+role = "none"
+params = { count = "count", off = "off_time" }
+unit = { off = "ms" }
+
+# CSV 철자를 .hbt 낱말로 바꿉니다.
+[[command]]
+names = ["Mode"]
+kind = "action"
+type = "acme.bench@1"
+member = "set"
+role = "fixed:main"
+params = { level = "level", speed = "mode" }
+words = { speed = { FAST = "fast", SLOW = "slow" } }
+
+# CSV 칸이 없는 인자에 값 하나를 줍니다.
+[[command]]
+names = ["PulseShort"]
+kind = "action"
+type = "acme.bench@1"
+member = "pulse"
+role = "fixed:main"
+params = {}
+const = { width = "10ms" }
+
+# 기대의 범위: 두 키가 in 낮은 .. 높은의 두 끝입니다.
+[[command]]
+names = ["CheckVolt"]
+kind = "expect"
+observe = "event"
+type = "acme.bench@1"
+member = "edge"
+role = "fixed:main"
+params = { min = "expected_min", max = "expected_max" }
+unit = { min = "V", max = "V" }
+```
+
+- **`kind = "call"`:** `member`는 `이름@major`, `role`은 `"none"`이고 `type`은 쓰지 않습니다. `.hbt`는 `call acme.power_cycle count=3 off_time=100ms`가 됩니다. 역할 인자를 받는 명령은 선언 오류입니다. 레지스트리에 그 명령이 없으면 `풀리지 않음`, 다른 major면 `대응 충돌`입니다. 어느 대응표도 잇지 않는 `call` 줄은 전처럼 CSV로 옮기지 못합니다.
+- **`unit`:** 그 키의 칸은 맨 수여야 합니다(`off=100`). 단위가 붙은 칸이나 낱말은 `매개변수 오류`입니다. `.hbt`를 CSV로 바꿀 때는 그 단위의 수로 정확히 바꿉니다(`1500mV`는 `V`로 `1.5`).
+- **`words`:** 표에 없는 철자는 `매개변수 오류`입니다. 대소문자를 가립니다. 거꾸로는 낱말 하나에 철자가 하나일 때만 됩니다.
+- **`const`:** 값은 `.hbt`로 쓰는 철자입니다(`"10ms"`, `"2A"`). 한 동작에 상수만 다른 명령을 여럿 둘 수 있고, `.hbt`를 CSV로 바꿀 때는 그 값이 맞는 명령을 고릅니다.
+- **범위:** `expected_min`과 `expected_max`는 함께 씁니다. 하나만 쓰거나 `expected`와 함께 쓰면 선언 오류입니다.
+- 규칙 전체와 선언 오류의 원인 낱말은 [CSV 형식 계약](../interfaces/scenario-csv.md)의 「대응표 판 2」에 있습니다. std 팩의 대응표는 판 1 그대로입니다.
+
+### CSV 초안으로 가져오기
+
+몇 행 때문에 가져오기가 거부되는 옛 자산을 옮길 때 씁니다. 바뀌는 슬롯(같은 `TC#`와 `Sequence`의 행)은 엄격한 가져오기와 같은 줄로 바꾸고, 나머지 행은 원문 그대로 지닌 「변환 안 된 줄」로 남깁니다. 모든 행이 바뀌는 파일의 초안은 엄격한 가져오기의 결과와 바이트가 같습니다.
+
+```text
+test 12
+  step 3
+    main.on
+    main.reset
+  step 4
+    unconverted timing '12,4,CheckVolt,"min=11;max=13",100,-'
+    unconverted timing '12,4,RelayOn,"ch=2",100,-'
+  step 5
+    unconverted unresolved '12,5,PowerCycle,"count=3;off=100",0,전원 주기'
+  unconverted hold 'main.off'
+```
+
+- **만들기:** 지금은 명령줄입니다: `hbs.exe convert D:\example\old\boot.csv D:\example\project\tests\boot.hbt --draft`. 새 파일의 자리가 든 프로젝트의 팩 대응표로 바꿉니다([hbs convert](#hbs-convert)). 앱의 「테스트 파일 가져오기」의 초안 갈래는 다음 판에 옵니다.
+- **변환 안 된 줄이 남은 동안 그 파일은 돌지 않습니다.** 정적 검사가 줄마다 `unconverted-line`(풀리지 않음)을 내고, 사전 점검, 시뮬레이션, 벤치가 모두 거부됩니다. 건너뛰거나 고르지 않은 테스트의 줄도 같습니다. 저장은 됩니다.
+- **이유:** `unresolved`(어느 팩도 그 명령을 선언하지 않음), `param`(매개변수 오류), `conflict`(대응 충돌), `structure`(그룹이 필요한 동작 같은 구조), `timing`(슬롯의 시간을 `.hbt`로 쓸 수 없음. 그 슬롯의 모든 행), `declaration`(그 명령의 팩 대응 선언이 맞지 않음), `slot`(그 행은 바뀌지만 같은 슬롯의 다른 행이 바뀌지 않음), `hold`(테스트가 잡은 보유를 놓지 않고 끝남. 원문 대신 놓을 명령이 적힙니다).
+- **슬롯은 통째로 바뀝니다.** 한 행이 바뀌지 않으면 그 슬롯의 다른 행도 `slot`으로 남습니다. 슬롯의 기다림과 관측 창이 모든 행으로 정해지기 때문입니다.
+- **할 일:** 팩 대응표를 채운 뒤 그 줄을 다시 변환하거나(다음 판의 빠른 수정 「이 줄 다시 변환」), 줄을 `.hbt`로 고쳐 쓰세요. 다시 변환은 같은 슬롯의 줄을 함께 보고 그 줄들만 바꿉니다. 필요하면 `uses` 줄과 `hold` 줄을 더합니다. `hold` 줄은 테스트가 그 보유를 놓도록 고친 뒤 직접 지우세요(다시 변환은 지우지 않습니다).
+- **안 되는 것:** 형식 오류가 있는 CSV(행의 꼴, `Params` 칸의 `key=value` 문법)는 초안도 없습니다. 초안을 CSV로 다시 내보내면 변환 안 된 줄마다 「변환할 수 없음」입니다. AI 조작의 가져오기는 초안을 쓰지 않습니다.
 
 ## 명령 패널
 
@@ -2875,7 +2980,7 @@ test Asked and told
 2. 열린 폴더가 없으면 「벤치 설정 파일을 만들 폴더 선택」 창이 뜹니다. 파일을 만들 폴더를 고르세요.
 3. 마법사 「벤치 설정」(Bench setup)이 뜹니다. 영어와 한국어에서 대화상자의 폭은 같습니다. 맨 위에 단계 줄 「1 장비 타입」 「2 드라이버」 「3 탐색한 주소」 「4 기대 신원」 「5 역할과 한계」가 있습니다.
 4. **1 장비 타입**: 「장비 타입」 칸에서 타입을 고르고 **[다음]**(Next)을 누르세요.
-5. **2 드라이버**: 「드라이버」 칸에서 그 타입을 구현하는 드라이버를 고르고 **[다음]**을 누르세요.
+5. **2 드라이버**: 「드라이버」 칸에서 그 타입을 구현하는 드라이버를 고르고 **[다음]**을 누르세요. 목록에는 기술 파일 드라이버만 있습니다. 타입이 `debugger@1`인데 그 타입의 드라이버를 선언한 팩이 하나도 없으면, 칸 아래에 「디버거 팩 없음」과 설치 길이 보입니다([디버거 팩](#디버거-팩)).
 6. **3 탐색한 주소** 단계에서 전송을 고르세요. TCP이면 「주소」 칸에 IPv4 주소와 포트를 적고 **[다음]**을 누르세요. 다른 전송이면 **[주소 탐색]**(Discover addresses)을 누르세요. 상태 줄이 「찾는 중」에서 「탐색 · {드라이버} · {전송} · 탐색된 주소 {n}개」로 바뀝니다. 「주소」 칸에서 주소를 고르고, 세부의 탐색 단서(제조사, 모델, 시리얼, 위치)로 맞는 장비인지 확인한 뒤 **[다음]**을 누르세요.
 7. **4 기대 신원**: 「장비 이름」을 적으세요. 장비가 가져야 할 신원이 있으면 「기대 신원 항목」과 「기대 신원 값」을 고르거나 적으세요. **[다음]**을 누르세요.
 8. **5 역할과 한계**: 「역할 이름」을 적고, 필요하면 배선, 그룹, 안전 위치, 한계, 레일 칸을 채우세요. 「DUT 프로필 이름」과 「벤치 이름」도 적으세요.
@@ -2911,7 +3016,7 @@ test Asked and told
 | 단계 | 칸 | 목록 | 그 단계의 거부 |
 |---|---|---|---|
 | 1 장비 타입 | 「장비 타입」 | 레지스트리의 타입(세부는 타입의 제목) | 「레지스트리가 선언한 타입이 아님」 |
-| 2 드라이버 | 「드라이버」 | 그 타입을 구현한다고 선언한 벤치 드라이버(세부는 드라이버·팩·팩 상태) | 「이 타입을 구현한다고 선언한 드라이버가 아님」, 팩 상태 |
+| 2 드라이버 | 「드라이버」 | 그 타입을 구현한다고 선언한 기술 파일 드라이버(세부는 드라이버·팩·팩 상태) | 「이 타입을 구현한다고 선언한 드라이버가 아님」, 팩 상태, 「디버거 팩 없음」 |
 | 3 탐색한 주소 | 「전송」 | 드라이버가 선언한 전송 | 「드라이버에 선언되지 않은 전송」 |
 | | 「주소」 | 그 드라이버와 전송으로 탐색한 주소(세부는 탐색 단서) | 「이 드라이버와 전송으로 탐색한 주소가 아님」, 「선택한 전송과 주소가 다름」 |
 | 4 기대 신원 | 「장비 이름」 | 없음(적는 칸) | 「이름 형식 · 장비 이름」 |
@@ -2923,6 +3028,8 @@ test Asked and told
 | | 「한계 종류 · 선택」 | 고른 타입의 한계 종류 | 「타입이 선언하지 않은 한계 종류 {종류}」 |
 
 - **드라이버**: 템플릿 드라이버에는 「 · 템플릿(미검증)」이 붙습니다. 팩 상태가 `허용 안 됨`, `허용 뒤 바뀜`, `제품 자리(미검증)`이면 항목이 꺼지고, 고르면 그 팩 상태로 거부됩니다. [팩 관리자](#팩-관리자)에서 허용하면 고를 수 있습니다.
+- **실행 드라이버는 목록에 없습니다.** 마법사는 기술 파일 드라이버만 고릅니다. 실행 파일이나 인터프리터로 도는 드라이버(디버거 팩, `python_relay` 같은 것)의 장비는 벤치 파일에 손으로 적으세요([디버거 팩](#디버거-팩)의 「벤치 파일에 적기」).
+- **디버거 팩 없음**: 고른 타입이 제품의 디버거 팩 템플릿이 구현하는 `debugger@1`이고, 레지스트리의 어느 팩도 그 타입의 드라이버를 선언하지 않았으면 2단계의 칸 아래에 경고 아이콘과 「디버거 팩 없음」(No debugger pack), 그 아래에 설치 길 「설치: 앱 폴더의 템플릿 하나를 프로젝트의 .hbstudio\packs\ 아래 팩 id의 폴더로 복사하고(…), target.toml에 타깃을 적고 팩 관리자에서 허용하세요. 그 드라이버의 장비는 이 마법사가 고르지 않으니 벤치 파일에 적으세요(설명서 「디버거 팩」)」가 보입니다. **[다음]**은 「드라이버 · 쓸 수 없음(디버거 팩 없음)」으로 그 단계에 남습니다. 그 타입의 드라이버를 선언한 팩이 있으면(이 PC에서 아직 허용하지 않았어도) 이 안내는 보이지 않습니다. 이름이 비슷한 다른 타입에는 보이지 않습니다.
 - **주소 탐색**: 「탐색된 주소 없음」이나 「쓸 수 없음({결함})」이 보일 수 있습니다. 운영체제가 알려 주지 않은 탐색 단서는 `알 수 없음`입니다(예: 「제조사 알 수 없음」). 장비에 그 값이 없다는 뜻이 아닙니다. USB 시리얼과 HID 주소에는 「 · USB 시리얼 주소 · 실장비 미검증」이 붙습니다. 벤치 패널의 **[탐색]**이 같은 드라이버와 전송으로 찾은 답도 이 칸에 들어옵니다.
 - **기대 신원**: 마법사는 장비의 신원을 읽지 않고, 실제 확인은 사전 점검과 연결 때 합니다. 드라이버가 `identify = "none"`(신원 질의 없음)이면 항목 목록이 비고, 항목을 적으면 「기대 신원 항목 · 쓸 수 없음(드라이버가 신원 질의를 선언하지 않음)」입니다.
 - **배선**: 「끝점·채널 · 선택」에는 드라이버가 선언한 채널 번호를 고릅니다(예: `3`). 벤치 파일에는 `{장비}.{채널}`(예: `relay1.3`)로 들어갑니다. 비우면 장비 이름만으로 배선합니다. 채널을 선언하지 않은 드라이버는 비운 칸만 받습니다.
@@ -2948,6 +3055,7 @@ test Asked and told
 |---|---|
 | 「장비 타입 선택 필요」, 「드라이버 선택 필요」, 「전송 선택 필요」, 「탐색한 주소 선택 필요」 | 그 칸에서 고르세요 |
 | 「{칸} · 쓸 수 없음({이유})」 | 목록에 없는 값입니다. 그 칸의 목록에서 고르세요([단계마다 고르는 것](#단계마다-고르는-것)) |
+| 「드라이버 · 쓸 수 없음(디버거 팩 없음)」 | 디버거 팩을 꾸리고 허용한 뒤 그 장비를 벤치 파일에 적으세요([디버거 팩](#디버거-팩)) |
 | 「쓸 수 없음(앞 단계를 먼저 마쳐야 함)」, 「기대 신원 단계를 먼저 마쳐야 함」 | **[다음]**으로 앞 단계를 마치세요 |
 | 「선택한 전송과 주소가 다름」 | 주소의 앞부분을 고른 전송과 맞추세요 |
 | 「이름 형식 · {칸 이름표}」 | 위 이름 규칙대로 고치세요 |
@@ -3057,7 +3165,7 @@ test Asked and told
 6. 설치 대화상자를 닫고 설치한 팩을 고르세요. 코드가 있는 팩이면 상세 머리의 「허용할 팩 id」에 검사한 팩의 id를 그대로 적으세요.
 7. **[허용]**(Allow)을 누르고 확인 창에서 **[허용]**을 누르세요. 메시지 줄에 「팩 상태 · {id} {판} · {상태}」가 보이고, 상태가 `명시 허용`이면 끝입니다.
 
-이제 [벤치 설정 마법사](#벤치-설정-마법사)에서 그 팩의 드라이버를 고를 수 있습니다. 프로젝트 안에서 고치는 팩은 머리의 **더 보기 → 개발 중으로 지정**을, 허용을 거두려면 **[허용 해제]**를 쓰세요.
+이제 [벤치 설정 마법사](#벤치-설정-마법사)에서 그 팩의 드라이버를 고를 수 있습니다(기술 파일 드라이버. 실행 드라이버의 장비는 벤치 파일에 적습니다). 프로젝트 안에서 고치는 팩은 머리의 **더 보기 → 개발 중으로 지정**을, 허용을 거두려면 **[허용 해제]**를 쓰세요.
 
 팩은 폴더로만 설치합니다. zip 파일을 설치하는 길은 없으니 압축을 푼 폴더를 적으세요. 폴더를 고르는 창도 없습니다.
 
@@ -3611,7 +3719,7 @@ sim = "host_only"
 - 폭이 요구하는 차례를 빠뜨리면 `key-missing`, 필요 없는 차례를 쓰면 `key-conflict`, 단위 없는 배율은 `template-syntax`, 0 이하의 배율은 `value-out-of-range`, 모르는 낱말은 `word-unknown`입니다. 배율 있는 `reg`를 정수·열거 자리에, 정수 레지스터를 양의 자리에 쓰면 `template-type`입니다. 줄 프레이밍(`ascii`, `scpi`)의 `reg`도 `template-type`입니다.
 - 부동소수점(IEEE 754)과 BCD 레지스터는 없습니다.
 
-**적합성과 템플릿.** `hbs pack test`의 바이트 상대가 Modbus TCP의 머리, 트랜잭션 번호, 유닛, `reg` 자리를 드라이버와 따로 읽고 씁니다. 다른 트랜잭션의 답과 예외 답 두 사례도 돌리고, 규칙대로 끝나면 노트를 남깁니다. 설치 폴더의 `templates\` 아래에 실린 드라이버 템플릿 팩은 아홉입니다: 기술 파일 템플릿 여덟과 Python 참조 어댑터(코드 드라이버) `python_relay` 하나입니다. 소스에서 지었다면 `ops\build-app.ps1`이나 `ops\build-app.cmd`가 꾸린 `target\app\templates\`가 그 폴더이고, 저장소 `templates\`의 사본입니다(환영 쪽 예제 `welcome`도 함께 들어 있습니다). 앱과 `hbs.exe`는 이 폴더를 읽지 않습니다. 팩을 만들 때 복사해 쓰는 자료입니다. 기술 파일 템플릿 여덟에 `modbus_tcp_supply`(Modbus TCP 전원)가 더해졌고, 아홉 모두 `템플릿(미검증)`입니다. 적합성 통과는 자기 시뮬레이션과의 일치일 뿐입니다.
+**적합성과 템플릿.** `hbs pack test`의 바이트 상대가 Modbus TCP의 머리, 트랜잭션 번호, 유닛, `reg` 자리를 드라이버와 따로 읽고 씁니다. 다른 트랜잭션의 답과 예외 답 두 사례도 돌리고, 규칙대로 끝나면 노트를 남깁니다. 설치 폴더의 `templates\` 아래에 실린 드라이버 템플릿 팩은 열하나입니다: 기술 파일 템플릿 여덟, Python 참조 어댑터(코드 드라이버) `python_relay` 하나, 그리고 드라이버 실행 파일과 함께 실린 디버거 팩 템플릿 `rsp_debugger`와 `t32_debugger` 둘입니다([디버거 팩](#디버거-팩)). 소스에서 지었다면 `ops\build-app.ps1`이나 `ops\build-app.cmd`가 꾸린 `target\app\templates\`가 그 폴더이고, 저장소 `templates\`의 사본입니다(환영 쪽 예제 `welcome`도 함께 들어 있습니다). 앱과 `hbs.exe`는 이 폴더를 읽지 않습니다. 팩을 만들 때 복사해 쓰는 자료입니다. 기술 파일 템플릿 여덟에 `modbus_tcp_supply`(Modbus TCP 전원)가 더해졌고, 열하나 모두 `템플릿(미검증)`입니다. 적합성 통과는 자기 시뮬레이션과의 일치일 뿐입니다.
 
 > **주의: 실제 Modbus TCP 장비와 게이트웨이는 실장비 미검증입니다**
 >
@@ -3639,6 +3747,86 @@ sim = "host_only"
 - `hbs pack test`의 적합성은 교환마다 제품의 기한을 씁니다: 장비 열기와 안전 호출 5 s, 그 밖의 호출 4 s, 코드 명령의 띄우기·교환·끝 각 5 s. 기한을 늦추는 설정은 없습니다. PC가 아주 바쁘면(다른 빌드나 시험이 함께 돌 때) 드라이버의 교환이 기한을 넘겨 맞는 팩도 실패할 수 있습니다. 실패 글에 기한의 글(예: `absolute exchange deadline`)이 있으면 PC가 한가할 때 다시 돌려 보세요.
 - 적합성 시험의 실패 글, 적합성 상대의 글, 노트는 명령줄의 언어(기본 영어, `--lang ko`)로 보입니다. 드라이버나 시뮬레이터가 답에 실어 보낸 원문(예: `reply does not match the whole declared template`)은 받은 그대로입니다. 코드 명령의 메모리 적합성 줄(`… failed · {이유}`)의 이유도 명령줄의 언어입니다. 엔진의 거부 글, 명령이 보낸 줄, 통신과 운영체제의 원문은 그대로이고, 실행 기록에 드는 같은 고장의 글은 언어와 상관없이 앞과 같은 영어입니다. 통신의 글(끝 사유, 고장, 버린 수)은 엔진과 앱과 같은 낱말입니다(「표준 입력이 닫힘」, 「버린 메시지 / 형식 위반: {m} / {f}」 같은 것). 앱의 팩 관리자는 적합성의 결과로 능력별 검증 수준만 보입니다.
 - `개발 중` 지정은 앱에서만 됩니다. 매니페스트에 단위를 적는 길은 없습니다. 고정하지 않은 프로젝트 팩의 문제는 `hbs check`의 종료 코드에 세지 않습니다.
+
+## 디버거 팩
+
+디버거 팩은 `debugger@1` 타입의 역할(테스트의 `probe.halt`, `probe.read32` 같은 줄)을 벤치의 디버거에 잇는 팩입니다. 시뮬레이션 실행은 std의 쌍둥이로 돌므로 디버거 팩이 없어도 됩니다. 벤치 실행에 쓰려면 이 장의 차례로 팩을 하나 꾸리세요.
+
+제품에는 디버거 드라이버가 둘 있고, 앱 폴더의 `templates\`에 드라이버와 함께 팩 템플릿으로 실립니다. 소스에서 지었다면 `ops\build-app.ps1`이나 `ops\build-app.cmd`가 꾸린 `target\app\templates\`가 그 폴더입니다.
+
+| 템플릿 폴더 | 팩 id | 드라이버 | 잇는 상대 |
+|---|---|---|---|
+| `templates\rsp_debugger\` | `example.rsp_debugger` | `hbs-driver-gdb.exe` | GDB Remote Serial Protocol 서버(OpenOCD, pyOCD, J-Link GDB Server 같은 것)의 TCP 주소 |
+| `templates\t32_debugger\` | `example.t32_debugger` | `hbs-driver-t32.exe` | TRACE32의 Remote API. 이 PC의 TRACE32 설치에 든 64비트 DLL을 쓰고, 주소는 TRACE32가 듣는 TCP 주소입니다 |
+
+템플릿 폴더 하나는 `pack.toml`, `target.toml`, 드라이버 실행 파일 세 파일입니다. 드라이버는 자기를 나열한 팩의 폴더에서, 그 팩이 나열한 파일일 때만 돕니다. 그래서 실행 파일을 `hbs.exe` 곁에 두지 않고 팩 폴더 안에 둡니다.
+
+### 제품의 몫과 프로젝트의 몫
+
+디버거 팩은 제품 팩(`packs\`의 `std`처럼 허용 없이 쓰는 팩)으로 싣지 않습니다. 까닭은 둘입니다.
+
+- **다이제스트.** 팩의 다이제스트는 나열한 파일 전부를 덮고, 그 안에 드라이버 실행 파일이 있습니다. 실행 파일의 바이트는 빌드마다 다르므로 이 판의 제품 확인 표(기대 id, 판, 다이제스트)에 적을 수 없습니다. 제품 자리에 두면 `제품 자리(미검증)`이고, 그런 팩의 드라이버는 띄우지 않습니다.
+- **타깃 선언.** 드라이버가 쓸 수 있는 메모리 구간, 레지스터, 중단점, reset 서버는 타깃마다 다릅니다. 드라이버는 그 선언을 팩이 나열한 `target.toml`에서만 읽습니다.
+
+그래서 나누어 맡습니다.
+
+| 누가 | 무엇을 |
+|---|---|
+| 제품(템플릿) | 드라이버 실행 파일, 드라이버 선언(`pack.toml`: `debugger@1`, TCP, 설정 스키마), 아무것도 선언하지 않은 `target.toml` |
+| 프로젝트(타깃) | `target.toml`의 선언, 벤치 파일의 장비(주소와 `byte_order`, TRACE32면 `api_library`) |
+| 이 PC | 팩의 허용. TRACE32면 그 PC의 DLL과 `pack.toml`의 `api_sha256` |
+
+### 꾸리는 차례
+
+1. 앱 폴더의 템플릿 폴더를 통째로 프로젝트의 `.hbstudio\packs\` 아래, 팩 id와 같은 이름의 폴더로 복사하세요. 예: `templates\rsp_debugger\`를 `{프로젝트}\.hbstudio\packs\example.rsp_debugger\`로. 폴더 이름이 id와 다르면 팩을 읽지 않습니다(`name-mismatch`). id를 바꾸려면 `pack.toml`의 `id`와 `[[driver]]`의 `id`를 같은 이름공간으로 함께 바꾸고 폴더 이름도 맞추세요.
+2. `target.toml`에 타깃의 문서가 주는 것만 적으세요. 파일에 꼴이 주석으로 있습니다. 적지 않은 것은 드라이버가 하지 않습니다.
+   - `data = [{ first = …, last = … }]`: `write8`~`write64`가 쓸 수 있는 자료 구간
+   - `[register.<이름>]`의 `number`, `bytes`, `writable`, `pc`: `reg`로 읽고 `write_reg`로 쓸 수 있는 레지스터. PC는 쓰지 않습니다
+   - `[breakpoint]`(`kind`, `size`), `[reset]`(`server`, `dedicated_target = true`): GDB 서버 팩에만. TRACE32 팩의 `target.toml`에 적으면 장비 열기가 거부됩니다
+   - 비워 둔 채로도 연결, 정지, 계속, 한 단계, 메모리 읽기는 됩니다. TRACE32는 중단점과 reset도 됩니다.
+3. TRACE32 팩이면 `pack.toml`의 `api_sha256` 기본값 `sha256:write-the-sha-256-of-the-api-dll-here`를 그 PC의 DLL의 SHA-256으로 바꾸세요: `sha256:`과 소문자 16진 64자리입니다. `certutil -hashfile {DLL 경로} SHA256`이 16진을 보입니다. 바꾸기 전에는 DLL을 적재하지 않고, 장비 열기가 「admitted pack does not declare the vendor DLL digest」로 거부됩니다. DLL의 바이트가 그 다이제스트와 다르면 역시 적재하지 않습니다.
+4. [팩 관리자](#팩-관리자)에서 그 팩을 고르고 **[허용]**하세요. `target.toml`을 계속 고치는 동안에는 **[개발 중으로 지정]**이 편합니다. 허용한 뒤 나열한 파일(`target.toml`도)을 고치면 `허용 뒤 바뀜`이 되어 다시 허용해야 합니다. 허용하지 않은 팩의 드라이버는 띄우지 않습니다.
+5. 벤치 파일에 장비를 적고 역할에 배선하세요(아래). 벤치 설정 마법사는 실행 드라이버를 고르지 않습니다.
+6. [벤치 패널](#벤치-패널)의 사전 점검과 연결로 확인하세요. 시뮬레이션 실행의 통과는 이 디버거에서 확인한 것이 아닙니다.
+
+### 벤치 파일에 적기
+
+장비의 `driver`에 팩의 드라이버 id, `address`에 서버가 듣는 TCP 주소, `settings`에 타깃의 바이트 순서를 적습니다. `byte_order`에는 기본값이 없습니다. 적지 않으면 장비 열기가 「missing setting byte_order」로 거부됩니다. 아래 주소와 경로는 자리 표시입니다.
+
+```toml
+[device.probe1]
+driver   = "example.rsp_debugger"
+address  = "tcp:127.0.0.1:3333"
+settings = { byte_order = "little" }
+
+[wiring]
+probe = "probe1"
+```
+
+TRACE32 팩은 DLL의 절대 경로도 적습니다.
+
+```toml
+[device.t32]
+driver   = "example.t32_debugger"
+address  = "tcp:127.0.0.1:20000"
+settings = { api_library = 'C:\EXAMPLE\t32api64.dll', byte_order = "big" }
+```
+
+### 화면의 안내
+
+[벤치 설정 마법사](#벤치-설정-마법사)에서 타입 `debugger@1`을 고르고 2단계에 「디버거 팩 없음」(No debugger pack)과 설치 길이 보이면, 레지스트리의 어느 팩도 그 타입의 드라이버를 선언하지 않은 것입니다. 위 차례로 꾸리세요. 팩을 복사해 두면(허용하기 전이라도) 이 안내는 사라집니다. 그 드라이버는 마법사의 목록에 오지 않으니 장비는 벤치 파일에 적습니다.
+
+### 검증 수준
+
+> **주의: 두 디버거 드라이버는 실장비에서 확인하지 않았습니다**
+>
+> 두 템플릿은 `템플릿(미검증)`입니다. `hbs-driver-gdb`는 손으로 쓴 바이트와 루프백 상대로, `hbs-driver-t32`는 시험용 DLL로만 시험했습니다. 팩 관리자의 능력별 검증 수준은 `선언됨`이고, 실제 서버, 프로브, 타깃과의 동작은 확인하지 않았습니다.
+
+### 지금의 한계
+
+- 벤치 설정 마법사는 디버거 장비를 고르지 않습니다(실행 드라이버는 목록에 없음). 벤치 파일에 손으로 적으세요.
+- `hbs pack test`는 독립 적합성 상대(`test_peer`)를 선언하지 않은 실행 드라이버를 거부하므로, 두 템플릿에는 적합성 시험이 없습니다.
+- 플래시 그룹(`flash`)은 두 드라이버 모두 받지 않습니다. 심벌 그룹(`symbols`)은 템플릿에 없습니다. 쓰려면 `groups`, `files`(ELF 파일), 설정 `symbol_file`과 `elf_machine`을 계약 40([hbs_driver_gdb.md](../interfaces/hbs_driver_gdb.md), [hbs_driver_t32.md](../interfaces/hbs_driver_t32.md))대로 더해야 합니다.
 
 ## 타입 파일과 쌍둥이
 
@@ -4609,16 +4797,17 @@ AI 조작 「테스트 파일 가져오기」는 파일을 쓰지 않고, 옛 CS
 
 ### 명령과 도움말
 
-`hbs.exe help`나 `hbs.exe --help`는 아래 12줄을 표준 출력에 쓰고 종료 코드 0으로 끝납니다. 언어 선택 줄, 명령 목록, 그리고 명령마다 사용법 줄 하나입니다. 파일은 읽지 않습니다.
+`hbs.exe help`나 `hbs.exe --help`는 아래 13줄을 표준 출력에 쓰고 종료 코드 0으로 끝납니다. 언어 선택 줄, 명령 목록, 그리고 명령마다 사용법 줄 하나입니다. 파일은 읽지 않습니다.
 
 ```text
 Usage: hbs [--lang en|ko] <command>
-Commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help
+Commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help
 Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]
 Usage: hbs fmt <file.hbt>... [--check]
 Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>
 Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...
 Usage: hbs export <run-folder> --format junit|csv|csv-lines
+Usage: hbs convert <test.csv> <new.hbt> [--draft]
 Usage: hbs engine
 Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | list [<project folder>]
 Usage: hbs probe --bench <file> [--redacted]
@@ -4626,7 +4815,7 @@ Usage: hbs safe --bench <file>
 Usage: hbs permit list [--format csv]
 ```
 
-`hbs.exe --lang ko help`는 같은 12줄을 한국어로 씁니다. 첫 두 줄은 `사용법: hbs [--lang en|ko] <명령>`과 `명령: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help`입니다. 나머지 줄은 `Usage:`가 `사용법:`이 되고, 몇몇 자리 이름이 한국어(`<파일>`, `<허가 id>`, `<폴더>`, `<실행 폴더>`, `<절대 경로>`, `<프로젝트 폴더>`, `<id 또는 제목>`, `<태그>` 등)가 됩니다.
+`hbs.exe --lang ko help`는 같은 13줄을 한국어로 씁니다. 첫 두 줄은 `사용법: hbs [--lang en|ko] <명령>`과 `명령: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help`입니다. 나머지 줄은 `Usage:`가 `사용법:`이 되고, 몇몇 자리 이름이 한국어(`<파일>`, `<허가 id>`, `<폴더>`, `<실행 폴더>`, `<절대 경로>`, `<프로젝트 폴더>`, `<id 또는 제목>`, `<태그>` 등)가 됩니다.
 
 - `(--dut <file.dut.toml>)...`는 `--dut`를 한 번 이상 쓴다는 뜻입니다. 둘 이상이면 프로필마다 따로 돌거나 검사합니다([여러 보드를 돌리는 지금의 길](#여러-보드를-돌리는-지금의-길)).
 - `check`의 `| --bench <file>`은 벤치 파일 하나를 장비 없이 검사하는 다른 꼴입니다([hbs check와 hbs plan](#hbs-check와-hbs-plan)).
@@ -4639,13 +4828,14 @@ Usage: hbs permit list [--format csv]
 | `check` | 정적 검사: 테스트를 DUT 프로필로 적재하고 계획을 지어 진단을 보입니다. `--bench`로 벤치 파일 하나도 검사합니다. 아무것도 돌리거나 쓰지 않습니다 |
 | `plan` | `check`처럼 적재하고, 테스트 파일 하나의 계획 글(`hbs-plan 1`)을 표준 출력에 씁니다 |
 | `export` | 저장된 실행 기록을 JUnit XML, CSV, 줄 단위 CSV로 내보냅니다([hbs export](#hbs-export)) |
+| `convert` | CSV 테스트 파일을 새 `.hbt` 파일로 바꿉니다. `--draft`는 바뀌지 않은 행을 변환 안 된 줄로 남기는 초안입니다. 아무것도 돌리지 않습니다([hbs convert](#hbs-convert)) |
 | `engine` | 앱이 쓰는 엔진 모드입니다. 사람이 칠 명령이 아닙니다([hbs engine](#hbs-engine)) |
 | `pack` | `pack test`는 팩의 적합성 시험, `pack enable`은 이 PC에서 팩 허용, `pack list`는 팩 자리와 상태를 보입니다([팩 관리자](#팩-관리자)). `pack list <프로젝트 폴더>`에 준 경로가 폴더가 아니면(없는 경로, 파일) 위의 프로젝트를 찾지 않고 「쓸 수 없음(폴더 없음)」(Unavailable (No such folder))으로 아무것도 보이지 않고 종료 코드 2입니다 |
 | `probe`, `safe` | 벤치의 실제 장비를 엽니다([벤치를 여는 명령](#벤치를-여는-명령)) |
 | `permit` | `permit list`는 이 PC의 무인 실행 허가를 보입니다([hbs permit list](#hbs-permit-list)) |
 | `help` | 위의 도움말입니다 |
 
-- 명령 없이 `hbs.exe`만 치면 표준 오류에 `hbs: missing command. Available commands: run, fmt, check, plan, export, engine, pack, probe, safe, permit, help`(`--lang ko`: `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, engine, pack, probe, safe, permit, help이다`)와 `run`의 사용법 줄을 쓰고 종료 코드 2로 끝납니다.
+- 명령 없이 `hbs.exe`만 치면 표준 오류에 `hbs: missing command. Available commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help`(`--lang ko`: `hbs: 명령이 없다. 명령은 run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help이다`)와 `run`의 사용법 줄을 쓰고 종료 코드 2로 끝납니다.
 - `fmt`, `export`, `help`는 설치 폴더의 다른 파일 없이 돕니다. 그 밖의 명령은 먼저 `hbs.exe`가 놓인 설치 폴더와 이 PC의 사용자 자리(사용자 팩 자리, PC 저장소)를 찾고, 찾지 못하면 아무것도 읽지 않고 종료 코드 2로 끝납니다. 설치 폴더에는 시뮬레이터 `hbs-sim.exe`와 제품 팩 폴더 `packs`가 있습니다.
 
 ### 사용법 오류
@@ -4926,6 +5116,20 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 
 - `hbs export`로 시작하는 줄은 한 줄이고 `hbs:`가 다시 나오지 않습니다. {폴더}와 {원인} 안의 경로는 명령에 준 철자 그대로입니다: 기록은 `{폴더}\run.jsonl`, 입력 사본은 `{폴더의 부모}\inputs\{해시}`입니다. 폴더를 `.`나 `..`로 주면 그 부모는 `{폴더}\..`로 적힙니다.
 - {원인}의 예: 입력 사본이 기록과 다르면 `Input digest mismatch: expected {a}, found {b}`(「입력 해시 불일치 · 기대 {a} · 읽음 {b}」), 입력 사본을 읽지 못하면 `Input {해시}: {상세}`(「입력 {해시} · {상세}」), 실행 폴더에 위 폴더가 없으면 `Run folder has no parent`(「실행 폴더의 상위 폴더 없음」), 기록의 줄이 틀렸으면 `{기록}:{줄}: …`입니다.
+
+### hbs convert
+
+CSV 테스트 파일을 새 `.hbt` 파일로 바꿉니다. 아무것도 실행하지 않습니다.
+
+```text
+hbs.exe convert <test.csv> <new.hbt> [--draft]
+```
+
+- `--draft` 없이는 엄격한 변환입니다: 한 줄이라도 바꾸지 못하면 파일을 만들지 않고, 줄마다 `<CSV 파일>:<줄> · 변환할 수 없음(<이유>: <세부>) · <원문>`과 마지막 줄 `hbs: <CSV 파일>: 변환하지 않았다(위에 적은 <n>개). 아무것도 쓰지 않았다`를 표준 오류에 씁니다(`--lang ko`일 때. 기본인 영어로는 `Cannot convert`, `hbs: <CSV 파일>: not converted (<n> listed above). Nothing written`).
+- `--draft`는 초안을 만들고 표준 출력에 한 줄을 씁니다: `Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · Unresolved 1, …`(`--lang ko`: `초안(변환 안 된 줄 <m>) · <새 파일> · 바뀐 행 <n> · 풀리지 않음 1, …`)([CSV 초안으로 가져오기](#csv-초안으로-가져오기)).
+- 팩 대응표는 새 파일의 자리가 든 프로젝트에서 읽습니다(`hbs check`가 그 자리의 테스트 파일에 읽는 것과 같은 제품·사용자·프로젝트 팩). CSV 파일은 프로젝트 밖에 있어도 됩니다.
+- 새 파일이 이미 있으면 쓰지 않습니다: `hbs: <새 파일>: the file already exists. Not written`(`--lang ko`: `hbs: <새 파일>: 파일이 이미 있다. 쓰지 않았다`).
+- 종료 코드: 0은 만들었고 모든 행이 바뀌었음, 1은 변환 안 된 줄이 든 초안을 만들었음(그 파일은 아직 돌지 않습니다), 2는 아무것도 만들지 않았음(거부, 읽기 실패, 있는 파일, 쓰기 실패)입니다. 사용법 오류도 2입니다.
 
 ### hbs permit list
 
@@ -5534,6 +5738,7 @@ English 열은 영어 화면에서 쓰는 이름입니다. 이 판에서는 거�
 | `허용 뒤 바뀜` `허용 안 됨` | Changed since approval / Not permitted | 허용한 뒤 내용이 바뀜 / 이 PC에서 허용 안 함 |
 | `템플릿(미검증)` | Template (unverified) | 템플릿 드라이버 |
 | `코드 없음` `샌드박스 없음` | No code / No sandbox | 실행할 코드가 없음 / 팩의 코드는 샌드박스 없이 돎 |
+| `디버거 팩 없음` | No debugger pack | 벤치 설정 마법사 2단계: 고른 타입 `debugger@1`의 드라이버를 선언한 팩이 레지스트리에 하나도 없음. 설치 길이 함께 보임([디버거 팩](#디버거-팩)) |
 
 ### AI 대화
 
@@ -5635,6 +5840,7 @@ English 열은 영어 화면에서 쓰는 이름입니다. 이 판에서는 거�
 | 「쓸 수 없음(레지스트리 준비 중)」 | 팩 목록을 아직 읽는 중입니다. 잠시 뒤 다시 하세요 |
 | 「문서 또는 레지스트리가 바뀜」 | 바꾸는 사이 문서나 팩이 바뀌어 쓰지 않았습니다. 다시 하세요 |
 | 「{n} 바이트에서 올바르지 않은 UTF-8」 | 원본 CSV가 UTF-8이 아닙니다. UTF-8로 저장한 뒤 다시 가져오세요 |
+| 초안 `.hbt`가 돌지 않고 줄마다 `unconverted-line` | 변환 안 된 줄이 남아 있습니다([CSV 초안으로 가져오기](#csv-초안으로-가져오기)). 팩 대응표를 채운 뒤 다시 변환하거나 그 줄을 `.hbt`로 고쳐 쓰세요. `unconverted hold` 줄은 테스트가 보유를 놓게 고친 뒤 직접 지우세요 |
 
 벤치가 연결된 동안에는 경로 창 앞에 확인 창 「시스템 경로 창」이 뜹니다. 가져오기에서는 두 번 뜹니다([안전 상태로 단추](#안전-상태로-단추)).
 
@@ -5842,6 +6048,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 되살림 | 앱을 다시 띄울 때 프로젝트 폴더마다 마지막으로 고른 DUT 프로필, 벤치 파일, 대상을 되살리는 일입니다. 되살린 단추에는 「 · 되살림」이 붙습니다. 설정이 아닙니다. | [DUT 벤치 대상 단추](#dut-벤치-대상-단추) |
 | 드라이버 | 장비 타입을 어떤 장비 모델에 맞춰 만든 것입니다. 팩에 들어 있고, 벤치 파일에서 장비마다 고릅니다. | [벤치 설정 마법사](#벤치-설정-마법사) |
 | 들여다보기 | 디버그 실행이 멈춘 동안 실행 패널에 보이는 그 자리의 사실입니다. 잡고 있는 자원, 디버거 타깃의 상태, 준비된 관측자, 역할의 마지막 값입니다. 엔진이 아는 것만 싣고 장비를 따로 읽지 않습니다. | [멈춘 자리 들여다보기](#멈춘-자리-들여다보기) |
+| 디버거 팩 | `debugger@1` 타입의 역할을 벤치의 GDB 원격 서버나 TRACE32에 잇는 팩입니다. 앱 폴더의 `templates\`에 드라이버와 함께 템플릿으로 실리고, 프로젝트 팩으로 복사해 타깃을 적고 이 PC에서 허용해 씁니다. | [디버거 팩](#디버거-팩) |
 | 레일 | DUT 프로필에서 전압과 전류의 한계를 하나로 묶어 적는 꼴입니다. | [설정 항목 보기](#설정-항목-보기) |
 | 레지스트리 | 설치한 팩에서 모은 장비 타입, 명령, 단위의 목록입니다. 앱은 이것으로 테스트를 검사합니다. | [팩 관리자](#팩-관리자) |
 | 목록 프로필 | 테스트 머리의 `duts` 목록에 든 DUT 프로필 가운데 이번 실행의 프로필(실행 프로필)이 아닌 것입니다. 실행하지는 않지만, 각 프로필이 자기 값과 자기 절차 파일로 정적 검사를 받습니다. | [멀티 프로필로 보드 계열 짜기](#멀티-프로필로-보드-계열-짜기) |
@@ -6683,6 +6890,8 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「장비 타입」, 「드라이버」, 「전송」, 「주소」(칸) | Device type, Driver, Transport, Address |
 | **[이전]** **[다음]** **[닫기]** | Back, Next, Close |
 | 「TCP 주소는 직접 적음: tcp:<호스트>:<포트>」 | A TCP address is typed: tcp:<host>:<port> |
+| 「디버거 팩 없음」(2단계의 안내) | No debugger pack |
+| 「설치: 앱 폴더의 템플릿 하나를 프로젝트의 .hbstudio\packs\ 아래 팩 id의 폴더로 복사하고({템플릿}), target.toml에 타깃을 적고 팩 관리자에서 허용하세요. 그 드라이버의 장비는 이 마법사가 고르지 않으니 벤치 파일에 적으세요(설명서 「디버거 팩」)」. {템플릿}은 「templates\rsp_debugger\ → example.rsp_debugger\ · GDB 원격 서버, templates\t32_debugger\ → example.t32_debugger\ · TRACE32」 | To install: copy a template of the app folder to the folder of its pack id below the project's .hbstudio\packs\ ({templates}), declare the target in target.toml and allow the pack in the pack manager; then write the device of its driver in the bench file, which this wizard does not offer (manual, "Debugger packs"). {templates} is "templates\rsp_debugger\ → example.rsp_debugger\ · GDB remote server, templates\t32_debugger\ → example.t32_debugger\ · TRACE32" |
 | 「{칸} · 쓸 수 없음({이유})」(그 단계의 거부) | {field} · Unavailable ({reason}) |
 | 「레지스트리가 선언한 타입이 아님」, 「이 타입을 구현한다고 선언한 드라이버가 아님」, 「드라이버에 선언되지 않은 전송」, 「이 드라이버와 전송으로 탐색한 주소가 아님」 | No type the registry declares, No driver declared for this type, Transport not declared by the driver, Not an address discovered for this driver and transport |
 | 「드라이버가 선언하지 않은 신원 항목 {항목}」, 「드라이버가 신원 질의를 선언하지 않음」 | Identity field {field} is not declared by the driver, The driver declares no identity query |
@@ -7185,7 +7394,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 - **CSV 파일:** `.csv` 파일은 보기만 합니다. 고치거나, 저장하거나, 실행하거나, 중단점을 걸 수 없습니다. 「테스트 파일 가져오기」로 `.hbt`를 만들어 쓰세요.
 - **명령의 대응:** CSV 형식의 명령 이름은 팩의 대응표로만 풀립니다. std 팩은 대기(`Wait`, `WaitTime`)만 대응하므로, 장비 동작과 기대 행은 장비 팩이 대응표를 실을 때까지 읽을 때 `풀리지 않음`, `.hbt`에서 바꿀 때 `대응 없음`입니다.
 - **옮길 수 없는 구조:** setup, teardown, 그룹, 반복, `always`, `never`, import, 태그, 사람이 답하는 줄(`ask`, `operator`) 같은 `.hbt`의 구조는 CSV 형식으로 옮기지 못하고 줄마다 거부됩니다. 제목이 양의 정수가 아닌 test와 step도 거부됩니다.
-- **부분 변환 없음:** 한 줄이라도 옮기지 못하면 그 방향의 결과 전체를 보이지도 쓰지도 않습니다.
+- **부분 변환 없음:** 한 줄이라도 옮기지 못하면 그 방향의 결과 전체를 보이지도 쓰지도 않습니다. CSV에서 `.hbt`로는 초안이 있습니다([CSV 초안으로 가져오기](#csv-초안으로-가져오기)). 앱의 초안 갈래와 「이 줄 다시 변환」은 아직 없고, 지금은 명령줄 `hbs convert --draft`로 만듭니다.
 - **실행 기록 내보내기:** JUnit XML, CSV, 줄 단위 CSV는 결과 패널, 팔레트, 명령줄 어디서나 됩니다. 명령줄 `hbs export`는 표준 출력에만 쓰고, 출력 파일을 고르는 선택지가 없습니다([실행 기록 내보내기](#실행-기록-내보내기)).
 - **팩 그룹 파일의 줄:** 팩 그룹 명령 파일은 실행에 사본이 없습니다. 그래서 줄 단위 CSV에서 그 줄은 글과 경계가 빈 칸이고, JUnit XML과 CSV에서 그 줄이 근거이면 `expected`가 빈 글입니다. 판 2의 행에는 근거 줄이 어느 파일의 것인지 적는 열이 없어, `evidence_line`은 그 행의 `file`이 아닌 파일의 줄 번호일 수 있습니다. 판정 줄의 경계 자체를 기록에 적는 일(`$dut.` 값과 허용 오차의 끝까지 싣는 일)도 아직 없습니다.
 - **프로필 여럿:** 명령줄의 `--dut` 여러 번은 시뮬레이션 실행과 `hbs check`에만 있습니다. `hbs plan`과 벤치 실행은 프로필 하나입니다([여러 보드를 돌리는 지금의 길](#여러-보드를-돌리는-지금의-길)).

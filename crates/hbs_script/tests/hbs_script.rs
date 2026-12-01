@@ -51,3 +51,5 @@ mod support;
 mod surface;
 #[cfg(feature = "fixtures")]
 mod test_files;
+#[cfg(feature = "fixtures")]
+mod unconverted;

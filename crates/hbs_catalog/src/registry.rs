@@ -188,6 +188,14 @@ impl Registry {
         Registry::made(content)
     }
 
+    /// The registry with `csv` as its CSV commands, for the hand-made registries of the draft
+    /// fixtures (ADR 0056): `build` makes them of the packs' map files.
+    #[cfg(feature = "fixtures")]
+    pub(crate) fn with_csv(mut self, csv: crate::CsvCommands) -> Registry {
+        self.csv = csv;
+        self
+    }
+
     pub(crate) fn made(content: Content) -> Registry {
         let Content {
             types,

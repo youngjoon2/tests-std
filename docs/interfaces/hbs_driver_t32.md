@@ -19,3 +19,10 @@ hbs-driver-t32는 사용자별로 지정한 절대 경로의 TRACE32 Remote API 
 독립 시험 DLL은 모드, 주소 종류, 길이, 바이트 순서와 등록 이름을 검사한다. EOF 시험은 유휴·대기 중·직전 호출 거부에서 안전 계획의 halt와 exit를 별도 일지에 기록한다. 실장비 검증은 소유자 확인 필요다.
 
 돌아오지 않는 DLL 호출은 프로세스 안에서 중단할 수 없다. 제어 EOF에서 이 호출이 저장한 정지를 막아 기한이 지나면 호스트는 그 장비의 끝 상태를 ‘안전 미확인’으로 기록한다. 기한 만료와 마지막으로 확인한 호출이 원인 근거이며, DLL에 정지를 지령했다는 증거는 실제 호출이 있어야 생긴다.
+
+## 제품의 디버거 팩 템플릿 (꾸러미 ONB-2, IMP-003)
+
+- **템플릿.** `templates/t32_debugger/`의 `pack.toml`과 `target.toml`이다(`# hbs-template 1 · 템플릿(미검증)`). 팩 id와 드라이버 id는 `example.t32_debugger`, `implements = ["debugger@1"]`, `transports = ["tcp"]`, `open_effects = ["bytes"]`, `groups = []`, `identify = "none"`, `run = { program = "hbs-driver-t32.exe" }`이고, `files`는 `pack.toml`, `hbs-driver-t32.exe`, `target.toml`이다. 설정은 `api_library`(기본값 없음: 그 PC의 DLL의 절대 경로를 벤치 파일이 준다), `api_sha256`(기본값은 자리 표시 `sha256:write-the-sha-256-of-the-api-dll-here`: 다이제스트가 아니므로 사람이 그 PC의 DLL의 SHA-256을 적기 전에는 장비 열기가 `admitted pack does not declare the vendor DLL digest`로 거부되고 DLL을 적재하지 않는다), `byte_order`(기본값 없음), `address_unit_bytes`(기본값 `1`, 이 드라이버가 받는 값), `target_layout`(기본값 `'target.toml'`)이다. `target.toml`은 1판이고 아무것도 선언하지 않는다. GDB 서버 배치의 중단점과 reset 선언은 이 드라이버가 거부하므로 꼴에 없다.
+- **앱 실행 폴더.** `ops\build-app.ps1`과 `ops\build-app.cmd`가 이 bin을 지어 `target\app\templates\t32_debugger\hbs-driver-t32.exe`에 둔다. 그 폴더가 그대로 이 드라이버의 팩이다. 벤더 DLL은 싣지 않는다([설명서 「디버거 팩」](../manual/README.md#디버거-팩)).
+- **검증 수준.** 템플릿은 미검증이고 능력별 수준은 `선언됨`이다. 실장비 검증은 없다.
+- 시험: `template::the_template_lists_and_runs_this_driver_for_the_debugger_type`, `template::the_template_declares_no_target_no_library_and_asks_the_bench_for_the_rest`(빈 배치, 자리 표시가 다이제스트가 아님, 기본값 없는 `api_library`·`byte_order`), `template::the_completed_template_opens_and_the_shipped_one_loads_no_library`(시험용 DLL의 다이제스트를 적은 템플릿은 악수와 장비 열기를 받고, 그대로의 템플릿은 열기에서 거부되며, 나열되지 않은 이름의 실행 파일은 악수에서 거부된다). 벤더 DLL과 포트는 쓰지 않는다.
