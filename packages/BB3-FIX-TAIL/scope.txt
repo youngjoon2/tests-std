@@ -12,3 +12,5 @@ path docs/manual/README.md
 path docs/architecture/code-map/**
 path docs/spec/glossary.md
 path docs/spec/functional-spec.md
+path crates/hbs_assist/**
+path docs/interfaces/hbs_assist.md
