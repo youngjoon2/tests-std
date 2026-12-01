@@ -110,17 +110,24 @@ function Read-HbsSlotFile([string]$Path) {
     #   locked     it cannot be opened for reading right now;
     #   read       Owner = the owner record or $null, Written = its last write time (UTC).
     # The holder has write and delete access; a reader must share both.
+    # A failed open is sorted by the exception's type in one catch clause. Windows PowerShell 5.1 runs
+    # a try with three or more catch clauses rightly only while it interprets the function: after 32
+    # calls it compiles it on another thread, and the compiled form runs an earlier clause for a match
+    # on the third clause or a later one. With a clause per type, a slot being released (the
+    # UnauthorizedAccessException of a delete-pending file) then ran the DirectoryNotFoundException
+    # clause and counted as free, and a locked file ran the releasing clause. Two clauses run rightly;
+    # tools\test-gate.ps1 checks that no try in this file has more.
     $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
     try {
         $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
-    } catch [IO.FileNotFoundException] {
-        return [pscustomobject]@{ Kind = 'missing'; Owner = $null; Written = $null }
-    } catch [IO.DirectoryNotFoundException] {
-        return [pscustomobject]@{ Kind = 'missing'; Owner = $null; Written = $null }
-    } catch [UnauthorizedAccessException] {
-        return [pscustomobject]@{ Kind = 'releasing'; Owner = $null; Written = $null }
-    } catch [IO.IOException] {
-        return [pscustomobject]@{ Kind = 'locked'; Owner = $null; Written = $null }
+    } catch {
+        $failure = $_.Exception
+        if ($failure -is [Management.Automation.MethodInvocationException] -and $null -ne $failure.InnerException) { $failure = $failure.InnerException }
+        if ($failure -is [IO.FileNotFoundException] -or $failure -is [IO.DirectoryNotFoundException]) { $kind = 'missing' }
+        elseif ($failure -is [UnauthorizedAccessException]) { $kind = 'releasing' }
+        elseif ($failure -is [IO.IOException]) { $kind = 'locked' }
+        else { throw }
+        return [pscustomobject]@{ Kind = $kind; Owner = $null; Written = $null }
     }
     try {
         $text = (New-Object IO.StreamReader($stream, (New-Object Text.UTF8Encoding($false)))).ReadToEnd()
