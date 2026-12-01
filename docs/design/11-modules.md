@@ -51,7 +51,7 @@
 6. `hbs_sim`과 `hbs_simhost`는 `hbs_driver_std`에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(`hbs_bench`의 기술 파일·템플릿 파서 모듈에 닿지 않는다). 둘은 `hbs_bench`에 의존하므로 크레이트 간선이 아니라 `api` 규칙이 이것을 본다. 그 규칙은 기술 파일 계약(35)의 행이 병합될 때 들어온다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 O).
 7. `hbs_knowledge_mcp`는 규칙을 그대로 지킨다: 프로세스, 네트워크, 쓰기가 없다.
 8. `hbs_control_mcp`에는 프로세스 띄우기와 네트워크가 없다. 엔진, 장비, 에이전트, 모델, UI 크레이트에 닿지 않고, 앱에 닿는 길은 그 대화의 조작 통로(이름 있는 파이프)뿐이다. 앱 쪽에서 그것을 쓰는 것은 `hbs_assist`뿐이고, 조작을 하는 것은 사람의 명령과 같은 길의 조립이다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md)). gate의 `reach` 규칙과 `api` 규칙 `control-mcp`가 본다.
-9. `hbs_cmd_calc`는 `hbs_schema`, `hbs_rpc`, `hbs_wire`에만 의존하고 장비, 엔진, 링크, 저장소, 모델, UI 크레이트에 닿지 않는다(`reach` 규칙). 정규식 크레이트 `regex`는 이 크레이트만 쓴다(`api` 규칙 `regex-only-in-calc`, [ADR 0059](../adr/0059-calc-code-commands.md)).
+9. `hbs_cmd_calc`는 `hbs_text`, `hbs_schema`, `hbs_rpc`, `hbs_wire`, `hbs_adapter`(제품 어댑터 런타임: EOF 감시)에만 의존하고 장비, 엔진, 링크, 저장소, 모델, UI 크레이트에 닿지 않는다(`reach` 규칙). 정규식 크레이트 `regex`는 이 크레이트만 쓴다(`api` 규칙 `regex-only-in-calc`, [ADR 0059](../adr/0059-calc-code-commands.md)).
 
 **Rust 방식(Zed를 따른다).** `AGENTS.md` 11절에 적는다. 별도 검토가 붙는 꾸러미(장비 안전과 프로토콜에 닿는 크레이트)에서는 검토 에이전트가 확인하고, 그 밖의 꾸러미는 단계 끝마다 두는 단계 전체의 검토가 본다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
 
