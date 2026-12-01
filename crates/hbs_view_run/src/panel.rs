@@ -433,7 +433,13 @@ impl RunPanel {
             return Err(RunPanelError::Unavailable(crate::words(|lang| {
                 let model = crate::model_language(lang);
                 cause.answer_with_paths(lang, &|path| {
-                    crate::engine_place(model, root.as_deref(), cause.engine(), path)
+                    crate::engine_place(
+                        model,
+                        root.as_deref(),
+                        cause.engine(),
+                        path,
+                        crate::RUN_INPUT,
+                    )
                 })
             })));
         }

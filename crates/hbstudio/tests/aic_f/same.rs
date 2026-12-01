@@ -199,19 +199,23 @@ async fn an_unreadable_record_is_listed_with_its_reason(cx: &mut TestAppContext)
             other => panic!("{other:?}"),
         }
     });
-    o.send(&hand("c-records", &[]));
-    let outcome = settled(&mut o, 1, false).await.unwrap();
-    let shown = facts(&outcome);
+    // The reason written by hand (review BB3-FN F16): the results panel's row names the folder
+    // by its path, the operation's fact by its path from the open project.
+    let words = |folder: &str| {
+        [
+            format!("Unavailable ({folder}: Invalid run record name · not-a-run)"),
+            format!("쓸 수 없음({folder}: 실행 기록 이름 오류 · not-a-run)"),
+        ]
+    };
     let relative = std::path::Path::new(".hbstudio")
         .join("runs")
         .join("not-a-run");
     let absolute = o.project.join(&relative);
-    let [en, ko] = reason.map(|message| {
-        message.replace(
-            absolute.to_string_lossy().as_ref(),
-            &relative.to_string_lossy(),
-        )
-    });
+    assert_eq!(reason, words(&absolute.display().to_string()));
+    o.send(&hand("c-records", &[]));
+    let outcome = settled(&mut o, 1, false).await.unwrap();
+    let shown = facts(&outcome);
+    let [en, ko] = words(&relative.display().to_string());
     let expected = hand_raw(
         "f-unreadable",
         &[

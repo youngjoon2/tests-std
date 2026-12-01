@@ -1,0 +1,4 @@
+hbs-transcript 1 run panel · an AI operation's start whose handshake is answered with an error that names host paths (BB3-UI F4); the test puts in @OUTSIDE@ and @TEST@, its scratch paths as JSON string contents
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"hbs: @OUTSIDE@: EXAMPLE system text · @TEST@"}},"id":"rpc:1","jsonrpc":"2.0"}

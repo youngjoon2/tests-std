@@ -1,6 +1,6 @@
 //! Incremental, off-foreground reads for both live completions and reopened records.
 use super::*;
-use gpui::{AppContext, Task};
+use gpui::AppContext;
 use hbs_record::{EventBody, ResourceEvent, ResourceOp, ResourceOutcome};
 use hbs_schema::Source;
 use std::collections::HashMap;
@@ -8,12 +8,15 @@ use std::collections::HashMap;
 pub(super) fn store_reason(
     error: &hbs_run_store::StoreError,
 ) -> hbs_schema::language::LocalizedText {
-    store_reason_with_paths(error, &|p| p.display().to_string())
+    store_reason_with_paths(error, &|p, _| p.display().to_string())
 }
 
+/// The store's reason in both languages, each location named as `show` names it in that
+/// language (a name of the words' own language for a place the words call by a word: review
+/// BB3-FN F14, [`record_member`]).
 pub(super) fn store_reason_with_paths(
     error: &hbs_run_store::StoreError,
-    show: &dyn Fn(&Path) -> String,
+    show: &dyn Fn(&Path, hbs_schema::language::Language) -> String,
 ) -> hbs_schema::language::LocalizedText {
     match error {
         hbs_run_store::StoreError::MissingLf { number, raw } => {
@@ -64,13 +67,15 @@ pub(super) fn store_reason_with_paths(
         hbs_run_store::StoreError::Create { path, detail }
         | hbs_run_store::StoreError::Read { path, detail }
         | hbs_run_store::StoreError::Write { path, detail } => {
-            hbs_schema::language::LocalizedText::same(format!("{} · {detail}", show(path)))
+            hbs_schema::language::LocalizedText::render(|lang| {
+                format!("{} · {detail}", show(path, lang))
+            })
         }
         hbs_run_store::StoreError::TooManyLines { path, limit } => {
             hbs_schema::human_text!(
-                "{} · exceeds {limit} lines",
+                |lang| "{} · exceeds {limit} lines",
                 "{} · {limit}줄 한도 초과",
-                show(path)
+                show(path, lang)
             )
         }
         // The codec's fault in each language by its own words (`hbs_wire`'s
@@ -86,9 +91,9 @@ pub(super) fn store_reason_with_paths(
         ),
         hbs_run_store::StoreError::Exists { path } => {
             hbs_schema::human_text!(
-                "Path already exists · {}",
+                |lang| "Path already exists · {}",
                 "이미 있는 경로 · {}",
-                show(path)
+                show(path, lang)
             )
         }
         hbs_run_store::StoreError::UnknownFields { number, fields } => {
@@ -113,11 +118,22 @@ pub(super) fn store_reason_with_paths(
         ),
     }
 }
-pub(super) fn record_member(folder: &Path, path: &Path) -> String {
+/// How a reason about the record folder `folder` names `path` in `lang`: a file below it by its
+/// name from there, the folder itself (or a place outside it) by the word for the record in the
+/// words' own language, `record` / `기록` (review BB3-FN F14: the same English word in both
+/// languages before).
+pub(super) fn record_member(
+    folder: &Path,
+    path: &Path,
+    lang: hbs_schema::language::Language,
+) -> String {
     path.strip_prefix(folder)
         .ok()
         .filter(|p| !p.as_os_str().is_empty())
-        .map_or_else(|| "record".to_owned(), |p| p.display().to_string())
+        .map_or_else(
+            || lang.label("record", "기록").to_owned(),
+            |p| p.display().to_string(),
+        )
 }
 
 fn failure(path: &Path, error: hbs_run_store::StoreError) -> ResultsError {
@@ -134,7 +150,7 @@ fn failure(path: &Path, error: hbs_run_store::StoreError) -> ResultsError {
         },
         other => ResultsError::Read {
             path: path.into(),
-            detail: store_reason_with_paths(&other, &|p| record_member(path, p)),
+            detail: store_reason_with_paths(&other, &|p, lang| record_member(path, p, lang)),
         },
     }
 }
@@ -515,7 +531,7 @@ fn history_reason(
         hbs_run_store::StoreError::Read { path, detail } if path.as_path() == out => {
             hbs_schema::language::LocalizedText::same(detail.clone())
         }
-        other => store_reason_with_paths(other, &|p| record_member(out, p)),
+        other => store_reason_with_paths(other, &|p, lang| record_member(out, p, lang)),
     }
 }
 
@@ -524,7 +540,7 @@ fn history_reason(
 /// and nothing it would take a record to know. It has no start, no target, no source and no
 /// known size, and it is not a record Studio deletes ([`Runs::select_removal`] refuses it).
 fn unlisted(folder: std::path::PathBuf, error: &hbs_run_store::StoreError) -> RunEntry {
-    let detail = store_reason_with_paths(error, &|p| record_member(&folder, p));
+    let detail = store_reason_with_paths(error, &|p, lang| record_member(&folder, p, lang));
     RunEntry {
         owned_bytes: Err(detail.clone()),
         folder: folder.as_path().into(),
@@ -593,19 +609,6 @@ impl Runs {
         .detach();
         Ok(())
     }
-    /// The record of the run folder `folder`, read and folded on the background executor as
-    /// [`Runs::open_record`] reads it, answered to the caller only: no [`RunsEvent::Opened`], so
-    /// no view that waits for an opened record takes it (package AIC-F: an AI operation's
-    /// `export_record` reads the record it exports without changing what the results view
-    /// shows).
-    pub fn read_record(
-        &self,
-        folder: &Path,
-        cx: &Context<Self>,
-    ) -> Task<Result<Arc<RunResults>, ResultsError>> {
-        let folder = Arc::<Path>::from(folder);
-        cx.background_spawn(async move { record(&folder) })
-    }
     pub fn open_record(&mut self, folder: &Path, cx: &mut Context<Self>) -> Result<(), RunError> {
         let folder = Arc::<Path>::from(folder);
         let requested = folder.clone();
@@ -653,5 +656,33 @@ mod history_failure {
             assert!(!text.contains("runs-history-unlisted"), "{text}");
         }
         std::fs::remove_dir_all(scratch).unwrap();
+    }
+
+    /// Review BB3-FN F14: a reason about a record folder names the folder itself (and a place
+    /// outside it) by the word of each language, `record` / `기록`, and a file below it by its
+    /// name from there, in the history's row of a folder it could not read and in a removal's
+    /// reason alike. Catches the English word in the Korean words.
+    #[test]
+    fn a_record_folders_reason_names_it_in_the_words_language() {
+        let folder = Path::new(r"C:\EXAMPLE\runs\r1");
+        let read = |path: &Path| hbs_run_store::StoreError::Read {
+            path: path.to_owned(),
+            detail: "EXAMPLE system".into(),
+        };
+        let row = unlisted(folder.to_owned(), &read(folder));
+        let EntryState::Unreadable(ResultsError::Read { detail, .. }) = &row.state else {
+            panic!("{:?}", row.state);
+        };
+        assert_eq!(detail.english, "record · EXAMPLE system");
+        assert_eq!(detail.korean, "기록 · EXAMPLE system");
+        let below = store_reason_with_paths(&read(&folder.join("run.jsonl")), &|p, lang| {
+            record_member(folder, p, lang)
+        });
+        assert_eq!(below.english, "run.jsonl · EXAMPLE system");
+        assert_eq!(below.korean, "run.jsonl · EXAMPLE system");
+        let outside = store_reason_with_paths(&read(Path::new(r"C:\EXAMPLE\other")), &|p, lang| {
+            record_member(folder, p, lang)
+        });
+        assert_eq!(outside.korean, "기록 · EXAMPLE system");
     }
 }

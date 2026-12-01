@@ -267,9 +267,12 @@ async fn the_plan_is_the_one_the_steps_view_derives(cx: &mut TestAppContext) {
 
 /// Acceptance 1, `export_record`: the record of the history the operation names is exported as
 /// the results' export writes it (the bytes of `RunResults::export` of the run's own record), the
-/// facts naming the target as given; a second export to the same target does not perform and
-/// leaves the file (never over a file); a record the history does not hold is not available.
-/// Catches an export of another record or format, an export that replaces a file, and a record
+/// facts naming the target as given (review BB3-FN F3: an absolute target outside the open
+/// project and one inside it in its final name's spelling too, as the agent wrote them); a second
+/// export to the same target is not available before any approval and leaves the file (never over
+/// a file, review BB3-FN F5); a record the history does not hold is not available. Catches an
+/// export of another record or format, an export that replaces a file, a target there already
+/// found only after the person's approval, a made-up place for an absolute target, and a record
 /// that is not there taken for one.
 #[gpui::test]
 async fn an_export_is_the_records_and_never_over_a_file(cx: &mut TestAppContext) {
@@ -311,15 +314,43 @@ async fn an_export_is_the_records_and_never_over_a_file(cx: &mut TestAppContext)
     let target = o.project.join("out.csv");
     assert_eq!(fs::read_to_string(&target).unwrap(), expected);
     o.send(&hand("c-export", &[("N", "4"), ("ID", &id)]));
-    let outcome = settled(&mut o, 3, true).await.unwrap();
-    assert_eq!(
-        crate::aic_p::could_not_ko(&outcome),
-        "대상이 이미 있음 out.csv"
-    );
+    let outcome = settled(&mut o, 3, false).await.unwrap();
+    assert_eq!(unavailable_ko(&outcome), "대상이 이미 있음 out.csv");
     assert_eq!(fs::read_to_string(&target).unwrap(), expected, "untouched");
     o.send(&hand("c-export", &[("N", "5"), ("ID", "missing")]));
     let outcome = settled(&mut o, 4, false).await.unwrap();
     assert_eq!(unavailable_ko(&outcome), "기록 없음 missing");
+    let outside = o.scratch.root().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let paths = [
+        outside.join("out.csv").display().to_string(),
+        format!(r"\\?\{}", o.project.join("final.csv").display()),
+    ];
+    for (card, path) in (5u64..).zip(&paths) {
+        let n = (card + 1).to_string();
+        o.send(&hand(
+            "c-export-to",
+            &[
+                ("N", n.as_str()),
+                ("ID", id.as_str()),
+                ("PATH", path.as_str()),
+            ],
+        ));
+        let outcome = settled(&mut o, card, true).await.unwrap();
+        assert_eq!(
+            facts(&outcome),
+            hand("f-exported-to", &[("PATH", path.as_str())]),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(outside.join("out.csv")).unwrap(),
+        expected
+    );
+    assert_eq!(
+        fs::read_to_string(o.project.join("final.csv")).unwrap(),
+        expected
+    );
     o.leave();
 }
 

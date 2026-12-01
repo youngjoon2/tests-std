@@ -10,17 +10,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// `대상이 이미 있음 {target}`: an export never replaces a file (ADR 0045 D 24).
-fn export_location(given: &str, root: Option<&Path>) -> Option<hbs_assist::operate::Text> {
-    let path = Path::new(given);
-    if path.is_absolute() {
-        text(
-            super::look::project_path_of(root, path).unwrap_or_else(|| "export destination".into()),
-        )
-    } else {
-        text(given)
-    }
-}
-
 fn target_exists(target: &str) -> Words {
     render(|lang| {
         hbs_ui::ui_format!(
@@ -34,6 +23,88 @@ fn target_exists(target: &str) -> Words {
 /// `기록 없음 {id}`: no record of the history has that id (3.2).
 pub(super) fn no_record(id: &str) -> Words {
     render(|lang| hbs_ui::ui_format!(lang, "No record {id}", "기록 없음 {id}"))
+}
+
+/// An export's target (`export_test`'s `target`, `export_record`'s `path`) once checked: free,
+/// or `대상이 이미 있음 {target}` when a file is there already, before any approval (3, 3.2,
+/// 4.1). The check held it on the background executor, so whether it is there is no call of
+/// the file system here. A file made after the check is the write's to refuse: it never
+/// replaces one.
+pub(super) fn target_free(
+    held: Option<&Option<Arc<hbs_workspace::HeldPath>>>,
+    target: &str,
+) -> Result<(), Words> {
+    match held {
+        Some(Some(file)) if file.existing() => Err(target_exists(target)),
+        _ => Ok(()),
+    }
+}
+
+/// `export_test`'s target once checked (3.2, 4.1; review BB3-FN F5): a CSV file by its name, or
+/// the write's own file error of the name (a letter case of `.csv` it does not take, another
+/// format), then free ([`target_free`]); each before any approval.
+pub(super) fn export_test_target(
+    held: Option<&Option<Arc<hbs_workspace::HeldPath>>>,
+    target: &str,
+    root: Option<&Path>,
+) -> Result<(), Words> {
+    if let Some(Some(file)) = held {
+        let given = [(file.path(), target)];
+        match hbs_workspace::scenario_file::format_of(file.path()) {
+            Ok(Format::Csv) => {}
+            Ok(_) => {
+                let refused = hbs_workspace::scenario_file::FileError::Format;
+                return Err(file_error(&refused, &given, root));
+            }
+            Err(error) => return Err(file_error(&error, &given, root)),
+        }
+    }
+    target_free(held, target)
+}
+
+/// `import_test`'s arguments once checked (3.2, 4.1; review BB3-FN F5), the reasons of the
+/// arguments themselves before any approval: a source that is no test file by its name (the
+/// conversion's file error), a source that is not there (`프로젝트에 없는 파일 {source}` for a
+/// project path; for an absolute one the system's own "not found" its read would answer, in the
+/// read's words), a target that is there already (`파일이 이미 있음 {target}`).
+pub(super) fn import_state(
+    source: &str,
+    target: &str,
+    checked: &super::paths::Checked,
+    root: Option<&Path>,
+) -> Result<(), Words> {
+    if let Some(Some(from)) = checked.files.first() {
+        let given = [(from.path(), source)];
+        hbs_workspace::scenario_file::format_of(from.path())
+            .map_err(|error| file_error(&error, &given, root))?;
+        if !from.existing() {
+            if !Path::new(source).is_absolute() {
+                return Err(super::paths::with_path(
+                    hbs_schema::language::StatusWord::NoSuchFileInTheProject,
+                    source,
+                ));
+            }
+            if let Err(error) = from.reader() {
+                let read = hbs_workspace::scenario_file::FileError::Read(
+                    hbs_workspace::InputError::Read {
+                        path: from.path().to_owned(),
+                        detail: error.to_string(),
+                    },
+                );
+                return Err(file_error(&read, &given, root));
+            }
+        }
+    }
+    match checked.files.get(1) {
+        Some(Some(file)) if file.existing() => Err(render(|lang| {
+            hbs_ui::ui_format!(
+                lang,
+                "File already exists {target}",
+                "파일이 이미 있음 {target}"
+            )
+        })),
+        _ => Ok(()),
+    }
 }
 
 /// The file error of a test file's conversion, in both languages, with each file it names as
@@ -78,6 +149,20 @@ fn export_failure(
             }
         })
     })
+}
+
+/// `open_example`'s failure as the operation is told it (contract 59, 7; judgment J96 6): the
+/// example's folder and its files, which the app made below the folder the operation gave
+/// (`given`, joined as `Path::join` joins it), by their paths from that folder, never by the
+/// absolute path the app joined; the folder itself by the argument as it was given. The
+/// person's notice keeps the paths.
+fn example_words(words: &Words, given: &str) -> Words {
+    let probe = Path::new(given).join("_").display().to_string();
+    let below = probe.strip_suffix('_').unwrap_or(&probe);
+    Words {
+        en: words.en.replace(below, ""),
+        ko: words.ko.replace(below, ""),
+    }
 }
 
 /// How an operation's words name `path`: by the argument it was given when it is one of the
@@ -130,7 +215,9 @@ impl Assembly {
             Operation::NewProject {
                 project, profile, ..
             } => self.open_wizard_for(card, &path, project, profile, cx),
-            Operation::OpenExample { .. } => self.open_example_for(card, path, cx),
+            Operation::OpenExample { folder } => {
+                self.open_example_for(card, path, folder.clone(), cx)
+            }
             Operation::OpenDocument { path: given } => {
                 let Some(selected) = self.selected_file(card, 0) else {
                     self.could_not(card, super::misrouted(), cx);
@@ -230,7 +317,7 @@ impl Assembly {
                 id,
                 format,
                 path: given,
-            } => self.export_record_for(card, id, *format, path, given.clone(), cx),
+            } => self.export_record_for(card, id, *format, given.clone(), cx),
             Operation::SetSetting { key, value } => {
                 self.set_setting_for(card, operation, approval, *key, value, cx)
             }
@@ -353,8 +440,16 @@ impl Assembly {
         }
     }
 
-    /// `open_example` (3.2): the welcome page's example, made in a new folder under `folder`.
-    fn open_example_for(&mut self, card: u64, folder: PathBuf, cx: &mut Context<Self>) {
+    /// `open_example` (3.2): the welcome page's example, made in a new folder under `folder`
+    /// (the argument `given`). Its failure names what it made below `folder` from there
+    /// ([`example_words`]).
+    fn open_example_for(
+        &mut self,
+        card: u64,
+        folder: PathBuf,
+        given: String,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(held) = &mut self.operate.held {
             held.wait = Wait::Writing;
         }
@@ -387,9 +482,14 @@ impl Assembly {
                             ),
                             None => this.could_not(card, super::unwritable("project.name"), cx),
                         },
-                        Err((_, reason)) => this.could_not(card, reason, cx),
+                        Err((_, reason)) => {
+                            this.could_not(card, example_words(&reason, &given), cx)
+                        }
                     },
-                    Err(why) => this.could_not(card, super::localized(&why), cx),
+                    Err(why) => {
+                        let reason = example_words(&super::localized(&why), &given);
+                        this.could_not(card, reason, cx)
+                    }
                 }
             });
         })
@@ -397,18 +497,14 @@ impl Assembly {
     }
 
     /// `import_test` (3.2, 4.4 (b)): the person's import's conversion, proposed as a new file in
-    /// the review; nothing is written until the person accepts it.
+    /// the review; nothing is written until the person accepts it. The arguments' own reasons
+    /// were said before the approval ([`import_state`]).
     fn import_for(&mut self, card: u64, source: String, target: String, cx: &mut Context<Self>) {
         let Some(from) = self.selected_file(card, 0) else {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
         let root = self.project_root(cx);
-        if let Err(error) = hbs_workspace::scenario_file::format_of(from.path()) {
-            let given = [(from.path(), source.as_str())];
-            self.could_not(card, file_error(&error, &given, root.as_deref()), cx);
-            return;
-        }
         if let Some(held) = &mut self.operate.held {
             held.wait = Wait::Writing;
         }
@@ -487,7 +583,8 @@ impl Assembly {
         .detach();
     }
 
-    /// `export_test` (3.2): the person's export's conversion and write; never over a file.
+    /// `export_test` (3.2): the person's export's conversion and write; never over a file. The
+    /// arguments' own reasons were said before the approval (a target there already among them).
     fn export_test_for(
         &mut self,
         card: u64,
@@ -501,10 +598,6 @@ impl Assembly {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
-        if output.existing() {
-            self.could_not(card, target_exists(&target), cx);
-            return;
-        }
         let open = self.selected_document(Some(&input), cx);
         let registry = self.format_registry(cx);
         let root = self.project_root(cx);
@@ -542,10 +635,9 @@ impl Assembly {
                     held.operation.clone(),
                     held.approval.unwrap_or(Approval::None),
                 );
-                match (
-                    wrote,
-                    export_location(&target, this.project_root(cx).as_deref()),
-                ) {
+                // The chosen file by the argument it was given (7): an absolute path as the
+                // agent wrote it, inside the project or not, and a project path as it is.
+                match (wrote, text(target)) {
                     (Ok(()), Some(target)) => this.finish_facts(
                         card,
                         &operation,
@@ -562,22 +654,19 @@ impl Assembly {
     }
 
     /// `export_record` (3.2): the results' export of one record of the history, never over a
-    /// file: the record read as the results view reads it (`Runs::read_record`, which leaves the
-    /// results view as it is), the export's judgment of the results view for that record
-    /// (`ResultsView::export_reason`), then `Runs::export_record` without `replace`.
+    /// file: the record read on the background executor as the results view reads it
+    /// (`RunResults::read_from`, without opening it in the results view), the export's judgment
+    /// of the results view for that record (`ResultsView::export_reason`), then
+    /// `Runs::export_record` without `replace`. A target there already was the check's reason,
+    /// before the approval ([`target_free`]).
     fn export_record_for(
         &mut self,
         card: u64,
         id: &str,
         format: hbs_assist::operate::RecordFormat,
-        path: PathBuf,
         given: String,
         cx: &mut Context<Self>,
     ) {
-        if std::fs::symlink_metadata(&path).is_ok() {
-            self.could_not(card, target_exists(&given), cx);
-            return;
-        }
         let Some(folder) = self.record_folder(id, cx) else {
             let reason = no_record(id);
             self.finish(
@@ -684,10 +773,8 @@ impl Assembly {
                 {
                     return;
                 }
-                match (
-                    wrote,
-                    export_location(&given, this.project_root(cx).as_deref()),
-                ) {
+                // The chosen file by the argument it was given (7), as `export_test`'s.
+                match (wrote, text(given.clone())) {
                     (Ok(()), Some(path)) => this.finish_facts(
                         card,
                         &operation,
@@ -1077,6 +1164,122 @@ mod tests {
             Some(Path::new(r"C:\EXAMPLE\project")),
         );
         assert!(inside.en.contains(r".hbstudio\runs"), "{}", inside.en);
+    }
+
+    /// Judgment J96 6 (contract 59, 7's 「모든 글」): `open_example`'s failure names what the app
+    /// made below the folder the operation gave from that folder, the folder as given with or
+    /// without its last separator, and never by the absolute path the app joined; a real failure
+    /// (the example's folder there already) is told so too. Catches the joined absolute path in
+    /// the operation's words, and another location's words cut.
+    #[test]
+    fn an_examples_failure_names_what_it_made_from_the_given_folder() {
+        for given in [r"C:\EXAMPLE\parent", r"C:\EXAMPLE\parent\"] {
+            let at = r"C:\EXAMPLE\parent\hbstudio-example";
+            let words = Words {
+                en: format!(
+                    r"{at}\welcome.hbt · EXAMPLE system · Remaining folder {at}: EXAMPLE system · C:\EXAMPLE\other"
+                ),
+                ko: format!(r"{at}\welcome.hbt · EXAMPLE system · 남은 폴더 {at}: EXAMPLE system"),
+            };
+            assert_eq!(
+                example_words(&words, given),
+                Words {
+                    en: r"hbstudio-example\welcome.hbt · EXAMPLE system · Remaining folder hbstudio-example: EXAMPLE system · C:\EXAMPLE\other".into(),
+                    ko: r"hbstudio-example\welcome.hbt · EXAMPLE system · 남은 폴더 hbstudio-example: EXAMPLE system".into(),
+                },
+                "{given}"
+            );
+        }
+        let scratch = hbs_testkit::scratch_dir("operate-example-EXAMPLE");
+        let made = hbs_workspace::create_welcome_example(&scratch).unwrap();
+        let Err(refused) = hbs_workspace::create_welcome_example(&scratch) else {
+            panic!("a second example in the same folder is refused");
+        };
+        let given = scratch.display().to_string();
+        let told = example_words(&super::super::localized(&refused), &given);
+        for message in [&told.en, &told.ko] {
+            assert!(message.starts_with("hbstudio-example · "), "{message}");
+            assert!(!message.contains(&given), "{message}");
+        }
+        assert!(made.root.is_dir());
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
+
+    /// Review BB3-FN F5 (contract 59, 3, 4.1): `import_test`'s and the exports' arguments whose
+    /// own reason the check knows: a source that is no test file by its name, a source that is
+    /// not there (a project path `프로젝트에 없는 파일`; an absolute one by the argument with the
+    /// system's own "not found"), a target there already (`파일이 이미 있음`, `대상이 이미 있음`).
+    /// Catches each let through to the approval, the selection's final name in a reason, and the
+    /// words other than `ux.md`'s.
+    #[cfg(windows)]
+    #[test]
+    fn an_imports_and_an_exports_arguments_are_judged_before_the_approval() {
+        let project = hbs_testkit::scratch_dir("operate-import-EXAMPLE");
+        for name in ["old.csv", "old.txt", "t.hbt"] {
+            std::fs::write(project.join(name), b"EXAMPLE").unwrap();
+        }
+        let held = |name: &str| {
+            Some(Arc::new(
+                hbs_workspace::HeldPath::open(&project.join(name), false).unwrap(),
+            ))
+        };
+        let checked = |source: &str, target: &str| super::super::paths::Checked {
+            files: vec![held(source), held(target)],
+            ..Default::default()
+        };
+        let words = |en: &str, ko: &str| Words {
+            en: en.into(),
+            ko: ko.into(),
+        };
+        assert_eq!(
+            import_state("old.txt", "new.hbt", &checked("old.txt", "new.hbt"), None),
+            Err(words(
+                "Choose a .hbt or CSV test file",
+                "테스트 .hbt 또는 CSV 파일을 고르세요"
+            ))
+        );
+        assert_eq!(
+            import_state(
+                "missing.csv",
+                "new.hbt",
+                &checked("missing.csv", "new.hbt"),
+                None
+            ),
+            Err(words(
+                "No such file in the project missing.csv",
+                "프로젝트에 없는 파일 missing.csv"
+            ))
+        );
+        let gone = project.join("gone.csv").display().to_string();
+        let refused =
+            import_state(&gone, "new.hbt", &checked("gone.csv", "new.hbt"), None).unwrap_err();
+        let rust = std::io::Error::from(std::io::ErrorKind::NotFound).to_string();
+        for message in [&refused.en, &refused.ko] {
+            assert!(message.contains(&gone), "{message}");
+            assert!(!message.contains(r"\\?\"), "{message}");
+            assert!(!message.contains(&rust), "{message}");
+        }
+        assert_eq!(
+            import_state("old.csv", "t.hbt", &checked("old.csv", "t.hbt"), None),
+            Err(words("File already exists t.hbt", "파일이 이미 있음 t.hbt"))
+        );
+        assert_eq!(
+            import_state("old.csv", "new.hbt", &checked("old.csv", "new.hbt"), None),
+            Ok(())
+        );
+        let export = checked("old.csv", "t.hbt");
+        assert_eq!(
+            target_free(export.files.get(1), "t.hbt"),
+            Err(words(
+                "Target already exists t.hbt",
+                "대상이 이미 있음 t.hbt"
+            ))
+        );
+        assert!(target_free(export.files.first(), "old.csv").is_err());
+        let free = checked("old.csv", "new.csv");
+        assert_eq!(target_free(free.files.get(1), "new.csv"), Ok(()));
+        drop((export, free));
+        std::fs::remove_dir_all(project).unwrap();
     }
 
     /// Review FU3 A-F1 (`import_test`, `export_test`): a test file's read failure names the

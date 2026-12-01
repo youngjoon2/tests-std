@@ -1108,6 +1108,7 @@ impl Launch {
                                     root.as_deref(),
                                     crate::station_engine(&e),
                                     path,
+                                    crate::RUN_INPUT,
                                 )
                             })
                         });
@@ -1331,7 +1332,13 @@ impl Launch {
                         let operation = crate::words(|lang| {
                             let model = crate::model_language(lang);
                             reason.message_with_paths(model, &|path| {
-                                crate::engine_place(model, root.as_deref(), reason.path(), path)
+                                crate::engine_place(
+                                    model,
+                                    root.as_deref(),
+                                    reason.path(),
+                                    path,
+                                    crate::RUN_INPUT,
+                                )
                             })
                         });
                         self.fail_with(screen, operation, cx);

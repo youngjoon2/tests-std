@@ -15,6 +15,7 @@ mod fx_ui2b;
 mod fx_ui2d;
 mod fx_ui2e;
 mod fx_ui3;
+mod op_failure;
 mod second_stop;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};

@@ -1,5 +1,5 @@
 //! `unavailable.operate`, `import-proposal.operate` and contract 59 4.4 (ACC-7.9, ACC-7.15).
-use super::{could_not_ko, hand, operated, script, unavailable_ko};
+use super::{hand, operated, script, unavailable_ko};
 use gpui::TestAppContext;
 use hbs_assist::operate::{CardAnswer, CardState, Outcome};
 use std::fs;
@@ -7,7 +7,7 @@ use std::fs;
 /// In the order of the references: a path into the conversation folders (absolute, and a
 /// project path through a directory link the test makes) and a folder the person never opened
 /// are not available and the card asks for no approval; a project path outside the project is
-/// not either; an export over a file that is there does not perform; an import proposes its
+/// not either; an export over a file that is there is not available either; an import proposes its
 /// converted test and writes no file, so a run of that path is `프로젝트에 없는 파일`; a run the
 /// operation started holds the run panel, so the next start is the panel's
 /// `다른 실행이 진행 중임`. Catches a path compared as written instead of its final path, a
@@ -83,13 +83,11 @@ async fn unavailable_operations_say_the_reason_of_their_command_and_of_their_pat
         "프로젝트 밖의 경로 ../outside.hbt"
     );
 
-    // An export over a file that is there: approved, not performed, the file as it was.
+    // An export over a file that is there: not available, no approval asked (contract 59, 3,
+    // 4.1; review BB3-FN F5), the file as it was.
     o.send(&hand("c-export-over", &[]));
-    o.until(5, |s| matches!(s, CardState::AwaitingApproval))
-        .await;
-    o.answer(5, CardAnswer::Allow);
     let (outcome, _) = o.ended(5).await;
-    assert_eq!(could_not_ko(&outcome), "대상이 이미 있음 welcome.csv");
+    assert_eq!(unavailable_ko(&outcome), "대상이 이미 있음 welcome.csv");
     assert_eq!(
         fs::read(o.project.join("welcome.csv")).unwrap(),
         b"EXAMPLE there already\n"

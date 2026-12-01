@@ -911,36 +911,3 @@ async fn history_ready(events: &mut UnboundedReceiver<RunsEvent>) -> Arc<[hbs_ru
         }
     }
 }
-
-/// Package AIC-F: `Runs::read_record` reads and folds a record as `open_record` does and answers
-/// its caller only: the results of the same folder are equal, and the read emits no event (no
-/// `RunsEvent::Opened` a view that waits for an opened record would take). Catches a read that
-/// folds otherwise, and one that also emits `Opened`.
-#[gpui::test]
-async fn a_record_read_for_its_caller_is_the_opened_one_and_emits_nothing(cx: &mut TestAppContext) {
-    let scratch = hbs_testkit::scratch_dir("runs-read-record");
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::copy(
-        repo.join("fixtures/s1/runs/fail_current.run.jsonl"),
-        scratch.join("run.jsonl"),
-    )
-    .unwrap_or_else(|error| panic!("{error:?}"));
-    let service = cx.new(Runs::new);
-    let mut events = cx.events(&service);
-    let read = service.update(cx, |s, cx| s.read_record(&scratch, cx));
-    let read = read.await;
-    cx.run_until_parked();
-    assert!(
-        futures::FutureExt::now_or_never(events.next()).is_none(),
-        "no event for a read"
-    );
-    let opened = open_result(&service, &scratch, &mut events, cx).await;
-    match (read, opened) {
-        (Ok(read), Ok(opened)) => {
-            assert_eq!(read.header(), opened.header());
-            assert_eq!(read.result(), opened.result());
-        }
-        (read, opened) => panic!("{:?} {:?}", read.err(), opened.err()),
-    }
-    let _ = fs::remove_dir_all(&scratch);
-}

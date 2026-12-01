@@ -756,9 +756,14 @@ impl Assembly {
                 String::new(),
             )));
         };
-        let Some(target) = self.operate.proposal_targets.get(&card).filter(|target| {
-            target.root.as_path() == root.as_ref() && target.selected.parent_exists()
-        }) else {
+        // The check held the target's folder (a target whose folder is not there is refused
+        // before its proposal: contract 59, 3, 4.1).
+        let Some(target) = self
+            .operate
+            .proposal_targets
+            .get(&card)
+            .filter(|target| target.root.as_path() == root.as_ref())
+        else {
             return Some(Err(ReviewRefusal::Explained(
                 Caption::new("Could not check the path", "경로를 확인하지 못함"),
                 row.target.to_string(),
@@ -919,8 +924,22 @@ impl Assembly {
         }
     }
     /// The new files the review no longer proposes (accepted, rejected, another conversation)
-    /// are not analysed again.
+    /// are not analysed again, and their targets go ([`Self::let_go_of_targets`]).
     pub(super) fn forget_new_files(&mut self, cx: &mut Context<Self>) {
+        self.let_go_of_targets(cx);
+        let review = self.models.assist.read(cx).review();
+        self.assist
+            .new_files
+            .retain(|entry| review.new_files.iter().any(|f| f.card == entry.card));
+    }
+    /// An import's target (the folders `HeldPath` holds) is held only while its card has not
+    /// ended or a row of its proposal is in the review: one that ended without a row lets it
+    /// go, however it ended (refused, withdrawn, its turn's end, a failure: review BB3-FN F4).
+    /// Called when the review or the operations' snapshot changed.
+    pub(super) fn let_go_of_targets(&mut self, cx: &mut Context<Self>) {
+        if self.operate.proposal_targets.is_empty() {
+            return;
+        }
         let review = self.models.assist.read(cx).review();
         let cards = self.models.assist.read(cx).operations();
         self.operate.proposal_targets.retain(|card, _| {
@@ -930,9 +949,6 @@ impl Assembly {
                         && !matches!(c.state, hbs_assist::operate::CardState::Ended(_))
                 })
         });
-        self.assist
-            .new_files
-            .retain(|entry| review.new_files.iter().any(|f| f.card == entry.card));
     }
     /// An accept's own analysis of the new file of card `card`, made over `inputs`, was not the
     /// one its row showed (package AIC-STALE): the row shows it, when those are still what an

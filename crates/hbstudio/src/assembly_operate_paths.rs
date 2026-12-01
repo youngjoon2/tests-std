@@ -43,9 +43,20 @@ pub(super) fn with_path(word: StatusWord, path: &str) -> Words {
     }
 }
 
-/// `경로를 확인하지 못함 {path}: {시스템의 글}`, the system's text the same in both.
-pub(super) fn missing_parent(given: &str) -> Words {
-    not_checked_in(given, ["Parent folder missing", "상위 폴더 없음"])
+/// `열린 프로젝트가 바뀜`: the open project the paths were checked in is no longer the open one
+/// once the check ended (contract 59, 4.1; `ux.md` 3 「인자와 경로」).
+pub(super) fn project_changed() -> Words {
+    super::phrase("The open project changed", "열린 프로젝트가 바뀜")
+}
+
+/// Whether the paths `checked` names are still the open project's: a check of a project path
+/// ran in the project whose root is `checked.project`; a project opened meanwhile (`now`) makes
+/// them another project's, [`project_changed`].
+pub(super) fn same_project(checked: &Checked, now: Option<&Path>) -> Result<(), Words> {
+    match &checked.project {
+        Some(root) if Some(root.as_path()) != now => Err(project_changed()),
+        _ => Ok(()),
+    }
 }
 
 /// How an AI operation's words name a host location (contract 59, 7; judgment J84): its path
@@ -88,8 +99,9 @@ impl HostPlaces {
     /// How an AI operation's words name a host location the engine's own words hold (contract
     /// 59, 7; judgment J91: `hbs.exe` is the product, so its words are the host's): below the open
     /// project by its path from its root, below `records` (the record folder a run writes into)
-    /// `Run record`, below this PC's store `PC store`, the installed engine and its folder by
-    /// `hbs_view_run::engine_place`, any other location by `role`.
+    /// `Run record`, below this PC's store `PC store`, the installed engine and the folder it is
+    /// started in by `hbs_view_run::engine_place`, any other location (another file of the
+    /// install among them: judgment J96 7) by `role`.
     pub(super) fn place(
         &self,
         lang: hbs_schema::language::Language,
@@ -112,12 +124,7 @@ impl HostPlaces {
         if self.store.as_deref().is_some_and(below) {
             return role_in(lang, role::PC_STORE).to_owned();
         }
-        if let Some(engine) = &self.engine
-            && engine.parent().is_some_and(below)
-        {
-            return hbs_view_run::engine_place(lang, None, Some(engine), path);
-        }
-        role_in(lang, role).to_owned()
+        hbs_view_run::engine_place(lang, None, self.engine.as_deref(), path, role)
     }
 }
 
@@ -146,7 +153,7 @@ pub(super) fn place_in(
 /// no folder); never a Rust error kind's words.
 fn held_refused(given: &str, error: &hbs_workspace::HeldPathError) -> Words {
     match error {
-        hbs_workspace::HeldPathError::System(error) => not_checked(given, &system_text(error)),
+        hbs_workspace::HeldPathError::System(error) => not_checked(given, error),
         other => {
             let causes = super::spoken(|lang| other.cause_in(lang));
             not_checked_in(given, [&causes.en, &causes.ko])
@@ -154,8 +161,11 @@ fn held_refused(given: &str, error: &hbs_workspace::HeldPathError) -> Words {
     }
 }
 
-fn not_checked(path: &str, system: &str) -> Words {
-    not_checked_in(path, [system, system])
+/// `경로를 확인하지 못함 {path}: {까닭}` for a step that failed with `error`: its system's text
+/// ([`system_text`]).
+fn not_checked(path: &str, error: &std::io::Error) -> Words {
+    let [english, korean] = system_text(error);
+    not_checked_in(path, [&english, &korean])
 }
 
 /// `경로를 확인하지 못함 {path}: {글}` with the text of each language.
@@ -203,7 +213,7 @@ fn named(arg: &PathArg, project: Option<&Path>) -> Result<PathBuf, Words> {
 
 /// Resolve the existing record folder into the same namespace as the operation's output.
 pub(super) fn record_directory(path: &Path, id: &str) -> Result<PathBuf, Words> {
-    std::fs::canonicalize(path).map_err(|e| not_checked(id, &system_text(&e)))
+    std::fs::canonicalize(path).map_err(|e| not_checked(id, &e))
 }
 
 /// The final path of `path`: the OS's for the nearest existing ancestor (itself when it is
@@ -265,9 +275,26 @@ fn inside(path: &[String], root: &[String]) -> bool {
     path.len() >= root.len() && path[..root.len()] == *root
 }
 
-/// The OS's own text of `error` (its message, as the system writes it).
-fn system_text(error: &std::io::Error) -> String {
-    error.to_string()
+/// The cause a step that failed with `error` is said with, `[English, Korean]` (judgment J85):
+/// the operating system's own text when the system gave the error (its message and code, as
+/// the system writes it, the same in both). An error no system gave (the standard library's
+/// own, as for a name it refuses before it asks the system) has no system text, and its words
+/// are Rust's, never put where the system's text belongs: `시스템의 글 없음`.
+fn system_text(error: &std::io::Error) -> [String; 2] {
+    match error.raw_os_error() {
+        Some(_) => [error.to_string(), error.to_string()],
+        None => ["No system text".to_owned(), "시스템의 글 없음".to_owned()],
+    }
+}
+
+/// `경로를 확인하지 못함 {path}: 경로에 NUL 글자가 있음`: a path with a NUL character, which no
+/// Windows name holds, refused before any step asks the system (which would answer with the
+/// standard library's own words, [`system_text`]).
+fn nul_refused(given: &str) -> Words {
+    not_checked_in(
+        given,
+        ["The path holds a NUL character", "경로에 NUL 글자가 있음"],
+    )
 }
 
 /// Judgment C1 (4.4 (a)): a path on another host (`\\server\share`, `\\?\UNC\…`) or a device
@@ -300,6 +327,11 @@ pub(super) struct Checked {
     pub(super) names: Vec<PathBuf>,
     pub(super) files: Vec<Option<std::sync::Arc<hbs_workspace::HeldPath>>>,
     pub(super) project: Option<PathBuf>,
+    /// Whether each absolute path names a folder that is there (its final path's), asked on the
+    /// background executor with the rest of the check so that no judgment of the arguments asks
+    /// the file system on the foreground (`AGENTS.md` 11; review BB3-UI F11); `false` for a path
+    /// the check held as a file.
+    pub(super) folders: Vec<bool>,
 }
 
 impl Checked {
@@ -333,11 +365,14 @@ fn checked_with(
     let conversations = rules.conversations.as_ref().map(|c| final_path(c));
     let project_root = rules.project.as_deref().map(std::fs::canonicalize);
     for arg in args {
+        if arg.given.contains('\0') {
+            return Err(nul_refused(&arg.given));
+        }
         let path = named(arg, rules.project.as_deref())?;
         if remote(&path) {
             return Err(remote_refused(&arg.given));
         }
-        let failed = |e: std::io::Error| not_checked(&arg.given, &system_text(&e));
+        let failed = |e: std::io::Error| not_checked(&arg.given, &e);
         let outside = || with_path(StatusWord::PathOutsideTheProject, &arg.given);
         let project = if !Path::new(&arg.given).is_absolute() {
             checked.project.clone_from(&rules.project);
@@ -346,14 +381,14 @@ fn checked_with(
                     .as_ref()
                     .ok_or_else(outside)?
                     .as_ref()
-                    .map_err(|e| not_checked(&arg.given, &system_text(e)))?,
+                    .map_err(|e| not_checked(&arg.given, e))?,
             )
         } else {
             None
         };
         let validate = |resolved: &Path| {
             match &conversations {
-                Some(Err(error)) => return Err(not_checked(&arg.given, &system_text(error))),
+                Some(Err(error)) => return Err(not_checked(&arg.given, error)),
                 Some(Ok(root)) if inside(&folded(resolved), &folded(root)) => {
                     return Err(with_path(
                         StatusWord::PathInsideAConversationFolder,
@@ -384,11 +419,21 @@ fn checked_with(
         if arg.kind == PathKind::Absolute {
             checked.names.push(path);
             checked.files.push(None);
+            checked.folders.push(resolved.is_dir());
         } else {
             before_open();
             let held = hbs_workspace::HeldPath::open(&path, save)
                 .map_err(|e| held_refused(&arg.given, &e))?;
             validate(held.path())?;
+            // A file not there yet in a folder not there either: nothing is made in it (a new
+            // file is published into an existing folder), so the argument itself is the
+            // reason, before any approval (contract 59, 3, 4.1).
+            if !held.parent_exists() {
+                return Err(held_refused(
+                    &arg.given,
+                    &hbs_workspace::HeldPathError::NoParent,
+                ));
+            }
             // Keep the workspace spelling of the root for tab and scan lookups.
             // IO receives the held object and its physical destination.
             let shown = match (&rules.project, &project) {
@@ -399,6 +444,7 @@ fn checked_with(
             };
             checked.names.push(shown);
             checked.files.push(Some(std::sync::Arc::new(held)));
+            checked.folders.push(false);
         }
     }
     Ok(checked)
@@ -411,10 +457,12 @@ mod tests {
     /// Judgment J91: a host location the engine's own words hold is named by its place: in the
     /// open project by its path from there (its final name and its letter case too), below the
     /// run's record folder `Run record`, below this PC's store `PC store`, the installed engine
-    /// and its folder by their roles, any other by the caller's role; with no place known, by
-    /// that role too. Catches an absolute path given back, a store named as a run input, a
-    /// record folder above the open project named by its path, and the order of the places
-    /// (the project first: a store inside it is the project's file).
+    /// and the folder it is started in by their roles (in any spelling of theirs), any other by
+    /// the caller's role (another file of the install too: judgment J96 7); with no place known,
+    /// by that role too. Catches an absolute path given back, a store named as a run input, a
+    /// record folder above the open project named by its path, a file of the install called the
+    /// engine's folder, and the order of the places (the project first: a store inside it is the
+    /// project's file).
     #[test]
     fn a_location_of_the_engines_words_is_named_by_its_place() {
         let places = HostPlaces {
@@ -447,9 +495,15 @@ mod tests {
                 r"C:\EXAMPLE\install\hbs.exe",
                 ["Engine program", "엔진 프로그램"],
             ),
+            (r"C:\EXAMPLE\install", ["Engine folder", "엔진 폴더"]),
+            (
+                r"\\?\c:\example\install\HBS.EXE",
+                ["Engine program", "엔진 프로그램"],
+            ),
+            // Judgment J96 7: another file of the install is not the engine's folder.
             (
                 r"C:\EXAMPLE\install\hbs-sim.exe",
-                ["Engine folder", "엔진 폴더"],
+                ["Run input", "실행 입력"],
             ),
             (r"C:\EXAMPLE\local\machine-2\x", ["Run input", "실행 입력"]),
             (
@@ -617,12 +671,21 @@ mod tests {
 
     /// F10: a path the OS cannot resolve says the OS's text, not a Rust name, and the
     /// conversation folders' root that cannot be resolved is not named: the argument is.
-    /// Catches `PermissionDenied`-like names and the root's absolute path in the reason.
+    /// Review BB3-FN F11 (judgment J85): an error no system gave (the standard library's
+    /// refusal of a name with a NUL) has no system text, and its words are not said as one.
+    /// Catches `PermissionDenied`-like names, the root's absolute path in the reason, and the
+    /// standard library's English in the system text's place.
     #[test]
     fn a_failure_names_the_argument_and_the_systems_text() {
         let error = std::io::Error::from_raw_os_error(5);
-        assert_eq!(system_text(&error), error.to_string());
-        assert_ne!(system_text(&error), format!("{:?}", error.kind()));
+        assert_eq!(system_text(&error), [error.to_string(), error.to_string()]);
+        assert_ne!(system_text(&error)[0], format!("{:?}", error.kind()));
+        let rust = std::fs::canonicalize("C:\\EXAMPLE\u{0}").unwrap_err();
+        assert!(rust.raw_os_error().is_none(), "{rust:?}");
+        assert_eq!(
+            system_text(&rust),
+            ["No system text".to_owned(), "시스템의 글 없음".to_owned()]
+        );
         let rules = PathRules {
             project: None,
             // A root the OS refuses to resolve (a NUL in a name).
@@ -636,12 +699,99 @@ mod tests {
             given: r"C:\EXAMPLE\given.hbt".to_owned(),
         }];
         let refused = check(&args, &rules, false).unwrap_err();
-        assert!(
-            refused.ko.contains(r"C:\EXAMPLE\given.hbt"),
-            "{}",
-            refused.ko
+        assert_eq!(
+            refused,
+            Words {
+                en: r"Could not check the path C:\EXAMPLE\given.hbt: No system text".into(),
+                ko: r"경로를 확인하지 못함 C:\EXAMPLE\given.hbt: 시스템의 글 없음".into(),
+            }
         );
-        assert!(!refused.ko.contains("root-EXAMPLE"), "{}", refused.ko);
+        // A NUL in the argument is refused before any step asks the system.
+        let given = "C:\\EXAMPLE\\a\u{0}b.hbt";
+        let args = [PathArg {
+            kind: PathKind::Either,
+            given: given.to_owned(),
+        }];
+        let rules = PathRules {
+            project: None,
+            conversations: None,
+            recent: None,
+        };
+        assert_eq!(
+            check(&args, &rules, false).unwrap_err(),
+            Words {
+                en: format!("Could not check the path {given}: The path holds a NUL character"),
+                ko: format!("경로를 확인하지 못함 {given}: 경로에 NUL 글자가 있음"),
+            }
+        );
+    }
+
+    /// Review BB3-FN F5 (contract 59, 3, 4.1): a project path whose folder is not there is the
+    /// argument's own reason, said by the check (before any approval) in the words of judgment
+    /// J85, `경로에 상위 폴더가 없음`; one in a folder that is there is held, and nothing is made.
+    /// Catches the missing folder let through to the approval, and other words for it.
+    #[cfg(windows)]
+    #[test]
+    fn a_path_whose_folder_is_not_there_is_refused_by_the_check() {
+        let project = hbs_testkit::scratch_dir("operate-nodir-EXAMPLE");
+        let rules = PathRules {
+            project: Some(project.clone()),
+            conversations: None,
+            recent: None,
+        };
+        let arg = |given: &str| PathArg {
+            kind: PathKind::Project,
+            given: given.to_owned(),
+        };
+        assert_eq!(
+            check(&[arg("nodir/new.hbt")], &rules, false).unwrap_err(),
+            Words {
+                en: "Could not check the path nodir/new.hbt: The path has no parent folder".into(),
+                ko: "경로를 확인하지 못함 nodir/new.hbt: 경로에 상위 폴더가 없음".into(),
+            }
+        );
+        assert!(!project.join("nodir").exists());
+        let held = check(&[arg("new.hbt")], &rules, false).unwrap();
+        assert!(held.first_file().is_some_and(|f| !f.existing()));
+        assert_eq!(held.folders, [false]);
+        drop(held);
+        // Whether an absolute path is a folder there is the check's, asked off the foreground
+        // (review BB3-UI F11): `open_folder`'s `폴더 없음` reads it.
+        let absolute = |path: &Path| PathArg {
+            kind: PathKind::Absolute,
+            given: path.display().to_string(),
+        };
+        let folders = |path: &Path| check(&[absolute(path)], &rules, false).unwrap().folders;
+        assert_eq!(folders(&project), [true]);
+        assert_eq!(folders(&project.join("nodir")), [false]);
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
+    /// Contract 59, 4.1 (review BB3-UI F3): the paths checked in one open project are not the
+    /// open project's once another opened meanwhile, said `열린 프로젝트가 바뀜`; the same project,
+    /// or a check of no project path, goes on. Catches the reason in other words than `ux.md`'s,
+    /// and a change of project let through.
+    #[test]
+    fn paths_checked_in_another_project_are_refused() {
+        let before = Path::new(r"C:\EXAMPLE\before");
+        let checked = Checked {
+            project: Some(before.to_owned()),
+            ..Checked::default()
+        };
+        assert_eq!(
+            same_project(&checked, Some(Path::new(r"C:\EXAMPLE\after"))),
+            Err(Words {
+                en: "The open project changed".into(),
+                ko: "열린 프로젝트가 바뀜".into(),
+            })
+        );
+        assert_eq!(
+            same_project(&checked, None),
+            Err(project_changed()),
+            "the project was closed meanwhile"
+        );
+        assert_eq!(same_project(&checked, Some(before)), Ok(()));
+        assert_eq!(same_project(&Checked::default(), None), Ok(()));
     }
     /// Judgment J85 (review FU3 A-F2): a path the check refuses says why in both languages, the
     /// check's own words for what it found and the system's text for a step the system refused,

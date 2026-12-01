@@ -75,11 +75,19 @@ pub(crate) fn notices(h: &AppHarness, model: &Entity<Assist>) -> Vec<String> {
     })
 }
 
+/// The source the imports of these tests name, `legacy/old.csv` (contract 59, 3.2): there, and a
+/// CSV by its name, so the assembly's check takes it (an argument whose file is not there is not
+/// available before any approval, review BB3-FN F5), but not UTF-8, so the assembly's own
+/// conversion does not perform.
+pub(crate) const UNREADABLE_SOURCE: (&str, &[u8]) = ("legacy/old.csv", b"\xff\xfe EXAMPLE\n");
+
 /// The card `card` of an `import_test` to `target`: requested on the pipe, checked available by
-/// the assembly (package AIC-P), then allowed by the person, and in the same step the test's own
-/// proposal of `bytes` for it: the project holds no `legacy/old.csv`, so the assembly's own
-/// conversion does not perform and ends the card, and the test's proposal stands (the review's
-/// path of a new file is what this test sees; the import's own is `aic_p`'s).
+/// the assembly (package AIC-P), then, once `meanwhile` ran, allowed by the person, and in the
+/// same step the test's own proposal of `bytes` for it: the project's `legacy/old.csv` is
+/// [`UNREADABLE_SOURCE`], so the assembly's own conversion does not perform and ends the card
+/// (or its check right before it does, when `meanwhile` made the target there), and the test's
+/// proposal stands (the review's path of a new file is what this test sees; the import's own is
+/// `aic_p`'s).
 pub(crate) async fn importing(
     h: &mut AppHarness,
     model: &Entity<Assist>,
@@ -87,6 +95,7 @@ pub(crate) async fn importing(
     card: u64,
     target: &str,
     bytes: &[u8],
+    meanwhile: impl FnOnce(),
 ) {
     let request = sent()[1]
         .replace("op:2", &format!("op:{}", card + 1))
@@ -100,6 +109,7 @@ pub(crate) async fn importing(
                 .any(|c| c.number == card && matches!(c.state, CardState::AwaitingApproval))
         })
         .await;
+    meanwhile();
     let proposal = NewFileProposal {
         card,
         target: target.into(),
@@ -132,7 +142,11 @@ pub(crate) async fn importing(
         matches!(
             ended,
             Some(CardState::Ended(ref outcome))
-                if matches!(**outcome, hbs_assist::operate::Outcome::CouldNotPerform { .. })
+                if matches!(
+                    **outcome,
+                    hbs_assist::operate::Outcome::CouldNotPerform { .. }
+                        | hbs_assist::operate::Outcome::Unavailable { .. }
+                )
         ),
         "{ended:?}"
     );
@@ -220,7 +234,7 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
     let inputs = crate::support::engine::operation_install(&scratch, None);
     let project = scratch.root().join("import-project");
     let existing = format!("{}.hbt", "EXAMPLE_WIDE_".repeat(8));
-    scratch.write(&project.join(&existing), QUIET);
+    scratch.write(&project.join(UNREADABLE_SOURCE.0), UNREADABLE_SOURCE.1);
     fs::create_dir_all(project.join("tests")).unwrap();
     let dut = project.join("ecu_a.dut.toml");
     let profiles = hbs_workspace::fixtures::example_project().join("duts");
@@ -256,7 +270,16 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
     let mut server = operating(&mut h, &model).await;
 
     // Card 1 proposes the energizing file; before the analysis it is not acceptable.
-    importing(&mut h, &model, &mut server, 1, "tests/old.hbt", RISKY).await;
+    importing(
+        &mut h,
+        &model,
+        &mut server,
+        1,
+        "tests/old.hbt",
+        RISKY,
+        || {},
+    )
+    .await;
     let old = project.join("tests").join("old.hbt");
     assert!(!old.exists(), "a proposal writes no file");
     model
@@ -277,9 +300,23 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
         analysed.notes
     );
 
-    // Card 2 proposes a quiet file, card 3 a file that is there already.
-    importing(&mut h, &model, &mut server, 2, "tests/quiet.hbt", QUIET).await;
-    importing(&mut h, &model, &mut server, 3, &existing, QUIET).await;
+    // Card 2 proposes a quiet file, card 3 a file made there after its check (a target there
+    // at the check is not available, review BB3-FN F5).
+    importing(
+        &mut h,
+        &model,
+        &mut server,
+        2,
+        "tests/quiet.hbt",
+        QUIET,
+        || {},
+    )
+    .await;
+    let there = project.join(&existing);
+    importing(&mut h, &model, &mut server, 3, &existing, QUIET, || {
+        fs::write(&there, QUIET).unwrap()
+    })
+    .await;
     model
         .condition::<AssistEvent>(&h.cx, |m, _| {
             m.review().new_files.iter().all(|f| f.analysed)
