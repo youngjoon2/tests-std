@@ -1118,6 +1118,68 @@ fn the_attachment_strip_keeps_its_chips_and_follows_the_language_and_the_size() 
     );
 }
 
+/// BB3-UI F8 (honesty 6: the strip is the attachments): the first attachment's chip is in the
+/// frame drawn right after it is attached, before any background work runs; a chip removed from
+/// three leaves in that frame and the two kept stay in it, side by side; a fourth and a fifth
+/// attached at once are drawn at once too. Catches the empty strip until the measurement ended
+/// and the removed chip left until the strip was measured again.
+#[test]
+fn the_attachment_strip_is_the_attachments_in_the_frame_after_a_change() {
+    let (_app, _model, panel, mut view) = ready_panel();
+    let copy = |i, name: &str| AttachmentChoice {
+        id: hbs_assist::AttachmentId(i),
+        name: name.to_owned().into(),
+        redacted: false,
+        selected: true,
+        revision: None,
+        hidden: None,
+        step: None,
+        unopened: None,
+        stale: false,
+        carried: None,
+    };
+    let at_once = |view: &mut VisualTestContext, text: &str| {
+        view.update(|w, cx| w.draw(cx).clear(cx));
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        view.debug_bounds(selector)
+    };
+    let attach = |view: &mut VisualTestContext, copies: Vec<AttachmentChoice>| {
+        view.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(copies, cx)));
+    };
+    attach(&mut view, vec![copy(0, "first.hbt")]);
+    assert!(
+        at_once(&mut view, "first.hbt").is_some(),
+        "the first chip at once"
+    );
+    attach(
+        &mut view,
+        vec![
+            copy(0, "first.hbt"),
+            copy(1, "second.hbt"),
+            copy(2, "third.hbt"),
+        ],
+    );
+    assert!(at_once(&mut view, "third.hbt").is_some());
+    attach(&mut view, vec![copy(0, "first.hbt"), copy(2, "third.hbt")]);
+    assert!(
+        at_once(&mut view, "second.hbt").is_none(),
+        "the removed chip left at once"
+    );
+    let first = at_once(&mut view, "first.hbt").expect("a kept chip");
+    let third = at_once(&mut view, "third.hbt").expect("a kept chip");
+    assert!(first.right() <= third.left(), "{first:?} {third:?}");
+    attach(
+        &mut view,
+        vec![
+            copy(0, "first.hbt"),
+            copy(2, "third.hbt"),
+            copy(3, "fourth.hbt"),
+            copy(4, "fifth.hbt"),
+        ],
+    );
+    assert!(at_once(&mut view, "fifth.hbt").is_some());
+}
+
 /// Package FU3-UI (owner check 3, the mock's `.permcard`: `padding: 8px 10px; gap: 8px`): a
 /// pending permission card has its title, its targets and its buttons 8 DIP apart, 8 DIP in from
 /// its top and 10 DIP from its side. Catches the 3.5 DIP gaps and the 7 DIP padding of before

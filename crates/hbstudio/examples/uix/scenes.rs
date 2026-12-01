@@ -27,6 +27,8 @@ pub enum Scene {
     Bench,
     Wizard,
     Monitor,
+    /// The monitor's header menu, open (J96 10: its captures count and are in the gallery).
+    MonitorMenu,
     Conversation,
     Review,
     Packs,
@@ -34,7 +36,7 @@ pub enum Scene {
     Palette,
 }
 impl Scene {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Welcome,
         Self::Menu,
         Self::ViewMenu,
@@ -54,6 +56,7 @@ impl Scene {
         Self::Bench,
         Self::Wizard,
         Self::Monitor,
+        Self::MonitorMenu,
         Self::Conversation,
         Self::Review,
         Self::Packs,
@@ -82,6 +85,7 @@ impl Scene {
             Self::Bench => "uc09-bench",
             Self::Wizard => "uc09-setup",
             Self::Monitor => "uc10-monitor",
+            Self::MonitorMenu => "uc10-monitor-menu",
             Self::Conversation => "uc11-conversation",
             Self::Review => "uc11-review",
             Self::Packs => "uc12-packs",
@@ -115,6 +119,7 @@ impl Scene {
                 | Self::Debug
                 | Self::Results
                 | Self::Monitor
+                | Self::MonitorMenu
                 | Self::Conversation
                 | Self::Review
                 | Self::Packs
@@ -228,7 +233,7 @@ impl Scene {
             Self::Steps => command(hbstudio::COMMAND_VIEW_STEPS, w, cx),
             Self::Diagram => command(hbstudio::COMMAND_VIEW_DIAGRAM, w, cx),
             Self::RunSettings => command(hbs_shell::RUN_START, w, cx),
-            Self::Debug | Self::Monitor => panel(
+            Self::Debug | Self::Monitor | Self::MonitorMenu => panel(
                 if self == Self::Debug {
                     hbstudio::PANEL_RUN
                 } else {
@@ -446,7 +451,7 @@ impl Scene {
             Self::Wizard => {
                 matches!(shell.overlay(), Some(ShellOverlay::Dialog { id }) if id.as_str() == "hbstudio.setup")
             }
-            Self::Monitor => {
+            Self::Monitor | Self::MonitorMenu => {
                 let rows = app.monitor_panel()?.read(cx).rows();
                 let has_band = |name: &str| {
                     rows.iter().any(|row| {
@@ -493,7 +498,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn capture_matrix_has_96_default_and_72_zoomed_files() {
+    fn capture_matrix_has_100_default_and_76_zoomed_files() {
         let mut defaults = BTreeSet::new();
         let mut zoomed = BTreeSet::new();
         for scene in Scene::ALL {
@@ -512,9 +517,11 @@ mod tests {
                 }
             }
         }
-        // 17 scenes at +4 in two languages and two themes, and the source and bench scenes at
-        // -2 in two languages of One Dark.
-        assert_eq!((defaults.len(), zoomed.len()), (96, 17 * 4 + 2 * 2));
+        // 25 scenes by default and 18 scenes at +4 in two languages and two themes, and the
+        // source and bench scenes at -2 in two languages of One Dark. The monitor's open header
+        // menu is a scene of its own (J96 10): before, its captures were written beside the
+        // matrix and left out of its count and the gallery.
+        assert_eq!((defaults.len(), zoomed.len()), (100, 18 * 4 + 2 * 2));
         assert!(defaults.is_disjoint(&zoomed));
         for file in [
             "uc04-csv-refused-en-dark-zoom+4",
@@ -525,6 +532,7 @@ mod tests {
             "uc07-debug-ko-light-zoom+4",
             "uc04-source-ko-light-zoom+4",
             "uc09-bench-en-light-zoom+4",
+            "uc10-monitor-menu-ko-light-zoom+4",
         ] {
             assert!(zoomed.contains(file), "{file}");
         }

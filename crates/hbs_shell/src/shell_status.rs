@@ -328,7 +328,21 @@ impl Shell {
         let weak = cx.weak_entity();
         place(
             self.status_focus
-                .element("status", style, content.child(row))
+                .element(
+                    "status",
+                    style,
+                    // Items wider than the bar scroll it with the kit's bar (BB3-UI F1).
+                    content.child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(row)
+                            .child(self.status_bar.element(style)),
+                    ),
+                )
                 .bg(style.theme.color(Token::StatusBarBackground))
                 .child(probe(self.frame.clone(), Probe::Status))
                 .child(

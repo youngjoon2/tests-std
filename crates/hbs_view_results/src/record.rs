@@ -17,9 +17,11 @@ use std::{
     sync::Arc,
 };
 
+/// One line of a record's details: a key and its value, or one phrase without a key of its own
+/// (`key` `None`, [`HeaderFact::line`]). `label` is the whole line, for its tooltip and copy.
 #[derive(Clone)]
 pub(super) struct HeaderFact {
-    pub key: gpui::SharedString,
+    pub key: Option<gpui::SharedString>,
     pub value: gpui::SharedString,
     pub label: gpui::SharedString,
     pub icon: Icon,
@@ -35,9 +37,20 @@ impl HeaderFact {
         let value = value.into();
         let label = format!("{key} · {value}").into();
         Self {
-            key,
+            key: Some(key),
             value,
             label,
+            icon,
+        }
+    }
+    /// A line whose words are one phrase made elsewhere (who started the run, `hbs_record`'s
+    /// words): drawn whole across the row, not cut into a key and a value (BB3-UI F9).
+    pub(super) fn line(words: impl Into<gpui::SharedString>, icon: Icon) -> Self {
+        let words = words.into();
+        Self {
+            key: None,
+            value: words.clone(),
+            label: words,
             icon,
         }
     }

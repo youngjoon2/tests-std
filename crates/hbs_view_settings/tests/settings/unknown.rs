@@ -37,6 +37,9 @@ fn many_unknown_keys_build_only_the_rows_the_list_shows(cx: &mut TestAppContext)
             assert_eq!(row.key.as_ref(), format!("k{:05}", row.index));
             assert_eq!(row.raw.as_ref(), row.index.to_string());
         }
+        // BB3-UI F1 (`ux.md` 4, J57): more keys than the list's rows scroll with the kit's bar.
+        let bar = h.read(|view, cx| view.unknown_scrollbar(cx));
+        assert!(bar.is_some_and(|bar| bar.content > bar.viewport), "{bar:?}");
     }
     // A search that matches nothing leaves the list.
     let search = h.view_focus();

@@ -80,6 +80,10 @@ pub struct TestFormatView {
     export: Option<CsvExport>,
     task: Option<Task<()>>,
     _watch: Vec<Subscription>,
+    /// The chosen CSV row's details: at most 35 % of the view, longer ones scroll with the kit's
+    /// vertical bar (BB3-UI F1, `ux.md` 4).
+    details_scroll: gpui::ScrollHandle,
+    details_bar: hbs_ui::scrollbar::Scrollbar,
 }
 impl TestFormatView {
     pub fn new(
@@ -121,6 +125,7 @@ impl TestFormatView {
         if let Some(r) = &registries {
             watch.push(cx.subscribe(r, |s, _, _: &RegistryEvent, cx| s.invalidate(cx)))
         }
+        let details_scroll = gpui::ScrollHandle::new();
         let mut s = Self {
             grid: None,
             tree,
@@ -136,6 +141,11 @@ impl TestFormatView {
             export: None,
             task: None,
             _watch: watch,
+            details_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                details_scroll.clone(),
+            ),
+            details_scroll,
         };
         s.invalidate(cx);
         s
@@ -158,6 +168,12 @@ impl TestFormatView {
             .map(|(index, _)| grid.rows[*index].cells.clone())
             .collect();
         Some((frame, cells))
+    }
+    /// The details' bar as last painted (BB3-UI F1): `None` while no row is chosen or its
+    /// details fit.
+    #[cfg(feature = "fixtures")]
+    pub fn details_scrollbar(&self) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
+        self.details_bar.frame()
     }
     /// The tree of the lines, for tests that activate a row as the kit does.
     #[cfg(feature = "fixtures")]
@@ -533,6 +549,7 @@ impl Render for TestFormatView {
             .child(div().flex_1().min_h_0().child(table.clone()));
         let row = table.read(cx).selected().and_then(|i| grid.rows.get(i));
         if grid.refused {
+            self.details_bar.clear();
             return body
                 .when_some(row, |body, row| {
                     body.child(
@@ -557,39 +574,60 @@ impl Render for TestFormatView {
                         )),
                 );
         }
+        if row.is_none() {
+            self.details_bar.clear();
+        }
+        // Details taller than their 35 % scroll with the kit's bar (BB3-UI F1, `ux.md` 4).
+        let details_bar = self.details_bar.element(style);
         body.when_some(row, |d, row| {
             d.child(
-                style
-                    .section(lang.label("Details", "상세"))
-                    .id("csv-details")
-                    .max_h(gpui::relative(0.35))
-                    .overflow_y_scroll()
+                div()
                     .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .max_h(gpui::relative(0.35))
                     .child(
-                        div()
-                            .absolute()
-                            .right(style.metrics.scaled_px(10.))
-                            .top(style.metrics.scaled_px(4.))
-                            .max_w(gpui::relative(0.65))
+                        style
+                            .section(lang.label("Details", "상세"))
+                            .id("csv-details")
+                            .debug_selector(|| "csv-details".into())
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.details_scroll)
+                            .relative()
                             .child(
-                                hbs_ui::TruncatedLabel::new(
-                                    "csv-slot",
-                                    hbs_ui::ui_format!(lang, "Slot {}", "슬롯 {}", row.mapping),
-                                    self.appearance.clone(),
-                                )
-                                .secondary(),
-                            ),
+                                div()
+                                    .absolute()
+                                    .right(style.metrics.scaled_px(10.))
+                                    .top(style.metrics.scaled_px(4.))
+                                    .max_w(gpui::relative(0.65))
+                                    .child(
+                                        hbs_ui::TruncatedLabel::new(
+                                            "csv-slot",
+                                            hbs_ui::ui_format!(
+                                                lang,
+                                                "Slot {}",
+                                                "슬롯 {}",
+                                                row.mapping
+                                            ),
+                                            self.appearance.clone(),
+                                        )
+                                        .secondary(),
+                                    ),
+                            )
+                            .child(style.section_row_with_label_width(
+                                hbs_ui::ui_format!(lang, "CSV row {}", "CSV {}행", row.cells[0]),
+                                style.code_box(row.raw.clone()),
+                                gpui::px(90.),
+                            ))
+                            .child(style.section_row_with_label_width(
+                                row.cells[7].clone(),
+                                style.code_box(row.source.clone()),
+                                gpui::px(90.),
+                            )),
                     )
-                    .child(style.section_row_with_label_width(
-                        hbs_ui::ui_format!(lang, "CSV row {}", "CSV {}행", row.cells[0]),
-                        style.code_box(row.raw.clone()),
-                        gpui::px(90.),
-                    ))
-                    .child(style.section_row_with_label_width(
-                        row.cells[7].clone(),
-                        style.code_box(row.source.clone()),
-                        gpui::px(90.),
-                    )),
+                    .child(details_bar),
             )
         })
     }

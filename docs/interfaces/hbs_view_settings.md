@@ -468,3 +468,7 @@ S3-G5a의 렌더는 같은 스타일 스냅샷에서 꺼낸 테마와 치수를 
 - **검색.** 항목은 열이다. 검색과 Tab 차례는 그 자리를 따른다.
 - **나눈 입력 검사**(계획 J7, `set_setting`의 판단). 모양 설정 넷의 칸이 보내는 글의 검사 `appearance_change(setting, text)`와 작업공간의 거부를 옮기는 `field_refusal`이 공개 함수다(49.5 "보내기"). 설정 창의 칸과 AI 조작이 같은 둘을 부르므로 같은 입력에 같은 `FieldRefusal`이다. 창의 컨트롤이 모두 꺼진 동안(첫 읽기 전, 쓸 수 없는 파일) 그 이유는 `controls_unavailable_in`이고, 조작은 그것을 가용성의 이유로 먼저 돌려준다(그동안 `Settings::set`은 `NotRead`나 `FileNotUsable`로 거절한다). 입력 타입 `AppearanceSetting`(`Language`, `ThemeMode`, `UiFontSize`, `ContentFontSize`)에는 설정 11과 경로 다섯이 없다: 그 바꿈은 사람만이다(계약 59의 3.6절, ADR 0045 B의 10, D의 21). 조립(AIC-P)이 `hbs_wire::operate::LookSetting`을 이 타입으로 옮기고, `SettingInput::Integer`는 십진 숫자의 글로 준다(칸이 쥐는 꼴).
 - 시험: `tests/settings/approval.rs`(자리와 줄, 그린 키트 토글의 상태와 줄의 아이콘(AIC-TGL), 영어 창, 토글의 키와 누르기로 쓰기와 `기본값으로`, 쓸 수 없는 파일에서 스위치 없는 꺼진 컨트롤과 `controls_unavailable_in`, 나눈 입력 검사와 칸의 같은 이유), `tests/settings/writes.rs`(쓰기 사례 다섯을 토글과 `기본값으로`로), `tests/settings/files.rs`, `tests/settings/search.rs`, `tests/surface/items.rs`(항목의 사본, `ux.md` 11의 설명, `AppearanceSetting`), `tests/surface/text.rs`, `tests/surface/view.rs`, `tests/settings/document.rs`(이 문서의 표).
+
+## 꾸러미 BB3-FIX-UI: 모르는 키 목록의 막대 (BB3-UI F1)
+
+- 「이 버전이 모르는 설정」 목록(여덟 행까지 보이는 가상 목록)은 키가 더 많으면 키트의 세로 막대를 보인다(`ux.md` 4절, J57. `VirtualList::set_scrollbar`). `SettingsView::unknown_scrollbar(cx)`가 마지막 paint의 막대다. 시험: `tests/settings/unknown.rs`의 `many_unknown_keys_build_only_the_rows_the_list_shows`.

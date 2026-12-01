@@ -854,6 +854,30 @@ fn one_and_fifty_thousand_candidates_build_only_visible_rows_and_reveal_the_last
     }
 }
 
+/// BB3-UI F1 (`ux.md` 4, J57): more candidates than the popup's rows show the kit's vertical bar
+/// over the popup's list, sized by the candidates; candidates that fit and a closed popup show
+/// none. Catches the popup that scrolled without a bar before.
+#[test]
+fn more_candidates_than_the_rows_show_the_kit_bar() {
+    let mut f = Fixture::new();
+    let bar = |f: &Fixture| f.combo.read_with(&f.cx, |combo, _| combo.scrollbar_frame());
+    f.batch("", candidates(3)).unwrap();
+    f.key("down");
+    assert!(f.open());
+    assert!(bar(&f).is_none(), "three candidates fit");
+    f.batch("", candidates(40)).unwrap();
+    let frame = bar(&f).expect("forty candidates scroll with a bar");
+    let viewport = f.frame().viewport.expect("list was painted");
+    assert!(frame.content > frame.viewport, "{frame:?}");
+    assert!(
+        frame.track.top() >= viewport.top() && frame.track.bottom() <= viewport.bottom(),
+        "{frame:?} outside {viewport:?}"
+    );
+    f.key("escape");
+    assert!(!f.open());
+    assert!(bar(&f).is_none(), "a closed popup");
+}
+
 #[test]
 fn geometry_scales_with_fonts_uses_both_themes_and_opens_above_when_needed() {
     // Decision 7: 3.5rem rows, 0.5rem side padding, 21rem cap and input-width minimum.

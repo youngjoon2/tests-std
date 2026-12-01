@@ -646,16 +646,10 @@ pub(crate) fn run_context(
         });
     }
     if let Some(by) = &h.started_by {
-        // The complete wording belongs to the record. Keep its first field as the
-        // heading, preserving all remaining separators in the value.
+        // The record's words are one phrase (`시작 · AI 에이전트 · <이름> · <승인>`): the line
+        // says them whole, not cut again at a separator into a key (BB3-UI F9).
         let (text, icon) = started_by(lang, by);
-        let (key, value) = text.split_once(" · ").unwrap_or(("", &text));
-        lines.push(HeaderFact {
-            key: key.to_owned().into(),
-            value: value.to_owned().into(),
-            label: text.into(),
-            icon,
-        });
+        lines.push(HeaderFact::line(text, icon));
     }
     lines
 }

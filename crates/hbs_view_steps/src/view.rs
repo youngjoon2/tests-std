@@ -220,7 +220,7 @@ pub fn create_steps(
         let painted = shown_lanes.clone();
         let rows_appearance = appearance.clone();
         let lanes = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 0,
                 no_window(prior),
                 appearance.clone(),
@@ -233,11 +233,14 @@ pub fn create_steps(
                     }
                 },
                 cx,
-            )
+            );
+            // More lanes than the pane's height scroll with the kit's bar (BB3-UI F1).
+            list.set_scrollbar(true, cx);
+            list
         });
         let role_view = cx.weak_entity();
         let roles = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 0,
                 "",
                 appearance.clone(),
@@ -258,7 +261,10 @@ pub fn create_steps(
                 cx,
             )
             // A role's name and its device word stack in the mock's `.tl-lane` (FU3-KIT K3).
-            .with_lane_rows()
+            .with_lane_rows();
+            // More roles than its four rows scroll with the kit's bar (BB3-UI F1).
+            list.set_scrollbar(true, cx);
+            list
         });
         let subscriptions = vec![
             cx.observe_in(
@@ -386,6 +392,14 @@ impl StepsView {
         frame.card = self.selected_card();
         frame.lane_rows_built = self.lanes.read(cx).frame().constructed;
         frame
+    }
+    /// The lane pane's and the Timeline roles' vertical bars as last painted (BB3-UI F1): `None`
+    /// while their rows fit (five lanes, four roles).
+    pub fn list_scrollbars(&self, cx: &App) -> [Option<hbs_ui::scrollbar::ScrollbarFrame>; 2] {
+        [
+            self.lanes.read(cx).scrollbar_frame(),
+            self.roles.read(cx).scrollbar_frame(),
+        ]
     }
     pub fn document(&self) -> DocumentId {
         self.document
@@ -1435,15 +1449,15 @@ impl Render for StepsView {
                         div().flex().items_center().gap(style.metrics.scaled_px(3.)).text_size(px(style.metrics.secondary_size()))
                             .child(icon.draw(style.theme, crate::slots::kind_color(*icon), style.metrics)).child(count.clone())
                     }))).child(div().flex_1())
-                    .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(px(style.metrics.space())).child(lang.label("Plan","계획"))),
+                    .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(px(style.metrics.space())).child(hbs_ui::painted_text(hbs_plan::words::POSITION.text(crate::model_language(lang))))),
             )
             .child(div().flex().items_center().gap(px(style.metrics.space())).px(style.metrics.scaled_px(10.)).child(author).child(up).child(down)
             )
                             .child(
                                 style
                                     .section_with_hint(lang.label("Timeline", "타임라인"), self.frame.lanes.as_ref().filter(|l| l.axis.span() > 0).map(|l| {
-                                        let end = hbs_plan::words::length(hbs_plan::Length::Known(hbs_schema::Nanos(l.axis.span())),crate::model_language(lang));
-                                        hbs_ui::ui_format!(lang, "relative · {end}", "상대 · {end}").into()
+                                        // The clock name and the span in the plan's words (BB3-UI F6).
+                                        hbs_plan::words::relative_length(hbs_plan::Length::Known(hbs_schema::Nanos(l.axis.span())), crate::model_language(lang)).text().into()
                                     }))
                                     .debug_selector(|| "slots-region-timeline".into())
                                     .min_w_0()
@@ -1496,15 +1510,20 @@ impl Render for StepsView {
                                         d.child(
                                             div()
                                                 .debug_selector(|| "steps-roles".into())
+                                                // The rows and the list's 1 DIP focus border
+                                                // above and below them: four roles fit without
+                                                // scrolling (BB3-UI F1).
                                                 .h(px(style.metrics.lane_row_height()
-                                                    * self.roles.read(cx).count().min(4) as f32))
+                                                    * self.roles.read(cx).count().min(4) as f32
+                                                    + 2. * style.metrics.line()))
                                                 .child(self.roles.clone()),
                                         )
                                     })
                             .children(self.frame.lanes.as_ref().map(|lanes| {
                                 let shown = lanes.lanes.len().min(LANE_ROWS) as f32;
+                                // The rows and the list's focus border: five lanes fit (BB3-UI F1).
                                 div().id("steps-lane-scroll").debug_selector(|| "steps-lanes".into()).w_full()
-                                    .h(px(style.metrics.row_height() * shown)).child(self.lanes.clone())
+                                    .h(px(style.metrics.row_height() * shown + 2. * style.metrics.line())).child(self.lanes.clone())
                             }))
                                     .when(
                                         self.slot().is_some() && self.frame.lanes.is_none(),
@@ -1588,7 +1607,7 @@ impl Render for StepsView {
                                         detail = detail.child(style.code_box(row.label.clone())).children(go);
                                     }
                                     if let Some(timing) = row.line.and_then(|line| self.built.as_ref()?.plans.get(&line)) {
-                                        detail = detail.child(detail_phrase(style, &self.appearance, lang.label("Plan", "계획"), timing, false));
+                                        detail = detail.child(detail_phrase(style, &self.appearance, hbs_plan::words::POSITION.text(crate::model_language(lang)), timing, false));
                                     }
                                     if let Some(reading) = row.line.and_then(|line| self.slot()?.readings.get(&line)) {
                                         detail = detail.child(detail_phrase(style, &self.appearance, lang.label("Reading", "읽기"), reading, true));

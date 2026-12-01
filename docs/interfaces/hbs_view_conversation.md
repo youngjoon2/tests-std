@@ -107,3 +107,11 @@ impl ConversationPanel {
 ## 꾸러미 FU3-UI: 권한 카드의 간격
 
 권한 카드는 견본의 `.permcard`대로 안쪽 여백이 위아래 8 DIP, 좌우 10 DIP이고, 제목 줄, 대상 줄, 단추 줄 사이가 8 DIP다(UI 14 기준, 비례. 앞은 여백 7, 사이 3.5). 시험: `src/tests.rs`의 `a_permission_cards_lines_and_buttons_keep_the_mocks_spacing`.
+
+## 꾸러미 BB3-FIX-UI: 첨부 줄은 첨부다 (BB3-UI F8)
+
+- 첨부가 바뀐 바로 다음 프레임의 줄은 첨부와 같다(정직성 6).
+  - 같은 언어와 크기에서 그려진 칩은 그 폭을 그대로 쓰고 자리만 다시 잡는다.
+  - 새 칩은 넷(`CHIPS_MEASURED_AT_ONCE`)까지 그 갱신에서 잰다(칩마다 짧은 줄 일곱 이하). 그래서 첫 첨부는 폭 재기 전에도 보이고, 뗀 칩은 곧바로 사라진다.
+  - 새 칩이 더 많으면(많은 칩의 언어나 크기를 바꿀 때) 백그라운드에서 잰다. 그동안은 아직 붙은 사본의 그려진 칩이 새 차례로 남고(B-F3), 뗀 칩은 남지 않는다.
+- 시험: `src/tests.rs`의 `the_attachment_strip_is_the_attachments_in_the_frame_after_a_change`, `the_attachment_strip_keeps_its_chips_and_follows_the_language_and_the_size`.

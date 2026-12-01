@@ -71,16 +71,21 @@ pub struct MonitorPanel {
     docked_header: bool,
     table_scroll: gpui::ScrollHandle,
     table_bar: hbs_ui::scrollbar::Scrollbar,
+    /// The chosen row's details: at most 30 % of the panel, longer words scroll them with the
+    /// kit's vertical bar (BB3-UI F1, `ux.md` 4).
+    details_scroll: gpui::ScrollHandle,
+    details_bar: hbs_ui::scrollbar::Scrollbar,
 }
 impl MonitorPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
         let lang = look.read(cx).snapshot().language;
         let table_scroll = gpui::ScrollHandle::new();
+        let details_scroll = gpui::ScrollHandle::new();
         let rows = Rc::new(RefCell::new(Arc::<[Row]>::default()));
         let visible = rows.clone();
         let row_look = look.clone();
         let list = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 0,
                 lang.label("No observations to display", "표시할 관측 없음"),
                 look.clone(),
@@ -133,7 +138,10 @@ impl MonitorPanel {
                     row.into_any_element()
                 },
                 cx,
-            )
+            );
+            // More readings than the table's height scroll with the kit's bar (BB3-UI F1).
+            list.set_scrollbar(true, cx);
+            list
         });
         cx.subscribe(&list, |_, _, _: &hbs_ui::list::ListSelection, cx| {
             cx.notify()
@@ -180,6 +188,11 @@ impl MonitorPanel {
                 table_scroll.clone(),
             ),
             table_scroll,
+            details_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                details_scroll.clone(),
+            ),
+            details_scroll,
         }
     }
     /// What the composition knows of the simulation run it last started (FX-SIMMON): the
@@ -511,6 +524,9 @@ impl Render for MonitorPanel {
             .read(cx)
             .selected()
             .and_then(|i| self.rows.borrow().get(i).map(|r| r.label.clone()));
+        if selected.is_none() {
+            self.details_bar.clear();
+        }
         div()
             .size_full()
             .min_h_0()
@@ -574,12 +590,24 @@ impl Render for MonitorPanel {
                     .child(self.table_bar.element(style)),
             )
             .children(selected.map(|text| {
-                style
-                    .section(lang.label("Details", "상세"))
+                // Words longer than the details' 30 % scroll them with the kit's bar.
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
                     .max_h(gpui::relative(0.3))
-                    .id("monitor-details")
-                    .overflow_y_scroll()
-                    .child(hbs_ui::painted_text(text))
+                    .child(
+                        style
+                            .section(lang.label("Details", "상세"))
+                            .id("monitor-details")
+                            .debug_selector(|| "monitor-details".into())
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.details_scroll)
+                            .child(hbs_ui::painted_text(text)),
+                    )
+                    .child(self.details_bar.element(style))
             }))
             .children(self.message.clone())
             .children(self.controls(cx))

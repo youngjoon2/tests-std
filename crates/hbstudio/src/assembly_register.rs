@@ -1091,10 +1091,14 @@ pub(super) fn availability(
         id,
         super::test_file::SHOW_CSV | super::test_file::SWITCH | super::test_file::EXPORT
     ) {
-        return if matches!(tab_kind, Some(TabViews::Script | TabViews::Csv)) {
-            Availability::Available
-        } else {
-            Availability::Unavailable(fixed.no_such_view.clone())
+        // Without a document tab the reason is its neighbours' (`보기: 원문`, `단계`,
+        // `다이어그램`): `열린 문서 탭 없음` (BB3-UI F7).
+        return match tab_kind {
+            Some(TabViews::Script | TabViews::Csv) => Availability::Available,
+            _ if context.active_tab.is_none() => {
+                Availability::Unavailable(fixed.no_document_tab.clone())
+            }
+            _ => Availability::Unavailable(fixed.no_such_view.clone()),
         };
     }
     if let Some(change) = super::menu::zoom_change(id) {
@@ -1233,9 +1237,11 @@ pub(super) fn availability(
             }
             match tab_kind {
                 Some(TabViews::Script) => Availability::Available,
-                Some(TabViews::Toml | TabViews::Csv) if id == crate::COMMAND_VIEW_SOURCE => {
-                    Availability::Available
-                }
+                // A TOML tab's source is its text, the way back from its form (FR-UXA-17).
+                Some(TabViews::Toml) if id == crate::COMMAND_VIEW_SOURCE => Availability::Available,
+                // `보기: 원문` is the `.hbt` source (the menu's `원문 (.hbt)`): a `.csv` tab has no
+                // `.hbt` source, so the command does not pick its CSV text under that name (J96
+                // 8). The CSV text of a `.csv` tab is `보기: CSV`.
                 Some(TabViews::Toml | TabViews::Csv) => {
                     Availability::Unavailable(fixed.no_such_view.clone())
                 }

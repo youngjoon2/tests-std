@@ -58,6 +58,10 @@ pub struct WelcomeView {
     /// The recent folders as `(name, whole path)`, the latest first.
     recent: Vec<(SharedString, SharedString)>,
     recent_focus: Vec<FocusHandle>,
+    /// The page's scroll place and its vertical bar: a window lower than the page scrolls it with
+    /// the kit's bar (BB3-UI F1, `ux.md` 4).
+    scroll: gpui::ScrollHandle,
+    bar: hbs_ui::scrollbar::Scrollbar,
 }
 impl EventEmitter<WelcomeAction> for WelcomeView {}
 impl EventEmitter<WelcomeRecent> for WelcomeView {}
@@ -69,6 +73,7 @@ impl Focusable for WelcomeView {
 impl WelcomeView {
     pub fn new(look: Entity<UiAppearance>, tab_index: isize, cx: &mut Context<Self>) -> Self {
         cx.observe(&look, |_, _, cx| cx.notify()).detach();
+        let scroll = gpui::ScrollHandle::new();
         Self {
             look,
             root: focus_handle(tab_index, cx),
@@ -79,6 +84,11 @@ impl WelcomeView {
             unavailable: None,
             recent: Vec::new(),
             recent_focus: Vec::new(),
+            bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                scroll.clone(),
+            ),
+            scroll,
         }
     }
 
@@ -268,19 +278,28 @@ impl Render for WelcomeView {
                     .text_color(muted)))
             .child(heading("welcome-start-heading", lang.label("START", "시작"))).child(start)
             .when(!self.recent.is_empty(), |inner| inner.child(heading("welcome-recent-heading", RECENT_HEADING.text(lang))).child(list));
-        focus_scope("welcome", &self.root, style)
+        // A page taller than the window scrolls with the kit's bar (BB3-UI F1).
+        div()
+            .relative()
             .size_full()
-            .overflow_y_scroll()
             .child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .w_full()
-                    .min_w_0()
-                    .py(style.metrics.scaled_px(56.))
-                    .px(style.metrics.scaled_px(24.))
-                    .child(inner),
+                focus_scope("welcome", &self.root, style)
+                    .debug_selector(|| "welcome-page".into())
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .w_full()
+                            .min_w_0()
+                            .py(style.metrics.scaled_px(56.))
+                            .px(style.metrics.scaled_px(24.))
+                            .child(inner),
+                    ),
             )
+            .child(self.bar.element(style))
     }
 }
 
@@ -289,6 +308,32 @@ mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext, size};
     use hbs_ui::{UiLanguage, text_selector};
+
+    /// BB3-UI F1 (`ux.md` 4, J57): a window lower than the page scrolls it with the kit's vertical
+    /// bar over the page; a window that holds it shows none. Catches the page that scrolled
+    /// without a bar before.
+    #[gpui::test]
+    fn a_page_taller_than_the_window_shows_the_kit_bar(cx: &mut TestAppContext) {
+        let handle = cx.open_window(size(px(1100.), px(820.)), |win, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(win, cx));
+            WelcomeView::new(look, 1, cx)
+        });
+        let view = handle.root(cx).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|win, cx| win.draw(cx).clear(cx));
+        assert!(window.update(|_, cx| view.read(cx).bar.frame()).is_none());
+        window.simulate_resize(size(px(360.), px(200.)));
+        window.update(|win, cx| win.draw(cx).clear(cx));
+        let frame = window
+            .update(|_, cx| view.read(cx).bar.frame())
+            .expect("a low window scrolls the page with a bar");
+        let page = window.debug_bounds("welcome-page").unwrap();
+        assert!(frame.content > frame.viewport, "{frame:?}");
+        assert!(
+            frame.track.top() >= page.top() && frame.track.bottom() <= page.bottom(),
+            "{frame:?} outside {page:?}"
+        );
+    }
 
     #[gpui::test]
     fn the_welcome_column_and_its_actions_follow_the_ui_size_and_fit_a_narrow_window(

@@ -232,7 +232,7 @@ impl VirtualList {
             && let Some(copy) = self.copy.clone()
         {
             if let Some(text) = self.selected.and_then(|index| copy(index, cx)) {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+                crate::clipboard::write_text(text.to_string(), cx);
                 cx.stop_propagation();
             }
             return;

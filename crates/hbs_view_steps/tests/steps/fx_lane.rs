@@ -285,6 +285,15 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
             a.set_language(lang, cx);
         });
         h.draw();
+        // BB3-UI F6: the Timeline head is the plan's clock name with its capital and the span
+        // (`hbs_plan::words::relative_length`), and the chosen card's head the plan's position
+        // word, in both languages. Before, `relative · 3 s` in English.
+        for words in [
+            lang.label("text:Relative · 3 s", "text:상대 · 3 s"),
+            lang.label("text:Plan", "text:계획"),
+        ] {
+            assert!(h.cx.debug_bounds(words).is_some(), "{words}");
+        }
         let cards = h.cx.debug_bounds("slots-region-slots").unwrap();
         let timeline = h.cx.debug_bounds("slots-region-timeline").unwrap();
         let rows = h.cx.debug_bounds("slots-region-rows").unwrap();
@@ -714,6 +723,59 @@ fn a_waiting_card_shows_the_dashed_box_of_its_limit(cx: &mut TestAppContext) {
     h.finish();
 }
 
+/// BB3-UI F10 (whether the dashed box's condition, which looks the lanes up by line only, reaches
+/// a card of another file): a card a call brought in from another file (file 1, whose line ids
+/// count from 1 as this file's do) that waits up to a known limit, with the line id of this
+/// file's card with a window, is not drawn in the rail (the rail draws this file's cards), so
+/// neither its box nor a lane of this file is drawn for it; this file's card keeps its lane and
+/// draws no box. Catches a rail that starts drawing another file's cards, where the condition
+/// would then give such a card this file's lane state.
+#[gpui::test]
+fn a_card_of_another_file_is_not_in_the_rail_and_takes_no_lane(cx: &mut TestAppContext) {
+    let text = "uses supply main\ntest Wait\n  wait until main.voltage > 1 V timeout 5 s\n  step Power\n    main.on\n      within 3 s\n        expect main.voltage in 11 V .. 13 V\n";
+    let mut h = open(cx, text.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    let mut other = part(
+        &lines[3],
+        ProjectedKind::WaitUntil {
+            length: Length::Unknown(LengthUnknown::Until),
+            timeout: known(5 * S),
+        },
+    );
+    other.source.file = 1;
+    publish(
+        &mut h,
+        only(vec![
+            other,
+            step(
+                &lines[3],
+                "Power",
+                vec![action(
+                    &lines[4],
+                    "on",
+                    vec![window(&lines[5], None, known(3 * S))],
+                )],
+            ),
+        ]),
+    );
+    h.draw();
+    let cards = h.frame(|view, cx| view.frame(cx).cards.clone());
+    assert_eq!(cards.len(), 2);
+    assert_eq!((cards[0].source.file, cards[1].source.file), (1, 0));
+    assert_eq!(cards[0].source.line, cards[1].source.line);
+    assert!(
+        h.cx.debug_bounds("slot-card:0").is_none(),
+        "another file's card"
+    );
+    assert!(h.cx.debug_bounds("slot-preview-wait:0").is_none());
+    assert!(h.cx.debug_bounds("lane-start:slot-preview-0").is_none());
+    assert!(h.cx.debug_bounds("slot-card:1").is_some());
+    assert!(h.cx.debug_bounds("slot-preview-wait:1").is_none());
+    assert!(h.cx.debug_bounds("lane-start:slot-preview-1").is_some());
+    h.finish();
+}
+
 /// The lane pane is a virtual list: a card with 2000 windows builds a bounded number of lane
 /// rows, and a lane row chosen in it makes its window line the shared selection. Catches a pane
 /// that builds every lane of the card in one frame.
@@ -746,6 +808,14 @@ fn the_lane_pane_builds_only_its_visible_rows(cx: &mut TestAppContext) {
     h.draw();
     let frame = h.frame(|view, cx| view.frame(cx));
     assert_eq!(frame.lanes.map(|lanes| lanes.lanes.len()), Some(2_000));
+    // BB3-UI F1 (`ux.md` 4, J57): more lanes than the pane's five rows scroll with the kit's
+    // bar; the one role fits its rows and shows none. Before, the pane scrolled without one.
+    let [lane_bar, role_bar] = h.frame(|view, cx| view.list_scrollbars(cx));
+    assert!(
+        lane_bar.is_some_and(|bar| bar.content > bar.viewport),
+        "{lane_bar:?}"
+    );
+    assert!(role_bar.is_none(), "{role_bar:?}");
     // All two thousand windows finish at exactly the same place on this role.
     assert!(h.cx.debug_bounds("role-window-end:0-0").is_some());
     assert!(h.cx.debug_bounds("role-window-end:0-1").is_none());

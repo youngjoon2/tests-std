@@ -256,82 +256,118 @@ fn the_structure_item_of_a_file_that_is_no_test_says_why(cx: &mut TestAppContext
     scratch.finish();
 }
 
+/// The edit menu's and the palette's clipboard commands say the same reasons for the selection
+/// and the clipboard, in both languages (BB3-UI F12: before, English only). The clipboard written
+/// by another program is what the person sees once the app's window is active again (BB3-UI F11:
+/// the availability reads the clipboard once after an activation, not at every menu and palette
+/// that asks): written while the window stays active, the menu keeps what it knew; a copy in the
+/// app says at once that the clipboard holds text. Catches a reason in one language only, a menu
+/// and a palette that disagree, an availability that reads the clipboard at each ask, and a copy
+/// of the app that leaves paste off.
 #[gpui::test]
 fn clipboard_availability_matches_in_edit_menu_and_palette(cx: &mut TestAppContext) {
     use hbs_ui::UiLanguage;
 
-    let scratch = ScratchApp::new("edit-clipboard-state");
-    language(&scratch, "en");
-    let mut h = start_scenario(cx, &scratch, None);
-    let file = "tests/boot.hbt";
-    scratch.write(&scratch.project_path(file), TEST.as_bytes());
-    let id = open(&mut h, &scratch, file, NavTarget::Start);
-    for (range, clipboard, expected) in [
-        (
-            0..0,
-            "",
-            [
-                Some("Unavailable (no selection)"),
-                Some("Unavailable (no selection)"),
-                Some("Unavailable (no text on the clipboard)"),
-            ],
-        ),
-        (
-            0..4,
-            "",
-            [None, None, Some("Unavailable (no text on the clipboard)")],
-        ),
-        (
-            0..0,
-            "sample",
-            [
-                Some("Unavailable (no selection)"),
-                Some("Unavailable (no selection)"),
-                None,
-            ],
-        ),
-    ] {
-        select(&mut h, id, range);
-        h.cx.write_to_clipboard(gpui::ClipboardItem::new_string(clipboard.into()));
+    for (code, lang) in [("en", UiLanguage::English), ("ko", UiLanguage::Korean)] {
+        let names = [
+            lang.label("Cut", "잘라내기"),
+            lang.label("Copy", "복사"),
+            lang.label("Paste", "붙여넣기"),
+        ];
+        let no_selection = Some(lang.label("Unavailable (no selection)", "쓸 수 없음(선택 없음)"));
+        let no_text = Some(lang.label(
+            "Unavailable (no text on the clipboard)",
+            "쓸 수 없음(클립보드에 글 없음)",
+        ));
+        let prefix = lang.label("Edit: ", "편집: ");
+        let scratch = ScratchApp::new(&format!("edit-clipboard-state-{code}"));
+        language(&scratch, code);
+        let mut h = start_scenario(cx, &scratch, None);
+        let file = "tests/boot.hbt";
+        scratch.write(&scratch.project_path(file), TEST.as_bytes());
+        let id = open(&mut h, &scratch, file, NavTarget::Start);
+        let check = |h: &mut AppHarness, expected: [Option<&str>; 3]| {
+            let mut main = h.main_window();
+            main.draw();
+            let head = main.cx.debug_bounds("menu-head-1").unwrap().center();
+            main.cx.simulate_click(head, Modifiers::none());
+            main.draw();
+            let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
+            for (name, reason) in names.into_iter().zip(expected) {
+                h.read(|_, cx| {
+                    let entry = menu
+                        .read(cx)
+                        .entries()
+                        .iter()
+                        .find(|entry| entry.label_in(lang).as_ref() == name)
+                        .unwrap();
+                    assert_eq!(
+                        entry.reason_in(lang).map(|s| s.as_ref()),
+                        reason,
+                        "{code} {name}"
+                    );
+                    assert_eq!(entry.is_enabled(), reason.is_none());
+                });
+            }
+            h.main_window().key("escape");
+            let picker = crate::scenario::palette_query(h, prefix);
+            for (name, reason) in names.into_iter().zip(expected) {
+                let label = format!("{prefix}{name}");
+                h.read(|_, cx| {
+                    let item = picker
+                        .read(cx)
+                        .items()
+                        .iter()
+                        .find(|item| item.label.as_ref() == label)
+                        .unwrap();
+                    assert_eq!(item.disabled_reason.as_deref(), reason, "{code} {name}");
+                });
+            }
+            h.main_window().key("escape");
+        };
+        // Another program writes the clipboard; the person comes back to the app's window.
+        let elsewhere = |h: &mut AppHarness, clipboard: &str| {
+            h.cx.write_to_clipboard(gpui::ClipboardItem::new_string(clipboard.into()));
+            let mut main = h.main_window();
+            main.cx.deactivate_window();
+            main.cx.update(|w, _| w.activate_window());
+            h.settle();
+        };
+        for (range, clipboard, expected) in [
+            (0..0, "", [no_selection, no_selection, no_text]),
+            (0..4, "", [None, None, no_text]),
+            (0..0, "sample", [no_selection, no_selection, None]),
+        ] {
+            select(&mut h, id, range);
+            elsewhere(&mut h, clipboard);
+            check(&mut h, expected);
+        }
+        // Emptied while the window stays active: what the app knew stays until it is active
+        // again.
+        h.cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
         h.settle();
-        let mut main = h.main_window();
-        main.draw();
-        let head = main.cx.debug_bounds("menu-head-1").unwrap().center();
-        main.cx.simulate_click(head, Modifiers::none());
-        main.draw();
-        let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
-        for (name, reason) in ["Cut", "Copy", "Paste"].into_iter().zip(expected) {
-            h.read(|_, cx| {
-                let entry = menu
-                    .read(cx)
-                    .entries()
-                    .iter()
-                    .find(|entry| entry.label_in(UiLanguage::English).as_ref() == name)
-                    .unwrap();
-                assert_eq!(
-                    entry.reason_in(UiLanguage::English).map(|s| s.as_ref()),
-                    reason,
-                    "{name}"
-                );
-                assert_eq!(entry.is_enabled(), reason.is_none());
-            });
-        }
-        main.key("escape");
-        let picker = crate::scenario::palette_query(&mut h, "Edit: ");
-        for (name, reason) in ["Cut", "Copy", "Paste"].into_iter().zip(expected) {
-            let label = format!("Edit: {name}");
-            h.read(|_, cx| {
-                let item = picker
-                    .read(cx)
-                    .items()
-                    .iter()
-                    .find(|item| item.label.as_ref() == label)
-                    .unwrap();
-                assert_eq!(item.disabled_reason.as_deref(), reason, "{name}");
-            });
-        }
-        main.key("escape");
+        check(&mut h, [no_selection, no_selection, None]);
+        elsewhere(&mut h, "");
+        check(&mut h, [no_selection, no_selection, no_text]);
+        // A copy in the app (the edit menu's command) holds text at once.
+        select(&mut h, id, 0..4);
+        let shell = h.read(|a, _| a.shell().unwrap());
+        let window = crate::scenario::main_handle(&h);
+        let copied = h.cx.update(|cx| {
+            window.update(cx, |_, w, cx| {
+                shell.update(cx, |s, cx| s.run_command("hbstudio.editor.copy", w, cx))
+            })
+        });
+        assert!(matches!(copied, Ok(Ok(()))), "{code}: {copied:?}");
+        h.settle();
+        assert_eq!(
+            h.cx.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("uses")
+        );
+        check(&mut h, [None, None, None]);
+        drop(h);
+        scratch.finish();
     }
-    drop(h);
-    scratch.finish();
 }

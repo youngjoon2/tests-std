@@ -142,6 +142,9 @@ pub struct ComboBox {
     open: bool,
     active: Option<usize>,
     scroll: UniformListScrollHandle,
+    /// The popup's vertical bar: candidates past the list's height scroll, and the kit's bar
+    /// shows it (`ux.md` 4, J57; BB3-UI F1).
+    bar: crate::scrollbar::Scrollbar,
     input_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     frame: Rc<RefCell<ComboBoxFrame>>,
     list_height: f32,
@@ -191,6 +194,7 @@ impl ComboBox {
             cx.notify();
         })
         .detach();
+        let scroll = UniformListScrollHandle::new();
         Self {
             input,
             appearance,
@@ -200,7 +204,11 @@ impl ComboBox {
             batch: Rc::new(()),
             open: false,
             active: None,
-            scroll: UniformListScrollHandle::new(),
+            bar: crate::scrollbar::Scrollbar::new(
+                crate::scrollbar::ScrollAxis::Vertical,
+                scroll.clone(),
+            ),
+            scroll,
             input_bounds: Rc::new(Cell::new(None)),
             frame: Rc::new(RefCell::new(ComboBoxFrame::default())),
             list_height: 0.,
@@ -219,6 +227,11 @@ impl ComboBox {
     }
     pub fn frame(&self) -> ComboBoxFrame {
         self.frame.borrow().clone()
+    }
+    /// The popup's bar as last painted: `None` while the candidates fit, the popup is closed or
+    /// it shows no candidates.
+    pub fn scrollbar_frame(&self) -> Option<crate::scrollbar::ScrollbarFrame> {
+        self.bar.frame()
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
@@ -702,6 +715,7 @@ impl Render for ComboBox {
                 .size_full(),
             );
         if !self.open {
+            self.bar.clear();
             return root;
         }
         let viewport = window.viewport_size();
@@ -795,7 +809,9 @@ impl Render for ComboBox {
                     .w_full()
                     .h_full(),
             )
+            .child(self.bar.element(style))
         } else {
+            self.bar.clear();
             list.flex()
                 .items_center()
                 .px(px(m.padding()))

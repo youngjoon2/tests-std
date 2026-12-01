@@ -22,3 +22,7 @@
 
 - **최근 폴더**(FR-UXA-36, FR-GAP-16). 네 시작 행 아래 `최근 폴더`(`RECENT_HEADING`)에 UI 상태의 최근 폴더를 최신순으로 열 개까지 보인다. 이름과 경로는 별도 칸이다. 키보드와 포인터로 행을 고르면 `WelcomeRecent(i)`를 낸다. 조립이 `set_recent`로 목록을 준다.
 - **쓸 수 없는 시작 동작**(FR-UXA-18). 벤치 연결 중이나 실행 중에는 예제 열기와 내 벤치 설정이 `쓸 수 없음(이유)`로 꺼진 모양이다(`set_unavailable`). 누르면 조립의 알림이 이유를 말한다.
+
+## 꾸러미 BB3-FIX-UI: 쪽의 막대 (BB3-UI F1)
+
+- 창이 환영 쪽보다 낮으면 쪽이 세로로 넘기고 키트의 막대가 쪽 위에 보인다(`ux.md` 4절, J57). 선택자 `welcome-page`. 시험: `src/lib.rs`의 `a_page_taller_than_the_window_shows_the_kit_bar`.

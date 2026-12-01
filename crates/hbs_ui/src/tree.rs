@@ -20,9 +20,9 @@ use crate::{
     theme::Token,
 };
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
-    Window, canvas, div, prelude::*, px, relative, uniform_list,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
+    canvas, div, prelude::*, px, relative, uniform_list,
 };
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc, sync::Arc};
 
@@ -790,7 +790,7 @@ impl Tree {
                 .as_ref()
                 .and_then(|selection| self.source.row(selection.index))
             {
-                cx.write_to_clipboard(ClipboardItem::new_string(row_text(&row)));
+                crate::clipboard::write_text(row_text(&row), cx);
                 cx.stop_propagation();
             }
             return;

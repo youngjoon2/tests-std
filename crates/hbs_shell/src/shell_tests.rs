@@ -603,10 +603,26 @@ fn region_keys_recover_hidden_focus_and_reveal_status_items(cx: &mut TestAppCont
                 .any(|c| c.kind == Slot::Panel(Region::Auxiliary, 0) && c.focus.is_focused(w))
         );
         assert!(s.status_scroll.offset().x < px(0.));
+        // BB3-UI F1 (`ux.md` 4, J57): the items wider than the bar scroll it with the kit's
+        // horizontal bar, at its offset. Before, the bar scrolled without one.
+        let bar = s
+            .status_bar
+            .frame()
+            .expect("the scrolled status bar shows the kit's bar");
+        assert!(bar.content > bar.viewport, "{bar:?}");
+        assert!(bar.offset > 0., "{bar:?}");
     });
     let button = f.cx.debug_bounds("shell-dock-button-p4-0").unwrap();
     let viewport = f.cx.debug_bounds("shell-status-scroll").unwrap();
     assert!(button.left() >= viewport.left() && button.right() <= viewport.right());
+    let bar =
+        f.cx.update(|_, cx| f.view.read(cx).status_bar.frame().unwrap());
+    assert!(
+        bar.track.left() >= viewport.left() - px(0.5)
+            && bar.track.right() <= viewport.right() + px(0.5)
+            && bar.track.bottom() <= viewport.bottom() + px(0.5),
+        "{bar:?} outside {viewport:?}"
+    );
     f.key("enter");
     assert!(!f.state().regions[4].open);
     f.cx.simulate_resize(size(px(1280.), px(800.)));

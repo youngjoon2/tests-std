@@ -24,6 +24,9 @@ use std::{
 
 type Result<T> = std::result::Result<T, String>;
 
+/// The recent folder the welcome scene lists: an example path of no PC (J96 10).
+const WELCOME_RECENT: &str = r"C:\EXAMPLE\bench-demo";
+
 struct Capture {
     scene: Scene,
     zoom: i32,
@@ -95,11 +98,13 @@ impl Capture {
         )
         .map_err(|e| e.to_string())?;
         if scene == Scene::Welcome {
+            // A documentation path, not this tree's: the capture shows no path of the PC that
+            // made it (J96 10). The welcome page lists a recent folder without reading it.
             let state = hbs_workspace::UiState {
                 conversation_choices: Default::default(),
                 layout: None,
                 layout_rejected: None,
-                recent_folders: vec![project.clone().into()],
+                recent_folders: vec![Path::new(WELCOME_RECENT).into()],
                 session: None,
             };
             let text = hbs_workspace::ui_state_to_text(&state)
@@ -254,6 +259,7 @@ impl Capture {
             self.scene,
             Scene::Debug
                 | Scene::Monitor
+                | Scene::MonitorMenu
                 | Scene::Project
                 | Scene::Folders
                 | Scene::Author
@@ -378,8 +384,9 @@ impl Capture {
                 .update(cx, |l, cx| l.select(0, cx))
                 .map_err(|e| format!("Selecting review fragment: {e:?}"))?;
         }
-        capture_window(window, target_size, &self.output, cx).await?;
-        if self.scene == Scene::Monitor {
+        // The monitor's open header menu is a scene of its own, in the matrix and the gallery
+        // like every other (J96 10).
+        if self.scene == Scene::MonitorMenu {
             let menu = shell
                 .read_with(cx, |s, _| {
                     s.active_panel_menu_for_test(hbs_shell::Region::Bottom)
@@ -402,15 +409,8 @@ impl Capture {
                 },
             )
             .await?;
-            let directory = self
-                .output
-                .parent()
-                .ok_or("Missing shots directory")?
-                .join("monitor-menu");
-            fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-            let name = self.output.file_name().ok_or("Missing monitor shot name")?;
-            capture_window(window, target_size, &directory.join(name), cx).await?;
         }
+        capture_window(window, target_size, &self.output, cx).await?;
         println!(
             "{}",
             self.output

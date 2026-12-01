@@ -67,6 +67,30 @@ fn press(h: &mut AppHarness, wizard: &Entity<NewProjectWizard>, id: &str) -> Str
 
 const INVALID_NAME: &str = "이름 형식: 글자, 숫자, _이고 숫자로 시작하지 않음";
 
+/// BB3-UI F1 (`ux.md` 4, J57): a step of the new project wizard taller than its window scrolls
+/// with the kit's vertical bar over the form. Catches the form that scrolled without a bar
+/// before.
+#[gpui::test]
+fn a_step_taller_than_its_window_shows_the_kit_bar(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-newprj-bar");
+    let folder = scratch.root().join("projects");
+    scratch.write(&folder.join("held").join("notes.txt"), b"EXAMPLE");
+    let mut h = launch(cx, &scratch);
+    let wizards = Wizards::watch(&mut h);
+    new_project(&mut h, &folder);
+    let wizard = wizards.last();
+    let mut main = h.main_window();
+    main.cx
+        .simulate_resize(gpui::size(gpui::px(1000.), gpui::px(200.)));
+    main.draw();
+    let frame =
+        h.cx.read(|cx| wizard.read(cx).scrollbar_frame())
+            .expect("a low window scrolls the step with a bar");
+    assert!(frame.content > frame.viewport, "{frame:?}");
+    drop(h);
+    scratch.finish();
+}
+
 /// Criterion 3: a folder that is not empty, a relative folder, a name that is no name, a type the
 /// registry does not declare, a type without a twin, a safe position missing or not declared, a
 /// draft whose start test would have no verdict line, a role that was not added, a limit kind

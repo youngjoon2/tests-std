@@ -412,6 +412,9 @@ pub(crate) fn build(
     for (i, ((slot, counts), roles)) in slots.iter_mut().zip(counts).zip(roles).enumerate() {
         let mut holds = HashMap::<&str, Vec<_>>::new();
         let mut windows = HashMap::<&str, Vec<(hbs_ui::lane::LaneShape, bool)>>::new();
+        // The lanes are this file's cards', by line. A card of another file can share a line id
+        // with one of them, but the rail draws this file's cards only (`local_cards`), so no
+        // drawn card reads another file's lanes here (BB3-UI F10).
         slot.preview_wait = !lanes.contains_key(&cards[i].source.line)
             && cards[i].parts.iter().any(|part| {
                 matches!(

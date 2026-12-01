@@ -73,6 +73,50 @@ fn view_source_leads_back_from_the_csv_view(cx: &mut TestAppContext) {
     assert_eq!(subview_of(&h, id), Some(source()));
 }
 
+/// BB3-UI F7 and J96 8: without a document tab the view menu's `CSV` says `열린 문서 탭 없음`, as
+/// its neighbour `원문 (.hbt)` does; on a `.csv` tab, which has no `.hbt` source, `원문 (.hbt)` is
+/// off with `이 탭에 해당 보기가 없음` and the CSV text is `보기: CSV`'s. Catches `CSV` saying
+/// `이 탭에 해당 보기가 없음` without a tab, and `원문 (.hbt)` picking the CSV text under the
+/// `.hbt` name.
+#[gpui::test]
+fn the_view_items_say_why_without_a_tab_and_on_a_csv_tab(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("fx-ui1b-view-items-csv");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let input = include_str!("../../../../fixtures/s7/csv/refusal.csv");
+    scratch.write(&scratch.project_path("bad.csv"), input.as_bytes());
+    let mut h = start_scenario(cx, &scratch, None);
+    let item = |h: &crate::support::AppHarness, label: &str| {
+        let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
+        h.read(|_, cx| {
+            menu.read(cx)
+                .entries()
+                .iter()
+                .find(|entry| entry.label() == label)
+                .map(|entry| {
+                    (
+                        entry.is_enabled(),
+                        entry
+                            .reason_in(hbs_ui::UiLanguage::Korean)
+                            .map(ToString::to_string),
+                    )
+                })
+                .unwrap_or_else(|| panic!("no menu item {label}"))
+        })
+    };
+    let off = |why: &str| (false, Some(format!("쓸 수 없음({why})")));
+    assert_eq!(item(&h, "CSV"), off("열린 문서 탭 없음"));
+    assert_eq!(item(&h, "원문 (.hbt)"), off("열린 문서 탭 없음"));
+    let id = open(&mut h, &scratch, "bad.csv", NavTarget::Start);
+    assert_eq!(item(&h, "원문 (.hbt)"), off("이 탭에 해당 보기가 없음"));
+    assert_eq!(item(&h, "CSV"), (true, None));
+    run_title(&mut h, "테스트 형식 전환");
+    h.settle();
+    assert_ne!(subview_of(&h, id), Some(source()));
+    run_title(&mut h, "보기: CSV");
+    h.settle();
+    assert_eq!(subview_of(&h, id), Some(source()));
+}
+
 /// FR-UXA-57: catches a refused row of the converted view that leads nowhere. `bad.csv` is
 /// shown as `.hbt`, whose first row is the refusal of the CSV's line 2; activating that row
 /// shows the CSV source with the caret at line 2 (before FX-UI1b Enter did nothing).

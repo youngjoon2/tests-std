@@ -284,6 +284,59 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
     }
 }
 
+/// BB3-UI F1 (`ux.md` 4, J57): the chosen row's details, at most 35 % of the view, scroll with
+/// the kit's vertical bar over them when they are taller; a view that holds them and a view
+/// without a chosen row show none. Catches the details that scrolled without a bar before.
+#[gpui::test]
+fn csv_details_taller_than_their_place_show_the_kit_bar(cx: &mut gpui::TestAppContext) {
+    let lang = hbs_ui::UiLanguage::English;
+    let doc =
+        hbs_workspace::fixtures::snapshot_lf("test 1\n  step 1\n    wait 2 ms\n    wait 5 ms\n");
+    let (view, w) = cx.add_window_view(|window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |look, cx| look.set_language(lang, cx));
+        let docs = cx.new(Documents::new);
+        TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
+    });
+    let rows = [
+        (["1", "1", "Wait", "waitTime=2", "0", ""], (3, 3)),
+        (["1", "1", "Wait", "waitTime=5", "0", ""], (4, 4)),
+    ];
+    view.update(w, |v, cx| {
+        show_grid(v, hand_grid(&rows, &doc.text, lang), cx)
+    });
+    w.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(700.)));
+    w.run_until_parked();
+    w.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        w.update(|_, cx| view.read(cx).details_scrollbar())
+            .is_none(),
+        "no row chosen"
+    );
+    let (frame, _) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
+    w.simulate_click(frame.rows[1].1.center(), gpui::Modifiers::none());
+    w.run_until_parked();
+    w.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(w.debug_bounds("csv-details").is_some());
+    assert!(
+        w.update(|_, cx| view.read(cx).details_scrollbar())
+            .is_none(),
+        "the details fit"
+    );
+    w.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(240.)));
+    w.run_until_parked();
+    w.update(|window, cx| window.draw(cx).clear(cx));
+    let bar = w
+        .update(|_, cx| view.read(cx).details_scrollbar())
+        .expect("low details scroll with a bar");
+    let details = w.debug_bounds("csv-details").unwrap();
+    assert!(bar.content > bar.viewport, "{bar:?}");
+    assert!(
+        bar.track.top() >= details.top() && bar.track.bottom() <= details.bottom(),
+        "{bar:?} outside {details:?}"
+    );
+}
+
 /// Package FU3-PLAN (P1, P2): what the CSV view paints is the converter's table and its
 /// refusals: the painted cells of each row are the row's line, its six cells and the converter's
 /// source lines; a refusal row is the converter's reason word and detail in the window's

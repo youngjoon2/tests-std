@@ -95,7 +95,10 @@ fn key_of(action: EditorAction) -> Option<SharedString> {
 }
 
 impl DocumentEditor {
-    /// The reason a clipboard command cannot act on the current selection or clipboard.
+    /// The reason a clipboard command cannot act on the current selection or clipboard. The
+    /// clipboard's text is what the kit knows of it ([`crate::clipboard::holds_text`]): the
+    /// clipboard is read at most once after a window of the app became active again, not at
+    /// every menu, palette and tab switch that asks (BB3-UI F11).
     pub fn clipboard_unavailable(
         &self,
         action: EditorAction,
@@ -105,12 +108,7 @@ impl DocumentEditor {
             EditorAction::Cut | EditorAction::Copy if self.selection.is_empty() => {
                 Some(ClipboardRefusal::NoSelection)
             }
-            EditorAction::Paste
-                if cx
-                    .read_from_clipboard()
-                    .and_then(|item| item.text())
-                    .is_none() =>
-            {
+            EditorAction::Paste if !crate::clipboard::holds_text(cx) => {
                 Some(ClipboardRefusal::NoText)
             }
             _ => None,

@@ -194,6 +194,35 @@ fn assert_inside(row: Bounds<Pixels>, viewport: Bounds<Pixels>) {
 
 // --- frames ------------------------------------------------------------------------------
 
+/// BB3-UI F1 (`ux.md` 4, J57): a list longer than its twelve rows shows the kit's vertical bar
+/// over the list's own viewport, sized by the rows it holds; one that fits, and a list without
+/// items, shows none. Catches the list that scrolled without a bar before.
+#[gpui::test]
+fn a_list_longer_than_its_rows_shows_the_kit_bar(cx: &mut TestAppContext) {
+    let mut f = open(cx);
+    let style = f.harness.style();
+    let bar = |f: &mut Fixture| {
+        let picker = f.picker.clone();
+        f.harness
+            .cx
+            .update(|_, cx| picker.read(cx).scrollbar_frame())
+    };
+    assert_eq!(f.set("", many(PICKER_MAX_ROWS)), Ok(true));
+    assert!(bar(&mut f).is_none(), "twelve rows fit");
+    assert_eq!(f.set("", many(40)), Ok(true));
+    let frame = bar(&mut f).expect("forty rows scroll with a bar");
+    let viewport = f.frame().viewport.unwrap();
+    let row = style.metrics.picker_row_height();
+    assert_eq!(frame.viewport, PICKER_MAX_ROWS as f32 * row);
+    assert_eq!(frame.content, 40. * row);
+    assert!(
+        frame.track.top() >= viewport.top() && frame.track.bottom() <= viewport.bottom(),
+        "{frame:?} outside {viewport:?}"
+    );
+    assert_eq!(f.set("", Vec::new()), Ok(true));
+    assert!(bar(&mut f).is_none(), "an empty list");
+}
+
 #[gpui::test]
 fn fifty_thousand_items_build_only_the_rows_of_the_viewport(cx: &mut TestAppContext) {
     let mut f = open(cx);

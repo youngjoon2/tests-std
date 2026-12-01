@@ -34,7 +34,7 @@ fn ledger_lists_saved_channel_names_without_connecting_and_keeps_read_failures_v
             Some("벤치 example_bench · 장비 supply · 끝점 output · 채널 1 · 역할 main")
         );
         assert_eq!(
-            panel.ledger_status.as_ref(),
+            panel.ledger_line(hbs_ui::UiLanguage::Korean),
             "통전 기록부 · 마지막 조회 1채널"
         );
     });
@@ -50,7 +50,10 @@ fn ledger_lists_saved_channel_names_without_connecting_and_keeps_read_failures_v
         w.draw(cx).clear(cx);
         let p = panel.read(cx);
         assert!(p.frame(cx).rows.is_empty());
-        assert!(p.ledger_status.starts_with("통전 기록부 · 쓸 수 없음("));
+        assert!(
+            p.ledger_line(hbs_ui::UiLanguage::Korean)
+                .starts_with("통전 기록부 · 쓸 수 없음(")
+        );
         // Without a connection, `안전 상태로` says the station's one judgment: the ledger that
         // could not be read, not `연결 안 됨`.
         assert_eq!(
@@ -518,6 +521,41 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
     visual.run_until_parked();
     visual.update(|w, cx| w.draw(cx).clear(cx));
     assert!(visual.debug_bounds("tooltip").is_some());
+}
+
+/// BB3-UI F1 (`ux.md` 4, J57): the panel taller than its region (a low dock) scrolls with the
+/// kit's vertical bar over the panel; a region that holds it shows none. Catches the panel that
+/// scrolled without a bar before. BB3-UI F9: the ledger line's status selector says the words
+/// the panel paints (`통전 기록부 · <value>`) without a field kept for it.
+#[gpui::test]
+fn a_panel_taller_than_its_region_shows_the_kit_bar(cx: &mut TestAppContext) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        BenchPanel::new(station.clone(), None, look, 0, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(visual.update(|_, cx| panel.read(cx).bar.frame()).is_none());
+    assert!(
+        visual
+            .debug_bounds("status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
+            .is_some()
+    );
+    visual.simulate_resize(size(px(320.), px(120.)));
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    let frame = visual
+        .update(|_, cx| panel.read(cx).bar.frame())
+        .expect("a low dock scrolls the panel with a bar");
+    let shown = visual.debug_bounds("bench-panel").unwrap();
+    assert!(frame.content > frame.viewport, "{frame:?}");
+    assert!(
+        frame.track.top() >= shown.top() && frame.track.bottom() <= shown.bottom(),
+        "{frame:?} outside {shown:?}"
+    );
 }
 
 fn discovered() -> (hbs_station::DiscoveryQuery, hbs_station::DiscoveryCandidate) {

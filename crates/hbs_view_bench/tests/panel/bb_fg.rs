@@ -45,7 +45,11 @@ fn shown(
                 )
             })
             .collect();
-        (rows, p.ledger_status.to_string(), p.safe_label.to_string())
+        (
+            rows,
+            p.ledger_line(hbs_ui::UiLanguage::Korean),
+            p.safe_label.to_string(),
+        )
     })
 }
 
@@ -84,7 +88,7 @@ fn the_panels_read_that_ends_after_a_later_read_changes_nothing(cx: &mut TestApp
     assert!(rows.is_empty(), "{rows:?}");
     visual.update(|_, cx| panel.update(cx, |p, cx| p.read_ledger(cx)));
     assert_eq!(
-        visual.update(|_, cx| panel.read(cx).ledger_status.to_string()),
+        visual.update(|_, cx| panel.read(cx).ledger_line(hbs_ui::UiLanguage::Korean)),
         "통전 기록부 · 찾는 중"
     );
     let later = station

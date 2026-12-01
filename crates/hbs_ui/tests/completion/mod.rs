@@ -120,6 +120,33 @@ fn editor(cx: &mut TestAppContext) -> Editor {
     editor
 }
 
+/// BB3-UI F1 (`ux.md` 4, J57): a menu with more items than its eight rows shows the kit's
+/// vertical bar over the list, sized by its items; a menu that fits and a closed menu show none.
+/// Catches the menu list that scrolled without a bar before.
+#[gpui::test]
+fn a_menu_longer_than_its_rows_shows_the_kit_bar(cx: &mut TestAppContext) {
+    let mut editor = editor(cx);
+    let bar = |editor: &mut Editor| {
+        editor
+            .harness
+            .read(|widget, _| widget.menu_scrollbar_frame())
+    };
+    completion(&mut editor, 5, 8);
+    assert!(bar(&mut editor).is_none(), "eight items fit");
+    completion(&mut editor, 5, 30);
+    let frame = bar(&mut editor).expect("thirty items scroll with a bar");
+    let list = menu_frame(&mut editor).expect("a drawn menu").bounds;
+    assert!(frame.content > frame.viewport, "{frame:?}");
+    assert!(
+        frame.track.top() >= list.top() && frame.track.bottom() <= list.bottom(),
+        "{frame:?} outside {list:?}"
+    );
+    assert!(!editor.harness.key("escape"));
+    editor.settle();
+    assert!(!is_shown(&mut editor));
+    assert!(bar(&mut editor).is_none(), "a closed menu");
+}
+
 // ---- keys (28.6, table 1) ----
 
 #[gpui::test]
