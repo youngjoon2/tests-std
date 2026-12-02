@@ -2044,3 +2044,19 @@ View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축�
 ## 꾸러미 BB3-FIX-UI: 상태 표시줄의 막대 (BB3-UI F1)
 
 - 상태 표시줄의 항목이 줄보다 넓어 가로로 넘기면 키트의 가로 막대가 항목의 줄 위(아래 끝)에 보인다(`ux.md` 4절, J57). 줄이 들면 그리지 않는다. 포커스가 든 항목이 보이게 넘기는 규칙과 왼쪽의 고정 [안전 상태로]는 그대로다. 패널 머리 도구의 막대(`registry.rs`)와 같은 부품이다. 시험: `src/shell_tests.rs`의 `region_keys_recover_hidden_focus_and_reveal_status_items`(넘긴 줄에서 막대의 내용 폭이 보이는 폭보다 넓고 자리가 0보다 크며 트랙이 줄 안에 있다).
+
+## 계약 변경 KEY-C: 유효 표의 등록, 동작 id, 명령 키, 대기 표시 (ADR 0064, 0065)
+
+셸의 「키맵은 고정이다」(접점 4.4)가 바뀐다: 셸의 상수 표는 **기본 표의 선언**이고, 등록되는 것은 조립이 준 유효 표다([hbs_keymap.md](hbs_keymap.md) 9절). 셸은 여전히 등록한 쪽의 명령 id를 글자로 갖지 않는다: 명령 키의 id는 유효 표에서 온다. 셸은 `hbs_keymap`(순수)에 의존할 수 있다(`tools/policy/layers.json`).
+
+- **상태.** 계약(KEY-C). 구현은 KEY-G1.
+
+1. **셸의 동작 id**(`hbs_keymap.md` 12.1절). 명령이 아닌 셸 동작: `NextRegion` → `shell.region.next`, `PreviousRegion` → `shell.region.previous`, `OpenMenu` → `shell.menu.toggle`, `TogglePalette` → `shell.palette.toggle`, `MakeSafe` → `shell.safety.make_safe`(잠긴 묶음, 정책 `키 없음`). 명령을 돌리는 동작(`SaveTab`, `CloseTab`, `NextTab`, `PreviousTab`, `ToggleFileFinder`, `OpenSettings`, `RunStart`, `RunStop`, `RunRerun`, `ShowProblems`, 디버그 여섯, 확대 셋)의 id는 그 명령의 id다(`shell.tab.save`, `shell.finder.file`, `shell.run.start`, `shell.debug.continue`, `shell.zoom.in` 같은 것). `OpenReview`와 `SwitchTestFormat`의 키는 등록한 쪽의 명령(`hbstudio.panel.review`, `hbstudio.test.switch-format`)의 묶음이 된다.
+2. **기본 표의 선언.** `KEYMAP`(잠긴 `ctrl-shift-f12`는 기본 표가 아니라 잠긴 묶음이다), `ZOOM_KEYS`, `TEST_FORMAT_KEY`, `DEBUG_COMMANDS`는 셸의 기본 묶음의 선언으로 남는다. 셸은 이 선언을 `hbs_keymap`의 선언(`ActionDecl`은 명령이 아닌 다섯, `DefaultDecl`은 모든 셸 키)으로 내는 함수를 둔다. 손 사본, `ux.md` 7.1, 참고서와 견주는 지금의 시험은 기본 표의 시험으로 그대로다.
+3. **묶음을 짓기.** 셸은 셸의 id와 **모든 명령 id**의 gpui 묶음을 짓는 함수를 둔다(id, 키 글자, gpui 문맥 술어 → `Option<KeyBinding>`). 명령 id의 묶음은 데이터가 있는 셸의 gpui 동작 하나(`RunCommand { id }` 같은 것)이고, 그 처리는 지금의 명령 키(`command_key`)다: 미룬 실행, 실행 바로 전의 가용성, 겹침 층이 떠 있으면 아무 일도 없음, 등록되지 않은 id나 쓸 수 없는 명령이면 아무 일도 없음(46.8, 48.5, 55.3). 셸이 그 id에 키의 동작을 따로 정한 것은 그 동작이다: `shell.finder.file`(떠 있으면 닫음), `shell.palette.toggle`(떠 있으면 닫음). `shell.run.rerun`의 키도 이 길이고, 대상이 벤치이면 실행 패널이 벤치 다시 실행 확인을 연다([hbs_view_run.md](hbs_view_run.md)의 「계약 변경 KEY-C」, 판정 J133). 잠긴 동작은 앱 전체의 처리기로 간다(지금 그대로, 「4단계 안전 제어」).
+4. **명령 키의 일반화.** `CommandKey`, `Command::bound_to`, `Command::key`, `RegistrationError::DuplicateKey`를 없앤다(꾸러미 FU-GB의 표면). 아무 명령이든 유효 표의 묶음이 돌린다. 한 키에 둘째 명령을 묶는 것은 등록 오류가 아니라 유효 표의 충돌(`hbs_keymap.md` 10절)이다.
+5. **보이는 키.** 조립이 `Shell::set_key_table(Arc<EffectiveTable>, …)`로 등록된 표(적용에 성공한 유효 표)를 준다(이름은 KEY-G1이 정한다). 적용이 거절된 표는 주지 않는다. 팔레트 줄, 메뉴의 오른쪽 칸, 패널 아이콘의 툴팁, 안전 단추의 키 글은 그 표의 보이는 키(9.3절: 그 동작을 실제로 돌리는 키, 사용자 것이 먼저, `shows_key_of`)를 `key_label`로 보인다. 셸은 상수 표를 직접 읽지 않는다. 키가 없어진 동작의 칸은 빈다.
+6. **대기 표시.** 상태 표시줄의 항목 하나다. 셸은 창의 대기 키를 gpui에서 읽고(`Context::observe_pending_input`, `Window::pending_input_keystrokes`) `hbs_keymap::continuations`로 아직 맞을 수 있는 묶음을 구한다. 글은 `다음 키 대기: {키}`, 툴팁은 줄마다 `{키} · {동작의 제목} · {문맥}`과, 접두부 자체에 묶음이 있으면 `대기 1초 뒤 {동작의 제목}`이다. 다음 키가 어느 묶음도 잇지 않으면 다음 키 입력까지 `묶인 동작 없음: {키}`다. 남은 시간을 세지 않고 다시 그리는 타이머가 없다. 숨기는 설정이 없다(`ux.md` 3절의 「키의 낱말」, 7.1절).
+7. **예약 키와 전용 키.** `DEDICATED_KEYS`는 없어진다: 조합 중에도 도는 키는 유효 표에서 온다(`hbs_keymap.md` 9.6절). `RESERVED_KEYS`의 수식 없는 F5, F6, F9, F10, F11은 디버그 동작의 기본 키다. 사람은 그 묶음을 없애거나 다른 기능 키를 더할 수 있다.
+8. **4.4의 보장**(`interfaces.md`)에서 「고정 키맵·예약 키」의 줄은 「기본 표의 선언과 유효 표의 등록」이 된다. 셸이 특정 패널이나 도메인 타입을 모른다는 것은 그대로다.
+9. **시험**(KEY-G1): 사용자 파일이 없을 때 등록된 묶음이 지금의 묶음과 새 chord와 같다. `bind` 행의 키가 그 명령을 팔레트와 같은 길로 한 번 돌리고, 쓸 수 없을 때와 층이 떠 있을 때 아무 일도 없다. `unbind`한 기본 키는 돌지 않고 팔레트·메뉴의 칸이 빈다. 대기 표시(gpui의 `simulate_keystrokes`와 `advance_clock`, sleep 없음). 표시용 키 글자가 묶음과 따로 남지 않는다(`Command::key`가 없다).

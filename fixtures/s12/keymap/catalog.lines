@@ -1,0 +1,35 @@
+hbs-keymap-catalog 1
+# A small hand catalog for the cases of keymap.cases (hbs_keymap.md 13.1). Not the product table.
+# action|<id>|<contexts, comma>|<policy>|<passes or ->|<shows_key_of or ->
+# default|<keys as written>|<action>|<context>|<editable or fixed>
+# locked|<keys>|<action>|<context>: the locked bindings the effective table adds last
+action|shell.region.next|Shell|free|-|-
+action|shell.palette.toggle|Shell|free|-|-
+action|shell.tab.save|Shell|free|passes|-
+action|shell.safety.make_safe|Shell,Settings|no-key|passes|-
+action|shell.run.start|Shell|confirmation-follows|-|-
+action|shell.problems.show|Shell|free|-|-
+action|hbstudio.bench.keep|Shell|no-key|-|-
+action|hbstudio.bench.safe|Shell|no-key|-|shell.safety.make_safe
+action|shell.zoom.in|Shell,Settings|free|-|-
+action|editor.toggle_comment|Editor|free|-|-
+action|editor.find.next|Editor,FindBar,FindQuery|free|-|-
+action|review.cancel_confirmation|Review|no-key|-|-
+action|hbstudio.keymap.open|Shell|free|-|-
+default|ctrl-alt-right|shell.region.next|Shell|editable
+default|ctrl-shift-p|shell.palette.toggle|Shell|editable
+default|f1|shell.palette.toggle|Shell|editable
+default|ctrl-s|shell.tab.save|Shell|editable
+default|f4|shell.run.start|Shell|editable
+default|ctrl-shift-m|shell.problems.show|Shell|editable
+default|ctrl-=|shell.zoom.in|Shell|editable
+default|ctrl-=|shell.zoom.in|Settings|editable
+default|ctrl-/|editor.toggle_comment|Editor|editable
+default|ctrl-k ctrl-c|editor.toggle_comment|Editor|editable
+default|f3|editor.find.next|Editor|editable
+default|f3|editor.find.next|FindBar|editable
+default|enter|editor.find.next|FindQuery|editable
+default|escape|review.cancel_confirmation|Review|fixed
+default|ctrl-k ctrl-s|hbstudio.keymap.open|Shell|editable
+locked|ctrl-shift-f12|shell.safety.make_safe|Shell
+locked|ctrl-shift-f12|shell.safety.make_safe|Settings

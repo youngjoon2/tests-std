@@ -1,0 +1,19 @@
+# hbstudio key file, a hand-made example with comments
+version = 1 # the one version
+
+# Start a run with a chord.
+[[bind]]
+key = "ctrl-k ctrl-r"   # two keystrokes
+action = "shell.run.start"
+
+# The problems key goes away.
+[[unbind]]
+key = "ctrl-shift-m"
+action = "shell.problems.show"
+context = "Shell"
+
+# Zoom in the settings window only.
+[[bind]]
+key = "ctrl-alt-="
+action = "shell.zoom.in"
+context = "Settings"

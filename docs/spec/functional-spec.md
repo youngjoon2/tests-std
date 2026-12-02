@@ -1694,6 +1694,18 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 계산 코드 명령: 제품 팩 `calc`(열둘), 출력 타입·따르는 차원·출처 `계산`, 손 계산 벡터 | [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」·「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | CALC-N1(별도 검토, 구현함), CALC-N2, CALC-G | 코드 명령 계약의 넓힘(출력 타입, 따르는 차원, 출처 `계산`과 근원, 묶음 D의 계산 출력과 `detail`, 콜백 거부)은 CALC-N1이 넣었다(FS-CMD-3). `packs\calc\`와 `hbs-cmd-calc.exe`, `hbs pack test`의 손 계산 벡터가 없고(CALC-N2), 화면은 출처를 근원 없이 `계산`으로만 보인다(CALC-G) |
 | 기록 판 5 | `hbs_record.md`의 「기록 판 5」 | 위의 첫 구현 꾸러미가 판을 올린다 | 쓰는 판은 5다. 판은 한 번 올랐고 두 꾸러미의 멤버가 함께 판 5다: 계산 출처와 근원(CALC-N1), 벤치 층의 입력 `bench`·`bench_local`과 장비의 `layer`(LB-N). 묶음의 멤버는 SUITE-N1이 같은 판에 더한다 |
 
+### 4.7 계약은 있고 구현은 아직인 것 (키보드 단축키, 계약 변경 KEY-C)
+
+4.6절과 같은 꼴이다. 골격은 순수 크레이트 `hbs_keymap` 하나이고 나머지 크레이트의 몫은 설명 문서만 있다. 요구는 UI-17~UI-20, 수용은 ACC-7.17~ACC-7.21이다.
+
+| 기능 | 계약 | 구현 꾸러미 | 지금 판에서 |
+|---|---|---|---|
+| 사용자 키 파일과 유효 표: 로밍 앱 폴더의 `keymap.toml`(`[[bind]]`·`[[unbind]]`), 행의 판정, 기본 − unbind + bind와 잠긴 묶음, 충돌, 키를 보이는 모든 자리가 유효 표를 읽음 | [ADR 0064](../adr/0064-user-keymap-and-key-editor.md), `hbs_keymap.md`, `hbs_files.md` 42절, `hbs_workspace.md`·`hbs_shell.md`·`hbs_ui.md`·`hbstudio.md`의 KEY-C 절 | KEY-N1(별도 검토), KEY-N2, KEY-G1(별도 검토) | 키는 코드의 고정 표다. `keymap.toml`은 읽지 않는다 |
+| 여러 키 차례와 대기 표시: 기본 chord `Ctrl+K Ctrl+S`, `Ctrl+K Ctrl+O`, `Ctrl+K Ctrl+C` | `hbs_keymap.md` 9.4·12.4절, `ux.md` 7.1절 | KEY-G1, KEY-G3 | 모든 키가 키 하나다 |
+| 키 편집기: 설정 창의 범주 「키보드」, 찾기 둘, 충돌 거르기, 녹화(설정 창의 대화 상자 층, 잠긴 키는 녹화하지 않고 돈다), 기본값으로. 등록된 표만 키로 보인다 | `ux.md` 11절의 「키보드 범주」, `hbs_view_settings.md`의 KEY-C 절 | KEY-G2(별도 검토) | 설정 창의 범주는 둘이다 |
+| 편집기·찾기 막대·완성의 키를 유효 표로 | `hbs_ui.md`의 KEY-C 절 | KEY-G3 | 키트의 상수 표를 위젯이 직접 훑는다 |
+| 키와 장비 안전: 잠긴 `Ctrl+Shift+F12`(어느 문맥이든), 동작마다의 키 정책, 적용 뒤의 사후 확인(키트의 보호 포함)과 적용 실패의 끝내기 | [ADR 0065](../adr/0065-keys-and-bench-safety.md), `hbs_keymap.md` 5·6·12절, `hbstudio.md`의 KEY-C 절 2 | KEY-N1, KEY-G1(별도 검토) | 안전 키는 고정 키다. 벤치 패널의 동작에는 키가 없다 |
+
 ## 5. 수용 항목에서 기능으로
 
 [수용 체크리스트](requirements.md#4-수용-체크리스트)의 항목마다 그것이 나오는 기능과 4절의 자리다. 1절의 검증 칸에서 모았다.

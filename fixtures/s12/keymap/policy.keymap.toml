@@ -1,0 +1,56 @@
+version = 1
+
+[[bind]]
+key = "ctrl-alt-k"
+action = "hbstudio.bench.keep"
+
+[[bind]]
+key = "a"
+action = "shell.problems.show"
+
+[[bind]]
+key = "shift-a"
+action = "shell.problems.show"
+
+[[bind]]
+key = "enter"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-k escape"
+action = "shell.problems.show"
+
+[[bind]]
+key = "alt-f4"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-alt-r"
+action = "shell.problems.show"
+context = "Editor"
+
+[[bind]]
+key = "ctrl-alt-r"
+action = "shell.problems.show"
+context = "Workspace"
+
+[[bind]]
+key = "ctrl-alt-r"
+action = "shell.run.start"
+
+[[bind]]
+key = "f8"
+action = "shell.zoom.in"
+
+[[bind]]
+key = "shift-f7"
+action = "editor.find.next"
+context = "FindBar"
+
+[[unbind]]
+key = "escape"
+action = "review.cancel_confirmation"
+
+[[unbind]]
+key = "ctrl-alt-r"
+action = "shell.problems.show"

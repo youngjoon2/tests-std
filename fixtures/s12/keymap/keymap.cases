@@ -1,0 +1,107 @@
+hbs-keymap-cases 1
+# The expected outcome of each key file of this folder over catalog.lines (hbs_keymap.md 13.2).
+# case|<file>: the lines up to the next case are its expectations; nothing else is expected.
+# file|<error>|<raw or ->: the user layer is not applied; there are no row lines and the table is the base.
+# row|<bind or unbind>|<index>|<line of the header>|<applied, no-effect or not-applied>|<reason or ->
+# unknown|root|<key>|<raw> and unknown|<bind or unbind>|<index>|<key>|<raw>: an entry kept as written.
+# removed|<keys>|<action>|<context> and added|<keys>|<action>|<context>|user: the table against the base
+# (the catalog's defaults in order, then the locked bindings). Added bindings stand after the kept defaults
+# and before the locked ones, in this order. No removed or added line: the table is the base.
+# conflict|<kind>|<first: keys|action|context>|<second: keys|action|context>, in no fixed order.
+# crlf|<file>|<case>: the file with every LF made CRLF in test code has the expectations of <case>.
+# literal|<name>|<text with \n>|<error>: a file made in test code (fixtures/README.md rule 5).
+catalog|catalog.lines
+case|empty.keymap.toml
+file|version-missing|-
+case|version-only.keymap.toml
+case|chord.keymap.toml
+row|bind|0|3|applied|-
+added|ctrl-k ctrl-r|shell.run.start|Shell|user
+case|unbind.keymap.toml
+row|unbind|0|3|applied|-
+removed|ctrl-shift-m|shell.problems.show|Shell
+case|user-overlap.keymap.toml
+row|bind|0|3|applied|-
+row|bind|1|7|applied|-
+row|bind|2|11|applied|-
+row|bind|3|15|applied|-
+added|ctrl-alt-p|shell.palette.toggle|Shell|user
+added|ctrl-alt-p|shell.problems.show|Shell|user
+added|f1|shell.problems.show|Shell|user
+added|ctrl-/|shell.problems.show|Shell|user
+conflict|same-key|ctrl-alt-p|shell.problems.show|Shell|ctrl-alt-p|shell.palette.toggle|Shell
+conflict|overridden|f1|shell.problems.show|Shell|f1|shell.palette.toggle|Shell
+conflict|shadowed|ctrl-/|editor.toggle_comment|Editor|ctrl-/|shell.problems.show|Shell
+case|prefix.keymap.toml
+row|bind|0|3|applied|-
+added|ctrl-k|shell.problems.show|Shell|user
+conflict|prefix|ctrl-k|shell.problems.show|Shell|ctrl-k ctrl-c|editor.toggle_comment|Editor
+conflict|prefix|ctrl-k|shell.problems.show|Shell|ctrl-k ctrl-s|hbstudio.keymap.open|Shell
+case|unknown-action.keymap.toml
+row|bind|0|3|not-applied|unknown-action
+row|unbind|0|7|not-applied|unknown-action
+case|fields.keymap.toml
+unknown|root|theme|"dark"
+row|bind|0|4|not-applied|unknown-field
+unknown|bind|0|when|"editor"
+row|bind|1|9|not-applied|value-type
+row|bind|2|13|not-applied|action-missing
+row|unbind|0|16|not-applied|key-missing
+case|bad-key.keymap.toml
+row|bind|0|3|not-applied|key:unknown-modifier
+row|bind|1|7|not-applied|key:uppercase-key
+row|bind|2|11|not-applied|key:too-long
+row|bind|3|15|not-applied|key:unknown-key
+row|bind|4|19|not-applied|key:modifier-only
+row|bind|5|23|not-applied|key:empty-stroke
+row|bind|6|27|not-applied|key:repeated-modifier
+row|bind|7|31|not-applied|key:empty
+case|locked.keymap.toml
+row|bind|0|7|not-applied|locked-key
+row|bind|1|11|not-applied|locked-key
+row|bind|2|15|not-applied|locked-key
+row|bind|3|19|not-applied|locked-key
+row|bind|4|23|not-applied|no-key
+row|bind|5|27|not-applied|no-key
+row|bind|6|31|not-applied|locked-key
+row|bind|7|36|not-applied|locked-key
+row|bind|8|41|not-applied|locked-key
+row|bind|9|45|not-applied|locked-key
+row|unbind|0|3|not-applied|locked-key
+row|unbind|1|50|not-applied|locked-key
+row|unbind|2|55|not-applied|locked-key
+case|policy.keymap.toml
+row|bind|0|3|not-applied|no-key
+row|bind|1|7|not-applied|first-key
+row|bind|2|11|not-applied|first-key
+row|bind|3|15|not-applied|component-key
+row|bind|4|19|not-applied|component-key
+row|bind|5|23|not-applied|system-key
+row|bind|6|27|not-applied|context-not-declared
+row|bind|7|32|not-applied|unknown-context
+row|bind|8|37|applied|-
+row|bind|9|41|applied|-
+row|bind|10|45|applied|-
+row|unbind|0|50|not-applied|fixed-key
+row|unbind|1|54|no-effect|no-default
+added|ctrl-alt-r|shell.run.start|Shell|user
+added|f8|shell.zoom.in|Shell|user
+added|f8|shell.zoom.in|Settings|user
+added|shift-f7|editor.find.next|FindBar|user
+case|syntax.keymap.toml
+file|syntax|-
+case|version2.keymap.toml
+file|version-unknown|2
+case|version-text.keymap.toml
+file|version-unknown|"1"
+case|shape.keymap.toml
+file|not-rows|"ctrl-k"
+case|mixed.keymap.toml
+row|bind|0|5|applied|-
+row|bind|1|16|applied|-
+row|unbind|0|10|applied|-
+removed|ctrl-shift-m|shell.problems.show|Shell
+added|ctrl-k ctrl-r|shell.run.start|Shell|user
+added|ctrl-alt-=|shell.zoom.in|Settings|user
+crlf|mixed.keymap.toml|mixed.keymap.toml
+literal|duplicate-key.keymap.toml|version = 1\n\n[[bind]]\nkey = "ctrl-k"\nkey = "ctrl-j"\naction = "shell.run.start"\n|syntax

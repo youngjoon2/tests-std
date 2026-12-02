@@ -60,3 +60,9 @@ AI의 가져오기(`import_test`)는 파일을 쓰지 않고, 변환한 `.hbt`�
 - **스크롤 자리.** 다른 조각을 고르면 그 조각의 첫 줄부터 보인다(조각마다 스크롤 자리와 막대 둘을 새로 만든다).
 - **상세의 막대.** 상세가 그 부분(알림, 새 파일의 출처와 `낡음`, 줄 목록의 최소 높이 한 행)보다 낮으면 상세가 세로로 넘기고 키트의 막대를 보인다.
 - 시험: `src/tests.rs`의 `overflowing_fragment_lines_and_a_low_detail_show_the_kit_bars`(121줄과 300자 줄의 조각: 두 막대가 줄 목록 위에 있다. 짧은 두 줄의 조각: 막대 없음. 한 행보다 낮은 상세: 상세의 막대).
+
+## 계약 변경 KEY-C: 검토의 키 (ADR 0064, 0065)
+
+- **상태.** 계약(KEY-C). 구현은 KEY-G1.
+- 지금의 묶음(`install_keymap`, 문맥 `HbsReview`)은 기본 표의 선언이 된다. 동작 id와 정책([hbs_keymap.md](hbs_keymap.md) 12.1절): `AcceptCurrent` → `review.accept_current`(`alt-y`), `RejectCurrent` → `review.reject_current`(`ctrl-alt-z`), `AcceptAll` → `review.accept_all`(`shift-alt-y`), `RejectAll` → `review.reject_all`(`shift-alt-z`)는 `자유`다: 수락은 프로젝트 파일만 바꾸고, 전원을 넣거나 설정값을 올리는 줄은 다음 실행 전에 실행 전 확인을 거친다. `CancelConfirmation` → `review.cancel_confirmation`(`escape`)은 `키 없음`이고 그 `escape`는 **고정 묶음**이다: 확인에 답하는 키이고 확인의 Escape는 고정이다(J126의 1·2).
+- `install_keymap`은 이 뷰의 선언(`ActionDecl`, `DefaultDecl`)과 gpui 묶음을 짓는 함수로 바뀐다. 등록은 조립의 적용 함수가 한다. 키를 사람이 바꾸어도 수락은 사람의 누름과 키뿐이다: AI 조작에 수락의 도구가 없다(ADR 0045).
