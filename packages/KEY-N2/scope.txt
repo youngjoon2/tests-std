@@ -5,3 +5,4 @@ path fixtures/**
 path docs/interfaces/hbs_files.md
 path docs/spec/functional-spec.md
 path docs/architecture/code-map/**
+protected tools/policy/layers.json
