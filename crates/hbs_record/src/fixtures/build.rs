@@ -185,6 +185,7 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
         units: Vec::new(),
         selection: RunSelection::default(),
         images: Vec::new(),
+        suite: None,
     })
 }
 

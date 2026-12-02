@@ -272,6 +272,7 @@ pub fn request(test: &Path, dut: &Path, out: &Path) -> RunRequest {
         images: Vec::new(),
         require: None,
         expected: None,
+        suite: None,
     }
 }
 

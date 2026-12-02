@@ -850,6 +850,7 @@ fn twin(
         slots: plan.slots().to_vec(),
         diagnostics,
         foreign: plan.foreign_diagnostics().to_vec(),
+        suite: None,
     })
 }
 

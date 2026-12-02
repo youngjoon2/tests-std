@@ -119,6 +119,7 @@ fn a_header_and_its_parts_hold_their_arguments_and_no_model_and_no_driver() {
             units: Vec::new(),
             selection: RunSelection::default(),
             images: Vec::new(),
+            suite: None,
         }
     );
 }
@@ -425,6 +426,7 @@ fn the_results_of_a_fold_hold_their_arguments() {
             stopped: None,
             cut_by: None,
             operator_cut: None,
+            suite_setup_failed: false,
         }
     );
     let end = || end_state_result(name("main"), "1".to_owned(), EndState::Confirmed);
@@ -462,6 +464,9 @@ fn the_results_of_a_fold_hold_their_arguments() {
             not_run: Vec::new(),
             ends: Vec::new(),
             node_errors: Vec::new(),
+            suite_setup_failed: false,
+            suite_stop: None,
+            suite_scope: None,
         }
     );
 }

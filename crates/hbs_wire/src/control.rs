@@ -323,7 +323,7 @@ impl ErrorKind {
 }
 
 /// Exact mask paths, relative to the message body. Only the listed message shapes apply.
-pub const MASKED_TRANSCRIPT_FIELDS: [&str; 24] = [
+pub const MASKED_TRANSCRIPT_FIELDS: [&str; 26] = [
     "client.version",
     "engine.version",
     "run",
@@ -340,6 +340,9 @@ pub const MASKED_TRANSCRIPT_FIELDS: [&str; 24] = [
     "start.tests[].path",
     "start.profile_chain[].path",
     "start.output_parent",
+    // P2-C (ADR 0058): the run suite file of a start, and of a debug start's inner start.
+    "suite.path",
+    "start.suite.path",
     // FX-START: the image overrides of a start.
     "images[].path",
     "start.images[].path",

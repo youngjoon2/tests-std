@@ -24,6 +24,8 @@ fn only_the_listed_control_fields_change_and_all_other_bytes_stay() {
             "start.tests[].path",
             "start.profile_chain[].path",
             "start.output_parent",
+            "suite.path",
+            "start.suite.path",
             "images[].path",
             "start.images[].path",
             "idle.output_parent",

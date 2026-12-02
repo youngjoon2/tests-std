@@ -215,6 +215,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | 결과 투영과 결과 패널 (FS-EXE-3, FS-EXE-8) | `hbs_record`, `hbs_view_results` | `crates/hbs_record/src/fold.rs`, `crates/hbs_runs/src/load.rs`, `crates/hbs_view_results/src/record.rs` | [pure.md](pure.md#hbs_record), [app.md](app.md#hbs_runs), [app.md](app.md#hbs_view_results) |
 | 기록 내보내기와 기록 삭제 (FS-EXE-4, FS-EXE-5) | `hbs_record`, `hbs_run_store` | `crates/hbs_record/src/export.rs`, `crates/hbs_runs/src/export.rs`, `crates/hbs_run_store/src/cleanup.rs` | [pure.md](pure.md#hbs_record), [app.md](app.md#hbs_runs), [io.md](io.md#hbs_run_store) |
 | 실행·디버그 패널, 실행 설정, 정지 (FS-EXE-6, FS-EXE-7) | `hbs_view_run`, `hbs_runs` | `crates/hbs_view_run/src/settings.rs`, `crates/hbs_view_run/src/launch.rs`, `crates/hbs_runs/src/control.rs` | [app.md](app.md#hbs_view_run), [app.md](app.md#hbs_runs) |
+| 실행 묶음 (FS-EXE-10) | `hbs_bench`, `hbs_plan`, `hbs_engine`, `hbs_record`, `hbs_cli` | `crates/hbs_bench/src/suite.rs`, `crates/hbs_plan/src/build.rs`, `crates/hbs_engine/src/walk.rs`, `crates/hbs_record/src/fold.rs`, `crates/hbs_cli/src/loader.rs` | [pure.md](pure.md#hbs_bench), [pure.md](pure.md#hbs_plan), [pure.md](pure.md#hbs_engine), [pure.md](pure.md#hbs_record), [io.md](io.md#hbs_cli) |
 | 모니터와 수동 조작 (FS-EXE-9) | `hbs_view_monitor`, `hbs_station` | `crates/hbs_view_monitor/src/series.rs`, `crates/hbs_view_monitor/src/form.rs`, `crates/hbs_station/src/monitor.rs` | [app.md](app.md#hbs_view_monitor), [app.md](app.md#hbs_station) |
 
 ### 3.12 디버깅 (DEB)

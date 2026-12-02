@@ -8,13 +8,16 @@
 //! packages stand in it together. Package CALC-N1 (merged first, it raised the version) added the
 //! computed inputs of the `command_value`, `let` and verdict lines. Package LB-N added the inputs
 //! `bench` and `bench_local` ([`InputKind`](crate::InputKind)) and the layers of a header device
-//! ([`DeviceIdentity::layer`](crate::DeviceIdentity::layer)). The members and variants of the
-//! suite's share (`Header::suite`, `EventBody::SuiteStop`, the new spellings of `InputKind`,
-//! `ScopeKind`, `Flow` and `NotRunReason` for a suite) come with package SUITE-N1: adding them
-//! now would break the struct expressions and exhaustive matches of crates outside this crate,
-//! and stand without their fold rules.
+//! ([`DeviceIdentity::layer`](crate::DeviceIdentity::layer)). Package SUITE-N1 added the suite's
+//! share: [`Header::suite`](crate::Header::suite), [`EventBody::SuiteStop`](crate::EventBody),
+//! the spellings `suite` and `suite_scope` of [`InputKind`](crate::InputKind), `suite_setup` and
+//! `suite_teardown` of [`ScopeKind`](crate::ScopeKind), `suite_setup_failed` of
+//! [`Flow`](crate::Flow) and `suite_stopped` of [`NotRunReason`](crate::NotRunReason), with the
+//! fold's rules 1 to 3 and the exit code.
 
-use hbs_schema::{BenchLayer, ClockName, Digest, Name, Nanos, Origin, StepRef, StopOn, Verdict};
+use hbs_schema::{
+    BenchLayer, ClockName, Digest, Name, Nanos, Origin, StepRef, StopOn, VerdictKind,
+};
 
 /// The layers of one device's values (header `bench.devices[].layer`): the layer of each key
 /// that has a value, in the order `address`, `unit`, `expect`, `settings`. `None`: neither
@@ -37,12 +40,13 @@ pub struct SuiteHeader {
 }
 
 /// The line `suite_stop`: a test whose verdict the stop policy names has ended, right after
-/// its `leave`. `verdict` is that test's verdict (`fail`, `inconclusive` or `error`); `at` and
-/// `clock` are the engine's.
+/// its `leave`. `verdict` is that test's verdict word without its reason (`fail`,
+/// `inconclusive` or `error`: the line holds no reason, and a stop word names a verdict word
+/// whatever its reason); `at` and `clock` are the engine's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SuiteStopEvent {
     pub step: StepRef,
-    pub verdict: Verdict,
+    pub verdict: VerdictKind,
     pub at: Nanos,
     pub clock: ClockName,
 }

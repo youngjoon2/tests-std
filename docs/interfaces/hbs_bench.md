@@ -1526,7 +1526,7 @@ profile_edit는 같은 원문의 파서 트리와 바이트를 앞뒤 한 쌍씩
 
 [ADR 0057](../adr/0057-local-bench-layer.md)의 순수 몫이다. 파일을 읽는 것은 `hbs_files`(`hbs_files.md`의 「로컬 벤치 층의 짝 파일」), 엔진 제어의 몸은 `hbs_wire.md`의 「P2-C」, 기록은 `hbs_record.md`의 「기록 판 5」다. 구현은 꾸러미 LB-N이고 안전 별도 검토를 받는다.
 
-**상태(LB-N 뒤).** 이 절의 본문은 모두 진짜다: 판 2의 `decode_bench`, `decode_bench_local`, `layer_bench`. 골격 `S`와 그 답은 없앴다. 종류 `not-in-this-stage`는 34절의 골격(SUITE-N1)만 쓴다. 구현이 정한 읽기는 33.8절이다.
+**상태(LB-N 뒤).** 이 절의 본문은 모두 진짜다: 판 2의 `decode_bench`, `decode_bench_local`, `layer_bench`. 골격 `S`와 그 답은 없앴다. 종류 `not-in-this-stage`는 34절의 골격이 마지막으로 썼고, SUITE-N1이 그 골격을 채우며 없앴다. 구현이 정한 읽기는 33.8절이다.
 
 ### 33.1 공용 층의 판 2 (`decode_bench`)
 
@@ -1588,7 +1588,7 @@ pub mod local {                                    // hbs_bench::local (골격: 
 }
 ```
 
-`S`는 계약 변경 P2-C 판의 골격이었다: 진단 `not-in-this-stage`(error, structure, 범위 `0..0`) 하나와 값 `None`을 답했다. LB-N이 진짜 본문으로 바꿨다. 종류 `not-in-this-stage`와 `BenchKind::NotInThisStage`는 34절의 골격이 아직 쓰므로 남았고 SUITE-N1이 없앤다(12절의 앞 판과 같은 길).
+`S`는 계약 변경 P2-C 판의 골격이었다: 진단 `not-in-this-stage`(error, structure, 범위 `0..0`) 하나와 값 `None`을 답했다. LB-N이 진짜 본문으로 바꿨다. 종류 `not-in-this-stage`와 `BenchKind::NotInThisStage`는 34절의 골격이 쓰므로 남았다가 SUITE-N1이 없앴다(12절의 앞 판과 같은 길).
 
 ### 33.4 주소가 없는 장비
 
@@ -1605,9 +1605,8 @@ pub mod local {                                    // hbs_bench::local (골격: 
 |---|---|---|---|---|
 | `local-key-not-allowed` | error | structure | 그 키 | 33.2절 |
 | `local-device-unknown` | error | binding | 로컬 파일의 장비 이름 | 33.3절 |
-| `not-in-this-stage` | error | structure | `0..0` | 34절의 골격(SUITE-N1이 없앤다). 33.3절의 골격은 LB-N이 없앴다 |
 
-`BenchKind`의 갈래는 `LocalKeyNotAllowed`, `LocalDeviceUnknown`, `NotInThisStage`이고, 셋을 더해 41개다(28절의 37개에 FX 꾸러미들이 더한 하나, 이 절의 셋).
+`BenchKind`의 갈래는 `LocalKeyNotAllowed`, `LocalDeviceUnknown`, `NotInThisStage`였고, 셋을 더해 41개였다(28절의 37개에 FX 꾸러미들이 더한 하나, 이 절의 셋). 골격 표시 `not-in-this-stage`(error, structure, `0..0`)는 SUITE-N1이 34절의 마지막 골격과 함께 없애 40개다.
 
 ### 33.7 fixture와 시험
 
@@ -1616,7 +1615,7 @@ pub mod local {                                    // hbs_bench::local (골격: 
 - 받는 두 층: `desk3.bench.toml`(판 2)과 `desk3.bench.local.toml`. 합친 값과 층의 기대는 `layered.cases`다(`<장비>|<키>|<층>|<값>`, 층 `none`은 두 층 모두 주소 없음).
 - 설계 14장의 로컬 층: `example/desk3.bench.local.toml`은 설계 14장의 블록과 바이트로 같고(`tests/example`의 `the_local_layer_of_design_14_is_its_fixture`), `fixtures/s2/example/benches/desk3.bench.toml`(판 1) 위에 놓인다.
 - 거부하는 로컬 층 여섯: `refused/<경우>/desk3.bench.local.toml`과 `expected.diag`(`hbs-diag 1`의 한 줄: 위치, 심각도, 층, 종류, 범위).
-- P2-C 판의 시험: `tests/kind`(종류 41개의 철자), `tests/example`의 설계 14장 블록. 골격의 답을 보던 `tests/skeleton`의 시험은 LB-N 뒤로 묶음 파일만 본다(`the_suite_decoder_is_a_skeleton`).
+- P2-C 판의 시험: `tests/kind`(종류의 철자, SUITE-N1 뒤 40개), `tests/example`의 설계 14장 블록. 골격의 답을 보던 `tests/skeleton`의 시험 `the_suite_decoder_is_a_skeleton`은 SUITE-N1이 동작의 시험(`tests/suites`, 34.3절)으로 바꿨다.
 - LB-N의 시험(`tests/local_layers`, 손 파일의 나무는 `TreeBuilder`로 토큰마다 선언): `the_two_hand_layers_make_the_values_and_layers_of_layered_cases`(합침의 표 줄마다), `the_shared_layer_of_schema_2_may_leave_the_address_out`(판 1의 `key-missing`, 판 3의 `schema-unknown`), `each_refused_local_layer_gives_its_hand_diagnostics`(거부 여섯의 `expected.diag`), `a_refused_local_layer_makes_no_bench`, `without_a_local_value_the_bench_is_the_shared_one`, `an_empty_local_expect_clears_the_shared_one`, `the_keys_of_a_local_device_are_checked_as_the_shared_ones`, `design_14s_local_layer_lies_on_the_example_bench`, 속성 시험 `each_key_is_the_local_one_when_written_and_the_shared_one_otherwise`. 실제 TOML 읽기(`hbs_files::parse_toml`)로 같은 손 사례를 맞추는 것은 `hbs_files`의 `tests/bench_layers`다.
 
 ### 33.8 LB-N이 정한 읽기
@@ -1629,6 +1628,8 @@ pub mod local {                                    // hbs_bench::local (골격: 
 ## 34. 실행 묶음 파일 (계약 변경 P2-C, ADR 0058)
 
 [ADR 0058](../adr/0058-run-suites.md)의 복호 몫이다. 묶음을 계획으로 낮추는 것은 `hbs_plan.md`의 「실행 묶음」, 엔진의 중단 정책은 `hbs_engine.md`의 「실행 묶음」이다. 구현은 꾸러미 SUITE-N1이다.
+
+**상태(SUITE-N1 뒤).** `decode_suite`는 진짜 본문이다. 골격의 답(`not-in-this-stage`)과 `BenchKind::NotInThisStage`는 없앴다. 구현이 정한 읽기는 34.3절이다.
 
 ### 34.1 키 (`decode_suite`)
 
@@ -1662,7 +1663,7 @@ pub mod suite {                                    // hbs_bench::suite (골격: 
     pub struct Suite { pub name: Name, pub scope: Option<Spanned<String>>, pub stop_on: Vec<StopOn>,
         pub duts: Option<Vec<Spanned<String>>>, pub entries: Vec<SuiteEntry> }
     pub struct SuiteEntry { pub file: Spanned<String>, pub tags: Vec<Name>, pub tests: Vec<String> }
-    pub fn decode_suite(tree: &Tree, expected_name: Option<&str>) -> Decoded<Suite>;              // S
+    pub fn decode_suite(tree: &Tree, expected_name: Option<&str>) -> Decoded<Suite>;              // SUITE-N1
 }
 // hbs_schema::StopOn { Fail, Inconclusive, Error }: ALL, as_str, parse, stops(&Verdict) -> bool (진짜)
 ```
@@ -1671,7 +1672,17 @@ pub mod suite {                                    // hbs_bench::suite (골격: 
 
 ### 34.2 fixture와 시험
 
-손 기준은 `fixtures/s11/suites/`다. 받는 묶음 `project/suites/nightly.suite.toml`과 범위 `common.hbt`, 그 실행의 기대 기록 `nightly.run.jsonl`, 거부하는 묶음 다섯과 `.diag`(`scope_test`의 진단은 계획의 것이고 범위는 `scope_test.hbt`의 것이다). 이 판의 시험은 33.7절의 골격 시험이다. 동작의 시험은 SUITE-N1이 쓴다.
+손 기준은 `fixtures/s11/suites/`다. 받는 묶음 `project/suites/nightly.suite.toml`과 범위 `common.hbt`, 그 실행의 기대 기록 `nightly.run.jsonl`, 거부하는 묶음 다섯과 `.diag`(`scope_test`의 진단은 계획의 것이고 범위는 `scope_test.hbt`의 것이다).
+
+SUITE-N1의 시험: `tests/suites`(손 파일의 나무는 `TreeBuilder`로 토큰마다 선언): `the_hand_suite_decodes_to_its_parts`(받는 묶음의 값), `the_refused_hand_suites_give_their_findings`(거부 넷의 `.diag`), `each_rule_of_the_suite_keys_has_its_finding`(34.1절의 규칙 가운데 손 파일이 보이지 않는 것). 실제 TOML 읽기로 같은 손 파일을 맞추는 것은 `hbs_files`의 `tests/suites`, `scope_test`의 계획 진단은 `hbs_plan`의 `tests/suites`다.
+
+### 34.3 SUITE-N1이 정한 읽기
+
+- **경로.** 34.1절의 규칙 그대로다: `\`, `:`, 빈 조각(앞의 `/`와 `a//b`)이 `path-form`이고 `..`는 받는다. 푸는 것은 `hbs_files::resolve_sibling`이다.
+- **`entry = []`.** 키를 썼지만 항목이 없는 묶음은 돌 수 없다: 그 값에 `value-out-of-range`다(`duts = []`와 같은 길). 키가 없으면 지금처럼 `key-missing`이다.
+- **겹침.** `stop_on`과 `duts`의 겹침은 뒤의 원소, 항목의 `file` 겹침은 뒤 항목의 `file` 값에 `member-duplicate`다. 꼴이 틀린 경로는 겹침을 보지 않는다.
+- **항목의 키.** `file`이 없는 항목은 그 항목 표에 `key-missing`(자리 `entry[<n>].file`)이다. `tags`의 원소가 이름이 아니면 그 원소에 `name-invalid`(syntax 층)다.
+- **값.** 오류가 하나라도 있으면 값이 없다(다른 복호기와 같다). 경고는 없다.
 
 ## 35. 넓힌 코드 명령 선언 (계약 변경 P2-C, ADR 0059)
 

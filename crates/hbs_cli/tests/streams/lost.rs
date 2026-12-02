@@ -129,6 +129,7 @@ pub(super) fn lost_edited(script: &str, limits: &HostLimits, edit: &dyn Fn(&Path
         images: Vec::new(),
         require: None,
         expected: None,
+        suite: None,
     };
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let result = run(

@@ -54,6 +54,9 @@ fn exit_of(test: TestResult) -> ExitCode {
         not_run: Vec::new(),
         ends: Vec::new(),
         node_errors: Vec::new(),
+        suite_setup_failed: false,
+        suite_stop: None,
+        suite_scope: None,
     })
 }
 
@@ -652,6 +655,9 @@ fn the_run_parts_are_copied_from_the_lines() {
             not_run: Vec::new(),
             ends: Vec::new(),
             node_errors: Vec::new(),
+            suite_setup_failed: false,
+            suite_stop: None,
+            suite_scope: None,
         })
     );
     // The source is the header's target.

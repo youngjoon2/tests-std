@@ -60,6 +60,7 @@ pub use decode_chain::{
 };
 pub use digests::{
     RunInputs, digest, pack_digest, registry_content_digest, registry_digest, run_inputs_digest,
+    suite_run_inputs_digest,
 };
 pub use discover::{
     Discovery, DiscoveryProblem, FoundPack, MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces,

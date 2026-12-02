@@ -76,5 +76,6 @@ mod run_digests;
 mod scenarios;
 mod stage_options;
 mod streams;
+mod suites;
 mod support;
 mod surface;

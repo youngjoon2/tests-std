@@ -45,6 +45,7 @@ fn run_of(test: &str, dut: &str, out: &str) -> Command {
         images: Vec::new(),
         require: None,
         expected: None,
+        suite: None,
     })
 }
 

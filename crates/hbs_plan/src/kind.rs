@@ -212,6 +212,13 @@ kinds! {
         /// ADR 0056: an `unconverted` line of a CSV draft, anywhere in the test file. Its row
         /// did not convert; while one is left no plan of the file runs, on any target.
         UnconvertedLine => "unconverted-line",
+        /// ADR 0058: a `test` line of a run suite's scope file, which holds `uses`, `import`,
+        /// groups and the file-level `setup` and `teardown` only. On the line's keyword `test`;
+        /// of the structure layer.
+        SuiteScopeTest => "suite-scope-test",
+        /// ADR 0058: an entry of a run suite whose selection chooses no test of its file. On the
+        /// entry's `file` value in the suite file; the file's setup and teardown do not run.
+        SuiteEntryEmpty => "suite-entry-empty",
     }
 }
 
@@ -234,7 +241,8 @@ impl PlanKind {
             | PlanKind::SafeOrderIncomplete
             | PlanKind::DutProfileUnknown
             | PlanKind::DutProfileUnreadable
-            | PlanKind::RecordLinesExceeded => Severity::Warning,
+            | PlanKind::RecordLinesExceeded
+            | PlanKind::SuiteEntryEmpty => Severity::Warning,
             PlanKind::VendorAction => Severity::Hint,
             PlanKind::RoleUndeclared
             | PlanKind::RoleTypeMismatch
@@ -297,7 +305,18 @@ impl PlanKind {
             | PlanKind::SourceNotSampled
             | PlanKind::PatternInvalid
             | PlanKind::AskWhileWatching
-            | PlanKind::OperatorWhileWatching => Severity::Error,
+            | PlanKind::OperatorWhileWatching
+            | PlanKind::SuiteScopeTest => Severity::Error,
+        }
+    }
+
+    /// The layer of the kind (description document, section 4.12): the binding layer, but for
+    /// `suite-scope-test`, which says what a run suite's scope file may hold (the structure
+    /// layer, `hbs_plan.md` 「실행 묶음의 계획」).
+    pub fn layer(self) -> Layer {
+        match self {
+            PlanKind::SuiteScopeTest => Layer::Structure,
+            _ => Layer::Binding,
         }
     }
 
@@ -597,6 +616,14 @@ impl PlanKind {
                 "Unresolved. A CSV row of the draft did not convert. Convert it again or write it in .hbt. Execution is unavailable.",
                 "풀리지 않음: 변환 안 된 CSV 행이다. 다시 변환하거나 .hbt로 고쳐 쓴다. 줄은 그대로 두고 실행은 거부한다",
             ),
+            PlanKind::SuiteScopeTest => Phrase::new(
+                "A run suite's scope file holds no test: only uses, import, groups and the file setup and teardown.",
+                "실행 묶음의 범위 파일에는 테스트가 없다. uses, import, 그룹, 파일 준비와 정리만 둔다",
+            ),
+            PlanKind::SuiteEntryEmpty => Phrase::new(
+                "The entry's selection chooses no test of its file: the file's setup and teardown do not run.",
+                "이 항목의 선택이 그 파일의 테스트를 하나도 고르지 않는다. 그 파일의 준비와 정리는 돌지 않는다",
+            ),
         }
     }
 }
@@ -725,7 +752,7 @@ pub(crate) fn finding(kind: PlanKind, range: ByteRange, data: DiagnosticData) ->
             kind.phrase().english.into(),
         )),
         severity: kind.severity(),
-        layer: Layer::Binding,
+        layer: kind.layer(),
         kind: DiagnosticKind(kind.as_str()),
         range,
         message: kind.phrase().korean.to_owned(),

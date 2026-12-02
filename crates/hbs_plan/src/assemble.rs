@@ -271,18 +271,63 @@ impl<'a> Assembly<'a> {
 /// profile that could not be used said with its reason in each language (its
 /// [`Listed::NotLoaded`] entry holds both).
 pub fn build_assembled(assemblies: &[Assembly<'_>], selection: &Selection) -> Plan {
-    let views: Vec<Vec<&[usize]>> = assemblies
+    let (inputs, views) = inputs_of(assemblies);
+    let layers = layers_of(assemblies, &views);
+    build_run_selected(&inputs, &layers, selection)
+}
+
+/// The plan of the run suite `suite` whose scope file's input is `scope` (when the suite names
+/// one) and whose entries' inputs are `entries`, in entry order
+/// ([`build_suite`](crate::build_suite), ADR 0058).
+pub fn build_suite_assembled(
+    suite: &hbs_bench::suite::Suite,
+    scope: Option<&Assembly<'_>>,
+    entries: &[Assembly<'_>],
+) -> Plan {
+    let (inputs, views) = inputs_of(entries);
+    let layers = layers_of(entries, &views);
+    let scope_views: Vec<&[usize]> = scope
+        .map(|scope| scope.listed_layers.iter().map(Vec::as_slice).collect())
+        .unwrap_or_default();
+    let scope = scope.map(|scope| {
+        (
+            scope.input(),
+            ProcedureLayers {
+                run: &scope.run_layers,
+                listed: &scope_views,
+            },
+        )
+    });
+    crate::build_suite(
+        suite,
+        scope.as_ref().map(|(input, layers)| (input, *layers)),
+        &inputs,
+        &layers,
+    )
+}
+
+/// The plan input of each assembly, and the farther layers of its listed profiles.
+fn inputs_of<'s, 'a>(
+    assemblies: &'s [Assembly<'a>],
+) -> (Vec<PlanInput<'s>>, Vec<Vec<&'s [usize]>>) {
+    let views = assemblies
         .iter()
         .map(|assembly| assembly.listed_layers.iter().map(Vec::as_slice).collect())
         .collect();
-    let inputs: Vec<PlanInput<'_>> = assemblies.iter().map(Assembly::input).collect();
-    let layers: Vec<ProcedureLayers<'_>> = assemblies
+    (assemblies.iter().map(Assembly::input).collect(), views)
+}
+
+/// The procedure layers of each assembly, with the views of its listed profiles' layers.
+fn layers_of<'s>(
+    assemblies: &'s [Assembly<'_>],
+    views: &'s [Vec<&'s [usize]>],
+) -> Vec<ProcedureLayers<'s>> {
+    assemblies
         .iter()
-        .zip(&views)
+        .zip(views)
         .map(|(assembly, listed)| ProcedureLayers {
             run: &assembly.run_layers,
             listed,
         })
-        .collect();
-    build_run_selected(&inputs, &layers, selection)
+        .collect()
 }

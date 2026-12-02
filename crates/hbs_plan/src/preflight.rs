@@ -319,6 +319,10 @@ pub fn required_commands(plan: &RunnablePlan) -> Vec<hbs_catalog::CommandId> {
 pub fn selection_uses_streams(run: &RunnablePlan) -> bool {
     let plan = run.plan();
     let mut lines = Lines::default();
+    if let Some(suite) = plan.suite_runs(run.selected()) {
+        lines.nodes(&suite.setup);
+        lines.nodes(&suite.teardown);
+    }
     for scope in plan.scopes() {
         let selected = &run.selected()[run.selected().partition_point(|i| *i < scope.tests.start)
             ..run.selected().partition_point(|i| *i < scope.tests.end)];
@@ -385,6 +389,12 @@ impl<'p> Lines<'p> {
     /// fit takes the same parts (`hbs_engine` `fit::applied`).
     fn applied(plan: &'p Plan, selected: &[usize]) -> Lines<'p> {
         let mut lines = Lines::default();
+        // A run suite's scope runs around every file scope when a test of the run runs (ADR
+        // 0058): its `setup` first, its `teardown` last.
+        let suite = plan.suite_runs(selected);
+        if let Some(suite) = suite {
+            lines.nodes(&suite.setup);
+        }
         for scope in plan.scopes() {
             let mut chosen = scope
                 .tests
@@ -401,11 +411,17 @@ impl<'p> Lines<'p> {
                 lines.nodes(&scope.teardown);
             }
         }
+        if let Some(suite) = suite {
+            lines.nodes(&suite.teardown);
+        }
         lines
     }
 
     fn of(plan: &'p Plan) -> Lines<'p> {
         let mut lines = Lines::default();
+        if let Some(suite) = plan.suite() {
+            lines.nodes(&suite.setup);
+        }
         for scope in plan.scopes() {
             lines.nodes(&scope.setup);
             if let Some(tests) = plan.tests().get(scope.tests.clone()) {
@@ -414,6 +430,9 @@ impl<'p> Lines<'p> {
                 }
             }
             lines.nodes(&scope.teardown);
+        }
+        if let Some(suite) = plan.suite() {
+            lines.nodes(&suite.teardown);
         }
         lines
     }
@@ -957,7 +976,10 @@ pub fn selected_tests(plan: &Plan, selection: &Selection) -> Vec<usize> {
     plan.tests()
         .iter()
         .enumerate()
-        .filter(|(_, test)| chooses(selection, &test.title, test.id.as_ref(), &test.tags))
+        .filter(|(index, test)| {
+            chooses(selection, &test.title, test.id.as_ref(), &test.tags)
+                && plan.suite_chooses(*index)
+        })
         .map(|(index, _)| index)
         .collect()
 }
@@ -985,9 +1007,26 @@ pub(crate) fn chooses(
 /// one test of the plan and the `id` of another. Each once, in the order of the selection.
 /// A run with such a name is refused rather than run with the first match or with both.
 pub fn ambiguous_names(plan: &Plan, selection: &Selection) -> Vec<String> {
-    let tests = plan.tests();
+    let mut names = ambiguous_among(plan.tests(), &selection.tests);
+    // In a run suite's plan each entry names tests of its own file (ADR 0058).
+    if let Some(suite) = plan.suite() {
+        for (scope, entry) in plan.scopes().iter().zip(&suite.selections) {
+            let tests = plan.tests().get(scope.tests.clone()).unwrap_or(&[]);
+            for name in ambiguous_among(tests, &entry.tests) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+    }
+    names
+}
+
+/// The names of `wanted` that are the title of one of `tests` and the `id` of another, each
+/// once, in the order of `wanted`.
+fn ambiguous_among(tests: &[crate::PlanTest], wanted_names: &[String]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    for wanted in &selection.tests {
+    for wanted in wanted_names {
         if names.contains(wanted) {
             continue;
         }

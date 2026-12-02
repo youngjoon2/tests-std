@@ -22,7 +22,7 @@ use super::support::{Declarations, FileOf, every_node};
 /// Every kind of the crate, written out here. A spelling of the binding layer that is not here
 /// fails the test; `the_list_of_kinds_holds_every_kind_of_the_crate` holds the list to
 /// `PlanKind::ALL`.
-const KINDS: [PlanKind; 76] = [
+const KINDS: [PlanKind; 78] = [
     PlanKind::RoleUndeclared,
     PlanKind::RoleTypeMismatch,
     PlanKind::RoleDuplicate,
@@ -99,6 +99,9 @@ const KINDS: [PlanKind; 76] = [
     PlanKind::AskWhileWatching,
     PlanKind::OperatorWhileWatching,
     PlanKind::UnconvertedLine,
+    // ADR 0058 (package SUITE-N1): a run suite's plan only; no generated file makes them.
+    PlanKind::SuiteScopeTest,
+    PlanKind::SuiteEntryEmpty,
 ];
 
 /// The kinds after which a line keeps its part: judgments of bound values (limits, a declared

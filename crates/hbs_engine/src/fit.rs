@@ -794,6 +794,12 @@ enum Part<'p> {
 fn applied(runnable: &RunnablePlan) -> Vec<Part<'_>> {
     let plan = runnable.plan();
     let mut out = Vec::new();
+    // A run suite's scope runs around every file scope when a test of the run runs (ADR 0058):
+    // its `setup` first, its `teardown` last.
+    let suite = plan.suite_runs(runnable.selected());
+    if let Some(suite) = suite {
+        out.push(Part::Nodes(&suite.setup));
+    }
     for scope in plan.scopes() {
         let mut chosen = scope
             .tests
@@ -809,6 +815,9 @@ fn applied(runnable: &RunnablePlan) -> Vec<Part<'_>> {
             out.extend(chosen.map(Part::Test));
             out.push(Part::Nodes(&scope.teardown));
         }
+    }
+    if let Some(suite) = suite {
+        out.push(Part::Nodes(&suite.teardown));
     }
     out
 }
@@ -868,6 +877,16 @@ fn open_roles(
         });
         run.extend(used.iter().filter_map(Use::role).cloned());
     };
+    // A run suite's scope (ADR 0058): its lines run when a test of the run runs.
+    if let Some(suite) = plan.suite() {
+        let mut scope_uses = Vec::new();
+        node_uses(&suite.setup, &mut scope_uses);
+        node_uses(&suite.teardown, &mut scope_uses);
+        if plan.suite_runs(selected).is_some() {
+            runs(&scope_uses, &mut run);
+        }
+        every.extend(scope_uses.iter().filter_map(Use::role).cloned());
+    }
     for scope in plan.scopes() {
         let chosen: Vec<usize> = scope
             .tests

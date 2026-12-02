@@ -46,6 +46,7 @@ pub(super) fn run_request_with(
         images: vec![],
         real_time: None,
         requested_by: None,
+        suite: None,
     }
 }
 

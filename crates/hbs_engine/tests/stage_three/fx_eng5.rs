@@ -341,7 +341,7 @@ fn the_lines_an_end_cut_in_the_body_are_not_evaluated_for_it() {
             let lines = &driven.lines;
             let what = format!("{end:?} rehearsal={rehearsal}");
             assert_eq!(ends(lines), [(end, Some(WAIT))], "{what}: {lines:#?}");
-            let cut = not_evaluated(lines, end.cut_line());
+            let cut = not_evaluated(lines, end.cut_line().expect("an end of the run cuts lines"));
             assert_eq!(
                 cut,
                 [(CHECK, Mode::Expect), (WATCH, Mode::WatchAlways)],
@@ -350,7 +350,7 @@ fn the_lines_an_end_cut_in_the_body_are_not_evaluated_for_it() {
             let said = first(lines, |line| matches!(line, EventBody::RunEnd(_)));
             let cut_at = first(
                 lines,
-                |line| matches!(line, EventBody::Verdict(v) if v.verdict == Verdict::NotEvaluated(end.cut_line())),
+                |line| matches!(line, EventBody::Verdict(v) if v.verdict == Verdict::NotEvaluated(end.cut_line().expect("an end of the run cuts lines"))),
             );
             assert!(said < cut_at && cut_at < first(lines, test_left), "{what}");
             let result = folded(lines, rehearsal);
@@ -365,7 +365,10 @@ fn the_lines_an_end_cut_in_the_body_are_not_evaluated_for_it() {
             assert_eq!(
                 test.lines
                     .iter()
-                    .filter(|line| line.verdict == Verdict::NotEvaluated(end.cut_line()))
+                    .filter(|line| line.verdict
+                        == Verdict::NotEvaluated(
+                            end.cut_line().expect("an end of the run cuts lines")
+                        ))
                     .map(|line| line.step.line)
                     .collect::<Vec<_>>(),
                 [CHECK, WATCH],
@@ -451,7 +454,7 @@ fn the_lines_of_a_test_cut_while_its_watches_arm_are_not_evaluated_for_the_end()
         });
         assert_eq!(place, Some((end, Some(4))), "{lines:#?}");
         assert_eq!(
-            not_evaluated(lines, end.cut_line()),
+            not_evaluated(lines, end.cut_line().expect("an end of the run cuts lines")),
             [(5, Mode::WatchNever), (7, Mode::Expect)],
             "{end:?}: {lines:#?}"
         );

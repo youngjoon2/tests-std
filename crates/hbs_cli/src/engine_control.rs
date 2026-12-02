@@ -357,6 +357,12 @@ fn request(start: c::Start) -> Result<RunRequest, LocalizedText> {
             profile_chain: chain,
             input_digest: digest,
         }),
+        // A run suite's start (ADR 0058): the run reads the suite file at this path and checks
+        // its digest, its entries, its selection and its profiles before any folder.
+        suite: start.suite.map(file).transpose()?.map(|suite| InputRef {
+            path: suite.path,
+            expected: Some(suite.digest),
+        }),
     })
 }
 
@@ -378,6 +384,10 @@ fn refusal(error: &CliError) -> c::RefusalData {
         },
         CliError::Control { detail } => c::RefusalData::Usage {
             detail: detail.clone(),
+        },
+        // ADR 0058: the spelling of why a suite's start is not the suite's run.
+        CliError::Suite { detail, .. } => c::RefusalData::Usage {
+            detail: (*detail).to_owned(),
         },
         CliError::Input(hbs_files::InputError::Read { path, detail }) => c::RefusalData::Load {
             path: Some(path.to_string_lossy().into_owned()),
@@ -429,6 +439,14 @@ pub fn error_message_in(lang: hbs_schema::language::Language, error: &CliError) 
             "hbs: Engine control: Unavailable ({detail})",
             "hbs: 엔진 제어: 쓸 수 없음({detail})"
         ),
+        CliError::Suite { words, .. } => {
+            let words = words.text(lang);
+            hbs_schema::human_format!(
+                lang,
+                "hbs: Run suite: Unavailable ({words})",
+                "hbs: 실행 묶음: 쓸 수 없음({words})"
+            )
+        }
         CliError::RealTime { detail } => {
             let detail = detail.text(lang);
             hbs_schema::human_format!(
@@ -1815,6 +1833,7 @@ mod refusal_words_tests {
             images: vec![],
             real_time: None,
             requested_by: None,
+            suite: None,
         }
     }
 

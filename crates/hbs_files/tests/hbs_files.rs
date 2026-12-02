@@ -74,6 +74,7 @@ mod shared_decode;
 mod skeleton;
 #[cfg(feature = "fixtures")]
 mod std_pack_files;
+mod suites;
 mod support;
 mod surface;
 mod trees;

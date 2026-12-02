@@ -68,6 +68,9 @@ pub(crate) struct Request<'a> {
     /// and makes it absolute. `None` for `hbs check` and `hbs plan`, which write no folder and
     /// start no simulator.
     pub(crate) out: Option<&'a Path>,
+    /// The run suite file of a suite run (ADR 0058): then the test files are its entries' files
+    /// in entry order, the selection is empty, and the plan is the suite's. `None`: no suite.
+    pub(crate) suite: Option<&'a InputRef>,
 }
 
 /// A load that finished: the plan, whether a diagnostic it wrote counts against a check, the
@@ -128,6 +131,17 @@ pub(crate) struct Inputs {
     /// first input file with that digest (the order of `plan_shown`), for the place of a
     /// refusing diagnostic or of a refusal of preflight.
     pub(crate) plan_files: Vec<(PathBuf, TextDocument)>,
+    /// The run suite of a suite run (ADR 0058): its file, its decoded value, and its scope file
+    /// with the files its imports reach, in closure order.
+    pub(crate) suite: Option<SuiteRead>,
+}
+
+/// The run suite a suite run read (ADR 0058).
+#[derive(Debug)]
+pub(crate) struct SuiteRead {
+    pub(crate) file: InputFile,
+    pub(crate) value: hbs_bench::suite::Suite,
+    pub(crate) scope: Option<(InputFile, Vec<InputFile>)>,
 }
 
 /// The type files of one pack folder the registry was built from (`hbs_cli.md` 20.4 A11):
@@ -179,6 +193,8 @@ struct Read {
     /// The test files with their digests and the script's diagnostics. Once the plan is built,
     /// the plan's diagnostics of the plan's files stand in their place.
     tests: Vec<(Digest, Shown)>,
+    /// The run suite file's diagnostics (ADR 0058): the decoder's, then the plan's on it.
+    suite: Vec<Shown>,
     project: Vec<Shown>,
     dut: Vec<Shown>,
     listed: Vec<Shown>,
@@ -457,6 +473,9 @@ impl Loader<'_, '_> {
             .map(|(digest, shown)| (digest.clone(), shown.path.clone()))
             .collect();
         let mut lines = Lines::new(&files);
+        for shown in &self.read.suite {
+            lines.file(shown, true);
+        }
         for (_, shown) in &self.read.tests {
             lines.file(shown, true);
         }
@@ -512,6 +531,120 @@ impl Loader<'_, '_> {
             document,
             script,
         })
+    }
+
+    /// A run suite's file (ADR 0058, `hbs_cli.md` 「엔진 제어의 묶음 시작」): read under its
+    /// limits with its digest, decoded with its own name, and held against the request: no
+    /// selection beside the suite's (`suite_selection`), the test files its entries name, in
+    /// entry order (`suite_entries`), a profile it declares when it declares any (`suite_duts`).
+    /// A suite that does not decode is `suite_invalid`, its diagnostics written. Paths are
+    /// compared made absolute (`std::path::absolute`: `.` and `..` taken away as written).
+    fn suite(
+        &mut self,
+        suite: &InputRef,
+        request: &Request<'_>,
+        tests: &[&InputRef],
+    ) -> Result<(hbs_bench::suite::Suite, InputFile, Option<PathBuf>), CliError> {
+        use hbs_bench::suite::{SUITE_SUFFIX, decode_suite};
+        use hbs_wire::control::{SUITE_DUTS, SUITE_ENTRIES, SUITE_INVALID, SUITE_SELECTION};
+        let refused = |detail: &'static str, words: LocalizedText| {
+            let message = crate::console_format!(
+                "hbs: Run suite: Unavailable ({})",
+                "hbs: 실행 묶음: 쓸 수 없음({})",
+                words.text(crate::presentation::language())
+            );
+            Stop::new(message, CliError::Suite { detail, words })
+        };
+        if !request.selection.tests.is_empty() || !request.selection.tags.is_empty() {
+            return Err(self.stop(refused(
+                SUITE_SELECTION,
+                hbs_schema::human_text!(
+                    "a suite's entries select its tests: the start gives no selection",
+                    "묶음의 항목이 테스트를 고른다. 시작은 선택을 주지 않는다"
+                ),
+            )));
+        }
+        let file = read_input_limited(
+            &suite.path,
+            suite.expected.as_ref(),
+            InputClass::Suite.limits(),
+        )
+        .map_err(|error| self.stop(Stop::input(error)))?;
+        let (tree, document) = toml(&file).map_err(|stop| self.stop(stop))?;
+        let name = suite
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix(SUITE_SUFFIX))
+            .filter(|name| !name.is_empty());
+        let Some(name) = name else {
+            return Err(self.stop(refused(
+                SUITE_INVALID,
+                hbs_schema::human_text!(
+                    "the name of a suite file ends with .suite.toml",
+                    "묶음 파일의 이름은 .suite.toml로 끝난다"
+                ),
+            )));
+        };
+        let decoded = decode_suite(&tree, Some(name));
+        let errors = count_errors(&decoded.diagnostics);
+        self.read.suite.push(Shown {
+            path: suite.path.clone(),
+            document,
+            diagnostics: decoded.diagnostics,
+        });
+        let Some(value) = decoded.value else {
+            let path = suite.path.display().to_string();
+            return Err(self.stop(refused(
+                SUITE_INVALID,
+                hbs_schema::human_text!(
+                    "{path}: {errors} decode errors",
+                    "{path}: 복호 오류 {errors}개"
+                ),
+            )));
+        };
+        let place = |relative: &str| {
+            resolve_sibling(&suite.path, relative)
+                .ok()
+                .and_then(|path| std::path::absolute(path).ok())
+        };
+        let given = |path: &Path| std::path::absolute(path).ok();
+        let entries_fit = value.entries.len() == tests.len()
+            && value.entries.iter().zip(tests).all(|(entry, test)| {
+                place(&entry.file.value).is_some_and(|at| Some(at) == given(&test.path))
+            });
+        if !entries_fit {
+            return Err(self.stop(refused(
+                SUITE_ENTRIES,
+                hbs_schema::human_text!(
+                    "the test files are not the suite's entries in entry order",
+                    "테스트 파일이 묶음의 항목을 항목 차례로 푼 것이 아니다"
+                ),
+            )));
+        }
+        if let Some(duts) = &value.duts {
+            let leaf = given(&request.dut.path);
+            let declared = duts
+                .iter()
+                .any(|dut| place(&dut.value).is_some_and(|at| Some(at) == leaf));
+            if !declared {
+                return Err(self.stop(refused(
+                    SUITE_DUTS,
+                    hbs_schema::human_text!(
+                        "the run's profile is none of the profiles the suite declares",
+                        "실행의 프로필이 묶음이 선언한 프로필이 아니다"
+                    ),
+                )));
+            }
+        }
+        let scope = match &value.scope {
+            Some(scope) => Some(
+                resolve_sibling(&suite.path, &scope.value)
+                    .map_err(|error| self.stop(Stop::input(error)))?,
+            ),
+            None => None,
+        };
+        Ok((value, file, scope))
     }
 
     /// A2: the project of the test files, the same for all of them, and its project file.
@@ -1006,14 +1139,38 @@ pub(crate) fn load_at(
         }
     };
 
+    // A run suite (ADR 0058): its file, then its scope file after the test files.
+    let suite = match request.suite {
+        Some(suite) => {
+            loader.unicode(&suite.path)?;
+            Some(loader.suite(suite, request, &given)?)
+        }
+        None => None,
+    };
+
     // A1: the test files.
     let mut tests = Vec::new();
     for (test, text) in given.iter().zip(texts) {
         tests.push(loader.test(test, text)?);
     }
+    let scope = match suite.as_ref().and_then(|(_, _, scope)| scope.as_ref()) {
+        Some(path) => {
+            let text = loader.unicode(path)?;
+            let scope = InputRef {
+                path: path.clone(),
+                expected: None,
+            };
+            Some(loader.test(&scope, text)?)
+        }
+        None => None,
+    };
 
     // A2: the project.
-    let paths: Vec<_> = tests.iter().map(|test| test.path.as_path()).collect();
+    let paths: Vec<_> = tests
+        .iter()
+        .chain(&scope)
+        .map(|test| test.path.as_path())
+        .collect();
     let project = loader.project(&paths)?;
 
     // A3: the registry, from the product place and the project place.
@@ -1047,6 +1204,7 @@ pub(crate) fn load_at(
     let procedures = read_procedures(&chain).map_err(|stop| loader.stop(stop))?;
     // A7: the closure of each test file's imports.
     let closed: Vec<Closed> = tests.iter().map(close).collect();
+    let scope_closed: Option<Closed> = scope.as_ref().map(close);
 
     // A8: the listed profiles, beside the run's profile, each name once, each with its
     // procedure files (judgment D-19). A name with no file beside the run's profile is
@@ -1140,8 +1298,14 @@ pub(crate) fn load_at(
             ids: &group.ids,
         })
         .collect();
-    let mut assemblies: Vec<Assembly<'_>> = Vec::with_capacity(tests.len());
-    for (test, closed) in tests.iter().zip(&closed) {
+    // A suite's scope file is assembled as a test file is, after the test files (ADR 0058).
+    let mut assemblies: Vec<Assembly<'_>> = Vec::with_capacity(tests.len() + 1);
+    let assembled: Vec<(&Test, &Closed)> = tests
+        .iter()
+        .zip(&closed)
+        .chain(scope.iter().zip(&scope_closed))
+        .collect();
+    for (test, closed) in assembled.iter().copied() {
         let mut closure = vec![SourceFile {
             document: &test.document,
             script: &test.script,
@@ -1190,18 +1354,25 @@ pub(crate) fn load_at(
         })?;
         assemblies.push(assembled);
     }
-    let mut plan = hbs_plan::build_assembled(&assemblies, request.selection);
+    let mut plan = match &suite {
+        Some((value, _, _)) => hbs_plan::build_suite_assembled(
+            value,
+            assemblies.get(tests.len()),
+            assemblies.get(..tests.len()).unwrap_or(&[]),
+        ),
+        None => hbs_plan::build_assembled(&assemblies, request.selection),
+    };
     // GEN-R-19: a test whose run writes more lines than a record holds is told so now.
     hbs_plan::warn_record_lines(&mut plan, hbs_record::MAX_RECORD_LINES);
 
     // Where each file of an input comes from: its path, its text and its digest.
     let placed = |index: usize, origin: FileOrigin| -> (&Path, &TextDocument, &Digest) {
+        let (test, closed) = assembled[index];
         let file = match origin {
             FileOrigin::Closure(0) => {
-                let test = &tests[index];
                 return (&test.path, &test.document, &test.file.digest);
             }
-            FileOrigin::Closure(at) => &closed[index].files[at - 1],
+            FileOrigin::Closure(at) => &closed.files[at - 1],
             FileOrigin::Run { layer, file } => &procedures[layer].files[file],
             FileOrigin::Listed { entry, layer, file } => {
                 let name = assemblies[index].listed()[entry].name();
@@ -1240,6 +1411,15 @@ pub(crate) fn load_at(
         }
     }
     let mut lines = Lines::new(&data_files);
+    // The suite file's diagnostics first (ADR 0058): its decoder's, then the plan's on it.
+    if let (Some(suite_shown), Some(scope)) = (loader.read.suite.first_mut(), plan.suite()) {
+        suite_shown
+            .diagnostics
+            .extend(scope.diagnostics.iter().cloned());
+    }
+    for shown in &loader.read.suite {
+        lines.file(shown, true);
+    }
     let shown = plan_shown(&plan, &assemblies, placed);
     for shown in &shown {
         lines.file(shown, true);
@@ -1257,6 +1437,7 @@ pub(crate) fn load_at(
     }
     let findings = lines.findings;
     drop(assemblies);
+    drop(assembled);
 
     let plan_files = shown
         .into_iter()
@@ -1291,6 +1472,16 @@ pub(crate) fn load_at(
         project: project.map(|(folder, _)| folder),
         images,
         plan_files,
+        suite: suite.map(|(value, file, _)| SuiteRead {
+            file,
+            value,
+            scope: scope.zip(scope_closed).map(|(scope, closed)| {
+                (
+                    scope.file,
+                    closed.files.into_iter().map(|file| file.file).collect(),
+                )
+            }),
+        }),
     };
     Ok(Loaded {
         plan,

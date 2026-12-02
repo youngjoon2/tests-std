@@ -56,5 +56,5 @@ pub use stage_three::{
     PauseAction, PauseEvent, ReleaseScope, RevocationReason, RunEndEvent, RunFlag,
     StageThreeDetail, StopEvent, StopKind, UnknownMember, VerificationLevel,
 };
-pub use streaming::RecordFold;
+pub use streaming::{RecordFold, TestFold};
 pub use value::{LineLimitNote, LineQuantity, LineValue, UnknownUnit};

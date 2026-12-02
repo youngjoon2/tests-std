@@ -10,6 +10,7 @@ mod person;
 mod recover;
 mod requested_by;
 mod start;
+mod suites;
 
 use crate::support::raw;
 use hbs_wire::control::*;
@@ -441,6 +442,7 @@ fn all_control_bodies_match_independent_hand_bytes() {
             images: vec![],
             real_time: None,
             requested_by: None,
+            suite: None,
         },
         r#"{"tests":[{"path":"tests/example.hbt","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],"profile_chain":[{"path":"dut/example.toml","sha256":"1111111111111111111111111111111111111111111111111111111111111111"}],"input_sha256":"2222222222222222222222222222222222222222222222222222222222222222","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"runs"}"#,
     );

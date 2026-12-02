@@ -594,6 +594,11 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
     if let Some(model) = dut_model(header) {
         property("dut_model", &model)?;
     }
+    // A suite run's record (record version 5, ADR 0058): the suite's name and its file's digest.
+    if let Some(suite) = &header.suite {
+        property("suite", suite.name.as_str())?;
+        property("suite_digest", suite.input.as_str())?;
+    }
     for (key, level) in verification(header) {
         property(&format!("verification.{key}"), level)?;
     }

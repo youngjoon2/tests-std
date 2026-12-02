@@ -205,6 +205,16 @@ impl Shape for c::Start {
         if let Some(by) = &self.requested_by {
             crate::line_write::started_by(out, "requested_by", by)?;
         }
+        // A run suite's start (ADR 0058): its file, after every other member. It is one run with
+        // one record, so its run input digest is the whole run's.
+        if let Some(suite) = &self.suite {
+            if !self.test_inputs.is_empty() {
+                return Err(bad(
+                    "test_inputs: a suite's start has the whole run's digest",
+                ));
+            }
+            out.object("suite", |out| suite.write(out))?;
+        }
         Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -277,8 +287,20 @@ impl Shape for c::Start {
             Some(node) => Some(crate::line_read::started_by(fields, node, "requested_by")?),
             None => None,
         };
+        let suite = match fields.opt("suite") {
+            Some(_) => Some(fields.object("suite", c::InputFile::read)?),
+            None => None,
+        };
+        // A run suite's start is one run with one record (ADR 0058): its digest is the whole
+        // run's, never one per test file.
+        if suite.is_some() && !test_inputs.is_empty() {
+            return Err(WireError::WrongType {
+                field: "test_inputs",
+            });
+        }
         Ok(Self {
             requested_by,
+            suite,
             bench_session,
             tests,
             profile_chain,

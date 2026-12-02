@@ -258,6 +258,12 @@ pub(super) fn body(
             }
             timestamp(out, value.at, value.clock);
         }
+        // Record version 5 (ADR 0058): a run suite's stop, after the test it names.
+        EventBody::SuiteStop(value) => {
+            step(out, &value.step)?;
+            out.string("verdict", value.verdict.as_str());
+            timestamp(out, value.at, value.clock);
+        }
         EventBody::NotRun(value) => {
             step(out, &value.step)?;
             if value.title.is_empty() {

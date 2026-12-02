@@ -99,7 +99,7 @@ flowchart TD
 - 악수는 `engine.initialize`이고 제어 판 `CONTROL_PROTOCOL`(1)을 맞춘다. 벤치 제어를 밝힌 악수만 벤치 세션을 연다. 메서드 표는 `hbs_wire::control::Method`(32개)다: 실행(`run.start`, `run.stop`, `run.progress`, `run.credit`, `run.finished`), 벤치(`bench.discover`, `bench.preflight`, `bench.connect`, `bench.arm`, `bench.safe`, `bench.close` 등), 디버그(`run.debug_start`, `run.debug_control`, `run.debug_changed`), 모니터(`bench.monitor`, `run.monitor`), 사람의 줄(`run.person_asked`, `run.person_answer`, `run.person_ended`), 팩 관리(`pack.manage`).
 - 흐름 제어: 진행은 실행마다 첫 프레임 하나와, 돌려받은 credit(`run.credit`) 하나마다 최신 프레임 하나다. credit이 없으면 최신 위치로 합친다. `run.finished`는 credit 밖에서 실행마다 하나다. 결과는 진행이 아니라 기록에서 읽는다.
 - 한도: 한 줄 `hbs_rpc::MAX_LINE_BYTES`(256 KiB). 엔진의 송신 큐는 16칸이고 쓸 수 없으면 제어를 잃은 것으로 친다. 심장박동은 앱이 500 ms(`HEARTBEAT_INTERVAL_MS`)마다 보내고, 엔진의 한도는 3,000 ms(`hbs_cli` `src/engine_control.rs`의 `HEARTBEAT_LIMIT`)다. 엔진은 실행이나 벤치 연결이 있을 때만 그 한도를 본다.
-- 테스트 바이트는 싣지 않는다. `run.start`는 저장된 파일의 경로와 파일마다의 `sha256`, 실행 입력 다이제스트 `input_sha256`, 실행 폴더의 부모 `output_parent`를 싣고, 엔진이 파일을 읽어 대조한다(I9).
+- 테스트 바이트는 싣지 않는다. `run.start`는 저장된 파일의 경로와 파일마다의 `sha256`, 실행 입력 다이제스트 `input_sha256`, 실행 폴더의 부모 `output_parent`를 싣고, 엔진이 파일을 읽어 대조한다(I9). 실행 묶음(ADR 0058)의 시작은 묶음 파일 `suite`(경로와 `sha256`)를 더 싣는다: 엔진이 묶음 파일을 읽어 다이제스트, 항목, 선택, 프로필을 대어 보고 실행 폴더 전에 거부하거나, 범위 파일과 항목의 파일로 실행 하나, 기록 하나를 짓는다.
 
 ### 2.2 장비 프로토콜 (엔진 ↔ 어댑터와 시뮬레이터)
 

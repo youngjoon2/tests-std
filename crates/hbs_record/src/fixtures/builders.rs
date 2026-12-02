@@ -79,6 +79,7 @@ pub fn header(
         units: Vec::new(),
         selection: RunSelection::default(),
         images: Vec::new(),
+        suite: None,
     }
 }
 
@@ -377,6 +378,7 @@ pub fn test_result(
         stopped: None,
         cut_by: None,
         operator_cut: None,
+        suite_setup_failed: false,
     }
 }
 
@@ -415,5 +417,8 @@ pub fn run_result(
         not_run: Vec::new(),
         ends: Vec::new(),
         node_errors: Vec::new(),
+        suite_setup_failed: false,
+        suite_stop: None,
+        suite_scope: None,
     }
 }

@@ -72,7 +72,24 @@ pub struct Start {
     /// check it. A value this version does not read is kept as the member's JSON text
     /// (`Known::Unrecognized`), and one this version reads is never written as that text.
     pub requested_by: Option<Known<StartedBy>>,
+    /// The run suite file of a suite run (ADR 0058, member `suite` after `requested_by`, the
+    /// last of the start): its path and digest. Then `tests` are the suite's entry files in
+    /// entry order, the selection is empty and the run input digest is `input_sha256` (never
+    /// `test_inputs`). Absent, the start's bytes are those of before.
+    pub suite: Option<InputFile>,
 }
+
+/// The `detail` of the refusal `usage` of a run suite's start (P2-C, ADR 0058): its selection
+/// is not empty (the suite's entries select).
+pub const SUITE_SELECTION: &str = "suite_selection";
+/// The `detail` of the refusal `usage` of a run suite's start whose `tests` are not the suite's
+/// entry files in entry order.
+pub const SUITE_ENTRIES: &str = "suite_entries";
+/// The `detail` of the refusal `usage` of a run suite's start whose profile chain's leaf is
+/// none of the DUT profiles the suite declares.
+pub const SUITE_DUTS: &str = "suite_duts";
+/// The `detail` of the refusal `usage` of a run suite's start whose suite file does not decode.
+pub const SUITE_INVALID: &str = "suite_invalid";
 
 /// One image override of a start (FX-START): a name the run's DUT profile declares and the file
 /// to run with in its place.

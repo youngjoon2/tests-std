@@ -151,19 +151,3 @@ fn the_profile_decoder_needs_the_chain_for_a_file_with_extends() {
     // A profile without `extends` keeps every member of contract 23 "nothing declared".
     assert_eq!(dut_board_a().extends, None);
 }
-
-/// Contract change P2-C (`hbs_bench.md` 34.1): the decoder of a suite file is a skeleton. It
-/// answers the one finding `not-in-this-stage` (error, structure, `0..0`) and no value. Catches
-/// a skeleton that gives a value, that gives no finding (a value-less answer must say why), or
-/// that uses another kind; package SUITE-N1 replaces this test with the tables of behaviour.
-/// (The local layer's decoder and layering are real since package LB-N: `tests/local_layers`.)
-#[test]
-fn the_suite_decoder_is_a_skeleton() {
-    let text = "schema = 1\nname = \"x\"\n";
-    let tree = small_tree(text);
-    let skeleton = [error("not-in-this-stage", Layer::Structure, range(0, 0))];
-
-    let suite = hbs_bench::suite::decode_suite(&tree, Some("x"));
-    assert_eq!(suite.value, None);
-    assert_findings(&suite.diagnostics, &skeleton);
-}

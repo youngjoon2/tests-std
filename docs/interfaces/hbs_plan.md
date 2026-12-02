@@ -538,6 +538,8 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 | `ask-while-watching` | error | 꾸러미 FX-ASK1: `watch`가 무장된 동안의 `ask`. `watch` 줄이 있는 테스트의 본문(step, 반복 안 포함)의 줄, 또는 그 본문에서 부른 그룹이 줄 차례로 처음 가진 사람의 줄이 `ask`인 `call` 줄이다(설계 6.6절: 감시는 setup 뒤부터 teardown 전까지 돈다). 그 줄에는 노드가 없고 그 그룹은 펼치지 않는다. 준비와 정리, `watch`가 없는 테스트, 파일 `setup`·`teardown`의 사람의 줄은 받는다. 그룹이 부르는 그룹은 펼칠 때 그 `call` 줄에서 본다 | 그 줄의 노드 범위 |
 | `operator-while-watching` | error | 같은 규칙의 `operator` | 그 줄의 노드 범위 |
 | `unconverted-line` | unresolved | 꾸러미 CSVD(ADR 0056): CSV 초안의 `unconverted` 줄. 테스트 파일의 모든 그런 줄이다: 실행이 건너뛰거나(`duts`, `needs`) 고르지 않은 테스트, 파일 `setup`·`teardown`의 줄도 든다(`build`가 파일의 나무 전체를 본다). 그 줄에는 노드가 없다. 글은 그 줄의 이유 낱말을 든다(`scenario_csv::unconverted_label`) | 그 줄의 노드 범위 |
+| `suite-scope-test` | error | 꾸러미 SUITE-N1(ADR 0058): 실행 묶음의 범위 파일에 있는 `test` 줄. 이 종류만 층이 `structure`다(`PlanKind::layer`). 계획의 테스트가 되지 않는다 | 그 줄의 머리 키워드 `test` |
+| `suite-entry-empty` | warning | 꾸러미 SUITE-N1(ADR 0058): 실행 묶음의 항목이 그 파일의 어느 테스트도 고르지 않는다. 그 파일의 준비와 정리는 돌지 않는다. 묶음 파일의 진단이라 `SuiteScope::diagnostics`에 든다 | 묶음 파일의 그 항목의 `file` 값 |
 
 **두 크레이트의 같은 철자.** 장소 규칙 가운데 글만 보면 되는 것은 `hbs_script`의 것이다(OD-18 (a), 층 `structure`): `always-needs-window`, `never-needs-window`, `hold-needs-window`, `hold-not-allowed`, `empty-window`, `step-in-step`(글로 겹친 `step`), `window-not-attached`. 이 크레이트의 같은 철자는 층으로 가린다.
 
@@ -1746,6 +1748,14 @@ pub fn draft_label(count: usize, language: Language) -> String;
 - **입력과 다이제스트.** 계획이 읽은 입력은 `hbs_files.md` 41.2·41.3절의 차례다. 계획은 다이제스트를 계산하지 않는다(지금처럼 IO 계층이 준다).
 - **진단 종류.** `PlanKind`에 `SuiteScopeTest`(`suite-scope-test`)와 `SuiteEntryEmpty`(`suite-entry-empty`)를 더한다. `PlanKind::ALL`의 선언 하나에 든다(꾸러미 BB3-FIX-PROP의 속성 시험이 그것으로 모든 종류를 안다).
 - **손 기준.** `fixtures/s11/suites/refused/scope_test.suite.toml`과 `scope_test.hbt`, `scope_test.diag`(`suite-scope-test`의 위치와 범위). 받는 묶음은 `fixtures/s11/suites/project/suites/`이고 그 기대 기록이 `nightly.run.jsonl`이다.
+- **구현(SUITE-N1).**
+  - 표면: `build_suite(suite: &hbs_bench::suite::Suite, scope: Option<(&PlanInput, ProcedureLayers)>, entries: &[PlanInput], layers: &[ProcedureLayers]) -> Plan`과 같은 일을 `Assembly`로 하는 `build_suite_assembled(suite, scope: Option<&Assembly>, entries: &[Assembly])`. `Plan::suite() -> Option<&SuiteScope>`(묶음의 계획이 아니면 `None`), `Plan::suite_runs(selected) -> Option<&SuiteScope>`(선택 테스트 가운데 건너뛰지 않는 것이 있을 때만 묶음 범위가 돈다), `PlanKind::layer()`(`suite-scope-test`만 structure, 나머지는 binding).
+  - `SuiteScope { name, stop_on, file: Option<u32>, setup, teardown, setup_step, teardown_step, selections, diagnostics }`: `file`은 범위 파일의 `Plan::files` 번호(범위가 없으면 `None`이고 준비·정리가 빈다), `setup_step`·`teardown_step`은 그 부분의 키워드 줄(`setup`, `teardown`)의 단계(경로 `suite`, `setup`·`teardown`)다. 엔진은 묶음 범위의 `enter`·`leave`와 그 범위의 해제 줄에 이 단계를 싣는다(`hbs_engine.md`의 「실행 묶음」의 단계: 첫 노드의 줄이 아니라 키워드 줄이다), `selections`는 항목마다의 선택(`Plan::scopes`의 차례), `diagnostics`는 묶음 파일 자체의 진단(`suite-entry-empty`, 범위는 묶음 파일의 것이라 `Plan::files`의 파일이 아니다). `into_runnable`은 이 진단도 본다(지금은 경고뿐이다).
+  - 파일 차례: `Plan::files`는 항목의 파일과 그 닫힘이 먼저, 그다음 범위 파일의 것(항목에 없는 것)이다. 그래서 0번은 언제나 첫 테스트 파일이다. 결합은 범위 파일이 먼저다: 그 역할이 먼저 서고, 같은 역할을 다르게 묶은 항목 파일이 `role-conflict`다. 범위 파일은 선택 없이(모든 줄 적용) 묶고, 그 파일 범위의 경로 첫 마디를 `suite`로 짓는다(`Binder::file_root`). 범위 파일의 `test`는 계획의 테스트가 아니다: 결합은 하되(그 줄의 진단은 그대로) 버리고, 그 줄마다 머리 키워드에 `suite-scope-test`다.
+  - 선택: `selected_tests`는 지금의 `Selection`과 그 테스트 파일 항목의 선택을 함께 본다(묶음 실행의 `Selection` 전체는 비어 있다). `ambiguous_names`는 항목마다 그 파일의 테스트 안에서 이름을 본다.
+  - 적용되는 줄: 사전 점검(`Lines::applied`, `Lines::of`, `selection_uses_streams`)과 엔진의 맞춤(`hbs_engine` `fit`)은 묶음 범위가 돌 때 그 준비를 맨 앞, 정리를 맨 뒤에 넣는다.
+  - 읽기: 묶음 범위는 선택 테스트 가운데 건너뛰지 않는 것이 하나라도 있을 때만 돈다(16.9절 S4의 파일 범위 규칙을 바깥 노드에 그대로). 빈 항목의 판단은 `selected_tests`와 같다: 건너뛰는 테스트도 고른 것이다.
+  - 시험: `tests/suites`의 `a_test_in_the_scope_file_is_the_hand_finding`(`scope_test.diag`), `the_scope_file_is_the_suites_outermost_scope`(경로 `suite`, 파일 차례, 묶음 밖의 같은 파일과 같은 테스트와 파일 범위), `each_entry_selects_its_own_files_tests`(항목의 `tags`와 `test`, `suite-entry-empty`), `the_scope_files_roles_are_the_profiles`(범위 파일의 줄은 늘 적용).
 
 ## P2-C · 따르는 차원과 계산 출처 (계약 변경 P2-C, ADR 0059)
 

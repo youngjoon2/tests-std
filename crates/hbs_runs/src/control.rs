@@ -115,6 +115,8 @@ fn message(
         // Only a start an AI operation makes says who started it (contract 59, 8): a person's
         // start has no member, its bytes those of before.
         requested_by: choices.started_by.map(Known::Known),
+        // The app starts no run suite yet (ADR 0058: its screens are package SUITE-G's).
+        suite: None,
     })
 }
 

@@ -99,10 +99,6 @@ pub enum BenchKind {
     LocalKeyNotAllowed,
     /// A device of a bench's local layer that the shared layer does not declare (P2-C).
     LocalDeviceUnknown,
-    /// The answer of a decoder of contract change P2-C before its package fills it (the suite
-    /// file, `hbs_bench.md` 34.1; package LB-N filled the local layer's). Its range is `0..0`.
-    /// Package SUITE-N1 removes it with the last skeleton.
-    NotInThisStage,
 }
 
 impl BenchKind {
@@ -149,7 +145,6 @@ impl BenchKind {
             BenchKind::WordUnknown => "word-unknown",
             BenchKind::LocalKeyNotAllowed => "local-key-not-allowed",
             BenchKind::LocalDeviceUnknown => "local-device-unknown",
-            BenchKind::NotInThisStage => "not-in-this-stage",
         }
     }
 
@@ -208,8 +203,7 @@ impl BenchKind {
             | BenchKind::KeyConflict
             | BenchKind::UnitInManifest
             | BenchKind::WordUnknown
-            | BenchKind::LocalKeyNotAllowed
-            | BenchKind::NotInThisStage => Layer::Structure,
+            | BenchKind::LocalKeyNotAllowed => Layer::Structure,
         }
     }
 
@@ -362,10 +356,6 @@ impl BenchKind {
             BenchKind::LocalDeviceUnknown => Phrase::new(
                 "The shared bench file declares no device of this name.",
                 "공용 벤치 파일에 그 이름의 장비가 없다",
-            ),
-            BenchKind::NotInThisStage => Phrase::new(
-                "Not in this stage: the contract is merged and its package has not filled it.",
-                "이 단계에 없음: 계약은 병합되었고 구현 꾸러미가 아직 채우지 않았다",
             ),
         }
     }

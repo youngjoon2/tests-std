@@ -86,26 +86,50 @@ pub struct RunInputs<'a> {
 /// the stage-1 text byte for byte.
 pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest {
     let mut text = String::new();
+    run_inputs_lines(&mut text, inputs);
+    digest(text.as_bytes())
+}
+
+/// The run input digest of a run suite's run (ADR 0058, `hbs_files.md` 41.3): the line `suite`
+/// (the suite file), the line `suite_scope` when the suite has a scope file, then the lines of
+/// [`run_inputs_digest`] for `inputs` (the entries' test files in entry order; the scope file's
+/// imports among the imports first). A run without a suite has no such line: its text is
+/// [`run_inputs_digest`]'s byte for byte.
+pub fn suite_run_inputs_digest(
+    suite: &Digest,
+    scope: Option<&Digest>,
+    inputs: &RunInputs<'_>,
+) -> Digest {
+    let mut text = String::new();
+    push_line(&mut text, "suite", suite);
+    if let Some(scope) = scope {
+        push_line(&mut text, "suite_scope", scope);
+    }
+    run_inputs_lines(&mut text, inputs);
+    digest(text.as_bytes())
+}
+
+/// The lines of [`run_inputs_digest`], appended to `text`.
+fn run_inputs_lines(text: &mut String, inputs: &RunInputs<'_>) {
     for test in inputs.tests {
-        push_line(&mut text, "test", test);
+        push_line(text, "test", test);
     }
     for dut in inputs.dut {
-        push_line(&mut text, "dut", dut);
+        push_line(text, "dut", dut);
     }
     if let Some(sim) = inputs.sim {
-        push_line(&mut text, "sim", sim);
+        push_line(text, "sim", sim);
     }
     for import in inputs.imports {
-        push_line(&mut text, "import", import);
+        push_line(text, "import", import);
     }
     for procedure in inputs.procedure.unwrap_or_default() {
-        push_line(&mut text, "procedure", procedure);
+        push_line(text, "procedure", procedure);
     }
     for listed in inputs.listed {
-        push_line(&mut text, "listed_dut", listed);
+        push_line(text, "listed_dut", listed);
     }
-    push_line(&mut text, "registry", inputs.registry);
-    digest(text.as_bytes())
+    push_line(text, "registry", inputs.registry);
 }
 
 /// The registry content digest (contract 26, `hbs_files.md` 29.2): SHA-256 of one line `pack

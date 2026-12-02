@@ -1,7 +1,7 @@
 //! Reads one record line (`hbs_record.md` 4, 18, `hbs_wire.md` 8). Members may come in any
 //! order; a member this version does not know is reported by its path, never consumed.
 
-use hbs_record::version5::ComputedInput;
+use hbs_record::version5::{ComputedInput, SuiteHeader};
 use hbs_record::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
     FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause, ImageRef,
@@ -16,7 +16,7 @@ use hbs_record::{
 };
 use hbs_schema::{
     AddressRange, ClockName, Decimal, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin,
-    Quantity, ScopeSeg, Severity, SkipReason, Source, StepRef, TimeSpan, TypeId, TypeName,
+    Quantity, ScopeSeg, Severity, SkipReason, Source, StepRef, StopOn, TimeSpan, TypeId, TypeName,
     UnitDecl, UnitTable, Value, Verdict, VerdictKind,
 };
 use hbs_text::{ByteRange, Position};
@@ -76,7 +76,7 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "let" => EventBody::Let(r.binding(f)?),
         "resource" => EventBody::Resource(resource(f)?),
         "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"
-        | "node_error" | "stop" | "not_run" | "run_end" | "ask" | "operator" => {
+        | "node_error" | "stop" | "not_run" | "run_end" | "ask" | "operator" | "suite_stop" => {
             stage_three::body(&r, &kind, f)?
         }
         _ => return Err(WireError::WrongType { field: "k" }),
@@ -375,6 +375,20 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         )?)),
         None => None,
     };
+    // The run suite of a suite run (record version 5, ADR 0058): its name, its file's digest and
+    // its stop words (`[]` when it has none). Which version holds it is the fold's.
+    let suite = stage_three::optional(fields, "suite", |fields| {
+        let stop_on = fields
+            .strings("stop_on")?
+            .iter()
+            .map(|word| StopOn::parse(word).ok_or(WireError::WrongType { field: "stop_on" }))
+            .collect::<Result<_, _>>()?;
+        Ok(SuiteHeader {
+            name: name(fields, "name")?,
+            input: digest(fields, "in")?,
+            stop_on,
+        })
+    })?;
     Ok(Header {
         arming: stage_three::optional(fields, "arming", stage_three::arming)?.map(Box::new),
         bench: stage_three::optional(fields, "bench", stage_three::bench)?.map(Box::new),
@@ -400,6 +414,7 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         units,
         selection,
         images,
+        suite,
     })
 }
 

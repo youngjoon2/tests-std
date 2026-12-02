@@ -236,6 +236,7 @@ fn aborted(script: &str, limits: &HostLimits) -> Aborted {
         images: Vec::new(),
         require: None,
         expected: None,
+        suite: None,
     };
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let result = run(

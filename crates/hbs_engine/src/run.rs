@@ -24,7 +24,7 @@ use hbs_record::{
     StreamItemLine, StreamRef, SubscribeEvent,
 };
 use hbs_schema::{
-    ClockName, Detail, EffectClass, LimitNote, Name, Nanos, StepRef, TimeSpan, Value,
+    ClockName, Detail, EffectClass, LimitNote, Name, Nanos, StepRef, TimeSpan, Value, Verdict,
 };
 
 use crate::call::{CallCause, CallSerial};
@@ -194,6 +194,13 @@ pub(crate) struct Run {
     pub(crate) streams: Vec<Subscription>,
     /// The identity of the run was verified (section 16.11 step 7).
     pub(crate) identified: bool,
+    /// A run suite's stop policy (ADR 0058): the fold of the test under way by the record's
+    /// rules, from the lines this run wrote (`None`: the plan has no stop word to read a
+    /// verdict for, or the policy can no longer stop the suite, or the fold met a fault and the
+    /// run ends for it, [`Run::suite_fault`]).
+    pub(crate) suite_fold: Option<hbs_record::TestFold>,
+    /// How many effects of the answer to the input being taken the fold took already.
+    pub(crate) suite_fed: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -554,6 +561,8 @@ impl Run {
             held: Vec::new(),
             streams: Vec::new(),
             identified: false,
+            suite_fold: None,
+            suite_fed: 0,
         }
     }
 
@@ -563,11 +572,77 @@ impl Run {
 
     /// One input: the effects that follow, or why the input is not taken. On an error the
     /// caller drops this run and keeps the one it cloned it from.
+    ///
+    /// A run suite's stop policy (ADR 0058) folds every line of the answer, in order, after
+    /// the lines the walk folded while it was made (`suite_verdict`).
     pub(crate) fn handle(
         &mut self,
         cx: &Context,
         input: Input,
     ) -> Result<Vec<Effect>, EngineError> {
+        self.suite_fed = 0;
+        let out = self.handle_input(cx, input)?;
+        self.suite_answered(&out);
+        Ok(out)
+    }
+
+    /// The rest of an answer for the suite's fold, once the answer is made. A fault while the
+    /// walk goes on and no end came is the run's error ([`Run::suite_fault`]): the policy could
+    /// still have to stop the suite. One after an end or after the walk changes nothing the
+    /// policy decides: the fold is dropped and the end goes on as it is.
+    fn suite_answered(&mut self, out: &[Effect]) {
+        if let Some(fault) = self.suite_feed(out)
+            && matches!(self.stage, Stage::Walking(_))
+            && self.control.unrun.is_none()
+        {
+            self.suite_fault(fault);
+        }
+    }
+
+    /// The lines of `out` the suite's fold did not take yet, taken in order ([`fold_answer`]).
+    /// A fault drops the fold and is given back: the policy no longer reads a verdict.
+    fn suite_feed(&mut self, out: &[Effect]) -> Option<String> {
+        let fold = self.suite_fold.as_mut()?;
+        let fault = fold_answer(fold, self.suite_fed, out).err();
+        self.suite_fed = out.len();
+        if fault.is_some() {
+            self.suite_fold = None;
+        }
+        fault
+    }
+
+    /// The verdict of the test whose `leave` is the last line of `out` (ADR 0058), folded by
+    /// the record's rules from every line of the test the run wrote. `None` when the fold cannot
+    /// give it (a line it refused, an answer that shrank, a test left without its verdict): the
+    /// run then ends for that error ([`Run::suite_fault`]) and no policy is applied.
+    pub(crate) fn suite_verdict(&mut self, out: &[Effect]) -> Option<Verdict> {
+        let fault = match self.suite_feed(out) {
+            Some(fault) => fault,
+            None => match self.suite_fold.as_ref().map(hbs_record::TestFold::left) {
+                Some(Some(verdict)) => return Some(verdict),
+                Some(None) => "the test that ended has no folded verdict".to_owned(),
+                None => "the suite's stop policy has no fold".to_owned(),
+            },
+        };
+        self.suite_fold = None;
+        self.suite_fault(fault);
+        None
+    }
+
+    /// The suite's fold met a fault while its stop policy may still stop the suite (F6 of the
+    /// SUITE-N1 review, judgment J143): the policy cannot read a verdict, so it decides nothing,
+    /// and the run is not left to go on without the policy it declared. It ends as for every
+    /// other error the engine meets while it walks (`hbs_engine.md` 「실행 묶음」): an emergency
+    /// without an end of its own (`suite_unfolded`), which the next turn of
+    /// [`Run::advance`] takes, so the run's end is `run_error` and its safety sequence runs as
+    /// now (`begin_scoped_safety`). An emergency already set stays.
+    pub(crate) fn suite_fault(&mut self, fault: String) {
+        if self.emergency.is_none() {
+            self.emergency = Some(crate::session::reason("suite_unfolded", fault));
+        }
+    }
+
+    fn handle_input(&mut self, cx: &Context, input: Input) -> Result<Vec<Effect>, EngineError> {
         if self.is_finished() {
             return Err(EngineError::AlreadyFinished);
         }
@@ -721,6 +796,15 @@ impl Run {
             debug.instant = now;
         }
         self.opened = opened;
+        // A run suite's stop policy reads the verdict of each test that ends (ADR 0058).
+        if cx
+            .script()?
+            .plan()
+            .suite()
+            .is_some_and(|suite| !suite.stop_on.is_empty())
+        {
+            self.suite_fold = Some(hbs_record::TestFold::new(cx.config.target.source()));
+        }
         if cx.config.requires_arming() {
             let session = self
                 .session
@@ -1996,4 +2080,129 @@ fn end_state(out: &mut Vec<Effect>, role: &Name, channel: &str, state: EndState)
             state,
         }),
     );
+}
+
+/// Takes into `fold` the record lines of `out` after its first `fed` effects, in order (a run
+/// suite's stop policy, ADR 0058): the lines of the answer being made that the fold did not take
+/// yet. `Err` says what went wrong, never read past: `out` is shorter than the effects the fold
+/// took from it already (an answer that shrank is not read as one without new lines), or the
+/// fold refused a line (the record would not fold there).
+pub(crate) fn fold_answer(
+    fold: &mut hbs_record::TestFold,
+    fed: usize,
+    out: &[Effect],
+) -> Result<(), String> {
+    let lines = out.get(fed..).ok_or_else(|| {
+        format!(
+            "the answer holds {} effects, fewer than the {fed} the suite's fold took from it",
+            out.len()
+        )
+    })?;
+    for effect in lines {
+        if let Effect::Record(body) = effect {
+            fold.take(body).map_err(|error| {
+                format!("a line of a test does not fold for the suite's stop policy: {error:?}")
+            })?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod suite_fold_tests {
+    //! The suite's fold of the answers (F6 of the SUITE-N1 review, judgment J143): an answer that
+    //! shrank and a line the fold refuses are faults, said and not read past, and a fault while
+    //! the walk goes on ends the run as an error with its safety sequence (an emergency without
+    //! an end of its own). Mutations caught: `out.get(fed..)` read as empty when it is shorter, a
+    //! refused line skipped, the fold kept after a fault, the fault not made the run's
+    //! emergency, an emergency named for an end (it would not be `run_error`), and a fault after
+    //! an end that came first made a second end.
+    use super::*;
+    use hbs_record::{Enter, Leave, TestFold};
+    use hbs_schema::{ClockName, ScopeSeg, StepRef};
+
+    fn step(test: u32) -> StepRef {
+        let input = format!("sha256:{}", "c".repeat(64));
+        StepRef {
+            input: hbs_schema::Digest::new(&input).unwrap_or_else(|| panic!("{input}")),
+            line: test + 2,
+            path: vec![ScopeSeg::File, ScopeSeg::Test(test)],
+        }
+    }
+
+    fn enter(test: u32) -> Effect {
+        Effect::Record(EventBody::Enter(Enter {
+            step: step(test),
+            scope: hbs_record::ScopeKind::Test,
+            title: Some(format!("Test {test}")),
+            iter: None,
+            at: Nanos(0),
+            clock: ClockName::Virtual,
+        }))
+    }
+
+    fn leave(test: u32) -> Effect {
+        Effect::Record(EventBody::Leave(Leave {
+            step: step(test),
+            scope: hbs_record::ScopeKind::Test,
+            flow: hbs_record::Flow::FileSetupFailed,
+            at: Nanos(0),
+            clock: ClockName::Virtual,
+            reason: None,
+        }))
+    }
+
+    fn fold() -> TestFold {
+        TestFold::new(hbs_schema::Source::Simulated)
+    }
+
+    #[test]
+    fn an_answer_that_shrank_or_a_refused_line_is_a_fault() {
+        let mut taken = fold();
+        assert_eq!(fold_answer(&mut taken, 0, &[enter(1), leave(1)]), Ok(()));
+        assert_eq!(taken.left(), Some(Verdict::Error));
+        let shrank = fold_answer(&mut fold(), 3, &[enter(1), leave(1)]);
+        assert!(shrank.is_err_and(|fault| fault.contains("fewer than the 3")));
+        // The test's `leave` names another test: the record would not fold there.
+        let refused = fold_answer(&mut fold(), 0, &[enter(1), leave(2), enter(3)]);
+        assert!(refused.is_err_and(|fault| fault.contains("does not fold")));
+        // Only the lines after the ones taken are taken: the same `enter` again would not fold.
+        let mut again = fold();
+        assert_eq!(fold_answer(&mut again, 0, &[enter(1)]), Ok(()));
+        assert_eq!(fold_answer(&mut again, 1, &[enter(1), leave(1)]), Ok(()));
+        assert_eq!(again.left(), Some(Verdict::Error));
+    }
+
+    #[test]
+    fn a_fault_while_the_walk_goes_on_ends_the_run_as_an_error() {
+        let walking = || {
+            let mut run = Run::new(0);
+            run.stage = Stage::Walking(Walk::new());
+            run.suite_fold = Some(fold());
+            run
+        };
+        let mut run = walking();
+        run.suite_answered(&[enter(1), leave(2)]);
+        assert!(run.suite_fold.is_none(), "the fold is dropped");
+        let emergency = run.emergency.as_ref().map(|detail| detail.kind.as_str());
+        assert_eq!(emergency, Some("suite_unfolded"));
+        assert_eq!(run.emergency_end, None, "the run's end is run_error");
+
+        // The walk's own read of a test that ended without its `leave` folded.
+        let mut run = walking();
+        assert_eq!(run.suite_verdict(&[enter(1)]), None);
+        assert!(run.suite_fold.is_none() && run.emergency.is_some());
+
+        // After an end that came first the policy decides nothing: no second end.
+        let mut run = walking();
+        run.control.end(hbs_record::NotRunReason::Stopped, Nanos(0));
+        run.suite_answered(&[enter(1), leave(2)]);
+        assert!(run.suite_fold.is_none() && run.emergency.is_none());
+
+        // An answer that shrank is a fault too.
+        let mut run = walking();
+        run.suite_fed = 2;
+        run.suite_answered(&[enter(1)]);
+        assert!(run.emergency.is_some());
+    }
 }

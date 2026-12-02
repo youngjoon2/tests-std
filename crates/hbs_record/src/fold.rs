@@ -6,7 +6,7 @@
 
 use hbs_schema::{
     Digest, InconclusiveReason, Name, NotEvaluatedReason, Origin, ScopeSeg, Source, StepRef,
-    Verdict,
+    StopOn, Verdict,
 };
 
 use crate::event::{
@@ -18,6 +18,7 @@ use crate::stage_three::{
     ControlLoss, NodeErrorEvent, NotRunEvent, NotRunReason, RunEndEvent, StopEvent, StopKind,
 };
 use crate::value::LineValue;
+use crate::version5::SuiteStopEvent;
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
 /// iteration inside it one more (a file's setup or teardown counts one, as a test does). A
@@ -122,6 +123,9 @@ pub struct TestResult {
     pub engine_released: bool,
     /// The test did not run because the file's setup failed.
     pub file_setup_failed: bool,
+    /// Record version 5 (ADR 0058): the test did not run because its run suite's setup failed
+    /// (오류(묶음 준비 실패)).
+    pub suite_setup_failed: bool,
     /// Record version 2: a person's stop cut the test's setup or body; the test is
     /// [`Verdict::Aborted`] and this is its reason, the kind of the last stop that came while
     /// the setup or the body was under way. `None` when no stop cut it (a first stop during the
@@ -221,6 +225,19 @@ pub struct RunResult {
     /// their scope and test an `Error` (sections 6.5 and 20.3); here they are kept for the
     /// result lines, which show where and why (FR-GAP-7).
     pub node_errors: Vec<NodeErrorEvent>,
+    /// Record version 5 (ADR 0058): the run suite's stop policy stopped the suite after the test
+    /// this line names (`suite_stop`); the selected tests after it are in
+    /// [`RunResult::not_run`] with the reason `suite_stopped`. `None`: no test stopped it.
+    pub suite_stop: Option<SuiteStopEvent>,
+    /// Record version 5 (ADR 0058): the run suite's setup failed (묶음 준비 실패); its selected
+    /// tests are 오류(묶음 준비 실패) ([`TestResult::suite_setup_failed`]).
+    pub suite_setup_failed: bool,
+    /// Record version 5 (ADR 0058): the fold of the run suite's scope, its `setup` and
+    /// `teardown` as a file scope's (`input` is the scope file's digest), when the record holds
+    /// it. Its `setup_failed` is [`RunResult::suite_setup_failed`]; its `cleanup_failed` and
+    /// `engine_released` say a failed cleanup of the suite and a holding of the suite's scope
+    /// the engine released (엔진이 해제).
+    pub suite_scope: Option<FileResult>,
 }
 
 /// The exit code of `hbs run` (design 7).
@@ -304,7 +321,7 @@ const NEVER_LEFT: u64 = u64::MAX;
 /// Where a line of a test stands, read from its step path (section 6.3, rule 1). The lines of
 /// a file's setup and teardown stand in [`Context::Setup`] and [`Context::Teardown`] of the
 /// file.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Context {
     Setup,
     Body,
@@ -314,7 +331,7 @@ enum Context {
 /// What may decide a verdict, gathered from the lines of a scope (section 6.3 rule 5). Each
 /// candidate keeps the number of the line that gave it, so that on equal weight the earlier
 /// line stays however the candidates reach the scope.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Weighing {
     /// The heaviest weighted candidate: its weight, its line, its verdict.
     heaviest: Option<(u8, u64, Verdict)>,
@@ -376,7 +393,7 @@ impl Weighing {
 /// rule 3). `stopped_on_watch` and the stage-1 flows other than `port_lost` give nothing.
 fn given_by(leave: &Leave) -> Option<Verdict> {
     match leave.flow {
-        Flow::PortLost | Flow::FileSetupFailed => Some(Verdict::Error),
+        Flow::PortLost | Flow::FileSetupFailed | Flow::SuiteSetupFailed => Some(Verdict::Error),
         Flow::Skipped => leave.reason.map(Verdict::Skipped),
         Flow::RanToEnd | Flow::StoppedOnFail | Flow::StoppedOnError | Flow::StoppedOnWatch => None,
     }
@@ -394,6 +411,7 @@ fn exchange_kind<'a>(
 }
 
 /// The fold so far.
+#[derive(Clone, Debug)]
 pub(crate) struct Folder {
     /// The header's target: every line must carry it.
     pub(crate) source: Source,
@@ -422,6 +440,17 @@ pub(crate) struct Folder {
     /// The `ask` line just taken (record version 4): its verdict line of mode `ask` is the next
     /// line, with the verdict of its answer.
     asked: Option<(StepRef, OperatorAnswer)>,
+    /// Record version 5 (ADR 0058): the stop words of the header's `suite`. `None`: the header
+    /// has no `suite`, and no line of a suite has a place.
+    suite: Option<Vec<StopOn>>,
+    /// The test the line just taken left, with its folded verdict: a `suite_stop` stands right
+    /// after it.
+    left_test: Option<(StepRef, Verdict)>,
+    suite_stop: Option<SuiteStopEvent>,
+    suite_setup_failed: bool,
+    suite_scope: Option<FileResult>,
+    /// The suite's teardown was entered: no test, file scope or `not_run` line comes after.
+    suite_closed: bool,
 }
 
 /// Whether a verdict carries a reason of the person lines (record version 4): `no_operator` or
@@ -476,7 +505,12 @@ fn computed_fits(
 }
 
 impl Folder {
-    pub(crate) fn new(source: Source, rehearsal: bool, version: u32) -> Folder {
+    pub(crate) fn new(
+        source: Source,
+        rehearsal: bool,
+        version: u32,
+        suite: Option<Vec<StopOn>>,
+    ) -> Folder {
         Folder {
             source,
             rehearsal,
@@ -497,7 +531,19 @@ impl Folder {
             ends: Vec::new(),
             node_errors: Vec::new(),
             asked: None,
+            suite,
+            left_test: None,
+            suite_stop: None,
+            suite_setup_failed: false,
+            suite_scope: None,
+            suite_closed: false,
         }
+    }
+
+    /// The verdict of the test the last line taken left (ADR 0058): `Some` right after a test's
+    /// `leave`, until the next line.
+    pub(crate) fn left_test(&self) -> Option<Verdict> {
+        self.left_test.as_ref().map(|(_, verdict)| *verdict)
     }
 
     /// The open test or file scope, for a line that must stand in one.
@@ -514,6 +560,8 @@ impl Folder {
     fn ended_by(&self, reason: NotRunReason) -> bool {
         match reason {
             NotRunReason::Stopped => !self.stops.is_empty(),
+            // Record version 5 (ADR 0058): after the `suite_stop` line.
+            NotRunReason::SuiteStopped => self.suite_stop.is_some(),
             NotRunReason::ControlLost => self.control_lost,
             NotRunReason::PortLost => self.faults.contains(&FaultKind::PortLost),
             _ => true,
@@ -533,6 +581,8 @@ impl Folder {
         // Record version 4: an `ask` line is followed by its verdict line of mode `ask`, of the
         // same step, and by nothing else.
         let asked = self.asked.take();
+        // Record version 5 (ADR 0058): a `suite_stop` stands right after its test's `leave`.
+        let left = self.left_test.take();
         if let Some((step, _)) = &asked
             && !matches!(body, EventBody::Verdict(verdict) if verdict.mode == Mode::Ask && &verdict.step == step && verdict.unrun.is_none())
         {
@@ -590,26 +640,17 @@ impl Folder {
                 if let Some(scope) = loss.engine_release {
                     let step = loss.step.as_ref().ok_or(Refusal::Misplaced)?;
                     match (scope, &mut self.open) {
+                        // A file's release, or a run suite's (record version 5: its scope is
+                        // released as a file's, at the suite setup's step), outside every scope.
                         (crate::ReleaseScope::File, None) => {
-                            let file = self
-                                .files
-                                .iter_mut()
-                                .rfind(|file| {
-                                    file.input == step.input
-                                        && file.teardown.is_none()
-                                        && file
-                                            .setup
-                                            .as_ref()
-                                            .is_some_and(|setup| &setup.step == step)
-                                })
-                                .ok_or(Refusal::Misplaced)?;
+                            let file = self.released_outside(step).ok_or(Refusal::Misplaced)?;
                             file.engine_released = true;
                             file.cleanup_failed = true;
                         }
                         (crate::ReleaseScope::Test, Some(open)) if matches!(&open.outer, Outer::Test(test) if &test.step == step) => {
                             open.released(false)
                         }
-                        (crate::ReleaseScope::File, Some(open)) if matches!(&open.outer, Outer::File(file) if file.kind == ScopeKind::FileTeardown && &file.step == step) => {
+                        (crate::ReleaseScope::File, Some(open)) if matches!(&open.outer, Outer::File(file) if matches!(file.kind, ScopeKind::FileTeardown | ScopeKind::SuiteTeardown) && &file.step == step) => {
                             open.released(false)
                         }
                         _ => return Err(Refusal::Misplaced),
@@ -663,8 +704,10 @@ impl Folder {
             EventBody::RunEnd(end) => self.run_end(n, end)?,
             EventBody::NotRun(test) => {
                 // Outside every test and file scope, naming a test, after the line of its end
-                // when that end has one in every record (FX-ENG4).
+                // when that end has one in every record (FX-ENG4); never after a suite's
+                // teardown began (record version 5, rule 3).
                 if self.version < 2
+                    || self.suite_closed
                     || self.open.is_some()
                     || !self.ended_by(test.reason)
                     || !matches!(
@@ -708,7 +751,13 @@ impl Folder {
             // item 3 (a)). It belongs to the file scope its step names.
             EventBody::Action(action) if action.engine_release && self.open.is_none() => {
                 let done = action.outcome == ActionOutcome::Issued(LineOutcome::Done);
-                self.file_released(Some(&action.step.input), done)?;
+                if action.step.path.first() == Some(&ScopeSeg::Suite) {
+                    // The release of a suite's scope without a teardown (record version 5): at
+                    // the suite setup's step, after every file.
+                    self.suite_released(&action.step, done)?;
+                } else {
+                    self.file_released(Some(&action.step.input), done)?;
+                }
                 if !done {
                     self.cleanup(
                         n,
@@ -874,7 +923,35 @@ impl Folder {
                 state: end.state,
             }),
             EventBody::Tail => self.complete = true,
+            EventBody::SuiteStop(stop) => self.suite_stopped(stop, left)?,
         }
+        Ok(())
+    }
+
+    /// Record version 5, rule 1 (ADR 0058): the `suite_stop` line of a suite run stands right
+    /// after the `leave` of the test it names, outside every scope, once per record and before
+    /// the suite's teardown; its verdict is that test's folded verdict, and a word of the
+    /// header's `suite.stop_on` stops on it.
+    fn suite_stopped(
+        &mut self,
+        stop: &SuiteStopEvent,
+        left: Option<(StepRef, Verdict)>,
+    ) -> Result<(), Refusal> {
+        let Some(words) = &self.suite else {
+            return Err(Refusal::Misplaced);
+        };
+        let fits = self.open.is_none()
+            && self.suite_stop.is_none()
+            && !self.suite_closed
+            && left.is_some_and(|(step, verdict)| {
+                step == stop.step
+                    && verdict.kind() == stop.verdict
+                    && words.iter().any(|word| word.stops(&verdict))
+            });
+        if !fits {
+            return Err(Refusal::Misplaced);
+        }
+        self.suite_stop = Some(stop.clone());
         Ok(())
     }
 
@@ -951,9 +1028,21 @@ impl Folder {
     /// An `enter` line. A test or a file's setup or teardown opens when nothing is open; a
     /// step, a call or an iteration opens inside the innermost open scope.
     fn enter(&mut self, enter: &Enter) -> Result<(), Refusal> {
+        // Record version 5, rule 3 (ADR 0058): the segment `suite` begins the path of a suite's
+        // setup and teardown only.
+        let in_suite = enter.step.path.first() == Some(&ScopeSeg::Suite);
         let outer = match enter.scope {
             ScopeKind::Step | ScopeKind::Call | ScopeKind::Iteration => {
                 return self.open()?.enter(enter);
+            }
+            // After a suite's teardown began, no test and no file scope is entered; after the
+            // suite's stop no test is (rules 1 and 2: every selected test left is `not_run`
+            // `suite_stopped`; the teardown of the file under way still stands).
+            _ if self.suite_closed
+                || in_suite != is_suite_scope(enter.scope)
+                || (enter.scope == ScopeKind::Test && self.suite_stop.is_some()) =>
+            {
+                return Err(Refusal::Misplaced);
             }
             // A test has a title and no round: its result holds a title and no round.
             ScopeKind::Test => match (&enter.title, &enter.iter) {
@@ -964,6 +1053,33 @@ impl Folder {
             ScopeKind::FileSetup | ScopeKind::FileTeardown => {
                 if enter.title.is_some() || enter.iter.is_some() {
                     return Err(Refusal::Misplaced);
+                }
+                Outer::File(OpenFile::new(enter))
+            }
+            // A suite's setup before every test and file scope and once, its teardown after
+            // every one, each at its part's own path, in a record whose header has a `suite`
+            // (rule 3).
+            ScopeKind::SuiteSetup | ScopeKind::SuiteTeardown => {
+                let (part, first) = if enter.scope == ScopeKind::SuiteSetup {
+                    let first = self.tests.is_empty()
+                        && self.files.is_empty()
+                        && self.not_run.is_empty()
+                        && self.suite_scope.is_none();
+                    (ScopeSeg::Setup, first)
+                } else {
+                    (ScopeSeg::Teardown, true)
+                };
+                let fits = self.suite.is_some()
+                    && first
+                    && self.open.is_none()
+                    && enter.title.is_none()
+                    && enter.iter.is_none()
+                    && enter.step.path == [ScopeSeg::Suite, part];
+                if !fits {
+                    return Err(Refusal::Misplaced);
+                }
+                if enter.scope == ScopeKind::SuiteTeardown {
+                    self.suite_closed = true;
                 }
                 Outer::File(OpenFile::new(enter))
             }
@@ -983,7 +1099,9 @@ impl Folder {
     /// A `leave` line: it leaves the innermost open scope, which it names by the step and the
     /// kind of its `enter`. A reason stands with the flow `skipped` only.
     fn leave(&mut self, n: u64, leave: &Leave) -> Result<(), Refusal> {
-        if (leave.flow == Flow::Skipped) != leave.reason.is_some() {
+        if (leave.flow == Flow::Skipped) != leave.reason.is_some()
+            || (leave.flow == Flow::SuiteSetupFailed && self.suite.is_none())
+        {
             return Err(Refusal::Misplaced);
         }
         let given = given_by(leave);
@@ -1005,24 +1123,56 @@ impl Folder {
                     test.weighing.give(n, verdict);
                 }
                 test.file_setup_failed = leave.flow == Flow::FileSetupFailed;
-                self.tests.push(test.close());
+                test.suite_setup_failed = leave.flow == Flow::SuiteSetupFailed;
+                let left = test.close();
+                self.left_test = Some((left.step.clone(), left.verdict));
+                self.tests.push(left);
             }
             Outer::File(mut file) => {
                 if let Some(verdict) = given {
                     file.root.weighing.give(n, verdict);
                 }
-                self.file_left(file.close());
+                if is_suite_scope(file.kind) {
+                    self.suite_left(file.close());
+                } else {
+                    self.file_left(file.close());
+                }
             }
         }
         Ok(())
     }
 
+    /// A suite's setup or teardown was left (record version 5): its flags join the suite
+    /// scope's result, and a failed setup is the suite's (rule 3).
+    fn suite_left(&mut self, left: FileResult) {
+        self.suite_setup_failed |= left.setup_failed;
+        match &mut self.suite_scope {
+            Some(scope) => {
+                scope.setup_failed |= left.setup_failed;
+                scope.cleanup_failed |= left.cleanup_failed;
+                scope.engine_released |= left.engine_released;
+                if let Some(setup) = left.setup {
+                    scope.setup = Some(setup);
+                } else {
+                    scope.teardown = left.teardown;
+                }
+            }
+            None => self.suite_scope = Some(left),
+        }
+    }
+
     /// A `resource` line. One with a step stands where its step is; one without (a release by
-    /// the engine) stands anywhere, and a release belongs to the open test or file scope. An
-    /// `attach` that ended `done` makes its file part of the result.
+    /// the engine) stands anywhere, and a release belongs to the open test or file scope. A
+    /// release of a run suite's scope carries the suite's step (record version 5, F3 of the
+    /// SUITE-N1 review): inside the suite's teardown it is the teardown's, outside every scope
+    /// the suite setup's ([`Folder::suite_released`]). An `attach` that ended `done` makes its
+    /// file part of the result.
     fn resource(&mut self, n: u64, resource: &ResourceEvent) -> Result<(), Refusal> {
         let done = resource.outcome == ResourceOutcome::Done;
         if let Some(step) = &resource.step {
+            if resource.engine_release && self.open.is_none() {
+                return self.suite_released(step, done);
+            }
             let open = self.open()?;
             let place = open.place(step)?;
             if resource.engine_release {
@@ -1060,8 +1210,13 @@ impl Folder {
 
     /// A release by the engine outside every open scope: it belongs to the file scope that
     /// `input` names, or to the last file scope left when the line names none. A release with
-    /// no such file scope has no place.
+    /// no such file scope has no place. A run suite's releases carry its step
+    /// ([`Folder::suite_released`]): one without a step is never the suite's, and none stands
+    /// after the suite's teardown began, when every file is done (record version 5).
     fn file_released(&mut self, input: Option<&Digest>, done: bool) -> Result<(), Refusal> {
+        if self.suite_closed {
+            return Err(Refusal::Misplaced);
+        }
         let file = match input {
             Some(input) => self.files.iter_mut().rfind(|file| file.input == *input),
             None => self.files.last_mut(),
@@ -1070,6 +1225,40 @@ impl Folder {
         file.engine_released = true;
         file.cleanup_failed |= !done;
         Ok(())
+    }
+
+    /// A release by the engine of what a run suite's scope held, outside every open scope
+    /// (record version 5, F3 of the SUITE-N1 review): a suite without a teardown releases at its
+    /// setup's step (`suite`, `setup`), after every file, as a file without one does. The line
+    /// names the suite's scope by that step; any other step has no place here.
+    fn suite_released(&mut self, step: &StepRef, done: bool) -> Result<(), Refusal> {
+        if step.path.first() != Some(&ScopeSeg::Suite) {
+            return Err(Refusal::Misplaced);
+        }
+        let scope = self.released_outside(step).ok_or(Refusal::Misplaced)?;
+        scope.engine_released = true;
+        scope.cleanup_failed |= !done;
+        Ok(())
+    }
+
+    /// The scope a release by the engine outside every open scope stands for, by its step
+    /// (S2-C decision 47's C1, record version 5): the latest file scope, or the run suite's
+    /// scope when the step's path begins with `suite`, whose setup stood at that step and that
+    /// has no teardown.
+    fn released_outside(&mut self, step: &StepRef) -> Option<&mut FileResult> {
+        let fits = |scope: &FileResult| {
+            scope.input == step.input
+                && scope.teardown.is_none()
+                && scope
+                    .setup
+                    .as_ref()
+                    .is_some_and(|setup| setup.step == *step)
+        };
+        if step.path.first() == Some(&ScopeSeg::Suite) {
+            self.suite_scope.as_mut().filter(|scope| fits(scope))
+        } else {
+            self.files.iter_mut().rfind(|file| fits(file))
+        }
     }
 
     /// A file scope was left: its flags join the file's result.
@@ -1109,7 +1298,11 @@ impl Folder {
                 }
                 Outer::File(mut file) => {
                     file.root.weighing.give(NEVER_LEFT, Verdict::Error);
-                    self.file_left(file.close());
+                    if is_suite_scope(file.kind) {
+                        self.suite_left(file.close());
+                    } else {
+                        self.file_left(file.close());
+                    }
                 }
             }
         }
@@ -1130,8 +1323,16 @@ impl Folder {
             not_run: self.not_run,
             ends: self.ends,
             node_errors: self.node_errors,
+            suite_stop: self.suite_stop,
+            suite_setup_failed: self.suite_setup_failed,
+            suite_scope: self.suite_scope,
         }
     }
+}
+
+/// Whether a scope is a run suite's setup or teardown (record version 5, ADR 0058).
+fn is_suite_scope(kind: ScopeKind) -> bool {
+    matches!(kind, ScopeKind::SuiteSetup | ScopeKind::SuiteTeardown)
 }
 
 /// Where a line stands: the open step, call or iteration that holds it (`None`: the test or
@@ -1143,6 +1344,7 @@ struct Place {
 }
 
 /// The test or file scope that is open, and the steps, calls and iterations open in it.
+#[derive(Clone, Debug)]
 struct Open {
     outer: Outer,
     /// Outermost first.
@@ -1157,6 +1359,7 @@ struct Open {
     unanswered: Vec<NotEvaluatedReason>,
 }
 
+#[derive(Clone, Debug)]
 enum Outer {
     Test(OpenTest),
     File(OpenFile),
@@ -1340,7 +1543,7 @@ impl Open {
                 }
                 Outer::File(file) => {
                     file.result.setup_failed
-                        && file.kind == ScopeKind::FileSetup
+                        && file.part == Context::Setup
                         && cause.path.starts_with(&file.step.path)
                 }
             };
@@ -1408,7 +1611,11 @@ impl Open {
             ScopeKind::Step => matches!(segment, ScopeSeg::Step(_)),
             ScopeKind::Call => matches!(segment, ScopeSeg::Call(_)),
             ScopeKind::Iteration => matches!(segment, ScopeSeg::Iter(_)),
-            ScopeKind::Test | ScopeKind::FileSetup | ScopeKind::FileTeardown => false,
+            ScopeKind::Test
+            | ScopeKind::FileSetup
+            | ScopeKind::FileTeardown
+            | ScopeKind::SuiteSetup
+            | ScopeKind::SuiteTeardown => false,
         };
         if !fits || input.is_some_and(|input| *input != enter.step.input) {
             return Err(Refusal::Misplaced);
@@ -1663,6 +1870,7 @@ impl Open {
 }
 
 /// A test that was entered and not yet left.
+#[derive(Clone, Debug)]
 struct OpenTest {
     step: StepRef,
     title: String,
@@ -1674,6 +1882,7 @@ struct OpenTest {
     scopes: Vec<ScopeResult>,
     engine_released: bool,
     file_setup_failed: bool,
+    suite_setup_failed: bool,
     stopped: Option<StopKind>,
     cut_by: Option<NotRunReason>,
     operator_cut: Option<PersonCut>,
@@ -1692,6 +1901,7 @@ impl OpenTest {
             scopes: Vec::new(),
             engine_released: false,
             file_setup_failed: false,
+            suite_setup_failed: false,
             stopped: None,
             cut_by: None,
             operator_cut: None,
@@ -1730,6 +1940,7 @@ impl OpenTest {
             scopes: self.scopes,
             engine_released: self.engine_released,
             file_setup_failed: self.file_setup_failed,
+            suite_setup_failed: self.suite_setup_failed,
             stopped: self.stopped,
             cut_by: self.cut_by,
             operator_cut: self.operator_cut,
@@ -1737,7 +1948,9 @@ impl OpenTest {
     }
 }
 
-/// A file's setup or teardown that was entered and not yet left.
+/// A file's setup or teardown that was entered and not yet left, or a run suite's (record
+/// version 5).
+#[derive(Clone, Debug)]
 struct OpenFile {
     step: StepRef,
     kind: ScopeKind,
@@ -1749,22 +1962,16 @@ struct OpenFile {
 
 impl OpenFile {
     fn new(enter: &Enter) -> OpenFile {
+        let part = if matches!(enter.scope, ScopeKind::FileSetup | ScopeKind::SuiteSetup) {
+            Context::Setup
+        } else {
+            Context::Teardown
+        };
         OpenFile {
-            root: OpenScope::new(
-                enter,
-                if enter.scope == ScopeKind::FileSetup {
-                    Context::Setup
-                } else {
-                    Context::Teardown
-                },
-            ),
+            root: OpenScope::new(enter, part),
             step: enter.step.clone(),
             kind: enter.scope,
-            part: if enter.scope == ScopeKind::FileSetup {
-                Context::Setup
-            } else {
-                Context::Teardown
-            },
+            part,
             result: FileResult {
                 setup: None,
                 teardown: None,
@@ -1778,7 +1985,7 @@ impl OpenFile {
 
     fn close(mut self) -> FileResult {
         let scope = Some(Box::new(self.root.result()));
-        if self.kind == ScopeKind::FileSetup {
+        if self.part == Context::Setup {
             self.result.setup = scope;
         } else {
             self.result.teardown = scope;
@@ -1798,6 +2005,7 @@ impl OpenFile {
 }
 
 /// A step, call or iteration that was entered and not yet left.
+#[derive(Clone, Debug)]
 struct OpenScope {
     step: StepRef,
     kind: ScopeKind,
@@ -1874,9 +2082,14 @@ pub fn exit_code(result: &RunResult) -> ExitCode {
     }
     // A selected test the run's end left unrun, or an end said by its `run_end` line (FX-END):
     // the run was cut (중단, design 7), whatever cut it, and whether or not a test was left.
+    // A run suite's stop (record version 5, ADR 0058) is no end of the run: the tests it left
+    // unrun give no 2.
     let errored = result.control_lost
         || !result.stops.is_empty()
-        || !result.not_run.is_empty()
+        || result
+            .not_run
+            .iter()
+            .any(|test| test.reason != NotRunReason::SuiteStopped)
         || !result.ends.is_empty()
         || result.arm_refusal.is_some()
         || result.refused

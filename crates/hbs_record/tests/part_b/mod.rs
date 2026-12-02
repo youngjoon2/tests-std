@@ -341,6 +341,9 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
         not_run: Vec::new(),
         ends: Vec::new(),
         node_errors: Vec::new(),
+        suite_setup_failed: false,
+        suite_stop: None,
+        suite_scope: None,
     })
 }
 

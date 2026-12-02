@@ -70,6 +70,7 @@ mod stage_two_lines;
 mod stage_two_transcripts;
 mod started_by;
 mod stop_lines;
+mod suite_lines;
 mod support;
 mod transcripts;
 mod values;
