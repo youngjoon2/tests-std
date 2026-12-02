@@ -1,5 +1,5 @@
 # KEY-G2: key editor in the settings window (list, search, recording with the locked key, writes through row patches), ADR 0064-0065
-base ac3e79c943a106ba1bcd3597e81d57ad35cdc53f
+base b5cd2fac799615b13ea7458a0009384f9fb1e18f
 protected Cargo.lock
 protected crates/hbs_view_settings/Cargo.toml
 protected crates/hbs_view_run/Cargo.toml
