@@ -514,7 +514,7 @@ flowchart TD
 | `message.rs` | 줄에서 낱말이 오는 지적의 사람이 읽는 문장. 설계 6.9절의 줄이 규범이다 | (내부) `unresolved_type`, `unit_missing` | 4.13.3 |
 | `limits.rs` | 계획의 상한. 넘은 파일은 그 지적을 받고, 계획을 몰래 자르지 않는다 | `MAX_REPEAT`, `MAX_LOOP_DEPTH`, `MAX_EACH_VALUES`, `MAX_PLAN_NODES` | 4.10 |
 | `record_lines.rs` | 한 테스트가 기록 한 개에 담기는 줄보다 많이 쓸 것을 실행 전에 알린다. 아래로만 센다 | `warn_record_lines` | 4.12 |
-| `render.rs` | 계획 글 `hbs-plan 1`을 쓴다. 다시 읽는 쪽은 없다 | `render` | 5 |
+| `render.rs` | 계획 글 `hbs-plan 1`을 쓴다. 다시 읽는 쪽은 없다. 실행 묶음의 계획은 `suite` 블록(준비, 항목, 정리)과 묶음 파일의 진단(`diagnostic suite …`)을 지닌다(꾸러미 SUITE-N2) | `render` | 5 |
 | `preflight.rs` | 사전 점검: 돌 수 있는 계획이 대상에서 돌 수 있는지, 아무것도 열기 전에 | `preflight`, `PreflightInput`, `PreflightTarget`, `Preflight`, `Refusal`, `PreflightKind`, `Selection`, `ImageFact`, `selected_tests`, `required_commands` | 6.2, 6.3 |
 | `identity.rs` | 프로필의 `[identify]`를 계획에 대기: 가드가 실행의 신원을 먼저 읽는 호출, 역할의 레벨 읽기에 묶인 조건. 사전 점검과 엔진의 맞춤이 이 둘만 쓴다 | `needs_identity`, `identity_check`, `identity_check_for_type`, `bench_role`, `code_needs_identity`, `IdentityCheck` | 6.2, 6.4 |
 | `closure.rs` | 테스트 파일의 import 닫힘과 `duts` 줄이 이름 대는 프로필. 읽기는 부르는 쪽이 준다 | `close_imports`, `listed_profiles`, `Closure`, `ImportSource`, `RootFile`, `MAX_CLOSURE_FILES` | 7 |

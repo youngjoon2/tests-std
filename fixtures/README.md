@@ -826,6 +826,8 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `nightly.run.jsonl` | 머리의 `record` 5 | 그 묶음을 `hbs run --suite suites/nightly.suite.toml --dut duts/board_a.dut.toml --simulated`가 쓰는 기록(가린 머리). 첫 테스트가 실패해 둘째는 `not_run`(`suite_stopped`)이다. 첫 테스트의 줄은 `fixtures/s2/runs/a_fail_current.run.jsonl`의 줄과 `n`만 다르다. 종료 코드는 1이다 |
 | `refused/*.suite.toml`, `*.diag` | `hbs-diag 1` | 거부하는 묶음: `stop_word`(`stop_on`의 모르는 낱말), `duplicate_entry`(같은 파일 두 번), `name`(파일 이름과 다른 `name`), `path_form`(`\` 경로), `scope_test`(범위 파일 `scope_test.hbt`에 `test`가 있다: 계획의 진단, 범위는 `.hbt`의 것) |
 | `start.lines` | `hbs-lines 1 control` | `run.start`의 몸 넷: 받는 묶음의 시작, `test_inputs`가 든 시작(읽기의 거부), 선택이 비지 않은 시작(엔진의 `usage`), 항목과 다른 `tests`(엔진의 `usage`) |
+| `nightly.plan` | `hbs-plan 1` | 꾸러미 SUITE-N2: 그 묶음의 계획 글(`hbs plan --suite suites/nightly.suite.toml --dut duts/board_a.dut.toml`). 묶음 블록(`hbs_plan.md` 5절)과 두 항목의 파일 범위. 손으로 썼다: 줄과 단계는 두 테스트 파일과 범위 파일에서, `effective 200 ms`는 한 창의 폴링 레벨 관측자 둘 × 100 ms(`hbs_plan.md`의 `effective_period`), 진단의 범위는 9행 `expect` 노드와 10행 `always` 낱말의 바이트 자리다 |
+| `export/two.xml`, `export/two.csv` | 내보내기 판 2 | 꾸러미 SUITE-N2: `hbs export <no_verdict의 폴더> <bench-end의 폴더>`의 JUnit(`<testsuites>`, 각 줄 앞에 빈칸 둘, LF)과 CSV(머리 행 하나, CRLF). 낱개의 손 기준 `fixtures/s7/export/no-verdict.*`, `bench-end.*`를 `hbs_cli.md`의 「여러 기록의 내보내기」 규칙대로 옮겨 적었다 |
 
 ### s11/calc (ADR 0059, `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」)
 

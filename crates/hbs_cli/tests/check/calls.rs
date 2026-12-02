@@ -117,6 +117,7 @@ impl Case {
             tests: tests.iter().map(|test| self.given(test)).collect(),
             dut: self.given(dut),
             selection: Default::default(),
+            suite: None,
         };
         let mut out = Vec::new();
         let mut err = Vec::new();
@@ -493,6 +494,7 @@ fn an_output_that_fails_is_said_once_and_the_code_stays() {
         tests: vec![case.given(TEST)],
         dut: case.given(DUT),
         selection: Default::default(),
+        suite: None,
     };
     let output = |err: &[u8], detail: &str| {
         let said = called(Ok(CheckCode::Clean), Vec::new(), err);

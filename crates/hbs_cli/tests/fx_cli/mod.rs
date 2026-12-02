@@ -80,10 +80,10 @@ fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
             "Commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help",
             run_usage(lang),
             "Usage: hbs fmt <file.hbt>... [--check]",
-            "Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>",
-            "Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...",
+            "Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file> | --suite <suite file> [--dut <file.dut.toml>]...",
+            "Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]... | --suite <suite file> [--dut <file.dut.toml>]",
             // FX-MEAS2: the line report of FX-MEAS too.
-            "Usage: hbs export <run-folder> --format junit|csv|csv-lines",
+            "Usage: hbs export <run-folder>... --format junit|csv|csv-lines",
             // CSVD (ADR 0056): the conversion of a CSV test file.
             "Usage: hbs convert <test.csv> <new.hbt> [--draft]",
             "Usage: hbs engine",
@@ -97,9 +97,9 @@ fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
             "명령: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help",
             run_usage(lang),
             "사용법: hbs fmt <file.hbt>... [--check]",
-            "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>",
-            "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...",
-            "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines",
+            "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일> | --suite <묶음 파일> [--dut <file.dut.toml>]...",
+            "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]... | --suite <묶음 파일> [--dut <file.dut.toml>]",
+            "사용법: hbs export <실행 폴더>... --format junit|csv|csv-lines",
             "사용법: hbs convert <test.csv> <new.hbt> [--draft]",
             "사용법: hbs engine",
             "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | disable <팩 id> | list [<프로젝트 폴더>] | digest <폴더 또는 zip> | install <폴더 또는 zip> --expect <다이제스트>",
@@ -151,9 +151,9 @@ fn no_command_names_every_command_in_the_chosen_language() {
 /// since FX-PROF (judgment D-28, `hbs_cli.md` 20.3.1).
 fn run_usage(lang: Option<&str>) -> &'static str {
     if lang == Some("ko") {
-        "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]"
+        "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified] | --suite <묶음 파일> [--dut <file.dut.toml>]... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--image <이름>=<경로>]... [--require verified]"
     } else {
-        "Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]"
+        "Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified] | --suite <suite file> [--dut <file.dut.toml>]... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--image <name>=<path>]... [--require verified]"
     }
 }
 

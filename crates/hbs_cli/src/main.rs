@@ -20,15 +20,16 @@ use hbs_cli::{
 use hbs_files::{AppFolderError, KnownFolder};
 
 /// The usage line of `run` (`hbs_cli.md` 3.1, widened by 20.3 and 22.2 to the whole command
-/// line of design 7, FR-FNB-22), written after a usage error whose first argument is `run`,
-/// none, or no other command.
-const USAGE: &str = "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]";
+/// line of design 7, FR-FNB-22, and by SUITE-N2 with the run suite's form of ADR 0058), written
+/// after a usage error whose first argument is `run`, none, or no other command.
+const USAGE: &str = "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified] | --suite <묶음 파일> [--dut <file.dut.toml>]... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--image <이름>=<경로>]... [--require verified]";
 
 /// The English usage line of `run`.
-const USAGE_EN: &str = "Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]";
+const USAGE_EN: &str = "Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified] | --suite <suite file> [--dut <file.dut.toml>]... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--image <name>=<path>]... [--require verified]";
 
-/// The usage line of `export` (FX-MEAS2: with the line report `csv-lines` of FX-MEAS).
-const EXPORT_USAGE: &str = "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines";
+/// The usage line of `export` (FX-MEAS2: with the line report `csv-lines` of FX-MEAS; SUITE-N2:
+/// one run folder or more).
+const EXPORT_USAGE: &str = "사용법: hbs export <실행 폴더>... --format junit|csv|csv-lines";
 
 /// The usage line of `convert` (ADR 0056, `hbs_cli.md` 23.1).
 const CONVERT_USAGE: &str = "사용법: hbs convert <test.csv> <new.hbt> [--draft]";
@@ -70,12 +71,13 @@ fn help() -> String {
 const FMT_USAGE: &str = "사용법: hbs fmt <file.hbt>... [--check]";
 
 /// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `check`: the
-/// form of the test files, its `--dut` given once or more (judgment D-28), and the form of a
-/// bench file (20.5.2).
-const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>";
+/// form of the test files, its `--dut` given once or more (judgment D-28), the form of a bench
+/// file (20.5.2), and the run suite's form (ADR 0058, SUITE-N2).
+const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일> | --suite <묶음 파일> [--dut <file.dut.toml>]...";
 
-/// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `plan`.
-const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
+/// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `plan`, with
+/// the run suite's form (ADR 0058, SUITE-N2).
+const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]... | --suite <묶음 파일> [--dut <file.dut.toml>]";
 
 const ENGINE_USAGE: &str = "사용법: hbs engine";
 const PACK_USAGE: &str = "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | disable <팩 id> | list [<프로젝트 폴더>] | digest <폴더 또는 zip> | install <폴더 또는 zip> --expect <다이제스트>";
@@ -137,18 +139,18 @@ fn usage(error: &UsageError) -> String {
 fn usage_line(args: &[OsString]) -> &'static str {
     match args.first().and_then(|command| command.to_str()) {
         Some("export") => hbs_cli::presentation::label(
-            "Usage: hbs export <run-folder> --format junit|csv|csv-lines",
+            "Usage: hbs export <run-folder>... --format junit|csv|csv-lines",
             EXPORT_USAGE,
         ),
         Some("fmt") => {
             hbs_cli::presentation::label("Usage: hbs fmt <file.hbt>... [--check]", FMT_USAGE)
         }
         Some("check") => hbs_cli::presentation::label(
-            "Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>",
+            "Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file> | --suite <suite file> [--dut <file.dut.toml>]...",
             CHECK_USAGE,
         ),
         Some("plan") => hbs_cli::presentation::label(
-            "Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...",
+            "Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]... | --suite <suite file> [--dut <file.dut.toml>]",
             PLAN_USAGE,
         ),
         Some("convert") => hbs_cli::presentation::label(
@@ -209,6 +211,41 @@ fn no_user_place(language: hbs_schema::language::Language, error: &AppFolderErro
     }
 }
 
+/// `hbs export <folder>... --format <format>` (`hbs_cli.md` 「기록 내보내기」, 「여러 기록의
+/// 내보내기」): the bytes on stdout and 0, then each folder's notes on stderr (who started the
+/// run, then why it is incomplete, AIC-CLI; a complete record without `started_by` has none);
+/// or nothing on stdout and the cause on stderr with 2. One folder is exported as it always was;
+/// several are exported first, each alone, and joined (SUITE-N2).
+fn export(folders: &[std::path::PathBuf], format: hbs_cli::ExportKind) -> ExitCode {
+    let mut out = std::io::stdout().lock();
+    let said = match folders {
+        [folder] => hbs_cli::export_record(folder, format, &mut out)
+            .map(|exported| vec![exported])
+            .map_err(|error| format!("hbs export · {} · {error}", folder.display())),
+        _ => hbs_cli::export_records(folders, format, &mut out).map_err(|error| match error {
+            hbs_cli::ExportsError::Folder { folder, error } => {
+                format!("hbs export · {} · {error}", folder.display())
+            }
+            hbs_cli::ExportsError::Output(error) => format!("hbs export · {error}"),
+        }),
+    };
+    match said {
+        Ok(said) => {
+            let notes: Vec<String> = folders
+                .iter()
+                .zip(&said)
+                .flat_map(|(folder, exported)| exported.notes(folder))
+                .collect();
+            tell(&notes.iter().map(String::as_str).collect::<Vec<_>>());
+            ExitCode::SUCCESS
+        }
+        Err(line) => {
+            tell(&[&line]);
+            ExitCode::from(2)
+        }
+    }
+}
+
 /// Writes lines to stderr. When stderr cannot be written either, nothing else can carry the
 /// text; the exit code still says what happened.
 fn tell(lines: &[&str]) {
@@ -244,25 +281,24 @@ fn main() -> ExitCode {
             Err(_) => ExitCode::from(USAGE_ERROR),
         };
     }
-    let parsed = parse_args(args);
-    let command = match parsed {
-        Ok(Command::Export { folder, format }) => {
-            let mut out = std::io::stdout().lock();
-            let result = hbs_cli::export_record(&folder, format, &mut out);
-            return match result {
-                // Who started the run, then why it is incomplete (AIC-CLI); a complete record
-                // without `started_by` has no note.
-                Ok(exported) => {
-                    let notes = exported.notes(&folder);
-                    tell(&notes.iter().map(String::as_str).collect::<Vec<_>>());
-                    ExitCode::SUCCESS
+    let parsed = match parse_args(args) {
+        // A run suite (ADR 0058): its file names the tests and maybe the profiles, so the
+        // command is made of it once it is read. A usage error only the file shows (`--dut`
+        // missing) is written as any usage error; every other stop has written its message.
+        Ok(Command::Suite(request)) => {
+            let mut stderr = std::io::stderr().lock();
+            match hbs_cli::suite_command(&request, &mut stderr) {
+                Ok(command) => Ok(command),
+                Err(hbs_cli::SuiteStop::Usage(error)) => Err(error),
+                Err(hbs_cli::SuiteStop::Error(error)) => {
+                    return ExitCode::from(error.exit_code() as u8);
                 }
-                Err(error) => {
-                    tell(&[&format!("hbs export · {} · {error}", folder.display())]);
-                    ExitCode::from(2)
-                }
-            };
+            }
         }
+        other => other,
+    };
+    let command = match parsed {
+        Ok(Command::Export { folders, format }) => return export(&folders, format),
         Ok(Command::Fmt(request)) => {
             let mut stdout = std::io::stdout().lock();
             let mut stderr = std::io::stderr().lock();
@@ -398,6 +434,13 @@ fn main() -> ExitCode {
             Ok(code) => code as u8,
             Err(error) => error.exit_code() as u8,
         },
+        // A run suite's plan (ADR 0058): the suite file read, one profile.
+        Command::PlanSuite(request) => {
+            match hbs_cli::plan_suite(&request, &install, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
         Command::PackTest(request) => {
             match hbs_cli::pack_test(&request, &install, &root, &mut stdout, &mut stderr) {
                 Ok(code) => code as u8,
@@ -576,18 +619,25 @@ mod tests {
         hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
         let line = |args: &[&str]| usage_line(&args.iter().map(OsString::from).collect::<Vec<_>>());
         // `--dut` once or more for `run` and `check` and the bench form of `check` (judgment
-        // D-28, GEN-V-13: FX-PROF); `plan` keeps one `--dut`.
+        // D-28, GEN-V-13: FX-PROF); `plan` keeps one `--dut`. The run suite's form of each
+        // (ADR 0058, SUITE-N2): no test file and no selection, `--dut` only when the suite
+        // declares no profile.
         assert_eq!(
             USAGE,
-            "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]"
+            "사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified] | --suite <묶음 파일> [--dut <file.dut.toml>]... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--image <이름>=<경로>]... [--require verified]"
         );
         assert_eq!(
             CHECK_USAGE,
-            "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>"
+            "사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일> | --suite <묶음 파일> [--dut <file.dut.toml>]..."
         );
         assert_eq!(
             PLAN_USAGE,
-            "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]..."
+            "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]... | --suite <묶음 파일> [--dut <file.dut.toml>]"
+        );
+        // One run folder or more (SUITE-N2).
+        assert_eq!(
+            line(&["export"]),
+            "사용법: hbs export <실행 폴더>... --format junit|csv|csv-lines"
         );
         assert_eq!(line(&["check", "a.hbt"]), CHECK_USAGE);
         assert_eq!(line(&["plan"]), PLAN_USAGE);

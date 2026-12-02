@@ -230,13 +230,13 @@ fn a_usage_error_of_export_names_the_three_formats_in_the_chosen_language() {
     }
     let exe = Path::new(env!("CARGO_BIN_EXE_hbs"));
     let root = case_folder();
-    let english = "Usage: hbs export <run-folder> --format junit|csv|csv-lines";
+    let english = "Usage: hbs export <run-folder>... --format junit|csv|csv-lines";
     for (language, usage) in [
         (None, english),
         (Some("en"), english),
         (
             Some("ko"),
-            "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines",
+            "사용법: hbs export <실행 폴더>... --format junit|csv|csv-lines",
         ),
     ] {
         let mut args = Vec::new();
