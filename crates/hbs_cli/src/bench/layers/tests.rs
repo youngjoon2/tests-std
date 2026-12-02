@@ -368,3 +368,155 @@ fn the_local_expect_changes_the_fingerprint_and_the_address_the_lock_key() {
     );
     assert_eq!(address_key.as_str(), "tcp:192.0.2.11:5555");
 }
+
+/// Fix round 1, F3: every place that keys a device it opens or plans to open (the open request,
+/// the driver host's locks, a bus-open intent, a recovery plan) takes the key from
+/// `device_key`: a device without an address is refused with the contract's words, a written
+/// address keeps its own problem, a good one is its normal form. Catches a default key, a key
+/// of another device, and the refusal's words lost.
+#[test]
+fn a_device_without_an_address_has_no_key_to_open() {
+    let (folder, shared) = bench("lb-n-cli-key", Some(LOCAL));
+    let loaded = load(&shared, None, &LocalExpect::Unchecked, Said::Quiet)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    let _cleanup = fs::remove_dir_all(folder);
+    let con1 = &loaded.bench.devices[3];
+    assert_eq!(con1.address, None);
+    match super::super::connection::device_key(con1) {
+        Err(CliError::MachineHost { detail, control }) => {
+            assert_eq!(control, None);
+            assert_eq!(detail.korean, "con1: 쓸 수 없음(주소 없음)");
+            assert_eq!(detail.english, "con1: Unavailable (no address)");
+        }
+        other => panic!("a device without an address: {other:?}"),
+    }
+    let psu1 = &loaded.bench.devices[0];
+    assert_eq!(
+        super::super::connection::device_key(psu1)
+            .unwrap_or_else(|e| panic!("{e:?}"))
+            .map(|key| key.as_str().to_owned()),
+        Ok("tcp:192.0.2.10:5555".to_owned())
+    );
+    let t32 = &loaded.bench.devices[2];
+    assert_eq!(
+        super::super::connection::device_key(t32)
+            .unwrap_or_else(|e| panic!("{e:?}"))
+            .map(|key| key.as_str().to_owned()),
+        Err(hbs_bench::AddressProblem::HostName)
+    );
+}
+
+/// Judgment J131 (fix round 1, F2): a session's run or manual request reads the bench files its
+/// connection pinned. Catches a local layer made, removed or changed since the connection, and a
+/// changed shared layer, taken for the connection's.
+#[test]
+fn a_bench_changed_since_the_connection_is_not_the_connections() {
+    let pin_of = |path: &str, digit: char| Pin {
+        path: path.into(),
+        sha256: digit.to_string().repeat(64),
+    };
+    let files = |bench: Pin, local: Option<Pin>| hbs_wire::control::BenchFiles {
+        bench,
+        bench_local: local,
+        profile_chain: vec![pin_of("C:\\EXAMPLE\\board.dut.toml", '9')],
+        manual: None,
+    };
+    let shared = pin_of("C:\\EXAMPLE\\desk3.bench.toml", '1');
+    let local = pin_of("C:\\EXAMPLE\\desk3.bench.local.toml", '2');
+    let connected = files(shared.clone(), Some(local.clone()));
+    assert!(super::super::selection::same_bench(&connected, &connected.clone()).is_ok());
+    for (now, what) in [
+        (files(shared.clone(), None), "the local layer removed"),
+        (
+            files(
+                shared.clone(),
+                Some(pin_of("C:\\EXAMPLE\\desk3.bench.local.toml", '3')),
+            ),
+            "the local layer changed",
+        ),
+        (
+            files(
+                pin_of("C:\\EXAMPLE\\desk3.bench.toml", '4'),
+                Some(local.clone()),
+            ),
+            "the shared layer changed",
+        ),
+    ] {
+        match super::super::selection::same_bench(&connected, &now) {
+            Err(error) => assert_eq!(
+                super::super::service::control_error(&error),
+                (ErrorKind::InvalidRequest, Some("inputs_changed".into())),
+                "{what}"
+            ),
+            Ok(()) => panic!("{what}"),
+        }
+    }
+    let without = files(shared.clone(), None);
+    assert!(
+        super::super::selection::same_bench(&without, &connected).is_err(),
+        "a local layer made since the connection"
+    );
+}
+
+/// Judgment J131 (fix round 1, F2 and F3): a session's run reads both layers against the pins of
+/// its connection (`Destination::Session`). Catches the run's inputs read without the pins: a
+/// local layer made, removed or changed, and a shared layer changed, since the connection.
+#[test]
+fn a_sessions_run_reads_the_layers_its_connection_pinned() {
+    let (folder, shared) = bench("lb-n-cli-session", Some(LOCAL));
+    let local = folder.join("desk3.bench.local.toml");
+    let root = hbs_machine_store::read::StoreRoot::new(folder.join("machine"))
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    let pinned = hbs_wire::control::BenchFiles {
+        bench: pin(&shared),
+        bench_local: Some(pin(&local)),
+        profile_chain: Vec::new(),
+        manual: None,
+    };
+    let read = |files: &hbs_wire::control::BenchFiles| {
+        crate::run::Destination::Session(files, &root).bench(&mut std::io::sink())
+    };
+    let refused =
+        |result: Result<Option<LoadedBench>, CliError>, spelling: &str, what: &str| match result {
+            Err(error) => assert_eq!(
+                super::super::service::control_error(&error).1.as_deref(),
+                Some(spelling),
+                "{what}"
+            ),
+            Ok(_) => panic!("{what}"),
+        };
+    let loaded = read(&pinned)
+        .unwrap_or_else(|e| panic!("{e:?}"))
+        .unwrap_or_else(|| panic!("a session run has a bench"));
+    assert_eq!(
+        loaded.local.map(|file| file.bytes),
+        Some(LOCAL.as_bytes().to_vec())
+    );
+
+    fs::write(&local, LOCAL.replace("EXAMPLE0101", "EXAMPLE0199")).unwrap();
+    refused(
+        read(&pinned),
+        hbs_wire::control::BENCH_LOCAL_MISMATCH,
+        "a local layer changed",
+    );
+    fs::remove_file(&local).unwrap();
+    refused(
+        read(&pinned),
+        hbs_wire::control::BENCH_LOCAL_MISMATCH,
+        "a local layer removed",
+    );
+    let without = hbs_wire::control::BenchFiles {
+        bench_local: None,
+        ..pinned.clone()
+    };
+    assert!(read(&without).is_ok());
+    fs::write(&local, LOCAL).unwrap();
+    refused(
+        read(&without),
+        hbs_wire::control::BENCH_LOCAL_MISMATCH,
+        "a local layer made",
+    );
+    fs::write(&shared, format!("{SHARED}# changed\n")).unwrap();
+    refused(read(&pinned), "digest_mismatch", "the shared layer changed");
+    let _cleanup = fs::remove_dir_all(folder);
+}

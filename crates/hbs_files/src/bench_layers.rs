@@ -3,10 +3,12 @@
 //! `<name>.bench.local.toml`. The place is that one; nothing looks for it elsewhere, and no
 //! option, setting or environment variable moves it.
 //!
-//! A local layer is absent only when the file system answers that no file has its name. Every
-//! other failure to read it is an error that names the file: the bench is then not used with
-//! its shared layer alone (honesty 7).
+//! A local layer is absent only when the shared layer's folder has no directory entry of its name
+//! (judgment J131). A name that is there and cannot be read (a link without its target, a loop of
+//! links, a folder, no permission, a limit), and a folder that no longer answers, are errors that
+//! name the file: the bench is then not used with its shared layer alone (honesty 7).
 
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -27,8 +29,8 @@ pub struct BenchLayerFiles {
     pub shared: InputFile,
     /// Where the local layer is: beside the shared file, whether or not it exists.
     pub local_path: PathBuf,
-    /// `None`: the file system answered that no file has that name. Every other failure is
-    /// an error, never an empty layer.
+    /// `None`: the shared layer's folder has no entry of that name. Every other failure is an
+    /// error, never an empty layer.
     pub local: Option<InputFile>,
 }
 
@@ -82,8 +84,10 @@ pub fn bench_local_beside(bench: &Path) -> Result<PathBuf, BenchLayerError> {
 /// The shared layer is read under the limits of [`InputClass::Bench`] and held against
 /// `expected_shared` when it is given ([`BenchLayerError::Shared`]). The local layer
 /// ([`bench_local_beside`]) is read under the limits of [`InputClass::BenchLocal`]: it is
-/// absent only when the system answers that the name does not exist (`NotFound`); every other
-/// failure (a folder of that name, no permission, a limit) is [`BenchLayerError::Local`].
+/// absent only when the folder has no directory entry of its name (the entry's own metadata,
+/// links not followed, answers `NotFound`, and the folder itself is then listed); a name that is
+/// there and cannot be read (a link without its target, a loop of links, a folder, no
+/// permission, a limit) and a folder that does not answer are [`BenchLayerError::Local`].
 /// `expected_local` is what the caller saw: [`LocalExpect::Absent`] with a layer there, or
 /// [`LocalExpect::Present`] without one, is [`BenchLayerError::LocalPresence`];
 /// [`LocalExpect::Present`] with other bytes is [`BenchLayerError::Local`] with
@@ -96,13 +100,13 @@ pub fn read_bench_layers(
     let local_path = bench_local_beside(bench)?;
     let shared = read_input_limited(bench, expected_shared, InputClass::Bench.limits())
         .map_err(BenchLayerError::Shared)?;
-    let local = match read_limited_exact(&local_path, InputClass::BenchLocal.limits()) {
-        Ok(file) => Some(file),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => {
-            return Err(BenchLayerError::Local(input_error(&local_path, &error)));
-        }
-    };
+    let local = local_layer(
+        &local_path,
+        |path| fs::symlink_metadata(path).map(drop),
+        |folder| fs::read_dir(folder).map(drop),
+        |path| read_limited_exact(path, InputClass::BenchLocal.limits()),
+    )
+    .map_err(BenchLayerError::Local)?;
     match (expected_local, &local) {
         (LocalExpect::Unchecked, _) => {}
         (LocalExpect::Absent, None) => {}
@@ -131,4 +135,138 @@ pub fn read_bench_layers(
         local_path,
         local,
     })
+}
+
+/// The local layer at `path` (judgment J131): `entry` asks for the directory entry of that name
+/// without following a link, `folder` lists the folder, `read` reads the bytes.
+///
+/// - An entry is there: its bytes, or the read's failure (a link without its target answers
+///   `NotFound` on the read: that is an error, never an absent layer).
+/// - No entry (`NotFound`): absent only when the folder answers as a listable folder; a folder
+///   that does not (gone, a share cut off) is the folder's failure.
+/// - Any other answer of `entry`: an error.
+fn local_layer(
+    path: &Path,
+    entry: impl FnOnce(&Path) -> io::Result<()>,
+    folder: impl FnOnce(&Path) -> io::Result<()>,
+    read: impl FnOnce(&Path) -> io::Result<InputFile>,
+) -> Result<Option<InputFile>, InputError> {
+    match entry(path) {
+        Ok(()) => read(path)
+            .map(Some)
+            .map_err(|error| input_error(path, &error)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let place = match path.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => parent,
+                _ => Path::new("."),
+            };
+            folder(place)
+                .map(|()| None)
+                .map_err(|error| input_error(path, &error))
+        }
+        Err(error) => Err(input_error(path, &error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The decision of [`local_layer`] for each answer of the file system, the answers made by
+    //! hand: what a real disk gives only in a race (a folder cut off after the shared layer was
+    //! read) is held here. The real disk's cases are `tests/bench_layers`.
+
+    use super::*;
+
+    fn answer(kind: io::ErrorKind) -> io::Result<()> {
+        Err(io::Error::new(kind, format!("EXAMPLE {kind:?}")))
+    }
+
+    fn file(path: &Path) -> io::Result<InputFile> {
+        Ok(InputFile {
+            path: path.to_path_buf(),
+            bytes: b"schema = 1\n".to_vec(),
+            digest: crate::digest(b"schema = 1\n"),
+        })
+    }
+
+    fn read_error(path: &Path, detail: &str) -> InputError {
+        InputError::Read {
+            path: path.to_path_buf(),
+            detail: detail.to_owned(),
+        }
+    }
+
+    /// Catches an absent layer made of an entry that cannot be read (a link without its
+    /// target), of a folder that does not answer, and of any answer but `NotFound`; and a
+    /// listed folder without the entry read as an error.
+    #[test]
+    fn absent_is_only_no_entry_in_a_folder_that_answers() {
+        let path = Path::new("C:\\EXAMPLE\\벤치 폴더\\desk3.bench.local.toml");
+        let folder = Path::new("C:\\EXAMPLE\\벤치 폴더");
+        // No entry, the folder lists: absent, and the folder asked is the layer's own.
+        let mut asked = None;
+        assert_eq!(
+            local_layer(
+                path,
+                |_| answer(io::ErrorKind::NotFound),
+                |place| {
+                    asked = Some(place.to_path_buf());
+                    Ok(())
+                },
+                |_| panic!("no entry is not read"),
+            ),
+            Ok(None)
+        );
+        assert_eq!(asked.as_deref(), Some(folder));
+        // No entry, and the folder does not answer: the folder's failure.
+        assert_eq!(
+            local_layer(
+                path,
+                |_| answer(io::ErrorKind::NotFound),
+                |_| answer(io::ErrorKind::NotFound),
+                |_| panic!("no entry is not read"),
+            ),
+            Err(read_error(path, "EXAMPLE NotFound"))
+        );
+        // An entry whose read finds nothing (a link without its target): an error.
+        assert_eq!(
+            local_layer(
+                path,
+                |_| Ok(()),
+                |_| panic!("the folder is not asked when the entry is there"),
+                |_| Err(io::Error::new(io::ErrorKind::NotFound, "EXAMPLE dangling")),
+            ),
+            Err(read_error(path, "EXAMPLE dangling"))
+        );
+        // Any other answer about the entry: an error.
+        assert_eq!(
+            local_layer(
+                path,
+                |_| answer(io::ErrorKind::PermissionDenied),
+                |_| panic!("the folder is not asked"),
+                |_| panic!("not read"),
+            ),
+            Err(read_error(path, "EXAMPLE PermissionDenied"))
+        );
+        // An entry that reads: its bytes.
+        assert_eq!(
+            local_layer(path, |_| Ok(()), |_| panic!("not asked"), file),
+            Ok(Some(file(path).unwrap_or_else(|e| panic!("{e}"))))
+        );
+        // A bare name: its folder is the current one.
+        let bare = Path::new("desk3.bench.local.toml");
+        let mut asked = None;
+        assert_eq!(
+            local_layer(
+                bare,
+                |_| answer(io::ErrorKind::NotFound),
+                |place| {
+                    asked = Some(place.to_path_buf());
+                    Ok(())
+                },
+                |_| panic!("no entry is not read"),
+            ),
+            Ok(None)
+        );
+        assert_eq!(asked.as_deref(), Some(Path::new(".")));
+    }
 }

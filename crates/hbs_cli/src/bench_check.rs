@@ -400,8 +400,15 @@ pub fn check_bench(
         tree,
         document,
     } = shared;
-    // `read_bench_layers` gave the file a name `<name>.bench.toml` with a name in front.
-    let name = bench_name(&file.path).unwrap_or_default();
+    // `read_bench_layers` refused any other name; a name it let through without one is the same
+    // refusal, never an empty name filled in.
+    let Some(name) = bench_name(&file.path) else {
+        let error = CliError::from(crate::BenchLayerFault::NotBenchName {
+            path: file.path.clone(),
+        });
+        say(err, &text::bench_error(&error));
+        return Err(error);
+    };
     let decoded = hbs_bench::decode_bench(&tree, Some(name));
     let mut findings = written(err, &file.path, &document, &decoded.diagnostics);
     // ADR 0057: the local layer's findings are the command's error (exit 2), after its lines;

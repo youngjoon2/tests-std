@@ -321,7 +321,7 @@ flowchart TD
 ```
 
 - 파일의 종류는 이름으로만 정한다(`hbs_files` `src/kind.rs`의 `FileKind`: `.type.toml`, `.driver.toml`, `pack.toml`, `csv-map.toml`도 있다. `.bench.local.toml`을 `.bench.toml`보다 먼저 본다). 내용을 읽지 않는다.
-- 벤치의 로컬 층(ADR 0057)의 자리는 공용 층 곁 하나뿐이다(`hbs_files` `src/bench_layers.rs`). 엔진(`hbs_cli` `src/bench/layers.rs`)이 벤치를 쓸 때마다 두 층을 읽어 합친다. 로컬 층이 있는데 읽지 못하면 그 벤치를 쓰는 일이 원인과 함께 거부되고, 공용 층만으로 진행하지 않는다.
+- 벤치의 로컬 층(ADR 0057)의 자리는 공용 층 곁 하나뿐이다(`hbs_files` `src/bench_layers.rs`). 엔진(`hbs_cli` `src/bench/layers.rs`)이 벤치를 쓸 때마다 두 층을 읽어 합친다. 로컬 층이 「없음」은 그 폴더에 그 이름의 항목이 없을 때뿐이다(판정 J131). 이름이 있는데 읽지 못하면(대상이 없는 링크 포함) 또는 폴더에 닿지 못하면 그 벤치를 쓰는 일이 원인과 함께 거부되고, 공용 층만으로 진행하지 않는다.
 - 새 프로젝트는 `hbs_workspace` `src/new_project.rs`가 짓는다(`hbstudio.toml`, DUT 프로필, 시뮬레이션 모델, `start.hbt`, `.gitignore`, `.editorconfig`). 환영 쪽 예제는 `src/example.rs`가 `templates/welcome/`의 바이트를 컴파일 때 넣어 폴더 `hbstudio-example`에 쓴다.
 - 쓰는 것: 문서는 앱(`hbs_workspace` `Documents` → `hbs_files::save_file`)과 `hbs fmt`. 읽는 것: 앱, 엔진의 적재기, 지식 스냅샷을 짓는 앱.
 

@@ -12,13 +12,34 @@ pub(super) struct Selection {
     pub bench: Bench,
     /// The layer of each device's values, in the order of `bench.devices`.
     pub layers: Vec<hbs_bench::local::DeviceLayers>,
+    /// The exact bytes of the two layers `bench` and `layers` were made of: a record whose header
+    /// says the layers holds these bytes as its inputs (record version 5, judgment J131).
+    pub shared: hbs_files::InputFile,
+    pub local: Option<hbs_files::InputFile>,
     pub dut: DutProfile,
     pub registry: Registered,
     pub chain: hbs_files::ProfileChain,
     pub files: c::BenchFiles,
 }
 
-fn digest(file: &c::InputFile) -> Result<Digest, CliError> {
+/// The bench files a session's run or manual request reads now are the bytes its connection
+/// pinned (judgment J131): the shared layer by its digest, the local layer by its presence and
+/// digest. A layer made, removed or changed since the connection refuses the request: the header's
+/// layers come from the connection and its inputs from these bytes, so they must be the same.
+pub(super) fn same_bench(connected: &c::BenchFiles, now: &c::BenchFiles) -> Result<(), CliError> {
+    if connected.bench == now.bench && connected.bench_local == now.bench_local {
+        return Ok(());
+    }
+    Err(super::invalid(
+        "inputs_changed",
+        hbs_schema::human_text!(
+            "The bench files of the connection changed; connect the bench again",
+            "연결한 벤치 파일이 바뀌어 벤치 재연결 필요"
+        ),
+    ))
+}
+
+pub(crate) fn digest(file: &c::InputFile) -> Result<Digest, CliError> {
     if !Path::new(&file.path).is_absolute() {
         return Err(error(hbs_schema::human_text!(
             "Saved input requires an absolute path: {}",
@@ -143,7 +164,7 @@ impl Selection {
             expected_local,
             super::layers::Said::Quiet,
         )?;
-        let file = loaded.shared;
+        let file = loaded.shared.clone();
         let mut bench = loaded.bench;
         let chain =
             hbs_files::read_profile_chain(Path::new(&leaf.path), &[]).map_err(CliError::Chain)?;
@@ -210,6 +231,8 @@ impl Selection {
         Ok(Self {
             bench,
             layers: loaded.layers,
+            shared: loaded.shared,
+            local: loaded.local,
             dut,
             registry,
             chain,

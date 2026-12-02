@@ -163,7 +163,7 @@ impl<'a> Destination<'a> {
     /// The bench of the run, both layers read and layered (ADR 0057). A command's bench
     /// writes its first line to `err` (`hbs_cli.md` "P2-C · 로컬 벤치 층"); a session's run
     /// reads the layers the connection pinned, and nothing else.
-    fn bench(
+    pub(crate) fn bench(
         self,
         err: &mut dyn Write,
     ) -> Result<Option<crate::bench::layers::LoadedBench>, CliError> {
@@ -180,9 +180,9 @@ impl<'a> Destination<'a> {
             .map(Some),
             Self::Session(files, _) => {
                 let path = Path::new(&files.bench.path);
-                let shared = Digest::new(&format!("sha256:{}", files.bench.sha256));
+                let shared = crate::bench::input_digest(&files.bench)?;
                 let local = crate::bench::layers::client_saw(path, files.bench_local.as_ref())?;
-                let loaded = load(path, shared.as_ref(), &local, Said::Quiet)?;
+                let loaded = load(path, Some(&shared), &local, Said::Quiet)?;
                 crate::bench::verify_input(&files.bench, &loaded.shared)?;
                 Ok(Some(loaded))
             }

@@ -352,4 +352,22 @@ fn a_local_layer_is_named_first_and_a_refused_one_stops_the_check() {
         ) && err.lines().count() == 1,
         "{err}"
     );
+
+    // Fix round 1, F1 (judgment J131): a link without its target is a name that cannot be
+    // read, never an absent layer: the check stops, it does not go on with the team file alone.
+    fs::remove_dir(&local).unwrap();
+    let gone = project.join("benches").join("gone.toml");
+    fs::write(&gone, "schema = 1\n").unwrap();
+    std::os::windows::fs::symlink_file(&gone, &local).unwrap();
+    fs::remove_file(&gone).unwrap();
+    let ran = check_bench(&exe, &project, "desk.bench.toml");
+    assert_eq!(ran.exit_code, Some(2), "{}", text(&ran.stderr));
+    assert!(ran.stdout.is_empty());
+    let err = text(&ran.stderr);
+    assert!(
+        err.starts_with(
+            "hbs: bench local layer benches/desk.bench.local.toml: unavailable (could not read file: "
+        ) && err.lines().count() == 1,
+        "{err}"
+    );
 }

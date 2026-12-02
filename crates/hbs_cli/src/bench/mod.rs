@@ -8,6 +8,7 @@ mod discovery;
 mod drive;
 mod interactive;
 pub(crate) mod layers;
+pub(crate) use connection::device_key;
 mod manual;
 mod manual_scope;
 mod observation;
@@ -16,6 +17,7 @@ pub(crate) mod service;
 /// A recorded value as the control protocol carries it; the monitor's projection shares it
 /// (`crate::monitor`, FX-SIMMON).
 pub(crate) use observation::domain_value;
+pub(crate) use selection::digest as input_digest;
 pub(crate) use selection::pin as verify_input;
 
 mod execute;

@@ -1255,8 +1255,8 @@ pub mod bench_layers {                             // hbs_files::bench_layers (�
 
 - `bench_local_beside`: 마지막 경로 조각이 대소문자까지 `.bench.toml`로 끝나고 그 앞에 비지 않은 이름이 있어야 한다(아니면 `NotBenchName`). 답은 같은 폴더의 `<이름>.bench.local.toml`이다. 디스크를 보지 않는다.
 - `read_bench_layers`: 공용 층을 `InputClass::Bench`의 한도로 읽고(`read_input_limited`), 짝의 자리를 `InputClass::BenchLocal`의 한도로 읽는다.
-  - 로컬 층이 **없음**은 파일 시스템이 그 이름이 없다고 답한 때뿐이다(`NotFound`): `local`이 `None`이다.
-  - 그 밖의 실패(권한, 폴더, 링크, 한도, UTF-8은 여기서 보지 않는다)는 `Local(InputError)`다. 빈 층으로 바꾸지 않는다(정직성 7).
+  - 로컬 층이 **없음**은 공용 층과 같은 폴더에 그 이름의 디렉터리 항목이 없을 때뿐이다(판정 J131): `local`이 `None`이다.
+  - 이름이 있는데 닿지 못하면 `Local(InputError)`다: 대상이 없는 링크, 링크 고리, 권한, 폴더, 한도(UTF-8은 여기서 보지 않는다). 폴더 자체에 닿지 못하게 된 경우(공유가 끊긴 것 같은)도 「없음」이 아니라 `Local` 오류다. 빈 층으로 바꾸지 않는다(정직성 7).
   - `expected_shared`와 `expected_local`은 부르는 쪽(엔진)이 클라이언트에게서 받은 것이다. 공용 층의 다이제스트가 다르면 `Shared(InputError::DigestMismatch)`, 로컬 층이 `Present(d)`인데 다르면 `Local(InputError::DigestMismatch)`다. `Present`인데 로컬 층이 없거나 `Absent`인데 있으면 `LocalPresence { expected_present }`다: 엔진은 이 셋을 제어 통로의 `bench_local_mismatch`로 거부한다(`hbs_wire.md`의 「P2-C」). 명령줄(`--bench`)은 `None`과 `Unchecked`를 준다: 읽은 바이트가 그 실행의 것이다.
 - `FileKind`에 `BenchLocal`(`.bench.local.toml`)과 `Suite`(`.suite.toml`)가 더해진다(LB-N, SUITE-N2). `kind_of`는 `.bench.local.toml`을 `.bench.toml`보다 먼저 본다(이름이 `.toml`로 끝나므로 지금은 `Other`다). `InputClass`에 `BenchLocal`과 `Suite`가 더해지고 한도는 `Bench`와 같은 글 한도다.
 
@@ -1285,4 +1285,9 @@ P2-C 판: `tests/bench_layers`의 `the_bench_layer_reads_are_skeletons`(골격�
 
 - **상태.** `bench_local_beside`, `read_bench_layers`는 진짜이고 `BenchLayerError::NotInThisStage`는 없앴다. `FileKind::BenchLocal`과 `InputClass::BenchLocal`(한도는 `Bench`와 같은 글 한도)을 더했다. `InputClass::Suite`와 `FileKind::Suite`는 SUITE-N2의 몫이다.
 - **짝의 글.** 짝의 경로는 받은 경로의 글에서 끝의 `.bench.toml`을 `.bench.local.toml`로 바꾼 것이다: 부르는 쪽이 쓴 구분자(`/`, `\`)가 그대로다(`hbs_cli`의 첫 줄과 진단 줄이 공용 층과 같은 꼴로 짝을 이름 짓는다). 그래서 경로의 글이 그 마지막 조각으로 끝나야 한다: 끝에 구분자가 붙은 경로(`benches/desk3.bench.toml/`)나 유니코드가 아닌 경로는 `NotBenchName`이다.
-- **없음.** 없음은 시스템이 그 이름이 없다고 답한 때(`io::ErrorKind::NotFound`)뿐이다. 그 밖의 실패는 한도 있는 읽기의 오류(`InputError::Limit` 또는 시스템 글의 `InputError::Read`)로 `Local`이다. 로컬 층을 읽지 못하면 기대(`LocalExpect`)를 보기 전에 그 오류다.
+- **없음(수정 회차 1, 판정 J131).** 읽기는 세 물음이다.
+  1. 그 이름의 항목을 링크를 따라가지 않고 묻는다(`symlink_metadata`). 항목이 있으면 읽는다. 읽기의 실패는 무엇이든 오류다. 대상이 없는 링크의 읽기가 `NotFound`라도 오류다. 첫 구현(커밋 `ba3ffade`)은 읽기의 `NotFound`를 없음으로 받아, 대상이 없는 링크를 없는 층으로 읽고 공용 층만으로 진행했다(안전 검토 F1).
+  2. 항목이 없다는 답(`NotFound`)이면 폴더를 나열한다(`read_dir`). 폴더가 답하면 없음이고, 답하지 않으면 그 실패가 오류다.
+  3. 그 밖의 답은 오류다.
+  - 오류는 한도 있는 읽기의 오류(`InputError::Limit` 또는 시스템 글의 `InputError::Read`)로 `Local`이고, 경로는 로컬 층의 것이다. 로컬 층을 읽지 못하면 기대(`LocalExpect`)를 보기 전에 그 오류다.
+  - 시험: 디스크의 링크는 `tests/bench_layers`의 `a_link_that_cannot_be_read_is_an_error_and_a_link_to_a_file_is_read`(파일로 가는 링크, 대상이 없는 링크, 자기 자신을 가리키는 링크)다. 폴더가 답하지 않는 경우처럼 디스크로는 경합으로만 생기는 답은 `src/bench_layers.rs`의 단위 시험 `absent_is_only_no_entry_in_a_folder_that_answers`가 손으로 지은 답으로 본다.

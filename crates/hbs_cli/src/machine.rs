@@ -510,22 +510,13 @@ pub fn persist_journal(
                 });
             }
             let recovery = m::RecoveryPlan {
-                address: m::DeviceKey::for_device(device)
-                    .ok_or_else(|| {
-                        crate::bench::error(hbs_schema::human_text!(
-                            |lang| "{}: {}",
-                            "{}: {}",
-                            device.name.as_str(),
-                            crate::bench::layers::no_address_in(lang)
-                        ))
-                    })?
-                    .map_err(|failure| {
-                        error(hbs_schema::human_text!(
-                            |lang| "Device address: {}",
-                            "장비 주소: {}",
-                            failure.description_in(lang)
-                        ))
-                    })?,
+                address: crate::bench::device_key(device)?.map_err(|failure| {
+                    error(hbs_schema::human_text!(
+                        |lang| "Device address: {}",
+                        "장비 주소: {}",
+                        failure.description_in(lang)
+                    ))
+                })?,
                 type_id: plan.type_id,
                 position: plan.position,
                 open_target: open_target.to_vec(),

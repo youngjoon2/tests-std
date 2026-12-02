@@ -147,6 +147,49 @@ fn absent_is_only_a_name_the_system_does_not_have() {
     remove(&root);
 }
 
+/// Judgment J131 (fix round 1, F1): a name that is there and cannot be read is an error, never
+/// an absent layer: a link without its target and a loop of links. A link to a file is read
+/// through. Catches the shared layer used alone (and so the team file's address opened) because
+/// the read of a dangling link answers `NotFound`.
+#[cfg(windows)]
+#[test]
+fn a_link_that_cannot_be_read_is_an_error_and_a_link_to_a_file_is_read() {
+    use std::os::windows::fs::symlink_file;
+    let (root, folder) = scratch("lb-n-links");
+    let bench = folder.join("desk3.bench.toml");
+    let local = folder.join("desk3.bench.local.toml");
+    write(&bench, SHARED);
+    let unreadable = |what: &str| match read_bench_layers(&bench, None, &LocalExpect::Unchecked) {
+        Err(BenchLayerError::Local(InputError::Read { path, detail })) => {
+            assert_eq!(path, local, "{what}");
+            assert!(!detail.is_empty(), "{what}");
+        }
+        other => panic!("{what}: {other:?}"),
+    };
+
+    let target = folder.join("이 PC 값.toml");
+    write(&target, LOCAL);
+    symlink_file(&target, &local).unwrap_or_else(|e| panic!("making a link: {e}"));
+    let through = read(&bench, None, &LocalExpect::Unchecked);
+    assert_eq!(
+        through.local.map(|file| (file.path, file.bytes)),
+        Some((local.clone(), LOCAL.to_vec()))
+    );
+
+    std::fs::remove_file(&target).unwrap_or_else(|e| panic!("{e}"));
+    unreadable("a link without its target");
+    // The same for a client that saw no local layer: the read fails before the expectation.
+    assert!(matches!(
+        read_bench_layers(&bench, None, &LocalExpect::Absent),
+        Err(BenchLayerError::Local(InputError::Read { .. }))
+    ));
+
+    std::fs::remove_file(&local).unwrap_or_else(|e| panic!("{e}"));
+    symlink_file(&local, &local).unwrap_or_else(|e| panic!("making a loop: {e}"));
+    unreadable("a link to itself");
+    remove(&root);
+}
+
 /// The caller's expectations: the shared digest, and the local layer's presence and digest.
 /// Catches a local layer used although the client saw none (or saw another), a missing local
 /// layer accepted when the client saw one, and a shared layer of other bytes let through.

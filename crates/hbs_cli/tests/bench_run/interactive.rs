@@ -1,6 +1,7 @@
 //! Session control over the real stdio owner and standard driver, with a scratch machine
 //! store. The only socket endpoint is the testkit's scripted loopback byte peer.
 use super::*;
+mod bench_layers;
 mod callback_faults;
 mod debug_faults;
 mod declared_groups;

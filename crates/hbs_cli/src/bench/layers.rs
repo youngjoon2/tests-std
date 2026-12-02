@@ -109,10 +109,12 @@ pub(crate) fn load(
             BenchLayerError::Local(InputError::DigestMismatch { .. })
             | BenchLayerError::LocalPresence { .. } => mismatch(),
             BenchLayerError::Local(error) => {
+                // Every read error names the file it is about.
                 let path = match &error {
-                    InputError::Read { path, .. } | InputError::Limit { path, .. } => path.clone(),
-                    _ => hbs_files::bench_layers::bench_local_beside(path)
-                        .unwrap_or_else(|_| path.to_path_buf()),
+                    InputError::Read { path, .. }
+                    | InputError::Limit { path, .. }
+                    | InputError::DigestMismatch { path, .. } => path.clone(),
+                    InputError::PathForm { text } => std::path::PathBuf::from(text),
                 };
                 CliError::from(BenchLayerFault::Unreadable { path, error })
             }
