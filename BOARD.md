@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-02 | main@963e6bc4(CALC-N1·LB-N·KEY-C 병합, push 전. origin e4715f8c) → 전체 gate | 도는 것: CALC-N2(n5), SUITE-N1(n4). E는 J123. BB3-UI의 A는 보류
+updated: 2026-12-02 | main@963e6bc4(origin 같음, 전체 gate PASS 7,013, 자체 시험 590 PASS. CALC-N1·LB-N·KEY-C) | 도는 것: CALC-N2 수정 회차 1(n5), SUITE-N1(n4), KEY-N1(n1), KEY-N2(g2). E는 J123. BB3-UI의 A는 보류
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
