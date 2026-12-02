@@ -6,6 +6,7 @@
 //! fields and a shown menu, and no row gives it to an editor action; the key editor changes the
 //! editor's rows as any other.
 
+mod fix1;
 mod locked;
 
 use gpui::{Focusable, TestAppContext};

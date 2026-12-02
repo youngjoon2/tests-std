@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use gpui::{EntityInputHandler, TestAppContext};
 use hbs_keymap::{RowOutcome, RowReason};
-use hbs_ui::editor::EditorAction;
+use hbs_ui::editor::{EditorAction, EditorMenu, MenuItem, MenuPurpose};
 use hbs_workspace::DocumentId;
 
 use super::{focus_field, launch_on_text, perform, widget};
@@ -71,23 +71,18 @@ fn each_file(case: impl Fn(&str, &mut AppHarness, DocumentId, &Rc<Cell<u32>>)) {
 
 /// Presses the locked key in the main window, alone and after `ctrl-k` (a chord's first key:
 /// the editor's `ctrl-k ctrl-c` and the shell's chords), and checks each runs the safety action
-/// once and leaves no wait. `before` is the count before. A file that binds `ctrl-k` itself
-/// (`prefix.keymap.toml`) runs that binding at once where it is registered after the chords
-/// (gpui's order), so the wait is checked only where nothing binds `ctrl-k` alone.
+/// once and leaves no wait. `before` is the count before. The chord waits in every file, also
+/// one that binds `ctrl-k` itself (`prefix.keymap.toml`): every chord is registered after every
+/// one-key binding (fix round 1, F2).
 fn press_locked(name: &str, state: &str, h: &mut AppHarness, hits: &Rc<Cell<u32>>, before: u32) {
     h.main_window().key("ctrl-shift-f12");
     h.settle();
     assert_eq!(hits.get(), before + 1, "{name}: {state}");
-    let table = h.read(|a, _| a.registered_keys().table.clone());
-    let prefix = hbs_keymap::KeySequence::parse("ctrl-k").unwrap();
-    let prefix_bound = table.bindings().iter().any(|b| b.keys == prefix);
     h.main_window().key("ctrl-k");
     let waiting = h
         .main_window()
         .update(|w, _| w.pending_input_keystrokes().map(<[_]>::len));
-    if !prefix_bound {
-        assert_eq!(waiting, Some(1), "{name}: {state}: the chord waits");
-    }
+    assert_eq!(waiting, Some(1), "{name}: {state}: the chord waits");
     h.main_window().key("ctrl-shift-f12");
     h.settle();
     assert_eq!(hits.get(), before + 2, "{name}: {state}, after ctrl-k");
@@ -145,12 +140,42 @@ fn the_locked_key_runs_once_from_the_find_fields() {
     });
 }
 
-/// The editor's menu is shown (the context menu at the caret). Catches a menu binding that takes
-/// the locked key; the menu stays.
+/// The editor's menu is shown: the completion menu (the owner's `set_menu`), then the context
+/// menu (`show_context_menu`), each in the `menu` context. The locked key runs the safety action
+/// once alone and once after `ctrl-k` waits, and the menu stays. Catches a menu binding that
+/// takes the locked key, and a chord's wait over a menu that swallows it.
 #[test]
 fn the_locked_key_runs_once_while_the_editors_menu_is_shown() {
     each_file(|name, h, id, hits| {
         let editor = widget(h, id);
+        let mut main = h.main_window();
+        main.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                let menu = EditorMenu {
+                    purpose: MenuPurpose::Completion,
+                    anchor: e.selection().head,
+                    items: vec![MenuItem {
+                        label: "항목".into(),
+                        detail: None,
+                        help: None,
+                        note: None,
+                    }]
+                    .into(),
+                    left_out: 0,
+                };
+                let generation = e.generation();
+                assert_eq!(e.set_menu(generation, Some(menu), window, cx), Ok(true));
+            })
+        });
+        main.draw();
+        drop(main);
+        assert_eq!(
+            menu(h, id).map(|m| m.purpose),
+            Some(MenuPurpose::Completion),
+            "{name}"
+        );
+        press_locked(name, "completion menu", h, hits, 0);
+        assert!(menu(h, id).is_some(), "{name}: the completion menu stays");
         let mut main = h.main_window();
         main.update(|_, cx| {
             editor.update(cx, |e, cx| {
@@ -161,11 +186,13 @@ fn the_locked_key_runs_once_while_the_editors_menu_is_shown() {
         });
         main.draw();
         drop(main);
-        assert!(menu(h, id).is_some(), "{name}");
-        h.main_window().key("ctrl-shift-f12");
-        h.settle();
-        assert_eq!(hits.get(), 1, "{name}: menu");
-        assert!(menu(h, id).is_some(), "{name}: the menu stays");
+        assert_eq!(
+            menu(h, id).map(|m| m.purpose),
+            Some(MenuPurpose::Context),
+            "{name}"
+        );
+        press_locked(name, "context menu", h, hits, 2);
+        assert!(menu(h, id).is_some(), "{name}: the context menu stays");
     });
 }
 

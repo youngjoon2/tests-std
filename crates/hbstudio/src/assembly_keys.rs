@@ -6,10 +6,11 @@
 //! The apply function (`hbstudio.md` KEY-C 2):
 //! 1. builds a gpui binding for each binding of the effective table by the action's owner (the
 //!    shell, the settings window, the review, the conversation, the kit's editor); one id no
-//!    owner builds refuses the table and changes nothing. The bindings are registered in the
-//!    table's order, stably ordered by how many contexts are active above their own (package
-//!    KEY-G3): a context whose gpui name sits on the same element as its parent's (`EditorMenu`
-//!    beside `Editor`, `FindQuery` beside `FindBar`) then outranks it as the deeper context;
+//!    owner builds refuses the table and changes nothing. A binding another one beats is not
+//!    registered, and the others are in the table's order, stably ordered by their number of
+//!    keys and then by how many contexts are active above their own (package KEY-G3): every
+//!    chord's prefix waits, and a context whose gpui name sits on the same element as its
+//!    parent's (`EditorMenu` beside `Editor`, `FindQuery` beside `FindBar`) outranks it;
 //! 2. lets the one-keystroke bindings of the actions that pass a composing field through the
 //!    kit's protection;
 //! 3. replaces every binding at once (`hbs_ui::replace_key_bindings`; its refusal changes
@@ -450,20 +451,52 @@ impl KeyCatalog {
     /// the actions that declare it, `hbs_keymap.md` 9.6). The first binding no owner builds
     /// refuses the table.
     ///
-    /// The order is the table's, stably sorted by the number of the context's ancestors
-    /// (`KeyContext::ancestors`, package KEY-G3). gpui ranks bindings of one depth by their
-    /// order, and two contexts of `hbs_keymap.md` 4 share their element's depth: `EditorMenu`
-    /// is `menu` beside `HbsEditor`, `FindQuery` and `FindReplacement` are beside `HbsFindBar`.
-    /// The sort lets the deeper one outrank its ancestor there, as the table's conflicts say
-    /// (`shadowed`, 10), also for a user row of the ancestor's context written after it. The
-    /// order within one context, which decides `overridden` and `same-key`, stays the table's.
+    /// What is registered is what runs (`hbs_keymap.md` 9.1, package KEY-G3 fix round 1):
+    /// - A binding another one beats (the second of an `overridden` or `same-key` conflict, 10)
+    ///   is left out. gpui runs the next binding of the same keys when the first one goes on
+    ///   (`propagate`, as an editor find action does while the bar is hidden); a beaten binding
+    ///   registered behind it would then run, though the table and the key editor say it never
+    ///   does.
+    /// - The order is the table's, stably sorted first by the number of keys (every binding of
+    ///   one keystroke before every chord), then by the number of the context's ancestors
+    ///   (`KeyContext::ancestors`). gpui gives up a chord's wait when a binding of its first key
+    ///   alone was registered after it; with every chord after every one-key binding a prefix
+    ///   always waits (the 1 s rule of `prefix`, 10). gpui ranks bindings of one depth by their
+    ///   order, and two contexts of `hbs_keymap.md` 4 share their element's depth: `EditorMenu`
+    ///   is `menu` beside `HbsEditor`, `FindQuery` and `FindReplacement` are beside
+    ///   `HbsFindBar`. The second key lets the deeper one outrank its ancestor there, as the
+    ///   table's conflicts say (`shadowed`, 10), also for a user row of the ancestor's context
+    ///   written after it. Bindings of the same keys have the same length, so the order within
+    ///   one context, which decides `overridden` and `same-key`, stays the table's.
     pub fn registration(
         &self,
         table: Arc<EffectiveTable>,
         cx: &App,
     ) -> Result<KeyRegistration, KeysRefused> {
-        let mut ordered: Vec<&hbs_keymap::Binding> = table.bindings().iter().collect();
-        ordered.sort_by_key(|binding| binding.context.ancestors().len());
+        let beaten: Vec<usize> = table
+            .conflicts()
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.kind,
+                    hbs_keymap::ConflictKind::Overridden | hbs_keymap::ConflictKind::SameKey
+                )
+            })
+            .map(|c| c.second)
+            .collect();
+        let mut ordered: Vec<&hbs_keymap::Binding> = table
+            .bindings()
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !beaten.contains(at))
+            .map(|(_, binding)| binding)
+            .collect();
+        ordered.sort_by_key(|binding| {
+            (
+                binding.keys.strokes().len(),
+                binding.context.ancestors().len(),
+            )
+        });
         let mut bindings = Vec::with_capacity(ordered.len());
         for binding in ordered {
             let keys = binding.keys.canonical();
