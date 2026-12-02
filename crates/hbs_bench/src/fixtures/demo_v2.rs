@@ -46,6 +46,7 @@ pub fn manifest_demo_v2() -> PackManifest {
             id: written("demo.spin_up@1", 0),
             file: written("commands/fan.hbt", 1),
         }],
+        command_vectors: None,
         drivers: vec![DriverDecl {
             test_peer: None,
             id: type_name("demo.fan_ascii"),

@@ -399,6 +399,7 @@ pub(crate) fn verdict(judged: Judged) -> EventBody {
         clock: timed.then_some(ClockName::Virtual),
         value: judged.value.map(Into::into),
         origin: judged.origin,
+        computed_from: None,
         samples: judged.samples,
         gap: judged.gap,
         verdict: judged.verdict,

@@ -5,7 +5,7 @@ use hbs_bench::{
     template::{Template, TemplatePart, ValueFormat},
 };
 use hbs_rpc::{Message, MessageKind};
-use hbs_schema::{ClockName, Name, TreeKind, UnitTable, Value};
+use hbs_schema::{ClockName, Name, Origin, TimeInterval, TreeKind, UnitTable, Value};
 use hbs_wire::{
     Known, RawJson,
     device::{self, Body, ErrorKind, ErrorObject, Invoked, Outcome},
@@ -71,6 +71,22 @@ pub(super) fn error(message: &Message) -> Result<ErrorKind, String> {
     }
 }
 
+/// Whether a value the adapter reported stands as its declaration allows: its origin not above
+/// the declared one (`Origin::at_most`: the computed origin, off the ladder, only under a
+/// computed declaration, ADR 0059), the clock the case expects, and an interval whose start is
+/// not after its end. The one check of an output and of a stream item.
+pub(super) fn as_declared(
+    origin: Origin,
+    declared: &Origin,
+    clock: &Known<ClockName>,
+    expected: ClockName,
+    t: &TimeInterval,
+) -> bool {
+    origin.at_most(declared)
+        && *clock == Known::Known(expected)
+        && t.earliest.is_none_or(|earliest| earliest <= t.latest)
+}
+
 pub(super) fn values(
     message: &Message,
     declaration: &ReadingDeclaration,
@@ -109,13 +125,7 @@ pub(super) fn values(
         let Known::Known(origin) = raw.origin else {
             return Err(human!("unknown output origin", "출력의 출처를 모른다"));
         };
-        if origin.rank() > declaration.origin.rank()
-            || raw.clock != Known::Known(clock)
-            || raw
-                .t
-                .earliest
-                .is_some_and(|earliest| earliest > raw.t.latest)
-        {
+        if !as_declared(origin, &declaration.origin, &raw.clock, clock, &raw.t) {
             return Err(human!(
                 "output origin, clock or interval differs: {}",
                 "출력의 출처, 시계나 구간이 다르다: {}",
@@ -246,4 +256,61 @@ pub(super) fn template(
         output.push_str(&peer_text::render(&one, &state, &[], binary)?);
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    //! The check of a reported value against its declaration (`as_declared`, review F2): the
+    //! origin ceiling holds the computed origin off the ladder (ADR 0059). Mutations caught: the
+    //! ceiling compared by `rank` (a computed value then passes under any declared origin, its
+    //! rank `None` being below every rank), the clock or the interval left unchecked.
+
+    use hbs_schema::{ClockName, Nanos, Origin, TimeInterval};
+    use hbs_wire::Known;
+
+    use super::as_declared;
+
+    const AT: TimeInterval = TimeInterval {
+        earliest: Some(Nanos(1)),
+        latest: Nanos(2),
+    };
+
+    fn holds(origin: Origin, declared: Origin) -> bool {
+        as_declared(
+            origin,
+            &declared,
+            &Known::Known(ClockName::Adapter),
+            ClockName::Adapter,
+            &AT,
+        )
+    }
+
+    #[test]
+    fn a_reported_value_stands_under_its_declared_origin_clock_and_interval() {
+        assert!(holds(Origin::Measured, Origin::Measured));
+        assert!(holds(Origin::Commanded, Origin::Measured));
+        assert!(!holds(Origin::Measured, Origin::Commanded));
+        assert!(!holds(Origin::Computed, Origin::Measured));
+        assert!(!holds(Origin::Computed, Origin::Unknown));
+        assert!(!holds(Origin::Measured, Origin::Computed));
+        assert!(holds(Origin::Computed, Origin::Computed));
+        assert!(!as_declared(
+            Origin::Measured,
+            &Origin::Measured,
+            &Known::Known(ClockName::Virtual),
+            ClockName::Adapter,
+            &AT,
+        ));
+        let backwards = TimeInterval {
+            earliest: Some(Nanos(3)),
+            latest: Nanos(2),
+        };
+        assert!(!as_declared(
+            Origin::Measured,
+            &Origin::Measured,
+            &Known::Known(ClockName::Adapter),
+            ClockName::Adapter,
+            &backwards,
+        ));
+    }
 }

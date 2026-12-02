@@ -3,15 +3,16 @@
 //! suite's stop, and an entry of a computed value's inputs.
 //!
 //! The types are real; the layer of a value is `hbs_schema::BenchLayer` and the stop words are
-//! `hbs_schema::StopOn` (one spelling table each, shared with the bench model). Package LB-N
-//! raised [`RECORD_VERSION`](crate::RECORD_VERSION) to 5 with its share: the inputs `bench` and
-//! `bench_local` ([`InputKind`](crate::InputKind)) and the layers of a header device
+//! `hbs_schema::StopOn` (one spelling table each, shared with the bench model).
+//! [`RECORD_VERSION`](crate::RECORD_VERSION) was raised to 5 once, and the shares of the
+//! packages stand in it together. Package CALC-N1 (merged first, it raised the version) added the
+//! computed inputs of the `command_value`, `let` and verdict lines. Package LB-N added the inputs
+//! `bench` and `bench_local` ([`InputKind`](crate::InputKind)) and the layers of a header device
 //! ([`DeviceIdentity::layer`](crate::DeviceIdentity::layer)). The members and variants of the
-//! other shares (`Header::suite`, `EventBody::SuiteStop`, the new spellings of `InputKind`,
-//! `ScopeKind`, `Flow` and `NotRunReason` for a suite, the computed inputs of the
-//! `command_value`, `let` and verdict lines) come with packages SUITE-N1 and CALC-N1: adding
-//! them now would break the struct expressions and exhaustive matches of crates outside this
-//! crate, and stand without their fold rules.
+//! suite's share (`Header::suite`, `EventBody::SuiteStop`, the new spellings of `InputKind`,
+//! `ScopeKind`, `Flow` and `NotRunReason` for a suite) come with package SUITE-N1: adding them
+//! now would break the struct expressions and exhaustive matches of crates outside this crate,
+//! and stand without their fold rules.
 
 use hbs_schema::{BenchLayer, ClockName, Digest, Name, Nanos, Origin, StepRef, StopOn, Verdict};
 
@@ -54,6 +55,10 @@ pub struct SuiteStopEvent {
 pub struct ComputedInput {
     pub arg: Name,
     pub origin: Origin,
+    /// A value this entry stands for is a word its field declares "not known" (L5, judgment
+    /// J132 4): a condition on the computed value is neither true nor false, as one on that
+    /// value is. The member `weak` with its one spelling `not_known`, written only when true.
+    pub not_known: bool,
 }
 
 #[cfg(test)]

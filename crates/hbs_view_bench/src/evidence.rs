@@ -120,6 +120,8 @@ fn origin(lang: hbs_ui::UiLanguage, o: &Origin) -> &'static str {
         }
         Origin::Measured => hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
         Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
+        // ADR 0059: a code command's computed value. Its inputs' words are package CALC-G's.
+        Origin::Computed => hbs_schema::language::StatusWord::Computed.label_with(lang.labels()),
     }
 }
 fn clock(lang: hbs_ui::UiLanguage, c: &ClockName) -> &'static str {

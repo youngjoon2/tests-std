@@ -187,6 +187,7 @@ fn let_event(source: LetSource, origin: Option<Origin>) -> LetEvent {
         source,
         value: LineValue::Known(Value::Int(3)),
         origin,
+        computed_from: None,
         evidence: None,
         clock: None,
     }

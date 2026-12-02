@@ -1,6 +1,7 @@
 //! Writes one record line (`hbs_record.md` 4, 18): `k`, `n`, the members of the line kind in
 //! the order of its table, `source` last, no white space.
 
+use hbs_record::version5::ComputedInput;
 use hbs_record::{
     ActionEvent, ActionOutcome, EndStateEvent, Enter, Event, EventBody, FaultEvent, Header,
     IdentityNote, Leave, LetEvent, LetSource, LimitRefusal, LineLimitNote, LineOutcome,
@@ -154,6 +155,32 @@ fn place(out: &mut Object<'_>, position: &Position, range: &ByteRange) -> Result
     })
 }
 
+/// The inputs of a computed value (record version 5, ADR 0059) as the member `key`: an array of
+/// `{arg, origin, weak?}` in the order held, `[]` when it is empty; `weak` (`not_known`) only on
+/// an entry whose value is a declared "not known" word (judgment J132 4). Nothing when the line
+/// holds none.
+fn computed_inputs(
+    out: &mut Object<'_>,
+    key: &str,
+    inputs: Option<&[ComputedInput]>,
+) -> Result<(), WireError> {
+    let Some(inputs) = inputs else {
+        return Ok(());
+    };
+    out.array(key, |items| {
+        inputs.iter().try_for_each(|input| {
+            items.object(|out| {
+                out.string("arg", input.arg.as_str());
+                out.string("origin", input.origin.as_str());
+                if input.not_known {
+                    out.string("weak", NOT_KNOWN);
+                }
+                Ok(())
+            })
+        })
+    })
+}
+
 /// A list of names written as an array of strings.
 fn names(out: &mut Object<'_>, key: &str, names: &[Name]) {
     let texts: Vec<String> = names.iter().map(|name| name.as_str().to_owned()).collect();
@@ -203,6 +230,7 @@ impl Writer<'_> {
                 if let Some(origin) = event.origin {
                     out.string("origin", origin.as_str());
                 }
+                computed_inputs(out, "from", event.from.as_deref())?;
                 out.number("at", event.at.0);
                 out.string("clock", event.clock.as_str());
                 Ok(())
@@ -951,6 +979,7 @@ impl Writer<'_> {
         if let Some(origin) = verdict.origin {
             out.string("origin", origin.as_str());
         }
+        computed_inputs(out, "computed_from", verdict.computed_from.as_deref())?;
         out.number("samples", verdict.samples);
         if let Some(gap) = verdict.gap {
             out.number("gap", gap);
@@ -1114,6 +1143,7 @@ impl Writer<'_> {
             }
             None => {}
         }
+        computed_inputs(out, "computed_from", line.computed_from.as_deref())?;
         if let Some(evidence) = &line.evidence {
             out.array("evidence", |items| {
                 write_interval(items, evidence);
@@ -1166,3 +1196,6 @@ pub(crate) const ENGINE: &str = "engine";
 pub(crate) const MET: &str = "met";
 /// The `state` of a pack place that was not read (`PackItem::NotRead`).
 pub(crate) const NOT_READ: &str = "not_read";
+/// The one spelling of a computed input's `weak` (`ComputedInput::not_known`, judgment J132 4):
+/// the word the record writes for a declared "not known" value (`IdentityCause::NotKnown`).
+pub(crate) const NOT_KNOWN: &str = "not_known";

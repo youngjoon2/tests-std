@@ -40,6 +40,7 @@ S3-N3이 저장 본문을 채웠다. `codec`는 엄격한 판별 JSON 읽기와 
 |---|---|
 | enable_pack | TrustEntry → () |
 | disable_pack | &TypeName, Version, PackPlace → () |
+| disable_pack_everywhere | &TypeName → Vec<TrustEntry>. 그 팩의 모든 항목(판·자리·개발 중 폴더)을 한 번의 쓰기로 지우고 지운 것을 기록의 차례로 준다. 없으면 빈 답이고 쓰지 않는다(`hbs pack disable <id>`, 꾸러미 PKX, ADR 0060) |
 | read_conformance | &ConformanceKey → Option<ConformanceRead> |
 | record_conformance | ConformanceResult → () |
 | read_permit | &Name → Option<Permit> |

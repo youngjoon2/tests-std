@@ -60,8 +60,8 @@ pub use identity::{IdentityGap, IdentityState, ReportedIdentity, identity_state}
 pub use kind::BenchKind;
 pub use layer::{DutLayer, decode_dut_layer, resolve_profile};
 pub use manifest::{
-    CodeCommandDecl, CommandEntry, DriverBody, DriverDecl, OutputSchema, PackManifest, ParamSchema,
-    RunSpec, decode_manifest,
+    CodeCommandDecl, CommandEntry, DriverBody, DriverDecl, OutputKind, OutputSchema, PackManifest,
+    ParamSchema, RunSpec, decode_manifest,
 };
 pub use model::{InitialState, Rule, RuleEffect, SimModel};
 pub use profile::{

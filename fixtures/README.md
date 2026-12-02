@@ -687,7 +687,7 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `operator.run.jsonl` | 기록 판 4 | 그 테스트를 운영자 없이(호스트가 `none`으로 답함) 돈 시뮬레이션 실행: `ask`는 판정 불가(`no_operator`), `operator`가 테스트를 끊고 그 뒤의 판정 줄은 `not_evaluated(no_operator)`, 정리가 돈다 | `hbs_cli`의 `tests/fx_ask1`(실제 실행과 가린 머리 밖에서 바이트로 같음), `hbs_wire`의 `tests/person_lines` |
 | `operator.xml` | 내보내기 판 2 | 그 기록의 JUnit. 근거는 `ask`(8행)이고 관측값은 답, 출처는 `operator_answer`다 | `hbs_cli`의 `tests/fx_ask1` |
 | `cut.hbt`, `cut.run.jsonl`, `cut.xml` | UTF-8 LF, 기록 판 4, 내보내기 판 2 | 수정 회차 1: 본문의 `operator`만 끊은 테스트, 준비의 `ask`가 끊은 테스트, 준비의 `operator`가 끊은 테스트. 셋 모두 판정 불가이고 준비 실패가 없다. JUnit의 근거는 끊은 사람의 줄이다 | `hbs_cli`의 `tests/fx_ask1`, `hbs_wire`의 `tests/person_lines`(`cut.run.jsonl`) |
-| `record-version.cases` | `hbs-record-version 2` | 판 1·3 기준 기록의 머리(`record` 멤버의 앞부분)를 판 4로 견줄 때 바꾸는 글 셋 | `hbs_cli`의 `tests/support`(`reissued_header`) |
+| `record-version.cases` | `hbs-record-version 2` | 판 1·3 기준 기록의 머리(`record` 멤버의 앞부분)를 판 4로 견줄 때 바꾸던 글 셋. 판 5부터 `hbs_cli`의 `tests/support`(`reissued_header`)는 `s11/record5/record-version.cases`를 읽는다(꾸러미 CALC-N1) | 없음(판 4의 기록) |
 | `diag/ask_in_window.hbt`, `.diag`, `diag/operator_in_window.hbt`, `.diag` | UTF-8 LF, `hbs-diag 1` | `within` 창 아래의 사람의 줄: `ask-in-window`, `operator-in-window`(층 structure, 오류)의 진단 말뭉치 | `hbs_script`의 `src/fixtures/stage2.rs`(`S2_DIAG_CASES`)와 `tests/s2_diag` |
 | `person.transcript` | `hbs-transcript 1 control` | FX-ASK2: `project/tests/answered.hbt`의 시뮬레이션 실행에서 엔진이 클라이언트의 사람에게 사람의 줄마다 묻는 손 대화록. 악수, 시작, 물음 넷(`run.person_asked`: `yes`, `confirmed`, `no`, 그리고 클라이언트가 실제 시간으로 잰 한계의 `timeout`), 답마다 접수 `{"status":"requested"}`와 그 물음의 끝(`run.person_ended`), 끝(`exit_code 1`), 끝내기. 다이제스트는 자리 표시(`a…`, `b…`, `c…`)이고 가린 칸은 `*`다 | `hbs_wire`의 `tests/control/person.rs`, `hbs_cli`의 `tests/fx_ask2`(실제 엔진), `hbs_engine_client`의 `tests/person`(재생 상대), `hbs_runs`의 `tests/runs/person.rs` |
 | `project/tests/answered.hbt` | UTF-8, LF | FX-ASK2: 테스트 셋. 준비에서 공급기를 켜고 `ask`와 `operator`를 묻는 테스트, `wait 100 ms` 뒤의 `ask`, `ask` 하나만 있는 테스트. 1단계 `board_a`(`s1/project/duts/board_a.dut.toml`, `board_a.sim.toml`)로 돈다 | `hbs_cli`의 `tests/fx_ask2`, `hbstudio`의 `tests/fx_ask2`(앱의 실행과 계획 재생) |
@@ -791,6 +791,18 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 - 값: 경로는 가짜 `C:\EXAMPLE\…`, 에이전트 이름은 `example-agent`, 벤치는 `desk1`, 프로젝트는 `example`, `bench_a`다(규칙 6).
 - 읽는 시험: `hbs_control_mcp`의 `tests/control_mcp.rs`가 모든 파일의 꼴을 본다(JSON-RPC의 차례와 취소, 도구 목록이 `hbs_wire::operate::OPERATIONS`와 같음, 도구 결과의 글이 앱의 답과 같음, `! card` 줄이 상태·승인의 두 축이고 그 끝이 다음 답과 같음, 표와 인사의 비밀, 기록과 시작의 `started_by`). 서버·앱 쪽 끝·모델·조립의 바이트와 차례는 구현 꾸러미(AIC-C 계획의 W, M, A, R, P)가 이 파일로 본다.
 
+### s10/control/pack-digest.transcript, s10/pack_archive (꾸러미 PKX, ADR 0060)
+
+팩 설치의 기대 다이제스트와 zip의 기준이다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `control/pack-digest.transcript` | `hbs-transcript 1 control` | `pack.manage`의 `expected_digest`와 답의 `digest_match`: zip의 검사와 그 답(`archive`), 폴더의 설치와 그 답(`pack`). 손으로 썼다. 다이제스트는 꼴만 맞춘 자리 표시 값(`sha256:1111…`)이다. 읽는 시험: `hbs_wire`의 `tests/control`(`a_stated_digest_and_its_match_cross_with_their_bytes`) |
+| `pack_archive/example-1.0.0/`(`pack.toml`, `notes.txt`, `sub/data.txt`) | `pack.toml`의 판 `1.0.0`. UTF-8, LF | zip을 지은 팩 폴더. 손으로 썼다 |
+| `pack_archive/compress-archive.zip` | 없음(바이트, 749바이트) | 위 폴더로 Windows PowerShell 5.1의 `Compress-Archive -Path <폴더> -DestinationPath <zip>`이 지은 zip 그대로다(시험 대상 코드가 아니다). 이름은 `\` 구분자, 하나의 맨 위 폴더, DEFLATE. SHA-256은 `Get-FileHash -Algorithm SHA256`의 `0e9845fbbae643f2d73f3cf2695e60d9753fe31bafc53a9e1cc09c133cb38cc7`이고 읽는 시험 `hbs_files`의 `tests/archive`(`an_archive_of_compress_archive_stages_as_the_folder_it_was_made_from`)가 그 값을 적는다 |
+
+- 손으로 짓는 그 밖의 zip은 파일이 아니라 시험 코드의 바이트다(`hbs_files::fixtures::zip`, 레코드와 DEFLATE 비트를 손으로 짓는 빌더).
+
 ## 2단계 개선의 폴더 (`fixtures/s11/`)
 
 개선 계획 2단계(IMP-009, 005, 008)의 기준이다. 계약 변경 꾸러미 P2-C가 손으로 썼다([ADR 0057](../docs/adr/0057-local-bench-layer.md), [0058](../docs/adr/0058-run-suites.md), [0059](../docs/adr/0059-calc-code-commands.md)). 모두 UTF-8, LF, BOM 없음이고, 시험 대상 코덱이 낸 것을 옮기지 않았다(규칙 2). 다이제스트는 `Get-FileHash -Algorithm SHA256`으로, 실행 입력 다이제스트는 해시한 글을 꾸러미 worktree의 `target\` 아래에 써서 같은 도구로 셌다. 파일마다의 뜻과 그것을 보는 시험은 주인 계약의 절에 있다.
@@ -824,13 +836,13 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `refused/*.pack.toml`, `*.diag` | `hbs-diag 1` | 거부하는 선언 다섯: `two_kinds`(`unit`과 `type`), `like_unknown`(없는 인자를 따름), `computed_roles`(계산 출력과 역할·효과), `computed_mixed`(계산과 측정 출력), `output_type`(모르는 타입 낱말) |
 | `calc.transcript` | `hbs-transcript 1` | 묶음 D의 손 대화록: 계산한 차(시각 없는 출력)와 0 나눗셈의 실패(`detail`) |
 | `variants.lines` | `hbs-lines 1 bundle D` | 묶음 D의 몸: 받는 계산 출력 넷과 실패, 거부하는 꼴 셋(시각이 든 계산 출력, 시각이 없는 측정 출력, `done`의 `detail`), 계산 명령의 콜백과 그 거부 답 |
-| `calc.hbt`, `calc.run.jsonl` | 머리의 `record` 5 | `calc.abs_diff`로 판정하는 테스트와 그 시뮬레이션 기록. 머리의 `@REGISTRY@`, `@INPUT@`, `@CALC_PACK@`는 자리 표시다: 제품 자리의 `calc` 팩 다이제스트는 빌드한 실행 파일이 덮으므로 시험이 실제 값을 자리 표시로 바꿔 견준다 |
+| `calc.hbt`, `calc.run.jsonl` | 머리의 `record` 5 | `calc.abs_diff`로 판정하는 테스트와 그 시뮬레이션 기록. 머리의 `@REGISTRY@`, `@INPUT@`, `@CALC_PACK@`는 자리 표시다: 제품 자리의 `calc` 팩 다이제스트는 빌드한 실행 파일이 덮으므로 시험이 실제 값을 자리 표시로 바꿔 견준다. n 9(계산 값의 `let`)의 명령은 판 2부터의 철자 `{"id","output"}`다: P2-C가 평평한 꼴로 썼던 그 한 줄을 CALC-N1 수정 회차 1이 판정 J132 2로 고쳤다 |
 
 ### s11/record5 (`hbs_record.md`의 「기록 판 5」)
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
 | `v5.lines` | `hbs-lines 1 record` | 판 5의 줄 가운데 위 기록에 없는 꼴: 두 층의 입력과 장비마다의 층이 든 벤치 실행의 머리, 흐름 `suite_setup_failed`, 계획 값만 받은 계산(`from` `[]`), 계산 값의 이름 복사, 약한 근원의 판정 불가 |
-| `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분 |
+| `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분. `hbs_cli`의 `tests/support`(`reversioned`)가 판 1·3·4 기준 기록의 머리를 판 5로 견줄 때 쓴다(꾸러미 CALC-N1) |
 
 - 값: 주소는 `192.0.2.x`, `localhost`, 시리얼은 `EXAMPLE01xx`, USB 식별은 `FFFF:000n`이다(규칙 6).

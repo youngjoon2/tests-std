@@ -269,6 +269,7 @@ pub fn judged(step: StepRef, verdict: Verdict) -> EventBody {
         clock: None,
         value: None,
         origin: None,
+        computed_from: None,
         samples: 0,
         gap: None,
         verdict,

@@ -431,20 +431,21 @@ pub fn archived_header(header: &str) -> String {
 /// The masked header of a reference record of record version 1, 3 or 4 as a writer of this
 /// version writes it, masked (`hbs_wire.md` 8): the member `record` is the version this build
 /// writes (`fixtures/s11/record5/record-version.cases`, by hand; FX-STOP raised it to 2, FX-GEN2
-/// to 3, FX-ASK1 to 4, LB-N to 5; the lines a record of an earlier version holds are written as
-/// before), and every input has its `path_kind`, masked as its path is
-/// (`fixtures/s7/paths/path-kind.cases`, by hand; FX-CLI5: the writer puts it on every input).
-/// Nothing else of the header changes. A reference header whose inputs hold no `path_kind`
-/// (`fixtures/s7/ports/`, FX-PORT: the records of version 3 a lost port cut, their header the
-/// one of the record they widen with `record` 3) takes the masked `path_kind` alone.
+/// to 3, FX-ASK1 to 4, contract change P2-C to 5 once with CALC-N1 and LB-N; the lines a record
+/// of an earlier version holds are written as before), and every input has its `path_kind`,
+/// masked as its path is (`fixtures/s7/paths/path-kind.cases`, by hand; FX-CLI5: the writer puts
+/// it on every input). Nothing else of the header changes. A reference header whose inputs hold
+/// no `path_kind` (`fixtures/s7/ports/`, FX-PORT: the records of version 3 a lost port cut, their
+/// header the one of the record they widen with `record` 3) takes the masked `path_kind` alone.
 pub fn reissued_header(header: &str) -> String {
     with_path_kinds(&reversioned(header))
 }
 
 /// `header`, a reference header of record version 1, 3, 4 or of this version, with the member
-/// `record` this build writes (`fixtures/s11/record5/record-version.cases`, by hand; LB-N raised
-/// it to 5) and nothing else changed: for a reference of version 3 whose inputs hold their
-/// `path_kind` already (FX-GEN2's `layers`).
+/// `record` this build writes (`fixtures/s11/record5/record-version.cases`, by hand; FX-ASK1
+/// raised it to 4, contract change P2-C to 5 once with CALC-N1 and LB-N) and nothing else
+/// changed: for a reference of version 3 whose inputs hold their `path_kind` already (FX-GEN2's
+/// `layers`).
 pub fn reversioned(header: &str) -> String {
     let mut cases = include_str!("../../../../fixtures/s11/record5/record-version.cases").lines();
     let (Some("hbs-record-version 2"), Some(first), Some(third), Some(fourth), Some(now), None) = (

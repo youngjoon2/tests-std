@@ -106,9 +106,10 @@ fn the_types_of_contract_23_are_plain_data() {
     use hbs_bench::{
         Address, Bench, BoundSource, CodeCommandDecl, CommandEntry, Device, DeviceDecl, DriverBody,
         DriverDecl, DutLayer, DutValue, DutWiring, EffectiveLimit, EndpointDecl, FingerprintError,
-        IdentityNote, Image, Inherited, IntersectError, Limit, OutputSchema, PackManifest, PackPin,
-        ParamSchema, Project, RatingCheck, ResolvedRole, RoleLimit, RoleType, RunSpec, TypePin,
-        UnguardedRef, Var, VarValue, Version, VersionReq, Wire, WireTarget, Wiring, WiringProblem,
+        IdentityNote, Image, Inherited, IntersectError, Limit, OutputKind, OutputSchema,
+        PackManifest, PackPin, ParamSchema, Project, RatingCheck, ResolvedRole, RoleLimit,
+        RoleType, RunSpec, TypePin, UnguardedRef, Var, VarValue, Version, VersionReq, Wire,
+        WireTarget, Wiring, WiringProblem,
     };
     plain::<Limit>();
     plain::<RoleLimit>();
@@ -150,6 +151,7 @@ fn the_types_of_contract_23_are_plain_data() {
     plain::<CodeCommandDecl>();
     plain::<ParamSchema>();
     plain::<OutputSchema>();
+    plain::<OutputKind>();
     copied::<BoundSource>();
     copied::<Version>();
     copied::<VersionReq>();

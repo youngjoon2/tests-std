@@ -12,13 +12,15 @@ use std::{
 
 pub(crate) mod command;
 mod command_test;
+mod install;
 pub(crate) mod management;
 mod projection;
 mod testing;
 mod trust;
+pub(crate) use install::{digest, install};
 pub(crate) use testing::capability_name;
 pub(crate) use testing::test;
-pub(crate) use trust::{apply_trust, enable, list};
+pub(crate) use trust::{apply_trust, develop, disable, enable, list};
 
 pub(super) struct Pack {
     found: FoundPack,

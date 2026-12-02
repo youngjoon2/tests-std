@@ -64,6 +64,10 @@ pub enum Origin {
     /// Measured by the device.
     Measured,
     Unknown,
+    /// Computed by a code command from its arguments (ADR 0059, package CALC-N1). No device
+    /// gave it: the origins of its inputs travel with it (`hbs_record`'s list of inputs). It
+    /// stands off the ladder of [`Origin::rank`].
+    Computed,
 }
 
 spellings!(Origin {
@@ -73,11 +77,25 @@ spellings!(Origin {
     SetpointReadback => "setpoint_readback",
     Measured => "measured",
     Unknown => "unknown",
+    Computed => "computed",
 });
 
 impl Origin {
+    /// Every origin in the order of the spelling table (`hbs_schema.md` 7): the order of the
+    /// origins of one argument in a list of inputs (`hbs_record.md`, record version 5).
+    pub const ALL: [Origin; 7] = [
+        Origin::Commanded,
+        Origin::Acknowledged,
+        Origin::CommandedUnconfirmed,
+        Origin::SetpointReadback,
+        Origin::Measured,
+        Origin::Unknown,
+        Origin::Computed,
+    ];
+
     /// Whether a condition on a value of this origin is neither true nor false: `Unknown`
-    /// and `CommandedUnconfirmed`.
+    /// and `CommandedUnconfirmed`. A computed value is weak by its inputs, which this label
+    /// does not hold (`hbs_engine.md`, "계산 코드 명령").
     pub fn is_weak(&self) -> bool {
         matches!(self, Origin::Unknown | Origin::CommandedUnconfirmed)
     }
@@ -85,14 +103,41 @@ impl Origin {
     /// The place in the order used for "an adapter may only lower", from 0 for `Unknown` to
     /// 5 for `Measured`: `Unknown`, `CommandedUnconfirmed`, `Commanded`, `Acknowledged`,
     /// `SetpointReadback`, `Measured`. An origin is above another when its rank is greater.
-    pub fn rank(&self) -> u8 {
+    /// `None` for `Computed`, which is not on the ladder: it is held against no other origin
+    /// (ADR 0059).
+    pub fn rank(&self) -> Option<u8> {
         match self {
-            Origin::Unknown => 0,
-            Origin::CommandedUnconfirmed => 1,
-            Origin::Commanded => 2,
-            Origin::Acknowledged => 3,
-            Origin::SetpointReadback => 4,
-            Origin::Measured => 5,
+            Origin::Unknown => Some(0),
+            Origin::CommandedUnconfirmed => Some(1),
+            Origin::Commanded => Some(2),
+            Origin::Acknowledged => Some(3),
+            Origin::SetpointReadback => Some(4),
+            Origin::Measured => Some(5),
+            Origin::Computed => None,
+        }
+    }
+
+    /// Whether this origin may stand where `ceiling` is the highest allowed: at or below it on
+    /// the ladder of [`Origin::rank`]. An origin off the ladder (`Computed`) is allowed only
+    /// where the ceiling is itself, and no origin of the ladder is allowed under it: a computed
+    /// value is held against its declaration by equality (ADR 0059).
+    pub fn at_most(&self, ceiling: &Origin) -> bool {
+        match (self.rank(), ceiling.rank()) {
+            (Some(rank), Some(highest)) => rank <= highest,
+            _ => self == ceiling,
+        }
+    }
+
+    /// The place of this origin in [`Origin::ALL`], the order of the spelling table.
+    pub fn table_place(&self) -> u8 {
+        match self {
+            Origin::Commanded => 0,
+            Origin::Acknowledged => 1,
+            Origin::CommandedUnconfirmed => 2,
+            Origin::SetpointReadback => 3,
+            Origin::Measured => 4,
+            Origin::Unknown => 5,
+            Origin::Computed => 6,
         }
     }
 }

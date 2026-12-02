@@ -8,6 +8,7 @@
 
 use std::cmp::Ordering;
 
+use hbs_record::version5::ComputedInput;
 use hbs_record::{EndState, Mode, VerdictEvent, VerdictNote};
 use hbs_schema::{
     ClockName, InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, StepRef, TimeInterval,
@@ -37,6 +38,9 @@ pub(crate) struct Judgement {
     pub(crate) evidence: Option<TimeInterval>,
     pub(crate) value: Option<Value>,
     pub(crate) origin: Option<Origin>,
+    /// The inputs of the computed value the line judged (ADR 0059): present exactly when
+    /// `origin` is [`Origin::Computed`].
+    pub(crate) computed_from: Option<Vec<ComputedInput>>,
     pub(crate) samples: u32,
     pub(crate) gap: Option<u64>,
     pub(crate) verdict: Verdict,
@@ -54,6 +58,7 @@ impl Judgement {
             evidence: None,
             value: None,
             origin: None,
+            computed_from: None,
             samples: 0,
             gap: None,
             verdict,
@@ -86,6 +91,7 @@ impl Judgement {
             clock: timed.then_some(clock),
             value: self.value.map(Into::into),
             origin: self.origin,
+            computed_from: self.computed_from,
             samples: self.samples,
             gap: self.gap,
             verdict: self.verdict,
@@ -296,6 +302,54 @@ pub(crate) fn check(against: Against<'_>, reply: &CallReply, at: TimeSpan) -> Ju
         evidence: Some(interval(at)),
         value: Some(seen.value.clone()),
         origin: Some(seen.origin),
+        samples: 1,
+        verdict,
+        ..error
+    }
+}
+
+/// A computed value held against a test at once (ADR 0059, `hbs_engine.md`, "계산 코드
+/// 명령"): the value of a computed command's output or of a name that holds one, with the
+/// inputs it rests on. It has no device time: the line has no window, no evidence and no clock,
+/// and one sample. When an input it rests on is weak (a weak origin, or a value its field
+/// declares "not known", L5) the condition is neither true nor false: 판정 불가(약한 근거)
+/// without a value, with the origin `computed` and its inputs. An operand of
+/// the test from a weak `let` (X3) is inconclusive with that operand's origin, as for any value.
+/// A value the test cannot hold against is an error without evidence.
+pub(crate) fn computed(
+    value: &Value,
+    inputs: &[ComputedInput],
+    test: &Test,
+    weak_operand: Option<Origin>,
+) -> Judgement {
+    let error = Judgement::bare(Verdict::Error);
+    let inconclusive = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
+    if inputs.iter().any(crate::value::weak_input) {
+        return Judgement {
+            origin: Some(Origin::Computed),
+            computed_from: Some(inputs.to_vec()),
+            samples: 1,
+            verdict: inconclusive,
+            ..error
+        };
+    }
+    if let Some(origin) = weak_operand {
+        return Judgement {
+            origin: Some(origin),
+            samples: 1,
+            verdict: inconclusive,
+            ..error
+        };
+    }
+    let verdict = match holds(test, value) {
+        Holds::Yes => Verdict::Pass,
+        Holds::No => Verdict::Fail,
+        Holds::Incomparable => return error,
+    };
+    Judgement {
+        value: Some(value.clone()),
+        origin: Some(Origin::Computed),
+        computed_from: Some(inputs.to_vec()),
         samples: 1,
         verdict,
         ..error
@@ -787,7 +841,7 @@ impl Line {
             self.inside_last = at.end;
             self.inside_value = Some(seen.value.clone());
             self.inside_lowest = match self.inside_lowest {
-                Some(lowest) if lowest.rank() <= seen.origin.rank() => Some(lowest),
+                Some(lowest) if lowest.at_most(&seen.origin) => Some(lowest),
                 _ => Some(seen.origin),
             };
         }
@@ -828,6 +882,7 @@ impl Line {
             evidence,
             value,
             origin: None,
+            computed_from: None,
             samples: self.count,
             gap: (self.count > 0).then_some(self.gap),
             verdict,

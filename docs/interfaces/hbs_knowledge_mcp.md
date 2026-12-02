@@ -51,6 +51,8 @@ parameters의 각 항목은 name, value_type, required, primary, limit, help, de
 
 **판 2의 넓힘(FX-D26, FR 판정 99의 D-26).** `devices`의 선택 멤버 `protections`는 판 2를 넓힌 것이고 판을 올리지 않았다(주도 세션의 판정). 이 문서 첫머리의 "형식에 없는 필드는 오류" 규칙은 그대로다: 이 넓힘부터의 독자는 `protections`를 형식의 멤버로 받고, 그 밖의 모르는 멤버는 지금처럼 오류다. 이 넓힘 전의 독자는 `protections`를 형식에 없는 필드로 거부한다. 스냅샷은 대화마다 같은 빌드가 쓰고 읽으므로 그 길은 생기지 않는다. 멤버가 없는 원소는 보호 선언이 없는 타입으로 읽고, 지금 손 기준(`all-declarations-v2.json` 등)의 바이트는 그대로다. 꼴과 시험은 `hbs_wire.md`의 「지식 정적 입력의 보호 선언」이다.
 
+**판 2의 넓힘(CALC-N1, ADR 0059).** `commands`의 인자와 출력의 `ty`가 코드 명령의 따르는 타입 셋을 싣는다: 인자 `quantity`는 `"any_quantity"`, 인자 `like:<a>`와 출력 `like = "<a>"`는 `{"like":"<a>"}`, 출력 `like_unit = "<u>"`는 `{"like_unit":"<u>"}`다(`hbs_schema::ValueType`의 `AnyQuantity`, `Like`, `LikeUnit`). 계산 출력의 `origin`은 `"computed"`다. 판을 올리지 않은 넓힘이고(위 문단과 같은 까닭: 스냅샷은 대화마다 같은 빌드가 쓰고 읽는다), 계산 명령이 없는 레지스트리의 바이트는 그대로다. 꼴과 시험은 `hbs_wire.md`의 「지식 정적 입력의 따르는 타입」이다.
+
 check와 plan의 응답 본문은 source_digest, registry_digest, registry_generation, selected_profile, diagnostics, unavailable이다. diagnostics 원소는 severity, layer, kind, range([시작, 끝] 바이트), excerpt다. plan에는 원문 계획 문자열 plan과 timeline이 더 있다. timeline은 setup, tests, teardown이며 각 테스트에는 title, line, skipped, watches, setup, body, teardown이 있다. 각 단계는 line, range, item을 갖는다. item의 블록은 parts로 중첩되며 길이는 nanoseconds 또는 unknown(슬롯이면 slot 포함)이다. 사람의 줄은 kind `ask`, `operator`이고 길이는 늘 unknown `person`이다(FX-ASK2, `hbs_wire.md`의 「지식 계산의 사람의 줄」). check-result-v2.json과 plan-result-v2.json은 같은 CRLF 입력의 손 기준이다. 미등록 도구의 프로토콜 오류는 unknown-tool-v2.json에 있다.
 
 ## 프레임, 수명과 오류 (판정 86)

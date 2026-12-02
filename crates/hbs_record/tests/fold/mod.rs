@@ -18,10 +18,11 @@ use crate::support::record::{
 use crate::support::scenarios;
 
 /// FX-STOP raised the record version to 2, FX-GEN2 to 3 (judgment D-22: the header names every
-/// procedure file the run used), FX-ASK1 to 4 (the person lines), LB-N to 5 (contract change
-/// P2-C: the bench layers of a bench run), and the fold reads versions 1 to 4 as before. The
-/// slips it catches: a writer of an old version, a fold that no longer reads the records of
-/// version 1 to 4, and a fold that reads a version it does not know.
+/// procedure file the run used), FX-ASK1 to 4 (the person lines), 5 once for contract change P2-C
+/// (CALC-N1: the origin `computed` and its inputs; LB-N: the bench layers of a bench run), and the
+/// fold reads versions 1 to 4 as before. The slips it catches: a writer of an old version, a fold
+/// that no longer reads the records of version 1 to 4, and a fold that reads a version it does
+/// not know.
 #[test]
 fn the_record_version_is_5_and_versions_1_to_4_are_still_read() {
     assert_eq!(RECORD_VERSION, 5);

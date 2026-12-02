@@ -41,6 +41,7 @@ mod bodies;
 mod bundle_b;
 mod bundle_c;
 mod codec_c;
+mod computed_lines;
 mod control;
 mod cut_lines;
 mod end_lines;

@@ -870,6 +870,7 @@ impl EventLine {
             evidence,
             value,
             origin,
+            computed_from: None,
             samples: self.samples,
             gap: None,
             verdict,

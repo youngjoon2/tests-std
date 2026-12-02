@@ -4,17 +4,21 @@ use super::{bad, trust};
 use crate::{CliError, Install};
 use hbs_bench::{CommandEntry, DriverBody, RunSpec};
 use hbs_catalog::{PackPlace, PackState, Registry, RegistryProblem};
-use hbs_files::executable_pack::{Files, Interpreter};
+use hbs_files::executable_pack::{Files, Interpreter, archive};
 use hbs_machine_store::{
     read::{PackCandidate, StoreRoot, TrustEntry, TrustReader, pack_states_in_project},
     write::{ConformanceKey, ConformanceLevel, MachineStore},
 };
+use hbs_schema::{
+    Digest,
+    language::{LocalizedText, StatusWord},
+};
 use hbs_wire::{
     Known,
     control::{
-        DigestExclusion, PackAction, PackArgv, PackConflict, PackGrant, PackInspection, PackMember,
-        PackOperation as Op, PackPin, PackReport, PackTransport, PackVerification, ReportPlace,
-        ReportState, VerificationLevel,
+        DigestExclusion, DigestMatch, DigestSubject, PackAction, PackArgv, PackConflict, PackGrant,
+        PackInspection, PackMember, PackOperation as Op, PackPin, PackReport, PackTransport,
+        PackVerification, ReportPlace, ReportState, VerificationLevel,
     },
     device::Body,
 };
@@ -262,6 +266,7 @@ fn unreadable(
         grant: Some(g.clone()),
         inspection: None,
         conflict: None,
+        digest_match: None,
     };
     if action.operation == Known::Known(Op::Disable) {
         if action.expected.as_ref() != Some(&g.pin) || action.revoke.as_ref() != Some(&g) {
@@ -280,6 +285,44 @@ fn unreadable(
         report.grant = None;
     }
     Ok(report)
+}
+/// The digest the request states, in its one text form (the wire reads only that form; an
+/// in-process caller is held to it too).
+fn stated(action: &PackAction, path: &Path) -> Result<Option<Digest>, CliError> {
+    action
+        .expected_digest
+        .as_deref()
+        .map(|text| {
+            Digest::new(text).ok_or_else(|| {
+                bad(
+                    path,
+                    hbs_schema::human_text!(
+                        "the expected digest is not sha256: and 64 lowercase hexadecimal digits",
+                        "기대 다이제스트가 sha256:와 소문자 16진 64자리가 아님"
+                    ),
+                )
+            })
+        })
+        .transpose()
+}
+/// The refusal of a stated digest that the bytes read do not have: both values, nothing written.
+pub(crate) fn mismatch(path: &Path, expected: &Digest, actual: &Digest) -> CliError {
+    bad(
+        path,
+        hbs_schema::human_text!(
+            |lang| "{}: expected {}, actual {}",
+            "{}: 기대 {}, 실제 {}",
+            StatusWord::DigestMismatch.text(lang),
+            expected.as_str(),
+            actual.as_str()
+        ),
+    )
+}
+fn matched(subject: DigestSubject, digest: &Digest) -> DigestMatch {
+    DigestMatch {
+        subject: Known::Known(subject),
+        digest: digest.as_str().into(),
+    }
 }
 pub(crate) fn apply(
     action: &PackAction,
@@ -305,10 +348,139 @@ pub(crate) fn apply(
             ),
         ));
     }
+    let stated = stated(action, path)?;
+    if archive::is_archive(path) {
+        return from_archive(action, op, stated.as_ref(), install, root);
+    }
     let files = match Files::for_install(path) {
         Ok(files) => files,
         Err(why) => return unreadable(action, install, root, why),
     };
+    let check = stated
+        .map(|expected| {
+            if files.digest == expected {
+                Ok(matched(DigestSubject::Pack, &expected))
+            } else {
+                Err(mismatch(path, &expected, &files.digest))
+            }
+        })
+        .transpose()?;
+    act(action, op, &files, check, install, root)
+}
+/// An archive (ADR 0060): its stated SHA-256 first, then staged into a folder beside the user
+/// pack place, read as a folder install, and the staging folder discarded whatever came of it.
+/// It is inspected or installed; a permission is for the installed folder.
+fn from_archive(
+    action: &PackAction,
+    op: Op,
+    stated: Option<&Digest>,
+    install: &Install,
+    root: &StoreRoot,
+) -> Result<PackReport, CliError> {
+    let path = Path::new(&action.folder);
+    if !matches!(op, Op::Inspect | Op::Install) {
+        return Err(bad(
+            path,
+            hbs_schema::human_text!(
+                "an archive is inspected and installed; permit the installed folder",
+                "아카이브는 검사하고 설치한다. 허용은 설치한 폴더에 한다"
+            ),
+        ));
+    }
+    let expected = stated.ok_or_else(|| {
+        bad(
+            path,
+            hbs_schema::human_text!(
+                |lang| "{}",
+                "{}",
+                StatusWord::UnavailableNoExpectedDigest.text(lang)
+            ),
+        )
+    })?;
+    let staging = install.user_packs().and_then(Path::parent).ok_or_else(|| {
+        bad(
+            path,
+            hbs_schema::human_text!("no user pack location", "사용자 팩 자리 없음"),
+        )
+    })?;
+    let staged = archive::stage(path, expected, staging).map_err(|e| match &e {
+        archive::ArchiveError::DigestMismatch { expected, actual } => {
+            mismatch(path, expected, actual)
+        }
+        _ => bad(path, LocalizedText::render(|lang| e.message_in(lang))),
+    })?;
+    let staged_text = staged.folder().to_str().map(str::to_owned);
+    let staged_folder = staged.folder().to_path_buf();
+    let result = Files::for_install(staged.folder())
+        .map_err(|why| bad(path, why))
+        .and_then(|files| {
+            let mut shown = action.clone();
+            shown.expected_digest = None;
+            let report = act(
+                &shown,
+                op,
+                &files,
+                Some(matched(DigestSubject::Archive, expected)),
+                install,
+                root,
+            );
+            drop(files);
+            report
+        })
+        // A refusal about the staged files names the archive: the staging folder is gone when
+        // the person reads it.
+        .map_err(|e| match e {
+            CliError::Pack { path: at, detail } if at.starts_with(&staged_folder) => {
+                bad(path, detail)
+            }
+            other => other,
+        });
+    let discarded = staged.discard();
+    let mut report = result?;
+    if let Err(e) = discarded {
+        let done = if op == Op::Install {
+            hbs_schema::human_text!("pack version installed", "팩 판 설치됨")
+        } else {
+            hbs_schema::human_text!("archive inspected", "아카이브 검사함")
+        };
+        return Err(bad(
+            path,
+            hbs_schema::human_text!(
+                |lang| "{} · {}",
+                "{} · {}",
+                done.text(lang),
+                e.message_in(lang)
+            ),
+        ));
+    }
+    if op == Op::Inspect {
+        // The inspected files are in the staging folder, which is gone: the report names the
+        // archive, and each run path as the archive's entry below it.
+        let shown = path_text(path)?;
+        report.folder = shown.clone();
+        if let (Some(inspection), Some(staged_text)) = (report.inspection.as_mut(), staged_text) {
+            for command in &mut inspection.commands {
+                for text in command.program.iter_mut().chain(command.args.iter_mut()) {
+                    if let Some(rest) = text.strip_prefix(staged_text.as_str()) {
+                        *text = format!("{shown}{rest}");
+                    }
+                }
+            }
+        }
+    }
+    Ok(report)
+}
+/// The request on read pack files (a folder, or an archive's staging folder): the report, and
+/// the change the operation asks for. `check` is the stated digest the files were found to have.
+fn act(
+    action: &PackAction,
+    op: Op,
+    files: &Files,
+    check: Option<DigestMatch>,
+    install: &Install,
+    root: &StoreRoot,
+) -> Result<PackReport, CliError> {
+    let path = files.folder();
     let manifest = &files.manifest;
     let v = manifest.version;
     let pin = PackPin {
@@ -329,7 +501,7 @@ pub(crate) fn apply(
     let project_place = project
         .as_ref()
         .map(|(p, _)| hbs_files::project_pack_place(p));
-    let place = placement(&files, install, project_place.as_deref(), &pin.version);
+    let place = placement(files, install, project_place.as_deref(), &pin.version);
     let record = TrustReader::open(root.clone())
         .and_then(|r| r.read_trust())
         .map_err(machine)?;
@@ -402,7 +574,7 @@ pub(crate) fn apply(
         needs_interpreter: false,
     };
     let store = MachineStore::open_writer(root.clone()).map_err(machine)?;
-    describe_execution(&files, interpreter, &store, &mut inspection)?;
+    describe_execution(files, interpreter, &store, &mut inspection)?;
     let needs_interpreter = inspection.needs_interpreter;
     let mut report = PackReport {
         pin,
@@ -412,6 +584,7 @@ pub(crate) fn apply(
         inspection: Some(inspection),
         grant: admission.map(grant).transpose()?,
         conflict: None,
+        digest_match: check.clone(),
     };
     let places = hbs_files::PackPlaces {
         product: Some(install.packs().into()),
@@ -481,7 +654,9 @@ pub(crate) fn apply(
         let mut inspected = action.clone();
         inspected.folder = path_text(&dest)?;
         inspected.operation = Known::Known(Op::Inspect);
-        let published = apply(&inspected, install, root).map_err(|e| {
+        // The installed folder is read again for its report; the stated digest was the input's.
+        inspected.expected_digest = None;
+        let mut published = apply(&inspected, install, root).map_err(|e| {
             bad(
                 &dest,
                 hbs_schema::human_text!(
@@ -500,6 +675,7 @@ pub(crate) fn apply(
                 ),
             ));
         }
+        published.digest_match = check;
         return Ok(published);
     }
     let place = place.filter(|p| *p != PackPlace::Product).ok_or_else(|| {

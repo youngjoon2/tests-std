@@ -47,7 +47,7 @@ fn code_registry(host_only: bool) -> Registry {
                 params: Vec::new(),
                 outputs: vec![CodeOutput {
                     name: name("value"),
-                    unit: Some("rpm".into()),
+                    kind: Some(hbs_catalog::CodeOutputKind::Unit("rpm".into())),
                     origin: Origin::Measured,
                     class: token("level"),
                 }],

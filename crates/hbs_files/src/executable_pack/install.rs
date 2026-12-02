@@ -5,7 +5,10 @@ use std::{collections::BTreeSet, fs, io};
 pub const INSTALL_MEMBERS_MAX: usize = 4096;
 pub const INSTALL_BYTES_MAX: u64 = 256 * 1024 * 1024;
 
-fn component(name: &str) -> bool {
+/// One name of an installed path: not empty, no trailing dot or space, no control character, no
+/// character Windows refuses in a name, no device name (`CON`, `COM1`, ...). The archive reader
+/// checks each name of an entry with the same rule ([`super::archive`]).
+pub(super) fn component(name: &str) -> bool {
     let base = name.split('.').next().unwrap_or("").to_ascii_uppercase();
     !(name.is_empty()
         || name.ends_with(['.', ' '])
@@ -39,7 +42,7 @@ pub(super) fn validate_manifest(manifest: &PackManifest) -> Result<(), String> {
     Ok(())
 }
 #[cfg(windows)]
-mod windows;
+pub(super) mod windows;
 impl Files {
     /// The caller may publish only a folder which was opened with the install bounds.
     pub fn install_to(&self, user: &Path) -> Result<PathBuf, String> {

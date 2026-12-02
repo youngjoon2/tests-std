@@ -45,7 +45,206 @@ fn report() -> PackReport {
             sandbox: false,
         }),
         conflict: None,
+        digest_match: None,
     }
+}
+fn panel_in(cx: &mut TestAppContext) -> (Entity<PacksPanel>, &mut gpui::VisualTestContext) {
+    cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        let mut p = PacksPanel::new(look.clone(), 0, cx);
+        p.controls = Some(Controls::new(&look, 2, w, cx));
+        p
+    })
+}
+fn folder_of(c: &Controls) -> &Entity<TextInput> {
+    &c.folder
+}
+fn interpreter_of(c: &Controls) -> &Entity<TextInput> {
+    &c.interpreter
+}
+fn expected_of(c: &Controls) -> &Entity<TextInput> {
+    &c.expected
+}
+fn type_in(
+    panel: &Entity<PacksPanel>,
+    w: &mut gpui::VisualTestContext,
+    field: fn(&Controls) -> &Entity<TextInput>,
+    text: &str,
+) {
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            field(p.controls.as_ref().unwrap())
+                .update(cx, |v, cx| v.set_value(text, w, cx))
+                .unwrap();
+        })
+    });
+    w.run_until_parked();
+}
+fn value(
+    panel: &Entity<PacksPanel>,
+    w: &mut gpui::VisualTestContext,
+    field: fn(&Controls) -> &Entity<TextInput>,
+) -> String {
+    w.update(|_, cx| {
+        field(panel.read(cx).controls.as_ref().unwrap())
+            .read(cx)
+            .value()
+            .to_owned()
+    })
+}
+const ZIP: &str = "C:/example/downloads/example-1.0.0.zip";
+
+/// PKX-G (ADR 0060): the install dialog holds [Browse…] beside the folder, [Browse zip…], and
+/// [Browse…] beside the interpreter, the field of the expected digest and the note that a match
+/// is no signature; its title says it installs a pack (folder or zip). Catches a button or the
+/// field left out of the dialog, and the note lost.
+#[gpui::test]
+fn the_install_dialog_has_its_browse_buttons_the_digest_field_and_its_note(
+    cx: &mut TestAppContext,
+) {
+    let (panel, w) = panel_in(cx);
+    w.update(|w, cx| panel.update(cx, |p, cx| p.open_install(w, cx)));
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    for words in ["찾아보기…", "zip 찾아보기…", "팩 설치…"] {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(words).into_boxed_str());
+        assert!(w.debug_bounds(selector).is_some(), "{words}");
+    }
+    assert!(
+        w.debug_bounds("pack-digest-note").is_some(),
+        "the note of the digest"
+    );
+}
+
+/// PKX-G (a): each [Browse…] opens the system path window the folder opening uses: a folder for
+/// the pack, a file for a zip and for the interpreter. The choice fills its own field; a closed
+/// window changes nothing; a file that is not a `.zip` from [Browse zip…] is said and not taken.
+/// Catches the window asked for files where a folder is meant (or the reverse), the choice put
+/// into another field, and a cancelled window that empties a field.
+#[gpui::test]
+fn each_browse_opens_the_system_path_window_and_fills_its_field(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    for (what, chosen, field, folders) in [
+        (Browse::Folder, FOLDER, 0, true),
+        (Browse::Archive, ZIP, 0, false),
+        (Browse::Interpreter, "C:/example/runtime.exe", 1, false),
+    ] {
+        w.update(|w, cx| panel.update(cx, |p, cx| p.browse(what, w, cx)));
+        assert!(w.did_prompt_for_paths(), "{what:?}");
+        w.simulate_path_prompt_response(|options| {
+            assert_eq!(
+                (options.directories, options.files, options.multiple),
+                (folders, !folders, false),
+                "{what:?}"
+            );
+            Some(vec![std::path::PathBuf::from(chosen)])
+        });
+        w.run_until_parked();
+        let read = if field == 0 {
+            value(&panel, w, folder_of)
+        } else {
+            value(&panel, w, interpreter_of)
+        };
+        assert_eq!(read, chosen, "{what:?}");
+    }
+    // Closed without a choice: the field keeps its path.
+    w.update(|w, cx| panel.update(cx, |p, cx| p.browse(Browse::Folder, w, cx)));
+    w.simulate_path_prompt_response(|_| None);
+    w.run_until_parked();
+    assert_eq!(value(&panel, w, folder_of), ZIP);
+    // Not a zip from [Browse zip…].
+    w.update(|w, cx| panel.update(cx, |p, cx| p.browse(Browse::Archive, w, cx)));
+    w.simulate_path_prompt_response(|_| Some(vec!["C:/example/notes.txt".into()]));
+    w.run_until_parked();
+    assert_eq!(value(&panel, w, folder_of), ZIP);
+    assert_eq!(
+        w.update(|_, cx| panel.read(cx).message.clone()).as_deref(),
+        Some(".zip 파일이 아님 · C:/example/notes.txt")
+    );
+}
+
+/// PKX-G (b), ADR 0060: the stated digest goes with every request of the dialog, in its one text
+/// form; a zip without one cannot be inspected or installed (`쓸 수 없음(기대 다이제스트 없음)`,
+/// ux 3) and a malformed one is refused before anything is sent. Catches the field not sent, a
+/// zip inspected without its digest, and a typed digest that is not one reaching the engine.
+#[gpui::test]
+fn the_stated_digest_goes_with_the_request_and_a_zip_needs_one(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    let digest = format!("sha256:{}", "c".repeat(64));
+    type_in(&panel, w, folder_of, ZIP);
+    let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
+    let none = hbs_schema::language::StatusWord::UnavailableNoExpectedDigest
+        .text(hbs_schema::language::Language::Korean);
+    assert_eq!(reasons[0].as_deref(), Some(none), "[Inspect folder]");
+    assert_eq!(reasons[1].as_deref(), Some(none), "[Install this version]");
+    type_in(&panel, w, expected_of, "sha256:CCCC");
+    let refused = w.update(|_, cx| panel.read(cx).action(Op::Inspect, cx).unwrap_err());
+    assert_eq!(
+        refused,
+        "기대 다이제스트가 sha256:와 소문자 16진 64자리가 아님"
+    );
+    type_in(&panel, w, expected_of, &digest);
+    let asked = w.update(|_, cx| panel.read(cx).action(Op::Inspect, cx).unwrap());
+    assert_eq!(asked.expected_digest.as_deref(), Some(digest.as_str()));
+    assert_eq!(asked.folder, ZIP);
+    // A folder takes no digest, or one.
+    type_in(&panel, w, expected_of, "");
+    type_in(&panel, w, folder_of, FOLDER);
+    let asked = w.update(|_, cx| panel.read(cx).action(Op::Inspect, cx).unwrap());
+    assert_eq!(asked.expected_digest, None);
+}
+
+/// PKX-G (b), the confirmation text (ADR 0060, ux 3): a report whose stated digest matched says
+/// `다이제스트 일치`, what was hashed and the value, then that it is no signature, in the detail
+/// list and in the install's confirmation, in the window's language. Catches the match left out
+/// of what the person approves, the archive's SHA-256 shown as the pack digest, and the meaning
+/// sentence lost.
+#[gpui::test]
+fn a_matched_digest_and_its_meaning_are_in_the_confirmation(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    let digest = format!("sha256:{}", "c".repeat(64));
+    type_in(&panel, w, folder_of, ZIP);
+    type_in(&panel, w, expected_of, &digest);
+    let mut inspected = report();
+    inspected.folder = ZIP.into();
+    inspected.place = Known::Known(ReportPlace::Input);
+    inspected.state = Known::Known(ReportState::NotEnabled);
+    inspected.grant = None;
+    inspected.digest_match = Some(DigestMatch {
+        subject: Known::Known(DigestSubject::Archive),
+        digest: digest.clone(),
+    });
+    let matched = format!("다이제스트 일치 · 아카이브 SHA-256 · {digest}");
+    let meaning =
+        "받은 바이트가 이 값의 바이트라는 뜻이다. 누가 만들었는지는 말하지 않는다. 서명이 아니다.";
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.show_report(inspected.clone(), cx);
+            p.request(Op::Install, cx);
+            let prompt = p.confirmation.clone().unwrap();
+            assert!(prompt.text.contains(&matched), "{}", prompt.text);
+            assert!(prompt.text.contains(meaning), "{}", prompt.text);
+            assert_eq!(
+                prompt.action.expected_digest.as_deref(),
+                Some(digest.as_str())
+            );
+        })
+    });
+    let english = report_lines(hbs_ui::UiLanguage::English, &inspected);
+    assert!(english.contains(&format!("Digest matches · Archive SHA-256 · {digest}")));
+    assert!(english.contains(
+        &"The bytes received are the bytes of this value. It does not say who made them. It is not a signature."
+            .to_owned()
+    ));
+    let mut folder = inspected;
+    folder.digest_match = Some(DigestMatch {
+        subject: Known::Known(DigestSubject::Pack),
+        digest: digest.clone(),
+    });
+    assert!(
+        report_lines(hbs_ui::UiLanguage::Korean, &folder)
+            .contains(&format!("다이제스트 일치 · 팩 다이제스트 · {digest}"))
+    );
 }
 #[test]
 fn known_grant_and_unknown_pack_state_have_separate_labels() {

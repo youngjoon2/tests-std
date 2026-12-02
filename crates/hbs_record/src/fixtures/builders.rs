@@ -294,6 +294,7 @@ pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) 
         clock: None,
         value: None,
         origin: None,
+        computed_from: None,
         samples,
         gap: None,
         verdict,

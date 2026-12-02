@@ -9,7 +9,7 @@ use hbs_schema::Layer;
 /// Every kind with its fixed name and its layer. A failure that the DUT decoder or the planner
 /// also reports has their name. The subset marker `not-supported-yet` is gone: the decoder
 /// reads the whole type file (`hbs_catalog.md` 16.11, plan C-7).
-pub const NAMES: [(CatalogKind, &str, Layer); 32] = [
+pub const NAMES: [(CatalogKind, &str, Layer); 35] = [
     (CatalogKind::KeyUnknown, "key-unknown", Layer::Structure),
     (CatalogKind::KeyMissing, "key-missing", Layer::Structure),
     (CatalogKind::KeyConflict, "key-conflict", Layer::Structure),
@@ -100,6 +100,14 @@ pub const NAMES: [(CatalogKind, &str, Layer); 32] = [
         "safe-verb-invalid",
         Layer::Binding,
     ),
+    // Contract change P2-C (ADR 0059, "넓힌 코드 명령"): a code command declaration's.
+    (CatalogKind::LikeUnknown, "like-unknown", Layer::Binding),
+    (CatalogKind::ComputedMixed, "computed-mixed", Layer::Binding),
+    (
+        CatalogKind::ComputedReachesDevice,
+        "computed-reaches-device",
+        Layer::Binding,
+    ),
 ];
 
 /// The layer section 5.2 gives `kind`.
@@ -145,7 +153,10 @@ fn listed(kind: CatalogKind) -> bool {
         | CatalogKind::PairIncomplete
         | CatalogKind::EffectSideUnknown
         | CatalogKind::TwinIncomplete
-        | CatalogKind::SafeVerbInvalid => NAMES.iter().any(|(named, _, _)| *named == kind),
+        | CatalogKind::SafeVerbInvalid
+        | CatalogKind::LikeUnknown
+        | CatalogKind::ComputedMixed
+        | CatalogKind::ComputedReachesDevice => NAMES.iter().any(|(named, _, _)| *named == kind),
     }
 }
 

@@ -85,10 +85,12 @@ pub use limits::{
 pub use profiles::{check_profiles, run_profiles};
 pub use run::{run, run_bench, run_bench_console};
 pub use stage_three::{
-    ConsoleSignal, EngineCode, ExpectedInput, ExpectedRunDigest, ImageOverride, PackEnableCode,
-    PackEnableRequest, PackListCode, PackListRequest, PackTestCode, PackTestRequest, ProbeCode,
-    ProbeRequest, RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine,
-    engine_at, engine_stdio, pack_enable, pack_list, pack_test, probe, run_console, safe,
+    ConsoleSignal, EngineCode, ExpectedInput, ExpectedRunDigest, ImageOverride, PackDigestCode,
+    PackDigestRequest, PackDisableCode, PackDisableRequest, PackEnableCode, PackEnableRequest,
+    PackInstallCode, PackInstallRequest, PackListCode, PackListRequest, PackTestCode,
+    PackTestRequest, ProbeCode, ProbeRequest, RunExpectations, RunRequirement, SafeCode,
+    SafeRequest, console_input, engine, engine_at, engine_stdio, pack_develop, pack_digest,
+    pack_disable, pack_enable, pack_install, pack_list, pack_test, probe, run_console, safe,
 };
 mod export;
 pub mod presentation;

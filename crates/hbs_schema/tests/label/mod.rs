@@ -46,10 +46,18 @@ fn origins_have_their_spellings() {
         (Origin::SetpointReadback, "setpoint_readback"),
         (Origin::Measured, "measured"),
         (Origin::Unknown, "unknown"),
+        (Origin::Computed, "computed"),
     ];
     for (label, spelling) in table {
         assert_eq!(label.as_str(), spelling);
         assert_eq!(Origin::parse(spelling), Some(label));
+    }
+    // The table of all origins is the spelling table, in its order (record version 5 orders
+    // the origins of one argument by it).
+    let all: Vec<Origin> = table.iter().map(|(label, _)| *label).collect();
+    assert_eq!(Origin::ALL.to_vec(), all);
+    for (place, label) in Origin::ALL.iter().enumerate() {
+        assert_eq!(usize::from(label.table_place()), place, "{label:?}");
     }
     for text in NOT_SPELLINGS
         .into_iter()
@@ -70,8 +78,34 @@ fn the_origin_order_rises_from_unknown_to_measured() {
         Origin::SetpointReadback,
         Origin::Measured,
     ];
-    let ranks: Vec<u8> = rising.iter().map(Origin::rank).collect();
-    assert_eq!(ranks, [0, 1, 2, 3, 4, 5]);
+    let ranks: Vec<Option<u8>> = rising.iter().map(Origin::rank).collect();
+    assert_eq!(ranks, [0, 1, 2, 3, 4, 5].map(Some));
+    for (place, origin) in rising.iter().enumerate() {
+        for (other, ceiling) in rising.iter().enumerate() {
+            assert_eq!(
+                origin.at_most(ceiling),
+                place <= other,
+                "{origin:?} {ceiling:?}"
+            );
+        }
+    }
+}
+
+/// ADR 0059: a computed value stands off the ladder. It has no rank, it is allowed only under a
+/// computed ceiling, and no origin of the ladder is allowed under a computed ceiling. The slips:
+/// a rank given to it (a computed output passing a measured ceiling, or the reverse), or a
+/// computed value refused under its own declaration.
+#[test]
+fn a_computed_origin_is_off_the_ladder_and_matches_only_itself() {
+    assert_eq!(Origin::Computed.rank(), None);
+    assert!(Origin::Computed.at_most(&Origin::Computed));
+    assert!(!Origin::Computed.is_weak());
+    for origin in Origin::ALL {
+        if origin != Origin::Computed {
+            assert!(!Origin::Computed.at_most(&origin), "{origin:?}");
+            assert!(!origin.at_most(&Origin::Computed), "{origin:?}");
+        }
+    }
 }
 
 #[test]

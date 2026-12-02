@@ -1933,7 +1933,7 @@ pub const EXPECTED_MAX: &str = "expected_max";
 
 ## 넓힌 코드 명령 (계약 변경 P2-C, ADR 0059)
 
-[ADR 0059](../adr/0059-calc-code-commands.md)의 레지스트리 몫이다. 매니페스트의 키는 `hbs_bench.md` 35절, 인자의 결합과 따르는 차원의 정적 검사는 `hbs_plan.md`의 「따르는 차원과 계산 출처」, 실행은 `hbs_engine.md`의 「계산 코드 명령」이다. 구현은 꾸러미 CALC-N1이다. 앞의 선언(고정 단위의 출력, 고정 차원의 인자, 장비의 출처)은 모두 같은 `CommandDef`로 묶인다.
+[ADR 0059](../adr/0059-calc-code-commands.md)의 레지스트리 몫이다. 매니페스트의 키는 `hbs_bench.md` 35절, 인자의 결합과 따르는 차원의 정적 검사는 `hbs_plan.md`의 「따르는 차원과 계산 출처」, 실행은 `hbs_engine.md`의 「계산 코드 명령」이다. 꾸러미 CALC-N1이 구현했다. 앞의 선언(고정 단위의 출력, 고정 차원의 인자, 장비의 출처)은 모두 같은 `CommandDef`로 묶인다.
 
 **인자 타입 낱말(코드 명령의 `params.<이름>.type`에서만).**
 
@@ -1969,7 +1969,12 @@ pub const EXPECTED_MAX: &str = "expected_max";
 | `computed-mixed` | error | binding | 명령의 `id` 값 |
 | `computed-reaches-device` | error | binding | 명령의 `id` 값 |
 
-**모델(CALC-N1).** `CodeParameter`와 `CodeOutput`(`code_command.rs`)이 넓힌 꼴을 지니고, `Param`에 따르는 차원(`Follow::AnyQuantity`, `Follow::Like(Name)`), `Output`에 출력의 꼴(`OutputShape::Fixed(Unit)`, `Typed(ValueType)`, `Like(Name)`, `LikeUnit(Name)`)이 더해진다. 이름은 그 꾸러미가 정하고 이 절에 적는다. 앞의 선언으로 지은 `CommandDef`의 값은 바뀌지 않는다.
+**모델(CALC-N1).** 선언 쪽: `CodeParameter`는 그대로다(`declared`가 `quantity`, `like:<인자>`를 쓴 그대로 지닌다). `CodeOutput::kind: Option<CodeOutputKind>`(`Unit(String)`, `Type(Spanned<String>)`, `Like(Spanned<Name>)`, `LikeUnit(Spanned<Name>)`)가 `unit` 자리를 대신했다(`hbs_files`가 `hbs_bench::OutputKind`를 옮긴다). 정의 쪽: 따르는 차원과 출력의 꼴은 `Param`·`Output`의 새 멤버가 아니라 그 `value_type`의 갈래다(계약이 적었던 `Follow`·`OutputShape`와 다름, 까닭은 아래): 인자 `quantity`는 `ValueType::AnyQuantity`, `like:<a>`는 `ValueType::Like(a)`, 출력 `like = "<a>"`는 `ValueType::Like(a)`(`unit` `None`), `like_unit = "<u>"`는 `ValueType::LikeUnit(u)`(`unit` `None`), `type`은 그 타입(`unit` `None`), `unit`은 지금처럼 `Quantity(차원)`과 `Some(단위)`다(`hbs_schema.md` 6절). `is_computed(def)`는 출력이 있고 모두 `computed`인 정의다. 앞의 선언으로 지은 `CommandDef`의 값은 바뀌지 않는다.
+
+- **까닭.** `Param::value_type`은 필수 멤버라 따르는 인자를 `Follow`로 따로 두면 그 자리에 지어낸 타입을 넣어야 한다. 그러면 따르는 차원을 모르는 읽는 쪽(완성, 양식, 지식 MCP, CSV 변환)이 그 지어낸 차원으로 값을 받는다. 갈래로 두면 그 읽는 쪽은 `#[non_exhaustive]`의 와일드카드로 어느 값도 받지 않고(정직성 7), 아는 쪽(계획, 엔진, 호스트)만 호출의 차원으로 푼다. 바깥 크레이트의 구조체 식도 바뀌지 않는다.
+- **타입 파일의 `computed`.** 출처 `computed`는 코드 명령의 것이다. 타입 파일의 읽기가 그것을 쓰면 `origin-unknown`이다(값 범위, 낱말 「장비의 읽기는 선언하지 않는다」). 장비가 잰 값이 계산 값으로 보이지 않게 한다.
+- **차례.** 묶기는 역할, 인자(앞에서부터, `like:`의 고리와 대상은 인자를 다 읽은 뒤), 출력(앞에서부터), 그다음 `computed-mixed`, `computed-reaches-device`의 차례로 보고 첫 지적에서 멈춘다(앞의 코드 명령 진단과 같다: 선언 하나에 지적 하나, 층은 `binding`). 따르는 인자의 `range`와 `default`는 그 값에 `value-type`이다. `like:` 뒤가 이름이 아니면 `like-unknown`이다.
+- **시험.** `tests/code_commands/`: 인자 낱말의 타입, `like-unknown`의 다섯 경우(없는 인자, 글 인자, 자기 자신, 둘의 고리, 이름 아님)와 범위, 따르는 인자의 `range`·`default`, 출력의 네 꼴(그리고 `float`·`voltage`·`quantity`의 `value-type`, 없음의 `unit-missing`), 출력의 `like-unknown` 넷, `computed-mixed`와 `computed-reaches-device`(역할, 효과), `is_computed`. `tests/kind/`의 표에 세 종류. 손 바이트는 `hbs_files`의 `tests/calc_declarations/`가 읽는다.
 
 **손 기준.** `fixtures/s11/calc/pack.toml`(받는 선언 열둘, 다음 절), `refused/like_unknown.pack.toml`, `refused/computed_roles.pack.toml`, `refused/computed_mixed.pack.toml`, `refused/output_type.pack.toml`(이 절의 진단, `.diag`에 위치와 범위).
 
@@ -2034,4 +2039,4 @@ pub const EXPECTED_MAX: &str = "expected_max";
 
 ### 시험(구현 꾸러미)
 
-CALC-N1: 넓힌 선언의 표마다 행마다, 받는 선언 열둘의 `CommandDef`, 거부 다섯(`fixtures/s11/calc/refused/`)의 진단. CALC-N2: 벡터 모두 통과, 실패의 까닭, `calc.run.jsonl`과 같은 기록, EOF에서 스스로 끝남, 정규식 크레이트가 이 크레이트에만 있음(gate의 `regex-only-in-calc`).
+CALC-N1(구현함): 넓힌 선언의 표마다 행마다(`hbs_catalog`의 `tests/code_commands/`), 받는 선언 열둘의 `CommandDef`와 거부 다섯(`fixtures/s11/calc/refused/`)의 진단(`hbs_files`의 `tests/calc_declarations/`: 매니페스트를 바이트에서 읽고 적재기와 `Registry::build`로 묶는다). CALC-N2: 벡터 모두 통과, 실패의 까닭, `calc.run.jsonl`과 같은 기록, EOF에서 스스로 끝남, 정규식 크레이트가 이 크레이트에만 있음(gate의 `regex-only-in-calc`).

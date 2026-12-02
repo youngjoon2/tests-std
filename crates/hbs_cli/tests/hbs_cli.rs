@@ -24,6 +24,7 @@ mod fx_cli2;
 
 mod bench_run;
 mod binary;
+mod calc;
 mod check;
 mod conformance_data;
 mod control;

@@ -382,6 +382,71 @@ fn without_host_only_the_command_cannot_be_simulated() {
     );
 }
 
+/// PKX-N 3 (ADR 0060, DRAFT-2 3.6): a project pack that `hbs pack dev` recorded in development
+/// keeps running its `host_only` command after its files changed since the grant (the run passes
+/// both tests through the real simulator and command process), where an ordinary grant of the
+/// same bytes before the edit is `허용 뒤 바뀜` and the run is refused before the process starts
+/// (exit 2, `code-host-unavailable`). The engine refuses an unattended permit for a pack in
+/// development (`hbs_engine`'s `a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it`).
+/// Catches `pack dev` writing an ordinary grant, and a development grant bound to its digest.
+#[test]
+fn a_pack_in_development_runs_its_host_only_command_after_an_edit() {
+    if supervised("fx_simcmd::a_pack_in_development_runs_its_host_only_command_after_an_edit") {
+        return;
+    }
+    let case = Case::new(&case_folder(), READ, true);
+    let pack = case.project.join(".hbstudio").join("packs").join("acme");
+    let manifest = pack.join("pack.toml");
+    let current = fs::read(&manifest).unwrap();
+    // The grant sees the manifest before an edit; the run sees it after (the bytes the hand
+    // transcript greets with).
+    let mut before = current.clone();
+    before.extend_from_slice(b"# EXAMPLE before the edit\n");
+    fs::write(&manifest, &before).unwrap();
+    hbs_machine_store::fixtures::write_trust(&case.root, &TrustRecord { entries: vec![] }).unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = hbs_cli::pack_develop(
+        &hbs_cli::PackEnableRequest {
+            folder: pack.clone(),
+            interpreter: None,
+        },
+        &case.install(),
+        &case.root,
+        &mut std::io::Cursor::new(b"acme\n"),
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(
+        code.unwrap(),
+        hbs_cli::PackEnableCode::Enabled,
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    fs::write(&manifest, &current).unwrap();
+    let (code, _, err, folder) = case.run(&[]);
+    assert_eq!(code, ExitCode::Clean, "{err}");
+    assert_both_ran(&record(&folder));
+    // The same grant as an ordinary one: the edited pack is not permitted to run.
+    let mut trust = hbs_machine_store::read::TrustReader::open(case.root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap();
+    assert_eq!(trust.entries.len(), 1);
+    assert_eq!(
+        trust.entries[0].development_folder.as_deref(),
+        Some(pack.as_path())
+    );
+    trust.entries[0].development_folder = None;
+    hbs_machine_store::fixtures::write_trust(&case.root, &trust).unwrap();
+    fs::remove_dir_all(&folder).unwrap();
+    let (code, _, err, _) = case.run(&[]);
+    assert_eq!(code, ExitCode::Errored, "{err}");
+    assert!(
+        err.contains("code-host-unavailable: acme.adc_read@1"),
+        "{err}"
+    );
+}
+
 /// A library caller that gives the run no PC store: no pack permission can be read, so the
 /// `host_only` command is `code-host-unavailable` with that reason on its refusal (exit 2), and
 /// no process starts. Catches a refusal that does not say why, and a host that starts a command

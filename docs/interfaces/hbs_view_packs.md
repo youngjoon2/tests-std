@@ -56,3 +56,13 @@ AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 �
 - 키 없는 상세 줄(드라이버와 타입의 행, `No declared drivers` 같은 안내)은 위 구역 행의 키 칸에서 시작한다(구역 행의 안쪽 여백 10 DIP). 앞은 10 DIP 왼쪽이었다.
 - 꺼진 허용·허용 해제는 저마다 자기 이유를 단추(꺼진 이유, 툴팁)와 그 줄 아래에 보인다. 두 이유가 다르면 줄이 둘이고, 같으면 한 줄이다(`ux.md` 3절 「같은 이유는 한 번 표시한다」). 그대로이고 시험을 더했다.
 - 시험: `src/manager/tests.rs`의 `the_title_and_the_key_less_detail_lines_keep_the_mocks_columns`(UI 14와 18), `each_off_permission_button_says_its_own_reason`.
+
+## 꾸러미 PKX: 찾아보기, 기대 다이제스트, zip ([ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
+
+- **머리 단추와 대화상자.** 이름이 [팩 설치…] / [Install pack…]다(앞은 [폴더에서 설치…]). 첫 줄 「팩 폴더 또는 zip의 절대 경로」 칸 곁에 폴더를 고르는 [찾아보기…]와 파일을 고르는 [zip 찾아보기…], 「인터프리터 절대 경로」 칸 곁에 파일을 고르는 [찾아보기…], 그 아래 「기대 다이제스트(zip은 필수)」 칸과 흐린 보조 글 `보내는 쪽이 hbs pack digest로 준다. 일치는 바이트가 그 값의 바이트라는 뜻이고 서명이 아니다`다. 탭 차례는 칸 곁의 단추가 그 칸 바로 뒤다(같은 탭 번호, 그리는 차례).
+- **찾아보기(a).** 폴더 열기가 쓰는 시스템 경로 창(`cx.prompt_for_paths`)을 연다: 폴더는 `directories`, zip과 인터프리터는 `files`, 하나만. 고른 경로가 그 칸에 들어간다(친 것과 같다. 칸의 바뀜이 검사 결과를 지운다). 닫은 창은 아무것도 바꾸지 않는다. 창의 오류는 `시스템 경로 창 · <글>`, UTF-8이 아닌 경로는 `UTF-8 경로 필요`, [zip 찾아보기…]로 고른 `.zip`이 아닌 파일은 `.zip 파일이 아님 · <경로>`이고 칸을 바꾸지 않는다. 실제 시스템 창은 소유자 확인 필요다.
+- **기대 다이제스트(b).** 칸이 비면 다이제스트 없이, 아니면 `sha256:`와 소문자 16진 64자리 하나만 받아 모든 요청의 `expected_digest`에 싣는다. 다른 꼴이면 단추가 꺼지고 이유가 `쓸 수 없음(기대 다이제스트가 sha256:와 소문자 16진 64자리가 아님)`이다. 경로가 `.zip`으로 끝나고 칸이 비면 [폴더 검사]와 [이 판 설치]가 `쓸 수 없음(기대 다이제스트 없음)`이다(패널은 키를 칠 때 파일 시스템을 보지 않으므로 이름만 본다. 폴더인지는 엔진이 본다). 목록에서 팩을 고르거나 설치 뒤 설치한 폴더를 다시 검사할 때는 칸을 비운다(그 값은 친 입력의 것이다).
+- **확인 글(b).** 답에 `digest_match`가 있으면 상세와 확인 창에 상태 줄 밑으로 두 줄이 온다: `다이제스트 일치 · 팩 다이제스트 · <값>` 또는 `다이제스트 일치 · 아카이브 SHA-256 · <값>`(아이콘 Info), 그리고 `받은 바이트가 이 값의 바이트라는 뜻이다. 누가 만들었는지는 말하지 않는다. 서명이 아니다.` 영어는 `Digest matches · Pack digest · <value>`, `Digest matches · Archive SHA-256 · <value>`, `The bytes received are the bytes of this value. It does not say who made them. It is not a signature.`이다. 불일치는 엔진의 거부이고 `팩 작업 실패 · … · 이유 · 다이제스트 불일치: 기대 <값>, 실제 <값>`으로 보인다.
+- **zip(c).** zip의 검사 답은 자리가 `input`이라 [허용]·[개발 중으로 지정]·[허용 해제]는 지금처럼 `쓸 수 없음(사용자 또는 프로젝트 팩 자리 필요)`이다. [이 판 설치]는 zip을 사용자 자리에 풀어 게시하고, 그 뒤 패널은 설치한 폴더를 기대 다이제스트 없이 다시 검사한다.
+- **[적합성 시험]은 없다.** 앞(FU-ENG)과 같다: 팩 관리자의 어느 작업도 적합성을 돌리지 않는다. 넣는 것은 다음 꾸러미의 몫이다(ADR 0060 결정 5).
+- 시험: `src/manager/tests.rs`의 `the_install_dialog_has_its_browse_buttons_the_digest_field_and_its_note`, `each_browse_opens_the_system_path_window_and_fills_its_field`(시험 플랫폼의 `simulate_path_prompt_response`로 창의 선택지와 답), `the_stated_digest_goes_with_the_request_and_a_zip_needs_one`, `a_matched_digest_and_its_meaning_are_in_the_confirmation`.
