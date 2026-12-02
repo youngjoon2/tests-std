@@ -16,14 +16,21 @@ use std::{
 };
 
 pub(super) fn supervisor(name: &str) -> bool {
-    hbs_testkit::supervise(
-        name,
-        hbs_testkit::Limits {
-            case: Duration::from_secs(90),
-            reap: Duration::from_secs(30),
-        },
-    ) == hbs_testkit::Role::Supervisor
+    hbs_testkit::supervise(name, LIMITS) == hbs_testkit::Role::Supervisor
 }
+
+/// A case whose verdict the real engine's 3 s lease decides (package LOAD-3): its worker runs
+/// while no other supervised case of this test process runs (`hbs_testkit::supervise_alone`, as
+/// for the product's deadlines in FU3-CONF, judgment J82). The heartbeat goes from the test
+/// thread's foreground, which the load of the other cases can keep from running.
+pub(super) fn supervisor_alone(name: &str) -> bool {
+    hbs_testkit::supervise_alone(name, LIMITS) == hbs_testkit::Role::Supervisor
+}
+
+const LIMITS: hbs_testkit::Limits = hbs_testkit::Limits {
+    case: Duration::from_secs(90),
+    reap: Duration::from_secs(30),
+};
 
 #[derive(Default)]
 struct Pending<E> {
