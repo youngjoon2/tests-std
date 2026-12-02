@@ -109,12 +109,13 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 
 ```
 hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]
+hbs run --suite <묶음 파일> [--dut <file.dut.toml>]... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--image <이름>=<경로>]... [--require verified]
 ```
 
-첫 인자가 `run`이거나 없거나 다른 어느 명령도 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다(지금의 줄. 꾸러미 FX-PROF가 `--dut`를 `(--dut <file.dut.toml>)...`로 넓혔다, 20.3.1절. 그 앞의 줄은 `--dut <file.dut.toml>`이었다. 계약 52가 22.2절의 선택을 넣었다. 1단계는 `사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`, S2-N16b부터 3단계 전까지는 `--test`, `--tag`까지였다). 영어 줄은 `Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]`이다. `fmt`의 줄은 19.1절, `check`와 `plan`의 줄은 20.3절, 그 밖의 명령의 줄은 22.2절과 FX-CLI 절이다(FX-GEN2가 지금 동작에 맞췄다, FX-DOC1 요청).
+첫 인자가 `run`이거나 없거나 다른 어느 명령도 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다(지금의 줄. 꾸러미 SUITE-N2가 실행 묶음의 꼴(ADR 0058, 「P2-C · 실행 묶음」)을 ` | --suite …`로 뒤에 더했다. 꾸러미 FX-PROF가 `--dut`를 `(--dut <file.dut.toml>)...`로 넓혔다, 20.3.1절. 그 앞의 줄은 `--dut <file.dut.toml>`이었다. 계약 52가 22.2절의 선택을 넣었다. 1단계는 `사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`, S2-N16b부터 3단계 전까지는 `--test`, `--tag`까지였다). 영어 줄은 `Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified] | --suite <suite file> [--dut <file.dut.toml>]... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--image <name>=<path>]... [--require verified]`이다. `fmt`의 줄은 19.1절, `check`와 `plan`의 줄은 20.3절, 그 밖의 명령의 줄은 22.2절과 FX-CLI 절이다(FX-GEN2가 지금 동작에 맞췄다, FX-DOC1 요청).
 
 ```
-사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified]
+사용법: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--test <id 또는 제목>]... [--tag <태그>]... [--image <이름>=<경로>]... [--require verified] | --suite <묶음 파일> [--dut <file.dut.toml>]... (--simulated | --bench <파일> --arm <허가 id>) --out <폴더> [--image <이름>=<경로>]... [--require verified]
 ```
 
 ### 3.2 이 단계가 받는 것
@@ -327,9 +328,11 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | 2d | `[<단계>] 정지: <위치>`, `[<단계>] 두 번째 정지: <위치>` | 엔진이 받아들인 사람의 정지마다(`RunResult::stops`), 기록 순서로. 위치가 없으면 `위치 없음`(FX-STOP) |
 | 2e | `[<단계>] <끝>: <위치>` | 줄이 따로 없는 실행의 끝마다(`RunResult::ends`, 기록 판 3의 `run_end`), 기록 순서로, 정지의 줄 뒤. `<끝>`은 7.6절의 낱말, 위치가 없으면 `위치 없음`(FX-END, 7.7절) |
 | 3 | `[<단계>] 끝 상태 <역할> 채널 <채널>: <끝 상태>` | 확인됨이 아닌 끝 상태마다, fold의 순서로 |
+| 3a | `[<단계>] 묶음 <이름> · 테스트 <n>[, <판정 낱말> <k>]…[ · 묶음 준비 실패][ · 묶음 중단: <위치>][ · 정리 실패]` | 실행 묶음의 기록(머리에 `suite`가 있다)일 때 한 번, 마지막 줄 앞(꾸러미 SUITE-N2, ADR 0058) |
 | 4 | `기록: <실행 폴더>` | 언제나, 마지막 줄 |
 
 - `<단계>`는 `RunResult::source`의 단계 라벨이다: `Simulated` → `시뮬레이션 실행`, `Bench` → `벤치 실행`(3단계).
+- **실행 묶음의 줄(3a, 꾸러미 SUITE-N2).** `<이름>`은 머리의 `suite.name`이다. `테스트 <n>`과 `<판정 낱말> <k>`는 프로필 여럿의 요약 행(20.7.1절의 4)과 같은 셈이다: 들어간 테스트와 실행의 끝이 남긴 선택 테스트(`미평가(묶음 중단)` 포함)의 수, 판정 낱말마다의 수(ux 3 판정 축의 차례, 0인 낱말은 없다). 그 뒤는 일어난 것만 이 차례로 붙는다: 묶음 준비가 실패했으면(`RunResult::suite_setup_failed`) ` · 묶음 준비 실패`, 중단 정책이 멈췄으면(`RunResult::suite_stop`) ` · 묶음 중단: <위치>`(위치는 2d행의 꼴: 머리의 그 테스트 입력의 경로, 줄, `[경로 마디]`. 그 테스트의 단계다), 묶음 범위의 정리가 실패했으면(`suite_scope.cleanup_failed`) ` · 정리 실패`. 낱말은 ux 3의 고정 낱말이다. 영어 줄은 `[<stage>] Suite <name> · tests <n>[, <verdict> <k>]…[ · Suite setup failed][ · Suite stopped: <place>][ · Teardown failed]`다. 묶음이 아닌 기록에는 이 줄이 없다. 예(손 기록 `nightly.run.jsonl`의 실행): `[시뮬레이션 실행] 묶음 nightly · 테스트 2, 실패 1, 미평가(묶음 중단) 1 · 묶음 중단: suites\..\tests\fail_current.hbt:3 [file/test:1]`. 시험: `src/output.rs`의 `a_suites_line_counts_its_tests_and_says_what_stopped_it`, `tests/suites/command_line.rs`.
 - `<판정>`은 7.2절의 판정 낱말이다. 테스트의 `file_setup_failed`가 참이면 그 뒤에 `, 파일 준비 실패`, `setup_failed`가 참이면 `, 준비 실패`, `cleanup_failed`가 참이면 `, 정리 실패`가 붙는다(여럿이면 그 순서로). 예: `[시뮬레이션 실행] 통과, 정리 실패: <제목>`, `[시뮬레이션 실행] 오류, 준비 실패: <제목>`, `[시뮬레이션 실행] 오류, 파일 준비 실패: <제목>`(파일 `setup`이 실패해 돌지 않은 테스트, `hbs_record.md` 6.3절의 규칙 3).
 - `<제목>`은 `TestResult::title` 그대로다.
 - 정리 실패의 상세 줄은 파일 요약 뒤에 기록 순서로 둔다(판정 38). `[<단계>] 정리 실패: <입력>:<줄> [<범위>] (<종류>)`로 적는다. 원래 단계가 없는 자원 해제는 위치에 `기록 #<n>`을 쓴다.
@@ -1094,7 +1097,7 @@ hbs run   <test.hbt>... (--dut <file.dut.toml>)... --simulated --out <folder> [-
 | | `--dut`, `--simulated`, `--out`, 그 밖 | 3.3절 그대로다. 나중의 선택 목록에서 `--test`와 `--tag`가 빠진다 |
 
 - 빠진 것을 보는 차례: `check`와 `plan`은 테스트 파일(`Missing { option: "<test.hbt>" }`), `--dut`. `run`은 3.3절 그대로다.
-- 사용법 줄은 첫 인자로 고른다(19.7절의 9를 넓힌다): `check`면 `사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>`(FX-PROF부터. 영어 줄은 `Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>`. 그 앞의 줄은 `--dut <file.dut.toml>`이고 `| --bench`가 없었다), `plan`이면 `사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...`(FX-GEN2부터. 영어 줄은 `Usage: …`에 `[--test <id or title>]... [--tag <tag>]...`), `fmt`면 19.1절의 줄, 그 밖(첫 인자가 없음 포함)은 `run`의 줄이다. `run`의 줄은 S2-N16b부터 `사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...`(3.1절)이고 그때까지는 1단계의 줄이었다.
+- 사용법 줄은 첫 인자로 고른다(19.7절의 9를 넓힌다). 꾸러미 SUITE-N2가 세 줄의 끝에 실행 묶음의 꼴을 더했다: `check`의 줄 끝에 ` | --suite <묶음 파일> [--dut <file.dut.toml>]...`(영어 ` | --suite <suite file> [--dut <file.dut.toml>]...`), `plan`의 줄 끝에 ` | --suite <묶음 파일> [--dut <file.dut.toml>]`(영어 ` | --suite <suite file> [--dut <file.dut.toml>]`), `run`의 줄은 3.1절이다. 아래는 그 앞의 줄이다. `check`면 `사용법: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id 또는 제목>]... [--tag <태그>]... | --bench <파일>`(FX-PROF부터. 영어 줄은 `Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>`. 그 앞의 줄은 `--dut <file.dut.toml>`이고 `| --bench`가 없었다), `plan`이면 `사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...`(FX-GEN2부터. 영어 줄은 `Usage: …`에 `[--test <id or title>]... [--tag <tag>]...`), `fmt`면 19.1절의 줄, 그 밖(첫 인자가 없음 포함)은 `run`의 줄이다. `run`의 줄은 S2-N16b부터 `사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...`(3.1절)이고 그때까지는 1단계의 줄이었다.
 - **명령 없음의 글**(결정 22절: 병합 때마다 사실이어야 한다). 계약 행은 `parse_args`에 명령을 더하지 않았으므로 글은 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다` 그대로였다. `check`와 `plan`을 명령으로 만든 S2-N16a가 그 글을 `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다`로, 그것을 고정한 시험(`tests/args`의 첫 인자 표, `tests/binary`의 8.1절 행)과 함께 바꿨다(8.1절, `src/main.rs`의 단위 시험).
 - `run`이 받는 테스트 파일이 하나 이상이 되어(S2-N16b) 1단계의 `TestCount { count: 2 }`와 그 글을 고정한 시험(`tests/load`의 `a_request_without_exactly_one_test_file_stops_at_once`, `src/text.rs`의 `the_load_errors_have_the_words_of_8_2`)이 바뀌었다: `TestCount`는 0개일 때만이고 글은 20.9절이다. 종료 코드(2)는 그대로다. 적재 길이 바뀌어 기대가 바뀐 다른 1단계 시험은 20.14절의 넘김 목록과 20.19절의 14에 있다.
 
@@ -2064,10 +2067,10 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 | 실행이나 열린 벤치 연결이 있을 때의 제어 입력의 끝(EOF) | 2 (`Errored`). FU3-ENG 앞에는 0이었다 | 그 경우의 진단(유휴 벤치의 `idle_control_loss=eof` 같은 것) 그대로 |
 | 심장박동 만료(실행이나 열린 벤치 연결이 있을 때만 잰다) | 2 (`Errored`). FU3-ENG 앞에는 0이었다 | 그 경우의 진단(유휴 벤치의 `idle_control_loss=heartbeat_expired` 같은 것) 그대로 |
 | 제어 상실(위의 어느 것이든)이 끊은 실행의 `run.finished` 끝 코드가 4(끝 상태가 확인되지 않음, 기록이 미완) | 4 (`Unconfirmed`). 다른 코드보다 먼저다 | 그 실행의 진단 그대로 |
-| 엔진 내부의 실패(실행이나 벤치 작업자의 실패, 순서가 어긋난 실행 갱신 같은 것)로 세션이 먼저 끝남 | 실패한 차례가 시작될 때 엔진이 실행을 쥐고 있었으면(시작을 받아 `run.finished`를 아직 보내지 않음) 4: 그 실행의 끝을 읽지 않았다(리뷰 A-F6). 그 오류의 코드(`CliError::exit_code`)나 앞서 제어 상실이 끊은 실행의 접힌 코드가 4여도 4. 그 밖은 2. 세션을 닫은 끝(0)이 아니다(FU3-ENG F2) | 그 오류 한 줄(`hbs.exe`가 오류를 말하는 줄과 같다) |
+| 엔진 내부의 실패(실행이나 벤치 작업자의 실패, 순서가 어긋난 실행 갱신 같은 것)로 세션이 먼저 끝남 | 실패한 차례가 시작될 때 엔진이 실행을 쥐고 있었으면(시작을 받아 `run.finished`를 아직 보내지 않음) 4: 그 실행의 끝을 읽지 않았다(리뷰 A-F6). 그 오류의 코드(`CliError::exit_code`)나 앞서 제어 상실이 끊은 실행의 접힌 코드가 4여도 4. 그 밖은 2. 세션을 닫은 끝(0)이 아니다(FU3-ENG F2) | 그 오류 한 줄(`hbs.exe`가 오류를 말하는 줄과 같다). 엔진은 다른 끝처럼 출력이 받아 둔 답을 쓴 뒤에 끝나고, 쓰지 못하면 위 `output_failed` 줄처럼 그 까닭을 한 번 더 말한다(꾸러미 LOAD-4N. 끝 코드는 이 줄의 것 그대로다) |
 
 - 제어를 잃은 뒤에는 그 통로의 요청을 더 받지 않는다: 뒤이어 온 `engine.shutdown`에도 답하지 않는다.
-- 시험: `tests/bb_fn/`의 `a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0`(실제 `hbs.exe engine`, `--lang` 없음·`en`·`ko`: 악수 앞의 JSON 아닌 줄, 악수 뒤의 JSON 아닌 줄, 묻지 않은 응답은 2와 원인 한 줄과 그 뒤 답 없음, 손 악수 `c_handshake`는 0과 두 답), `a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more`(실제 `hbs.exe engine`, 세 언어 선택: 손 악수의 판 번호만 바꾼 `engine.initialize`는 `protocol_mismatch` 답 하나, 2, stderr 없음, 뒤의 `engine.shutdown`에 답 없음. 리뷰 C-F9), `tests/fx_stop/`의 `a_wrong_control_line_is_recorded_as_a_protocol_fault`(실행 중의 묻지 않은 응답: 기록의 `protocol_fault`, 엔진 2), `src/engine_control/serve_tests.rs`의 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`(이 시험 실행 파일의 프로세스로 띄운 이 크레이트의 엔진 세션, 실행 갱신의 순서를 어기는 실행 작업자: 시작 답 없이 stderr 한 줄 `hbs: Engine control: Unavailable (progress before started)`, 4. 입력은 열려 있어 제어 상실이 아니다. 리뷰 A-F6, C-F9). EOF와 심장박동 만료는 아래 「바뀜(FU3-ENG)」의 시험들이 본다(앞에는 `tests/control/`의 `lost_control` 시험들이 0을 보았다).
+- 시험: `tests/bb_fn/`의 `a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0`(실제 `hbs.exe engine`, `--lang` 없음·`en`·`ko`: 악수 앞의 JSON 아닌 줄, 악수 뒤의 JSON 아닌 줄, 묻지 않은 응답은 2와 원인 한 줄과 그 뒤 답 없음, 손 악수 `c_handshake`는 0과 두 답), `a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more`(실제 `hbs.exe engine`, 세 언어 선택: 손 악수의 판 번호만 바꾼 `engine.initialize`는 `protocol_mismatch` 답 하나, 2, stderr 없음, 뒤의 `engine.shutdown`에 답 없음. 리뷰 C-F9), `tests/fx_stop/`의 `a_wrong_control_line_is_recorded_as_a_protocol_fault`(실행 중의 묻지 않은 응답: 기록의 `protocol_fault`, 엔진 2), `src/engine_control/serve_tests.rs`의 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`(이 시험 실행 파일의 프로세스로 띄운 이 크레이트의 엔진 세션, 실행 갱신의 순서를 어기는 실행 작업자: 시작 답 없이 stderr 한 줄 `hbs: Engine control: Unavailable (progress before started)`, 4. 입력은 열려 있어 제어 상실이 아니다. 리뷰 A-F6, C-F9. 실패 앞에 받아 둔 악수의 답은 엔진이 끝나기 전에 쓰인다)와 `an_answer_the_output_cannot_write_after_an_internal_failure_is_said`(같은 실패에 출력이 쓰지 못함: 그 줄 뒤에 출력의 줄 한 번, 4, 답 없음. 둘 다 아래 「꾸러미 LOAD-4N」). EOF와 심장박동 만료는 아래 「바뀜(FU3-ENG)」의 시험들이 본다(앞에는 `tests/control/`의 `lost_control` 시험들이 0을 보았다).
 
 **바뀜(FU3-ENG, 주도 세션의 판정 J73).** 앞의 계약은 제어 입력의 끝과 심장박동 만료의 끝 코드를 정하지 않았고, 구현은 둘 다 0이었다. 그래서 그 사이 실행이 중단되어도 끝 코드만 보는 쪽에는 정상 끝으로 보였다(정직성 6). J73:
 
@@ -2400,7 +2403,7 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 
 ## 기록 내보내기 (계약 50)
 
-`hbs export <실행 폴더> --format junit|csv`는 그 폴더의 run.jsonl을 계약 19의 fold로 읽고 보관한 테스트 입력 사본의 해시와 id를 확인해 내보내기 판(지금 판 2, `hbs_record.md` 「내보내기 판 2」. FX-GEN2가 이 글의 낡은 「판 1」을 고쳤다)의 바이트를 stdout에 쓴다. 현재 프로젝트·팩·설치 디렉터리·장비가 필요하지 않다. 성공은 0이다. 인자·읽기·기록·출력 오류는 stderr에 원인이 있고 종료 코드는 2다. 내보내기 성공과 원래 실행의 판정은 독립이다. 전역 옵션 `--lang en|ko`는 사람이 읽는 진단과 사용법에만 적용한다.
+`hbs export <실행 폴더> --format junit|csv`는(폴더 여럿은 「P2-C · 실행 묶음」의 「여러 기록의 내보내기」, SUITE-N2) 그 폴더의 run.jsonl을 계약 19의 fold로 읽고 보관한 테스트 입력 사본의 해시와 id를 확인해 내보내기 판(지금 판 2, `hbs_record.md` 「내보내기 판 2」. FX-GEN2가 이 글의 낡은 「판 1」을 고쳤다)의 바이트를 stdout에 쓴다. 현재 프로젝트·팩·설치 디렉터리·장비가 필요하지 않다. 성공은 0이다. 인자·읽기·기록·출력 오류는 stderr에 원인이 있고 종료 코드는 2다. 내보내기 성공과 원래 실행의 판정은 독립이다. 전역 옵션 `--lang en|ko`는 사람이 읽는 진단과 사용법에만 적용한다.
 
 작성부터 시뮬레이션과 내보내기까지의 예는 [시나리오 작성에서 실행 기록 내보내기까지](../spec/scenario-and-export.md)에 있다.
 
@@ -2657,6 +2660,28 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - **시험.** `tests/bench_run/interactive/safety.rs`의 `a_late_restart_failure_is_recorded_shown_and_the_bench_stays_open`(실제 `hbs.exe` 엔진 모드, 참을성 있는 데모 드라이버, 루프백 상대). 상대는 다시 연결을 받아 답하지 않고 쥔다(`hold_later_connections`, `hbs_testkit.md` 12.4절). 재시작한 드라이버는 열기의 기한(호출 기한 5 s)을 그 열기를 받은 때부터 재므로, 재시작을 요청한 때부터 같은 5 s를 재는 사다리의 기한보다 반드시 늦게 실패한다. 엔진은 늦음을 시각으로 정하므로 결과는 호스트가 그 답과 기한의 `Wake`를 어느 차례로 주든 늦은 결과다: sleep도 상대의 풀어 줌도 없이 결정적이다. 본다: 세션이 닫히지 않음, `finished`의 실행, 다시 연결 하나, 벤치 관찰의 `detail` `restart_failed_late`, 장비 상태 `상태 알 수 없음`과 접속점 근거(출처 `기록`, 늦은 결과의 목록 `[restart_failed_late]`, 원인 `restart_failed…`), 채널 `알 수 없음`, 기록에서 `unknown` 끝 상태 뒤의 `restart_failed_late`(원인 `restart_failed`)와 제때의 `restart_failed` 없음과 꼬리. 수정 회차 1이 더한 다음 실행: 무장 요청이 `safe_plan_unstored`로 거부되고 장비에 아무것도 가지 않음(다시 연결도 없음), "안전 상태로"가 곧바로 채널 `unknown`(까닭 `adapter_ended`)으로 답하고 세션이 열린 채임. 그 뒤 제어의 끝으로 끝나는 세션(종료 코드 2, stderr에 내부 오류 없음), 잠금 풀림, 상대의 일지(첫 연결의 바이트 그대로). 잡는 변이: 늦은 결과가 세션을 끝냄(옛 동작), 기록이나 화면이 그것을 보이지 않음, 사다리의 `restart_failed`로 적음, 다음 실행이 끝난 끝점에 보냄(오지 않을 `Lost`를 기다리거나 링크 오류로 끝남).
 - **확인하지 못한 것.** 늦은 *성공*은 이 프로세스 시험으로 만들 수 없다: 제품 드라이버의 열기 기한이 사다리의 재시작 기한과 같아서, 열기가 사다리의 기한 뒤에 성공하는 창은 재시작 프로세스의 띄우기와 초기화의 시간뿐이다. 그 길은 엔진 시험(`hbs_engine.md` 17.9.1절의 `a_late_opened_adapter_gets_nothing_and_is_ended_unused`, `a_connection_whose_adapter_the_ladder_ended_gets_nothing_more`)과 링크 시험(`an_adapter_a_restart_opened_ends_on_end_adapter_unused`)이 나누어 본다. 화면의 대응은 `src/bench/observation.rs`의 단위 시험 `each_late_result_keeps_the_device_unknown_and_the_connections_late_history`가 본다. 실장비의 느린 열기는 보지 않았다.
 
+## 꾸러미 LOAD-4N: 흔들리던 단위 시험 둘 (판정 J148)
+
+원인은 서로 다르다. 첫째는 시험이 프로세스의 공유 상태를 두 번 읽은 것이고, 둘째는 제품이다: 내부 실패로 끝나는 엔진이 출력이 받아 둔 답을 쓰기 전에 끝날 수 있었다. 엔진 끝 코드 표(J73·J75·J76), 제품의 기한과 상수는 바꾸지 않았다.
+
+- **`src/bench/layers/tests.rs`의 `a_bench_is_read_as_its_two_layers_and_layered`(공유 상태).**
+  - 관찰: 전체 단위 시험 실행에서 `left: "hbs: bench local layer: none\n"`, `right: "hbs: 벤치 로컬 층: 없음\n"`.
+  - 원인: 콘솔 언어는 프로세스에 한 번 정하는 선택이다(`hbs_link::text`의 `OnceLock`. 정하기 전에는 영어). 시험은 그 선택을 두 번 읽었다: 벤치 읽기가 첫 줄을 쓸 때와 시험이 기대할 바이트를 지을 때(`presentation::language()`). 같은 실행 파일의 다른 시험이 그 사이에 한국어를 고르면 둘이 달랐다. 이 실행 파일에서 언어를 고르는 시험은 모두 한국어를 고른다(`korean_transcript`).
+  - 고침: 시험이 먼저 한국어를 고르고, 두 첫 줄을 손으로 쓴 바이트(`hbs: 벤치 로컬 층: <경로>`, `hbs: 벤치 로컬 층: 없음`)와 견준다. 두 언어의 바이트는 `the_first_line_names_the_local_layer_or_none_in_both_languages`가 그대로 본다. 제품은 그대로다.
+- **`src/engine_control/serve_tests.rs`의 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`(제품).**
+  - 관찰: 부하에서 stdout의 답이 0개였다(기대는 악수의 답 하나).
+  - 원인: 내부 실패로 세션이 끝나면 `serving`이 서버를 놓고, `serve`는 실패를 말한 뒤 곧 끝 코드를 돌려주었다. 서버를 놓으면 쓰기 스레드가 받아 둔 답을 쓴 뒤 출력을 닫는다(`hbs_rpc.md`의 받는 쪽 연결). 엔진은 그 쓰기를 기다리지 않았다. 그래서 쓰기 스레드가 늦으면 프로세스가 먼저 끝나 받아 둔 답이 쓰이지 않았다. 실제 `hbs.exe engine`도 같다: `main`이 돌아오면 프로세스가 끝난다. 다른 끝(`engine.shutdown`, 판 불일치, 제어 상실)은 마지막 답의 영수증을 기다린다(BB3 FN-F2).
+  - 고침(제품): `serve`는 실패를 말한 뒤 출력이 마지막으로 받아 둔 프레임의 영수증을 `FINAL_WRITE_LIMIT`(5 s) 안에 기다린다(`SessionEnd::last_written`. 제어 상실의 끝과 같은 함수다). 쓰지 못하면 그 까닭을 한 번 말하고 `output_failed`로 센다. 끝 코드는 내부 실패의 것 그대로다(실행을 쥔 차례면 4). 이미 말한 출력 실패는 다시 말하지 않는다. 기한의 줄은 `hbs: Engine control: Unavailable (control output did not finish before its deadline)` / `hbs: 엔진 제어: 쓸 수 없음(control output did not finish before its deadline)`이다(`finish_output`에 앞서 있던 글이고, 세부는 영어뿐이다).
+  - 시험: 엔진 프로세스(`failing_engine`)는 처음부터 stdout을 쥔다. 출력의 쓰기 스레드는 프레임마다 std의 stdout 잠금 아래에서 쓴다(`hbs_rpc`의 served output). 그래서 실패할 때 악수의 답은 늘 아직 쓰이지 않았다. 세션이 돌아오면 다시 쥐므로, 그때까지 쓰지 않은 것은 쓰이지 않는다.
+    - `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`: 실패의 줄이 나오면 stdout을 놓는다. 답은 하나(`rpc:1`)이고 stderr는 그 줄 하나이며 끝 코드는 4다.
+    - `an_answer_the_output_cannot_write_after_an_internal_failure_is_said`(새 시험): 끝까지 쥔다. stderr는 실패의 줄 뒤에 기한의 줄 한 번이고, 끝 코드는 4이며 답은 없다. 5 s를 기다린다. 기다림을 뺀 `serve`(고치기 전)에서는 둘째 줄이 없어 20번 모두 떨어졌다.
+- **근거.** 아래 수는 트리 전체를 Idle 우선순위로 띄우고 burner 8개, 한 번 10분 이하로 돌린 것이다(판정 J122).
+  - 옛 코드: `hbs_cli` 단위 시험 전체 57번 중 9번 떨어졌다. 그 가운데 첫째 시험이 1번, 둘째 시험이 3번이다.
+  - 새 코드의 수는 꾸러미 보고에 있다.
+- **남은 것.** 같은 부하에서 다른 단위 시험도 떨어졌다. 이 꾸러미는 고치지 않았다.
+  - `peer::tests::what_a_simulator_writes_besides_its_replies_is_on_the_error_stream`: 3번. 버린 stderr와 메시지의 수가 기대와 달랐다.
+  - `bench::rehearsal`의 셋(`tests/gate/rehearsal.rs`): 2번.
+
 ## P2-C · 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
 
 구현은 꾸러미 LB-N이다(안전 별도 검토).
@@ -2706,9 +2731,11 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 
 ```
 hbs run --suite <묶음 파일> [--dut <파일>…] ( --simulated | --bench <파일> --arm <허가 id> ) [--image <이름>=<경로>…] [--require verified] --out <폴더>
-hbs check --suite <묶음 파일> [--dut <파일>…] [--bench <파일>]
-hbs plan --suite <묶음 파일> --dut <파일>
+hbs check --suite <묶음 파일> [--dut <파일>…]
+hbs plan --suite <묶음 파일> [--dut <파일>]
 ```
+
+(꾸러미 SUITE-N2가 고침: 앞의 판은 `check --suite`에 `[--bench <파일>]`, `plan --suite`에 `--dut <파일>`을 적었다. ADR 0058의 6은 `check --suite`에 `--bench`를 두지 않고, 그 뜻을 정한 곳이 없다: 테스트 파일 뒤의 `--bench`처럼 `Unknown`이다. `plan --suite`의 `--dut`는 묶음이 프로필을 선언하지 않았을 때만 있다.)
 
 - `--suite`는 한 번이다(두 번이면 `Repeated`). 테스트 파일 인자, `--tag`, `--test`와 함께 주면 `Conflict`다(둘째에 쓴 쪽의 자리에서, 22.2절의 꼴): 파일과 선택은 묶음의 항목이 정한다.
 - 묶음이 `duts`를 선언했으면 `--dut`를 주지 않는다: 주면 사용법 오류 `SuiteDeclaresDuts`(아래 표). 그때 프로필 축은 묶음의 `duts`다(20.3.1절의 규칙 그대로: 둘 이상이면 시뮬레이션만, 벤치는 하나). 선언하지 않았으면 `--dut`가 지금처럼 필요하다(`Missing { option: "--dut" }`).
@@ -2718,12 +2745,15 @@ hbs plan --suite <묶음 파일> --dut <파일>
 | 오류 | 메시지 | English | 종료 |
 |---|---|---|---|
 | `SuiteDeclaresDuts` | `hbs: 묶음 <경로>이 DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다` | `hbs: suite <path> declares its DUT profiles; do not also give --dut` | 2 |
+| `SuiteProfiles`(SUITE-N2) | `hbs: 묶음 <경로>이 DUT 프로필 <n>개를 선언했다. 이 명령은 프로필 하나를 받는다` | `hbs: suite <path> declares <n> DUT profiles; this command takes one profile` | 2 |
+
+- 두 줄의 `<경로>`는 받은 묶음 파일의 글이다. 두 오류는 묶음 파일을 읽은 뒤에 보이므로 `parse_args`의 사용법 오류가 아니라 `CliError::SuiteDeclaresDuts`, `CliError::SuiteProfiles`이고 사용법 줄을 붙이지 않는다(메시지 한 줄, 종료 2, 아무것도 만들거나 열지 않는다). `SuiteProfiles`는 `hbs plan --suite`와 벤치 실행(`--bench`)이 둘 이상을 선언한 묶음을 받을 때다: 둘 다 프로필 하나이고(20.3.1절), 선언한 것 가운데 하나를 고르지 않는다. 묶음이 프로필을 선언하지 않았는데 `--dut`가 없으면 지금처럼 사용법 오류 `Missing { option: "--dut" }`이고, 그 명령의 사용법 줄이 뒤따른다(8.1절).
 
 ### 실행과 기록
 
 - 계획은 `hbs_plan.md`의 「실행 묶음의 계획」, 엔진은 `hbs_engine.md`의 「실행 묶음」이다. 한 프로필의 묶음 실행은 실행 폴더 하나, 기록 하나다.
 - **기록 머리의 입력**(20.8절의 표를 넓힘, 판 5): 맨 앞에 `suite`(묶음 파일, 받은 경로를 푼 글), 범위가 있으면 `suite_scope`, 그다음 항목 차례의 `test`, `dut` 사슬, `sim`, `import`(범위 파일의 닫힘이 먼저, 그다음 항목 차례로), `procedure`, `listed_dut`, `type`. 실행 입력 다이제스트는 `hbs_files.md` 41.3절의 줄이다. 머리 끝의 `suite`는 `{name, in, stop_on}`이다.
-- **결과 줄(7.1절).** 지금과 같다. `not_run` `suite_stopped`의 테스트는 판정 낱말 `미평가(묶음 중단)` / `Not evaluated (Suite stopped)`의 줄이다. 묶음 준비가 실패한 실행의 테스트는 `오류(묶음 준비 실패)` / `Error (Suite setup failed)`다. 실행 단위 요약 줄은 묶음의 이름을 단다: `[시뮬레이션 실행] 묶음 nightly · …`(꼴은 SUITE-N2가 7.1절에 적는다).
+- **결과 줄(7.1절).** 지금과 같다. `not_run` `suite_stopped`의 테스트는 판정 낱말 `미평가(묶음 중단)` / `Not evaluated (Suite stopped)`의 줄이다. 묶음 준비가 실패한 실행의 테스트는 `오류(묶음 준비 실패)` / `Error (Suite setup failed)`다. 실행 단위 요약 줄은 묶음의 이름을 단다: `[시뮬레이션 실행] 묶음 nightly · …`(꼴은 7.1절의 3a행, SUITE-N2).
 - **종료 코드.** 기록의 접기가 정한다(`hbs_record.md`의 「기록 판 5」): 묶음 중단은 2를 주지 않는다. 프로필 축의 종료 코드 규칙(20.7.1절)은 그대로다.
 - **손 기준.** `fixtures/s11/suites/nightly.run.jsonl`: `fixtures/s11/suites/project/`에 `fixtures/s1/project/`의 `tests/`와 `duts/`를 더한 프로젝트에서 `hbs run --suite suites/nightly.suite.toml --dut duts/board_a.dut.toml --simulated --out runs`의 기록(가린 머리 밖 바이트가 같다, 종료 1).
 
@@ -2733,24 +2763,53 @@ hbs plan --suite <묶음 파일> --dut <파일>
 
 **구현(SUITE-N1).**
 
-- `RunRequest::suite: Option<InputRef>`(묶음 파일과 그 기대 다이제스트). 엔진 제어의 변환(`engine_control::request`)이 시작의 `suite`를 싣는다. 명령줄 `--suite`(SUITE-N2)도 같은 멤버를 채우면 같은 길을 간다.
+- `RunRequest::suite: Option<InputRef>`(묶음 파일과 그 기대 다이제스트). 엔진 제어의 변환(`engine_control::request`)이 시작의 `suite`를 싣는다. 명령줄 `--suite`(SUITE-N2)도 같은 멤버를 채워 같은 길을 간다(「명령줄의 구현」).
 - 적재(`loader::load_at`, A0 다음): `selection`이 비지 않았으면 `suite_selection`, 묶음 파일을 `InputClass::Suite`의 한도와 기대 다이제스트로 읽고(다르면 지금의 `digest_mismatch`), TOML로 읽고, 파일 이름에서 `.suite.toml`을 뺀 이름으로 복호한다. 이름이 그 꼴이 아니거나 복호에 오류가 있으면 `suite_invalid`이고 진단 줄을 먼저 쓴다. `tests`가 항목을 `resolve_sibling`으로 푼 경로와(둘 다 `std::path::absolute`로 견줘) 수와 차례까지 같지 않으면 `suite_entries`, `duts`를 선언했는데 사슬의 잎이 그 가운데 하나가 아니면 `suite_duts`다. 범위 파일은 테스트 파일처럼 읽고(A1) 닫힘을 모으고(A7) 조립한다(A10). 계획은 `hbs_plan::build_suite_assembled`다. 묶음 파일의 진단(복호의 것과 계획의 `suite-entry-empty`)은 다른 파일의 진단보다 먼저 쓴다.
 - 거부는 `CliError::Suite { detail, words }`다: 엔진 제어의 답은 `usage`와 그 철자(`hbs_wire::control::SUITE_*`), 글은 `hbs: 실행 묶음: 쓸 수 없음(<까닭>)` / `hbs: Run suite: Unavailable (<reason>)`, 종료 2. 실행 폴더는 없다.
 - 기록: 머리의 입력은 `suite`, `suite_scope`(있으면), 테스트, 사슬, (벤치 층), 모델, 범위 파일의 닫힘, 테스트 파일들의 닫힘, … 차례다(`run_inputs::run_files`). 실행 입력 다이제스트는 `hbs_files::suite_run_inputs_digest`이고, 범위 파일의 닫힘이 `import` 줄의 맨 앞이다. 머리의 `suite`는 묶음의 이름, 묶음 파일의 다이제스트, `stop_on`이다.
 - 시험: `tests/suites`의 `the_hand_suite_runs_through_engine_control_to_its_record`(실제 `hbs.exe engine`과 `hbs-sim.exe`, `fixtures/s1/project`에 `fixtures/s11/suites/project`를 얹은 프로젝트: `start.lines`의 첫 몸이 두 번 손 기록 `nightly.run.jsonl`(가린 머리)이 되고 종료 1, 둘째 몸은 읽지 않음, 셋째·넷째는 `suite_selection`·`suite_entries`이고 폴더가 없음, 그 기록의 JUnit 내보내기에 `suite`·`suite_digest` 속성).
 
+### 명령줄의 구현 (SUITE-N2)
+
+```rust
+pub struct SuiteRequest { pub suite: PathBuf, pub duts: Vec<InputRef>, pub form: SuiteForm }      // 받은 그대로
+pub enum SuiteForm { Run(SuiteRun), Check, Plan }
+pub struct SuiteRun { pub target: RunTarget, pub out: PathBuf, pub images: Vec<ImageOverride>,
+    pub require: Option<RunRequirement>, pub bench: Option<SuiteBench> }
+pub struct SuiteBench { pub bench: PathBuf, pub permit: Name }
+pub struct SuitePlanRequest { pub suite: InputRef, pub tests: Vec<InputRef>, pub dut: InputRef }
+pub enum Command { /* 그 밖의 갈래와 */ Suite(SuiteRequest), PlanSuite(SuitePlanRequest),
+    Export { folders: Vec<PathBuf>, format: ExportKind } }                                       // #[non_exhaustive]
+pub struct CheckRequest { /* 그 밖의 멤버와 */ pub suite: Option<InputRef> }
+pub enum SuiteStop { Usage(UsageError), Error(CliError) }
+pub fn suite_command(request: &SuiteRequest, err: &mut dyn Write) -> Result<Command, SuiteStop>;
+pub fn plan_suite(request: &SuitePlanRequest, install: &Install, out: &mut dyn Write,
+    err: &mut dyn Write) -> Result<CheckCode, CliError>;
+pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &mut dyn Write)
+    -> Result<Vec<Exported>, ExportsError>;                     // ExportsError { Folder { folder, error }, Output(error) }
+```
+
+- **인자(`parse_args`).** `run`, `check`, `plan`은 `--suite`를 3.3절의 값 규칙으로 한 번 받는다(둘째는 `Repeated { option: "--suite" }`, 값이 없거나 빈 글이면 `Missing { option: "--suite" }`). 테스트 파일, `--test`, `--tag`와 `--suite`는 둘째에 쓴 쪽의 자리에서 `Conflict { first, second }`이고 `first`는 먼저 쓴 쪽(그 셋 가운데 처음 쓴 것)이다. 테스트 파일의 철자는 `<test.hbt>`다: `hbs: 함께 쓸 수 없는 인자: <test.hbt>, --suite`. 그 뒤의 인자는 읽지 않는다. `--suite`가 있으면 답은 `Command::Suite`이고 빠진 것은 `run`이면 대상(`Missing { option: "--simulated" }`), `--out`, 벤치면 `--arm`의 차례로 본다. 테스트 파일과 `--dut`는 묶음 파일을 읽은 뒤의 일이다. 그 밖의 선택(`--dut`의 횟수, `--bench`와 `--simulated`의 충돌, `--image`, `--require`)은 지금 규칙 그대로다: `plan`의 둘째 `--dut`와 벤치 실행의 둘째 `--dut`는 `Repeated`이고, `check --suite` 뒤의 `--bench`는 `Unknown`이다.
+- **묶음 파일 읽기(`suite_command`).** `hbs.exe`는 `parse_args` 뒤, 설치를 보기 전에 묶음 파일을 한 번 읽는다(`loader::read_suite`, 엔진 제어의 시작과 같은 `Loader::suite_file`의 차례): 읽기·한도·TOML의 오류는 8.2절의 글, 그다음 이름이 `<이름>.suite.toml`이 아니면 엔진 제어의 `suite_invalid`와 같은 글 `hbs: 실행 묶음: 쓸 수 없음(묶음 파일의 이름은 .suite.toml로 끝난다)`, 복호의 오류는 진단 줄(7.3절) 뒤에 8.2절의 `Decode` 글이다(모두 종료 2, 폴더 없음. 엔진 제어의 시작은 복호의 오류도 `suite_invalid`다). 항목과 `duts`의 경로는 `resolve_sibling`으로 묶음 파일의 폴더에서 푼다(받은 글에 조각을 붙인 것: `suites/nightly.suite.toml`의 `../tests/pass.hbt`는 `suites\..\tests\pass.hbt`). 다른 파일은 읽지 않는다.
+- **명령 짓기.** 프로필은 묶음의 `duts`(선언했으면. 그때 `--dut`는 `SuiteDeclaresDuts`)나 받은 `--dut`(선언하지 않았으면. 없으면 `Missing { option: "--dut" }`)다. 테스트는 항목의 파일을 항목 차례로, 선택은 비고, `suite`는 받은 경로와 **이 읽기의 다이제스트**다: 뒤의 적재(20.4절)가 같은 파일을 다시 읽으며 그 바이트를 요구하므로, 사이에 바뀐 묶음 파일은 8.2절의 `DigestMismatch`로 멈춘다. 프로필이 하나면 `Run`·`Check`·`PlanSuite`·`BenchRun`, 둘 이상이면 `RunProfiles`·`CheckProfiles`(20.7.1절, 20.5.3절의 길 그대로: 폴더 `<out>\<이름>`, 프로필마다의 줄과 요약 행), `plan`과 벤치 실행이면 `SuiteProfiles`다. 그다음은 그 명령의 지금 길이고, 적재가 묶음을 다시 확인한다(「엔진 제어의 묶음 시작」의 `suite_entries`, `suite_duts`: 명령줄이 지은 요청에서는 늘 맞는다).
+- **`check --suite`.** `CheckRequest::suite`를 적재에 넘긴다: 계획은 `build_suite_assembled`이고, 항목의 선택이 테스트를 고르며(건너뛴 테스트의 줄은 고른 테스트의 것만), 묶음 파일의 진단(`suite-entry-empty`)과 범위 파일의 진단(`suite-scope-test`는 오류라 종료 1)을 센다.
+- **`plan --suite`.** `plan_suite`가 같은 적재로 묶음의 계획 글을 쓴다. 계획 글의 묶음 블록은 `hbs_plan.md` 5절이다(SUITE-N2). 손 기준은 `fixtures/s11/suites/nightly.plan`이다(`board_a`).
+- **무인 허가.** 벤치 실행의 허가가 묶는 테스트 묶음(`test_bundle`)은 기록 머리의 실행 입력 다이제스트다(`bench::execute`). 묶음 실행의 그 다이제스트는 41.3절의 줄(`suite`, `suite_scope`, 항목의 파일, 범위 파일과 항목의 닫힘)이라(`run_inputs::input_digest`, SUITE-N1) 명령줄의 `--suite --bench`도 같은 값을 묶는다. 이 꾸러미는 그 길을 바꾸지 않았다.
+- **시험(SUITE-N2).** `tests/suites/args.rs`(꼴, 충돌의 자리와 차례, 빠진 것의 차례, 내보내기의 폴더들), `tests/suites/resolve.rs`(스크래치의 묶음 파일로 `suite_command`: 선언한 프로필 둘의 실행·검사, `SuiteDeclaresDuts`, plan·벤치의 `SuiteProfiles`, `--dut` 없음, 벤치 실행과 계획이 묶음과 그 다이제스트를 실음, 이름·읽기·복호의 적재 오류), `tests/suites/command_line.rs`(실제 `hbs.exe`와 시뮬레이터: 손 묶음이 손 기록 `nightly.run.jsonl`이 되고 종료 1, 결과 줄과 3a행의 두 언어, 머리의 `suite` 입력 경로. `plan --suite`가 `nightly.plan`, `check --suite`, `suite-scope-test`의 종료 1, 복호되지 않는 묶음의 종료 2. 프로필 하나를 선언한 묶음의 기록 본문이 손 기록과 같음, 둘을 선언한 묶음의 폴더와 요약 행, `SuiteDeclaresDuts`·`SuiteProfiles`의 두 언어. 사용법 오류의 글과 사용법 줄).
+
 ### 여러 기록의 내보내기
 
-`hbs export <실행 폴더>… --format junit|csv|csv-lines`. 폴더를 하나 이상 받는다(프로필 축의 묶음 실행이 프로필마다 기록을 쓴다).
+`hbs export <실행 폴더>... --format junit|csv|csv-lines`. 폴더를 하나 이상 받는다(프로필 축의 묶음 실행이 프로필마다 기록을 쓴다).
 
 - 폴더 하나의 바이트는 지금 그대로다(기록 내보내기 절).
 - 둘 이상이면 모든 폴더를 먼저 읽고 확인한다. 하나라도 실패하면 아무것도 쓰지 않고 그 폴더와 원인으로 종료 2다. 같은 폴더(받은 글이 같은 것)를 두 번 주면 `Repeated`다.
 - JUnit: 첫 줄 `<?xml version="1.0" encoding="UTF-8"?>`, 그다음 `<testsuites>`, 폴더마다(받은 차례) 그 폴더 하나의 내보내기에서 첫 줄(XML 선언)을 뺀 줄들을 각 줄 앞에 빈칸 둘을 붙여, 그다음 `</testsuites>`. 줄 끝은 지금과 같다.
 - CSV와 줄 단위 CSV: 머리 행 하나, 그다음 폴더마다(받은 차례) 그 폴더 하나의 내보내기에서 머리 행을 뺀 행들.
 - 알림 줄(꼬리 없는 기록, 시작한 쪽, 찢긴 마지막 줄)은 폴더마다 지금 규칙으로 stderr에 쓰고 폴더의 경로를 앞에 단다.
-- 사용법 줄: `Usage: hbs export <run-folder>... --format junit|csv|csv-lines` / `사용법: hbs export <실행 폴더>… --format junit|csv|csv-lines`.
+- 사용법 줄: `Usage: hbs export <run-folder>... --format junit|csv|csv-lines` / `사용법: hbs export <실행 폴더>... --format junit|csv|csv-lines`. 꾸러미 SUITE-N2가 한국어 줄의 `…`(한 글자)를 다른 사용법 줄과 같은 `...`로 적었다.
 - 묶음 기록의 JUnit에는 `suite`, `suite_digest` 속성이 있다(`hbs_record.md`의 「기록 판 5」).
 - **시험(SUITE-N2).** 폴더 하나의 바이트가 그대로임(기존 손 기준), 둘의 JUnit·CSV·줄 단위 CSV(손으로 쓴 기대), 하나가 실패하면 아무것도 쓰지 않음, 같은 폴더 두 번, 두 언어의 사용법 줄.
+- **구현(SUITE-N2).** 폴더 하나는 `export_record` 그대로다. 둘 이상은 `export_records`가 폴더마다 `export_record`로 메모리에 내보내고, 모두 되면 이어 붙여 한 번에 쓴다. 줄 끝은 형식의 것이다(JUnit은 LF, CSV와 줄 단위 CSV는 CRLF). JUnit의 첫 줄은 첫 폴더의 XML 선언이고, CSV의 머리 행은 첫 폴더의 것이다(판의 고정된 머리 행이다). 실패하면 `hbs export · <그 폴더> · <원인>`(폴더 하나의 글과 같은 꼴)이고, 모두 내보낸 뒤 표준 출력에 쓰지 못하면 `hbs export · <원인>`이다. 성공의 알림 줄은 폴더 차례로, 폴더마다 그 폴더 하나의 내보내기가 쓰는 줄 그대로다. 시험은 `tests/suites/export.rs`이고 손 기준은 `fixtures/s11/suites/export/two.xml`, `two.csv`(낱개의 손 기준 `fixtures/s7/export/no-verdict.*`, `bench-end.*`를 이 절의 규칙대로 옮겨 적었다), 줄 단위는 `hbs_record::fixtures::LINES_SIM_LOST_CUT`과 `LINES_RAILS`의 행이다.
 
 ## P2-C · 계산 코드 명령 (계약 변경 P2-C, ADR 0059)
 

@@ -46,6 +46,9 @@ serde_json.workspace = true
 # surface, rows d1 and S3-GW2). The `api` rule `machine-store-app` of tools/policy/layers.json
 # keeps this crate off every path of the store (G plan OD-41 (a)) until the lead narrows it.
 hbs_machine_store.workspace = true
+# Contract change KEY-C (`hbs_workspace.md` 「키 파일의 모델 Keymap」): the key file's rows, their
+# judgment and the effective table (a pure crate).
+hbs_keymap.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

@@ -11,11 +11,8 @@
 use gpui::{
     AppContext, Bounds, Focusable, Point, TestAppContext, WindowBounds, WindowOptions, px, size,
 };
-use hbs_shell::{
-    PreparedLayout, Rect, Registry, Shell, ShellOverlay, install_keymap as install_shell_keymap,
-};
-use hbs_ui::{InputTextStyle, TextInput, TextInputEvent, UiAppearance, install_text_input_keymap};
-use hbs_view_settings::install_keymap as install_settings_keymap;
+use hbs_shell::{PreparedLayout, Rect, Registry, Shell, ShellOverlay};
+use hbs_ui::{InputTextStyle, TextInput, TextInputEvent, UiAppearance};
 
 use crate::support::{WindowDriver, record};
 
@@ -31,9 +28,14 @@ fn probe_check_3_a_second_window_opens_and_is_driven_beside_the_main_window(
     cx: &mut TestAppContext,
 ) {
     cx.update(|cx| {
-        install_shell_keymap(cx);
-        install_settings_keymap(cx);
-        install_text_input_keymap(cx).unwrap();
+        // The app's keys as the assembly's start registers them (contract change KEY-C).
+        let keys = hbstudio::key_catalog().unwrap();
+        let table = std::sync::Arc::new(hbs_keymap::effective(&keys.catalog, None));
+        let registration = keys.registration(table, cx).unwrap();
+        assert_eq!(
+            hbstudio::apply_registration(cx, &registration, None),
+            hbstudio::KeysApplied::Applied
+        );
     });
     let prepared = PreparedLayout::prepare(None, &[DISPLAY]).unwrap();
     let options = prepared.window_options();

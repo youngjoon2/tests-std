@@ -24,7 +24,7 @@ use gpui::{
 };
 use hbs_testkit::scratch_dir;
 use hbs_ui::{UiAppearance, UiStyle, install_text_input_keymap, metrics::FontSize};
-use hbs_view_settings::{SettingsFrame, SettingsServices, SettingsView, install_keymap};
+use hbs_view_settings::{SettingsFrame, SettingsServices, SettingsView};
 use hbs_workspace::{AppFolders, FolderError, SETTINGS_FILE, Settings, SettingsSnapshot};
 
 /// The size of the settings window every harness opens.
@@ -139,7 +139,7 @@ impl SettingsHarness {
         scratch: Option<ScratchFolders>,
     ) -> SettingsHarness {
         cx.update(|cx| {
-            install_keymap(cx);
+            bind_settings_keys(cx);
             install_text_input_keymap(cx).unwrap();
         });
         let settings = cx.update(|cx| cx.new(|cx| Settings::new(folders, cx)));
@@ -511,4 +511,23 @@ pub mod korean {
     pub fn invalid_banner_text(keys: &[SettingKey]) -> String {
         hbs_view_settings::invalid_banner_text_in(Korean, keys)
     }
+}
+
+/// Binds the rows of `SETTINGS_SEARCH_KEYMAP` in `SETTINGS_CONTEXT`, each built by the view's
+/// `key_binding` as the assembly's apply function builds the default table (contract change
+/// KEY-C).
+pub fn bind_settings_keys(cx: &mut gpui::App) {
+    let bindings: Vec<gpui::KeyBinding> = hbs_view_settings::SETTINGS_SEARCH_KEYMAP
+        .iter()
+        .map(|(key, action)| {
+            hbs_view_settings::key_binding(
+                action.id(),
+                key,
+                hbs_view_settings::SETTINGS_CONTEXT,
+                cx,
+            )
+            .unwrap()
+        })
+        .collect();
+    cx.bind_keys(bindings);
 }

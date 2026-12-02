@@ -216,7 +216,7 @@ async fn a_persons_start_meanwhile_makes_the_allowed_start_unavailable(cx: &mut 
 
 /// The person accepted the welcome test's third line as energizing (the review's record, as
 /// `Runs::note_reviewed` keeps it after the review's acceptance).
-pub(super) fn accept_energizing(o: &mut super::Operated) {
+pub(crate) fn accept_energizing(o: &mut super::Operated) {
     let file = hbs_runs::RunInputFile {
         path: o.project.join("welcome.hbt").as_path().into(),
         digest: hbs_schema::Digest::new(WELCOME_SHA256).unwrap(),

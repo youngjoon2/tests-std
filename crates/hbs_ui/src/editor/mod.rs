@@ -19,6 +19,7 @@ mod decorations;
 mod element;
 mod held;
 mod input;
+mod key_actions;
 mod layout;
 mod menu_view;
 mod rules;
@@ -61,6 +62,11 @@ pub use context_menu::{
 pub use decorations::{
     DECORATION_PENDING_EDITS_MAX, DECORATION_SPANS_MAX, Decorations, MARK_MESSAGE_LINES_MAX, Mark,
     MarkSegment, MarkStyle, TokenKind, TokenSpan,
+};
+pub use key_actions::{
+    EDITOR_ACTIONS, EDITOR_KEY_CONTEXTS, EditorActionDecl, EditorDefault, EditorKey,
+    TOGGLE_COMMENT_CHORD, TOGGLE_COMMENT_ID, ToggleComment, editor_action_id, editor_default_rows,
+    editor_key_binding,
 };
 
 /// The key context of the text element, set beside [`crate::TEXT_INPUT_CONTEXT`].
@@ -2457,6 +2463,25 @@ impl DocumentEditor {
             cx.emit(EditorEvent::Rejected(error));
         }
         cx.stop_propagation();
+    }
+
+    /// The gpui action of the comment toggle (`hbs_ui.md` KEY-C 3, package KEY-G1): the keys
+    /// the effective table binds to `editor.toggle_comment`, the default chord
+    /// [`TOGGLE_COMMENT_CHORD`] among them. As a key of the tables: not while the text composes
+    /// or a focus handover is pending (then the action goes on to the next handler).
+    fn toggle_comment_key(
+        &mut self,
+        _: &ToggleComment,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.composition.is_some() || self.pending.is_some() {
+            cx.propagate();
+            return;
+        }
+        if let Err(error) = self.act(EditorAction::ToggleComment, false, window, cx) {
+            cx.emit(EditorEvent::Rejected(error));
+        }
     }
 
     /// Keys of key table 2 while a find field has focus, taken before the field (46.6).

@@ -725,12 +725,15 @@ S2-N9b가 닫았다(13.5절): 사례마다 `build`(실패 파일은 `.diag`, 통
 `render(plan)`이 쓴다. 읽어 들이는 것은 없다(OD-38). 줄은 LF로 끝나고, 들여쓰기는 깊이마다 공백 둘이다. 같은 계획은 같은 바이트다.
 
 ```text
-plan        = "hbs-plan 1" NL { file } profile { role } { slot } { scope } { diagnostic }
+plan        = "hbs-plan 1" NL { file } profile { role } { slot } [ suite ] { scope } { diagnostic } { suite_diagnostic }
 file        = "file " 번호 " " 다이제스트 NL
 profile     = "profile " (프로필 이름 | "none") NL
 role        = "role " 역할 " " 타입id [" position " 낱말] (" safe " 동작 " " 효과 " confirm " 관측
                                                        | " sends nothing" | " safe none" | " safe unknown") NL
 slot        = "slot " 번호 " " ("let" | "loop" | "handle") " " 이름 [" " 값타입] 자리 NL
+suite       = "suite " 이름 " stop_on " (낱말 {" " 낱말} | "none") " scope " (파일번호 | "none") NL
+              [ ↳"setup" [자리] NL ↳↳노드.. ] { ↳"entry " (파일번호 | "?") { " test " 따옴표글 } { " tag " 이름 } NL }
+              [ ↳"teardown" [자리] NL ↳↳노드.. ]
 scope       = "scope " 파일번호 NL [ ↳"setup" NL ↳↳노드.. ] ( { ↳테스트 } | ↳"tests ? " 시작 ".." 끝 NL ) [ ↳"teardown" NL ↳↳노드.. ]
 test        = "test " 따옴표글 자리 NL ↳["id " 이름] ↳["tags " 이름..] ↳["duts " 이름..] ↳["needs " 이름..]
               ↳"on fail " ("stop" | "continue") ↳["skip " 이유] { ↳"watch " 판정 }
@@ -757,6 +760,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
               [" limit " 한계주석 | " profile " 이름 [" limit " 한계주석] | " profile " 이름 " safe_order " 이름
                | " file " 파일번호 | " ?"] NL
 한계주석    = 한계 " " 한계종류 " bound " 양 " got " 양 " from " 출처
+suite_diagnostic = "diagnostic suite " 시작 ".." 끝 " " 심각도 " " 층 " " 종류 NL
 ```
 
 (`↳`는 한 단계 더 깊은 줄이다.)
@@ -768,6 +772,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - 진단은 첫 시험 파일의 것, 그다음 다른 파일의 것이 그 번호와 함께 온다. 메시지는 쓰지 않는다. 데이터는 4.12절의 갈래마다 하나다: `limit`, `profile`(그리고 `limit`), `profile … safe_order <역할>`, `file <파일 번호>`(`Plan::files`에 없는 다이제스트면 다이제스트 글). 이 판이 모르는 데이터 갈래는 `?`다.
 - 파일 범위의 `tests`가 `Plan::tests` 밖을 가리키면(크레이트 안의 불변식이 깨진 계획, fixture의 `assemble`처럼 확인 없이 지은 것) 그 범위를 `tests ? <시작>..<끝>` 한 줄로 쓴다. 테스트 없는 범위로 쓰지 않는다(9절의 7, 정직성 규칙 6. `fix.md`의 F15).
 - 한계 아래 인자는 실행 때 가드가 본다: 값이 슬롯(`$name#n`)인 인자에는 정적 한계 검사가 없다는 것이 그 글로 보인다(부록 A 4.8절).
+- **실행 묶음의 블록(꾸러미 SUITE-N2, ADR 0058).** 묶음의 계획(`Plan::suite`)만 `suite` 블록을 지닌다. 자리는 슬롯 뒤, 파일 범위 앞이다(묶음 범위가 맨 바깥 범위다). 머리 줄은 묶음의 이름, 중단 낱말(쓴 차례, 없으면 `none`: 끝까지 돈다), 범위 파일의 번호(없으면 `none`)다. 그 아래는 실행의 차례다: 준비(`setup`, 노드가 있을 때만. 키워드 줄의 단계가 있으면 그 자리를 붙인다. 기록의 `enter`·`leave`가 싣는 단계다), 항목마다 한 줄(`entry` 뒤에 그 항목의 파일 범위의 파일 번호: `scope` 줄의 번호와 같다. 그 범위가 없으면 `?`. 그다음 항목의 선택 `test`의 글마다 ` test "…"`, `tags`마다 ` tag …`), 정리(`teardown`, 준비와 같은 규칙). 묶음 파일의 진단(`suite-entry-empty`)은 범위가 묶음 파일의 것이라 계획의 파일이 아니므로 마지막에 파일 자리를 `suite`로 쓴다. 판은 `hbs-plan 1` 그대로다: 묶음이 아닌 계획의 바이트는 바뀌지 않는다. 손 기준: `fixtures/s11/suites/nightly.plan`(`hbs plan --suite suites/nightly.suite.toml --dut duts/board_a.dut.toml`). 시험: `tests/suites`의 `the_plan_text_shows_the_suite_block_in_run_order`, `the_plan_text_names_what_the_suite_does_not_have`, `hbs_cli`의 `tests/suites/command_line.rs`.
 
 ## 6. 사전 점검
 
@@ -1747,7 +1752,8 @@ pub fn draft_label(count: usize, language: Language) -> String;
 - **빈 항목.** 항목의 선택이 그 파일의 어느 테스트도 고르지 않으면 경고 `suite-entry-empty`다(warning, binding, 범위는 묶음 파일의 그 항목의 `file` 값). 그 항목의 파일 준비와 정리는 돌지 않는다(고른 테스트가 없는 파일과 같다).
 - **입력과 다이제스트.** 계획이 읽은 입력은 `hbs_files.md` 41.2·41.3절의 차례다. 계획은 다이제스트를 계산하지 않는다(지금처럼 IO 계층이 준다).
 - **진단 종류.** `PlanKind`에 `SuiteScopeTest`(`suite-scope-test`)와 `SuiteEntryEmpty`(`suite-entry-empty`)를 더한다. `PlanKind::ALL`의 선언 하나에 든다(꾸러미 BB3-FIX-PROP의 속성 시험이 그것으로 모든 종류를 안다).
-- **손 기준.** `fixtures/s11/suites/refused/scope_test.suite.toml`과 `scope_test.hbt`, `scope_test.diag`(`suite-scope-test`의 위치와 범위). 받는 묶음은 `fixtures/s11/suites/project/suites/`이고 그 기대 기록이 `nightly.run.jsonl`이다.
+- **손 기준.** `fixtures/s11/suites/refused/scope_test.suite.toml`과 `scope_test.hbt`, `scope_test.diag`(`suite-scope-test`의 위치와 범위). 받는 묶음은 `fixtures/s11/suites/project/suites/`이고 그 기대 기록이 `nightly.run.jsonl`, 계획 글이 `nightly.plan`이다(꾸러미 SUITE-N2).
+- **계획 글(SUITE-N2).** `render`는 묶음의 계획에 5절의 `suite` 블록을 쓴다. SUITE-N1까지는 그 블록이 없어 묶음 범위의 준비·정리와 항목의 선택이 계획 글에 보이지 않았다.
 - **구현(SUITE-N1).**
   - 표면: `build_suite(suite: &hbs_bench::suite::Suite, scope: Option<(&PlanInput, ProcedureLayers)>, entries: &[PlanInput], layers: &[ProcedureLayers]) -> Plan`과 같은 일을 `Assembly`로 하는 `build_suite_assembled(suite, scope: Option<&Assembly>, entries: &[Assembly])`. `Plan::suite() -> Option<&SuiteScope>`(묶음의 계획이 아니면 `None`), `Plan::suite_runs(selected) -> Option<&SuiteScope>`(선택 테스트 가운데 건너뛰지 않는 것이 있을 때만 묶음 범위가 돈다), `PlanKind::layer()`(`suite-scope-test`만 structure, 나머지는 binding).
   - `SuiteScope { name, stop_on, file: Option<u32>, setup, teardown, setup_step, teardown_step, selections, diagnostics }`: `file`은 범위 파일의 `Plan::files` 번호(범위가 없으면 `None`이고 준비·정리가 빈다), `setup_step`·`teardown_step`은 그 부분의 키워드 줄(`setup`, `teardown`)의 단계(경로 `suite`, `setup`·`teardown`)다. 엔진은 묶음 범위의 `enter`·`leave`와 그 범위의 해제 줄에 이 단계를 싣는다(`hbs_engine.md`의 「실행 묶음」의 단계: 첫 노드의 줄이 아니라 키워드 줄이다), `selections`는 항목마다의 선택(`Plan::scopes`의 차례), `diagnostics`는 묶음 파일 자체의 진단(`suite-entry-empty`, 범위는 묶음 파일의 것이라 `Plan::files`의 파일이 아니다). `into_runnable`은 이 진단도 본다(지금은 경고뿐이다).

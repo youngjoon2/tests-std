@@ -81,6 +81,7 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         // The new project of FX-NEWPRJ (`assembly_commands.rs`'s `newprj`, not exported either).
         + 1
         + 22 // UIX menu commands, including View CSV, three zoom actions and two Bench commands.
+        + hbstudio::KEYMAP_COMMANDS.len() // The key commands of KEY-G1 (`hbstudio.md` KEY-C 4).
         + SHELL_COMMANDS.len();
     assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);
     for _ in 0..total + 3 {

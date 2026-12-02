@@ -244,6 +244,7 @@ HB는 피벗 전 절의 머리글자를 그대로 둔 것이다. HB-1과 HB-2는
 | LN-5 | 소스 파일의 줄바꿈은 LF다. git은 아무것도 변환하지 않는다(`.gitattributes`가 `* -text`). 바이트가 중요한 fixture는 TS-8을 따른다. 예외는 `.cmd` 파일이다: 줄 끝이 CRLF다. cmd.exe가 LF만 있는 일괄 파일에서 레이블을 잘못 찾는다([ADR 0044](../adr/0044-build-from-cmd.md)). `vendor\`의 외부 소스는 저자의 바이트 그대로다(LC-7) | gate(fmt): `vendor\` 밖의 `.rs`, `.toml`, PowerShell과 C# 소스, 정책 파일, hook의 LF. `.cmd`의 CRLF(따로 있는 LF나 CR이 실패다). 그 밖의 파일(문서, fixture)은 검토 |
 | LN-6 | gate는 MSVC 호스트에서 돌린다. gate가 호스트를 먼저 확인한다 | gate(호스트 확인) |
 | LN-7 | `.ps1` 파일과 `.cmd` 파일은 ASCII로만 쓴다 | gate(fmt) |
+| LN-8 | `tools\`와 `ops\` 아래의 `.ps1` 파일에는 catch 절이 셋 이상인 try가 없다(J117). Windows PowerShell 5.1은 함수를 32번 부른 뒤 컴파일한 꼴로 돌리는데, 그 꼴은 catch 절이 셋 이상인 try에서 틀린 절을 고른다(꾸러미 TOK가 빌드 자리 코드에서 겪었다). 절 둘은 맞게 고른다. 예외의 종류마다 따로 답해야 하면 catch 절 하나에서 `-is`로 가르고, 모르는 예외는 다시 던진다 | gate(fmt): PowerShell 구문 트리로 try마다 절을 센다. 중첩된 try는 따로 세고, 주석과 문자열은 세지 않는다. 실패 줄에 파일, 줄, 절의 수가 나온다. 해석되지 않는 스크립트도 실패다([tools/README.md](../../tools/README.md#gate-stages)) |
 
 ## 11. Rust 방식 (RS)
 

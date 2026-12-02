@@ -2475,6 +2475,7 @@ name = "hbs_shell"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "hbs_keymap",
  "hbs_ui",
  "serde",
  "serde_json",
@@ -2767,6 +2768,7 @@ dependencies = [
  "hbs_catalog",
  "hbs_debug",
  "hbs_files",
+ "hbs_keymap",
  "hbs_machine_store",
  "hbs_plan",
  "hbs_schema",
@@ -2785,6 +2787,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "hbs_assist",
+ "hbs_keymap",
  "hbs_plan",
  "hbs_runs",
  "hbs_schema",

@@ -92,7 +92,7 @@ fn source(lang: hbs_ui::UiLanguage, s: &S) -> &'static str {
             hbs_schema::language::StatusWord::ManualSessionLimit.label_with(lang.labels())
         }
         S::BenchFile => hbs_schema::language::StatusWord::BenchFile.label_with(lang.labels()),
-        // ADR 0057: a value the bench's local layer wrote (the panel's per-value layer is LB-G's).
+        // ADR 0057: a value the bench's local layer wrote.
         S::BenchLocal => {
             hbs_schema::language::StatusWord::BenchLocalLayer.label_with(lang.labels())
         }
@@ -315,9 +315,7 @@ pub(super) fn describe(
                     "쓸 수 없음(파일을 읽지 못함)",
                 ),
                 // ADR 0057: neither bench layer gives the device an address.
-                hbs_station::EvidenceAbsence::NoAddress => {
-                    lang.label("Unavailable (no address)", "쓸 수 없음(주소 없음)")
-                }
+                hbs_station::EvidenceAbsence::NoAddress => no_address_words(lang),
             })
             .into_owned(),
         );
@@ -349,6 +347,44 @@ fn level(lang: hbs_ui::UiLanguage, device: Option<&BenchDevice>) -> String {
         }),
     )
 }
+/// The lines a device row's tooltip gives of the bench values the engine's observation names
+/// for it (ADR 0057; `hbs_view_bench.md` "P2-C"): its address and each identity clue it expects,
+/// each line ending with the layer that wrote the value (` · 벤치 파일` / ` · 벤치 로컬 층`, the
+/// evidence's source). A device neither layer gives an address has the line `주소 · 쓸 수
+/// 없음(주소 없음)` and `true`: its row warns. The engine's source wins over any layer the app
+/// read itself.
+pub(super) fn value_lines(lang: hbs_ui::UiLanguage, device: &BenchDevice) -> (Vec<String>, bool) {
+    let mut lines = Vec::new();
+    let mut no_address = false;
+    for e in &device.evidence {
+        let key = match e.kind {
+            Known::Known(K::Address) => lang.label("Address", "주소"),
+            Known::Known(K::IdentityField) => lang.label("Expected identity", "기대 신원"),
+            _ => continue,
+        };
+        if e.unavailable == Some(Known::Known(hbs_station::EvidenceAbsence::NoAddress)) {
+            no_address = true;
+            lines.push(format!("{key} · {}", no_address_words(lang)));
+            continue;
+        }
+        let value = display(lang, &e.kind, e.requested.as_ref());
+        let value = match &e.subject.name {
+            Some(name) => format!("{name}={value}"),
+            None => value,
+        };
+        lines.push(format!(
+            "{key} · {value} · {}",
+            word(lang, &e.source, |v| source(lang, v))
+        ));
+    }
+    (lines, no_address)
+}
+
+/// `쓸 수 없음(주소 없음)` (ADR 0057, `ux.md` 3).
+pub(super) fn no_address_words(lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label("Unavailable (no address)", "쓸 수 없음(주소 없음)")
+}
+
 pub(super) fn provenance(
     lang: hbs_ui::UiLanguage,
     device: Option<&BenchDevice>,

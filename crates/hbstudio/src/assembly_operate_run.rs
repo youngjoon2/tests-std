@@ -1096,8 +1096,10 @@ impl Assembly {
             file: start.file.clone().into(),
             selection,
             debug: start.debug,
-            agent: agent.into(),
-            card,
+            origin: hbs_view_bench::BenchRunOrigin::Operation {
+                agent: agent.into(),
+                card,
+            },
         };
         let station = self.models.station.clone();
         let opened = self.in_main_window(cx, |shell, w, cx| {

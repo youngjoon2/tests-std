@@ -17,9 +17,7 @@ use gpui::{
     Pixels, PlatformInput, SharedString, Size, Subscription, TestAppContext, VisualTestContext,
     WeakEntity, Window, div, prelude::*, px, size,
 };
-use hbs_shell::{
-    Command, LayoutState, PreparedLayout, Rect, Registry, Shell, ShellFrame, install_keymap,
-};
+use hbs_shell::{Command, LayoutState, PreparedLayout, Rect, Registry, Shell, ShellFrame};
 use hbs_ui::{
     UiAppearance, UiStyle, focus_handle, install_text_input_keymap, metrics::FontSize,
     theme::ThemeMode,
@@ -52,7 +50,7 @@ impl ShellHarness {
         register: impl FnOnce(&mut Registry, &Entity<UiAppearance>),
     ) -> Self {
         cx.update(|cx| {
-            install_keymap(cx);
+            bind_shell_keys(cx);
             install_text_input_keymap(cx).unwrap();
         });
         let prepared = PreparedLayout::prepare(saved, &[DISPLAY]).unwrap();
@@ -408,4 +406,159 @@ fn cells(line: &str) -> Result<Vec<String>, String> {
         cells.push(cell.trim().to_owned());
     }
     Ok(cells)
+}
+
+/// The registrant's id `ctrl-shift-r` runs in these tests (`hbs_shell::default_decls`).
+pub const REVIEW_COMMAND: &str = "test.review.open";
+/// The registrant's id the test format key runs in these tests.
+pub const SWITCH_COMMAND: &str = "test.format.switch";
+
+/// Binds the shell's default keys of `KEYMAP` and `ZOOM_KEYS` with the locked binding as the
+/// assembly's apply function builds them (contract change KEY-C): each by
+/// `hbs_shell::key_binding` in the context `hbs_shell::context_predicate` names. The defaults of
+/// the registrant's debugger and test format commands are left out, as the harness of the
+/// contracts before KEY-C left them out (their commands are no part of these tests). The kit's
+/// protection is not installed.
+pub fn bind_shell_keys(cx: &mut App) {
+    let id = |text: &str| hbs_keymap::ActionId::new(text).unwrap();
+    let debugger: Vec<&str> = hbs_shell::DEBUG_COMMANDS
+        .iter()
+        .map(|(_, command, _)| *command)
+        .chain([SWITCH_COMMAND])
+        .collect();
+    let mut bindings: Vec<gpui::KeyBinding> =
+        hbs_shell::default_decls(&id(REVIEW_COMMAND), &id(SWITCH_COMMAND))
+            .unwrap()
+            .iter()
+            .filter(|decl| !debugger.contains(&decl.action.as_str()))
+            .map(|decl| {
+                hbs_shell::key_binding(
+                    decl.action.as_str(),
+                    &decl.keys,
+                    hbs_shell::context_predicate(decl.context),
+                    cx,
+                )
+                .unwrap()
+            })
+            .collect();
+    for context in hbs_keymap::LOCKED_CONTEXTS {
+        bindings.push(
+            hbs_shell::key_binding(
+                hbs_keymap::LOCKED_ACTION,
+                hbs_keymap::LOCKED_KEYS,
+                hbs_shell::context_predicate(context),
+                cx,
+            )
+            .unwrap(),
+        );
+    }
+    cx.bind_keys(bindings);
+}
+/// A free action of `Shell` named `id` (a test command, or a command id of the defaults).
+pub fn free_command(id: &str) -> hbs_keymap::ActionDecl {
+    hbs_keymap::ActionDecl {
+        id: hbs_keymap::ActionId::new(id).unwrap(),
+        contexts: vec![hbs_keymap::KeyContext::Shell],
+        policy: hbs_keymap::KeyPolicy::Free,
+        passes_composition: false,
+        shows_key_of: None,
+    }
+}
+
+/// A default binding of `keys` to `id` in `context`.
+pub fn default_key(
+    keys: &str,
+    id: &str,
+    context: hbs_keymap::KeyContext,
+) -> hbs_keymap::DefaultDecl {
+    hbs_keymap::DefaultDecl {
+        keys: keys.to_owned(),
+        action: hbs_keymap::ActionId::new(id).unwrap(),
+        context,
+        fixed: false,
+    }
+}
+
+/// The key table of the shell's declarations (`hbs_shell::action_decls`, `default_decls`) with a
+/// free command for each other id the defaults name (the zoom commands in `Shell` and
+/// `Settings`, `shell.tab.save` passing a composing field), and then `actions` with their
+/// `defaults`, with no user file: what the assembly's catalog holds of the shell (contract
+/// change KEY-C). Titles are the ids.
+pub fn key_table(
+    actions: Vec<hbs_keymap::ActionDecl>,
+    defaults: Vec<hbs_keymap::DefaultDecl>,
+) -> hbs_shell::KeyTable {
+    use hbs_keymap::{ActionId, KeyContext};
+    let id = |text: &str| ActionId::new(text).unwrap();
+    let mut decls = hbs_shell::action_decls().unwrap();
+    let mut all_defaults =
+        hbs_shell::default_decls(&id(REVIEW_COMMAND), &id(SWITCH_COMMAND)).unwrap();
+    for default in &all_defaults {
+        if decls.iter().any(|decl| decl.id == default.action) {
+            continue;
+        }
+        let mut decl = free_command(default.action.as_str());
+        if default.context == KeyContext::Settings
+            || default.action.as_str().starts_with("shell.zoom")
+        {
+            decl.contexts = vec![KeyContext::Shell, KeyContext::Settings];
+        }
+        decl.passes_composition = default.action.as_str() == hbs_shell::COMMAND_TAB_SAVE;
+        decls.push(decl);
+    }
+    decls.extend(actions);
+    all_defaults.extend(defaults);
+    let catalog = hbs_keymap::Catalog::new(decls, all_defaults).unwrap();
+    let table = hbs_keymap::effective(&catalog, None);
+    let titles = catalog
+        .actions()
+        .iter()
+        .map(|decl| {
+            let text: &'static str = Box::leak(decl.id.as_str().to_owned().into_boxed_str());
+            (decl.id.clone(), hbs_ui::UiPhrase::new(text, text))
+        })
+        .collect();
+    hbs_shell::KeyTable {
+        table: std::sync::Arc::new(table),
+        catalog: std::sync::Arc::new(catalog),
+        titles: std::sync::Arc::new(titles),
+    }
+}
+
+/// The gpui bindings of `keys`' table, each built by its owner as the assembly builds them:
+/// the shell's for every id here.
+pub fn bindings_of(keys: &hbs_shell::KeyTable, cx: &App) -> Vec<gpui::KeyBinding> {
+    keys.table
+        .bindings()
+        .iter()
+        .map(|binding| {
+            hbs_shell::key_binding(
+                binding.action.as_str(),
+                &binding.keys.canonical(),
+                hbs_shell::context_predicate(binding.context),
+                cx,
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
+impl ShellHarness {
+    /// Registers `keys`' table with the kit's protection (the one-keystroke bindings of the
+    /// actions that pass a composing field let through) and gives it to the shell, as the
+    /// assembly's apply function does. Draws a frame.
+    pub fn apply_keys(&mut self, keys: hbs_shell::KeyTable) {
+        let passing: Vec<SharedString> = keys
+            .table
+            .composition_bindings(&keys.catalog)
+            .iter()
+            .map(|binding| SharedString::from(binding.keys.canonical()))
+            .collect();
+        self.cx.update(|_, cx| {
+            let bindings = bindings_of(&keys, cx);
+            hbs_ui::replace_key_bindings(cx, bindings, &passing).unwrap();
+        });
+        self.update(|shell, _, cx| shell.set_key_table(keys, cx));
+        self.draw();
+    }
 }

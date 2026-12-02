@@ -251,6 +251,10 @@ pub fn create_run_panel(
                         cx.notify();
                     }
                     LaunchEvent::Failed(msg) => this.notice(msg.clone(), cx),
+                    LaunchEvent::ConfirmBenchRerun(rerun) => {
+                        cx.emit(RunPanelEvent::BenchRerun(rerun.clone()));
+                        let _ = this.show(this.snapshot.clone(), cx);
+                    }
                     _ => {
                         let _ = this.show(this.snapshot.clone(), cx);
                     }
@@ -826,6 +830,15 @@ impl RunPanel {
         })?;
         let choices = self.snapshot.last_choices.clone();
         self.launch.update(cx, |l, cx| l.rerun(last, &choices, cx))
+    }
+    /// The person's answer to the bench rerun confirmation the panel asked for
+    /// ([`RunPanelEvent::BenchRerun`]; judgment J133, `hbs_view_run.md` KEY-C 2): `start` false
+    /// ([취소], Escape) starts nothing and the panel is as before the rerun; `start` true ([시작])
+    /// checks the bench session, its arming and the DUT profile again and sends the one start
+    /// request. Nothing when no rerun waits.
+    pub fn answer_bench_rerun(&mut self, start: bool, cx: &mut Context<Self>) {
+        self.launch
+            .update(cx, |l, cx| l.answer_bench_rerun(start, cx));
     }
     pub(super) fn notice(
         &mut self,

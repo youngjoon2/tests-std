@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Assertions deliberately fail the test.
 use super::status::Slot;
 use super::*;
-use crate::{Panel, StatusItem, install_keymap};
+use crate::{Panel, StatusItem};
 use gpui::{
     App, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, size, solid_background,
 };
@@ -63,7 +63,7 @@ struct Fixture {
 impl Fixture {
     fn new(cx: &mut TestAppContext, with_panels: bool, saved: Option<LayoutState>) -> Self {
         cx.update(|cx| {
-            install_keymap(cx);
+            crate::keymap::bind_test_keys(cx);
             hbs_ui::install_text_input_keymap(cx).unwrap();
         });
         let activated = Rc::new(Cell::new(0));
@@ -413,7 +413,7 @@ fn the_frame_records_the_theme_the_render_drew_with(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_frame_records_the_dimensions_the_render_drew_with(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        install_keymap(cx);
+        crate::keymap::bind_test_keys(cx);
         hbs_ui::install_text_input_keymap(cx).unwrap();
     });
     let prepared = PreparedLayout::prepare(None, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
@@ -1044,7 +1044,7 @@ fn former_region_shell(
     saved: Option<LayoutState>,
 ) -> (Entity<Shell>, VisualTestContext) {
     cx.update(|cx| {
-        install_keymap(cx);
+        crate::keymap::bind_test_keys(cx);
         hbs_ui::install_text_input_keymap(cx).unwrap();
     });
     let prepared = PreparedLayout::prepare(saved, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
@@ -1178,7 +1178,7 @@ fn saved_with_auxiliary(saved: &LayoutState, first: &str) -> LayoutState {
 fn a_panel_moved_twice_opens_in_the_former_region_the_saved_layout_shows(cx: &mut TestAppContext) {
     let start = |cx: &mut TestAppContext, saved: Option<LayoutState>| {
         cx.update(|cx| {
-            install_keymap(cx);
+            crate::keymap::bind_test_keys(cx);
             hbs_ui::install_text_input_keymap(cx).unwrap();
         });
         let prepared = PreparedLayout::prepare(saved, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();

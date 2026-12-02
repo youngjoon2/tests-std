@@ -2213,9 +2213,9 @@ pub mod document_words {
     pub fn save_cause_text_with_paths(lang: Language, error: &SaveError, show: &dyn Fn(&Path) -> String) -> String;
     pub fn step_cause_text_with_paths(lang: Language, step: SaveStep, failure: &IoFailure, leftover: Option<&Leftover>, show: &dyn Fn(&Path) -> String) -> String;
 }
-pub enum BenchFilesError { Bench(InputError), Chain(ChainError) }
+pub enum BenchFilesError { Bench(InputError), Chain(ChainError) }   // LB-G: Bench(BenchLayerError) (끝의 「LB-G」)
 impl BenchFilesError { pub fn message_in(&self, lang: Language) -> String; pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
-pub fn saved_bench_files(bench: &Path, dut: &Path) -> Result<(AnalysisInput, Vec<AnalysisInput>), BenchFilesError>;
+pub fn saved_bench_files(bench: &Path, dut: &Path) -> Result<(AnalysisInput, Vec<AnalysisInput>), BenchFilesError>;   // LB-G: SavedBenchFiles
 pub enum RunInputsReason { /* 나머지 그대로 */ Input(Arc<InputProblem>) }
 pub struct InputProblem { pub path: Arc<Path>, pub cause: InputCause }
 #[non_exhaustive] pub enum InputCause { Limit(InputLimitExceeded), Input(InputError), Chain(ChainError), Import { name: String, detail: LocalizedText } }
@@ -2250,7 +2250,7 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
 
 사용자 키 파일 `keymap.toml`의 모델이다. `Settings`(27.7, 27.20)의 곁이고 같은 디스크 규칙을 쓴다. 해석과 판정은 `hbs_keymap`(순수, [hbs_keymap.md](hbs_keymap.md)), 바이트와 패치는 `hbs_files`(3, 36, 42절)다.
 
-- **상태.** 계약(KEY-C): 이 설명뿐이고 코드 골격은 없다. 구현은 KEY-G1(읽기, 스냅샷, 적용에 주는 표)과 KEY-G2(쓰기)다.
+- **상태.** 계약(KEY-C). 구현은 KEY-G1(읽기, 스냅샷, 적용에 주는 표)과 KEY-G2(쓰기)다. **KEY-G1이 구현했다**: `Keymap::new(folders, catalog)`(gpui 문맥을 받지 않는다. 처음 읽기는 주인이 `reload`로 곧바로 부른다: 조립은 UI 상태를 읽기 시작한 바로 뒤에 부른다), `snapshot`, `reload`, `catalog`, `path`, 스냅샷 `KeymapSnapshot { file: KeymapFile, user, table }`, 사건 `KeymapEvent::Changed`, 바이트에서 사용자 층까지의 순수 함수 `keymap_from_bytes`(시험이 바이트부터 잇는다, 판정 J140). 4의 `stored`, `changed_on_disk`는 쓰기와 함께 KEY-G2가 더한다.
 
 1. **파일.** `AppFolders::roaming`의 `keymap.toml`(`hbs_keymap::KEYMAP_FILE`). 크기의 한도는 `hbs_keymap::KEYMAP_MAX_BYTES`(1 MiB)다. 층은 기본 표와 이 파일 하나다. 프로젝트 층은 없다.
 2. **엔티티.** `Keymap::new(folders: Result<AppFolders, FolderError>, catalog: Arc<hbs_keymap::Catalog>, cx)`. 카탈로그는 조립이 시작할 때 지어 준다(`hbstudio.md`의 KEY-C 절). gpui 엔티티이고 불변 `Arc` 스냅샷과 사건을 낸다. `cx.notify()`를 부르지 않는다(27.9의 보장).
@@ -2269,3 +2269,36 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
 8. **두 쓰는 쪽.** 키 편집기와 문서로 연 편집기. 둘 다 쓰기 전에 견준다(27.7의 11과 같다). 문서가 저장되면 조립이 `Keymap::reload`를 부른다.
 9. **AI.** AI 조작의 어떤 도구도 이 엔티티의 쓰기를 부르지 않는다([ADR 0065](../adr/0065-keys-and-bench-safety.md)).
 10. **한도는 코드 상수다**(RS-5): `KEYMAP_MAX_BYTES`, `KEYMAP_ROWS_MAX`. 설정이 아니다(ST-3, ST-9).
+
+## 꾸러미 LB-G: 벤치의 로컬 층 (계약 변경 P2-C, ADR 0057)
+
+앱 쪽의 읽기와 「이 PC」 구역의 모델이다. 화면은 `hbs_view_bench.md`, 보내기는 `hbs_station.md`의 「P2-C」다.
+
+```rust
+pub enum BenchFilesError { Bench(BenchLayerError), Chain(ChainError) }   // BenchLayerError는 hbs_files의 것을 다시 내보냄
+pub struct SavedBenchFiles { pub bench: AnalysisInput, pub bench_local: Option<AnalysisInput>, pub chain: Vec<AnalysisInput> }
+pub fn saved_bench_files(bench: &Path, dut: &Path) -> Result<SavedBenchFiles, BenchFilesError>;
+pub fn saved_bench_declaration(bench: &Path) -> Result<LayeredBench, LocalizedText>;   // 앞 판: Result<BenchDeclaration, _>
+pub use hbs_bench::local::{LayeredBench, DeviceLayers as BenchDeviceLayers};
+pub use hbs_bench::Device as DeclaredDevice;
+
+pub enum LocalKey { Address, Unit, Expect, Settings }   // ALL, key(), label(lang), input_hint(lang)
+pub enum LocalLayerState { Absent, Present, Unavailable(LocalizedText) }
+pub struct LocalRow { pub device: Name, pub key: LocalKey, pub value: Option<String>, pub layer: Option<BenchLayer> }
+pub struct LocalSection { pub path: Option<PathBuf>, pub state: LocalLayerState, pub rows: Vec<LocalRow>, /* 읽은 바이트, 이름, 탭의 벤치 */ }
+impl LocalSection {
+    pub fn read(bench: &Path, page: &[u8]) -> LocalSection;                                   // 디스크를 읽는다: 배경에서
+    pub fn editable(&self) -> bool;
+    pub fn edit(&self, index: usize, input: &str, lang: Language) -> Result<Option<Vec<u8>>, String>;   // 읽지 않는다
+    pub fn write(&self, bytes: &[u8], lang: Language) -> Result<(), String>;                 // 디스크에 쓴다: 배경에서
+}
+```
+
+- **점검의 파일.** `saved_bench_files`는 벤치 파일과 그 곁의 로컬 층을 `hbs_files::bench_layers::read_bench_layers`(`LocalExpect::Unchecked`)로 한 번 읽는다. 로컬 층이 없음은 폴더에 그 이름의 항목이 없을 때뿐이다(판정 J131). 있는데 읽지 못하면 `BenchFilesError::Bench(BenchLayerError::Local(_))`이고 점검을 보내지 않는다. 글은 공용 층의 읽기 오류는 앞 판 그대로, 로컬 층의 것은 `벤치 로컬 층 · {파일} · {원인}`, 이름이 `<이름>.bench.toml`이 아니면 `{파일} · 벤치 파일의 이름이 아님(<이름>.bench.toml)`이다. 자리는 `show`를 지난다.
+- **선언.** `saved_bench_declaration`은 두 층을 같은 길로 읽고, 공용 층을 앞 판처럼 복호하고(`decode_bench(tree, None)`), 로컬 층을 그 파일 이름의 이름으로 복호하고(`decode_bench_local`), 합친다(`layer_bench`). 로컬 층을 읽지 못하거나 복호·합침에 오류가 있으면 `벤치 로컬 층 · {원인}`의 오류다: 로컬 층의 값을 공용 층의 것으로 주지 않는다. `saved_bench_devices`(AI 조작 `list_benches`)는 이름과 드라이버만 주므로 공용 층만 읽는다(로컬 층은 그 둘을 바꾸지 못한다).
+- **「이 PC」 구역의 모델(`LocalSection`).**
+  - `read(bench, page)`: 로컬 층을 위와 같이 읽고, `page`(벤치 쪽 탭의 지금 글)를 공용 층으로 합친다. 행은 장비의 차례, 장비마다 `LocalKey::ALL`의 차례다. 값의 글은 파일의 글이다: 주소는 따옴표 없는 `{전송}:{주소}`, unit은 정수, 기대 신원은 `{ k = "v", … }`, 설정은 그 값을 쓴 층의 바이트에서 잘라 낸 인라인 표다(머리 표면 `{ 키 = 값, … }`로 모은다). 읽지 못하거나 복호·합침이 거부하면(이름이 다른 벤치 파일, 탭의 글이 벤치로 복호되지 않음 포함) `Unavailable(원인)`이고 행이 없다.
+  - `edit(index, input, lang)`: 그 행의 키를 `input`으로 쓴 로컬 층의 새 바이트다. 주소는 글(`hbs_files::basic_string`), unit은 `u32`(아니면 `정수 필요`), `expect`와 `settings`는 인라인 표 하나(아니면 `인라인 표 하나 필요: { key = "value" }`. 뒤의 주석은 버린다). 빈 입력은 키를 지운다. 없는 층에서 빈 입력, 쓰지 않은 키의 빈 입력은 `Ok(None)`이다. 로컬 층이 없으면 `schema = 1`, `bench = "{이름}"`, 빈 줄에서 시작한다. 바꾸기는 `hbs_files`의 범위 패치(값의 범위 바꾸기, `patch_insert_key`, `patch_append_table`, `patch_remove_key`)이고, 새 키와 새 표는 자리 값 `0`을 넣은 뒤 그 값의 범위를 바꾼다. 머리 표로 쓴 값(`[device.psu1.settings]`)과 인라인 장비 표처럼 패치가 받지 않는 꼴은 `여기서 고칠 수 없는 값 · 파일에서 편집` 같은 거부다. 새 바이트를 복호하고 탭의 벤치와 합쳐 오류가 있으면 `벤치 로컬 층 · {진단}`으로 거부한다.
+  - `write(bytes, lang)`: `hbs_files::save_file`. 읽을 때 없었으면 `SaveBaseline::Absent`(그 사이 생긴 파일은 바꾸지 않는다), 있었으면 `Unchanged { 읽은 바이트, MissingFile::Refuse }`다. 실패의 글은 문서 저장의 글(`document_words::save_cause_text_in`)이다. `Unavailable`이면 아무것도 쓰지 않는다.
+- **안전 잠금.** `Documents::set_safety_locked`가 `FileKind::BenchLocal` 문서에도 걸린다(`DutProfile`, `Bench`와 같다): 무장 동안 로컬 층의 편집과 저장은 `SafetyLocked`다. 로컬 층의 `address`와 `expect`는 벤치의 접속과 신원이다.
+- **시험.** `tests/bench_local/mod.rs`(단위 시험, `src/bench_local.rs`가 묶는다): `the_rows_are_the_hand_layers_values_with_the_layer_that_wrote_each`(손 두 층과 `layered.cases`, 없는 층), `a_first_edit_makes_the_local_layer_beside_the_bench`(손 바이트, 쓰기 전에는 아무것도 없음, 그 사이 생긴 파일을 바꾸지 않음), `an_edit_changes_only_its_key_and_a_write_needs_the_bytes_read`(주석과 다른 키가 그대로, 넣기·새 표·지우기, 디스크에서 바뀌면 쓰지 않음), `an_edit_the_engine_would_refuse_is_refused_and_writes_nothing`, `a_broken_local_layer_is_shown_with_its_cause_and_left_as_it_is`(허용 밖 키, 자리의 폴더, 다른 이름의 벤치 파일), `the_inspection_reads_the_local_layer_beside_the_bench`(점검 파일의 경로와 다이제스트, 없음, 읽지 못함), `the_saved_declaration_is_the_layered_bench`, `a_local_layer_document_is_read_only_while_the_safety_fields_are`(안전 잠금의 편집과 저장 거부).

@@ -12,11 +12,26 @@ use hbs_station::{Station, StationEvent};
 use hbs_ui::{Button, UiAppearance, UiLanguage, UiPhrase, focus_handle};
 use std::sync::Arc;
 
-/// The window's title.
+/// The window's title for a bench run an AI operation starts.
 pub const BENCH_RUN_TITLE: UiPhrase = UiPhrase::new(
     "Bench run an AI operation starts",
     "AI가 시작하는 벤치 실행",
 );
+/// The window's title for the person's rerun of the last bench run (judgment J133, contract
+/// change KEY-C, `hbs_view_run.md` KEY-C 2; `ux.md` 7.1 「벤치 다시 실행의 확인」).
+pub const BENCH_RERUN_TITLE: UiPhrase =
+    UiPhrase::new("Run again on the bench", "벤치에서 다시 실행");
+
+/// Who asks for the bench run: an AI operation (its agent and card), or the person's rerun of
+/// the last run (the key, the button or the palette).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BenchRunOrigin {
+    /// The conversation's agent, as the conversation names it, and the operation card's number
+    /// in its conversation.
+    Operation { agent: SharedString, card: u64 },
+    /// The last run again on the bench (`shell.run.rerun`).
+    Rerun,
+}
 
 /// The run the window asks about, as the assembly made it from the operation's arguments and
 /// the workspace's choices. The names are those the screen shows; nothing of where a device is.
@@ -31,10 +46,8 @@ pub struct BenchRunRequest {
     /// The test or the tag the run is chosen by, as named; `None` for all the file's tests.
     pub selection: Option<BenchRunSelection>,
     pub debug: bool,
-    /// The conversation's agent, as the conversation names it.
-    pub agent: SharedString,
-    /// The operation card's number in its conversation.
-    pub card: u64,
+    /// Who asks for the run.
+    pub origin: BenchRunOrigin,
 }
 
 /// What a bench run is chosen by, besides its file: a test or a tag, by the name the operation
@@ -182,7 +195,7 @@ fn rows_in(lang: UiLanguage, request: &BenchRunRequest, state: &str) -> Arc<[Sha
     } else {
         lang.label("Debug · Off", "디버그 · 끔")
     };
-    [
+    let mut rows = vec![
         hbs_ui::ui_format!(
             lang,
             "Bench · {} · {state}",
@@ -197,16 +210,17 @@ fn rows_in(lang: UiLanguage, request: &BenchRunRequest, state: &str) -> Arc<[Sha
             request.file
         ),
         debug.to_owned(),
-        hbs_ui::ui_format!(
+    ];
+    if let BenchRunOrigin::Operation { agent, card } = &request.origin {
+        rows.push(hbs_ui::ui_format!(
             lang,
             "Agent · {} · Operation {}",
             "에이전트 · {} · 조작 {}",
-            request.agent,
-            request.card
-        ),
-    ]
-    .map(SharedString::from)
-    .into()
+            agent,
+            card
+        ));
+    }
+    rows.into_iter().map(SharedString::from).collect()
 }
 
 impl Focusable for BenchRunConfirmation {
@@ -225,7 +239,10 @@ impl Render for BenchRunConfirmation {
             .on_key_down(cx.listener(Self::key))
             .flex()
             .flex_col()
-            .child(BENCH_RUN_TITLE.text(lang))
+            .child(match self.request.origin {
+                BenchRunOrigin::Operation { .. } => BENCH_RUN_TITLE.text(lang),
+                BenchRunOrigin::Rerun => BENCH_RERUN_TITLE.text(lang),
+            })
             .children(self.rows.iter().cloned().map(hbs_ui::painted_text))
             .child(
                 div()
@@ -277,8 +294,10 @@ mod tests {
             file: "welcome.hbt".into(),
             selection: None,
             debug: false,
-            agent: "Claude".into(),
-            card: 2,
+            origin: BenchRunOrigin::Operation {
+                agent: "Claude".into(),
+                card: 2,
+            },
         }
     }
 
@@ -349,5 +368,29 @@ mod tests {
             "테스트 파일 · welcome.hbt · 테스트 Power on"
         );
         assert_eq!(korean[3].as_ref(), "디버그 · 켬");
+    }
+    /// Judgment J133 (`hbs_view_run.md` KEY-C 2, `ux.md` 7.1): the person's rerun on the bench
+    /// shows the four rows of the run and no agent's row. Catches the window of a rerun that
+    /// names an agent or leaves a row of the run out.
+    #[test]
+    fn a_rerun_shows_the_run_without_an_agent() {
+        let rerun = BenchRunRequest {
+            origin: BenchRunOrigin::Rerun,
+            ..request()
+        };
+        let rows = rows_in(UiLanguage::Korean, &rerun, "무장됨");
+        assert_eq!(
+            rows.iter().map(|row| row.as_ref()).collect::<Vec<_>>(),
+            [
+                "벤치 · desk1 · 무장됨",
+                "DUT 프로필 · board",
+                "테스트 파일 · welcome.hbt · 모든 테스트",
+                "디버그 · 끔",
+            ]
+        );
+        assert_eq!(
+            BENCH_RERUN_TITLE.text(UiLanguage::Korean),
+            "벤치에서 다시 실행"
+        );
     }
 }

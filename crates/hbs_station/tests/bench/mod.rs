@@ -362,3 +362,67 @@ fn a_discovery_answer_belongs_to_its_query_and_a_new_query_drops_the_old_answer(
     assert!(snapshot.bench.candidates.is_none() && snapshot.bench.error.is_some());
     assert!(port.next_call().is_none());
 }
+
+/// Package LB-G (ADR 0057): the files a preflight and a connection send carry this PC's local
+/// layer as the model read it, by its path and digest right after the bench file, and carry no
+/// local layer when the bench's folder has none. Catches the local layer left out (the engine
+/// then refuses the bench with `bench_local_mismatch`), sent in place of the bench file or with
+/// another digest, and a member sent for a layer that is not there.
+#[gpui::test]
+fn the_files_sent_carry_the_local_layer_the_model_read(cx: &mut TestAppContext) {
+    use std::path::Path;
+    let bench = Path::new("benches/desk3.bench.toml");
+    let local = Path::new("benches/desk3.bench.local.toml");
+    let dut = Path::new("ecu_a.dut.toml");
+    let (shared_digest, local_digest, dut_digest) =
+        ("a".repeat(64), "c".repeat(64), "b".repeat(64));
+    let layered = Station::bench_files(
+        (bench, &shared_digest),
+        Some((local, &local_digest)),
+        &[(dut, &dut_digest)],
+    )
+    .unwrap();
+    assert_eq!(
+        layered.bench,
+        InputFile {
+            path: "benches/desk3.bench.toml".into(),
+            sha256: shared_digest.clone(),
+        }
+    );
+    assert_eq!(
+        layered.bench_local,
+        Some(InputFile {
+            path: "benches/desk3.bench.local.toml".into(),
+            sha256: local_digest.clone(),
+        })
+    );
+    let alone = Station::bench_files((bench, &shared_digest), None, &[(dut, &dut_digest)]).unwrap();
+    assert_eq!(alone.bench_local, None);
+    assert_eq!(alone.bench, layered.bench);
+    // What the station sends is those files, for a preflight and for a connection.
+    let port = BenchBarrier::default();
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| attach_bench(s, 5, port.clone(), cx));
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Preflight(layered.clone()), cx)
+        })
+        .unwrap();
+    let Some(BenchCall::Inspect(sent, reply)) = port.next_call() else {
+        panic!("preflight")
+    };
+    assert_eq!(sent, layered);
+    reply
+        .send(Ok(observation(1, BenchPhase::Disarmed)))
+        .unwrap();
+    cx.run_until_parked();
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Connect(layered.clone()), cx)
+        })
+        .unwrap();
+    let Some(BenchCall::Connect(sent, _)) = port.next_call() else {
+        panic!("connection")
+    };
+    assert_eq!(sent.bench_local, layered.bench_local);
+}

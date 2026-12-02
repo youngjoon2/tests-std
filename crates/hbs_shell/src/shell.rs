@@ -7,15 +7,13 @@
 // same way. Contract 55 (stage 3) adds `shell_subview.rs`, `shell_dialog.rs` and
 // `shell_panel.rs`.
 use crate::{
-    Command, DialogId, FinderId, Layout, LayoutState, PROBLEMS_SHOW, PreferredSize, PreparedLayout,
-    RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState, ShellNotice, StateError,
-    SubviewFrame, TabId, TabInfo, Visibility,
+    Command, DialogId, FinderId, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region,
+    Registry, RejectedState, ShellNotice, StateError, SubviewFrame, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{
-        CloseTab, NextRegion, NextTab, OpenMenu, OpenReview, OpenSettings, PreviousRegion,
-        PreviousTab, RunRerun, RunStart, RunStop, SaveTab, ShowProblems, ToggleFileFinder,
-        TogglePalette,
+        CloseTab, NextRegion, NextTab, OpenMenu, PreviousRegion, PreviousTab, RunCommand, SaveTab,
+        ToggleFileFinder, TogglePalette,
     },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
     registry::{MenuAction, MenuItem},
@@ -37,7 +35,7 @@ use hbs_ui::{
     tabs::TabBar,
     theme::{Theme, Token},
 };
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 
 #[path = "shell_status.rs"]
 mod status;
@@ -47,6 +45,8 @@ use status::StatusCell;
 mod dialog;
 #[path = "shell_finder.rs"]
 mod finder;
+#[path = "shell_keys.rs"]
+mod keys;
 #[path = "shell_palette.rs"]
 mod palette;
 #[path = "shell_panel.rs"]
@@ -91,7 +91,7 @@ struct Content {
     id: SharedString,
     title: SharedString,
     icon: Icon,
-    shortcut: Option<&'static str>,
+    key_of: Option<&'static str>,
     menu_group: Option<(hbs_ui::UiPhrase, &'static [&'static str])>,
     header: Option<crate::PanelHeader>,
     more: Entity<Menu>,
@@ -352,6 +352,19 @@ pub struct Shell {
     choice_restored: [bool; 3],
     bench_close: Option<crate::BenchCloseRequest>,
     safety_focus: FocusHandle,
+    /// The key table the assembly registered (contract change KEY-C, `hbs_shell.md` KEY-C 5);
+    /// `None` until it gives one.
+    keys: Option<crate::KeyTable>,
+    /// The key each action shows in the main window (`Shell`), by the action's id: computed
+    /// once from `keys` when it comes, read by the palette, the menu and the panel switches.
+    shown_keys: Arc<HashMap<SharedString, SharedString>>,
+    /// What the status bar's pending-key item shows (`hbs_shell.md` KEY-C 6).
+    key_wait: crate::KeyWait,
+    /// The keys gpui held pending in this window when it last said they changed.
+    pending_keys: Option<Vec<gpui::Keystroke>>,
+    /// The last keystroke this window received, until the pending keys change next.
+    last_stroke: Option<gpui::Keystroke>,
+    _key_watch: [Subscription; 2],
 }
 
 /// A published diagnostic count and its full localized description, including freshness.
@@ -410,7 +423,7 @@ impl Shell {
             });
             panels[region.index()].push(Content {
                 icon: p.icon,
-                shortcut: p.shortcut,
+                key_of: p.key_of,
                 menu_group: p.menu_group,
                 id: p.id,
                 title: p
@@ -461,6 +474,7 @@ impl Shell {
             &prepared.state,
         );
         let status_scroll = ScrollHandle::new();
+        let key_watch = Self::watch_keys(window, cx);
         let mut this = Self {
             appearance: appearance.clone(),
             state: prepared.state,
@@ -505,6 +519,12 @@ impl Shell {
             choice_restored: [false; 3],
             bench_close: None,
             safety_focus: focus_handle(0, cx),
+            keys: None,
+            shown_keys: Arc::new(HashMap::new()),
+            key_wait: crate::KeyWait::Idle,
+            pending_keys: None,
+            last_stroke: None,
+            _key_watch: key_watch,
         };
         for region in Region::ALL {
             let i = region.index();
@@ -1142,48 +1162,11 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ToggleFileFinder, window, cx| {
                 this.file_finder_key(window, cx)
             }))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                this.command_key(crate::SETTINGS_OPEN, window, cx)
+            // Contract change KEY-C: a key of any command runs it as the palette does (46.8,
+            // 48.5, 55.3; `hbs_shell.md` KEY-C 3).
+            .on_action(cx.listener(|this, action: &RunCommand, window, cx| {
+                this.command_key(&action.id, window, cx)
             }))
-            .on_action(
-                cx.listener(|s, _: &crate::keymap::SwitchTestFormat, w, cx| {
-                    s.bound_key(crate::CommandKey::SwitchTestFormat, w, cx)
-                }),
-            )
-            .on_action(cx.listener(|s, _: &crate::keymap::DebugContinue, w, cx| {
-                s.command_key(crate::DEBUG_COMMANDS[0].1, w, cx)
-            }))
-            .on_action(cx.listener(|s, _: &crate::keymap::DebugPause, w, cx| {
-                s.command_key(crate::DEBUG_COMMANDS[1].1, w, cx)
-            }))
-            .on_action(
-                cx.listener(|s, _: &crate::keymap::ToggleBreakpoint, w, cx| {
-                    s.command_key(crate::DEBUG_COMMANDS[2].1, w, cx)
-                }),
-            )
-            .on_action(cx.listener(|s, _: &crate::keymap::DebugOver, w, cx| {
-                s.command_key(crate::DEBUG_COMMANDS[3].1, w, cx)
-            }))
-            .on_action(cx.listener(|s, _: &crate::keymap::DebugIn, w, cx| {
-                s.command_key(crate::DEBUG_COMMANDS[4].1, w, cx)
-            }))
-            .on_action(cx.listener(|s, _: &crate::keymap::DebugOut, w, cx| {
-                s.command_key(crate::DEBUG_COMMANDS[5].1, w, cx)
-            }))
-            .child(self.title_bar(style, cx));
-        // Contract 55: four keys that run a registrant's command, as `ctrl-,` does (55.3).
-        root =
-            root.on_action(cx.listener(|this, _: &RunStart, window, cx| {
-                this.command_key(RUN_START, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &RunStop, window, cx| this.command_key(RUN_STOP, window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &RunRerun, window, cx| {
-                    this.command_key(RUN_RERUN, window, cx)
-                }),
-            )
             .on_action(
                 cx.listener(|s, _: &crate::ZoomIn, w, cx| s.command_key(crate::ZOOM_IN, w, cx)),
             )
@@ -1195,12 +1178,7 @@ impl Render for Shell {
                     s.command_key(crate::RESET_ZOOM, w, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &OpenReview, window, cx| {
-                this.bound_key(crate::CommandKey::OpenReview, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
-                this.command_key(PROBLEMS_SHOW, window, cx)
-            }));
+            .child(self.title_bar(style, cx));
         if self.layout.too_small {
             root = root.child(
                 place(

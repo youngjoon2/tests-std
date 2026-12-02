@@ -1,10 +1,16 @@
 //! Package SUITE-N1 (ADR 0058; `hbs_cli.md` 「엔진 제어의 묶음 시작」, `hbs_wire.md` "P2-C"):
 //! the start of a run suite through the real `hbs.exe engine` and `hbs-sim.exe`, the path the
-//! app takes (the command line `hbs run --suite` is package SUITE-N2's). The project is the
+//! app takes. The command line `hbs run --suite` and the export of several records are package
+//! SUITE-N2's (`args`, `resolve`, `command_line`, `export`). The project is the
 //! regression project `fixtures/s1/project` with `fixtures/s11/suites/project` laid over it; the
 //! bodies are the hand lines of `fixtures/s11/suites/start.lines` as written, and the record is
 //! the hand record `fixtures/s11/suites/nightly.run.jsonl` (its header masked). Every process
 //! test waits for events, never sleeps.
+
+mod args;
+mod command_line;
+mod export;
+mod resolve;
 
 use crate::fx_start::Engine;
 use crate::support;

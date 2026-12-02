@@ -15,6 +15,8 @@ mod fx_ui2b;
 mod fx_ui2d;
 mod fx_ui2e;
 mod fx_ui3;
+// Package KEY-G1: the bench rerun confirmation (judgment J133).
+mod key_g1;
 mod op_failure;
 mod second_stop;
 

@@ -310,14 +310,64 @@ actions!(
         CancelConfirmation
     ]
 );
-pub fn install_keymap(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("alt-y", AcceptCurrent, Some(CONTEXT)),
-        KeyBinding::new("ctrl-alt-z", RejectCurrent, Some(CONTEXT)),
-        KeyBinding::new("shift-alt-y", AcceptAll, Some(CONTEXT)),
-        KeyBinding::new("shift-alt-z", RejectAll, Some(CONTEXT)),
-        KeyBinding::new("escape", CancelConfirmation, Some(CONTEXT)),
-    ]);
+/// The review's actions and their default keys in [`CONTEXT`] (contract change KEY-C,
+/// `hbs_view_review.md` KEY-C; `hbs_keymap.md` 12.1, 12.3) as `(id, keys, key policy, fixed,
+/// title in both languages)`. The policy is the spelling of `hbs_keymap`: the four answers are
+/// `free` (an acceptance changes only project files, and the lines that power a channel go
+/// through the run's own confirmation), the confirmation's cancel is `no-key` and its `escape`
+/// is a fixed binding (a confirmation's Escape, J126 1 and 2). The assembly declares them to the
+/// catalog and registers the effective table.
+pub const REVIEW_KEYS: [(&str, &str, &str, bool, hbs_ui::UiPhrase); 5] = [
+    (
+        "review.accept_current",
+        "alt-y",
+        "free",
+        false,
+        hbs_ui::UiPhrase::new("Review: Accept this change", "검토: 이 변경 수락"),
+    ),
+    (
+        "review.reject_current",
+        "ctrl-alt-z",
+        "free",
+        false,
+        hbs_ui::UiPhrase::new("Review: Reject this change", "검토: 이 변경 거절"),
+    ),
+    (
+        "review.accept_all",
+        "shift-alt-y",
+        "free",
+        false,
+        hbs_ui::UiPhrase::new("Review: Accept all", "검토: 모두 수락"),
+    ),
+    (
+        "review.reject_all",
+        "shift-alt-z",
+        "free",
+        false,
+        hbs_ui::UiPhrase::new("Review: Reject all", "검토: 모두 거절"),
+    ),
+    (
+        "review.cancel_confirmation",
+        "escape",
+        "no-key",
+        true,
+        hbs_ui::UiPhrase::new("Review: Cancel the confirmation", "검토: 확인 취소"),
+    ),
+];
+/// The gpui binding of the review's action `id` for `keys` where the gpui context `predicate`
+/// is active; `None` for an id that is not the review's, or keys or a predicate gpui does not
+/// read.
+pub fn key_binding(id: &str, keys: &str, predicate: &str, cx: &App) -> Option<KeyBinding> {
+    let action: Box<dyn gpui::Action> = match id {
+        "review.accept_current" => Box::new(AcceptCurrent),
+        "review.reject_current" => Box::new(RejectCurrent),
+        "review.accept_all" => Box::new(AcceptAll),
+        "review.reject_all" => Box::new(RejectAll),
+        "review.cancel_confirmation" => Box::new(CancelConfirmation),
+        _ => return None,
+    };
+    let context = gpui::KeyBindingContextPredicate::parse(predicate).ok()?;
+    KeyBinding::load(keys, action, Some(context.into()), false, None, cx).ok()
 }
 #[derive(Clone, Debug)]
 pub enum ReviewAction {

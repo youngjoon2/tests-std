@@ -150,6 +150,7 @@ fn check_takes_the_dut_again_and_plan_takes_one() {
             tests: vec!["Boot".to_owned()],
             tags: Vec::new(),
         },
+        suite: None,
     };
     assert_eq!(
         row(&[

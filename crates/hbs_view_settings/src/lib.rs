@@ -4,7 +4,8 @@
 //!
 //! - `items`: the two categories and the eleven items, with the control of each, and the four
 //!   appearance settings an AI operation may set.
-//! - `keymap`: the three keys of the settings window and the function that binds them.
+//! - `keymap`: the three keys of the settings window, its two actions by id and the function
+//!   that builds their bindings (contract change KEY-C).
 //! - `text`: the fixed strings and the pure functions that word a state.
 //! - `frame`: the record of what the last render drew.
 //! - `prepare`: what the view draws, prepared from a snapshot and the state of each control,
@@ -31,7 +32,8 @@ pub use items::{
     SettingsControl, SettingsItem, settings_item,
 };
 pub use keymap::{
-    Close, FocusSearch, SETTINGS_CONTEXT, SETTINGS_SEARCH_KEYMAP, SettingsAction, install_keymap,
+    Close, FocusSearch, SETTINGS_ACTIONS, SETTINGS_CONTEXT, SETTINGS_SEARCH_KEYMAP, SettingsAction,
+    key_binding,
 };
 pub use prepare::{SettingChange, appearance_change, controls_unavailable_in, field_refusal};
 pub use text::{

@@ -523,3 +523,85 @@ fn ctrl_c_copies_the_chosen_evidence_row(cx: &mut TestAppContext) {
         ))
     );
 }
+
+/// Package LB-G (ADR 0057; `hbs_view_bench.md` "P2-C"): in the arming dialog a device's address
+/// row and each of its expected identity rows carry the layer the engine names for the value
+/// (`벤치 로컬 층` or `벤치 파일`, the evidence's source), and the address row of a device neither
+/// layer gives one says `쓸 수 없음(주소 없음)`. Catches a layer word dropped or swapped, and a
+/// device without an address shown with an address or without its reason.
+#[test]
+fn the_arming_dialogs_address_and_identity_rows_say_their_layer() {
+    use hbs_station::{EvidenceAbsence, EvidenceKind, EvidenceSource, EvidenceValue};
+    let fact = |kind, source, name: Option<&str>, requested: Option<&str>| BenchEvidence {
+        unavailable: None,
+        kind: Known::Known(kind),
+        source: Known::Known(source),
+        subject: hbs_station::EvidenceSubject {
+            name: name.map(str::to_owned),
+            ..Default::default()
+        },
+        origin: None,
+        clock: None,
+        requested: requested.map(|v| EvidenceValue::Text(v.into())),
+        observed: None,
+        detail: None,
+    };
+    let mut observation = report(BenchPhase::Disarmed);
+    observation.devices[0].evidence = vec![
+        fact(
+            EvidenceKind::Address,
+            EvidenceSource::BenchLocal,
+            None,
+            Some("tcp:192.0.2.10:5555"),
+        ),
+        fact(
+            EvidenceKind::IdentityField,
+            EvidenceSource::BenchLocal,
+            Some("serial"),
+            Some("EXAMPLE0101"),
+        ),
+        fact(
+            EvidenceKind::IdentityField,
+            EvidenceSource::BenchFile,
+            Some("model"),
+            Some("EXAMPLE-MODEL"),
+        ),
+    ];
+    let mut none = fact(EvidenceKind::Address, EvidenceSource::BenchFile, None, None);
+    none.unavailable = Some(Known::Known(EvidenceAbsence::NoAddress));
+    observation.devices[1].evidence = vec![none];
+    let rows = Rows::build(hbs_ui::UiLanguage::Korean, &observation, None);
+    let shown: Vec<(String, String)> = rows
+        .items
+        .iter()
+        .map(|(row, _, _)| {
+            (
+                row.label.to_string(),
+                row.detail.as_deref().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    for (label, detail) in [
+        (
+            "supply · 주소",
+            "벤치 로컬 층 · 요청 tcp:192.0.2.10:5555 · 관찰 알 수 없음",
+        ),
+        (
+            "supply · 장비 신원 · serial",
+            "벤치 로컬 층 · 요청 EXAMPLE0101 · 관찰 알 수 없음",
+        ),
+        (
+            "supply · 장비 신원 · model",
+            "벤치 파일 · 요청 EXAMPLE-MODEL · 관찰 알 수 없음",
+        ),
+        (
+            "switch · 주소",
+            "벤치 파일 · 관찰 알 수 없음 · 쓸 수 없음(주소 없음)",
+        ),
+    ] {
+        assert!(
+            shown.contains(&(label.to_owned(), detail.to_owned())),
+            "{label}: {shown:?}"
+        );
+    }
+}

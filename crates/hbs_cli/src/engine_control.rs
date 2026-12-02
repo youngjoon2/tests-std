@@ -190,11 +190,17 @@ fn refuse(
 }
 
 /// Closes the control output after the answers already accepted and waits for the last of them,
-/// `receipt`, to be written. A write that failed is said in the transport's words after their
-/// caption, as the engine says a fault of its channel ([`transport_words`]); before (BB3 FN-F2),
-/// in the error's `Display`, whose kind is a `Debug` spelling.
-fn finish_output(server: &Server, mut receipt: hbs_rpc::Receipt) -> Result<(), CliError> {
+/// `receipt`, to be written ([`written`]).
+fn finish_output(server: &Server, receipt: hbs_rpc::Receipt) -> Result<(), CliError> {
     server.close_output();
+    written(receipt)
+}
+
+/// Waits, within [`FINAL_WRITE_LIMIT`], for the frame of `receipt` to be written by an output
+/// already closed. A write that failed is said in the transport's words after their caption, as
+/// the engine says a fault of its channel ([`transport_words`]); before (BB3 FN-F2), in the
+/// error's `Display`, whose kind is a `Debug` spelling.
+fn written(mut receipt: hbs_rpc::Receipt) -> Result<(), CliError> {
     hbs_rpc::wait_until(&mut receipt, FINAL_WRITE_LIMIT)
         .map_err(|_| failure("control output did not finish before its deadline"))?
         .map_err(|error| failure(transport_words(&error)))
@@ -799,7 +805,8 @@ pub(crate) fn engine_with(
 /// update out of its order) is said on stderr, as `hbs.exe` says an error, and passes through
 /// the same judgment: its own 4, the 4 of a run a loss cut off, and the 4 of a run the failure
 /// itself cut off (the session ends without reading that run's end) come before any other code
-/// (design 7, FU3-ENG F2, A-F6); otherwise it is 2, never a closed session.
+/// (design 7, FU3-ENG F2, A-F6); otherwise it is 2, never a closed session. Like every other end,
+/// it ends once the frames the output accepted are written (package LOAD-4N).
 fn serve(
     install: &Install,
     pipe: (Server, Events),
@@ -808,26 +815,51 @@ fn serve(
     perform: RunWorker,
     root: Option<hbs_machine_store::read::StoreRoot>,
 ) -> Result<EngineCode, CliError> {
-    let mut ending = Ending::default();
-    if let Err(error) = serving(
-        &mut ending,
-        install,
-        pipe,
-        version,
-        &mut *err,
-        perform,
-        root,
-    ) {
+    let mut end = SessionEnd::default();
+    if let Err(error) = serving(&mut end, install, pipe, version, &mut *err, perform, root) {
         crate::text::say(err, &error_message(&error));
-        ending.failed(error.exit_code());
+        end.ending.failed(error.exit_code());
+        // `serving` let its server go, which closes the output once the frames it accepted are
+        // written (`hbs_rpc.md`, `Server`). Before LOAD-4N the engine did not wait for them: the
+        // process could end first, and an answer the output had accepted was never written.
+        end.last_written(err);
     }
-    Ok(ending.code())
+    Ok(end.ending.code())
+}
+
+/// What outlives the turns of the engine's session: [`serve`] keeps it for the session's end,
+/// also when an internal failure ends the session early.
+#[derive(Default)]
+struct SessionEnd {
+    /// What the losses and the failure say of the code the engine ends with (J73).
+    ending: Ending,
+    /// The first loss of the control; once one was met, the control is not read any more.
+    lost: Option<ControlLoss>,
+    /// The receipt of the last answer or notification the output accepted.
+    last_receipt: Option<hbs_rpc::Receipt>,
+}
+
+impl SessionEnd {
+    /// The last answers must reach the control side: once the output is closed, waits for the
+    /// last frame it accepted to be written. One that cannot be written is the output's fault, 2
+    /// whatever the loss before it said (`hbs_cli.md` 22.5, J73; BB3 FN-F2: before, it was
+    /// dropped, and the end of the input with nothing held ended with 0). A failure of an output
+    /// already lost is that loss, said once.
+    fn last_written(&mut self, err: &mut dyn Write) {
+        if let Some(receipt) = self.last_receipt.take()
+            && let Err(error) = written(receipt)
+            && self.lost != Some(ControlLoss::OutputFailed)
+        {
+            crate::text::say(err, &error_message(&error));
+            self.ending.lost(ControlLoss::OutputFailed, false);
+        }
+    }
 }
 
 /// The session of the engine mode until its end; what its losses say of the end goes to
-/// `ending` (J73): once one was met, a later loss does not make the end a closed one.
+/// `end.ending` (J73): once one was met, a later loss does not make the end a closed one.
 fn serving(
-    ending: &mut Ending,
+    end: &mut SessionEnd,
     install: &Install,
     (server, mut events): (Server, Events),
     version: &str,
@@ -840,44 +872,36 @@ fn serving(
     let mut bench: Option<Service> = None;
     let mut active: Option<Active> = None;
     let mut last_heartbeat = Instant::now();
-    let mut lost: Option<ControlLoss> = None;
-    let mut last_receipt = None;
     let mut run_first = false;
     loop {
         // An internal failure of this turn (a `?` below) cuts off the run held now (A-F6).
-        ending.turn(active.is_some());
-        if holds(&active, &bench) && lost.is_none() && last_heartbeat.elapsed() >= HEARTBEAT_LIMIT {
-            lost = Some(ControlLoss::HeartbeatExpired);
-            ending.lost(ControlLoss::HeartbeatExpired, true);
+        end.ending.turn(active.is_some());
+        if holds(&active, &bench)
+            && end.lost.is_none()
+            && last_heartbeat.elapsed() >= HEARTBEAT_LIMIT
+        {
+            end.lost = Some(ControlLoss::HeartbeatExpired);
+            end.ending.lost(ControlLoss::HeartbeatExpired, true);
             if let Some(active) = &active {
                 active
                     .bridge
                     .signal(Signal::Lost(ControlLoss::HeartbeatExpired));
             }
         }
-        if let Some(loss) = lost
+        if let Some(loss) = end.lost
             && let Some(service) = &bench
         {
             service.lose(loss);
         }
-        if lost.is_some() && active.is_none() && bench.is_none() {
-            // The last answers must reach the control side: one that cannot be written is the
-            // output's fault, 2 whatever the loss before it said (`hbs_cli.md` 22.5, J73; BB3
-            // FN-F2: before, it was dropped, and the end of the input with nothing held ended
-            // with 0). A failure of an output already lost is that loss, said once.
-            if let Some(receipt) = last_receipt
-                && let Err(error) = finish_output(&server, receipt)
-                && lost != Some(ControlLoss::OutputFailed)
-            {
-                crate::text::say(err, &error_message(&error));
-                ending.lost(ControlLoss::OutputFailed, false);
-            }
+        if end.lost.is_some() && active.is_none() && bench.is_none() {
+            server.close_output();
+            end.last_written(err);
             return Ok(());
         }
         let mut next = poll_fn(|cx| {
             // Give the control pipe a turn between batches of equipment and run events.
             if !run_first
-                && lost.is_none()
+                && end.lost.is_none()
                 && let Poll::Ready(event) = Pin::new(&mut events).poll_next(cx)
             {
                 return Poll::Ready(Ready::Control(event));
@@ -893,22 +917,22 @@ fn serving(
                 return Poll::Ready(Ready::Bench(update));
             }
             if run_first
-                && lost.is_none()
+                && end.lost.is_none()
                 && let Poll::Ready(event) = Pin::new(&mut events).poll_next(cx)
             {
                 return Poll::Ready(Ready::Control(event));
             }
             Poll::Pending
         });
-        let ready = if holds(&active, &bench) && lost.is_none() {
+        let ready = if holds(&active, &bench) && end.lost.is_none() {
             match hbs_rpc::wait_until(
                 &mut next,
                 HEARTBEAT_LIMIT.saturating_sub(last_heartbeat.elapsed()),
             ) {
                 Ok(ready) => ready,
                 Err(_) => {
-                    lost = Some(ControlLoss::HeartbeatExpired);
-                    ending.lost(ControlLoss::HeartbeatExpired, true);
+                    end.lost = Some(ControlLoss::HeartbeatExpired);
+                    end.ending.lost(ControlLoss::HeartbeatExpired, true);
                     if let Some(active) = &active {
                         active
                             .bridge
@@ -991,7 +1015,7 @@ fn serving(
                                     let receipt =
                                         reject(&server, id, c::ErrorKind::ProtocolMismatch, None)?;
                                     finish_output(&server, receipt)?;
-                                    ending.mismatched();
+                                    end.ending.mismatched();
                                     return Ok(());
                                 }
                                 other => Some(reject(
@@ -1390,8 +1414,8 @@ fn serving(
                 }
             }
             Ready::Control(None) => {
-                lose(ending, ControlLoss::Eof, &active, &bench);
-                lost = Some(ControlLoss::Eof);
+                lose(&mut end.ending, ControlLoss::Eof, &active, &bench);
+                end.lost = Some(ControlLoss::Eof);
                 if let Some(active) = &active {
                     active.bridge.signal(Signal::Lost(ControlLoss::Eof));
                 }
@@ -1406,8 +1430,8 @@ fn serving(
                     crate::text::say(err, &line);
                 }
                 let loss = control_loss(&event);
-                lose(ending, loss, &active, &bench);
-                lost = Some(loss);
+                lose(&mut end.ending, loss, &active, &bench);
+                end.lost = Some(loss);
                 if let Some(active) = &active {
                     active.bridge.signal(Signal::Lost(loss));
                 }
@@ -1452,7 +1476,7 @@ fn serving(
                     .ok_or_else(|| failure("started without active run"))?;
                 run.started = Some(started.clone());
                 // A loss met while this start was not yet answered cut its run off (J96 2).
-                ending.started();
+                end.ending.started();
                 let id = run
                     .start_id
                     .take()
@@ -1467,7 +1491,7 @@ fn serving(
                     .start_id
                     .ok_or_else(|| failure("rejection after started"))?;
                 // A start refused before its run folder held nothing (J96 2, J73).
-                ending.rejected();
+                end.ending.rejected();
                 Some(respond(
                     &server,
                     &id,
@@ -1522,8 +1546,8 @@ fn serving(
                 active = None;
                 // The run the loss cut off (no run starts once the control is lost): its folded
                 // code 4 is the engine's (J73).
-                if lost.is_some() {
-                    ending.finished(finished.exit_code);
+                if end.lost.is_some() {
+                    end.ending.finished(finished.exit_code);
                 }
                 Some(notify(&server, c::Method::Finished, &finished))
             }
@@ -1537,11 +1561,11 @@ fn serving(
         };
         if let Some(sent) = sent {
             match sent {
-                Ok(receipt) => last_receipt = Some(receipt),
+                Ok(receipt) => end.last_receipt = Some(receipt),
                 Err(error) => {
                     crate::text::say(err, &error_message(&error));
-                    lose(ending, ControlLoss::OutputFailed, &active, &bench);
-                    lost = Some(ControlLoss::OutputFailed);
+                    lose(&mut end.ending, ControlLoss::OutputFailed, &active, &bench);
+                    end.lost = Some(ControlLoss::OutputFailed);
                     if let Some(active) = &active {
                         active
                             .bridge

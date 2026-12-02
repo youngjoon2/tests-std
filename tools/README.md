@@ -2,7 +2,9 @@
 
 Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `ops\env.cmd`,
 `ops\setup.cmd`, `ops\build-app.cmd` and `ops\package-app.cmd` (section "cmd.exe entries"). PowerShell scripts are ASCII only (5.1
-reads a UTF-8 file without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both.
+reads a UTF-8 file without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both. No try in a `.ps1`
+file here or under `ops\` has more than two catch clauses (5.1 runs a wrong one once it has compiled the function); the gate
+checks that too (section "Gate stages", PowerShell catch clauses).
 Run `.\ops\env.ps1` (or `ops\env.cmd` in cmd.exe) once per shell, inside the tree (your worktree, a
 clone, or a source bundle without `.git`), before any command below.
 
@@ -108,7 +110,7 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | inputs | yes | yes | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
 | toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
 | paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths; a path below `vendor/` needs the scope entry `path vendor/**` itself |
-| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder but `vendor/`; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); `cargo fmt --all -- --check` |
+| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder but `vendor/`; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); no try with three or more catch clauses in a `.ps1` file under `tools/` or `ops/`, counted in PowerShell's syntax tree (below); `cargo fmt --all -- --check` |
 | links | changed documents and the links to changed paths | every Markdown file | the relative links of the Markdown files outside `vendor/`: each names a file or folder of the tree (not one below `vendor/`) in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
 | vendor | whole tree | whole tree | `vendor\` and `.cargo\config.toml` against `Cargo.lock`: the package folders, each `.cargo-checksum.json` and the bytes it lists, the configuration text; then, with `cargo metadata` and `cargo tree` reading `vendor\`, which packages keep their sources and which only their manifest (section "Vendored sources") |
 | layers | whole tree | whole tree | the `cargo metadata` of the `vendor` stage against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"), the folder `third-party\` against what `cargo tree` reports from `Cargo.lock` and the package sources (section "Third-party licenses"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
@@ -245,6 +247,23 @@ line says how many reads of files outside their crate it checked and which crate
   crate may use it: a path package that is not a workspace member fails `layers` wherever it lies,
   a `#[path]` or `include!` that leaves the crate fails `layers`, and a compiled file that the
   scans do not cover fails the compiled-sources check of `clippy`.
+- **PowerShell catch clauses** (`format`, J117). Windows PowerShell 5.1 interprets a function for its
+  first 32 calls and then runs a compiled form of it, built on another thread. That form runs a wrong
+  clause of a try with three or more catch clauses: an earlier one, for an exception that the third or
+  a later clause matches (TOK found it in the slot read of `lib\tokens.ps1`, section "Build tokens").
+  Two clauses choose rightly, also when one of them names several types. So no try in a `.ps1` file
+  under `tools/` or `ops/` (any folder below them, any letter case) has more than two catch clauses;
+  where more kinds of exception need their own answer, one clause sorts the exception with `-is` and
+  throws again what it does not know (as `Read-HbsSlotFile` does). The stage parses each such script
+  with PowerShell's own parser and counts the clauses of every try in the syntax tree, never in the
+  text: a try inside another try, in a catch block, a function or a script block is a try of its own,
+  and the words of a try in comments, strings and arguments are none. Each try over the limit is a
+  line with file, line and count
+  (`tools/x.ps1:12: try with 3 catch clauses, more than two: Windows PowerShell 5.1 runs a wrong one once it has compiled the function (catch once and sort the exception with -is)`),
+  and a script that does not parse fails with its first parse error and the number of the others,
+  since its clauses cannot be counted. Other `.ps1` files of the tree (a crate's example) are not
+  covered. `Test-CatchClauseScript` and `Find-CrowdedTry` in `gate.ps1` are the rule; the self-tests
+  define them from that text.
 - **Policy source.** The policy, `deny.toml` and the scanner come from the repository that holds the
   `gate.ps1` being run; `-Tree` only says which working tree to check.
 - **Builds.** Every cargo step goes through `lib\tokens.ps1` with `CARGO_INCREMENTAL=0` and two jobs.
@@ -747,7 +766,8 @@ In the arrangement:
   wait with an error. A slot file without a readable owner record counts as busy while it is younger
   than 30 seconds (a holder may still be writing it) and stale after that.
 - The `.ps1` side sorts a failed open of a slot file by the exception's type in one catch clause, and
-  no try in `lib\tokens.ps1` has more than two catch clauses. Windows PowerShell 5.1 interprets a
+  no try in `lib\tokens.ps1` has more than two catch clauses (the format stage holds every `.ps1`
+  file under `tools\` and `ops\` to that; section "Gate stages"). Windows PowerShell 5.1 interprets a
   function for its first 32 calls and then runs a compiled form, built on another thread; that form
   runs an earlier clause of a try with three or more catch clauses for a match on the third or a later
   one. Until TOK the slot read had a clause per type, so once a process had looked at slots more than
@@ -1460,7 +1480,7 @@ stand-in build before its slot is free, the job set to end its processes only wh
 the holder staying in the job after its last slot and the next slot setting it again, a
 slot file released while another process reads it (delete pending: busy, never an error, the same in
 each of 40 looks in a row, past the 32 calls after which PowerShell runs the compiled form of the slot
-read), no try in `lib\tokens.ps1` with more than two catch clauses, slot files
+read), slot files
 without an owner record, disk threshold, the 30 GB and two-slot constants, `-j`
 handling, no slot for `fmt` and `metadata`, the wrapper's refusal and its stderr, on a fixture laid out
 as the multi-worktree arrangement so that they do not depend on where the repository lies); the hook (in the arrangement each worktree kind and
@@ -1619,7 +1639,20 @@ excepted crate do not; an unknown `testsFolder` value fails), two integration te
 crate failing `layers`, the core build of the bins and examples of the `testBins.map` packages (a
 test that needs another package's example passes when only its own crate is selected),
 and the format stage on `.cmd` files (lone LF, lone CR, LF in one line, a Hangul byte,
-`.CMD`, a `.cmd` under `tools/policy/`, a `.ps1` with CRLF; well-formed files pass).
+`.CMD`, a `.cmd` under `tools/policy/`, a `.ps1` with CRLF; well-formed files pass), and the
+PowerShell catch clause rule of the format stage (a table of hand-written scripts for
+`Find-CrowdedTry`, each with exactly its problems: three clauses refused with file, line and count;
+two clauses, one clause sorting with `-is` and two clauses naming four types accepted; tries nested
+in a try block and in a catch block with two clauses each accepted, inner tries with four and three
+clauses inside an outer one with one clause refused each at its own line in the order of the text,
+an outer try with three clauses around an inner one with two refused alone; three clauses in a
+script block in a function in a function refused; the words of such a try in comments, strings, a
+here-string and arguments accepted; one and two parse errors failing with the first one's line and
+the number of the others; the paths the rule covers and does not; this repository's scripts under
+`tools\` and `ops\` free of such tries; through the gate a fixture whose tools and ops scripts hold
+three refused tries and a script that does not parse fails `format` with exactly those four lines,
+and names neither its accepted script, nor a script with three clauses under a crate, nor the copies
+of the gate's own scripts).
 
 ## Policy decisions to confirm
 

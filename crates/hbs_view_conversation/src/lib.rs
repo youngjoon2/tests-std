@@ -19,11 +19,33 @@ mod operations;
 pub use chips::{AttachmentChoice, CarriedCopy, StepLabel};
 pub const CONTEXT: &str = "HbsConversation";
 actions!(hbs_conversation, [AllowOnce, RejectOnce]);
-pub fn install_keymap(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("shift-alt-a", AllowOnce, Some(CONTEXT)),
-        KeyBinding::new("shift-alt-x", RejectOnce, Some(CONTEXT)),
-    ]);
+/// The conversation's actions and their default keys in [`CONTEXT`] (contract change KEY-C,
+/// `hbs_view_conversation.md` KEY-C; `hbs_keymap.md` 12.1, 12.3) as `(id, keys, title in both
+/// languages)`. Both are free: [허용] is an approval, not a confirmation (ADR 0065 decision 4).
+/// The assembly declares them to the catalog and registers the effective table.
+pub const CONVERSATION_KEYS: [(&str, &str, hbs_ui::UiPhrase); 2] = [
+    (
+        "conversation.allow_once",
+        "shift-alt-a",
+        hbs_ui::UiPhrase::new("Conversation: Allow once", "대화: 한 번 허용"),
+    ),
+    (
+        "conversation.reject_once",
+        "shift-alt-x",
+        hbs_ui::UiPhrase::new("Conversation: Reject", "대화: 거부"),
+    ),
+];
+/// The gpui binding of the conversation's action `id` for `keys` where the gpui context
+/// `predicate` is active; `None` for an id that is not the conversation's, or keys or a
+/// predicate gpui does not read.
+pub fn key_binding(id: &str, keys: &str, predicate: &str, cx: &App) -> Option<KeyBinding> {
+    let action: Box<dyn gpui::Action> = match id {
+        "conversation.allow_once" => Box::new(AllowOnce),
+        "conversation.reject_once" => Box::new(RejectOnce),
+        _ => return None,
+    };
+    let context = gpui::KeyBindingContextPredicate::parse(predicate).ok()?;
+    KeyBinding::load(keys, action, Some(context.into()), false, None, cx).ok()
 }
 #[derive(Clone, Debug)]
 pub enum ConversationAction {

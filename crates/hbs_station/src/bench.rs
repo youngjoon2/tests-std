@@ -562,8 +562,15 @@ impl Station {
         b.selected = Some(selection);
         cx.emit(StationEvent::Changed(self.snapshot()));
     }
+    /// The files of a preflight or a connection (`bench.preflight`, `bench.connect`): the bench
+    /// file, this PC's local layer beside it as the model read it (ADR 0057; `None` when its
+    /// folder has none: the member is then not sent), and the DUT profile's chain, each by its
+    /// path and the hex digest of the bytes read. The engine reads the local layer at its one
+    /// place itself and refuses a bench whose layer is not this one (`bench_local_mismatch`):
+    /// a bench is never sent with its shared layer alone in place of its local one.
     pub fn bench_files(
         bench: (&std::path::Path, &str),
+        bench_local: Option<(&std::path::Path, &str)>,
         chain: &[(&std::path::Path, &str)],
     ) -> Result<BenchFiles, hbs_schema::language::LocalizedText> {
         let file = |(path, digest): (&std::path::Path, &str)| {
@@ -580,13 +587,10 @@ impl Station {
                 sha256: digest.into(),
             })
         };
-        // The local layer beside the bench is read and sent by package LB-G (`hbs_station.md`
-        // "P2-C"); until then no local layer is sent, and the engine refuses a bench that has one
-        // with `bench_local_mismatch` rather than use its shared layer alone.
         Ok(BenchFiles {
             manual: None,
             bench: file(bench)?,
-            bench_local: None,
+            bench_local: bench_local.map(file).transpose()?,
             profile_chain: chain.iter().copied().map(file).collect::<Result<_, _>>()?,
         })
     }

@@ -40,12 +40,14 @@ Add-Type -Path (Join-Path $PSScriptRoot 'lib\RustScan.cs')
 # with the layout and the notices it reads from the code and the policy. So the rule is written
 # in one place. These functions take every input as an argument. The third-party check
 # (section "third-party licenses" of gate.ps1) is defined the same way, and Write-ThirdParty
-# from tools\third-party.ps1, the writer the gate's check accepts.
+# from tools\third-party.ps1, the writer the gate's check accepts; so is the catch clause rule of
+# the format stage (section "PowerShell catch clauses" of gate.ps1).
 $script:GateFunctions = @('Find-SourceName', 'Get-AppLayout', 'Read-AppScripts', 'Test-AppFolder', 'Test-NoticePlace', 'Get-AppNotices',
     'Resolve-RepoPath', 'Get-CompileReads', 'Read-ThirdPartySpec', 'Get-ThirdPartyRoots', 'Get-ThirdPartyCommand', 'Read-LinkedPackages',
     'Get-ThirdPartySource', 'Get-LicenseFiles', 'Get-LicenseIds', 'Get-ThirdParty', 'Format-ThirdPartyIndex', 'Read-ThirdPartyIndex', 'Test-ThirdParty',
     'Read-CargoLock', 'Get-VendorSource', 'Format-VendorConfig', 'Format-VendorJsonString', 'Format-VendorChecksum', 'Read-VendorChecksum',
-    'Get-VendorIgnore', 'Get-VendorTreeCommand', 'Get-VendorFileHash', 'Test-VendorFiles', 'Test-VendorShape')
+    'Get-VendorIgnore', 'Get-VendorTreeCommand', 'Get-VendorFileHash', 'Test-VendorFiles', 'Test-VendorShape',
+    'Test-CatchClauseScript', 'Find-CrowdedTry')
 # The vendored sources (section "vendored sources" of gate.ps1, tools\vendor.ps1): the gate's check
 # above, and the steps of the script that compose what it writes (its cargo calls aside).
 $script:ScriptFunctions = @{ 'gate.ps1' = $script:GateFunctions; 'third-party.ps1' = @('Write-ThirdParty')
@@ -948,6 +950,161 @@ macro_rules! m { () => { #[cfg(test)] mod generated { /* MARK_MACRO */ } }; }
         "expected $start..$end covered (end excluded); got $got")
 }
 
+# ---- unit tests: PowerShell catch clauses (gate.ps1 format stage) ---------------------------
+# Hand-written scripts for the rule of the format stage (gate.ps1, section "PowerShell catch
+# clauses"): no try with more than two catch clauses in a .ps1 file under tools\ or ops\. The
+# texts are written in double quotes inside, so each line is one single-quoted string here.
+$script:CatchScripts = [ordered]@{
+    # Three clauses: the form that ran a wrong clause in lib\tokens.ps1 until TOK.
+    Three = @(
+        'function Read-Kind([string]$Path) {'
+        '    try { Get-Item -LiteralPath $Path }'
+        '    catch [System.IO.IOException] { "io" }'
+        '    catch [System.UnauthorizedAccessException] { "denied" }'
+        '    catch { "other" }'
+        '}')
+    Two = @(
+        'function Read-Kind([string]$Path) {'
+        '    try { Get-Item -LiteralPath $Path }'
+        '    catch [System.IO.IOException] { "io" }'
+        '    catch { "other" }'
+        '}')
+    # The form the rule asks for: one clause that sorts by type with -is.
+    OneWithIs = @(
+        'function Read-Kind([string]$Path) {'
+        '    try { Get-Item -LiteralPath $Path } catch {'
+        '        if ($_.Exception -is [System.IO.IOException]) { "io" }'
+        '        elseif ($_.Exception -is [System.UnauthorizedAccessException]) { "denied" }'
+        '        elseif ($_.Exception -is [System.FormatException]) { "format" }'
+        '        else { throw }'
+        '    }'
+        '}')
+    # Two clauses that name four types: clauses count, not types.
+    SeveralTypes = @(
+        'try { Get-Item "x" }'
+        'catch [System.IO.IOException], [System.UnauthorizedAccessException], [System.FormatException] { "typed" }'
+        'catch { "other" }')
+    # Tries inside tries, each with two clauses or fewer: six catch words inside the outer try,
+    # which a count of the text would refuse.
+    NestedAccepted = @(
+        'try {'
+        '    try { Get-Item "a" } catch [System.IO.IOException] { "io" } catch { "inner" }'
+        '} catch [System.UnauthorizedAccessException] {'
+        '    try { Get-Item "b" } catch [System.FormatException] { "format" } catch { "inner" }'
+        '} catch {'
+        '    try { Get-Item "c" } finally { "done" }'
+        '}')
+    # Inner tries with four (line 3, in the try block) and three clauses (line 5, in the catch
+    # block) inside an outer try with one clause, in a function.
+    NestedRejected = @(
+        'function Invoke-Outer {'
+        '    try {'
+        '        try { Get-Item "a" } catch [System.IO.IOException] { "io" } catch [System.FormatException] { "format" } catch [System.ArgumentException] { "argument" } catch { "inner" }'
+        '    } catch {'
+        '        try {'
+        '            Get-Item "b"'
+        '        } catch [System.IO.IOException] {'
+        '            "io"'
+        '        } catch [System.UnauthorizedAccessException] {'
+        '            "denied"'
+        '        } catch {'
+        '            "other"'
+        '        }'
+        '    }'
+        '}')
+    # An outer try with three clauses around an inner one with two.
+    OuterRejected = @(
+        'try {'
+        '    try { Get-Item "a" } catch [System.IO.IOException] { "io" } catch { "inner" }'
+        '} catch [System.UnauthorizedAccessException] { "denied" } catch [System.FormatException] { "format" } catch { "other" }')
+    # Three clauses in a script block inside a function inside a function (line 4).
+    ScriptBlock = @(
+        'function Get-Reader {'
+        '    function Read-Inner {'
+        '        $block = {'
+        '            try { 1 } catch [System.IO.IOException] { 2 } catch [System.FormatException] { 3 } catch { 4 }'
+        '        }'
+        '        & $block'
+        '    }'
+        '    Read-Inner'
+        '}')
+    # The words of a try with three clauses in comments, strings and arguments: no try.
+    WordsOnly = @(
+        '# try { 1 } catch [System.IO.IOException] { 2 } catch [System.FormatException] { 3 } catch { 4 }'
+        '<# try { 1 } catch [A] { 2 } catch [B] { 3 } catch { 4 } #>'
+        '$single = ''try { 1 } catch [A] { 2 } catch [B] { 3 } catch { 4 }'''
+        '$double = "try { 1 } catch [A] { 2 } catch [B] { 3 } catch { 4 }"'
+        '$here = @'''
+        'try { 1 } catch [A] { 2 } catch [B] { 3 } catch { 4 }'
+        '''@'
+        'Write-Output try catch catch catch')
+    # A try without a catch or finally block (line 4): one parse error.
+    OneParseError = @(
+        'function Broken {'
+        '    try {'
+        '        "x"'
+        '    }'
+        '}')
+    # The same without the closing brace of the function: two parse errors, the first on line 4.
+    TwoParseErrors = @(
+        'function Broken {'
+        '    try {'
+        '        "x"'
+        '    }')
+}
+
+function Get-CatchScript([string]$Name) { return ((@($script:CatchScripts[$Name]) -join "`n") + "`n") }
+
+# The start of the gate's line for a try with $Count clauses at $Line of $Path (a regex).
+function Get-CrowdedTryPattern([string]$Path, [int]$Line, [int]$Count) {
+    return ('^' + [regex]::Escape("${Path}:${Line}: try with $Count catch clauses, more than two: Windows PowerShell 5.1 runs a wrong one once it has compiled the function"))
+}
+
+function Test-CatchClauseCases {
+    # Find-CrowdedTry (defined above from tools\gate.ps1) on each script: exactly the problems
+    # listed, with path, line and count.
+    $parsed = ', so the catch clauses of its try statements cannot be counted$'
+    $cases = @(
+        ,@('Three', 'tools/three.ps1', @(Get-CrowdedTryPattern 'tools/three.ps1' 2 3))
+        ,@('Two', 'tools/two.ps1', @())
+        ,@('OneWithIs', 'tools/one.ps1', @())
+        ,@('SeveralTypes', 'tools/types.ps1', @())
+        ,@('NestedAccepted', 'ops/nested.ps1', @())
+        ,@('NestedRejected', 'ops/nested.ps1', @((Get-CrowdedTryPattern 'ops/nested.ps1' 3 4), (Get-CrowdedTryPattern 'ops/nested.ps1' 5 3)))
+        ,@('OuterRejected', 'ops/outer.ps1', @(Get-CrowdedTryPattern 'ops/outer.ps1' 1 3))
+        ,@('ScriptBlock', 'tools/lib/block.ps1', @(Get-CrowdedTryPattern 'tools/lib/block.ps1' 4 3))
+        ,@('WordsOnly', 'tools/words.ps1', @())
+        ,@('OneParseError', 'tools/broken.ps1', @('^' + [regex]::Escape('tools/broken.ps1:4: does not parse as PowerShell (The Try statement is missing its Catch or Finally block)') + $parsed))
+        ,@('TwoParseErrors', 'tools/broken.ps1', @('^' + [regex]::Escape('tools/broken.ps1:4: does not parse as PowerShell (The Try statement is missing its Catch or Finally block and 1 more parse error(s))') + $parsed))
+    )
+    foreach ($case in $cases) {
+        $found = @(Find-CrowdedTry $case[1] (Get-CatchScript $case[0]))
+        Test-SameErrors ('catch-clauses-' + $case[0].ToLowerInvariant()) ([pscustomobject]@{ Errors = $found }) ([string[]]$case[2])
+    }
+    # The nested rejections come in the order of the text.
+    $found = @(Find-CrowdedTry 'ops/nested.ps1' (Get-CatchScript 'NestedRejected'))
+    Record 'catch-clauses-in-text-order' ($found.Count -eq 2 -and $found[0] -match ':3: ' -and $found[1] -match ':5: ') ($found -join ' | ')
+
+    # Which files the rule covers: .ps1 files under tools/ and ops/ in any letter case, nothing else.
+    $covered = @('tools/gate.ps1', 'tools/lib/tokens.ps1', 'ops/env.ps1', 'ops/sub/deep.PS1', 'TOOLS/x.ps1', 'Ops/y.Ps1')
+    $other = @('crates/hbs_text/src/x.ps1', 'docs/tools/x.ps1', 'tools/x.psm1', 'tools/x.ps1.txt', 'tools.ps1', 'opsx/y.ps1', 'tools/x.cmd', 'xtools/y.ps1')
+    $wrong = @(@($covered | Where-Object { -not (Test-CatchClauseScript $_) }) + @($other | Where-Object { Test-CatchClauseScript $_ }))
+    Record 'catch-clauses-covered-paths' ($wrong.Count -eq 0) "wrongly judged: $($wrong -join ', ')"
+
+    # This repository's own scripts under tools\ and ops\ hold no such try and all parse (the
+    # gate's format stage checks the same on every run; TOK took out the one there was).
+    $scripts = @(foreach ($folder in @('tools', 'ops')) {
+        foreach ($file in [IO.Directory]::GetFiles((Join-Path $script:Repo $folder), '*', [IO.SearchOption]::AllDirectories)) {
+            $relative = $file.Substring($script:Repo.Length + 1).Replace('\', '/')
+            if (Test-CatchClauseScript $relative) { $relative }
+        }
+    })
+    $problems = @(foreach ($relative in $scripts) { Find-CrowdedTry $relative ([IO.File]::ReadAllText((Join-Path $script:Repo $relative), $script:Utf8)) })
+    $absent = @(@('tools/gate.ps1', 'tools/lib/tokens.ps1', 'ops/env.ps1') | Where-Object { [Array]::IndexOf([string[]]$scripts, $_) -lt 0 })
+    Record 'catch-clauses-this-repository' ($absent.Count -eq 0 -and $problems.Count -eq 0) (
+        "$($scripts.Count) script(s) [$($scripts -join ', ')], not covered: [$($absent -join ', ')]; $($problems -join ' | ')")
+}
+
 # ---- unit tests: build tokens ---------------------------------------------------------------
 
 # ---- unit tests: Markdown links (tools\lib\links.ps1) ----------------------------------------
@@ -1244,7 +1401,8 @@ Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
         # Until TOK the compiled form of the slot read ran the wrong catch clause and answered free,
         # so this case failed whenever the run had looked at slots often enough before it (a run that
         # waited for a real slot looks at both every 2 s). When that compile ends is up to the other
-        # thread; the next case keeps the code that the compiled form runs wrongly out of the file.
+        # thread; the gate's format stage keeps the code that the compiled form runs wrongly out of
+        # every script under tools\ and ops\ (Test-CatchClauseCases).
         $path = Join-Path $dir 'slot-1.lock'
         $holder = [IO.FileStream]::new($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read, 4096, [IO.FileOptions]::DeleteOnClose)
         $reader = $null
@@ -1271,17 +1429,6 @@ Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
             $holder.Dispose()
             if ($null -ne $reader) { $reader.Dispose() }
         }
-
-        # No try in lib\tokens.ps1 has more than two catch clauses: once Windows PowerShell 5.1 has
-        # compiled a function, a try with three or more runs an earlier clause for a match on the
-        # third or a later one (the slot read sorted its open failures that way until TOK).
-        $parseTokens = $null
-        $parseErrors = $null
-        $tokensAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'lib\tokens.ps1'), [ref]$parseTokens, [ref]$parseErrors)
-        $tries = @($tokensAst.FindAll({ param($node) $node -is [Management.Automation.Language.TryStatementAst] }, $true))
-        $crowded = @($tries | Where-Object { $_.CatchClauses.Count -gt 2 } | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.CatchClauses.Count) catch clauses" })
-        Record 'tokens-no-try-with-three-catch-clauses' (@($parseErrors).Count -eq 0 -and $tries.Count -gt 0 -and $crowded.Count -eq 0) (
-            "$(@($parseErrors).Count) parse errors, $($tries.Count) try statements; " + ($crowded -join '; '))
 
         # After the reader closes, Windows removes the file: free again.
         $state = Get-HbsSlotState $path
@@ -5674,6 +5821,25 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Write-Bytes (Join-Path $dir 'tools\last.cmd') $script:Utf8.GetBytes("@echo off`r`nexit /b 0")
     $scope = Write-Scope $dir @() -Permissive
     Assert-GatePass 'format-cmd-passes' (Invoke-FixtureGate 'format-cmd-pass' $dir @('-Mode', 'core', '-Scope', $scope))
+    # format: no try with three or more catch clauses in a .ps1 file under tools/ or ops/ (in any
+    # letter case and folder below them), each named with file, line and count, and a script there
+    # that does not parse; the tries with two clauses or fewer (nested, and words in comments and
+    # strings) are not named, nor a script with three clauses outside tools/ and ops/. The copies
+    # of the gate's own scripts in the fixture (tools\gate.ps1, lib\tokens.ps1, ...) pass: four
+    # problems in all.
+    $dir = New-Case 'format-catch'
+    Write-Text (Join-Path $dir 'tools\three.ps1') (Get-CatchScript 'Three')
+    Write-Text (Join-Path $dir 'ops\lib\nested.PS1') (Get-CatchScript 'NestedRejected')
+    Write-Text (Join-Path $dir 'tools\broken.ps1') (Get-CatchScript 'TwoParseErrors')
+    Write-Text (Join-Path $dir 'tools\accepted.ps1') ((Get-CatchScript 'NestedAccepted') + (Get-CatchScript 'OneWithIs') + (Get-CatchScript 'WordsOnly'))
+    Write-Text (Join-Path $dir 'crates\hbs_text\src\three.ps1') (Get-CatchScript 'Three')
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'format-catch' $dir @('-Mode', 'core', '-Scope', $scope)
+    $lines = @((Get-CrowdedTryPattern 'tools/three.ps1' 2 3), (Get-CrowdedTryPattern 'ops/lib/nested.PS1' 3 4), (Get-CrowdedTryPattern 'ops/lib/nested.PS1' 5 3),
+        ('^' + [regex]::Escape('tools/broken.ps1:4: does not parse as PowerShell (The Try statement is missing its Catch or Finally block and 1 more parse error(s))')))
+    Assert-GateFail 'format-catch-clauses' $result 'format' (@($lines | ForEach-Object { '(?m)^\[gate\]   ' + $_.Substring(1) }) + @('FAIL \[format\]: 4 source format problem\(s\)'))
+    Record 'format-catch-clauses-accepted-not-named' ($result.Text -notmatch 'accepted\.ps1' -and $result.Text -notmatch 'src/three\.ps1' -and $result.Text -notmatch 'tools/(gate|cargo)\.ps1|tools/lib/') (
+        'a script the rule accepts or does not cover was named (log: logs\format-catch.log)')
 
     # dependencies: a forbidden license reaches cargo-deny through the metadata rewrite. The
     # package comes from vendor\ as tools\vendor.ps1 lays it out (the template's .cargo\config.toml
@@ -5807,6 +5973,7 @@ try {
 
     Test-Scanner
     Test-MarkdownCases
+    Test-CatchClauseCases
     Test-Tokens
     Test-Hook
     Test-WorktreeScript

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="hbs [simulated]" tests="1" failures="0" errors="0" skipped="1">
+    <properties>
+      <property name="export_version" value="2"/>
+      <property name="run" value="*"/>
+      <property name="clock" value="virtual"/>
+      <property name="dut" value="board_a"/>
+      <property name="dut_digest" value="sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"/>
+      <property name="dut_model" value="sha256:1446f334f5d7cd2dcb114e1ac3f5becc9f222967b345d1b337f2b92b2b0cf7a8"/>
+    </properties>
+    <testcase classname="*" name="Output switches without a check" line="3" checks="0">
+      <skipped type="no_verdict" message="no_verdict_line"/>
+    </testcase>
+  </testsuite>
+  <testsuite name="hbs [bench]" tests="2" failures="0" errors="1" skipped="0">
+    <properties>
+      <property name="export_version" value="2"/>
+      <property name="run" value="example-end"/>
+      <property name="clock" value="engine"/>
+      <property name="dut" value="example"/>
+      <property name="dut_digest" value="sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/>
+      <property name="verification.main.base" value="declared"/>
+    </properties>
+    <testcase classname="bench-end.hbt" name="Check" line="1" checks="1"/>
+    <testcase classname="hbs.run" name="[run]">
+      <error type="error" message="main/1=unknown"/>
+    </testcase>
+  </testsuite>
+</testsuites>

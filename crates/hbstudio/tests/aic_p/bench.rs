@@ -45,6 +45,12 @@ async fn revision(o: &Operated, station: &Entity<Station>, revision: u64) {
 /// as the bench panel's [연결] does (the replay engine answers revision 1, not armed); armed as
 /// the panel's [무장] does when `armed` (revision 2).
 pub(crate) async fn connect(o: &mut Operated, armed: bool) {
+    connect_as(o, armed, Target::Bench).await
+}
+
+/// [`connect`] with `target` the workspace's target (package KEY-G1: a bench connected and
+/// armed while the target is still the simulation).
+pub(crate) async fn connect_as(o: &mut Operated, armed: bool, target: Target) {
     let bench = o.project.join("desk1.bench.toml");
     fs::write(&bench, b"schema = 1\nname = \"desk1\"\n").unwrap();
     let board = o.project.join("board.dut.toml");
@@ -58,7 +64,7 @@ pub(crate) async fn connect(o: &mut Operated, armed: bool) {
         c.set(
             Some(board.as_path().into()),
             Some(bench.as_path().into()),
-            Some(Target::Bench),
+            Some(target),
             cx,
         )
     });
@@ -68,8 +74,12 @@ pub(crate) async fn connect(o: &mut Operated, armed: bool) {
     station
         .condition::<StationEvent>(&o.h.cx, |s, _| s.snapshot().session == SessionState::Ready)
         .await;
-    let files =
-        Station::bench_files((&bench, &"b".repeat(64)), &[(&board, &"a".repeat(64))]).unwrap();
+    let files = Station::bench_files(
+        (&bench, &"b".repeat(64)),
+        None,
+        &[(&board, &"a".repeat(64))],
+    )
+    .unwrap();
     station
         .update(&mut o.h.cx, |s, cx| {
             s.request_bench(BenchRequest::Connect(files), cx)

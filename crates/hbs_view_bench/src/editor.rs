@@ -12,14 +12,17 @@ use hbs_ui::{
     tree::{Tree, TreeEvent, TreeFrame, TreeRow, TreeSource},
 };
 use hbs_workspace::{
-    BenchFieldState, BenchForm, DocumentEvent, DocumentId, Documents, EditMerge, Registries,
-    RegistryEvent, RegistryState,
+    BenchFieldState, BenchForm, DocumentEvent, DocumentId, DocumentSnapshot, Documents, EditMerge,
+    LocalKey, LocalLayerState, LocalSection, Registries, RegistryEvent, RegistryState,
 };
-use std::{rc::Rc, sync::Arc};
+use std::{collections::HashMap, path::Path, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, Debug)]
 pub enum BenchEditorEvent {
     OpenFile(DocumentId),
+    /// The 「이 PC」 section wrote this PC's local layer of the bench (ADR 0057): what reads
+    /// the bench's values (the bench panel) reads them again.
+    LocalLayerWritten,
 }
 /// A press of the bench page's [Discover], [Identity check] or [Connect] (FX-WIZ, FR-UXA-46):
 /// the bench panel's own action, asked for the bench file of `document`. Whoever assembles the
@@ -51,9 +54,16 @@ fn page_actions(lang: hbs_ui::UiLanguage) -> [(BenchAction, &'static str, &'stat
         ),
     ]
 }
+/// The id prefix of a row of the 「이 PC」 section: `local:<row of the section>`.
+const LOCAL_ROW: &str = "local:";
+
+#[derive(Default)]
 struct Fields {
     rows: Vec<TreeRow>,
     parents: Vec<Option<usize>>,
+    /// The rows whose id is not their index: the 「이 PC」 section's.
+    named: HashMap<SharedString, usize>,
+    tips: HashMap<usize, SharedString>,
 }
 impl TreeSource for Fields {
     fn len(&self) -> usize {
@@ -66,15 +76,36 @@ impl TreeSource for Fields {
         self.parents.get(i).copied().flatten()
     }
     fn position(&self, id: &str) -> Option<usize> {
+        if let Some(&i) = self.named.get(id) {
+            return Some(i);
+        }
         let i: usize = id.parse().ok()?;
-        (i < self.len()).then_some(i)
+        (i < self.len() && self.rows[i].id.as_ref() == id).then_some(i)
+    }
+    fn row_tooltip(&self, index: usize) -> Option<SharedString> {
+        self.tips.get(&index).cloned()
     }
 }
 impl Fields {
     fn push(&mut self, parent: Option<usize>, label: String, detail: String, icon: Icon) -> usize {
         let index = self.rows.len();
+        self.push_named(parent, index.to_string().into(), label, detail, icon)
+    }
+    /// A row with the id `id`.
+    fn push_named(
+        &mut self,
+        parent: Option<usize>,
+        id: SharedString,
+        label: String,
+        detail: String,
+        icon: Icon,
+    ) -> usize {
+        let index = self.rows.len();
+        if id.as_ref() != index.to_string() {
+            self.named.insert(id.clone(), index);
+        }
         self.rows.push(TreeRow {
-            id: index.to_string().into(),
+            id,
             depth: u16::from(parent.is_some()),
             label: label.into(),
             detail: Some(detail.into()),
@@ -83,6 +114,69 @@ impl Fields {
         });
         self.parents.push(parent);
         index
+    }
+    /// The 「이 PC」 / `This PC` section (ADR 0057; `hbs_view_bench.md` "P2-C"): its head with
+    /// the line that says the values are this PC's and not committed, and under it each key of
+    /// each device with the value both layers make and the layer that wrote it, or why the local
+    /// layer cannot be used. The head's tooltip is the local layer's place.
+    fn add_local(&mut self, lang: hbs_ui::UiLanguage, section: &LocalSection) {
+        use hbs_schema::{BenchLayer, language::StatusWord};
+        let head = self.push_named(
+            None,
+            "local".into(),
+            lang.label("This PC", "이 PC").into(),
+            lang.label(
+                "Values of this PC only · not committed (*.bench.local.toml)",
+                "이 PC만의 값 · 커밋하지 않음(*.bench.local.toml)",
+            )
+            .into(),
+            Icon::Info,
+        );
+        if let Some(path) = &section.path {
+            self.tips.insert(head, path.display().to_string().into());
+        }
+        if let LocalLayerState::Unavailable(why) = &section.state {
+            let why = why.text(crate::model_language(lang));
+            self.push_named(
+                Some(head),
+                "local-unavailable".into(),
+                StatusWord::BenchLocalLayer.label_with(lang.labels()).into(),
+                hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})"),
+                Icon::Warning,
+            );
+            return;
+        }
+        let model = crate::model_language(lang);
+        for (i, row) in section.rows.iter().enumerate() {
+            let label = format!("{} · {}", row.device.as_str(), row.key.label(model));
+            let (detail, icon) = match (&row.value, row.layer) {
+                (Some(value), layer) => {
+                    let layer = match layer {
+                        Some(BenchLayer::Local) => {
+                            StatusWord::BenchLocalLayer.label_with(lang.labels())
+                        }
+                        Some(BenchLayer::Shared) => StatusWord::BenchFile.label_with(lang.labels()),
+                        None => StatusWord::Unknown.label_with(lang.labels()),
+                    };
+                    (format!("{value} · {layer}"), Icon::File)
+                }
+                (None, _) if row.key == LocalKey::Address => (
+                    super::evidence::no_address_words(lang).to_owned(),
+                    Icon::Warning,
+                ),
+                (None, _) => (
+                    StatusWord::Unset.label_with(lang.labels()).to_owned(),
+                    Icon::File,
+                ),
+            };
+            self.push_named(
+                Some(head),
+                format!("{LOCAL_ROW}{i}").into(),
+                label,
+                detail,
+                icon,
+            );
+        }
     }
     /// After the file's rows: what the shown observation says of each device's identity, and
     /// the last discovery with the addresses it found (FX-WIZ). The row ids stay their indices:
@@ -105,7 +199,12 @@ impl Fields {
         }
     }
 }
-fn prepare(lang: hbs_ui::UiLanguage, form: &BenchForm, seen: &found::Seen) -> Fields {
+fn prepare(
+    lang: hbs_ui::UiLanguage,
+    form: &BenchForm,
+    local: Option<&LocalSection>,
+    seen: &found::Seen,
+) -> Fields {
     let rows: Vec<TreeRow> = form
         .fields
         .iter()
@@ -156,7 +255,11 @@ fn prepare(lang: hbs_ui::UiLanguage, form: &BenchForm, seen: &found::Seen) -> Fi
         })
         .collect();
     let parents = vec![None; rows.len()];
-    let mut fields = Fields { rows, parents };
+    let mut fields = Fields {
+        rows,
+        parents,
+        ..Fields::default()
+    };
     for (device, driver) in &form.drivers {
         fields.push(
             None,
@@ -164,6 +267,11 @@ fn prepare(lang: hbs_ui::UiLanguage, form: &BenchForm, seen: &found::Seen) -> Fi
             driver.clone(),
             Icon::Info,
         );
+    }
+    // The file's rows, then this PC's layer of it, then what the observation and the last
+    // discovery say.
+    if let Some(local) = local {
+        fields.add_local(lang, local);
     }
     fields.add_seen(lang, seen);
     fields
@@ -186,6 +294,12 @@ pub struct BenchEditor {
     focus: [FocusHandle; 7],
     form: Option<Arc<BenchForm>>,
     selected: Option<usize>,
+    /// This PC's local layer of the bench as last read (ADR 0057): the 「이 PC」 section.
+    local: Option<Arc<LocalSection>>,
+    /// The chosen row of the 「이 PC」 section; never with `selected`.
+    local_selected: Option<usize>,
+    /// What the 「이 PC」 section says: a refusal, a write's cause or that it was saved.
+    local_message: Option<SharedString>,
     epoch: Rc<()>,
     /// The latest rows asked for after a bench change; an older answer is not shown.
     projection: Rc<()>,
@@ -228,37 +342,62 @@ impl BenchEditor {
         let input =
             cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + 1, window, cx));
         cx.subscribe_in(&tree, window, |this, _, e: &TreeEvent, w, cx| {
-            if let TreeEvent::Activated { id } = e
-                && let Ok(n) = id.parse()
-            {
-                this.select(n, w, cx)
+            if let TreeEvent::Activated { id } = e {
+                // A row of the 「이 PC」 section, or a field of the bench file.
+                if let Some(n) = id.strip_prefix(LOCAL_ROW).and_then(|n| n.parse().ok()) {
+                    this.select_local(n, w, cx)
+                } else if let Ok(n) = id.parse() {
+                    this.select(n, w, cx)
+                }
             }
         })
         .detach();
         cx.subscribe(&input, |this, _, e: &TextInputEvent, cx| {
             if let TextInputEvent::Confirmed(value) = e {
-                this.apply(value.to_string(), cx)
+                if this.local_selected.is_some() {
+                    this.apply_local(value.to_string(), cx)
+                } else {
+                    this.apply(value.to_string(), cx)
+                }
             }
         })
         .detach();
-        cx.subscribe(&documents, move |this, _, e: &DocumentEvent, cx| match e {
-            DocumentEvent::Saved { id: changed, .. }
-            | DocumentEvent::Changed { id: changed, .. }
-            | DocumentEvent::Closed { id: changed }
-                if *changed == id =>
-            {
-                this.refresh(cx)
-            }
-            DocumentEvent::SaveFailed {
-                id: changed, error, ..
-            } if *changed == id => {
-                let lang = crate::model_language(this.look.read(cx).snapshot().language);
-                this.message =
-                    Some(hbs_workspace::document_words::save_cause_text_in(lang, error).into());
-                cx.notify();
-            }
-            _ => {}
-        })
+        cx.subscribe(
+            &documents,
+            move |this, docs, e: &DocumentEvent, cx| match e {
+                DocumentEvent::Saved { id: changed, .. }
+                | DocumentEvent::Changed { id: changed, .. }
+                | DocumentEvent::Closed { id: changed }
+                    if *changed == id =>
+                {
+                    this.refresh(cx)
+                }
+                // This PC's local layer saved or read again in its own document (ADR 0057).
+                DocumentEvent::Saved { id: changed, .. }
+                | DocumentEvent::Reloaded { id: changed }
+                    if this
+                        .local
+                        .as_ref()
+                        .and_then(|l| l.path.as_deref())
+                        .is_some_and(|path| {
+                            docs.read(cx)
+                                .snapshot(*changed)
+                                .is_some_and(|d| d.path.as_ref() == path)
+                        }) =>
+                {
+                    this.refresh(cx)
+                }
+                DocumentEvent::SaveFailed {
+                    id: changed, error, ..
+                } if *changed == id => {
+                    let lang = crate::model_language(this.look.read(cx).snapshot().language);
+                    this.message =
+                        Some(hbs_workspace::document_words::save_cause_text_in(lang, error).into());
+                    cx.notify();
+                }
+                _ => {}
+            },
+        )
         .detach();
         cx.subscribe(&registries, |this, _, _: &RegistryEvent, cx| {
             this.refresh(cx)
@@ -301,6 +440,9 @@ impl BenchEditor {
             focus: std::array::from_fn(|i| focus_handle(tab + 2 + i as isize, cx)),
             form: None,
             selected: None,
+            local: None,
+            local_selected: None,
+            local_message: None,
             epoch: Rc::new(()),
             projection: Rc::new(()),
             seen,
@@ -313,17 +455,11 @@ impl BenchEditor {
     }
     fn clear(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
+        self.local_selected = None;
         self.form = None;
         self.menu = None;
-        self.tree.update(cx, |t, cx| {
-            t.set_source(
-                Rc::new(Fields {
-                    rows: Vec::new(),
-                    parents: Vec::new(),
-                }),
-                cx,
-            )
-        });
+        self.tree
+            .update(cx, |t, cx| t.set_source(Rc::new(Fields::default()), cx));
     }
     /// The rows again for the form read last, after the bench's identities or discovery
     /// changed: made on the background, the latest asked for shown.
@@ -333,9 +469,11 @@ impl BenchEditor {
         };
         let lang = self.look.read(cx).snapshot().language;
         let seen = self.seen.clone();
+        let local = self.local.clone();
         let stamp = Rc::new(());
         self.projection = stamp.clone();
-        let work = cx.background_spawn(async move { prepare(lang, &form, &seen) });
+        let work =
+            cx.background_spawn(async move { prepare(lang, &form, local.as_deref(), &seen) });
         cx.spawn(async move |this, cx| {
             let rows = work.await;
             let _ = this.update(cx, |this, cx| {
@@ -376,6 +514,8 @@ impl BenchEditor {
         let ready = ready.clone();
         let seen = self.seen.clone();
         let work = cx.background_spawn(async move {
+            // This PC's local layer beside the bench, layered on the page's text (ADR 0057).
+            let local = Arc::new(LocalSection::read(&doc.path, doc.text.as_bytes()));
             BenchForm::read(
                 doc,
                 &ready,
@@ -385,8 +525,8 @@ impl BenchEditor {
                 ),
             )
             .map(|form| {
-                let rows = prepare(lang, &form, &seen);
-                (form, rows, seen)
+                let rows = prepare(lang, &form, Some(&local), &seen);
+                (form, local, rows, seen)
             })
         });
         cx.spawn(async move |this, cx| {
@@ -396,11 +536,16 @@ impl BenchEditor {
                     return;
                 }
                 match result {
-                    Ok((form, rows, seen)) => {
+                    Ok((form, local, rows, seen)) => {
                         this.message =
                             (!form.issues.is_empty()).then(|| form.issues.join("\n").into());
                         let form = Arc::new(form);
                         this.form = Some(form.clone());
+                        // The chosen row of the section stays while the section has it.
+                        this.local_selected = this
+                            .local_selected
+                            .filter(|&i| i < local.rows.len() && local.editable());
+                        this.local = Some(local);
                         this.tree
                             .update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
                         // Rows asked for with the form before this one are not shown; a bench
@@ -451,6 +596,162 @@ impl BenchEditor {
     pub fn message(&self) -> Option<&SharedString> {
         self.message.as_ref()
     }
+    /// This PC's local layer of the bench as last read: the 「이 PC」 section (ADR 0057).
+    pub fn local_section(&self) -> Option<&LocalSection> {
+        self.local.as_deref()
+    }
+    /// The chosen row of the 「이 PC」 section (`None` while none is).
+    pub fn local_selected(&self) -> Option<usize> {
+        self.local_selected
+    }
+    /// What the 「이 PC」 section says now: a refusal, why a write failed, or that it was saved.
+    pub fn local_message(&self) -> Option<&SharedString> {
+        self.local_message.as_ref()
+    }
+    /// Chooses the row `index` of the 「이 PC」 section (Enter or a double press on its row):
+    /// the value both layers make goes into the input, with the focus there while the section
+    /// can be written. A local layer that cannot be used offers no row.
+    pub fn select_local(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
+        let Some(section) = self.local.clone() else {
+            return;
+        };
+        let Some(row) = section.rows.get(index).filter(|_| section.editable()) else {
+            return;
+        };
+        self.selected = None;
+        self.menu = None;
+        self.local_selected = Some(index);
+        let result = self.input.update(cx, |input, cx| {
+            input.set_value(row.value.as_deref().unwrap_or(""), window, cx)
+        });
+        self.local_message = result.err().map(|e| {
+            let e = e.message_in(lang);
+            hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into()
+        });
+        if self.writable(cx) {
+            window.focus(&self.input.focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
+    /// The document of this PC's local layer when one is open (a source tab of it).
+    fn local_document(&self, path: &Path, cx: &App) -> Option<Arc<DocumentSnapshot>> {
+        let documents = self.documents.read(cx);
+        documents
+            .ids()
+            .into_iter()
+            .filter_map(|id| documents.snapshot(id))
+            .find(|d| d.path.as_ref() == path)
+    }
+    /// Why the 「이 PC」 section writes nothing now: the safety fields are read-only (the bench
+    /// file's rule, FR-UXA-2), or the local layer's own document has unsaved edits (a write
+    /// would pass them by).
+    fn local_unwritable(&self, path: &Path, cx: &App) -> Option<SharedString> {
+        let lang = self.look.read(cx).snapshot().language;
+        let why = if !self.writable(cx) {
+            lang.label("Safety fields are read-only", "안전 항목 읽기 전용")
+                .to_owned()
+        } else if self.local_document(path, cx).is_some_and(|d| d.dirty) {
+            use hbs_schema::language::StatusWord;
+            format!(
+                "{} · {}",
+                StatusWord::Unsaved.label_with(lang.labels()),
+                StatusWord::BenchLocalLayer.label_with(lang.labels())
+            )
+        } else {
+            return None;
+        };
+        Some(hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into())
+    }
+    /// Writes `value` as the chosen row's key into this PC's local layer (ADR 0057): an empty
+    /// value removes the key (the bench file's value stays). The edit is made and checked on
+    /// the background executor (`LocalSection::edit`: decoded and layered as the engine does);
+    /// then, while the section can still be written, the file is written there
+    /// (`LocalSection::write`: created when absent, replaced only while its bytes are the ones
+    /// read). A clean open document of the layer reads it again; the section is read again and
+    /// [`BenchEditorEvent::LocalLayerWritten`] goes out. A refused edit writes nothing and says
+    /// why.
+    pub fn apply_local(&mut self, value: String, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
+        let model = crate::model_language(lang);
+        let Some((section, index)) = self.local.clone().zip(self.local_selected) else {
+            return;
+        };
+        let Some(path) = section.path.clone() else {
+            return;
+        };
+        if let Some(why) = self.local_unwritable(&path, cx) {
+            self.local_message = Some(why);
+            cx.notify();
+            return;
+        }
+        let read = section.clone();
+        let edit = cx.background_spawn(async move { read.edit(index, &value, model) });
+        cx.spawn(async move |this, cx| {
+            let edited = edit.await;
+            let _ = this.update(cx, |this, cx| {
+                let bytes = match edited {
+                    Ok(Some(bytes)) => bytes,
+                    Ok(None) => {
+                        this.local_message = Some(lang.label("No change", "바뀐 것 없음").into());
+                        cx.notify();
+                        return;
+                    }
+                    Err(why) => {
+                        this.local_message = Some(why.into());
+                        cx.notify();
+                        return;
+                    }
+                };
+                // The bench may have been armed, or the layer's document edited, meanwhile.
+                if let Some(why) = this.local_unwritable(&path, cx) {
+                    this.local_message = Some(why);
+                    cx.notify();
+                    return;
+                }
+                let write = cx.background_spawn(async move { section.write(&bytes, model) });
+                cx.spawn(async move |this, cx| {
+                    let written = write.await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.local_written(&path, written, cx);
+                    });
+                })
+                .detach();
+            });
+        })
+        .detach();
+    }
+    /// After a write of the 「이 PC」 section: its words, the open document of the layer read
+    /// again, the section read again and the event.
+    fn local_written(&mut self, path: &Path, written: Result<(), String>, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
+        use hbs_schema::language::StatusWord;
+        match written {
+            Ok(()) => {
+                let mut said = format!(
+                    "{} · {}",
+                    StatusWord::BenchLocalLayer.label_with(lang.labels()),
+                    StatusWord::Saved.label_with(lang.labels())
+                );
+                if let Some(document) = self.local_document(path, cx) {
+                    let reload = self.documents.update(cx, |d, cx| d.reload(document.id, cx));
+                    // Refused only while the document is being saved (or already closed): its
+                    // tab then shows the bytes it holds, and its own save compares the disk.
+                    if reload.is_err() {
+                        said.push_str(lang.label(
+                            " · Open document not read again",
+                            " · 열린 문서를 다시 읽지 못함",
+                        ));
+                    }
+                }
+                self.local_message = Some(said.into());
+                cx.emit(BenchEditorEvent::LocalLayerWritten);
+                self.refresh(cx);
+            }
+            Err(why) => self.local_message = Some(why.into()),
+        }
+        cx.notify();
+    }
     /// Chooses the field `index` (Enter or a double press on its row): its value goes into
     /// the input, or its words into a list, with the focus there; a row without a value of its
     /// own says so instead of doing nothing (FR-UXA-18, FR-UXA-42).
@@ -466,6 +767,7 @@ impl BenchEditor {
             return;
         };
         self.selected = Some(index);
+        self.local_selected = None;
         if f.kind.is_none() {
             self.menu = None;
             self.message = Some(
@@ -726,7 +1028,21 @@ impl Render for BenchEditor {
                 v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
             })
             .children(self.message.clone())
-            .child(div().flex_1().min_h_0().child(self.tree.clone()));
+            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .children(self.local_message.clone());
+        // The chosen row of the 「이 PC」 section: its input and what the input takes.
+        if let Some(row) = self
+            .local
+            .as_ref()
+            .and_then(|local| local.rows.get(self.local_selected?))
+        {
+            root = if writable {
+                root.child(self.input.clone())
+                    .child(row.key.input_hint(crate::model_language(lang)).to_owned())
+            } else {
+                root.child(lang.label("Read-only", "읽기 전용"))
+            };
+        }
         if let Some(f) = self
             .form
             .as_ref()

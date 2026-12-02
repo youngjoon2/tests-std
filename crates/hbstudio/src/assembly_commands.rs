@@ -155,6 +155,7 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(super::stage5::commands())
         .chain(brk::COMMANDS_BRK)
         .chain(super::menu::added_commands())
+        .chain(super::keys::KEYMAP_COMMANDS)
         .chain(
             super::register::INTERACTION_COMMANDS
                 .map(|(id, english, korean)| (id, hbs_ui::UiPhrase::new(english, korean))),
@@ -202,6 +203,10 @@ impl Assembly {
             return;
         }
         if self.project_check_command(id, window, cx) {
+            return;
+        }
+        // Contract change KEY-C: the key commands (`hbstudio.md` KEY-C 4).
+        if self.keymap_command(id, cx) {
             return;
         }
         if id == super::author::COMMAND {

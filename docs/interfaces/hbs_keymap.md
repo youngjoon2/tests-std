@@ -2,7 +2,7 @@
 
 키보드 키를 데이터로 다루는 계약이다: 키 차례의 글자와 정규형, 키 문맥의 닫힌 목록, 동작과 그 키 정책, 카탈로그와 잠긴 묶음, 사용자 키 파일 `keymap.toml`의 행, 행의 판정, 유효 표와 충돌. 결정은 [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)(사용자 키맵과 키 편집기)와 [ADR 0065](../adr/0065-keys-and-bench-safety.md)(키와 장비 안전)다.
 
-- **상태.** 구현됨(KEY-N1). 타입, 상수, 철자, 단순한 생성자는 KEY-C가, 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)와 표의 읽기 둘(`EffectiveTable::shown_key`, `EffectiveTable::composition_bindings`)은 KEY-N1이 넣었다. 「이 단계에 없음」은 남지 않았다(11.2절). 계약이 정하지 않아 KEY-N1이 정한 것은 11.3절이다. 이 크레이트를 쓰는 쪽(작업공간, 셸, 조립, 설정 창)은 아직 없다(KEY-G1부터).
+- **상태.** 구현됨(KEY-N1). 타입, 상수, 철자, 단순한 생성자는 KEY-C가, 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)와 표의 읽기 둘(`EffectiveTable::shown_key`, `EffectiveTable::composition_bindings`)은 KEY-N1이 넣었다. 「이 단계에 없음」은 남지 않았다(11.2절). 계약이 정하지 않아 KEY-N1이 정한 것은 11.3절이다. 이 크레이트를 쓰는 쪽은 작업공간, 셸, 조립이다(KEY-G1). KEY-G1은 KEY-N1 검토의 F1·F2(J144)를 `properties`의 `a_candidate_is_judged_as_a_bind_row`, `the_rules_hold_with_fixed_keys_that_are_no_component_keys`로 더했고, 바이트부터 잇는 시험(J140)은 `hbs_workspace`의 `tests/keymap`에 있다.
 - **구현 꾸러미.** KEY-N1(이 크레이트의 몸, 별도 검토: 입력 검증), KEY-N2(`hbs_files`의 행 패치, [hbs_files.md](hbs_files.md) 42절), KEY-G1(작업공간의 `Keymap`, 셸의 등록과 대기 표시, 키트의 보호 다시 만들기, 조립의 적용 함수, 기본 chord, 키를 보이는 모든 자리. 별도 검토: 안전 렌즈), KEY-G2(설정 창의 키보드 범주: 키 편집기와 녹화. 별도 검토: 안전 렌즈), KEY-G3(편집기·찾기 막대·완성의 키를 유효 표로). 차례는 KEY-N1·KEY-N2(나란히) → KEY-G1 → KEY-G2, KEY-G3이다.
 - **계층.** 순수 크레이트, 셋째 층(`hbs_text`, `hbs_schema`에만 의존한다). IO, 시계, 스레드, gpui가 없다. 파일을 읽고 쓰는 것은 `hbs_files`와 `hbs_workspace`, 묶음을 gpui에 등록하는 것은 `hbs_shell`, `hbs_ui`, `hbstudio`다.
 

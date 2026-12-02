@@ -423,7 +423,36 @@ pub(crate) fn bench_error_in(
         }
         E::Units(e) => crate::load_text::units_in(lang, e),
         E::BenchLayer(fault) => bench_layer_in(lang, fault),
+        E::SuiteDeclaresDuts { path } => suite_declares_duts_in(lang, path),
+        E::SuiteProfiles { path, count } => suite_profiles_in(lang, path, *count),
     }
+}
+
+/// The line of a run suite that declares its DUT profiles when `--dut` is given too (ADR 0058,
+/// `hbs_cli.md` 「실행 묶음」의 `SuiteDeclaresDuts`; the bytes are the contract).
+pub(crate) fn suite_declares_duts_in(lang: hbs_schema::language::Language, path: &Path) -> String {
+    hbs_schema::human_format!(
+        lang,
+        "hbs: suite {} declares its DUT profiles; do not also give --dut",
+        "hbs: 묶음 {}이 DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다",
+        path.display()
+    )
+}
+
+/// The line of a run suite that declares `count` DUT profiles for a command that takes one
+/// (`hbs plan --suite`, a bench run; package SUITE-N2, `hbs_cli.md` 「실행 묶음」의
+/// `SuiteProfiles`).
+pub(crate) fn suite_profiles_in(
+    lang: hbs_schema::language::Language,
+    path: &Path,
+    count: usize,
+) -> String {
+    hbs_schema::human_format!(
+        lang,
+        "hbs: suite {} declares {count} DUT profiles; this command takes one profile",
+        "hbs: 묶음 {}이 DUT 프로필 {count}개를 선언했다. 이 명령은 프로필 하나를 받는다",
+        path.display()
+    )
 }
 
 /// The line of a bench whose layers could not be used (`hbs_cli.md` "P2-C · 로컬 벤치 층", the

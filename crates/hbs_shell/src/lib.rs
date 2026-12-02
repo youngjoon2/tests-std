@@ -10,6 +10,7 @@ mod document_tab;
 mod finder;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
+mod key_table;
 mod keymap;
 mod layout;
 mod layout_text;
@@ -23,9 +24,9 @@ mod window_close;
 
 pub use command::{
     Availability, COMMAND_TAB_CLOSE, COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS, COMMAND_TAB_SAVE,
-    Command, CommandContext, CommandKey, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER,
-    PROBLEMS_SHOW, RUN_RERUN, RUN_START, RUN_STOP, SETTINGS_OPEN, SHELL_COMMANDS, ShellError,
-    UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
+    Command, CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER, PROBLEMS_SHOW, RUN_RERUN,
+    RUN_START, RUN_STOP, SETTINGS_OPEN, SHELL_COMMANDS, ShellError, UNAVAILABLE_NO_DOCUMENT_TAB,
+    UNAVAILABLE_NO_OTHER_TAB,
 };
 pub use dialog::DialogId;
 pub use document_tab::{
@@ -37,10 +38,12 @@ pub use finder::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
     FinderItem, FinderSpec, finder_more_reason,
 };
+pub use key_table::{KeyTable, KeyWait, gpui_sequence};
 pub use keymap::{
-    DEBUG_COMMANDS, DEDICATED_KEYS, KEYMAP, MakeSafe, RESERVED_KEYS, RESET_ZOOM, ResetZoom,
-    ShellAction, TEST_FORMAT_KEY, ZOOM_IN, ZOOM_KEYS, ZOOM_OUT, ZoomIn, ZoomOut,
-    install_debug_keymap, install_keymap,
+    DEBUG_COMMANDS, KEYMAP, MENU_TOGGLE, MakeSafe, PALETTE_TOGGLE, REGION_NEXT, REGION_PREVIOUS,
+    RESERVED_KEYS, RESET_ZOOM, ResetZoom, RunCommand, SHELL_ACTION_TITLES, ShellAction,
+    TEST_FORMAT_KEY, ZOOM_IN, ZOOM_KEYS, ZOOM_OUT, ZoomIn, ZoomOut, action_decls, active_contexts,
+    context_predicate, default_decls, key_binding,
 };
 pub use layout::{Layout, Visibility};
 pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text, layout_to_text};

@@ -61,6 +61,7 @@ fn check_of(tests: &[&str], dut: &str) -> Command {
         tests: tests.iter().map(|test| given(test)).collect(),
         dut: given(dut),
         selection: Default::default(),
+        suite: None,
     })
 }
 
