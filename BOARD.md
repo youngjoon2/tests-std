@@ -147,6 +147,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | SUITE-N1 | 실행 묶음: 복호·계획·엔진·기록(ADR 0058) | n4, Opus | 보고(2bb6f6d3) → 검토 수정 필요(주요 넷) → 수정 회차 1(J143) | SUITE-N2 |
 | KEY-N1 | hbs_keymap 구현: 키 문법, 파일 풀기, 유효 표, 충돌, 정책 | n1, Opus | merged(main 635f655f. 끝 937c8160, 검토 PASS J144) | KEY-G1 |
 | KEY-N2 | hbs_files 행 패치(키 파일) | g2, Opus | 검토 PASS → 수정 회차 2(C1, J144) | KEY-G1 |
+| KEY-G1 | 키 등록, 적용 함수, chord, 대기 표시, 키 표시, 벤치 다시 실행 확인 | g1, Opus | 진행 | 안전 검토(Fable), KEY-G2 |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | merged(main fe888138. 끝 c4227260, J132·J134) | CALC-N2 |
 | LOAD-2 | 데모 팩 200 ms 계열 hbs_cli 시험 여덟(J75-3) | n1, Opus | merged(main ef978961, J128. gate 둘째에 PASS) | ENG-LATE |

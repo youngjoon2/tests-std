@@ -1,0 +1,15 @@
+# KEY-G1: key registration, apply function, chords, pending indicator, key display, bench rerun confirmation (ADR 0064-0065, J133, J136)
+base 635f655f36a8e21ab17d4a952a640bf6cc68a50f
+protected Cargo.lock
+protected crates/hbs_shell/Cargo.toml
+protected crates/hbs_workspace/Cargo.toml
+protected crates/hbstudio/Cargo.toml
+protected crates/hbs_ui/Cargo.toml
+protected crates/hbs_view_run/Cargo.toml
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
+path docs/architecture/runtime.md
