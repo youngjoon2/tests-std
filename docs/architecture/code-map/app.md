@@ -153,7 +153,7 @@ flowchart TD
 | `text_layer.rs` | 분석의 텍스트 층: `.hbt`는 `hbs_script::parse`, TOML은 `hbs_files::parse_toml`의 토큰, 개요, 발견 | `TextLayer`, `language`, `TOML_SYNTAX` |
 | `derived.rs` | 레지스트리 층과 벤치 층, 파생 계획, 프로필 읽기, 팩 표시, TOML 문서의 발견. 결합은 `hbs_plan::assemble` 하나다 | `script_layers`, `read_bench`, `assembled`, `load_profile`, `PROFILE_CHAIN_UNRESOLVED` |
 | `beside.rs` | 문서 옆에서 읽는 파일(import, 프로필 사슬, 절차 파일)을 입력 세대 하나 동안 쥐고 분석과 완성이 나눠 읽는다. 저장 안 된 열린 문서의 글로 바꿔 끼운다 | `Beside`, `Reader` |
-| `completion.rs` | 계약 25의 후보(`hbs_plan::complete`)를 메뉴 항목으로 옮긴다(배경). 다시 정렬하거나 거르지 않는다 | `CompletionList`, `CompletionItem`, `CompletionRequest`, `ItemPack` |
+| `completion.rs` | 계약 25의 후보(`hbs_plan::complete`)를 메뉴 항목으로 옮긴다(배경). 다시 정렬하거나 거르지 않는다. 코드 명령 후보(`Command`)와 팩 명령의 인자·낱말의 팩(꾸러미 CALC-G) | `CompletionList`, `CompletionItem`, `CompletionRequest`, `ItemPack` |
 | `form.rs` | 줄 하나의 폼 답과 선언의 도움말, 발행한 분석이 쥔 입력, 파생 보기의 상태 낱말 | `FormAnswer`, `FormRequest`, `FormHelp`, `DerivedState`, `FormSources` |
 | `form/author.rs` | 구조 편집의 칸, 고르기, 미리 보기, 패치 준비. 명령의 구문은 고른 선언에서만 온다 | `AuthorSource`, `AuthorChoice`, `AuthorField`, `AuthorIssue`, `AuthorOp` |
 | `project_check.rs` | entity `ProjectCheck`. 요청할 때만 프로젝트의 모든 테스트 파일을 열린 문서의 분석과 같은 함수로 검사한다(배경). 입력이 바뀌면 보고가 `낡음`이다 | `ProjectCheck`, `ProjectCheckSnapshot`, `ProjectCheckEvent`, `ProjectCheckReport`, `PROJECT_CHECK_FILES_MAX` |
@@ -307,7 +307,7 @@ flowchart TD
 | `reviewed_input.rs` | 수락한 통전·설정 증가 줄의 다음 실행 확인. 그 줄을 앱의 로컬 폴더 파일에 두어 세션을 넘긴다 | `ReviewedRunInput`, `RunReview`, `Runs::keep_reviews_in`, `Runs::run_review`, `RECORD_FILE` |
 | `summary.rs` | 끝난 실행의 판정을 판정과 이유마다 센다 | `VerdictCount`, `verdict_counts_in` |
 | `time_text.rs` | 나노초를 반올림 없이 가장 큰 단위의 글로 | `nanos_text`, `unit_for`, `number_in` |
-| `words.rs` | 기록의 사실을 말하는 화면 낱말의 표 하나. 결과 보기와 실행 패널이 함께 쓴다 | `verdict_text_in`, `not_run_text_in`, `aborted_by_end_in`, `preflight_refusal_text_in`, `PREFLIGHT_SPELLINGS_WITHOUT_A_WORD` |
+| `words.rs` | 기록의 사실을 말하는 화면 낱말의 표 하나. 결과 보기와 실행 패널이 함께 쓴다. 계산 값의 출처와 근원(`origin_text_in`, `computed_input_text_in`, 꾸러미 CALC-G) | `verdict_text_in`, `not_run_text_in`, `aborted_by_end_in`, `preflight_refusal_text_in`, `PREFLIGHT_SPELLINGS_WITHOUT_A_WORD` |
 | `fixtures/` | `fixtures` 기능의 시험 값. `mod.rs`(손 스냅샷, 손 결과, 기록 상수, 이 스레드의 `read_record`)와 손 기록 `ends.run.jsonl`, `first-stop.run.jsonl`, `incomplete.run.jsonl`, `later-end.run.jsonl`, `mismatch.trace.jsonl`, `port-lost.run.jsonl`, `preflight-refused.run.jsonl`, `second-stop.run.jsonl`, `stopped.run.jsonl` | `fixtures::running`, `fixtures::read_record`, `STOPPED_RECORD`, `ENDS_RECORD` |
 
 **입구.**
@@ -906,9 +906,9 @@ flowchart TD
 | `lib.rs` | 모듈을 묶고 `view`와 `author`의 공개 타입을 다시 내보낸다. 창의 언어를 모델의 언어로 바꾼다 | `AuthorDialog`, `AuthorClosed`, `model_language` |
 | `view.rs` | 패널 엔티티. 서비스 묶음과 공개 기록 타입, 선택을 따라 폼을 묻고 맞는 답만 받는 길(요청·전체 키·줄), 문서와 분석 사건의 처리, render. 패널의 안쪽 여백은 위아래 12, 좌우 14 DIP다(꾸러미 FU3-UI, 시험 `tests/form/state.rs`의 `the_panel_keeps_the_mocks_padding`) | `CommandServices`, `create_command`, `CommandView`, `CommandFrame`, `CommandTarget`, `FieldRecord`, `FieldKind`, `FieldState`, `RangeNote`, `CommandEvent`, `CommandError` |
 | `interaction.rs` | 칸의 입력과 적용. 바뀐 글을 차례로 쌓아 배경에서 미리보기를 짓고, 적용은 미리보기 패치로 `Documents::edit`을 한 번 부른다. 보이는 행에만 키트 `TextInput`을 만들고 그리지 않은 행의 입력은 걷는다 | `CommandView::set_field`, `CommandView::apply_field`, `Change`, `Mounted` |
-| `editing.rs` | 한 칸의 값 검사와 미리보기 패치. 원문 값 하나인지, 선언 타입과 범위와 DUT 한계, 시간의 ns 정수배, 제목의 되읽기를 본 뒤 `hbs_script::edit`이 패치 하나를 내는지 본다. 문법은 다시 쓰지 않고 짧은 `.hbt` 글을 `hbs_script::parse`에 읽힌다 | `preview`, `check_value`, `out_of_range`, `title_reads_back` |
-| `rows.rs` | 폼 답에서 칸 기록과 화면 행(도움말, 메타데이터, 키워드 줄, 입력, 미리보기, 발견)을 짓는다. 배경 실행기에서 불린다 | `Row`, `fields`, `diagnose`, `build`, `keyword_field_label` |
-| `display.rs` | 선언된 값의 표시 글(심각도, 값, 타입, 한계, 효과). 해석과 계산은 없다. 단위 시험 하나 | `severity`, `value_type`, `limit`, `effects` |
+| `editing.rs` | 한 칸의 값 검사와 미리보기 패치. 원문 값 하나인지, 선언 타입과 범위와 DUT 한계, 시간의 ns 정수배, 제목의 되읽기를 본 뒤 `hbs_script::edit`이 패치 하나를 내는지 본다. 문법은 다시 쓰지 않고 짧은 `.hbt` 글을 `hbs_script::parse`에 읽힌다. 따르는 칸(`quantity`, `like:<a>`)은 단위 표의 양 하나를 받는다(꾸러미 CALC-G) | `preview`, `check_value`, `out_of_range`, `title_reads_back` |
+| `rows.rs` | 폼 답에서 칸 기록과 화면 행(도움말, 메타데이터, 키워드 줄, 입력, 미리보기, 발견)을 짓는다. 배경 실행기에서 불린다. 출력 구역과 코드 명령의 머리 종류(꾸러미 CALC-G) | `Row`, `fields`, `diagnose`, `build`, `keyword_field_label` |
+| `display.rs` | 선언된 값의 표시 글(심각도, 값, 타입, 한계, 효과). 해석과 계산은 없다. 단위 시험 하나. 꾸러미 CALC-G가 출력의 글(`output`)과 따르는 칸(`follows`), 효과 없음의 글을 더했다 | `severity`, `value_type`, `limit`, `effects` |
 | `state.rs` | 분석과 `Now`에서 패널의 파생 상태(`찾는 중`, `낡음`, `쓸 수 없음(이유)`, 현재)를 정한다 | `state` |
 | `author.rs` | 구조 편집 대화 상자. 할 일 → 선언 → 칸 → 미리보기의 화면, 키트 `Picker`와 `TextInput`, 배경에서 고를 목록과 편집 계획을 짓고 `Documents::edit`으로 적용한다. 원문 뷰, 카드, 팔레트가 함께 쓴다 | `AuthorDialog`, `AuthorClosed`, `AuthorDialog::buttons` |
 
@@ -1316,8 +1316,8 @@ flowchart TD
 | `view/failures.rs` | 실패만 보기와 이전·다음 실패 | `toggle_failures_only`, `go_to_failure` |
 | `view/playback.rs` | 기록 걷기. 보기마다 따로 걷고(배경), 위치 줄, 열린 문서의 중단점을 기록 줄에 맞추기, 원본 줄로 가기 | `ResultsView::record_command`, `ResultsView::follow_position`, `Walk` |
 | `view/remove.rs` | 기록 하나와 표시한 여러 기록의 삭제 확인과 그 답(`Runs::select_removals`) | `ResultsView::ask_removal`, `ResultsView::removal_answer` |
-| `record.rs` | 기록에서 트리 행을 짓고(`read`), 실행 당시 원문과 열린 문서를 줄 비교한다(`compare`). 증거 행의 글. 이력의 원천은 키트 트리에 펼침 칸을 두지 않는다고 답해(`reserve_chevron_space`가 `false`) 이력 행의 시각이 행의 여백에서 시작한다(꾸러미 FU3-UI, 시험 `a_history_row_starts_at_its_padding`) | `Item`, `Items`, `read`, `compare`, `tests_evidence_in`, `test_page_evidence` |
-| `words.rs` | 판정, 원천, 출처, 끝 상태, 시각, 문맥, 거부, 찢긴 줄의 글. 판정 낱말은 `hbs_runs`의 표를 부르고 아이콘만 정한다. 시작한 쪽의 행(`started_by`)도 글은 `hbs_record`의 `StartedByRecord::text_in`이 짓고 이 보기는 아이콘(`warns`면 Warning)만 정한다(꾸러미 FU-GB, main `af19d08`). 그 사실은 키 없는 한 줄 `HeaderFact::line`이고 상세는 키트의 `UiStyle::section_line`으로 줄을 가로질러 그린다: 지은 글을 다시 자르거나 빈 키로 채우지 않는다(검토 BB3-UI의 F9, 꾸러미 BB3-FIX-UI. 앞에는 `split_once(" · ")`로 키 칸 `시작`을 떼었다) | `verdict`, `evidence`, `stage`, `end`, `TORN_SHOWN_BYTES`, `HeaderFact::line` |
+| `record.rs` | 기록에서 트리 행을 짓고(`read`), 실행 당시 원문과 열린 문서를 줄 비교한다(`compare`). 증거 행의 글. 이력의 원천은 키트 트리에 펼침 칸을 두지 않는다고 답해(`reserve_chevron_space`가 `false`) 이력 행의 시각이 행의 여백에서 시작한다(꾸러미 FU3-UI, 시험 `a_history_row_starts_at_its_padding`). 계산 값의 근원 줄(`Item::inputs`: 툴팁과 상세, 꾸러미 CALC-G) | `Item`, `Items`, `read`, `compare`, `tests_evidence_in`, `test_page_evidence` |
+| `words.rs` | 판정, 원천, 출처, 끝 상태, 시각, 문맥, 거부, 찢긴 줄의 글. 판정 낱말은 `hbs_runs`의 표를 부르고 아이콘만 정한다. 시작한 쪽의 행(`started_by`)도 글은 `hbs_record`의 `StartedByRecord::text_in`이 짓고 이 보기는 아이콘(`warns`면 Warning)만 정한다(꾸러미 FU-GB, main `af19d08`). 그 사실은 키 없는 한 줄 `HeaderFact::line`이고 상세는 키트의 `UiStyle::section_line`으로 줄을 가로질러 그린다: 지은 글을 다시 자르거나 빈 키로 채우지 않는다(검토 BB3-UI의 F9, 꾸러미 BB3-FIX-UI. 앞에는 `split_once(" · ")`로 키 칸 `시작`을 떼었다). 계산 값의 출처는 `hbs_runs::origin_text_in`, 근원 줄은 `inputs`(꾸러미 CALC-G) | `verdict`, `evidence`, `stage`, `end`, `TORN_SHOWN_BYTES`, `HeaderFact::line` |
 
 **입구.** `create_results`와 `ResultsServices::new`(조립의 `registry`). 기록을 보이는 길은 `ResultsView::show`, 단추와 팔레트의 길은 `ResultsView::perform`이다. AI 조작은 `ResultsView::export_reason`(`assembly_operate_act.rs`), `test_page_evidence`, `end_state_text_in`(`assembly_operate_look.rs`)을 부른다.
 

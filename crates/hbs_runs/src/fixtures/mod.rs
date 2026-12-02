@@ -42,6 +42,16 @@ pub const FIRST_STOP_INPUT_NAME: &str =
 /// for each reason of `hbs_cli.md` 7.6 in its table's order: `Test 2` (`stopped`) to `Test 11`
 /// (`run_error`), lines 20 to 29. The run is `00000004`.
 pub const ENDS_RECORD: &str = include_str!("ends.run.jsonl");
+/// A hand record of version 5 of computed values (package CALC-G, ADR 0059): test 1 (`Computed
+/// values`, line 3 of `tests/calc.hbt`) holds the `let` of a reading (`v`, line 4), of a
+/// computed value from a measured input (`dv`, `calc.abs_diff@1`, line 5) and the passing line
+/// on it (6), of a computed value from two origins, setpoint readback then measured in the
+/// record's order (`p`, `calc.power@1`, line 7), of one from plan values only (`r`,
+/// `calc.ratio@1`, an empty list, line 8), a copy of `p` (`q`, line 9), and two lines
+/// indeterminate for weak evidence: one whose input was the 「unknown」 word of its field
+/// (`state`, `weak: not_known`, line 10) and one from a commanded unconfirmed input beside a
+/// measured one (line 11). The run is `00000007`.
+pub const COMPUTED_RECORD: &str = include_str!("computed.run.jsonl");
 /// A hand record of version 2 of FX-ENG4's port-lost run, whose export is that package's hand
 /// references `fixtures/s7/ends/port-lost.csv` and `port-lost.xml`: `fixtures/s7/stop/two.hbt`
 /// on `board_a`, the port lost while `main.on` (line 6) was outstanding, the first test an error,

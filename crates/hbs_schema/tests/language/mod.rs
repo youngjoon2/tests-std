@@ -100,6 +100,38 @@ fn no_table_of_words_stands_outside_the_two_compared_tables() {
     }
 }
 
+/// Package CALC-G: each origin's word is the word of the origin axis of ux 3 in that axis's
+/// order (`Origin::ALL` is the spelling table's order, the axis's too). Catches an origin given
+/// another axis's word (`measured` as `기록`, `computed` as `알 수 없음`) and two origins
+/// sharing a word.
+#[test]
+fn each_origin_has_the_word_of_its_place_on_the_origin_axis() {
+    use hbs_schema::Origin;
+    let row = UX
+        .lines()
+        .find(|line| line.starts_with("| 출처 |"))
+        .unwrap();
+    let cells: Vec<_> = row.split('|').collect();
+    let korean: Vec<_> = cells[2].trim().split(" / ").collect();
+    let english: Vec<_> = cells[3].trim().split(" / ").collect();
+    // The axis also holds `사람의 답`, the origin of an `ask` line, which no record origin is.
+    let words: Vec<_> = Origin::ALL
+        .iter()
+        .map(|origin| {
+            (
+                origin.word().text(Language::Korean),
+                origin.word().text(Language::English),
+            )
+        })
+        .collect();
+    let axis: Vec<_> = korean
+        .into_iter()
+        .zip(english)
+        .filter(|(ko, _)| *ko != "사람의 답")
+        .collect();
+    assert_eq!(words, axis);
+}
+
 #[test]
 fn translated_arguments_can_change_order_but_not_names_or_counts() {
     use hbs_schema::language::matching_arguments;

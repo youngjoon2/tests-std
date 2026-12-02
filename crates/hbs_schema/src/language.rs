@@ -340,6 +340,23 @@ vocabulary! {
     UnavailableNoExpectedDigest => ("Unavailable (no expected digest)", "쓸 수 없음(기대 다이제스트 없음)"),
 }
 
+impl crate::Origin {
+    /// The word of `ux.md` 3's origin axis for this origin (package CALC-G): the one table the
+    /// screens read, `측정` / `Measurement` for `measured`, `계산` / `Computed` for `computed`.
+    /// A computed value's inputs are not in it: who holds them says them beside the word.
+    pub const fn word(self) -> StatusWord {
+        match self {
+            Self::Commanded => StatusWord::Commanded,
+            Self::Acknowledged => StatusWord::Acknowledged,
+            Self::CommandedUnconfirmed => StatusWord::CommandedUnconfirmed,
+            Self::SetpointReadback => StatusWord::SetpointReadback,
+            Self::Measured => StatusWord::Measurement,
+            Self::Unknown => StatusWord::Unknown,
+            Self::Computed => StatusWord::Computed,
+        }
+    }
+}
+
 /// Render the reason inside the fixed two-language availability label.
 pub fn unavailable(language: Language, reason: &str) -> String {
     let pattern = StatusWord::Unavailable.text(language);

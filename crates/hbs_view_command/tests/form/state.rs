@@ -337,6 +337,7 @@ fn selected_other_document_owns_help_and_non_command_state(cx: &mut TestAppConte
         effects: Some(hbs_catalog::Effects::Declared(vec![
             hbs_schema::EffectClass::Observe,
         ])),
+        outputs: Arc::from([]),
     });
     reply.help = Some(help.clone());
     publish_reply(&mut harness, checked.clone(), Arc::new(reply));

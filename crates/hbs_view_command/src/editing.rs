@@ -2,7 +2,8 @@
 use crate::{FieldKind, FieldRecord, FieldState, RangeNote};
 use hbs_plan::FieldLimit;
 use hbs_schema::{
-    DecimalError, Dimension, Name, QuantityError, TreeKind, UnitTable, Value, ValueType,
+    DecimalError, Dimension, Name, Quantity, QuantityError, QuantityParseError, TreeKind,
+    UnitTable, Value, ValueType,
 };
 use hbs_script::{EditOp, NodeKind, ValueExpr};
 use hbs_text::{LineId, Patch, TextDocument};
@@ -129,6 +130,24 @@ fn check_value(
     match value_type {
         ValueType::Role(_) if matches!(expression, ValueExpr::Word(_)) => Ok(()),
         ValueType::Unit if units.lookup(text).is_some() => Ok(()),
+        // A quantity whose dimension is the written value's (`quantity`) or another argument's
+        // (`like:<a>`; package CALC-G): one quantity of the table. Whether its dimension is the
+        // followed argument's is the analysis's finding (`dimension-mismatch`), as for a `$`
+        // reference.
+        ValueType::AnyQuantity | ValueType::Like(_) => {
+            Quantity::parse(text, units).map(|_| ()).map_err(|error| {
+                refusal_of(
+                    lang,
+                    match error {
+                        QuantityParseError::UnitMissing => hbs_catalog::CatalogKind::UnitMissing,
+                        QuantityParseError::UnitUnknown { .. } => {
+                            hbs_catalog::CatalogKind::UnitUnknown
+                        }
+                        _ => hbs_catalog::CatalogKind::ValueType,
+                    },
+                )
+            })
+        }
         _ => {
             let value =
                 hbs_catalog::read_typed_value(&TreeKind::Text(text.to_owned()), value_type, units)

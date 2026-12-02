@@ -260,6 +260,88 @@ fn a_let_names_its_source_in_both_languages() {
     }
 }
 
+fn input(arg: &str, origin: hbs_schema::Origin, not_known: bool) -> ComputedInput {
+    ComputedInput {
+        arg: name(arg),
+        origin,
+        not_known,
+    }
+}
+
+/// Package CALC-G (ADR 0059, ux 3): a computed value's origin says its inputs' origins, each once
+/// in the axis's order whatever the list's order, in both languages; a value computed from plan
+/// values only is `계산`; an input that was the 「unknown」 word says so; any other origin is its
+/// word, and a list beside it is not read. Catches the bare `계산` of before CALC-G, the list in
+/// the record's order (`측정 · 설정값 되읽기`), an origin said twice, the 「unknown」 input left
+/// out, and a list made up for a measured value.
+#[test]
+fn a_computed_origin_names_its_inputs_origins_in_the_axis_order() {
+    use hbs_schema::Origin::{CommandedUnconfirmed, Computed, Measured, SetpointReadback, Unknown};
+    let measured = [input("a", Measured, false)];
+    let two = [
+        input("current", Measured, false),
+        input("voltage", SetpointReadback, false),
+        input("b", Measured, false),
+    ];
+    let weak = [
+        input("a", CommandedUnconfirmed, false),
+        input("b", Unknown, false),
+    ];
+    let not_known = [input("state", SetpointReadback, true)];
+    for (origin, inputs, korean, english) in [
+        (
+            Computed,
+            Some(&measured[..]),
+            "계산(측정에서)",
+            "Computed (from Measurement)",
+        ),
+        (
+            Computed,
+            Some(&two[..]),
+            "계산(설정값 되읽기 · 측정에서)",
+            "Computed (from Setpoint readback · Measurement)",
+        ),
+        (
+            Computed,
+            Some(&weak[..]),
+            "계산(지령(미확인) · 알 수 없음에서)",
+            "Computed (from Commanded (unconfirmed) · Unknown)",
+        ),
+        (
+            Computed,
+            Some(&not_known[..]),
+            "계산(설정값 되읽기에서) · 근원 값 알 수 없음",
+            "Computed (from Setpoint readback) · Input value Unknown",
+        ),
+        (Computed, Some(&[][..]), "계산", "Computed"),
+        (Computed, None, "계산", "Computed"),
+        (Measured, None, "측정", "Measurement"),
+        (Measured, Some(&measured[..]), "측정", "Measurement"),
+    ] {
+        assert_eq!(origin_text_in(Korean, origin, inputs), korean);
+        assert_eq!(origin_text_in(English, origin, inputs), english);
+    }
+}
+
+/// Package CALC-G: one input of a computed value is its argument and its origin's word, and the
+/// 「unknown」 word it got when the record says so. Catches the argument left out, the origin's
+/// spelling (`setpoint_readback`) for its word, and the weak input said like the others.
+#[test]
+fn each_input_of_a_computed_value_names_its_argument_and_origin() {
+    use hbs_schema::Origin::{Measured, SetpointReadback};
+    for (input, korean, english) in [
+        (input("a", Measured, false), "a · 측정", "a · Measurement"),
+        (
+            input("state", SetpointReadback, true),
+            "state · 설정값 되읽기 · 값 알 수 없음",
+            "state · Setpoint readback · Value Unknown",
+        ),
+    ] {
+        assert_eq!(computed_input_text_in(Korean, &input), korean);
+        assert_eq!(computed_input_text_in(English, &input), english);
+    }
+}
+
 /// A refusal of preflight in ux 3's fixed words with its spelling, and a spelling ux 3 has no
 /// word for marked unknown with the spelling (FX-DOC1 6e). Catches the bare spelling
 /// `cannot-simulate` of before FX-UI2e, and a word made up for `image-missing`.

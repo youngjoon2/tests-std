@@ -231,7 +231,9 @@ fn item_pack(kind: CandidateKind, label: &str, registry: &Registry) -> ItemPack 
                 None => ItemPack::NoPack,
             }
         }
-        CandidateKind::Group => {
+        // A pack's group and a code command (package CALC-G): the pack the registry's command
+        // of that name comes from.
+        CandidateKind::Group | CandidateKind::Command => {
             let found = TypeName::new(label).and_then(|name| match registry.command(&name) {
                 CommandLookup::Found(command) => match &command.origin {
                     CommandOrigin::Pack(pack) => Some(pack.clone()),
@@ -322,6 +324,27 @@ fn declaring_pack(kind: CandidateKind, label: &str, registry: &Registry) -> Item
             None => found = Some(note),
             Some(seen) if *seen == note => {}
             Some(_) => return ItemPack::NotNamed,
+        }
+    }
+    // The arguments and words of the packs' commands a `call` names, a code command's or a
+    // group's (package CALC-G): the pack of the command that declares them.
+    if kind != CandidateKind::Member {
+        for command in registry.commands() {
+            let CommandOrigin::Pack(pack) = &command.origin else {
+                continue;
+            };
+            if !params_hold(&command.params) {
+                continue;
+            }
+            let note = match pack_of(registry, pack) {
+                ItemPack::Pack(note) => Some(note),
+                _ => return ItemPack::NotNamed,
+            };
+            match &found {
+                None => found = Some(note),
+                Some(seen) if *seen == note => {}
+                Some(_) => return ItemPack::NotNamed,
+            }
         }
     }
     match found {

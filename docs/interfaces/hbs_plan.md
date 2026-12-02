@@ -148,7 +148,7 @@ pub struct CompletionInput<'a> { pub files: &'a [SourceFile<'a>], pub file: usiz
     pub pack_groups: &'a [(CommandId, usize)], pub registry: &'a Registry, pub dut: Option<DutInput<'a>>,
     pub layers: ProcedureLayers<'a> }   // Clone, Copy, Debug. `layers`는 꾸러미 FX-GEN-W2(8절의 FX-GEN-W2 하위 절)
 #[non_exhaustive] pub enum CandidateKind { Keyword, Role, Member, Argument, Unit, Word, DutValue, Group, Type,
-    Reference }                                                                  // + Copy
+    Reference, Command }                                                         // + Copy. Command: CALC-G
 pub struct Candidate { pub label: String, pub kind: CandidateKind, pub patches: Vec<Patch>, pub help: Option<String> }
 pub struct Completion { pub candidates: Vec<Candidate>, pub omitted: usize }
 pub fn complete(input: &CompletionInput<'_>) -> Completion;                     // 실제(R)
@@ -917,6 +917,7 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile, sel
   - 타입: `let`은 원천 읽기의 필드(쓴 필드, 아니면 기본 필드, 아니면 하나뿐인 필드)나 앞선 `$name`의 타입, 반복 변수는 나열한 값들의 타입을 결합처럼 합친 것(`value::listed`와 `unify`), 매개변수는 선언 타입이다. 맞음은 결합의 `ref-type`과 같은 규칙(`value::fits`)이다. 타입을 여기서 알 수 없는 이름(`call`의 출력을 읽는 `let`, 글로 쓴 값이 아닌 것을 나열한 반복)은 내지 않는다: 결합에서도 어느 타입에도 맞지 않는다(`ref-type`). 조건의 왼쪽의 `$name`은 이 판이 내지 않는다(15절의 100).
 - `call` 뒤의 그룹에서 파일의 그룹과 절차의 `help`는 없다(`None`). 그룹의 `about`을 그 후보의 도움말로 볼지는 정해지지 않았다: 레지스트리의 그룹 명령은 `hbs_catalog::group_command`가 `about`을 `help`로 옮기지만 파일의 그룹에는 그런 선언이 없다. 표의 경우는 `about` 없는 그룹이다(주도 세션에 요청).
 - 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 다섯(S3-N2 판정 30의 `protection_state` 포함, `needs`에 없는 watchdog 읽기는 제외). `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). 꾸러미 FX-MEAS가 `dut_values_of_the_type`과 `references_in_a_group`(그룹의 값 자리)의 기대에 `ecu_a`의 `main`이 대는 레일의 전압 셋(`$dut.role.main.rail.nominal`, `.min`, `.max`)을 프로필의 다른 값 뒤, `$name` 앞에 더했다(3.3절의 역할이 대는 레일). 그래서 그룹의 값 자리는 `$dut.` 값 여섯과 값 매개변수다. 꾸러미 FX-ASK2가 테스트의 빈 줄의 키워드에 `ask`, `operator`를 끝에 더하고(키워드 스물둘), 하나를 더했다: 테스트의 `setup` 안의 빈 줄(`keywords_and_roles_in_a_setup`: 반복과 `step`이 없는 항목 줄 키워드 열, 끝의 둘이 `ask`, `operator`, 그다음 역할). 창 안의 빈 줄은 그대로 키워드 넷이다. G 차선은 이 표를 다시 쓰지 않는다.
+- **계산 명령과 그 인자**(꾸러미 CALC-G). 이 절의 자리에 `call`의 코드 명령과 인자가 더해졌다. 규칙은 아래 「CALC-G · 계산 명령의 완성과 폼」이다.
 - **먼 층의 `dut.` 후보**(꾸러미 FX-GEN-W2, FX-GEN-W 요청 3, 판단 D-22). `CompletionInput::layers`는 `dut`의 프로필의 먼 층 절차 파일이다(`ProcedureLayers::run`, 가까운 층부터. `listed`는 읽지 않는다: 후보는 `dut`이 이름 짓는 한 프로필의 것이다). `call` 뒤의 `dut.<이름>` 후보는 결합이 찾는 그룹이다(4.10의 20): 층마다(`DutInput::procedures`, 그다음 `layers.run`) 그 절차 파일의 그룹과 그 `import`가 들여온 그룹, 이름마다 한 번(가까운 층의 같은 이름이 먼 층의 것을 대신한다). 그 앞에는 가장 가까운 층의 절차 파일 자기 그룹만 냈다. 기본값(먼 층 없음)은 그 앞의 입력이다. 작업공간은 이 입력을 `assemble`(4.10.1)의 `Assembly::with_input`으로 짓는다. 시험: `tests/scenarios/binding/fx_gen_w2`의 `the_dut_candidates_are_those_of_every_layer_nearest_first`.
 
 ## 9. 보장
@@ -1311,7 +1312,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 
 **규칙.**
 
-1. **명령 줄.** 동작 줄(`ROLE.VERB`, `ROLE.VENDOR.VERB`), `call` 줄, `start` 줄이 명령 줄이다. 값을 쓴 키워드 줄은 18.3.1의 키워드 폼이다(꾸러미 FX-AUTH). 그 밖의 줄(값이 없는 키워드 줄, 머리 줄, 명령 줄 아래의 인자 줄과 `in` 줄, 빈 줄, 주석 줄)은 `NotACommand`다. 줄은 그 파일의 스냅샷의 `LineId`로 가리킨다: 그 문서의 줄이 아니면 `FormError::LineUnknown`, `file`이 입력의 파일이 아니면 `FormError::FileUnknown`이다.
+1. **명령 줄.** 동작 줄(`ROLE.VERB`, `ROLE.VENDOR.VERB`), `call` 줄, `start` 줄이 명령 줄이다. 값이 `call`의 출력인 `let` 줄(`let dv = call calc.abs_diff a=$v b=11900mV`)은 그 `call`의 줄이다(꾸러미 CALC-G, 아래 「CALC-G · 계산 명령의 완성과 폼」). 값을 쓴 키워드 줄은 18.3.1의 키워드 폼이다(꾸러미 FX-AUTH). 그 밖의 줄(값이 없는 키워드 줄, 머리 줄, 명령 줄 아래의 인자 줄과 `in` 줄, 빈 줄, 주석 줄)은 `NotACommand`다. 줄은 그 파일의 스냅샷의 `LineId`로 가리킨다: 그 문서의 줄이 아니면 `FormError::LineUnknown`, `file`이 입력의 파일이 아니면 `FormError::FileUnknown`이다.
 2. **풀림.** 줄은 그 파일 안에서 결합이 푸는 대로 푼다(4.1절, 4.3절, 4.10절의 1, 20, 21). 결합이 그 명령의 선언(타입의 동작, 타입의 스트림, 그룹의 정의)을 찾으면 `Resolved`이고, 찾지 못하면 `Unresolved`다: 이 파일의 `uses`에 없는 역할(`role-unknown`), `uses` 줄이 묶지 못한 역할(`role-undeclared`, `type-ambiguous` 같은 그 줄의 진단), 타입에 없는 동작이나 스트림(`unresolved`), 어디에도 없는 그룹, 정의가 없는 그룹(`group_command`가 거절한 그룹, 4.10절의 20), 그리고 선언이 없거나 충돌한 벤더 동작 줄(규칙 7). `Unresolved`는 그 줄의 인자 토큰을 줄 차례로 원문 그대로 싣는다(이름 없는 맨 앞 값은 `name`이 없다). 타입, 단위, 범위, 칸을 짓지 않는다. 그래서 "팩이 없는 명령에도 폼이 동작한다(원문 토큰의 글 칸)"(views 1.2절 동작 2)와 "폼 값은 풀린 명령 줄에만 있다"(G OD-42 (a))가 함께 선다.
 3. **칸.** 선언된 매개변수마다 칸 하나, 선언 차례다: 동작은 타입의 `Verb::params`, `start`는 `Stream::params`, `call`은 그룹 정의의 `params`(`hbs_catalog::group_command`. 역할 매개변수의 타입은 `ValueType::Role`). 이름, 타입, `required`, `primary`, `default`, `range`는 선언 그대로다. 열거의 낱말은 `ValueType::Enum`의 낱말이고 따로 두지 않는다. `units`는 그 타입이 양이면 레지스트리의 표에서 그 차원의 단위(`Registry::units_of`, 표의 차례)이고, 양이 아니면 비었다.
 4. **한계(T-7).** 매개변수가 한계 종류를 선언하면(`Param::limit`) 칸에 `FieldLimit`이 있다. 선언하지 않으면 `None`이다. 묶음은 정적 한계 검사(4.3절, 4.13.1절)와 같은 `DutProfile::limit(역할, 종류)`다.
@@ -1777,3 +1778,22 @@ pub fn draft_label(count: usize, language: Language) -> String;
 - **손 기준.** `fixtures/s11/calc/calc.hbt`(지적 없이 묶이고 돈다). 따르는 차원의 거부 사례는 CALC-N1이 결합 시험에 쓴다(`a=1V b=1A`의 `dimension-mismatch`, `like_unit`의 실행 때 단위).
 - **구현(CALC-N1).** `call_arguments`(`expand.rs`)가 묶는다. `quantity` 인자는 `for each`의 값처럼 쓴 꼴로 타입을 얻어(`listed_value`) 양만 받는다. `like:<a>` 인자는 다른 인자를 다 묶은 뒤, `a`가 얻은 차원(`a`가 고정 차원이면 그 차원)의 양으로 묶는다: 쓴 양과 `$dut.` 값은 지금의 차원 대조, `$이름`은 그 이름의 양이 다른 차원이면 `dimension-mismatch`(지금의 `ref-type` 대신, 이 절의 규칙). `a`의 값이 지적을 받았거나 `a`가 쓰이지 않았으면 따르는 인자는 보지 않는다. 따르는 인자가 얻은 타입은 그 호출의 이름 표(`Named::Value`)에 실리고, 출력의 타입은 `output_type`이 그 표에서 푼다(`like`는 그 인자의 차원, `like_unit`은 그 `unit` 인자의 값인 단위의 차원). `like_unit` 인자가 실행 때의 이름(`PlanValue::Slot`)이면 그 값에 `value-type`이다. 이 판의 언어에서 `unit` 타입의 이름을 실행 때 채우는 길은 없다(읽기와 계산의 출력에 `unit` 타입이 없다): 이 규칙은 그 길이 생길 때를 위한 것이고 시험할 수 있는 입력이 없다.
 - **시험(CALC-N1).** `tests/scenarios/binding/calc/`: 계산 출력의 타입(`$dv <= 200 mV`, 정수 출력의 `==`, `like_unit`의 차원, 계산 값을 받은 계산), 지적 일곱(`like:`의 다른 차원 셋: 쓴 값, 계산한 전류 `$i`, 그리고 `a`의 지적 뒤에 보지 않음, `quantity`의 수, 계산한 전압과 전류의 비교 둘, 양 출력의 허용 오차 없는 `==`). `calc.hbt`가 지적 없이 묶이고 도는 것은 `hbs_cli`의 `tests/calc/`가 본다.
+
+## CALC-G · 계산 명령의 완성과 폼 (꾸러미 CALC-G, ADR 0059)
+
+계산 코드 명령과 그 인자가 편집기의 완성 목록에 들고(8절), 값이 계산 명령의 출력인 `let` 줄이 명령 패널의 폼을 받는다(18.3절). 계약의 넓힘이 아니라 지금 계약의 자리에 코드 명령을 넣었다: 설계 5장의 범주(명령, 빠진 필수 인자, 그 차원의 단위, 열거 낱말, 타입이 맞는 값)와 그 차례 그대로다. 결합의 규칙은 위 「P2-C · 따르는 차원과 계산 출처」이고 완성은 그것을 다시 판정하지 않는다: 결합이 거부할 자리에는 후보를 내지 않을 뿐이다.
+
+**완성(8절).**
+
+- **`call` 줄.** `call` 뒤의 후보는 지금의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령) 다음에 레지스트리의 코드 명령이다: 레지스트리의 차례, 이름마다 한 번, 후보 종류 `CandidateKind::Command`(새 갈래, `#[non_exhaustive]`라 더하기만이다), 도움말은 그 선언의 `help`. 코드 명령의 줄도 `call` 줄이다(4.10절).
+- **값의 `call`.** `let NAME = call `과 창 밖의 `expect call ` 뒤에는 출력이 하나이고 그 이름의 명령이 하나인 코드 명령만 낸다(결합의 `call-output-unavailable`과 같은 규칙, 위 「observe.rs」의 `Operand::Call`). 창 안의 `let`과 `expect`, `always`, `never`, `wait until`, `watch`에는 `call`의 후보가 없다: 계산 출력은 표본의 순간이 없어 결합이 `source-not-sampled`로 거부한다.
+- **인자.** `call NAME` 뒤(줄의 `call`이든 값의 `call`이든)는 레지스트리가 그 이름에 주는 명령 하나(코드 명령이나 팩의 그룹)의 인자다: 동작의 인자와 같은 규칙(줄이 쓰지 않은 필수 인자와 `NAME=` 패치, `NAME=` 뒤의 값). 파일의 그룹과 절차는 지금처럼 인자를 내지 않는다.
+- **따르는 차원의 값.** `quantity` 자리는 숫자 뒤에 단위 표의 모든 단위(표의 차례), `$` 뒤에 양인 `$dut.` 값과 양인 `$이름`이다. `like:<a>` 자리는 그 줄이 `a`에 쓴 값의 차원으로 그 차원의 자리처럼 낸다: 쓴 양(`12V`), 프로필의 양인 `$dut.` 값, 위의 양인 `$이름`. `a`가 고정 차원이면 그 차원이다. `a`를 쓰지 않았거나 그 차원을 여기서 알 수 없으면 아무 후보도 없다(차원을 짓지 않는다). `unit` 자리는 단위 표의 단위다.
+- **비교 값.** 창 밖 `expect call NAME … OP ` 뒤는 그 명령의 출력 하나의 타입의 값이다: 고정 단위는 그 차원, `like = "a"`는 `a`에 쓴 값의 차원, `like_unit = "u"`는 `u`에 쓴 단위의 차원(`unit=mA`면 전류).
+- **`let`의 타입.** 코드 명령의 `call`을 읽는 `let`은 그 출력의 타입이다(위 4.10절의 15의 `$이름` 후보): 정한 타입, `like`는 따르는 인자에 쓴 양이나 위의 양인 `$이름`의 차원, `like_unit`은 쓴 단위의 차원. 그래서 `let i = call calc.diff a=1A b=2A` 뒤의 전류 자리에 `$i`가 나온다. 그 밖(그룹의 `call`, `$dut.` 값을 따르는 출력)은 지금처럼 내지 않는다.
+- **팩의 표시.** 작업공간은 `Command` 후보에 그 명령의 팩을, 팩 명령(코드 명령, 그룹)의 인자와 열거 낱말에 그 명령의 팩을 단다(`hbs_workspace.md`의 「CALC-G」).
+
+**폼(18.3절).** 규칙 1을 넓혔다: 값이 `call`의 출력인 `let` 줄의 폼은 그 `call`의 폼이다(`FormCommand::Call`, 칸은 그 명령의 `params`, 쓴 값은 그 `call`의 인자). 그 앞에는 `NotACommand`였다. 조건의 원천이 `call`인 줄(`expect call …`)은 지금처럼 18.3.1의 키워드 폼이다(비교 값의 칸): 한 줄에 두 폼을 짓지 않는다. 그런 줄의 명령 도움말은 「남은 것」이다.
+
+- **구현.** `complete.rs`의 `commands`(코드 명령 후보), `call_arguments`, `call_source`(값의 `call`의 인자와 비교 값), `arguments_of`·`followed`·`written_type`(따르는 차원), `call_type`(`let`의 타입), `place_fits`(`quantity` 자리의 맞음). `form.rs`의 `called`(`call` 줄과 `let`의 `call`).
+- **시험.** `tests/scenarios/binding/calc_g/`(손 계산 선언 `lab.diff`·`lab.bits`·`lab.capture`, 출력이 둘인 `lab.split`: `calc/`의 레지스트리): `a_call_names_the_code_commands_and_a_value_those_of_one_output`, `a_calls_arguments_and_their_units_follow_the_declaration`, `the_value_an_expect_compares_a_call_with_has_its_outputs_type`, `a_let_of_a_call_has_its_outputs_type`, `the_form_of_a_let_of_a_call_is_the_calls`. 기준 표 `fixtures::completion_cases()`는 그대로다(데모와 std 레지스트리에는 코드 명령이 없어 그 표의 답이 바뀌지 않는다).
