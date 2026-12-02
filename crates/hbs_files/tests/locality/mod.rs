@@ -13,10 +13,20 @@
 //! blank lines, indentation, LF, CRLF and both mixed, a byte order mark and a missing last
 //! line break. The data files of the repository are run through the same checks, every path of
 //! each.
+//!
+//! The row patches of `hbs_files.md` 42 run over every root array of tables of the same
+//! documents (and of key files made of `[[bind]]` and `[[unbind]]` rows): every row removed,
+//! every scalar of every row set, a row appended to each array and to a new one. The parsed
+//! result is the old tree but for the target row (the rows after a removed one move up by one);
+//! and on the generated documents the bytes after the patch are the document's own lines with
+//! the row's lines taken out, the value line written again or the new lines added, each line
+//! with its own line break (comments, blank lines, CRLF, a byte order mark and a missing last
+//! line break included). A row removed and the same row appended again gives the bytes back
+//! (ruling J139).
 
 use hbs_files::{
-    PatchError, TomlScalar, parse_toml, patch_append_table, patch_insert_key, patch_remove_key,
-    patch_set_value,
+    PatchError, TomlScalar, parse_toml, patch_append_row, patch_append_table, patch_insert_key,
+    patch_remove_key, patch_remove_row, patch_set_row_value, patch_set_value,
 };
 use hbs_schema::{Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
 use hbs_text::{ByteRange, Patch};
@@ -70,12 +80,14 @@ struct TableSpec {
 }
 
 /// The words of one schema: the root keys, the tables, and the arrays of tables with their
-/// keys. The words are chosen so that no key is also a table name.
+/// keys, and how many rows of those arrays a document may have at most. The words are chosen so
+/// that no key is also a table name.
 #[derive(Debug)]
 struct Schema {
     root: &'static [&'static str],
     tables: &'static [TableSpec],
     arrays: &'static [(&'static str, &'static [&'static str])],
+    rows: usize,
 }
 
 const PROFILE: Schema = Schema {
@@ -122,6 +134,7 @@ const PROFILE: Schema = Schema {
         },
     ],
     arrays: &[],
+    rows: 2,
 };
 
 const BENCH: Schema = Schema {
@@ -144,6 +157,7 @@ const BENCH: Schema = Schema {
         },
     ],
     arrays: &[],
+    rows: 2,
 };
 
 const MANIFEST: Schema = Schema {
@@ -154,6 +168,7 @@ const MANIFEST: Schema = Schema {
         ("type", &["file"]),
         ("command", &["id", "file"]),
     ],
+    rows: 2,
 };
 
 const PROJECT: Schema = Schema {
@@ -171,6 +186,7 @@ const PROJECT: Schema = Schema {
         },
     ],
     arrays: &[],
+    rows: 2,
 };
 
 const MODEL: Schema = Schema {
@@ -181,6 +197,23 @@ const MODEL: Schema = Schema {
         keys: &["state", "speed"],
     }],
     arrays: &[("rule", &["when", "after", "emit", "put"])],
+    rows: 2,
+};
+
+/// The user key file (`hbs_keymap.md` 7): rows of two arrays of tables, mixed, and a root key
+/// this version does not know; a table with its own header among the rows.
+const KEYMAP: Schema = Schema {
+    root: &["version", "theme"],
+    tables: &[TableSpec {
+        name: "note",
+        children: &[],
+        keys: &["text"],
+    }],
+    arrays: &[
+        ("bind", &["key", "action", "context"]),
+        ("unbind", &["key", "action", "context"]),
+    ],
+    rows: 6,
 };
 
 const TYPE_FILE: Schema = Schema {
@@ -215,6 +248,7 @@ const TYPE_FILE: Schema = Schema {
         },
     ],
     arrays: &[],
+    rows: 2,
 };
 
 fn text_of(
@@ -375,7 +409,7 @@ fn document(schema: &'static Schema) -> impl Strategy<Value = (Vec<Section>, u8,
     });
     let arrays = prop::collection::vec(
         prop::sample::select((0..schema.arrays.len().max(1)).collect::<Vec<_>>()),
-        0..3,
+        0..=schema.rows,
     )
     .prop_flat_map(move |chosen| {
         chosen
@@ -465,23 +499,52 @@ fn written(value: &Val, line_break: &str) -> String {
     }
 }
 
-/// The bytes of a document. `breaks`: 0 LF, 1 CRLF, 2 both, from line to line.
-fn render(sections: &[Section], breaks: u8, bom: bool, final_break: bool) -> Vec<u8> {
-    let mut lines: Vec<String> = Vec::new();
+/// One line of a rendered document: its text (a value over several lines holds its own line
+/// breaks), its line break (none for a last line without one), the section it belongs to and
+/// its place among the section's lines (`None` for the header).
+#[derive(Clone, Debug)]
+struct Rendered {
+    text: String,
+    line_break: &'static str,
+    section: usize,
+    line: Option<usize>,
+}
+
+/// The text of a pair line with the value written as `value`.
+fn pair_line(key: &[&str], value: &str, indent: bool, tight: bool, comment: bool) -> String {
+    let key: Vec<String> = key.iter().map(|segment| key_text(segment)).collect();
+    format!(
+        "{}{}{}{}{}",
+        if indent { "  " } else { "" },
+        key.join("."),
+        if tight { "=" } else { " = " },
+        value,
+        if comment { " # 끝" } else { "" }
+    )
+}
+
+/// The lines of a document. `breaks`: 0 LF, 1 CRLF, 2 both, from line to line.
+fn rendered(sections: &[Section], breaks: u8, final_break: bool) -> Vec<Rendered> {
+    let mut lines: Vec<Rendered> = Vec::new();
     let pick = |index: usize| match (breaks, index % 2) {
         (0, _) | (2, 1) => "\n",
         _ => "\r\n",
     };
     let line_break = pick(0);
-    for section in sections {
+    for (index, section) in sections.iter().enumerate() {
         if let Some((names, array)) = &section.header {
             let names: Vec<String> = names.iter().map(|name| key_text(name)).collect();
             let (open, close) = if *array { ("[[", "]]") } else { ("[", "]") };
             let comment = if section.comment { "  # 머리" } else { "" };
-            lines.push(format!("{open}{}{close}{comment}", names.join(".")));
+            lines.push(Rendered {
+                text: format!("{open}{}{close}{comment}", names.join(".")),
+                line_break: "",
+                section: index,
+                line: None,
+            });
         }
-        for line in &section.lines {
-            lines.push(match line {
+        for (place, line) in section.lines.iter().enumerate() {
+            let text = match line {
                 Line::Comment => "# 설명 c".to_owned(),
                 Line::Blank => String::new(),
                 Line::Pair {
@@ -490,29 +553,38 @@ fn render(sections: &[Section], breaks: u8, bom: bool, final_break: bool) -> Vec
                     indent,
                     tight,
                     comment,
-                } => {
-                    let key: Vec<String> = key.iter().map(|segment| key_text(segment)).collect();
-                    format!(
-                        "{}{}{}{}{}",
-                        if *indent { "  " } else { "" },
-                        key.join("."),
-                        if *tight { "=" } else { " = " },
-                        written(value, line_break),
-                        if *comment { " # 끝" } else { "" }
-                    )
-                }
+                } => pair_line(key, &written(value, line_break), *indent, *tight, *comment),
+            };
+            lines.push(Rendered {
+                text,
+                line_break: "",
+                section: index,
+                line: Some(place),
             });
         }
     }
-    let mut bytes = if bom { BOM.to_vec() } else { Vec::new() };
     let count = lines.len();
-    for (index, line) in lines.into_iter().enumerate() {
-        bytes.extend(line.as_bytes());
+    for (index, line) in lines.iter_mut().enumerate() {
         if index + 1 < count || final_break {
-            bytes.extend(pick(index).as_bytes());
+            line.line_break = pick(index);
         }
     }
+    lines
+}
+
+/// The bytes of rendered lines, after a byte order mark or not.
+fn bytes_of(lines: &[Rendered], bom: bool) -> Vec<u8> {
+    let mut bytes = if bom { BOM.to_vec() } else { Vec::new() };
+    for line in lines {
+        bytes.extend(line.text.as_bytes());
+        bytes.extend(line.line_break.as_bytes());
+    }
     bytes
+}
+
+/// The bytes of a document. `breaks`: 0 LF, 1 CRLF, 2 both, from line to line.
+fn render(sections: &[Section], breaks: u8, bom: bool, final_break: bool) -> Vec<u8> {
+    bytes_of(&rendered(sections, breaks, final_break), bom)
 }
 
 // ---- the checks -------------------------------------------------------------------------
@@ -908,11 +980,557 @@ fn every_edit_is_local(source: &[u8]) -> Result<(), TestCaseError> {
         });
         expected
     })?;
+    rows_are_local(source, &tree)
+}
+
+// ---- the rows of arrays of tables (`hbs_files.md` 42) -----------------------------------
+
+/// The entries of an appended row.
+fn new_row() -> [(String, TomlScalar); 2] {
+    [
+        ("key".to_owned(), TomlScalar::Text("ctrl-alt-k".to_owned())),
+        ("새 칸".to_owned(), VALUES[0]()),
+    ]
+}
+
+/// The range of the first key segment of the header that starts at `at` (`[[`, blanks, a bare
+/// key or a quoted one).
+fn header_key(bytes: &[u8], at: usize) -> ByteRange {
+    let mut start = at + 2;
+    while matches!(bytes.get(start), Some(b' ' | b'\t')) {
+        start += 1;
+    }
+    let mut end = start;
+    match bytes.get(start) {
+        Some(&quote @ (b'"' | b'\'')) => {
+            end += 1;
+            while bytes.get(end) != Some(&quote) {
+                end += if bytes.get(end) == Some(&b'\\') && quote == b'"' {
+                    2
+                } else {
+                    1
+                };
+            }
+            end += 1;
+        }
+        _ => {
+            while bytes
+                .get(end)
+                .is_some_and(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            {
+                end += 1;
+            }
+        }
+    }
+    ByteRange { start, end }
+}
+
+/// Whether the byte `at` lies on a header line (its first byte that is not a blank is `[`).
+fn on_header_line(bytes: &[u8], at: usize) -> bool {
+    let start = bytes[..at]
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |feed| feed + 1);
+    let start = if start == 0 && bytes.starts_with(BOM) {
+        BOM.len()
+    } else {
+        start
+    };
+    bytes[start..]
+        .iter()
+        .find(|byte| !matches!(byte, b' ' | b'\t'))
+        == Some(&b'[')
+}
+
+/// Whether some key below `entries` (in tables and arrays, at any depth) is written on a
+/// header line: a part of the row under a later header.
+fn keys_on_headers(bytes: &[u8], entries: &[TreeEntry]) -> bool {
+    fn value(bytes: &[u8], value_: &TreeValue) -> bool {
+        match &value_.kind {
+            TreeKind::Table(table) => keys_on_headers(bytes, &table.entries),
+            TreeKind::Array(items) => items.iter().any(|item| value(bytes, item)),
+            _ => false,
+        }
+    }
+    entries
+        .iter()
+        .any(|entry| on_header_line(bytes, entry.key_range.start) || value(bytes, &entry.value))
+}
+
+/// The tree of the lines a row patch appended at `patch.range.start`: the header and the
+/// pairs, after the line breaks it starts with.
+fn appended_row(patch: &Patch, entries: &[(String, TomlScalar)]) -> (ByteRange, TreeValue) {
+    let text = patch.text.as_str();
+    let line_break = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let body = text.trim_start_matches(line_break);
+    let mut at = patch.range.start + (text.len() - body.len());
+    let lines: Vec<&str> = body
+        .split(line_break)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let header = ByteRange {
+        start: at,
+        end: at + lines[0].len(),
+    };
+    at = header.end + line_break.len();
+    let mut pairs = Vec::new();
+    for (line, (key, value)) in lines[1..].iter().zip(entries) {
+        let key_end = at + key_text(key).len();
+        pairs.push(TreeEntry {
+            key: key.clone(),
+            key_range: ByteRange {
+                start: at,
+                end: key_end,
+            },
+            value: TreeValue {
+                range: ByteRange {
+                    start: key_end + 3,
+                    end: at + line.len(),
+                },
+                kind: kind_of(value),
+            },
+        });
+        at += line.len() + line_break.len();
+    }
+    let row = TreeValue {
+        range: header,
+        kind: TreeKind::Table(TreeTable {
+            range: header,
+            entries: pairs,
+        }),
+    };
+    (header, row)
+}
+
+/// The row patches on every root array of tables of one document, against its tree: every row
+/// removed (refused only for a row with a part under a later header), every scalar of every row
+/// set (an array or a table refused), a key that is not there refused, a row appended to each
+/// array and to a new one.
+fn rows_are_local(source: &[u8], tree: &Tree) -> Result<(), TestCaseError> {
+    let mut count = 0;
+    let arrays: Vec<(String, Vec<TreeValue>)> = tree
+        .root
+        .entries
+        .iter()
+        .filter(|entry| is_array_of_tables(source, &entry.value))
+        .filter_map(|entry| match &entry.value.kind {
+            TreeKind::Array(items) => Some((entry.key.clone(), items.clone())),
+            _ => None,
+        })
+        .collect();
+    for (name, items) in &arrays {
+        for (index, item) in items.iter().enumerate() {
+            let TreeKind::Table(row) = &item.kind else {
+                panic!("a row of {name} is not a table");
+            };
+            match patch_remove_row(source, tree, name, index) {
+                Ok(patch) => {
+                    prop_assert!(
+                        !keys_on_headers(source, &row.entries),
+                        "removed {name} {index}"
+                    );
+                    holds(source, &patch, |after| {
+                        let mut expected = moved(tree, &patch, after.len());
+                        let Some(at) = expected.root.entries.iter().position(|e| e.key == *name)
+                        else {
+                            panic!("no {name} in the expected tree");
+                        };
+                        let entry = &mut expected.root.entries[at];
+                        let TreeKind::Array(rows) = &mut entry.value.kind else {
+                            panic!("{name} is not an array");
+                        };
+                        rows.remove(index);
+                        if let Some(first) = rows.first().map(|row| row.range) {
+                            // The array spans its first header, its key is written there.
+                            entry.value.range = first;
+                            entry.key_range = header_key(after, first.start);
+                        } else {
+                            expected.root.entries.remove(at);
+                        }
+                        expected
+                            .root
+                            .entries
+                            .sort_by_key(|entry| entry.key_range.start);
+                        expected
+                    })?;
+                }
+                Err(error) => {
+                    prop_assert!(
+                        keys_on_headers(source, &row.entries),
+                        "remove {name} {index}: {error:?}"
+                    );
+                    prop_assert_eq!(error, PatchError::NotATable);
+                }
+            }
+            for entry in &row.entries {
+                let value = VALUES[count % VALUES.len()]();
+                count += 1;
+                let made = patch_set_row_value(source, tree, name, index, &entry.key, &value);
+                if !matches!(
+                    entry.value.kind,
+                    TreeKind::Text(_)
+                        | TreeKind::Integer(_)
+                        | TreeKind::Bool(_)
+                        | TreeKind::Other { .. }
+                ) {
+                    prop_assert_eq!(
+                        made,
+                        Err(PatchError::NotAScalar),
+                        "set {} {} {}",
+                        name,
+                        index,
+                        entry.key
+                    );
+                    continue;
+                }
+                let patch = made.map_err(|error| {
+                    TestCaseError::fail(format!("set {name} {index} {}: {error:?}", entry.key))
+                })?;
+                prop_assert_eq!(patch.range, entry.value.range);
+                holds(source, &patch, |after| {
+                    let mut expected = moved(tree, &patch, after.len());
+                    let Some(array) = expected.root.entries.iter_mut().find(|e| e.key == *name)
+                    else {
+                        panic!("no {name} in the expected tree");
+                    };
+                    let TreeKind::Array(rows) = &mut array.value.kind else {
+                        panic!("{name} is not an array");
+                    };
+                    let TreeKind::Table(row) = &mut rows[index].kind else {
+                        panic!("a row of {name} is not a table");
+                    };
+                    let Some(target) = row.entries.iter_mut().find(|e| e.key == entry.key) else {
+                        panic!("no {} in the row", entry.key);
+                    };
+                    target.value = TreeValue {
+                        range: ByteRange {
+                            start: patch.range.start,
+                            end: patch.range.start + patch.text.len(),
+                        },
+                        kind: kind_of(&value),
+                    };
+                    expected
+                })?;
+            }
+            prop_assert_eq!(
+                patch_set_row_value(source, tree, name, index, "no such key", &VALUES[1]()),
+                Err(PatchError::NoSuchPath)
+            );
+        }
+        prop_assert_eq!(
+            patch_remove_row(source, tree, name, items.len()),
+            Err(PatchError::NoSuchPath)
+        );
+    }
+    let mut names: Vec<&str> = arrays.iter().map(|(name, _)| name.as_str()).collect();
+    names.push("새 행");
+    for name in names {
+        let entries = new_row();
+        let patch = patch_append_row(source, tree, name, &entries)
+            .map_err(|error| TestCaseError::fail(format!("append to {name}: {error:?}")))?;
+        prop_assert_eq!(
+            patch.range,
+            ByteRange {
+                start: source.len(),
+                end: source.len()
+            }
+        );
+        holds(source, &patch, |after| {
+            let mut expected = moved(tree, &patch, after.len());
+            let (header, row) = appended_row(&patch, &entries);
+            match expected
+                .root
+                .entries
+                .iter_mut()
+                .find(|entry| entry.key == name)
+            {
+                Some(entry) => {
+                    let TreeKind::Array(rows) = &mut entry.value.kind else {
+                        panic!("{name} is not an array");
+                    };
+                    rows.push(row);
+                }
+                None => expected.root.entries.push(TreeEntry {
+                    key: name.to_owned(),
+                    key_range: header_key(after, header.start),
+                    value: TreeValue {
+                        range: header,
+                        kind: TreeKind::Array(vec![row]),
+                    },
+                }),
+            }
+            expected
+        })?;
+        round_trip(source, name, &entries)?;
+    }
+    Ok(())
+}
+
+/// The tree of bytes that must be TOML.
+fn tree_of(bytes: &[u8]) -> Result<Tree, TestCaseError> {
+    parse_toml(bytes).map_err(|error| {
+        TestCaseError::fail(format!(
+            "{:?} is not TOML: {error:?}",
+            String::from_utf8_lossy(bytes)
+        ))
+    })
+}
+
+/// Removing the last row and appending the same row again gives the bytes back (ruling J139):
+/// a row appended, removed and appended again. The removal leaves the document as it was, with
+/// the blank line the row brought when it brought one; so the row appended again brings none and
+/// the bytes are those after the first append. In a document without a last line break the row
+/// came after two line breaks and without one at its end, and the removal takes one of the two
+/// (rule (c)): the row appended again ends with a line break, the one byte sequence more.
+fn round_trip(
+    source: &[u8],
+    name: &str,
+    entries: &[(String, TomlScalar)],
+) -> Result<(), TestCaseError> {
+    let fail =
+        |what: &str, error: PatchError| TestCaseError::fail(format!("{what} {name}: {error:?}"));
+    let first = patch_append_row(source, &tree_of(source)?, name, entries)
+        .map_err(|error| fail("append to", error))?;
+    let appended = applied(source, &first);
+    let appended_tree = tree_of(&appended)?;
+    let rows = appended_tree
+        .root
+        .entries
+        .iter()
+        .find(|entry| entry.key == name)
+        .map_or(0, |entry| match &entry.value.kind {
+            TreeKind::Array(items) => items.len(),
+            _ => 0,
+        });
+    prop_assert!(rows > 0, "no row of {name} after the append");
+    let removal = patch_remove_row(&appended, &appended_tree, name, rows - 1)
+        .map_err(|error| fail("remove from", error))?;
+    let removed = applied(&appended, &removal);
+    let content = source.strip_prefix(BOM).unwrap_or(source);
+    let line_break = document_break(source);
+    let mut left = source.to_vec();
+    if !content.is_empty() && !ends_blank(content) {
+        left.extend(line_break.as_bytes());
+    }
+    prop_assert_eq!(shown(&removed), shown(&left), "removed from {}", name);
+    let again = patch_append_row(&removed, &tree_of(&removed)?, name, entries)
+        .map_err(|error| fail("append again to", error))?;
+    let mut expected = appended.clone();
+    if !content.is_empty() && !content.ends_with(b"\n") {
+        expected.extend(line_break.as_bytes());
+    }
+    prop_assert_eq!(
+        shown(&applied(&removed, &again)),
+        shown(&expected),
+        "appended again to {}",
+        name
+    );
+    Ok(())
+}
+
+/// The bytes a removed row leaves: the document's lines without those from the row's header to
+/// its last pair line, and without the blank lines right above the header when a blank line
+/// follows that line (ruling J144); when that line is the last line, without its line break,
+/// the line before the header loses its own (rule (c)).
+fn without_row(lines: &[Rendered], section: usize, sections: &[Section], bom: bool) -> Vec<u8> {
+    let Some(header) = lines
+        .iter()
+        .position(|line| line.section == section && line.line.is_none())
+    else {
+        panic!("the section {section} has no header");
+    };
+    let last = lines
+        .iter()
+        .rposition(|line| {
+            line.section == section
+                && line.line.is_some_and(|place| {
+                    matches!(sections[section].lines[place], Line::Pair { .. })
+                })
+        })
+        .unwrap_or(header);
+    // A blank line after the row (a line: an empty text with its line break) makes the gap.
+    let blank_after = lines
+        .get(last + 1)
+        .is_some_and(|line| line.text.is_empty() && !line.line_break.is_empty());
+    let mut first = header;
+    if blank_after {
+        while first > 0 && lines[first - 1].text.is_empty() {
+            first -= 1;
+        }
+    }
+    let mut kept: Vec<Rendered> = lines[..first].to_vec();
+    if lines[last].line_break.is_empty()
+        && let Some(before) = kept.last_mut()
+    {
+        before.line_break = "";
+    }
+    kept.extend(lines[last + 1..].iter().cloned());
+    bytes_of(&kept, bom)
+}
+
+/// A scalar as the test writes it: a basic string, an integer, a boolean.
+fn scalar_written(value: &TomlScalar) -> String {
+    match value {
+        TomlScalar::Text(text) => basic(text),
+        TomlScalar::Integer(number) => number.to_string(),
+        TomlScalar::Bool(flag) => flag.to_string(),
+    }
+}
+
+/// The document's line break: that of the first line with one, LF when none has one.
+fn document_break(source: &[u8]) -> &'static str {
+    match source.iter().position(|byte| *byte == b'\n') {
+        Some(feed) if feed > 0 && source[feed - 1] == b'\r' => "\r\n",
+        _ => "\n",
+    }
+}
+
+/// Whether a document (no line of it holds only blanks but an empty one) ends with a blank
+/// line: its last line break ends an empty line.
+fn ends_blank(content: &[u8]) -> bool {
+    content == b"\n"
+        || content == b"\r\n"
+        || content.ends_with(b"\n\n")
+        || content.ends_with(b"\n\r\n")
+}
+
+/// The bytes after appending a row (`hbs_files.md` 42 and 42.1, ruling J139): the document's
+/// line break; exactly one blank line right before the header, so one line break more unless
+/// the document ends with a blank line; after a last line break the header and each pair with a
+/// line break; after a last line without one its line break first and the last line without;
+/// an empty document (a byte order mark alone included) the lines with LF.
+fn with_row(source: &[u8], name: &str, entries: &[(String, TomlScalar)]) -> Vec<u8> {
+    let line_break = document_break(source);
+    let mut lines = vec![format!("[[{}]]", key_text(name))];
+    lines.extend(
+        entries
+            .iter()
+            .map(|(key, value)| format!("{} = {}", key_text(key), scalar_written(value))),
+    );
+    let content = source.strip_prefix(BOM).unwrap_or(source);
+    let blank = if ends_blank(content) { "" } else { line_break };
+    let text = if content.is_empty() {
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    } else if content.ends_with(b"\n") {
+        let rows: String = lines
+            .iter()
+            .map(|line| format!("{line}{line_break}"))
+            .collect();
+        format!("{blank}{rows}")
+    } else {
+        format!("{line_break}{blank}{}", lines.join(line_break))
+    };
+    let mut bytes = source.to_vec();
+    bytes.extend(text.as_bytes());
+    bytes
+}
+
+/// Bytes as text, to show them when they differ.
+fn shown(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The bytes of every row patch on a generated document against its own lines.
+fn rows_are_exact(
+    sections: &[Section],
+    breaks: u8,
+    bom: bool,
+    final_break: bool,
+) -> Result<(), TestCaseError> {
+    let lines = rendered(sections, breaks, final_break);
+    let source = bytes_of(&lines, bom);
+    let tree = parse_toml(&source).map_err(|error| TestCaseError::fail(format!("{error:?}")))?;
+    let mut count = 0;
+    let mut names: Vec<&str> = Vec::new();
+    for (section, part) in sections.iter().enumerate() {
+        let Some((header, true)) = &part.header else {
+            continue;
+        };
+        let name = header[0];
+        let index = sections[..section]
+            .iter()
+            .filter(|other| matches!(&other.header, Some((words, true)) if words[0] == name))
+            .count();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+        let patch = patch_remove_row(&source, &tree, name, index)
+            .map_err(|error| TestCaseError::fail(format!("remove {name} {index}: {error:?}")))?;
+        prop_assert_eq!(
+            shown(&applied(&source, &patch)),
+            shown(&without_row(&lines, section, sections, bom)),
+            "remove {} {}",
+            name,
+            index
+        );
+        for (place, line) in part.lines.iter().enumerate() {
+            let Line::Pair {
+                key,
+                value: Val::Basic(_) | Val::Literal(_) | Val::Multi(_) | Val::Raw(_),
+                indent,
+                tight,
+                comment,
+            } = line
+            else {
+                continue;
+            };
+            if key.len() != 1 {
+                continue;
+            }
+            let value = VALUES[count % VALUES.len()]();
+            count += 1;
+            let patch = patch_set_row_value(&source, &tree, name, index, key[0], &value)
+                .map_err(|error| TestCaseError::fail(format!("set {key:?}: {error:?}")))?;
+            let mut changed = lines.clone();
+            let Some(target) = changed
+                .iter_mut()
+                .find(|line| line.section == section && line.line == Some(place))
+            else {
+                panic!("no line {place} in the section {section}");
+            };
+            target.text = pair_line(key, &scalar_written(&value), *indent, *tight, *comment);
+            prop_assert_eq!(
+                shown(&applied(&source, &patch)),
+                shown(&bytes_of(&changed, bom)),
+                "set {} {} {:?}",
+                name,
+                index,
+                key
+            );
+        }
+    }
+    names.push("새 행");
+    for name in names {
+        let entries = new_row();
+        let patch = patch_append_row(&source, &tree, name, &entries)
+            .map_err(|error| TestCaseError::fail(format!("append to {name}: {error:?}")))?;
+        prop_assert_eq!(
+            shown(&applied(&source, &patch)),
+            shown(&with_row(&source, name, &entries)),
+            "append to {}",
+            name
+        );
+    }
     Ok(())
 }
 
 fn schema() -> impl Strategy<Value = &'static Schema> {
-    prop::sample::select(&[&PROFILE, &BENCH, &MANIFEST, &PROJECT, &MODEL, &TYPE_FILE][..])
+    prop::sample::select(
+        &[
+            &PROFILE, &BENCH, &MANIFEST, &PROJECT, &MODEL, &TYPE_FILE, &KEYMAP,
+        ][..],
+    )
+}
+
+/// The schemas with arrays of tables, the key file most often.
+fn schema_with_rows() -> impl Strategy<Value = &'static Schema> {
+    prop_oneof![
+        3 => Just(&KEYMAP),
+        1 => prop::sample::select(&[&MANIFEST, &MODEL][..]),
+    ]
 }
 
 proptest! {
@@ -925,6 +1543,247 @@ proptest! {
         let source = render(&sections, breaks, bom, final_break);
         every_edit_is_local(&source)?;
     }
+
+    #[test]
+    fn every_row_patch_of_a_generated_document_is_exact(
+        (sections, breaks, bom, final_break) in schema_with_rows().prop_flat_map(document),
+    ) {
+        rows_are_exact(&sections, breaks, bom, final_break)?;
+    }
+
+    /// Ruling J139: a row removed and the same row appended again gives the bytes back, for
+    /// every array of tables of the document and a new one.
+    #[test]
+    fn a_removed_row_appended_again_gives_the_bytes_back(
+        ((sections, breaks, bom, final_break), entries) in
+            (schema_with_rows().prop_flat_map(document), row_entries()),
+    ) {
+        let source = render(&sections, breaks, bom, final_break);
+        let tree = tree_of(&source)?;
+        let mut names: Vec<&str> = tree
+            .root
+            .entries
+            .iter()
+            .filter(|entry| is_array_of_tables(&source, &entry.value))
+            .map(|entry| entry.key.as_str())
+            .collect();
+        names.push("새 행");
+        for name in names {
+            round_trip(&source, name, &entries)?;
+        }
+    }
+
+    /// Ruling J144 on the key file the app writes (the first write, then rows appended,
+    /// removed, and moved: removed and appended again, the middle ones included): after every
+    /// edit the file is `version = 1` and each row after one blank line, with one blank line at
+    /// the end when the last edit took the last row. No blank line piles up.
+    #[test]
+    fn the_key_file_the_app_writes_keeps_one_blank_line_before_each_row(
+        edits in prop::collection::vec(key_file_edit(), 1..32),
+        crlf in any::<bool>(),
+    ) {
+        let line_break = if crlf { "\r\n" } else { "\n" };
+        let mut bytes = format!("version = 1{line_break}").into_bytes();
+        let mut rows: Vec<KeyRow> = Vec::new();
+        let mut trailing = false;
+        for edit in edits {
+            let (array, chosen, again) = match edit {
+                KeyFileEdit::Append(array, entries) => {
+                    bytes = appended(&bytes, ARRAYS[array], &entries)?;
+                    rows.push((array, entries));
+                    trailing = false;
+                    prop_assert_eq!(shown(&bytes), shown(&canonical(&rows, trailing, line_break)));
+                    continue;
+                }
+                KeyFileEdit::Remove(array, chosen) => (array, chosen, false),
+                KeyFileEdit::Move(array, chosen) => (array, chosen, true),
+            };
+            let places: Vec<usize> = (0..rows.len()).filter(|at| rows[*at].0 == array).collect();
+            if places.is_empty() {
+                continue;
+            }
+            let index = chosen % places.len();
+            let tree = tree_of(&bytes)?;
+            let removal = patch_remove_row(&bytes, &tree, ARRAYS[array], index)
+                .map_err(|error| TestCaseError::fail(format!("remove: {error:?}")))?;
+            bytes = applied(&bytes, &removal);
+            let at = places[index];
+            let row = rows.remove(at);
+            trailing |= at == rows.len();
+            prop_assert_eq!(shown(&bytes), shown(&canonical(&rows, trailing, line_break)));
+            if again {
+                bytes = appended(&bytes, ARRAYS[array], &row.1)?;
+                rows.push(row);
+                trailing = false;
+                prop_assert_eq!(shown(&bytes), shown(&canonical(&rows, trailing, line_break)));
+            }
+        }
+    }
+
+    /// Ruling J144 on any document: a row that is not the last of the file removed and the same
+    /// row (its keys with a text, an integer or a boolean) appended again, over and over. No run
+    /// of blank lines grows: the longest stays within the document's longest (one, at least).
+    #[test]
+    fn moving_middle_rows_again_and_again_piles_up_no_blank_lines(
+        (sections, breaks, bom, final_break) in schema_with_rows().prop_flat_map(document),
+        choices in prop::collection::vec(any::<usize>(), 1..8),
+    ) {
+        let mut bytes = render(&sections, breaks, bom, final_break);
+        let bound = longest_blank_run(&bytes).max(1);
+        for choice in choices {
+            let tree = tree_of(&bytes)?;
+            let mut rows: Vec<FileRow> = Vec::new();
+            for entry in &tree.root.entries {
+                if !is_array_of_tables(&bytes, &entry.value) {
+                    continue;
+                }
+                let TreeKind::Array(items) = &entry.value.kind else {
+                    continue;
+                };
+                for (index, item) in items.iter().enumerate() {
+                    let TreeKind::Table(row) = &item.kind else {
+                        continue;
+                    };
+                    let entries = row
+                        .entries
+                        .iter()
+                        .filter_map(|pair| {
+                            let value = match &pair.value.kind {
+                                TreeKind::Text(text) => TomlScalar::Text(text.clone()),
+                                TreeKind::Integer(number) => TomlScalar::Integer(*number),
+                                TreeKind::Bool(flag) => TomlScalar::Bool(*flag),
+                                _ => return None,
+                            };
+                            Some((pair.key.clone(), value))
+                        })
+                        .collect();
+                    rows.push((item.range.start, entry.key.clone(), index, entries));
+                }
+            }
+            rows.sort_by_key(|row| row.0);
+            // The middle rows: every row but the last of the file.
+            rows.pop();
+            if rows.is_empty() {
+                break;
+            }
+            let (_, name, index, entries) = &rows[choice % rows.len()];
+            let removal = patch_remove_row(&bytes, &tree, name, *index)
+                .map_err(|error| TestCaseError::fail(format!("remove {name} {index}: {error:?}")))?;
+            bytes = applied(&bytes, &removal);
+            prop_assert!(
+                longest_blank_run(&bytes) <= bound,
+                "removing {} {} left {:?}", name, index, shown(&bytes)
+            );
+            bytes = appended(&bytes, name, entries)?;
+            prop_assert!(
+                longest_blank_run(&bytes) <= bound,
+                "appending {} again left {:?}", name, shown(&bytes)
+            );
+        }
+    }
+}
+
+/// A row of the key file the app writes: its array (in [`ARRAYS`]) and its entries.
+type KeyRow = (usize, Vec<(String, TomlScalar)>);
+
+/// A row of a document: where its header starts, its array, its index there and its keys with
+/// a text, an integer or a boolean.
+type FileRow = (usize, String, usize, Vec<(String, TomlScalar)>);
+
+/// The two arrays of the key file.
+const ARRAYS: [&str; 2] = ["bind", "unbind"];
+
+/// One edit of the key editor on the key file: a row appended to an array, the row of an array
+/// chosen by a number removed, or moved (removed and the same row appended again).
+#[derive(Clone, Debug)]
+enum KeyFileEdit {
+    Append(usize, Vec<(String, TomlScalar)>),
+    Remove(usize, usize),
+    Move(usize, usize),
+}
+
+fn key_file_edit() -> impl Strategy<Value = KeyFileEdit> {
+    prop_oneof![
+        2 => (0..ARRAYS.len(), row_entries())
+            .prop_map(|(array, entries)| KeyFileEdit::Append(array, entries)),
+        1 => (0..ARRAYS.len(), any::<usize>())
+            .prop_map(|(array, chosen)| KeyFileEdit::Remove(array, chosen)),
+        2 => (0..ARRAYS.len(), any::<usize>())
+            .prop_map(|(array, chosen)| KeyFileEdit::Move(array, chosen)),
+    ]
+}
+
+/// The key file the app writes with `rows` in this order: `version = 1`, then each row after one
+/// blank line, its header and its pairs each with the line break; one blank line more at the end
+/// when `trailing`.
+fn canonical(rows: &[KeyRow], trailing: bool, line_break: &str) -> Vec<u8> {
+    let mut text = format!("version = 1{line_break}");
+    for (array, entries) in rows {
+        text.push_str(&format!(
+            "{line_break}[[{}]]{line_break}",
+            key_text(ARRAYS[*array])
+        ));
+        for (key, value) in entries {
+            text.push_str(&format!(
+                "{} = {}{line_break}",
+                key_text(key),
+                scalar_written(value)
+            ));
+        }
+    }
+    if trailing {
+        text.push_str(line_break);
+    }
+    text.into_bytes()
+}
+
+/// The bytes after appending the row `entries` to `name`.
+fn appended(
+    bytes: &[u8],
+    name: &str,
+    entries: &[(String, TomlScalar)],
+) -> Result<Vec<u8>, TestCaseError> {
+    let patch = patch_append_row(bytes, &tree_of(bytes)?, name, entries)
+        .map_err(|error| TestCaseError::fail(format!("append to {name}: {error:?}")))?;
+    Ok(applied(bytes, &patch))
+}
+
+/// The longest run of blank lines (nothing but spaces and tabs) of a document, counted on its
+/// lines as written (a line of a string over several lines counts as well).
+fn longest_blank_run(bytes: &[u8]) -> usize {
+    let content = bytes.strip_prefix(BOM).unwrap_or(bytes);
+    let body = content.strip_suffix(b"\n").unwrap_or(content);
+    if content.is_empty() {
+        return 0;
+    }
+    let mut longest = 0;
+    let mut run = 0;
+    for line in body.split(|byte| *byte == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.iter().all(|byte| matches!(byte, b' ' | b'\t')) {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    longest
+}
+
+/// The entries of a row to append: some of the key file's keys and one that is not bare, each
+/// with one of the values.
+fn row_entries() -> impl Strategy<Value = Vec<(String, TomlScalar)>> {
+    prop::sample::subsequence(&["key", "action", "context", "새 칸"][..], 0..=4)
+        .prop_flat_map(|keys| {
+            let count = keys.len();
+            (Just(keys), prop::collection::vec(0..VALUES.len(), count))
+        })
+        .prop_map(|(keys, values)| {
+            keys.into_iter()
+                .zip(values)
+                .map(|(key, value)| (key.to_owned(), VALUES[value]()))
+                .collect()
+        })
 }
 
 /// Every data file of contracts 16, 23, 24 and 30, every path of each.

@@ -11,7 +11,8 @@
 //! and its project root; and the digests of the scenario texts of contract 29. Contract change
 //! S2-C4: the places of the app, and the excerpts of the load problems from their own bytes.
 //! Contract change S3-CS: the user pack place (discovery, the pins, the selection of a version)
-//! and the check of the product packs.
+//! and the check of the product packs. Contract change KEY-C: the row patches of the key file
+//! (`rows`, and their locality property in `locality`).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -64,6 +65,7 @@ mod registry_digests;
 #[cfg(feature = "fixtures")]
 mod registry_load;
 mod robustness;
+mod rows;
 mod rules;
 mod run_inputs;
 mod saves;

@@ -7,6 +7,10 @@
 //! (`hbs_files.md` 21, rules (a) to (d)). Where an edit would need another construct rewritten
 //! (an inline table, a table made by dotted keys or only named in headers, an array of tables)
 //! the answer is an error and nothing is reformatted.
+//!
+//! The rows of a root array of tables (`[[bind]]` of the key file, `hbs_files.md` 42) have their
+//! own three patches: append a row at the end of the file, remove a row's lines, set a value of
+//! a row. They answer with the same five errors.
 
 use hbs_schema::{Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
 use hbs_text::{ByteRange, Patch};
@@ -53,6 +57,12 @@ pub fn patch_set_value(
 ) -> Result<Patch, PatchError> {
     let document = Document::of(source, tree)?;
     let (_, entry) = document.entry(path)?;
+    set_scalar(entry, value)
+}
+
+/// The patch that replaces the scalar token of `entry` by `value`; an array or a table is
+/// [`PatchError::NotAScalar`].
+fn set_scalar(entry: &TreeEntry, value: &TomlScalar) -> Result<Patch, PatchError> {
     match entry.value.kind {
         TreeKind::Text(_) | TreeKind::Integer(_) | TreeKind::Bool(_) | TreeKind::Other { .. } => {
             Ok(Patch {
@@ -117,7 +127,7 @@ pub fn patch_insert_key(
                 text: format!("{line}{}", document.line_break()),
             })
         }
-        None => Ok(document.at_end(&[line])),
+        None => Ok(document.at_end(&[line], false)),
     }
 }
 
@@ -197,10 +207,8 @@ pub fn patch_append_table(
         }
         table = inner;
     }
-    for (index, (key, _)) in entries.iter().enumerate() {
-        if entries[..index].iter().any(|(other, _)| other == key) {
-            return Err(PatchError::KeyExists);
-        }
+    if has_twice(entries) {
+        return Err(PatchError::KeyExists);
     }
     let mut lines = vec![format!(
         "[{}]",
@@ -210,12 +218,121 @@ pub fn patch_append_table(
             .collect::<Vec<_>>()
             .join(".")
     )];
-    lines.extend(
-        entries
-            .iter()
-            .map(|(key, value)| format!("{} = {}", key_text(key), scalar_text(value))),
-    );
-    Ok(document.at_end(&lines))
+    lines.extend(entry_lines(entries));
+    Ok(document.at_end(&lines, false))
+}
+
+/// The patch that appends the row `[[<array>]]` with `entries` (in the order given) to the
+/// array of tables `array` of the root, or starts that array: an empty range at the end of the
+/// file (`hbs_files.md` 42 and 42.1, ruling J139). The new lines take the document's line break,
+/// and exactly one blank line comes right before the new header: after a last line break, one
+/// more line break first unless the last line is already blank (only spaces and tabs), and each
+/// new line ends with the line break; after a last line without one, the line break first, one
+/// more unless that line is blank, and the last new line has none (rule (b)). An empty document
+/// (a byte order mark alone included) gets the lines each with LF and no blank line. So removing
+/// the last row and appending it again gives the bytes back in a document that ends with a line
+/// break.
+///
+/// A root key `array` that is there must be an array of tables: any other value (a scalar, an
+/// inline array, an array of inline tables, a table) is [`PatchError::NotATable`]. A key given
+/// twice in `entries` is [`PatchError::KeyExists`].
+pub fn patch_append_row(
+    source: &[u8],
+    tree: &Tree,
+    array: &str,
+    entries: &[(String, TomlScalar)],
+) -> Result<Patch, PatchError> {
+    let document = Document::of(source, tree)?;
+    if let Some(entry) = find(&tree.root, array)
+        && !document.is_array_of_tables(&entry.value)
+    {
+        return Err(PatchError::NotATable);
+    }
+    if has_twice(entries) {
+        return Err(PatchError::KeyExists);
+    }
+    let mut lines = vec![format!("[[{}]]", key_text(array))];
+    lines.extend(entry_lines(entries));
+    Ok(document.at_end(&lines, true))
+}
+
+/// The patch that removes the row `index` of the array of tables `array` of the root: from the
+/// start of its header line to the line break of its last key/value line (the line on which
+/// the value that ends last ends, a comment on it included; the header line when the row has no
+/// pair), with the comment lines and blank lines in between. The blank lines, comments and the
+/// next header after it stay. When that line is the last of a document without a last line
+/// break, the line break before the header goes too (rule (c)).
+///
+/// One gap of blank lines stays where the row was (ruling J144): when a blank line follows the
+/// removed lines, the blank lines right above the header line go too, so the blank lines after
+/// the row are the gap. When none follows (the next line is a comment or a header, or the row
+/// ends the document), the blank lines above stay; so the last row removed and appended again
+/// gives the bytes back. A blank line holds nothing but spaces and tabs. Only blank lines are
+/// taken beyond the row's own lines: no key/value and no comment outside it.
+///
+/// No such root key, a value that is not an array of tables or no row `index` is
+/// [`PatchError::NoSuchPath`]; a row that is an inline table (`bind = [{ … }]`) is
+/// [`PatchError::NotATable`]. So is a row with a part written under a later header (`[bind.x]`,
+/// `[[bind.x]]`, or a header naming a table below one of its dotted keys): removing its lines
+/// would leave that part behind, and nothing is reformatted.
+pub fn patch_remove_row(
+    source: &[u8],
+    tree: &Tree,
+    array: &str,
+    index: usize,
+) -> Result<Patch, PatchError> {
+    let document = Document::of(source, tree)?;
+    let row = document.row(array, index)?;
+    let header = row.range;
+    let body_end = header_starts(&document)
+        .into_iter()
+        .find(|start| *start > header.start)
+        .unwrap_or(source.len());
+    if !written_within(&row.entries, header.end, body_end) {
+        return Err(PatchError::NotATable);
+    }
+    let start = document.line_start(header.start);
+    let last = written_end(&row.entries, header.end, body_end).unwrap_or(header.end);
+    let content_end = document.content_end(last);
+    let range = match document.break_at(content_end) {
+        Some(line_break) => {
+            let end = content_end + line_break.len();
+            let start = if document.is_blank_line(end) {
+                document.blank_lines_above(start)
+            } else {
+                start
+            };
+            ByteRange { start, end }
+        }
+        None => ByteRange {
+            start: document.break_before(start).unwrap_or(start),
+            end: source.len(),
+        },
+    };
+    Ok(Patch {
+        range,
+        text: String::new(),
+    })
+}
+
+/// The patch that sets the scalar `key` of the row `index` of the array of tables `array` of the
+/// root to `value`: the value token, quotes included, as [`patch_set_value`].
+///
+/// No such root key, a value that is not an array of tables, no row `index` or no `key` in the
+/// row is [`PatchError::NoSuchPath`]; a row that is an inline table is
+/// [`PatchError::NotATable`]; a value that is an array or a table is [`PatchError::NotAScalar`].
+pub fn patch_set_row_value(
+    source: &[u8],
+    tree: &Tree,
+    array: &str,
+    index: usize,
+    key: &str,
+    value: &TomlScalar,
+) -> Result<Patch, PatchError> {
+    let document = Document::of(source, tree)?;
+    let row = document.row(array, index)?;
+    let entry = find(row, key).ok_or(PatchError::NoSuchPath)?;
+    set_scalar(entry, value)
 }
 
 /// A source with its own tree.
@@ -252,6 +369,40 @@ impl<'s> Document<'s> {
         }
         let entry = find(table, last).ok_or(PatchError::NoSuchPath)?;
         Ok((table, entry))
+    }
+
+    /// Whether `value` is an array of tables: an array whose elements are tables with their own
+    /// `[[...]]` header (an inline array, also an empty one or one of inline tables, is not).
+    fn is_array_of_tables(&self, value: &TreeValue) -> bool {
+        match &value.kind {
+            TreeKind::Array(items) => {
+                !items.is_empty() && items.iter().all(|item| self.is_row(item))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `item`, an element of an array, is a table with its own header.
+    fn is_row(&self, item: &TreeValue) -> bool {
+        matches!(&item.kind, TreeKind::Table(table) if self.byte(table.range.start) == Some(b'['))
+    }
+
+    /// The row `index` of the array of tables `array` of the root.
+    fn row(&self, array: &str, index: usize) -> Result<&'s TreeTable, PatchError> {
+        let entry = find(&self.tree.root, array).ok_or(PatchError::NoSuchPath)?;
+        let TreeKind::Array(items) = &entry.value.kind else {
+            return Err(PatchError::NoSuchPath);
+        };
+        let item = items.get(index).ok_or(PatchError::NoSuchPath)?;
+        let TreeKind::Table(row) = &item.kind else {
+            return Err(PatchError::NoSuchPath);
+        };
+        if self.is_row(item) {
+            Ok(row)
+        } else {
+            // An inline table in an inline array: its row would have to be rewritten.
+            Err(PatchError::NotATable)
+        }
     }
 
     /// Whether `entry` is written as one key/value pair: its key, `=`, its value.
@@ -333,6 +484,48 @@ impl<'s> Document<'s> {
         }
     }
 
+    /// Whether a line starts at `at` and holds nothing but spaces and tabs (with or without a
+    /// line break after them).
+    fn is_blank_line(&self, at: usize) -> bool {
+        at < self.source.len()
+            && self
+                .source
+                .get(at..self.content_end(at))
+                .is_some_and(|line| line.iter().all(|byte| matches!(byte, b' ' | b'\t')))
+    }
+
+    /// The start of the blank lines right above the line that starts at `start` (`start` itself
+    /// when the line above is not blank or there is none).
+    fn blank_lines_above(&self, mut start: usize) -> usize {
+        while let Some(line_break) = self.break_before(start) {
+            let above = self.line_start(line_break);
+            let blank = self
+                .source
+                .get(above..line_break)
+                .is_some_and(|line| line.iter().all(|byte| matches!(byte, b' ' | b'\t')));
+            if !blank {
+                break;
+            }
+            start = above;
+        }
+        start
+    }
+
+    /// Whether the last line of the document holds nothing but spaces and tabs: the line its
+    /// last line break ends, or, without a line break at its end, the line after its last one.
+    fn ends_with_blank_line(&self) -> bool {
+        let content = self.source.get(self.content_start()..).unwrap_or_default();
+        let body = match content.strip_suffix(b"\n") {
+            Some(body) => body.strip_suffix(b"\r").unwrap_or(body),
+            None => content,
+        };
+        let last = match body.iter().rposition(|byte| *byte == b'\n') {
+            Some(feed) => &body[feed + 1..],
+            None => body,
+        };
+        last.iter().all(|byte| matches!(byte, b' ' | b'\t'))
+    }
+
     /// The patch that puts `line` on a new line after the line on which `at` ends: its own line
     /// break and the line, or, after a last line without a line break, the document's line
     /// break and the line without one.
@@ -347,17 +540,27 @@ impl<'s> Document<'s> {
 
     /// The patch that puts `lines` at the end of the document: each with the document's line
     /// break; after a last line without one, the line break first and the last line without.
-    fn at_end(&self, lines: &[String]) -> Patch {
+    /// With `blank`, exactly one blank line comes before the new lines in a document that is not
+    /// empty: one more line break first, unless the last line is already blank.
+    fn at_end(&self, lines: &[String], blank: bool) -> Patch {
         let line_break = self.line_break();
         let end = self.source.len();
-        let open_line = end > self.content_start() && self.byte(end - 1) != Some(b'\n');
-        let text = if open_line {
-            format!("{line_break}{}", lines.join(line_break))
+        let empty = end <= self.content_start();
+        let open_line = !empty && self.byte(end - 1) != Some(b'\n');
+        let lead = if blank && !empty && !self.ends_with_blank_line() {
+            line_break
         } else {
-            lines
-                .iter()
-                .map(|line| format!("{line}{line_break}"))
-                .collect()
+            ""
+        };
+        let text = if open_line {
+            format!("{line_break}{lead}{}", lines.join(line_break))
+        } else {
+            let mut text = lead.to_owned();
+            for line in lines {
+                text.push_str(line);
+                text.push_str(line_break);
+            }
+            text
         };
         Patch {
             range: ByteRange { start: end, end },
@@ -421,6 +624,39 @@ fn written_end(entries: &[TreeEntry], from: usize, to: usize) -> Option<usize> {
             }
         })
         .max()
+}
+
+/// Whether every key below `entries`, at any depth of their tables and arrays, is written in
+/// `from..to`: nothing of them lies under a later header.
+fn written_within(entries: &[TreeEntry], from: usize, to: usize) -> bool {
+    fn value_within(value: &TreeValue, from: usize, to: usize) -> bool {
+        match &value.kind {
+            TreeKind::Table(table) => written_within(&table.entries, from, to),
+            TreeKind::Array(items) => items.iter().all(|item| value_within(item, from, to)),
+            TreeKind::Text(_)
+            | TreeKind::Integer(_)
+            | TreeKind::Bool(_)
+            | TreeKind::Other { .. } => true,
+        }
+    }
+    entries.iter().all(|entry| {
+        (from..to).contains(&entry.key_range.start) && value_within(&entry.value, from, to)
+    })
+}
+
+/// Whether a key is given twice among `entries`.
+fn has_twice(entries: &[(String, TomlScalar)]) -> bool {
+    entries
+        .iter()
+        .enumerate()
+        .any(|(index, (key, _))| entries[..index].iter().any(|(other, _)| other == key))
+}
+
+/// The lines `key = value` of `entries`, in their order.
+fn entry_lines(entries: &[(String, TomlScalar)]) -> impl Iterator<Item = String> + '_ {
+    entries
+        .iter()
+        .map(|(key, value)| format!("{} = {}", key_text(key), scalar_text(value)))
 }
 
 /// A key as TOML writes it: bare when it is made of ASCII letters, digits, `_` and `-` only,
