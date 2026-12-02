@@ -20,19 +20,21 @@ pub struct Files {
     members: Vec<(String, InputFile)>,
     _guards: BTreeMap<PathBuf, File>,
 }
+pub mod archive;
 mod install;
 pub use install::{INSTALL_BYTES_MAX, INSTALL_MEMBERS_MAX};
 impl Files {
     pub fn read(folder: &Path) -> Result<Self, String> {
         Self::read_inner(folder, false)
     }
+    /// A pack folder read with the install bounds. A `.zip` file is not a folder: an archive is
+    /// read by [`archive::stage`], with its expected digest, into a folder this reads.
     pub fn for_install(folder: &Path) -> Result<Self, String> {
-        if folder
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-            && !folder.is_dir()
-        {
-            return Err("compressed input is not supported · a pack folder is required".into());
+        if archive::is_archive(folder) {
+            return Err(
+                "a zip archive is not a pack folder · an archive installs with its expected digest"
+                    .into(),
+            );
         }
         Self::read_inner(folder, true)
     }

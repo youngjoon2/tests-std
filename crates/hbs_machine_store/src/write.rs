@@ -119,6 +119,30 @@ impl MachineStore {
         })
     }
 
+    /// Revoke every permission of the pack `pack` on this PC (`hbs pack disable <id>`, ADR
+    /// 0060): each ordinary grant of any version and place and each development grant of any
+    /// folder. The answer is the entries removed, in the order they were recorded; none is an
+    /// empty answer and writes nothing.
+    pub fn disable_pack_everywhere(&self, pack: &TypeName) -> Result<Vec<TrustEntry>, StoreError> {
+        let Data::Trust(record) = load(&self.root, FileKind::Trust)? else {
+            return Err(wrong_kind(&self.root, FileKind::Trust));
+        };
+        if !record.entries.iter().any(|entry| entry.pack == *pack) {
+            return Ok(Vec::new());
+        }
+        transaction(&self.root, FileKind::Trust, |data| {
+            let Data::Trust(record) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Trust));
+            };
+            let (removed, kept): (Vec<TrustEntry>, Vec<TrustEntry>) =
+                std::mem::take(&mut record.entries)
+                    .into_iter()
+                    .partition(|entry| entry.pack == *pack);
+            record.entries = kept;
+            Ok(removed)
+        })
+    }
+
     pub fn read_conformance(
         &self,
         current: &ConformanceKey,

@@ -442,7 +442,12 @@ impl PacksPanel {
                         cx.notify();
                         return;
                     };
-                    if let Err(e) = c.folder.update(cx, |f, cx| f.set_value(path, w, cx)) {
+                    // A stated digest belongs to the input it was typed for, not to a listed pack.
+                    if let Err(e) = c
+                        .folder
+                        .update(cx, |f, cx| f.set_value(path, w, cx))
+                        .and_then(|()| c.expected.update(cx, |f, cx| f.set_value("", w, cx)))
+                    {
                         v.message = Some(e.message_in(lang).into());
                     }
                 }
@@ -471,10 +476,13 @@ impl PacksPanel {
                     && project == self.project
                     && let Some(c) = &self.controls
                 {
+                    // The installed folder is read again without the digest stated for the input
+                    // (an archive's SHA-256 is not the installed folder's pack digest).
                     if c.folder.read(cx).value() != folder
                         && let Err(e) = c
                             .folder
                             .update(cx, |edit, cx| edit.set_value(&folder, w, cx))
+                            .and_then(|()| c.expected.update(cx, |f, cx| f.set_value("", w, cx)))
                     {
                         self.message = Some(e.message_in(lang).into());
                         cx.notify();

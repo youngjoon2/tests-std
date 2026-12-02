@@ -20,19 +20,31 @@ pub(super) fn image(argument: OsString) -> Result<crate::ImageOverride, UsageErr
     })
 }
 
+/// `pack test | enable | dev | list | digest | install | disable` (`hbs_cli.md` 22.2, ADR 0060):
+/// one positional (a folder, an archive for `digest` and `install`, a pack id for `disable`);
+/// `--interpreter` for `enable` and `dev`, `--expect` (required) for `install`.
 pub(super) fn pack(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
     let subcommand = value("<pack-command>", false, rest.next())?;
     let word = text(&subcommand)?;
-    if !matches!(word, "test" | "enable" | "list") {
+    if !matches!(
+        word,
+        "test" | "enable" | "dev" | "list" | "digest" | "install" | "disable"
+    ) {
         return Err(UsageError::Unknown {
             argument: subcommand,
         });
     }
-    let mut folder = None;
+    let positional = if word == "disable" {
+        "<id>"
+    } else {
+        "<folder>"
+    };
+    let mut given = None;
     let mut interpreter = None;
+    let mut expected = None;
     while let Some(argument) = rest.next() {
         let current = text(argument)?;
-        if current == "--interpreter" && word == "enable" {
+        if current == "--interpreter" && matches!(word, "enable" | "dev") {
             let given = value("--interpreter", interpreter.is_some(), rest.next())?;
             let path = PathBuf::from(&given);
             if !path.is_absolute() {
@@ -42,29 +54,53 @@ pub(super) fn pack(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, 
                 });
             }
             interpreter = Some(path);
+        } else if current == "--expect" && word == "install" {
+            let digest = value("--expect", expected.is_some(), rest.next())?;
+            expected = Some(hbs_schema::Digest::new(text(&digest)?).ok_or(
+                UsageError::InvalidValue {
+                    option: "--expect",
+                    argument: digest.clone(),
+                },
+            )?);
         } else if current.is_empty() || current.starts_with('-') {
             return Err(UsageError::Unknown {
                 argument: argument.clone(),
             });
-        } else if folder.is_some() {
-            return Err(UsageError::Repeated { option: "<folder>" });
+        } else if given.is_some() {
+            return Err(UsageError::Repeated { option: positional });
         } else {
-            folder = Some(PathBuf::from(argument));
+            given = Some(argument.clone());
         }
     }
     if word == "list" {
         return Ok(Command::PackList(crate::PackListRequest {
-            project: folder,
+            project: given.map(PathBuf::from),
         }));
     }
-    let folder = folder.ok_or(UsageError::Missing { option: "<folder>" })?;
-    Ok(if word == "test" {
-        Command::PackTest(crate::PackTestRequest { folder })
-    } else {
-        Command::PackEnable(crate::PackEnableRequest {
+    let given = given.ok_or(UsageError::Missing { option: positional })?;
+    if word == "disable" {
+        let id = hbs_schema::TypeName::new(text(&given)?).ok_or(UsageError::NotAName {
+            option: "<id>",
+            argument: given.clone(),
+        })?;
+        return Ok(Command::PackDisable(crate::PackDisableRequest { id }));
+    }
+    let folder = PathBuf::from(given);
+    Ok(match word {
+        "test" => Command::PackTest(crate::PackTestRequest { folder }),
+        "digest" => Command::PackDigest(crate::PackDigestRequest { source: folder }),
+        "install" => Command::PackInstall(crate::PackInstallRequest {
+            source: folder,
+            expected: expected.ok_or(UsageError::Missing { option: "--expect" })?,
+        }),
+        "dev" => Command::PackDevelop(crate::PackEnableRequest {
             folder,
             interpreter,
-        })
+        }),
+        _ => Command::PackEnable(crate::PackEnableRequest {
+            folder,
+            interpreter,
+        }),
     })
 }
 

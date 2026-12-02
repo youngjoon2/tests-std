@@ -1521,7 +1521,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 ### 팩 관리자
 
-pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파일을 고정해 id·판·다이제스트와 실제 argv, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖, 샌드박스 유무를 반환한다. install·enable·disable·develop은 표시한 id·판·해시를 다시 읽어 일치를 확인한다. 허용과 개발 중 지정에는 사람이 입력한 팩 id가 필요하다. 폴더 설치는 선택한 사용자 자리의 새 판에만 게시한다. 프로젝트의 개발 중 지정은 그 프로젝트 안에서만 유효하며 무인 허가에 쓸 수 없다. 판정 76.3에 따라 압축 파일은 거부한다. [손 대화록](../../fixtures/s5/control/pack-management.transcript)
+pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파일을 고정해 id·판·다이제스트와 실제 argv, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖, 샌드박스 유무를 반환한다. install·enable·disable·develop은 표시한 id·판·해시를 다시 읽어 일치를 확인한다. 허용과 개발 중 지정에는 사람이 입력한 팩 id가 필요하다. 폴더 설치는 선택한 사용자 자리의 새 판에만 게시한다. 프로젝트의 개발 중 지정은 그 프로젝트 안에서만 유효하며 무인 허가에 쓸 수 없다. 판정 76.3에 따라 압축 파일은 거부한다. [손 대화록](../../fixtures/s5/control/pack-management.transcript) 뒤에 바뀜(꾸러미 PKX, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md)): `folder`가 `.zip` 파일이면 아카이브이고 `expected_digest`(그 바이트의 SHA-256)가 필수다. 검사와 설치만 받는다. 아래 「기대 다이제스트」.
 
 수동 결과의 멤버는 순서대로 `session, directory, number, outcome, detail?`이다. detail은 `kind, text?` 객체다. 가드 거부의 kind는 기록의 RefusalError 철자이고 교환 결과에는 받은 종류와 원문을 보존한다. 나머지 세부 근거는 directory와 사건 번호로 찾는다.
 모니터 배치는 `session, sequence, at_ns, clock, readings, device?, console, issues?, lost` 순서다. console은 device에서 받은 줄이다. issues의 각 행은 `kind, role?, reading?, stream?, sequence?, previous?, detail?` 순서다. 빈 읽기는 read_unavailable과 역할·읽기·결과를 보낸다. unknown_stream은 모르는 구독, stream_order는 앞선 순번과 같거나 작은 순번, raw_item은 해석되지 않은 구독 항목 원문이다. 관측되지 않은 필드와 시각을 만들지 않는다.
@@ -1530,8 +1530,9 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 | 객체 | 멤버 순서와 값 |
 |---|---|
-| pack.manage | operation, folder, project?, interpreter?, expected?, confirmation?, revoke?. operation은 inspect, install, enable, disable, develop 중 하나다. |
-| 검사 결과 | pin, folder, place, state, inspection?, grant?, conflict?. place는 input, product, user, project다. state는 product, product_unverified, enabled, not_enabled, changed, development, unavailable이다. conflict는 conflict 또는 ambiguous_pin이다. |
+| pack.manage | operation, folder, project?, interpreter?, expected?, confirmation?, revoke?, expected_digest?. operation은 inspect, install, enable, disable, develop 중 하나다. expected_digest는 꾸러미 PKX가 더했다 |
+| 검사 결과 | pin, folder, place, state, inspection?, grant?, conflict?, digest_match?. place는 input, product, user, project다. state는 product, product_unverified, enabled, not_enabled, changed, development, unavailable이다. conflict는 conflict 또는 ambiguous_pin이다. digest_match는 꾸러미 PKX가 더했다 |
+| digest_match | subject, digest. subject는 pack(폴더의 팩 다이제스트) 또는 archive(zip 파일의 SHA-256)다 |
 | pin | id, version, digest |
 | inspection | license, commands, transports, files, digest_exclusions, verification, sandbox, needs_interpreter |
 | commands 원소 | program?, args. 인터프리터를 고르지 않았으면 program을 생략하고 각 인자를 따로 보존한다. |
@@ -1542,6 +1543,13 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | grant와 revoke | pin, development, interpreter?. 해제할 때는 화면이 본 grant 전체를 revoke로 돌려보낸다. |
 
 팩 파일을 읽을 수 없는 경우 해당 폴더의 허용 기록이 있으면 state는 unavailable이고 inspection을 생략한다. 같은 폴더와 같은 허용인지 확인해 거둘 수 있다.
+
+#### 기대 다이제스트 (꾸러미 PKX, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
+
+- **요청의 `expected_digest`(선택, 글).** 사람이 적은 다이제스트이고 꼴은 `sha256:`와 소문자 16진 64자리 하나다. 다른 꼴은 읽기와 쓰기가 모두 거부한다(`WireError`). 폴더면 팩 다이제스트, zip이면 그 파일 바이트의 SHA-256이다. 없으면 바이트가 앞과 같다. Rust: `PackAction::expected_digest: Option<String>`.
+- **답의 `digest_match`(선택, 객체 `subject, digest`).** 요청이 기대 다이제스트를 실었고 엔진이 읽은 바이트가 그 값일 때만 있다. `subject`는 `pack` 또는 `archive`(모르는 철자는 값으로 남는다, `Known::Unrecognized`), `digest`는 그 값이다. 다르면 답이 아니라 거부다(호스트의 이유 `다이제스트 불일치: 기대 <값>, 실제 <값>`). Rust: `PackReport::digest_match: Option<DigestMatch>`, `DigestMatch { subject: Known<DigestSubject>, digest: String }`, `DigestSubject { Pack, Archive }`.
+- **zip의 답.** 검사의 `folder`는 zip의 경로, `place`는 `input`이다. 설치의 답은 설치한 폴더의 검사이고 `digest_match`는 zip의 것이다.
+- **손 기준.** [`fixtures/s10/control/pack-digest.transcript`](../../fixtures/s10/control/pack-digest.transcript): zip의 검사와 그 답(`archive`), 폴더의 설치와 그 답(`pack`). 다이제스트는 꼴만 맞춘 자리 표시 값이다. 시험: `tests/control`의 `a_stated_digest_and_its_match_cross_with_their_bytes`(줄마다 읽고 같은 바이트로 쓰기, 꼴이 아닌 값의 거부, 모르는 subject).
 
 ## 33. 5단계 끝에서 동결한 묶음 D와 제어 통로 추가분
 

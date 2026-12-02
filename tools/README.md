@@ -505,6 +505,19 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   message, or synthesises input (`SetForegroundWindow`, `ShowWindow`, `FindWindowW`, `PostMessageW`,
   `SendMessageW`, `SendInput`, `keybd_event`, ...). `Win32_UI_WindowsAndMessaging` is on for
   `hbs_cli` only for the power notifications; a message-only window for them stays possible.
+- **inflate-in-files** (every crate except `hbs_files`, tests included; ADR 0060, package PKX,
+  `docs\architecture\dependencies.md` 1): no path of `miniz_oxide`, the DEFLATE decoder of a pack
+  archive, nor of the other decompression crates of `Cargo.lock` (`flate2`, `zune_inflate`,
+  `fdeflate`, `zlib_rs`; F5 of the PKX security review). Each one-segment path matches every path
+  of its crate by prefix, as in `knowledge`. `hbs_files::executable_pack::archive` is the one
+  reader of a zip: it checks the stated SHA-256 first, reads the zip strictly and stages the pack
+  for the folder install's checks, so every other crate reaches decompression only through it.
+  Not seen here: a dependency renamed in a manifest (`x = { package = "flate2" }`) is named `x`
+  in code, and the scan knows no manifest names; nor a dependency declared and never named. The
+  gate has no other check of them (the `layers` stage reads the workspace dependencies of a
+  manifest, not its external ones). The manifests are protected paths, and `hbs_files`'s test
+  `no_other_manifest_declares_a_decompression_crate` reads every crate's `Cargo.toml` and the
+  workspace table for a decompression crate under any key.
 - **Clippy, spawn** (type-resolved, every crate except `@spawn`): the root `clippy.toml` has a
   `# BEGIN spawn-ban` ... `# END spawn-ban` block with `disallowed-methods`
   (`std::process::Command::{new, spawn, output, status}`) and `disallowed-types`

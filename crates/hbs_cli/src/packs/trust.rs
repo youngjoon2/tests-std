@@ -87,7 +87,77 @@ pub(crate) fn enable(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<PackEnableCode, CliError> {
-    let result = enable_inner(request, install, root, input, out, err);
+    let result = enable_inner(request, install, root, input, out, err, false);
+    if let Err(error) = &result {
+        report(error, err);
+    }
+    result
+}
+
+/// `hbs pack dev <folder>` (ADR 0060): what `enable` shows and asks, of a pack folder of a
+/// project only, and the record of that folder in development (the grant follows the folder's
+/// files as they change, holds in its project only, and an unattended permit cannot use it).
+pub(crate) fn develop(
+    request: &PackEnableRequest,
+    install: &Install,
+    root: &StoreRoot,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackEnableCode, CliError> {
+    let result = enable_inner(request, install, root, input, out, err, true);
+    if let Err(error) = &result {
+        report(error, err);
+    }
+    result
+}
+
+/// `hbs pack disable <id>` (ADR 0060): every permission of the pack on this PC, ordinary and in
+/// development, each named as it goes. None is `NothingRecorded` and writes nothing.
+pub(crate) fn disable(
+    request: &crate::PackDisableRequest,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<crate::PackDisableCode, CliError> {
+    let id = request.id.as_str();
+    let result = MachineStore::open_writer(root.clone())
+        .and_then(|store| store.disable_pack_everywhere(&request.id))
+        .map_err(machine)
+        .and_then(|removed| {
+            if removed.is_empty() {
+                crate::text::say(
+                    err,
+                    &crate::console_format!(
+                        "hbs: Pack {id}: no permission recorded on this PC",
+                        "hbs: 팩 {id}: 이 PC에 허용 기록 없음"
+                    ),
+                );
+                return Ok(crate::PackDisableCode::NothingRecorded);
+            }
+            for entry in &removed {
+                let v = version(entry.version);
+                line(
+                    out,
+                    match &entry.development_folder {
+                        Some(folder) => crate::console_format!(
+                            "Permission revoked: {id} {v} · {} · {}",
+                            "허용 해제: {id} {v} · {} · {}",
+                            hbs_schema::language::StatusWord::InDevelopment
+                                .text(crate::presentation::language()),
+                            folder.display()
+                        ),
+                        None => crate::console_format!(
+                            "Permission revoked: {} {id} {v} {}",
+                            "허용 해제: {} {id} {v} {}",
+                            entry.place.as_str(),
+                            entry.digest.as_str()
+                        ),
+                    },
+                )?;
+            }
+            Ok(crate::PackDisableCode::Disabled)
+        });
     if let Err(error) = &result {
         report(error, err);
     }
@@ -134,9 +204,19 @@ fn enable_inner(
     input: &mut dyn BufRead,
     out: &mut dyn Write,
     err: &mut dyn Write,
+    development: bool,
 ) -> Result<PackEnableCode, CliError> {
     let pack = read(&request.folder)?;
     let place = place(&pack, install)?;
+    if development && place != PackPlace::Project {
+        return Err(bad(
+            &request.folder,
+            hbs_schema::human_text!(
+                "marking a pack in development needs a pack folder of a project",
+                "개발 중 지정에는 프로젝트의 팩 폴더 필요"
+            ),
+        ));
+    }
     let runs = pack
         .manifest
         .drivers
@@ -230,6 +310,18 @@ fn enable_inner(
             "해시 범위 밖: 외부 코드, 인터프리터, 실제 장비. 샌드박스 없음",
         ),
     )?;
+    if development {
+        line(
+            out,
+            crate::console_format!(
+                "{}: {} · the permission follows this folder's files as they change; it holds in this project only, and an unattended permit cannot use it",
+                "{}: {} · 이 폴더의 파일이 바뀌어도 허용이 이어진다. 이 프로젝트 안에서만 유효하고 무인 허가에는 쓸 수 없다",
+                hbs_schema::language::StatusWord::InDevelopment
+                    .text(crate::presentation::language()),
+                pack.found.folder.display()
+            ),
+        )?;
+    }
     line(
         out,
         crate::console_format!(
@@ -285,17 +377,25 @@ fn enable_inner(
             version: pack.manifest.version,
             place,
             digest: pack.digest.clone(),
-            development_folder: None,
+            development_folder: development.then(|| pack.found.folder.clone()),
             interpreter: request.interpreter.clone(),
         })
         .map_err(machine)?;
     line(
         out,
-        crate::console_format!(
-            "Permission recorded: {}",
-            "허용 기록: {}",
-            pack.digest.as_str()
-        ),
+        if development {
+            crate::console_format!(
+                "In development recorded: {}",
+                "개발 중 기록: {}",
+                pack.found.folder.display()
+            )
+        } else {
+            crate::console_format!(
+                "Permission recorded: {}",
+                "허용 기록: {}",
+                pack.digest.as_str()
+            )
+        },
     )?;
     Ok(PackEnableCode::Enabled)
 }

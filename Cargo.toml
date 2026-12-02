@@ -116,6 +116,9 @@ futures = { version = "=0.3.34", default-features = false, features = ["std", "a
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 sha2 = "=0.10.9"
 toml_edit = { version = "=0.22.27", default-features = false, features = ["parse"] }
+# The raw DEFLATE decoder of a pack archive (ADR 0060, dependencies.md 1): no default features, so
+# its `deflate` (compression) module and the allocating helpers stay out of what hbs_files asks for.
+miniz_oxide = { version = "=0.9.1", default-features = false }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

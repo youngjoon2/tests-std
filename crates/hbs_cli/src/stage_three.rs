@@ -63,6 +63,25 @@ pub struct PackListRequest {
     pub project: Option<PathBuf>,
 }
 
+/// `hbs pack digest <folder | file.zip>` (ADR 0060): the digest the receiver states.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackDigestRequest {
+    pub source: PathBuf,
+}
+
+/// `hbs pack install <folder | file.zip> --expect <digest>` (ADR 0060).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackInstallRequest {
+    pub source: PathBuf,
+    pub expected: Digest,
+}
+
+/// `hbs pack disable <id>` (ADR 0060): every permission of the pack on this PC.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackDisableRequest {
+    pub id: hbs_schema::TypeName,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProbeRequest {
     pub bench: PathBuf,
@@ -105,6 +124,31 @@ pub enum PackEnableCode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackListCode {
     Listed = 0,
+    Errored = 2,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackDigestCode {
+    Printed = 0,
+    Errored = 2,
+}
+
+/// `DigestMismatch` wrote nothing: the bytes are not the bytes of the stated digest.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackInstallCode {
+    Installed = 0,
+    DigestMismatch = 1,
+    Errored = 2,
+}
+
+/// `NothingRecorded` wrote nothing: this PC holds no permission of the pack.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackDisableCode {
+    Disabled = 0,
+    NothingRecorded = 1,
     Errored = 2,
 }
 
@@ -269,6 +313,46 @@ pub fn pack_list(
     err: &mut dyn Write,
 ) -> Result<PackListCode, CliError> {
     crate::packs::list(request, install, root, out, err)
+}
+
+/// `hbs pack dev <project pack folder>`: `pack enable` of a pack folder of a project, recorded
+/// as in development of that folder (ADR 0060). The same confirmation; another place is refused.
+pub fn pack_develop(
+    request: &PackEnableRequest,
+    install: &Install,
+    root: &StoreRoot,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackEnableCode, CliError> {
+    crate::packs::develop(request, install, root, input, out, err)
+}
+
+pub fn pack_digest(
+    request: &PackDigestRequest,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackDigestCode, CliError> {
+    crate::packs::digest(request, out, err)
+}
+
+pub fn pack_install(
+    request: &PackInstallRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackInstallCode, CliError> {
+    crate::packs::install(request, install, root, out, err)
+}
+
+pub fn pack_disable(
+    request: &PackDisableRequest,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackDisableCode, CliError> {
+    crate::packs::disable(request, root, out, err)
 }
 
 pub fn probe(

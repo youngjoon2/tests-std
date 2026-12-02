@@ -5,10 +5,22 @@ pub(super) struct Controls {
     pub(super) folder: Entity<TextInput>,
     pub(super) interpreter: Entity<TextInput>,
     pub(super) id: Entity<TextInput>,
+    /// The digest the person states (ADR 0060): of a folder, optional; of a zip, required.
+    pub(super) expected: Entity<TextInput>,
     focus: [FocusHandle; 6],
+    /// [Browse…] for the folder, [Browse zip…] and [Browse…] for the interpreter: each in the
+    /// tab order right after its field (a tab index tie goes by paint order).
+    browse: [FocusHandle; 3],
     more: Entity<hbs_ui::menu::Menu>,
     region: hbs_ui::FocusRegion,
     _subscriptions: Vec<Subscription>,
+}
+/// What a [Browse…] button chooses in the system path window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Browse {
+    Folder,
+    Archive,
+    Interpreter,
 }
 impl Controls {
     pub fn new(
@@ -22,8 +34,10 @@ impl Controls {
         let folder = input(0);
         let interpreter = input(1);
         let id = input(2);
+        // The id field is not in the install dialog, the digest field is: they share an index.
+        let expected = input(2);
         let mut subs = Vec::new();
-        for edit in [&folder, &interpreter] {
+        for edit in [&folder, &interpreter, &expected] {
             subs.push(cx.subscribe_in(edit, w, |p, _, e: &TextInputEvent, w, cx| {
                 if matches!(e, TextInputEvent::Changed(_)) {
                     p.after_reload = None;
@@ -82,12 +96,17 @@ impl Controls {
             folder,
             interpreter,
             id,
+            expected,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab + 3 + i as isize, cx)),
+            browse: [0, 0, 1].map(|i| hbs_ui::focus_handle(tab + i, cx)),
             _subscriptions: subs,
         }
     }
 }
-use hbs_station::{DigestExclusion, PackConflict, ReportPlace, ReportState, VerificationLevel};
+use hbs_station::{
+    DigestExclusion, DigestMatch, DigestSubject, PackConflict, ReportPlace, ReportState,
+    VerificationLevel,
+};
 use hbs_ui::icons::Icon;
 
 fn word<T>(
@@ -122,6 +141,48 @@ fn conflict(lang: hbs_ui::UiLanguage, value: &Known<PackConflict>) -> String {
         }
     })
 }
+/// What a matched digest means and does not (`ux.md` 3): the line under it wherever it is shown.
+pub(super) fn digest_meaning(lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label(
+        "The bytes received are the bytes of this value. It does not say who made them. It is not a signature.",
+        "받은 바이트가 이 값의 바이트라는 뜻이다. 누가 만들었는지는 말하지 않는다. 서명이 아니다.",
+    )
+}
+/// `다이제스트 일치 · <what was hashed> · <digest>`.
+fn digest_match_line(lang: hbs_ui::UiLanguage, m: &DigestMatch) -> String {
+    let subject = word(lang, &m.subject, |s| match s {
+        DigestSubject::Pack => lang.label("Pack digest", "팩 다이제스트"),
+        DigestSubject::Archive => lang.label("Archive SHA-256", "아카이브 SHA-256"),
+    });
+    format!(
+        "{} · {subject} · {}",
+        hbs_schema::language::StatusWord::DigestMatches.label_with(lang.labels()),
+        m.digest
+    )
+}
+/// Why a stated digest is not taken as it is typed, or `None`: empty is no digest; anything else
+/// is the one text form `sha256:` and 64 lowercase hexadecimal digits.
+fn stated_digest(lang: hbs_ui::UiLanguage, text: &str) -> Result<Option<String>, String> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    hbs_schema::Digest::new(text)
+        .map(|d| Some(d.as_str().to_owned()))
+        .ok_or_else(|| {
+            lang.label(
+                "expected digest is not sha256: and 64 lowercase hexadecimal digits",
+                "기대 다이제스트가 sha256:와 소문자 16진 64자리가 아님",
+            )
+            .into()
+        })
+}
+/// A path the engine reads as an archive: a `.zip` name (the engine also checks that it is no
+/// folder; the panel does no file system work while it answers a keystroke).
+fn zip_path(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+}
 /// The icon of a reported pack state: permitted is information, every other is a warning.
 fn reported_icon(value: &Known<ReportState>) -> Icon {
     match value {
@@ -151,6 +212,11 @@ fn report_rows(
     if let Some(h) = headings.as_deref_mut() {
         h.push(0);
         lines.insert(0, (lang.label("Pack", "팩").into(), None));
+    }
+    // The stated digest the engine found equal (ADR 0060), and what that does not mean.
+    if let Some(m) = &r.digest_match {
+        lines.push((digest_match_line(lang, m), Some(Icon::Info)));
+        lines.push((digest_meaning(lang).into(), None));
     }
     if let Some(g) = &r.grant {
         lines.push((
@@ -440,6 +506,13 @@ impl PacksPanel {
         }
         let interp = c.interpreter.read(cx).value();
         let id = c.id.read(cx).value();
+        let expected_digest = stated_digest(lang, c.expected.read(cx).value())?;
+        // A zip installs only with the SHA-256 the person states (ADR 0060).
+        if zip_path(path) && expected_digest.is_none() && matches!(op, Op::Inspect | Op::Install) {
+            return Err(lang
+                .label("no expected digest", "기대 다이제스트 없음")
+                .into());
+        }
         let mut a = PackAction {
             operation: Known::Known(op),
             folder: path.into(),
@@ -452,6 +525,7 @@ impl PacksPanel {
             expected: None,
             confirmation: None,
             revoke: None,
+            expected_digest,
         };
         if op != Op::Inspect {
             let r = self
@@ -804,7 +878,7 @@ impl PacksPanel {
                         .child(
                             Button::new(
                                 "pack-folder-dialog",
-                                lang.label("Install from folder…", "폴더에서 설치…"),
+                                lang.label("Install pack…", "팩 설치…"),
                                 &c.focus[5],
                                 self.look.clone(),
                             )
@@ -897,6 +971,107 @@ impl PacksPanel {
                 .into_any_element(),
         )
     }
+    /// [Browse…]: the system path window the folder opening uses (`prompt_for_paths`), a folder
+    /// for the pack, a file for a zip or the interpreter. The choice goes into its field as if
+    /// typed; a closed window changes nothing.
+    pub(super) fn browse(&mut self, what: Browse, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: what != Browse::Folder,
+            directories: what == Browse::Folder,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |panel, cx| {
+            let chosen = match answer.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next().map(Ok),
+                Ok(Ok(None)) => None,
+                Ok(Err(error)) => Some(Err(error.to_string())),
+                Err(canceled) => Some(Err(canceled.to_string())),
+            };
+            // `Err` only when the panel is gone: nothing is left to fill.
+            let _ = panel.update_in(cx, |p, w, cx| p.chosen(what, chosen, w, cx));
+        })
+        .detach();
+    }
+    fn chosen(
+        &mut self,
+        what: Browse,
+        chosen: Option<Result<PathBuf, String>>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lang = self.look.read(cx).snapshot().language;
+        let Some(c) = &self.controls else {
+            return;
+        };
+        let path = match chosen {
+            None => return,
+            Some(Err(error)) => {
+                self.message = Some(
+                    hbs_ui::ui_format!(
+                        lang,
+                        "System path dialog · {error}",
+                        "시스템 경로 창 · {error}"
+                    )
+                    .into(),
+                );
+                cx.notify();
+                return;
+            }
+            Some(Ok(path)) => path,
+        };
+        let Some(text) = path.to_str() else {
+            self.message = Some(lang.label("UTF-8 path required", "UTF-8 경로 필요").into());
+            cx.notify();
+            return;
+        };
+        if what == Browse::Archive && !zip_path(text) {
+            self.message = Some(
+                hbs_ui::ui_format!(
+                    lang,
+                    "Not a .zip file · {text}",
+                    ".zip 파일이 아님 · {text}"
+                )
+                .into(),
+            );
+            cx.notify();
+            return;
+        }
+        let field = match what {
+            Browse::Folder | Browse::Archive => c.folder.clone(),
+            Browse::Interpreter => c.interpreter.clone(),
+        };
+        if let Err(e) = field.update(cx, |f, cx| f.set_value(text, w, cx)) {
+            self.message = Some(e.message_in(lang).into());
+        }
+        cx.notify();
+    }
+    /// A field and its [Browse…] buttons on one line.
+    fn browsed(
+        &self,
+        field: &Entity<TextInput>,
+        buttons: &[(Browse, usize, &'static str, &'static str)],
+        c: &Controls,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let style = self.look.read(cx).snapshot();
+        let view = cx.weak_entity();
+        div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .gap(style.metrics.scaled_px(4.))
+            .child(div().flex_1().min_w_0().child(field.clone()))
+            .children(buttons.iter().map(|(what, i, key, title)| {
+                let (what, view) = (*what, view.clone());
+                Button::new(*key, *title, &c.browse[*i], self.look.clone())
+                    .on_activate(move |window, cx| {
+                        let _ = view.update(cx, |p, cx| p.browse(what, window, cx));
+                    })
+                    .into_any_element()
+            }))
+            .into_any_element()
+    }
     pub(super) fn install_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let c = self.controls.as_ref().filter(|_| self.install_open)?;
         let style = self.look.read(cx).snapshot();
@@ -906,13 +1081,61 @@ impl PacksPanel {
             .flex_col()
             .gap(gpui::px(style.metrics.padding()))
             .child(style.section_row(
-                lang.label("Absolute pack folder path", "팩 폴더 절대 경로"),
-                c.folder.clone(),
+                lang.label(
+                    "Absolute path of a pack folder or zip",
+                    "팩 폴더 또는 zip의 절대 경로",
+                ),
+                self.browsed(
+                    &c.folder,
+                    &[
+                        (
+                            Browse::Folder,
+                            0,
+                            "pack-browse-folder",
+                            lang.label("Browse…", "찾아보기…"),
+                        ),
+                        (
+                            Browse::Archive,
+                            1,
+                            "pack-browse-zip",
+                            lang.label("Browse zip…", "zip 찾아보기…"),
+                        ),
+                    ],
+                    c,
+                    cx,
+                ),
             ))
             .child(style.section_row(
                 lang.label("Absolute interpreter path", "인터프리터 절대 경로"),
-                c.interpreter.clone(),
+                self.browsed(
+                    &c.interpreter,
+                    &[(
+                        Browse::Interpreter,
+                        2,
+                        "pack-browse-interpreter",
+                        lang.label("Browse…", "찾아보기…"),
+                    )],
+                    c,
+                    cx,
+                ),
             ))
+            .child(style.section_row(
+                lang.label(
+                    "Expected digest (a zip needs it)",
+                    "기대 다이제스트(zip은 필수)",
+                ),
+                c.expected.clone(),
+            ))
+            .child(
+                div()
+                    .debug_selector(|| "pack-digest-note".into())
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(hbs_ui::painted_text(lang.label(
+                        "The sender gives it with hbs pack digest. A match means the bytes are the bytes of that value; it is not a signature",
+                        "보내는 쪽이 hbs pack digest로 준다. 일치는 바이트가 그 값의 바이트라는 뜻이고 서명이 아니다",
+                    ))),
+            )
             .children(self.message.clone())
             .when(self.report.is_some(), |d| {
                 d.child(
@@ -924,7 +1147,7 @@ impl PacksPanel {
         let view = cx.weak_entity();
         let dialog = hbs_ui::modal::DialogFrame::new(
             style,
-            lang.label("Install from folder…", "폴더에서 설치…"),
+            lang.label("Install pack…", "팩 설치…"),
             body,
             move |window, cx| {
                 let _ = view.update(cx, |p, cx| p.close_install(window, cx));
