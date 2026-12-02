@@ -24,6 +24,8 @@
 
 `tests/support`는 N 소유의 악수·시작·정지·거절 대화록, 시작 결과 불명·진행 뒤 제어 잃음·심장박동 대본을 읽는다. V-1은 한도 있는 감독기 안에서 재생 상대의 실제 악수·끝내기·프로세스 종료를 gpui 시험 실행기에서 기다린다. 시험 실행기의 now는 시간을 따로 전진시키지 않아도 실제 프로세스 응답을 기다리는 동안 나아갔다. 프로토콜 재생은 경과 시간으로 도착 순서를 정하지 않고 사건과 수신 일지로 확인한다. V-2는 시험 실행 파일의 부모인 빌드 폴더에서 세 실행 파일을 찾고 팩을 포함한 스크래치 설치 배치를 확인한다. 시험은 윈도우를 띄우거나 실제 장비를 열지 않는다.
 
+뒤에 바뀜(꾸러미 LOAD-3): 심장박동 작업의 간격을 주입할 수 있다. 작업은 하나다(`heartbeat_every`): 간격이 끝날 때마다 그 세대가 `Ready`이면 전경에서 한 번 보내고, 첫 실패에서 멈춘다. 제품의 간격은 전경 실행기의 타이머(`HEARTBEAT_INTERVAL_MS`)다. fixtures의 `time_heartbeat(station, interval, cx) -> bool`은 지금 `Ready`인 세대의 심장박동 작업을 `interval`로 재는 같은 작업으로 바꾼다. 보내는 길(전경, `EngineControl::heartbeat`)은 그대로다. `Ready`인 세션이 없으면 아무것도 바꾸지 않고 `false`다. 까닭: gpui 시험 실행기의 시계는 시험 스레드가 park한 동안과 `advance_clock`으로만 나아가고, 배경 작업도 그 스레드에서 돈다. 시험 스레드가 일하는 동안 시계가 멈춰 심장박동이 가지 않았고, 실제 엔진의 3 s 임대(실시간)가 부하에서 끝났다(`heartbeat_expired`). 실제 엔진을 쓰는 `hbstudio`의 창 없는 시험이 실시간 간격을 준다(`hbstudio.md`의 「꾸러미 LOAD-3」). 시험: `src/session.rs`의 `virtual_intervals_send_once_only_while_ready`(제품의 간격, 앞과 같음)와 `tests/session`의 `a_given_interval_times_the_ready_sessions_heartbeat`.
+
 설계 7장·11장, 16장 UC-3.1과 UC-3.2, G 계획 4.6의 1·2·6, 33d, EXE-8·EXE-9·SIM-6에 따른다.
 
 수신 통로의 EOF만 먼저 도착한 경우와 수치 종료가 먼저 도착한 경우를 각각 창 없는 모델 시험에서 관찰한다. 33d의 실제 파이프·프로세스 시험과 함께, EOF만 도착한 동안 종료 미확인이 유지되고 뒤늦은 통로 사건이 확인한 종료 코드를 고치지 않음을 확인한다.

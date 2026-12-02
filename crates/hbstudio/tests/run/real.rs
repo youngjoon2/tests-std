@@ -21,6 +21,10 @@ pub(super) fn launch(
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs)
         .unwrap_or_else(|error| panic!("starting assembly: {error:?}"));
+    // A real engine holds its runs on a real-time lease, and a child that starts or ends late
+    // keeps the test executor waiting without a deadlock (LOAD-3).
+    h.keep_lease();
+    h.pulse();
     h.settle();
     h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
         .unwrap_or_else(|error| panic!("opening scratch project: {error:?}"));

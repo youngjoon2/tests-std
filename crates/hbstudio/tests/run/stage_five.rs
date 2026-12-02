@@ -10,18 +10,9 @@ use hbs_runs::{
 use hbstudio::fixtures::part4;
 use std::sync::Arc;
 async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Arc<DebugChanged> {
-    paused_on(events, state, after, || {}).await
-}
-async fn paused_on(
-    events: &Events<RunsEvent>,
-    state: DebugState,
-    after: u64,
-    mut pulse: impl FnMut(),
-) -> Arc<DebugChanged> {
     loop {
         match events.next().await {
             RunsEvent::Changed(s) => {
-                pulse();
                 if let Some(run) = &s.current {
                     assert_ne!(
                         run.phase,
@@ -41,23 +32,6 @@ async fn paused_on(
             _ => {}
         }
     }
-}
-// GPUI advances virtual timers while parked. Run updates also drive the
-// real child's heartbeat before the test performs further foreground work.
-fn heartbeat(h: &mut crate::support::AppHarness) {
-    h.cx.executor()
-        .advance_clock(std::time::Duration::from_millis(
-            hbs_station::HEARTBEAT_INTERVAL_MS,
-        ));
-    h.settle();
-}
-async fn paused_real(
-    h: &mut crate::support::AppHarness,
-    events: &Events<RunsEvent>,
-    state: DebugState,
-    after: u64,
-) -> Arc<DebugChanged> {
-    paused_on(events, state, after, || heartbeat(h)).await
 }
 
 #[gpui::test]
@@ -113,7 +87,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     );
     let (run, session) = events(&mut h);
     crate::run::choices::start_debug(&mut h, false);
-    let at = paused_real(&mut h, &run, DebugState::AtBreakpoint, 0).await;
+    let at = paused(&run, DebugState::AtBreakpoint, 0).await;
     let runs_model = h.read(|a, _| a.models().runs().unwrap().clone());
     let refused = h.cx.update(|cx| {
         runs_model.update(cx, |runs, cx| {
@@ -161,7 +135,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
         ]
     );
     editor::press(&mut h, "f11");
-    let inside = paused_real(&mut h, &run, DebugState::Paused, at.token).await;
+    let inside = paused(&run, DebugState::Paused, at.token).await;
     assert_ne!(inside.step, at.step);
     assert!(
         inside
@@ -214,7 +188,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
         Some(hbs_ui::debug_display::GutterMark::Position)
     );
     editor::press(&mut h, "f5");
-    let imported = paused_real(&mut h, &run, DebugState::AtBreakpoint, inside.token).await;
+    let imported = paused(&run, DebugState::AtBreakpoint, inside.token).await;
     assert_eq!(imported.step.as_ref().unwrap().line, 7);
     assert_eq!(
         imported.step.as_ref().unwrap().input,
@@ -241,17 +215,17 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     }
     h.settle();
     // Replacing the set publishes the same paused position at a new token.
-    let accepted = paused_real(&mut h, &run, DebugState::AtBreakpoint, imported.token).await;
+    let accepted = paused(&run, DebugState::AtBreakpoint, imported.token).await;
     assert_eq!(accepted.step, imported.step);
     editor::press(&mut h, "f5");
-    let changed = paused_real(&mut h, &run, DebugState::AtBreakpoint, accepted.token).await;
+    let changed = paused(&run, DebugState::AtBreakpoint, accepted.token).await;
     assert_eq!(changed.step.as_ref().unwrap().line, 8);
     assert_eq!(
         changed.step.as_ref().unwrap().input,
         imported.step.as_ref().unwrap().input
     );
     editor::press(&mut h, "shift-f11");
-    let outside = paused_real(&mut h, &run, DebugState::Paused, changed.token).await;
+    let outside = paused(&run, DebugState::Paused, changed.token).await;
     assert_eq!(outside.step.as_ref().unwrap().line, 7);
     assert_eq!(
         outside.step.as_ref().unwrap().input,
@@ -265,7 +239,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     );
     h.settle();
     editor::press(&mut h, "f10");
-    let over = paused_real(&mut h, &run, DebugState::Paused, outside.token).await;
+    let over = paused(&run, DebugState::Paused, outside.token).await;
     assert_eq!(over.step.as_ref().unwrap().line, 8);
     assert_eq!(
         over.step.as_ref().unwrap().input,
@@ -281,7 +255,6 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
                 {
                     break current.clone();
                 }
-                heartbeat(&mut h);
             }
             RunsEvent::ControlError { detail, .. } => panic!("stop failed: {detail:?}"),
             _ => {}
@@ -644,11 +617,10 @@ async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut Te
     h.settle();
     let (run, session) = events(&mut h);
     crate::run::choices::start_debug(&mut h, false);
-    // FX-START: the foreground's heartbeats are pulsed on every run update until the
-    // breakpoint (as `paused_real` does for the other real-engine debug runs here), so the
-    // engine's own heartbeat limit cannot run out before the test withholds them, however busy
-    // the PC is; only the withholding below ends the control.
-    let first = paused_real(&mut h, &run, DebugState::AtBreakpoint, 0).await;
+    // Until the breakpoint the foreground's heartbeats go on real time (the harness's lease,
+    // LOAD-3), also while the test thread works, so the engine's own heartbeat limit does not run
+    // out before the test withholds them; only the withholding below ends the control.
+    let first = paused(&run, DebugState::AtBreakpoint, 0).await;
     assert_eq!(first.step.as_ref().unwrap().line, 3);
     let station = h.read(|a, _| a.models().station().unwrap().clone());
     station.update(&mut h.cx, |s, _| {
