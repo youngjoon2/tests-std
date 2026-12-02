@@ -15,8 +15,17 @@
 //!    The decoder writes into a buffer of the declared size, so a stream that would give more
 //!    stops there and is refused.
 //! 5. The files are written into a new staging folder ([`Staged`]); the caller checks it as a
-//!    folder install (`Files::for_install`), publishes from it, and discards it. A failed write
-//!    removes what it made before it answers.
+//!    folder install (`Files::for_install`), publishes from it, and discards it. Each folder and
+//!    file is held from the moment it is made until the discard (no other process may write,
+//!    rename or delete it), each file is read back through its held handle and must have the
+//!    checked bytes, and a held folder that became a link fails the stage. A failed write removes
+//!    what it made before it answers. Removing goes by each made thing's identity, through a
+//!    handle that does not follow a link, so nothing that is not the staging's own is removed.
+//!    Staging folders that ended processes left behind are removed first ([`sweep`]); one that is
+//!    held (in use) or cannot be removed stays and does not take the new folder's name.
+//!
+//! The words of a refusal name an entry with [`shown_name`]: control and invisible format
+//! characters escaped, at most [`NAME_SHOWN_MAX`] bytes, with the name's length when cut.
 //!
 //! The DEFLATE decoder is `miniz_oxide`'s `inflate::core`, without that crate's default
 //! features: neither its compressor nor its allocating helpers are asked for. This module is the
@@ -30,10 +39,17 @@ use hbs_schema::{
 use std::{
     collections::BTreeSet,
     fs,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Component, Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
+
+#[cfg(windows)]
+mod held;
+#[cfg(windows)]
+use super::install::windows::Identity;
+#[cfg(not(windows))]
+type Identity = ();
 
 /// The largest archive read: the largest install and room for the records around it.
 pub const ARCHIVE_BYTES_MAX: u64 = INSTALL_BYTES_MAX + 16 * 1024 * 1024;
@@ -57,7 +73,13 @@ const ALLOWED_FLAGS: u16 = 0x0002 | 0x0004 | 0x0008 | 0x0800;
 const STORED: u16 = 0;
 const DEFLATE: u16 = 8;
 const MANIFEST: &str = "pack.toml";
+/// The name of a staging folder before `<process>-<n>`.
+const STAGING_PREFIX: &str = ".hbs-archive-";
+/// How many names a new staging folder tries past leftovers that could not be removed.
+const STAGING_NAMES: usize = 64;
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// The most bytes of a name the words of a refusal show ([`shown_name`]).
+pub const NAME_SHOWN_MAX: usize = 1024;
 
 /// Whether `path` names an archive: a `.zip` (any letter case) that is not a folder.
 pub fn is_archive(path: &Path) -> bool {
@@ -99,9 +121,9 @@ pub enum Refusal {
         name: String,
         flags: u16,
     },
-    /// A name that is neither ASCII nor marked as UTF-8, or marked and not UTF-8.
+    /// A name that is neither ASCII nor marked as UTF-8, or marked and not UTF-8: its bytes.
     NameEncoding {
-        name: String,
+        raw: Vec<u8>,
     },
     /// Absolute, a drive, `..`, `.`, a backslash, an empty name or one Windows refuses.
     Path {
@@ -181,11 +203,12 @@ pub enum ArchiveError {
         actual: Digest,
     },
     Refused(Refusal),
-    /// Writing the staging folder failed; `cleanup` is why what it made could not all be removed.
+    /// Writing the staging folder failed; `cleanup` is the first thing it made that could not be
+    /// removed, and why.
     Staging {
         path: PathBuf,
         detail: String,
-        cleanup: Option<String>,
+        cleanup: Option<(PathBuf, String)>,
     },
     /// The staging folder could not all be removed.
     Cleanup {
@@ -197,6 +220,7 @@ pub enum ArchiveError {
 impl Refusal {
     pub fn message_in(&self, lang: Language) -> String {
         use hbs_schema::human_format as f;
+        let shown = |name: &str| shown_name(name.as_bytes(), lang);
         match self {
             Self::NotZip => f!(
                 lang,
@@ -229,59 +253,72 @@ impl Refusal {
                 "{count} entries, limit {limit}",
                 "항목 {count}개, 한도 {limit}개"
             ),
-            Self::Encrypted { name } => {
-                f!(lang, "encrypted entry: {name}", "암호 걸린 항목: {name}")
-            }
+            Self::Encrypted { name } => f!(
+                lang,
+                "encrypted entry: {}",
+                "암호 걸린 항목: {}",
+                shown(name)
+            ),
             Self::Method { name, method } => f!(
                 lang,
-                "compression method {method} (only stored and deflate): {name}",
-                "압축 방식 {method}(stored와 deflate만): {name}"
+                "compression method {method} (only stored and deflate): {}",
+                "압축 방식 {method}(stored와 deflate만): {}",
+                shown(name)
             ),
             Self::Flags { name, flags } => f!(
                 lang,
-                "entry flags {flags:#06x}: {name}",
-                "항목 플래그 {flags:#06x}: {name}"
+                "entry flags {flags:#06x}: {}",
+                "항목 플래그 {flags:#06x}: {}",
+                shown(name)
             ),
-            Self::NameEncoding { name } => f!(
+            Self::NameEncoding { raw } => f!(
                 lang,
-                "a name neither ASCII nor UTF-8 as marked: {name}",
-                "ASCII도 표시한 UTF-8도 아닌 이름: {name}"
+                "a name neither ASCII nor UTF-8 as marked: {}",
+                "ASCII도 표시한 UTF-8도 아닌 이름: {}",
+                shown_name(raw, lang)
             ),
             Self::Path { name } => f!(
                 lang,
-                "a path that cannot be installed (absolute, a drive, `..`, `.` or a name Windows refuses): {name}",
-                "설치할 수 없는 경로(절대 경로, 드라이브, `..`, `.`나 Windows가 거부하는 이름): {name}"
+                "a path that cannot be installed (absolute, a drive, `..`, `.` or a name Windows refuses): {}",
+                "설치할 수 없는 경로(절대 경로, 드라이브, `..`, `.`나 Windows가 거부하는 이름): {}",
+                shown(name)
             ),
             Self::Duplicate { name } => f!(
                 lang,
-                "two entries of one name (letter case aside): {name}",
-                "이름이 같은 항목 둘(대소문자 무시): {name}"
+                "two entries of one name (letter case aside): {}",
+                "이름이 같은 항목 둘(대소문자 무시): {}",
+                shown(name)
             ),
             Self::FileFolder { name } => f!(
                 lang,
-                "a path that is a file and a folder: {name}",
-                "파일이면서 폴더인 경로: {name}"
+                "a path that is a file and a folder: {}",
+                "파일이면서 폴더인 경로: {}",
+                shown(name)
             ),
-            Self::Link { name } => f!(lang, "a link entry: {name}", "링크 항목: {name}"),
+            Self::Link { name } => f!(lang, "a link entry: {}", "링크 항목: {}", shown(name)),
             Self::Special { name } => f!(
                 lang,
-                "neither a file nor a folder: {name}",
-                "파일도 폴더도 아님: {name}"
+                "neither a file nor a folder: {}",
+                "파일도 폴더도 아님: {}",
+                shown(name)
             ),
             Self::Folder { name } => f!(
                 lang,
-                "a folder entry with data: {name}",
-                "데이터가 있는 폴더 항목: {name}"
+                "a folder entry with data: {}",
+                "데이터가 있는 폴더 항목: {}",
+                shown(name)
             ),
             Self::HeaderMismatch { name } => f!(
                 lang,
-                "the local and the central record differ: {name}",
-                "로컬 레코드와 중앙 레코드가 다름: {name}"
+                "the local and the central record differ: {}",
+                "로컬 레코드와 중앙 레코드가 다름: {}",
+                shown(name)
             ),
             Self::EntryTooLarge { name, size, limit } => f!(
                 lang,
-                "declared size {size} bytes, limit {limit} bytes: {name}",
-                "선언 크기 {size}바이트, 한도 {limit}바이트: {name}"
+                "declared size {size} bytes, limit {limit} bytes: {}",
+                "선언 크기 {size}바이트, 한도 {limit}바이트: {}",
+                shown(name)
             ),
             Self::TotalTooLarge { size, limit } => f!(
                 lang,
@@ -290,8 +327,9 @@ impl Refusal {
             ),
             Self::Larger { name, declared } => f!(
                 lang,
-                "the data gives more than the declared size {declared} bytes: {name}",
-                "데이터가 선언 크기 {declared}바이트보다 많음: {name}"
+                "the data gives more than the declared size {declared} bytes: {}",
+                "데이터가 선언 크기 {declared}바이트보다 많음: {}",
+                shown(name)
             ),
             Self::Smaller {
                 name,
@@ -299,15 +337,17 @@ impl Refusal {
                 actual,
             } => f!(
                 lang,
-                "declared size {declared} bytes, actual {actual} bytes: {name}",
-                "선언 크기 {declared}바이트, 실제 {actual}바이트: {name}"
+                "declared size {declared} bytes, actual {actual} bytes: {}",
+                "선언 크기 {declared}바이트, 실제 {actual}바이트: {}",
+                shown(name)
             ),
             Self::Corrupt { name } => f!(
                 lang,
-                "the compressed data cannot be read: {name}",
-                "압축 데이터를 읽을 수 없음: {name}"
+                "the compressed data cannot be read: {}",
+                "압축 데이터를 읽을 수 없음: {}",
+                shown(name)
             ),
-            Self::Crc { name } => f!(lang, "CRC-32 differs: {name}", "CRC-32가 다름: {name}"),
+            Self::Crc { name } => f!(lang, "CRC-32 differs: {}", "CRC-32가 다름: {}", shown(name)),
             Self::NoManifest => f!(
                 lang,
                 "no pack.toml at the archive's root or in its one top folder",
@@ -318,18 +358,82 @@ impl Refusal {
             }
             Self::Unlisted { name } => f!(
                 lang,
-                "not listed by the manifest: {name}",
-                "매니페스트가 나열하지 않음: {name}"
+                "not listed by the manifest: {}",
+                "매니페스트가 나열하지 않음: {}",
+                shown(name)
             ),
             Self::Missing { name } => f!(
                 lang,
-                "a listed file the archive does not hold: {name}",
-                "아카이브에 없는 나열 파일: {name}"
+                "a listed file the archive does not hold: {}",
+                "아카이브에 없는 나열 파일: {}",
+                shown(name)
             ),
         }
     }
 }
 
+/// How a name of the archive (or a path of the staging) is said in the words of a refusal (F2 of
+/// the PKX review, ADR 0060): a control character (Unicode Cc) or an invisible format character
+/// (the direction marks, embeddings, overrides and isolates, the zero-width characters, the line
+/// and paragraph separators, the byte order mark) as `⟨U+001B⟩` with its code, a byte that is not
+/// UTF-8 as `⟨0xFF⟩`, and the opening bracket `⟨` itself as `⟨U+27E8⟩`; every other character as
+/// it is, `\` included. So no such byte reaches a terminal or a screen as it is, and none is lost:
+/// each `⟨` of the words opens one of these forms. At most [`NAME_SHOWN_MAX`] bytes are shown; a
+/// longer one ends with `…` and the name's length in bytes.
+pub fn shown_name(raw: &[u8], lang: Language) -> String {
+    let mut out = String::new();
+    let mut piece = String::new();
+    let mut cut = false;
+    'chunks: for chunk in raw.utf8_chunks() {
+        let chars = chunk.valid().chars().map(Ok);
+        let bytes = chunk.invalid().iter().map(|b| Err(*b));
+        for unit in chars.chain(bytes) {
+            piece.clear();
+            match unit {
+                Ok(c) if c == '⟨' || invisible(c) => {
+                    piece.push_str(&format!("⟨U+{:04X}⟩", u32::from(c)));
+                }
+                Ok(c) => piece.push(c),
+                Err(b) => piece.push_str(&format!("⟨0x{b:02X}⟩")),
+            }
+            if out.len() + piece.len() > NAME_SHOWN_MAX {
+                cut = true;
+                break 'chunks;
+            }
+            out.push_str(&piece);
+        }
+    }
+    if cut {
+        out.push_str(&hbs_schema::human_format!(
+            lang,
+            "… (cut: the name has {} bytes)",
+            "…(잘림: 이름은 {}바이트)",
+            raw.len()
+        ));
+    }
+    out
+}
+
+/// A path of the staging in the words of a refusal, as [`shown_name`] says a name.
+fn shown_path(path: &Path, lang: Language) -> String {
+    shown_name(path.as_os_str().as_encoded_bytes(), lang)
+}
+/// A control character, or a format character that shows nothing or turns the text around it.
+fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+        )
+}
 impl ArchiveError {
     pub fn message_in(&self, lang: Language) -> String {
         use hbs_schema::human_format as f;
@@ -368,14 +472,15 @@ impl ArchiveError {
                     lang,
                     "staging folder {}: {detail}",
                     "준비 폴더 {}: {detail}",
-                    path.display()
+                    shown_path(path, lang)
                 );
                 match cleanup {
                     None => first,
-                    Some(left) => f!(
+                    Some((left, why)) => f!(
                         lang,
-                        "{first} · could not remove what it made: {left}",
-                        "{first} · 만든 것을 지우지 못함: {left}"
+                        "{first} · could not remove what it made: {} · {why}",
+                        "{first} · 만든 것을 지우지 못함: {} · {why}",
+                        shown_path(left, lang)
                     ),
                 }
             }
@@ -383,22 +488,33 @@ impl ArchiveError {
                 lang,
                 "staging folder {}: could not remove what it made: {detail}",
                 "준비 폴더 {}: 만든 것을 지우지 못함: {detail}",
-                path.display()
+                shown_path(path, lang)
             ),
         }
     }
 }
 
-/// The files of a checked archive, written in a staging folder that this value owns. Call
-/// [`Staged::discard`] when done: it removes exactly what was made and says when it cannot.
+/// The files of a checked archive, written in a staging folder that this value owns and holds:
+/// each folder and file it made stays open, readable by others, against writing, renaming and
+/// deleting, until the value is discarded. Call [`Staged::discard`] when done: it closes them and
+/// removes exactly what was made (by identity, never through a link) and says when it cannot.
 /// Dropping a value that was not discarded removes the same, without an answer (for an early
 /// return of the caller); the engine discards every staged value it makes.
 #[derive(Debug)]
 pub struct Staged {
     folder: PathBuf,
-    /// Each folder (`true`) and file (`false`) made below `folder`, in the order made.
-    made: Vec<(PathBuf, bool)>,
+    /// Each folder and file made, the staging folder first, in the order made.
+    made: Vec<Made>,
     done: bool,
+}
+
+/// A folder or file the staging made: where, what it is on its volume, and its held handle.
+#[derive(Debug)]
+struct Made {
+    path: PathBuf,
+    folder: bool,
+    identity: Identity,
+    held: Option<fs::File>,
 }
 
 impl Staged {
@@ -410,25 +526,29 @@ impl Staged {
         self.remove()
             .map_err(|(path, detail)| ArchiveError::Cleanup { path, detail })
     }
+    /// Closes every held handle, then removes what was made, the last made first. A thing that
+    /// cannot be removed is passed over (its folder then cannot be either); the first is said.
     fn remove(&mut self) -> Result<(), (PathBuf, String)> {
-        let gone = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
-        for (path, folder) in self.made.iter().rev() {
-            let removed = if *folder {
-                fs::remove_dir(path)
-            } else {
-                fs::remove_file(path)
-            };
-            if let Err(e) = removed
-                && !gone(&e)
-            {
-                return Err((path.clone(), e.to_string()));
+        for made in &mut self.made {
+            made.held = None;
+        }
+        let mut first = None;
+        for made in self.made.drain(..).rev() {
+            if let Err(detail) = unmake(&made) {
+                first.get_or_insert((made.path, detail));
             }
         }
-        match fs::remove_dir(&self.folder) {
-            Err(e) if !gone(&e) => Err((self.folder.clone(), e.to_string())),
-            _ => Ok(()),
-        }
+        first.map_or(Ok(()), Err)
     }
+}
+
+#[cfg(windows)]
+fn unmake(made: &Made) -> Result<(), String> {
+    held::remove(&made.path, &made.identity)
+}
+#[cfg(not(windows))]
+fn unmake(_: &Made) -> Result<(), String> {
+    Err("removing a pack archive's staging needs Windows handles".into())
 }
 
 impl Drop for Staged {
@@ -439,7 +559,6 @@ impl Drop for Staged {
         }
     }
 }
-
 /// The SHA-256 of the archive at `path` (the value `hbs pack digest` prints for an archive),
 /// read as [`stage`] reads it.
 pub fn archive_digest(path: &Path) -> Result<Digest, ArchiveError> {
@@ -580,11 +699,11 @@ fn extra(field: &[u8], at: usize) -> Result<(), Refusal> {
 }
 
 fn entry_name(raw: &[u8], flags: u16) -> Result<String, Refusal> {
-    let lossy = || String::from_utf8_lossy(raw).into_owned();
+    let refused = || Refusal::NameEncoding { raw: raw.to_vec() };
     if flags & 0x0800 == 0 && !raw.is_ascii() {
-        return Err(Refusal::NameEncoding { name: lossy() });
+        return Err(refused());
     }
-    String::from_utf8(raw.to_vec()).map_err(|_| Refusal::NameEncoding { name: lossy() })
+    String::from_utf8(raw.to_vec()).map_err(|_| refused())
 }
 
 /// A relative path of names that the folder install could install, `/` between them; a folder
@@ -703,13 +822,18 @@ fn central<'a>(b: &'a [u8], at: usize, end: usize) -> Result<Vec<Entry<'a>>, Ref
     Ok(entries)
 }
 
-/// What the external attributes say an entry is: a Unix mode (made by Unix, the high half) or
-/// MS-DOS attributes (the low byte; `0x10` folder, `0x400` reparse point).
+/// What the external attributes say an entry is: a Unix mode (the high half) or MS-DOS
+/// attributes (the low byte; `0x10` folder, `0x400` reparse point). A link mode in the high half
+/// is a link whatever system the entry says made it (F6 of the PKX review): the Unix tools write
+/// it with their own system number too; the rest of the mode is read for Unix entries.
 fn kind(name: &str, folder: bool, made_by: u16, external: u32) -> Result<(), Refusal> {
     let name = || name.to_owned();
+    let mode = (external >> 16) & 0o170_000;
+    if mode == 0o120_000 {
+        return Err(Refusal::Link { name: name() });
+    }
     if made_by >> 8 == 3 {
-        match (external >> 16) & 0o170_000 {
-            0o120_000 => return Err(Refusal::Link { name: name() }),
+        match mode {
             0 => {}
             0o100_000 if !folder => {}
             0o040_000 if folder => {}
@@ -1065,8 +1189,10 @@ fn crc32(bytes: &[u8]) -> u32 {
     })
 }
 
-/// Step 5: a new folder in `parent`, the members written into it with `create_new`. A failure
-/// removes what this made before it answers.
+/// Step 5: a new folder in `parent`, each folder held as it is made and each member written into
+/// it and held ([`held`]); then no held folder may have become a link. A failure removes what
+/// this made before it answers.
+#[cfg(windows)]
 fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, ArchiveError> {
     let failed = |path: &Path, detail: String| ArchiveError::Staging {
         path: path.to_path_buf(),
@@ -1084,37 +1210,63 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
         ));
     }
     fs::create_dir_all(parent).map_err(|e| failed(parent, e.to_string()))?;
-    let folder = parent.join(format!(
-        ".hbs-archive-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&folder).map_err(|e| failed(&folder, e.to_string()))?;
+    sweep(parent);
+    let folder = new_folder(parent, &mut || NEXT.fetch_add(1, Ordering::Relaxed))
+        .map_err(|(path, detail)| failed(&path, detail))?;
     let mut staged = Staged {
-        folder,
+        folder: folder.clone(),
         made: Vec::new(),
         done: false,
     };
     let written = (|| -> Result<(), (PathBuf, String)> {
+        let hold = |staged: &mut Staged, path: &Path| {
+            let (handle, identity) = held::folder(path).map_err(|e| (path.to_path_buf(), e))?;
+            staged.made.push(Made {
+                path: path.to_path_buf(),
+                folder: true,
+                identity,
+                held: Some(handle),
+            });
+            Ok::<(), (PathBuf, String)>(())
+        };
+        hold(&mut staged, &folder)?;
+        let mut folders = BTreeSet::new();
         for m in members {
-            let mut path = staged.folder.clone();
+            let mut path = folder.clone();
             let mut parts = m.name.split('/').peekable();
             while let Some(part) = parts.next() {
                 path.push(part);
-                if parts.peek().is_some() && !staged.made.iter().any(|(p, _)| p == &path) {
+                if parts.peek().is_some() && folders.insert(path.clone()) {
                     fs::create_dir(&path).map_err(|e| (path.clone(), e.to_string()))?;
-                    staged.made.push((path.clone(), true));
+                    hold(&mut staged, &path)?;
                 }
             }
             let bytes = content(m).map_err(|r| (path.clone(), r.message_in(Language::English)))?;
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-                .map_err(|e| (path.clone(), e.to_string()))?;
-            staged.made.push((path.clone(), false));
-            file.write_all(&bytes)
-                .map_err(|e| (path.clone(), e.to_string()))?;
+            let mut made = None;
+            let file = held::file(&path, &bytes, &mut made);
+            if let Some(identity) = made {
+                staged.made.push(Made {
+                    path: path.clone(),
+                    folder: false,
+                    identity,
+                    held: None,
+                });
+            }
+            let file = file.map_err(|e| (path.clone(), e))?;
+            if let Some(last) = staged.made.last_mut() {
+                last.held = Some(file);
+            }
+        }
+        for made in &staged.made {
+            if made.folder
+                && let Some(handle) = &made.held
+                && held::is_link(handle).map_err(|e| (made.path.clone(), e))?
+            {
+                return Err((
+                    made.path.clone(),
+                    "the staged folder became a link while it was written".into(),
+                ));
+            }
         }
         Ok(())
     })();
@@ -1122,10 +1274,19 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
         Ok(()) => Ok(staged),
         Err((path, detail)) => {
             staged.done = true;
-            let cleanup = staged
-                .remove()
-                .err()
-                .map(|(left, why)| format!("{} · {why}", left.display()));
+            // The staging folder is not among what was made when it could not be held: what is
+            // at its name is removed only when it is an empty folder or a link itself.
+            if staged.made.is_empty()
+                && let Err(e) = fs::remove_dir(&folder)
+                && e.kind() != io::ErrorKind::NotFound
+            {
+                return Err(ArchiveError::Staging {
+                    path,
+                    detail,
+                    cleanup: Some((folder, e.to_string())),
+                });
+            }
+            let cleanup = staged.remove().err();
             Err(ArchiveError::Staging {
                 path,
                 detail,
@@ -1134,7 +1295,69 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
         }
     }
 }
+#[cfg(not(windows))]
+fn write_staging(_: &[Member<'_>], parent: &Path) -> Result<Staged, ArchiveError> {
+    Err(ArchiveError::Staging {
+        path: parent.to_path_buf(),
+        detail: "staging a pack archive needs Windows handles".into(),
+        cleanup: None,
+    })
+}
 
+/// A new staging folder `.hbs-archive-<process>-<n>` in `parent`, `n` from `next`. A name that is
+/// taken (a leftover [`sweep`] could not remove) is passed over for the next, at most
+/// [`STAGING_NAMES`] times; any other failure is the answer.
+fn new_folder(parent: &Path, next: &mut dyn FnMut() -> u64) -> Result<PathBuf, (PathBuf, String)> {
+    for _ in 0..STAGING_NAMES {
+        let folder = parent.join(format!("{STAGING_PREFIX}{}-{}", std::process::id(), next()));
+        match fs::create_dir(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err((folder, e.to_string())),
+        }
+    }
+    Err((
+        parent.to_path_buf(),
+        format!("no free staging folder name after {STAGING_NAMES} names"),
+    ))
+}
+
+/// Removes the staging folders in `parent` that processes which ended left behind (F3 of the PKX
+/// review): each folder of that name that is a folder and no link is removed whole
+/// (`remove_dir_all`, which removes a link inside as a link). A staging in use holds its folders
+/// and files against deletion, so its removal fails and it stays as it is; so does one the user
+/// cannot remove. Neither failure is an error of this install: the new folder takes another name
+/// ([`new_folder`]), and what stays is there for the next install to try again.
+fn sweep(parent: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else {
+        // The folder was made just before; a failure to list it is said by the staging's own
+        // folder, which is made next in it.
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(STAGING_PREFIX))
+        {
+            continue;
+        }
+        let path = entry.path();
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir() && !linked(&meta)) {
+            let _in_use_or_kept = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn linked(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes() & 0x400 != 0
+}
+#[cfg(not(windows))]
+fn linked(meta: &fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1144,5 +1367,100 @@ mod tests {
     fn the_crc_is_the_crc_of_zip() {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(crc32(b""), 0);
+    }
+
+    /// F2 of the PKX review: a name's control and invisible characters, its bytes that are not
+    /// UTF-8 and the bracket that opens their forms are said in those forms, `\` and every other
+    /// character as it is, and a name over the limit is cut on a whole form with its length.
+    /// Catches an escape character left raw (ESC, C1, a direction override, a line separator), a
+    /// bracket left as it is (two names would read alike), a cut inside a form, and a cut that
+    /// does not say the length.
+    #[test]
+    fn a_name_is_said_without_its_control_characters_and_within_its_limit() {
+        let en = Language::English;
+        assert_eq!(shown_name(b"sub\\data.txt", en), "sub\\data.txt");
+        assert_eq!(shown_name("데이터.bin".as_bytes(), en), "데이터.bin");
+        assert_eq!(
+            shown_name("a\u{1b}[31m\u{85}b\u{7f}".as_bytes(), en),
+            "a⟨U+001B⟩[31m⟨U+0085⟩b⟨U+007F⟩"
+        );
+        assert_eq!(
+            shown_name("x\u{202e}txt.exe\u{2028}\u{200b}\u{feff}".as_bytes(), en),
+            "x⟨U+202E⟩txt.exe⟨U+2028⟩⟨U+200B⟩⟨U+FEFF⟩"
+        );
+        assert_eq!(shown_name("⟨U+001B⟩".as_bytes(), en), "⟨U+27E8⟩U+001B⟩");
+        assert_eq!(shown_name(b"n\xf6tes\xff", en), "n⟨0xF6⟩tes⟨0xFF⟩");
+        let long = [b"\x1b".as_slice(), &[b'a'; 60_000]].concat();
+        let said = shown_name(&long, en);
+        let kept = format!("⟨U+001B⟩{}", "a".repeat(NAME_SHOWN_MAX - "⟨U+001B⟩".len()));
+        assert_eq!(said, format!("{kept}… (cut: the name has 60001 bytes)"));
+        assert_eq!(
+            shown_name(&long, Language::Korean),
+            format!("{kept}…(잘림: 이름은 60001바이트)")
+        );
+        let forms = "\u{1b}".repeat(NAME_SHOWN_MAX);
+        let said = shown_name(forms.as_bytes(), en);
+        let whole = NAME_SHOWN_MAX / "⟨U+001B⟩".len();
+        assert!(said.starts_with(&"⟨U+001B⟩".repeat(whole)));
+        assert!(said.ends_with(&format!(
+            "⟨U+001B⟩… (cut: the name has {NAME_SHOWN_MAX} bytes)"
+        )));
+        assert!(!said.chars().any(invisible));
+    }
+
+    /// F1 of the PKX review: the staging removes a thing by its identity through a handle that
+    /// does not follow a link: another file put at the path is left as it is and said, a path
+    /// that is gone is done, and the file the staging made is removed. Catches a removal by the
+    /// path alone, which would delete what another process put there.
+    #[cfg(windows)]
+    #[test]
+    fn a_removal_leaves_what_the_staging_did_not_make() {
+        let root = hbs_testkit::scratch_dir("archive-identity");
+        let path = root.join("made.bin");
+        let mut made = None;
+        drop(held::file(&path, b"x", &mut made).unwrap());
+        let identity = made.unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, b"another").unwrap();
+        assert_eq!(
+            held::remove(&path, &identity),
+            Err("not the folder or file the staging made · left as it is".into())
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"another");
+        fs::remove_file(&path).unwrap();
+        assert_eq!(held::remove(&path, &identity), Ok(()));
+        let mut made = None;
+        drop(held::file(&path, b"x", &mut made).unwrap());
+        assert_eq!(held::remove(&path, &made.unwrap()), Ok(()));
+        assert!(!path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// F3 of the PKX review: a staging folder name that is taken (a leftover the sweep could not
+    /// remove) is passed over for the next number, and a parent where no name can be made says
+    /// so after its tries. Catches a taken name that fails the install, and a search with no end.
+    #[test]
+    fn a_taken_staging_name_is_passed_over() {
+        let root = hbs_testkit::scratch_dir("archive-names");
+        let pid = std::process::id();
+        for n in [1, 2] {
+            fs::create_dir(root.join(format!("{STAGING_PREFIX}{pid}-{n}"))).unwrap();
+        }
+        let mut n = 0;
+        let made = new_folder(&root, &mut || {
+            n += 1;
+            n
+        })
+        .unwrap();
+        assert_eq!(made, root.join(format!("{STAGING_PREFIX}{pid}-3")));
+        let mut asked = 0;
+        let taken = new_folder(&root, &mut || {
+            asked += 1;
+            1
+        })
+        .unwrap_err();
+        assert_eq!(asked, STAGING_NAMES);
+        assert_eq!(taken.0, root);
+        fs::remove_dir_all(root).unwrap();
     }
 }

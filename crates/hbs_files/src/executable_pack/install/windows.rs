@@ -38,9 +38,11 @@ fn directory(path: &Path, held: &mut BTreeMap<PathBuf, File>) -> Result<(), Stri
     }
     pin_parents(path, held)
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Identity(u32, u32, u32, u64);
-fn identity(file: &File) -> Result<Identity, String> {
+/// A file or folder's identity on its volume: the volume, the file index and the creation time.
+/// The pack archive's staging ([crate::executable_pack::archive]) removes by it too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::executable_pack) struct Identity(u32, u32, u32, u64);
+pub(in crate::executable_pack) fn identity(file: &File) -> Result<Identity, String> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the borrowed file stays open for the call and info accepts the complete result.
     unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
@@ -52,7 +54,7 @@ fn identity(file: &File) -> Result<Identity, String> {
         file.metadata().map_err(|e| e.to_string())?.creation_time(),
     ))
 }
-fn dispose(file: File) -> Result<(), String> {
+pub(in crate::executable_pack) fn dispose(file: File) -> Result<(), String> {
     let info = FILE_DISPOSITION_INFO { DeleteFile: true };
     // SAFETY: every caller owns a DELETE handle and supplies the matching structure and length.
     unsafe {

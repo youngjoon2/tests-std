@@ -267,3 +267,70 @@ fn an_archive_is_inspected_and_installed_only_with_its_digest_and_leaves_no_stag
     }
     fs::remove_dir_all(tmp).unwrap();
 }
+
+/// F2 of the PKX review: the engine's refusal of an archive whose entry name holds an escape
+/// sequence and 60 000 bytes more fits the control line (`hbs_rpc::MAX_LINE_BYTES`, 256 KiB)
+/// with room to spare, and neither language of its reason holds the escape byte: the name is
+/// said in its escaped form and cut with its length. The zip is written by hand here, one central
+/// record and the end record: it is refused at the name, before any local record is read.
+/// Catches a refusal that grows with the name (the reply the channel would cut) and an escape
+/// byte sent to the app's screen.
+#[test]
+fn an_archive_refusal_of_a_long_name_fits_the_control_line() {
+    let name = [b"\x1b[2J".as_slice(), &[b'a'; 60_000]].concat();
+    let mut bytes = 0x0201_4b50u32.to_le_bytes().to_vec();
+    // Made by and needed (20), flags, method, time, date, CRC and the two sizes: all 0.
+    bytes.extend_from_slice(&[20, 0, 20, 0]);
+    bytes.extend_from_slice(&[0; 20]);
+    bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    // Extra, comment, disk, internal and external attributes, local offset: all 0.
+    bytes.extend_from_slice(&[0; 16]);
+    bytes.extend_from_slice(&name);
+    let size = bytes.len() as u32;
+    bytes.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    bytes.extend_from_slice(&[0, 0, 0, 0, 1, 0, 1, 0]);
+    bytes.extend_from_slice(&size.to_le_bytes());
+    bytes.extend_from_slice(&[0; 6]);
+    let tmp = hbs_testkit::scratch_dir("pack-archive-name");
+    let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(tmp.join("user"));
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let archive = tmp.join("long.zip");
+    fs::write(&archive, &bytes).unwrap();
+    let asked = PackAction {
+        expected_digest: Some(hbs_files::digest(&bytes).as_str().into()),
+        ..ask(&archive)
+    };
+    let error = apply(&asked, &install, &root).unwrap_err();
+    let crate::bench::service::Response::Error(kind, detail, Some(reason)) =
+        crate::bench::service::Response::refusal(&error)
+    else {
+        panic!("{error:?}");
+    };
+    for text in [&reason.english, &reason.korean] {
+        assert!(!text.contains('\u{1b}'), "{text}");
+        assert!(text.len() < 4 * 1024, "{}", text.len());
+        assert!(text.contains("⟨U+001B⟩[2Jaaa"), "{text}");
+    }
+    assert!(reason.english.contains("(cut: the name has 60004 bytes)"));
+    assert!(reason.korean.contains("(잘림: 이름은 60004바이트)"));
+    let object = hbs_wire::control::ErrorObject {
+        code: kind.code(),
+        message: kind.as_str().to_owned(),
+        data: hbs_wire::control::ErrorData {
+            kind: Known::Known(kind),
+            detail,
+            reason: Some(Box::new(hbs_wire::control::ErrorReason {
+                english: reason.english,
+                korean: reason.korean,
+            })),
+        },
+    };
+    let line = object.encode().unwrap();
+    assert!(
+        line.get().len() < hbs_rpc::MAX_LINE_BYTES / 16,
+        "{}",
+        line.get().len()
+    );
+    assert!(left(&tmp).is_empty(), "{:?}", left(&tmp));
+    fs::remove_dir_all(tmp).unwrap();
+}

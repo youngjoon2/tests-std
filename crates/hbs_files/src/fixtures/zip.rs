@@ -21,6 +21,9 @@ pub struct ZipEntry {
     /// Sizes and CRC after the data in a descriptor with its signature (flag bit 3), zero in the
     /// local record.
     pub descriptor: bool,
+    /// The extra field of the central record, and of the local record.
+    pub extra: Vec<u8>,
+    pub local_extra: Vec<u8>,
 }
 
 impl ZipEntry {
@@ -48,6 +51,8 @@ impl ZipEntry {
             made_by: 20,
             external: 0x10,
             descriptor: false,
+            extra: Vec::new(),
+            local_extra: Vec::new(),
         }
     }
     fn file(name: &str, content: &[u8], method: u16, data: Vec<u8>) -> Self {
@@ -61,6 +66,8 @@ impl ZipEntry {
             made_by: 20,
             external: 0x20,
             descriptor: false,
+            extra: Vec::new(),
+            local_extra: Vec::new(),
         }
     }
 }
@@ -88,8 +95,9 @@ pub fn zip(entries: &[ZipEntry]) -> Vec<u8> {
         put32(&mut out, compressed);
         put32(&mut out, size);
         put16(&mut out, e.name.len() as u16);
-        put16(&mut out, 0);
+        put16(&mut out, e.local_extra.len() as u16);
         out.extend_from_slice(&e.name);
+        out.extend_from_slice(&e.local_extra);
         out.extend_from_slice(&e.data);
         if e.descriptor {
             put32(&mut out, 0x0807_4b50);
@@ -120,13 +128,14 @@ pub fn central(out: &mut Vec<u8>, entries: &[ZipEntry], offsets: &[u32]) {
         put32(out, e.data.len() as u32);
         put32(out, e.size);
         put16(out, e.name.len() as u16);
-        put16(out, 0);
+        put16(out, e.extra.len() as u16);
         put16(out, 0);
         put16(out, 0);
         put16(out, 0);
         put32(out, e.external);
         put32(out, *offset);
         out.extend_from_slice(&e.name);
+        out.extend_from_slice(&e.extra);
     }
     let size = out.len() as u32 - start;
     put32(out, 0x0605_4b50);

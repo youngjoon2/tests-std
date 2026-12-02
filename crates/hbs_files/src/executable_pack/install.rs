@@ -42,7 +42,7 @@ pub(super) fn validate_manifest(manifest: &PackManifest) -> Result<(), String> {
     Ok(())
 }
 #[cfg(windows)]
-mod windows;
+pub(super) mod windows;
 impl Files {
     /// The caller may publish only a folder which was opened with the install bounds.
     pub fn install_to(&self, user: &Path) -> Result<PathBuf, String> {

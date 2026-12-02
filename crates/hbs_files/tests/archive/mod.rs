@@ -3,8 +3,9 @@
 //! place.
 #![cfg(test)]
 use hbs_files::executable_pack::Files;
+use hbs_files::executable_pack::INSTALL_MEMBERS_MAX;
 use hbs_files::executable_pack::archive::{
-    ArchiveError, ENTRY_BYTES_MAX, Refusal, archive_digest, is_archive, stage,
+    ARCHIVE_ENTRIES_MAX, ArchiveError, ENTRY_BYTES_MAX, Refusal, archive_digest, is_archive, stage,
 };
 use hbs_files::fixtures::zip::{ZipEntry, bomb, bomb_content, central, manifest, zip};
 use hbs_schema::language::Language;
@@ -26,6 +27,20 @@ fn untouched(place: &Path) -> bool {
 
 fn listed(files: &[&str]) -> ZipEntry {
     ZipEntry::stored("pack.toml", &manifest(files))
+}
+
+/// `bytes` with the little-endian `value` written at `at`.
+fn patched(bytes: &[u8], at: usize, value: &[u8]) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    out[at..at + value.len()].copy_from_slice(value);
+    out
+}
+
+/// Where the end record of `bytes` starts (no comment) and where its central directory starts.
+fn ends(bytes: &[u8]) -> (usize, usize) {
+    let end = bytes.len() - 22;
+    let start = u32::from_le_bytes(bytes[end + 16..end + 20].try_into().unwrap());
+    (end, start as usize)
 }
 
 /// A pack of three listed files in one archive (stored, DEFLATE of stored blocks, DEFLATE of the
@@ -152,7 +167,163 @@ fn each_refused_archive_names_its_reason_and_writes_nothing() {
         e.size = 60 * 1024 * 1024;
         over.push(e);
     }
+    // F4 of the PKX review: the records around the central directory, each field a local record
+    // and a descriptor must agree on, and the counts.
+    let good_bytes = zip(&good());
+    let (end, start) = ends(&good_bytes);
+    let second = start + 46 + b"pack.toml".len();
+    let ambiguous = {
+        let mut out = patched(&good_bytes, end + 20, &22u16.to_le_bytes());
+        out.extend_from_slice(&good_bytes[end..]);
+        out
+    };
+    let located = {
+        let mut out = good_bytes[..end].to_vec();
+        out.extend_from_slice(&0x0706_4b50u32.to_le_bytes());
+        out.extend_from_slice(&[0; 16]);
+        out.extend_from_slice(&good_bytes[end..]);
+        out
+    };
+    let counted = {
+        let n = (ARCHIVE_ENTRIES_MAX + 1) as u16;
+        patched(
+            &patched(&good_bytes, end + 8, &n.to_le_bytes()),
+            end + 10,
+            &n.to_le_bytes(),
+        )
+    };
+    let many: Vec<ZipEntry> = (0..=INSTALL_MEMBERS_MAX)
+        .map(|i| ZipEntry::stored(&format!("f{i}.bin"), b""))
+        .collect();
+    let described = {
+        let mut entries = good();
+        entries[1].descriptor = true;
+        zip(&entries)
+    };
+    let descriptor = first_record + 30 + b"notes.bin".len() + notes.len();
+    let zip64_extra = vec![1u8, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mismatch = || Refusal::HeaderMismatch {
+        name: named("notes.bin"),
+    };
     let cases: Vec<(&str, Vec<u8>, Refusal)> = vec![
+        ("two ends", ambiguous, Refusal::AmbiguousEnd),
+        (
+            "end on another disk",
+            patched(&good_bytes, end + 4, &1u16.to_le_bytes()),
+            Refusal::MultiDisk,
+        ),
+        (
+            "directory on another disk",
+            patched(&good_bytes, end + 6, &1u16.to_le_bytes()),
+            Refusal::MultiDisk,
+        ),
+        (
+            "entries on other disks",
+            patched(&good_bytes, end + 8, &1u16.to_le_bytes()),
+            Refusal::MultiDisk,
+        ),
+        (
+            "entry on another disk",
+            patched(&good_bytes, second + 34, &1u16.to_le_bytes()),
+            Refusal::MultiDisk,
+        ),
+        (
+            "over the entry count",
+            counted,
+            Refusal::TooManyEntries {
+                count: ARCHIVE_ENTRIES_MAX + 1,
+                limit: ARCHIVE_ENTRIES_MAX,
+            },
+        ),
+        (
+            "over the file count",
+            zip(&many),
+            Refusal::TooManyEntries {
+                count: INSTALL_MEMBERS_MAX + 1,
+                limit: INSTALL_MEMBERS_MAX,
+            },
+        ),
+        ("zip64 locator", located, Refusal::Zip64),
+        (
+            "zip64 central extra",
+            with(&|e| e.extra = zip64_extra.clone()),
+            Refusal::Zip64,
+        ),
+        (
+            "zip64 local extra",
+            with(&|e| e.local_extra = zip64_extra.clone()),
+            Refusal::Zip64,
+        ),
+        (
+            "extra field past its end",
+            with(&|e| e.extra = vec![0x99, 0x99, 10, 0, 1, 2]),
+            Refusal::Layout {
+                at: (second + 46 + b"notes.bin".len() + 14) as u64,
+            },
+        ),
+        (
+            "local flags",
+            patched(&good_bytes, first_record + 6, &0x0002u16.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "local method",
+            patched(&good_bytes, first_record + 8, &8u16.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "local crc",
+            patched(&good_bytes, first_record + 14, &0u32.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "local compressed size",
+            patched(&good_bytes, first_record + 18, &1u32.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "local size",
+            patched(&good_bytes, first_record + 22, &1u32.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "described local crc",
+            patched(&described, first_record + 14, &1u32.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "descriptor crc",
+            patched(&described, descriptor + 4, &0u32.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "descriptor compressed size",
+            patched(&described, descriptor + 8, &1u32.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "descriptor size",
+            patched(&described, descriptor + 12, &1u32.to_le_bytes()),
+            mismatch(),
+        ),
+        (
+            "bytes after the stream",
+            with(&|e| {
+                let mut deflated = ZipEntry::deflated("notes.bin", notes);
+                deflated.data.extend_from_slice(b"EXAMPLE");
+                *e = deflated;
+            }),
+            Refusal::Corrupt {
+                name: named("notes.bin"),
+            },
+        ),
+        (
+            "link mode of another system",
+            with(&|e| e.external = (0o120_777 << 16) | 0x20),
+            Refusal::Link {
+                name: named("notes.bin"),
+            },
+        ),
         (
             "parent",
             with(&name("../notes.bin")),
@@ -451,7 +622,17 @@ fn each_refused_archive_names_its_reason_and_writes_nothing() {
             "name not marked utf-8",
             with(&|e| e.name = "n\u{f6}tes.bin".as_bytes().to_vec()),
             Refusal::NameEncoding {
-                name: named("n\u{f6}tes.bin"),
+                raw: "n\u{f6}tes.bin".as_bytes().to_vec(),
+            },
+        ),
+        (
+            "name marked and not utf-8",
+            with(&|e| {
+                e.name = b"n\xf6tes.bin".to_vec();
+                e.flags = 0x0800
+            }),
+            Refusal::NameEncoding {
+                raw: b"n\xf6tes.bin".to_vec(),
             },
         ),
         ("zip64 size", with(&|e| e.size = u32::MAX), Refusal::Zip64),
@@ -645,4 +826,226 @@ fn an_archive_of_compress_archive_stages_as_the_folder_it_was_made_from() {
     staged.discard().unwrap();
     assert!(untouched(&root.join("staging")));
     fs::remove_dir_all(root).unwrap();
+}
+
+/// A data descriptor without its signature (APPNOTE 4.3.9.3) is read as one with it. Catches the
+/// unsigned form refused, or its twelve bytes read as the next record.
+#[test]
+fn a_descriptor_without_its_signature_is_read_too() {
+    let root = hbs_testkit::scratch_dir("archive-descriptor");
+    let place = root.join("staging");
+    let notes = b"listed notes\n";
+    let mut entries = vec![listed(&["notes.bin"]), ZipEntry::stored("notes.bin", notes)];
+    entries[1].descriptor = true;
+    let first_record = 30 + b"pack.toml".len() + entries[0].data.len();
+    let signed = zip(&entries);
+    let at = first_record + 30 + b"notes.bin".len() + notes.len();
+    let mut bytes = signed[..at].to_vec();
+    bytes.extend_from_slice(&signed[at + 4..at + 16]);
+    central(&mut bytes, &entries, &[0, first_record as u32]);
+    let path = write(&root, "unsigned.zip", &bytes);
+    let staged = stage(&path, &hbs_files::digest(&bytes), &place).unwrap();
+    assert_eq!(fs::read(staged.folder().join("notes.bin")).unwrap(), notes);
+    staged.discard().unwrap();
+    assert!(untouched(&place));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// F1 of the PKX review: from the stage to the discard, a staged file cannot be written, deleted
+/// or renamed by another handle, nor a staged folder renamed, while the folder install still
+/// reads them; a staged value dropped without its discard removes what it made. Catches a
+/// handle not kept (the window between the stage and the folder install's pin), a handle that
+/// keeps readers out, and a drop that leaves the staging folder.
+#[test]
+fn the_staged_files_are_held_until_the_discard_and_a_drop_removes_them() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = hbs_testkit::scratch_dir("archive-held");
+    let place = root.join("staging");
+    let notes = b"listed notes\n";
+    let bytes = zip(&[
+        listed(&["sub/notes.bin"]),
+        ZipEntry::folder("sub/"),
+        ZipEntry::stored("sub/notes.bin", notes),
+    ]);
+    let path = write(&root, "pack.zip", &bytes);
+    let staged = stage(&path, &hbs_files::digest(&bytes), &place).unwrap();
+    let file = staged.folder().join("sub/notes.bin");
+    let busy = |result: std::io::Result<()>| result.unwrap_err().raw_os_error() == Some(32);
+    assert!(busy(
+        fs::OpenOptions::new().write(true).open(&file).map(drop)
+    ));
+    assert!(busy(
+        fs::OpenOptions::new()
+            .access_mode(0x0001_0000)
+            .share_mode(7)
+            .open(&file)
+            .map(drop)
+    ));
+    assert!(fs::remove_file(&file).is_err());
+    assert!(fs::rename(&file, staged.folder().join("other.bin")).is_err());
+    assert!(fs::rename(staged.folder().join("sub"), staged.folder().join("moved")).is_err());
+    assert!(fs::rename(staged.folder(), root.join("moved")).is_err());
+    assert_eq!(fs::read(&file).unwrap(), notes);
+    let read = Files::for_install(staged.folder()).unwrap();
+    assert_eq!(read.member("sub/notes.bin").unwrap().bytes, notes);
+    drop(read);
+    drop(staged);
+    assert!(untouched(&place));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// F4 of the PKX review: a write that fails after the stage made something removes what it made
+/// and names the path. Here the second file's name is 300 characters: the reader's name rule
+/// does not count characters, and NTFS makes no name longer than 255, so `pack.toml` is written
+/// and the next file cannot be. Catches a failed write that leaves the staging folder or its
+/// first file behind.
+#[test]
+fn a_write_that_fails_removes_what_the_stage_made() {
+    let root = hbs_testkit::scratch_dir("archive-write-fails");
+    let place = root.join("staging");
+    let long = format!("{}.bin", "a".repeat(296));
+    let bytes = zip(&[listed(&[&long]), ZipEntry::stored(&long, b"x")]);
+    let path = write(&root, "pack.zip", &bytes);
+    let error = stage(&path, &hbs_files::digest(&bytes), &place).unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            ArchiveError::Staging { path, cleanup: None, .. } if path.ends_with(&long)
+        ),
+        "{error:?}"
+    );
+    assert!(untouched(&place));
+    fs::remove_dir_all(root).unwrap();
+}
+/// F3 of the PKX review: staging folders that ended processes left behind are removed before a
+/// new one is made, a staging in use is left as it is and does not stop the install, and nothing
+/// else in the place is touched (another name, a file of that name). Catches a leftover that is
+/// kept forever, one in use that is emptied, and a sweep that reaches past its own names.
+#[test]
+fn leftover_staging_folders_are_removed_and_one_in_use_is_left() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = hbs_testkit::scratch_dir("archive-sweep");
+    let place = root.join("staging");
+    let dead = place.join(".hbs-archive-1-1");
+    fs::create_dir_all(dead.join("sub")).unwrap();
+    fs::write(dead.join("a.bin"), b"x").unwrap();
+    fs::write(dead.join("sub/b.bin"), b"x").unwrap();
+    let in_use = place.join(".hbs-archive-2-7");
+    fs::create_dir_all(&in_use).unwrap();
+    fs::write(in_use.join("held.bin"), b"x").unwrap();
+    let holder = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(in_use.join("held.bin"))
+        .unwrap();
+    let other = place.join(".hbs-install-3-1");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(place.join(".hbs-archive-file"), b"x").unwrap();
+    let bytes = zip(&[
+        listed(&["notes.bin"]),
+        ZipEntry::stored("notes.bin", b"listed notes\n"),
+    ]);
+    let path = write(&root, "pack.zip", &bytes);
+    let staged = stage(&path, &hbs_files::digest(&bytes), &place).unwrap();
+    assert!(!dead.exists());
+    assert_eq!(fs::read(in_use.join("held.bin")).unwrap(), b"x");
+    assert!(other.is_dir());
+    assert!(place.join(".hbs-archive-file").is_file());
+    staged.discard().unwrap();
+    drop(holder);
+    stage(&path, &hbs_files::digest(&bytes), &place)
+        .unwrap()
+        .discard()
+        .unwrap();
+    assert!(!in_use.exists());
+    let mut left: Vec<String> = fs::read_dir(&place)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, [".hbs-archive-file", ".hbs-install-3-1"]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// F2 of the PKX review: the words of a refusal say a name with control characters in their
+/// escaped form and cut a long one with its length, both languages. Catches the escape byte
+/// written as it is and words that grow with the name.
+#[test]
+fn a_refusal_says_a_long_name_with_escapes_and_within_its_limit() {
+    let name = [b"\x1b[2J".as_slice(), &[b'a'; 60_000]].concat();
+    let refused = ArchiveError::Refused(Refusal::Path {
+        name: String::from_utf8(name).unwrap(),
+    });
+    for lang in [Language::English, Language::Korean] {
+        let words = refused.message_in(lang);
+        assert!(words.len() < 2 * 1024, "{}", words.len());
+        assert!(!words.contains('\u{1b}'));
+        assert!(words.contains("⟨U+001B⟩[2Jaaa"));
+        assert!(words.contains("60004"));
+    }
+}
+
+/// F5 of the PKX review: no workspace manifest but `hbs_files`'s declares a decompression crate of
+/// the lock, by its name or by another (`package = "..."`, or a key of the workspace's table that
+/// stands for one). The api rule `inflate-in-files` sees the paths of the code, so a dependency
+/// renamed in a manifest is named in code by a name it does not know; this reads the manifests.
+/// Catches a second way to inflate opened by a manifest alone.
+#[test]
+fn no_other_manifest_declares_a_decompression_crate() {
+    const DECODERS: [&str; 9] = [
+        "miniz_oxide",
+        "miniz-oxide",
+        "flate2",
+        "zune-inflate",
+        "zune_inflate",
+        "fdeflate",
+        "zlib-rs",
+        "zlib_rs",
+        "libz-sys",
+    ];
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    let names = |line: &str| DECODERS.iter().any(|d| line.contains(&format!("\"{d}\"")));
+    let key = |line: &str| {
+        line.split(['=', '.'])
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_owned()
+    };
+    let lines = |path: &Path| -> Vec<String> {
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|l| l.split('#').next().unwrap_or("").trim().to_owned())
+            .filter(|l| !l.is_empty())
+            .collect()
+    };
+    // The workspace table's keys that stand for a decoder: its own name, or another with
+    // `package` naming one.
+    let mut keys: Vec<String> = DECODERS.iter().map(|d| (*d).to_owned()).collect();
+    for line in lines(&repository.join("Cargo.toml")) {
+        if names(&line) {
+            keys.push(key(&line));
+        }
+    }
+    let mut checked = 0;
+    for entry in fs::read_dir(repository.join("crates")).unwrap() {
+        let folder = entry.unwrap().path();
+        let manifest = folder.join("Cargo.toml");
+        if folder.ends_with("hbs_files") || !manifest.is_file() {
+            continue;
+        }
+        for line in lines(&manifest) {
+            assert!(
+                !names(&line) && !keys.contains(&key(&line)),
+                "{}: {line}",
+                manifest.display()
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked > 40, "{checked}");
 }

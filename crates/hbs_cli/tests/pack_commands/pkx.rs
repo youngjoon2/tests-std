@@ -318,3 +318,54 @@ fn development_survives_an_edit_and_disable_takes_every_grant_away() {
     assert_eq!(err, "hbs: 팩 demo: 이 PC에 허용 기록 없음\n");
     fs::remove_dir_all(&case.root).unwrap();
 }
+
+/// F4 of the PKX review: an archive the folder install refuses after the stage (a listed type
+/// file with a line over the text line limit) and an archive whose install fails after the folder install (the
+/// same version is installed already) each leave no staging folder beside the user place; and
+/// the refusal of an entry name says it escaped and cut with its length (F2). Catches a staging
+/// folder left behind on either failure, and an escape byte written to the console.
+#[test]
+fn a_failed_archive_install_leaves_no_staging_and_says_a_name_safely() {
+    let case = Case::new("pkx-fails");
+    let typed = b"id = \"example\"\nversion = \"1.0.0\"\nhost_api = \"^1\"\nlicense = \"MIT\"\nfiles = [\"pack.toml\", \"types/x.type.toml\"]\n\n[[type]]\nfile = \"types/x.type.toml\"\n";
+    let long_line = format!("#{}\n", "a".repeat(hbs_files::TEXT_INPUT_LINE_MAX));
+    let bytes = zip(&[
+        ZipEntry::stored("pack.toml", typed),
+        ZipEntry::stored("types/x.type.toml", long_line.as_bytes()),
+    ]);
+    let archive = case.root.join("typed.zip");
+    fs::write(&archive, &bytes).unwrap();
+    let (code, out, err) = case.install(&archive, &hbs_files::digest(&bytes));
+    assert_eq!(code, PackInstallCode::Errored, "{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        err.starts_with(&format!("hbs: 팩 {}: ", archive.display())),
+        "{err}"
+    );
+    assert!(case.made().is_empty(), "{:?}", case.made());
+    let (_, archive, bytes) = example(&case.root);
+    let (code, _, err) = case.install(&archive, &hbs_files::digest(&bytes));
+    assert_eq!(code, PackInstallCode::Installed, "{err}");
+    let (code, _, err) = case.install(&archive, &hbs_files::digest(&bytes));
+    assert_eq!(code, PackInstallCode::Errored, "{err}");
+    assert!(
+        err.contains("conflicts with an installed version of the pack"),
+        "{err}"
+    );
+    assert_eq!(case.made(), ["user"]);
+    let name = format!("\u{1b}[2J{}", "a".repeat(60_000));
+    let bytes = zip(&[
+        ZipEntry::stored("pack.toml", &manifest(&["notes.bin"])),
+        ZipEntry::stored(&name, b"x"),
+    ]);
+    let archive = case.root.join("named.zip");
+    fs::write(&archive, &bytes).unwrap();
+    let (code, _, err) = case.install(&archive, &hbs_files::digest(&bytes));
+    assert_eq!(code, PackInstallCode::Errored);
+    assert!(!err.contains('\u{1b}'));
+    assert!(err.len() < 4 * 1024, "{}", err.len());
+    assert!(err.contains("⟨U+001B⟩[2Jaaa"), "{err}");
+    assert!(err.contains("…(잘림: 이름은 60004바이트)"), "{err}");
+    assert_eq!(case.made(), ["user"]);
+    fs::remove_dir_all(&case.root).unwrap();
+}
