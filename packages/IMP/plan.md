@@ -288,3 +288,4 @@
   - 소유자 답 Q-2: 잇닿은 slot은 앞 slot의 명목 끝에서 시작(격자). 넘김 뒤와 끝 읽기 뒤는 실제 순간에서 다시 기준을 잡는다.
   - Q-3(가정 A1~A8)은 원 실행기를 볼 수 있는 팀의 확인으로 소유자 몫에 둔다. 계약은 기본안으로 쓰고 가정 번호를 붙인다.
   - 주도 세션 판정: 키워드 이름 `slot`. 블록 자리 `within … full` 한 줄 step은 CSV 꼴에서 뺀다(호환 분기 없음). R-05 설계안 A는 REV-CSV1에서 빼서 SLOT-N3로 옮긴다. 대응표 판은 REV-CSV1이 판 3(`[roles]`), SLOT이 판 4(`absent`). SLOT-C는 REV-CSV1 병합 뒤(같은 계약 문서를 고친다).
+- **J165 (main 5ee40f06 전체 gate, 부하).** 첫 실행이 `hbs_cli` 시험 다섯(`a_wrong_safety_readback_refuses_to_close…`, `failed_bench_check_expires_without_operator_input`, `a_competing_connect_preserves_the_first_owners_lock_and_device`, `malformed_protection_and_watchdog_readback_frames…`, `an_open_that_gets_no_reply_is_open_failed_and_nothing_follows`)으로 FAIL. 거부 글은 `absolute exchange deadline`(교환 기한). 에이전트 넷의 빌드와 겹친 부하였고, 다섯은 따로 돌리면 모두 통과했다(33 s). LOAD-5의 목록에 더한다. 전체 gate를 다시 돌린다.

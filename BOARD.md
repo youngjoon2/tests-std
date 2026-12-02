@@ -1,5 +1,13 @@
 # BOARD
-updated: 2026-12-02 | main@5ee40f06(KEY-G1·LOAD-4N·CALC-G·ENG-LATE·CLEAN-1·SUITE-G·KEY-G2 병합, push 전. origin b277f79a. bc3c75bb의 전체 gate는 KEY-G1 시험의 컴파일 오류로 FAIL, SUITE-G가 고침) → 전체 gate | 도는 것: REV-CSV1(n4), REV-CRT(n5), KEY-G3(g1), MON-FIX(g2). 다음: SLOT-C(REV-CSV1 뒤), REV-HINT(REV-CSV1 뒤), CSVD-G, REV-DBG-C, LOAD-5, 문서 정리, E-C, 3단계. BB3-UI의 A는 보류
+updated: 2026-12-02 밤 | **일시 정지(소유자 지시 「작업 잠깐 멈춰, 내일부터」)** | main@5ee40f06(KEY-G1·LOAD-4N·CALC-G·ENG-LATE·CLEAN-1·SUITE-G·KEY-G2 병합, push 전. origin b277f79a) | 전체 gate: 첫 실행 FAIL(hbs_cli 다섯, 부하의 교환 기한, 따로 돌리면 PASS, J165), 둘째 실행은 멈춤으로 중단
+
+## 일시 정지 (2026-12-02 밤, 소유자 지시)
+- 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
+- 네 worktree에는 커밋하지 않은 작업이 그대로 있다(지우지 않는다). 모두 base 5ee40f06.
+- 다시 시작할 때:
+  1. main 전체 gate를 조용할 때(에이전트 빌드와 겹치지 않게) 먼저 돌린다. PASS면 `git push origin main`, coord도 push.
+  2. 네 에이전트를 같은 worktree에서 다시 띄운다(띄우는 글에 「worktree에 앞 회차의 커밋하지 않은 작업이 있다. 읽고 이어서 한다」). MON-FIX는 변이 시험(되돌려 실패하는지 보기) 중에 멈췄으므로, 다시 띄우는 글에 「변이로 바꾼 코드가 남아 있지 않은지 먼저 확인」을 넣는다.
+  3. 그다음 차례: SLOT-C, REV-HINT(REV-CSV1 뒤), CSVD-G, REV-DBG-C, LOAD-5(J165의 다섯 포함), 문서 정리, E-C.
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
