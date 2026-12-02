@@ -1,61 +1,32 @@
-# CALC-N1 보고
+# CALC-N1 보고 (수정 회차 1)
 - rev: 23 | package: CALC-N1 | status: done
-- branch: pkg/CALC-N1 | commit: 1b20bc559fc3479324d992d3cfcf40852f2ad656 | gate: PASS
+- branch: pkg/CALC-N1 | commit: ed92e7b9cac89235baaf3ee4971fba1b1345f2e1 | gate: PASS
 
-> 주도 세션이 옮김(요약).
+> 주도 세션이 옮김(요약). 1회차는 `report-1.md`.
 
 ## 변경 요약
-코드 명령 계약을 셋으로 넓혔다(ADR 0059): 출력 타입, 따르는 차원, 출처 `computed`. 98개 파일이다.
-- **hbs_schema.** `Origin::Computed`는 사다리 밖이다(`rank() -> Option`, `at_most`). `ValueType`에 `AnyQuantity`, `Like`, `LikeUnit`을 더했다.
-- **hbs_bench·hbs_catalog·hbs_files.**
-  - 출력의 `type`/`like`/`like_unit`, `command_vectors`
-  - 지적 `like-unknown`, `computed-mixed`, `computed-reaches-device`
-- **hbs_plan.** 따르는 차원을 정적으로 푼다(`dimension-mismatch`).
-- **hbs_engine.**
-  - 계산 명령의 콜백은 거부한다.
-  - `from`/`computed_from`을 인자 차례로 싣는다.
-  - 근원이 약하면 판정 불가다.
-  - 실패한 계산은 `node_error`다.
-- **hbs_wire.**
-  - 묶음 D에 `Finished.detail`을 더했다.
-  - `ComputedValue`에 `t`나 `clock`이 있으면 거부한다.
-  - 기록 줄에 `from`/`computed_from`을 더했다.
-- **hbs_record.** `RECORD_VERSION = 5`로 올렸다(LB-N보다 먼저 올림). 접기 규칙 4를 넓혔다.
-- **hbs_link.** 출처 상한 넷을 `at_most`로 바꿨다.
-- **hbs_cli.**
-  - 호스트가 계산 명령의 콜백을 바로 `rejected`로 답한다.
-  - 시험 지원 `reversioned`는 `record-version.cases`를 읽는다.
-- **G 크레이트 셋.** `계산`을 고정 낱말로만 그린다.
-- **문서.** 계약 여덟, 기능 사양서, 설명서, 코드 지도, `runtime.md`.
-
-## 수용 기준별 근거
-- DRAFT-2 5.6의 1~6을 모두 시험한다.
-  - `hbs_plan` `binding/calc`, `hbs_catalog` `code_commands`, `hbs_files` `refused`
-  - `hbs_engine` `stage_two/calc.rs`, `hbs_wire` `computed_lines`
-  - `hbs_cli` `tests/calc`: 대화록 재생으로 기록 끝까지 본다.
-  - `hbs_record`: 판 5 앞의 계산 줄을 거부한다.
-- s11의 손 바이트는 그대로다.
+- **F1.** 근원 원소에 선택 멤버 `"weak":"not_known"`을 더했다(참일 때만, `origin` 바로 뒤). `inputs_of`가 「모름」을 옮기고, `weak_input`을 판정 셋이 함께 쓴다. 시험 팩 `lab.door@1`과 `lab.pick@1`로 판정 불가와 기록을 본다.
+- **F2.** `as_declared` 하나로 모았다. `rank`로 되돌리는 변이를 잡는 단위 시험 셋을 더했다.
+- **F3.** 규칙 4의 사건 항목 경우를 더했다. 호스트의 `values.rs`에 출처 불일치 시험을 더했다.
+- **F4.** `inputs_of`의 차례와 합침을 보는 단위 시험을 더했다.
+- **F5.** 지식 정적 입력의 철자 셋을 계약에 적었다(`hbs_knowledge_mcp.md`, `hbs_wire.md`). 왕복 시험을 더했다.
+- **F6.** `Answer::RefusedComputed`를 더했다. 엔진의 거부도 `computed_command`로 나간다. 낱말은 타입으로 전한다.
+- **J132.**
+  - 1: 내보내기는 근원을 싣지 않는다고 글로 적었다.
+  - 2: n 9 한 줄을 고치고, 시험은 모든 줄을 바이트로 견준다.
+  - 3: 그대로 두었다.
+  - 4: F1로 했다.
+  - 5: `detail`의 보내는 규칙과 받는 규칙을 따로 적었다.
+- **main 합침.** ef978961을 합쳤다(39537c32, 충돌 없음).
 
 ## gate 출력
 ```
 [gate] PASS (core: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)
 ```
-시험 3234개를 통과했다. 앞 회차에는 부하 탓 실패 둘이 있었다: `rehearsal::a_lost_heartbeat_…`, `serve_tests::an_internal_failure_…`.
+첫 회에 통과했다. 시험은 3243개다.
 
-## 계약과 다른 점, 남은 것
-1. **내보내기의 근원.** 내보내기 판 2에는 근원의 열이 없어 `origin` `computed`만 싣는다.
-2. **손 기준 `calc.run.jsonl` n 9.** `let`의 명령이 평평하게 적혔다. 계약은 판 2부터 `{id, output}`이다. 코드는 계약 철자로 쓰고, 시험은 이 줄만 풀어 견준다.
-3. 모델 이름이 계약과 다르다: `Follow`/`OutputShape` 대신 `ValueType`의 갈래로 했다.
-4. **CALC-N2의 몫.** `hbs_cmd_calc`, `packs/calc`, `hbs pack test` 벡터, 실제 프로그램으로 기준 기록 맞추기.
-5. **범위 밖.** `interfaces.md` 156행의 상태.
+## 남은 것
+- LB-N과 판 5가 겹치는 곳: `version5.rs`, `RECORD_VERSION`, `reversioned`.
+- `interfaces.md` 156행의 상태.
 
-## 별도 검토가 볼 곳
-- **묶음 D.** `hbs_wire/src/bodies/command.rs`, `device.rs`의 `computed_from_wire`, `hbs_cli/src/packs/command/host.rs`, `values.rs`의 `finished_on`
-- **기록.** `hbs_record/src/event.rs`, `fold.rs`의 `computed_fits`, `hbs_wire/src/line_read.rs`와 `line_write.rs`
-- **정직성.**
-  - `hbs_schema/src/label.rs`의 `at_most`
-  - `hbs_engine`: `judge.rs`, `walk.rs`의 `weak_ground`·`command_ended`, `value.rs`의 `inputs_of`, `command.rs`
-  - `hbs_link`의 `at_most` 넷
-- **계획.** `hbs_plan/src/expand.rs`의 `call_arguments`, `output_type`
-
-REPORT CALC-N1 1b20bc559fc3479324d992d3cfcf40852f2ad656 gate=PASS
+REPORT CALC-N1 ed92e7b9cac89235baaf3ee4971fba1b1345f2e1 gate=PASS
