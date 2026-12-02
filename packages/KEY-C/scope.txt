@@ -1,0 +1,22 @@
+# KEY-C: keyboard shortcut contract change (user keymap, key editor, chords, key safety), ADR 0064-0065, J125-J126
+base 6fb47d9a6fdcfc4454df962cdbc1702c5eefe1b0
+protected Cargo.toml
+protected Cargo.lock
+protected crates/hbs_keymap/Cargo.toml
+protected docs/adr/0064-user-keymap-and-key-editor.md
+protected docs/adr/0065-keys-and-bench-safety.md
+protected docs/adr/README.md
+protected docs/design/README.md
+protected docs/design/10-ui.md
+protected docs/design/11-modules.md
+protected docs/design/13-risks-and-exclusions.md
+protected tools/policy/layers.json
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/quality-rules.md
+path docs/architecture/interfaces.md
+path docs/architecture/code-map/**
+path docs/architecture/runtime.md
