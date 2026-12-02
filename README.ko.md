@@ -285,7 +285,7 @@ ops\build-app.cmd dev
 - 돌릴 때마다 `target\app\`을 새로 꾸리고, 그 밖은 지우지 않습니다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더는 그대로 두고, 마지막 줄이 이유를 말하며 종료 코드는 0이 아닙니다.
 - 개발 빌드로 꾸린 폴더에는 `DEV-BUILD.txt`가 있어 그 사실과 배포용이 아님을 밝힙니다. 인자 없이 돌리면 폴더를 새로 꾸리므로 그 파일이 남지 않습니다.
 - 디버거 드라이버 `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 `hbs.exe` 곁에 두지 않습니다. 그 드라이버는 자기를 나열한 디버거 팩의 폴더에서만 돌기 때문에, 각자의 팩 템플릿 폴더에 듭니다. 그 폴더를 프로젝트의 `.hbstudio\packs\`로 복사하고 `target.toml`에 타깃을 적은 뒤 팩 관리자에서 허용해 씁니다(설명서 [디버거 팩](docs/manual/README.md#디버거-팩)).
-- 다른 PC에 가져가려면 `.\ops\package-app.ps1`(`ops\package-app.cmd`)을 쓰세요. release 빌드로 꾸린 폴더를 `target\dist\hbstudio-{판}.zip`으로 묶고 SHA-256을 `hbstudio-{판}.zip.sha256`에 씁니다. 판은 `Cargo.toml`의 `[workspace.package]` `version`입니다. 묶은 뒤 빈 폴더에 풀어 파일과 `hbs.exe help`를 확인합니다. 설치 프로그램과 서명은 없습니다([`tools/README.md`](tools/README.md)의 Portable ZIP).
+- 다른 PC에 가져가려면 `.\ops\package-app.ps1`(`ops\package-app.cmd`)을 쓰세요. release 빌드로 꾸린 폴더를 `target\dist\hbstudio-{판}.zip`으로 묶고 SHA-256을 `hbstudio-{판}.zip.sha256`에 씁니다. 판은 `Cargo.toml`의 `[workspace.package]` `version`입니다. 묶은 뒤 빈 폴더에 풀어 파일, VC++ 런타임 DLL을 가져오는 실행 파일이 없는지, `hbs.exe help`를 확인합니다. 실행 파일은 C 런타임을 정적으로 링크하므로(`.cargo\config.toml`) 받는 PC에 VC++ 재배포 패키지가 없어도 됩니다. 설치 프로그램과 서명은 없습니다([`tools/README.md`](tools/README.md)의 Portable ZIP).
 
 그다음은 설명서의 [빠른 시작](docs/manual/README.md#빠른-시작)이 첫 실행을 안내합니다. 명령줄에서는 `target\app\hbs.exe`로 [첫 테스트](#첫-테스트)의 예를 돌립니다.
 

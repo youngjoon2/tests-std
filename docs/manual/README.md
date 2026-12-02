@@ -149,13 +149,13 @@ release 빌드는 오래 걸립니다(처음에는 15~20분 걸리기도 합니�
 1. 먼저 인자 없는 `build-app`을 돌립니다. 그래서 release 빌드가 끝날 때까지 기다립니다(이미 지었으면 짧습니다). 개발 빌드로 꾸린 `target\app\`이 있어도 release 빌드로 새로 꾸리므로, ZIP에는 늘 지금 저장소의 release 빌드가 들어갑니다.
 2. 판을 읽습니다. 판은 저장소 뿌리 `Cargo.toml`의 `[workspace.package]`에 적힌 `version`이고, 실행 파일이 스스로 알리는 판(실행 기록에 남는 판)과 같습니다. git에 묻지 않으므로 압축 파일로 받은 소스에서도 정해집니다. 글자는 영문자, 숫자, `.`, `+`, `-`만 됩니다.
 3. `target\dist\hbstudio-{판}.zip`과 `target\dist\hbstudio-{판}.zip.sha256`을 씁니다. ZIP에는 `target\app\`의 파일이 그 경로 그대로(맨 위 폴더 없이) 들어갑니다. `.sha256`은 ZIP의 SHA-256 16진 64자리(소문자), 빈칸 둘, ZIP 이름이고 줄 끝이 없습니다.
-4. ZIP을 확인합니다. `target\dist\check\`를 지우고 그 빈 폴더에 ZIP을 푼 뒤, 풀린 파일이 `target\app\`의 파일과 경로와 바이트까지 같은지 봅니다. 그다음 그 폴더의 `hbs.exe help`를 띄워 종료 코드 0으로 끝나는지 봅니다. `target\dist\check\`는 확인한 사본으로 남습니다.
+4. ZIP을 확인합니다. `target\dist\check\`를 지우고 그 빈 폴더에 ZIP을 푼 뒤, 풀린 파일이 `target\app\`의 파일과 경로와 바이트까지 같은지 봅니다. 이어서 어느 실행 파일(`.exe`, `.dll`)도 VC++ 런타임이나 UCRT의 DLL(`VCRUNTIME140.dll`, `api-ms-win-crt-*.dll` 같은 것)을 가져오지 않는지 봅니다. 가져오는 것이 있으면 「`[package-app] FAILED: <파일> of target\dist\check\ import a DLL of the VC++ runtime or the UCRT (the C runtime is not linked statically); …`」로 멈춥니다. 그다음 그 폴더의 `hbs.exe help`를 띄워 종료 코드 0으로 끝나는지 봅니다. `target\dist\check\`는 확인한 사본으로 남습니다.
 
 끝까지 되면 마지막 줄이 「`[package-app] OK: target\dist\hbstudio-{판}.zip holds the app folder of a release build, version {판}; its SHA-256 is in target\dist\hbstudio-{판}.zip.sha256`」이고 종료 코드는 0입니다. 빌드, 판, 쓰기, 확인 가운데 하나가 실패하면 「`[package-app] FAILED: …`」가 까닭을 말하고 종료 코드는 1, 인자를 주면 2입니다.
 
-- 받는 PC에서는 ZIP을 빈 폴더에 풀고 그 폴더의 `hbstudio.exe`를 띄우세요. 풀기 전에 `certutil -hashfile hbstudio-{판}.zip SHA256`이 보이는 16진이 `.sha256` 파일의 앞 64자와 같은지 견주면, 옮기는 동안 바뀌지 않았는지 알 수 있습니다.
+- 받는 PC에서는 ZIP을 빈 폴더에 풀고 그 폴더의 `hbstudio.exe`를 띄우세요. 실행 파일이 C 런타임을 품고 있어(정적 링크) VC++ 재배포 패키지를 따로 설치하지 않아도 됩니다. 풀기 전에 `certutil -hashfile hbstudio-{판}.zip SHA256`이 보이는 16진이 `.sha256` 파일의 앞 64자와 같은지 견주면, 옮기는 동안 바뀌지 않았는지 알 수 있습니다.
 - ZIP에는 서명이 없습니다. 어디에 올려 나눌지는 사내에서 정합니다.
-- 명령 프롬프트 판은 Windows에 든 `tar.exe`, `certutil.exe`, `fc.exe`(`%SystemRoot%\System32`)를 씁니다. 없으면 「`[package-app] REFUSED: this PC has no …`」로 멈춥니다. PowerShell 판은 `hbs.exe help`를 60초까지 기다리고, 명령 프롬프트 판은 기다리는 한도가 없습니다.
+- 명령 프롬프트 판은 Windows에 든 `tar.exe`, `certutil.exe`, `fc.exe`, `findstr.exe`(`%SystemRoot%\System32`)를 씁니다. 없으면 「`[package-app] REFUSED: this PC has no …`」로 멈춥니다. PowerShell 판은 `hbs.exe help`를 60초까지 기다리고, 명령 프롬프트 판은 기다리는 한도가 없습니다. C 런타임의 확인에서 PowerShell 판은 실행 파일의 가져오기 표를 읽고, 명령 프롬프트 판은 그 DLL 이름을 파일 바이트 어디서든 찾습니다.
 - 기본 테마는 One Dark입니다. 주 창에서 **Welcome**의 **Start** 아래에 예제, 새 프로젝트, 벤치 설정, 폴더 열기가 보입니다.
 - 앞 세션이 전원을 넣고 안전 상태로 돌리지 못한 채널이 이 PC의 통전 기록부에 남아 있으면, 띄우자마자 상태 표시줄의 메시지 항목에 경고 「통전 가능성 남음 · 벤치 {벤치} · 장비 {장비} · 끝점 {끝점} · 채널 {채널} · 역할 {역할} · [안전 상태로]로 벤치를 연결하지 않고 저장된 안전 계획을 보내거나 장비를 직접 확인하세요」가 뜹니다. 채널이 여럿이면 `;`로 이어집니다. 벤치 패널을 열지 않아도 뜹니다. 확인 창 「통전 가능성 남은 채널」도 함께 뜨고, 그 창의 **[안전 상태로]**가 벤치를 연결하지 않고 엔진으로 안전 계획을 보냅니다([연결 없이 안전 상태로](#연결-없이-안전-상태로)). 기록부를 읽지 못하면 「통전 기록부 · 쓸 수 없음({이유})」가 뜹니다. `통전 가능성 남음`은 잰 값이 아니라 기록부에 남은 기록입니다([벤치 패널](#벤치-패널)).
 

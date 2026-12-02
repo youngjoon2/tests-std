@@ -1035,12 +1035,23 @@ below `target\` of the tree they lie in:
    takes the digits from `certutil.exe -hashfile`). A file of either name that is there is replaced.
 4. The check: `target\dist\check\` is removed (that folder only, a link as a link) and the ZIP unpacked
    into it anew; its files must be those of `target\app\`, the same relative paths and the same bytes
-   (SHA-256; the `.cmd` compares with `fc.exe /b`); then `target\dist\check\hbs.exe help`, started by its
-   path with that folder as the current one, must end with exit 0 (the `.ps1` waits 60 s at most; cmd.exe
-   has no bound). The folder stays: it is the copy that was checked.
+   (SHA-256; the `.cmd` compares with `fc.exe /b`); then no `.exe` or `.dll` of the copy may import a
+   DLL of the VC++ runtime or the UCRT (REV-CRT; the C runtime is linked statically, section "Vendored
+   sources"). The names are those starting with `vcruntime`, `msvcp1`, `msvcr1`, `concrt1`,
+   `vccorlib1`, `ucrtbase` or `api-ms-win-crt-`, in any case. The `.ps1` reads each file's PE import
+   table and delay-load import table (`Get-PeImports`, `Test-RuntimeDll`); a file it cannot read as a
+   PE image fails the check. cmd.exe has no PE reader: the `.cmd` looks for those names anywhere in the
+   bytes with `%SystemRoot%\System32\findstr.exe /i /l`, which finds every such import and also such a
+   name elsewhere in the bytes. A failure: `[package-app] FAILED: <paths below the copy, joined with
+   ", "> of target\dist\check\ import a DLL of the VC++ runtime or the UCRT (the C runtime is not linked
+   statically); target\dist\check\ holds the unpacked copy.` (the `.ps1` prints a line before it for
+   each file with the DLLs it imports). Then `target\dist\check\hbs.exe help`, started by its path with
+   that folder as the current one, must end with exit 0 (the `.ps1` waits 60 s at most; cmd.exe has no
+   bound). The folder stays: it is the copy that was checked.
 
 Output: a line for the ZIP (`(<n> files of target\app\)`), one for the `.sha256` (the digits), one for
-the unpacked copy and one for `hbs.exe help (exit 0)`, then `[package-app] OK: target\dist\<zip> holds
+the unpacked copy, one for the C runtime (`(<n> executables, none imports a DLL of the VC++ runtime or
+the UCRT)`) and one for `hbs.exe help (exit 0)`, then `[package-app] OK: target\dist\<zip> holds
 the app folder of a release build, version <version>; its SHA-256 is in target\dist\<zip>.sha256` and
 exit 0. A failure ends with `[package-app] FAILED: ...` and exit 1 (`hbs.exe help` that does not end with
 exit 0: `... did not end with exit 0 (<why>); target\dist\check\ holds the unpacked copy.`); the `.cmd`
@@ -1052,7 +1063,17 @@ bytes are those of `target\app\`, its entry names use `/`, the `.sha256` holds t
 the unpacked copy holds the same files and the stand-in `hbs.exe` was started once with `help` in it;
 both shells pack the same files; another version names the ZIP by it, a version with other characters
 and a tree without the line are refused, a failing build packs nothing, an `hbs.exe` that ends with exit
-3 fails the check and keeps the copy, and an argument (an empty one too) is refused.
+3 fails the check and keeps the copy, an executable that imports `VCRUNTIME140.dll` (`hbs-sim.exe`)
+or delay-loads `api-ms-win-crt-runtime-l1-1-0.dll` (the gdb driver in its template's folder) fails
+the check before `hbs.exe` starts, the `.ps1` fails on an executable that is no PE image, and an
+argument (an empty one too) is refused. Every built executable there is the C# stand-in (it imports
+`mscoree.dll` only); the images that fail are made by hand (`New-PeImage`). The `runtime-imports-*`
+and `runtime-dll-names` cases check `Get-PeImports` and `Test-RuntimeDll` on hand-made PE32+ and PE32
+images (both tables, relative and virtual delay-load names, none) and on files that are no such image.
+
+The gate does not look at the executables' imports: no stage builds the release folder. It holds the
+flag instead (the vendor stage compares `.cargo\config.toml` with the text that sets it), and
+`ops\package-app.*` checks the bytes that go to other PCs.
 
 ## Vendored sources (`tools\vendor.ps1`, `vendor\`, `.cargo\config.toml`)
 
@@ -1066,6 +1087,14 @@ outside (`docs\process\setup.md` 12).
   takes the external packages from `vendor\`; a package missing there is cargo's error, never a
   download. `Cargo.lock` keeps the packages' own sources, and `cargo metadata` and `cargo tree`
   still name them (crates.io, the git URLs).
+- **The C runtime (REV-CRT).** The same file links the C runtime statically for an MSVC target:
+  `[target.'cfg(target_env = "msvc")'] rustflags = ["-C", "target-feature=+crt-static"]`. Every
+  executable carries the parts of the VC++ runtime and the UCRT it uses and imports none of their
+  DLLs (`VCRUNTIME140.dll`, `api-ms-win-crt-*.dll`), so the app folder and the portable ZIP run on a
+  PC without the VC++ Redistributable. C code that the `cc` crate builds follows the flag (`/MT`).
+  The text is `Format-VendorConfig`'s, so the vendor stage holds the flag; a `RUSTFLAGS` or
+  `CARGO_ENCODED_RUSTFLAGS` in the environment replaces it for cargo, and the check of
+  `ops\package-app.*` then fails (section "Portable ZIP").
 - **What `vendor\` holds.** One folder `<name>-<version>` for each package of `Cargo.lock` that
   has a source, `.gitignore`, nothing else (when this was written: 636 packages, 598 from crates.io
   and 38 from six git repositories).
