@@ -252,6 +252,12 @@ enum FieldType {
     Quantity(String),
     Role(String),
     Enum(Vec<String>),
+    /// A code command's parameter of any dimension (ADR 0059).
+    AnyQuantity,
+    /// A code command's parameter or output that follows the dimension of the named parameter.
+    Like(String),
+    /// A code command's output in the unit of the named `unit` parameter.
+    LikeUnit(String),
 }
 impl FieldType {
     fn capture(t: &ValueType, units: &UnitTable) -> Result<Self> {
@@ -264,6 +270,9 @@ impl FieldType {
             ValueType::Enum(v) => Self::Enum(raw_names(v)),
             ValueType::Role(n) => Self::Role(n.as_str().into()),
             ValueType::Unit => Self::Scalar("unit".into()),
+            ValueType::AnyQuantity => Self::AnyQuantity,
+            ValueType::Like(n) => Self::Like(n.as_str().into()),
+            ValueType::LikeUnit(n) => Self::LikeUnit(n.as_str().into()),
             ValueType::Bool
             | ValueType::Int
             | ValueType::Text
@@ -284,6 +293,9 @@ impl FieldType {
                 .ok_or_else(|| format!("unknown_dimension: {d}")),
             Self::Enum(v) => Ok(ValueType::Enum(names(v)?)),
             Self::Role(n) => Ok(ValueType::Role(tyname(n)?)),
+            Self::AnyQuantity => Ok(ValueType::AnyQuantity),
+            Self::Like(n) => Ok(ValueType::Like(name(n)?)),
+            Self::LikeUnit(n) => Ok(ValueType::LikeUnit(name(n)?)),
             Self::Scalar(s) if s == "unit" => Ok(ValueType::Unit),
             Self::Scalar(s) => {
                 cat::read_type_word(s, units).map_err(|_| format!("invalid_type:{s}"))

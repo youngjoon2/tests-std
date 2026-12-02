@@ -479,6 +479,7 @@ fn verdict(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> Verdict
         clock: None,
         value: None,
         origin: None,
+        computed_from: None,
         samples,
         gap: None,
         verdict,
@@ -883,6 +884,7 @@ pub fn line_variants_b() -> Vec<Event> {
             clock: virt(),
             value: Some(amp(25, 2)),
             origin: Some(Origin::Measured),
+            computed_from: None,
             gap: Some(100 * MS),
             ..verdict(at(15, &test_path(1)), Mode::Expect, 4, Verdict::Pass)
         }),
@@ -892,6 +894,7 @@ pub fn line_variants_b() -> Vec<Event> {
             clock: virt(),
             value: Some(text("BOOT OK")),
             origin: Some(Origin::Measured),
+            computed_from: None,
             through: Some(Nanos(300 * MS)),
             ..verdict(at(14, &test_path(1)), Mode::Expect, 1, Verdict::Pass)
         }),
@@ -901,6 +904,7 @@ pub fn line_variants_b() -> Vec<Event> {
             clock: virt(),
             value: Some(word("open")),
             origin: Some(Origin::SetpointReadback),
+            computed_from: None,
             gap: Some(100 * MS),
             ..verdict(at(19, &test_path(2)), Mode::WatchAlways, 11, Verdict::Pass)
         }),
@@ -910,6 +914,7 @@ pub fn line_variants_b() -> Vec<Event> {
             clock: virt(),
             value: Some(text("BOOT OK")),
             origin: Some(Origin::Measured),
+            computed_from: None,
             through: Some(Nanos(300 * MS)),
             ..verdict(at(19, &test_path(2)), Mode::WatchNever, 1, Verdict::Fail)
         }),
@@ -930,6 +935,7 @@ pub fn line_variants_b() -> Vec<Event> {
             clock: virt(),
             value: Some(amp(0, 0)),
             origin: Some(Origin::Measured),
+            computed_from: None,
             gap: Some(100 * MS),
             ..verdict(
                 at(22, &below(2, ScopeSeg::Step(1))),
@@ -1054,6 +1060,7 @@ pub fn line_variants_b() -> Vec<Event> {
             },
             value: amp(0, 0),
             origin: Some(Origin::Measured),
+            computed_from: None,
             evidence: evidence(0, 0),
             clock: virt(),
         }),
@@ -1066,6 +1073,7 @@ pub fn line_variants_b() -> Vec<Event> {
             },
             value: text("BOOT OK"),
             origin: Some(Origin::Measured),
+            computed_from: None,
             evidence: Some(interval(None, 300 * MS)),
             clock: virt(),
         }),
@@ -1078,6 +1086,7 @@ pub fn line_variants_b() -> Vec<Event> {
             },
             value: amp(2, 0),
             origin: Some(Origin::SetpointReadback),
+            computed_from: None,
             evidence: None,
             clock: None,
         }),

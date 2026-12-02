@@ -121,8 +121,9 @@ fn run_to_its_end(engine: &mut Engine, started: &c::Started) -> PathBuf {
     PathBuf::from(&started.directory)
 }
 
-/// The record of `folder` is `reference`: its header masked (`hbs_wire.md` 8) is the hand header,
-/// every other line the hand line.
+/// The record of `folder` is `reference`: its header masked (`hbs_wire.md` 8) is the hand header
+/// with the record version this build writes (`support::reversioned`; the hand records are of
+/// version 4), every other line the hand line.
 fn assert_is(folder: &Path, reference: &str, context: &str) {
     let written = support::record_lines(folder);
     let expected = support::lf_lines(reference);
@@ -133,7 +134,7 @@ fn assert_is(folder: &Path, reference: &str, context: &str) {
     );
     assert_eq!(
         hbs_wire::record::mask_header(&written[0]).unwrap(),
-        expected[0],
+        support::reversioned(expected[0]),
         "{context}: the header"
     );
     for (n, (line, hand)) in written.iter().zip(&expected).enumerate().skip(1) {

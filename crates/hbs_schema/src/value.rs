@@ -28,12 +28,26 @@ pub enum ValueType {
     /// A unit symbol (the `unit` argument of a reading the engine derives from a line). Its
     /// value is a [`Value::Unit`].
     Unit,
+    /// A quantity of any dimension (ADR 0059, package CALC-N1): a parameter of a code command
+    /// declared `quantity`. The dimension of the value a call gives is the parameter's in that
+    /// call. Only a code command declares it; no value is checked against it without the call.
+    AnyQuantity,
+    /// A quantity of the dimension the parameter of this name gets in the same call (ADR 0059):
+    /// a code command's parameter declared `like:<name>`, or its output declared `like = "<name>"`.
+    /// Only a code command declares it, and only the call gives it a dimension.
+    Like(Name),
+    /// A quantity in the unit the `unit` parameter of this name gets in the same call (ADR 0059):
+    /// a code command's output declared `like_unit = "<name>"`. Only the call gives it a unit.
+    LikeUnit(Name),
 }
 
 impl ValueType {
     /// The declared parameter type as shown alongside its input.
     pub fn declaration(&self, units: &crate::UnitTable) -> String {
         match self {
+            Self::AnyQuantity => "quantity".into(),
+            Self::Like(n) => format!("like:{}", n.as_str()),
+            Self::LikeUnit(n) => format!("like_unit:{}", n.as_str()),
             Self::Quantity(d) => units
                 .dimension_name(d)
                 .map(str::to_owned)

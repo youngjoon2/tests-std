@@ -443,11 +443,36 @@ fn bare(verdict: &crate::VerdictEvent) -> bool {
         && verdict.window.is_none()
         && verdict.evidence.is_none()
         && verdict.origin.is_none()
+        && verdict.computed_from.is_none()
         && verdict.clock.is_none()
         && verdict.gap.is_none()
         && verdict.through.is_none()
         && verdict.hold.is_none()
         && verdict.notes.is_empty()
+}
+
+/// The first record version whose lines may hold the origin `computed` and the inputs of a
+/// computed value (`hbs_record.md`, "기록 판 5", ADR 0059).
+const COMPUTED_SINCE: u32 = 5;
+
+/// Rule 4 of record version 5 (ADR 0059): the inputs of a computed value (`from` of a
+/// `command_value` line, `computed_from` of a `let` or verdict line) stand exactly where the
+/// line's origin is `computed`, and no input is itself `computed` (an input that was computed is
+/// listed by the origins it rests on). Neither the origin nor the member stands in a record of
+/// an earlier version. The fold reads no value to judge it (section 6.4).
+fn computed_fits(
+    version: u32,
+    origin: Option<Origin>,
+    inputs: Option<&[crate::version5::ComputedInput]>,
+) -> bool {
+    let computed = origin == Some(Origin::Computed);
+    if version < COMPUTED_SINCE {
+        return !computed && inputs.is_none();
+    }
+    match inputs {
+        Some(inputs) => computed && inputs.iter().all(|input| input.origin != Origin::Computed),
+        None => !computed,
+    }
 }
 
 impl Folder {
@@ -511,6 +536,39 @@ impl Folder {
         if let Some((step, _)) = &asked
             && !matches!(body, EventBody::Verdict(verdict) if verdict.mode == Mode::Ask && &verdict.step == step && verdict.unrun.is_none())
         {
+            return Err(Refusal::Misplaced);
+        }
+        // Record version 5 (ADR 0059): only a code command's computed value, with its inputs, is
+        // of the origin `computed` (rule 4); a value a device gave (a read, an event item) never
+        // is.
+        let fits = match body {
+            EventBody::CommandValue(line) => {
+                computed_fits(self.version, line.origin, line.from.as_deref())
+            }
+            EventBody::Let(line) => {
+                computed_fits(self.version, line.origin, line.computed_from.as_deref())
+            }
+            EventBody::Verdict(verdict) => computed_fits(
+                self.version,
+                verdict.origin,
+                verdict.computed_from.as_deref(),
+            ),
+            EventBody::Read(read) => read
+                .values
+                .iter()
+                .all(|value| value.origin != Origin::Computed),
+            EventBody::Stream(stream) => stream.items.iter().all(|item| {
+                !matches!(
+                    item,
+                    crate::StreamItemLine::Understood {
+                        origin: Origin::Computed,
+                        ..
+                    }
+                )
+            }),
+            _ => true,
+        };
+        if !fits {
             return Err(Refusal::Misplaced);
         }
         match body {

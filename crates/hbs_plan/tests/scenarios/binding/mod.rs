@@ -8,6 +8,7 @@
 //! A module of `scenarios`, so that the crate keeps its one integration test target and the
 //! module lines of `tests/hbs_plan.rs` stay as the contract rows left them.
 
+mod calc;
 mod checks;
 mod classes;
 mod closure;

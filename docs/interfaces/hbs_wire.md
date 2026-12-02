@@ -1742,13 +1742,15 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 32절과 33절의 동결을 이렇게 고친다. 32절의 네 요청과 앞의 답은 바이트 그대로다.
 
 - **계산 출력.** `command.run`의 답 `outputs`의 값 가운데 `origin`이 `computed`인 것은 `value`, `unit?`, `as?`, `origin`이고 `t`와 `clock`이 없다. 값의 철자는 4절·4.1절 그대로다(양은 `unit`, 정수·글·참거짓은 `as`, 낱말은 둘 다 없음). 계산 값에는 장비의 시각이 없고, 그 값의 시각은 엔진이 답을 받은 순간(`command_value`의 `at`)이다.
-- **실패의 까닭.** 답에 선택 멤버 `detail`(글)을 `outputs` 뒤에 더한다: `outcome, outputs, detail?`. `outcome`이 `failed`나 `rejected`일 때만 있다. `calc`의 까닭 낱말은 `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」에 있다. 엔진은 그 글을 그 줄의 오류 원인 글로 기록한다(`node_error`의 `cause.text`).
+- **실패의 까닭.** 답에 선택 멤버 `detail`(글)을 `outputs` 뒤에 더한다: `outcome, outputs, detail?`. `calc`의 까닭 낱말은 `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」에 있다. 엔진은 그 글을 그 줄의 오류 원인 글로 기록한다(`node_error`의 `cause.text`). 보내는 규칙과 받는 규칙은 따로다(판정 J132 5, ADR 0059는 그대로).
+  - **보내는 쪽(팩).** `detail`은 `outcome`이 `failed`나 `rejected`일 때만 쓴다. `done`의 답에는 쓰지 않는다.
+  - **받는 쪽(호스트, 이 크레이트의 코덱).** `outcome`이 `done`인 답에 `detail`이 있으면 거부한다(아래 규칙 1, 코덱의 `WrongType { field: "detail" }`). 그 밖의 `outcome` 철자(`failed`, `rejected`, 이 판이 모르는 철자)에 온 `detail`은 받는다: 모르는 철자의 답은 그 철자 때문에 이미 알아듣지 못한 답이고, `detail`은 그 원문과 함께 남는다. 받은 `detail`을 오류 원인 글로 쓰는 것은 `failed`와 `rejected`의 답이다.
 - **받는 쪽의 규칙(호스트).**
   1. 계산 출력에 `t`나 `clock`이 있으면, 계산이 아닌 출력에 그 둘이 없으면, `done`의 답에 `detail`이 있으면 "알아듣지 못함"이다(5절의 받은 뒤: 그 호출은 결과 모름이고 원문이 기록된다).
   2. 출력의 출처는 선언과 같아야 한다: 선언이 `computed`이면 `computed`만, 아니면 지금 규칙(콜백 값과의 대조). 계산 출력의 값은 선언의 타입과 따르는 차원(인자가 받은 값의 차원, `like_unit` 인자가 준 단위)에 대 본다.
   3. 계산 명령(출력이 `computed`인 명령)의 콜백(`host.invoke`, `host.wait`, `host.record`)은 모두 오류 답 `rejected`, `detail` `computed_command`다: `{"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"computed_command"}},"id":…,"jsonrpc":"2.0"}`. 장비에 아무것도 보내지 않고 가상 시계를 옮기지 않는다.
 - **앞 판의 호스트.** 모르는 출처 `computed`는 `Known::Unrecognized`, 빠진 `t`는 `Missing { field: "t" }`라 그 답은 알아듣지 못한 답이다. 그래서 판을 올리지 않아도 앞 판이 계산 값을 측정으로 받지 않는다.
-- **Rust(이 판의 타입, 몸 없음).** `command::ComputedValue { value: RawJson, unit: Option<String>, kind: Option<Known<ValueKind>> }`, `command::CommandOutput { Observed(ValueOut), Computed(ComputedValue) }`, `command::CALLBACK_REFUSED_COMPUTED`(`computed_command`). `Finished::outputs`를 `Vec<(String, CommandOutput)>`로, `Finished::detail: Option<String>`을 더하는 것과 그 코덱은 CALC-N1이다.
+- **Rust.** `command::ComputedValue { value: RawJson, unit: Option<String>, kind: Option<Known<ValueKind>> }`, `command::CommandOutput { Observed(ValueOut), Computed(ComputedValue) }`, `command::CALLBACK_REFUSED_COMPUTED`(`computed_command`). 꾸러미 CALC-N1이 `Finished::outputs: Vec<(String, CommandOutput)>`, `Finished::detail: Option<String>`과 그 코덱을 더했다. 읽기: 출력의 `origin`이 `computed`이면 계산 출력이고 `t`나 `clock`이 있으면 그 멤버의 `WrongType`, 아니면 지금의 `ValueOut`(`t`가 없으면 `Missing { field: "t" }`). `done`에 `detail`이 있으면 `WrongType { field: "detail" }`. 계산 값의 `value`는 인자의 값과 같은 꼴만 받는다(JSON 글, 또는 `as`가 있는 JSON 참거짓). 쓰기: 같은 차례(`value, unit?, as?, origin`), `done`에 `detail`을 쓰려 하면 `Unencodable`. 호스트가 계산 출력을 선언의 타입에 대 읽는 함수는 `device::computed_from_wire`다(`value_from_wire`와 같은 규칙, 시각을 보지 않는다).
 
 ### 기록 줄: 판 5 (`hbs_record.md`의 「기록 판 5」)
 
@@ -1756,7 +1758,8 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 - 머리: `inputs[].kind`의 철자 넷, `bench.devices[]`의 `layer?`(`reported` 뒤), 끝의 `suite?`. 판 5보다 앞의 머리에 있으면 그 판에 자리가 없다(접기의 `Misplaced { n: 0 }`).
 - 새 줄 `suite_stop`: `k, n, step, verdict, at, clock, source`.
-- `command_value`의 `from?`(`origin` 뒤), `let`과 `verdict`의 `computed_from?`(`origin` 뒤). 원소는 `{"arg":"<인자>","origin":"<출처>"}`이고 빈 목록은 `[]`다. 값 자리는 4.1절의 철자 그대로다.
+- `command_value`의 `from?`(`origin` 뒤), `let`과 `verdict`의 `computed_from?`(`origin` 뒤). 원소는 `{"arg":"<인자>","origin":"<출처>","weak"?:"not_known"}`이고 빈 목록은 `[]`다. 값 자리는 4.1절의 철자 그대로다.
+- 원소의 `weak`(판정 J132 4, CALC-N1 수정 회차 1): 그 인자가 받은 값이 필드가 선언한 「모름」 낱말이면 `origin` 뒤에 `"weak":"not_known"`이 선다(`hbs_record.md`의 「「모름」 낱말의 근원」). 참일 때만 쓰고(`ComputedInput::not_known`), 읽을 때 다른 철자나 문자열이 아닌 값은 `WrongType { field: "weak" }`, 없으면 거짓이다. 철자는 `line_write::NOT_KNOWN`이다(낱말 하나짜리 멤버 `release`, `until`과 같은 꼴).
 - 철자: `ScopeKind`의 `suite_setup`, `suite_teardown`, `Flow`의 `suite_setup_failed`, `NotRunReason`의 `suite_stopped`, 경로 마디 `suite`, `Origin`의 `computed`. 기록 줄의 라벨에는 모르는 철자의 자리가 없다(4.3절): 판 5 앞의 읽는 쪽은 그 줄을 `WrongType`으로 거절한다.
 - 가림: 머리의 가릴 필드(`MASKED_HEADER_FIELDS`)는 그대로다. 새 입력의 `path`는 `inputs[].path`의 가림에 든다.
 
@@ -1771,4 +1774,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `fixtures/s11/record5/v5.lines`, `suites/nightly.run.jsonl`, `calc/calc.run.jsonl` | 판 5 | 기록 줄의 왕복(구현 꾸러미) |
 
 - 이 판의 시험: `tests/command/mod.rs`의 `the_computed_output_types_hold_their_parts`(새 타입의 값과 거부 답의 철자). 손 바이트의 읽기와 쓰기, 거부는 구현 꾸러미가 쓴다(LB-N: `control.lines`, SUITE-N1: `start.lines`, CALC-N1: `calc.transcript`, `variants.lines`, 판 5 줄).
+- CALC-N1의 시험: `tests/command/mod.rs`의 `the_computed_results_of_the_variants_read_and_write_their_bytes`(받는 넷과 실패), `the_refused_shapes_of_the_variants_are_not_understood`(거부 셋과 `done`의 `detail` 쓰기), `the_refusal_of_a_computed_commands_callback_has_its_bytes`(콜백과 거부 답의 바이트), `the_calc_transcript_bodies_read_and_write_their_bytes`. 판 5 줄은 `tests/computed_lines/`(`calc.run.jsonl`의 n 8·9·10, `v5.lines`의 계산 줄 셋, 근원 원소의 `weak`(`a_not_known_input_carries_its_weak_member`), 근원 원소의 거부(`weak`의 다른 철자와 `false` 포함)). 앞 판의 묶음 D 대화록 `fixtures/s5/control/command.transcript`의 바이트는 `every_request_result_and_error_matches_the_hand_written_body_bytes`가 그대로 본다.
+- **손 기준의 고침(판정 J132 2).** `fixtures/s11/calc/calc.run.jsonl`의 n 9(계산 값의 `let`)는 명령을 `"command":"calc.abs_diff@1","output":"value"`로 썼다(P2-C의 잘못). 기록 판 2부터 `let`의 명령은 객체 `"command":{"id":…,"output":…}`다(`hbs_record.md`의 「`let`의 원천」, `fixtures/s7/ends/`, 이 크레이트의 `end_lines`). CALC-N1 수정 회차 1이 그 한 줄을 계약 철자로 고쳤고(다른 바이트는 그대로), 시험은 그 줄을 그대로 견준다(`the_let_of_the_calc_record_reads_and_writes_as_its_hand_bytes`, `hbs_cli`의 `tests/calc/`).
+- **지식 정적 입력의 따르는 타입(CALC-N1, 리뷰 F5).** `static_input`의 명령 인자와 출력의 `ty`에 철자 셋이 더해졌다: 인자 `quantity`는 `"any_quantity"`, 인자 `like:<a>`와 출력 `like = "<a>"`는 `{"like":"<a>"}`, 출력 `like_unit = "<u>"`는 `{"like_unit":"<u>"}`다(`hbs_schema::ValueType`의 `AnyQuantity`, `Like`, `LikeUnit`). 계산 출력의 `origin`은 `"computed"`다. 스냅샷 판은 2 그대로다(`hbs_knowledge_mcp.md`의 「판 2의 넓힘」). 시험: `tests/knowledge`의 `the_static_input_carries_the_following_types_of_a_code_command`(철자와 복원).
 - 정책: `tools/policy/wire-fields.txt`에 `computed_from`, `suite_stop`, `bench_local_mismatch`, `computed_command`, `suite_selection`, `suite_entries`, `suite_duts`, `suite_invalid`, `no_address`를 더했다. 흔하거나 다른 크레이트가 철자로 쓰는 이름 `bench_local`, `suite`, `stop_on`, `arg`는 `wire-keys.txt`에 더했다(키로만 막는다. `from`, `detail`, `layer`, `unavailable`은 이미 있다).

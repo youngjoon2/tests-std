@@ -55,6 +55,7 @@ fn rig() -> (Context, Run) {
         waiting: Waiting::Adapter,
         seen: 0,
         evidence: Origin::Unknown,
+        computed: None,
     });
     (context, run)
 }
@@ -275,6 +276,7 @@ fn the_let_of_a_command_output_names_the_command_and_its_output() {
         &seen,
         at,
         hbs_schema::ClockName::Engine,
+        None,
     );
     assert_eq!(
         line,
@@ -287,6 +289,7 @@ fn the_let_of_a_command_output_names_the_command_and_its_output() {
             },
             value: Value::Int(1200).into(),
             origin: Some(Origin::Acknowledged),
+            computed_from: None,
             evidence: Some(hbs_schema::TimeInterval {
                 earliest: Some(Nanos(2)),
                 latest: Nanos(5),

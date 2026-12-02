@@ -4,8 +4,8 @@
 //! is TOML written here; its tree is built by hand with `TreeBuilder` over that text.
 
 use hbs_bench::{
-    CodeCommandDecl, CommandEntry, DriverBody, DriverDecl, OutputSchema, PackManifest, ParamSchema,
-    RunSpec, Version, VersionReq, decode_manifest,
+    CodeCommandDecl, CommandEntry, DriverBody, DriverDecl, OutputKind, OutputSchema, PackManifest,
+    ParamSchema, RunSpec, Version, VersionReq, decode_manifest,
 };
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, name, type_id, type_name};
 use hbs_schema::{Decoded, EffectClass, Layer, Origin, Spanned, Tree};
@@ -249,7 +249,7 @@ fn a_manifest_decodes_every_declaration() {
                 }],
                 outputs: vec![OutputSchema {
                     name: name("value"),
-                    unit: Some("V".to_owned()),
+                    kind: Some(OutputKind::Unit("V".to_owned())),
                     origin: Origin::Measured,
                     class: written(&text, "level"),
                 }],
@@ -258,6 +258,7 @@ fn a_manifest_decodes_every_declaration() {
                 sim_host_only: true,
             }),
         ],
+        command_vectors: None,
     };
     assert_eq!(manifest, expected);
 }
@@ -641,5 +642,144 @@ fn a_command_has_the_findings_of_its_form() {
             error("word-unknown", Layer::Structure, only(&text, "\"device\"")),
             error("name-invalid", Layer::Syntax, only(&text, "\"console@1\"")),
         ],
+    );
+}
+
+/// Contract change P2-C (`hbs_bench.md` 35, ADR 0059): an output says what it is by one of
+/// `unit`, `type`, `like` and `like_unit` (or none, which the registry refuses), and its origin
+/// may be `computed`; the root key `command_vectors` names a listed file of a pack with code
+/// commands. The slips: a kind key read as another, a name of `like` kept as a text, the
+/// computed origin refused, `command_vectors` dropped.
+#[test]
+fn the_widened_output_keys_and_the_command_vectors_decode() {
+    let files = ["pack.toml", "bin/c.exe", "v.toml"];
+    let rest = "command_vectors = \"v.toml\"\n\n[[command]]\nid = \"acme.c@1\"\nrun = { program = \"bin/c.exe\" }\noutputs = { a = { type = \"int\", origin = \"computed\", class = \"level\" }, b = { like = \"x\", origin = \"computed\", class = \"level\" }, c = { like_unit = \"u\", origin = \"computed\", class = \"level\" }, d = { origin = \"computed\", class = \"level\" } }\n";
+    let kind = |key: &str, value: &str| {
+        inline(vec![
+            (key, value),
+            ("origin", "computed"),
+            ("class", "level"),
+        ])
+    };
+    let (text, tree) = manifest_of("widened_outputs", "acme", &files, rest, |b| {
+        b.pair("command_vectors", TreeItem::text("v.toml"))
+            .array_header(&["command"])
+            .pair("id", TreeItem::text("acme.c@1"))
+            .pair("run", inline(vec![("program", "bin/c.exe")]))
+            .pair(
+                "outputs",
+                TreeItem::inline(vec![
+                    ("a", kind("type", "int")),
+                    ("b", kind("like", "x")),
+                    ("c", kind("like_unit", "u")),
+                    (
+                        "d",
+                        inline(vec![("origin", "computed"), ("class", "level")]),
+                    ),
+                ]),
+            )
+    });
+    let manifest = clean(decode_manifest(&tree, Some("acme")));
+    assert_eq!(
+        manifest.command_vectors,
+        Some(written_nth(&text, "v.toml", 2))
+    );
+    let [CommandEntry::Code(code)] = manifest.commands.as_slice() else {
+        panic!("one code command");
+    };
+    let spanned_name = |value: &str| Spanned {
+        value: name(value),
+        range: only(&text, &format!("\"{value}\"")),
+    };
+    let kinds: Vec<(&str, Option<OutputKind>, Origin)> = code
+        .outputs
+        .iter()
+        .map(|output| (output.name.as_str(), output.kind.clone(), output.origin))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (
+                "a",
+                Some(OutputKind::Type(written(&text, "int"))),
+                Origin::Computed
+            ),
+            (
+                "b",
+                Some(OutputKind::Like(spanned_name("x"))),
+                Origin::Computed
+            ),
+            (
+                "c",
+                Some(OutputKind::LikeUnit(spanned_name("u"))),
+                Origin::Computed
+            ),
+            ("d", None, Origin::Computed),
+        ]
+    );
+}
+
+/// Two kind keys in one output are `key-conflict` on the later one (each later one), a `like`
+/// that is no name is `name-invalid` on its value; `command_vectors` in a manifest without code
+/// commands is `key-unknown` on the key, and its path, like every path, must be listed. The
+/// slips: the first key of a conflict refused or the later one kept, a pack without code
+/// commands that carries vectors.
+#[test]
+fn the_widened_keys_have_the_findings_of_their_rules() {
+    let files = ["pack.toml", "bin/c.exe"];
+    let rest = "command_vectors = \"v.toml\"\n\n[[command]]\nid = \"acme.c@1\"\nrun = { program = \"bin/c.exe\" }\noutputs = { a = { unit = \"V\", type = \"int\", like = \"x\", origin = \"computed\", class = \"level\" }, b = { like = \"1x\", origin = \"computed\", class = \"level\" } }\n";
+    let (text, tree) = manifest_of("widened_refused", "acme", &files, rest, |b| {
+        b.pair("command_vectors", TreeItem::text("v.toml"))
+            .array_header(&["command"])
+            .pair("id", TreeItem::text("acme.c@1"))
+            .pair("run", inline(vec![("program", "bin/c.exe")]))
+            .pair(
+                "outputs",
+                TreeItem::inline(vec![
+                    (
+                        "a",
+                        inline(vec![
+                            ("unit", "V"),
+                            ("type", "int"),
+                            ("like", "x"),
+                            ("origin", "computed"),
+                            ("class", "level"),
+                        ]),
+                    ),
+                    (
+                        "b",
+                        inline(vec![
+                            ("like", "1x"),
+                            ("origin", "computed"),
+                            ("class", "level"),
+                        ]),
+                    ),
+                ]),
+            )
+    });
+    let decoded = decode_manifest(&tree, Some("acme"));
+    assert!(decoded.value.is_none());
+    assert_findings(
+        &decoded.diagnostics,
+        &[
+            error("file-not-listed", Layer::Binding, only(&text, "\"v.toml\"")),
+            error("key-conflict", Layer::Structure, only(&text, "type")),
+            error("key-conflict", Layer::Structure, nth(&text, "like", 1)),
+            error("name-invalid", Layer::Syntax, only(&text, "\"1x\"")),
+        ],
+    );
+    let rest = "command_vectors = \"pack.toml\"\n";
+    let (text, tree) = manifest_of("vectors_without_code", "acme", &["pack.toml"], rest, |b| {
+        b.pair("command_vectors", TreeItem::text("pack.toml"))
+    });
+    let decoded = decode_manifest(&tree, Some("acme"));
+    assert!(decoded.value.is_none());
+    assert_findings(
+        &decoded.diagnostics,
+        &[error(
+            "key-unknown",
+            Layer::Structure,
+            only(&text, "command_vectors"),
+        )],
     );
 }

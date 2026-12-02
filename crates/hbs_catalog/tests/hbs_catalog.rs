@@ -37,6 +37,8 @@ mod builders;
 #[cfg(feature = "fixtures")]
 mod cases;
 #[cfg(feature = "fixtures")]
+mod code_commands;
+#[cfg(feature = "fixtures")]
 mod commands;
 #[cfg(feature = "fixtures")]
 mod csv_map;

@@ -274,6 +274,7 @@ pub fn manifest_relay8() -> PackManifest {
         }],
         types: Vec::new(),
         commands: Vec::new(),
+        command_vectors: None,
     }
 }
 

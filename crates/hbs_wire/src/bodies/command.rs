@@ -1,6 +1,8 @@
 //! Bundle D shares value and evidence codecs with device calls.
 use super::*;
-use crate::command::{Finished, Invoke as Callback, Record, Run, Wait};
+use crate::command::{
+    CommandOutput, ComputedValue, Finished, Invoke as Callback, Record, Run, Wait,
+};
 bodies!(Run, Finished, Callback, Wait, Record);
 
 pub(super) fn write_named<T: Shape>(
@@ -65,17 +67,103 @@ impl Shape for Run {
     }
 }
 impl Shape for Finished {
+    /// `outcome, outputs, detail?` (contract change P2-C): the detail of an outcome that is not
+    /// `done`; a `done` result has none.
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.string(
             "outcome",
             spelling("outcome", &self.outcome, Outcome::as_str, Outcome::parse)?,
         );
-        write_named(out, "outputs", &self.outputs)
+        write_named(out, "outputs", &self.outputs)?;
+        if let Some(detail) = &self.detail {
+            if self.outcome == Known::Known(Outcome::Done) {
+                return Err(WireError::Unencodable {
+                    detail: "detail: a done result has no detail".to_owned(),
+                });
+            }
+            out.string("detail", detail);
+        }
+        Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let outcome = known(fields, "outcome", Outcome::parse)?;
+        let outputs = read_named(fields, "outputs")?;
+        let detail = fields.opt_string("detail")?;
+        // A `done` result that says why it failed is not understood (`hbs_wire.md`, "P2-C").
+        if detail.is_some() && outcome == Known::Known(Outcome::Done) {
+            return Err(WireError::WrongType { field: "detail" });
+        }
         Ok(Self {
-            outcome: known(fields, "outcome", Outcome::parse)?,
-            outputs: read_named(fields, "outputs")?,
+            outcome,
+            outputs,
+            detail,
+        })
+    }
+}
+impl Shape for CommandOutput {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        match self {
+            CommandOutput::Observed(value) => value.write(out),
+            CommandOutput::Computed(value) => value.write(out),
+        }
+    }
+    /// An output whose `origin` is `computed` is a computed one; any other is an observed one
+    /// with its time (`hbs_wire.md`, "P2-C").
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let computed = fields
+            .opt("origin")
+            .map(|node| node.string("origin"))
+            .transpose()?
+            .is_some_and(|origin| origin == Origin::Computed.as_str());
+        if computed {
+            ComputedValue::read(fields).map(CommandOutput::Computed)
+        } else {
+            ValueOut::read(fields).map(CommandOutput::Observed)
+        }
+    }
+}
+impl Shape for ComputedValue {
+    /// `value, unit?, as?, origin`: the spelling of section 4.1 and the origin `computed`; no
+    /// `t` and no `clock` (a computed value has no device time).
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        let text = self.value.get();
+        let readable = serde_json::from_str::<String>(text).is_ok()
+            || (self.kind.is_some() && serde_json::from_str::<bool>(text).is_ok());
+        if !readable {
+            return Err(WireError::Unencodable {
+                detail: "value: a computed value is a JSON string, or a JSON bool with as"
+                    .to_owned(),
+            });
+        }
+        out.raw("value", text);
+        if let Some(unit) = &self.unit {
+            out.string("unit", unit);
+        }
+        write_kind(out, &self.kind)?;
+        out.string("origin", Origin::Computed.as_str());
+        Ok(())
+    }
+    /// A computed output that holds a time or a clock is not understood (`hbs_wire.md`,
+    /// "P2-C", rule 1).
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let value = fields.req("value")?;
+        let kind = fields.opt("as");
+        if !argument_value(kind.is_some(), value) {
+            return Err(WireError::WrongType { field: "value" });
+        }
+        if fields.string("origin")? != Origin::Computed.as_str() {
+            return Err(WireError::WrongType { field: "origin" });
+        }
+        if fields.opt("t").is_some() {
+            return Err(WireError::WrongType { field: "t" });
+        }
+        if fields.opt("clock").is_some() {
+            return Err(WireError::WrongType { field: "clock" });
+        }
+        Ok(ComputedValue {
+            value: value.raw_json(),
+            unit: fields.opt_string("unit")?,
+            kind: kind_of(kind)?,
         })
     }
 }

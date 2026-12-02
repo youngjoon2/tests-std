@@ -112,7 +112,9 @@ fn covers(found: &BTreeSet<String>, known: &[&str], what: &str) {
 }
 
 fn origins() -> Vec<&'static str> {
-    // A match without a wildcard: an origin added to the schema fails to compile here.
+    // A match without a wildcard: an origin added to the schema fails to compile here. The origin
+    // `computed` (ADR 0059) is a code command's value: no device reading gives it, so bundle A
+    // does not spell it and it is not in this list.
     let all = [
         Origin::Commanded,
         Origin::Acknowledged,
@@ -129,6 +131,7 @@ fn origins() -> Vec<&'static str> {
             | Origin::SetpointReadback
             | Origin::Measured
             | Origin::Unknown => {}
+            Origin::Computed => panic!("not a device origin"),
         }
     }
     all.iter().map(Origin::as_str).collect()

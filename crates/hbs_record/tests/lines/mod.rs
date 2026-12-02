@@ -308,6 +308,7 @@ fn a_row_holds_what_its_line_recorded_and_nothing_else() {
         },
         value: LineValue::Known(Value::Quantity(volts(12, 0))),
         origin: Some(Origin::Measured),
+        computed_from: None,
         evidence: Some(TimeInterval {
             earliest: Some(Nanos(5)),
             latest: Nanos(6),

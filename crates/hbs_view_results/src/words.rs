@@ -129,6 +129,8 @@ fn origin(lang: hbs_ui::UiLanguage, s: Origin) -> &'static str {
         Origin::SetpointReadback => {
             hbs_schema::language::StatusWord::SetpointReadback.label_with(lang.labels())
         }
+        // ADR 0059: a code command's computed value. Its inputs' words are package CALC-G's.
+        Origin::Computed => hbs_schema::language::StatusWord::Computed.label_with(lang.labels()),
         Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
     }
 }

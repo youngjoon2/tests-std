@@ -332,6 +332,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             clock: None,
             value: None,
             origin: None,
+            computed_from: None,
             samples: 12,
             gap: None,
             verdict: Verdict::Fail,

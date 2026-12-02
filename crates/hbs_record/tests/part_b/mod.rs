@@ -243,6 +243,7 @@ fn let_line(step: StepRef) -> EventBody {
             symbol: "rpm".to_owned(),
         }),
         origin: Some(Origin::Measured),
+        computed_from: None,
         evidence: Some(instant()),
         clock: Some(ClockName::Virtual),
     })

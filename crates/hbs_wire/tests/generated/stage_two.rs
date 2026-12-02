@@ -688,6 +688,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 clock,
                 value: g.maybe(Gen::line_value),
                 origin: g.maybe(|g| g.pick(&ORIGINS)),
+                computed_from: None,
                 samples: g.u32(),
                 gap: g.maybe(Gen::u64),
                 verdict: g.pick(&verdicts()),
@@ -789,6 +790,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 source,
                 value: g.line_value(),
                 origin,
+                computed_from: None,
                 evidence,
                 clock,
             })

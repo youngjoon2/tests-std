@@ -3700,7 +3700,7 @@ sim = "host_only"
 | 키 | 뜻 |
 |---|---|
 | `run` | `{ program = "bin/x.exe" }` 또는 `{ interpreter = "python", args = [...] }`. PATH를 찾지 않고, 인터프리터의 절대 경로는 허용할 때 적습니다 |
-| `params`, `outputs` | `{이름} = { type, range, default }`, `{이름} = { unit, origin, class }`(`origin`과 `class`는 꼭 적습니다) |
+| `params`, `outputs` | `{이름} = { type, range, default }`, `{이름} = { unit, origin, class }`(`origin`과 `class`는 꼭 적습니다). 출력은 `unit` 대신 `type`, `like`, `like_unit` 가운데 하나를 쓸 수 있습니다(아래 「계산하는 코드 명령」) |
 | `roles`, `effects` | `{역할 인자} = "{타입}"`, 효과 등급 철자의 배열(`observe`, `setpoint` 같은 것) |
 | `sim` | `"host_only"`만 받습니다. 장비에는 호스트 콜백으로만 닿는다는 선언입니다 |
 
@@ -3710,6 +3710,24 @@ sim = "host_only"
 - `host_only`를 선언하지 않은 코드 명령은 시뮬레이션 사전 점검이 「시뮬레이션할 수 없음 · cannot-simulate」({명령 id})로 거절하고 아무 프로그램도 띄우지 않습니다.
 - 벤치 실행은 허용한 팩의 코드 명령만 띄웁니다. 아니면 `code-host-unavailable`과 그 이유로 거절합니다. 벤치와 시뮬레이션은 같은 명령 호스트를 씁니다: 팩마다 연결 하나이고 같은 팩의 다음 호출도 그 연결에서 돕니다.
 - 사전 점검은 실행이 적용하는 부분(고른 테스트 가운데 건너뛰지 않은 것과 그 파일의 `setup`·`teardown`)의 코드 명령만 봅니다.
+
+**계산하는 코드 명령.** 읽은 값 둘의 차처럼 인자에서 값을 계산하는 명령은 그 출력의 출처를 `computed`로 선언합니다.
+
+```toml
+[[command]]
+id = "lab.diff@1"
+run = { program = "bin/lab.exe" }
+params = { a = { type = "quantity" }, b = { type = "like:a" } }
+outputs = { value = { like = "a", origin = "computed", class = "level" } }
+sim = "host_only"
+```
+
+- 출력은 `unit`(고정 단위), `type`(`int`, `bool`, `text`, 열거 `(a|b)`), `like = "{인자}"`(그 인자가 받은 양의 차원), `like_unit = "{unit 인자}"`(그 인자가 준 단위) 가운데 정확히 하나를 씁니다. 둘 이상이면 `key-conflict`, 하나도 없으면 `unit-missing`입니다.
+- 인자 타입 `quantity`는 어느 차원이든 양 하나, `like:{인자}`는 그 인자와 같은 차원의 양입니다. 따를 인자가 없거나 양이 아니면 `like-unknown`입니다. 계획이 정적으로 봅니다: `call lab.diff a=1V b=1A`는 `1A`에 `dimension-mismatch`이고, `let dv = call lab.diff a=$v b=11900mV` 뒤의 `expect $dv <= 200 mV`는 전압끼리 견줍니다. 출력이 정수·참거짓·글·열거이면 `==`에 허용 오차가 필요 없습니다.
+- 출처 `computed`의 명령은 역할과 효과를 선언하지 않고(`computed-reaches-device`), 출력이 모두 계산이어야 합니다(`computed-mixed`). 장비에 닿는 길이 없습니다: 그 프로그램이 호스트 콜백을 부르면 모두 `rejected`(`computed_command`)로 거부되고, 호출은 결과를 기다립니다.
+- 기록은 계산 값의 출처를 `computed`로 적고 입력의 출처(근원)를 함께 적습니다: `command_value`의 `from`, `let`과 판정 줄의 `computed_from`(예: `[{"arg":"a","origin":"measured"}]`, 리터럴만 받은 값은 `[]`). 근원에 `commanded_unconfirmed`나 `unknown`이 있거나, 인자가 받은 값이 그 필드가 「모름」으로 선언한 낱말이면(근원 원소에 `"weak":"not_known"`) 그 값에 건 조건은 「판정 불가(약한 근거)」입니다. 그 낱말에 직접 건 조건과 같습니다. 계산 값에는 장비의 시각이 없습니다. 내보내기(JUnit, CSV)는 출처 `computed`만 싣고 근원은 싣지 않습니다.
+- 계산이 실패하면(0으로 나눔 같은 것) 그 줄은 노드 오류이고 원인은 프로그램이 준 까닭입니다: 결과 줄 「노드 오류: … (command: failed · division_by_zero)」. 값을 0이나 빈 글로 채우지 않습니다.
+- 제품 팩 `calc`(차, 합, 배율, 비, 전력, 저항, 비트, 정규식)는 이 판에 아직 없습니다. 화면의 출처 칸은 근원 없이 `계산`으로만 보입니다.
 
 ### 기술 파일의 Modbus TCP와 레지스터
 

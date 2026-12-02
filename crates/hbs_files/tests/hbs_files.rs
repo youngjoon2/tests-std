@@ -22,6 +22,8 @@
 mod archive;
 mod bench_layers;
 #[cfg(feature = "fixtures")]
+mod calc_declarations;
+#[cfg(feature = "fixtures")]
 mod chains;
 mod data_files;
 #[cfg(feature = "fixtures")]

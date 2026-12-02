@@ -338,6 +338,7 @@ pub(crate) fn verdict(step: StepRef, mode: Mode, verdict: Verdict, judge: Judge)
         clock: if timed { virt() } else { None },
         value: judge.value,
         origin: judge.origin,
+        computed_from: None,
         samples: judge.samples,
         gap: judge.gap,
         verdict,
@@ -448,6 +449,7 @@ pub(crate) fn let_line(
         },
         value,
         origin: Some(origin),
+        computed_from: None,
         evidence: Some(TimeInterval {
             earliest: Some(Nanos(earliest)),
             latest: Nanos(latest),

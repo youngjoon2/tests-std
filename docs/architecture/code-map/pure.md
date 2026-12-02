@@ -175,9 +175,9 @@ flowchart TD
 | `unit.rs` | 차원, 단위, 제품 단위 표, 팩 단위 선언, 양. 양의 읽기, 변환, 비교, 더하기 | `Dimension`, `Unit`, `UnitTable`(`product`, `with_units`, `lookup`), `UnitDecl`, `UnitProblem`, `Quantity`(`parse`, `convert`, `to_nanos`), `QuantityError` | 4.1~4.6 |
 | `tolerance.rs` | 허용 오차 `v +- tol`의 끝 | `Tolerance` | 4.7 |
 | `name.rs` | 이름, 타입 이름, 타입 id | `Name`, `TypeName`, `TypeId` | 5 |
-| `value.rs` | 값과 그 값 타입 | `Value`, `ValueType` | 6 |
+| `value.rs` | 값과 그 값 타입. 꾸러미 CALC-N1이 코드 명령만 쓰는 따르는 타입 셋(`AnyQuantity`, `Like`, `LikeUnit`)을 더했다 | `Value`, `ValueType` | 6 |
 | `rating.rs` | 정격과 주소 범위 | `Rating`, `AddressRange` | 6.1 |
-| `label.rs` | 고정 라벨의 닫힌 철자 표: 효과 등급, 출처, 원천, 시계 이름, 판정과 그 이유. 계약 변경 P2-C가 벤치 값의 층과 실행 묶음의 멈춤 낱말을 더했다(벤치 모델과 기록이 한 표를 쓴다) | `EffectClass`, `Origin`, `Source`, `ClockName`, `Verdict`, `VerdictKind`, `InconclusiveReason`, `NotEvaluatedReason`, `SkipReason`, `BenchLayer`, `StopOn`(`stops`) | 7, [hbs_bench.md](../../interfaces/hbs_bench.md) 33·34 |
+| `label.rs` | 고정 라벨의 닫힌 철자 표: 효과 등급, 출처, 원천, 시계 이름, 판정과 그 이유. 계약 변경 P2-C가 벤치 값의 층과 실행 묶음의 멈춤 낱말을 더했다(벤치 모델과 기록이 한 표를 쓴다). 꾸러미 CALC-N1이 출처 `Computed`(사다리 밖, `rank`는 `Option`, 상한 대조 `at_most`)를 더했다 | `EffectClass`, `Origin`, `Source`, `ClockName`, `Verdict`, `VerdictKind`, `InconclusiveReason`, `NotEvaluatedReason`, `SkipReason`, `BenchLayer`, `StopOn`(`stops`) | 7, [hbs_bench.md](../../interfaces/hbs_bench.md) 33·34 |
 | `time.rs` | 이름 있는 시계 위의 나노초. 시계 이름은 값을 담는 자리가 붙인다 | `Nanos`, `TimeSpan`, `TimeInterval` | 8.1 |
 | `step.rs` | 내용 다이제스트와 단계 참조 | `Digest`, `StepRef`, `ScopeSeg` | 8.2, 8.3 |
 | `note.rs` | 지적과 결과에 붙는 주석: 한계에 견준 값 하나, 상대가 한 말 | `LimitNote`, `Detail` | 9.1 |
@@ -313,7 +313,7 @@ flowchart TD
 | `pack.rs` | 레지스트리가 쥔 팩: 찾은 자리, 쓰인 상태, 다이제스트, 타입 밖의 선언 | `PackEntry`, `PackPlace`, `PackState`, `DriverSummary` | 23.2, 23.3 |
 | `command.rs` | 명령 정의의 한 꼴과 타입이 만드는 멤버 명령 | `CommandDef`, `CommandId`, `CommandKind`, `CommandOrigin`, `Effects`, `member_commands`, `group_command`, `MAX_CALL_DEPTH` | 23.5, 23.6 |
 | `group.rs` | 그룹 명령: `group` 줄 하나의 정의와 그 줄들에서 도출하는 효과 | (내부) `define`, `derive` | 23.6 |
-| `code_command.rs` | 코드 명령 선언의 값을 고른 팩의 단위로 푼다 | `CodeDeclaration`, `CodeParameter`, `CodeOutput` | [5단계 계약 39 · 코드 명령](../../interfaces/hbs_catalog.md#5단계-계약-39--코드-명령) |
+| `code_command.rs` | 코드 명령 선언의 값을 고른 팩의 단위로 푼다. 꾸러미 CALC-N1이 넓힌 선언(인자 `quantity`·`like:`, 출력의 네 꼴, 출처 `computed`와 그 규칙, 지적 `like-unknown`·`computed-mixed`·`computed-reaches-device`)을 묶는다 | `CodeDeclaration`, `CodeParameter`, `CodeOutput`, `CodeOutputKind`, `is_computed` | [5단계 계약 39 · 코드 명령](../../interfaces/hbs_catalog.md#5단계-계약-39--코드-명령) |
 | `csv.rs` | 테스트 문서를 CSV와 주고받을 때 쓰는 명령 철자 선언(`csv-map.toml`)의 복호 | `decode_csv_map`, `CsvMapFile`, `CsvCommand`, `CsvCommands`, `CsvLookup`, 판 2(꾸러미 CSVD)의 `CsvTarget`, `CsvSource`, `CsvKey`(빌린 보기), `CsvKind::Call`, `EXPECTED_MIN`, `EXPECTED_MAX`. 판 1과 판 2를 읽고, 판 2는 `const`, `words`, `unit`, `kind = "call"`, 기대의 범위를 더 받는다 | [테스트 문서의 CSV 형식](../../interfaces/hbs_catalog.md#테스트-문서의-csv-형식) |
 | `keyword.rs` | 엔진 키워드의 카탈로그 항목. `hbs_script`의 줄 머리 키워드마다 한국어 제목과 도움말 한 줄 | `KEYWORD_ENTRIES`, `keyword_entry`, `KeywordEntry` | 25 |
 | `search.rs` | 명령 검색. 어디에 어떻게 맞는지로만 순위를 매기고 뜻이나 쓰임으로 매기지 않는다 | `Hit`, `HitField` | 23.7 |
@@ -381,7 +381,7 @@ flowchart TD
 | `identity.rs` | 연 장비의 신원 상태: 벤치가 선언한 단서와 열기 응답의 보고를 견준다. 실패하면 닫힌 쪽이다 | `identity_state`, `IdentityState`, `ReportedIdentity`, `IdentityGap` | 31.3 |
 | `address.rs` | 전송마다 장비 주소의 꼴과 정규형(장비 잠금의 열쇠). OS 열거와 무관하게 읽는다 | `TransportAddress`(`read`, `normal_form`), `AddressProblem`, `UsbSelection`, `UsbTransport` | 31.2, [4단계 주소 계약](../../interfaces/hbs_bench.md#4단계-주소-계약) |
 | `project.rs` | 프로젝트 파일 `hbstudio.toml`: 팩 판과 타입의 주 판 고정, 판과 판 요구의 읽기 | `Project`, `PackPin`, `TypePin`, `Version`, `VersionReq`, `decode_project` | 23 |
-| `manifest.rs` | 팩 매니페스트 `pack.toml`: 팩이 선언하는 것 전부(정적으로) | `PackManifest`, `DriverDecl`, `DriverBody`, `RunSpec`, `CodeCommandDecl`, `ParamSchema`, `decode_manifest` | 24 |
+| `manifest.rs` | 팩 매니페스트 `pack.toml`: 팩이 선언하는 것 전부(정적으로). 꾸러미 CALC-N1이 출력의 네 종류 키와 뿌리의 `command_vectors`를 더했다 | `PackManifest`, `DriverDecl`, `DriverBody`, `RunSpec`, `CodeCommandDecl`, `ParamSchema`, `OutputSchema`, `OutputKind`, `decode_manifest` | 24, 35 |
 | `profile_edit.rs` | 검토 중인 DUT 프로필 편집이 닿는 의미 경로를 확인한다. 범위를 모르면 거부다 | `profile_edit`, `ProfileKeyChange`, `ProfileEditError` | [DUT 프로필 제안 검사](../../interfaces/hbs_bench.md#dut-프로필-제안-검사-6단계-계약-23) |
 | `kind.rs` | 복호기 지적의 고정 이름, 심각도, 층. 계약 변경 P2-C가 로컬 층의 둘과 골격 표시 `not-in-this-stage`를 더했다(41개) | `BenchKind` | 6, 25, 33.6 |
 | `local.rs` | 벤치의 로컬 층(P2-C, ADR 0057): 로컬 층 파일의 모델과, 두 층을 합친 벤치와 값마다의 층. 복호와 합침은 골격(`not-in-this-stage`)이고 LB-N이 채운다 | `local::BenchLocal`, `local::LocalDevice`, `local::DeviceLayers`, `local::LayeredBench`, `local::decode_bench_local`, `local::layer_bench`, `local::LOCAL_SUFFIX` | 33 |
@@ -450,7 +450,7 @@ flowchart TD
 | `head.rs` | 테스트와 파일 범위: 테스트 머리(`id`, `tags`, `duts`, `needs`, `on fail`, `watch`), 실행 프로필에 맞는지, 구획 | (내부) `FileParts`, `polled` | 3.1, 3.2, 4.2, 4.10 |
 | `action.rs` | 동작 줄과 `start` 줄: 역할, 타입의 멤버, 이름으로 묶은 인자, 선언된 기본값과 범위, 한계에 묶인 값의 정적 검사 | (내부) `defaults`, `written_arguments` | 3.4, 4.3, 4.7 |
 | `observe.rs` | 조건과 창: 조건이 읽는 것, 레벨과 사건의 부류 규칙, 시험과 값, `within` 줄과 그 판정 줄, `let` 줄 | (내부) `Site`, `Source` | 3.5, 3.6, 4.4, 4.5, 4.10 |
-| `expand.rs` | 파일, 이름, 호출: `import` 줄과 파일마다의 이름 공간, `call` 줄을 그룹으로 풀어 호출 자리에 펼치기 | (내부) `Space`, `Group`, `Procedure` | 3.2, 4.10 |
+| `expand.rs` | 파일, 이름, 호출: `import` 줄과 파일마다의 이름 공간, `call` 줄을 그룹으로 풀어 호출 자리에 펼치기. 코드 명령의 인자 묶기는 따르는 차원(`quantity`, `like:`)과 출력의 타입(`output_type`)을 푼다(꾸러미 CALC-N1) | (내부) `Space`, `Group`, `Procedure` | 3.2, 4.10 |
 | `value.rs` | 쓴 값을 선언이 준 타입에 묶는다. 단위는 쓴 단위를 표에서 찾고 바꾸지 않는다. `$dut.<경로>`는 실행 프로필의 값이다 | (내부) `literal`, `fits`, `range_fault` | 3.3, 3.4, 4.3, 4.10 |
 | `sequence.rs` | 범위 안 줄의 차례가 쥐는 것: `energize-unset`, `left-held`, `stop-without-start`, `start-duplicate` | (내부) `LineWalk`, `Owner` | 4.13 |
 | `node.rs` | 계획의 노드: 실행 줄마다 무엇이 되는지, 창, 판정 줄, 값, 실행이 채우는 이름 | `PlanNode`, `PlanNodeKind`, `PlanValue`, `PlanWindow`, `WindowAnchor`, `Observation`, `PlanTestExpr`, `SlotId`, `Invoke` | 3 |
@@ -537,9 +537,9 @@ flowchart TD
 | `walk.rs` | 계획의 파일 범위 걷기(파일 `setup`, 고른 테스트, 파일 `teardown`, 해제). 노드 목록마다 프레임 하나, 폴링하는 줄. 이 계층에서 가장 큰 파일(6,071줄) | (내부) `Walk`, `step`, `leave_all`, `release_scope` | 5.2~5.6, 16.6~16.11 |
 | `judge.rs` | 판정: 조건 대 값, 창 밖 `expect`의 한 번 읽기, 폴링 줄의 표본, 채널의 끝 상태. 표본의 구간은 그 읽기의 교환 구간(호스트가 준 시각)이고, 어댑터가 값과 함께 보고한 시각은 기록만 한다 | (내부) `holds`, `check`, `end_state` | 5.3, 5.4, 5.7, 16.5, 16.7, 16.8, 16.12 |
 | `stream.rs` | 사건 관찰자: 구독의 연속성과 워터마크, 사건 읽기를 보는 줄의 판정. 줄은 장벽으로 무장한다 | (내부) `Subscription`, `EventLine` | 16.3, 16.4, 16.7, 16.8, 16.13 |
-| `value.rs` | 줄이 돌 때 푸는 계획 값, `let`과 반복 변수의 칸, 안전 상태 확인 조건의 값을 선언된 타입에 묶기 | (내부) `resolve`, `Slots`, `bind` | 16.11 |
+| `value.rs` | 줄이 돌 때 푸는 계획 값, `let`과 반복 변수의 칸, 안전 상태 확인 조건의 값을 선언된 타입에 묶기. 계산 값의 근원(`inputs_of`)과 근원 원소의 약함(`weak_input`: 약한 출처나 「모름」 낱말, 꾸러미 CALC-N1) | (내부) `resolve`, `Slots`, `bind`, `inputs_of`, `weak_input` | 16.11 |
 | `control.rs` | 명령 경계에서의 명시적 제어: 사람의 정지, 실행의 끝, 끝 뒤에 받은 끝. 호스트 타이머 혼자 권한을 주지 않는다 | (내부) `Control`, `say_end` | 17.12.1~17.12.3, [FX-STOP](../../interfaces/hbs_engine.md#fx-stop-사람의-정지와-기록-fr-판정-96-d-1) |
-| `command.rs` | 엔진 안의 걸린 외부 코드 명령 하나. 어댑터는 형식 역할에 대고, 호스트가 연결의 요청 id를 엔진의 호출에 잇는다 | `command::Invocation`, `command::Launch`, `command::Callback`, `command::Input`, `command::Effect`, `command::prepare` | [5단계 계약 39 · 코드 명령](../../interfaces/hbs_engine.md#5단계-계약-39--코드-명령) |
+| `command.rs` | 엔진 안의 걸린 외부 코드 명령 하나. 어댑터는 형식 역할에 대고, 호스트가 연결의 요청 id를 엔진의 호출에 잇는다. 계산 명령(꾸러미 CALC-N1)은 근원을 지니고 콜백을 거부하며, 출력은 그 호출의 타입으로 대조한다 | `command::Invocation`, `command::Launch`, `command::Callback`, `command::Input`, `command::Effect`, `command::prepare`, `command::place_in_call`, `command::unit_in_call` | [5단계 계약 39 · 코드 명령](../../interfaces/hbs_engine.md#5단계-계약-39--코드-명령) |
 | `manual.rs` | 수동 조작: 살아 있는 세션과 같은 일회용 `CheckedCall`을 쓴다 | `manual::Request` | [계약 39의 디버그·수동·코드 명령 제어](../../interfaces/hbs_engine.md#계약-39의-디버그수동코드-명령-제어-판정-80) |
 | `debug.rs` | 실행 중 디버거 결정. 다음 호출을 보낼 실행의 몫이다 | `DebugAction`, `DebugPhase`, `DebugPosition` | [계약 39의 디버그·수동·코드 명령 제어](../../interfaces/hbs_engine.md#계약-39의-디버그수동코드-명령-제어-판정-80) |
 | `inspect.rs` | 디버그 멈춤이 보이는 것: 범위가 쥔 것, 디버거 대상의 상태, 무장한 관찰자. 엔진이 이미 가진 것만이고 호출을 하지 않는다 | `Inspection`, `HeldEntry`, `TargetEntry`, `ObserverEntry`, `Bounded`, `INSPECTION_ENTRIES_MAX` | [FX-LIVE](../../interfaces/hbs_engine.md#fx-live-멈춤의-들여다보기-fr-gap-5-fr-uxb-1-설계-8장-실시간-들여다보기) |
@@ -612,8 +612,8 @@ flowchart TD
 | `stage_three.rs` | 계약 53의 기록 데이터와 철자: 무장, 신원, 연결, 사다리, 정지, 일시 정지, 제어 상실, 돌지 않음. 이 값은 무장 허가를 주지 않는다 | `ArmEvent`, `ArmState`, `BenchHeader`, `DeviceIdentity`, `LadderEvent`, `NotRunReason`, `RunEndEvent`, `VerificationLevel`, `MAX_RECORD_LINES`, `MAX_RECORD_LINE_BYTES` | 20 |
 | `person.rs` | 기록 판 4의 사람의 줄: `ask`가 묻고 `operator`가 알린 것과 답. 답은 장비 읽기가 아니라 `Origin`이 없다 | `PersonEvent`, `PersonCut`, `OperatorAnswer` | [기록 판 4: 사람의 줄](../../interfaces/hbs_record.md#기록-판-4-사람의-줄-fx-ask1-gen-r-21-adr-0043) |
 | `started_by.rs` | 실행을 시작한 쪽: `run.start`의 선택 멤버 `requested_by`와 머리의 선택 멤버 `started_by`. AI 조작이 시작한 실행에만 있다. 사람이 읽는 글(`text_in`)과 경고 여부(`warns`)도 여기 하나이고, 결과 보기, 실행 패널의 행, `hbs export`의 알림 줄이 부른다(꾸러미 FU-GB, main `af19d08`) | `started_by::StartedBy`, `started_by::StartedByRecord`, `started_by::AgentName`, `started_by::AgentApproval`, `StartedBy::text_in`, `StartedByRecord::text_in`, `StartedBy::warns` | [시작한 쪽](../../interfaces/hbs_record.md#시작한-쪽-계약-59-adr-0045) |
-| `version5.rs` | 기록 판 5의 새 값(계약 변경 P2-C, ADR 0057~0059): 머리 장비의 값마다의 층, 머리의 묶음, 묶음 중단의 줄, 계산 값의 근원 하나. 그 값을 담는 기존 타입의 멤버와 갈래, 그리고 판 올림은 구현 꾸러미(LB-N, SUITE-N1, CALC-N1)의 몫이다 | `version5::DeviceLayers`, `version5::SuiteHeader`, `version5::SuiteStopEvent`, `version5::ComputedInput` | [hbs_record.md](../../interfaces/hbs_record.md)의 「기록 판 5」 |
-| `fold.rs` | 기록을 판정과 종료 코드로 접는다. 결과는 기록에 저장하지 않고 늘 줄에서 다시 접는다 | `fold`, `exit_code`, `RunResult`, `TestResult`, `ScopeResult`, `LineResult`, `ExitCode`, `FoldError`, `MAX_SCOPE_DEPTH` | 6, 7 |
+| `version5.rs` | 기록 판 5의 새 값(계약 변경 P2-C, ADR 0057~0059): 머리 장비의 값마다의 층, 머리의 묶음, 묶음 중단의 줄, 계산 값의 근원 하나. 계산 값의 근원을 담는 멤버(`CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`)와 판 올림은 꾸러미 CALC-N1이 했고, 로컬 층과 묶음의 멤버와 갈래는 LB-N, SUITE-N1의 몫이다 | `version5::DeviceLayers`, `version5::SuiteHeader`, `version5::SuiteStopEvent`, `version5::ComputedInput` | [hbs_record.md](../../interfaces/hbs_record.md)의 「기록 판 5」 |
+| `fold.rs` | 기록을 판정과 종료 코드로 접는다. 결과는 기록에 저장하지 않고 늘 줄에서 다시 접는다. 판 5의 규칙 4(계산 값의 근원은 출처 `computed`의 줄에만)는 `computed_fits`다 | `fold`, `exit_code`, `RunResult`, `TestResult`, `ScopeResult`, `LineResult`, `ExitCode`, `FoldError`, `MAX_SCOPE_DEPTH` | 6, 7 |
 | `streaming.rs` | 흐르며 읽는 쪽과 조각을 읽는 쪽이 함께 쓰는 한도 있는 접기. 열린 범위와 쌓인 결과만 쥐고 사건 목록을 쥐지 않는다 | `RecordFold` | 20.3 |
 | `export.rs` | 접은 실행의 보고서 투영(JUnit, CSV). 실행이 품은 테스트 파일 사본에서 테스트 id를 읽는다 | `export`, `ExportFormat`, `ExportSource`, `ExportError`, `test_ids`, `EXPORT_VERSION` | [내보내기 판 2](../../interfaces/hbs_record.md#내보내기-판-2-fx-eng1-fr-ver-13gen-x-08gen-r-18), [AI 조작: 테스트 id의 읽기](../../interfaces/hbs_record.md#ai-조작-테스트-id의-읽기-계약-59-꾸러미-aic-f-수정-회차-2) |
 | `lines.rs` | 기록의 줄 보고서: 판정 줄과 측정 줄마다 CSV 한 행. 기록에 없는 값은 빈 칸이고 0이나 기본값이 아니다 | `export_lines`, `export_report`, `RecordLines`, `ExportKind`, `LINE_EXPORT_VERSION` | [줄 단위 내보내기 판 1](../../interfaces/hbs_record.md#줄-단위-내보내기-판-1-fx-meas-판정-99의-gen-r-17) |

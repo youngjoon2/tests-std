@@ -221,13 +221,13 @@ impl Run<'_> {
                 let Known::Known(origin) = item.origin else {
                     return Err(human!("unknown stream origin", "스트림의 출처를 모른다"));
                 };
-                if origin.rank() > subscription.declaration.origin.rank()
-                    || item.clock != Known::Known(ClockName::Adapter)
-                    || item
-                        .t
-                        .earliest
-                        .is_some_and(|earliest| earliest > item.t.latest)
-                    || item.data.len() != subscription.declaration.fields.len()
+                if !observe::as_declared(
+                    origin,
+                    &subscription.declaration.origin,
+                    &item.clock,
+                    ClockName::Adapter,
+                    &item.t,
+                ) || item.data.len() != subscription.declaration.fields.len()
                 {
                     return Err(human!(
                         "stream origin, clock, interval or fields differ",
