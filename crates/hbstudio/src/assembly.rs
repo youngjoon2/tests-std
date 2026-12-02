@@ -408,8 +408,7 @@ impl Assembly {
                 services,
                 folders,
                 registry,
-                parts,
-                fixed,
+                (parts, fixed),
                 (keys, registered),
                 cx,
             )
@@ -450,8 +449,7 @@ impl Assembly {
         services: SourceServices,
         folders: Result<AppFolders, FolderError>,
         registry: Option<Registry>,
-        parts: Rc<WindowParts>,
-        fixed: Rc<Fixed>,
+        (parts, fixed): (Rc<WindowParts>, Rc<Fixed>),
         (keys, registered): (keys::KeyCatalog, keys::KeyRegistration),
         cx: &mut Context<Self>,
     ) -> Assembly {

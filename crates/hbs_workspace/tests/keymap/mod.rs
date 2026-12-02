@@ -2,7 +2,9 @@
 //! 「키 파일의 모델 Keymap」) and the bytes of a key file through `parse_toml` and
 //! `decode_keymap` (judgment J140: the cases `hbs_keymap` cannot reach from bytes).
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AppContext, Entity, TestAppContext};
@@ -21,12 +23,19 @@ fn folder() -> PathBuf {
 }
 
 fn read(name: &str) -> Vec<u8> {
-    std::fs::read(folder().join(name)).unwrap()
+    let path = folder().join(name);
+    match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) => panic!("reading {} failed: {error}", path.display()),
+    }
 }
 
 /// The lines of `keymap.cases` after its header, without comments.
 fn case_lines() -> Vec<String> {
-    let text = String::from_utf8(read("keymap.cases")).unwrap();
+    let text = match String::from_utf8(read("keymap.cases")) {
+        Ok(text) => text,
+        Err(error) => panic!("keymap.cases is not UTF-8: {error}"),
+    };
     let mut lines = text.lines();
     assert_eq!(lines.next(), Some("hbs-keymap-cases 1"));
     lines
@@ -175,7 +184,10 @@ fn any_bytes_decode_without_a_panic() {
 }
 
 fn id(text: &str) -> ActionId {
-    ActionId::new(text).unwrap()
+    match ActionId::new(text) {
+        Some(id) => id,
+        None => panic!("{text} is no action id"),
+    }
 }
 
 /// A small catalog: the locked action and two free commands, `shell.run.start` with `f4`.
@@ -187,7 +199,7 @@ fn catalog() -> Catalog {
         passes_composition: passes,
         shows_key_of: None,
     };
-    Catalog::new(
+    let built = Catalog::new(
         vec![
             action(
                 "shell.safety.make_safe",
@@ -214,14 +226,17 @@ fn catalog() -> Catalog {
             context: KeyContext::Shell,
             fixed: false,
         }],
-    )
-    .unwrap()
+    );
+    match built {
+        Ok(catalog) => catalog,
+        Err(error) => panic!("the test catalog is refused: {error:?}"),
+    }
 }
 
 /// A model over scratch app folders, with the events it emits recorded.
 struct Model {
     keymap: Entity<Keymap>,
-    events: Arc<std::sync::Mutex<Vec<KeymapEvent>>>,
+    events: Rc<RefCell<Vec<KeymapEvent>>>,
     _subscription: gpui::Subscription,
 }
 
@@ -232,11 +247,11 @@ fn model(cx: &mut TestAppContext, folders: Result<AppFolders, FolderError>) -> M
         keymap.reload(cx);
         keymap
     });
-    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let events = Rc::new(RefCell::new(Vec::new()));
     let sink = events.clone();
     let subscription = cx.update(|cx| {
         cx.subscribe(&keymap, move |_, event: &KeymapEvent, _| {
-            sink.lock().unwrap().push(event.clone())
+            sink.borrow_mut().push(event.clone())
         })
     });
     Model {
@@ -250,8 +265,11 @@ fn folders(name: &str) -> (PathBuf, AppFolders) {
     let root = scratch_dir(name);
     let roaming = root.join("roaming");
     let local = root.join("local");
-    std::fs::create_dir(&roaming).unwrap();
-    std::fs::create_dir(&local).unwrap();
+    for folder in [&roaming, &local] {
+        if let Err(error) = std::fs::create_dir(folder) {
+            panic!("creating {} failed: {error}", folder.display());
+        }
+    }
     (
         root,
         AppFolders {
@@ -280,7 +298,7 @@ fn the_model_reads_the_file_as_it_is_and_never_writes(cx: &mut TestAppContext) {
     let missing = cx.read(|cx| m.keymap.read(cx).snapshot());
     assert_eq!(missing.file, KeymapFile::Missing);
     assert!(!file.exists(), "reading creates nothing");
-    assert_eq!(m.events.lock().unwrap().len(), 1);
+    assert_eq!(m.events.borrow().len(), 1);
 
     let rows = b"version = 1\n\n[[bind]]\nkey = \"ctrl-k ctrl-r\"\naction = \"shell.run.start\"\n";
     std::fs::write(&file, rows).unwrap();
@@ -308,7 +326,7 @@ fn the_model_reads_the_file_as_it_is_and_never_writes(cx: &mut TestAppContext) {
     assert_eq!(shown.user, None);
     assert_eq!(*shown.table, hbs_keymap::effective(&catalog(), None));
     assert_eq!(std::fs::read(&file).unwrap(), broken.to_vec());
-    assert_eq!(m.events.lock().unwrap().len(), 3);
+    assert_eq!(m.events.borrow().len(), 3);
     drop(m);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -332,7 +350,7 @@ fn reloads_merge_and_a_refused_file_says_why(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(
-        m.events.lock().unwrap().len(),
+        m.events.borrow().len(),
         2,
         "the first read and one merged read"
     );
@@ -348,7 +366,7 @@ fn reloads_merge_and_a_refused_file_says_why(cx: &mut TestAppContext) {
 
     let none = model(cx, Err(FolderError::NoCall));
     cx.run_until_parked();
-    assert!(none.events.lock().unwrap().is_empty());
+    assert!(none.events.borrow().is_empty());
     let shown = cx.read(|cx| none.keymap.read(cx).snapshot());
     assert_eq!(shown.file, KeymapFile::NoFolder(FolderError::NoCall));
     assert!(cx.read(|cx| none.keymap.read(cx).path().is_err()));

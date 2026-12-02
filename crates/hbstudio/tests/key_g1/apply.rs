@@ -273,7 +273,7 @@ fn a_refused_table_leaves_the_keys_before(cx: &mut TestAppContext) {
     );
     h.settle();
     assert_eq!(h.cx.read(app_bindings), before);
-    assert!(h.cx.read(|cx| hbstudio::locked_key_check(cx)).is_ok());
+    assert!(h.cx.read(hbstudio::locked_key_check).is_ok());
     assert_eq!(shown_keys(&h), shown);
     let said = notices(&h)
         .into_iter()

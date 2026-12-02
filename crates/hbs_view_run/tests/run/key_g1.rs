@@ -25,7 +25,7 @@ fn bench(bench: &Path, profile: &Path, armed: bool) -> StationSnapshot {
         } else {
             BenchPhase::Disarmed
         }),
-        fingerprint: Some("a".repeat(64).into()),
+        fingerprint: Some("a".repeat(64)),
         devices: vec![],
         channels: vec![],
         permit: None,
@@ -45,19 +45,21 @@ fn bench(bench: &Path, profile: &Path, armed: bool) -> StationSnapshot {
     }
 }
 
-/// A drawn run panel whose last run was a bench run of the saved test on session 7, the bench
-/// connected and armed, the workspace's DUT profile, bench and target the last run's; the panel's
-/// events recorded.
-fn bench_rerun(
-    cx: &mut TestAppContext,
-) -> (
+/// The panel of [`bench_rerun`]: its window, the panel, its services, its recorded events, the
+/// bench file and the DUT profile.
+type Rerun = (
     VisualTestContext,
     gpui::Entity<hbs_view_run::RunPanel>,
     RunServices,
     Rc<RefCell<Vec<RunPanelEvent>>>,
     PathBuf,
     PathBuf,
-) {
+);
+
+/// A drawn run panel whose last run was a bench run of the saved test on session 7, the bench
+/// connected and armed, the workspace's DUT profile, bench and target the last run's; the panel's
+/// events recorded.
+fn bench_rerun(cx: &mut TestAppContext) -> Rerun {
     let (mut v, panel, svc) =
         crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
     let doc = v.update(|_, cx| svc.documents().read(cx).ids()[0]);
