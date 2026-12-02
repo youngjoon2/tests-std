@@ -70,20 +70,13 @@ fn value_text(lang: Language, value: Option<&EvidenceValue>) -> String {
     }
 }
 
-/// The origin axis of ux.md 3.
+/// The origin axis of ux.md 3 (`Origin::word`, the one table). A computed value carries its
+/// inputs only in the record's lines (ADR 0059): none travels with a monitor value.
 fn origin_text(lang: Language, origin: &Known<Origin>) -> String {
-    let word = match origin {
-        Known::Known(Origin::Measured) => W::Measurement,
-        Known::Known(Origin::Commanded) => W::Commanded,
-        Known::Known(Origin::CommandedUnconfirmed) => W::CommandedUnconfirmed,
-        Known::Known(Origin::Acknowledged) => W::Acknowledged,
-        Known::Known(Origin::SetpointReadback) => W::SetpointReadback,
-        Known::Known(Origin::Unknown) => W::Unknown,
-        // ADR 0059: a code command's computed value. Its inputs' words are package CALC-G's.
-        Known::Known(Origin::Computed) => W::Computed,
-        Known::Unrecognized(raw) => return unknown(lang, raw),
-    };
-    word.text(lang).into()
+    match origin {
+        Known::Known(origin) => origin.word().text(lang).into(),
+        Known::Unrecognized(raw) => unknown(lang, raw),
+    }
 }
 
 /// The source axis of ux.md 3, never left out: `시뮬레이션`, or `벤치 드라이버` with its

@@ -1083,10 +1083,12 @@ impl Render for ResultsView {
                         .flex_col()
                         .child(div().flex_1().min_h_0().child(self.rows.clone()))
                         .when(has, |column| {
-                            let fact = self
-                                .row_selected
-                                .and_then(|i| self.rows_data.items.get(i))
-                                .and_then(|item| item.facts.clone());
+                            let item = self.row_selected.and_then(|i| self.rows_data.items.get(i));
+                            let fact = item.and_then(|item| item.facts.clone());
+                            // A computed value's inputs, a row each (CALC-G). The rows are as
+                            // many as the command's arguments: a bounded list, prepared with
+                            // the row.
+                            let inputs = item.map(|item| item.inputs.clone());
                             column.child(
                                 style
                                     .section(lang.label("Details", "상세"))
@@ -1104,6 +1106,22 @@ impl Render for ResultsView {
                                             ),
                                         ))
                                     })
+                                    .children(inputs.into_iter().flat_map(|lines| {
+                                        lines
+                                            .iter()
+                                            .enumerate()
+                                            .map(|(k, line)| {
+                                                style.section_row(
+                                                    lang.label("Input", "근원"),
+                                                    hbs_ui::TruncatedLabel::new(
+                                                        ("evidence-details-input", k),
+                                                        line.clone(),
+                                                        self.appearance.clone(),
+                                                    ),
+                                                )
+                                            })
+                                            .collect::<Vec<_>>()
+                                    }))
                                     .child(div().flex_1().min_h_0().child(self.details.clone())),
                             )
                         }),

@@ -2326,3 +2326,10 @@ pub fn row_action(row: &Row) -> Result<(ActionId, Option<KeyContext>), RowReason
 4. **스냅샷.** `write`는 곧바로 `stored = Writing`인 스냅샷을 낸다. 끝나면 쓴 바이트를 해석한 스냅샷(다시 읽은 것과 같다)을 내고, 실패면 앞 스냅샷에 그 `stored`를 단다. 읽기는 `stored = Yes`, `changed_on_disk = false`로 되돌린다. 쓰기 중의 `reload`는 쓰기 뒤에 한 번 읽는다(읽기 중과 같이 합쳐진다).
 5. **`edited_rows`.** 쓰기 뒤의 행 목록을 바이트 없이 짓는다(새 키는 제자리, 지운 행은 빠지고, 새 행은 그 배열의 끝, 자리 번호는 해석기의 것과 같이). 키 편집기의 녹화 판정과 `Unbind`의 판정이 쓴다. 시험이 그 결과를 실제로 쓴 바이트의 해석과 견준다.
 6. **시험.** `tests/keymap/writes.rs`: `the_first_write_makes_the_file_with_its_version`(첫 쓰기, 기본 키 바꾸기의 두 행), `each_edit_changes_only_the_bytes_of_its_rows`(주석과 두 배열이 섞인 손 파일에서 넷의 손 바이트), `a_write_is_judged_before_any_byte`(잠긴 키 둘, `키 없음`, 부품 키, 없앨 기본 없음, 없는 행, `unbind` 행의 새 키, 한 편집의 거절이 전체를 거절, 쓰기 중, 깨진 파일, 읽기 전), `a_file_changed_on_disk_is_not_written`, `a_row_the_patch_cannot_remove_says_why`(KEY-N1 F3), `the_previewed_rows_are_the_rows_written`.
+
+## 꾸러미 CALC-G: 계산 명령의 도움말과 완성 (ADR 0059)
+
+- **`FormHelp::outputs: Arc<[hbs_catalog::Output]>`(새 멤버).** 선언의 출력이 선언 차례로 든다: 코드 명령의 출력(타입 `like`·`like_unit`·고정 단위·`int` 따위와 출처 `computed`), 읽기의 칸, 동작의 출력. 출력이 없는 선언(그룹, 스트림, 벤더 동작)은 빈 목록이다. 선언에서 그대로 옮기고 짓지 않는다. 명령 패널이 도움말 카드에 보인다(`hbs_view_command.md`의 「CALC-G」).
+- **`let`의 `call`.** 폼의 답은 `hbs_plan::form`의 것 그대로다: 값이 `call`의 출력인 `let` 줄은 그 `call`의 폼이고(`hbs_plan.md`의 「CALC-G」), 도움말은 `call` 줄과 같은 길(`CallOrigin::Code`는 레지스트리의 선언)로 읽는다.
+- **완성 항목의 팩(27.33의 5).** 새 후보 종류 `CandidateKind::Command`(코드 명령)는 `Group`처럼 레지스트리의 그 이름의 명령이 온 팩이다. 인자(`Argument`)와 열거 낱말(`Word`)은 지금처럼 그 이름을 선언한 타입들의 팩에 더해 팩 명령(코드 명령과 팩의 그룹, `CommandOrigin::Pack`)의 매개변수도 본다: 선언한 곳들의 팩이 하나면 그 팩, 여럿이거나 그 팩이 레지스트리의 고른 팩이 아니면 `NotNamed`(지금 규칙 그대로). 그래서 `calc.diff`의 `a`는 팩 `calc`이고, 허용되지 않은 팩이면 그 줄에 `허용 안 됨`이 붙는다.
+- 시험: 폼과 완성의 규칙은 `hbs_plan`의 `tests/scenarios/binding/calc_g/`, 도움말 카드는 `hbs_view_command`의 `tests/form/calc_g.rs`다.

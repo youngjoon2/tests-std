@@ -17,6 +17,42 @@ pub(crate) fn value(lang: hbs_ui::UiLanguage, value: &hbs_schema::Value) -> Stri
 pub(crate) fn value_type(value: &ValueType, units: &UnitTable) -> String {
     value.declaration(units)
 }
+/// Whether a typed field takes a quantity whose dimension the written value or another argument
+/// gives (`quantity`, `like:<a>`; package CALC-G): its unit is the written value's, so the form
+/// names no list of units for it.
+pub(crate) fn follows(value: &ValueType) -> bool {
+    matches!(
+        value,
+        ValueType::AnyQuantity | ValueType::Like(_) | ValueType::LikeUnit(_)
+    )
+}
+/// One declared output (package CALC-G): its name, its type as declared (`like:a`,
+/// `like_unit:unit`, `int`, a dimension), the fixed unit when it has one, and its origin in the
+/// word of ux 3's origin axis (`계산`). An origin the declaration does not give is
+/// `제공 안 됨`.
+pub(crate) fn output(
+    lang: hbs_ui::UiLanguage,
+    output: &hbs_catalog::Output,
+    units: &UnitTable,
+) -> String {
+    let mut parts = vec![
+        output.name.as_str().to_owned(),
+        value_type(&output.value_type, units),
+    ];
+    if let Some(unit) = &output.unit {
+        parts.push(unit.symbol.clone());
+    }
+    parts.push(
+        output
+            .origin
+            .map_or(hbs_schema::language::StatusWord::NotProvided, |origin| {
+                origin.word()
+            })
+            .label_with(lang.labels())
+            .to_owned(),
+    );
+    parts.join(" · ")
+}
 fn bound(lang: hbs_ui::UiLanguage, source: hbs_bench::BoundSource) -> &'static str {
     match source {
         hbs_bench::BoundSource::Limit => lang.label("Bound", "묶음"),
@@ -75,6 +111,10 @@ pub(crate) fn limit(lang: hbs_ui::UiLanguage, limit: &hbs_plan::FieldLimit) -> S
 pub(crate) fn effects(lang: hbs_ui::UiLanguage, effects: &hbs_catalog::Effects) -> String {
     use hbs_catalog::Effects;
     match effects {
+        // A command that declares no effect (a computed one, package CALC-G) says so.
+        Effects::Declared(classes) if classes.is_empty() => {
+            hbs_ui::ui_format!(lang, "Declared · None", "선언 · 없음")
+        }
         Effects::Declared(classes) => hbs_ui::ui_format!(
             lang,
             "Declared · {}",

@@ -183,7 +183,7 @@ flowchart TD
 | `note.rs` | 지적과 결과에 붙는 주석: 한계에 견준 값 하나, 상대가 한 말 | `LimitNote`, `Detail` | 9.1 |
 | `diagnostic.rs` | 지적의 꼴과 모든 복호기가 쓰는 두 운반 타입. 다른 언어의 문장은 `translation`에 둔다 | `Diagnostic`(`message_in`), `DiagnosticKind`, `DiagnosticData`, `Severity`, `Layer`, `Decoded`, `Spanned` | 9.2, 9.3, [진단의 두 언어](../../interfaces/hbs_schema.md#진단의-두-언어-adr-0037) |
 | `tree.rs` | 범위 있는 TOML 트리. IO 계층이 짓고 순수 크레이트가 복호한다 | `Tree`, `TreeTable`, `TreeEntry`, `TreeValue`, `TreeKind` | 10 |
-| `language.rs` | 화면과 명령줄의 표시 언어, 상태 낱말 표, 두 언어 문구 | `Language`, `Phrase`, `StatusWord`, `LocalizedText`, `unavailable`, 매크로 `human_text!`, `human_format!` | [화면과 명령줄의 언어](../../interfaces/hbs_schema.md#화면과-명령줄의-언어) |
+| `language.rs` | 화면과 명령줄의 표시 언어, 상태 낱말 표, 두 언어 문구. 출처 축의 낱말 `Origin::word`(꾸러미 CALC-G) | `Language`, `Phrase`, `StatusWord`, `LocalizedText`, `unavailable`, 매크로 `human_text!`, `human_format!` | [화면과 명령줄의 언어](../../interfaces/hbs_schema.md#화면과-명령줄의-언어) |
 | `fixtures/`: `mod.rs`, `tree.rs` | 손 fixture(기능 `fixtures`). 값 도우미(가수와 자릿수로 준다)와 손 트리 빌더 | `decimal`, `volts`, `name`, `type_id`, `digest`, `step`, `TreeBuilder`, `TreeItem` | 13.1, 13.2 |
 
 ### 입구
@@ -518,8 +518,8 @@ flowchart TD
 | `preflight.rs` | 사전 점검: 돌 수 있는 계획이 대상에서 돌 수 있는지, 아무것도 열기 전에 | `preflight`, `PreflightInput`, `PreflightTarget`, `Preflight`, `Refusal`, `PreflightKind`, `Selection`, `ImageFact`, `selected_tests`, `required_commands` | 6.2, 6.3 |
 | `identity.rs` | 프로필의 `[identify]`를 계획에 대기: 가드가 실행의 신원을 먼저 읽는 호출, 역할의 레벨 읽기에 묶인 조건. 사전 점검과 엔진의 맞춤이 이 둘만 쓴다 | `needs_identity`, `identity_check`, `identity_check_for_type`, `bench_role`, `code_needs_identity`, `IdentityCheck` | 6.2, 6.4 |
 | `closure.rs` | 테스트 파일의 import 닫힘과 `duts` 줄이 이름 대는 프로필. 읽기는 부르는 쪽이 준다 | `close_imports`, `listed_profiles`, `Closure`, `ImportSource`, `RootFile`, `MAX_CLOSURE_FILES` | 7 |
-| `complete.rs` | 테스트 파일의 한 위치에서의 완성 | `complete`, `CompletionInput`, `Completion`, `Candidate`, `CandidateKind`, `COMPLETION_ITEMS_MAX` | 8 |
-| `form.rs`, `form/keyword.rs` | 명령 줄 하나의 폼 값(레지스트리 선언, DUT 한계로 좁힘). `keyword.rs`는 키워드 줄(`within`, `wait`, `expect`, `ask` 등)의 폼 | `form`, `FormAnswer`, `Form`, `FormCommand`, `FormField`, `FieldLimit`, `FormError` | 18.3, 18.3.1 |
+| `complete.rs` | 테스트 파일의 한 위치에서의 완성. 꾸러미 CALC-G가 `call`의 코드 명령(`CandidateKind::Command`), `call`의 인자와 따르는 차원(`like:<a>`, `quantity`, `unit`)의 값, 값의 `call`(창 밖 `let`·`expect`)과 그 비교 값, 코드 명령의 `let`의 타입을 더했다 | `complete`, `CompletionInput`, `Completion`, `Candidate`, `CandidateKind`, `COMPLETION_ITEMS_MAX` | 8 |
+| `form.rs`, `form/keyword.rs` | 명령 줄 하나의 폼 값(레지스트리 선언, DUT 한계로 좁힘). `keyword.rs`는 키워드 줄(`within`, `wait`, `expect`, `ask` 등)의 폼. 값이 `call`의 출력인 `let` 줄은 그 `call`의 폼이다(꾸러미 CALC-G) | `form`, `FormAnswer`, `Form`, `FormCommand`, `FormField`, `FieldLimit`, `FormError` | 18.3, 18.3.1 |
 | `projection.rs` | 테스트 파일 하나의 투영: 화면이 그리는 카드와 타임라인. 반복을 펼치지 않고, 계획이 모르는 길이를 만들지 않는다. 값은 계획의 값이고 측정이 아니다 | `project`, `Projection`, `TestProjection`, `Projected`, `Lane`, `Length`, `LengthUnknown`, `ProjectionError` | 18.4 |
 | `reach.rs` | 입력의 `call` 줄이 닿는 팩 그룹 파일. 명령줄과 앱이 이 함수 하나를 부른다 | `reached_pack_groups`, `ReachedGroups`, `OfferedGroup`, `ReachError` | 18.5 |
 | `settings.rs` | 벤치 장비의 `settings`와 DUT 역할의 `target`을 드라이버의 매개변수 스키마에 대는 검사. 고치거나 깎거나 버리지 않는다 | `check_device`, `check_target`, `check_table`, `DriverSchema`, `DeviceCheck`, `KeyState` | 18.6 |

@@ -9,6 +9,7 @@
 //! module lines of `tests/hbs_plan.rs` stay as the contract rows left them.
 
 mod calc;
+mod calc_g;
 mod checks;
 mod classes;
 mod closure;

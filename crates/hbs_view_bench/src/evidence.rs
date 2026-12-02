@@ -106,23 +106,10 @@ fn source(lang: hbs_ui::UiLanguage, s: &S) -> &'static str {
         S::HostRecord => hbs_schema::language::StatusWord::Record.label_with(lang.labels()),
     }
 }
+/// The word of ux 3's origin axis (`Origin::word`, the one table). A computed value carries its
+/// inputs only in the record's lines (ADR 0059): none travels with an observation of the bench.
 fn origin(lang: hbs_ui::UiLanguage, o: &Origin) -> &'static str {
-    match o {
-        Origin::Commanded => hbs_schema::language::StatusWord::Commanded.label_with(lang.labels()),
-        Origin::Acknowledged => {
-            hbs_schema::language::StatusWord::Acknowledged.label_with(lang.labels())
-        }
-        Origin::CommandedUnconfirmed => {
-            hbs_schema::language::StatusWord::CommandedUnconfirmed.label_with(lang.labels())
-        }
-        Origin::SetpointReadback => {
-            hbs_schema::language::StatusWord::SetpointReadback.label_with(lang.labels())
-        }
-        Origin::Measured => hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
-        Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
-        // ADR 0059: a code command's computed value. Its inputs' words are package CALC-G's.
-        Origin::Computed => hbs_schema::language::StatusWord::Computed.label_with(lang.labels()),
-    }
+    o.word().label_with(lang.labels())
 }
 fn clock(lang: hbs_ui::UiLanguage, c: &ClockName) -> &'static str {
     match c {

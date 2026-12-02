@@ -74,6 +74,10 @@ pub(crate) struct Item {
     pub depth: u16,
     pub end: usize,
     pub facts: Option<gpui::SharedString>,
+    /// The inputs of the computed value the row shows, one line each (`<인자> · <출처 낱말>`,
+    /// package CALC-G): under the row's words in its tooltip, and rows of their own in the
+    /// details. Empty for any other row. The lines stay apart from `facts`, a one-line text.
+    pub inputs: Arc<[gpui::SharedString]>,
     evidence_prefix: Option<usize>,
     /// The row stays when only failures are shown (FX-RES): the record's head, a failure, the
     /// evidence of a failing result, and the rows of what went wrong with the run (refusal,
@@ -95,6 +99,7 @@ impl Item {
             depth: 0,
             end: 0,
             facts: None,
+            inputs: Arc::from([]),
             evidence_prefix: None,
             kept: false,
         }
@@ -259,7 +264,7 @@ impl TreeSource for Items {
                 item.unrun
                     .and_then(|i| shown?.unrun.get(i).map(|r| (&r.file, r.step.line, &r.link)))
             });
-        place
+        let words = place
             .map(|(file, line, link)| {
                 format!(
                     "{} · {} · {}",
@@ -269,7 +274,17 @@ impl TreeSource for Items {
                 )
                 .into()
             })
-            .or_else(|| item.facts.clone())
+            .or_else(|| item.facts.clone());
+        if item.inputs.is_empty() {
+            return words;
+        }
+        // A computed value's inputs, a line each under the row's words (CALC-G).
+        let mut text = words.unwrap_or_else(|| item.label.clone()).to_string();
+        for input in item.inputs.iter() {
+            text.push('\n');
+            text.push_str(input);
+        }
+        Some(text.into())
     }
     fn row_icon_color(&self, row: usize) -> Option<hbs_ui::theme::Token> {
         use hbs_ui::theme::Token;
@@ -383,6 +398,12 @@ impl Builder<'_> {
             evidence.parent = Some(parent);
             evidence.detail_style = TreeDetailStyle::Trailing;
             evidence.facts = Some(words::evidence(lang, e).into());
+            // A computed value's inputs, one line each (CALC-G).
+            evidence.inputs = words::inputs(
+                lang,
+                e.judgement.origin,
+                e.judgement.computed_from.as_deref(),
+            );
             evidence.detail = Some(match (e.judgement.clock, e.judgement.evidence) {
                 (Some(c), Some(t)) => format!(
                     "{} · {}",
@@ -755,6 +776,9 @@ pub(crate) fn read(
     let add_lets = |builder: &mut Builder<'_>, lines: Option<Vec<&RecordedLet>>| {
         for line in lines.into_iter().flatten() {
             let mut item = Item::new(words::binding(lang, line), Icon::Info);
+            // A computed value's inputs, one line each (CALC-G).
+            item.inputs =
+                words::inputs(lang, line.event.origin, line.event.computed_from.as_deref());
             let step = &line.event.step;
             item.detail = Some(
                 words::line_place(lang, file_name(r, &step.input).as_deref(), step.line).into(),
