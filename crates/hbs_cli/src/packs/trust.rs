@@ -1,4 +1,4 @@
-use super::{Pack, absolute, bad, line, read, report};
+use super::{Pack, absolute, bad, line, next_step, read, report};
 use crate::{CliError, Install, PackEnableCode, PackEnableRequest, PackListCode, PackListRequest};
 use hbs_bench::{CommandEntry, DriverBody, RunSpec};
 use hbs_catalog::{PackPlace, PackState};
@@ -46,7 +46,13 @@ pub(super) fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Projec
     .transpose()
 }
 
-pub(super) fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliError> {
+/// The place of `pack`'s folder: exactly the user place's `<id>\<version>` or a project's
+/// `<project>\.hbstudio\packs\<id>`. `verb` is the command the refusal's next step names.
+pub(super) fn place(
+    pack: &Pack,
+    install: &Install,
+    verb: next_step::Verb,
+) -> Result<PackPlace, CliError> {
     let folder = &pack.found.folder;
     if folder == &absolute(install.packs())?.join(pack.manifest.id.as_str()) {
         return Err(bad(
@@ -65,16 +71,31 @@ pub(super) fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliErro
     {
         return Ok(PackPlace::User);
     }
-    if let Some((root, _)) = project(&folder.join("pack.toml"))?
-        && folder == &hbs_files::project_pack_place(&root).join(pack.manifest.id.as_str())
+    let project = project(&folder.join("pack.toml"))?;
+    let project_place = project
+        .as_ref()
+        .map(|(root, _)| hbs_files::project_pack_place(root));
+    if let Some(place) = &project_place
+        && folder == &place.join(pack.manifest.id.as_str())
     {
         return Ok(PackPlace::Project);
     }
+    // The next step names the user place `hbs.exe` was given and the pack place of the project
+    // the folder is in, or its form when it is in none (package REV-HINT).
+    let user = install.user_packs().map(absolute).transpose()?;
     Err(bad(
         folder,
-        hbs_schema::human_text!(
-            "Folder is outside the user and project pack locations",
-            "사용자 또는 프로젝트 팩 자리에 설치된 폴더가 아님",
+        next_step::outside_places(
+            hbs_schema::human_text!(
+                "Folder is outside the user and project pack locations",
+                "사용자 또는 프로젝트 팩 자리에 설치된 폴더가 아님",
+            ),
+            &next_step::Subject::of(folder, &pack.manifest),
+            user.as_deref(),
+            &project_place
+                .as_deref()
+                .map_or(next_step::Project::Unknown, next_step::Project::Place),
+            verb,
         ),
     ))
 }
@@ -207,13 +228,24 @@ fn enable_inner(
     development: bool,
 ) -> Result<PackEnableCode, CliError> {
     let pack = read(&request.folder)?;
-    let place = place(&pack, install)?;
+    let verb = if development {
+        next_step::Verb::Develop
+    } else {
+        next_step::Verb::Enable
+    };
+    let place = place(&pack, install, verb)?;
+    let subject = next_step::Subject::of(&pack.found.folder, &pack.manifest);
     if development && place != PackPlace::Project {
+        // A pack of the user place: the project it would be copied to is not known.
         return Err(bad(
             &request.folder,
-            hbs_schema::human_text!(
-                "marking a pack in development needs a pack folder of a project",
-                "개발 중 지정에는 프로젝트의 팩 폴더 필요"
+            next_step::development_needs_project(
+                hbs_schema::human_text!(
+                    "marking a pack in development needs a pack folder of a project",
+                    "개발 중 지정에는 프로젝트의 팩 폴더 필요"
+                ),
+                &subject,
+                &next_step::Project::Unknown,
             ),
         ));
     }
@@ -246,9 +278,13 @@ fn enable_inner(
     {
         return Err(bad(
             &request.folder,
-            hbs_schema::human_text!(
-                "A declared interpreter requires one explicit absolute path. A pack without an interpreter declaration accepts no path",
-                "인터프리터 선언에는 명시한 절대 경로 하나가 필요하고 선언이 없으면 경로를 받지 않음",
+            next_step::interpreter(
+                hbs_schema::human_text!(
+                    "A declared interpreter requires one explicit absolute path. A pack without an interpreter declaration accepts no path",
+                    "인터프리터 선언에는 명시한 절대 경로 하나가 필요하고 선언이 없으면 경로를 받지 않음",
+                ),
+                &subject,
+                verb,
             ),
         ));
     }

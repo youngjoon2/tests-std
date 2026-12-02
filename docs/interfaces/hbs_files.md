@@ -1172,6 +1172,8 @@ Windows 팩 게시와 실행 기록 격리는 열린 파일 또는 폴더의 핸
 
 사용자 자리에서는 한 id의 여러 판을 각각 게시할 수 있다. 게시 대상 id와 판이 이미 차 있으면 저장된 바이트를 보존하고 설치를 거부한다.
 
+뒤에 바뀜(꾸러미 REV-HINT, 리뷰 R-11): `Files::install_to(&self, user: &Path) -> Result<PathBuf, InstallRefusal>`다(앞에는 `Result<PathBuf, String>`). `pub enum InstallRefusal { Installed { folder: PathBuf }, Other(String) }`는 `executable_pack`이 낸다. `Installed`는 그 판의 자리(`<user>\<id>\<판>`, `folder`)에 무엇이 이미 있다는 거부이고, 그 글(`Display`)은 앞과 같은 `conflicts with an installed version of the pack`이다. 부르는 쪽(`hbs_cli`의 `pack.manage`)은 그 폴더를 다음 할 일에 적는다(`hbs_cli.md`의 「꾸러미 REV-HINT」). 그 밖의 거부는 `Other`이고 글은 앞과 같다. 거부 조건은 바뀌지 않았다. 시험: `tests/install`(앞의 시험 그대로), `hbs_cli`의 `refusals_a_person_can_fix_name_the_next_step`.
+
 ## 테스트 문서의 CSV 형식
 
 팩의 files에 선언되어 해시에 들어간 csv-map.toml을 일반 팩 입력으로 읽는다. [CSV 형식 계약](scenario-csv.md).

@@ -212,8 +212,8 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 팩은 사람이 이 PC에서 허용해야 돈다(신뢰 기록).
 
 - **입구.** 명령줄 `hbs pack enable <folder> [--interpreter <absolute path>]`, `hbs pack dev <project pack folder> [--interpreter <absolute path>]`, `hbs pack disable <pack id>`(꾸러미 PKX), 팩 관리자의 [허용]과 [개발 중으로 지정].
-- **규칙과 한계.** 허용은 사용자와 PC마다이고 나열한 파일의 내용 해시에 묶인다. 파일이 바뀌면 `허용 뒤 바뀜`이 되어 다시 꺼진다. `개발 중`인 프로젝트 팩은 고쳐도 허용이 풀리지 않고, 무인 허가에는 쓸 수 없다. 이 지정은 앱과 명령줄 `hbs pack dev`에 있다(팩 id를 입력받고, 프로젝트 자리 밖은 거부한다). `hbs pack disable <id>`는 이 PC의 그 팩의 허용과 개발 중을 모두 거두고 거둔 항목마다 한 줄을 쓴다(없으면 1, 쓰기 없음). 허용 안 된 팩의 타입과 그룹은 검사와 시뮬레이션에 쓰이지만 드라이버와 코드 명령은 거절된다(`driver-not-enabled`, `code-host-unavailable`). 화면은 샌드박스가 있다고 말하지 않는다.
-- **검증.** ACC-3.21 자동 시험으로 확인(제품 자리 확인 몫). 신뢰 기록 자체는 수용 항목 없음. 시험: `crates/hbs_cli/tests/pack_commands/`, `crates/hbs_machine_store/tests/storage/mod.rs`.
+- **규칙과 한계.** 허용은 사용자와 PC마다이고 나열한 파일의 내용 해시에 묶인다. 파일이 바뀌면 `허용 뒤 바뀜`이 되어 다시 꺼진다. `개발 중`인 프로젝트 팩은 고쳐도 허용이 풀리지 않고, 무인 허가에는 쓸 수 없다. 이 지정은 앱과 명령줄 `hbs pack dev`에 있다(팩 id를 입력받고, 프로젝트 자리 밖은 거부한다). `hbs pack disable <id>`는 이 PC의 그 팩의 허용과 개발 중을 모두 거두고 거둔 항목마다 한 줄을 쓴다(없으면 1, 쓰기 없음). 허용 안 된 팩의 타입과 그룹은 검사와 시뮬레이션에 쓰이지만 드라이버와 코드 명령은 거절된다(`driver-not-enabled`, `code-host-unavailable`). 화면은 샌드박스가 있다고 말하지 않는다. 사람이 고칠 수 있는 허용·설치의 거부(두 자리 밖의 폴더, 사용자 자리의 팩에 개발 중, 선언과 맞지 않는 인터프리터 경로, 확인 id, 같은 판 다시 설치)는 까닭 뒤에 `· 다음 할 일: …`을 붙여 이 PC가 실제로 쓰는 팩 자리와 있는 명령을 말한다. 프로젝트를 모르면 그 자리를 꼴(`<프로젝트 폴더>\.hbstudio\packs\<id>`)로 적는다. 엔진의 `pack.manage`도 같은 글이라 팩 관리자의 「팩 작업 실패」에 보인다(꾸러미 REV-HINT, [`hbs_cli.md`](../interfaces/hbs_cli.md)의 「꾸러미 REV-HINT」).
+- **검증.** ACC-3.21 자동 시험으로 확인(제품 자리 확인 몫). 신뢰 기록 자체는 수용 항목 없음. 시험: `crates/hbs_cli/tests/pack_commands/`(다음 할 일은 `hint.rs`), `crates/hbs_cli/src/packs/management/tests.rs`, `crates/hbs_machine_store/tests/storage/mod.rs`.
 - **근거.** PCK-5. 설계 [4장](../design/04-packs.md). [`hbs_machine_store.md`](../interfaces/hbs_machine_store.md). 설명서 [허용](../manual/README.md#허용).
 - **크레이트.** [`hbs_machine_store`], [`hbs_cli`], [`hbs_view_packs`], [`hbs_workspace`].
 
@@ -232,7 +232,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 `hbs pack test`가 장비 없이 팩을 시험한다(적합성).
 
 - **입구.** `hbs pack test <folder>`.
-- **규칙과 한계.** 매니페스트 검증, 핸드셰이크, 타입별 적합성 벡터(`conformance/*.vectors`), 오류·기한·취소, 안전 계획 저장, `device.safe`, EOF 세 경우. 상대는 기술 파일의 `[sim]` 표로 만든 메모리 안의 바이트 상대이고 드라이버의 요청 인코더와 응답 파서를 부르지 않는다. 템플릿 문법 해석기는 드라이버와 공유한다(이름 붙은 한계 L-CONF-PARSER, [`conformance.md`](../interfaces/conformance.md) 3절). 통과한 능력은 `자기 시뮬레이션과 일치`다. 드라이버도 코드 명령도 없는 팩은 거절한다. 실행 드라이버와 코드 명령의 적합성에는 허용 기록이 있어야 한다. 실패 글과 상대의 글은 명령줄의 언어(`--lang`, 기본 영어)이고 드라이버와 시뮬레이터가 보낸 원문은 그대로다(꾸러미 FU-ENG). 코드 명령의 메모리 적합성 이유도 명령줄의 언어이고(꾸러미 FU3-ENG), 다른 크레이트의 값은 `Debug` 꼴이 아니라 그 크레이트가 짓는 글이다(전송은 `hbs_rpc`의 `said`, 복호 오류는 `WireError::message_in`). 교환마다의 기한(장비 열기와 안전 호출 5 s, 호출 4 s, 코드 명령 5 s)은 제품 상수다(4.2절).
+- **규칙과 한계.** 매니페스트 검증, 핸드셰이크, 타입별 적합성 벡터(`conformance/*.vectors`), 오류·기한·취소, 안전 계획 저장, `device.safe`, EOF 세 경우. 상대는 기술 파일의 `[sim]` 표로 만든 메모리 안의 바이트 상대이고 드라이버의 요청 인코더와 응답 파서를 부르지 않는다. 템플릿 문법 해석기는 드라이버와 공유한다(이름 붙은 한계 L-CONF-PARSER, [`conformance.md`](../interfaces/conformance.md) 3절). 통과한 능력은 `자기 시뮬레이션과 일치`다. 드라이버도 코드 명령도 없는 팩은 거절한다. 실행 드라이버와 코드 명령의 적합성에는 팩이 사용자나 프로젝트 팩 자리에 있고 허용 기록이 있어야 한다. 그 두 거부는 다음 할 일을 말한다: 두 자리 밖이면 사용자 자리의 `<id>\<판>`(설치: `hbs pack digest`, `hbs pack install … --expect`)과 프로젝트 자리, 각각의 `hbs pack enable`, 허용이 없으면 `hbs pack enable`(인터프리터를 선언하면 `--interpreter`) 뒤 다시 `hbs pack test`, 프로젝트 팩이면 `hbs pack dev`(꾸러미 REV-HINT). 실패 글과 상대의 글은 명령줄의 언어(`--lang`, 기본 영어)이고 드라이버와 시뮬레이터가 보낸 원문은 그대로다(꾸러미 FU-ENG). 코드 명령의 메모리 적합성 이유도 명령줄의 언어이고(꾸러미 FU3-ENG), 다른 크레이트의 값은 `Debug` 꼴이 아니라 그 크레이트가 짓는 글이다(전송은 `hbs_rpc`의 `said`, 복호 오류는 `WireError::message_in`). 교환마다의 기한(장비 열기와 안전 호출 5 s, 호출 4 s, 코드 명령 5 s)은 제품 상수다(4.2절).
 - **검증.** ACC-3.9 자동 시험으로 확인. 제품 드라이버로 적합성을 돌리는 시험(`hbs_cli`의 여덟, `hbs_link`의 `tests/conformance_process` 일곱)은 같은 시험 실행 파일의 다른 감독된 시험이 돌지 않는 동안 돈다(`hbs_testkit::supervise_alone`, 꾸러미 FU3-CONF, 판정 J83).
 - **근거.** PCK-8, PCK-2, SIM-7. [`conformance.md`](../interfaces/conformance.md), [`hbs_link.md`](../interfaces/hbs_link.md).
 - **크레이트.** [`hbs_link`], [`hbs_cli`], [`hbs_driver_std`].
@@ -261,7 +261,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 
 가장 작은 코드 드라이버는 매니페스트와 Python 참조 어댑터 한 파일이다.
 
-- **입구.** `templates/python_relay/`(`pack.toml`, `adapter.py`). 빈 폴더에 복사해 `hbs pack test`를 돌린다.
+- **입구.** `templates/python_relay/`(`pack.toml`, `adapter.py`). 사용자 팩 자리에 설치하거나(`hbs pack digest`, `hbs pack install … --expect`) 프로젝트 팩 자리(`<프로젝트>\.hbstudio\packs\example.python_relay`)에 복사하고, `hbs pack enable … --interpreter <절대 경로>`로 허용한 뒤 `hbs pack test`를 돌린다. 빈 폴더의 사본이나 허용 없는 사본의 `hbs pack test`는 거부되고 그 글이 이 차례를 말한다(꾸러미 REV-HINT).
 - **규칙과 한계.** 참조 어댑터는 의존성이 없다. 인터프리터 경로는 `hbs pack enable --interpreter`나 팩 관리자의 허용이 신뢰 기록에 적는다.
 - **검증.** ACC-5.4: 구성·줄 수·적합성 벡터는 자동 시험으로 확인. 실제 Python 실행은 소유자 확인 필요.
 - **근거.** PCK-9. 설계 [4장](../design/04-packs.md). [`hbs_wire.md`](../interfaces/hbs_wire.md) 32·33절.
