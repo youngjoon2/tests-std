@@ -1,7 +1,7 @@
 # BOARD
-updated: 2026-12-02 밤 | **일시 정지(소유자 지시 「작업 잠깐 멈춰, 내일부터」)** | main@5ee40f06(KEY-G1·LOAD-4N·CALC-G·ENG-LATE·CLEAN-1·SUITE-G·KEY-G2 병합, push 전. origin b277f79a) | 전체 gate: 첫 실행 FAIL(hbs_cli 다섯, 부하의 교환 기한, 따로 돌리면 PASS, J165), 둘째 실행은 멈춤으로 중단
+updated: 2026-12-03 | main@5ee40f06 push됨(전체 gate PASS, 조용한 때 셋째 실행) | 다시 시작(소유자 「계속 진행」): REV-CSV1(n4), REV-CRT(n5), KEY-G3(g1), MON-FIX(g2) 이어서 진행. 다음: SLOT-C(지시 씀, REV-CSV1 병합 뒤), REV-HINT, CSVD-G, REV-DBG-C, LOAD-5, 문서 정리, E-C, 3단계
 
-## 일시 정지 (2026-12-02 밤, 소유자 지시)
+## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
 - 네 worktree에는 커밋하지 않은 작업이 그대로 있다(지우지 않는다). 모두 base 5ee40f06.
 - 다시 시작할 때:
