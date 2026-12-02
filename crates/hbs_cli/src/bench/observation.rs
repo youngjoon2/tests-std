@@ -438,6 +438,13 @@ fn recorded_failure(
 fn outcome_detail(detail: &hbs_schema::Detail) -> String {
     detail.kind.clone()
 }
+/// A cause as it was given: its kind, and its text after `: ` when it has one.
+fn cause_text(detail: &hbs_schema::Detail) -> String {
+    match &detail.text {
+        Some(text) => format!("{}: {text}", detail.kind),
+        None => detail.kind.clone(),
+    }
+}
 pub(super) fn opened(
     report: &mut c::BenchObservation,
     bound: &super::execute::Bound,
@@ -1007,26 +1014,42 @@ fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::Eve
             let Some(event) = other.connection_event() else {
                 return false;
             };
+            let late = event.action.is_late();
             for dev in &mut report.devices {
                 if dev.connection == event.connection {
                     if event.action == hbs_record::ConnectionAction::Restarted {
                         dev.identity = Known::Known(DeviceIdentity::Unverifiable);
                     }
                     for kind in [K::DeviceFact, K::ConnectionFact] {
-                        replace(
-                            &mut dev.evidence,
-                            observed(kind, S::HostRecord, Subject::default(), None),
-                        );
+                        let mut fact = observed(kind, S::HostRecord, Subject::default(), None);
+                        // A late result of the ladder keeps the cause the host gave it beside
+                        // the fact (ENG-LATE).
+                        if late && kind == K::ConnectionFact {
+                            fact.detail = event.detail.as_ref().map(cause_text);
+                        }
+                        replace(&mut dev.evidence, fact);
                     }
                     dev.state = Known::Known(match event.action {
                         hbs_record::ConnectionAction::Unresponsive => DevicePhase::NoResponse,
                         hbs_record::ConnectionAction::Lost
                         | hbs_record::ConnectionAction::RestartFailed => DevicePhase::Unknown,
                         hbs_record::ConnectionAction::Restarted => DevicePhase::Unverified,
+                        // The ladder already closed the channels unknown, and a late result
+                        // never changes that: the device's state stays unknown (ENG-LATE).
+                        hbs_record::ConnectionAction::RestartedLate
+                        | hbs_record::ConnectionAction::RestartFailedLate
+                        | hbs_record::ConnectionAction::EndedLate
+                        | hbs_record::ConnectionAction::EndFailedLate => DevicePhase::Unknown,
                     });
                 }
             }
-            report.detail = event.detail.as_ref().map(outcome_detail);
+            // The bench reason of a late result is its action, whose words are fixed (`ux.md`
+            // 3); the cause stays on the connection's evidence above and in the record.
+            report.detail = if late {
+                Some(event.action.as_str().to_owned())
+            } else {
+                event.detail.as_ref().map(outcome_detail)
+            };
         }
     }
     true

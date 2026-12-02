@@ -205,6 +205,17 @@ pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
         "arming_interrupted" => lang("Disarmed", "무장 안 됨"),
         "safety_requested" => lang("Make safe · Requested", "안전 상태로 · 요청됨"),
         "restart_failed" => lang("Restart failed", "재시작 실패"),
+        // The late results of the ladder (ENG-LATE): the action of the bench's last
+        // `connection` line after the ladder closed its channels unknown, in its words of
+        // `ux.md` 3.
+        "restarted_late" => {
+            hbs_schema::language::StatusWord::LateRestartClosedUnused.label_with(lang)
+        }
+        "restart_failed_late" => {
+            hbs_schema::language::StatusWord::LateRestartFailed.label_with(lang)
+        }
+        "ended_late" => hbs_schema::language::StatusWord::LateEndConfirmed.label_with(lang),
+        "end_failed_late" => hbs_schema::language::StatusWord::LateEndUnconfirmed.label_with(lang),
         "restoration_failed" => lang("Safety unconfirmed", "안전 미확인"),
         "record_failed" => lang("Save failed", "저장 실패"),
         "fingerprint_changed" => lang("Safety fingerprint mismatch", "안전 지문 불일치"),

@@ -73,7 +73,7 @@ pub mod peer {
 
 계획의 표면에 `Bounded`의 파생 trait과 `peer` 모듈을 더했다. 실행 파일과 시험이 파일 이름 규칙과 종료 코드를 한 곳에서 읽게 하려는 것이다. 주도 세션이 받아들였다(꾸러미 S1-C 결정 6절 14번).
 
-S3-F1이 구현한 루프백 상대와 뿌리만 끝내는 도우미의 공개 표면은 12.4절과 12.5절 그대로다. 루프백 상대의 `close_later_connections`와 `later_connections`는 꾸러미 LOAD-2가 더했다(12.4절의 「뒤의 연결 닫기」).
+S3-F1이 구현한 루프백 상대와 뿌리만 끝내는 도우미의 공개 표면은 12.4절과 12.5절 그대로다. 루프백 상대의 `close_later_connections`와 `later_connections`는 꾸러미 LOAD-2가 더했다(12.4절의 「뒤의 연결 닫기」). `hold_later_connections`와 `wait_later_connections`는 꾸러미 ENG-LATE가 더했다(12.4절의 「뒤의 연결 붙잡기」).
 
 모든 실패는 panic이다. 시험 도구이고, 실패한 감독은 시험의 실패이기 때문이다. panic 문구는 아래 각 절이 적는 것을 담는다.
 
@@ -396,7 +396,7 @@ impl LoopbackPeer {
 
 1. 감독한 작업자 안에서만 부른다. 장벽을 지난 작업자가 아니면 아무것도 묶지 않고 panic한다(4절의 1과 같다. 기다림이 감독기의 한도 안에 든다).
 2. `127.0.0.1`의 포트 0에 듣는 소켓을 묶고(운영체제가 빈 포트를 고른다) 일지를 새로 만든 뒤(`create_new`. 있으면 panic) 돌아온다. 일지 첫 줄은 `# port <번호>`(십진수, LF)다. `port()`도 같은 번호를 준다. 다른 주소에는 묶지 않는다.
-3. 연결을 하나만 받는다. 받은 뒤 듣는 소켓을 닫는다. 그래서 둘째 연결은 거절된다. 예외는 연결 전에 `close_later_connections()`를 부른 상대다(아래 「뒤의 연결 닫기」).
+3. 연결을 하나만 받는다. 받은 뒤 듣는 소켓을 닫는다. 그래서 둘째 연결은 거절된다. 예외는 연결 전에 `close_later_connections()`나 `hold_later_connections()`를 부른 상대다(아래 「뒤의 연결 닫기」, 「뒤의 연결 붙잡기」).
 4. 바이트 수 대본은 교환의 차례다. 교환마다, 받은 바이트의 합이 그 교환까지의 `receive` 합에 이르면 그 교환의 `reply` 바이트를 그대로 쓴다. 받은 바이트를 견주지도 해석하지도 않는다: 요청의 경계는 바이트 수로만 정한다. 그래서 TCP가 바이트를 어떻게 나눠 오든 같은 차례다. `receive`가 0인 교환은 앞 교환 바로 뒤에(첫 교환이면 연결을 받자마자) 쓴다(연결하면 먼저 말하는 장치).
 5. 받은 바이트는 받은 그대로 일지에 이어 적는다. 구분 줄은 없다. 대본의 끝 뒤에 받은 바이트도 적는다.
 6. 연결한 쪽(시험 대상)이 연결을 닫거나(읽기 0) 연결이 재설정되거나 중단되면, 또는 쓰기가 그렇게 끝난 연결로 실패하면, 연결이 끝났다. 일지를 닫고 끝난다. 그때 남은 교환은 쓰지 않는다. 대본을 다 쓴 뒤에도 연결한 쪽이 닫을 때까지 읽는다. 끊음 대본의 마지막 교환, 보류 기한 초과, 15.1절 줄 대본의 불일치에서는 상대가 먼저 닫는다.
@@ -412,6 +412,14 @@ impl LoopbackPeer {
 - 듣는 소켓은 첫 연결이 끝나도 두고, `finish`가 돌아올 때나 핸들을 놓을 때 닫는다(기다리지 않는다). 다시 연결은 첫 연결이 끝난 뒤에 오기 때문이다(예: 끝낸 어댑터 뒤의 재시작).
 - 일지에는 첫 연결의 바이트만 있다. 4~7의 규칙은 첫 연결에 그대로다.
 - 까닭: 닫힌 루프백 포트로의 연결은 Windows에서 SYN 재시도 뒤 약 2 s에 거절된다. 엔진의 안전 전용 재시작은 사다리의 기한(5 s, `CALL_DEADLINE_MS`) 안에 끝나야 하는데, 그 2 s가 부하에서 기한을 넘기게 했다(`hbs_cli.md`의 「꾸러미 LOAD-2」).
+
+**뒤의 연결 붙잡기(꾸러미 ENG-LATE).** `pub fn hold_later_connections(&self)`, `pub fn wait_later_connections(&self, count: usize)`.
+
+- 연결 전에 `hold_later_connections()`를 부르면 상대는 첫 연결을 받은 뒤에도 듣는 소켓을 쥐고, 뒤의 연결을 받아 세고 쥔다: 읽지 않고, 답하지 않고, 닫지 않는다. 다시 연결하는 쪽은 답도 흐름의 끝도 없는 장치를 만난다(느린 장치처럼). 그쪽의 기한이 그 교환을 끝낸다. 쥔 연결은 `finish`가 돌아올 때나 핸들을 놓을 때 닫힌다(기다리지 않는다. 읽지 않은 바이트가 남은 연결은 재설정으로 끝날 수 있다).
+- 연결 뒤에 부르면 panic이다. `close_later_connections()`와 함께 부르면(어느 차례든) panic이다. 같은 것을 두 번 부르는 것은 된다.
+- `later_connections()`는 받은 뒤의 연결의 수다(닫았든 쥐었든). `wait_later_connections(count)`는 그 수가 `count`에 이를 때까지 상대의 한도 안에서 기다린다(사건). 넘으면 panic이다.
+- 일지에는 첫 연결의 바이트만 있다. 쥔 연결의 바이트는 읽지 않으므로 어디에도 적히지 않는다.
+- 까닭: 사다리가 기한으로 포기한 뒤에 오는 재시작의 결과를 결정적으로 만든다. 재시작한 드라이버의 열기는 그 기한(호출 기한 5 s)을 드라이버가 열기를 받은 때부터 재므로, 같은 5 s인 사다리의 재시작 기한보다 늦게 끝난다(`hbs_cli.md`의 「꾸러미 ENG-LATE」).
 
 쓰는 쪽: `hbs_driver_std`의 프로세스 시험(TCP로 여는 `hbs-driver-std.exe`), 바깥 팩 2부 드라이버의 TCP 시험, TCP를 쓰는 관문 시험과 S3-ON의 루프백 벤치. 그 시험은 지시서가 127.0.0.1 루프백 TCP를 허용한 꾸러미의 것이다(AGENTS 3절, TS-6, N 계획 L-4). 이 크레이트에서는 S3-F1의 자기 시험만 쓴다.
 
@@ -456,7 +464,7 @@ impl Started {
 - 늦은 답이 시간에 맞춰 쓰인다. 다음 요청이 오지 않으면 쓰이지 않는다.
 - `! cut`이 쓴 바이트가 어떤 꼴(JSON 같은 것)의 앞부분이다. 대본의 원문일 뿐이다.
 - `! grip file`이 실제 장치나 COM 포트를 연다. 시험 폴더의 파일 하나다. `! grip port`가 `SO_REUSEADDR`를 켠 소켓의 묶기도 막는다. 그 번호가 실행마다 같다.
-- 루프백 상대가 둘째 연결을 받는다(`close_later_connections` 없이). 받아 닫은 뒤의 연결에서 읽거나 그 바이트를 일지에 적는다. 127.0.0.1 밖에서 듣는다. 바이트 수 대본에서 요청 내용을 견준다. 15.1절의 줄 대본은 LF로 끝난 명령과 aside를 내용으로 구분한다.
+- 루프백 상대가 둘째 연결을 받는다(`close_later_connections`나 `hold_later_connections` 없이). 받아 닫은 뒤의 연결이나 쥔 연결에서 읽거나 그 바이트를 일지에 적는다. 쥔 연결에 답한다. 127.0.0.1 밖에서 듣는다. 바이트 수 대본에서 요청 내용을 견준다. 15.1절의 줄 대본은 LF로 끝난 명령과 aside를 내용으로 구분한다.
 - 뿌리만 끝내는 도우미가 자손을 끝낸다. 표지가 나오기 전에 뿌리를 끝낸다. 자손의 출력이나 파일에서 표지를 찾는다.
 - 감싼 Job이 breakaway를 허용하는 길을 시험이 본다.
 
@@ -484,6 +492,7 @@ impl Started {
 | 막힌 쓰기, EOF 뒤 파일을 쥠, 포트의 해제 | `stall_stops_the_journal_and_the_writer_until_the_process_is_ended`, `linger_keeps_the_orphan_file_after_eof_until_reaped_with_99`, `gripped_port_is_named_after_arguments_and_is_released_only_after_exit` |
 | 루프백 합계·0 교환·원문·나눔·둘째 연결·조기 종료·새 일지·기한·작업자 경계 | `cases::loopback`의 네 시험 |
 | 뒤의 연결을 받자마자 닫고 셈, 부르지 않으면 거절, 연결 뒤에 부르면 실패, 일지는 첫 연결의 것(꾸러미 LOAD-2) | `cases::loopback::later_connections_end_at_once_and_are_counted_only_when_asked` |
+| 뒤의 연결을 받아 세고 읽지도 답하지도 닫지도 않고 쥠, 그 사건을 기다림, 상대가 멈추면 끝남, 닫기와 함께 부르거나 연결 뒤에 부르면 실패, 일지는 첫 연결의 것(꾸러미 ENG-LATE) | `cases::loopback::later_connections_are_held_open_and_unread_until_the_peer_stops` |
 | 뿌리만 99, 자손의 자체 종료, stdin 유지, 표지 오류와 기한 뒤 거두기 | `cases::started`의 다섯 동작 시험과 두 프로그램 도우미 |
 | 먼저 스스로 끝난 뿌리의 코드 보존 | `started::tests::an_already_exited_root_keeps_its_own_code_after_the_marker` |
 

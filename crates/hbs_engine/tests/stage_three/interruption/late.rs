@@ -98,6 +98,29 @@ fn late_reopen_and_restored_plan_replies_cannot_complete_the_other_lane() {
             reject_late(&mut engine, stored("psu", now, ExchangeOutcome::Done));
         } else {
             assert!(expired.iter().any(|e| matches!(e, Effect::Record(EventBody::EndState(end)) if end.role == name("main") && end.state == EndState::Unknown)), "{expired:?}");
+            // ENG-LATE: the late reopen is the answer c1 still owes. It is recorded and its
+            // adapter ended unused; it stores no plan and completes nothing of c2.
+            let late = send(&mut engine, reopened(now));
+            assert!(late.iter().any(|e| matches!(e, Effect::Record(EventBody::Connection(c)) if c.connection == "c1" && c.action == hbs_record::ConnectionAction::RestartedLate)), "{late:?}");
+            assert!(late.iter().any(|e| matches!(e, Effect::Safety(SafetyEffect::EndAdapter { connection }) if *connection == name("c1"))));
+            assert!(
+                !late.iter().any(|e| matches!(
+                    e,
+                    Effect::Safety(SafetyEffect::StorePlan { .. } | SafetyEffect::Safe { .. })
+                        | Effect::Call { .. }
+                        | Effect::Record(EventBody::EndState(_))
+                )),
+                "{late:?}"
+            );
+            let ended = send(
+                &mut engine,
+                SafetyInput::AdapterEnded {
+                    now,
+                    connection: name("c1"),
+                    outcome: ExchangeOutcome::Done,
+                },
+            );
+            assert!(ended.iter().any(|e| matches!(e, Effect::Record(EventBody::Connection(c)) if c.connection == "c1" && c.action == hbs_record::ConnectionAction::EndedLate)), "{ended:?}");
             reject_late(&mut engine, reopened(now));
         }
         assert!(!engine.is_finished());

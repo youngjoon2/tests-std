@@ -72,7 +72,7 @@ ENDPOINTS_MAX=16, STREAM_BUDGET=8, STREAM_CREDIT=1, RECEIVE_RESERVE=8이다. res
 | Subscribe / Mark | device.subscribe / device.mark, 구독·장벽 답 |
 | Safety::Cancel / CancelSimulator | device.cancel. 시뮬레이터도 같은 길 |
 | Safety::Kick / Health | device.kick / device.health |
-| Safety::EndAdapter | 사다리 한 자리에서 terminate, 결과를 안전 입력으로 |
+| Safety::EndAdapter | 사다리 한 자리에서 terminate, 결과를 안전 입력으로. 늦게 열린 재시작의 닫기(꾸러미 ENG-LATE)도 같은 효과, 같은 처리 |
 | Safety::RestartSafeOnly | 위 2절의 한 번 재시작, 성공·불가·실패를 그대로 |
 | Safety::Journal | CLI로 효과를 넘기고 그 저장 답을 엔진에 돌림 |
 | WaitUntil / WakeAt | 호스트 시계/가상 진행, 장비 동작을 발명하지 않음 |
@@ -136,6 +136,13 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
 - **`command::Fault`(E3).** 코드 명령 연결(`PackProcess`)의 고장은 `Fault { detail, words }`다. `detail`은 실행 호스트가 엔진에 주고 기록이 지니는 글(`CallReply`의 `detail`)로, 앞의 `String`과 바이트가 같다(그 안의 `Debug` 꼴도 그대로). `words`는 같은 고장을 사람이 읽는 두 언어 글이고 `hbs pack test`가 콘솔 언어의 것을 쓴다. `Fault::said(words)`는 영어 글이 `detail`인 것, `Fault::kept(detail, words)`는 `detail`을 앞대로 지니는 것이다. `Fault::unencodable(&WireError)`는 코덱이 부호화를 거절한 값의 고장이다(`detail`은 그 `Debug`, `words`는 `WireError::message_in`). 명령 연결과 `hbs_cli`의 실행 호스트(`packs/command/values.rs`)가 이 하나를 쓴다(꾸러미 BB3-FIX-FN: 앞에는 두 크레이트에 같은 몸의 함수가 따로 있었다). `PackProcess::open`, `start`, `answer`, `answer_memory`, `finish_test`의 오류, `ProcessEvent::Detail`과 `ProcessEvent::Closed`, `CompletionError::Lost`가 `Fault`다. `CompletionError::words`는 결과 없이 끝난 호출의 글이다(명령의 오류 답과 읽지 못한 답은 받은 줄 그대로). `MemoryCallbacks`는 까닭을 두 언어(`LocalizedText`)로 준다. 콜백 거부의 철자(`undeclared_role`, `invalid_value` 같은 것, `bind_callback`)는 그대로다.
 - **`words`(E4).** 다른 크레이트의 값을 사람이 읽는 글로 짓는 곳이다: `value_fault_in`(`ValueFault`: 받은 원문, 모르는 단위의 기호), `decimal_fault_in`(`DecimalError`: 수가 아니게 되는 바이트 자리 들), `quantity_fault_in`(`QuantityError`: 두 차원의 낱말, 수의 오류, 두 온도 단위). 차원의 낱말은 제품 낱말, 팩 차원의 이름, 낱말 없는 제품 차원 둘의 `data`, `data rate`이고, 이 크레이트가 모르는 차원은 제품 표에서 그것을 재는 단위들로 `the dimension of <기호>, …` / `<기호>, …의 차원`, 단위도 없으면 `a dimension without a word or a unit` / `낱말도 단위도 없는 차원`이다(꾸러미 BB3-FIX-FN, 검토 BB3-FN의 F15: 앞에는 모두 한 글 `dimension without a word`라 어느 차원인지 보이지 않았다. 시험 `words::tests::a_dimension_without_a_word_is_named_by_its_units`). 원문의 사실은 남는다(FU3-ENG F5): 앞의 `Debug` 꼴에 있던 차원과 수의 오류를 뺀 글이었다. `hbs_rpc` 값(오류, 끝 사유, 응답 없음, 프로세스의 끝, 버린 수)의 글은 여기서 짓지 않고 `hbs_rpc`의 `said`가 짓는다(F4, `hbs_rpc.md`의 「사람이 읽는 글」): 앞에는 여기의 `rpc_error`, `end_reason_in` 들이 `hbs_engine_client`와 같은 글을 따로 지었다. 적합성의 실패 글(`conformance` 모듈)과 명령 연결의 `words`가 이것과 `hbs_rpc`의 `said`, `WireError::message_in`, `QuantityParseError::message_in`을 쓴다. 다른 크레이트 값의 `Debug` 꼴은 적합성 실패 글에 들지 않는다(`conformance.md` 2절의 「FU3-ENG」). 장비와 운영체제의 원문은 원문 그대로다.
 - **남은 것.** 적합성 밖의 `Debug` 꼴(`host.rs`, `restart.rs`, `session.rs`의 연결 고장 `detail`)은 기록이나 벤치 오류의 바이트라 이 꾸러미에서 바꾸지 않았다.
+
+## 꾸러미 ENG-LATE: 늦은 재시작 결과와 호스트의 끝 (판정 J128)
+
+- **링크는 늦음을 모른다.** 재시작과 종료의 결과는 언제 오든 지금처럼 그대로 엔진 입력이 된다(`Restarted`, `AdapterEnded`). 늦음(사다리의 기한 뒤)은 엔진이 그 답의 시각으로 정한다(`hbs_engine.md` 17.9.1절). 늦게 성공한 재시작의 끝점은 다른 재시작처럼 새 연결로 라우팅되고, 엔진은 그 끝점에 `EndAdapter`만 보낸다. 링크는 그것을 사다리의 종료와 같이 처리한다(`terminate`, 결과는 `AdapterEnded`). 안전 전용 끝점의 일반 호출 거부(2절)는 그대로다.
+- **재시작의 한도(`restart::bound`).** 한 시도는 띄우기, 그리고 `initialize`와 장비마다의 `device.open`의 전달과 답이다. 기다림마다 10 s(`restart.rs`의 `REPLY_LIMIT`, 작업자의 전달 한도와 같다). 그래서 장비 n개의 시도는 많아야 (1 + 2 × (1 + n)) × 10 s 안에 결과를 낸다. 엔진이 늦은 답을 기한 없이 기다려도 되는 까닭이다.
+- **`finish`는 진행 중인 재시작을 기다린다.** 재시작이 스레드에서 도는 끝점(앞 어댑터는 끝났고 새 연결은 아직 없다)을 앞에는 건너뛰었다. 그러면 그 시도가 연 어댑터가 호스트와 그 잠금보다 오래 살 수 있었다. 이제 `finish`는 그 결과를 위 한도 안에서 기다리고, 시도가 연 어댑터를 다른 살아 있는 어댑터처럼 끝낸다(stdin 닫기와 거두기, 목록에 그 끝점과 종료). 시도의 진단 바이트는 받은 그대로 `err`에 쓴다(쓰기 실패는 연결의 다른 진단처럼 알리지 않는다). 실패한 시도는 프로세스를 쥐지 않으므로 목록에 없다. 한도를 넘으면 그 끝점은 `StillRunning`이고, 호스트(`hbs_cli`의 `DriverHost::finish`)는 잠금을 풀지 않는다.
+- **시험(`hbs_cli`의 `tests/link/restart.rs`, 재생 상대를 드라이버로).** `finish_waits_for_a_restart_in_flight_and_ends_the_adapter_it_opened`(재시작을 내자마자 `finish`: 그 끝점이 목록에 종료와 함께 있고, 그 프로세스는 재시작의 두 요청만 받았고, 진단이 쓰였다. 잡는 변이: 재시작 중인 끝점을 건너뛰는 `finish`), `an_adapter_a_restart_opened_ends_on_end_adapter_unused`(재시작이 연 어댑터가 `EndAdapter`로 끝나 종료가 확인되고, 그 전에 보낸 것은 재시작의 요청뿐이며, 그 뒤 살아 있는 손잡이가 없다. 잡는 변이: 재시작한 끝점이 종료를 거부함, 그 전에 무엇을 보냄).
 
 ## 꾸러미 FU3-CONF: 혼자 도는 러너의 프로세스 시험 (판정 J78, J82)
 

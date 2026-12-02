@@ -1,6 +1,9 @@
 //! A single safe-only reopening attempt, on its own thread. Plans and safe commands
 //! remain engine effects after Restarted; this code cannot issue a device invocation.
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    time::Duration,
+};
 
 use hbs_bench::ReportedIdentity;
 use hbs_engine::SessionDevice;
@@ -30,6 +33,21 @@ pub struct RestartPlan {
     pub initialize: Initialize,
     pub devices: Vec<RestartDevice>,
     pub units: UnitTable,
+}
+
+/// The limit of each wait of an attempt: its launch, and the answer of its `initialize` and of
+/// each `device.open`. The dispatch of each request to the endpoint's worker has the same limit
+/// (`worker.rs`).
+const REPLY_LIMIT: Duration = Duration::from_secs(10);
+
+/// How long an attempt for `devices` devices can take at most: its launch, then for its
+/// `initialize` and one `device.open` per device the dispatch and the answer, each wait within
+/// [`REPLY_LIMIT`]. A host that must not outlive the attempt (`EndpointHost::finish`) waits this
+/// long for its result.
+pub(crate) fn bound(devices: usize) -> Duration {
+    // Saturating: a count past `u32` only makes the bound longer, never shorter.
+    let requests = u32::try_from(devices).map_or(u32::MAX, |n| n.saturating_add(1));
+    REPLY_LIMIT.saturating_mul(requests.saturating_mul(2).saturating_add(1))
 }
 
 pub(crate) struct Restarted {
@@ -108,7 +126,7 @@ fn reopen(
     capture: &mut Capture,
 ) -> Result<Restarted, LinkError> {
     crate::host::admit(&launch.role)?;
-    let mut link = Link::launch_endpoint(&launch, std::time::Duration::from_secs(10))
+    let mut link = Link::launch_endpoint(&launch, REPLY_LIMIT)
         .map_err(|why| failure(LinkErrorKind::Launch, format!("{:?}", why.detail())))?;
     let started = link.send(Method::Initialize, plan.initialize.encode());
     let message = answer(&mut link, started, capture)?;

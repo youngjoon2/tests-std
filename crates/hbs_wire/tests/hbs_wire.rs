@@ -30,7 +30,8 @@
 //! words of the codec's fault in both languages beside its English `Display` (package FU-LANG).
 //! And package LB-N's share of record version 5 and of the engine control (contract change P2-C,
 //! ADR 0057): the header of a bench run with both bench layers and each value's layer, the bench
-//! input's local layer, its evidence and its refusal.
+//! input's local layer, its evidence and its refusal. And package ENG-LATE's share of record
+//! version 5: the `connection` lines of the ladder's late results.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -48,6 +49,7 @@ mod end_lines;
 mod fault_words;
 mod generated;
 mod knowledge;
+mod late_lines;
 mod line_values;
 mod lines;
 mod masks;

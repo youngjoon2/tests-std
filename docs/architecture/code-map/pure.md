@@ -603,7 +603,7 @@ flowchart TD
 | `session_run.rs` | 시각 찍힌 호스트 사실로 세션 전이를 몬다 | (`Run`의 메서드) | 17.3 |
 | `arming.rs` | 선언된 보호 검사와, 일부만 들어간 뒤의 한도 있는 되돌리기 | (내부) `Arming`, `Check` | 17.5, 17.15.1 |
 | `journal.rs` | 통전 기록부의 의도: 가드 호출보다 먼저 남긴다. 확인은 RPC id와 무관하다 | (내부) `Journal`, `Authorization` | 17.10 |
-| `ladder.rs` | 연결마다 한도 있는 안전 순서(사다리). 모든 전이가 호스트 사실 하나를 소비한다 | (내부) `Safety` | 17.9 |
+| `ladder.rs` | 연결마다 한도 있는 안전 순서(사다리). 모든 전이가 호스트 사실 하나를 소비한다. 종료·재시작 걸음의 기한 뒤에 빚진 답(늦은 결과)을 기다려 받는다(`Phase::Late`, `Phase::Closing`) | (내부) `Safety` | 17.9, 17.9.1 |
 | `sim_safety.rs` | 시뮬레이터 세션에서 동적 해제가 같은 저장 계획 경계를 쓴다 | (내부) `StoredPlan`, `Deferred` | 17.9 |
 | `safe_order.rs` | 연결마다 끝 교환 하나로 역할 순서가 서는지. 시뮬레이션 호스트는 첫 계획을 저장하기 전에 부른다 | `validate_safe_order`, `validate_session_order`, `SafeOrderBinding` | 17.9, [FX-ENG1](../../interfaces/hbs_engine.md#fx-eng1-정지제어-상실끝-안전화-fr-판정-96) |
 | `fixtures/`: `mod.rs`, `command_callbacks.rs`, `kick_lane.rs` | 개발 전용 연습 세션의 입구(기능 `fixtures`). `command_callbacks.rs`와 `kick_lane.rs`는 `#[cfg(test)]` 단위 시험이다 | `rehearsal_config` | 12, 17.1 |

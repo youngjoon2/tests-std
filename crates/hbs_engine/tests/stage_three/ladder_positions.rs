@@ -119,6 +119,19 @@ fn cancel_reopen_and_restoring_the_plan_fail_on_the_affected_connection_only() {
             );
             if position == Boundary::Reopen && fault == Fault::Closed {
                 observed.extend(send(&mut engine, loss(now, Outstanding::None)));
+                // ENG-LATE: the loss closed the channel unknown while the restart was owed. Its
+                // one answer still comes and is a late result: recorded, never a restart.
+                assert!(!engine.is_finished());
+                observed.extend(send(
+                    &mut engine,
+                    SafetyInput::Restarted {
+                        now,
+                        connection: name("c1"),
+                        outcome: ExchangeOutcome::NotSent { detail: why() },
+                        devices: vec![],
+                    },
+                ));
+                assert!(observed.iter().any(|e| matches!(e, Effect::Record(EventBody::Connection(c)) if c.connection == "c1" && c.action == ConnectionAction::RestartFailedLate)));
             } else if position == Boundary::Cancel
                 || position == Boundary::Reopen && matches!(fault, Fault::Refuse | Fault::Deadline)
             {

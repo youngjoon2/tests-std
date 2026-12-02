@@ -125,7 +125,8 @@ struct Endpoint {
     opens: Vec<device::DeviceOpen>,
     initialize: Option<device::Initialize>,
     restart_plan: Option<crate::RestartPlan>,
-    restarting: Option<oneshot::Receiver<crate::restart::Attempt>>,
+    /// The restart in flight and the bound of its own waits ([`crate::restart::bound`]).
+    restarting: Option<(oneshot::Receiver<crate::restart::Attempt>, Duration)>,
     restart_refused: Option<Detail>,
     tunnel_only: bool,
     safe_only: bool,
@@ -821,6 +822,7 @@ impl EndpointHost {
         endpoint.pending.clear();
         endpoint.closed = None;
         endpoint.link = None;
+        let bound = crate::restart::bound(plan.devices.len());
         let (send, receive) = oneshot::channel();
         std::thread::Builder::new()
             .name("hbs-link-safe-reopen".to_owned())
@@ -828,7 +830,7 @@ impl EndpointHost {
                 let _host_gone = send.send(crate::restart::run(launch, plan, roles));
             })
             .map_err(|error| failure(LinkErrorKind::Launch, error.to_string()))?;
-        endpoint.restarting = Some(receive);
+        endpoint.restarting = Some((receive, bound));
         Ok(())
     }
 
@@ -843,20 +845,39 @@ impl EndpointHost {
     }
 
     /// Close all live inputs and verify process exit before the CLI releases the bench locks.
+    ///
+    /// A safe-only restart still in flight may yet open the device (ENG-LATE): its result is
+    /// awaited within the bound of the attempt's own waits, and an adapter it opened is finished
+    /// as the others are. One still running past that bound is `StillRunning`, so the host keeps
+    /// its locks. No restarted adapter outlives the host's hold on the bench.
     pub fn finish(
         self,
         limit: Duration,
         err: &mut dyn std::io::Write,
     ) -> Vec<(Name, hbs_rpc::Reaped)> {
-        self.endpoints
-            .into_iter()
-            .filter(|endpoint| !endpoint.ended)
-            .filter_map(|endpoint| {
-                endpoint
-                    .link
-                    .map(|link| (endpoint.name, link.finish(limit, err).reaped))
-            })
-            .collect()
+        let mut reaped = Vec::new();
+        for endpoint in self.endpoints {
+            if let Some((mut restarting, bound)) = endpoint.restarting {
+                match wait_until(&mut restarting, bound) {
+                    Ok(Ok(attempt)) => {
+                        // As received; a failure to write is not reported, as for every
+                        // diagnostic of a connection (`session::report`).
+                        let _unreported = err.write_all(&attempt.diagnostics);
+                        if let Ok(restarted) = attempt.outcome {
+                            reaped.push((endpoint.name, restarted.link.finish(limit, err).reaped));
+                        }
+                    }
+                    // The attempt's thread ended without a result: it holds no process.
+                    Ok(Err(_)) => {}
+                    Err(_) => reaped.push((endpoint.name, hbs_rpc::Reaped::StillRunning)),
+                }
+            } else if !endpoint.ended
+                && let Some(link) = endpoint.link
+            {
+                reaped.push((endpoint.name, link.finish(limit, err).reaped));
+            }
+        }
+        reaped
     }
 
     pub fn now(&self) -> Result<Nanos, LinkError> {
@@ -1021,7 +1042,7 @@ fn poll_endpoint(
             })),
         });
     }
-    if let Some(restarting) = &mut endpoint.restarting
+    if let Some((restarting, _)) = &mut endpoint.restarting
         && let Poll::Ready(result) = Pin::new(restarting).poll(cx)
     {
         endpoint.restarting = None;

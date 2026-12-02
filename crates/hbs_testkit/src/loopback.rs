@@ -39,9 +39,10 @@ struct Progress {
     exchanges: usize,
     held_reply: Option<usize>,
     reached: bool,
-    /// Set before the connection ([`LoopbackPeer::close_later_connections`]).
-    close_later: bool,
-    /// Later connections accepted and closed at once.
+    /// Set before the connection ([`LoopbackPeer::close_later_connections`],
+    /// [`LoopbackPeer::hold_later_connections`]).
+    later_mode: Option<Later>,
+    /// Later connections accepted (and closed at once, or held).
     later: usize,
     /// The listener's thread for later connections, from the first connection until `finish`
     /// or the handle's drop: it outlives the first connection, whose end a reconnect follows.
@@ -223,24 +224,62 @@ impl LoopbackPeer {
     /// SYN retries first, which a case whose host bounds the reconnect cannot spare (package
     /// LOAD-2). Call before the client connects.
     pub fn close_later_connections(&self) {
+        self.later(Later::Close, "close_later_connections");
+    }
+
+    /// Accept every later connection and hold it, unread and unanswered, until the peer's
+    /// `finish` or the handle's drop, instead of closing the listener after the first connection
+    /// (package ENG-LATE). A reconnect then meets a device that never answers, as a slow device
+    /// would: its own deadline ends it, while nothing it sends reaches the journal. Call before the
+    /// client connects, and not with [`LoopbackPeer::close_later_connections`].
+    pub fn hold_later_connections(&self) {
+        self.later(Later::Hold, "hold_later_connections");
+    }
+
+    fn later(&self, mode: Later, call: &str) {
         let mut state = self
             .progress
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        // Not while holding the lock: the panic would poison it for the serving thread.
         if state.connected {
-            // Not while holding the lock: the panic would poison it for the serving thread.
             drop(state);
-            panic!("close_later_connections must come before the connection");
+            panic!("{call} must come before the connection");
         }
-        state.close_later = true;
+        if state.later_mode.is_some_and(|set| set != mode) {
+            drop(state);
+            panic!("{call}: the later connections already have another treatment");
+        }
+        state.later_mode = Some(mode);
     }
 
-    /// How many later connections [`LoopbackPeer::close_later_connections`] accepted and closed.
+    /// How many later connections [`LoopbackPeer::close_later_connections`] or
+    /// [`LoopbackPeer::hold_later_connections`] accepted.
     pub fn later_connections(&self) -> usize {
         self.progress
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .later
+    }
+
+    /// Waits until the peer accepted `count` later connections, within the peer's limit (the
+    /// event a case waits for before it looks at a held connection). Panics past the limit.
+    pub fn wait_later_connections(&self, count: usize) {
+        let state = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(
+                state,
+                self.deadline.saturating_duration_since(Instant::now()),
+                |s| s.later < count,
+            )
+            .unwrap_or_else(|e| e.into_inner());
+        let later = state.later;
+        drop(state);
+        assert!(
+            later >= count,
+            "expected {count} later connections, accepted {later}"
+        );
     }
 
     /// Wait for these exact byte-count boundaries before triggering a cancellation or EOF.
@@ -288,7 +327,8 @@ impl LoopbackPeer {
 }
 
 impl Drop for LoopbackPeer {
-    /// Stops the thread of [`LoopbackPeer::close_later_connections`], without waiting for it.
+    /// Stops the thread of [`LoopbackPeer::close_later_connections`] or
+    /// [`LoopbackPeer::hold_later_connections`] (closing what it holds), without waiting for it.
     fn drop(&mut self) {
         let closer = self
             .progress
@@ -314,8 +354,13 @@ fn serve(
             .lock()
             .map_err(|_| io::Error::other("progress lock poisoned"))?;
         state.connected = true;
-        if state.close_later {
-            state.closer = Some(Closer::start(listener, progress.clone(), changed.clone())?);
+        if let Some(mode) = state.later_mode {
+            state.closer = Some(Closer::start(
+                listener,
+                mode,
+                progress.clone(),
+                changed.clone(),
+            )?);
         } else {
             drop(listener);
         }
@@ -464,7 +509,17 @@ fn serve_lines(
     }
 }
 
-/// Accepts each later connection on the listener and closes it at once, until dropped.
+/// What the peer does with each connection after the first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Later {
+    /// Accept it and close it at once ([`LoopbackPeer::close_later_connections`]).
+    Close,
+    /// Accept it and hold it open, unread, until the peer stops
+    /// ([`LoopbackPeer::hold_later_connections`]).
+    Hold,
+}
+
+/// Accepts each later connection on the listener and closes or holds it, until dropped.
 struct Closer {
     port: u16,
     stop: Arc<AtomicBool>,
@@ -473,6 +528,7 @@ struct Closer {
 impl Closer {
     fn start(
         listener: TcpListener,
+        mode: Later,
         progress: Arc<Mutex<Progress>>,
         changed: Arc<Condvar>,
     ) -> io::Result<Self> {
@@ -482,6 +538,8 @@ impl Closer {
         thread::Builder::new()
             .name("loopback peer later connections".to_owned())
             .spawn(move || {
+                // The held connections end with this thread: their sockets close here.
+                let mut held = Vec::new();
                 while let Ok((socket, _)) = listener.accept() {
                     if stopped.load(Ordering::SeqCst) {
                         break;
@@ -489,8 +547,12 @@ impl Closer {
                     // Counted before the close: whoever sees the end of the stream sees the count.
                     progress.lock().unwrap_or_else(|e| e.into_inner()).later += 1;
                     changed.notify_all();
-                    drop(socket);
+                    match mode {
+                        Later::Close => drop(socket),
+                        Later::Hold => held.push(socket),
+                    }
                 }
+                drop(held);
             })?;
         Ok(Self { port, stop })
     }

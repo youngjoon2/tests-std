@@ -844,7 +844,7 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
-| `v5.lines` | `hbs-lines 1 record` | 판 5의 줄 가운데 위 기록에 없는 꼴: 두 층의 입력과 장비마다의 층이 든 벤치 실행의 머리, 흐름 `suite_setup_failed`, 계획 값만 받은 계산(`from` `[]`), 계산 값의 이름 복사, 약한 근원의 판정 불가 |
+| `v5.lines` | `hbs-lines 1 record` | 판 5의 줄 가운데 위 기록에 없는 꼴: 두 층의 입력과 장비마다의 층이 든 벤치 실행의 머리, 흐름 `suite_setup_failed`, 계획 값만 받은 계산(`from` `[]`), 계산 값의 이름 복사, 약한 근원의 판정 불가. 꾸러미 ENG-LATE가 n 11~14에 사다리의 늦은 결과 넷(`connection`의 `restart_failed_late`·`restarted_late`·`ended_late`·`end_failed_late`, 실패의 둘은 원인 `detail`)을 더했다 |
 | `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분. `hbs_cli`의 `tests/support`(`reversioned`)가 판 1·3·4 기준 기록의 머리를 판 5로 견줄 때 쓴다(꾸러미 CALC-N1) |
 
 - 값: 주소는 `192.0.2.x`, `localhost`, 시리얼은 `EXAMPLE01xx`, USB 식별은 `FFFF:000n`이다(규칙 6).

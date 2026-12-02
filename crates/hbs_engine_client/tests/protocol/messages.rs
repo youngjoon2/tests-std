@@ -196,6 +196,37 @@ fn every_host_spelling_of_this_version_has_a_word() {
     );
 }
 
+/// ENG-LATE: the bench reason of each late result of the ladder (the action of a `connection`
+/// line of record version 5 the host shows as the bench's detail) is its fixed phrase of `ux.md`
+/// 3 in both languages, and each says it came late. The slips: a late action shown as a value
+/// unknown to this version, or as the on-time restart's words.
+#[test]
+fn each_late_result_of_the_ladder_has_its_fixed_words() {
+    let english = |english: &'static str, _: &'static str| english;
+    let korean = |_: &'static str, korean: &'static str| korean;
+    for (raw, en, ko) in [
+        (
+            "restarted_late",
+            "Late restart (closed unused)",
+            "늦은 재시작(쓰지 않고 닫음)",
+        ),
+        (
+            "restart_failed_late",
+            "Late restart failed",
+            "늦은 재시작 실패",
+        ),
+        ("ended_late", "Late end confirmed", "늦은 종료 확인"),
+        (
+            "end_failed_late",
+            "Late end unconfirmed",
+            "늦은 종료 확인 못 함",
+        ),
+    ] {
+        assert_eq!(crate::bench_reason_in(english, raw), en, "{raw}");
+        assert_eq!(crate::bench_reason_in(korean, raw), ko, "{raw}");
+    }
+}
+
 /// Judgment J91 (review FU3 lens A re-review R-F2, `EngineEnd::Remote` and the same shape): the
 /// engine's words in an end or an error (an error reply's text, detail and host's reason; a line
 /// it sent; the bytes a transport fault quotes) and the location a transport error holds as a

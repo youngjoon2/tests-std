@@ -421,7 +421,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 |---|---|---|
 | `lib.rs` | 32b와 34c의 표면, 호출 기한과 로그 상한. 원시 호출이 없음을 `compile_fail` 문서 시험으로 고정 | `CALL_DEADLINE_MS`, `LOG_LINES_MAX` |
 | `hosting.rs` | 끝점 호스팅의 값: 허가, 역할, 띄우기 명세, 표(`Ticket`), 제어 요청, 사건, 상한 | `EndpointLaunch`, `EndpointRole`, `AdapterAdmission`, `Ticket`, `ControlRequest`, `LinkEvent`, `ENDPOINTS_MAX`, `STREAM_BUDGET`, `STREAM_CREDIT`, `RECEIVE_RESERVE` |
-| `host.rs` | 끝점마다 RPC 일꾼을 두는 호스트: 띄우기, 역할과 장비 묶기, 가드가 만든 호출, 안전, 회복 확인, 사건 받기 | `EndpointHost`, `DeviceBinding` |
+| `host.rs` | 끝점마다 RPC 일꾼을 두는 호스트: 띄우기, 역할과 장비 묶기, 가드가 만든 호출, 안전, 회복 확인, 사건 받기. `finish`는 진행 중인 재시작을 기다려 그것이 연 어댑터도 끝낸다 | `EndpointHost`, `DeviceBinding` |
 | `worker.rs` | 끝점마다 한도 있는 우선순위 보내기 큐. 장비 답을 기다리는 일은 이 일꾼 밖에서 한다 | 내부 |
 | `session.rs` | 시뮬레이터와 어댑터 끝점이 함께 쓰는 타입 있는 교환과 받기. `CheckedCall`을 전송 호출로 바꾸는 유일한 모듈 | `Link`, `Exchange`, `Answer`, `Next`, `Ended`, `STDERR_TAIL_BYTES` |
 | `reply.rs` | 답을 엔진 전에 읽기(응답 대응표): 이해 못 한 것은 결과 "알 수 없음"과 받은 원문 | `received`, `not_understood`, `opened`, `invoked`, `Opened` |
@@ -429,7 +429,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `why.rs` | 시뮬레이터를 잃은 까닭과 호스트 고장의 까닭. 기록 줄과 메시지가 같은 값 하나에서 나온다 | `Why` |
 | `text.rs` | 연결 진단의 글과 언어 고르기 | `language`, `select`, `say` |
 | `words.rs` | 값과 양의 고장을 콘솔 언어의 글로 짓는다: 값의 고장, 십진수의 고장, 차원이 다른 양(`different dimensions: voltage and current`). 적합성과 코드 명령의 까닭이 쓴다. 전송의 글은 여기가 아니라 `hbs_rpc`의 `said`다(꾸러미 FU3-ENG, main `5c76336`). 제품 낱말이 없는 차원은 그 차원을 재는 단위표의 단위로 이름 짓는다(`by_units`: `the dimension of V, mV` / `V, mV의 차원`, 단위도 없으면 `a dimension without a word or a unit` / `낱말도 단위도 없는 차원`. 검토 BB3-FN의 F15, 꾸러미 BB3-FIX-FN. 앞에는 모두 `dimension without a word` 한 구절이었다. 시험 `words::tests::a_dimension_without_a_word_is_named_by_its_units`) | `value_fault_in`, `decimal_fault_in`, `quantity_fault_in` |
-| `restart.rs` | 안전 전용 다시 열기 한 번. 이 코드는 장비 호출을 낼 수 없다 | `RestartPlan`, `RestartDevice` |
+| `restart.rs` | 안전 전용 다시 열기 한 번. 이 코드는 장비 호출을 낼 수 없다. 한 시도의 한도는 `bound`다 | `RestartPlan`, `RestartDevice` |
 | `declarations.rs` | 호스트가 준 선언의 보기. 링크는 카탈로그를 적재하지 않는다 | `TypeDeclaration`, `FieldDeclaration`, `ReadingDeclaration` |
 | `error.rs` | 오류 값 | `LinkError`, `LinkErrorKind` |
 | `command.rs`, `command/bind.rs`, `command/process.rs` | 코드 명령 팩의 연결(계약 39): 받기, 콜백 묶기, 팩마다 감독되는 stdio 연결. 연결의 고장은 `Fault`로 두 몫을 지닌다: 기록과 엔진에 가는 바이트 `detail`(앞과 같다)과 사람이 읽는 두 언어 `words`(꾸러미 FU3-ENG). `command/process.rs`는 고장마다 이름 있는 도움 함수로 짓는다. 코덱이 인코딩을 거부한 값의 고장은 `Fault::unencodable` 하나가 짓는다: 코드 명령 연결과 `hbs_cli`의 실행 호스트(`packs/command/values.rs`)가 함께 부른다(꾸러미 BB3-FIX-FN. 앞에는 두 곳에 같은 몸의 사본이 있었다, 검토 BB3-FN의 「그 밖」) | `PackProcess`, `PackProgram`, `bind_callback`, `MemoryCallbacks`, `Fault`, `Fault::said`, `Fault::kept`, `Fault::unencodable` |
