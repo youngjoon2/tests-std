@@ -154,3 +154,4 @@
   - 남은 부하 시험은 두 꾸러미로 나눠 정해 둔 차례(P2-C, PKX, 전체 gate) 뒤에 낸다:
     - LOAD-2: 데모 팩 200 ms 계열 `bench_run`/`safety`/`streams`의 여덟을 `patient_driver` 쪽으로
     - LOAD-3: `hbstudio` 시험 넷(3 s 임대와 gpui 시험 시계, J78·J82)
+- **J120 (PKX 수정 회차 2, 94d9426b).** 받아들인다. 보안 별도 검토(Fable 5.2, `packages/PKX/review-brief.md`)를 거쳐 병합한다. 설계 16장 1125·1443행과 설계 README 51행의 옛 zip 문장은 2단계 문서 꾸러미의 몫이다.
