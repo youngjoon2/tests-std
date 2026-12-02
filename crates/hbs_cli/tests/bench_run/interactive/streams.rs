@@ -171,7 +171,10 @@ fn uncredited_monitor_batches_leave_a_gap_while_the_bench_finishes_and_accepts_c
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // Each of the 32 reads is bounded by the call deadline, not the demo pack's 200 ms: on a
+    // loaded machine some ended before the peer's answer was read and the record held fewer
+    // than 32 values (package LOAD-2).
+    case.patient_driver();
     let mut exchanges = vec![(7, b"10\n".as_slice()); 32];
     exchanges.extend([(12, b"STOPPED\n".as_slice()); 2]);
     let peer = case.peer("slow-monitor.bytes", &exchanges);
@@ -191,7 +194,7 @@ fn uncredited_monitor_batches_leave_a_gap_while_the_bench_finishes_and_accepts_c
     let _: c::BenchConnection = client.ok(c::Method::Observe, &id);
     let record = run(
         &mut client,
-        &super::safety::run_request(&case, &req, id.session),
+        &super::safety::run_request_with(&case, &req, id.session, super::safety::PATIENT_REGISTRY),
     );
     assert_eq!(record.events.iter().filter(|e|matches!(&e.body,EventBody::Read(r) if r.reading.as_str()=="speed" && !r.values.is_empty())).count(),32);
     assert_eq!(client.monitor.len(), 1);

@@ -4,10 +4,11 @@ use crate::{job, supervisor};
 use std::{
     fs::File,
     io::{self, Read, Write},
-    net::{Ipv4Addr, TcpListener},
+    net::{Ipv4Addr, TcpListener, TcpStream},
     path::Path,
     sync::{
         Arc, Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver},
     },
     thread,
@@ -38,6 +39,13 @@ struct Progress {
     exchanges: usize,
     held_reply: Option<usize>,
     reached: bool,
+    /// Set before the connection ([`LoopbackPeer::close_later_connections`]).
+    close_later: bool,
+    /// Later connections accepted and closed at once.
+    later: usize,
+    /// The listener's thread for later connections, from the first connection until `finish`
+    /// or the handle's drop: it outlives the first connection, whose end a reconnect follows.
+    closer: Option<Closer>,
 }
 
 /// Owns the completion observation, not a product listener. Dropping never waits.
@@ -209,6 +217,32 @@ impl LoopbackPeer {
         self.changed.notify_all();
     }
 
+    /// Accept every later connection and close it at once, without reading it, instead of
+    /// closing the listener after the first connection. A reconnect then meets the end of its
+    /// stream as soon as it connects; a refused connect on Windows loopback takes about 2 s of
+    /// SYN retries first, which a case whose host bounds the reconnect cannot spare (package
+    /// LOAD-2). Call before the client connects.
+    pub fn close_later_connections(&self) {
+        let mut state = self
+            .progress
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if state.connected {
+            // Not while holding the lock: the panic would poison it for the serving thread.
+            drop(state);
+            panic!("close_later_connections must come before the connection");
+        }
+        state.close_later = true;
+    }
+
+    /// How many later connections [`LoopbackPeer::close_later_connections`] accepted and closed.
+    pub fn later_connections(&self) -> usize {
+        self.progress
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .later
+    }
+
     /// Wait for these exact byte-count boundaries before triggering a cancellation or EOF.
     pub fn wait_received(&self, count: usize) {
         let state = self.progress.lock().unwrap_or_else(|e| e.into_inner());
@@ -253,20 +287,39 @@ impl LoopbackPeer {
     }
 }
 
+impl Drop for LoopbackPeer {
+    /// Stops the thread of [`LoopbackPeer::close_later_connections`], without waiting for it.
+    fn drop(&mut self) {
+        let closer = self
+            .progress
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .closer
+            .take();
+        drop(closer);
+    }
+}
+
 fn serve(
     listener: TcpListener,
     script: Script,
     mut journal: File,
-    progress: &Mutex<Progress>,
-    changed: &Condvar,
+    progress: &Arc<Mutex<Progress>>,
+    changed: &Arc<Condvar>,
     deadline: Instant,
 ) -> io::Result<()> {
     let (mut socket, _) = listener.accept()?;
-    drop(listener);
-    progress
-        .lock()
-        .map_err(|_| io::Error::other("progress lock poisoned"))?
-        .connected = true;
+    {
+        let mut state = progress
+            .lock()
+            .map_err(|_| io::Error::other("progress lock poisoned"))?;
+        state.connected = true;
+        if state.close_later {
+            state.closer = Some(Closer::start(listener, progress.clone(), changed.clone())?);
+        } else {
+            drop(listener);
+        }
+    }
     let (exchanges, disconnect) = match script {
         Script::Counts(rows, disconnect) => (rows, disconnect),
         Script::Lines { turns, aside } => {
@@ -408,6 +461,50 @@ fn serve_lines(
             .map_err(|_| io::Error::other("progress lock poisoned"))?
             .received += n;
         changed.notify_all();
+    }
+}
+
+/// Accepts each later connection on the listener and closes it at once, until dropped.
+struct Closer {
+    port: u16,
+    stop: Arc<AtomicBool>,
+}
+
+impl Closer {
+    fn start(
+        listener: TcpListener,
+        progress: Arc<Mutex<Progress>>,
+        changed: Arc<Condvar>,
+    ) -> io::Result<Self> {
+        let port = listener.local_addr()?.port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        thread::Builder::new()
+            .name("loopback peer later connections".to_owned())
+            .spawn(move || {
+                while let Ok((socket, _)) = listener.accept() {
+                    if stopped.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    // Counted before the close: whoever sees the end of the stream sees the count.
+                    progress.lock().unwrap_or_else(|e| e.into_inner()).later += 1;
+                    changed.notify_all();
+                    drop(socket);
+                }
+            })?;
+        Ok(Self { port, stop })
+    }
+}
+
+impl Drop for Closer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // The connection wakes the accept, which sees the flag and ends with the listener. If it
+        // fails the thread stays in accept until the worker ends (12.4 rule 8); a drop cannot
+        // report it.
+        if let Ok(wake) = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)) {
+            drop(wake);
+        }
     }
 }
 

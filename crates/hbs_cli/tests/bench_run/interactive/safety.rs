@@ -56,9 +56,16 @@ enum Position {
     EndReadback,
 }
 
+/// The explicit safety request at `position` is answered once, confirmed by the peer's STOPPED.
+///
+/// The driver is the patient one ([`Case::patient_driver`], package LOAD-2): with the demo pack's
+/// 200 ms a loaded machine ended the confirmation STATE? before its answer was read (for the end
+/// readback the peer holds that answer while the case's request and refusal go round), and the
+/// safety ended `SafeUnconfirmed`. Now the call deadline (5 s, the product's) bounds those
+/// exchanges.
 fn explicit_safety(position: Position) {
     let case = Case::new(&support::case_folder());
-    case.driver();
+    case.patient_driver();
     let end = position == Position::EndReadback;
     let peer = case.peer(
         "device.bytes",
@@ -88,7 +95,7 @@ fn explicit_safety(position: Position) {
     let session = c::BenchConnection {
         session: armed.session,
     };
-    let start = run_request(&case, &req, armed.session);
+    let start = run_request_with(&case, &req, armed.session, PATIENT_REGISTRY);
     let running = if position == Position::Idle {
         None
     } else {
@@ -402,15 +409,24 @@ fn heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_cha
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The confirmation reads RUNNING within the call deadline, not the demo pack's 200 ms
+    // (package LOAD-2).
+    case.patient_driver();
     let peer = case.peer("surviving.bytes", &[(23, b"RUNNING\n")]);
+    // The ladder's safe-only restart (bounded by the engine's 5 s) meets the end of the stream
+    // at once. Before, the peer refused it, which Windows reports after about 2 s of SYN
+    // retries: with the restart's own start on a loaded machine it outlived the 5 s, the lane
+    // ended unknown by its deadline, and the late result ended the bench session as an internal
+    // error ("no safe-only restart is pending"), after which the engine held nothing, measured
+    // no heartbeat and never ended (package LOAD-2).
+    peer.close_later_connections();
     let req = case.request(peer.port(), START, "runs");
     let files = inputs(&case, req.bench.clone());
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     let mut client = Client::open(&case.folder);
     let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
     let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
-    let select = run_request(&case, &req, armed.session);
+    let select = run_request_with(&case, &req, armed.session, PATIENT_REGISTRY);
     let c::StartReply::Started(started) = client.ok(c::Method::Start, &select) else {
         panic!("selection refused")
     };
@@ -433,6 +449,15 @@ fn heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_cha
         previous.channels[0].outcome,
         Some(Known::Known(c::ChannelOutcome::Unknown))
     );
+    // The lane ended on the restart's failure, the one later connection, not on its deadline.
+    assert!(
+        previous.channels[0]
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("restart_failed")),
+        "{previous:?}"
+    );
+    assert_eq!(peer.later_connections(), 1);
     assert_eq!(client.finished[0].run, started.run);
     let before = store.survivors().unwrap();
     assert_eq!(before.len(), 1);
