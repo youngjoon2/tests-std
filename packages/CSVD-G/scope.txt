@@ -1,0 +1,21 @@
+# CSVD-G: CSV draft import in the app (import branch, convert again, tab mark, placeholders shown, pack manager map line)
+base e1bda05c43011f2fc3e97d735eedb9b4fad4e551
+path crates/hbs_workspace/**
+path crates/hbs_view_source/**
+path crates/hbs_view_problems/**
+path crates/hbs_view_steps/**
+path crates/hbs_view_packs/**
+path crates/hbs_view_run/**
+path crates/hbs_shell/**
+path crates/hbstudio/**
+path docs/interfaces/hbs_workspace.md
+path docs/interfaces/hbs_view_source.md
+path docs/interfaces/hbs_view_problems.md
+path docs/interfaces/hbs_view_steps.md
+path docs/interfaces/hbs_view_packs.md
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbs_shell.md
+path docs/interfaces/hbstudio.md
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**

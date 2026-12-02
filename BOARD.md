@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@5ee40f06 push됨(전체 gate PASS, 조용한 때 셋째 실행) | 다시 시작(소유자 「계속 진행」): REV-CSV1(n4), REV-CRT(n5), KEY-G3(g1), MON-FIX(g2) 이어서 진행. 다음: SLOT-C(지시 씀, REV-CSV1 병합 뒤), REV-HINT, CSVD-G, REV-DBG-C, LOAD-5, 문서 정리, E-C, 3단계
+updated: 2026-12-03 | main@e1bda05c(MON-FIX 병합, push 전. origin 5ee40f06) | 도는 것: REV-CSV1(n4), REV-CRT(n5), KEY-G3 안전 검토(g1, Fable), CSVD-G(g2). 다음: SLOT-C(REV-CSV1 뒤), REV-HINT, MON-FIX2(KEY-G3 뒤), REV-DBG-C, LOAD-5, 문서 정리, E-C, 3단계
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -173,8 +173,9 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | LOAD-4N | hbs_cli의 흔들리는 시험 둘(J148) | n5, Opus | merged(끝 fd3d70bd, J154) | LOAD-5 |
 | CALC-G | 계산 코드 명령의 화면: 출처 칸, 도움말 카드, 완성 | g2, Opus | merged(main b5cd2fac. 끝 0b9b3d3b, J156) | — |
 | KEY-G2 | 설정 창의 키 편집기(목록, 찾기, 녹화, 쓰기) | g1, Opus | merged(main 5ee40f06. 끝 3bf25401, 안전 검토 수정 회차 1, J159·J163) | — |
-| KEY-G3 | 편집기·찾기 막대·완성의 키를 유효 표로(J126의 2) | g1, Opus | 진행 | 안전 검토 |
-| MON-FIX | 모니터가 다음 실행으로 넘어갈 때 옛 값(J127) | g2, Opus | 진행 | — |
+| KEY-G3 | 편집기·찾기 막대·완성의 키를 유효 표로(J126의 2) | g1, Opus | 보고(8bd21c5e) → Fable 안전 검토 중(J167) | 병합 |
+| MON-FIX | 모니터가 다음 실행으로 넘어갈 때 옛 값(J127) | g2, Opus | merged(main e1bda05c. 끝 9895a1c7, J166) | MON-FIX2(조립 RunFacts, 실행 패널 들여다보기) |
+| CSVD-G | CSV 초안 가져오기 화면, 다시 변환, 탭 표시, 팩 관리자의 대응표 줄 | g2, Opus | 진행 | — |
 | SUITE-G | 실행 묶음의 화면: 탐색기, 실행 설정, 결과의 항목 묶음 | g2, Opus | merged(main 2c6cec2d. 끝 93b0c890, J162) | — |
 | CLEAN-1 | 저장소의 레거시·불필요 파일 정리(소유자 요청) | n4, Opus | merged(main bc3c75bb, J160) | — |
 | REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 채널 이름 표 `[roles]`(대응표 판 3), 다른 팩의 타입에 매핑, ADR 0066(R-01·02·03·07, J161·J164) | n4, Opus | 진행 | SLOT-C, REV-HINT |
