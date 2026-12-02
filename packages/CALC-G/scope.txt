@@ -1,0 +1,8 @@
+# CALC-G: computed origin with its inputs in the app, help cards and completion of calc commands (ADR 0059)
+base b277f79a39450d513ccb0516b2f1c096bf11c7f4
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
