@@ -84,3 +84,57 @@ fn new_install_paths_are_beside_the_executable_even_when_nothing_exists() {
     );
     assert_eq!(install.templates(), executable.with_file_name("templates"));
 }
+
+/// Package PKX (ADR 0060, `hbs_cli.md` 「꾸러미 PKX」): the four pack commands keep their
+/// signatures and the exit codes of their table. Catches a code moved (a digest mismatch as 2, an
+/// empty disable as 0) and a signature that no longer takes the store it writes.
+#[test]
+fn the_pack_commands_of_pkx_keep_their_signatures_and_codes() {
+    type Develop = fn(
+        &PackEnableRequest,
+        &Install,
+        &hbs_machine_store::read::StoreRoot,
+        &mut dyn std::io::BufRead,
+        &mut dyn Write,
+        &mut dyn Write,
+    ) -> Result<PackEnableCode, CliError>;
+    type Digest =
+        fn(&PackDigestRequest, &mut dyn Write, &mut dyn Write) -> Result<PackDigestCode, CliError>;
+    type InstallFn = fn(
+        &PackInstallRequest,
+        &Install,
+        &hbs_machine_store::read::StoreRoot,
+        &mut dyn Write,
+        &mut dyn Write,
+    ) -> Result<PackInstallCode, CliError>;
+    type Disable = fn(
+        &PackDisableRequest,
+        &hbs_machine_store::read::StoreRoot,
+        &mut dyn Write,
+        &mut dyn Write,
+    ) -> Result<PackDisableCode, CliError>;
+    let _: Develop = pack_develop;
+    let _: Digest = pack_digest;
+    let _: InstallFn = pack_install;
+    let _: Disable = pack_disable;
+    assert_eq!(
+        [PackDigestCode::Printed as u8, PackDigestCode::Errored as u8],
+        [0, 2]
+    );
+    assert_eq!(
+        [
+            PackInstallCode::Installed as u8,
+            PackInstallCode::DigestMismatch as u8,
+            PackInstallCode::Errored as u8
+        ],
+        [0, 1, 2]
+    );
+    assert_eq!(
+        [
+            PackDisableCode::Disabled as u8,
+            PackDisableCode::NothingRecorded as u8,
+            PackDisableCode::Errored as u8
+        ],
+        [0, 1, 2]
+    );
+}

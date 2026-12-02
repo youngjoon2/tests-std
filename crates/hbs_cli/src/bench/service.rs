@@ -50,7 +50,7 @@ impl Command {
     }
 }
 pub(crate) enum Response {
-    Pack(c::PackReport),
+    Pack(Box<c::PackReport>),
     Manual(c::ManualResult),
     Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),

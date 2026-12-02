@@ -1982,6 +1982,10 @@ ExpectedInput은 PathBuf와 필수 Digest다. RunExpectations는 profile_chain: 
 | pack test <폴더> | 폴더 하나, 다른 선택 없음 |
 | pack enable <폴더> [--interpreter <절대 경로>] | 인터프리터 선언이 있으면 경로 필수. PATH를 찾지 않음 |
 | pack list [<프로젝트 폴더>] | 폴더 0 또는 1. 준 폴더에서 find_project로 프로젝트 자리 확인 |
+| pack dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | enable과 같은 꼴(꾸러미 PKX, ADR 0060) |
+| pack digest <폴더 또는 zip> | 하나, 다른 선택 없음(꾸러미 PKX) |
+| pack install <폴더 또는 zip> --expect <다이제스트> | 하나와 `--expect` 필수. 값은 `sha256:`와 소문자 16진 64자리, 아니면 InvalidValue(꾸러미 PKX) |
+| pack disable <팩 id> | 하나. 팩 id(TypeName)가 아니면 NotAName { `<id>` }(꾸러미 PKX) |
 | probe --bench <파일> | 벤치 파일 필수. 자동 탐색/전체 포트 열기 없음 |
 | safe --bench <파일> | 벤치 파일 필수 |
 | run … --simulated 또는 --bench <파일> --arm <허가 id> | 두 대상은 동시 사용 불가. arm은 bench 없이 불가. 벤치 실행은 지정한 허가를 연 장비와 대조한 뒤 무장한다 |
@@ -2019,6 +2023,10 @@ S3-ON이 관문 전의 P-1 거부를 거두었다. `run --bench`, `safe`, `probe
 | pack test | 모든 벡터 통과(Passed) | 벡터 실패(Failed) | 오류 | 없음 |
 | pack enable | 허용함(Enabled) | 입력 id 불일치(IdMismatch), 쓰기 없음 | 오류 | 없음 |
 | pack list | 표시함(Listed) | 없음 | 오류 | 없음 |
+| pack dev | 개발 중 기록(Enabled) | 입력 id 불일치(IdMismatch), 쓰기 없음 | 오류 | 없음 |
+| pack digest | 출력함(Printed) | 없음 | 오류 | 없음 |
+| pack install | 설치함(Installed) | 다이제스트 불일치(DigestMismatch), 쓰기 없음 | 오류 | 없음 |
+| pack disable | 거둠(Disabled) | 이 PC에 허용 기록 없음(NothingRecorded), 쓰기 없음 | 오류 | 없음 |
 | probe | 모든 질의 답함(Answered) | 답하지 않은 질의(Unanswered) | 오류 | 없음 |
 | safe | 모든 채널 확인됨이고 파일이 맞히지 못한 이 벤치의 통전 항목 없음(Confirmed) | 없음 | 오류 | 확인되지 않은 채널, 또는 파일이 맞히지 못한 이 벤치의 통전 항목(Unconfirmed, FX-SAFE 수정 회차 2의 F6) |
 
@@ -2097,7 +2105,7 @@ pack test는 기술 파일을 읽어 공통 구조·타입 검사를 통과시�
 
 능력마다 고른 언어의 `Declared` / `선언됨` 또는 `Matches own simulation` / `자기 시뮬레이션과 일치`를 출력하고(판단 D-17), 실패는 vector id/단계/원인/송신·수신 원문 바이트를 보인다. 원인 글은 고른 언어 하나다(뒤에 바뀜: FU-ENG, main `6ca81d7`, `conformance.md` 2절). 줄의 꼴(`step`, `sent=`, `received=`)과 원인의 종류 `conformance_failed`는 언어와 상관없이 그대로다. 결과는 팩 id·판·digest·driver별 PC 저장소에 적는다. run.jsonl은 없다. 다른 digest의 증거는 Declared다. --require verified는 모든 사용 능력의 실장비 검증을 요구한다. 이 판이 기록하는 수준은 선언됨과 자기 시뮬레이션과 일치뿐이므로 시뮬레이션과 벤치 실행 모두 사전 점검 거부(종료 2)다. 거부 줄의 까닭은 이 사실을 고른 언어로 말하고 개발 단계 낱말을 쓰지 않는다. 기록의 거절 `subject`는 `--require verified`다(FR-FNB-24, FR-GAP-6).
 
-pack enable은 매니페스트의 실행 줄, 명시한 인터프리터 경로, 통신 수단, 라이선스, 해시와 해시가 덮지 못하는 외부 코드/장비를 먼저 보인다. stdin 한 줄의 팩 id가 정확히 일치할 때만 그 현재 digest를 기록한다. 다른 id나 EOF는 허용을 기록하지 않는다. 인터프리터 선언에는 명시한 절대 경로가 필수이며 PATH 검색은 없다. 개발 중 상태를 만드는 CLI 선택은 없다.
+pack enable은 매니페스트의 실행 줄, 명시한 인터프리터 경로, 통신 수단, 라이선스, 해시와 해시가 덮지 못하는 외부 코드/장비를 먼저 보인다. stdin 한 줄의 팩 id가 정확히 일치할 때만 그 현재 digest를 기록한다. 다른 id나 EOF는 허용을 기록하지 않는다. 인터프리터 선언에는 명시한 절대 경로가 필수이며 PATH 검색은 없다. 개발 중 상태를 만드는 CLI 선택은 없다. 뒤에 바뀜(꾸러미 PKX, ADR 0060): `pack dev`가 만들고 `pack disable`이 거둔다(끝의 「꾸러미 PKX」).
 
 pack list는 제품·사용자·프로젝트 자리와 상태를 보인다. 고정 문구는 ux 3절을 그대로 쓴다. 제품 확인됨을 미검증으로 보이거나 읽지 않은 자리를 빈 성공으로 바꾸지 않는다. 링크한 팩 폴더의 거부와 레지스트리 문제도 이유를 남긴다. 뒤에 더함(꾸러미 BB3-FIX-FN, 검토 BB3-FN의 F8): 준 프로젝트 폴더가 폴더가 아니면(없거나 파일이면) 그 위의 프로젝트를 찾지 않고 `hbs: Pack <폴더>: Unavailable (No such folder)` / `hbs: 팩 <폴더>: 쓸 수 없음(폴더 없음)`으로 거부한다(종료 2, 목록 없음). 있는 폴더가 어느 프로젝트에도 들지 않으면 앞처럼 `No project file` / `프로젝트 파일 없음`이다. 앞에는 프로젝트 안의 없는 하위 폴더가 그 프로젝트의 팩을 0으로 보였고, 프로젝트 밖의 없는 폴더는 `프로젝트 파일 없음`이었다. 시험: `tests/pack_commands`의 `list_of_a_folder_that_is_not_there_is_refused_and_lists_nothing`.
 
@@ -2709,3 +2717,22 @@ hbs plan --suite <묶음 파일> --dut <파일>
   - **시험.** `tests/calc/`: `fixtures/s1/project`에 `calc.hbt`와 손 매니페스트의 `calc` 팩(프로그램은 손 대화록을 따르는 재생 상대)을 둔 시뮬레이션 실행(제품 자리는 손 기록이 쓴 보관 제품 폴더, `frozen_install`). 계산 명령의 콜백이 바이트 그대로 거부되고 호출이 이어져 기록이 `calc.run.jsonl`과 같음(머리의 자리 표시는 실행의 값, `calc` 팩은 이 시험이 둔 프로젝트 자리, 나머지 줄은 바이트 그대로: n 9는 판정 J132 2가 고친 계약 철자다, `hbs_wire.md`의 「손 기준의 고침」), 그리고 0 나눗셈의 비율이 그 까닭으로 오류(종료 3). 실제 `hbs-cmd-calc.exe`와 제품 자리는 CALC-N2다.
 - `hbs pack test <팩 폴더>`는 팩이 `command_vectors`를 나열했으면 그 손 계산 벡터를 돌린다(`conformance.md`의 「손 계산 벡터」). 형식 벡터(「코드 명령 팩의 실행·적합성」)는 그대로 돈다. 손 계산 벡터의 줄은 사례마다 `<명령> 사례 <k> 통과` / `<command> case <k> passed`, 실패는 `<명령> 사례 <k> 실패 · <까닭>` / `<command> case <k> failed · <reason>`이고 실패가 하나라도 있으면 종료 1이다(22.4절의 `Failed`). 구현은 CALC-N2다.
 - 제품 팩 `calc`의 자리와 프로그램(`packs\calc\`, `hbs-cmd-calc.exe`)과 앱 폴더 꾸리기는 CALC-N2가 4절과 앱 폴더 표에 적는다.
+
+## 꾸러미 PKX: 팩 설치 UX와 zip 설치 ([ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
+
+명령줄의 개발 중 고리, 기대 다이제스트, zip 설치다. 엔진의 `pack.manage`(`src/packs/management.rs`의 `apply`)가 zip과 기대 다이제스트를 받고, 명령줄의 `pack install`은 같은 함수를 이 프로세스에서 부른다. 사용법 줄은 `사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | disable <팩 id> | list [<프로젝트 폴더>] | digest <폴더 또는 zip> | install <폴더 또는 zip> --expect <다이제스트>` / `Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | dev <project pack folder> [--interpreter <absolute path>] | disable <pack id> | list [<project folder>] | digest <folder or zip> | install <folder or zip> --expect <digest>`다.
+
+| 함수 | 입력과 결과 |
+|---|---|
+| pack_develop | &PackEnableRequest, &Install, &StoreRoot, BufRead 입력, out, err → PackEnableCode |
+| pack_digest | &PackDigestRequest { source }, out, err → PackDigestCode { Printed = 0, Errored = 2 } |
+| pack_install | &PackInstallRequest { source, expected: Digest }, &Install, &StoreRoot, out, err → PackInstallCode { Installed = 0, DigestMismatch = 1, Errored = 2 } |
+| pack_disable | &PackDisableRequest { id: TypeName }, &StoreRoot, out, err → PackDisableCode { Disabled = 0, NothingRecorded = 1, Errored = 2 } |
+
+- **`pack digest <폴더 또는 zip>`.** stdout에 다이제스트 한 줄(`sha256:<16진 64자리>`)이다. 폴더면 팩 다이제스트(설치의 한도로 읽은 나열 파일의 `pack_digest`, 설치가 고정하는 값), `.zip` 파일이면 그 바이트의 SHA-256이다(쓰기를 막은 핸들로 읽는다, 한도 272 MiB). 아무것도 쓰지 않는다.
+- **`pack install <폴더 또는 zip> --expect <다이제스트>`.** `--expect`는 늘 필수다(없으면 `hbs: 빠진 인자: --expect`, 2). 먼저 위의 다이제스트를 짓고 견준다. 다르면 stderr에 `hbs: 팩 <경로>: 쓸 수 없음(다이제스트 불일치: 기대 <값>, 실제 <값>)` / `hbs: Pack <path>: Unavailable (Digest mismatch: expected <value>, actual <value>)`이고 종료 1, 아무것도 쓰지 않는다. 같으면 `pack.manage`의 검사(기대 다이제스트와 함께) 뒤 그 판·해시의 설치다. stdout: `팩 <id> <판>`, `다이제스트 일치: <값>`, `받은 바이트가 이 값의 바이트라는 뜻이다. 누가 만들었는지는 말하지 않는다. 서명이 아니다.`, `설치함: <폴더>`, `상태: <상태 낱말> (설치는 허용이 아니다: hbs pack enable <폴더>)`. 설치 자리는 사용자 팩 자리의 `<id>\<판>`이고 같은 판이 있으면 거부하고 그대로 둔다(폴더 설치와 같다).
+- **zip.** `pack.manage`와 `pack install`이 같은 길이다: 기대 다이제스트 필수(없으면 `쓸 수 없음(기대 다이제스트 없음)` / `Unavailable (no expected digest)`), 다이제스트 확인, 엄격한 읽기, 사용자 팩 자리의 부모 폴더 아래 준비 폴더 `.hbs-archive-<프로세스>-<n>`, 폴더 설치의 검사, 게시, 준비 폴더 지우기. 거부의 글은 `팩 아카이브 거부: <이유>` / `pack archive refused: <reason>`이다(`hbs_files.md`의 「팩 zip 설치」). zip은 검사(`inspect`)와 설치(`install`)만 받는다. 그 밖의 작업은 `아카이브는 검사하고 설치한다. 허용은 설치한 폴더에 한다` / `an archive is inspected and installed; permit the installed folder`로 거부한다. zip의 검사 답은 `folder`가 zip의 경로이고 `place`는 `input`이며, 실행 줄의 경로는 zip의 경로 뒤에 항목 이름을 붙인 꼴이다(준비 폴더는 답 전에 지워진다). 준비 폴더를 지우지 못하면 오류이고 한 일을 함께 적는다(`팩 판 설치됨 · 준비 폴더 …: 만든 것을 지우지 못함: …`).
+- **폴더의 기대 다이제스트.** `pack.manage`의 `expected_digest`가 있으면 팩 다이제스트와 견준다. 다르면 위와 같은 글로 거부하고, 같으면 답의 `digest_match`가 `{ subject: pack, digest }`다. 설치의 답도 그것을 싣는다(설치한 폴더를 다시 읽을 때는 그 값으로 견주지 않는다).
+- **`pack dev <프로젝트 팩 폴더>`.** `pack enable`의 줄(팩, 라이선스, 실행 선언, 인터프리터, 통신 수단, 파일, 팩 해시, 해시 범위 밖)에 `개발 중: <폴더> · 이 폴더의 파일이 바뀌어도 허용이 이어진다. 이 프로젝트 안에서만 유효하고 무인 허가에는 쓸 수 없다`를 더하고 팩 id를 입력받는다. id가 정확히 같을 때만 `development_folder`가 그 폴더인 항목을 쓰고 `개발 중 기록: <폴더>`다. 다른 id와 EOF는 쓰지 않고 1이다(`enable`과 같은 글). 사용자 자리의 팩은 `개발 중 지정에는 프로젝트의 팩 폴더 필요`, 두 자리 밖은 `enable`과 같은 거부다(2). 개발 중 팩은 파일을 고쳐도 `개발 중`이고(`pack list <프로젝트>`), `host_only` 코드 명령의 실행 허락(`launch_trust`)을 받으며, 무인 허가의 발급은 엔진이 거부한다(`pack_not_allowed`).
+- **`pack disable <팩 id>`.** 이 PC의 그 팩의 허용 기록을 모두 거둔다: 모든 판과 자리의 허용, 모든 폴더의 개발 중. 거둔 항목마다 stdout 한 줄이다: `허용 해제: <자리> <id> <판> <다이제스트>` 또는 `허용 해제: <id> <판> · 개발 중 · <폴더>`. 없으면 stderr `hbs: 팩 <id>: 이 PC에 허용 기록 없음` / `hbs: Pack <id>: no permission recorded on this PC`이고 1, 쓰기 없음.
+- **시험.** `src/packs/management/tests.rs`의 `a_folders_stated_digest_is_checked_before_anything_is_written`, `an_archive_is_inspected_and_installed_only_with_its_digest_and_leaves_no_staging`, `tests/pack_commands/pkx.rs`(실제 `hbs.exe`가 부르는 함수를 사례 폴더 아래 PC 저장 뿌리로: `the_stated_digest_binds_what_is_installed_and_a_mismatch_leaves_nothing`, `development_is_recorded_only_for_a_project_pack_on_its_exact_id`, `development_survives_an_edit_and_disable_takes_every_grant_away`), `tests/fx_simcmd`의 `a_pack_in_development_runs_its_host_only_command_after_an_edit`(`pack dev` 뒤 고친 팩의 `host_only` 명령이 실제 시뮬레이터와 명령 프로세스로 돌고, 같은 바이트의 보통 허용이면 `code-host-unavailable`로 거부), `tests/stage_options`의 `pkx_forms`(꼴과 사용법 오류), `tests/binary`와 `tests/fx_cli`의 사용법 줄. 무인 허가의 거부는 `hbs_engine`의 `a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it`이 본다.

@@ -263,10 +263,12 @@ flowchart TD
 
 ### 4.9 팩 설치와 허용과 적합성
 
-1. 앱: 팩 관리자(`hbs_view_packs` `src/manager.rs`)가 검사(`inspect`. 엔진 세션이 없으면 연다), 설치(`install`), 허용(`enable`), 허용 해제(`disable`), 개발 중(`develop`)을 `pack.manage`로 엔진에 시킨다. 사람만 한다.
+1. 앱: 팩 관리자(`hbs_view_packs` `src/manager.rs`)가 검사(`inspect`. 엔진 세션이 없으면 연다), 설치(`install`), 허용(`enable`), 허용 해제(`disable`), 개발 중(`develop`)을 `pack.manage`로 엔진에 시킨다. 사람만 한다. [팩 설치…] 대화상자의 경로는 폴더나 zip이고, [찾아보기…]·[zip 찾아보기…]·인터프리터의 [찾아보기…]는 시스템 경로 창(`prompt_for_paths`)으로 고른다. 「기대 다이제스트」 칸의 값은 요청의 `expected_digest`로 간다(폴더는 선택, zip은 필수. [ADR 0060](../adr/0060-pack-install-ux-and-zip.md)).
 2. 엔진: `hbs_cli` `src/packs/management.rs`. 설치는 고른 폴더의 매니페스트와 나열한 파일을 고정해 읽고 사용자 팩 자리 `%LOCALAPPDATA%\hbstudio\packs\<id>\<version>\`에 복사한다. 허용은 나열한 파일의 다이제스트에 묶인 신뢰 기록을 `trust.json`에 쓴다(`hbs_machine_store::write`).
+   - 기대 다이제스트: 폴더면 팩 다이제스트와 견준다(`stated`, `mismatch`). 다르면 두 값으로 거부하고 아무것도 쓰지 않는다. 같으면 답의 `digest_match`(`pack`)다.
+   - zip(`from_archive`): 기대 다이제스트(파일의 SHA-256)가 필수다. `hbs_files` `src/executable_pack/archive.rs`의 `stage`가 쓰기를 막은 핸들로 바이트를 읽어 다이제스트를 먼저 견주고, zip을 엄격히 읽고(`miniz_oxide`의 `inflate::core`로 선언 크기의 버퍼에 푼다), 모든 항목을 검사한 뒤에야 사용자 팩 자리의 부모 폴더 아래 준비 폴더 `.hbs-archive-<프로세스>-<n>`에 쓴다(그 전에 끝난 프로세스가 남긴 준비 폴더를 지운다). 만든 폴더와 파일은 `discard`까지 잡아 다른 프로세스의 쓰기·지우기·이름 바꾸기를 막는다(`archive/held.rs`). 그 폴더를 폴더 설치의 검사(`Files::for_install`)와 같은 길로 검사·설치하고, 끝나면 성공이든 실패든 준비 폴더를 지운다(`Staged::discard`. 만든 것만 그 정체로). zip은 검사와 설치만 받는다. 답의 `digest_match`는 `archive`다.
 3. 답을 받으면 관리자가 `Registries::reload`를 부른다. 레지스트리 세대가 오르고 분석이 다시 돈다(4.1).
-4. 명령줄: `hbs pack enable <폴더> [--interpreter <절대 경로>]`(`hbs_cli` `src/packs/trust.rs`. 같은 내용을 보이고 팩 id를 입력받는다), `hbs pack list [<프로젝트 폴더>]`.
+4. 명령줄: `hbs pack enable <폴더> [--interpreter <절대 경로>]`(`hbs_cli` `src/packs/trust.rs`. 같은 내용을 보이고 팩 id를 입력받는다), `hbs pack dev <프로젝트 팩 폴더> [--interpreter <절대 경로>]`(같은 확인으로 그 폴더의 개발 중 항목을 쓴다. 프로젝트 자리 밖은 거부), `hbs pack disable <팩 id>`(이 PC의 그 팩의 허용과 개발 중을 모두 거둔다, `disable_pack_everywhere`), `hbs pack list [<프로젝트 폴더>]`, `hbs pack digest <폴더 또는 zip>`(보낼 다이제스트 한 줄), `hbs pack install <폴더 또는 zip> --expect <다이제스트>`(`src/packs/install.rs`. 다이제스트를 견준 뒤 위 2의 검사와 설치를 이 프로세스에서 부른다. 불일치는 종료 1이고 쓰지 않는다).
 5. 적합성: `hbs pack test <폴더>`(`hbs_cli` `src/packs/testing.rs`) → `hbs_link`의 `conformance`(`src/conformance/runner.rs`). 드라이버를 `SafeOnEof`로 띄우고, 쌍둥이 쪽으로 `hbs-sim.exe`(`start_twin`)나 기술 파일의 `[sim]` 표로 지은 바이트 상대를 쓴다. 벡터는 저장소의 `conformance/*.vectors`를 컴파일 때 넣은 것이다(`src/conformance/vectors.rs`). 결과는 `conformance.json`에 적고(`record_conformance`), 작업 폴더는 `station\conformance-work\`다. 적합성을 실행하는 길은 이 명령뿐이고, 팩 관리자의 검사는 기록된 결과를 읽는다.
 6. 실행 때: 어댑터의 허락(`AdapterAdmission`)은 제품 팩의 확인(`hbs_files` `src/product.rs`의 기대 다이제스트)이나 지금 다이제스트의 허용만 받는다.
 
@@ -366,7 +368,7 @@ flowchart TD
 | `settings.toml` | `hbs_workspace` `src/settings.rs`의 `Settings`. 키 목록은 `SETTING_KEYS`(설정 11 `agent_operations_without_approval` 포함). 그 밖의 설정은 없다(`quality-rules.md` 2장) | 같은 곳. 시작할 때와 `reload` 때 백그라운드에서 |
 | `ui-state.json` | 끝낼 때 한 번(`hbstudio` `src/assembly_quit.rs` → `UiStateStore::save`) | 시작할 때 한 번(`UiStateStore::load`). 창은 이 읽기 하나만 기다린다 |
 | `reviewed-run-inputs.txt` | `hbs_runs` `src/reviewed_input.rs` | 같은 곳 |
-| 사용자 팩 자리 | 엔진의 팩 설치(`hbs_cli` `src/packs/management.rs`) | 앱과 엔진의 레지스트리 적재. 프로젝트가 `hbstudio.toml`의 `[pack]`으로 고정한 것만 |
+| 사용자 팩 자리 | 엔진의 팩 설치(`hbs_cli` `src/packs/management.rs`, `hbs pack install`). 설치하는 동안 그 부모 폴더에 게시 스크래치 `.hbs-install-*`와 zip의 준비 폴더 `.hbs-archive-*`가 잠깐 있다(끝나면 지운다. 끝난 프로세스가 남긴 `.hbs-archive-*`는 다음 zip 설치가 지운다) | 앱과 엔진의 레지스트리 적재. 프로젝트가 `hbstudio.toml`의 `[pack]`으로 고정한 것만 |
 | `station\*.json` | `hbs.exe`만: `hbs_machine_store::write`를 부르는 곳은 `hbs_cli`뿐이다(허용, 적합성, 허가 발급, 잠금, 통전 기록부) | 엔진(`before_lock`, 허가, 적합성). 앱은 `hbs_machine_store::read`로 신뢰 기록과 통전 기록부만 읽는다(`hbs_workspace` `src/registry.rs`, `energize_channels`) |
 | 대화 폴더 | `hbs_agent`(사본, 스냅샷, 표), 에이전트(`edits\`) | 에이전트, 지식 서버(스냅샷), 조작 서버(표), 턴 끝의 `hbs_agent` |
 

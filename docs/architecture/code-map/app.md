@@ -1150,7 +1150,7 @@ flowchart TD
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 팩 관리자: 팩 목록과 상세 목록(키트의 가상 목록 둘), 레지스트리 사건, 고른 팩의 Pack·Drivers 구역, 능력별 검증이 있는 폴더 검사로 가는 안내, 상태 낱말과 아이콘, 허용 기록을 읽지 못한 줄 | `PacksPanel`, `PacksPanel::bind`, `entry_lines`, `state`(공개 이름 `pack_state_text_in`), `state_icon` |
-| `manager.rs` | 설치 대화상자의 폴더·인터프리터 입력과 검사·설치, 상세 머리의 허용할 팩 id와 허용·철회, 더 보기, 폴더 검사 답의 Pack·Drivers·Files 구역과 능력별 검증 수준, 확인 글과 그 한도, 요청 짓기와 보내기, 세션 사건 | `Controls`, `report_rows`, `confirmation_text`, `PackConfirmation`, `CONFIRM_FILES_MAX`, `CONFIRM_LINES_MAX` |
+| `manager.rs` | 설치 대화상자([팩 설치…])의 폴더 또는 zip·인터프리터 입력과 [찾아보기…]·[zip 찾아보기…](시스템 경로 창 `prompt_for_paths`, `browse`·`chosen`), 기대 다이제스트 칸(`stated_digest`, zip은 필수)과 일치의 줄과 뜻(`digest_match_line`, `digest_meaning`, ADR 0060), 검사·설치, 상세 머리의 허용할 팩 id와 허용·철회, 더 보기, 폴더 검사 답의 Pack·Drivers·Files 구역과 능력별 검증 수준, 확인 글과 그 한도, 요청 짓기와 보내기, 세션 사건 | `Controls`, `report_rows`, `confirmation_text`, `PackConfirmation`, `CONFIRM_FILES_MAX`, `CONFIRM_LINES_MAX` |
 | `manager/tests.rs` | `manager.rs`의 단위 시험. 꺼진 [허용]·[허용 해제]가 저마다 자기 이유를 지니고 같은 이유는 줄 하나인지(`each_off_permission_button_says_its_own_reason`), 제목과 키 없는 상세 줄의 열(`the_title_and_the_key_less_detail_lines_keep_the_mocks_columns`, 꾸러미 FU3-UI) | |
 | `problems.rs` | 레지스트리 문제의 글(`레지스트리 · ` 뒤) | `label`(공개 이름 `registry_problem_text_in`) |
 | `fixtures/mod.rs` | `fixtures` 기능의 시험 진입점: 그린 단추와 같은 입력과 동작, 알림 줄, 목록 행의 글. `hbstudio`의 시험이 쓴다 | `report`, `choose`, `activate`, `message`, `rows` |
@@ -1164,7 +1164,7 @@ flowchart TD
 **주의.**
 
 - 팩 파일 쓰기와 허용 기록은 엔진이 한다. 패널은 `PackAction`만 짓는다. 폴더 검사 말고는 확인 창에서 승인해야 보내고, 그때 같은 판(`revision`)이고 다시 지은 `PackAction`이 같아야 한다. 요청은 보인 판과 해시에 묶인다(`expected`).
-- 허용과 개발 중 지정은 보인 팩 id를 친 것과 인터프리터 선언의 일치를 요구한다. 폴더는 절대 경로만 받는다.
+- 허용과 개발 중 지정은 보인 팩 id를 친 것과 인터프리터 선언의 일치를 요구한다. 폴더는 절대 경로만 받는다. 기대 다이제스트 칸의 값은 모든 요청의 `expected_digest`로 가고, 목록에서 팩을 고르거나 설치한 폴더를 다시 검사할 때는 비운다. `.zip` 이름의 경로는 그 칸 없이 검사·설치가 꺼진다(패널은 키마다 파일 시스템을 보지 않는다).
 - 엔진 세션이 없으면 폴더 검사만 `Station::start_session`으로 세션을 열고 `StationEvent::SessionReady`에 보낸다. 세션이 끝나면 쥔 것을 버린다. 바꾸는 요청이 성공하면 `Registries::reload`를 부른다.
 - 상한: `CONFIRM_FILES_MAX` = 8, `CONFIRM_LINES_MAX` = 32(확인 글, `manager.rs`). 넘는 줄은 세고, 상세 목록에는 모두 있다.
 - 행과 상세 줄은 배경에서 짓고, 언어가 바뀌면 다시 짓는다.
@@ -1173,7 +1173,7 @@ flowchart TD
 
 **시험.**
 
-- `tests/` 폴더가 없다. `src/manager/tests.rs`(`manager.rs`의 `#[cfg(test)] mod tests`)가 본다: 허용 기록과 모르는 상태의 낱말, 허용에 검사한 폴더·정확한 id·지금의 확인이 필요한 것, 허용 기록 문제의 창 언어와 언어 바뀜, 단추마다의 이유, 파일이 많은 팩의 확인 글 한도와 `샌드박스 없음`의 자리, 고른 팩의 상세와 아이콘(Ctrl+C 포함).
+- `tests/` 폴더가 없다. `src/manager/tests.rs`(`manager.rs`의 `#[cfg(test)] mod tests`)가 본다: 허용 기록과 모르는 상태의 낱말, 허용에 검사한 폴더·정확한 id·지금의 확인이 필요한 것, 허용 기록 문제의 창 언어와 언어 바뀜, 단추마다의 이유, 파일이 많은 팩의 확인 글 한도와 `샌드박스 없음`의 자리, 고른 팩의 상세와 아이콘(Ctrl+C 포함), 꾸러미 PKX의 대화상자 단추·칸·보조 글, 찾아보기의 시스템 경로 창(시험 플랫폼의 `simulate_path_prompt_response`), 기대 다이제스트와 zip의 필수, 확인 글의 `다이제스트 일치`와 그 뜻.
 - fixture: 시험 안에서 손으로 짓는 `PackReport`, `hbs_testkit::scratch_dir`의 빈 제품 자리.
 - 명령: `.\tools\cargo.ps1 test -p hbs_view_packs --all-features`. 하류: `.\tools\cargo.ps1 test -p hbstudio --all-features`(`aic_f`, `fx_ui2c`, `fx_ui2d`, `run`, `surface`).
 

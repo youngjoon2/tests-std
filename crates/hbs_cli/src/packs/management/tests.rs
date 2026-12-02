@@ -9,6 +9,7 @@ fn ask(path: &Path) -> PackAction {
         expected: None,
         confirmation: None,
         revoke: None,
+        expected_digest: None,
     }
 }
 fn source(dir: &Path) {
@@ -96,11 +97,240 @@ fn installed_version_contains_only_pinned_files_and_explicit_permission_survives
     assert_eq!(Path::new(&newer.folder), tmp.join("user/example/1.1.0"));
     assert_eq!(fs::read(folder.join("notes.bin")).unwrap(), b"edit");
     assert!(apply(&install_next, &install, &root).is_err());
+    // An archive without its expected digest is refused with the fixed words (ADR 0060).
     let zip = tmp.join("input.zip");
     fs::write(&zip, b"PK").unwrap();
-    assert!(
-        format!("{:?}", apply(&ask(&zip), &install, &root).unwrap_err())
-            .contains("compressed input is not supported")
+    assert_eq!(
+        words(apply(&ask(&zip), &install, &root).unwrap_err()),
+        "Unavailable (no expected digest)"
     );
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+/// The English words of a pack refusal.
+fn words(error: CliError) -> String {
+    match error {
+        CliError::Pack { detail, .. } => detail.english,
+        other => panic!("not a pack refusal: {other:?}"),
+    }
+}
+/// What the scratch folder holds besides the inputs: the user place and any staging folder.
+fn left(tmp: &Path) -> Vec<String> {
+    fs::read_dir(tmp)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n == "user" || n.starts_with(".hbs-"))
+        .collect()
+}
+
+/// ADR 0060, PKX-N 4: a folder's stated digest is its pack digest. A different one refuses the
+/// inspection and the install with both values and installs nothing; the same one is said in
+/// the report (`digest_match`, subject `pack`) and the install keeps it. Catches the stated
+/// digest ignored, compared with another digest, or checked after the publication.
+#[test]
+fn a_folders_stated_digest_is_checked_before_anything_is_written() {
+    use hbs_wire::control::{DigestMatch, DigestSubject};
+    let tmp = hbs_testkit::scratch_dir("pack-stated-digest");
+    let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(tmp.join("user"));
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let dir = tmp.join("example");
+    source(&dir);
+    let actual = apply(&ask(&dir), &install, &root).unwrap().pin;
+    let other = hbs_files::digest(b"EXAMPLE");
+    let stated = |digest: &str, op: Op| PackAction {
+        operation: Known::Known(op),
+        expected: Some(actual.clone()),
+        expected_digest: Some(digest.into()),
+        ..ask(&dir)
+    };
+    for op in [Op::Inspect, Op::Install] {
+        assert_eq!(
+            words(apply(&stated(other.as_str(), op), &install, &root).unwrap_err()),
+            format!(
+                "Digest mismatch: expected {}, actual {}",
+                other.as_str(),
+                actual.digest
+            )
+        );
+        assert!(left(&tmp).is_empty(), "{op:?}");
+    }
+    let same = DigestMatch {
+        subject: Known::Known(DigestSubject::Pack),
+        digest: actual.digest.clone(),
+    };
+    let seen = apply(&stated(&actual.digest, Op::Inspect), &install, &root).unwrap();
+    assert_eq!(seen.digest_match.as_ref(), Some(&same));
+    let installed = apply(&stated(&actual.digest, Op::Install), &install, &root).unwrap();
+    assert_eq!(installed.digest_match, Some(same));
+    assert_eq!(Path::new(&installed.folder), tmp.join("user/example/1.0.0"));
+    assert_eq!(installed.state, Known::Known(ReportState::NotEnabled));
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+/// The zip of `fixtures/s10/pack_archive`, as Windows PowerShell 5.1's `Compress-Archive` wrote it
+/// from the folder beside it (pack `example` 1.0.0 in one top folder, `\` between names, DEFLATE).
+/// Test code reads the data file; the fixture code of `hbs_files` is for its own `tests/` only.
+const COMPRESSED: &[u8] =
+    include_bytes!("../../../../../fixtures/s10/pack_archive/compress-archive.zip");
+
+/// ADR 0060: an archive is inspected and installed with its SHA-256. Without it, or with
+/// another, nothing is read further and nothing is left; a refused zip leaves no staging folder
+/// and no user place; with it the inspection names the archive (place `input`, subject
+/// `archive`), the install publishes the listed files in the user place, and the staging folder
+/// is gone after each. A permission is for the installed folder, never the archive. Catches a
+/// staging folder left behind, an archive installed without its digest, the report naming the
+/// gone staging folder, and an archive permitted.
+#[test]
+fn an_archive_is_inspected_and_installed_only_with_its_digest_and_leaves_no_staging() {
+    use hbs_wire::control::{DigestMatch, DigestSubject};
+    let tmp = hbs_testkit::scratch_dir("pack-archive");
+    let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(tmp.join("user"));
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let archive = tmp.join("example-1.0.0.zip");
+    fs::write(&archive, COMPRESSED).unwrap();
+    let digest = hbs_files::digest(COMPRESSED);
+    let stated = |op: Op, digest: Option<&str>| PackAction {
+        operation: Known::Known(op),
+        expected_digest: digest.map(str::to_owned),
+        ..ask(&archive)
+    };
+    for op in [Op::Inspect, Op::Install] {
+        assert_eq!(
+            words(apply(&stated(op, None), &install, &root).unwrap_err()),
+            "Unavailable (no expected digest)"
+        );
+    }
+    let other = hbs_files::digest(b"EXAMPLE");
+    assert_eq!(
+        words(apply(&stated(Op::Inspect, Some(other.as_str())), &install, &root).unwrap_err()),
+        format!(
+            "Digest mismatch: expected {}, actual {}",
+            other.as_str(),
+            digest.as_str()
+        )
+    );
+    assert!(left(&tmp).is_empty());
+    let seen = apply(&stated(Op::Inspect, Some(digest.as_str())), &install, &root).unwrap();
+    assert_eq!(seen.folder, archive.to_str().unwrap());
+    assert_eq!(seen.place, Known::Known(ReportPlace::Input));
+    assert_eq!(seen.state, Known::Known(ReportState::NotEnabled));
+    let same = DigestMatch {
+        subject: Known::Known(DigestSubject::Archive),
+        digest: digest.as_str().into(),
+    };
+    assert_eq!(seen.digest_match.as_ref(), Some(&same));
+    assert_eq!(seen.inspection.as_ref().unwrap().files.len(), 3);
+    assert!(left(&tmp).is_empty(), "{:?}", left(&tmp));
+    for op in [Op::Enable, Op::Develop, Op::Disable] {
+        let mut asked = stated(op, Some(digest.as_str()));
+        asked.expected = Some(seen.pin.clone());
+        asked.confirmation = Some("example".into());
+        assert_eq!(
+            words(apply(&asked, &install, &root).unwrap_err()),
+            "an archive is inspected and installed; permit the installed folder"
+        );
+    }
+    let mut asked = stated(Op::Install, Some(digest.as_str()));
+    asked.expected = Some(seen.pin.clone());
+    let installed = apply(&asked, &install, &root).unwrap();
+    let folder = tmp.join("user/example/1.0.0");
+    assert_eq!(Path::new(&installed.folder), folder);
+    assert_eq!(installed.pin, seen.pin);
+    assert_eq!(installed.digest_match, Some(same));
+    assert_eq!(
+        fs::read(folder.join("sub/data.txt")).unwrap(),
+        b"EXAMPLE0001\n"
+    );
+    assert_eq!(left(&tmp), ["user"]);
+    // A refused zip, its digest stated: nothing more in the user place, no staging folder. The
+    // same bytes with the encryption flag of the first central record, then cut short.
+    let central = COMPRESSED
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .unwrap();
+    let mut encrypted = COMPRESSED.to_vec();
+    encrypted[central + 8] |= 1;
+    for (case, bytes) in [
+        ("encrypted", encrypted),
+        ("cut", COMPRESSED[..COMPRESSED.len() - 30].to_vec()),
+    ] {
+        fs::write(&archive, &bytes).unwrap();
+        let digest = hbs_files::digest(&bytes);
+        let error =
+            words(apply(&stated(Op::Inspect, Some(digest.as_str())), &install, &root).unwrap_err());
+        assert!(
+            error.starts_with("pack archive refused: "),
+            "{case}: {error}"
+        );
+        assert_eq!(left(&tmp), ["user"], "{case}");
+        assert_eq!(fs::read_dir(tmp.join("user/example")).unwrap().count(), 1);
+    }
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+/// F2 of the PKX review: the engine's refusal of an archive whose entry name holds an escape
+/// sequence and 60 000 bytes more fits the control line (`hbs_rpc::MAX_LINE_BYTES`, 256 KiB)
+/// with room to spare, and neither language of its reason holds the escape byte: the name is
+/// said in its escaped form and cut with its length. The zip is written by hand here, one central
+/// record and the end record: it is refused at the name, before any local record is read.
+/// Catches a refusal that grows with the name (the reply the channel would cut) and an escape
+/// byte sent to the app's screen.
+#[test]
+fn an_archive_refusal_of_a_long_name_fits_the_control_line() {
+    let name = [b"\x1b[2J".as_slice(), &[b'a'; 60_000]].concat();
+    let mut bytes = 0x0201_4b50u32.to_le_bytes().to_vec();
+    // Made by and needed (20), flags, method, time, date, CRC and the two sizes: all 0.
+    bytes.extend_from_slice(&[20, 0, 20, 0]);
+    bytes.extend_from_slice(&[0; 20]);
+    bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    // Extra, comment, disk, internal and external attributes, local offset: all 0.
+    bytes.extend_from_slice(&[0; 16]);
+    bytes.extend_from_slice(&name);
+    let size = bytes.len() as u32;
+    bytes.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    bytes.extend_from_slice(&[0, 0, 0, 0, 1, 0, 1, 0]);
+    bytes.extend_from_slice(&size.to_le_bytes());
+    bytes.extend_from_slice(&[0; 6]);
+    let tmp = hbs_testkit::scratch_dir("pack-archive-name");
+    let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(tmp.join("user"));
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let archive = tmp.join("long.zip");
+    fs::write(&archive, &bytes).unwrap();
+    let asked = PackAction {
+        expected_digest: Some(hbs_files::digest(&bytes).as_str().into()),
+        ..ask(&archive)
+    };
+    let error = apply(&asked, &install, &root).unwrap_err();
+    let crate::bench::service::Response::Error(kind, detail, Some(reason)) =
+        crate::bench::service::Response::refusal(&error)
+    else {
+        panic!("{error:?}");
+    };
+    for text in [&reason.english, &reason.korean] {
+        assert!(!text.contains('\u{1b}'), "{text}");
+        assert!(text.len() < 4 * 1024, "{}", text.len());
+        assert!(text.contains("⟨U+001B⟩[2Jaaa"), "{text}");
+    }
+    assert!(reason.english.contains("(cut: the name has 60004 bytes)"));
+    assert!(reason.korean.contains("(잘림: 이름은 60004바이트)"));
+    let object = hbs_wire::control::ErrorObject {
+        code: kind.code(),
+        message: kind.as_str().to_owned(),
+        data: hbs_wire::control::ErrorData {
+            kind: Known::Known(kind),
+            detail,
+            reason: Some(Box::new(hbs_wire::control::ErrorReason {
+                english: reason.english,
+                korean: reason.korean,
+            })),
+        },
+    };
+    let line = object.encode().unwrap();
+    assert!(
+        line.get().len() < hbs_rpc::MAX_LINE_BYTES / 16,
+        "{}",
+        line.get().len()
+    );
+    assert!(left(&tmp).is_empty(), "{:?}", left(&tmp));
     fs::remove_dir_all(tmp).unwrap();
 }

@@ -17,6 +17,17 @@ pub struct PackAction {
     pub expected: Option<PackPin>,
     pub confirmation: Option<String>,
     pub revoke: Option<PackGrant>,
+    /// The digest the person states (ADR 0060): the pack digest of a folder, the SHA-256 of an
+    /// archive's bytes (`sha256:` and 64 lowercase hexadecimal digits). An archive needs it.
+    pub expected_digest: Option<String>,
+}
+spelling_table!(DigestSubject,2,{Pack=>"pack",Archive=>"archive"});
+/// The stated digest the engine found equal to the bytes it read (ADR 0060): of the pack
+/// folder's listed files (`pack`) or of the archive file (`archive`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DigestMatch {
+    pub subject: Known<DigestSubject>,
+    pub digest: String,
 }
 spelling_table!(ReportPlace,4,{Input=>"input",Product=>"product",User=>"user",Project=>"project"});
 spelling_table!(ReportState,7,{Product=>"product",ProductUnverified=>"product_unverified",Enabled=>"enabled",NotEnabled=>"not_enabled",Changed=>"changed",Development=>"development",Unavailable=>"unavailable"});
@@ -70,4 +81,7 @@ pub struct PackReport {
     pub inspection: Option<PackInspection>,
     pub grant: Option<PackGrant>,
     pub conflict: Option<Known<PackConflict>>,
+    /// Present when the request stated a digest and the bytes were equal to it. A difference is
+    /// a refused request, never a report.
+    pub digest_match: Option<DigestMatch>,
 }
