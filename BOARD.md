@@ -154,6 +154,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | PS1-CATCH | tools·ops 스크립트의 catch 절 셋 이상 금지(J117) | n4, Opus | merged(main b277f79a. 끝 7cb77a94, J152) | — |
 | LOAD-4N | hbs_cli의 흔들리는 시험 둘(J148) | n5, Opus | merged(끝 fd3d70bd, J154) | LOAD-5 |
 | CALC-G | 계산 코드 명령의 화면: 출처 칸, 도움말 카드, 완성 | g2, Opus | 진행 | — |
+| KEY-G2 | 설정 창의 키 편집기(목록, 찾기, 녹화, 쓰기) | g1, Opus | 진행 | 안전 검토(Fable), KEY-G3 |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | merged(main fe888138. 끝 c4227260, J132·J134) | CALC-N2 |
 | LOAD-2 | 데모 팩 200 ms 계열 hbs_cli 시험 여덟(J75-3) | n1, Opus | merged(main ef978961, J128. gate 둘째에 PASS) | ENG-LATE |
