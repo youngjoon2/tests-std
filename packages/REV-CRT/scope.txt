@@ -1,5 +1,5 @@
 # REV-CRT: static C runtime for the app folder and portable ZIP, or a stated dependency (R-12, J157)
-base b5cd2fac799615b13ea7458a0009384f9fb1e18f
+base 5ee40f06a097c1b4736508b2f579695ea56885ab
 protected .cargo/config.toml
 protected ops/build-app.ps1
 protected ops/build-app.cmd

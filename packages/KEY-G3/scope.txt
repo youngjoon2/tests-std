@@ -1,0 +1,21 @@
+# KEY-G3: editor, find bar and completion keys from the effective table (J126 2)
+base 5ee40f06a097c1b4736508b2f579695ea56885ab
+path crates/hbs_ui/**
+path crates/hbs_shell/**
+path crates/hbs_keymap/**
+path crates/hbs_workspace/**
+path crates/hbs_view_source/**
+path crates/hbs_view_settings/**
+path crates/hbs_view_*/**
+path crates/hbstudio/**
+path fixtures/s12/keymap/**
+path docs/interfaces/hbs_keymap.md
+path docs/interfaces/hbs_ui.md
+path docs/interfaces/hbs_shell.md
+path docs/interfaces/hbs_workspace.md
+path docs/interfaces/hbs_view_*.md
+path docs/interfaces/hbstudio.md
+path docs/spec/ux.md
+path docs/spec/functional-spec.md
+path docs/manual/**
+path docs/architecture/code-map/**
