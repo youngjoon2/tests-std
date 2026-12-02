@@ -13,7 +13,9 @@
 //! selection of `--test` and `--tag`, section 20.7); the module `run_inputs` makes of what it
 //! read the simulator's inputs, the run input digest and the header of 20.8.
 //! [`run_profiles`] and [`check_profiles`] run and check one profile after another when `--dut`
-//! is given more than once (judgment D-28, 20.5.3, 20.7.1), and [`check_bench`] checks a bench
+//! is given more than once (judgment D-28, 20.5.3, 20.7.1); [`suite_command`] makes of `hbs run
+//! --suite`, `hbs check --suite` and `hbs plan --suite` (ADR 0058) the command its suite file
+//! names, and [`plan_suite`] writes a suite's plan; [`check_bench`] checks a bench
 //! file without equipment (20.5.2). [`convert`] makes a CSV test file a new `.hbt` file, strictly
 //! or as a draft (ADR 0056, section 23). The
 //! user-visible texts (usage, load, decode and store errors, the result lines) are fixed by the
@@ -65,15 +67,17 @@ mod run_bridge;
 mod run_inputs;
 mod session;
 mod stage_three;
+mod suite;
 mod text;
 mod utc;
 mod why;
 
 pub use bench_check::check_bench;
-pub use check::{CheckCode, check, plan};
+pub use check::{CheckCode, check, plan, plan_suite};
 pub use command::{
     BenchRunRequest, CheckBenchRequest, CheckRequest, Command, ConvertRequest, EachProfile,
-    FmtRequest, InputRef, PlanRequest, RunRequest, UsageError, command_language, parse_args,
+    FmtRequest, InputRef, PlanRequest, RunRequest, SuiteBench, SuiteForm, SuitePlanRequest,
+    SuiteRequest, SuiteRun, UsageError, command_language, parse_args,
 };
 pub use convert::{ConvertCode, convert};
 pub use error::{BenchLayerFault, CliError};
@@ -92,8 +96,10 @@ pub use stage_three::{
     SafeRequest, console_input, engine, engine_at, engine_stdio, pack_develop, pack_digest,
     pack_disable, pack_enable, pack_install, pack_list, pack_test, probe, run_console, safe,
 };
+pub use suite::{SuiteStop, suite_command};
 mod export;
 pub mod presentation;
 pub use export::{
-    ExportKind, Exported, Incomplete, export_record, no_tail_note, started_by_note, torn_note,
+    ExportKind, Exported, ExportsError, Incomplete, export_record, export_records, no_tail_note,
+    started_by_note, torn_note,
 };

@@ -40,6 +40,19 @@ pub enum CliError {
         detail: &'static str,
         words: hbs_schema::language::LocalizedText,
     },
+    /// The run suite file at `path` declares its DUT profiles (`duts`) and the command line gave
+    /// `--dut` too (ADR 0058, `hbs_cli.md` 「실행 묶음」의 `SuiteDeclaresDuts`): the two do not
+    /// both name the profiles, and neither is chosen. No run folder.
+    SuiteDeclaresDuts {
+        path: PathBuf,
+    },
+    /// The run suite file at `path` declares `count` DUT profiles, two or more, for a command
+    /// that takes one profile (`hbs plan --suite`, a bench run; package SUITE-N2). No profile
+    /// is chosen of them. No run folder.
+    SuiteProfiles {
+        path: PathBuf,
+        count: usize,
+    },
     Pack {
         path: PathBuf,
         detail: hbs_schema::language::LocalizedText,
@@ -202,6 +215,8 @@ impl CliError {
             | CliError::Link(_)
             | CliError::Control { .. }
             | CliError::Suite { .. }
+            | CliError::SuiteDeclaresDuts { .. }
+            | CliError::SuiteProfiles { .. }
             | CliError::Pack { .. }
             | CliError::ExpectedChain { .. }
             | CliError::InputDigest { .. }

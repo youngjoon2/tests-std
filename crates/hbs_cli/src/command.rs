@@ -1,5 +1,6 @@
 //! The command line: `hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder>
-//! [--test <제목>]... [--tag <태그>]...` (`hbs_cli.md` sections 3 and 20.3), `hbs fmt
+//! [--test <제목>]... [--tag <태그>]...` (`hbs_cli.md` sections 3 and 20.3) with its run suite
+//! form `hbs run --suite <file>`, `check --suite` and `plan --suite` (ADR 0058), `hbs fmt
 //! <file.hbt>... [--check]` (section 19), and `hbs check <test.hbt>... --dut <file.dut.toml>`
 //! and `hbs plan <test.hbt> --dut <file.dut.toml>` of contract 50 (section 20.3). `run
 //! --simulated` and `check` take `--dut` more than once (judgment D-28, 20.3.1), and `hbs check
@@ -63,6 +64,9 @@ pub struct CheckRequest {
     /// The tests the check applies (`--test`, `--tag`; judgment D-20), as for `run`. Empty:
     /// every test.
     pub selection: Selection,
+    /// The run suite file of a suite's check (ADR 0058), as [`RunRequest::suite`]: then `tests`
+    /// are the suite's entry files in entry order and `selection` is empty. `None`: no suite.
+    pub suite: Option<InputRef>,
 }
 
 /// What `hbs plan` is asked to do (`hbs_cli.md` 20.2, 20.6): one test file and the profile to
@@ -73,6 +77,58 @@ pub struct PlanRequest {
     pub dut: InputRef,
     /// As [`CheckRequest::selection`].
     pub selection: Selection,
+}
+
+/// What `hbs plan --suite` is asked to do once its suite file is read (ADR 0058, `hbs_cli.md`
+/// 「실행 묶음」): the suite file with the digest of the bytes read, its entries' test files in
+/// entry order, and the one profile to plan them with. The suite's entries select its tests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuitePlanRequest {
+    pub suite: InputRef,
+    pub tests: Vec<InputRef>,
+    pub dut: InputRef,
+}
+
+/// `hbs run --suite`, `hbs check --suite` or `hbs plan --suite` as the command line gave it
+/// (ADR 0058, `hbs_cli.md` 「실행 묶음」): the suite file and the `--dut` values as received. The
+/// suite file names the test files and may name the profiles, so nothing here is a run yet:
+/// [`suite_command`](crate::suite_command) reads the file and makes the ordinary command of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuiteRequest {
+    /// The suite file, as received.
+    pub suite: PathBuf,
+    /// Every `--dut`, in the order given; empty when none was given (a suite that declares its
+    /// profiles takes none).
+    pub duts: Vec<InputRef>,
+    pub form: SuiteForm,
+}
+
+/// Which command a [`SuiteRequest`] is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SuiteForm {
+    Run(SuiteRun),
+    Check,
+    Plan,
+}
+
+/// The options of `hbs run --suite` besides the suite and the profiles: those of `hbs run`
+/// that select no test.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuiteRun {
+    pub target: RunTarget,
+    pub out: PathBuf,
+    pub images: Vec<crate::ImageOverride>,
+    pub require: Option<crate::RunRequirement>,
+    /// The bench file and the permit of a bench run (`--bench`, `--arm`); `None` for
+    /// `--simulated`.
+    pub bench: Option<SuiteBench>,
+}
+
+/// The bench of `hbs run --suite … --bench <file> --arm <permit id>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuiteBench {
+    pub bench: PathBuf,
+    pub permit: Name,
 }
 
 /// `hbs run … --simulated` or `hbs check` with `--dut` given more than once (judgment D-28,
@@ -127,10 +183,17 @@ pub enum Command {
     /// `hbs check --bench <file>` (GEN-V-13, `hbs_cli.md` 20.5.2).
     CheckBench(CheckBenchRequest),
     Plan(PlanRequest),
+    /// `hbs plan --suite` once its suite file is read (ADR 0058).
+    PlanSuite(SuitePlanRequest),
+    /// `hbs run --suite`, `hbs check --suite` or `hbs plan --suite` before its suite file is
+    /// read (ADR 0058): [`suite_command`](crate::suite_command) makes one of the other commands
+    /// of it.
+    Suite(SuiteRequest),
     Engine,
-    /// `hbs export <folder> --format junit|csv|csv-lines` (FX-MEAS: `csv-lines`).
+    /// `hbs export <folder>... --format junit|csv|csv-lines` (FX-MEAS: `csv-lines`; SUITE-N2:
+    /// several folders, in the order given, each once).
     Export {
-        folder: PathBuf,
+        folders: Vec<PathBuf>,
         format: crate::export::ExportKind,
     },
     PackTest(crate::PackTestRequest),
@@ -223,6 +286,49 @@ const HBT_SUFFIX: &str = ".hbt";
 const TEST: &str = "--test";
 const TAG: &str = "--tag";
 
+/// The run suite file of `run`, `check` and `plan` (ADR 0058): with it the suite's entries name
+/// the test files and select the tests, so it takes no test file, no `--test` and no `--tag`.
+const SUITE: &str = "--suite";
+
+/// What a suite's request reads in place of the test files and their selection: the first of
+/// them given, by the spelling a [`UsageError::Conflict`] names it with, and then the conflict
+/// with `--suite` at the place of whichever of the two came second (`hbs_cli.md` 「실행 묶음」).
+#[derive(Default)]
+struct Picked {
+    /// The first test file, `--test` or `--tag` given.
+    first: Option<&'static str>,
+    /// The suite file, once `--suite` was given.
+    suite: Option<OsString>,
+}
+
+impl Picked {
+    /// A test file, `--test` or `--tag` (`what`, its spelling) at this place: a conflict when
+    /// `--suite` came before.
+    fn pick(&mut self, what: &'static str) -> Result<(), UsageError> {
+        if self.suite.is_some() {
+            return Err(UsageError::Conflict {
+                first: SUITE,
+                second: what,
+            });
+        }
+        self.first.get_or_insert(what);
+        Ok(())
+    }
+
+    /// `--suite` at this place, its value the next argument: a conflict when a test file,
+    /// `--test` or `--tag` came before, repeated when `--suite` did.
+    fn suite(&mut self, next: Option<&OsString>) -> Result<(), UsageError> {
+        if let Some(first) = self.first {
+            return Err(UsageError::Conflict {
+                first,
+                second: SUITE,
+            });
+        }
+        self.suite = Some(value(SUITE, self.suite.is_some(), next)?);
+        Ok(())
+    }
+}
+
 /// The global display option precedes the command. Command arguments stay byte-for-byte intact.
 pub fn command_language(
     args: &[OsString],
@@ -310,15 +416,19 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         if rest.as_slice().first().is_some_and(|first| first == BENCH) {
             return bench_check_args(rest);
         }
-        let (tests, duts, selection) = checked_args(rest, Files::Many)?;
-        let mut duts = duts.into_iter().map(given);
+        let read = checked_args(rest, Files::Many)?;
+        if let Some(suite) = read.suite {
+            return Ok(suite_request(suite, read.duts, SuiteForm::Check));
+        }
+        let mut duts = read.duts.into_iter().map(given);
         let Some(dut) = duts.next() else {
             unreachable!("checked_args gives at least one --dut");
         };
         let request = CheckRequest {
-            tests: tests.into_iter().map(given).collect(),
+            tests: read.tests.into_iter().map(given).collect(),
             dut,
-            selection,
+            selection: read.selection,
+            suite: None,
         };
         let more: Vec<InputRef> = duts.collect();
         if more.is_empty() {
@@ -332,19 +442,22 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         }));
     }
     if word == PLAN {
-        let (tests, duts, selection) = checked_args(rest, Files::One)?;
-        let mut tests = tests.into_iter();
+        let read = checked_args(rest, Files::One)?;
+        if let Some(suite) = read.suite {
+            return Ok(suite_request(suite, read.duts, SuiteForm::Plan));
+        }
+        let mut tests = read.tests.into_iter();
         let (Some(test), None) = (tests.next(), tests.next()) else {
             unreachable!("checked_args gives plan exactly one test file");
         };
-        let mut duts = duts.into_iter();
+        let mut duts = read.duts.into_iter();
         let (Some(dut), None) = (duts.next(), duts.next()) else {
             unreachable!("checked_args gives plan exactly one --dut");
         };
         return Ok(Command::Plan(PlanRequest {
             test: given(test),
             dut: given(dut),
-            selection,
+            selection: read.selection,
         }));
     }
     if word != RUN {
@@ -412,9 +525,11 @@ fn convert_args(args: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
     }))
 }
 
-/// One run folder and a requested report encoding.
+/// One or more run folders and a requested report encoding (`hbs_cli.md` 「여러 기록의
+/// 내보내기」): the folders in the order given; a folder given again with the same text is
+/// repeated, at its place.
 fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
-    let mut folder = None;
+    let mut folders: Vec<PathBuf> = Vec::new();
     let mut format = None;
     while let Some(arg) = args.next() {
         let word = text(arg)?;
@@ -439,16 +554,21 @@ fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, Usag
             return Err(UsageError::Missing {
                 option: "<run-folder>",
             });
-        } else if folder.replace(PathBuf::from(arg)).is_some() {
+        } else if folders.iter().any(|folder| folder.as_os_str() == arg) {
             return Err(UsageError::Repeated {
                 option: "<run-folder>",
             });
+        } else {
+            folders.push(PathBuf::from(arg));
         }
     }
-    Ok(Command::Export {
-        folder: folder.ok_or(UsageError::Missing {
+    if folders.is_empty() {
+        return Err(UsageError::Missing {
             option: "<run-folder>",
-        })?,
+        });
+    }
+    Ok(Command::Export {
+        folders,
         format: format.ok_or(UsageError::Missing { option: "--format" })?,
     })
 }
@@ -459,8 +579,12 @@ fn export_args(mut args: std::slice::Iter<'_, OsString>) -> Result<Command, Usag
 /// `--simulated` once; `--test` and `--tag` with the value rule and as often as given, a `--tag`
 /// value a name; stage-three values follow contract 52; any other argument that starts with `-`
 /// and the empty one unknown; every other argument a test file, in the order given. One `--dut`
-/// is [`Command::Run`] as before; two or more are [`Command::RunProfiles`].
+/// is [`Command::Run`] as before; two or more are [`Command::RunProfiles`]. `--suite` (ADR 0058)
+/// takes no test file, `--test` or `--tag` beside it ([`UsageError::Conflict`] at the place of
+/// whichever came second) and makes the request a [`Command::Suite`]: only the target and
+/// `--out` are looked for missing, the profiles after the suite file is read.
 fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
+    let mut picked = Picked::default();
     let mut tests = Vec::new();
     let mut duts: Vec<OsString> = Vec::new();
     let mut simulated = false;
@@ -543,19 +667,53 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
                 }
                 require = Some(crate::RunRequirement::Verified);
             }
-            TEST | TAG => select(&mut selection, word, rest.next())?,
+            SUITE => picked.suite(rest.next())?,
+            TEST | TAG => {
+                picked.pick(if word == TEST { TEST } else { TAG })?;
+                select(&mut selection, word, rest.next())?;
+            }
             _ => {
                 if word.is_empty() || word.starts_with('-') {
                     return Err(UsageError::Unknown {
                         argument: argument.clone(),
                     });
                 }
+                picked.pick(TEST_FILE)?;
                 tests.push(argument.clone());
             }
         }
     }
     if arm.is_some() && bench.is_none() {
         return Err(UsageError::Missing { option: "--bench" });
+    }
+    if let Some(suite) = picked.suite {
+        // A suite names its test files and may name its profiles: what is missing is looked
+        // for after it is read (`--dut`, `suite_command`).
+        if !simulated && bench.is_none() {
+            return Err(UsageError::Missing { option: SIMULATED });
+        }
+        let Some(out) = out else {
+            return Err(UsageError::Missing { option: OUT });
+        };
+        let bench = match bench {
+            Some(path) => Some(SuiteBench {
+                bench: path.into(),
+                permit: permit(arm)?,
+            }),
+            None => None,
+        };
+        let run = SuiteRun {
+            target: if bench.is_some() {
+                RunTarget::Bench
+            } else {
+                RunTarget::Simulated
+            },
+            out: PathBuf::from(out),
+            images,
+            require,
+            bench,
+        };
+        return Ok(suite_request(suite, duts, SuiteForm::Run(run)));
     }
 
     if tests.is_empty() {
@@ -588,18 +746,11 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
         suite: None,
     };
     match bench {
-        Some(path) => {
-            let argument = arm.ok_or(UsageError::Missing { option: "--arm" })?;
-            let permit = Name::new(text(&argument)?).ok_or(UsageError::NotAName {
-                option: "--arm",
-                argument,
-            })?;
-            Ok(Command::BenchRun(BenchRunRequest {
-                run,
-                bench: path.into(),
-                permit,
-            }))
-        }
+        Some(path) => Ok(Command::BenchRun(BenchRunRequest {
+            run,
+            bench: path.into(),
+            permit: permit(arm)?,
+        })),
         None if more.is_empty() => Ok(Command::Run(run)),
         None => {
             let mut each = vec![run.dut.clone()];
@@ -610,6 +761,25 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
             }))
         }
     }
+}
+
+/// The permit of a bench run: the value of `--arm`, a name (`hbs_cli.md` 22.2). Missing after
+/// `--bench` is `Missing { option: "--arm" }`.
+fn permit(arm: Option<OsString>) -> Result<Name, UsageError> {
+    let argument = arm.ok_or(UsageError::Missing { option: "--arm" })?;
+    Name::new(text(&argument)?).ok_or(UsageError::NotAName {
+        option: "--arm",
+        argument,
+    })
+}
+
+/// The request of `--suite <suite>` with the `--dut` values `duts`, as given.
+fn suite_request(suite: OsString, duts: Vec<OsString>, form: SuiteForm) -> Command {
+    Command::Suite(SuiteRequest {
+        suite: PathBuf::from(suite),
+        duts: duts.into_iter().map(given).collect(),
+        form,
+    })
 }
 
 /// The arguments after `check` when the first of them is `--bench` (`hbs_cli.md` 20.5.2):
@@ -673,17 +843,28 @@ enum Files {
     One,
 }
 
+/// What the arguments after `check` or `plan` gave: the test files and the `--dut` values in
+/// the order given, the selection, and the suite file of `--suite`.
+struct CheckedArgs {
+    tests: Vec<OsString>,
+    duts: Vec<OsString>,
+    selection: Selection,
+    suite: Option<OsString>,
+}
+
 /// The arguments after `check` or `plan` (`hbs_cli.md` 20.3), read by the rules of 3.3: any
 /// order, `--dut` with the value rule of 3.3 (as often as given for `check`, judgment D-28;
 /// once for `plan`, a second one repeated), `--test` and `--tag` as for `run` (judgment D-20),
-/// any other argument that starts with `-` (`--simulated` and `--out` among them) and the empty
-/// one unknown, every other argument a test file. After the last argument the missing ones are
-/// looked for in this order: the test file, `--dut`. The `--dut` values are in the order given,
-/// at least one.
+/// `--suite` as for `run` (ADR 0058: no test file, `--test` or `--tag` beside it), any other
+/// argument that starts with `-` (`--simulated` and `--out` among them) and the empty one
+/// unknown, every other argument a test file. After the last argument the missing ones are
+/// looked for in this order: the test file, `--dut`; a suite's are looked for once its file is
+/// read. The `--dut` values are in the order given, at least one without a suite.
 fn checked_args(
     mut rest: std::slice::Iter<'_, OsString>,
     files: Files,
-) -> Result<(Vec<OsString>, Vec<OsString>, Selection), UsageError> {
+) -> Result<CheckedArgs, UsageError> {
+    let mut picked = Picked::default();
     let mut tests = Vec::new();
     let mut duts = Vec::new();
     let mut selection = Selection::default();
@@ -694,7 +875,12 @@ fn checked_args(
             duts.push(value(DUT, repeated, rest.next())?);
             continue;
         }
+        if word == SUITE {
+            picked.suite(rest.next())?;
+            continue;
+        }
         if word == TEST || word == TAG {
+            picked.pick(if word == TEST { TEST } else { TAG })?;
             select(&mut selection, word, rest.next())?;
             continue;
         }
@@ -703,18 +889,26 @@ fn checked_args(
                 argument: argument.clone(),
             });
         }
+        picked.pick(TEST_FILE)?;
         if files == Files::One && !tests.is_empty() {
             return Err(UsageError::Repeated { option: TEST_FILE });
         }
         tests.push(argument.clone());
     }
-    if tests.is_empty() {
-        return Err(UsageError::Missing { option: TEST_FILE });
+    if picked.suite.is_none() {
+        if tests.is_empty() {
+            return Err(UsageError::Missing { option: TEST_FILE });
+        }
+        if duts.is_empty() {
+            return Err(UsageError::Missing { option: DUT });
+        }
     }
-    if duts.is_empty() {
-        return Err(UsageError::Missing { option: DUT });
-    }
-    Ok((tests, duts, selection))
+    Ok(CheckedArgs {
+        tests,
+        duts,
+        selection,
+        suite: picked.suite,
+    })
 }
 
 /// The value of `--test` (`option` is `TEST`) or `--tag` (`TAG`) into `selection`, by the value

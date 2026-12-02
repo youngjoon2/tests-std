@@ -21,7 +21,7 @@ use hbs_schema::{
 };
 use hbs_text::TextDocument;
 
-use crate::command::{CheckRequest, PlanRequest};
+use crate::command::{CheckRequest, PlanRequest, SuitePlanRequest};
 use crate::error::CliError;
 use crate::install::Install;
 use crate::load_text;
@@ -101,7 +101,7 @@ pub(crate) fn check_one(
             dut: &request.dut,
             selection: &request.selection,
             out: None,
-            suite: None,
+            suite: request.suite.as_ref(),
         },
         install,
         err,
@@ -207,7 +207,7 @@ pub fn plan(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<CheckCode, CliError> {
-    let loaded = loader::load(
+    plan_of(
         &Request {
             tests: Tests::One(&request.test),
             dut: &request.dut,
@@ -216,9 +216,44 @@ pub fn plan(
             suite: None,
         },
         install,
+        out,
         err,
-    )?;
-    let refused = preflight_refused(&loaded, &request.selection, err);
+    )
+}
+
+/// `hbs plan --suite` (ADR 0058, `hbs_cli.md` 「실행 묶음」): [`plan`] of the suite's plan, its
+/// entries' files loaded in entry order with the suite file, each entry selecting its file's
+/// tests. The plan text holds the suite's block (`hbs_plan.md` 5).
+pub fn plan_suite(
+    request: &SuitePlanRequest,
+    install: &Install,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<CheckCode, CliError> {
+    plan_of(
+        &Request {
+            tests: Tests::Run(&request.tests),
+            dut: &request.dut,
+            selection: &hbs_plan::Selection::default(),
+            out: None,
+            suite: Some(&request.suite),
+        },
+        install,
+        out,
+        err,
+    )
+}
+
+/// The load of `request`, its refusals of preflight and its plan text: [`plan`] and
+/// [`plan_suite`].
+fn plan_of(
+    request: &Request<'_>,
+    install: &Install,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<CheckCode, CliError> {
+    let loaded = loader::load(request, install, err)?;
+    let refused = preflight_refused(&loaded, request.selection, err);
     let mut lines = Lines { out, failed: false };
     lines.write(hbs_plan::render(&loaded.plan).as_bytes(), err);
     lines.flush(err);
