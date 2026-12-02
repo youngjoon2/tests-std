@@ -305,7 +305,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `places.rs` | 앱 자리: `hbstudio\` 폴더 둘(known-folder 호출), 그 안의 사용자 팩 자리, 실행 파일 곁의 제품 팩 자리와 엔진 경로 | `app_places`, `AppPlaces`, `engine_path`, `APP_FOLDER`, `PRODUCT_PACKS`, `USER_PACKS` |
 | `image.rs`, `image/symbols.rs` | 이미지가 싣는 구간 읽기(ELF, Intel HEX, 선언한 바이너리)와 ELF 기호 | `image_segments`, `ImageFormat`, `IMAGE_BYTES_MAX`, `elf_object` |
 | `import.rs` | test 파일의 import 하나: 경로 규칙과 읽기 | `read_import`, `import_source` |
-| `kind.rs` | 파일 이름으로 문서 종류를 고르는 표(내용을 읽지 않는다) | `kind_of`, `FileKind` |
+| `kind.rs` | 파일 이름으로 문서 종류를 고르는 표(내용을 읽지 않는다). 실행 묶음 `.suite.toml`은 SUITE-N2가 더했다 | `kind_of`, `FileKind` |
 | `save.rs` | 원자적 저장 하나(`hbs fmt`, 문서, PC 저장소가 함께 쓴다). AI 조작이 고른 파일의 저장 `save_selected`는 고른 핸들을 비교와 교체에 쓰고(꾸러미 BB2-FIX-FN, main `9965fd4`), 기준은 비교하는 것 `SelectedBaseline`(`Unchanged`, `Absent`, `Seen`. `Replace`가 없다)만 받는다. `From`으로 `SaveBaseline`이 된다(꾸러미 FU3-FIX-A, main `899fadf5`). `delete_on_close`(Windows)는 DELETE 권한이 있는 핸들에 닫힐 때 지움을 건다. 단위 시험이 있다 | `prepare_save`, `save_file`, `save_selected`, `SelectedBaseline`, `SaveBaseline`, `delete_on_close`, `SaveTarget`, `SaveFailure` |
 | `save_version.rs` | 편집기가 쓰는 불투명 디스크 판 | `SaveVersion` |
 | `rename.rs` | 열린 핸들로 하는, 덮어쓰지 않는 이름 바꾸기 | `rename_handle_no_replace` |
@@ -722,13 +722,14 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 |---|---|---|---|---|---|
 | `run`(시뮬레이션) | `hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder>`, 선택 `--test`, `--tag`, `--image <이름>=<경로>`, `--require verified` | `Run` | `run_console` | `stage_three.rs`(콘솔 알림), `run.rs`, `loader.rs`, `run_inputs.rs`, `session.rs`, `pace.rs`, `output.rs` | 3, 6, 20.3, 20.7, 22 |
 | `run`(프로필 여럿) | `--dut`를 둘 이상 | `RunProfiles` | `run_profiles` | `profiles.rs`(프로필마다 `run.rs`) | 20.3.1, 20.7.1 |
+| `run`·`check`·`plan --suite` | `hbs run --suite <묶음 파일> [--dut <file>]... (--simulated \| --bench <file> --arm <허가 id>) --out <folder>`, `hbs check --suite <묶음 파일> [--dut <file>]...`, `hbs plan --suite <묶음 파일> [--dut <file>]` | `Suite` → (`suite_command`) `Run`, `RunProfiles`, `BenchRun`, `Check`, `CheckProfiles`, `PlanSuite` | `suite_command`, 그다음 그 명령의 함수(`plan_suite`) | `suite.rs`, `loader.rs`(`read_suite`), `check.rs` | 「P2-C · 실행 묶음」 |
 | `run --bench` | `hbs run <test.hbt>... --dut <file> --bench <file.bench.toml> --arm <허가 id> --out <folder>` | `BenchRun` | `run_bench_console` | `run.rs`, `bench/`(`selection.rs`, `execute.rs`, `drive.rs`), `machine.rs` | 22, "벤치 실행과 단독 명령" |
 | `fmt` | `hbs fmt <file.hbt>... [--check]` | `Fmt` | `fmt` | `fmt.rs` | 19 |
 | `check` | `hbs check <test.hbt>... --dut <file>`, 선택 `--test`, `--tag`. `--dut` 여럿이면 `CheckProfiles` | `Check`, `CheckProfiles` | `check`, `check_profiles` | `check.rs`, `profiles.rs`, `loader.rs` | 20.5, 20.5.3 |
 | `check --bench` | `hbs check --bench <file.bench.toml>` | `CheckBench` | `check_bench` | `bench_check.rs` | 20.5.2 |
 | `plan` | `hbs plan <test.hbt> --dut <file>` | `Plan` | `plan` | `check.rs`, `loader.rs` | 20.6 |
 | `engine` | `hbs engine`(인자 없음. stdio가 제어 통로) | `Engine` | `engine_stdio`, `engine_at` | `stage_three.rs`, `engine_control.rs`, `engine_output.rs`, `run_bridge.rs`, `bench/interactive.rs`, `bench/service.rs`, `packs/management.rs`, `monitor.rs` | 22.5, "엔진 제어의 …" 절들 |
-| `export` | `hbs export <실행 폴더> --format junit\|csv\|csv-lines` | `Export` | `export_record` | `export.rs` | "기록 내보내기 (계약 50)" |
+| `export` | `hbs export <실행 폴더>... --format junit\|csv\|csv-lines` | `Export` | `export_record`, 폴더 여럿은 `export_records` | `export.rs` | "기록 내보내기 (계약 50)", 「여러 기록의 내보내기」 |
 | `pack test` | `hbs pack test <folder>` | `PackTest` | `pack_test` | `packs/testing.rs`, `packs/projection.rs`, `packs/command_test.rs` | 22.6 |
 | `pack enable` | `hbs pack enable <folder> [--interpreter <절대 경로>]` | `PackEnable` | `pack_enable` | `packs/trust.rs` | 22.6 |
 | `pack list` | `hbs pack list [<프로젝트 폴더>]` | `PackList` | `pack_list` | `packs/trust.rs` | 22.6 |
@@ -749,10 +750,10 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 |---|---|---|
 | `main.rs` | 진입점: 설치 배치와 사용자 팩 자리를 정하고 명령을 고른다. 엔진과 실행의 일꾼이 콘솔과 전원 알림을 단다 | |
 | `lib.rs` | 공개 표면의 재수출 | `parse_args`, `run`, `check`, `plan`, `fmt`, `Install`, `CliError` |
-| `command.rs`, `command/stage_args.rs` | 명령줄 문법. `hbs help`와 `hbs --help`는 인자를 받지 않는다: 뒤의 인자를 모르는 인자로 말한다(`hbs help extra`는 `hbs: unknown argument: extra`, run 사용법 줄, 2. 검토 BB3-FN의 F6, 꾸러미 BB3-FIX-FN. 앞에는 `help` 자신을 말했다) | `parse_args`, `command_language`, `Command`, `UsageError`, `RunRequest`, `BenchRunRequest`, `ConvertRequest`(꾸러미 CSVD의 `convert_args`) |
+| `command.rs`, `command/stage_args.rs` | 명령줄 문법. `--suite`(ADR 0058)는 테스트 파일·`--test`·`--tag`와의 충돌을 둘째의 자리에서 보고 `Command::Suite`를 낸다(꾸러미 SUITE-N2). `hbs help`와 `hbs --help`는 인자를 받지 않는다: 뒤의 인자를 모르는 인자로 말한다(`hbs help extra`는 `hbs: unknown argument: extra`, run 사용법 줄, 2. 검토 BB3-FN의 F6, 꾸러미 BB3-FIX-FN. 앞에는 `help` 자신을 말했다) | `parse_args`, `command_language`, `Command`, `UsageError`, `RunRequest`, `BenchRunRequest`, `ConvertRequest`(꾸러미 CSVD의 `convert_args`) |
 | `install.rs` | `hbs.exe` 곁의 배치: `hbs-sim.exe`, `hbs-driver-std.exe`, `packs`, `templates`, 사용자 팩 자리, PC 저장 뿌리 | `Install`, `beside`, `sim_host`, `packs`, `user_packs` |
 | `limits.rs` | 호스트의 실시간 한도와 호출 기한(엔진 상수) | `HostLimits`, `TYPE_INPUTS_MAX` |
-| `loader.rs` | 계약 50의 적재기(단계 A0~A10): test 파일과 import, 프로젝트, 레지스트리, 프로필 사슬, 모델, 절차 파일, 이미지, 계획. `conversion_registry`는 `hbs convert`의 새 파일 자리에서 A2·A3만 한다(꾸러미 CSVD). 실행 묶음(SUITE-N1)은 묶음 파일을 읽어 요청과 대고(`Loader::suite`: 선택, 항목, 프로필, 복호), 범위 파일을 테스트 파일처럼 읽어 묶음의 계획을 짓는다 | 내부 |
+| `loader.rs` | 계약 50의 적재기(단계 A0~A10): test 파일과 import, 프로젝트, 레지스트리, 프로필 사슬, 모델, 절차 파일, 이미지, 계획. `conversion_registry`는 `hbs convert`의 새 파일 자리에서 A2·A3만 한다(꾸러미 CSVD). 실행 묶음(SUITE-N1)은 묶음 파일을 읽어 요청과 대고(`Loader::suite`: 선택, 항목, 프로필, 복호), 범위 파일을 테스트 파일처럼 읽어 묶음의 계획을 짓는다. 명령줄의 `--suite`가 먼저 하는 읽기는 `read_suite`다(SUITE-N2: 이름, 한도, TOML, 복호, 항목과 `duts`를 묶음 파일의 폴더에서 풂. 같은 `Loader::suite_file`을 쓴다) | 내부 |
 | `load_text.rs` | 적재기의 낱말(바이트 계약)과 그 표의 시험 | 내부 |
 | `loader_cases.rs` | 적재기의 사례 시험(`#[cfg(test)]`) | |
 | `run_inputs.rs` | `run`만 하는 일(A11, A12): 시뮬레이터에 줄 타입 파일과 단위, 실행 입력 다이제스트, 머리의 입력(실행 묶음은 묶음 파일과 범위 파일이 맨 앞, 범위 파일의 닫힘이 `import`의 맨 앞) | 내부 |
@@ -764,7 +765,8 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `bench_check.rs` | `hbs check --bench`: 장비를 열지 않는 벤치 파일 검사 | `check_bench` |
 | `fmt.rs` | `hbs fmt`: `hbs_script`의 표준 꼴로 저장, 또는 `--check` | `fmt`, `FmtCode` |
 | `convert.rs` | `hbs convert <test.csv> <new.hbt> [--draft]`(꾸러미 CSVD, ADR 0056): 엄격한 변환이나 초안으로 새 파일을 없을 때만 만든다(`SaveBaseline::Absent`). 거절 줄, 초안의 요약 줄, 끝 코드 0·1·2 | `convert`, `ConvertCode`, `ConvertRequest`(`command.rs`) |
-| `export.rs` | `hbs export`: 저장한 기록과 내용 주소의 입력을 읽어 JUnit, CSV, 줄 단위 CSV. 기록과 입력 사본은 준 철자에서 지은 경로로 읽어, 읽기 실패의 글이 그 철자를 쓴다(입력 사본은 `{폴더의 부모}\inputs\{hex}`). 부모는 `parent_as_given`이 그 철자에서 짓는다(마지막 부분이 `.`나 `..`이면 `{폴더}\..`. 검토 BB3-FN의 F7, 꾸러미 BB3-FIX-FN. 앞에는 절대 경로를 썼다) | `export_record`, `Exported`, `parent_as_given` |
+| `suite.rs` | 명령줄의 실행 묶음(꾸러미 SUITE-N2, ADR 0058): 묶음 파일을 한 번 읽어 프로필(묶음의 `duts`나 `--dut`)과 항목의 파일로 보통 명령을 짓는다. 묶음 파일은 그 읽기의 다이제스트를 싣는다. `SuiteDeclaresDuts`, `SuiteProfiles`, 빠진 `--dut` | `suite_command`, `SuiteStop` |
+| `export.rs` | `hbs export`: 저장한 기록과 내용 주소의 입력을 읽어 JUnit, CSV, 줄 단위 CSV. 폴더 여럿은 `export_records`가 모두 메모리에 내보낸 뒤 이어 쓴다(JUnit `<testsuites>`, CSV 머리 행 하나. SUITE-N2). 기록과 입력 사본은 준 철자에서 지은 경로로 읽어, 읽기 실패의 글이 그 철자를 쓴다(입력 사본은 `{폴더의 부모}\inputs\{hex}`). 부모는 `parent_as_given`이 그 철자에서 짓는다(마지막 부분이 `.`나 `..`이면 `{폴더}\..`. 검토 BB3-FN의 F7, 꾸러미 BB3-FIX-FN. 앞에는 절대 경로를 썼다) | `export_record`, `Exported`, `parent_as_given` |
 | `stage_three.rs` | 계약 52의 입구: 엔진 모드, 콘솔 실행, `pack`, `probe`, `safe`, 콘솔 신호. 엔진 모드의 끝 코드 `EngineCode`(`Closed` 0, `Errored` 2, `Unconfirmed` 4. 4는 꾸러미 FU3-ENG가 더했다) | `engine`, `engine_at`, `engine_stdio`, `run_console`, `pack_test`, `pack_enable`, `pack_list`, `probe`, `safe`, `ConsoleSignal`, `EngineCode` |
 | `engine_control.rs`, `engine_control/serve_tests.rs` | 엔진 모드의 제어 소유자: 제어 통로를 읽고 답한다. 장비 답을 기다리지 않고 기록을 쓰지 않는다. 끝 코드는 `serve`(판단)와 `serving`(세션)이 나눠, 제어 상실과 내부 실패를 모두 한 판단 `Ending`에 모은다: 통로 고장, 심장박동 만료, 쥔 것(`holds`: 끝을 알리지 않은 실행, 열린 벤치 연결)이 끊겼는지, 끊긴 실행의 접힌 코드가 4인지. 단위 시험 `ending_tests`(꾸러미 FU3-ENG, main `5c76336`, 판정 J73·J75·J76). 세션의 차례마다 `Ending::turn`이 엔진이 실행을 쥐었는지를 적고, 실행을 쥔 차례의 내부 실패는 그 실행의 끝을 읽지 않은 것이라 4로 끝난다(앞에는 2. 꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 A-F6, 판정 J90). `serve_tests.rs`는 이 시험 실행 파일의 프로세스를 엔진으로 띄워 `serve`를 지나는 프로세스 시험 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`다(실행 갱신의 차례를 어기는 실행 일꾼). 콘솔의 `Engine control: Unavailable (Transport message: …)` 줄은 `hbs_rpc`의 `said`다. 꾸러미 BB3-FIX-FN(검토 BB3-FN의 F2·F13, 판정 J96의 2): 입력을 끝내는 제어 사건은 한 갈래에서 `lose`(그 상실을 `Ending`에 알림)를 지나고, 그 줄은 `loss_line`이 짓는다(`transport_words`가 전송의 글을 `Transport message: ` / `통신 원문: ` 뒤에 싣는다. 입력의 끝만으로 온 고장 `Ended(EndReason::Fault)`도 줄이 있고, 닫힘의 끝은 줄이 없다). 닫을 때 마지막 답의 영수증 실패(`finish_output`)는 버리지 않고 stderr 한 줄과 `output_failed`(2, 4가 먼저)로 센다. 답하지 않은 시작 동안의 상실은 그 시작의 답이 정한다: `Ending::awaiting`, `started`(실행 폴더가 생김: 끊긴 실행), `rejected`(폴더 전 거부: 쥔 것 없음. 답이 오지 않으면 쥔 것으로 친다) | `error_message_in`, `Ending`, `Ending::turn`, `holds`, `lose`, `loss_line`, `transport_words` |
 | `engine_output.rs` | 엔진 모드의 stderr: 한도 있는 큐와 따로 도는 쓰기 스레드 | `EngineDiagnostics` |
@@ -774,7 +776,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `permits.rs` | `hbs permit list`(읽기만) | `permit_list`, `PermitListFormat` |
 | `probe_report.rs` | 나눠도 되는 탐침 사실(가린 장치) | `RedactedDevice`, `IdentityResult` |
 | `console.rs`, `console/tests/flow.rs` | 네이티브 콘솔과 전원 알림을 엔진 안전 입력으로. 시험은 같은 신호를 주입한다 | 내부 |
-| `output.rs` | stdout의 결과 줄: 다시 읽어 접은 기록의 투영, `ux.md` 3절의 고정 낱말 | 내부 |
+| `output.rs` | stdout의 결과 줄: 다시 읽어 접은 기록의 투영, `ux.md` 3절의 고정 낱말. 실행 묶음의 기록은 마지막 줄 앞에 묶음의 줄(7.1절의 3a행, SUITE-N2) | 내부 |
 | `text.rs` | `hbs run`과 `hbs fmt`가 stderr에 쓰는 메시지 표(바이트 계약) | 내부 |
 | `diagnostic.rs` | stderr의 진단 줄과 파일 바이트의 사람 위치 | 내부 |
 | `error.rs` | 결과 전에 멈춘 까닭과 종료 코드 | `CliError`, `exit_code` |

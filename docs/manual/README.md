@@ -2439,7 +2439,12 @@ test = ["Power on draws nominal current"]   # 선택: 이 파일에만 거는 --
 - **멈춤.** `stop_on`의 낱말에 드는 판정으로 테스트가 끝나면(그 테스트의 정리까지) 기록에 묶음 중단의 줄이 서고, 그 뒤의 선택 테스트는 모두 `미평가(묶음 중단)`입니다. 지금 파일의 정리, 묶음 정리, 끝 안전화는 그대로 돕니다. 묶음 중단은 실행이 끊긴 것이 아니라서 종료 코드 2를 주지 않습니다: 첫 테스트가 실패해 멈춘 묶음은 1입니다. 판정이 정해진 테스트는 모두 멈춤을 정합니다: 파일 준비가 실패해 `오류(파일 준비 실패)`가 된 테스트도 `stop_on = ["error"]`이면 묶음을 멈춥니다(그 파일의 남은 테스트도 `미평가(묶음 중단)`입니다). 묶음 준비가 실패한 묶음은 멈춤을 보지 않습니다(모든 테스트가 그 실패의 것입니다). 정지나 제어 상실 같은 끝이 먼저 오면 그 끝의 규칙대로입니다.
 - **빈 항목.** 항목의 선택이 그 파일의 테스트를 하나도 고르지 않으면 경고 `suite-entry-empty`이고, 그 파일의 준비와 정리는 돌지 않습니다.
 - **기록.** 머리에 `suite`(이름, 묶음 파일의 다이제스트, `stop_on`)가 있고, 입력의 맨 앞이 묶음 파일과 범위 파일입니다. 같은 테스트의 줄은 묶음 밖에서 돌린 같은 파일의 줄과 같은 단계 참조를 가집니다. JUnit 내보내기의 properties에 `suite`, `suite_digest`가 더해집니다.
-- **시작하는 곳.** 지금은 엔진 제어(`run.start`의 `suite`)로만 시작합니다. 명령줄 `hbs run --suite`와 앱의 실행 설정, 결과의 항목 묶음은 아직 없습니다.
+- **명령줄.** `hbs run --suite suites\nightly.suite.toml --dut duts\board_a.dut.toml --simulated --out runs`로 돌립니다. 묶음이 테스트 파일과 선택을 정하므로 테스트 파일, `--test`, `--tag`를 함께 쓰면 사용법 오류입니다(`hbs: 함께 쓸 수 없는 인자: <test.hbt>, --suite`). `hbs check --suite`와 `hbs plan --suite`도 같은 묶음을 받습니다([hbs run](#hbs-run), [hbs check와 hbs plan](#hbs-check와-hbs-plan)).
+- **프로필.** 묶음이 `duts`를 선언했으면 `--dut`를 주지 않습니다. 주면 `hbs: 묶음 {경로}이 DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다`(2)입니다. 둘 이상을 선언했으면 시뮬레이션 실행과 검사는 `--dut`를 여럿 준 것처럼 프로필마다 따로 돌고(`<out>\{이름}`, 마지막에 요약 행), 계획과 벤치 실행은 프로필 하나라서 `hbs: 묶음 {경로}이 DUT 프로필 {n}개를 선언했다. 이 명령은 프로필 하나를 받는다`(2)입니다. 선언하지 않았으면 `--dut`가 필요합니다.
+- **결과 줄.** 테스트 줄 뒤, 기록 줄 앞에 묶음의 줄이 하나 섭니다: `[시뮬레이션 실행] 묶음 nightly · 테스트 2, 실패 1, 미평가(묶음 중단) 1 · 묶음 중단: suites\..\tests\fail_current.hbt:3 [file/test:1]`. 묶음 준비가 실패했으면 `· 묶음 준비 실패`, 묶음 정리가 실패했으면 `· 정리 실패`가 붙습니다.
+- **묶음 파일은 한 번 읽습니다.** 명령은 묶음 파일을 읽어 항목을 정한 뒤 그 바이트로 실행합니다. 그 사이에 파일이 바뀌면 다이제스트가 다르다는 오류로 멈춥니다.
+- **보고서 하나.** 프로필마다 기록이 따로라도 `hbs export runs\board_a\{폴더} runs\board_b\{폴더} --format junit`이 JUnit 한 파일을 냅니다([hbs export](#hbs-export)).
+- **앱.** 앱의 실행 설정과 결과의 항목 묶음은 아직 없습니다. 앱은 엔진 제어(`run.start`의 `suite`)로 같은 실행을 시작할 수 있습니다.
 
 ### 사람에게 묻는 줄
 
@@ -4900,11 +4905,11 @@ AI 조작 「테스트 파일 가져오기」는 파일을 쓰지 않고, 옛 CS
 ```text
 Usage: hbs [--lang en|ko] <command>
 Commands: run, fmt, check, plan, export, convert, engine, pack, probe, safe, permit, help
-Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]
+Usage: hbs run <test.hbt>... (--dut <file.dut.toml>)... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified] | --suite <suite file> [--dut <file.dut.toml>]... (--simulated | --bench <file> --arm <permit id>) --out <folder> [--image <name>=<path>]... [--require verified]
 Usage: hbs fmt <file.hbt>... [--check]
-Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file>
-Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...
-Usage: hbs export <run-folder> --format junit|csv|csv-lines
+Usage: hbs check <test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]... | --bench <file> | --suite <suite file> [--dut <file.dut.toml>]...
+Usage: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]... | --suite <suite file> [--dut <file.dut.toml>]
+Usage: hbs export <run-folder>... --format junit|csv|csv-lines
 Usage: hbs convert <test.csv> <new.hbt> [--draft]
 Usage: hbs engine
 Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | list [<project folder>]
@@ -4917,7 +4922,8 @@ Usage: hbs permit list [--format csv]
 
 - `(--dut <file.dut.toml>)...`는 `--dut`를 한 번 이상 쓴다는 뜻입니다. 둘 이상이면 프로필마다 따로 돌거나 검사합니다([여러 보드를 돌리는 지금의 길](#여러-보드를-돌리는-지금의-길)).
 - `check`의 `| --bench <file>`은 벤치 파일 하나를 장비 없이 검사하는 다른 꼴입니다([hbs check와 hbs plan](#hbs-check와-hbs-plan)).
-- `export`의 줄은 받는 형식 셋(`junit`, `csv`, `csv-lines`)을 모두 적습니다([hbs export](#hbs-export)). 한국어 줄은 `사용법: hbs export <실행 폴더> --format junit|csv|csv-lines`입니다.
+- `run`, `check`, `plan`의 `| --suite <suite file> …`은 실행 묶음의 꼴입니다(한국어 `<묶음 파일>`, [실행 묶음](#실행-묶음)). 묶음이 테스트 파일과 선택을 정하므로 `<test.hbt>`, `--test`, `--tag`가 없습니다.
+- `export`의 줄은 받는 형식 셋(`junit`, `csv`, `csv-lines`)을 모두 적습니다([hbs export](#hbs-export)). `<run-folder>...`는 실행 폴더를 하나 이상 받는다는 뜻입니다. 한국어 줄은 `사용법: hbs export <실행 폴더>... --format junit|csv|csv-lines`입니다.
 
 | 명령 | 하는 일 |
 |---|---|
@@ -4982,6 +4988,7 @@ hbs.exe run tests\negatives.hbt --dut duts\nova_a.dut.toml --simulated --out D:\
 | `--tag <태그>` | 고를 태그. 여러 번 쓰면 그 가운데 하나를 지닌 테스트입니다. `--test`와 함께 쓰면 둘 다 맞는 테스트만 돕니다 |
 | `--image <이름>=<경로>` | 프로필이 선언한 이미지 하나를 다른 파일로 바꿉니다. 이름마다 한 번입니다 |
 | `--require verified` | 모든 드라이버가 실장비에서 검증된 실행만 받습니다. 이 판은 `선언됨`과 `자기 시뮬레이션과 일치`만 기록하므로 늘 사전 점검에서 거절되고 종료 코드 2입니다 |
+| `--suite <묶음 파일>` | 실행 묶음을 돌립니다([실행 묶음](#실행-묶음)). 테스트 파일, `--test`, `--tag` 대신이고 함께 쓸 수 없습니다. 묶음이 프로필을 선언했으면 `--dut`를 주지 않습니다 |
 
 - 앱의 실행은 프로젝트 폴더 아래 `.hbstudio\runs`에 기록을 둡니다. 명령줄의 `--out`은 어느 폴더든 됩니다.
 - `--out` 아래의 실행 폴더가 258자를 넘게 되면 폴더를 만들기 전에 거부합니다(시뮬레이터가 그보다 긴 폴더에서 시작하지 못합니다).
@@ -5006,6 +5013,7 @@ hbs.exe run tests\negatives.hbt --dut duts\nova_a.dut.toml --simulated --out D:\
 | 10 | `[{stage}] Stop: {position}`, `[{stage}] Second stop: {position}` | `[{단계}] 정지: {위치}`, `[{단계}] 두 번째 정지: {위치}` | 엔진이 받아들인 사람의 정지마다 |
 | 11 | `[{stage}] {end}: {position}` | `[{단계}] {끝}: {위치}` | 자기 줄이 따로 없는 실행의 끝마다(예: `[시뮬레이션 실행] 안전 상태로: 위치 없음`). 정지의 줄 뒤입니다 |
 | 12 | `[{stage}] End state {role} channel {channel}: {state}` | `[{단계}] 끝 상태 {역할} 채널 {채널}: {끝 상태}` | `확인됨`이 아닌 채널의 끝 상태마다 |
+| 12a | `[{stage}] Suite {name} · tests {n}, {verdict} {k}…` 뒤에 `· Suite setup failed`, `· Suite stopped: {position}`, `· Teardown failed` | `[{단계}] 묶음 {이름} · 테스트 {n}, {판정} {k}…` 뒤에 `· 묶음 준비 실패`, `· 묶음 중단: {위치}`, `· 정리 실패` | 실행 묶음의 기록일 때 한 번. 뒤의 셋은 일어난 것만입니다([실행 묶음](#실행-묶음)) |
 | 13 | `Record: {folder}` | `기록: {폴더}` | 늘 마지막 줄 |
 
 - {단계}는 `시뮬레이션 실행`(Simulation run)이나 `벤치 실행`(Bench run)입니다.
@@ -5056,6 +5064,8 @@ hbs.exe check tests\all_boards.hbt tests\negatives.hbt --dut duts\orion.dut.toml
 hbs.exe check tests\all_boards.hbt --dut duts\nova_a.dut.toml --test boot_idle
 hbs.exe plan tests\all_boards.hbt --dut duts\orion.dut.toml
 hbs.exe check --bench benches\desk.bench.toml
+hbs.exe check --suite suites\nightly.suite.toml --dut duts\orion.dut.toml
+hbs.exe plan --suite suites\nightly.suite.toml --dut duts\orion.dut.toml
 ```
 
 - 둘 다 `hbs run`과 같은 적재기로 테스트, 프로젝트, 팩, 프로필 사슬, 모델, 절차 파일, import를 읽습니다. 시뮬레이터를 띄우지 않고 파일을 쓰지 않습니다.
@@ -5067,6 +5077,7 @@ hbs.exe check --bench benches\desk.bench.toml
 - `check`는 그 뒤에 프로젝트의 벤치 파일에 남은 지운 프로필의 이름마다 경고 `dut-profile-unknown`을 씁니다(「DUT 프로필 `{이름}`이 없다(프로젝트에 이 이름의 프로필이 없다).」, English `DUT profile {name}: missing (there is no profile of this name in the project).`). 세지 않습니다.
 - `check`의 표준 출력: 이 프로필로 건너뛸 테스트마다 `[Static check] Skipped ({이유}): {제목}` / `[정적 검사] 건너뜀({이유}): {제목}`입니다. 테스트가 하나도 없는 파일이면 `[Static check] No tests checked` / `[정적 검사] 검사한 테스트 없음` 한 줄입니다. 그 밖에는 비어 있습니다.
 - `plan`의 표준 출력: 계획 글(`hbs-plan 1`)입니다. 오류 진단이 있어도 씁니다. `plan`은 테스트 파일 하나만 받습니다.
+- **`--suite`.** 실행 묶음의 항목을 검사하고 계획합니다([실행 묶음](#실행-묶음)). 항목의 선택이 고른 테스트를 보고, 묶음 파일과 범위 파일의 진단도 셉니다(범위 파일의 `test`는 `suite-scope-test`라 종료 1). `plan --suite`의 계획 글에는 묶음 블록이 먼저 섭니다: `suite {이름} stop_on {낱말…|none} scope {파일 번호|none}`, 그 아래 실행의 차례로 준비, 항목마다 `entry {파일 번호}`(항목의 `test`와 `tags`), 정리입니다. `plan`은 프로필 하나라서 프로필 둘 이상을 선언한 묶음은 받지 않습니다.
 
 **`hbs check --bench <파일>`.** `check` 바로 뒤에 `--bench`를 쓰면 벤치 파일 하나를 장비 없이 검사합니다. 장비, 포트, 드라이버 프로세스를 열지 않습니다. 테스트 파일, `--dut`, `--test`, `--tag`는 이 꼴과 함께 쓸 수 없습니다(`hbs: unknown argument: …`). 테스트 파일 뒤에 쓴 `--bench`도 `check`의 선택이 아닙니다.
 
@@ -5136,6 +5147,7 @@ hbs.exe check --bench benches\desk.bench.toml
 hbs.exe export <실행 폴더> --format junit
 hbs.exe export <실행 폴더> --format csv
 hbs.exe export <실행 폴더> --format csv-lines
+hbs.exe export <실행 폴더> <실행 폴더> ... --format junit
 ```
 
 - `<실행 폴더>`는 `run.jsonl`이 든 폴더입니다. 앱이 돌린 실행은 프로젝트 폴더 아래 `.hbstudio\runs` 안에 있고, 결과 패널 이력의 「{폴더}」가 그 경로입니다. `hbs run`이 돌린 실행은 `--out` 폴더 안에 있습니다.
@@ -5144,7 +5156,8 @@ hbs.exe export <실행 폴더> --format csv-lines
 |---|---|
 | `--format` | `junit`, `csv`, `csv-lines`만 받습니다. 꼭 씁니다. `lines`, `CSV-LINES` 같은 다른 철자는 받지 않습니다 |
 | 성공 | 내보낸 문서(UTF-8)를 표준 출력에 쓰고 종료 코드 0입니다. 미완인 기록과 AI 조작이 시작한 기록이면 표준 오류에 알림 줄이 나옵니다(아래) |
-| 실패 | 원인 한 줄을 표준 오류에 쓰고 종료 코드 2입니다. 인자가 틀렸으면 사용법 줄 `Usage: hbs export <run-folder> --format junit\|csv\|csv-lines`(`--lang ko`이면 `사용법: hbs export <실행 폴더> --format junit\|csv\|csv-lines`)가 함께 나옵니다 |
+| 실패 | 원인 한 줄을 표준 오류에 쓰고 종료 코드 2입니다. 인자가 틀렸으면 사용법 줄 `Usage: hbs export <run-folder>... --format junit\|csv\|csv-lines`(`--lang ko`이면 `사용법: hbs export <실행 폴더>... --format junit\|csv\|csv-lines`)가 함께 나옵니다 |
+| 폴더 여럿 | 받은 차례로 모두 내보낸 뒤 문서 하나로 씁니다. JUnit은 `<testsuites>` 안에 폴더마다의 `<testsuite>`(두 칸 들여 씀), CSV와 줄 단위 CSV는 머리 행 하나 뒤에 폴더마다의 행입니다. 한 폴더라도 실패하면 아무것도 쓰지 않고 그 폴더와 원인 한 줄, 종료 코드 2입니다. 같은 폴더를 두 번 주면 사용법 오류입니다. 알림 줄은 폴더마다 그 폴더 하나를 내보낼 때와 같습니다. 실행 묶음을 프로필 여럿으로 돌린 기록들을 보고서 하나로 모을 때 씁니다([실행 묶음](#실행-묶음)) |
 | 언어 | 내보낸 바이트는 `--lang`에 상관없이 같습니다. 판정과 이유는 기록에 적힌 영어 철자 그대로 나갑니다 |
 | 필요한 것 | 실행 폴더의 `run.jsonl`과, 그 위 폴더의 `inputs` 안에 있는 입력 사본입니다. 프로젝트, 팩, 설치 폴더, 장비는 필요 없습니다 |
 

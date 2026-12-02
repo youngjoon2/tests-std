@@ -251,6 +251,27 @@ impl Stop {
     }
 }
 
+/// The stop of a run suite that is not the run's (`CliError::Suite`, `hbs_cli.md` 「엔진 제어의
+/// 묶음 시작」): `hbs: 실행 묶음: 쓸 수 없음(<까닭>)`, the refusal's spelling `detail`.
+fn suite_refused(detail: &'static str, words: LocalizedText) -> Stop {
+    let message = crate::console_format!(
+        "hbs: Run suite: Unavailable ({})",
+        "hbs: 실행 묶음: 쓸 수 없음({})",
+        words.text(crate::presentation::language())
+    );
+    Stop::new(message, CliError::Suite { detail, words })
+}
+
+/// The name a run suite file's name gives (ADR 0058): its last path component without
+/// [`SUITE_SUFFIX`](hbs_bench::suite::SUITE_SUFFIX), letter case included, when a name is left
+/// in front of it.
+fn suite_name(path: &Path) -> Option<&str> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(hbs_bench::suite::SUITE_SUFFIX))
+        .filter(|name| !name.is_empty())
+}
+
 /// One test file as read.
 struct Test {
     path: PathBuf,
@@ -545,18 +566,9 @@ impl Loader<'_, '_> {
         request: &Request<'_>,
         tests: &[&InputRef],
     ) -> Result<(hbs_bench::suite::Suite, InputFile, Option<PathBuf>), CliError> {
-        use hbs_bench::suite::{SUITE_SUFFIX, decode_suite};
         use hbs_wire::control::{SUITE_DUTS, SUITE_ENTRIES, SUITE_INVALID, SUITE_SELECTION};
-        let refused = |detail: &'static str, words: LocalizedText| {
-            let message = crate::console_format!(
-                "hbs: Run suite: Unavailable ({})",
-                "hbs: 실행 묶음: 쓸 수 없음({})",
-                words.text(crate::presentation::language())
-            );
-            Stop::new(message, CliError::Suite { detail, words })
-        };
         if !request.selection.tests.is_empty() || !request.selection.tags.is_empty() {
-            return Err(self.stop(refused(
+            return Err(self.stop(suite_refused(
                 SUITE_SELECTION,
                 hbs_schema::human_text!(
                     "a suite's entries select its tests: the start gives no selection",
@@ -564,38 +576,15 @@ impl Loader<'_, '_> {
                 ),
             )));
         }
-        let file = read_input_limited(
-            &suite.path,
-            suite.expected.as_ref(),
-            InputClass::Suite.limits(),
-        )
-        .map_err(|error| self.stop(Stop::input(error)))?;
-        let (tree, document) = toml(&file).map_err(|stop| self.stop(stop))?;
-        let name = suite
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.strip_suffix(SUITE_SUFFIX))
-            .filter(|name| !name.is_empty());
-        let Some(name) = name else {
-            return Err(self.stop(refused(
-                SUITE_INVALID,
-                hbs_schema::human_text!(
-                    "the name of a suite file ends with .suite.toml",
-                    "묶음 파일의 이름은 .suite.toml로 끝난다"
-                ),
-            )));
-        };
-        let decoded = decode_suite(&tree, Some(name));
-        let errors = count_errors(&decoded.diagnostics);
-        self.read.suite.push(Shown {
-            path: suite.path.clone(),
-            document,
-            diagnostics: decoded.diagnostics,
-        });
-        let Some(value) = decoded.value else {
+        let (decoded, file) = self.suite_file(suite)?;
+        let Some(value) = decoded else {
             let path = suite.path.display().to_string();
-            return Err(self.stop(refused(
+            let errors = self
+                .read
+                .suite
+                .last()
+                .map_or(0, |shown| count_errors(&shown.diagnostics));
+            return Err(self.stop(suite_refused(
                 SUITE_INVALID,
                 hbs_schema::human_text!(
                     "{path}: {errors} decode errors",
@@ -614,7 +603,7 @@ impl Loader<'_, '_> {
                 place(&entry.file.value).is_some_and(|at| Some(at) == given(&test.path))
             });
         if !entries_fit {
-            return Err(self.stop(refused(
+            return Err(self.stop(suite_refused(
                 SUITE_ENTRIES,
                 hbs_schema::human_text!(
                     "the test files are not the suite's entries in entry order",
@@ -628,7 +617,7 @@ impl Loader<'_, '_> {
                 .iter()
                 .any(|dut| place(&dut.value).is_some_and(|at| Some(at) == leaf));
             if !declared {
-                return Err(self.stop(refused(
+                return Err(self.stop(suite_refused(
                     SUITE_DUTS,
                     hbs_schema::human_text!(
                         "the run's profile is none of the profiles the suite declares",
@@ -645,6 +634,42 @@ impl Loader<'_, '_> {
             None => None,
         };
         Ok((value, file, scope))
+    }
+
+    /// The run suite file `suite`, read under its limits (`InputClass::Suite`) with the digest it
+    /// must have when one is given, as TOML, and decoded with the name its file name gives: the
+    /// decoded value, `None` when the decoder found an error (its diagnostics are the last of
+    /// [`Read::suite`], written by the next stop), and the file. A read or a TOML error is the
+    /// load error of 8.2; then a file whose name is not `<name>.suite.toml` is `suite_invalid`
+    /// (ADR 0058: the name is the file's own). The order is the one of SUITE-N1's start.
+    fn suite_file(
+        &mut self,
+        suite: &InputRef,
+    ) -> Result<(Option<hbs_bench::suite::Suite>, InputFile), CliError> {
+        use hbs_bench::suite::decode_suite;
+        let file = read_input_limited(
+            &suite.path,
+            suite.expected.as_ref(),
+            InputClass::Suite.limits(),
+        )
+        .map_err(|error| self.stop(Stop::input(error)))?;
+        let (tree, document) = toml(&file).map_err(|stop| self.stop(stop))?;
+        let Some(name) = suite_name(&suite.path) else {
+            return Err(self.stop(suite_refused(
+                hbs_wire::control::SUITE_INVALID,
+                hbs_schema::human_text!(
+                    "the name of a suite file ends with .suite.toml",
+                    "묶음 파일의 이름은 .suite.toml로 끝난다"
+                ),
+            )));
+        };
+        let decoded = decode_suite(&tree, Some(name));
+        self.read.suite.push(Shown {
+            path: suite.path.clone(),
+            document,
+            diagnostics: decoded.diagnostics,
+        });
+        Ok((decoded.value, file))
     }
 
     /// A2: the project of the test files, the same for all of them, and its project file.
@@ -1090,6 +1115,77 @@ pub(crate) fn bench_profile(
         say(err, line);
     }
     (found.map_err(|stop| reason(&stop)), lines.findings)
+}
+
+/// The run suite file the command line's `--suite` names (ADR 0058, `hbs_cli.md` 「실행 묶음」의
+/// 「명령줄」): what [`read_suite`] read, for the run, check or plan to be made of it.
+#[derive(Debug)]
+pub(crate) struct SuiteFile {
+    /// The digest of the bytes read: the load that follows reads the file again and holds it
+    /// to these bytes.
+    pub(crate) digest: Digest,
+    /// The entries' test files, each resolved from the suite file's folder
+    /// (`hbs_files::resolve_sibling`), in entry order.
+    pub(crate) entries: Vec<PathBuf>,
+    /// The DUT profile files the suite declares, resolved in the same way, in its order; `None`
+    /// when it declares none.
+    pub(crate) duts: Option<Vec<PathBuf>>,
+}
+
+/// Reads the run suite file at `path` for the command line (ADR 0058) as the engine's start reads
+/// it (`Loader::suite_file`): its bytes under the limits of `InputClass::Suite`, its TOML, its
+/// name and its decoding; then resolves its entries and its profiles from its folder. Every
+/// failure is a load error (exit 2, no folder): a file that cannot be read or is not TOML is its
+/// 8.2 line, a file whose name is not `<name>.suite.toml` is the refusal `suite_invalid` of the
+/// engine's start (the same words), and a suite that does not decode writes its diagnostics (7.3)
+/// and then the `Decode` line of 8.2. Nothing else is read: the test files and the profiles are
+/// the load's.
+pub(crate) fn read_suite(path: &Path, err: &mut dyn Write) -> Result<SuiteFile, CliError> {
+    let mut loader = Loader {
+        read: Read::default(),
+        err,
+    };
+    loader.unicode(path)?;
+    let suite = InputRef {
+        path: path.to_path_buf(),
+        expected: None,
+    };
+    let (decoded, file) = loader.suite_file(&suite)?;
+    let Some(value) = decoded else {
+        let errors = loader
+            .read
+            .suite
+            .last()
+            .map_or(0, |shown| count_errors(&shown.diagnostics));
+        return Err(loader.stop(Stop::new(
+            text::decode(path, errors),
+            CliError::Decode {
+                path: path.to_path_buf(),
+            },
+        )));
+    };
+    let mut resolve = |relative: &str| {
+        resolve_sibling(path, relative).map_err(|error| loader.stop(Stop::input(error)))
+    };
+    let mut entries = Vec::with_capacity(value.entries.len());
+    for entry in &value.entries {
+        entries.push(resolve(&entry.file.value)?);
+    }
+    let duts = match &value.duts {
+        Some(duts) => {
+            let mut resolved = Vec::with_capacity(duts.len());
+            for dut in duts {
+                resolved.push(resolve(&dut.value)?);
+            }
+            Some(resolved)
+        }
+        None => None,
+    };
+    Ok(SuiteFile {
+        digest: file.digest,
+        entries,
+        duts,
+    })
 }
 
 pub(crate) fn load_at(

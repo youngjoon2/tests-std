@@ -11,7 +11,8 @@ use hbs_bench::suite::{Suite, SuiteEntry};
 use hbs_catalog::Registry;
 use hbs_catalog::fixtures::std_registry_declared;
 use hbs_plan::{
-    DutInput, PlanInput, PlanKind, Selection, SourceFile, build_run, build_suite, selected_tests,
+    DutInput, PlanInput, PlanKind, Selection, SourceFile, build_run, build_suite, render,
+    selected_tests,
 };
 use hbs_schema::fixtures::{digest, name};
 use hbs_schema::{Digest, Layer, ScopeSeg, Severity, Spanned, StopOn};
@@ -279,6 +280,92 @@ fn the_scope_files_roles_are_the_profiles() {
             .any(|(at, diagnostic)| *at == file && diagnostic.kind.0 == "role-undeclared"),
         "{:?}",
         plan.foreign_diagnostics()
+    );
+}
+
+/// Package SUITE-N2 (`hbs_plan.md` 5): the plan text holds the suite's block after the slots and
+/// before the file scopes: its name, its stop words, its scope file's number, then in run order
+/// its setup (with the step of the `setup` line), one line per entry naming its file scope by
+/// file number with the entry's selection, and its teardown. The file scopes and tests are
+/// written as for any plan. The texts are written here by hand. Catches the suite left out of
+/// the text, its parts in another order or under another file, an entry's selection dropped or
+/// put on another entry, and the setup's step left out.
+#[test]
+fn the_plan_text_shows_the_suite_block_in_run_order() {
+    let value = suite(
+        true,
+        vec![
+            entry("a.hbt", &["smoke"], &[], 10),
+            entry("b.hbt", &[], &["second"], 30),
+        ],
+    );
+    let plan = planned(&value, &[TAGGED, NAMED, SCOPE], true);
+    let role = "role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off";
+    let check = "check main.output:output level poll 100 ms == off";
+    let (c, d, e) = (digest('c'), digest('d'), digest('e'));
+    let lines = [
+        "hbs-plan 1".to_owned(),
+        format!("file 0 {}", c.as_str()),
+        format!("file 1 {}", d.as_str()),
+        format!("file 2 {}", e.as_str()),
+        "profile ecu_a".to_owned(),
+        role.to_owned(),
+        "suite nightly stop_on fail scope 2".to_owned(),
+        "  setup at 2:3 suite/setup".to_owned(),
+        "    invoke main.set voltage=12 V limit=2 A at 2:4 suite/setup".to_owned(),
+        "  entry 0 tag smoke".to_owned(),
+        "  entry 1 test \"second\"".to_owned(),
+        "  teardown at 2:6 suite/teardown".to_owned(),
+        "    invoke main.off at 2:7 suite/teardown".to_owned(),
+        "scope 0".to_owned(),
+        "  test \"Smoke\" at 0:3 file/test:1".to_owned(),
+        "    tags smoke".to_owned(),
+        "    on fail stop".to_owned(),
+        "    body".to_owned(),
+        format!("      {check} at 0:5 file/test:1"),
+        "  test \"Long\" at 0:7 file/test:2".to_owned(),
+        "    on fail stop".to_owned(),
+        "    body".to_owned(),
+        format!("      {check} at 0:8 file/test:2"),
+        "scope 1".to_owned(),
+        "  test \"First\" at 1:3 file/test:1".to_owned(),
+        "    on fail stop".to_owned(),
+        "    body".to_owned(),
+        format!("      {check} at 1:4 file/test:1"),
+        "  test \"Second\" at 1:6 file/test:2".to_owned(),
+        "    id second".to_owned(),
+        "    on fail stop".to_owned(),
+        "    body".to_owned(),
+        format!("      {check} at 1:8 file/test:2"),
+    ];
+    let expected: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    assert_eq!(render(&plan), expected);
+}
+
+/// A suite without a scope file and without stop words says both (`none`), and its finding on
+/// the suite file (`suite-entry-empty`) is a diagnostic line whose file is `suite`, after the
+/// plan's own. Catches an empty policy or a missing scope left unsaid, and the suite file's
+/// finding put on plan file 0 or left out.
+#[test]
+fn the_plan_text_names_what_the_suite_does_not_have() {
+    let mut value = suite(false, vec![entry("a.hbt", &[], &["Nothing"], 50)]);
+    value.stop_on.clear();
+    let plan = planned(&value, &[TAGGED], false);
+    let text = render(&plan);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.contains(&"suite nightly stop_on none scope none"),
+        "{text}"
+    );
+    assert!(lines.contains(&"  entry 0 test \"Nothing\""), "{text}");
+    assert_eq!(
+        lines.last(),
+        Some(&"diagnostic suite 50..57 warning binding suite-entry-empty"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("  setup") && !text.contains("  teardown"),
+        "{text}"
     );
 }
 

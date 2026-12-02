@@ -19,6 +19,8 @@ pub enum FileKind {
     Bench,
     /// `*.bench.local.toml`: the local layer of a bench (ADR 0057).
     BenchLocal,
+    /// `*.suite.toml`: a run suite (ADR 0058).
+    Suite,
     /// `hbstudio.toml`
     Project,
     /// `pack.toml`
@@ -35,13 +37,14 @@ pub enum FileKind {
 
 /// The suffixes of the kinds a file name ends with, each with a name in front of it. The first
 /// that matches wins: `.bench.local.toml` stands before `.bench.toml` (`hbs_files.md` 41.1).
-const SUFFIXES: [(&str, FileKind); 8] = [
+const SUFFIXES: [(&str, FileKind); 9] = [
     (".hbt", FileKind::Test),
     (".csv", FileKind::TestCsv),
     (".dut.toml", FileKind::DutProfile),
     (".sim.toml", FileKind::SimModel),
     (".bench.local.toml", FileKind::BenchLocal),
     (".bench.toml", FileKind::Bench),
+    (".suite.toml", FileKind::Suite),
     (".type.toml", FileKind::TypeFile),
     (".driver.toml", FileKind::DriverDescriptor),
 ];

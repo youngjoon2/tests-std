@@ -15,10 +15,14 @@ use crate::node::{
     CallOrigin, Observation, ObserveMode, ObservedSource, Observer, PlanNode, PlanNodeKind,
     PlanTestExpr, PlanValue, PlanWindow, SlotId, SlotKind, WindowAnchor, WindowEntry,
 };
-use crate::plan::{Plan, PlanRole, PlanTest, RoleSafe};
+use crate::plan::{Plan, PlanRole, PlanTest, RoleSafe, SuiteScope};
 
 /// The first line of every plan text.
 pub(crate) const HEADER: &str = "hbs-plan 1";
+
+/// How a finding on the run suite file names its file (package SUITE-N2): the suite file is no
+/// file of the plan.
+const SUITE_FILE: &str = "suite";
 
 /// The plan as the text `hbs-plan 1`. Deterministic: the same plan gives the same bytes. Every
 /// line ends with LF.
@@ -72,6 +76,9 @@ impl Writer<'_> {
             text.push_str(&self.at(&slot.step));
             self.line(0, &text);
         }
+        if let Some(suite) = plan.suite() {
+            self.suite(suite);
+        }
         for scope in plan.scopes() {
             self.line(0, &format!("scope {}", scope.file));
             if !scope.setup.is_empty() {
@@ -103,6 +110,67 @@ impl Writer<'_> {
         for (file, diagnostic) in plan.foreign_diagnostics() {
             let text = self.diagnostic(*file, diagnostic);
             self.line(0, &text);
+        }
+        // The findings on the suite file itself (`suite-entry-empty`): its ranges are the suite
+        // file's, which is no file of the plan, so the file is named `suite`.
+        for diagnostic in plan.suite().iter().flat_map(|suite| &suite.diagnostics) {
+            let text = self.diagnostic(SUITE_FILE, diagnostic);
+            self.line(0, &text);
+        }
+    }
+
+    /// The run suite's block (package SUITE-N2, `hbs_plan.md` 5): its name, its stop words
+    /// (`none` when it runs to its end), its scope file (`none` when it names none), then in run
+    /// order its setup with the step of its `setup` line, one line per entry naming the file
+    /// scope by its file number with the entry's selection, and its teardown. A part without
+    /// lines is not written, as a file scope's is not.
+    fn suite(&mut self, suite: &SuiteScope) {
+        let words: Vec<&str> = suite.stop_on.iter().map(|word| word.as_str()).collect();
+        let stop_on = if words.is_empty() {
+            "none".to_owned()
+        } else {
+            words.join(" ")
+        };
+        let scope = suite
+            .file
+            .map_or_else(|| "none".to_owned(), |file| file.to_string());
+        self.line(
+            0,
+            &format!(
+                "suite {} stop_on {stop_on} scope {scope}",
+                suite.name.as_str()
+            ),
+        );
+        if !suite.setup.is_empty() {
+            let at = suite
+                .setup_step
+                .as_ref()
+                .map_or_else(String::new, |step| self.at(step));
+            self.line(1, &format!("setup{at}"));
+            self.nodes(2, &suite.setup);
+        }
+        for (index, selection) in suite.selections.iter().enumerate() {
+            // The entry's file scope, by the file number its `scope` line shows; `?` when the
+            // plan has no file scope for it (a plan made without the builder's invariant).
+            let mut text = match self.plan.scopes().get(index) {
+                Some(scope) => format!("entry {}", scope.file),
+                None => "entry ?".to_owned(),
+            };
+            for test in &selection.tests {
+                let _ = write!(text, " test {}", quoted(test));
+            }
+            for tag in &selection.tags {
+                let _ = write!(text, " tag {}", tag.as_str());
+            }
+            self.line(1, &text);
+        }
+        if !suite.teardown.is_empty() {
+            let at = suite
+                .teardown_step
+                .as_ref()
+                .map_or_else(String::new, |step| self.at(step));
+            self.line(1, &format!("teardown{at}"));
+            self.nodes(2, &suite.teardown);
         }
     }
 
@@ -451,8 +519,9 @@ impl Writer<'_> {
             .map_or_else(|| input.as_str().to_owned(), |index| index.to_string())
     }
 
-    /// `diagnostic <file> <start>..<end> <severity> <layer> <kind>[ <data>]`.
-    fn diagnostic(&self, file: u32, diagnostic: &Diagnostic) -> String {
+    /// `diagnostic <file> <start>..<end> <severity> <layer> <kind>[ <data>]`; `<file>` is a file
+    /// number of the plan, or `suite` for the suite file.
+    fn diagnostic(&self, file: impl std::fmt::Display, diagnostic: &Diagnostic) -> String {
         let mut text = format!(
             "diagnostic {file} {}..{} {} {} {}",
             diagnostic.range.start,

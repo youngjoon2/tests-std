@@ -351,7 +351,8 @@ fn node_error_line(label: &str, error: &NodeErrorEvent, inputs: &[InputRef]) -> 
 }
 
 /// The result lines of a folded record and its header, without their line ends: first the DUT
-/// profile the run used (GEN-X-08, once a run), then [`result_lines`].
+/// profile the run used (GEN-X-08, once a run), then [`result_lines`], with the run suite's line
+/// ([`suite_line`]) before the last line, the run folder's, when the record is a suite's.
 pub(crate) fn lines(result: &RunResult, header: &Header, folder: &Path) -> Vec<String> {
     let label = stage(result.source);
     let mut lines = vec![crate::console_format!(
@@ -365,7 +366,58 @@ pub(crate) fn lines(result: &RunResult, header: &Header, folder: &Path) -> Vec<S
         &header.inputs,
         folder,
     ));
+    if let Some(suite) = &header.suite {
+        let at = lines.len() - 1;
+        lines.insert(at, suite_line(result, &suite.name, &header.inputs));
+    }
     lines
+}
+
+/// The run suite's line of a suite's record (ADR 0058, `hbs_cli.md` 7.1 row 3a, package
+/// SUITE-N2): `[<단계>] 묶음 <이름> · 테스트 <n>[, <판정 낱말> <k>]…`, the counts those of the
+/// summary row of several profiles ([`verdict_counts`], 20.7.1), then ` · 묶음 준비 실패` when the
+/// suite's setup failed, ` · 묶음 중단: <위치>` when its stop words stopped it (the test that
+/// stopped it, as the record's `suite_stop` names it), and ` · 정리 실패` when its teardown
+/// failed: ux 3's words, each only when it happened.
+pub(crate) fn suite_line(
+    result: &RunResult,
+    name: &hbs_schema::Name,
+    inputs: &[InputRef],
+) -> String {
+    let label = stage(result.source);
+    let (tests, words) = verdict_counts(result);
+    let lang = crate::presentation::language();
+    let mut line = crate::console_format!(
+        "[{label}] Suite {} · tests {tests}",
+        "[{label}] 묶음 {} · 테스트 {tests}",
+        name.as_str()
+    );
+    line.extend(
+        words
+            .iter()
+            .map(|(word, count)| format!(", {word} {count}")),
+    );
+    if result.suite_setup_failed {
+        line.push_str(" · ");
+        line.push_str(StatusWord::SuiteSetupFailed.text(lang));
+    }
+    if let Some(stop) = &result.suite_stop {
+        line.push_str(" · ");
+        line.push_str(StatusWord::SuiteStopped.text(lang));
+        line.push_str(": ");
+        line.push_str(&position(&stop.step, inputs));
+    }
+    if result
+        .suite_scope
+        .as_ref()
+        .is_some_and(|scope| scope.cleanup_failed)
+    {
+        line.push_str(crate::presentation::label(
+            " · Teardown failed",
+            " · 정리 실패",
+        ));
+    }
+    line
 }
 
 /// The result lines of a folded record after the profile's, without their line ends:
@@ -1198,5 +1250,122 @@ mod tests {
             super::not_run_word_in(Language::English, hbs_record::NotRunReason::SuiteStopped),
             "Suite stopped"
         );
+    }
+
+    /// Package SUITE-N2 (7.1 row 3a): a suite's line names the suite, counts its tests and their
+    /// words as the summary row of several profiles does (20.7.1), and says what happened to the
+    /// suite only when it happened, in ux 3's words: its failed setup, the test whose verdict
+    /// stopped it (its place, as the record's `suite_stop` names it) and its failed teardown.
+    /// `lines` puts it before the folder's line, and only for a suite's record. Written here by
+    /// hand. Catches the stop's place left out or taken from another test, a word for what did
+    /// not happen (a clean suite read as stopped), the counts without the unrun tests, and the
+    /// line on a record that is no suite's.
+    #[test]
+    fn a_suites_line_counts_its_tests_and_says_what_stopped_it() {
+        use hbs_record::{NotRunEvent, NotRunReason, version5::SuiteStopEvent};
+        use hbs_schema::{ClockName, Nanos, VerdictKind};
+        crate::presentation::korean_transcript();
+        let failed = test(Verdict::Fail, false, false);
+        let step = failed.step.clone();
+        let inputs = vec![InputRef {
+            kind: InputKind::Test,
+            path: "suites/../tests/a.hbt".to_owned(),
+            input: step.input.clone(),
+        }];
+        let name = Name::new("nightly").unwrap();
+        let mut run = result(Source::Simulated, vec![failed], vec![]);
+        run.not_run = vec![NotRunEvent {
+            step: StepRef {
+                input: fake('b'),
+                line: 3,
+                path: vec![ScopeSeg::File, ScopeSeg::Test(1)],
+            },
+            title: "다음".to_owned(),
+            reason: NotRunReason::SuiteStopped,
+        }];
+        run.suite_stop = Some(SuiteStopEvent {
+            step,
+            verdict: VerdictKind::Fail,
+            at: Nanos(1_000_000_000),
+            clock: ClockName::Virtual,
+        });
+        assert_eq!(
+            super::suite_line(&run, &name, &inputs),
+            "[시뮬레이션 실행] 묶음 nightly · 테스트 2, 실패 1, 미평가(묶음 중단) 1 · 묶음 중단: suites/../tests/a.hbt:3 [file/test:1]"
+        );
+        let mut kept = test(Verdict::Error, false, false);
+        kept.suite_setup_failed = true;
+        let mut failed_setup = result(Source::Bench, vec![kept], vec![]);
+        failed_setup.suite_setup_failed = true;
+        failed_setup.suite_scope = Some(FileResult {
+            input: fake('e'),
+            setup_failed: true,
+            cleanup_failed: true,
+            engine_released: false,
+            setup: None,
+            teardown: None,
+        });
+        assert_eq!(
+            super::suite_line(&failed_setup, &name, &inputs),
+            "[벤치 실행] 묶음 nightly · 테스트 1, 오류(묶음 준비 실패) 1 · 묶음 준비 실패 · 정리 실패"
+        );
+        let clean = result(
+            Source::Simulated,
+            vec![test(Verdict::Pass, false, false)],
+            vec![],
+        );
+        assert_eq!(
+            super::suite_line(&clean, &name, &inputs),
+            "[시뮬레이션 실행] 묶음 nightly · 테스트 1, 통과 1"
+        );
+        let mut header = hbs_record::Header {
+            started_by: None,
+            record: hbs_record::RECORD_VERSION,
+            protocol: 1,
+            tool: hbs_record::Tool {
+                name: "hbs".to_owned(),
+                version: "0.0.0".to_owned(),
+            },
+            run: "00000001".to_owned(),
+            started_utc: "20261202T010203Z".to_owned(),
+            target: Source::Simulated,
+            clock: ClockName::Virtual,
+            checked: Vec::new(),
+            dut: hbs_record::DutRef {
+                name: Name::new("board_a").unwrap(),
+                input: fake('c'),
+            },
+            sim_model: Some(fake('f')),
+            registry: fake('f'),
+            input_digest: fake('c'),
+            inputs: inputs.clone(),
+            path_kinds: Vec::new(),
+            roles: Vec::new(),
+            flags: Vec::new(),
+            packs: Vec::new(),
+            units: Vec::new(),
+            selection: hbs_record::RunSelection::default(),
+            images: Vec::new(),
+            arming: None,
+            bench: None,
+            suite: None,
+        };
+        let shown = lines(&clean, &header, Path::new("f"));
+        assert!(
+            !shown.iter().any(|line| line.contains("묶음 nightly")),
+            "{shown:?}"
+        );
+        header.suite = Some(hbs_record::version5::SuiteHeader {
+            name: name.clone(),
+            input: fake('d'),
+            stop_on: Vec::new(),
+        });
+        let shown = lines(&clean, &header, Path::new("f"));
+        let last = shown.len() - 1;
+        assert_eq!(
+            shown[last - 1],
+            "[시뮬레이션 실행] 묶음 nightly · 테스트 1, 통과 1"
+        );
+        assert_eq!(shown[last], "기록: f");
     }
 }

@@ -5,7 +5,7 @@ use hbs_run_store::{StoreError, TornLine, fold_run_to_torn, read_input};
 use hbs_schema::language::Language;
 use std::{
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// What `hbs export` writes (`--format`): a report of export version 2 (`junit`, `csv`), or the
@@ -176,6 +176,86 @@ pub fn export_record(
         started_by: run.header.started_by,
         incomplete,
     })
+}
+
+/// Why [`export_records`] wrote nothing.
+#[derive(Debug)]
+pub enum ExportsError {
+    /// The export of the run folder `folder` failed (its cause as [`export_record`] answers it):
+    /// no folder was written.
+    Folder { folder: PathBuf, error: io::Error },
+    /// Every folder was exported, and the joined report could not be written to the output.
+    Output(io::Error),
+}
+
+/// Writes the exports of the records in `folders` (two or more, in the order given) to `out` as
+/// one report (ADR 0058, `hbs_cli.md` 「여러 기록의 내보내기」): every folder is exported
+/// first, each as [`export_record`] exports it alone, and when one fails nothing is written and
+/// the answer names it. The JUnit report is the XML declaration, `<testsuites>`, each folder's
+/// export without its declaration with two spaces before each line, and `</testsuites>`; a CSV
+/// report (`csv`, `csv-lines`) is the header row once, then each folder's rows without it. The
+/// line ends are each format's own. The answer is what each export says beside its bytes, in
+/// the order of `folders`.
+pub fn export_records(
+    folders: &[PathBuf],
+    format: impl Into<ExportKind>,
+    out: &mut dyn Write,
+) -> Result<Vec<Exported>, ExportsError> {
+    let kind = format.into();
+    let mut parts = Vec::with_capacity(folders.len());
+    let mut said = Vec::with_capacity(folders.len());
+    for folder in folders {
+        let mut bytes = Vec::new();
+        let exported =
+            export_record(folder, kind, &mut bytes).map_err(|error| ExportsError::Folder {
+                folder: folder.clone(),
+                error,
+            })?;
+        parts.push(bytes);
+        said.push(exported);
+    }
+    out.write_all(&joined(kind, &parts))
+        .and_then(|()| out.flush())
+        .map_err(ExportsError::Output)?;
+    Ok(said)
+}
+
+/// The reports `parts` (each one folder's export, in order) as one report of `kind`
+/// ([`export_records`]).
+fn joined(kind: ExportKind, parts: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    // The end of a report's first line: its header row, or the XML declaration. Neither holds a
+    // quoted line end.
+    let first_line = |bytes: &[u8]| -> usize {
+        bytes
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(bytes.len(), |at| at + 1)
+    };
+    match kind {
+        ExportKind::Report(hbs_record::ExportFormat::Junit) => {
+            let declaration = parts
+                .first()
+                .map_or(&[][..], |part| &part[..first_line(part)]);
+            out.extend_from_slice(declaration);
+            out.extend_from_slice(b"<testsuites>\n");
+            for part in parts {
+                let body = &part[first_line(part)..];
+                for line in body.split_inclusive(|byte| *byte == b'\n') {
+                    out.extend_from_slice(b"  ");
+                    out.extend_from_slice(line);
+                }
+            }
+            out.extend_from_slice(b"</testsuites>\n");
+        }
+        ExportKind::Report(hbs_record::ExportFormat::Csv) | ExportKind::Lines => {
+            for (index, part) in parts.iter().enumerate() {
+                let rows = if index == 0 { 0 } else { first_line(part) };
+                out.extend_from_slice(&part[rows..]);
+            }
+        }
+    }
+    out
 }
 
 /// The note after an export whose record's header says an AI operation started the run
