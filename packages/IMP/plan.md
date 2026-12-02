@@ -241,3 +241,4 @@
   - 준비가 실패한 파일의 남은 테스트는 `suite_stopped`다.
   - main 전체 gate가 끝나면 main 사본 gate를 거쳐 병합한다.
 - **J147 (SUITE-N2 8b8d4235).** 받아들인다. 계약 정정 셋, `SuiteProfiles`의 글, 3a행, 사용법 줄의 넓힘을 확인했다. main 사본 gate를 거쳐 병합한다.
+- **J148 (흔들리는 시험 하나).** SUITE-N2의 main 사본 gate에서 LB-N의 `hbs_cli` 단위 시험 `bench::layers::tests::a_bench_is_read_as_its_two_layers_and_layered`가 떨어졌다. 줄의 언어(영어/한국어)가 기대와 달랐다. 같은 프로세스의 다른 시험과 표시 언어 상태를 다투는 것으로 보인다. gate는 다시 돌린다. 고침은 LOAD-4에 넣는다.
