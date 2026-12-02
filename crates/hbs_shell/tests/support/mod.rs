@@ -428,6 +428,7 @@ pub fn bind_shell_keys(cx: &mut App) {
         .collect();
     let mut bindings: Vec<gpui::KeyBinding> =
         hbs_shell::default_decls(&id(REVIEW_COMMAND), &id(SWITCH_COMMAND))
+            .unwrap()
             .iter()
             .filter(|decl| !debugger.contains(&decl.action.as_str()))
             .map(|decl| {
@@ -489,8 +490,9 @@ pub fn key_table(
 ) -> hbs_shell::KeyTable {
     use hbs_keymap::{ActionId, KeyContext};
     let id = |text: &str| ActionId::new(text).unwrap();
-    let mut decls = hbs_shell::action_decls();
-    let mut all_defaults = hbs_shell::default_decls(&id(REVIEW_COMMAND), &id(SWITCH_COMMAND));
+    let mut decls = hbs_shell::action_decls().unwrap();
+    let mut all_defaults =
+        hbs_shell::default_decls(&id(REVIEW_COMMAND), &id(SWITCH_COMMAND)).unwrap();
     for default in &all_defaults {
         if decls.iter().any(|decl| decl.id == default.action) {
             continue;

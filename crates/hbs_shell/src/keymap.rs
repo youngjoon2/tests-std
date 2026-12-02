@@ -246,36 +246,43 @@ pub fn active_contexts(stack: &[gpui::KeyContext]) -> Vec<KeyContext> {
 
 /// The shell's actions that are no command (`hbs_keymap.md` 12.1): the two region moves, the
 /// menu, the palette, all free, and the make-safe action, `no-key` and passing a composing
-/// field: its one key is the locked binding.
-pub fn action_decls() -> Vec<ActionDecl> {
-    let shell = |id: &str| ActionDecl {
-        id: action_id(id),
-        contexts: vec![KeyContext::Shell],
-        policy: KeyPolicy::Free,
-        passes_composition: false,
-        shows_key_of: None,
+/// field: its one key is the locked binding. An id of the table that is no action id is the
+/// error, with the id (the app's start error, `StartError::Keymap`).
+pub fn action_decls() -> Result<Vec<ActionDecl>, String> {
+    let shell = |id: &str| -> Result<ActionDecl, String> {
+        Ok(ActionDecl {
+            id: action_id(id)?,
+            contexts: vec![KeyContext::Shell],
+            policy: KeyPolicy::Free,
+            passes_composition: false,
+            shows_key_of: None,
+        })
     };
-    vec![
-        shell(REGION_NEXT),
-        shell(REGION_PREVIOUS),
-        shell(MENU_TOGGLE),
-        shell(PALETTE_TOGGLE),
+    Ok(vec![
+        shell(REGION_NEXT)?,
+        shell(REGION_PREVIOUS)?,
+        shell(MENU_TOGGLE)?,
+        shell(PALETTE_TOGGLE)?,
         ActionDecl {
-            id: action_id(LOCKED_ACTION),
+            id: action_id(LOCKED_ACTION)?,
             contexts: vec![KeyContext::Shell, KeyContext::Settings],
             policy: KeyPolicy::NoKey,
             passes_composition: true,
             shows_key_of: None,
         },
-    ]
+    ])
 }
 
 /// Every default binding of the shell (`hbs_keymap.md` 12.3), in this order: the rows of
 /// [`KEYMAP`] but the locked one, each in `Shell` (`ctrl-shift-r` runs `open_review`, the
 /// registrant's command), the rows of [`ZOOM_KEYS`] each in `Shell` and then `Settings`,
 /// [`TEST_FORMAT_KEY`] in `Shell` for `switch_test_format`, the registrant's command, and the
-/// rows of [`DEBUG_COMMANDS`] in `Shell`. None is fixed.
-pub fn default_decls(open_review: &ActionId, switch_test_format: &ActionId) -> Vec<DefaultDecl> {
+/// rows of [`DEBUG_COMMANDS`] in `Shell`. None is fixed. An id of the tables that is no action
+/// id is the error, with the id.
+pub fn default_decls(
+    open_review: &ActionId,
+    switch_test_format: &ActionId,
+) -> Result<Vec<DefaultDecl>, String> {
     let default = |keys: &str, action: ActionId, context: KeyContext| DefaultDecl {
         keys: keys.to_owned(),
         action,
@@ -287,15 +294,15 @@ pub fn default_decls(open_review: &ActionId, switch_test_format: &ActionId) -> V
         .filter(|(_, action)| *action != ShellAction::MakeSafe)
         .map(|&(keys, action)| {
             let id = match action.id() {
-                Some(id) => action_id(id),
+                Some(id) => action_id(id)?,
                 None => open_review.clone(),
             };
-            default(keys, id, KeyContext::Shell)
+            Ok(default(keys, id, KeyContext::Shell))
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     for (keys, id) in ZOOM_KEYS {
         for context in [KeyContext::Shell, KeyContext::Settings] {
-            decls.push(default(keys, action_id(id), context));
+            decls.push(default(keys, action_id(id)?, context));
         }
     }
     decls.push(default(
@@ -303,12 +310,10 @@ pub fn default_decls(open_review: &ActionId, switch_test_format: &ActionId) -> V
         switch_test_format.clone(),
         KeyContext::Shell,
     ));
-    decls.extend(
-        DEBUG_COMMANDS
-            .iter()
-            .map(|(keys, id, _)| default(keys, action_id(id), KeyContext::Shell)),
-    );
-    decls
+    for (keys, id, _) in DEBUG_COMMANDS {
+        decls.push(default(keys, action_id(id)?, KeyContext::Shell));
+    }
+    Ok(decls)
 }
 
 /// The gpui binding of the shell's action or of a command `id` for `keys` where the gpui
@@ -345,12 +350,10 @@ pub fn key_binding(id: &str, keys: &str, predicate: &str, cx: &App) -> Option<Ke
 }
 
 /// The id written `text`, which the shell's own tables hold. The tables are code: an id that is
-/// none is a defect of this file, which the declarations' tests catch.
-fn action_id(text: &str) -> ActionId {
-    match ActionId::new(text) {
-        Some(id) => id,
-        None => panic!("the shell's table holds no action id: {text}"),
-    }
+/// none is a defect of this file, which the declarations' tests catch; it is the error that names
+/// it, never a panic (the app stops with it as a start error).
+fn action_id(text: &str) -> Result<ActionId, String> {
+    ActionId::new(text).ok_or_else(|| format!("the shell's table holds no action id: {text}"))
 }
 
 /// The in-source tests' shorthand: binds every default key of the shell and the locked binding
@@ -366,6 +369,7 @@ pub(crate) fn bind_test_keys(cx: &mut App) {
         panic!("the test ids are action ids");
     };
     let mut bindings: Vec<KeyBinding> = default_decls(&review, &switch)
+        .unwrap_or_else(|e| panic!("{e}"))
         .iter()
         .map(|decl| {
             key_binding(
@@ -386,4 +390,27 @@ pub(crate) fn bind_test_keys(cx: &mut App) {
         ));
     }
     cx.bind_keys(bindings);
+}
+
+#[cfg(test)]
+mod tests {
+    /// Review KEY-G1 F7: an id of the shell's tables that is no action id is an error that names
+    /// it, not a panic; the declarations of the tables as they are hold none. Catches a defect
+    /// of the tables that would abort the app instead of stopping its start with the cause.
+    #[test]
+    fn a_table_id_that_is_no_action_id_is_an_error_with_the_id() {
+        let error = super::action_id("Not An Id").err();
+        assert_eq!(
+            error.as_deref(),
+            Some("the shell's table holds no action id: Not An Id")
+        );
+        assert!(super::action_decls().is_ok());
+        let (Some(review), Some(switch)) = (
+            hbs_keymap::ActionId::new("test.review.open"),
+            hbs_keymap::ActionId::new("test.format.switch"),
+        ) else {
+            panic!("the test ids are action ids");
+        };
+        assert!(super::default_decls(&review, &switch).is_ok());
+    }
 }

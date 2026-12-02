@@ -332,7 +332,7 @@ impl Assembly {
         hbs_ui::install_fonts(cx).map_err(StartError::Fonts)?;
         // Contract change KEY-C (`hbstudio.md` KEY-C 1): the catalog and the first application of
         // the default table with the locked binding; the key file is not waited for.
-        let (keys, registered) = keys::start_keys(cx).map_err(StartError::Keymap)?;
+        let (keys, registered) = keys::start_keys(cx)?;
         let folders = inputs.folders().clone();
         let documents = cx.new(Documents::new);
         let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));

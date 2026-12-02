@@ -36,7 +36,7 @@ use hbs_ui::{UiLanguage, UiPhrase};
 use hbs_workspace::{KeymapEvent, KeymapFile, KeymapSnapshot, NavTarget};
 
 use super::Assembly;
-use crate::NoticeLevel;
+use crate::{NoticeLevel, StartError};
 
 /// `키: 키 편집기 열기`: the settings window, where package KEY-G2 puts the key editor.
 pub const KEYMAP_OPEN: &str = "hbstudio.keymap.open";
@@ -281,7 +281,7 @@ pub fn key_catalog() -> Result<KeyCatalog, String> {
         }
         decls.push(decl);
     };
-    for decl in hbs_shell::action_decls() {
+    for decl in hbs_shell::action_decls()? {
         let title = hbs_shell::SHELL_ACTION_TITLES
             .iter()
             .find(|(id, _)| *id == decl.id.as_str())
@@ -359,7 +359,7 @@ pub fn key_catalog() -> Result<KeyCatalog, String> {
     let mut defaults = hbs_shell::default_decls(
         &action_id(super::assist::REVIEW)?,
         &action_id(super::test_file::SWITCH)?,
-    );
+    )?;
     for (keys, id) in ASSEMBLY_CHORDS {
         defaults.push(default(keys, action_id(id)?, KeyContext::Shell, false));
     }
@@ -417,6 +417,14 @@ pub enum KeysRefused {
         keys: String,
         context: &'static str,
     },
+    /// A user binding of an editor action other than the comment toggle (step 1): until package
+    /// KEY-G3 the editor's keys are the kit's own tables and cannot be changed, so the table is
+    /// refused whole (`hbstudio.md` KEY-C, review KEY-G1 F3).
+    EditorKeyFixed {
+        id: String,
+        keys: String,
+        context: &'static str,
+    },
     /// The kit refused the replacement and changed nothing (step 3).
     Kit(String),
     /// A registered binding other than the two locked ones uses the locked keystroke, or one of
@@ -432,6 +440,11 @@ impl KeysRefused {
                 lang,
                 "no binding can be built for {id} · {keys} · {context}",
                 "{id} · {keys} · {context}의 묶음을 지을 수 없음"
+            ),
+            KeysRefused::EditorKeyFixed { id, keys, context } => hbs_ui::ui_format!(
+                lang,
+                "editor keys cannot be changed in this version · {id} · {keys} · {context}",
+                "이 판에서는 편집기 키를 바꿀 수 없음 · {id} · {keys} · {context}"
             ),
             KeysRefused::Kit(text) => text.clone(),
             KeysRefused::LockedKey(detail) => hbs_ui::ui_format!(
@@ -469,10 +482,12 @@ impl KeyCatalog {
                 None => None,
             };
             let Some(built) = built else {
-                return Err(KeysRefused::Unbuildable {
-                    id: id.to_owned(),
-                    keys,
-                    context: binding.context.name(),
+                let (id, context) = (id.to_owned(), binding.context.name());
+                let editor = self.owners.get(&binding.action) == Some(&Owner::Editor);
+                return Err(if editor && id != hbs_ui::editor::TOGGLE_COMMENT_ID {
+                    KeysRefused::EditorKeyFixed { id, keys, context }
+                } else {
+                    KeysRefused::Unbuildable { id, keys, context }
                 });
             };
             bindings.push(built);
@@ -591,17 +606,25 @@ pub fn apply_registration(
 /// The start's catalog and first registration (`hbstudio.md` KEY-C 1): the default table and
 /// the locked binding, before any window and without waiting for the key file. Any failure is
 /// the start error `Keymap` with its cause (in English, as before the settings are read).
-pub(super) fn start_keys(cx: &mut App) -> Result<(KeyCatalog, KeyRegistration), SharedString> {
-    let keys = key_catalog().map_err(SharedString::from)?;
+pub(super) fn start_keys(cx: &mut App) -> Result<(KeyCatalog, KeyRegistration), StartError> {
+    let keys = key_catalog().map_err(|cause| StartError::Keymap(cause.into()))?;
     let table = Arc::new(hbs_keymap::effective(&keys.catalog, None));
     let first = keys
         .registration(table, cx)
-        .map_err(|refused| SharedString::from(refused.text_in(UiLanguage::English)))?;
-    match apply_registration(cx, &first, None) {
-        KeysApplied::Applied => Ok((keys, first)),
-        KeysApplied::Refused(refused) | KeysApplied::Lost { refused, .. } => {
-            Err(refused.text_in(UiLanguage::English).into())
-        }
+        .map_err(|refused| StartError::Keymap(refused.text_in(UiLanguage::English).into()))?;
+    first_keys(cx, &first)?;
+    Ok((keys, first))
+}
+
+/// The start's first application of `first` (`hbstudio.md` KEY-C 2): nothing is registered
+/// before it, so a refusal has no table to go back to and is the start error `Keymap` with its
+/// cause (in English); applied, the registration is in force.
+pub fn first_keys(cx: &mut App, first: &KeyRegistration) -> Result<(), StartError> {
+    match apply_registration(cx, first, None) {
+        KeysApplied::Applied => Ok(()),
+        KeysApplied::Refused(refused) | KeysApplied::Lost { refused, .. } => Err(
+            StartError::Keymap(refused.text_in(UiLanguage::English).into()),
+        ),
     }
 }
 
@@ -787,6 +810,9 @@ impl Assembly {
         }
         if *snapshot.table != *self.registered.table {
             let _refused = self.apply_keys(snapshot.table.clone(), cx);
+        } else {
+            // The file builds the table in force again (review KEY-G1 F6): no refusal stands.
+            self.key_refusal = None;
         }
     }
 

@@ -1290,6 +1290,17 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 사람이 키 파일로 키를 바꾸고(유효 표, [hbs_keymap.md](hbs_keymap.md)), 조립은 그 표를 등록하는 **유일한** 자리다.
 
 - **상태.** 계약(KEY-C, 안전 검토 뒤의 판정 J133을 담았다). 구현은 KEY-G1(1~6, 9), KEY-G2(키 편집기의 사건과 녹화 창, 7). 별도 검토(안전 렌즈)가 KEY-G1의 1, 2, 3, 9와 KEY-G2의 7을 본다. **KEY-G1이 구현했다**(`src/assembly_keys.rs`): 3의 코드 표는 `COMMAND_KEY_POLICIES`, 손 사본은 `src/fixtures/keys.rs`다. 2는 `KeyCatalog::registration`(1, 2)과 `apply_registration`(3, 4, 거절이면 앞의 등록으로)이고 `Assembly::apply_keys`가 부른다. 다시 등록도 실패하면 `AssemblyEvent::KeysLost(StartError::Keymap)`을 내고 앱을 끝낸다. 거절된 표와 쓸 수 없는 키 파일은 알림(`키를 적용하지 못함: {원인}`, `쓸 수 없음(키 파일 오류) · {이유}`)으로 보이고 마지막 거절은 `Assembly::key_refusal`에 남는다(KEY-G2의 배너). 편집기 동작은 카탈로그에 들고 그 표의 기본 묶음은 KEY-G3 전까지 고정 묶음이다(주석 chord만 고칠 수 있다). 5의 Help 키 목록의 [키 편집기 열기]는 그 창의 둘째 답이다.
+  - **편집기 키의 거절**(판정 J149의 3)
+    - KEY-G3 전까지는 키 파일에 편집기 동작(주석 전환 말고)에 키를 묶은 행이 하나라도 있으면 표 전체가 거절된다. 같은 파일의 다른 유효한 행도 적용되지 않는다.
+    - 원인은 `KeysRefused::EditorKeyFixed`다. 알림의 글은 `키를 적용하지 못함: 이 판에서는 편집기 키를 바꿀 수 없음 · {id} · {키} · {문맥}`이다.
+    - 다시 읽은 표가 등록된 표와 같으면 남은 거절(`key_refusal`)을 지운다.
+  - **시작 오류**(J149의 4, 7)
+    - 셸 상수 표의 id 결함은 panic이 아니라 시작 오류 `StartError::Keymap`이다.
+    - 처음 적용은 `first_keys`이고, 그 실패도 `StartError::Keymap`이다.
+  - **`KeysLost`의 끝**(J149의 8)
+    - 키를 믿을 수 없는 앱은 돌지 않는다. 그래서 묻지 않고 곧바로 끝낸다(`cx.quit()`).
+    - 이 길은 49.6의 끝내는 차례(저장 안 된 편집의 질문, 쓰는 중인 저장과 설정·UI 상태 쓰기의 답 기다림)와 **다른 길**이다. 저장 안 된 편집은 잃는다.
+    - 엔진은 제어 통로의 EOF로 안전 순서를 탄다(`docs/architecture/runtime.md`의 「앱 → 엔진」 줄). 엔진 쪽 시험은 `hbs_cli`의 `bench_run::interactive::idle_control_eof_drives_the_full_saved_plan_before_releasing_the_lock`와 `control::eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`다.
 
 1. **시작의 차례**(49.3의 1을 바꾼다).
    - 키 묶음 여섯을 차례로 묶던 자리에서 **카탈로그를 짓는다**: 셸의 선언(명령이 아닌 동작 다섯과 셸의 기본 키), 키트의 편집기 동작(KEY-G3부터), 설정 창·검토·대화의 선언, 그리고 조립의 명령과 그 정책 표(3). `hbs_keymap::Catalog::new`가 거절하면 `StartError::Keymap`이다(코드의 결함이고 시험이 잡는다).

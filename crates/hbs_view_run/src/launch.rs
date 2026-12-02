@@ -163,11 +163,16 @@ pub(super) struct LaunchChoice {
     pub real_time: bool,
     pub mode: Option<bool>,
 }
-/// The image overrides and real speed of a launch, the same for each of its runs.
+/// The image overrides and real speed of a launch, the same for each of its runs, and whether
+/// the launch is the person's rerun of the last run.
 #[derive(Clone, Debug, Default)]
 struct Extras {
     images: Arc<[RunImage]>,
     real_time: bool,
+    /// The launch is the person's rerun (judgment J149 on review KEY-G1 F1 and F2): when the
+    /// target it starts on is the bench, it asks before its start request. It belongs to the
+    /// launch and ends with it, so no other start asks.
+    rerun: bool,
 }
 struct Pending {
     mode: Option<bool>,
@@ -223,8 +228,6 @@ struct BenchRerunWait {
 }
 pub(super) struct Launch {
     pub(super) review_for_rerun: bool,
-    /// The launch is a person's rerun of a bench run: it asks before its start request.
-    rerun_bench: bool,
     /// The rerun that waits for the person's answer.
     confirming: Option<BenchRerunWait>,
     pub(super) review: Option<std::rc::Rc<crate::review::Prompt>>,
@@ -270,7 +273,6 @@ impl Launch {
             last_mode: None,
             review: None,
             review_for_rerun: false,
-            rerun_bench: false,
             confirming: None,
             station: s.station.clone(),
             runs: s.runs.clone(),
@@ -498,7 +500,6 @@ impl Launch {
         self.opening = None;
         self.review = None;
         self.confirming = None;
-        self.rerun_bench = false;
         self.runs.update(cx, |runs, _| runs.cancel_review());
         // A series of DUT profiles stops: the profiles after this one do not run (FX-START).
         if let Some(series) = self.series.take() {
@@ -580,6 +581,7 @@ impl Launch {
         let extras = Extras {
             images: choice.images.clone(),
             real_time: choice.real_time,
+            rerun: false,
         };
         if choice.profiles.len() > 1 {
             let profiles: Arc<[Arc<Path>]> = choice.profiles.iter().cloned().collect();
@@ -792,14 +794,15 @@ impl Launch {
                 rerun_differs(lang, request, &context).unwrap_or_default()
             })));
         }
-        // Judgment J133: a rerun on the bench asks the person right before its start request.
-        self.rerun_bench = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
-        // The last run's files, images and speed again (FX-START).
+        // The last run's files, images and speed again (FX-START); the launch is a rerun, which
+        // asks the person right before its start request when that start is on the bench
+        // (judgment J133, J149), whatever the last run's target was.
         let mut files = vec![request.file.path.clone()];
         files.extend(choices.more.iter().map(|more| more.file.path.clone()));
         let extras = Extras {
             images: choices.images.clone(),
             real_time: choices.real_time,
+            rerun: true,
         };
         self.prepare(
             files,
@@ -1069,10 +1072,13 @@ impl Launch {
                     choices.selected_file = Some(Arc::from(start.selected.path()));
                 }
                 let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
-                // Judgment J133 (`hbs_view_run.md` KEY-C 1): a person's rerun on the bench opens
-                // the bench rerun confirmation right before its start request, whatever way it
-                // came (button, palette, key); nothing goes to the engine before [시작].
-                if bench_run && self.rerun_bench && self.operation.is_none() {
+                // Judgment J133 (`hbs_view_run.md` KEY-C 1): a person's rerun whose start is on
+                // the bench opens the bench rerun confirmation right before its start request,
+                // whatever way it came (button, palette, key). The target is the one computed
+                // just above for this start, not the last run's (J149): a target changed to the
+                // bench while the rerun was prepared asks too. Nothing goes to the engine before
+                // [시작].
+                if bench_run && extras.rerun && self.operation.is_none() {
                     let shown = crate::BenchRerun::of(&request, mode.is_some());
                     self.confirming = Some(BenchRerunWait {
                         request,
@@ -1141,7 +1147,6 @@ impl Launch {
         self.owns_session |= !bench_run;
         self.generation = Some(generation);
         self.pending = None;
-        self.rerun_bench = false;
         let debug = match (mode, &resolved) {
             (Some(pause), Some(r)) => Some((r.steps.to_vec(), pause)),
             _ => None,
@@ -1171,8 +1176,9 @@ impl Launch {
 
     /// The person answered the bench rerun confirmation (judgment J133, `hbs_view_run.md`
     /// KEY-C 2): [취소] or Escape (`start` false) starts nothing and the launch is idle again;
-    /// [시작] checks again that the bench session, its arming and the DUT profile are still the
-    /// last run's, and only then sends the one start request. Nothing when no rerun waits.
+    /// [시작] checks again that the bench session, its arming and the DUT profile are still
+    /// those of the start the window showed, and only then sends the one start request. Nothing
+    /// when no rerun waits.
     pub(super) fn answer_bench_rerun(&mut self, start: bool, cx: &mut Context<Self>) {
         let Some(wait) = self.confirming.take() else {
             return;
@@ -1180,7 +1186,6 @@ impl Launch {
         if !start {
             self.pending = None;
             self.work = None;
-            self.rerun_bench = false;
             cx.emit(LaunchEvent::Idle);
             return;
         }
@@ -1197,8 +1202,8 @@ impl Launch {
             self.fail(
                 crate::words(|lang| {
                     lang.label(
-                        "Bench session or DUT changed since the last run",
-                        "다시 실행할 벤치 세션 또는 DUT가 달라짐",
+                        "Bench session or DUT changed while the confirmation waited",
+                        "확인을 기다리는 사이 벤치 세션 또는 DUT가 달라짐",
                     )
                 }),
                 cx,

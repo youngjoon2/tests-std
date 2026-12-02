@@ -87,7 +87,7 @@ fn the_default_keys_bind_each_key_once_in_its_window_contexts(cx: &mut TestAppCo
             assert_eq!(bound[0].action().name(), action, "{key}");
         }
         let id = |text: &str| hbs_keymap::ActionId::new(text).unwrap();
-        let decls = hbs_shell::default_decls(&id("test.review"), &id("test.switch"));
+        let decls = hbs_shell::default_decls(&id("test.review"), &id("test.switch")).unwrap();
         let tail: Vec<(&str, &str)> = decls[decls.len() - 7..]
             .iter()
             .map(|decl| (decl.keys.as_str(), decl.action.as_str()))

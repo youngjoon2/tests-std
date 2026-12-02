@@ -208,3 +208,51 @@ fn the_locked_key_runs_once_in_the_settings_window() {
         assert_eq!(hits.get(), 1, "{name}");
     });
 }
+
+/// Review KEY-G1 F5 (`hbs_keymap.md` 16, 1; judgment J149 5): the table is replaced while a
+/// chord's first key waits. The waiting prefix goes on in the new table: its `ctrl-k ctrl-x` runs
+/// the zoom once. A second wait, a second replacement (back to the default table), and the
+/// locked key runs the safety action exactly once and ends the wait. Catches a replacement that
+/// leaves the wait on the table before, and a locked key lost or run twice after a replacement
+/// during a wait.
+#[test]
+fn a_table_replaced_while_a_chord_waits_takes_the_prefix_and_keeps_the_locked_key() {
+    let cx = TestAppContext::single();
+    let scratch = ScratchApp::new("key-g1-replace-waiting");
+    scratch.write(&scratch.settings_file(), b"ui_font_size = 14\n");
+    let mut h = launch_with(&cx, &scratch, None);
+    let hits = count_make_safe(&mut h);
+    let size = ui_size(&h);
+    let pending = |h: &mut AppHarness| {
+        h.main_window()
+            .update(|w, _| w.pending_input_keystrokes().map(<[_]>::len))
+    };
+    h.main_window().key("ctrl-k");
+    assert_eq!(pending(&mut h), Some(1), "the chord waits");
+    let keys = hbstudio::key_catalog().unwrap();
+    let user = hbs_workspace::keymap_from_bytes(
+        b"version = 1\n\n[[bind]]\nkey = \"ctrl-k ctrl-x\"\naction = \"shell.zoom.in\"\n",
+    )
+    .unwrap();
+    let table = std::sync::Arc::new(hbs_keymap::effective(&keys.catalog, Some(&user)));
+    h.update(|a, cx| a.apply_keys(table, cx)).unwrap();
+    h.main_window().key("ctrl-x");
+    h.settle();
+    assert_eq!(
+        ui_size(&h),
+        size.map(|px| px + 1),
+        "the new table's chord ran once"
+    );
+    assert_eq!(pending(&mut h), None);
+    h.main_window().key("ctrl-k");
+    assert_eq!(pending(&mut h), Some(1), "the chord waits again");
+    h.update(|a, cx| a.apply_keys(super::default_table(), cx))
+        .unwrap();
+    h.main_window().key("ctrl-shift-f12");
+    h.settle();
+    assert_eq!(hits.get(), 1);
+    assert_eq!(pending(&mut h), None, "the wait ended");
+    assert!(h.cx.read(hbstudio::locked_key_check).is_ok());
+    drop(h);
+    scratch.finish();
+}

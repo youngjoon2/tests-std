@@ -325,3 +325,73 @@ fn a_refusal_that_cannot_be_undone_ends_the_app(cx: &mut TestAppContext) {
     drop(h);
     scratch.finish();
 }
+
+/// Judgment J149 on review KEY-G1 F3 and F6: until KEY-G3 a key file that binds an editor action
+/// (other than the comment toggle) is refused whole, its valid rows too: the default table stays
+/// registered, and the notice says that editor keys cannot be changed in this version with the
+/// row's id, keys and context. When the file builds the table in force again, the refusal is
+/// gone. Catches an editor row refused with a cause that hides why, a valid row of the refused
+/// file applied, and a refusal left standing after the file was put right.
+#[gpui::test]
+fn a_key_file_that_binds_an_editor_key_is_refused_whole_and_said(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("key-g1-editor-key");
+    let file = b"version = 1\n\n[[bind]]\nkey = \"ctrl-alt-a\"\naction = \"editor.select_all\"\n\n[[bind]]\nkey = \"ctrl-k ctrl-r\"\naction = \"shell.run.start\"\n";
+    let mut h = launch_with(cx, &scratch, Some(file));
+    let refused = h.read(|a, _| a.key_refusal().cloned());
+    assert_eq!(
+        refused,
+        Some(KeysRefused::EditorKeyFixed {
+            id: "editor.select_all".into(),
+            keys: "ctrl-alt-a".into(),
+            context: "Editor",
+        })
+    );
+    assert_eq!(
+        refused.unwrap().text_in(hbs_ui::UiLanguage::Korean),
+        "이 판에서는 편집기 키를 바꿀 수 없음 · editor.select_all · ctrl-alt-a · Editor"
+    );
+    let said = notices(&h);
+    assert!(
+        said.iter().any(|(level, text)| *level == NoticeLevel::Error
+            && text == "Keys not applied: editor keys cannot be changed in this version · editor.select_all · ctrl-alt-a · Editor"),
+        "{said:?}"
+    );
+    let registered = h.read(|a, _| a.registered_keys().table.clone());
+    assert!(
+        *registered == *default_table(),
+        "the file's other rows are not applied either"
+    );
+    // The file put right: the table it builds is the one in force, and no refusal stands.
+    scratch.write(
+        &scratch.folders().roaming.join(hbs_keymap::KEYMAP_FILE),
+        b"version = 1\n",
+    );
+    h.update(|a, cx| a.models().keymap().update(cx, |k, cx| k.reload(cx)));
+    h.settle();
+    assert!(h.read(|a, _| a.key_refusal().is_none()));
+    drop(h);
+    scratch.finish();
+}
+
+/// Review KEY-G1 F4 (judgment J149 4): the start's first application that is refused (here its
+/// passing keys leave out the locked key, so the kit's protection hides it) is the start error
+/// `Keymap` with the cause, never a start with keys that cannot be trusted; the default
+/// registration applies. Catches a first failure taken for a success.
+#[gpui::test]
+fn a_refused_first_application_is_the_start_error(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let keys = hbstudio::key_catalog().unwrap();
+        let good = keys.registration(default_table(), cx).unwrap();
+        let mut bad = good.clone();
+        bad.passing.clear();
+        match hbstudio::first_keys(cx, &bad) {
+            Err(hbstudio::StartError::Keymap(text)) => assert!(
+                text.starts_with("the locked key Ctrl+Shift+F12 is not the safety key alone"),
+                "{text}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        assert!(hbstudio::first_keys(cx, &good).is_ok());
+        assert!(hbstudio::locked_key_check(cx).is_ok());
+    });
+}
