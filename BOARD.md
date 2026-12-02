@@ -150,7 +150,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | KEY-G1 | 키 등록, 적용 함수, chord, 대기 표시, 키 표시, 벤치 다시 실행 확인 | g1, Opus | 보고(dab96238) → 안전 검토 수정 필요(주요 하나) → 수정 회차 1(J149) | KEY-G2, KEY-G3 |
 | SUITE-N2 | 실행 묶음의 명령줄과 여러 기록의 내보내기 | n4, Opus | merged(main 9b230f7c. 끝 8b8d4235, J147) | SUITE-G |
 | LB-G | 로컬 벤치 층의 화면(앱이 로컬 층을 보냄, 값마다의 층, 이 PC 구역) | g2, Opus | 진행 | — |
-| ENG-LATE | 늦은 안전 전용 재시작 결과(J128) | n1, Opus | 진행 | 안전 검토(Fable) |
+| ENG-LATE | 늦은 안전 전용 재시작 결과(J128) | n1, Opus | 보고(96f4b4e3) → 안전 검토 중(Fable) | — |
 | PS1-CATCH | tools·ops 스크립트의 catch 절 셋 이상 금지(J117) | n4, Opus | 진행 | — |
 | LOAD-4N | hbs_cli의 흔들리는 시험 둘(J148) | n5, Opus | 진행 | — |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
