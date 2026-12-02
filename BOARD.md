@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-02 | main@9b230f7c(SUITE-N2 병합, push 전. origin fd6dc872) | 도는 것: KEY-G1 안전 검토(g1), LB-G(g2), ENG-LATE(n1). E는 J123. BB3-UI의 A는 보류
+updated: 2026-12-02 | main@b277f79a(SUITE-N2·LB-G·PS1-CATCH 병합, push 전. origin fd6dc872) → 전체 gate와 자체 시험 | 도는 것: KEY-G1 수정 회차 1(g1), ENG-LATE 수정 회차 1(n1), LOAD-4N(n5). E는 J123. BB3-UI의 A는 보류
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -149,9 +149,9 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | KEY-N2 | hbs_files 행 패치(키 파일) | g2, Opus | merged(main 4bea6f1a. 끝 abb70b98, 검토 PASS J144·J145) | KEY-G2 |
 | KEY-G1 | 키 등록, 적용 함수, chord, 대기 표시, 키 표시, 벤치 다시 실행 확인 | g1, Opus | 보고(dab96238) → 안전 검토 수정 필요(주요 하나) → 수정 회차 1(J149) | KEY-G2, KEY-G3 |
 | SUITE-N2 | 실행 묶음의 명령줄과 여러 기록의 내보내기 | n4, Opus | merged(main 9b230f7c. 끝 8b8d4235, J147) | SUITE-G |
-| LB-G | 로컬 벤치 층의 화면(앱이 로컬 층을 보냄, 값마다의 층, 이 PC 구역) | g2, Opus | 보고(dc79a58e, J151) → 수정 회차 1(main 합침) | — |
+| LB-G | 로컬 벤치 층의 화면(앱이 로컬 층을 보냄, 값마다의 층, 이 PC 구역) | g2, Opus | merged(끝 4bd5eddf, J151) | — |
 | ENG-LATE | 늦은 안전 전용 재시작 결과(J128) | n1, Opus | 보고(96f4b4e3) → 안전 검토 수정 필요(주요 하나) → 수정 회차 1(J150) | — |
-| PS1-CATCH | tools·ops 스크립트의 catch 절 셋 이상 금지(J117) | n4, Opus | 진행 | — |
+| PS1-CATCH | tools·ops 스크립트의 catch 절 셋 이상 금지(J117) | n4, Opus | merged(main b277f79a. 끝 7cb77a94, J152) | — |
 | LOAD-4N | hbs_cli의 흔들리는 시험 둘(J148) | n5, Opus | 진행 | — |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | merged(main fe888138. 끝 c4227260, J132·J134) | CALC-N2 |
