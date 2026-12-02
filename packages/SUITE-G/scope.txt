@@ -1,0 +1,8 @@
+# SUITE-G: run suites in the app (explorer, run settings, results grouped by entry), ADR 0058
+base b5cd2fac799615b13ea7458a0009384f9fb1e18f
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
