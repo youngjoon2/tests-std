@@ -105,19 +105,20 @@ fn the_errors_of_the_bench_layers_are_the_contract_lines() {
 /// Both layers read, the first line before anything else, the local values and their layers;
 /// without the local layer the shared values and the line "none". Catches a local layer looked
 /// for elsewhere or skipped, and a bench used before the line is written.
+///
+/// The console language is this process's one choice, and the tests of this binary that choose
+/// choose Korean (`korean_transcript`). Choosing it here first fixes the language of both the
+/// line the bench read writes and the bytes it is held against (package LOAD-4N, J148: before,
+/// the test read the choice again after the line was written, and a test choosing Korean in
+/// between made the two differ).
 #[test]
 fn a_bench_is_read_as_its_two_layers_and_layered() {
+    crate::presentation::korean_transcript();
     let (folder, shared) = bench("lb-n-cli-both", Some(LOCAL));
     let (loaded, said) = console(&shared);
     let loaded = loaded.unwrap_or_else(|e| panic!("{e:?}"));
     let local = folder.join("desk3.bench.local.toml");
-    assert_eq!(
-        said,
-        format!(
-            "{}\n",
-            first_line_in(crate::presentation::language(), Some(&local))
-        )
-    );
+    assert_eq!(said, format!("hbs: 벤치 로컬 층: {}\n", local.display()));
     assert_eq!(loaded.shared.bytes, SHARED.as_bytes());
     assert_eq!(
         loaded.local.as_ref().map(|file| file.bytes.as_slice()),
@@ -138,10 +139,7 @@ fn a_bench_is_read_as_its_two_layers_and_layered() {
     fs::remove_file(&local).unwrap();
     let (loaded, said) = console(&shared);
     let loaded = loaded.unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(
-        said,
-        format!("{}\n", first_line_in(crate::presentation::language(), None))
-    );
+    assert_eq!(said, "hbs: 벤치 로컬 층: 없음\n");
     assert_eq!(loaded.local, None);
     assert_eq!(loaded.bench.devices[0].address, None);
     assert_eq!(
