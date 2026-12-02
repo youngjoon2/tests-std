@@ -1,0 +1,10 @@
+# REV-CSV1: external CSV header alias Timeout, zero and hex TC#/Sequence, csv-map ownership stated (J157, ADR 0066)
+base b5cd2fac799615b13ea7458a0009384f9fb1e18f
+protected docs/adr/0066-external-csv-conventions.md
+protected docs/adr/README.md
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
