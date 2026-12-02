@@ -217,7 +217,8 @@ tools\cargo.cmd clean
 
 - 스크립트가 놓인 worktree를 짓는다. 그 뿌리에서 `env.ps1`의 확인을 거친 뒤 `tools\cargo.ps1 build --release --locked`로 제품 실행 파일 여섯, 디버거 드라이버 둘, 제품 팩 calc의 프로그램을 짓고(운영 배치에서는 빌드 자리 하나를 위의 규칙대로 잡는다. git이 없는 압축 묶음에서도 된다), worktree의 `target\app\`에 `hbstudio.exe`, `hbs.exe`, `hbs-sim.exe`, `hbs-driver-std.exe`, `hbs_knowledge_mcp.exe`, `hbs_control_mcp.exe`, `packs\`, `templates\`, `notices\`를 꾸린다. 디버거 드라이버는 `templates\`의 디버거 팩 템플릿 폴더에 든다(`templates\rsp_debugger\hbs-driver-gdb.exe`, `templates\t32_debugger\hbs-driver-t32.exe`, 꾸러미 ONB-2). calc의 프로그램은 그 팩 폴더에 든다(`packs\calc\bin\hbs-cmd-calc.exe`, 꾸러미 CALC-N2). 그다음 `target\app\hbstudio.exe`를 띄운다.
 - **개발 빌드(꾸러미 ONB-2).** 인자 `dev`는 cargo의 dev 프로필로 짓고(`target\debug\`) 같은 배치를 꾸린다. release보다 빨리 끝나 고친 것을 띄워 볼 때 쓴다. 그 폴더에는 `DEV-BUILD.txt`가 있어 개발 빌드이고 배포용이 아님을 밝힌다. 다른 인자는 종료 코드 2로 거부한다.
-- **배포 ZIP(꾸러미 ONB-2, 소유자 결정 C).** `.\ops\package-app.ps1`(cmd.exe에서는 `ops\package-app.cmd`)은 release로 `target\app\`을 새로 꾸린 뒤 `target\dist\hbstudio-<판>.zip`과 `.zip.sha256`을 쓰고, 빈 폴더 `target\dist\check\`에 풀어 파일과 바이트가 같은지와 `hbs.exe help`가 돌고 0으로 끝나는지 확인한다. 판은 뿌리 `Cargo.toml`의 `[workspace.package]` `version`이고 git이 없어도 정해진다. 설치 프로그램과 서명은 없다([tools/README.md](../../tools/README.md) "Portable ZIP").
+- **배포 ZIP(꾸러미 ONB-2, 소유자 결정 C).** `.\ops\package-app.ps1`(cmd.exe에서는 `ops\package-app.cmd`)은 release로 `target\app\`을 새로 꾸린 뒤 `target\dist\hbstudio-<판>.zip`과 `.zip.sha256`을 쓰고, 빈 폴더 `target\dist\check\`에 풀어 파일과 바이트가 같은지, 어느 `.exe`·`.dll`도 VC++ 런타임이나 UCRT의 DLL(`VCRUNTIME140.dll`, `api-ms-win-crt-*.dll` 같은 것)을 가져오지 않는지, `hbs.exe help`가 돌고 0으로 끝나는지 확인한다. 판은 뿌리 `Cargo.toml`의 `[workspace.package]` `version`이고 git이 없어도 정해진다. 설치 프로그램과 서명은 없다([tools/README.md](../../tools/README.md) "Portable ZIP").
+- **C 런타임(꾸러미 REV-CRT).** `.cargo\config.toml`이 MSVC 대상의 C 런타임을 정적으로 링크한다(`target-feature=+crt-static`). 그래서 실행 파일마다 쓰는 VC++ 런타임과 UCRT의 몫을 품고 그 DLL을 가져오지 않는다. 받는 PC에 VC++ 재배포 패키지가 없어도 앱 실행 폴더와 배포 ZIP이 돈다. `cc` 크레이트가 짓는 C 코드도 그 플래그를 따른다(`/MT`). 환경 변수 `RUSTFLAGS`나 `CARGO_ENCODED_RUSTFLAGS`가 있으면 cargo는 설정의 플래그 대신 그것을 쓴다. 그때는 `package-app`의 확인이 실패한다. gate는 실행 파일을 보지 않고 `vendor` 단계가 설정 글로 그 플래그를 지킨다([tools/README.md](../../tools/README.md) "Vendored sources").
 - `notices\`에는 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(트리의 경로 그대로, 목록은 정책 `tools\policy\layers.json`의 `appFolder.notices`), 그리고 트리의 `third-party\`를 옮긴 `notices\third-party\`(링크되는 외부 패키지의 목록과 라이선스 본문)가 든다(꾸러미 FU3-TOOL, FU3-LIC).
 - 돌릴 때마다 `target\app\`을 지우고 새로 꾸린다. 지우는 것은 그 폴더 안뿐이다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더를 건드리지 않는다. 마지막 줄이 `[build-app] OK: …`, `[build-app] REFUSED: …`, `[build-app] FAILED: …` 가운데 하나이고, 종료 코드는 0, 1(인자를 주면 2)이다.
 - 배치와 넣지 않는 것(시험 전용 실행 파일), 디버거 팩 템플릿은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치와 고지문이 코드와 정책과 같은지는 gate의 `layers` 단계(정책 `appFolder`)가 보고, 두 스크립트를 실제로 돌려 꾸린 폴더(디버거 드라이버, 팩의 프로그램, 개발 빌드 포함)는 `tools\test-gate.ps1`의 `build-app-*`가, 배포 ZIP은 `package-app-*`가 본다.
@@ -225,7 +226,7 @@ tools\cargo.cmd clean
 
 **외부 패키지의 소스.** 빌드가 쓰는 외부 패키지의 소스는 저장소의 `vendor\`에 있다(소유자 지시 2026-12-01, 판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). GitHub이나 crates.io에 닿지 못하는 PC도 받은 트리만으로 빌드한다.
 
-- `.cargo\config.toml`이 crates.io와 `Cargo.lock`의 git 출처를 모두 `vendor\`로 바꿔 쥐고 `[net] offline = true`로 돈다. 그래서 `tools\cargo.ps1`, `tools\cargo.cmd`, gate, `ops\build-app.*`의 cargo가 모두 `vendor\`만 읽는다. 없는 패키지는 cargo의 오류로 실패하고 내려받지 않는다.
+- `.cargo\config.toml`이 crates.io와 `Cargo.lock`의 git 출처를 모두 `vendor\`로 바꿔 쥐고 `[net] offline = true`로 돈다(MSVC 대상의 정적 C 런타임도 그 글에 있다. 위의 「C 런타임」). 그래서 `tools\cargo.ps1`, `tools\cargo.cmd`, gate, `ops\build-app.*`의 cargo가 모두 `vendor\`만 읽는다. 없는 패키지는 cargo의 오류로 실패하고 내려받지 않는다.
 - `vendor\`에는 `Cargo.lock`의 외부 패키지마다 폴더(`<이름>-<판>`) 하나가 있다. Windows 빌드(작업공간 전체, `x86_64-pc-windows-msvc`, normal·build·dev 의존, 모든 기능)가 컴파일하는 패키지는 `cargo vendor`가 복사한 소스 그대로다. 나머지는 cargo의 해석에 필요한 `Cargo.toml`과, 타깃마다 소스 자리의 빈 파일만 있다. 그래서 MPL·GPL 코드는 저장소에 들지 않는다.
 - `vendor\`는 `tools\vendor.ps1`이 `Cargo.lock`과 이 PC의 cargo 캐시에서 오프라인으로 짓고, 손으로 고치지 않는다. gate의 `vendor` 단계가 그 꼴과 각 파일의 SHA-256을 오프라인으로 확인한다.
 - `vendor\`는 보호 경로다. 범위 파일이 `path vendor/**`를 그대로 적어야 바꿀 수 있다(`path **`로는 안 된다). `Cargo.lock`을 바꾸는 꾸러미는 같은 꾸러미에서 `vendor\`를 다시 짓는다. 그 꾸러미가 새 패키지를 받는 동안만 `.cargo\config.toml`의 `[net]`과 `[source...]`를 빼고 네트워크를 쓴다. 다시 짓는 스크립트가 설정을 되돌려 쓴다(절차는 tools/README.md "Vendored sources").
@@ -327,7 +328,7 @@ ops\setup.cmd apply
 | 셸 준비 | `ops\env.cmd` |
 | 빌드, 시험, 실행, 정리 | `tools\cargo.cmd build`, `test`, `run`, `clean` 등. 빌드 자리는 PowerShell 쪽과 같은 둘이다 |
 | 앱 실행 폴더 `target\app\` | `ops\build-app.cmd`(개발 빌드는 `ops\build-app.cmd dev`). `ops\build-app.ps1`과 같은 확인, 같은 빌드, 같은 배치다(6절). PowerShell을 부르지 않는다 |
-| 배포 ZIP `target\dist\hbstudio-<판>.zip` | `ops\package-app.cmd`. `ops\package-app.ps1`과 같은 차례, 같은 파일이다(6절). Windows의 `tar.exe`, `certutil.exe`, `fc.exe`를 쓰고 PowerShell을 부르지 않는다 |
+| 배포 ZIP `target\dist\hbstudio-<판>.zip` | `ops\package-app.cmd`. `ops\package-app.ps1`과 같은 차례, 같은 파일이다(6절). Windows의 `tar.exe`, `certutil.exe`, `fc.exe`, `findstr.exe`를 쓰고 PowerShell을 부르지 않는다. C 런타임의 확인은 PE 가져오기 표 대신 바이트 안의 DLL 이름을 찾는다(6절, 꾸러미 REV-CRT) |
 
 | 안 되는 것 | 이유 |
 |---|---|

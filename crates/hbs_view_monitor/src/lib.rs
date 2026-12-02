@@ -41,6 +41,32 @@ pub struct MonitorHead {
     pub severity: Severity,
 }
 
+/// Whose values a set of rows shows (MON-FIX): the engine session, the session the batches
+/// name and the station's number of a run monitor. A run id and a bench connection number repeat
+/// across engine sessions, and a run id within one after a run finished, so the session the
+/// batches name alone does not tell two runs apart.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Whose {
+    generation: u64,
+    session: Option<MonitorSession>,
+    opened: u64,
+}
+impl Whose {
+    /// Whose values the station shows: a run's by its engine session, a bench connection's by the
+    /// station's (the bench monitor is the current engine session's).
+    fn shown(state: &hbs_station::StationSnapshot) -> Self {
+        let (generation, monitor) = match state.monitor() {
+            ShownMonitor::Run(run) => (run.generation, &run.monitor),
+            ShownMonitor::Bench(monitor) => (state.generation, monitor),
+        };
+        Self {
+            generation,
+            session: monitor.session.clone(),
+            opened: monitor.opened,
+        }
+    }
+}
+
 // Relative shares of the six text columns; the numeric strip fills the remaining width.
 const MONITOR_WIDTHS: [f32; 6] = [0.16, 0.14, 0.16, 0.12, 0.22, 0.09];
 
@@ -48,6 +74,8 @@ pub struct MonitorPanel {
     list: Entity<VirtualList>,
     rows: Rc<RefCell<Arc<[Row]>>>,
     snapshot: Arc<MonitorSnapshot>,
+    /// Whose values `snapshot` and the rows are: rows of another's never stay (MON-FIX).
+    whose: Whose,
     station: Option<Entity<Station>>,
     registry: Option<Arc<RegistrySnapshot>>,
     form: Option<form::Controls>,
@@ -158,7 +186,7 @@ impl MonitorPanel {
                         cx,
                     )
                 });
-                panel.set_snapshot_inner(panel.snapshot.clone(), cx);
+                panel.set_snapshot_inner(panel.snapshot.clone(), panel.whose.clone(), cx);
             }
         })
         .detach();
@@ -166,6 +194,7 @@ impl MonitorPanel {
             list,
             rows,
             snapshot: Arc::default(),
+            whose: Whose::default(),
             levels: Arc::default(),
             station: None,
             registry: None,
@@ -309,7 +338,9 @@ impl MonitorPanel {
             // Whose values are shown (FX-SIMMON): the session and, for a run, which run.
             let same_session = match (old.monitor(), state.monitor()) {
                 (ShownMonitor::Run(a), ShownMonitor::Run(b)) => {
-                    a.generation == b.generation && a.run == b.run
+                    a.generation == b.generation
+                        && a.run == b.run
+                        && a.monitor.opened == b.monitor.opened
                 }
                 (ShownMonitor::Bench(_), ShownMonitor::Bench(_)) => true,
                 _ => false,
@@ -368,8 +399,9 @@ impl MonitorPanel {
         }
         self.head = head(lang, shown, bench.connection, |run| self.facts_of(run));
         let monitor = shown.snapshot().clone();
-        if changed || !Arc::ptr_eq(&monitor, &self.snapshot) {
-            self.set_snapshot_inner(monitor, cx);
+        let whose = Whose::shown(&state);
+        if changed || !Arc::ptr_eq(&monitor, &self.snapshot) || whose != self.whose {
+            self.set_snapshot_inner(monitor, whose, cx);
         }
         if let Some(id) = bench.connection
             && self.attempted != Some(id)
@@ -384,16 +416,32 @@ impl MonitorPanel {
         }
         cx.notify();
     }
+    /// Shows `snapshot` as the values of the session they are now: the same engine session's,
+    /// with the session and the run monitor's number the snapshot gives.
     pub fn set_snapshot(&mut self, snapshot: Arc<MonitorSnapshot>, cx: &mut Context<Self>) {
         if !Arc::ptr_eq(&self.snapshot, &snapshot) {
-            self.set_snapshot_inner(snapshot, cx);
+            let whose = Whose {
+                generation: self.whose.generation,
+                session: snapshot.session.clone(),
+                opened: snapshot.opened,
+            };
+            self.set_snapshot_inner(snapshot, whose, cx);
         }
     }
-    fn set_snapshot_inner(&mut self, snapshot: Arc<MonitorSnapshot>, cx: &mut Context<Self>) {
+    /// Rows of the values of another than `whose` are taken off at once, before the rows of
+    /// `snapshot` are made in the background (MON-FIX): the list never shows one session's
+    /// values under the head of another, not even for the frames the new rows take.
+    fn set_snapshot_inner(
+        &mut self,
+        snapshot: Arc<MonitorSnapshot>,
+        whose: Whose,
+        cx: &mut Context<Self>,
+    ) {
         let lang = self.look.read(cx).snapshot().language;
-        if self.snapshot.session != snapshot.session {
+        if self.whose != whose {
             *self.rows.borrow_mut() = Arc::from([]);
             self.list.update(cx, |l, cx| l.set_count(0, cx));
+            self.whose = whose;
         }
         self.snapshot = snapshot;
         if self.preparing {
@@ -401,6 +449,7 @@ impl MonitorPanel {
         }
         self.preparing = true;
         let snapshot = self.snapshot.clone();
+        let whose = self.whose.clone();
         let levels = self.levels.clone();
         let generation = self.authority.as_ref().map(|s| s.generation);
         let source = snapshot.clone();
@@ -414,7 +463,7 @@ impl MonitorPanel {
             let _ = view.update(cx, |v, cx| {
                 v.preparing = false;
                 if v.look.read(cx).snapshot().language == lang
-                    && v.snapshot.session == snapshot.session
+                    && v.whose == whose
                     && generation == v.authority.as_ref().map(|s| s.generation)
                     && Arc::ptr_eq(&levels, &v.levels)
                 {
@@ -440,10 +489,11 @@ impl MonitorPanel {
                 }
                 if v.look.read(cx).snapshot().language != lang
                     || !Arc::ptr_eq(&snapshot, &v.snapshot)
+                    || v.whose != whose
                     || !Arc::ptr_eq(&levels, &v.levels)
                     || generation != v.authority.as_ref().map(|s| s.generation)
                 {
-                    v.set_snapshot_inner(v.snapshot.clone(), cx);
+                    v.set_snapshot_inner(v.snapshot.clone(), v.whose.clone(), cx);
                 }
                 cx.notify();
             });

@@ -13,11 +13,11 @@ gpui를 쓰는 크레이트 스물셋이 어떤 파일로 나뉘고 어디서 �
 
 | 계층 | 크레이트 | `src` 파일 | `src` 줄 |
 |---|---|---|---|
-| 모델 | [`hbs_workspace`](#hbs_workspace), [`hbs_station`](#hbs_station), [`hbs_runs`](#hbs_runs), [`hbs_assist`](#hbs_assist) | 100 | 39889 |
+| 모델 | [`hbs_workspace`](#hbs_workspace), [`hbs_station`](#hbs_station), [`hbs_runs`](#hbs_runs), [`hbs_assist`](#hbs_assist) | 100 | 39921 |
 | UI: 키트와 셸 | [`hbs_ui`](#hbs_ui), [`hbs_shell`](#hbs_shell) | 98 | 48137 |
-| UI: 뷰 열여섯 | [`hbs_view_source`](#hbs_view_source), [`hbs_view_steps`](#hbs_view_steps), [`hbs_view_diagram`](#hbs_view_diagram), [`hbs_view_explorer`](#hbs_view_explorer), [`hbs_view_command`](#hbs_view_command), [`hbs_view_problems`](#hbs_view_problems), [`hbs_view_settings`](#hbs_view_settings), [`hbs_view_bench`](#hbs_view_bench), [`hbs_view_dut`](#hbs_view_dut), [`hbs_view_packs`](#hbs_view_packs), [`hbs_view_monitor`](#hbs_view_monitor), [`hbs_view_run`](#hbs_view_run), [`hbs_view_results`](#hbs_view_results), [`hbs_view_conversation`](#hbs_view_conversation), [`hbs_view_review`](#hbs_view_review), [`hbs_view_welcome`](#hbs_view_welcome) | 116 | 63890 |
+| UI: 뷰 열여섯 | [`hbs_view_source`](#hbs_view_source), [`hbs_view_steps`](#hbs_view_steps), [`hbs_view_diagram`](#hbs_view_diagram), [`hbs_view_explorer`](#hbs_view_explorer), [`hbs_view_command`](#hbs_view_command), [`hbs_view_problems`](#hbs_view_problems), [`hbs_view_settings`](#hbs_view_settings), [`hbs_view_bench`](#hbs_view_bench), [`hbs_view_dut`](#hbs_view_dut), [`hbs_view_packs`](#hbs_view_packs), [`hbs_view_monitor`](#hbs_view_monitor), [`hbs_view_run`](#hbs_view_run), [`hbs_view_results`](#hbs_view_results), [`hbs_view_conversation`](#hbs_view_conversation), [`hbs_view_review`](#hbs_view_review), [`hbs_view_welcome`](#hbs_view_welcome) | 116 | 63940 |
 | 조립(실행 파일 `hbstudio.exe`) | [`hbstudio`](#hbstudio) | 51 | 25741 |
-| 합 | 스물셋 | 365 | 177657 |
+| 합 | 스물셋 | 365 | 177739 |
 
 `tests/` 아래의 시험 코드는 이 표에 들지 않는다(크레이트마다 "시험" 칸에 적는다).
 
@@ -235,7 +235,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_station` | 모델 | 없음 | [hbs_station.md](../../interfaces/hbs_station.md) | 엔진 세션, 장비, 무장, 모니터, 수동 조작 | 파일 10개, 3051줄 |
+| `crates/hbs_station` | 모델 | 없음 | [hbs_station.md](../../interfaces/hbs_station.md) | 엔진 세션, 장비, 무장, 모니터, 수동 조작 | 파일 10개, 3083줄 |
 
 **의존.** 쓰는 것: `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_catalog`([pure.md](pure.md#hbs_catalog), 읽기의 능력을 찾는 `Registry::lookup`. 꾸러미 FU-RUN2, main `9b3e1bb`), `hbs_engine_client`([io.md](io.md#hbs_engine_client)), 외부 `gpui`, `futures`. 시험만: `hbs_testkit`, `hbs_catalog`의 `fixtures`(std 레지스트리). 쓰는 쪽: `hbs_view_bench`, `hbs_view_dut`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_run`, `hbstudio`.
 
@@ -272,6 +272,7 @@ flowchart TD
 - 한 번만 보낸다([I7](../overview.md#4-불변식)). 잃은 벤치 답과 복구(`bench.recover`)를 다시 보내지 않는다.
 - 안전은 읽은 관찰로만 확인한다([I15](../overview.md#4-불변식)). `BenchSnapshot::outgoing_wiring_confirmed`, `LedgerRecovery::confirmed`는 엔진의 관찰과 답으로만 참이다. 모델은 장비를 열지 않고 무장을 대신하지 않는다. AI 조작도 사람의 요청과 같은 표면을 지난다([AI 조작과 벤치](../../interfaces/hbs_station.md#ai-조작과-벤치-계약-59-adr-0045)).
 - 상한: `crates/hbs_station/src/monitor.rs`의 `HISTORY_BATCHES`(128)는 모니터 하나가 지니는 배치 수다. 밀려난 수는 `MonitorSnapshot`의 `evicted`에 센다.
+- 실행 id(`00000001`)와 벤치 연결 번호는 되풀이된다. 세션 이름(`MonitorSnapshot::session`)만으로 두 실행을 가르지 않는다: 실행 모니터는 `RunMonitor::generation`과 station이 매긴 번호 `MonitorSnapshot::opened`를 함께 본다. 엔진의 `run.finished`를 받은 실행 모니터는 `finished`이고, 같은 세션에서 그 id로 온 배치는 다음 실행의 새 모니터를 연다(꾸러미 MON-FIX, `StationSnapshot::run_finished`).
 - `BenchSnapshot`의 `idle_received`는 `std::time::Instant::now`로 찍는다. gpui 시험 실행기의 시계가 아니다.
 - gate: `tools/policy/layers.json`의 `deps`는 `@pure_data`, `hbs_wire`, `hbs_engine_client`다. `reach` 규칙에 따라 `hbs_engine`에는 `hbs_engine_client`로만 닿고, `hbs_view_conversation`, `hbs_view_review`는 이 크레이트에 닿지 않는다.
 
@@ -1189,7 +1190,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_monitor` | UI | 없음 | [hbs_view_monitor.md](../../interfaces/hbs_view_monitor.md) | 뷰 크레이트(패널 하나에 하나): 실시간 모니터와 수동 조작 | 파일 5개, 2964줄 |
+| `crates/hbs_view_monitor` | UI | 없음 | [hbs_view_monitor.md](../../interfaces/hbs_view_monitor.md) | 뷰 크레이트(패널 하나에 하나): 실시간 모니터와 수동 조작 | 파일 5개, 3014줄 |
 
 **자리와 자료.**
 
@@ -1203,7 +1204,7 @@ flowchart TD
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | 모니터 패널: 머리(누구의 값인지. 엔진이 닫은 벤치 연결은 `벤치 연결 <n> · 연결 안 됨`, 꾸러미 FU-RUN, main `db033b9`), 수동 폼, 관측 행의 가상 목록. 레벨 읽기를 정한다: 벤치는 `hbs_station::monitor::bench_readings`(관찰의 역할 타입 근거, 타입 선언, 그 능력의 검증 증거. 실행 패널과 같은 찾기 하나, 꾸러미 FU-RUN2, main `9b3e1bb`)의 답을 옮기고, 실행은 계획이 묶은 타입 | `MonitorPanel`, `RunFacts`, `MonitorHead`, `reading_levels`, `run_levels`, `head` |
+| `lib.rs` | 모니터 패널: 머리(누구의 값인지. 엔진이 닫은 벤치 연결은 `벤치 연결 <n> · 연결 안 됨`, 꾸러미 FU-RUN, main `db033b9`), 수동 폼, 관측 행의 가상 목록. 레벨 읽기를 정한다: 벤치는 `hbs_station::monitor::bench_readings`(관찰의 역할 타입 근거, 타입 선언, 그 능력의 검증 증거. 실행 패널과 같은 찾기 하나, 꾸러미 FU-RUN2, main `9b3e1bb`)의 답을 옮기고, 실행은 계획이 묶은 타입. 행이 누구의 값인지(`Whose`: 엔진 세션, 세션 이름, station의 실행 모니터 번호)가 바뀌면 머리가 바뀌는 갱신에서 행을 비운다(꾸러미 MON-FIX) | `MonitorPanel`, `RunFacts`, `MonitorHead`, `Whose`, `reading_levels`, `run_levels`, `head` |
 | `series.rs` | 배치에서 고정 높이 행과 선택 상세를 짓는다. 역할.읽기.필드, 값·출처·원천 각각의 칸(`hbs_station::monitor::reading_text_parts_in`), 시계와 구간, 나이, 레벨 띠 순이다. 유실·읽기 실패·출처 바뀜·단위 바뀜에서 띠를 끊는다. 콘솔과 구독 문제는 독립된 행이다 | `rows`, `Row`, `Levels`, `ReadingInfo` |
 | `form.rs` | 수동 조작 폼: 칸(글 칸이나 키트 콤보박스), 역할 요약, 효과 등급 줄, 요청 짓기와 가용성, 보내기, 그리기. 통신이 실을 수 없는 값의 줄 `<인자> · 보낼 수 없는 값(<고장의 글>)`은 고장의 글을 창의 언어로 받는다(`unsendable`, `WireError::message_in`, 꾸러미 FU-RUN2, main `9b3e1bb`). 표 아래의 줄(수동 줄 들)은 표의 글 열(머리 10 DIP과 칸 안쪽 0.25 rem)에서 시작한다(꾸러미 FU3-UI, 시험 `tests/form/controls.rs`의 `the_manual_row_starts_at_the_tables_text_column`) | `Controls`, `Field`, `MonitorPick`, `ManualFormFrame`, `SIMULATION_SESSION`, `ScopeRequest`, `draft` |
 | `form/direct.rs` | 직접 선택: 벤치 파일의 장비, 끝점, 채널, 세션 역할, 타입@판, 안전 위치와 타입이 선언한 한계로 세션 바인딩을 짓는다 | `Direct` |

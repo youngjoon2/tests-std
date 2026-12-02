@@ -1664,6 +1664,10 @@ function Format-VendorConfig($GitSources, [string]$Directory) {
     # tools\vendor.ps1 also names its own work folder this way, with '/'). It sets no build jobs:
     # a plain cargo build takes cargo's default for the PC, and the two jobs of the multi-worktree
     # arrangement are passed by the scripts that keep its rules (tools\README.md, "Build tokens").
+    # For an MSVC target it links the C runtime statically (+crt-static, package REV-CRT): every
+    # executable carries the VC++ runtime and the UCRT it uses and imports no DLL of them, so the
+    # app folder and the portable ZIP run on a PC without the VC++ Redistributable (C code that the
+    # cc crate builds follows the same flag with /MT).
     $sources = New-Object 'Collections.Generic.SortedDictionary[string,object]' ([StringComparer]::Ordinal)
     foreach ($source in @($GitSources)) { if (-not $sources.ContainsKey($source.Key)) { $sources[$source.Key] = $source } }
     $lines = New-Object 'Collections.Generic.List[string]'
@@ -1671,8 +1675,13 @@ function Format-VendorConfig($GitSources, [string]$Directory) {
     $lines.Add('# "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network')
     $lines.Add('# (ADR 0055). No build jobs here: a plain cargo build takes cargo''s default for the PC. The gate,')
     $lines.Add('# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 2" themselves.')
+    $lines.Add('# The C runtime of an MSVC target is linked statically: no executable imports the DLLs of the')
+    $lines.Add('# VC++ runtime or the UCRT, so the app folder runs without the VC++ Redistributable (REV-CRT).')
     $lines.Add('[net]')
     $lines.Add('offline = true')
+    $lines.Add('')
+    $lines.Add('[target.''cfg(target_env = "msvc")'']')
+    $lines.Add('rustflags = ["-C", "target-feature=+crt-static"]')
     $lines.Add('')
     $lines.Add('[source.crates-io]')
     $lines.Add('replace-with = "vendored-sources"')

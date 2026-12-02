@@ -103,6 +103,57 @@ fn the_values_stay_until_another_sessions_first_batch_and_sessions_never_join() 
     assert_eq!(lines(&shown.monitor), ["run two again"]);
 }
 
+fn finished(id: &str) -> ClientEvent {
+    ClientEvent::Finished(hbs_engine_client::Finished {
+        target: Known::Known(hbs_engine_client::Target::Simulated),
+        run: id.into(),
+        exit_code: 0,
+        complete: true,
+        directory: format!("runs/20260101T000000Z-{id}"),
+    })
+}
+
+/// MON-FIX: run ids repeat (`00000001` in each run folder's second), so the next run of one
+/// engine session can have the finished run's id. After the engine said the run finished, a batch
+/// of its id is the next run's: it opens that run's own monitor, with a new number, holding only
+/// its batches; until then a batch of the id joins the run as before. A finish of another run, or
+/// of the id in another engine session, finishes nothing. The slips: the next run's batches
+/// dropped as old ones (its first sequence is no newer than the finished run's last) so the
+/// finished run's values stay as the next run's, the two runs' batches in one monitor, a monitor
+/// that keeps the number of the run before it.
+#[test]
+fn a_batch_of_a_finished_runs_id_is_the_next_runs_own_monitor() {
+    let mut s = station();
+    assert!(s.observe_monitor(1, &batch(run("00000001"), 1, "one a")));
+    assert!(s.observe_monitor(1, &batch(run("00000001"), 2, "one b")));
+    let first = s.run_monitor.clone().unwrap();
+    assert_eq!((first.monitor.opened, first.monitor.finished), (1, false));
+    // Not its run, or not its engine session: nothing finishes.
+    assert!(!s.observe_monitor(1, &finished("00000002")));
+    assert!(!s.observe_monitor(2, &finished("00000001")));
+    assert!(!s.observe_monitor(1, &batch(run("00000001"), 2, "one b again")));
+    assert!(s.observe_monitor(1, &finished("00000001")));
+    assert!(s.run_monitor.as_ref().unwrap().monitor.finished);
+    assert!(!s.observe_monitor(1, &finished("00000001")));
+    // The next run of the session, under the same id: its first batch is its sequence 1.
+    assert!(s.observe_monitor(1, &batch(run("00000001"), 1, "two a")));
+    let ShownMonitor::Run(next) = s.monitor() else {
+        panic!("the next run is not shown");
+    };
+    assert_eq!((next.generation, &*next.run), (1, "00000001"));
+    assert_eq!(lines(&next.monitor), ["two a"]);
+    assert_eq!((next.monitor.opened, next.monitor.finished), (2, false));
+    assert!(s.observe_monitor(1, &batch(run("00000001"), 2, "two b")));
+    assert_eq!(
+        lines(&s.run_monitor.as_ref().unwrap().monitor),
+        ["two a", "two b"]
+    );
+    assert_eq!(lines(&first.monitor), ["one a", "one b"]);
+    // Another engine session's run of the id is a third monitor.
+    assert!(s.observe_monitor(2, &batch(run("00000001"), 1, "three")));
+    assert_eq!(s.run_monitor.as_ref().unwrap().monitor.opened, 3);
+}
+
 fn reading(role: &str, field: &str, text: &str) -> MonitorReading {
     MonitorReading {
         role: role.into(),

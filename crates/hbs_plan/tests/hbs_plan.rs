@@ -40,6 +40,8 @@ mod completion_table;
 #[cfg(feature = "fixtures")]
 mod csv_draft;
 #[cfg(feature = "fixtures")]
+mod csv_external;
+#[cfg(feature = "fixtures")]
 mod descriptor_contract;
 #[cfg(feature = "fixtures")]
 mod handover;

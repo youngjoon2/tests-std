@@ -20,13 +20,20 @@ rem      with certutil.exe: the SHA-256 of the ZIP in 64 lowercase hex digits, t
 rem      ZIP's name, ASCII, no line end. A file of either name that is there is replaced.
 rem   4. Checks the ZIP: removes target\dist\check\ (that folder only; rd does not follow a link) and
 rem      unpacks the ZIP into it anew with tar.exe; the unpacked files must be the files of
-rem      target\app\, the same paths and the same bytes (fc.exe /b); then target\dist\check\hbs.exe
-rem      help, started there by its path, must end with exit 0. target\dist\check\ stays: it is the
-rem      copy that was checked. (cmd.exe has no time bound for that start; ops\package-app.ps1 has
-rem      one of 60 s.)
+rem      target\app\, the same paths and the same bytes (fc.exe /b); no .exe or .dll there may hold
+rem      the name of a DLL of the VC++ runtime or the UCRT in its bytes (findstr.exe, any case:
+rem      vcruntime, msvcp1, msvcr1, concrt1, vccorlib1, ucrtbase, api-ms-win-crt-): the C runtime is
+rem      linked statically (.cargo\config.toml, +crt-static), so the folder runs on a PC without
+rem      the VC++ Redistributable; then target\dist\check\hbs.exe help, started there by its path,
+rem      must end with exit 0. target\dist\check\ stays: it is the copy that was checked.
+rem      (cmd.exe has no reader of the PE import table: a name an executable imports is in its
+rem      bytes, so this finds every such import, and also such a name anywhere else in the bytes;
+rem      ops\package-app.ps1 reads the import tables. cmd.exe has no time bound for the start of
+rem      hbs.exe; ops\package-app.ps1 has one of 60 s.)
 rem
 rem No option, no setting, no environment variable of its own; no other output folder. The programs
-rem it starts are those of %SystemRoot%\System32 (tar.exe, certutil.exe, fc.exe), by their paths.
+rem it starts are those of %SystemRoot%\System32 (tar.exe, certutil.exe, fc.exe, findstr.exe), by
+rem their paths.
 rem Exit code: 0 when the ZIP is written and checked; 1 when a program of Windows is missing, or the
 rem build, the version, the writing or the check fails, with a last line "[package-app] REFUSED:
 rem ..." or "[package-app] FAILED: ..." that says why; 2 when it is given an argument (it takes
@@ -46,7 +53,8 @@ set "_hbs_check=%_hbs_root%\target\dist\check"
 set "_hbs_tar=%SystemRoot%\System32\tar.exe"
 set "_hbs_certutil=%SystemRoot%\System32\certutil.exe"
 set "_hbs_fc=%SystemRoot%\System32\fc.exe"
-for %%P in ("%_hbs_tar%" "%_hbs_certutil%" "%_hbs_fc%") do if not exist "%%~P" (set "_hbs_lacking=%%~P" & goto :no_program)
+set "_hbs_findstr=%SystemRoot%\System32\findstr.exe"
+for %%P in ("%_hbs_tar%" "%_hbs_certutil%" "%_hbs_fc%" "%_hbs_findstr%") do if not exist "%%~P" (set "_hbs_lacking=%%~P" & goto :no_program)
 
 rem setlocal saved the current folder: the end of this script gives it back.
 cd /d "%_hbs_root%"
@@ -110,6 +118,14 @@ for /f "delims=" %%f in ('dir /b /s /a-d "%_hbs_app%"') do call :compare_app "%%
 for /f "delims=" %%f in ('dir /b /s /a-d "%_hbs_check%"') do call :compare_check "%%f"
 if defined _hbs_differ goto :differ
 echo [package-app] target\dist\check\ (the ZIP unpacked: the %_hbs_files% files of target\app\, the same bytes)
+rem The C runtime: no .exe or .dll of the copy names a DLL of the VC++ runtime or the UCRT.
+set "_hbs_images=0"
+set "_hbs_importing="
+set "_hbs_unreadable="
+for /f "delims=" %%f in ('dir /b /s /a-d "%_hbs_check%"') do call :check_runtime "%%f"
+if defined _hbs_unreadable goto :unreadable
+if defined _hbs_importing goto :runtime
+echo [package-app] target\dist\check\ (%_hbs_images% executables, none imports a DLL of the VC++ runtime or the UCRT)
 cd /d "%_hbs_check%"
 if errorlevel 1 (set "_hbs_code=no folder" & goto :help_failed)
 "%_hbs_check%\hbs.exe" help >nul 2>&1
@@ -160,6 +176,16 @@ exit /b 1
 :differ
 setlocal EnableDelayedExpansion
 echo [package-app] FAILED: target\dist\check\ ^(the ZIP unpacked^) is not target\app\: !_hbs_differ!
+exit /b 1
+
+:unreadable
+setlocal EnableDelayedExpansion
+echo [package-app] FAILED: the imports of target\dist\check\!_hbs_unreadable! cannot be read ^(findstr.exe ended with exit !_hbs_why!^); target\dist\check\ holds the unpacked copy.
+exit /b 1
+
+:runtime
+setlocal EnableDelayedExpansion
+echo [package-app] FAILED: !_hbs_importing! of target\dist\check\ import a DLL of the VC++ runtime or the UCRT ^(the C runtime is not linked statically^); target\dist\check\ holds the unpacked copy.
 exit /b 1
 
 :help_failed
@@ -253,6 +279,27 @@ set "item="
 if not exist "!_hbs_app!\!rel!" set "item=!rel! is not in target\app\"
 for /f "delims=" %%i in ("!item!") do (endlocal & set "_hbs_item=%%i")
 if defined _hbs_item call :add_difference
+exit /b 0
+
+:check_runtime
+rem The file %1 of target\dist\check\: when it is a .exe or a .dll, counts it in _hbs_images, and
+rem when its bytes hold the name of a DLL of the VC++ runtime or the UCRT (any case) appends its path
+rem below that folder to _hbs_importing, after ", " when it holds one already. When findstr.exe
+rem cannot read it, sets _hbs_unreadable to that path and _hbs_why to the exit code.
+if defined _hbs_unreadable exit /b 0
+if /i not "%~x1"==".exe" if /i not "%~x1"==".dll" exit /b 0
+set /a _hbs_images+=1 >nul
+"%_hbs_findstr%" /i /m /l /c:"vcruntime" /c:"msvcp1" /c:"msvcr1" /c:"concrt1" /c:"vccorlib1" /c:"ucrtbase" /c:"api-ms-win-crt-" "%~1" >nul 2>&1
+set "_hbs_found=%ERRORLEVEL%"
+if "%_hbs_found%"=="1" exit /b 0
+set "_hbs_file=%~1"
+set "_hbs_item="
+setlocal EnableDelayedExpansion
+set "rel=!_hbs_file:*%_hbs_check%\=!"
+for /f "delims=" %%i in ("!rel!") do (endlocal & set "_hbs_item=%%i")
+if not "%_hbs_found%"=="0" (set "_hbs_unreadable=%_hbs_item%" & set "_hbs_why=%_hbs_found%" & exit /b 0)
+if not defined _hbs_importing (set "_hbs_importing=%_hbs_item%" & exit /b 0)
+set "_hbs_importing=%_hbs_importing%, %_hbs_item%"
 exit /b 0
 
 :add_difference

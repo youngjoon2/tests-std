@@ -1,0 +1,21 @@
+version = 3
+
+[roles]
+"BUS-A" = "BUS_A"
+
+[[command]]
+names = ["SendCanMsgOnce"]
+kind = "action"
+type = "can@1"
+member = "send"
+role = "param:network"
+params = { id = "id", data = "data" }
+
+[[command]]
+names = ["ExpectCanRx"]
+kind = "expect"
+type = "can@1"
+member = "frame"
+role = "param:network"
+observe = "event"
+params = { id = "id", data = "expected" }

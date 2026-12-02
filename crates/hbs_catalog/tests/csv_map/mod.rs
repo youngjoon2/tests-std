@@ -3,7 +3,7 @@
 //! values each version takes and refuses.
 
 use hbs_catalog::fixtures::{csv_draft_commands, tree_csv_draft_map};
-use hbs_catalog::{CsvKind, CsvSource, decode_csv_map};
+use hbs_catalog::{CsvKind, CsvRole, CsvRoles, CsvSource, decode_csv_map};
 use hbs_schema::Tree;
 use hbs_schema::fixtures::{TreeBuilder, TreeItem};
 
@@ -144,7 +144,7 @@ fn version_1_takes_none_of_the_keys_of_version_2() {
         Some("member".into())
     );
     assert_eq!(refusal(&one_command(2, call, items())), None);
-    assert!(decode_csv_map(&one_command(3, call, items())).is_err());
+    assert!(decode_csv_map(&one_command(4, call, items())).is_err());
 }
 
 /// The rules of version 2 one by one: a call names `name@major`, has no type and no role; a
@@ -305,5 +305,135 @@ fn a_plain_key_of_version_2_has_no_unit_and_no_words() {
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect::<Vec<_>>(),
         [("level", "level"), ("speed", "mode")]
+    );
+}
+
+/// One line of `[roles]`: the key as written, the line, and the value.
+type RoleLine = (&'static str, &'static str, TreeItem);
+
+/// A map of `version` with the lines `roles` (written after `[roles]`, each with its item) and
+/// two actions of `example.bench@1`: `P` with `role = "param:bus"` and `F` with
+/// `role = "fixed:main"`. With `roles` `None` the file has no `[roles]`.
+fn with_roles(version: i128, roles: Option<&[RoleLine]>) -> Tree {
+    let mut text = format!("version = {version}\n");
+    if let Some(roles) = roles {
+        text.push_str("[roles]\n");
+        for (_, line, _) in roles {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    let command = |alias: &str, role: &str| {
+        format!(
+            "[[command]]\nnames = [\"{alias}\"]\nkind = \"action\"\ntype = \"example.bench@1\"\nmember = \"set\"\nrole = \"{role}\"\nparams = {{}}\n"
+        )
+    };
+    text.push_str(&command("P", "param:bus"));
+    text.push_str(&command("F", "fixed:main"));
+    let mut tree =
+        TreeBuilder::new("with_roles", &text).pair("version", TreeItem::integer(version));
+    if let Some(roles) = roles {
+        tree = tree.header(&["roles"]);
+        for (key, _, item) in roles {
+            tree = tree.pair(key, item.clone());
+        }
+    }
+    for (alias, role) in [("P", "param:bus"), ("F", "fixed:main")] {
+        tree = tree
+            .array_header(&["command"])
+            .pair("names", names(alias))
+            .pair("kind", text_item("action"))
+            .pair("type", text_item("example.bench@1"))
+            .pair("member", text_item("set"))
+            .pair("role", text_item(role))
+            .pair("params", TreeItem::inline(Vec::new()));
+    }
+    tree.finish()
+}
+
+fn text_item(value: &str) -> TreeItem {
+    TreeItem::text(value)
+}
+
+/// Version 3 (ADR 0066) takes the root table `[roles]`: each spelling with its role name, given
+/// to every `param:` command of the file and to no `fixed:` one; without `[roles]` a version 3
+/// command is as version 2 gives it. Versions 1 and 2 do not take `[roles]`. The table's rules
+/// each refuse with their word: no table, a value that is no role name, an empty spelling or
+/// one with surrounding white space (`roles`), two spellings of one role, a spelling that is
+/// the role of another entry (`roles (1:1)`). The slips these catch: `[roles]` taken by an
+/// earlier version, the table given to a fixed role or lost, a spelling matched without its
+/// letter case, any rule of the table not kept.
+#[test]
+fn version_3_takes_a_roles_table_for_its_param_roles() {
+    let bus = [("\"BUS-A\"", "\"BUS-A\" = \"BUS_A\"", text_item("BUS_A"))];
+    let decoded = decode_csv_map(&with_roles(3, Some(&bus))).unwrap_or_else(|d| panic!("{d:?}"));
+    let name = hbs_schema::fixtures::name;
+    let table = CsvRoles::new(vec![("BUS-A".to_owned(), name("BUS_A"))]);
+    assert_eq!(
+        decoded[0].role,
+        CsvRole::Spelled(name("bus"), table.clone())
+    );
+    assert_eq!(decoded[1].role, CsvRole::Fixed(name("main")));
+    assert_eq!(table.role("BUS-A"), Some(&name("BUS_A")));
+    assert_eq!(table.role("bus-a"), None);
+    assert_eq!(table.spelling("BUS_A"), Some("BUS-A"));
+    let plain = decode_csv_map(&with_roles(3, None)).unwrap_or_else(|d| panic!("{d:?}"));
+    assert_eq!(plain[0].role, CsvRole::Parameter(name("bus")));
+    for version in [1, 2] {
+        assert_eq!(
+            refusal(&with_roles(version, Some(&bus))),
+            Some("Expected version 1, 2 or 3 and known root keys".into()),
+            "{version}"
+        );
+    }
+    let cases: [(&[RoleLine], &str); 6] = [
+        (
+            &[("\"BUS-A\"", "\"BUS-A\" = \"1BUS\"", text_item("1BUS"))],
+            "roles",
+        ),
+        (
+            &[("\"BUS-A\"", "\"BUS-A\" = 1", TreeItem::integer(1))],
+            "roles",
+        ),
+        (&[("\"\"", "\"\" = \"BUS_A\"", text_item("BUS_A"))], "roles"),
+        (
+            &[("\" BUS-A\"", "\" BUS-A\" = \"BUS_A\"", text_item("BUS_A"))],
+            "roles",
+        ),
+        (
+            &[
+                ("\"BUS-A\"", "\"BUS-A\" = \"BUS_A\"", text_item("BUS_A")),
+                ("\"BUS.A\"", "\"BUS.A\" = \"BUS_A\"", text_item("BUS_A")),
+            ],
+            "roles (1:1)",
+        ),
+        (
+            &[
+                ("\"BUS-A\"", "\"BUS-A\" = \"BUS_A\"", text_item("BUS_A")),
+                ("BUS_A", "BUS_A = \"BUS_B\"", text_item("BUS_B")),
+            ],
+            "roles (1:1)",
+        ),
+    ];
+    for (case, (roles, word)) in cases.into_iter().enumerate() {
+        let decoded = decode_csv_map(&with_roles(3, Some(roles)));
+        let Err(diagnostic) = decoded else {
+            panic!("case {case} read")
+        };
+        assert_eq!(
+            diagnostic.message,
+            format!("Invalid [roles] · {word}"),
+            "case {case}"
+        );
+    }
+    // `roles` that is no table.
+    let text = "version = 3\nroles = \"BUS_A\"\n";
+    let tree = TreeBuilder::new("roles_text", text)
+        .pair("version", TreeItem::integer(3))
+        .pair("roles", text_item("BUS_A"))
+        .finish();
+    assert_eq!(
+        decode_csv_map(&tree).map_err(|d| d.message),
+        Err("Invalid [roles] · roles".to_owned())
     );
 }

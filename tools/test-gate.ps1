@@ -63,6 +63,15 @@ foreach ($scriptName in @('gate.ps1', 'third-party.ps1', 'vendor.ps1')) {
         . ([scriptblock]::Create($definitions[0].Extent.Text))
     }
 }
+# The C runtime check of ops\package-app.ps1 (REV-CRT): its reader of the PE import tables and its
+# names of the DLLs of the VC++ runtime and the UCRT, defined here from their one text there.
+$packageAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Repo 'ops\package-app.ps1'), [ref]$gateTokens, [ref]$gateErrors)
+if (@($gateErrors).Count -gt 0) { throw "ops\package-app.ps1 does not parse: $(@($gateErrors)[0].Message)" }
+foreach ($packageFunction in @('Get-PeImports', 'Test-RuntimeDll')) {
+    $definitions = @($packageAst.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $packageFunction }, $true))
+    if ($definitions.Count -ne 1) { throw "ops\package-app.ps1 defines $packageFunction $($definitions.Count) time(s); the self-tests use its one definition" }
+    . ([scriptblock]::Create($definitions[0].Extent.Text))
+}
 
 # ---- helpers --------------------------------------------------------------------------------
 
@@ -437,8 +446,13 @@ $script:FixtureCargoConfig = @'
 # "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network
 # (ADR 0055). No build jobs here: a plain cargo build takes cargo's default for the PC. The gate,
 # and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 2" themselves.
+# The C runtime of an MSVC target is linked statically: no executable imports the DLLs of the
+# VC++ runtime or the UCRT, so the app folder runs without the VC++ Redistributable (REV-CRT).
 [net]
 offline = true
+
+[target.'cfg(target_env = "msvc")']
+rustflags = ["-C", "target-feature=+crt-static"]
 
 [source.crates-io]
 replace-with = "vendored-sources"
@@ -3676,13 +3690,135 @@ function Get-FileListing([string]$Dir) {
     return ,([string[]]@($all | Where-Object { -not $_.EndsWith('\', [StringComparison]::Ordinal) }))
 }
 
+function New-PeImage([string[]]$Imports, [string[]]$Delayed, [bool]$Pe32, [int]$DelayAttributes) {
+    # The bytes of a PE image made by hand, never started: a DOS header (MZ, the PE header at
+    # 0x40), a COFF header (x64 or i386, one section), the optional header of PE32+ or, with $Pe32,
+    # PE32 (16 data directories), and one section .rdata at RVA 0x1000, file offset 0x200, that
+    # holds the import table (data directory 1) naming $Imports and the delay-load import table
+    # (data directory 13) naming $Delayed, each ended by a zero descriptor, then the names. The
+    # delay-load descriptors take the attributes $DelayAttributes; without bit 0 their name is a
+    # virtual address (image base + RVA), as old PE32 linkers wrote it.
+    $image = New-Object byte[] 0x400
+    $put = { param([int]$At, [long]$Value, [int]$Size) [Array]::Copy([BitConverter]::GetBytes($Value), 0, $image, $At, $Size) }
+    $image[0] = 0x4D; $image[1] = 0x5A
+    & $put 0x3C 0x40 4
+    & $put 0x40 0x00004550 4
+    $optional = 0x58
+    if ($Pe32) { $machine = 0x14C; $optionalSize = 224; $imageBase = 0x400000 } else { $machine = 0x8664; $optionalSize = 240; $imageBase = 0x140000000 }
+    & $put 0x44 $machine 2
+    & $put 0x46 1 2
+    & $put 0x54 $optionalSize 2
+    & $put 0x56 0x22 2
+    if ($Pe32) {
+        & $put $optional 0x10B 2
+        & $put ($optional + 28) $imageBase 4
+        & $put ($optional + 92) 16 4
+        $directories = $optional + 96
+    } else {
+        & $put $optional 0x20B 2
+        & $put ($optional + 24) $imageBase 8
+        & $put ($optional + 108) 16 4
+        $directories = $optional + 112
+    }
+    & $put ($optional + 32) 0x1000 4
+    & $put ($optional + 36) 0x200 4
+    $section = $optional + $optionalSize
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('.rdata'), 0, $image, $section, 6)
+    & $put ($section + 8) 0x200 4
+    & $put ($section + 12) 0x1000 4
+    & $put ($section + 16) 0x200 4
+    & $put ($section + 20) 0x200 4
+    # The section: the import descriptors, the delay-load descriptors, then the names.
+    $importRva = 0x1000
+    $delayRva = $importRva + 20 * ($Imports.Count + 1)
+    $nameRva = $delayRva + 32 * ($Delayed.Count + 1)
+    $file = { param([int]$Rva) $Rva - 0x1000 + 0x200 }
+    for ($i = 0; $i -lt $Imports.Count; $i++) {
+        & $put ((& $file $importRva) + 20 * $i + 12) $nameRva 4
+        [Array]::Copy([Text.Encoding]::ASCII.GetBytes($Imports[$i]), 0, $image, (& $file $nameRva), $Imports[$i].Length)
+        $nameRva += $Imports[$i].Length + 1
+    }
+    for ($i = 0; $i -lt $Delayed.Count; $i++) {
+        $at = (& $file $delayRva) + 32 * $i
+        & $put $at $DelayAttributes 4
+        $address = [long]$nameRva
+        if (($DelayAttributes -band 1) -eq 0) { $address += $imageBase }
+        & $put ($at + 4) $address 4
+        [Array]::Copy([Text.Encoding]::ASCII.GetBytes($Delayed[$i]), 0, $image, (& $file $nameRva), $Delayed[$i].Length)
+        $nameRva += $Delayed[$i].Length + 1
+    }
+    if ($Imports.Count -gt 0) {
+        & $put ($directories + 8) $importRva 4
+        & $put ($directories + 12) (20 * ($Imports.Count + 1)) 4
+    }
+    if ($Delayed.Count -gt 0) {
+        & $put ($directories + 13 * 8) $delayRva 4
+        & $put ($directories + 13 * 8 + 4) (32 * ($Delayed.Count + 1)) 4
+    }
+    return ,$image
+}
+
+function Test-RuntimeImports {
+    # The C runtime check of ops\package-app.ps1 (REV-CRT) on hand-made images: Get-PeImports reads
+    # the import table and the delay-load import table of PE32+ and PE32 (relative and virtual
+    # addresses), in file order, and refuses what is not such an image; Test-RuntimeDll takes the
+    # DLLs of the VC++ runtime and the UCRT in any case and no other DLL of Windows.
+    $dir = Join-Path $script:Root 'runtime-imports'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $cases = @(
+        [pscustomobject]@{ Name = 'pe32plus'; Imports = [string[]]@('KERNEL32.dll', 'VCRUNTIME140.dll'); Delayed = [string[]]@('api-ms-win-crt-heap-l1-1-0.dll'); Pe32 = $false; Attributes = 1 }
+        [pscustomobject]@{ Name = 'pe32-virtual'; Imports = [string[]]@('KERNEL32.dll'); Delayed = [string[]]@('ucrtbase.dll', 'USER32.dll'); Pe32 = $true; Attributes = 0 }
+        [pscustomobject]@{ Name = 'none'; Imports = [string[]]@(); Delayed = [string[]]@(); Pe32 = $false; Attributes = 1 }
+    )
+    foreach ($case in $cases) {
+        $path = Join-Path $dir "$($case.Name).exe"
+        [IO.File]::WriteAllBytes($path, (New-PeImage $case.Imports $case.Delayed $case.Pe32 $case.Attributes))
+        $want = [string[]]@(@($case.Imports) + @($case.Delayed))
+        $got = [string[]](Get-PeImports $path)
+        Record "runtime-imports-read-$($case.Name)" ($got.Count -eq $want.Count -and (($got -join '|') -ceq ($want -join '|'))) "read $(Format-Items $got), wanted $(Format-Items $want)"
+    }
+    # Not such an image: a text, a file cut before its section, a header without the PE signature,
+    # an import table outside the section.
+    $whole = New-PeImage ([string[]]@('VCRUNTIME140.dll')) ([string[]]@()) $false 1
+    $cut = New-Object byte[] 0x200
+    [Array]::Copy($whole, $cut, 0x200)
+    $unsigned = [byte[]]$whole.Clone()
+    $unsigned[0x40] = 0x58
+    # The import table's RVA (data directory 1 of PE32+ at 0x58 + 112 + 8) past the one section.
+    $outside = [byte[]]$whole.Clone()
+    [Array]::Copy([BitConverter]::GetBytes([int]0x5000), 0, $outside, 0x58 + 112 + 8, 4)
+    foreach ($bad in @(
+            [pscustomobject]@{ Name = 'text'; Bytes = [Text.Encoding]::ASCII.GetBytes("stand-in for hbs.exe`n"); Reason = 'it has no MZ header' }
+            [pscustomobject]@{ Name = 'cut'; Bytes = $cut; Reason = 'it ends before offset 528' }
+            [pscustomobject]@{ Name = 'outside'; Bytes = $outside; Reason = 'the address 0x5000 lies in no section' }
+            [pscustomobject]@{ Name = 'no-signature'; Bytes = $unsigned; Reason = 'it has no PE signature' })) {
+        $path = Join-Path $dir "$($bad.Name).exe"
+        [IO.File]::WriteAllBytes($path, [byte[]]$bad.Bytes)
+        $message = ''
+        try { [void](Get-PeImports $path) } catch { $message = $_.Exception.Message }
+        Record "runtime-imports-refuse-$($bad.Name)" ($message.Contains($bad.Reason)) "message: '$message'"
+    }
+    # The C# stand-in program of the fixtures imports mscoree.dll only.
+    $standIn = [string[]](Get-PeImports $script:StandInExe)
+    Record 'runtime-imports-read-the-stand-in' (($standIn -join '|') -ceq 'mscoree.dll') "read $(Format-Items $standIn)"
+    $runtime = @('VCRUNTIME140.dll', 'vcruntime140_1.dll', 'MSVCP140.dll', 'msvcp140_atomic_wait.dll', 'MSVCR120.dll', 'concrt140.dll', 'vccorlib140.dll',
+        'ucrtbase.dll', 'UCRTBASED.DLL', 'api-ms-win-crt-runtime-l1-1-0.dll', 'API-MS-WIN-CRT-HEAP-L1-1-0.DLL')
+    $windows = @('KERNEL32.dll', 'msvcrt.dll', 'mscoree.dll', 'api-ms-win-core-synch-l1-2-0.dll', 'bcryptprimitives.dll', 'ntdll.dll', 'USER32.dll', 'd3d11.dll')
+    $missed = @($runtime | Where-Object { -not (Test-RuntimeDll $_) })
+    $taken = @($windows | Where-Object { Test-RuntimeDll $_ })
+    Record 'runtime-dll-names' ($missed.Count -eq 0 -and $taken.Count -eq 0) "runtime DLLs not taken: $(Format-Items $missed); Windows DLLs taken: $(Format-Items $taken)"
+}
+
 function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
     # ops\package-app.ps1 and ops\package-app.cmd (IMP-013, decision C of J112) in the cmd.exe
     # fixture after the build-app cases: each builds the release app folder through its build-app
     # (stand-in cargo), names the ZIP by the version of the fixture's Cargo.toml (7.8.9), writes it
     # and its SHA-256, unpacks it into target\dist\check\ and starts hbs.exe help there (the
     # stand-in program records the start). The ZIP holds the files of target\app\ with their
-    # bytes, never a dev build's folder.
+    # bytes, never a dev build's folder. The check reads the imports of each executable of the
+    # copy (REV-CRT): every built executable is the C# stand-in program (it imports mscoree.dll
+    # only), and a hand-made image that imports a DLL of the VC++ runtime or the UCRT fails it.
+    Test-RuntimeImports
     $bin = $Fixture.Bin
     $repo = $Fixture.Repo
     $release = Join-Path $repo 'target\release'
@@ -3694,9 +3830,18 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
     $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
     # hbs.exe of the build: a program that runs, so that the check can start it; and one that
     # runs and ends with exit 3.
+    # The other executables: PE images, as a build leaves them, that import no runtime DLL.
     $hbs = Join-Path $release 'hbs.exe'
-    $textHbs = [IO.File]::ReadAllBytes($hbs)
-    [IO.File]::Copy($script:StandInExe, $hbs, $true)
+    $sim = Join-Path $release 'hbs-sim.exe'
+    $texts = @{}
+    foreach ($exe in [IO.Directory]::GetFiles($release, '*.exe')) {
+        $texts[$exe] = [IO.File]::ReadAllBytes($exe)
+        [IO.File]::Copy($script:StandInExe, $exe, $true)
+    }
+    if (-not $texts.ContainsKey($hbs) -or -not $texts.ContainsKey($sim)) { throw "The fixture's target\release\ lacks hbs.exe or hbs-sim.exe" }
+    $gdbDriver = @(@($Drivers) | Where-Object { $_.Bin -ceq 'hbs-driver-gdb' })
+    if ($gdbDriver.Count -ne 1) { throw 'The debugger drivers name hbs-driver-gdb not once' }
+    $gdb = Join-Path $release 'hbs-driver-gdb.exe'
     $failing = Join-Path $Fixture.Base 'standin\exit3.exe'
     Write-Text (Join-Path $Fixture.Base 'standin\exit3.cs') "// Fixture program of tools/test-gate.ps1: ends with exit 3.`npublic static class ExitThree { public static int Main() { return 3; } }`n"
     $built = Invoke-Native $script:Csc @('/nologo', '/noconfig', "/out:$failing", (Join-Path $Fixture.Base 'standin\exit3.cs')) 'package-app-exit3-build.log'
@@ -3778,6 +3923,30 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
             Record "package-app-$shell-check-fails-when-hbs-help-fails" ($run.Code -eq 1 -and $run.Last -ceq '[package-app] FAILED: target\dist\check\hbs.exe help did not end with exit 0 (exit 3); target\dist\check\ holds the unpacked copy.' -and
                 (Test-Path -LiteralPath (Join-Path $check 'hbs.exe') -PathType Leaf)) "exit $($run.Code): $($run.Text)"
 
+            # An executable of the copy that imports a DLL of the VC++ runtime or the UCRT (the
+            # import table of hbs-sim.exe; the delay-load table of the gdb driver in its template's
+            # folder): the check fails before hbs.exe starts and keeps the copy.
+            $runtimeCases = @(
+                [pscustomobject]@{ Name = 'import'; File = $sim; Image = (New-PeImage ([string[]]@('KERNEL32.dll', 'VCRUNTIME140.dll')) ([string[]]@()) $false 1); Listed = 'hbs-sim.exe' }
+                [pscustomobject]@{ Name = 'delay-import'; File = $gdb; Image = (New-PeImage ([string[]]@('KERNEL32.dll')) ([string[]]@('api-ms-win-crt-runtime-l1-1-0.dll')) $false 1)
+                    Listed = "templates\$($gdbDriver[0].Template)\hbs-driver-gdb.exe" })
+            foreach ($case in $runtimeCases) {
+                [IO.File]::WriteAllBytes($case.File, [byte[]]$case.Image)
+                try { $run = Invoke-OpsScript 'package-app' $shell $Fixture @() $fakeProfile "package-app-$shell-runtime-$($case.Name).log" } finally { [IO.File]::Copy($script:StandInExe, $case.File, $true) }
+                Record "package-app-$shell-check-fails-on-a-runtime-dll-$($case.Name)" ($run.Code -eq 1 -and
+                    $run.Last -ceq "[package-app] FAILED: $($case.Listed) of target\dist\check\ import a DLL of the VC++ runtime or the UCRT (the C runtime is not linked statically); target\dist\check\ holds the unpacked copy." -and
+                    (Test-Path -LiteralPath (Join-Path $check $case.Listed) -PathType Leaf) -and @(Get-Calls $check 'hbs').Count -eq 0) "exit $($run.Code): $($run.Text)"
+            }
+            if ($shell -eq 'ps1') {
+                # The .ps1 reads the import tables: a file that is no PE image fails its check (the
+                # .cmd looks for the names in the bytes only).
+                Write-Text $sim "stand-in for hbs-sim.exe`n"
+                try { $run = Invoke-OpsScript 'package-app' $shell $Fixture @() $fakeProfile "package-app-$shell-runtime-unreadable.log" } finally { [IO.File]::Copy($script:StandInExe, $sim, $true) }
+                Record "package-app-$shell-check-fails-on-an-executable-it-cannot-read" ($run.Code -eq 1 -and
+                    $run.Last -ceq '[package-app] FAILED: the imports of target\dist\check\hbs-sim.exe cannot be read (it has no MZ header); target\dist\check\ holds the unpacked copy.' -and
+                    @(Get-Calls $check 'hbs').Count -eq 0) "exit $($run.Code): $($run.Text)"
+            }
+
             # An argument is refused before anything runs.
             foreach ($case in @(
                     [pscustomobject]@{ Name = "package-app-$shell-takes-no-argument"; Argument = 'now' }
@@ -3790,7 +3959,7 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
         }
     } finally {
         [IO.File]::WriteAllText($manifest, $original, $script:Utf8)
-        [IO.File]::WriteAllBytes($hbs, $textHbs)
+        foreach ($exe in @($texts.Keys)) { [IO.File]::WriteAllBytes($exe, [byte[]]$texts[$exe]) }
     }
 }
 

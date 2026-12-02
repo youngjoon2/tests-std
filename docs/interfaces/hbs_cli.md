@@ -2110,7 +2110,7 @@ pack test는 기술 파일을 읽어 공통 구조·타입 검사를 통과시�
 
 pack enable은 매니페스트의 실행 줄, 명시한 인터프리터 경로, 통신 수단, 라이선스, 해시와 해시가 덮지 못하는 외부 코드/장비를 먼저 보인다. stdin 한 줄의 팩 id가 정확히 일치할 때만 그 현재 digest를 기록한다. 다른 id나 EOF는 허용을 기록하지 않는다. 인터프리터 선언에는 명시한 절대 경로가 필수이며 PATH 검색은 없다. 개발 중 상태를 만드는 CLI 선택은 없다. 뒤에 바뀜(꾸러미 PKX, ADR 0060): `pack dev`가 만들고 `pack disable`이 거둔다(끝의 「꾸러미 PKX」).
 
-pack list는 제품·사용자·프로젝트 자리와 상태를 보인다. 고정 문구는 ux 3절을 그대로 쓴다. 제품 확인됨을 미검증으로 보이거나 읽지 않은 자리를 빈 성공으로 바꾸지 않는다. 링크한 팩 폴더의 거부와 레지스트리 문제도 이유를 남긴다. 뒤에 더함(꾸러미 BB3-FIX-FN, 검토 BB3-FN의 F8): 준 프로젝트 폴더가 폴더가 아니면(없거나 파일이면) 그 위의 프로젝트를 찾지 않고 `hbs: Pack <폴더>: Unavailable (No such folder)` / `hbs: 팩 <폴더>: 쓸 수 없음(폴더 없음)`으로 거부한다(종료 2, 목록 없음). 있는 폴더가 어느 프로젝트에도 들지 않으면 앞처럼 `No project file` / `프로젝트 파일 없음`이다. 앞에는 프로젝트 안의 없는 하위 폴더가 그 프로젝트의 팩을 0으로 보였고, 프로젝트 밖의 없는 폴더는 `프로젝트 파일 없음`이었다. 시험: `tests/pack_commands`의 `list_of_a_folder_that_is_not_there_is_refused_and_lists_nothing`.
+pack list는 제품·사용자·프로젝트 자리와 상태를 보인다. 고정 문구는 ux 3절을 그대로 쓴다. 제품 확인됨을 미검증으로 보이거나 읽지 않은 자리를 빈 성공으로 바꾸지 않는다. 링크한 팩 폴더의 거부와 레지스트리 문제도 이유를 남긴다. 뒤에 더함(꾸러미 BB3-FIX-FN, 검토 BB3-FN의 F8): 준 프로젝트 폴더가 폴더가 아니면(없거나 파일이면) 그 위의 프로젝트를 찾지 않고 `hbs: Pack <폴더>: Unavailable (No such folder)` / `hbs: 팩 <폴더>: 쓸 수 없음(폴더 없음)`으로 거부한다(종료 2, 목록 없음). 있는 폴더가 어느 프로젝트에도 들지 않으면 앞처럼 `No project file` / `프로젝트 파일 없음`이다. 앞에는 프로젝트 안의 없는 하위 폴더가 그 프로젝트의 팩을 0으로 보였고, 프로젝트 밖의 없는 폴더는 `프로젝트 파일 없음`이었다. 시험: `tests/pack_commands`의 `list_of_a_folder_that_is_not_there_is_refused_and_lists_nothing`. 뒤에 더함(꾸러미 REV-CSV1, ADR 0066): 대응표(`csv-map.toml`)가 레지스트리에 든 선택된 팩은 그 팩의 줄 바로 아래에 대응표 줄 하나를 둔다: `  CSV map: <n> commands` / `  대응표: 명령 <n>개`, 그 대응표가 다른 팩의 타입을 가리키면 ` · types of other packs: can@1 (std), …` / ` · 바깥 타입: can@1(std), …`가 붙는다(타입 id 차례, 괄호는 그 타입을 주는 선택된 팩, 없으면 `(no selected pack)` / `(선택된 팩 없음)`). 값은 `Registry::csv_maps`다. 선택되지 않은 팩과 대응표를 읽지 못한 팩에는 줄이 없다(읽지 못함은 레지스트리 문제 줄이 말한다). 끝 코드는 그대로다. 시험: `tests/convert`의 `external_csv_conventions_and_a_map_of_another_pack_s_type_convert`.
 
 probe는 지정한 벤치의 장비에 대해 선언된 열기 효과를 보이고 장비 잠금, 열기, 제어선 보고와 신원 질의를 수행한다. TRACE32는 5단계 몫이다. 탐침은 보낸 바이트, 받은 원문, 신원 상태를 보여도 검증 수준을 올리거나 저장하지 않는다. 글은 `hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)`이다. 소유자의 실제 실행은 소유자 확인 필요다.
 
@@ -2307,7 +2307,7 @@ CSV 테스트 파일을 새 `.hbt` 파일로 만든다. 엄격한 변환(ADR 003
 2. CSV 파일을 테스트 파일의 한도로 읽는다(`InputClass::Test`). 읽지 못하거나 UTF-8이 아니면 8.2절의 글이고 종료 2다.
 3. 레지스트리는 새 파일의 자리에 있는 테스트 파일이 읽는 것이다: 20.4절의 A2(그 프로젝트와 프로젝트 파일)와 A3(제품 자리, 설치의 사용자 자리, 프로젝트 자리, 이 PC의 신뢰 기록을 검사처럼 읽음)이다(`loader::conversion_registry`). 프로젝트 파일의 진단과 레지스트리 문제 줄을 20.9절대로 쓴다. 멈춤은 그 글을 쓰고 `CliError`다. CSV 파일은 프로젝트 밖에 있어도 된다.
 4. `--draft`가 없으면 `scenario_csv::convert`(CSV에서), 있으면 `scenario_csv::draft`다. 거절되면 거절마다 한 줄을 `err`에 쓰고(`<CSV 경로>:<Refusal::label>`, 예 `a.csv:3 · 변환할 수 없음(풀리지 않음: PowerCycle) · 1,2,PowerCycle,count=3,0,설명`) 마지막 줄을 더한다. 아무것도 만들지 않는다.
-5. 새 파일을 없을 때만 만든다(`hbs_files::save_file`의 `SaveBaseline::Absent`, 임시 파일과 바꾸기). 초안이면 그 한 줄을 `out`에 쓴다. 엄격한 변환은 `out`에 쓰지 않는다.
+5. 새 파일을 없을 때만 만든다(`hbs_files::save_file`의 `SaveBaseline::Absent`, 임시 파일과 바꾸기). 초안이면 그 한 줄을 `out`에 쓴다. 엄격한 변환은 `out`에 쓰지 않는다. 뒤에 더함(꾸러미 REV-CSV1, ADR 0066): CSV의 시간 열 머리가 `Timeout`이면(`scenario_csv::time_header`) 만든 뒤 그 사실 한 줄을 `out`에 먼저 쓴다(23.3). 엄격한 변환도 그 줄은 쓴다.
 
 ### 23.3 끝 코드와 글
 
@@ -2321,11 +2321,12 @@ CSV 테스트 파일을 새 `.hbt` 파일로 만든다. 엄격한 변환(ADR 003
 - 새 파일이 있음: `hbs: <새 파일>: the file already exists. Not written` / `hbs: <새 파일>: 파일이 이미 있다. 쓰지 않았다`. 저장 사이에 생긴 파일도 이 글이다.
 - 변환하지 않음: 거절 줄 다음에 `hbs: <CSV 파일>: not converted (<n> listed above). Nothing written` / `hbs: <CSV 파일>: 변환하지 않았다(위에 적은 <n>개). 아무것도 쓰지 않았다`.
 - 저장 실패: 19.8절의 `save_failed`와 남은 임시 파일의 글(`fmt`와 같다).
+- 별칭 줄(꾸러미 REV-CSV1, ADR 0066): 머리 `Timeout`의 CSV로 파일을 만들면 `<CSV 파일> · header Timeout read as WindowTime` / `<CSV 파일> · 머리 Timeout을 WindowTime으로 읽음`을 `out`에 쓴다. 초안이면 요약 줄 앞이다. 끝 코드는 바뀌지 않는다. 만들지 않았으면 쓰지 않는다. `WindowTime` 머리의 CSV에는 이 줄이 없다.
 - `out`을 쓰지 못하면 8.5절의 `Output` 글을 `err`에 쓰고 코드는 그대로다.
 
 ### 23.4 시험
 
-`tests/convert`: 인자의 꼴과 사용법 오류(`convert_takes_a_csv_a_new_hbt_and_draft_once`), 이 프로세스에서 부른 명령으로 판 2 대응표를 지닌 프로젝트 팩을 읽어 엄격한 변환·그 거절·초안과 요약 줄·자리 없는 초안의 바이트(`convert_makes_the_strict_conversion_or_the_draft`), 덮어쓰지 않음·없는 CSV·읽히지 않는 행(`convert_writes_over_nothing_and_needs_a_csv_that_reads`). 도움말과 명령 없음의 글은 `tests/fx_cli`, `tests/binary`, `src/main.rs`의 단위 시험이 본다.
+`tests/convert`: 인자의 꼴과 사용법 오류(`convert_takes_a_csv_a_new_hbt_and_draft_once`), 이 프로세스에서 부른 명령으로 판 2 대응표를 지닌 프로젝트 팩을 읽어 엄격한 변환·그 거절·초안과 요약 줄·자리 없는 초안의 바이트(`convert_makes_the_strict_conversion_or_the_draft`), 덮어쓰지 않음·없는 CSV·읽히지 않는 행(`convert_writes_over_nothing_and_needs_a_csv_that_reads`). 사실 자료 부록 A의 손 CSV와 대응표만 가진 팩(판 3, std `can@1`)으로 머리 `Timeout`·번호 0·`[roles]`의 철자가 슬롯 규칙까지 가고 별칭 줄을 내며, 바깥 타입의 대응표가 바뀌고, `pack list`가 대응표 줄과 공급 팩을 보임(`external_csv_conventions_and_a_map_of_another_pack_s_type_convert`, ADR 0066). 도움말과 명령 없음의 글은 `tests/fx_cli`, `tests/binary`, `src/main.rs`의 단위 시험이 본다.
 
 ## 5단계 계약 39 · 코드 명령
 

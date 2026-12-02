@@ -241,6 +241,12 @@ impl Registry {
         &self.csv
     }
 
+    /// The CSV map of each selected pack that has one (ADR 0066): its entries and the types of
+    /// other packs they name, each with the selected pack that gives it. What the pack list says.
+    pub fn csv_maps(&self) -> Vec<crate::CsvMapSummary> {
+        self.csv.summaries(&self.packs)
+    }
+
     pub fn vendors(&self) -> &crate::VendorSet {
         &self.vendors
     }
