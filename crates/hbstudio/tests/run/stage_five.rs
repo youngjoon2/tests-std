@@ -1,5 +1,5 @@
 use super::{
-    events::{Events, os_exit, phase, supervisor},
+    events::{Events, os_exit, phase, supervisor, supervisor_alone},
     real::{choose_dut, events, launch},
 };
 use crate::{scenario as editor, support::ScratchApp};
@@ -38,7 +38,7 @@ async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Ar
 async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     cx: &mut TestAppContext,
 ) {
-    if supervisor(
+    if supervisor_alone(
         "run::stage_five::breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame",
     ) {
         return;
@@ -323,7 +323,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
 async fn deleting_the_selected_record_requires_the_second_choice_and_preserves_other_bytes(
     cx: &mut TestAppContext,
 ) {
-    if supervisor(
+    if supervisor_alone(
         "run::stage_five::deleting_the_selected_record_requires_the_second_choice_and_preserves_other_bytes",
     ) {
         return;
@@ -602,7 +602,9 @@ async fn pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confi
 
 #[gpui::test]
 async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut TestAppContext) {
-    if supervisor("run::stage_five::losing_control_at_a_breakpoint_preserves_the_recorded_cause") {
+    if supervisor_alone(
+        "run::stage_five::losing_control_at_a_breakpoint_preserves_the_recorded_cause",
+    ) {
         return;
     }
     let scratch = ScratchApp::new("debug-control-loss");

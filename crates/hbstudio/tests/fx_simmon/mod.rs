@@ -215,7 +215,9 @@ async fn await_readings(h: &AppHarness, panel: &Entity<MonitorPanel>, keys: &[&s
 async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     cx: &mut TestAppContext,
 ) {
-    if hbs_testkit::supervise(
+    // The real engine's 3 s lease decides the verdict: the worker runs while no other supervised
+    // case of this test process runs (LOAD-3, as `run::events::supervisor_alone`).
+    if hbs_testkit::supervise_alone(
         "fx_simmon::the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end",
         hbs_testkit::Limits {
             case: Duration::from_secs(90),
