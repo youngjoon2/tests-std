@@ -57,7 +57,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `hbs_script` | 순수 | `.hbt` 구문을 명령 지식 없이 해석, 조건 문법, 구조 편집 | | [pure.md](pure.md#hbs_script) | [hbs_script.md](../../interfaces/hbs_script.md) |
 | `hbs_catalog` | 순수 | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | | [pure.md](pure.md#hbs_catalog) | [hbs_catalog.md](../../interfaces/hbs_catalog.md) |
 | `hbs_bench` | 순수 | 벤치, DUT 프로필(`extends`), 시뮬레이션 모델, 매니페스트, 기술 파일, 복호기, 템플릿 파서, 역할 해석, 한계, 안전 지문 | | [pure.md](pure.md#hbs_bench) | [hbs_bench.md](../../interfaces/hbs_bench.md) |
-| `hbs_keymap` | 순수 | 키 글자, 닫힌 문맥, 동작의 키 정책과 카탈로그, 잠긴 묶음, 사용자 키 파일의 행, 유효 표와 충돌(KEY-C 골격) | | [pure.md](pure.md#hbs_keymap) | [hbs_keymap.md](../../interfaces/hbs_keymap.md) |
+| `hbs_keymap` | 순수 | 키 글자, 닫힌 문맥, 동작의 키 정책과 카탈로그, 잠긴 묶음, 사용자 키 파일의 행, 유효 표와 충돌(KEY-N1이 구현, 부르는 쪽은 KEY-G1부터) | | [pure.md](pure.md#hbs_keymap) | [hbs_keymap.md](../../interfaces/hbs_keymap.md) |
 | `hbs_plan` | 순수 | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | | [pure.md](pure.md#hbs_plan) | [hbs_plan.md](../../interfaces/hbs_plan.md) |
 | `hbs_engine` | 순수 | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | | [pure.md](pure.md#hbs_engine) | [hbs_engine.md](../../interfaces/hbs_engine.md), [safety-gate.md](../../interfaces/safety-gate.md) |
 | `hbs_record` | 순수 | 사건 모델, 판정 접기, 내보내기 | | [pure.md](pure.md#hbs_record) | [hbs_record.md](../../interfaces/hbs_record.md) |
@@ -241,7 +241,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | 상태 낱말, 두 언어, 설정 창 (FS-UI-4, FS-UI-7, FS-UI-8) | `hbs_schema`, `hbs_view_settings` | `crates/hbs_schema/src/language.rs`, `crates/hbs_view_settings/src/view.rs`, `crates/hbs_workspace/src/settings.rs` | [pure.md](pure.md#hbs_schema), [app.md](app.md#hbs_view_settings), [app.md](app.md#hbs_workspace) |
 | 환영 탭과 새 프로젝트 마법사 (FS-UI-5, FS-UI-6) | `hbs_view_welcome`, `hbs_view_dut` | `crates/hbs_view_welcome/src/lib.rs`, `crates/hbs_view_dut/src/new_project.rs`, `crates/hbs_workspace/src/new_project.rs` | [app.md](app.md#hbs_view_welcome), [app.md](app.md#hbs_view_dut), [app.md](app.md#hbs_workspace) |
 | 키보드와 IME, Zed 모양과 각진 모서리 (FS-UI-9, FS-UI-10) | `hbs_ui`, `hbstudio`(창의 바깥 모서리) | `crates/hbs_ui/src/focus.rs`, `crates/hbs_ui/src/input_buffer.rs`, `crates/hbs_ui/src/metrics.rs`, `crates/hbs_ui/src/toggle.rs`(토글 스위치의 조금 둥근 모서리, [ADR 0050](../../adr/0050-rounded-toggle-switch.md)), `crates/hbstudio/src/app_window.rs`(창을 여는 한 곳 `app_window::open`, [ADR 0049](../../adr/0049-square-window-corners.md)) | [app.md](app.md#hbs_ui), [app.md](app.md#hbstudio) |
-| 사용자 키 파일, 유효 표, 키 편집기, 잠긴 안전 키 (계약만, `functional-spec.md` 4.7절) | `hbs_keymap`, KEY-G1부터 `hbs_shell`, `hbs_workspace`, `hbs_view_settings`, `hbs_ui`, `hbstudio` | `crates/hbs_keymap/src/table.rs`, `crates/hbs_keymap/src/catalog.rs`, `crates/hbs_keymap/src/file.rs` | [pure.md](pure.md#hbs_keymap) |
+| 사용자 키 파일, 유효 표, 키 편집기, 잠긴 안전 키 (순수 판정만 KEY-N1이 구현, 앱에는 아직 없음, `functional-spec.md` 4.7절) | `hbs_keymap`, KEY-G1부터 `hbs_shell`, `hbs_workspace`, `hbs_view_settings`, `hbs_ui`, `hbstudio` | `crates/hbs_keymap/src/table.rs`(행의 판정, 유효 표, 충돌), `crates/hbs_keymap/src/keys.rs`(키 글자), `crates/hbs_keymap/src/catalog.rs`, `crates/hbs_keymap/src/file.rs` | [pure.md](pure.md#hbs_keymap) |
 
 ### 3.15 비기능 (QLT)
 

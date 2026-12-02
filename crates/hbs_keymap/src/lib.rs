@@ -12,10 +12,10 @@
 //! registration of the table (`hbs_shell`, `hbs_ui`, `hbstudio`). The crate is pure: no IO, no
 //! clock, no thread.
 //!
-//! Contract change KEY-C wrote the types, the constants and the spellings; they are real. The
-//! functions that need the rules (`KeySequence::parse`, `Catalog::new`, `decode_keymap`,
-//! `effective`, `check_candidate`, `continuations`) are skeletons that answer the error
-//! `NotInThisStage` until package KEY-N1 fills them and removes the variants.
+//! Contract change KEY-C wrote the types, the constants and the spellings; package KEY-N1 wrote
+//! the rules (`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`,
+//! `check_candidate`, `continuations`) and the two reads of the table that the places showing
+//! keys use (`EffectiveTable::shown_key`, `EffectiveTable::composition_bindings`).
 
 pub mod action;
 pub mod catalog;
@@ -40,6 +40,6 @@ pub use keys::{
 };
 pub use reason::RowReason;
 pub use table::{
-    Binding, Candidate, Conflict, ConflictKind, EffectiveTable, KeymapError, RowOutcome, RowRef,
+    Binding, Candidate, Conflict, ConflictKind, EffectiveTable, RowOutcome, RowRef,
     check_candidate, continuations, effective,
 };

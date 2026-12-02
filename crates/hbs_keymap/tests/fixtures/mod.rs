@@ -1,7 +1,7 @@
 //! The hand-written data of `fixtures/s12/keymap/` (`hbs_keymap.md` 13): the files are read,
 //! the small catalog keeps the catalog's rules, and every expectation of `keymap.cases` is well
-//! formed against the files and the catalog. Package KEY-N1 runs the expectations themselves
-//! once the rules exist; these tests keep the hand-written data from drifting before that.
+//! formed against the files and the catalog. The module `cases` runs the expectations
+//! themselves against the code; these tests keep the hand-written data from drifting on its own.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,11 +10,11 @@ use hbs_keymap::{
     LOCKED_CONTEXTS, LOCKED_KEYS, RowKind, RowReason,
 };
 
-const CATALOG: &str = include_str!("../../../../fixtures/s12/keymap/catalog.lines");
-const CASES: &str = include_str!("../../../../fixtures/s12/keymap/keymap.cases");
+pub(crate) const CATALOG: &str = include_str!("../../../../fixtures/s12/keymap/catalog.lines");
+pub(crate) const CASES: &str = include_str!("../../../../fixtures/s12/keymap/keymap.cases");
 
 /// Every key file of the folder with its text.
-const FILES: [(&str, &str); 16] = [
+pub(crate) const FILES: [(&str, &str); 16] = [
     (
         "empty.keymap.toml",
         include_str!("../../../../fixtures/s12/keymap/empty.keymap.toml"),
@@ -82,14 +82,14 @@ const FILES: [(&str, &str); 16] = [
 ];
 
 /// The records of one hand file: the line number of each and its fields.
-type Records<'a> = Vec<(usize, Vec<&'a str>)>;
+pub(crate) type Records<'a> = Vec<(usize, Vec<&'a str>)>;
 
 /// The expectations of `keymap.cases`: each case's file and its expectation records.
 type Cases<'a> = Vec<(&'a str, Records<'a>)>;
 
 /// The records of a lines file: each line that is not the header, empty or a `#` comment,
 /// split at `|`, with its line number.
-fn records<'a>(text: &'a str, header: &str) -> Records<'a> {
+pub(crate) fn records<'a>(text: &'a str, header: &str) -> Records<'a> {
     let mut lines = text.lines();
     assert_eq!(lines.next(), Some(header), "the first line is the header");
     lines
