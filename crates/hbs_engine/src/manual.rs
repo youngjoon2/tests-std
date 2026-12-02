@@ -70,6 +70,15 @@ impl Run {
         if !position {
             return Err(unexpected("manual request has a stale execution position"));
         }
+        // ENG-LATE fix round 1: the ladder ended this device's adapter and none is open.
+        if session
+            .device(&req.role)
+            .is_some_and(|device| device.adapter_gone.is_some())
+        {
+            return Err(unexpected(
+                "the safety ladder ended the adapter of this device; nothing is sent to it",
+            ));
+        }
         let ask = cx.ask(&self.opened, self.session.as_ref(), &req.role)?;
         let (effect, params) = match &req.member {
             ManualMember::Read(name) => {

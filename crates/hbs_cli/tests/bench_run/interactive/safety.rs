@@ -501,8 +501,11 @@ fn heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_cha
 /// record holds `restart_failed_late` with the driver's cause after the channel's unknown end,
 /// the device row shows it (state unknown, the record as the source of its connection fact,
 /// the bench reason `restart_failed_late`), and the bench stays open until its control ends.
-/// The slips: a late result that ends the session, one the record or the screen does not show,
-/// and one taken as the ladder's own `restart_failed`.
+/// Fix round 1 follows the next run: arming is refused before any call and "make safe" closes
+/// the channel unknown (`adapter_ended`) with nothing sent and no reconnect. The slips: a late
+/// result that ends the session, one the record or the screen does not show, one taken as the
+/// ladder's own `restart_failed`, and a next run that sends to the ended adapter (it waited for a
+/// loss that never came, then ended on a link error).
 #[test]
 fn a_late_restart_failure_is_recorded_shown_and_the_bench_stays_open() {
     if support::supervised(
@@ -567,6 +570,7 @@ fn a_late_restart_failure_is_recorded_shown_and_the_bench_stays_open() {
         after.devices[0].evidence.iter().any(|e| e.kind
             == Known::Known(c::EvidenceKind::ConnectionFact)
             && e.source == Known::Known(c::EvidenceSource::HostRecord)
+            && e.observed == Some(c::EvidenceValue::List(vec!["restart_failed_late".into()]))
             && e.detail
                 .as_deref()
                 .is_some_and(|d| d.starts_with("restart_failed"))),
@@ -595,6 +599,25 @@ fn a_late_restart_failure_is_recorded_shown_and_the_bench_stays_open() {
         record.events.last().map(|e| &e.body),
         Some(hbs_record::EventBody::Tail)
     ));
+    // Fix round 1: the next run. The ended connection gets nothing more: arming is refused
+    // before any call, and "make safe" closes the channel unknown at once, the bench open.
+    let rearmed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
+    assert_eq!(rearmed.state, Known::Known(c::BenchPhase::Disarmed));
+    assert_eq!(rearmed.detail.as_deref(), Some("safe_plan_unstored"));
+    let safed: c::BenchObservation = client.ok(
+        c::Method::MakeSafe,
+        &c::BenchConnection {
+            session: armed.session,
+        },
+    );
+    assert!(!safed.closed, "{safed:?}");
+    assert_eq!(safed.state, Known::Known(c::BenchPhase::SafeUnconfirmed));
+    assert_eq!(
+        safed.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Unknown))
+    );
+    assert_eq!(safed.channels[0].detail.as_deref(), Some("adapter_ended"));
+    assert_eq!(peer.later_connections(), 1);
     // The bench is open: its control's end, not an internal error, ends the session.
     let ended = client.child.finish();
     assert_eq!(ended.exit_code, LOST_WHILE_HELD);

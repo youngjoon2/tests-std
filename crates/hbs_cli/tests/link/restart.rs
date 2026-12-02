@@ -375,8 +375,9 @@ fn finish_waits_for_a_restart_in_flight_and_ends_the_adapter_it_opened() {
 /// ENG-LATE: an adapter a restart opened ends on EndAdapter like the first one, its end confirmed
 /// (`AdapterEnded`, done), with nothing sent to it but the restart's own requests: the engine's
 /// close of an adapter a late restart opened. After it the host holds no process of the
-/// endpoint. The slips: a restarted endpoint that refuses its end, and a link that sends it
-/// anything first.
+/// endpoint, and a later request is refused without naming a loss (fix round 1). The slips: a
+/// restarted endpoint that refuses its end, a link that sends it anything first, and a refusal
+/// that names a loss no event will ever report (its caller then waits for it).
 #[test]
 fn an_adapter_a_restart_opened_ends_on_end_adapter_unused() {
     if crate::support::supervised(
@@ -410,6 +411,18 @@ fn an_adapter_a_restart_opened_ends_on_end_adapter_unused() {
         if matches!(*input, SafetyInput::AdapterEnded { outcome: ExchangeOutcome::Done, .. }))
     );
     assert!(host.open_handle(&name("relay")).is_none());
+    // ENG-LATE fix round 1: a request to the ended endpoint is refused naming no loss, since no
+    // loss of an ended adapter is ever reported; a caller that waited for one would wait forever.
+    let refused = host
+        .safety_at(
+            Nanos(30),
+            SafetyEffect::Safe {
+                device: name("relay"),
+                deadline_ms: 5000,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(refused.loss_endpoint(), None, "{refused:?}");
     assert!(host.finish(LIMIT, &mut Vec::new()).is_empty());
     assert_eq!(
         fs::read_to_string(journal)

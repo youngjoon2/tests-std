@@ -108,6 +108,10 @@ struct Lane {
     failed_until: Option<Nanos>,
 }
 
+/// The cause kind of a device whose adapter the ladder ended with none open since
+/// (`hbs_engine.md` 17.9.1, ENG-LATE fix round 1).
+pub(crate) const ADAPTER_ENDED: &str = "adapter_ended";
+
 #[derive(Clone, Debug)]
 pub(crate) struct Safety {
     lanes: Vec<Lane>,
@@ -430,6 +434,31 @@ impl Run {
             abnormal,
             leave_flow: Flow::StoppedOnError,
         });
+        self.close_gone_lanes(cx, out)
+    }
+
+    /// A connection whose adapter an earlier ladder of this bench session ended, with none open
+    /// since, gets no request: its lane closes its channels unknown at once, the cause the
+    /// device's (ENG-LATE fix round 1).
+    fn close_gone_lanes(&mut self, cx: &Context, out: &mut Vec<Effect>) -> Result<(), EngineError> {
+        let Some(mut safety) = self.safety.take() else {
+            return Ok(());
+        };
+        for lane in &mut safety.lanes {
+            let gone = self.session.as_ref().and_then(|session| {
+                session
+                    .devices
+                    .iter()
+                    .filter(|d| d.description.connection == lane.connection)
+                    .find_map(|d| d.adapter_gone.clone())
+            });
+            if let Some(gone) = gone {
+                lane.cause = Some(gone);
+                self.unknown_lane(cx, lane, out)?;
+                lane.phase = Phase::Done;
+            }
+        }
+        self.safety = Some(safety);
         Ok(())
     }
 
@@ -584,6 +613,20 @@ impl Run {
                 connection: lane.connection.clone(),
             }));
             lane.phase = Phase::Ending { until };
+            // From here no adapter of the connection is open until an on-time safe-only restart
+            // reopens it (ENG-LATE fix round 1).
+            let gone = reason(
+                ADAPTER_ENDED,
+                format!(
+                    "the safety ladder ended the adapter of connection {}",
+                    lane.connection.as_str()
+                ),
+            );
+            for device in &mut self.session_mut()?.devices {
+                if device.description.connection == lane.connection {
+                    device.adapter_gone = Some(gone.clone());
+                }
+            }
         }
         Ok(())
     }
@@ -631,7 +674,10 @@ impl Run {
                             .iter()
                             .find(|d| d.description.name == *name)
                             .ok_or_else(|| unexpected("safety device disappeared"))?;
-                        if device.plan.is_empty() || device.unavailable.is_some() {
+                        if device.plan.is_empty()
+                            || device.unavailable.is_some()
+                            || device.adapter_gone.is_some()
+                        {
                             lane.next += 1;
                             lane.phase = Phase::Ready { at: self.now };
                             continue;
@@ -1808,6 +1854,8 @@ impl Run {
                 state.storing = false;
                 state.store_until = None;
                 state.attempted = false;
+                // The restart reopened it in time: the connection has an adapter again.
+                state.adapter_gone = None;
             }
             session.store_plans(now, out)?;
             lane.restarted = true;

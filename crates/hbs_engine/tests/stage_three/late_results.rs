@@ -38,7 +38,11 @@ fn input(engine: &mut Engine, fact: SafetyInput) -> Result<Vec<Effect>, EngineEr
 
 /// The engine with its ladder at the end step: the adapter end is asked at 1 s, due by 2 s.
 fn ending() -> Engine {
-    let mut engine = ready();
+    ending_of(ready())
+}
+
+/// `engine` (armed or idle, its plan stored) made safe at 0 s, its ladder at the end step.
+fn ending_of(mut engine: Engine) -> Engine {
     let safing = send(
         &mut engine,
         SafetyInput::Control {
@@ -71,7 +75,11 @@ fn ending() -> Engine {
 /// The engine with its ladder at the restart step: the safe-only restart is asked at 1 s, due
 /// by 2 s.
 fn restarting() -> Engine {
-    let mut engine = ending();
+    restarting_of(ready())
+}
+
+fn restarting_of(engine: Engine) -> Engine {
+    let mut engine = ending_of(engine);
     let restart = send(
         &mut engine,
         SafetyInput::AdapterEnded {
@@ -362,10 +370,12 @@ fn an_answer_at_its_deadline_is_late_whichever_the_host_passes_first() {
 }
 
 /// A late lane takes the one answer it owes and nothing else: an end while a restart is owed, a
-/// restart while an end is owed or while the late adapter is being ended, are refused and leave
+/// restart while an end is owed or while the late adapter is being ended, and a late done restart
+/// that does not name exactly the connection's devices (none, another one), are refused and leave
 /// the engine as it was (the owed answer is still taken after). A connection loss meanwhile
-/// writes no second end state and the lane still waits. The slip: a late lane that takes any
-/// answer, or that a loss closes (its owed answer then has nowhere to go).
+/// writes no second end state and the lane still waits. The slips: a late lane that takes any
+/// answer, one that takes a restart of other devices, and one that a loss closes (its owed
+/// answer then has nowhere to go).
 #[test]
 fn a_late_lane_takes_only_the_answer_it_owes() {
     let mut engine = restarting();
@@ -392,6 +402,23 @@ fn a_late_lane_takes_only_the_answer_it_owes() {
     assert!(ends(&lost).is_empty(), "{lost:?}");
     assert!(sends_nothing_to_a_device(&lost), "{lost:?}");
     assert!(!finished(&lost) && !engine.is_finished());
+    // A late done restart must still name exactly the connection's devices (fix round 1, F3).
+    let mut other = description().devices;
+    other[0].name = name("another");
+    for devices in [Vec::new(), other] {
+        assert!(matches!(
+            input(
+                &mut engine,
+                SafetyInput::Restarted {
+                    now: at(3000),
+                    connection: name("c1"),
+                    outcome: ExchangeOutcome::Done,
+                    devices,
+                }
+            ),
+            Err(EngineError::UnexpectedInput { .. })
+        ));
+    }
     let reopened = send(
         &mut engine,
         SafetyInput::Restarted {
@@ -442,4 +469,138 @@ fn a_late_lane_takes_only_the_answer_it_owes() {
         Err(EngineError::UnexpectedInput { .. })
     ));
     assert!(finished(&send(&mut engine, ended)));
+}
+
+/// ENG-LATE fix round 1: a connection whose adapter the ladder ended, with none open since (a late
+/// restart failure, or a late restart the engine closed), gets nothing more in its bench
+/// session. Back at the idle bench, arming is refused before any call (`safe_plan_unstored`, no
+/// adapter holds the saved plan), a manual read is refused, and a later "make safe" closes the
+/// channel unknown at once (`adapter_ended`) without a safe request, an end or a restart. Before,
+/// each of these sent to the ended adapter, which the host refused: the bench session ended on a
+/// link error, or waited for a loss no ended adapter reports. The slips: arming or a manual read
+/// that calls the device, and a later round that sends a safe request or climbs the ladder again.
+#[test]
+fn a_connection_whose_adapter_the_ladder_ended_gets_nothing_more() {
+    for close in [false, true] {
+        let (engine, _) = super::arming::interactive_wait();
+        let mut engine = restarting_of(super::arming::opened_in(engine, description()));
+        send(&mut engine, SafetyInput::Wake { now: at(2000) });
+        let late = if close {
+            send(
+                &mut engine,
+                SafetyInput::Restarted {
+                    now: at(3000),
+                    connection: name("c1"),
+                    outcome: ExchangeOutcome::Done,
+                    devices: description().devices,
+                },
+            );
+            send(
+                &mut engine,
+                SafetyInput::AdapterEnded {
+                    now: at(3000),
+                    connection: name("c1"),
+                    outcome: ExchangeOutcome::Done,
+                },
+            )
+        } else {
+            send(
+                &mut engine,
+                SafetyInput::Restarted {
+                    now: at(3000),
+                    connection: name("c1"),
+                    outcome: not_sent("restart_failed"),
+                    devices: Vec::new(),
+                },
+            )
+        };
+        assert!(finished(&late), "{late:?}");
+        engine.return_to_bench().unwrap();
+        let armed = send(
+            &mut engine,
+            SafetyInput::Arm {
+                now: at(4000),
+                request: super::arming::request(),
+            },
+        );
+        assert!(
+            armed
+                .iter()
+                .any(|e| matches!(e, Effect::Record(EventBody::Arm(a))
+                if a.state == hbs_record::ArmState::Refused
+                    && a.reason.as_ref().is_some_and(|r| r.kind == "safe_plan_unstored"
+                        && r.text.as_deref().is_some_and(|t| t.contains("adapter_ended"))))),
+            "{armed:?}"
+        );
+        assert!(sends_nothing_to_a_device(&armed), "{armed:?}");
+        let read = hbs_engine::manual::Request {
+            session: 4,
+            revision: 2,
+            halted_token: None,
+            role: name("main"),
+            member: hbs_record::ManualMember::Read(name("setpoint")),
+            args: Vec::new(),
+            now: at(4000),
+        };
+        assert!(matches!(
+            engine.handle(Input::Manual(Box::new(read))),
+            Err(EngineError::UnexpectedInput { .. })
+        ));
+        let again = send(
+            &mut engine,
+            SafetyInput::Control {
+                now: at(5000),
+                control: SessionControl::Safety,
+            },
+        );
+        assert!(
+            again
+                .iter()
+                .any(|e| matches!(e, Effect::Record(EventBody::EndState(end))
+                if end.state == EndState::Unknown
+                    && end.reason.as_ref().is_some_and(|r| r.kind == "adapter_ended"))),
+            "{again:?}"
+        );
+        assert!(sends_nothing_to_a_device(&again), "{again:?}");
+        assert!(
+            !again.iter().any(|e| matches!(
+                e,
+                Effect::Safety(SafetyEffect::EndAdapter { .. } | SafetyEffect::Cancel { .. })
+            )),
+            "{again:?}"
+        );
+        assert!(finished(&again) && engine.is_finished(), "{again:?}");
+    }
+}
+
+/// ENG-LATE fix round 1: a safe-only restart that reopens the connection in time gives it an
+/// adapter again: the restarted round's safe request goes to it as before. The slip: an on-time
+/// restart taken for an ended connection (its devices skipped, the channel unknown with nothing
+/// sent).
+#[test]
+fn an_on_time_restart_gives_the_connection_an_adapter_again() {
+    let mut engine = restarting();
+    send(
+        &mut engine,
+        SafetyInput::Restarted {
+            now: at(1500),
+            connection: name("c1"),
+            outcome: ExchangeOutcome::Done,
+            devices: description().devices,
+        },
+    );
+    let stored = send(
+        &mut engine,
+        SafetyInput::PlanStored {
+            now: at(1500),
+            device: name("psu"),
+            revision: 1,
+            outcome: ExchangeOutcome::Done,
+        },
+    );
+    assert!(
+        stored.iter().any(|e| matches!(e, Effect::Safety(SafetyEffect::Safe { device, .. }) if *device == name("psu"))),
+        "{stored:?}"
+    );
+    assert!(ends(&stored).is_empty(), "{stored:?}");
 }
