@@ -97,14 +97,22 @@ fn scenario() -> Scenario {
     );
     let bench = project.join("example.bench.toml");
     fs::write(&bench,format!("schema=1\nname='example'\n[device.psu]\ndriver='example.protected'\naddress='tcp:127.0.0.1:{}'\nexpect={{serial='EXAMPLE0001'}}\n[wiring]\nmain='psu.ep1.1'\n",peer.port())).unwrap_or_else(|e| panic!("{e:?}"));
-    let (bench, chain) =
+    let saved =
         hbs_workspace::saved_bench_files(&bench, &child).unwrap_or_else(|e| panic!("{e:?}"));
-    let pins = chain
+    let pins = saved
+        .chain
         .iter()
         .map(|f| (f.path.as_ref(), f.digest.hex()))
         .collect::<Vec<_>>();
-    let files = Station::bench_files((&bench.path, bench.digest.hex()), &pins)
-        .unwrap_or_else(|e| panic!("bench file pins: {e:?}"));
+    let files = Station::bench_files(
+        (&saved.bench.path, saved.bench.digest.hex()),
+        saved
+            .bench_local
+            .as_ref()
+            .map(|local| (local.path.as_ref(), local.digest.hex())),
+        &pins,
+    )
+    .unwrap_or_else(|e| panic!("bench file pins: {e:?}"));
     Scenario {
         scratch,
         engine: EnginePlace::new(Arc::<Path>::from(engine))

@@ -401,3 +401,10 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 - `*.suite.toml`은 `실행 묶음` / `Run suites` 무리에 든다. 행은 묶음의 이름과 항목 수다(`nightly · 항목 2`). 읽지 못한 묶음은 지금의 읽지 못한 파일처럼 `Warning`이다.
 - `*.bench.local.toml`은 그 벤치 행의 자식으로 `이 PC` / `This PC`이라는 행이다(파일 이름을 따로 무리 짓지 않는다). 공용 층 없이 로컬 층만 있으면 그 행은 `Warning`과 `공용 층 없음` / `No shared layer`이다.
 - `hbs_files::kind_of`의 새 종류(`FileKind::Suite`, `FileKind::BenchLocal`)가 행의 아이콘을 고른다: 묶음은 목록, 로컬 층은 벤치의 아이콘과 같다(`ux.md` 3절의 「라벨의 아이콘」에 그 꾸러미가 적는다).
+
+**LB-G가 정한 읽기(로컬 층 파일).** 묶음 쪽은 SUITE-G의 몫이다.
+
+- **자리.** 폴더 보기(거르기 없음, `visible_rows`)의 일이다. 벤치 파일은 테스트 보기의 무리에 들지 않고, 태그 거르기는 테스트 파일만 남기므로 거기에도 행이 없다.
+- **벤치의 자식.** 로컬 층 `<이름>.bench.local.toml`은 같은 폴더의 `<이름>.bench.toml`에 딸린다(그 밖의 벤치에는 딸리지 않는다). 그 벤치 파일의 행은 펼칠 수 있는 파일 행(`ExplorerRowKind::File { expanded: Some(_) }`, 펼침은 테스트 파일처럼 그 경로로 `ExpandedSet`에 든다)이고, 펼치면 바로 아래에 깊이 하나 더한 행 `이 PC` / `This PC`가 있다: 항목은 로컬 층의 것(활성화하면 그 파일을 연다), 아이콘은 벤치 파일의 것과 같은 `File`, 메모 없음. 로컬 층의 항목은 제 자리에 따로 행이 없다. 로컬 층이 없는 벤치 파일은 지금처럼 펼칠 수 없는 파일 행이다.
+- **공용 층 없음.** 그 폴더에 그 이름의 벤치 파일이 없는 로컬 층은 제 자리의 행이고, 글은 파일 이름, 메모 `공용 층 없음` / `No shared layer`, 아이콘 `Warning`이다.
+- **시험.** `tests/explorer/rows.rs`의 `a_local_layer_is_its_benchs_child_and_alone_it_warns`(접힌 벤치와 펼친 벤치의 손 행 목록, 혼자인 로컬 층, 영어 글).

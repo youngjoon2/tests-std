@@ -344,3 +344,60 @@ async fn a_preflights_problems_are_the_panels_warned_rows(cx: &mut TestAppContex
     );
     o.leave();
 }
+
+/// Package LB-G (ADR 0057): the panel's preflight reads this PC's local layer beside the bench
+/// and sends it to the engine as `bench_local`, right after the bench file, by its path and the
+/// digest of its bytes (by hand: `sha256` of the 27 bytes written here); and a local layer that
+/// is there and cannot be read stops the press with its cause and sends nothing. Catches the
+/// local layer left out (the engine then refuses the bench with `bench_local_mismatch`), sent
+/// with another digest or in another place of the body, and an unreadable layer taken as
+/// absent (the bench sent with its shared layer alone).
+#[gpui::test]
+async fn a_preflight_sends_the_local_layer_read_beside_the_bench(cx: &mut TestAppContext) {
+    if supervised("aic_f::bench::a_preflight_sends_the_local_layer_read_beside_the_bench") {
+        return;
+    }
+    let engine = script("preflight.script");
+    let mut o = operated(cx, "aic-f-local", b"language = 'ko'\n", Some(&engine)).await;
+    let bench = choose_bench(&mut o);
+    let local = bench.with_file_name("desk1.bench.local.toml");
+    fs::write(&local, b"schema = 1\nbench = \"desk1\"\n").unwrap();
+    o.send(&hand("c-preflight", &[]));
+    settled(&mut o, 1, true).await.unwrap();
+    let sent = journal(&o.engine);
+    let method = hbs_station::ControlMethod::Inspect.as_str();
+    let preflight = sent
+        .iter()
+        .find(|line| line.contains(method))
+        .unwrap_or_else(|| panic!("no preflight: {sent:?}"));
+    // The hand piece of the body: the end of `bench`, the local layer by its masked path and
+    // its digest, the start of the profile chain (`lines.txt`, `j-bench-local`).
+    let piece = super::hand_raw("j-bench-local", &[]);
+    assert!(preflight.contains(&piece), "{preflight}");
+    o.leave();
+}
+
+/// Package LB-G (ADR 0057): a local layer that is there and cannot be read (a folder at its
+/// place) stops the panel's preflight before the engine: the card cannot perform, with the
+/// notice's words that name the local layer, and nothing went to the engine. Catches an
+/// unreadable layer taken as absent and the bench sent with its shared layer alone.
+#[gpui::test]
+async fn an_unreadable_local_layer_stops_the_preflight_before_the_engine(cx: &mut TestAppContext) {
+    if supervised("aic_f::bench::an_unreadable_local_layer_stops_the_preflight_before_the_engine") {
+        return;
+    }
+    let engine = script("review.script");
+    let mut o = operated(cx, "aic-f-local-dir", b"language = 'ko'\n", Some(&engine)).await;
+    let bench = choose_bench(&mut o);
+    fs::create_dir(bench.with_file_name("desk1.bench.local.toml")).unwrap();
+    o.send(&hand("c-preflight", &[]));
+    let outcome = settled(&mut o, 1, true).await.unwrap();
+    let reason = could_not_ko(&outcome);
+    assert!(
+        reason.starts_with("벤치 로컬 층 · desk1.bench.local.toml · "),
+        "{reason}"
+    );
+    assert!(notice(&o).starts_with("벤치 로컬 층 · "), "{}", notice(&o));
+    assert!(journal(&o.engine).is_empty(), "nothing went to the engine");
+    o.finish();
+}

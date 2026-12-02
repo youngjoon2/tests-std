@@ -103,8 +103,9 @@ impl Documents {
     /// Makes the DUT profiles and bench files read-only (`locked`) or writable again (design
     /// 10 "DUT 프로필 쪽": while the bench is armed the safety fields are read-only and the
     /// safety rule wins; FR-UXA-2). While locked, `edit`, `move_lines`, `undo` and `redo` of a
-    /// document of kind `DutProfile` or `Bench` answer `EditFailure::SafetyLocked` and `save`
-    /// answers `SaveError::SafetyLocked`; nothing changes. A reload is not refused: it makes
+    /// document of kind `DutProfile`, `Bench` or `BenchLocal` (a bench's local layer, ADR 0057:
+    /// its address and identity clues are the bench's, package LB-G) answer
+    /// `EditFailure::SafetyLocked` and `save` answers `SaveError::SafetyLocked`; nothing changes. A reload is not refused: it makes
     /// the document the bytes on disk and writes nothing. The caller (the assembly) sets it
     /// from the bench state; this service knows no bench.
     pub fn set_safety_locked(&mut self, locked: bool) {
@@ -121,7 +122,11 @@ impl Documents {
     fn check_writable(&self, index: usize) -> Result<(), EditFailure> {
         match hbs_files::kind_of(&self.entries[index].snapshot.path) {
             hbs_files::FileKind::TestCsv => Err(EditFailure::ReadOnlyCsv),
-            hbs_files::FileKind::DutProfile | hbs_files::FileKind::Bench if self.safety_locked => {
+            hbs_files::FileKind::DutProfile
+            | hbs_files::FileKind::Bench
+            | hbs_files::FileKind::BenchLocal
+                if self.safety_locked =>
+            {
                 Err(EditFailure::SafetyLocked)
             }
             _ => Ok(()),

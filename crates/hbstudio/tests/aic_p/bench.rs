@@ -68,8 +68,12 @@ pub(crate) async fn connect(o: &mut Operated, armed: bool) {
     station
         .condition::<StationEvent>(&o.h.cx, |s, _| s.snapshot().session == SessionState::Ready)
         .await;
-    let files =
-        Station::bench_files((&bench, &"b".repeat(64)), &[(&board, &"a".repeat(64))]).unwrap();
+    let files = Station::bench_files(
+        (&bench, &"b".repeat(64)),
+        None,
+        &[(&board, &"a".repeat(64))],
+    )
+    .unwrap();
     station
         .update(&mut o.h.cx, |s, cx| {
             s.request_bench(BenchRequest::Connect(files), cx)

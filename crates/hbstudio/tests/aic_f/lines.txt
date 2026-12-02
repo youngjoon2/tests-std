@@ -94,3 +94,4 @@ f-exported-to {"path":"@PATH@"}
 p-import-dir {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"import_test","arguments":{"source":"legacy/@SOURCE@","target":"dir/t.hbt"}}}
 p-cancel {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":@N@}}
 c-state-n {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+j-bench-local },"bench_local":{"path":"*","sha256":"92a188a4dc2d50c6a0d53c09dec1c7e2fce8d81c529753df05ecce8995066b86"},"profile_chain":[

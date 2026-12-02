@@ -516,23 +516,27 @@ impl Assembly {
         cx.spawn(async move |this, cx| {
             // The files' read names them (the notice by their paths, an operation by their
             // places); the station's own refusal names none.
-            let result = work
-                .await
-                .map_err(InspectRead::Files)
-                .and_then(|(b, chain)| {
-                    Station::bench_files(
-                        (&b.path, b.digest.hex()),
-                        &chain
-                            .iter()
-                            .map(|i| (i.path.as_ref(), i.digest.hex()))
-                            .collect::<Vec<_>>(),
-                    )
-                    .map(|mut files| {
-                        files.manual = scope.map(Box::new);
-                        files
-                    })
-                    .map_err(InspectRead::Station)
-                });
+            let result = work.await.map_err(InspectRead::Files).and_then(|saved| {
+                // The bench's local layer as read beside it (ADR 0057): the engine reads it
+                // at its one place and refuses another (`bench_local_mismatch`).
+                Station::bench_files(
+                    (&saved.bench.path, saved.bench.digest.hex()),
+                    saved
+                        .bench_local
+                        .as_ref()
+                        .map(|local| (local.path.as_ref(), local.digest.hex())),
+                    &saved
+                        .chain
+                        .iter()
+                        .map(|i| (i.path.as_ref(), i.digest.hex()))
+                        .collect::<Vec<_>>(),
+                )
+                .map(|mut files| {
+                    files.manual = scope.map(Box::new);
+                    files
+                })
+                .map_err(InspectRead::Station)
+            });
             let _ = this.update(cx, |this, cx| {
                 let Some(p) = this
                     .bench
@@ -598,8 +602,10 @@ impl Assembly {
                     .into_iter()
                     .filter_map(|id| self.models.documents.read(cx).snapshot(id))
                     .any(|d| {
+                        // The bench's local layer is the bench's too (ADR 0057).
                         d.dirty
                             && std::iter::once(&files.bench)
+                                .chain(&files.bench_local)
                                 .chain(&files.profile_chain)
                                 .any(|i| Path::new(&i.path) == d.path.as_ref())
                     });

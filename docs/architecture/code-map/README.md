@@ -157,7 +157,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | DUT·벤치·대상 고르기와 프로필 여럿 (FS-DUT-4, FS-DUT-5) | `hbstudio`, `hbs_cli` | `crates/hbstudio/src/assembly_selection.rs`, `crates/hbs_workspace/src/context.rs`, `crates/hbs_cli/src/profiles.rs` | [app.md](app.md#hbstudio), [app.md](app.md#hbs_workspace), [io.md](io.md#hbs_cli) |
 | 벤치 설정 마법사와 설정 항목 보기 (FS-DUT-6~8) | `hbs_view_bench`, `hbs_view_dut` | `crates/hbs_view_bench/src/setup.rs`, `crates/hbs_view_bench/src/editor.rs`, `crates/hbs_view_dut/src/lib.rs` | [app.md](app.md#hbs_view_bench), [app.md](app.md#hbs_view_dut) |
 | 장비 잠금, 통전 기록부, 벤치 패널 (FS-DUT-9, FS-DUT-10) | `hbs_machine_store`, `hbs_view_bench` | `crates/hbs_machine_store/src/write.rs`, `crates/hbs_cli/src/machine.rs`, `crates/hbs_view_bench/src/lib.rs` | [io.md](io.md#hbs_machine_store), [io.md](io.md#hbs_cli), [app.md](app.md#hbs_view_bench) |
-| 벤치의 로컬 층 (FS-DUT-11) | `hbs_bench`, `hbs_files`, `hbs_cli` | `crates/hbs_bench/src/local.rs`, `crates/hbs_files/src/bench_layers.rs`, `crates/hbs_cli/src/bench/layers.rs` | [pure.md](pure.md#hbs_bench), [io.md](io.md#hbs_files), [io.md](io.md#hbs_cli) |
+| 벤치의 로컬 층 (FS-DUT-11) | `hbs_bench`, `hbs_files`, `hbs_cli`, 앱의 `hbs_workspace`, `hbs_view_bench`, `hbs_view_explorer` | `crates/hbs_bench/src/local.rs`, `crates/hbs_files/src/bench_layers.rs`, `crates/hbs_cli/src/bench/layers.rs`, `crates/hbs_workspace/src/bench_pins.rs`, `crates/hbs_workspace/src/bench_local.rs`, `crates/hbs_view_bench/src/editor.rs`, `crates/hbs_view_bench/src/rows.rs` | [pure.md](pure.md#hbs_bench), [io.md](io.md#hbs_files), [io.md](io.md#hbs_cli), [app.md](app.md#hbs_workspace), [app.md](app.md#hbs_view_bench) |
 
 ### 3.6 스크립트 형식 (HBT)
 

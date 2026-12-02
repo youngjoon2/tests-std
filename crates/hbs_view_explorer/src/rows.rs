@@ -5,7 +5,7 @@
 //! view calls it on the background executor (49.6); it reads the snapshot's entries, file
 //! kinds, test index and unsaved entries, and nothing else.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -474,6 +474,7 @@ fn expanded_rows(
 ) {
     // While the entries of a collapsed folder go by, the depth of that folder.
     let mut collapsed: Option<u16> = None;
+    let layers = BenchLayers::of(snapshot);
     // The snapshot refuses more entries than a `u32` names, so the numbers do not run out.
     for (number, entry) in (0u32..).zip(snapshot.entries()) {
         if let Some(depth) = collapsed {
@@ -491,6 +492,26 @@ fn expanded_rows(
                 }
             }
             EntryKind::Link => rows.push(link_row(lang, number, entry)),
+            // A bench's local layer (ADR 0057) is its bench's child `이 PC`; without its bench
+            // it stands alone and warns.
+            EntryKind::File if snapshot.kind(number) == Some(FileKind::BenchLocal) => {
+                if layers.shared_of(entry).is_none() {
+                    rows.push(lone_local_row(lang, number, entry));
+                }
+            }
+            EntryKind::File if snapshot.kind(number) == Some(FileKind::Bench) => {
+                let file = FileFacts::of(lang, snapshot, number);
+                match layers.local_of(entry) {
+                    None => rows.push(file.row(number, entry, None)),
+                    Some(local) => {
+                        let open = expanded.contains(&entry.path);
+                        rows.push(file.row(number, entry, Some(open)));
+                        if open {
+                            rows.push(local_row(lang, local, entry));
+                        }
+                    }
+                }
+            }
             EntryKind::File => {
                 let file = FileFacts::of(lang, snapshot, number);
                 if file.tests.is_empty() {
@@ -617,6 +638,82 @@ fn link_row(lang: hbs_ui::UiLanguage, number: u32, entry: &ProjectEntry) -> Expl
         detail_style: TreeDetailStyle::Note,
         note: Some(SharedString::new_static(lang.label("Link", EXPLORER_LINK))),
         icon: Some(Icon::Link),
+    }
+}
+
+/// The bench files and the local layers of a snapshot by their paths (ADR 0057;
+/// `hbs_view_explorer.md` "P2-C"): the local layer `<name>.bench.local.toml` belongs to the bench
+/// file `<name>.bench.toml` of its folder and to no other. Made once per build of the rows.
+struct BenchLayers<'s> {
+    files: HashMap<&'s Path, u32>,
+}
+
+impl<'s> BenchLayers<'s> {
+    const SHARED: &'static str = ".bench.toml";
+    const LOCAL: &'static str = ".bench.local.toml";
+
+    fn of(snapshot: &'s ProjectSnapshot) -> BenchLayers<'s> {
+        let files = (0u32..)
+            .zip(snapshot.entries())
+            .filter(|(number, entry)| {
+                entry.kind == EntryKind::File
+                    && matches!(
+                        snapshot.kind(*number),
+                        Some(FileKind::Bench | FileKind::BenchLocal)
+                    )
+            })
+            .map(|(number, entry)| (entry.path.as_ref(), number))
+            .collect();
+        BenchLayers { files }
+    }
+
+    /// The entry of the file named `name` with `from` replaced by `to` beside `entry`.
+    fn beside(&self, entry: &ProjectEntry, from: &str, to: &str) -> Option<u32> {
+        let name = entry.path.file_name()?.to_str()?.strip_suffix(from)?;
+        let other = entry.path.with_file_name(format!("{name}{to}"));
+        self.files.get(other.as_path()).copied()
+    }
+
+    /// The local layer beside the bench file `entry`, when the snapshot lists it.
+    fn local_of(&self, entry: &ProjectEntry) -> Option<u32> {
+        self.beside(entry, Self::SHARED, Self::LOCAL)
+    }
+
+    /// The bench file the local layer `entry` belongs to, when the snapshot lists it.
+    fn shared_of(&self, entry: &ProjectEntry) -> Option<u32> {
+        self.beside(entry, Self::LOCAL, Self::SHARED)
+    }
+}
+
+/// The row of a bench's local layer under its bench file's row: `이 PC` / `This PC`, the bench
+/// file's icon (ADR 0057). Activating it opens the local layer's file.
+fn local_row(lang: hbs_ui::UiLanguage, local: u32, bench: &ProjectEntry) -> ExplorerRow {
+    ExplorerRow {
+        entry: Some(local),
+        test: None,
+        depth: bench.depth.saturating_add(1),
+        label: SharedString::new_static(lang.label("This PC", "이 PC")),
+        kind: ExplorerRowKind::File { expanded: None },
+        detail_style: TreeDetailStyle::Note,
+        note: None,
+        icon: Some(Icon::File),
+    }
+}
+
+/// The row of a local layer whose folder has no bench file of its name: its file name, a
+/// warning and `공용 층 없음` / `No shared layer` (ADR 0057).
+fn lone_local_row(lang: hbs_ui::UiLanguage, number: u32, entry: &ProjectEntry) -> ExplorerRow {
+    ExplorerRow {
+        entry: Some(number),
+        test: None,
+        depth: entry.depth,
+        label: last_segment(&entry.path),
+        kind: ExplorerRowKind::File { expanded: None },
+        detail_style: TreeDetailStyle::Note,
+        note: Some(SharedString::new_static(
+            lang.label("No shared layer", "공용 층 없음"),
+        )),
+        icon: Some(Icon::Warning),
     }
 }
 

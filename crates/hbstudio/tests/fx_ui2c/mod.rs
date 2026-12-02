@@ -101,7 +101,8 @@ async fn a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_la
     crate::lang::set_language(&mut h, Language::Korean);
     let b = scratch.project_path("example.bench.toml");
     let d = scratch.project_path("duts/ecu_a.dut.toml");
-    let files = Station::bench_files((&b, &"b".repeat(64)), &[(&d, &"a".repeat(64))]).unwrap();
+    let files =
+        Station::bench_files((&b, &"b".repeat(64)), None, &[(&d, &"a".repeat(64))]).unwrap();
     station
         .update(&mut h.cx, |s, cx| {
             s.request_bench(BenchRequest::Connect(files), cx)

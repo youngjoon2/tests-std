@@ -67,7 +67,8 @@ async fn a_refused_bench_run_keeps_the_armed_connection_for_a_human_close(cx: &m
             cx,
         )
     });
-    let files = Station::bench_files((&b, &"b".repeat(64)), &[(&d, &"a".repeat(64))]).unwrap();
+    let files =
+        Station::bench_files((&b, &"b".repeat(64)), None, &[(&d, &"a".repeat(64))]).unwrap();
     station
         .update(&mut h.cx, |s, cx| s.start_session(cx))
         .unwrap();
@@ -232,7 +233,7 @@ async fn a_lost_engine_can_only_be_closed_after_reviewing_each_last_channel_stat
     let bench = scratch.project_path("example.bench.toml");
     let dut = scratch.project_path("example.dut.toml");
     let files =
-        Station::bench_files((&bench, &"b".repeat(64)), &[(&dut, &"a".repeat(64))]).unwrap();
+        Station::bench_files((&bench, &"b".repeat(64)), None, &[(&dut, &"a".repeat(64))]).unwrap();
     station
         .update(&mut h.cx, |s, cx| {
             s.request_bench(BenchRequest::Connect(files), cx)
@@ -310,7 +311,7 @@ async fn a_new_engine_and_a_confirmed_new_bench_still_require_review_of_the_prev
     let bench = scratch.project_path("example.bench.toml");
     let dut = scratch.project_path("example.dut.toml");
     let files =
-        Station::bench_files((&bench, &"b".repeat(64)), &[(&dut, &"a".repeat(64))]).unwrap();
+        Station::bench_files((&bench, &"b".repeat(64)), None, &[(&dut, &"a".repeat(64))]).unwrap();
     let inspect_review = |h: &crate::support::AppHarness, confirmed_new: bool| {
         let spec = h.read(|a, cx| {
             a.shell()
@@ -444,7 +445,8 @@ async fn approval_dialogs_close_the_assembled_overlay_and_send_only_the_confirme
     while !matches!(states.next().await, StationEvent::SessionReady { .. }) {}
     let b = scratch.project_path("example.bench.toml");
     let d = scratch.project_path("example.dut.toml");
-    let files = Station::bench_files((&b, &"b".repeat(64)), &[(&d, &"a".repeat(64))]).unwrap();
+    let files =
+        Station::bench_files((&b, &"b".repeat(64)), None, &[(&d, &"a".repeat(64))]).unwrap();
     station
         .update(&mut h.cx, |s, cx| {
             s.request_bench(BenchRequest::Connect(files), cx)

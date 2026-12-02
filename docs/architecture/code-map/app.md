@@ -165,7 +165,8 @@ flowchart TD
 | `bench_document.rs` | 벤치 문서의 폼. 고른 드라이버의 스키마로만 칸을 읽고 판에 묶인 패치를 짓는다. 저장하지 않는다. 단위 시험은 `crates/hbs_workspace/tests/bench_document/mod.rs`(`#[path]`) | `BenchForm`, `BenchForm::read`, `BenchField`, `BenchDriverFields` |
 | `bench_setup.rs` | 벤치 설정 마법사의 새 문서 둘(DUT 프로필, 벤치 파일)의 글을 짓고 엔진과 같은 해석기로 검사한다. 장비를 열지 않는다 | `BenchSetup`, `BenchSetup::compose`, `SetupTexts`, `SetupDevice`, `SetupRole` |
 | `setup_write.rs` | entity `SetupWrite`. 확인한 설정의 두 문서를 `Documents`로 만들고 저장하며 파일마다 상태를 보인다 | `SetupWrite`, `SetupWriteEvent`, `SetupWrite::states_in` |
-| `bench_pins.rs` | 저장된 벤치 파일과 프로필 사슬의 경로와 다이제스트, 저장된 벤치의 장비 목록(막는다). `saved_bench_files`의 실패는 값 `BenchFilesError`(`Bench`, `Chain`)이고 글은 `message_in`과 자리를 `show`가 고르는 `message_with_paths`다(앞에는 미리 지은 글. 꾸러미 FU3-FIX-A, main `899fadf5`) | `saved_bench_files`, `saved_bench_devices`, `BenchFilesError` |
+| `bench_pins.rs` | 저장된 벤치 파일, 그 곁의 로컬 층(ADR 0057, 꾸러미 LB-G: `hbs_files::bench_layers`로 읽고 있는데 못 읽으면 오류), 프로필 사슬의 경로와 다이제스트, 두 층을 합친 저장본의 선언과 장비 목록(막는다). `saved_bench_files`의 실패는 값 `BenchFilesError`(`Bench(BenchLayerError)`, `Chain`)이고 글은 `message_in`과 자리를 `show`가 고르는 `message_with_paths`다(앞에는 미리 지은 글. 꾸러미 FU3-FIX-A, main `899fadf5`) | `saved_bench_files`, `SavedBenchFiles`, `saved_bench_declaration`, `saved_bench_devices`, `BenchFilesError` |
+| `bench_local.rs` | 벤치 쪽 「이 PC」 구역의 모델(ADR 0057, 꾸러미 LB-G): 곁의 로컬 층을 읽어 탭의 글에 합친 키 넷의 행, 한 키의 범위 패치와 엔진과 같은 복호·합침 확인, 읽은 바이트를 견주는 쓰기(없으면 만든다). 깨진 층은 원인만 쥐고 쓰지 않는다. 단위 시험은 `crates/hbs_workspace/tests/bench_local/mod.rs`(`#[path]`) | `LocalSection`, `LocalSection::read`, `LocalSection::edit`, `LocalSection::write`, `LocalRow`, `LocalKey`, `LocalLayerState` |
 | `dut_document.rs` | DUT 프로필 문서의 잎을 저장된 부모와 엔진의 사슬 규칙으로 푼다 | `DutDocumentReader`, `DutDocumentReader::resolve` |
 | `example.rs` | 앱에 묻은 예제를 고른 폴더 아래 새 폴더에 통째로 만든다. 단위 시험이 있다 | `create_welcome_example`, `ExampleProject` |
 | `made.rs` | 만들기(예제, 새 프로젝트)가 쓰는 파일. 새로 만든 파일을 쥐고, 되돌릴 때 그 핸들로 곁의 이름으로 옮겨 지운다 | `Made`, `ASIDE_END`, `fill` |
@@ -224,7 +225,7 @@ flowchart TD
 | `run_inputs` | 저장한 실행 입력, 중단점 풀이와 목록(`fx_brk`) |
 | `fx_auth`, `new_project`, `scenario_state` | 폴더마다의 선택 기억과 되살리기(자료 파일 `crates/hbs_workspace/tests/fx_auth/choices.json`), 새 테스트 골격, 새 프로젝트, 테스트 파일 변환 |
 
-- 단위 시험: 모듈 표에 "단위 시험이 있다"고 적은 아홉 파일의 `#[cfg(test)]` 모듈, 그리고 `crates/hbs_workspace/src/bench_document.rs`가 `#[path]`로 부르는 `crates/hbs_workspace/tests/bench_document/mod.rs`(통합 시험 대상이 아니다).
+- 단위 시험: 모듈 표에 "단위 시험이 있다"고 적은 아홉 파일의 `#[cfg(test)]` 모듈, 그리고 `crates/hbs_workspace/src/bench_document.rs`가 `#[path]`로 부르는 `crates/hbs_workspace/tests/bench_document/mod.rs`와 `src/bench_local.rs`가 부르는 `crates/hbs_workspace/tests/bench_local/mod.rs`(통합 시험 대상이 아니다).
 - fixture: `crates/hbs_workspace/src/fixtures/`, `hbs_files::fixtures`의 폴더(`product_place`는 저장소의 `packs/`, `example_project`, `demo_project`), 저장소의 `fixtures/s2/`, `fixtures/s3/`, `fixtures/s5/demo/`, `fixtures/s8/multi_profile/`, `fixtures/s9/new_project/`.
 - 명령: `.\tools\cargo.ps1 test -p hbs_workspace --all-features`. 공개 표면을 바꿨으면 쓰는 쪽 열셋을 함께 돌린다. fixture를 바꿨으면 기능 `fixtures`로 그것을 쓰는 `hbs_view_command`, `hbs_view_diagram`, `hbs_view_dut`, `hbs_view_explorer`, `hbs_view_problems`, `hbs_view_results`, `hbs_view_run`, `hbs_view_settings`, `hbs_view_source`, `hbs_view_steps`, `hbstudio`를 돌린다.
 
@@ -852,7 +853,7 @@ flowchart TD
 |---|---|---|
 | `lib.rs` | 공개 표면을 다시 내보낸다 | `create_explorer`, `visible_rows` |
 | `view.rs` | 뷰의 엔티티, 서비스, 상태, 기록, 사건. 스냅샷, 펼침, 거르기가 바뀔 때 배경에서 행과 원천을 짓고, 끝난 것을 트리에 준다. 활성을 이동 요청으로 바꾼다. 폴더 보기의 뿌리 행도 키트 트리의 펼침표와 아이콘 크기를 쓴다(꾸러미 FU3-UI) | `ExplorerView`, `ExplorerServices`, `ExplorerFrame`, `ExplorerEvent`, `ExplorerState` |
-| `rows.rs` | Tests의 세 구역과 개수, 저장된 그룹·선언 줄, 프로필 오류와 Folders의 디렉터리 행. 스냅샷, 프로필 선택, 펼침 셋과 태그 필터에서 만든다 | `script_rows`, `visible_rows`, `ExplorerRow`, `ExplorerRowKind`, `ExpandedSet`, `TagFilter` |
+| `rows.rs` | Tests의 세 구역과 개수, 저장된 그룹·선언 줄, 프로필 오류와 Folders의 디렉터리 행. 벤치 파일 행 아래의 로컬 층 `이 PC` 행과 공용 층 없는 로컬 층의 `Warning` 행(꾸러미 LB-G). 스냅샷, 프로필 선택, 펼침 셋과 태그 필터에서 만든다 | `script_rows`, `visible_rows`, `ExplorerRow`, `ExplorerRowKind`, `ExpandedSet`, `TagFilter` |
 | `source.rs` | 끝난 행 묶음 하나 위의 키트 트리 원천. 식별, 식별 표, 부모 표를 한 번에 짓고 답은 찾기만 한다 | `ExplorerSource` |
 | `strings.rs` | 사용자가 보는 고정 문구와, 내용을 모르는 행의 메모를 짓는 함수 셋 | `EXPLORER_TITLE`, `EXPLORER_SCANNING`, `failure_note`, `issue_note`, `open_error_note` |
 
@@ -1038,7 +1039,7 @@ flowchart TD
 - 스냅샷: 모두 `Station::snapshot`의 `bench`(`BenchSnapshot`)를 읽고 `StationEvent::Changed`로 다시 짓는다([#hbs_station](#hbs_station)). 패널은 관찰(`BenchObservation`), 마지막 탐색(`discovery`, `candidates`), 통전 기록부(`ledger`), 연결 없는 복구(`recovery`), 허가(`permits`)를 그린다. 기록부는 패널이 `hbs_workspace::energize_channels`로 직접 읽어 Station에 준다. 벤치 쪽과 마법사는 서비스 묶음 `BenchEditorServices`(`Documents`, `Registries`, `Station`)를 받는다. 문서는 `Documents::snapshot`의 `DocumentSnapshot`이고 레지스트리는 `Registries::state`의 `RegistryReady`다([#hbs_workspace](#hbs_workspace)). 연결 확인은 `WorkspaceContext`의 세대도 본다.
 - 사건·동작:
   - `BenchPanel`은 `BenchAction`(벤치 명령과 패널 조작)과 `LedgerSafe`(기록부 행의 활성화)를 낸다. `Assembly::register_bench_events`(`assembly_bench.rs`)가 받아 `Assembly::bench_action`과 `Assembly::make_ledger_safe`로 보낸다. 팔레트의 벤치 명령도 패널 entity에 `BenchAction`을 내서 같은 길로 간다(`crates/hbstudio/src/assembly_commands.rs`).
-  - `BenchEditor`는 `BenchEditorEvent::OpenFile`(`assembly_tabs.rs`가 원문을 보인다)과 `BenchPageAction`을 낸다. 조립은 `observe_new`로 모든 벤치 쪽을 구독하고 `Assembly::bench_page_action`이 받는다.
+  - `BenchEditor`는 `BenchEditorEvent::OpenFile`(`assembly_tabs.rs`가 원문을 보인다), `BenchEditorEvent::LocalLayerWritten`(「이 PC」 구역이 로컬 층을 썼다: `assembly_tabs.rs`가 `BenchPanel::local_layer_written`으로 선언을 다시 읽힌다, 꾸러미 LB-G)과 `BenchPageAction`을 낸다. 조립은 `observe_new`로 모든 벤치 쪽을 구독하고 `Assembly::bench_page_action`이 받는다.
   - `BenchSetupWizard`는 `SetupWizardEvent`를 낸다. `Assembly::setup_at`의 구독이 대화상자를 닫고, `Saved`면 DUT와 벤치를 고르고 벤치 파일을 연다.
   - 안전에 닿는 동작은 이렇게 간다. 무장과 허가는 `ApprovalDialog::answer`가 `Station::request_bench`에 `BenchRequest::Arm`, `BenchRequest::IssuePermit`을 보낸다. `ApprovalClosed`를 받으면 조립이 대화상자를 닫는다. 연결은 프롬프트의 답을 `Assembly::bench_answer`가 `ConnectionReview::answer`로 넘기고, 이것이 `BenchRequest::Connect`를 보낸다. 안전 상태로는 패널이 `BenchAction::MakeSafe`만 내고 `Assembly::make_safe`가 `BenchRequest::MakeSafe` 또는 연결 없는 복구(`BenchRequest::Recover`)로 보낸다. AI 벤치 실행은 `BenchRunAnswer`를 `Assembly::bench_run_answered`가 받는다.
 
@@ -1049,12 +1050,12 @@ flowchart TD
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 벤치 패널: 상태 줄, 허가 줄, 유휴 카운트다운, 상세 줄, 통전 기록부 줄과 [통전 기록부 다시 읽기], 탐색·연결·무장·안전 상태로와 머리 메뉴의 동작, 키트 트리. 동작의 가용성과 꺼진 이유를 한 곳에서 짓는다. 공개 표면을 다시 내보낸다. 위 몫의 여백은 10/12 DIP와 사이 10, 키 칸 84 DIP이고 장치 목록과 그 위 선은 패널 끝까지 간다(꾸러미 FU3-UI, 시험 `tests/panel/mod.rs`의 `the_bench_panel_keeps_the_mocks_padding_and_its_device_list_runs_to_the_edges`) | `BenchPanel`, `BenchAction`, `BenchAction::unavailable`, `ActionReason`, `LedgerSafe` |
-| `rows.rs` | 패널 트리의 행(`TreeSource`): 접속점 → 장비 → 채널, 장비에 매이지 않은 채널, 탐색과 찾은 주소, 연결 없는 복구의 답, `통전 가능성 남음` 행. 행 id는 이름에서 짓는다. AI 조작에 같은 행을 준다 | `Rows::prepare`, `observed_rows`, `ObservedRow`, `ObservedRowKind` |
+| `rows.rs` | 패널 트리의 행(`TreeSource`): 접속점 → 장비 → 채널, 장비에 매이지 않은 채널, 저장본의 선언 행(두 층을 합친 값과 툴팁의 층 낱말, 주소 없는 장비의 `Warning`, 꾸러미 LB-G), 탐색과 찾은 주소, 연결 없는 복구의 답, `통전 가능성 남음` 행. 관찰의 장비 행 툴팁은 엔진 근거의 주소와 기대 신원과 그 출처다. 행 id는 이름에서 짓는다. AI 조작에 같은 행을 준다 | `Rows::prepare`, `Rows::add_declaration`, `observed_rows`, `ObservedRow`, `ObservedRowKind` |
 | `found.rs` | 탐색과 신원의 글. 패널, 벤치 쪽, 마법사가 함께 쓴다. 보일 관찰을 고른다(열린 연결, 없으면 사전 점검, 없으면 마지막 관찰) | `Seen`, `shown`, `clue`, `issue` |
-| `evidence.rs` | 관찰 근거 한 개의 글: 종류, 출처, 원천, 시계, 요청값과 관찰값, 쓸 수 없는 까닭. 접속점·장비·채널 행의 원천 글. 능력별 검증 행의 낱말과 벤치 드라이버 수준(장비의 `base` 증거)은 `hbs_station::monitor`의 `verification_level_in`과 `capability_verification`이다(꾸러미 FU-RUN2, main `9b3e1bb`) | `describe`, `provenance` |
+| `evidence.rs` | 관찰 근거 한 개의 글: 종류, 출처, 원천, 시계, 요청값과 관찰값, 쓸 수 없는 까닭. 접속점·장비·채널 행의 원천 글. 장비 행 툴팁의 값 줄(`value_lines`: 주소와 기대 신원과 그 층, `쓸 수 없음(주소 없음)`, 꾸러미 LB-G). 능력별 검증 행의 낱말과 벤치 드라이버 수준(장비의 `base` 증거)은 `hbs_station::monitor`의 `verification_level_in`과 `capability_verification`이다(꾸러미 FU-RUN2, main `9b3e1bb`) | `describe`, `provenance` |
 | `ledger.rs` | 통전 기록부 읽기를 Station의 값으로 바꾸고, 연결 없는 복구의 답을 행과 알림의 글로 짓는다. 조립의 알림도 이것을 쓴다 | `reading`, `channel_names`, `recovery_state`, `recovery_lines` |
 | `approval.rs` | 무장·허가 대화상자(근거 트리, 장비별 승인 토글, 만료 시간, 테스트 묶음, 워치독 예외)와 연결 확인. 허가 줄과 UTC 시각의 글 | `ApprovalDialog`, `ApprovalPurpose`, `ApprovalClosed`, `ConnectionReview`, `PERMIT_HOURS_MAX` |
-| `editor.rs` | 벤치 쪽: 드라이버 설정 스키마의 항목 행, 값 편집(입력 또는 메뉴), [파일 열기]·[되돌리기]·[다시 하기]·[저장], 패널과 같은 [탐색]·[신원 확인]·[연결], 신원과 탐색의 행 | `BenchEditor`, `BenchEditorServices`, `BenchEditorEvent`, `BenchPageAction` |
+| `editor.rs` | 벤치 쪽: 드라이버 설정 스키마의 항목 행, 값 편집(입력 또는 메뉴), [파일 열기]·[되돌리기]·[다시 하기]·[저장], 패널과 같은 [탐색]·[신원 확인]·[연결], 「이 PC」 구역(로컬 층의 키 넷 행, 확정하면 곧 로컬 층 파일에 쓴다, 꾸러미 LB-G), 신원과 탐색의 행 | `BenchEditor`, `BenchEditor::select_local`, `BenchEditor::apply_local`, `BenchEditorServices`, `BenchEditorEvent`, `BenchPageAction` |
 | `setup.rs` | 벤치 설정 마법사: 다섯 단계, 레지스트리와 탐색 답에서 고르는 콤보박스, 그 단계의 거부, 두 파일 쓰기(`SetupWrite`), 디버거 팩이 없을 때 드라이버 단계의 안내(`DEBUGGER_TYPE`, `DEBUGGER_TEMPLATES`, `missing_debugger_pack`, 꾸러미 ONB-2) | `BenchSetupWizard`, `SetupStep`, `SetupField`, `SetupWizardEvent` |
 | `run_confirm.rs` | AI 벤치 실행 확인 창: 실행의 행과 [시작]·[취소] | `BenchRunConfirmation`, `BenchRunRequest`, `BenchRunSelection`, `BenchRunAnswer`, `BENCH_RUN_TITLE` |
 
