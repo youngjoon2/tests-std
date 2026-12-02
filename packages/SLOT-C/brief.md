@@ -1,4 +1,6 @@
-# SLOT-C 슬롯 기준 시간과 순서 기대의 계약 변경 (구현 에이전트, 차선은 띄울 때)
+# SLOT-C 슬롯 기준 시간과 순서 기대의 계약 변경 (구현 에이전트, n4)
+
+- **worktree.** `D:\hbstudio-wt\n4`, 가지 `pkg/SLOT-C`. N 차선이다: gpui 크레이트(`hbs_workspace` 등)는 고치지 않는다.
 
 - **공통.** `D:\hbstudio-wt\coord\packages\P2\common.md`의 환경·ADR·계약·보고 규칙을 따른다. 이 PC는 공용이다(J122).
 - **설계의 원천.** `packages\DRAFT\DRAFT-REV2.md` 전체와 판정 J164(`packages\IMP\plan.md`). J164가 초안을 바꾼 곳이 둘이다.
@@ -8,7 +10,7 @@
   - **ADR 0067.** 슬롯 기준 시간, 순서 기대(13장의 `then` 제외를 같은 열쇠에 한해 연다), 끝 읽기, 슬롯 넘김의 경고, CSV 변환의 「정확」에 격자와 실패 뒤 흐름을 더함. ADR 0019·0038·0056과 13장의 해당 줄을 고친다는 것. `docs\adr\README.md` 색인.
   - **설계.** 6장(6.2 키워드 33과 낱말 `at end`, 6.4 문법, 6.5 기준 표·격자·넘김, 6.6 표, 6.7 slot 안의 실패 뒤, 6.10), 7장(시간: slot의 명목과 실측, 넘김의 경고), 13장(`then` 제외 좁힘, 시간 위험의 짧은 slot), 설계 목차의 결정 줄.
   - **계약 문서.** `hbs_script.md`, `hbs_plan.md`, `hbs_engine.md`, `hbs_record.md`(판 6), `hbs_catalog.md`(키워드, 대응표 판 4 `absent`), `scenario-csv.md`(4.1·4.2 표, 가정 A1~A8), `ux.md` 3절(새 고정 낱말), 전송에 실행 사건 필드가 더해지면 `hbs_wire.md`와 `tools\policy\wire-fields.txt`. 바뀌는 크레이트 계약마다 「SLOT-C」 절.
-  - **골격.** 공개 표면(문법 노드, 계획 노드, 기록 사건, 낱말)을 컴파일되는 타입으로 두고, 본문이 필요한 자리는 `NotInThisStage` 하나를 돌려준다(SLOT-N 꾸러미가 없앤다). `Keyword`가 늘면 `hbs_workspace`의 짝을 같은 커밋에서 맞춰 빌드되게 한다.
+  - **골격.** 공개 표면(문법 노드, 계획 노드, 기록 사건, 낱말)을 컴파일되는 타입으로 두고, 본문이 필요한 자리는 `NotInThisStage` 하나를 돌려준다(SLOT-N 꾸러미가 없앤다). `hbs_catalog`의 `Keyword` 열거에는 이 꾸러미에서 변형을 더하지 않는다(`hbs_workspace`의 짝이 gpui 크레이트라서 N 차선에서 맞출 수 없다). 키워드 `slot`, `then`과 낱말 `at end`는 계약 문서와 `hbs_script`의 골격에만 두고, `Keyword` 변형과 작성 목록의 짝은 SLOT-N1(G 차선)이 더한다고 계약에 적는다.
   - **손 fixture(판 필드 있음).** 구문(무손실 왕복용), 계획 시간선, 엔진 시간선(격자, 넘김 경고, 순서 기대의 다섯 경우, 끝 읽기), 판 6 기준 기록, CSV 짝(`d_same_slot`, `g_action_window`, 같은 열쇠 둘, `level-end`, `absent`).
 - **먼저 확인할 사실(초안의 「추정」).** 전송이 실행 사건 필드를 따로 이름 짓는가, 판정 불가 줄과 경고가 `on fail stop`에서 step을 끊는가, 일시 정지가 창에 주는 판정을 slot이 쓸 수 있는가, 내보내기(JUnit, CSV)가 새 낱말을 싣는가. 초안과 다르면 더 나은 길을 택하고 보고한다.
 - **수용 기준.**

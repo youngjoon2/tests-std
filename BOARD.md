@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@e1bda05c(MON-FIX 병합, push 전. origin 5ee40f06) | 도는 것: REV-CSV1(n4), REV-CRT(n5), KEY-G3 안전 검토(g1, Fable), CSVD-G(g2). 다음: SLOT-C(REV-CSV1 뒤), REV-HINT, MON-FIX2(KEY-G3 뒤), REV-DBG-C, LOAD-5, 문서 정리, E-C, 3단계
+updated: 2026-12-03 | main@a56b2e76(MON-FIX·REV-CSV1·REV-CRT 병합, push 전. origin 5ee40f06) → 전체 gate와 자체 시험 | 도는 것: KEY-G3 수정 회차 1(g1, J168), CSVD-G(g2), SLOT-C(n4), REV-HINT(n1). 다음: SLOT-N1(G), MON-FIX2(KEY-G3 뒤), REV-DBG-C, LOAD-5, 문서 정리, E-C, 3단계
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -173,14 +173,15 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | LOAD-4N | hbs_cli의 흔들리는 시험 둘(J148) | n5, Opus | merged(끝 fd3d70bd, J154) | LOAD-5 |
 | CALC-G | 계산 코드 명령의 화면: 출처 칸, 도움말 카드, 완성 | g2, Opus | merged(main b5cd2fac. 끝 0b9b3d3b, J156) | — |
 | KEY-G2 | 설정 창의 키 편집기(목록, 찾기, 녹화, 쓰기) | g1, Opus | merged(main 5ee40f06. 끝 3bf25401, 안전 검토 수정 회차 1, J159·J163) | — |
-| KEY-G3 | 편집기·찾기 막대·완성의 키를 유효 표로(J126의 2) | g1, Opus | 보고(8bd21c5e) → Fable 안전 검토 중(J167) | 병합 |
+| KEY-G3 | 편집기·찾기 막대·완성의 키를 유효 표로(J126의 2) | g1, Opus | 보고(8bd21c5e) → 안전 검토 수정 필요(주요 1: 진 묶음이 돎, chord 대기 화면과 실제 불일치) → 수정 회차 1(J168) | 병합 |
 | MON-FIX | 모니터가 다음 실행으로 넘어갈 때 옛 값(J127) | g2, Opus | merged(main e1bda05c. 끝 9895a1c7, J166) | MON-FIX2(조립 RunFacts, 실행 패널 들여다보기) |
 | CSVD-G | CSV 초안 가져오기 화면, 다시 변환, 탭 표시, 팩 관리자의 대응표 줄 | g2, Opus | 진행 | — |
 | SUITE-G | 실행 묶음의 화면: 탐색기, 실행 설정, 결과의 항목 묶음 | g2, Opus | merged(main 2c6cec2d. 끝 93b0c890, J162) | — |
 | CLEAN-1 | 저장소의 레거시·불필요 파일 정리(소유자 요청) | n4, Opus | merged(main bc3c75bb, J160) | — |
-| REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 채널 이름 표 `[roles]`(대응표 판 3), 다른 팩의 타입에 매핑, ADR 0066(R-01·02·03·07, J161·J164) | n4, Opus | 진행 | SLOT-C, REV-HINT |
-| REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | n5, Opus | 진행 | — |
-| REV-HINT | 팩 설치·허용 오류의 다음 할 일 안내(R-11) | n1, Opus | REV-CSV1 뒤(hbs_cli 겹침) | — |
+| REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 채널 이름 표 `[roles]`(대응표 판 3), 다른 팩의 타입에 매핑, ADR 0066(R-01·02·03·07, J161·J164) | n4, Opus | merged(main a3393e99. 끝 195ef2df, J169) | — |
+| SLOT-C | 슬롯 기준 시간·순서 기대·끝 읽기의 계약 변경, ADR 0067(J164) | n4, Opus | 진행 | SLOT-N1(G) |
+| REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | n5, Opus | merged(main a56b2e76. 끝 9d37eb62, J170) | 문서 둘(문서 정리) |
+| REV-HINT | 팩 설치·허용 오류의 다음 할 일 안내(R-11) | n1, Opus | 진행 | — |
 | DRAFT-REV2 | 슬롯 시간(`slot W`, 격자)과 순서 기대(`then`), 끝 읽기, F-1·F-3(`DRAFT/DRAFT-REV2.md`). 소유자 답: 넘김은 경고와 로그, 격자 지킴(J164) | Fable | 끝 | SLOT-C → SLOT-N1 → SLOT-N2·N3 → SLOT-G |
 | DRAFT-REV | R-03~07, R-10, E 설계 초안(`DRAFT/DRAFT-REV.md`). 소유자 답 J161: WindowTime은 반드시 지킴(근사 안 버림), 순서 기대 추가, TRACE32는 관찰만, E는 온전한 gate(Rust) | Fable | 끝 | REV-DBG-C, E-C |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |

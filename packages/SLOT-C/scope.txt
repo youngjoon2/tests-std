@@ -1,0 +1,22 @@
+# SLOT-C: slot-anchored time, ordered expectations, end reads; contract change with skeleton and hand fixtures (J164, ADR 0067)
+base a56b2e76240b104c6e38830bd7904810c797f26e
+protected docs/design/00-conclusion-and-decisions.md
+protected docs/design/README.md
+protected docs/design/06-script-format.md
+protected docs/design/07-engine.md
+protected docs/design/10-ui.md
+protected docs/design/13-risks-and-exclusions.md
+protected docs/adr/0067-slot-time-and-ordered-expectations.md
+protected docs/adr/README.md
+protected tools/policy/wire-fields.txt
+path crates/hbs_script/**
+path crates/hbs_plan/**
+path crates/hbs_engine/**
+path crates/hbs_record/**
+path crates/hbs_catalog/**
+path crates/hbs_wire/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/architecture/interfaces.md
+path docs/architecture/code-map/**
