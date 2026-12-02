@@ -143,7 +143,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | LOAD | 부하에서 흔들리는 hbs_cli 시험 셋(제어 파이프, 경쟁 연결, 디버그 수동 읽기)의 원인과 결정적 고침 | n1, Opus | merged(main 09a8b37b. 끝 25eee54e, J119) | LOAD-2, LOAD-3 |
 | DRAFT-KEY | 키보드 단축키(키 조합, Zed 같은 사용성, 사용자 키 설정) 설계 초안(IMP-014, J125) | Fable, 읽기만 | 끝(DRAFT-KEY.md), 소유자 결정 J126 | KEY-C → KEY-N1·N2 → KEY-G1·G2·G3 |
 | KEY-C | 키보드 단축키의 계약 변경(ADR 0064·0065, 동작 id·키 정책 표, hbs_keymap 골격, 손 fixture) | g1, Opus | merged(main 963e6bc4. 끝 6413a547, 안전 검토 J133·J136·J137) | KEY-N1·N2 |
-| CALC-N2 | hbs_cmd_calc 프로그램, 제품 팩 calc, 정규식 의존과 vendor(ADR 0059) | n5, Opus | 진행 | CALC-G, SUITE-N1 |
+| CALC-N2 | hbs_cmd_calc 프로그램, 제품 팩 calc, 정규식 의존과 vendor(ADR 0059) | n5, Opus | 1회차(e96d848a, 앱 폴더에서 막힘) → 수정 회차 1(J138, 범위 넓힘, main 합침) | CALC-G |
 | SUITE-N1 | 실행 묶음: 복호·계획·엔진·기록(ADR 0058) | n4, Opus | 진행 | 별도 검토(Fable), SUITE-N2 |
 | KEY-N1 | hbs_keymap 구현: 키 문법, 파일 풀기, 유효 표, 충돌, 정책 | n1, Opus | 진행 | 입력 검증 검토(Fable), KEY-G1 |
 | KEY-N2 | hbs_files 행 패치(키 파일) | g2, Opus | 진행 | KEY-N1과 함께 검토 |

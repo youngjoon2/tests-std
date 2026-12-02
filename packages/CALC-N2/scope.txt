@@ -1,5 +1,5 @@
 # CALC-N2: hbs_cmd_calc program, product pack calc, regex dependency vendored (ADR 0059, J113)
-base fe8881387843b431af3e41db402aff5060714928
+base 963e6bc4f7c7a212e5823341aed724e34d908d6e
 protected Cargo.toml
 protected Cargo.lock
 protected crates/hbs_cmd_calc/Cargo.toml
@@ -19,3 +19,12 @@ path docs/manual/**
 path docs/architecture/code-map/**
 path docs/architecture/runtime.md
 path docs/architecture/dependencies.md
+protected ops/build-app.cmd
+protected tools/test-gate.ps1
+protected tools/gate.ps1
+protected tools/README.md
+protected docs/process/setup.md
+protected docs/design/11-modules.md
+path README.ko.md
+path docs/README.ko.md
+path docs/architecture/interfaces.md
