@@ -1,0 +1,8 @@
+# REV-HINT: next step in pack install, enable and test refusals (R-11, J157)
+base BASE
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
