@@ -147,12 +147,12 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | SUITE-N1 | 실행 묶음: 복호·계획·엔진·기록(ADR 0058) | n4, Opus | merged(main fd6dc872. 끝 b2212cbc, 검토 J143·J146) | SUITE-N2 |
 | KEY-N1 | hbs_keymap 구현: 키 문법, 파일 풀기, 유효 표, 충돌, 정책 | n1, Opus | merged(main 635f655f. 끝 937c8160, 검토 PASS J144) | KEY-G1 |
 | KEY-N2 | hbs_files 행 패치(키 파일) | g2, Opus | merged(main 4bea6f1a. 끝 abb70b98, 검토 PASS J144·J145) | KEY-G2 |
-| KEY-G1 | 키 등록, 적용 함수, chord, 대기 표시, 키 표시, 벤치 다시 실행 확인 | g1, Opus | 보고(dab96238) → 안전 검토 수정 필요(주요 하나) → 수정 회차 1(J149) | KEY-G2, KEY-G3 |
+| KEY-G1 | 키 등록, 적용 함수, chord, 대기 표시, 키 표시, 벤치 다시 실행 확인 | g1, Opus | 수정 회차 1 보고(5777c196, J153) → main 사본 gate | KEY-G2, KEY-G3 |
 | SUITE-N2 | 실행 묶음의 명령줄과 여러 기록의 내보내기 | n4, Opus | merged(main 9b230f7c. 끝 8b8d4235, J147) | SUITE-G |
 | LB-G | 로컬 벤치 층의 화면(앱이 로컬 층을 보냄, 값마다의 층, 이 PC 구역) | g2, Opus | merged(끝 4bd5eddf, J151) | — |
 | ENG-LATE | 늦은 안전 전용 재시작 결과(J128) | n1, Opus | 보고(96f4b4e3) → 안전 검토 수정 필요(주요 하나) → 수정 회차 1(J150) | — |
 | PS1-CATCH | tools·ops 스크립트의 catch 절 셋 이상 금지(J117) | n4, Opus | merged(main b277f79a. 끝 7cb77a94, J152) | — |
-| LOAD-4N | hbs_cli의 흔들리는 시험 둘(J148) | n5, Opus | 진행 | — |
+| LOAD-4N | hbs_cli의 흔들리는 시험 둘(J148) | n5, Opus | 보고(fd3d70bd, J154) → main 사본 gate | LOAD-5 |
 | CALC-G | 계산 코드 명령의 화면: 출처 칸, 도움말 카드, 완성 | g2, Opus | 진행 | — |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | merged(main fe888138. 끝 c4227260, J132·J134) | CALC-N2 |
