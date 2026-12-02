@@ -141,7 +141,9 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | P2-C | 2단계 계약 변경: 로컬 벤치 층, 실행 묶음, 계산 코드 명령, 기록 판 5, ADR 0057~0059 | n4, Opus | merged(main 6fb47d9a. 끝 161358c1, 수정 회차 셋, J116) | LB-N, CALC-N1·N2, SUITE-N1·N2 |
 | TOK | 흔들리는 빌드 자리 자체 시험 `tokens-vanishing-slot-file-is-busy`의 원인과 결정적 고침 | n1, Opus | 보고(01e6b263, 자체 시험 554 PASS, J117: PowerShell 5.1 컴파일 꼴의 catch 고르기 결함) → merged(main 4a06dde4) | PS1-CATCH(모든 .ps1에 규칙) |
 | LOAD | 부하에서 흔들리는 hbs_cli 시험 셋(제어 파이프, 경쟁 연결, 디버그 수동 읽기)의 원인과 결정적 고침 | n1, Opus | merged(main 09a8b37b. 끝 25eee54e, J119) | LOAD-2, LOAD-3 |
-| PKX | 팩 설치 UX와 zip 설치(다이제스트 필수), ADR 0060, 보안 별도 검토 | g2, Opus | 보고(ea053673, J118) → 수정 회차 2(main 합침) | 보안 별도 검토(Fable) |
+| LOAD-2 | 데모 팩 200 ms 계열 hbs_cli 시험 여덟(J75-3) | n1, Opus | 진행 | — |
+| LOAD-3 | 부하에서 떨어지는 hbstudio 시험(심장박동 임대와 gpui 시험 시계, J78·J82) | g1, Opus | 진행 | — |
+| PKX | 팩 설치 UX와 zip 설치(다이제스트 필수), ADR 0060, 보안 별도 검토 | g2, Opus | 보고(94d9426b, 수정 회차 둘, J120) → 보안 별도 검토 중(Fable) | 병합 |
 ## 세 번째 블랙박스 검토 BB3 (Fable 5.2, 2026-12-01)
 소유자 요청 "fable5.2를 통해서 기능,uiux 독립 검증 및 리뷰 진행". 공통 `packages/BB3/common.md`, 판정 `packages/BB3/judgment.md`(J95~J97), 고침 공통 `packages/BB3-FIX/common.md`. 기준 main e63f52ee.
 
