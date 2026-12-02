@@ -1,0 +1,9 @@
+# SUITE-N2: suite command line and export of several records (ADR 0058)
+base fd6dc872d52f5d1a758eced8becd44424026f76e
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
+path docs/architecture/runtime.md
