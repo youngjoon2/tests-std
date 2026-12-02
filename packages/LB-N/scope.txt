@@ -1,0 +1,10 @@
+# LB-N: local bench layer implementation (ADR 0057, J113)
+base 6fb47d9a6fdcfc4454df962cdbc1702c5eefe1b0
+path crates/**
+path fixtures/**
+path templates/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
+path docs/architecture/runtime.md
