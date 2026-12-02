@@ -37,8 +37,8 @@
 
 ```rust
 // 범주와 항목(items.rs)
-pub enum SettingsCategory { Appearance, Agents }                                   // + Copy, Hash
-pub const SETTINGS_CATEGORIES: [(SettingsCategory, UiPhrase); 2];                 // Appearance / 모양, Agents / 에이전트
+pub enum SettingsCategory { Appearance, Agents, Keyboard }                         // + Copy, Hash. Keyboard: KEY-G2
+pub const SETTINGS_CATEGORIES: [(SettingsCategory, UiPhrase); 3];                 // Appearance / 모양, Agents / 에이전트, Keyboard / 키보드
 pub enum SettingsControl { Mode, Depth, Language, FontSize, Path, Toggle }                // + Copy, Hash. Toggle: 설정 11(AIC-S)
 pub struct SettingsItem { pub key: SettingKey, pub category: SettingsCategory, pub control: SettingsControl,
     pub label: &'static str, english_label: &'static str, english_note: &'static str,
@@ -106,7 +106,9 @@ pub struct UnknownRowFrame { pub index: usize, pub key: SharedString, pub raw: S
 // 뷰(view.rs)
 pub struct SettingsServices { pub settings: Entity<Settings> }                     // Clone
 pub enum SettingsViewEvent { MakeSafe, CloseRequested, OpenFileRequested,
-    FieldRejected([SharedString; 2]), RenderFailed([SharedString; 2]) }            // + Hash. MakeSafe: [안전 상태로]를 누름(FX-SAFE3, 49.10). 뒤의 둘: S2-RF-G(49.16). [영어, 한국어](S7-LANG2)
+    FieldRejected([SharedString; 2]), RenderFailed([SharedString; 2]),
+    KeysWrite(Vec<hbs_workspace::KeymapEdit>), KeyFileOpenRequested, KeysReloadRequested }
+                                                                                   // + Hash. MakeSafe: [안전 상태로]를 누름(FX-SAFE3, 49.10). FieldRejected, RenderFailed: S2-RF-G(49.16). [영어, 한국어](S7-LANG2). 뒤의 셋: KEY-G2(「꾸러미 KEY-G2」)
 pub struct SettingsView { /* 비공개 */ }                                            // Render + Focusable + EventEmitter<SettingsViewEvent>
 impl SettingsView {
     pub fn new(services: SettingsServices, appearance: Entity<UiAppearance>, window: &mut Window, cx: &mut Context<Self>) -> Self;
@@ -475,7 +477,7 @@ S3-G5a의 렌더는 같은 스타일 스냅샷에서 꺼낸 테마와 치수를 
 
 ## 계약 변경 KEY-C: 설정 창의 키와 범주 「키보드」 (ADR 0064, 0065)
 
-- **상태.** 계약(KEY-C, 판정 J133을 담았다). 1은 KEY-G1, 2는 KEY-G2가 구현한다. KEY-G2에는 안전 렌즈의 별도 검토가 붙는다: 녹화 중의 안전 키(2의 「녹화와 안전 키」)를 본다.
+- **상태.** 계약(KEY-C, 판정 J133을 담았다). 1은 KEY-G1, 2는 KEY-G2가 구현했다(아래 「꾸러미 KEY-G2」). KEY-G2에는 안전 렌즈의 별도 검토가 붙는다: 녹화 중의 안전 키(2의 「녹화와 안전 키」)를 본다.
 
 1. **설정 창의 키.** (KEY-G1이 구현했다: `SETTINGS_ACTIONS`, `SettingsAction::id`, `key_binding`.) 49.9의 표(`SETTINGS_SEARCH_KEYMAP`)는 기본 표의 선언으로 그대로다. 동작 id는 `FocusSearch` → `settings.search.focus`, `Close` → `settings.window.close`이고 문맥은 `Settings`(`HbsSettings`)다. 정책은 둘 다 `자유`다([hbs_keymap.md](hbs_keymap.md) 12.1절). `install_keymap`은 이 뷰의 선언(`ActionDecl`, `DefaultDecl`)과, id와 키 글자와 gpui 문맥 술어로 gpui 묶음을 짓는 함수로 바뀐다. 등록은 조립의 적용 함수가 한다(`hbstudio.md`의 KEY-C 절). 설정 창에서도 잠긴 `ctrl-shift-f12`와 확대 키가 돈다(지금 그대로).
 2. **범주 「키보드」(키 편집기).** `ux.md` 11절의 「키보드 범주」가 화면의 원문이다.
@@ -484,3 +486,69 @@ S3-G5a의 렌더는 같은 스타일 스냅샷에서 꺼낸 테마와 치수를 
    - 찾기 둘(제목·id, 키로 찾기)과 충돌만 거르기(`Alt+C`), 행의 동작([키 바꾸기], [키 더하기], [키 없애기], [기본값으로]), 범주 머리의 [모두 기본값으로]와 [키 파일 열기], 파일 오류의 배너와 `다시 읽기`.
    - 뷰는 파일을 쓰지 않는다: 바꿈은 사건(`SettingsViewEvent`의 새 갈래, 이름은 KEY-G2)으로 조립에 가고, 조립이 `Keymap`의 쓰기를 부른다.
    - 시험(KEY-G2): 행이 등록된 표와 같다(출처, 상태, 적용하지 않은 행의 원문). 거절된 새 표의 키는 행에 없고 배너에 원인이 있다. **녹화 중의 안전 키**(ACC-7.20의 (마)): 녹화 창이 떠 있는 동안 `ctrl-shift-f12`가 녹화되지 않고 안전 동작을 정확히 한 번 돌리며, 녹화가 그 키를 삼키거나 녹화하면 시험이 실패한다. 녹화 창이 설정 창의 층에 있고 포커스 경로에 `HbsSettings`가 있다. 찾기 둘과 충돌 거르기가 `fixtures/s12/keymap/`의 사례에서 기대한 행을 남긴다. 녹화: 받을 수 없는 키에서 [받기]가 꺼지고 이유가 보이며, 충돌이 있으면 가려질 행이 보인다. [기본값으로]와 [모두 기본값으로]가 쓰는 바이트가 기대와 같고 뒤의 것은 물음을 거친다. 디스크에서 바뀐 파일에는 쓰지 않는다.
+
+## 꾸러미 KEY-G2: 범주 「키보드」의 구현 (계약 변경 KEY-C 2)
+
+KEY-C 2를 구현했다. 소스는 `src/keys.rs`(키 편집기의 모델: 행, 거르기, 행의 명령, 녹화의 판정, 낱말), `src/view/keyboard.rs`(뷰의 범주 「키보드」, 녹화 창, 물음, 키 가로채기), `src/frame.rs`의 `KeyEditorFrame`과 그 부분이다. 시험은 `tests/settings/keyboard.rs`, 조립의 `tests/key_g2`다.
+
+```rust
+// 입력과 뷰(view.rs, view/keyboard.rs)
+pub struct KeyEditorInput { pub table: Arc<EffectiveTable>, pub catalog: Arc<Catalog>,
+    pub titles: Arc<HashMap<ActionId, UiPhrase>>, pub file: Arc<KeymapSnapshot>,
+    pub refusal: Option<Words>, pub write_failure: Option<SettingsWriteFailure> }   // write_failure: 수정 회차 1(J159 F6)                                                 // Clone. table: 등록된 표, refusal: 마지막 거절의 원인 [영어, 한국어]
+impl SettingsView {
+    pub fn set_keys(&mut self, input: KeyEditorInput, window, cx);               // 조립이 창을 열 때, 키 파일의 사건마다, 적용과 거절마다
+    pub fn show_keys(&mut self, window, cx);                                     // 범주 「키보드」를 고르고 검색 칸에 포커스
+    pub fn press_key_button(&mut self, button: KeyButton, window, cx);           // 단추를 누름(누르기, 그 단추의 Enter와 같다)
+    pub fn select_key_row(&mut self, place: usize, window, cx);                  // 행을 고르고 목록에 포커스(행 누르기와 같다)
+    pub fn key_write_refused(&mut self, words: Words, window, cx);               // 곧바로 거절된 쓰기의 이유를 배너에(J159 F5)
+}
+// 모델(keys.rs, 순수)
+pub type Words = [SharedString; 2];
+pub fn key_rows(input: &KeyEditorInput) -> KeyRows;                              // 행. 배경에서 짓는다
+pub fn filtered(rows: &[KeyRow], filter: &KeyFilter) -> Vec<usize>;              // 거르기. 배경에서
+pub fn command_use(input, rows: &KeyRows, row: &KeyRow, command: KeyCommand) -> CommandUse;   // Record(RecordTarget) | Write(Vec<KeymapEdit>) | Off(Words)
+pub fn verdict(input, target: &RecordTarget, strokes: &[String]) -> Verdict;      // 녹화의 판정
+pub fn edit_block(input) -> Option<Words>; pub fn leaves_no_key(input, row) -> bool;
+pub fn row_places(catalog, table, user) -> HashMap<RowRef, Range<usize>>;
+pub fn source_word(BindingSource) -> UiPhrase; pub fn reason_words(&RowReason) -> Words; pub fn key_error_why(&KeyError) -> Words;
+pub fn key_file_problem_in(lang, &KeymapFile) -> Option<String>; pub fn key_not_stored_in(lang, &WriteRefusal) -> String;
+pub fn write_error_in(lang, &KeymapWriteError) -> String; pub fn stroke_text(control, shift, alt, platform, function, key) -> String;
+// 기록(frame.rs)
+pub struct SettingsFrame { /* … */ pub keys: Option<KeyEditorFrame> }            // 범주 「키보드」를 그렸을 때
+pub struct KeyEditorFrame { pub banners: Vec<KeyBannerFrame>, pub rows: Arc<[KeyRow]>, pub visible: Arc<[usize]>,
+    pub selected: Option<usize>, pub by_keys: Option<SharedString>, pub conflicts_only: bool,
+    pub buttons: Vec<KeyButtonFrame>, pub lines: Vec<SharedString>, pub recorder: Option<RecorderFrame>,
+    pub question: bool, pub language: UiLanguage }                               // shown_rows() -> Vec<KeyRowFrame>, button(KeyButton)
+pub enum KeyBannerKind { NotRead, FileNotUsable, ChangedOnDisk, NotApplied, NotStored, Writing }
+pub enum KeyButton { Row(KeyCommand), ResetAll, OpenFile, SearchByKeys, ConflictsOnly }
+pub struct RecorderFrame { pub action, pub shown, pub accept, pub refused: Option<_>, pub conflicts: Vec<_>, pub lines: Vec<_>, pub focus: RecorderFocus }
+```
+
+`key_file_problem_in`과 `source_word`는 조립(KEY-G1)에서 이 크레이트로 옮겼다. 조립은 같은 이름으로 다시 내보낸다(중복 구현을 두지 않는다).
+
+**정한 것**(계약이 열어 둔 자리. [출발점]인 것은 소유자 화면 확인표에 오른다).
+
+1. **행.** 카탈로그의 동작 차례로, 동작마다 등록된 표의 그 동작의 묶음을 표의 차례로 한 행씩(진 묶음도 그 상태와 함께), 묶음이 없는 동작은 한 행이다. 그 뒤에 키 파일의 적용하지 않은 행(`NotApplied`, `NoEffect`)이 파일 차례로, 그 뒤에 뿌리의 모르는 항목이 온다. 파일 행의 동작 칸은 `[[bind]] {action의 원문}`, 키 칸은 key의 원문, 상태는 행의 이유다. 같은 행이 한 종류의 충돌에 둘 이상 들면 그 낱말은 한 번만 보인다. 상태 칸은 첫 상태와 `(+n)`, 툴팁에 전체 [출발점].
+2. **행과 파일의 짝.** 사용자 묶음을 파일의 행(`RowRef`)에 잇는 것은 등록된 표가 키 파일의 모델이 지은 표와 같을 때뿐이다(`row_places`). 같지 않으면(적용 거절) 행의 고침은 모두 `쓸 수 없음(키를 적용하지 못함)`으로 꺼지고 파일의 행 목록도 싣지 않는다. [모두 기본값으로]와 [키 파일 열기]는 그때도 켜진다: 거절된 파일을 비우거나 고치는 길이다.
+3. **행의 동작은 고른 행의 단추다**(toolbar). 단추 넷([키 바꾸기], [키 더하기], [키 없애기], [기본값으로])은 목록 위에 있고 고른 행에 작용한다. 행마다 단추를 두면 가상 목록의 행마다 포커스 자리가 생긴다 [출발점]. 꺼진 단추는 툴팁에 이유를 보인다(`쓸 수 없음(이유)`, `잠긴 키`, `고정 키`, `이 동작에는 키를 줄 수 없음`). 고른 행이 없으면 `쓸 수 없음(고른 행 없음)`, [기본값으로]는 그 동작의 행이 파일에 없으면 `쓸 수 없음(기본값임)`, 키 없는 행의 [키 없애기]는 `쓸 수 없음(키 없음)`, 적용하지 않은 파일 행은 [키 없애기](그 행을 지움)만 켜지고 나머지는 `쓸 수 없음(적용하지 않은 행)` [출발점].
+4. **행의 칸 바꾸기(J144 C2).** 키 편집기는 행의 문맥을 바꾸지 않는다. [키 바꾸기]는 사용자 행이면 그 행의 `key` 값만 제자리에서 바꾼다(`SetRowKey`: 행이 자리를 지키므로 같은 키의 승자가 바뀌지 않는다). 기본 행이면 그 기본 묶음의 `unbind`(그 문맥)와 새 키의 `bind`(같은 문맥)를 한 번에 쓴다: 새 행은 파일 끝이라 같은 키·같은 문맥의 사용자 묶음을 이긴다. 그 결과는 녹화 창의 판정이 쓰기 전에 보인다(아래 6). [키 더하기]는 고른 행의 문맥(키 없는 행이면 문맥 없이, 곧 선언한 모든 문맥)에 더한다.
+5. **찾기.** 검색 칸의 글은 동작의 제목(두 언어)과 id를 키트의 맞추기로 견준다. [키로 찾기]를 켜면 검색 칸이 포커스를 가진 동안 누른 키를 가로채(아래 7) 키 차례로 받고(둘까지, 셋째는 새로 시작, `Backspace`는 하나 지움, `Tab`·`Shift+Tab`·`Escape`는 칸의 것 그대로), 그 키로 시작하는 행만 남긴다. 받은 키는 단추 곁에 `Ctrl+K Ctrl+S`로 보인다 [출발점]. [충돌만]과 `Alt+C`는 `키의 충돌` 상태가 있는 행만 남긴다. `Alt+C`와 행의 `Enter`([키 바꾸기])는 키 편집기의 부품 키다: 묶음이 아니라 뷰의 키 리스너이고, 그 키에 묶음이 있으면 묶음이 먼저 돈다 [출발점]. 거르기와 행 짓기는 배경 실행기에서 하고, 새 입력을 짓는 동안의 거르기는 짓기를 다시 한다(앞 입력을 잃지 않는다).
+6. **녹화의 판정**(`verdict`). 누른 키를 이 문법의 글로 옮겨(`ctrl`, `shift`, `alt` 차례, Windows 키는 `win-`, `fn-`: 문법이 거절해 이유가 보인다) `KeySequence::parse`로 읽고, 그 편집을 키 파일의 행에 적용한 행 목록(`hbs_workspace::edited_rows`)에서 지은 표로 그 행을 판정한다: 적용하지 않으면 그 이유, 적용하면 그 행의 묶음이 드는 충돌의 상대 행(`{충돌의 낱말} · {동작} · {키} · {문맥} · {출처}`). 뒤에 쓰는 바이트와 같은 자리에서 판정하므로(작업공간의 시험 `the_previewed_rows_are_the_rows_written`) 제자리 바꾸기와 파일 끝 더하기의 승자가 그대로 보인다. 쓰는 쪽(`Keymap::write`)은 `check_candidate`로 다시 판정한다. 셋째 키는 받지 않고 `키가 둘보다 많음`이 정보 줄로 보인다. 조합 중에도 도는 동작의 chord는 `조합 중에는 이 키가 돌지 않음`, `Shell`의 글 칸 편집 키(키트의 `EDIT_KEYS`, `AREA_EDIT_KEYS`, 이 꾸러미가 공개했다)는 `글 칸 안에서는 그 칸의 키가 앞선다`.
+7. **녹화와 안전 키**(ACC-7.20 (마), 16절의 4). 녹화 창은 뷰의 뿌리(`HbsSettings`) 안의 겹침 층이고 포커스는 그 안의 녹화 칸, [받기], [취소] 셋을 돈다. 뷰는 만들 때 앱의 키 가로채기(`App::intercept_keystrokes`) 하나를 걸고, 그 창의 키만 본다. 녹화 창이 떠 있는 동안(그리고 [키로 찾기]가 검색 칸에 키를 받는 동안) 모든 키를 묶음보다 먼저 멈추고 녹화(또는 찾기)에 준다. 예외는 `ctrl-shift-f12` 하나다: 멈추지 않고 녹화하지 않는다. 그 키는 gpui의 묶음 찾기로 가서 `Settings`의 잠긴 묶음(`MakeSafe`)을 한 번 돌리고, 녹화 칸은 `잠긴 키`를 보이고 [받기]는 꺼진다. 수식키만 누른 것은 녹화하지 않는다. 녹화 칸의 `Escape`는 취소, `Enter`는 받기, `Backspace`는 지우기, `Tab`·`Shift+Tab`은 자리 이동, 단추에서 `Enter`·`Space`는 그 단추다. 녹화 칸은 글을 받지 않는다(입력 처리기가 없어 조합이 시작되지 않는다).
+8. **창의 닫기 키와 대화 상자.** 녹화 창이나 물음이 떠 있는 동안 창의 `Close`(`escape`, `ctrl-w`)는 그 대화 상자만 닫는다. 녹화 중에는 가로채기가 키를 먼저 받으므로 `ctrl-w`도 녹화의 키다.
+9. **[모두 기본값으로]의 물음.** 키트의 모달 상자(셸의 물음과 같은 부품, `ModalSpec`)를 **설정 창의** 대화 상자 층에 띄운다: 단추를 누른 창이다. 제목 `모든 키를 기본값으로` / `Reset all keys`, 글 `키 파일의 모든 [[bind]]·[[unbind]] 행을 지웁니다. 판, 주석, 다른 항목은 그대로입니다.`, 답 [모두 기본값으로] [취소], 처음 포커스와 Escape는 [취소] [출발점]. 파일에 행이 없으면 단추가 `쓸 수 없음(기본값임)`이다.
+10. **배너**(범주 「키보드」 안). 첫 읽기 전 `찾는 중`, 사용자 층을 적용하지 않는 파일 `쓸 수 없음(키 파일 오류) · {이유}`(폴더를 모르면 `쓸 수 없음(설정 폴더를 알 수 없음: …)`), 디스크에서 바뀐 파일 `디스크의 키 파일이 바뀜`과 [다시 읽기], 거절된 표 `키를 적용하지 못함: {원인}`, 쓰는 동안 `저장 중`, 쓰지 못한 쓰기 `저장하지 못함: {원인}`(행 패치가 받지 않는 행은 `여기서는 고칠 수 없음`). 그동안 고침의 이유는 같은 상태의 `쓸 수 없음(…)`이다.
+11. **지울 수 없는 행(J144 F3).** 뒤 머리 아래에 부분이 있는 행은 행 패치가 `NotATable`로 지우지 않는다. 그 이유는 쓰기를 시도한 뒤 배너 `저장하지 못함: 여기서는 고칠 수 없음`으로 보인다. 행마다 미리 보이지 않는 까닭: 판정하려면 행마다 파일 전체를 다시 해석하는 패치를 불러야 하고(행 2048개에 1 MiB), 한 번에 판정하는 함수는 `hbs_files`의 새 공개 표면이라 정책(`knowledge-files-digest`)과 계약을 바꿔야 한다.
+12. **읽는 때.** 범주 「키보드」를 고르면(다른 범주에서 올 때 한 번) `KeysReloadRequested`를 낸다(`hbs_keymap.md` 7.1의 「키 편집기를 열 때」). 조립의 `키: 키 편집기 열기`도 읽는다.
+13. **Tab.** 범주가 셋이 되어 범주 단추가 하나 는다(Tab 자리 4). 키 편집기의 단추와 목록은 Tab 자리 200대, 녹화 창은 300대다. 그려지지 않은 것은 들지 않는다.
+
+**시험**(`tests/settings/keyboard.rs`). `the_rows_are_the_registered_table_and_the_rows_not_applied`(fixture의 키 파일 열여섯, 손 카탈로그), `the_conflicts_are_the_states_of_their_rows`(`user-overlap`, `prefix`), `the_searches_and_the_conflict_filter_keep_the_expected_rows`(제목·id·키로 찾기·`Alt+C`, 키로 찾기 중 `ctrl-w`가 창을 닫지 않음), `the_recording_judges_each_key_before_it_is_written`(첫 키, 시스템 키, 부품 키, `win`, 셋째 키, 충돌과 `그래도 묶기`, 쓰는 편집), `the_locked_key_is_not_recorded_and_reaches_its_binding`(뷰 수준의 (마): 시험의 탐침 묶음이 `HbsSettings`에서 한 번 돈다), `the_recording_window_moves_its_focus_among_its_three_places`(행의 `Enter`, Tab, [취소]), `each_command_of_a_row_writes_its_change_or_says_why_not`, `reset_all_asks_first_and_its_default_is_cancel`, `the_file_state_turns_the_edits_off_and_says_why`, `opening_the_key_editor_asks_for_a_read`, `the_rows_are_shared_by_every_render`. 앞 판의 시험이 범주 둘을 셈하던 자리(`surface/items.rs`의 손 사본, `settings/mod.rs`의 Tab 수, `files.rs`, `search.rs`의 기록)는 셋으로 고쳤다.
+
+### 꾸러미 KEY-G2 수정 회차 1 (판정 J159)
+
+1. **잠긴 키 시험의 범위(F1).** 「가로채기가 키를 멈추거나 대화 상자가 떠 있는 모든 상태」다: 녹화 창(녹화 칸, [받기], [취소]), [키로 찾기]가 검색 칸에 키를 받는 동안, [모두 기본값으로]의 물음. 상태마다 `ctrl-shift-f12`가 `Settings`의 잠긴 묶음을 한 번 돌리고, 녹화하거나 찾는 키로 받지 않는다. 시험: 뷰의 `the_locked_key_reaches_its_binding_in_every_state_that_takes_keys`(시험의 탐침 묶음), 조립의 `the_locked_key_runs_once_in_every_state_of_the_key_editor`(실제 `MakeSafe`)와 `the_locked_key_runs_once_while_a_key_is_recorded`.
+2. **다시 읽은 파일의 행(F2).** 행 명령과 녹화 창이 겨누는 사용자 행은 자리만이 아니라 내용(종류, `key`·`action`·`context`의 원문)으로 이름 붙인다(`hbs_workspace::RowId`). 녹화 중에 입력이 바뀌어 그 행이 그대로 없으면 녹화 창을 닫고 배너 `저장하지 못함: 행이 바뀌어 다시 고르기`를 보인다. 목록이 아직 앞 파일의 행을 보이는 사이의 명령도 같은 확인으로 쓰지 않는다. 키 파일의 모델도 같은 내용으로 다시 확인한다(`RowChanged`). 시험: 뷰의 `a_row_changed_by_a_read_is_not_written`, 조립의 `a_recording_of_a_row_the_read_changed_writes_nothing`.
+3. **곧바로 거절된 쓰기(F5).** 조립은 모델이 곧바로 거절한 쓰기의 이유를 알림과 함께 `key_write_refused`로 편집기에 준다. 편집기는 그것을 배너 `저장하지 못함: {원인}`으로 다음 쓰기를 청할 때까지 보인다.
+4. **쓰기 실패의 세부(F6).** 파일 조작의 실패는 설정 파일과 같은 꼴이다: `저장하지 못함: {걸음}: {시스템의 글}`과 남은 임시 파일(`write_failure_text_in`). 행 패치의 거절은 고정 낱말이다: `NotAScalar`·`NotATable`은 `여기서는 고칠 수 없음`, `NoSuchPath`는 `행을 찾지 못함`, `KeyExists`는 `항목이 이미 있음`, `StaleTree`는 `읽은 내용과 맞지 않음`. 한도를 넘는 결과는 `키 파일이 너무 큼: …`과 `행이 너무 많음: …`이다 [출발점].
+5. **문맥 없는 행의 [키 없애기].** 사용자 행에 `context`가 없고 그 동작의 문맥이 둘 이상이면, 그 행을 고른 동안 단추 아래에 `행 전체가 지워짐: 모든 문맥({문맥들})의 키`를 보인다. [키 없애기]는 그 행 하나를 지우므로 모든 문맥의 그 키가 함께 없어진다 [출발점]. 시험: `refusals_failures_and_a_whole_row_are_said`.

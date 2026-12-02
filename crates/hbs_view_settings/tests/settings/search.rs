@@ -120,7 +120,7 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
             .iter()
             .map(|category| category.chosen)
             .collect::<Vec<_>>(),
-        [false, true]
+        [false, true, false]
     );
     h.finish();
 }

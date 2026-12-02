@@ -2250,7 +2250,7 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
 
 사용자 키 파일 `keymap.toml`의 모델이다. `Settings`(27.7, 27.20)의 곁이고 같은 디스크 규칙을 쓴다. 해석과 판정은 `hbs_keymap`(순수, [hbs_keymap.md](hbs_keymap.md)), 바이트와 패치는 `hbs_files`(3, 36, 42절)다.
 
-- **상태.** 계약(KEY-C). 구현은 KEY-G1(읽기, 스냅샷, 적용에 주는 표)과 KEY-G2(쓰기)다. **KEY-G1이 구현했다**: `Keymap::new(folders, catalog)`(gpui 문맥을 받지 않는다. 처음 읽기는 주인이 `reload`로 곧바로 부른다: 조립은 UI 상태를 읽기 시작한 바로 뒤에 부른다), `snapshot`, `reload`, `catalog`, `path`, 스냅샷 `KeymapSnapshot { file: KeymapFile, user, table }`, 사건 `KeymapEvent::Changed`, 바이트에서 사용자 층까지의 순수 함수 `keymap_from_bytes`(시험이 바이트부터 잇는다, 판정 J140). 4의 `stored`, `changed_on_disk`는 쓰기와 함께 KEY-G2가 더한다.
+- **상태.** 계약(KEY-C). 구현은 KEY-G1(읽기, 스냅샷, 적용에 주는 표)과 KEY-G2(쓰기)다. 쓰기는 **KEY-G2가 구현했다**(7의 「KEY-G2가 정한 이름과 읽기」). **KEY-G1이 구현했다**: `Keymap::new(folders, catalog)`(gpui 문맥을 받지 않는다. 처음 읽기는 주인이 `reload`로 곧바로 부른다: 조립은 UI 상태를 읽기 시작한 바로 뒤에 부른다), `snapshot`, `reload`, `catalog`, `path`, 스냅샷 `KeymapSnapshot { file: KeymapFile, user, table }`, 사건 `KeymapEvent::Changed`, 바이트에서 사용자 층까지의 순수 함수 `keymap_from_bytes`(시험이 바이트부터 잇는다, 판정 J140). 4의 `stored`, `changed_on_disk`는 쓰기와 함께 KEY-G2가 더한다.
 
 1. **파일.** `AppFolders::roaming`의 `keymap.toml`(`hbs_keymap::KEYMAP_FILE`). 크기의 한도는 `hbs_keymap::KEYMAP_MAX_BYTES`(1 MiB)다. 층은 기본 표와 이 파일 하나다. 프로젝트 층은 없다.
 2. **엔티티.** `Keymap::new(folders: Result<AppFolders, FolderError>, catalog: Arc<hbs_keymap::Catalog>, cx)`. 카탈로그는 조립이 시작할 때 지어 준다(`hbstudio.md`의 KEY-C 절). gpui 엔티티이고 불변 `Arc` 스냅샷과 사건을 낸다. `cx.notify()`를 부르지 않는다(27.9의 보장).
@@ -2262,13 +2262,43 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
    - `stored`, `changed_on_disk`: 27.20의 꼴(쓰는 동안 `Writing`, 쓰지 못하면 그 까닭, 디스크의 파일이 바뀌었는지).
 5. **모르는 것은 값이다.** `NotRead`는 빈 사용자 층이 아니다(화면은 `찾는 중`). 오류의 파일은 "사용자 키 없음"이 아니다(화면은 `쓸 수 없음(키 파일 오류)`과 이유). 기본 표를 사용자가 고른 키처럼 보이지 않는다.
 6. **사건.** `KeymapEvent::Changed(Arc<KeymapSnapshot>)` 하나. 조립이 그것을 받아 적용 함수를 부른다.
-7. **쓰기**(KEY-G2). `bind(keys, action, context)`, `unbind(keys, action, context)`, `remove_row(RowRef)`, `set_row_key(RowRef, keys)`, `reset_action(action)`(그 동작의 `bind` 행과 `unbind` 행을 지운다), `reset_all()`(모든 `bind`·`unbind` 행을 지운다. `version`, 뿌리의 다른 키, 주석은 그대로). 이름은 KEY-G2가 정하고 이 절에 적는다.
+7. **쓰기**(KEY-G2). `bind(keys, action, context)`, `unbind(keys, action, context)`, `remove_row(RowRef)`, `set_row_key(RowRef, keys)`, `reset_action(action)`(그 동작의 `bind` 행과 `unbind` 행을 지운다), `reset_all()`(모든 `bind`·`unbind` 행을 지운다. `version`, 뿌리의 다른 키, 주석은 그대로). 이름은 KEY-G2가 정하고 이 절에 적는다: 아래 「KEY-G2가 정한 이름과 읽기」.
    - 쓰기 전에 `hbs_keymap::check_candidate`로 판정한다: 받을 수 없는 행은 쓰지 않고 그 이유(`RowReason`)를 돌려준다. 잠긴 키, `키 없음`의 동작에 쓰는 길은 없다.
    - 한 번에 하나, 부른 차례대로다. 쓰기마다 먼저 파일을 읽어, 마지막으로 읽었거나 쓴 바이트와 다르면 아무것도 쓰지 않고 `changed_on_disk`다. 깨진 파일, 읽지 못한 파일, `Refused`의 파일에는 쓰지 않는다. 파일이 없으면 첫 쓰기가 만든다(`hbs_files.md` 42절의 첫 쓰기). 쓰기는 그 행의 바이트만 바꾼다(42절의 패치). 36절의 저장 하나: 끊겨도 옛 파일이나 새 파일이 남는다.
    - 쓴 뒤 다시 읽은 표로 스냅샷을 내고 `Changed`가 나온다.
 8. **두 쓰는 쪽.** 키 편집기와 문서로 연 편집기. 둘 다 쓰기 전에 견준다(27.7의 11과 같다). 문서가 저장되면 조립이 `Keymap::reload`를 부른다.
 9. **AI.** AI 조작의 어떤 도구도 이 엔티티의 쓰기를 부르지 않는다([ADR 0065](../adr/0065-keys-and-bench-safety.md)).
 10. **한도는 코드 상수다**(RS-5): `KEYMAP_MAX_BYTES`, `KEYMAP_ROWS_MAX`. 설정이 아니다(ST-3, ST-9).
+
+### KEY-G2가 정한 이름과 읽기 (키 파일의 쓰기)
+
+```rust
+pub enum KeymapEdit { Bind { keys: KeySequence, action: ActionId, context: Option<KeyContext> },
+    Unbind { keys, action, context }, RemoveRow(RowRef), SetRowKey { row: RowRef, keys: KeySequence },
+    ResetAction(ActionId), ResetAll }                                            // Clone, Hash
+pub enum KeymapWriteError { NotRead, Writing, FileNotUsable, ChangedOnDisk,
+    NoSuchRow { edit: usize }, Refused { edit: usize, reason: RowReason } }
+impl Keymap {
+    pub fn write(&mut self, edits: Vec<KeymapEdit>, cx) -> Result<(), KeymapWriteError>;
+    pub fn write_failure(&self) -> Option<&SettingsWriteFailure>;               // stored가 No(Io)일 때 걸음과 남은 임시 파일
+}
+pub struct KeymapSnapshot { /* file, user, table */ pub stored: Stored, pub changed_on_disk: bool }
+pub fn edited_rows(user: Option<&UserKeymap>, edits: &[KeymapEdit]) -> Result<UserKeymap, KeymapWriteError>;   // 쓰기 뒤의 행(바이트 없음)
+pub fn row_action(row: &Row) -> Result<(ActionId, Option<KeyContext>), RowReason>;
+```
+
+1. **이름.** 7의 여섯 연산은 메서드 여섯이 아니라 편집 값 `KeymapEdit`의 갈래 여섯이고, `write` 한 번이 편집 여럿을 한 쓰기(한 저장)로 한다. 키 편집기의 [키 바꾸기]가 기본 행에서 `Unbind`와 `Bind`를 함께 쓰므로 둘이 따로 저장되어 중간 상태가 파일에 남지 않게 했다. `stored`는 `Stored`(27.20의 꼴)를 그대로 쓰고 파일 하나에 하나다.
+2. **판정.** `write`는 곧바로 이 차례로 거절하고 아무것도 바꾸지 않으며 사건도 없다: 읽기가 돌거나 끝난 읽기가 없음(`NotRead`), 쓰기가 돎(`Writing`: 한 번에 하나다. 차례를 기다리게 하지 않는 까닭은 `RowRef`가 부른 때의 파일의 자리라서다), 사용자 층을 적용하지 않는 파일(`FileNotUsable`), 디스크에서 바뀐 파일(`ChangedOnDisk`), 그다음 편집마다: 없는 행이나 `unbind` 행의 `SetRowKey`(`NoSuchRow`), 적용하지 않을 행(`Refused`). `Bind`와 `SetRowKey`(그 행의 동작과 문맥으로)는 `check_candidate`로, `Unbind`는 그 행 하나만 있는 사용자 층의 판정(`effective`의 행 결과, 효과 없는 `unbind`도 거절)으로 본다. 그래서 잠긴 키와 `키 없음` 동작에 쓰는 길이 없다.
+3. **바이트.** 배경에서: 파일을 마지막으로 읽었거나 쓴 바이트와 견주고(`disk::compare`, 설정 파일과 같은 함수로 옮겼다), 다르면 쓰지 않고 `changed_on_disk`와 `Stored::No(ChangedOnDisk)`다. 같으면 새 키(값 패치, 자리 그대로), 지울 행(배열마다 뒤의 자리부터), 새 행(파일 끝, 편집의 차례)의 차례로 `hbs_files.md` 42절의 패치를 하나씩(매번 다시 해석해) 한다. 파일이 없으면 새 행 앞에 `version = 1`을 넣는다. 바뀐 바이트가 없으면(행 없는 동작의 되돌리기) 쓰지 않는다. 패치가 거절하면(`NotATable` 같은 것) 쓰지 않고 `Stored::No(Patch(_))`다. 저장은 36절의 저장 하나다.
+4. **스냅샷.** `write`는 곧바로 `stored = Writing`인 스냅샷을 낸다. 끝나면 쓴 바이트를 해석한 스냅샷(다시 읽은 것과 같다)을 내고, 실패면 앞 스냅샷에 그 `stored`를 단다. 읽기는 `stored = Yes`, `changed_on_disk = false`로 되돌린다. 쓰기 중의 `reload`는 쓰기 뒤에 한 번 읽는다(읽기 중과 같이 합쳐진다).
+5. **`edited_rows`.** 쓰기 뒤의 행 목록을 바이트 없이 짓는다(새 키는 제자리, 지운 행은 빠지고, 새 행은 그 배열의 끝, 자리 번호는 해석기의 것과 같이). 키 편집기의 녹화 판정과 `Unbind`의 판정이 쓴다. 시험이 그 결과를 실제로 쓴 바이트의 해석과 견준다.
+6. **시험.** `tests/keymap/writes.rs`: `the_first_write_makes_the_file_with_its_version`(첫 쓰기, 기본 키 바꾸기의 두 행), `each_edit_changes_only_the_bytes_of_its_rows`(주석과 두 배열이 섞인 손 파일에서 넷의 손 바이트), `a_write_is_judged_before_any_byte`(잠긴 키 둘, `키 없음`, 부품 키, 없앨 기본 없음, 없는 행, `unbind` 행의 새 키, 한 편집의 거절이 전체를 거절, 쓰기 중, 깨진 파일, 읽기 전), `a_file_changed_on_disk_is_not_written`, `a_row_the_patch_cannot_remove_says_why`(KEY-N1 F3), `the_previewed_rows_are_the_rows_written`.
+
+### KEY-G2 수정 회차 1 (판정 J159)
+
+- **행의 이름(F2).** `RemoveRow`와 `SetRowKey`는 `RowRef`가 아니라 `RowId { row: RowRef, key, action, context: Option<String> }`(그 칸들의 원문)를 싣는다(`RowId::of(row)`, `matches`). `write`는 그 자리에 같은 내용의 행이 없으면 `RowChanged { edit }`로 거절한다. `unbind` 행의 `SetRowKey`는 여전히 `NoSuchRow`다. `edited_rows`도 같다.
+- **한도(F3).** 거절 차례는 2의 차례 뒤에 하나를 더한다: 편집마다의 판정이 모두 지난 뒤, 쓰기 뒤의 행 수가 `KEYMAP_ROWS_MAX`를 넘으면 곧바로 `TooManyRows { count, limit }`다. 쓰기 뒤의 바이트 수는 배경에서 패치를 한 뒤, 저장 앞에 본다: `KEYMAP_MAX_BYTES`를 넘으면 쓰지 않고 `Stored::No(WriteRefusal::TooLarge { size, limit })`다(새 갈래). 그래서 키 편집기는 사용자 층 전체가 적용되지 않을 파일을 쓰지 않는다.
+- **시험.** `a_row_named_before_the_file_changed_is_not_written`(F2), `a_new_key_and_an_unbind_of_the_locked_key_are_judged`(F4: `SetRowKey`의 잠긴 키 두 자리와 부품 키, 잠긴 키의 `unbind` 셋), `a_write_over_the_limits_is_refused`(F3).
 
 ## 꾸러미 LB-G: 벤치의 로컬 층 (계약 변경 P2-C, ADR 0057)
 

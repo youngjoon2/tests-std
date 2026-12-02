@@ -168,6 +168,9 @@ pub struct RunPanel {
     /// The registry the host gives (FU-RUN2): which capability each bench reading belongs to,
     /// for the verification level of a bench value at a halt. `None` while the host gives none.
     registry: Option<Arc<RegistrySnapshot>>,
+    /// The keys the stop and rerun buttons show, as the reader writes them, from the table the
+    /// host registered (contract change KEY-C, judgment J153); `None` shows no key.
+    shown_keys: [Option<SharedString>; 2],
     _subscriptions: Vec<Subscription>,
 }
 
@@ -325,6 +328,7 @@ pub fn create_run_panel(
             started_by_words: None,
             started_by: None,
             registry: None,
+            shown_keys: [None, None],
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -420,6 +424,25 @@ impl RunPanel {
     }
     /// The host's wording of who started a run (contract 59, 8): the panel shows its row
     /// (`시작 · AI 에이전트 · …`) under the run's DUT profile, as the results do.
+    /// The keys the buttons [정지] and [마지막 실행 다시] show beside their names, as the host's
+    /// registered key table runs them (`hbs_keymap.md` 9.3; judgment J153): `None` shows none.
+    /// Until a first call no key is shown.
+    pub fn set_shown_keys(
+        &mut self,
+        stop: Option<SharedString>,
+        rerun: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let keys = [stop, rerun];
+        if self.shown_keys != keys {
+            self.shown_keys = keys;
+            cx.notify();
+        }
+    }
+    /// The keys [`Self::set_shown_keys`] gave: `[stop, rerun]`.
+    pub fn shown_keys(&self) -> &[Option<SharedString>; 2] {
+        &self.shown_keys
+    }
     pub fn set_started_by_words(&mut self, words: crate::StartedByWords, cx: &mut Context<Self>) {
         self.started_by_words = Some(words);
         let _ = self.show(self.snapshot.clone(), cx);
@@ -1064,7 +1087,7 @@ impl RunPanel {
                 "run-stop",
                 lang.label("Stop", "정지"),
                 Icon::Square,
-                "Shift+F5",
+                self.shown_keys[0].clone(),
                 self.frame.stop.as_ref(),
             ),
             (
@@ -1072,7 +1095,7 @@ impl RunPanel {
                 "run-rerun",
                 lang.label("Rerun last", "마지막 실행 다시"),
                 Icon::Rerun,
-                "Ctrl+Shift+F5",
+                self.shown_keys[1].clone(),
                 self.frame.rerun.as_ref(),
             ),
         ] {
@@ -1080,7 +1103,10 @@ impl RunPanel {
             bar = bar.child(
                 Button::new(
                     id,
-                    format!("{label}  {key}"),
+                    match &key {
+                        Some(key) => format!("{label}  {key}"),
+                        None => label.to_owned(),
+                    },
                     &self.focus[i],
                     self.appearance.clone(),
                 )

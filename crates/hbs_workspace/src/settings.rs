@@ -232,6 +232,9 @@ pub enum WriteRefusal {
     /// The range patch of contract 23 refused the edit (the key is written in a construct the
     /// patch functions do not rewrite, `hbs_files.md` 21); nothing was written. Row a2.
     Patch(PatchError),
+    /// The file after the edit would be larger than its limit (the key file's
+    /// `KEYMAP_MAX_BYTES`, package KEY-G2, judgment J159); nothing was written.
+    TooLarge { size: u64, limit: u64 },
 }
 
 /// Why `Settings::set` or `Settings::reset` refused at once; nothing changes (contract 27 row
@@ -1052,7 +1055,7 @@ fn write_setting(job: WriteJob) -> WriteEnd {
     if job.changed_on_disk {
         return WriteEnd::ReadFirst;
     }
-    let bytes = match compare(&job.target, known) {
+    let bytes = match disk::compare(&job.target, known) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return WriteEnd::ChangedOnDisk,
         Err(failure) => {
@@ -1112,29 +1115,6 @@ fn write_setting(job: WriteJob) -> WriteEnd {
             leftover: leftover.map(Into::into),
         }),
     }
-}
-
-/// The bytes of the file at `target` when they are the `known` ones (`None` known: no file),
-/// `Ok(None)` when they are not. At most one byte more than the known bytes is read, which is
-/// enough to see that the file differs.
-fn compare(target: &Path, known: Option<&[u8]>) -> Result<Option<Vec<u8>>, IoFailure> {
-    let mut file = match File::open(target) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok(known.is_none().then(Vec::new));
-        }
-        Err(error) => return Err(io_failure(&error)),
-    };
-    // A file is there where the service knew of none: an empty one too.
-    let Some(known) = known else {
-        return Ok(None);
-    };
-    let mut bytes = Vec::with_capacity(known.len());
-    (&mut file)
-        .take(known.len() as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| io_failure(&error))?;
-    Ok((bytes == known).then_some(bytes))
 }
 
 /// The token of a value in the file (27.20 item 4.3): the mode's word and the path as a

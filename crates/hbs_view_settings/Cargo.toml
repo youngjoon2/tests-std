@@ -12,6 +12,9 @@ publish.workspace = true
 gpui.workspace = true
 hbs_ui.workspace = true
 hbs_workspace.workspace = true
+# Contract change KEY-C (package KEY-G2): the key editor reads the rows, the table and the
+# judgment of the pure key crate.
+hbs_keymap.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

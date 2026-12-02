@@ -1327,7 +1327,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
    - 그 파일을 문서로 저장하면 조립이 `Keymap::reload`를 부른다(설정 파일과 같다, 49.5).
 5. **키를 보이는 자리.** 메뉴의 오른쪽 칸(`assembly_menu.rs`의 `shortcut`, `edit`), 팔레트 줄의 키(`editor_key`와 `menu::shortcut`으로 짓던 `Command::key`), Help의 키 목록(`assembly_menu_help.rs`)은 상수 표를 읽지 않고 유효 표를 읽는다(`hbs_keymap.md` 9.3절). Help의 키 목록은 지금의 유효 표 전체이고 줄마다 출처(`ux.md` 3절의 `키의 출처`)가 붙는다. 머리에 [키 편집기 열기]가 있다. `벤치: 안전 상태로`의 줄은 잠긴 키를 보인다.
 6. **AI 조작.** 키 파일이나 키 편집기를 바꾸는 조작 도구는 없다(ADR 0065). 계약 59의 동작 표는 그대로다.
-7. **키 편집기**(KEY-G2, 별도 검토: 안전 렌즈). 설정 창의 사건을 받아 `Keymap`의 쓰기를 부르고, 녹화 창을 **설정 창의** 대화 상자 층에 띄운다. 그동안 포커스 경로에 설정 창의 문맥 `HbsSettings`가 있어 잠긴 묶음(`Settings`)이 돈다. 녹화가 앱의 묶음을 막는 길(`App::intercept_keystrokes`)은 잠긴 키를 막지 않고 녹화하지 않는다([hbs_view_settings.md](hbs_view_settings.md)의 KEY-C 절). [모두 기본값으로]는 셸의 물음(기본 답 `취소`)을 거친다. [키 파일 열기]는 4의 `hbstudio.keymap.open_file`과 같다.
+7. **키 편집기**(KEY-G2, 별도 검토: 안전 렌즈. **KEY-G2가 구현했다**: `assembly_keys.rs`의 `push_keys`, `write_keys`, `show_key_editor`와 `assembly_window.rs`의 설정 창 사건. 아래 「꾸러미 KEY-G2」). 설정 창의 사건을 받아 `Keymap`의 쓰기를 부르고, 녹화 창을 **설정 창의** 대화 상자 층에 띄운다. 그동안 포커스 경로에 설정 창의 문맥 `HbsSettings`가 있어 잠긴 묶음(`Settings`)이 돈다. 녹화가 앱의 묶음을 막는 길(`App::intercept_keystrokes`)은 잠긴 키를 막지 않고 녹화하지 않는다([hbs_view_settings.md](hbs_view_settings.md)의 KEY-C 절). [모두 기본값으로]는 셸의 물음(기본 답 `취소`)을 거친다. [키 파일 열기]는 4의 `hbstudio.keymap.open_file`과 같다.
 8. **시험**(창 없는 앱 시험. ACC-7.19, ACC-7.20). 시험은 실제 로밍 폴더를 쓰지 않는다(폴더는 입력으로 준다).
    - KEY-G1: 키 파일이 없을 때 등록된 묶음이 지금의 묶음과 새 chord와 같다(지금의 키 시험이 그대로 통과한다). `bind`·`unbind` 행, 깨진 파일(바이트가 그대로).
    - KEY-G1, 적용의 거절: 시험이 넣은 짓지 못하는 id, `passing`에서 잠긴 키를 뺀 입력(키트의 보호가 그 키를 `NoAction`으로 가림), 깊은 문맥에 그 키를 쓴 시험 묶음. 셋 다 거절되고 앞의 묶음이 그대로 돌며, 키 편집기와 키 표시는 앞의 표를 보인다. 처음 적용의 실패는 `StartError::Keymap`이고, 다시 등록의 실패는 앱의 끝(사건)이다.
@@ -1335,3 +1335,13 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
    - KEY-G2, 잠긴 키의 다섯째 경우: (마) 녹화 창이 떠 있는 동안 `ctrl-shift-f12`가 녹화되지 않고 안전 동작을 정확히 한 번 돌린다. 녹화가 그 키를 삼키면 실패한다.
    - KEY-G1, 9의 벤치 다시 실행의 확인(`hbs_view_run.md`의 「계약 변경 KEY-C」의 5).
 9. **벤치 다시 실행의 확인**(KEY-G1, 판정 J133, ADR 0065의 결정 3). 대상이 벤치인 마지막 실행 다시는 키, 단추, 팔레트 어느 길이든 시작 요청 앞에서 셸의 대화 상자 층에 벤치 다시 실행 확인을 연다. 조립은 실행 패널의 사건을 받아 창을 띄우고 답을 패널에 돌려준다. 창의 글과 규칙은 [hbs_view_run.md](hbs_view_run.md)의 「계약 변경 KEY-C」와 `ux.md` 7.1절의 「벤치 다시 실행의 확인」이다. 시뮬레이션의 다시 실행은 그대로다.
+
+## 꾸러미 KEY-G2: 키 편집기의 조립 (계약 변경 KEY-C 7)
+
+- **입력.** 조립은 설정 창을 열 때, 키 파일의 사건(`KeymapEvent::Changed`)마다, 적용에 성공하거나 거절될 때마다 열린 설정 창의 뷰에 `KeyEditorInput`(등록된 표, 카탈로그, 제목, `Keymap`의 스냅샷, 마지막 거절의 원인 두 언어)을 준다(`push_keys`). 거절된 표는 입력의 표가 아니다: 입력의 표는 언제나 등록된 표다.
+- **사건.** `KeysWrite(edits)`는 `Keymap::write`를 부르고, 곧바로 거절되면 알림(`Warning`, `저장하지 못함: {원인}`, `hbs_view_settings::write_error_in`)이다. 쓰기가 끝나면 키 파일의 사건이 적용 함수를 부르고(2), 편집기는 그 결과를 받는다. `KeyFileOpenRequested`는 `키: 키 파일 열기`와 같다. `KeysReloadRequested`는 `Keymap::reload`다.
+- **여는 길.** `키: 키 편집기 열기`(팔레트, `Ctrl+K Ctrl+S`, Help 키 목록의 둘째 답)는 키 파일을 다시 읽고, 설정 창을 열거나 앞으로 내고, 뷰의 `show_keys`로 범주 「키보드」를 고른다.
+- **[모두 기본값으로]의 물음**은 설정 창의 대화 상자 층에 뜨는 키트의 모달 상자다(`hbs_view_settings.md`의 「꾸러미 KEY-G2」 9): 7의 「셸의 물음(기본 답 취소)」을 단추를 누른 창에서 같은 부품과 같은 기본 답으로 읽었다. 주 창의 셸 물음으로 띄우면 사람이 보지 않는 창에 물음이 뜬다.
+- **키 글자의 자리(J153).** 실행 패널의 [정지]와 [마지막 실행 다시]가 상수로 박던 `Shift+F5`, `Ctrl+Shift+F5`는 등록된 표의 보이는 키(`EffectiveTable::shown_key`, `Shell`)를 `RunPanel::set_shown_keys`로 받는다(`show_keys`가 셸에 표를 줄 때 함께). 키가 없으면 이름만 보인다. 찾아본 다른 자리: 벤치 패널의 [안전 상태로]와 내보내기 창의 안내에 있는 `Ctrl+Shift+F12`는 잠긴 묶음이라 어떤 표에서도 같으므로 그대로 두었다.
+- **옮긴 것.** `key_file_problem_in`과 `source_word`는 `hbs_view_settings`로 옮겼고 이 크레이트는 그것을 다시 내보낸다.
+- **시험**(`tests/key_g2`). `the_locked_key_runs_once_while_a_key_is_recorded`(ACC-7.20 (마): fixture의 키 파일 열여섯마다 녹화 칸과 [받기]에서 `ctrl-shift-f12`가 안전 동작을 한 번씩 돌리고 녹화되지 않으며 쓰지 않음, 포커스 경로의 `HbsSettings`. 고칠 수 없는 파일에서는 녹화 창이 열리지 않고 배너가 까닭을 보임), `a_recorded_key_is_written_registered_and_runs`(손 바이트, 등록, 사용자 행, 주 창에서 한 번 돎), `reset_all_asks_and_then_removes_every_row`, `a_key_file_changed_on_disk_is_not_written`, `the_ways_in_open_the_key_editor`, `the_run_panel_buttons_show_the_registered_keys`(J153). 범주가 셋이 되어 `stage3/edits.rs`의 Tab 수를 하나 늘렸다.

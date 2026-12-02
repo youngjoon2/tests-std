@@ -6,6 +6,8 @@
 //!   appearance settings an AI operation may set.
 //! - `keymap`: the three keys of the settings window, its two actions by id and the function
 //!   that builds their bindings (contract change KEY-C).
+//! - `keys`: the key editor's model (contract change KEY-C, package KEY-G2): its rows, filters,
+//!   commands and the judgment of a recorded key.
 //! - `text`: the fixed strings and the pure functions that word a state.
 //! - `frame`: the record of what the last render drew.
 //! - `prepare`: what the view draws, prepared from a snapshot and the state of each control,
@@ -19,13 +21,16 @@
 mod frame;
 mod items;
 mod keymap;
+mod keys;
 mod prepare;
 mod text;
 mod view;
 
 pub use frame::{
     BannerButton, BannerFrame, BannerKind, CategoryFrame, FieldFrame, ItemButton, ItemButtonFrame,
-    ItemFrame, ItemLine, ItemLineKind, SettingsFrame, UnknownListFrame, UnknownRowFrame,
+    ItemFrame, ItemLine, ItemLineKind, KeyBannerFrame, KeyBannerKind, KeyButton, KeyButtonFrame,
+    KeyEditorFrame, KeyRowFrame, RecorderFocus, RecorderFrame, SettingsFrame, UnknownListFrame,
+    UnknownRowFrame,
 };
 pub use items::{
     APPEARANCE_SETTINGS, AppearanceSetting, SETTINGS_CATEGORIES, SETTINGS_ITEMS, SettingsCategory,
@@ -34,6 +39,13 @@ pub use items::{
 pub use keymap::{
     Close, FocusSearch, SETTINGS_ACTIONS, SETTINGS_CONTEXT, SETTINGS_SEARCH_KEYMAP, SettingsAction,
     key_binding,
+};
+pub use keys::{
+    CommandUse, KEY_COMMANDS, KeyCommand, KeyEditorInput, KeyFilter, KeyRow, KeyRowKind, KeyRows,
+    KeyState, RecordTarget, Verdict, Words, command_use, edit_block, filtered, in_language,
+    key_error_why, key_file_problem_in, key_not_stored_in, key_rows, key_write_failed_in,
+    leaves_no_key, reason_words, row_places, row_still_there, source_word, stroke_text, verdict,
+    whole_row_words, write_error_in,
 };
 pub use prepare::{SettingChange, appearance_change, controls_unavailable_in, field_refusal};
 pub use text::{

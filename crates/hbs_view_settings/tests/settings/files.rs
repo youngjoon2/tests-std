@@ -469,7 +469,7 @@ fn before_the_first_read_nothing_is_shown_and_every_control_is_off(cx: &mut Test
             .iter()
             .map(|category| (category.label.as_ref(), category.chosen))
             .collect::<Vec<_>>(),
-        [("모양", true), ("에이전트", false)]
+        [("모양", true), ("에이전트", false), ("키보드", false)]
     );
     choose_with(&mut h, SettingsCategory::Agents, key_now);
     assert_eq!(h.snapshot().file, SettingsFile::NotRead);

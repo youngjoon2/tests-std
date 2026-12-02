@@ -12,14 +12,19 @@ use std::collections::BTreeSet;
 pub const TEXT_INPUT_CONTEXT: &str = "HbsTextInput";
 pub const TEXT_INPUT_COMPOSING_CONTEXT: &str = "HbsTextInput && composing";
 pub const TEXT_AREA_CONTEXT: &str = "HbsTextArea";
-const AREA_EDIT_KEYS: [&str; 5] = [
+/// The keys a text area holds as its own beyond [`EDIT_KEYS`] (`hbs_keymap.md` 10: a binding of
+/// them in `Shell` is shadowed inside a text area; the key editor says so, package KEY-G2).
+pub const AREA_EDIT_KEYS: [&str; 5] = [
     "shift-enter",
     "ctrl-home",
     "ctrl-end",
     "ctrl-shift-home",
     "ctrl-shift-end",
 ];
-const EDIT_KEYS: [&str; 24] = [
+/// The keys a text field holds as its own (`NoAction` in `HbsTextInput`): a binding of them in
+/// `Shell` is shadowed inside a text field (`hbs_keymap.md` 10; the key editor says so, package
+/// KEY-G2).
+pub const EDIT_KEYS: [&str; 24] = [
     "enter",
     "escape",
     "left",

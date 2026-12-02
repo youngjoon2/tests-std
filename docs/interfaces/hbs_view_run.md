@@ -345,3 +345,8 @@ impl RunPanel {
    - 시뮬레이션의 다시 실행은 창 없이 지금처럼 시작한다(지금의 다시 실행 시험이 그대로 통과한다).
    - 지금의 벤치 다시 실행 시험은 창에 답하는 단계를 더해 고친다(동작 변경이다).
    - (J149) 마지막 실행이 시뮬레이션이어도, 다시 실행을 준비하는 사이 대상이 벤치로 바뀌면 창이 뜬다. 사람의 고르기와 AI 조작 `choose_target` 둘 다 본다. 실행 전 확인을 취소한 뒤의 보통 시작은 이 창을 묻지 않는다.
+
+## 꾸러미 KEY-G2: 단추의 키 글자 (판정 J153)
+
+- `RunPanel::set_shown_keys(stop: Option<SharedString>, rerun: Option<SharedString>, cx)`와 `shown_keys() -> &[Option<SharedString>; 2]`. [정지]와 [마지막 실행 다시]의 이름 곁 키 글자는 상수가 아니라 조립이 주는 등록된 표의 보이는 키다(`hbs_keymap.md` 9.3). 키가 없으면 이름만 보인다. 처음 부르기 전에는 키가 없다.
+- 시험은 조립의 `tests/key_g2`의 `the_run_panel_buttons_show_the_registered_keys`다. 같은 꾸러미가 `tests/run/key_g1.rs`의 `Station::bench_files` 호출을 세 인자(로컬 층 `None`)로 고쳤다: 기준 커밋에서 LB-G와 KEY-G1이 함께 들어와 그 시험이 빌드되지 않았다.
