@@ -99,9 +99,9 @@ pub enum BenchKind {
     LocalKeyNotAllowed,
     /// A device of a bench's local layer that the shared layer does not declare (P2-C).
     LocalDeviceUnknown,
-    /// The answer of a decoder of this contract change before its package fills it (the
-    /// local layer and the suite file, `hbs_bench.md` 33.3 and 34.1). Its range is `0..0`.
-    /// Packages LB-N and SUITE-N1 remove it with the last skeleton.
+    /// The answer of a decoder of contract change P2-C before its package fills it (the suite
+    /// file, `hbs_bench.md` 34.1; package LB-N filled the local layer's). Its range is `0..0`.
+    /// Package SUITE-N1 removes it with the last skeleton.
     NotInThisStage,
 }
 

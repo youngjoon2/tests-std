@@ -1,0 +1,17 @@
+version = 1
+
+[[bind]]
+key = "ctrl-alt-p"
+action = "shell.palette.toggle"
+
+[[bind]]
+key = "ctrl-alt-p"
+action = "shell.problems.show"
+
+[[bind]]
+key = "f1"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-/"
+action = "shell.problems.show"

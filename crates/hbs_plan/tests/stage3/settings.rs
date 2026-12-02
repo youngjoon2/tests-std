@@ -245,11 +245,10 @@ fn device_transport_and_absent_schema_never_become_implicit_passes() {
         param("dtr", "bool", None, Some("false")),
         param("rts", "bool", None, Some("false")),
     ];
-    for transports in [
-        vec![],
-        vec![name("serial")],
-        vec![device.address.value.transport.clone()],
-    ] {
+    let Some(transport) = device.address.as_ref().map(|a| a.value.transport.clone()) else {
+        panic!("psu1 of the example bench has an address");
+    };
+    for transports in [vec![], vec![name("serial")], vec![transport.clone()]] {
         let schema = DriverSchema {
             transports: &transports,
             settings: &params,
@@ -258,11 +257,11 @@ fn device_transport_and_absent_schema_never_become_implicit_passes() {
         let result = check_device(&device, Some(&schema), &units).expect("schema valid");
         assert_eq!(
             result.transport,
-            if transports.contains(&device.address.value.transport) {
+            if transports.contains(&transport) {
                 TransportCheck::Offered
             } else {
                 TransportCheck::NotOffered {
-                    transport: device.address.value.transport.clone(),
+                    transport: transport.clone(),
                     offered: transports,
                 }
             }
@@ -295,7 +294,27 @@ fn device_transport_and_absent_schema_never_become_implicit_passes() {
             settings: TableCheck::SchemaNotGiven
         })
     );
-    device.address.value.transport = name("serial");
+    // ADR 0057 (package LB-N): a device without an address has no transport to check; that
+    // is not a pass.
+    let mut unaddressed = device.clone();
+    unaddressed.address = None;
+    assert_eq!(
+        check_device(
+            &unaddressed,
+            Some(&DriverSchema {
+                transports: std::slice::from_ref(&transport),
+                settings: &[],
+                target: &[]
+            }),
+            &units
+        )
+        .expect("empty schema")
+        .transport,
+        TransportCheck::NotChecked
+    );
+    if let Some(address) = &mut device.address {
+        address.value.transport = name("serial");
+    }
     assert_eq!(
         check_device(
             &device,

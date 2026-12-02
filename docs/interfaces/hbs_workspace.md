@@ -578,7 +578,7 @@ pub fn create_new_project(folder: &Path, name: &str, files: &NewProjectFiles) ->
 pub struct CreatedProject { pub root: PathBuf, pub profile: PathBuf, pub test: PathBuf }
 pub const NEW_PROJECT_TEST_FILE: &str = "start.hbt";
 pub const NEW_PROJECT_TEST_TITLE: &str = "Safe state";
-pub const NEW_PROJECT_GITIGNORE: &str;    // 한 줄 ".hbstudio/runs/"
+pub const NEW_PROJECT_GITIGNORE: &str;    // 두 줄 ".hbstudio/runs/", "*.bench.local.toml"
 pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = space", "indent_size = 2"
 ```
 
@@ -589,7 +589,7 @@ pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = 
   2. `<dut>.dut.toml`: `schema = 1`, `name`, `sim = "<dut>.sim.toml"`, 역할마다 `[role.<r>]`의 `type`(판 없는 이름)과 고른 `safe`, 묶은 한계가 있으면 `[role.<r>.limits]`의 `<종류> = "<r>_<종류>"`(타입의 종류 차례), 그다음 `[limit.<r>_<종류>]`의 사람이 친 `min`(있을 때)과 `max`. 한계를 적지 않은 역할은 한계 없이 쓴다. 레일, 변수, 신원 확인은 쓰지 않는다: 사람이 적은 값이 아니다.
   3. `<dut>.sim.toml`: `schema = 1` 한 줄. 규칙 없는 모델이라 쌍둥이는 타입이 선언한 기본 동작을 한다.
   4. `start.hbt`: 시작 테스트(아래).
-  5. `.gitignore`: `.hbstudio/runs/` 한 줄. 설계 7장("프로젝트를 만들 때 `.hbstudio\runs\`를 git에서 빼는 줄을 넣는다")이고 예제와 같은 바이트다.
+  5. `.gitignore`: `.hbstudio/runs/` 한 줄. 설계 7장("프로젝트를 만들 때 `.hbstudio\runs\`를 git에서 빼는 줄을 넣는다")이고 예제와 같은 바이트다. 꾸러미 LB-N(ADR 0057)이 둘째 줄 `*.bench.local.toml`을 더했다: 벤치의 로컬 층(이 PC의 주소와 신원)을 git에서 뺀다.
   6. `.editorconfig`: 설계 6.10("새 프로젝트에는 `.editorconfig`가 들어가고")이다. 설계 6.2의 규칙만 적는다: `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(들여쓰기는 공백, 도구는 2칸).
 - **시작 테스트.** 고른 역할만 부르고 타입이 선언한 동사와 읽기만 쓴다. 역할의 안전 상태(타입의 고정된 `safe = { verb, confirm }`, 또는 역할이 고른 위치, 없으면 타입의 기본 위치)가 동사를 보내면, 그 역할마다 `<r>.<동사>` 한 줄과 `expect <r>.<확인 조건>` 한 줄이다. 확인 조건은 타입의 `confirm`을 역할 앞에 붙여 쓴 것이다(`expect main.output == off`). 그래서 판정 줄이 역할마다 하나이고, 모든 동작이 안전 쪽이다(`de_energize`). 위치가 아무것도 보내지 않는 역할(debugger의 기본 `leave`)과 안전 상태가 없는 타입의 역할은 부르지 않고 `uses` 줄도 없다. 판정 줄이 하나도 없으면 `시작 테스트가 확인할 안전 상태가 있는 역할이 없음`으로 거부한다(설계 6.7: 판정 줄이 없는 테스트는 판정 없음이다). 제목은 `Safe state`다.
 - **자리(`new_project_place`).** 프로젝트 폴더는 `<폴더>\<이름>`이다: 사람이 폴더를 고르고 프로젝트에 이름을 준다(예제가 고른 폴더 아래에 만들어지는 것과 같은 자리). 파일 형식에 프로젝트 이름의 필드는 없다. 이름은 설계 6.2의 이름 꼴이다. 거부: `절대 폴더 경로 필요`, `프로젝트 이름 형식이 아님 {이름}: …`, `폴더 없음 · {폴더}`, `폴더가 아님 · {경로}`(파일이나 링크), `폴더가 비어 있지 않음 · {경로}`, 시스템 오류(`{경로} · {시스템의 글}`. 운영체제의 오류 코드가 없으면 `{경로} · 시스템의 글 없음`, 판정 J85). 없거나 빈 폴더만 받는다. 아무것도 쓰지 않는다. 배경 실행기에서 부른다.
@@ -2014,7 +2014,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 - **미리 보기의 자리**(FR-UXA-55). 구조 편집의 미리 보기는 바뀌는 자리를 `[{줄}:{칸}]`(범위면 `[{줄}:{칸}–{줄}:{칸}]`)로 보인다. 칸은 문제 패널과 같은 셈이다.
 - **층 이유의 원인**(FR-UXA-44). `layer_reason_with_cause_in(reason, language)`은 `layer_reason_text_in`의 글에 `DutProfileNotLoaded`와 `ProfileNotLoaded`의 원인을 ` · ` 뒤에 붙인다. 한 문서의 층을 보이는 뷰(원문 뷰의 띠와 완성의 거절, 문제 패널)가 이것을 쓰고, 짧은 글이 맞는 자리(명령 패널, 다이어그램, 실행 패널의 상태 줄)는 `layer_reason_text_in` 그대로다. 원인은 이렇다: 사슬의 오류와 절차 파일의 오류는 그 오류의 글(파일 경로와 운영체제 원문. 뒤에 바뀜, 꾸러미 FU-LIM, main `2461e1b`: 넘은 입력 한도는 운영체제 원문이 아니라 그 언어의 한도 글이다), UTF-8이 아닌 절차 파일은 `{경로}: {n}바이트에서 올바르지 않은 UTF-8`, 오류 발견은 첫 오류의 `{파일 이름}:{줄}: {메시지}`와 더 있으면 ` 외 {수}건`이다. `ProjectFile`은 원인을 싣지 않는 값이라 그대로다(보고서의 요청). (꾸러미 FX-GEN-W가 고쳤다: `ProjectFile`이 원인을 싣고 같은 꼴로 붙는다. `ProfileNotLoaded`는 지웠다. 27.40.1의 3, 5.)
 - **설정 항목 보기의 이유**(FR-UXA-18). `document_words::form_reasons_in(language, writable, doc) -> [Option<&str>; 3]`은 [되돌리기], [다시 하기], [저장]이 쓸 수 없는 이유다: `문서가 닫힘`, `안전 항목 읽기 전용`, `되돌릴 편집 없음`, `다시 할 편집 없음`, 저장 중의 낱말, `저장할 변경 없음`.
-- **예제의 `.gitignore`**(FR-FNB-26). 예제 만들기는 다섯 파일을 쓴다. 다섯째는 `.gitignore`이고 그 글은 `.hbstudio/runs/` 한 줄이다.
+- **예제의 `.gitignore`**(FR-FNB-26). 예제 만들기는 다섯 파일을 쓴다. 다섯째는 `.gitignore`이고 그 글은 `.hbstudio/runs/` 한 줄이다. 꾸러미 LB-N(ADR 0057) 뒤로 둘째 줄 `*.bench.local.toml`이 있다(새 프로젝트와 같은 바이트).
 
 ## AI 조작의 승인: 설정 11 (계약 59, ADR 0045)
 
@@ -2245,3 +2245,27 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
   - 화면 상태 파일을 옮길 이름이 없을 때.
   - 표준 라이브러리가 시스템에 묻기 전에 거부한 경로(NUL 글자).
 - **시험.** `document_words.rs`의 `system_text::a_cause_is_the_systems_text_or_no_system_text`가 두 언어로 코드 있음과 없음을 함께 본다. `hbstudio`의 `tests/surface/text.rs`의 `io_text_is_the_message_else_the_code_else_no_system_text`도 같은 것을 본다.
+
+## 키 파일의 모델 `Keymap` (계약 변경 KEY-C, ADR 0064)
+
+사용자 키 파일 `keymap.toml`의 모델이다. `Settings`(27.7, 27.20)의 곁이고 같은 디스크 규칙을 쓴다. 해석과 판정은 `hbs_keymap`(순수, [hbs_keymap.md](hbs_keymap.md)), 바이트와 패치는 `hbs_files`(3, 36, 42절)다.
+
+- **상태.** 계약(KEY-C): 이 설명뿐이고 코드 골격은 없다. 구현은 KEY-G1(읽기, 스냅샷, 적용에 주는 표)과 KEY-G2(쓰기)다.
+
+1. **파일.** `AppFolders::roaming`의 `keymap.toml`(`hbs_keymap::KEYMAP_FILE`). 크기의 한도는 `hbs_keymap::KEYMAP_MAX_BYTES`(1 MiB)다. 층은 기본 표와 이 파일 하나다. 프로젝트 층은 없다.
+2. **엔티티.** `Keymap::new(folders: Result<AppFolders, FolderError>, catalog: Arc<hbs_keymap::Catalog>, cx)`. 카탈로그는 조립이 시작할 때 지어 준다(`hbstudio.md`의 KEY-C 절). gpui 엔티티이고 불변 `Arc` 스냅샷과 사건을 낸다. `cx.notify()`를 부르지 않는다(27.9의 보장).
+3. **읽는 때.** 시작할 때(`new` 뒤 곧바로)와 `reload`일 때: 키 편집기를 열 때, 그 파일을 문서로 저장한 뒤, 명령 `키: 키 파일 다시 읽기`. 배경 실행기에서 읽는다. 폴링과 파일 감시는 없다(PF-4). 읽기가 도는 동안의 `reload`는 그 뒤에 한 번 더 읽는다(합쳐진다). 읽기는 아무것도 만들지 않는다.
+4. **스냅샷 `KeymapSnapshot`**(싸게 복제한다).
+   - `file`: `NotRead`(처음), `NoFolder(FolderError)`, `Missing`, `TooLarge { size, limit }`, `Unreadable(IoFailure)`, `Broken(BrokenFile)`(`parse_toml`의 거절. 27.21의 발췌), `Refused(hbs_keymap::KeymapFileError)`(판, 꼴, 행 수), `Read`.
+   - `user`: `Read`일 때만 `Some(Arc<UserKeymap>)`.
+   - `table: Arc<EffectiveTable>`: 언제나 있다. `Read`이면 그 행으로 지은 표이고, 그 밖(`NotRead` 포함)에는 `effective(catalog, None)`(기본 표와 잠긴 묶음)이다. 그래서 시작의 묶음은 파일을 기다리지 않는다(49.3). 이것은 **지은 표**이고 등록된 표가 아니다: 등록은 조립의 적용 함수가 정하고, 거절될 수 있다. 키를 보이는 자리와 키 편집기는 조립이 준 등록된 표를 읽고 이 표를 키로 보이지 않는다(판정 J133의 5, `hbstudio.md`의 KEY-C 절 2).
+   - `stored`, `changed_on_disk`: 27.20의 꼴(쓰는 동안 `Writing`, 쓰지 못하면 그 까닭, 디스크의 파일이 바뀌었는지).
+5. **모르는 것은 값이다.** `NotRead`는 빈 사용자 층이 아니다(화면은 `찾는 중`). 오류의 파일은 "사용자 키 없음"이 아니다(화면은 `쓸 수 없음(키 파일 오류)`과 이유). 기본 표를 사용자가 고른 키처럼 보이지 않는다.
+6. **사건.** `KeymapEvent::Changed(Arc<KeymapSnapshot>)` 하나. 조립이 그것을 받아 적용 함수를 부른다.
+7. **쓰기**(KEY-G2). `bind(keys, action, context)`, `unbind(keys, action, context)`, `remove_row(RowRef)`, `set_row_key(RowRef, keys)`, `reset_action(action)`(그 동작의 `bind` 행과 `unbind` 행을 지운다), `reset_all()`(모든 `bind`·`unbind` 행을 지운다. `version`, 뿌리의 다른 키, 주석은 그대로). 이름은 KEY-G2가 정하고 이 절에 적는다.
+   - 쓰기 전에 `hbs_keymap::check_candidate`로 판정한다: 받을 수 없는 행은 쓰지 않고 그 이유(`RowReason`)를 돌려준다. 잠긴 키, `키 없음`의 동작에 쓰는 길은 없다.
+   - 한 번에 하나, 부른 차례대로다. 쓰기마다 먼저 파일을 읽어, 마지막으로 읽었거나 쓴 바이트와 다르면 아무것도 쓰지 않고 `changed_on_disk`다. 깨진 파일, 읽지 못한 파일, `Refused`의 파일에는 쓰지 않는다. 파일이 없으면 첫 쓰기가 만든다(`hbs_files.md` 42절의 첫 쓰기). 쓰기는 그 행의 바이트만 바꾼다(42절의 패치). 36절의 저장 하나: 끊겨도 옛 파일이나 새 파일이 남는다.
+   - 쓴 뒤 다시 읽은 표로 스냅샷을 내고 `Changed`가 나온다.
+8. **두 쓰는 쪽.** 키 편집기와 문서로 연 편집기. 둘 다 쓰기 전에 견준다(27.7의 11과 같다). 문서가 저장되면 조립이 `Keymap::reload`를 부른다.
+9. **AI.** AI 조작의 어떤 도구도 이 엔티티의 쓰기를 부르지 않는다([ADR 0065](../adr/0065-keys-and-bench-safety.md)).
+10. **한도는 코드 상수다**(RS-5): `KEYMAP_MAX_BYTES`, `KEYMAP_ROWS_MAX`. 설정이 아니다(ST-3, ST-9).

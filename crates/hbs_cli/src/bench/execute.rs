@@ -87,7 +87,7 @@ pub(crate) fn execute(
     root: &StoreRoot,
     request: &BenchRunRequest,
     install: &Install,
-    bench: Bench,
+    loaded: super::layers::LoadedBench,
     prepared: BenchPlan,
 ) -> Result<(), CliError> {
     let BenchPlan {
@@ -96,6 +96,14 @@ pub(crate) fn execute(
         plan,
         mut header,
     } = prepared;
+    let super::layers::LoadedBench { bench, layers, .. } = loaded;
+    // ADR 0057: a device wired for the run's profile that neither bench layer gives an address
+    // refuses the run at preflight, before anything is locked or opened; there is no reduced
+    // run and no other address (`hbs_cli.md` "P2-C · 로컬 벤치 층").
+    let unaddressed = unaddressed(&bench, &inputs.profile.name);
+    if !unaddressed.is_empty() {
+        return no_address(host, header, &unaddressed);
+    }
     if header
         .flags
         .iter()
@@ -153,6 +161,7 @@ pub(crate) fn execute(
     }
     let declarations = Declarations {
         bench: &bench,
+        layers: &layers,
         profile: &inputs.profile,
         registry: &registry,
         drivers: &inputs.drivers,
@@ -230,7 +239,10 @@ pub(crate) fn execute(
 }
 
 pub(super) struct Declarations<'a> {
+    /// The bench both layers make (ADR 0057).
     pub bench: &'a Bench,
+    /// The layer of each device's values, in the order of `bench.devices`.
+    pub layers: &'a [hbs_bench::local::DeviceLayers],
     pub profile: &'a hbs_bench::DutProfile,
     pub registry: &'a hbs_catalog::Registry,
     pub drivers: &'a [hbs_files::LoadedDescriptor],
@@ -334,6 +346,24 @@ impl<'a> Declarations<'a> {
                 .iter()
                 .any(|w| w.target.value.device == d.name && fitted.contains(&w.role))
         });
+        // A device to open that neither bench layer gives an address: nothing is opened and no
+        // other address stands in for it (ADR 0057).
+        let unaddressed: Vec<&str> = needed
+            .clone()
+            .filter(|d| d.address.is_none())
+            .map(|d| d.name.as_str())
+            .collect();
+        if !unaddressed.is_empty() {
+            return Err(error(hbs_schema::human_text!(
+                |lang| "{}",
+                "{}",
+                unaddressed
+                    .iter()
+                    .map(|name| format!("{name}: {}", super::layers::no_address_in(lang)))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            )));
+        }
         super::distinct_ports(needed.clone()).map_err(error)?;
         let mut drivers = Vec::new();
         let mut targets = Vec::new();
@@ -586,10 +616,64 @@ fn open_failed(host: &mut Host<'_, '_>, header: Header, e: CliError) -> Result<(
     host.tail()
 }
 
+/// The devices of `bench` wired for the profile `dut` (`wires_for`) that neither layer gives an
+/// address, in bench order.
+fn unaddressed<'b>(bench: &'b Bench, dut: &Name) -> Vec<&'b Name> {
+    let wires = hbs_bench::wires_for(bench, dut);
+    bench
+        .devices
+        .iter()
+        .filter(|d| d.address.is_none() && wires.iter().any(|w| w.target.value.device == d.name))
+        .map(|d| &d.name)
+        .collect()
+}
+
+/// The preflight refusal of a bench run with wired devices that have no address (ADR 0057,
+/// `hbs_cli.md` "P2-C · 로컬 벤치 층"): the header, the line `hbs: [사전 점검] <장비>: 쓸 수
+/// 없음(주소 없음)` for each, the `refused` line of stage preflight with kind `no-address` and the
+/// device as its subject, the tail. Nothing was locked or opened; the folded code is 2.
+fn no_address(host: &mut Host<'_, '_>, header: Header, devices: &[&Name]) -> Result<(), CliError> {
+    record(host, EventBody::Header(header))?;
+    let lang = crate::presentation::language();
+    for device in devices {
+        line(
+            host.err,
+            format!(
+                "hbs: [{}] {}: {}",
+                lang.label("Preflight", crate::load_text::PREFLIGHT),
+                device.as_str(),
+                super::layers::no_address_in(lang)
+            ),
+        )?;
+    }
+    record(
+        host,
+        EventBody::Refused(Refused {
+            session: None,
+            stage: RefusalStage::Preflight,
+            diagnostics: Vec::new(),
+            preflight: devices
+                .iter()
+                .map(|device| PreflightRefusal {
+                    kind: NO_ADDRESS.into(),
+                    subject: device.as_str().into(),
+                    place: None,
+                })
+                .collect(),
+        }),
+    )?;
+    host.tail()
+}
+
+/// The kind of the preflight refusal of a device without an address in a record's `refused`
+/// line (ADR 0057).
+const NO_ADDRESS: &str = "no-address";
+
 pub(super) fn identity_of(
     name: &str,
     expect: &[(Name, String)],
     observed: &ReportedIdentity,
+    layer: Option<&hbs_bench::local::DeviceLayers>,
 ) -> DeviceIdentity {
     let state = match hbs_bench::identity_state(expect, observed) {
         IdentityState::Matched => IdentityLabel::Matched,
@@ -608,6 +692,7 @@ pub(super) fn identity_of(
         state,
         expected: expect.to_vec(),
         reported,
+        layer: layer.map(super::layers::recorded),
     }
 }
 
@@ -721,7 +806,15 @@ fn bind(
             common_counter: false,
             job,
         });
-        let id = identity_of(d.device.name.as_str(), &d.device.expect, &f.reported);
+        let id = identity_of(
+            d.device.name.as_str(),
+            &d.device.expect,
+            &f.reported,
+            declarations
+                .layers
+                .iter()
+                .find(|layer| layer.device == d.device.name),
+        );
         notes.push(IdentityNote {
             device: name.clone(),
             state: id.state.as_str().into(),

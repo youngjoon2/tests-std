@@ -150,6 +150,9 @@ impl Shape for c::BenchFiles {
             return Err(bad("profile_chain: empty input list"));
         }
         out.object("bench", |out| self.bench.write(out))?;
+        if let Some(local) = &self.bench_local {
+            out.object("bench_local", |out| local.write(out))?;
+        }
         out.array("profile_chain", |items| {
             self.profile_chain
                 .iter()
@@ -162,6 +165,17 @@ impl Shape for c::BenchFiles {
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         let bench = fields.object("bench", c::InputFile::read)?;
+        let bench_local = fields
+            .opt("bench_local")
+            .map(|node| {
+                fields.open(
+                    node,
+                    "bench_local",
+                    fields.path_of("bench_local"),
+                    c::InputFile::read,
+                )
+            })
+            .transpose()?;
         let profile_chain = fields.objects("profile_chain", c::InputFile::read)?;
         if profile_chain.is_empty() {
             return Err(WireError::WrongType {
@@ -170,6 +184,7 @@ impl Shape for c::BenchFiles {
         }
         Ok(Self {
             bench,
+            bench_local,
             profile_chain,
             manual: fields
                 .opt("manual_session")

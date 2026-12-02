@@ -1188,7 +1188,7 @@ pub fn check_bench(request: &CheckBenchRequest, install: &Install, out: &mut dyn
 **차례.** 처음 실패한 곳에서 멈춘다. 실패는 그 글을 쓰고 종료 2이며 그 전까지 쓴 진단은 남는다.
 
 1. 경로와 설치의 `packs()`가 유니코드인지 본다(A0처럼). 벤치 파일을 `InputClass::Bench`의 한도로 읽고 TOML로 읽는다(8.2절의 `Input`, `Toml`의 글).
-2. 파일 이름이 `<이름>.bench.toml`(이름은 비지 않음)이 아니면 `hbs: <경로>: 벤치 파일의 파일 이름은 <이름>.bench.toml이어야 한다` / `hbs: {}: bench file name must be <name>.bench.toml`이고 종료 2다(`CliError::RunOption { option: "--bench", .. }`). `<이름>.bench.toml`은 글자 그대로다.
+2. 파일 이름이 `<이름>.bench.toml`(이름은 비지 않음)이 아니면 `hbs: <경로>: 벤치 파일의 파일 이름은 <이름>.bench.toml이어야 한다` / `hbs: {}: bench file name must be <name>.bench.toml`이고 종료 2다(`CliError::RunOption { option: "--bench", .. }`). `<이름>.bench.toml`은 글자 그대로다. **LB-N 뒤:** 이름은 1의 읽기 전에 보고, 글은 「P2-C · 로컬 벤치 층」의 `NotBenchName` 줄(`hbs: <경로>: 벤치 파일의 이름이 아니다(<이름>.bench.toml)`, `CliError::BenchLayer`)이다. 두 층을 읽은 뒤 stdout과 진단보다 먼저 그 절의 첫 줄을 쓰고, 로컬 층이 있으면 3의 진단과 6의 찾기는 두 층을 합친 벤치로 한다.
 3. `hbs_bench::decode_bench(나무, Some(<이름>))`의 진단을 7.3절의 꼴로 쓴다(경로는 받은 글).
 4. 프로젝트와 레지스트리: 벤치 파일의 경로로 A2(그 프로젝트 파일)와 A3(제품 자리, 설치의 사용자 자리, 프로젝트 자리, `check`처럼 이 PC의 신뢰 기록)를 한다. 프로젝트 파일의 진단과 레지스트리 문제의 줄(20.9절)을 쓴다. 실패는 8.2절과 20.9절의 글이다.
 5. 20.5.1절의 경고를 이 벤치 파일에 쓴다. 프로젝트의 프로필은 20.5.1절의 훑기다. 모르면(프로젝트 없음, 훑기 실패, 한도) 보지 않는다.
@@ -2661,6 +2661,20 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - **기록 머리.** 벤치 실행의 머리 `inputs`에 `bench`(공용 층)와, 로컬 층이 있으면 `bench_local`을 `dut` 사슬 뒤에 넣고 두 파일을 입력 저장소에 둔다(20.8절의 표를 넓힘). 실행 입력 다이제스트의 줄에는 넣지 않는다(20.8절의 「이미지 파일과 벤치 파일」 그대로). 머리 `bench.devices[]`의 `layer`는 `layer_bench`의 층이다. 이것은 판 5의 머리다(`hbs_record.md`).
 - **엔진 모드.** `bench.preflight`·`bench.connect`의 `bench_local`을 `LocalExpect`로 옮겨 같은 읽기를 쓴다(`Absent`는 멤버 없음, `Present(d)`는 멤버의 다이제스트). 다르면 `bench_local_mismatch`다(`hbs_wire.md`의 「P2-C」). `bench.recover`는 `Unchecked`다.
 - **시험(LB-N).** 스크래치 프로젝트에서: 두 층의 첫 줄(있음, 없음, 두 언어), 읽지 못한 로컬 층의 종료 2와 장비에 닿지 않음, 로컬 층의 진단, 주소 없는 장비의 사전 점검 거절(포트를 열지 않음: 메모리 상대와 연습 세션), 머리의 두 입력과 장비의 층, 로컬 층의 `expect`가 바꾼 지문, 주소만 바꾼 잠금 키.
+  - 구현된 시험: `src/bench/layers/tests.rs`(첫 줄과 오류 줄의 바이트 두 언어, 두 층의 읽기와 합침, 읽지 못한 층과 진단 있는 층의 멈춤, 엔진이 받은 `bench_local`과 읽은 것의 대조와 `bench_local_mismatch`, 읽지 못한 로컬 층의 엔진 답, 로컬 `expect`가 바꾼 지문과 주소만 바꾼 잠금 키), `tests/lb_n`(주소 없는 배선 장비의 벤치 실행 거절: 첫 줄, 거절 줄, 머리의 `bench`·`bench_local` 입력, 기록의 `no-address`, 종료 2, 잠금과 드라이버 없음. 읽지 못한 로컬 층의 실행. `hbs probe`의 주소 없음 줄. `hbs safe`가 그 장비에 기록부 항목을 맞추지 않음), `tests/fx_prof/bench.rs`의 `a_local_layer_is_named_first_and_a_refused_one_stops_the_check`(`hbs check --bench`). 시험의 장비는 모두 주소가 없어 포트, 드라이버 프로세스, 장비를 열지 않는다. 머리의 장비 층은 여는 길(`bind`, 수동 세션의 `Binding`)이 `execute::identity_of`로 쓰므로 그 함수를 시험이 직접 부른다: 장비를 연 벤치 실행의 머리는 루프백 TCP 상대가 필요해 이 꾸러미의 시험에 없다.
+- **LB-N이 정한 읽기.**
+  - 두 층은 `src/bench/layers.rs`의 `load`가 한 번 읽고 합친다(`hbs probe`, `hbs safe`, `hbs run --bench`, 엔진의 사전 점검·연결·세션 실행·`bench.recover`). `hbs check --bench`는 진단 줄을 공용 층과 같은 꼴로 쓰려고 `loader::bench_file`이 같은 읽기(`read_bench_layers`)를 한다.
+  - 첫 줄은 명령줄의 넷과 엔진의 `bench.recover`(엔진의 콘솔, `hbs safe`와 같은 길)가 쓴다. 엔진의 사전 점검, 연결, 세션 실행은 쓰지 않는다. `hbs probe --redacted`는 쓰지 않는다: 가린 보고는 경로를 오류 출력에서도 빼고(5단계 「가린 탐침 보고」), 그 명령의 진단 줄은 원래 버려진다.
+  - `hbs run --bench`는 벤치의 두 층을 적재(A0~A12)보다 먼저 읽는다: 첫 줄이 다른 어떤 줄보다 앞서게. 그래서 두 층의 오류가 적재 오류보다 먼저 나온다.
+  - `<이유>`(로컬 층을 읽지 못함)는 8.2절의 `Input` 글에서 앞의 `hbs: <경로>: `를 뺀 것이다: `파일을 읽지 못했다: <시스템의 글>`, 한도면 `파일을 읽지 못했다: <한도의 글>`. 줄이 이미 경로를 든다.
+  - 로컬 층의 진단 줄은 7.3절의 꼴이고 경로는 로컬 층의 경로(공용 층 경로의 글에서 끝만 바꾼 것, `hbs_files.md` 41.5)다. `<n>`은 심각도 error인 진단의 수다. 로컬 층의 TOML 오류는 다른 TOML 입력처럼 8.2절의 `Toml` 글이다.
+  - `hbs check --bench`에서 공용 층의 이름 규칙은 이 절의 `NotBenchName` 줄이다(20.5.2절의 2를 대신한다: 이름은 읽기 전에 본다). 로컬 층의 진단은 그 검사의 찾기가 아니라 명령의 오류다(종료 2, stdout 없음).
+  - 사전 점검의 거절: 기록의 `refused` 줄은 단계 `preflight`, 장비마다 종류 `no-address`와 주체(장비 이름)다. 그 줄 앞에 머리가 있고 머리의 `inputs`에 두 층이 든다. 잠금, 팩 허가, 드라이버를 보기 전이다(다른 벤치 거절보다 먼저).
+  - 엔진: `bench.preflight`의 관찰은 주소 없는 장비에 근거 `address`·`bench_file`·`no_address`를 보이고 그 장비의 역할의 열기 설정은 보지 않는다(관찰을 답한다). `bench.connect`는 배선된 장비 하나라도 주소가 없으면 아무것도 열지 않고 거부한다(`invalid_request`/`bench_request_refused`, 이유 `<장비>: 쓸 수 없음(주소 없음)`). 줄인 연결이 없다.
+  - 엔진: 로컬 층의 진단이나 TOML 오류, 공용 층 이름의 오류는 호스트의 거부(`invalid_request`/`bench_request_refused`)이고 두 언어의 이유가 든다. 진단이면 이유는 위 표의 줄(`… 쓸 수 없음(문제 <n>개)`) 뒤에 ` · `와 진단마다 `<범위> <종류> <글>`이다(엔진에는 진단 줄을 쓸 콘솔이 없다). 로컬 층을 읽지 못하면 지금의 파일 읽기 거부와 같은 답이다(`io`와 시스템의 글, 한도면 `bench_request_refused`와 이유).
+  - 엔진: `bench_local.path`는 엔진이 정한 자리(`bench_local_beside`)와 경로 조각으로 같아야 한다. 세션 중의 다시 읽기(무장, 허가, 수동 요청, 실행의 준비)는 공용 층처럼 지금 디스크의 두 층을 읽고, 바뀜은 지문(로컬 `expect`)이나 열기 요청(주소, unit, 설정)의 다름으로 드러난다. 세션 실행은 연결이 고정한 두 층(`BenchFiles`의 `bench`와 `bench_local`)과 시작 때 다시 읽은 두 층이 다르면(다이제스트가 다르거나, 로컬 층이 생기거나 없어짐) 실행을 거부한다(`invalid_request`/`inputs_changed`, 판정 J131): 머리의 장비 `layer`는 연결의 것이므로 `inputs`의 두 층도 같은 바이트여야 한다. 그다음 실행의 입력은 연결이 고정한 두 층을 다이제스트로 대어 다시 읽는다(`Destination::Session`: 다르면 `digest_mismatch`나 `bench_local_mismatch`). 첫 구현은 시작 때 다시 읽은 바이트를 대었다(안전 검토 F2).
+  - 기록: 수동 세션의 머리도 장비의 층을 적고(연결이 연 장비, 같은 `Binding`), 그래서 `inputs`에도 두 층의 바이트를 `dut` 사슬 뒤에 넣는다(판정 J131). 수동 요청은 저장한 입력이 연결의 것과 다르면 이미 `inputs_changed`로 거부되므로 그 바이트는 연결의 것이다. 첫 구현은 수동 세션의 `inputs`에 벤치 층을 넣지 않았다(안전 검토의 계약 문제).
+  - 수정 회차 1의 시험: `src/bench/layers/tests.rs`의 `a_device_without_an_address_has_no_key_to_open`(여는 장비마다의 잠금 키는 `connection::device_key` 하나가 짓는다: 열기 요청, 드라이버 호스트의 잠금, 버스 열기 의도, 안전 계획), `a_bench_changed_since_the_connection_is_not_the_connections`, `a_sessions_run_reads_the_layers_its_connection_pinned`. `tests/bench_run/interactive/bench_layers.rs`(엔진 제어로: 사전 점검의 근거와 출처, 주소 없는 배선 장비의 사전 점검, 클라이언트가 보내지 않거나 다른 자리·바이트의 `bench_local` 거부, 주소 없는 배선 장비 둘의 연결 거부와 아무것도 열지 않음. 장비는 모두 주소가 없거나 배선되지 않아 포트를 열지 않는다). `tests/bench_run/interactive/manual.rs`의 수동 기록이 `inputs`의 `bench`와 장비의 층을 본다(이미 있던 루프백 시험에 단언만 더했다). `tests/fx_prof/bench.rs`가 대상이 없는 링크의 `hbs check --bench`(종료 2)를 본다.
 
 ## P2-C · 실행 묶음 (계약 변경 P2-C, ADR 0058)
 

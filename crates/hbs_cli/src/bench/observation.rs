@@ -301,20 +301,33 @@ pub(super) fn preflight(
             Err(e) => effects.detail = super::service::control_error(&e).1,
         }
         facts.push(effects);
-        facts.push(requested(
-            K::Address,
-            S::BenchFile,
-            Subject::default(),
-            Some(text(format!(
-                "{}:{}",
-                d.address.value.transport.as_str(),
-                d.address.value.rest
-            ))),
-        ));
+        // The layer that wrote each bench value is its source: the bench file's or the local
+        // layer's (ADR 0057, `hbs_wire.md` "P2-C").
+        let layer = selection.layers.iter().find(|layer| layer.device == d.name);
+        match &d.address {
+            Some(address) => facts.push(requested(
+                K::Address,
+                super::layers::source_of(layer.and_then(|layer| layer.address)),
+                Subject::default(),
+                Some(text(format!(
+                    "{}:{}",
+                    address.value.transport.as_str(),
+                    address.value.rest
+                ))),
+            )),
+            // Neither layer gives an address: no requested value, the reason `no_address`, and
+            // the device is not opened.
+            None => {
+                let mut none = requested(K::Address, S::BenchFile, Subject::default(), None);
+                none.unavailable = Some(Known::Known(c::EvidenceAbsence::NoAddress));
+                facts.push(none);
+            }
+        }
+        let expect = super::layers::source_of(layer.and_then(|layer| layer.expect));
         for (key, v) in &d.expect {
             facts.push(requested(
                 K::IdentityField,
-                S::BenchFile,
+                expect,
                 named(key.as_str()),
                 Some(text(v)),
             ));

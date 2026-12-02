@@ -27,6 +27,9 @@ pub enum InputClass {
     DutLayer,
     SimModel,
     Bench,
+    /// The local layer of a bench, `<name>.bench.local.toml` (ADR 0057): the text limits of
+    /// [`InputClass::Bench`].
+    BenchLocal,
     Project,
     Manifest,
     TypeFile,
@@ -51,13 +54,14 @@ const TEXT: InputLimits = InputLimits {
     line: Some(TEXT_INPUT_LINE_MAX),
 };
 
-pub const INPUT_LIMITS: [(InputClass, InputLimits); 15] = [
+pub const INPUT_LIMITS: [(InputClass, InputLimits); 16] = [
     (InputClass::Test, TEXT),
     (InputClass::Import, TEXT),
     (InputClass::Procedure, TEXT),
     (InputClass::DutLayer, TEXT),
     (InputClass::SimModel, TEXT),
     (InputClass::Bench, TEXT),
+    (InputClass::BenchLocal, TEXT),
     (InputClass::Project, TEXT),
     (
         InputClass::Manifest,
@@ -182,7 +186,14 @@ pub fn read_input_limited(
     expected: Option<&Digest>,
     limits: InputLimits,
 ) -> Result<InputFile, InputError> {
-    let file = read_limited_exact(path, limits).map_err(|error| match exceeded_of(&error) {
+    let file = read_limited_exact(path, limits).map_err(|error| input_error(path, &error))?;
+    check_digest(file, expected)
+}
+
+/// The [`InputError`] of a failed limited read of `path` ([`read_limited_exact`]): the exceeded
+/// limit as a value, any other failure with the system's message.
+pub(crate) fn input_error(path: &Path, error: &io::Error) -> InputError {
+    match exceeded_of(error) {
         Some(exceeded) => InputError::Limit {
             path: path.to_path_buf(),
             exceeded: exceeded.clone(),
@@ -191,8 +202,7 @@ pub fn read_input_limited(
             path: path.to_path_buf(),
             detail: error.to_string(),
         },
-    })?;
-    check_digest(file, expected)
+    }
 }
 
 pub fn read_limited_exact(path: &Path, limits: InputLimits) -> io::Result<InputFile> {

@@ -195,7 +195,8 @@ pub(crate) struct RunFile<'a> {
 }
 
 /// The input files of the run in the order of the header's `inputs` (20.8): the test files as
-/// received, the profile chain (leaf first), the model, the files each test file's imports
+/// received, the profile chain (leaf first), a bench run's shared and local bench layers
+/// (record version 5), the model, the files each test file's imports
 /// reached (test file after test file, in closure order), the procedure files of the run's
 /// profile (every layer's, nearest first, each followed by its closure; judgment D-22), the chains of
 /// the listed profiles that were read (in A8's order, leaf first), the type files (A11). A file
@@ -207,10 +208,17 @@ pub(crate) fn run_files<'a>(
     inputs: &'a Inputs,
     types: &'a [(TypeId, InputFile)],
     root: Option<&Path>,
+    bench: Option<&'a crate::bench::layers::LoadedBench>,
 ) -> Result<Vec<RunFile<'a>>, Stopped> {
     let mut files: Vec<(InputKind, &InputFile)> = Vec::new();
     files.extend(inputs.tests.iter().map(|(test, _)| (InputKind::Test, test)));
     files.extend(inputs.dut.iter().map(|file| (InputKind::Dut, file)));
+    // A bench run's two bench layers after the profile chain (record version 5, ADR 0057): in
+    // the input store and the header, not in the run input digest (`hbs_files.md` 41.3).
+    if let Some(bench) = bench {
+        files.push((InputKind::Bench, &bench.shared));
+        files.extend(bench.local.iter().map(|file| (InputKind::BenchLocal, file)));
+    }
     files.extend(inputs.model.iter().map(|(file, _)| (InputKind::Sim, file)));
     for (_, imports) in &inputs.tests {
         files.extend(imports.iter().map(|file| (InputKind::Import, file)));

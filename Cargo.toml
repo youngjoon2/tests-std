@@ -56,6 +56,8 @@ members = [
     "crates/hbs_control_mcp",
     # The program of the product pack calc (ADR 0059, package CALC-N2).
     "crates/hbs_cmd_calc",
+    # The user keymap and the key editor (ADR 0064, 0065; contract change package KEY-C).
+    "crates/hbs_keymap",
 ]
 
 [workspace.package]
@@ -79,6 +81,7 @@ hbs_schema = { path = "crates/hbs_schema" }
 hbs_script = { path = "crates/hbs_script" }
 hbs_catalog = { path = "crates/hbs_catalog" }
 hbs_bench = { path = "crates/hbs_bench" }
+hbs_keymap = { path = "crates/hbs_keymap" }
 hbs_plan = { path = "crates/hbs_plan" }
 hbs_record = { path = "crates/hbs_record" }
 hbs_sim = { path = "crates/hbs_sim" }

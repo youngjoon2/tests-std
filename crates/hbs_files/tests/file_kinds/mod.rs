@@ -12,6 +12,10 @@ fn every_name_of_the_table_has_its_kind() {
         ("duts/ecu_a.dut.toml", FileKind::DutProfile),
         ("duts/ecu_a.sim.toml", FileKind::SimModel),
         ("benches/desk3.bench.toml", FileKind::Bench),
+        // ADR 0057 (package LB-N): the local layer, before the shared layer's suffix.
+        ("benches/desk3.bench.local.toml", FileKind::BenchLocal),
+        ("desk 한글.bench.local.toml", FileKind::BenchLocal),
+        ("x.bench.local.bench.toml", FileKind::Bench),
         ("hbstudio.toml", FileKind::Project),
         ("a/b/hbstudio.toml", FileKind::Project),
         (
@@ -46,6 +50,9 @@ fn every_other_name_is_other() {
         ".hbt",
         ".dut.toml",
         ".type.toml",
+        ".bench.local.toml",
+        "desk3.BENCH.local.toml",
+        "desk3.bench.local.toml.bak",
         "boot.hbt.bak",
         "",
         "..",

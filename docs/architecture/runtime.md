@@ -315,13 +315,15 @@ flowchart TD
   *.hbt, *.csv                  테스트
   *.dut.toml                    DUT 프로필
   *.sim.toml                    시뮬레이션 모델
-  *.bench.toml                  벤치 파일
-  .gitignore                    새 프로젝트가 ".hbstudio/runs/" 한 줄을 넣는다
+  *.bench.toml                  벤치 파일(공용 층). 커밋한다
+  *.bench.local.toml            벤치의 로컬 층: 같은 폴더의 같은 이름, 이 PC의 주소·unit·기대 신원·설정. 커밋하지 않는다
+  .gitignore                    새 프로젝트가 ".hbstudio/runs/"와 "*.bench.local.toml" 두 줄을 넣는다
   .hbstudio\packs\<id>\         프로젝트 팩. 커밋한다. 허용은 PC마다다
   .hbstudio\runs\               실행 기록의 부모(5.2)
 ```
 
-- 파일의 종류는 이름으로만 정한다(`hbs_files` `src/kind.rs`의 `FileKind`: `.type.toml`, `.driver.toml`, `pack.toml`, `csv-map.toml`도 있다). 내용을 읽지 않는다.
+- 파일의 종류는 이름으로만 정한다(`hbs_files` `src/kind.rs`의 `FileKind`: `.type.toml`, `.driver.toml`, `pack.toml`, `csv-map.toml`도 있다. `.bench.local.toml`을 `.bench.toml`보다 먼저 본다). 내용을 읽지 않는다.
+- 벤치의 로컬 층(ADR 0057)의 자리는 공용 층 곁 하나뿐이다(`hbs_files` `src/bench_layers.rs`). 엔진(`hbs_cli` `src/bench/layers.rs`)이 벤치를 쓸 때마다 두 층을 읽어 합친다. 로컬 층이 「없음」은 그 폴더에 그 이름의 항목이 없을 때뿐이다(판정 J131). 이름이 있는데 읽지 못하면(대상이 없는 링크 포함) 또는 폴더에 닿지 못하면 그 벤치를 쓰는 일이 원인과 함께 거부되고, 공용 층만으로 진행하지 않는다.
 - 새 프로젝트는 `hbs_workspace` `src/new_project.rs`가 짓는다(`hbstudio.toml`, DUT 프로필, 시뮬레이션 모델, `start.hbt`, `.gitignore`, `.editorconfig`). 환영 쪽 예제는 `src/example.rs`가 `templates/welcome/`의 바이트를 컴파일 때 넣어 폴더 `hbstudio-example`에 쓴다.
 - 쓰는 것: 문서는 앱(`hbs_workspace` `Documents` → `hbs_files::save_file`)과 `hbs fmt`. 읽는 것: 앱, 엔진의 적재기, 지식 스냅샷을 짓는 앱.
 
@@ -329,13 +331,14 @@ flowchart TD
 
 ```text
 <프로젝트>\.hbstudio\runs\               hbs_files::run_folder_place, 명령줄은 --out
-  inputs\<64 hex>                        입력 사본. 이름은 다이제스트. 실행 사이에 같이 쓴다
+  inputs\<64 hex>                        입력 사본. 이름은 다이제스트. 실행 사이에 같이 쓴다. 벤치 실행은 벤치의 두 층도 담는다(기록 판 5)
   <started_utc>-<run>\run.jsonl          기록. 엔진이 덧붙이기만 한다
   <started_utc>-<run>\attachments\<handle>.jsonl   잡기 하나의 첨부
   .hbs-removed\                          기록 삭제가 지우기 전에 옮겨 두는 자리
 ```
 
 - `started_utc`는 `YYYYMMDDThhmmssZ`, `run`은 소문자 16진 여덟 자리다. 엔진은 `00000001`부터 차례로 시도하고 이미 있는 이름은 건너뛴다(`hbs_cli` `src/run.rs`의 `create_folder`, `RUN_ID_TRIES` 16). 폴더와 `run.jsonl`은 배타적으로 만들고, 줄마다 `sync_data`한다(`hbs_run_store` `src/store.rs`).
+- 벤치 실행의 입력 사본에는 공용 층과 로컬 층의 바이트가 든다(기록 판 5, ADR 0057). 로컬 층의 실제 주소가 기록 폴더에 남고, 기록 폴더를 남에게 주면 그것이 함께 간다. 그 폴더는 `.gitignore`로 git에서 빠진다.
 - 쓰는 것은 엔진뿐이다(`hbs_cli` → `hbs_run_store`). 앱은 기록을 쓰지 않는다. 읽는 것: `hbs_runs`(이력, 결과, 내보내기, 삭제), `hbs export`. 상세는 [hbs_run_store.md 3절](../interfaces/hbs_run_store.md#3-폴더-od-11).
 
 ### 5.3 PC 단위 저장
@@ -343,6 +346,7 @@ flowchart TD
 ```text
 %APPDATA%\hbstudio\
   settings.toml                 설정. 키 하나씩 범위 패치로 쓴다
+  keymap.toml                   사용자 키 파일(계약 KEY-C). 행 하나씩 범위 패치로 쓴다
 %LOCALAPPDATA%\hbstudio\
   ui-state.json                 창 배치 글, 최근 폴더, 세션(폴더, 열린 탭, 활성 탭, 선택), 대화의 선택
   ui-state.rejected-<n>.json    읽지 못했거나 거절한 UI 상태를 옮겨 둔 것
@@ -366,6 +370,7 @@ flowchart TD
 | 상태 | 쓰는 쪽 | 읽는 쪽 |
 |---|---|---|
 | `settings.toml` | `hbs_workspace` `src/settings.rs`의 `Settings`. 키 목록은 `SETTING_KEYS`(설정 11 `agent_operations_without_approval` 포함). 그 밖의 설정은 없다(`quality-rules.md` 2장) | 같은 곳. 시작할 때와 `reload` 때 백그라운드에서 |
+| `keymap.toml` | 계약만(KEY-C, [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)): `hbs_workspace`의 `Keymap`이 키 편집기의 바꿈을 행 하나의 패치로 쓴다(KEY-G2). 사람이 문서로 열어 고칠 수도 있다. 설정이 아니다(`quality-rules.md` ST-9) | `Keymap`. 시작할 때와 `reload` 때 백그라운드에서. 창은 기다리지 않는다(처음 묶음은 기본 표와 잠긴 묶음). 지금 판은 읽지 않는다 |
 | `ui-state.json` | 끝낼 때 한 번(`hbstudio` `src/assembly_quit.rs` → `UiStateStore::save`) | 시작할 때 한 번(`UiStateStore::load`). 창은 이 읽기 하나만 기다린다 |
 | `reviewed-run-inputs.txt` | `hbs_runs` `src/reviewed_input.rs` | 같은 곳 |
 | 사용자 팩 자리 | 엔진의 팩 설치(`hbs_cli` `src/packs/management.rs`, `hbs pack install`). 설치하는 동안 그 부모 폴더에 게시 스크래치 `.hbs-install-*`와 zip의 준비 폴더 `.hbs-archive-*`가 잠깐 있다(끝나면 지운다. 끝난 프로세스가 남긴 `.hbs-archive-*`는 다음 zip 설치가 지운다) | 앱과 엔진의 레지스트리 적재. 프로젝트가 `hbstudio.toml`의 `[pack]`으로 고정한 것만 |
@@ -373,7 +378,7 @@ flowchart TD
 | 대화 폴더 | `hbs_agent`(사본, 스냅샷, 표), 에이전트(`edits\`) | 에이전트, 지식 서버(스냅샷), 조작 서버(표), 턴 끝의 `hbs_agent` |
 
 - 파일 쓰기는 원자적이다. 문서, 설정, UI 상태, PC 단위 저장은 모두 `hbs_files::save_file`(곁의 임시 파일, `sync_all`, 바꿔 놓기)을 지난다. PC 단위 저장은 그 앞에 `<파일>.write-lock`을 잡고, 잡혀 있으면 기다리지 않고 거부한다(`hbs_machine_store` `src/storage.rs`).
-- 형식은 모두 판 멤버를 단다: `settings.toml`(TOML), `ui-state.json`의 `version`, PC 단위 저장의 `store_revision`([hbs_machine_store.md 2절](../interfaces/hbs_machine_store.md#2-뿌리와-파일-자리)).
+- 형식은 모두 판 멤버를 단다: `settings.toml`(TOML), `keymap.toml`의 `version`(KEY-C), `ui-state.json`의 `version`, PC 단위 저장의 `store_revision`([hbs_machine_store.md 2절](../interfaces/hbs_machine_store.md#2-뿌리와-파일-자리)).
 - 엔진의 진단은 파일로 남지 않는다. `hbs.exe engine`의 stderr로만 나가고, 앱은 그것을 사건으로 받는다.
 
 ## 6. 빌드와 설치 배치

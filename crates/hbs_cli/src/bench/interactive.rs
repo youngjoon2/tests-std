@@ -543,9 +543,13 @@ impl Live<'_> {
                                     ),
                                 ));
                             }
+                            // The run reads the bench the connection pinned, both layers by
+                            // their digests: the header's layers are the connection's, so its
+                            // inputs must be the same bytes (judgment J131).
+                            super::selection::same_bench(&files, &current.files)?;
                             crate::run::prepare_session_run(
                                 &request,
-                                &current.files.bench,
+                                &files,
                                 &root,
                                 &install,
                                 &version,

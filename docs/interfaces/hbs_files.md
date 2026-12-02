@@ -1282,8 +1282,8 @@ pub mod bench_layers {                             // hbs_files::bench_layers (�
 
 - `bench_local_beside`: 마지막 경로 조각이 대소문자까지 `.bench.toml`로 끝나고 그 앞에 비지 않은 이름이 있어야 한다(아니면 `NotBenchName`). 답은 같은 폴더의 `<이름>.bench.local.toml`이다. 디스크를 보지 않는다.
 - `read_bench_layers`: 공용 층을 `InputClass::Bench`의 한도로 읽고(`read_input_limited`), 짝의 자리를 `InputClass::BenchLocal`의 한도로 읽는다.
-  - 로컬 층이 **없음**은 파일 시스템이 그 이름이 없다고 답한 때뿐이다(`NotFound`): `local`이 `None`이다.
-  - 그 밖의 실패(권한, 폴더, 링크, 한도, UTF-8은 여기서 보지 않는다)는 `Local(InputError)`다. 빈 층으로 바꾸지 않는다(정직성 7).
+  - 로컬 층이 **없음**은 공용 층과 같은 폴더에 그 이름의 디렉터리 항목이 없을 때뿐이다(판정 J131): `local`이 `None`이다.
+  - 이름이 있는데 닿지 못하면 `Local(InputError)`다: 대상이 없는 링크, 링크 고리, 권한, 폴더, 한도(UTF-8은 여기서 보지 않는다). 폴더 자체에 닿지 못하게 된 경우(공유가 끊긴 것 같은)도 「없음」이 아니라 `Local` 오류다. 빈 층으로 바꾸지 않는다(정직성 7).
   - `expected_shared`와 `expected_local`은 부르는 쪽(엔진)이 클라이언트에게서 받은 것이다. 공용 층의 다이제스트가 다르면 `Shared(InputError::DigestMismatch)`, 로컬 층이 `Present(d)`인데 다르면 `Local(InputError::DigestMismatch)`다. `Present`인데 로컬 층이 없거나 `Absent`인데 있으면 `LocalPresence { expected_present }`다: 엔진은 이 셋을 제어 통로의 `bench_local_mismatch`로 거부한다(`hbs_wire.md`의 「P2-C」). 명령줄(`--bench`)은 `None`과 `Unchecked`를 준다: 읽은 바이트가 그 실행의 것이다.
 - `FileKind`에 `BenchLocal`(`.bench.local.toml`)과 `Suite`(`.suite.toml`)가 더해진다(LB-N, SUITE-N2). `kind_of`는 `.bench.local.toml`을 `.bench.toml`보다 먼저 본다(이름이 `.toml`로 끝나므로 지금은 `Other`다). `InputClass`에 `BenchLocal`과 `Suite`가 더해지고 한도는 `Bench`와 같은 글 한도다.
 
@@ -1306,7 +1306,18 @@ pub mod bench_layers {                             // hbs_files::bench_layers (�
 
 ### 41.4 시험
 
-이 판: `tests/bench_layers`의 `the_bench_layer_reads_are_skeletons`(골격의 답). LB-N: 짝의 이름, 없음과 읽기 실패의 구별(한글과 빈칸이 든 스크래치 폴더, 권한 없는 파일은 만들지 않고 폴더 자리로), 두 다이제스트의 다름과 있음·없음의 다름, 한도. SUITE-N1·N2: 묶음의 줄(손 값), 묶음 없는 실행의 글이 바이트 그대로임.
+P2-C 판: `tests/bench_layers`의 `the_bench_layer_reads_are_skeletons`(골격의 답). LB-N이 그 시험을 동작의 시험으로 바꿨다(`tests/bench_layers`): `the_local_layer_is_beside_the_shared_one_and_nowhere_else`(짝의 이름), `absent_is_only_a_name_the_system_does_not_have`(없음과 읽기 실패의 구별, 한글과 빈칸이 든 스크래치 폴더, 권한 없는 파일은 만들지 않고 폴더 자리로), `what_the_client_saw_must_be_what_is_read`(두 다이제스트의 다름과 있음·없음의 다름), `the_local_layer_is_read_under_the_bench_text_limits`(한도), `the_hand_layers_read_from_their_bytes_give_the_hand_answers`(`fixtures/s11/bench_layers/`의 손 사례를 이 크레이트의 TOML 읽기로). `tests/file_kinds`와 `tests/input_limits`가 `FileKind::BenchLocal`과 `InputClass::BenchLocal`을 본다. SUITE-N1·N2: 묶음의 줄(손 값), 묶음 없는 실행의 글이 바이트 그대로임.
+
+### 41.5 LB-N이 정한 읽기
+
+- **상태.** `bench_local_beside`, `read_bench_layers`는 진짜이고 `BenchLayerError::NotInThisStage`는 없앴다. `FileKind::BenchLocal`과 `InputClass::BenchLocal`(한도는 `Bench`와 같은 글 한도)을 더했다. `InputClass::Suite`와 `FileKind::Suite`는 SUITE-N2의 몫이다.
+- **짝의 글.** 짝의 경로는 받은 경로의 글에서 끝의 `.bench.toml`을 `.bench.local.toml`로 바꾼 것이다: 부르는 쪽이 쓴 구분자(`/`, `\`)가 그대로다(`hbs_cli`의 첫 줄과 진단 줄이 공용 층과 같은 꼴로 짝을 이름 짓는다). 그래서 경로의 글이 그 마지막 조각으로 끝나야 한다: 끝에 구분자가 붙은 경로(`benches/desk3.bench.toml/`)나 유니코드가 아닌 경로는 `NotBenchName`이다.
+- **없음(수정 회차 1, 판정 J131).** 읽기는 세 물음이다.
+  1. 그 이름의 항목을 링크를 따라가지 않고 묻는다(`symlink_metadata`). 항목이 있으면 읽는다. 읽기의 실패는 무엇이든 오류다. 대상이 없는 링크의 읽기가 `NotFound`라도 오류다. 첫 구현(커밋 `ba3ffade`)은 읽기의 `NotFound`를 없음으로 받아, 대상이 없는 링크를 없는 층으로 읽고 공용 층만으로 진행했다(안전 검토 F1).
+  2. 항목이 없다는 답(`NotFound`)이면 폴더를 나열한다(`read_dir`). 폴더가 답하면 없음이고, 답하지 않으면 그 실패가 오류다.
+  3. 그 밖의 답은 오류다.
+  - 오류는 한도 있는 읽기의 오류(`InputError::Limit` 또는 시스템 글의 `InputError::Read`)로 `Local`이고, 경로는 로컬 층의 것이다. 로컬 층을 읽지 못하면 기대(`LocalExpect`)를 보기 전에 그 오류다.
+  - 시험: 디스크의 링크는 `tests/bench_layers`의 `a_link_that_cannot_be_read_is_an_error_and_a_link_to_a_file_is_read`(파일로 가는 링크, 대상이 없는 링크, 자기 자신을 가리키는 링크)다. 폴더가 답하지 않는 경우처럼 디스크로는 경합으로만 생기는 답은 `src/bench_layers.rs`의 단위 시험 `absent_is_only_no_entry_in_a_folder_that_answers`가 손으로 지은 답으로 본다.
 
 ## 팩 zip 설치 (꾸러미 PKX, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
 
@@ -1358,3 +1369,28 @@ pub mod executable_pack::archive {
 - `src/executable_pack/archive.rs`: `a_name_is_said_without_its_control_characters_and_within_its_limit`, `a_removal_leaves_what_the_staging_did_not_make`, `a_taken_staging_name_is_passed_over`.
 - `hbs_cli`의 `an_archive_refusal_of_a_long_name_fits_the_control_line`(엔진의 답이 제어 줄 한도 안)와 `pack_commands::pkx`의 `a_failed_archive_install_leaves_no_staging_and_says_a_name_safely`(폴더 설치나 게시가 실패해도 준비 폴더가 남지 않는다).
 - 시험하지 못한 것: 잡은 폴더가 쓰는 도중 링크가 되는 경우. 권한 없이 접합점을 만드는 도우미가 `hbs_testkit`에 없다(`hbs_workspace.md`의 확인할 것 6).
+
+## 42. 키 파일의 행 패치 (계약 변경 KEY-C, ADR 0064)
+
+사용자 키 파일 `keymap.toml`([hbs_keymap.md](hbs_keymap.md) 7절)의 행은 표의 배열(`[[bind]]`, `[[unbind]]`)의 원소다. 21절의 패치는 표의 배열의 원소에 닿지 않는다(31절의 11과 12). 키 편집기가 행 하나만 바꾸도록 패치 셋을 더한다.
+
+- **상태.** 계약(KEY-C): 이 설명과 손 fixture만 있고 코드 골격은 없다. 구현은 KEY-N2다. `PatchError`에 갈래를 더하지 않는다: 지금의 다섯으로 답한다(다른 크레이트의 `match`가 그대로다).
+
+```rust
+pub fn patch_append_row(source: &[u8], tree: &Tree, array: &str, entries: &[(String, TomlScalar)]) -> Result<Patch, PatchError>;
+pub fn patch_remove_row(source: &[u8], tree: &Tree, array: &str, index: usize) -> Result<Patch, PatchError>;
+pub fn patch_set_row_value(source: &[u8], tree: &Tree, array: &str, index: usize, key: &str, value: &TomlScalar) -> Result<Patch, PatchError>;
+```
+
+| 연산 | 범위와 바꿀 글 |
+|---|---|
+| `patch_append_row(array, entries)` | 파일 끝의 빈 범위. 바꿀 글은 `[[<array>]]`와 항목들(준 차례, `key = value`)이다. 줄바꿈은 파일의 것이다(21절). 문서가 줄바꿈으로 끝나면 머리 앞에 빈 줄 하나(줄바꿈 하나)를 두고 머리와 항목마다 뒤에 줄바꿈을 쓴다. 줄바꿈 없이 끝나면 줄바꿈 둘을 먼저 쓰고 마지막 항목에는 붙이지 않는다(21절 (b): 끝 줄바꿈 없음을 지킨다). 빈 문서(BOM만 있는 문서 포함)는 빈 줄 없이 줄마다 뒤에 LF다 |
+| `patch_remove_row(array, index)` | 그 원소의 머리 줄의 처음부터 그 원소의 마지막 키/값 줄(같은 줄의 주석 포함)의 줄바꿈까지. 그 사이의 주석 줄과 빈 줄도 지운다. 그 뒤의 빈 줄, 주석, 다음 머리는 남는다. 그 줄에 줄바꿈이 없으면(문서의 끝) 21절 (c)처럼 머리 앞의 줄바꿈 하나도 지운다 |
+| `patch_set_row_value(array, index, key, value)` | 그 원소의 그 키의 값 토큰만(따옴표 포함). 21절의 `patch_set_value`와 같다 |
+
+- `array`는 뿌리의 키 하나다. 그 키가 없거나, 표의 배열이 아니거나, `index`의 원소가 없거나, 원소에 그 키가 없으면 `NoSuchPath`다. 값이 스칼라가 아니면 `NotAScalar`, 원소가 인라인 표의 배열(`bind = [{ … }]`)이면 `NotATable`, 트리가 `source`의 것이 아니면 `StaleTree`다. `patch_append_row`는 같은 이름의 뿌리 키가 표의 배열이 아닌 값이면 `NotATable`, 항목의 키가 겹치면 `KeyExists`다.
+- **원소의 범위.** 트리(`hbs_schema.md`의 범위 규칙 6)는 표의 배열의 원소마다 그 머리의 범위를 준다. 원소의 마지막 키/값 줄은 그 원소의 키/값 가운데 값의 끝이 가장 뒤인 것의 줄이다. 키/값이 없는 원소의 마지막 줄은 머리 줄이다.
+- **국소성**(ACC-2.3과 같은 꼴). 패치를 적용한 결과의 `parse_toml`은 대상 원소 말고는 옛 트리와 같고(지운 원소 뒤의 원소는 자리가 하나씩 당겨진다), 패치 밖의 바이트, BOM, 줄바꿈은 같다. 주석과 CRLF가 섞인 파일에서도 같다.
+- **손 fixture.** `fixtures/s12/keymap/mixed.keymap.toml`과 그 CRLF판(시험 코드)이 대상이다. 패치 뒤의 기대 바이트는 KEY-N2가 시험 코드에 손으로 쓴다. 시험 대상이 낸 바이트를 기대로 쓰지 않는다.
+- **첫 쓰기.** 파일이 없으면 부르는 쪽(`hbs_workspace::Keymap`)이 빈 문서에 `patch_insert_key([], "version", 1)`을 하고, 그 결과에 `patch_append_row`를 한다. 두 패치를 36절의 저장 하나로 한 번에 쓴다.
+- **키 파일의 읽기.** 바이트는 `read_input`(4절)과 `parse_toml`(3절)이 읽는다. 오류의 갈래(구문, 같은 키 둘, UTF-8이 아님)와 줄·칸·발췌는 그대로다. 행의 뜻은 `hbs_keymap::decode_keymap`이 푼다.

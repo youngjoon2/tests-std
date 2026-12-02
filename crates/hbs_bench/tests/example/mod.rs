@@ -245,9 +245,12 @@ fn every_range_of_desk3_holds_its_value() {
             text_at(text, device.driver.range),
             format!("\"{}\"", device.driver.value.as_str())
         );
-        let address = &device.address.value;
+        let Some(written) = &device.address else {
+            panic!("{} has an address", device.name.as_str());
+        };
+        let address = &written.value;
         assert_eq!(
-            text_at(text, device.address.range),
+            text_at(text, written.range),
             format!("\"{}:{}\"", address.transport.as_str(), address.rest)
         );
     }

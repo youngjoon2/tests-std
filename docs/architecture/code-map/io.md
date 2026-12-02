@@ -294,7 +294,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `digests.rs` | 다이제스트: 파일, 타입 집합, 팩, 레지스트리 내용, 실행 입력. 모두 `sha256:`과 소문자 16진수 64자 | `digest`, `registry_digest`, `pack_digest`, `registry_content_digest`, `run_inputs_digest` |
 | `run_inputs.rs` | 저장된 파일에서 실행 다이제스트의 입력을 계약 50의 차례로 짓기 | `collect_run_inputs`, `RunInputFiles`, `RunInputDigests` |
 | `excerpt.rs` | 한 바이트의 발췌: 줄, 열, 그 줄의 글 | `excerpt`, `excerpt_at`, `EXCERPT_WIDTH` |
-| `bench_layers.rs` | 벤치의 두 층(계약 변경 P2-C, ADR 0057): 공용 층과 그 곁의 로컬 층의 자리와 읽기. 골격(`BenchLayerError::NotInThisStage`)이고 LB-N이 채운다 | `bench_layers::read_bench_layers`, `bench_layers::bench_local_beside`, `bench_layers::BenchLayerFiles`, `bench_layers::LocalExpect`, `bench_layers::BenchLayerError` |
+| `bench_layers.rs` | 벤치의 두 층(계약 변경 P2-C, ADR 0057; 본문 꾸러미 LB-N): 공용 층과 그 곁의 로컬 층의 자리(받은 경로의 글에서 끝만 바꾼다)와 한도 있는 읽기. 없음은 폴더에 그 이름의 항목이 없을 때뿐이고(판정 J131: 항목을 링크를 따라가지 않고 묻고, 없으면 폴더를 나열한다), 대상이 없는 링크를 포함한 그 밖의 실패는 오류다. 부르는 쪽이 본 다이제스트와 있음·없음을 대어 본다 | `bench_layers::read_bench_layers`, `bench_layers::bench_local_beside`, `bench_layers::BenchLayerFiles`, `bench_layers::LocalExpect`, `bench_layers::BenchLayerError` |
 | `chain.rs` | `extends`로 잇는 DUT 프로필 사슬을 정확한 바이트로 읽기 | `read_profile_chain`, `ProfileChain`, `PROFILE_CHAIN_MAX` |
 | `decode_chain.rs` | 읽은 사슬(잎이 먼저)의 공통 복호 | `decode_profile_chain` |
 | `project.rs` | 프로젝트 뿌리(`hbstudio.toml`이 든 가장 가까운 폴더), 프로젝트 팩 자리, 기록 폴더 자리. `relative_in(root, path)`는 `path`가 폴더 `root` 아래이면 그 뒤의 이름들(`path`가 쓴 그대로)이고 아니면 `None`이다: 이름은 대소문자 없이 견주고, `\\?\` 접두어는 그 보통 꼴과 같은 드라이브·공유이며, `..`가 든 경로와 `root` 자신은 `None`이다. 디스크를 보지 않는다. AI 조작의 글이 열린 프로젝트의 자리를 이것으로 말한다(계약 59의 7절 「글의 자리」, 판정 J84, 꾸러미 FU3-FIX-A, main `899fadf5`). 단위 시험이 있다 | `find_project`, `project_pack_place`, `run_folder_place`, `relative_in`, `PROJECT_FILE` |
@@ -786,6 +786,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `reply.rs` | 답 해석에 줄 카탈로그 선언 고르기(해석 자체는 `hbs_link::reply`)와 그 단위 시험 | 내부 |
 | `peer.rs` | 단위 시험 실행 파일 안의 시험 상대(`#[cfg(test)]`) | |
 | `bench/mod.rs` | 벤치 세션이 함께 쓰는 것(기술 파일, 열기 검사, PC 잠금)과 `probe` | 내부 `probe` |
+| `bench/layers.rs`, `bench/layers/tests.rs` | 벤치의 두 층(ADR 0057, 꾸러미 LB-N): 벤치를 쓰는 모든 길이 공용 층과 로컬 층을 한 번 읽고 합친다(`load`). 여는 장비의 잠금 키는 `connection.rs`의 `device_key` 하나가 짓고, 세션의 실행과 수동 요청은 `selection.rs`의 `same_bench`로 연결이 고정한 두 층과 견준다. 명령의 첫 줄 `hbs: 벤치 로컬 층: …`, 거부한 로컬 층의 진단 줄, 엔진이 받은 `bench_local`의 대조(`client_saw`, `bench_local_mismatch`), 근거의 출처(`source_of`), 기록 머리의 층(`recorded`), `쓸 수 없음(주소 없음)`의 글. 단위 시험이 곁의 파일에 있다 | 내부 `load`, `LoadedBench`, `Said` |
 | `bench/selection.rs`, `bench/target.rs` | 장비를 열기 전에 벤치 바이트와 DUT의 모든 층을 고정, 열기 대상 설정 | 내부 |
 | `bench/connection.rs`, `bench/bus_open.rs`, `bench/discovery.rs` | 고른 팩 드라이버 띄우기와 열기, 버스 열기 의도, 장비를 열지 않는 후보 조회 | 내부 |
 | `bench/execute.rs` | 맞춘 계획이 고른 장비만 묶고 엔진에 세션을 준다 | `BenchPlan`, `execute` |

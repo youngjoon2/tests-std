@@ -65,6 +65,7 @@ fn identity(
             Vec::new()
         },
         reported,
+        layer: None,
     }
 }
 

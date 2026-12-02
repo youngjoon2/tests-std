@@ -790,24 +790,76 @@ pub(crate) fn equipment_registry(
     loader.registry(install, project.as_ref(), Some(root))
 }
 
-/// `hbs check --bench` (`hbs_cli.md` 20.5.2): the bench file at `path` read as TOML, after the
-/// path and the product place of the install are seen to be Unicode (as A0). A stop writes its
-/// message (8.2) and is the error.
+/// One layer of a bench file read for `hbs check --bench`: its bytes, its tree and its text.
+pub(crate) struct BenchText {
+    pub(crate) file: InputFile,
+    pub(crate) tree: Tree,
+    pub(crate) document: TextDocument,
+}
+
+/// `hbs check --bench` (`hbs_cli.md` 20.5.2, and "P2-C · 로컬 벤치 층"): the bench file at
+/// `path` and the local layer beside it (`hbs_files::read_bench_layers`, unchecked) read as
+/// TOML, after the path and the product place of the install are seen to be Unicode (as A0).
+/// Once both layers were read, the first line names the local layer. A stop writes its message
+/// (8.2, or the bench layers' table) and is the error.
 pub(crate) fn bench_file(
     path: &Path,
     install: &Install,
     err: &mut dyn Write,
-) -> Result<(InputFile, Tree, TextDocument), CliError> {
+) -> Result<(BenchText, Option<BenchText>), CliError> {
+    use hbs_files::bench_layers::{BenchLayerError, LocalExpect, read_bench_layers};
     let mut loader = Loader {
         read: Read::default(),
         err,
     };
     loader.unicode(path)?;
     loader.unicode(install.packs())?;
-    let file = read_input_limited(path, None, InputClass::Bench.limits())
-        .map_err(|error| loader.stop(Stop::input(error)))?;
-    let (tree, document) = toml(&file).map_err(|stop| loader.stop(stop))?;
-    Ok((file, tree, document))
+    let files = match read_bench_layers(path, None, &LocalExpect::Unchecked) {
+        Ok(files) => files,
+        Err(BenchLayerError::Shared(error)) => return Err(loader.stop(Stop::input(error))),
+        Err(error) => {
+            let fault = match error {
+                BenchLayerError::NotBenchName { path } => {
+                    crate::BenchLayerFault::NotBenchName { path }
+                }
+                BenchLayerError::Local(error) => {
+                    let place = match &error {
+                        InputError::Read { path, .. }
+                        | InputError::Limit { path, .. }
+                        | InputError::DigestMismatch { path, .. } => path.clone(),
+                        InputError::PathForm { text } => PathBuf::from(text),
+                    };
+                    crate::BenchLayerFault::Unreadable { path: place, error }
+                }
+                // The command line expects nothing of the local layer: no presence differs.
+                BenchLayerError::Shared(_) | BenchLayerError::LocalPresence { .. } => {
+                    unreachable!("an unchecked read of the layers gives no presence mismatch")
+                }
+            };
+            let error = CliError::from(fault);
+            text::say(loader.err, &text::bench_error(&error));
+            return Err(error);
+        }
+    };
+    text::say(
+        loader.err,
+        &crate::bench::layers::first_line_in(
+            crate::presentation::language(),
+            files.local.as_ref().map(|file| file.path.as_path()),
+        ),
+    );
+    let mut layer = |file: InputFile| {
+        toml(&file)
+            .map(|(tree, document)| BenchText {
+                file,
+                tree,
+                document,
+            })
+            .map_err(|stop| loader.stop(stop))
+    };
+    let shared = layer(files.shared)?;
+    let local = files.local.map(&mut layer).transpose()?;
+    Ok((shared, local))
 }
 
 /// What `hbs check --bench` loads beside the bench file (20.5.2): the registry, the project

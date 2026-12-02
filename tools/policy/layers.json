@@ -10,8 +10,8 @@
   ],
   "version": 1,
   "sets": {
-    "pure": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog", "hbs_bench", "hbs_plan", "hbs_engine", "hbs_record", "hbs_sim", "hbs_debug"],
-    "pure_data": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog", "hbs_bench", "hbs_plan", "hbs_record", "hbs_debug"],
+    "pure": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog", "hbs_bench", "hbs_keymap", "hbs_plan", "hbs_engine", "hbs_record", "hbs_sim", "hbs_debug"],
+    "pure_data": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog", "hbs_bench", "hbs_keymap", "hbs_plan", "hbs_record", "hbs_debug"],
     "io": ["hbs_rpc", "hbs_wire", "hbs_files", "hbs_run_store", "hbs_machine_store", "hbs_link", "hbs_engine_client", "hbs_adapter", "hbs_transport", "hbs_agent", "hbs_knowledge_mcp", "hbs_control_mcp"],
     "model": ["hbs_workspace", "hbs_station", "hbs_runs", "hbs_assist"],
     "views": ["hbs_view_source", "hbs_view_steps", "hbs_view_diagram", "hbs_view_explorer", "hbs_view_command", "hbs_view_problems", "hbs_view_settings", "hbs_view_bench", "hbs_view_dut", "hbs_view_packs", "hbs_view_monitor", "hbs_view_run", "hbs_view_results", "hbs_view_conversation", "hbs_view_review", "hbs_view_welcome"],
@@ -22,7 +22,7 @@
   "pureOrder": [
     ["hbs_text"],
     ["hbs_schema"],
-    ["hbs_script", "hbs_catalog", "hbs_bench"],
+    ["hbs_script", "hbs_catalog", "hbs_bench", "hbs_keymap"],
     ["hbs_plan"],
     ["hbs_record", "hbs_engine", "hbs_sim", "hbs_debug"]
   ],
@@ -40,6 +40,7 @@
     "hbs_script": { "layer": "pure" },
     "hbs_catalog": { "layer": "pure", "extraDeps": ["hbs_script"] },
     "hbs_bench": { "layer": "pure", "extraDeps": ["hbs_script"] },
+    "hbs_keymap": { "layer": "pure" },
     "hbs_plan": { "layer": "pure" },
     "hbs_engine": { "layer": "pure", "extraDeps": ["hbs_record", "hbs_sim"] },
     "hbs_record": { "layer": "pure" },
@@ -73,7 +74,7 @@
     "hbs_assist": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_agent", "hbs_control_mcp"] },
 
     "hbs_ui": { "layer": "ui", "deps": [] },
-    "hbs_shell": { "layer": "ui", "deps": ["hbs_ui"] },
+    "hbs_shell": { "layer": "ui", "deps": ["hbs_ui", "hbs_keymap"] },
     "hbs_view_source": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
     "hbs_view_steps": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
     "hbs_view_diagram": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },

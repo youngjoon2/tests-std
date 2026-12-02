@@ -213,4 +213,4 @@ Bench 구역은 벤치 파일, 아이콘을 붙인 상태, 통전 기록부 순�
 - **장비 행과 툴팁.** 장비 행의 주소와 신원 칸은 그 값의 층을 낱말로 보인다: 툴팁의 그 칸 줄 끝에 ` · 벤치 파일` 또는 ` · 벤치 로컬 층`(`ux.md` 3절 근거의 출처 축). 두 층 모두 주소가 없으면 그 행의 주소 칸은 `쓸 수 없음(주소 없음)`이고 아이콘은 `Warning`이다.
 - **무장 대화상자.** 장비별 줄의 주소와 기대 신원에 같은 층 낱말이 붙는다. 로컬 층의 `expect`가 무장을 풀었으면(지문이 다름) 지금의 지문 다름의 글 그대로다.
 - **벤치 문서 탭.** 공용 층은 지금의 편집이다. 로컬 층은 같은 탭의 「이 PC」 / `This PC` 구역에서 따로 편집하고, 그 구역의 저장은 로컬 층 파일에 쓴다(없으면 만든다: 이 PC의 파일이고 커밋하지 않는다는 줄을 구역 머리에 보인다: `이 PC만의 값 · 커밋하지 않음(*.bench.local.toml)` / `Values of this PC only · not committed (*.bench.local.toml)`). 그 구역이 쓸 수 있는 키는 넷뿐이다(`hbs_bench.md` 33.2).
-- **새 프로젝트.** 새 프로젝트 마법사가 만드는 `.gitignore`와 `templates\welcome`의 `.gitignore`에 `*.bench.local.toml` 줄이 든다(LB-G).
+- **새 프로젝트.** 새 프로젝트 마법사가 만드는 `.gitignore`와 `templates\welcome`의 `.gitignore`에 `*.bench.local.toml` 줄이 든다(LB-G). **LB-N이 넣었다**(지시 `brief.md`의 「닿는 곳」): `hbs_workspace`의 `NEW_PROJECT_GITIGNORE`와 예제의 `.gitignore`가 `.hbstudio/runs/` 다음 줄로 `*.bench.local.toml`을 쓴다(`hbs_workspace.md` 27.3.2, FR-FNB-26).

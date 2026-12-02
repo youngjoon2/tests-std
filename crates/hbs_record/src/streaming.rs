@@ -7,6 +7,10 @@ use crate::{Event, EventBody, FoldError, MAX_RECORD_LINES, RECORD_VERSIONS_READ,
 /// ([`Header::started_by`](crate::Header::started_by), contract 59).
 const STARTED_BY_SINCE: u32 = 4;
 
+/// The first record version whose header may name a bench run's two bench layers as inputs and
+/// the layer of each device value (ADR 0057, `hbs_record.md` record version 5).
+const BENCH_LAYERS_SINCE: u32 = 5;
+
 /// Keeps only open scopes and accumulated results, never the event log or its header.
 pub struct RecordFold {
     folder: Folder,
@@ -45,6 +49,21 @@ impl RecordFold {
         // Only a header of version 4 says who started the run (contract 59, 8): the member has
         // no place in a header of version 1 to 3, whatever it holds.
         if header.record < STARTED_BY_SINCE && header.started_by.is_some() {
+            return Err(FoldError::Misplaced { n: 0 });
+        }
+        // Only a header of version 5 names the bench's layers among its inputs and the layer of
+        // each device value (ADR 0057): in a header of version 1 to 4 they have no place.
+        if header.record < BENCH_LAYERS_SINCE
+            && (header.inputs.iter().any(|input| {
+                matches!(
+                    input.kind,
+                    crate::InputKind::Bench | crate::InputKind::BenchLocal
+                )
+            }) || header
+                .bench
+                .as_ref()
+                .is_some_and(|bench| bench.devices.iter().any(|device| device.layer.is_some())))
+        {
             return Err(FoldError::Misplaced { n: 0 });
         }
         if event.source != header.target {

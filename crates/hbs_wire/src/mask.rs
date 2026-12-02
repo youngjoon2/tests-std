@@ -54,6 +54,8 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                     &["tests", "profile_chain", "images"]
                 } else {
                     targets.extend(within(params, &["bench", "path"]));
+                    // P2-C (ADR 0057): the local layer names a file of this PC as the bench does.
+                    targets.extend(within(params, &["bench_local", "path"]));
                     &["profile_chain"]
                 };
                 for key in keys {

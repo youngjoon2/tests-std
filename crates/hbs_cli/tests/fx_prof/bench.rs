@@ -35,6 +35,10 @@ fn check_bench(exe: &Path, project: &Path, name: &str) -> hbs_testkit::Bounded {
     )
 }
 
+/// The first line of `hbs check --bench` when the bench has no local layer beside it (ADR 0057,
+/// `hbs_cli.md` "P2-C · 로컬 벤치 층").
+const NO_LOCAL_LAYER: &str = "hbs: bench local layer: none";
+
 /// The hint of a role of `profile` without a wire, at the profile's key on `line`.
 fn unwired(line: usize, profile: &str, role: &str) -> String {
     format!(
@@ -72,7 +76,7 @@ fn the_fixture_bench_and_a_copy_without_a_board() {
     let ran = check_bench(&exe, &project, "desk.bench.toml");
     assert_eq!(ran.exit_code, Some(0), "{}", text(&ran.stderr));
     let nova = ["main", "uart", "bus", "vessel", "gauge"];
-    let mut expected: Vec<String> = Vec::new();
+    let mut expected: Vec<String> = vec![NO_LOCAL_LAYER.to_owned()];
     expected.extend(nova.iter().map(|role| unwired(11, "nova_a", role)));
     expected.extend(nova.iter().map(|role| unwired(13, "nova_b", role)));
     expected.extend(
@@ -96,6 +100,7 @@ fn the_fixture_bench_and_a_copy_without_a_board() {
     let ran = check_bench(&exe, &project, "desk.bench.toml");
     assert_eq!(ran.exit_code, Some(0), "{}", text(&ran.stderr));
     let mut expected = vec![
+        NO_LOCAL_LAYER.to_owned(),
         "benches/desk.bench.toml:13:6 warning[dut-profile-unknown] DUT profile nova_b: missing (there is no profile of this name in the project).".to_owned(),
     ];
     expected.extend(nova.iter().map(|role| unwired(11, "nova_a", role)));
@@ -131,6 +136,7 @@ fn each_fault_of_the_wiring_is_its_finding() {
     assert_eq!(
         err.lines().collect::<Vec<_>>(),
         [
+            NO_LOCAL_LAYER,
             "benches/wrong.bench.toml:9:10 error[driver-unknown] Device psu1: driver acme.psu: no selected pack declares it.",
             "benches/wrong.bench.toml:18:8 error[wire-device-unknown] Wire scope: device scope is not in this bench file.",
             "benches/wrong.bench.toml:19:9 error[wire-duplicate] DUT profile orion: role meter is wired more than once: dmm1, dmm1. No wire selected.",
@@ -238,9 +244,11 @@ fn a_load_error_is_2_and_no_project_checks_no_profile() {
     let ran = check_bench(&exe, &project, "desk.toml");
     assert_eq!(ran.exit_code, Some(2), "{}", text(&ran.stderr));
     assert!(ran.stdout.is_empty());
+    // The name rule of the two layers (`hbs_cli.md` "P2-C · 로컬 벤치 층"): a file that is not
+    // `<name>.bench.toml` has no local layer's place, before anything is read.
     assert_eq!(
         text(&ran.stderr),
-        "hbs: benches/desk.toml: bench file name must be <name>.bench.toml\n"
+        "hbs: benches/desk.toml: not a bench file name (<name>.bench.toml)\n"
     );
     let ran = check_bench(&exe, &project, "gone.bench.toml");
     assert_eq!(ran.exit_code, Some(2), "{}", text(&ran.stderr));
@@ -270,6 +278,96 @@ fn a_load_error_is_2_and_no_project_checks_no_profile() {
     );
     assert_eq!(
         text(&ran.stderr),
-        "desk.bench.toml:5:10 error[driver-unknown] Device dmm1: driver lab.dmm_scpi: no selected pack declares it.\n"
+        format!(
+            "{NO_LOCAL_LAYER}\ndesk.bench.toml:5:10 error[driver-unknown] Device dmm1: driver lab.dmm_scpi: no selected pack declares it.\n"
+        )
+    );
+}
+
+/// Package LB-N (ADR 0057): a local layer beside the bench is named by the first line, before
+/// any other, and its values are checked as the bench's (a local `unit` here); a local layer with
+/// a key of the shared layer is refused with its finding at its place and the contract's line,
+/// exit 2, nothing on the output; a local layer that cannot be read (a folder of its name) is
+/// its line and exit 2. Catches the local layer not read, read without its line, a refused local
+/// layer turned into a check of the shared layer alone, and a finding counted as a check's.
+#[test]
+fn a_local_layer_is_named_first_and_a_refused_one_stops_the_check() {
+    if supervised("fx_prof::bench::a_local_layer_is_named_first_and_a_refused_one_stops_the_check")
+    {
+        return;
+    }
+    let (exe, project) = layout(&case_folder());
+    bench(&project, "desk.bench.toml");
+    let local = project.join("benches").join("desk.bench.local.toml");
+    fs::write(
+        &local,
+        "schema = 1\nbench = \"desk\"\n\n[device.dmm1]\nunit = 3\n",
+    )
+    .unwrap();
+    let ran = check_bench(&exe, &project, "desk.bench.toml");
+    assert_eq!(ran.exit_code, Some(0), "{}", text(&ran.stderr));
+    let err = text(&ran.stderr);
+    assert_eq!(
+        err.lines().next(),
+        Some("hbs: bench local layer: benches/desk.bench.local.toml"),
+        "{err}"
+    );
+    assert!(!err.contains("error["), "{err}");
+
+    fs::write(
+        &local,
+        "schema = 1\nbench = \"desk\"\n\n[device.dmm1]\ndriver = \"lab.other\"\n",
+    )
+    .unwrap();
+    let ran = check_bench(&exe, &project, "desk.bench.toml");
+    assert_eq!(ran.exit_code, Some(2), "{}", text(&ran.stderr));
+    assert!(ran.stdout.is_empty());
+    let err = text(&ran.stderr);
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines.first().copied(),
+        Some("hbs: bench local layer: benches/desk.bench.local.toml"),
+        "{err}"
+    );
+    assert!(
+        lines.iter().any(|line| line
+            .starts_with("benches/desk.bench.local.toml:5:1 error[local-key-not-allowed] ")),
+        "{err}"
+    );
+    assert_eq!(
+        lines.last().copied(),
+        Some("hbs: bench local layer benches/desk.bench.local.toml: unavailable (1 problems)"),
+        "{err}"
+    );
+
+    fs::remove_file(&local).unwrap();
+    fs::create_dir_all(&local).unwrap();
+    let ran = check_bench(&exe, &project, "desk.bench.toml");
+    assert_eq!(ran.exit_code, Some(2), "{}", text(&ran.stderr));
+    assert!(ran.stdout.is_empty());
+    let err = text(&ran.stderr);
+    assert!(
+        err.starts_with(
+            "hbs: bench local layer benches/desk.bench.local.toml: unavailable (could not read file: "
+        ) && err.lines().count() == 1,
+        "{err}"
+    );
+
+    // Fix round 1, F1 (judgment J131): a link without its target is a name that cannot be
+    // read, never an absent layer: the check stops, it does not go on with the team file alone.
+    fs::remove_dir(&local).unwrap();
+    let gone = project.join("benches").join("gone.toml");
+    fs::write(&gone, "schema = 1\n").unwrap();
+    std::os::windows::fs::symlink_file(&gone, &local).unwrap();
+    fs::remove_file(&gone).unwrap();
+    let ran = check_bench(&exe, &project, "desk.bench.toml");
+    assert_eq!(ran.exit_code, Some(2), "{}", text(&ran.stderr));
+    assert!(ran.stdout.is_empty());
+    let err = text(&ran.stderr);
+    assert!(
+        err.starts_with(
+            "hbs: bench local layer benches/desk.bench.local.toml: unavailable (could not read file: "
+        ) && err.lines().count() == 1,
+        "{err}"
     );
 }

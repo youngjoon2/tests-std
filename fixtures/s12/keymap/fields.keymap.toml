@@ -1,0 +1,18 @@
+version = 1
+theme = "dark"
+
+[[bind]]
+key = "ctrl-alt-q"
+action = "shell.problems.show"
+when = "editor"
+
+[[bind]]
+key = 5
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-alt-q"
+
+[[unbind]]
+action = "shell.problems.show"
+context = 7

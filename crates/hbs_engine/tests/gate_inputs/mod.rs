@@ -68,7 +68,7 @@ fn the_hand_bench_has_only_document_addresses_and_exact_distinct_channel_binding
         .devices
         .iter()
         .map(|device| {
-            hbs_bench::TransportAddress::read(&device.address.value)
+            hbs_bench::TransportAddress::read(&device.address.as_ref().unwrap().value)
                 .unwrap()
                 .normal_form()
         })
