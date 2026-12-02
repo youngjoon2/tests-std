@@ -28,7 +28,8 @@ pub enum RowReason {
     LockedKey,
     /// A `bind` row for an action whose policy is `NoKey`.
     NoKeyPolicy,
-    /// An `unbind` row for a fixed default binding.
+    /// An `unbind` row for a fixed default binding, or a `bind` row with the keys of a fixed
+    /// binding in its context (the row would beat it).
     FixedKey,
     /// A `bind` row with a keystroke Windows keeps for itself at some place of its sequence.
     SystemKey,

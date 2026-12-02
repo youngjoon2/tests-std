@@ -109,6 +109,21 @@ impl Catalog {
             return Err(CatalogError::NoContext(action.id.clone()));
         }
         for action in &actions {
+            for (at, context) in action.contexts.iter().enumerate() {
+                if action
+                    .contexts
+                    .iter()
+                    .take(at)
+                    .any(|before| before == context)
+                {
+                    return Err(CatalogError::DuplicateContext {
+                        action: action.id.clone(),
+                        context: *context,
+                    });
+                }
+            }
+        }
+        for action in &actions {
             if let Some(shows) = &action.shows_key_of
                 && !index.contains_key(shows.as_str())
             {
@@ -170,7 +185,11 @@ impl Catalog {
                     context,
                 });
             }
-            if action.policy == KeyPolicy::NoKey && !fixed {
+            // A `no-key` action has no default binding but a confirmation's fixed cancel key, the
+            // one keystroke `escape` (J126 1 and 2); the make-safe action not even that (J126 4).
+            let cancel =
+                fixed && action.id.as_str() != LOCKED_ACTION && keys.canonical() == "escape";
+            if action.policy == KeyPolicy::NoKey && !cancel {
                 return Err(CatalogError::DefaultForNoKey {
                     keys: written,
                     action: id,
@@ -235,6 +254,12 @@ pub enum CatalogError {
     DuplicateAction(ActionId),
     /// An action declares no context.
     NoContext(ActionId),
+    /// An action declares one context twice (KEY-N1 fix round 1, J140): a row without
+    /// `context` would bind it twice there.
+    DuplicateContext {
+        action: ActionId,
+        context: KeyContext,
+    },
     /// An action's `shows_key_of` names no action of the catalog.
     ShowsUnknown { action: ActionId, shows: ActionId },
     /// [`LOCKED_ACTION`] is missing, or it is not declared with [`LOCKED_CONTEXTS`], the policy
@@ -253,7 +278,9 @@ pub enum CatalogError {
         action: ActionId,
         context: KeyContext,
     },
-    /// A non-fixed default binding of an action whose policy is `NoKey`.
+    /// A default binding of an action whose policy is `NoKey`, other than a fixed binding of the
+    /// one keystroke `escape` (a confirmation's cancel, J126 1 and 2). For [`LOCKED_ACTION`]
+    /// every default binding: its only key is the locked binding (J126 4).
     DefaultForNoKey { keys: String, action: ActionId },
     /// A default binding uses [`LOCKED_KEYS`] at some place of its sequence.
     DefaultLockedKey { keys: String, action: ActionId },

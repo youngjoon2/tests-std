@@ -138,7 +138,7 @@ fn a_good_catalog_keeps_its_order() {
 }
 
 /// Each rule of 5.3 broken alone gives its error with the names it carries. Catches a rule not
-/// checked, an error with the wrong names, and a fixed default of a `no-key` action refused.
+/// checked and an error with the wrong names.
 #[test]
 fn each_rule_has_its_error() {
     // DuplicateAction
@@ -210,7 +210,7 @@ fn each_rule_has_its_error() {
             context: SETTINGS
         }
     );
-    // DefaultForNoKey, and a fixed default of a no-key action is taken.
+    // DefaultForNoKey: see no_key_actions_have_only_a_fixed_escape.
     let mut keep = defaults();
     keep.push(default("ctrl-alt-k", "hbstudio.bench.keep", SHELL, false));
     assert_eq!(
@@ -220,9 +220,6 @@ fn each_rule_has_its_error() {
             action: id("hbstudio.bench.keep")
         }
     );
-    let mut fixed = defaults();
-    fixed.push(default("ctrl-alt-k", "hbstudio.bench.keep", SHELL, true));
-    assert!(Catalog::new(actions(), fixed).is_ok());
     // DuplicateDefault: the same keys in another spelling, in the same context.
     let mut same = defaults();
     same.push(default("Ctrl-=", "shell.run.start", SHELL, false));
@@ -232,6 +229,79 @@ fn each_rule_has_its_error() {
             keys: "Ctrl-=".into(),
             context: SHELL
         }
+    );
+}
+
+/// `DefaultForNoKey` (fix round 1, J140): a `no-key` action has no default binding, editable
+/// or fixed, but a confirmation's fixed cancel key, the one keystroke `escape`; the make-safe
+/// action has not even that, so its only key stays the locked binding (J126 4). Catches a fixed
+/// default that gives a `no-key` action a key (the arming kept by a fixed key), a second key
+/// for the make-safe action, and an `escape` taken in a chord or unfixed.
+#[test]
+fn no_key_actions_have_only_a_fixed_escape() {
+    let review = KeyContext::Review;
+    for (keys, action, context, fixed) in [
+        ("ctrl-alt-k", "hbstudio.bench.keep", SHELL, true),
+        ("escape", "hbstudio.bench.keep", SHELL, false),
+        ("escape escape", "review.cancel_confirmation", review, true),
+        ("shift-escape", "review.cancel_confirmation", review, true),
+        ("enter", "review.cancel_confirmation", review, true),
+        ("ctrl-alt-s", "shell.safety.make_safe", SHELL, true),
+        ("escape", "shell.safety.make_safe", SETTINGS, true),
+        ("ctrl-alt-s", "hbstudio.bench.safe", SHELL, true),
+    ] {
+        let mut more = defaults();
+        more.push(default(keys, action, context, fixed));
+        assert_eq!(
+            refused(actions(), more),
+            CatalogError::DefaultForNoKey {
+                keys: keys.into(),
+                action: id(action)
+            },
+            "{keys} {action}"
+        );
+    }
+    // The confirmation's fixed escape, in any spelling, is taken (the defaults hold one).
+    let mut spelled = defaults();
+    spelled.retain(|d| d.action.as_str() != "review.cancel_confirmation");
+    spelled.push(default(
+        "Escape",
+        "review.cancel_confirmation",
+        review,
+        true,
+    ));
+    assert!(Catalog::new(actions(), spelled).is_ok());
+    // A fixed default of a free action is no concern of this rule.
+    let mut free = defaults();
+    free.push(default("ctrl-alt-u", "editor.undo", EDITOR, true));
+    assert!(Catalog::new(actions(), free).is_ok());
+}
+
+/// `DuplicateContext` (fix round 1, J140): an action lists each context once; the error names
+/// the action and the repeated context, after `NoContext` and before `ShowsUnknown`. Catches
+/// a repeated context let through (a row without `context` would bind it twice) and the check
+/// placed elsewhere in the table's order.
+#[test]
+fn an_action_lists_each_context_once() {
+    let mut twice = actions();
+    twice.push(action(
+        "shell.zoom.out",
+        &[SHELL, SETTINGS, SHELL],
+        KeyPolicy::Free,
+        false,
+        Some("shell.gone"),
+    ));
+    assert_eq!(
+        refused(twice.clone(), defaults()),
+        CatalogError::DuplicateContext {
+            action: id("shell.zoom.out"),
+            context: SHELL
+        }
+    );
+    twice.push(action("shell.nowhere", &[], KeyPolicy::Free, false, None));
+    assert_eq!(
+        refused(twice, defaults()),
+        CatalogError::NoContext(id("shell.nowhere"))
     );
 }
 
@@ -245,15 +315,10 @@ fn no_default_uses_the_locked_keys() {
         ("Shift-Ctrl-F12", "shell.zoom.in", false),
         ("ctrl-k ctrl-shift-f12", "shell.run.start", false),
         ("ctrl-shift-f12 ctrl-a", "shell.run.start", false),
-        ("ctrl-shift-f12", "review.cancel_confirmation", true),
+        ("ctrl-shift-f12", "shell.run.start", true),
     ] {
-        let context = if action == "review.cancel_confirmation" {
-            KeyContext::Review
-        } else {
-            SHELL
-        };
         let mut locked = defaults();
-        locked.push(default(keys, action, context, fixed));
+        locked.push(default(keys, action, SHELL, fixed));
         assert_eq!(
             refused(actions(), locked),
             CatalogError::DefaultLockedKey {

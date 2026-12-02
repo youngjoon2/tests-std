@@ -2,9 +2,15 @@
 //! when a row has two problems, and what an applied row does to the table. The rows are built
 //! as values over the hand catalog of `catalog.lines`.
 
-use hbs_keymap::{BindingSource, KeyContext, KeyError, RowKind, RowOutcome, RowReason, effective};
+use hbs_keymap::{
+    BindingSource, Candidate, Catalog, Conflict, ConflictKind, KeyContext, KeyError, KeyPolicy,
+    RowKind, RowOutcome, RowReason, check_candidate, effective,
+};
 
-use crate::support::{bind, hand_catalog, layer, named, other_field, row, unbind, unknown};
+use crate::support::{
+    action, bind, default, hand_catalog, id, keys, layer, make_safe, named, other_field, row,
+    unbind, unknown,
+};
 
 /// The outcome of one row alone over the hand catalog.
 fn outcome(row: hbs_keymap::Row) -> RowOutcome {
@@ -344,5 +350,136 @@ fn bind_rows_add_user_bindings() {
             .iter()
             .map(named)
             .all(|n| n.0 != "ctrl-shift-m")
+    );
+}
+
+/// A catalog with two fixed bindings: the review's confirmation `escape` and a free action's
+/// fixed `ctrl-alt-c` in `Review`.
+fn fixed_catalog() -> Catalog {
+    let actions = vec![
+        make_safe(),
+        action(
+            "review.cancel_confirmation",
+            &[KeyContext::Review],
+            KeyPolicy::NoKey,
+            false,
+            None,
+        ),
+        action(
+            "review.reject_current",
+            &[KeyContext::Review],
+            KeyPolicy::Free,
+            false,
+            None,
+        ),
+        action(
+            "review.accept_all",
+            &[KeyContext::Review],
+            KeyPolicy::Free,
+            false,
+            None,
+        ),
+        action(
+            "shell.problems.show",
+            &[KeyContext::Shell, KeyContext::Review],
+            KeyPolicy::Free,
+            false,
+            None,
+        ),
+    ];
+    let defaults = vec![
+        default(
+            "escape",
+            "review.cancel_confirmation",
+            KeyContext::Review,
+            true,
+        ),
+        default("ctrl-alt-c", "review.accept_all", KeyContext::Review, true),
+    ];
+    match Catalog::new(actions, defaults) {
+        Ok(catalog) => catalog,
+        Err(error) => panic!("{error:?}"),
+    }
+}
+
+/// Step 9 for `bind` rows (fix round 1, J140): a row that would add a binding with the keys and
+/// the context of a fixed binding is `fixed-key`, also without a context when one of the
+/// action's contexts holds the fixed binding, and before the component-key step; the same keys
+/// in a context without a fixed binding are applied, and so is another key. The candidate check
+/// refuses the same way. Catches a user binding that beats a fixed binding (the confirmation's
+/// Escape no longer cancelling), a check of the row's written context only, and the step placed
+/// after the component keys.
+#[test]
+fn a_bind_row_does_not_beat_a_fixed_binding() {
+    let catalog = fixed_catalog();
+    let judged = |row: hbs_keymap::Row| -> RowOutcome {
+        let table = effective(&catalog, Some(&layer(vec![row])));
+        table.rows()[0].clone()
+    };
+    let refused = |row: hbs_keymap::Row| match judged(row) {
+        RowOutcome::NotApplied { reason, .. } => reason,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        refused(bind("escape", "review.reject_current", Some("Review"))),
+        RowReason::FixedKey
+    );
+    assert_eq!(
+        refused(bind("escape", "review.reject_current", None)),
+        RowReason::FixedKey
+    );
+    assert_eq!(
+        refused(bind("ctrl-alt-c", "shell.problems.show", None)),
+        RowReason::FixedKey
+    );
+    assert_eq!(
+        refused(bind("ctrl-alt-c", "review.accept_all", Some("Review"))),
+        RowReason::FixedKey,
+        "not even the fixed binding's own action"
+    );
+    assert!(matches!(
+        judged(bind("ctrl-alt-c", "shell.problems.show", Some("Shell"))),
+        RowOutcome::Applied(_)
+    ));
+    assert!(matches!(
+        judged(bind("ctrl-alt-c ctrl-a", "review.reject_current", None)),
+        RowOutcome::Applied(_)
+    ));
+    let table = effective(&catalog, None);
+    for (keys_text, action, context) in [
+        ("escape", "review.reject_current", None),
+        (
+            "ctrl-alt-c",
+            "shell.problems.show",
+            Some(KeyContext::Review),
+        ),
+    ] {
+        assert_eq!(
+            check_candidate(&catalog, &table, &keys(keys_text), &id(action), context),
+            Candidate::Refused(RowReason::FixedKey),
+            "{keys_text}"
+        );
+    }
+    // In `Shell` the same keys are taken; inside `Review` the fixed binding still runs.
+    let Some(fixed) = table
+        .bindings()
+        .iter()
+        .position(|b| b.source == BindingSource::Fixed && b.keys == keys("ctrl-alt-c"))
+    else {
+        panic!("the fixed ctrl-alt-c is in the table");
+    };
+    assert_eq!(
+        check_candidate(
+            &catalog,
+            &table,
+            &keys("ctrl-alt-c"),
+            &id("shell.problems.show"),
+            Some(KeyContext::Shell)
+        ),
+        Candidate::Accepted(vec![Conflict {
+            kind: ConflictKind::Shadowed,
+            first: fixed,
+            second: table.bindings().len()
+        }])
     );
 }

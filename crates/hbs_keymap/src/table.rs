@@ -15,7 +15,8 @@
 //! 7. the locked keystroke `ctrl-shift-f12` at any place of the keys, whatever the kind, the
 //!    action and the context;
 //! 8. a `bind` row for an action of the policy `no-key`;
-//! 9. an `unbind` row that matches a fixed default binding;
+//! 9. an `unbind` row that matches a fixed default binding, or a `bind` row that would add a
+//!    binding with the keys and the context of a fixed binding (it would beat it): `fixed-key`;
 //! 10. a `bind` row with a system keystroke at any place, then with a component keystroke at
 //!     any place, then whose first keystroke has neither `ctrl` nor `alt` and is no function
 //!     key;
@@ -295,7 +296,7 @@ pub fn check_candidate(
     {
         return Candidate::Refused(RowReason::ContextNotDeclared);
     }
-    let added = match bind_bindings(decl, keys, context) {
+    let added = match bind_bindings(catalog, decl, keys, context) {
         Ok(added) => added,
         Err(reason) => return Candidate::Refused(reason),
     };
@@ -411,14 +412,15 @@ fn judge_row(catalog: &Catalog, row: &Row) -> Result<Judged, RowReason> {
         }
     };
     match row.kind {
-        RowKind::Bind => bind_bindings(decl, &keys, context).map(Judged::Bind),
+        RowKind::Bind => bind_bindings(catalog, decl, &keys, context).map(Judged::Bind),
         RowKind::Unbind => unbind_matches(catalog, decl, &keys, context).map(Judged::Unbind),
     }
 }
 
-/// Steps 7, 8 and 10 for a `bind` row whose action and context are known, and its bindings:
-/// one in `context`, or one per context the action declares, in its order.
+/// Steps 7 to 10 for a `bind` row whose action and context are known, and its bindings: one in
+/// `context`, or one per context the action declares, in its order.
 fn bind_bindings(
+    catalog: &Catalog,
     decl: &ActionDecl,
     keys: &KeySequence,
     context: Option<KeyContext>,
@@ -428,6 +430,18 @@ fn bind_bindings(
     }
     if decl.policy == KeyPolicy::NoKey {
         return Err(RowReason::NoKeyPolicy);
+    }
+    let contexts = match context {
+        Some(place) => vec![place],
+        None => decl.contexts.clone(),
+    };
+    // A fixed binding is beaten by no row: a later binding of its keys in its context would.
+    if catalog.defaults().iter().any(|binding| {
+        binding.source == BindingSource::Fixed
+            && binding.keys == *keys
+            && contexts.contains(&binding.context)
+    }) {
+        return Err(RowReason::FixedKey);
     }
     if keys
         .strokes()
@@ -450,10 +464,6 @@ fn bind_bindings(
     if !first_held {
         return Err(RowReason::FirstKey);
     }
-    let contexts = match context {
-        Some(place) => vec![place],
-        None => decl.contexts.clone(),
-    };
     Ok(contexts
         .into_iter()
         .map(|place| Binding {

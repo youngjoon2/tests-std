@@ -228,6 +228,14 @@ fn check_rules(table: &EffectiveTable, catalog: &Catalog, round: usize) {
             assert!(!SYSTEM_KEYS.contains(&spelled.as_str()), "round {round}");
             assert!(!COMPONENT_KEYS.contains(&spelled.as_str()), "round {round}");
         }
+        assert!(
+            !bindings
+                .iter()
+                .any(|fixed| fixed.source == BindingSource::Fixed
+                    && fixed.keys == binding.keys
+                    && fixed.context == binding.context),
+            "round {round}: a user binding beats a fixed one: {binding:?}"
+        );
     }
     for conflict in table.conflicts() {
         let first = &bindings[conflict.first];

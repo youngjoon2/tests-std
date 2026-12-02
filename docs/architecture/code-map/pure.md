@@ -432,7 +432,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_keymap` | 순수, 셋째 층 | 없음 | [hbs_keymap.md](../../interfaces/hbs_keymap.md) | 키 글자, 닫힌 문맥, 동작의 정책과 카탈로그, 잠긴 묶음, 사용자 키 파일의 행, 유효 표와 충돌 | 8개, 1,840줄(KEY-N1) |
+| `crates/hbs_keymap` | 순수, 셋째 층 | 없음 | [hbs_keymap.md](../../interfaces/hbs_keymap.md) | 키 글자, 닫힌 문맥, 동작의 정책과 카탈로그, 잠긴 묶음, 사용자 키 파일의 행, 유효 표와 충돌 | 8개, 1,878줄(KEY-N1) |
 
 ### 의존
 
