@@ -240,3 +240,4 @@
   - 정리 안 해제는 정리의 키워드 줄을 싣는다. 같은 자리의 `action` 해제와 맞다.
   - 준비가 실패한 파일의 남은 테스트는 `suite_stopped`다.
   - main 전체 gate가 끝나면 main 사본 gate를 거쳐 병합한다.
+- **J147 (SUITE-N2 8b8d4235).** 받아들인다. 계약 정정 셋, `SuiteProfiles`의 글, 3a행, 사용법 줄의 넓힘을 확인했다. main 사본 gate를 거쳐 병합한다.
