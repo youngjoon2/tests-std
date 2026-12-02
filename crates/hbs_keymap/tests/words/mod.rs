@@ -139,7 +139,6 @@ fn the_errors_and_reasons_have_their_fixed_spellings() {
         ),
         (KeyError::UppercaseKey { word: "A".into() }, "uppercase-key"),
         (KeyError::ModifierOnly { index: 0 }, "modifier-only"),
-        (KeyError::NotInThisStage, "not-in-this-stage"),
     ];
     let file_errors = [
         (KeymapFileError::VersionMissing, "version-missing"),
@@ -165,7 +164,6 @@ fn the_errors_and_reasons_have_their_fixed_spellings() {
             },
             "too-many-rows",
         ),
-        (KeymapFileError::NotInThisStage, "not-in-this-stage"),
     ];
     let reasons = [
         (

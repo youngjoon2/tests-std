@@ -1,7 +1,7 @@
 //! The hand-written data of `fixtures/s12/keymap/` (`hbs_keymap.md` 13): the files are read,
 //! the small catalog keeps the catalog's rules, and every expectation of `keymap.cases` is well
-//! formed against the files and the catalog. Package KEY-N1 runs the expectations themselves
-//! once the rules exist; these tests keep the hand-written data from drifting before that.
+//! formed against the files and the catalog. The module `cases` runs the expectations
+//! themselves against the code; these tests keep the hand-written data from drifting on its own.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,11 +10,11 @@ use hbs_keymap::{
     LOCKED_CONTEXTS, LOCKED_KEYS, RowKind, RowReason,
 };
 
-const CATALOG: &str = include_str!("../../../../fixtures/s12/keymap/catalog.lines");
-const CASES: &str = include_str!("../../../../fixtures/s12/keymap/keymap.cases");
+pub(crate) const CATALOG: &str = include_str!("../../../../fixtures/s12/keymap/catalog.lines");
+pub(crate) const CASES: &str = include_str!("../../../../fixtures/s12/keymap/keymap.cases");
 
 /// Every key file of the folder with its text.
-const FILES: [(&str, &str); 16] = [
+pub(crate) const FILES: [(&str, &str); 16] = [
     (
         "empty.keymap.toml",
         include_str!("../../../../fixtures/s12/keymap/empty.keymap.toml"),
@@ -82,14 +82,14 @@ const FILES: [(&str, &str); 16] = [
 ];
 
 /// The records of one hand file: the line number of each and its fields.
-type Records<'a> = Vec<(usize, Vec<&'a str>)>;
+pub(crate) type Records<'a> = Vec<(usize, Vec<&'a str>)>;
 
 /// The expectations of `keymap.cases`: each case's file and its expectation records.
 type Cases<'a> = Vec<(&'a str, Records<'a>)>;
 
 /// The records of a lines file: each line that is not the header, empty or a `#` comment,
 /// split at `|`, with its line number.
-fn records<'a>(text: &'a str, header: &str) -> Records<'a> {
+pub(crate) fn records<'a>(text: &'a str, header: &str) -> Records<'a> {
     let mut lines = text.lines();
     assert_eq!(lines.next(), Some(header), "the first line is the header");
     lines
@@ -173,10 +173,11 @@ fn hand_catalog() -> HandCatalog {
 }
 
 /// The small catalog keeps the rules of `hbs_keymap.md` 5.3 and 6: every default names a
-/// declared action in a declared context, no editable default for a `no-key` action, no default
-/// uses the locked keys at any place, the locked lines are the locked binding, and the make-safe
-/// action is declared as the contract says. Catches a hand catalog that a real `Catalog::new`
-/// would refuse, which would make every expectation of `keymap.cases` meaningless.
+/// declared action in a declared context, a `no-key` action has no default but a fixed `escape`
+/// and the make-safe action none, each action lists a context once, no default uses the locked
+/// keys at any place, the locked lines are the locked binding, and the make-safe action is
+/// declared as the contract says. Catches a hand catalog that a real `Catalog::new` would
+/// refuse, which would make every expectation of `keymap.cases` meaningless.
 #[test]
 fn the_hand_catalog_keeps_the_catalog_rules() {
     let catalog = hand_catalog();
@@ -191,6 +192,8 @@ fn the_hand_catalog_keeps_the_catalog_rules() {
         );
         if *policy == KeyPolicy::NoKey {
             assert_eq!(*source, BindingSource::Fixed, "default {keys}");
+            assert_eq!(keys, "escape", "default {keys}");
+            assert_ne!(action.as_str(), LOCKED_ACTION, "default {keys}");
         }
         assert!(
             !keys.split(' ').any(|stroke| stroke == LOCKED_KEYS),
@@ -201,10 +204,17 @@ fn the_hand_catalog_keeps_the_catalog_rules() {
             "default {keys} twice in {place:?}"
         );
     }
-    for (_, _, _, shows) in catalog.actions.values() {
+    for (id, (contexts, _, _, shows)) in &catalog.actions {
         if let Some(shows) = shows {
             assert!(catalog.actions.contains_key(shows), "{}", shows.as_str());
         }
+        let once: BTreeSet<&KeyContext> = contexts.iter().collect();
+        assert_eq!(
+            once.len(),
+            contexts.len(),
+            "{}: a context twice",
+            id.as_str()
+        );
     }
     let locked = action_id(LOCKED_ACTION, 0);
     assert_eq!(

@@ -2,7 +2,7 @@
 
 키보드 키를 데이터로 다루는 계약이다: 키 차례의 글자와 정규형, 키 문맥의 닫힌 목록, 동작과 그 키 정책, 카탈로그와 잠긴 묶음, 사용자 키 파일 `keymap.toml`의 행, 행의 판정, 유효 표와 충돌. 결정은 [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)(사용자 키맵과 키 편집기)와 [ADR 0065](../adr/0065-keys-and-bench-safety.md)(키와 장비 안전)다.
 
-- **상태.** 골격(KEY-C). 타입, 상수, 철자, 단순한 생성자는 진짜다. 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)는 「이 단계에 없음」을 답한다(11.2절).
+- **상태.** 구현됨(KEY-N1). 타입, 상수, 철자, 단순한 생성자는 KEY-C가, 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)와 표의 읽기 둘(`EffectiveTable::shown_key`, `EffectiveTable::composition_bindings`)은 KEY-N1이 넣었다. 「이 단계에 없음」은 남지 않았다(11.2절). 계약이 정하지 않아 KEY-N1이 정한 것은 11.3절이다. 이 크레이트를 쓰는 쪽(작업공간, 셸, 조립, 설정 창)은 아직 없다(KEY-G1부터).
 - **구현 꾸러미.** KEY-N1(이 크레이트의 몸, 별도 검토: 입력 검증), KEY-N2(`hbs_files`의 행 패치, [hbs_files.md](hbs_files.md) 42절), KEY-G1(작업공간의 `Keymap`, 셸의 등록과 대기 표시, 키트의 보호 다시 만들기, 조립의 적용 함수, 기본 chord, 키를 보이는 모든 자리. 별도 검토: 안전 렌즈), KEY-G2(설정 창의 키보드 범주: 키 편집기와 녹화. 별도 검토: 안전 렌즈), KEY-G3(편집기·찾기 막대·완성의 키를 유효 표로). 차례는 KEY-N1·KEY-N2(나란히) → KEY-G1 → KEY-G2, KEY-G3이다.
 - **계층.** 순수 크레이트, 셋째 층(`hbs_text`, `hbs_schema`에만 의존한다). IO, 시계, 스레드, gpui가 없다. 파일을 읽고 쓰는 것은 `hbs_files`와 `hbs_workspace`, 묶음을 gpui에 등록하는 것은 `hbs_shell`, `hbs_ui`, `hbstudio`다.
 
@@ -29,7 +29,7 @@
 | 기본 표 | 제품이 언제나 깔아 두는 묶음(12.3절). 실패했을 때 대신 세우는 것이 아니다(ADR 0064) |
 | 사용자 층 | 키 파일의 행. 기본 표 위의 차이만 적는다 |
 | 잠긴 묶음 | `ctrl-shift-f12` → 안전 상태로(6절). 어떤 행도 닿지 못한다 |
-| 고정 묶음 | 기본 표의 묶음 가운데 어떤 행도 없애지 못하는 것(확인 창의 Escape) |
+| 고정 묶음 | 기본 표의 묶음 가운데 어떤 행도 없애지 못하고, 같은 키·같은 문맥의 묶음으로 가리지도 못하는 것(확인 창의 Escape) |
 | 유효 표 | 기본 표 − `unbind` 행 + `bind` 행, 그 뒤에 잠긴 묶음(9절). 등록과 화면의 유일한 원천이다 |
 
 ## 3. 키의 글자
@@ -61,7 +61,7 @@
 | `uppercase-key` | 한 글자 키의 대문자 | `"ctrl-A"` |
 | `modifier-only` | 키 없이 수식키만 | `"ctrl-shift"` |
 
-`not-in-this-stage`는 골격의 표지이고 KEY-N1이 지운다.
+골격의 표지 `not-in-this-stage`는 KEY-N1이 지웠다. 판정의 차례와 수식키 자리의 낱말은 11.3절이다.
 
 ## 4. 문맥 (`KeyContext`)
 
@@ -98,7 +98,7 @@
 |---|---|---|
 | 자유 | `free` | 8절의 규칙 안에서 어떤 키든. 그 동작은 장비에 닿지 않거나, 안전 쪽으로만 닿거나(정지, 연결 닫기), 사람이 시작한 실행 안에서만 닿고 실행을 새로 시작하지 않으며 무장을 만들거나 늘리지 않고 무장 유휴 기한에 닿지 않는다(디버그의 계속과 한 걸음) |
 | 확인이 뒤따름 | `confirmation-follows` | 키를 줄 수 있다. 그 동작은 언제나 사람의 확인 창을 먼저 열고, 사람이 그 창에서 답하기 전에는 아무것도 장비에 닿지 않는다(삭제처럼 장비가 아닌 일도 그 창 뒤에만 한다). 그 명령의 계약이 그렇다고 적는다 |
-| 키 없음 | `no-key` | 고칠 수 있는 키가 없다: 기본 키도 사용자 키도 없다. 확인에 답하기, 허가 주기, 무장 늘리기, 그리고 잠긴 키 하나만 갖는 안전 상태로다. 잠긴 묶음과 고정 묶음은 기본 표 밖의 것이라 이 정책과 함께 있을 수 있다(12.1절에 이름으로 적은 둘뿐) |
+| 키 없음 | `no-key` | 고칠 수 있는 키가 없다: 기본 키도 사용자 키도 없다. 확인에 답하기, 허가 주기, 무장 늘리기, 그리고 잠긴 키 하나만 갖는 안전 상태로다. 잠긴 묶음과 고정 묶음은 기본 표 밖의 것이라 이 정책과 함께 있을 수 있다(12.1절에 이름으로 적은 둘뿐). 카탈로그가 지킨다: 이 정책의 동작에 붙는 기본 묶음은 확인 창의 취소인 고정 `escape` 하나뿐이고, 안전 상태로에는 그것도 없다(5.3절의 `DefaultForNoKey`) |
 
 - 확인 창 안의 답(무장 대화상자의 [무장], 연결 확인 창의 [연결], 벤치 실행 확인의 [시작], 실행 전 확인)은 동작이 아니다: 그 창의 단추와 고정된 부품 키(포커스와 Enter·Space, Escape는 취소)로만 답한다. 그래서 어떤 키 파일도 그 답에 키를 줄 수 없다.
 - "무장 늘리기"의 읽기: 무장을 새로 만들거나 그 기한을 늘리는 일(무장 유지, 무인 실행 허가)이다. 사람이 시작한 실행 안의 일(디버그의 계속과 한 걸음)은 무장을 늘리지 않고 무장 유휴 기한에 닿지 않는다(ADR 0065의 결정 3).
@@ -112,12 +112,13 @@
 |---|---|
 | `DuplicateAction` | id 하나에 동작 하나 |
 | `NoContext` | 동작마다 문맥이 하나 이상 |
+| `DuplicateContext` | 한 동작의 문맥에 같은 문맥이 둘 없다. 문맥 없는 `bind` 행이 그 문맥에 같은 묶음을 둘 더하지 않게 한다(KEY-N1 수정 회차 1, 판정 J140) |
 | `ShowsUnknown` | `shows_key_of`는 카탈로그의 동작을 가리킨다 |
 | `LockedAction` | `shell.safety.make_safe`가 있고, 문맥이 `Shell`, `Settings`이고, 정책이 `no-key`이고, 조합 중에도 돈다 |
 | `DefaultKeys` | 기본 묶음의 키는 키 차례다(3절) |
 | `DefaultUnknownAction` | 기본 묶음의 동작은 카탈로그에 있다 |
 | `DefaultContext` | 기본 묶음의 문맥은 그 동작이 선언한 문맥이다 |
-| `DefaultForNoKey` | `no-key` 동작에는 고정 묶음 밖의 기본 묶음이 없다 |
+| `DefaultForNoKey` | `no-key` 동작에는 기본 묶음이 없다. 고정 묶음이어도 같다. 예외는 확인 창의 취소인 고정 묶음 하나다: 키 하나짜리 `escape`(J126 1·2, 12.1절의 `review.cancel_confirmation`). `shell.safety.make_safe`에는 그 예외도 없어 그 키는 잠긴 묶음 하나뿐이다(J126 4). 판정 J140 |
 | `DefaultLockedKey` | 어떤 기본 묶음도 차례의 어느 자리에도 `ctrl-shift-f12`를 쓰지 않는다 |
 | `DuplicateDefault` | 같은 문맥에 같은 키의 기본 묶음 둘은 없다 |
 
@@ -125,6 +126,7 @@
 
 - 키 `ctrl-shift-f12`(`LOCKED_KEYS`), 동작 `shell.safety.make_safe`(`LOCKED_ACTION`), 문맥 `Shell`과 `Settings`(`LOCKED_CONTEXTS`). 동작은 셸의 gpui 동작 `hbs_shell::MakeSafe`이고, 조립이 앱 전체의 처리기 하나로 받아 지금의 벤치 세션에 안전 요청을 보낸다(연결이 없으면 통전 기록부의 복구, `hbstudio.md`의 「연결 없이 안전 상태로」). 팔레트의 길(`run_command`)을 지나지 않는다: 겹침 층이 떠 있어도 돈다.
 - 유효 표 계산은 잠긴 묶음을 기본 표와 사용자 층 바깥에서 **맨 끝에** 더한다. 계산의 결함이 그것을 지울 수 없다.
+- 기본 표도 그 동작에 둘째 키를 주지 못한다: 카탈로그는 `shell.safety.make_safe`의 기본 묶음을 고정이든 아니든 받지 않는다(5.3절의 `DefaultForNoKey`, 판정 J140).
 - **어느 문맥이든**(문맥을 적지 않은 행, `Shell`이나 `Settings`를 적은 행, `Editor`·`FindQuery`처럼 깊은 문맥을 적은 행 모두) 어떤 행도 그것을 없애지 못하고(`unbind`), 그 키를 다른 동작에 주지 못하고, 그 키로 시작하거나 그 키를 둘째로 쓰는 차례를 묶지 못하고(모두 `locked-key`), 그 동작에 둘째 키를 더하지 못한다(`no-key`). 대소문자와 수식키의 차례가 달라도 정규형으로 견준다. 판정의 규칙: 행의 키가 차례의 어느 자리에든 그 키를 쓰면 행의 종류(`bind`, `unbind`), 동작(그 동작 자신 포함), 문맥과 상관없이 `locked-key`다. 그 키를 쓰지 않고 그 동작에 묶는 `bind`는 `no-key`다(8.1절의 차례). 깊은 문맥의 묶음은 gpui에서 `Shell`의 묶음보다 먼저 돌므로, 그 길도 같은 규칙으로 닫는다.
 - 그래서 어떤 묶음도 `ctrl-shift-f12`를 대기로 들이지 않는다: 다른 차례의 대기 중에 그 키를 누르면 gpui가 대기를 풀고(맞는 이어짐이 없다) 잠긴 묶음이 한 번 돈다(KEY-G1이 시험으로 굳힌다, 16절).
 - **접두부에 묶음이 있을 때의 차례.** 대기 중인 접두부 자체에도 묶음이 있으면(사용자가 `ctrl-k`에 명령을 묶고 `ctrl-k ctrl-s`도 있음), `ctrl-k` 뒤의 `ctrl-shift-f12`는 gpui가 대기를 풀며 접두부의 묶음을 먼저 한 번 돌리고, 그 뒤 잠긴 묶음을 한 번 돌린다. 그 접두부의 명령도 명령의 길(5.1절: 미룬 실행, 실행 바로 전의 가용성, 겹침 층이 떠 있으면 아무 일도 없음)을 지나고 가드와 확인 창을 건너지 않는다: `확인이 뒤따름`의 명령이면 그 창이 뜰 뿐이고 아무것도 장비에 닿지 않는다. 안전 동작은 그 창과 무관하게 앱 전체의 처리기로 돈다. 정책 `키 없음`의 동작은 접두부가 될 키를 갖지 못한다.
@@ -206,7 +208,7 @@ context = "Shell"
 6. 모르는 문맥 이름(`unknown-context`), 그 동작이 선언하지 않은 문맥(`context-not-declared`).
 7. 잠긴 묶음에 닿음(`locked-key`, 6절의 판정 규칙: 키가 어느 자리에든 `ctrl-shift-f12`를 씀. 행의 종류, 동작, 문맥과 상관없다).
 8. `bind`: 정책이 `no-key`인 동작(`no-key`).
-9. `unbind`: 고정 묶음(`fixed-key`).
+9. 고정 묶음(`fixed-key`): `unbind`는 고정 묶음을 맞힘. `bind`는 고정 묶음과 같은 키·같은 문맥의 묶음을 더함(행에 문맥이 없으면 그 동작이 선언한 문맥 가운데 하나라도). 등록에서 뒤의 묶음이 이기므로 그 행은 고정 묶음을 가린다. 그 고정 묶음 자신의 동작이어도 같다(KEY-N1 수정 회차 1, 판정 J140).
 10. `bind`: 차례의 어느 자리에든 `SYSTEM_KEYS`의 키(`system-key`), `COMPONENT_KEYS`의 키(`component-key`), 그리고 첫 키에 `ctrl`도 `alt`도 없고 기능 키(`f1`~`f24`, `shift`와 함께도)도 아님(`first-key`). 이 차례로 본다.
 11. `unbind`: 맞는 기본 묶음이 없음(`no-default`). 이것만은 적용하지 않은 것이 아니라 효과가 없는 것이다(`NoEffect`).
 
@@ -292,7 +294,7 @@ context = "Shell"
 
 | 철자 | 경우 | 실제로 도는 것 | 키 편집기의 상태 |
 |---|---|---|---|
-| `overridden` | 사용자 묶음과 기본 묶음이 같은 문맥, 같은 키 | 사용자 묶음(`first`) | 기본 줄에 `가려짐(사용자 키)` |
+| `overridden` | 사용자 묶음과 기본 묶음이 같은 문맥, 같은 키(고정 묶음과는 생기지 않는다: 그 행은 `fixed-key`다) | 사용자 묶음(`first`) | 기본 줄에 `가려짐(사용자 키)` |
 | `same-key` | 사용자 묶음 둘이 같은 문맥, 같은 키 | 뒤 행(`first`) | 두 줄에 `키 겹침`, 진 줄에 `가려짐` |
 | `prefix` | 한 묶음의 키가 다른 묶음의 키의 접두부이고 두 문맥이 함께 켜진다(같은 문맥이거나 한쪽이 다른 쪽의 위) | 다음 키가 맞으면 긴 쪽, 1초가 지나거나 맞지 않는 키가 오면 짧은 쪽(`first`) | 두 줄에 `키 겹침(대기 1초)` |
 | `shadowed` | 위 문맥의 묶음과 아래 문맥의 묶음이 같은 키 | 아래 문맥 안에서는 아래 묶음(`first`) | 정보 줄: 「`<아래 문맥>` 안에서는 그 문맥의 키가 앞선다」 |
@@ -315,8 +317,8 @@ pub struct Keystroke { .. }      // new(modifiers, key) -> Option, modifiers(), 
 pub struct KeySequence { .. }    // from_strokes(Vec) -> Option, parse(&str) -> Result<_, KeyError>,
                                  // strokes(), extends(&prefix), canonical(), Display(정규형)
 pub enum KeyError { Empty, EmptyStroke { index }, TooLong { count }, UnknownModifier { word },
-    RepeatedModifier { word }, UnknownKey { word }, UppercaseKey { word }, ModifierOnly { index },
-    NotInThisStage }             // as_str()
+    RepeatedModifier { word }, UnknownKey { word }, UppercaseKey { word }, ModifierOnly { index } }
+                                 // as_str()
 // context
 pub enum KeyContext { Shell, Settings, Review, Conversation, Editor, EditorMenu, FindBar, FindQuery,
     FindReplacement }            // ALL, name(), from_name(), ancestors()
@@ -332,9 +334,8 @@ pub const LOCKED_CONTEXTS: [KeyContext; 2] = [KeyContext::Shell, KeyContext::Set
 pub enum BindingSource { Default, User, Locked, Fixed }   // ALL, as_str(), from_spelling()
 pub struct DefaultDecl { pub keys: String, pub action: ActionId, pub context: KeyContext, pub fixed: bool }
 pub struct Catalog { .. }        // new(actions, defaults) -> Result<_, CatalogError>, actions(), defaults(), action(id)
-pub enum CatalogError { DuplicateAction, NoContext, ShowsUnknown, LockedAction, DefaultKeys,
-    DefaultUnknownAction, DefaultContext, DefaultForNoKey, DefaultLockedKey, DuplicateDefault,
-    NotInThisStage }
+pub enum CatalogError { DuplicateAction, NoContext, DuplicateContext { action, context }, ShowsUnknown, LockedAction, DefaultKeys,
+    DefaultUnknownAction, DefaultContext, DefaultForNoKey, DefaultLockedKey, DuplicateDefault }
 // file
 pub const KEYMAP_FILE: &str = "keymap.toml";
 pub const KEYMAP_VERSION: i128 = 1;
@@ -347,7 +348,7 @@ pub struct Row { pub kind, pub index, pub range, pub key, pub action, pub contex
     pub unknown: Vec<UnknownEntry> }
 pub struct UserKeymap { pub rows: Vec<Row>, pub unknown: Vec<UnknownEntry> }
 pub enum KeymapFileError { VersionMissing, VersionUnknown { raw, range }, NotRows { kind, raw, range },
-    TooManyRows { count, limit }, NotInThisStage }       // as_str()
+    TooManyRows { count, limit } }                       // as_str()
 pub fn decode_keymap(tree: &Tree, source: &str) -> Result<UserKeymap, KeymapFileError>;
 // reason
 pub enum RowReason { UnknownField { field }, KeyMissing, ActionMissing, ValueType { field }, Key(KeyError),
@@ -359,26 +360,44 @@ pub struct RowRef { pub kind: RowKind, pub index: usize }
 pub enum RowOutcome { Applied(RowRef), NoEffect { row, reason }, NotApplied { row, reason } }
 pub enum ConflictKind { Overridden, SameKey, Prefix, Shadowed }   // as_str()
 pub struct Conflict { pub kind, pub first: usize, pub second: usize }
-pub struct EffectiveTable { .. } // bindings(), rows(), conflicts()
+pub struct EffectiveTable { .. } // bindings(), rows(), conflicts(),
+                                 // shown_key(catalog, &ActionId, KeyContext) -> Option<&KeySequence>,
+                                 // composition_bindings(catalog) -> Vec<&Binding>
 pub enum Candidate { Refused(RowReason), Accepted(Vec<Conflict>) }
-pub enum KeymapError { NotInThisStage }
-pub fn effective(catalog: &Catalog, user: Option<&UserKeymap>) -> Result<EffectiveTable, KeymapError>;
+pub fn effective(catalog: &Catalog, user: Option<&UserKeymap>) -> EffectiveTable;
 pub fn check_candidate(catalog, table, keys: &KeySequence, action: &ActionId, context: Option<KeyContext>)
-    -> Result<Candidate, KeymapError>;
-pub fn continuations(table, pending: &KeySequence, active: &[KeyContext]) -> Result<Vec<Binding>, KeymapError>;
+    -> Candidate;
+pub fn continuations(table, pending: &KeySequence, active: &[KeyContext]) -> Vec<Binding>;
 ```
 
-- 구현의 최종 서명: KEY-N1이 `KeymapError`를 지우고 세 함수는 값을 곧바로 준다(`-> EffectiveTable`, `-> Candidate`, `-> Vec<Binding>`). 다른 오류 타입은 `NotInThisStage` 갈래만 지운다. 이 바뀜은 이 계약의 일부다.
-- KEY-N1이 더할 수 있는 것: 보이는 키(9.3절)와 조합 중에도 도는 키(9.6절)를 주는 `EffectiveTable`의 읽기 함수. 이름은 KEY-N1이 정하고 이 문서에 적는다.
+- 구현의 최종 서명(KEY-N1): `KeymapError`는 없고 세 함수는 값을 곧바로 준다. 다른 오류 타입에서는 `NotInThisStage` 갈래만 지웠다.
+- KEY-N1이 더한 읽기 둘(KEY-C가 이름을 맡겼다).
+  - `EffectiveTable::shown_key(catalog, action, context)`: 메뉴·팔레트·툴팁이 그 동작의 줄에 보이는 키 하나(9.3절). 없으면 `None`이고 칸은 빈다. 규칙은 11.3절.
+  - `EffectiveTable::composition_bindings(catalog)`: 조합 중에도 도는 묶음(9.6절)을 표의 차례로. `passes_composition`인 동작의, 도는(진 것이 아닌) 키 하나짜리 묶음이다. 잠긴 묶음 둘이 든다.
 
 ### 11.2 골격 표
 
-| 함수 | KEY-C의 답 | 채우는 꾸러미 |
+KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」의 갈래와 `KeymapError`는 없다.
+
+| 함수 | KEY-C의 답 | 채운 꾸러미 |
 |---|---|---|
 | `KeySequence::parse` | `Err(KeyError::NotInThisStage)` | KEY-N1 |
 | `Catalog::new` | `Err(CatalogError::NotInThisStage)` | KEY-N1 |
 | `decode_keymap` | `Err(KeymapFileError::NotInThisStage)` | KEY-N1 |
-| `effective`, `check_candidate`, `continuations` | `Err(KeymapError::NotInThisStage)`. `Catalog`를 지을 수 없어 KEY-C의 시험은 닿지 못한다 | KEY-N1 |
+| `effective`, `check_candidate`, `continuations` | `Err(KeymapError::NotInThisStage)` | KEY-N1 |
+
+### 11.3 KEY-N1이 정한 것
+
+계약이 열어 둔 자리에서 구현이 정한 읽기다. 위의 절과 다르지 않고 그 사이를 메운다. 코드의 문서 주석이 같은 말을 한다.
+
+- **키 글자의 판정 차례**(3.3절). 빈 글 → 빈칸으로 나눈 조각 가운데 빈 조각(`empty-stroke`, 그 자리) → 조각이 셋 이상(`too-long`, 그 수) → 조각마다 차례로. 조각의 키 낱말은 마지막 `-` 뒤의 낱말이고, 조각이 `-`이거나 `--`로 끝나면 빼기 키다. 그 앞의 낱말이 수식키 자리다. 수식키 자리의 낱말은 차례로 본다: `ctrl`·`shift`·`alt`(대소문자 무관)이고 같은 것이 둘이면 `repeated-modifier`, gpui의 다른 수식키(`win`, `cmd`, `super`, `fn`, `secondary`)면 `unknown-modifier`, 그 밖의 낱말(`hyper-a`의 `hyper`, `a-b`의 `a`, `-a`의 빈 낱말)은 `unknown-key`다. 키 낱말은 `ctrl`·`shift`·`alt`면 `modifier-only`, gpui의 다른 수식키면 `unknown-modifier`(`ctrl-win`), ASCII 대문자 한 글자면 `uppercase-key`, `KEY_NAMES`의 이름(대소문자 무관)이면 그 키, 그 밖(빈 낱말 포함)은 `unknown-key`다. 그래서 `unknown-modifier`는 언제나 이 문법이 받지 않는 gpui의 수식키다.
+- **카탈로그의 판정 차례**(5.3절). 표의 규칙 차례로, 규칙마다 모든 선언을 본 뒤 다음 규칙으로 간다: 동작의 다섯(같은 id, 문맥 없음, 같은 문맥 둘, `shows_key_of`, 잠긴 동작), 그다음 기본 묶음을 준 차례로 하나씩 표의 여섯 규칙에 비춘다. 기본 묶음의 키는 `KeySequence::parse`로 읽으므로 같은 키는 정규형으로 견준다. 오류에 실리는 `keys`는 쓴 그대로다.
+- **행의 판정**(8.1절). 모르는 칸이 여럿이면 파일의 첫째가 이유다. 4의 키 글자는 5의 동작보다 앞이고, 7의 잠긴 키는 5·6 뒤라서 모르는 동작에 잠긴 키를 묶은 행은 `unknown-action`이다(어느 쪽이든 적용되지 않는다). `unbind`는 카탈로그의 기본 묶음에 견준다: 다른 행이 이미 뺀 기본 묶음을 다시 빼는 행도 적용이다. 문맥 없는 `unbind`가 고정 묶음 하나라도 맞히면 행 전체가 `fixed-key`다.
+- **파일의 행**(7.2·7.4절). 행은 머리로 쓴 표의 배열(`[[bind]]`)의 원소다: 트리에서는 배열의 범위가 첫 원소의 머리 범위다(`hbs_schema.md` 10절의 규칙 6). 인라인 배열(`bind = [{ … }]`, `bind = []`)과 표(`[bind]`)는 `not-rows`이고 원문이 실린다. 키 편집기가 행 하나만 바꿀 수 없는 꼴이기 때문이다([hbs_files.md](hbs_files.md) 42절). 파일 오류의 차례는 `version-missing`, `version-unknown`, `bind`의 `not-rows`, `unbind`의 `not-rows`, `too-many-rows`다(두 배열의 행을 합쳐 센다). 한 표에 같은 칸이 둘인 트리(`parse_toml`은 만들지 않는다)는 첫째를 칸으로, 뒤의 것을 모르는 칸으로 두어 그 행을 적용하지 않는다. 범위가 `source` 밖인 트리(부르는 쪽의 결함)에서는 그 `raw`가 빈 글이다. 판정은 트리만 읽는다.
+- **충돌의 짝**(10절). 같은 문맥·같은 키의 묶음은 한 무리이고 표의 차례로 마지막 것이 돈다. 그 밖의 묶음은 저마다 도는 것과 충돌 하나를 이루고(`first`가 도는 것), 진 것이 사용자 묶음이면 `same-key`, 기본·고정 묶음이면 `overridden`이다. 사용자 행 셋이 기본 하나와 같은 키면 충돌은 셋이다. `shadowed`와 `prefix`는 도는 묶음끼리만 본다: 진 묶음은 어디서도 돌지 않으므로 가리지도 기다리지도 않는다. 그래서 충돌의 수는 묶음의 수에 비례한다(행 2048개의 파일에서도 제곱으로 늘지 않는다). 같은 동작의 묶음끼리도 규칙에 맞으면 충돌로 적는다. 차례는 두 자리의 작은 쪽, 그다음 큰 쪽이다.
+- **녹화 후보**(9.5절). `Accepted`의 충돌에서 `first`는 지금 표의 자리, `second`는 후보의 묶음이고 그 자리는 `table.bindings().len()`에 후보 묶음의 차례(준 문맥 하나, 또는 동작이 선언한 문맥의 차례)를 더한 것이다. 후보는 파일의 마지막 행이 되므로 `overridden`·`same-key`에서는 후보가 돈다. 후보 묶음끼리의 충돌은 싣지 않는다.
+- **대기**(9.4절). `continuations`는 `active`에 든 문맥의 묶음 가운데 키가 `pending`에 한 키 이상 이어지는 것을, 그 키가 실제로 돌릴 것만 준다: 진 묶음은 빼고, 같은 키가 여러 문맥에 있으면 위의 문맥이 가장 많은(가장 깊은) 문맥의 것, 같은 깊이면 표의 뒤의 것이다.
+- **보이는 키**(9.3절). `shown_key`는 도는 묶음만 본다. 그 동작·그 문맥의 사용자 묶음이 있으면 파일 차례의 첫째, 없으면 표 차례의 첫째(기본, 고정, 잠김)다. 없고 `shows_key_of`가 있으면 그 동작의 키를 같은 규칙으로 찾되 먼저 주어진 문맥, 그다음 그 동작이 선언한 문맥의 차례로 찾는다(팔레트의 편집기 명령은 `Editor`의 편집기 동작 키를 보인다). 한 단계만 따른다.
 
 ## 12. 표
 
@@ -593,7 +612,8 @@ pub fn continuations(table, pending: &KeySequence, active: &[KeyContext]) -> Res
 
 ## 14. 시험
 
-- **KEY-C**(`crates/hbs_keymap/tests/`): 낱말과 철자의 손 표(`words`), 진짜 생성자와 정규형, 골격의 답(`skeleton`), fixture가 읽히고 손 카탈로그가 5.3절을 지키고 모든 사례가 파일과 카탈로그에 맞는 꼴인지(`fixtures`). 손 기대의 `added` 줄은 잠긴 키를 어느 자리에도 쓰지 못하고, `locked.keymap.toml`의 사례는 모든 행을 거절하며 그 키를 쓰는 행은 종류·동작·문맥과 상관없이 `locked-key`다(`fixtures`의 `the_locked_file_applies_no_row`).
+- **KEY-C**(`crates/hbs_keymap/tests/`): 낱말과 철자의 손 표(`words`), 진짜 생성자와 정규형, fixture가 읽히고 손 카탈로그가 5.3절을 지키고 모든 사례가 파일과 카탈로그에 맞는 꼴인지(`fixtures`). 손 기대의 `added` 줄은 잠긴 키를 어느 자리에도 쓰지 못하고, `locked.keymap.toml`의 사례는 모든 행을 거절하며 그 키를 쓰는 행은 종류·동작·문맥과 상관없이 `locked-key`다(`fixtures`의 `the_locked_file_applies_no_row`). 골격의 답을 보던 `skeleton`은 KEY-N1이 지웠다.
+- **KEY-N1**(같은 시험 대상의 모듈): 키 글자(`grammar`), 카탈로그(`catalog`), 행의 판정(`rows`), 충돌·후보·대기·보이는 키·조합(`table`), `keymap.cases`의 모든 사례와 CRLF판과 2049행(`cases`, 파일의 트리는 `cases/trees.rs`가 `TreeBuilder`로 손으로 짓는다), 속성 시험(`grammar`의 왕복과 임의의 글, `properties`의 임의의 행 목록과 임의의 트리). 속성 시험의 입력은 시드를 정한 생성기(`support::Rng`)가 뽑는다: 이 크레이트의 dev 의존에 `proptest`가 없다. `file|syntax` 사례와 `literal` 줄은 `parse_toml`의 오류라서 이 크레이트에서 닿지 않고, 시험은 그 둘만 빠졌는지 본다. 바이트에서 `parse_toml`을 거쳐 `decode_keymap`까지 잇는 속성 시험(수용 기준 5의 「`hbs_files`의 해석과 이어서」)은 이 크레이트가 `hbs_files`에 닿지 못해 임의의 트리로 대신 본다. 그 시험과 `syntax` 사례, `literal` 줄은 두 크레이트를 다 아는 KEY-G1의 `hbs_workspace::Keymap` 시험에 둔다(판정 J140). 수정 회차 1(판정 J140)은 카탈로그의 `DuplicateContext`와 넓힌 `DefaultForNoKey`(`catalog`), 고정 묶음을 가리는 `bind`의 `fixed-key`(`rows`), 임의의 행 목록에서 사용자 묶음이 고정 묶음을 가리지 않음(`properties`)을 더했다.
 - **KEY-N1의 수용 기준**(별도 검토: 입력 검증).
   1. 키 글자: `parse(canonical(s)) == s`인 왕복(속성 시험), 수식키의 차례와 대소문자가 다른 글이 같은 값, 3.3절의 오류가 저마다의 갈래.
   2. 풀기: `keymap.cases`의 모든 사례(파일의 트리는 손으로 짓거나 `hbs_files` 쪽 시험에서 `parse_toml`로 짓는다), CRLF판이 같은 결과, `too-many-rows`는 시험 코드로 지은 2049행.
