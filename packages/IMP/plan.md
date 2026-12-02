@@ -259,3 +259,4 @@
   - 결정 3: 「이 PC」는 확정 즉시 쓴다.
   - 결정 5: 안전 잠금에 `BenchLocal`을 더한다.
   - `runtime.md`는 문서 정리 때 주도 세션이 고친다.
+- **J152 (PS1-CATCH 7cb77a94).** 받아들인다. 규칙은 `tools/`·`ops/`만 덮는다. `crates/hbstudio/examples/uix/capture.ps1`은 시험용 예제이고 catch가 없어 넓히지 않는다. gate를 바꾸는 꾸러미이므로 병합한 뒤 전체 gate로 확인한다.
