@@ -1,0 +1,33 @@
+version = 1
+
+[[bind]]
+key = "win-a"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-A"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-k ctrl-r ctrl-s"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-hyper"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-shift"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-k  ctrl-r"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-ctrl-a"
+action = "shell.problems.show"
+
+[[bind]]
+key = ""
+action = "shell.problems.show"

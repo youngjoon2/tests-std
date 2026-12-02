@@ -2325,6 +2325,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_keymap"
+version = "0.1.0"
+dependencies = [
+ "hbs_schema",
+ "hbs_text",
+]
+
+[[package]]
 name = "hbs_knowledge_mcp"
 version = "0.1.0"
 dependencies = [

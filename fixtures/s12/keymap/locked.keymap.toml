@@ -1,0 +1,29 @@
+version = 1
+
+[[unbind]]
+key = "ctrl-shift-f12"
+action = "shell.safety.make_safe"
+
+[[bind]]
+key = "ctrl-shift-f12"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-shift-f12 ctrl-a"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-k ctrl-shift-f12"
+action = "shell.problems.show"
+
+[[bind]]
+key = "Shift-CTRL-F12"
+action = "shell.problems.show"
+
+[[bind]]
+key = "ctrl-alt-s"
+action = "shell.safety.make_safe"
+
+[[bind]]
+key = "ctrl-alt-s"
+action = "hbstudio.bench.safe"

@@ -1,0 +1,620 @@
+# 사용자 키맵과 키 정책 (`hbs_keymap`, 계약 변경 KEY-C)
+
+키보드 키를 데이터로 다루는 계약이다: 키 차례의 글자와 정규형, 키 문맥의 닫힌 목록, 동작과 그 키 정책, 카탈로그와 잠긴 묶음, 사용자 키 파일 `keymap.toml`의 행, 행의 판정, 유효 표와 충돌. 결정은 [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)(사용자 키맵과 키 편집기)와 [ADR 0065](../adr/0065-keys-and-bench-safety.md)(키와 장비 안전)다.
+
+- **상태.** 골격(KEY-C). 타입, 상수, 철자, 단순한 생성자는 진짜다. 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)는 「이 단계에 없음」을 답한다(11.2절).
+- **구현 꾸러미.** KEY-N1(이 크레이트의 몸, 별도 검토: 입력 검증), KEY-N2(`hbs_files`의 행 패치, [hbs_files.md](hbs_files.md) 42절), KEY-G1(작업공간의 `Keymap`, 셸의 등록과 대기 표시, 키트의 보호 다시 만들기, 조립의 적용 함수, 기본 chord, 키를 보이는 모든 자리. 별도 검토: 안전 렌즈), KEY-G2(설정 창의 키보드 범주: 키 편집기), KEY-G3(편집기·찾기 막대·완성의 키를 유효 표로). 차례는 KEY-N1·KEY-N2(나란히) → KEY-G1 → KEY-G2, KEY-G3이다.
+- **계층.** 순수 크레이트, 셋째 층(`hbs_text`, `hbs_schema`에만 의존한다). IO, 시계, 스레드, gpui가 없다. 파일을 읽고 쓰는 것은 `hbs_files`와 `hbs_workspace`, 묶음을 gpui에 등록하는 것은 `hbs_shell`, `hbs_ui`, `hbstudio`다.
+
+## 1. 근거
+
+| 근거 | 내용 |
+|---|---|
+| 소유자 요구 J125(IMP-014) | 키보드 단축키(키 조합 포함)를 Zed와 비슷한 사용성으로, 단축키 설정을 사용자에게 제공 |
+| 소유자 결정 J126 | 1. 확인 창을 여는 동작(무장 열기, 연결 같은 것)만 키를 받는다. 확인에 답하기, 허가 주기, 무장 늘리기는 키 없음. 2. 편집기·찾기 막대·완성의 키도 이번에 바꿀 수 있다. 부품의 이동 키(목록의 위·아래, 메뉴, 모달의 Enter·Escape, Tab 순환)는 고정. 3. 키 파일은 TOML `keymap.toml`. 4. `ctrl-shift-f12`는 완전히 잠근다 |
+| 설계 초안 | 조율 가지의 `packages/DRAFT/DRAFT-KEY.md`(Fable 5.2) |
+| Zed 문서의 사실 | 참고서 [zed-reference.md](../spec/zed-reference.md) 27절(KEY-R): 사용자 키 파일, 여러 키 차례, 대기 표시, 키맵 편집기 |
+| gpui(Apache-2.0, 고정 커밋) | `vendor/gpui-0.2.2`: `KeyBinding::new`/`load`가 빈칸으로 나뉜 키 차례를 받는다. 대기와 다시 보내기(`pending_input`, `replay_pending_input`), 대기 시한 1초(`PENDING_INPUT_TIMEOUT`, 바꿀 수 없는 상수), 깊은 문맥이 이기고 같은 깊이에서는 나중에 더한 묶음이 이긴다(`keymap.rs`), `Keystroke::parse`의 꼴(`[ctrl-][alt-][shift-][cmd-][fn-]key`) |
+
+## 2. 낱말
+
+| 낱말 | 뜻 |
+|---|---|
+| 동작(action) | 키가 돌릴 수 있는 것. 팔레트 명령(`shell.run.start`)이거나 명령이 아닌 동작(`shell.region.next`, `editor.move.left`)이다 |
+| 동작 id | 동작의 이름. 키 파일의 낱말이고 KEY-C부터 계약이다(5.1절) |
+| 문맥 | 묶음이 도는 자리(4절). 닫힌 목록이다 |
+| 키 차례 | 차례로 누르는 키 하나나 둘(`ctrl-k ctrl-s`). 둘이면 chord라고도 한다 |
+| 묶음 | 키 차례, 동작, 문맥 하나씩 |
+| 기본 표 | 제품이 언제나 깔아 두는 묶음(12.3절). 실패했을 때 대신 세우는 것이 아니다(ADR 0064) |
+| 사용자 층 | 키 파일의 행. 기본 표 위의 차이만 적는다 |
+| 잠긴 묶음 | `ctrl-shift-f12` → 안전 상태로(6절). 어떤 행도 닿지 못한다 |
+| 고정 묶음 | 기본 표의 묶음 가운데 어떤 행도 없애지 못하는 것(확인 창의 Escape) |
+| 유효 표 | 기본 표 − `unbind` 행 + `bind` 행, 그 뒤에 잠긴 묶음(9절). 등록과 화면의 유일한 원천이다 |
+
+## 3. 키의 글자
+
+### 3.1 문법과 정규형
+
+- 키 차례는 키 하나나 둘이고(`KEY_SEQUENCE_MAX` = 2), 사이에 빈칸 하나다. 앞뒤 빈칸과 빈칸 둘은 받지 않는다.
+- 키 하나는 수식키와 키 이름을 `-`로 잇는다. 수식키는 `ctrl`, `shift`, `alt` 셋뿐이다. Windows 키(`win`, `cmd`, `super`), `fn`, `secondary`는 받지 않는다(gpui는 받지만 이 문법은 아니다).
+- 수식키와 여러 글자 키 이름은 ASCII 대소문자를 가리지 않는다(`Shift-CTRL-F12`는 `ctrl-shift-f12`다). 한 글자 키의 대문자(`ctrl-A`)는 받지 않는다: gpui는 그것을 `shift`와 `a`로 읽으므로 이 문법은 `ctrl-shift-a`를 쓰게 한다.
+- 빼기 키는 `-`다: 마지막 `-` 앞에 `-`가 오면 그것이 키다(`ctrl--`). 키 하나가 `-` 뿐이면 빼기 키다.
+- 한 키 안에 같은 수식키 둘, 수식키만 있는 키(`ctrl-shift`)는 받지 않는다.
+- **정규형**은 하나다: 소문자, 수식키는 `ctrl`, `shift`, `alt`의 차례, 키 사이에 빈칸 하나. 지금의 모든 키 표가 이 차례로 쓰여 있다(`ctrl-shift-f12`, `shift-alt-up`, `ctrl-alt-v`). 비교는 언제나 정규형으로 한다. 화면의 글자는 `hbs_ui::key_label(정규형)`이다(`Ctrl+K Ctrl+S`).
+- gpui와의 짝(KEY-G1의 적합성 시험): `KEY_NAMES`의 모든 이름과 수식키 여덟 조합의 정규형이 `gpui::Keystroke::parse`를 지나 같은 수식키와 같은 키가 된다. gpui가 쓰는 글자의 차례(`ctrl-alt-shift-`)와 우리의 차례는 다르다. 글자가 아니라 뜻이 같아야 한다.
+
+### 3.2 키 이름 (`KEY_NAMES`, 87)
+
+글자 `a`~`z`, 숫자 `0`~`9`, 미국 배열의 기호 열하나(`` ` `` `-` `=` `[` `]` `\` `;` `'` `,` `.` `/`), 이름 있는 키 열여섯(`space`, `enter`, `escape`, `tab`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, `menu`), 기능 키 `f1`~`f24`. 이 밖의 이름은 `unknown-key`다.
+
+### 3.3 키 글자의 오류 (`KeyError`)
+
+| 철자 | 뜻 | 예 |
+|---|---|---|
+| `empty` | 빈 글 | `""` |
+| `empty-stroke` | 빈칸 둘, 앞뒤 빈칸으로 생긴 빈 키 | `"ctrl-k  ctrl-r"` |
+| `too-long` | 키가 셋 이상 | `"ctrl-k ctrl-r ctrl-s"` |
+| `unknown-modifier` | 이 문법이 받지 않는 gpui의 수식키 | `"win-a"` |
+| `repeated-modifier` | 한 키에 같은 수식키 둘 | `"ctrl-ctrl-a"` |
+| `unknown-key` | 키 이름이 아닌 낱말(빈 키 포함) | `"ctrl-hyper"`, `"f25"` |
+| `uppercase-key` | 한 글자 키의 대문자 | `"ctrl-A"` |
+| `modifier-only` | 키 없이 수식키만 | `"ctrl-shift"` |
+
+`not-in-this-stage`는 골격의 표지이고 KEY-N1이 지운다.
+
+## 4. 문맥 (`KeyContext`)
+
+행은 문맥 이름 하나를 쓰거나 아무것도 쓰지 않는다. 술어 식(`&&`, `||`, `>`)은 받지 않는다(Zed와 다른 점, ADR 0064).
+
+| 이름 | 어디인가 | 그 뒤의 gpui 키 문맥 | 위의 문맥(함께 켜진다) | 다는 쪽 |
+|---|---|---|---|---|
+| `Shell` | 주 창 | `Shell` | 없음 | `hbs_shell`(지금 그대로) |
+| `Settings` | 설정 창 | `HbsSettings` | 없음 | `hbs_view_settings`(지금 그대로) |
+| `Review` | 변경 검토 패널 | `HbsReview` | `Shell` | `hbs_view_review`(지금 그대로) |
+| `Conversation` | 대화 패널 | `HbsConversation` | `Shell` | `hbs_view_conversation`(지금 그대로) |
+| `Editor` | 문서 편집기의 글 | `HbsEditor` | `Shell` | `hbs_ui`(지금 그대로. 글 요소가 `HbsTextInput HbsEditor`를 갖는다) |
+| `EditorMenu` | 문서 편집기의 글, 메뉴(완성, 빠른 수정, 문맥 메뉴)가 보일 때 | `HbsEditor && menu`(KEY-G3이 글 요소에 `menu`를 단다) | `Editor`, `Shell` | `hbs_ui`(KEY-G3) |
+| `FindBar` | 찾기 막대의 두 칸 가운데 하나 | `HbsFindBar`(KEY-G3) | `Shell` | `hbs_ui`(KEY-G3) |
+| `FindQuery` | 찾기 막대의 검색 칸 | `HbsFindQuery`(KEY-G3) | `FindBar`, `Shell` | `hbs_ui`(KEY-G3) |
+| `FindReplacement` | 찾기 막대의 바꾸기 칸 | `HbsFindReplacement`(KEY-G3) | `FindBar`, `Shell` | `hbs_ui`(KEY-G3) |
+
+- "위의 문맥"은 이 문맥이 켜지면 언제나 함께 켜지는 문맥이다(`KeyContext::ancestors`). 접두부 충돌과 가려짐(10절)이 이것으로 계산된다. 찾기 막대는 편집기의 글과 형제라서 `Editor` 아래가 아니다.
+- gpui의 규칙 그대로 깊은 문맥이 이긴다: `Shell`에 `ctrl-a`를 묶어도 글 칸 안에서는 그 칸의 전체 선택이다(키트의 글 칸 보호, [hbs_ui.md](hbs_ui.md) T058).
+
+## 5. 동작, 키 정책, 카탈로그
+
+### 5.1 동작 (`ActionId`, `ActionDecl`)
+
+- **id.** `.`로 이은 둘 이상의 마디이고 마디는 ASCII 소문자, 숫자, `_`, `-`다(`ActionId::new`). 팔레트 명령은 그 명령의 id가 동작 id다. 명령이 아닌 동작의 id는 12.1절이 정한다. id는 KEY-C부터 파일의 계약이다: 바꾸는 것은 계약 변경이고, 옛 id의 행을 조용히 옮기지 않는다(그 행은 `unknown-action`으로 보인다).
+- **선언.** 동작의 주인(셸, 키트, 뷰, 조립)이 선언한다: id, 처리기가 닿는 문맥(하나 이상), 키 정책, 조합 중에도 도는지(`passes_composition`), 보이는 키를 빌리는 동작(`shows_key_of`, 9.3절).
+- **명령의 키는 팔레트와 같은 길이다.** 명령 id에 묶인 키는 그 명령을 `Shell::run_command`처럼 돌린다: 미룬 실행, 실행 바로 전의 가용성 검사, 겹침 층이 떠 있으면 아무 일도 없음([hbs_shell.md](hbs_shell.md) 46.8, 55.3). 셸이 그 id에 키의 동작을 따로 정한 명령(`shell.finder.file`: 떠 있으면 닫음, `shell.palette.toggle`: 떠 있으면 닫음)은 그 동작이다. 키가 가드나 확인 창을 건너는 길은 없다(ADR 0065).
+
+### 5.2 키 정책 (`KeyPolicy`)
+
+모든 동작이 셋 가운데 하나를 선언한다. 선언이 없는 동작은 카탈로그가 받지 않는다(이름에서 추정하지 않는다).
+
+| 정책 | 철자 | 뜻 |
+|---|---|---|
+| 자유 | `free` | 8절의 규칙 안에서 어떤 키든. 그 동작은 장비에 닿지 않거나, 안전 쪽으로만 닿거나(정지, 연결 닫기), 사람이 무장 대화상자에서 무장한 세션 안에서만 닿고 무장을 만들거나 늘리지 않는다 |
+| 확인이 뒤따름 | `confirmation-follows` | 키를 줄 수 있다. 그 동작은 언제나 사람의 확인 창을 먼저 열고, 사람이 그 창에서 답하기 전에는 아무것도 장비에 닿지 않는다(삭제처럼 장비가 아닌 일도 그 창 뒤에만 한다). 그 명령의 계약이 그렇다고 적는다 |
+| 키 없음 | `no-key` | 고칠 수 있는 키가 없다: 기본 키도 사용자 키도 없다. 확인에 답하기, 허가 주기, 무장 늘리기, 그리고 잠긴 키 하나만 갖는 안전 상태로다. 잠긴 묶음과 고정 묶음은 기본 표 밖의 것이라 이 정책과 함께 있을 수 있다(12.1절에 이름으로 적은 둘뿐) |
+
+- 확인 창 안의 답(무장 대화상자의 [무장], 연결 확인 창의 [연결], 벤치 실행 확인의 [시작], 실행 전 확인)은 동작이 아니다: 그 창의 단추와 고정된 부품 키(포커스와 Enter·Space, Escape는 취소)로만 답한다. 그래서 어떤 키 파일도 그 답에 키를 줄 수 없다.
+- "무장 늘리기"의 읽기: 무장을 새로 만들거나 그 기한을 늘리는 일(무장 유지, 무인 실행 허가)이다. 무장된 세션 안에서 하는 일(실행 시작, 마지막 실행 다시, 계속, 한 걸음)은 무장을 늘리지 않는다(ADR 0065의 결정 3. 마지막 실행 다시의 읽기는 소유자 확인을 요청해 두었다).
+
+### 5.3 카탈로그의 규칙 (`Catalog::new`, `CatalogError`)
+
+조립이 시작할 때 동작의 선언과 기본 묶음으로 한 번 짓는다. 어기면 코드의 결함이고 시작이 실패한다(`hbstudio.md`의 KEY-C 절).
+
+| 오류 | 규칙 |
+|---|---|
+| `DuplicateAction` | id 하나에 동작 하나 |
+| `NoContext` | 동작마다 문맥이 하나 이상 |
+| `ShowsUnknown` | `shows_key_of`는 카탈로그의 동작을 가리킨다 |
+| `LockedAction` | `shell.safety.make_safe`가 있고, 문맥이 `Shell`, `Settings`이고, 정책이 `no-key`이고, 조합 중에도 돈다 |
+| `DefaultKeys` | 기본 묶음의 키는 키 차례다(3절) |
+| `DefaultUnknownAction` | 기본 묶음의 동작은 카탈로그에 있다 |
+| `DefaultContext` | 기본 묶음의 문맥은 그 동작이 선언한 문맥이다 |
+| `DefaultForNoKey` | `no-key` 동작에는 고정 묶음 밖의 기본 묶음이 없다 |
+| `DefaultLockedKey` | 어떤 기본 묶음도 차례의 어느 자리에도 `ctrl-shift-f12`를 쓰지 않는다 |
+| `DuplicateDefault` | 같은 문맥에 같은 키의 기본 묶음 둘은 없다 |
+
+## 6. 잠긴 묶음 (ADR 0065, J126 4)
+
+- 키 `ctrl-shift-f12`(`LOCKED_KEYS`), 동작 `shell.safety.make_safe`(`LOCKED_ACTION`), 문맥 `Shell`과 `Settings`(`LOCKED_CONTEXTS`). 동작은 셸의 gpui 동작 `hbs_shell::MakeSafe`이고, 조립이 앱 전체의 처리기 하나로 받아 지금의 벤치 세션에 안전 요청을 보낸다(연결이 없으면 통전 기록부의 복구, `hbstudio.md`의 「연결 없이 안전 상태로」). 팔레트의 길(`run_command`)을 지나지 않는다: 겹침 층이 떠 있어도 돈다.
+- 유효 표 계산은 잠긴 묶음을 기본 표와 사용자 층 바깥에서 **맨 끝에** 더한다. 계산의 결함이 그것을 지울 수 없다.
+- 어떤 행도 그것을 없애지 못하고(`unbind`), 그 키를 다른 동작에 주지 못하고, 그 키로 시작하거나 그 키를 둘째로 쓰는 차례를 묶지 못하고(모두 `locked-key`), 그 동작에 둘째 키를 더하지 못한다(`no-key`). 대소문자와 수식키의 차례가 달라도 정규형으로 견준다.
+- 그래서 어떤 묶음도 `ctrl-shift-f12`를 대기로 들이지 않는다: 다른 차례의 대기 중에 그 키를 누르면 gpui가 대기를 풀고(맞는 이어짐이 없다) 잠긴 묶음이 한 번 돈다(KEY-G1이 시험으로 굳힌다, 16절).
+- 잠긴 묶음은 조합 중에도 돈다(9.6절). 키 녹화 중에도 돈다(KEY-G2).
+- 조립의 적용 함수는 등록 뒤에 잠긴 묶음이 두 창의 문맥에 그대로 있는지 확인하고, 아니면 앞의 표를 다시 등록한다(`hbstudio.md`의 KEY-C 절).
+
+## 7. 키 파일 (`keymap.toml`)
+
+### 7.1 자리와 때
+
+- 로밍 앱 폴더(`AppFolders::roaming`)의 `hbstudio\keymap.toml`(`KEYMAP_FILE`)이다. `settings.toml`의 곁이고 다른 파일이다. 설정 표(`quality-rules.md` 2장)의 열한 줄은 그대로다: 키 파일의 행은 설정 키가 아니다(ST-8, 새 규칙 ST-9).
+- 프로젝트 층은 없다. 층은 기본 표와 이 파일 하나다.
+- **읽는 때.** 시작할 때, 키 편집기를 열 때, 그 파일을 문서로 저장한 뒤, 명령 `키: 키 파일 다시 읽기`. 폴링과 파일 감시는 없다(PF-4).
+- **쓰는 때.** 키 편집기에서 바꿀 때만. 그 행의 바이트만 고친다([hbs_files.md](hbs_files.md) 42절). 쓰기 전에 파일을 읽어 마지막으로 읽었거나 쓴 바이트와 다르면 쓰지 않는다. 파일이 없으면 첫 쓰기가 `version = 1`과 그 행으로 만든다. 읽기는 아무것도 만들지 않는다. 깨진 파일과 읽지 못한 파일에는 쓰지 않는다. 모두 설정 파일의 규칙 그대로다([hbs_workspace.md](hbs_workspace.md) 27.7, 27.20).
+- **AI는 키 파일을 고치지 못한다.** AI 조작 도구에 키 파일이나 키 편집기를 바꾸는 것이 없다(ADR 0065).
+
+### 7.2 꼴 (판 1)
+
+```toml
+version = 1
+
+[[bind]]
+key = "ctrl-k ctrl-r"
+action = "shell.run.start"
+# context가 없으면 그 동작이 선언한 모든 문맥이다
+
+[[unbind]]
+key = "ctrl-shift-m"
+action = "shell.problems.show"
+context = "Shell"
+```
+
+| 키 | 자리 | 값 | 뜻 |
+|---|---|---|---|
+| `version` | 뿌리 | 정수 1 | 판. 없거나 1이 아니면 사용자 층 전체를 적용하지 않는다 |
+| `bind` | 뿌리 | 표의 배열 | 행마다 묶음 하나를 더한다 |
+| `unbind` | 뿌리 | 표의 배열 | 행마다 기본 묶음을 없앤다 |
+| `key` | 행 | 글 | 키 차례(3절) |
+| `action` | 행 | 글 | 동작 id |
+| `context` | 행 | 글(선택) | 문맥 이름 하나. 없으면 `bind`는 그 동작이 선언한 모든 문맥에 묶고, `unbind`는 그 키와 동작의 기본 묶음을 모든 문맥에서 없앤다 |
+
+- 행의 차례는 배열마다의 파일 차례다. `UserKeymap::rows`는 `bind`의 행을 먼저, 그 뒤에 `unbind`의 행을 둔다. 두 배열의 머리가 섞여 있어도 같다.
+- `unbind`는 기본 묶음만 없앤다. 사용자 묶음은 그 `bind` 행을 지워서 없앤다.
+
+### 7.3 모르는 것
+
+- 뿌리의 모르는 키는 보존하고 `이 버전이 모르는 항목`과 원문으로 보인다(`UserKeymap::unknown`). 행은 그대로 적용된다.
+- 행의 모르는 칸이 있으면 그 행 전체를 적용하지 않는다(`unknown-field`). 뜻을 모르는 칸이 조건일 수 있다. 칸은 보존하고 원문으로 보인다(`Row::unknown`).
+- 파일의 바이트는 읽는 쪽이 스스로 고치지 않는다.
+
+### 7.4 파일 오류: 사용자 층 전체를 적용하지 않음
+
+| 철자 | 원인 | 어디서 |
+|---|---|---|
+| (읽기) | 폴더를 모름, 읽지 못함, `KEYMAP_MAX_BYTES`(1 MiB)를 넘음 | `hbs_workspace::Keymap`(설정 파일과 같은 갈래) |
+| `syntax` | TOML 구문 오류, 같은 키 둘, UTF-8이 아님 | `hbs_files::parse_toml`(줄, 칸, 발췌, 해석기의 글) |
+| `version-missing` | `version`이 없다(빈 파일 포함) | `decode_keymap` |
+| `version-unknown` | `version`이 정수 1이 아니다(`2`, `"1"`). 원문 값을 싣는다 | `decode_keymap` |
+| `not-rows` | `bind`나 `unbind`가 표의 배열이 아니다 | `decode_keymap` |
+| `too-many-rows` | 행이 `KEYMAP_ROWS_MAX`(2048)보다 많다 | `decode_keymap` |
+
+그동안 유효 표는 기본 표와 잠긴 묶음이다. 화면은 그것을 사용자의 키처럼 보이지 않는다: 키 편집기의 배너와 상태 표시줄 항목이 `쓸 수 없음(키 파일 오류)`과 이유를 보이고, 편집기의 고침은 같은 이유로 꺼진다. 파일이 없는 것은 오류가 아니다(사용자 층이 빈 것이다).
+
+### 7.5 한도 (코드 상수, ST-3)
+
+`KEYMAP_MAX_BYTES` 1 MiB, `KEYMAP_ROWS_MAX` 2048, `KEY_SEQUENCE_MAX` 2.
+
+## 8. 행의 판정
+
+### 8.1 차례
+
+행마다 아래를 차례로 보고 처음 걸린 것이 그 행의 이유다. 이유가 있는 행은 적용하지 않고(`NotApplied`), 다른 행은 적용한다. 행은 파일에 남는다.
+
+1. 모르는 칸(`unknown-field`).
+2. `key`가 없음(`key-missing`), `action`이 없음(`action-missing`).
+3. `key`, `action`, `context`가 글이 아님(`value-type`).
+4. 키 글자(`key:<3.3절의 철자>`).
+5. 모르는 동작(`unknown-action`).
+6. 모르는 문맥 이름(`unknown-context`), 그 동작이 선언하지 않은 문맥(`context-not-declared`).
+7. 잠긴 묶음에 닿음(`locked-key`, 6절의 네 꼴).
+8. `bind`: 정책이 `no-key`인 동작(`no-key`).
+9. `unbind`: 고정 묶음(`fixed-key`).
+10. `bind`: 차례의 어느 자리에든 `SYSTEM_KEYS`의 키(`system-key`), `COMPONENT_KEYS`의 키(`component-key`), 그리고 첫 키에 `ctrl`도 `alt`도 없고 기능 키(`f1`~`f24`, `shift`와 함께도)도 아님(`first-key`). 이 차례로 본다.
+11. `unbind`: 맞는 기본 묶음이 없음(`no-default`). 이것만은 적용하지 않은 것이 아니라 효과가 없는 것이다(`NoEffect`).
+
+- `SYSTEM_KEYS`: `alt-f4`, `alt-tab`, `shift-alt-tab`, `alt-escape`, `ctrl-escape`, `ctrl-shift-escape`, `alt-space`, `ctrl-alt-delete`.
+- `COMPONENT_KEYS`(수식 없는 키와 `shift-tab`): `enter`, `escape`, `tab`, `shift-tab`, `backspace`, `delete`, `up`, `down`, `left`, `right`. 부품과 확인 창의 키다(J126 2: 고정). 기본 표에 이 키의 묶음이 있으면(편집기의 `left` 같은 것) 사용자는 그것을 없앨 수는 있고 새로 묶을 수는 없다.
+- 첫 키의 규칙은 글 입력과 다투는 길을 닫는다. 둘째 키는 글자여도 된다(`ctrl-k s`).
+- 기본 표의 묶음은 8절의 10을 지키지 않아도 된다(지금의 `f4`, 편집기의 `left`). 이 규칙은 사용자 행의 것이다.
+
+### 8.2 이유의 낱말
+
+화면의 낱말은 [ux.md](../spec/ux.md) 3절의 「키」 줄이다. 철자는 `RowReason::spelling`이다.
+
+| 철자 | 한국어 | English |
+|---|---|---|
+| `unknown-field` | 이 버전이 모르는 항목 | Entry unknown to this version |
+| `key-missing` | 키 없음 | No key |
+| `action-missing` | 동작 없음 | No action |
+| `value-type` | 글이 아님 | Not text |
+| `key:<철자>` | 키를 읽지 못함 · `<까닭>` | Key not read · `<why>` |
+| `unknown-action` | 모르는 동작 | Unknown command |
+| `unknown-context` | 모르는 문맥 | Unknown context |
+| `context-not-declared` | 이 동작이 닿지 않는 문맥 | Context this command does not reach |
+| `locked-key` | 잠긴 키 | Locked key |
+| `no-key` | 이 동작에는 키를 줄 수 없음 | This command cannot have a key |
+| `fixed-key` | 고정 키 | Fixed key |
+| `system-key` | 시스템이 쥔 키 | Key held by the system |
+| `component-key` | 부품의 키 | Component key |
+| `first-key` | 첫 키에 Ctrl이나 Alt가 없음 | First key without Ctrl or Alt |
+| `no-default` | 없앨 기본 키 없음 | No default key to remove |
+
+## 9. 유효 표
+
+### 9.1 계산 (`effective`)
+
+`effective(catalog, user)`는 이 차례로 짓는다. 순수 함수이고 창 없이 시험된다.
+
+1. 카탈로그의 기본 묶음을 카탈로그의 차례로 둔다(출처 `default`, 고정 묶음은 `fixed`).
+2. 적용한 `unbind` 행이 가리키는 기본 묶음을 뺀다(키와 동작이 같고, 행에 문맥이 있으면 그 문맥만).
+3. 적용한 `bind` 행의 묶음을 파일 차례로 더한다(출처 `user`). 문맥이 없는 행은 그 동작이 선언한 문맥마다 하나씩, 선언의 차례로 더한다.
+4. 잠긴 묶음을 `LOCKED_CONTEXTS`의 차례로 맨 끝에 더한다(출처 `locked`).
+
+- `user`가 `None`이면(파일이 없거나 7.4절의 오류) 1과 4만이다.
+- 등록의 차례는 이 표의 차례다. 같은 문맥·같은 키에서 사용자 묶음이 이기는 것은 gpui의 "나중에 더한 묶음이 이긴다"와 같고 Zed의 문서가 적은 규칙과 같다(참고서 27절).
+- gpui의 `NoAction`, `Unbind`, `meta`로 기본 묶음을 가리지 않는다: 없앤 기본 묶음은 등록하지 않는다. 그래서 화면(출처, 충돌)과 등록이 같은 계산을 읽는다.
+
+### 9.2 출처 (`BindingSource`)
+
+`기본`(`default`), `사용자`(`user`), `잠김`(`locked`), `고정`(`fixed`). 키 편집기의 출처 칸이다.
+
+### 9.3 보이는 키
+
+키를 보이는 모든 자리(메뉴의 오른쪽 칸, 팔레트 줄, 툴팁, 상태 표시줄의 패널 아이콘, Help의 키 목록, 키 편집기)는 유효 표 하나에서 읽는다. 묶음과 따로 사는 표시용 키 글자(`Command::key`)는 없다.
+
+- 보이는 것은 그 동작을 실제로 돌리는 묶음뿐이다: 다른 묶음에 진 묶음(10절의 `overridden`, `same-key`의 둘째)은 보이지 않는다. 기본 키를 사용자가 다른 동작에 주었으면 원래 동작의 줄에는 그 키가 없다(정직성 6).
+- 한 동작에 키가 여럿이면 메뉴·팔레트·툴팁은 하나를 보인다: 사용자 묶음이 있으면 파일 차례의 첫째, 없으면 기본 표 차례의 첫째. 보이는 문맥은 그 자리의 문맥이다(주 창의 메뉴와 팔레트는 `Shell`). Help의 키 목록과 키 편집기는 모두 보인다.
+- 동작 자신의 키가 없고 `shows_key_of`가 있으면 그 동작의 키를 보인다: `hbstudio.bench.safe`는 잠긴 키, 편집기의 팔레트 명령은 편집기 동작의 키, `hbstudio.show.palette`는 `shell.palette.toggle`의 키(12.2절의 "보이는 키" 칸).
+- 키가 없어진 동작의 칸은 빈다. 옛 키를 흐리게 남기지 않는다.
+
+### 9.4 대기 (`continuations`)
+
+- 첫 키가 어떤 차례의 접두부이면 gpui가 대기한다. 대기와 다시 보내기, 1초의 시한은 gpui의 것이고 바꾸지 않는다. 시한은 접두부 자체에도 묶음이 있을 때(그리고 글을 받는 칸에서 글자가 되는 키, 수식키만일 때)만 걸린다. 그 밖에는 다음 키까지 기다린다.
+- `continuations(table, pending, active)`는 대기 중인 키를 이어 끝낼 수 있는 묶음을 표의 차례로 준다. 대기 표시가 쓴다(KEY-G1, [hbs_shell.md](hbs_shell.md)의 KEY-C 절).
+- **대기 표시의 결정**(참고서 27.2절과 견줌).
+  - 따른다: 대기하는 동안 상태 표시줄에 대기 중인 키(`다음 키 대기: Ctrl+K`). 포인터를 올리면 아직 맞을 수 있는 묶음의 목록(키, 동작의 제목, 문맥)이 툴팁에 보인다.
+  - 다르게 한다: 남은 시간을 세지 않는다. 시계를 다시 그리는 타이머를 두지 않는다(PF-4). 대신 접두부 자체에 묶음이 있으면 툴팁이 `대기 1초 뒤 <그 동작>`을 적는다(정적인 사실).
+  - 따르지 않는다: 표시를 숨기는 설정(`status_bar.pending_keystrokes_indicator`), 대기 중 `alt-/`의 목록, `which_key`. 새 설정을 두지 않는다(ST-8).
+  - 다음 키가 어느 묶음도 잇지 않으면 그 자리에 `묶인 동작 없음: Ctrl+K Ctrl+Q`를 다음 키 입력까지 보인다. 시한으로 지우지 않는다. gpui는 그 키들을 보통 입력으로 다시 보낸다(글 칸이면 글자가 될 수 있다. Zed와 같다).
+
+### 9.5 녹화 후보 (`check_candidate`)
+
+키 편집기가 녹화한 키를 쓰기 **전에** 같은 판정(8.1절)과 충돌(10절)을 보인다: 받을 수 없으면 그 이유, 받을 수 있으면 지금 표에 대한 충돌의 목록. 손으로 고친 파일만 판정 없이 7.4절이나 8절의 상태에 이른다.
+
+### 9.6 조합 중에도 도는 키
+
+- 키트의 보호(T058)는 조합 중에 앱의 모든 묶음의 키와 그 접두부를 막는다. 예외는 `passes_composition`인 동작에 묶인 **키 하나짜리** 묶음이다: 잠긴 묶음과 `shell.tab.save`의 묶음(지금은 `ctrl-s`). 전용 키는 키 글자가 아니라 동작의 성질이다.
+- 저장을 `ctrl-alt-s`로 옮기면 그 키가 지나고 `ctrl-s`는 더는 지나지 않는다. chord로 묶은 저장은 조합 중에 막힌다(접두부가 대기를 만들기 때문이다). 키 편집기가 그 행에 그 사실을 적는다.
+- 사용자 chord의 첫 키도 같은 보호로 막힌다: 한글을 조합하는 중의 `ctrl-k`는 대기로 들어가지 않는다.
+
+## 10. 충돌 (`Conflict`, `ConflictKind`)
+
+유효 표에서 계산한다. 적용의 규칙은 gpui의 것이고, 화면은 그 결과를 숨기지 않는다.
+
+| 철자 | 경우 | 실제로 도는 것 | 키 편집기의 상태 |
+|---|---|---|---|
+| `overridden` | 사용자 묶음과 기본 묶음이 같은 문맥, 같은 키 | 사용자 묶음(`first`) | 기본 줄에 `가려짐(사용자 키)` |
+| `same-key` | 사용자 묶음 둘이 같은 문맥, 같은 키 | 뒤 행(`first`) | 두 줄에 `키 겹침`, 진 줄에 `가려짐` |
+| `prefix` | 한 묶음의 키가 다른 묶음의 키의 접두부이고 두 문맥이 함께 켜진다(같은 문맥이거나 한쪽이 다른 쪽의 위) | 다음 키가 맞으면 긴 쪽, 1초가 지나거나 맞지 않는 키가 오면 짧은 쪽(`first`) | 두 줄에 `키 겹침(대기 1초)` |
+| `shadowed` | 위 문맥의 묶음과 아래 문맥의 묶음이 같은 키 | 아래 문맥 안에서는 아래 묶음(`first`) | 정보 줄: 「`<아래 문맥>` 안에서는 그 문맥의 키가 앞선다」 |
+
+- 같은 문맥의 기본 묶음끼리는 충돌이 없다(5.3절이 막는다).
+- 글 칸이 쥔 편집 키(키트의 `EDIT_KEYS`, `AREA_EDIT_KEYS`)를 `Shell`에 묶으면 글 칸 안에서 가려진다. 그 정보 줄은 KEY-G2가 키트의 목록으로 보인다(이 크레이트는 키트를 모른다).
+
+## 11. 표면
+
+### 11.1 Rust 표면
+
+```rust
+// keys
+pub const KEY_SEQUENCE_MAX: usize = 2;
+pub const KEY_NAMES: [&str; 87];
+pub const COMPONENT_KEYS: [&str; 10];
+pub const SYSTEM_KEYS: [&str; 8];
+pub struct Modifiers { pub ctrl: bool, pub shift: bool, pub alt: bool }
+pub struct Keystroke { .. }      // new(modifiers, key) -> Option, modifiers(), key(), is_function_key(), Display(정규형)
+pub struct KeySequence { .. }    // from_strokes(Vec) -> Option, parse(&str) -> Result<_, KeyError>,
+                                 // strokes(), extends(&prefix), canonical(), Display(정규형)
+pub enum KeyError { Empty, EmptyStroke { index }, TooLong { count }, UnknownModifier { word },
+    RepeatedModifier { word }, UnknownKey { word }, UppercaseKey { word }, ModifierOnly { index },
+    NotInThisStage }             // as_str()
+// context
+pub enum KeyContext { Shell, Settings, Review, Conversation, Editor, EditorMenu, FindBar, FindQuery,
+    FindReplacement }            // ALL, name(), from_name(), ancestors()
+// action
+pub struct ActionId(..);         // new(&str) -> Option, as_str()
+pub enum KeyPolicy { Free, ConfirmationFollows, NoKey }   // ALL, as_str(), from_spelling()
+pub struct ActionDecl { pub id, pub contexts: Vec<KeyContext>, pub policy, pub passes_composition: bool,
+    pub shows_key_of: Option<ActionId> }
+// catalog
+pub const LOCKED_KEYS: &str = "ctrl-shift-f12";
+pub const LOCKED_ACTION: &str = "shell.safety.make_safe";
+pub const LOCKED_CONTEXTS: [KeyContext; 2] = [KeyContext::Shell, KeyContext::Settings];
+pub enum BindingSource { Default, User, Locked, Fixed }   // ALL, as_str(), from_spelling()
+pub struct DefaultDecl { pub keys: String, pub action: ActionId, pub context: KeyContext, pub fixed: bool }
+pub struct Catalog { .. }        // new(actions, defaults) -> Result<_, CatalogError>, actions(), defaults(), action(id)
+pub enum CatalogError { DuplicateAction, NoContext, ShowsUnknown, LockedAction, DefaultKeys,
+    DefaultUnknownAction, DefaultContext, DefaultForNoKey, DefaultLockedKey, DuplicateDefault,
+    NotInThisStage }
+// file
+pub const KEYMAP_FILE: &str = "keymap.toml";
+pub const KEYMAP_VERSION: i128 = 1;
+pub const KEYMAP_MAX_BYTES: u64 = 1_048_576;
+pub const KEYMAP_ROWS_MAX: usize = 2_048;
+pub enum RowKind { Bind, Unbind }                         // as_str(), from_spelling()
+pub struct RawField { pub raw: String, pub text: Option<String>, pub range: ByteRange }
+pub struct UnknownEntry { pub key: String, pub raw: String, pub range: ByteRange }
+pub struct Row { pub kind, pub index, pub range, pub key, pub action, pub context: Option<RawField>,
+    pub unknown: Vec<UnknownEntry> }
+pub struct UserKeymap { pub rows: Vec<Row>, pub unknown: Vec<UnknownEntry> }
+pub enum KeymapFileError { VersionMissing, VersionUnknown { raw, range }, NotRows { kind, raw, range },
+    TooManyRows { count, limit }, NotInThisStage }       // as_str()
+pub fn decode_keymap(tree: &Tree, source: &str) -> Result<UserKeymap, KeymapFileError>;
+// reason
+pub enum RowReason { UnknownField { field }, KeyMissing, ActionMissing, ValueType { field }, Key(KeyError),
+    UnknownAction, UnknownContext, ContextNotDeclared, LockedKey, NoKeyPolicy, FixedKey, SystemKey,
+    ComponentKey, FirstKey, NoDefaultToRemove }          // spelling()
+// table
+pub struct Binding { pub keys: KeySequence, pub action: ActionId, pub context: KeyContext, pub source: BindingSource }
+pub struct RowRef { pub kind: RowKind, pub index: usize }
+pub enum RowOutcome { Applied(RowRef), NoEffect { row, reason }, NotApplied { row, reason } }
+pub enum ConflictKind { Overridden, SameKey, Prefix, Shadowed }   // as_str()
+pub struct Conflict { pub kind, pub first: usize, pub second: usize }
+pub struct EffectiveTable { .. } // bindings(), rows(), conflicts()
+pub enum Candidate { Refused(RowReason), Accepted(Vec<Conflict>) }
+pub enum KeymapError { NotInThisStage }
+pub fn effective(catalog: &Catalog, user: Option<&UserKeymap>) -> Result<EffectiveTable, KeymapError>;
+pub fn check_candidate(catalog, table, keys: &KeySequence, action: &ActionId, context: Option<KeyContext>)
+    -> Result<Candidate, KeymapError>;
+pub fn continuations(table, pending: &KeySequence, active: &[KeyContext]) -> Result<Vec<Binding>, KeymapError>;
+```
+
+- 구현의 최종 서명: KEY-N1이 `KeymapError`를 지우고 세 함수는 값을 곧바로 준다(`-> EffectiveTable`, `-> Candidate`, `-> Vec<Binding>`). 다른 오류 타입은 `NotInThisStage` 갈래만 지운다. 이 바뀜은 이 계약의 일부다.
+- KEY-N1이 더할 수 있는 것: 보이는 키(9.3절)와 조합 중에도 도는 키(9.6절)를 주는 `EffectiveTable`의 읽기 함수. 이름은 KEY-N1이 정하고 이 문서에 적는다.
+
+### 11.2 골격 표
+
+| 함수 | KEY-C의 답 | 채우는 꾸러미 |
+|---|---|---|
+| `KeySequence::parse` | `Err(KeyError::NotInThisStage)` | KEY-N1 |
+| `Catalog::new` | `Err(CatalogError::NotInThisStage)` | KEY-N1 |
+| `decode_keymap` | `Err(KeymapFileError::NotInThisStage)` | KEY-N1 |
+| `effective`, `check_candidate`, `continuations` | `Err(KeymapError::NotInThisStage)`. `Catalog`를 지을 수 없어 KEY-C의 시험은 닿지 못한다 | KEY-N1 |
+
+## 12. 표
+
+### 12.1 명령이 아닌 동작
+
+| id | 문맥 | 정책 | 하는 일과 근거 | 지금의 자리 |
+|---|---|---|---|---|
+| `shell.region.next` | `Shell` | 자유 | 다음 보이는 영역([hbs_shell.md](hbs_shell.md) 「제목·메뉴·포커스」) | `ShellAction::NextRegion` |
+| `shell.region.previous` | `Shell` | 자유 | 이전 보이는 영역(같은 절) | `ShellAction::PreviousRegion` |
+| `shell.menu.toggle` | `Shell` | 자유 | 앱 메뉴 열기·닫기(같은 절) | `ShellAction::OpenMenu` |
+| `shell.palette.toggle` | `Shell` | 자유 | 명령 팔레트를 열고, 떠 있으면 닫는다(46.8) | `ShellAction::TogglePalette` |
+| `shell.safety.make_safe` | `Shell`, `Settings` | 키 없음. 잠긴 묶음(6절) | 안전 상태로. 조합 중에도 돈다 | `ShellAction::MakeSafe` |
+| `settings.search.focus` | `Settings` | 자유 | 설정 창의 검색 칸으로 포커스([hbs_view_settings.md](hbs_view_settings.md) 49.9) | `SettingsAction::FocusSearch` |
+| `settings.window.close` | `Settings` | 자유 | 설정 창을 닫는다(같은 절). 창을 닫는 일이고 장비에 닿지 않는다 | `SettingsAction::Close` |
+| `review.accept_current` | `Review` | 자유 | 지금 조각을 수락한다. 수락은 프로젝트 파일만 바꾸고, 전원을 넣거나 설정값을 올리는 줄은 다음 실행 전에 실행 전 확인을 거친다(`quality-rules.md` ST-2의 수락 기록, [hbs_runs.md](hbs_runs.md)의 `keep_reviews_in`, ADR 0021) | `hbs_review::AcceptCurrent` |
+| `review.reject_current` | `Review` | 자유 | 지금 조각을 거절한다(파일을 바꾸지 않는다) | `hbs_review::RejectCurrent` |
+| `review.accept_all` | `Review` | 자유 | 모두 수락. 근거는 `review.accept_current`와 같다 | `hbs_review::AcceptAll` |
+| `review.reject_all` | `Review` | 자유 | 모두 거절 | `hbs_review::RejectAll` |
+| `review.cancel_confirmation` | `Review` | 키 없음. 고정 묶음 `escape` | 검토의 확인을 취소한다: 확인에 답하기(J126 1). 그 Escape는 확인 창의 Escape라 고정이다(J126 2) | `hbs_review::CancelConfirmation` |
+| `conversation.allow_once` | `Conversation` | 자유 | 포커스가 있는 AI 조작 카드의 [허용], 또는 권한 카드의 한 번 허용(`ux.md` 8.1). 승인은 확인이 아니다: 승인된 벤치 조작도 사람의 창(무장 대화상자, 벤치 실행 확인, 연결 확인 창)을 그대로 기다리고, 그 창에는 어떤 키도 AI도 답하지 못한다(ADR 0045의 B-12, `ux.md` 8.1의 「무장과 실행 전 확인」). 에이전트의 권한은 사본 안의 일이다(ADR 0018, 0022) | `hbs_conversation::AllowOnce` |
+| `conversation.reject_once` | `Conversation` | 자유 | 거부. 아무것도 하지 않는 쪽의 답이다 | `hbs_conversation::RejectOnce` |
+| 편집기의 동작(아래 표) | 그 줄의 문맥 | 자유 | 편집기의 글과 선택, 찾기 막대와 메뉴만 바꾼다. 위젯은 글을 갖지 않고 바꿈은 모두 글의 주인에게 보내는 요청이다([hbs_ui.md](hbs_ui.md) 46.4, 46.6, 28.6) | `EditorAction`, `MenuAction` |
+
+편집기의 동작 id(문맥, 지금의 `EditorAction`이나 `MenuAction`):
+
+| id | 문맥 | 지금 | id | 문맥 | 지금 |
+|---|---|---|---|---|---|
+| `editor.move.left` | `Editor` | `Move(Left)` | `editor.select.left` | `Editor` | `Select(Left)` |
+| `editor.move.right` | `Editor` | `Move(Right)` | `editor.select.right` | `Editor` | `Select(Right)` |
+| `editor.move.up` | `Editor` | `Move(Up)` | `editor.select.up` | `Editor` | `Select(Up)` |
+| `editor.move.down` | `Editor` | `Move(Down)` | `editor.select.down` | `Editor` | `Select(Down)` |
+| `editor.move.previous_word_start` | `Editor` | `Move(PreviousWordStart)` | `editor.select.previous_word_start` | `Editor` | `Select(PreviousWordStart)` |
+| `editor.move.next_word_end` | `Editor` | `Move(NextWordEnd)` | `editor.select.next_word_end` | `Editor` | `Select(NextWordEnd)` |
+| `editor.move.line_start` | `Editor` | `Move(LineStart)` | `editor.select.line_start` | `Editor` | `Select(LineStart)` |
+| `editor.move.line_end` | `Editor` | `Move(LineEnd)` | `editor.select.line_end` | `Editor` | `Select(LineEnd)` |
+| `editor.move.page_up` | `Editor` | `Move(PageUp)` | `editor.select.page_up` | `Editor` | `Select(PageUp)` |
+| `editor.move.page_down` | `Editor` | `Move(PageDown)` | `editor.select.page_down` | `Editor` | `Select(PageDown)` |
+| `editor.move.document_start` | `Editor` | `Move(DocumentStart)` | `editor.select.document_start` | `Editor` | `Select(DocumentStart)` |
+| `editor.move.document_end` | `Editor` | `Move(DocumentEnd)` | `editor.select.document_end` | `Editor` | `Select(DocumentEnd)` |
+| `editor.select_all` | `Editor` | `SelectAll` | `editor.delete.backward` | `Editor` | `DeleteBackward` |
+| `editor.delete.forward` | `Editor` | `DeleteForward` | `editor.delete.previous_word_start` | `Editor` | `DeleteToPreviousWordStart` |
+| `editor.delete.next_word_end` | `Editor` | `DeleteToNextWordEnd` | `editor.newline` | `Editor` | `InsertLineBreak` |
+| `editor.tab` | `Editor` | `Tab` | `editor.backtab` | `Editor` | `Backtab` |
+| `editor.indent` | `Editor` | `Indent` | `editor.outdent` | `Editor` | `Outdent` |
+| `editor.toggle_comment` | `Editor` | `ToggleComment` | `editor.lines.move_up` | `Editor` | `MoveLinesUp` |
+| `editor.lines.move_down` | `Editor` | `MoveLinesDown` | `editor.lines.duplicate_up` | `Editor` | `DuplicateLinesUp` |
+| `editor.lines.duplicate_down` | `Editor` | `DuplicateLinesDown` | `editor.cut` | `Editor` | `Cut` |
+| `editor.copy` | `Editor` | `Copy` | `editor.paste` | `Editor` | `Paste` |
+| `editor.undo` | `Editor` | `Undo` | `editor.redo` | `Editor` | `Redo` |
+| `editor.find.open` | `Editor`, `FindBar` | `OpenFind` | `editor.find.open_replace` | `Editor` | `OpenReplace` |
+| `editor.find.toggle_replace` | `FindBar` | `ToggleReplace` | `editor.find.next` | `Editor`, `FindBar`, `FindQuery` | `FindNext` |
+| `editor.find.previous` | `Editor`, `FindBar` | `FindPrevious` | `editor.find.toggle_case` | `Editor`, `FindBar` | `ToggleFindCase` |
+| `editor.find.replace` | `FindReplacement` | `ReplaceActive` | `editor.find.replace_all` | `FindReplacement` | `ReplaceAll` |
+| `editor.find.focus_text` | `FindBar` | `FocusText` | `editor.find.close` | `Editor`, `FindBar` | `CloseFind` |
+| `editor.completions.show` | `Editor` | `ShowCompletions` | `editor.quick_fixes.show` | `Editor` | `ShowQuickFixes` |
+| `editor.diagnostic.next` | `Editor` | `NextDiagnostic` | `editor.diagnostic.previous` | `Editor` | `PreviousDiagnostic` |
+| `editor.context_menu.open` | `Editor` | `OpenContextMenu` | `editor.menu.next` | `EditorMenu` | `MenuAction::Next` |
+| `editor.menu.previous` | `EditorMenu` | `MenuAction::Previous` | `editor.menu.first` | `EditorMenu` | `MenuAction::First` |
+| `editor.menu.last` | `EditorMenu` | `MenuAction::Last` | `editor.menu.accept` | `EditorMenu` | `MenuAction::Accept` |
+| `editor.menu.dismiss` | `EditorMenu` | `MenuAction::Dismiss` | | | |
+
+- `Editor` 문맥의 `editor.find.next`, `editor.find.previous`, `editor.find.toggle_case`, `editor.find.close`는 지금처럼 찾기 막대가 보일 때만 돈다. 막대가 없으면 그 키는 처리되지 않고 다음으로 간다(gpui의 `propagate`, [hbs_ui.md](hbs_ui.md) 46.6).
+- 부품의 키(고르기 목록, 트리, 표, 키트의 메뉴, 모달, 콤보 상자, 글 칸의 편집 키, 영역 안의 Tab 순환)는 동작이 아니고 이 표에 없다. 고정이다(J126 2). 키 편집기는 그 키를 보이지 않는다. 목록은 [ux.md](../spec/ux.md)와 [hbs_ui.md](hbs_ui.md)에 있다.
+
+### 12.2 명령의 키 정책 표
+
+등록된 명령 104개(`hbstudio`의 `command_titles()`의 차례와 셸의 명령 넷)와 KEY-G1·G2가 더하는 명령 셋이다. 근거는 그 명령의 계약 글이다. 표에 없는 명령을 등록하면 카탈로그가 거절한다(조립의 시험이 이 표의 손 사본과 견준다).
+
+**확인이 뒤따름**
+
+| id | 근거(그 명령의 계약) |
+|---|---|
+| `shell.run.start` | 실행 설정 대화상자를 연다. 사람이 그 창에서 시작을 누르기 전에는 아무것도 돌지 않고, 벤치 실행에는 같은 DUT·벤치의 현재 연결과 무장이 더 필요하다([hbs_view_run.md](hbs_view_run.md) 「설정과 시작」, [hbs_shell.md](hbs_shell.md) 55.3) |
+| `hbstudio.run.bench_setup` | 대상을 벤치로 한 실행 설정 대화상자를 연다. 그 뒤는 위와 같다([hbstudio.md](hbstudio.md)의 메뉴 Run, [hbs_view_run.md](hbs_view_run.md)) |
+| `hbstudio.bench.connect` | 사전 점검이 통과하면 벤치 연결 확인 창이 뜨고, 사람이 그 창의 [연결]을 누른 뒤에만 엔진에 연결을 요청한다. 처음 포커스와 Escape는 취소다([hbs_view_bench.md](hbs_view_bench.md) 38.1의 FX-WIZ 두 절과 벤치 쪽의 단추 셋, [hbs_control_mcp.md](hbs_control_mcp.md)의 연결 검토) |
+| `hbstudio.bench.arm` | 무장 대화상자를 연다. 기본 단추는 취소이고, 긍정 동작만 무장을 Station에 보낸다([hbs_view_bench.md](hbs_view_bench.md) 38.2, UI-4, [hbs_station.md](hbs_station.md)의 AI 조작 절: 무장은 사람이 무장 대화상자에서 누른 뒤에만 간다) |
+| `hbstudio.results.remove` | 삭제 확인(겹침 층)을 연다([hbstudio.md](hbstudio.md) 49.11.1) |
+| `hbstudio.breakpoints.remove_all` | 셸의 물음(기본 답 `취소`)을 거친다([hbstudio.md](hbstudio.md) 49.11.3, `ux.md` 7.1의 「중단점 목록」) |
+
+**키 없음**
+
+| id | 근거 |
+|---|---|
+| `hbstudio.bench.keep` | 무장 유지: 무장의 유휴 기한을 새로 받는다. 무장 늘리기다(J126 1). AI도 하지 못하는 사람만의 동작이다(ADR 0045의 D-21) |
+| `hbstudio.bench.permit` | 무인 실행 허가 발급: 허가 주기다(J126 1). 허가 대화상자의 [발급]도 키가 없다(ADR 0045의 결정 2: 허가 발급은 사람만) |
+| `hbstudio.bench.safe` | 안전 상태로의 키는 잠긴 `ctrl-shift-f12` 하나다. 둘째 키를 더하지 않는다(J126 4). 메뉴와 팔레트의 줄은 잠긴 키를 보인다(보이는 키: `shell.safety.make_safe`): 같은 안전 요청이다([hbstudio.md](hbstudio.md) 「4단계 창 조립 계약」) |
+
+**자유**
+
+| 묶음 | id | 근거 |
+|---|---|---|
+| 보기와 이동 | `hbstudio.show.explorer`, `hbstudio.show.outline`, `hbstudio.show.command`, `hbstudio.show.bench`, `hbstudio.show.run`, `hbstudio.show.results`, `hbstudio.panel.monitor`, `hbstudio.panel.packs`, `hbstudio.panel.conversation`, `hbstudio.panel.review`, `hbstudio.area.left`, `hbstudio.area.right`, `hbstudio.area.bottom`, `hbstudio.area.auxiliary`, `hbstudio.area.center`, `hbstudio.editor.view_source`, `hbstudio.editor.view_steps`, `hbstudio.editor.view_diagram`, `hbstudio.view.csv`, `hbstudio.test.switch-format`, `hbstudio.show.palette`, `hbstudio.help.shortcuts`, `hbstudio.help.about`, `hbstudio.bench.page`, `shell.problems.show`, `shell.tab.next`, `shell.tab.previous`, `shell.settings.open`, `hbstudio.breakpoints.show`, `hbstudio.breakpoints.go_to` | 패널, 하위 보기, 영역, 탭, 창, 포커스만 바꾼다(`hbstudio.md` 49.11, 49.21, 49.31, 49.11.3, [hbs_shell.md](hbs_shell.md) 46.5, 55.3, 55.6). 패널 안의 상태를 바꾸는 조작은 그 패널의 단추와 확인을 따로 지난다 |
+| 확대 | `shell.zoom.in`, `shell.zoom.out`, `shell.zoom.reset` | 설정 7·8을 함께 바꾼다(ADR 0054). 문맥은 `Shell`, `Settings` |
+| 기록 걷기와 결과 | `hbstudio.results.continue`, `hbstudio.results.step_over`, `hbstudio.results.step_in`, `hbstudio.results.step_out`, `hbstudio.results.end`, `hbstudio.results.source_line`, `hbstudio.results.start`, `hbstudio.results.step_back`, `hbstudio.results.failures_only`, `hbstudio.results.previous_failure`, `hbstudio.results.next_failure` | 저장된 기록의 커서와 보기만 움직인다(`hbstudio.md` 49.11.1, 49.11.1.1, 계약 58) |
+| 파일, 문서, 프로젝트 | `hbstudio.project.open_folder`, `hbstudio.project.rescan`, `shell.finder.file`, `hbstudio.file.new_document`, `hbstudio.settings.open_file`, `hbstudio.file.open`, `hbstudio.file.new_test`, `hbstudio.project.open_recent`, `hbstudio.project.new_project`, `hbstudio.test.import`, `hbstudio.test.export`, `hbstudio.results.export_junit`, `hbstudio.results.export_csv`, `hbstudio.results.export_lines`, `hbstudio.problems.check_project`, `hbstudio.scenario.author`, `shell.tab.save`, `shell.tab.close`, `hbstudio.window.close`, `hbstudio.conversation.attach`, `hbstudio.conversation.close`, `hbstudio.breakpoints.remove` | 문서와 프로젝트의 파일을 열고, 짓고, 쓰고, 검사한다. 새 경로는 사람의 경로 창이나 마법사에서 온다. 장비에 닿지 않는다(`hbstudio.md` 49.11, 49.11.2, 49.22.1, 49.31.2). 창 닫기는 벤치가 연결되어 있으면 "안전 상태로 만들고 닫기 / 취소"를 먼저 묻는다(안전 쪽, [hbs_shell.md](hbs_shell.md) 「4단계 안전 제어」). `shell.tab.save`는 조합 중에도 돈다(9.6절) |
+| 편집기의 명령 | `hbstudio.editor.find`, `hbstudio.editor.replace`, `hbstudio.editor.format_document`, `hbstudio.editor.show_completions`, `hbstudio.editor.quick_fix`, `hbstudio.editor.next_diagnostic`, `hbstudio.editor.previous_diagnostic`, `hbstudio.editor.undo`, `hbstudio.editor.redo`, `hbstudio.editor.cut`, `hbstudio.editor.copy`, `hbstudio.editor.paste` | 활성 탭의 편집기에 그 동작을 시킨다(`hbstudio.md` 49.11, 49.21). 보이는 키는 편집기 동작의 키다: 차례대로 `editor.find.open`, `editor.find.open_replace`, 없음, `editor.completions.show`, `editor.quick_fixes.show`, `editor.diagnostic.next`, `editor.diagnostic.previous`, `editor.undo`, `editor.redo`, `editor.cut`, `editor.copy`, `editor.paste` |
+| 작업공간의 고름 | `hbstudio.workspace.pick_dut`, `hbstudio.workspace.pick_bench`, `hbstudio.workspace.pick_target` | 찾기 창에서 사람이 고른다. 실행 중에는 꺼지고, 연결된 벤치의 배선을 바꾸는 고름은 사람의 배선 변경 확인을 거친다. 연결하지 않는다(`hbstudio.md` 49.22, `ux.md` 2.1의 DUT·벤치·대상 고르기) |
+| 실행과 디버그 | `hbstudio.run.simulation_setup`, `shell.run.rerun`, `shell.run.stop`, `shell.debug.continue`, `shell.debug.pause`, `shell.debug.breakpoint`, `shell.debug.over`, `shell.debug.in`, `shell.debug.out` | 시뮬레이션은 장비에 닿지 않는다. 마지막 실행 다시는 마지막 선택으로 같은 확인을 거치고 수동 무장 권한이나 벤치 실행 권한을 만들지 않는다: 벤치에서는 사람이 무장한 세션 안에서만 돈다([hbs_view_run.md](hbs_view_run.md) 「설정과 시작」. 읽기는 5.2절, ADR 0065의 결정 3). 정지는 정리를 거치고 두 번째 정지는 안전 순서로 간다(`ux.md` 7절). 계속과 한 걸음은 정지한 실행 안의 일이고 가드 토큰을 싣는다(`ux.md` 7.1) |
+| 벤치(장비를 여는 확인이 없는 것) | `hbstudio.bench.setup`, `hbstudio.bench.discover`, `hbstudio.bench.preflight`, `hbstudio.bench.close`, `hbstudio.bench.read_ledger` | 마법사는 사람이 확인한 뒤 프로젝트 파일만 쓴다(38.2). 탐색은 장비를 열지 않는다(38.1의 FX-WIZ). 사전 점검의 신원은 사전 점검 단계의 것이고 장비에서 읽은 신원은 연결에서 온다(`ux.md` 2.1의 벤치 쪽). 연결 닫기는 채널을 안전 쪽에서 끝낸다(`hbs_wire.md`의 `bench.close`, 설계 7장의 종료 경로). 통전 기록부 다시 읽기는 이 PC의 기록부만 읽는다 |
+| 키(KEY-G1·G2가 더함) | `hbstudio.keymap.open`(`키: 키 편집기 열기`), `hbstudio.keymap.open_file`(`키: 키 파일 열기`), `hbstudio.keymap.reload`(`키: 키 파일 다시 읽기`) | 설정 창의 키보드 범주를 열거나, 키 파일을 문서로 열거나, 다시 읽는다 |
+
+- 위 표의 id는 104 + 3이다: 확인이 뒤따름 6, 키 없음 3, 자유 98(보기와 이동 30, 확대 3, 기록 걷기 11, 파일 22, 편집기 12, 고름 3, 실행 9, 벤치 5, 키 3).
+- 명령의 문맥은 `Shell`이다. 확대만 `Shell`, `Settings`다.
+
+### 12.3 기본 표
+
+지금의 키 그대로다(동작을 바꾸지 않는다) 그리고 12.4절의 chord 셋. "지금"은 그 묶음이 KEY-C에 사는 상수다. 정규형으로 적는다.
+
+| 키 | 동작 | 문맥 | 지금 |
+|---|---|---|---|
+| `ctrl-alt-right` | `shell.region.next` | `Shell` | `hbs_shell::KEYMAP` |
+| `ctrl-alt-left` | `shell.region.previous` | `Shell` | `KEYMAP` |
+| `ctrl-alt-m` | `shell.menu.toggle` | `Shell` | `KEYMAP` |
+| `ctrl-shift-p` | `shell.palette.toggle` | `Shell` | `KEYMAP` |
+| `f1` | `shell.palette.toggle` | `Shell` | `KEYMAP` |
+| `ctrl-s` | `shell.tab.save` | `Shell` | `KEYMAP` |
+| `ctrl-w` | `shell.tab.close` | `Shell` | `KEYMAP` |
+| `ctrl-f4` | `shell.tab.close` | `Shell` | `KEYMAP` |
+| `ctrl-pagedown` | `shell.tab.next` | `Shell` | `KEYMAP` |
+| `ctrl-pageup` | `shell.tab.previous` | `Shell` | `KEYMAP` |
+| `ctrl-p` | `shell.finder.file` | `Shell` | `KEYMAP` |
+| `ctrl-,` | `shell.settings.open` | `Shell` | `KEYMAP` |
+| `f4` | `shell.run.start` | `Shell` | `KEYMAP` |
+| `shift-f5` | `shell.run.stop` | `Shell` | `KEYMAP` |
+| `ctrl-shift-f5` | `shell.run.rerun` | `Shell` | `KEYMAP` |
+| `ctrl-shift-m` | `shell.problems.show` | `Shell` | `KEYMAP` |
+| `ctrl-shift-r` | `hbstudio.panel.review` | `Shell` | `KEYMAP`(`CommandKey::OpenReview`) |
+| `ctrl-=` | `shell.zoom.in` | `Shell`, `Settings` | `ZOOM_KEYS` |
+| `ctrl-shift-=` | `shell.zoom.in` | `Shell`, `Settings` | `ZOOM_KEYS` |
+| `ctrl--` | `shell.zoom.out` | `Shell`, `Settings` | `ZOOM_KEYS` |
+| `ctrl-0` | `shell.zoom.reset` | `Shell`, `Settings` | `ZOOM_KEYS` |
+| `ctrl-alt-v` | `hbstudio.test.switch-format` | `Shell` | `TEST_FORMAT_KEY`(`CommandKey::SwitchTestFormat`) |
+| `f5` | `shell.debug.continue` | `Shell` | `DEBUG_COMMANDS` |
+| `f6` | `shell.debug.pause` | `Shell` | `DEBUG_COMMANDS` |
+| `f9` | `shell.debug.breakpoint` | `Shell` | `DEBUG_COMMANDS` |
+| `f10` | `shell.debug.over` | `Shell` | `DEBUG_COMMANDS` |
+| `f11` | `shell.debug.in` | `Shell` | `DEBUG_COMMANDS` |
+| `shift-f11` | `shell.debug.out` | `Shell` | `DEBUG_COMMANDS` |
+| `ctrl-k ctrl-s` | `hbstudio.keymap.open` | `Shell` | 새 chord(12.4절) |
+| `ctrl-k ctrl-o` | `hbstudio.project.open_folder` | `Shell` | 새 chord(12.4절) |
+| `alt-y` | `review.accept_current` | `Review` | `hbs_view_review::install_keymap` |
+| `ctrl-alt-z` | `review.reject_current` | `Review` | 같다 |
+| `shift-alt-y` | `review.accept_all` | `Review` | 같다 |
+| `shift-alt-z` | `review.reject_all` | `Review` | 같다 |
+| `escape` | `review.cancel_confirmation` | `Review` | 같다. 고정 묶음 |
+| `shift-alt-a` | `conversation.allow_once` | `Conversation` | `hbs_view_conversation::install_keymap` |
+| `shift-alt-x` | `conversation.reject_once` | `Conversation` | 같다 |
+| `ctrl-f` | `settings.search.focus` | `Settings` | `SETTINGS_SEARCH_KEYMAP` |
+| `escape` | `settings.window.close` | `Settings` | 같다 |
+| `ctrl-w` | `settings.window.close` | `Settings` | 같다 |
+| 편집기 표 1의 56줄 | 12.1절의 id | `Editor` | `EDITOR_KEYMAP`([hbs_ui.md](hbs_ui.md) 46.6 표 1) |
+| 찾기 막대 표 2의 12줄 | 12.1절의 id | `enter`(검색 칸)는 `FindQuery`, `enter`·`ctrl-enter`(바꾸기 칸)는 `FindReplacement`, 나머지 열은 `FindBar` | `FIND_BAR_KEYMAP`(46.6 표 2) |
+| 완성의 7줄 | `editor.menu.*` | `EditorMenu` | `COMPLETION_KEYMAP`(28.6 표 1) |
+| 언어 도움의 4줄 | `editor.completions.show`, `editor.quick_fixes.show`, `editor.diagnostic.next`, `editor.diagnostic.previous` | `Editor` | `LANGUAGE_KEYMAP`(28.6 표 2) |
+| `shift-f10`, `menu` | `editor.context_menu.open` | `Editor` | `CONTEXT_MENU_KEYMAP`(28.18) |
+| `ctrl-k ctrl-c` | `editor.toggle_comment` | `Editor` | 새 chord(12.4절) |
+
+- 앱 묶음의 줄(편집기 밖)은 지금 39줄이다. 잠긴 `ctrl-shift-f12`를 빼고 chord 둘을 더하면 40줄이고, 확대의 넷이 두 문맥이라 묶음은 44개다. 편집기 쪽은 81줄에 chord 하나다.
+- 편집기 표의 줄과 동작 id의 짝은 12.1절의 "지금" 칸이다(`EDITOR_KEYMAP`의 `("left", A::Move(M::Left))`는 `left` → `editor.move.left`). 한 동작에 키가 여럿인 줄(`backspace`과 `shift-backspace` → `editor.delete.backward`)은 묶음 여럿이다.
+- 예약 키(`RESERVED_KEYS`의 수식 없는 `f5 f6 f9 f10 f11`)는 디버그 동작의 기본 키로 남는다. 사용자는 그 묶음을 없애거나 다른 기능 키를 더할 수 있다(8절의 규칙 안).
+
+### 12.4 기본 chord
+
+참고서의 chord 가운데 hbstudio에 기능이 있는 것이다.
+
+| chord | 동작 | 문맥 | 참고서의 줄 |
+|---|---|---|---|
+| `ctrl-k ctrl-s` | `hbstudio.keymap.open`(키 편집기 열기) | `Shell` | 3.2절의 Keymap Editor(`zed::OpenKeymap`, 키맵 687행), 27.3절 |
+| `ctrl-k ctrl-o` | `hbstudio.project.open_folder`(프로젝트: 폴더 열기) | `Shell` | 9.9절과 17.4절의 `workspace::Open`(문맥 없음, 키맵 28행) |
+| `ctrl-k ctrl-c` | `editor.toggle_comment`(주석 켜고 끄기의 둘째 키) | `Editor` | 8.12절의 `editor::ToggleComments`(`Editor`, 키맵 562~563행: `ctrl-/`와 `ctrl-k ctrl-c`) |
+
+- 고르지 않은 chord와 까닭: `ctrl-k ctrl-t`(테마 고르기: 테마 선택이 없다), `ctrl-k ctrl-shift-t`(밝기 모드 전환: 그 명령이 없다. 설정 6은 설정 창에서 바꾼다), `ctrl-k ctrl-p`(닫은 고르기 다시 열기: 없다), `ctrl-k s`(모두 저장: 없다), `ctrl-k ctrl-shift-s`(정리하지 않고 저장: 저장이 정리하지 않으므로 `shell.tab.save`와 같고, chord 저장은 조합 중에 막힌다), `ctrl-k ctrl-w`·`ctrl-k w`·`ctrl-k u`·`ctrl-k e`·`ctrl-k t`(여러 탭 닫기: 없다), `ctrl-k ctrl-f`(선택 정리: hbstudio의 정리는 문서 전체라 뜻이 다르다), `ctrl-k ctrl-d`, `ctrl-k ctrl-/`, `ctrl-k ctrl-z`, `ctrl-k z`, `ctrl-k shift-enter`, pane의 `ctrl-k` 차례(여러 커서, 블록 주석, soft wrap, 탭 고정, pane 분할: 없다), `ctrl-k v`(옆에 미리보기: 하위 보기는 같은 탭이라 뜻이 다르다).
+- 세 chord의 접두부 `ctrl-k`에는 묶음이 없다. 그래서 대기에 시한이 없다(9.4절).
+
+## 13. fixture (`fixtures/s12/keymap/`)
+
+모두 손으로 썼고 UTF-8, LF, BOM 없음이다([fixtures/README.md](../../fixtures/README.md)의 규칙 5). CRLF와 겹친 키의 입력은 시험 코드가 만든다.
+
+### 13.1 `catalog.lines`(`hbs-keymap-catalog 1`)
+
+사례를 위한 작은 카탈로그다. 제품의 표가 아니다. 줄의 꼴: `action|<id>|<문맥, 쉼표>|<정책>|<passes 또는 ->|<shows_key_of 또는 ->`, `default|<키>|<동작>|<문맥>|<editable 또는 fixed>`, `locked|<키>|<동작>|<문맥>`. 동작 열셋, 기본 묶음 열다섯(고정 하나), 잠긴 묶음 둘. 5.3절의 규칙을 모두 지킨다.
+
+### 13.2 `keymap.cases`(`hbs-keymap-cases 1`)와 키 파일 열여섯
+
+| 파일 | 경우 |
+|---|---|
+| `empty.keymap.toml` | 0바이트. `version-missing` |
+| `version-only.keymap.toml` | 행 없음. 유효 표는 기본 표 |
+| `chord.keymap.toml` | chord 하나의 `bind` |
+| `unbind.keymap.toml` | `unbind` 하나 |
+| `user-overlap.keymap.toml` | 사용자끼리 겹침(`same-key`), 기본을 가림(`overridden`), 아래 문맥에 가려짐(`shadowed`) |
+| `prefix.keymap.toml` | 접두부 충돌 둘(같은 문맥, 위 문맥) |
+| `unknown-action.keymap.toml` | 모르는 동작의 `bind`와 `unbind` |
+| `fields.keymap.toml` | 뿌리의 모르는 키, 행의 모르는 칸, 글이 아닌 `key`, `action` 없음, `key` 없음 |
+| `bad-key.keymap.toml` | 키 글자의 오류 여덟 |
+| `locked.keymap.toml` | 잠긴 키의 네 꼴과 대소문자·차례가 다른 꼴, 안전 상태로에 둘째 키(두 동작) |
+| `policy.keymap.toml` | `no-key`, `first-key` 둘, `component-key` 둘(첫 자리, 둘째 자리), `system-key`, 모르는 문맥, 닿지 않는 문맥, 받는 행 셋(확인이 뒤따름의 동작, 문맥 없이 두 문맥, 기능 키에 `shift`), 고정 묶음의 `unbind`, 없앨 기본 없음 |
+| `syntax.keymap.toml` | 닫히지 않은 글(`parse_toml`의 오류) |
+| `version2.keymap.toml`, `version-text.keymap.toml` | 판 2, 글 `"1"` |
+| `shape.keymap.toml` | `bind`가 표의 배열이 아님 |
+| `mixed.keymap.toml` | 주석, 빈 줄, 줄 끝 주석, 섞인 머리, 문맥이 있는 행. `crlf` 줄이 CRLF판을 시험 코드로 짓게 한다 |
+
+`keymap.cases`의 줄: `case|<파일>`, `file|<오류>|<원문 또는 ->`, `row|<bind|unbind>|<자리>|<머리의 줄>|<applied|no-effect|not-applied>|<이유 또는 ->`, `unknown|root|<키>|<원문>`, `unknown|<bind|unbind>|<자리>|<칸>|<원문>`, `removed|<키>|<동작>|<문맥>`, `added|<키>|<동작>|<문맥>|user`, `conflict|<종류>|<first의 키|동작|문맥>|<second의 키|동작|문맥>`, `crlf|<파일>|<사례>`, `literal|<이름>|<\n이 든 글>|<오류>`. 뜻은 그 파일의 머리 주석에 있다. `file|syntax`와 `literal`의 오류는 `hbs_files::parse_toml`의 것이고 `decode_keymap`에 닿지 않는다.
+
+## 14. 시험
+
+- **KEY-C**(`crates/hbs_keymap/tests/`): 낱말과 철자의 손 표(`words`), 진짜 생성자와 정규형, 골격의 답(`skeleton`), fixture가 읽히고 손 카탈로그가 5.3절을 지키고 모든 사례가 파일과 카탈로그에 맞는 꼴인지(`fixtures`).
+- **KEY-N1의 수용 기준**(별도 검토: 입력 검증).
+  1. 키 글자: `parse(canonical(s)) == s`인 왕복(속성 시험), 수식키의 차례와 대소문자가 다른 글이 같은 값, 3.3절의 오류가 저마다의 갈래.
+  2. 풀기: `keymap.cases`의 모든 사례(파일의 트리는 손으로 짓거나 `hbs_files` 쪽 시험에서 `parse_toml`로 짓는다), CRLF판이 같은 결과, `too-many-rows`는 시험 코드로 지은 2049행.
+  3. 유효 표: 사례마다의 `removed`, `added`, `conflict`. 잠긴 키에 닿는 네 꼴이 모두 거절되고, **어떤 입력에서도** 결과에 잠긴 묶음이 맨 끝에 그대로 있고 다른 어느 묶음도 그 키를 어느 자리에도 쓰지 않는다(속성 시험: 임의의 행 목록).
+  4. 8.1절의 차례와 이유가 저마다 나온다.
+  5. 어떤 바이트에서도 panic이 없다(속성 시험, `hbs_files`의 해석과 이어서).
+  6. 5.3절의 카탈로그 오류가 저마다 나온다.
+- **KEY-G1**의 시험은 [hbstudio.md](hbstudio.md)와 [hbs_shell.md](hbs_shell.md)의 KEY-C 절에 있다.
+
+## 15. 보장과 가정하면 안 되는 것
+
+**보장.**
+
+- 순수하다: IO, 시계, 스레드, gpui가 없다.
+- 유효 표는 결정적이다: 같은 카탈로그와 같은 행이면 같은 표, 같은 차례, 같은 충돌이다.
+- 잠긴 묶음은 언제나 맨 끝에 있고, 다른 묶음은 그 키를 어느 자리에도 쓰지 않는다.
+- 행 하나의 오류가 다른 행의 적용을 막지 않는다. 파일 오류는 사용자 층 전체를 막고 그 사실이 보인다.
+- 모르는 것은 값이다: 모르는 칸, 모르는 뿌리 키, 모르는 동작은 원문과 함께 남는다.
+
+**가정하면 안 되는 것.**
+
+- 키 파일의 행이 쓰인 그대로 적용된다(판정이 있다).
+- 기본 표가 사용자 파일의 대체 경로다(언제나 깔린 제품의 선언이다).
+- 화면의 키 글자가 묶음과 따로 있다(유효 표에서 읽는다).
+- 키가 명령의 가용성 검사나 확인 창을 건넌다.
+- 정규형의 글자가 gpui의 `unparse` 글자와 같다(수식키의 차례가 다르다).
+
+## 16. 확인할 것 (G 차선)
+
+| # | 물음 | 꾸러미 |
+|---|---|---|
+| 1 | 묶음을 통째로 바꿀 때(`clear_key_bindings` 뒤 다시 등록) 창에 남은 대기 키가 어떻게 되는가. `clear_pending_keystrokes`는 `pub(crate)`다 | KEY-G1 |
+| 2 | `ctrl-k` 대기 중에 `ctrl-shift-f12`를 누르면 대기가 풀리고 안전 동작이 정확히 한 번 도는가(6절). 조합 중, 모달 중, 설정 창에서도 | KEY-G1 |
+| 3 | 찾기 막대의 묶음이 칸의 글 칸 보호(`HbsTextInput`의 `NoAction`)보다 먼저 도는 길(같은 깊이의 등록 차례, 또는 칸 요소의 문맥) | KEY-G3 |
+| 4 | 녹화 칸이 앱의 묶음을 막는 길(`App::intercept_keystrokes`)과 그때 잠긴 키가 지나는가 | KEY-G2 |
+| 5 | 실제 키보드에서 녹화 창이 시스템 키(`alt-f4`, `alt-space`, Windows 키)를 받는 모양. 창 없는 시험으로 알 수 없다: 소유자 확인 필요 | KEY-G2 |
