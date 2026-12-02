@@ -19,6 +19,8 @@ mod fx_ui3;
 mod key_g1;
 mod op_failure;
 mod second_stop;
+// Package SUITE-G: the run settings and the panel of a run suite (ADR 0058).
+mod suite_g;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};
 use hbs_runs::{Phase, RunScope, fixtures};

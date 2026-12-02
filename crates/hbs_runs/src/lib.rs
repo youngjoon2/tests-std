@@ -15,9 +15,10 @@ pub use result::*;
 mod words;
 pub use words::{
     PREFLIGHT_SPELLINGS_WITHOUT_A_WORD, aborted_by_end_in, aborted_by_stop_in,
-    computed_input_text_in, let_source_text_in, not_run_text_in, not_run_verdict_in,
-    origin_text_in, person_answer_text_in, preflight_refusal_text_in, stop_text_in,
-    verdict_text_in, verdict_word_in,
+    computed_input_text_in, left_by_suite_stop, let_source_text_in, not_run_text_in,
+    not_run_verdict_in, origin_text_in, person_answer_text_in, preflight_refusal_text_in,
+    stop_text_in, suite_setup_failed_verdict_in, suite_stop_text_in, suite_stopped_text_in,
+    test_verdict_reason_in, verdict_text_in, verdict_word_in,
 };
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
@@ -213,6 +214,20 @@ pub struct RunChoices {
     /// those of before. "마지막 실행 다시" is a person's button and does not take it over
     /// ([`RunsSnapshot::last_choices`] never holds it).
     pub started_by: Option<hbs_record::started_by::StartedBy>,
+    /// The run is the run suite of this file (ADR 0058, `hbs_runs.md` "P2-C"): the request's file
+    /// and [`RunChoices::more`] are its entries' test files in entry order, the scope is
+    /// [`RunScope::File`] (the entries select their tests), and the start carries the suite and its
+    /// one run input digest instead of each file's. `None`: no suite.
+    pub suite: Option<RunSuite>,
+}
+
+/// The run suite a run starts (ADR 0058): the suite file with its digest, its name, and the run
+/// input digest of the whole suite (`hbs_files.md` 41.3) the engine checks (`input_sha256`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunSuite {
+    pub file: RunInputFile,
+    pub name: Arc<str>,
+    pub input_digest: Digest,
 }
 
 /// A test file of a run after its first (FX-START).

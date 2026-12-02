@@ -550,7 +550,7 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
         &snapshot,
         &expanded(&["mixed.hbt"]),
         &TagFilter::default(),
-        [true; 3],
+        [true; 4],
         None,
     );
     assert_eq!(
@@ -565,7 +565,8 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
             "cycle",
             "boot",
             "DUT profiles",
-            "board.dut.toml"
+            "board.dut.toml",
+            "Run suites"
         ]
     );
     assert_eq!(rows[4].note.as_deref(), Some("mixed.hbt"));
@@ -597,7 +598,7 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
         &snapshot,
         &expanded(&["board.dut.toml"]),
         &TagFilter::default(),
-        [false, false, true],
+        [false, false, true, false],
         Some(&file),
     );
     assert_eq!(detail[3].icon, Some(Icon::Warning));
@@ -666,7 +667,7 @@ fn selected_profile_expands_declared_role_types_and_simulation(cx: &mut TestAppC
         &snapshot,
         &expanded(&["board.dut.toml"]),
         &TagFilter::default(),
-        [false, false, true],
+        [false, false, true, false],
         Some(&scratch.root().join("board.dut.toml")),
     );
     assert_eq!(entries[3].note.as_deref(), Some("고름"));
@@ -851,4 +852,97 @@ fn a_local_layer_is_its_benchs_child_and_alone_it_warns() {
     );
     assert_eq!(english[2].label.as_ref(), "This PC");
     assert_eq!(english[3].note.as_deref(), Some("No shared layer"));
+}
+
+/// Package SUITE-G (ADR 0058, `hbs_view_explorer.md` "P2-C"): the run suite files are the rows of
+/// the section `실행 묶음` / `Run suites`, after the DUT profiles: a readable suite is its name with
+/// the count of its entries and the list icon, one the decoder refuses is its file name with the
+/// first error where it stands and the warning icon. In the folder view each is its file name with
+/// the same note and icon. Catches: a suite file shown as a bare file (no section, no name, no
+/// count), a refused suite shown as readable, a suite counted in another section.
+#[gpui::test]
+fn the_run_suites_are_their_own_section_with_their_entries_count(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("explorer-suites");
+    scratch.write(&["a.hbt"], b"test A\n  wait 1 ms\n");
+    scratch.write(
+        &["suites", "nightly.suite.toml"],
+        b"schema = 1\nname = \"nightly\"\n\n[[entry]]\nfile = \"../a.hbt\"\n\n[[entry]]\nfile = \"../b.hbt\"\n",
+    );
+    scratch.write(
+        &["suites", "broken.suite.toml"],
+        b"schema = 1\nname = \"other\"\n\n[[entry]]\nfile = \"../a.hbt\"\n",
+    );
+    let mut view = ExplorerHarness::new(cx);
+    view.open_folder(scratch.root()).unwrap();
+    let snapshot = ready(&mut view);
+    for (lang, section, entries, place) in [
+        (
+            hbs_ui::UiLanguage::English,
+            "Run suites",
+            "2 entries",
+            "2:8 · name: The name",
+        ),
+        (
+            hbs_ui::UiLanguage::Korean,
+            "실행 묶음",
+            "항목 2",
+            "2:8 · name: 이름이",
+        ),
+    ] {
+        let rows = hbs_view_explorer::script_rows(
+            lang,
+            &snapshot,
+            &ExpandedSet::new(),
+            &TagFilter::default(),
+            [false, false, false, true],
+            None,
+        );
+        let shown: Vec<(&str, Option<&str>, Option<Icon>, u16)> = rows
+            .iter()
+            .skip(3)
+            .map(|row| (row.label.as_ref(), row.note.as_deref(), row.icon, row.depth))
+            .collect();
+        assert_eq!(
+            shown[0],
+            (section, Some("2"), Some(Icon::Info), 0),
+            "{lang:?}"
+        );
+        assert_eq!(
+            (shown[1].0, shown[1].2, shown[1].3),
+            ("broken.suite.toml", Some(Icon::Warning), 1),
+            "{lang:?}"
+        );
+        assert!(
+            shown[1].1.is_some_and(|note| note.starts_with(place)),
+            "{lang:?}: {shown:?}"
+        );
+        assert_eq!(
+            shown[2],
+            ("nightly", Some(entries), Some(Icon::Outline), 1),
+            "{lang:?}"
+        );
+        assert_eq!(shown.len(), 3, "{lang:?}: {shown:?}");
+        // The rows open their files.
+        assert!(
+            rows[4..]
+                .iter()
+                .all(|row| row.kind == ExplorerRowKind::File { expanded: None }),
+            "{lang:?}"
+        );
+    }
+    let folders = visible_rows(
+        hbs_ui::UiLanguage::English,
+        &snapshot,
+        &expanded(&["suites"]),
+        &TagFilter::default(),
+    );
+    let nightly = folders
+        .iter()
+        .find(|row| row.label.as_ref() == "nightly.suite.toml")
+        .unwrap_or_else(|| panic!("{folders:#?}"));
+    assert_eq!(
+        (nightly.note.as_deref(), nightly.icon),
+        (Some("2 entries"), Some(Icon::Outline))
+    );
+    scratch.finish();
 }

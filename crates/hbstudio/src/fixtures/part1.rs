@@ -299,5 +299,6 @@ pub fn expected_explorer_after_open(lang: hbs_ui::UiLanguage) -> Vec<ExplorerRow
             lang.label("DUT profiles", "DUT 프로필"),
             "0",
         ),
+        section(Section::Suites, lang.label("Run suites", "실행 묶음"), "0"),
     ]
 }

@@ -180,6 +180,62 @@ pub fn not_run_verdict_in(lang: Language, reason: NotRunReason) -> String {
     )
 }
 
+/// The verdict words of a test of a run suite whose setup failed (record version 5, ADR 0058;
+/// ux 3): `오류(묶음 준비 실패)` / `Error (Suite setup failed)`.
+pub fn suite_setup_failed_verdict_in(lang: Language) -> String {
+    with_reason(
+        lang,
+        verdict_word_in(lang, VerdictKind::Error),
+        W::SuiteSetupFailed.text(lang),
+    )
+}
+
+/// The reason words a test's verdict stands with in a record (FX-UI3, ADR 0058): an end of the
+/// run that aborted it ([`aborted_by_end_in`]), or the failed setup of its run suite
+/// (`오류(묶음 준비 실패)`, [`TestResult::suite_setup_failed`]). `None` when the record gives its
+/// verdict no reason of its own.
+pub fn test_verdict_reason_in(lang: Language, test: &TestResult) -> Option<String> {
+    if test.suite_setup_failed && test.verdict == Verdict::Error {
+        return Some(suite_setup_failed_verdict_in(lang));
+    }
+    aborted_by_end_in(lang, test)
+}
+
+/// Whether a selected test was left unrun by its run suite's stop (ADR 0058, `suite_stopped`).
+pub fn left_by_suite_stop(test: &hbs_record::NotRunEvent) -> bool {
+    test.reason == NotRunReason::SuiteStopped
+}
+
+/// The run panel's end fact of a run suite's stop (`hbs_view_run.md` "P2-C"): the verdict words
+/// `미평가(묶음 중단)` and how many of `not_run` it left unrun, `미평가(묶음 중단) · 3`. `None`
+/// when the suite's stop left none.
+pub fn suite_stopped_text_in(
+    lang: Language,
+    not_run: &[hbs_record::NotRunEvent],
+) -> Option<String> {
+    let count = not_run
+        .iter()
+        .filter(|test| left_by_suite_stop(test))
+        .count();
+    (count > 0).then(|| {
+        format!(
+            "{} · {count}",
+            not_run_verdict_in(lang, NotRunReason::SuiteStopped)
+        )
+    })
+}
+
+/// The line of a run suite's stop (record version 5, the `suite_stop` line; ADR 0058): the
+/// stop's word and the verdict that stopped the suite, `묶음 중단 · 실패` / `Suite stopped ·
+/// Failed`.
+pub fn suite_stop_text_in(lang: Language, verdict: VerdictKind) -> String {
+    format!(
+        "{} · {}",
+        W::SuiteStopped.text(lang),
+        verdict_word_in(lang, verdict)
+    )
+}
+
 /// What a `let` took its value from (record version 2, FR-FNA-25; `hbs_record::LetSource`): a
 /// reading of a role `읽기 main.voltage`, a declared output of a code command
 /// `코드 명령 <id> · 출력 <출력>`, the value of another name `이름 복사 $s`. The

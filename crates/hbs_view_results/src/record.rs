@@ -802,6 +802,15 @@ pub(crate) fn read(
     for test in &folded.not_run {
         unrun_tests.entry(&test.step.input).or_default().push(test);
     }
+    // A run suite (record version 5, ADR 0058; `hbs_view_results.md` "P2-C"): its scope's setup
+    // first, each entry a group of its file's rows, its scope's teardown last.
+    let entries = r.suite_entries();
+    let suite_name = r.suite().map(|suite| suite.name.as_str().to_owned());
+    let suite_scope = folded.suite_scope.as_ref();
+    let mut grouped: Vec<&Digest> = Vec::new();
+    if let Some(setup) = suite_scope.and_then(|scope| scope.setup.as_deref()) {
+        builder.scope(setup, &mut Vec::new(), true);
+    }
     for input in h
         .inputs
         .iter()
@@ -812,6 +821,23 @@ pub(crate) fn read(
         .chain(folded.files.iter().map(|file| &file.input))
     {
         let file = files.remove(input);
+        // An entry of a suite: the row of its file, the rows of the entry below it.
+        let first = entries.contains(&input) && !grouped.contains(&input);
+        if first {
+            grouped.push(input);
+        }
+        let group = first.then(|| {
+            let at = builder.items.len();
+            let shown = h
+                .inputs
+                .iter()
+                .find(|i| i.kind == hbs_record::InputKind::Test && &i.input == input)
+                .map_or_else(|| input.as_str().to_owned(), |i| i.path.clone());
+            let mut item = Item::new(shown, Icon::File);
+            item.detail = Some(lang.label("Entry", "항목").into());
+            builder.items.push(item);
+            at
+        });
         if let Some(setup) = file.and_then(|file| file.setup.as_deref()) {
             builder.scope(setup, &mut Vec::new(), true);
         }
@@ -819,7 +845,8 @@ pub(crate) fn read(
             // A test an end cut is 중단 with that end as its reason: a person's stop by its kind
             // (judgment D-1), an end without a line of its own by its word (FX-END, FX-UI3).
             let parent = builder.items.len();
-            let reason = hbs_runs::aborted_by_end_in(crate::model_language(lang), test);
+            // An end that aborted it, or its suite's failed setup (오류(묶음 준비 실패)).
+            let reason = hbs_runs::test_verdict_reason_in(crate::model_language(lang), test);
             builder.add(
                 &test.step,
                 test.title.clone(),
@@ -867,6 +894,12 @@ pub(crate) fn read(
             for item in &mut builder.items[parent + 1..] {
                 item.parent.get_or_insert(parent);
             }
+            // The suite stopped after this test (ADR 0058): the stop's row follows it.
+            if let Some(stop) = folded.suite_stop.as_ref().filter(|s| s.step == test.step) {
+                builder
+                    .items
+                    .push(Item::new(words::suite_stop(lang, r, stop), Icon::Warning).kept());
+            }
         }
         // The file's selected tests a stop left unrun, after the ones that ran (judgment D-1):
         // 미평가 with the reason, never dropped.
@@ -912,6 +945,37 @@ pub(crate) fn read(
                         Icon::Warning,
                     ));
                 }
+            }
+        }
+        if let Some(group) = group {
+            for item in &mut builder.items[group + 1..] {
+                item.parent.get_or_insert(group);
+            }
+        }
+    }
+    if let Some(scope) = suite_scope {
+        if let Some(end) = &scope.teardown {
+            builder.scope(end, &mut Vec::new(), true);
+        }
+        let name = suite_name.unwrap_or_default();
+        for (flag, word) in [
+            (
+                scope.setup_failed,
+                hbs_schema::language::StatusWord::SuiteSetupFailed.label_with(lang.labels()),
+            ),
+            (
+                scope.cleanup_failed,
+                hbs_schema::language::StatusWord::TeardownFailed.label_with(lang.labels()),
+            ),
+            (
+                scope.engine_released,
+                hbs_schema::language::StatusWord::ReleasedByEngine.label_with(lang.labels()),
+            ),
+        ] {
+            if flag {
+                builder
+                    .items
+                    .push(Item::new(format!("{name} · {word}"), Icon::Warning).kept());
             }
         }
     }

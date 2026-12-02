@@ -338,6 +338,7 @@ pub fn create_run_panel(
                 stop: None,
                 rerun: None,
                 message: None,
+                suite: None,
             },
             _subscriptions: subs,
         };
@@ -709,6 +710,10 @@ impl RunPanel {
                 .last_notice
                 .as_ref()
                 .map(|s| s.text(crate::model_language(lang)).to_owned().into()),
+            // The run suite the run is (ADR 0058): `실행 묶음 · nightly`.
+            suite: current.and_then(|r| r.choices.suite.as_ref()).map(|suite| {
+                hbs_ui::ui_format!(lang, "Run suite · {}", "실행 묶음 · {}", suite.name).into()
+            }),
         };
         self.snapshot = snapshot;
         let asked = person.as_ref().map(|p| p.token);
@@ -1222,6 +1227,11 @@ impl Render for RunPanel {
                         .items_center()
                         .min_w_0()
                         .child(hbs_ui::painted_text(self.frame.stage.clone()).flex_none())
+                        .children(
+                            self.frame.suite.clone().map(|suite| {
+                                hbs_ui::painted_text(format!(" · {suite}")).flex_none()
+                            }),
+                        )
                         .children(active_profile.map(|p| {
                             div().min_w(style.metrics.scaled_px(48.)).flex_1().child(
                                 hbs_ui::TruncatedLabel::new(

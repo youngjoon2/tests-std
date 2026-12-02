@@ -357,6 +357,11 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
 
 - **묶음의 시작.** 실행 설정의 「무엇을」이 묶음 파일이면 모델은 `run.start`에 `suite`를 싣고 `tests`를 항목 차례로, `selection`을 비워, `input_sha256` 하나로 보낸다(`hbs_wire.md`의 「P2-C」). 묶음이 `duts`를 선언했으면 실행 설정의 DUT 고르기는 그 목록이고 다른 프로필을 고를 수 없다. 프로필 여럿이면 지금의 프로필 축처럼 프로필마다 실행 하나다.
 - **결과.** 기록의 접기 결과에 묶음 중단(`suite_stop`, `not_run` `suite_stopped`)과 묶음 준비 실패가 든다. 결과 모델은 항목별 묶음(항목의 파일과 그 테스트)을 낸다.
+- **구현(꾸러미 SUITE-G).**
+  - `RunChoices::suite: Option<RunSuite>`, `pub struct RunSuite { pub file: RunInputFile, pub name: Arc<str>, pub input_digest: Digest }`. 묶음 실행의 요청은 `RunRequest::file`과 `RunChoices::more`가 항목의 파일(항목 차례)이고 `RunRequest::input_digest`와 `RunMoreFile::input_digest`는 지금처럼 파일마다의 것(실행 준비가 그 사이 바뀌지 않았는지 대 보는 값)이다. 시작(`control.rs`의 `message`)은 `suite`를 싣고, `input_sha256`은 `RunSuite::input_digest`, `test_inputs`는 비우고, 선택은 비운다. 범위가 `RunScope::File`이 아니면 시작 전에 `RunError::InvalidInput(「실행 묶음의 항목이 테스트를 고름」)`이다. 디버그 시작의 안쪽 시작도 같다.
+  - 결과: `RunResults::suite()`(머리의 `suite`), `RunResults::suite_entries()`(묶음 기록의 테스트 입력, 머리의 차례, 한 번씩; 묶음이 아니면 빈 목록).
+  - 낱말(`src/words.rs`): `suite_setup_failed_verdict_in`(`오류(묶음 준비 실패)` / `Error (Suite setup failed)`), `test_verdict_reason_in`(끝이 끊은 테스트의 `중단(<끝>)`, 묶음 준비 실패의 위 낱말), `suite_stop_text_in`(`묶음 중단 · <판정>`), `left_by_suite_stop`, `suite_stopped_text_in`(`미평가(묶음 중단) · <수>`, 없으면 `None`).
+  - 시험: `src/control.rs`의 `a_run_suites_start_is_the_hand_body_the_engine_accepts`(`fixtures/s11/suites/start.lines`의 첫 몸과 바이트로 같음, 범위가 있는 묶음의 거부), `tests/results/words.rs`의 `the_suites_words_are_ux_3s_in_both_languages`.
 - **계산 출처.** 결과의 줄이 출처 `computed`이면 근원(`from`, `computed_from`)을 함께 지닌다. 낱말은 `계산` / `Computed`이고, 근원이 있으면 `계산(<출처 낱말들>에서)`(근원의 출처 낱말을 출처 축의 차례로 ` · `로 잇는다: `계산(측정에서)`, `계산(설정값 되읽기 · 측정에서)`) / `Computed (from <words>)`다. 근원이 `[]`이면 `계산`이다.
 - **구현(꾸러미 CALC-G).** 낱말은 이 크레이트의 한 표에 있다(`src/words.rs`). 화면은 사본을 두지 않는다.
   - `pub fn origin_text_in(lang: Language, origin: Origin, inputs: Option<&[ComputedInput]>) -> String`: 출처 축의 낱말(`Origin::word`, `hbs_schema.md`의 「CALC-G」). 출처가 `computed`이고 근원 목록이 있으면 그 목록의 출처마다 한 번씩, 출처 축의 차례(`Origin::ALL`)로 잇는다. 목록의 차례(인자의 선언 차례)를 따르지 않는다: `calc.power`의 근원 `voltage` 설정값 되읽기, `current` 측정은 `계산(설정값 되읽기 · 측정에서)`이다. 빈 목록은 `계산`이다. 다른 출처와 목록이 없는 계산 출처는 낱말 하나다(목록을 짓지 않는다).

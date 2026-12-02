@@ -77,9 +77,23 @@ fn message(
     for more in choices.more.iter() {
         files.push(input(&more.file)?);
     }
-    // One file: the run input digest of the run, as before. Several: each file's own, the
-    // digests the workspace made of each (FX-START, `hbs_wire.md` 25.1.1).
-    let (input_sha256, test_inputs) = if choices.more.is_empty() {
+    // A run suite: its one run input digest, the suite's (ADR 0058, `hbs_wire.md` "P2-C"); its
+    // entries select the tests, so the start selects none. One file: the run input digest of
+    // the run, as before. Several: each file's own, the digests the workspace made of each
+    // (FX-START, `hbs_wire.md` 25.1.1).
+    let suite = match &choices.suite {
+        Some(_) if request.scope != RunScope::File => {
+            return Err(RunError::InvalidInput(hbs_schema::human_text!(
+                "A run suite's entries select its tests",
+                "실행 묶음의 항목이 테스트를 고름"
+            )));
+        }
+        Some(suite) => Some(input(&suite.file)?),
+        None => None,
+    };
+    let (input_sha256, test_inputs) = if let Some(suite) = &choices.suite {
+        (Some(suite.input_digest.hex().into()), Vec::new())
+    } else if choices.more.is_empty() {
         (Some(request.input_digest.hex().into()), Vec::new())
     } else {
         let mut each = vec![request.input_digest.hex().to_owned()];
@@ -115,8 +129,7 @@ fn message(
         // Only a start an AI operation makes says who started it (contract 59, 8): a person's
         // start has no member, its bytes those of before.
         requested_by: choices.started_by.map(Known::Known),
-        // The app starts no run suite yet (ADR 0058: its screens are package SUITE-G's).
-        suite: None,
+        suite,
     })
 }
 
@@ -1081,6 +1094,7 @@ mod tests {
             }]),
             real_time: true,
             started_by: None,
+            suite: None,
         };
         let start =
             message(&request, &choices, false).unwrap_or_else(|error| panic!("request: {error:?}"));
@@ -1131,5 +1145,65 @@ mod tests {
         assert_eq!(bench.real_time, None);
         assert_eq!(bench.test_inputs, start.test_inputs);
         assert_eq!(bench.images, start.images);
+    }
+
+    /// SUITE-G (ADR 0058, `hbs_runs.md` "P2-C"): a run suite's start is the hand body that the
+    /// engine accepts, the first body of `fixtures/s11/suites/start.lines`, byte for byte: the
+    /// entries' test files in entry order, an empty selection, the suite's one run input digest
+    /// as `input_sha256`, no `test_inputs`, and the suite file last. A suite whose run selects a
+    /// test is refused before any start. The slips: each file's digest sent (`test_inputs`, which
+    /// the engine does not read with a suite), the first file's digest sent as the suite's, the
+    /// suite member left out, a selection the engine refuses (`suite_selection`).
+    #[test]
+    fn a_run_suites_start_is_the_hand_body_the_engine_accepts() {
+        const START: &str = include_str!("../../../fixtures/s11/suites/start.lines");
+        let file = |path: &str, hex: &str| RunInputFile {
+            path: Path::new(path).into(),
+            digest: Digest::new(&format!("sha256:{hex}")).unwrap_or_else(|| panic!("hand digest")),
+        };
+        let fail = "66cf99ca6ebfdf8de40e57e477f62e12cc38f402433fd85a304e0214cdaab7f7";
+        let pass = "c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e";
+        let mut request = RunRequest {
+            target: RunTarget::Simulated,
+            file: file("tests/fail_current.hbt", fail),
+            scope: RunScope::File,
+            inputs: Arc::from([]),
+            profile_chain: Arc::from([file(
+                "duts/board_a.dut.toml",
+                "3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c",
+            )]),
+            input_digest: file("", fail).digest,
+            out: Path::new("runs").into(),
+        };
+        let choices = RunChoices {
+            more: Arc::from([RunMoreFile {
+                file: file("tests/pass.hbt", pass),
+                input_digest: file("", pass).digest,
+            }]),
+            suite: Some(RunSuite {
+                file: file(
+                    "suites/nightly.suite.toml",
+                    "4525ab372d6cf15d4a9e56aca5db3beb423c21a2addf3554e69b44d981e482b5",
+                ),
+                name: Arc::from("nightly"),
+                input_digest: file(
+                    "",
+                    "25d0d49a8d26c5d6ec953b9879adf5b03c7b09c1b54c07dd46c7a0a2dee50181",
+                )
+                .digest,
+            }),
+            ..RunChoices::default()
+        };
+        use hbs_wire::device::Body;
+        let start = message(&request, &choices, false).unwrap_or_else(|error| panic!("{error:?}"));
+        let body = start.encode().unwrap_or_else(|error| panic!("{error:?}"));
+        let lines: Vec<&str> = START.lines().collect();
+        assert_eq!(lines[0], "hbs-lines 1 control");
+        assert_eq!(body.get(), lines[1]);
+        request.scope = RunScope::Tag(Name::new("smoke").unwrap_or_else(|| panic!("hand tag")));
+        assert!(matches!(
+            message(&request, &choices, false),
+            Err(RunError::InvalidInput(_))
+        ));
     }
 }

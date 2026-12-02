@@ -182,6 +182,7 @@ pub(crate) fn walk(
                 crate::index::index_profile(&root.join(&entry.path), &units, &mut reader)
             }
             Some(FileKind::Test) => index_file(&root.join(&entry.path)),
+            Some(FileKind::Suite) => crate::suite::index_suite(&root.join(&entry.path)),
             _ => Indexed::of(FileIndex::NotATest),
         });
     }

@@ -1,7 +1,7 @@
 use crate::{
     ActionState, BENCH_UNAVAILABLE, ConfirmState, ImageFileWanted, RunPanelError, RunServices,
-    RunSettingsEvent, RunSettingsFrame, STAGE, ScopeChoice, WorkStep,
-    launch::{self, Launch, LaunchChoice, LaunchEvent, error},
+    RunSettingsEvent, RunSettingsFrame, STAGE, ScopeChoice, SuiteChoice, WorkStep,
+    launch::{self, Launch, LaunchChoice, LaunchEvent, SuiteLaunch, error},
 };
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
@@ -12,8 +12,8 @@ use hbs_schema::Name;
 use hbs_ui::{Button, FocusRegion, UiAppearance, focus_handle, icons::Icon, list::VirtualList};
 use hbs_workspace::{
     AnalysisEvent, ContextEvent, DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot,
-    FileIndex, FileKind, NavigatorEvent, ProjectEvent, ProjectState, SelectionSnapshot, Tags,
-    Target, TestKey,
+    FileIndex, FileKind, NavigatorEvent, ProjectEvent, ProjectState, ProjectSuite,
+    SelectionSnapshot, SuiteEntryFacts, SuiteFacts, Tags, Target, TestKey,
 };
 use std::{collections::HashSet, path::Path, rc::Rc, sync::Arc};
 
@@ -25,6 +25,10 @@ enum Row<'a> {
     Section(&'static str),
     Scope(&'a ScopeChoice),
     File(&'a Arc<Path>),
+    /// A run suite file of the project (ADR 0058).
+    Suite(&'a SuiteChoice),
+    /// An entry of the chosen run suite: its test file and selection, read only.
+    Entry(&'a SuiteEntryFacts),
     /// An image the first chosen profile declares; `None` is the row that says why there is
     /// none to choose.
     Image(Option<&'a Name>),
@@ -50,6 +54,12 @@ struct Choices {
     real_time: bool,
     profiles: Arc<[Arc<Path>]>,
     chosen_profiles: Arc<[Arc<Path>]>,
+    /// The project's run suite files (ADR 0058).
+    suites: Arc<[SuiteChoice]>,
+    /// The chosen suite and, when it is read, its entries.
+    chosen_suite: Option<Arc<Path>>,
+    entries: Arc<[SuiteEntryFacts]>,
+    profiles_set_by_suite: bool,
     generation: u64,
     selected: Option<RunScope>,
     selected_target: Option<Target>,
@@ -64,17 +74,42 @@ impl Choices {
             _ => 1,
         }
     }
+    /// The rows of the tests: the chosen suite's entries, or the files and the scopes over them.
+    fn test_rows(&self) -> usize {
+        if self.chosen_suite.is_some() {
+            self.entries.len()
+        } else {
+            self.files.len() + self.scopes.len()
+        }
+    }
+    /// The rows of the run suites: a section and one row each, none when the project has none.
+    fn suite_rows(&self) -> usize {
+        if self.suites.is_empty() {
+            0
+        } else {
+            1 + self.suites.len()
+        }
+    }
     fn row_of(&self, index: usize) -> Option<Row<'_>> {
         let lang = self.lang;
-        let scope_start = 1 + self.files.len();
-        let target = scope_start + self.scopes.len();
+        let tests_end = 1 + self.test_rows();
+        let target = tests_end + self.suite_rows();
         let profiles = target + 2;
         let image = profiles + self.profiles.len().div_ceil(2);
         let options = image + self.image_rows();
         match index {
             0 => Some(Row::Section(lang.label("Tests", "테스트"))),
-            i if i < scope_start => self.files.get(i - 1).map(Row::File),
-            i if i < target => self.scopes.get(i - scope_start).map(Row::Scope),
+            i if i < tests_end && self.chosen_suite.is_some() => {
+                self.entries.get(i - 1).map(Row::Entry)
+            }
+            i if i < tests_end => match self.files.get(i - 1) {
+                Some(file) => Some(Row::File(file)),
+                None => self.scopes.get(i - 1 - self.files.len()).map(Row::Scope),
+            },
+            i if i == tests_end && i < target => {
+                Some(Row::Section(lang.label("Run suites", "실행 묶음")))
+            }
+            i if i < target => self.suites.get(i - tests_end - 1).map(Row::Suite),
             i if i == target => Some(Row::Section(
                 lang.label("Target and profiles", "대상과 프로필"),
             )),
@@ -124,6 +159,70 @@ fn display_path(root: Option<&Path>, path: &Path) -> String {
         None => path.display().to_string(),
     }
 }
+/// The name a run suite row shows: the suite's own, or its file's name when it is not read.
+fn suite_name(choice: &SuiteChoice) -> String {
+    match &choice.suite {
+        ProjectSuite::Ready(facts) => facts.name.to_string(),
+        ProjectSuite::Unavailable(_) => choice.path.file_name().map_or_else(
+            || choice.path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
+    }
+}
+/// What an entry of a run suite selects of its file, as the suite writes it (ADR 0058): its tags
+/// and its tests, or the whole file.
+fn entry_selection(lang: hbs_ui::UiLanguage, entry: &SuiteEntryFacts) -> String {
+    let mut parts = Vec::new();
+    if !entry.tags.is_empty() {
+        let tags: Vec<&str> = entry.tags.iter().map(Name::as_str).collect();
+        parts.push(hbs_ui::ui_format!(
+            lang,
+            "Tag · {}",
+            "태그 · {}",
+            tags.join(", ")
+        ));
+    }
+    if !entry.tests.is_empty() {
+        let tests: Vec<&str> = entry.tests.iter().map(AsRef::as_ref).collect();
+        parts.push(hbs_ui::ui_format!(
+            lang,
+            "Test · {}",
+            "테스트 · {}",
+            tests.join(", ")
+        ));
+    }
+    if parts.is_empty() {
+        hbs_schema::language::StatusWord::File
+            .label_with(lang.labels())
+            .to_owned()
+    } else {
+        parts.join(" · ")
+    }
+}
+/// What the chosen suite `chosen` is among `suites`: its facts when the scan read it, or why the
+/// run cannot be its run.
+fn chosen_facts(
+    suites: &[SuiteChoice],
+    chosen: &Path,
+) -> Result<Arc<SuiteFacts>, hbs_schema::language::LocalizedText> {
+    match suites.iter().find(|c| c.path.as_ref() == chosen) {
+        Some(SuiteChoice {
+            suite: ProjectSuite::Ready(facts),
+            ..
+        }) => Ok(facts.clone()),
+        Some(SuiteChoice {
+            suite: ProjectSuite::Unavailable(words),
+            ..
+        }) => Err(words.clone()),
+        None => Err(crate::words(|lang| {
+            hbs_schema::language::StatusWord::NoSuchFileInTheProject
+                .label_with(lang.labels())
+                .to_owned()
+        })),
+    }
+}
+/// `묶음이 정함` / `Set by the suite`: what the chosen run suite decides, the person does not.
+const SET_BY_SUITE: (&str, &str) = ("Set by the suite", "묶음이 정함");
 fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
     Some(if on {
         lang.label("Selected", "선택됨").into()
@@ -133,8 +232,8 @@ fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
 }
 impl Choices {
     fn len(&self) -> usize {
-        self.scopes.len()
-            + self.files.len()
+        self.test_rows()
+            + self.suite_rows()
             + self.image_rows()
             + self.profiles.len().div_ceil(2)
             + 7
@@ -157,6 +256,29 @@ impl Choices {
                 (c.title.to_string(), detail)
             }
             Row::File(path) => (self.file_name(path), self.titles.get(path).cloned()),
+            Row::Suite(c) => {
+                let detail = match &c.suite {
+                    ProjectSuite::Unavailable(words) => {
+                        let reason = words.text(crate::model_language(lang));
+                        hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+                    }
+                    _ if self.chosen_suite.as_ref() == Some(&c.path) => {
+                        lang.label("Selected", "선택됨").to_owned()
+                    }
+                    ProjectSuite::Ready(facts) => {
+                        let n = facts.entries.len();
+                        hbs_ui::ui_format!(lang, "{n} entries", "항목 {n}")
+                    }
+                };
+                (
+                    hbs_ui::ui_format!(lang, "Run suite · {}", "실행 묶음 · {}", suite_name(c)),
+                    Some(detail.into()),
+                )
+            }
+            Row::Entry(entry) => (
+                self.file_name(&entry.file),
+                Some(entry_selection(lang, entry).into()),
+            ),
             Row::Image(Some(name)) => {
                 let chosen = self.overrides.iter().find(|o| o.name == *name);
                 (
@@ -265,6 +387,8 @@ struct Computed {
     root: Option<Arc<Path>>,
     profiles: Arc<[Arc<Path>]>,
     images: ImageNames,
+    /// The project's run suite files (ADR 0058), each with what the scan read of it.
+    suites: Arc<[SuiteChoice]>,
 }
 /// The entry of the project's test index of `path`.
 fn index_of<'p>(project: &'p ProjectState, path: &Path) -> Option<&'p FileIndex> {
@@ -353,6 +477,7 @@ fn choices(
 ) -> Computed {
     let mut profiles = Vec::new();
     let mut files: Vec<Arc<Path>> = Vec::new();
+    let mut suites: Vec<SuiteChoice> = Vec::new();
     let mut titles = std::collections::HashMap::new();
     let mut root = None;
     if let ProjectState::Ready(p) = project {
@@ -364,6 +489,15 @@ fn choices(
             let path = p.root().join(&entry.path);
             match p.kind(f.entry) {
                 Some(FileKind::DutProfile) => profiles.push(Arc::from(path.as_path())),
+                // A suite file the scan has not read is said so, never left out (ADR 0058).
+                Some(FileKind::Suite) => suites.push(SuiteChoice {
+                    path: Arc::from(path.as_path()),
+                    suite: p.suite(f.entry).cloned().unwrap_or_else(|| {
+                        ProjectSuite::Unavailable(crate::words(|lang| {
+                            lang.label("Searching", "찾는 중").to_owned()
+                        }))
+                    }),
+                }),
                 Some(FileKind::Test) => {
                     let path: Arc<Path> = path.into();
                     if let Some(FileIndex::Tests(tests)) = p.index(f.entry) {
@@ -399,6 +533,7 @@ fn choices(
         root,
         profiles: profiles.into(),
         images: images.unwrap_or_else(|| image_names(lang, profile)),
+        suites: suites.into(),
     }
 }
 /// The scopes over the chosen test files (FX-START, FR-UXB-25, FR-GAP-10 (2)): all of them, one
@@ -847,6 +982,9 @@ pub fn create_run_settings(
                 images: None,
                 image_overrides: Arc::from([]),
                 real_time: false,
+                suites: None,
+                chosen_suite: None,
+                profiles_set_by_suite: false,
             },
             choices: Rc::default(),
             generation: 0,
@@ -863,6 +1001,18 @@ impl RunSettingsView {
     }
     pub fn services(&self) -> &RunServices {
         &self.services
+    }
+    /// The words of each row of the choices as the list draws them, in order: its title and the
+    /// words beside it (a state, a reason, what a suite's entry selects). Empty before the
+    /// choices are known.
+    pub fn row_words(&self) -> Vec<(String, Option<String>)> {
+        (0..self.choices.len())
+            .filter_map(|i| self.choices.row_of(i))
+            .map(|row| {
+                let (title, detail) = self.choices.labels(row);
+                (title, detail.map(|d| d.to_string()))
+            })
+            .collect()
     }
     pub fn document(&self) -> Option<DocumentId> {
         self.document
@@ -903,7 +1053,9 @@ impl RunSettingsView {
         self.frame.dut = context.dut.clone();
         // The first chosen DUT profile is the workspace's (its analysis is the run's inputs);
         // when the workspace's changes elsewhere, the choice is that one again.
-        if self.frame.chosen_profiles.first() != context.dut.as_ref() {
+        if self.frame.chosen_profiles.first() != context.dut.as_ref()
+            && !self.frame.profiles_set_by_suite
+        {
             self.frame.chosen_profiles = context.dut.iter().cloned().collect();
         }
         self.set_confirm(cx);
@@ -965,6 +1117,7 @@ impl RunSettingsView {
                     root,
                     profiles,
                     images,
+                    suites,
                 } = computed;
                 if !scopes
                     .iter()
@@ -972,6 +1125,11 @@ impl RunSettingsView {
                 {
                     this.frame.scope = scopes.iter().find_map(|c| c.scope.clone());
                 }
+                // A run suite's entries are the run's files, each whole (ADR 0058): what the
+                // scan read of the suite now. A suite the scan no longer reads keeps its choice
+                // and says why it cannot run (`set_confirm`).
+                let entries = this.follow_suite(&suites, cx);
+                this.frame.suites = Some(suites.clone());
                 this.images = first
                     .clone()
                     .map(|first| (first, project.clone(), images.clone()));
@@ -1002,6 +1160,10 @@ impl RunSettingsView {
                         real_time: this.frame.real_time,
                         profiles,
                         chosen_profiles: this.frame.chosen_profiles.clone(),
+                        suites,
+                        chosen_suite: this.frame.chosen_suite.clone(),
+                        entries,
+                        profiles_set_by_suite: this.frame.profiles_set_by_suite,
                         generation,
                         selected: this.frame.scope.clone(),
                         debug: this.frame.debug,
@@ -1057,6 +1219,21 @@ impl RunSettingsView {
             ConfirmState::Working(w.clone())
         } else if self.choices.generation != self.generation {
             ConfirmState::Working(WorkStep::Inputs)
+        } else if let Some(Err(why)) = self
+            .frame
+            .chosen_suite
+            .as_deref()
+            .map(|chosen| chosen_facts(&self.choices.suites, chosen))
+        {
+            ConfirmState::Unavailable(why.text(crate::model_language(lang)).into())
+        } else if self.frame.chosen_suite.is_some() && self.frame.debug {
+            ConfirmState::Unavailable(
+                lang.label(
+                    "a run suite has no debug run",
+                    "실행 묶음은 디버그 실행이 없음",
+                )
+                .into(),
+            )
         } else if self.frame.chosen_files.is_empty() {
             ConfirmState::Unavailable(
                 lang.label("no test file chosen", "고른 테스트 파일 없음")
@@ -1093,6 +1270,14 @@ impl RunSettingsView {
                     // [Save and run] writes are named beside it (FR-UXB-27).
                     let mut saves: Vec<Arc<Path>> = Vec::new();
                     let mut state = ConfirmState::Run;
+                    // The suite file and its scope file are saved first too (ADR 0058): the run
+                    // reads their saved bytes.
+                    for path in self.suite_files() {
+                        if self.dirty_document(&path, cx) {
+                            saves.push(path);
+                            state = ConfirmState::SaveAndRun;
+                        }
+                    }
                     for id in self.chosen_documents(cx) {
                         match launch::confirm_state(
                             lang,
@@ -1135,6 +1320,119 @@ impl RunSettingsView {
         };
         self.frame.confirm = Some(state);
     }
+    /// The run is the run suite `suite` (ADR 0058, `hbs_view_run.md` "P2-C"), or the files the
+    /// person chooses again (`None`): the suite's entries are the test files, each whole, read
+    /// only; a suite that declares its DUT profiles sets them (`묶음이 정함`). The suite is one of
+    /// the project's that the scan read.
+    pub fn select_suite(
+        &mut self,
+        suite: Option<Arc<Path>>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        self.choosable(cx)?;
+        let Some(path) = suite else {
+            if self.frame.chosen_suite.take().is_some() {
+                self.frame.profiles_set_by_suite = false;
+                let context = self.services.context.read(cx).snapshot();
+                self.frame.chosen_profiles = context.dut.iter().cloned().collect();
+                self.frame.chosen_files = self
+                    .document
+                    .and_then(|id| self.services.documents.read(cx).snapshot(id))
+                    .filter(|d| hbs_workspace::kind_of(&d.path) == FileKind::Test)
+                    .map(|d| Arc::from([d.path.clone()]))
+                    .unwrap_or_else(|| Arc::from([]));
+                self.frame.scope = None;
+            }
+            self.refresh(cx);
+            return Ok(());
+        };
+        let facts = chosen_facts(&self.choices.suites, &path).map_err(error)?;
+        if let Some(duts) = &facts.duts {
+            if let Some(outside) = duts.iter().find(|p| !self.choices.profiles.contains(p)) {
+                let outside = outside.display().to_string();
+                return Err(error(crate::words(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "DUT profile outside this project · {outside}",
+                        "프로젝트에 없는 DUT 프로필 · {outside}"
+                    )
+                })));
+            }
+            if duts.len() > 1
+                && self.services.context.read(cx).snapshot().target == Some(Target::Bench)
+            {
+                return Err(error(crate::words(|lang| {
+                    lang.label(
+                        "a bench run takes one DUT profile",
+                        "벤치 실행은 DUT 프로필 하나로 돈다",
+                    )
+                })));
+            }
+            if let Some(first) = duts.first() {
+                self.choose_dut(first.clone(), cx)?;
+            }
+            self.frame.chosen_profiles = duts.clone();
+            self.frame.profiles_set_by_suite = true;
+        } else {
+            self.frame.profiles_set_by_suite = false;
+        }
+        self.frame.chosen_suite = Some(path);
+        self.frame.chosen_files = facts.entries.iter().map(|e| e.file.clone()).collect();
+        self.frame.scope = Some(RunScope::File);
+        self.refresh(cx);
+        Ok(())
+    }
+    /// What the chosen run suite is now among the scan's `suites`: its entries become the run's
+    /// files, each whole, and the profiles it declares the run's. Nothing without a chosen suite.
+    fn follow_suite(
+        &mut self,
+        suites: &[SuiteChoice],
+        cx: &mut Context<Self>,
+    ) -> Arc<[SuiteEntryFacts]> {
+        let Some(chosen) = self.frame.chosen_suite.clone() else {
+            return Arc::from([]);
+        };
+        self.frame.scope = Some(RunScope::File);
+        let Ok(facts) = chosen_facts(suites, &chosen) else {
+            return Arc::from([]);
+        };
+        self.frame.chosen_files = facts.entries.iter().map(|e| e.file.clone()).collect();
+        match &facts.duts {
+            Some(duts) => {
+                self.frame.chosen_profiles = duts.clone();
+                self.frame.profiles_set_by_suite = true;
+            }
+            None if self.frame.profiles_set_by_suite => {
+                self.frame.profiles_set_by_suite = false;
+                let context = self.services.context.read(cx).snapshot();
+                self.frame.chosen_profiles = context.dut.iter().cloned().collect();
+            }
+            None => {}
+        }
+        facts.entries.clone()
+    }
+    /// The chosen run suite's own files: the suite file and its scope file.
+    fn suite_files(&self) -> Vec<Arc<Path>> {
+        let Some(chosen) = &self.frame.chosen_suite else {
+            return Vec::new();
+        };
+        let mut files = vec![chosen.clone()];
+        if let Ok(facts) = chosen_facts(&self.choices.suites, chosen)
+            && let Some(scope) = &facts.scope
+        {
+            files.push(scope.clone());
+        }
+        files
+    }
+    /// Whether the file at `path` is open with unsaved edits.
+    fn dirty_document(&self, path: &Path, cx: &App) -> bool {
+        let documents = self.services.documents.read(cx);
+        documents.ids().into_iter().any(|id| {
+            documents
+                .snapshot(id)
+                .is_some_and(|d| d.path.as_ref() == path && d.dirty)
+        })
+    }
     pub fn select_scope(
         &mut self,
         scope: RunScope,
@@ -1149,6 +1447,11 @@ impl RunSettingsView {
         if self.generation != self.choices.generation {
             return Err(error(crate::words(|lang| {
                 lang.label("Searching", "찾는 중")
+            })));
+        }
+        if self.frame.chosen_suite.is_some() {
+            return Err(error(crate::words(|lang| {
+                lang.label(SET_BY_SUITE.0, SET_BY_SUITE.1)
             })));
         }
         if !self
@@ -1179,6 +1482,23 @@ impl RunSettingsView {
         Ok(())
     }
     pub fn select_dut(
+        &mut self,
+        profile: Arc<Path>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        self.profiles_free()?;
+        self.choose_dut(profile, cx)
+    }
+    /// The DUT profiles are the person's to choose: no chosen run suite declares them.
+    fn profiles_free(&self) -> Result<(), RunPanelError> {
+        if self.frame.profiles_set_by_suite {
+            return Err(error(crate::words(|lang| {
+                lang.label(SET_BY_SUITE.0, SET_BY_SUITE.1)
+            })));
+        }
+        Ok(())
+    }
+    fn choose_dut(
         &mut self,
         profile: Arc<Path>,
         cx: &mut Context<Self>,
@@ -1264,6 +1584,11 @@ impl RunSettingsView {
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.choosable(cx)?;
+        if self.frame.chosen_suite.is_some() {
+            return Err(error(crate::words(|lang| {
+                lang.label(SET_BY_SUITE.0, SET_BY_SUITE.1)
+            })));
+        }
         if let Some(outside) = files.iter().find(|f| !self.choices.files.contains(f)) {
             let outside = outside.display().to_string();
             return Err(error(crate::words(|lang| {
@@ -1306,6 +1631,7 @@ impl RunSettingsView {
         profiles: Vec<Arc<Path>>,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        self.profiles_free()?;
         self.choosable(cx)?;
         let Some(first) = profiles.first().cloned() else {
             return Err(error(crate::words(|lang| {
@@ -1345,7 +1671,7 @@ impl RunSettingsView {
         } else {
             chosen.first().cloned().unwrap_or(first)
         };
-        self.select_dut(first, cx)?;
+        self.choose_dut(first, cx)?;
         self.frame.chosen_profiles = chosen.into();
         self.refresh(cx);
         Ok(())
@@ -1357,6 +1683,7 @@ impl RunSettingsView {
         profile: Arc<Path>,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        self.profiles_free()?;
         let mut chosen = self.frame.chosen_profiles.to_vec();
         match chosen.iter().position(|p| *p == profile) {
             Some(_) if chosen.len() == 1 => return Ok(()),
@@ -1492,7 +1819,19 @@ impl RunSettingsView {
         })?;
         self.frame.message = None;
         let bench = self.services.context.read(cx).snapshot().target == Some(Target::Bench);
+        let suite = match &self.frame.chosen_suite {
+            Some(path) => {
+                let facts = chosen_facts(&self.choices.suites, path).map_err(error)?;
+                Some(SuiteLaunch {
+                    path: path.clone(),
+                    files: facts.entries.iter().map(|e| e.file.clone()).collect(),
+                    scope: facts.scope.clone(),
+                })
+            }
+            None => None,
+        };
         let choice = LaunchChoice {
+            suite,
             files: self.frame.chosen_files.to_vec(),
             scope,
             profiles: self.frame.chosen_profiles.to_vec(),
@@ -1646,7 +1985,14 @@ impl RunSettingsView {
                         ),
                 );
             }
-            if start == 0 && self.choices.selected_target == Some(Target::Simulation) {
+            if start == 0 && self.choices.profiles_set_by_suite {
+                group = group.child(
+                    div()
+                        .text_size(gpui::px(style.metrics.body_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                        .child(lang.label(SET_BY_SUITE.0, SET_BY_SUITE.1)),
+                );
+            } else if start == 0 && self.choices.selected_target == Some(Target::Simulation) {
                 group = group.child(
                     div()
                         .text_size(gpui::px(style.metrics.body_size()))
@@ -1822,11 +2168,12 @@ impl RunSettingsView {
             }
             return element.into_any_element();
         }
-        let radio = matches!(row, Row::Scope(_));
-        let file = matches!(row, Row::File(_));
+        let radio = matches!(row, Row::Scope(_) | Row::Suite(_));
+        let file = matches!(row, Row::File(_) | Row::Entry(_));
         let chosen = match row {
             Row::File(path) => Some(self.choices.chosen_files.contains(path)),
             Row::Scope(c) => Some(c.scope.is_some() && c.scope == self.choices.selected),
+            Row::Suite(c) => Some(self.choices.chosen_suite.as_ref() == Some(&c.path)),
             _ => None,
         };
         let (label, detail) = self.choices.labels(row);
@@ -1907,6 +2254,17 @@ impl RunSettingsView {
                 }))),
             },
             Some(Row::File(file)) => self.toggle_file(file.clone(), cx),
+            Some(Row::Suite(c)) => {
+                let path = c.path.clone();
+                if self.frame.chosen_suite.as_ref() == Some(&path) {
+                    self.select_suite(None, cx)
+                } else {
+                    self.select_suite(Some(path), cx)
+                }
+            }
+            Some(Row::Entry(_)) => Err(error(crate::words(|lang| {
+                lang.label(SET_BY_SUITE.0, SET_BY_SUITE.1)
+            }))),
             Some(Row::Image(Some(name))) => {
                 if self.frame.image_overrides.iter().any(|o| o.name == *name) {
                     self.clear_image(name, cx)
@@ -1927,6 +2285,11 @@ impl RunSettingsView {
                     .to_owned(),
             }))),
             Some(Row::RealTime) => self.set_real_time(!self.frame.real_time, cx),
+            Some(Row::Profiles(..)) if self.frame.profiles_set_by_suite => {
+                Err(error(crate::words(|lang| {
+                    lang.label(SET_BY_SUITE.0, SET_BY_SUITE.1)
+                })))
+            }
             Some(Row::Profiles(paths, _)) => {
                 let p = &paths[self.profile_column.min(paths.len() - 1)];
                 // A simulation runs each chosen profile; a bench run takes one (judgment D-28).
@@ -2253,6 +2616,9 @@ mod confirm_words {
             images: None,
             image_overrides: Arc::from([]),
             real_time: false,
+            suites: None,
+            chosen_suite: None,
+            profiles_set_by_suite: false,
         }
     }
 

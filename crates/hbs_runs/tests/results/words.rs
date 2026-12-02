@@ -473,3 +473,60 @@ fn a_test_an_end_cut_is_aborted_with_that_end_as_its_reason() {
         None
     );
 }
+
+/// SUITE-G (ADR 0058, ux 3's row 「실행 묶음」): a test of a suite whose setup failed is
+/// `오류(묶음 준비 실패)` / `Error (Suite setup failed)`, an end that aborted a test keeps its own
+/// words, and a test of no such fact has none; the suite's stop is `묶음 중단 · <판정>`; the
+/// panel's end fact counts the tests the suite's stop left unrun, and only those. Catches the
+/// reason dropped (a bare `오류`), the suite's words written by hand elsewhere in another
+/// spelling than ux 3's, and an unrun test of another end counted as the suite's.
+#[test]
+fn the_suites_words_are_ux_3s_in_both_languages() {
+    use hbs_schema::{Verdict, VerdictKind};
+    let mut failed = cut_test(Verdict::Error, None, None);
+    failed.suite_setup_failed = true;
+    assert_eq!(
+        test_verdict_reason_in(English, &failed).as_deref(),
+        Some("Error (Suite setup failed)")
+    );
+    assert_eq!(
+        test_verdict_reason_in(Korean, &failed).as_deref(),
+        Some("오류(묶음 준비 실패)")
+    );
+    let cut = cut_test(Verdict::Aborted, None, Some(NotRunReason::SafetyRequested));
+    assert_eq!(
+        test_verdict_reason_in(Korean, &cut).as_deref(),
+        Some("중단(안전 상태로)")
+    );
+    assert_eq!(
+        test_verdict_reason_in(Korean, &cut_test(Verdict::Error, None, None)),
+        None
+    );
+    assert_eq!(
+        suite_stop_text_in(Korean, VerdictKind::Fail),
+        "묶음 중단 · 실패"
+    );
+    assert_eq!(
+        suite_stop_text_in(English, VerdictKind::Inconclusive),
+        "Suite stopped · Indeterminate"
+    );
+    let unrun = |reason| hbs_record::NotRunEvent {
+        step: cut.step.clone(),
+        title: "T".into(),
+        reason,
+    };
+    let left = [
+        unrun(NotRunReason::SuiteStopped),
+        unrun(NotRunReason::Stopped),
+        unrun(NotRunReason::SuiteStopped),
+    ];
+    assert_eq!(
+        suite_stopped_text_in(Korean, &left).as_deref(),
+        Some("미평가(묶음 중단) · 2")
+    );
+    assert_eq!(
+        suite_stopped_text_in(English, &left).as_deref(),
+        Some("Not evaluated (Suite stopped) · 2")
+    );
+    assert_eq!(suite_stopped_text_in(Korean, &left[1..2]), None);
+}

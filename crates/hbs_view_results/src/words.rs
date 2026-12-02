@@ -635,6 +635,37 @@ pub(crate) fn run_context(
             Icon::File,
         ));
     }
+    // A run suite (record version 5, ADR 0058): its name and its stop policy, the verdict words
+    // that stop it, or none (it runs to the end).
+    if let Some(suite) = &h.suite {
+        lines.push(HeaderFact::new(
+            lang.label("Run suite", "실행 묶음"),
+            suite.name.as_str().to_owned(),
+            Icon::Info,
+        ));
+        let model = crate::model_language(lang);
+        let words: Vec<&str> = suite
+            .stop_on
+            .iter()
+            .map(|word| {
+                let kind = match word {
+                    hbs_schema::StopOn::Fail => hbs_schema::VerdictKind::Fail,
+                    hbs_schema::StopOn::Inconclusive => hbs_schema::VerdictKind::Inconclusive,
+                    hbs_schema::StopOn::Error => hbs_schema::VerdictKind::Error,
+                };
+                hbs_runs::verdict_word_in(model, kind)
+            })
+            .collect();
+        lines.push(HeaderFact::new(
+            lang.label("Stop policy", "중단 정책"),
+            if words.is_empty() {
+                lang.label("None", "없음").to_owned()
+            } else {
+                words.join(", ")
+            },
+            Icon::Info,
+        ));
+    }
     lines.push(HeaderFact::new(
         lang.label("Selection", "선택"),
         selection_value(lang, &h.selection),
@@ -886,6 +917,17 @@ pub(crate) fn run_end(
 ) -> String {
     let word = hbs_runs::not_run_text_in(crate::model_language(lang), end.reason);
     end_row(lang, record, &word, end.step.as_ref(), end.at.0, end.clock)
+}
+/// The stop of a run suite (record version 5, the `suite_stop` line; ADR 0058): its word and
+/// the verdict that stopped it, where and when, as an end's row: `묶음 중단 · 실패 ·
+/// fail_current.hbt · 3줄 · 기록 · 1 s · 가상`.
+pub(crate) fn suite_stop(
+    lang: hbs_ui::UiLanguage,
+    record: &hbs_runs::RunResults,
+    stop: &hbs_record::version5::SuiteStopEvent,
+) -> String {
+    let word = hbs_runs::suite_stop_text_in(crate::model_language(lang), stop.verdict);
+    end_row(lang, record, &word, Some(&stop.step), stop.at.0, stop.clock)
 }
 /// The row of an end the record names: `<word> · <place> · 기록 · <at> · <clock>`.
 fn end_row(

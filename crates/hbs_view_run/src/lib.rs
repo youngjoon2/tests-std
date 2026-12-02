@@ -91,6 +91,9 @@ pub struct RunFrame {
     pub stop: Option<ActionState>,
     pub rerun: Option<ActionState>,
     pub message: Option<SharedString>,
+    /// The run suite of the current run (ADR 0058, `hbs_view_run.md` "P2-C"): `실행 묶음 ·
+    /// <이름>` / `Run suite · <name>`; `None` for a run that is no suite's, and with no run.
+    pub suite: Option<SharedString>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkStep {
@@ -112,6 +115,13 @@ pub struct ScopeChoice {
     pub title: Arc<str>,
     pub scope: Option<RunScope>,
     pub availability: ActionState,
+}
+/// A run suite file of the project the run settings offer (ADR 0058): its path and what the
+/// project's scan read of it (`hbs_workspace::ProjectSuite`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuiteChoice {
+    pub path: Arc<Path>,
+    pub suite: hbs_workspace::ProjectSuite,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunSettingsFrame {
@@ -142,6 +152,17 @@ pub struct RunSettingsFrame {
     pub image_overrides: Arc<[hbs_runs::RunImage]>,
     /// Real speed of a simulation run (FR-GAP-14).
     pub real_time: bool,
+    /// The project's run suite files (ADR 0058), in the project's order; `None` before they are
+    /// known.
+    pub suites: Option<Arc<[SuiteChoice]>>,
+    /// The run suite the run is (`hbs_view_run.md` "P2-C"): its entries are then the test files
+    /// ([`RunSettingsFrame::chosen_files`]) and their selections, read only, and the scope is the
+    /// whole of each entry ([`RunScope::File`]). `None`: the person chooses the files.
+    pub chosen_suite: Option<Arc<Path>>,
+    /// The chosen suite declares the run's DUT profiles (`duts`): they are
+    /// [`RunSettingsFrame::chosen_profiles`] and no other can be chosen (`묶음이 정함` / `Set by
+    /// the suite`).
+    pub profiles_set_by_suite: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunSettingsEvent {

@@ -52,6 +52,8 @@ pub(crate) enum Decoder {
     CsvMap,
     /// `hbs_catalog::decode_type`.
     TypeFile,
+    /// `hbs_bench::suite::decode_suite`: a run suite file (ADR 0058).
+    Suite,
 }
 
 /// The language of a document of `kind`.
@@ -65,6 +67,7 @@ pub(crate) fn language(kind: FileKind) -> Language {
         FileKind::CsvMap => Language::Toml(Decoder::CsvMap),
         FileKind::PackManifest => Language::Toml(Decoder::Manifest),
         FileKind::TypeFile => Language::Toml(Decoder::TypeFile),
+        FileKind::Suite => Language::Toml(Decoder::Suite),
         // `FileKind` is `#[non_exhaustive]`: a kind this crate has no reading of is analysed as
         // `Other` is, never guessed to be one of the above.
         _ => Language::Unread,
