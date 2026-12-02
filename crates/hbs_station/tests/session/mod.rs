@@ -370,3 +370,105 @@ async fn departure_closes_even_a_late_open_and_never_sends_shutdown(cx: &mut Tes
     }
     fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
 }
+
+/// Package LOAD-3: `fixtures::time_heartbeat` times the `Ready` session's one heartbeat task with
+/// the interval it is given, on the product's send path. Here the interval is the test's own: a
+/// tick the test fires. Each tick sends exactly one heartbeat (the task arms its next interval
+/// only after the send was written), the executor's clock no longer sends any, and before a
+/// session is `Ready` the fixture changes nothing. Catches a fixture that leaves the executor's
+/// timer in charge (no interval armed, or heartbeats beside the ticks), a tick that sends
+/// nothing or twice, and one that starts a heartbeat outside a `Ready` session.
+#[cfg(feature = "fixtures")]
+#[gpui::test]
+async fn a_given_interval_times_the_ready_sessions_heartbeat(cx: &mut TestAppContext) {
+    use futures::channel::{mpsc, oneshot};
+    if supervised("session::a_given_interval_times_the_ready_sessions_heartbeat") {
+        return;
+    }
+    let scratch = hbs_testkit::scratch_dir("station-timed-heartbeat");
+    let executable = handshake_replay(&scratch);
+    let journal = hbs_testkit::peer::journal_path(&executable);
+    let service = station(executable, cx);
+    let executor = cx.executor();
+    executor.allow_parking();
+    // Each interval the task arms is a tick the test fires; the armed ticks come in order.
+    let (arm, mut armed) = mpsc::unbounded::<oneshot::Sender<()>>();
+    let interval = move || {
+        let (fire, fired) = oneshot::channel::<()>();
+        arm.unbounded_send(fire)
+            .unwrap_or_else(|error| panic!("the test's ticks are gone: {error}"));
+        async move {
+            let _ = fired.await;
+        }
+    };
+    let before = service.update(cx, |s, cx| {
+        hbs_station::fixtures::time_heartbeat(s, interval.clone(), cx)
+    });
+    assert!(
+        !before,
+        "a session that is not Ready has no heartbeat to time"
+    );
+    // The fixture replaces the product's task in the same flush as `SessionReady`, before the
+    // executor's clock can move.
+    let _timed = cx.update(|cx| {
+        cx.subscribe(&service, move |service, event: &StationEvent, cx| {
+            if let StationEvent::SessionReady { .. } = event {
+                let interval = interval.clone();
+                let timed = service.update(cx, |s, cx| {
+                    hbs_station::fixtures::time_heartbeat(s, interval, cx)
+                });
+                assert!(timed, "the Ready session's heartbeat was not timed");
+            }
+        })
+    });
+    let mut events = cx.events(&service);
+    service
+        .update(cx, |s, cx| s.start_session(cx))
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let mut tick = armed
+        .next()
+        .await
+        .unwrap_or_else(|| panic!("no interval was armed"));
+    for _ in 0..3 {
+        assert!(tick.send(()).is_ok(), "the heartbeat task is gone");
+        // The next interval is armed only after this tick's heartbeat was written.
+        tick = armed
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("no interval was armed after a tick"));
+    }
+    // The executor's clock sends nothing now.
+    executor.advance_clock(Duration::from_millis(4 * HEARTBEAT_INTERVAL_MS));
+    cx.run_until_parked();
+    assert!(
+        armed.try_recv().is_err(),
+        "an interval was armed without a tick"
+    );
+    service
+        .update(cx, |s, cx| s.end_session(cx))
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    loop {
+        if let StationEvent::Changed(s) = events
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("model event stream closed"))
+            && let SessionState::Ended(end) = &s.session
+        {
+            assert_eq!(end, &SessionEnd::Exited { code: 0 });
+            break;
+        }
+    }
+    drop(tick);
+    let (_, prefix) = heartbeat_aside();
+    let exchanges = fs::read_to_string(journal).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(
+        exchanges
+            .lines()
+            .skip(1)
+            .filter(|line| line.starts_with(prefix))
+            .count(),
+        3,
+        "{exchanges}"
+    );
+    fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
+}

@@ -2531,7 +2531,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - `gate::crash::ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan`: 시험은 심장박동을 보내지 않고 시뮬레이터의 대본 줄(`hbs-sim: fault …; device.invoke; no_reply`)을 20 s 기다렸다. 부하로 실행이 그 호출에 닿기 전에 3 s의 심장박동 기한이 지나면 엔진이 실행을 안전화해 그 줄은 오지 않았다(main `9965fd4b`의 전체 gate: 맞는 complete 줄 없음). 이제 그 줄을 기다리는 동안 0.5 s마다 심장박동을 보낸다(앱의 주기). 기다리는 사건: 대본의 그 줄. 한도는 엔진 프로세스의 감독 한도(60 s)이고 고장 난 경우만 묶는다.
   - 같은 꼴로 함께 고친 것: `tests/control`의 `eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`(심장박동 없이 시뮬레이터의 준비 줄을 기다렸다. 이제 기다리는 동안 심장박동을 보낸다. 심장박동 만료 시험은 일부러 보내지 않는다). `tests/bench_run/interactive`의 대본 줄 기다림(`callback_faults`, `debug_faults`의 `resumed_late`, `dll_fault`, `exchange_faults`, `fx_bench`, `manual`, `opening`, `protection_faults`)은 8~20 s 동안 심장박동 없이 기다렸다. 이제 시험 소유자의 `Client::journal_line`이 0.5 s마다 심장박동을 보내며 그 줄을 기다린다(한도는 사례의 감독 한도).
   - 끝 코드의 경합: 기록을 쓰지 못해 벤치 세션이 스스로 끝나는 사례(`callback_faults`의 `record`, `debug_faults`의 `record`·`manual_record`, `manual`의 `record_disarmed`·`record_armed`)는 그 끝과 시험의 입력 끝이 경합해 엔진의 끝 코드가 0이기도 2이기도 했다. 시험은 세션이 닫혔다는 관찰(`bench.changed`의 `closed`)을 기다린 뒤 입력을 닫는다(`Client::until_closed`): 그러면 쥔 것이 없어 0이다.
-  - 같은 꼴로 남은 것(고치지 않음): 데모 팩 드라이버와 루프백 재생 상대를 쓰는 `bench_run`의 다른 시험(응답 기한 200 ms. 팩 다이제스트가 바뀌면 손으로 쓴 레지스트리 다이제스트가 있는 시험(`only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`)의 손 값을 다시 지어야 해서 이 꾸러미에서는 하지 않았다), `hbs_link` 적합성 연결의 프로세스 띄우기 기한 5 s(`conformance/connection.rs`의 `LIMIT`, 제품 상수).
+  - 같은 꼴로 남은 것(고치지 않음): 데모 팩 드라이버와 루프백 재생 상대를 쓰는 `bench_run`의 다른 시험(응답 기한 200 ms. 팩 다이제스트가 바뀌면 손으로 쓴 레지스트리 다이제스트가 있는 시험(`only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`)의 손 값을 다시 지어야 해서 이 꾸러미에서는 하지 않았다), `hbs_link` 적합성 연결의 프로세스 띄우기 기한 5 s(`conformance/connection.rs`의 `LIMIT`, 제품 상수). 뒤에 바뀜: 그 `bench_run` 시험 가운데 부하에서 떨어진 것은 꾸러미 LOAD-2가 고쳤다(아래 「꾸러미 LOAD-2」).
 - **코드 명령 메모리 적합성의 까닭(E3).** `hbs pack test`의 `<명령> <digest> failed · <까닭>`에서 까닭은 콘솔 언어다(앞에는 영어뿐이었다). 줄의 꼴(`passed`, `failed`, `·`의 자리)은 그대로다.
   - 호스트가 짓는 글은 두 언어의 짝이다(`src/packs/command_test.rs`). 연결의 고장은 `hbs_link::command::Fault`의 `words`(`hbs_link.md`의 「FU3-ENG」)이고, 엔진의 거부 글(`hbs_engine::command::prepare`의 `Detail`), 명령이 보낸 줄, 전송과 운영체제의 원문은 원문 그대로다.
   - 실행 호스트(`src/packs/command/host.rs`)가 엔진에 주는 같은 고장의 글, 곧 `CallReply`의 `detail`과 기록의 바이트는 `Fault::detail`이고 앞과 같다(`packs/command/values.rs`의 `run`, `invoked`, `finished_on`, `hbs_link`의 `PackProcess`). 실행 호스트의 콘솔 줄(`<팩>: <글>`)도 같은 `detail`이라 바이트가 같다.
@@ -2561,7 +2561,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 같은 꼴로 더한 것, `tests/pack_commands/external.rs`: `explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformance`, `the_reason_of_a_failed_memory_vector_is_in_the_console_language`(코드 명령의 적합성, 기한 5 s), `the_two_file_python_template_binds_only_the_approved_interpreter_and_reports_a_failed_vector`(재생 상대가 인터프리터 자리에 선 적합성 세션, `LIMIT` 5 s).
 - **함께 고친 부하의 경합(기한이 아님).** `tests/bench_run/interactive/dll_fault.rs`의 `blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed`는 대역 DLL의 일지 줄(`read_memory 0x1000 0 1`)을 본 뒤 선택 파일을 `attach return -19`로 바꾼다. 대역은 일지를 먼저 쓰고 선택을 읽었으므로, 부하로 그 사이가 벌어지면 붙잡혀야 할 읽기가 바뀐 선택을 읽고 `Done`으로 끝나 기록에 `Unknown`이 없었다(이 꾸러미의 첫 핵심 gate). 이제 대역은 선택을 먼저 읽고 일지를 쓴다(`hbs_testkit.md` 16절의 「뒤에 바뀜」). 시험이 기다리는 사건(일지의 그 줄)은 그대로이고, 그 줄이 보이면 그 호출의 선택은 이미 정해졌다.
 - **비용.** 이 시험들이 도는 동안 같은 실행 파일의 다른 감독된 시험은 기다린다. 실행 파일 전체가 그만큼 길어진다(꾸러미의 PC에서 한 번 128 s였던 것이 세 번 187~189 s).
-- **남은 것.** 다른 시험 프로세스와 이 PC의 다른 일(다른 worktree의 gate, 빌드)은 막지 않는다. 그 부하가 크면 이 시험들도 기한으로 떨어질 수 있다. 같은 꼴이나 적합성이 아닌 것: 데모 팩의 응답 기한 200 ms에 기대는 `bench_run`의 시험(판정 J75의 3, 보류)은 그대로다.
+- **남은 것.** 다른 시험 프로세스와 이 PC의 다른 일(다른 worktree의 gate, 빌드)은 막지 않는다. 그 부하가 크면 이 시험들도 기한으로 떨어질 수 있다. 같은 꼴이나 적합성이 아닌 것: 데모 팩의 응답 기한 200 ms에 기대는 `bench_run`의 시험(판정 J75의 3, 보류)은 그대로다. 뒤에 바뀜(꾸러미 LOAD-2): 그 `bench_run` 시험은 고쳤고, 적합성 시험에서 실제로 묶는 기한은 팩이 선언한 `reply_timeout`이었다(아래 「꾸러미 LOAD-2」).
 - **근거.** 같은 실행 파일을 기본 병렬로 세 번 돌려 모두 통과했다(꾸러미 FU3-CONF 보고).
 
 ## 꾸러미 FU3-FIX-C: 독립 리뷰의 고침 (엔진의 끝 코드, 명령줄 시험)
@@ -2599,6 +2599,33 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - **`tests/bench_run/interactive/debug_faults.rs`의 `pending_manual_read_refuses_four_resume_operations_without_closing_the_debug_session`(시간 가정).**
   - 원인: 상대가 수동 읽기(`SPEED?`)의 답을 붙잡은 채 시험이 재개 조작 넷의 거부를 하나씩 받았다. 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이고 데모 팩의 `reply_timeout`은 200 ms다. 부하로 넷의 왕복이 200 ms를 넘으면 수동 읽기가 기한으로 끝나 `Done`이 아니었다(그 사례의 `manual.outcome` 단언).
   - 고침: 이 사례는 `Case::patient_driver`(응답 기한 30 s, 꾸러미 FU3-ENG E2)를 쓰고, 그 팩의 레지스트리 다이제스트를 손으로 다시 지었다(`interactive/safety.rs`의 `PATIENT_REGISTRY`. `sha256sum`과 PowerShell의 .NET SHA-256 둘로 계산했고, 같은 방법이 앞의 `REGISTRY`를 다시 낸다). 남은 실시간 경계는 호출 기한 5 s(제품 상수 `CALL_DEADLINE_MS`)다: 넷의 왕복이 그 안이어야 한다. 넷을 한꺼번에 보낼 수는 없다. 엔진은 디버그 조작을 하나씩 받고, 앞의 것이 답받기 전의 것은 `busy`(`debug_control_pending`)로 거부한다.
+- 뒤에 바뀜(꾸러미 LOAD-2): 같은 원인으로 남았던 시험은 아래 「꾸러미 LOAD-2」.
+
+## 꾸러미 LOAD-2: 데모 팩 200 ms 계열의 시험 (판정 J75의 3, J119)
+
+원인은 둘이었다. 둘 다 시험의 시간 가정이고, 감독기는 원인이 아니다. 제품의 기한과 상수, 계약, 엔진 끝 코드 표(J73·J75·J76)는 바꾸지 않았다. 셋째 무리(적합성)는 시험 쪽에서 고칠 수 없어 그대로 두었다. 원인을 가른 일시 계측(상대나 재시작을 늦추는 것)은 커밋하지 않았다.
+
+- **응답 기한 200 ms.** 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이고 데모 팩의 `reply_timeout`은 200 ms다. 부하로 드라이버나 상대의 차례가 그만큼 늦으면 상대의 답이 오기 전에 교환이 끝났다.
+  - `tests/bench_run/interactive/manual.rs`의 `direct_manual_scope_pins_the_approved_endpoint_limits_and_preserves_project_inputs`: 연결의 신원 질의가 끝나 `link_failed`, 또는 수동 읽기가 `unknown`.
+  - `tests/bench_run/interactive/safety.rs`의 `explicit_safety_during_end_readback_revokes_once`, `explicit_safety_while_idle_revokes_once`(같은 함수의 `explicit_safety_during_run_revokes_once`도): 확인 읽기(`STATE?`)가 끝나 `SafeUnconfirmed`. 끝 되읽기 사례는 상대가 그 답을 붙잡은 채 시험의 요청과 거부가 오가므로 200 ms가 특히 빠듯했다.
+  - `tests/bench_run/interactive/streams.rs`의 `uncredited_monitor_batches_leave_a_gap_while_the_bench_finishes_and_accepts_control`: 읽기 32 가운데 일부만 값을 얻었다(지시서의 관찰: 30, 19).
+  - `tests/bench_run/mod.rs`의 `required_target_is_checked_before_open_and_saved_substitution_is_replayed`: 복구의 확인이 끝나 `Unconfirmed`.
+  - 근거: 상대가 둘째 교환부터 답마다 300 ms 늦게 쓰게 한 계측에서 옛 시험은 모두 그 꼴로 떨어졌다(`Unknown`, `SafeUnconfirmed`, 32 중 0, `통전 가능성 남음`). 새 시험은 같은 계측에서 모두 통과했다.
+  - 고침: `Case::patient_driver`(30 s). 시작이 있는 시험은 그 팩의 `PATIENT_REGISTRY`로 시작한다(`run_request_with`). `required_target_…`는 스스로 고쳐 쓰는 기술 파일에 같은 바꿈을 더한다(`bench_run/mod.rs`의 `patient`, `patient_driver`도 그것을 쓴다). 200 ms 자체를 보던 시험은 없었다. 남은 실시간 경계는 호출 기한 5 s(`CALL_DEADLINE_MS`)다.
+- **안전 전용 재시작의 기한.** `tests/bench_run/interactive.rs`의 `a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unknown`과 `tests/bench_run/interactive/safety.rs`의 `heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel`.
+  - 원인: 확인 읽기가 RUNNING이면 사다리는 어댑터를 끝내고 안전 전용 재시작을 한다. 재시작은 사다리의 기한(`request_ms`, 5 s) 안에 끝나야 한다. 루프백 상대는 연결을 하나만 받아 재시작의 연결을 거절했다. 닫힌 루프백 포트로의 연결은 Windows에서 SYN 재시도 뒤 약 2 s에 거절된다(부하 없이 잰 재시작: 2.13 s). 부하로 재시작 프로세스의 시작이 남은 약 3 s를 넘으면 채널은 기한으로 알 수 없음이 되고, 그 원인은 `restart_failed`가 아니라 읽기의 `safe_unconfirmed`였다(첫 시험의 실패).
+  - 늦은 결과: 기한 뒤에 온 재시작의 결과는 엔진이 받을 데가 없어 벤치 세션이 `hbs: internal error: engine refused host input: no safe-only restart is pending`로 끝났다(`bench.changed`의 `closed`, `detail` `invalid_request`). 그 뒤 엔진은 쥔 것이 없어 심장박동을 재지 않았고, 심장박동을 끊고 끝을 기다리던 둘째 시험은 소유자 프로세스의 한도(60 s)에서 떨어졌다. 재시작을 6 s 늦추는 계측으로 두 꼴을 결정적으로 재현했다. 이 제품 동작은 고치지 않았다(「남은 것」).
+  - 고침: 루프백 상대의 선택 `close_later_connections()`(`hbs_testkit.md` 12.4절)로 재시작의 연결을 받자마자 닫는다. 재시작은 흐름의 끝을 보고 바로 `restart_failed`로 끝난다(부하 없이 0.13 s). 두 시험은 `patient_driver`도 쓴다(RUNNING을 읽는 것이 사례의 뜻이다). 둘 다 재시작이 상대에 한 번 닿았음(`later_connections() == 1`)을 보고, 둘째 시험은 채널의 원인이 `restart_failed`임도 본다: 재시작이 기한으로 끝나면 60 s를 기다리지 않고 그 자리에서 떨어진다.
+  - 근거: 재시작을 3.5 s 늦춘 계측에서 옛 첫 시험은 `safe_unconfirmed`로 떨어지고 새 두 시험은 통과했다.
+  - 남은 실시간 경계: 사다리의 재시작 기한 5 s(제품 상수).
+- **적합성: `tests/pack_commands`의 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`(그대로 둠).**
+  - 원인: 드라이버의 교환 기한은 적합성 세션의 기한(호출 4 s, 열기와 안전 5 s)과 팩이 선언한 `reply_timeout`(템플릿 200 ms·250 ms, 데모 200 ms) 가운데 이른 것이다. 실제로 묶는 것은 뒤의 것이다. 답은 시험 프로세스 안의 세션이 터널로 넣는다. 부하로 그 왕복이 선언한 창을 넘으면 `outcome_unknown`(`absolute exchange deadline; received_hex=`)이다. 세션이 답을 300 ms 늦게 넣는 계측으로 FU3-ENG의 꼴(`received=`에는 상대의 답, `received_hex=`는 빔)을 그대로 재현했다.
+  - 시험 쪽에서 고칠 수 없는 까닭: 복사본의 `reply_timeout`을 30 s로 올리면 같은 계측에서 `declared_base`는 통과하나 `safety_eof`의 `safe_eof_idle`이 `EOF 뒤 종료의 기한이 지났다`로 떨어졌다. EOF 뒤에는 터널이 닫혀 확인(`*OPC?`)의 답이 오지 않고, 드라이버는 그 창으로 포기해야 어댑터의 EOF 기한(5 s) 안에 끝난다. 곧 그 창은 적합성이 판정하는 것의 일부이고, 올리면 판정하는 것이 바뀐다. 시험이 기다릴 사건도 그 창 안의 드라이버 일뿐이다.
+- **남은 것.**
+  - 늦은 재시작 결과: 사다리가 재시작을 기한으로 포기한 뒤 온 결과가 엔진의 내부 오류가 되어 벤치 세션을 끝낸다. 재시작이 그 기한을 넘기면(실장비의 느린 열기도) 같은 길이다(코드 읽기. 실장비로는 보지 않았다). 그 결과(실패, 그리고 늦게 열린 어댑터)를 어떻게 다룰지는 계약(`hbs_engine.md`의 사다리 표)에 없다.
+  - 위의 적합성 시험과 같은 꼴: `bad_descriptors_and_wrong_twins_…`, `tests/fx_conf`의 셋.
+  - 같은 재시작 꼴이나 목록에 없던 것: `tests/bench_run/mod.rs`의 `scratch_permit_runs_real_guard_and_reports_unconfirmed_readback`(콘솔 벤치 실행, 데모 팩 200 ms, 거절되는 재시작). 그 사례의 허가와 적합성 기록은 원래 팩의 다이제스트에 묶여 있어 그대로 두었다.
+  - 사다리의 재시작 기한 5 s 자체: `tests/bench_run/interactive/exchange_faults.rs`의 셋(`idle_safe_…`, `idle_confirmation_…`, `running_read_…`)은 재생 상대를 드라이버로 다시 띄우는 재시작이 부하 없이 0.13 s에 `restart_failed`로 끝난다. 이 꾸러미의 한 핵심 gate(이 PC의 다른 빌드와 시험이 함께 돈 때)에서 셋이 함께 그 기한을 넘겨 원인이 `safe_unconfirmed`였다. 시험 쪽에서 줄일 몫이 없는 제품 상수의 경계다.
 
 ## P2-C · 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
 

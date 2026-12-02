@@ -1111,8 +1111,14 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The confirmation reads RUNNING within the call deadline, not the demo pack's 200 ms, and
+    // the ladder's safe-only restart (bounded by the engine's 5 s) meets the end of the stream at
+    // once instead of a refusal, which Windows reports after about 2 s of SYN retries. On a
+    // loaded machine the restart outlived the 5 s and the channel's cause was the readback's
+    // (`safe_unconfirmed`), not `restart_failed` (package LOAD-2).
+    case.patient_driver();
     let peer = case.peer("close-loss.bytes", &[(12, b"RUNNING\n")]);
+    peer.close_later_connections();
     let files = inputs(&case, case.bench(peer.port()));
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     let mut client = Client::open(&case.folder);
@@ -1148,6 +1154,7 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
             .is_some_and(|v| v.contains("restart_failed")),
         "{ch:?}"
     );
+    assert_eq!(peer.later_connections(), 1);
     assert_eq!(
         hbs_cli::SystemProcesses.observe(original),
         m::ProcessLife::Gone

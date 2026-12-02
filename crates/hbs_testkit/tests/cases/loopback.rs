@@ -223,6 +223,65 @@ fn only_a_declared_and_reached_exchange_releases_its_exact_reply() {
         peer.finish();
     }
 }
+/// `close_later_connections` (package LOAD-2): the first connection is served as before and
+/// alone fills the journal; each later one is accepted, counted and meets the end of its stream
+/// at once; without the call a later connection is refused. The call after the connection is a
+/// failure. Catches a listener closed anyway (the later connect is refused), a later connection
+/// left open (its read waits for the case limit), one not counted, and a listener kept without
+/// the call (the later connect is accepted).
+#[test]
+fn later_connections_end_at_once_and_are_counted_only_when_asked() {
+    if supervise(
+        "cases::loopback::later_connections_end_at_once_and_are_counted_only_when_asked",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let folder = scratch_dir("loopback-later");
+    for close_later in [true, false] {
+        let journal = folder.join(format!("{close_later}.bytes"));
+        let peer = loopback_peer(
+            vec![Exchange {
+                receive: 2,
+                reply: b"ok".to_vec(),
+            }],
+            &journal,
+            LIMITS.case,
+        );
+        if close_later {
+            peer.close_later_connections();
+        }
+        let port = peer.port();
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        client.set_read_timeout(Some(LIMITS.case)).unwrap();
+        client.write_all(b"hi").unwrap();
+        let mut reply = [0; 2];
+        // The reply proves the first connection was accepted.
+        client.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply, b"ok");
+        assert!(panic_message(|| peer.close_later_connections()).contains("before the connection"));
+        if close_later {
+            for count in 1..=2 {
+                let mut later = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+                later.set_read_timeout(Some(LIMITS.case)).unwrap();
+                assert_eq!(later.read(&mut [0]).unwrap(), 0);
+                assert_eq!(peer.later_connections(), count);
+            }
+        } else {
+            assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
+            assert_eq!(peer.later_connections(), 0);
+        }
+        drop(client);
+        peer.finish();
+        assert_eq!(
+            fs::read(&journal).unwrap(),
+            format!("# port {port}\nhi").as_bytes()
+        );
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn line_scripts_check_complete_commands_bound_length_and_journal_asides() {
     if supervise(

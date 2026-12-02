@@ -55,13 +55,7 @@ impl<E: Clone + 'static> Events<E> {
             _subscription: subscription,
         }
     }
-    async fn next(&self, h: &mut AppHarness) -> E {
-        // Drain observations already delivered by the child without rendering
-        // again or producing a burst of heartbeats for old snapshots. Drive
-        // the foreground timer when we actually have to wait for more input.
-        if self.pending.borrow().0.is_empty() {
-            heartbeat(h);
-        }
+    async fn next(&self) -> E {
         poll_fn(|cx| {
             let mut pending = self.pending.borrow_mut();
             match pending.0.pop_front() {
@@ -76,18 +70,15 @@ impl<E: Clone + 'static> Events<E> {
     }
 }
 
-// gpui advances virtual timers while parked; the real child's heartbeat needs them.
-fn heartbeat(h: &mut AppHarness) {
-    h.cx.executor()
-        .advance_clock(Duration::from_millis(hbs_station::HEARTBEAT_INTERVAL_MS));
-    h.settle();
-}
-
 /// The assembly over `inputs` with the scratch project open, its main window drawn.
 fn launch(cx: &mut TestAppContext, scratch: &ScratchApp, inputs: AppInputs) -> AppHarness {
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs)
         .unwrap_or_else(|error| panic!("starting assembly: {error:?}"));
+    // The real engine holds the debug runs on a real-time lease, and a child that starts or ends
+    // late keeps the test executor waiting without a deadlock (LOAD-3).
+    h.keep_lease();
+    h.pulse();
     h.settle();
     h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
         .unwrap_or_else(|error| panic!("opening scratch project: {error:?}"));
@@ -112,9 +103,9 @@ fn choose_dut(h: &mut AppHarness) {
 }
 
 /// The first debug report of the run at a breakpoint. Fails on a run that ends first.
-async fn at_breakpoint(h: &mut AppHarness, events: &Events<RunsEvent>) -> Arc<DebugChanged> {
+async fn at_breakpoint(events: &Events<RunsEvent>) -> Arc<DebugChanged> {
     loop {
-        match events.next(h).await {
+        match events.next().await {
             RunsEvent::Changed(s) => {
                 if let Some(run) = &s.current {
                     assert_ne!(run.phase, Phase::Ended, "ended early: {:?}", run.outcome);
@@ -132,7 +123,7 @@ async fn at_breakpoint(h: &mut AppHarness, events: &Events<RunsEvent>) -> Arc<De
 }
 
 /// Waits for the station to hold `count` batches of the run's monitor, on its events.
-async fn batches(h: &mut AppHarness, events: &Events<StationEvent>, count: usize) {
+async fn batches(h: &AppHarness, events: &Events<StationEvent>, count: usize) {
     let station = h.read(|a, _| a.models().station().unwrap().clone());
     loop {
         let held = h.cx.read(|cx| {
@@ -146,14 +137,11 @@ async fn batches(h: &mut AppHarness, events: &Events<StationEvent>, count: usize
         if held >= count {
             return;
         }
-        events.next(h).await;
+        events.next().await;
     }
 }
 
 fn show_monitor(h: &mut AppHarness) -> Entity<MonitorPanel> {
-    // Refresh the real child's lease before painting the monitor. Its clock
-    // keeps running while the headless foreground lays out the window.
-    heartbeat(h);
     let shell = editor::shell(h);
     let mut main = h.main_window();
     main.update(|w, cx| shell.update(cx, |s, cx| s.activate_panel(MONITOR, true, w, cx)))
@@ -171,6 +159,11 @@ fn row<'a>(rows: &'a [Row], start: &str) -> &'a Row {
 // The monitor prepares table rows in the background after the station publishes a batch.
 // A session change also clears the old rows. Wait for the new table's reading keys before
 // checking their values, provenance, strip, and the actions available at this halt.
+// LOAD-3: the two debug runs here are two engine sessions whose runs mostly have the same id
+// (`00000001`), so the panel keeps the ended run's rows until the next run's rows are made;
+// a reading key both runs have was found in the old rows while the new ones were still being
+// prepared. The pending work runs to its end (the background preparation included) before each
+// look at the rows, so the rows read are those of the panel's snapshot.
 async fn await_readings(h: &AppHarness, panel: &Entity<MonitorPanel>, keys: &[&str]) {
     let session = h.read(|a, cx| {
         a.models()
@@ -187,6 +180,7 @@ async fn await_readings(h: &AppHarness, panel: &Entity<MonitorPanel>, keys: &[&s
             .expect("the batch's session")
     });
     loop {
+        h.cx.run_until_parked();
         let ready = h.cx.read(|cx| {
             let panel = panel.read(cx);
             let rows = panel.rows();
@@ -221,7 +215,9 @@ async fn await_readings(h: &AppHarness, panel: &Entity<MonitorPanel>, keys: &[&s
 async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     cx: &mut TestAppContext,
 ) {
-    if hbs_testkit::supervise(
+    // The real engine's 3 s lease decides the verdict: the worker runs while no other supervised
+    // case of this test process runs (LOAD-3, as `run::events::supervisor_alone`).
+    if hbs_testkit::supervise_alone(
         "fx_simmon::the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end",
         hbs_testkit::Limits {
             case: Duration::from_secs(90),
@@ -252,10 +248,10 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
     crate::run::choices::start_debug(&mut h, false);
-    let at = at_breakpoint(&mut h, &run).await;
+    let at = at_breakpoint(&run).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(11));
     // Before the breakpoint: the setpoint the supply's `on` read, and the console's banner.
-    batches(&mut h, &session, 2).await;
+    batches(&h, &session, 2).await;
     let id = h.cx.read(|cx| {
         runs.read(cx)
             .snapshot()
@@ -303,7 +299,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     );
     // At the end the run's values stay and the head says it ended.
     loop {
-        match run.next(&mut h).await {
+        match run.next().await {
             RunsEvent::Changed(s) => {
                 let Some(current) = &s.current else { continue };
                 if current.phase == Phase::Ended {
@@ -315,7 +311,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
         }
     }
     loop {
-        if let StationEvent::Changed(s) = session.next(&mut h).await
+        if let StationEvent::Changed(s) = session.next().await
             && let SessionState::Ended(end) = &s.session
         {
             assert!(matches!(end, SessionEnd::Exited { .. }), "{end:?}");
@@ -356,7 +352,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     h.settle();
     crate::run::choices::start_debug(&mut h, false);
     let (generation, next, token) = loop {
-        match run.next(&mut h).await {
+        match run.next().await {
             RunsEvent::Changed(s) => {
                 let Some(current) = s.current.as_ref().filter(|r| r.id != ended) else {
                     continue;
@@ -407,7 +403,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     );
     // Its first batch makes the monitor the next run's, with its state.
     loop {
-        match run.next(&mut h).await {
+        match run.next().await {
             RunsEvent::Changed(s) => {
                 let current = s.current.as_ref().unwrap();
                 assert_ne!(current.phase, Phase::Ended, "{:?}", current.outcome);
@@ -437,7 +433,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
         if shown {
             break;
         }
-        session.next(&mut h).await;
+        session.next().await;
     }
     let panel = show_monitor(&mut h);
     await_readings(&h, &panel, &["main.setpoint.voltage"]).await;
@@ -460,7 +456,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     );
 
     loop {
-        match run.next(&mut h).await {
+        match run.next().await {
             RunsEvent::Changed(s) => {
                 if s.current.as_ref().is_some_and(|r| r.phase == Phase::Ended) {
                     break;

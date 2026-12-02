@@ -194,7 +194,11 @@ fn direct_manual_scope_pins_the_approved_endpoint_limits_and_preserves_project_i
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The identity query of the connect, the manual read and the manual write are bounded by the
+    // call deadline, not the demo pack's 200 ms: on a loaded machine the connect failed
+    // (`link_failed`) or an exchange ended `unknown` before the peer's answer was read
+    // (package LOAD-2).
+    case.patient_driver();
     let peer = case.peer("direct-manual.bytes", &[(7, b"10\n"), (22, b"STOPPED\n")]);
     let path = case.bench(peer.port());
     let bench = fs::read_to_string(&path)

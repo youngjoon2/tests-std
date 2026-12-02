@@ -17,6 +17,7 @@
 //! Packages S2-G7 and S2-G10 use these means and do not change them.
 
 pub mod engine;
+pub mod lease;
 pub mod pipe;
 mod tests;
 
@@ -257,6 +258,10 @@ pub struct AppHarness {
     pub cx: TestAppContext,
     /// The assembly under test.
     pub assembly: Entity<Assembly>,
+    /// The real engine's lease, once [`AppHarness::keep_lease`] took it (package LOAD-3).
+    _lease: Option<lease::Lease>,
+    /// The test clock's pulse, once [`AppHarness::pulse`] started it (package LOAD-3).
+    _pulse: Option<gpui::Task<()>>,
 }
 
 impl AppHarness {
@@ -267,7 +272,36 @@ impl AppHarness {
     pub fn start(cx: &TestAppContext, inputs: AppInputs) -> Result<AppHarness, StartError> {
         let cx = cx.clone();
         let assembly = cx.update(|cx| Assembly::start(inputs, cx))?;
-        Ok(AppHarness { cx, assembly })
+        Ok(AppHarness {
+            cx,
+            assembly,
+            _lease: None,
+            _pulse: None,
+        })
+    }
+
+    /// From now on, every session the station opens sends its foreground heartbeat each half
+    /// second of real time, for as long as the harness lives ([`lease::Lease`]): for a test whose
+    /// real engine holds a run, under gpui's test clock (package LOAD-3).
+    pub fn keep_lease(&mut self) {
+        let lease = lease::Lease::keep(self);
+        self._lease = Some(lease);
+    }
+
+    /// From now on, for as long as the harness lives, a timer of the test clock is always due
+    /// within [`lease::PULSE`]: gpui's test executor, which parks while the test waits on a child
+    /// process, returns from each park within that time, so a child that answers late (its start
+    /// or its exit, outside a session that sends heartbeats) is not taken for a deadlock at the
+    /// executor's 15 s park limit. The bound of such a wait is the supervisor's case limit
+    /// (package LOAD-3).
+    pub fn pulse(&mut self) {
+        let executor = self.cx.executor();
+        let ticks = executor.clone();
+        self._pulse = Some(executor.spawn(async move {
+            loop {
+                ticks.timer(lease::PULSE).await;
+            }
+        }));
     }
 
     /// Runs all pending work, background reads and writes included.
