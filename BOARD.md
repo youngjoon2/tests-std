@@ -145,7 +145,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | KEY-C | 키보드 단축키의 계약 변경(ADR 0064·0065, 동작 id·키 정책 표, hbs_keymap 골격, 손 fixture) | g1, Opus | merged(main 963e6bc4. 끝 6413a547, 안전 검토 J133·J136·J137) | KEY-N1·N2 |
 | CALC-N2 | hbs_cmd_calc 프로그램, 제품 팩 calc, 정규식 의존과 vendor(ADR 0059) | n5, Opus | 1회차(e96d848a, 앱 폴더에서 막힘) → 수정 회차 1(J138, 범위 넓힘, main 합침) | CALC-G |
 | SUITE-N1 | 실행 묶음: 복호·계획·엔진·기록(ADR 0058) | n4, Opus | 진행 | 별도 검토(Fable), SUITE-N2 |
-| KEY-N1 | hbs_keymap 구현: 키 문법, 파일 풀기, 유효 표, 충돌, 정책 | n1, Opus | 보고(c3df0539) → 수정 회차 1(J140) | 입력 검증 검토(Fable), KEY-G1 |
+| KEY-N1 | hbs_keymap 구현: 키 문법, 파일 풀기, 유효 표, 충돌, 정책 | n1, Opus | 수정 회차 1 보고(937c8160, J141) → KEY-N2와 함께 검토 대기 | KEY-G1 |
 | KEY-N2 | hbs_files 행 패치(키 파일) | g2, Opus | 보고(4e33301a) → 수정 회차 1(J139) | KEY-N1과 함께 검토 |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | merged(main fe888138. 끝 c4227260, J132·J134) | CALC-N2 |
