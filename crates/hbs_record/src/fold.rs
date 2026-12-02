@@ -640,26 +640,17 @@ impl Folder {
                 if let Some(scope) = loss.engine_release {
                     let step = loss.step.as_ref().ok_or(Refusal::Misplaced)?;
                     match (scope, &mut self.open) {
+                        // A file's release, or a run suite's (record version 5: its scope is
+                        // released as a file's, at the suite setup's step), outside every scope.
                         (crate::ReleaseScope::File, None) => {
-                            let file = self
-                                .files
-                                .iter_mut()
-                                .rfind(|file| {
-                                    file.input == step.input
-                                        && file.teardown.is_none()
-                                        && file
-                                            .setup
-                                            .as_ref()
-                                            .is_some_and(|setup| &setup.step == step)
-                                })
-                                .ok_or(Refusal::Misplaced)?;
+                            let file = self.released_outside(step).ok_or(Refusal::Misplaced)?;
                             file.engine_released = true;
                             file.cleanup_failed = true;
                         }
                         (crate::ReleaseScope::Test, Some(open)) if matches!(&open.outer, Outer::Test(test) if &test.step == step) => {
                             open.released(false)
                         }
-                        (crate::ReleaseScope::File, Some(open)) if matches!(&open.outer, Outer::File(file) if file.kind == ScopeKind::FileTeardown && &file.step == step) => {
+                        (crate::ReleaseScope::File, Some(open)) if matches!(&open.outer, Outer::File(file) if matches!(file.kind, ScopeKind::FileTeardown | ScopeKind::SuiteTeardown) && &file.step == step) => {
                             open.released(false)
                         }
                         _ => return Err(Refusal::Misplaced),
@@ -763,9 +754,7 @@ impl Folder {
                 if action.step.path.first() == Some(&ScopeSeg::Suite) {
                     // The release of a suite's scope without a teardown (record version 5): at
                     // the suite setup's step, after every file.
-                    let scope = self.suite_scope.as_mut().ok_or(Refusal::Misplaced)?;
-                    scope.engine_released = true;
-                    scope.cleanup_failed |= !done;
+                    self.suite_released(&action.step, done)?;
                 } else {
                     self.file_released(Some(&action.step.input), done)?;
                 }
@@ -1046,8 +1035,13 @@ impl Folder {
             ScopeKind::Step | ScopeKind::Call | ScopeKind::Iteration => {
                 return self.open()?.enter(enter);
             }
-            // After a suite's teardown began, no test and no file scope is entered.
-            _ if self.suite_closed || in_suite != is_suite_scope(enter.scope) => {
+            // After a suite's teardown began, no test and no file scope is entered; after the
+            // suite's stop no test is (rules 1 and 2: every selected test left is `not_run`
+            // `suite_stopped`; the teardown of the file under way still stands).
+            _ if self.suite_closed
+                || in_suite != is_suite_scope(enter.scope)
+                || (enter.scope == ScopeKind::Test && self.suite_stop.is_some()) =>
+            {
                 return Err(Refusal::Misplaced);
             }
             // A test has a title and no round: its result holds a title and no round.
@@ -1168,11 +1162,17 @@ impl Folder {
     }
 
     /// A `resource` line. One with a step stands where its step is; one without (a release by
-    /// the engine) stands anywhere, and a release belongs to the open test or file scope. An
-    /// `attach` that ended `done` makes its file part of the result.
+    /// the engine) stands anywhere, and a release belongs to the open test or file scope. A
+    /// release of a run suite's scope carries the suite's step (record version 5, F3 of the
+    /// SUITE-N1 review): inside the suite's teardown it is the teardown's, outside every scope
+    /// the suite setup's ([`Folder::suite_released`]). An `attach` that ended `done` makes its
+    /// file part of the result.
     fn resource(&mut self, n: u64, resource: &ResourceEvent) -> Result<(), Refusal> {
         let done = resource.outcome == ResourceOutcome::Done;
         if let Some(step) = &resource.step {
+            if resource.engine_release && self.open.is_none() {
+                return self.suite_released(step, done);
+            }
             let open = self.open()?;
             let place = open.place(step)?;
             if resource.engine_release {
@@ -1210,18 +1210,55 @@ impl Folder {
 
     /// A release by the engine outside every open scope: it belongs to the file scope that
     /// `input` names, or to the last file scope left when the line names none. A release with
-    /// no such file scope has no place.
+    /// no such file scope has no place. A run suite's releases carry its step
+    /// ([`Folder::suite_released`]): one without a step is never the suite's, and none stands
+    /// after the suite's teardown began, when every file is done (record version 5).
     fn file_released(&mut self, input: Option<&Digest>, done: bool) -> Result<(), Refusal> {
+        if self.suite_closed {
+            return Err(Refusal::Misplaced);
+        }
         let file = match input {
             Some(input) => self.files.iter_mut().rfind(|file| file.input == *input),
-            // A release of a suite's scope without a teardown comes after every file (record
-            // version 5): one without a step belongs to it when no file scope was left.
-            None => self.files.last_mut().or(self.suite_scope.as_mut()),
+            None => self.files.last_mut(),
         }
         .ok_or(Refusal::Misplaced)?;
         file.engine_released = true;
         file.cleanup_failed |= !done;
         Ok(())
+    }
+
+    /// A release by the engine of what a run suite's scope held, outside every open scope
+    /// (record version 5, F3 of the SUITE-N1 review): a suite without a teardown releases at its
+    /// setup's step (`suite`, `setup`), after every file, as a file without one does. The line
+    /// names the suite's scope by that step; any other step has no place here.
+    fn suite_released(&mut self, step: &StepRef, done: bool) -> Result<(), Refusal> {
+        if step.path.first() != Some(&ScopeSeg::Suite) {
+            return Err(Refusal::Misplaced);
+        }
+        let scope = self.released_outside(step).ok_or(Refusal::Misplaced)?;
+        scope.engine_released = true;
+        scope.cleanup_failed |= !done;
+        Ok(())
+    }
+
+    /// The scope a release by the engine outside every open scope stands for, by its step
+    /// (S2-C decision 47's C1, record version 5): the latest file scope, or the run suite's
+    /// scope when the step's path begins with `suite`, whose setup stood at that step and that
+    /// has no teardown.
+    fn released_outside(&mut self, step: &StepRef) -> Option<&mut FileResult> {
+        let fits = |scope: &FileResult| {
+            scope.input == step.input
+                && scope.teardown.is_none()
+                && scope
+                    .setup
+                    .as_ref()
+                    .is_some_and(|setup| setup.step == *step)
+        };
+        if step.path.first() == Some(&ScopeSeg::Suite) {
+            self.suite_scope.as_mut().filter(|scope| fits(scope))
+        } else {
+            self.files.iter_mut().rfind(|file| fits(file))
+        }
     }
 
     /// A file scope was left: its flags join the file's result.

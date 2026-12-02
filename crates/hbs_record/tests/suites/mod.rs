@@ -7,8 +7,9 @@
 
 use hbs_record::version5::{SuiteHeader, SuiteStopEvent};
 use hbs_record::{
-    Enter, Event, EventBody, ExitCode, Flow, FoldError, Header, InputKind, InputRef, Leave,
-    LineOutcome, NotRunEvent, NotRunReason, ScopeKind, TestFold, exit_code, fold,
+    ControlLoss, ControlLostEvent, Enter, Event, EventBody, ExitCode, Flow, FoldError, Header,
+    InputKind, InputRef, Leave, LineOutcome, NotRunEvent, NotRunReason, ReleaseScope,
+    ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind, TestFold, exit_code, fold,
 };
 use hbs_schema::fixtures::{digest, name, step};
 use hbs_schema::{
@@ -16,7 +17,7 @@ use hbs_schema::{
 };
 
 use crate::support::record::{
-    done, enter, header_version, in_body, judged, leave, numbered, safe, test_step,
+    done, enter, file, header_version, in_body, judged, leave, numbered, safe, test_step,
 };
 
 fn scope_step(part: ScopeSeg, line: u32) -> StepRef {
@@ -158,8 +159,10 @@ fn a_suite_stopped_by_its_policy_folds_and_exits_1() {
 /// Where a suite's lines stand (rules 1 to 3): each misplaced line is the fold's `Misplaced` at
 /// its number. Catches a `suite_stop` that is not right after its test's `leave`, of another
 /// verdict than the test's, of a verdict no stop word names, twice, or in a record without the
-/// header's `suite`; an unrun `suite_stopped` before the stop; a suite setup after a test; a test
-/// after the suite's teardown began; a suite path on a file scope.
+/// header's `suite`; a test entered after the stop (one that ran or one written `enter` and
+/// `leave` only: every selected test after the stop is unrun, J143); an unrun `suite_stopped`
+/// before the stop; a suite setup after a test; a test after the suite's teardown began; a suite
+/// path on a file scope.
 #[test]
 fn each_misplaced_suite_line_does_not_fold() {
     let fail = || test_of(1, Verdict::Fail);
@@ -196,13 +199,24 @@ fn each_misplaced_suite_line_does_not_fold() {
         (
             "a second stop",
             suite_header(vec![StopOn::Fail]),
+            vec![fail(), stop(VerdictKind::Fail), stop(VerdictKind::Fail)],
+            5,
+        ),
+        (
+            "a test entered after the stop",
+            suite_header(vec![StopOn::Fail]),
+            vec![fail(), stop(VerdictKind::Fail), test_of(2, Verdict::Pass)],
+            5,
+        ),
+        (
+            "a test that did not run entered after the stop",
+            suite_header(vec![StopOn::Fail]),
             vec![
                 fail(),
                 stop(VerdictKind::Fail),
-                test_of(2, Verdict::Fail),
-                vec![suite_stop(2, VerdictKind::Fail)],
+                vec![enter(2), leave(2, Flow::FileSetupFailed)],
             ],
-            8,
+            5,
         ),
         (
             "unrun before the stop",
@@ -356,25 +370,160 @@ fn a_failed_suite_setup_fails_each_test_and_its_teardown_is_a_cleanup() {
     assert_eq!(fold(&numbered(bodies)), Err(FoldError::Misplaced { n: 2 }));
 }
 
-/// What the engine released of a suite's scope without a teardown, after every file, belongs
-/// to the suite's scope (엔진이 해제). Catches the release taken for a file's, or refused.
+/// A file scope of the test file without a teardown: its setup, entered and left.
+fn file_setup_lines() -> Vec<EventBody> {
+    let at = step(&file(), 2, &[ScopeSeg::File, ScopeSeg::Setup]);
+    vec![
+        EventBody::Enter(Enter {
+            step: at.clone(),
+            scope: ScopeKind::FileSetup,
+            title: None,
+            at: Nanos(0),
+            clock: ClockName::Virtual,
+            iter: None,
+        }),
+        EventBody::Leave(Leave {
+            step: at,
+            scope: ScopeKind::FileSetup,
+            flow: Flow::RanToEnd,
+            at: Nanos(0),
+            clock: ClockName::Virtual,
+            reason: None,
+        }),
+    ]
+}
+
+/// A release by the engine of a handle, at `step` (`None`: a release without a step).
+fn handle_released(step: Option<StepRef>) -> EventBody {
+    EventBody::Resource(ResourceEvent {
+        step,
+        op: ResourceOp::Stop,
+        handle: name("trace"),
+        reading: None,
+        outcome: ResourceOutcome::Done,
+        engine_release: true,
+        path: None,
+        items: Some(6),
+        detail: None,
+    })
+}
+
+/// What the engine released of a suite's scope belongs to the suite's scope (엔진이 해제): its
+/// lines carry the suite's step (F3 of the SUITE-N1 review, J143). Without a teardown the
+/// release stands after every file at the suite setup's step, an action and a handle's
+/// `resource` line alike; inside the teardown, at the teardown's step. A release without a step
+/// is a file's (the last file scope left), never the suite's: it has no place when no file
+/// scope was left or after the suite's teardown began; a release at the suite setup's step has
+/// no place once the suite's teardown stood. A control loss during the suite's releases outside
+/// every scope (`engine_release` `file` at the suite setup's step) is a failed cleanup of the
+/// suite's scope (F5). Catches the suite's release taken for a file's, a file's taken for the
+/// suite's, and a stepless release given to whatever scope is left.
 #[test]
-fn a_release_of_a_suite_scope_without_a_teardown_is_the_suites() {
+fn a_release_of_a_suite_scope_is_the_suites_by_its_step() {
     let EventBody::Action(mut action) = done(scope_step(ScopeSeg::Setup, 3)) else {
         panic!("not an action");
     };
     action.engine_release = true;
-    let release = EventBody::Action(action);
+    let action = EventBody::Action(action);
+    let suite_setup = Some(scope_step(ScopeSeg::Setup, 3));
+    let folded = |lines: Vec<Vec<EventBody>>| fold(&whole(suite_header(Vec::new()), lines));
+    for release in [action, handle_released(suite_setup.clone())] {
+        let lines = vec![
+            setup_lines(Verdict::Pass),
+            file_setup_lines(),
+            test_of(1, Verdict::Pass),
+            vec![handle_released(None), release.clone()],
+        ];
+        let result = folded(lines).unwrap_or_else(|error| panic!("{error:?}"));
+        let scope = result.suite_scope.as_ref().expect("the suite's scope");
+        assert!(
+            scope.engine_released && !scope.cleanup_failed,
+            "{release:?}"
+        );
+        let [file_scope] = result.files.as_slice() else {
+            panic!("{:#?}", result.files);
+        };
+        assert!(
+            file_scope.engine_released,
+            "the stepless release is the file's"
+        );
+        // Without the file's own release the file scope holds nothing the engine released.
+        let lines = vec![
+            setup_lines(Verdict::Pass),
+            file_setup_lines(),
+            test_of(1, Verdict::Pass),
+            vec![release],
+        ];
+        let result = folded(lines).unwrap_or_else(|error| panic!("{error:?}"));
+        assert!(!result.files[0].engine_released);
+        assert!(
+            result
+                .suite_scope
+                .is_some_and(|scope| scope.engine_released)
+        );
+    }
+    // A stepless release with no file scope left is no suite's.
     let lines = vec![
         setup_lines(Verdict::Pass),
         test_of(1, Verdict::Pass),
-        vec![release],
+        vec![handle_released(None)],
     ];
-    let result =
-        fold(&whole(suite_header(Vec::new()), lines)).unwrap_or_else(|error| panic!("{error:?}"));
-    let scope = result.suite_scope.as_ref().expect("the suite's scope");
-    assert!(scope.engine_released && !scope.cleanup_failed);
-    assert!(result.files.is_empty());
+    assert_eq!(folded(lines), Err(FoldError::Misplaced { n: 7 }));
+    // Inside the suite's teardown its release stands at the teardown's step.
+    let mut teardown = teardown_lines();
+    teardown.insert(2, handle_released(Some(scope_step(ScopeSeg::Teardown, 3))));
+    let lines = vec![
+        setup_lines(Verdict::Pass),
+        test_of(1, Verdict::Pass),
+        teardown,
+    ];
+    let result = folded(lines).unwrap_or_else(|error| panic!("{error:?}"));
+    assert!(
+        result
+            .suite_scope
+            .is_some_and(|scope| scope.engine_released)
+    );
+    // After the suite's teardown, a release at the setup's step or without a step has no place.
+    for release in [handle_released(suite_setup), handle_released(None)] {
+        let lines = vec![
+            setup_lines(Verdict::Pass),
+            file_setup_lines(),
+            test_of(1, Verdict::Pass),
+            teardown_lines(),
+            vec![release],
+        ];
+        assert_eq!(folded(lines), Err(FoldError::Misplaced { n: 12 }));
+    }
+    // A control loss while the suite's scope is released outside every scope, and inside its
+    // teardown (at the teardown's step).
+    let lost = |part| {
+        EventBody::ControlLost(ControlLostEvent {
+            reason: ControlLoss::Eof,
+            step: Some(scope_step(part, 3)),
+            engine_release: Some(ReleaseScope::File),
+            at: Nanos(0),
+            clock: ClockName::Virtual,
+        })
+    };
+    let mut teardown = teardown_lines();
+    teardown.insert(2, lost(ScopeSeg::Teardown));
+    for lines in [
+        vec![
+            setup_lines(Verdict::Pass),
+            test_of(1, Verdict::Pass),
+            vec![lost(ScopeSeg::Setup)],
+        ],
+        vec![
+            setup_lines(Verdict::Pass),
+            test_of(1, Verdict::Pass),
+            teardown,
+        ],
+    ] {
+        let result = folded(lines).unwrap_or_else(|error| panic!("{error:?}"));
+        let scope = result.suite_scope.as_ref().expect("the suite's scope");
+        assert!(scope.engine_released && scope.cleanup_failed);
+        assert_eq!(result.cleanup_failures.len(), 1);
+    }
 }
 
 /// The fold of one test at a time gives the record's verdict of each test right after its

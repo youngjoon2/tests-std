@@ -533,7 +533,7 @@ flowchart TD
 | `fit.rs` | 돌 수 있는 계획을 엔진이 받은 선언(레지스트리, DUT 프로필)에 맞추고, 실행이 여는 역할을 정한다. 실행 묶음의 범위가 돌면 그 준비와 정리의 줄도 맞추고 그 역할을 연다 | (내부) `fit`, `Fitted`, `RoleFit` | 3, 16.9, 16.11 |
 | `guard.rs` | 가드: 엔진이 하려는 호출을 `CheckedCall`로 바꾸는 유일한 모듈. 효과 등급, 그룹, 한계, `requires_fresh`, 영역을 레지스트리·DUT 프로필·열린 접속점의 보고에서 읽고, 계획 노드에서 읽지 않는다 | `CheckedCall`, `RecoverySession`, `RecoveryConfirmation`, (내부) `admit`, `Refusal` | 6, 16.11 |
 | `call.rs` | 가드가 통과시킨 호출 하나의 내용(인코딩할 평범한 데이터) | `CallParts`, `CallKind`, `CallCause`, `CallSerial` | 4.3 |
-| `run.rs` | `Engine::handle` 뒤의 실행: 실행이 선 자리, 걸린 교환, 단계마다의 기록 줄. 열린 역할의 안전 계획을 저장하고 범위를 걸은 뒤 안전화하고 끝낸다. 실행 묶음의 중단 정책을 위해 실행이 쓴 줄을 테스트 하나씩 접는다(`suite_fold`, `suite_verdict`) | (내부) `Run`, `Context`, `Stage`, `Pending` | 4, 5, 16 |
+| `run.rs` | `Engine::handle` 뒤의 실행: 실행이 선 자리, 걸린 교환, 단계마다의 기록 줄. 열린 역할의 안전 계획을 저장하고 범위를 걸은 뒤 안전화하고 끝낸다. 실행 묶음의 중단 정책을 위해 실행이 쓴 줄을 테스트 하나씩 접는다(`suite_fold`, `suite_verdict`, `fold_answer`). 접기의 결함은 실행의 오류로 끝내 안전 순서가 돈다(`suite_fault`) | (내부) `Run`, `Context`, `Stage`, `Pending` | 4, 5, 16 |
 | `walk.rs` | 계획의 파일 범위 걷기(파일 `setup`, 고른 테스트, 파일 `teardown`, 해제). 노드 목록마다 프레임 하나, 폴링하는 줄. 실행 묶음은 그 바깥에 묶음 범위(준비, 정리, 해제)와 중단 정책(`suite_begin`, `suite_end`, `suite_policy`)을 둔다. 이 계층에서 가장 큰 파일(6,400줄쯤) | (내부) `Walk`, `step`, `leave_all`, `release_scope` | 5.2~5.6, 16.6~16.11 |
 | `judge.rs` | 판정: 조건 대 값, 창 밖 `expect`의 한 번 읽기, 폴링 줄의 표본, 채널의 끝 상태. 표본의 구간은 그 읽기의 교환 구간(호스트가 준 시각)이고, 어댑터가 값과 함께 보고한 시각은 기록만 한다 | (내부) `holds`, `check`, `end_state` | 5.3, 5.4, 5.7, 16.5, 16.7, 16.8, 16.12 |
 | `stream.rs` | 사건 관찰자: 구독의 연속성과 워터마크, 사건 읽기를 보는 줄의 판정. 줄은 장벽으로 무장한다 | (내부) `Subscription`, `EventLine` | 16.3, 16.4, 16.7, 16.8, 16.13 |

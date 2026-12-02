@@ -15,13 +15,14 @@ use hbs_plan::{DutInput, PlanInput, RunnablePlan, SourceFile};
 use hbs_record::fixtures::events_pass;
 use hbs_record::version5::SuiteHeader;
 use hbs_record::{
-    Event, EventBody, ExitCode, NotRunReason, RECORD_VERSION, RunResult, ScopeKind, exit_code, fold,
+    ActionOutcome, ControlLoss, Event, EventBody, ExitCode, LineOutcome, NotRunReason,
+    RECORD_VERSION, ReleaseScope, RunResult, ScopeKind, exit_code, fold,
 };
 use hbs_schema::fixtures::{digest, name};
-use hbs_schema::{Digest, ScopeSeg, Source, Spanned, StopOn, Verdict, VerdictKind};
+use hbs_schema::{Detail, Digest, Nanos, ScopeSeg, Source, Spanned, StopOn, Verdict, VerdictKind};
 use hbs_text::{ByteRange, TextDocument};
 
-use super::fx_eng1::{Drive, Driven};
+use super::fx_eng1::{Drive, Driven, control};
 use crate::harness::Twin;
 use crate::stage_two::started_for;
 
@@ -102,8 +103,8 @@ fn suite_plan(value: &Suite, scope: Option<&str>, entries: &[&str]) -> RunnableP
     }
 }
 
-/// The run of the suite on the simulator's twins.
-fn ran(value: &Suite, scope: Option<&str>, entries: &[&str]) -> Driven {
+/// The drive of the suite on the simulator's twins, and its first input.
+fn drive(value: &Suite, scope: Option<&str>, entries: &[&str]) -> (Drive, Input) {
     let registry: Registry = std_registry_declared();
     let dut = dut_ecu_a();
     let plan = suite_plan(value, scope, entries);
@@ -111,7 +112,13 @@ fn ran(value: &Suite, scope: Option<&str>, entries: &[&str]) -> Driven {
     let started = started_for(&port, &plan, &registry, &dut, &mut |_| {});
     let engine = crate::stage_two::new(plan, registry, dut)
         .unwrap_or_else(|error| panic!("engine: {error:?}"));
-    Drive::with(engine, port).run(started)
+    (Drive::with(engine, port), started)
+}
+
+/// The run of the suite on the simulator's twins.
+fn ran(value: &Suite, scope: Option<&str>, entries: &[&str]) -> Driven {
+    let (drive, started) = drive(value, scope, entries);
+    drive.run(started)
 }
 
 /// The fold of the driven lines behind a suite run's header of this record version.
@@ -394,4 +401,495 @@ fn plan_input<'a>(
         }),
         listed: &[],
     }
+}
+
+// ----- the ends of a suite's walk (fix round 1: F1 to F6 of the review, judgment J143) -----
+
+/// A scope file whose teardown does not switch the supply off: the engine releases `main.on`
+/// inside the teardown's scope, at the teardown's step.
+const SCOPE_KEEPS: &str = "uses supply main\n\nsetup\n  main.set voltage=12V limit=2A\n  main.on\n\nteardown\n  main.set voltage=5V limit=1A\n";
+/// A scope file that starts a capture and has no teardown: the engine stops the handle after
+/// every file, at the setup's keyword line (line 4).
+const SCOPE_CAPTURES: &str = "uses supply main\nuses can bus\n\nsetup\n  start bus.log as trace\n";
+/// A test file whose file setup fails its check (the suite's setup switched the supply on).
+const FILE_FAILS: &str = "uses supply main\n\nsetup\n  expect main.output == off\n\ntest One\n  expect main.output == on\n\ntest Two\n  expect main.output == on\n";
+/// A test file whose file setup holds `main.on` and has no teardown: the engine releases it
+/// after the file's test, outside every scope, at the file setup's step.
+const FILE_HOLDS: &str = "uses supply main\n\nsetup\n  main.set voltage=12V limit=2A\n  main.on\n\ntest On\n  expect main.output == on\n";
+/// A test file whose first test fails and has a teardown.
+const CLEANS: &str = "uses supply main\n\ntest Fails\n  expect main.output == off\n  teardown\n    main.set voltage=12V limit=2A\n\ntest Passes\n  expect main.output == on\n";
+
+fn control_lost(now: Nanos) -> Input {
+    Input::Safety(Box::new(SafetyInput::ControlLost {
+        now,
+        reason: ControlLoss::Eof,
+    }))
+}
+
+fn make_safe(now: Nanos) -> Input {
+    control(SessionControl::Safety, now)
+}
+
+fn port_lost(now: Nanos) -> Input {
+    Input::PortLost {
+        detail: Detail {
+            kind: "stdout_closed".to_owned(),
+            text: None,
+        },
+        now,
+        outstanding: Outstanding::Written(UnknownCause::ReplyLost),
+    }
+}
+
+/// Whether a call is the first segment's: `suite` for the suite's scope, `file` for a file's.
+fn call_in(parts: &CallParts, first: ScopeSeg, part: ScopeSeg) -> bool {
+    parts
+        .step
+        .as_ref()
+        .is_some_and(|step| step.path.first() == Some(&first) && step.path.contains(&part))
+}
+
+/// The run of the suite in which `inject` puts its inputs in once, just before the answer to
+/// the first call `at` accepts.
+fn ended(
+    value: &Suite,
+    scope: &str,
+    entries: &[&str],
+    at: impl Fn(&CallParts) -> bool + 'static,
+    inject: impl Fn(Nanos) -> Vec<Input> + 'static,
+) -> Driven {
+    let (mut drive, started) = drive(value, Some(scope), entries);
+    let mut done = false;
+    drive.before = Box::new(move |effect, now, _| match effect {
+        Effect::Call { call, .. } if !done && at(call.parts()) => {
+            done = true;
+            inject(now)
+        }
+        _ => Vec::new(),
+    });
+    drive.run(started)
+}
+
+/// A call of `member` at a step whose path begins with `first` and holds `part`.
+fn member_at(member: &str, first: ScopeSeg, part: ScopeSeg) -> impl Fn(&CallParts) -> bool {
+    let member = name(member);
+    move |parts| parts.member == member && call_in(parts, first, part)
+}
+
+/// The first read of a test's body: the check of `main.output` in the first test.
+fn first_read() -> impl Fn(&CallParts) -> bool {
+    let member = name("output");
+    move |parts| parts.member == member && call_in(parts, ScopeSeg::File, ScopeSeg::File)
+}
+
+fn stops(n: usize) -> impl Fn(Nanos) -> Vec<Input> {
+    move |now| (0..n).map(|_| control(SessionControl::Stop, now)).collect()
+}
+
+/// F1: the suite's setup fails, the debugger holds the failure (the setup's scope is not left
+/// yet), and a person's stop comes. Every selected test is still 오류(묶음 준비 실패), not a
+/// test lost from the record, and the suite's teardown runs after the stop. Catches the walk
+/// that took the stop's turn before the failed setup's tests (the review's F1: no test was
+/// written).
+#[test]
+fn a_stop_over_a_failed_suite_setup_keeps_every_test_the_failures() {
+    let value = suite(true, 2, Vec::new());
+    let (mut drive, started) = drive(&value, Some(SCOPE_FAILS), &[FIRST, SECOND]);
+    drive.debug(Vec::new(), true);
+    let mut stopped = false;
+    drive.idle = Box::new(move |now, _| {
+        if stopped {
+            return Vec::new();
+        }
+        stopped = true;
+        vec![control(SessionControl::Stop, now)]
+    });
+    let driven = drive.run(started);
+    assert!(
+        driven
+            .lines
+            .iter()
+            .any(|line| matches!(line, EventBody::Stop(_))),
+        "{:#?}",
+        driven.lines
+    );
+    assert_eq!(
+        outline(&driven.lines),
+        [
+            "enter suite_setup",
+            "leave suite_setup stopped_on_error",
+            "enter Fails",
+            "leave suite_setup_failed",
+            "enter Passes",
+            "leave suite_setup_failed",
+            "enter Also passes",
+            "leave suite_setup_failed",
+            "enter suite_teardown",
+            "leave suite_teardown ran_to_end",
+        ]
+    );
+    let result = folded(&value, &driven.lines);
+    assert!(result.suite_setup_failed);
+    assert_eq!(result.tests.len(), 3);
+    assert!(result.tests.iter().all(|test| test.suite_setup_failed));
+    assert!(result.not_run.is_empty());
+}
+
+/// F2 (judgment J143): the policy reads every test whose verdict is decided, a test its failed
+/// file setup made 오류(파일 준비 실패) too: with `stop_on = ["error"]` the suite stops right
+/// after the first such test, and the rest of that file and the later file are unrun
+/// `suite_stopped` (no test is entered after the stop). Without the word `error` the file's tests
+/// are its failure's and the later file runs. Catches a policy read for the tests that ran only
+/// (the review's F2), and the failed file's later tests written after the stop.
+#[test]
+fn a_stop_word_reads_a_test_its_failed_file_setup_made_an_error() {
+    let value = suite(true, 2, vec![StopOn::Error]);
+    let driven = ran(&value, Some(SCOPE), &[FILE_FAILS, SECOND]);
+    assert_eq!(
+        outline(&driven.lines),
+        [
+            "enter suite_setup",
+            "leave suite_setup ran_to_end",
+            "enter One",
+            "leave file_setup_failed",
+            "suite stop error",
+            "not_run Two suite_stopped",
+            "not_run Also passes suite_stopped",
+            "enter suite_teardown",
+            "leave suite_teardown ran_to_end",
+        ]
+    );
+    let result = folded(&value, &driven.lines);
+    assert_eq!(
+        result.suite_stop.as_ref().map(|stop| stop.verdict),
+        Some(VerdictKind::Error)
+    );
+    assert_eq!(result.tests.len(), 1);
+    assert!(result.tests[0].file_setup_failed);
+
+    let value = suite(true, 2, vec![StopOn::Fail]);
+    let driven = ran(&value, Some(SCOPE), &[FILE_FAILS, SECOND]);
+    assert_eq!(
+        outline(&driven.lines),
+        [
+            "enter suite_setup",
+            "leave suite_setup ran_to_end",
+            "enter One",
+            "leave file_setup_failed",
+            "enter Two",
+            "leave file_setup_failed",
+            "enter Also passes",
+            "leave ran_to_end",
+            "enter suite_teardown",
+            "leave suite_teardown ran_to_end",
+        ]
+    );
+    assert_eq!(folded(&value, &driven.lines).suite_stop, None);
+}
+
+/// F4: a person's first stop in a test: the selected tests after it are unrun `stopped`, and the
+/// suite's teardown still runs after the stop (its `main.off` at the teardown's path), as a
+/// file's does. Catches the stop's turn that ended the walk without the suite's end (the suite's
+/// supply left on until the end safing).
+#[test]
+fn a_persons_stop_in_a_test_still_runs_the_suites_teardown() {
+    let value = suite(true, 2, Vec::new());
+    let driven = ended(&value, SCOPE, &[FIRST, SECOND], first_read(), stops(1));
+    let shape = outline(&driven.lines);
+    assert_eq!(
+        shape[shape.len() - 4..],
+        [
+            "not_run Passes stopped",
+            "not_run Also passes stopped",
+            "enter suite_teardown",
+            "leave suite_teardown ran_to_end",
+        ],
+        "{shape:#?}"
+    );
+    assert!(driven.calls.iter().any(
+        |call| call.member == name("off") && call_in(call, ScopeSeg::Suite, ScopeSeg::Teardown)
+    ));
+    let result = folded(&value, &driven.lines);
+    assert_eq!(exit_code(&result), ExitCode::Errored);
+}
+
+/// F4: a person's first stop in the suite's setup cuts it without a failure: every selected test
+/// is unrun `stopped` (none is 오류), and the teardown runs. A second stop there skips the
+/// teardown and leaves the setup's scope with its end: the record folds. Catches the stop's
+/// tests counted from another file than the first, and an end that left the suite's setup
+/// open.
+#[test]
+fn a_stop_in_the_suites_setup_leaves_every_test_unrun() {
+    let value = suite(true, 2, Vec::new());
+    let on = || member_at("on", ScopeSeg::Suite, ScopeSeg::Setup);
+    let unrun = [
+        "not_run Fails stopped",
+        "not_run Passes stopped",
+        "not_run Also passes stopped",
+    ];
+    let first = ended(&value, SCOPE, &[FIRST, SECOND], on(), stops(1));
+    let shape = outline(&first.lines);
+    assert_eq!(
+        shape[..2],
+        ["enter suite_setup", "leave suite_setup stopped_on_error"]
+    );
+    assert_eq!(shape[2..5], unrun);
+    assert_eq!(
+        shape[5..],
+        ["enter suite_teardown", "leave suite_teardown ran_to_end"]
+    );
+    let result = folded(&value, &first.lines);
+    assert!(!result.suite_setup_failed && result.tests.is_empty());
+
+    let second = ended(&value, SCOPE, &[FIRST, SECOND], on(), stops(2));
+    let shape = outline(&second.lines);
+    assert_eq!(shape[0], "enter suite_setup");
+    assert!(shape[1].starts_with("leave suite_setup "), "{shape:#?}");
+    assert_eq!(shape[2..], unrun);
+    assert!(!second.calls.iter().any(|call| call.member == name("off")));
+    let result = folded(&value, &second.lines);
+    assert!(!result.suite_setup_failed);
+}
+
+/// F4: a lost control in the suite's setup (no cleanup) cuts it and fails it, as a file's
+/// (FX-ENG4): every selected test is 오류(묶음 준비 실패) and none is unrun. The loss names the
+/// setup's line it cut (`main.on`, line 5, path `suite`, `setup`). Catches the loss's step left
+/// out, and the tests unrun for the loss besides the failure's.
+#[test]
+fn a_control_loss_in_the_suites_setup_fails_every_test() {
+    let value = suite(true, 2, Vec::new());
+    let on = member_at("on", ScopeSeg::Suite, ScopeSeg::Setup);
+    let driven = ended(&value, SCOPE, &[FIRST, SECOND], on, |now| {
+        vec![control_lost(now)]
+    });
+    let loss = driven.lines.iter().find_map(|line| match line {
+        EventBody::ControlLost(loss) => Some(loss.clone()),
+        _ => None,
+    });
+    let step = loss.and_then(|loss| loss.step).expect("the loss's step");
+    assert_eq!(
+        (step.line, step.path),
+        (5, vec![ScopeSeg::Suite, ScopeSeg::Setup])
+    );
+    let result = folded(&value, &driven.lines);
+    assert!(result.suite_setup_failed);
+    assert_eq!(result.tests.len(), 3);
+    assert!(result.tests.iter().all(|test| test.suite_setup_failed));
+    assert!(result.not_run.is_empty(), "{:#?}", result.not_run);
+}
+
+/// F4: ends in the suite's teardown, after every test ran. A "make safe" cuts the teardown: its
+/// scope is left with the end and no test is unrun (they all ran); a second stop after a first
+/// one cuts it the same way. Catches an end that left the suite's teardown open, and the tests
+/// that ran written unrun.
+#[test]
+fn an_end_in_the_suites_teardown_leaves_it_and_unruns_nothing() {
+    let value = suite(true, 2, Vec::new());
+    let off = || member_at("off", ScopeSeg::Suite, ScopeSeg::Teardown);
+    let safe = ended(&value, SCOPE, &[FIRST, SECOND], off(), |now| {
+        vec![make_safe(now)]
+    });
+    let shape = outline(&safe.lines);
+    assert_eq!(shape[shape.len() - 2], "enter suite_teardown");
+    assert!(
+        shape[shape.len() - 1].starts_with("leave suite_teardown "),
+        "{shape:#?}"
+    );
+    let result = folded(&value, &safe.lines);
+    assert_eq!(result.tests.len(), 3);
+    assert!(result.not_run.is_empty(), "{:#?}", result.not_run);
+
+    // A first stop in the first test, the second at the suite teardown's `main.off`.
+    let (mut drive, started) = drive(&value, Some(SCOPE), &[FIRST, SECOND]);
+    let read = first_read();
+    let off = off();
+    let mut given = 0;
+    drive.before = Box::new(move |effect, now, _| match effect {
+        Effect::Call { call, .. }
+            if (given == 0 && read(call.parts())) || (given == 1 && off(call.parts())) =>
+        {
+            given += 1;
+            vec![control(SessionControl::Stop, now)]
+        }
+        _ => Vec::new(),
+    });
+    let twice = drive.run(started);
+    let shape = outline(&twice.lines);
+    assert_eq!(shape[shape.len() - 2], "enter suite_teardown");
+    assert!(shape[shape.len() - 1].starts_with("leave suite_teardown "));
+    folded(&value, &twice.lines);
+}
+
+/// F4: an end while the engine releases what the suite's scope holds inside its teardown (the
+/// teardown leaves `main.on`): the teardown's scope is left with the end. Catches the release's
+/// scope left open by the end.
+#[test]
+fn an_end_in_the_suites_release_leaves_its_teardown() {
+    let value = suite(true, 1, Vec::new());
+    let released = member_at("off", ScopeSeg::Suite, ScopeSeg::Teardown);
+    let driven = ended(&value, SCOPE_KEEPS, &[SECOND], released, |now| {
+        vec![make_safe(now)]
+    });
+    let shape = outline(&driven.lines);
+    assert_eq!(shape[shape.len() - 2], "enter suite_teardown");
+    assert!(
+        shape[shape.len() - 1].starts_with("leave suite_teardown "),
+        "{shape:#?}"
+    );
+    folded(&value, &driven.lines);
+}
+
+/// F4 (the policy's check of an end that came first): a lost control in the failed test's
+/// cleanup lets the cleanup go on and is the run's end; the test that failed then leaves, and
+/// the stop words `fail` and `error` do not stop the suite: the tests after it are unrun for the
+/// loss, not `suite_stopped`, and no `suite_stop` line stands. Catches the policy applied after
+/// an end that came first.
+#[test]
+fn an_end_that_came_first_wins_over_the_stop_words() {
+    let value = suite(true, 2, vec![StopOn::Fail, StopOn::Error]);
+    let cleanup = member_at("set", ScopeSeg::File, ScopeSeg::Teardown);
+    let driven = ended(&value, SCOPE, &[CLEANS, SECOND], cleanup, |now| {
+        vec![control_lost(now)]
+    });
+    let shape = outline(&driven.lines);
+    assert!(
+        !shape.iter().any(|line| line.starts_with("suite stop")),
+        "{shape:#?}"
+    );
+    let result = folded(&value, &driven.lines);
+    assert_eq!(result.suite_stop, None);
+    assert_eq!(
+        result
+            .not_run
+            .iter()
+            .map(|test| test.reason)
+            .collect::<Vec<_>>(),
+        [NotRunReason::ControlLost; 2]
+    );
+}
+
+/// F4: a lost control in the suite's teardown is a loss in a cleanup: it names the teardown's
+/// line it found (`main.off`, line 8, path `suite`, `teardown`), the teardown goes on and ends
+/// `ran_to_end`, and the supply is switched off. A lost port there leaves the teardown's scope
+/// `stopped_on_error`, as a file's cleanup (the loss is no failure of it). Catches the suite's
+/// teardown taken for no cleanup: the loss without its step, the cleanup cut, the flow
+/// `port_lost`.
+#[test]
+fn a_lost_control_or_port_in_the_suites_teardown_is_a_cleanups() {
+    let value = suite(true, 2, Vec::new());
+    let off = || member_at("off", ScopeSeg::Suite, ScopeSeg::Teardown);
+    let lost = ended(&value, SCOPE, &[FIRST, SECOND], off(), |now| {
+        vec![control_lost(now)]
+    });
+    let loss = lost.lines.iter().find_map(|line| match line {
+        EventBody::ControlLost(loss) => Some(loss.clone()),
+        _ => None,
+    });
+    let step = loss.and_then(|loss| loss.step).expect("the loss's step");
+    assert_eq!(
+        (step.line, step.path),
+        (8, vec![ScopeSeg::Suite, ScopeSeg::Teardown])
+    );
+    let shape = outline(&lost.lines);
+    assert_eq!(shape[shape.len() - 1], "leave suite_teardown ran_to_end");
+    assert!(lost.lines.iter().any(|line| matches!(line,
+        EventBody::Action(action) if action.verb == name("off")
+            && action.outcome == ActionOutcome::Issued(LineOutcome::Done))));
+    let result = folded(&value, &lost.lines);
+    assert!(result.suite_scope.is_some_and(|scope| scope.cleanup_failed));
+
+    let port = ended(&value, SCOPE, &[FIRST, SECOND], off(), |now| {
+        vec![port_lost(now)]
+    });
+    let shape = outline(&port.lines);
+    assert_eq!(
+        shape[shape.len() - 1],
+        "leave suite_teardown stopped_on_error",
+        "{shape:#?}"
+    );
+    // The same inside the release of what the teardown left held.
+    let released = member_at("off", ScopeSeg::Suite, ScopeSeg::Teardown);
+    let port = ended(&value, SCOPE_KEEPS, &[FIRST, SECOND], released, |now| {
+        vec![port_lost(now)]
+    });
+    let shape = outline(&port.lines);
+    assert_eq!(
+        shape[shape.len() - 1],
+        "leave suite_teardown stopped_on_error",
+        "{shape:#?}"
+    );
+}
+
+/// F5: a lost control while the engine releases what the suite's scope holds is a loss in a
+/// cleanup, as during a file's releases: it names the release's step (the suite setup's keyword
+/// line outside every scope, the teardown's inside it) and the scope `file`, and the release goes
+/// on (`main.off` done after the loss). The record folds: the suite's scope was released by the
+/// engine and its cleanup failed. Catches the suite's release cut by the loss (the run's end
+/// without its cleanup).
+#[test]
+fn a_control_loss_while_the_suites_scope_is_released_finishes_the_release() {
+    let value = suite(true, 1, Vec::new());
+    for (scope, part, line) in [
+        (SCOPE_HOLDS, ScopeSeg::Setup, 3),
+        (SCOPE_KEEPS, ScopeSeg::Teardown, 7),
+    ] {
+        let released = member_at("off", ScopeSeg::Suite, part);
+        let driven = ended(&value, scope, &[SECOND], released, |now| {
+            vec![control_lost(now)]
+        });
+        let at = driven
+            .lines
+            .iter()
+            .position(|line| matches!(line, EventBody::ControlLost(_)))
+            .unwrap_or_else(|| panic!("no loss: {:#?}", driven.lines));
+        let EventBody::ControlLost(loss) = &driven.lines[at] else {
+            panic!("not a loss");
+        };
+        assert_eq!(loss.engine_release, Some(ReleaseScope::File));
+        let step = loss.step.clone().expect("the loss's step");
+        assert_eq!((step.line, step.path), (line, vec![ScopeSeg::Suite, part]));
+        assert!(
+            driven.lines[at..].iter().any(|line| matches!(line,
+                EventBody::Action(action) if action.engine_release
+                    && action.outcome == ActionOutcome::Issued(LineOutcome::Done))),
+            "{:#?}",
+            driven.lines
+        );
+        let result = folded(&value, &driven.lines);
+        let scope = result.suite_scope.as_ref().expect("the suite's scope");
+        assert!(scope.engine_released && scope.cleanup_failed);
+    }
+}
+
+/// F3: a handle the suite's setup started and nothing stopped is stopped by the engine after
+/// every file, and its `resource` line carries the suite setup's step (its keyword line, path
+/// `suite`, `setup`): the fold gives it to the suite's scope, not to the file scope left last
+/// (whose own release is the action at its setup's step). Catches the suite's handle released
+/// without a step (the fold gave it to the last file).
+#[test]
+fn the_suites_handle_released_at_its_end_carries_the_suites_step() {
+    let value = suite(true, 1, Vec::new());
+    let driven = ran(&value, Some(SCOPE_CAPTURES), &[FILE_HOLDS]);
+    let released: Vec<_> = driven
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::Resource(resource) if resource.engine_release => Some(resource.step.clone()),
+            _ => None,
+        })
+        .collect();
+    let [Some(step)] = released.as_slice() else {
+        panic!("{:#?}", driven.lines);
+    };
+    assert_eq!(
+        (step.line, step.path.as_slice()),
+        (4, [ScopeSeg::Suite, ScopeSeg::Setup].as_slice())
+    );
+    let result = folded(&value, &driven.lines);
+    let scope = result.suite_scope.as_ref().expect("the suite's scope");
+    assert!(scope.engine_released);
+    let [file] = result.files.as_slice() else {
+        panic!("{:#?}", result.files);
+    };
+    assert!(file.engine_released, "the file's own `main.on` released");
 }

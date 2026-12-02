@@ -1420,6 +1420,12 @@ pub(crate) fn step(
             if *suite == SuiteAt::Before {
                 return suite_begin(cx, walk, run.now, out);
             }
+            if let SuiteAt::Files { failed: true, .. } = suite {
+                // The suite's setup failed: each selected test is 오류(묶음 준비 실패), the files'
+                // setups and teardowns do not run, and the suite's teardown follows (ADR 0058).
+                suite_setup_failed(cx, file, run.now, out)?;
+                return suite_end(cx, walk, run.now, out);
+            }
             let stopped = matches!(suite, SuiteAt::Files { stopped: true, .. });
             let Some(scope) = scopes.get(file).filter(|_| !stopped) else {
                 return match suite {
@@ -1428,22 +1434,6 @@ pub(crate) fn step(
                 };
             };
             let chosen = chosen(cx.script()?, file);
-            if let SuiteAt::Files { failed: true, .. } = suite {
-                // The suite's setup failed: each selected test is 오류(묶음 준비 실패), and its
-                // file's setup and teardown do not run (ADR 0058).
-                let plan = cx.script()?.plan();
-                for index in chosen {
-                    let test = plan.tests().get(index).ok_or_else(lost_place)?;
-                    match test.skip {
-                        Some(reason) => {
-                            not_run(out, cx, test, Flow::Skipped, Some(reason), run.now)
-                        }
-                        None => not_run(out, cx, test, Flow::SuiteSetupFailed, None, run.now),
-                    }
-                }
-                walk.file += 1;
-                return Ok(Stepped::On);
-            }
             if chosen.is_empty() {
                 // S4 of section 16.9: a file without a selected test runs nothing.
                 walk.file += 1;
@@ -1562,13 +1552,17 @@ pub(crate) fn step(
             let plan = cx.script()?.plan();
             let test = plan.tests().get(index).ok_or_else(lost_place)?;
             if let Some(reason) = test.skip {
-                // S4: a skipped test runs nothing, not even its setup.
+                // S4: a skipped test runs nothing, not even its setup. Its verdict is decided:
+                // a run suite's stop policy reads it, as every test's (ADR 0058, J143).
                 not_run(out, cx, test, Flow::Skipped, Some(reason), run.now);
                 tests.next += 1;
+                return suite_policy(run, cx, walk, index, out);
             } else if tests.failed {
-                // S3: the file setup failed.
+                // S3: the file setup failed: the test is 오류(파일 준비 실패), a verdict a run
+                // suite's stop policy reads (ADR 0058, J143).
                 not_run(out, cx, test, Flow::FileSetupFailed, None, run.now);
                 tests.next += 1;
+                return suite_policy(run, cx, walk, index, out);
             } else {
                 tests.test = Some(TestRun {
                     test: index,
@@ -1779,13 +1773,43 @@ fn suite_end(
     Ok(Stepped::On)
 }
 
-/// A run suite's stop policy after a test that ran (ADR 0058, `hbs_engine.md` 「실행 묶음」):
-/// the test's verdict, folded from its lines by the record's rules, against the suite's
-/// `stop_on` (`hbs_schema::StopOn::stops`). When a word stops it: the `suite_stop` line right
-/// after the test's `leave`, then a `not_run` line `suite_stopped` for each selected test not
-/// entered yet (a skipped one is skipped, as for every end: [`unrun`]); the file's teardown and
-/// the suite's teardown still run. No clock is read. An end of the run that came before (a stop,
-/// a lost control or port) wins: its rules say what is left.
+/// The selected tests of the files from `first` on after a run suite's failed setup (ADR 0058):
+/// each 오류(묶음 준비 실패), its `enter` and `leave` `suite_setup_failed`, a skipped one
+/// `skipped` as ever. Their files' setups and teardowns do not run.
+fn suite_setup_failed(
+    cx: &Context,
+    first: usize,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let script = cx.script()?;
+    let plan = script.plan();
+    for file in first..plan.scopes().len() {
+        for index in chosen(script, file) {
+            let test = plan.tests().get(index).ok_or_else(lost_place)?;
+            match test.skip {
+                Some(reason) => not_run(out, cx, test, Flow::Skipped, Some(reason), now),
+                None => not_run(out, cx, test, Flow::SuiteSetupFailed, None, now),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A run suite's stop policy after a test whose verdict is decided (ADR 0058, `hbs_engine.md`
+/// 「실행 묶음」, judgment J143): one that ran, and one the walk wrote `enter` and `leave` for
+/// (오류(파일 준비 실패), a skipped one). The test's verdict, folded from its lines by the
+/// record's rules, is put against the suite's `stop_on` (`hbs_schema::StopOn::stops`). When a
+/// word stops it: the `suite_stop` line right after the test's `leave`, then a `not_run` line
+/// `suite_stopped` for each selected test not entered yet ([`unrun`]); the file's teardown and
+/// the suite's teardown still run. No clock is read.
+///
+/// The policy stops the suite once, and not after its failed setup (every selected test is that
+/// failure's, ADR 0058 decision 2). An end of the run that came before (a person's stop, a lost
+/// control in a cleanup, a lost port: every end the run accepted is [`Control::unrun`]) wins:
+/// its rules say what is left. The fold is then no longer needed and is dropped.
+///
+/// [`Control::unrun`]: crate::control::Control
 fn suite_policy(
     run: &mut Run,
     cx: &Context,
@@ -1797,16 +1821,22 @@ fn suite_policy(
     let Some(suite) = plan.suite().filter(|suite| !suite.stop_on.is_empty()) else {
         return Ok(Stepped::On);
     };
-    if !matches!(walk.suite, SuiteAt::Files { stopped: false, .. })
-        || run.control.unrun.is_some()
-        || run.control.stops != 0
-    {
+    let open = SuiteAt::Files {
+        failed: false,
+        stopped: false,
+    };
+    if walk.suite != open || run.control.unrun.is_some() {
+        run.suite_fold = None;
         return Ok(Stepped::On);
     }
-    let verdict = run.suite_verdict(out)?;
+    // A fold that cannot give the verdict ends the run as an error (`Run::suite_fault`).
+    let Some(verdict) = run.suite_verdict(out) else {
+        return Ok(Stepped::On);
+    };
     if !suite.stop_on.iter().any(|word| word.stops(&verdict)) {
         return Ok(Stepped::On);
     }
+    run.suite_fold = None;
     let planned = plan.tests().get(test).ok_or_else(lost_place)?;
     record(
         out,
@@ -1868,7 +1898,10 @@ fn mismatched(
 /// end's reason (a person's stop, a "make safe", a lost control or port, ...). A test a `duts`
 /// or `needs` line skips is skipped as ever (its `enter` and `leave`): the end is not why it
 /// does not run. The tests of a file whose setup failed are that file's (the walk, or
-/// [`leave_all`], says them `file_setup_failed`); a later file's are unrun.
+/// [`leave_all`], says them `file_setup_failed`); a later file's are unrun. A run suite's stop
+/// is the one exception: it stands after the first test it read, so the rest of that file is
+/// unrun with it. The tests of a run suite whose setup failed are that failure's
+/// ([`suite_setup_failed`]).
 pub(crate) fn unrun(
     walk: &Walk,
     cx: &Context,
@@ -1881,10 +1914,12 @@ pub(crate) fn unrun(
     }
     let script = cx.script()?;
     let plan = script.plan();
-    // The tests of a run suite whose setup failed are that failure's (ADR 0058): the walk says
-    // them `suite_setup_failed`.
+    // The tests of a run suite whose setup failed are that failure's (ADR 0058), whatever end
+    // comes after it (F1 of the SUITE-N1 review, judgment J143): each selected test not written
+    // yet is 오류(묶음 준비 실패), as a file's tests are its failed setup's (FX-STOP). The walk
+    // stands between files then: those from `walk.file` on are not written yet.
     if matches!(walk.suite, SuiteAt::Files { failed: true, .. }) {
-        return Ok(());
+        return suite_setup_failed(cx, walk.file, now, out);
     }
     let (first, from) = match &walk.at {
         FileAt::Setup(section) if cut_setup_failed(section, Some(reason)) => {
@@ -1895,7 +1930,12 @@ pub(crate) fn unrun(
         }
         FileAt::Begin | FileAt::Setup(_) | FileAt::SuiteSetup(_) => (walk.file, 0),
         FileAt::SuiteTeardown(_) | FileAt::SuiteRelease(..) => (plan.scopes().len(), 0),
-        FileAt::Tests(tests) if tests.failed => (walk.file.saturating_add(1), 0),
+        // A run suite's stop after a test of a file whose setup failed (ADR 0058, J143) leaves
+        // the rest of that file unentered too: no test is entered after the `suite_stop` line
+        // (the record's rule), so they are unrun `suite_stopped` with the later files' tests.
+        FileAt::Tests(tests) if tests.failed && reason != NotRunReason::SuiteStopped => {
+            (walk.file.saturating_add(1), 0)
+        }
         FileAt::Tests(tests) => (
             walk.file,
             tests.next.saturating_add(usize::from(tests.test.is_some())),
@@ -3682,21 +3722,8 @@ pub(crate) fn leave_all(
             if let Some(step) = suite.and_then(|suite| suite_step(suite, ScopeSeg::Setup)) {
                 leave(out, step, ScopeKind::SuiteSetup, flow, now, clock);
             }
-            if !cut_setup_failed(section, end) {
-                return Ok(());
-            }
-            let plan = cx.script()?.plan();
-            for file in 0..plan.scopes().len() {
-                for index in chosen(cx.script()?, file) {
-                    if let Some(test) = plan.tests().get(index) {
-                        match test.skip {
-                            Some(reason) => {
-                                not_run(out, cx, test, Flow::Skipped, Some(reason), now)
-                            }
-                            None => not_run(out, cx, test, Flow::SuiteSetupFailed, None, now),
-                        }
-                    }
-                }
+            if cut_setup_failed(section, end) {
+                suite_setup_failed(cx, 0, now, out)?;
             }
         }
         FileAt::SuiteTeardown(section) => {
@@ -3801,11 +3828,11 @@ pub(crate) fn control_loss_step(walk: &Walk, cx: &Context) -> Result<Option<Step
         | FileAt::Teardown(section)
         | FileAt::SuiteSetup(section)
         | FileAt::SuiteTeardown(section) => section,
-        FileAt::Release(releasing, _) => return Ok(Some(releasing.step.clone())),
-        // A suite's release inside its teardown stands there; one outside any scope has no
-        // place a control loss could name (ADR 0058).
-        FileAt::SuiteRelease(releasing, inside) => {
-            return Ok(inside.then(|| releasing.step.clone()));
+        // A release stands at its scope's step: a file's (S2-C decision 47's C1) and a run
+        // suite's alike (ADR 0058, F5 of the SUITE-N1 review): its teardown's keyword line inside
+        // it, else its setup's, outside every scope. The loss is a loss in a cleanup there.
+        FileAt::Release(releasing, _) | FileAt::SuiteRelease(releasing, _) => {
+            return Ok(Some(releasing.step.clone()));
         }
         FileAt::Tests(Tests {
             test: Some(test), ..
@@ -3836,9 +3863,13 @@ pub(crate) fn control_loss_step(walk: &Walk, cx: &Context) -> Result<Option<Step
     Ok(Some(rewrite(&node.step, &iters(&section.frames))))
 }
 
+/// The scope whose releases a control loss found under way: a test's, or a file's. A run
+/// suite's scope is released as a file's is (ADR 0058, F5 of the SUITE-N1 review): the loss
+/// says `file` and the suite's step (path `suite`, …), and the remaining releases go on as a
+/// file's do.
 pub(crate) fn release_scope(walk: &Walk) -> Option<hbs_record::ReleaseScope> {
     match &walk.at {
-        FileAt::Release(_, _) => Some(hbs_record::ReleaseScope::File),
+        FileAt::Release(_, _) | FileAt::SuiteRelease(_, _) => Some(hbs_record::ReleaseScope::File),
         FileAt::Tests(Tests {
             test: Some(test), ..
         }) if matches!(test.at, TestAt::Release(_)) => Some(hbs_record::ReleaseScope::Test),
@@ -6336,10 +6367,14 @@ fn release_step(
                 && let HandleState::Started(_, items) = *state
             {
                 *state = HandleState::Stopped(items);
+                // A run suite's release stands at the suite's step (ADR 0058, F3 of the SUITE-N1
+                // review): the fold tells its scope by it, after the files whose stepless
+                // releases are theirs (record version 5).
+                let step = (releasing.owner == Owner::Suite).then(|| releasing.step.clone());
                 resource(
                     out,
                     Resource {
-                        step: None,
+                        step,
                         op: ResourceOp::Stop,
                         handle: slot_name(cx, slot)?,
                         reading: None,
