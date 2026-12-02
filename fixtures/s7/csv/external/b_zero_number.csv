@@ -1,0 +1,2 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+0,0,SendCanMsgOnce,network=BUS_A;id=0x100;data=0102,10,tx

@@ -10,9 +10,9 @@ use hbs_script::fixtures::{compare, condition, word};
 use super::builders::{param, reading, reading_field, safe_state, verb};
 use crate::registry::Content;
 use crate::{
-    CommandDef, CommandId, CommandKind, CommandOrigin, CsvCommand, CsvCommands, CsvKind, CsvRole,
-    CsvSource, CsvTarget, DeviceType, Effects, PackEntry, PackPlace, PackState, ReadingClass,
-    Registry, SafeDecl, Verb,
+    CommandDef, CommandId, CommandKind, CommandOrigin, CsvCommand, CsvCommands, CsvKind, CsvOrigin,
+    CsvRole, CsvSource, CsvTarget, DeviceType, Effects, PackEntry, PackPlace, PackState,
+    ReadingClass, Registry, SafeDecl, Verb,
 };
 
 /// `fixtures/s7/csv/draft/bench-map.toml`: the map of version 2 of the draft fixtures.
@@ -390,5 +390,12 @@ pub fn registry_csv_draft_with(extra: Vec<CsvCommand>) -> Registry {
         groups: vec![bench_cycle()],
         ..Content::plain(vec![bench_v1()], UnitTable::product())
     })
-    .with_csv(CsvCommands::from_entries(commands))
+    .with_csv(CsvCommands::from_entries(
+        CsvOrigin {
+            pack: type_name("example"),
+            version: "0.1.0".to_owned(),
+            place: PackPlace::Project,
+        },
+        commands,
+    ))
 }

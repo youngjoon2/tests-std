@@ -11,7 +11,7 @@ use std::path::Path;
 use hbs_files::{
     InputClass, SaveBaseline, SaveFailure, prepare_save, read_input_limited, save_file,
 };
-use hbs_plan::scenario_csv::{self, Format, Refusal};
+use hbs_plan::scenario_csv::{self, Format, Refusal, TimeHeader};
 use hbs_text::{TextDocument, TextError};
 
 use crate::command::ConvertRequest;
@@ -37,7 +37,8 @@ pub enum ConvertCode {
 /// of the registry at `request.destination`'s place, and makes `request.destination`. A strict
 /// conversion that refuses, and a draft that the CSV has none of, write every refusal to `err`
 /// in the words of `scenario_csv::Refusal::label`, one line each after the CSV file's path, and
-/// make nothing. A draft writes its one summary line to `out`.
+/// make nothing. A draft writes its one summary line to `out`; a CSV whose time column is headed
+/// `Timeout` writes, before it, the line that says it was read as `WindowTime` (ADR 0066).
 pub fn convert(
     request: &ConvertRequest,
     install: &Install,
@@ -97,12 +98,26 @@ pub fn convert(
     if let Err(code) = store(&request.destination, text.as_bytes(), err) {
         return Ok(code);
     }
-    if let Some(summary) = summary
-        && let Err(error) = writeln!(out, "{summary}")
-    {
-        say(err, &text::output(&error.to_string()));
+    // The earlier header of the time column was read as `WindowTime` (ADR 0066): said, so the
+    // new file does not look as if the CSV had the header the conversion writes.
+    let alias = (scenario_csv::time_header(&document) == Some(TimeHeader::Timeout))
+        .then(|| timeout_read(&request.source));
+    for line in alias.into_iter().chain(summary) {
+        if let Err(error) = writeln!(out, "{line}") {
+            say(err, &text::output(&error.to_string()));
+            break;
+        }
     }
     Ok(code)
+}
+
+/// The CSV names its time column `Timeout`: it was read as `WindowTime` (ADR 0066).
+fn timeout_read(source: &Path) -> String {
+    crate::console_format!(
+        "{} · header Timeout read as WindowTime",
+        "{} · 머리 Timeout을 WindowTime으로 읽음",
+        source.display()
+    )
 }
 
 /// Each refusal on its line after the CSV file's path, then the line that says nothing was made.
