@@ -81,9 +81,15 @@ const FILES: [(&str, &str); 16] = [
     ),
 ];
 
+/// The records of one hand file: the line number of each and its fields.
+type Records<'a> = Vec<(usize, Vec<&'a str>)>;
+
+/// The expectations of `keymap.cases`: each case's file and its expectation records.
+type Cases<'a> = Vec<(&'a str, Records<'a>)>;
+
 /// The records of a lines file: each line that is not the header, empty or a `#` comment,
 /// split at `|`, with its line number.
-fn records<'a>(text: &'a str, header: &str) -> Vec<(usize, Vec<&'a str>)> {
+fn records<'a>(text: &'a str, header: &str) -> Records<'a> {
     let mut lines = text.lines();
     assert_eq!(lines.next(), Some(header), "the first line is the header");
     lines
@@ -305,7 +311,7 @@ fn every_case_is_well_formed_against_its_file_and_the_catalog() {
         .map(|(named, _)| named.clone())
         .chain(catalog.locked.iter().cloned())
         .collect();
-    let mut cases: Vec<(&str, Vec<(usize, Vec<&str>)>)> = Vec::new();
+    let mut cases: Cases = Vec::new();
     let mut catalog_named = false;
     for (at, fields) in records(CASES, "hbs-keymap-cases 1") {
         match fields.as_slice() {
@@ -446,7 +452,7 @@ fn every_case_is_well_formed_against_its_file_and_the_catalog() {
 
 /// A `crlf` line names a key file and a case; a `literal` line's text has its `\n` escapes and
 /// an expected error.
-fn check_extra(fields: &[&str], at: usize, cases: &[(&str, Vec<(usize, Vec<&str>)>)]) {
+fn check_extra(fields: &[&str], at: usize, cases: &[(&str, Records)]) {
     match fields {
         ["crlf", file, case] => {
             assert!(FILES.iter().any(|(name, _)| name == file), "line {at}");
