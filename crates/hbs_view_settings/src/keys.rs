@@ -42,10 +42,7 @@ fn phrase(phrase: UiPhrase) -> Words {
 }
 
 fn both(text: impl Fn(UiLanguage) -> String) -> Words {
-    [
-        text(UiLanguage::English).into(),
-        text(UiLanguage::Korean).into(),
-    ]
+    [UiLanguage::English, UiLanguage::Korean].map(|lang| text(lang).into())
 }
 
 /// What the assembly gives the key editor (`hbs_view_settings.md` KEY-C 2).
@@ -75,28 +72,28 @@ pub fn source_word(source: BindingSource) -> UiPhrase {
 
 /// The words of a key text's fault (`ux.md` 3 「키의 낱말」, 키 글자의 까닭).
 pub fn key_error_why(error: &KeyError) -> Words {
-    let (english, korean): (String, String) = match error {
-        KeyError::Empty => ("empty".into(), "빈 키".into()),
-        KeyError::EmptyStroke { .. } => ("empty keystroke".into(), "빈 자리".into()),
-        KeyError::TooLong { .. } => ("more than two keystrokes".into(), "키가 둘보다 많음".into()),
-        KeyError::UnknownModifier { word } => (
-            format!("modifier not taken {word}"),
-            format!("받지 않는 수식키 {word}"),
-        ),
-        KeyError::RepeatedModifier { word } => (
-            format!("modifier twice {word}"),
-            format!("수식키가 두 번 {word}"),
-        ),
-        KeyError::UnknownKey { word } => {
-            (format!("unknown key {word}"), format!("모르는 키 {word}"))
+    both(|lang| match error {
+        KeyError::Empty => lang.label("empty", "빈 키").to_owned(),
+        KeyError::EmptyStroke { .. } => lang.label("empty keystroke", "빈 자리").to_owned(),
+        KeyError::TooLong { .. } => lang
+            .label("more than two keystrokes", "키가 둘보다 많음")
+            .to_owned(),
+        KeyError::UnknownModifier { word } => {
+            hbs_ui::ui_format!(lang, "modifier not taken {word}", "받지 않는 수식키 {word}")
         }
-        KeyError::UppercaseKey { word } => (
-            format!("uppercase key {word}: write shift- and the lowercase letter"),
-            format!("대문자 키 {word}: shift-와 소문자로"),
+        KeyError::RepeatedModifier { word } => {
+            hbs_ui::ui_format!(lang, "modifier twice {word}", "수식키가 두 번 {word}")
+        }
+        KeyError::UnknownKey { word } => {
+            hbs_ui::ui_format!(lang, "unknown key {word}", "모르는 키 {word}")
+        }
+        KeyError::UppercaseKey { word } => hbs_ui::ui_format!(
+            lang,
+            "uppercase key {word}: write shift- and the lowercase letter",
+            "대문자 키 {word}: shift-와 소문자로"
         ),
-        KeyError::ModifierOnly { .. } => ("modifiers only".into(), "수식키만 있음".into()),
-    };
-    [english.into(), korean.into()]
+        KeyError::ModifierOnly { .. } => lang.label("modifiers only", "수식키만 있음").to_owned(),
+    })
 }
 
 /// The words of a row's reason (`ux.md` 3 「키의 낱말」, 행의 이유).
@@ -112,11 +109,11 @@ pub fn reason_words(reason: &RowReason) -> Words {
         RowReason::ActionMissing => fixed("Action entry missing", "동작 항목 없음"),
         RowReason::ValueType { .. } => fixed("Not text", "글이 아님"),
         RowReason::Key(error) => {
-            let [english, korean] = key_error_why(error);
-            [
-                format!("Key not read · {english}").into(),
-                format!("키를 읽지 못함 · {korean}").into(),
-            ]
+            let why = key_error_why(error);
+            both(|lang| {
+                let why = in_language(&why, lang);
+                hbs_ui::ui_format!(lang, "Key not read · {why}", "키를 읽지 못함 · {why}")
+            })
         }
         RowReason::UnknownAction => fixed("Unknown command", "모르는 동작"),
         RowReason::UnknownContext => fixed("Unknown context", "모르는 문맥"),
@@ -163,10 +160,13 @@ fn conflict_word(kind: ConflictKind, place: usize, first: usize, second: usize) 
 /// The info line of a binding shadowed inside the deeper `context` (`ux.md` 3, 키 편집기의 정보 줄).
 fn shadowed_words(context: KeyContext) -> Words {
     let name = context.name();
-    [
-        format!("Inside {name} that context's key comes first").into(),
-        format!("{name} 안에서는 그 문맥의 키가 앞선다").into(),
-    ]
+    both(|lang| {
+        hbs_ui::ui_format!(
+            lang,
+            "Inside {name} that context's key comes first",
+            "{name} 안에서는 그 문맥의 키가 앞선다"
+        )
+    })
 }
 
 const FIELD_FIRST: UiPhrase = UiPhrase::new(
@@ -920,19 +920,13 @@ pub fn verdict(input: &KeyEditorInput, target: &RecordTarget, strokes: &[String]
         let source = source_word(binding.source);
         let keys = hbs_ui::key_label(&binding.keys.canonical());
         let context = binding.context.name();
-        verdict.conflicts.push([0, 1].map(|n| {
-            let lang = if n == 0 {
-                UiLanguage::English
-            } else {
-                UiLanguage::Korean
-            };
+        verdict.conflicts.push(both(|lang| {
             format!(
                 "{} · {} · {keys} · {context} · {}",
-                word[n],
-                title[n],
+                in_language(&word, lang),
+                in_language(&title, lang),
                 source.text(lang)
             )
-            .into()
         }));
     }
     let decl = input.catalog.action(target.action().as_str());
