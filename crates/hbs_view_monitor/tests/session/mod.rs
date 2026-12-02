@@ -413,6 +413,216 @@ fn an_ended_runs_head_and_strips_stay_until_the_next_runs_first_batch(cx: &mut T
     assert!(!rows.iter().any(|r| r.label.contains(" 3 · ")), "{rows:#?}");
 }
 
+/// The station's monitor of the next run of [`RUN`]: engine session `generation`, the station's
+/// run monitor `opened`, one batch of the supply's current `value`.
+fn next_run_of_the_same_id(generation: u64, opened: u64, value: i128) -> Arc<RunMonitor> {
+    Arc::new(RunMonitor {
+        generation,
+        run: RUN.into(),
+        monitor: Arc::new(MonitorSnapshot {
+            session: Some(MonitorSession::Run(RUN.into())),
+            batches: [Arc::new(MonitorUpdate {
+                session: MonitorSession::Run(RUN.into()),
+                sequence: 1,
+                at: Nanos(50),
+                clock: Known::Known(ClockName::Virtual),
+                readings: vec![reading(
+                    "main",
+                    "current",
+                    "current",
+                    EvidenceValue::Integer(value),
+                    50,
+                )],
+                device: None,
+                console: vec![],
+                issues: vec![],
+                lost: 0,
+            })]
+            .into(),
+            opened,
+            ..Default::default()
+        }),
+    })
+}
+
+/// The labels of the rows the panel holds and the value cells the window draws of `values`.
+fn shown(
+    window: &mut VisualTestContext,
+    panel: &Entity<MonitorPanel>,
+    values: &[&'static str],
+) -> (Vec<String>, Vec<&'static str>) {
+    window.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(800.)));
+    window.update(|w, cx| w.draw(cx).clear(cx));
+    let labels = window.update(|_, cx| {
+        panel
+            .read(cx)
+            .rows()
+            .iter()
+            .map(|r| r.label.clone())
+            .collect()
+    });
+    let drawn = values
+        .iter()
+        .copied()
+        .filter(|v| {
+            let selector = Box::leak(hbs_ui::text_selector(v).into_boxed_str());
+            window.debug_bounds(selector).is_some()
+        })
+        .collect();
+    (labels, drawn)
+}
+
+/// Acceptance 1 of MON-FIX (LOAD-3, J127): the next run has the ended run's id in another
+/// engine session (run ids are `00000001` in each run folder's second). The frame its first batch
+/// makes the monitor that run's, its head says the next run is running and its rows are being
+/// made in the background: no row of the ended run is held or drawn under that head; the next
+/// run's rows come once made. The slip (before MON-FIX): the rows were taken off only when the
+/// session the batches name changed, and `Run("00000001")` is both runs', so the ended run's
+/// values stood under the next run's head until the new rows were made.
+#[gpui::test]
+fn the_next_run_of_the_same_id_never_shows_the_ended_runs_rows(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(1)));
+    let (ended, drawn) = shown(window, &panel, &["3"]);
+    assert!(
+        ended
+            .iter()
+            .any(|l| l.starts_with("main.current.current · 3"))
+    );
+    assert_eq!(drawn, ["3"], "the ended run's value is drawn first");
+    let next = RunFacts {
+        generation: 2,
+        state: Some((
+            hbs_schema::language::LocalizedText {
+                english: "Running".into(),
+                korean: "실행 중".into(),
+            },
+            Severity::Info,
+        )),
+        ..facts(2)
+    };
+    window.update(|w, cx| panel.update(cx, |p, cx| p.set_run(Some(next), w, cx)));
+    // The next run's first batch; no task runs before the look (the rows are not made yet).
+    window.update(|_, cx| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.generation = 2;
+            state.run_monitor = Some(next_run_of_the_same_id(2, 2, 7));
+            hbs_station::fixtures::publish(s, state, cx);
+        })
+    });
+    let head = window.update(|_, cx| panel.read(cx).head().cloned());
+    assert_eq!(
+        head.map(|h| h.text),
+        Some("시뮬레이션 실행 00000001 · 실행 중".into())
+    );
+    let (labels, drawn) = shown(window, &panel, &["3"]);
+    assert!(
+        labels.iter().all(|l| !ended.contains(l)),
+        "the ended run's rows under the next run's head: {labels:#?}"
+    );
+    assert!(drawn.is_empty(), "the ended run's values drawn: {drawn:?}");
+    window.run_until_parked();
+    let (labels, drawn) = shown(window, &panel, &["7", "3"]);
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.starts_with("main.current.current · 7"))
+    );
+    assert!(labels.iter().all(|l| !ended.contains(l)), "{labels:#?}");
+    assert_eq!(drawn, ["7"]);
+}
+
+/// MON-FIX: in one engine session the next run of the ended run's id has the station's next run
+/// monitor (the engine said the first finished): from its first batch no row of the ended run
+/// stays, before the next run's rows are made. The slip: rows kept because the engine session
+/// and the run id are the ended run's.
+#[gpui::test]
+fn the_next_run_of_the_id_in_the_same_engine_session_takes_the_rows_off(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(1)));
+    let (ended, _) = shown(window, &panel, &[]);
+    window.update(|_, cx| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.run_monitor = Some(next_run_of_the_same_id(1, 2, 7));
+            hbs_station::fixtures::publish(s, state, cx);
+        })
+    });
+    let (labels, drawn) = shown(window, &panel, &["3"]);
+    assert!(labels.iter().all(|l| !ended.contains(l)), "{labels:#?}");
+    assert!(drawn.is_empty(), "{drawn:?}");
+    window.run_until_parked();
+    let (labels, _) = shown(window, &panel, &[]);
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.starts_with("main.current.current · 7"))
+    );
+}
+
+/// MON-FIX: bench connection numbers start again in each engine session. A panel hidden while
+/// the next engine session connected its connection of the same number shows no row of the
+/// connection before when it is shown again, before the new rows are made. The slip: rows kept
+/// because the session the batches name, `Bench(1)`, is both connections'.
+#[gpui::test]
+fn a_connection_of_the_same_number_in_the_next_engine_session_takes_the_rows_off(
+    cx: &mut TestAppContext,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let publish = |station: &Entity<Station>, generation: u64, value: i128, cx: &mut App| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.generation = generation;
+            state.bench.connection = Some(1);
+            state.bench.monitor = Arc::new(MonitorSnapshot {
+                session: Some(MonitorSession::Bench(1)),
+                batches: [Arc::new(MonitorUpdate {
+                    session: MonitorSession::Bench(1),
+                    sequence: 1,
+                    at: Nanos(10),
+                    clock: Known::Known(ClockName::Engine),
+                    readings: vec![MonitorReading {
+                        source: Known::Known(Source::Bench),
+                        clock: Known::Known(ClockName::Engine),
+                        ..reading(
+                            "main",
+                            "current",
+                            "current",
+                            EvidenceValue::Integer(value),
+                            10,
+                        )
+                    }],
+                    device: None,
+                    console: vec![],
+                    issues: vec![],
+                    lost: 0,
+                })]
+                .into(),
+                ..Default::default()
+            });
+            hbs_station::fixtures::publish(s, state, cx);
+        })
+    };
+    cx.update(|cx| publish(&station, 1, 2, cx));
+    let (panel, window) = panel(cx, &station, None);
+    let (before, drawn) = shown(window, &panel, &["2"]);
+    assert_eq!(drawn, ["2"]);
+    window.update(|w, cx| panel.update(cx, |p, cx| p.set_visible(false, w, cx)));
+    window.update(|_, cx| publish(&station, 2, 5, cx));
+    window.update(|w, cx| panel.update(cx, |p, cx| p.set_visible(true, w, cx)));
+    let (labels, drawn) = shown(window, &panel, &["2"]);
+    assert!(labels.iter().all(|l| !before.contains(l)), "{labels:#?}");
+    assert!(drawn.is_empty(), "{drawn:?}");
+    window.run_until_parked();
+    let (labels, _) = shown(window, &panel, &[]);
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.starts_with("main.current.current · 5"))
+    );
+}
+
 /// The facts of a run that was never shown do not apply to the values of another: the head
 /// names the run shown without a state, and no strip is drawn without that run's types. The
 /// slips: the newest run's state put on an older run's values, a strip from a plan that is not
