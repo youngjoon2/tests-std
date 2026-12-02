@@ -248,3 +248,21 @@
 | 바깥 팩 | `demo` pack | 제품이 모르는 시험용 팩. 범용성의 수용 기준이다 | 12장 |
 | 소유자 확인 지점 | owner checkpoint | 소유자가 화면이나 실장비를 보는 지점. 병합을 막지 않는다 | 12장 |
 | 피벗 전 원천 | 태그 `pre-pivot` | 마지막 단계에서 옛 폴더를 제거했다. 대화·리뷰 모델과 줄 비교는 현재 크레이트에서, 옛 원문은 보존 태그에서 찾는다 | 12장 |
+
+## 6. 키보드 단축키
+
+계약 변경 KEY-C([ADR 0064](../adr/0064-user-keymap-and-key-editor.md), [ADR 0065](../adr/0065-keys-and-bench-safety.md))가 더했다. 규칙의 원문은 [hbs_keymap.md](../interfaces/hbs_keymap.md)다.
+
+| 낱말 | 영어 식별자 | 한 줄 뜻 | 정의 |
+|---|---|---|---|
+| 동작 id | `ActionId` | 키가 돌리는 동작 하나의 이름. 명령은 그 명령의 id(`shell.tab.save`), 명령이 아닌 동작은 점으로 나눈 낱말(`editor.move.left`) | `hbs_keymap.md` 5절, 12.1절 |
+| 문맥 | `KeyContext` | 묶음이 살아 있는 자리. 닫힌 이름 아홉(`Shell`, `Editor`, `FindBar` 같은 것)이고 술어 식이 없다 | `hbs_keymap.md` 4절 |
+| 키 정책 | `KeyPolicy`: `free`, `confirmation-follows`, `no-key` | 동작이 키를 받는가. `자유`, `확인이 뒤따름`(키는 사람의 확인 창을 열 뿐이다), `키 없음`(확인에 답하기, 허가 주기, 무장 늘리기). 선언이 주고 이름에서 추정하지 않는다 | ADR 0065, `hbs_keymap.md` 5.2절, 12.2절 |
+| 기본 표 | default table, `DefaultDecl` | 코드에 선언한 기본 묶음. 사용자 층이 없을 때의 키이고 fallback이 아니다 | `hbs_keymap.md` 9절, 12.3절 |
+| 키 파일 | `keymap.toml`, `[[bind]]`, `[[unbind]]` | 사용자 층. 로밍 앱 폴더의 TOML 파일이고 설정이 아니다(ST-9) | ADR 0064, `hbs_keymap.md` 7절 |
+| 유효 표 | `EffectiveTable` | 기본 표 − `unbind` + `bind`에 잠긴 묶음을 붙인 표. 등록과 키를 보이는 모든 자리의 유일한 원천이다 | `hbs_keymap.md` 9절 |
+| 잠긴 묶음 | `LOCKED_KEYS` `ctrl-shift-f12` | `벤치: 안전 상태로`의 키. 없애기, 옮기기, 다른 동작에 주기, 둘째 키 더하기를 모두 받지 않는다 | ADR 0065, `hbs_keymap.md` 6절 |
+| 고정 묶음 | `BindingSource::Fixed` | 사람이 바꾸지 못하는 부품의 키(목록의 위·아래, 메뉴, 모달의 Enter·Escape, Tab 순환, 확인의 Escape) | `hbs_keymap.md` 8절, 12.3절 |
+| 여러 키 차례 | chord, `ctrl-k ctrl-s` | 빈칸으로 나눈 키 둘의 차례. 첫 키 뒤에 대기한다 | `hbs_keymap.md` 3절, 9.4절, 12.4절 |
+| 대기 키 | pending keys | 여러 키 차례의 첫 키를 누른 뒤 다음 키를 기다리는 상태. 상태 표시줄에 `다음 키 대기: {키}`로 보이고 남은 시간을 세지 않는다 | `hbs_keymap.md` 9.4절, [ux.md](ux.md) 7.1절 |
+| 키 편집기 | key editor | 설정 창의 범주 「키보드」. 유효 표의 행을 보이고 키 파일의 행 하나만 고친다 | ADR 0064, [ux.md](ux.md) 11절 |

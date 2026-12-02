@@ -50,7 +50,11 @@ fn the_contexts_have_their_names_and_ancestors() {
         (C::EditorMenu, "EditorMenu", &[C::Editor, C::Shell]),
         (C::FindBar, "FindBar", &[C::Shell]),
         (C::FindQuery, "FindQuery", &[C::FindBar, C::Shell]),
-        (C::FindReplacement, "FindReplacement", &[C::FindBar, C::Shell]),
+        (
+            C::FindReplacement,
+            "FindReplacement",
+            &[C::FindBar, C::Shell],
+        ),
     ];
     assert_eq!(
         KeyContext::ALL.to_vec(),
@@ -173,7 +177,10 @@ fn the_errors_and_reasons_have_their_fixed_spellings() {
         (RowReason::KeyMissing, "key-missing"),
         (RowReason::ActionMissing, "action-missing"),
         (RowReason::ValueType { field: "key" }, "value-type"),
-        (RowReason::Key(KeyError::TooLong { count: 3 }), "key:too-long"),
+        (
+            RowReason::Key(KeyError::TooLong { count: 3 }),
+            "key:too-long",
+        ),
         (RowReason::UnknownAction, "unknown-action"),
         (RowReason::UnknownContext, "unknown-context"),
         (RowReason::ContextNotDeclared, "context-not-declared"),
@@ -248,7 +255,10 @@ fn the_locked_binding_is_ctrl_shift_f12_in_both_windows() {
     assert_eq!(LOCKED_KEYS, "ctrl-shift-f12");
     assert_eq!(LOCKED_ACTION, "shell.safety.make_safe");
     assert_eq!(LOCKED_CONTEXTS, [KeyContext::Shell, KeyContext::Settings]);
-    assert_eq!(split_canonical(LOCKED_KEYS).map(|(m, k)| (m.ctrl, m.shift, m.alt, k)), Some((true, true, false, "f12")));
+    assert_eq!(
+        split_canonical(LOCKED_KEYS).map(|(m, k)| (m.ctrl, m.shift, m.alt, k)),
+        Some((true, true, false, "f12"))
+    );
     assert!(ActionId::new(LOCKED_ACTION).is_some());
 }
 
@@ -309,7 +319,10 @@ fn action_ids_are_dotted_lowercase_words() {
         "shell.zoom.in",
         "a.b",
     ] {
-        assert_eq!(ActionId::new(good).map(|id| id.as_str().to_owned()), Some(good.to_owned()));
+        assert_eq!(
+            ActionId::new(good).map(|id| id.as_str().to_owned()),
+            Some(good.to_owned())
+        );
     }
     for bad in [
         "",

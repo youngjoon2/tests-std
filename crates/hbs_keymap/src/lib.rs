@@ -31,8 +31,8 @@ pub use catalog::{
 };
 pub use context::KeyContext;
 pub use file::{
-    KEYMAP_FILE, KEYMAP_MAX_BYTES, KEYMAP_ROWS_MAX, KEYMAP_VERSION, KeymapFileError, RawField,
-    Row, RowKind, UnknownEntry, UserKeymap, decode_keymap,
+    KEYMAP_FILE, KEYMAP_MAX_BYTES, KEYMAP_ROWS_MAX, KEYMAP_VERSION, KeymapFileError, RawField, Row,
+    RowKind, UnknownEntry, UserKeymap, decode_keymap,
 };
 pub use keys::{
     COMPONENT_KEYS, KEY_NAMES, KEY_SEQUENCE_MAX, KeyError, KeySequence, Keystroke, Modifiers,

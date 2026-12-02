@@ -81,7 +81,10 @@ impl Catalog {
     /// Checks the declarations (`hbs_keymap.md` 5.3) and keeps them in the order given: the
     /// default bindings are registered in this order. Skeleton:
     /// `Err(CatalogError::NotInThisStage)` until package KEY-N1.
-    pub fn new(actions: Vec<ActionDecl>, defaults: Vec<DefaultDecl>) -> Result<Catalog, CatalogError> {
+    pub fn new(
+        actions: Vec<ActionDecl>,
+        defaults: Vec<DefaultDecl>,
+    ) -> Result<Catalog, CatalogError> {
         let _ = (actions, defaults);
         Err(CatalogError::NotInThisStage)
     }
@@ -132,10 +135,7 @@ pub enum CatalogError {
     /// A default binding uses [`LOCKED_KEYS`] at some place of its sequence.
     DefaultLockedKey { keys: String, action: ActionId },
     /// Two default bindings have the same keys in the same context.
-    DuplicateDefault {
-        keys: String,
-        context: KeyContext,
-    },
+    DuplicateDefault { keys: String, context: KeyContext },
     /// Skeleton: package KEY-N1 fills [`Catalog::new`] and removes this variant.
     NotInThisStage,
 }

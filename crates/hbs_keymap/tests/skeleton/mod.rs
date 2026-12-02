@@ -21,7 +21,11 @@ fn id(text: &str) -> ActionId {
 #[test]
 fn the_key_parser_is_a_skeleton() {
     for text in ["ctrl-k ctrl-s", "ctrl-shift-f12", "win-a", ""] {
-        assert_eq!(KeySequence::parse(text), Err(KeyError::NotInThisStage), "{text}");
+        assert_eq!(
+            KeySequence::parse(text),
+            Err(KeyError::NotInThisStage),
+            "{text}"
+        );
     }
 }
 

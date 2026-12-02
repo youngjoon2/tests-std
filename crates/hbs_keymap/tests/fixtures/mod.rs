@@ -147,7 +147,11 @@ fn hand_catalog() -> HandCatalog {
                     other => panic!("line {at}: {other}"),
                 };
                 catalog.defaults.push((
-                    ((*keys).to_owned(), action_id(action, at), context(place, at)),
+                    (
+                        (*keys).to_owned(),
+                        action_id(action, at),
+                        context(place, at),
+                    ),
                     source,
                 ));
             }
@@ -175,7 +179,10 @@ fn the_hand_catalog_keeps_the_catalog_rules() {
         let Some((contexts, policy, _, _)) = catalog.actions.get(action) else {
             panic!("default {keys}: {} is not declared", action.as_str());
         };
-        assert!(contexts.contains(place), "default {keys}: context {place:?}");
+        assert!(
+            contexts.contains(place),
+            "default {keys}: context {place:?}"
+        );
         if *policy == KeyPolicy::NoKey {
             assert_eq!(*source, BindingSource::Fixed, "default {keys}");
         }
@@ -183,7 +190,10 @@ fn the_hand_catalog_keeps_the_catalog_rules() {
             !keys.split(' ').any(|stroke| stroke == LOCKED_KEYS),
             "default {keys} uses the locked keys"
         );
-        assert!(seen.insert((keys.clone(), *place)), "default {keys} twice in {place:?}");
+        assert!(
+            seen.insert((keys.clone(), *place)),
+            "default {keys} twice in {place:?}"
+        );
     }
     for (_, _, _, shows) in catalog.actions.values() {
         if let Some(shows) = shows {
@@ -313,7 +323,11 @@ fn every_case_is_well_formed_against_its_file_and_the_catalog() {
     assert!(catalog_named, "the cases name their catalog");
     let named: BTreeSet<&str> = cases.iter().map(|(name, _)| *name).collect();
     assert_eq!(named.len(), cases.len(), "a case named twice");
-    assert_eq!(named, files.keys().copied().collect(), "one case per key file");
+    assert_eq!(
+        named,
+        files.keys().copied().collect(),
+        "one case per key file"
+    );
 
     for (name, lines) in &cases {
         let Some(text) = files.get(name) else {
@@ -365,7 +379,11 @@ fn every_case_is_well_formed_against_its_file_and_the_catalog() {
                     assert!(index.parse::<usize>().is_ok(), "line {at}");
                 }
                 ["removed", keys, action, place] => {
-                    let removed = ((*keys).to_owned(), action_id(action, at), context(place, at));
+                    let removed = (
+                        (*keys).to_owned(),
+                        action_id(action, at),
+                        context(place, at),
+                    );
                     assert!(
                         catalog
                             .defaults
@@ -377,7 +395,11 @@ fn every_case_is_well_formed_against_its_file_and_the_catalog() {
                     table.remove(&removed);
                 }
                 ["added", keys, action, place, "user"] => {
-                    let added = ((*keys).to_owned(), action_id(action, at), context(place, at));
+                    let added = (
+                        (*keys).to_owned(),
+                        action_id(action, at),
+                        context(place, at),
+                    );
                     let Some((contexts, policy, _, _)) = catalog.actions.get(&added.1) else {
                         panic!("line {at}: {action} is not declared");
                     };
@@ -414,7 +436,10 @@ fn every_case_is_well_formed_against_its_file_and_the_catalog() {
             assert!(rows.is_empty(), "{name}: a file error has no rows");
             assert_eq!(table, base, "{name}: a file error keeps the base");
         } else {
-            assert_eq!(rows, headers, "{name}: every row of the file, at its header");
+            assert_eq!(
+                rows, headers,
+                "{name}: every row of the file, at its header"
+            );
         }
     }
 }
@@ -429,7 +454,10 @@ fn check_extra(fields: &[&str], at: usize, cases: &[(&str, Vec<(usize, Vec<&str>
         }
         ["literal", name, text, error] => {
             assert!(name.ends_with(".keymap.toml"), "line {at}");
-            assert!(text.contains("\\n"), "line {at}: a literal has line endings");
+            assert!(
+                text.contains("\\n"),
+                "line {at}: a literal has line endings"
+            );
             assert_eq!(*error, "syntax", "line {at}");
         }
         other => panic!("line {at}: {other:?}"),
