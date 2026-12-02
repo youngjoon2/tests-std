@@ -263,6 +263,13 @@ pub fn patch_append_row(
 /// next header after it stay. When that line is the last of a document without a last line
 /// break, the line break before the header goes too (rule (c)).
 ///
+/// One gap of blank lines stays where the row was (ruling J144): when a blank line follows the
+/// removed lines, the blank lines right above the header line go too, so the blank lines after
+/// the row are the gap. When none follows (the next line is a comment or a header, or the row
+/// ends the document), the blank lines above stay; so the last row removed and appended again
+/// gives the bytes back. A blank line holds nothing but spaces and tabs. Only blank lines are
+/// taken beyond the row's own lines: no key/value and no comment outside it.
+///
 /// No such root key, a value that is not an array of tables or no row `index` is
 /// [`PatchError::NoSuchPath`]; a row that is an inline table (`bind = [{ … }]`) is
 /// [`PatchError::NotATable`]. So is a row with a part written under a later header (`[bind.x]`,
@@ -288,10 +295,15 @@ pub fn patch_remove_row(
     let last = written_end(&row.entries, header.end, body_end).unwrap_or(header.end);
     let content_end = document.content_end(last);
     let range = match document.break_at(content_end) {
-        Some(line_break) => ByteRange {
-            start,
-            end: content_end + line_break.len(),
-        },
+        Some(line_break) => {
+            let end = content_end + line_break.len();
+            let start = if document.is_blank_line(end) {
+                document.blank_lines_above(start)
+            } else {
+                start
+            };
+            ByteRange { start, end }
+        }
         None => ByteRange {
             start: document.break_before(start).unwrap_or(start),
             end: source.len(),
@@ -470,6 +482,33 @@ impl<'s> Document<'s> {
             Some(feed) if feed > 0 && self.source[feed - 1] == b'\r' => "\r\n",
             _ => "\n",
         }
+    }
+
+    /// Whether a line starts at `at` and holds nothing but spaces and tabs (with or without a
+    /// line break after them).
+    fn is_blank_line(&self, at: usize) -> bool {
+        at < self.source.len()
+            && self
+                .source
+                .get(at..self.content_end(at))
+                .is_some_and(|line| line.iter().all(|byte| matches!(byte, b' ' | b'\t')))
+    }
+
+    /// The start of the blank lines right above the line that starts at `start` (`start` itself
+    /// when the line above is not blank or there is none).
+    fn blank_lines_above(&self, mut start: usize) -> usize {
+        while let Some(line_break) = self.break_before(start) {
+            let above = self.line_start(line_break);
+            let blank = self
+                .source
+                .get(above..line_break)
+                .is_some_and(|line| line.iter().all(|byte| matches!(byte, b' ' | b'\t')));
+            if !blank {
+                break;
+            }
+            start = above;
+        }
+        start
     }
 
     /// Whether the last line of the document holds nothing but spaces and tabs: the line its

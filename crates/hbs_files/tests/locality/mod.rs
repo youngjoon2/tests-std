@@ -1329,8 +1329,9 @@ fn round_trip(
 }
 
 /// The bytes a removed row leaves: the document's lines without those from the row's header to
-/// its last pair line; when that line is the last line, without its line break, the line before
-/// the header loses its own (rule (c)).
+/// its last pair line, and without the blank lines right above the header when a blank line
+/// follows that line (ruling J144); when that line is the last line, without its line break,
+/// the line before the header loses its own (rule (c)).
 fn without_row(lines: &[Rendered], section: usize, sections: &[Section], bom: bool) -> Vec<u8> {
     let Some(header) = lines
         .iter()
@@ -1347,7 +1348,17 @@ fn without_row(lines: &[Rendered], section: usize, sections: &[Section], bom: bo
                 })
         })
         .unwrap_or(header);
-    let mut kept: Vec<Rendered> = lines[..header].to_vec();
+    // A blank line after the row (a line: an empty text with its line break) makes the gap.
+    let blank_after = lines
+        .get(last + 1)
+        .is_some_and(|line| line.text.is_empty() && !line.line_break.is_empty());
+    let mut first = header;
+    if blank_after {
+        while first > 0 && lines[first - 1].text.is_empty() {
+            first -= 1;
+        }
+    }
+    let mut kept: Vec<Rendered> = lines[..first].to_vec();
     if lines[last].line_break.is_empty()
         && let Some(before) = kept.last_mut()
     {
@@ -1561,6 +1572,202 @@ proptest! {
             round_trip(&source, name, &entries)?;
         }
     }
+
+    /// Ruling J144 on the key file the app writes (the first write, then rows appended,
+    /// removed, and moved: removed and appended again, the middle ones included): after every
+    /// edit the file is `version = 1` and each row after one blank line, with one blank line at
+    /// the end when the last edit took the last row. No blank line piles up.
+    #[test]
+    fn the_key_file_the_app_writes_keeps_one_blank_line_before_each_row(
+        edits in prop::collection::vec(key_file_edit(), 1..32),
+        crlf in any::<bool>(),
+    ) {
+        let line_break = if crlf { "\r\n" } else { "\n" };
+        let mut bytes = format!("version = 1{line_break}").into_bytes();
+        let mut rows: Vec<KeyRow> = Vec::new();
+        let mut trailing = false;
+        for edit in edits {
+            let (array, chosen, again) = match edit {
+                KeyFileEdit::Append(array, entries) => {
+                    bytes = appended(&bytes, ARRAYS[array], &entries)?;
+                    rows.push((array, entries));
+                    trailing = false;
+                    prop_assert_eq!(shown(&bytes), shown(&canonical(&rows, trailing, line_break)));
+                    continue;
+                }
+                KeyFileEdit::Remove(array, chosen) => (array, chosen, false),
+                KeyFileEdit::Move(array, chosen) => (array, chosen, true),
+            };
+            let places: Vec<usize> = (0..rows.len()).filter(|at| rows[*at].0 == array).collect();
+            if places.is_empty() {
+                continue;
+            }
+            let index = chosen % places.len();
+            let tree = tree_of(&bytes)?;
+            let removal = patch_remove_row(&bytes, &tree, ARRAYS[array], index)
+                .map_err(|error| TestCaseError::fail(format!("remove: {error:?}")))?;
+            bytes = applied(&bytes, &removal);
+            let at = places[index];
+            let row = rows.remove(at);
+            trailing |= at == rows.len();
+            prop_assert_eq!(shown(&bytes), shown(&canonical(&rows, trailing, line_break)));
+            if again {
+                bytes = appended(&bytes, ARRAYS[array], &row.1)?;
+                rows.push(row);
+                trailing = false;
+                prop_assert_eq!(shown(&bytes), shown(&canonical(&rows, trailing, line_break)));
+            }
+        }
+    }
+
+    /// Ruling J144 on any document: a row that is not the last of the file removed and the same
+    /// row (its keys with a text, an integer or a boolean) appended again, over and over. No run
+    /// of blank lines grows: the longest stays within the document's longest (one, at least).
+    #[test]
+    fn moving_middle_rows_again_and_again_piles_up_no_blank_lines(
+        (sections, breaks, bom, final_break) in schema_with_rows().prop_flat_map(document),
+        choices in prop::collection::vec(any::<usize>(), 1..8),
+    ) {
+        let mut bytes = render(&sections, breaks, bom, final_break);
+        let bound = longest_blank_run(&bytes).max(1);
+        for choice in choices {
+            let tree = tree_of(&bytes)?;
+            let mut rows: Vec<FileRow> = Vec::new();
+            for entry in &tree.root.entries {
+                if !is_array_of_tables(&bytes, &entry.value) {
+                    continue;
+                }
+                let TreeKind::Array(items) = &entry.value.kind else {
+                    continue;
+                };
+                for (index, item) in items.iter().enumerate() {
+                    let TreeKind::Table(row) = &item.kind else {
+                        continue;
+                    };
+                    let entries = row
+                        .entries
+                        .iter()
+                        .filter_map(|pair| {
+                            let value = match &pair.value.kind {
+                                TreeKind::Text(text) => TomlScalar::Text(text.clone()),
+                                TreeKind::Integer(number) => TomlScalar::Integer(*number),
+                                TreeKind::Bool(flag) => TomlScalar::Bool(*flag),
+                                _ => return None,
+                            };
+                            Some((pair.key.clone(), value))
+                        })
+                        .collect();
+                    rows.push((item.range.start, entry.key.clone(), index, entries));
+                }
+            }
+            rows.sort_by_key(|row| row.0);
+            // The middle rows: every row but the last of the file.
+            rows.pop();
+            if rows.is_empty() {
+                break;
+            }
+            let (_, name, index, entries) = &rows[choice % rows.len()];
+            let removal = patch_remove_row(&bytes, &tree, name, *index)
+                .map_err(|error| TestCaseError::fail(format!("remove {name} {index}: {error:?}")))?;
+            bytes = applied(&bytes, &removal);
+            prop_assert!(
+                longest_blank_run(&bytes) <= bound,
+                "removing {} {} left {:?}", name, index, shown(&bytes)
+            );
+            bytes = appended(&bytes, name, entries)?;
+            prop_assert!(
+                longest_blank_run(&bytes) <= bound,
+                "appending {} again left {:?}", name, shown(&bytes)
+            );
+        }
+    }
+}
+
+/// A row of the key file the app writes: its array (in [`ARRAYS`]) and its entries.
+type KeyRow = (usize, Vec<(String, TomlScalar)>);
+
+/// A row of a document: where its header starts, its array, its index there and its keys with
+/// a text, an integer or a boolean.
+type FileRow = (usize, String, usize, Vec<(String, TomlScalar)>);
+
+/// The two arrays of the key file.
+const ARRAYS: [&str; 2] = ["bind", "unbind"];
+
+/// One edit of the key editor on the key file: a row appended to an array, the row of an array
+/// chosen by a number removed, or moved (removed and the same row appended again).
+#[derive(Clone, Debug)]
+enum KeyFileEdit {
+    Append(usize, Vec<(String, TomlScalar)>),
+    Remove(usize, usize),
+    Move(usize, usize),
+}
+
+fn key_file_edit() -> impl Strategy<Value = KeyFileEdit> {
+    prop_oneof![
+        2 => (0..ARRAYS.len(), row_entries())
+            .prop_map(|(array, entries)| KeyFileEdit::Append(array, entries)),
+        1 => (0..ARRAYS.len(), any::<usize>())
+            .prop_map(|(array, chosen)| KeyFileEdit::Remove(array, chosen)),
+        2 => (0..ARRAYS.len(), any::<usize>())
+            .prop_map(|(array, chosen)| KeyFileEdit::Move(array, chosen)),
+    ]
+}
+
+/// The key file the app writes with `rows` in this order: `version = 1`, then each row after one
+/// blank line, its header and its pairs each with the line break; one blank line more at the end
+/// when `trailing`.
+fn canonical(rows: &[KeyRow], trailing: bool, line_break: &str) -> Vec<u8> {
+    let mut text = format!("version = 1{line_break}");
+    for (array, entries) in rows {
+        text.push_str(&format!(
+            "{line_break}[[{}]]{line_break}",
+            key_text(ARRAYS[*array])
+        ));
+        for (key, value) in entries {
+            text.push_str(&format!(
+                "{} = {}{line_break}",
+                key_text(key),
+                scalar_written(value)
+            ));
+        }
+    }
+    if trailing {
+        text.push_str(line_break);
+    }
+    text.into_bytes()
+}
+
+/// The bytes after appending the row `entries` to `name`.
+fn appended(
+    bytes: &[u8],
+    name: &str,
+    entries: &[(String, TomlScalar)],
+) -> Result<Vec<u8>, TestCaseError> {
+    let patch = patch_append_row(bytes, &tree_of(bytes)?, name, entries)
+        .map_err(|error| TestCaseError::fail(format!("append to {name}: {error:?}")))?;
+    Ok(applied(bytes, &patch))
+}
+
+/// The longest run of blank lines (nothing but spaces and tabs) of a document, counted on its
+/// lines as written (a line of a string over several lines counts as well).
+fn longest_blank_run(bytes: &[u8]) -> usize {
+    let content = bytes.strip_prefix(BOM).unwrap_or(bytes);
+    let body = content.strip_suffix(b"\n").unwrap_or(content);
+    if content.is_empty() {
+        return 0;
+    }
+    let mut longest = 0;
+    let mut run = 0;
+    for line in body.split(|byte| *byte == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.iter().all(|byte| matches!(byte, b' ' | b'\t')) {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    longest
 }
 
 /// The entries of a row to append: some of the key file's keys and one that is not bare, each

@@ -614,6 +614,138 @@ fn a_removal_takes_the_row_s_lines() {
     }
 }
 
+/// A removal: the source, the array and the row; the patch and the bytes it leaves.
+type RemovalCase = (&'static [u8], &'static str, usize, Patch, &'static [u8]);
+
+/// Ruling J144: one gap of blank lines stays where a row was. When a blank line follows the
+/// removed lines, the blank lines right above the header go too (all of them: the gap is the
+/// one after the row); when none follows, they stay. Blank lines hold nothing but spaces and
+/// tabs; comments and pairs outside the row stay. In the file the app writes, a middle row
+/// removed and appended again leaves one blank line before each row.
+#[test]
+fn a_removal_leaves_one_gap_of_blank_lines() {
+    let three: &[u8] =
+        b"version = 1\n\n[[bind]]\nkey = \"a\"\n\n[[bind]]\nkey = \"b\"\n\n[[bind]]\nkey = \"c\"\n";
+    let cases: [RemovalCase; 12] = [
+        (
+            three,
+            "bind",
+            1,
+            patch(32, 52, ""),
+            b"version = 1\n\n[[bind]]\nkey = \"a\"\n\n[[bind]]\nkey = \"c\"\n",
+        ),
+        (
+            three,
+            "bind",
+            0,
+            patch(12, 32, ""),
+            b"version = 1\n\n[[bind]]\nkey = \"b\"\n\n[[bind]]\nkey = \"c\"\n",
+        ),
+        // The last row: nothing follows, the blank line above stays.
+        (
+            three,
+            "bind",
+            2,
+            patch(53, 72, ""),
+            b"version = 1\n\n[[bind]]\nkey = \"a\"\n\n[[bind]]\nkey = \"b\"\n\n",
+        ),
+        // Two blank lines above, one after: the one after is the gap; and the other way.
+        (
+            b"a = 1\n\n\n[[r]]\nk = 1\n\n[[r]]\nk = 2\n",
+            "r",
+            0,
+            patch(6, 20, ""),
+            b"a = 1\n\n[[r]]\nk = 2\n",
+        ),
+        (
+            b"a = 1\n\n[[r]]\nk = 1\n\n\n[[r]]\nk = 2\n",
+            "r",
+            0,
+            patch(6, 19, ""),
+            b"a = 1\n\n\n[[r]]\nk = 2\n",
+        ),
+        // The comments above and after stay.
+        (
+            b"a = 1\n# c\n\n[[r]]\nk = 1\n\n# d\n[[r]]\n",
+            "r",
+            0,
+            patch(10, 23, ""),
+            b"a = 1\n# c\n\n# d\n[[r]]\n",
+        ),
+        // No blank line after: the blank line above stays.
+        (
+            b"a = 1\n\n[[r]]\nk = 1\n# d\n[[r]]\n",
+            "r",
+            0,
+            patch(7, 19, ""),
+            b"a = 1\n\n# d\n[[r]]\n",
+        ),
+        // Lines of spaces and tabs are blank lines.
+        (
+            b"a = 1\n  \n[[r]]\nk = 1\n\t\n[[r]]\n",
+            "r",
+            0,
+            patch(6, 21, ""),
+            b"a = 1\n\t\n[[r]]\n",
+        ),
+        (
+            b"a = 1\n\n[[r]]\nk = 1\n  ",
+            "r",
+            0,
+            patch(6, 19, ""),
+            b"a = 1\n  ",
+        ),
+        // After a byte order mark; each line with its own line break.
+        (
+            b"\xEF\xBB\xBF\n[[r]]\nk = 1\n\n[[r]]\n",
+            "r",
+            0,
+            patch(3, 16, ""),
+            b"\xEF\xBB\xBF\n[[r]]\n",
+        ),
+        (
+            b"a = 1\r\n\r\n[[r]]\nk = 1\n\n[[r]]\n",
+            "r",
+            0,
+            patch(7, 21, ""),
+            b"a = 1\r\n\n[[r]]\n",
+        ),
+        // A row without a pair.
+        (
+            b"a = 1\n\n[[r]] # e\n\n[[r]]\n",
+            "r",
+            0,
+            patch(6, 17, ""),
+            b"a = 1\n\n[[r]]\n",
+        ),
+    ];
+    for (source, array, index, expected, result) in cases {
+        check(
+            source,
+            patch_remove_row(source, &toml(source), array, index),
+            &expected,
+            result,
+        );
+        assert!(parse_toml(result).is_ok());
+    }
+    // The CRLF form: line `n` starts `n` bytes later.
+    let crlf = String::from_utf8_lossy(three).replace('\n', "\r\n");
+    check(
+        crlf.as_bytes(),
+        patch_remove_row(crlf.as_bytes(), &toml(crlf.as_bytes()), "bind", 1),
+        &patch(36, 59, ""),
+        b"version = 1\r\n\r\n[[bind]]\r\nkey = \"a\"\r\n\r\n[[bind]]\r\nkey = \"c\"\r\n",
+    );
+    // The middle row moved to the end: one blank line before each row, as before.
+    let removed: &[u8] = b"version = 1\n\n[[bind]]\nkey = \"a\"\n\n[[bind]]\nkey = \"c\"\n";
+    check(
+        removed,
+        patch_append_row(removed, &toml(removed), "bind", &pairs(&[("key", "b")])),
+        &patch(52, 52, "\n[[bind]]\nkey = \"b\"\n"),
+        b"version = 1\n\n[[bind]]\nkey = \"a\"\n\n[[bind]]\nkey = \"c\"\n\n[[bind]]\nkey = \"b\"\n",
+    );
+}
+
 /// A value over several lines is one token; a key or an array name that is not bare is a basic
 /// string, and an array written as a literal string is the same array.
 #[test]
