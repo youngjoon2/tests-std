@@ -216,12 +216,37 @@ pub enum ConnectionAction {
     Lost,
     Restarted,
     RestartFailed,
+    /// Record version 5 (ENG-LATE): the result of the ladder's safe-only restart came after the
+    /// ladder closed the connection's channels unknown at that step's deadline, and it opened the
+    /// connection. The engine sends it nothing and ends its adapter; the end states stay.
+    RestartedLate,
+    /// Record version 5 (ENG-LATE): that late result failed. The detail is its cause.
+    RestartFailedLate,
+    /// Record version 5 (ENG-LATE): the end of the connection's adapter was confirmed after the
+    /// ladder closed its channels unknown (the ladder's own `end_adapter` answered late, or the
+    /// engine ended an adapter a late restart opened).
+    EndedLate,
+    /// Record version 5 (ENG-LATE): such an end was not confirmed. The detail is its cause.
+    EndFailedLate,
 }
 
 spellings!(ConnectionAction {
     Unresponsive => "unresponsive", Lost => "lost", Restarted => "restarted",
-    RestartFailed => "restart_failed",
+    RestartFailed => "restart_failed", RestartedLate => "restarted_late",
+    RestartFailedLate => "restart_failed_late", EndedLate => "ended_late",
+    EndFailedLate => "end_failed_late",
 });
+
+impl ConnectionAction {
+    /// Whether this is a late result of the ladder (record version 5, ENG-LATE): a fact of the
+    /// connection after the ladder closed its channels unknown.
+    pub fn is_late(self) -> bool {
+        matches!(
+            self,
+            Self::RestartedLate | Self::RestartFailedLate | Self::EndedLate | Self::EndFailedLate
+        )
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectionEvent {

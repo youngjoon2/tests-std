@@ -2633,10 +2633,32 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 원인: 드라이버의 교환 기한은 적합성 세션의 기한(호출 4 s, 열기와 안전 5 s)과 팩이 선언한 `reply_timeout`(템플릿 200 ms·250 ms, 데모 200 ms) 가운데 이른 것이다. 실제로 묶는 것은 뒤의 것이다. 답은 시험 프로세스 안의 세션이 터널로 넣는다. 부하로 그 왕복이 선언한 창을 넘으면 `outcome_unknown`(`absolute exchange deadline; received_hex=`)이다. 세션이 답을 300 ms 늦게 넣는 계측으로 FU3-ENG의 꼴(`received=`에는 상대의 답, `received_hex=`는 빔)을 그대로 재현했다.
   - 시험 쪽에서 고칠 수 없는 까닭: 복사본의 `reply_timeout`을 30 s로 올리면 같은 계측에서 `declared_base`는 통과하나 `safety_eof`의 `safe_eof_idle`이 `EOF 뒤 종료의 기한이 지났다`로 떨어졌다. EOF 뒤에는 터널이 닫혀 확인(`*OPC?`)의 답이 오지 않고, 드라이버는 그 창으로 포기해야 어댑터의 EOF 기한(5 s) 안에 끝난다. 곧 그 창은 적합성이 판정하는 것의 일부이고, 올리면 판정하는 것이 바뀐다. 시험이 기다릴 사건도 그 창 안의 드라이버 일뿐이다.
 - **남은 것.**
-  - 늦은 재시작 결과: 사다리가 재시작을 기한으로 포기한 뒤 온 결과가 엔진의 내부 오류가 되어 벤치 세션을 끝낸다. 재시작이 그 기한을 넘기면(실장비의 느린 열기도) 같은 길이다(코드 읽기. 실장비로는 보지 않았다). 그 결과(실패, 그리고 늦게 열린 어댑터)를 어떻게 다룰지는 계약(`hbs_engine.md`의 사다리 표)에 없다.
+  - 늦은 재시작 결과: 사다리가 재시작을 기한으로 포기한 뒤 온 결과가 엔진의 내부 오류가 되어 벤치 세션을 끝낸다. 재시작이 그 기한을 넘기면(실장비의 느린 열기도) 같은 길이다(코드 읽기. 실장비로는 보지 않았다). 그 결과(실패, 그리고 늦게 열린 어댑터)를 어떻게 다룰지는 계약(`hbs_engine.md`의 사다리 표)에 없다. 뒤에 바뀜: 꾸러미 ENG-LATE가 고쳤다(아래 「꾸러미 ENG-LATE」).
   - 위의 적합성 시험과 같은 꼴: `bad_descriptors_and_wrong_twins_…`, `tests/fx_conf`의 셋.
   - 같은 재시작 꼴이나 목록에 없던 것: `tests/bench_run/mod.rs`의 `scratch_permit_runs_real_guard_and_reports_unconfirmed_readback`(콘솔 벤치 실행, 데모 팩 200 ms, 거절되는 재시작). 그 사례의 허가와 적합성 기록은 원래 팩의 다이제스트에 묶여 있어 그대로 두었다.
   - 사다리의 재시작 기한 5 s 자체: `tests/bench_run/interactive/exchange_faults.rs`의 셋(`idle_safe_…`, `idle_confirmation_…`, `running_read_…`)은 재생 상대를 드라이버로 다시 띄우는 재시작이 부하 없이 0.13 s에 `restart_failed`로 끝난다. 이 꾸러미의 한 핵심 gate(이 PC의 다른 빌드와 시험이 함께 돈 때)에서 셋이 함께 그 기한을 넘겨 원인이 `safe_unconfirmed`였다. 시험 쪽에서 줄일 몫이 없는 제품 상수의 경계다.
+
+## 꾸러미 ENG-LATE: 늦은 안전 전용 재시작 결과 (판정 J128)
+
+꾸러미 LOAD-2의 「남은 것」의 첫째다. 사다리가 `restart_safe_only` 걸음의 기한(`request_ms`, 5 s)으로 그 접속점의 채널을 `unknown`으로 닫은 뒤에 재시작의 결과가 오면, 엔진은 그것을 받을 데가 없어 거부했고(`no safe-only restart is pending`) 벤치 세션은 내부 오류로 끝났다(`closed`, `detail` `invalid_request`). 실장비의 느린 열기와 부하에 느린 재시작 프로세스의 시작도 같은 길이다. 사다리의 `end_adapter` 걸음의 늦은 답(링크의 종료 한도 5 s와 사다리의 기한 5 s가 겹친다)도 같은 꼴이었다.
+
+- **엔진(계약).** `hbs_engine.md` 17.9.1절: 늦음은 답의 시각으로 정하고, 그 접속점은 빚진 답 하나를 기다리고, 실행은 그 뒤에 끝난다. 늦은 결과는 `connection` 줄 하나(`restarted_late`, `restart_failed_late`, `ended_late`, `end_failed_late`, 기록 판 5)이고 끝 상태와 무장을 바꾸지 않는다. 늦게 열린 어댑터는 아무것도 받지 않고 곧 닫힌다(`EndAdapter`).
+- **벤치 호스트(`src/bench/drive.rs`).** 바꾼 것이 없다. 실행이 빚진 답을 기다리므로 고리는 끝(`Finished`)까지 링크의 사건을 엔진에 넘기고, 늦은 결과도 실행 중의 입력으로 간다. 그래서 늦은 결과의 줄은 그 실행의 기록(`run.jsonl`)에 든다. 대화형 벤치는 그동안 `안전화 중`이고, 실행이 끝난 뒤 벤치로 돌아간다(지금처럼 `안전 미확인`이면 열린 채로). 콘솔 벤치 실행(`hbs run --bench`)도 그 답까지 기다린 뒤 끝나고 잠금을 푼다. 늦게 열린 어댑터의 `EndAdapter`는 다른 안전 효과와 같은 길로 링크에 간다.
+- **화면(`src/bench/observation.rs`).** 늦은 줄은 다른 `connection` 줄처럼 장비 행에 옮긴다.
+  - 장비 상태는 `상태 알 수 없음`(`DevicePhase::Unknown`)이다.
+  - 장비와 접속점의 근거는 출처 `기록`(`host_record`)이다.
+  - 접속점 근거의 `observed`는 그 접속점의 늦은 결과의 철자를 차례대로 든 목록이다(수정 회차 1, 판정 J150의 F2). 늦은 닫기가 늦은 재시작을 지우지 않는다. 그 `detail`은 이 줄의 원인(`<kind>: <text>`, 원인이 있을 때)이다.
+  - 벤치 관찰의 `detail`은 그 목록을 `+`로 이은 것이다(예: `restarted_late+ended_late`, 상수 `observation::LATE_JOIN`). 앱은 그것을 `ux.md` 3절의 고정 문구로 보인다: 늦은 결과마다 그 낱말을 차례대로 ` · `로 잇고 끝에 늘 `상태 알 수 없음`을 붙인다(`hbs_engine_client`의 `bench_reason_in`, `hbs_schema::StatusWord`의 `LateRestartNotUsed`, `LateRestartFailed`, `LateAdapterEnd`, `LateAdapterEndUnconfirmed`). 예: `늦은 재시작(쓰지 않음) · 늦은 어댑터 종료 · 상태 알 수 없음`. 그래서 늦은 결과는 안전 도달로 읽히지 않는다. 늦은 결과가 아닌 부분이 섞이면 전체가 `이 버전이 모르는 값`이다.
+  - 제때의 `connection` 줄은 지금처럼 그 줄의 `detail`의 종류이고, 접속점 근거의 목록을 지운다.
+  - 끝난 접속점의 뒤 회차의 채널 까닭 `adapter_ended`는 `어댑터 없음(사다리가 끝냄)`이다(`StatusWord::NoAdapterEndedByLadder`).
+- **다음 실행(수정 회차 1).** 늦게 닫혔거나 늦게 실패한 접속점은 엔진이 끝난 접속점으로 다룬다(`hbs_engine.md` 17.9.1절의 「끝난 접속점」). 벤치 세션이 이어지는 동안 그 장비에는 아무것도 가지 않는다.
+  - 무장 요청은 `안전 계획이 저장되지 않음`으로 거부된다(관찰의 `Disarmed`, `detail` `safe_plan_unstored`).
+  - 수동 요청은 엔진이 거부하고 고리는 그 요청에 거부로 답한다.
+  - "안전 상태로"와 닫기는 그 채널을 곧바로 `unknown`(원인 `adapter_ended`)으로 닫고 벤치는 `안전 미확인`으로 열린 채다.
+  - 전에는 그 요청이 끝난 끝점에 가서 링크가 거부했다: 늦게 닫힌 끝점은 연결 상실을 이름 붙인 거부를 냈고, 고리는 오지 않을 `Lost`를 기다렸다(`awaiting_loss`). 그 뒤 사다리의 `EndAdapter`가 링크 오류로 세션을 끝냈다. 링크는 이제 끝난 끝점의 거부에 연결 상실을 이름 붙이지 않는다(`hbs_link.md`).
+- **호스트의 끝(`hbs_link`).** `EndpointHost::finish`는 진행 중인 재시작을 그 한도 안에서 기다리고, 그 시도가 연 어댑터를 끝낸다(`hbs_link.md`의 「꾸러미 ENG-LATE」). 그래서 고리가 오류로 끝난 길에서도 재시작이 연 어댑터가 잠금보다 오래 살지 않는다.
+- **시험.** `tests/bench_run/interactive/safety.rs`의 `a_late_restart_failure_is_recorded_shown_and_the_bench_stays_open`(실제 `hbs.exe` 엔진 모드, 참을성 있는 데모 드라이버, 루프백 상대). 상대는 다시 연결을 받아 답하지 않고 쥔다(`hold_later_connections`, `hbs_testkit.md` 12.4절). 재시작한 드라이버는 열기의 기한(호출 기한 5 s)을 그 열기를 받은 때부터 재므로, 재시작을 요청한 때부터 같은 5 s를 재는 사다리의 기한보다 반드시 늦게 실패한다. 엔진은 늦음을 시각으로 정하므로 결과는 호스트가 그 답과 기한의 `Wake`를 어느 차례로 주든 늦은 결과다: sleep도 상대의 풀어 줌도 없이 결정적이다. 본다: 세션이 닫히지 않음, `finished`의 실행, 다시 연결 하나, 벤치 관찰의 `detail` `restart_failed_late`, 장비 상태 `상태 알 수 없음`과 접속점 근거(출처 `기록`, 늦은 결과의 목록 `[restart_failed_late]`, 원인 `restart_failed…`), 채널 `알 수 없음`, 기록에서 `unknown` 끝 상태 뒤의 `restart_failed_late`(원인 `restart_failed`)와 제때의 `restart_failed` 없음과 꼬리. 수정 회차 1이 더한 다음 실행: 무장 요청이 `safe_plan_unstored`로 거부되고 장비에 아무것도 가지 않음(다시 연결도 없음), "안전 상태로"가 곧바로 채널 `unknown`(까닭 `adapter_ended`)으로 답하고 세션이 열린 채임. 그 뒤 제어의 끝으로 끝나는 세션(종료 코드 2, stderr에 내부 오류 없음), 잠금 풀림, 상대의 일지(첫 연결의 바이트 그대로). 잡는 변이: 늦은 결과가 세션을 끝냄(옛 동작), 기록이나 화면이 그것을 보이지 않음, 사다리의 `restart_failed`로 적음, 다음 실행이 끝난 끝점에 보냄(오지 않을 `Lost`를 기다리거나 링크 오류로 끝남).
+- **확인하지 못한 것.** 늦은 *성공*은 이 프로세스 시험으로 만들 수 없다: 제품 드라이버의 열기 기한이 사다리의 재시작 기한과 같아서, 열기가 사다리의 기한 뒤에 성공하는 창은 재시작 프로세스의 띄우기와 초기화의 시간뿐이다. 그 길은 엔진 시험(`hbs_engine.md` 17.9.1절의 `a_late_opened_adapter_gets_nothing_and_is_ended_unused`, `a_connection_whose_adapter_the_ladder_ended_gets_nothing_more`)과 링크 시험(`an_adapter_a_restart_opened_ends_on_end_adapter_unused`)이 나누어 본다. 화면의 대응은 `src/bench/observation.rs`의 단위 시험 `each_late_result_keeps_the_device_unknown_and_the_connections_late_history`가 본다. 실장비의 느린 열기는 보지 않았다.
 
 ## 꾸러미 LOAD-4N: 흔들리던 단위 시험 둘 (판정 J148)
 

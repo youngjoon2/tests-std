@@ -1178,8 +1178,8 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `RecordFailed` | 정리를 건너뛰고 안전화. 그 입력 이후 Record/Capture 효과 없음 | 기록 저장 실패·줄 상한을 알아본 호스트 |
 | `Wake` | 유휴/정지 기한, 사다리, kick의 만료를 처리하고 가장 이른 다음 WakeAt | 호스트 주입 시계; 독립 kick 타이머 없음 |
 | `ConnectionFailed` | Closed는 lost, Unresponsive는 unresponsive 기록. 해당 접속점의 사다리, 나머지는 안전화 | EOF·연결 종료, 살아 있는 큐의 QueueFull/응답 기한 |
-| `AdapterEnded` | 종료가 확인된 접속점만 RestartSafeOnly. 실패/unknown은 이름과 원인을 남기고 기한 내 unknown | 사다리의 EndAdapter 결과 |
-| `Restarted` | 성공한 열린 값도 safe-only. 저장 계획을 다시 넣고 Safe 뒤 가드를 지난 SafeConfirm 읽기로 도달을 확인한다. 미확인은 T2 뒤 unknown이며 다시 무장하지 않는다 | 사다리의 재시작 결과 |
+| `AdapterEnded` | 종료가 확인된 접속점만 RestartSafeOnly. 실패/unknown은 이름과 원인을 남기고 기한 내 unknown. 기한 뒤의 답과 늦게 연 어댑터를 닫은 답은 늦은 결과(17.9.1절): `ended_late`·`end_failed_late` 줄, 재시작 없음 | 사다리의 EndAdapter 결과 |
+| `Restarted` | 성공한 열린 값도 safe-only. 저장 계획을 다시 넣고 Safe 뒤 가드를 지난 SafeConfirm 읽기로 도달을 확인한다. 미확인은 T2 뒤 unknown이며 다시 무장하지 않는다. 기한 뒤의 답은 늦은 결과(17.9.1절): `restarted_late`(그 어댑터를 쓰지 않고 EndAdapter)·`restart_failed_late` 줄 | 사다리의 재시작 결과 |
 | `Safed` | 채널별 commanded/reason 보존, 확인 가능한 채널은 가드의 확인 읽기, 끝 상태와 Journal 지움 | device.safe 결과. 성공 응답 자체는 확인이 아님 |
 | `Invalidated` | 장비의 신선함 전부 무효. Reconnected는 연결 토큰 해제, UsbReattached는 채널 unknown·단계 오류·안전 순서 | 호스트 알림 또는 시험. USB 재포착은 묶음 C 메시지가 없어 시험 입력까지만 |
 | `FingerprintChanged` | 같으면 유지, 달라지면 해제 이유 fingerprint_changed와 안전화 | 호스트가 새 안전 지문을 계산한 때 |
@@ -1334,13 +1334,46 @@ safe_order에 있는 열린 역할 먼저, 빠진 역할은 energize 역순과 �
 |---|---|---|
 | cancel | 걸린 번호의 Cancel, 중단 불가 grace 고려 | 새 일반 호출 없음. 취소 알림 자체에 성공 답을 지어내지 않음 |
 | wait_t1 | T1 구간까지 WakeAt | 정상 안전화가 확인되면 종료. 아니면 다음 |
-| end_adapter | 해당 접속점 EndAdapter 한 번 | AdapterEnded 확인 뒤만 재시작. 실패/unknown을 숨기고 새 프로세스를 겹쳐 열지 않음 |
-| restart_safe_only | RestartSafeOnly 한 번 | 재연결 값으로 신선함/토큰 무효, 저장 계획 전달. 실패면 unknown으로 진행 |
+| end_adapter | 해당 접속점 EndAdapter 한 번 | AdapterEnded 확인 뒤만 재시작. 실패/unknown을 숨기고 새 프로세스를 겹쳐 열지 않음. 기한에 unknown으로 닫고 그 답을 기다림(17.9.1절) |
+| restart_safe_only | RestartSafeOnly 한 번 | 재연결 값으로 신선함/토큰 무효, 저장 계획 전달. 실패면 unknown으로 진행. 기한에 unknown으로 닫고 그 답을 기다림(17.9.1절) |
 | safe | 장비별 Safe | safe-only는 저장 계획과 안전 확인만; 일반 invoke/무장으로 복귀하지 않음 |
 | wait_t2 | T2 구간까지 WakeAt | 채널별 도달 확인; 기한에 모르는 채널은 unknown |
 | unknown | 원인과 알 수 없는 채널 기록 | 나머지 접속점의 안전화는 계속. 자동 반복 사다리/재시도 없음 |
 
 Closed와 살아 있는 큐의 QueueFull은 각각 lost/unresponsive로 구별하고 둘 다 사다리를 탄다(I13). 안전 순서 도중의 거절·기한·죽음도 같은 사다리다. 사다리의 후반 걸음 자체가 실패해도 앞 걸음으로 돌아가지 않고 남은 기한에 unknown을 닫는다. 보낼 동작이 없는 역할에는 끝 상태 줄을 만들지 않는다(I12). 비상 호스트가 빈 계획의 device.safe를 보내도 답만으로 안전 상태를 만들지 않는다. 레일을 대는 전원의 꺼짐이 직접 확인되면 레일은 확인됨이나, 그것으로 릴레이 자신의 미확인 상태를 덮지 않는다.
+
+#### 17.9.1 늦은 결과 (꾸러미 ENG-LATE, 판정 J128)
+
+사다리는 `end_adapter`와 `restart_safe_only` 걸음의 기한에 그 접속점의 채널을 `unknown`으로 닫는다(위 표). 그 걸음에 호스트가 줄 답(`AdapterEnded`, `Restarted`)은 그 뒤에도 꼭 한 번 온다. 그 답이 **늦은 결과**다. 전에는 엔진이 그것을 받을 데가 없어 `UnexpectedInput`(`no safe-only restart is pending`)이었고, 벤치 호스트는 그것을 내부 오류로 보고 벤치 세션을 끝냈다(`hbs_cli.md`의 「꾸러미 LOAD-2」).
+
+- **늦음은 시각으로 정한다.** 답의 `now`가 그 걸음의 기한 이상이면 늦은 결과다. 호스트가 그 답과 기한의 `Wake` 가운데 무엇을 먼저 주든 같다: 기한 뒤의 답은 먼저 그 접속점을 `unknown`으로 닫고(기한의 `Wake`가 쓰는 줄과 같다) 늦은 결과로 받는다. 기한 전의 답은 지금처럼 사다리의 것이다.
+- **받는 쪽은 엔진이다.** 기한에 닫힌 접속점은 그 걸음의 답 하나를 빚지고 그것을 기다린다. 다른 접속점의 안전화는 그대로 이어진다. 실행의 끝(`Finished`)은 빚진 답이 모두 온 뒤다. 그래서 늦은 결과는 그 실행의 기록에 들고, 대화형 벤치는 그동안 `안전화 중`이다. 엔진은 이 기다림에 기한을 따로 두지 않는다: 답이 꼭 한 번, 한도 안에 오는 것은 호스트의 책임이다(링크의 재시작은 기다림마다 10 s, 종료는 5 s. `hbs_link.md` 2절과 3절).
+- **빚진 답만 받는다.** 재시작을 빚진 접속점은 `Restarted`만, 종료를 빚진 접속점과 늦게 연 어댑터를 닫는 접속점은 `AdapterEnded`만 받는다. 다른 답과 두 번째 답은 지금처럼 `UnexpectedInput`이고 엔진은 그대로다. 빚진 접속점의 연결 상실(`ConnectionFailed`)은 `connection`과 `fault` 줄을 지금처럼 쓰되 끝 상태를 다시 쓰지 않고, 그 접속점은 계속 기다린다. `end_adapter`나 `restart_safe_only` 걸음의 기한 전 연결 상실도 그 접속점을 `unknown`으로 닫고 그 걸음의 답을 기다리게 한다.
+- **늦은 결과는 사다리의 성공이 아니다.** 포기한 사다리를 늦은 결과로 바꾸지 않는다: 끝 상태 줄(채널마다 하나)은 기한에 쓴 `unknown` 그대로이고, 무장은 돌아오지 않으며, 다시 시작하는 사다리도 재시도도 없다. 늦게 끝이 확인된 어댑터도 재시작하지 않는다.
+- **적는 자리.** 늦은 결과마다 `connection` 줄 하나다. 철자는 기록 판 5의 것이다(`hbs_record.md`의 「기록 판 5」의 「ENG-LATE가 더한 것」). `at`과 `clock`은 엔진 시계의 그 답의 시각이다.
+
+  | 답 | 줄의 `action` | `detail` | 그 뒤 |
+  |---|---|---|---|
+  | 늦은 `Restarted`, done | `restarted_late` | 없음 | `SafetyEffect::EndAdapter` 하나. 그 접속점은 그 닫기의 답을 빚진다 |
+  | 늦은 `Restarted`, done이 아님 | `restart_failed_late` | 호스트가 준 원인 그대로 | 그 접속점이 끝난다 |
+  | 늦은 `AdapterEnded`(사다리의 종료, 또는 늦게 연 어댑터의 닫기), done | `ended_late` | 없음 | 그 접속점이 끝난다. 재시작하지 않는다 |
+  | 늦은 `AdapterEnded`, done이 아님 | `end_failed_late` | 호스트가 준 원인 그대로 | 그 접속점이 끝난다 |
+
+- **늦게 열린 어댑터의 처리: 닫기만 한다(판정 J150이 받음).** 엔진은 그 어댑터에 저장 계획, `device.safe`, 확인 읽기, 일반 호출, kick을 내지 않고 곧바로 `EndAdapter`를 낸다. 안전화를 닫기 앞에도 뒤에도 두지 않는다.
+  - 까닭: 사다리는 무장 때 기록한 최악 안전화 예산 안에서만 장비에 명령을 낸다. 기한 뒤에 안전 동작을 보내면 선언한 시간 관계가 깨지고, 기록의 끝 상태(`unknown`)에 없는 명령이 생긴다. 사람은 `알 수 없음`을 보고 손을 쓰며, 그 뒤에 소프트웨어가 장비를 바꾸면 놀람이 된다. 대가는 그 늦은 어댑터로 전원을 끌 기회를 버리는 것이다. 그 판단은 `알 수 없음`으로 사람에게 넘긴다.
+  - **보장의 범위.** 이 규칙은 엔진의 효과에 대한 것이다: 사다리가 기한에 끝 상태를 닫은 뒤 엔진은 그 접속점에 장비 효과를 내지 않는다(닫기 하나뿐). 재시작 스레드의 안전 전용 열기 자체는 기한 전에 사다리가 청한 걸음이고 장비에 닿을 수 있다(신원 질의 같은 열기의 교환).
+  - **드라이버 쪽 전제.** 「닫기는 장비의 출력을 바꾸지 않는다」는 드라이버와 장비의 성질이다: 안전 전용 열기(`mode: safe_only`)는 출력을 바꾸는 정상 열기 동작을 하지 않고(`hbs_adapter`의 safe_only 규칙, 기술 파일 드라이버는 정상 열기의 바이트를 쓰지 않음), 그 어댑터에는 저장한 안전 계획이 없어 EOF에도 보낼 것이 없으며, 강제 종료(`terminate`)는 운영체제가 프로세스를 끝낼 뿐 장비에 쓰지 않는다. 연결이 끊기는 것 자체에 출력을 바꾸는 장비(통신 감시로 꺼지는 장비, 선 신호에 반응하는 장비)는 이 전제 밖이고 엔진이 보장하지 않는다.
+  - 재시작이 장비를 다시 연 사실로 신선함을 모두 무효화하고 토큰을 거두는 규칙(`adapter_restarted`)은 그대로다(토큰은 사다리가 이미 거두었다). 어댑터를 끝내는 효과는 이제 두 자리다: 사다리의 `end_adapter` 걸음과 이 닫기.
+- **끝난 접속점(꾸러미 ENG-LATE 수정 회차 1, 판정 J150).** 사다리가 `end_adapter`로 어댑터를 끝낸 접속점은, 제때(기한 전)의 안전 전용 재시작이 다시 연 때까지 열린 어댑터가 없다. 그 장비는 그 벤치 세션에서 `adapter_gone`(원인 `adapter_ended`)이다. 늦은 실패, 늦게 열려 닫힌 어댑터, 제때의 재시작 실패, 확인되지 않은 종료가 모두 그렇다. 엔진은 그 장비에 아무것도 내지 않는다:
+  - 무장은 호출 전에 거부한다: `safe_plan_unstored`(글은 `<장비>: adapter_ended`). 그 장비의 저장 계획을 쥔 어댑터가 없다.
+  - 수동 요청은 `UnexpectedInput`으로 거부한다(호스트는 그 요청을 거부로 답한다).
+  - 계획을 저장하지 않는다(`StorePlan` 없음).
+  - 뒤의 안전화 회차는 그 접속점의 채널을 요청 없이 곧바로 `unknown`으로 닫는다(원인 `adapter_ended`, 사다리 `unknown` 줄 하나). `Safe`, `Cancel`, `EndAdapter`, `RestartSafeOnly`를 내지 않는다.
+  - 벤치로 돌아갈 때(`return_to_bench`) 그 장비는 확인된 끝으로 세지 않는다. 무장 미리보기는 계획이 저장되지 않은 것으로 보인다.
+  - 까닭: 전에는 이 장비에 보낸 요청을 호스트가 거부했다. 벤치 세션이 링크 오류로 끝나거나, 끝난 어댑터가 결코 알리지 않는 연결 상실을 기다렸다(`hbs_link.md`의 「꾸러미 ENG-LATE」). 제때의 재시작이 다시 연 장비는 이 표시를 지운다(그 어댑터는 안전 전용이다).
+- **호스트 결함 때.** 빚진 답이 끝내 오지 않으면(호스트의 결함, 링크의 한도는 그것을 막는다) 그 실행은 `안전화 중`에 머문다: 엔진은 끝나지 않고, 제어 쪽의 끝이나 심장박동 만료도 그 실행을 끝내지 않으며(엔진은 그 사실을 기록하고 계속 기다린다), 호스트는 장비 잠금을 쥔다. `hbs.exe`를 끝내면 남은 어댑터는 stdin의 EOF로 저장한 안전 계획을 실행하고 끝난다(`SafeOnEof`, 늦게 연 안전 전용 어댑터는 저장 계획이 없어 보낼 것이 없다). 남은 잠금과 통전 의도는 다음 시작의 절차가 다룬다(계약 51).
+- **화면.** 벤치 호스트는 그 줄을 다른 `connection` 줄처럼 벤치 관찰에 옮긴다: 장비 상태 `상태 알 수 없음`, 접속점 근거의 출처 `기록`, 그 원인과 그 접속점의 늦은 결과의 차례. 벤치의 까닭은 그 접속점의 늦은 결과를 차례대로 이은 것이고 끝에 늘 `상태 알 수 없음`이 붙는다(`hbs_cli.md`의 「꾸러미 ENG-LATE」, `ux.md` 3절). 늦은 닫기가 늦은 재시작을 가리지 않고, 늦은 결과가 안전 도달로 읽히지 않는다.
+- **시험.** `tests/stage_three/late_results.rs`: `a_late_failed_restart_is_recorded_after_the_unknown_end_and_the_run_ends_with_it`(기한에 `unknown`, 실행은 끝나지 않음, 늦은 실패의 줄과 원인, 끝 상태 한 번, 장비에 보냄 없음, 그 답으로 실행의 끝. 잡는 변이: 기한에 실행이 끝남, 사다리의 `restart_failed`로 적음, 끝 상태를 다시 씀), `a_late_opened_adapter_gets_nothing_and_is_ended_unused`(늦게 연 어댑터에 저장·안전·읽기 없이 `EndAdapter` 하나, 닫기의 답 둘(done, unknown)의 줄과 그 답으로 실행의 끝, 끝 상태는 `unknown` 하나. 잡는 변이: 늦은 어댑터로 안전화하거나 확인함, 닫지 않음), `a_late_adapter_end_is_recorded_and_never_restarts`(잡는 변이: 늦은 종료 뒤의 재시작), `an_answer_at_its_deadline_is_late_whichever_the_host_passes_first`(기한의 답은 `Wake` 없이도 늦은 결과, 그 직전의 답은 사다리의 것. 잡는 변이: 도착 차례로 늦음을 정함), `a_late_lane_takes_only_the_answer_it_owes`(빚지지 않은 답의 거부, 장비 목록이 틀린 늦은 재시작의 거부, 연결 상실 뒤의 기다림. 잡는 변이: 아무 답이나 받음, 다른 장비의 재시작을 받음, 연결 상실이 그 접속점을 끝냄), `a_connection_whose_adapter_the_ladder_ended_gets_nothing_more`(수정 회차 1: 늦은 실패와 늦은 닫기 뒤 벤치로 돌아가 무장이 호출 전에 `safe_plan_unstored`로 거부되고, 수동 읽기가 거부되고, 다음 안전화가 보냄 없이 `adapter_ended`로 `unknown`. 잡는 변이: 끝난 어댑터에 무장 호출이나 수동 읽기를 보냄, 다음 회차가 safe를 보내거나 사다리를 다시 오름), `an_on_time_restart_gives_the_connection_an_adapter_again`(제때의 재시작이 표시를 지워 재시작 회차의 safe가 감. 잡는 변이: 제때 다시 연 장비도 끝난 것으로 봄). 바뀐 시험: `durability.rs`의 `cancellation_restart_and_second_attempt_have_one_bounded_path`(종료와 재시작의 기한 뒤 실행이 끝나지 않고 늦은 답으로 끝남), `interruption/late.rs`의 `late_reopen_and_restored_plan_replies_cannot_complete_the_other_lane`(늦은 재열기가 받아지되 다른 접속점을 끝내지 않음), `ladder_positions.rs`의 `cancel_reopen_and_restoring_the_plan_fail_on_the_affected_connection_only`(재열기 중 연결 상실 뒤의 늦은 답).
 
 ### 17.10 통전 기록부와 기록 실패
 
@@ -1467,6 +1500,7 @@ RecordFailed 뒤에는 정리 대신 안전 순서로 가며 Record와 Capture�
 | L4 안전 순서 | 일부 safe_order, released_by, grace 진행 중 | 빠진 역할도 순서대로, 누적 시작 지연, grace는 해당 진행 호출만 |
 | L5 계획 저장 | 이전 판 답/새 판 저장 실패/빈 계획 | 이전 판으로 새 판 성공 안 함, energize 안 보냄, 빈 계획은 구별 |
 | L6 시간 선언 | 빠진 EOF/latency, 넘침, kick 장비 8/9 | 모르는 예산 무장 거부, 8 허용·9 거부, 누락 kick 없음 |
+| L7 늦은 결과(ENG-LATE) | 종료·재시작 걸음의 기한 뒤에 온 답, 그 답과 `Wake`의 차례, 늦게 열린 어댑터 | 기한에 unknown, 그 답을 늦은 결과 줄로 받고 실행은 그 뒤에 끝남; 늦게 연 어댑터는 보냄 없이 닫음(17.9.1절) |
 | F1 신선함 | 각 무효화 사건 뒤 on/clear_trip, 같은 시각의 읽기 전후 | 사건 뒤 읽은 값만 증거. 벤더/unguarded는 장비 전체 무효 |
 | F2 하한 | rating_min 바로 아래/같음, 레일 min 아래 | 장비 하한 아래 거부, 레일 하한 아래 허용+주석, 값 깎지 않음 |
 | F3 너비 | span 없음/0/넘침/영역 걸침/마지막 바이트 | destructive 너비 미확인 거부, 한 영역에 전부 든 것만 허용 |
@@ -1494,7 +1528,7 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 
 안전 계획 저장과 안전 요청의 기한 초과·연결 상실도 교환의 결과로 기록한다. 쓰지 않았다는 호스트 사실이 있으면 미전송, 쓴 뒤 답을 잃었거나 기한만 지났으면 불명이다. 대기를 끝낸 뒤의 늦은 답은 다음 저장이나 안전 요청을 시작하지 못한다. 접속점 안전화가 진행 중인 교환을 버려 성공으로 바꾸지 않는다.
 
-보장: 토큰은 밖으로 나가지 않는다. 무장은 가드·신원·허가·한계의 면제가 아니다. 사다리·취소·저장 실패를 성공으로 삼지 않는다. 원문과 미지 값을 보존한다. `hbs_link`는 프로세스/큐/재시작과 reserve를 맡고 엔진은 그 값을 주입받는다. 어댑터 종료 호출은 사다리 한 자리뿐이다(기록된 고아는 계약 51·32b의 별도 다음 시작 절차). 접속점 16과 kick 장비 8을 넘기면 거부한다.
+보장: 토큰은 밖으로 나가지 않는다. 무장은 가드·신원·허가·한계의 면제가 아니다. 사다리·취소·저장 실패를 성공으로 삼지 않는다. 원문과 미지 값을 보존한다. `hbs_link`는 프로세스/큐/재시작과 reserve를 맡고 엔진은 그 값을 주입받는다. 어댑터 종료 호출은 사다리의 자리뿐이다: `end_adapter` 걸음과, 늦게 열린 재시작의 닫기(17.9.1절, 꾸러미 ENG-LATE). 기록된 고아는 계약 51·32b의 별도 다음 시작 절차다. 접속점 16과 kick 장비 8을 넘기면 거부한다.
 
 가정 금지: 보고된 정격이 실제 정격이다, 건강 응답이 안전 도달이다, 지령됨이 확인됨이다, 사다리가 항상 장비를 안전하게 한다, Job 확인이 모든 상위 Job을 증명한다, 서로 다른 주소가 서로 다른 장비다. 별칭/USB COM 변경은 계약 51의 이름 붙은 한계다. G7의 고아 종료는 기록된 프로세스 하나이며 자손 전체를 보장하지 않는다. 실제 장비·Windows 지터·정전은 자동 시험으로 닫지 못한다.
 

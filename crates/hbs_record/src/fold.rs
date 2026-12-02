@@ -484,6 +484,10 @@ fn bare(verdict: &crate::VerdictEvent) -> bool {
 /// computed value (`hbs_record.md`, "기록 판 5", ADR 0059).
 const COMPUTED_SINCE: u32 = 5;
 
+/// The first record version whose `connection` lines may name a late result of the ladder
+/// (`hbs_record.md`, "기록 판 5", the ENG-LATE part).
+const LATE_CONNECTION_SINCE: u32 = 5;
+
 /// Rule 4 of record version 5 (ADR 0059): the inputs of a computed value (`from` of a
 /// `command_value` line, `computed_from` of a `let` or verdict line) stand exactly where the
 /// line's origin is `computed`, and no input is itself `computed` (an input that was computed is
@@ -624,6 +628,12 @@ impl Folder {
         match body {
             EventBody::Arm(arm) => {
                 self.arm_refusal = (arm.state == crate::ArmState::Refused).then(|| arm.clone());
+            }
+            EventBody::Connection(connection)
+                if self.version < LATE_CONNECTION_SINCE && connection.action.is_late() =>
+            {
+                // The late results of the ladder are spellings of record version 5 (ENG-LATE).
+                return Err(Refusal::Misplaced);
             }
             EventBody::Manual(_)
             | EventBody::Pause(_)

@@ -356,6 +356,18 @@ fn cancellation_restart_and_second_attempt_have_one_bounded_path() {
                     now: Nanos(2_000_000_000),
                 },
             );
+            // The deadline closes the channel unknown; the end's answer is still owed and the
+            // run ends with it, never with a restart (ENG-LATE).
+            assert!(out.iter().any(|e| matches!(e, Effect::Record(EventBody::EndState(end)) if end.state == EndState::Unknown)));
+            assert!(!out.iter().any(|e| matches!(e, Effect::Finished(_))));
+            let out = send(
+                &mut engine,
+                SafetyInput::AdapterEnded {
+                    now: Nanos(2_000_000_000),
+                    connection: name("c1"),
+                    outcome: ExchangeOutcome::Done,
+                },
+            );
             assert!(
                 out.iter()
                     .any(|e| matches!(e, Effect::Finished(RunEnd::Interrupted)))
@@ -386,6 +398,17 @@ fn cancellation_restart_and_second_attempt_have_one_bounded_path() {
                 },
             );
             assert!(out.iter().any(|e| matches!(e, Effect::Record(EventBody::EndState(end)) if end.state == EndState::Unknown)));
+            // The restart's answer is still owed; the run ends with it (ENG-LATE).
+            assert!(!out.iter().any(|e| matches!(e, Effect::Finished(_))));
+            let out = send(
+                &mut engine,
+                SafetyInput::Restarted {
+                    now: Nanos(2_000_000_000),
+                    connection: name("c1"),
+                    outcome: ExchangeOutcome::NotSent { detail: failure() },
+                    devices: Vec::new(),
+                },
+            );
             assert!(
                 out.iter()
                     .any(|e| matches!(e, Effect::Finished(RunEnd::Interrupted)))

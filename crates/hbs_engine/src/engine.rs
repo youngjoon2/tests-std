@@ -346,7 +346,7 @@ impl Engine {
             .iter()
             .map(|d| crate::BenchDevicePreview {
                 device: d.description.name.clone(),
-                stored: d.stored,
+                stored: d.stored && d.adapter_gone.is_none(),
                 worst_safe_ms: d.budget_ms.clone(),
                 unreadable_protection: !d.description.protection_readback
                     || desired.as_ref().is_ok_and(|checks| {
@@ -509,6 +509,7 @@ impl Engine {
         let known = session.devices.iter().all(|device| {
             device.stored
                 && device.unavailable.is_none()
+                && device.adapter_gone.is_none()
                 && device.plan.iter().all(|entry| {
                     device
                         .description

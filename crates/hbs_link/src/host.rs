@@ -125,7 +125,8 @@ struct Endpoint {
     opens: Vec<device::DeviceOpen>,
     initialize: Option<device::Initialize>,
     restart_plan: Option<crate::RestartPlan>,
-    restarting: Option<oneshot::Receiver<crate::restart::Attempt>>,
+    /// The restart in flight and the bound of its own waits ([`crate::restart::bound`]).
+    restarting: Option<(oneshot::Receiver<crate::restart::Attempt>, Duration)>,
     restart_refused: Option<Detail>,
     tunnel_only: bool,
     safe_only: bool,
@@ -438,6 +439,11 @@ impl EndpointHost {
 
     fn refused(&mut self, index: usize, error: &Error) -> LinkError {
         let endpoint = &mut self.endpoints[index];
+        // An adapter whose end was confirmed reports no loss (`poll_endpoint`): the refusal names
+        // none, so no caller waits for one (ENG-LATE fix round 1).
+        if endpoint.ended {
+            return rpc_error(error);
+        }
         if error.kind == ErrorKind::Closed {
             if let Some(link) = &endpoint.link {
                 endpoint.closed = Some(link.worker().termination());
@@ -821,6 +827,7 @@ impl EndpointHost {
         endpoint.pending.clear();
         endpoint.closed = None;
         endpoint.link = None;
+        let bound = crate::restart::bound(plan.devices.len());
         let (send, receive) = oneshot::channel();
         std::thread::Builder::new()
             .name("hbs-link-safe-reopen".to_owned())
@@ -828,7 +835,7 @@ impl EndpointHost {
                 let _host_gone = send.send(crate::restart::run(launch, plan, roles));
             })
             .map_err(|error| failure(LinkErrorKind::Launch, error.to_string()))?;
-        endpoint.restarting = Some(receive);
+        endpoint.restarting = Some((receive, bound));
         Ok(())
     }
 
@@ -843,20 +850,45 @@ impl EndpointHost {
     }
 
     /// Close all live inputs and verify process exit before the CLI releases the bench locks.
+    ///
+    /// First every live adapter gets its EOF and is reaped, as before: waiting for a restart
+    /// never delays another adapter's EOF safing. Then a safe-only restart still in flight,
+    /// which may yet open the device (ENG-LATE), is awaited within the bound of the attempt's
+    /// own waits, and an adapter it opened is finished as the others were. One still running
+    /// past that bound is `StillRunning`, so the host keeps its locks. No restarted adapter
+    /// outlives the host's hold on the bench.
     pub fn finish(
         self,
         limit: Duration,
         err: &mut dyn std::io::Write,
     ) -> Vec<(Name, hbs_rpc::Reaped)> {
-        self.endpoints
-            .into_iter()
-            .filter(|endpoint| !endpoint.ended)
-            .filter_map(|endpoint| {
-                endpoint
-                    .link
-                    .map(|link| (endpoint.name, link.finish(limit, err).reaped))
-            })
-            .collect()
+        let mut reaped = Vec::new();
+        let mut restarting = Vec::new();
+        for endpoint in self.endpoints {
+            if let Some((attempt, bound)) = endpoint.restarting {
+                restarting.push((endpoint.name, attempt, bound));
+            } else if !endpoint.ended
+                && let Some(link) = endpoint.link
+            {
+                reaped.push((endpoint.name, link.finish(limit, err).reaped));
+            }
+        }
+        for (name, mut attempt, bound) in restarting {
+            match wait_until(&mut attempt, bound) {
+                Ok(Ok(attempt)) => {
+                    // As received; a failure to write is not reported, as for every
+                    // diagnostic of a connection (`session::report`).
+                    let _unreported = err.write_all(&attempt.diagnostics);
+                    if let Ok(restarted) = attempt.outcome {
+                        reaped.push((name, restarted.link.finish(limit, err).reaped));
+                    }
+                }
+                // The attempt's thread ended without a result: it holds no process.
+                Ok(Err(_)) => {}
+                Err(_) => reaped.push((name, hbs_rpc::Reaped::StillRunning)),
+            }
+        }
+        reaped
     }
 
     pub fn now(&self) -> Result<Nanos, LinkError> {
@@ -1021,7 +1053,7 @@ fn poll_endpoint(
             })),
         });
     }
-    if let Some(restarting) = &mut endpoint.restarting
+    if let Some((restarting, _)) = &mut endpoint.restarting
         && let Poll::Ready(result) = Pin::new(restarting).poll(cx)
     {
         endpoint.restarting = None;
@@ -1376,5 +1408,130 @@ mod tests {
             matches!(host.next(Duration::ZERO).unwrap(), Some(LinkEvent::Host(SafetyEffect::Journal { serial, channel: found, .. }))
             if serial == hbs_engine::JournalSerial(3) && found == channel)
         );
+    }
+
+    /// An endpoint `name` whose safe-only restart is in flight, its attempt the test's to end:
+    /// the sender gives its result; holding it keeps the attempt running, dropping it ends the
+    /// attempt's thread without one.
+    fn restarting(
+        host: &mut EndpointHost,
+        name: &str,
+        bound: Duration,
+    ) -> oneshot::Sender<crate::restart::Attempt> {
+        let name = Name::new(name).unwrap_or_else(|| panic!("endpoint name {name}"));
+        host.memory(name.clone(), EndpointRole::Simulator)
+            .unwrap_or_else(|e| panic!("memory endpoint: {e:?}"));
+        let (send, receive) = oneshot::channel();
+        let index = host
+            .index(&name)
+            .unwrap_or_else(|e| panic!("endpoint index: {e:?}"));
+        host.endpoints[index].restarting = Some((receive, bound));
+        send
+    }
+
+    fn failed_attempt() -> crate::restart::Attempt {
+        crate::restart::Attempt {
+            outcome: Err(failure(LinkErrorKind::Launch, "EXAMPLE launch refused")),
+            diagnostics: b"EXAMPLE_REOPEN_DIAGNOSTIC
+"
+            .to_vec(),
+        }
+    }
+
+    /// ENG-LATE fix round 1, F3: the three ends of a restart `finish` waits for, without a
+    /// process. One still running past its bound is `StillRunning` (the host then keeps its
+    /// locks); one that failed is said (its diagnostics) and holds nothing; one whose thread
+    /// ended without a result holds nothing. The slips: a running restart left out of the list
+    /// (the locks released while it may still open the device), a failed one listed, its
+    /// diagnostics dropped.
+    #[test]
+    fn finish_lists_a_restart_still_running_past_its_bound_and_nothing_for_one_without_a_process() {
+        let mut host = EndpointHost::new();
+        let failed = restarting(&mut host, "failed", Duration::from_secs(60));
+        let ended = restarting(&mut host, "ended", Duration::from_secs(60));
+        let _running = restarting(&mut host, "running", Duration::ZERO);
+        assert!(failed.send(failed_attempt()).is_ok());
+        drop(ended);
+        let mut said = Vec::new();
+        let reaped = host.finish(Duration::ZERO, &mut said);
+        assert_eq!(reaped.len(), 1);
+        assert_eq!(reaped[0].0, Name::new("running").unwrap());
+        assert!(matches!(reaped[0].1, hbs_rpc::Reaped::StillRunning));
+        assert_eq!(
+            said,
+            b"EXAMPLE_REOPEN_DIAGNOSTIC
+"
+        );
+    }
+
+    /// ENG-LATE fix round 1, F1: `finish` gives every live adapter its EOF, and reaps it, before
+    /// it waits for a restart in flight; waiting for the restart never delays another adapter's
+    /// EOF safing. The restarting endpoint comes first in the host, and its attempt ends only
+    /// once the live adapter (a replay peer that answers nothing) has ended: a helper thread
+    /// waits on that adapter's end, then gives the attempt its result. So `finish` returns with
+    /// the live adapter reaped and nothing still running only if it ended that adapter first;
+    /// in the other order the attempt waits out its bound and is `StillRunning`. The slip: a
+    /// `finish` that waits for the restart before it ends the other adapters.
+    #[test]
+    fn finish_ends_every_live_adapter_before_it_waits_for_a_restart() {
+        if hbs_testkit::supervise(
+            "host::tests::finish_ends_every_live_adapter_before_it_waits_for_a_restart",
+            hbs_testkit::Limits {
+                case: Duration::from_secs(120),
+                reap: Duration::from_secs(20),
+            },
+        ) == hbs_testkit::Role::Supervisor
+        {
+            return;
+        }
+        let folder = std::env::current_dir().unwrap();
+        let current = std::env::current_exe().unwrap();
+        let built = current
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("hbs-peer.exe");
+        assert!(
+            built.is_file(),
+            "build hbs_testkit before this process test"
+        );
+        let executable = folder.join("live.exe");
+        std::fs::copy(built, &executable).unwrap();
+        std::fs::write(
+            hbs_testkit::peer::script_path(&executable),
+            b"hbs-transcript 1 an adapter that answers nothing
+! hold
+",
+        )
+        .unwrap();
+        let mut host = EndpointHost::new();
+        let attempt = restarting(&mut host, "restarting", Duration::from_secs(20));
+        let live = Name::new("live").unwrap();
+        host.launch(EndpointLaunch {
+            name: live.clone(),
+            executable,
+            args: Vec::new(),
+            pack_dir: folder,
+            environment: Vec::new(),
+            role: EndpointRole::Simulator,
+        })
+        .unwrap();
+        let mut ended = host.termination(&live).unwrap();
+        let helper = std::thread::spawn(move || {
+            let seen = wait_until(&mut ended, Duration::from_secs(60)).is_ok();
+            let _gone = attempt.send(failed_attempt());
+            seen
+        });
+        let mut said = Vec::new();
+        let reaped = host.finish(Duration::from_secs(20), &mut said);
+        assert!(helper.join().unwrap(), "the live adapter never ended");
+        assert_eq!(reaped.len(), 1, "{reaped:?}");
+        assert_eq!(reaped[0].0, live);
+        assert!(
+            matches!(reaped[0].1, hbs_rpc::Reaped::Exited(_)),
+            "{reaped:?}"
+        );
+        assert!(String::from_utf8_lossy(&said).contains("EXAMPLE_REOPEN_DIAGNOSTIC"));
     }
 }

@@ -438,6 +438,16 @@ fn recorded_failure(
 fn outcome_detail(detail: &hbs_schema::Detail) -> String {
     detail.kind.clone()
 }
+/// What joins the late actions of one connection in the bench reason (ENG-LATE fix round 1,
+/// `hbs_cli.md`): `restarted_late+ended_late`.
+pub(crate) const LATE_JOIN: &str = "+";
+/// A cause as it was given: its kind, and its text after `: ` when it has one.
+fn cause_text(detail: &hbs_schema::Detail) -> String {
+    match &detail.text {
+        Some(text) => format!("{}: {text}", detail.kind),
+        None => detail.kind.clone(),
+    }
+}
 pub(super) fn opened(
     report: &mut c::BenchObservation,
     bound: &super::execute::Bound,
@@ -955,7 +965,7 @@ pub(crate) fn domain_value(value: &hbs_schema::Value) -> Result<V, CliError> {
 
 // Apply host records to the matching device or role/channel, without issuing a new call.
 fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::EventBody) -> bool {
-    use c::{BenchPhase, ChannelOutcome, DeviceIdentity, DevicePhase};
+    use c::{BenchPhase, ChannelOutcome};
     use hbs_record::{ArmState, EndState, EventBody};
     match body {
         EventBody::Arm(a) => {
@@ -1007,29 +1017,69 @@ fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::Eve
             let Some(event) = other.connection_event() else {
                 return false;
             };
-            for dev in &mut report.devices {
-                if dev.connection == event.connection {
-                    if event.action == hbs_record::ConnectionAction::Restarted {
-                        dev.identity = Known::Known(DeviceIdentity::Unverifiable);
-                    }
-                    for kind in [K::DeviceFact, K::ConnectionFact] {
-                        replace(
-                            &mut dev.evidence,
-                            observed(kind, S::HostRecord, Subject::default(), None),
-                        );
-                    }
-                    dev.state = Known::Known(match event.action {
-                        hbs_record::ConnectionAction::Unresponsive => DevicePhase::NoResponse,
-                        hbs_record::ConnectionAction::Lost
-                        | hbs_record::ConnectionAction::RestartFailed => DevicePhase::Unknown,
-                        hbs_record::ConnectionAction::Restarted => DevicePhase::Unverified,
-                    });
-                }
-            }
-            report.detail = event.detail.as_ref().map(outcome_detail);
+            apply_connection(report, event);
         }
     }
     true
+}
+
+/// A recorded change of an adapter connection on its devices' rows and the bench reason.
+fn apply_connection(report: &mut c::BenchObservation, event: &hbs_record::ConnectionEvent) {
+    let late = event.action.is_late();
+    // The late results of this connection so far, in order (ENG-LATE fix round 1): a
+    // late close does not hide that the restart came late, and the bench reason says
+    // them all.
+    let history = late.then(|| {
+        let mut history = report
+            .devices
+            .iter()
+            .filter(|dev| dev.connection == event.connection)
+            .flat_map(|dev| &dev.evidence)
+            .find(|e| e.kind == Known::Known(K::ConnectionFact))
+            .and_then(|e| match &e.observed {
+                Some(V::List(actions)) => Some(actions.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        history.push(event.action.as_str().to_owned());
+        history
+    });
+    for dev in &mut report.devices {
+        if dev.connection == event.connection {
+            if event.action == hbs_record::ConnectionAction::Restarted {
+                dev.identity = Known::Known(c::DeviceIdentity::Unverifiable);
+            }
+            for kind in [K::DeviceFact, K::ConnectionFact] {
+                let mut fact = observed(kind, S::HostRecord, Subject::default(), None);
+                // A late result of the ladder: the connection's late results so far and
+                // the cause the host gave this one (ENG-LATE).
+                if let Some(history) = history.as_ref().filter(|_| kind == K::ConnectionFact) {
+                    fact.observed = Some(V::List(history.clone()));
+                    fact.detail = event.detail.as_ref().map(cause_text);
+                }
+                replace(&mut dev.evidence, fact);
+            }
+            dev.state = Known::Known(match event.action {
+                hbs_record::ConnectionAction::Unresponsive => c::DevicePhase::NoResponse,
+                hbs_record::ConnectionAction::Lost
+                | hbs_record::ConnectionAction::RestartFailed => c::DevicePhase::Unknown,
+                hbs_record::ConnectionAction::Restarted => c::DevicePhase::Unverified,
+                // The ladder already closed the channels unknown, and a late result
+                // never changes that: the device's state stays unknown (ENG-LATE).
+                hbs_record::ConnectionAction::RestartedLate
+                | hbs_record::ConnectionAction::RestartFailedLate
+                | hbs_record::ConnectionAction::EndedLate
+                | hbs_record::ConnectionAction::EndFailedLate => c::DevicePhase::Unknown,
+            });
+        }
+    }
+    // The bench reason of late results is the connection's late actions joined by `+`,
+    // whose words are fixed (`ux.md` 3) and end with the device's state unknown; the
+    // cause stays on the connection's evidence above and in the record.
+    report.detail = match history {
+        Some(history) => Some(history.join(LATE_JOIN)),
+        None => event.detail.as_ref().map(outcome_detail),
+    };
 }
 
 pub(super) fn record(report: &mut c::BenchObservation, body: &hbs_record::EventBody) -> bool {
@@ -1133,3 +1183,9 @@ pub(super) fn final_state(report: &c::BenchObservation) -> c::BenchPhase {
 #[cfg(test)]
 #[path = "../fixtures/protection_tests.rs"]
 mod protection_tests;
+
+/// ENG-LATE fix round 1: the late results of the ladder on the bench observation
+/// (`fixtures/late_observation_tests.rs`).
+#[cfg(test)]
+#[path = "../fixtures/late_observation_tests.rs"]
+mod late_observation_tests;

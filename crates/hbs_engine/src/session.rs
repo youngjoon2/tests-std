@@ -33,6 +33,11 @@ pub(crate) struct DeviceState {
     pub(crate) generation: u64,
     pub(crate) kicks_enabled: bool,
     pub(crate) unavailable: Option<Detail>,
+    /// The safety ladder ended this device's adapter and no adapter of its connection is open
+    /// (no on-time safe-only restart reopened it). The engine sends the device nothing more in
+    /// this bench session: arming and manual requests are refused, a later safety round closes
+    /// its channels unknown without a request, and no plan is stored (ENG-LATE fix round 1).
+    pub(crate) adapter_gone: Option<Detail>,
     /// A declaration-based bound; missing declarations stay an error, never a zero budget.
     pub(crate) budget_ms: Result<u64, Detail>,
 }
@@ -209,6 +214,7 @@ impl Session {
                 generation: 0,
                 kicks_enabled: false,
                 unavailable: None,
+                adapter_gone: None,
                 budget_ms,
             });
         }
@@ -267,7 +273,10 @@ impl Session {
                 continue;
             }
             if let Some(device) = self.devices.iter_mut().find(|d| {
-                d.description.connection == connection.name && !d.attempted && d.budget_ms.is_ok()
+                d.description.connection == connection.name
+                    && !d.attempted
+                    && d.budget_ms.is_ok()
+                    && d.adapter_gone.is_none()
             }) {
                 device.storing = true;
                 device.attempted = true;
@@ -627,6 +636,13 @@ impl Session {
             }
             if let Err(detail) = &state.budget_ms {
                 return Err(detail.clone());
+            }
+            // No adapter holds the saved plan of a device whose adapter the ladder ended.
+            if let Some(gone) = &state.adapter_gone {
+                return Err(reason(
+                    "safe_plan_unstored",
+                    format!("{}: {}", device.name.as_str(), gone.kind),
+                ));
             }
             if !state.stored {
                 return Err(reason("safe_plan_unstored", device.name.as_str()));

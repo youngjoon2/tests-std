@@ -18,6 +18,7 @@ mod fx_stop;
 mod images;
 mod interruption;
 mod ladder_positions;
+mod late_results;
 mod positions;
 mod releases;
 mod resource_positions;

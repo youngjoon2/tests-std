@@ -71,7 +71,24 @@ enum Phase {
     WaitT2 {
         until: Nanos,
     },
+    /// The ladder closed this connection's channels unknown at the deadline of its
+    /// `end_adapter` or `restart_safe_only` step, and the host's one answer to that step is
+    /// still owed. It comes late (the link bounds the attempt); the run ends after it, so that
+    /// the record holds it and no adapter it opened is left running (ENG-LATE).
+    Late {
+        owed: Owed,
+    },
+    /// A late restart opened the connection. The engine sends it nothing and has asked the host
+    /// to end its adapter; that end's answer is owed (ENG-LATE).
+    Closing,
     Done,
+}
+
+/// The step whose answer a [`Phase::Late`] lane still owes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owed {
+    End,
+    Restart,
 }
 
 #[derive(Clone, Debug)]
@@ -90,6 +107,10 @@ struct Lane {
     /// waits for it after its other devices, then ends the rest unknown.
     failed_until: Option<Nanos>,
 }
+
+/// The cause kind of a device whose adapter the ladder ended with none open since
+/// (`hbs_engine.md` 17.9.1, ENG-LATE fix round 1).
+pub(crate) const ADAPTER_ENDED: &str = "adapter_ended";
 
 #[derive(Clone, Debug)]
 pub(crate) struct Safety {
@@ -413,6 +434,31 @@ impl Run {
             abnormal,
             leave_flow: Flow::StoppedOnError,
         });
+        self.close_gone_lanes(cx, out)
+    }
+
+    /// A connection whose adapter an earlier ladder of this bench session ended, with none open
+    /// since, gets no request: its lane closes its channels unknown at once, the cause the
+    /// device's (ENG-LATE fix round 1).
+    fn close_gone_lanes(&mut self, cx: &Context, out: &mut Vec<Effect>) -> Result<(), EngineError> {
+        let Some(mut safety) = self.safety.take() else {
+            return Ok(());
+        };
+        for lane in &mut safety.lanes {
+            let gone = self.session.as_ref().and_then(|session| {
+                session
+                    .devices
+                    .iter()
+                    .filter(|d| d.description.connection == lane.connection)
+                    .find_map(|d| d.adapter_gone.clone())
+            });
+            if let Some(gone) = gone {
+                lane.cause = Some(gone);
+                self.unknown_lane(cx, lane, out)?;
+                lane.phase = Phase::Done;
+            }
+        }
+        self.safety = Some(safety);
         Ok(())
     }
 
@@ -567,6 +613,20 @@ impl Run {
                 connection: lane.connection.clone(),
             }));
             lane.phase = Phase::Ending { until };
+            // From here no adapter of the connection is open until an on-time safe-only restart
+            // reopens it (ENG-LATE fix round 1).
+            let gone = reason(
+                ADAPTER_ENDED,
+                format!(
+                    "the safety ladder ended the adapter of connection {}",
+                    lane.connection.as_str()
+                ),
+            );
+            for device in &mut self.session_mut()?.devices {
+                if device.description.connection == lane.connection {
+                    device.adapter_gone = Some(gone.clone());
+                }
+            }
         }
         Ok(())
     }
@@ -614,7 +674,10 @@ impl Run {
                             .iter()
                             .find(|d| d.description.name == *name)
                             .ok_or_else(|| unexpected("safety device disappeared"))?;
-                        if device.plan.is_empty() || device.unavailable.is_some() {
+                        if device.plan.is_empty()
+                            || device.unavailable.is_some()
+                            || device.adapter_gone.is_some()
+                        {
                             lane.next += 1;
                             lane.phase = Phase::Ready { at: self.now };
                             continue;
@@ -919,11 +982,22 @@ impl Run {
                         }
                         break;
                     }
-                    Phase::Ending { until }
-                    | Phase::Restarting { until }
-                    | Phase::WaitT2 { until }
-                        if self.now >= until =>
-                    {
+                    // The ladder gives up at the deadline of its end or restart step and the
+                    // channels end unknown then. The host's answer to that step is still owed
+                    // and comes late (ENG-LATE): the lane waits for it.
+                    Phase::Ending { until } if self.now >= until => {
+                        self.unknown_lane(cx, lane, out)?;
+                        lane.phase = Phase::Late { owed: Owed::End };
+                        break;
+                    }
+                    Phase::Restarting { until } if self.now >= until => {
+                        self.unknown_lane(cx, lane, out)?;
+                        lane.phase = Phase::Late {
+                            owed: Owed::Restart,
+                        };
+                        break;
+                    }
+                    Phase::WaitT2 { until } if self.now >= until => {
                         self.unknown_lane(cx, lane, out)?;
                         break;
                     }
@@ -1295,9 +1369,34 @@ impl Run {
             .lanes
             .iter_mut()
             .find(|lane| {
-                lane.connection == connection && matches!(lane.phase, Phase::Ending { .. })
+                lane.connection == connection
+                    && matches!(
+                        lane.phase,
+                        Phase::Ending { .. } | Phase::Late { owed: Owed::End } | Phase::Closing
+                    )
             })
             .ok_or_else(|| unexpected("adapter termination names no pending connection"))?;
+        // An answer at or after its step's deadline is late: the ladder gave up at that instant,
+        // whichever of the answer and the wake the host passed first (ENG-LATE).
+        if let Phase::Ending { until } = lane.phase
+            && self.now >= until
+        {
+            self.unknown_lane(cx, lane, out)?;
+            lane.phase = Phase::Late { owed: Owed::End };
+        }
+        if matches!(lane.phase, Phase::Late { .. } | Phase::Closing) {
+            // The adapter's end after the ladder closed the channels unknown: recorded as it is
+            // and never followed by a restart. The end states stay.
+            let action = if outcome == ExchangeOutcome::Done {
+                ConnectionAction::EndedLate
+            } else {
+                ConnectionAction::EndFailedLate
+            };
+            late_line(cx, &connection, action, self.now, outcome, out);
+            lane.phase = Phase::Done;
+            self.safety = Some(safety);
+            return self.advance_safety(cx, out);
+        }
         let changed_identity = self.session.as_ref().is_some_and(|session| {
             session.devices.iter().any(|device| {
                 device.description.connection == connection && device.unavailable.is_some()
@@ -1536,25 +1635,42 @@ impl Run {
             _ => {}
         }
         lane.cause = Some(detail);
-        if matches!(
-            lane.phase,
-            Phase::Ending { .. } | Phase::Restarting { .. } | Phase::WaitT2 { .. }
-        ) || lane.restarted
-        {
-            self.unknown_lane(cx, lane, out)?;
-            lane.phase = Phase::Done;
-        } else {
-            let until = after(now, lane.request_ms.max(T1_MS))?;
-            mark(
-                cx,
-                &connection,
-                LadderStep::WaitT1,
-                now,
-                Some(until),
-                lane.cause.clone(),
-                out,
-            );
-            lane.phase = Phase::WaitT1 { until };
+        match lane.phase {
+            // The channels already ended unknown; the answer the lane owes still comes and
+            // still ends it (ENG-LATE).
+            Phase::Late { .. } | Phase::Closing => {}
+            // The end or the restart the ladder asked for still answers once, late.
+            Phase::Ending { .. } => {
+                self.unknown_lane(cx, lane, out)?;
+                lane.phase = Phase::Late { owed: Owed::End };
+            }
+            Phase::Restarting { .. } => {
+                self.unknown_lane(cx, lane, out)?;
+                lane.phase = Phase::Late {
+                    owed: Owed::Restart,
+                };
+            }
+            Phase::WaitT2 { .. } => {
+                self.unknown_lane(cx, lane, out)?;
+                lane.phase = Phase::Done;
+            }
+            _ if lane.restarted => {
+                self.unknown_lane(cx, lane, out)?;
+                lane.phase = Phase::Done;
+            }
+            _ => {
+                let until = after(now, lane.request_ms.max(T1_MS))?;
+                mark(
+                    cx,
+                    &connection,
+                    LadderStep::WaitT1,
+                    now,
+                    Some(until),
+                    lane.cause.clone(),
+                    out,
+                );
+                lane.phase = Phase::WaitT1 { until };
+            }
         }
         safety.abnormal = true;
         self.safety = Some(safety);
@@ -1625,12 +1741,78 @@ impl Run {
             .lanes
             .iter_mut()
             .find(|lane| {
-                lane.connection == connection && matches!(lane.phase, Phase::Restarting { .. })
+                lane.connection == connection
+                    && matches!(
+                        lane.phase,
+                        Phase::Restarting { .. }
+                            | Phase::Late {
+                                owed: Owed::Restart
+                            }
+                    )
             })
             .ok_or_else(|| unexpected("restart names no pending connection"))?;
         let done = outcome == ExchangeOutcome::Done;
         if !done && !devices.is_empty() {
             return Err(unexpected("failed restart cannot reopen devices"));
+        }
+        if done
+            && (devices.len() != lane.devices.len()
+                || lane.devices.iter().any(|name| {
+                    devices
+                        .iter()
+                        .filter(|d| d.name == *name && d.connection == connection)
+                        .count()
+                        != 1
+                }))
+        {
+            return Err(unexpected(
+                "restart must report exactly the connection's devices",
+            ));
+        }
+        // An answer at or after its step's deadline is late: the ladder gave up at that instant,
+        // whichever of the answer and the wake the host passed first (ENG-LATE).
+        if let Phase::Restarting { until } = lane.phase
+            && self.now >= until
+        {
+            self.unknown_lane(cx, lane, out)?;
+            lane.phase = Phase::Late {
+                owed: Owed::Restart,
+            };
+        }
+        if matches!(lane.phase, Phase::Late { .. }) {
+            // The ladder gave up on this connection: a late result never turns into its
+            // success. A failure is recorded as it is. An adapter it opened gets nothing (no
+            // plan, no safe request, no read) and is ended at once; the end states stay.
+            if done {
+                late_line(
+                    cx,
+                    &connection,
+                    ConnectionAction::RestartedLate,
+                    self.now,
+                    outcome,
+                    out,
+                );
+                let now = self.now;
+                let session = self.session_mut()?;
+                session.revoke(cx, now, RevocationReason::AdapterRestarted, out);
+                session.invalidate_all()?;
+                out.push(Effect::Safety(SafetyEffect::EndAdapter {
+                    connection: connection.clone(),
+                }));
+                lane.phase = Phase::Closing;
+            } else {
+                late_line(
+                    cx,
+                    &connection,
+                    ConnectionAction::RestartFailedLate,
+                    self.now,
+                    outcome,
+                    out,
+                );
+                lane.phase = Phase::Done;
+            }
+            self.safety = Some(safety);
+            return self.advance_safety(cx, out);
         }
         out.push(Effect::Record(EventBody::Connection(ConnectionEvent {
             connection: connection.as_str().to_owned(),
@@ -1644,19 +1826,6 @@ impl Run {
             detail: None,
         })));
         if done {
-            if devices.len() != lane.devices.len()
-                || lane.devices.iter().any(|name| {
-                    devices
-                        .iter()
-                        .filter(|d| d.name == *name && d.connection == connection)
-                        .count()
-                        != 1
-                })
-            {
-                return Err(unexpected(
-                    "restart must report exactly the connection's devices",
-                ));
-            }
             let now = self.now;
             let session = self.session_mut()?;
             session.revoke(cx, now, RevocationReason::AdapterRestarted, out);
@@ -1685,6 +1854,8 @@ impl Run {
                 state.storing = false;
                 state.store_until = None;
                 state.attempted = false;
+                // The restart reopened it in time: the connection has an adapter again.
+                state.adapter_gone = None;
             }
             session.store_plans(now, out)?;
             lane.restarted = true;
@@ -1704,6 +1875,26 @@ impl Run {
         self.safety = Some(safety);
         self.advance_safety(cx, out)
     }
+}
+
+/// The `connection` line of a late result of the ladder (ENG-LATE, record version 5): its
+/// action, the engine's instant and clock, and the cause the host gave a result that is not
+/// done (none for a done one).
+fn late_line(
+    cx: &Context,
+    connection: &Name,
+    action: ConnectionAction,
+    now: Nanos,
+    outcome: ExchangeOutcome,
+    out: &mut Vec<Effect>,
+) {
+    out.push(Effect::Record(EventBody::Connection(ConnectionEvent {
+        connection: connection.as_str().to_owned(),
+        action,
+        at: now,
+        clock: cx.clock(),
+        detail: exchange_of(outcome).1,
+    })));
 }
 
 fn plain_channels(channels: &[SessionSafeResult], endpoint: &str) -> Vec<SafeChannelResult> {

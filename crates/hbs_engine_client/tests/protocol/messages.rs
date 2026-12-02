@@ -196,6 +196,59 @@ fn every_host_spelling_of_this_version_has_a_word() {
     );
 }
 
+/// ENG-LATE (fix round 1, F2): the bench reason of the ladder's late results is each late action
+/// of the connection in its order, in its fixed words of `ux.md` 3, and always the device's
+/// `상태 알 수 없음` after them: a late close keeps the late restart before it, and no late
+/// result reads as a safe end (no "confirmed"). A device whose adapter the ladder ended has its
+/// own words. A part that is not a late action makes the whole a value unknown to this version.
+/// The slips: a late action shown as a value unknown to this version or as the on-time restart's
+/// words, a composite whose earlier action is dropped, a late reason without the device's state
+/// unknown.
+#[test]
+fn the_late_results_of_the_ladder_read_in_order_and_end_with_state_unknown() {
+    let english = |english: &'static str, _: &'static str| english;
+    let korean = |_: &'static str, korean: &'static str| korean;
+    for (raw, en, ko) in [
+        (
+            "restarted_late",
+            "Late restart (not used) · State unknown",
+            "늦은 재시작(쓰지 않음) · 상태 알 수 없음",
+        ),
+        (
+            "restart_failed_late",
+            "Late restart failed · State unknown",
+            "늦은 재시작 실패 · 상태 알 수 없음",
+        ),
+        (
+            "ended_late",
+            "Late adapter end · State unknown",
+            "늦은 어댑터 종료 · 상태 알 수 없음",
+        ),
+        (
+            "restarted_late+ended_late",
+            "Late restart (not used) · Late adapter end · State unknown",
+            "늦은 재시작(쓰지 않음) · 늦은 어댑터 종료 · 상태 알 수 없음",
+        ),
+        (
+            "restarted_late+end_failed_late",
+            "Late restart (not used) · Late adapter end unconfirmed · State unknown",
+            "늦은 재시작(쓰지 않음) · 늦은 어댑터 종료 확인 못 함 · 상태 알 수 없음",
+        ),
+        (
+            "adapter_ended",
+            "No adapter (ended by the ladder)",
+            "어댑터 없음(사다리가 끝냄)",
+        ),
+    ] {
+        assert_eq!(crate::bench_reason_in(english, raw), en, "{raw}");
+        assert_eq!(crate::bench_reason_in(korean, raw), ko, "{raw}");
+    }
+    assert_eq!(
+        crate::bench_reason_in(english, "restarted_late+EXAMPLE_unknown"),
+        "Value unknown to this version restarted_late+EXAMPLE_unknown"
+    );
+}
+
 /// Judgment J91 (review FU3 lens A re-review R-F2, `EngineEnd::Remote` and the same shape): the
 /// engine's words in an end or an error (an error reply's text, detail and host's reason; a line
 /// it sent; the bytes a transport fault quotes) and the location a transport error holds as a

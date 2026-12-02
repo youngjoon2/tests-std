@@ -282,6 +282,77 @@ fn later_connections_end_at_once_and_are_counted_only_when_asked() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// `hold_later_connections` (package ENG-LATE): the first connection is served as before and
+/// alone fills the journal; each later one is accepted and counted (`wait_later_connections`
+/// returns on that event) and then held: open, unread and unanswered, so a read on it has nothing
+/// and no end, until the peer stops, which ends it. Choosing it after the connection, or beside
+/// `close_later_connections`, is a failure. Catches a held connection closed at once (its read
+/// sees the end before the peer stops), one never closed (its read waits for the case limit), one
+/// whose bytes reach the journal, and a later connection not counted.
+#[test]
+fn later_connections_are_held_open_and_unread_until_the_peer_stops() {
+    if supervise(
+        "cases::loopback::later_connections_are_held_open_and_unread_until_the_peer_stops",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let folder = scratch_dir("loopback-held");
+    let journal = folder.join("held.bytes");
+    let peer = loopback_peer(
+        vec![Exchange {
+            receive: 2,
+            reply: b"ok".to_vec(),
+        }],
+        &journal,
+        LIMITS.case,
+    );
+    peer.hold_later_connections();
+    peer.hold_later_connections();
+    assert!(
+        panic_message(|| peer.close_later_connections()).contains("another treatment"),
+        "close beside hold"
+    );
+    let port = peer.port();
+    let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    client.set_read_timeout(Some(LIMITS.case)).unwrap();
+    client.write_all(b"hi").unwrap();
+    let mut reply = [0; 2];
+    client.read_exact(&mut reply).unwrap();
+    assert_eq!(&reply, b"ok");
+    assert!(panic_message(|| peer.hold_later_connections()).contains("before the connection"));
+    let mut later = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    later.write_all(b"ID?\n").unwrap();
+    peer.wait_later_connections(1);
+    assert_eq!(peer.later_connections(), 1);
+    later.set_nonblocking(true).unwrap();
+    assert_eq!(
+        later.read(&mut [0]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "a held connection has neither an answer nor an end"
+    );
+    later.set_nonblocking(false).unwrap();
+    later.set_read_timeout(Some(LIMITS.case)).unwrap();
+    drop(client);
+    peer.finish();
+    // A socket closed with unread bytes resets its connection; either way it ended.
+    match later.read(&mut [0]) {
+        Ok(0) => {}
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ) => {}
+        other => panic!("the peer's stop must end the held connection: {other:?}"),
+    }
+    assert_eq!(
+        fs::read(&journal).unwrap(),
+        format!("# port {port}\nhi").as_bytes()
+    );
+    fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn line_scripts_check_complete_commands_bound_length_and_journal_asides() {
     if supervise(

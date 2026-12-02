@@ -192,6 +192,9 @@ fn control_label_in(lang: BenchLabels, kind: &hbs_wire::control::ErrorKind) -> &
 /// Display a host reason spelling with the labels of the displaying layer's language.
 /// Unrecognized spellings retain their original bytes.
 pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
+    if let Some(words) = late_reason_in(lang, raw) {
+        return words;
+    }
     if let Some(kind) = hbs_wire::control::ErrorKind::parse(raw) {
         return control_label_in(lang, &kind).into();
     }
@@ -205,6 +208,10 @@ pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
         "arming_interrupted" => lang("Disarmed", "무장 안 됨"),
         "safety_requested" => lang("Make safe · Requested", "안전 상태로 · 요청됨"),
         "restart_failed" => lang("Restart failed", "재시작 실패"),
+        // A device whose adapter the ladder ended, with none open since (ENG-LATE fix round 1).
+        "adapter_ended" => {
+            hbs_schema::language::StatusWord::NoAdapterEndedByLadder.label_with(lang)
+        }
         "restoration_failed" => lang("Safety unconfirmed", "안전 미확인"),
         "record_failed" => lang("Save failed", "저장 실패"),
         "fingerprint_changed" => lang("Safety fingerprint mismatch", "안전 지문 불일치"),
@@ -268,6 +275,29 @@ pub fn bench_reason_in(lang: BenchLabels, raw: &str) -> String {
         }
     };
     text.to_owned()
+}
+/// The bench reason of the ladder's late results (ENG-LATE, `ux.md` 3): the late actions of one
+/// connection in their order, joined by `+` (`restarted_late+ended_late`), each in its fixed
+/// words, then the device's `상태 알 수 없음`: a late result never reaches a safe state, and a
+/// late close does not hide that the restart came late. `None` unless every part is a late
+/// action.
+fn late_reason_in(lang: BenchLabels, raw: &str) -> Option<String> {
+    use hbs_schema::language::StatusWord;
+    let mut words = Vec::new();
+    for action in raw.split('+') {
+        words.push(
+            match action {
+                "restarted_late" => StatusWord::LateRestartNotUsed,
+                "restart_failed_late" => StatusWord::LateRestartFailed,
+                "ended_late" => StatusWord::LateAdapterEnd,
+                "end_failed_late" => StatusWord::LateAdapterEndUnconfirmed,
+                _ => return None,
+            }
+            .label_with(lang),
+        );
+    }
+    words.push(StatusWord::StateUnknown.label_with(lang));
+    Some(words.join(" · "))
 }
 /// The engine's error reply in `lang`: its kind, its text, its detail and its host's reason, the
 /// engine's words with their host locations as `places` names them.

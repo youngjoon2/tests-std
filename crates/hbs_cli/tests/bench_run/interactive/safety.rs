@@ -489,3 +489,148 @@ fn heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_cha
         ["ID?", "START", "STOP", "STOP", "STATE?"]
     );
 }
+
+/// ENG-LATE (judgment J128): the ladder's safe-only restart answers after the ladder gave up.
+/// The peer holds the reconnect open and unanswered (`hold_later_connections`), so the restarted
+/// driver's own open deadline ends the restart: that deadline (the call deadline, 5 s) starts
+/// at the driver's open, which comes after the ladder asked for the restart, whose deadline is
+/// the same 5 s. The failure is therefore late on the engine clock, whichever of it and the
+/// ladder's wake the host passes first; no sleep and no release decide it. Before, the late
+/// result was refused as an internal error (`no safe-only restart is pending`) that closed the
+/// bench session (`closed`, `invalid_request`). Now the run waits for it and ends with it: the
+/// record holds `restart_failed_late` with the driver's cause after the channel's unknown end,
+/// the device row shows it (state unknown, the record as the source of its connection fact,
+/// the bench reason `restart_failed_late`), and the bench stays open until its control ends.
+/// Fix round 1 follows the next run: arming is refused before any call and "make safe" closes
+/// the channel unknown (`adapter_ended`) with nothing sent and no reconnect. The slips: a late
+/// result that ends the session, one the record or the screen does not show, one taken as the
+/// ladder's own `restart_failed`, and a next run that sends to the ended adapter (it waited for a
+/// loss that never came, then ended on a link error).
+#[test]
+fn a_late_restart_failure_is_recorded_shown_and_the_bench_stays_open() {
+    if support::supervised(
+        "bench_run::interactive::safety::a_late_restart_failure_is_recorded_shown_and_the_bench_stays_open",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    // RUNNING is read within the call deadline, not the demo pack's 200 ms, and the restarted
+    // driver's identity query waits for the call deadline too (package LOAD-2).
+    case.patient_driver();
+    let peer = case.peer("late.bytes", &[(23, b"RUNNING\n")]);
+    peer.hold_later_connections();
+    let req = case.request(peer.port(), START, "runs");
+    let files = inputs(&case, req.bench.clone());
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    let mut client = Client::open(&case.folder);
+    let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
+    let select = run_request_with(&case, &req, armed.session, PATIENT_REGISTRY);
+    let c::StartReply::Started(started) = client.ok(c::Method::Start, &select) else {
+        panic!("selection refused")
+    };
+    while client.finished.is_empty()
+        || !client
+            .notices
+            .iter()
+            .any(|r| r.state == Known::Known(c::BenchPhase::SafeUnconfirmed))
+    {
+        client.read();
+    }
+    assert!(
+        !client.notices.iter().any(|n| n.closed),
+        "{:?}",
+        client.notices.last()
+    );
+    assert_eq!(client.finished[0].run, started.run);
+    assert_eq!(peer.later_connections(), 1);
+    assert!(
+        client
+            .notices
+            .iter()
+            .any(|n| n.detail.as_deref() == Some("restart_failed_late")),
+        "{:?}",
+        client.notices.last()
+    );
+    let after = client
+        .notices
+        .iter()
+        .rev()
+        .find(|r| r.state == Known::Known(c::BenchPhase::SafeUnconfirmed))
+        .unwrap();
+    assert_eq!(
+        after.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Unknown))
+    );
+    assert_eq!(
+        after.devices[0].state,
+        Known::Known(c::DevicePhase::Unknown)
+    );
+    assert!(
+        after.devices[0].evidence.iter().any(|e| e.kind
+            == Known::Known(c::EvidenceKind::ConnectionFact)
+            && e.source == Known::Known(c::EvidenceSource::HostRecord)
+            && e.observed == Some(c::EvidenceValue::List(vec!["restart_failed_late".into()]))
+            && e.detail
+                .as_deref()
+                .is_some_and(|d| d.starts_with("restart_failed"))),
+        "{:?}",
+        after.devices[0].evidence
+    );
+    let record = hbs_run_store::read_run(Path::new(&started.directory)).unwrap();
+    let position = |found: &dyn Fn(&hbs_record::EventBody) -> bool| {
+        record.events.iter().position(|e| found(&e.body))
+    };
+    let unknown = position(&|b| {
+        matches!(b, hbs_record::EventBody::EndState(end) if end.state == hbs_record::EndState::Unknown)
+    })
+    .expect("the channel's unknown end");
+    let late = position(&|b| {
+        matches!(b, hbs_record::EventBody::Connection(line)
+            if line.action == hbs_record::ConnectionAction::RestartFailedLate
+                && line.detail.as_ref().is_some_and(|d| d.kind == "restart_failed"))
+    })
+    .expect("the late restart failure");
+    assert!(unknown < late);
+    assert!(!record.events.iter().any(|e| matches!(&e.body,
+        hbs_record::EventBody::Connection(line)
+            if line.action == hbs_record::ConnectionAction::RestartFailed)));
+    assert!(matches!(
+        record.events.last().map(|e| &e.body),
+        Some(hbs_record::EventBody::Tail)
+    ));
+    // Fix round 1: the next run. The ended connection gets nothing more: arming is refused
+    // before any call, and "make safe" closes the channel unknown at once, the bench open.
+    let rearmed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
+    assert_eq!(rearmed.state, Known::Known(c::BenchPhase::Disarmed));
+    assert_eq!(rearmed.detail.as_deref(), Some("safe_plan_unstored"));
+    let safed: c::BenchObservation = client.ok(
+        c::Method::MakeSafe,
+        &c::BenchConnection {
+            session: armed.session,
+        },
+    );
+    assert!(!safed.closed, "{safed:?}");
+    assert_eq!(safed.state, Known::Known(c::BenchPhase::SafeUnconfirmed));
+    assert_eq!(
+        safed.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Unknown))
+    );
+    assert_eq!(safed.channels[0].detail.as_deref(), Some("adapter_ended"));
+    assert_eq!(peer.later_connections(), 1);
+    // The bench is open: its control's end, not an internal error, ends the session.
+    let ended = client.child.finish();
+    assert_eq!(ended.exit_code, LOST_WHILE_HELD);
+    let stderr = String::from_utf8_lossy(&ended.stderr);
+    assert!(!stderr.contains("internal error"), "{stderr}");
+    assert!(store.device_locks().unwrap().is_empty());
+    peer.finish();
+    assert_eq!(
+        fs::read_to_string(case.folder.join("late.bytes"))
+            .unwrap()
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>(),
+        ["ID?", "START", "STOP", "STOP", "STATE?"]
+    );
+}

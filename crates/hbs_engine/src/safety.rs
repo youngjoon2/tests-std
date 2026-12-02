@@ -293,11 +293,17 @@ pub enum SafetyInput {
         outstanding: Outstanding,
         detail: Detail,
     },
+    /// The one answer to a [`SafetyEffect::EndAdapter`]. At or after the ladder's deadline for
+    /// it, or for the end of an adapter a late restart opened, it is a late result: recorded, and
+    /// never followed by a restart (`hbs_engine.md` 17.9.1).
     AdapterEnded {
         now: Nanos,
         connection: Name,
         outcome: ExchangeOutcome,
     },
+    /// The one answer to a [`SafetyEffect::RestartSafeOnly`]. At or after the ladder's deadline
+    /// for it, it is a late result: recorded, never the ladder's success, and an adapter it opened
+    /// gets nothing but a [`SafetyEffect::EndAdapter`] (`hbs_engine.md` 17.9.1).
     Restarted {
         now: Nanos,
         connection: Name,
@@ -360,9 +366,13 @@ pub enum SafetyEffect {
     WakeAt {
         at: Nanos,
     },
+    /// End the connection's adapter: the ladder's `end_adapter` step, or the close of an adapter
+    /// a late restart opened (`hbs_engine.md` 17.9.1). The host answers it once.
     EndAdapter {
         connection: Name,
     },
+    /// The ladder's one safe-only restart of the connection. The host answers it once, also
+    /// after the ladder's deadline for it.
     RestartSafeOnly {
         connection: Name,
     },

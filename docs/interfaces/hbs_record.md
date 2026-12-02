@@ -1093,7 +1093,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 | Arm | ArmEvent: state, reason?, at, clock | armed/refused/disarmed/kept. armed는 없는 이유를 만들지 않는다. 실제 무장 검사 상세가 있으면 reason의 kind=arming_checks와 text에 장비별 예산·검사 안 함·승인·without_watchdog 사실을 남긴다(32a 17.11, S3-C1b e의 작은 계약 변경). text는 상태를 해석하는 프로토콜이 아니다. refused/disarmed는 이유를 가진다. 거부/풀림의 논리는 32a |
 | Pause | PauseEvent: action, at, until?, clock | paused/resumed/kept. paused/kept는 기한을 지니고 resumed는 기한 없음. 5단계의 가상 시계 시뮬레이션에서 paused는 기한 생략 가능(wire의 실행 디버그 제어 절). 창 안 정지의 판정 이유는 기존 PausedInWindow |
 | Ladder | LadderEvent: connection, step, at, deadline?, clock, detail? | 안전 사다리의 실제 걸음. wait_t1/wait_t2는 기한을 적고, 모르는 결과는 unknown 그대로 |
-| Connection | ConnectionEvent: connection, action, at, clock, detail? | 응답 없음, 연결 잃음, 다시 띄움, 다시 띄우지 못함을 구분 |
+| Connection | ConnectionEvent: connection, action, at, clock, detail? | 응답 없음, 연결 잃음, 다시 띄움, 다시 띄우지 못함을 구분. 판 5에서 사다리의 늦은 결과 넷(ENG-LATE) |
 | ControlLost | ControlLostEvent: reason, step?, engine_release?, at, clock | EOF/심장박동 만료/출력 실패. step은 중단된 실행 위치다. 본문은 Aborted, 준비는 setup_failed와 Error, 정리는 cleanup_failed로 접고 검사 개수와 판정 줄을 만들지 않는다. 실행 위치가 없으면 step을 적지 않는다. 안전 순서의 원인이며 정지 성공을 뜻하지 않는다 |
 | JournalFailure | JournalFailureEvent: device, detail, at, clock | 통전 기록부를 쓰지 못한 사실. FaultKind::JournalWriteFailed와 구분하여 장비와 원인을 남긴다 |
 | NodeError | NodeErrorEvent: step, phase, cause, value? | 판정 줄 없는 wait/repeat/for_each의 오류. 위치와 기계적 원인 kind, 원문 text, 알고 있는 값만 적는다. 엔진이 쓰는 kind는 `value_unavailable`, `invalid_duration`, `invalid_count`다(기록 판 2 절 뒤의 FX-ENG2 절) |
@@ -1106,7 +1106,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 | RevocationReason | fingerprint_changed, safety_requested, connection_lost, adapter_restarted, idle_expired, pause_expired, suspended |
 | PauseAction | paused, resumed, kept |
 | LadderStep | cancel, wait_t1, end_adapter, restart_safe_only, safe, wait_t2, unknown |
-| ConnectionAction | unresponsive, lost, restarted, restart_failed |
+| ConnectionAction | unresponsive, lost, restarted, restart_failed. 판 5에서 restarted_late, restart_failed_late, ended_late, end_failed_late(사다리의 늦은 결과, 「기록 판 5」의 「ENG-LATE가 더한 것」) |
 | ControlLoss | eof, heartbeat_expired, output_failed, protocol_fault(기록 판 2, FX-STOP) |
 | NodePhase | wait, repeat, for_each |
 | StageThreeDetail | received_message_lost, empty_subscription |
@@ -1505,6 +1505,7 @@ pub mod started_by {
 | `Origin`(`hbs_schema`) | `computed` | 계산 값의 출처(ADR 0059). 사다리(`rank`) 밖이다 |
 | `BenchLayer`(새 라벨, `hbs_schema`) | `shared local` | 벤치 값을 쓴 층(ADR 0057). 벤치 모델(`hbs_bench::local`)과 같은 표다 |
 | `StopOn`(새 라벨, `hbs_schema`) | `fail inconclusive error` | 묶음의 중단 정책 |
+| `ConnectionAction` | `restarted_late restart_failed_late ended_late end_failed_late` | 사다리의 늦은 결과(꾸러미 ENG-LATE, 아래 「ENG-LATE가 더한 것」) |
 
 **머리.**
 
@@ -1577,9 +1578,20 @@ pub mod version5 {                                 // hbs_record::version5
 - `TestFold`(새 공개 타입): 엔진의 중단 정책이 테스트의 판정을 기록의 접기 그대로 읽는 길이다. 줄을 차례로 받아 테스트의 `enter`부터 `leave`까지를 그 테스트 하나의 `Folder`로 접고, `leave` 바로 뒤에 `left()`가 판정을 준다. 테스트 밖의 줄은 보지 않고 테스트 하나의 열린 범위만 쥔다.
 - 시험: `tests/suites/`(`a_suite_stopped_by_its_policy_folds_and_exits_1`, `each_misplaced_suite_line_does_not_fold`, `only_a_header_of_version_5_names_a_suite`, `a_failed_suite_setup_fails_each_test_and_its_teardown_is_a_cleanup`, `a_release_of_a_suite_scope_is_the_suites_by_its_step`, `the_fold_of_one_test_gives_the_records_verdict_at_its_leave`. 수정 회차 1: `suite_stop` 뒤의 테스트 `enter` 둘(돈 테스트, `enter`·`leave`만 쓴 테스트)과 두 번째 `suite_stop`, 단계로 가리는 묶음 범위의 해제(`action`, `resource`, 정리 안, 정리 뒤, 단계 없는 해제), 묶음 범위의 해제 중 제어 상실). `nightly.run.jsonl`의 줄마다의 왕복과 접기(종료 1)는 `hbs_wire`의 `tests/suite_lines/`, `v5.lines`의 묶음 줄(`suite_setup_failed`)도 그 시험이다. JUnit의 두 속성은 `hbs_cli`의 `tests/suites`가 실제 실행의 기록으로 본다.
 
+**ENG-LATE가 더한 것(판정 J128).** 같은 판 5에 사다리의 늦은 결과의 몫을 더했다(판은 그대로 5다. 판 5는 아직 내보낸 적이 없는 판이다).
+
+- **뜻.** 사다리가 `end_adapter`나 `restart_safe_only` 걸음의 기한에 접속점의 채널을 `unknown`으로 닫은 뒤에 온 그 걸음의 답이다(`hbs_engine.md` 17.9.1절). `connection` 줄의 `action` 넷이다:
+  - `restarted_late`: 안전 전용 재시작이 늦게 성공해 연결을 열었다. 엔진은 그 연결에 아무것도 보내지 않고 그 어댑터를 끝낸다. `detail`은 없다.
+  - `restart_failed_late`: 늦은 재시작이 실패했다. `detail`은 호스트가 준 원인 그대로다.
+  - `ended_late`: 그 뒤의 어댑터 종료가 확인되었다(사다리의 종료가 늦게 답했거나, 엔진이 늦게 연 어댑터를 끝냈다). `detail`은 없다.
+  - `end_failed_late`: 그 종료가 확인되지 않았다. `detail`은 호스트가 준 원인 그대로다.
+- **자리와 접기.** 다른 `connection` 줄처럼 상태 사실이고 판정도 결함도 만들지 않는다. 끝 상태(기한에 쓴 `unknown`)를 바꾸지 않는다. 그 접속점의 `unknown` 끝 상태 줄과 사다리의 `unknown` 줄 뒤, 꼬리 앞에 선다(엔진이 그렇게 쓴다. 접기는 차례를 보지 않는다). 판 1~4 기록에서는 넷 모두 `Misplaced`다(`fold.rs`의 `LATE_CONNECTION_SINCE`).
+- **표면.** `ConnectionAction::{RestartedLate, RestartFailedLate, EndedLate, EndFailedLate}`와 `ConnectionAction::is_late()`(넷이면 참).
+- **시험.** `tests/stage_three/mod.rs`의 `stage_three_spelling_tables_keep_their_distinctions`(철자 표)와 `late_connection_lines_stand_only_from_version_5`(판 5에서 넷이 상태 사실로 접히고 끝 상태는 그대로, 판 1~4에서 `Misplaced`, 앞 판의 넷은 모든 판에서 접힘, `is_late`. 잡는 변이: 판 5에서 거부함, 앞 판에서 받음, 앞 판의 동작을 늦은 것으로 셈). 바이트는 `hbs_wire`의 `tests/late_lines/`가 `v5.lines`의 n 11~14로 본다.
+
 **내보내기의 근원(판정 J132 1).** 이 판의 내보내기(JUnit, CSV, 줄 단위 CSV)는 결정한 줄의 `origin`을 그대로 싣는다: 계산 값이면 `computed`다. 근원(`from`, `computed_from`)은 내보내기 판 2에 싣지 않는다(위 「내보내기」: CSV는 열을 더하지 않는다). 근원은 기록에 있다. 근원의 열은 뒤의 내보내기 판 변경(3단계)이 다룬다. 초안 DRAFT-2 5.6의 수용 5는 「`from`이 기록에 실린다」로 읽는다(주도 세션의 판정 J132 1).
 
-**손 기준.** `fixtures/s11/suites/nightly.run.jsonl`(묶음 실행), `fixtures/s11/calc/calc.run.jsonl`(계산, 머리의 자리 표시는 `fixtures/README.md`), `fixtures/s11/record5/v5.lines`(그 밖의 꼴), `fixtures/s11/record5/record-version.cases`.
+**손 기준.** `fixtures/s11/suites/nightly.run.jsonl`(묶음 실행), `fixtures/s11/calc/calc.run.jsonl`(계산, 머리의 자리 표시는 `fixtures/README.md`), `fixtures/s11/record5/v5.lines`(그 밖의 꼴. n 11~14는 ENG-LATE의 늦은 결과), `fixtures/s11/record5/record-version.cases`.
 
 **시험(이 판).** `src/version5.rs`의 `the_spellings_of_version_5_are_the_contracts`(층이 없는 장비의 값, 멈춤 낱말), `hbs_schema`의 `src/label.rs`의 `each_bench_layer_reads_back`과 `each_stop_word_reads_back_and_stops_on_its_own_verdict_only`(새 라벨의 철자와 읽기, `stops`). 접기, 종료 코드, 내보내기의 시험은 그 몫의 구현 꾸러미가 쓴다: `tests/fold/mod.rs`의 판 5 읽기와 판 1~4의 `Misplaced`, `nightly.run.jsonl`의 결과와 종료 1, `v5.lines`의 줄마다의 접기. CALC-N1의 시험: `tests/fold/mod.rs`의 `the_record_version_is_5_and_versions_1_to_4_are_still_read`, `tests/computed/`(판 5에서 계산 줄의 접기와 약한 근원, 판 1~4의 `Misplaced`, 규칙 4의 여섯 꼴과 장비 값의 `computed`, 계산 줄 없는 판 5가 판 4처럼 접힘). `v5.lines`의 계산 줄 셋의 바이트는 `hbs_wire`의 `tests/computed_lines/`, 엔진이 쓰는 계산 줄은 `hbs_engine`의 `tests/stage_two/calc.rs`, `calc.run.jsonl`은 `hbs_cli`의 `tests/calc/`가 본다.
 
