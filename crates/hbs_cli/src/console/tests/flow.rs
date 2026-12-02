@@ -102,6 +102,7 @@ fn run(case: &str, signal: Signal, script: &str) -> Vec<EventBody> {
         images: Vec::new(),
         require: None,
         expected: None,
+        suite: None,
     };
     let result = crate::run::run_observed(
         &request,
@@ -209,6 +210,7 @@ fn a_console_owner_that_cannot_install_says_why_and_runs_nothing() {
         images: Vec::new(),
         require: None,
         expected: None,
+        suite: None,
     };
     let mut err = Vec::new();
     let result = crate::run_console(

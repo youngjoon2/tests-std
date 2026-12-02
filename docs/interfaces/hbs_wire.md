@@ -1736,6 +1736,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 - **가림.** 25.4절의 가림에 `suite.path`를 더한다.
 - **Rust.** 멤버의 꼴은 이미 있는 `control::InputFile { path, sha256 }`이다. `Start::suite: Option<InputFile>`은 SUITE-N1, `BenchFiles::bench_local: Option<InputFile>`은 LB-N이 더한다: 지금 더하면 이 크레이트 밖의 구조체 식이 깨지고 코덱 없이 멤버만 선다.
+- **SUITE-N1 뒤.** `Start::suite`와 그 코덱(맨 뒤, 없으면 쓰지 않음; `suite`가 있는 시작의 `test_inputs`는 읽기에서 `WrongType { field: "test_inputs" }`, 쓰기에서 `Unencodable`), 거부의 `detail` 철자 상수 `control::SUITE_SELECTION`, `SUITE_ENTRIES`, `SUITE_DUTS`, `SUITE_INVALID`(그 철자를 쓰는 `hbs_cli`가 이 상수를 쓴다). 가림의 목록 `MASKED_TRANSCRIPT_FIELDS`에 `suite.path`와 디버그 시작의 안쪽 시작 `start.suite.path`를 더했다(26개). 기록 줄: 머리의 `suite?`(`{name, in, stop_on}`, `stop_on`은 비어도 `[]`), 새 줄 `suite_stop`(`verdict`는 판정 낱말 철자), 새 철자들. 시험: `tests/control/suites.rs`(`start.lines`의 몸 넷: 받는 시작의 왕복, `test_inputs`의 거부, 엔진이 거부하는 둘의 왕복, 가림, 철자), `tests/suite_lines/`(`nightly.run.jsonl` 줄마다의 왕복·머리 가림·접기, `v5.lines`의 `suite_setup_failed` 줄), `tests/control/masks.rs`(목록).
 - **LB-N 뒤.** `BenchFiles::bench_local`과 그 코덱(`bench` 바로 뒤, 없으면 쓰지 않음), `EvidenceSource::BenchLocal`(`bench_local`, `BenchFile` 다음), `EvidenceAbsence::NoAddress`(`no_address`), 거부의 `detail` 철자 `control::BENCH_LOCAL_MISMATCH`(`bench_local_mismatch`. 그 철자는 이 크레이트 밖의 글에 쓸 수 없으므로 `hbs_cli`가 이 상수를 쓴다)를 더했다. 가림의 목록 `MASKED_TRANSCRIPT_FIELDS`에 `bench_local.path`를 `bench.path` 다음에 더했다(24개). 기록 머리의 몫은 아래 「기록 줄: 판 5」와 `hbs_record.md`의 「기록 판 5」다.
 
 ### 묶음 D: 계산 출력과 실패의 까닭 (ADR 0059, ACC-5.5의 동결을 고침)

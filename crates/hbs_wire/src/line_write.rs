@@ -86,6 +86,7 @@ fn kind(body: &EventBody) -> Result<&'static str, WireError> {
         EventBody::RunEnd(_) => "run_end",
         EventBody::Ask(_) => "ask",
         EventBody::Operator(_) => "operator",
+        EventBody::SuiteStop(_) => "suite_stop",
         _ => return Err(unencodable("a line kind this version does not know")),
     })
 }
@@ -367,6 +368,21 @@ impl Writer<'_> {
         // Last of the header, before the line's `source` (contract 59, 8).
         if let Some(by) = &header.started_by {
             started_by(out, "started_by", &started_by::known_of(by))?;
+        }
+        // A suite run's suite (record version 5, ADR 0058), after `started_by`: its stop words
+        // are written `[]` when it has none.
+        if let Some(suite) = &header.suite {
+            out.object("suite", |out| {
+                out.string("name", suite.name.as_str());
+                out.string("in", suite.input.as_str());
+                let words: Vec<String> = suite
+                    .stop_on
+                    .iter()
+                    .map(|word| word.as_str().to_owned())
+                    .collect();
+                out.strings("stop_on", &words);
+                Ok(())
+            })?;
         }
         Ok(())
     }

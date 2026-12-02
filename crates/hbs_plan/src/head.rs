@@ -469,7 +469,7 @@ impl<'a> Binder<'a> {
         let counter = self.new_counter();
         Ctx {
             file: 0,
-            path: vec![ScopeSeg::File, section],
+            path: vec![self.file_root, section],
             roles: Roles::File,
             check: check.to_vec(),
             in_step: false,

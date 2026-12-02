@@ -80,6 +80,8 @@ mod ratings;
 #[cfg(feature = "fixtures")]
 mod skeleton;
 #[cfg(feature = "fixtures")]
+mod suites;
+#[cfg(feature = "fixtures")]
 mod support;
 #[cfg(feature = "fixtures")]
 mod surface;

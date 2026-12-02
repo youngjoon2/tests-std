@@ -9,8 +9,8 @@
 
 use hbs_catalog::{PackPlace as CatalogPlace, Registry, RegistryProblem, TypeLookup};
 use hbs_files::{
-    InputFile, RunInputFiles, RunTestFiles, collect_run_inputs, digest, registry_digest,
-    run_inputs_digest,
+    InputFile, RunInputFiles, RunInputs, RunTestFiles, collect_run_inputs, digest, registry_digest,
+    run_inputs_digest, suite_run_inputs_digest,
 };
 use hbs_plan::{ImageFact, ImageState, Selection};
 use hbs_record::{
@@ -211,6 +211,16 @@ pub(crate) fn run_files<'a>(
     bench: Option<&'a crate::bench::layers::LoadedBench>,
 ) -> Result<Vec<RunFile<'a>>, Stopped> {
     let mut files: Vec<(InputKind, &InputFile)> = Vec::new();
+    // A suite run's suite file and scope file first (record version 5, ADR 0058).
+    if let Some(suite) = &inputs.suite {
+        files.push((InputKind::Suite, &suite.file));
+        files.extend(
+            suite
+                .scope
+                .iter()
+                .map(|(scope, _)| (InputKind::SuiteScope, scope)),
+        );
+    }
     files.extend(inputs.tests.iter().map(|(test, _)| (InputKind::Test, test)));
     files.extend(inputs.dut.iter().map(|file| (InputKind::Dut, file)));
     // A bench run's two bench layers after the profile chain (record version 5, ADR 0057): in
@@ -220,6 +230,10 @@ pub(crate) fn run_files<'a>(
         files.extend(bench.local.iter().map(|file| (InputKind::BenchLocal, file)));
     }
     files.extend(inputs.model.iter().map(|(file, _)| (InputKind::Sim, file)));
+    // The scope file's imports before the test files' (ADR 0058).
+    if let Some((_, imports)) = inputs.suite.as_ref().and_then(|suite| suite.scope.as_ref()) {
+        files.extend(imports.iter().map(|file| (InputKind::Import, file)));
+    }
     for (_, imports) in &inputs.tests {
         files.extend(imports.iter().map(|file| (InputKind::Import, file)));
     }
@@ -306,7 +320,26 @@ pub(crate) fn input_digest(inputs: &Inputs) -> Digest {
         listed: &listed,
         registry: &inputs.snapshot.content,
     });
-    run_inputs_digest(&digests.as_inputs())
+    let Some(suite) = &inputs.suite else {
+        return run_inputs_digest(&digests.as_inputs());
+    };
+    // A suite run (ADR 0058, `hbs_files.md` 41.3): the lines `suite` and `suite_scope` first,
+    // and the scope file's imports before the test files'.
+    let run = digests.as_inputs();
+    let imports: Vec<Digest> = suite
+        .scope
+        .iter()
+        .flat_map(|(_, imports)| imports.iter().map(|file| file.digest.clone()))
+        .chain(run.imports.iter().cloned())
+        .collect();
+    suite_run_inputs_digest(
+        &suite.file.digest,
+        suite.scope.as_ref().map(|(scope, _)| &scope.digest),
+        &RunInputs {
+            imports: &imports,
+            ..run
+        },
+    )
 }
 
 /// The run input digest of each test file alone (FX-START, `hbs_wire.md` 25.1.1), in the order

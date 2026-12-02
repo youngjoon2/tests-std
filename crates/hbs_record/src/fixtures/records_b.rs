@@ -267,6 +267,7 @@ fn example_header(
             name: name("app"),
             input: digest_image_ecu_a(),
         }],
+        suite: None,
     })
 }
 
@@ -320,6 +321,7 @@ fn demo_header() -> EventBody {
         }],
         selection: RunSelection::default(),
         images: Vec::new(),
+        suite: None,
     })
 }
 

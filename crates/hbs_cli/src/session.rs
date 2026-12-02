@@ -3094,6 +3094,7 @@ mod deferred {
             images: Vec::new(),
             require: None,
             expected: None,
+            suite: None,
         };
         let result = crate::run::run_observed(
             &request,

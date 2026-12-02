@@ -6,7 +6,8 @@ use hbs_record::{
     ConnectionAction, ConnectionEvent, ControlLoss, ControlLostEvent, DeviceIdentity,
     IdentityLabel, IdentityReport, JobCheck, JournalFailureEvent, LadderEvent, LadderStep,
     NodeErrorEvent, NodePhase, NotRunEvent, NotRunReason, PauseAction, PauseEvent, RunEndEvent,
-    StopEvent, StopKind, VerificationLevel, version5::DeviceLayers,
+    StopEvent, StopKind, VerificationLevel,
+    version5::{DeviceLayers, SuiteStopEvent},
 };
 use hbs_schema::BenchLayer;
 
@@ -276,6 +277,19 @@ pub(super) fn body(
             EventBody::Stop(StopEvent {
                 kind,
                 step,
+                at,
+                clock,
+            })
+        }
+        // Record version 5 (ADR 0058): a run suite's stop, after the test it names. Where it
+        // stands and the verdict word it may hold are the fold's (`hbs_record.md`).
+        "suite_stop" => {
+            let step = step(fields)?;
+            let verdict = fields.parsed("verdict", VerdictKind::parse)?;
+            let (at, clock) = timestamp(fields)?;
+            EventBody::SuiteStop(SuiteStopEvent {
+                step,
+                verdict,
                 at,
                 clock,
             })

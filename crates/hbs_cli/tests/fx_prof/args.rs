@@ -53,6 +53,7 @@ fn run_takes_the_dut_again_in_the_order_given() {
         images: Vec::new(),
         require: None,
         expected: None,
+        suite: None,
     };
     assert_eq!(
         several,

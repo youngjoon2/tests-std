@@ -52,6 +52,9 @@ pub struct StepRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScopeSeg {
     File,
+    /// The scope of a run suite (ADR 0058): the first segment of the lines of the suite's
+    /// `setup` and `teardown`, `suite`, `setup` and `suite`, `teardown`.
+    Suite,
     /// The 1-based ordinal of the test in its file.
     Test(u32),
     Setup,
@@ -66,6 +69,7 @@ pub enum ScopeSeg {
 }
 
 const SEG_FILE: &str = "file";
+const SEG_SUITE: &str = "suite";
 const SEG_SETUP: &str = "setup";
 const SEG_TEARDOWN: &str = "teardown";
 const SEG_TEST: &str = "test";
@@ -74,11 +78,12 @@ const SEG_CALL: &str = "call";
 const SEG_ITER: &str = "iter";
 
 impl ScopeSeg {
-    /// The text form: `file`, `test:<k>`, `setup`, `teardown`, `step:<k>`, `call:<line>`,
+    /// The text form: `file`, `suite`, `test:<k>`, `setup`, `teardown`, `step:<k>`, `call:<line>`,
     /// `iter:<i>`.
     pub fn as_text(&self) -> String {
         match self {
             ScopeSeg::File => SEG_FILE.to_owned(),
+            ScopeSeg::Suite => SEG_SUITE.to_owned(),
             ScopeSeg::Test(ordinal) => format!("{SEG_TEST}:{ordinal}"),
             ScopeSeg::Setup => SEG_SETUP.to_owned(),
             ScopeSeg::Teardown => SEG_TEARDOWN.to_owned(),
@@ -94,6 +99,7 @@ impl ScopeSeg {
     pub fn parse(text: &str) -> Option<ScopeSeg> {
         match text {
             SEG_FILE => return Some(ScopeSeg::File),
+            SEG_SUITE => return Some(ScopeSeg::Suite),
             SEG_SETUP => return Some(ScopeSeg::Setup),
             SEG_TEARDOWN => return Some(ScopeSeg::Teardown),
             _ => {}

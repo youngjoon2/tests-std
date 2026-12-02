@@ -231,6 +231,9 @@ pub(crate) struct Binder<'a> {
     /// The tests the run selects (`--test`, `--tag`; judgment D-20): a test it leaves out is not
     /// applied, as a test the run skips is not.
     pub(crate) selection: Option<&'a Selection>,
+    /// The first segment of the path of the file-level `setup` and `teardown` lines: `file`, or
+    /// `suite` for a run suite's scope file (ADR 0058).
+    pub(crate) file_root: ScopeSeg,
     /// Whether the lines being bound are applied by the run: false while the lines of a test
     /// the selection leaves out are bound. A role such a line names is not bound by the run
     /// (judgment D-20).
@@ -330,6 +333,7 @@ impl<'a> Binder<'a> {
             listed_procedures,
             undeclared: Vec::new(),
             selection: None,
+            file_root: ScopeSeg::File,
             applied: true,
             listed: input.listed,
             pack_groups: input.pack_groups,

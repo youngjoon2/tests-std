@@ -115,6 +115,10 @@ pub struct Header {
     /// does not say. A header of version 1 to 3 that holds it does not fold
     /// ([`FoldError::Misplaced`](crate::FoldError::Misplaced) of line 0).
     pub started_by: Option<crate::started_by::StartedByRecord>,
+    /// The run suite of a suite run (record version 5, ADR 0058, the header's last member
+    /// `suite`): its name, the digest of its file and its stop policy. `None`: the run is no
+    /// suite run. A header of version 1 to 4 that holds it does not fold.
+    pub suite: Option<crate::version5::SuiteHeader>,
 }
 
 impl Header {
@@ -250,6 +254,12 @@ pub enum InputKind {
     /// The local layer of a bench run's bench, `<name>.bench.local.toml`, when it was there
     /// (record version 5, ADR 0057).
     BenchLocal,
+    /// The run suite file of a suite run, `<name>.suite.toml` (record version 5, ADR 0058): the
+    /// first input of the header.
+    Suite,
+    /// The scope file of a suite run's suite, when the suite names one (record version 5, ADR
+    /// 0058): right after the suite file.
+    SuiteScope,
 }
 
 spellings!(InputKind {
@@ -263,6 +273,8 @@ spellings!(InputKind {
     ListedDut => "listed_dut",
     Bench => "bench",
     BenchLocal => "bench_local",
+    Suite => "suite",
+    SuiteScope => "suite_scope",
 });
 
 /// One input file of the run.
@@ -528,6 +540,12 @@ pub enum ScopeKind {
     Call,
     /// One round of a `repeat` or a `for each`.
     Iteration,
+    /// The `setup` of a run suite's scope file (record version 5, ADR 0058): before the first
+    /// test of the suite.
+    SuiteSetup,
+    /// The `teardown` of a run suite's scope file (record version 5, ADR 0058): after the last
+    /// test of the suite.
+    SuiteTeardown,
 }
 
 spellings!(ScopeKind {
@@ -537,6 +555,8 @@ spellings!(ScopeKind {
     Step => "step",
     Call => "call",
     Iteration => "iteration",
+    SuiteSetup => "suite_setup",
+    SuiteTeardown => "suite_teardown",
 });
 
 /// The round of an iteration scope.
@@ -578,6 +598,9 @@ pub enum Flow {
     Skipped,
     /// Nothing of the test ran because the file's setup failed.
     FileSetupFailed,
+    /// Nothing of the test ran because its run suite's setup failed (record version 5, ADR
+    /// 0058).
+    SuiteSetupFailed,
 }
 
 spellings!(Flow {
@@ -588,6 +611,7 @@ spellings!(Flow {
     StoppedOnWatch => "stopped_on_watch",
     Skipped => "skipped",
     FileSetupFailed => "file_setup_failed",
+    SuiteSetupFailed => "suite_setup_failed",
 });
 
 /// A scope was left.
@@ -1380,6 +1404,9 @@ pub enum EventBody {
     Ask(crate::PersonEvent),
     /// Record version 4 (FX-ASK1): an `operator` line, the instruction and its answer.
     Operator(crate::PersonEvent),
+    /// Record version 5 (ADR 0058): a test whose verdict the run suite's stop policy names
+    /// ended; the suite's selected tests after it are not run.
+    SuiteStop(crate::version5::SuiteStopEvent),
 }
 
 /// A session request has no authored step. Each outcome appends a new line.

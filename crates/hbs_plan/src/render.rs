@@ -631,6 +631,7 @@ mod tests {
             slots: Vec::new(),
             diagnostics,
             foreign: Vec::new(),
+            suite: None,
         })
     }
 

@@ -2709,6 +2709,14 @@ hbs plan --suite <묶음 파일> --dut <파일>
 
 엔진 모드는 `run.start`의 `suite`(`hbs_wire.md`의 「P2-C」)를 위의 실행으로 돌린다: 묶음 파일을 읽고 다이제스트를 대고, `tests`가 항목을 푼 경로와 같고, `selection`이 비었고, 묶음의 `duts`가 있으면 사슬의 잎이 그 가운데 하나인지 본다. 아니면 실행 폴더 전에 `usage`(`suite_selection`, `suite_entries`, `suite_duts`, `suite_invalid`)다. 실행 입력 다이제스트는 `input_sha256` 하나다.
 
+**구현(SUITE-N1).**
+
+- `RunRequest::suite: Option<InputRef>`(묶음 파일과 그 기대 다이제스트). 엔진 제어의 변환(`engine_control::request`)이 시작의 `suite`를 싣는다. 명령줄 `--suite`(SUITE-N2)도 같은 멤버를 채우면 같은 길을 간다.
+- 적재(`loader::load_at`, A0 다음): `selection`이 비지 않았으면 `suite_selection`, 묶음 파일을 `InputClass::Suite`의 한도와 기대 다이제스트로 읽고(다르면 지금의 `digest_mismatch`), TOML로 읽고, 파일 이름에서 `.suite.toml`을 뺀 이름으로 복호한다. 이름이 그 꼴이 아니거나 복호에 오류가 있으면 `suite_invalid`이고 진단 줄을 먼저 쓴다. `tests`가 항목을 `resolve_sibling`으로 푼 경로와(둘 다 `std::path::absolute`로 견줘) 수와 차례까지 같지 않으면 `suite_entries`, `duts`를 선언했는데 사슬의 잎이 그 가운데 하나가 아니면 `suite_duts`다. 범위 파일은 테스트 파일처럼 읽고(A1) 닫힘을 모으고(A7) 조립한다(A10). 계획은 `hbs_plan::build_suite_assembled`다. 묶음 파일의 진단(복호의 것과 계획의 `suite-entry-empty`)은 다른 파일의 진단보다 먼저 쓴다.
+- 거부는 `CliError::Suite { detail, words }`다: 엔진 제어의 답은 `usage`와 그 철자(`hbs_wire::control::SUITE_*`), 글은 `hbs: 실행 묶음: 쓸 수 없음(<까닭>)` / `hbs: Run suite: Unavailable (<reason>)`, 종료 2. 실행 폴더는 없다.
+- 기록: 머리의 입력은 `suite`, `suite_scope`(있으면), 테스트, 사슬, (벤치 층), 모델, 범위 파일의 닫힘, 테스트 파일들의 닫힘, … 차례다(`run_inputs::run_files`). 실행 입력 다이제스트는 `hbs_files::suite_run_inputs_digest`이고, 범위 파일의 닫힘이 `import` 줄의 맨 앞이다. 머리의 `suite`는 묶음의 이름, 묶음 파일의 다이제스트, `stop_on`이다.
+- 시험: `tests/suites`의 `the_hand_suite_runs_through_engine_control_to_its_record`(실제 `hbs.exe engine`과 `hbs-sim.exe`, `fixtures/s1/project`에 `fixtures/s11/suites/project`를 얹은 프로젝트: `start.lines`의 첫 몸이 두 번 손 기록 `nightly.run.jsonl`(가린 머리)이 되고 종료 1, 둘째 몸은 읽지 않음, 셋째·넷째는 `suite_selection`·`suite_entries`이고 폴더가 없음, 그 기록의 JUnit 내보내기에 `suite`·`suite_digest` 속성).
+
 ### 여러 기록의 내보내기
 
 `hbs export <실행 폴더>… --format junit|csv|csv-lines`. 폴더를 하나 이상 받는다(프로필 축의 묶음 실행이 프로필마다 기록을 쓴다).

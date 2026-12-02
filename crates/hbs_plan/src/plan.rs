@@ -8,12 +8,14 @@
 
 use std::ops::Range;
 
-use hbs_schema::{Diagnostic, Digest, EffectClass, Name, Severity, SkipReason, StepRef, TypeId};
+use hbs_schema::{
+    Diagnostic, Digest, EffectClass, Name, Severity, SkipReason, StepRef, StopOn, TypeId,
+};
 use hbs_script::OnFail;
 use hbs_text::{ByteRange, LineId};
 
 use crate::node::{Observation, Observer, PlanNode, PlanSlot};
-use crate::preflight::ImageFact;
+use crate::preflight::{ImageFact, Selection};
 
 /// Where a plan part came from: a line of one of the document snapshots the plan was built
 /// from.
@@ -41,6 +43,7 @@ pub struct Plan {
     slots: Vec<PlanSlot>,
     diagnostics: Vec<Diagnostic>,
     foreign: Vec<(u32, Diagnostic)>,
+    suite: Option<SuiteScope>,
 }
 
 /// Everything a plan holds, for the constructors inside the crate.
@@ -53,6 +56,7 @@ pub(crate) struct PlanParts {
     pub(crate) slots: Vec<PlanSlot>,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) foreign: Vec<(u32, Diagnostic)>,
+    pub(crate) suite: Option<SuiteScope>,
 }
 
 impl Plan {
@@ -102,6 +106,44 @@ impl Plan {
         &self.foreign
     }
 
+    /// The scope of the run suite the plan was built for (ADR 0058, [`build_suite`]): the
+    /// outermost scope of the plan, around every file scope. `None`: the plan is no suite's.
+    ///
+    /// [`build_suite`]: crate::build_suite
+    pub fn suite(&self) -> Option<&SuiteScope> {
+        self.suite.as_ref()
+    }
+
+    /// The suite scope when a run of the tests `selected` (indices in [`Plan::tests`]) runs it
+    /// (ADR 0058): a suite's plan with a selected test that is not skipped. A suite none of whose
+    /// selected tests runs runs nothing, as a file scope without such a test does not (16.9, S4).
+    pub fn suite_runs(&self, selected: &[usize]) -> Option<&SuiteScope> {
+        let runs = selected.iter().any(|index| {
+            self.tests
+                .get(*index)
+                .is_some_and(|test| test.skip.is_none())
+        });
+        self.suite.as_ref().filter(|_| runs)
+    }
+
+    /// Whether, in a suite's plan, the selection of the entry of the test's file chooses the
+    /// test `index` of [`Plan::tests`]. Every test of a plan that is no suite's.
+    pub(crate) fn suite_chooses(&self, index: usize) -> bool {
+        let Some(suite) = &self.suite else {
+            return true;
+        };
+        let Some(test) = self.tests.get(index) else {
+            return false;
+        };
+        self.scopes
+            .iter()
+            .zip(&suite.selections)
+            .find(|(scope, _)| scope.tests.contains(&index))
+            .is_some_and(|(_, selection)| {
+                crate::preflight::chooses(selection, &test.title, test.id.as_ref(), &test.tags)
+            })
+    }
+
     /// The plan as a runnable plan, or the plan back when a diagnostic of any file has
     /// severity [`Severity::Error`] or [`Severity::Unresolved`], or when the plan was built
     /// without a DUT profile. Warnings and hints do not stop it.
@@ -118,6 +160,10 @@ impl Plan {
                 .foreign
                 .iter()
                 .any(|(_, diagnostic)| refusing(diagnostic))
+            || self
+                .suite
+                .as_ref()
+                .is_some_and(|suite| suite.diagnostics.iter().any(refusing))
             || self.profile.is_none();
         if refused {
             Err(self)
@@ -137,6 +183,7 @@ impl Plan {
             slots,
             diagnostics,
             foreign,
+            suite,
         } = parts;
         Plan {
             files,
@@ -147,6 +194,7 @@ impl Plan {
             slots,
             diagnostics,
             foreign,
+            suite,
         }
     }
 
@@ -187,6 +235,37 @@ pub struct FileScope {
     pub teardown: Vec<PlanNode>,
     /// The indices of the file's tests in [`Plan::tests`].
     pub tests: Range<usize>,
+}
+
+/// The scope of a run suite (ADR 0058, `hbs_plan.md` 「실행 묶음의 계획」): the outermost scope
+/// node of a suite's plan. Its `setup` runs once before the first file scope and its `teardown`
+/// after the last, whenever its setup was entered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuiteScope {
+    /// The suite's name.
+    pub name: Name,
+    /// The suite's stop policy, in the order written. Empty: the suite runs to its end.
+    pub stop_on: Vec<StopOn>,
+    /// The scope file, by its index in [`Plan::files`]. `None`: the suite has no scope file, and
+    /// its `setup` and `teardown` are empty.
+    pub file: Option<u32>,
+    /// The lines of the scope file's file-level `setup`. Their path is `suite`, `setup`.
+    pub setup: Vec<PlanNode>,
+    /// The lines of the scope file's file-level `teardown`. Their path is `suite`, `teardown`.
+    pub teardown: Vec<PlanNode>,
+    /// The step of the suite's `setup` scope: the scope file's `setup` line (the keyword's own
+    /// line, `fixtures/s11/suites/nightly.run.jsonl`) at the path `suite`, `setup`. The `enter`
+    /// and `leave` of the suite's setup and the releases that stand in that part name it. `None`
+    /// when the scope file has no `setup` line.
+    pub setup_step: Option<StepRef>,
+    /// The step of the suite's `teardown` scope, as [`SuiteScope::setup_step`].
+    pub teardown_step: Option<StepRef>,
+    /// The selection of each entry, one per file scope of [`Plan::scopes`] in the same order:
+    /// the meaning of `--test` and `--tag` for that file alone.
+    pub selections: Vec<Selection>,
+    /// The findings on the suite file itself (`suite-entry-empty`), by the start of their
+    /// range: a range of the suite file, which is no file of [`Plan::files`].
+    pub diagnostics: Vec<Diagnostic>,
 }
 
 /// A plan that passed the gate of [`Plan::into_runnable`]: no diagnostic of severity error or
@@ -386,6 +465,7 @@ mod tests {
             slots: Vec::new(),
             diagnostics,
             foreign,
+            suite: None,
         })
     }
 

@@ -22,6 +22,7 @@ fn test(verdict: Verdict) -> TestResult {
         stopped: None,
         cut_by: None,
         operator_cut: None,
+        suite_setup_failed: false,
     }
 }
 
@@ -52,6 +53,9 @@ fn run(tests: Vec<TestResult>) -> RunResult {
         not_run: Vec::new(),
         ends: Vec::new(),
         node_errors: Vec::new(),
+        suite_setup_failed: false,
+        suite_stop: None,
+        suite_scope: None,
     }
 }
 

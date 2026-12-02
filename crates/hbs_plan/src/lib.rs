@@ -57,8 +57,11 @@ pub mod fixtures;
 
 pub use assemble::{
     Assembly, FileOrigin, ListedSource, ProfileProcedures, assemble, build_assembled,
+    build_suite_assembled,
 };
-pub use build::{build, build_run, build_run_selected, build_run_with, build_selected, build_with};
+pub use build::{
+    build, build_run, build_run_selected, build_run_with, build_selected, build_suite, build_with,
+};
 pub use closure::{
     Closure, ClosureLimit, ImportSource, MAX_CLOSURE_FILES, RootFile, close_imports,
     listed_profiles,
@@ -85,7 +88,9 @@ pub use node::{
     PlanCall, PlanLet, PlanNode, PlanNodeKind, PlanSlot, PlanStart, PlanStep, PlanTestExpr,
     PlanValue, PlanWindow, SlotId, SlotKind, WindowAnchor, WindowEntry,
 };
-pub use plan::{FileScope, Plan, PlanRole, PlanSafe, PlanTest, RoleSafe, RunnablePlan, SourceMap};
+pub use plan::{
+    FileScope, Plan, PlanRole, PlanSafe, PlanTest, RoleSafe, RunnablePlan, SourceMap, SuiteScope,
+};
 pub use preflight::{
     ImageFact, ImageState, Preflight, PreflightInput, PreflightKind, PreflightTarget, Refusal,
     Selection, ambiguous_names, identity_refusals, model_name_refusals, model_refusals, preflight,

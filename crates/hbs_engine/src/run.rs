@@ -24,7 +24,7 @@ use hbs_record::{
     StreamItemLine, StreamRef, SubscribeEvent,
 };
 use hbs_schema::{
-    ClockName, Detail, EffectClass, LimitNote, Name, Nanos, StepRef, TimeSpan, Value,
+    ClockName, Detail, EffectClass, LimitNote, Name, Nanos, StepRef, TimeSpan, Value, Verdict,
 };
 
 use crate::call::{CallCause, CallSerial};
@@ -194,6 +194,12 @@ pub(crate) struct Run {
     pub(crate) streams: Vec<Subscription>,
     /// The identity of the run was verified (section 16.11 step 7).
     pub(crate) identified: bool,
+    /// A run suite's stop policy (ADR 0058): the fold of the test under way by the record's
+    /// rules, from the lines this run wrote (`None`: the plan has no stop word to read a
+    /// verdict for).
+    pub(crate) suite_fold: Option<hbs_record::TestFold>,
+    /// How many effects of the answer to the input being taken the fold took already.
+    pub(crate) suite_fed: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -554,6 +560,8 @@ impl Run {
             held: Vec::new(),
             streams: Vec::new(),
             identified: false,
+            suite_fold: None,
+            suite_fed: 0,
         }
     }
 
@@ -563,11 +571,49 @@ impl Run {
 
     /// One input: the effects that follow, or why the input is not taken. On an error the
     /// caller drops this run and keeps the one it cloned it from.
+    ///
+    /// A run suite's stop policy (ADR 0058) folds every line of the answer, in order, after
+    /// the lines the walk folded while it was made (`suite_verdict`).
     pub(crate) fn handle(
         &mut self,
         cx: &Context,
         input: Input,
     ) -> Result<Vec<Effect>, EngineError> {
+        self.suite_fed = 0;
+        let out = self.handle_input(cx, input)?;
+        self.suite_feed(&out)?;
+        Ok(out)
+    }
+
+    /// The lines of `out` the suite's fold did not take yet, taken in order.
+    fn suite_feed(&mut self, out: &[Effect]) -> Result<(), EngineError> {
+        let Some(fold) = &mut self.suite_fold else {
+            return Ok(());
+        };
+        for effect in out.get(self.suite_fed..).unwrap_or(&[]) {
+            if let Effect::Record(body) = effect {
+                fold.take(body).map_err(|error| {
+                    unexpected(&format!(
+                        "the run's lines of a test do not fold for its suite's stop policy: {error:?}"
+                    ))
+                })?;
+            }
+        }
+        self.suite_fed = out.len();
+        Ok(())
+    }
+
+    /// The verdict of the test whose `leave` is the last line of `out` (ADR 0058), folded by
+    /// the record's rules from every line of the test the run wrote.
+    pub(crate) fn suite_verdict(&mut self, out: &[Effect]) -> Result<Verdict, EngineError> {
+        self.suite_feed(out)?;
+        self.suite_fold
+            .as_ref()
+            .and_then(hbs_record::TestFold::left)
+            .ok_or_else(|| unexpected("the test that ended has no folded verdict"))
+    }
+
+    fn handle_input(&mut self, cx: &Context, input: Input) -> Result<Vec<Effect>, EngineError> {
         if self.is_finished() {
             return Err(EngineError::AlreadyFinished);
         }
@@ -721,6 +767,15 @@ impl Run {
             debug.instant = now;
         }
         self.opened = opened;
+        // A run suite's stop policy reads the verdict of each test that ends (ADR 0058).
+        if cx
+            .script()?
+            .plan()
+            .suite()
+            .is_some_and(|suite| !suite.stop_on.is_empty())
+        {
+            self.suite_fold = Some(hbs_record::TestFold::new(cx.config.target.source()));
+        }
         if cx.config.requires_arming() {
             let session = self
                 .session

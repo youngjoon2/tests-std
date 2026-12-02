@@ -348,6 +348,7 @@ mod tests {
                 images: Vec::new(),
                 require: None,
                 expected: None,
+                suite: None,
             },
             duts: duts.iter().map(|dut| given(dut)).collect(),
         }

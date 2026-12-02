@@ -192,6 +192,7 @@ impl Case {
             dut,
             selection,
             out: None,
+            suite: None,
         };
         let result = load(&request, &self.install, &mut err);
         let text = String::from_utf8(err).unwrap();
@@ -1629,6 +1630,7 @@ fn a0_of_run_checks_its_out_after_the_product_place_and_makes_it_absolute() {
                 dut: &dut,
                 selection: &hbs_plan::Selection::default(),
                 out: Some(out),
+                suite: None,
             },
             &case.install,
             &mut err,

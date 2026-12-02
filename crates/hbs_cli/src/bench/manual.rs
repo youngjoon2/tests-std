@@ -436,6 +436,7 @@ impl Idle {
                 .collect(),
             selection: Default::default(),
             images: Vec::new(),
+            suite: None,
         };
         binding.stamp(&mut header);
         Ok(Self { store, header })

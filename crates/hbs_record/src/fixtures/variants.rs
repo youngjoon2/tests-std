@@ -86,6 +86,7 @@ fn header() -> EventBody {
         units: Vec::new(),
         selection: RunSelection::default(),
         images: Vec::new(),
+        suite: None,
     })
 }
 

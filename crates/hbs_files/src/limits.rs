@@ -30,6 +30,9 @@ pub enum InputClass {
     /// The local layer of a bench, `<name>.bench.local.toml` (ADR 0057): the text limits of
     /// [`InputClass::Bench`].
     BenchLocal,
+    /// A run suite file, `<name>.suite.toml` (ADR 0058): the text limits of
+    /// [`InputClass::Bench`]. Its scope file is read as a test file ([`InputClass::Test`]).
+    Suite,
     Project,
     Manifest,
     TypeFile,
@@ -54,7 +57,7 @@ const TEXT: InputLimits = InputLimits {
     line: Some(TEXT_INPUT_LINE_MAX),
 };
 
-pub const INPUT_LIMITS: [(InputClass, InputLimits); 16] = [
+pub const INPUT_LIMITS: [(InputClass, InputLimits); 17] = [
     (InputClass::Test, TEXT),
     (InputClass::Import, TEXT),
     (InputClass::Procedure, TEXT),
@@ -62,6 +65,7 @@ pub const INPUT_LIMITS: [(InputClass, InputLimits); 16] = [
     (InputClass::SimModel, TEXT),
     (InputClass::Bench, TEXT),
     (InputClass::BenchLocal, TEXT),
+    (InputClass::Suite, TEXT),
     (InputClass::Project, TEXT),
     (
         InputClass::Manifest,

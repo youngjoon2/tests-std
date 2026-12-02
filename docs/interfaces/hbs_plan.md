@@ -1746,6 +1746,14 @@ pub fn draft_label(count: usize, language: Language) -> String;
 - **입력과 다이제스트.** 계획이 읽은 입력은 `hbs_files.md` 41.2·41.3절의 차례다. 계획은 다이제스트를 계산하지 않는다(지금처럼 IO 계층이 준다).
 - **진단 종류.** `PlanKind`에 `SuiteScopeTest`(`suite-scope-test`)와 `SuiteEntryEmpty`(`suite-entry-empty`)를 더한다. `PlanKind::ALL`의 선언 하나에 든다(꾸러미 BB3-FIX-PROP의 속성 시험이 그것으로 모든 종류를 안다).
 - **손 기준.** `fixtures/s11/suites/refused/scope_test.suite.toml`과 `scope_test.hbt`, `scope_test.diag`(`suite-scope-test`의 위치와 범위). 받는 묶음은 `fixtures/s11/suites/project/suites/`이고 그 기대 기록이 `nightly.run.jsonl`이다.
+- **구현(SUITE-N1).**
+  - 표면: `build_suite(suite: &hbs_bench::suite::Suite, scope: Option<(&PlanInput, ProcedureLayers)>, entries: &[PlanInput], layers: &[ProcedureLayers]) -> Plan`과 같은 일을 `Assembly`로 하는 `build_suite_assembled(suite, scope: Option<&Assembly>, entries: &[Assembly])`. `Plan::suite() -> Option<&SuiteScope>`(묶음의 계획이 아니면 `None`), `Plan::suite_runs(selected) -> Option<&SuiteScope>`(선택 테스트 가운데 건너뛰지 않는 것이 있을 때만 묶음 범위가 돈다), `PlanKind::layer()`(`suite-scope-test`만 structure, 나머지는 binding).
+  - `SuiteScope { name, stop_on, file: Option<u32>, setup, teardown, selections, diagnostics }`: `file`은 범위 파일의 `Plan::files` 번호(범위가 없으면 `None`이고 준비·정리가 빈다), `selections`는 항목마다의 선택(`Plan::scopes`의 차례), `diagnostics`는 묶음 파일 자체의 진단(`suite-entry-empty`, 범위는 묶음 파일의 것이라 `Plan::files`의 파일이 아니다). `into_runnable`은 이 진단도 본다(지금은 경고뿐이다).
+  - 파일 차례: `Plan::files`는 항목의 파일과 그 닫힘이 먼저, 그다음 범위 파일의 것(항목에 없는 것)이다. 그래서 0번은 언제나 첫 테스트 파일이다. 결합은 범위 파일이 먼저다: 그 역할이 먼저 서고, 같은 역할을 다르게 묶은 항목 파일이 `role-conflict`다. 범위 파일은 선택 없이(모든 줄 적용) 묶고, 그 파일 범위의 경로 첫 마디를 `suite`로 짓는다(`Binder::file_root`). 범위 파일의 `test`는 계획의 테스트가 아니다: 결합은 하되(그 줄의 진단은 그대로) 버리고, 그 줄마다 머리 키워드에 `suite-scope-test`다.
+  - 선택: `selected_tests`는 지금의 `Selection`과 그 테스트 파일 항목의 선택을 함께 본다(묶음 실행의 `Selection` 전체는 비어 있다). `ambiguous_names`는 항목마다 그 파일의 테스트 안에서 이름을 본다.
+  - 적용되는 줄: 사전 점검(`Lines::applied`, `Lines::of`, `selection_uses_streams`)과 엔진의 맞춤(`hbs_engine` `fit`)은 묶음 범위가 돌 때 그 준비를 맨 앞, 정리를 맨 뒤에 넣는다.
+  - 읽기: 묶음 범위는 선택 테스트 가운데 건너뛰지 않는 것이 하나라도 있을 때만 돈다(16.9절 S4의 파일 범위 규칙을 바깥 노드에 그대로). 빈 항목의 판단은 `selected_tests`와 같다: 건너뛰는 테스트도 고른 것이다.
+  - 시험: `tests/suites`의 `a_test_in_the_scope_file_is_the_hand_finding`(`scope_test.diag`), `the_scope_file_is_the_suites_outermost_scope`(경로 `suite`, 파일 차례, 묶음 밖의 같은 파일과 같은 테스트와 파일 범위), `each_entry_selects_its_own_files_tests`(항목의 `tags`와 `test`, `suite-entry-empty`), `the_scope_files_roles_are_the_profiles`(범위 파일의 줄은 늘 적용).
 
 ## P2-C · 따르는 차원과 계산 출처 (계약 변경 P2-C, ADR 0059)
 

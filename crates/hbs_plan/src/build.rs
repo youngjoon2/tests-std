@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use hbs_schema::{Diagnostic, DiagnosticData, Digest, EffectClass, Name};
+use hbs_schema::{Diagnostic, DiagnosticData, Digest, EffectClass, Name, ScopeSeg, StepRef};
 use hbs_text::ByteRange;
 
 use crate::bind::Binder;
@@ -76,11 +76,159 @@ pub fn build_run_selected(
     layers: &[ProcedureLayers<'_>],
     selection: &Selection,
 ) -> Plan {
+    let units: Vec<Unit<'_, '_>> = inputs
+        .iter()
+        .enumerate()
+        .map(|(place, input)| Unit {
+            input,
+            // An input without an entry of `layers` has no farther layer.
+            layers: layers.get(place).copied().unwrap_or_default(),
+            selection,
+        })
+        .collect();
+    let built = build_units(&units, None);
+    Plan::new(built.parts(None))
+}
+
+/// Builds the plan of a run suite (ADR 0058, `hbs_plan.md` 「실행 묶음의 계획」): the suite's
+/// scope file (`scope`, when the suite names one, with the farther procedure layers of its
+/// profile) as the outermost scope node, and one file scope per entry (`entries`, in entry
+/// order, each with its own layers in `layers`), each entry's file selected by that entry's
+/// `tags` and `test` alone. Never fails: everything that does not bind is a diagnostic.
+///
+/// The plan's files are the entries' files and their closures first, then the scope file's that
+/// are no entry's: [`Plan::files`] index 0 is the first entry's test file, as in every plan.
+/// The scope file is bound first (its roles come first and its binding of a role is the run's),
+/// with every line applied: its `uses` roles must be the profile's. Its file-level `setup` and
+/// `teardown` are the suite's ([`SuiteScope`](crate::SuiteScope)), their path `suite`, `setup`
+/// and `suite`, `teardown`; a `test` line of it is `suite-scope-test` on its keyword `test`.
+/// An entry whose selection chooses no test of its file is `suite-entry-empty` on its `file`
+/// value of the suite file ([`SuiteScope::diagnostics`](crate::SuiteScope::diagnostics)).
+pub fn build_suite(
+    suite: &hbs_bench::suite::Suite,
+    scope: Option<(&PlanInput<'_>, ProcedureLayers<'_>)>,
+    entries: &[PlanInput<'_>],
+    layers: &[ProcedureLayers<'_>],
+) -> Plan {
+    let selections: Vec<Selection> = suite
+        .entries
+        .iter()
+        .map(|entry| Selection {
+            tests: entry.tests.clone(),
+            tags: entry.tags.clone(),
+        })
+        .collect();
+    let every = Selection::default();
+    let units: Vec<Unit<'_, '_>> = entries
+        .iter()
+        .enumerate()
+        .map(|(place, input)| Unit {
+            input,
+            layers: layers.get(place).copied().unwrap_or_default(),
+            selection: selections.get(place).unwrap_or(&every),
+        })
+        .collect();
+    let scope = scope.map(|(input, layers)| Unit {
+        input,
+        layers,
+        selection: &every,
+    });
+    let mut built = build_units(&units, scope.as_ref());
+    // `suite-entry-empty`: an entry whose selection chooses none of its file's tests.
+    let mut diagnostics = Vec::new();
+    for ((entry, selection), file) in suite.entries.iter().zip(&selections).zip(&built.scopes) {
+        let chosen = built.tests.get(file.tests.clone()).is_some_and(|tests| {
+            tests.iter().any(|test| {
+                crate::preflight::chooses(selection, &test.title, test.id.as_ref(), &test.tags)
+            })
+        });
+        if !chosen {
+            diagnostics.push(crate::kind::finding(
+                PlanKind::SuiteEntryEmpty,
+                entry.file.range,
+                DiagnosticData::None,
+            ));
+        }
+    }
+    let ScopeParts {
+        file,
+        setup,
+        teardown,
+        setup_step,
+        teardown_step,
+    } = built.suite.take().unwrap_or_default();
+    let scope = crate::plan::SuiteScope {
+        name: suite.name.clone(),
+        stop_on: suite.stop_on.clone(),
+        file,
+        setup,
+        teardown,
+        setup_step,
+        teardown_step,
+        selections,
+        diagnostics,
+    };
+    Plan::new(built.parts(Some(scope)))
+}
+
+/// One input of a run's plan with what it is bound with: its farther procedure layers and the
+/// selection that applies to its tests.
+struct Unit<'u, 'a> {
+    input: &'u PlanInput<'a>,
+    layers: ProcedureLayers<'a>,
+    selection: &'u Selection,
+}
+
+/// What the binding of a suite's scope file made of it: its plan file, the lines of its `setup`
+/// and `teardown`, and the steps of the `setup` and `teardown` lines themselves.
+#[derive(Default)]
+struct ScopeParts {
+    file: Option<u32>,
+    setup: Vec<crate::PlanNode>,
+    teardown: Vec<crate::PlanNode>,
+    setup_step: Option<StepRef>,
+    teardown_step: Option<StepRef>,
+}
+
+/// A plan's parts as the binding of its inputs made them, and the suite scope file's parts when
+/// one was bound.
+struct Built {
+    files: Vec<Digest>,
+    profile: Option<Name>,
+    roles: Vec<PlanRole>,
+    scopes: Vec<FileScope>,
+    tests: Vec<PlanTest>,
+    slots: Vec<crate::PlanSlot>,
+    diagnostics: Vec<Diagnostic>,
+    foreign: Vec<(u32, Diagnostic)>,
+    suite: Option<ScopeParts>,
+}
+
+impl Built {
+    fn parts(self, suite: Option<crate::plan::SuiteScope>) -> PlanParts {
+        PlanParts {
+            files: self.files,
+            profile: self.profile,
+            roles: self.roles,
+            scopes: self.scopes,
+            tests: self.tests,
+            slots: self.slots,
+            diagnostics: self.diagnostics,
+            foreign: self.foreign,
+            suite,
+        }
+    }
+}
+
+/// The binding of the test files `units` (one file scope each, in order) and of a suite's scope
+/// file `scope`. The plan's files are the units' files in order, then the scope's; the scope is
+/// bound before the units.
+fn build_units(units: &[Unit<'_, '_>], scope: Option<&Unit<'_, '_>>) -> Built {
     let mut files: Vec<Digest> = Vec::new();
     let mut maps: Vec<Vec<u32>> = Vec::new();
-    for input in inputs {
+    for unit in units.iter().chain(scope) {
         let mut map = Vec::new();
-        for file in input.files {
+        for file in unit.input.files {
             let index = match files.iter().position(|seen| seen == file.digest) {
                 Some(index) => index,
                 None => {
@@ -92,27 +240,42 @@ pub fn build_run_selected(
         }
         maps.push(map);
     }
-    let profile = inputs
+    let profile = units
         .first()
-        .and_then(|input| input.dut)
+        .and_then(|unit| unit.input.dut)
         .map(|dut| dut.profile.name.clone());
-    // The run's roles, each with the digest of the test file that bound it first.
+    // The binding order: the suite's scope file first, then the test files.
+    let order: Vec<(&Unit<'_, '_>, &Vec<u32>, bool)> = scope
+        .into_iter()
+        .zip(maps.get(units.len()))
+        .map(|(unit, map)| (unit, map, true))
+        .chain(
+            units
+                .iter()
+                .zip(&maps)
+                .map(|(unit, map)| (unit, map, false)),
+        )
+        .collect();
+    // The run's roles, each with the digest of the file that bound it first.
     let mut roles: Vec<(PlanRole, Digest)> = Vec::new();
     let mut scopes = Vec::new();
     let mut tests: Vec<PlanTest> = Vec::new();
     let mut slots = Vec::new();
+    let mut suite = None;
     // Every diagnostic, by the plan file whose document its range is of.
     let mut found = Found::default();
-    for (place, (input, map)) in inputs.iter().zip(&maps).enumerate() {
+    for (place, (unit, map, is_scope)) in order.into_iter().enumerate() {
+        let input = unit.input;
         let (Some(&test_file), Some(test_source)) = (map.first(), input.files.first()) else {
             continue;
         };
         let test_digest = test_source.digest;
         let slot_base = u32::try_from(slots.len()).unwrap_or(u32::MAX);
-        // An input without an entry of `layers` has no farther layer.
-        let farther = layers.get(place).copied().unwrap_or_default();
-        let mut binder = Binder::with_layers(input, farther, map, slot_base);
-        binder.selection = Some(selection);
+        let mut binder = Binder::with_layers(input, unit.layers, map, slot_base);
+        binder.selection = Some(unit.selection);
+        if is_scope {
+            binder.file_root = ScopeSeg::Suite;
+        }
         let mut bound_roles = Vec::new();
         let mut parts = None;
         let usable = binder.usable(0);
@@ -122,6 +285,9 @@ pub fn build_run_selected(
             parts = Some(binder.bind_file());
             binder.report_undeclared();
             unconverted_lines(&mut binder);
+            if is_scope {
+                scope_tests(&mut binder);
+            }
         }
         // The roles: the run's set is the union; a role bound otherwise is a conflict, which
         // names the earlier test file whose binding stands (S2-C decisions 39 item 2).
@@ -149,22 +315,47 @@ pub fn build_run_selected(
                 DiagnosticData::File { input: earlier },
             );
         }
-        let first = tests.len();
-        if let Some(parts) = parts {
-            tests.extend(parts.tests);
-            scopes.push(FileScope {
-                file: test_file,
-                setup: parts.setup,
-                teardown: parts.teardown,
-                tests: first..tests.len(),
+        if is_scope {
+            // A scope file's tests are no tests of the run (`suite-scope-test` says each).
+            let (setup, teardown) = parts
+                .map(|parts| (parts.setup, parts.teardown))
+                .unwrap_or_default();
+            let step_of = |part: ScopeSeg| {
+                let node = binder.units.first().and_then(|unit| {
+                    unit.source.script.nodes.iter().find(|node| match part {
+                        ScopeSeg::Setup => matches!(node.kind, hbs_script::NodeKind::Setup),
+                        _ => matches!(node.kind, hbs_script::NodeKind::Teardown),
+                    })
+                })?;
+                binder
+                    .place(0, node, &[ScopeSeg::Suite, part])
+                    .map(|(step, _)| step)
+            };
+            suite = Some(ScopeParts {
+                file: Some(test_file),
+                setup,
+                teardown,
+                setup_step: step_of(ScopeSeg::Setup),
+                teardown_step: step_of(ScopeSeg::Teardown),
             });
         } else {
-            scopes.push(FileScope {
-                file: test_file,
-                setup: Vec::new(),
-                teardown: Vec::new(),
-                tests: first..first,
-            });
+            let first = tests.len();
+            if let Some(parts) = parts {
+                tests.extend(parts.tests);
+                scopes.push(FileScope {
+                    file: test_file,
+                    setup: parts.setup,
+                    teardown: parts.teardown,
+                    tests: first..tests.len(),
+                });
+            } else {
+                scopes.push(FileScope {
+                    file: test_file,
+                    setup: Vec::new(),
+                    teardown: Vec::new(),
+                    tests: first..first,
+                });
+            }
         }
         slots.append(&mut binder.slots);
         // The script's diagnostics of the test file and of every file a group was expanded
@@ -190,7 +381,7 @@ pub fn build_run_selected(
         found.add(made);
     }
     let (diagnostics, foreign) = found.sorted();
-    Plan::new(PlanParts {
+    Built {
         files,
         profile,
         roles: roles.into_iter().map(|(role, _)| role).collect(),
@@ -199,7 +390,32 @@ pub fn build_run_selected(
         slots,
         diagnostics,
         foreign,
-    })
+        suite,
+    }
+}
+
+/// ADR 0058: every `test` line of a run suite's scope file is `suite-scope-test` on its keyword
+/// `test`: the scope file holds `uses`, `import`, groups and the file-level `setup` and
+/// `teardown` only.
+fn scope_tests(binder: &mut Binder<'_>) {
+    let Some(unit) = binder.units.first() else {
+        return;
+    };
+    let keyword = "test".len();
+    let found: Vec<ByteRange> = unit
+        .source
+        .script
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.kind, hbs_script::NodeKind::Test(_)))
+        .map(|node| ByteRange {
+            start: node.range.start,
+            end: node.range.start + keyword,
+        })
+        .collect();
+    for range in found {
+        binder.findings.report(0, PlanKind::SuiteScopeTest, range);
+    }
 }
 
 /// The checks of the run profile's `safe_order` (4.13.1), on range `0..0` of the test file:

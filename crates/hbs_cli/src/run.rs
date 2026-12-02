@@ -14,6 +14,7 @@ use hbs_plan::{
 use hbs_record::{
     DutRef, EventBody, ExitCode, Header, InputKind, InputRef, PreflightRefusal, RECORD_VERSION,
     RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RoleRef, Tool, exit_code,
+    version5::SuiteHeader,
 };
 use hbs_run_store::{RunStore, StoreError, create_run, fold_run};
 use hbs_schema::{Diagnostic, DiagnosticData, Digest, Severity, Source};
@@ -269,6 +270,7 @@ fn run_target(
             dut: &dut,
             selection: &request.selection,
             out: Some(&request.out),
+            suite: request.suite.as_ref(),
         },
         install,
         err,
@@ -927,6 +929,13 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
         units: of.simulator.units.clone(),
         selection: run_inputs::selection(&of.request.selection),
         images: run_inputs::images(&of.inputs.images),
+        // A suite run's suite (record version 5, ADR 0058): its name, its file's digest and its
+        // stop words.
+        suite: of.inputs.suite.as_ref().map(|suite| SuiteHeader {
+            name: suite.value.name.clone(),
+            input: suite.file.digest.clone(),
+            stop_on: suite.value.stop_on.clone(),
+        }),
     }
 }
 
@@ -1234,6 +1243,7 @@ mod tests {
                 ],
                 input_digest: crate::ExpectedRunDigest::Whole(digest.clone()),
             }),
+            suite: None,
         };
         assert_eq!(super::verify_expected(&request, inputs, &digest), Ok(()));
         // FX-START: the run digest of each test file alone. With one test file it is the run
@@ -1613,6 +1623,7 @@ mod stop {
             images: Vec::new(),
             require: None,
             expected: None,
+            suite: None,
         };
         let mut out = Vec::new();
         let code = super::run_observed(

@@ -287,7 +287,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `patch.rs` | 범위 패치: 편집 하나는 바꾼 바이트 범위 하나이고 그 밖은 그대로다 | `patch_set_value`, `patch_insert_key`, `patch_remove_key`, `patch_append_table`, `TomlScalar` |
 | `input.rs` | 실행 입력 파일의 정확한 바이트와 다이제스트, 경로 규칙, 읽기 오류와 그 두 언어 글. 넘은 한도는 값 `InputError::Limit { path, exceeded }`이고 `운영체제 원문`은 운영체제의 I/O 오류(`Read`)에만 붙는다(꾸러미 FU-LIM, main `2461e1b`) | `read_input`, `InputFile`, `InputError`, `resolve_sibling`, `profile_beside`, `profile_name_of` |
 | `limits.rs` | 입력 한도 표 하나(크기는 본문을 읽기 전에, 줄 길이는 UTF-8 확인 뒤에)와 넘은 한도의 값(`InputLimitExceeded`, 글은 `message_in`의 두 언어). `read_limited_file`은 열린 핸들을 `read_limited_exact`와 같은 한도로 읽는다(AI 조작이 고른 파일, 꾸러미 BB2-FIX-FN, main `9965fd4`) | `INPUT_LIMITS`, `InputClass`, `read_input_limited`, `read_limited_exact`, `read_limited_file`, `check_input_limits`, `InputLimitExceeded`, `TEXT_INPUT_BYTES_MAX`, `TEXT_INPUT_LINE_MAX` |
-| `digests.rs` | 다이제스트: 파일, 타입 집합, 팩, 레지스트리 내용, 실행 입력. 모두 `sha256:`과 소문자 16진수 64자 | `digest`, `registry_digest`, `pack_digest`, `registry_content_digest`, `run_inputs_digest` |
+| `digests.rs` | 다이제스트: 파일, 타입 집합, 팩, 레지스트리 내용, 실행 입력(실행 묶음은 줄 `suite`, `suite_scope`가 앞에 선다). 모두 `sha256:`과 소문자 16진수 64자 | `digest`, `registry_digest`, `pack_digest`, `registry_content_digest`, `run_inputs_digest`, `suite_run_inputs_digest` |
 | `run_inputs.rs` | 저장된 파일에서 실행 다이제스트의 입력을 계약 50의 차례로 짓기 | `collect_run_inputs`, `RunInputFiles`, `RunInputDigests` |
 | `excerpt.rs` | 한 바이트의 발췌: 줄, 열, 그 줄의 글 | `excerpt`, `excerpt_at`, `EXCERPT_WIDTH` |
 | `bench_layers.rs` | 벤치의 두 층(계약 변경 P2-C, ADR 0057; 본문 꾸러미 LB-N): 공용 층과 그 곁의 로컬 층의 자리(받은 경로의 글에서 끝만 바꾼다)와 한도 있는 읽기. 없음은 폴더에 그 이름의 항목이 없을 때뿐이고(판정 J131: 항목을 링크를 따라가지 않고 묻고, 없으면 폴더를 나열한다), 대상이 없는 링크를 포함한 그 밖의 실패는 오류다. 부르는 쪽이 본 다이제스트와 있음·없음을 대어 본다 | `bench_layers::read_bench_layers`, `bench_layers::bench_local_beside`, `bench_layers::BenchLayerFiles`, `bench_layers::LocalExpect`, `bench_layers::BenchLayerError` |
@@ -748,10 +748,10 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `command.rs`, `command/stage_args.rs` | 명령줄 문법. `hbs help`와 `hbs --help`는 인자를 받지 않는다: 뒤의 인자를 모르는 인자로 말한다(`hbs help extra`는 `hbs: unknown argument: extra`, run 사용법 줄, 2. 검토 BB3-FN의 F6, 꾸러미 BB3-FIX-FN. 앞에는 `help` 자신을 말했다) | `parse_args`, `command_language`, `Command`, `UsageError`, `RunRequest`, `BenchRunRequest`, `ConvertRequest`(꾸러미 CSVD의 `convert_args`) |
 | `install.rs` | `hbs.exe` 곁의 배치: `hbs-sim.exe`, `hbs-driver-std.exe`, `packs`, `templates`, 사용자 팩 자리, PC 저장 뿌리 | `Install`, `beside`, `sim_host`, `packs`, `user_packs` |
 | `limits.rs` | 호스트의 실시간 한도와 호출 기한(엔진 상수) | `HostLimits`, `TYPE_INPUTS_MAX` |
-| `loader.rs` | 계약 50의 적재기(단계 A0~A10): test 파일과 import, 프로젝트, 레지스트리, 프로필 사슬, 모델, 절차 파일, 이미지, 계획. `conversion_registry`는 `hbs convert`의 새 파일 자리에서 A2·A3만 한다(꾸러미 CSVD) | 내부 |
+| `loader.rs` | 계약 50의 적재기(단계 A0~A10): test 파일과 import, 프로젝트, 레지스트리, 프로필 사슬, 모델, 절차 파일, 이미지, 계획. `conversion_registry`는 `hbs convert`의 새 파일 자리에서 A2·A3만 한다(꾸러미 CSVD). 실행 묶음(SUITE-N1)은 묶음 파일을 읽어 요청과 대고(`Loader::suite`: 선택, 항목, 프로필, 복호), 범위 파일을 테스트 파일처럼 읽어 묶음의 계획을 짓는다 | 내부 |
 | `load_text.rs` | 적재기의 낱말(바이트 계약)과 그 표의 시험 | 내부 |
 | `loader_cases.rs` | 적재기의 사례 시험(`#[cfg(test)]`) | |
-| `run_inputs.rs` | `run`만 하는 일(A11, A12): 시뮬레이터에 줄 타입 파일과 단위, 실행 입력 다이제스트, 머리의 입력 | 내부 |
+| `run_inputs.rs` | `run`만 하는 일(A11, A12): 시뮬레이터에 줄 타입 파일과 단위, 실행 입력 다이제스트, 머리의 입력(실행 묶음은 묶음 파일과 범위 파일이 맨 앞, 범위 파일의 닫힘이 `import`의 맨 앞) | 내부 |
 | `run.rs` | `hbs run`: 적재, 검사, 시뮬레이터 아래 실행, 기록, 접기, 보이기. 벤치 실행의 입구 | `run`, `run_bench`, `run_bench_console` |
 | `session.rs` | 시뮬레이션 실행의 10~13단계: 시뮬레이터 띄우기, 인사, 역할 열기, 엔진을 시뮬레이터에 대어 몰기, 끝내기 | 내부 |
 | `pace.rs` | 시뮬레이션의 실제 속도(벽시계로 `sim.advance`를 늦춤. 기록은 같다) | 내부 |

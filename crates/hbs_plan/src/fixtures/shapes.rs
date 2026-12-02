@@ -480,6 +480,7 @@ pub(crate) fn plan_of(
         slots,
         diagnostics,
         foreign: Vec::new(),
+        suite: None,
     })
 }
 

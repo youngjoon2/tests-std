@@ -75,6 +75,18 @@ fn scope_segments_have_their_text_forms() {
     }
 }
 
+/// The segment of a run suite's scope (ADR 0058, `hbs_record.md` record version 5) has its one
+/// spelling, and no other spelling reads as it. Catches a suite line whose path is written or
+/// read as another segment (`file`), which would put the suite's setup in a test file's scope.
+#[test]
+fn the_suite_segment_has_its_text_form() {
+    assert_eq!(ScopeSeg::Suite.as_text(), "suite");
+    assert_eq!(ScopeSeg::parse("suite"), Some(ScopeSeg::Suite));
+    for text in ["Suite", "suites", "suite:1", " suite"] {
+        assert_eq!(ScopeSeg::parse(text), None, "{text:?}");
+    }
+}
+
 #[test]
 fn only_the_one_spelling_of_a_scope_segment_is_read() {
     for text in [

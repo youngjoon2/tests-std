@@ -1555,7 +1555,7 @@ pub mod version5 {                                 // hbs_record::version5
     pub struct DeviceLayers { pub address: Option<BenchLayer>, pub unit: Option<BenchLayer>,
         pub expect: Option<BenchLayer>, pub settings: Option<BenchLayer> }        // 머리 장비의 `layer`. + Copy, Default
     pub struct SuiteHeader { pub name: Name, pub input: Digest, pub stop_on: Vec<StopOn> }       // 머리의 `suite`
-    pub struct SuiteStopEvent { pub step: StepRef, pub verdict: Verdict, pub at: Nanos, pub clock: ClockName }
+    pub struct SuiteStopEvent { pub step: StepRef, pub verdict: VerdictKind, pub at: Nanos, pub clock: ClockName }   // SUITE-N1: Verdict → VerdictKind
     pub struct ComputedInput { pub arg: Name, pub origin: Origin, pub not_known: bool } // `from`, `computed_from`의 원소. `not_known`: 판정 J132 4
 }
 ```
@@ -1563,6 +1563,17 @@ pub mod version5 {                                 // hbs_record::version5
 기존 타입의 멤버와 갈래(`Header::suite`, `DeviceIdentity::layer`, `EventBody::SuiteStop`, `InputKind`·`ScopeKind`·`Flow`·`NotRunReason`의 갈래, `CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`, `RunResult::suite_stop`·`suite_setup_failed`)는 그 몫의 구현 꾸러미가 더한다: 지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨지고(「시작한 쪽」의 전례), 접기의 규칙 없이 갈래만 서기 때문이다. `hbs_schema::Origin::Computed`는 CALC-N1이 더한다.
 
 **CALC-N1이 더한 것.** `CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`(모두 `Option<Vec<version5::ComputedInput>>`, 출처가 `computed`일 때만 `Some`, 빈 목록도 `Some`), `hbs_schema::Origin::Computed`, 접기 규칙 4, `RECORD_VERSION = 5`. 바이트는 `hbs_wire`가 쓰고 읽는다(`origin` 바로 뒤, 원소는 `{"arg","origin","weak"?}`). 수정 회차 1이 판정 J132 4로 `ComputedInput::not_known`(멤버 `weak`)을 더했다. 계산의 실패(`node_error`)의 철자는 `hbs_engine.md`의 「계산 코드 명령」이다: `cause`의 `kind`는 결과(`failed`, `rejected`), `text`는 팩의 `detail`이다.
+
+**SUITE-N1이 더한 것.** 같은 판 5에 묶음의 몫을 더했다(판은 그대로 5다).
+
+- 표면: `Header::suite: Option<version5::SuiteHeader>`(머리의 끝, `started_by` 뒤), `EventBody::SuiteStop(version5::SuiteStopEvent)`, `InputKind::Suite`·`SuiteScope`(`suite`, `suite_scope`), `ScopeKind::SuiteSetup`·`SuiteTeardown`(`suite_setup`, `suite_teardown`), `Flow::SuiteSetupFailed`(`suite_setup_failed`), `NotRunReason::SuiteStopped`(`suite_stopped`, `has_own_line`이 참: 그 줄은 `suite_stop`이다). `RunResult::suite_stop: Option<SuiteStopEvent>`, `RunResult::suite_setup_failed: bool`, 그리고 묶음 범위의 접기 `RunResult::suite_scope: Option<FileResult>`(준비와 정리의 뿌리, 정리 실패, 엔진의 해제: 파일 범위의 접기와 같은 꼴이고 `input`은 범위 파일의 다이제스트다. `files`에는 들지 않는다), `TestResult::suite_setup_failed: bool`(그 테스트가 `suite_setup_failed`로 떠났다: 오류(묶음 준비 실패)).
+- **`SuiteStopEvent::verdict`는 `VerdictKind`다(계약 표면에서 바꿈).** 줄의 멤버는 판정 철자(`fail`, `inconclusive`, `error`)뿐이고 이유가 없다: `Verdict`로는 `inconclusive`를 이유 없이 읽을 수 없어 왕복이 되지 않는다. 정지 낱말도 이유를 가리지 않는다(`StopOn::stops`). 접기는 그 줄의 낱말이 테스트를 접은 판정의 낱말과 같은지 보고, 머리의 `stop_on`이 그 테스트의 판정에 맞는지는 접은 판정으로 본다.
+- `NotRunReason::cut_line`은 `Option<NotEvaluatedReason>`이 되었다: 묶음 중단은 테스트 사이에 오므로 끊는 줄이 없다(`None`).
+- 접기의 읽기: 규칙 1은 바로 앞 줄이 그 테스트의 `leave`인지로 본다(`Folder`가 떠난 테스트의 단계와 판정을 한 줄 동안 쥔다). 규칙 3: `suite_setup`은 어느 테스트, 파일 범위, `not_run`보다 앞에 한 번이고, `suite_teardown`이 열린 뒤에는 테스트, 파일 범위, `not_run`, `suite_stop`이 서지 않는다. 경로 첫 마디 `suite`는 묶음 범위의 `enter`에만 서고(파일 범위나 테스트의 경로에 `suite`가 있으면 `Misplaced`), 묶음 범위의 경로는 정확히 `suite`, `setup`·`teardown`이다. 흐름 `suite_setup_failed`는 머리에 `suite`가 있는 기록에만 선다. 판 5보다 앞의 머리에 `suite`나 입력 종류 `suite`·`suite_scope`가 있으면 `Misplaced { n: 0 }`이다. 정리 없는 묶음 범위의 해제(범위 밖, 단계 경로 `suite`, `setup`)는 묶음 범위의 것이고, 단계 없는 해제는 남은 파일 범위가 없을 때 묶음 범위의 것이다.
+- 종료 코드: `not_run`의 이유가 `suite_stopped`뿐이면 2를 주지 않는다.
+- 내보내기: 묶음 기록의 JUnit `<properties>`에 `dut_model`(없으면 `dut_digest`) 뒤 `suite`, `suite_digest`를 더했다(폴더 하나의 내보내기. 여러 폴더는 SUITE-N2).
+- `TestFold`(새 공개 타입): 엔진의 중단 정책이 테스트의 판정을 기록의 접기 그대로 읽는 길이다. 줄을 차례로 받아 테스트의 `enter`부터 `leave`까지를 그 테스트 하나의 `Folder`로 접고, `leave` 바로 뒤에 `left()`가 판정을 준다. 테스트 밖의 줄은 보지 않고 테스트 하나의 열린 범위만 쥔다.
+- 시험: `tests/suites/`(`a_suite_stopped_by_its_policy_folds_and_exits_1`, `each_misplaced_suite_line_does_not_fold`, `only_a_header_of_version_5_names_a_suite`, `a_failed_suite_setup_fails_each_test_and_its_teardown_is_a_cleanup`, `a_release_of_a_suite_scope_without_a_teardown_is_the_suites`, `the_fold_of_one_test_gives_the_records_verdict_at_its_leave`). `nightly.run.jsonl`의 줄마다의 왕복과 접기(종료 1)는 `hbs_wire`의 `tests/suite_lines/`, `v5.lines`의 묶음 줄(`suite_setup_failed`)도 그 시험이다. JUnit의 두 속성은 `hbs_cli`의 `tests/suites`가 실제 실행의 기록으로 본다.
 
 **내보내기의 근원(판정 J132 1).** 이 판의 내보내기(JUnit, CSV, 줄 단위 CSV)는 결정한 줄의 `origin`을 그대로 싣는다: 계산 값이면 `computed`다. 근원(`from`, `computed_from`)은 내보내기 판 2에 싣지 않는다(위 「내보내기」: CSV는 열을 더하지 않는다). 근원은 기록에 있다. 근원의 열은 뒤의 내보내기 판 변경(3단계)이 다룬다. 초안 DRAFT-2 5.6의 수용 5는 「`from`이 기록에 실린다」로 읽는다(주도 세션의 판정 J132 1).
 

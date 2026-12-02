@@ -76,4 +76,6 @@ mod stage2_fixtures;
 #[cfg(feature = "fixtures")]
 mod stage3;
 #[cfg(feature = "fixtures")]
+mod suites;
+#[cfg(feature = "fixtures")]
 mod support;

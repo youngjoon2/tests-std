@@ -74,6 +74,8 @@ mod steps;
 #[cfg(feature = "fixtures")]
 mod stop;
 #[cfg(feature = "fixtures")]
+mod suites;
+#[cfg(feature = "fixtures")]
 mod support;
 #[cfg(feature = "fixtures")]
 mod verdicts;

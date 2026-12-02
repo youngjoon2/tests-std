@@ -32,6 +32,14 @@ pub enum CliError {
     Control {
         detail: String,
     },
+    /// A run suite's start that is not the suite's run (ADR 0058, `hbs_cli.md` 「엔진 제어의
+    /// 묶음 시작」): `detail` is the spelling of the refusal `usage` (`suite_selection`,
+    /// `suite_entries`, `suite_duts`, `suite_invalid`), `words` why in both languages. No run
+    /// folder.
+    Suite {
+        detail: &'static str,
+        words: hbs_schema::language::LocalizedText,
+    },
     Pack {
         path: PathBuf,
         detail: hbs_schema::language::LocalizedText,
@@ -193,6 +201,7 @@ impl CliError {
             | CliError::Machine(_)
             | CliError::Link(_)
             | CliError::Control { .. }
+            | CliError::Suite { .. }
             | CliError::Pack { .. }
             | CliError::ExpectedChain { .. }
             | CliError::InputDigest { .. }

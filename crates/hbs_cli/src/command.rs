@@ -40,6 +40,10 @@ pub struct RunRequest {
     pub require: Option<crate::RunRequirement>,
     /// Engine-mode saved-input expectations; None for the ordinary command line.
     pub expected: Option<crate::RunExpectations>,
+    /// The run suite file of a suite run (ADR 0058): then `tests` are the suite's entry files in
+    /// entry order, `selection` is empty, and the run is one run with one record. `None`: the
+    /// run is no suite's.
+    pub suite: Option<InputRef>,
 }
 
 /// A bench run binds its CLI permit to the exact session built from this bench file.
@@ -581,6 +585,7 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
         images,
         require,
         expected: None,
+        suite: None,
     };
     match bench {
         Some(path) => {

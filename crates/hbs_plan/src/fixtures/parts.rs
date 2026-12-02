@@ -279,6 +279,7 @@ pub(crate) fn single(
         slots: Vec::new(),
         diagnostics,
         foreign: Vec::new(),
+        suite: None,
     })
 }
 

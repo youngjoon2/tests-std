@@ -305,6 +305,10 @@ pub enum NotRunReason {
     /// of the energize journal, a code command or a manual call that did not end, a connection
     /// that changed, an arming deadline): its cause is in the lines before.
     RunError,
+    /// Record version 5 (ADR 0058): the run suite's stop policy stopped the suite after a test
+    /// whose verdict it names; its line is `suite_stop`. It is no end of the run: the run goes on
+    /// with its cleanup as a run that ran to its end, and it gives no exit code 2.
+    SuiteStopped,
 }
 
 spellings!(NotRunReason {
@@ -318,25 +322,32 @@ spellings!(NotRunReason {
     Suspended => "suspended",
     IdentityMismatch => "identity_mismatch",
     RunError => "run_error",
+    SuiteStopped => "suite_stopped",
 });
 
 impl NotRunReason {
     /// Whether the end has a line of its own in every record that says it: a person's stop
-    /// (`stop`), a lost control side (`control_lost`), a lost port (`fault` `port_lost`). Every
-    /// other end is said by its `run_end` line (record version 3, FX-END).
+    /// (`stop`), a lost control side (`control_lost`), a lost port (`fault` `port_lost`), a run
+    /// suite's stop (`suite_stop`, record version 5). Every other end is said by its `run_end`
+    /// line (record version 3, FX-END).
     pub fn has_own_line(&self) -> bool {
         matches!(
             self,
-            NotRunReason::Stopped | NotRunReason::ControlLost | NotRunReason::PortLost
+            NotRunReason::Stopped
+                | NotRunReason::ControlLost
+                | NotRunReason::PortLost
+                | NotRunReason::SuiteStopped
         )
     }
 
     /// The reason a judging line this end cut is not evaluated for, when nothing failed before
     /// it (FR judgment 96 on the FX-END request 3b, FX-ENG5): the end itself, with the same
     /// spelling. A person's stop is `stopped` (record version 2, FX-ENG2); every other end is of
-    /// record version 3.
-    pub fn cut_line(&self) -> NotEvaluatedReason {
-        match self {
+    /// record version 3. `None` for a run suite's stop (ADR 0058): it stops the suite between two
+    /// tests and cuts no line.
+    pub fn cut_line(&self) -> Option<NotEvaluatedReason> {
+        Some(match self {
+            NotRunReason::SuiteStopped => return None,
             NotRunReason::Stopped => NotEvaluatedReason::Stopped,
             NotRunReason::SafetyRequested => NotEvaluatedReason::SafetyRequested,
             NotRunReason::ControlLost => NotEvaluatedReason::ControlLost,
@@ -347,7 +358,7 @@ impl NotRunReason {
             NotRunReason::Suspended => NotEvaluatedReason::Suspended,
             NotRunReason::IdentityMismatch => NotEvaluatedReason::IdentityMismatch,
             NotRunReason::RunError => NotEvaluatedReason::RunError,
-        }
+        })
     }
 
     /// The end whose cut a not-evaluated line says ([`NotRunReason::cut_line`] backwards).

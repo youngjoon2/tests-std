@@ -1623,6 +1623,13 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 - **보유.** 묶음 범위가 잡은 자원(상태 쌍, 핸들)은 파일 사이에 유지된다. 묶음 정리 뒤에 남은 것은 엔진이 놓고 「엔진이 해제」로 경고한다(16.10절의 H2, 범위 끝의 규칙 그대로).
 - **종료 코드.** 기록의 접기가 정한다(`hbs_record.md`의 「기록 판 5」): `suite_stopped`는 2를 주지 않는다.
 - **시험(SUITE-N1).** 주입한 시계와 쌍둥이 상대로: 준비 한 번과 실패 뒤의 정리, `stop_on = ["fail"]`에서 첫 실패 뒤의 `suite_stop`과 `not_run`(종료 1), `stop_on`이 빈 묶음은 끝까지 돎, 묶음 범위의 보유를 엔진이 놓고 경고함, 같은 묶음을 두 번 돌린 시뮬레이션 기록의 본문이 같음, `fixtures/s11/suites/nightly.run.jsonl`과 바이트로 같음(가린 머리 밖).
+- **구현(SUITE-N1).**
+  - 걷기(`walk.rs`): `Walk::suite`(`SuiteAt`: 처음 걸음 전, 묶음 없음, 파일들(`failed`, `stopped`), 끝)와 `FileAt`의 세 갈래 `SuiteSetup`, `SuiteTeardown`, `SuiteRelease`. 묶음 범위의 준비·정리는 파일 준비·정리와 같은 부분 규칙(`Part::FileSetup`·`FileTeardown`: 준비는 통과가 아닌 줄에서 멈추고 정리는 이어 간다)이고 보유의 주인은 `Owner::Suite`다. 단계 참조와 `enter`·`leave`는 `suite_step`(그 부분의 첫 줄, 경로 `suite`, `setup`·`teardown`)이다.
+  - 첫 걸음: 계획이 묶음의 것이고 `Plan::suite_runs`이면 준비가 있을 때 `enter suite_setup`, 없으면 바로 파일들이다. 준비가 끝나면 `leave suite_setup`(멈췄으면 `stopped_on_error`)이고, 사람의 정지가 아닌 것이 멈추게 했으면 준비 실패다. 그때 파일마다 선택 테스트를 `enter`·`leave`(`suite_setup_failed`, 건너뛰는 테스트는 `skipped`)로 쓰고 파일 준비·정리는 돌지 않는다.
+  - 끝(`suite_end`): 마지막 파일 뒤, 정책의 중단 뒤, 사람의 첫 정지 뒤(파일 정리처럼 묶음 정리도 돈다)에 정리가 있으면 `enter suite_teardown`, 정리와 해제, `leave suite_teardown`이다. 정리가 없으면 해제는 준비의 단계로 범위 밖에 선다(정리 없는 파일과 같은 길). 그다음 걷기가 끝나고 끝 안전화다. 두 번째 정지와 그 밖의 끊는 끝은 `leave_all`이 열린 묶음 범위를 떠나고(준비가 실패해 있었으면 그 테스트들은 `suite_setup_failed`) 정리를 건너뛴다(지금 규칙).
+  - 정책(`suite_policy`): `stop_on`이 빈 묶음은 보지 않는다. 테스트가 돌고 떠나면(`TestStepped::Left`) 그 판정을 정책에 댄다. 판정은 기록의 접기 그대로다: `Run`이 실행이 쓴 줄을 차례로 `hbs_record::TestFold`(테스트 하나씩의 접기)에 넣고, 그 테스트의 `leave`가 접힌 뒤의 판정을 읽는다(`Run::suite_verdict`; 한 입력의 답 가운데 걷기가 이미 넘긴 줄의 수는 `Run::suite_fed`이고, 입력의 답이 끝나면 나머지 줄을 넘긴다). 맞으면 `suite_stop`(그 테스트의 단계, 판정 낱말, 지금, 시계)과 `unrun(…, suite_stopped)`을 쓰고 현재 파일의 남은 테스트를 건너 파일 정리, 묶음 정리로 간다. 정지·제어 상실 같은 끝이 먼저 왔으면(`Control::unrun`이나 정지 수) 정책은 보지 않는다. 정책은 돈 테스트만 본다: 준비 실패나 건너뜀으로 `enter`·`leave`만 쓴 테스트는 정책에 대지 않는다.
+  - `NotRunReason::cut_line`은 `Option`이 되었다: 묶음 중단은 줄을 끊지 않는다(`None`). 걷기는 `cut_reason`으로 끝의 이유를 받는다.
+  - 시험: `tests/stage_three/suites.rs`(`the_suites_setup_runs_once_and_its_teardown_after_a_failure`, `a_failed_suite_setup_fails_every_test_and_the_teardown_runs`, `a_stop_word_stops_the_suite_after_the_first_failed_test`, `the_engine_releases_what_the_suites_scope_holds_at_its_end`, `the_same_suite_run_twice_writes_the_same_record`). 손 기록 `nightly.run.jsonl`과의 바이트 대조는 실제 `hbs.exe engine`과 시뮬레이터로 `hbs_cli`의 `tests/suites`가 한다(머리는 호스트가 쓴다).
 
 ## P2-C · 계산 코드 명령 (계약 변경 P2-C, ADR 0059)
 

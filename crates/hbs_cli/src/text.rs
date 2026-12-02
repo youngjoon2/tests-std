@@ -352,6 +352,7 @@ pub(crate) fn bench_error_in(
             detail.clone()
         }
         E::ExpectedChain { detail } => detail.text(lang).to_owned(),
+        E::Suite { words, .. } => words.text(lang).to_owned(),
         E::Link(e) => e.detail.clone(),
         E::Machine(e) => machine_error_in(lang, e),
         E::Input(e) => input_in(lang, e),

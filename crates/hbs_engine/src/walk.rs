@@ -1,6 +1,9 @@
 //! The walk of the plan's file scopes: the file `setup`, the selected tests, the file
 //! `teardown` and the releases, and inside each part a stack of frames over the plan's nodes
-//! (description document, sections 5.2 to 5.6 and 16.6 to 16.11).
+//! (description document, sections 5.2 to 5.6 and 16.6 to 16.11). A run suite's plan (ADR 0058,
+//! `hbs_engine.md` 「실행 묶음」) has a scope around every file scope: its `setup` before the
+//! first file, its `teardown` and releases after the last, and its stop policy after each test
+//! that ran.
 //!
 //! A frame is one list of nodes: the nodes of a part, of a `step`, of a `call`, of one round of
 //! a loop. The top frame's current node does its work one exchange at a time. Polled lines
@@ -23,7 +26,7 @@ use hbs_plan::{
     MAX_REPEAT, ObserveMode, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStep,
     PlanTest, PlanTestExpr, PlanValue, PlanWindow, SlotId, WindowEntry,
 };
-use hbs_record::version5::ComputedInput;
+use hbs_record::version5::{ComputedInput, SuiteStopEvent};
 use hbs_record::{
     Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LetSource,
     LineOutcome, Mode, NotRunReason, OperatorAnswer, ReadCause, RefusalError, ResourceEvent,
@@ -52,6 +55,9 @@ use crate::value::{self, Filled, Slot, Test, Unfilled};
 pub(crate) enum Owner {
     Test(usize),
     File(usize),
+    /// The scope of a run suite (ADR 0058): what its `setup` takes is held across the files
+    /// until the suite's end.
+    Suite,
     /// Kept in the session safe plan across authored scope exits.
     Manual,
 }
@@ -133,7 +139,9 @@ impl Held {
             what,
             by: match self.owner {
                 Owner::Test(_) => crate::HeldBy::Test,
-                Owner::File(_) => crate::HeldBy::File,
+                // The inspection has no word for a suite's scope: it is the outermost file-level
+                // scope of the run (`hbs_engine.md` FX-LIVE).
+                Owner::File(_) | Owner::Suite => crate::HeldBy::File,
                 Owner::Manual => crate::HeldBy::Manual,
             },
             step: self.step.clone(),
@@ -166,6 +174,23 @@ pub(crate) struct Walk {
     /// The `not_run` lines of a person's stop were written (record version 2): the selected
     /// tests it left unrun are said once.
     unrun_said: bool,
+    /// Where the walk stands in a run suite's scope (ADR 0058).
+    suite: SuiteAt,
+}
+
+/// Where the walk stands in the scope of a run suite (ADR 0058).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SuiteAt {
+    /// Not looked at yet: the first step looks whether the plan has a suite scope that runs.
+    Before,
+    /// No suite scope runs: the plan is no suite's, or none of its selected tests runs.
+    None,
+    /// The suite's setup ran, or the suite has none: the files are walked. `failed`: the setup
+    /// failed (its selected tests are 오류(묶음 준비 실패)); `stopped`: the stop policy stopped
+    /// the suite after a test (the selected tests after it are `not_run` `suite_stopped`).
+    Files { failed: bool, stopped: bool },
+    /// The suite's teardown and releases are under way or done.
+    Over,
 }
 
 #[derive(Clone, Debug)]
@@ -178,6 +203,12 @@ enum FileAt {
     Teardown(Section),
     /// The releases of the file scope; inside the file `teardown` scope when it has one.
     Release(Releasing, bool),
+    /// A run suite's `setup` (ADR 0058), before the first file.
+    SuiteSetup(Section),
+    /// A run suite's `teardown`, after the last file.
+    SuiteTeardown(Section),
+    /// The releases of the suite's scope; inside its `teardown` scope when it has one.
+    SuiteRelease(Releasing, bool),
 }
 
 #[derive(Clone, Debug)]
@@ -299,6 +330,8 @@ struct Section {
 enum Root {
     FileSetup(usize),
     FileTeardown(usize),
+    SuiteSetup,
+    SuiteTeardown,
     Setup(usize),
     Body(usize),
     Teardown(usize),
@@ -745,6 +778,7 @@ impl Walk {
             watches: Vec::new(),
             handles: Vec::new(),
             unrun_said: false,
+            suite: SuiteAt::Before,
         }
     }
 
@@ -775,7 +809,10 @@ impl Walk {
     /// The part the walk stands in, read only ([`section_of`]).
     fn section(&self) -> Option<&Section> {
         match &self.at {
-            FileAt::Setup(section) | FileAt::Teardown(section) => Some(section),
+            FileAt::Setup(section)
+            | FileAt::Teardown(section)
+            | FileAt::SuiteSetup(section)
+            | FileAt::SuiteTeardown(section) => Some(section),
             FileAt::Tests(Tests {
                 test: Some(test), ..
             }) => match &test.at {
@@ -881,9 +918,18 @@ fn section_of<'w>(at: &'w mut FileAt, file: usize, cx: &Context) -> Option<(&'w 
         owner: Owner::File(file),
         test: None,
     };
+    let suite_ctx = |part| Ctx {
+        part,
+        on_fail: OnFail::Stop,
+        owner: Owner::Suite,
+        test: None,
+    };
     match at {
         FileAt::Setup(section) => Some((section, file_ctx(Part::FileSetup))),
         FileAt::Teardown(section) => Some((section, file_ctx(Part::FileTeardown))),
+        // A suite's setup and teardown stop and go on as a file's (ADR 0058).
+        FileAt::SuiteSetup(section) => Some((section, suite_ctx(Part::FileSetup))),
+        FileAt::SuiteTeardown(section) => Some((section, suite_ctx(Part::FileTeardown))),
         FileAt::Tests(Tests {
             test: Some(test), ..
         }) => {
@@ -919,6 +965,8 @@ fn root_nodes(cx: &Context, root: Root) -> Result<&[PlanNode], EngineError> {
     let nodes = match root {
         Root::FileSetup(scope) => plan.scopes().get(scope).map(|scope| &scope.setup),
         Root::FileTeardown(scope) => plan.scopes().get(scope).map(|scope| &scope.teardown),
+        Root::SuiteSetup => plan.suite().map(|suite| &suite.setup),
+        Root::SuiteTeardown => plan.suite().map(|suite| &suite.teardown),
         Root::Setup(test) => plan.tests().get(test).map(|test| &test.setup),
         Root::Body(test) => plan.tests().get(test).map(|test| &test.body),
         Root::Teardown(test) => plan.tests().get(test).map(|test| &test.teardown),
@@ -951,6 +999,9 @@ pub(crate) fn debug_places(plan: &hbs_plan::RunnablePlan) -> std::collections::H
         }
     }
     let mut places = std::collections::HashSet::new();
+    if let Some(suite) = plan.plan().suite_runs(plan.selected()) {
+        collect(&suite.setup, &mut places);
+    }
     for scope in plan.plan().scopes() {
         let mut active = false;
         for index in scope
@@ -1133,6 +1184,15 @@ fn open_owner(cx: &Context, ctx: Ctx, frames: &[Frame]) -> Result<StepRef, Engin
             };
             first_step(nodes, part).ok_or_else(lost_place)
         }
+        Owner::Suite => {
+            let suite = cx.script()?.plan().suite().ok_or_else(lost_place)?;
+            let part = if ctx.part == Part::FileSetup {
+                ScopeSeg::Setup
+            } else {
+                ScopeSeg::Teardown
+            };
+            suite_step(suite, part).ok_or_else(lost_place)
+        }
     }
 }
 
@@ -1193,6 +1253,19 @@ fn first_step(nodes: &[PlanNode], part: ScopeSeg) -> Option<StepRef> {
     })
 }
 
+/// The step of a run suite's `enter` and `leave` of its setup or teardown and of the releases
+/// that stand in that part (ADR 0058): the scope file's `setup` or `teardown` line itself at the
+/// path `suite`, `setup` or `suite`, `teardown`, as the plan gives it (the hand record
+/// `fixtures/s11/suites/nightly.run.jsonl`). A part without a line to run has none: it is not
+/// entered, as a file's is not.
+fn suite_step(suite: &hbs_plan::SuiteScope, part: ScopeSeg) -> Option<StepRef> {
+    let (nodes, step) = match part {
+        ScopeSeg::Setup => (&suite.setup, &suite.setup_step),
+        _ => (&suite.teardown, &suite.teardown_step),
+    };
+    step.clone().filter(|_| !nodes.is_empty())
+}
+
 fn verdict(out: &mut Vec<Effect>, cx: &Context, step: StepRef, mode: Mode, judged: Judgement) {
     record(
         out,
@@ -1230,6 +1303,11 @@ pub(crate) fn step(
             {
                 unrun(walk, cx, run.now, reason, out)?;
                 walk.unrun_said = true;
+            }
+            // A run suite whose setup was entered has its teardown after a stop too, as a file
+            // has (ADR 0058: the suite's cleanup runs whenever its setup was entered).
+            if matches!(walk.suite, SuiteAt::Files { .. }) {
+                return suite_end(cx, walk, run.now, out);
             }
             return Ok(Stepped::Over);
         }
@@ -1332,14 +1410,38 @@ pub(crate) fn step(
         at,
         watches,
         handles,
+        suite,
         ..
     } = walk;
     match at {
         FileAt::Begin => {
-            let Some(scope) = scopes.get(file) else {
-                return Ok(Stepped::Over);
+            if *suite == SuiteAt::Before {
+                return suite_begin(cx, walk, run.now, out);
+            }
+            let stopped = matches!(suite, SuiteAt::Files { stopped: true, .. });
+            let Some(scope) = scopes.get(file).filter(|_| !stopped) else {
+                return match suite {
+                    SuiteAt::Files { .. } => suite_end(cx, walk, run.now, out),
+                    _ => Ok(Stepped::Over),
+                };
             };
             let chosen = chosen(cx.script()?, file);
+            if let SuiteAt::Files { failed: true, .. } = suite {
+                // The suite's setup failed: each selected test is 오류(묶음 준비 실패), and its
+                // file's setup and teardown do not run (ADR 0058).
+                let plan = cx.script()?.plan();
+                for index in chosen {
+                    let test = plan.tests().get(index).ok_or_else(lost_place)?;
+                    match test.skip {
+                        Some(reason) => {
+                            not_run(out, cx, test, Flow::Skipped, Some(reason), run.now)
+                        }
+                        None => not_run(out, cx, test, Flow::SuiteSetupFailed, None, run.now),
+                    }
+                }
+                walk.file += 1;
+                return Ok(Stepped::On);
+            }
             if chosen.is_empty() {
                 // S4 of section 16.9: a file without a selected test runs nothing.
                 walk.file += 1;
@@ -1402,11 +1504,14 @@ pub(crate) fn step(
         }
         FileAt::Tests(tests) => {
             if let Some(test) = &mut tests.test {
+                let index = test.test;
                 match test_step(run, cx, test, watches, handles, out)? {
                     TestStepped::On => {}
                     TestStepped::Left => {
                         tests.test = None;
                         tests.next += 1;
+                        // A run suite's stop policy reads the test that ended (ADR 0058).
+                        return suite_policy(run, cx, walk, index, out);
                     }
                     TestStepped::Mismatch => {
                         return mismatched(&mut run.control, cx, walk, run.now, out);
@@ -1518,7 +1623,208 @@ pub(crate) fn step(
             walk.at = FileAt::Begin;
             Ok(Stepped::On)
         }
+        FileAt::SuiteSetup(section) => {
+            let ctx = Ctx {
+                part: Part::FileSetup,
+                on_fail: OnFail::Stop,
+                owner: Owner::Suite,
+                test: None,
+            };
+            if part_step(run, cx, section, ctx, watches, handles, out)? {
+                return mismatched(&mut run.control, cx, walk, run.now, out);
+            }
+            if !section.frames.is_empty() {
+                return Ok(Stepped::On);
+            }
+            // A suite setup a person's stop cut did not fail: its tests are unrun (FX-STOP).
+            let failed = section.stopped.is_some_and(|stop| stop != Stop::Person);
+            let flow = if section.stopped.is_some() {
+                Flow::StoppedOnError
+            } else {
+                Flow::RanToEnd
+            };
+            let suite_scope = cx.script()?.plan().suite().ok_or_else(lost_place)?;
+            let step = suite_step(suite_scope, ScopeSeg::Setup).ok_or_else(lost_place)?;
+            leave(out, step, ScopeKind::SuiteSetup, flow, run.now, cx.clock());
+            *suite = SuiteAt::Files {
+                failed,
+                stopped: false,
+            };
+            *at = FileAt::Begin;
+            Ok(Stepped::On)
+        }
+        FileAt::SuiteTeardown(section) => {
+            let ctx = Ctx {
+                part: Part::FileTeardown,
+                on_fail: OnFail::Stop,
+                owner: Owner::Suite,
+                test: None,
+            };
+            if part_step(run, cx, section, ctx, watches, handles, out)? {
+                return mismatched(&mut run.control, cx, walk, run.now, out);
+            }
+            if !section.frames.is_empty() {
+                return Ok(Stepped::On);
+            }
+            let suite_scope = cx.script()?.plan().suite().ok_or_else(lost_place)?;
+            let step = suite_step(suite_scope, ScopeSeg::Teardown).ok_or_else(lost_place)?;
+            *at = FileAt::SuiteRelease(
+                Releasing {
+                    owner: Owner::Suite,
+                    step,
+                    action: None,
+                    attempted: Vec::new(),
+                },
+                true,
+            );
+            Ok(Stepped::On)
+        }
+        FileAt::SuiteRelease(releasing, inside) => {
+            match release_step(run, cx, releasing, handles, out)? {
+                Released::On => return Ok(Stepped::On),
+                Released::Mismatch => return mismatched(&mut run.control, cx, walk, run.now, out),
+                Released::Over => {}
+            }
+            // What the suite's scope still held was released by the engine (엔진이 해제, H2).
+            if *inside {
+                let step = releasing.step.clone();
+                leave(
+                    out,
+                    step,
+                    ScopeKind::SuiteTeardown,
+                    Flow::RanToEnd,
+                    run.now,
+                    cx.clock(),
+                );
+            }
+            walk.at = FileAt::Begin;
+            Ok(Stepped::Over)
+        }
     }
+}
+
+/// The first step of a walk (ADR 0058): a run suite's scope runs when the plan is a suite's and
+/// a selected test of it runs ([`hbs_plan::Plan::suite_runs`]). Its `setup` is entered before
+/// the first file's; a suite without one goes to its files at once.
+fn suite_begin(
+    cx: &Context,
+    walk: &mut Walk,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<Stepped, EngineError> {
+    let script = cx.script()?;
+    let Some(suite) = script.plan().suite_runs(script.selected()) else {
+        walk.suite = SuiteAt::None;
+        return Ok(Stepped::On);
+    };
+    match suite_step(suite, ScopeSeg::Setup) {
+        Some(step) => {
+            enter(out, cx, step, ScopeKind::SuiteSetup, None, None, now);
+            walk.at = FileAt::SuiteSetup(Section::new(Part::FileSetup, Root::SuiteSetup));
+            // The files wait for the setup's end (`FileAt::SuiteSetup`).
+            walk.suite = SuiteAt::Files {
+                failed: false,
+                stopped: false,
+            };
+        }
+        None => {
+            walk.suite = SuiteAt::Files {
+                failed: false,
+                stopped: false,
+            };
+        }
+    }
+    Ok(Stepped::On)
+}
+
+/// The end of a run suite's files (ADR 0058): its `teardown` after the last file's (also after a
+/// failed setup, a stop of its policy or a person's first stop), then the releases of what its
+/// scope still holds, inside the teardown's scope; a suite without a teardown releases where
+/// the teardown would stand, outside any scope, as a file without one does. Then the walk is
+/// over.
+fn suite_end(
+    cx: &Context,
+    walk: &mut Walk,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<Stepped, EngineError> {
+    let suite = cx.script()?.plan().suite().ok_or_else(lost_place)?;
+    walk.suite = SuiteAt::Over;
+    walk.file = cx.script()?.plan().scopes().len();
+    match suite_step(suite, ScopeSeg::Teardown) {
+        Some(step) => {
+            enter(out, cx, step, ScopeKind::SuiteTeardown, None, None, now);
+            walk.at = FileAt::SuiteTeardown(Section::new(Part::FileTeardown, Root::SuiteTeardown));
+        }
+        None => match suite_step(suite, ScopeSeg::Setup) {
+            Some(step) => {
+                walk.at = FileAt::SuiteRelease(
+                    Releasing {
+                        owner: Owner::Suite,
+                        step,
+                        action: None,
+                        attempted: Vec::new(),
+                    },
+                    false,
+                );
+            }
+            None => {
+                walk.at = FileAt::Begin;
+                return Ok(Stepped::Over);
+            }
+        },
+    }
+    Ok(Stepped::On)
+}
+
+/// A run suite's stop policy after a test that ran (ADR 0058, `hbs_engine.md` 「실행 묶음」):
+/// the test's verdict, folded from its lines by the record's rules, against the suite's
+/// `stop_on` (`hbs_schema::StopOn::stops`). When a word stops it: the `suite_stop` line right
+/// after the test's `leave`, then a `not_run` line `suite_stopped` for each selected test not
+/// entered yet (a skipped one is skipped, as for every end: [`unrun`]); the file's teardown and
+/// the suite's teardown still run. No clock is read. An end of the run that came before (a stop,
+/// a lost control or port) wins: its rules say what is left.
+fn suite_policy(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    test: usize,
+    out: &mut Vec<Effect>,
+) -> Result<Stepped, EngineError> {
+    let plan = cx.script()?.plan();
+    let Some(suite) = plan.suite().filter(|suite| !suite.stop_on.is_empty()) else {
+        return Ok(Stepped::On);
+    };
+    if !matches!(walk.suite, SuiteAt::Files { stopped: false, .. })
+        || run.control.unrun.is_some()
+        || run.control.stops != 0
+    {
+        return Ok(Stepped::On);
+    }
+    let verdict = run.suite_verdict(out)?;
+    if !suite.stop_on.iter().any(|word| word.stops(&verdict)) {
+        return Ok(Stepped::On);
+    }
+    let planned = plan.tests().get(test).ok_or_else(lost_place)?;
+    record(
+        out,
+        EventBody::SuiteStop(SuiteStopEvent {
+            step: planned.step.clone(),
+            verdict: verdict.kind(),
+            at: run.now,
+            clock: cx.clock(),
+        }),
+    );
+    unrun(walk, cx, run.now, NotRunReason::SuiteStopped, out)?;
+    walk.unrun_said = true;
+    if let FileAt::Tests(tests) = &mut walk.at {
+        tests.next = tests.chosen.len();
+    }
+    walk.suite = SuiteAt::Files {
+        failed: false,
+        stopped: true,
+    };
+    Ok(Stepped::On)
 }
 
 /// An identity mismatch stopped the run (section 16.11 step 7): the open scopes are left,
@@ -1573,11 +1879,20 @@ pub(crate) fn unrun(
     }
     let script = cx.script()?;
     let plan = script.plan();
+    // The tests of a run suite whose setup failed are that failure's (ADR 0058): the walk says
+    // them `suite_setup_failed`.
+    if matches!(walk.suite, SuiteAt::Files { failed: true, .. }) {
+        return Ok(());
+    }
     let (first, from) = match &walk.at {
         FileAt::Setup(section) if cut_setup_failed(section, Some(reason)) => {
             (walk.file.saturating_add(1), 0)
         }
-        FileAt::Begin | FileAt::Setup(_) => (walk.file, 0),
+        FileAt::SuiteSetup(section) if cut_setup_failed(section, Some(reason)) => {
+            (plan.scopes().len(), 0)
+        }
+        FileAt::Begin | FileAt::Setup(_) | FileAt::SuiteSetup(_) => (walk.file, 0),
+        FileAt::SuiteTeardown(_) | FileAt::SuiteRelease(..) => (plan.scopes().len(), 0),
         FileAt::Tests(tests) if tests.failed => (walk.file.saturating_add(1), 0),
         FileAt::Tests(tests) => (
             walk.file,
@@ -1611,7 +1926,7 @@ pub(crate) fn unrun(
 /// release: the stop cuts nothing there that the record could place.
 pub(crate) fn stop_step(walk: &Walk, cx: &Context) -> Result<Option<StepRef>, EngineError> {
     match &walk.at {
-        FileAt::Release(..) => Ok(None),
+        FileAt::Release(..) | FileAt::SuiteRelease(..) => Ok(None),
         FileAt::Tests(Tests {
             test: Some(test), ..
         }) if matches!(test.at, TestAt::Release(_) | TestAt::Disarm(_)) => Ok(None),
@@ -3151,7 +3466,7 @@ fn cut_part(
         let by_before = before.filter(|_| stopped_from.is_some_and(|from| depth >= from));
         let reason = match by_before {
             Some(stop) => not_evaluated_reason(section.part, stop),
-            None => end.cut_line(),
+            None => cut_reason(end)?,
         };
         match blocked_by.filter(|_| by_before.is_some()) {
             Some(cause) => {
@@ -3175,7 +3490,7 @@ fn cut_part(
             .ok_or_else(lost_place)?;
         let reason = match before {
             Some(stop) => not_evaluated_reason(section.part, stop),
-            None => end.cut_line(),
+            None => cut_reason(end)?,
         };
         match blocked_by {
             Some(cause) => not_evaluated_under(out, test_lines(test), reason, &test.step, cause),
@@ -3183,6 +3498,13 @@ fn cut_part(
         }
     }
     Ok(())
+}
+
+/// The reason of the judging lines an end of the run cut ([`NotRunReason::cut_line`]). A run
+/// suite's stop is no end that cuts a line: it comes between two tests (ADR 0058).
+fn cut_reason(end: NotRunReason) -> Result<NotEvaluatedReason, EngineError> {
+    end.cut_line()
+        .ok_or_else(|| unexpected("a run suite's stop cuts no line"))
 }
 
 fn watch_mode(mode: ObserveMode) -> Mode {
@@ -3339,6 +3661,59 @@ pub(crate) fn leave_all(
                 leave(out, step, ScopeKind::FileTeardown, flow, now, clock);
             }
         }
+        // A run suite's setup (ADR 0058), as a file's: when it failed before the end, every
+        // selected test is the failure's (오류(묶음 준비 실패)); else they are unrun for the end.
+        FileAt::SuiteSetup(section) => {
+            match cut {
+                Some(cut) => {
+                    let ctx = Ctx {
+                        part: Part::FileSetup,
+                        on_fail: OnFail::Stop,
+                        owner: Owner::Suite,
+                        test: None,
+                    };
+                    cut_part(cx, section, ctx, cut, flow, now, out)?;
+                }
+                None => leave_frames(section, out),
+            }
+            let suite = cx.script()?.plan().suite();
+            if let Some(step) = suite.and_then(|suite| suite_step(suite, ScopeSeg::Setup)) {
+                leave(out, step, ScopeKind::SuiteSetup, flow, now, clock);
+            }
+            if !cut_setup_failed(section, end) {
+                return Ok(());
+            }
+            let plan = cx.script()?.plan();
+            for file in 0..plan.scopes().len() {
+                for index in chosen(cx.script()?, file) {
+                    if let Some(test) = plan.tests().get(index) {
+                        match test.skip {
+                            Some(reason) => {
+                                not_run(out, cx, test, Flow::Skipped, Some(reason), now)
+                            }
+                            None => not_run(out, cx, test, Flow::SuiteSetupFailed, None, now),
+                        }
+                    }
+                }
+            }
+        }
+        FileAt::SuiteTeardown(section) => {
+            leave_frames(section, out);
+            let suite = cx.script()?.plan().suite();
+            if let Some(step) = suite.and_then(|suite| suite_step(suite, ScopeSeg::Teardown)) {
+                leave(out, step, ScopeKind::SuiteTeardown, flow, now, clock);
+            }
+        }
+        FileAt::SuiteRelease(releasing, true) => {
+            leave(
+                out,
+                releasing.step.clone(),
+                ScopeKind::SuiteTeardown,
+                flow,
+                now,
+                clock,
+            );
+        }
         FileAt::Release(releasing, true) => {
             leave(
                 out,
@@ -3372,11 +3747,11 @@ pub(crate) fn leave_all(
                         .filter(|watch| !watch.decided())
                         .map(|watch| (watch.step().clone(), watch.mode()))
                         .collect();
-                    not_evaluated(out, lines, cut.cut_line());
+                    not_evaluated(out, lines, cut_reason(cut)?);
                 }
                 (TestAt::Arm | TestAt::Arming(_), Some(cut)) => {
                     let planned = planned.ok_or_else(lost_place)?;
-                    not_evaluated(out, test_lines(planned), cut.cut_line());
+                    not_evaluated(out, test_lines(planned), cut_reason(cut)?);
                 }
                 (TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section), _) => {
                     leave_frames(section, out);
@@ -3420,8 +3795,16 @@ fn cut_setup_failed(section: &Section, end: Option<hbs_record::NotRunReason>) ->
 /// body and cleanup. No judging line or measured value is invented for the interruption.
 pub(crate) fn control_loss_step(walk: &Walk, cx: &Context) -> Result<Option<StepRef>, EngineError> {
     let section = match &walk.at {
-        FileAt::Setup(section) | FileAt::Teardown(section) => section,
+        FileAt::Setup(section)
+        | FileAt::Teardown(section)
+        | FileAt::SuiteSetup(section)
+        | FileAt::SuiteTeardown(section) => section,
         FileAt::Release(releasing, _) => return Ok(Some(releasing.step.clone())),
+        // A suite's release inside its teardown stands there; one outside any scope has no
+        // place a control loss could name (ADR 0058).
+        FileAt::SuiteRelease(releasing, inside) => {
+            return Ok(inside.then(|| releasing.step.clone()));
+        }
         FileAt::Tests(Tests {
             test: Some(test), ..
         }) => match &test.at {
@@ -3462,17 +3845,22 @@ pub(crate) fn release_scope(walk: &Walk) -> Option<hbs_record::ReleaseScope> {
 }
 
 pub(crate) fn in_cleanup(walk: &Walk) -> bool {
-    matches!(&walk.at, FileAt::Teardown(_) | FileAt::Release(_, _))
-        || matches!(
-            &walk.at,
-            FileAt::Tests(Tests {
-                test: Some(TestRun {
-                    at: TestAt::Teardown(_) | TestAt::Release(_) | TestAt::Leave,
-                    ..
-                }),
+    matches!(
+        &walk.at,
+        FileAt::Teardown(_)
+            | FileAt::Release(_, _)
+            | FileAt::SuiteTeardown(_)
+            | FileAt::SuiteRelease(_, _)
+    ) || matches!(
+        &walk.at,
+        FileAt::Tests(Tests {
+            test: Some(TestRun {
+                at: TestAt::Teardown(_) | TestAt::Release(_) | TestAt::Leave,
                 ..
-            })
-        )
+            }),
+            ..
+        })
+    )
 }
 
 // ----- the part's step -----
@@ -5416,7 +5804,7 @@ pub(crate) fn answered(
         );
     }
     let releasing = match place {
-        FileAt::Release(releasing, _) => Some(releasing),
+        FileAt::Release(releasing, _) | FileAt::SuiteRelease(releasing, _) => Some(releasing),
         FileAt::Tests(Tests {
             test:
                 Some(TestRun {

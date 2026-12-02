@@ -21,6 +21,7 @@ mod ladder_positions;
 mod positions;
 mod releases;
 mod resource_positions;
+mod suites;
 
 use std::sync::Arc;
 

@@ -34,8 +34,9 @@ use std::{
 const ENGINE_TRANSCRIPT: &str = include_str!("../../../../fixtures/s4/control/engine.transcript");
 const LIMIT: Duration = Duration::from_secs(60);
 
-/// The engine mode of an install, initialized as the app initializes it.
-struct Engine {
+/// The engine mode of an install, initialized as the app initializes it (the suite tests start
+/// their runs through it too).
+pub(crate) struct Engine {
     connection: Connection,
     events: Events,
     /// The engine's diagnostic bytes, for the messages of failed assertions.
@@ -45,7 +46,7 @@ struct Engine {
 }
 
 impl Engine {
-    fn launch(executable: &Path, project: &Path) -> Self {
+    pub(crate) fn launch(executable: &Path, project: &Path) -> Self {
         let (connection, events) = block_on(hbs_rpc::connect_device(
             LaunchSpec {
                 executable: executable.to_path_buf(),
@@ -90,7 +91,7 @@ impl Engine {
     }
 
     /// A request and its answer, the lease kept while the answer is awaited.
-    fn call(&mut self, method: c::Method, params: &hbs_rpc::RawValue) -> Message {
+    pub(crate) fn call(&mut self, method: c::Method, params: &hbs_rpc::RawValue) -> Message {
         let mut pending = self
             .connection
             .request(method.as_str(), Some(params))
@@ -136,7 +137,7 @@ impl Engine {
     }
 
     /// The reply of a start of `method`.
-    fn start(&mut self, method: c::Method, params: &hbs_rpc::RawValue) -> c::StartReply {
+    pub(crate) fn start(&mut self, method: c::Method, params: &hbs_rpc::RawValue) -> c::StartReply {
         let answer = self.call(method, params);
         let Some(result) = answer.field("result") else {
             panic!("{}: {}", answer.raw(), self.said());
@@ -145,7 +146,7 @@ impl Engine {
     }
 
     /// A start that started.
-    fn started(&mut self, method: c::Method, params: &hbs_rpc::RawValue) -> c::Started {
+    pub(crate) fn started(&mut self, method: c::Method, params: &hbs_rpc::RawValue) -> c::Started {
         match self.start(method, params) {
             c::StartReply::Started(started) => started,
             other => panic!("{other:?}: {}", self.said()),
@@ -153,7 +154,7 @@ impl Engine {
     }
 
     /// The notifications until `run.finished`, a credit given back for each progress.
-    fn finished(&mut self, run: &str) -> c::Finished {
+    pub(crate) fn finished(&mut self, run: &str) -> c::Finished {
         loop {
             let message = self.next();
             if is(&message, c::Method::Progress) {
@@ -176,7 +177,7 @@ impl Engine {
         );
     }
 
-    fn close(self) {
+    pub(crate) fn close(self) {
         self.connection.close_stdin();
         let reaped = self.connection.reap_within(LIMIT);
         assert!(
@@ -260,6 +261,7 @@ fn start_of(project: &Path, tests: &[&str], chain: &[&str], out: &Path) -> c::St
         images: Vec::new(),
         real_time: None,
         requested_by: None,
+        suite: None,
     }
 }
 

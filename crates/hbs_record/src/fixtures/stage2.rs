@@ -166,6 +166,7 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
             }],
             selection: RunSelection::default(),
             images: Vec::new(),
+            suite: None,
         }),
         EventBody::Refused(Refused {
             session: None,
@@ -217,6 +218,9 @@ pub fn result_demo_fan_limit() -> RunResult {
         not_run: Vec::new(),
         ends: Vec::new(),
         node_errors: Vec::new(),
+        suite_setup_failed: false,
+        suite_stop: None,
+        suite_scope: None,
     }
 }
 
@@ -352,6 +356,7 @@ fn variant_header(
         units,
         selection,
         images,
+        suite: None,
     })
 }
 
