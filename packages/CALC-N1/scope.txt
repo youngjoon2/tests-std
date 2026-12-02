@@ -1,5 +1,5 @@
 # CALC-N1: widened code command contract (output types, following dimensions, computed origin), ADR 0059, J113
-base 6fb47d9a6fdcfc4454df962cdbc1702c5eefe1b0
+base ef97896100f7524468401f47113a1aed834371a8
 path crates/**
 path fixtures/**
 path docs/interfaces/**
