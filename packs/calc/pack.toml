@@ -1,0 +1,90 @@
+id = "calc"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT OR Apache-2.0"
+files = ["pack.toml", "bin/hbs-cmd-calc.exe", "vectors/calc.vectors.toml"]
+command_vectors = "vectors/calc.vectors.toml"
+
+[[command]]
+id = "calc.diff@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { a = { type = "quantity" }, b = { type = "like:a" } }
+outputs = { value = { like = "a", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.sum@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { a = { type = "quantity" }, b = { type = "like:a" } }
+outputs = { value = { like = "a", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.abs_diff@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { a = { type = "quantity" }, b = { type = "like:a" } }
+outputs = { value = { like = "a", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.scale@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { value = { type = "quantity" }, factor = { type = "ratio" } }
+outputs = { value = { like = "value", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.ratio@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { a = { type = "quantity" }, b = { type = "like:a" } }
+outputs = { value = { unit = "%", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.power@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { voltage = { type = "voltage" }, current = { type = "current" } }
+outputs = { value = { unit = "W", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.resistance@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { voltage = { type = "voltage" }, current = { type = "current" } }
+outputs = { value = { unit = "ohm", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.from_count@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { count = { type = "int" }, lsb = { type = "quantity" } }
+outputs = { value = { like = "lsb", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.bits@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { value = { type = "int" }, mask = { type = "int" }, shift = { type = "int", range = "0 .. 127", default = "0" } }
+outputs = { value = { type = "int", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.matches@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { text = { type = "text" }, pattern = { type = "text" } }
+outputs = { value = { type = "bool", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.capture_number@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { text = { type = "text" }, pattern = { type = "text" }, unit = { type = "unit" } }
+outputs = { value = { like_unit = "unit", origin = "computed", class = "level" } }
+sim = "host_only"
+
+[[command]]
+id = "calc.capture_int@1"
+run = { program = "bin/hbs-cmd-calc.exe" }
+params = { text = { type = "text" }, pattern = { type = "text" }, base = { type = "(dec|hex)", default = "dec" } }
+outputs = { value = { type = "int", origin = "computed", class = "level" } }
+sim = "host_only"

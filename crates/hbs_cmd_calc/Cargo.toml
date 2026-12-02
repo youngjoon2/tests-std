@@ -1,0 +1,36 @@
+[package]
+name = "hbs_cmd_calc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The calc command program of the product pack calc (ADR 0059, package CALC-N2): it speaks
+# bundle D on its stdio and computes from its arguments alone. The pack lists it as
+# `bin/hbs-cmd-calc.exe`.
+[[bin]]
+name = "hbs-cmd-calc"
+path = "src/main.rs"
+
+[dependencies]
+hbs_schema.workspace = true
+hbs_rpc.workspace = true
+hbs_wire.workspace = true
+# block_on for the wait without a limit (docs/architecture/dependencies.md, the block_on
+# exception: the host bounds the program by its own real-time limit).
+futures = { workspace = true, features = ["executor"] }
+# The regular expressions of calc.matches, calc.capture_number and calc.capture_int: this crate
+# alone (ADR 0059, dependencies.md 1, policy regex-only-in-calc). No default features: `std`,
+# which the crate needs; `unicode-perl`, which the classes \d, \w, \s and \b need in the default
+# Unicode mode; `unicode-case`, which case-insensitive matching ((?i)) needs. Not taken: the
+# performance features (perf: the lazy DFA, the one-pass DFA, the bounded backtracker, the
+# literal search through aho-corasick and memchr), which a device line of a few hundred bytes
+# does not need (the Pike VM alone is linear in the text), and the Unicode property tables
+# (\p{..} is refused as an invalid pattern).
+regex = { workspace = true, features = ["std", "unicode-perl", "unicode-case"] }
+
+[dev-dependencies]
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true

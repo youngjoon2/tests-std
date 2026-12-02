@@ -531,7 +531,15 @@ fn act(
     }
     let state = match place {
         Some(PackPlace::Product) => {
-            hbs_files::product_state(&manifest.id, &pin.version, Some(&files.digest))
+            // The check of the loader (`hbs_files.md` 33): a pack with a program of the build by
+            // its declarations (package CALC-N2).
+            let listed: Vec<(String, hbs_schema::Digest)> = files
+                .members()
+                .iter()
+                .map(|(path, file)| (path.clone(), file.digest.clone()))
+                .collect();
+            let checked = hbs_files::product_digest(&manifest.id, &listed);
+            hbs_files::product_state(&manifest.id, &pin.version, checked.as_ref())
         }
         Some(p) => {
             pack_states_in_project(

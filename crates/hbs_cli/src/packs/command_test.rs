@@ -9,6 +9,7 @@
 use super::{
     Pack, bad,
     command::{self, values},
+    command_vectors::{self, Case, Expected},
     line, projection, trust,
 };
 use crate::{CliError, Install};
@@ -22,12 +23,12 @@ use hbs_engine::{
     command::{Invocation, Launch},
 };
 use hbs_link::command::{CompletionError, Fault, PackProcess, ProcessEvent};
-use hbs_machine_store::read::{StoreRoot, TrustReader};
+use hbs_machine_store::read::{StoreRoot, TrustEntry, TrustReader};
 use hbs_schema::{
     ClockName, Decimal, EffectClass, Name, Nanos, Origin, Quantity, TimeInterval, Value, ValueType,
     language::LocalizedText,
 };
-use hbs_wire::device::Outcome;
+use hbs_wire::device::{ErrorKind, Outcome};
 use std::{
     io::Write,
     time::{Duration, Instant},
@@ -60,6 +61,7 @@ pub(super) fn run(
     out: &mut dyn Write,
 ) -> Result<bool, CliError> {
     let (pinned, entry) = pinned_for_test(pack, install, root)?;
+    let cases = hand_cases(pack)?;
     let mut passed = true;
     for entry_def in &pinned.manifest.commands {
         let CommandEntry::Code(c) = entry_def else {
@@ -80,7 +82,7 @@ pub(super) fn run(
                     "명령의 주 판이 다르다"
                 )));
             }
-            let (spec, _pin) = command::launch(&pinned, Some(&entry), &c.run).map_err(console)?;
+            let (spec, _pin) = command::launch(&pinned, entry.as_ref(), &c.run).map_err(console)?;
             let mut peer = hbs_rpc::wait_until(&mut Box::pin(PackProcess::open(spec)), LIMIT)
                 .map_err(|_| {
                     console(why!(
@@ -89,9 +91,18 @@ pub(super) fn run(
                     ))
                 })?
                 .map_err(said)?;
-            let first = exercise(&mut peer, Invocation(1), def, reg, false)?;
+            // A computed command's arguments are those of its first hand case that expects a
+            // value, when the pack has one: the pack's own stated conformance input.
+            let stated = hbs_catalog::is_computed(def)
+                .then(|| {
+                    cases.iter().find(|case| {
+                        case.command == c.id.value && matches!(case.expected, Expected::Outputs(_))
+                    })
+                })
+                .flatten();
+            let first = exercise(&mut peer, Invocation(1), def, reg, stated, false)?;
             if first != 0 {
-                exercise(&mut peer, Invocation(2), def, reg, true)?;
+                exercise(&mut peer, Invocation(2), def, reg, stated, true)?;
             }
             peer.finish_test(LIMIT).map_err(said)?;
             Ok::<_, String>(first)
@@ -120,8 +131,269 @@ pub(super) fn run(
             }
         }
     }
+    if !cases.is_empty() {
+        passed &= hand_vectors(pack, &pinned, entry.as_ref(), reg, &cases, out)?;
+    }
     Ok(passed)
 }
+
+/// The cases of the pack's hand computation vectors (`command_vectors`), none when it lists no
+/// file. A file not of the shape stops the test before anything starts: the pack is broken.
+fn hand_cases(pack: &Pack) -> Result<Vec<Case>, CliError> {
+    let Some(listed) = &pack.manifest.command_vectors else {
+        return Ok(Vec::new());
+    };
+    let file = pack
+        .files
+        .iter()
+        .find(|(name, _)| *name == listed.value)
+        .map(|(_, file)| file)
+        .ok_or_else(|| {
+            bad(
+                &pack.found.folder,
+                hbs_schema::human_text!(
+                    "{}: the hand computation vectors are not among the read files",
+                    "{}: 손 계산 벡터가 읽은 파일에 없다",
+                    listed.value
+                ),
+            )
+        })?;
+    command_vectors::decode(&file.bytes).map_err(|why| {
+        bad(
+            &pack.found.folder,
+            LocalizedText::render(|lang| {
+                hbs_schema::human_format!(
+                    lang,
+                    "{}: hand computation vectors: {}",
+                    "{}: 손 계산 벡터: {}",
+                    listed.value,
+                    why.text(lang)
+                )
+            }),
+        )
+    })
+}
+
+/// The hand computation vectors (`conformance.md`, "손 계산 벡터"): each case, in the file's
+/// order, one `command.run` on the pack's connection with the case's arguments, no roles and the
+/// test's limit; its result held against the case. A line per case, `<command> case <k> passed`
+/// or `... failed · <reason>` (`k` the case's number in the file, from 1). A case of a command
+/// that is not a computed command of this pack fails without a call: no memory peer answers a
+/// callback here. A callback of a computed command is refused as the run host refuses it
+/// (`rejected`, `computed_command`) and fails its case. After the last case the connection's
+/// input is closed and the program must end with 0; otherwise a line for the pack says why.
+fn hand_vectors(
+    pack: &Pack,
+    pinned: &hbs_files::executable_pack::Files,
+    entry: Option<&TrustEntry>,
+    reg: &Registry,
+    cases: &[Case],
+    out: &mut dyn Write,
+) -> Result<bool, CliError> {
+    let mut passed = true;
+    // The open connection and the run declaration it was started with: one per pack, opened
+    // again only for a command with another run declaration.
+    let mut open: Option<(hbs_bench::RunSpec, PackProcess)> = None;
+    for (index, case) in cases.iter().enumerate() {
+        let number = index + 1;
+        match hand_case(pack, pinned, entry, reg, case, number, &mut open) {
+            Ok(()) => line(
+                out,
+                crate::console_format!(
+                    "{} case {} passed",
+                    "{} 사례 {} 통과",
+                    case.command,
+                    number
+                ),
+            )?,
+            Err(why) => {
+                passed = false;
+                line(
+                    out,
+                    crate::console_format!(
+                        "{} case {} failed · {}",
+                        "{} 사례 {} 실패 · {}",
+                        case.command,
+                        number,
+                        console(why)
+                    ),
+                )?;
+            }
+        }
+    }
+    if let Some((_, peer)) = open
+        && let Err(fault) = peer.finish_test(LIMIT)
+    {
+        passed = false;
+        line(
+            out,
+            crate::console_format!(
+                "{} hand computation vectors failed · {}",
+                "{} 손 계산 벡터 실패 · {}",
+                pack.manifest.id.as_str(),
+                said(fault)
+            ),
+        )?;
+    }
+    Ok(passed)
+}
+
+/// One case on the open connection (opened here when there is none, or when the command has
+/// another run declaration): `Ok` when its result is the case's, or why not.
+fn hand_case(
+    pack: &Pack,
+    pinned: &hbs_files::executable_pack::Files,
+    entry: Option<&TrustEntry>,
+    reg: &Registry,
+    case: &Case,
+    number: usize,
+    open: &mut Option<(hbs_bench::RunSpec, PackProcess)>,
+) -> Result<(), LocalizedText> {
+    let id = hbs_schema::TypeId::parse(&case.command)
+        .ok_or_else(|| why!("invalid command id", "명령 id가 올바르지 않다"))?;
+    let def = match reg.command(&id.name) {
+        CommandLookup::Found(def)
+            if def.id.as_text() == case.command
+                && def.origin == hbs_catalog::CommandOrigin::Pack(pack.manifest.id.clone())
+                && hbs_catalog::is_computed(def) =>
+        {
+            def
+        }
+        _ => {
+            return Err(why!(
+                "not a computed command of this pack",
+                "이 팩의 계산 명령이 아니다"
+            ));
+        }
+    };
+    let run = pinned
+        .manifest
+        .commands
+        .iter()
+        .find_map(|entry| match entry {
+            CommandEntry::Code(c) if c.id.value == case.command => Some(c.run.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            why!(
+                "the pack has no run declaration of the command",
+                "팩에 명령의 실행 선언이 없다"
+            )
+        })?;
+    let args = command_vectors::typed(def, case, reg)?;
+    if open.as_ref().is_none_or(|(spec, _)| *spec != run) {
+        if let Some((_, old)) = open.take() {
+            old.finish_test(LIMIT).map_err(|fault| fault.words)?;
+        }
+        let (spec, _pin) = command::launch(pinned, entry, &run)?;
+        let peer = hbs_rpc::wait_until(&mut Box::pin(PackProcess::open(spec)), LIMIT)
+            .map_err(|_| why!("command initialize deadline", "명령 초기화의 기한이 지났다"))?
+            .map_err(|fault| fault.words)?;
+        *open = Some((run, peer));
+    }
+    let Some((_, peer)) = open.as_mut() else {
+        return Err(why!("no connection", "연결이 없다"));
+    };
+    let launch = Launch {
+        invocation: Invocation(number as u64),
+        command: def.id.clone(),
+        pack: pack.manifest.id.clone(),
+        args,
+        roles: Vec::new(),
+        deadline: Nanos(5_000_000_000),
+    };
+    match hand_call(peer, &launch) {
+        Ok((Err(error), _)) => Err(completion_failed(&error)),
+        Ok((Ok((done, raw)), called_back)) => {
+            values::finished_on(
+                &launch,
+                done.clone(),
+                reg,
+                &[],
+                Nanos(0),
+                ClockName::Virtual,
+            )
+            .map_err(|fault| {
+                LocalizedText::render(|lang| format!("{}: {raw}", fault.words.text(lang)))
+            })?;
+            if called_back {
+                return Err(why!(
+                    "the computed command called back (it reaches no device)",
+                    "계산 명령이 콜백했다(장비에 닿지 않는다)"
+                ));
+            }
+            command_vectors::check(&case.expected, &done)
+        }
+        Err(why) => {
+            // A call that did not end with its result leaves the connection unusable (its
+            // request may still be pending): it is dropped, and the next case opens another.
+            *open = None;
+            Err(why)
+        }
+    }
+}
+
+/// One `command.run` of a hand case on the open connection, to its end: the call's result (the
+/// result and its raw line, or why there is none: an error answer, an answer not understood)
+/// and whether the command called back (each callback refused as the run host refuses it).
+/// `Err` when the call did not end (a deadline, the connection closed, an event out of place).
+type HandCall = (
+    Result<(hbs_wire::command::Finished, String), CompletionError>,
+    bool,
+);
+fn hand_call(peer: &mut PackProcess, launch: &Launch) -> Result<HandCall, LocalizedText> {
+    let request = values::run(launch, Nanos(0)).map_err(|fault| fault.words)?;
+    peer.start(launch.invocation, &request)
+        .map_err(|fault| fault.words)?;
+    let start = Instant::now();
+    let mut called_back = false;
+    for _ in 0..MAX_EVENTS {
+        let left = LIMIT
+            .checked_sub(start.elapsed())
+            .ok_or_else(|| why!("command deadline", "명령의 기한이 지났다"))?;
+        let event = hbs_rpc::wait_until(&mut futures::future::poll_fn(|cx| peer.poll(cx)), left)
+            .map_err(|_| why!("command deadline", "명령의 기한이 지났다"))?;
+        match event {
+            ProcessEvent::Diagnostic(_) => continue,
+            ProcessEvent::Closed(fault) => return Err(fault.words),
+            ProcessEvent::Detail(fault) => {
+                return Err(LocalizedText::render(|lang| {
+                    hbs_schema::human_format!(
+                        lang,
+                        "unexpected command protocol event: {}",
+                        "예상하지 않은 명령 프로토콜의 사건: {}",
+                        fault.words.text(lang)
+                    )
+                }));
+            }
+            ProcessEvent::Callback(request) => {
+                // A computed command reaches no device: its callback is refused as the run host
+                // refuses it, and the call goes on to its result.
+                called_back = true;
+                peer.answer(
+                    launch.invocation,
+                    request.ticket,
+                    Err((
+                        ErrorKind::Rejected,
+                        hbs_wire::command::CALLBACK_REFUSED_COMPUTED,
+                    )),
+                )
+                .map_err(|fault| fault.words)?;
+            }
+            ProcessEvent::Finished { invocation, result } => {
+                if invocation != launch.invocation {
+                    return Err(why!("wrong parent invocation", "부모 호출이 다르다"));
+                }
+                return Ok((result, called_back));
+            }
+        }
+    }
+    Err(why!(
+        "command conformance event limit",
+        "명령 적합성의 사건 수 한도를 넘었다"
+    ))
+}
+
 pub(super) fn pinned_for_test(
     pack: &Pack,
     install: &Install,
@@ -129,10 +401,48 @@ pub(super) fn pinned_for_test(
 ) -> Result<
     (
         hbs_files::executable_pack::Files,
-        hbs_machine_store::read::TrustEntry,
+        Option<hbs_machine_store::read::TrustEntry>,
     ),
     CliError,
 > {
+    let pinned = hbs_files::executable_pack::Files::read(&pack.found.folder)
+        .map_err(|e| bad(&pack.found.folder, e))?;
+    if pinned.digest != pack.digest {
+        return Err(bad(
+            &pack.found.folder,
+            hbs_schema::human_text!(
+                "the pack changed before conformance started",
+                "적합성 시작 전 팩이 바뀜"
+            ),
+        ));
+    }
+    // A pack of the product place runs when the check of the product packs verifies it, as the
+    // run host starts it (`command::launch_trust`): no permission record stands in for that
+    // check, and none is needed (package CALC-N2, `hbs_cli.md` "P2-C · 계산 코드 명령").
+    if pack.found.folder == super::absolute(install.packs())?.join(pack.manifest.id.as_str()) {
+        let version = pack.manifest.version;
+        let listed: Vec<(String, hbs_schema::Digest)> = pinned
+            .members()
+            .iter()
+            .map(|(path, file)| (path.clone(), file.digest.clone()))
+            .collect();
+        let state = hbs_files::product_state(
+            &pack.manifest.id,
+            &format!("{}.{}.{}", version.major, version.minor, version.patch),
+            hbs_files::product_digest(&pack.manifest.id, &listed).as_ref(),
+        );
+        if state != hbs_catalog::PackState::Product {
+            return Err(bad(
+                &pack.found.folder,
+                hbs_schema::human_text!(
+                    "a pack of the product place runs only as the product's verified pack · {}",
+                    "제품 자리의 팩은 확인된 제품 팩으로만 실행한다 · {}",
+                    state.as_str()
+                ),
+            ));
+        }
+        return Ok((pinned, None));
+    }
     let place = trust::place(pack, install)?;
     let record = TrustReader::open(root.clone())
         .and_then(|r| r.read_trust())
@@ -161,18 +471,7 @@ pub(super) fn pinned_for_test(
                 ),
             )
         })?;
-    let pinned = hbs_files::executable_pack::Files::read(&pack.found.folder)
-        .map_err(|e| bad(&pack.found.folder, e))?;
-    if pinned.digest != pack.digest {
-        return Err(bad(
-            &pack.found.folder,
-            hbs_schema::human_text!(
-                "the pack changed before conformance started",
-                "적합성 시작 전 팩이 바뀜"
-            ),
-        ));
-    }
-    Ok((pinned, entry))
+    Ok((pinned, Some(entry)))
 }
 struct Vector<'a> {
     def: &'a CommandDef,
@@ -189,6 +488,7 @@ impl<'a> Vector<'a> {
         id: Invocation,
         def: &'a CommandDef,
         reg: &'a Registry,
+        stated: Option<&Case>,
         loss: bool,
     ) -> Result<Self, String> {
         let CommandKind::Code { roles, .. } = &def.kind else {
@@ -208,17 +508,26 @@ impl<'a> Vector<'a> {
             };
             types.push((name.clone(), kind.id.clone()));
         }
-        let regular = def
-            .params
-            .iter()
-            .filter(|p| !matches!(p.value_type, ValueType::Role(_)))
-            .cloned()
-            .collect::<Vec<_>>();
-        // Both answer in the console's language already.
-        let selected = hbs_link::conformance::select_parameters(
-            &projection::params(&regular, reg.units())?,
-            reg.units(),
-        )?;
+        let selected = match stated {
+            // The pack's stated input: the arguments of its hand case, typed as declared.
+            Some(case) => command_vectors::typed(def, case, reg).map_err(console)?,
+            None => {
+                let regular = def
+                    .params
+                    .iter()
+                    .filter(|p| !matches!(p.value_type, ValueType::Role(_)))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                // Both answer in the console's language already.
+                hbs_link::conformance::select_parameters(
+                    &projection::params(&regular, reg.units())?,
+                    reg.units(),
+                )?
+                .into_iter()
+                .map(|v| (v.name, v.value))
+                .collect()
+            }
+        };
         let hbs_catalog::CommandOrigin::Pack(pack) = &def.origin else {
             return Err(console(why!(
                 "command provider is not a pack",
@@ -229,7 +538,7 @@ impl<'a> Vector<'a> {
             invocation: id,
             command: def.id.clone(),
             pack: pack.clone(),
-            args: selected.into_iter().map(|v| (v.name, v.value)).collect(),
+            args: selected,
             roles: types.iter().map(|(n, _)| (n.clone(), n.clone())).collect(),
             deadline: Nanos(5_000_000_000),
         };
@@ -431,9 +740,10 @@ fn exercise(
     id: Invocation,
     def: &CommandDef,
     reg: &Registry,
+    stated: Option<&Case>,
     loss: bool,
 ) -> Result<usize, String> {
-    let mut v = Vector::new(id, def, reg, loss)?;
+    let mut v = Vector::new(id, def, reg, stated, loss)?;
     let start = Instant::now();
     let deadline = || console(why!("command deadline", "명령의 기한이 지났다"));
     peer.start(id, &values::run(&v.launch, v.now).map_err(said)?)

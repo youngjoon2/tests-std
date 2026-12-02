@@ -23,7 +23,7 @@ The gate and the self-tests need git; they keep their slots and two jobs in any 
 | `third-party.ps1` | Write the folder `third-party\` anew from `Cargo.lock` and the package sources in `vendor\`, offline: the external packages the product executables link and their license texts (section "Third-party licenses") |
 | `vendor.ps1` | Write the folder `vendor\` and `.cargo\config.toml` anew from `Cargo.lock` and cargo's own copy of the package sources, offline: the sources every build reads, so a clone builds without network (section "Vendored sources") |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
-| `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release (or, with the argument `dev`, in cargo's dev profile) through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the debugger drivers in their pack templates and the licenses and notices of what the executables carry (section "App folder") |
+| `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release (or, with the argument `dev`, in cargo's dev profile) through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the debugger drivers in their pack templates, the programs of product packs in their packs and the licenses and notices of what the executables carry (section "App folder") |
 | `..\ops\package-app.ps1`, `..\ops\package-app.cmd` | Lay out the app folder of a release build, pack it into `target\dist\hbstudio-<version>.zip` with its SHA-256, and check the ZIP unpacked (section "Portable ZIP") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
 | `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5); with `HBS_CARGO_EXE` defined also the token helper of `cargo.cmd` (class `CargoCmd`) |
@@ -473,9 +473,9 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
 - **regex-only-in-calc** (every crate except `hbs_cmd_calc`, tests included; design rule 9, ADR 0059,
   `dependencies.md` regex row): no path of a regular expression crate (`regex`, `regex_lite`,
   `regex_automata`, `regex_syntax`, `fancy_regex`, `pcre2`, `onig`). The language's `matches` (a
-  wildcard anchored at both ends) and the descriptor templates keep their own grammars. The dependency
-  itself comes with package CALC-N2 (the manifests are protected); the rule holds whatever manifest
-  names a regex crate.
+  wildcard anchored at both ends) and the descriptor templates keep their own grammars. The one
+  manifest that names a regex crate is `hbs_cmd_calc`'s (`regex` 1.13.1, package CALC-N2); the rule
+  holds whatever manifest names one.
 - **machine-store-app** (`hbs_workspace`, tests included; G plan OD-41 (a), first step): no path of
   `hbs_machine_store`. The one-segment path matches every path of the crate by prefix, as in
   `knowledge`. The edge `hbs_workspace` → `hbs_machine_store` reaches the store's whole surface
@@ -869,13 +869,13 @@ package ONB-2).
 1. In the tree's root folder (whatever the current folder is), the checks of `ops\env.ps1` or
    `ops\env.cmd`. A failed check stops the script before anything is built.
 2. `tools\cargo.ps1` or `tools\cargo.cmd` `build --release --locked` (dev: `build --locked`), with
-   `-p <package>` and `--bin <bin>` for each executable and each debugger driver: the rules of section
+   `-p <package>` and `--bin <bin>` for each executable, each debugger driver and each pack program: the rules of section
    "Build tokens" for the tree (in the multi-worktree arrangement one slot, two jobs, the 30 GB disk
    check; anywhere else, a source bundle without `.git` among them, cargo as given). No `-j`,
    `+toolchain` or `CARGO_TARGET_DIR` of their own.
-3. Each executable and each debugger driver must be in `target\release\` (dev: `target\debug\`), and
-   each copied folder, each notice, the folder `third-party\` and the `pack.toml` of each debugger pack
-   template in the tree.
+3. Each executable, each debugger driver and each pack program must be in `target\release\` (dev:
+   `target\debug\`), and each copied folder, each notice, the folder `third-party\`, the `pack.toml` of
+   each debugger pack template and the `pack.toml` of each product pack with a program in the tree.
 4. Only then `target\app\` is removed (that folder only: a junction or symbolic link in it is removed as
    a link and not followed, by `Remove-Tree` in the `.ps1` and `rd /s` in the `.cmd`;
    `[IO.Directory]::Delete` with recursion fails on a junction inside the folder) and laid out anew:
@@ -888,7 +888,7 @@ package ONB-2).
 | `hbs-driver-std.exe` | bin `hbs-driver-std` of `hbs_driver_std` | beside `hbs.exe`: `Install::driver_std` |
 | `hbs_knowledge_mcp.exe` | bin of `hbs_knowledge_mcp` | beside `hbs.exe`: `AppInputs::conversation_places` (`hbstudio` `src/inputs.rs`) |
 | `hbs_control_mcp.exe` | bin of `hbs_control_mcp` | the same |
-| `packs\` | a copy of the tree's `packs\` | `hbs_files::PRODUCT_PACKS` beside the app and beside `hbs.exe`; `hbs-driver-std.exe` reads `packs\<id>` for the ids of `hbs_files::PRODUCT_PACK_TABLE` |
+| `packs\` | a copy of the tree's `packs\`, and in the folder of each product pack with a program the program at the path its `pack.toml` lists: `calc\bin\hbs-cmd-calc.exe` (bin of `hbs_cmd_calc`) | `hbs_files::PRODUCT_PACKS` beside the app and beside `hbs.exe`; `hbs-driver-std.exe` reads `packs\<id>` for the ids of `hbs_files::PRODUCT_PACK_TABLE`; the engine checks the pack `calc` by its other files (`hbs_files::PRODUCT_PROGRAM_PACKS`) and starts its program from the pack's folder |
 | `templates\` | a copy of the tree's `templates\`, and in the folder of each debugger pack template the debugger driver its `pack.toml` lists and runs: `rsp_debugger\hbs-driver-gdb.exe` (bin of `hbs_driver_gdb`), `t32_debugger\hbs-driver-t32.exe` (bin of `hbs_driver_t32`) | `Install::templates` forms that path; no product code reads it, the manual names it as the place of the driver template packs; a debugger driver runs only as a file of the pack in whose folder it runs |
 | `DEV-BUILD.txt` | a dev build only: three ASCII lines with CRLF, the first `dev build: this app folder was laid out from the dev profile of cargo, target\debug\` | no program reads it; it says which build the folder holds and that it is not for distribution |
 | `notices\` | the files the policy entry `appFolder.notices` names, each copied to its path in the tree, and a copy of the tree's `third-party\` (`appFolder.notices.thirdParty`) | no program reads it; it is for the people who get the folder (`docs\architecture\dependencies.md` section 5: the notices go with the installation) |
@@ -920,13 +920,21 @@ package ONB-2).
   packs: the pack digest covers the driver's bytes, which differ from build to build, so the product
   pack table cannot hold them, and the driver of a product-place pack the table does not verify is not
   started; the target layout differs from target to target.
+- The programs of product packs (`hbs_files::PRODUCT_PROGRAM_PACKS`, each `bin/<bin>.exe` of its pack;
+  today `calc\bin\hbs-cmd-calc.exe`, the program of the calc commands) go into their packs' folders: a
+  pack starts only the programs it lists, from its own folder. The build makes their bytes, so the
+  product check reads the pack's other files (its declarations) and not the program; the pack digest,
+  which the registry and the record name, holds the program's bytes. The lists are `$packPrograms` of
+  the `.ps1` (`Package`, `Bin`, `Pack`) and `_hbs_pack_programs` of the `.cmd`
+  (`<package>:<bin>:<pack>`).
 - Output: one `[build-app] target\app\<name>` line per item, then `[build-app] OK: target\app\ is laid out;
   start target\app\hbstudio.exe` and exit 0 (dev: a `DEV-BUILD.txt` line, then `[build-app] OK:
   target\app\ is laid out from a dev build (not for distribution); start target\app\hbstudio.exe`). A
   failed shell check ends with `[build-app] REFUSED: ...; nothing was built.`, a failed build, a missing
-  executable or debugger driver, a missing source folder, a missing notice, a missing `third-party\` or
-  a missing template `pack.toml` with `[build-app] FAILED: ...; target\app\ was not changed.` (for a
-  notice or a template: `this tree has no file <path>`; for a folder: `this tree has no folder <name>\`),
+  executable, debugger driver or pack program, a missing source folder, a missing notice, a missing
+  `third-party\`, a missing template `pack.toml` or a missing `pack.toml` of a pack with a program with
+  `[build-app] FAILED: ...; target\app\ was not changed.` (for a notice, a template or a pack: `this tree
+  has no file <path>`; for a folder: `this tree has no folder <name>\`),
   a failure while laying out with `[build-app] FAILED: ...;
   target\app\ is incomplete.` (a program still running from `target\app\` keeps it from being removed);
   all exit 1. Another argument than `dev` (`DEV`, an empty one `""`, anything after `dev`) is refused
@@ -940,7 +948,8 @@ package ONB-2).
   `appFolder`): the layout is read from the lines of product source that form each name (the anchors
   in `Get-AppLayout` of `gate.ps1`: `engine_path` and `PRODUCT_PACKS` in `hbs_files` `src/places.rs`,
   `Install::beside` in `hbs_cli` `src/install.rs`, `conversation_places` in `hbstudio`
-  `src/inputs.rs`, the product pack table in `hbs_files` `src/product.rs`, the product place of the
+  `src/inputs.rs`, the product pack table and the table of product packs with programs in `hbs_files`
+  `src/product.rs`, the product place of the
   tests in `hbs_files` `src/fixtures/mod.rs`, the places that use them in `hbs_workspace` and
   `hbs_driver_std`). An anchor that no longer matches once fails, so a change of that code fails the
   gate until the scripts and the check follow it. Each script's lists (`$executables` and `$folders`
@@ -948,7 +957,11 @@ package ONB-2).
   layout's names, each executable with the package whose bin target (`cargo metadata`) builds it,
   each folder copied from the tree's folder of the same name; every executable name that product
   source (`crates\*\src\`) forms with `with_file_name` must be in the layout; each product pack's
-  `pack.toml` must be in the tree. The line `[gate] App folder: ...` names the layout. The
+  `pack.toml` must be in the tree. Each script's list of pack programs (`$packPrograms`,
+  `_hbs_pack_programs`) must hold exactly the programs of `PRODUCT_PROGRAM_PACKS`, each `bin/<bin>.exe`
+  of a bin target and built with that target's package; the pack's `pack.toml` must be in the tree and
+  name the program, and the program must not be in the tree (the scripts put it there from the
+  build). The line `[gate] App folder: ...` names the layout and the programs of product packs. The
   self-tests (`app-folder-*`, `build-app-*`, section "Self-tests") check this check on copies of
   those files, and run both scripts with stand-ins against the same layout, which they take from
   `gate.ps1` (they define its functions from their text there, so the rule is written once).
@@ -975,8 +988,9 @@ package ONB-2).
   `DEV-BUILD.txt`. The self-tests check them (`build-app-debugger-*`, `build-app-*-dev-*`): both scripts
   name the same debugger drivers, each a bin target of its package whose template's `pack.toml` lists it
   in `files` and runs it (`run = { program = "<bin>.exe" }`), and every template that runs a bin target
-  of the workspace is among them; the drivers link no external package that the six root packages do
-  not, so `notices\third-party\` covers them; a dev build lays out the same files from `target\debug\`
+  of the workspace is among them; the drivers link no external package that the root packages (those
+  of the executables and of the pack programs) do not, so `notices\third-party\` covers them; a dev
+  build lays out the same files from `target\debug\`
   with `DEV-BUILD.txt` of the same bytes in both shells, and a release build after it holds none.
 
 ## Portable ZIP (`ops\package-app.ps1`, `ops\package-app.cmd`)
@@ -1119,8 +1133,9 @@ both app folder scripts copy it whole to `target\app\notices\third-party\`.
 - **What it lists.** The external packages that a build of the roots compiles for
   `x86_64-pc-windows-msvc`: their normal dependencies, with the features that build turns on, at
   the versions of `Cargo.lock`. The roots are the packages whose bin targets make the app
-  folder's executables, read from the layout (`Get-ThirdPartyRoots` on `Get-AppLayout`: `hbs_cli`,
-  `hbs_control_mcp`, `hbs_driver_std`, `hbs_knowledge_mcp`, `hbs_simhost`, `hbstudio`). Workspace
+  folder's executables and the programs of its product packs, read from the layout
+  (`Get-ThirdPartyRoots` on `Get-AppLayout`: `hbs_cli`, `hbs_cmd_calc`, `hbs_control_mcp`,
+  `hbs_driver_std`, `hbs_knowledge_mcp`, `hbs_simhost`, `hbstudio`). Workspace
   members are left out. Procedural macros and the packages they use are in: they are normal
   dependencies, though they run in the compiler. The list is what
   `cargo tree --locked --offline --target x86_64-pc-windows-msvc -e normal --prefix none --format {p} -p <root> ...`
@@ -1512,27 +1527,33 @@ the OEM code page, the app folder scripts (the layout read from the code: every 
 executable name formed with `with_file_name` outside it; then for each shell, started from a folder
 below the root over a left-over `target\app\` with a file, a folder and a junction to a folder outside:
 exactly the names the code finds, each executable the bytes of its `target\release\` file, `packs\` and
-`templates\` file for file the repository's with each debugger driver in its template's folder (the
-bytes of its built file), each product pack's `pack.toml`, `notices\` holding exactly
+`templates\` file for file the repository's with each debugger driver in its template's folder and
+each program of a product pack in its pack's folder (the bytes of its built file), each product pack's
+`pack.toml`, `notices\` holding exactly
 the notices of the repository's policy entry at their paths with the repository's bytes and
 `notices\third-party\` file for file the repository's `third-party\`, one cargo start
-`build -j 2 --release --locked` with the `-p` and `--bin` of each executable and debugger driver, the
+`build -j 2 --release --locked` with the `-p` and `--bin` of each executable, debugger driver and pack program, the
 OK line and exit 0, the junction removed and the folder outside kept; cmd.exe keeps the caller's
 folder; both shells lay out the same files; with `dev`, the same from `target\debug\` with one cargo
 start `build -j 2 --locked`, `DEV-BUILD.txt` of the expected bytes and the dev OK line, both shells the
 same files, and a release build after it the release files without `DEV-BUILD.txt`; a failing build,
 a missing executable, a missing debugger driver of a dev build, a template `pack.toml` the tree lacks,
-a notice the tree lacks, a missing `third-party\` and a refused shell check
+a missing pack program of a dev build, the `pack.toml` of its pack the tree lacks, a notice the tree
+lacks, a missing `third-party\` and a refused shell check
 leave `target\app\` as it was with their last lines and exit 1, the refusal without a cargo start; an
 argument, an empty one (`""`), `DEV`, `dev dev` and `dev ""` refused with exit 2 before any start, in
 both shells; the debugger drivers named alike by both scripts and listed and run by their templates'
 `pack.toml`, every template that runs a workspace bin among them, a template that does not run its
 driver and a driver no script puts into its template reported, the drivers linking no external package
-the six roots do not), the portable ZIP scripts (section "Portable ZIP"), the app
+the roots do not; the programs of product packs read from the code, each script listing them and their
+packages among the roots), the portable ZIP scripts (section "Portable ZIP"), the app
 folder check of the gate (the repository passes; on copies of the files it reads, with the
 repository's notices entry, a renamed executable in the code, a changed
 source line, a new executable name formed with `with_file_name`, a `.ps1` lacking an executable, a
-`.cmd` naming another package and one lacking a folder, a product pack not in the tree, a notice taken
+`.cmd` naming another package and one lacking a folder, a product pack not in the tree, a `.ps1`
+lacking a pack program, a `.cmd` building it with another package into another pack, a program in the
+code that no bin target builds and one that is not `bin/<bin>.exe`, the `pack.toml` of the program's
+pack not in the tree and one that does not name it, the program in the tree, a notice taken
 out of the `.ps1`, out of the `.cmd`, out of the tree, and an assets entry taken out of the policy entry
 (its font is then read without a notice, and both scripts lay out a notice the entry no longer names),
 a font more that product source reads, a read whose file the scan cannot name, an assets entry that
@@ -1793,9 +1814,10 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     A compile-time read that is in neither fails, so a third-party file cannot come in unnoticed
     outside an own place; one put into an own place (`crates/*/src/`, `templates/`, ...) is not
     told from the repository's own files. The reads are those of every crate's `src/` (not
-    `src/fixtures/`), not only of the crates the six executables link: the same sweep as the
-    `with_file_name` names, and wider than what is carried today (48 of the 51 workspace
-    packages are linked; the two debugger drivers and `hbs_testkit` are not), never narrower.
+    `src/fixtures/`), not only of the crates the executables and the pack programs link: the same
+    sweep as the `with_file_name` names, and wider than what is carried today (49 of the 53
+    workspace packages are linked; the two debugger drivers, `hbs_keymap` and `hbs_testkit` are
+    not), never narrower.
     Test modules under `src/` are read too (the scan does not tell them apart); their files are
     own. The notices keep their tree paths below `notices\` so that two files of one name
     (`LICENSE-GPUI-APACHE` of `hbs_ui` and of `hbs_shell`) do not meet and a `NOTICE.md`'s links

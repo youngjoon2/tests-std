@@ -1,10 +1,10 @@
 # 코드 지도: 색인
 
-main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지, 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef`까지, 세 번째 블랙박스 검토 뒤의 고침 BB3-FIX의 몫은 꾸러미 BB3-FIX-DOC가 main `6756685e`까지, 외부 패키지의 소스를 저장소에 담은 VENDOR의 몫은 꾸러미 VENDOR-DOC가 main `6288a539`까지 맞췄다). 저장소의 뿌리 폴더, 크레이트 52개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
+main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지, 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef`까지, 세 번째 블랙박스 검토 뒤의 고침 BB3-FIX의 몫은 꾸러미 BB3-FIX-DOC가 main `6756685e`까지, 외부 패키지의 소스를 저장소에 담은 VENDOR의 몫은 꾸러미 VENDOR-DOC가 main `6288a539`까지 맞췄다). 저장소의 뿌리 폴더, 크레이트 53개(53째 `hbs_cmd_calc`는 꾸러미 CALC-N2), 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
 
 | 지도 | 다루는 것 |
 |---|---|
-| README.md(이 파일) | 뿌리 폴더, 크레이트 52개의 표, 기능에서 코드로, 고치는 법 |
+| README.md(이 파일) | 뿌리 폴더, 크레이트 53개의 표, 기능에서 코드로, 고치는 법 |
 | [pure.md](pure.md) | 순수 계층 열: 파일마다의 모듈, 입구, 주의, 시험 |
 | [io.md](io.md) | IO 계층, 창 없는 실행 파일, 시험 도구 `hbs_testkit`, 데이터 폴더 넷 |
 | [app.md](app.md) | 모델 넷, UI 열여덟(키트, 셸, 뷰 열여섯), 조립 `hbstudio` |
@@ -19,8 +19,8 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 | 경로 | 든 것 | 고치는 이 | 자세한 곳 |
 |---|---|---|---|
-| `crates/` | 크레이트 52개(`hbs_*`와 `hbstudio`). 크레이트마다 `src/`, `tests/`, 그리고 `Cargo.toml`. 순수 크레이트와 프로세스를 띄우는 크레이트는 자기 `clippy.toml`도 있다 | 꾸러미(범위 파일의 `path`). 모든 `Cargo.toml`과 `clippy.toml`은 보호 경로 | 2절, [pure.md](pure.md), [io.md](io.md), [app.md](app.md) |
-| `packs/` | 제품 팩 `std` 하나(`packs/std/`: 매니페스트, 타입 여섯, CSV 대응표) | 계약 변경 꾸러미. 한 바이트가 바뀌어도 팩 다이제스트와 기준 파일이 함께 바뀐다 | [io.md](io.md#packsstd) |
+| `crates/` | 크레이트 53개(`hbs_*`와 `hbstudio`. 53째 `hbs_cmd_calc`는 꾸러미 CALC-N2). 크레이트마다 `src/`, `tests/`, 그리고 `Cargo.toml`. 순수 크레이트와 프로세스를 띄우는 크레이트는 자기 `clippy.toml`도 있다 | 꾸러미(범위 파일의 `path`). 모든 `Cargo.toml`과 `clippy.toml`은 보호 경로 | 2절, [pure.md](pure.md), [io.md](io.md), [app.md](app.md) |
+| `packs/` | 제품 팩 둘: `std`(`packs/std/`: 매니페스트, 타입 여섯, CSV 대응표)와 `calc`(`packs/calc/`: 매니페스트와 손 계산 벡터. 그 프로그램 `bin/hbs-cmd-calc.exe`는 빌드가 짓는다, 꾸러미 CALC-N2) | 계약 변경 꾸러미. 한 바이트가 바뀌어도 팩 다이제스트(calc는 선언의 다이제스트)와 기준 파일이 함께 바뀐다 | [io.md](io.md#packsstd), [io.md](io.md#packscalc) |
 | `templates/` | 기술 파일 템플릿 여덟, Python 참조 어댑터, 디버거 팩 템플릿 둘(`rsp_debugger`, `t32_debugger`: 앱 실행 폴더에서 그 드라이버가 함께 든다, 꾸러미 ONB-2), 환영 쪽 예제 프로젝트 | 계약 변경 꾸러미(손 다이제스트 `fixtures/s4/transport/templates.digests`) | [io.md](io.md#templates) |
 | `conformance/` | 적합성 벡터 판 1(파일 일곱) | 계약 변경 꾸러미 | [io.md](io.md#conformance), [conformance.md](../../interfaces/conformance.md) |
 | `fixtures/` | 손으로 만든 시험 데이터(`s1`~`s10`)와 그 규칙·주인의 표 `fixtures/README.md` | 계약 변경 꾸러미. 구현 꾸러미에게는 읽기 전용 | [fixtures/README.md](../../../fixtures/README.md), [io.md](io.md#fixtures) |
@@ -28,8 +28,8 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `third-party/` | 제품 실행 파일이 링크하는 외부 패키지의 목록 `README.md`(이름, 판, 출처, 라이선스 식, 라이선스 파일)와 각 본문 `texts/<SHA-256 앞 16자리>.txt`. 앱 실행 폴더의 `notices\third-party\`로 옮겨진다 | 생성물: 손으로 고치지 않고 `tools/third-party.ps1`이 `vendor/`의 소스에서 쓴다. `Cargo.lock`이 링크되는 패키지나 판을 바꾸는 계약 꾸러미가 같은 커밋에서 `tools/vendor.ps1` 다음에 다시 쓴다(범위 파일의 `path third-party/**`, 판정 J79). gate의 `layers`가 목록과 본문을 본다 | [tools/README.md](../../../tools/README.md#third-party-licenses-toolsthird-partyps1-third-party), [runtime.md](../runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절 |
 | `vendor/` | `Cargo.lock`의 외부 패키지마다 폴더 `<이름>-<판>/` 하나(지을 때 636개: crates.io에서 598개, git 출처 여섯에서 38개)와 `.gitignore`(`!*`: 저장소의 무시 규칙이 닿지 않게). 작업공간을 `x86_64-pc-windows-msvc`로 빌드할 때 컴파일되는 패키지(309개)는 `cargo vendor`가 복사한 소스 그대로이고, 나머지(327개)는 `Cargo.toml`과 타깃마다 빈 대역 파일만 있다. 폴더마다 파일의 SHA-256을 적은 `.cargo-checksum.json`이 있다. cargo는 오프라인으로 이 폴더만 읽는다(`.cargo/config.toml`) | 생성물이고 보호 경로다. 손으로 고치지 않고 `tools/vendor.ps1`이 `Cargo.lock`과 cargo의 캐시에서 짓는다. 보호는 폴더 단위라 범위 파일의 `path vendor/**` 그 자체로만 고친다. `Cargo.lock`을 바꾸는 꾸러미가 같은 꾸러미에서 다시 짓는다(판정 J98). gate의 `vendor` 단계가 보고, 다른 트리 검사(형식, 링크, 훑기, 컴파일된 파일)는 이 폴더를 건너뛴다 | [tools/README.md](../../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml), [ADR 0055](../../adr/0055-vendored-dependencies.md), [setup.md](../../process/setup.md) 6절과 12절 |
 | `tools/` | gate(`tools/gate.ps1`), 자체 시험, 빌드 토큰 스크립트(`tools/cargo.ps1`, `tools/cargo.cmd`), `vendor/`와 `.cargo/config.toml`을 짓는 `tools/vendor.ps1`, 외부 패키지 라이선스 목록을 다시 쓰는 `tools/third-party.ps1`, 정책(`tools/policy/`) | 보호 경로. 크레이트를 들이지 않는 정책 조정은 주도 세션의 직접 커밋 | [tools/README.md](../../../tools/README.md) |
-| `ops/` | 셸 확인(`ops/env.ps1`, `ops/env.cmd`), 처음 준비(`ops/setup.cmd`), 꾸러미 worktree(`ops/worktree.ps1`), 앱 실행 폴더(`ops/build-app.ps1`, `ops/build-app.cmd`, 인자 `dev`는 개발 빌드), 배포 ZIP(`ops/package-app.ps1`, `ops/package-app.cmd`, 꾸러미 ONB-2), 커밋 hook의 원본(`ops/hooks/pre-commit`) | 보호 경로 | [setup.md](../../process/setup.md) |
-| `Cargo.toml` | 작업공간: `members` 52개, 의존의 판, 산출물 정책 | 보호 경로. 크레이트를 들이는 계약 꾸러미 | [tools/README.md](../../../tools/README.md)의 "Adding a crate", "Artifact policy" |
+| `ops/` | 셸 확인(`ops/env.ps1`, `ops/env.cmd`), 처음 준비(`ops/setup.cmd`), 꾸러미 worktree(`ops/worktree.ps1`), 앱 실행 폴더(`ops/build-app.ps1`, `ops/build-app.cmd`, 인자 `dev`는 개발 빌드. 디버거 드라이버는 그 템플릿 폴더에, 제품 팩의 프로그램은 그 팩 폴더에 넣는다), 배포 ZIP(`ops/package-app.ps1`, `ops/package-app.cmd`, 꾸러미 ONB-2), 커밋 hook의 원본(`ops/hooks/pre-commit`) | 보호 경로 | [setup.md](../../process/setup.md) |
+| `Cargo.toml` | 작업공간: `members` 53개, 의존의 판, 산출물 정책 | 보호 경로. 크레이트를 들이는 계약 꾸러미 | [tools/README.md](../../../tools/README.md)의 "Adding a crate", "Artifact policy" |
 | `Cargo.lock` | 잠근 의존 | 보호 경로 | [dependencies.md](../dependencies.md) |
 | `rust-toolchain.toml` | 툴체인 판 `1.98.1`과 `rustfmt`, `clippy`. 호스트(msvc)는 정하지 못해 폴더별 override가 고른다 | 보호 경로 | [setup.md](../../process/setup.md) 4절 |
 | `rustfmt.toml` | `edition = "2024"`, `newline_style = "Unix"` | 보호 경로 | |
@@ -46,9 +46,9 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 조율 가지 `coord`(보드, 꾸러미 폴더)는 제품 저장소의 트리 밖이다. 이 PC에서는 `D:\hbstudio-wt\coord`에 있다([setup.md](../../process/setup.md) 2절, [workflow.md](../../process/workflow.md) 2절).
 
-## 2. 크레이트 52개
+## 2. 크레이트 53개
 
-뿌리 `Cargo.toml`의 `members` 전부다(52번째 `hbs_keymap`은 계약 변경 KEY-C가 들였다). 계층은 `tools/policy/layers.json`의 `layer`이고 gate가 검사한다. 의존 규칙은 [overview.md](../overview.md) 3절(DR-1~DR-8), 책임의 규범은 [설계 11장](../../design/11-modules.md)이다. 실행 파일 칸의 "(시험)"은 시험만 쓰는 실행 파일이고, 견본은 `examples/`의 예제다.
+뿌리 `Cargo.toml`의 `members` 전부다(52번째 `hbs_keymap`은 계약 변경 KEY-C가, 53번째 `hbs_cmd_calc`는 꾸러미 CALC-N2가 들였다). 계층은 `tools/policy/layers.json`의 `layer`이고 gate가 검사한다. 의존 규칙은 [overview.md](../overview.md) 3절(DR-1~DR-8), 책임의 규범은 [설계 11장](../../design/11-modules.md)이다. 실행 파일 칸의 "(시험)"은 시험만 쓰는 실행 파일이고, 견본은 `examples/`의 예제다.
 
 | 크레이트 | 계층 | 책임 | 실행 파일 | 지도 | 계약 |
 |---|---|---|---|---|---|
@@ -78,6 +78,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `hbs_cli` | 실행 파일 | 엔진과 명령줄. 앱이 부리는 엔진(`hbs.exe engine`)과 CI 실행기가 같은 실행 파일이다 | `hbs.exe`(예제 `approval_session`) | [io.md](io.md#hbs_cli) | [hbs_cli.md](../../interfaces/hbs_cli.md) |
 | `hbs_simhost` | 실행 파일 | 시뮬레이터 호스트 | `hbs-sim.exe`, `hbs-sim-faults.exe`(시험) | [io.md](io.md#hbs_simhost) | [hbs_sim.md](../../interfaces/hbs_sim.md) 17~31절 |
 | `hbs_driver_std` | 실행 파일 | 기술 파일 실행기 | `hbs-driver-std.exe` | [io.md](io.md#hbs_driver_std) | [hbs_driver_std.md](../../interfaces/hbs_driver_std.md) |
+| `hbs_cmd_calc` | 실행 파일 | 제품 팩 `calc`의 계산 코드 명령 프로그램(꾸러미 CALC-N2) | `hbs-cmd-calc.exe` | [io.md](io.md#hbs_cmd_calc) | [hbs_catalog.md](../../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059) 「계산 코드 명령 팩 `calc`」 |
 | `hbs_driver_gdb` | 실행 파일 | GDB RSP 드라이버 | `hbs-driver-gdb.exe` | [io.md](io.md#hbs_driver_gdb) | [hbs_driver_gdb.md](../../interfaces/hbs_driver_gdb.md) |
 | `hbs_driver_t32` | 실행 파일 | TRACE32 드라이버 | `hbs-driver-t32.exe` | [io.md](io.md#hbs_driver_t32) | [hbs_driver_t32.md](../../interfaces/hbs_driver_t32.md) |
 | `hbstudio` | 실행 파일(gpui를 씀) | 조립만: 모델과 뷰를 묶고, 명령과 키를 등록하고, 창을 띄운다(창을 여는 한 곳 `app_window::open`이 바깥 모서리를 각지게 묻는다, [ADR 0049](../../adr/0049-square-window-corners.md)) | `hbstudio.exe`(견본 `studio_measure`, 장면 창 `uix_scenes`) | [app.md](app.md#hbstudio) | [hbstudio.md](../../interfaces/hbstudio.md) |
@@ -146,6 +147,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 |---|---|---|---|
 | 레지스트리 스냅샷, 명령 정의, 그룹 (FS-CMD-1, FS-CMD-2) | `hbs_catalog`, `hbs_script` | `crates/hbs_catalog/src/registry.rs`, `crates/hbs_catalog/src/group.rs`, `crates/hbs_plan/src/expand.rs` | [pure.md](pure.md#hbs_catalog), [pure.md](pure.md#hbs_plan) |
 | 코드 명령 (FS-CMD-3) | `hbs_link`, `hbs_engine` | `crates/hbs_link/src/command.rs`, `crates/hbs_engine/src/command.rs`, `crates/hbs_cli/src/packs/command/host.rs` | [io.md](io.md#hbs_link), [pure.md](pure.md#hbs_engine), [io.md](io.md#hbs_cli) |
+| 계산 코드 명령 팩 `calc`와 손 계산 벡터 (꾸러미 CALC-N2) | `hbs_cmd_calc`, `hbs_cli`, `hbs_files` | `crates/hbs_cmd_calc/src/calc.rs`, `crates/hbs_cmd_calc/src/serve.rs`, `crates/hbs_cli/src/packs/command_vectors.rs`, `crates/hbs_files/src/product.rs`, `packs/calc/pack.toml` | [io.md](io.md#hbs_cmd_calc), [io.md](io.md#packscalc), [io.md](io.md#hbs_cli) |
 
 ### 3.5 DUT 프로필과 벤치 (DUT)
 

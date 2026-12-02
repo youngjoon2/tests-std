@@ -1,0 +1,5 @@
+hbs-conformance-digests 1
+file|packs/calc/pack.toml|sha256:48dbf98942501bb304c6b688ad2c0eb32f7210b1fd09535ffc8d3f45cc4d3760
+file|packs/calc/vectors/calc.vectors.toml|sha256:7ad7ee7df6c42c995a10e31c1a5912be9370668596267c23f40c9564deed2d68
+program|packs/calc/bin/hbs-cmd-calc.exe
+declarations|calc|sha256:8677d0e1586b55377e9a25aab3c4761ca66532a277a80a36712c31175d0ba986

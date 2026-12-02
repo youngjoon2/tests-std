@@ -1772,6 +1772,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `fixtures/s11/suites/start.lines` | `hbs-lines 1 control` | 줄 차례로: 받는 묶음의 시작, `test_inputs`가 든 시작(읽기 거부), 선택이 비지 않은 시작(엔진의 `suite_selection`), 항목과 다른 `tests`(엔진의 `suite_entries`) |
 | `fixtures/s11/calc/calc.transcript` | `hbs-transcript 1` | 계산의 성공과 실패. `@HASH@`는 매니페스트 다이제스트의 자리 표시, `version`은 가린 `*`다 |
 | `fixtures/s11/calc/variants.lines` | `hbs-lines 1 bundle D` | 줄 차례로: 받는 계산 출력 넷(양, 정수, 참거짓, 낱말)과 실패의 `detail`, 거부하는 꼴 셋(시각이 든 계산 출력, 시각이 없는 측정 출력, `done`의 `detail`), 계산 명령의 콜백과 그 거부 답 |
+| `fixtures/s11/calc/program.transcript` | `hbs-transcript 1` | 프로그램 `hbs-cmd-calc.exe`의 몫(꾸러미 CALC-N2가 손으로 썼다): `initialize` 전의 실행과 두 번째 `initialize`의 거부(`rejected`), 까닭 넷의 `failed`와 `detail`, 그 뒤의 `done`, 다른 메서드와 팩에 없는 명령의 `unsupported`, 차원이 다른 인자의 `rejected`. 이 크레이트의 코덱이 아니라 `hbs_cmd_calc`의 `tests/process`가 프로세스에 대고 본다 |
 | `fixtures/s11/record5/v5.lines`, `suites/nightly.run.jsonl`, `calc/calc.run.jsonl` | 판 5 | 기록 줄의 왕복(구현 꾸러미) |
 
 - 이 판의 시험: `tests/command/mod.rs`의 `the_computed_output_types_hold_their_parts`(새 타입의 값과 거부 답의 철자). 손 바이트의 읽기와 쓰기, 거부는 구현 꾸러미가 쓴다(LB-N: `control.lines`, SUITE-N1: `start.lines`, CALC-N1: `calc.transcript`, `variants.lines`, 판 5 줄).

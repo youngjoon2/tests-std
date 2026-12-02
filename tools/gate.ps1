@@ -1071,7 +1071,11 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
 # source that forms it (Get-AppLayout); each script's lists of executables and folders must hold
 # exactly those names, each executable with the package whose bin target builds it; every
 # executable name that product source (crates\*\src\) forms with with_file_name must be in the
-# layout. The notices folder of the app folder holds the licenses and notices the policy entry
+# layout. The programs of product packs (hbs_files::PRODUCT_PROGRAM_PACKS, each bin/<bin>.exe of
+# its pack) are those each script's list of pack programs builds and puts into
+# <pack place>\<pack>\bin\, each with the package of its bin target; the pack's manifest is in the
+# tree and names the program, the program is not. The notices folder of the app folder holds the
+# licenses and notices the policy entry
 # appFolder.notices names, each at its path in the tree (Get-AppNotices): each script's notice
 # list holds exactly those files; every file that product source reads at compile time is a
 # third-party file with its notices or a file of the repository's own places; every crate's
@@ -1103,9 +1107,12 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
     # What the code finds in the app folder: Entries (Name; Kind file or folder; From, the
     # repository folder a folder is a copy of; What, the code that finds it), Bins (bin target ->
     # package, for every bin target of the workspace packages $Packages), Packs (the product pack
-    # place's name), PackIds (the product packs hbs-driver-std.exe reads below it), Swept (the
-    # executable names product source forms with with_file_name, from the .rs files of $Files
-    # under crates\*\src\) and Problems.
+    # place's name), PackIds (the product packs hbs-driver-std.exe reads below it), Programs (the
+    # programs of product packs that this build makes, hbs_files::PRODUCT_PROGRAM_PACKS: each
+    # Pack, the pack's id; Path, the file the pack lists, bin/<Bin>.exe; Bin, the bin target that
+    # builds it; Package, the package of that bin target), Swept (the executable names product
+    # source forms with with_file_name, from the .rs files of $Files under crates\*\src\) and
+    # Problems.
     $ordinal = [StringComparison]::Ordinal
     $problems = New-Object 'Collections.Generic.List[string]'
     $entries = New-Object 'Collections.Generic.List[object]'
@@ -1160,6 +1167,34 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
     $ids = @()
     if ($null -ne $table) { $ids = @([regex]::Matches($table, 'id: "(?<id>[^"]+)"') | ForEach-Object { $_.Groups['id'].Value }) }
     if ($ids.Count -eq 0) { $problems.Add('no product pack id read from hbs_files::PRODUCT_PACK_TABLE') }
+    # The programs of product packs: a file a pack lists that this build makes (its bytes differ
+    # from build to build, so the pack is checked by its other files). Each is bin/<bin>.exe of a
+    # bin target of the workspace; the scripts build it and put it at <pack place>\<id>\bin\ of
+    # the app folder. The table may be empty.
+    $programTable = Find-SourceName $Root 'crates/hbs_files/src/product.rs' '(?s)pub const PRODUCT_PROGRAM_PACKS: &\[ExpectedProgramPack\] = &\[(?<name>.*?)\];' 'the product packs with programs (hbs_files::PRODUCT_PROGRAM_PACKS)' $problems
+    $programs = New-Object 'Collections.Generic.List[object]'
+    $programKeys = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    if ($null -ne $programTable) {
+        foreach ($pack in [regex]::Matches($programTable, '(?s)ExpectedProgramPack \{(?<body>.*?)\}')) {
+            $packId = [regex]::Matches($pack.Groups['body'].Value, 'id: "(?<id>[^"]+)"')
+            $list = [regex]::Matches($pack.Groups['body'].Value, 'programs: &\[(?<list>[^\]]*)\]')
+            if ($packId.Count -ne 1 -or $list.Count -ne 1) {
+                $problems.Add("an entry of hbs_files::PRODUCT_PROGRAM_PACKS has $($packId.Count) id(s) and $($list.Count) list(s) of programs in the form the gate reads, not one of each")
+                continue
+            }
+            $id = $packId[0].Groups['id'].Value
+            foreach ($listed in [regex]::Matches($list[0].Groups['list'].Value, '"(?<p>[^"]*)"')) {
+                $path = $listed.Groups['p'].Value
+                $shape = [regex]::Match($path, '^bin/(?<bin>[^/\\]+)\.exe$')
+                if (-not $shape.Success) { $problems.Add("the product pack $id lists the program $path (hbs_files::PRODUCT_PROGRAM_PACKS), not bin/<bin>.exe, where the scripts put a program"); continue }
+                if (-not $programKeys.Add("$id/$path")) { $problems.Add("hbs_files::PRODUCT_PROGRAM_PACKS lists the program $path of the product pack $id twice"); continue }
+                $bin = $shape.Groups['bin'].Value
+                $owner = $null
+                if (-not $bins.TryGetValue($bin, [ref]$owner)) { $problems.Add("no bin target of the workspace builds $bin.exe, the program $path of the product pack $id (hbs_files::PRODUCT_PROGRAM_PACKS)"); continue }
+                $programs.Add([pscustomobject]@{ Pack = $id; Path = $path; Bin = $bin; Package = $owner })
+            }
+        }
+    }
 
     # Every executable name product source forms with with_file_name (a literal, or a constant of
     # the same file) is one the layout holds.
@@ -1181,7 +1216,7 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
         }
     }
     if ($swept.Count -eq 0) { $problems.Add('the sweep found no executable name formed with with_file_name') }
-    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Swept = $swept.ToArray(); Problems = $problems }
+    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Programs = $programs.ToArray(); Swept = $swept.ToArray(); Problems = $problems }
 }
 
 function Test-NoticePlace([string]$Path, [string]$Place) {
@@ -1299,8 +1334,9 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
     # The layout each script declares: Ps1 and Cmd, each with Executables (Package, Bin: the
     # package and the bin target that builds <Bin>.exe), Folders (copied from the tree's
     # folders of the same name), NoticeFolder and Notices (the tree's files copied below that
-    # folder at their paths, written with '/') and ThirdParty (the tree's folder copied whole
-    # below it); $null for a script that is not there or not read.
+    # folder at their paths, written with '/'), ThirdParty (the tree's folder copied whole
+    # below it) and Programs (Package, Bin, Pack: the programs of product packs, each <Bin>.exe
+    # put into <pack place>\<Pack>\bin\); $null for a script that is not there or not read.
     $ordinal = [StringComparison]::Ordinal
     $result = [pscustomobject]@{ Ps1 = $null; Cmd = $null }
     $path = Join-Path $Root $Ps1
@@ -1312,12 +1348,14 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
         $noticeFolders = [regex]::Matches($text, "(?m)^\`$noticeFolder = '(?<f>[^'\r\n]*)'\r?$")
         $noticeBlocks = [regex]::Matches($text, '(?ms)^\$notices = @\(\r?\n(?<body>.*?)^\)')
         $thirdParties = [regex]::Matches($text, "(?m)^\`$thirdParty = '(?<f>[^'\r\n]*)'\r?$")
+        $programBlocks = [regex]::Matches($text, '(?ms)^\$packPrograms = @\(\r?\n(?<body>.*?)^\)')
         if ($blocks.Count -ne 1) { $Problems.Add("$Ps1 lists its executables (`$executables = @( ... )) $($blocks.Count) time(s) in the form the gate reads, not once") }
         if ($lists.Count -ne 1) { $Problems.Add("$Ps1 lists its folders (`$folders = @( ... )) $($lists.Count) time(s) in the form the gate reads, not once") }
         if ($noticeFolders.Count -ne 1) { $Problems.Add("$Ps1 names its notices folder (`$noticeFolder = '...') $($noticeFolders.Count) time(s) in the form the gate reads, not once") }
         if ($noticeBlocks.Count -ne 1) { $Problems.Add("$Ps1 lists its notices (`$notices = @( ... )) $($noticeBlocks.Count) time(s) in the form the gate reads, not once") }
         if ($thirdParties.Count -ne 1) { $Problems.Add("$Ps1 names the folder of the license texts of the linked packages (`$thirdParty = '...') $($thirdParties.Count) time(s) in the form the gate reads, not once") }
-        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1 -and $thirdParties.Count -eq 1) {
+        if ($programBlocks.Count -ne 1) { $Problems.Add("$Ps1 lists the programs of product packs (`$packPrograms = @( ... )) $($programBlocks.Count) time(s) in the form the gate reads, not once") }
+        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1 -and $thirdParties.Count -eq 1 -and $programBlocks.Count -eq 1) {
             $entry = New-Object Text.RegularExpressions.Regex("^\s*\[pscustomobject\]@\{\s*Package\s*=\s*'(?<p>[^']+)'\s*;\s*Bin\s*=\s*'(?<b>[^']+)'\s*\}\s*$")
             $executables = @()
             foreach ($line in ($blocks[0].Groups['body'].Value -split '\r?\n')) {
@@ -1335,7 +1373,15 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
                 if ($m.Success) { $notices += $m.Groups['n'].Value }
                 else { $Problems.Add("$Ps1 has a line in its list of notices that the gate does not read: $($line.Trim())") }
             }
-            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices; ThirdParty = $thirdParties[0].Groups['f'].Value }
+            $program = New-Object Text.RegularExpressions.Regex("^\s*\[pscustomobject\]@\{\s*Package\s*=\s*'(?<p>[^']+)'\s*;\s*Bin\s*=\s*'(?<b>[^']+)'\s*;\s*Pack\s*=\s*'(?<k>[^']+)'\s*\}\s*$")
+            $programs = @()
+            foreach ($line in ($programBlocks[0].Groups['body'].Value -split '\r?\n')) {
+                if ($line.Trim().Length -eq 0 -or $line.Trim().StartsWith('#', $ordinal)) { continue }
+                $m = $program.Match($line)
+                if ($m.Success) { $programs += [pscustomobject]@{ Package = $m.Groups['p'].Value; Bin = $m.Groups['b'].Value; Pack = $m.Groups['k'].Value } }
+                else { $Problems.Add("$Ps1 has a line in its list of the programs of product packs that the gate does not read: $($line.Trim())") }
+            }
+            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices; ThirdParty = $thirdParties[0].Groups['f'].Value; Programs = $programs }
         }
     }
     $path = Join-Path $Root $Cmd
@@ -1350,12 +1396,12 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
         }
         # The notices: their folder, their paths with '\' (the gate compares them with '/'), and
         # the folder of the license texts of the linked packages.
-        foreach ($key in @('_hbs_notice_folder', '_hbs_notices', '_hbs_third_party')) {
+        foreach ($key in @('_hbs_notice_folder', '_hbs_notices', '_hbs_third_party', '_hbs_pack_programs')) {
             $found = [regex]::Matches($text, '(?m)^set "' + $key + '=(?<v>[^"\r\n]*)"\r?$')
             if ($found.Count -ne 1) { $Problems.Add("$Cmd sets $key $($found.Count) time(s) in the form the gate reads (set `"$key=...`"), not once"); continue }
             $values[$key] = @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))
         }
-        if ($values.Count -eq 6) {
+        if ($values.Count -eq 7) {
             $binList = @($values['_hbs_bins']); $packageList = @($values['_hbs_packages'])
             $folderList = @($values['_hbs_notice_folder']); $thirdList = @($values['_hbs_third_party'])
             $notices = @()
@@ -1363,12 +1409,19 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
                 if ($name.IndexOf([char]'/') -ge 0) { $Problems.Add("$Cmd names the notice $name with '/'; its paths are written with '\'") }
                 $notices += $name.Replace('\', '/')
             }
+            # The programs of product packs, each <package>:<bin>:<pack>.
+            $programs = @()
+            foreach ($triple in @($values['_hbs_pack_programs'])) {
+                $parts = $triple.Split(':')
+                if ($parts.Count -ne 3 -or @($parts | Where-Object { $_.Length -eq 0 }).Count -gt 0) { $Problems.Add("$Cmd names the program '$triple' in _hbs_pack_programs, not <package>:<bin>:<pack>"); continue }
+                $programs += [pscustomobject]@{ Package = $parts[0]; Bin = $parts[1]; Pack = $parts[2] }
+            }
             if ($binList.Count -ne $packageList.Count) { $Problems.Add("$Cmd names $($binList.Count) bin(s) in _hbs_bins and $($packageList.Count) package(s) in _hbs_packages, which pair by position") }
             elseif ($folderList.Count -ne 1) { $Problems.Add("$Cmd names $($folderList.Count) folder(s) in _hbs_notice_folder, not one") }
             elseif ($thirdList.Count -ne 1) { $Problems.Add("$Cmd names $($thirdList.Count) folder(s) in _hbs_third_party, not one") }
             else {
                 $executables = @(for ($k = 0; $k -lt $binList.Count; $k++) { [pscustomobject]@{ Package = [string]$packageList[$k]; Bin = [string]$binList[$k] } })
-                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices; ThirdParty = [string]$thirdList[0] }
+                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices; ThirdParty = [string]$thirdList[0]; Programs = $programs }
             }
         }
     }
@@ -1407,6 +1460,17 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
         foreach ($id in $layout.PackIds) {
             $want = "$($packFolder[0].From)/$id/pack.toml"
             if (-not $fileSet.Contains($want)) { $problems.Add("the product pack $id (hbs_files::PRODUCT_PACK_TABLE) has no $want in the tree, so the app folder would lack it") }
+        }
+        # A pack with a program: its manifest is in the tree and names the program; the program
+        # is not (the scripts put it there from the build).
+        foreach ($program in @($layout.Programs)) {
+            $manifest = "$($packFolder[0].From)/$($program.Pack)/pack.toml"
+            if (-not $fileSet.Contains($manifest)) { $problems.Add("the product pack $($program.Pack) (hbs_files::PRODUCT_PROGRAM_PACKS) has no $manifest in the tree, so the app folder would lack it"); continue }
+            if ([IO.File]::ReadAllText((Join-Path $Root $manifest)).IndexOf('"' + $program.Path + '"', $ordinal) -lt 0) {
+                $problems.Add("$manifest does not name $($program.Path), the program hbs_files::PRODUCT_PROGRAM_PACKS lists for it")
+            }
+            $placed = "$($packFolder[0].From)/$($program.Pack)/$($program.Path)"
+            if ($fileSet.Contains($placed)) { $problems.Add("the tree holds $placed, the program the scripts put into the app folder from the build") }
         }
     }
     foreach ($script in @([pscustomobject]@{ Name = $Ps1; Declared = $scripts.Ps1 }, [pscustomobject]@{ Name = $Cmd; Declared = $scripts.Cmd })) {
@@ -1447,6 +1511,21 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
         # The license texts of the linked packages: the folder of the policy entry, copied whole.
         if ($null -ne $noticed.ThirdParty -and -not [string]::Equals([string]$script.Declared.ThirdParty, [string]$noticed.ThirdParty.Folder, $ordinal)) {
             $problems.Add("$($script.Name) copies the license texts of the linked packages from $($script.Declared.ThirdParty)\, not from $($noticed.ThirdParty.Folder)\ (policy appFolder.notices.thirdParty.folder)")
+        }
+        # The programs of product packs: exactly those of the code, each built by the package
+        # whose bin target it is.
+        $wanted = [string[]]@($layout.Programs | ForEach-Object { "$($_.Pack):$($_.Bin)" })
+        $distinct = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+        foreach ($program in @($script.Declared.Programs)) {
+            $key = "$($program.Pack):$($program.Bin)"
+            if (-not $distinct.Add($key)) { $problems.Add("$($script.Name) lists the program $($program.Bin).exe of the product pack $($program.Pack) twice") }
+            if ([Array]::IndexOf($wanted, $key) -lt 0) { $problems.Add("$($script.Name) puts $($program.Bin).exe into $($layout.Packs)\$($program.Pack)\bin\, which hbs_files::PRODUCT_PROGRAM_PACKS does not list as a program of the product pack $($program.Pack)") }
+            $owner = $null
+            if (-not $layout.Bins.TryGetValue([string]$program.Bin, [ref]$owner)) { $problems.Add("$($script.Name) builds bin $($program.Bin) of package $($program.Package), and no package of the workspace has that bin target") }
+            elseif (-not [string]::Equals($owner, [string]$program.Package, $ordinal)) { $problems.Add("$($script.Name) builds bin $($program.Bin) with package $($program.Package); that bin target belongs to $owner") }
+        }
+        foreach ($program in @($layout.Programs)) {
+            if (-not $distinct.Contains("$($program.Pack):$($program.Bin)")) { $problems.Add("$($script.Name) does not put $($program.Bin).exe into $($layout.Packs)\$($program.Pack)\bin\, the program $($program.Path) of the product pack $($program.Pack) (hbs_files::PRODUCT_PROGRAM_PACKS)") }
         }
     }
     return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Notices = $noticed; Scripts = $scripts }
@@ -1949,14 +2028,15 @@ function Read-ThirdPartySpec($Spec, $Problems) {
 }
 
 function Get-ThirdPartyRoots($Layout) {
-    # The packages whose bin targets build the executables of the app folder (Get-AppLayout), in
-    # ordinal order: the roots of the graph the list covers.
+    # The packages whose bin targets build the executables of the app folder and the programs of
+    # its product packs (Get-AppLayout), in ordinal order: the roots of the graph the list covers.
     $set = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
     foreach ($entry in @($Layout.Entries)) {
         if (-not [string]::Equals([string]$entry.Kind, 'file', [StringComparison]::Ordinal) -or -not $entry.Name.EndsWith('.exe', [StringComparison]::Ordinal)) { continue }
         $bin = $entry.Name.Substring(0, $entry.Name.Length - 4)
         if ($Layout.Bins.ContainsKey($bin)) { [void]$set.Add([string]$Layout.Bins[$bin]) }
     }
+    foreach ($program in @($Layout.Programs)) { [void]$set.Add([string]$program.Package) }
     return [string[]]@($set)
 }
 
@@ -3019,7 +3099,7 @@ try {
             $errors += @($app.Problems | ForEach-Object { "app folder: $_" })
             $shown = @($app.Layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
             $notices = $app.Notices
-            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them, and $($notices.Folder)\ with the $(@($notices.Files).Count) license and notice file(s) of the policy entry appFolder.notices; product packs [$(@($app.Layout.PackIds) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout; $($notices.Reads) compile-time read(s) under crates/*/src/: $($notices.Own) of files in the repository's own places, the others of $(@($notices.Assets).Count) third-party file(s), each with its notices"
+            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them, and $($notices.Folder)\ with the $(@($notices.Files).Count) license and notice file(s) of the policy entry appFolder.notices; product packs [$(@($app.Layout.PackIds) -join ', ')]; programs of product packs [$(@($app.Layout.Programs | ForEach-Object { "$($app.Layout.Packs)\$($_.Pack)\$($_.Path.Replace('/', '\'))" }) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout; $($notices.Reads) compile-time read(s) under crates/*/src/: $($notices.Own) of files in the repository's own places, the others of $(@($notices.Assets).Count) third-party file(s), each with its notices"
             # The license texts of the linked packages (policy appFolder.notices.thirdParty): the
             # tree's folder is what tools\third-party.ps1 writes from Cargo.lock and the sources.
             $third = $notices.ThirdParty
