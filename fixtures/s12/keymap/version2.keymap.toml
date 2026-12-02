@@ -1,0 +1,5 @@
+version = 2
+
+[[bind]]
+key = "ctrl-k ctrl-r"
+action = "shell.run.start"

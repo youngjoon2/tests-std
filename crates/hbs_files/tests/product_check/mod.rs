@@ -8,9 +8,12 @@ use std::fs;
 use std::path::Path;
 
 use hbs_catalog::fixtures::digest_std_pack;
-use hbs_catalog::{PackPlace, PackState};
+use hbs_catalog::{PackPlace, PackState, PartProblem};
 use hbs_files::fixtures::product_place;
-use hbs_files::{PRODUCT_PACK_TABLE, PackPlaces, load_registry, product_state};
+use hbs_files::{
+    PRODUCT_PACK_TABLE, PRODUCT_PROGRAM_PACKS, PackPlaces, load_registry, product_digest,
+    product_state,
+};
 use hbs_schema::Digest;
 use hbs_schema::fixtures::type_name;
 
@@ -108,9 +111,12 @@ fn only_the_id_the_version_and_the_digest_of_an_entry_are_product() {
 }
 
 /// The repository's product place: the std pack is `Product`, and the loader reads the version
-/// and the license its manifest declares (0.7.1, `MIT OR Apache-2.0`, ADR 0048). Slips: the
-/// manifest left at the placeholder `LicenseRef-hbstudio` or at the version before the revision,
-/// a license the loader does not carry from the manifest.
+/// and the license its manifest declares (0.7.1, `MIT OR Apache-2.0`, ADR 0048). The calc pack
+/// beside it (package CALC-N2) lists its program, which a build makes and the repository does not
+/// hold: there it is `ProductUnverified` with that one file missing, never `Product` without its
+/// program. Slips: the manifest left at the placeholder `LicenseRef-hbstudio` or at the version
+/// before the revision, a license the loader does not carry from the manifest, a pack with a
+/// missing program taken as verified.
 #[test]
 fn the_repository_s_std_pack_is_product() {
     let parts = load_registry(&product_only(&product_place()), None, &[]);
@@ -119,8 +125,20 @@ fn the_repository_s_std_pack_is_product() {
         .iter()
         .map(|part| (part.folder.clone(), part.state))
         .collect();
-    assert_eq!(states, [("std".to_owned(), PackState::Product)]);
-    let Some(manifest) = &parts.packs[0].manifest else {
+    assert_eq!(
+        states,
+        [
+            ("calc".to_owned(), PackState::ProductUnverified),
+            ("std".to_owned(), PackState::Product)
+        ]
+    );
+    assert_eq!(
+        parts.packs[0].problems,
+        [PartProblem::Missing {
+            file: "bin/hbs-cmd-calc.exe".to_owned()
+        }]
+    );
+    let Some(manifest) = &parts.packs[1].manifest else {
         panic!("the std manifest was not read: {parts:?}");
     };
     assert_eq!(
@@ -265,4 +283,173 @@ fn remove_tree(place: &Path) {
         panic!("removing {} failed: {error}", place.display());
     }
     make(place);
+}
+
+/// The program table holds calc once (package CALC-N2): the version of `packs/calc/pack.toml`,
+/// the program and the digest of the declarations computed by hand
+/// (`fixtures/s11/calc/calc.digests`, `sha256sum` and `Get-FileHash`), each declaration file of
+/// the repository with its hand digest and the bytes of the contract's hand fixture
+/// (`fixtures/s11/calc/`). Slips: a declarations digest of other bytes (calc would be
+/// unverified), the program's bytes put in the digest (no build would be verified), a manifest
+/// in the product place that is not the contract's.
+#[test]
+fn the_program_table_holds_calc_with_the_hand_computed_digest_of_its_declarations() {
+    let [calc] = PRODUCT_PROGRAM_PACKS else {
+        panic!("one product pack with a program: {PRODUCT_PROGRAM_PACKS:?}");
+    };
+    assert_eq!((calc.id, calc.version), ("calc", "1.0.0"));
+    let place = product_place();
+    let manifest = std::fs::read(place.join("calc/pack.toml")).unwrap();
+    assert_eq!(
+        manifest,
+        include_bytes!("../../../../fixtures/s11/calc/pack.toml")
+    );
+    assert_eq!(
+        std::fs::read(place.join("calc/vectors/calc.vectors.toml")).unwrap(),
+        include_bytes!("../../../../fixtures/s11/calc/calc.vectors.toml")
+    );
+    assert!(
+        String::from_utf8_lossy(&manifest)
+            .lines()
+            .any(|line| line == format!("version = \"{}\"", calc.version))
+    );
+    let golden = include_str!("../../../../fixtures/s11/calc/calc.digests");
+    let mut lines = golden.lines();
+    assert_eq!(lines.next(), Some("hbs-conformance-digests 1"));
+    let mut files = 0;
+    for row in lines {
+        let fields = row.split('|').collect::<Vec<_>>();
+        match fields.as_slice() {
+            ["file", path, hash] => {
+                let path = path.strip_prefix("packs/").unwrap();
+                assert_eq!(
+                    hbs_files::digest(&std::fs::read(place.join(path)).unwrap()).as_str(),
+                    *hash
+                );
+                files += 1;
+            }
+            ["program", path] => {
+                assert_eq!(
+                    calc.programs.to_vec(),
+                    [path.strip_prefix("packs/calc/").unwrap()]
+                );
+            }
+            ["declarations", "calc", hash] => assert_eq!(calc.declarations, *hash),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(files, 2);
+}
+
+/// Copies the calc pack of the repository into `<place>\calc` with `program` as the bytes of its
+/// program.
+fn copy_calc(place: &Path, program: &[u8]) {
+    let from = product_place().join("calc");
+    let to = place.join("calc");
+    for relative in ["pack.toml", "vectors/calc.vectors.toml"] {
+        write(&to.join(relative), read(&from.join(relative)));
+    }
+    write(&to.join("bin").join("hbs-cmd-calc.exe"), program);
+}
+
+/// A scratch product place with the calc pack: `Product` with one program and with another (the
+/// check does not look at the program's bytes, which differ from build to build, while the pack
+/// digest of the registry does); `ProductUnverified` when the program is missing (with that
+/// problem), when one byte of a declaration changed, and when the manifest's version changed.
+/// Slips: the program's bytes compared (no build verified), a pack without its program taken as
+/// verified, a check of the program alone, a version left out.
+#[test]
+fn a_copy_of_the_calc_pack_is_product_with_any_program_until_a_declaration_differs() {
+    let (root, folder) = scratch("files-product-calc");
+    let place = folder.join("제품 자리");
+    let state_and_digest = || {
+        let parts = load_registry(&product_only(&place), None, &[]);
+        assert_eq!(parts.packs.len(), 1, "{parts:?}");
+        (parts.packs[0].state, parts.packs[0].digest.clone())
+    };
+    copy_calc(&place, b"EXAMPLE program of one build");
+    let (state, first) = state_and_digest();
+    assert_eq!(state, PackState::Product);
+    copy_calc(&place, b"EXAMPLE program of another build");
+    let (state, second) = state_and_digest();
+    assert_eq!(state, PackState::Product);
+    assert!(first.is_some() && second.is_some() && first != second);
+
+    std::fs::remove_file(place.join("calc").join("bin").join("hbs-cmd-calc.exe")).unwrap();
+    let parts = load_registry(&product_only(&place), None, &[]);
+    assert_eq!(parts.packs[0].state, PackState::ProductUnverified);
+    assert_eq!(
+        parts.packs[0].problems,
+        [PartProblem::Missing {
+            file: "bin/hbs-cmd-calc.exe".to_owned()
+        }]
+    );
+    remove_tree(&place);
+
+    copy_calc(&place, b"EXAMPLE program");
+    let vectors = place.join("calc").join("vectors").join("calc.vectors.toml");
+    let mut bytes = read(&vectors);
+    bytes.push(b'\n');
+    write(&vectors, &bytes);
+    assert_eq!(state_and_digest().0, PackState::ProductUnverified);
+    remove_tree(&place);
+
+    copy_calc(&place, b"EXAMPLE program");
+    replace_once(
+        &place.join("calc").join("pack.toml"),
+        "version = \"1.0.0\"",
+        "version = \"1.0.1\"",
+    );
+    assert_eq!(state_and_digest().0, PackState::ProductUnverified);
+    remove(&root);
+}
+
+/// The digest the check compares: a pack of the program table by its declarations alone, `None`
+/// without its program; any other pack by all its listed files. And the declarations digest is
+/// `Product` for calc alone: not under another id or version, not for std, and calc's whole pack
+/// digest is not. Slips: the program table applied to every id (std's digest would leave out a
+/// file), the declarations digest taken for any pack, a pack digest with the program accepted.
+#[test]
+fn the_product_digest_leaves_out_only_the_programs_of_the_program_table() {
+    let file = |path: &str, fill: char| (path.to_owned(), hbs_schema::fixtures::digest(fill));
+    let declared = [
+        file("pack.toml", 'a'),
+        file("vectors/calc.vectors.toml", 'b'),
+    ];
+    let mut whole = declared.to_vec();
+    whole.push(file("bin/hbs-cmd-calc.exe", 'c'));
+    let calc = type_name("calc");
+    assert_eq!(
+        product_digest(&calc, &whole),
+        Some(hbs_files::pack_digest(&declared))
+    );
+    assert_eq!(product_digest(&calc, &declared), None);
+    assert_eq!(
+        product_digest(&type_name("std"), &whole),
+        Some(hbs_files::pack_digest(&whole))
+    );
+    let declarations = Digest::new(PRODUCT_PROGRAM_PACKS[0].declarations).unwrap();
+    assert_eq!(
+        product_state(&calc, "1.0.0", Some(&declarations)),
+        PackState::Product
+    );
+    for (id, version, why) in [
+        ("calc", "1.0.1", "version"),
+        ("calc2", "1.0.0", "id"),
+        ("std", "0.7.1", "another table's id"),
+    ] {
+        assert_eq!(
+            product_state(&type_name(id), version, Some(&declarations)),
+            PackState::ProductUnverified,
+            "{why}"
+        );
+    }
+    assert_eq!(
+        product_state(&calc, "1.0.0", Some(&hbs_files::pack_digest(&whole))),
+        PackState::ProductUnverified
+    );
+    assert_eq!(
+        product_state(&calc, "1.0.0", None),
+        PackState::ProductUnverified
+    );
 }

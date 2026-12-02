@@ -1,0 +1,23 @@
+hbs-transcript 1 calc program on one connection: a run before initialize, the four failure words of CALC-N2 acceptance 2, a done after them, and the requests it refuses
+> {"id":"rpc:1","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.diff@1","args":{},"roles":{},"deadline_ms":5000}}
+< {"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"command.run before initialize"}},"id":"rpc:1","jsonrpc":"2.0"}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-cmd-calc","version":"*"},"manifest_sha256":"@HASH@"}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.from_count@1","args":{"count":{"value":"170141183460469231731687303715884105727","as":"int"},"lsb":{"value":"2","unit":"mA"}},"roles":{},"deadline_ms":5000}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"outcome":"failed","outputs":{},"detail":"overflow"}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.resistance@1","args":{"voltage":{"value":"1","unit":"V"},"current":{"value":"0","unit":"mA"}},"roles":{},"deadline_ms":5000}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"outcome":"failed","outputs":{},"detail":"division_by_zero"}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.capture_number@1","args":{"text":{"value":"STAT","as":"text"},"pattern":{"value":"VBAT=(\\d+)","as":"text"},"unit":{"value":"mV","as":"unit"}},"roles":{},"deadline_ms":5000}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"outcome":"failed","outputs":{},"detail":"no_capture"}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.matches@1","args":{"text":{"value":"STAT","as":"text"},"pattern":{"value":"(","as":"text"}},"roles":{},"deadline_ms":5000}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"outcome":"failed","outputs":{},"detail":"pattern_invalid"}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.bits@1","args":{"value":{"value":"165","as":"int"},"mask":{"value":"240","as":"int"},"shift":{"value":"4","as":"int"}},"roles":{},"deadline_ms":5000}}
+< {"id":"rpc:7","jsonrpc":"2.0","result":{"outcome":"done","outputs":{"value":{"value":"10","as":"int","origin":"computed"}}}}
+> {"id":"rpc:8","jsonrpc":"2.0","method":"device.open","params":{}}
+< {"error":{"code":5,"message":"unsupported","data":{"kind":"unsupported","detail":"device.open is not a method of a code command program"}},"id":"rpc:8","jsonrpc":"2.0"}
+> {"id":"rpc:9","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.mean@1","args":{},"roles":{},"deadline_ms":5000}}
+< {"error":{"code":5,"message":"unsupported","data":{"kind":"unsupported","detail":"calc.mean@1 is not a command of the calc pack"}},"id":"rpc:9","jsonrpc":"2.0"}
+> {"id":"rpc:10","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.diff@1","args":{"a":{"value":"1","unit":"V"},"b":{"value":"1","unit":"A"}},"roles":{},"deadline_ms":5000}}
+< {"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"argument b: the unit A is not a unit of the declared dimension in the product unit table"}},"id":"rpc:10","jsonrpc":"2.0"}
+> {"id":"rpc:11","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
+< {"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"initialize after initialize"}},"id":"rpc:11","jsonrpc":"2.0"}

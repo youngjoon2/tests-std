@@ -2216,6 +2216,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_cmd_calc"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_rpc",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_wire",
+ "regex",
+]
+
+[[package]]
 name = "hbs_control_mcp"
 version = "0.1.0"
 dependencies = [
@@ -2323,6 +2335,14 @@ dependencies = [
  "sha2",
  "toml_edit 0.22.27",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "hbs_keymap"
+version = "0.1.0"
+dependencies = [
+ "hbs_schema",
+ "hbs_text",
 ]
 
 [[package]]

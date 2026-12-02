@@ -1,0 +1,22 @@
+[package]
+name = "hbs_keymap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The keyboard keys of the app as data (contract change KEY-C, ADR 0064 and 0065;
+# docs/interfaces/hbs_keymap.md): the key grammar, the key contexts, the actions and their key
+# policies, the user key file's rows, the effective table and its conflicts. A pure crate of the
+# third tier (text, schema below it). No `fixtures` feature: no other crate's tests name fixtures
+# of this crate; the hand-written data is in fixtures/s12/keymap/.
+[dependencies]
+hbs_text.workspace = true
+hbs_schema.workspace = true
+
+[dev-dependencies]
+hbs_text = { workspace = true, features = ["fixtures"] }
+hbs_schema = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

@@ -89,7 +89,7 @@ flowchart LR
 - 장비 타입은 데이터이고 그 쌍둥이도 데이터라서, 팩이 정의한 타입도 시뮬레이션됩니다.
 - 드라이버는 능력마다 검증 수준을 보입니다: 선언됨, 자기 시뮬레이션과 일치, 이 장비에서 읽기 검증, 이 장비에서 동작·안전 검증. 이 판은 앞의 둘만 기록하므로 `hbs run --require verified`는 늘 사전 점검에서 거절됩니다.
 - 앱은 AI 에이전트에게 MCP 서버 둘을 넘깁니다: 조회 전용 지식 서버(`hbs_knowledge_mcp`)와, 대화의 이름 있는 파이프로 앱에 닿는 조작 서버(`hbs_control_mcp`)입니다. 조작은 새 경로가 아닙니다. 앱이 사람이 부를 명령으로 그 조작을 실행합니다.
-- 코드는 계층으로 나뉜 Rust 크레이트 51개입니다: 순수(IO, 시계, 스레드 없음), IO, 창 없는 실행 파일, 모델(gpui를 쓰되 그리지 않음), UI, 개발 전용 시험 도구. gate가 계층 규칙을 검사합니다.
+- 코드는 계층으로 나뉜 Rust 크레이트 53개입니다: 순수(IO, 시계, 스레드 없음), IO, 창 없는 실행 파일, 모델(gpui를 쓰되 그리지 않음), UI, 개발 전용 시험 도구. gate가 계층 규칙을 검사합니다.
 
 ## 첫 테스트
 
@@ -279,7 +279,7 @@ ops\build-app.cmd
 ops\build-app.cmd dev
 ```
 
-그다음 `target\app\hbstudio.exe`를 띄웁니다. 프로그램은 PATH가 아니라 자리로 서로를 찾고, 이 폴더에는 그 자리의 것이 있습니다: `hbstudio.exe`는 자기 폴더의 `hbs.exe`를 띄우고, `hbs.exe`는 옆에 있는 `hbs-sim.exe`, `hbs-driver-std.exe`, 제품 팩 폴더 `packs\`(이 저장소 [`packs/`](packs)의 사본)를 씁니다. AI 도우미는 같은 자리의 `hbs_knowledge_mcp.exe`가, AI 조작은 `hbs_control_mcp.exe`가 있어야 합니다. `templates\`는 [`templates/`](templates)의 사본으로, 복사해 쓰는 드라이버 템플릿 팩입니다. 그 가운데 디버거 팩 템플릿 둘에는 드라이버가 함께 듭니다(GDB 서버용 `templates\rsp_debugger\hbs-driver-gdb.exe`, TRACE32용 `templates\t32_debugger\hbs-driver-t32.exe`). `notices\`에는 라이선스가 듭니다: 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(`NOTICE.md` 파일과 그것이 적은 글꼴·아이콘·색·GPUI의 라이선스, 트리의 경로 그대로), 그리고 [`third-party/`](third-party/README.md)의 사본 `notices\third-party\`(실행 파일이 링크하는 외부 패키지의 목록과 라이선스 본문)입니다. 어느 프로그램도 그 폴더를 읽지 않습니다. 폴더를 받는 사람을 위한 것입니다. `.\tools\cargo.ps1 build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생깁니다.
+그다음 `target\app\hbstudio.exe`를 띄웁니다. 프로그램은 PATH가 아니라 자리로 서로를 찾고, 이 폴더에는 그 자리의 것이 있습니다: `hbstudio.exe`는 자기 폴더의 `hbs.exe`를 띄우고, `hbs.exe`는 옆에 있는 `hbs-sim.exe`, `hbs-driver-std.exe`, 제품 팩 폴더 `packs\`(이 저장소 [`packs/`](packs)의 사본)를 씁니다. 제품 팩 calc의 계산 프로그램은 빌드가 지어 그 팩 폴더에 넣습니다(`packs\calc\bin\hbs-cmd-calc.exe`). 팩이 나열한 파일이라 그 자리에서만 돕니다. AI 도우미는 같은 자리의 `hbs_knowledge_mcp.exe`가, AI 조작은 `hbs_control_mcp.exe`가 있어야 합니다. `templates\`는 [`templates/`](templates)의 사본으로, 복사해 쓰는 드라이버 템플릿 팩입니다. 그 가운데 디버거 팩 템플릿 둘에는 드라이버가 함께 듭니다(GDB 서버용 `templates\rsp_debugger\hbs-driver-gdb.exe`, TRACE32용 `templates\t32_debugger\hbs-driver-t32.exe`). `notices\`에는 라이선스가 듭니다: 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(`NOTICE.md` 파일과 그것이 적은 글꼴·아이콘·색·GPUI의 라이선스, 트리의 경로 그대로), 그리고 [`third-party/`](third-party/README.md)의 사본 `notices\third-party\`(실행 파일이 링크하는 외부 패키지의 목록과 라이선스 본문)입니다. 어느 프로그램도 그 폴더를 읽지 않습니다. 폴더를 받는 사람을 위한 것입니다. `.\tools\cargo.ps1 build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생깁니다.
 
 - 스크립트는 먼저 `env`처럼 셸을 확인하고, `tools\cargo.ps1`이나 `tools\cargo.cmd`로 짓습니다(`build --release --locked`. 운영 배치에서는 같은 빌드 자리). `.git`이 없는 소스 묶음에서도 됩니다.
 - 돌릴 때마다 `target\app\`을 새로 꾸리고, 그 밖은 지우지 않습니다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더는 그대로 두고, 마지막 줄이 이유를 말하며 종료 코드는 0이 아닙니다.
@@ -307,8 +307,9 @@ ops\build-app.cmd dev
 ## 저장소 구성
 
 ```text
-crates/        Rust 크레이트 51개(hbs_*): 순수, IO, 실행 파일, 모델, UI, 개발 전용 testkit
+crates/        Rust 크레이트 53개(hbs_*): 순수, IO, 실행 파일, 모델, UI, 개발 전용 testkit
 packs/std/     제품 팩: 타입 supply, relay, debugger, console, can과 raw 끝점
+packs/calc/    제품 팩: 계산 코드 명령 열둘(프로그램 hbs-cmd-calc.exe는 빌드가 짓는다)
 templates/     환영 쪽 예제와 드라이버 템플릿 팩
 conformance/   장비 타입마다의 적합성 시험 벡터
 fixtures/      손으로 만든 시험 데이터, 단계별

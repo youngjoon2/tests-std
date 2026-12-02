@@ -93,7 +93,10 @@ pub use places::{
     APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS, USER_PACKS,
     app_places, engine_path,
 };
-pub use product::{ExpectedPack, PRODUCT_PACK_TABLE, product_state};
+pub use product::{
+    ExpectedPack, ExpectedProgramPack, PRODUCT_PACK_TABLE, PRODUCT_PROGRAM_PACKS, product_digest,
+    product_state,
+};
 pub use project::{
     FindProjectError, PROJECT_FILE, find_project, project_pack_place, relative_in, run_folder_place,
 };

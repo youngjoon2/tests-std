@@ -831,8 +831,10 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
-| `pack.toml` | 매니페스트(`host_api = "^1"`) | 제품 팩 `calc`의 매니페스트: 받는 넓힌 선언 열둘. 꾸러미 CALC-N2가 `packs/calc/pack.toml`로 바이트 그대로 싣는다 |
-| `calc.vectors.toml` | `schema = 1` | 손 계산 벡터(`[[case]]`: `command`, `args`, `outputs` 또는 `failed`). 꾸러미 CALC-N2가 `packs/calc/vectors/calc.vectors.toml`로 바이트 그대로 싣는다 |
+| `pack.toml` | 매니페스트(`host_api = "^1"`) | 제품 팩 `calc`의 매니페스트: 받는 넓힌 선언 열둘. 꾸러미 CALC-N2가 `packs/calc/pack.toml`로 바이트 그대로 실었다 |
+| `calc.vectors.toml` | `schema = 1` | 손 계산 벡터(`[[case]]`: `command`, `args`, `outputs` 또는 `failed`). 꾸러미 CALC-N2가 `packs/calc/vectors/calc.vectors.toml`로 바이트 그대로 실었다 |
+| `calc.digests` | `hbs-conformance-digests 1` | 제품 팩 calc의 손 다이제스트(꾸러미 CALC-N2, Git Bash `sha256sum`과 `Get-FileHash`로 따로 셌다): `file` 줄 둘(`packs/calc/`의 매니페스트와 벡터), `program` 줄 하나(빌드가 짓는 `packs/calc/bin/hbs-cmd-calc.exe`: 다이제스트가 없다), `declarations` 줄 하나(프로그램을 뺀 나열한 파일의 팩 다이제스트, `hbs_files`의 `PRODUCT_PROGRAM_PACKS`). `hbs_files`의 `tests/product_check`가 읽는다 |
+| `program.transcript` | `hbs-transcript 1` | `hbs-cmd-calc.exe`의 손 대화록(꾸러미 CALC-N2가 계약에서 손으로 썼다): `initialize` 전의 실행의 거부, 악수, 까닭 넷(`overflow`, `division_by_zero`, `no_capture`, `pattern_invalid`)의 `failed`, 그 뒤의 `done`(정수), 거부하는 요청 넷(다른 메서드 `unsupported`, 팩에 없는 명령 `unsupported`, 차원이 다른 인자 `rejected`, 두 번째 `initialize` `rejected`). `@HASH@`는 매니페스트 다이제스트의 자리 표시, `version`은 가린 `*`다. `hbs_cmd_calc`의 `tests/process`가 읽는다 |
 | `refused/*.pack.toml`, `*.diag` | `hbs-diag 1` | 거부하는 선언 다섯: `two_kinds`(`unit`과 `type`), `like_unknown`(없는 인자를 따름), `computed_roles`(계산 출력과 역할·효과), `computed_mixed`(계산과 측정 출력), `output_type`(모르는 타입 낱말) |
 | `calc.transcript` | `hbs-transcript 1` | 묶음 D의 손 대화록: 계산한 차(시각 없는 출력)와 0 나눗셈의 실패(`detail`) |
 | `variants.lines` | `hbs-lines 1 bundle D` | 묶음 D의 몸: 받는 계산 출력 넷과 실패, 거부하는 꼴 셋(시각이 든 계산 출력, 시각이 없는 측정 출력, `done`의 `detail`), 계산 명령의 콜백과 그 거부 답 |
@@ -846,3 +848,17 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분. `hbs_cli`의 `tests/support`(`reversioned`)가 판 1·3·4 기준 기록의 머리를 판 5로 견줄 때 쓴다(꾸러미 CALC-N1) |
 
 - 값: 주소는 `192.0.2.x`, `localhost`, 시리얼은 `EXAMPLE01xx`, USB 식별은 `FFFF:000n`이다(규칙 6).
+
+## 키보드 단축키의 폴더 (`fixtures/s12/`)
+
+계약 변경 꾸러미 KEY-C가 손으로 썼다([ADR 0064](../docs/adr/0064-user-keymap-and-key-editor.md), [0065](../docs/adr/0065-keys-and-bench-safety.md), [hbs_keymap.md](../docs/interfaces/hbs_keymap.md) 13절). 모두 UTF-8, LF, BOM 없음이고 시험 대상 코드가 낸 것을 옮기지 않았다(규칙 2). CRLF와 BOM의 판은 시험 코드가 바이트를 명시해 짓는다. 기대 값의 범위는 실은 글에서 손으로 센 바이트 위치다.
+
+### s12/keymap
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `*.keymap.toml` 열여섯 | `version = 1`. 다른 것 셋: `empty`(없음), `version2`(2), `version-text`(글 `"1"`) | 사용자 키 파일: `empty`(0바이트), `version-only`, `chord`, `unbind`, `user-overlap`, `prefix`, `unknown-action`, `fields`, `bad-key`, `locked`, `policy`, `syntax`(구문 오류), `version2`, `version-text`, `shape`(행이 표의 배열이 아님), `mixed`(주석, 빈 줄, 모르는 뿌리 키가 섞임) |
+| `catalog.lines` | 첫 줄 `hbs-keymap-catalog 1` | 사례가 쓰는 손 카탈로그: 동작 열셋(정책, 문맥, 조합 중 통과, 보이는 키의 주인), 기본 묶음 열다섯(고정 `escape` 하나 포함), 잠긴 묶음 둘 |
+| `keymap.cases` | 첫 줄 `hbs-keymap-cases 1` | 파일마다의 기대: 파일 오류 또는 행마다의 결과(`row`: 적용, 효과 없음, 적용하지 않음과 이유 낱말), 모르는 키(`unknown`), 기본 표에서 빠진 묶음(`removed`)과 더해진 묶음(`added`), 충돌(`conflict`), CRLF 판의 같은 결과(`crlf`), 원문 그대로(`literal`) |
+
+- 값: 동작 id와 키 글자뿐이고 private 값이 없다(규칙 6).

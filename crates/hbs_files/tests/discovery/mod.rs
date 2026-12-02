@@ -270,8 +270,9 @@ fn a_manifest_over_the_byte_bound_is_too_large() {
     remove(&root);
 }
 
-/// The places of the repository: the std pack in the product place and `acme.relay8`
-/// in the example project's place.
+/// The places of the repository: the calc and the std pack in the product place (calc since
+/// package CALC-N2, in the byte order of the folder names) and `acme.relay8` in the example
+/// project's place.
 #[test]
 fn the_repository_s_places_hold_the_std_pack_and_the_example_s_pack() {
     let project = project_pack_place(&example_project());
@@ -283,7 +284,7 @@ fn the_repository_s_places_hold_the_std_pack_and_the_example_s_pack() {
             .iter()
             .map(|pack| pack.folder.clone())
             .collect::<Vec<_>>(),
-        [product_place().join("std")]
+        [product_place().join("calc"), product_place().join("std")]
     );
     assert_eq!(
         discovery

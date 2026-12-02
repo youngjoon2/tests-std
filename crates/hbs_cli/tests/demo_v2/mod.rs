@@ -82,9 +82,16 @@ fn root() -> std::path::PathBuf {
 fn project_packs() -> std::path::PathBuf {
     root().join("fixtures/s3/demo/.hbstudio/packs")
 }
+/// The product place of these cases: the repository's std pack alone, copied into a scratch
+/// folder (`support::product_packs`: the repository's calc pack has no program, package CALC-N2).
+fn product_place() -> std::path::PathBuf {
+    let folder = hbs_testkit::scratch_dir("demo-v2-product");
+    super::support::product_packs(&folder);
+    folder.join("packs")
+}
 fn places(user: bool, project: bool) -> hbs_files::PackPlaces {
     hbs_files::PackPlaces {
-        product: Some(root().join("packs")),
+        product: Some(product_place()),
         user: user.then(|| root().join("fixtures/s3/user/packs")),
         project: project.then(project_packs),
     }

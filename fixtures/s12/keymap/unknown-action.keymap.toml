@@ -1,0 +1,9 @@
+version = 1
+
+[[bind]]
+key = "ctrl-alt-q"
+action = "shell.no_such_action"
+
+[[unbind]]
+key = "ctrl-alt-q"
+action = "shell.no_such_action"

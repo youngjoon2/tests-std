@@ -2245,3 +2245,27 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
   - 화면 상태 파일을 옮길 이름이 없을 때.
   - 표준 라이브러리가 시스템에 묻기 전에 거부한 경로(NUL 글자).
 - **시험.** `document_words.rs`의 `system_text::a_cause_is_the_systems_text_or_no_system_text`가 두 언어로 코드 있음과 없음을 함께 본다. `hbstudio`의 `tests/surface/text.rs`의 `io_text_is_the_message_else_the_code_else_no_system_text`도 같은 것을 본다.
+
+## 키 파일의 모델 `Keymap` (계약 변경 KEY-C, ADR 0064)
+
+사용자 키 파일 `keymap.toml`의 모델이다. `Settings`(27.7, 27.20)의 곁이고 같은 디스크 규칙을 쓴다. 해석과 판정은 `hbs_keymap`(순수, [hbs_keymap.md](hbs_keymap.md)), 바이트와 패치는 `hbs_files`(3, 36, 42절)다.
+
+- **상태.** 계약(KEY-C): 이 설명뿐이고 코드 골격은 없다. 구현은 KEY-G1(읽기, 스냅샷, 적용에 주는 표)과 KEY-G2(쓰기)다.
+
+1. **파일.** `AppFolders::roaming`의 `keymap.toml`(`hbs_keymap::KEYMAP_FILE`). 크기의 한도는 `hbs_keymap::KEYMAP_MAX_BYTES`(1 MiB)다. 층은 기본 표와 이 파일 하나다. 프로젝트 층은 없다.
+2. **엔티티.** `Keymap::new(folders: Result<AppFolders, FolderError>, catalog: Arc<hbs_keymap::Catalog>, cx)`. 카탈로그는 조립이 시작할 때 지어 준다(`hbstudio.md`의 KEY-C 절). gpui 엔티티이고 불변 `Arc` 스냅샷과 사건을 낸다. `cx.notify()`를 부르지 않는다(27.9의 보장).
+3. **읽는 때.** 시작할 때(`new` 뒤 곧바로)와 `reload`일 때: 키 편집기를 열 때, 그 파일을 문서로 저장한 뒤, 명령 `키: 키 파일 다시 읽기`. 배경 실행기에서 읽는다. 폴링과 파일 감시는 없다(PF-4). 읽기가 도는 동안의 `reload`는 그 뒤에 한 번 더 읽는다(합쳐진다). 읽기는 아무것도 만들지 않는다.
+4. **스냅샷 `KeymapSnapshot`**(싸게 복제한다).
+   - `file`: `NotRead`(처음), `NoFolder(FolderError)`, `Missing`, `TooLarge { size, limit }`, `Unreadable(IoFailure)`, `Broken(BrokenFile)`(`parse_toml`의 거절. 27.21의 발췌), `Refused(hbs_keymap::KeymapFileError)`(판, 꼴, 행 수), `Read`.
+   - `user`: `Read`일 때만 `Some(Arc<UserKeymap>)`.
+   - `table: Arc<EffectiveTable>`: 언제나 있다. `Read`이면 그 행으로 지은 표이고, 그 밖(`NotRead` 포함)에는 `effective(catalog, None)`(기본 표와 잠긴 묶음)이다. 그래서 시작의 묶음은 파일을 기다리지 않는다(49.3). 이것은 **지은 표**이고 등록된 표가 아니다: 등록은 조립의 적용 함수가 정하고, 거절될 수 있다. 키를 보이는 자리와 키 편집기는 조립이 준 등록된 표를 읽고 이 표를 키로 보이지 않는다(판정 J133의 5, `hbstudio.md`의 KEY-C 절 2).
+   - `stored`, `changed_on_disk`: 27.20의 꼴(쓰는 동안 `Writing`, 쓰지 못하면 그 까닭, 디스크의 파일이 바뀌었는지).
+5. **모르는 것은 값이다.** `NotRead`는 빈 사용자 층이 아니다(화면은 `찾는 중`). 오류의 파일은 "사용자 키 없음"이 아니다(화면은 `쓸 수 없음(키 파일 오류)`과 이유). 기본 표를 사용자가 고른 키처럼 보이지 않는다.
+6. **사건.** `KeymapEvent::Changed(Arc<KeymapSnapshot>)` 하나. 조립이 그것을 받아 적용 함수를 부른다.
+7. **쓰기**(KEY-G2). `bind(keys, action, context)`, `unbind(keys, action, context)`, `remove_row(RowRef)`, `set_row_key(RowRef, keys)`, `reset_action(action)`(그 동작의 `bind` 행과 `unbind` 행을 지운다), `reset_all()`(모든 `bind`·`unbind` 행을 지운다. `version`, 뿌리의 다른 키, 주석은 그대로). 이름은 KEY-G2가 정하고 이 절에 적는다.
+   - 쓰기 전에 `hbs_keymap::check_candidate`로 판정한다: 받을 수 없는 행은 쓰지 않고 그 이유(`RowReason`)를 돌려준다. 잠긴 키, `키 없음`의 동작에 쓰는 길은 없다.
+   - 한 번에 하나, 부른 차례대로다. 쓰기마다 먼저 파일을 읽어, 마지막으로 읽었거나 쓴 바이트와 다르면 아무것도 쓰지 않고 `changed_on_disk`다. 깨진 파일, 읽지 못한 파일, `Refused`의 파일에는 쓰지 않는다. 파일이 없으면 첫 쓰기가 만든다(`hbs_files.md` 42절의 첫 쓰기). 쓰기는 그 행의 바이트만 바꾼다(42절의 패치). 36절의 저장 하나: 끊겨도 옛 파일이나 새 파일이 남는다.
+   - 쓴 뒤 다시 읽은 표로 스냅샷을 내고 `Changed`가 나온다.
+8. **두 쓰는 쪽.** 키 편집기와 문서로 연 편집기. 둘 다 쓰기 전에 견준다(27.7의 11과 같다). 문서가 저장되면 조립이 `Keymap::reload`를 부른다.
+9. **AI.** AI 조작의 어떤 도구도 이 엔티티의 쓰기를 부르지 않는다([ADR 0065](../adr/0065-keys-and-bench-safety.md)).
+10. **한도는 코드 상수다**(RS-5): `KEYMAP_MAX_BYTES`, `KEYMAP_ROWS_MAX`. 설정이 아니다(ST-3, ST-9).

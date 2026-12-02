@@ -320,6 +320,10 @@ pub fn app_places(executable: &Path) -> AppPlaces;                              
 pub struct ExpectedPack { pub id: &'static str, pub version: &'static str, pub digest: &'static str }   // + Copy
 pub const PRODUCT_PACK_TABLE: &[ExpectedPack];
 pub fn product_state(id: &TypeName, version: &str, digest: Option<&Digest>) -> hbs_catalog::PackState;   // 진짜. 33절
+// 꾸러미 CALC-N2가 더함(33.1절): 빌드가 짓는 프로그램을 나열하는 제품 팩
+pub struct ExpectedProgramPack { pub id: &'static str, pub version: &'static str, pub programs: &'static [&'static str], pub declarations: &'static str }   // + Copy
+pub const PRODUCT_PROGRAM_PACKS: &[ExpectedProgramPack];
+pub fn product_digest(id: &TypeName, files: &[(String, Digest)]) -> Option<Digest>;
 ```
 
 ### 14.1 골격 표 (S2-N8이 채웠다)
@@ -686,7 +690,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
    - `[[type]]` 파일마다 그 바이트를 `parse_toml`로 읽어 `TypeFilePart { file, digest, tree, text }`(`text`는 읽은 바이트), UTF-8이 아니면 `NotText { file, valid_up_to, bytes }`, TOML이 아니면 `NotToml { file, range, detail, text }`.
    - 그룹 `[[command]]`마다: 바이트가 UTF-8이 아니면 `NotText { file, valid_up_to, bytes }`(`valid_up_to`는 UTF-8인 가장 긴 앞부분의 길이). 아니면 `GroupFilePart { id, file, digest, text }`이고 `id`는 매니페스트의 `<팩>.<그룹>@<major>`다(그 꼴은 매니페스트의 복호가 본다, `hbs_bench.md` 24절). `.hbt`는 해석하지 않는다.
    - 매니페스트가 없는(`None`) 팩은 위의 파일을 읽지 않는다.
-4. **상태.** 제품 자리의 팩은 제품 팩 확인의 답(`product_state(id, 판, 팩 다이제스트)`: `Product`나 `ProductUnverified`, 33절)이고 `states`는 쓰지 않는다: 허용 기록이 확인을 대신하지 않는다(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절, 검토 F1, fail-closed. 제품 팩은 허용이 필요 없다). 사용자 자리와 프로젝트 자리의 팩은 `states`에서 그 팩의 id(매니페스트의 `id`)에 준 상태, 없으면 `NotEnabled`다. 매니페스트가 없으면 제품 자리는 `ProductUnverified`, 다른 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_catalog.md` 23.3절). 확인은 이 적재기 안의 함수 하나이고 명령줄과 앱이 이 적재기로 부른다(T-7).
+4. **상태.** 제품 자리의 팩은 제품 팩 확인의 답(`product_state(id, 판, product_digest(id, 나열한 파일))`: `Product`나 `ProductUnverified`, 33절. 견주는 지문은 팩 다이제스트이고, 빌드가 짓는 프로그램을 나열하는 제품 팩은 그 선언의 지문이다, 33.1절)이고 `states`는 쓰지 않는다: 허용 기록이 확인을 대신하지 않는다(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절, 검토 F1, fail-closed. 제품 팩은 허용이 필요 없다). 사용자 자리와 프로젝트 자리의 팩은 `states`에서 그 팩의 id(매니페스트의 `id`)에 준 상태, 없으면 `NotEnabled`다. 매니페스트가 없으면 제품 자리는 `ProductUnverified`, 다른 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_catalog.md` 23.3절). 확인은 이 적재기 안의 함수 하나이고 명령줄과 앱이 이 적재기로 부른다(T-7).
 5. **고정.** `project`가 있으면 `[pack]`의 고정 가운데 그 팩의 id의 것을 `VersionReq::matches`로 매니페스트의 판에 댄다: 맞으면 `Fits`, 아니면 `Unfit { wanted }`. 고정이 없으면 `NotPinned`. `wanted`는 요구의 철자다(`=x.y.z`, `^x`, `^x.y`, `^x.y.z`: 요구마다 철자가 하나라서 쓴 글과 같다, `hbs_bench.md` 23절). 매니페스트가 있는 어느 팩의 id도 아닌 고정은 `unmatched_pins`에 `(id, wanted)`로, 파일 차례다. `type_pins`는 `[type]`의 고정, 파일 차례다. `project`가 `None`이면 셋 다 비었다.
    **판을 알 수 없는 고정**(계약 변경 S3-CS 수정 회차, 검토 C4, 꾸러미 S3-C 결정 20절). 고정한 id마다 사용자 자리에서 판을 읽지 못한 폴더가 있으면 `problems`에 `PlaceProblem::PinFitUnknown { place: User, id, folders }` 하나가 든다(발견의 문제 다음, id 차례, `folders`는 자리 안 이름의 차례). 판을 읽지 못한 폴더는 발견의 `user_unknown`(19절)과, 매니페스트를 읽지 못하거나 복호하지 못한(`manifest`가 `None`인) 그 id의 사용자 조각이다. 그 고정이 그 폴더에 맞는지는 모르는 값이므로 그 고정은 그 id의 어느 조각도 고르지 않는다(`hbs_catalog.md` 23.4절 2): 깨진 판을 후보에서 말없이 빼면, 어느 판이 쓰일지 사용자가 보지 못한 채 정해진다.
 6. 프로세스를 띄우지 않고, 아무것도 쓰지 않고, 준 자리와 나열된 파일 밖을 읽지 않는다. 한도는 발견(19절)과 `read_input`의 것이다.
@@ -881,6 +885,29 @@ pub fn profile_beside(profile: &Path, name: &Name) -> PathBuf;                  
 **보장.** 표에 없는 팩, 표와 한 바이트라도 다른 팩은 `Product`가 되지 않고, `states`가 무엇을 말하든 그렇다(`Enabled`도 되지 않는다). 같은 바이트는 어느 PC의 어느 제품 자리에서도 같은 답이다.
 
 **호출자가 가정하면 안 되는 것.** `Product`인 팩이 장비에 안전하다(검증 수준은 따로다, 정직성 규칙 8). 표가 이 판 밖의 std를 안다. 제품 자리 밖의 같은 바이트가 `Product`다(사용자 자리와 프로젝트 자리에는 부르지 않는다).
+
+### 33.1 프로그램을 싣는 제품 팩 (꾸러미 CALC-N2, ADR 0059 3)
+
+제품 팩 `calc`는 빌드가 짓는 프로그램(`bin/hbs-cmd-calc.exe`)을 나열한다. 그 바이트는 빌드마다 달라 위의 표처럼 팩 전체의 지문으로 적을 수 없다. 그래서 표를 하나 더 두고 확인의 입력을 바꿨다. 위의 표와 std의 답은 그대로다.
+
+```rust
+pub struct ExpectedProgramPack {                 // Clone, Copy, Debug, PartialEq, Eq
+    pub id: &'static str,
+    pub version: &'static str,
+    pub programs: &'static [&'static str],       // 나열한 파일 가운데 빌드가 짓는 것
+    pub declarations: &'static str,              // 그 밖의 나열한 파일의 팩 지문(20절의 식)
+}
+pub const PRODUCT_PROGRAM_PACKS: &[ExpectedProgramPack];   // calc 1.0.0 한 줄
+pub fn product_digest(id: &TypeName, files: &[(String, Digest)]) -> Option<Digest>;
+pub fn product_state(id: &TypeName, version: &str, digest: Option<&Digest>) -> PackState;  // 꼴 그대로
+```
+
+- **`product_digest`.** 확인이 견줄 지문이다: `PRODUCT_PROGRAM_PACKS`의 id면 그 프로그램을 뺀 나열한 파일의 팩 지문이고 프로그램 하나라도 파일 목록에 없으면 `None`, 그 밖의 id면 모든 나열한 파일의 팩 지문(= 팩 지문)이다. `files`는 나열한 경로와 그 파일 지문이다.
+- **`product_state`.** 인자 `digest`는 그 팩의 `product_digest`다. `PRODUCT_PACK_TABLE`의 한 줄이 그 id, 판, 지문을 가지거나 `PRODUCT_PROGRAM_PACKS`의 한 줄이 그 id, 판, 선언 지문을 가질 때만 `Product`다. std의 `product_digest`는 팩 지문이므로 std의 답과 앞 판의 부름(`hbs_driver_std`의 `load.rs`, 표 `PRODUCT_PACK_TABLE`만 돈다)은 그대로다.
+- **부르는 곳.** `load_registry`(29.1절의 4: 나열한 파일을 모두 읽었을 때 그 목록으로 `product_digest`를 짓고 `product_state`에 준다. 레지스트리의 팩 지문 `PackPart::digest`는 여전히 모든 파일의 팩 지문이다), `hbs_cli`의 팩 관리자 검사(`packs/management.rs`, `executable_pack::Files::members`의 지문), `hbs_cli`의 제품 자리 팩 시험(`packs/command_test.rs`의 `pinned_for_test`).
+- **calc의 줄.** id `calc`, 판 `1.0.0`, 프로그램 `bin/hbs-cmd-calc.exe`, 선언 지문 `sha256:8677d0e1586b55377e9a25aab3c4761ca66532a277a80a36712c31175d0ba986`(`pack.toml` `48dbf989…4d3760`, `vectors/calc.vectors.toml` `7ad7ee7d…ed2d68`의 정렬한 `file` 줄. Git Bash `sha256sum`과 `Get-FileHash`로 따로 셌다). 손 기준은 `fixtures/s11/calc/calc.digests`다.
+- **보지 않는 것.** 프로그램의 바이트. 프로그램이 나열한 파일로 읽혔는지(있는지)만 본다. 이유와 한계는 `hbs_catalog.md`의 「제품 자리의 확인」이다.
+- **시험**(`tests/product_check`). 표의 calc와 손 지문, 저장소의 `packs/calc/`가 `fixtures/s11/calc/`의 바이트임, 저장소의 제품 자리에서 calc는 프로그램이 없어 `ProductUnverified`이고 그 파일의 `Missing` 문제가 남음, 스크래치 자리의 사본은 프로그램의 바이트가 달라도 `Product`(팩 지문은 다르다)이고 프로그램이 없거나 선언 한 바이트가 다르거나 판이 다르면 `ProductUnverified`, `product_digest`와 `product_state`의 표(다른 id·판, std의 id, 프로그램을 넣은 팩 지문, 없음).
 
 ## 34. 계약 변경 S3-CS 행 CS-b가 정한 읽기
 
@@ -1344,3 +1371,28 @@ pub mod executable_pack::archive {
 - `src/executable_pack/archive.rs`: `a_name_is_said_without_its_control_characters_and_within_its_limit`, `a_removal_leaves_what_the_staging_did_not_make`, `a_taken_staging_name_is_passed_over`.
 - `hbs_cli`의 `an_archive_refusal_of_a_long_name_fits_the_control_line`(엔진의 답이 제어 줄 한도 안)와 `pack_commands::pkx`의 `a_failed_archive_install_leaves_no_staging_and_says_a_name_safely`(폴더 설치나 게시가 실패해도 준비 폴더가 남지 않는다).
 - 시험하지 못한 것: 잡은 폴더가 쓰는 도중 링크가 되는 경우. 권한 없이 접합점을 만드는 도우미가 `hbs_testkit`에 없다(`hbs_workspace.md`의 확인할 것 6).
+
+## 42. 키 파일의 행 패치 (계약 변경 KEY-C, ADR 0064)
+
+사용자 키 파일 `keymap.toml`([hbs_keymap.md](hbs_keymap.md) 7절)의 행은 표의 배열(`[[bind]]`, `[[unbind]]`)의 원소다. 21절의 패치는 표의 배열의 원소에 닿지 않는다(31절의 11과 12). 키 편집기가 행 하나만 바꾸도록 패치 셋을 더한다.
+
+- **상태.** 계약(KEY-C): 이 설명과 손 fixture만 있고 코드 골격은 없다. 구현은 KEY-N2다. `PatchError`에 갈래를 더하지 않는다: 지금의 다섯으로 답한다(다른 크레이트의 `match`가 그대로다).
+
+```rust
+pub fn patch_append_row(source: &[u8], tree: &Tree, array: &str, entries: &[(String, TomlScalar)]) -> Result<Patch, PatchError>;
+pub fn patch_remove_row(source: &[u8], tree: &Tree, array: &str, index: usize) -> Result<Patch, PatchError>;
+pub fn patch_set_row_value(source: &[u8], tree: &Tree, array: &str, index: usize, key: &str, value: &TomlScalar) -> Result<Patch, PatchError>;
+```
+
+| 연산 | 범위와 바꿀 글 |
+|---|---|
+| `patch_append_row(array, entries)` | 파일 끝의 빈 범위. 바꿀 글은 `[[<array>]]`와 항목들(준 차례, `key = value`)이다. 줄바꿈은 파일의 것이다(21절). 문서가 줄바꿈으로 끝나면 머리 앞에 빈 줄 하나(줄바꿈 하나)를 두고 머리와 항목마다 뒤에 줄바꿈을 쓴다. 줄바꿈 없이 끝나면 줄바꿈 둘을 먼저 쓰고 마지막 항목에는 붙이지 않는다(21절 (b): 끝 줄바꿈 없음을 지킨다). 빈 문서(BOM만 있는 문서 포함)는 빈 줄 없이 줄마다 뒤에 LF다 |
+| `patch_remove_row(array, index)` | 그 원소의 머리 줄의 처음부터 그 원소의 마지막 키/값 줄(같은 줄의 주석 포함)의 줄바꿈까지. 그 사이의 주석 줄과 빈 줄도 지운다. 그 뒤의 빈 줄, 주석, 다음 머리는 남는다. 그 줄에 줄바꿈이 없으면(문서의 끝) 21절 (c)처럼 머리 앞의 줄바꿈 하나도 지운다 |
+| `patch_set_row_value(array, index, key, value)` | 그 원소의 그 키의 값 토큰만(따옴표 포함). 21절의 `patch_set_value`와 같다 |
+
+- `array`는 뿌리의 키 하나다. 그 키가 없거나, 표의 배열이 아니거나, `index`의 원소가 없거나, 원소에 그 키가 없으면 `NoSuchPath`다. 값이 스칼라가 아니면 `NotAScalar`, 원소가 인라인 표의 배열(`bind = [{ … }]`)이면 `NotATable`, 트리가 `source`의 것이 아니면 `StaleTree`다. `patch_append_row`는 같은 이름의 뿌리 키가 표의 배열이 아닌 값이면 `NotATable`, 항목의 키가 겹치면 `KeyExists`다.
+- **원소의 범위.** 트리(`hbs_schema.md`의 범위 규칙 6)는 표의 배열의 원소마다 그 머리의 범위를 준다. 원소의 마지막 키/값 줄은 그 원소의 키/값 가운데 값의 끝이 가장 뒤인 것의 줄이다. 키/값이 없는 원소의 마지막 줄은 머리 줄이다.
+- **국소성**(ACC-2.3과 같은 꼴). 패치를 적용한 결과의 `parse_toml`은 대상 원소 말고는 옛 트리와 같고(지운 원소 뒤의 원소는 자리가 하나씩 당겨진다), 패치 밖의 바이트, BOM, 줄바꿈은 같다. 주석과 CRLF가 섞인 파일에서도 같다.
+- **손 fixture.** `fixtures/s12/keymap/mixed.keymap.toml`과 그 CRLF판(시험 코드)이 대상이다. 패치 뒤의 기대 바이트는 KEY-N2가 시험 코드에 손으로 쓴다. 시험 대상이 낸 바이트를 기대로 쓰지 않는다.
+- **첫 쓰기.** 파일이 없으면 부르는 쪽(`hbs_workspace::Keymap`)이 빈 문서에 `patch_insert_key([], "version", 1)`을 하고, 그 결과에 `patch_append_row`를 한다. 두 패치를 36절의 저장 하나로 한 번에 쓴다.
+- **키 파일의 읽기.** 바이트는 `read_input`(4절)과 `parse_toml`(3절)이 읽는다. 오류의 갈래(구문, 같은 키 둘, UTF-8이 아님)와 줄·칸·발췌는 그대로다. 행의 뜻은 `hbs_keymap::decode_keymap`이 푼다.

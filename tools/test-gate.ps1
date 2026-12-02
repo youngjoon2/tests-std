@@ -2489,7 +2489,7 @@ function Get-RepositoryPackages {
 
 $script:AppFolderSources = @('crates/hbs_files/src/places.rs', 'crates/hbs_files/src/fixtures/mod.rs', 'crates/hbs_files/src/product.rs',
     'crates/hbs_cli/src/install.rs', 'crates/hbstudio/src/inputs.rs', 'crates/hbs_workspace/src/folders.rs', 'crates/hbs_driver_std/src/load.rs',
-    'ops/build-app.ps1', 'ops/build-app.cmd')
+    'ops/build-app.ps1', 'ops/build-app.cmd', 'packs/calc/pack.toml')
 
 function Get-NoticeInputs($Inputs, $Notices) {
     # The repository files the notice part of the check reads besides the scripts: the .rs files
@@ -2505,8 +2505,9 @@ function Get-NoticeInputs($Inputs, $Notices) {
 
 function New-AppFolderFixture([string]$Name, [string[]]$Extra = @()) {
     # A folder with copies of the files the gate's app folder check reads (the product source
-    # lines, the two scripts and the repository files $Extra, Get-NoticeInputs) and a product
-    # pack's manifest: Dir and Files.
+    # lines, the two scripts, the manifest of the product pack with a program and the repository
+    # files $Extra, Get-NoticeInputs) and a stand-in for the manifest of a product pack: Dir and
+    # Files.
     $dir = Join-Path $script:Root "app-folder\$Name"
     $copied = Get-OrdinalSet (@($script:AppFolderSources) + @($Extra))
     foreach ($relative in $copied) {
@@ -2585,6 +2586,37 @@ function Test-AppFolderCases($Inputs, [string[]]$Extra) {
     $fixture = New-AppFolderFixture 'no-pack' $Extra
     Assert-AppProblems 'app-folder-product-pack-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'packs/std/pack.toml' }) $ps1 $cmd $notices) @(
         'the product pack std \(hbs_files::PRODUCT_PACK_TABLE\) has no packs/std/pack\.toml in the tree')
+
+    # The programs of product packs (hbs_files::PRODUCT_PROGRAM_PACKS): a script that does not
+    # put one, one that builds it with another package or puts it into another pack, a program the
+    # code names that no bin target builds or that is not bin/<bin>.exe, a manifest the tree lacks
+    # or that does not name the program, and the program in the tree.
+    $fixture = New-AppFolderFixture 'program-ps1-lacks' $Extra
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.ps1') "    [pscustomobject]@{ Package = 'hbs_cmd_calc'; Bin = 'hbs-cmd-calc'; Pack = 'calc' }`n" ''
+    Assert-AppProblems 'app-folder-ps1-lacks-a-pack-program' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+        'ops/build-app\.ps1 does not put hbs-cmd-calc\.exe into packs\\calc\\bin\\, the program bin/hbs-cmd-calc\.exe of the product pack calc \(hbs_files::PRODUCT_PROGRAM_PACKS\)')
+
+    $fixture = New-AppFolderFixture 'program-cmd-package' $Extra
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') 'set "_hbs_pack_programs=hbs_cmd_calc:hbs-cmd-calc:calc"' 'set "_hbs_pack_programs=hbs_cli:hbs-cmd-calc:std"'
+    Assert-AppProblems 'app-folder-cmd-pack-program-of-another-package-and-pack' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+        'ops/build-app\.cmd builds bin hbs-cmd-calc with package hbs_cli; that bin target belongs to hbs_cmd_calc',
+        'ops/build-app\.cmd puts hbs-cmd-calc\.exe into packs\\std\\bin\\, which hbs_files::PRODUCT_PROGRAM_PACKS does not list as a program of the product pack std',
+        'ops/build-app\.cmd does not put hbs-cmd-calc\.exe into packs\\calc\\bin\\')
+
+    $fixture = New-AppFolderFixture 'program-not-built' $Extra
+    Edit-FixtureText (Join-Path $fixture.Dir 'crates\hbs_files\src\product.rs') '    programs: &["bin/hbs-cmd-calc.exe"],' '    programs: &["bin/hbs-cmd-calc.exe", "bin/hbs-cmd-sum.exe", "hbs-cmd-calc.exe"],'
+    Assert-AppProblems 'app-folder-code-names-a-program-no-bin-builds' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+        'no bin target of the workspace builds hbs-cmd-sum\.exe, the program bin/hbs-cmd-sum\.exe of the product pack calc \(hbs_files::PRODUCT_PROGRAM_PACKS\)',
+        'the product pack calc lists the program hbs-cmd-calc\.exe \(hbs_files::PRODUCT_PROGRAM_PACKS\), not bin/<bin>\.exe, where the scripts put a program')
+
+    $fixture = New-AppFolderFixture 'program-manifest' $Extra
+    Assert-AppProblems 'app-folder-program-pack-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'packs/calc/pack.toml' }) $ps1 $cmd $notices) @(
+        'the product pack calc \(hbs_files::PRODUCT_PROGRAM_PACKS\) has no packs/calc/pack\.toml in the tree')
+    Write-Text (Join-Path $fixture.Dir 'packs\calc\pack.toml') "# stand-in`n"
+    Assert-AppProblems 'app-folder-program-not-named-by-its-pack' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+        'packs/calc/pack\.toml does not name bin/hbs-cmd-calc\.exe, the program hbs_files::PRODUCT_PROGRAM_PACKS lists for it')
+    Assert-AppProblems 'app-folder-program-in-the-tree' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'packs/calc/bin/hbs-cmd-calc.exe') $ps1 $cmd $notices) @(
+        'the tree holds packs/calc/bin/hbs-cmd-calc\.exe, the program the scripts put into the app folder from the build')
 
     # The notices. A notice taken out of one script, out of the tree or out of the policy entry.
     $fixture = New-AppFolderFixture 'notice-ps1-lacks' $Extra
@@ -3108,8 +3140,10 @@ function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Driv
     # entry ($Notices, Get-AppNotices): names, kinds, the built files of the build's output folder
     # $Output, the copied folders and the notices with their bytes. templates\ is the tree's
     # templates\ with each debugger driver of $Drivers (Read-DebuggerDrivers) in its template's
-    # folder, the bytes of <Output>\<bin>.exe. $Marker: the text DEV-BUILD.txt holds in a dev build;
-    # '' for a release build, whose folder has no such file.
+    # folder, and the product pack place the tree's packs\ with each program of a product pack
+    # ($Layout.Programs) at its path in its pack's folder, each the bytes of <Output>\<bin>.exe.
+    # $Marker: the text DEV-BUILD.txt holds in a dev build; '' for a release build, whose folder
+    # has no such file.
     if (-not (Test-Path -LiteralPath $App -PathType Container)) { return @('there is no target\app\') }
     $problems = @()
     $actual = [string[]]@([IO.Directory]::GetFileSystemEntries($App) | ForEach-Object { [IO.Path]::GetFileName($_) })
@@ -3131,20 +3165,31 @@ function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Driv
                 if (-not $entry.From) { continue }
                 $got = Get-Listing $path
                 $want = Get-Listing (Join-Path $script:Repo $entry.From)
+                # The built files the scripts put into the copied folder: Path (below it) and Bin.
+                $placed = @()
                 if ([string]::Equals($entry.Name, 'templates', [StringComparison]::Ordinal)) {
-                    foreach ($driver in @($Drivers)) {
-                        $built = Join-Path $Output ($driver.Bin + '.exe')
-                        if (Test-Path -LiteralPath $built -PathType Leaf) {
-                            $want = @($want) + @("$($driver.Template)\$($driver.Bin).exe " + [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($built))).Replace('-', ''))
-                        } else {
-                            $problems += "there is no built $built"
+                    $placed = @(@($Drivers) | ForEach-Object { [pscustomobject]@{ Path = "$($_.Template)\$($_.Bin).exe"; Bin = $_.Bin } })
+                } elseif ([string]::Equals($entry.Name, [string]$Layout.Packs, [StringComparison]::Ordinal)) {
+                    $placed = @(@($Layout.Programs) | ForEach-Object { [pscustomobject]@{ Path = "$($_.Pack)\$($_.Path.Replace('/', '\'))"; Bin = $_.Bin } })
+                }
+                if ($placed.Count -gt 0) {
+                    foreach ($item in $placed) {
+                        $built = Join-Path $Output ($item.Bin + '.exe')
+                        if (-not (Test-Path -LiteralPath $built -PathType Leaf)) { $problems += "there is no built $built"; continue }
+                        $want = @($want) + @("$($item.Path) " + [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($built))).Replace('-', ''))
+                        # The folders above it that the repository's folder does not have.
+                        $cut = $item.Path.LastIndexOf([char]'\')
+                        while ($cut -gt 0) {
+                            $above = $item.Path.Substring(0, $cut) + '\'
+                            if (-not (@($want) -ccontains $above)) { $want = @($want) + @($above) }
+                            $cut = $item.Path.LastIndexOf([char]'\', $cut - 1)
                         }
                     }
                     $want = [string[]]$want
                     [Array]::Sort($want, [StringComparer]::Ordinal)
                 }
                 if (-not (Test-SameList $got $want)) {
-                    $problems += "$($entry.Name)\ is not a copy of the repository's $($entry.From)\ (with the debugger drivers in their templates' folders) ($($got.Count) entries, $($want.Count) wanted)"
+                    $problems += "$($entry.Name)\ is not a copy of the repository's $($entry.From)\ (with the debugger drivers in their templates' folders and the programs of product packs in their packs' folders) ($($got.Count) entries, $($want.Count) wanted)"
                 }
             } else {
                 $problems += "$($entry.Name) is not a folder"
@@ -3176,7 +3221,8 @@ function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Driv
 
 function Get-BuildCallProblems($Calls, $Layout, $Drivers, [string[]]$Head = @('build', '-j', [string]$HbsCargoJobs, '--release', '--locked')) {
     # How the one cargo start differs from a build of the bin targets that make the layout's
-    # executables and the debugger drivers $Drivers, each with its package, after the arguments
+    # executables and programs of product packs and the debugger drivers $Drivers, each with its
+    # package, after the arguments
     # $Head (a release build with -j 2 in the multi-worktree arrangement by default; a dev build
     # without --release; as given elsewhere).
     $Calls = @($Calls)
@@ -3199,6 +3245,7 @@ function Get-BuildCallProblems($Calls, $Layout, $Drivers, [string[]]$Head = @('b
         $wantPackages += $Layout.Bins[$bin]
     }
     foreach ($driver in @($Drivers)) { $wantBins += $driver.Bin; $wantPackages += $driver.Package }
+    foreach ($program in @($Layout.Programs)) { $wantBins += $program.Bin; $wantPackages += $program.Package }
     if (-not (Test-SameList (Get-OrdinalSet $bins) (Get-OrdinalSet $wantBins)) -or $bins.Count -ne (Get-OrdinalSet $bins).Count) { $problems += "cargo built the bins $(Format-Items $bins), not $(Format-Items (Get-OrdinalSet $wantBins))" }
     if (-not (Test-SameList (Get-OrdinalSet $packages) (Get-OrdinalSet $wantPackages))) { $problems += "cargo built the packages $(Format-Items $packages), not $(Format-Items (Get-OrdinalSet $wantPackages))" }
     if ($other.Count -gt 0) { $problems += "cargo got other arguments too: $(Format-Items $other)" }
@@ -3233,7 +3280,7 @@ function Invoke-BuildApp([string]$Shell, $Fixture, [string[]]$Arguments, [hashta
 }
 
 function Test-DebuggerLinks($Layout, $Notices, $Drivers) {
-    # The debugger drivers the app folder carries link no external package that the six roots of
+    # The debugger drivers the app folder carries link no external package that the roots of
     # the layout do not link: so the license texts of notices\third-party\ (which the gate checks
     # for those roots) cover them too. cargo tree, offline, as the third-party check reads it.
     $cargo = Get-RepositoryThirdParty $Layout $Notices
@@ -3284,6 +3331,17 @@ function Test-BuildApp($Fixture) {
     if ($named.Count -gt 0) { return }
     $Fixture.Drivers = $drivers
     Test-DebuggerLinks $layout $notices $drivers
+
+    # The programs of product packs: the code names them, each script builds each with its
+    # package and puts it into its pack's folder (the gate's check above), and their packages are
+    # roots of the third-party list, so notices\third-party\ holds the license texts of what they
+    # link.
+    $programs = @($layout.Programs)
+    $roots = [string[]]@(Get-ThirdPartyRoots $layout)
+    $rootless = @($programs | Where-Object { [Array]::IndexOf($roots, [string]$_.Package) -lt 0 })
+    Record 'build-app-pack-programs-read-from-the-code-and-among-the-roots' ($programs.Count -gt 0 -and $rootless.Count -eq 0 -and
+        @($check.Scripts.Ps1.Programs).Count -eq $programs.Count -and @($check.Scripts.Cmd.Programs).Count -eq $programs.Count) (
+        "programs $(Format-Items @($programs | ForEach-Object { "$($_.Pack)/$($_.Path) of $($_.Package)" })); roots $(Format-Items $roots)")
 
     $bin = $Fixture.Bin
     $repo = $Fixture.Repo
@@ -3353,6 +3411,7 @@ function Test-BuildApp($Fixture) {
     # code names one that none builds, which the cases above report).
     $missing = @($layout.Entries | Where-Object { $_.Kind -eq 'file' -and (Test-Path -LiteralPath (Join-Path $release $_.Name) -PathType Leaf) })[-1].Name
     $lastDriver = @($drivers)[-1]
+    $lastProgram = @($programs)[-1]
     $refusal = "takes no argument (a release build) or the one argument dev (a dev build)."
     foreach ($shell in @('ps1', 'cmd')) {
         $before = Get-Listing $app
@@ -3381,6 +3440,21 @@ function Test-BuildApp($Fixture) {
         [IO.File]::Move((Join-Path $repo $template), $aside)
         try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-no-template.log" } finally { [IO.File]::Move($aside, (Join-Path $repo $template)) }
         Record "build-app-$shell-missing-debugger-template-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: this tree has no file $template; target\app\ was not changed." -and
+            (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+
+        # A program of a product pack the dev build did not leave, and its pack's manifest the
+        # tree lacks.
+        $programExe = "$($lastProgram.Bin).exe"
+        $aside = Join-Path $Fixture.Base "$programExe.aside"
+        [IO.File]::Move((Join-Path $debug $programExe), $aside)
+        try { $run = Invoke-BuildApp $shell $Fixture @('dev') $fakeProfile "build-app-$shell-no-pack-program.log" } finally { [IO.File]::Move($aside, (Join-Path $debug $programExe)) }
+        Record "build-app-$shell-missing-pack-program-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: the build left no target\debug\$programExe; target\app\ was not changed." -and
+            (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+        $manifest = "$($layout.Packs)\$($lastProgram.Pack)\pack.toml"
+        $aside = Join-Path $Fixture.Base 'pack.aside'
+        [IO.File]::Move((Join-Path $repo $manifest), $aside)
+        try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-no-program-pack.log" } finally { [IO.File]::Move($aside, (Join-Path $repo $manifest)) }
+        Record "build-app-$shell-missing-program-pack-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: this tree has no file $manifest; target\app\ was not changed." -and
             (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
 
         # A notice the tree lacks: the run says which and leaves target\app\ as it was.
@@ -4761,6 +4835,7 @@ pub fn product_place() -> PathBuf {
     'crates/hbs_files/src/product.rs' = @'
 //! Fixture text of the product pack table (tools/test-gate.ps1).
 pub const PRODUCT_PACK_TABLE: &[ExpectedPack] = &[ExpectedPack { id: "std" }];
+pub const PRODUCT_PROGRAM_PACKS: &[ExpectedProgramPack] = &[];
 '@
     'crates/hbs_cli/src/install.rs' = @'
 //! Fixture text of the install layout (tools/test-gate.ps1): the gate reads these lines.
@@ -4816,6 +4891,8 @@ $notices = @(
     'LICENSE-MIT'
 )
 $thirdParty = 'third-party'
+$packPrograms = @(
+)
 '@
     'packs/std/pack.toml' = "# stand-in`n"
     'LICENSE-MIT' = "Fixture license text.`n"
@@ -4830,6 +4907,7 @@ set "_hbs_folders=packs templates"
 set "_hbs_notice_folder=notices"
 set "_hbs_notices=LICENSE-MIT"
 set "_hbs_third_party=third-party"
+set "_hbs_pack_programs="
 '@
 
 function New-ThirdPartyTree {

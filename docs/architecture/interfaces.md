@@ -32,7 +32,7 @@
 
 ## 3. 계약 목록
 
-번호는 다시 쓰지 않는다. 59는 7단계 뒤의 AI 조작(3.7절)이다. 2단계 개선(3.8절)은 새 번호 없이 앞 계약을 넓힌다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다가 3단계 끝에 지웠다. 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔고 `legacy\`는 7단계에 없어졌다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
+번호는 다시 쓰지 않는다. 59는 7단계 뒤의 AI 조작(3.7절)이다. 2단계 개선(3.8절)과 키보드 단축키(3.9절)는 새 번호 없이 앞 계약을 넓힌다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다가 3단계 끝에 지웠다. 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔고 `legacy\`는 7단계에 없어졌다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
 
 ### 3.1 유지한 계약
 
@@ -165,10 +165,28 @@
 | 33, 39 | 엔진 제어의 `bench_local`, 근거 출처 `bench_local`, `no_address`, `run.start`의 `suite`, 묶음 D의 계산 출력(시각 없음)과 `detail`, 계산 명령의 콜백 거부 | `hbs_wire` | `hbs_wire.md`의 「P2-C」 | 골격(P2-C) |
 | 53 | 기록 판 5: 두 층의 입력과 장비마다의 층, 묶음 머리와 `suite_stop` 줄, 근원 `from`·`computed_from`, 출처 `computed` | `hbs_record`, `hbs_wire`(기록 몫) | `hbs_record.md`의 「기록 판 5」 | 골격(P2-C) |
 | 50, 52 | 명령줄: `--suite`, 로컬 층의 진단 줄, 사전 점검의 주소 없음, 여러 폴더의 내보내기 | `hbs_cli` | `hbs_cli.md`의 P2-C 세 절 | 계약(P2-C) |
-| 39 | 계산 코드 명령 팩 `calc`(명령 열둘, 실패의 까닭 여덟)와 그 프로그램, 손 계산 벡터 | `hbs_cmd_calc`(새, CALC-N2가 만든다), `packs\calc` | `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | 계약(P2-C) |
+| 39 | 계산 코드 명령 팩 `calc`(명령 열둘, 실패의 까닭 여덟)와 그 프로그램, 손 계산 벡터 | `hbs_cmd_calc`(CALC-N2가 만들었다), `packs\calc` | `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | 계약(P2-C). 구현(CALC-N2: 프로그램, 손 계산 벡터, 제품 자리의 확인, 앱 실행 폴더의 `packs\calc\bin\`) |
 | 36, 37, 38 | 상태 낱말(출처 `계산`, 근거의 출처 `벤치 로컬 층`, `묶음 중단`, `묶음 준비 실패`, `주소 없음`)과 라벨(`BenchLayer`, `StopOn`), 모델과 화면의 몫 | `hbs_schema`, `hbs_station`, `hbs_runs`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_explorer` | [ux.md](../spec/ux.md) 3절, [glossary.md](../spec/glossary.md), 각 크레이트 문서의 P2-C 절 | 골격(P2-C: `hbs_schema`의 낱말과 라벨), 모델과 화면은 계약 |
 
 - "골격"은 설명 문서와 컴파일되는 골격(몸은 「이 단계에 없음」)과 fixture가 있는 행이고, "계약"은 설명 문서와 fixture만 있는 행이다. 골격의 「이 단계에 없음」은 구현 꾸러미가 지운다.
+
+### 3.9 키보드 단축키: 사용자 키맵, 키 편집기, 키와 장비 안전 ([ADR 0064](../adr/0064-user-keymap-and-key-editor.md), [0065](../adr/0065-keys-and-bench-safety.md))
+
+새 번호 없이 앞 계약(3, 4, 27, 49와 그 넓힘)을 넓히고 새 크레이트 `hbs_keymap`을 들인다. 계약은 계약 변경 꾸러미 KEY-C 하나가 썼다(뿌리 매니페스트, lock, 계층 정책도 그 꾸러미가 고쳤다). 구현은 KEY-N1(별도 검토: 입력 검증), KEY-N2, KEY-G1(별도 검토: 안전 렌즈), KEY-G2, KEY-G3이다. 손 기준은 `fixtures/s12/keymap/`이다.
+
+| 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
+|---|---|---|---|---|
+| 새 | 키 차례의 문법과 정규형, 닫힌 문맥 아홉, 동작과 키 정책, 카탈로그와 잠긴 묶음, 키 파일의 행, 행의 판정, 유효 표와 충돌, 동작 id 표와 명령의 키 정책 표와 기본 표 | `hbs_keymap`(새, 순수) | [hbs_keymap.md](../interfaces/hbs_keymap.md) | 골격(KEY-C) |
+| 23 | 키 파일의 `[[표]]` 행을 더하고, 지우고, 값을 바꾸는 범위 패치 | `hbs_files` | [hbs_files.md](../interfaces/hbs_files.md) 42절 | 계약(KEY-C) |
+| 27 | 키 파일의 모델 `Keymap`(읽는 때, 쓰기, 스냅샷, 사건) | `hbs_workspace` | [hbs_workspace.md](../interfaces/hbs_workspace.md)의 KEY-C 절 | 계약(KEY-C) |
+| 3, 46, 28 | 키트의 보호를 다시 만들기, 편집기·찾기 막대·완성의 키를 유효 표로(동작 id와 문맥) | `hbs_ui` | [hbs_ui.md](../interfaces/hbs_ui.md)의 KEY-C 절 | 계약(KEY-C) |
+| 4, 46, 48, 55 | 유효 표의 등록, 동작 id, 명령 키의 일반화(`Command::key`와 `CommandKey`를 없앰), 메뉴·팔레트·툴팁의 키, 대기 표시 | `hbs_shell` | [hbs_shell.md](../interfaces/hbs_shell.md)의 KEY-C 절 | 계약(KEY-C) |
+| 49 | 설정 창의 범주 「키보드」(키 편집기), 설정 창의 키의 동작 id | `hbs_view_settings` | [hbs_view_settings.md](../interfaces/hbs_view_settings.md)의 KEY-C 절 | 계약(KEY-C) |
+| 49 | 시작의 차례, 카탈로그를 짓기, 적용 함수, Help의 키 목록, 새 명령 셋 | `hbstudio` | [hbstudio.md](../interfaces/hbstudio.md)의 KEY-C 절 | 계약(KEY-C) |
+| 42 | 검토와 대화의 키의 동작 id와 정책 | `hbs_view_review`, `hbs_view_conversation` | [hbs_view_review.md](../interfaces/hbs_view_review.md), [hbs_view_conversation.md](../interfaces/hbs_view_conversation.md)의 KEY-C 절 | 계약(KEY-C) |
+
+- 4.4절의 「키맵은 고정이다」는 이 계약이 바꿨다(4.4절).
+- 셸은 여전히 등록한 쪽의 명령 id를 글자로 갖지 않는다: 명령 키의 id는 조립이 준 유효 표에서 온다.
 - `PROTOCOL`, `CONTROL_PROTOCOL`, 팩의 `host_api`(`^1`)는 오르지 않는다. 묶음 D의 동결(5장)을 고친다: 계산 출력에는 `t`와 `clock`이 없고 답에 `detail?`이 있다. 앞 판의 호스트는 그 답을 알아듣지 못한 답으로 받는다. 기록 판은 판 5의 멤버를 처음 쓰는 구현 꾸러미가 올린다.
 
 ## 4. 유지한 계약의 보장
@@ -213,7 +231,8 @@
 - 영역은 고정이다: 왼쪽, 가운데, 오른쪽, 아래, 보조.
 - 패널은 실행 파일이 등록한다. 패널은 서로를 지목할 수 없다. 패널 사이의 연동은 모델 계층의 공유 상태로만 한다.
 - 새 패널은 새 뷰 크레이트 하나와 등록 한 줄로 추가된다.
-- 키맵은 고정이다. 디버거 키 F5, F6, F9, F10, F11은 예약되어 있다. 키를 더하는 것은 계약 변경이다([ux.md](../spec/ux.md) 7.1절). 키맵은 상수 표 하나이고 열여섯 줄이다: 계약 4의 셋(다음과 이전 영역, 앱 메뉴), 계약 46의 일곱(명령 팔레트 둘, 저장, 탭 닫기 둘, 다음과 이전 탭), 계약 48의 둘(파일 찾기 `Ctrl+P`, 설정 열기 `Ctrl+,`), 계약 55의 넷(실행 시작 `F4`, 정지 `Shift+F5`, 다시 실행 `Ctrl+Shift+F5`, 문제 보이기 `Ctrl+Shift+M`).
+- 키는 기본 표와 사용자 키 파일이다(계약 변경 KEY-C, [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)). 기본 표를 바꾸는 것은 계약 변경이다([ux.md](../spec/ux.md) 7.1절). 사람은 키 파일로 그 위의 차이를 적고, 셸은 조립이 준 유효 표를 등록한다([hbs_keymap.md](../interfaces/hbs_keymap.md) 9절). 수식 없는 F5, F6, F9, F10, F11은 디버거의 기본 키다. 셸의 상수 표 `KEYMAP`은 KEY-C 때 열여덟 줄이었다(앞에 이 줄이 "열여섯"이라 적은 것은 틀렸다): 계약 4의 셋(다음과 이전 영역, 앱 메뉴), 계약 46의 일곱(명령 팔레트 둘, 저장, 탭 닫기 둘, 다음과 이전 탭), 계약 48의 둘(파일 찾기 `Ctrl+P`, 설정 열기 `Ctrl+,`), 계약 55의 넷(실행 시작 `F4`, 정지 `Shift+F5`, 다시 실행 `Ctrl+Shift+F5`, 문제 보이기 `Ctrl+Shift+M`), 4단계의 안전 상태로 `Ctrl+Shift+F12`, 6단계의 검토 열기 `Ctrl+Shift+R`. 그 밖의 앱 키는 확대 넷, 형식 전환 하나, 디버그 여섯, 검토 다섯, 대화 둘, 설정 창 셋이다(모두 39줄).
+- 안전 상태로의 `Ctrl+Shift+F12`는 잠긴 묶음이다: 어떤 키 파일도 없애거나 옮기거나 다른 동작에 주거나 차례의 어느 자리에 쓰거나 둘째 키를 더하지 못한다([ADR 0065](../adr/0065-keys-and-bench-safety.md)).
 - 창 배치는 자동 저장되는 UI 상태다. 설정이 아니다.
 - 셸은 특정 패널이나 도메인 타입을 모른다.
 

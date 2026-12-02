@@ -7,11 +7,11 @@ main `20eff48` 기준. 개수는 이 커밋에서 `git ls-files`로 센 것이�
 | 파일 | 다루는 것 |
 |---|---|
 | [README.md](README.md) | 코드 지도의 색인 |
-| `pure.md`(이 파일) | 순수 계층: `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug` |
+| `pure.md`(이 파일) | 순수 계층: `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_keymap`, `hbs_plan`, `hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug` |
 | [io.md](io.md) | IO 계층, 창 없는 실행 파일, 개발 전용 [`hbs_testkit`](io.md#hbs_testkit), 데이터 폴더 |
 | [app.md](app.md) | 모델 계층, UI 계층, 조립 [`hbstudio`](app.md#hbstudio) |
 
-열 크레이트의 `src`는 합쳐서 238개 파일, 102,907줄이다. 절의 차례는 의존의 층 차례다(`AGENTS.md` 5절 1번). 끝의 넷(`hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug`)은 같은 다섯째 층이다.
+열 크레이트의 `src`는 합쳐서 238개 파일, 102,907줄이다(계약 변경 KEY-C가 들인 열한째 `hbs_keymap`은 따로 센다). 절의 차례는 의존의 층 차례다(`AGENTS.md` 5절 1번). 끝의 넷(`hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug`)은 같은 다섯째 층이다.
 
 ## 순수 계층의 공통 사항
 
@@ -424,6 +424,61 @@ flowchart TD
 - 돌릴 명령: `.\tools\cargo.ps1 test -p hbs_bench --all-features`
 - 하류: `hbs_plan`, `hbs_engine`, `hbs_record`, `hbs_sim`. 기술 파일이면 [`hbs_driver_std`](io.md#hbs_driver_std), [`hbs_link`](io.md#hbs_link). 프로필과 벤치면 [`hbs_files`](io.md#hbs_files), [`hbs_cli`](io.md#hbs_cli), [`hbs_workspace`](app.md#hbs_workspace).
 
+## hbs_keymap
+
+계약 변경 KEY-C(ADR 0064, 0065)가 들인 크레이트다. 타입, 상수, 낱말은 KEY-C가, 판정하는 함수(키 글자, 카탈로그, 파일의 행, 유효 표와 충돌, 녹화 후보, 대기)와 표의 읽기 둘은 KEY-N1이 넣었다. 이 크레이트를 부르는 쪽은 아직 없다(KEY-G1부터).
+
+### 한 줄 표
+
+| 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
+|---|---|---|---|---|---|
+| `crates/hbs_keymap` | 순수, 셋째 층 | 없음 | [hbs_keymap.md](../../interfaces/hbs_keymap.md) | 키 글자, 닫힌 문맥, 동작의 정책과 카탈로그, 잠긴 묶음, 사용자 키 파일의 행, 유효 표와 충돌 | 8개, 1,878줄(KEY-N1) |
+
+### 의존
+
+- 쓰는 것: `hbs_text`, `hbs_schema`(트리와 범위). 외부 의존은 없다.
+- 쓰는 쪽: [`hbs_shell`](app.md#hbs_shell)이 의존할 수 있다(`layers.json`). 모델 `hbs_workspace`와 조립 `hbstudio`는 KEY-G1이 잇는다.
+
+### 모듈
+
+| 파일 | 하는 일 | 대표 타입·함수 | 계약 절 |
+|---|---|---|---|
+| `lib.rs` | 모듈 선언과 재수출 | | 1 |
+| `keys.rs` | 키 글자의 문법(`parse`: 판정의 차례는 모듈 문서), 키 이름 87개, 부품의 키와 시스템 키, 정규형, 잠긴 키의 키 하나 | `Keystroke`, `KeySequence`, `Modifiers`, `KeyError`, `KEY_NAMES`, `COMPONENT_KEYS`, `SYSTEM_KEYS`, `KEY_SEQUENCE_MAX` | 3, 11.3 |
+| `context.rs` | 닫힌 문맥 아홉과 그 조상 | `KeyContext` | 4 |
+| `action.rs` | 동작 id, 키 정책, 동작의 선언 | `ActionId`, `KeyPolicy`, `ActionDecl` | 5 |
+| `catalog.rs` | 잠긴 묶음의 상수, 기본 묶음의 선언, 카탈로그(5.3절의 규칙, id 색인, 잠긴 묶음 둘) | `Catalog`, `DefaultDecl`, `BindingSource`, `CatalogError`, `LOCKED_KEYS`, `LOCKED_ACTION`, `LOCKED_CONTEXTS` | 5, 6, 11.3 |
+| `file.rs` | 키 파일 `keymap.toml`의 행과 한도, 트리에서 행 풀기(머리로 쓴 표의 배열만 행) | `UserKeymap`, `Row`, `RowKind`, `RawField`, `KeymapFileError`, `decode_keymap`, `KEYMAP_FILE`, `KEYMAP_VERSION`, `KEYMAP_MAX_BYTES`, `KEYMAP_ROWS_MAX` | 7, 11.3 |
+| `reason.rs` | 적용하지 않은 행의 이유 낱말 | `RowReason` | 8 |
+| `table.rs` | 행의 판정(8.1절의 차례), 유효 표, 충돌(같은 키·문맥의 무리와 도는 묶음), 후보 판정, 대기의 잇기, 보이는 키와 조합 중의 묶음 | `EffectiveTable`, `Binding`, `RowOutcome`, `Conflict`, `ConflictKind`, `Candidate`, `effective`, `check_candidate`, `continuations` | 8, 9, 10, 11.3 |
+
+### 입구
+
+- `Catalog::new`(조립이 선언들로 짓는다), `decode_keymap`(작업공간이 트리로 부른다), `effective`(적용 함수와 모든 표시의 유일한 원천), `check_candidate`(키 편집기의 녹화), `continuations`(셸의 대기 표시), `EffectiveTable::shown_key`(메뉴·팔레트·툴팁의 키), `EffectiveTable::composition_bindings`(키트의 조합 보호).
+
+### 주의
+
+- 잠긴 `ctrl-shift-f12`는 카탈로그의 상수이고 기본 표가 아니다. 유효 표의 계산 밖에서 마지막에 붙는다(ADR 0065). 이 상수와 정책 표는 안전 렌즈의 별도 검토 대상이다.
+- 정책은 이름에서 추정하지 않는다: 선언이 준다. 명령의 정책 원문은 계약 12.2절이다.
+- 한도(`KEYMAP_MAX_BYTES`, `KEYMAP_ROWS_MAX`, `KEY_SEQUENCE_MAX`)는 코드 상수이고 설정이 아니다(ST-9).
+
+### 시험
+
+| 무리 | 보는 것 |
+|---|---|
+| `words/` | 낱말의 철자, 키 이름, 정규형 상수, 잠긴 상수, 생성자 |
+| `fixtures/` | `fixtures/s12/keymap/`의 바이트(LF, BOM 없음)와 손 카탈로그·사례 파일의 꼴 |
+| `cases/` | `keymap.cases`의 모든 사례를 코드에 비춘다(파일 오류, 행의 줄·결과·이유, 모르는 칸, 표, 충돌), CRLF판, 2049행, 행이 되는 꼴, 파일 오류의 차례. 트리는 `cases/trees.rs`가 `TreeBuilder`로 손으로 짓는다 |
+| `grammar/` | 키 글자의 오류마다의 갈래와 낱말, 대소문자와 수식키 차례, 빼기 키, 정규형 왕복과 임의의 글(속성) |
+| `catalog/` | 5.3절의 오류마다, 판정의 차례, 기본 묶음의 차례와 출처 |
+| `rows/` | 8.1절의 이유마다와 그 차례, `unbind`가 빼는 것, `bind`가 더하는 것 |
+| `table/` | 충돌 넷과 이기는 쪽, 잠긴 묶음의 자리, 녹화 후보, 대기, 보이는 키, 조합 중의 묶음 |
+| `properties/` | 임의의 행 목록에서 잠긴 묶음과 8·10절의 규칙(속성), 임의의 트리에서 panic 없음(속성) |
+| `support/` | 시드를 정한 생성기(`Rng`), 선언·행·키의 도우미, `catalog.lines`로 지은 카탈로그 |
+
+- fixture 폴더: `fixtures/s12/keymap/`(사용자 파일 열여섯, `catalog.lines`, `keymap.cases`).
+- 돌릴 명령: `.\tools\cargo.ps1 test -p hbs_keymap --all-features`
+- 하류: [`hbs_shell`](app.md#hbs_shell). KEY-G1부터 [`hbs_workspace`](app.md#hbs_workspace), [`hbstudio`](app.md#hbstudio).
 ## hbs_plan
 
 ### 한 줄 표

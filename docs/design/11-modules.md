@@ -11,6 +11,7 @@
 | 순수 | `hbs_script` | `.hbt` 구문: 명령 지식 없이 구조와 토큰을 코드 상수의 깊이 상한(`MAX_DEPTH`)까지 해석. 상한에 닿은 줄은 진단 `depth-limit`과 함께 깨진 줄로 남는다. 조건 문법(시뮬레이션 규칙과 공용). 구조 편집 |
 | 순수 | `hbs_catalog` | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색. 세대 id |
 | 순수 | `hbs_bench` | 벤치, DUT 프로필(`extends`), 시뮬레이션 모델, 매니페스트, 기술 파일의 모델, 복호기, 템플릿 파서. 역할 해석, 한계, 안전 지문 |
+| 순수 | `hbs_keymap` | 키 차례의 문법과 정규형, 닫힌 키 문맥, 동작과 키 정책, 카탈로그와 잠긴 묶음, 사용자 키 파일의 행(트리에서), 행의 판정, 유효 표와 충돌([ADR 0064](../adr/0064-user-keymap-and-key-editor.md), [ADR 0065](../adr/0065-keys-and-bench-safety.md)). `hbs_text`와 `hbs_schema`에만 의존한다. 계약 변경 KEY-C가 골격으로 들이고 KEY-N1이 채운다 |
 | 순수 | `hbs_plan` | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 |
 | 순수 | `hbs_engine` | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 |
 | 순수 | `hbs_record` | 사건 모델, 판정 접기, 내보내기 |
@@ -28,13 +29,13 @@
 | IO | `hbs_agent`, `hbs_knowledge_mcp` | ACP 클라이언트와 변경 제안, 조회 전용 지식 통로 |
 | IO | `hbs_control_mcp` | AI 조작 통로: 에이전트가 띄우는 stdio MCP 서버(실행 파일)와, 대화마다 앱이 여는 이름 있는 파이프의 앱 쪽 끝(`hbs_assist`가 쓴다). 판단은 앱이 한다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md), 계약 59) |
 | 실행 파일 | `hbs_cli`(`hbs.exe`), `hbs_simhost`(`hbs-sim.exe`), `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` | 엔진과 CLI, 시뮬레이터 호스트, 기술 파일 실행기, GDB RSP 드라이버, TRACE32 드라이버 |
-| 실행 파일 | `hbs_cmd_calc`(`hbs-cmd-calc.exe`) | 제품 팩 `calc`의 계산 코드 명령 프로그램. 묶음 D를 stdio로 말하고 인자만으로 값을 낸다. 장비, 엔진, 저장소, 모델, UI에 닿지 않는다. 정규식 크레이트는 이 크레이트에만 있다([ADR 0059](../adr/0059-calc-code-commands.md)). 계층 표에는 계약 P2-C가 넣고 크레이트는 꾸러미 CALC-N2가 만든다 |
+| 실행 파일 | `hbs_cmd_calc`(`hbs-cmd-calc.exe`) | 제품 팩 `calc`의 계산 코드 명령 프로그램. 묶음 D를 stdio로 말하고 인자만으로 값을 낸다. 장비, 엔진, 저장소, 모델, UI에 닿지 않는다. 정규식 크레이트는 이 크레이트에만 있다([ADR 0059](../adr/0059-calc-code-commands.md)). 계층 표에는 계약 P2-C가 넣었고 크레이트는 꾸러미 CALC-N2가 만들었다 |
 | 모델 | `hbs_workspace` | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 |
 | 모델 | `hbs_station` | 엔진 세션, 장비, 무장, 모니터, 수동 조작 |
 | 모델 | `hbs_runs` | 실행 제어, 결과, 디버그 연결 |
 | 모델 | `hbs_assist` | 대화, 제안 검토 |
 | UI | `hbs_ui` | 위젯 키트와 테마. 추가: 문서 편집기 위젯(`editor::DocumentEditor`), picker(`Picker`), 표(`Table`), 트리(`Tree`), 토글(`Toggle`), 모달(`Modal`), 메뉴(`Menu`), 콤보 상자(`ComboBox`), 띠 그래프(`debug_display::StripChart`) |
-| UI | `hbs_shell` | 창, dock, 패널 등록, 키맵. 추가: 문서 탭, 명령 팔레트, 배치 저장 |
+| UI | `hbs_shell` | 창, dock, 패널 등록, 키맵(셸 동작의 기본 키와 유효 표의 등록, 키 대기 표시). 추가: 문서 탭, 명령 팔레트, 배치 저장 |
 | UI | `hbs_view_source`, `_steps`, `_diagram`, `_explorer`, `_command`, `_problems`, `_settings`, `_bench`, `_dut`, `_packs`, `_monitor`, `_run`, `_results`, `_conversation`, `_review`, `_welcome` | 패널 하나에 하나 |
 | 실행 파일 | `hbstudio` | 조립만 |
 | 개발 전용 | `hbs_testkit` | 한도 있는 감독기, 원문 fixture로 답하는 결함 상대, 가짜 GDB 상대, 대역 디버거 DLL |
@@ -43,7 +44,7 @@
 
 **의존 규칙.** gate가 기계로 검사한다. 리뷰어의 눈에 맡기지 않는다.
 
-1. 순수 크레이트에는 외부 크레이트, IO, 시계가 없다. 순서는 text → schema → script, catalog, bench → plan → record, engine, sim, debug다. `hbs_script`는 catalog와 plan에 의존하지 않는다. 크레이트별 clippy 금지 목록(`std::fs`, `std::net`, `std::process`, 시간 원천, 스레드)이 이것을 강제한다.
+1. 순수 크레이트에는 외부 크레이트, IO, 시계가 없다. 순서는 text → schema → script, catalog, bench, keymap → plan → record, engine, sim, debug다. `hbs_script`는 catalog와 plan에 의존하지 않는다. 크레이트별 clippy 금지 목록(`std::fs`, `std::net`, `std::process`, 시간 원천, 스레드)이 이것을 강제한다.
 2. gpui는 모델과 UI 크레이트에만 나온다(조립 `hbstudio`도 쓴다: 위 표의 실행 파일이지만 앱 창을 띄우므로 `tools/policy/layers.json`의 `layer: exe`, `gpui: all`이다. [AGENTS.md](../../AGENTS.md) 5절 규칙 2와 같다). 뷰는 `hbs_ui`, 모델 크레이트, 순수 크레이트에만 의존한다. 다른 뷰나 IO에는 의존하지 않는다.
 3. 프로세스를 띄우는 일은 `hbs_rpc`에만 있다. 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다. 이것은 옛 "프로세스와 네트워크는 `hbs_rpc`에만" 규칙을 고친 것이다.
 4. `hbs_link`는 `hbs_cli`만 링크한다. 모델 크레이트는 `hbs_engine_client`로 엔진에 닿는다.

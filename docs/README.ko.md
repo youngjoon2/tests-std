@@ -89,7 +89,7 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [dependencies.md](architecture/dependencies.md) | 쓸 수 있는 외부 크레이트, 라이선스, git 출처, 기각한 것 |
 | [interfaces.md](architecture/interfaces.md) | 접점 등록부: 계약마다 번호, 크레이트, 문서, 상태, 그리고 프로토콜 묶음마다 동결한 때 |
 | [runtime.md](architecture/runtime.md) | 실행 구조: 프로세스와 띄우는 자리, 통로, 스레드, 주요 흐름, 디스크 위의 상태, 빌드와 설치 배치, 시계 |
-| [code-map/README.md](architecture/code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 51개, 기능에서 코드로, 자주 하는 변경을 고치는 법 |
+| [code-map/README.md](architecture/code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 53개, 기능에서 코드로, 자주 하는 변경을 고치는 법 |
 | [code-map/pure.md](architecture/code-map/pure.md), [io.md](architecture/code-map/io.md), [app.md](architecture/code-map/app.md) | 크레이트마다 파일별 코드 지도: 순수 크레이트, IO 크레이트·창 없는 실행 파일·시험 도구·데이터 폴더, 모델·UI·조립 |
 
 - **시작할 곳:** [overview.md](architecture/overview.md), 그다음 [code-map/README.md](architecture/code-map/README.md).

@@ -244,6 +244,18 @@ vocabulary! {
     Allowed => ("Allowed", "허용됨"),
     AlwaysAllowedInThisConversation => ("Always allowed (this conversation)", "늘 허용(이 대화)"),
     ProceededWithoutApproval => ("Proceeded without approval", "승인 없이 진행"),
+    // The "키의 출처" axis: where a binding of the effective table comes from (ADR 0064,
+    // `hbs_keymap.md` 9.2), the key editor's source column.
+    KeySourceDefault => ("Default", "기본"),
+    KeySourceUser => ("User", "사용자"),
+    KeySourceLocked => ("Locked", "잠김"),
+    KeySourceFixed => ("Fixed", "고정"),
+    // The "키의 충돌" axis: a binding the effective table's conflicts leave behind or make wait
+    // (`hbs_keymap.md` 10).
+    KeyOverriddenByUser => ("Overridden (user key)", "가려짐(사용자 키)"),
+    KeyOverridden => ("Overridden", "가려짐"),
+    KeyConflict => ("Key conflict", "키 겹침"),
+    KeyConflictWaiting => ("Key conflict (1 s wait)", "키 겹침(대기 1초)"),
     OutcomeUnknown => ("Outcome unknown", "결과 불명"),
     IncompleteRecord => ("Incomplete record", "기록 미완"),
     AttachmentDoesNotMatchTheRecord => ("Attachment does not match the record", "첨부가 기록과 맞지 않음"),

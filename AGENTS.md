@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 23
+Instruction-Rev: 24
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -58,7 +58,7 @@ Instruction-Rev: 23
 
 | 계층 | 크레이트(접두어 `hbs_` 생략) |
 |---|---|
-| 순수: 외부 크레이트, IO, 시계, 스레드 없음 | text, schema, script, catalog, bench, plan, engine, record, sim, debug |
+| 순수: 외부 크레이트, IO, 시계, 스레드 없음 | text, schema, script, catalog, bench, keymap, plan, engine, record, sim, debug |
 | IO: gpui 없음 | rpc, wire, files, run_store, machine_store, link, engine_client, adapter, transport, agent, knowledge_mcp, control_mcp |
 | 실행 파일: 창 없음 | cli(`hbs.exe`), simhost(`hbs-sim.exe`), driver_std, driver_gdb, driver_t32, cmd_calc(`hbs-cmd-calc.exe`, 제품 팩 `calc`의 계산 코드 명령) |
 | 모델: gpui를 쓰되 그리지 않음 | workspace, station, runs, assist |
@@ -68,7 +68,7 @@ Instruction-Rev: 23
 
 gate가 `tools/policy/layers.json`으로 검사한다.
 
-1. 순수의 순서는 text → schema → script, catalog, bench → plan → record, engine, sim, debug다. script는 catalog와 plan에 의존하지 않는다. 금지 API는 시험 코드에도 적용된다(`tools/README.md`).
+1. 순수의 순서는 text → schema → script, catalog, bench, keymap → plan → record, engine, sim, debug다. script는 catalog와 plan에 의존하지 않는다. 금지 API는 시험 코드에도 적용된다(`tools/README.md`).
 2. gpui는 모델과 UI에만 나온다(조립 `hbstudio`도 쓴다. `layers.json`의 `layer: exe`, `gpui: all`). 뷰는 ui, 모델, 순수 크레이트에만 의존한다. ui는 다른 `hbs_*`를 모른다.
 3. 프로세스는 rpc만 띄운다(시험은 testkit의 한도 있는 감독기로). 장비 통신은 transport에만 있고 드라이버만 링크한다.
 4. link는 cli만 링크한다. 모델은 engine_client로만 엔진에 닿는다.
