@@ -21,7 +21,8 @@
 //! and on the generated documents the bytes after the patch are the document's own lines with
 //! the row's lines taken out, the value line written again or the new lines added, each line
 //! with its own line break (comments, blank lines, CRLF, a byte order mark and a missing last
-//! line break included).
+//! line break included). A row removed and the same row appended again gives the bytes back
+//! (ruling J139).
 
 use hbs_files::{
     PatchError, TomlScalar, parse_toml, patch_append_row, patch_append_table, patch_insert_key,
@@ -1260,7 +1261,70 @@ fn rows_are_local(source: &[u8], tree: &Tree) -> Result<(), TestCaseError> {
             }
             expected
         })?;
+        round_trip(source, name, &entries)?;
     }
+    Ok(())
+}
+
+/// The tree of bytes that must be TOML.
+fn tree_of(bytes: &[u8]) -> Result<Tree, TestCaseError> {
+    parse_toml(bytes).map_err(|error| {
+        TestCaseError::fail(format!(
+            "{:?} is not TOML: {error:?}",
+            String::from_utf8_lossy(bytes)
+        ))
+    })
+}
+
+/// Removing the last row and appending the same row again gives the bytes back (ruling J139):
+/// a row appended, removed and appended again. The removal leaves the document as it was, with
+/// the blank line the row brought when it brought one; so the row appended again brings none and
+/// the bytes are those after the first append. In a document without a last line break the row
+/// came after two line breaks and without one at its end, and the removal takes one of the two
+/// (rule (c)): the row appended again ends with a line break, the one byte sequence more.
+fn round_trip(
+    source: &[u8],
+    name: &str,
+    entries: &[(String, TomlScalar)],
+) -> Result<(), TestCaseError> {
+    let fail =
+        |what: &str, error: PatchError| TestCaseError::fail(format!("{what} {name}: {error:?}"));
+    let first = patch_append_row(source, &tree_of(source)?, name, entries)
+        .map_err(|error| fail("append to", error))?;
+    let appended = applied(source, &first);
+    let appended_tree = tree_of(&appended)?;
+    let rows = appended_tree
+        .root
+        .entries
+        .iter()
+        .find(|entry| entry.key == name)
+        .map_or(0, |entry| match &entry.value.kind {
+            TreeKind::Array(items) => items.len(),
+            _ => 0,
+        });
+    prop_assert!(rows > 0, "no row of {name} after the append");
+    let removal = patch_remove_row(&appended, &appended_tree, name, rows - 1)
+        .map_err(|error| fail("remove from", error))?;
+    let removed = applied(&appended, &removal);
+    let content = source.strip_prefix(BOM).unwrap_or(source);
+    let line_break = document_break(source);
+    let mut left = source.to_vec();
+    if !content.is_empty() && !ends_blank(content) {
+        left.extend(line_break.as_bytes());
+    }
+    prop_assert_eq!(shown(&removed), shown(&left), "removed from {}", name);
+    let again = patch_append_row(&removed, &tree_of(&removed)?, name, entries)
+        .map_err(|error| fail("append again to", error))?;
+    let mut expected = appended.clone();
+    if !content.is_empty() && !content.ends_with(b"\n") {
+        expected.extend(line_break.as_bytes());
+    }
+    prop_assert_eq!(
+        shown(&applied(&removed, &again)),
+        shown(&expected),
+        "appended again to {}",
+        name
+    );
     Ok(())
 }
 
@@ -1302,15 +1366,30 @@ fn scalar_written(value: &TomlScalar) -> String {
     }
 }
 
-/// The bytes after appending a row (`hbs_files.md` 42): the document's line break (that of the
-/// first line with one, LF when none has one); after a last line break a blank line, the header
-/// and each pair with a line break; after a last line without one two line breaks first and the
-/// last line without; an empty document (a byte order mark alone included) the lines with LF.
-fn with_row(source: &[u8], name: &str, entries: &[(String, TomlScalar)]) -> Vec<u8> {
-    let line_break = match source.iter().position(|byte| *byte == b'\n') {
+/// The document's line break: that of the first line with one, LF when none has one.
+fn document_break(source: &[u8]) -> &'static str {
+    match source.iter().position(|byte| *byte == b'\n') {
         Some(feed) if feed > 0 && source[feed - 1] == b'\r' => "\r\n",
         _ => "\n",
-    };
+    }
+}
+
+/// Whether a document (no line of it holds only blanks but an empty one) ends with a blank
+/// line: its last line break ends an empty line.
+fn ends_blank(content: &[u8]) -> bool {
+    content == b"\n"
+        || content == b"\r\n"
+        || content.ends_with(b"\n\n")
+        || content.ends_with(b"\n\r\n")
+}
+
+/// The bytes after appending a row (`hbs_files.md` 42 and 42.1, ruling J139): the document's
+/// line break; exactly one blank line right before the header, so one line break more unless
+/// the document ends with a blank line; after a last line break the header and each pair with a
+/// line break; after a last line without one its line break first and the last line without;
+/// an empty document (a byte order mark alone included) the lines with LF.
+fn with_row(source: &[u8], name: &str, entries: &[(String, TomlScalar)]) -> Vec<u8> {
+    let line_break = document_break(source);
     let mut lines = vec![format!("[[{}]]", key_text(name))];
     lines.extend(
         entries
@@ -1318,6 +1397,7 @@ fn with_row(source: &[u8], name: &str, entries: &[(String, TomlScalar)]) -> Vec<
             .map(|(key, value)| format!("{} = {}", key_text(key), scalar_written(value))),
     );
     let content = source.strip_prefix(BOM).unwrap_or(source);
+    let blank = if ends_blank(content) { "" } else { line_break };
     let text = if content.is_empty() {
         lines
             .iter()
@@ -1328,9 +1408,9 @@ fn with_row(source: &[u8], name: &str, entries: &[(String, TomlScalar)]) -> Vec<
             .iter()
             .map(|line| format!("{line}{line_break}"))
             .collect();
-        format!("{line_break}{rows}")
+        format!("{blank}{rows}")
     } else {
-        format!("{line_break}{line_break}{}", lines.join(line_break))
+        format!("{line_break}{blank}{}", lines.join(line_break))
     };
     let mut bytes = source.to_vec();
     bytes.extend(text.as_bytes());
@@ -1459,6 +1539,44 @@ proptest! {
     ) {
         rows_are_exact(&sections, breaks, bom, final_break)?;
     }
+
+    /// Ruling J139: a row removed and the same row appended again gives the bytes back, for
+    /// every array of tables of the document and a new one.
+    #[test]
+    fn a_removed_row_appended_again_gives_the_bytes_back(
+        ((sections, breaks, bom, final_break), entries) in
+            (schema_with_rows().prop_flat_map(document), row_entries()),
+    ) {
+        let source = render(&sections, breaks, bom, final_break);
+        let tree = tree_of(&source)?;
+        let mut names: Vec<&str> = tree
+            .root
+            .entries
+            .iter()
+            .filter(|entry| is_array_of_tables(&source, &entry.value))
+            .map(|entry| entry.key.as_str())
+            .collect();
+        names.push("새 행");
+        for name in names {
+            round_trip(&source, name, &entries)?;
+        }
+    }
+}
+
+/// The entries of a row to append: some of the key file's keys and one that is not bare, each
+/// with one of the values.
+fn row_entries() -> impl Strategy<Value = Vec<(String, TomlScalar)>> {
+    prop::sample::subsequence(&["key", "action", "context", "새 칸"][..], 0..=4)
+        .prop_flat_map(|keys| {
+            let count = keys.len();
+            (Just(keys), prop::collection::vec(0..VALUES.len(), count))
+        })
+        .prop_map(|(keys, values)| {
+            keys.into_iter()
+                .zip(values)
+                .map(|(key, value)| (key.to_owned(), VALUES[value]()))
+                .collect()
+        })
 }
 
 /// Every data file of contracts 16, 23, 24 and 30, every path of each.

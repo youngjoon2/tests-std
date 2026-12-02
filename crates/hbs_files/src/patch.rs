@@ -224,11 +224,14 @@ pub fn patch_append_table(
 
 /// The patch that appends the row `[[<array>]]` with `entries` (in the order given) to the
 /// array of tables `array` of the root, or starts that array: an empty range at the end of the
-/// file (`hbs_files.md` 42). The new lines take the document's line break. After a last line
-/// break one blank line comes before the header and each new line ends with the line break;
-/// after a last line without one, two line breaks come first and the last new line has none
-/// (rule (b)); an empty document (a byte order mark alone included) gets the lines each with LF
-/// and no blank line.
+/// file (`hbs_files.md` 42 and 42.1, ruling J139). The new lines take the document's line break,
+/// and exactly one blank line comes right before the new header: after a last line break, one
+/// more line break first unless the last line is already blank (only spaces and tabs), and each
+/// new line ends with the line break; after a last line without one, the line break first, one
+/// more unless that line is blank, and the last new line has none (rule (b)). An empty document
+/// (a byte order mark alone included) gets the lines each with LF and no blank line. So removing
+/// the last row and appending it again gives the bytes back in a document that ends with a line
+/// break.
 ///
 /// A root key `array` that is there must be an array of tables: any other value (a scalar, an
 /// inline array, an array of inline tables, a table) is [`PatchError::NotATable`]. A key given
@@ -469,6 +472,21 @@ impl<'s> Document<'s> {
         }
     }
 
+    /// Whether the last line of the document holds nothing but spaces and tabs: the line its
+    /// last line break ends, or, without a line break at its end, the line after its last one.
+    fn ends_with_blank_line(&self) -> bool {
+        let content = self.source.get(self.content_start()..).unwrap_or_default();
+        let body = match content.strip_suffix(b"\n") {
+            Some(body) => body.strip_suffix(b"\r").unwrap_or(body),
+            None => content,
+        };
+        let last = match body.iter().rposition(|byte| *byte == b'\n') {
+            Some(feed) => &body[feed + 1..],
+            None => body,
+        };
+        last.iter().all(|byte| matches!(byte, b' ' | b'\t'))
+    }
+
     /// The patch that puts `line` on a new line after the line on which `at` ends: its own line
     /// break and the line, or, after a last line without a line break, the document's line
     /// break and the line without one.
@@ -483,14 +501,18 @@ impl<'s> Document<'s> {
 
     /// The patch that puts `lines` at the end of the document: each with the document's line
     /// break; after a last line without one, the line break first and the last line without.
-    /// With `blank`, a document that is not empty gets one more line break first: a blank line
-    /// before the new lines.
+    /// With `blank`, exactly one blank line comes before the new lines in a document that is not
+    /// empty: one more line break first, unless the last line is already blank.
     fn at_end(&self, lines: &[String], blank: bool) -> Patch {
         let line_break = self.line_break();
         let end = self.source.len();
         let empty = end <= self.content_start();
         let open_line = !empty && self.byte(end - 1) != Some(b'\n');
-        let lead = if blank && !empty { line_break } else { "" };
+        let lead = if blank && !empty && !self.ends_with_blank_line() {
+            line_break
+        } else {
+            ""
+        };
         let text = if open_line {
             format!("{line_break}{lead}{}", lines.join(line_break))
         } else {

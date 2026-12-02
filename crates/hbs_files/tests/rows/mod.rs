@@ -4,8 +4,9 @@
 //! leaves and the rows read back; the first write of a key file, which gives the hand files
 //! `version-only.keymap.toml`, `chord.keymap.toml` and `unbind.keymap.toml` byte for byte and the
 //! hand tree; the comments, blank lines, dotted pairs and values over several lines a removal
-//! takes and leaves; and every refusal with its error. The locality property over generated
-//! documents is in `locality`.
+//! takes and leaves; exactly one blank line before an appended row, and the last row removed and
+//! appended again giving the bytes back (ruling J139); and every refusal with its error. The
+//! locality property over generated documents, and that of the round trip, is in `locality`.
 
 use hbs_files::{
     PatchError, TomlScalar, parse_toml, patch_append_row, patch_insert_key, patch_remove_row,
@@ -670,14 +671,66 @@ fn values_and_names_as_written() {
     assert_eq!(read.len(), 2);
 }
 
-/// The end of the document as rules (a) and (b): an empty document (a byte order mark alone
-/// included) gets the lines with LF and no blank line; after a last line break, a blank line;
-/// after a last line without one, two line breaks first and none at the end. The line break is
-/// the document's: that of its first line with one.
+/// The end of the document as rules (a) and (b), and exactly one blank line right before the
+/// new header (ruling J139): an empty document (a byte order mark alone included) gets the lines
+/// with LF and no blank line; after a last line break, a blank line, none when the last line is
+/// already blank (empty, or only spaces and tabs; blank lines already there stay); after a last
+/// line without one, two line breaks first (one when that line is blank) and none at the end.
+/// The line break is the document's: that of its first line with one.
 #[test]
 fn an_appended_row_keeps_the_end_of_the_document() {
     let entry = [("key".to_owned(), scalar("f1"))];
-    let cases: [(&[u8], usize, Patch, &[u8]); 11] = [
+    let cases: [(&[u8], usize, Patch, &[u8]); 19] = [
+        // Already blank at the end: no blank line more.
+        (
+            b"a = 1\n\n",
+            1,
+            patch(7, 7, "[[bind]]\nkey = \"f1\"\n"),
+            b"a = 1\n\n[[bind]]\nkey = \"f1\"\n",
+        ),
+        (
+            b"a = 1\r\n\r\n",
+            1,
+            patch(9, 9, "[[bind]]\r\nkey = \"f1\"\r\n"),
+            b"a = 1\r\n\r\n[[bind]]\r\nkey = \"f1\"\r\n",
+        ),
+        (
+            b"\n",
+            1,
+            patch(1, 1, "[[bind]]\nkey = \"f1\"\n"),
+            b"\n[[bind]]\nkey = \"f1\"\n",
+        ),
+        (
+            b"\xEF\xBB\xBF\r\n",
+            1,
+            patch(5, 5, "[[bind]]\r\nkey = \"f1\"\r\n"),
+            b"\xEF\xBB\xBF\r\n[[bind]]\r\nkey = \"f1\"\r\n",
+        ),
+        (
+            b"a = 1\n \t\n",
+            1,
+            patch(9, 9, "[[bind]]\nkey = \"f1\"\n"),
+            b"a = 1\n \t\n[[bind]]\nkey = \"f1\"\n",
+        ),
+        (
+            b"a = 1\n\n\n",
+            1,
+            patch(8, 8, "[[bind]]\nkey = \"f1\"\n"),
+            b"a = 1\n\n\n[[bind]]\nkey = \"f1\"\n",
+        ),
+        (
+            b"# c\n\n",
+            0,
+            patch(5, 5, "[[bind]]\n"),
+            b"# c\n\n[[bind]]\n",
+        ),
+        // A last line of blanks without a line break: it becomes the blank line.
+        (
+            b"a = 1\n  ",
+            1,
+            patch(8, 8, "\n[[bind]]\nkey = \"f1\""),
+            b"a = 1\n  \n[[bind]]\nkey = \"f1\"",
+        ),
         (
             b"",
             1,
@@ -754,6 +807,127 @@ fn an_appended_row_keeps_the_end_of_the_document() {
         assert_eq!(keys.last().map(String::as_str), Some("bind"));
         assert_eq!(read.len(), 1);
     }
+}
+
+/// Ruling J139: the last row removed and the same row appended again gives the bytes back, its
+/// blank line included: the hand file `chord.keymap.toml`, and a row appended to the LF and the
+/// CRLF form of `mixed.keymap.toml`. Without a last line break the removal takes one of the two
+/// line breaks before the row (rule (c)), and the row appended again ends with a line break.
+#[test]
+fn a_removed_row_appended_again_gives_the_bytes_back() {
+    let chord = pairs(&[("key", "ctrl-k ctrl-r"), ("action", "shell.run.start")]);
+    let removed: &[u8] = b"version = 1\n\n";
+    check(
+        CHORD,
+        patch_remove_row(CHORD, &toml(CHORD), "bind", 0),
+        &patch(13, 71, ""),
+        removed,
+    );
+    check(
+        removed,
+        patch_append_row(removed, &toml(removed), "bind", &chord),
+        &patch(
+            13,
+            13,
+            "[[bind]]\nkey = \"ctrl-k ctrl-r\"\naction = \"shell.run.start\"\n",
+        ),
+        CHORD,
+    );
+
+    let new_bind: &[(&str, &str)] = &[("key", "ctrl-alt-k"), ("action", "shell.problems.show")];
+    let appended_lines = edited(
+        19..19,
+        &[
+            "",
+            "[[bind]]",
+            "key = \"ctrl-alt-k\"",
+            "action = \"shell.problems.show\"",
+        ],
+    );
+    let cases = [
+        (
+            "\n",
+            patch(
+                414,
+                414,
+                "\n[[bind]]\nkey = \"ctrl-alt-k\"\naction = \"shell.problems.show\"\n",
+            ),
+            patch(415, 474, ""),
+            patch(
+                415,
+                415,
+                "[[bind]]\nkey = \"ctrl-alt-k\"\naction = \"shell.problems.show\"\n",
+            ),
+        ),
+        (
+            "\r\n",
+            patch(
+                433,
+                433,
+                "\r\n[[bind]]\r\nkey = \"ctrl-alt-k\"\r\naction = \"shell.problems.show\"\r\n",
+            ),
+            patch(435, 497, ""),
+            patch(
+                435,
+                435,
+                "[[bind]]\r\nkey = \"ctrl-alt-k\"\r\naction = \"shell.problems.show\"\r\n",
+            ),
+        ),
+    ];
+    for (line_break, append, remove, again) in cases {
+        let source = joined(&MIXED_LINES, line_break, true);
+        let appended = joined(&appended_lines, line_break, true);
+        // The removal leaves the blank line the row brought: the last line is blank.
+        let left = joined(&edited(19..19, &[""]), line_break, true);
+        check(
+            &source,
+            made(&source, &Edit::Append("bind", new_bind)),
+            &append,
+            &appended,
+        );
+        check(
+            &appended,
+            made(&appended, &Edit::Remove("bind", 2)),
+            &remove,
+            &left,
+        );
+        check(
+            &left,
+            made(&left, &Edit::Append("bind", new_bind)),
+            &again,
+            &appended,
+        );
+    }
+
+    // Without a last line break.
+    let source = joined(&MIXED_LINES, "\n", false);
+    let appended = joined(&appended_lines, "\n", false);
+    check(
+        &source,
+        made(&source, &Edit::Append("bind", new_bind)),
+        &patch(
+            413,
+            413,
+            "\n\n[[bind]]\nkey = \"ctrl-alt-k\"\naction = \"shell.problems.show\"",
+        ),
+        &appended,
+    );
+    check(
+        &appended,
+        made(&appended, &Edit::Remove("bind", 2)),
+        &patch(414, 473, ""),
+        MIXED,
+    );
+    check(
+        MIXED,
+        made(MIXED, &Edit::Append("bind", new_bind)),
+        &patch(
+            414,
+            414,
+            "\n[[bind]]\nkey = \"ctrl-alt-k\"\naction = \"shell.problems.show\"\n",
+        ),
+        &joined(&appended_lines, "\n", true),
+    );
 }
 
 /// A name that is not an array of tables, a row that is not there, a key that is not in the
