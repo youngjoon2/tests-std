@@ -116,7 +116,7 @@ function Read-HbsSlotFile([string]$Path) {
     # on the third clause or a later one. With a clause per type, a slot being released (the
     # UnauthorizedAccessException of a delete-pending file) then ran the DirectoryNotFoundException
     # clause and counted as free, and a locked file ran the releasing clause. Two clauses run rightly;
-    # tools\test-gate.ps1 checks that no try in this file has more.
+    # the gate's format stage checks that no try in a script under tools\ or ops\ has more.
     $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
     try {
         $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
