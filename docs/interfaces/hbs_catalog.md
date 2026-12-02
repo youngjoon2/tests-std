@@ -1900,7 +1900,7 @@ Registry::from_static_declarations는 장비 타입·단위·고정 주판·명�
 
 선택한 팩이 선언한 CSV 명령 대응표를 순수 데이터로 제공한다. 별칭, 종류, 역할과 인자는 [CSV 형식 계약](scenario-csv.md)에 따른다.
 
-CsvCommand는 원문 선언의 바이트 range, names, kind, device, member, role, params(키와 그 대상의 목록, 판 2부터 대상이 `CsvTarget`)와 생략이 선언된 CSV 키 집합 omit를 가진다. CsvKind는 Wait, Action, Event, LevelEnd이고 판 2에서 Call(CommandId)이 더해졌다(아래 「대응표 판 2」). CsvRole은 None, Fixed(Name), Parameter(Name)이다. ManifestPart.csv_map은 Option<CsvMapFile>이고 CsvMapFile은 원문 text와 해석 결과 declarations를 가진다. CsvMap은 Result<Vec<CsvCommand>, Box<Diagnostic>>이다. decode_csv_map은 TOML Tree를 읽고 csv_diagnostic은 원문 범위와 두 언어의 오류를 묶는다. Registry::csv_commands가 주는 CsvCommands에서 entries와 errors를 읽고 named로 대소문자를 구분하지 않는 별칭을 찾는다. CsvLookup::Unresolved와 Conflict는 각각 제공자 없음과 복수 대응이다.
+CsvCommand는 원문 선언의 바이트 range, names, kind, device, member, role, params(키와 그 대상의 목록, 판 2부터 대상이 `CsvTarget`)와 생략이 선언된 CSV 키 집합 omit를 가진다. CsvKind는 Wait, Action, Event, LevelEnd이고 판 2에서 Call(CommandId)이 더해졌다(아래 「대응표 판 2」). CsvRole은 None, Fixed(Name), Parameter(Name)이다(판 3에서 Spelled(Name, CsvRoles)가 더해졌다, 아래 「대응표 판 3과 다른 팩의 타입」). ManifestPart.csv_map은 Option<CsvMapFile>이고 CsvMapFile은 원문 text와 해석 결과 declarations를 가진다. CsvMap은 Result<Vec<CsvCommand>, Box<Diagnostic>>이다. decode_csv_map은 TOML Tree를 읽고 csv_diagnostic은 원문 범위와 두 언어의 오류를 묶는다. Registry::csv_commands가 주는 CsvCommands에서 entries와 errors를 읽고 named로 대소문자를 구분하지 않는 별칭을 찾는다. CsvLookup::Unresolved와 Conflict는 각각 제공자 없음과 복수 대응이다.
 
 ### 대응표 판 2 (꾸러미 CSVD, ADR 0056)
 
@@ -1927,9 +1927,40 @@ pub const EXPECTED_MAX: &str = "expected_max";
 - `CsvKey`는 빌린 보기이고 `keys`, `key`, `key_for`가 준다(상수는 들지 않는다). `constants`는 상수의 이름과 `.hbt` 철자의 값이다.
 - `CsvKind::Call(id)`의 `id`는 `member`의 `이름@major`이고, `member`는 그 이름의 마지막 이름이다. `device`는 `None`, `role`은 `CsvRole::None`이다.
 - 기대의 `expected_min`과 `expected_max`는 두 판 모두에서 범위의 두 끝이다(판 1의 표가 그 이름을 썼다면 꾸러미 CSVD 앞에도 변환되지 않았다).
-- `CsvCommands::from_maps`의 제공자 확인(`device`를 그 팩이 주는가)은 그대로다. `call`의 명령은 어느 팩의 것이든 되고, 레지스트리에서 찾는 것은 변환의 일이다(`hbs_plan`).
+- `CsvCommands::from_maps`의 제공자 확인(`device`를 그 팩이 주는가)은 그대로다(뒤에 바뀜, ADR 0066: 레지스트리의 타입이면 된다. 아래 「대응표 판 3과 다른 팩의 타입」). `call`의 명령은 어느 팩의 것이든 되고, 레지스트리에서 찾는 것은 변환의 일이다(`hbs_plan`).
 - **손 값.** `fixtures::TEXT_CSV_DRAFT_MAP`(`fixtures/s7/csv/draft/bench-map.toml`), `tree_csv_draft_map()`(그 트리, `TreeBuilder`), `csv_draft_commands()`(그 트리를 읽으면 나와야 하는 명령, 손으로 쓴 값. 각 명령의 range는 그 `[[command]]` 머리다), `bench_v1()`(타입 `example.bench@1`: 상태 쌍 `on`·`off`와 안전 동작 `off`, `set`, `ramp`, `pulse`, `idle`, `reset`, 그룹 `extra`의 `boost`, 사건 `edge`), `bench_cycle()`(역할 없는 그룹 `example.cycle@1`), `registry_csv_draft()`, `registry_csv_draft_with(extra)`(대응표 뒤에 `extra`를 더한 것). 레지스트리는 `Registry::assemble_with`와 fixture 전용 `with_csv`, `CsvCommands::from_entries`로 짓는다(해석기를 부르지 않는다).
-- **시험.** `tests/csv_map`: 판 2 손 대응표의 해석이 손 명령과 같음(`call`의 id, 상수, 키의 단위와 낱말), 판 1이 판 2의 키를 받지 않음, 판 2의 규칙마다의 거부(`call / member`, `call / role`, `unit / params`, `words`, `words / params`, `const / params`, `expected / range`), 판 3의 거부.
+- **시험.** `tests/csv_map`: 판 2 손 대응표의 해석이 손 명령과 같음(`call`의 id, 상수, 키의 단위와 낱말), 판 1이 판 2의 키를 받지 않음, 판 2의 규칙마다의 거부(`call / member`, `call / role`, `unit / params`, `words`, `words / params`, `const / params`, `expected / range`), 판 3의 거부. 뒤에 바뀜(ADR 0066): 판 3을 읽으므로 이 줄의 「판 3의 거부」는 판 4의 거부다.
+
+### 대응표 판 3과 다른 팩의 타입 (꾸러미 REV-CSV1, ADR 0066)
+
+`decode_csv_map`은 `version = 3`도 읽는다. 판 3은 판 2의 모든 키에 뿌리 표 `[roles]`(CSV 철자 → 역할 이름)를 더한다. 규칙과 원인 낱말(`roles`, `roles (1:1)`)은 [CSV 형식 계약](scenario-csv.md)의 「외부 CSV의 관례와 대응표 판 3」이다. 판을 읽지 못하는 글은 `Expected version 1, 2 or 3 and known root keys` / `판 1, 2, 3과 선언된 최상위 키가 필요함`이 되었다. `[roles]`의 오류는 `Invalid [roles] · <원인>` / `[roles]의 잘못된 선언 · <원인>`이고 범위는 그 철자나 값이다. 표면의 더함:
+
+```rust
+pub enum CsvRole { None, Fixed(Name), Parameter(Name), Spelled(Name, CsvRoles) }   // Spelled: 판 3의 `param:키`, 그 파일에 `[roles]`가 있을 때
+impl CsvRole { pub fn parameter(&self) -> Option<&Name>; pub fn spellings(&self) -> Option<&CsvRoles>; }
+pub struct CsvRoles(/* Arc: 한 파일의 명령들이 함께 쓴다 */);              // Clone, Debug, Default, PartialEq, Eq
+impl CsvRoles {
+    pub fn new(entries: Vec<(String, Name)>) -> CsvRoles;
+    pub fn entries(&self) -> &[(String, Name)];
+    pub fn role(&self, spelling: &str) -> Option<&Name>;      // 대소문자를 가린다
+    pub fn spelling(&self, role: &str) -> Option<&str>;
+}
+pub struct CsvOrigin { pub pack: TypeName, pub version: String, pub place: PackPlace }
+impl CsvOrigin { pub fn label(&self) -> String; }               // `<팩> <판>`
+pub struct CsvMapSummary { pub origin: CsvOrigin, pub commands: usize, pub outside: Vec<(TypeId, Option<TypeName>)> }
+impl CsvCommands {
+    pub fn entries_with_origins(&self) -> impl Iterator<Item = (&CsvCommand, &CsvOrigin)>;
+    pub fn origins_named(&self, name: &str) -> Vec<&CsvOrigin>;
+}
+impl Registry { pub fn csv_maps(&self) -> Vec<CsvMapSummary>; }
+pub fn csv_unprovided(command: &CsvCommand, id: &TypeId) -> LocalizedText;
+```
+
+- `CsvCommand`와 `CsvMapFile`의 필드, `CsvMap`의 꼴은 그대로다. 표는 그 파일의 `param:` 명령마다 `CsvRole::Spelled`로 실린다(같은 `Arc`). 표가 없거나 비면 지금처럼 `Parameter`다. `fixed:`, `none`은 표를 받지 않는다. `params`가 역할 키를 쓰면 안 되는 규칙(`params / role`)과 상수의 규칙은 `parameter()`의 키로 본다.
+- **`from_maps`.** 제공자 확인이 바뀌었다: 항목의 `device`는 그 팩이 준 타입이 아니라 레지스트리의 타입(선택된 팩들이 준 타입 전체)에서 찾는다. 없으면 그 팩에 발견 `csv_unprovided`(`csv-map.toml · <첫 이름> · No selected pack gives the type <id>` / `… · 타입 <id>을 주는 선택된 팩 없음`, 범위는 그 `[[command]]`)가 서고, 항목은 색인에 남으며 `errors`에 들지 않는다. 변환이 그 항목의 행만 거부한다(`hbs_plan`). 앞의 `Missing provider or spelling` / `제공자 또는 철자 없음`은 없다(빈 `names`는 해석기가 이미 거부한다).
+- **팩.** 색인이 항목마다 그 대응표의 팩(`CsvOrigin`: id, 판, 자리)을 지닌다. `origins_named`는 한 별칭을 선언한 항목들의 팩이다(둘 이상이면 충돌이고 변환의 세부가 든다). `Registry::csv_maps`는 대응표가 있는 선택된 팩마다 명령 수와 바깥 타입(그 팩이 주지 않는 타입, 타입 id 차례)을 그 타입을 주는 선택된 팩과 함께 준다(없으면 `None`). `hbs pack list`가 그것을 쓴다.
+- **fixture.** `CsvCommands::from_entries(origin, entries)`는 팩 `example 0.1.0`(프로젝트 자리)의 대응표로 짓는다(`registry_csv_draft`).
+- **시험.** `tests/csv_map`의 `version_3_takes_a_roles_table_for_its_param_roles`(판 3의 표, `param:`에만, 판 1·2의 거부, 원인 낱말마다). 다른 팩의 타입과 요약은 `hbs_plan`의 `tests/csv_external`이 손 레지스트리로 본다.
 
 ## 넓힌 코드 명령 (계약 변경 P2-C, ADR 0059)
 

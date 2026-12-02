@@ -1726,6 +1726,23 @@ pub fn draft_label(count: usize, language: Language) -> String;
 - **시험.** `tests/csv_draft`: `a_file_the_strict_conversion_converts_is_its_own_draft`와 `the_draft_of_a_file_that_converts_is_the_strict_conversion`(수용 1, 둘째는 속성: 엄격한 변환이 되면 같은 바이트, 아니면 자리가 있고 모든 행이 바뀌었거나 자리다), `each_reason_has_its_hand_draft`, `a_csv_that_does_not_read_has_no_draft`, `the_reasons_have_their_words`, `the_original_of_an_unconverted_line_is_its_row`(수용 2, 속성), `a_plan_with_an_unconverted_line_does_not_run`(수용 3), `a_slot_reason_leaves_every_row_of_the_slot`(수용 4), `converting_again_changes_only_the_lines_of_its_slot`, `converting_again_adds_the_hold_and_uses_lines_it_needs`, `converting_again_is_local`(수용 5, 속성), `an_unconverted_line_has_no_csv_form`, `every_rule_of_version_2_converts_both_ways`(수용 6), `what_version_2_cannot_say_is_refused_with_its_cause`. 엄격한 변환의 시험(`tests/scenario_csv`)은 그대로 통과한다.
 - **손 값.** `fixtures/s7/csv/draft/`(판 2 대응표 `bench-map.toml`, 이유마다의 짝 `strict`, `unresolved`, `param`, `conflict`, `structure`, `timing`, `declaration`, `slot`, `hold`, 판 2 규칙마다의 짝 `v2-words`, `v2-unit`, `v2-const`, `v2-range`, `v2-call`)와 그 레지스트리 `hbs_catalog::fixtures::registry_csv_draft()`, `registry_csv_draft_with(extra)`([hbs_catalog.md](hbs_catalog.md) 「테스트 문서의 CSV 형식」). `fixtures::csv_key(key, hbt)`는 단위와 낱말이 없는 키 하나의 짝 `(String, CsvTarget)`이다.
 
+### 외부 CSV의 관례와 대응표 판 3 (꾸러미 REV-CSV1, ADR 0066)
+
+[CSV 형식 계약](scenario-csv.md)의 「외부 CSV의 관례와 대응표 판 3」의 Rust 표면이다.
+
+```rust
+pub enum TimeHeader { WindowTime, Timeout }            // Clone, Copy, Debug, PartialEq, Eq
+impl TimeHeader { pub fn as_str(self) -> &'static str; }
+pub fn time_header(csv: &TextDocument) -> Option<TimeHeader>;
+```
+
+- **머리.** `cells::read`가 머리 줄로 `HEADER`와, 그 `WindowTime` 자리에 `Timeout`을 쓴 줄을 받는다. 두 시간 머리가 함께 있으면 머리 줄의 `Syntax`이고 세부는 `WindowTime and Timeout together` / `WindowTime과 Timeout을 함께 씀`이다(열이 일곱이라 레코드가 읽히지 않아도 그 글이다). `time_header`는 BOM, 빈 줄, 주석 뒤 첫 레코드가 읽는 머리일 때 그 이름을 주고, 아니면 `None`이다. `HEADER`는 그대로이고 `.hbt`에서 CSV로 바꿀 때 쓰는 머리다.
+- **번호.** `cells::number`: `0`, 앞자리 0 없는 10진 수, `0x`와 16진 숫자(`u32` 안). 그 밖은 지금처럼 `Syntax`이고 세부는 `TC#`나 `Sequence`다. `.hbt`의 제목은 값의 10진 철자다. 거꾸로 `reverse::ascending`이 제목 `0`을 받는다(앞에는 0을 거절했다).
+- **`[roles]`.** `forward::operation`이 `CsvRole::Spelled`의 칸을 표로 읽는다(`spelled_role`). 표에도 없고 이름도 아닌 칸은 `Params`이고 세부는 `<키>=<철자> · not a role name and not in [roles]` / `… · 역할 이름이 아니고 [roles]에 없음`이다(`Parameter`도 같다). `forward::Spellings`(역할 → 처음 철자)가 한 변환의 철자를 지니고, 한 역할이 다른 철자로 다시 오면 `Conflict`이고 세부는 `<역할> · <앞> / <뒤>`다. `operations`가 그것을 받는다(엄격한 변환과 초안은 파일 하나에 하나, `reconvert`는 그 슬롯에 하나). 거꾸로 `reverse::params_of`가 표의 철자를 쓴다.
+- **다른 팩의 타입.** `values::member`가 항목의 타입을 `Registry::type_by_id`로 찾는다. 없으면 `Declaration`이고 세부는 `hbs_catalog::csv_unprovided`의 글이다(앞에는 없는 이름이 `Unresolved`, 다른 major가 `Conflict`였다. 그런 항목은 색인에 들지 않아 손 레지스트리에서만 닿았다). 그 행만 거절되고 초안에서는 `declaration` 자리다.
+- **충돌의 세부.** `forward::lookup_problem`: 별칭을 둘 이상이 선언하면 `Conflict`이고 세부는 `<별칭> · <팩 판>, …`(`CsvCommands::origins_named`의 차례). `values::reverse_map`: 한 (타입, 멤버)에 맞는 항목이 둘 이상이면 `<멤버> · <팩 판>, …`. 앞에는 별칭이나 멤버만이었다.
+- **시험.** `tests/csv_external`: `the_header_timeout_reads_as_the_time_column`, `zero_and_hexadecimal_numbers_are_plain_numbers`(계획이 `test 0`을 진단 없이 짓는다), `the_roles_table_reads_spellings_both_ways`, `a_map_entry_names_a_type_of_any_selected_pack`, `an_alias_of_two_packs_is_a_conflict_that_names_both`. `cells`의 단위 시험 `only_the_documented_headers_and_unambiguous_spellings_convert`.
+
 ### 계획의 낱말 (꾸러미 FU3-PLAN)
 
 `hbs_plan::words`는 화면이 그리는 계획의 낱말을 줄을 바꿀 덩이째 준다(J67: 덩이는 계획이 구조로 준다). 단계 보기와 다이어그램은 이 덩이를 그대로 그리고 글을 쉼표나 단위 낱말로 다시 나누지 않는다. 계획 구간의 글을 짓는 곳은 이 모듈 하나다(꾸러미 FU3-KIT K1): 실행 보기와 조립도 위치 낱말과 시계 이름을 여기서 받는다. `hbs_plan`에 닿지 않는 크레이트(실행 보기)는 `hbs_workspace::plan_words`(이 모듈을 다시 내보낸 것)로 닿는다.

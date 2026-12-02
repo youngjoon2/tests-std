@@ -1,0 +1,4 @@
+uses can BUS_A
+test 1
+  step 1
+    unconverted timing '1,1,SendCanMsgOnce,network=BUS_A;id=0x100;data=0102,10,tx'

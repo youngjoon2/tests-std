@@ -1,4 +1,4 @@
-use super::{HEADER, Reason, Refusal};
+use super::{HEADER, Reason, Refusal, TimeHeader};
 
 pub(super) struct Row<'a> {
     pub line: usize,
@@ -111,6 +111,50 @@ fn lexical_detail(token: &str) -> hbs_schema::language::LocalizedText {
     }
 }
 
+/// The header's cells: [`HEADER`], or the same with `Timeout` for `WindowTime` (ADR 0066: the
+/// earlier name of the same column). The detail of any other header is [`HEADER`], or that the
+/// two time headers stand together.
+fn header_of(cells: &[String]) -> Result<TimeHeader, hbs_schema::language::LocalizedText> {
+    let time = |name: &'static str| {
+        HEADER
+            .split(',')
+            .map(move |cell| if cell == "WindowTime" { name } else { cell })
+    };
+    if cells.iter().map(String::as_str).eq(time("WindowTime")) {
+        Ok(TimeHeader::WindowTime)
+    } else if cells.iter().map(String::as_str).eq(time("Timeout")) {
+        Ok(TimeHeader::Timeout)
+    } else if both_times(cells.iter().map(String::as_str)) {
+        Err(both())
+    } else {
+        Err(HEADER.into())
+    }
+}
+fn both_times<'a>(cells: impl Iterator<Item = &'a str> + Clone) -> bool {
+    cells.clone().any(|c| c == "WindowTime") && cells.into_iter().any(|c| c == "Timeout")
+}
+fn both() -> hbs_schema::language::LocalizedText {
+    hbs_schema::human_text!(
+        "WindowTime and Timeout together",
+        "WindowTime과 Timeout을 함께 씀"
+    )
+}
+
+/// The time header of the CSV text `text` (ADR 0066), when its first record is a header this
+/// conversion reads.
+pub(super) fn time_header(text: &str) -> Option<TimeHeader> {
+    let mut rest = text.strip_prefix('\u{feff}').unwrap_or(text);
+    while !rest.is_empty() {
+        let first = rest.split_inclusive('\n').next().unwrap_or(rest);
+        if matches!(first, "\n" | "\r\n") || first.trim_start().starts_with('#') {
+            rest = &rest[first.len()..];
+            continue;
+        }
+        return record(rest).1.ok().and_then(|c| header_of(&c).ok());
+    }
+    None
+}
+
 pub(super) fn read(text: &str) -> (Vec<Row<'_>>, Vec<Refusal>) {
     let mut rest = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut line = 1;
@@ -137,6 +181,9 @@ pub(super) fn read(text: &str) -> (Vec<Row<'_>>, Vec<Refusal>) {
         let first = !header;
         header = true;
         match cells {
+            Err(_) if first && both_times(original.split(',')) => {
+                errors.push(Refusal::new(here, original, Reason::Syntax, both()))
+            }
             Err(s) => errors.push(Refusal::new(
                 here,
                 original,
@@ -144,8 +191,8 @@ pub(super) fn read(text: &str) -> (Vec<Row<'_>>, Vec<Refusal>) {
                 lexical_detail(s),
             )),
             Ok(c) if first => {
-                if c.iter().map(String::as_str).ne(HEADER.split(',')) {
-                    errors.push(Refusal::new(here, original, Reason::Syntax, HEADER))
+                if let Err(detail) = header_of(&c) {
+                    errors.push(Refusal::new(here, original, Reason::Syntax, detail))
                 }
             }
             Ok(c) => match row(here, original, &c) {
@@ -158,6 +205,24 @@ pub(super) fn read(text: &str) -> (Vec<Row<'_>>, Vec<Refusal>) {
         errors.push(Refusal::new(1, "", Reason::Syntax, HEADER))
     }
     (rows, errors)
+}
+/// A `TC#` or `Sequence` cell (ADR 0066): `0`, a decimal number without a leading zero, or
+/// `0x` and hexadecimal digits. A sign, a leading zero of a decimal number, `0X` and a number
+/// past `u32` are no number: their meaning in the earlier tool is not known.
+fn number(s: &str) -> Option<u32> {
+    if let Some(hex) = s.strip_prefix("0x") {
+        if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        return u32::from_str_radix(hex, 16).ok();
+    }
+    if s == "0" {
+        return Some(0);
+    }
+    if s.is_empty() || s.starts_with('0') || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse::<u32>().ok()
 }
 fn row<'a>(
     line: usize,
@@ -176,13 +241,6 @@ fn row<'a>(
     {
         return Err((Reason::Syntax, "surrounding whitespace"));
     }
-    let number = |s: &str| {
-        if !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit()) {
-            s.parse::<u32>().ok()
-        } else {
-            None
-        }
-    };
     let missing = |s: &str| s.is_empty() || s == "-";
     let tc = number(tc).ok_or((Reason::Syntax, "TC#"))?;
     let slot = number(slot).ok_or((Reason::Syntax, "Sequence"))?;
@@ -324,25 +382,31 @@ mod tests {
         assert_eq!(rows[0].description, "done");
         assert_eq!(errors.iter().map(|e| e.line).collect::<Vec<_>>(), [2, 4]);
     }
+    /// The header `Timeout` names the time column (ADR 0066); `0` and `0x` are numbers. Other
+    /// headers and the spellings whose meaning is not known stay refused on their line.
     #[test]
-    fn only_the_documented_time_header_and_unambiguous_spellings_convert() {
+    fn only_the_documented_headers_and_unambiguous_spellings_convert() {
         let old = HEADER.replace("WindowTime", "Timeout");
-        let input = format!("\u{feff}# source\r\n\r\n{old}\r\n1,1,Wait,-,-,-\r\n");
+        let input =
+            format!("\u{feff}# source\r\n\r\n{old}\r\n1,1,Wait,-,-,-\r\n0,0x0,Wait,,7,\r\n");
         let (rows, errors) = read(&input);
-        assert_eq!(errors.iter().map(|e| e.line).collect::<Vec<_>>(), [3]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(time_header(&input), Some(TimeHeader::Timeout));
         assert_eq!(rows[0].line, 4);
         assert_eq!(rows[0].window, 0);
         assert!(rows[0].description.is_empty());
+        assert_eq!((rows[1].tc, rows[1].slot, rows[1].window), (0, 0, 7));
         for head in [
             format!("{HEADER},Timeout"),
             HEADER.replace("Sequence", "TC#"),
+            HEADER.replace("WindowTime", "timeout"),
         ] {
             let (_, errors) = read(&format!("{head}\n"));
             assert_eq!(errors[0].line, 1);
             assert_eq!(errors[0].original, head);
         }
         for raw in [
-            "0,1,Wait,,5,",
+            "-1,1,Wait,,5,",
             "1,01,Wait,,5,",
             "  ",
             "1,1,Wait ,,5,",

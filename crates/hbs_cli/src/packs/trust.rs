@@ -465,6 +465,9 @@ fn list_inner(
     let mut parts =
         hbs_files::load_registry(&places, project.as_ref().map(|(_, project)| project), &[]);
     apply_trust(&mut parts, root, places.project.as_deref())?;
+    // Each pack's line, then (ADR 0066) the line of its CSV map when the registry selected it:
+    // the registry is built of the parts after the lines are made.
+    let mut listed: Vec<(PackPlace, hbs_schema::TypeName, String, String)> = Vec::new();
     for part in &parts.packs {
         if let Some(manifest) = &part.manifest {
             let status = match part.state {
@@ -483,8 +486,10 @@ fn list_inner(
                 PackState::Enabled => hbs_schema::language::StatusWord::ExplicitlyPermitted
                     .text(crate::presentation::language()),
             };
-            line(
-                out,
+            listed.push((
+                part.place,
+                manifest.id.clone(),
+                manifest.version.clone(),
                 format!(
                     "{} {} {} {status} {}",
                     part.place.as_str(),
@@ -496,10 +501,20 @@ fn list_inner(
                         |digest| digest.as_str()
                     )
                 ),
-            )?;
+            ));
         }
     }
     let registry = hbs_catalog::Registry::build(parts, hbs_schema::UnitTable::product());
+    let maps = registry.csv_maps();
+    for (place, id, version, text) in listed {
+        line(out, text)?;
+        let map = maps.iter().find(|map| {
+            map.origin.place == place && map.origin.pack == id && map.origin.version == version
+        });
+        if let Some(map) = map {
+            line(out, map_line(map))?;
+        }
+    }
     let mut failed = false;
     // Each problem in the words `hbs check` gives it (FR-VER-6): its line, or the 7.3 lines
     // of the diagnostics of its pack file.
@@ -537,6 +552,34 @@ fn list_inner(
     } else {
         PackListCode::Listed
     })
+}
+
+/// The line of a selected pack's CSV map under its pack line (ADR 0066, `hbs_cli.md` 22.6): how
+/// many commands it maps, and each type of another pack it names with the selected pack that
+/// gives it, or that no selected pack does.
+fn map_line(map: &hbs_catalog::CsvMapSummary) -> String {
+    let outside: Vec<String> = map
+        .outside
+        .iter()
+        .map(|(id, giver)| match giver {
+            Some(pack) => crate::console_format!("{id} ({})", "{id}({})", pack.as_str()),
+            None => crate::console_format!("{id} (no selected pack)", "{id}(선택된 팩 없음)"),
+        })
+        .collect();
+    let commands = map.commands;
+    let head = crate::console_format!(
+        "  CSV map: {commands} commands",
+        "  대응표: 명령 {commands}개"
+    );
+    if outside.is_empty() {
+        head
+    } else {
+        crate::console_format!(
+            "{head} · types of other packs: {}",
+            "{head} · 바깥 타입: {}",
+            outside.join(", ")
+        )
+    }
 }
 
 pub(crate) fn apply_trust(

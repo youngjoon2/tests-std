@@ -23,6 +23,32 @@ use hbs_script::UnconvertedReason;
 use hbs_text::TextDocument;
 
 pub const HEADER: &str = "TC#,Sequence,Command,Params,WindowTime,Description";
+
+/// The name of the time column in a CSV test file's header (ADR 0066).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeHeader {
+    /// `WindowTime`: the header of [`HEADER`], the one a conversion to CSV writes.
+    WindowTime,
+    /// `Timeout`: the earlier name of the same column, read as `WindowTime` (J157). A
+    /// conversion says that it read it so (`hbs convert`).
+    Timeout,
+}
+
+impl TimeHeader {
+    /// The header's word as the CSV writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WindowTime => "WindowTime",
+            Self::Timeout => "Timeout",
+        }
+    }
+}
+
+/// The time column's header of the CSV test file `csv`, when its first record is a header the
+/// conversion reads (ADR 0066): `None` for any other first record, which the conversion refuses.
+pub fn time_header(csv: &TextDocument) -> Option<TimeHeader> {
+    cells::time_header(csv.as_str())
+}
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_ROWS: usize = 100_000;
 
