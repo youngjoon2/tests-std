@@ -23,6 +23,16 @@ pub struct MonitorSnapshot {
     pub reported_loss: u64,
     /// Previously received batches evicted by this viewer's history bound.
     pub evicted: u64,
+    /// Which run monitor of the station this is (MON-FIX): the station numbers the run monitors
+    /// it opens 1, 2, … in the order of their first batches, so two runs of one id (in two
+    /// engine sessions, or one after the other in one) are two numbers. A bench connection's
+    /// monitor and a snapshot the station did not open have 0.
+    pub opened: u64,
+    /// A run's monitor whose run the engine said finished (its `run.finished`, MON-FIX): the
+    /// engine sends every batch of a run before it, so a later batch of the same id in the same
+    /// engine session is the next run's and opens its own monitor. Never set on a bench
+    /// connection's monitor.
+    pub finished: bool,
 }
 impl MonitorSnapshot {
     pub(crate) fn for_session(session: MonitorSession) -> Self {
@@ -136,11 +146,16 @@ impl StationSnapshot {
     }
     /// A control event of the engine session `generation` for the monitor and the manual
     /// position. A bench batch goes to the current connection's monitor as before; a run's
-    /// batch to that run's monitor, which a batch of another run replaces. The first batch of a
-    /// session makes it the shown one. `true` when the snapshot changed.
+    /// batch to that run's monitor, which a batch of another run replaces: another id, another
+    /// engine session, or the same id after the run's `run.finished` (MON-FIX). The first batch
+    /// of a session makes it the shown one. `true` when the snapshot changed.
     pub(super) fn observe_monitor(&mut self, generation: u64, event: &ClientEvent) -> bool {
         let ClientEvent::Monitor(batch) = event else {
-            return self.bench.observe_monitor(event);
+            let finished = match event {
+                ClientEvent::Finished(end) => self.run_finished(generation, &end.run),
+                _ => false,
+            };
+            return self.bench.observe_monitor(event) | finished;
         };
         match &batch.session {
             MonitorSession::Bench(_) => {
@@ -152,14 +167,18 @@ impl StationSnapshot {
                 pushed
             }
             MonitorSession::Run(run) => {
-                let same = self
-                    .run_monitor
-                    .as_ref()
-                    .is_some_and(|m| m.generation == generation && *m.run == **run);
+                // A finished run takes no batch: one of its id is the next run's (MON-FIX).
+                let same = self.run_monitor.as_ref().is_some_and(|m| {
+                    m.generation == generation && *m.run == **run && !m.monitor.finished
+                });
                 let mut monitor = match self.run_monitor.take() {
                     Some(m) if same => m,
                     kept => {
-                        let fresh = MonitorSnapshot::for_session(batch.session.clone());
+                        let mut fresh = MonitorSnapshot::for_session(batch.session.clone());
+                        fresh.opened = kept
+                            .as_ref()
+                            .map_or(0, |m| m.monitor.opened)
+                            .saturating_add(1);
                         let mut next = RunMonitor {
                             generation,
                             run: run.as_str().into(),
@@ -182,6 +201,19 @@ impl StationSnapshot {
                 pushed
             }
         }
+    }
+    /// The engine session `generation` said its run `run` finished (MON-FIX): the run monitor of
+    /// that run, when the station holds it, takes no more batches. `true` when it changed.
+    fn run_finished(&mut self, generation: u64, run: &str) -> bool {
+        let Some(held) = self
+            .run_monitor
+            .as_mut()
+            .filter(|m| m.generation == generation && *m.run == *run && !m.monitor.finished)
+        else {
+            return false;
+        };
+        Arc::make_mut(&mut Arc::make_mut(held).monitor).finished = true;
+        true
     }
 }
 
