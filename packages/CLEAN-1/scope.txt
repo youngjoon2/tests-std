@@ -1,0 +1,13 @@
+# CLEAN-1: remove unused and legacy files from the repository with evidence (owner request 2026-12-02)
+base b5cd2fac799615b13ea7458a0009384f9fb1e18f
+path crates/**
+path fixtures/**
+path templates/**
+path packs/**
+path conformance/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/**
+path README.ko.md
+path docs/README.ko.md

@@ -156,8 +156,9 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | CALC-G | 계산 코드 명령의 화면: 출처 칸, 도움말 카드, 완성 | g2, Opus | merged(main b5cd2fac. 끝 0b9b3d3b, J156) | — |
 | KEY-G2 | 설정 창의 키 편집기(목록, 찾기, 녹화, 쓰기) | g1, Opus | 진행 | 안전 검토(Fable), KEY-G3 |
 | SUITE-G | 실행 묶음의 화면: 탐색기, 실행 설정, 결과의 항목 묶음 | g2, Opus | 진행 | — |
-| REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 매핑 제약 안내, ADR 0066(R-01·02·07) | n4, Opus | 진행 | REV-CSV2 |
-| REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | n5, Opus | 진행 | — |
+| CLEAN-1 | 저장소의 레거시·불필요 파일 정리(소유자 요청) | n4, Opus | 진행 | — |
+| REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 매핑 제약 안내, ADR 0066(R-01·02·07) | n5, Opus | CLEAN-1 뒤 | REV-CSV2 |
+| REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | —, Opus | CLEAN-1 뒤 | — |
 | DRAFT-REV | R-03~07, R-10, E 설계 초안 | Fable, 읽기만 | 진행 | 소유자 결정 |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | merged(main fe888138. 끝 c4227260, J132·J134) | CALC-N2 |
