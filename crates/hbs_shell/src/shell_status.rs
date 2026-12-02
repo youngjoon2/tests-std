@@ -7,6 +7,8 @@ pub(super) enum Slot {
     Panel(Region, usize),
     Diagnostic(usize),
     Spacer,
+    /// The pending-key item (contract change KEY-C, `hbs_shell.md` KEY-C 6).
+    Keys,
     Item(usize),
     Caret,
     Bench,
@@ -24,7 +26,7 @@ impl StatusCell {
         let buttons = |r: Region| (0..panels[r.index()].len()).map(move |i| Slot::Panel(r, i));
         kinds.extend(buttons(Region::Left));
         kinds.extend((0..hbs_ui::icons::DiagnosticKind::ALL.len()).map(Slot::Diagnostic));
-        kinds.push(Slot::Spacer);
+        kinds.extend([Slot::Spacer, Slot::Keys]);
         kinds.extend((0..items).map(Slot::Item));
         kinds.extend([Slot::Caret, Slot::Bench]);
         kinds.extend((0..3).map(Slot::Choice));
@@ -90,7 +92,8 @@ impl Shell {
                 let selected = active && visibility == Visibility::Open;
                 let limited = active && visibility == Visibility::SpaceLimited;
                 let mut label = panel.title.to_string();
-                if let Some(key) = panel.shortcut {
+                // The key the registered table runs the panel's action with (KEY-C 5).
+                if let Some(key) = panel.key_of.and_then(|id| self.shown_keys.get(id)) {
                     label.push_str("  ");
                     label.push_str(key);
                 }
@@ -166,7 +169,12 @@ impl Shell {
                             .icon(kind.icon())
                             .icon_color(if zero { Token::TextMuted } else { kind.color() })
                             .on_activate(|window, cx| {
-                                window.dispatch_action(Box::new(ShowProblems), cx)
+                                window.dispatch_action(
+                                    Box::new(crate::RunCommand {
+                                        id: crate::PROBLEMS_SHOW.into(),
+                                    }),
+                                    cx,
+                                )
                             }),
                         )
                 })
@@ -175,6 +183,16 @@ impl Shell {
             Slot::Spacer => div()
                 .flex_1()
                 .min_w(px(style.metrics.space()))
+                .into_any_element(),
+            // The keys pending in this window, or the keys no binding continued, until the
+            // next key (`hbs_keymap.md` 9.4): what `pending_changed` worked out, not computed
+            // here. No remaining time is counted.
+            Slot::Keys => wrap
+                .debug_selector(|| "shell-status-keys".into())
+                .children(self.key_wait.text_in(lang).map(|text| {
+                    let tooltip = self.key_wait.tooltip_in(lang).unwrap_or_default();
+                    wrap_label(text, tooltip, self.appearance.clone())
+                }))
                 .into_any_element(),
             Slot::Item(index) => wrap
                 .track_focus(&cell.focus)
@@ -563,4 +581,15 @@ fn group_range(menu: &Menu, group: hbs_ui::UiPhrase) -> Option<std::ops::Range<u
         .get(index + 1)
         .map_or(menu.entries().len(), |(_, first)| *first);
     (start <= end && end <= menu.entries().len()).then_some(start..end)
+}
+
+/// The pending-key item's label with its tooltip.
+fn wrap_label(
+    text: String,
+    tooltip: String,
+    appearance: gpui::Entity<hbs_ui::UiAppearance>,
+) -> AnyElement {
+    TruncatedLabel::new("status-keys", text, appearance)
+        .with_tooltip(tooltip)
+        .into_any_element()
 }

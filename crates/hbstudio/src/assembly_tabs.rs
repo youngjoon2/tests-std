@@ -169,6 +169,8 @@ pub(super) enum Purpose {
     Session(Arc<Path>),
     /// `설정: 설정 파일 열기` (49.5 item 6).
     SettingsFile,
+    /// `키: 키 파일 열기` (contract change KEY-C, `hbstudio.md` KEY-C 4).
+    KeymapFile,
 }
 
 /// An open request that waits for its answer.
@@ -248,6 +250,9 @@ impl Assembly {
                 if self.settings_document == Some(*id) {
                     self.settings_document = None;
                 }
+                if self.keymap_document == Some(*id) {
+                    self.keymap_document = None;
+                }
             }
             DocumentEvent::Created { id, .. } => self.show_document(*id, &NavTarget::Start, cx),
             DocumentEvent::CreateFailed { path, failure, .. } => self.translated_notice(
@@ -291,6 +296,9 @@ impl Assembly {
         });
         if matches!(opening.purpose, Purpose::SettingsFile) {
             self.settings_document = Some(id);
+        }
+        if matches!(opening.purpose, Purpose::KeymapFile) {
+            self.keymap_document = Some(id);
         }
         self.show_document(id, &opening.target, cx);
         if let Purpose::Session(path) = opening.purpose {
@@ -1017,6 +1025,10 @@ impl Assembly {
                 .settings
                 .update(cx, |settings, cx| settings.reload(cx));
         }
+        // The key file saved as a document is read again (`hbs_keymap.md` 7.1).
+        if self.keymap_document == Some(id) {
+            self.keymap_document_saved(cx);
+        }
         if self.close_after_save.remove(&id) {
             self.close_document(id, cx);
         }
@@ -1126,6 +1138,13 @@ impl Assembly {
             return;
         }
         if self.bench_answer(id, *choice, cx) {
+            return;
+        }
+        // The key list's second answer opens the key editor (`hbstudio.md` KEY-C 5).
+        if id.as_ref() == super::menu::KEYS {
+            if *choice == super::menu_help::OPEN_KEY_EDITOR {
+                self.keymap_command(super::keys::KEYMAP_OPEN, cx);
+            }
             return;
         }
         let Some(question) = self.prompts.remove(id) else {

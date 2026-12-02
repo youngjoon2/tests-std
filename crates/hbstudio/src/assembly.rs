@@ -25,6 +25,8 @@ mod bench;
 mod commands;
 #[path = "assembly_finder.rs"]
 mod finder;
+#[path = "assembly_keys.rs"]
+pub(crate) mod keys;
 #[path = "assembly_live_line.rs"]
 mod live_line;
 #[path = "assembly_menu.rs"]
@@ -91,7 +93,8 @@ use self::window::Restore;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartError {
     Fonts(hbs_ui::FontInstallError),
-    /// The kit refused the key protection (`hbs_ui::install_text_input_keymap`): its text.
+    /// The keys could not be registered (contract change KEY-C, `hbstudio.md` KEY-C 1 and 2): the
+    /// catalog's defect or the first application's cause.
     Keymap(SharedString),
     /// The shell refused a registration of the assembly's fixed tables.
     Registration(RegistrationError),
@@ -138,6 +141,10 @@ pub enum AssemblyEvent {
     /// The main window did not open (`StartError::Window`). The assembly quits the app right
     /// after.
     WindowFailed(StartError),
+    /// A refused key table could not be undone: the table before could not be registered again
+    /// (`hbstudio.md` KEY-C 2). The assembly quits the app right after: it never runs without
+    /// keys or without the safety key.
+    KeysLost(StartError),
     /// The quit order ended (49.6): the assembly calls `App::quit` right after. A test sees
     /// the quit through this event (the test platform's quit does nothing).
     Quit,
@@ -157,6 +164,8 @@ pub struct Models {
     context: Entity<WorkspaceContext>,
     navigator: Entity<Navigator>,
     settings: Entity<Settings>,
+    /// The user key file (contract change KEY-C).
+    keymap: Entity<hbs_workspace::Keymap>,
     ui_state: Entity<UiStateStore>,
     /// The registry supply and the analysis, made when the inputs name pack places (49.20).
     language: Option<Language>,
@@ -204,6 +213,11 @@ impl Models {
     /// The app settings.
     pub fn settings(&self) -> &Entity<Settings> {
         &self.settings
+    }
+
+    /// The user key file's model (contract change KEY-C).
+    pub fn keymap(&self) -> &Entity<hbs_workspace::Keymap> {
+        &self.keymap
     }
 
     /// The UI state kept between starts.
@@ -294,6 +308,16 @@ pub struct Assembly {
     finder: FinderState,
     status: StatusFrame,
     notices: NoticeLog,
+    /// The app's key catalog (contract change KEY-C).
+    keys: keys::KeyCatalog,
+    /// The registration of keys in force: what every place shows keys from.
+    registered: keys::KeyRegistration,
+    /// Why the last table was refused, until one is registered.
+    key_refusal: Option<keys::KeysRefused>,
+    /// The key file opened as a document by `키: 키 파일 열기`.
+    keymap_document: Option<DocumentId>,
+    /// The answer of the bench rerun confirmation while it is shown (judgment J133).
+    bench_rerun: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -306,13 +330,9 @@ impl Assembly {
     /// registration.
     pub fn start(inputs: AppInputs, cx: &mut App) -> Result<Entity<Assembly>, StartError> {
         hbs_ui::install_fonts(cx).map_err(StartError::Fonts)?;
-        hbs_shell::install_keymap(cx);
-        hbs_shell::install_debug_keymap(cx);
-        hbs_view_review::install_keymap(cx);
-        hbs_view_conversation::install_keymap(cx);
-        hbs_view_settings::install_keymap(cx);
-        hbs_ui::install_text_input_keymap_passing(cx, &hbs_shell::DEDICATED_KEYS)
-            .map_err(|text| StartError::Keymap(text.into()))?;
+        // Contract change KEY-C (`hbstudio.md` KEY-C 1): the catalog and the first application of
+        // the default table with the locked binding; the key file is not waited for.
+        let (keys, registered) = keys::start_keys(cx).map_err(StartError::Keymap)?;
         let folders = inputs.folders().clone();
         let documents = cx.new(Documents::new);
         let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
@@ -320,6 +340,10 @@ impl Assembly {
         let navigator = cx.new(Navigator::new);
         let settings = cx.new(|cx| Settings::new(folders.clone(), cx));
         let ui_state = cx.new(|cx| UiStateStore::new(folders.clone(), cx));
+        let keymap = {
+            let catalog = keys.catalog.clone();
+            cx.new(|_| hbs_workspace::Keymap::new(folders.clone(), catalog))
+        };
         // Part 2 (49.20): the registry supply over the pack places and the analysis, after the
         // services they follow.
         let language = inputs.pack_places().map(|places| {
@@ -352,6 +376,7 @@ impl Assembly {
             context,
             navigator,
             settings,
+            keymap,
             ui_state,
             language,
             station: cx.new(|cx| hbs_station::Station::new(inputs.engine().cloned(), cx)),
@@ -385,6 +410,7 @@ impl Assembly {
                 registry,
                 parts,
                 fixed,
+                (keys, registered),
                 cx,
             )
         });
@@ -393,6 +419,9 @@ impl Assembly {
         }
         // The read answers through the subscription `new` made (activated before the answer).
         models.ui_state.update(cx, |store, cx| store.load(cx));
+        // The key file's first read (`hbs_workspace.md` KEY-C 3): its table comes to the apply
+        // function when the read ends; the start does not wait for it.
+        models.keymap.update(cx, |keymap, cx| keymap.reload(cx));
         let weak = assembly.downgrade();
         cx.on_action(move |_: &hbs_shell::MakeSafe, cx| {
             let _ = weak.update(cx, |a, cx| a.make_safe(cx));
@@ -423,6 +452,7 @@ impl Assembly {
         registry: Option<Registry>,
         parts: Rc<WindowParts>,
         fixed: Rc<Fixed>,
+        (keys, registered): (keys::KeyCatalog, keys::KeyRegistration),
         cx: &mut Context<Self>,
     ) -> Assembly {
         let weak = cx.weak_entity();
@@ -438,6 +468,9 @@ impl Assembly {
             }),
             cx.subscribe(&models.ui_state, |this, _, event, cx| {
                 this.ui_state_event(event, cx)
+            }),
+            cx.subscribe(&models.keymap, |this, _, event, cx| {
+                this.keymap_event(event, cx)
             }),
             // A run that starts or ends changes what the welcome page offers (FR-UXA-18).
             cx.subscribe(&models.runs, |this, _, _: &hbs_runs::RunsEvent, cx| {
@@ -554,6 +587,11 @@ impl Assembly {
             bench: Default::default(),
             status: StatusFrame::default(),
             notices: NoticeLog::new(),
+            keys,
+            registered,
+            key_refusal: None,
+            keymap_document: None,
+            bench_rerun: None,
             _subscriptions: subscriptions,
         };
         if let Err(error) = &assembly.folders {

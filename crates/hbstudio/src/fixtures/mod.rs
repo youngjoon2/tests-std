@@ -16,6 +16,8 @@
 //! edited by a wave package (plan 8.1).
 
 pub mod english;
+/// Package KEY-G1: the hand copy of the key tables of contract change KEY-C.
+pub mod keys;
 pub mod part1;
 pub mod part2;
 pub mod part3;

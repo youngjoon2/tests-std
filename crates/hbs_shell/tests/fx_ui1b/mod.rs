@@ -45,7 +45,8 @@ fn palette_keys(h: &mut ShellHarness) -> Vec<(String, Option<String>)> {
 
 /// FR-UXA-27, FR-ALL-22, FR-UXB-29: catches palette rows without the key of their command. A
 /// command the shell's keymap runs shows its binding (F4, Ctrl+,), also while it cannot run; a
-/// command the registrant names a key for shows that key (an editor's Ctrl+F). Before FX-UI1b
+/// command that borrows another action's key shows that key (an editor's Ctrl+F; contract change
+/// KEY-C: all from the registered key table). Before FX-UI1b
 /// only the debugger's six and the four tab commands had a key.
 #[gpui::test]
 fn palette_rows_show_the_keys_of_their_commands(cx: &mut TestAppContext) {
@@ -61,12 +62,27 @@ fn palette_rows_show_the_keys_of_their_commands(cx: &mut TestAppContext) {
             .add_command(Command::new(SETTINGS_OPEN, "설정: 설정 열기", |_, _, _| {}))
             .unwrap();
         registry
-            .add_command(Command::new("x.find", "편집기: 찾기", |_, _, _| {}).key("ctrl-f"))
+            .add_command(Command::new("x.find", "편집기: 찾기", |_, _, _| {}))
             .unwrap();
         registry
             .add_command(Command::new("x.none", "프로젝트: 새로 고침", |_, _, _| {}))
             .unwrap();
     });
+    // Contract change KEY-C: the keys come from the registered table; the editor command shows
+    // the key of the editor action it borrows (`shows_key_of`, `hbs_keymap.md` 9.3).
+    let mut find = crate::support::free_command("x.find");
+    find.shows_key_of = hbs_keymap::ActionId::new("x.editor.find");
+    let mut editor_find = crate::support::free_command("x.editor.find");
+    editor_find.contexts = vec![hbs_keymap::KeyContext::Editor];
+    let keys = crate::support::key_table(
+        vec![find, editor_find, crate::support::free_command("x.none")],
+        vec![crate::support::default_key(
+            "ctrl-f",
+            "x.editor.find",
+            hbs_keymap::KeyContext::Editor,
+        )],
+    );
+    h.apply_keys(keys);
     let rows = palette_keys(&mut h);
     let key = |title: &str| {
         rows.iter()

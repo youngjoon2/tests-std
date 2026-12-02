@@ -2049,7 +2049,7 @@ View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축�
 
 셸의 「키맵은 고정이다」(접점 4.4)가 바뀐다: 셸의 상수 표는 **기본 표의 선언**이고, 등록되는 것은 조립이 준 유효 표다([hbs_keymap.md](hbs_keymap.md) 9절). 셸은 여전히 등록한 쪽의 명령 id를 글자로 갖지 않는다: 명령 키의 id는 유효 표에서 온다. 셸은 `hbs_keymap`(순수)에 의존할 수 있다(`tools/policy/layers.json`).
 
-- **상태.** 계약(KEY-C). 구현은 KEY-G1.
+- **상태.** 계약(KEY-C). 구현은 KEY-G1. **구현됨(KEY-G1).** 이름: 명령 키의 gpui 동작은 `RunCommand { id }`(셸이 그 id에 키의 동작을 따로 정한 것은 그 동작: 탭 넷, `shell.finder.file`, 확대 셋), 선언은 `action_decls()`와 `default_decls(open_review, switch_test_format)`(`ctrl-shift-r`과 `TEST_FORMAT_KEY`가 돌릴 등록한 쪽의 id를 받는다), 묶음 짓기는 `key_binding(id, keys, predicate, cx)`, 문맥 술어는 `context_predicate`, 등록된 표는 `Shell::set_key_table(KeyTable { table, catalog, titles }, cx)`(보이는 키를 그때 한 번 계산), 대기 표시는 `KeyWait`(`Shell::key_wait`)다. 패널 아이콘의 키는 `Panel::dock_icon(icon, key_of)`의 동작 id로 보인다.
 
 1. **셸의 동작 id**(`hbs_keymap.md` 12.1절). 명령이 아닌 셸 동작: `NextRegion` → `shell.region.next`, `PreviousRegion` → `shell.region.previous`, `OpenMenu` → `shell.menu.toggle`, `TogglePalette` → `shell.palette.toggle`, `MakeSafe` → `shell.safety.make_safe`(잠긴 묶음, 정책 `키 없음`). 명령을 돌리는 동작(`SaveTab`, `CloseTab`, `NextTab`, `PreviousTab`, `ToggleFileFinder`, `OpenSettings`, `RunStart`, `RunStop`, `RunRerun`, `ShowProblems`, 디버그 여섯, 확대 셋)의 id는 그 명령의 id다(`shell.tab.save`, `shell.finder.file`, `shell.run.start`, `shell.debug.continue`, `shell.zoom.in` 같은 것). `OpenReview`와 `SwitchTestFormat`의 키는 등록한 쪽의 명령(`hbstudio.panel.review`, `hbstudio.test.switch-format`)의 묶음이 된다.
 2. **기본 표의 선언.** `KEYMAP`(잠긴 `ctrl-shift-f12`는 기본 표가 아니라 잠긴 묶음이다), `ZOOM_KEYS`, `TEST_FORMAT_KEY`, `DEBUG_COMMANDS`는 셸의 기본 묶음의 선언으로 남는다. 셸은 이 선언을 `hbs_keymap`의 선언(`ActionDecl`은 명령이 아닌 다섯, `DefaultDecl`은 모든 셸 키)으로 내는 함수를 둔다. 손 사본, `ux.md` 7.1, 참고서와 견주는 지금의 시험은 기본 표의 시험으로 그대로다.

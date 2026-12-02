@@ -40,6 +40,11 @@ mod text;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
+pub use assembly::keys::{
+    ASSEMBLY_CHORDS, COMMAND_KEY_POLICIES, KEYMAP_COMMANDS, KEYMAP_OPEN, KEYMAP_OPEN_FILE,
+    KEYMAP_RELOAD, KeyCatalog, KeyListRow, KeyRegistration, KeysApplied, KeysRefused,
+    apply_registration, key_catalog, key_file_problem_in, locked_key_check, source_word,
+};
 pub use assembly::menu::{MENU, MenuSection, MenuTarget};
 pub use assembly::{Assembly, AssemblyEvent, Models, StartError};
 pub use commands::{

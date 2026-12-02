@@ -145,6 +145,8 @@ pub(super) fn authorized_target(
 #[derive(Clone)]
 pub(super) enum LaunchEvent {
     State(WorkStep),
+    /// A rerun on the bench waits for the person's answer to its confirmation (judgment J133).
+    ConfirmBenchRerun(crate::BenchRerun),
     Started,
     Failed(hbs_schema::language::LocalizedText),
     Idle,
@@ -211,8 +213,20 @@ struct LiveMarks {
     changed: bool,
     started: bool,
 }
+/// A rerun on the bench prepared up to its start request, waiting for the person's answer to
+/// the bench rerun confirmation (judgment J133, `hbs_view_run.md` KEY-C).
+struct BenchRerunWait {
+    request: RunRequest,
+    choices: RunChoices,
+    mode: Option<bool>,
+    resolved: Option<Arc<hbs_workspace::RunBreakpoints>>,
+}
 pub(super) struct Launch {
     pub(super) review_for_rerun: bool,
+    /// The launch is a person's rerun of a bench run: it asks before its start request.
+    rerun_bench: bool,
+    /// The rerun that waits for the person's answer.
+    confirming: Option<BenchRerunWait>,
     pub(super) review: Option<std::rc::Rc<crate::review::Prompt>>,
     live: Option<LiveMarks>,
     last_mode: Option<bool>,
@@ -256,6 +270,8 @@ impl Launch {
             last_mode: None,
             review: None,
             review_for_rerun: false,
+            rerun_bench: false,
+            confirming: None,
             station: s.station.clone(),
             runs: s.runs.clone(),
             analysis: s.analysis.clone(),
@@ -481,6 +497,8 @@ impl Launch {
         self.pending = None;
         self.opening = None;
         self.review = None;
+        self.confirming = None;
+        self.rerun_bench = false;
         self.runs.update(cx, |runs, _| runs.cancel_review());
         // A series of DUT profiles stops: the profiles after this one do not run (FX-START).
         if let Some(series) = self.series.take() {
@@ -774,6 +792,8 @@ impl Launch {
                 rerun_differs(lang, request, &context).unwrap_or_default()
             })));
         }
+        // Judgment J133: a rerun on the bench asks the person right before its start request.
+        self.rerun_bench = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
         // The last run's files, images and speed again (FX-START).
         let mut files = vec![request.file.path.clone()];
         files.extend(choices.more.iter().map(|more| more.file.path.clone()));
@@ -801,6 +821,7 @@ impl Launch {
             return Ok(());
         };
         if self.review.is_some()
+            || self.confirming.is_some()
             || p.request.is_some()
             || p.resolving.is_some()
             || !p.saving.is_empty()
@@ -1048,43 +1069,23 @@ impl Launch {
                     choices.selected_file = Some(Arc::from(start.selected.path()));
                 }
                 let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
-                if bench_run || self.station.read(cx).snapshot().session == SessionState::Ready {
-                    let Some((generation, control)) = self.station.read(cx).ready_control() else {
-                        let e = error(crate::words(|lang| {
-                            lang.label("No open bench control channel", "열린 벤치 제어 통로 없음")
-                        }));
-                        self.fail(crate::words(|lang| e.text(lang)), cx);
-                        return Err(e);
-                    };
-                    // The session of the series' first run stays the session of its next ones.
-                    self.owns_session |= !bench_run;
-                    self.generation = Some(generation);
-                    self.pending = None;
-                    let debug = match (mode, &resolved) {
-                        (Some(pause), Some(r)) => Some((r.steps.to_vec(), pause)),
-                        _ => None,
-                    };
-                    let result = self.runs.update(cx, |s, cx| {
-                        s.start_with(generation, control, request, choices, debug, cx)
+                // Judgment J133 (`hbs_view_run.md` KEY-C 1): a person's rerun on the bench opens
+                // the bench rerun confirmation right before its start request, whatever way it
+                // came (button, palette, key); nothing goes to the engine before [시작].
+                if bench_run && self.rerun_bench && self.operation.is_none() {
+                    let shown = crate::BenchRerun::of(&request, mode.is_some());
+                    self.confirming = Some(BenchRerunWait {
+                        request,
+                        choices,
+                        mode,
+                        resolved,
                     });
-                    match result {
-                        Ok(id) => {
-                            self.running = Some(id);
-                            self.begin_live(id, resolved, cx);
-                            self.last_mode = mode;
-                            self.work = None;
-                            self.operation_started(id, cx);
-                            cx.emit(LaunchEvent::Started);
-                            return Ok(());
-                        }
-                        Err(e) => {
-                            let e = error(crate::words(|lang| {
-                                e.reason_in(crate::model_language(lang))
-                            }));
-                            self.fail(crate::words(|lang| e.text(lang)), cx);
-                            return Err(e);
-                        }
-                    }
+                    self.work = None;
+                    cx.emit(LaunchEvent::ConfirmBenchRerun(shown));
+                    return Ok(());
+                }
+                if bench_run || self.station.read(cx).snapshot().session == SessionState::Ready {
+                    return self.start_now(request, choices, mode, resolved, cx);
                 }
                 match self.station.update(cx, |s, cx| s.start_session(cx)) {
                     Ok(()) => {
@@ -1118,6 +1119,95 @@ impl Launch {
             }
         }
     }
+    /// Starts the prepared run on the session that is ready now (a bench run's session is the
+    /// bench's): `Runs::start_with`, the one start request of a launch.
+    fn start_now(
+        &mut self,
+        request: RunRequest,
+        choices: RunChoices,
+        mode: Option<bool>,
+        resolved: Option<Arc<hbs_workspace::RunBreakpoints>>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
+        let Some((generation, control)) = self.station.read(cx).ready_control() else {
+            let e = error(crate::words(|lang| {
+                lang.label("No open bench control channel", "열린 벤치 제어 통로 없음")
+            }));
+            self.fail(crate::words(|lang| e.text(lang)), cx);
+            return Err(e);
+        };
+        // The session of the series' first run stays the session of its next ones.
+        self.owns_session |= !bench_run;
+        self.generation = Some(generation);
+        self.pending = None;
+        self.rerun_bench = false;
+        let debug = match (mode, &resolved) {
+            (Some(pause), Some(r)) => Some((r.steps.to_vec(), pause)),
+            _ => None,
+        };
+        let result = self.runs.update(cx, |s, cx| {
+            s.start_with(generation, control, request, choices, debug, cx)
+        });
+        match result {
+            Ok(id) => {
+                self.running = Some(id);
+                self.begin_live(id, resolved, cx);
+                self.last_mode = mode;
+                self.work = None;
+                self.operation_started(id, cx);
+                cx.emit(LaunchEvent::Started);
+                Ok(())
+            }
+            Err(e) => {
+                let e = error(crate::words(|lang| {
+                    e.reason_in(crate::model_language(lang))
+                }));
+                self.fail(crate::words(|lang| e.text(lang)), cx);
+                Err(e)
+            }
+        }
+    }
+
+    /// The person answered the bench rerun confirmation (judgment J133, `hbs_view_run.md`
+    /// KEY-C 2): [취소] or Escape (`start` false) starts nothing and the launch is idle again;
+    /// [시작] checks again that the bench session, its arming and the DUT profile are still the
+    /// last run's, and only then sends the one start request. Nothing when no rerun waits.
+    pub(super) fn answer_bench_rerun(&mut self, start: bool, cx: &mut Context<Self>) {
+        let Some(wait) = self.confirming.take() else {
+            return;
+        };
+        if !start {
+            self.pending = None;
+            self.work = None;
+            self.rerun_bench = false;
+            cx.emit(LaunchEvent::Idle);
+            return;
+        }
+        let context = self.context.read(cx).snapshot();
+        let target = match authorized_target(self.station.read(cx), &context) {
+            Ok(target) => target,
+            Err(e) => {
+                self.fail(crate::words(|lang| e.text(lang)), cx);
+                return;
+            }
+        };
+        let profile = wait.request.profile_chain.first().map(|p| p.path.clone());
+        if target != wait.request.target || context.dut != profile {
+            self.fail(
+                crate::words(|lang| {
+                    lang.label(
+                        "Bench session or DUT changed since the last run",
+                        "다시 실행할 벤치 세션 또는 DUT가 달라짐",
+                    )
+                }),
+                cx,
+            );
+            return;
+        }
+        let _started = self.start_now(wait.request, wait.choices, wait.mode, wait.resolved, cx);
+    }
+
     fn current_inputs(&self, id: DocumentId, ready: &RunInputs, cx: &Context<Self>) -> bool {
         let context = self.context.read(cx).snapshot();
         ready.key.inputs == self.project.read(cx).inputs()

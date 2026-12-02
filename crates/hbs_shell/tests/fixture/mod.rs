@@ -178,8 +178,8 @@ fn the_fixed_strings_equal_their_hand_written_copies() {
     assert_eq!(PALETTE_PLACEHOLDER, copy.palette_placeholder);
     assert_eq!(PALETTE_EMPTY, copy.palette_empty);
     assert_eq!(
-        SHELL_COMMANDS.map(|(id, title, hint)| (id, [title.english, title.korean], hint)),
-        copy.commands
+        SHELL_COMMANDS.map(|(id, title)| (id, [title.english, title.korean])),
+        copy.commands.map(|(id, title, _)| (id, title))
     );
     assert_eq!(
         [

@@ -3298,7 +3298,7 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 
 사람이 키를 바꿀 수 있게 되어(키 파일과 유효 표, [hbs_keymap.md](hbs_keymap.md)) 키트의 두 계약이 바뀐다: 보호는 한 번이 아니라 다시 만든다(T058, 46.6, 46.13), 편집기·찾기 막대·완성의 키는 상수 표가 아니라 유효 표에서 온다(46.6, 28.6, 28.18). 키트는 여전히 다른 `hbs_*`를 모른다: `hbs_keymap`의 타입이 아니라 gpui의 묶음과 키 글자를 받는다.
 
-- **상태.** 계약(KEY-C). 구현은 KEY-G1(1, 2)과 KEY-G3(3).
+- **상태.** 계약(KEY-C). 구현은 KEY-G1(1, 2)과 KEY-G3(3). **KEY-G1이 구현했다**(1, 2): `replace_key_bindings(cx, app, passing) -> Result<(), KeymapReplaceError>`. 오류의 갈래는 `NoContext { keys }`(문맥 없는 묶음), `PassingNotUnderstood { key, detail }`(gpui가 읽지 못한 넘기는 키), `PassingWithoutBinding { key }`(넘기는 키가 앱 묶음의 키 하나가 아님), `Protection { keys, detail }`(보호 묶음을 짓지 못함)이고 `text()`는 시작 오류의 글처럼 영어다. 같은 키가 두 문맥으로 넘어와도(잠긴 묶음의 두 창) 한 번만 뺀다. `install_text_input_keymap_passing`은 없어졌고 `install_text_input_keymap`은 시험과 갤러리의 줄임으로 남는다(그때까지 `bind_keys`로 묶은 `NoAction`이 아닌 묶음을 넘기는 키 없이 다시 보호한다). 3의 KEY-G3 전까지 편집기 동작의 id·문맥·제목과 기본 행은 `editor::EDITOR_ACTIONS`, `editor_default_rows`, 묶음 짓기는 `editor_key_binding`이다: 키트 표의 행은 `NoAction`(위젯이 제 표로 받는다), `editor.toggle_comment`의 다른 키(기본 chord `ctrl-k ctrl-c`)는 동작 `ToggleComment`, 그 밖은 짓지 못한다.
 
 1. **보호를 다시 만들기.** `Installed` 전역의 「한 번뿐」을 없애고, 앱의 키를 통째로 바꾸는 함수 하나를 둔다.
    ```rust

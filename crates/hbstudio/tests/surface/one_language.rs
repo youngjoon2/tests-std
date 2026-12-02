@@ -1054,7 +1054,7 @@ fn a_menu_title_needs_english_on_its_own_menu() {
 /// place that was neither (`hbs_workspace/src/registry.rs`, the English `Display` of the project
 /// file's exceeded input limit, held by package FU-GB) is gone: package FU-LANG keeps the limit
 /// as its value and words it in the window's language.
-const SYSTEM_TEXT: [(&str, &str, &str); 27] = [
+const SYSTEM_TEXT: [(&str, &str, &str); 28] = [
     (
         "hbs_ui/src/editor/element.rs",
         "error.to_string()",
@@ -1072,13 +1072,13 @@ const SYSTEM_TEXT: [(&str, &str, &str); 27] = [
     ),
     (
         "hbs_ui/src/input_keymap.rs",
-        "\"Passing key not understood ({key}): {error}\"",
-        "gpui's keystroke parse error",
+        "error.to_string()",
+        "gpui's keystroke parse error (a passing key)",
     ),
     (
         "hbs_ui/src/input_keymap.rs",
-        "\"Input protection key not registered ({keys}): {error}\"",
-        "gpui's keystroke parse error",
+        "error.to_string()",
+        "gpui's keystroke parse error (a protection binding)",
     ),
     (
         "hbs_ui/src/text_area.rs",
@@ -1179,6 +1179,11 @@ const SYSTEM_TEXT: [(&str, &str, &str); 27] = [
         "hbs_workspace/src/settings.rs",
         "error.to_string()",
         "std's UTF-8 error",
+    ),
+    (
+        "hbs_workspace/src/keymap.rs",
+        "error.to_string()",
+        "the standard library's UTF-8 error of the key file (package KEY-G1)",
     ),
     (
         "hbstudio/src/assembly_commands.rs",

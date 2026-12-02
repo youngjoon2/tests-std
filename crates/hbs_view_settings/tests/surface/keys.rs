@@ -4,7 +4,9 @@
 use super::{REFERENCE, REFERENCE_3_2, UX, UX_11};
 use crate::support::{code_spans, section, spec_table};
 use gpui::{Keystroke, TestAppContext};
-use hbs_view_settings::{SETTINGS_CONTEXT, SETTINGS_SEARCH_KEYMAP, SettingsAction, install_keymap};
+use hbs_view_settings::{
+    SETTINGS_ACTIONS, SETTINGS_CONTEXT, SETTINGS_SEARCH_KEYMAP, SettingsAction,
+};
 
 /// The hand-written copy of `SETTINGS_SEARCH_KEYMAP`, each row with its evidence: the cell
 /// "동작" of the row of the key table of reference 3.2 that gives the key.
@@ -103,9 +105,17 @@ fn the_zed_keys_of_the_settings_window_not_taken_are_rows_of_reference_3_2() {
 }
 
 #[gpui::test]
-fn install_keymap_binds_each_key_once_in_the_settings_context(cx: &mut TestAppContext) {
+fn the_built_keys_bind_each_key_once_in_the_settings_context(cx: &mut TestAppContext) {
+    // Contract change KEY-C: the ids of the two actions are those of `hbs_keymap.md` 12.1.
+    assert_eq!(
+        SETTINGS_ACTIONS.map(|(id, action, _)| (id, action)),
+        [
+            ("settings.search.focus", SettingsAction::FocusSearch),
+            ("settings.window.close", SettingsAction::Close),
+        ]
+    );
     cx.update(|cx| {
-        install_keymap(cx);
+        crate::support::bind_settings_keys(cx);
         let keymap = cx.key_bindings();
         let keymap = keymap.borrow();
         assert_eq!(keymap.bindings().len(), SETTINGS_SEARCH_KEYMAP.len());

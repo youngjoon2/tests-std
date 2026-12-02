@@ -2250,7 +2250,7 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
 
 사용자 키 파일 `keymap.toml`의 모델이다. `Settings`(27.7, 27.20)의 곁이고 같은 디스크 규칙을 쓴다. 해석과 판정은 `hbs_keymap`(순수, [hbs_keymap.md](hbs_keymap.md)), 바이트와 패치는 `hbs_files`(3, 36, 42절)다.
 
-- **상태.** 계약(KEY-C): 이 설명뿐이고 코드 골격은 없다. 구현은 KEY-G1(읽기, 스냅샷, 적용에 주는 표)과 KEY-G2(쓰기)다.
+- **상태.** 계약(KEY-C). 구현은 KEY-G1(읽기, 스냅샷, 적용에 주는 표)과 KEY-G2(쓰기)다. **KEY-G1이 구현했다**: `Keymap::new(folders, catalog)`(gpui 문맥을 받지 않는다. 처음 읽기는 주인이 `reload`로 곧바로 부른다: 조립은 UI 상태를 읽기 시작한 바로 뒤에 부른다), `snapshot`, `reload`, `catalog`, `path`, 스냅샷 `KeymapSnapshot { file: KeymapFile, user, table }`, 사건 `KeymapEvent::Changed`, 바이트에서 사용자 층까지의 순수 함수 `keymap_from_bytes`(시험이 바이트부터 잇는다, 판정 J140). 4의 `stored`, `changed_on_disk`는 쓰기와 함께 KEY-G2가 더한다.
 
 1. **파일.** `AppFolders::roaming`의 `keymap.toml`(`hbs_keymap::KEYMAP_FILE`). 크기의 한도는 `hbs_keymap::KEYMAP_MAX_BYTES`(1 MiB)다. 층은 기본 표와 이 파일 하나다. 프로젝트 층은 없다.
 2. **엔티티.** `Keymap::new(folders: Result<AppFolders, FolderError>, catalog: Arc<hbs_keymap::Catalog>, cx)`. 카탈로그는 조립이 시작할 때 지어 준다(`hbstudio.md`의 KEY-C 절). gpui 엔티티이고 불변 `Arc` 스냅샷과 사건을 낸다. `cx.notify()`를 부르지 않는다(27.9의 보장).

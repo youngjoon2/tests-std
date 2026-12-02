@@ -730,14 +730,14 @@ mod tests {
 
     // --- the background run (48.4, 7) ----------------------------------------------------
 
-    use crate::{FinderId, FinderSpec, PreparedLayout, Rect, Registry, install_keymap};
+    use crate::{FinderId, FinderSpec, PreparedLayout, Rect, Registry};
     use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, px, size};
     use hbs_ui::UiAppearance;
 
     /// A shell with nothing registered, drawn once.
     fn bare(cx: &mut TestAppContext) -> (Entity<Shell>, VisualTestContext) {
         cx.update(|cx| {
-            install_keymap(cx);
+            crate::keymap::bind_test_keys(cx);
             hbs_ui::install_text_input_keymap(cx).unwrap();
         });
         let prepared = PreparedLayout::prepare(None, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();

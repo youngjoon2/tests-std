@@ -21,7 +21,7 @@ fn part_three_adds_the_declared_commands_and_panels_in_order() {
         .chain(&COMMANDS_PART2)
         .map(|(id, _)| *id)
         .collect();
-    ids.extend(SHELL_COMMANDS.iter().map(|(id, _, _)| *id));
+    ids.extend(SHELL_COMMANDS.iter().map(|(id, _)| *id));
     for (id, _) in COMMANDS_STAGE3 {
         assert!(ids.insert(id), "{id}");
     }

@@ -12,8 +12,8 @@ use crate::support::{ShellHarness, ShellSlot, TestView};
 use gpui::{Keystroke, SharedString, TestAppContext};
 use hbs_shell::{
     Availability, Command, CommandContext, DocumentTab, KEYMAP, OneLine, Panel, Region,
-    RegistrationError, Registry, SHELL_COMMANDS, ShellError, TabError, TabEvent, TabId, TabInfo,
-    install_keymap, unsaved_confirm_message_in,
+    RegistrationError, Registry, SHELL_COMMANDS, ShellAction, ShellError, TabError, TabEvent,
+    TabId, TabInfo, unsaved_confirm_message_in,
 };
 use hbs_ui::UiLanguage;
 use std::{cell::Cell, collections::HashSet, rc::Rc};
@@ -24,30 +24,54 @@ fn tab_id(text: &str) -> TabId {
 
 // --- keymap ---------------------------------------------------------------------------
 
+/// Contract change KEY-C (`hbs_shell.md` KEY-C 2, 3): the shell's default keys, built by
+/// `key_binding` from `default_decls` with the locked binding, are each bound once in their
+/// context: the rows of `KEYMAP` in `Shell` (the make-safe row in `Shell` and in `HbsSettings`,
+/// the locked binding) and the zoom keys in `Shell` and in `HbsSettings`; the declarations end with
+/// the test format key and the debugger's six in `Shell`. The commands of a registrant run as
+/// `RunCommand`. Catches a
+/// default lost or bound twice, a context that is not the declared one, and an action of the
+/// wrong owner.
 #[gpui::test]
-fn install_keymap_binds_each_key_once_in_its_window_contexts(cx: &mut TestAppContext) {
+fn the_default_keys_bind_each_key_once_in_its_window_contexts(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        install_keymap(cx);
+        crate::support::bind_shell_keys(cx);
         let keymap = cx.key_bindings();
         let keymap = keymap.borrow();
-        let keys = KEYMAP.map(|(key, action)| {
-            let context = if action == hbs_shell::ShellAction::MakeSafe {
-                "Shell || HbsSettings"
-            } else {
-                "Shell"
+        let own = |name: &str| format!("hbs_shell::{name}");
+        let command = own("RunCommand");
+        let mut expected: Vec<(&str, String, &str)> = Vec::new();
+        for (key, action) in KEYMAP {
+            let name = match action {
+                ShellAction::NextRegion => own("NextRegion"),
+                ShellAction::PreviousRegion => own("PreviousRegion"),
+                ShellAction::OpenMenu => own("OpenMenu"),
+                ShellAction::TogglePalette => own("TogglePalette"),
+                ShellAction::SaveTab => own("SaveTab"),
+                ShellAction::CloseTab => own("CloseTab"),
+                ShellAction::NextTab => own("NextTab"),
+                ShellAction::PreviousTab => own("PreviousTab"),
+                ShellAction::ToggleFileFinder => own("ToggleFileFinder"),
+                ShellAction::MakeSafe => own("MakeSafe"),
+                _ => command.clone(),
             };
-            (key, format!("hbs_shell::{action:?}"), context)
-        });
-        let zoom = [
+            if action == ShellAction::MakeSafe {
+                expected.push((key, name.clone(), "HbsSettings"));
+            }
+            expected.push((key, name, "Shell"));
+        }
+        for (key, action) in [
             ("ctrl-=", "ZoomIn"),
             ("ctrl-shift-=", "ZoomIn"),
             ("ctrl--", "ZoomOut"),
             ("ctrl-0", "ResetZoom"),
-        ]
-        .map(|(key, action)| (key, format!("hbs_shell::{action}"), "Shell || HbsSettings"));
-        assert_eq!(keymap.bindings().len(), keys.len() + zoom.len());
-        for (key, action, context) in keys.into_iter().chain(zoom) {
-            let expected = Keystroke::parse(key).unwrap();
+        ] {
+            expected.push((key, own(action), "Shell"));
+            expected.push((key, own(action), "HbsSettings"));
+        }
+        assert_eq!(keymap.bindings().len(), expected.len());
+        for (key, action, context) in expected {
+            let wanted = Keystroke::parse(key).unwrap();
             let bound: Vec<_> = keymap
                 .bindings()
                 .filter(|binding| {
@@ -55,20 +79,30 @@ fn install_keymap_binds_each_key_once_in_its_window_contexts(cx: &mut TestAppCon
                         .keystrokes()
                         .iter()
                         .map(|keystroke| keystroke.inner())
-                        .eq([&expected])
+                        .eq([&wanted])
+                        && binding.predicate().map(|p| p.to_string()).as_deref() == Some(context)
                 })
                 .collect();
-            assert_eq!(bound.len(), 1, "{key}");
+            assert_eq!(bound.len(), 1, "{key} in {context}");
             assert_eq!(bound[0].action().name(), action, "{key}");
-            assert_eq!(
-                bound[0].predicate().map(|p| p.to_string()).as_deref(),
-                Some(context),
-                "{key}"
-            );
         }
+        let id = |text: &str| hbs_keymap::ActionId::new(text).unwrap();
+        let decls = hbs_shell::default_decls(&id("test.review"), &id("test.switch"));
+        let tail: Vec<(&str, &str)> = decls[decls.len() - 7..]
+            .iter()
+            .map(|decl| (decl.keys.as_str(), decl.action.as_str()))
+            .collect();
+        let mut wanted = vec![(hbs_shell::TEST_FORMAT_KEY, "test.switch")];
+        wanted.extend(hbs_shell::DEBUG_COMMANDS.map(|(key, command, _)| (key, command)));
+        assert_eq!(tail, wanted);
+        assert!(decls.iter().all(|decl| !decl.fixed));
+        assert!(
+            decls
+                .iter()
+                .any(|decl| decl.keys == "ctrl-shift-r" && decl.action.as_str() == "test.review")
+        );
     });
 }
-
 // --- values -----------------------------------------------------------------------------
 
 #[test]
@@ -144,7 +178,6 @@ fn every_error_has_its_own_message() {
         RegistrationError::DuplicateId("doc.reload".into()),
         RegistrationError::StatusCapacity,
         RegistrationError::InvalidTitle,
-        RegistrationError::DuplicateKey("doc.reload".into()),
     ]
     .map(|error| error.to_string());
     for lang in [UiLanguage::English, UiLanguage::Korean] {
@@ -289,7 +322,7 @@ fn add_command_refuses_a_blank_id_a_title_that_is_not_one_line_and_every_id_that
         registry.add_command(none("doc.reload", "문서: 다른 제목")),
         Err(RegistrationError::DuplicateId("doc.reload".into()))
     );
-    for (id, title, _) in SHELL_COMMANDS {
+    for (id, title) in SHELL_COMMANDS {
         assert_eq!(
             registry.add_command(none(id, title.korean)),
             Err(RegistrationError::DuplicateId(id.into())),

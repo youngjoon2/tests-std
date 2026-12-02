@@ -195,26 +195,6 @@ impl Shell {
         }
     }
 
-    /// The shell's key `key`: runs the registered command bound to it (`Command::bound_to`,
-    /// package FU-GB) as `command_key` does. A key no command is bound to does nothing, as a
-    /// key whose command is not registered.
-    pub(super) fn bound_key(
-        &mut self,
-        key: crate::CommandKey,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(id) = self
-            .commands
-            .iter()
-            .find(|command| command.bound == Some(key))
-            .map(|command| command.id.clone())
-        else {
-            return;
-        };
-        self.command_key(&id, window, cx)
-    }
-
     /// What the shell knows when a command is listed or run.
     fn context(&self) -> CommandContext {
         CommandContext {
@@ -302,22 +282,16 @@ impl Shell {
     }
 
     /// The rows of the palette, every check asked now: the registered commands in
-    /// registration order, then the shell's four.
-    fn palette_rows(&self, window: &Window, cx: &App) -> Vec<PaletteRow> {
+    /// registration order, then the shell's four. The key of each row is the one the
+    /// registered key table shows for its command in the main window (`hbs_shell.md` KEY-C 5),
+    /// computed when the table came.
+    fn palette_rows(&self, cx: &App) -> Vec<PaletteRow> {
         let language = self.appearance.read(cx).snapshot().language;
-        let focus = match &self.layer {
-            Some(layer) => layer.return_focus.clone(),
-            None => window.focused(cx),
-        };
         let registered = self.commands.iter().enumerate().map(|(index, command)| {
             let reason = unavailable(self.availability(Target::Registered(index), cx));
             // The key shows also on a disabled row: the palette is where keys are learned
             // (`ux.md` 2.1.2, FR-UXA-27, FR-UXB-29).
-            let hint = command.key.clone().or_else(|| {
-                focus
-                    .as_ref()
-                    .and_then(|f| bound_hint(&command.id, command.bound, f, window, cx))
-            });
+            let hint = self.shown_keys.get(&command.id).cloned();
             PaletteRow {
                 language,
                 id: command.id.clone(),
@@ -330,23 +304,22 @@ impl Shell {
                 reason,
             }
         });
-        let shell =
-            SHELL_ORDER
-                .into_iter()
-                .zip(SHELL_COMMANDS)
-                .map(|(command, (id, title, hint))| PaletteRow {
-                    language,
-                    id: SharedString::new_static(id),
-                    title: SharedString::new_static(title.text(language)),
-                    description: None,
-                    hint: Some(SharedString::new_static(hint)),
-                    reason: unavailable(self.availability(Target::Shell(command), cx)),
-                });
+        let shell = SHELL_ORDER
+            .into_iter()
+            .zip(SHELL_COMMANDS)
+            .map(|(command, (id, title))| PaletteRow {
+                language,
+                id: SharedString::new_static(id),
+                title: SharedString::new_static(title.text(language)),
+                description: None,
+                hint: self.shown_keys.get(id).cloned(),
+                reason: unavailable(self.availability(Target::Shell(command), cx)),
+            });
         registered.chain(shell).collect()
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rows = self.palette_rows(window, cx);
+        let rows = self.palette_rows(cx);
         let items = palette_items(&rows, "");
         let appearance = self.appearance.clone();
         let language = appearance.read(cx).snapshot().language;
@@ -460,7 +433,7 @@ impl Shell {
         if self.menu_items.is_empty() {
             return;
         }
-        let rows = self.palette_rows(window, cx);
+        let rows = self.palette_rows(cx);
         let rows: std::collections::HashMap<_, _> =
             rows.iter().map(|r| (r.id.as_ref(), r)).collect();
         fn make_entry(
@@ -543,8 +516,13 @@ impl Shell {
         }
     }
 
-    fn rebuild_palette(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let rows = self.palette_rows(window, cx);
+    /// The palette's rows anew while it is shown (a new key table); nothing else.
+    pub(super) fn rebuild_open_palette(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.rebuild_palette(window, cx)
+    }
+
+    fn rebuild_palette(&mut self, _window: &Window, cx: &mut Context<Self>) {
+        let rows = self.palette_rows(cx);
         let Some(Layer {
             kind: LayerKind::Palette { picker, rows: kept },
             ..
@@ -613,61 +591,6 @@ impl Shell {
     }
 }
 
-/// The key of a registrant's command that the shell's keymap runs (`KEYMAP`, the debugger's
-/// keys, `TEST_FORMAT_KEY`), as it is bound from `focus`, the place the palette was opened
-/// from: a key that does nothing there is not shown. The command is found by the key it is
-/// bound to (`bound`, `Command::bound_to`), else by the id the shell fixes for a key.
-fn bound_hint(
-    id: &str,
-    bound: Option<crate::CommandKey>,
-    focus: &gpui::FocusHandle,
-    window: &Window,
-    cx: &App,
-) -> Option<SharedString> {
-    use crate::CommandKey;
-    use crate::keymap::{
-        DebugContinue, DebugIn, DebugOut, DebugOver, DebugPause, OpenReview, OpenSettings,
-        RunRerun, RunStart, RunStop, ShowProblems, SwitchTestFormat, ToggleBreakpoint,
-        ToggleFileFinder,
-    };
-    let debug: [&dyn gpui::Action; 6] = [
-        &DebugContinue,
-        &DebugPause,
-        &ToggleBreakpoint,
-        &DebugOver,
-        &DebugIn,
-        &DebugOut,
-    ];
-    let action: &dyn gpui::Action = match (bound, id) {
-        (Some(CommandKey::OpenReview), _) => &OpenReview,
-        (Some(CommandKey::SwitchTestFormat), _) => &SwitchTestFormat,
-        (None, crate::SETTINGS_OPEN) => &OpenSettings,
-        (None, crate::FILE_FINDER) => &ToggleFileFinder,
-        (None, crate::ZOOM_IN) => &crate::ZoomIn,
-        (None, crate::ZOOM_OUT) => &crate::ZoomOut,
-        (None, crate::RESET_ZOOM) => &crate::ResetZoom,
-        (None, crate::RUN_START) => &RunStart,
-        (None, crate::RUN_STOP) => &RunStop,
-        (None, crate::RUN_RERUN) => &RunRerun,
-        (None, crate::PROBLEMS_SHOW) => &ShowProblems,
-        (None, _) => {
-            let (_, action) = crate::DEBUG_COMMANDS
-                .iter()
-                .zip(debug)
-                .find(|((_, command, _), _)| *command == id)?;
-            action
-        }
-    };
-    let binding = window.highest_precedence_binding_for_action_in(action, focus)?;
-    let keys = binding
-        .keystrokes()
-        .iter()
-        .map(|key| key.unparse(cx.platform_info().os))
-        .collect::<Vec<_>>()
-        .join(" ");
-    Some(hbs_ui::key_label(&keys).into())
-}
-
 fn unavailable(availability: Availability) -> Option<OneLine> {
     match availability {
         Availability::Available => None,
@@ -707,7 +630,7 @@ mod tests {
 
     #[test]
     fn the_shell_order_follows_the_ids_of_shell_commands() {
-        for (command, (id, _, _)) in SHELL_ORDER.into_iter().zip(SHELL_COMMANDS) {
+        for (command, (id, _)) in SHELL_ORDER.into_iter().zip(SHELL_COMMANDS) {
             assert_eq!(command.id(), id);
         }
     }
@@ -772,10 +695,7 @@ mod tests {
     }
 
     use super::super::CenterItem;
-    use crate::{
-        DocumentTab, LayoutState, Panel, PreparedLayout, Rect, Region, Registry, TabId,
-        install_keymap,
-    };
+    use crate::{DocumentTab, LayoutState, Panel, PreparedLayout, Rect, Region, Registry, TabId};
     use gpui::{
         AppContext, Context, FocusHandle, IntoElement, Render, TestAppContext, VisualTestContext,
         div, px, size,
@@ -796,80 +716,6 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn debug_shortcuts_follow_the_originating_focus_context(cx: &mut TestAppContext) {
-        struct Fields([FocusHandle; 2]);
-        impl Render for Fields {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div()
-                    .size_full()
-                    .child(div().key_context("Shell").track_focus(&self.0[0]))
-                    .child(div().key_context("Unrelated").track_focus(&self.0[1]))
-            }
-        }
-        cx.update(crate::install_debug_keymap);
-        let handle = cx.open_window(size(px(300.), px(300.)), |_, cx| {
-            Fields([cx.focus_handle(), cx.focus_handle()])
-        });
-        let fields = handle.root(cx).unwrap();
-        let mut visual = VisualTestContext::from_window(handle.into(), cx);
-        visual.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            let [shell, other] = &fields.read(cx).0;
-            assert_eq!(
-                bound_hint("shell.debug.out", None, shell, window, cx).as_deref(),
-                Some("Shift+F11")
-            );
-            assert_eq!(bound_hint("shell.debug.out", None, other, window, cx), None);
-            assert_eq!(
-                bound_hint("example.panel.packs", None, shell, window, cx),
-                None
-            );
-        });
-    }
-
-    /// Package FU-GB: the key of a command bound to a shell key is found by that key, whatever
-    /// the command's id, as bound from the place the palette was opened from (`TEST_FORMAT_KEY`
-    /// is bound in `Shell`), and the binding comes before the id. Catches a hint found by an id
-    /// the shell holds (none matches `example.switch`), a hint shown where the key does nothing,
-    /// and a debugger id's key shown for a command bound to another key.
-    #[gpui::test]
-    fn a_command_bound_to_a_shell_key_shows_that_key(cx: &mut TestAppContext) {
-        struct Fields([FocusHandle; 2]);
-        impl Render for Fields {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div()
-                    .size_full()
-                    .child(div().key_context("Shell").track_focus(&self.0[0]))
-                    .child(div().key_context("Unrelated").track_focus(&self.0[1]))
-            }
-        }
-        cx.update(crate::install_debug_keymap);
-        let handle = cx.open_window(size(px(300.), px(300.)), |_, cx| {
-            Fields([cx.focus_handle(), cx.focus_handle()])
-        });
-        let fields = handle.root(cx).unwrap();
-        let mut visual = VisualTestContext::from_window(handle.into(), cx);
-        visual.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            let [shell, other] = &fields.read(cx).0;
-            let switch = Some(crate::CommandKey::SwitchTestFormat);
-            assert_eq!(
-                bound_hint("example.switch", switch, shell, window, cx).as_deref(),
-                Some("Ctrl+Alt+V")
-            );
-            assert_eq!(
-                bound_hint("example.switch", switch, other, window, cx),
-                None
-            );
-            assert_eq!(
-                bound_hint("shell.debug.out", switch, shell, window, cx).as_deref(),
-                Some("Ctrl+Alt+V")
-            );
-            assert_eq!(bound_hint("example.switch", None, shell, window, cx), None);
-        });
-    }
-
     /// A shell with the two center panels `one` and `two` whose restored state names
     /// `active` as the active center panel.
     fn two_panels(
@@ -877,7 +723,7 @@ mod tests {
         active: Option<&'static str>,
     ) -> (Entity<Shell>, VisualTestContext) {
         cx.update(|cx| {
-            install_keymap(cx);
+            crate::keymap::bind_test_keys(cx);
             hbs_ui::install_text_input_keymap(cx).unwrap();
         });
         let mut state = LayoutState::default();
@@ -927,7 +773,7 @@ mod tests {
                     .map(|command| shell.availability(Target::Shell(command), cx))
                     .to_vec();
                 let reasons = shell
-                    .palette_rows(window, cx)
+                    .palette_rows(cx)
                     .into_iter()
                     .filter(|row| row.id == COMMAND_TAB_NEXT || row.id == COMMAND_TAB_PREVIOUS)
                     .map(|row| row.reason.map(|reason| reason.as_str().to_owned()))

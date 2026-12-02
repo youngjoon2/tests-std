@@ -446,40 +446,6 @@ pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
     .into_iter()
 }
 
-/// A menu and its palette row keep the actual binding visible even while
-/// the popup owns focus. All strings come from the installed key tables.
-pub(super) fn shortcut(id: &str) -> Option<&'static str> {
-    use hbs_shell::ShellAction as A;
-    if let Some((key, _)) = hbs_shell::ZOOM_KEYS
-        .iter()
-        .find(|(_, command)| *command == id)
-    {
-        return Some(key);
-    }
-    let action = match id {
-        PALETTE => A::TogglePalette,
-        hbs_shell::SETTINGS_OPEN => A::OpenSettings,
-        hbs_shell::FILE_FINDER => A::ToggleFileFinder,
-        hbs_shell::RUN_START => A::RunStart,
-        hbs_shell::RUN_STOP => A::RunStop,
-        hbs_shell::RUN_RERUN => A::RunRerun,
-        hbs_shell::PROBLEMS_SHOW => A::ShowProblems,
-        crate::COMMAND_BENCH_SAFE => A::MakeSafe,
-        assist::REVIEW => A::OpenReview,
-        test_file::SWITCH => return Some(hbs_shell::TEST_FORMAT_KEY),
-        _ => {
-            return hbs_shell::DEBUG_COMMANDS
-                .iter()
-                .find(|(_, command, _)| *command == id)
-                .map(|(key, _, _)| *key);
-        }
-    };
-    hbs_shell::KEYMAP
-        .iter()
-        .find(|(_, bound)| *bound == action)
-        .map(|(key, _)| *key)
-}
-
 pub(super) fn edit(id: &str) -> Option<(&'static str, EditorAction)> {
     [
         (UNDO, EditorAction::Undo),

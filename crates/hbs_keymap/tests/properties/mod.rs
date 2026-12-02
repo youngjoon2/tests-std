@@ -7,14 +7,15 @@
 //! and a failure names its seed and round. (`proptest` is no dependency of this crate.)
 
 use hbs_keymap::{
-    BindingSource, COMPONENT_KEYS, Catalog, ConflictKind, EffectiveTable, KEY_NAMES, KeyContext,
-    KeyPolicy, KeySequence, LOCKED_ACTION, LOCKED_CONTEXTS, LOCKED_KEYS, RawField, Row, RowKind,
-    RowOutcome, RowReason, SYSTEM_KEYS, UnknownEntry, UserKeymap, decode_keymap, effective,
+    ActionId, Binding, BindingSource, COMPONENT_KEYS, Candidate, Catalog, ConflictKind,
+    EffectiveTable, KEY_NAMES, KeyContext, KeyPolicy, KeySequence, LOCKED_ACTION, LOCKED_CONTEXTS,
+    LOCKED_KEYS, RawField, Row, RowKind, RowOutcome, RowReason, SYSTEM_KEYS, UnknownEntry,
+    UserKeymap, check_candidate, decode_keymap, effective,
 };
 use hbs_schema::{Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
 use hbs_text::ByteRange;
 
-use crate::support::{Rng, hand_catalog, keys, other_field, text_field};
+use crate::support::{Rng, default, hand_catalog, hand_lines, keys, other_field, text_field};
 
 /// Key texts a row may hold: the locked key in its forms and places, keys each rule refuses,
 /// keys the rules take, and broken texts.
@@ -51,10 +52,11 @@ const KEY_TEXTS: [&str; 30] = [
     "ctrl-A",
 ];
 
-const CONTEXT_TEXTS: [&str; 6] = [
+const CONTEXT_TEXTS: [&str; 7] = [
     "Shell",
     "Settings",
     "Editor",
+    "FindBar",
     "FindQuery",
     "Review",
     "Nowhere",
@@ -490,5 +492,165 @@ fn any_tree_decodes_without_panic() {
     assert!(
         with_rows > 300,
         "the drawn trees reach the rows: {with_rows}"
+    );
+}
+
+/// The hand catalog with a fixed default whose keys are no component key (`ctrl-alt-q` for
+/// `shell.problems.show` in `Shell`) and one in `FindBar` (`ctrl-alt-f` for `editor.find.next`):
+/// review KEY-N1 F2 (judgment J144).
+fn wider_catalog() -> Catalog {
+    let mut lines = hand_lines();
+    lines.defaults.push(default(
+        "ctrl-alt-q",
+        "shell.problems.show",
+        KeyContext::Shell,
+        true,
+    ));
+    lines.defaults.push(default(
+        "ctrl-alt-f",
+        "editor.find.next",
+        KeyContext::FindBar,
+        true,
+    ));
+    match Catalog::new(lines.actions, lines.defaults) {
+        Ok(catalog) => catalog,
+        Err(error) => panic!("the wider catalog is a catalog: {error:?}"),
+    }
+}
+
+/// Property (review KEY-N1 F2, judgment J144): over 1500 drawn lists (seed 5) on a catalog with
+/// fixed defaults that are no component keys, one of them in `FindBar`, and rows whose context
+/// may be `FindBar`, the locked binding stands alone and last and the table keeps the rules: no
+/// user binding beats a fixed one in any context. Catches a fixed binding judged by its keys'
+/// shape alone (only `escape` was fixed before) and a `FindBar` row that slips past the rules.
+#[test]
+fn the_rules_hold_with_fixed_keys_that_are_no_component_keys() {
+    let catalog = wider_catalog();
+    let mut rng = Rng::new(5);
+    for round in 0..1500 {
+        let user = drawn_layer(&mut rng, &catalog);
+        let table = effective(&catalog, Some(&user));
+        check_locked(&table, &user, &catalog, round);
+        check_rules(&table, &catalog, round);
+    }
+}
+
+/// A binding as `(keys, action, context, source)`.
+fn named(binding: &Binding) -> (String, String, &'static str, &'static str) {
+    (
+        binding.keys.canonical(),
+        binding.action.as_str().to_owned(),
+        binding.context.name(),
+        binding.source.as_str(),
+    )
+}
+
+/// Property (review KEY-N1 F1, judgment J144): over 3000 drawn candidates (seed 6) on drawn
+/// tables of the wider catalog, `check_candidate` answers what a `bind` row of the same keys,
+/// action and context added last to the file gives: refused with the row's reason, or accepted
+/// with the same conflicts between the row's bindings and the others (each as its two bindings
+/// and its kind). Catches a recording check that differs from the file's judgment (a key the
+/// editor would accept that the file then refuses, or the other way) and conflicts listed for
+/// another table.
+#[test]
+fn a_candidate_is_judged_as_a_bind_row() {
+    let catalog = wider_catalog();
+    let mut rng = Rng::new(6);
+    let mut accepted = 0;
+    let mut refused = 0;
+    for round in 0..3000 {
+        let base = drawn_layer(&mut rng, &catalog);
+        let table = effective(&catalog, Some(&base));
+        let text = key_text(&mut rng);
+        let Ok(keys) = KeySequence::parse(&text) else {
+            continue;
+        };
+        let mut actions: Vec<String> = catalog
+            .actions()
+            .iter()
+            .map(|a| a.id.as_str().to_owned())
+            .collect();
+        actions.push("shell.no_such".to_owned());
+        let action = rng.pick(&actions).clone();
+        let context = rng.chance(50).then(|| *rng.pick(&KeyContext::ALL));
+        let Some(id) = ActionId::new(&action) else {
+            continue;
+        };
+        let candidate = check_candidate(&catalog, &table, &keys, &id, context);
+        let mut user = base.clone();
+        let index = user.rows.iter().filter(|r| r.kind == RowKind::Bind).count();
+        user.rows.push(Row {
+            kind: RowKind::Bind,
+            index,
+            range: ByteRange { start: 0, end: 0 },
+            key: Some(text_field(&text)),
+            action: Some(text_field(&action)),
+            context: context.map(|c| text_field(c.name())),
+            unknown: Vec::new(),
+        });
+        let with_row = effective(&catalog, Some(&user));
+        let Some(outcome) = with_row.rows().last() else {
+            panic!("round {round}: no outcome of the row");
+        };
+        match (&candidate, outcome) {
+            (Candidate::Refused(reason), RowOutcome::NotApplied { reason: row, .. }) => {
+                assert_eq!(reason, row, "round {round}: {text} {action} {context:?}");
+                refused += 1;
+            }
+            (Candidate::Accepted(conflicts), RowOutcome::Applied(_)) => {
+                accepted += 1;
+                let base_len = table.bindings().len() - LOCKED_CONTEXTS.len();
+                let added = with_row.bindings().len() - table.bindings().len();
+                let is_new = |at: usize| at >= base_len && at < base_len + added;
+                let mut from_row: Vec<_> = with_row
+                    .conflicts()
+                    .iter()
+                    .filter(|c| is_new(c.first) != is_new(c.second))
+                    .map(|c| {
+                        let mut pair = [
+                            named(&with_row.bindings()[c.first]),
+                            named(&with_row.bindings()[c.second]),
+                        ];
+                        pair.sort();
+                        (c.kind.as_str(), pair)
+                    })
+                    .collect();
+                let extended: Vec<Binding> = table
+                    .bindings()
+                    .iter()
+                    .cloned()
+                    .chain(
+                        with_row.bindings()[base_len..base_len + added]
+                            .iter()
+                            .cloned(),
+                    )
+                    .collect();
+                let mut from_candidate: Vec<_> = conflicts
+                    .iter()
+                    .map(|c| {
+                        let mut pair = [named(&extended[c.first]), named(&extended[c.second])];
+                        pair.sort();
+                        (c.kind.as_str(), pair)
+                    })
+                    .collect();
+                from_row.sort();
+                from_candidate.sort();
+                assert_eq!(
+                    from_candidate, from_row,
+                    "round {round}: {text} {action} {context:?}"
+                );
+            }
+            (candidate, outcome) => {
+                panic!("round {round}: {text} {action} {context:?}: {candidate:?} but {outcome:?}")
+            }
+        }
+    }
+    assert!(
+        accepted > 200,
+        "the drawn candidates are accepted too: {accepted}"
+    );
+    assert!(
+        refused > 200,
+        "the drawn candidates are refused too: {refused}"
     );
 }
