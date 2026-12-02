@@ -561,7 +561,8 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     let dut = &files.profile_chain[0].path;
     let revised = fs::read_to_string(dut).unwrap() + "\n[var]\ncount=1\n";
     fs::write(dut, revised).unwrap();
-    let revised = fs::read_to_string(&files.bench.path).unwrap() + "\n# bench comment\n";
+    let connected_bench = fs::read_to_string(&files.bench.path).unwrap();
+    let revised = connected_bench.clone() + "\n# bench comment\n";
     fs::write(&files.bench.path, revised).unwrap();
     let fresh = pin(Path::new(dut));
     assert_ne!(fresh.sha256, files.profile_chain[0].sha256);
@@ -619,6 +620,19 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         panic!("the earlier profile pins must not start a run");
     };
     assert!(rejection.message.contains("DUT 사슬"));
+    // Judgment J131 (package LB-N, fix round 1): a session's run reads the bench layers its
+    // connection pinned, so the bench edited since the connection (a comment) refuses the start
+    // before any run folder, and the same start runs once the pinned bytes are back. The header's
+    // device layers are the connection's; its inputs are then the same bytes.
+    let c::StartReply::NotStarted(changed) = client.ok(c::Method::Start, &start) else {
+        panic!("a bench edited since the connection must not start the run");
+    };
+    assert!(
+        changed.message.contains("연결한 벤치 파일이 바뀌어"),
+        "{changed:?}"
+    );
+    assert!(!req.run.out.exists() || fs::read_dir(&req.run.out).unwrap().next().is_none());
+    fs::write(&files.bench.path, &connected_bench).unwrap();
     let c::StartReply::Started(started) = client.ok(c::Method::Start, &start) else {
         panic!("armed session did not start");
     };
