@@ -1,5 +1,5 @@
 # LB-N: local bench layer implementation (ADR 0057, J113)
-base ef97896100f7524468401f47113a1aed834371a8
+base fe8881387843b431af3e41db402aff5060714928
 path crates/**
 path fixtures/**
 path templates/**
