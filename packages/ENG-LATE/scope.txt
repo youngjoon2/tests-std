@@ -1,5 +1,5 @@
 # ENG-LATE: a late safety-only restart result no longer ends the bench session with an internal error (J128)
-base fd6dc872d52f5d1a758eced8becd44424026f76e
+base ac3e79c943a106ba1bcd3597e81d57ad35cdc53f
 path crates/**
 path fixtures/**
 path docs/interfaces/**
