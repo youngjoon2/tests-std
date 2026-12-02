@@ -1059,10 +1059,23 @@ impl Decoder<'_, '_> {
         }
     }
 
-    /// `origin`: a spelling of the product's origins.
+    /// `origin`: a spelling of the product's origins of a device. `computed` is a code command's
+    /// (ADR 0059): no reading of a device gives a computed value, so a type file does not take
+    /// it (`origin-unknown`, `hbs_catalog.md`, "넓힌 코드 명령").
     fn origin(&mut self, value: &TreeValue) -> Option<Origin> {
         let text = self.findings.text(value)?;
         let origin = Origin::parse(text);
+        if origin == Some(Origin::Computed) {
+            self.findings.report(
+                CatalogKind::OriginUnknown,
+                value.range,
+                wording!(
+                    "The origin computed is a code command's; a reading of a device cannot declare it.",
+                    "출처 `computed`는 코드 명령의 것이다. 장비의 읽기는 선언하지 않는다"
+                ),
+            );
+            return None;
+        }
         if origin.is_none() {
             self.findings.report(
                 CatalogKind::OriginUnknown,

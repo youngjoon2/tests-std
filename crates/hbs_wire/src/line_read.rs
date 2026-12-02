@@ -1,6 +1,7 @@
 //! Reads one record line (`hbs_record.md` 4, 18, `hbs_wire.md` 8). Members may come in any
 //! order; a member this version does not know is reported by its path, never consumed.
 
+use hbs_record::version5::ComputedInput;
 use hbs_record::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
     FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause, ImageRef,
@@ -68,6 +69,7 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
                 .opt_string("origin")?
                 .map(|word| Origin::parse(&word).ok_or(WireError::WrongType { field: "origin" }))
                 .transpose()?,
+            from: computed_inputs(f, "from")?,
             at: Nanos(f.u64("at")?),
             clock: f.parsed("clock", ClockName::parse)?,
         }),
@@ -1245,6 +1247,7 @@ impl Reader<'_> {
             clock,
             value,
             origin,
+            computed_from: computed_inputs(fields, "computed_from")?,
             samples,
             gap,
             verdict,
@@ -1335,10 +1338,32 @@ impl Reader<'_> {
             source,
             value,
             origin,
+            computed_from: computed_inputs(fields, "computed_from")?,
             evidence,
             clock,
         })
     }
+}
+
+/// The inputs of a computed value (record version 5, ADR 0059): the member `key` (`from` of a
+/// `command_value` line, `computed_from` of a `let` or verdict line), an array of `{arg, origin}`
+/// in the order written, `[]` when the value rests on no input with an origin. `None` when the
+/// line does not hold it. Where it may stand is the fold's rule 4.
+fn computed_inputs(
+    fields: &mut Fields<'_, '_>,
+    key: &'static str,
+) -> Result<Option<Vec<ComputedInput>>, WireError> {
+    let Some(node) = fields.opt(key) else {
+        return Ok(None);
+    };
+    fields
+        .each(node, key, &mut |fields| {
+            Ok(ComputedInput {
+                arg: name(fields, "arg")?,
+                origin: fields.parsed("origin", Origin::parse)?,
+            })
+        })
+        .map(Some)
 }
 
 /// Where a `let` took its value from: the one of `reading` (`<role>.<reading>`), `command`

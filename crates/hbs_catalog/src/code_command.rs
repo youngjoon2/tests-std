@@ -1,4 +1,9 @@
 //! Resolve the values in an external command declaration against the selected packs' units.
+//!
+//! Contract change P2-C (ADR 0059, package CALC-N1) widens the declaration: a parameter may
+//! follow the call (`quantity`, `like:<parameter>`), an output may be typed or follow a parameter
+//! (`type`, `like`, `like_unit`), and an output may be computed (`origin = "computed"`), which
+//! takes no device (`hbs_catalog.md`, "넓힌 코드 명령").
 use crate::{
     CatalogKind, CommandDef, CommandId, CommandKind, CommandOrigin, Effects, Output, Param,
     ReadingClass, read_type_word, read_typed_range, read_typed_value,
@@ -10,6 +15,11 @@ use hbs_schema::{
 use hbs_text::ByteRange;
 use std::{collections::BTreeSet, sync::Arc};
 
+/// The type word of a parameter that takes a quantity of any dimension (ADR 0059).
+const ANY_QUANTITY: &str = "quantity";
+/// The prefix of the type word of a parameter that follows another's dimension (ADR 0059).
+const LIKE: &str = "like:";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeParameter {
     pub name: Name,
@@ -17,10 +27,26 @@ pub struct CodeParameter {
     pub range: Option<Spanned<String>>,
     pub default: Option<Spanned<String>>,
 }
+
+/// What an output of a code command is, as the manifest wrote it (`hbs_bench.md` 35): exactly
+/// one of `unit`, `type`, `like` and `like_unit`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CodeOutputKind {
+    /// `unit = "<symbol>"`.
+    Unit(String),
+    /// `type = "<word>"`: `int`, `bool`, `text` or an enumeration.
+    Type(Spanned<String>),
+    /// `like = "<parameter>"`.
+    Like(Spanned<Name>),
+    /// `like_unit = "<parameter>"`.
+    LikeUnit(Spanned<Name>),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeOutput {
     pub name: Name,
-    pub unit: Option<String>,
+    /// `None` when the manifest wrote none of the four keys (`unit-missing`).
+    pub kind: Option<CodeOutputKind>,
     pub origin: Origin,
     pub class: Spanned<String>,
 }
@@ -58,6 +84,121 @@ fn parameter(name: &Name, value_type: ValueType) -> Param {
         help: None,
     }
 }
+
+/// Whether a parameter of this type takes a quantity, which a `like` may follow.
+fn quantity(value_type: &ValueType) -> bool {
+    matches!(
+        value_type,
+        ValueType::Quantity(_) | ValueType::AnyQuantity | ValueType::Like(_)
+    )
+}
+
+/// The type of a code command's parameter: `quantity`, `like:<parameter>` (held against the
+/// other parameters once all are read), or a type word of section 27.
+fn parameter_type(
+    declared: &Spanned<String>,
+    units: &UnitTable,
+) -> Result<ValueType, Box<Diagnostic>> {
+    let word = declared.value.as_str();
+    if word == ANY_QUANTITY {
+        return Ok(ValueType::AnyQuantity);
+    }
+    if let Some(followed) = word.strip_prefix(LIKE) {
+        return Name::new(followed)
+            .map(ValueType::Like)
+            .ok_or_else(|| finding(declared.range, CatalogKind::LikeUnknown.as_str(), word));
+    }
+    read_type_word(word, units).map_err(|kind| finding(declared.range, kind.as_str(), word))
+}
+
+/// `like-unknown` for a `like:<a>` parameter whose `a` is not a quantity parameter of the
+/// command, is itself, or leads back to it by following `like:` (`hbs_catalog.md`, "넓힌 코드
+/// 명령").
+fn follows_a_quantity(params: &[Param], start: &Name) -> bool {
+    let mut seen: Vec<&Name> = vec![start];
+    let mut at = start;
+    loop {
+        let Some(param) = params.iter().find(|p| &p.name == at) else {
+            return false;
+        };
+        match &param.value_type {
+            ValueType::Like(next) => {
+                if seen.contains(&next) {
+                    return false;
+                }
+                let Some(target) = params.iter().find(|p| &p.name == next) else {
+                    return false;
+                };
+                if !quantity(&target.value_type) {
+                    return false;
+                }
+                seen.push(next);
+                at = next;
+            }
+            _ => return quantity(&param.value_type),
+        }
+    }
+}
+
+/// The type of an output's value, its unit when the declaration fixes one, held against the
+/// command's parameters.
+fn output_type(
+    id: &Spanned<String>,
+    output: &CodeOutput,
+    params: &[Param],
+    units: &UnitTable,
+) -> Result<(ValueType, Option<hbs_schema::Unit>), Box<Diagnostic>> {
+    let param = |name: &Name| params.iter().find(|p| &p.name == name);
+    match &output.kind {
+        None => Err(finding(
+            id.range,
+            CatalogKind::UnitMissing.as_str(),
+            output.name.as_str(),
+        )),
+        Some(CodeOutputKind::Unit(symbol)) => {
+            let unit = units
+                .lookup(symbol)
+                .ok_or_else(|| finding(id.range, CatalogKind::UnitUnknown.as_str(), symbol))?;
+            Ok((
+                ValueType::Quantity(unit.dimension.clone()),
+                Some(unit.clone()),
+            ))
+        }
+        Some(CodeOutputKind::Type(word)) => {
+            let typed = match word.value.as_str() {
+                "int" => Some(ValueType::Int),
+                "bool" => Some(ValueType::Bool),
+                "text" => Some(ValueType::Text),
+                other => match read_type_word(other, units) {
+                    Ok(ValueType::Enum(words)) => Some(ValueType::Enum(words)),
+                    _ => None,
+                },
+            };
+            typed
+                .map(|t| (t, None))
+                .ok_or_else(|| finding(word.range, CatalogKind::ValueType.as_str(), &word.value))
+        }
+        Some(CodeOutputKind::Like(name)) => match param(&name.value) {
+            Some(p) if quantity(&p.value_type) => Ok((ValueType::Like(name.value.clone()), None)),
+            _ => Err(finding(
+                name.range,
+                CatalogKind::LikeUnknown.as_str(),
+                name.value.as_str(),
+            )),
+        },
+        Some(CodeOutputKind::LikeUnit(name)) => match param(&name.value) {
+            Some(p) if p.value_type == ValueType::Unit => {
+                Ok((ValueType::LikeUnit(name.value.clone()), None))
+            }
+            _ => Err(finding(
+                name.range,
+                CatalogKind::LikeUnknown.as_str(),
+                name.value.as_str(),
+            )),
+        },
+    }
+}
+
 impl CodeDeclaration {
     pub(crate) fn bind(
         &self,
@@ -82,7 +223,14 @@ impl CodeDeclaration {
             let fail = |value: &Spanned<String>, k: CatalogKind| {
                 finding(value.range, k.as_str(), &value.value)
             };
-            let ty = read_type_word(&p.declared.value, units).map_err(|k| fail(&p.declared, k))?;
+            let ty = parameter_type(&p.declared, units)?;
+            // A following parameter has no dimension before the call: it takes no range and no
+            // default (`hbs_catalog.md`, "넓힌 코드 명령").
+            if matches!(ty, ValueType::AnyQuantity | ValueType::Like(_))
+                && let Some(written) = p.range.as_ref().or(p.default.as_ref())
+            {
+                return Err(fail(written, CatalogKind::ValueType));
+            }
             let mut param = parameter(&p.name, ty);
             param.range = p
                 .range
@@ -102,15 +250,20 @@ impl CodeDeclaration {
             param.required = param.default.is_none();
             params.push(param);
         }
+        for (declared, param) in self.params.iter().zip(params.iter().skip(self.roles.len())) {
+            if matches!(param.value_type, ValueType::Like(_))
+                && !follows_a_quantity(&params, &param.name)
+            {
+                return Err(finding(
+                    declared.declared.range,
+                    CatalogKind::LikeUnknown.as_str(),
+                    &declared.declared.value,
+                ));
+            }
+        }
         let mut outputs = Vec::new();
         for output in &self.outputs {
-            let symbol = output
-                .unit
-                .as_deref()
-                .ok_or_else(|| finding(self.id.range, "unit-missing", output.name.as_str()))?;
-            let unit = units
-                .lookup(symbol)
-                .ok_or_else(|| finding(self.id.range, "unit-unknown", symbol))?;
+            let (value_type, unit) = output_type(&self.id, output, &params, units)?;
             let class = match output.class.value.as_str() {
                 "level" => ReadingClass::Level,
                 "event" => ReadingClass::Event,
@@ -118,11 +271,32 @@ impl CodeDeclaration {
             };
             outputs.push(Output {
                 name: output.name.clone(),
-                value_type: ValueType::Quantity(unit.dimension.clone()),
-                unit: Some(unit.clone()),
+                value_type,
+                unit,
                 origin: Some(output.origin),
                 class: Some(class),
             });
+        }
+        // ADR 0059: the outputs of one command are all computed or none is; a computed command
+        // reaches no device, so it declares no role and no effect.
+        let computed = self
+            .outputs
+            .iter()
+            .filter(|output| output.origin == Origin::Computed)
+            .count();
+        if computed != 0 && computed != self.outputs.len() {
+            return Err(finding(
+                self.id.range,
+                CatalogKind::ComputedMixed.as_str(),
+                &self.id.value,
+            ));
+        }
+        if computed != 0 && (!self.roles.is_empty() || !self.effects.is_empty()) {
+            return Err(finding(
+                self.id.range,
+                CatalogKind::ComputedReachesDevice.as_str(),
+                &self.id.value,
+            ));
         }
         Ok(CommandDef {
             id: CommandId {
@@ -146,4 +320,15 @@ impl CodeDeclaration {
             outputs,
         })
     }
+}
+
+/// Whether every output of the command is computed (ADR 0059): a computed command, which takes
+/// no role and no effect, and whose callbacks the host refuses. A command without outputs is
+/// not one.
+pub fn is_computed(def: &CommandDef) -> bool {
+    !def.outputs.is_empty()
+        && def
+            .outputs
+            .iter()
+            .all(|output| output.origin == Some(Origin::Computed))
 }

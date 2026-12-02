@@ -5,13 +5,13 @@
 use hbs_catalog::{CommandLookup, Registry};
 use hbs_engine::{
     CallReply, Observed, UnknownCause,
-    command::{Callback, Launch},
+    command::{self, Callback, Launch},
 };
 use hbs_link::command::{CallbackBody, Fault};
 use hbs_schema::{ClockName, Detail, Name, Nanos, Origin, TimeInterval, Value};
 use hbs_wire::{
     Known,
-    command::{Finished, Run},
+    command::{CommandOutput, Finished, Run},
     device::{self, Outcome},
 };
 
@@ -115,7 +115,12 @@ pub(crate) fn lost(cause: UnknownCause, detail: String) -> CallReply {
 /// evidence, on the run clock `run_clock`: an output below `setpoint_readback` is stamped `now`
 /// on it. A bench's clock is the engine's; a simulation's is virtual (FR judgment D-8), as is a
 /// pack test's. A measured or read-back output keeps the instant and the clock of its callback
-/// evidence.
+/// evidence. A computed output (contract change P2-C, ADR 0059) is held against the type and the
+/// unit its declaration gives in this call (`hbs_engine::command::place_in_call`) and its origin
+/// must be the declared `computed`; it has no device time, so it is stamped `now`, the moment the
+/// engine took the result. The `detail` of an outcome that is not `done` is the pack's word for
+/// why: it becomes the text of the reply's detail, the outcome its kind; without one the kind is
+/// `command-outcome` and the text the outcome, as before.
 pub(crate) fn finished_on(
     launch: &Launch,
     done: Finished,
@@ -140,12 +145,19 @@ pub(crate) fn finished_on(
                 "성공하지 않은 명령이 출력을 돌려주었다"
             ));
         }
-        let d = Detail {
-            kind: "command-outcome".into(),
-            text: Some(match &done.outcome {
-                Known::Known(k) => k.as_str().into(),
-                Known::Unrecognized(raw) => raw.clone(),
-            }),
+        let outcome = match &done.outcome {
+            Known::Known(k) => k.as_str().to_owned(),
+            Known::Unrecognized(raw) => raw.clone(),
+        };
+        let d = match done.detail {
+            Some(detail) => Detail {
+                kind: outcome,
+                text: Some(detail),
+            },
+            None => Detail {
+                kind: "command-outcome".into(),
+                text: Some(outcome),
+            },
         };
         return match done.outcome {
             Known::Known(Outcome::Rejected) => Ok(CallReply::AdapterRejected { detail: d }),
@@ -167,6 +179,14 @@ pub(crate) fn finished_on(
             "출력의 이름이 선언과 다르다"
         ));
     }
+    let read_fault = |e: device::ValueFault| {
+        Fault::kept(
+            format!("{e:?}"),
+            hbs_schema::language::LocalizedText::render(|lang| {
+                hbs_link::words::value_fault_in(&e, lang)
+            }),
+        )
+    };
     let mut values = Vec::new();
     for (key, raw) in done.outputs {
         let o = def
@@ -174,35 +194,64 @@ pub(crate) fn finished_on(
             .iter()
             .find(|o| o.name.as_str() == key)
             .ok_or_else(|| fault!("unexpected command output", "예상하지 않은 명령의 출력"))?;
+        // The type and the unit the declaration gives this output in this call: a `like` or
+        // `like_unit` output follows an argument (ADR 0059).
+        let place =
+            command::place_in_call(&o.value_type, &o.name, &launch.args).ok_or_else(|| {
+                fault!(
+                    "the call's arguments give the output no type",
+                    "호출의 인자가 출력의 타입을 정하지 않는다"
+                )
+            })?;
+        let unit = command::unit_in_call(o, &launch.args);
+        let differs = |value: &Value| {
+            unit.as_ref()
+                .is_some_and(|u| !matches!(value, Value::Quantity(q) if &q.unit == u))
+        };
+        let raw = match raw {
+            CommandOutput::Computed(computed) => {
+                let value = device::computed_from_wire(&computed, &place, reg.units())
+                    .map_err(read_fault)?;
+                if o.origin != Some(Origin::Computed) || differs(&value) {
+                    return Err(fault!(
+                        "output origin or unit differs from the declaration",
+                        "출력의 출처나 단위가 선언과 다르다"
+                    ));
+                }
+                values.push(Observed {
+                    name: o.name.clone(),
+                    value,
+                    origin: Origin::Computed,
+                    t: TimeInterval {
+                        earliest: None,
+                        latest: now,
+                    },
+                    clock: run_clock,
+                });
+                continue;
+            }
+            CommandOutput::Observed(raw) => raw,
+        };
         let Known::Known(origin) = raw.origin else {
             return Err(fault!("unknown output origin", "출력의 출처를 모른다"));
         };
         let Known::Known(clock) = raw.clock else {
             return Err(fault!("unknown output clock", "출력의 시계를 모른다"));
         };
-        let value = device::value_from_wire(&raw, &o.value_type, reg.units()).map_err(|e| {
-            Fault::kept(
-                format!("{e:?}"),
-                hbs_schema::language::LocalizedText::render(|lang| {
-                    hbs_link::words::value_fault_in(&e, lang)
-                }),
-            )
-        })?;
-        if o.origin
-            .is_none_or(|ceiling| origin.rank() > ceiling.rank())
-            || o.unit
-                .as_ref()
-                .is_some_and(|u| !matches!(&value,Value::Quantity(q) if &q.unit==u))
-        {
+        let value = device::value_from_wire(&raw, &place, reg.units()).map_err(read_fault)?;
+        if o.origin.is_none_or(|ceiling| !origin.at_most(&ceiling)) || differs(&value) {
             return Err(fault!(
                 "output origin or unit differs from the declaration",
                 "출력의 출처나 단위가 선언과 다르다"
             ));
         }
-        let (t, clock) = if origin.rank() >= Origin::SetpointReadback.rank() {
-            let mut matches = evidence
-                .iter()
-                .filter(|v| v.value == value && v.origin.rank() >= origin.rank());
+        let observed = |v: &Observed| v.value == value && origin.at_most(&v.origin);
+        let measured = matches!(
+            (origin.rank(), Origin::SetpointReadback.rank()),
+            (Some(rank), Some(readback)) if rank >= readback
+        );
+        let (t, clock) = if measured {
+            let mut matches = evidence.iter().filter(|v| observed(v));
             let first = matches.next().ok_or_else(|| {
                 fault!(
                     "reported measurement has no matching callback evidence",
@@ -218,12 +267,9 @@ pub(crate) fn finished_on(
                         "근거가 되는 관찰이 하나로 정해지지 않는다"
                     )
                 };
-                let mut exact = evidence.iter().filter(|v| {
-                    v.value == value
-                        && v.origin.rank() >= origin.rank()
-                        && v.t == raw.t
-                        && v.clock == clock
-                });
+                let mut exact = evidence
+                    .iter()
+                    .filter(|v| observed(v) && v.t == raw.t && v.clock == clock);
                 let choice = exact.next().ok_or_else(ambiguous)?;
                 if exact.next().is_some() {
                     return Err(ambiguous());
@@ -315,6 +361,7 @@ mod tests {
             Finished {
                 outcome: Known::Known(Outcome::Done),
                 outputs: Vec::new(),
+                detail: None,
             },
             &Registry::new(Vec::new(), hbs_schema::UnitTable::product()).unwrap(),
             &[],

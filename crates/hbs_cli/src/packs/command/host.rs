@@ -24,6 +24,7 @@ use hbs_engine::command::{self, Answer, Effect, Invocation, Launch, Terminal};
 use hbs_engine::{CallReply, Input, Observed, UnknownCause};
 use hbs_link::command::{CompletionError, Fault, PackProcess, PackProgram, ProcessEvent};
 use hbs_schema::{ClockName, Detail, Name, Nanos, TypeId, TypeName};
+use hbs_wire::command::CALLBACK_REFUSED_COMPUTED;
 use hbs_wire::device::{Body, ErrorKind};
 
 use super::{Program, values};
@@ -286,7 +287,22 @@ impl Host {
                     }
                     return woke;
                 };
-                match values::callback(request.body, &active.launch, registry, role_type) {
+                // A computed command reaches no device (ADR 0059): the host refuses each of its
+                // callbacks itself with the contract's word, before any binding; nothing reaches
+                // the engine, the guard or a device, and the call goes on waiting for its result
+                // (`hbs_wire.md`, "P2-C", rule 3).
+                let computed = matches!(
+                    registry.command(&active.launch.command.name),
+                    CommandLookup::Found(def)
+                        if def.id == active.launch.command && hbs_catalog::is_computed(def)
+                );
+                let result = if computed {
+                    Err(None)
+                } else {
+                    values::callback(request.body, &active.launch, registry, role_type)
+                        .map_err(Some)
+                };
+                match result {
                     Ok(body) => Woke::input(Input::Command(Box::new(command::Input::Callback {
                         invocation: request.invocation,
                         ticket: request.ticket,
@@ -294,9 +310,16 @@ impl Host {
                         now,
                     }))),
                     Err(detail) => {
-                        let refused = Answer::Rejected(Detail {
-                            kind: "rejected".to_owned(),
-                            text: Some(detail),
+                        let refused = Answer::Rejected(match detail {
+                            Some(detail) => Detail {
+                                kind: "rejected".to_owned(),
+                                text: Some(detail),
+                            },
+                            // The refusal's word on the wire is the detail's kind.
+                            None => Detail {
+                                kind: CALLBACK_REFUSED_COMPUTED.to_owned(),
+                                text: None,
+                            },
                         });
                         match self.answer(request.invocation, request.ticket, refused) {
                             Ok(()) => Woke::default(),

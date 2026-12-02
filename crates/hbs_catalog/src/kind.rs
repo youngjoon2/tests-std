@@ -81,6 +81,16 @@ pub enum CatalogKind {
     /// A safe state sends a verb that is not `de_energize` toward safe, or that declares a
     /// parameter (the rule of safe verbs, `crate::safe_verb_faults`).
     SafeVerbInvalid,
+    // The kinds contract change P2-C adds (ADR 0059, `hbs_catalog.md`, "넓힌 코드 명령"): a
+    // code command declaration's, of the binding layer.
+    /// A `like:<parameter>` parameter, or a `like` or `like_unit` output, that follows no
+    /// parameter of the command of the kind it needs (a quantity; a `unit` for `like_unit`), or
+    /// follows itself.
+    LikeUnknown,
+    /// A code command with computed outputs and outputs of another origin.
+    ComputedMixed,
+    /// A code command with computed outputs that declares a role or an effect.
+    ComputedReachesDevice,
 }
 
 impl CatalogKind {
@@ -119,6 +129,9 @@ impl CatalogKind {
             CatalogKind::EffectSideUnknown => "effect-side-unknown",
             CatalogKind::TwinIncomplete => "twin-incomplete",
             CatalogKind::SafeVerbInvalid => "safe-verb-invalid",
+            CatalogKind::LikeUnknown => "like-unknown",
+            CatalogKind::ComputedMixed => "computed-mixed",
+            CatalogKind::ComputedReachesDevice => "computed-reaches-device",
         }
     }
 
@@ -159,7 +172,10 @@ impl CatalogKind {
             | CatalogKind::PairIncomplete
             | CatalogKind::EffectSideUnknown
             | CatalogKind::TwinIncomplete
-            | CatalogKind::SafeVerbInvalid => Layer::Binding,
+            | CatalogKind::SafeVerbInvalid
+            | CatalogKind::LikeUnknown
+            | CatalogKind::ComputedMixed
+            | CatalogKind::ComputedReachesDevice => Layer::Binding,
         }
     }
 

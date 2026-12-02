@@ -687,7 +687,7 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `operator.run.jsonl` | 기록 판 4 | 그 테스트를 운영자 없이(호스트가 `none`으로 답함) 돈 시뮬레이션 실행: `ask`는 판정 불가(`no_operator`), `operator`가 테스트를 끊고 그 뒤의 판정 줄은 `not_evaluated(no_operator)`, 정리가 돈다 | `hbs_cli`의 `tests/fx_ask1`(실제 실행과 가린 머리 밖에서 바이트로 같음), `hbs_wire`의 `tests/person_lines` |
 | `operator.xml` | 내보내기 판 2 | 그 기록의 JUnit. 근거는 `ask`(8행)이고 관측값은 답, 출처는 `operator_answer`다 | `hbs_cli`의 `tests/fx_ask1` |
 | `cut.hbt`, `cut.run.jsonl`, `cut.xml` | UTF-8 LF, 기록 판 4, 내보내기 판 2 | 수정 회차 1: 본문의 `operator`만 끊은 테스트, 준비의 `ask`가 끊은 테스트, 준비의 `operator`가 끊은 테스트. 셋 모두 판정 불가이고 준비 실패가 없다. JUnit의 근거는 끊은 사람의 줄이다 | `hbs_cli`의 `tests/fx_ask1`, `hbs_wire`의 `tests/person_lines`(`cut.run.jsonl`) |
-| `record-version.cases` | `hbs-record-version 2` | 판 1·3 기준 기록의 머리(`record` 멤버의 앞부분)를 판 4로 견줄 때 바꾸는 글 셋 | `hbs_cli`의 `tests/support`(`reissued_header`) |
+| `record-version.cases` | `hbs-record-version 2` | 판 1·3 기준 기록의 머리(`record` 멤버의 앞부분)를 판 4로 견줄 때 바꾸던 글 셋. 판 5부터 `hbs_cli`의 `tests/support`(`reissued_header`)는 `s11/record5/record-version.cases`를 읽는다(꾸러미 CALC-N1) | 없음(판 4의 기록) |
 | `diag/ask_in_window.hbt`, `.diag`, `diag/operator_in_window.hbt`, `.diag` | UTF-8 LF, `hbs-diag 1` | `within` 창 아래의 사람의 줄: `ask-in-window`, `operator-in-window`(층 structure, 오류)의 진단 말뭉치 | `hbs_script`의 `src/fixtures/stage2.rs`(`S2_DIAG_CASES`)와 `tests/s2_diag` |
 | `person.transcript` | `hbs-transcript 1 control` | FX-ASK2: `project/tests/answered.hbt`의 시뮬레이션 실행에서 엔진이 클라이언트의 사람에게 사람의 줄마다 묻는 손 대화록. 악수, 시작, 물음 넷(`run.person_asked`: `yes`, `confirmed`, `no`, 그리고 클라이언트가 실제 시간으로 잰 한계의 `timeout`), 답마다 접수 `{"status":"requested"}`와 그 물음의 끝(`run.person_ended`), 끝(`exit_code 1`), 끝내기. 다이제스트는 자리 표시(`a…`, `b…`, `c…`)이고 가린 칸은 `*`다 | `hbs_wire`의 `tests/control/person.rs`, `hbs_cli`의 `tests/fx_ask2`(실제 엔진), `hbs_engine_client`의 `tests/person`(재생 상대), `hbs_runs`의 `tests/runs/person.rs` |
 | `project/tests/answered.hbt` | UTF-8, LF | FX-ASK2: 테스트 셋. 준비에서 공급기를 켜고 `ask`와 `operator`를 묻는 테스트, `wait 100 ms` 뒤의 `ask`, `ask` 하나만 있는 테스트. 1단계 `board_a`(`s1/project/duts/board_a.dut.toml`, `board_a.sim.toml`)로 돈다 | `hbs_cli`의 `tests/fx_ask2`, `hbstudio`의 `tests/fx_ask2`(앱의 실행과 계획 재생) |
@@ -831,6 +831,6 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
 | `v5.lines` | `hbs-lines 1 record` | 판 5의 줄 가운데 위 기록에 없는 꼴: 두 층의 입력과 장비마다의 층이 든 벤치 실행의 머리, 흐름 `suite_setup_failed`, 계획 값만 받은 계산(`from` `[]`), 계산 값의 이름 복사, 약한 근원의 판정 불가 |
-| `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분 |
+| `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분. `hbs_cli`의 `tests/support`(`reversioned`)가 판 1·3·4 기준 기록의 머리를 판 5로 견줄 때 쓴다(꾸러미 CALC-N1) |
 
 - 값: 주소는 `192.0.2.x`, `localhost`, 시리얼은 `EXAMPLE01xx`, USB 식별은 `FFFF:000n`이다(규칙 6).

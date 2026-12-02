@@ -2675,6 +2675,10 @@ hbs plan --suite <묶음 파일> --dut <파일>
 
 ## P2-C · 계산 코드 명령 (계약 변경 P2-C, ADR 0059)
 
-- 호스트의 몫은 「5단계 계약 39 · 코드 명령」과 「코드 명령 호스트 하나」의 길 그대로다. 더하는 것: 계산 명령의 콜백 거부(`computed_command`), 계산 출력의 대조와 시각(엔진이 받은 순간), 결과의 `detail`을 엔진에 넘김(`hbs_wire.md`의 「P2-C」, `hbs_engine.md`의 「계산 코드 명령」). 구현은 CALC-N1이다.
+- 호스트의 몫은 「5단계 계약 39 · 코드 명령」과 「코드 명령 호스트 하나」의 길 그대로다. 더하는 것: 계산 명령의 콜백 거부(`computed_command`), 계산 출력의 대조와 시각(엔진이 받은 순간), 결과의 `detail`을 엔진에 넘김(`hbs_wire.md`의 「P2-C」, `hbs_engine.md`의 「계산 코드 명령」). 꾸러미 CALC-N1이 구현했다.
+  - **콜백.** 걸린 명령이 계산 명령이면(`hbs_catalog::is_computed`) 호스트는 그 콜백을 묶지 않고 엔진에 넘기지 않으며 바로 오류 답 `rejected`, `detail` `computed_command`로 답한다(`packs/command/host.rs`). 호출은 그대로 결과를 기다린다.
+  - **출력.** `packs/command/values.rs`의 `finished_on`이 계산 출력을 그 호출의 타입(`hbs_engine::command::place_in_call`, `unit_in_call`)으로 읽고(`device::computed_from_wire`), 선언의 출처가 `computed`인지 보고, 시각 `[null, now]`와 실행의 시계를 붙인다(지금 측정 아래의 출력과 같은 꼴: 엔진이 결과를 안 순간). 계산이 아닌 출력의 대조는 `Origin::at_most`로 바뀌었고 뜻은 그대로다.
+  - **실패.** `failed`·`rejected`의 `detail`은 엔진에 주는 `Detail`의 `text`가 되고 `kind`는 그 결과의 철자다(`node_error`의 `cause`). `detail`이 없으면 지금처럼 `command-outcome`과 결과의 철자다.
+  - **시험.** `tests/calc/`: `fixtures/s1/project`에 `calc.hbt`와 손 매니페스트의 `calc` 팩(프로그램은 손 대화록을 따르는 재생 상대)을 둔 시뮬레이션 실행(제품 자리는 손 기록이 쓴 보관 제품 폴더, `frozen_install`). 계산 명령의 콜백이 바이트 그대로 거부되고 호출이 이어져 기록이 `calc.run.jsonl`과 같음(머리의 자리 표시는 실행의 값, `calc` 팩은 이 시험이 둔 프로젝트 자리, n 9는 판 2의 `let` 철자: `hbs_wire.md`의 「손 기준의 어긋남」), 그리고 0 나눗셈의 비율이 그 까닭으로 오류(종료 3). 실제 `hbs-cmd-calc.exe`와 제품 자리는 CALC-N2다.
 - `hbs pack test <팩 폴더>`는 팩이 `command_vectors`를 나열했으면 그 손 계산 벡터를 돌린다(`conformance.md`의 「손 계산 벡터」). 형식 벡터(「코드 명령 팩의 실행·적합성」)는 그대로 돈다. 손 계산 벡터의 줄은 사례마다 `<명령> 사례 <k> 통과` / `<command> case <k> passed`, 실패는 `<명령> 사례 <k> 실패 · <까닭>` / `<command> case <k> failed · <reason>`이고 실패가 하나라도 있으면 종료 1이다(22.4절의 `Failed`). 구현은 CALC-N2다.
 - 제품 팩 `calc`의 자리와 프로그램(`packs\calc\`, `hbs-cmd-calc.exe`)과 앱 폴더 꾸리기는 CALC-N2가 4절과 앱 폴더 표에 적는다.

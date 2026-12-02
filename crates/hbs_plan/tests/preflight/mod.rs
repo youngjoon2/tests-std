@@ -749,7 +749,7 @@ fn an_external_callback_command_keeps_a_target_refusal_at_the_bound_line() {
                 params: vec![],
                 outputs: vec![CodeOutput {
                     name: name("value"),
-                    unit: Some("V".into()),
+                    kind: Some(hbs_catalog::CodeOutputKind::Unit("V".into())),
                     origin: Origin::Measured,
                     class: token("level"),
                 }],

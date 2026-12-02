@@ -221,7 +221,7 @@ impl Run<'_> {
                 let Known::Known(origin) = item.origin else {
                     return Err(human!("unknown stream origin", "스트림의 출처를 모른다"));
                 };
-                if origin.rank() > subscription.declaration.origin.rank()
+                if !origin.at_most(&subscription.declaration.origin)
                     || item.clock != Known::Known(ClockName::Adapter)
                     || item
                         .t

@@ -42,10 +42,15 @@ pub struct Run {
     pub roles: Vec<(String, String)>,
     pub deadline_ms: u64,
 }
+/// The result of `command.run`: `outcome, outputs, detail?` (contract change P2-C, package
+/// CALC-N1). An output with a device origin carries its time; a computed one does not.
+/// `detail` is the pack's word for why an outcome that is not `done` came (a `calc` failure's
+/// reason); a `done` result has none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finished {
     pub outcome: Known<Outcome>,
-    pub outputs: Vec<(String, ValueOut)>,
+    pub outputs: Vec<(String, CommandOutput)>,
+    pub detail: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Invoke {
@@ -84,8 +89,8 @@ pub struct ComputedValue {
 }
 
 /// One output of a `command.run` result as P2-C widens it: an output with a device origin and
-/// its time ([`ValueOut`], as before), or a computed one ([`ComputedValue`]). Package CALC-N1
-/// makes `Finished::outputs` a list of these, adds `Finished::detail` and the codec.
+/// its time ([`ValueOut`], as before), or a computed one ([`ComputedValue`]). The codec takes
+/// an output whose `origin` is `computed` for a computed one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandOutput {
     Observed(ValueOut),

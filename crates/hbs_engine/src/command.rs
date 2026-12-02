@@ -10,6 +10,7 @@ use hbs_catalog::{
     CommandDef, CommandId, CommandKind, CommandLookup, CommandOrigin, Effects, Output, PackState,
     Param,
 };
+use hbs_record::version5::ComputedInput;
 use hbs_schema::{Detail, EffectClass, Name, Nanos, Origin, StepRef, TypeName, Value, ValueType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -101,7 +102,14 @@ pub(crate) struct Active {
     pub(crate) waiting: Waiting,
     pub(crate) seen: u64,
     pub(crate) evidence: Origin,
+    /// A computed command (ADR 0059): the inputs its computed outputs rest on. Such a command
+    /// reaches no device; the engine refuses its callbacks.
+    pub(crate) computed: Option<Vec<ComputedInput>>,
 }
+/// Why the engine refused a callback of a computed command (ADR 0059): the text of the refusal. The
+/// host answers such a callback itself with the contract's word (`hbs_wire::command::
+/// CALLBACK_REFUSED_COMPUTED`).
+pub(crate) const COMPUTED_CALLBACK: &str = "a computed command reaches no device";
 pub(crate) fn reason(kind: &str, why: &str) -> Detail {
     Detail {
         kind: kind.to_owned(),
@@ -154,10 +162,14 @@ fn matches_args(
                 == 1
         }
         ty => {
+            // A parameter that follows the call (ADR 0059) has the type its call gives it.
+            let Some(ty) = place_in_call(ty, &p.name, args) else {
+                return false;
+            };
             args.iter()
                 .filter(|(name, value)| {
                     name == &p.name
-                        && guard::fits(&cx.dut, ty, value)
+                        && guard::fits(&cx.dut, &ty, value)
                         && guard::in_range(value, p.range.as_ref())
                 })
                 .count()
@@ -165,10 +177,57 @@ fn matches_args(
         }
     }) && def.params.len() == args.len() + roles.len()
 }
+
+/// The type the place `own` (a parameter or an output) declared as `declared` has in a call
+/// whose arguments are `args` (ADR 0059): `quantity` is a quantity of the dimension of the
+/// value `own` got, a `like:<a>` and a `like = "<a>"` the dimension of the quantity `a` got, a
+/// `like_unit = "<u>"` the dimension of the unit `u` got. Any other type is itself. `None` when
+/// the call gives no such value.
+pub fn place_in_call(
+    declared: &ValueType,
+    own: &Name,
+    args: &[(Name, Value)],
+) -> Option<ValueType> {
+    let got = |name: &Name| {
+        args.iter()
+            .find(|(arg, _)| arg == name)
+            .map(|(_, value)| value)
+    };
+    match declared {
+        ValueType::AnyQuantity => match got(own)? {
+            Value::Quantity(quantity) => Some(ValueType::Quantity(quantity.unit.dimension.clone())),
+            _ => None,
+        },
+        ValueType::Like(followed) => match got(followed)? {
+            Value::Quantity(quantity) => Some(ValueType::Quantity(quantity.unit.dimension.clone())),
+            _ => None,
+        },
+        ValueType::LikeUnit(unit) => match got(unit)? {
+            Value::Unit(unit) => Some(ValueType::Quantity(unit.dimension.clone())),
+            _ => None,
+        },
+        other => Some(other.clone()),
+    }
+}
+
+/// The unit an output's value must have in a call whose arguments are `args`: the declared
+/// one, or for a `like_unit = "<u>"` output the unit `u` got (ADR 0059). `None` when the output
+/// fixes no unit.
+pub fn unit_in_call(output: &Output, args: &[(Name, Value)]) -> Option<hbs_schema::Unit> {
+    match &output.value_type {
+        ValueType::LikeUnit(unit) => args.iter().find_map(|(arg, value)| match value {
+            Value::Unit(given) if arg == unit => Some(given.clone()),
+            _ => None,
+        }),
+        _ => output.unit.clone(),
+    }
+}
 pub(crate) struct Bound<'a> {
     pub(crate) id: &'a CommandId,
     pub(crate) args: Vec<(Name, Value)>,
     pub(crate) roles: &'a [(Name, Name)],
+    /// The inputs a computed output of the call rests on (`value::inputs_of`).
+    pub(crate) inputs: Vec<ComputedInput>,
 }
 impl Active {
     pub(crate) fn close_device_callback(
@@ -272,6 +331,7 @@ impl Run {
             waiting: Waiting::Adapter,
             seen: 0,
             evidence: Origin::Unknown,
+            computed: hbs_catalog::is_computed(def).then_some(call.inputs),
         });
         send(out, Effect::Launch(launch));
         Ok(())
@@ -326,20 +386,27 @@ impl Active {
         let CallReply::Done { values } = &reply else {
             return reply;
         };
-        if values.len() != self.outputs.len()
-            || self.outputs.iter().any(|o| {
-                let mut found = values.iter().filter(|v| v.name == o.name);
-                let Some(v) = found.next() else { return true };
-                found.next().is_some()
-                    || !guard::fits(&cx.dut, &o.value_type, &v.value)
-                    || o.unit
-                        .as_ref()
-                        .is_some_and(|unit| !matches!(&v.value,Value::Quantity(q) if q.unit==*unit))
-                    || o.origin.is_none_or(|limit| v.origin.rank() > limit.rank())
-                    || (v.origin.rank() >= Origin::SetpointReadback.rank()
-                        && v.origin.rank() > self.evidence.rank())
-            })
-        {
+        let args = &self.launch.args;
+        if values.len() != self.outputs.len() || self.outputs.iter().any(|o| {
+            let mut found = values.iter().filter(|v| v.name == o.name);
+            let Some(v) = found.next() else { return true };
+            // An output that follows an argument has the type the call gives it, a computed
+            // one the origin its declaration gives, held by equality (ADR 0059).
+            let Some(place) = place_in_call(&o.value_type, &o.name, args) else {
+                return true;
+            };
+            // A measured or read-back output rests on what a callback of this call read.
+            let unproven = matches!(
+                (v.origin.rank(), Origin::SetpointReadback.rank(), self.evidence.rank()),
+                (Some(rank), Some(readback), Some(evidence)) if rank >= readback && rank > evidence
+            );
+            found.next().is_some()
+                || !guard::fits(&cx.dut, &place, &v.value)
+                || unit_in_call(o, args)
+                    .is_some_and(|unit| !matches!(&v.value,Value::Quantity(q) if q.unit==unit))
+                || o.origin.is_none_or(|limit| !v.origin.at_most(&limit))
+                || unproven
+        }) {
             return CallReply::Unknown {
                 cause: UnknownCause::NotUnderstood,
                 detail: reason(
@@ -359,6 +426,12 @@ impl Active {
         value: Value,
         origin: Option<Origin>,
     ) {
+        // A computed result carries the inputs it rests on (record version 5, ADR 0059); `at`
+        // is when the engine took it.
+        let from = match origin {
+            Some(Origin::Computed) => self.computed.clone(),
+            _ => None,
+        };
         out.push(crate::Effect::Record(hbs_record::EventBody::CommandValue(
             hbs_record::CommandValue {
                 step: self.step.clone(),
@@ -366,6 +439,7 @@ impl Active {
                 label,
                 value: value.into(),
                 origin,
+                from,
                 at,
                 clock: cx.clock(),
             },
@@ -440,7 +514,12 @@ impl Run {
                 self.command_ended(cx, active, reply, out)
             }
             Input::Callback { ticket, body, .. } => {
-                if self.control.stops != 0 || self.control.paused {
+                if active.computed.is_some() {
+                    // A computed command reaches no device (ADR 0059): every callback of it is
+                    // refused before the guard, the clock moves for none, and the call goes on
+                    // waiting for its result (`hbs_engine.md`, "계산 코드 명령").
+                    reject(out, ticket, COMPUTED_CALLBACK);
+                } else if self.control.stops != 0 || self.control.paused {
                     reject(out, ticket, "script control prevents a new callback");
                 } else if ticket <= active.seen || !matches!(active.waiting, Waiting::Adapter) {
                     reject(
@@ -656,7 +735,7 @@ impl Run {
         if let Some(answered) = got {
             if let CallReply::Done { values } = &answered {
                 for received in values {
-                    if received.origin.rank() > active.evidence.rank() {
+                    if !received.origin.at_most(&active.evidence) {
                         active.evidence = received.origin;
                     }
                 }
@@ -705,6 +784,7 @@ impl Run {
                 start: active.start,
                 end: self.now,
             },
+            active.computed.as_deref(),
             out,
         )?;
         self.stage = crate::run::Stage::Walking(walk);

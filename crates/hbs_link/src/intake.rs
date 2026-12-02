@@ -358,7 +358,7 @@ fn understood(
     let Known::Known(origin) = item.origin else {
         return None;
     };
-    if origin.rank() > reading.origin.rank() {
+    if !origin.at_most(&reading.origin) {
         return None;
     }
     let Known::Known(clock) = item.clock else {

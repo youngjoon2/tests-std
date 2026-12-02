@@ -7,7 +7,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path};
 
-use hbs_bench::{CommandEntry, DriverBody, PackManifest, Project, VersionReq, decode_manifest};
+use hbs_bench::{
+    CommandEntry, DriverBody, OutputKind, PackManifest, Project, VersionReq, decode_manifest,
+};
 use hbs_catalog::{
     CommandId, DriverSummary, GroupFilePart, ManifestPart, PackPart, PackPlace, PackState,
     PartProblem, PinFit, PlaceProblem, RegistryParts, TypeFilePart,
@@ -693,7 +695,7 @@ fn manifest_part(manifest: PackManifest, bytes: &[u8]) -> ManifestPart {
                             .into_iter()
                             .map(|p| hbs_catalog::CodeOutput {
                                 name: p.name,
-                                unit: p.unit,
+                                kind: p.kind.map(output_kind),
                                 origin: p.origin,
                                 class: p.class,
                             })
@@ -717,6 +719,17 @@ fn manifest_part(manifest: PackManifest, bytes: &[u8]) -> ManifestPart {
                 transports: driver.transports,
             })
             .collect(),
+    }
+}
+
+/// The kind of a code command's output as the registry takes it (ADR 0059): the key and its value as
+/// the manifest wrote them.
+fn output_kind(kind: OutputKind) -> hbs_catalog::CodeOutputKind {
+    match kind {
+        OutputKind::Unit(symbol) => hbs_catalog::CodeOutputKind::Unit(symbol),
+        OutputKind::Type(word) => hbs_catalog::CodeOutputKind::Type(word),
+        OutputKind::Like(name) => hbs_catalog::CodeOutputKind::Like(name),
+        OutputKind::LikeUnit(name) => hbs_catalog::CodeOutputKind::LikeUnit(name),
     }
 }
 

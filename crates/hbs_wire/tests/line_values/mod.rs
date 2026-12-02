@@ -311,6 +311,7 @@ fn every_place(value: LineValue, quantity: LineQuantity) -> Vec<(&'static str, E
                     },
                     value: value.clone(),
                     origin: Some(Origin::Measured),
+                    computed_from: None,
                     evidence: None,
                     clock: None,
                 }),

@@ -42,6 +42,10 @@ pub struct PackManifest {
     pub types: Vec<Spanned<String>>,
     /// `[[command]]`, in file order.
     pub commands: Vec<CommandEntry>,
+    /// `command_vectors` (ADR 0059, `hbs_bench.md` 35): the file of hand computation vectors
+    /// `hbs pack test` runs against the pack's code commands, as written. `None` when not
+    /// declared.
+    pub command_vectors: Option<Spanned<String>>,
 }
 
 /// One `[[driver]]`.
@@ -125,11 +129,26 @@ pub struct ParamSchema {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputSchema {
     pub name: Name,
-    /// The unit symbol as written.
-    pub unit: Option<String>,
+    /// What the output's value is: the one of `unit`, `type`, `like` and `like_unit` written
+    /// (`hbs_bench.md` 35). `None` when none is written; the registry says `unit-missing`.
+    pub kind: Option<OutputKind>,
     pub origin: Origin,
     /// The reading class word as written (`level`, `event`).
     pub class: Spanned<String>,
+}
+
+/// The key that says what an output of a code command is (ADR 0059, `hbs_bench.md` 35). The
+/// words and names are as written; the registry holds them against the command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OutputKind {
+    /// `unit = "<symbol>"`: a quantity in that unit.
+    Unit(String),
+    /// `type = "<word>"`: `int`, `bool`, `text` or an enumeration `(<word>|…)`.
+    Type(Spanned<String>),
+    /// `like = "<parameter>"`: a quantity of the dimension that parameter gets in the call.
+    Like(Spanned<Name>),
+    /// `like_unit = "<parameter>"`: a quantity in the unit that `unit` parameter gets.
+    LikeUnit(Spanned<Name>),
 }
 
 /// Decodes the tree of a `pack.toml`. `expected_id` is the name of the pack folder, or
@@ -152,6 +171,8 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
     let mut drivers = Some(Vec::new());
     let mut types = Some(Vec::new());
     let mut commands = Some(Vec::new());
+    let mut command_vectors = Some(None);
+    let mut vectors_key = None;
     for entry in &root.entries {
         let key = entry.key.as_str();
         let value = &entry.value;
@@ -166,6 +187,10 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
             "driver" => drivers = tables(found, declared, value, key, driver),
             "type" => types = tables(found, declared, value, key, type_file),
             "command" => commands = tables(found, declared, value, key, command),
+            "command_vectors" => {
+                vectors_key = Some(entry.key_range);
+                command_vectors = declared_path(found, declared, value, key).map(Some);
+            }
             "unit" => found.add(BenchKind::UnitInManifest, entry.key_range, key),
             _ => found.add(BenchKind::KeyUnknown, entry.key_range, key),
         }
@@ -177,19 +202,32 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
         &["id", "version", "host_api", "license", "files"],
     );
     declared.check(&mut found, id.as_ref(), listed.as_ref());
+    // `command_vectors` belongs to code commands: a manifest that declares none does not take
+    // the key (`hbs_bench.md` 35). Not said when `[[command]]` has its own finding.
+    if let (Some(range), Some(commands)) = (vectors_key, &commands)
+        && !commands
+            .iter()
+            .any(|command| matches!(command, CommandEntry::Code(_)))
+    {
+        found.add(BenchKind::KeyUnknown, range, "command_vectors");
+        command_vectors = None;
+    }
     let manifest = match (id, version, host_api, license, files) {
         (Some(id), Some(version), Some(host_api), Some(license), Some(files)) => {
-            match (drivers, types, commands) {
-                (Some(drivers), Some(types), Some(commands)) => Some(PackManifest {
-                    id,
-                    version,
-                    host_api,
-                    license,
-                    files,
-                    drivers,
-                    types,
-                    commands,
-                }),
+            match (drivers, types, commands, command_vectors) {
+                (Some(drivers), Some(types), Some(commands), Some(command_vectors)) => {
+                    Some(PackManifest {
+                        id,
+                        version,
+                        host_api,
+                        license,
+                        files,
+                        drivers,
+                        types,
+                        commands,
+                        command_vectors,
+                    })
+                }
                 _ => None,
             }
         }
@@ -659,32 +697,59 @@ impl CodeParts {
     }
 }
 
-/// `outputs`: `<name> = { unit = "..", origin = "..", class = ".." }` per entry, in key order.
-/// `origin` and `class` are required; `origin` is a word of [`Origin`].
+/// The keys of an output that say what its value is; one of them at most (`hbs_bench.md` 35).
+const OUTPUT_KINDS: [&str; 4] = ["unit", "type", "like", "like_unit"];
+
+/// `outputs`: `<name> = { <kind> = "..", origin = "..", class = ".." }` per entry, in key
+/// order, where `<kind>` is one of `unit`, `type`, `like` and `like_unit` (`hbs_bench.md` 35):
+/// a second one is `key-conflict` on its key, a `like` or `like_unit` that is no name
+/// `name-invalid`. None of them is no finding here (the registry's `unit-missing`). `origin`
+/// and `class` are required; `origin` is a word of [`Origin`].
 fn outputs(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Vec<OutputSchema>> {
     let table = read::table(found, value, place)?;
     every(table.entries.iter().map(|entry| {
         let at = place_of(place, &entry.key);
         let name = read::key_name(found, entry, &at);
         let output = read::table(found, &entry.value, &at)?;
-        let mut unit = Some(None);
+        // `None` while no kind key is read; `Some(None)` once one is read with a finding.
+        let mut kind: Option<Option<OutputKind>> = None;
         let mut origin = None;
         let mut class = None;
         for key in &output.entries {
             let inner = place_of(&at, &key.key);
+            let value = &key.value;
             match key.key.as_str() {
-                "unit" => {
-                    unit = read::text(found, &key.value, &inner).map(|text| Some(text.to_owned()))
+                word if OUTPUT_KINDS.contains(&word) && kind.is_some() => {
+                    found.add(BenchKind::KeyConflict, key.key_range, &inner);
                 }
-                "origin" => origin = read::word(found, &key.value, &inner, Origin::parse),
-                "class" => class = read::spanned_text(found, &key.value, &inner),
+                "unit" => {
+                    kind = Some(
+                        read::text(found, value, &inner)
+                            .map(|text| OutputKind::Unit(text.to_owned())),
+                    );
+                }
+                "type" => {
+                    kind = Some(read::spanned_text(found, value, &inner).map(OutputKind::Type));
+                }
+                "like" => {
+                    kind = Some(read::spanned_name(found, value, &inner).map(OutputKind::Like));
+                }
+                "like_unit" => {
+                    kind = Some(read::spanned_name(found, value, &inner).map(OutputKind::LikeUnit));
+                }
+                "origin" => origin = read::word(found, value, &inner, Origin::parse),
+                "class" => class = read::spanned_text(found, value, &inner),
                 _ => found.add(BenchKind::KeyUnknown, key.key_range, &inner),
             }
         }
         read::require(found, output, &at, &["origin", "class"]);
+        let kind = match kind {
+            None => None,
+            Some(read) => Some(read?),
+        };
         Some(OutputSchema {
             name: name?,
-            unit: unit?,
+            kind,
             origin: origin?,
             class: class?,
         })

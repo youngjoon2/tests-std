@@ -170,10 +170,15 @@ fn demo_three_declares_the_command_script_role_delay_and_measured_speed() {
     assert_eq!(
         (
             out.name.as_str(),
-            out.unit.as_deref(),
+            out.kind.as_ref(),
             out.origin,
             out.class.value.as_str()
         ),
-        ("speed", Some("rpm"), Origin::Measured, "level")
+        (
+            "speed",
+            Some(&hbs_bench::OutputKind::Unit("rpm".to_owned())),
+            Origin::Measured,
+            "level"
+        )
     );
 }

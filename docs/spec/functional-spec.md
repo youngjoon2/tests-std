@@ -316,7 +316,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 코드 명령은 팩 프로세스가 구현하고 엔진이 효과를 강제한다.
 
 - **입구.** 매니페스트의 `[[command]]`(`run`, `params`, `outputs`, `roles`, `effects`, `sim`). 테스트 줄에서 명령으로 부른다.
-- **규칙과 한계.** 엔진이 `command.run`을 보내고 결과와 출력을 받는다. 팩은 `command.run` 안에서만 호스트 콜백을 부르고, 모든 콜백이 가드를 지나며 선언 밖의 콜백은 거부된다. 코드 명령은 장비 핸들을 갖지 않는다. 코드 명령 팩마다 호스트 프로세스가 하나다. 시뮬레이션에서는 `sim = "host_only"`일 때만 돈다(FS-SIM-5).
+- **규칙과 한계.** 엔진이 `command.run`을 보내고 결과와 출력을 받는다. 팩은 `command.run` 안에서만 호스트 콜백을 부르고, 모든 콜백이 가드를 지나며 선언 밖의 콜백은 거부된다. 코드 명령은 장비 핸들을 갖지 않는다. 코드 명령 팩마다 호스트 프로세스가 하나다. 시뮬레이션에서는 `sim = "host_only"`일 때만 돈다(FS-SIM-5). 넓힌 계약(꾸러미 CALC-N1, ADR 0059): 출력은 `unit`, `type`(`int`·`bool`·`text`·열거), `like`(인자의 차원), `like_unit`(`unit` 인자의 단위) 가운데 하나를 쓰고, 인자는 `quantity`와 `like:<인자>`로 차원을 따를 수 있다. 계획이 따르는 차원을 정적으로 본다(다르면 `dimension-mismatch`). 출처 `computed`의 명령은 역할과 효과가 없고(`computed-reaches-device`, `computed-mixed`), 그 콜백은 모두 `computed_command`로 거부되며 장비에 닿지 않는다. 계산 값은 시각 없이 오고, 기록은 출처 `computed`와 입력의 출처(근원, `from`·`computed_from`)를 적으며(기록 판 5), 근원에 약한 출처가 있으면 그 값의 조건은 판정 불가(약한 근거)다. 실패는 팩의 까닭(`detail`)을 원인 글로 둔 줄의 오류다.
 - **검증.** ACC-5.3 자동 시험으로 확인(실제 보드 실행은 소유자 확인 필요).
 - **근거.** CMD-6. 설계 [5장](../design/05-command-model.md). [`hbs_wire.md`](../interfaces/hbs_wire.md) 32·33절. [ADR 0041](../adr/0041-host-only-code-commands-in-simulation.md).
 - **크레이트.** [`hbs_link`], [`hbs_engine`], [`hbs_wire`], [`hbs_cli`].
@@ -1677,8 +1677,8 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 |---|---|---|---|
 | 로컬 벤치 층: 공용 층 `<이름>.bench.toml`과 이 PC의 `<이름>.bench.local.toml`, 값마다의 층, 주소 없음 | [ADR 0057](../adr/0057-local-bench-layer.md), `hbs_bench.md` 33절, `hbs_files.md` 41절, `hbs_wire.md`·`hbs_cli.md`의 「P2-C」 | LB-N(안전 별도 검토), LB-G | 벤치는 한 파일이고 `address`가 필수다. `*.bench.local.toml`은 읽지 않는다 |
 | 실행 묶음: `*.suite.toml`, 묶음 범위, `stop_on`, `hbs run`·`check`·`plan`의 `--suite`, 여러 기록의 내보내기 | [ADR 0058](../adr/0058-run-suites.md), `hbs_bench.md` 34절, `hbs_plan.md`·`hbs_engine.md`·`hbs_cli.md`의 「P2-C」 | SUITE-N1(별도 검토), SUITE-N2, SUITE-G | `--suite`는 모르는 인자다. `hbs export`는 폴더 하나다 |
-| 계산 코드 명령: 제품 팩 `calc`(열둘), 출력 타입·따르는 차원·출처 `계산`, 손 계산 벡터 | [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」·「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | CALC-N1(별도 검토), CALC-N2, CALC-G | 코드 명령의 출력은 단위 있는 양뿐이고 `origin = "computed"`는 `word-unknown`이다. `packs\calc\`가 없다 |
-| 기록 판 5 | `hbs_record.md`의 「기록 판 5」 | 위의 첫 구현 꾸러미가 판을 올린다 | 쓰는 판은 4다 |
+| 계산 코드 명령: 제품 팩 `calc`(열둘), 출력 타입·따르는 차원·출처 `계산`, 손 계산 벡터 | [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」·「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | CALC-N1(별도 검토, 구현함), CALC-N2, CALC-G | 코드 명령 계약의 넓힘(출력 타입, 따르는 차원, 출처 `계산`과 근원, 묶음 D의 계산 출력과 `detail`, 콜백 거부)은 CALC-N1이 넣었다(FS-CMD-3). `packs\calc\`와 `hbs-cmd-calc.exe`, `hbs pack test`의 손 계산 벡터가 없고(CALC-N2), 화면은 출처를 근원 없이 `계산`으로만 보인다(CALC-G) |
+| 기록 판 5 | `hbs_record.md`의 「기록 판 5」 | 위의 첫 구현 꾸러미가 판을 올린다 | 쓰는 판은 5다(CALC-N1이 올렸다: 계산 출처와 근원). 로컬 층과 묶음의 멤버는 LB-N, SUITE-N1이 같은 판에 더한다 |
 
 ## 5. 수용 항목에서 기능으로
 

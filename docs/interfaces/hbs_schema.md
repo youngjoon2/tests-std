@@ -107,13 +107,14 @@ impl TypeId { pub fn parse(text: &str) -> Option<TypeId>; }
 
 // 값
 #[non_exhaustive] pub enum ValueType { Quantity(Dimension), Int, Bool, Text, Enum(Vec<Name>),
-    Bytes, Address, Path, Image, Role(TypeName), Unit }
+    Bytes, Address, Path, Image, Role(TypeName), Unit,
+    AnyQuantity, Like(Name), LikeUnit(Name) }                              // 셋은 CALC-N1(ADR 0059): 코드 명령만
 #[non_exhaustive] pub enum Value { Quantity(Quantity), Int(i128), Bool(bool), Text(String), Word(Name),
     Bytes(Vec<u8>), Address(u64), Path(String), Role(Name), Unit(Unit) }
 
 // 라벨
 pub enum EffectClass { Observe, Setpoint, Stimulate, Energize, DeEnergize, Destructive, Unguarded }   // + Copy, Hash
-pub enum Origin { Commanded, Acknowledged, CommandedUnconfirmed, SetpointReadback, Measured, Unknown }   // + Copy, Hash
+pub enum Origin { Commanded, Acknowledged, CommandedUnconfirmed, SetpointReadback, Measured, Unknown, Computed }   // + Copy, Hash. Computed: CALC-N1
 pub enum Source { Simulated, Bench }                                        // + Copy, Hash
 pub enum ClockName { Engine, Adapter, Device, Virtual }                     // + Copy, Hash
 #[non_exhaustive] pub enum InconclusiveReason { PausedInWindow, NoSample, EdgeStraddle, ObservationGap, TooFewSamples, WeakOrigin }   // + Copy, Hash
@@ -126,7 +127,8 @@ pub enum VerdictKind { Pass, Fail, Inconclusive, NotEvaluated, Error, Skipped, A
 // EffectClass, Origin, Source, ClockName, InconclusiveReason, NotEvaluatedReason, SkipReason, VerdictKind 각각:
 //     pub fn as_str(&self) -> &'static str;
 //     pub fn parse(text: &str) -> Option<Self>;
-impl Origin { pub fn is_weak(&self) -> bool; pub fn rank(&self) -> u8; }
+impl Origin { pub const ALL: [Origin; 7]; pub fn is_weak(&self) -> bool; pub fn rank(&self) -> Option<u8>;
+    pub fn at_most(&self, ceiling: &Origin) -> bool; pub fn table_place(&self) -> u8; }   // CALC-N1
 impl Verdict {
     pub fn kind(&self) -> VerdictKind;
     pub fn reason(&self) -> Option<&'static str>;
@@ -509,11 +511,15 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `Image` | 올릴 이미지를 가리키는 경로 | `Value::Path`. 이미지라는 것은 타입이 말한다 |
 | `Role(타입 이름)` | 그 이름의 장비 타입을 쓰는 역할 | `Value::Role(역할 이름)` |
 | `Unit` | 단위 기호(엔진이 줄에서 수를 뽑는 읽기의 `unit` 인자, 결정 OD-45) | `Value::Unit(단위)`: 그 값을 읽은 단위 표의 단위 하나(기호, 차원, `factor`). 계약 14를 계약 24가 넓힌 모양이다(꾸러미 S2-C 결정 23절 4. 값의 갈래는 행 d2가 정했다) |
+| `AnyQuantity` | 코드 명령의 인자 `quantity`: 어느 차원이든 양 하나(ADR 0059, 꾸러미 CALC-N1). 그 호출에서 받은 값의 차원이 그 인자의 차원이다 | `Value::Quantity`. 호출 없이 이 타입에 대는 값은 없다 |
+| `Like(이름)` | 코드 명령의 인자 `like:<이름>`과 출력 `like = "<이름>"`: 그 호출에서 그 인자가 받은 값과 같은 차원의 양 | `Value::Quantity` |
+| `LikeUnit(이름)` | 코드 명령의 출력 `like_unit = "<이름>"`: 그 호출에서 그 `unit` 인자가 받은 단위의 양 | `Value::Quantity`(그 단위) |
 
 - `Value::Path`는 쓴 글이다. 기준 폴더에 대어 풀지 않았고 파일이 있는지도 모른다.
 - `Value::Unit`은 표에서 찾은 단위다. 기호가 같아도 차원이나 `factor`가 다른 단위와는 다른 값이다. 표에 없는 기호의 글은 이 값이 아니다: 기록이 머리에 선언하지 않은 기호를 읽을 때의 값은 계약 29c가 `hbs_record`에 둔다(꾸러미 S2-C 결정 23절 3).
 - 경로, 텍스트, 역할 이름, 낱말은 글자가 같아도 서로 다른 값이다. `Value::Address(1)`과 `Value::Int(1)`도 다르다.
 - 이 타입들의 낱말(`bytes`, `address`, `path`, `image`, 단위 기호의 타입 낱말)을 읽는 표는 계약 24의 것이다.
+- 따르는 세 타입(`AnyQuantity`, `Like`, `LikeUnit`)은 코드 명령의 선언만 쓴다(`hbs_catalog.md`의 「넓힌 코드 명령」). 타입 파일, 그룹의 `param`, 읽기의 필드, 쌍둥이 변수에는 서지 않는다. 그 차원은 호출이 정한다: 계획은 인자를 묶을 때(`hbs_plan.md`의 「따르는 차원과 계산 출처」), 엔진과 호스트는 받은 값을 볼 때 이 타입을 그 호출의 차원으로 푼다. 이 타입을 모르는 읽는 쪽(갈래가 `#[non_exhaustive]`인 바깥 크레이트의 와일드카드)은 어느 값도 받지 않는다: 지어낸 차원으로 받지 않는다. `declaration()`의 글은 `quantity`, `like:<이름>`, `like_unit:<이름>`이다.
 
 ### 6.1 정격과 주소 범위
 
@@ -528,7 +534,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | 열거 | 갈래와 철자 |
 |---|---|
 | `EffectClass` | `Observe` `observe`, `Setpoint` `setpoint`, `Stimulate` `stimulate`, `Energize` `energize`, `DeEnergize` `de_energize`, `Destructive` `destructive`, `Unguarded` `unguarded` |
-| `Origin`(출처) | `Commanded` `commanded`, `Acknowledged` `acknowledged`, `CommandedUnconfirmed` `commanded_unconfirmed`, `SetpointReadback` `setpoint_readback`, `Measured` `measured`, `Unknown` `unknown` |
+| `Origin`(출처) | `Commanded` `commanded`, `Acknowledged` `acknowledged`, `CommandedUnconfirmed` `commanded_unconfirmed`, `SetpointReadback` `setpoint_readback`, `Measured` `measured`, `Unknown` `unknown`, `Computed` `computed`(꾸러미 CALC-N1, ADR 0059) |
 | `Source`(원천) | `Simulated` `simulated`, `Bench` `bench` |
 | `ClockName` | `Engine` `engine`, `Adapter` `adapter`, `Device` `device`, `Virtual` `virtual` |
 | `VerdictKind` | `Pass` `pass`, `Fail` `fail`, `Inconclusive` `inconclusive`, `NotEvaluated` `not_evaluated`, `Error` `error`, `Skipped` `skipped`, `Aborted` `aborted`, `NoVerdict` `no_verdict` |
@@ -541,13 +547,13 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `StopOn` | `Fail` `fail`, `Inconclusive` `inconclusive`, `Error` `error`(계약 변경 P2-C, ADR 0058: 실행 묶음의 중단 정책 `stop_on`의 낱말. 묶음 파일, 기록 판 5의 머리 `suite.stop_on`, 엔진이 쓴다) |
 
 - `StopOn::stops(&self, verdict: &Verdict) -> bool`은 그 낱말이 그 판정을 멈추게 하는지다: `Fail`은 `Verdict::Fail`, `Inconclusive`는 이유와 상관없이 `Verdict::Inconclusive(_)`, `Error`는 `Verdict::Error`에서만 참이다. 그 밖의 판정(통과, 미평가, 건너뜀, 중단, 판정 없음)은 어느 낱말도 멈추게 하지 않는다. 시험: `label.rs`의 `stop_on_tests`.
-- `Origin`의 갈래 `Computed`(`computed`, 계산 값의 출처, ADR 0059)는 아직 없다. 철자는 `hbs_record.md`의 「기록 판 5」 표에 있고, 그 갈래와 `rank()` 밖이라는 규칙(7.1절)은 꾸러미 CALC-N1이 더한다: 지금 더하면 갈래를 모두 짚는 바깥 크레이트의 `match`가 몸 없이 깨진다.
+- `Origin`의 갈래 `Computed`(`computed`, 계산 값의 출처, ADR 0059)는 꾸러미 CALC-N1이 더했다. 철자 표의 끝이다. 사다리(`rank`) 밖이다(7.1절). 장비의 출처가 아니다: 타입 파일의 읽기는 그것을 선언하지 않고(`origin-unknown`, `hbs_catalog.md`의 「넓힌 코드 명령」), 장비가 그 출처로 보고한 값은 상한 대조에서 받지 않는다(`at_most`). `Origin::ALL`은 철자 표의 차례이고 `table_place()`는 그 자리다(기록 판 5의 근원 목록이 한 인자 안에서 그 차례를 쓴다).
 
 설계의 낱말과 대응:
 
 | 열거 | 설계의 낱말 (갈래 순서대로) |
 |---|---|
-| `Origin` | 지령, 응답 확인, 지령(미확인), 설정값 되읽기, 측정, 알 수 없음 |
+| `Origin` | 지령, 응답 확인, 지령(미확인), 설정값 되읽기, 측정, 알 수 없음, 계산 |
 | `Source` | 시뮬레이션, 벤치 드라이버 |
 | `ClockName` | 엔진, 어댑터, 장비, 가상 |
 | `VerdictKind` | 통과, 실패, 판정 불가, 미평가, 오류, 건너뜀, 중단, 판정 없음 |
@@ -557,8 +563,9 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 
 - `Source`(원천)는 호스트만 적는다. 팩이 말한 것으로 정하지 않는다.
 - 출처의 순서: `unknown` < `commanded_unconfirmed` < `commanded` < `acknowledged` < `setpoint_readback` < `measured`.
-- `rank()`는 이 순서의 자리다: `Unknown` 0, `CommandedUnconfirmed` 1, `Commanded` 2, `Acknowledged` 3, `SetpointReadback` 4, `Measured` 5. "어댑터는 낮출 수만 있다"를 볼 때 쓴다. 수는 견주는 데만 쓴다. 저장하거나 전송하지 않는다.
-- `is_weak()`는 `Unknown`과 `CommandedUnconfirmed`에서 참이다. 약한 출처의 값에 건 조건은 참도 거짓도 아니다.
+- `rank()`는 이 순서의 자리다: `Unknown` 0, `CommandedUnconfirmed` 1, `Commanded` 2, `Acknowledged` 3, `SetpointReadback` 4, `Measured` 5(각각 `Some`). "어댑터는 낮출 수만 있다"를 볼 때 쓴다. 수는 견주는 데만 쓴다. 저장하거나 전송하지 않는다. `Computed`는 사다리 밖이라 `None`이다(ADR 0059, 꾸러미 CALC-N1): 다른 출처와 견주지 않는다.
+- `at_most(ceiling)`은 그 출처가 상한 `ceiling` 아래에 설 수 있는지다: 둘 다 사다리 위면 `rank`가 같거나 낮을 때, 하나라도 사다리 밖이면 둘이 같을 때만 참이다. 그래서 계산 출력은 선언의 `computed`와 같음으로 대조되고, 장비가 보고한 `computed`는 어느 상한 아래에도 서지 않는다. 상한 대조는 모두 이것을 쓴다(엔진, 호스트, 연결, 적합성).
+- `is_weak()`는 `Unknown`과 `CommandedUnconfirmed`에서 참이다. 약한 출처의 값에 건 조건은 참도 거짓도 아니다. `Computed`는 참이 아니다: 계산 값의 약함은 그 근원(입력의 출처)이 정한다(`hbs_engine.md`의 「계산 코드 명령」).
 - 타입의 상한보다 높게 보고된 출처를 이 크레이트는 낮추지 않는다. 그것을 어떻게 다루는지는 계약 21이 정한다.
 
 ### 7.2 판정

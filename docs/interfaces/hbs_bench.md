@@ -1665,11 +1665,12 @@ pub mod suite {                                    // hbs_bench::suite (골격: 
 
 ## 35. 넓힌 코드 명령 선언 (계약 변경 P2-C, ADR 0059)
 
-24절의 `[[command]]` 코드 꼴과 뿌리 키를 넓힌다. 앞의 매니페스트는 모두 그대로 유효하고 같은 값으로 복호된다. 선언을 레지스트리에 묶는 규칙은 `hbs_catalog.md`의 「넓힌 코드 명령」이다. 구현은 꾸러미 CALC-N1이다.
+24절의 `[[command]]` 코드 꼴과 뿌리 키를 넓힌다. 앞의 매니페스트는 모두 그대로 유효하고 같은 값으로 복호된다. 선언을 레지스트리에 묶는 규칙은 `hbs_catalog.md`의 「넓힌 코드 명령」이다. 꾸러미 CALC-N1이 구현했다.
 
 - **뿌리의 `command_vectors`.** 선택, 경로 하나. 경로 규칙과 `file-not-listed`는 24절 그대로다. 코드 명령이 하나도 없는 매니페스트에 있으면 `key-unknown`이다. 모델 `PackManifest::command_vectors: Option<Spanned<String>>`.
 - **출력.** `outputs.<이름>`의 키는 `unit`(글, 지금 그대로), `type`(글), `like`(글, 이름), `like_unit`(글, 이름), `origin`(필수), `class`(필수)다. `unit`, `type`, `like`, `like_unit` 가운데 둘 이상이면 뒤에 쓴 키에 `key-conflict`다. 하나도 없으면 복호는 지적하지 않는다(지금처럼 레지스트리의 `unit-missing`). `like`와 `like_unit`의 값이 이름이 아니면 `name-invalid`다. 이름이 그 명령의 인자인지, `type`의 낱말이 아는 것인지는 레지스트리가 본다.
 - **출처 `computed`.** `origin`의 낱말에 `computed`가 더해진다(`hbs_schema::Origin::Computed`, CALC-N1). 그 밖의 낱말은 지금처럼 `word-unknown`이다. 역할, 효과, 출력의 섞임 규칙은 레지스트리가 본다(`computed-reaches-device`, `computed-mixed`).
 - **인자.** `params.<이름>.type`의 낱말은 복호가 읽지 않는다(지금 그대로). 레지스트리가 `quantity`와 `like:<인자>`를 더해 읽는다.
-- 모델(CALC-N1이 바꾼다): `OutputSchema`에 `kind: OutputKind`(`Unit(String)`, `Type(Spanned<String>)`, `Like(Spanned<Name>)`, `LikeUnit(Spanned<Name>)`, 쓰지 않으면 `None`)가 `unit` 자리를 대신한다. 손 fixture의 값(`fixtures`)은 그 꾸러미가 함께 고친다.
+- 모델(CALC-N1): `OutputSchema::kind: Option<OutputKind>`(`Unit(String)`, `Type(Spanned<String>)`, `Like(Spanned<Name>)`, `LikeUnit(Spanned<Name>)`. 넷 다 쓰지 않으면 `None`)가 `unit` 자리를 대신했다. `OutputKind`는 크레이트 뿌리에서 낸다. 손 fixture의 매니페스트 값은 `command_vectors: None`을 더했고 앞의 `unit`은 `Some(OutputKind::Unit(..))`이다. 둘째 종류 키의 `key-conflict`는 그 키의 범위에 서고, 그 출력의 값은 없다(다른 키의 지적과 같은 길).
 - 손 기준: `fixtures/s11/calc/pack.toml`(받는 선언 열둘), `refused/two_kinds.pack.toml`(이 절의 `key-conflict`). 나머지 넷은 레지스트리의 진단이다.
+- 시험(CALC-N1): `tests/manifest_files/`의 `the_widened_output_keys_and_the_command_vectors_decode`(네 종류와 `computed`, `command_vectors`)와 `the_widened_keys_have_the_findings_of_their_rules`(뒤에 쓴 키마다의 `key-conflict`, `like`의 `name-invalid`, 코드 명령 없는 매니페스트의 `command_vectors` `key-unknown`, 나열되지 않은 벡터 파일). 손 바이트는 `hbs_files`의 `tests/calc_declarations/`가 읽는다(받는 선언 열둘과 `two_kinds.diag`).

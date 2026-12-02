@@ -109,7 +109,7 @@ pub(super) fn values(
         let Known::Known(origin) = raw.origin else {
             return Err(human!("unknown output origin", "출력의 출처를 모른다"));
         };
-        if origin.rank() > declaration.origin.rank()
+        if !origin.at_most(&declaration.origin)
             || raw.clock != Known::Known(clock)
             || raw
                 .t

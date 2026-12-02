@@ -97,8 +97,13 @@ impl<'a> Binder<'a> {
                     self.report(ctx, PlanKind::CallOutputUnavailable, line);
                     return None;
                 };
-                let (args, roles, _) =
+                let (args, roles, names) =
                     self.call_arguments(ctx, call.args.iter().collect(), call, def)?;
+                // ADR 0059: a `like` or `like_unit` output has the type the call gives it.
+                let Some(value_type) = crate::expand::output_type(output, &names) else {
+                    self.report(ctx, PlanKind::ValueType, call.name.range);
+                    return None;
+                };
                 Some(Source {
                     source: ObservedSource::Code {
                         id: def.id.clone(),
@@ -106,7 +111,7 @@ impl<'a> Binder<'a> {
                         roles,
                         output: output.name.clone(),
                     },
-                    value_type: Some(output.value_type.clone()),
+                    value_type: Some(value_type),
                     event: output.class == Some(ReadingClass::Event),
                     range: call.name.range,
                 })

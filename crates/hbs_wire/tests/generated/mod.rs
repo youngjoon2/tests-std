@@ -923,6 +923,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 clock,
                 value: value.map(Into::into),
                 origin,
+                computed_from: None,
                 gap,
                 ..record::verdict_event(at_step, mode, samples, verdict)
             })

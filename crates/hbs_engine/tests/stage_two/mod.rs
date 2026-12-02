@@ -11,6 +11,7 @@
 //! twins served as the simulator host serves them, and `stream_faults` on the replay of its
 //! transcript, against the reference records.
 
+mod calc;
 mod declarations;
 mod forms;
 mod fx_end;

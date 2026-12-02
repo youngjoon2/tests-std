@@ -628,6 +628,26 @@ pub fn value_from_wire(
     )
 }
 
+/// Reads one computed output of a code command against the type its declaration gives in the
+/// call (host side, contract change P2-C, ADR 0059): the rules of [`value_from_wire`] on its
+/// `value`, `unit` and `as`. A computed output has no time and no clock to look at.
+pub fn computed_from_wire(
+    raw: &crate::command::ComputedValue,
+    expected: &ValueType,
+    units: &UnitTable,
+) -> Result<Value, ValueFault> {
+    let text = raw.value.get();
+    checked(
+        Scalar::of(text),
+        raw.unit.as_deref(),
+        raw.kind.as_ref(),
+        expected,
+        units,
+        Place::Values,
+        || text.to_owned(),
+    )
+}
+
 /// Reads one argument of a `device.invoke` against the type of the parameter its declaration
 /// gives (simulator side, `hbs_wire.md` 4). The same rules as [`value_from_wire`], on the
 /// argument's `value`, `unit` and `as`. An argument without `as` is read as in stage 1, where

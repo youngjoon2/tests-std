@@ -11,6 +11,7 @@
 //! reads it learns why it has none.
 
 use hbs_plan::{PlanTestExpr, PlanValue, SlotId};
+use hbs_record::version5::ComputedInput;
 use hbs_schema::{Name, Origin, Quantity, UnitTable, Value, ValueType};
 use hbs_script::{CompareOp, ConditionTest, Radix, ValueExpr};
 
@@ -23,13 +24,51 @@ pub(crate) struct Filled {
     /// The value is a word its field declares "not known" (L5): a condition over it is
     /// neither true nor false.
     pub(crate) not_known: bool,
+    /// The inputs of a computed value (ADR 0059), present exactly when `origin` is
+    /// [`Origin::Computed`]: the origins it rests on, by argument.
+    pub(crate) inputs: Option<Vec<ComputedInput>>,
 }
 
 impl Filled {
-    /// Whether a condition that reads this value rests on a weak ground (X3, L5).
+    /// Whether a condition that reads this value rests on a weak ground (X3, L5). A computed
+    /// value is weak when an input it rests on is (`hbs_engine.md`, "계산 코드 명령").
     pub(crate) fn weak(&self) -> bool {
-        self.not_known || self.origin.is_some_and(|origin| origin.is_weak())
+        self.not_known
+            || self.origin.is_some_and(|origin| origin.is_weak())
+            || self
+                .inputs
+                .as_ref()
+                .is_some_and(|inputs| inputs.iter().any(|input| input.origin.is_weak()))
     }
+}
+
+/// The inputs of a computed value that rests on the arguments `args` of a code command, in
+/// declared order (`hbs_record.md`, "근원의 목록"): an argument that holds a name the run filled
+/// with an origin gives that origin; one that holds a computed value gives the origins that
+/// value rests on, in the order of the spelling table, each once; a written value, a profile's
+/// value, a default and a loop variable give none.
+pub(crate) fn inputs_of(args: &[(Name, PlanValue)], slots: &Slots) -> Vec<ComputedInput> {
+    let mut inputs: Vec<ComputedInput> = Vec::new();
+    for (arg, value) in args {
+        let PlanValue::Slot(slot) = value else {
+            continue;
+        };
+        let Slot::Filled(filled) = slots.get(*slot) else {
+            continue;
+        };
+        let mut origins: Vec<Origin> = match (&filled.origin, &filled.inputs) {
+            (Some(Origin::Computed), Some(rest)) => rest.iter().map(|input| input.origin).collect(),
+            (Some(origin), _) => vec![*origin],
+            (None, _) => Vec::new(),
+        };
+        origins.sort_by_key(Origin::table_place);
+        origins.dedup();
+        inputs.extend(origins.into_iter().map(|origin| ComputedInput {
+            arg: arg.clone(),
+            origin,
+        }));
+    }
+    inputs
 }
 
 /// Why a name holds no value when a line reads it (X3).

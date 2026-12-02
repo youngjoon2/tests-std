@@ -59,6 +59,7 @@ fn cut_line(step: StepRef, mode: Mode) -> EventBody {
         clock: None,
         value: None,
         origin: None,
+        computed_from: None,
         samples: 0,
         gap: None,
         verdict: CUT,

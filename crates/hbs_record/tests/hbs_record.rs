@@ -29,6 +29,8 @@ compile_error!(
 #[cfg(feature = "fixtures")]
 mod builders;
 #[cfg(feature = "fixtures")]
+mod computed;
+#[cfg(feature = "fixtures")]
 mod cut_lines;
 #[cfg(feature = "fixtures")]
 mod ends;

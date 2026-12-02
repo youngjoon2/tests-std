@@ -50,6 +50,7 @@ fn the_line_an_end_cut_reads_and_writes_as_its_hand_bytes() {
                 clock: None,
                 value: None,
                 origin: None,
+                computed_from: None,
                 samples: 0,
                 gap: None,
                 verdict: Verdict::NotEvaluated(reason),

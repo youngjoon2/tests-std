@@ -1487,7 +1487,7 @@ pub mod started_by {
 
 2단계 개선의 기록 몫을 판 하나로 모은다(계획 `IMP\plan.md` 6절: 3단계의 세션·집계·아티팩트·비밀은 판 6). 바이트는 `hbs_wire.md`의 「P2-C」, 손 기준은 `fixtures/s11/`이다.
 
-**판.** `RECORD_VERSION`은 5가 된다. 올리는 것은 물결 2에서 판 5의 멤버를 처음 쓰는 구현 꾸러미다(LB-N, CALC-N1, SUITE-N1 가운데 먼저 병합하는 것): 그 꾸러미가 `RECORD_VERSION = 5`, `RECORD_VERSIONS_READ = [1, 2, 3, 4, 5]`, 판 1·3·4 기준을 쓰는 쪽과 견주는 시험의 머리 앞부분(`fixtures/s11/record5/record-version.cases`)을 바꾼다. 판 5는 내보낸 적이 없는 판이므로 뒤의 두 꾸러미가 같은 판에 자기 몫을 더한다(FX-CLI5의 전례). 이 계약 꾸러미의 코드는 판 4를 쓴다: 손 기준과, 새 라벨의 타입과 철자만 있다(아래 「표면」).
+**판.** `RECORD_VERSION`은 5가 된다. 올리는 것은 물결 2에서 판 5의 멤버를 처음 쓰는 구현 꾸러미다(LB-N, CALC-N1, SUITE-N1 가운데 먼저 병합하는 것): 그 꾸러미가 `RECORD_VERSION = 5`, `RECORD_VERSIONS_READ = [1, 2, 3, 4, 5]`, 판 1·3·4 기준을 쓰는 쪽과 견주는 시험의 머리 앞부분(`fixtures/s11/record5/record-version.cases`)을 바꾼다. 꾸러미 CALC-N1이 올렸다(계산 출처의 몫): `hbs_cli`의 시험 지원 `reversioned`가 그 사례 파일로 판 1·3·4의 기준 머리를 판 5로 읽고, `hbs_record`·`hbs_wire`의 판 고정 시험이 5를 본다. 판 5는 내보낸 적이 없는 판이므로 뒤의 두 꾸러미가 같은 판에 자기 몫을 더한다(FX-CLI5의 전례). 이 계약 꾸러미의 코드는 판 4를 쓴다: 손 기준과, 새 라벨의 타입과 철자만 있다(아래 「표면」).
 
 **판 1~4.** 기록과 기준 기록의 바이트는 그대로이고 지금처럼 접힌다. 판 5의 새 줄, 새 멤버, 새 철자는 판 1~4의 기록에 자리가 없다: `Misplaced`(머리의 것이면 `n: 0`). 판 5의 기록이 새 멤버를 하나도 쓰지 않으면(묶음도 로컬 층도 계산도 없는 실행) 그 본문의 바이트는 판 4의 것과 같고 머리의 `record`만 다르다.
 
@@ -1536,7 +1536,7 @@ pub mod started_by {
 1. `suite_stop`은 기록에 하나까지이고, 그 단계의 테스트의 `leave` 바로 뒤에 열린 범위 밖에서 선다. `verdict`는 그 테스트를 접은 판정과 같고 머리 `suite.stop_on`에 그 낱말이 있어야 한다. 어긋나면 `Misplaced`다. 결과는 `RunResult::suite_stop`이다.
 2. `not_run`의 `suite_stopped`는 `suite_stop` 뒤에만 선다(규칙 5를 넓힘). 그 테스트는 `미평가(묶음 중단)`이다.
 3. `suite_setup`·`suite_teardown` 범위와 경로 마디 `suite`는 머리에 `suite`가 있는 기록에만 선다. `suite_setup`은 어느 테스트의 `enter`보다 앞, `suite_teardown`은 모든 테스트의 `leave`(와 `not_run`) 뒤다. 묶음 준비의 실패는 `RunResult::suite_setup_failed`를 세우고, 그 뒤의 선택 테스트는 `enter`와 `leave` `suite_setup_failed`로 나가 `Error`(`suite_setup_failed`)다(`file_setup_failed`와 같은 규칙). 묶음 정리의 실패는 정리 실패다(`cleanup_failures`).
-4. 출처 `computed`의 줄에 그 근원 멤버(`from`, `computed_from`)가 없거나, 다른 출처의 줄에 있으면 `Misplaced`다. 접기는 값을 읽어 판정하지 않는다(6.4절).
+4. 출처 `computed`의 줄에 그 근원 멤버(`from`, `computed_from`)가 없거나, 다른 출처의 줄에 있으면 `Misplaced`다. 접기는 값을 읽어 판정하지 않는다(6.4절). CALC-N1의 구현은 둘을 더 본다: 근원의 원소 가운데 출처가 `computed`인 것(원소는 근원으로 푼 출처다), 그리고 장비가 준 값(`read`의 `values`, `event`의 알아들은 항목)의 출처 `computed`도 `Misplaced`다. 판 1~4의 기록에서는 출처 `computed`와 근원 멤버 모두 `Misplaced`다.
 5. 머리의 `bench.devices[].layer`, `suite`, 입력 종류의 새 철자는 결과를 바꾸지 않는다(접기는 머리에서 판, 대상, `suite.stop_on`만 읽는다).
 
 **종료 코드(7절).** 판 5의 `not_run` `suite_stopped`는 2를 주지 않는다: 선언한 정책대로 끝난 실행이고 끊긴 실행이 아니다. 그래서 `stop_on = ["fail"]`이고 첫 테스트가 실패해 멈춘 묶음은 1이다. 그 밖의 규칙(4가 먼저, 그 밖의 `not_run`은 2)은 그대로다.
@@ -1559,9 +1559,13 @@ pub mod version5 {                                 // hbs_record::version5
 
 기존 타입의 멤버와 갈래(`Header::suite`, `DeviceIdentity::layer`, `EventBody::SuiteStop`, `InputKind`·`ScopeKind`·`Flow`·`NotRunReason`의 갈래, `CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`, `RunResult::suite_stop`·`suite_setup_failed`)는 그 몫의 구현 꾸러미가 더한다: 지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨지고(「시작한 쪽」의 전례), 접기의 규칙 없이 갈래만 서기 때문이다. `hbs_schema::Origin::Computed`는 CALC-N1이 더한다.
 
+**CALC-N1이 더한 것.** `CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`(모두 `Option<Vec<version5::ComputedInput>>`, 출처가 `computed`일 때만 `Some`, 빈 목록도 `Some`), `hbs_schema::Origin::Computed`, 접기 규칙 4, `RECORD_VERSION = 5`. 바이트는 `hbs_wire`가 쓰고 읽는다(`origin` 바로 뒤, 원소는 `{"arg","origin"}`). 계산의 실패(`node_error`)의 철자는 `hbs_engine.md`의 「계산 코드 명령」이다: `cause`의 `kind`는 결과(`failed`, `rejected`), `text`는 팩의 `detail`이다.
+
+**내보내기의 근원.** 이 판의 내보내기(JUnit, CSV, 줄 단위 CSV)는 결정한 줄의 `origin`을 그대로 싣는다: 계산 값이면 `computed`다. 근원(`from`, `computed_from`)을 내보내기에 싣는 열이나 속성은 계약에 없다(위 「내보내기」: CSV는 열을 더하지 않는다). 그래서 내보내기는 근원을 싣지 않는다. 초안 DRAFT-2 5.6의 수용 5는 「`from`이 기록과 내보내기에 실린다」였다: CALC-N1은 그 철자를 계약 변경으로 정할 것을 보고했다.
+
 **손 기준.** `fixtures/s11/suites/nightly.run.jsonl`(묶음 실행), `fixtures/s11/calc/calc.run.jsonl`(계산, 머리의 자리 표시는 `fixtures/README.md`), `fixtures/s11/record5/v5.lines`(그 밖의 꼴), `fixtures/s11/record5/record-version.cases`.
 
-**시험(이 판).** `src/version5.rs`의 `the_spellings_of_version_5_are_the_contracts`(층이 없는 장비의 값, 멈춤 낱말), `hbs_schema`의 `src/label.rs`의 `each_bench_layer_reads_back`과 `each_stop_word_reads_back_and_stops_on_its_own_verdict_only`(새 라벨의 철자와 읽기, `stops`). 접기, 종료 코드, 내보내기의 시험은 그 몫의 구현 꾸러미가 쓴다: `tests/fold/mod.rs`의 판 5 읽기와 판 1~4의 `Misplaced`, `nightly.run.jsonl`의 결과와 종료 1, `v5.lines`의 줄마다의 접기.
+**시험(이 판).** `src/version5.rs`의 `the_spellings_of_version_5_are_the_contracts`(층이 없는 장비의 값, 멈춤 낱말), `hbs_schema`의 `src/label.rs`의 `each_bench_layer_reads_back`과 `each_stop_word_reads_back_and_stops_on_its_own_verdict_only`(새 라벨의 철자와 읽기, `stops`). 접기, 종료 코드, 내보내기의 시험은 그 몫의 구현 꾸러미가 쓴다: `tests/fold/mod.rs`의 판 5 읽기와 판 1~4의 `Misplaced`, `nightly.run.jsonl`의 결과와 종료 1, `v5.lines`의 줄마다의 접기. CALC-N1의 시험: `tests/fold/mod.rs`의 `the_record_version_is_5_and_versions_1_to_4_are_still_read`, `tests/computed/`(판 5에서 계산 줄의 접기와 약한 근원, 판 1~4의 `Misplaced`, 규칙 4의 여섯 꼴과 장비 값의 `computed`, 계산 줄 없는 판 5가 판 4처럼 접힘). `v5.lines`의 계산 줄 셋의 바이트는 `hbs_wire`의 `tests/computed_lines/`, 엔진이 쓰는 계산 줄은 `hbs_engine`의 `tests/stage_two/calc.rs`, `calc.run.jsonl`은 `hbs_cli`의 `tests/calc/`가 본다.
 
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 
