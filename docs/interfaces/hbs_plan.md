@@ -538,6 +538,8 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 | `ask-while-watching` | error | 꾸러미 FX-ASK1: `watch`가 무장된 동안의 `ask`. `watch` 줄이 있는 테스트의 본문(step, 반복 안 포함)의 줄, 또는 그 본문에서 부른 그룹이 줄 차례로 처음 가진 사람의 줄이 `ask`인 `call` 줄이다(설계 6.6절: 감시는 setup 뒤부터 teardown 전까지 돈다). 그 줄에는 노드가 없고 그 그룹은 펼치지 않는다. 준비와 정리, `watch`가 없는 테스트, 파일 `setup`·`teardown`의 사람의 줄은 받는다. 그룹이 부르는 그룹은 펼칠 때 그 `call` 줄에서 본다 | 그 줄의 노드 범위 |
 | `operator-while-watching` | error | 같은 규칙의 `operator` | 그 줄의 노드 범위 |
 | `unconverted-line` | unresolved | 꾸러미 CSVD(ADR 0056): CSV 초안의 `unconverted` 줄. 테스트 파일의 모든 그런 줄이다: 실행이 건너뛰거나(`duts`, `needs`) 고르지 않은 테스트, 파일 `setup`·`teardown`의 줄도 든다(`build`가 파일의 나무 전체를 본다). 그 줄에는 노드가 없다. 글은 그 줄의 이유 낱말을 든다(`scenario_csv::unconverted_label`) | 그 줄의 노드 범위 |
+| `suite-scope-test` | error | 꾸러미 SUITE-N1(ADR 0058): 실행 묶음의 범위 파일에 있는 `test` 줄. 이 종류만 층이 `structure`다(`PlanKind::layer`). 계획의 테스트가 되지 않는다 | 그 줄의 머리 키워드 `test` |
+| `suite-entry-empty` | warning | 꾸러미 SUITE-N1(ADR 0058): 실행 묶음의 항목이 그 파일의 어느 테스트도 고르지 않는다. 그 파일의 준비와 정리는 돌지 않는다. 묶음 파일의 진단이라 `SuiteScope::diagnostics`에 든다 | 묶음 파일의 그 항목의 `file` 값 |
 
 **두 크레이트의 같은 철자.** 장소 규칙 가운데 글만 보면 되는 것은 `hbs_script`의 것이다(OD-18 (a), 층 `structure`): `always-needs-window`, `never-needs-window`, `hold-needs-window`, `hold-not-allowed`, `empty-window`, `step-in-step`(글로 겹친 `step`), `window-not-attached`. 이 크레이트의 같은 철자는 층으로 가린다.
 

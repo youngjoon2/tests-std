@@ -149,6 +149,8 @@ fn end_word_in(lang: Language, reason: NotRunReason) -> Option<&'static str> {
         NotRunReason::Suspended => lang.label("Suspend", "절전"),
         NotRunReason::IdentityMismatch => lang.label("Identity mismatch", "신원 불일치"),
         NotRunReason::RunError => lang.label("Run error", "실행 오류"),
+        // ADR 0058: the tests a run suite's stop left unrun (미평가(묶음 중단)).
+        NotRunReason::SuiteStopped => StatusWord::SuiteStopped.text(lang),
         _ => return None,
     })
 }
@@ -191,6 +193,12 @@ fn verdict_word(test: &TestResult) -> String {
         (Verdict::Aborted, Some(end)) => {
             crate::console_format!("Aborted ({})", "중단({})", end)
         }
+        // ADR 0058: a test its run suite's failed setup kept from running.
+        (Verdict::Error, _) if test.suite_setup_failed => crate::console_format!(
+            "Error ({})",
+            "오류({})",
+            StatusWord::SuiteSetupFailed.text(crate::presentation::language())
+        ),
         (verdict_of, _) => verdict(verdict_of),
     }
 }
@@ -1160,6 +1168,35 @@ mod tests {
                 Path::new("f")
             )[0],
             "[시뮬레이션 실행] 중단(두 번째 정지): 전원 켜기"
+        );
+    }
+
+    /// ADR 0058: the word of a test a run suite's stop left unrun is ux 3's 묶음 중단 / Suite
+    /// stopped, in each language, not the words of a value this version does not know; a test
+    /// the suite's failed setup kept from running is 오류(묶음 준비 실패). Catches `suite_stopped`
+    /// said as an unknown spelling on the result line 미평가(…), and a bare 오류.
+    #[test]
+    fn a_suites_unrun_test_has_its_word() {
+        use hbs_schema::language::Language;
+        crate::presentation::korean_transcript();
+        let mut kept = test(Verdict::Error, false, false);
+        kept.suite_setup_failed = true;
+        assert!(
+            result_lines(
+                &result(Source::Simulated, vec![kept], vec![]),
+                true,
+                &[],
+                Path::new("f")
+            )[0]
+            .starts_with("[시뮬레이션 실행] 오류(묶음 준비 실패): "),
+        );
+        assert_eq!(
+            super::not_run_word_in(Language::Korean, hbs_record::NotRunReason::SuiteStopped),
+            "묶음 중단"
+        );
+        assert_eq!(
+            super::not_run_word_in(Language::English, hbs_record::NotRunReason::SuiteStopped),
+            "Suite stopped"
         );
     }
 }

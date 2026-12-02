@@ -173,7 +173,7 @@ fn outline(lines: &[EventBody]) -> Vec<String> {
             EventBody::Leave(leave) if leave.scope == ScopeKind::Test => {
                 Some(format!("leave {}", leave.flow.as_str()))
             }
-            EventBody::SuiteStop(stop) => Some(format!("suite_stop {}", stop.verdict.as_str())),
+            EventBody::SuiteStop(stop) => Some(format!("suite stop {}", stop.verdict.as_str())),
             EventBody::NotRun(test) => {
                 Some(format!("not_run {} {}", test.title, test.reason.as_str()))
             }
@@ -286,7 +286,7 @@ fn a_stop_word_stops_the_suite_after_the_first_failed_test() {
             "leave suite_setup ran_to_end",
             "enter Fails",
             "leave stopped_on_fail",
-            "suite_stop fail",
+            "suite stop fail",
             "not_run Passes suite_stopped",
             "not_run Also passes suite_stopped",
             "enter suite_teardown",
@@ -314,7 +314,7 @@ fn a_stop_word_stops_the_suite_after_the_first_failed_test() {
     assert!(
         !outline(&driven.lines)
             .iter()
-            .any(|line| line.starts_with("suite_stop"))
+            .any(|line| line.starts_with("suite stop"))
     );
     assert_eq!(folded(&value, &driven.lines).tests.len(), 3);
 }

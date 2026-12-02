@@ -185,9 +185,11 @@ enum SuiteAt {
     Before,
     /// No suite scope runs: the plan is no suite's, or none of its selected tests runs.
     None,
-    /// The suite's setup ran, or the suite has none: the files are walked. `failed`: the setup
-    /// failed (its selected tests are 오류(묶음 준비 실패)); `stopped`: the stop policy stopped
-    /// the suite after a test (the selected tests after it are `not_run` `suite_stopped`).
+    /// The suite's scope runs: its setup is under way (`FileAt::SuiteSetup`) or done, or it has
+    /// none, and then the files are walked. `failed`: the setup failed (its selected tests are
+    /// 오류(묶음 준비 실패)); `stopped`: the stop policy stopped the suite after a test (the
+    /// selected tests after it are `not_run` `suite_stopped`). Its teardown runs after the files
+    /// in every case.
     Files { failed: bool, stopped: bool },
     /// The suite's teardown and releases are under way or done.
     Over,

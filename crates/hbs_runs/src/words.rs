@@ -130,6 +130,8 @@ pub fn not_run_text_in(lang: Language, reason: NotRunReason) -> String {
         NotRunReason::Suspended => lang.label("Suspend", "절전"),
         NotRunReason::IdentityMismatch => W::IdentityMismatch.text(lang),
         NotRunReason::RunError => lang.label("Run error", "실행 오류"),
+        // ADR 0058: the tests a run suite's stop left unrun (미평가(묶음 중단)).
+        NotRunReason::SuiteStopped => W::SuiteStopped.text(lang),
         other => return unknown(lang, other.as_str()),
     }
     .to_owned()
