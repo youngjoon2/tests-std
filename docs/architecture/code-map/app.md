@@ -1,6 +1,6 @@
 # 코드 지도: 모델, UI, 조립
 
-main `20eff48` 기준이다. 개수(파일, 줄, 시험)는 그 트리의 것이고 줄 수는 `wc -l`로 센다. 예외는 [`hbstudio`](#hbstudio) 절, [`hbs_view_settings`](#hbs_view_settings) 절의 설정 창을 여는 자리, 아래 표의 조립 행·합 행이다: main `b4e9237`의 코드로 맞췄다(꾸러미 WIN-CORNER가 main `076b1d2`에서 `app_window.rs`를 더했다. `20eff48`부터 `b4e9237`까지 코드가 바뀐 크레이트는 `hbstudio`뿐이다). 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리는 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고, 그 자리마다 꾸러미와 main 커밋을 적었다. 화면 다듬기(UIX, main `6217106`)와 두 번째 블랙박스 검토의 고침(BB2-FIX, main `9965fd4`, `b93b2d4`)이 바꾼 자리는 그 꾸러미들이 맞췄다. 남은 후속의 정리(FU3-UI `0a89496`부터 FU3-LIC `7edf2ef`까지)가 바꾼 자리와 그 앞에서 낡은 이름은 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 위 표와 크레이트 머리 표의 파일과 줄의 수는 다시 세지 않았다. 그 뒤의 병합(FU3-CONF `baf777ae`와 독립 리뷰 뒤의 고침 FU3-FIX-B `3495a78a`, FU3-FIX-C `c9fed135`, FU3-FIX-A `899fadf5`)이 바꾼 자리는 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄고, 이때도 개수는 다시 세지 않았다. 세 번째 블랙박스 검토 뒤의 고침(BB3-FIX-OP `9b07295a`, BB3-FIX-UI `fddf8d78`, BB3-FIX-FN `5c68526e`, BB3-FIX-TOOL `70e1c3ed`, BB3-FIX-REST `6756685e`)이 바꾼 자리는 꾸러미 BB3-FIX-DOC가 main `6756685e`의 코드로 맞췄다. 개수는 이때도 다시 세지 않았다(그래서 `hbs_ui`의 새 파일 `clipboard.rs` 같은 것이 머리 표의 수에 없다).
+main `20eff48` 기준이다. 개수(파일, 줄, 시험)는 그 트리의 것이고 줄 수는 `wc -l`로 센다. 예외는 [`hbstudio`](#hbstudio) 절, [`hbs_view_settings`](#hbs_view_settings) 절의 설정 창을 여는 자리, 아래 표의 조립 행·합 행이다: main `b4e9237`의 코드로 맞췄다(꾸러미 WIN-CORNER가 main `076b1d2`에서 `app_window.rs`를 더했다. `20eff48`부터 `b4e9237`까지 코드가 바뀐 크레이트는 `hbstudio`뿐이다). 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리는 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고, 그 자리마다 꾸러미와 main 커밋을 적었다. 화면 다듬기(UIX, main `6217106`)와 두 번째 블랙박스 검토의 고침(BB2-FIX, main `9965fd4`, `b93b2d4`)이 바꾼 자리는 그 꾸러미들이 맞췄다. 남은 후속의 정리(FU3-UI `0a89496`부터 FU3-LIC `7edf2ef`까지)가 바꾼 자리와 그 앞에서 낡은 이름은 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 위 표와 크레이트 머리 표의 파일과 줄의 수는 다시 세지 않았다. 그 뒤의 병합(FU3-CONF `baf777ae`와 독립 리뷰 뒤의 고침 FU3-FIX-B `3495a78a`, FU3-FIX-C `c9fed135`, FU3-FIX-A `899fadf5`)이 바꾼 자리는 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄고, 이때도 개수는 다시 세지 않았다. 세 번째 블랙박스 검토 뒤의 고침(BB3-FIX-OP `9b07295a`, BB3-FIX-UI `fddf8d78`, BB3-FIX-FN `5c68526e`, BB3-FIX-TOOL `70e1c3ed`, BB3-FIX-REST `6756685e`)이 바꾼 자리는 꾸러미 BB3-FIX-DOC가 main `6756685e`의 코드로 맞췄다. 개수는 이때도 다시 세지 않았다(그래서 `hbs_ui`의 새 파일 `clipboard.rs` 같은 것이 머리 표의 수에 없다). 뒤에 바뀜(꾸러미 CLEAN-1): 아래 표와 크레이트 머리 표의 `src` 파일과 줄의 수, `hbstudio`의 통합 시험 모듈 수는 main `b5cd2fa`의 트리로 다시 셌다(`src` 아래 `.rs` 파일 수와 그 `wc -l`의 합). 파일 표와 시험 칸의 목록은 앞의 기준 그대로다.
 
 gpui를 쓰는 크레이트 스물셋이 어떤 파일로 나뉘고 어디서 무엇을 하는지 적는다. 규범(설계, 계약, `ux.md`)은 되풀이하지 않고 절로 링크한다. 프로세스 사이의 흐름과 사람의 동작이 처음부터 끝까지 가는 길은 [runtime.md](../runtime.md)가 쓰고, 이 파일은 그 길의 코드가 어느 파일에 있는지를 쓴다.
 
@@ -13,11 +13,11 @@ gpui를 쓰는 크레이트 스물셋이 어떤 파일로 나뉘고 어디서 �
 
 | 계층 | 크레이트 | `src` 파일 | `src` 줄 |
 |---|---|---|---|
-| 모델 | [`hbs_workspace`](#hbs_workspace), [`hbs_station`](#hbs_station), [`hbs_runs`](#hbs_runs), [`hbs_assist`](#hbs_assist) | 96 | 36675 |
-| UI: 키트와 셸 | [`hbs_ui`](#hbs_ui), [`hbs_shell`](#hbs_shell) | 88 | 39079 |
-| UI: 뷰 열여섯 | [`hbs_view_source`](#hbs_view_source), [`hbs_view_steps`](#hbs_view_steps), [`hbs_view_diagram`](#hbs_view_diagram), [`hbs_view_explorer`](#hbs_view_explorer), [`hbs_view_command`](#hbs_view_command), [`hbs_view_problems`](#hbs_view_problems), [`hbs_view_settings`](#hbs_view_settings), [`hbs_view_bench`](#hbs_view_bench), [`hbs_view_dut`](#hbs_view_dut), [`hbs_view_packs`](#hbs_view_packs), [`hbs_view_monitor`](#hbs_view_monitor), [`hbs_view_run`](#hbs_view_run), [`hbs_view_results`](#hbs_view_results), [`hbs_view_conversation`](#hbs_view_conversation), [`hbs_view_review`](#hbs_view_review), [`hbs_view_welcome`](#hbs_view_welcome) | 110 | 50116 |
-| 조립(실행 파일 `hbstudio.exe`) | [`hbstudio`](#hbstudio) | 46 | 20763 |
-| 합 | 스물셋 | 340 | 146633 |
+| 모델 | [`hbs_workspace`](#hbs_workspace), [`hbs_station`](#hbs_station), [`hbs_runs`](#hbs_runs), [`hbs_assist`](#hbs_assist) | 100 | 39889 |
+| UI: 키트와 셸 | [`hbs_ui`](#hbs_ui), [`hbs_shell`](#hbs_shell) | 98 | 48137 |
+| UI: 뷰 열여섯 | [`hbs_view_source`](#hbs_view_source), [`hbs_view_steps`](#hbs_view_steps), [`hbs_view_diagram`](#hbs_view_diagram), [`hbs_view_explorer`](#hbs_view_explorer), [`hbs_view_command`](#hbs_view_command), [`hbs_view_problems`](#hbs_view_problems), [`hbs_view_settings`](#hbs_view_settings), [`hbs_view_bench`](#hbs_view_bench), [`hbs_view_dut`](#hbs_view_dut), [`hbs_view_packs`](#hbs_view_packs), [`hbs_view_monitor`](#hbs_view_monitor), [`hbs_view_run`](#hbs_view_run), [`hbs_view_results`](#hbs_view_results), [`hbs_view_conversation`](#hbs_view_conversation), [`hbs_view_review`](#hbs_view_review), [`hbs_view_welcome`](#hbs_view_welcome) | 116 | 63890 |
+| 조립(실행 파일 `hbstudio.exe`) | [`hbstudio`](#hbstudio) | 51 | 25741 |
+| 합 | 스물셋 | 365 | 177657 |
 
 `tests/` 아래의 시험 코드는 이 표에 들지 않는다(크레이트마다 "시험" 칸에 적는다).
 
@@ -117,7 +117,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_workspace` | 모델 | 없음 | [hbs_workspace.md](../../interfaces/hbs_workspace.md) | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 | 파일 55개, 20240줄 |
+| `crates/hbs_workspace` | 모델 | 없음 | [hbs_workspace.md](../../interfaces/hbs_workspace.md) | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 | 파일 57개, 21965줄 |
 
 앱의 작업공간 모델이다. gpui entity 열 개가 불변 `Arc` 스냅샷을 내고 바뀐 것을 사건으로 알린다. 뷰가 그리는 문서, 분석, 프로젝트, 설정, 선택은 모두 여기서 온다. 해석과 결합은 하지 않고 순수 크레이트의 함수를 배경 실행기에서 부른다([계약 27.31](../../interfaces/hbs_workspace.md#2731-분석-일정-키-발행-신선도-analysis)).
 
@@ -234,7 +234,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_station` | 모델 | 없음 | [hbs_station.md](../../interfaces/hbs_station.md) | 엔진 세션, 장비, 무장, 모니터, 수동 조작 | 파일 8개, 2515줄 |
+| `crates/hbs_station` | 모델 | 없음 | [hbs_station.md](../../interfaces/hbs_station.md) | 엔진 세션, 장비, 무장, 모니터, 수동 조작 | 파일 10개, 3051줄 |
 
 **의존.** 쓰는 것: `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_catalog`([pure.md](pure.md#hbs_catalog), 읽기의 능력을 찾는 `Registry::lookup`. 꾸러미 FU-RUN2, main `9b3e1bb`), `hbs_engine_client`([io.md](io.md#hbs_engine_client)), 외부 `gpui`, `futures`. 시험만: `hbs_testkit`, `hbs_catalog`의 `fixtures`(std 레지스트리). 쓰는 쪽: `hbs_view_bench`, `hbs_view_dut`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_run`, `hbstudio`.
 
@@ -289,7 +289,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_runs` | 모델 | 없음 | [hbs_runs.md](../../interfaces/hbs_runs.md) | 실행 제어, 결과, 디버그 연결 | 파일 12개, 5486줄 |
+| `crates/hbs_runs` | 모델 | 없음 | [hbs_runs.md](../../interfaces/hbs_runs.md) | 실행 제어, 결과, 디버그 연결 | 파일 12개, 5886줄 |
 
 **의존.** 쓰는 것: `hbs_debug`([pure.md](pure.md#hbs_debug)), `hbs_engine_client`([io.md](io.md#hbs_engine_client)), `hbs_run_store`([io.md](io.md#hbs_run_store)), `hbs_record`([pure.md](pure.md#hbs_record)), `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_text`([pure.md](pure.md#hbs_text)), 외부 `futures`, `gpui`. 시험만: `hbs_wire`([io.md](io.md#hbs_wire)), `hbs_testkit`. 쓰는 쪽: `hbs_view_results`, `hbs_view_run`, `hbstudio`.
 
@@ -344,7 +344,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_assist` | 모델 | 없음 | [hbs_assist.md](../../interfaces/hbs_assist.md) | 대화, 제안 검토 | 파일 21개, 8434줄 |
+| `crates/hbs_assist` | 모델 | 없음 | [hbs_assist.md](../../interfaces/hbs_assist.md) | 대화, 제안 검토 | 파일 21개, 8987줄 |
 
 **의존.** 쓰는 것: `hbs_wire`([io.md](io.md#hbs_wire)), `hbs_text`([pure.md](pure.md#hbs_text)), `hbs_script`([pure.md](pure.md#hbs_script)), `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_plan`([pure.md](pure.md#hbs_plan)), `hbs_files`([io.md](io.md#hbs_files)), `hbs_bench`([pure.md](pure.md#hbs_bench)), `hbs_agent`([io.md](io.md#hbs_agent)), `hbs_control_mcp`([io.md](io.md#hbs_control_mcp)), 외부 `futures`, `gpui`. 시험만: `hbs_testkit`(한도 있는 감독기, 꾸러미 FU-GA, main `2dbda47`). 쓰는 쪽: `hbs_view_conversation`, `hbs_view_review`, `hbstudio`.
 
@@ -408,7 +408,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_ui` | UI | 없음(견본 예제 `gallery`) | [hbs_ui.md](../../interfaces/hbs_ui.md) | 위젯 키트와 테마. 추가: 문서 편집기 위젯(`editor::DocumentEditor`), picker(`Picker`), 표(`Table`), 트리(`Tree`), 토글(`Toggle`), 모달(`Modal`), 메뉴(`Menu`), 콤보 상자(`ComboBox`), 띠 그래프(`debug_display::StripChart`) | 파일 55개, 30174줄 |
+| `crates/hbs_ui` | UI | 없음(견본 예제 `gallery`) | [hbs_ui.md](../../interfaces/hbs_ui.md) | 위젯 키트와 테마. 추가: 문서 편집기 위젯(`editor::DocumentEditor`), picker(`Picker`), 표(`Table`), 트리(`Tree`), 토글(`Toggle`), 모달(`Modal`), 메뉴(`Menu`), 콤보 상자(`ComboBox`), 띠 그래프(`debug_display::StripChart`) | 파일 62개, 37766줄 |
 
 **의존.** 쓰는 것: 외부 `gpui` 하나. 다른 `hbs_*`는 모른다. 시험만: 외부 `gpui_platform`(그리고 `gpui`의 `test-support` 기능). 쓰는 쪽: `hbs_shell`([#hbs_shell](#hbs_shell)), `hbs_view_bench`, `hbs_view_command`, `hbs_view_conversation`, `hbs_view_diagram`, `hbs_view_dut`, `hbs_view_explorer`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_problems`, `hbs_view_results`, `hbs_view_review`, `hbs_view_run`, `hbs_view_settings`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_welcome`, `hbstudio`([#hbstudio](#hbstudio)).
 
@@ -576,7 +576,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_shell` | UI | 없음 | [hbs_shell.md](../../interfaces/hbs_shell.md) | 창, dock, 패널 등록, 키맵. 추가: 문서 탭, 명령 팔레트, 배치 저장 | 파일 33개, 8905줄 |
+| `crates/hbs_shell` | UI | 없음 | [hbs_shell.md](../../interfaces/hbs_shell.md) | 창, dock, 패널 등록, 키맵. 추가: 문서 탭, 명령 팔레트, 배치 저장 | 파일 36개, 10371줄 |
 
 **의존.** 쓰는 것: `hbs_ui`([#hbs_ui](#hbs_ui)), 외부 `gpui`, `serde`, `serde_json`(`serde`와 `serde_json`은 배치의 글에만 쓴다). 시험만: 없음(dev 의존은 `gpui`의 `test-support` 기능을 켤 뿐이다). 쓰는 쪽: `hbstudio`.
 
@@ -661,7 +661,7 @@ flowchart TD
 - `crates/hbs_shell/tests/finder/`, `crates/hbs_shell/tests/window/`, `crates/hbs_shell/tests/prompt/`: 찾기, 창 닫기, 등록한 쪽의 물음(계약 48, 사례는 [48.15](../../interfaces/hbs_shell.md#4815-fixture-시험-대상-사례-목록)).
 - `crates/hbs_shell/tests/subviews/`, `crates/hbs_shell/tests/dialog/`, `crates/hbs_shell/tests/keys3/`, `crates/hbs_shell/tests/panels/`: 하위 보기, 대화 상자, 3단계의 키, 패널 보이기(계약 55, 사례는 [55.10](../../interfaces/hbs_shell.md#5510-fixture-시험-대상-사례-목록)).
 - `crates/hbs_shell/tests/fx_ui1b/`: 팔레트 줄의 키, 쓸 수 없는 메뉴 항목, 안전 단추의 이유([꾸러미 FX-UI1b](../../interfaces/hbs_shell.md#꾸러미-fx-ui1b-물결-2)).
-- `crates/hbs_shell/tests/fu_gb/`: 셸 키가 묶인 명령을 한 번 돌림, 쓸 수 없거나 팔레트가 떠 있으면 돌리지 않음, 묶인 명령이 없으면 아무것도 돌리지 않음, 팔레트 줄의 키, 한 키의 둘째 묶음 거절(꾸러미 FU-GB, main `af19d08`).
+- `crates/hbs_shell/tests/key_c/`: 명령의 키가 팔레트처럼 그 명령을 돌림, 화면이 보이는 키가 등록한 키 표의 것, 기다리는 키의 상태 항목이 gpui의 기다림을 따름, 키 이름과 gpui 키 입력의 맞음(계약 변경 KEY-C의 셸 몫, 꾸러미 KEY-G1). 앞의 `tests/fu_gb/`(꾸러미 FU-GB, main `af19d08`)는 꾸러미 KEY-G1이 지우고 이 모듈로 바꿨다.
 - `src` 안: `crates/hbs_shell/src/tests.rs`, `crates/hbs_shell/src/shell_tests.rs`, 그리고 `crates/hbs_shell/src/shell_palette.rs`와 `crates/hbs_shell/src/shell_finder.rs`의 `#[cfg(test)]` 모듈(줄의 차례, 일치 범위, 마지막 줄, 백그라운드 실행).
 - fixture: `crates/hbs_shell/src/fixtures/`(`hbs_shell::fixtures`), `crates/hbs_shell/src/fixtures/layout_text_v1.json`.
 - 고친 뒤: `.\tools\cargo.ps1 test -p hbs_shell --all-features`. 함께 돌릴 하류: `.\tools\cargo.ps1 test -p hbstudio --all-features`.
@@ -670,7 +670,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_source` | UI | 없음 | [hbs_view_source.md](../../interfaces/hbs_view_source.md) | 패널 하나에 하나. 이 크레이트는 원문 보기, 패널 `개요`, 읽기 전용 변환 보기를 낸다 | 파일 18개, 4839줄 |
+| `crates/hbs_view_source` | UI | 없음 | [hbs_view_source.md](../../interfaces/hbs_view_source.md) | 패널 하나에 하나. 이 크레이트는 원문 보기, 패널 `개요`, 읽기 전용 변환 보기를 낸다 | 파일 19개, 5885줄 |
 
 **자리와 자료.**
 
@@ -736,7 +736,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_steps` | UI | 없음 | [hbs_view_steps.md](../../interfaces/hbs_view_steps.md) | 패널 하나에 하나. 이 크레이트는 단계 카드 보기다 | 파일 6개, 2845줄 |
+| `crates/hbs_view_steps` | UI | 없음 | [hbs_view_steps.md](../../interfaces/hbs_view_steps.md) | 패널 하나에 하나. 이 크레이트는 단계 카드 보기다 | 파일 8개, 4715줄 |
 
 **자리와 자료.**
 
@@ -791,7 +791,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_diagram` | UI | 없음 | [hbs_view_diagram.md](../../interfaces/hbs_view_diagram.md) | 패널 하나에 하나. 이 크레이트는 한 테스트 문서의 정적 계획 다이어그램이다 | 파일 6개, 1763줄 |
+| `crates/hbs_view_diagram` | UI | 없음 | [hbs_view_diagram.md](../../interfaces/hbs_view_diagram.md) | 패널 하나에 하나. 이 크레이트는 한 테스트 문서의 정적 계획 다이어그램이다 | 파일 6개, 2841줄 |
 
 **자리와 자료.**
 
@@ -840,7 +840,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_explorer` | UI | 없음 | [hbs_view_explorer.md](../../interfaces/hbs_view_explorer.md) | 패널 하나에 하나. 이 크레이트는 패널 `탐색`이다 | 파일 5개, 1372줄 |
+| `crates/hbs_view_explorer` | UI | 없음 | [hbs_view_explorer.md](../../interfaces/hbs_view_explorer.md) | 패널 하나에 하나. 이 크레이트는 패널 `탐색`이다 | 파일 5개, 2224줄 |
 
 **자리와 자료.**
 
@@ -889,7 +889,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_command` | UI | 없음 | [hbs_view_command.md](../../interfaces/hbs_view_command.md) | 패널 하나에 하나(UI 줄의 뷰). 이 크레이트는 오른쪽 `명령` 패널과 구조 편집 대화 상자 | 파일 8개, 2996줄 |
+| `crates/hbs_view_command` | UI | 없음 | [hbs_view_command.md](../../interfaces/hbs_view_command.md) | 패널 하나에 하나(UI 줄의 뷰). 이 크레이트는 오른쪽 `명령` 패널과 구조 편집 대화 상자 | 파일 8개, 3570줄 |
 
 **자리와 자료.**
 
@@ -935,7 +935,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_problems` | UI | 없음 | [hbs_view_problems.md](../../interfaces/hbs_view_problems.md) | 패널 하나에 하나(UI 줄의 뷰). 이 크레이트는 아래 `문제` 패널 | 파일 7개, 1986줄 |
+| `crates/hbs_view_problems` | UI | 없음 | [hbs_view_problems.md](../../interfaces/hbs_view_problems.md) | 패널 하나에 하나(UI 줄의 뷰). 이 크레이트는 아래 `문제` 패널 | 파일 7개, 2406줄 |
 
 **자리와 자료.**
 
@@ -980,7 +980,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_settings` | UI | 없음 | [hbs_view_settings.md](../../interfaces/hbs_view_settings.md) | 패널 하나에 하나(UI 줄의 뷰). 이 크레이트는 설정 창(둘째 창)의 내용 | 파일 7개, 2893줄 |
+| `crates/hbs_view_settings` | UI | 없음 | [hbs_view_settings.md](../../interfaces/hbs_view_settings.md) | 패널 하나에 하나(UI 줄의 뷰). 이 크레이트는 설정 창(둘째 창)의 내용 | 파일 7개, 3242줄 |
 
 **자리와 자료.**
 
@@ -1028,7 +1028,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_bench` | UI | 없음 | [hbs_view_bench.md](../../interfaces/hbs_view_bench.md) | 뷰 크레이트(패널 하나에 하나): 벤치 패널과 그 둘레의 벤치 쪽, 벤치 설정 마법사, 무장·허가 대화상자, 연결 확인, AI 벤치 실행 확인 | 파일 9개, 6312줄 |
+| `crates/hbs_view_bench` | UI | 없음 | [hbs_view_bench.md](../../interfaces/hbs_view_bench.md) | 뷰 크레이트(패널 하나에 하나): 벤치 패널과 그 둘레의 벤치 쪽, 벤치 설정 마법사, 무장·허가 대화상자, 연결 확인, AI 벤치 실행 확인 | 파일 9개, 7553줄 |
 
 **자리와 자료.**
 
@@ -1094,7 +1094,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_dut` | UI | 없음 | [hbs_view_dut.md](../../interfaces/hbs_view_dut.md) | 뷰 크레이트(패널 하나에 하나): DUT 프로필 쪽과 새 프로젝트 마법사 | 파일 4개, 2226줄 |
+| `crates/hbs_view_dut` | UI | 없음 | [hbs_view_dut.md](../../interfaces/hbs_view_dut.md) | 뷰 크레이트(패널 하나에 하나): DUT 프로필 쪽과 새 프로젝트 마법사 | 파일 4개, 2469줄 |
 
 **자리와 자료.**
 
@@ -1139,7 +1139,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_packs` | UI | 없음 | [hbs_view_packs.md](../../interfaces/hbs_view_packs.md) | 뷰 크레이트(패널 하나에 하나): 팩 관리자와 팩 확인 창의 글 | 파일 5개, 2130줄 |
+| `crates/hbs_view_packs` | UI | 없음 | [hbs_view_packs.md](../../interfaces/hbs_view_packs.md) | 뷰 크레이트(패널 하나에 하나): 팩 관리자와 팩 확인 창의 글 | 파일 5개, 3474줄 |
 
 **자리와 자료.**
 
@@ -1185,7 +1185,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_monitor` | UI | 없음 | [hbs_view_monitor.md](../../interfaces/hbs_view_monitor.md) | 뷰 크레이트(패널 하나에 하나): 실시간 모니터와 수동 조작 | 파일 5개, 2546줄 |
+| `crates/hbs_view_monitor` | UI | 없음 | [hbs_view_monitor.md](../../interfaces/hbs_view_monitor.md) | 뷰 크레이트(패널 하나에 하나): 실시간 모니터와 수동 조작 | 파일 5개, 2964줄 |
 
 **자리와 자료.**
 
@@ -1239,7 +1239,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_run` | UI | 없음 | [hbs_view_run.md](../../interfaces/hbs_view_run.md) | 패널 하나에 하나: 실행·디버그 패널과 그 실행 설정 대화상자 | 파일 12개, 7803줄 |
+| `crates/hbs_view_run` | UI | 없음 | [hbs_view_run.md](../../interfaces/hbs_view_run.md) | 패널 하나에 하나: 실행·디버그 패널과 그 실행 설정 대화상자 | 파일 13개, 9666줄 |
 
 **자리와 자료.**
 
@@ -1295,7 +1295,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_results` | UI | 없음 | [hbs_view_results.md](../../interfaces/hbs_view_results.md) | 패널 하나에 하나: 결과와 실행 이력 | 파일 9개, 4348줄 |
+| `crates/hbs_view_results` | UI | 없음 | [hbs_view_results.md](../../interfaces/hbs_view_results.md) | 패널 하나에 하나: 결과와 실행 이력 | 파일 9개, 5054줄 |
 
 **자리와 자료.**
 
@@ -1343,7 +1343,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_conversation` | UI | 없음 | [hbs_view_conversation.md](../../interfaces/hbs_view_conversation.md) | 패널 하나에 하나: AI 대화와 AI 조작 카드 | 파일 6개, 4833줄 |
+| `crates/hbs_view_conversation` | UI | 없음 | [hbs_view_conversation.md](../../interfaces/hbs_view_conversation.md) | 패널 하나에 하나: AI 대화와 AI 조작 카드 | 파일 8개, 5684줄 |
 
 **자리와 자료.**
 
@@ -1385,7 +1385,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_review` | UI | 없음 | [hbs_view_review.md](../../interfaces/hbs_view_review.md) | 패널 하나에 하나: 변경 검토 | 파일 2개, 1049줄 |
+| `crates/hbs_view_review` | UI | 없음 | [hbs_view_review.md](../../interfaces/hbs_view_review.md) | 패널 하나에 하나: 변경 검토 | 파일 2개, 1688줄 |
 
 **자리와 자료.**
 
@@ -1420,7 +1420,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_view_welcome` | UI | 없음 | [hbs_view_welcome.md](../../interfaces/hbs_view_welcome.md) | 패널 하나에 하나(UI 줄의 뷰). 이 크레이트는 가운데의 `환영` 쪽 | 파일 1개, 175줄 |
+| `crates/hbs_view_welcome` | UI | 없음 | [hbs_view_welcome.md](../../interfaces/hbs_view_welcome.md) | 패널 하나에 하나(UI 줄의 뷰). 이 크레이트는 가운데의 `환영` 쪽 | 파일 1개, 455줄 |
 
 **자리와 자료.**
 
@@ -1452,7 +1452,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbstudio` | 실행 파일 | `hbstudio.exe`(`crates/hbstudio/src/main.rs`). 시험은 라이브러리 `crates/hbstudio/src/lib.rs`를 돌린다 | [hbstudio.md](../../interfaces/hbstudio.md) | 조립만 | 파일 46개, 20763줄(main `b4e9237`) |
+| `crates/hbstudio` | 실행 파일 | `hbstudio.exe`(`crates/hbstudio/src/main.rs`). 시험은 라이브러리 `crates/hbstudio/src/lib.rs`를 돌린다 | [hbstudio.md](../../interfaces/hbstudio.md) | 조립만 | 파일 51개, 25741줄 |
 
 **의존.** 쓰는 것: 순수 `hbs_text`([pure.md](pure.md#hbs_text)), `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_plan`([pure.md](pure.md#hbs_plan)). 모델 `hbs_workspace`([#hbs_workspace](#hbs_workspace)), `hbs_station`([#hbs_station](#hbs_station)), `hbs_runs`([#hbs_runs](#hbs_runs)), `hbs_assist`([#hbs_assist](#hbs_assist)). UI `hbs_ui`([#hbs_ui](#hbs_ui)), `hbs_shell`([#hbs_shell](#hbs_shell))과 뷰 열여섯 `hbs_view_source`([#hbs_view_source](#hbs_view_source)), `hbs_view_steps`([#hbs_view_steps](#hbs_view_steps)), `hbs_view_diagram`([#hbs_view_diagram](#hbs_view_diagram)), `hbs_view_explorer`([#hbs_view_explorer](#hbs_view_explorer)), `hbs_view_command`([#hbs_view_command](#hbs_view_command)), `hbs_view_problems`([#hbs_view_problems](#hbs_view_problems)), `hbs_view_settings`([#hbs_view_settings](#hbs_view_settings)), `hbs_view_bench`([#hbs_view_bench](#hbs_view_bench)), `hbs_view_dut`([#hbs_view_dut](#hbs_view_dut)), `hbs_view_packs`([#hbs_view_packs](#hbs_view_packs)), `hbs_view_monitor`([#hbs_view_monitor](#hbs_view_monitor)), `hbs_view_run`([#hbs_view_run](#hbs_view_run)), `hbs_view_results`([#hbs_view_results](#hbs_view_results)), `hbs_view_conversation`([#hbs_view_conversation](#hbs_view_conversation)), `hbs_view_review`([#hbs_view_review](#hbs_view_review)), `hbs_view_welcome`([#hbs_view_welcome](#hbs_view_welcome)). 외부 `gpui`, `gpui_platform`. Windows 대상에서만 외부 `windows`(`=0.62.2`, 기능 `Win32_Foundation`, `Win32_Graphics_Dwm`)와 `raw-window-handle`(`=0.6.2`, gpui의 그래프가 이미 고정한 판): 창의 바깥 모서리를 묻는 `app_window.rs`가 쓴다([ADR 0049](../../adr/0049-square-window-corners.md), [의존성 대장](../dependencies.md) 1장). 시험만: `hbs_testkit`. 그 밖에 시험은 `gpui`의 `test-support`와 열두 크레이트의 `fixtures` 기능을 켠다(`hbs_workspace`, `hbs_shell`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_command`, `hbs_view_problems`, `hbs_view_diagram`, `hbs_station`, `hbs_runs`, `hbs_view_run`, `hbs_view_results`, `hbs_view_packs`). 쓰는 쪽: 없음.
 
@@ -1527,7 +1527,7 @@ flowchart TD
 - 불변식([overview.md](../overview.md)): I3(새 파일 행과 계획 재생의 `낡음`), I6(돌 수 없는 명령과 조작은 `쓸 수 없음(이유)`, 사람의 명령과 AI 조작이 한 판단을 부름), I9(실행은 저장된 파일만: `run_file_state`).
 - 한 앱에서 `Assembly::start`를 두 번 부르지 않는다(키 바인딩이 두 번 든다). 다시 시작은 둘째 앱이다([49.15](../../interfaces/hbstudio.md#4915-보장-호출자의-의무-가정하면-안-되는-것)).
 
-**시험.** 통합 시험 실행 파일은 `crates/hbstudio/tests/hbstudio.rs` 하나이고 폴더 마흔넷을 `mod`로 묶는다(`tools/policy/layers.json`의 `integrationTests`에서 `max`가 1이다. `crates/hbstudio/tests/` 바로 아래에 `.rs`를 더 두면 둘째 실행 파일이 된다). `crates/hbstudio/tests/`에는 `.rs` 139개와 손 자료 20개가 있다. main `2461e1b`에서는 폴더 마흔여섯과 `.rs` 141개다: 꾸러미 FU-GB의 `fu_gb`(main `af19d08`)와 FU-RUN2의 `fu_run2`(main `9b3e1bb`)가 더해졌다. 모듈 `inputs`, `register`, `stage5`, `assist`, `review`, `operate`, `look`, `paths`에는 `#[cfg(test)]` 단위 시험이 있고, `app_window`에는 Windows 대상의 단위 시험(`#[cfg(all(test, windows))]`: 묻는 속성과 값이 33과 1이고 값이 4바이트, Win32 핸들이 없는 창도 열리고 묻지 않음)이 있다. 통합 시험은 창 없이 gpui 시험 플랫폼에서 돈다. 기다림은 `settle`(`run_until_parked`)이나 모델 사건이고 sleep이 없다. 사례 목록은 [49.16](../../interfaces/hbstudio.md#4916-fixture-시험-대상-사례-목록)에 있다.
+**시험.** 통합 시험 실행 파일은 `crates/hbstudio/tests/hbstudio.rs` 하나이고 폴더 마흔넷을 `mod`로 묶는다(`tools/policy/layers.json`의 `integrationTests`에서 `max`가 1이다. `crates/hbstudio/tests/` 바로 아래에 `.rs`를 더 두면 둘째 실행 파일이 된다). `crates/hbstudio/tests/`에는 `.rs` 139개와 손 자료 20개가 있다. main `2461e1b`에서는 폴더 마흔여섯과 `.rs` 141개다: 꾸러미 FU-GB의 `fu_gb`(main `af19d08`)와 FU-RUN2의 `fu_run2`(main `9b3e1bb`)가 더해졌다. main `b5cd2fa`에서는 폴더 마흔아홉(모듈 마흔여덟과 모듈이 아닌 `measurements`), `.rs` 153개와 손 자료 24개다: 화면 다듬기 UIX의 `uix`와 꾸러미 KEY-G1의 `key_g1`이 더해졌다(꾸러미 CLEAN-1이 셌다). 모듈 `inputs`, `register`, `stage5`, `assist`, `review`, `operate`, `look`, `paths`에는 `#[cfg(test)]` 단위 시험이 있고, `app_window`에는 Windows 대상의 단위 시험(`#[cfg(all(test, windows))]`: 묻는 속성과 값이 33과 1이고 값이 4바이트, Win32 핸들이 없는 창도 열리고 묻지 않음)이 있다. 통합 시험은 창 없이 gpui 시험 플랫폼에서 돈다. 기다림은 `settle`(`run_until_parked`)이나 모델 사건이고 sleep이 없다. 사례 목록은 [49.16](../../interfaces/hbstudio.md#4916-fixture-시험-대상-사례-목록)에 있다.
 
 - 표면과 사본: `surface`(`AppInputs`, 시작의 값, 알림 기록, 상태 줄, 문구 함수, 한 언어 글의 탐지, 둘째 창 탐침), `fixture`(제품 상수와 손 사본, 손 사본과 문서의 근거), `support`(창 없는 틀: `ScratchApp`, `AppHarness`, `WindowDriver`, `Recorder`, 문서의 절과 표 읽기. 그 시험은 `crates/hbstudio/tests/support/tests.rs`). `ScratchApp::finish`는 지우지 못한 스크래치 폴더를 남기고, 그 폴더와 원인을 적은 줄 하나를 실제 stderr에 쓴다(`remove_or_leave`. 패닉하지 않고 다시 시도하지 않는다, 꾸러미 FU-GB, main `af19d08`).
 - 시작·창·문서: `start`(시작, 폴더와 문서, 저장, 디스크에서 바뀐 파일, 창 닫기, 다시 시작, 상태 항목, 명령과 메뉴, 경로 창, 설정 창. 자료 `crates/hbstudio/tests/start/data/`의 UI 상태 파일 둘), `finder`, `scenario`(2부의 이은 시나리오, 기록에서 원문 줄로), `test_formats`(형식 전환, 가져오기와 내보내기), `ui_corner`(주 창의 네모 모서리, 설정 창에서 둥근 것은 설정 11 토글의 스위치뿐), `win_corner`(`crates/hbstudio/src/` 아래에서 gpui의 `open_window` 호출이 `app_window.rs`의 하나뿐. 실제 창의 바깥 모서리는 소유자 확인 J16이다).
@@ -1537,6 +1537,8 @@ flowchart TD
 - 대화와 검토: `stage6`(대본 ACP 상대까지의 끝과 끝), `fx_ai`(자리, step 범위와 열지 않은 파일의 첨부), `fx_ai2`(앞 턴의 사본 위의 다음 요청).
 - 여러 화면의 이음: `fx_ui2`(수락 줄의 기록, 다시 실행의 확인, 남은 통전, 빈 이력, DUT 프로필 제안의 검토), `fx_ui3`(검토의 자리, 팔레트의 이유, 모니터, 모르는 값).
 - 후속 정리: `fu_gb`(검토 키 `ctrl-shift-r`이 조립이 묶은 `hbstudio.panel.review`를 돌림, 꾸러미 FU-GB), `fu_run2`(실행 패널이 모니터의 레지스트리를 받아 벤치 값마다 제 능력의 검증 수준을 보임, 꾸러미 FU-RUN2).
+- 키: `key_g1`(카탈로그와 키 표의 손 사본, 적용 함수와 그 거절, 시작에서 읽는 키 파일, 잠긴 키의 네 경우, 벤치 다시 실행의 확인. 대본 `crates/hbstudio/tests/key_g1/bench-rerun.script`, 꾸러미 KEY-G1).
+- 장면: `uix`(장면 도구 `crates/hbstudio/examples/uix/`와 나눠 쓰는 관찰을 창 없는 플랫폼에서 봄: 멈춤과 모니터가 같은 실행, 확대한 모니터 띠, 결과 장면의 기록 고르기, 검토 장면. 자료는 그 예제 폴더의 `record-headers/`와 `conversation.jsonl`, 화면 다듬기 UIX).
 - AI 조작: `aic_p`(조작이 사람의 길로 감), `aic_f`(사실이 화면의 값. `places.rs`는 글의 자리, 꾸러미 FU3-FIX-A), `aic_a`(새 파일 제안의 검토), `aic_stale`(새 파일 행의 `낡음`). 대본은 `crates/hbstudio/tests/aic_f/`와 `crates/hbstudio/tests/aic_p/`의 `*.script`와 `lines.txt`, 손 기준은 `fixtures/s10/control/`이다.
 - 화면 언어: `lang`(명령, 찾기, 패널, 원문 탭, 창의 글을 영어와 한국어로 그려 읽는다).
 - 측정: `crates/hbstudio/tests/measurements/`는 통합 시험의 모듈이 아니다. 예제 `crates/hbstudio/examples/studio_measure/main.rs`가 `#[path]`로 들이고, `Cargo.toml`의 `[[example]]`이 `test = true`라서 `cargo test`가 그 시험 `sample_reports_all_views_and_each_latency_boundary`도 돌린다.

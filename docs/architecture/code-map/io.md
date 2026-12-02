@@ -1,6 +1,6 @@
 # 코드 지도: IO 크레이트, 창 없는 실행 파일, 시험 도구, 데이터 폴더
 
-main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리도 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 남은 후속의 정리(FU3-UI `0a89496`부터 FU3-LIC `7edf2ef`까지)가 바꾼 자리는 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 개수는 다시 세지 않았다. 그 뒤의 병합(FU3-CONF `baf777ae`와 독립 리뷰 뒤의 고침 FU3-FIX-B `3495a78a`, FU3-FIX-C `c9fed135`, FU3-FIX-A `899fadf5`)이 바꾼 자리는 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄고, 이때도 개수는 다시 세지 않았다. 세 번째 블랙박스 검토 뒤의 고침(BB3-FIX-OP `9b07295a`부터 BB3-FIX-REST `6756685e`까지)이 바꾼 자리(`hbs_rpc`의 `said.rs`, `hbs_files`의 `held_path.rs`, `hbs_link`, `hbs_control_mcp`, `hbs_cli`, `hbs_testkit`)는 꾸러미 BB3-FIX-DOC가 main `6756685e`의 코드로 맞췄다. 개수는 다시 세지 않았다.
+main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리도 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 남은 후속의 정리(FU3-UI `0a89496`부터 FU3-LIC `7edf2ef`까지)가 바꾼 자리는 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 개수는 다시 세지 않았다. 그 뒤의 병합(FU3-CONF `baf777ae`와 독립 리뷰 뒤의 고침 FU3-FIX-B `3495a78a`, FU3-FIX-C `c9fed135`, FU3-FIX-A `899fadf5`)이 바꾼 자리는 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄고, 이때도 개수는 다시 세지 않았다. 세 번째 블랙박스 검토 뒤의 고침(BB3-FIX-OP `9b07295a`부터 BB3-FIX-REST `6756685e`까지)이 바꾼 자리(`hbs_rpc`의 `said.rs`, `hbs_files`의 `held_path.rs`, `hbs_link`, `hbs_control_mcp`, `hbs_cli`, `hbs_testkit`)는 꾸러미 BB3-FIX-DOC가 main `6756685e`의 코드로 맞췄다. 개수는 다시 세지 않았다. 뒤에 바뀜(꾸러미 CLEAN-1): 크레이트마다의 `src` 행(`src` 아래 `.rs` 파일 수와 줄 수의 합)은 main `b5cd2fa`의 트리로 다시 셌다. 파일 표의 목록과 그 밖의 개수는 앞의 기준 그대로다.
 
 이 파일은 IO 계층 열둘, 창 없는 실행 파일 여섯, 개발 전용 `hbs_testkit`, 그리고 시험과 실행이 읽는 데이터 폴더 넷(`packs/`, `templates/`, `conformance/`, `fixtures/`)이 코드의 어느 파일에 있는지를 적는다. 실행 파일의 여섯째 `hbs_cmd_calc`와 `packs/calc`는 꾸러미 CALC-N2가 더했다(개수는 다시 세지 않았다. 그 크레이트의 행은 그 꾸러미의 트리에서 센 것이다). 지켜야 할 것(경로, 계층, DR-1~DR-8, I1~I15)은 [overview.md](../overview.md), 크레이트의 책임은 [설계 11장](../../design/11-modules.md), 계약 목록은 [interfaces.md](../interfaces.md)에 있다. 여기서는 되풀이하지 않고 가리킨다.
 
@@ -170,7 +170,7 @@ flowchart LR
 | 실행 파일 | 없음 |
 | 계약 | 10, 20, 29a, 31과 단위 33a: [hbs_rpc.md](../../interfaces/hbs_rpc.md) |
 | 책임(설계 11장) | 자식 프로세스 규칙, 줄 단위 JSON-RPC, MCP 연결, 서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, `SafeOnEof` |
-| `src` | 21 파일, 6116줄 |
+| `src` | 22 파일, 6416줄 |
 
 **의존.** `hbs_*` 없음. 외부: `serde`, `serde_json`, `futures`, `windows`(Job 객체, 스레드, 보안). dev: `hbs_testkit`, `futures`(실행기). 쓰는 쪽: `hbs_adapter`, `hbs_agent`, `hbs_cli`, `hbs_control_mcp`, `hbs_engine_client`, `hbs_knowledge_mcp`, `hbs_link`, `hbs_simhost`.
 
@@ -219,7 +219,7 @@ flowchart LR
 | 실행 파일 | 없음 |
 | 계약 | 18(묶음 A), 29b·29c(묶음 B, 기록 저장 몫), 33b·33c(묶음 C, 엔진 제어), 39(묶음 D), 41(지식 스냅샷), 53(기록 몫), 59(조작 통로): [hbs_wire.md](../../interfaces/hbs_wire.md). 지식은 [hbs_knowledge_mcp.md](../../interfaces/hbs_knowledge_mcp.md), 조작은 [hbs_control_mcp.md](../../interfaces/hbs_control_mcp.md) |
 | 책임(설계 11장) | 장비 프로토콜, 제어 프로토콜, 기록 줄, 지식 스냅샷의 타입 있는 모양. 전송 필드 이름은 여기에만 있다 |
-| `src` | 54 파일, 17738줄 |
+| `src` | 56 파일, 18409줄 |
 
 **의존.** 순수: [hbs_text](pure.md#hbs_text), [hbs_schema](pure.md#hbs_schema), [hbs_script](pure.md#hbs_script), [hbs_catalog](pure.md#hbs_catalog), [hbs_bench](pure.md#hbs_bench), [hbs_plan](pure.md#hbs_plan), [hbs_record](pure.md#hbs_record). 외부: `serde`, `serde_json`. `hbs_rpc`와 `hbs_engine`에 의존하지 않는다: 호스트가 원시 JSON을 `hbs_rpc`에, 타입 있는 값을 엔진에 건넨다(`lib.rs` 머리). 쓰는 쪽: `hbs_adapter`, `hbs_agent`, `hbs_cli`, `hbs_control_mcp`, `hbs_driver_gdb`, `hbs_driver_std`, `hbs_driver_t32`, `hbs_engine_client`, `hbs_knowledge_mcp`, `hbs_link`, `hbs_run_store`, `hbs_simhost`, 모델의 `hbs_assist`, `hbs_workspace`(dev로 `hbs_runs`).
 
@@ -278,7 +278,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 실행 파일 | 없음 |
 | 계약 | 16(TOML 트리, 입력 파일, 다이제스트), 23(TOML 스키마 전체의 파일 일), 26(레지스트리 적재), 계약 변경 S3-CS·S3-CX, 35와 40의 파일 몫: [hbs_files.md](../../interfaces/hbs_files.md) |
 | 책임(설계 11장) | TOML 코덱(범위 포함), 팩 발견, 다이제스트, 이미지 구간 판독기 |
-| `src` | 28 파일, 7377줄 |
+| `src` | 33 파일, 10590줄 |
 
 **의존.** 순수: [hbs_text](pure.md#hbs_text), [hbs_schema](pure.md#hbs_schema), [hbs_catalog](pure.md#hbs_catalog), [hbs_bench](pure.md#hbs_bench), [hbs_plan](pure.md#hbs_plan). 외부: `toml_edit`(해석만), `sha2`, `windows`(known-folder, 파일 시스템). dev: 순수 크레이트의 fixture, `hbs_testkit`, `proptest`. 쓰는 쪽: `hbs_cli`, `hbs_simhost`, `hbs_run_store`, `hbs_machine_store`, `hbs_knowledge_mcp`, 드라이버 셋, 모델의 `hbs_workspace`, `hbs_assist`.
 
@@ -375,7 +375,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 실행 파일 | 없음 |
 | 계약 | 51: [hbs_machine_store.md](../../interfaces/hbs_machine_store.md) |
 | 책임(설계 11장) | PC 단위 저장: 신뢰 기록, 허가, 장비 잠금, 통전 기록부 |
-| `src` | 8 파일, 1958줄 |
+| `src` | 8 파일, 1990줄 |
 
 **의존.** 순수: [hbs_schema](pure.md#hbs_schema), [hbs_catalog](pure.md#hbs_catalog), [hbs_bench](pure.md#hbs_bench). IO: `hbs_files`(저장 하나). 외부: `serde`, `serde_json`. dev: `hbs_testkit`, `proptest`. 쓰는 쪽: `hbs_cli`(쓰기), 모델의 `hbs_workspace`(읽기만).
 
@@ -411,7 +411,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 실행 파일 | 없음 |
 | 계약 | 32b(어댑터 호스팅), 34c(적합성), 39(코드 명령 연결): [hbs_link.md](../../interfaces/hbs_link.md), [conformance.md](../../interfaces/conformance.md). 응답 대응표는 [hbs_cli.md](../../interfaces/hbs_cli.md) 11절 |
 | 책임(설계 11장) | 어댑터 호스팅. `CheckedCall`만 받는다. 적합성 세션(터널로만 연다)과 그 판정 |
-| `src` | 33 파일, 10769줄 |
+| `src` | 34 파일, 12482줄 |
 
 **의존.** 순수: [hbs_schema](pure.md#hbs_schema), [hbs_bench](pure.md#hbs_bench), [hbs_engine](pure.md#hbs_engine), [hbs_record](pure.md#hbs_record). IO: `hbs_rpc`, `hbs_wire`. 외부: `futures`(실행기). 쓰는 쪽: `hbs_cli`뿐이다.
 
@@ -666,7 +666,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 실행 파일 | `hbs_control_mcp.exe`, 진입점 `src/main.rs` |
 | 계약 | 59: [hbs_control_mcp.md](../../interfaces/hbs_control_mcp.md), 결정은 [ADR 0045](../../adr/0045-ai-agent-operates-the-app.md) |
 | 책임(설계 11장) | AI 조작 통로: 에이전트가 띄우는 stdio MCP 서버와, 대화마다 앱이 여는 이름 있는 파이프의 앱 쪽 끝. 판단은 앱이 한다 |
-| `src` | 10 파일, 2453줄 |
+| `src` | 10 파일, 2476줄 |
 
 **의존.** IO: `hbs_rpc`(메시지 읽기만), `hbs_wire`(`operate`). 외부: `serde_json`, `futures`, `windows`(파이프, 보안, 난수). dev: `hbs_record`, `hbs_testkit`. 쓰는 쪽: 모델의 [hbs_assist](app.md#hbs_assist)(앱 쪽 끝 `host`).
 
@@ -712,7 +712,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 실행 파일 | `hbs.exe`, 진입점 `src/main.rs`(라이브러리는 `src/lib.rs`) |
 | 계약 | 21(입력 전달), 50(2단계 명령줄과 적재), 29f(스트림을 받는 호스트), 52(3단계 명령줄), 39의 호스트 몫: [hbs_cli.md](../../interfaces/hbs_cli.md) |
 | 책임(설계 11장) | 엔진과 CLI. GUI가 부리는 엔진(`hbs.exe engine`)과 CI 실행기가 같은 실행 파일이다 |
-| `src` | 71 파일, 38340줄 |
+| `src` | 78 파일, 44126줄 |
 
 **의존.** 순수 열 가운데 아홉: [hbs_text](pure.md#hbs_text), [hbs_schema](pure.md#hbs_schema), [hbs_script](pure.md#hbs_script), [hbs_catalog](pure.md#hbs_catalog), [hbs_bench](pure.md#hbs_bench), [hbs_plan](pure.md#hbs_plan), [hbs_record](pure.md#hbs_record), [hbs_engine](pure.md#hbs_engine)과 dev의 [hbs_debug](pure.md#hbs_debug). IO: `hbs_rpc`, `hbs_wire`, `hbs_files`, `hbs_run_store`, `hbs_link`, `hbs_machine_store`. 외부: `futures`, `windows`(콘솔 제어 처리기, 일시 중단·재개 알림, 스레드). 쓰는 크레이트는 없다. `hbs_engine_client`와 `hbstudio`의 시험이 실행 파일을 쓴다(`testBins.map`).
 
@@ -846,7 +846,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | 실행 파일 | `hbs-sim.exe`(진입점 `src/main.rs`), `hbs-sim-faults.exe`(시험 전용, `src/bin/hbs-sim-faults/main.rs`) |
 | 계약 | 44의 호스트 몫과 24·44의 넓힘: [hbs_sim.md](../../interfaces/hbs_sim.md) 17~27절(호스트), 28~31절(3단계 결함 모드, EOF의 안전 계획, 서빙의 넓힘). 쌍둥이 자체는 [hbs_sim](pure.md#hbs_sim) |
 | 책임(설계 11장) | 시뮬레이터 호스트 |
-| `src` | 13 파일, 3440줄 |
+| `src` | 13 파일, 3451줄 |
 
 **의존.** 순수: [hbs_schema](pure.md#hbs_schema), [hbs_catalog](pure.md#hbs_catalog), [hbs_bench](pure.md#hbs_bench), [hbs_sim](pure.md#hbs_sim). IO: `hbs_rpc`, `hbs_wire`, `hbs_files`. 외부: `futures`(실행기). `hbs_adapter`에는 의존하지 않는다(`layers.json`은 허락한다). 쓰는 크레이트는 없다. `hbs_cli`, `hbs_link`, `hbs_engine_client`, `hbstudio`의 시험이 실행 파일을 쓴다(`testBins.map`).
 
@@ -894,7 +894,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | 실행 파일 | `hbs-driver-std.exe`, 진입점 `src/main.rs`(라이브러리 없음) |
 | 계약 | 35(기술 파일 모델과 템플릿 언어)의 드라이버 몫: [hbs_driver_std.md](../../interfaces/hbs_driver_std.md). 기술 파일의 모델은 [hbs_bench](pure.md#hbs_bench) |
 | 책임(설계 11장) | 기술 파일 실행기 |
-| `src` | 12 파일, 4058줄 |
+| `src` | 12 파일, 4265줄 |
 
 **의존.** 순수: [hbs_schema](pure.md#hbs_schema), [hbs_catalog](pure.md#hbs_catalog), [hbs_bench](pure.md#hbs_bench). IO: `hbs_files`, `hbs_wire`, `hbs_adapter`, `hbs_transport`. 쓰는 크레이트는 없다. `hbs_cli`, `hbs_link`의 시험이 실행 파일을 쓴다.
 
@@ -977,7 +977,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | 실행 파일 | `hbs-driver-t32.exe`, 진입점 `src/main.rs`(라이브러리 `src/lib.rs`) |
 | 계약 | 40: [hbs_driver_t32.md](../../interfaces/hbs_driver_t32.md) |
 | 책임(설계 11장) | TRACE32 드라이버 |
-| `src` | 5 파일, 1050줄 |
+| `src` | 5 파일, 1045줄 |
 
 **의존.** `hbs_driver_gdb`와 같다(순수 셋, `hbs_wire`, `hbs_files`, `hbs_adapter`, `hbs_transport`). TRACE32 Remote API는 `hbs_transport::t32`가 적재한다.
 
@@ -1012,7 +1012,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | 실행 파일 | `hbs-cmd-calc.exe`, 진입점 `src/main.rs`(라이브러리 없음) |
 | 계약 | 39의 넓힘(P2-C): [hbs_catalog.md](../../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059) 「계산 코드 명령 팩 `calc`」, 묶음 D [hbs_wire.md](../../interfaces/hbs_wire.md) 32절과 「P2-C」, [ADR 0059](../../adr/0059-calc-code-commands.md) |
 | 책임(설계 11장) | 제품 팩 `calc`의 계산 코드 명령 프로그램: 묶음 D를 stdio로 말하고 인자만으로 값을 낸다 |
-| `src` | 5 파일, 1635줄(꾸러미 CALC-N2의 트리) |
+| `src` | 5 파일, 1635줄 |
 
 **의존.** `hbs_schema`(`Decimal`, `Quantity`, 제품 단위표), `hbs_rpc`(`serve_stdio`), `hbs_wire`(묶음 D와 `initialize`의 코덱, 인자의 읽기 `arg_from_wire`, 값의 철자 `value_to_wire`), `futures`(`block_on`), `regex`(이 크레이트에만, 기능 `std`·`unicode-perl`·`unicode-case`). 계층 규칙 9: 장비, 엔진, 링크, 저장소, 모델, UI 크레이트에 닿지 않는다(`layers.json`의 reach 규칙). 쓰는 쪽: 없다(실행 파일). `hbs_cli`의 시험이 그 실행 파일을 쓴다(`testBins.map`).
 
@@ -1047,7 +1047,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | 실행 파일 | `hbs-peer.exe`(진입점 `src/main.rs`), cdylib `hbs_testkit.dll`(`crate-type = ["rlib", "cdylib"]`) |
 | 계약 | 47과 그 넓힘: [hbs_testkit.md](../../interfaces/hbs_testkit.md) |
 | 책임(설계 11장) | 한도 있는 감독기, 원문 fixture로 답하는 결함 상대, 가짜 GDB 상대, 대역 디버거 DLL |
-| `src` | 15 파일, 4110줄 |
+| `src` | 18 파일, 4949줄 |
 
 **의존.** 없다(`hbs_*`도 외부 크레이트도 없다). Windows 호출은 extern 선언으로 직접 한다(`api` 규칙 `ffi`의 예외). 쓰는 쪽: dev 의존으로 서른 크레이트(이 파일의 나머지 열일곱 가운데 `hbs_wire`를 뺀 열여섯, 모델 셋, 뷰 열, `hbstudio`).
 

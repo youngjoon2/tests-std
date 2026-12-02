@@ -1,6 +1,6 @@
 # 코드 지도: 순수 계층
 
-main `20eff48` 기준. 개수는 이 커밋에서 `git ls-files`로 센 것이고, 줄 수는 물리 줄이다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리는 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 남은 후속의 정리(FU3, main `7edf2ef`까지)가 바꾼 자리는 꾸러미 FU3-DOC이 맞췄다(`hbs_plan`의 `words.rs`, `scenario_csv`, `fixtures/csv.rs`). 개수는 다시 세지 않았다. 세 번째 블랙박스 검토 뒤의 고침(main `6756685e`까지)이 바꾼 자리(`hbs_plan`의 `words.rs`, `scenario_csv/values.rs`)는 꾸러미 BB3-FIX-DOC가 맞췄다. 개수는 다시 세지 않았다.
+main `20eff48` 기준. 개수는 이 커밋에서 `git ls-files`로 센 것이고, 줄 수는 물리 줄이다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리는 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 남은 후속의 정리(FU3, main `7edf2ef`까지)가 바꾼 자리는 꾸러미 FU3-DOC이 맞췄다(`hbs_plan`의 `words.rs`, `scenario_csv`, `fixtures/csv.rs`). 개수는 다시 세지 않았다. 세 번째 블랙박스 검토 뒤의 고침(main `6756685e`까지)이 바꾼 자리(`hbs_plan`의 `words.rs`, `scenario_csv/values.rs`)는 꾸러미 BB3-FIX-DOC가 맞췄다. 개수는 다시 세지 않았다. 뒤에 바뀜(꾸러미 CLEAN-1): 크레이트 머리 표의 `src` 칸(`src` 아래 `.rs` 파일 수와 물리 줄의 합)은 main `b5cd2fa`의 트리로 다시 셌다. 파일 표의 목록은 앞의 기준 그대로다.
 
 순수 계층 크레이트 열의 지도다. 크레이트마다 어떤 파일이 무엇을 하고, 다른 크레이트가 어디로 들어오며, 고친 뒤 무엇을 돌리는지 적는다. 책임은 [설계 11장](../../design/11-modules.md), 지켜야 할 규칙은 [overview.md](../overview.md), 보장은 크레이트마다의 계약 문서가 규범이다. 이 파일은 그것을 되풀이하지 않고 가리킨다.
 
@@ -159,7 +159,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_schema` | 순수, 둘째 층 | 없음 | [hbs_schema.md](../../interfaces/hbs_schema.md)(계약 14) | 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 | 16개, 3,259줄 |
+| `crates/hbs_schema` | 순수, 둘째 층 | 없음 | [hbs_schema.md](../../interfaces/hbs_schema.md)(계약 14) | 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 | 16개, 3,488줄 |
 
 ### 의존
 
@@ -221,7 +221,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_script` | 순수, 셋째 층 | 없음 | [hbs_script.md](../../interfaces/hbs_script.md)(계약 15, 22) | `.hbt` 구문을 명령 지식 없이 깊이 상한 `MAX_DEPTH`까지 해석, 조건 문법, 구조 편집 | 18개, 9,921줄 |
+| `crates/hbs_script` | 순수, 셋째 층 | 없음 | [hbs_script.md](../../interfaces/hbs_script.md)(계약 15, 22) | `.hbt` 구문을 명령 지식 없이 깊이 상한 `MAX_DEPTH`까지 해석, 조건 문법, 구조 편집 | 18개, 10,050줄 |
 
 ### 의존
 
@@ -284,7 +284,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_catalog` | 순수, 셋째 층 | 없음 | [hbs_catalog.md](../../interfaces/hbs_catalog.md)(계약 17, 24, 26의 몫) | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | 32개, 12,821줄 |
+| `crates/hbs_catalog` | 순수, 셋째 층 | 없음 | [hbs_catalog.md](../../interfaces/hbs_catalog.md)(계약 17, 24, 26의 몫) | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | 33개, 13,731줄 |
 
 ### 의존
 
@@ -357,7 +357,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_bench` | 순수, 셋째 층 | 없음 | [hbs_bench.md](../../interfaces/hbs_bench.md)(계약 16, 23의 몫, 계약 35의 기술 파일) | 벤치, DUT 프로필(`extends`), 시뮬레이션 모델, 매니페스트, 기술 파일, 복호기, 템플릿 파서, 역할 해석, 한계, 안전 지문 | 36개, 10,184줄 |
+| `crates/hbs_bench` | 순수, 셋째 층 | 없음 | [hbs_bench.md](../../interfaces/hbs_bench.md)(계약 16, 23의 몫, 계약 35의 기술 파일) | 벤치, DUT 프로필(`extends`), 시뮬레이션 모델, 매니페스트, 기술 파일, 복호기, 템플릿 파서, 역할 해석, 한계, 안전 지문 | 38개, 10,778줄 |
 
 ### 의존
 
@@ -432,7 +432,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_keymap` | 순수, 셋째 층 | 없음 | [hbs_keymap.md](../../interfaces/hbs_keymap.md) | 키 글자, 닫힌 문맥, 동작의 정책과 카탈로그, 잠긴 묶음, 사용자 키 파일의 행, 유효 표와 충돌 | 8개, 1,878줄(KEY-N1) |
+| `crates/hbs_keymap` | 순수, 셋째 층 | 없음 | [hbs_keymap.md](../../interfaces/hbs_keymap.md) | 키 글자, 닫힌 문맥, 동작의 정책과 카탈로그, 잠긴 묶음, 사용자 키 파일의 행, 유효 표와 충돌 | 8개, 1,878줄 |
 
 ### 의존
 
@@ -485,7 +485,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_plan` | 순수, 넷째 층 | 없음 | [hbs_plan.md](../../interfaces/hbs_plan.md)(계약 43, 25) | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | 51개, 23,433줄 |
+| `crates/hbs_plan` | 순수, 넷째 층 | 없음 | [hbs_plan.md](../../interfaces/hbs_plan.md)(계약 43, 25) | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | 54개, 26,277줄 |
 
 ### 의존
 
@@ -570,7 +570,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_engine` | 순수, 다섯째 층 | 없음(엔진 프로세스 `hbs.exe engine`은 [`hbs_cli`](io.md#hbs_cli)가 이 상태 기계를 몬다) | [hbs_engine.md](../../interfaces/hbs_engine.md)(계약 21의 엔진 몫, 29d, 32a), [safety-gate.md](../../interfaces/safety-gate.md)(32a의 관문 목록) | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | 28개, 21,221줄 |
+| `crates/hbs_engine` | 순수, 다섯째 층 | 없음(엔진 프로세스 `hbs.exe engine`은 [`hbs_cli`](io.md#hbs_cli)가 이 상태 기계를 몬다) | [hbs_engine.md](../../interfaces/hbs_engine.md)(계약 21의 엔진 몫, 29d, 32a), [safety-gate.md](../../interfaces/safety-gate.md)(32a의 관문 목록) | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | 28개, 22,216줄 |
 
 ### 의존
 
@@ -649,7 +649,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_record` | 순수, 다섯째 층 | 없음 | [hbs_record.md](../../interfaces/hbs_record.md)(계약 19의 순수 몫, 29c, 53) | 사건 모델, 판정 접기, 내보내기 | 28개, 14,598줄 |
+| `crates/hbs_record` | 순수, 다섯째 층 | 없음 | [hbs_record.md](../../interfaces/hbs_record.md)(계약 19의 순수 몫, 29c, 53) | 사건 모델, 판정 접기, 내보내기 | 29개, 15,326줄 |
 
 ### 의존
 
