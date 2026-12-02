@@ -305,7 +305,7 @@ impl<'a> BenchDriver<'a> {
         Ok(device::DeviceOpen {
             instance: self.device.name.as_str().into(),
             driver: self.device.driver.value.as_str().into(),
-            address: machine::DeviceKey::for_device(self.device)
+            address: device_key(self.device)?
                 .map_err(|e| error(crate::text::address_error(e)))?
                 .as_str()
                 .into(),
@@ -357,7 +357,7 @@ impl DriverHost {
         let mut programs = Vec::new();
         for d in devices {
             let name = &d.device.name;
-            keys.push(machine::DeviceKey::for_device(d.device).map_err(|e| {
+            keys.push(device_key(d.device)?.map_err(|e| {
                 error(hbs_schema::human_text!(
                     |lang| "Device {}: {}",
                     "장비 {}: {}",
@@ -641,4 +641,26 @@ pub(super) fn event_error(event: Option<LinkEvent>) -> String {
         )
         .into(),
     }
+}
+
+/// The lock key of a device to open (ADR 0057): the normal form of its layered address, or the
+/// address's problem. A device neither bench layer gives an address has no key: its opening is
+/// refused ([`no_address`]) and no other address stands in for it. Every place that keys a device
+/// it opens or plans to open (the open request, the locks of the driver host, a bus-open intent,
+/// a recovery plan) takes its key here.
+pub(crate) fn device_key(
+    device: &Device,
+) -> Result<Result<machine::DeviceKey, hbs_bench::AddressProblem>, CliError> {
+    machine::DeviceKey::for_device(device).ok_or_else(|| no_address(device))
+}
+
+/// The refusal of an opening of a device that neither bench layer gives an address (ADR 0057):
+/// no other address stands in for it.
+pub(super) fn no_address(device: &hbs_bench::Device) -> CliError {
+    error(hbs_schema::human_text!(
+        |lang| "{}: {}",
+        "{}: {}",
+        device.name.as_str(),
+        super::layers::no_address_in(lang)
+    ))
 }

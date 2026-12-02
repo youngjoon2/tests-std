@@ -126,6 +126,7 @@ fn bench_files(folder: &Path, manual: Option<Box<c::ManualBinding>>) -> c::Bench
     .unwrap();
     c::BenchFiles {
         bench: pin(&bench),
+        bench_local: None,
         profile_chain: vec![pin(&project.join("duts").join("board_a.dut.toml"))],
         manual,
     }

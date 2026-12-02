@@ -99,6 +99,9 @@ pub struct DeviceIdentity {
     pub state: IdentityLabel,
     pub expected: Vec<(Name, String)>,
     pub reported: IdentityReport,
+    /// The layer of each of the device's bench values that has one (record version 5, ADR
+    /// 0057). `None`: a header of a version before 5.
+    pub layer: Option<crate::version5::DeviceLayers>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -287,7 +287,7 @@ fn desk3_decodes_as_before_and_its_addresses_read_as_the_table_says() {
         .map(|device| {
             (
                 device.name.as_str(),
-                TransportAddress::read(&device.address.value).map(|value| value.normal_form()),
+                TransportAddress::read(&address_of(device).value).map(|value| value.normal_form()),
             )
         })
         .collect();
@@ -468,4 +468,12 @@ fn usb_identities_keep_their_transport_and_serial_and_locations_stay_exact() {
     ] {
         assert_eq!(read(text), Err(AddressProblem::UsbIdentity), "{text:?}");
     }
+}
+
+/// The address of a device of a schema-1 file, where every device writes one.
+fn address_of(device: &hbs_bench::Device) -> &hbs_schema::Spanned<Address> {
+    device
+        .address
+        .as_ref()
+        .unwrap_or_else(|| panic!("{} has an address", device.name.as_str()))
 }

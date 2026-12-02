@@ -723,7 +723,10 @@ fn required_target_is_checked_before_open_and_saved_substitution_is_replayed() {
     )
     .value
     .unwrap();
-    assert_eq!(bench.devices[0].address.value, address);
+    assert_eq!(
+        bench.devices[0].address.as_ref().map(|a| &a.value),
+        Some(&address)
+    );
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     hbs_cli::persist_journal(
         &store,

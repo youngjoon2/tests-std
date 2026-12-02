@@ -1,13 +1,24 @@
 //! A bench file (`*.bench.toml`): the device instances of one desk and the wiring of roles to
-//! them, common and per DUT profile (design 2, design 14).
+//! them, common and per DUT profile (design 2, design 14). Schema 2 (contract change P2-C, ADR
+//! 0057; `hbs_bench.md` 33.1) is schema 1 with a device's `address` optional: the address of
+//! this PC can then come from the bench's local layer ([`crate::local`]).
 
-use hbs_schema::{Decoded, Name, Spanned, Tree, TreeEntry, TreeTable, TreeValue, TypeName};
+use hbs_schema::{
+    Decoded, Name, Spanned, Tree, TreeEntry, TreeKind, TreeTable, TreeValue, TypeName,
+};
 
 use crate::kind::BenchKind;
 use crate::read::{self, Findings, every, place_of};
 
 /// The most segments a wiring target has after its device: an endpoint and a channel.
 const TARGET_SEGMENTS_MAX: usize = 2;
+
+/// The schema numbers of a bench file: 1 (`address` required) and 2 (`address` optional,
+/// `hbs_bench.md` 33.1).
+const BENCH_SCHEMAS: [i128; 2] = [1, 2];
+
+/// The schema whose devices must write `address` (schema 2 may leave it out).
+const ADDRESS_REQUIRED_SCHEMA: i128 = 1;
 
 /// One bench file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +39,11 @@ pub struct Device {
     /// The driver id as written (`rigol.dp800`). Whether a pack declares it is the registry's
     /// question.
     pub driver: Spanned<TypeName>,
-    pub address: Spanned<Address>,
+    /// `None`: the file does not write an address (schema 2 only, `hbs_bench.md` 33.1). Never
+    /// filled with a default: a device without an address is `쓸 수 없음(주소 없음)` wherever
+    /// it would be opened (33.4). In a layered bench ([`crate::local::layer_bench`]) the range
+    /// is in the file of the layer that wrote the value.
+    pub address: Option<Spanned<Address>>,
     /// The station number of an instance on a shared bus. `None` when not written.
     pub unit: Option<u32>,
     /// `expect`: identity clues the device should report, in file order, as written.
@@ -73,6 +88,10 @@ pub struct DutWiring {
 /// Decodes the tree of a `*.bench.toml`. `expected_name` is the file name without
 /// `.bench.toml`, or `None` when the caller does not check the name rule.
 ///
+/// `schema` is 1 or 2. A device of a schema-1 file must write `address`; a device of a
+/// schema-2 file may leave it out. When `schema` itself has a finding, whether a device must
+/// write `address` is not checked.
+///
 /// The value is `None` when any diagnostic is an error. Whether a driver is declared by a
 /// pack, what the rest of an address means (that is
 /// [`TransportAddress::read`](crate::TransportAddress::read), called apart), and what
@@ -85,13 +104,23 @@ pub fn decode_bench(tree: &Tree, expected_name: Option<&str>) -> Decoded<Bench> 
     let mut devices = Some(Vec::new());
     let mut wiring = Some(Vec::new());
     let mut dut_wiring = Some(Vec::new());
+    // Whether a device must write `address` depends on `schema`: required in schema 1,
+    // optional in schema 2, and not checked when `schema` has a finding of its own (missing,
+    // unknown, not an integer), as a check that depends on a value with a finding is not made.
+    let address_required = matches!(
+        root.get("schema").map(|entry| &entry.value.kind),
+        Some(TreeKind::Integer(ADDRESS_REQUIRED_SCHEMA))
+    );
+    let read_device = |found: &mut Findings, item: &TreeEntry, place: &str| {
+        device(found, item, place, address_required)
+    };
     for entry in &root.entries {
         let key = entry.key.as_str();
         let value = &entry.value;
         match key {
-            "schema" => read::schema(&mut found, value, key),
+            "schema" => schema(&mut found, value, key),
             "name" => name = read::own_name(&mut found, entry, expected_name),
-            "device" => devices = table_of(&mut found, value, key, device),
+            "device" => devices = table_of(&mut found, value, key, read_device),
             "wiring" => wiring = wires(&mut found, value, key),
             "dut" => dut_wiring = table_of(&mut found, value, key, profile_wires),
             _ => found.add(BenchKind::KeyUnknown, entry.key_range, key),
@@ -110,12 +139,27 @@ pub fn decode_bench(tree: &Tree, expected_name: Option<&str>) -> Decoded<Bench> 
     found.finish(bench)
 }
 
+/// `schema` of a bench file: the integer 1 or 2. Any other integer is `schema-unknown`, and its
+/// words name both numbers this version reads.
+fn schema(found: &mut Findings, value: &TreeValue, place: &str) {
+    match value.kind {
+        TreeKind::Integer(number) if BENCH_SCHEMAS.contains(&number) => {}
+        TreeKind::Integer(_) => found.add_words(
+            BenchKind::SchemaUnknown,
+            value.range,
+            format!("{place}: Unknown schema version. Supported versions: 1, 2."),
+            format!("{place}: 이 판이 모르는 스키마 번호다. 아는 번호는 1, 2이다"),
+        ),
+        _ => found.add(BenchKind::ValueType, value.range, place),
+    }
+}
+
 /// A table whose entries are read one by one, in key order.
-fn table_of<T>(
+pub(crate) fn table_of<T>(
     found: &mut Findings,
     value: &TreeValue,
     place: &str,
-    item: fn(&mut Findings, &TreeEntry, &str) -> Option<T>,
+    item: impl Fn(&mut Findings, &TreeEntry, &str) -> Option<T>,
 ) -> Option<Vec<T>> {
     let table = read::table(found, value, place)?;
     every(
@@ -126,12 +170,17 @@ fn table_of<T>(
     )
 }
 
-/// `[device.<name>]`.
-fn device(found: &mut Findings, item: &TreeEntry, place: &str) -> Option<Device> {
+/// `[device.<name>]`. `address_required`: the file's schema is 1.
+fn device(
+    found: &mut Findings,
+    item: &TreeEntry,
+    place: &str,
+    address_required: bool,
+) -> Option<Device> {
     let name = read::key_name(found, item, place);
     let table = read::table(found, &item.value, place)?;
     let mut driver = None;
-    let mut address = None;
+    let mut address = Some(None);
     let mut unit = Some(None);
     let mut expect = Some(Vec::new());
     let mut settings = Some(None);
@@ -145,14 +194,19 @@ fn device(found: &mut Findings, item: &TreeEntry, place: &str) -> Option<Device>
                     range: value.range,
                 });
             }
-            "address" => address = device_address(found, value, &at),
+            "address" => address = device_address(found, value, &at).map(Some),
             "unit" => unit = read::bounded::<u32>(found, value, &at).map(Some),
             "expect" => expect = table_of(found, value, &at, clue),
             "settings" => settings = read::table(found, value, &at).cloned().map(Some),
             _ => found.add(BenchKind::KeyUnknown, entry.key_range, &at),
         }
     }
-    read::require(found, table, place, &["driver", "address"]);
+    let required: &[&str] = if address_required {
+        &["driver", "address"]
+    } else {
+        &["driver"]
+    };
+    read::require(found, table, place, required);
     Some(Device {
         name: name?,
         driver: driver?,
@@ -165,7 +219,7 @@ fn device(found: &mut Findings, item: &TreeEntry, place: &str) -> Option<Device>
 
 /// `address`: `<transport>:<rest>`. The text before the first `:` is a name; the rest is not
 /// empty and is kept as written (its form per transport is read apart, `hbs_bench.md` 31.2).
-fn device_address(
+pub(crate) fn device_address(
     found: &mut Findings,
     value: &TreeValue,
     place: &str,
@@ -189,7 +243,7 @@ fn device_address(
 }
 
 /// One entry of `expect`: a name and the text as written.
-fn clue(found: &mut Findings, entry: &TreeEntry, place: &str) -> Option<(Name, String)> {
+pub(crate) fn clue(found: &mut Findings, entry: &TreeEntry, place: &str) -> Option<(Name, String)> {
     let name = read::key_name(found, entry, place);
     let text = read::text(found, &entry.value, place).map(str::to_owned);
     name.zip(text)

@@ -510,7 +510,7 @@ pub fn persist_journal(
                 });
             }
             let recovery = m::RecoveryPlan {
-                address: m::DeviceKey::for_device(device).map_err(|failure| {
+                address: crate::bench::device_key(device)?.map_err(|failure| {
                     error(hbs_schema::human_text!(
                         |lang| "Device address: {}",
                         "장비 주소: {}",

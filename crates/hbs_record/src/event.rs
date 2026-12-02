@@ -36,10 +36,13 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// none of them stands anywhere in a record of version 1 to 3. The header member that says an AI
 /// operation started the run ([`Header::started_by`], contract 59) grows version 4 too: it stands
 /// in no header of version 1 to 3. Version 5 (contract change P2-C, `hbs_record.md`, "기록 판
-/// 5") gathers the second stage of improvements; package CALC-N1 raised it with the origin
-/// `computed` of a code command's computed value and its inputs ([`CommandValue::from`],
-/// [`LetEvent::computed_from`], [`VerdictEvent::computed_from`]), which stand nowhere in a
-/// record of version 1 to 4.
+/// 5") gathers the second stage of improvements, raised once; its members stand nowhere in a
+/// record of version 1 to 4. Package CALC-N1 added the origin `computed` of a code command's
+/// computed value and its inputs ([`CommandValue::from`], [`LetEvent::computed_from`],
+/// [`VerdictEvent::computed_from`]). Package LB-N added the two layers of a bench run's bench to
+/// the header's inputs ([`InputKind::Bench`], [`InputKind::BenchLocal`]) and the layer of each
+/// value of its devices ([`DeviceIdentity::layer`]). A record of version 5 that uses none of them
+/// has the bytes of version 4 but the header's `record`.
 pub const RECORD_VERSION: u32 = 5;
 
 /// The record versions the fold reads: versions 1 to 4 as before and this version. A line that
@@ -242,6 +245,11 @@ pub enum InputKind {
     /// A file of a profile a `duts` line lists and the run was not given, or of its chain
     /// (OD-69).
     ListedDut,
+    /// The shared layer of a bench run's bench, `<name>.bench.toml` (record version 5, ADR 0057).
+    Bench,
+    /// The local layer of a bench run's bench, `<name>.bench.local.toml`, when it was there
+    /// (record version 5, ADR 0057).
+    BenchLocal,
 }
 
 spellings!(InputKind {
@@ -253,6 +261,8 @@ spellings!(InputKind {
     Import => "import",
     Procedure => "procedure",
     ListedDut => "listed_dut",
+    Bench => "bench",
+    BenchLocal => "bench_local",
 });
 
 /// One input file of the run.

@@ -28,11 +28,15 @@
 //! (contract 59, 8, package AIC-R): the start's `requested_by` and the header's `started_by`,
 //! with the hand references `agent-start.transcript` and `agent-started.run.jsonl`. And the
 //! words of the codec's fault in both languages beside its English `Display` (package FU-LANG).
+//! And package LB-N's share of record version 5 and of the engine control (contract change P2-C,
+//! ADR 0057): the header of a bench run with both bench layers and each value's layer, the bench
+//! input's local layer, its evidence and its refusal.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
 mod arming_checks;
+mod bench_layer_header;
 mod bodies;
 mod bundle_b;
 mod bundle_c;

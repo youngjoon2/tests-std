@@ -384,14 +384,16 @@ pub fn probe(
         };
     }
     crate::bench::probe(request, install, root, out, err).inspect_err(|e| {
-        crate::text::say(
-            err,
-            &crate::console_format!(
+        // A bench whose layers cannot be used has its own line (`hbs_cli.md` "P2-C").
+        let said = match e {
+            CliError::BenchLayer(_) => crate::text::bench_error(e),
+            _ => crate::console_format!(
                 "hbs: Probe: Unavailable ({})",
                 "hbs: 탐침: 쓸 수 없음({})",
                 crate::text::bench_error(e)
             ),
-        )
+        };
+        crate::text::say(err, &said)
     })
 }
 
@@ -403,13 +405,15 @@ pub fn safe(
     err: &mut dyn Write,
 ) -> Result<SafeCode, CliError> {
     crate::bench::safe(request, install, root, out, err).inspect_err(|e| {
-        crate::text::say(
-            err,
-            &crate::console_format!(
+        // A bench whose layers cannot be used has its own line (`hbs_cli.md` "P2-C").
+        let said = match e {
+            CliError::BenchLayer(_) => crate::text::bench_error(e),
+            _ => crate::console_format!(
                 "hbs: Safing: Unavailable ({})",
                 "hbs: 안전화: 쓸 수 없음({})",
                 crate::text::bench_error(e)
             ),
-        )
+        };
+        crate::text::say(err, &said)
     })
 }

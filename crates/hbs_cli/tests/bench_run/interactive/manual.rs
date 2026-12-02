@@ -63,6 +63,28 @@ fn evidence(
             .iter()
             .any(|i| i.kind == hbs_record::InputKind::Type)
     );
+    // Record version 5 (judgment J131): the header says each device value's layer, so its inputs
+    // hold the bench's bytes (the shared layer; the case has no local layer), as a bench run's.
+    assert_eq!(
+        header
+            .inputs
+            .iter()
+            .filter(|i| i.kind == hbs_record::InputKind::Bench)
+            .count(),
+        1
+    );
+    assert!(
+        !header
+            .inputs
+            .iter()
+            .any(|i| i.kind == hbs_record::InputKind::BenchLocal)
+    );
+    assert!(header.bench.as_ref().is_some_and(|bench| {
+        !bench.devices.is_empty()
+            && bench.devices.iter().all(|d| {
+                d.layer.and_then(|layer| layer.address) == Some(hbs_schema::BenchLayer::Shared)
+            })
+    }));
     assert!(
         !header
             .inputs

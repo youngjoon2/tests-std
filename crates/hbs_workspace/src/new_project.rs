@@ -32,9 +32,10 @@ pub const NEW_PROJECT_TEST_FILE: &str = "start.hbt";
 /// A item 5).
 pub const NEW_PROJECT_TEST_TITLE: &str = "Safe state";
 
-/// The one line of a new project's `.gitignore`: the run folder of design 7 ("when a project is
-/// made, a line that keeps `.hbstudio\runs\` out of git"), as the example writes it.
-pub const NEW_PROJECT_GITIGNORE: &str = ".hbstudio/runs/\n";
+/// The lines of a new project's `.gitignore`: the run folder of design 7 ("when a project is
+/// made, a line that keeps `.hbstudio\runs\` out of git") and the local layers of the benches
+/// (ADR 0057: this PC's addresses and identities are not committed), as the example writes them.
+pub const NEW_PROJECT_GITIGNORE: &str = ".hbstudio/runs/\n*.bench.local.toml\n";
 
 /// The `.editorconfig` of a new project (design 6.10, "a new project gets an `.editorconfig`"):
 /// the indentation rules of design 6.2 for test files, spaces, two of them as the tools write.

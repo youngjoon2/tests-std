@@ -17,6 +17,7 @@ fn files() -> BenchFiles {
             path: "example.bench.toml".into(),
             sha256: "a".repeat(64),
         },
+        bench_local: None,
         profile_chain: vec![InputFile {
             path: "example.dut.toml".into(),
             sha256: "b".repeat(64),

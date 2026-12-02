@@ -18,10 +18,11 @@ use crate::support::record::{
 use crate::support::scenarios;
 
 /// FX-STOP raised the record version to 2, FX-GEN2 to 3 (judgment D-22: the header names every
-/// procedure file the run used), FX-ASK1 to 4 (the person lines), CALC-N1 to 5 (contract change
-/// P2-C: the origin `computed` and its inputs), and the fold reads versions 1 to 4 as before. The
-/// slips it catches: a writer of an old version, a fold that no longer reads the records of
-/// version 1 to 4, and a fold that reads a version it does not know.
+/// procedure file the run used), FX-ASK1 to 4 (the person lines), 5 once for contract change P2-C
+/// (CALC-N1: the origin `computed` and its inputs; LB-N: the bench layers of a bench run), and the
+/// fold reads versions 1 to 4 as before. The slips it catches: a writer of an old version, a fold
+/// that no longer reads the records of version 1 to 4, and a fold that reads a version it does
+/// not know.
 #[test]
 fn the_record_version_is_5_and_versions_1_to_4_are_still_read() {
     assert_eq!(RECORD_VERSION, 5);
@@ -34,6 +35,62 @@ fn the_record_version_is_5_and_versions_1_to_4_are_still_read() {
         fold(&numbered(vec![header_version(6), EventBody::Tail])),
         Err(FoldError::UnknownRecordVersion { record: 6 })
     );
+}
+
+/// Record version 5 (package LB-N, ADR 0057): a header names a bench run's shared and local bench
+/// layers among its inputs and the layer of each device value; a header of version 1 to 4 has no
+/// place for either (`Misplaced` at the header), and the same header without them folds as
+/// before. Neither changes the result. The slips: a fold that refuses them in version 5, one that
+/// takes them in a header of before, and one whose result depends on them.
+#[test]
+fn only_a_header_of_version_5_names_the_bench_layers() {
+    use hbs_record::version5::DeviceLayers;
+    use hbs_schema::BenchLayer;
+    let with = |version: u32, inputs: &[hbs_record::InputKind], layer: bool| {
+        let EventBody::Header(mut header) = header_version(version) else {
+            panic!("header_version gives a header");
+        };
+        for (kind, letter) in inputs.iter().zip(['1', '2']) {
+            header.inputs.push(hbs_record::InputRef {
+                kind: *kind,
+                path: format!("benches/{letter}.toml"),
+                input: digest(letter),
+            });
+        }
+        header.bench = Some(Box::new(hbs_record::BenchHeader {
+            devices: vec![hbs_record::DeviceIdentity {
+                device: "psu1".into(),
+                state: hbs_record::IdentityLabel::NotDeclared,
+                expected: Vec::new(),
+                reported: hbs_record::IdentityReport::NoQuery,
+                layer: layer.then_some(DeviceLayers {
+                    address: Some(BenchLayer::Local),
+                    ..DeviceLayers::default()
+                }),
+            }],
+        }));
+        numbered(vec![EventBody::Header(header), EventBody::Tail])
+    };
+    use hbs_record::InputKind::{Bench, BenchLocal};
+    let plain = fold(&with(5, &[], false)).unwrap();
+    for (inputs, layer) in [
+        (&[Bench][..], false),
+        (&[Bench, BenchLocal][..], false),
+        (&[][..], true),
+        (&[Bench, BenchLocal][..], true),
+    ] {
+        assert_eq!(fold(&with(5, inputs, layer)).unwrap(), plain);
+        for version in [1, 2, 3, 4] {
+            assert_eq!(
+                fold(&with(version, inputs, layer)),
+                Err(FoldError::Misplaced { n: 0 }),
+                "{version} {inputs:?} {layer}"
+            );
+        }
+    }
+    for version in [1, 2, 3, 4] {
+        assert!(fold(&with(version, &[], false)).is_ok(), "{version}");
+    }
 }
 
 /// Judgment D-22: a header of version 3 names every procedure file the run used, so two or

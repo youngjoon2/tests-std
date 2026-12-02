@@ -138,8 +138,16 @@ pub struct ProcessObservation {
 pub struct DeviceKey(pub(crate) String);
 
 impl DeviceKey {
-    pub fn for_device(device: &hbs_bench::Device) -> Result<Self, hbs_bench::AddressProblem> {
-        Self::for_address(&device.address.value)
+    /// The key of `device`'s address. `None`: the device has no address (neither layer of its
+    /// bench writes one, ADR 0057), so it has no key and is opened by no one; no other key
+    /// stands in for it.
+    pub fn for_device(
+        device: &hbs_bench::Device,
+    ) -> Option<Result<Self, hbs_bench::AddressProblem>> {
+        device
+            .address
+            .as_ref()
+            .map(|address| Self::for_address(&address.value))
     }
 
     /// Decisions 28: always the normalized address, without unit or reported identity.

@@ -425,6 +425,16 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 - **근거.** UI-5. 설계 [10장](../design/10-ui.md). [`hbs_view_bench.md`](../interfaces/hbs_view_bench.md), [`hbs_station.md`](../interfaces/hbs_station.md). 설명서 [벤치 패널](../manual/README.md#벤치-패널).
 - **크레이트.** [`hbs_view_bench`], [`hbs_station`], [`hbs_engine_client`], [`hbstudio`].
 
+#### FS-DUT-11
+
+벤치의 로컬 층: 팀이 커밋하는 공용 층 `<이름>.bench.toml` 곁의 `<이름>.bench.local.toml`이 이 PC의 장비 주소, unit, 기대 신원, 설정을 키 단위로 바꾼다.
+
+- **입구.** 벤치 파일 곁의 `<이름>.bench.local.toml`(손으로 쓴다). `hbs run --bench`, `hbs check --bench`, `hbs probe`, `hbs safe`와 엔진 모드의 벤치 사전 점검, 연결, 벤치 실행, 연결 없는 안전화가 읽는다. 새 프로젝트와 예제의 `.gitignore`가 `*.bench.local.toml`을 뺀다.
+- **규칙과 한계.** 자리는 공용 층 곁 하나뿐이고 옵션, 설정, 환경 변수로 바꾸지 않는다. 로컬 층은 공용 층에 있는 장비의 `address`, `unit`, `expect`, `settings`만 쓴다(그 밖은 `local-key-not-allowed`, `local-device-unknown`, `key-unknown`). 공용 층 `schema = 2`는 `address`를 비울 수 있고 `schema = 1`은 그대로 필수다. 두 층 모두 주소가 없는 장비는 `쓸 수 없음(주소 없음)`이다: 벤치 실행의 사전 점검이 거부하고(종료 2), 탐침은 묻지 않고, 연결 없는 안전화는 기록부 항목을 맞추지 않고, 엔진의 연결은 아무것도 열지 않고 거부한다. 로컬 층이 「없음」은 그 폴더에 그 이름의 항목이 없을 때뿐이다(판정 J131). 이름이 있는데 읽지 못하거나(대상이 없는 링크 포함), 폴더에 닿지 못하거나, 진단이 있으면 그 벤치를 쓰는 일이 원인과 함께 거부되고 공용 층만으로 진행하지 않는다. 세션의 실행과 수동 요청은 연결이 고정한 두 층과 다른 바이트면 거부되고, 그 기록은 머리의 장비 층과 같은 두 층의 바이트를 입력 사본에 담는다. 명령은 두 층을 읽은 뒤 첫 줄에 `hbs: 벤치 로컬 층: <경로>` 또는 `…: 없음`을 쓴다. 안전 지문은 합친 벤치로 짓고(로컬 `expect`가 지문을 바꾼다), 장비 잠금은 합친 주소로 건다. 벤치 실행의 기록(판 5)은 두 층의 바이트를 입력 사본에 담고 장비마다 값의 층을 적는다. 엔진은 앱이 보낸 `bench_local`을 자기가 읽은 것과 견주고 다르면 `bench_local_mismatch`로 거부한다. 앱이 로컬 층을 읽어 보내고 값마다의 층을 보이는 것은 아직이다(LB-G): 그 전까지 앱에서 로컬 층이 있는 벤치의 사전 점검과 연결은 그 거부로 끝난다.
+- **검증.** 수용 항목 없음. 시험: `crates/hbs_bench/tests/local_layers/`, `crates/hbs_files/tests/bench_layers/`, `crates/hbs_wire/tests/control/bench_layers.rs`, `crates/hbs_wire/tests/bench_layer_header/`, `crates/hbs_record/tests/fold/mod.rs`, `crates/hbs_cli/src/bench/layers/tests.rs`, `crates/hbs_cli/tests/lb_n/`, `crates/hbs_cli/tests/fx_prof/bench.rs`, `crates/hbs_cli/tests/bench_run/interactive/bench_layers.rs`(엔진 제어의 사전 점검과 연결, 포트를 열지 않음). 장비를 여는 길은 시험하지 않았다(실장비 미검증).
+- **근거.** [ADR 0057](../adr/0057-local-bench-layer.md). [`hbs_bench.md`](../interfaces/hbs_bench.md) 33절, [`hbs_files.md`](../interfaces/hbs_files.md) 41절, [`hbs_cli.md`](../interfaces/hbs_cli.md)·[`hbs_wire.md`](../interfaces/hbs_wire.md)의 「P2-C」, [`hbs_record.md`](../interfaces/hbs_record.md)의 「기록 판 5」. 설명서 [벤치의 로컬 층](../manual/README.md#벤치의-로컬-층).
+- **크레이트.** [`hbs_bench`], [`hbs_files`], [`hbs_cli`], [`hbs_wire`], [`hbs_record`], [`hbs_machine_store`].
+
 ### 1.6 스크립트 형식 (HBT)
 
 요구: [1.6절](requirements.md#16-스크립트-형식-hbt).
@@ -1679,10 +1689,10 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 
 | 기능 | 계약 | 구현 꾸러미 | 지금 판에서 |
 |---|---|---|---|
-| 로컬 벤치 층: 공용 층 `<이름>.bench.toml`과 이 PC의 `<이름>.bench.local.toml`, 값마다의 층, 주소 없음 | [ADR 0057](../adr/0057-local-bench-layer.md), `hbs_bench.md` 33절, `hbs_files.md` 41절, `hbs_wire.md`·`hbs_cli.md`의 「P2-C」 | LB-N(안전 별도 검토), LB-G | 벤치는 한 파일이고 `address`가 필수다. `*.bench.local.toml`은 읽지 않는다 |
+| 로컬 벤치 층: 공용 층 `<이름>.bench.toml`과 이 PC의 `<이름>.bench.local.toml`, 값마다의 층, 주소 없음 | [ADR 0057](../adr/0057-local-bench-layer.md), `hbs_bench.md` 33절, `hbs_files.md` 41절, `hbs_wire.md`·`hbs_cli.md`의 「P2-C」 | LB-N(안전 별도 검토), LB-G | 엔진과 명령줄의 몫은 LB-N이 넣었다([FS-DUT-11](#fs-dut-11)). 앱의 읽기, 값마다의 층 표시, 「이 PC」 구역은 LB-G다: 앱은 `bench_local`을 보내지 않아 로컬 층이 있는 벤치를 엔진이 거부한다 |
 | 실행 묶음: `*.suite.toml`, 묶음 범위, `stop_on`, `hbs run`·`check`·`plan`의 `--suite`, 여러 기록의 내보내기 | [ADR 0058](../adr/0058-run-suites.md), `hbs_bench.md` 34절, `hbs_plan.md`·`hbs_engine.md`·`hbs_cli.md`의 「P2-C」 | SUITE-N1(별도 검토), SUITE-N2, SUITE-G | `--suite`는 모르는 인자다. `hbs export`는 폴더 하나다 |
 | 계산 코드 명령: 제품 팩 `calc`(열둘), 출력 타입·따르는 차원·출처 `계산`, 손 계산 벡터 | [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」·「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | CALC-N1(별도 검토, 구현함), CALC-N2, CALC-G | 코드 명령 계약의 넓힘(출력 타입, 따르는 차원, 출처 `계산`과 근원, 묶음 D의 계산 출력과 `detail`, 콜백 거부)은 CALC-N1이 넣었다(FS-CMD-3). `packs\calc\`와 `hbs-cmd-calc.exe`, `hbs pack test`의 손 계산 벡터가 없고(CALC-N2), 화면은 출처를 근원 없이 `계산`으로만 보인다(CALC-G) |
-| 기록 판 5 | `hbs_record.md`의 「기록 판 5」 | 위의 첫 구현 꾸러미가 판을 올린다 | 쓰는 판은 5다(CALC-N1이 올렸다: 계산 출처와 근원). 로컬 층과 묶음의 멤버는 LB-N, SUITE-N1이 같은 판에 더한다 |
+| 기록 판 5 | `hbs_record.md`의 「기록 판 5」 | 위의 첫 구현 꾸러미가 판을 올린다 | 쓰는 판은 5다. 판은 한 번 올랐고 두 꾸러미의 멤버가 함께 판 5다: 계산 출처와 근원(CALC-N1), 벤치 층의 입력 `bench`·`bench_local`과 장비의 `layer`(LB-N). 묶음의 멤버는 SUITE-N1이 같은 판에 더한다 |
 
 ## 5. 수용 항목에서 기능으로
 

@@ -120,13 +120,13 @@ fn device(device: &str) -> Device {
             value: type_name("acme.drv"),
             range: AT,
         },
-        address: Spanned {
+        address: Some(Spanned {
             value: Address {
                 transport: name("tcp"),
                 rest: "localhost:1".to_owned(),
             },
             range: AT,
-        },
+        }),
         unit: None,
         expect: Vec::new(),
         settings: None,

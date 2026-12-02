@@ -1736,6 +1736,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 - **가림.** 25.4절의 가림에 `suite.path`를 더한다.
 - **Rust.** 멤버의 꼴은 이미 있는 `control::InputFile { path, sha256 }`이다. `Start::suite: Option<InputFile>`은 SUITE-N1, `BenchFiles::bench_local: Option<InputFile>`은 LB-N이 더한다: 지금 더하면 이 크레이트 밖의 구조체 식이 깨지고 코덱 없이 멤버만 선다.
+- **LB-N 뒤.** `BenchFiles::bench_local`과 그 코덱(`bench` 바로 뒤, 없으면 쓰지 않음), `EvidenceSource::BenchLocal`(`bench_local`, `BenchFile` 다음), `EvidenceAbsence::NoAddress`(`no_address`), 거부의 `detail` 철자 `control::BENCH_LOCAL_MISMATCH`(`bench_local_mismatch`. 그 철자는 이 크레이트 밖의 글에 쓸 수 없으므로 `hbs_cli`가 이 상수를 쓴다)를 더했다. 가림의 목록 `MASKED_TRANSCRIPT_FIELDS`에 `bench_local.path`를 `bench.path` 다음에 더했다(24개). 기록 머리의 몫은 아래 「기록 줄: 판 5」와 `hbs_record.md`의 「기록 판 5」다.
 
 ### 묶음 D: 계산 출력과 실패의 까닭 (ADR 0059, ACC-5.5의 동결을 고침)
 
@@ -1774,6 +1775,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `fixtures/s11/record5/v5.lines`, `suites/nightly.run.jsonl`, `calc/calc.run.jsonl` | 판 5 | 기록 줄의 왕복(구현 꾸러미) |
 
 - 이 판의 시험: `tests/command/mod.rs`의 `the_computed_output_types_hold_their_parts`(새 타입의 값과 거부 답의 철자). 손 바이트의 읽기와 쓰기, 거부는 구현 꾸러미가 쓴다(LB-N: `control.lines`, SUITE-N1: `start.lines`, CALC-N1: `calc.transcript`, `variants.lines`, 판 5 줄).
+- LB-N의 시험: `tests/control/bench_layers.rs`(`control.lines` 여섯 줄: 두 입력 몸, 근거 셋은 관찰의 장비 행 안에서, `bench_local_mismatch` 답, 그리고 `bench.preflight`·`bench.connect`의 `bench_local.path` 가림), `tests/bench_layer_header/`(`fixtures/s11/record5/v5.lines`의 첫 줄: 판 5 머리의 두 입력과 장비의 층). 철자 표의 시험(`tests/control/mod.rs`)과 가림 목록의 시험(`tests/control/masks.rs`)이 새 철자와 `bench_local.path`를 본다.
 - CALC-N1의 시험: `tests/command/mod.rs`의 `the_computed_results_of_the_variants_read_and_write_their_bytes`(받는 넷과 실패), `the_refused_shapes_of_the_variants_are_not_understood`(거부 셋과 `done`의 `detail` 쓰기), `the_refusal_of_a_computed_commands_callback_has_its_bytes`(콜백과 거부 답의 바이트), `the_calc_transcript_bodies_read_and_write_their_bytes`. 판 5 줄은 `tests/computed_lines/`(`calc.run.jsonl`의 n 8·9·10, `v5.lines`의 계산 줄 셋, 근원 원소의 `weak`(`a_not_known_input_carries_its_weak_member`), 근원 원소의 거부(`weak`의 다른 철자와 `false` 포함)). 앞 판의 묶음 D 대화록 `fixtures/s5/control/command.transcript`의 바이트는 `every_request_result_and_error_matches_the_hand_written_body_bytes`가 그대로 본다.
 - **손 기준의 고침(판정 J132 2).** `fixtures/s11/calc/calc.run.jsonl`의 n 9(계산 값의 `let`)는 명령을 `"command":"calc.abs_diff@1","output":"value"`로 썼다(P2-C의 잘못). 기록 판 2부터 `let`의 명령은 객체 `"command":{"id":…,"output":…}`다(`hbs_record.md`의 「`let`의 원천」, `fixtures/s7/ends/`, 이 크레이트의 `end_lines`). CALC-N1 수정 회차 1이 그 한 줄을 계약 철자로 고쳤고(다른 바이트는 그대로), 시험은 그 줄을 그대로 견준다(`the_let_of_the_calc_record_reads_and_writes_as_its_hand_bytes`, `hbs_cli`의 `tests/calc/`).
 - **지식 정적 입력의 따르는 타입(CALC-N1, 리뷰 F5).** `static_input`의 명령 인자와 출력의 `ty`에 철자 셋이 더해졌다: 인자 `quantity`는 `"any_quantity"`, 인자 `like:<a>`와 출력 `like = "<a>"`는 `{"like":"<a>"}`, 출력 `like_unit = "<u>"`는 `{"like_unit":"<u>"}`다(`hbs_schema::ValueType`의 `AnyQuantity`, `Like`, `LikeUnit`). 계산 출력의 `origin`은 `"computed"`다. 스냅샷 판은 2 그대로다(`hbs_knowledge_mcp.md`의 「판 2의 넓힘」). 시험: `tests/knowledge`의 `the_static_input_carries_the_following_types_of_a_code_command`(철자와 복원).

@@ -34,6 +34,10 @@ impl Binding {
                 device.name.as_str(),
                 &device.expected,
                 &device.reported,
+                selection
+                    .layers
+                    .iter()
+                    .find(|layer| layer.device == device.name),
             ));
             let driver = selection
                 .bench
@@ -337,6 +341,13 @@ impl Idle {
         };
         for file in &selection.chain.files {
             add(file, InputKind::Dut)?;
+        }
+        // The header says each device value's layer: its inputs hold the bytes of both layers
+        // after the profile chain, as a bench run's (record version 5, judgment J131). The
+        // request was refused when they are not the connection's.
+        add(&selection.shared, InputKind::Bench)?;
+        if let Some(local) = &selection.local {
+            add(local, InputKind::BenchLocal)?;
         }
         let mut types = Vec::new();
         for role in &binding.roles {

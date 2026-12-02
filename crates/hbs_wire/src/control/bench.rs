@@ -4,9 +4,18 @@
 use super::{BenchPhase, ChannelOutcome, DeviceIdentity, DevicePhase, InputFile};
 use crate::Known;
 
+/// The `detail` of the refusal `invalid_request` of a bench input whose local layer is not the
+/// one the engine reads at its own place: present or absent otherwise, at another place, or of
+/// other bytes (P2-C, ADR 0057).
+pub const BENCH_LOCAL_MISMATCH: &str = "bench_local_mismatch";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchFiles {
     pub bench: InputFile,
+    /// The bench's local layer beside `bench` as the client read it (P2-C, ADR 0057). `None`:
+    /// the client found no local layer there. The engine reads the layer at its own fixed place
+    /// and refuses with `bench_local_mismatch` when presence, place or digest differ.
+    pub bench_local: Option<InputFile>,
     pub profile_chain: Vec<InputFile>,
     /// The explicit, session-local binding inspected before equipment opening.
     pub manual: Option<Box<super::ManualBinding>>,

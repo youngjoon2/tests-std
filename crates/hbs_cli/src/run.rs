@@ -143,8 +143,10 @@ pub(crate) enum Destination<'a> {
         &'a crate::BenchRunRequest,
         &'a hbs_machine_store::read::StoreRoot,
     ),
+    /// A run of an engine bench session: the bench files the connection read (both layers,
+    /// pinned) and this PC's store.
     Session(
-        &'a hbs_wire::control::InputFile,
+        &'a hbs_wire::control::BenchFiles,
         &'a hbs_machine_store::read::StoreRoot,
     ),
 }
@@ -158,17 +160,33 @@ impl<'a> Destination<'a> {
             Self::Cli(_, root) | Self::Session(_, root) => Some(root),
         }
     }
-    fn bench(self) -> Result<Option<(hbs_files::InputFile, hbs_bench::Bench)>, CliError> {
-        let (path, pin) = match self {
-            Self::Simulation => return Ok(None),
-            Self::Cli(req, _) => (req.bench.as_path(), None),
-            Self::Session(file, _) => (std::path::Path::new(&file.path), Some(file)),
-        };
-        let (input, bench) = crate::bench::load_bench(path)?;
-        if let Some(pin) = pin {
-            crate::bench::verify_input(pin, &input)?;
+    /// The bench of the run, both layers read and layered (ADR 0057). A command's bench
+    /// writes its first line to `err` (`hbs_cli.md` "P2-C · 로컬 벤치 층"); a session's run
+    /// reads the layers the connection pinned, and nothing else.
+    pub(crate) fn bench(
+        self,
+        err: &mut dyn Write,
+    ) -> Result<Option<crate::bench::layers::LoadedBench>, CliError> {
+        use crate::bench::layers::{Said, load};
+        use hbs_files::bench_layers::LocalExpect;
+        match self {
+            Self::Simulation => Ok(None),
+            Self::Cli(req, _) => load(
+                req.bench.as_path(),
+                None,
+                &LocalExpect::Unchecked,
+                Said::Console(err),
+            )
+            .map(Some),
+            Self::Session(files, _) => {
+                let path = Path::new(&files.bench.path);
+                let shared = crate::bench::input_digest(&files.bench)?;
+                let local = crate::bench::layers::client_saw(path, files.bench_local.as_ref())?;
+                let loaded = load(path, Some(&shared), &local, Said::Quiet)?;
+                crate::bench::verify_input(&files.bench, &loaded.shared)?;
+                Ok(Some(loaded))
+            }
         }
-        Ok(Some((input, bench)))
     }
 }
 pub(crate) struct PreparedSessionRun {
@@ -192,7 +210,7 @@ impl RunOutcome {
 }
 pub(crate) fn prepare_session_run(
     request: &RunRequest,
-    bench: &hbs_wire::control::InputFile,
+    bench: &hbs_wire::control::BenchFiles,
     root: &hbs_machine_store::read::StoreRoot,
     install: &Install,
     version: &str,
@@ -230,6 +248,9 @@ fn run_target(
             .into(),
         });
     }
+    // The bench first: a command's first line names its local layer before any other line
+    // (`hbs_cli.md` "P2-C · 로컬 벤치 층").
+    let bench = equipment.bench(err)?;
     // Engine mode compares the complete chain below, after one read of each file. A leaf-only
     // expected list would incorrectly reject every extending profile as a length mismatch.
     let mut dut = request.dut.clone();
@@ -253,7 +274,6 @@ fn run_target(
         err,
         equipment.root(),
     )?;
-    let bench = equipment.bench()?;
     let Some(parent) = parent else {
         unreachable!("the loader makes the `out` it is given absolute")
     };
@@ -293,7 +313,7 @@ fn run_target(
     let simulator =
         run_inputs::for_simulator(&inputs, checked).map_err(|stopped| said(err, stopped))?;
     let root = project_root(request).map_err(|stopped| said(err, stopped))?;
-    let files = run_inputs::run_files(&inputs, &simulator.types, root.as_deref())
+    let files = run_inputs::run_files(&inputs, &simulator.types, root.as_deref(), bench.as_ref())
         .map_err(|stopped| said(err, stopped))?;
     let input_digest = run_inputs::input_digest(&inputs);
     verify_expected(request, &inputs, &input_digest).inspect_err(|error| match error {
@@ -469,8 +489,8 @@ fn run_target(
                 &runnable,
                 &PreflightInput {
                     target: match &bench {
-                        Some((_, bench)) => PreflightTarget::BenchCommands {
-                            bench,
+                        Some(loaded) => PreflightTarget::BenchCommands {
+                            bench: &loaded.bench,
                             admitted: &admissions,
                         },
                         None => PreflightTarget::SimulatedCommands {
@@ -572,9 +592,7 @@ fn run_target(
                             header,
                         },
                     })));
-                } else if let (Destination::Cli(request, root), Some((_, bench))) =
-                    (equipment, bench)
-                {
+                } else if let (Destination::Cli(request, root), Some(bench)) = (equipment, bench) {
                     let base = header.take().ok_or_else(|| {
                         crate::bench::error(hbs_schema::human_text!(
                             "Bench run has no header",

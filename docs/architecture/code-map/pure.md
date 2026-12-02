@@ -383,8 +383,8 @@ flowchart TD
 | `project.rs` | 프로젝트 파일 `hbstudio.toml`: 팩 판과 타입의 주 판 고정, 판과 판 요구의 읽기 | `Project`, `PackPin`, `TypePin`, `Version`, `VersionReq`, `decode_project` | 23 |
 | `manifest.rs` | 팩 매니페스트 `pack.toml`: 팩이 선언하는 것 전부(정적으로). 꾸러미 CALC-N1이 출력의 네 종류 키와 뿌리의 `command_vectors`를 더했다 | `PackManifest`, `DriverDecl`, `DriverBody`, `RunSpec`, `CodeCommandDecl`, `ParamSchema`, `OutputSchema`, `OutputKind`, `decode_manifest` | 24, 35 |
 | `profile_edit.rs` | 검토 중인 DUT 프로필 편집이 닿는 의미 경로를 확인한다. 범위를 모르면 거부다 | `profile_edit`, `ProfileKeyChange`, `ProfileEditError` | [DUT 프로필 제안 검사](../../interfaces/hbs_bench.md#dut-프로필-제안-검사-6단계-계약-23) |
-| `kind.rs` | 복호기 지적의 고정 이름, 심각도, 층. 계약 변경 P2-C가 로컬 층의 둘과 골격 표시 `not-in-this-stage`를 더했다(41개) | `BenchKind` | 6, 25, 33.6 |
-| `local.rs` | 벤치의 로컬 층(P2-C, ADR 0057): 로컬 층 파일의 모델과, 두 층을 합친 벤치와 값마다의 층. 복호와 합침은 골격(`not-in-this-stage`)이고 LB-N이 채운다 | `local::BenchLocal`, `local::LocalDevice`, `local::DeviceLayers`, `local::LayeredBench`, `local::decode_bench_local`, `local::layer_bench`, `local::LOCAL_SUFFIX` | 33 |
+| `kind.rs` | 복호기 지적의 고정 이름, 심각도, 층. 계약 변경 P2-C가 로컬 층의 둘과 골격 표시 `not-in-this-stage`를 더했다(41개). 골격 표시는 이제 `suite.rs`만 쓴다 | `BenchKind` | 6, 25, 33.6 |
+| `local.rs` | 벤치의 로컬 층(P2-C, ADR 0057; 본문 꾸러미 LB-N): 로컬 층 파일의 복호(공용 층의 키 `name`·`wiring`·`dut`·`driver`는 `local-key-not-allowed`)와, 두 층을 키 단위로 합친 벤치와 값마다의 층(공용 층에 없는 장비는 `local-device-unknown`). 공용 층의 판 2(`address` 선택)는 `bench.rs`가 읽는다 | `local::BenchLocal`, `local::LocalDevice`, `local::DeviceLayers`, `local::LayeredBench`, `local::decode_bench_local`, `local::layer_bench`, `local::LOCAL_SUFFIX` | 33 |
 | `suite.rs` | 실행 묶음 파일(P2-C, ADR 0058)의 모델. 복호는 골격이고 SUITE-N1이 채운다 | `suite::Suite`, `suite::SuiteEntry`, `suite::decode_suite`, `suite::SUITE_SUFFIX` | 34 |
 | `read.rs` | 복호기들이 함께 쓰는 것: 파일 하나의 지적 모음과 값 하나의 읽기. `None`을 준 읽기는 그 값에 지적 하나를 더했다 | (내부) `Findings`, `text`, `name`, `quantity` | 6, 25 |
 | `descriptor.rs` | 기술 파일의 데이터 모델과 순수 복호의 경계. 타입 레지스트리를 모르고, 타입에 대는 검사는 `hbs_plan`이 한다 | `descriptor::Descriptor`, `descriptor::decode_descriptor`, `descriptor::DescriptorKind`, `descriptor::FramingKind`, `descriptor::MAX_CHANNELS` | 32.1, 32.2, 32.4 |
@@ -612,7 +612,7 @@ flowchart TD
 | `stage_three.rs` | 계약 53의 기록 데이터와 철자: 무장, 신원, 연결, 사다리, 정지, 일시 정지, 제어 상실, 돌지 않음. 이 값은 무장 허가를 주지 않는다 | `ArmEvent`, `ArmState`, `BenchHeader`, `DeviceIdentity`, `LadderEvent`, `NotRunReason`, `RunEndEvent`, `VerificationLevel`, `MAX_RECORD_LINES`, `MAX_RECORD_LINE_BYTES` | 20 |
 | `person.rs` | 기록 판 4의 사람의 줄: `ask`가 묻고 `operator`가 알린 것과 답. 답은 장비 읽기가 아니라 `Origin`이 없다 | `PersonEvent`, `PersonCut`, `OperatorAnswer` | [기록 판 4: 사람의 줄](../../interfaces/hbs_record.md#기록-판-4-사람의-줄-fx-ask1-gen-r-21-adr-0043) |
 | `started_by.rs` | 실행을 시작한 쪽: `run.start`의 선택 멤버 `requested_by`와 머리의 선택 멤버 `started_by`. AI 조작이 시작한 실행에만 있다. 사람이 읽는 글(`text_in`)과 경고 여부(`warns`)도 여기 하나이고, 결과 보기, 실행 패널의 행, `hbs export`의 알림 줄이 부른다(꾸러미 FU-GB, main `af19d08`) | `started_by::StartedBy`, `started_by::StartedByRecord`, `started_by::AgentName`, `started_by::AgentApproval`, `StartedBy::text_in`, `StartedByRecord::text_in`, `StartedBy::warns` | [시작한 쪽](../../interfaces/hbs_record.md#시작한-쪽-계약-59-adr-0045) |
-| `version5.rs` | 기록 판 5의 새 값(계약 변경 P2-C, ADR 0057~0059): 머리 장비의 값마다의 층, 머리의 묶음, 묶음 중단의 줄, 계산 값의 근원 하나. 계산 값의 근원을 담는 멤버(`CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`)와 판 올림은 꾸러미 CALC-N1이 했고, 로컬 층과 묶음의 멤버와 갈래는 LB-N, SUITE-N1의 몫이다 | `version5::DeviceLayers`, `version5::SuiteHeader`, `version5::SuiteStopEvent`, `version5::ComputedInput` | [hbs_record.md](../../interfaces/hbs_record.md)의 「기록 판 5」 |
+| `version5.rs` | 기록 판 5의 새 값(계약 변경 P2-C, ADR 0057~0059): 머리 장비의 값마다의 층, 머리의 묶음, 묶음 중단의 줄, 계산 값의 근원 하나. 판은 한 번 올랐고 두 꾸러미의 멤버가 함께 판 5다. 계산 값의 근원을 담는 멤버(`CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`)는 CALC-N1이, 벤치 층의 멤버(`InputKind::Bench`·`BenchLocal`, `DeviceIdentity::layer`, 판 5 앞 머리의 `Misplaced`)는 LB-N이 넣었다(`event.rs`, `stage_three.rs`, `streaming.rs`). 묶음의 멤버는 SUITE-N1의 몫이다 | `version5::DeviceLayers`, `version5::SuiteHeader`, `version5::SuiteStopEvent`, `version5::ComputedInput` | [hbs_record.md](../../interfaces/hbs_record.md)의 「기록 판 5」 |
 | `fold.rs` | 기록을 판정과 종료 코드로 접는다. 결과는 기록에 저장하지 않고 늘 줄에서 다시 접는다. 판 5의 규칙 4(계산 값의 근원은 출처 `computed`의 줄에만)는 `computed_fits`다 | `fold`, `exit_code`, `RunResult`, `TestResult`, `ScopeResult`, `LineResult`, `ExitCode`, `FoldError`, `MAX_SCOPE_DEPTH` | 6, 7 |
 | `streaming.rs` | 흐르며 읽는 쪽과 조각을 읽는 쪽이 함께 쓰는 한도 있는 접기. 열린 범위와 쌓인 결과만 쥐고 사건 목록을 쥐지 않는다 | `RecordFold` | 20.3 |
 | `export.rs` | 접은 실행의 보고서 투영(JUnit, CSV). 실행이 품은 테스트 파일 사본에서 테스트 id를 읽는다 | `export`, `ExportFormat`, `ExportSource`, `ExportError`, `test_ids`, `EXPORT_VERSION` | [내보내기 판 2](../../interfaces/hbs_record.md#내보내기-판-2-fx-eng1-fr-ver-13gen-x-08gen-r-18), [AI 조작: 테스트 id의 읽기](../../interfaces/hbs_record.md#ai-조작-테스트-id의-읽기-계약-59-꾸러미-aic-f-수정-회차-2) |
@@ -628,7 +628,7 @@ flowchart TD
 
 ### 주의
 
-- 판: `RECORD_VERSION`(4), 읽는 판 `RECORD_VERSIONS_READ`(1, 2, 3, 4), `EXPORT_VERSION`(2), `LINE_EXPORT_VERSION`(1). 동결한 묶음이 자라는 규칙은 멤버와 줄을 더할 뿐 판을 올리지 않는다([interfaces.md](../interfaces.md#5-프로토콜-묶음과-동결-시점) 5절). 기준 기록을 다시 만드는 것은 계약 변경 꾸러미뿐이다(TS-15).
+- 판: `RECORD_VERSION`(5), 읽는 판 `RECORD_VERSIONS_READ`(1, 2, 3, 4, 5), `EXPORT_VERSION`(2), `LINE_EXPORT_VERSION`(1). 동결한 묶음이 자라는 규칙은 멤버와 줄을 더할 뿐 판을 올리지 않는다([interfaces.md](../interfaces.md#5-프로토콜-묶음과-동결-시점) 5절). 기준 기록을 다시 만드는 것은 계약 변경 꾸러미뿐이다(TS-15).
 - 상한: `MAX_RECORD_LINES`(1,000,000), `MAX_RECORD_LINE_BYTES`(4 MiB), `MAX_SCOPE_DEPTH`(64). `hbs_engine`의 `lib.rs`가 `MAX_SCOPE_DEPTH`를 컴파일 때 단언한다.
 - 없는 값은 없다고 보인다. 표에 없는 단위는 `UnknownUnit`, 기록에 없는 값은 빈 칸이다(I4, 정직성 규칙 6).
 - 머리의 `target`(`Source`)이 실행이 몬 대상이고, 기록의 모든 줄이 그것을 원천으로 진다(`Header`의 문서, I13). 판정은 기록에서만 접는다.

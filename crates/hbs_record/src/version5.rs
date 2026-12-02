@@ -3,14 +3,16 @@
 //! suite's stop, and an entry of a computed value's inputs.
 //!
 //! The types are real; the layer of a value is `hbs_schema::BenchLayer` and the stop words are
-//! `hbs_schema::StopOn` (one spelling table each, shared with the bench model). The members and
-//! variants that hold them in the existing types (`Header::suite`, `DeviceIdentity::layer`, `EventBody::SuiteStop`, the new
-//! spellings of `InputKind`, `ScopeKind`, `Flow` and `NotRunReason`, the computed inputs of the
-//! `command_value`, `let` and verdict lines) come with the implementation packages LB-N,
-//! SUITE-N1 and CALC-N1: adding them now would break the struct expressions and exhaustive
-//! matches of crates outside this contract package, and stand without their fold rules. The
-//! version this crate writes stays [`RECORD_VERSION`](crate::RECORD_VERSION) until the first of
-//! those packages raises it to 5.
+//! `hbs_schema::StopOn` (one spelling table each, shared with the bench model).
+//! [`RECORD_VERSION`](crate::RECORD_VERSION) was raised to 5 once, and the shares of the
+//! packages stand in it together. Package CALC-N1 (merged first, it raised the version) added the
+//! computed inputs of the `command_value`, `let` and verdict lines. Package LB-N added the inputs
+//! `bench` and `bench_local` ([`InputKind`](crate::InputKind)) and the layers of a header device
+//! ([`DeviceIdentity::layer`](crate::DeviceIdentity::layer)). The members and variants of the
+//! suite's share (`Header::suite`, `EventBody::SuiteStop`, the new spellings of `InputKind`,
+//! `ScopeKind`, `Flow` and `NotRunReason` for a suite) come with package SUITE-N1: adding them
+//! now would break the struct expressions and exhaustive matches of crates outside this crate,
+//! and stand without their fold rules.
 
 use hbs_schema::{BenchLayer, ClockName, Digest, Name, Nanos, Origin, StepRef, StopOn, Verdict};
 
