@@ -1,34 +1,42 @@
-# KEY-C 보고 (수정 회차 1)
+# KEY-C 보고 (수정 회차 2)
 - rev: 24 | package: KEY-C | status: done
-- branch: pkg/KEY-C | commit: a0b0208d4afc517fcccfd94db6648736bb0fa7e5 | gate: PASS
+- branch: pkg/KEY-C | commit: ccd6627b8bf77f36568123de4a06e32c5a7c62e2 | gate: PASS
 
-> 주도 세션이 옮김(요약). 1회차는 `report-1.md`.
+> 주도 세션이 옮김(요약). 앞 회차는 `report-1.md`, `report-2.md`.
 
 ## 변경 요약
-- **N1.** `crates/hbs_keymap/clippy.toml`을 만들었다(`clippy-pure.toml`과 같은 바이트).
-- **N2.** `AGENTS.md`를 rev 24로 올렸다. 5절 순수 칸에 `keymap`을 더하고, 규칙 1의 순서를 `… bench, keymap → plan …`으로 고쳤다.
-- **N3.** 크레이트 수를 52개로 고쳤다: `README.ko.md`, `docs/README.ko.md`, `overview.md`. `overview.md`는 표와 DR-1도 맞췄다.
-- **꾸러미 전체.**
-  - 문서: ADR 0064·0065, 설계 README·10·11·13장, ST-3·ST-8·ST-9, `interfaces.md` 4.4, `ux.md`(새 축 둘), `zed-reference.md` 27절, 요구, 기능 사양서 4.7, 용어집 6절
-  - 계약: `hbs_keymap.md`(동작 id 12.1, 키 정책 12.2: 107개, 기본 표 12.3, chord 12.4), 계약 여덟의 「계약 변경 KEY-C」 절
-  - 코드: 골격 `hbs_keymap`, `StatusWord` 여덟
-  - fixture: `fixtures/s12/keymap/`
+- **F1.** `shell.run.rerun`을 `확인이 뒤따름`으로 바꿨다.
+  - 대상이 벤치인 다시 실행은 키, 단추, 팔레트 어느 길이든 「벤치 다시 실행 확인」 창을 연다.
+    - 첫 포커스와 Escape는 [취소]다.
+    - [시작]에는 키가 없고, 무장된 동안에만 켜진다.
+    - [시작] 전에는 `Runs::start_with`를 부르지 않는다.
+  - 시뮬레이션은 지금처럼 곧바로 돈다.
+  - 고친 문서: `hbs_view_run.md`, `hbstudio.md` 9, `ux.md`, ADR 0065 결정 2·3·6, UI-20, ACC-7.20, 기능 사양서.
+  - 정책 수는 확인이 뒤따름 7, 키 없음 3, 자유 97이다. 계속과 한 걸음의 근거는 그 줄에 적었다.
+- **F2.** 사후 확인은 `cx.key_bindings()`의 모든 묶음을 본다. 키트 보호도 포함한다. `ctrl-shift-f12`를 쓰는 묶음은 두 문맥의 `MakeSafe`뿐이어야 하고, 아니면 앞의 표를 다시 등록한다.
+- **F3.**
+  - 녹화 창은 설정 창의 대화 상자 층에 뜬다. 그동안 포커스 경로에 `HbsSettings`가 있다.
+  - `intercept_keystrokes`는 잠긴 키를 막지 않는다.
+  - ACC-7.20을 다섯 경우로 넓혔다. (가)~(라)는 KEY-G1, (마)는 KEY-G2의 몫이다. KEY-G2에도 안전 검토가 붙는다.
+- **F4.** `locked.keymap.toml`에 행 여섯을 더했다. 시험 둘(`added`가 잠긴 키를 쓰면 실패, `the_locked_file_applies_no_row`)도 더했다.
+- **F5.**
+  - 처음 적용이 실패하면 `StartError::Keymap`으로 멈춘다(`키를 등록하지 못함: {원인}`).
+  - 다시 등록이 실패하면 앱을 끝낸다. 그때 엔진은 EOF 안전 순서를 탄다.
+  - 거절된 표는 배너 `키를 적용하지 못함: {원인}`으로만 보인다.
+- **F6.** 네 id의 근거를 줄마다 적었다.
+- **J133 7.**
+  - `key-missing`의 낱말은 `키 항목 없음`, `action-missing`의 낱말은 `동작 항목 없음`이다.
+  - 6절에 「어느 문맥이든」을 적었다.
+  - 접두부 차례를 6절과 ADR 0065에 적었다.
 
 ## gate 출력
 ```
 [gate] PASS (core: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)
 ```
-읽는 크레이트 열둘의 시험이 2403개 통과했다. 뿌리 `Cargo.toml`·`Cargo.lock`이 바뀌었으니 나머지는 전체 gate가 본다.
+읽는 크레이트 열둘의 시험이 2404개 통과했다.
 
-## 남은 것
-- 이어받기 안내의 「51개」는 주도 세션이 고친다.
-- 뒤 꾸러미가 정할 이름: G1, G2, G3의 몫이다.
-- `hbs_keymap.md` 16절의 5번(실제 키보드의 시스템 키)은 소유자 확인이 필요하다.
+## 리드에게 요청
+- KEY-G1 지시에 넣을 것: 벤치 다시 실행 확인, (가)~(라), 사후 확인과 적용 실패의 시험, 지금의 다시 실행 시험을 창에 답하게 고치는 것.
+- KEY-G2 지시에 넣을 것: 안전 검토, (마).
 
-## 안전 검토가 볼 곳
-- ADR 0065의 결정 1~9
-- `hbs_keymap.md` 12.2(확인이 뒤따름 6, 키 없음 3, 「실행과 디버그」의 `shell.run.rerun`, 「벤치」)
-- 잠긴 키: 5.3, 6, 8.1, 9.1, 9.6, `catalog.rs`의 `LOCKED_*`
-- 적용 함수: `hbstudio.md`와 `hbs_ui.md`의 「계약 변경 KEY-C」
-
-REPORT KEY-C a0b0208d4afc517fcccfd94db6648736bb0fa7e5 gate=PASS
+REPORT KEY-C ccd6627b8bf77f36568123de4a06e32c5a7c62e2 gate=PASS
