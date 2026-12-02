@@ -23,8 +23,10 @@ const INDEX_CHUNK: usize = 256;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Indexed {
     pub(crate) value: FileIndex,
-    groups: Arc<[(Arc<str>, hbs_text::LineId)]>,
+    pub(crate) groups: Arc<[(Arc<str>, hbs_text::LineId)]>,
     pub(crate) profile: Option<Arc<ProjectProfile>>,
+    /// What a suite file declares (ADR 0058); `None` for any other entry.
+    pub(crate) suite: Option<Arc<crate::ProjectSuite>>,
     pub(crate) lines: Arc<[Option<NonZeroU32>]>,
 }
 
@@ -35,6 +37,7 @@ impl Indexed {
             value,
             groups: Arc::from([]),
             profile: None,
+            suite: None,
             lines: Arc::from([]),
         }
     }
@@ -148,6 +151,7 @@ pub(crate) fn index_file(path: &Path) -> Indexed {
                 lines: lines.into(),
                 groups,
                 profile: None,
+                suite: None,
             }
         }
         Err(error) => Indexed::of(FileIndex::Unreadable(error)),

@@ -57,6 +57,9 @@ mod new_project;
 mod places;
 #[cfg(feature = "fixtures")]
 mod project;
+// Package SUITE-G: the run suite files of a project (ADR 0058).
+#[cfg(feature = "fixtures")]
+mod suites;
 // Package FX-PRJ: the project check (`hbs_workspace.md` 27.32.1).
 #[cfg(feature = "fixtures")]
 mod project_check;

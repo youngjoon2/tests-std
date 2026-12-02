@@ -314,6 +314,16 @@ impl RunPanel {
 - 묶음이 `duts`를 선언했으면 DUT 칸은 그 목록이고 `묶음이 정함` / `Set by the suite`이라고 보인다. 다른 프로필을 고르는 길은 없다.
 - 실행 패널의 머리는 묶음의 이름을 단다: `실행 묶음 · nightly` / `Run suite · nightly`. 묶음 중단으로 끝난 실행의 끝 사실은 `미평가(묶음 중단)`의 돌지 않은 테스트 수다(`Info`).
 
+**SUITE-G가 구현했다.**
+
+- **표면.** `RunSettingsView::select_suite(Option<Arc<Path>>)`(고름, `None`은 파일을 고르는 설정으로 돌아감), `RunSettingsView::row_words()`(목록이 그리는 행의 제목과 곁의 글, 차례대로). `RunSettingsFrame`에 `suites: Option<Arc<[SuiteChoice]>>`(프로젝트의 묶음 파일과 스캔이 읽은 `hbs_workspace::ProjectSuite`), `chosen_suite: Option<Arc<Path>>`, `profiles_set_by_suite: bool`이 더해졌다. `RunFrame::suite: Option<SharedString>`은 `실행 묶음 · <이름>`이다(지금 실행이 묶음의 것일 때만).
+- **행.** 프로젝트에 묶음 파일이 있으면 테스트 행 다음, 대상 앞에 구역 `실행 묶음` / `Run suites`와 묶음마다 행 `실행 묶음 · <이름>`이 선다. 곁의 글은 `항목 <n>` / `<n> entries`, 고른 것은 `선택됨`, 스캔이 읽지 못한 묶음은 그 파일 이름과 `쓸 수 없음(<줄>:<칸> · <진단>)`이다. 고르면 테스트 구역의 파일 행과 범위 행 대신 항목 행이 선다: 제목은 항목의 파일(프로젝트에서의 경로), 곁의 글은 항목의 선택 `태그 · a, b · 테스트 · <이름>`(없으면 `파일`)이다. 항목 행을 누르면 `쓸 수 없음(묶음이 정함)`이다.
+- **고름.** 고른 묶음의 항목(스캔이 엔진처럼 푼 절대 경로)이 `chosen_files`이고 범위는 `RunScope::File`이다. `select_files`, `select_scope`는 `쓸 수 없음(묶음이 정함)`으로 거부한다. 묶음이 `duts`를 선언했으면 `chosen_profiles`는 그 목록(묶음의 차례)이고 작업공간의 DUT는 그 첫 것이다(사람이 고를 때와 같은 확인, 나가는 배선 포함). 그동안 `select_dut`, `select_duts`, `toggle_dut`와 프로필 행은 `쓸 수 없음(묶음이 정함)`이다. 프로젝트에 없는 프로필을 선언한 묶음과, 벤치 대상에서 프로필 둘 이상을 선언한 묶음은 고르지 않는다. 읽지 못한 묶음은 그 진단의 글로 거부한다. 다시 스캔하면 고른 묶음의 항목과 프로필이 새 읽기를 따른다.
+- **확인.** 고른 묶음을 스캔이 읽지 못하면 `쓸 수 없음(<까닭>)`, 디버그를 켜면 `쓸 수 없음(실행 묶음은 디버그 실행이 없음)`이다(판단: 디버그 시작의 중단점은 한 파일의 계획에서 풀리고, 묶음 범위가 든 계획의 중단점 풀이는 이 꾸러미의 몫이 아니다). 묶음 파일이나 범위 파일이 저장 안 된 열린 문서면 확인은 `저장하고 실행`이고 그 파일이 저장할 문서에 든다.
+- **시작(`launch.rs`).** 항목의 파일을 여러 파일의 실행처럼 열고 준비된 입력을 기다린다. 저장이 끝난 뒤 배경에서 `hbs_workspace::read_suite`로 묶음 파일과 범위 파일을 다시 읽고(`찾는 중`), 그 항목이 고른 때의 항목과 다르면 `고른 뒤에 실행 묶음이 바뀜` / `The run suite changed since it was chosen`으로 시작하지 않는다. 요청의 파일 경로는 묶음이 푼 항목의 경로이고(엔진이 `suite_entries`를 그 경로로 대 본다), `RunChoices::suite`는 묶음 파일과 이름과 `hbs_workspace::suite_run_digest`의 다이제스트다. 실행 입력에 묶음 파일, 범위 파일과 그 가져온 파일이 더해진다. 마지막 실행 다시는 같은 묶음을 다시 읽어 돈다.
+- **끝 사실.** 묶음 중단이 남긴 돌지 않은 테스트는 한 줄 `미평가(묶음 중단) · <수>`(`Info`, `hbs_runs::suite_stopped_text_in`)이고, 다른 끝의 돌지 않은 테스트는 지금처럼 하나씩이다.
+- **시험.** `tests/run/suite_g.rs`: `a_suite_is_chosen_and_its_entries_are_the_runs_files`(묶음 행과 읽지 못한 묶음, 고른 묶음의 항목·범위·선택 글, 파일과 범위의 거부, 디버그의 거부, 고름 풀기), `a_suites_declared_profiles_are_the_runs`(선언한 프로필과 그 차례, 프로필 고름의 거부), `the_panel_names_the_suite_and_counts_what_its_stop_left`(손 기록 `nightly.opened.run.jsonl`의 머리와 끝 사실, 두 언어). 실제 엔진으로 도는 것은 `hbstudio`의 `tests/suite_g`(`hbs run --suite`의 기록과 같음)다.
+
 ## 계약 변경 KEY-C: 벤치 다시 실행의 확인 (판정 J133, ADR 0065의 결정 3)
 
 키를 사람이 바꿀 수 있게 되어(ADR 0064) 동작마다 키 정책을 정했다. 마지막 실행 다시(`shell.run.rerun`, 기본 키 `Ctrl+Shift+F5`)의 정책은 `확인이 뒤따름`이다([hbs_keymap.md](hbs_keymap.md) 12.2절). 그래서 벤치를 대상으로 한 다시 실행은 언제나 사람의 창을 연다.

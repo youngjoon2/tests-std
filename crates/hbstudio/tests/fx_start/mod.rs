@@ -36,7 +36,7 @@ const PAIR_B: &str = "tests/pair_b.hbt";
 const ECU_A: &str = "duts/ecu_a.dut.toml";
 const ECU_B: &str = "duts/ecu_b.dut.toml";
 
-fn supervised(name: &str) -> bool {
+pub(crate) fn supervised(name: &str) -> bool {
     hbs_testkit::supervise(
         name,
         hbs_testkit::Limits {
@@ -47,12 +47,12 @@ fn supervised(name: &str) -> bool {
 }
 
 /// The events of an entity in order, awaited one at a time.
-struct Events<E> {
+pub(crate) struct Events<E> {
     pending: Rc<RefCell<(VecDeque<E>, Option<Waker>)>>,
     _subscription: gpui::Subscription,
 }
 impl<E: Clone + 'static> Events<E> {
-    fn watch<T: EventEmitter<E>>(h: &mut AppHarness, entity: &Entity<T>) -> Self {
+    pub(crate) fn watch<T: EventEmitter<E>>(h: &mut AppHarness, entity: &Entity<T>) -> Self {
         let pending = Rc::new(RefCell::new((VecDeque::new(), None::<Waker>)));
         let sink = pending.clone();
         let subscription = h.cx.update(|cx| {
@@ -69,7 +69,7 @@ impl<E: Clone + 'static> Events<E> {
             _subscription: subscription,
         }
     }
-    async fn next(&self) -> E {
+    pub(crate) async fn next(&self) -> E {
         poll_fn(|cx| {
             let mut pending = self.pending.borrow_mut();
             match pending.0.pop_front() {
@@ -85,7 +85,7 @@ impl<E: Clone + 'static> Events<E> {
 }
 
 // gpui advances virtual timers while parked; the real child's heartbeat needs them.
-fn heartbeat(h: &mut AppHarness) {
+pub(crate) fn heartbeat(h: &mut AppHarness) {
     h.cx.executor()
         .advance_clock(Duration::from_millis(hbs_station::HEARTBEAT_INTERVAL_MS));
     h.settle();
@@ -93,7 +93,7 @@ fn heartbeat(h: &mut AppHarness) {
 
 /// The assembly over the scratch install with the example open, `opened` open in a tab and
 /// `ecu_a` chosen from the palette, as a person does.
-fn launch(cx: &mut TestAppContext, scratch: &ScratchApp, opened: &str) -> AppHarness {
+pub(crate) fn launch(cx: &mut TestAppContext, scratch: &ScratchApp, opened: &str) -> AppHarness {
     let inputs = crate::support::engine::install(scratch);
     // A copy of `ecu_a` that pins its own image's digest (FR-FNB-27). The digest is the one of
     // the example's `build/ecu_a/app.elf`, read here (`hbs run` checks it, not this test).
@@ -132,7 +132,7 @@ fn launch(cx: &mut TestAppContext, scratch: &ScratchApp, opened: &str) -> AppHar
 }
 
 /// F4: the run settings of the active tab.
-fn settings(h: &mut AppHarness) -> Entity<RunSettingsView> {
+pub(crate) fn settings(h: &mut AppHarness) -> Entity<RunSettingsView> {
     editor::press(h, "f4");
     h.main_window().draw();
     h.settle();
@@ -141,11 +141,11 @@ fn settings(h: &mut AppHarness) -> Entity<RunSettingsView> {
 }
 
 /// The settings' own path of the project file `relative` (a test file or a DUT profile).
-fn listed(scratch: &ScratchApp, relative: &str) -> Arc<Path> {
+pub(crate) fn listed(scratch: &ScratchApp, relative: &str) -> Arc<Path> {
     Arc::from(scratch.project_path(relative).as_path())
 }
 
-fn update<R>(
+pub(crate) fn update<R>(
     h: &mut AppHarness,
     view: &Entity<RunSettingsView>,
     change: impl FnOnce(&mut RunSettingsView, &mut gpui::Context<RunSettingsView>) -> R,
@@ -157,7 +157,7 @@ fn update<R>(
 }
 
 /// The settings' confirmation, as its button does.
-fn confirm(h: &mut AppHarness, view: &Entity<RunSettingsView>) {
+pub(crate) fn confirm(h: &mut AppHarness, view: &Entity<RunSettingsView>) {
     let confirmed = h
         .main_window()
         .update(|w, cx| view.update(cx, |v, cx| v.confirm(w, cx)));
@@ -168,7 +168,7 @@ fn confirm(h: &mut AppHarness, view: &Entity<RunSettingsView>) {
 }
 
 /// The runs that end until `count` of them ended, then the session's exit.
-async fn ended(
+pub(crate) async fn ended(
     h: &mut AppHarness,
     runs: &Events<RunsEvent>,
     session: &Events<StationEvent>,
@@ -202,7 +202,7 @@ async fn ended(
     ended
 }
 
-fn watch(h: &mut AppHarness) -> (Events<RunsEvent>, Events<StationEvent>) {
+pub(crate) fn watch(h: &mut AppHarness) -> (Events<RunsEvent>, Events<StationEvent>) {
     let (runs, station) = h.read(|a, _| {
         (
             a.models().runs().unwrap().clone(),
@@ -214,11 +214,11 @@ fn watch(h: &mut AppHarness) -> (Events<RunsEvent>, Events<StationEvent>) {
 
 /// `hbs run <args> --simulated --out <scratch>\<out>` of the scratch install, in the project:
 /// its one run folder.
-fn command_line(scratch: &ScratchApp, args: &[&str], out: &str) -> PathBuf {
+pub(crate) fn command_line(scratch: &ScratchApp, args: &[&str], out: &str) -> PathBuf {
     let out = scratch.root().join(out);
     let mut all: Vec<OsString> = vec!["run".into()];
     all.extend(args.iter().map(|arg| {
-        if arg.ends_with(".hbt") || arg.ends_with(".dut.toml") {
+        if arg.ends_with(".hbt") || arg.ends_with(".dut.toml") || arg.ends_with(".suite.toml") {
             scratch.project_path(arg).into_os_string()
         } else {
             OsString::from(arg)
@@ -259,7 +259,7 @@ fn command_line(scratch: &ScratchApp, args: &[&str], out: &str) -> PathBuf {
 /// The record of the app's run `run` is the record of the command line's in `cli`, the header's
 /// masked fields excepted (`hbs_wire.md` 8: the tool's version, the run id, the start time, the
 /// inputs' paths): the same header otherwise and the same lines after it, byte for byte.
-fn same_record(run: &RunView, cli: &Path) {
+pub(crate) fn same_record(run: &RunView, cli: &Path) {
     let app = run
         .folder
         .as_deref()

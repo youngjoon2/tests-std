@@ -56,6 +56,8 @@ pub enum Section {
     Tests,
     Commands,
     Profiles,
+    /// The run suite files (ADR 0058, `hbs_view_explorer.md` "P2-C").
+    Suites,
 }
 
 impl Section {
@@ -72,6 +74,10 @@ impl Section {
             Self::Profiles => lang.label(
                 "A profile declares the role names tests use, their device types and limits, and the simulation model.",
                 "프로필은 테스트가 쓰는 역할 이름, 장비 타입과 한계, 시뮬레이션 모델을 정합니다.",
+            ),
+            Self::Suites => lang.label(
+                "A run suite runs several test files in one run. Select one to open its file.",
+                "실행 묶음은 테스트 파일 여럿을 한 실행으로 돌립니다. 고르면 그 파일을 엽니다.",
             ),
         }
     }
@@ -215,7 +221,7 @@ pub fn script_rows(
     snapshot: &ProjectSnapshot,
     expanded: &ExpandedSet,
     filter: &TagFilter,
-    open: [bool; 3],
+    open: [bool; 4],
     chosen: Option<&Path>,
 ) -> Vec<ExplorerRow> {
     let mut rows = Vec::new();
@@ -233,6 +239,7 @@ pub fn script_rows(
         ),
         (Section::Commands, lang.label("Commands", "명령")),
         (Section::Profiles, lang.label("DUT profiles", "DUT 프로필")),
+        (Section::Suites, lang.label("Run suites", "실행 묶음")),
     ] {
         let expanded_section = open[section.index()];
         rows.push(ExplorerRow {
@@ -418,6 +425,15 @@ pub fn script_rows(
                         }
                     }
                 }
+                (Section::Suites, Some(FileKind::Suite)) => {
+                    count += 1;
+                    if !expanded_section {
+                        continue;
+                    }
+                    let mut row = suite_row(lang, snapshot, number, entry);
+                    row.depth = 1;
+                    rows.push(row);
+                }
                 (Section::Tests, _)
                     if expanded_section
                         && (entry.kind == EntryKind::Link
@@ -498,6 +514,12 @@ fn expanded_rows(
                 if layers.shared_of(entry).is_none() {
                     rows.push(lone_local_row(lang, number, entry));
                 }
+            }
+            // A run suite file (ADR 0058): its file name, what the scan read of it.
+            EntryKind::File if snapshot.kind(number) == Some(FileKind::Suite) => {
+                let mut row = suite_row(lang, snapshot, number, entry);
+                row.label = last_segment(&entry.path);
+                rows.push(row);
             }
             EntryKind::File if snapshot.kind(number) == Some(FileKind::Bench) => {
                 let file = FileFacts::of(lang, snapshot, number);
@@ -714,6 +736,47 @@ fn lone_local_row(lang: hbs_ui::UiLanguage, number: u32, entry: &ProjectEntry) -
             lang.label("No shared layer", "공용 층 없음"),
         )),
         icon: Some(Icon::Warning),
+    }
+}
+
+/// The row of a run suite file (ADR 0058, `hbs_view_explorer.md` "P2-C"): the suite's name and
+/// how many entries it has (`nightly`, `항목 2`), the list icon; a suite the scan could not read is
+/// its file name with why, and warns, as an unreadable test file does. Activating it opens the file.
+fn suite_row(
+    lang: hbs_ui::UiLanguage,
+    snapshot: &ProjectSnapshot,
+    number: u32,
+    entry: &ProjectEntry,
+) -> ExplorerRow {
+    let (label, note, icon) = match snapshot.suite(number) {
+        Some(hbs_workspace::ProjectSuite::Ready(facts)) => {
+            let n = facts.entries.len();
+            (
+                SharedString::from(facts.name.to_string()),
+                SharedString::from(hbs_ui::ui_format!(lang, "{n} entries", "항목 {n}")),
+                Icon::Outline,
+            )
+        }
+        Some(hbs_workspace::ProjectSuite::Unavailable(words)) => (
+            last_segment(&entry.path),
+            SharedString::from(lang.select(&words.english, &words.korean).clone()),
+            Icon::Warning,
+        ),
+        None => (
+            last_segment(&entry.path),
+            SharedString::new_static(lang.label("Searching", EXPLORER_SCANNING)),
+            Icon::Outline,
+        ),
+    };
+    ExplorerRow {
+        entry: Some(number),
+        test: None,
+        depth: entry.depth,
+        label,
+        kind: ExplorerRowKind::File { expanded: None },
+        detail_style: TreeDetailStyle::Note,
+        note: Some(note),
+        icon: Some(icon),
     }
 }
 

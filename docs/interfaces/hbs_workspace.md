@@ -2303,6 +2303,29 @@ impl LocalSection {
 - **안전 잠금.** `Documents::set_safety_locked`가 `FileKind::BenchLocal` 문서에도 걸린다(`DutProfile`, `Bench`와 같다): 무장 동안 로컬 층의 편집과 저장은 `SafetyLocked`다. 로컬 층의 `address`와 `expect`는 벤치의 접속과 신원이다.
 - **시험.** `tests/bench_local/mod.rs`(단위 시험, `src/bench_local.rs`가 묶는다): `the_rows_are_the_hand_layers_values_with_the_layer_that_wrote_each`(손 두 층과 `layered.cases`, 없는 층), `a_first_edit_makes_the_local_layer_beside_the_bench`(손 바이트, 쓰기 전에는 아무것도 없음, 그 사이 생긴 파일을 바꾸지 않음), `an_edit_changes_only_its_key_and_a_write_needs_the_bytes_read`(주석과 다른 키가 그대로, 넣기·새 표·지우기, 디스크에서 바뀌면 쓰지 않음), `an_edit_the_engine_would_refuse_is_refused_and_writes_nothing`, `a_broken_local_layer_is_shown_with_its_cause_and_left_as_it_is`(허용 밖 키, 자리의 폴더, 다른 이름의 벤치 파일), `the_inspection_reads_the_local_layer_beside_the_bench`(점검 파일의 경로와 다이제스트, 없음, 읽지 못함), `the_saved_declaration_is_the_layered_bench`, `a_local_layer_document_is_read_only_while_the_safety_fields_are`(안전 잠금의 편집과 저장 거부).
 
+## 꾸러미 SUITE-G: 실행 묶음 (계약 변경 P2-C, ADR 0058)
+
+앱 쪽의 묶음 파일 읽기와 묶음 실행의 다이제스트다. 화면은 `hbs_view_explorer.md`, `hbs_view_run.md`, `hbs_view_results.md`의 「P2-C」다.
+
+```rust
+pub struct SuiteEntryFacts { pub file: Arc<Path>, pub tags: Arc<[Name]>, pub tests: Arc<[Arc<str>]> }
+pub struct SuiteFacts { pub name: Arc<str>, pub entries: Arc<[SuiteEntryFacts]>, pub scope: Option<Arc<Path>>, pub stop_on: Arc<[StopOn]>, pub duts: Option<Arc<[Arc<Path>]>> }
+pub enum ProjectSuite { Ready(Arc<SuiteFacts>), Unavailable(LocalizedText) }
+pub struct SuiteScopeRead { pub file: AnalysisInput, pub imports: Arc<[AnalysisInput]> }
+pub struct SuiteRead { pub file: AnalysisInput, pub facts: Arc<SuiteFacts>, pub scope: Option<SuiteScopeRead> }   // files(): 묶음, 범위, 범위가 가져온 파일
+pub fn suite_facts(path: &Path, bytes: &[u8]) -> Result<SuiteFacts, LocalizedText>;   // 읽지 않는다
+pub fn read_suite(path: &Path) -> Result<SuiteRead, LocalizedText>;                    // 디스크를 읽는다: 배경에서
+pub fn suite_run_digest(read: &SuiteRead, entries: &[Arc<RunInputs>]) -> Option<Digest>;
+impl ProjectSnapshot { pub fn suite(&self, entry: u32) -> Option<&ProjectSuite>; }
+```
+
+- **복호와 경로.** `suite_facts`는 `hbs_files::parse_toml`과 `hbs_bench::suite::decode_suite`(이름은 파일 이름에서 `.suite.toml`을 뺀 것)만 쓴다. 경로(항목, `scope`, `duts`)는 엔진처럼 푼다: `hbs_files::resolve_sibling`(묶음 파일에서) 뒤 `std::path::absolute`(`..`를 덜어 낸다). 그래서 엔진의 `suite_entries`·`suite_duts` 대조와 같은 경로다. 복호에 오류가 있으면 첫 오류 진단의 `<줄>:<칸> · <진단의 글>`(두 언어), TOML이 아니면 `TOML이 아니다: <원인>`이다.
+- **스캔.** 스캔은 `FileKind::Suite` 항목마다 저장된 바이트를 `InputClass::Suite`의 한도로 읽어 `ProjectSuite`를 둔다(`ProjectSnapshot::suite`). 프로젝트 안의 묶음 파일을 저장하면 DUT 프로필처럼 다시 스캔한다.
+- **열린 문서.** `text_layer::language`가 `FileKind::Suite`를 TOML(`Decoder::Suite`)로 읽는다: 레지스트리 층의 발견이 `decode_suite`의 진단이다(파일 이름의 이름으로). 앞 판은 `Unread`였다.
+- **실행의 읽기.** `read_suite`는 묶음 파일을 다시 읽어(다이제스트와 함께) 복호하고, 범위 파일을 테스트 파일의 한도(`InputClass::Test`)로 읽고 가져오기를 닫는다(`close_imports`, 분석과 같은 읽기). 가져온 파일을 읽지 못하면 그 `InputProblem`의 글이다.
+- **다이제스트.** `suite_run_digest`는 `hbs_files::suite_run_inputs_digest`에 엔진의 적재기와 같은 줄을 준다(`hbs_cli`의 `run_inputs.rs`): 묶음, 범위, 항목의 테스트 파일(항목 차례), 첫 항목의 DUT 사슬·모델·절차 파일, 범위의 가져온 파일 뒤에 항목마다의 가져온 파일, 항목들이 부른 목록 프로필(잎의 경로로 한 번씩, 항목 차례), 레지스트리. 항목의 몫은 `RunInputs`가 지닌 줄별 다이제스트(`parts`, 크레이트 안)다. `entries`가 비면 `None`이다.
+- **시험.** `tests/suites/mod.rs`: `the_scan_reads_each_suite_file_as_the_engine_decodes_it`(손 묶음 `nightly`의 사실, 거부하는 손 묶음 넷의 `*.diag` 자리, 두 언어), `a_suite_runs_digest_is_the_one_the_engine_checks`(`start.lines` 첫 몸의 `input_sha256`과 손 기록 머리의 묶음·범위 다이제스트), `an_open_suite_document_shows_its_decoders_findings`.
+
 ## 꾸러미 CALC-G: 계산 명령의 도움말과 완성 (ADR 0059)
 
 - **`FormHelp::outputs: Arc<[hbs_catalog::Output]>`(새 멤버).** 선언의 출력이 선언 차례로 든다: 코드 명령의 출력(타입 `like`·`like_unit`·고정 단위·`int` 따위와 출처 `computed`), 읽기의 칸, 동작의 출력. 출력이 없는 선언(그룹, 스트림, 벤더 동작)은 빈 목록이다. 선언에서 그대로 옮기고 짓지 않는다. 명령 패널이 도움말 카드에 보인다(`hbs_view_command.md`의 「CALC-G」).

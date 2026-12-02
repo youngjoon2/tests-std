@@ -52,7 +52,7 @@ use hbs_workspace::{CheckLayer, DocumentAnalysis, DocumentId, EditMerge, Finding
 use crate::support::Services;
 
 /// Opens the file at `path` as a document and lets the read and what follows end.
-fn open(services: &Services, path: &Path, cx: &mut TestAppContext) -> DocumentId {
+pub(crate) fn open(services: &Services, path: &Path, cx: &mut TestAppContext) -> DocumentId {
     let asked = services
         .documents
         .update(cx, |documents, cx| documents.open(path, cx));
@@ -72,7 +72,7 @@ fn open(services: &Services, path: &Path, cx: &mut TestAppContext) -> DocumentId
 }
 
 /// Opens the folder `root` in the project service and lets the scan and the registry build end.
-fn open_folder(services: &Services, root: &Path, cx: &mut TestAppContext) {
+pub(crate) fn open_folder(services: &Services, root: &Path, cx: &mut TestAppContext) {
     let opened = services
         .project
         .update(cx, |project, cx| project.open_folder(root, cx));
@@ -88,13 +88,13 @@ fn choose_profile(services: &Services, dut: Option<&Path>, cx: &mut TestAppConte
 }
 
 /// Sets the context's DUT profile to `dut` and lets what follows end.
-fn set_profile(services: &Services, dut: Option<&Path>, cx: &mut TestAppContext) {
+pub(crate) fn set_profile(services: &Services, dut: Option<&Path>, cx: &mut TestAppContext) {
     choose_profile(services, dut, cx);
     cx.run_until_parked();
 }
 
 /// The published analysis of `id`; there must be one.
-fn published(
+pub(crate) fn published(
     services: &Services,
     id: DocumentId,
     cx: &mut TestAppContext,
@@ -109,7 +109,11 @@ fn published(
 }
 
 /// The text of the open document `id`.
-fn text_of(services: &Services, id: DocumentId, cx: &mut TestAppContext) -> Arc<TextDocument> {
+pub(crate) fn text_of(
+    services: &Services,
+    id: DocumentId,
+    cx: &mut TestAppContext,
+) -> Arc<TextDocument> {
     let snapshot = services
         .documents
         .read_with(cx, |documents, _| documents.snapshot(id));

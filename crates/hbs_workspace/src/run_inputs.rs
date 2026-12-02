@@ -14,6 +14,30 @@ pub struct RunInputs {
     pub dut: Arc<Path>,
     pub digest: Digest,
     pub out: Arc<Path>,
+    /// The digests [`RunInputs::digest`] is made of, by their lines (`hbs_files.md` 29.3): what a
+    /// run suite's digest puts together from its entries (`crate::suite_run_digest`, ADR 0058).
+    pub(crate) parts: Arc<RunInputParts>,
+}
+
+/// A listed profile read for a run: the path of its leaf, and the digests of its chain and its
+/// procedure files.
+pub(crate) type ListedDigests = (Arc<Path>, Arc<[Digest]>);
+
+/// The digests of one test file's run inputs by the lines of the run input digest
+/// (`hbs_files.md` 29.3), each list in its order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RunInputParts {
+    pub(crate) test: Digest,
+    /// The files the test file's imports reach, in closure order.
+    pub(crate) imports: Arc<[Digest]>,
+    /// The DUT profile chain, leaf first.
+    pub(crate) dut: Arc<[Digest]>,
+    pub(crate) sim: Option<Digest>,
+    pub(crate) procedure: Arc<[Digest]>,
+    /// Each listed profile read: the path of its leaf and the digests of its chain and its
+    /// procedure files, in the order the assembly lists them.
+    pub(crate) listed: Arc<[ListedDigests]>,
+    pub(crate) registry: Digest,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -115,7 +139,11 @@ pub(crate) struct Source<'a> {
     pub out: Arc<Path>,
 }
 
-fn imported_files(closed: &hbs_plan::Closure<'_>) -> Result<Vec<InputFile>, RunInputsReason> {
+/// The files the imports of `closed` reach, the root left out, in closure order; the first import
+/// that could not be read is the problem (its file is the importing one).
+pub(crate) fn imported_files(
+    closed: &hbs_plan::Closure<'_>,
+) -> Result<Vec<InputFile>, Arc<InputProblem>> {
     use hbs_plan::ImportTarget;
     use hbs_script::NodeKind;
 
@@ -155,13 +183,13 @@ fn imported_files(closed: &hbs_plan::Closure<'_>) -> Result<Vec<InputFile>, RunI
                     hbs_schema::human_text!("Reader message: {detail}", "읽기 원문: {detail}")
                 }
             };
-            return Err(RunInputsReason::Input(Arc::new(InputProblem {
+            return Err(Arc::new(InputProblem {
                 path: Arc::from(Path::new(path)),
                 cause: InputCause::Import {
                     name: name.to_string(),
                     detail,
                 },
-            })));
+            }));
         }
         if index > 0 {
             inputs.push(InputFile {
@@ -206,7 +234,7 @@ pub(crate) fn saved(
     };
     let closed = closure(path, text, script, &test.digest, reader);
     let imports = match &closed {
-        Some(closed) => imported_files(closed)?,
+        Some(closed) => imported_files(closed).map_err(RunInputsReason::Input)?,
         None => Vec::new(), // A non-Unicode root can reach this layer only without imports.
     };
     // The bench layer's read and input (`hbs_cli.md` 20.4 A6, A8, A10; package FX-GEN-W2): the
@@ -281,6 +309,24 @@ pub(crate) fn saved(
         dut: Arc::from(leaf),
         digest: run_inputs_digest(&digests.as_inputs()),
         out,
+        parts: Arc::new(RunInputParts {
+            test: test.digest.clone(),
+            imports: imports.iter().map(|f| f.digest.clone()).collect(),
+            dut: chain.files.iter().map(|f| f.digest.clone()).collect(),
+            sim: sim.as_ref().map(|f| f.digest.clone()),
+            procedure: procedure.iter().map(|f| f.digest.clone()).collect(),
+            listed: listed
+                .iter()
+                .filter_map(|chain| {
+                    let leaf = chain.first()?;
+                    Some((
+                        Arc::from(leaf.path.as_path()),
+                        chain.iter().map(|f| f.digest.clone()).collect(),
+                    ))
+                })
+                .collect(),
+            registry: ready.snapshot().content.clone(),
+        }),
     }))
 }
 

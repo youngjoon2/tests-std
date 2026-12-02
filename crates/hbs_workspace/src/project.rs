@@ -284,6 +284,12 @@ impl ProjectSnapshot {
     pub fn profile(&self, entry: u32) -> Option<&crate::ProjectProfile> {
         self.index.slot(entry as usize)?.profile.as_deref()
     }
+
+    /// What the suite file of entry `entry` declares, from its saved bytes as the scan read them,
+    /// or why it could not be read (ADR 0058). `None` for any other entry.
+    pub fn suite(&self, entry: u32) -> Option<&crate::ProjectSuite> {
+        self.index.slot(entry as usize)?.suite.as_deref()
+    }
     /// The entries that are open documents with unsaved edits, ascending (contract 27 row a2,
     /// 27.16). Their index rows are of the saved bytes, not of the text the user sees.
     pub fn unsaved(&self) -> &[u32] {
@@ -715,7 +721,8 @@ impl Project {
                     .snapshot(id)
                     .is_some_and(|doc| doc.path.starts_with(root))
             });
-        if in_project && kind_of(&file) == FileKind::DutProfile {
+        // A suite file's facts are of the scan too (ADR 0058): its save scans again.
+        if in_project && matches!(kind_of(&file), FileKind::DutProfile | FileKind::Suite) {
             self.scan(cx);
             return;
         }

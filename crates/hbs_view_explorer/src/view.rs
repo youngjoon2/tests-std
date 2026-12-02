@@ -111,7 +111,7 @@ struct Shown {
 struct Inputs {
     chosen: Option<Arc<Path>>,
     folders: bool,
-    sections: [bool; 3],
+    sections: [bool; 4],
     lang: hbs_ui::UiLanguage,
     snapshot: Arc<ProjectSnapshot>,
     expanded: Arc<ExpandedSet>,
@@ -138,7 +138,7 @@ pub struct ExplorerView {
     caret_target: Option<(u64, u32, Option<u32>)>,
     folders: bool,
     root_open: bool,
-    sections: [bool; 3],
+    sections: [bool; 4],
     mode_focus: [FocusHandle; 2],
     root_focus: FocusHandle,
     docked_tools: bool,
@@ -246,7 +246,7 @@ impl ExplorerView {
             caret_target: None,
             folders: false,
             root_open: true,
-            sections: [true; 3],
+            sections: [true; 4],
             docked_tools: false,
             root_focus: hbs_ui::focus_handle(tab_index + 5, cx),
             mode_focus: [

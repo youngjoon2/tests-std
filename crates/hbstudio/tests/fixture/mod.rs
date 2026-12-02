@@ -373,7 +373,8 @@ fn the_explorer_rows_group_the_scripts_of_the_contract_27_snapshot() {
             [
                 (Section::Tests, true, Some("2")),
                 (Section::Commands, true, Some("0")),
-                (Section::Profiles, true, Some("0"))
+                (Section::Profiles, true, Some("0")),
+                (Section::Suites, true, Some("0"))
             ]
         );
         assert_eq!(rows.len(), sections.len() + scripts.len());

@@ -82,7 +82,9 @@ mod key_g1;
 
 mod fx_safe;
 mod fx_start;
+// Package SUITE-G: a run suite chosen in the run settings runs as `hbs run --suite` does.
 mod stage6;
+mod suite_g;
 
 mod fx_live;
 mod test_formats;

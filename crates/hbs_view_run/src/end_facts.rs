@@ -34,14 +34,23 @@ pub(crate) fn lines(lang: hbs_ui::UiLanguage, outcome: &RunOutcome) -> Arc<[(Sha
         ))
     });
     bounded(lang, &mut out, cut, Icon::Warning);
-    let unrun = result.not_run.iter().map(|test| {
-        format!(
-            "{} · {}",
-            hbs_runs::not_run_verdict_in(model, test.reason),
-            test.title
-        )
-    });
+    // A run suite's stop left the tests after it unrun (ADR 0058): one fact, how many, as
+    // `미평가(묶음 중단) · 3`; any other end's unrun tests one row each.
+    let unrun = result
+        .not_run
+        .iter()
+        .filter(|test| !hbs_runs::left_by_suite_stop(test))
+        .map(|test| {
+            format!(
+                "{} · {}",
+                hbs_runs::not_run_verdict_in(model, test.reason),
+                test.title
+            )
+        });
     bounded(lang, &mut out, unrun, Icon::Info);
+    if let Some(stopped) = hbs_runs::suite_stopped_text_in(model, &result.not_run) {
+        out.push((stopped.into(), Icon::Info));
+    }
     let errors = result.node_errors.iter().map(|error| {
         let cause = match &error.cause.text {
             Some(text) => format!("{} · {text}", error.cause.kind),

@@ -13,7 +13,12 @@ fn bench(bench: &Path, profile: &Path, armed: bool) -> StationSnapshot {
     let mut snapshot = BenchSnapshot::default();
     snapshot.connection = Some(7);
     snapshot.files = Some(Arc::new(
-        Station::bench_files((bench, &"b".repeat(64)), &[(profile, &"a".repeat(64))]).unwrap(),
+        Station::bench_files(
+            (bench, &"b".repeat(64)),
+            None,
+            &[(profile, &"a".repeat(64))],
+        )
+        .unwrap(),
     ));
     snapshot.observation = Some(Arc::new(BenchObservation {
         session: 7,

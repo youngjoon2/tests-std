@@ -402,6 +402,13 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 - `*.bench.local.toml`은 그 벤치 행의 자식으로 `이 PC` / `This PC`이라는 행이다(파일 이름을 따로 무리 짓지 않는다). 공용 층 없이 로컬 층만 있으면 그 행은 `Warning`과 `공용 층 없음` / `No shared layer`이다.
 - `hbs_files::kind_of`의 새 종류(`FileKind::Suite`, `FileKind::BenchLocal`)가 행의 아이콘을 고른다: 묶음은 목록, 로컬 층은 벤치의 아이콘과 같다(`ux.md` 3절의 「라벨의 아이콘」에 그 꾸러미가 적는다).
 
+**SUITE-G가 정한 읽기(묶음 파일).**
+
+- **자리.** 테스트 보기(`script_rows`)의 넷째 구역 `실행 묶음` / `Run suites`(`Section::Suites`, DUT 프로필 다음)다. `script_rows`의 펼침 인자는 `[bool; 4]`이고 처음에는 넷 모두 펼쳐 있다. 머리의 수는 묶음 파일 수다. 묶음 행은 깊이 1, `ExplorerRowKind::File { expanded: None }`이고 활성화하면 그 파일을 연다.
+- **행.** 스캔이 읽은 묶음(`hbs_workspace::ProjectSnapshot::suite`, `ProjectSuite::Ready`)은 글이 묶음의 이름, 메모가 `항목 <n>` / `<n> entries`, 아이콘이 `Outline`(목록)이다. 읽지 못한 묶음(`ProjectSuite::Unavailable`)은 글이 파일 이름, 메모가 그 까닭(복호의 첫 오류 `<줄>:<칸> · <진단>`, 읽기나 TOML의 거부), 아이콘이 `Warning`이다. 아직 읽지 않았으면 메모 `찾는 중`.
+- **폴더 보기.** 묶음 파일의 행은 글이 파일 이름이고 메모와 아이콘은 위와 같다.
+- **시험.** `tests/explorer/rows.rs`의 `the_run_suites_are_their_own_section_with_their_entries_count`(두 언어, 읽은 묶음과 읽지 못한 묶음, 폴더 보기).
+
 **LB-G가 정한 읽기(로컬 층 파일).** 묶음 쪽은 SUITE-G의 몫이다.
 
 - **자리.** 폴더 보기(거르기 없음, `visible_rows`)의 일이다. 벤치 파일은 테스트 보기의 무리에 들지 않고, 태그 거르기는 테스트 파일만 남기므로 거기에도 행이 없다.

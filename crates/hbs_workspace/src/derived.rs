@@ -1044,6 +1044,14 @@ pub(crate) fn toml_findings(
             .into_iter()
             .collect(),
         Decoder::TypeFile => decode_type(tree, units).diagnostics,
+        // A suite file's own name is its file name's (ADR 0058), as the engine decodes it.
+        Decoder::Suite => {
+            let name = path
+                .file_name()
+                .and_then(OsStr::to_str)
+                .and_then(|name| name.strip_suffix(hbs_bench::suite::SUITE_SUFFIX));
+            hbs_bench::suite::decode_suite(tree, name).diagnostics
+        }
     };
     (
         found(diagnostics, CheckLayer::Registry).collect(),

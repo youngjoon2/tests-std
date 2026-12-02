@@ -89,6 +89,11 @@ mod registry;
 mod run_inputs;
 mod scan;
 pub mod scenario_file;
+mod suite;
+pub use suite::{
+    ProjectSuite, SuiteEntryFacts, SuiteFacts, SuiteRead, SuiteScopeRead, read_suite, suite_facts,
+    suite_run_digest,
+};
 mod schedule;
 mod settings;
 mod snapshot;

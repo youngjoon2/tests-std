@@ -333,6 +333,32 @@ impl RunResults {
             _ => Cow::Borrowed(Path::new(&first.path)),
         })
     }
+    /// The run suite of a suite run (record version 5, ADR 0058): its name, the digest of its
+    /// file and its stop policy, from the header. `None`: the run is no suite run.
+    pub fn suite(&self) -> Option<&hbs_record::version5::SuiteHeader> {
+        self.header.suite.as_ref()
+    }
+    /// The entries of a suite run, in entry order (ADR 0058, `hbs_runs.md` "P2-C"): the digest of
+    /// each entry's test file, as the header lists its test inputs (the engine writes them in the
+    /// order of the start, the entries' order), each once. Empty for a run that is no suite run.
+    /// The results of an entry are the tests and the file scope of its digest.
+    pub fn suite_entries(&self) -> Vec<&Digest> {
+        if self.header.suite.is_none() {
+            return Vec::new();
+        }
+        let mut entries: Vec<&Digest> = Vec::new();
+        for input in self
+            .header
+            .inputs
+            .iter()
+            .filter(|input| input.kind == hbs_record::InputKind::Test)
+        {
+            if !entries.contains(&&input.input) {
+                entries.push(&input.input);
+            }
+        }
+        entries
+    }
     /// The record's last line when it ended without its LF (judgment D-11). The result holds
     /// the whole lines before it, and has no tail, so it is incomplete.
     pub fn torn_line(&self) -> Option<&TornRecordLine> {

@@ -156,12 +156,24 @@ pub(super) enum LaunchEvent {
 /// each, in this order), the image overrides, real speed and the debug mode.
 #[derive(Clone, Debug)]
 pub(super) struct LaunchChoice {
+    /// The run is this run suite's (ADR 0058): `files` are its entries' test files.
+    pub suite: Option<SuiteLaunch>,
     pub files: Vec<Arc<Path>>,
     pub scope: RunScope,
     pub profiles: Vec<Arc<Path>>,
     pub images: Arc<[RunImage]>,
     pub real_time: bool,
     pub mode: Option<bool>,
+}
+/// The run suite a launch runs (ADR 0058, `hbs_view_run.md` "P2-C"): the suite file, its
+/// entries' test files in entry order as the run settings knew them, and its scope file. The
+/// suite is read again when its run starts (`hbs_workspace::read_suite`): the entries it then
+/// names must be these.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SuiteLaunch {
+    pub path: Arc<Path>,
+    pub files: Vec<Arc<Path>>,
+    pub scope: Option<Arc<Path>>,
 }
 /// The image overrides and real speed of a launch, the same for each of its runs, and whether
 /// the launch is the person's rerun of the last run.
@@ -173,6 +185,8 @@ struct Extras {
     /// target it starts on is the bench, it asks before its start request. It belongs to the
     /// launch and ends with it, so no other start asks.
     rerun: bool,
+    /// The run suite of each run of the launch.
+    suite: Option<Arc<SuiteLaunch>>,
 }
 struct Pending {
     mode: Option<bool>,
@@ -187,6 +201,10 @@ struct Pending {
     /// The analysis key of each document's inputs, the request and its choices, while the
     /// session opens.
     request: Option<(Vec<AnalysisKey>, RunRequest, RunChoices)>,
+    /// The run suite's read for this run (ADR 0058), once it came; and the ticket of the read
+    /// under way.
+    suite_read: Option<Arc<hbs_workspace::SuiteRead>>,
+    suite_reading: Option<Arc<()>>,
 }
 /// The test files of a launch being opened as documents (a file the person chose that no tab
 /// holds, or the files of a rerun).
@@ -317,6 +335,7 @@ impl Launch {
         self.review_for_rerun = true;
         self.operation_bench = start.bench;
         let choice = LaunchChoice {
+            suite: None,
             files: vec![start.file.clone()],
             scope: start.scope.clone(),
             profiles: vec![profile],
@@ -561,6 +580,12 @@ impl Launch {
         if choice.profiles.is_empty() {
             return refuse("no DUT profile selected", "DUT 프로필을 고르지 않음");
         }
+        if choice.suite.is_some() && choice.mode.is_some() {
+            return refuse(
+                "a run suite has no debug run",
+                "실행 묶음은 디버그 실행이 없음",
+            );
+        }
         if choice.mode.is_some() && (choice.files.len() > 1 || choice.profiles.len() > 1) {
             return refuse(
                 "a debug run takes one test file and one DUT profile",
@@ -582,6 +607,7 @@ impl Launch {
             images: choice.images.clone(),
             real_time: choice.real_time,
             rerun: false,
+            suite: choice.suite.map(Arc::new),
         };
         if choice.profiles.len() > 1 {
             let profiles: Arc<[Arc<Path>]> = choice.profiles.iter().cloned().collect();
@@ -757,6 +783,8 @@ impl Launch {
             saved: false,
             extras: opening.extras,
             request: None,
+            suite_read: None,
+            suite_reading: None,
         });
         self.advance(wait_stale, cx)
     }
@@ -799,10 +827,19 @@ impl Launch {
         // (judgment J133, J149), whatever the last run's target was.
         let mut files = vec![request.file.path.clone()];
         files.extend(choices.more.iter().map(|more| more.file.path.clone()));
+        // A suite's run again is its suite's (ADR 0058): read again, its entries the files.
+        let suite = choices.suite.as_ref().map(|suite| {
+            Arc::new(SuiteLaunch {
+                path: suite.file.path.clone(),
+                files: files.clone(),
+                scope: None,
+            })
+        });
         let extras = Extras {
             images: choices.images.clone(),
             real_time: choices.real_time,
             rerun: true,
+            suite,
         };
         self.prepare(
             files,
@@ -827,6 +864,7 @@ impl Launch {
             || self.confirming.is_some()
             || p.request.is_some()
             || p.resolving.is_some()
+            || p.suite_reading.is_some()
             || !p.saving.is_empty()
         {
             return Ok(());
@@ -863,6 +901,21 @@ impl Launch {
                         return Ok(());
                     }
                     readies.push(ready);
+                }
+            }
+        }
+        // A run suite reads the saved bytes of its file and its scope file (ADR 0058): open ones
+        // with unsaved edits are saved first, as the run's other inputs are.
+        if let Some(suite) = &extras.suite
+            && !saved
+        {
+            for path in std::iter::once(&suite.path).chain(suite.scope.iter()) {
+                let dirty = self
+                    .id(path, cx)
+                    .and_then(|id| self.documents.read(cx).snapshot(id))
+                    .is_some_and(|d| d.dirty);
+                if dirty && !unsaved.contains(path) {
+                    unsaved.push(path.clone());
                 }
             }
         }
@@ -1030,6 +1083,17 @@ impl Launch {
                         return Ok(());
                     }
                 }
+                // A run suite's file and scope are read now, after every save (ADR 0058).
+                let suite_read = match &extras.suite {
+                    Some(suite) => match p.suite_read.clone() {
+                        Some(read) => Some(read),
+                        None => {
+                            self.read_suite(suite.path.clone(), cx);
+                            return Ok(());
+                        }
+                    },
+                    None => None,
+                };
                 let context = self.context.read(cx).snapshot();
                 let target = match authorized_target(self.station.read(cx), &context) {
                     Ok(t) => t,
@@ -1038,7 +1102,12 @@ impl Launch {
                         return Err(e);
                     }
                 };
-                let (mut request, mut choices) = match make_request(&readies, scope, &extras) {
+                let made =
+                    make_request(&readies, scope, &extras).and_then(|made| match &suite_read {
+                        Some(read) => with_suite(made, read, &readies, &extras),
+                        None => Ok(made),
+                    });
+                let (mut request, mut choices) = match made {
                     Ok(made) => made,
                     Err(e) => {
                         self.fail(crate::words(|lang| e.text(lang)), cx);
@@ -1124,6 +1193,37 @@ impl Launch {
                 }
             }
         }
+    }
+    /// Reads the run suite at `path` on the background executor for the pending run (ADR 0058);
+    /// the run goes on when the read comes, or fails with its words.
+    fn read_suite(&mut self, path: Arc<Path>, cx: &mut Context<Self>) {
+        let ticket = Arc::new(());
+        if let Some(p) = &mut self.pending {
+            p.suite_reading = Some(ticket.clone());
+        }
+        self.set_work(WorkStep::Inputs, cx);
+        let task = cx.background_spawn(async move { hbs_workspace::read_suite(&path) });
+        cx.spawn(async move |this, cx| {
+            let read = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(p) = this.pending.as_mut().filter(|p| {
+                    p.suite_reading
+                        .as_ref()
+                        .is_some_and(|t| Arc::ptr_eq(t, &ticket))
+                }) else {
+                    return;
+                };
+                p.suite_reading = None;
+                match read {
+                    Ok(read) => {
+                        p.suite_read = Some(Arc::new(read));
+                        let _ = this.advance(true, cx);
+                    }
+                    Err(words) => this.fail(words, cx),
+                }
+            });
+        })
+        .detach();
     }
     /// Starts the prepared run on the session that is ready now (a bench run's session is the
     /// bench's): `Runs::start_with`, the one start request of a launch.
@@ -1785,7 +1885,66 @@ fn make_request(
         // The run panel's start and "마지막 실행 다시" are a person's (contract 59, 8): the
         // start says nobody else started it.
         started_by: None,
+        suite: None,
     };
+    Ok((request, choices))
+}
+/// The request of a run suite's run (ADR 0058, `hbs_runs.md` "P2-C") made of the request of its
+/// entries' run: the suite as `read` now names it, its entries the run's files in entry order
+/// (each by the path the engine resolves from the suite, its bytes those the workspace prepared),
+/// the suite's files among the run's inputs, and the run input digest of the whole suite. The
+/// entries `read` names must be the launch's files: a suite changed since it was chosen is said,
+/// not run.
+fn with_suite(
+    (mut request, mut choices): (RunRequest, RunChoices),
+    read: &hbs_workspace::SuiteRead,
+    readies: &[Arc<RunInputs>],
+    extras: &Extras,
+) -> Result<(RunRequest, RunChoices), RunPanelError> {
+    let changed = || {
+        error(crate::words(|lang| {
+            lang.label(
+                "The run suite changed since it was chosen",
+                "고른 뒤에 실행 묶음이 바뀜",
+            )
+        }))
+    };
+    let entries: Vec<&Arc<Path>> = read.facts.entries.iter().map(|e| &e.file).collect();
+    let chosen: Vec<&Arc<Path>> = extras
+        .suite
+        .as_ref()
+        .map(|suite| suite.files.iter().collect())
+        .unwrap_or_default();
+    if entries != chosen || entries.len() != readies.len() {
+        return Err(changed());
+    }
+    let input_digest = hbs_workspace::suite_run_digest(read, readies).ok_or_else(changed)?;
+    request.file.path = entries[0].clone();
+    let more: Vec<RunMoreFile> = choices
+        .more
+        .iter()
+        .zip(&entries[1..])
+        .map(|(more, path)| RunMoreFile {
+            file: RunInputFile {
+                path: (*path).clone(),
+                digest: more.file.digest.clone(),
+            },
+            input_digest: more.input_digest.clone(),
+        })
+        .collect();
+    choices.more = more.into();
+    let mut inputs = request.inputs.to_vec();
+    for input in read.files().map(file) {
+        if !inputs.contains(&input) {
+            inputs.push(input);
+        }
+    }
+    request.inputs = inputs.into();
+    choices.suite = Some(hbs_runs::RunSuite {
+        file: file(&read.file),
+        name: read.facts.name.clone(),
+        input_digest,
+    });
     Ok((request, choices))
 }
 pub(super) fn confirm_state(lang: hbs_ui::UiLanguage, state: RunInputsState) -> ConfirmState {
