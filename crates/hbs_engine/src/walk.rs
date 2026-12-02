@@ -2478,13 +2478,14 @@ fn weak_origin(weak: bool, slots: &value::Slots, test: &hbs_plan::PlanTestExpr) 
 }
 
 /// The origin a weak name rests on: its own, or for a computed value (ADR 0059) its first weak
-/// input's. A verdict line whose ground is an operand gives that origin and no inputs, so the
-/// origin `computed` never stands there without them (record version 5, rule 4).
+/// input's (a weak origin, or a "not known" value, L5). A verdict line whose ground is an
+/// operand gives that origin and no inputs, so the origin `computed` never stands there without
+/// them (record version 5, rule 4).
 fn weak_ground(filled: &Filled) -> Origin {
     let input = filled
         .inputs
         .as_ref()
-        .and_then(|inputs| inputs.iter().find(|input| input.origin.is_weak()));
+        .and_then(|inputs| inputs.iter().find(|input| value::weak_input(input)));
     match (filled.origin, input) {
         (Some(Origin::Computed), Some(input)) => input.origin,
         (Some(origin), _) => origin,

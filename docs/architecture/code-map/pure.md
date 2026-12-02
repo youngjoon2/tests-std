@@ -537,7 +537,7 @@ flowchart TD
 | `walk.rs` | 계획의 파일 범위 걷기(파일 `setup`, 고른 테스트, 파일 `teardown`, 해제). 노드 목록마다 프레임 하나, 폴링하는 줄. 이 계층에서 가장 큰 파일(6,071줄) | (내부) `Walk`, `step`, `leave_all`, `release_scope` | 5.2~5.6, 16.6~16.11 |
 | `judge.rs` | 판정: 조건 대 값, 창 밖 `expect`의 한 번 읽기, 폴링 줄의 표본, 채널의 끝 상태. 표본의 구간은 그 읽기의 교환 구간(호스트가 준 시각)이고, 어댑터가 값과 함께 보고한 시각은 기록만 한다 | (내부) `holds`, `check`, `end_state` | 5.3, 5.4, 5.7, 16.5, 16.7, 16.8, 16.12 |
 | `stream.rs` | 사건 관찰자: 구독의 연속성과 워터마크, 사건 읽기를 보는 줄의 판정. 줄은 장벽으로 무장한다 | (내부) `Subscription`, `EventLine` | 16.3, 16.4, 16.7, 16.8, 16.13 |
-| `value.rs` | 줄이 돌 때 푸는 계획 값, `let`과 반복 변수의 칸, 안전 상태 확인 조건의 값을 선언된 타입에 묶기 | (내부) `resolve`, `Slots`, `bind` | 16.11 |
+| `value.rs` | 줄이 돌 때 푸는 계획 값, `let`과 반복 변수의 칸, 안전 상태 확인 조건의 값을 선언된 타입에 묶기. 계산 값의 근원(`inputs_of`)과 근원 원소의 약함(`weak_input`: 약한 출처나 「모름」 낱말, 꾸러미 CALC-N1) | (내부) `resolve`, `Slots`, `bind`, `inputs_of`, `weak_input` | 16.11 |
 | `control.rs` | 명령 경계에서의 명시적 제어: 사람의 정지, 실행의 끝, 끝 뒤에 받은 끝. 호스트 타이머 혼자 권한을 주지 않는다 | (내부) `Control`, `say_end` | 17.12.1~17.12.3, [FX-STOP](../../interfaces/hbs_engine.md#fx-stop-사람의-정지와-기록-fr-판정-96-d-1) |
 | `command.rs` | 엔진 안의 걸린 외부 코드 명령 하나. 어댑터는 형식 역할에 대고, 호스트가 연결의 요청 id를 엔진의 호출에 잇는다. 계산 명령(꾸러미 CALC-N1)은 근원을 지니고 콜백을 거부하며, 출력은 그 호출의 타입으로 대조한다 | `command::Invocation`, `command::Launch`, `command::Callback`, `command::Input`, `command::Effect`, `command::prepare`, `command::place_in_call`, `command::unit_in_call` | [5단계 계약 39 · 코드 명령](../../interfaces/hbs_engine.md#5단계-계약-39--코드-명령) |
 | `manual.rs` | 수동 조작: 살아 있는 세션과 같은 일회용 `CheckedCall`을 쓴다 | `manual::Request` | [계약 39의 디버그·수동·코드 명령 제어](../../interfaces/hbs_engine.md#계약-39의-디버그수동코드-명령-제어-판정-80) |

@@ -165,9 +165,29 @@ struct Ran {
 
 /// Runs `text` on the fan's profile; the fan's `speed` reads `speed_origin`'s 1200 rpm, each
 /// launch is answered as `adapter` says.
-fn run(text: &str, speed_origin: Origin, mut adapter: Adapter) -> Ran {
+fn run(text: &str, speed_origin: Origin, adapter: Adapter) -> Ran {
     let registry = calc_registry();
-    let dut = fan_profile();
+    let speed = rpm(&registry, "1200");
+    drive(
+        text,
+        registry,
+        fan_profile(),
+        "fan",
+        ("speed", speed, speed_origin),
+        adapter,
+    )
+}
+
+/// Runs `text` on `dut` with `registry`, the one role `role` opened; every read of it answers
+/// the field `reading` (name, value, origin), each launch is answered as `adapter` says.
+fn drive(
+    text: &str,
+    registry: Registry,
+    dut: DutProfile,
+    role: &str,
+    reading: (&'static str, Value, Origin),
+    mut adapter: Adapter,
+) -> Ran {
     let plan = runnable(&[text], &registry, &dut);
     let mut engine = match Engine::new(
         plan,
@@ -178,17 +198,17 @@ fn run(text: &str, speed_origin: Origin, mut adapter: Adapter) -> Ran {
         Ok(engine) => engine,
         Err(error) => panic!("the engine does not take the plan: {error:?}"),
     };
-    let speed = rpm(&registry, "1200");
+    let (field, value, origin) = reading;
     let mut port = Twin::new(&registry, &dut, None).on_call(move |call, now| {
         Hooked::Instead(Input::Reply {
             serial: call.serial,
             reply: CallReply::Done {
-                values: vec![observed("speed", speed.clone(), speed_origin, now)],
+                values: vec![observed(field, value.clone(), origin, now)],
             },
             at: point(now),
         })
     });
-    let mut input = started(&["fan"]);
+    let mut input = started(&[role]);
     let now = Nanos(0);
     let mut ran = Ran {
         lines: Vec::new(),
@@ -304,6 +324,7 @@ fn input(arg: &str, origin: Origin) -> ComputedInput {
     ComputedInput {
         arg: name(arg),
         origin,
+        not_known: false,
     }
 }
 
@@ -480,14 +501,10 @@ fn the_callbacks_of_a_computed_command_are_refused_and_the_call_goes_on() {
     );
     assert_eq!(ran.calls, 0);
     assert_eq!(ran.answers.len(), 3);
+    // The refusal the host writes with the contract's word (`computed_command`), not a plain
+    // `rejected` (review F6).
     for answer in &ran.answers {
-        assert_eq!(
-            *answer,
-            Answer::Rejected(Detail {
-                kind: "rejected".to_owned(),
-                text: Some("a computed command reaches no device".to_owned()),
-            })
-        );
+        assert_eq!(*answer, Answer::RefusedComputed);
     }
     assert!(
         !ran.lines
@@ -617,4 +634,189 @@ fn a_weak_computed_operand_makes_the_line_inconclusive_with_its_weak_origin() {
     assert_eq!(judged[0].origin, Some(Origin::CommandedUnconfirmed));
     assert_eq!(judged[0].computed_from, None);
     assert_eq!(judged[0].value, None);
+}
+
+/// The type file of the hand-made type `lab.door@1`: one level `state` of three words whose
+/// `unknown` the field declares "not known" (L5), read back from what was set.
+const DOOR: &str = "type = \"lab.door@1\"
+per_channel = false
+safe = \"none\"
+
+[reading.state]
+class = \"level\"
+values = [\"open\", \"shut\", \"unknown\"]
+not_known = [\"unknown\"]
+origin = \"setpoint_readback\"
+poll_period = \"100 ms\"
+
+[twin]
+";
+
+/// The pack `lab` with the type `lab.door@1` ([`DOOR`]) and the computed command
+/// `lab.pick@1`: one argument `state` of the door's three words, one integer output `value`.
+fn door_registry() -> Registry {
+    use hbs_schema::fixtures::{TreeBuilder, TreeItem};
+    let text = TreeItem::text;
+    let tree = TreeBuilder::new("door", DOOR)
+        .pair("type", text("lab.door@1"))
+        .pair("per_channel", TreeItem::boolean(false))
+        .pair("safe", text("none"))
+        .header(&["reading", "state"])
+        .pair("class", text("level"))
+        .pair(
+            "values",
+            TreeItem::array(vec![text("open"), text("shut"), text("unknown")]),
+        )
+        .pair("not_known", TreeItem::array(vec![text("unknown")]))
+        .pair("origin", text("setpoint_readback"))
+        .pair("poll_period", text("100 ms"))
+        .header(&["twin"])
+        .finish();
+    let pack = PackPart {
+        place: PackPlace::Project,
+        folder: "lab".to_owned(),
+        manifest: Some(ManifestPart {
+            csv_map: None,
+            id: type_name("lab"),
+            version: "1.0.0".to_owned(),
+            license: "MIT".to_owned(),
+            has_program_driver: false,
+            code_commands: vec![CodeDeclaration {
+                id: token("lab.pick@1"),
+                roles: Vec::new(),
+                params: vec![param("state", "(open|shut|unknown)")],
+                outputs: vec![CodeOutput {
+                    name: name("value"),
+                    kind: Some(CodeOutputKind::Type(token("int"))),
+                    origin: Origin::Computed,
+                    class: token("level"),
+                }],
+                effects: Vec::new(),
+                host_only: true,
+                source: "independent test declaration".into(),
+            }],
+            drivers: Vec::new(),
+        }),
+        state: PackState::Enabled,
+        digest: Some(digest('e')),
+        pin: PinFit::NotPinned,
+        types: vec![hbs_catalog::TypeFilePart {
+            file: "types/door.type.toml".to_owned(),
+            digest: digest('f'),
+            tree,
+            text: DOOR.to_owned(),
+        }],
+        groups: Vec::new(),
+        problems: Vec::new(),
+    };
+    let registry = Registry::build(
+        RegistryParts {
+            packs: vec![pack],
+            vendor: Vec::new(),
+            type_pins: Vec::new(),
+            unmatched_pins: Vec::new(),
+            not_read: Vec::new(),
+            problems: Vec::new(),
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(registry.problems(), []);
+    registry
+}
+
+/// The door's `state` read as `word` (its declared origin), and `lab.pick` answering 1 for any
+/// word, on the test that holds the computed value and the word itself against conditions.
+fn door_run(word: &str) -> Ran {
+    let dut = dut_profile(
+        name("doors"),
+        Vec::new(),
+        vec![hbs_bench::fixtures::role(
+            name("door"),
+            type_name("lab.door"),
+            Vec::new(),
+        )],
+    );
+    let one = |_: &Launch, now: Nanos| CallReply::Done {
+        values: vec![Observed {
+            name: name("value"),
+            value: Value::Int(1),
+            origin: Origin::Computed,
+            t: TimeInterval {
+                earliest: None,
+                latest: now,
+            },
+            clock: hbs_schema::ClockName::Virtual,
+        }],
+    };
+    drive(
+        "uses lab.door door\n\ntest Door\n  let s = door.state\n  let n = call lab.pick state=$s\n  expect $n == 1\n  expect call lab.pick state=$s == 1\n  expect $s == open\n",
+        door_registry(),
+        dut,
+        "door",
+        ("state", Value::Word(name(word)), Origin::SetpointReadback),
+        Adapter {
+            callbacks: Vec::new(),
+            reply: Box::new(one),
+        },
+    )
+}
+
+/// L5 through a computation (review F1, judgment J132 4): a word its field declares "not known"
+/// given to a computed command makes a condition on the computed value 판정 불가(약한 근거), as
+/// the condition on the word itself is, though the pack answered a value that holds; the inputs
+/// of the result, the `let` and the verdicts say so (`not_known`), with the word's own origin.
+/// A word that is known passes all three, its inputs plain. The slips: the weakness of the word
+/// lost at the call (a pass on a value that rests on "not known"), the inputs silent about it.
+#[test]
+fn a_not_known_word_makes_the_computed_condition_inconclusive() {
+    let weak = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
+    let unknown = door_run("unknown");
+    let ground = Some(vec![ComputedInput {
+        arg: name("state"),
+        origin: Origin::SetpointReadback,
+        not_known: true,
+    }]);
+    let judged = verdicts(&unknown.lines);
+    assert_eq!(
+        judged
+            .iter()
+            .map(|verdict| verdict.verdict)
+            .collect::<Vec<_>>(),
+        [weak, weak, weak],
+        "{judged:#?}"
+    );
+    for verdict in &judged[..2] {
+        assert_eq!(verdict.origin, Some(Origin::Computed));
+        assert_eq!(verdict.computed_from, ground);
+        assert_eq!(verdict.value, None);
+    }
+    assert_eq!(judged[2].origin, Some(Origin::SetpointReadback));
+    let results: Vec<_> = unknown
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::CommandValue(value) => Some(value.from.clone()),
+            EventBody::Let(binding) if binding.name == name("n") => {
+                Some(binding.computed_from.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 3, "{results:#?}");
+    assert!(results.iter().all(|from| *from == ground), "{results:#?}");
+
+    let open = door_run("open");
+    let judged = verdicts(&open.lines);
+    assert_eq!(
+        judged
+            .iter()
+            .map(|verdict| verdict.verdict)
+            .collect::<Vec<_>>(),
+        [Verdict::Pass, Verdict::Pass, Verdict::Pass],
+        "{judged:#?}"
+    );
+    assert_eq!(
+        judged[0].computed_from,
+        Some(vec![input("state", Origin::SetpointReadback)])
+    );
 }

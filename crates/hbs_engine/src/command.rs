@@ -68,6 +68,10 @@ pub enum Answer {
     Empty,
     Invoked(CallReply),
     Rejected(Detail),
+    /// The refusal of a computed command's callback (ADR 0059): a computed command reaches no
+    /// device. The host writes it as an error reply `rejected` with the contract's word
+    /// (`hbs_wire::command::CALLBACK_REFUSED_COMPUTED`).
+    RefusedComputed,
     Final(Terminal),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,10 +110,6 @@ pub(crate) struct Active {
     /// reaches no device; the engine refuses its callbacks.
     pub(crate) computed: Option<Vec<ComputedInput>>,
 }
-/// Why the engine refused a callback of a computed command (ADR 0059): the text of the refusal. The
-/// host answers such a callback itself with the contract's word (`hbs_wire::command::
-/// CALLBACK_REFUSED_COMPUTED`).
-pub(crate) const COMPUTED_CALLBACK: &str = "a computed command reaches no device";
 pub(crate) fn reason(kind: &str, why: &str) -> Detail {
     Detail {
         kind: kind.to_owned(),
@@ -517,8 +517,9 @@ impl Run {
                 if active.computed.is_some() {
                     // A computed command reaches no device (ADR 0059): every callback of it is
                     // refused before the guard, the clock moves for none, and the call goes on
-                    // waiting for its result (`hbs_engine.md`, "계산 코드 명령").
-                    reject(out, ticket, COMPUTED_CALLBACK);
+                    // waiting for its result (`hbs_engine.md`, "계산 코드 명령"). The host writes
+                    // the refusal with the contract's word (`computed_command`).
+                    answer(out, id, ticket, Answer::RefusedComputed);
                 } else if self.control.stops != 0 || self.control.paused {
                     reject(out, ticket, "script control prevents a new callback");
                 } else if ticket <= active.seen || !matches!(active.waiting, Waiting::Adapter) {

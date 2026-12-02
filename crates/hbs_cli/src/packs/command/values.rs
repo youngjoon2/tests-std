@@ -372,4 +372,137 @@ mod tests {
         assert_eq!(missing.detail, "command declaration missing");
         assert_eq!(missing.words.korean, "명령의 선언이 없다");
     }
+
+    fn spanned(text: &str) -> hbs_schema::Spanned<String> {
+        hbs_schema::Spanned {
+            value: text.to_owned(),
+            range: hbs_text::ByteRange {
+                start: 0,
+                end: text.len(),
+            },
+        }
+    }
+
+    /// The pack `lab` with two commands of one output `value` in volts and no argument:
+    /// `lab.peek@1` of the device origin `measured` and `lab.half@1` computed (ADR 0059).
+    fn lab_registry() -> Registry {
+        let command = |id: &str, origin: Origin| hbs_catalog::CodeDeclaration {
+            id: spanned(id),
+            roles: Vec::new(),
+            params: Vec::new(),
+            outputs: vec![hbs_catalog::CodeOutput {
+                name: Name::new("value").unwrap(),
+                kind: Some(hbs_catalog::CodeOutputKind::Unit("V".to_owned())),
+                origin,
+                class: spanned("level"),
+            }],
+            effects: Vec::new(),
+            host_only: true,
+            source: "host test declaration".into(),
+        };
+        let pack = hbs_catalog::PackPart {
+            place: hbs_catalog::PackPlace::Project,
+            folder: "lab".to_owned(),
+            manifest: Some(hbs_catalog::ManifestPart {
+                csv_map: None,
+                id: hbs_schema::TypeName::new("lab").unwrap(),
+                version: "1.0.0".to_owned(),
+                license: "MIT".to_owned(),
+                has_program_driver: false,
+                code_commands: vec![
+                    command("lab.peek@1", Origin::Measured),
+                    command("lab.half@1", Origin::Computed),
+                ],
+                drivers: Vec::new(),
+            }),
+            state: hbs_catalog::PackState::Enabled,
+            digest: hbs_schema::Digest::new(&format!("sha256:{}", "e".repeat(64))),
+            pin: hbs_catalog::PinFit::NotPinned,
+            types: Vec::new(),
+            groups: Vec::new(),
+            problems: Vec::new(),
+        };
+        let registry = Registry::build(
+            hbs_catalog::RegistryParts {
+                packs: vec![pack],
+                vendor: Vec::new(),
+                type_pins: Vec::new(),
+                unmatched_pins: Vec::new(),
+                not_read: Vec::new(),
+                problems: Vec::new(),
+            },
+            hbs_schema::UnitTable::product(),
+        );
+        assert_eq!(registry.problems(), []);
+        registry
+    }
+
+    /// The result of `command` with the one output `value` = 0.5 V, computed or with `origin`.
+    fn finished_with(command: &str, output: Option<Origin>) -> Result<CallReply, Fault> {
+        let volts = Value::Quantity(hbs_schema::Quantity {
+            value: hbs_schema::Decimal::parse("0.5").unwrap(),
+            unit: hbs_schema::UnitTable::product()
+                .lookup("V")
+                .unwrap()
+                .clone(),
+        });
+        let t = TimeInterval {
+            earliest: None,
+            latest: Nanos(0),
+        };
+        let raw = device::value_out_to_wire(
+            &volts,
+            output.unwrap_or(Origin::Measured),
+            t,
+            ClockName::Virtual,
+        )
+        .unwrap();
+        let value = match output {
+            None => CommandOutput::Computed(hbs_wire::command::ComputedValue {
+                value: raw.value,
+                unit: raw.unit,
+                kind: raw.kind,
+            }),
+            Some(_) => CommandOutput::Observed(raw),
+        };
+        let mut launch = launch(3_000_001);
+        launch.pack = hbs_schema::TypeName::new("lab").unwrap();
+        launch.command = hbs_catalog::CommandId {
+            name: hbs_schema::TypeName::new(command).unwrap(),
+            major: Some(1),
+        };
+        finished_on(
+            &launch,
+            Finished {
+                outcome: Known::Known(Outcome::Done),
+                outputs: vec![("value".to_owned(), value)],
+                detail: None,
+            },
+            &lab_registry(),
+            &[],
+            Nanos(0),
+            ClockName::Virtual,
+        )
+    }
+
+    /// The host holds an output's origin against its declaration (ADR 0059, review F3): a
+    /// computed value from a command whose output is declared of a device origin is not
+    /// understood, and so is a value of a device origin from a computed command; the computed
+    /// value of the computed command is taken with the engine's instant and the run's clock.
+    /// The slips: a computed value taken for a measurement (the device origin's arm not
+    /// reached), a device's value taken for a computation.
+    #[test]
+    fn an_output_whose_origin_is_not_its_declarations_is_not_understood() {
+        let differs = "output origin or unit differs from the declaration";
+        let computed_for_measured = finished_with("lab.peek", None).unwrap_err();
+        assert_eq!(computed_for_measured.detail, differs);
+        let measured_for_computed = finished_with("lab.half", Some(Origin::Measured)).unwrap_err();
+        assert_eq!(measured_for_computed.detail, differs);
+        let Ok(CallReply::Done { values }) = finished_with("lab.half", None) else {
+            panic!("the computed command's computed value is understood");
+        };
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].origin, Origin::Computed);
+        assert_eq!(values[0].clock, ClockName::Virtual);
+    }
 }

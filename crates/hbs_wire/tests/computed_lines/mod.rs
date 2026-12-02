@@ -41,6 +41,7 @@ fn input(arg: &str, origin: Origin) -> ComputedInput {
     ComputedInput {
         arg: name(arg),
         origin,
+        not_known: false,
     }
 }
 
@@ -118,27 +119,13 @@ fn the_computed_lines_of_the_calc_record_read_and_write_as_their_hand_bytes() {
     round_trip(line_of(CALC_RUN, 10), &verdict);
 }
 
-/// The `let` of the computed output in `calc.run.jsonl` (n 9) writes the command as a string
-/// and its output beside it, where record version 2 (`hbs_record.md`, "let의 원천", and every
-/// writer and reader since) spells the command of a `let` as the object `{id, output}`
-/// (`fixtures/s7/ends/`, `hbs_runs`' `ends.run.jsonl`). The hand line is not changed here
-/// (package CALC-N1 reports it); this test holds that the reader refuses that spelling by its
-/// member and that the line with the version-2 spelling, its version-5 members as written,
-/// reads and writes back. The slips: a reader that takes two spellings of one member, a
-/// computed `let` written with a device time.
+/// The `let` of the computed output in `calc.run.jsonl` (n 9): the command in the spelling of
+/// record version 2 (`{id, output}`, `hbs_record.md`, "let의 원천"; the hand line fixed by
+/// judgment J132 2), the origin `computed` with its inputs, no evidence and no clock. The slips:
+/// the command written as a string beside its output, a computed `let` written with a device
+/// time, its inputs dropped.
 #[test]
-fn the_let_of_the_calc_record_is_read_in_the_spelling_of_version_2() {
-    let units = UnitTable::product();
-    let hand = line_of(CALC_RUN, 9);
-    assert!(matches!(
-        decode_line(hand, &units),
-        Err(WireError::WrongType { field: "command" })
-    ));
-    let spelled = hand.replace(
-        r#""command":"calc.abs_diff@1","output":"value""#,
-        r#""command":{"id":"calc.abs_diff@1","output":"value"}"#,
-    );
-    assert_ne!(spelled, hand);
+fn the_let_of_the_calc_record_reads_and_writes_as_its_hand_bytes() {
     let event = Event {
         n: 9,
         source: Source::Simulated,
@@ -156,7 +143,7 @@ fn the_let_of_the_calc_record_is_read_in_the_spelling_of_version_2() {
             clock: None,
         }),
     };
-    round_trip(&spelled, &event);
+    round_trip(line_of(CALC_RUN, 9), &event);
 }
 
 /// The computed lines of `v5.lines`: a ratio of plan values only (`from` `[]`), the copy of a
@@ -232,9 +219,43 @@ fn the_computed_lines_of_the_version_5_variants_read_and_write_as_their_hand_byt
     round_trip(lines[4], &weak);
 }
 
-/// An input without its argument, of an origin no table has, or not an object, makes a line
-/// that is no line, naming the member. The slips: an input read without its argument, an
-/// unknown origin taken for one of the table.
+/// An input whose value was a word its field declares "not known" (L5, judgment J132 4) carries
+/// the member `weak` with its one spelling `not_known`, after `origin`, and only then; it reads
+/// back as such and the input without the member as a plain one. The slips: the member written
+/// for every input (or as `false`), dropped on reading, read as another member's place.
+#[test]
+fn a_not_known_input_carries_its_weak_member() {
+    let ratio = line_of(V5, 8);
+    let line = ratio.replace(
+        r#""from":[]"#,
+        r#""from":[{"arg":"s","origin":"setpoint_readback","weak":"not_known"},{"arg":"t","origin":"measured"}]"#,
+    );
+    assert_ne!(line, ratio);
+    let units = UnitTable::product();
+    let read = decode_line(&line, &units).unwrap_or_else(|error| panic!("{line}: {error:?}"));
+    let EventBody::CommandValue(value) = &read.value.body else {
+        panic!("{line}: a command_value line");
+    };
+    assert_eq!(
+        value.from,
+        Some(vec![
+            ComputedInput {
+                arg: name("s"),
+                origin: Origin::SetpointReadback,
+                not_known: true,
+            },
+            input("t", Origin::Measured),
+        ])
+    );
+    assert!(read.unknown_fields.is_empty(), "{line}");
+    let written = encode_line(&read.value, &units).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(written, line);
+}
+
+/// An input without its argument, of an origin no table has, not an object, or with a `weak` of
+/// another spelling, makes a line that is no line, naming the member. The slips: an input read
+/// without its argument, an unknown origin taken for one of the table, a `weak` of any word (or
+/// `false`) taken for "not known" or for nothing.
 #[test]
 fn an_input_of_another_form_is_no_line() {
     let units = UnitTable::product();
@@ -243,6 +264,14 @@ fn an_input_of_another_form_is_no_line() {
         (r#""from":[{"origin":"measured"}]"#, "arg"),
         (r#""from":[{"arg":"a","origin":"estimated"}]"#, "origin"),
         (r#""from":["a"]"#, "from"),
+        (
+            r#""from":[{"arg":"a","origin":"measured","weak":"unknown"}]"#,
+            "weak",
+        ),
+        (
+            r#""from":[{"arg":"a","origin":"measured","weak":false}]"#,
+            "weak",
+        ),
     ] {
         let line = ratio.replace(r#""from":[]"#, from);
         match decode_line(&line, &units) {

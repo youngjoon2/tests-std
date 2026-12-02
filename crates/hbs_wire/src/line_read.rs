@@ -24,7 +24,7 @@ use hbs_text::{ByteRange, Position};
 use crate::common::{Received, WireError};
 use crate::device::ValueKind;
 use crate::json::{self, Fields, Kind, Node};
-use crate::line_write::{ENGINE, MET, NOT_READ};
+use crate::line_write::{ENGINE, MET, NOT_KNOWN, NOT_READ};
 use crate::time::{read_interval, read_span};
 use crate::value::{self, Grammar, KindFault, Scalar};
 
@@ -1346,9 +1346,10 @@ impl Reader<'_> {
 }
 
 /// The inputs of a computed value (record version 5, ADR 0059): the member `key` (`from` of a
-/// `command_value` line, `computed_from` of a `let` or verdict line), an array of `{arg, origin}`
-/// in the order written, `[]` when the value rests on no input with an origin. `None` when the
-/// line does not hold it. Where it may stand is the fold's rule 4.
+/// `command_value` line, `computed_from` of a `let` or verdict line), an array of `{arg, origin,
+/// weak?}` in the order written, `[]` when the value rests on no input with an origin; `weak` has
+/// the one spelling `not_known` (judgment J132 4). `None` when the line does not hold it. Where
+/// it may stand is the fold's rule 4.
 fn computed_inputs(
     fields: &mut Fields<'_, '_>,
     key: &'static str,
@@ -1361,6 +1362,7 @@ fn computed_inputs(
             Ok(ComputedInput {
                 arg: name(fields, "arg")?,
                 origin: fields.parsed("origin", Origin::parse)?,
+                not_known: flag(fields, "weak", NOT_KNOWN)?,
             })
         })
         .map(Some)

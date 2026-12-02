@@ -3709,7 +3709,7 @@ sim = "host_only"
 - 출력은 `unit`(고정 단위), `type`(`int`, `bool`, `text`, 열거 `(a|b)`), `like = "{인자}"`(그 인자가 받은 양의 차원), `like_unit = "{unit 인자}"`(그 인자가 준 단위) 가운데 정확히 하나를 씁니다. 둘 이상이면 `key-conflict`, 하나도 없으면 `unit-missing`입니다.
 - 인자 타입 `quantity`는 어느 차원이든 양 하나, `like:{인자}`는 그 인자와 같은 차원의 양입니다. 따를 인자가 없거나 양이 아니면 `like-unknown`입니다. 계획이 정적으로 봅니다: `call lab.diff a=1V b=1A`는 `1A`에 `dimension-mismatch`이고, `let dv = call lab.diff a=$v b=11900mV` 뒤의 `expect $dv <= 200 mV`는 전압끼리 견줍니다. 출력이 정수·참거짓·글·열거이면 `==`에 허용 오차가 필요 없습니다.
 - 출처 `computed`의 명령은 역할과 효과를 선언하지 않고(`computed-reaches-device`), 출력이 모두 계산이어야 합니다(`computed-mixed`). 장비에 닿는 길이 없습니다: 그 프로그램이 호스트 콜백을 부르면 모두 `rejected`(`computed_command`)로 거부되고, 호출은 결과를 기다립니다.
-- 기록은 계산 값의 출처를 `computed`로 적고 입력의 출처(근원)를 함께 적습니다: `command_value`의 `from`, `let`과 판정 줄의 `computed_from`(예: `[{"arg":"a","origin":"measured"}]`, 리터럴만 받은 값은 `[]`). 근원에 `commanded_unconfirmed`나 `unknown`이 있으면 그 값에 건 조건은 「판정 불가(약한 근거)」입니다. 계산 값에는 장비의 시각이 없습니다.
+- 기록은 계산 값의 출처를 `computed`로 적고 입력의 출처(근원)를 함께 적습니다: `command_value`의 `from`, `let`과 판정 줄의 `computed_from`(예: `[{"arg":"a","origin":"measured"}]`, 리터럴만 받은 값은 `[]`). 근원에 `commanded_unconfirmed`나 `unknown`이 있거나, 인자가 받은 값이 그 필드가 「모름」으로 선언한 낱말이면(근원 원소에 `"weak":"not_known"`) 그 값에 건 조건은 「판정 불가(약한 근거)」입니다. 그 낱말에 직접 건 조건과 같습니다. 계산 값에는 장비의 시각이 없습니다. 내보내기(JUnit, CSV)는 출처 `computed`만 싣고 근원은 싣지 않습니다.
 - 계산이 실패하면(0으로 나눔 같은 것) 그 줄은 노드 오류이고 원인은 프로그램이 준 까닭입니다: 결과 줄 「노드 오류: … (command: failed · division_by_zero)」. 값을 0이나 빈 글로 채우지 않습니다.
 - 제품 팩 `calc`(차, 합, 배율, 비, 전력, 저항, 비트, 정규식)는 이 판에 아직 없습니다. 화면의 출처 칸은 근원 없이 `계산`으로만 보입니다.
 

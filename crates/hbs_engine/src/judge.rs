@@ -311,8 +311,9 @@ pub(crate) fn check(against: Against<'_>, reply: &CallReply, at: TimeSpan) -> Ju
 /// A computed value held against a test at once (ADR 0059, `hbs_engine.md`, "계산 코드
 /// 명령"): the value of a computed command's output or of a name that holds one, with the
 /// inputs it rests on. It has no device time: the line has no window, no evidence and no clock,
-/// and one sample. When an input it rests on is weak the condition is neither true nor false:
-/// 판정 불가(약한 근거) without a value, with the origin `computed` and its inputs. An operand of
+/// and one sample. When an input it rests on is weak (a weak origin, or a value its field
+/// declares "not known", L5) the condition is neither true nor false: 판정 불가(약한 근거)
+/// without a value, with the origin `computed` and its inputs. An operand of
 /// the test from a weak `let` (X3) is inconclusive with that operand's origin, as for any value.
 /// A value the test cannot hold against is an error without evidence.
 pub(crate) fn computed(
@@ -323,7 +324,7 @@ pub(crate) fn computed(
 ) -> Judgement {
     let error = Judgement::bare(Verdict::Error);
     let inconclusive = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
-    if inputs.iter().any(|input| input.origin.is_weak()) {
+    if inputs.iter().any(crate::value::weak_input) {
         return Judgement {
             origin: Some(Origin::Computed),
             computed_from: Some(inputs.to_vec()),

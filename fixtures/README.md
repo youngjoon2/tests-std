@@ -824,7 +824,7 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `refused/*.pack.toml`, `*.diag` | `hbs-diag 1` | 거부하는 선언 다섯: `two_kinds`(`unit`과 `type`), `like_unknown`(없는 인자를 따름), `computed_roles`(계산 출력과 역할·효과), `computed_mixed`(계산과 측정 출력), `output_type`(모르는 타입 낱말) |
 | `calc.transcript` | `hbs-transcript 1` | 묶음 D의 손 대화록: 계산한 차(시각 없는 출력)와 0 나눗셈의 실패(`detail`) |
 | `variants.lines` | `hbs-lines 1 bundle D` | 묶음 D의 몸: 받는 계산 출력 넷과 실패, 거부하는 꼴 셋(시각이 든 계산 출력, 시각이 없는 측정 출력, `done`의 `detail`), 계산 명령의 콜백과 그 거부 답 |
-| `calc.hbt`, `calc.run.jsonl` | 머리의 `record` 5 | `calc.abs_diff`로 판정하는 테스트와 그 시뮬레이션 기록. 머리의 `@REGISTRY@`, `@INPUT@`, `@CALC_PACK@`는 자리 표시다: 제품 자리의 `calc` 팩 다이제스트는 빌드한 실행 파일이 덮으므로 시험이 실제 값을 자리 표시로 바꿔 견준다 |
+| `calc.hbt`, `calc.run.jsonl` | 머리의 `record` 5 | `calc.abs_diff`로 판정하는 테스트와 그 시뮬레이션 기록. 머리의 `@REGISTRY@`, `@INPUT@`, `@CALC_PACK@`는 자리 표시다: 제품 자리의 `calc` 팩 다이제스트는 빌드한 실행 파일이 덮으므로 시험이 실제 값을 자리 표시로 바꿔 견준다. n 9(계산 값의 `let`)의 명령은 판 2부터의 철자 `{"id","output"}`다: P2-C가 평평한 꼴로 썼던 그 한 줄을 CALC-N1 수정 회차 1이 판정 J132 2로 고쳤다 |
 
 ### s11/record5 (`hbs_record.md`의 「기록 판 5」)
 

@@ -156,7 +156,9 @@ fn place(out: &mut Object<'_>, position: &Position, range: &ByteRange) -> Result
 }
 
 /// The inputs of a computed value (record version 5, ADR 0059) as the member `key`: an array of
-/// `{arg, origin}` in the order held, `[]` when it is empty. Nothing when the line holds none.
+/// `{arg, origin, weak?}` in the order held, `[]` when it is empty; `weak` (`not_known`) only on
+/// an entry whose value is a declared "not known" word (judgment J132 4). Nothing when the line
+/// holds none.
 fn computed_inputs(
     out: &mut Object<'_>,
     key: &str,
@@ -170,6 +172,9 @@ fn computed_inputs(
             items.object(|out| {
                 out.string("arg", input.arg.as_str());
                 out.string("origin", input.origin.as_str());
+                if input.not_known {
+                    out.string("weak", NOT_KNOWN);
+                }
                 Ok(())
             })
         })
@@ -1191,3 +1196,6 @@ pub(crate) const ENGINE: &str = "engine";
 pub(crate) const MET: &str = "met";
 /// The `state` of a pack place that was not read (`PackItem::NotRead`).
 pub(crate) const NOT_READ: &str = "not_read";
+/// The one spelling of a computed input's `weak` (`ComputedInput::not_known`, judgment J132 4):
+/// the word the record writes for a declared "not known" value (`IdentityCause::NotKnown`).
+pub(crate) const NOT_KNOWN: &str = "not_known";

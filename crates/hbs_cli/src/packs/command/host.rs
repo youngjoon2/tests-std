@@ -310,17 +310,13 @@ impl Host {
                         now,
                     }))),
                     Err(detail) => {
-                        let refused = Answer::Rejected(match detail {
-                            Some(detail) => Detail {
+                        let refused = match detail {
+                            Some(detail) => Answer::Rejected(Detail {
                                 kind: "rejected".to_owned(),
                                 text: Some(detail),
-                            },
-                            // The refusal's word on the wire is the detail's kind.
-                            None => Detail {
-                                kind: CALLBACK_REFUSED_COMPUTED.to_owned(),
-                                text: None,
-                            },
-                        });
+                            }),
+                            None => Answer::RefusedComputed,
+                        };
                         match self.answer(request.invocation, request.ticket, refused) {
                             Ok(()) => Woke::default(),
                             Err(detail) => Woke::input(self.finished(
@@ -586,6 +582,18 @@ impl Host {
                 return self.peers[index]
                     .process
                     .answer(invocation, ticket, Err((ErrorKind::Rejected, &detail.kind)))
+                    .map_err(|fault| fault.detail);
+            }
+            // A computed command's callback (ADR 0059): refused with the contract's word,
+            // whether the host saw it first or the engine did.
+            Answer::RefusedComputed => {
+                return self.peers[index]
+                    .process
+                    .answer(
+                        invocation,
+                        ticket,
+                        Err((ErrorKind::Rejected, CALLBACK_REFUSED_COMPUTED)),
+                    )
                     .map_err(|fault| fault.detail);
             }
             Answer::Invoked(reply) => {

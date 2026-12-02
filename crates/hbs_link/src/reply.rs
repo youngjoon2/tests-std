@@ -709,3 +709,54 @@ pub fn closed(message: &Message) -> Closing {
         None => Closing::NotUnderstood(received(message)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The origin ceiling of a done reading's values (`observed`, review F2, ADR 0059). Mutation
+    //! caught: the ceiling compared by `rank`, under which a value a device gave as `computed`
+    //! (no rank) passes under any declared origin.
+
+    use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable, Value, ValueType};
+    use hbs_wire::device::value_out_to_wire;
+
+    use super::{Reading, observed};
+    use crate::FieldDeclaration;
+
+    fn reply(origin: Origin) -> Vec<(String, hbs_wire::device::ValueOut)> {
+        let raw = value_out_to_wire(
+            &Value::Int(3),
+            origin,
+            TimeInterval {
+                earliest: Some(Nanos(1)),
+                latest: Nanos(1),
+            },
+            ClockName::Virtual,
+        )
+        .unwrap_or_else(|error| panic!("{error:?}"));
+        vec![("count".to_owned(), raw)]
+    }
+
+    #[test]
+    fn a_value_is_taken_only_under_its_readings_declared_origin() {
+        let reading = |origin: Origin| Reading {
+            fields: vec![FieldDeclaration {
+                name: Name::new("count").unwrap_or_else(|| panic!("a name")),
+                value_type: ValueType::Int,
+            }],
+            origin,
+        };
+        let units = UnitTable::product();
+        let taken = observed(&reply(Origin::Measured), &reading(Origin::Measured), &units);
+        assert_eq!(taken.map(|values| values.len()), Some(1));
+        assert!(
+            observed(
+                &reply(Origin::Measured),
+                &reading(Origin::Commanded),
+                &units
+            )
+            .is_none()
+        );
+        assert!(observed(&reply(Origin::Computed), &reading(Origin::Measured), &units).is_none());
+        assert!(observed(&reply(Origin::Computed), &reading(Origin::Unknown), &units).is_none());
+    }
+}

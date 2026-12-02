@@ -38,15 +38,23 @@ impl Filled {
             || self
                 .inputs
                 .as_ref()
-                .is_some_and(|inputs| inputs.iter().any(|input| input.origin.is_weak()))
+                .is_some_and(|inputs| inputs.iter().any(weak_input))
     }
+}
+
+/// Whether an input of a computed value is a weak ground (`hbs_engine.md`, "계산 코드 명령",
+/// judgment J132 4): its origin is weak, or the value it stands for is a word its field declares
+/// "not known" (L5).
+pub(crate) fn weak_input(input: &ComputedInput) -> bool {
+    input.origin.is_weak() || input.not_known
 }
 
 /// The inputs of a computed value that rests on the arguments `args` of a code command, in
 /// declared order (`hbs_record.md`, "근원의 목록"): an argument that holds a name the run filled
 /// with an origin gives that origin; one that holds a computed value gives the origins that
 /// value rests on, in the order of the spelling table, each once; a written value, a profile's
-/// value, a default and a loop variable give none.
+/// value, a default and a loop variable give none. An entry is "not known" (L5) when a value it
+/// stands for is: the name's own value, or one entry of that origin of the computed value.
 pub(crate) fn inputs_of(args: &[(Name, PlanValue)], slots: &Slots) -> Vec<ComputedInput> {
     let mut inputs: Vec<ComputedInput> = Vec::new();
     for (arg, value) in args {
@@ -56,16 +64,26 @@ pub(crate) fn inputs_of(args: &[(Name, PlanValue)], slots: &Slots) -> Vec<Comput
         let Slot::Filled(filled) = slots.get(*slot) else {
             continue;
         };
-        let mut origins: Vec<Origin> = match (&filled.origin, &filled.inputs) {
-            (Some(Origin::Computed), Some(rest)) => rest.iter().map(|input| input.origin).collect(),
-            (Some(origin), _) => vec![*origin],
+        let mut grounds: Vec<(Origin, bool)> = match (&filled.origin, &filled.inputs) {
+            (Some(Origin::Computed), Some(rest)) => rest
+                .iter()
+                .map(|input| (input.origin, input.not_known))
+                .collect(),
+            (Some(origin), _) => vec![(*origin, filled.not_known)],
             (None, _) => Vec::new(),
         };
-        origins.sort_by_key(Origin::table_place);
-        origins.dedup();
-        inputs.extend(origins.into_iter().map(|origin| ComputedInput {
+        grounds.sort_by_key(|(origin, _)| origin.table_place());
+        let mut merged: Vec<(Origin, bool)> = Vec::with_capacity(grounds.len());
+        for (origin, not_known) in grounds {
+            match merged.last_mut() {
+                Some((last, seen)) if *last == origin => *seen |= not_known,
+                _ => merged.push((origin, not_known)),
+            }
+        }
+        inputs.extend(merged.into_iter().map(|(origin, not_known)| ComputedInput {
             arg: arg.clone(),
             origin,
+            not_known,
         }));
     }
     inputs
@@ -346,5 +364,88 @@ pub(crate) fn bind_test(
             Some(Test::Matches(bind(&value.value, &ValueType::Text, units)?))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The inputs of a computed value (`inputs_of`, review F4, judgment J132 4): the arguments in
+    //! declared order; per argument the origins in the order of the spelling table, each once;
+    //! an entry "not known" when a value of that origin it stands for is. Mutations caught: the
+    //! arguments taken in another order, a computed argument's origins left in the order its
+    //! inputs list them or repeated, the "not known" of a merged origin dropped, a written value
+    //! or a loop variable giving an input, a name's own "not known" lost.
+
+    use hbs_plan::{PlanValue, SlotId};
+    use hbs_record::version5::ComputedInput;
+    use hbs_schema::{Name, Origin, Value};
+
+    use super::{Filled, Slot, Slots, inputs_of, weak_input};
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap_or_else(|| panic!("{text} is a name"))
+    }
+
+    fn input(arg: &str, origin: Origin, not_known: bool) -> ComputedInput {
+        ComputedInput {
+            arg: name(arg),
+            origin,
+            not_known,
+        }
+    }
+
+    fn filled(origin: Option<Origin>, not_known: bool, inputs: Option<Vec<ComputedInput>>) -> Slot {
+        Slot::Filled(Filled {
+            value: Value::Int(1),
+            origin,
+            not_known,
+            inputs,
+        })
+    }
+
+    #[test]
+    fn the_inputs_follow_the_arguments_and_the_spelling_table_each_origin_once() {
+        let mut slots = Slots::new(4);
+        slots.set(SlotId(0), filled(Some(Origin::Measured), false, None));
+        slots.set(
+            SlotId(1),
+            filled(
+                Some(Origin::Computed),
+                false,
+                Some(vec![
+                    input("x", Origin::Measured, false),
+                    input("y", Origin::SetpointReadback, true),
+                    input("z", Origin::Measured, true),
+                    input("w", Origin::CommandedUnconfirmed, false),
+                ]),
+            ),
+        );
+        // A loop variable: the plan wrote it.
+        slots.set(SlotId(2), filled(None, false, None));
+        // A name whose own value is the "not known" word of its field.
+        slots.set(
+            SlotId(3),
+            filled(Some(Origin::SetpointReadback), true, None),
+        );
+        let args = vec![
+            (name("d"), PlanValue::Slot(SlotId(3))),
+            (name("a"), PlanValue::Slot(SlotId(0))),
+            (name("b"), PlanValue::Literal(Value::Int(2))),
+            (name("c"), PlanValue::Slot(SlotId(1))),
+            (name("e"), PlanValue::Slot(SlotId(2))),
+        ];
+        let inputs = inputs_of(&args, &slots);
+        assert_eq!(
+            inputs,
+            [
+                input("d", Origin::SetpointReadback, true),
+                input("a", Origin::Measured, false),
+                input("c", Origin::CommandedUnconfirmed, false),
+                input("c", Origin::SetpointReadback, true),
+                input("c", Origin::Measured, true),
+            ]
+        );
+        let weak: Vec<bool> = inputs.iter().map(weak_input).collect();
+        assert_eq!(weak, [true, false, true, true, true]);
     }
 }

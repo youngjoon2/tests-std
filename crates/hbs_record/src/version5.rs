@@ -53,6 +53,10 @@ pub struct SuiteStopEvent {
 pub struct ComputedInput {
     pub arg: Name,
     pub origin: Origin,
+    /// A value this entry stands for is a word its field declares "not known" (L5, judgment
+    /// J132 4): a condition on the computed value is neither true nor false, as one on that
+    /// value is. The member `weak` with its one spelling `not_known`, written only when true.
+    pub not_known: bool,
 }
 
 #[cfg(test)]

@@ -8,7 +8,8 @@
 use hbs_record::version5::ComputedInput;
 use hbs_record::{
     CommandValue, EventBody, ExportFormat, ExportSource, FoldError, LetEvent, LetSource,
-    LineOutcome, LineValue, Mode, ReadCause, ReadValue, RunResult, VerdictEvent, export, fold,
+    LineOutcome, LineValue, Mode, ReadCause, ReadValue, RunResult, StreamEvent, StreamItemLine,
+    StreamRef, VerdictEvent, export, fold,
 };
 use hbs_schema::fixtures::{name, volts};
 use hbs_schema::{
@@ -21,6 +22,7 @@ fn input(arg: &str, origin: Origin) -> ComputedInput {
     ComputedInput {
         arg: name(arg),
         origin,
+        not_known: false,
     }
 }
 
@@ -150,10 +152,11 @@ fn computed_lines_have_no_place_before_version_5() {
 }
 
 /// Rule 4 in a record of version 5: a computed line without its inputs, a line of another
-/// origin (or none) with inputs, an input that is itself computed, and a read whose value a
-/// device gave as computed are each `Misplaced`. The slips: a computed value whose ground is
-/// not recorded, inputs set on a measured value, an input not resolved to its own origins, a
-/// device value of the code commands' origin.
+/// origin (or none) with inputs, an input that is itself computed, a read whose value a device
+/// gave as computed and an `event` line whose understood item a device gave as computed are each
+/// `Misplaced`. The slips: a computed value whose ground is not recorded, inputs set on a
+/// measured value, an input not resolved to its own origins, a device value of the code
+/// commands' origin (on a read and on a stream item, review F3).
 #[test]
 fn rule_4_places_the_inputs_with_the_computed_origin_only() {
     let measured = Some(vec![input("a", Origin::Measured)]);
@@ -197,6 +200,35 @@ fn rule_4_places_the_inputs_with_the_computed_origin_only() {
     });
     assert_eq!(
         folded(5, vec![EventBody::Read(device)]),
+        Err(FoldError::Misplaced { n: 2 })
+    );
+    let stream = |origin: Origin| {
+        EventBody::Stream(StreamEvent {
+            stream: StreamRef(1),
+            seq: 1,
+            at: Nanos(0),
+            clock: ClockName::Virtual,
+            items: vec![StreamItemLine::Understood {
+                t: TimeInterval {
+                    earliest: Some(Nanos(0)),
+                    latest: Nanos(0),
+                },
+                clock: ClockName::Virtual,
+                origin,
+                data: vec![(name("text"), Value::Text("PANIC".to_owned()).into())],
+            }],
+            through: None,
+            unknown_fields: Vec::new(),
+        })
+    };
+    assert_eq!(
+        folded(5, vec![stream(Origin::Computed)]),
+        Err(FoldError::Misplaced { n: 2 })
+    );
+    // The same item of a device origin is no misplaced line (whatever else the fold says of a
+    // stream it saw no subscription for).
+    assert_ne!(
+        folded(5, vec![stream(Origin::Measured)]),
         Err(FoldError::Misplaced { n: 2 })
     );
 }

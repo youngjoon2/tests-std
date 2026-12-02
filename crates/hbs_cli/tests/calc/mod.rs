@@ -16,9 +16,8 @@ use std::path::{Path, PathBuf};
 use hbs_catalog::PackPlace;
 use hbs_cli::{HostLimits, Install};
 use hbs_machine_store::read::{StoreRoot, TrustEntry, TrustRecord};
-use hbs_record::version5::ComputedInput;
-use hbs_record::{EventBody, ExitCode, LetSource, LineValue, NodePhase, PackItem};
-use hbs_schema::{Detail, Origin, UnitTable, Value, Verdict};
+use hbs_record::{EventBody, ExitCode, NodePhase, PackItem};
+use hbs_schema::{Detail, UnitTable, Verdict};
 use hbs_wire::record::decode_line;
 
 use crate::support::{self, Simulator, case_folder, supervised};
@@ -189,10 +188,8 @@ fn refused_callback_script() -> String {
 
 /// The record the run wrote, held against the hand record: the header with the values the
 /// hand record leaves to the run (`@REGISTRY@`, `@INPUT@`) and with the calc pack as this case
-/// placed it (`@CALC_PACK@`; the product place is CALC-N2's), every other line byte for byte. The
-/// hand `let` line (n 9) spells its command as record version 2 does not (the object `{id,
-/// output}`, `hbs_wire`'s `computed_lines`): it is held in that spelling, its other bytes as
-/// written.
+/// placed it (`@CALC_PACK@`; the product place is CALC-N2's), every other line byte for byte (the
+/// `let` of n 9 in the spelling of record version 2 since judgment J132 2).
 fn assert_calc_record(folder: &Path, digest: &str) {
     let written = support::record_lines(folder);
     let expected = support::lf_lines(RECORD);
@@ -229,49 +226,8 @@ fn assert_calc_record(folder: &Path, digest: &str) {
         "the header"
     );
     for (index, (line, hand)) in written.iter().zip(&expected).enumerate().skip(1) {
-        if index == 9 {
-            assert_calc_let(line, hand);
-        } else {
-            assert_eq!(line, hand, "record line {index}");
-        }
+        assert_eq!(line, hand, "record line {index}");
     }
-}
-
-/// The `let` of the computed difference: the hand line (n 9) spells its command as no record
-/// version does (`hbs_wire`'s `computed_lines` holds that the reader refuses it); the line the
-/// run wrote is that `let` in the spelling of record version 2, with its version-5 members.
-fn assert_calc_let(line: &str, hand: &str) {
-    let units = UnitTable::product();
-    assert!(
-        decode_line(hand, &units).is_err(),
-        "the hand line reads: {hand}"
-    );
-    let EventBody::Let(binding) = decode_line(line, &units).unwrap().value.body else {
-        panic!("not a let line: {line}");
-    };
-    assert_eq!(binding.name.as_str(), "dv");
-    assert_eq!(binding.step.line, 9);
-    assert_eq!(
-        binding.source,
-        LetSource::Command {
-            command: "calc.abs_diff@1".to_owned(),
-            output: hbs_schema::Name::new("value").unwrap(),
-        }
-    );
-    assert_eq!(binding.origin, Some(Origin::Computed));
-    assert_eq!(
-        binding.computed_from,
-        Some(vec![ComputedInput {
-            arg: hbs_schema::Name::new("a").unwrap(),
-            origin: Origin::Measured,
-        }])
-    );
-    assert_eq!((binding.evidence, binding.clock), (None, None));
-    assert!(
-        matches!(&binding.value, LineValue::Known(Value::Quantity(q))
-            if q.value.to_string() == "0.1" && q.unit.symbol == "V"),
-        "{line}"
-    );
 }
 
 /// The calc test runs to its verdict on a computed difference: the host greets the program with

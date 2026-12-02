@@ -391,3 +391,51 @@ fn understood(
         clock,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    //! The origin ceiling of a stream item (`understood`, review F2, ADR 0059). Mutation caught:
+    //! the ceiling compared by `rank`, under which an item a device gave as `computed` (no rank)
+    //! passes under any declared origin.
+
+    use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable, Value, ValueType};
+    use hbs_wire::Known;
+    use hbs_wire::device::{EventItem, data_to_wire};
+
+    use super::{Reading, understood};
+    use crate::FieldDeclaration;
+
+    fn item(origin: Origin) -> EventItem {
+        EventItem {
+            t: TimeInterval {
+                earliest: Some(Nanos(1)),
+                latest: Nanos(1),
+            },
+            clock: Known::Known(ClockName::Adapter),
+            origin: Known::Known(origin),
+            data: vec![(
+                "count".to_owned(),
+                data_to_wire(&Value::Int(3)).unwrap_or_else(|error| panic!("{error:?}")),
+            )],
+        }
+    }
+
+    #[test]
+    fn an_item_is_taken_only_under_its_readings_declared_origin() {
+        let reading = |origin: Origin| Reading {
+            fields: vec![FieldDeclaration {
+                name: Name::new("count").unwrap_or_else(|| panic!("a name")),
+                value_type: ValueType::Int,
+            }],
+            origin,
+        };
+        let units = UnitTable::product();
+        let taken = |origin: Origin, declared: Origin| {
+            understood(&item(origin), Some(&reading(declared)), &units).is_some()
+        };
+        assert!(taken(Origin::Measured, Origin::Measured));
+        assert!(!taken(Origin::Measured, Origin::Commanded));
+        assert!(!taken(Origin::Computed, Origin::Measured));
+        assert!(!taken(Origin::Computed, Origin::Unknown));
+    }
+}
