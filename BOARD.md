@@ -145,7 +145,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | KEY-C | 키보드 단축키의 계약 변경(ADR 0064·0065, 동작 id·키 정책 표, hbs_keymap 골격, 손 fixture) | g1, Opus | 진행 | 안전 별도 검토(Fable), KEY-N1·N2 |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | 진행 | 안전 별도 검토(Fable), LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | 진행 | 별도 검토(Fable), CALC-N2 |
-| LOAD-2 | 데모 팩 200 ms 계열 hbs_cli 시험 여덟(J75-3) | n1, Opus | 진행 | — |
+| LOAD-2 | 데모 팩 200 ms 계열 hbs_cli 시험 여덟(J75-3) | n1, Opus | 보고(278fd1ee, J128) → main 사본 gate | ENG-LATE |
 | LOAD-3 | 부하에서 떨어지는 hbstudio 시험(심장박동 임대와 gpui 시험 시계, J78·J82) | g1, Opus | merged(main 72a92231, J127) | MON-FIX, LOAD-4 |
 | PKX | 팩 설치 UX와 zip 설치(다이제스트 필수), ADR 0060, 보안 별도 검토 | g2, Opus | 보고(94d9426b) → 보안 검토 PASS(경미 여섯) → 수정 회차 3(J121) | 병합 |
 ## 세 번째 블랙박스 검토 BB3 (Fable 5.2, 2026-12-01)
