@@ -1291,11 +1291,11 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 
 사람이 키 파일로 키를 바꾸고(유효 표, [hbs_keymap.md](hbs_keymap.md)), 조립은 그 표를 등록하는 **유일한** 자리다.
 
-- **상태.** 계약(KEY-C, 안전 검토 뒤의 판정 J133을 담았다). 구현은 KEY-G1(1~6, 9), KEY-G2(키 편집기의 사건과 녹화 창, 7). 별도 검토(안전 렌즈)가 KEY-G1의 1, 2, 3, 9와 KEY-G2의 7을 본다. **KEY-G1이 구현했다**(`src/assembly_keys.rs`): 3의 코드 표는 `COMMAND_KEY_POLICIES`, 손 사본은 `src/fixtures/keys.rs`다. 2는 `KeyCatalog::registration`(1, 2)과 `apply_registration`(3, 4, 거절이면 앞의 등록으로)이고 `Assembly::apply_keys`가 부른다. 다시 등록도 실패하면 `AssemblyEvent::KeysLost(StartError::Keymap)`을 내고 앱을 끝낸다. 거절된 표와 쓸 수 없는 키 파일은 알림(`키를 적용하지 못함: {원인}`, `쓸 수 없음(키 파일 오류) · {이유}`)으로 보이고 마지막 거절은 `Assembly::key_refusal`에 남는다(KEY-G2의 배너). 편집기 동작은 카탈로그에 들고 그 표의 기본 묶음은 KEY-G3 전까지 고정 묶음이다(주석 chord만 고칠 수 있다). 5의 Help 키 목록의 [키 편집기 열기]는 그 창의 둘째 답이다.
-  - **편집기 키의 거절**(판정 J149의 3)
-    - KEY-G3 전까지는 키 파일에 편집기 동작(주석 전환 말고)에 키를 묶은 행이 하나라도 있으면 표 전체가 거절된다. 같은 파일의 다른 유효한 행도 적용되지 않는다.
-    - 원인은 `KeysRefused::EditorKeyFixed`다. 알림의 글은 `키를 적용하지 못함: 이 판에서는 편집기 키를 바꿀 수 없음 · {id} · {키} · {문맥}`이다.
-    - 다시 읽은 표가 등록된 표와 같으면 남은 거절(`key_refusal`)을 지운다.
+- **상태.** 계약(KEY-C, 안전 검토 뒤의 판정 J133을 담았다). 구현은 KEY-G1(1~6, 9), KEY-G2(키 편집기의 사건과 녹화 창, 7). 별도 검토(안전 렌즈)가 KEY-G1의 1, 2, 3, 9와 KEY-G2의 7을 본다. **KEY-G1이 구현했다**(`src/assembly_keys.rs`): 3의 코드 표는 `COMMAND_KEY_POLICIES`, 손 사본은 `src/fixtures/keys.rs`다. 2는 `KeyCatalog::registration`(1, 2)과 `apply_registration`(3, 4, 거절이면 앞의 등록으로)이고 `Assembly::apply_keys`가 부른다. 다시 등록도 실패하면 `AssemblyEvent::KeysLost(StartError::Keymap)`을 내고 앱을 끝낸다. 거절된 표와 쓸 수 없는 키 파일은 알림(`키를 적용하지 못함: {원인}`, `쓸 수 없음(키 파일 오류) · {이유}`)으로 보이고 마지막 거절은 `Assembly::key_refusal`에 남는다(KEY-G2의 배너). 편집기 동작은 카탈로그에 들고 그 표의 기본 묶음은 다른 기본 묶음처럼 키 파일이 바꾼다(KEY-G3). 5의 Help 키 목록의 [키 편집기 열기]는 그 창의 둘째 답이다.
+  - **편집기의 키**(KEY-G3, J126의 2). KEY-G1·G2의 「편집기 키의 거절」(판정 J149의 3, `KeysRefused::EditorKeyFixed`)은 없어졌다. 편집기·찾기 막대·완성의 기본 묶음은 고정이 아니고, 키 파일의 `bind`·`unbind` 행이 다른 동작의 행처럼 적용된다. 키트가 `editor::editor_key_binding`으로 `RunEditorAction`의 묶음을 짓는다(`hbs_ui.md`의 KEY-C 절 3). 다시 읽은 표가 등록된 표와 같으면 남은 거절(`key_refusal`)을 지우는 것(J149의 6)은 그대로다.
+    - **등록의 차례.** 2의 1에서 묶음은 표의 차례를 그 문맥의 위 문맥 수(`KeyContext::ancestors`)로 안정 정렬한 차례로 짓고 등록한다. `EditorMenu`(`HbsEditor`와 같은 요소의 `menu`)와 `FindQuery`·`FindReplacement`(`HbsFindBar`와 같은 요소)는 위 문맥과 gpui의 깊이가 같아서 등록 차례가 이기는 쪽을 정한다. 정렬은 깊은 문맥이 이긴다는 표의 충돌(`hbs_keymap.md` 10절의 `shadowed`)을 파일의 행 차례와 상관없이 지킨다. 한 문맥 안의 차례(`overridden`, `same-key`를 정함)는 표의 차례 그대로다.
+    - **보이는 키.** 등록에 성공할 때마다(시작의 처음 적용 포함) 편집기 동작마다 그 첫 문맥의 보이는 키(`EffectiveTable::shown_key`)를 `hbs_ui::editor::set_shown_editor_keys`로 키트에 준다. 문맥 메뉴의 클립보드 항목이 그 키를 보인다(`hbs_ui.md` 28.18).
+    - **시험**(`tests/key_g3`). 키 파일의 편집기 행(`Editor`의 지우기, `FindQuery`의 다음 찾기, `EditorMenu`의 받기)과 지우기의 기본 `backspace`의 `unbind`가 거절 없이 적용되고 편집기에서 새 키가 그 동작을 하며 없앤 키는 아무것도 하지 않는다. 파일에서 `EditorMenu` 행이 `Editor` 행보다 앞이어도 메뉴가 보이면 메뉴의 키다. 키 편집기에서 편집기 행은 `기본`이고 녹화·기본값으로가 되며 부품의 키(`up`)는 녹화가 거절한다. 잠긴 키는 글, 찾기의 두 칸(조합 중 포함), 보이는 메뉴에서 chord 대기 중에도 안전 동작을 정확히 한 번 돌린다(fixture의 모든 키 파일과 편집기 문맥마다 그 키를 주려는 파일). 그 파일의 행은 모두 `locked-key`로 적용되지 않는다.
   - **시작 오류**(J149의 4, 7)
     - 셸 상수 표의 id 결함은 panic이 아니라 시작 오류 `StartError::Keymap`이다.
     - 처음 적용은 `first_keys`이고, 그 실패도 `StartError::Keymap`이다.
@@ -1305,7 +1305,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
     - 엔진은 제어 통로의 EOF로 안전 순서를 탄다(`docs/architecture/runtime.md`의 「앱 → 엔진」 줄). 엔진 쪽 시험은 `hbs_cli`의 `bench_run::interactive::idle_control_eof_drives_the_full_saved_plan_before_releasing_the_lock`와 `control::eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`다.
 
 1. **시작의 차례**(49.3의 1을 바꾼다).
-   - 키 묶음 여섯을 차례로 묶던 자리에서 **카탈로그를 짓는다**: 셸의 선언(명령이 아닌 동작 다섯과 셸의 기본 키), 키트의 편집기 동작(KEY-G3부터), 설정 창·검토·대화의 선언, 그리고 조립의 명령과 그 정책 표(3). `hbs_keymap::Catalog::new`가 거절하면 `StartError::Keymap`이다(코드의 결함이고 시험이 잡는다).
+   - 키 묶음 여섯을 차례로 묶던 자리에서 **카탈로그를 짓는다**: 셸의 선언(명령이 아닌 동작 다섯과 셸의 기본 키), 키트의 편집기 동작(KEY-G1부터 선언, KEY-G3부터 기본 묶음이 고정이 아님), 설정 창·검토·대화의 선언, 그리고 조립의 명령과 그 정책 표(3). `hbs_keymap::Catalog::new`가 거절하면 `StartError::Keymap`이다(코드의 결함이고 시험이 잡는다).
    - 처음 적용은 `effective(catalog, None)`(기본 표와 잠긴 묶음)으로 2의 적용 함수를 부른다. 파일을 기다리지 않는다: 창은 지금처럼 UI 상태 파일 하나만 기다린다(49.3의 2).
    - 모델에 `Keymap`(`hbs_workspace.md`의 KEY-C 절)을 더한다. 그 사건(`Changed`)마다 스냅샷의 표로 적용 함수를 부른다. 앱 전체의 `MakeSafe` 처리기는 지금 그대로다.
 2. **적용 함수**(ADR 0065의 결정 1). 앱의 키 묶음을 바꾸는 곳은 이 함수 하나다.

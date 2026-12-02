@@ -77,11 +77,12 @@ fn every_registered_command_has_a_policy_row_and_every_row_a_command(cx: &mut Te
 
 /// The catalog's defaults are those of 12.3 in its order (the shell's, the assembly's chords,
 /// the review's, the conversation's, the settings window's, then the editor's), each as the hand
-/// copy writes it; the editor's are its tables' rows, fixed until KEY-G3 moves them to the
-/// effective table, but for the chord. The only default of an action of `no-key` is the review's
-/// fixed `escape`, the one 12.1 names (J144 F5). The actions of 12.1 that are no command have
-/// their policies. Catches a default lost, added, moved or of another context, a `no-key`
-/// action given a key, and an editor key that a key file could change before the widget takes it.
+/// copy writes it; the editor's are its tables' rows and its chord, none fixed since package
+/// KEY-G3 (a key file changes them as any other default). The only default of an action of
+/// `no-key` is the review's fixed `escape`, the one 12.1 names (J144 F5), and it is the only
+/// fixed default. The actions of 12.1 that are no command have their policies. Catches a default
+/// lost, added, moved or of another context, a `no-key` action given a key, and an editor key a
+/// key file cannot change.
 #[test]
 fn the_catalog_holds_the_defaults_of_12_3() {
     let keys = hbstudio::key_catalog().unwrap();
@@ -130,18 +131,23 @@ fn the_catalog_holds_the_defaults_of_12_3() {
     let hand_editor: Vec<(String, String, String, bool)> = editor_rows
         .iter()
         .map(|row| {
-            let chord = row.keys == hbs_ui::editor::TOGGLE_COMMENT_CHORD;
             (
                 canonical(row.keys),
                 row.id.to_owned(),
                 row.context.to_owned(),
-                !chord,
+                false,
             )
         })
         .collect();
     assert_eq!(editor, hand_editor);
     assert_eq!(editor_rows.len(), 56 + 12 + 7 + 4 + 2 + 1);
     assert!(DEFAULTS.contains(&("ctrl-k ctrl-c", "editor.toggle_comment", "Editor", false)));
+    let fixed: Vec<&str> = defaults
+        .iter()
+        .filter(|b| b.source == BindingSource::Fixed)
+        .map(|b| b.action.as_str())
+        .collect();
+    assert_eq!(fixed, ["review.cancel_confirmation"]);
     let no_key: Vec<(String, &str, &str, BindingSource)> = defaults
         .iter()
         .filter(|b| {

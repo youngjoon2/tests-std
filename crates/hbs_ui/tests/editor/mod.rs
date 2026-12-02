@@ -8,6 +8,8 @@
 //! - `keys`: the two key tables row by row, keys outside them, the key protection.
 //! - `ime`: the one input core table, the composition cases of decision A2.
 //! - `find`: the answers the case table leaves to this package (`TooManyMatches`, late ones).
+//! - `rebind`: the keys of the editor, the find bar and the menu are the registered bindings of
+//!   their actions (package KEY-G3).
 //
 // The windowless test pattern follows https://github.com/zed-industries/zed,
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
@@ -18,6 +20,7 @@ mod find;
 mod frame;
 mod ime;
 mod keys;
+mod rebind;
 
 use crate::support::Harness;
 use gpui::{Focusable, Pixels, Point, TestAppContext, point, prelude::*};

@@ -2,7 +2,7 @@
 
 키보드 키를 데이터로 다루는 계약이다: 키 차례의 글자와 정규형, 키 문맥의 닫힌 목록, 동작과 그 키 정책, 카탈로그와 잠긴 묶음, 사용자 키 파일 `keymap.toml`의 행, 행의 판정, 유효 표와 충돌. 결정은 [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)(사용자 키맵과 키 편집기)와 [ADR 0065](../adr/0065-keys-and-bench-safety.md)(키와 장비 안전)다.
 
-- **상태.** 구현됨(KEY-N1). 타입, 상수, 철자, 단순한 생성자는 KEY-C가, 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)와 표의 읽기 둘(`EffectiveTable::shown_key`, `EffectiveTable::composition_bindings`)은 KEY-N1이 넣었다. 「이 단계에 없음」은 남지 않았다(11.2절). 계약이 정하지 않아 KEY-N1이 정한 것은 11.3절이다. 이 크레이트를 쓰는 쪽은 작업공간, 셸, 조립이다(KEY-G1). KEY-G1은 KEY-N1 검토의 F1·F2(J144)를 `properties`의 `a_candidate_is_judged_as_a_bind_row`, `the_rules_hold_with_fixed_keys_that_are_no_component_keys`로 더했고, 바이트부터 잇는 시험(J140)은 `hbs_workspace`의 `tests/keymap`에 있다.
+- **상태.** 구현됨(KEY-N1). 타입, 상수, 철자, 단순한 생성자는 KEY-C가, 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)와 표의 읽기 둘(`EffectiveTable::shown_key`, `EffectiveTable::composition_bindings`)은 KEY-N1이 넣었다. 「이 단계에 없음」은 남지 않았다(11.2절). 계약이 정하지 않아 KEY-N1이 정한 것은 11.3절이다. 이 크레이트를 쓰는 쪽은 작업공간, 셸, 조립이다(KEY-G1). KEY-G1은 KEY-N1 검토의 F1·F2(J144)를 `properties`의 `a_candidate_is_judged_as_a_bind_row`, `the_rules_hold_with_fixed_keys_that_are_no_component_keys`로 더했고, 바이트부터 잇는 시험(J140)은 `hbs_workspace`의 `tests/keymap`에 있다. KEY-G3이 편집기·찾기 막대·완성의 키를 유효 표로 옮겼다: 그 기본 묶음은 고정이 아니고(12.3), 문맥 넷이 요소에 달렸고(4절), 등록 차례가 같은 요소의 두 문맥을 가른다(9.1), 16절의 3이 답해졌다.
 - **구현 꾸러미.** KEY-N1(이 크레이트의 몸, 별도 검토: 입력 검증), KEY-N2(`hbs_files`의 행 패치, [hbs_files.md](hbs_files.md) 42절), KEY-G1(작업공간의 `Keymap`, 셸의 등록과 대기 표시, 키트의 보호 다시 만들기, 조립의 적용 함수, 기본 chord, 키를 보이는 모든 자리. 별도 검토: 안전 렌즈), KEY-G2(설정 창의 키보드 범주: 키 편집기와 녹화. 별도 검토: 안전 렌즈), KEY-G3(편집기·찾기 막대·완성의 키를 유효 표로). 차례는 KEY-N1·KEY-N2(나란히) → KEY-G1 → KEY-G2, KEY-G3이다.
 - **계층.** 순수 크레이트, 셋째 층(`hbs_text`, `hbs_schema`에만 의존한다). IO, 시계, 스레드, gpui가 없다. 파일을 읽고 쓰는 것은 `hbs_files`와 `hbs_workspace`, 묶음을 gpui에 등록하는 것은 `hbs_shell`, `hbs_ui`, `hbstudio`다.
 
@@ -75,11 +75,12 @@
 | `Conversation` | 대화 패널 | `HbsConversation` | `Shell` | `hbs_view_conversation`(지금 그대로) |
 | `Editor` | 문서 편집기의 글 | `HbsEditor` | `Shell` | `hbs_ui`(지금 그대로. 글 요소가 `HbsTextInput HbsEditor`를 갖는다) |
 | `EditorMenu` | 문서 편집기의 글, 메뉴(완성, 빠른 수정, 문맥 메뉴)가 보일 때 | `HbsEditor && menu`(KEY-G3이 글 요소에 `menu`를 단다) | `Editor`, `Shell` | `hbs_ui`(KEY-G3) |
-| `FindBar` | 찾기 막대의 두 칸 가운데 하나 | `HbsFindBar`(KEY-G3) | `Shell` | `hbs_ui`(KEY-G3) |
-| `FindQuery` | 찾기 막대의 검색 칸 | `HbsFindQuery`(KEY-G3) | `FindBar`, `Shell` | `hbs_ui`(KEY-G3) |
-| `FindReplacement` | 찾기 막대의 바꾸기 칸 | `HbsFindReplacement`(KEY-G3) | `FindBar`, `Shell` | `hbs_ui`(KEY-G3) |
+| `FindBar` | 찾기 막대의 두 칸 가운데 하나 | `HbsFindBar`(KEY-G3이 두 칸의 요소에 단다) | `Shell` | `hbs_ui`(KEY-G3) |
+| `FindQuery` | 찾기 막대의 검색 칸 | `HbsFindQuery`(KEY-G3이 검색 칸의 요소에 `HbsFindBar`와 함께 단다) | `FindBar`, `Shell` | `hbs_ui`(KEY-G3) |
+| `FindReplacement` | 찾기 막대의 바꾸기 칸 | `HbsFindReplacement`(KEY-G3이 바꾸기 칸의 요소에 `HbsFindBar`와 함께 단다) | `FindBar`, `Shell` | `hbs_ui`(KEY-G3) |
 
 - "위의 문맥"은 이 문맥이 켜지면 언제나 함께 켜지는 문맥이다(`KeyContext::ancestors`). 접두부 충돌과 가려짐(10절)이 이것으로 계산된다. 찾기 막대는 편집기의 글과 형제라서 `Editor` 아래가 아니다.
+- `EditorMenu`와 `Editor`, `FindQuery`·`FindReplacement`와 `FindBar`는 gpui에서 한 요소의 같은 깊이다(KEY-G3). gpui는 같은 깊이를 등록 차례로 가르므로 "깊은 문맥이 이긴다"는 등록 차례가 지킨다(9.1).
 - gpui의 규칙 그대로 깊은 문맥이 이긴다: `Shell`에 `ctrl-a`를 묶어도 글 칸 안에서는 그 칸의 전체 선택이다(키트의 글 칸 보호, [hbs_ui.md](hbs_ui.md) T058).
 
 ## 5. 동작, 키 정책, 카탈로그
@@ -252,6 +253,7 @@ context = "Shell"
 
 - `user`가 `None`이면(파일이 없거나 7.4절의 오류) 1과 4만이다.
 - 등록의 차례는 이 표의 차례다. 같은 문맥·같은 키에서 사용자 묶음이 이기는 것은 gpui의 "나중에 더한 묶음이 이긴다"와 같고 Zed의 문서가 적은 규칙과 같다(참고서 27절).
+  - KEY-G3이 정함: 조립은 이 표의 차례를 문맥의 위 문맥 수(`ancestors`의 길이)로 **안정 정렬**해 등록한다. 4절의 같은 요소의 두 문맥(`EditorMenu`와 `Editor`, 찾기 칸의 두 이름과 `FindBar`)에서 아래 문맥의 묶음이 뒤에 등록되어, 파일에서 `Editor` 행이 `EditorMenu` 행보다 뒤여도 메뉴가 보이면 메뉴의 묶음이 돈다(10절의 `shadowed`와 같다). 한 문맥 안의 차례는 표의 차례 그대로다. 다른 깊이의 문맥은 차례와 상관없이 깊이가 가른다.
 - gpui의 `NoAction`, `Unbind`, `meta`로 기본 묶음을 가리지 않는다: 없앤 기본 묶음은 등록하지 않는다. 그래서 화면(출처, 충돌)과 등록이 같은 계산을 읽는다.
 - **보이는 표는 등록된 표다**(판정 J133의 5). 키를 보이는 모든 자리(9.3절)와 키 편집기는 조립의 적용 함수가 등록에 성공한 표를 읽는다. 작업공간의 `Keymap`이 지은 새 표가 적용에서 거절되면(조립의 사후 확인 등) 그 표는 어디에도 키로 보이지 않고, 키 편집기의 배너에 오류와 원인으로만 보인다. 등록된 키와 보이는 키가 다른 때는 없다(정직성 4).
 
@@ -647,6 +649,6 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 |---|---|---|
 | 1 | 묶음을 통째로 바꿀 때(`clear_key_bindings` 뒤 다시 등록) 창에 남은 대기 키가 어떻게 되는가. `clear_pending_keystrokes`는 `pub(crate)`다 | KEY-G1 |
 | 2 | `ctrl-k` 대기 중에 `ctrl-shift-f12`를 누르면 대기가 풀리고 안전 동작이 정확히 한 번 도는가(6절). 접두부에 묶음이 있으면 그 묶음이 먼저 한 번, 그 뒤 안전 동작이 한 번 도는가. 조합 중, 모달 중, 설정 창에서도 | KEY-G1 |
-| 3 | 찾기 막대의 묶음이 칸의 글 칸 보호(`HbsTextInput`의 `NoAction`)보다 먼저 도는 길(같은 깊이의 등록 차례, 또는 칸 요소의 문맥) | KEY-G3 |
+| 3 | 찾기 막대의 묶음이 칸의 글 칸 보호(`HbsTextInput`의 `NoAction`)보다 먼저 도는 길(같은 깊이의 등록 차례, 또는 칸 요소의 문맥) | KEY-G3. 둘 다다: 칸의 요소가 `HbsTextInput`과 함께 `HbsFindBar`와 제 이름을 갖고, 키트가 글 칸의 편집 키 보호를 앱 묶음보다 **앞에** 등록한다(조합 보호는 뒤). 같은 깊이에서 찾기 막대의 묶음이 이긴다([hbs_ui.md](hbs_ui.md)의 KEY-C 절 1·3). 시험은 키트의 `tests/editor/keys.rs`(표 2의 줄마다)와 `tests/editor/rebind.rs` |
 | 4 | 녹화 칸이 앱의 묶음을 막는 길(`App::intercept_keystrokes`)이 잠긴 키를 지나게 하고, 그 키가 설정 창의 대화 상자 층에서 포커스 경로의 `HbsSettings`로 잠긴 묶음에 닿는가(6절) | KEY-G2(별도 검토: 안전 렌즈). 닿는다: 가로채기가 그 키만 멈추지 않고, 녹화 창이 뿌리(`HbsSettings`) 안의 층이다. 시험은 조립의 `key_g2::the_locked_key_runs_once_while_a_key_is_recorded`(`hbs_view_settings.md`의 「꾸러미 KEY-G2」 7) |
 | 5 | 실제 키보드에서 녹화 창이 시스템 키(`alt-f4`, `alt-space`, Windows 키)를 받는 모양. 창 없는 시험으로 알 수 없다: 소유자 확인 필요 | KEY-G2 |

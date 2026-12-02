@@ -51,7 +51,7 @@ pub(crate) fn strokes(keys: &str) -> Vec<Keystroke> {
 }
 
 /// Every binding registered now that is no `NoAction`, as `(keystrokes, action, context)`; a
-/// command's action is written `run <id>`.
+/// command's action is written `run <id>`, an editor action's `editor <id>`.
 pub(crate) fn app_bindings(cx: &App) -> Vec<(Vec<Keystroke>, String, String)> {
     let keymap = cx.key_bindings();
     let keymap = keymap.borrow();
@@ -59,13 +59,17 @@ pub(crate) fn app_bindings(cx: &App) -> Vec<(Vec<Keystroke>, String, String)> {
         .bindings()
         .filter(|binding| !gpui::is_no_action(binding.action()))
         .map(|binding| {
-            let action = match binding
-                .action()
-                .as_any()
-                .downcast_ref::<hbs_shell::RunCommand>()
-            {
-                Some(command) => format!("run {}", command.id),
-                None => binding.action().name().to_owned(),
+            let any = binding.action().as_any();
+            let action = match (
+                any.downcast_ref::<hbs_shell::RunCommand>(),
+                any.downcast_ref::<hbs_ui::editor::RunEditorAction>(),
+            ) {
+                (Some(command), _) => format!("run {}", command.id),
+                (_, Some(editor)) => format!(
+                    "editor {}",
+                    hbs_ui::editor::editor_action_id(editor.action).unwrap_or("(no id)")
+                ),
+                _ => binding.action().name().to_owned(),
             };
             (
                 binding

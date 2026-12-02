@@ -6,7 +6,10 @@
 //! The apply function (`hbstudio.md` KEY-C 2):
 //! 1. builds a gpui binding for each binding of the effective table by the action's owner (the
 //!    shell, the settings window, the review, the conversation, the kit's editor); one id no
-//!    owner builds refuses the table and changes nothing;
+//!    owner builds refuses the table and changes nothing. The bindings are registered in the
+//!    table's order, stably ordered by how many contexts are active above their own (package
+//!    KEY-G3): a context whose gpui name sits on the same element as its parent's (`EditorMenu`
+//!    beside `Editor`, `FindQuery` beside `FindBar`) then outranks it as the deeper context;
 //! 2. lets the one-keystroke bindings of the actions that pass a composing field through the
 //!    kit's protection;
 //! 3. replaces every binding at once (`hbs_ui::replace_key_bindings`; its refusal changes
@@ -267,10 +270,8 @@ pub struct KeyListRow {
 /// policy table, the settings window's, the review's, the conversation's and the editor's
 /// actions; the defaults in the order of `hbs_keymap.md` 12.3: the shell's keys (its two keys of
 /// the assembly's commands named), the assembly's chords, the review's, the conversation's, the
-/// settings window's, the editor's. Until package KEY-G3 moves the editor's keys to the effective
-/// table, its table rows are fixed defaults (the widget takes them through its own tables) and
-/// only the chord `ctrl-k ctrl-c` is a default a key file may change. A refusal of
-/// `Catalog::new` is a defect of these tables: its text is the error.
+/// settings window's, the editor's (package KEY-G3: defaults a key file may change, as any
+/// other). A refusal of `Catalog::new` is a defect of these tables: its text is the error.
 pub fn key_catalog() -> Result<KeyCatalog, String> {
     let mut owners = HashMap::new();
     let mut titles: HashMap<ActionId, UiPhrase> = HashMap::new();
@@ -384,12 +385,11 @@ pub fn key_catalog() -> Result<KeyCatalog, String> {
         ));
     }
     for row in hbs_ui::editor::editor_default_rows() {
-        let chord = row.keys == hbs_ui::editor::TOGGLE_COMMENT_CHORD;
         defaults.push(default(
             row.keys,
             action_id(row.id)?,
             context_named(row.context)?,
-            !chord,
+            false,
         ));
     }
     Ok(KeyCatalog {
@@ -418,14 +418,6 @@ pub enum KeysRefused {
         keys: String,
         context: &'static str,
     },
-    /// A user binding of an editor action other than the comment toggle (step 1): until package
-    /// KEY-G3 the editor's keys are the kit's own tables and cannot be changed, so the table is
-    /// refused whole (`hbstudio.md` KEY-C, review KEY-G1 F3).
-    EditorKeyFixed {
-        id: String,
-        keys: String,
-        context: &'static str,
-    },
     /// The kit refused the replacement and changed nothing (step 3).
     Kit(String),
     /// A registered binding other than the two locked ones uses the locked keystroke, or one of
@@ -442,11 +434,6 @@ impl KeysRefused {
                 "no binding can be built for {id} · {keys} · {context}",
                 "{id} · {keys} · {context}의 묶음을 지을 수 없음"
             ),
-            KeysRefused::EditorKeyFixed { id, keys, context } => hbs_ui::ui_format!(
-                lang,
-                "editor keys cannot be changed in this version · {id} · {keys} · {context}",
-                "이 판에서는 편집기 키를 바꿀 수 없음 · {id} · {keys} · {context}"
-            ),
             KeysRefused::Kit(text) => text.clone(),
             KeysRefused::LockedKey(detail) => hbs_ui::ui_format!(
                 lang,
@@ -459,16 +446,26 @@ impl KeysRefused {
 
 impl KeyCatalog {
     /// Steps 1 and 2 of the apply function for `table`: the gpui binding of each binding by its
-    /// action's owner, in the table's order, and the keys that pass a composing field (the
-    /// one-keystroke bindings of the actions that declare it, `hbs_keymap.md` 9.6). The first
-    /// binding no owner builds refuses the table.
+    /// action's owner, and the keys that pass a composing field (the one-keystroke bindings of
+    /// the actions that declare it, `hbs_keymap.md` 9.6). The first binding no owner builds
+    /// refuses the table.
+    ///
+    /// The order is the table's, stably sorted by the number of the context's ancestors
+    /// (`KeyContext::ancestors`, package KEY-G3). gpui ranks bindings of one depth by their
+    /// order, and two contexts of `hbs_keymap.md` 4 share their element's depth: `EditorMenu`
+    /// is `menu` beside `HbsEditor`, `FindQuery` and `FindReplacement` are beside `HbsFindBar`.
+    /// The sort lets the deeper one outrank its ancestor there, as the table's conflicts say
+    /// (`shadowed`, 10), also for a user row of the ancestor's context written after it. The
+    /// order within one context, which decides `overridden` and `same-key`, stays the table's.
     pub fn registration(
         &self,
         table: Arc<EffectiveTable>,
         cx: &App,
     ) -> Result<KeyRegistration, KeysRefused> {
-        let mut bindings = Vec::with_capacity(table.bindings().len());
-        for binding in table.bindings() {
+        let mut ordered: Vec<&hbs_keymap::Binding> = table.bindings().iter().collect();
+        ordered.sort_by_key(|binding| binding.context.ancestors().len());
+        let mut bindings = Vec::with_capacity(ordered.len());
+        for binding in ordered {
             let keys = binding.keys.canonical();
             let predicate = hbs_shell::context_predicate(binding.context);
             let id = binding.action.as_str();
@@ -483,12 +480,10 @@ impl KeyCatalog {
                 None => None,
             };
             let Some(built) = built else {
-                let (id, context) = (id.to_owned(), binding.context.name());
-                let editor = self.owners.get(&binding.action) == Some(&Owner::Editor);
-                return Err(if editor && id != hbs_ui::editor::TOGGLE_COMMENT_ID {
-                    KeysRefused::EditorKeyFixed { id, keys, context }
-                } else {
-                    KeysRefused::Unbuildable { id, keys, context }
+                return Err(KeysRefused::Unbuildable {
+                    id: id.to_owned(),
+                    keys,
+                    context: binding.context.name(),
                 });
             };
             bindings.push(built);
@@ -614,7 +609,30 @@ pub(super) fn start_keys(cx: &mut App) -> Result<(KeyCatalog, KeyRegistration), 
         .registration(table, cx)
         .map_err(|refused| StartError::Keymap(refused.text_in(UiLanguage::English).into()))?;
     first_keys(cx, &first)?;
+    give_editor_keys(cx, &keys.catalog, &first.table);
     Ok((keys, first))
+}
+
+/// Gives the kit the key each editor action shows in its first context, from the registered
+/// `table` (`hbs_keymap.md` 9.3; package KEY-G3): the context menu's clipboard items show them.
+fn give_editor_keys(cx: &mut App, catalog: &Catalog, table: &EffectiveTable) {
+    let shown: Vec<(&'static str, SharedString)> = hbs_ui::editor::EDITOR_ACTIONS
+        .iter()
+        .filter_map(|decl| {
+            let id = ActionId::new(decl.id)?;
+            let context = decl
+                .contexts
+                .first()
+                .copied()
+                .and_then(KeyContext::from_name)?;
+            let keys = table.shown_key(catalog, &id, context)?;
+            Some((
+                decl.id,
+                SharedString::from(hbs_ui::key_label(&keys.canonical())),
+            ))
+        })
+        .collect();
+    hbs_ui::editor::set_shown_editor_keys(cx, shown);
 }
 
 /// The start's first application of `first` (`hbstudio.md` KEY-C 2): nothing is registered
@@ -676,6 +694,7 @@ impl Assembly {
             KeysApplied::Applied => {
                 self.registered = new;
                 self.key_refusal = None;
+                give_editor_keys(cx, &self.keys.catalog, &self.registered.table);
                 self.show_keys(cx);
                 self.push_keys(cx);
                 Ok(())
