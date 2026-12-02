@@ -1688,9 +1688,9 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 |---|---|---|---|
 | 사용자 키 파일과 유효 표: 로밍 앱 폴더의 `keymap.toml`(`[[bind]]`·`[[unbind]]`), 행의 판정, 기본 − unbind + bind와 잠긴 묶음, 충돌, 키를 보이는 모든 자리가 유효 표를 읽음 | [ADR 0064](../adr/0064-user-keymap-and-key-editor.md), `hbs_keymap.md`, `hbs_files.md` 42절, `hbs_workspace.md`·`hbs_shell.md`·`hbs_ui.md`·`hbstudio.md`의 KEY-C 절 | KEY-N1(별도 검토), KEY-N2, KEY-G1(별도 검토) | 키는 코드의 고정 표다. `keymap.toml`은 읽지 않는다 |
 | 여러 키 차례와 대기 표시: 기본 chord `Ctrl+K Ctrl+S`, `Ctrl+K Ctrl+O`, `Ctrl+K Ctrl+C` | `hbs_keymap.md` 9.4·12.4절, `ux.md` 7.1절 | KEY-G1, KEY-G3 | 모든 키가 키 하나다 |
-| 키 편집기: 설정 창의 범주 「키보드」, 찾기 둘, 충돌 거르기, 녹화, 기본값으로 | `ux.md` 11절의 「키보드 범주」, `hbs_view_settings.md`의 KEY-C 절 | KEY-G2 | 설정 창의 범주는 둘이다 |
+| 키 편집기: 설정 창의 범주 「키보드」, 찾기 둘, 충돌 거르기, 녹화(설정 창의 대화 상자 층, 잠긴 키는 녹화하지 않고 돈다), 기본값으로. 등록된 표만 키로 보인다 | `ux.md` 11절의 「키보드 범주」, `hbs_view_settings.md`의 KEY-C 절 | KEY-G2(별도 검토) | 설정 창의 범주는 둘이다 |
 | 편집기·찾기 막대·완성의 키를 유효 표로 | `hbs_ui.md`의 KEY-C 절 | KEY-G3 | 키트의 상수 표를 위젯이 직접 훑는다 |
-| 키와 장비 안전: 잠긴 `Ctrl+Shift+F12`, 동작마다의 키 정책 | [ADR 0065](../adr/0065-keys-and-bench-safety.md), `hbs_keymap.md` 5·6·12절 | KEY-N1, KEY-G1 | 안전 키는 고정 키이고 벤치 동작에 키가 없다(지금과 같다) |
+| 키와 장비 안전: 잠긴 `Ctrl+Shift+F12`(어느 문맥이든), 동작마다의 키 정책, 적용 뒤의 사후 확인(키트의 보호 포함)과 적용 실패의 끝내기 | [ADR 0065](../adr/0065-keys-and-bench-safety.md), `hbs_keymap.md` 5·6·12절, `hbstudio.md`의 KEY-C 절 2 | KEY-N1, KEY-G1(별도 검토) | 안전 키는 고정 키다. 벤치 패널의 동작에는 키가 없다 |
 
 ## 5. 수용 항목에서 기능으로
 

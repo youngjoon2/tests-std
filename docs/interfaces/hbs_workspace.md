@@ -2258,7 +2258,7 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
 4. **스냅샷 `KeymapSnapshot`**(싸게 복제한다).
    - `file`: `NotRead`(처음), `NoFolder(FolderError)`, `Missing`, `TooLarge { size, limit }`, `Unreadable(IoFailure)`, `Broken(BrokenFile)`(`parse_toml`의 거절. 27.21의 발췌), `Refused(hbs_keymap::KeymapFileError)`(판, 꼴, 행 수), `Read`.
    - `user`: `Read`일 때만 `Some(Arc<UserKeymap>)`.
-   - `table: Arc<EffectiveTable>`: 언제나 있다. `Read`이면 그 행으로 지은 표이고, 그 밖(`NotRead` 포함)에는 `effective(catalog, None)`(기본 표와 잠긴 묶음)이다. 그래서 시작의 묶음은 파일을 기다리지 않는다(49.3).
+   - `table: Arc<EffectiveTable>`: 언제나 있다. `Read`이면 그 행으로 지은 표이고, 그 밖(`NotRead` 포함)에는 `effective(catalog, None)`(기본 표와 잠긴 묶음)이다. 그래서 시작의 묶음은 파일을 기다리지 않는다(49.3). 이것은 **지은 표**이고 등록된 표가 아니다: 등록은 조립의 적용 함수가 정하고, 거절될 수 있다. 키를 보이는 자리와 키 편집기는 조립이 준 등록된 표를 읽고 이 표를 키로 보이지 않는다(판정 J133의 5, `hbstudio.md`의 KEY-C 절 2).
    - `stored`, `changed_on_disk`: 27.20의 꼴(쓰는 동안 `Writing`, 쓰지 못하면 그 까닭, 디스크의 파일이 바뀌었는지).
 5. **모르는 것은 값이다.** `NotRead`는 빈 사용자 층이 아니다(화면은 `찾는 중`). 오류의 파일은 "사용자 키 없음"이 아니다(화면은 `쓸 수 없음(키 파일 오류)`과 이유). 기본 표를 사용자가 고른 키처럼 보이지 않는다.
 6. **사건.** `KeymapEvent::Changed(Arc<KeymapSnapshot>)` 하나. 조립이 그것을 받아 적용 함수를 부른다.

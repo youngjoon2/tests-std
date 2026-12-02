@@ -27,3 +27,31 @@ action = "shell.safety.make_safe"
 [[bind]]
 key = "ctrl-alt-s"
 action = "hbstudio.bench.safe"
+
+[[bind]]
+key = "ctrl-shift-f12"
+action = "editor.toggle_comment"
+context = "Editor"
+
+[[bind]]
+key = "ctrl-shift-f12"
+action = "shell.zoom.in"
+context = "Settings"
+
+[[bind]]
+key = "ctrl-shift-f12"
+action = "shell.safety.make_safe"
+
+[[bind]]
+key = "ctrl-shift-f12"
+action = "shell.safety.make_safe"
+context = "Settings"
+
+[[unbind]]
+key = "ctrl-shift-f12"
+action = "shell.safety.make_safe"
+context = "Shell"
+
+[[unbind]]
+key = "ctrl-shift-f12"
+action = "shell.problems.show"

@@ -63,7 +63,13 @@ row|bind|2|15|not-applied|locked-key
 row|bind|3|19|not-applied|locked-key
 row|bind|4|23|not-applied|no-key
 row|bind|5|27|not-applied|no-key
+row|bind|6|31|not-applied|locked-key
+row|bind|7|36|not-applied|locked-key
+row|bind|8|41|not-applied|locked-key
+row|bind|9|45|not-applied|locked-key
 row|unbind|0|3|not-applied|locked-key
+row|unbind|1|50|not-applied|locked-key
+row|unbind|2|55|not-applied|locked-key
 case|policy.keymap.toml
 row|bind|0|3|not-applied|no-key
 row|bind|1|7|not-applied|first-key

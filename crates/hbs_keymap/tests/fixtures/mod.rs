@@ -411,6 +411,10 @@ fn every_case_is_well_formed_against_its_file_and_the_catalog() {
                     };
                     assert!(contexts.contains(&added.2), "line {at}: context");
                     assert_ne!(*policy, KeyPolicy::NoKey, "line {at}: a no-key action");
+                    assert!(
+                        !keys.split(' ').any(|stroke| stroke == LOCKED_KEYS),
+                        "line {at}: an added binding uses the locked keys"
+                    );
                     table.insert(added);
                 }
                 ["conflict", kind, k1, a1, c1, k2, a2, c2] => {
@@ -448,6 +452,84 @@ fn every_case_is_well_formed_against_its_file_and_the_catalog() {
             );
         }
     }
+}
+
+/// The `key` value of each row of a key file, by kind and index, as written between the quotes.
+fn row_keys(text: &str) -> BTreeMap<(RowKind, usize), String> {
+    let mut keys = BTreeMap::new();
+    let mut counts: BTreeMap<RowKind, usize> = BTreeMap::new();
+    let mut row: Option<(RowKind, usize)> = None;
+    for line in text.lines() {
+        let kind = match line {
+            "[[bind]]" => Some(RowKind::Bind),
+            "[[unbind]]" => Some(RowKind::Unbind),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            let count = counts.entry(kind).or_default();
+            row = Some((kind, *count));
+            *count += 1;
+        } else if let (Some(at), Some(value)) = (row, line.strip_prefix("key = \"")) {
+            keys.insert(at, value.trim_end_matches('"').to_owned());
+        }
+    }
+    keys
+}
+
+/// The locked file (`hbs_keymap.md` 6) applies nothing: each of its rows is refused, every row
+/// whose key holds the locked keys at any place is refused with `locked-key` (whatever its kind,
+/// action and context), and the case removes and adds no binding. Catches a hand expectation
+/// that lets a row touching the locked binding through, or gives such a row a weaker reason.
+#[test]
+fn the_locked_file_applies_no_row() {
+    let Some((_, text)) = FILES.iter().find(|(name, _)| *name == "locked.keymap.toml") else {
+        panic!("the locked file is a fixture");
+    };
+    let keys = row_keys(text);
+    let mut inside = false;
+    let mut seen = BTreeSet::new();
+    for (at, fields) in records(CASES, "hbs-keymap-cases 1") {
+        match fields.as_slice() {
+            ["case", name] => inside = *name == "locked.keymap.toml",
+            _ if !inside => {}
+            ["row", kind, index, _, "not-applied", reason] => {
+                let Some(kind) = RowKind::from_spelling(kind) else {
+                    panic!("line {at}: {kind}");
+                };
+                let index: usize = index.parse().unwrap_or(usize::MAX);
+                let Some(key) = keys.get(&(kind, index)) else {
+                    panic!("line {at}: no such row in the locked file");
+                };
+                assert!(
+                    ["locked-key", "no-key"].contains(reason),
+                    "line {at}: {reason}"
+                );
+                if key.split(' ').any(|stroke| stroke == LOCKED_KEYS) {
+                    assert_eq!(*reason, "locked-key", "line {at}: the key {key}");
+                }
+                seen.insert((kind, index));
+            }
+            other => panic!("line {at}: the locked case expects only refused rows: {other:?}"),
+        }
+    }
+    assert_eq!(
+        seen,
+        keys.keys().copied().collect(),
+        "every row of the locked file"
+    );
+    let unbinds = keys
+        .keys()
+        .filter(|(kind, _)| *kind == RowKind::Unbind)
+        .count();
+    assert!(
+        unbinds >= 3,
+        "the unbind forms: the binding, with a context, of another action"
+    );
+    assert!(
+        keys.iter()
+            .any(|((kind, _), key)| *kind == RowKind::Bind && key == LOCKED_KEYS),
+        "a bind of the locked keys"
+    );
 }
 
 /// A `crlf` line names a key file and a case; a `literal` line's text has its `\n` escapes and
