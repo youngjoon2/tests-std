@@ -143,6 +143,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | LOAD | 부하에서 흔들리는 hbs_cli 시험 셋(제어 파이프, 경쟁 연결, 디버그 수동 읽기)의 원인과 결정적 고침 | n1, Opus | merged(main 09a8b37b. 끝 25eee54e, J119) | LOAD-2, LOAD-3 |
 | DRAFT-KEY | 키보드 단축키(키 조합, Zed 같은 사용성, 사용자 키 설정) 설계 초안(IMP-014, J125) | Fable, 읽기만 | 끝(DRAFT-KEY.md), 소유자 결정 J126 | KEY-C → KEY-N1·N2 → KEY-G1·G2·G3 |
 | KEY-C | 키보드 단축키의 계약 변경(ADR 0064·0065, 동작 id·키 정책 표, hbs_keymap 골격, 손 fixture) | g1, Opus | 수정 회차 2 보고(ccd6627b, J136) → 병합 차례 CALC-N1 → LB-N → KEY-C(main 합침 필요) | KEY-N1·N2 |
+| CALC-N2 | hbs_cmd_calc 프로그램, 제품 팩 calc, 정규식 의존과 vendor(ADR 0059) | n5, Opus | 진행 | CALC-G, SUITE-N1 |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | 수정 회차 2(main 합침: PKX·CALC-N1) | LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | merged(main fe888138. 끝 c4227260, J132·J134) | CALC-N2 |
 | LOAD-2 | 데모 팩 200 ms 계열 hbs_cli 시험 여덟(J75-3) | n1, Opus | merged(main ef978961, J128. gate 둘째에 PASS) | ENG-LATE |
