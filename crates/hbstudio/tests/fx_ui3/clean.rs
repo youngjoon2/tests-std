@@ -5,7 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// The text of every `.rs` file under `dir`.
+/// The text of every `.rs` file under `dir`, outside its `fixtures` folders (the tests' hand
+/// copies, such as the key policy table of package KEY-G1, are not product source).
 fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
@@ -14,7 +15,9 @@ fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
     entries.sort();
     for path in entries {
         if path.is_dir() {
-            sources(&path, out);
+            if path.file_name().is_some_and(|name| name != "fixtures") {
+                sources(&path, out);
+            }
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
