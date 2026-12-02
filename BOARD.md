@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-02 | main@fe888138(CALC-N1 병합, push 전. origin e4715f8c) | 도는 것: LB-N 수정 회차 2(main 합침). 다음: LB-N 병합 → KEY-C main 합침 → 병합. CALC-N2 준비. E는 J123. BB3-UI의 A는 보류
+updated: 2026-12-02 | main@41d2bc09(CALC-N1·LB-N 병합, push 전. origin e4715f8c) | 도는 것: KEY-C 수정 회차 3(main 합침), CALC-N2(n5). E는 J123. BB3-UI의 A는 보류
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -142,9 +142,9 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | TOK | 흔들리는 빌드 자리 자체 시험 `tokens-vanishing-slot-file-is-busy`의 원인과 결정적 고침 | n1, Opus | 보고(01e6b263, 자체 시험 554 PASS, J117: PowerShell 5.1 컴파일 꼴의 catch 고르기 결함) → merged(main 4a06dde4) | PS1-CATCH(모든 .ps1에 규칙) |
 | LOAD | 부하에서 흔들리는 hbs_cli 시험 셋(제어 파이프, 경쟁 연결, 디버그 수동 읽기)의 원인과 결정적 고침 | n1, Opus | merged(main 09a8b37b. 끝 25eee54e, J119) | LOAD-2, LOAD-3 |
 | DRAFT-KEY | 키보드 단축키(키 조합, Zed 같은 사용성, 사용자 키 설정) 설계 초안(IMP-014, J125) | Fable, 읽기만 | 끝(DRAFT-KEY.md), 소유자 결정 J126 | KEY-C → KEY-N1·N2 → KEY-G1·G2·G3 |
-| KEY-C | 키보드 단축키의 계약 변경(ADR 0064·0065, 동작 id·키 정책 표, hbs_keymap 골격, 손 fixture) | g1, Opus | 수정 회차 2 보고(ccd6627b, J136) → 병합 차례 CALC-N1 → LB-N → KEY-C(main 합침 필요) | KEY-N1·N2 |
+| KEY-C | 키보드 단축키의 계약 변경(ADR 0064·0065, 동작 id·키 정책 표, hbs_keymap 골격, 손 fixture) | g1, Opus | 수정 회차 3(main 합침) | KEY-N1·N2 |
 | CALC-N2 | hbs_cmd_calc 프로그램, 제품 팩 calc, 정규식 의존과 vendor(ADR 0059) | n5, Opus | 진행 | CALC-G, SUITE-N1 |
-| LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | 수정 회차 2(main 합침: PKX·CALC-N1) | LB-G |
+| LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | merged(main fe888138. 끝 c4227260, J132·J134) | CALC-N2 |
 | LOAD-2 | 데모 팩 200 ms 계열 hbs_cli 시험 여덟(J75-3) | n1, Opus | merged(main ef978961, J128. gate 둘째에 PASS) | ENG-LATE |
 | LOAD-3 | 부하에서 떨어지는 hbstudio 시험(심장박동 임대와 gpui 시험 시계, J78·J82) | g1, Opus | merged(main 72a92231, J127) | MON-FIX, LOAD-4 |
