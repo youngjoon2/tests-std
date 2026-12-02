@@ -339,6 +339,50 @@ function Get-LineNumber([string]$Text, [int]$Index) {
     return $line
 }
 
+# ---- PowerShell catch clauses ---------------------------------------------------------------
+# Windows PowerShell 5.1 interprets a function for its first 32 calls and then runs a compiled
+# form of it, built on another thread. That form runs a wrong clause of a try with three or more
+# catch clauses: an earlier one, for an exception that the third or a later clause matches (TOK,
+# J117). Two clauses choose rightly, also when one names several types. So no try in a .ps1
+# file under tools\ or ops\ has more than two catch clauses: one clause sorts the exception by
+# its type with -is and throws again what it does not know. The format stage counts the clauses
+# of each try in the syntax tree PowerShell parses, never in the text: a try inside another, in
+# a catch block, a function or a script block is a try of its own, and the words in comments and
+# strings are no try. A script that does not parse fails, since its clauses cannot be counted.
+# tools\test-gate.ps1 defines these two functions from their text here; they take every input as
+# an argument.
+
+function Test-CatchClauseScript([string]$Path) {
+    # Whether the rule covers the tree path $Path: a .ps1 file under tools/ or ops/, in any
+    # letter case (Windows opens Tools\X.PS1 for tools\x.ps1).
+    $options = [Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [Text.RegularExpressions.RegexOptions]::CultureInvariant
+    return [regex]::IsMatch($Path, '^(?:tools|ops)/.+\.ps1$', $options)
+}
+
+function Find-CrowdedTry([string]$Path, [string]$Text) {
+    # The problems of the PowerShell script $Text, the file $Path: each try with more than two
+    # catch clauses, with its first line and its count, in the order of the text; or the first
+    # parse error, with the number of the others.
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$parseErrors)
+    $parseErrors = @($parseErrors)
+    if ($parseErrors.Count -gt 0) {
+        $more = ''
+        if ($parseErrors.Count -gt 1) { $more = " and $($parseErrors.Count - 1) more parse error(s)" }
+        $first = $parseErrors[0]
+        return @("${Path}:$($first.Extent.StartLineNumber): does not parse as PowerShell ($($first.Message.TrimEnd('.'))$more), so the catch clauses of its try statements cannot be counted")
+    }
+    $problems = @()
+    foreach ($try in @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.TryStatementAst] }, $true))) {
+        $count = $try.CatchClauses.Count
+        if ($count -gt 2) {
+            $problems += "${Path}:$($try.Extent.StartLineNumber): try with $count catch clauses, more than two: Windows PowerShell 5.1 runs a wrong one once it has compiled the function (catch once and sort the exception with -is)"
+        }
+    }
+    return $problems
+}
+
 # ---- format ---------------------------------------------------------------------------------
 
 function Test-SourceFormat([string[]]$Files) {
@@ -367,6 +411,8 @@ function Test-SourceFormat([string[]]$Files) {
         if ($path -match '\.(ps1|psm1|psd1|cs)$' -and @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
             $errors += "PowerShell 5.1 sources (and C# loaded by them) must be ASCII: $path"
         }
+        # No try with three or more catch clauses (section "PowerShell catch clauses").
+        if (Test-CatchClauseScript $path) { $errors += @(Find-CrowdedTry $path ($script:Utf8.GetString($bytes))) }
     }
     if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) source format problem(s) (listed above)" }
 }
