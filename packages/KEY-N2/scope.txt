@@ -1,0 +1,7 @@
+# KEY-N2: hbs_files row patches for array-of-tables rows (add, remove, set value), hbs_files.md 42
+base 963e6bc4f7c7a212e5823341aed724e34d908d6e
+path crates/hbs_files/**
+path fixtures/**
+path docs/interfaces/hbs_files.md
+path docs/spec/functional-spec.md
+path docs/architecture/code-map/**
