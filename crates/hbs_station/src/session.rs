@@ -237,11 +237,29 @@ impl Station {
         send: impl Fn() -> hbs_engine_client::Reply<()> + 'static,
         cx: &mut Context<Self>,
     ) {
+        let executor = cx.background_executor().clone();
+        self.heartbeat_every(
+            generation,
+            send,
+            move || executor.timer(Duration::from_millis(HEARTBEAT_INTERVAL_MS)),
+            cx,
+        );
+    }
+
+    /// The one foreground heartbeat task of `generation`: each time `interval` resolves, one
+    /// `send` on the foreground while that generation is `Ready`; the first failed send ends
+    /// it. The product's interval is the foreground executor's timer (`start_heartbeat`); the
+    /// fixture `time_heartbeat` gives a test's (LOAD-3).
+    pub(crate) fn heartbeat_every<F: Future<Output = ()> + 'static>(
+        &mut self,
+        generation: u64,
+        send: impl Fn() -> hbs_engine_client::Reply<()> + 'static,
+        interval: impl Fn() -> F + 'static,
+        cx: &mut Context<Self>,
+    ) {
         self.heartbeat = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(HEARTBEAT_INTERVAL_MS))
-                    .await;
+                interval().await;
                 let reply = this.update(cx, |s, _| {
                     if s.snapshot.generation != generation
                         || !matches!(s.snapshot.session, SessionState::Ready)

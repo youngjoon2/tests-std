@@ -73,7 +73,7 @@ pub mod peer {
 
 계획의 표면에 `Bounded`의 파생 trait과 `peer` 모듈을 더했다. 실행 파일과 시험이 파일 이름 규칙과 종료 코드를 한 곳에서 읽게 하려는 것이다. 주도 세션이 받아들였다(꾸러미 S1-C 결정 6절 14번).
 
-S3-F1이 구현한 루프백 상대와 뿌리만 끝내는 도우미의 공개 표면은 12.4절과 12.5절 그대로다.
+S3-F1이 구현한 루프백 상대와 뿌리만 끝내는 도우미의 공개 표면은 12.4절과 12.5절 그대로다. 루프백 상대의 `close_later_connections`와 `later_connections`는 꾸러미 LOAD-2가 더했다(12.4절의 「뒤의 연결 닫기」).
 
 모든 실패는 panic이다. 시험 도구이고, 실패한 감독은 시험의 실패이기 때문이다. panic 문구는 아래 각 절이 적는 것을 담는다.
 
@@ -396,7 +396,7 @@ impl LoopbackPeer {
 
 1. 감독한 작업자 안에서만 부른다. 장벽을 지난 작업자가 아니면 아무것도 묶지 않고 panic한다(4절의 1과 같다. 기다림이 감독기의 한도 안에 든다).
 2. `127.0.0.1`의 포트 0에 듣는 소켓을 묶고(운영체제가 빈 포트를 고른다) 일지를 새로 만든 뒤(`create_new`. 있으면 panic) 돌아온다. 일지 첫 줄은 `# port <번호>`(십진수, LF)다. `port()`도 같은 번호를 준다. 다른 주소에는 묶지 않는다.
-3. 연결을 하나만 받는다. 받은 뒤 듣는 소켓을 닫는다. 그래서 둘째 연결은 거절된다.
+3. 연결을 하나만 받는다. 받은 뒤 듣는 소켓을 닫는다. 그래서 둘째 연결은 거절된다. 예외는 연결 전에 `close_later_connections()`를 부른 상대다(아래 「뒤의 연결 닫기」).
 4. 바이트 수 대본은 교환의 차례다. 교환마다, 받은 바이트의 합이 그 교환까지의 `receive` 합에 이르면 그 교환의 `reply` 바이트를 그대로 쓴다. 받은 바이트를 견주지도 해석하지도 않는다: 요청의 경계는 바이트 수로만 정한다. 그래서 TCP가 바이트를 어떻게 나눠 오든 같은 차례다. `receive`가 0인 교환은 앞 교환 바로 뒤에(첫 교환이면 연결을 받자마자) 쓴다(연결하면 먼저 말하는 장치).
 5. 받은 바이트는 받은 그대로 일지에 이어 적는다. 구분 줄은 없다. 대본의 끝 뒤에 받은 바이트도 적는다.
 6. 연결한 쪽(시험 대상)이 연결을 닫거나(읽기 0) 연결이 재설정되거나 중단되면, 또는 쓰기가 그렇게 끝난 연결로 실패하면, 연결이 끝났다. 일지를 닫고 끝난다. 그때 남은 교환은 쓰지 않는다. 대본을 다 쓴 뒤에도 연결한 쪽이 닫을 때까지 읽는다. 끊음 대본의 마지막 교환, 보류 기한 초과, 15.1절 줄 대본의 불일치에서는 상대가 먼저 닫는다.
@@ -404,6 +404,14 @@ impl LoopbackPeer {
 8. 핸들을 `finish` 없이 놓으면 기다리지 않는다. 듣는 스레드는 작업자가 끝날 때 같이 끝난다.
 
 4단계 제어 경합 시험에서는 연결 전에 `hold_reply(at)`로 누적 수신 바이트 경계 하나를 지정한다. `wait_received(at)`가 돌아오면 그 요청의 바이트는 일지에 있고, 상대는 `release_reply()`까지 답을 보류한다. 선언에 없는 경계·순번, 연결 전 해제, 장벽에 도달하지 못한 해제는 시험 실패다. 해제는 실제로 장벽에 도착할 때까지 원래 상대 기한 안에서 기다린다. 누적 바이트가 같은 비동기 입력은 0부터 세는 교환 순번 `hold_exchange(index)`로 따로 보류한다.
+
+**뒤의 연결 닫기(꾸러미 LOAD-2).** `pub fn close_later_connections(&self)`, `pub fn later_connections(&self) -> usize`.
+
+- 연결 전에 `close_later_connections()`를 부르면 상대는 첫 연결을 받은 뒤에도 듣는 소켓을 쥔다. 뒤의 연결은 받자마자 세고 읽지 않고 닫는다. 다시 연결하는 쪽은 연결 직후 흐름의 끝을 본다. 연결 뒤에 부르면 panic이다.
+- `later_connections()`는 그렇게 받아 닫은 연결의 수다. 세기는 닫기 전이라, 흐름의 끝을 본 쪽은 그 연결이 센 수에 든 것을 본다.
+- 듣는 소켓은 첫 연결이 끝나도 두고, `finish`가 돌아올 때나 핸들을 놓을 때 닫는다(기다리지 않는다). 다시 연결은 첫 연결이 끝난 뒤에 오기 때문이다(예: 끝낸 어댑터 뒤의 재시작).
+- 일지에는 첫 연결의 바이트만 있다. 4~7의 규칙은 첫 연결에 그대로다.
+- 까닭: 닫힌 루프백 포트로의 연결은 Windows에서 SYN 재시도 뒤 약 2 s에 거절된다. 엔진의 안전 전용 재시작은 사다리의 기한(5 s, `CALL_DEADLINE_MS`) 안에 끝나야 하는데, 그 2 s가 부하에서 기한을 넘기게 했다(`hbs_cli.md`의 「꾸러미 LOAD-2」).
 
 쓰는 쪽: `hbs_driver_std`의 프로세스 시험(TCP로 여는 `hbs-driver-std.exe`), 바깥 팩 2부 드라이버의 TCP 시험, TCP를 쓰는 관문 시험과 S3-ON의 루프백 벤치. 그 시험은 지시서가 127.0.0.1 루프백 TCP를 허용한 꾸러미의 것이다(AGENTS 3절, TS-6, N 계획 L-4). 이 크레이트에서는 S3-F1의 자기 시험만 쓴다.
 
@@ -448,7 +456,7 @@ impl Started {
 - 늦은 답이 시간에 맞춰 쓰인다. 다음 요청이 오지 않으면 쓰이지 않는다.
 - `! cut`이 쓴 바이트가 어떤 꼴(JSON 같은 것)의 앞부분이다. 대본의 원문일 뿐이다.
 - `! grip file`이 실제 장치나 COM 포트를 연다. 시험 폴더의 파일 하나다. `! grip port`가 `SO_REUSEADDR`를 켠 소켓의 묶기도 막는다. 그 번호가 실행마다 같다.
-- 루프백 상대가 둘째 연결을 받는다. 127.0.0.1 밖에서 듣는다. 바이트 수 대본에서 요청 내용을 견준다. 15.1절의 줄 대본은 LF로 끝난 명령과 aside를 내용으로 구분한다.
+- 루프백 상대가 둘째 연결을 받는다(`close_later_connections` 없이). 받아 닫은 뒤의 연결에서 읽거나 그 바이트를 일지에 적는다. 127.0.0.1 밖에서 듣는다. 바이트 수 대본에서 요청 내용을 견준다. 15.1절의 줄 대본은 LF로 끝난 명령과 aside를 내용으로 구분한다.
 - 뿌리만 끝내는 도우미가 자손을 끝낸다. 표지가 나오기 전에 뿌리를 끝낸다. 자손의 출력이나 파일에서 표지를 찾는다.
 - 감싼 Job이 breakaway를 허용하는 길을 시험이 본다.
 
@@ -475,6 +483,7 @@ impl Started {
 | 접두 바이트, 전체 문법·줄 번호, 자원 실패 | `aside_matches_only_initial_raw_bytes_and_never_releases_a_pending_reply`, `each_extended_grammar_error_names_its_line_before_reading_or_gripping`, `grip_setup_failure_answers_nothing_and_names_the_resource` |
 | 막힌 쓰기, EOF 뒤 파일을 쥠, 포트의 해제 | `stall_stops_the_journal_and_the_writer_until_the_process_is_ended`, `linger_keeps_the_orphan_file_after_eof_until_reaped_with_99`, `gripped_port_is_named_after_arguments_and_is_released_only_after_exit` |
 | 루프백 합계·0 교환·원문·나눔·둘째 연결·조기 종료·새 일지·기한·작업자 경계 | `cases::loopback`의 네 시험 |
+| 뒤의 연결을 받자마자 닫고 셈, 부르지 않으면 거절, 연결 뒤에 부르면 실패, 일지는 첫 연결의 것(꾸러미 LOAD-2) | `cases::loopback::later_connections_end_at_once_and_are_counted_only_when_asked` |
 | 뿌리만 99, 자손의 자체 종료, stdin 유지, 표지 오류와 기한 뒤 거두기 | `cases::started`의 다섯 동작 시험과 두 프로그램 도우미 |
 | 먼저 스스로 끝난 뿌리의 코드 보존 | `started::tests::an_already_exited_root_keeps_its_own_code_after_the_marker` |
 
@@ -557,6 +566,8 @@ RSP 손 상대는 질의에 오류 패킷을 보내거나 응답을 보류하고
 measurement::Stats::of는 표본의 중앙값·p95·p99·최댓값 및 개수를 준다. measurement::commit은 측정한 체크아웃의 커밋을 읽는다. studio_measure는 개발 또는 release 종류, 부하 통제 여부, 창 크기와 항목별 표본 수를 기록한다.
 
 GPUI 시험 시계는 시험 실행기가 park한 시간과 명시적 advance_clock으로 진행한다. 자식 엔진은 실행 시작과 심박 수신부터 실시간 3초 기한을 계산한다. 디버그 시험은 실행·디버그 상태 사건을 받아 심박을 갱신한다. 시험 실행기가 바쁜 상태로 3초 이상 배정받지 못하면 실제 제어 상실을 관찰할 수 있다.
+
+뒤에 바뀜(꾸러미 LOAD-3): 이 키트는 바뀌지 않았다. `hbstudio`의 실제 엔진 시험은 심박을 시험 시계가 아니라 실시간으로 잰다(`hbstudio.md`의 「꾸러미 LOAD-3」, `hbs_station.md`의 `time_heartbeat`). 사건마다 `advance_clock`으로 심박을 밀던 방식은 그 꾸러미가 고친 시험(`tests/fx_simmon`, `tests/run/stage_five.rs`)에서 없어졌다. 시험 실행기가 전경을 3초 넘게 한 번도 돌리지 못하면 제어 상실은 여전히 관찰될 수 있다(제품과 같다).
 
 ## 17. 받은 바이트를 응답에 넣는 머리 지시 (FX-UI2c, 판정 96, FR-FNB-29)
 

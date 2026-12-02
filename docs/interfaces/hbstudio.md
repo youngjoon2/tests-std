@@ -1269,3 +1269,18 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **모니터 메뉴.** 모니터의 열린 머리 메뉴는 장면 `uc10-monitor-menu`가 되었다(`Scene::MonitorMenu`, 모니터와 같은 확대: 기본과 +4, 두 언어·두 테마). 그 그림은 다른 장면처럼 `shots\`에 있고 `--list-variants`, 장 수, 갤러리에 든다. 앞에는 모니터 장면이 `shots\monitor-menu\`에 8장을 따로 써서 장 수와 갤러리 밖이었다. 촬영 행렬은 25개 장면, 176장이다: 보통 크기 100장, +4 72장(열여덟 장면 × 두 언어 × 두 테마), −2 4장. 예제의 시험은 `capture_matrix_has_100_default_and_76_zoomed_files`다.
 - **환영 장면의 최근 폴더.** 환영 장면은 최근 폴더로 문서용 가짜 경로 `C:\EXAMPLE\bench-demo`를 그린다(앞에는 촬영한 worktree의 절대 경로). 환영 쪽은 최근 폴더를 읽지 않고 이름과 경로만 보인다.
 뒤에 바뀜(꾸러미 FU3-UI, 보드 ⑪): 같은 장면을 다시 찍으면 같은 그림이다. 디버그 멈춤이 있는 장면은 멈춤이 캐럿을 옮긴 다음 창을 한 번 그린다. 편집기는 그릴 때 그 줄로 스크롤하므로, 이 그리기가 멈춤의 스크롤을 늘 먼저 받고 그 뒤에 장면이 자기 줄을 드러낸다. 앞에는 창 자신의 프레임이 그 사이에 왔는지에 따라 장면의 드러내기가 멈춤의 스크롤을 대신해 `uc03-project`의 첫 가시 줄이 1이거나 7이었다.
+
+## 꾸러미 LOAD-3: 실제 엔진 시험의 실시간 임대와 시험 시계의 맥박
+
+제품의 동작은 바뀌지 않는다. 바뀐 것은 시험 도움(`tests/support`)과 그것을 쓰는 시험이다. 심장박동의 간격을 주입하는 길은 `hbs_station.md`의 「시험 경계」(`time_heartbeat`)에 있다.
+
+- **까닭(gpui 시험 실행기).** 시험 시계는 시험 스레드가 park한 동안과 `advance_clock`으로만 나아가고, 배경 작업도 그 한 스레드에서 돈다. 두 가지가 부하에서 시험을 떨어뜨렸다.
+  - 앱의 심장박동은 그 시계의 타이머로 잰다. 시험 스레드가 일하는 동안(그리기, 엔진의 사건, 그것이 일으킨 배경 작업) 시계가 멈춰 심장박동이 가지 않았고, 실행을 쥔 실제 `hbs.exe`가 3 s 임대(실시간)를 끝냈다(`heartbeat_expired`). 사건마다 `advance_clock`으로 밀던 도우미는 그 사이를 다 메우지 못했다.
+  - 실행기는 타이머도 깨움도 없이 15 s를 park하면 교착으로 보고 멈춘다(vendor `scheduler`의 `test_scheduler.rs`). 심장박동이 없는 동안(세션이 `Ready`가 되기 전과 끝난 뒤) 자식의 시작이나 끝을 기다리다 그 한도에 걸렸다.
+- **`AppHarness::keep_lease`(`tests/support/lease.rs`의 `Lease`).** 그 뒤에 `Ready`가 되는 세션마다 심장박동 작업을 실시간 반 초(`HEARTBEAT_INTERVAL_MS`)로 잰다. 그 모듈의 스레드 하나가 기한이 된 간격의 future를 깨우고, 보내기는 제품처럼 전경에서 한다. 전경이 돌지 않으면 보내지 않는 것도 제품과 같다. 실시간 반 초는 제품의 경계(엔진의 임대)이고, 어떤 시험도 결과를 그 시간으로 기다리지 않는다.
+- **`AppHarness::pulse`.** 시험 시계의 타이머 하나가 늘 `lease::PULSE`(1 s) 안에 끝난다. 실행기가 자식을 기다리며 park해도 그 안에 돌아오므로, 늦게 시작하거나 늦게 끝나는 자식이 15 s 한도에 교착으로 잡히지 않는다. 그런 기다림의 한도는 감독기의 사례 한도(90 s)다.
+- **쓰는 곳.** `tests/run/real.rs`의 `launch`(그래서 `run::close`, `run::stage_five`, `run::real`, `run::resident`의 실행 시험)와 `tests/fx_simmon`의 `launch`가 둘 다 부른다. `run::stage_five`의 `paused_real`과 사건마다의 `heartbeat`, `fx_simmon`의 `heartbeat`는 없어졌다. 재생 상대(`hbs-peer.exe`)의 대본은 심장박동을 `! aside`로 받으므로 박동 수가 바뀌어도 그대로다.
+- **혼자 도는 사례.** 판정을 엔진의 3 s 임대가 정하는 넷(`fx_simmon`의 시험, `run::stage_five`의 `deleting_the_selected_record_…`, `losing_control_at_a_breakpoint_…`, `breakpoint_step_into_a_group_…`)은 `hbs_testkit::supervise_alone`으로 감독한다(`tests/run/events.rs`의 `supervisor_alone`). 심장박동은 시험 스레드의 전경에서 가므로, 같은 시험 프로세스의 다른 감독된 사례가 주는 부하가 그 전경을 임대보다 오래 붙잡을 수 있다(FU3-CONF와 같은 까닭, 판정 J82). 재생 상대 시험(`run::close`의 정지 시험)은 임대가 없어 그대로 나란히 돈다.
+- **`fx_simmon`의 모니터 행 기다림.** 그 시험의 두 디버그 실행은 서로 다른 엔진 세션이고 실행 id가 보통 같다(`00000001`: 엔진은 시작 시각의 기록 폴더마다 1부터 센다). 모니터 패널은 세션 값(`MonitorSession::Run(id)`)이 같으면 옛 행을 지우지 않고 새 행을 배경에서 짓는다. 그래서 두 실행에 다 있는 읽기 키(`main.setpoint.voltage`)를 아직 남은 끝난 실행의 행에서 찾고 기다림이 끝났다(부하에서 `the ended run's values are gone`). 이제 `await_readings`는 행을 볼 때마다 먼저 쌓인 일(배경의 행 짓기 포함)을 끝까지 돌린다. 패널 쪽의 잠깐 남는 옛 행은 「남은 것」에 있다.
+- **시험.** `hbs_station`의 `tests/session`의 `a_given_interval_times_the_ready_sessions_heartbeat`(주입한 간격 하나에 박동 하나, 실행기 시계로는 박동 없음, `Ready` 전에는 바꾸지 않음). `tests/support/lease.rs`의 `the_lease_clock_wakes_a_passed_due_and_keeps_a_later_one`(기한이 지난 future만 깨움). 부하에서의 확인은 꾸러미 LOAD-3의 보고에 있다.
+- **남은 것.** 모니터 패널(`hbs_view_monitor`의 `set_snapshot_inner`)은 앞 실행과 같은 id의 다음 실행(다른 엔진 세션)으로 넘어갈 때 옛 행을 지우지 않아, 새 행이 지어질 때까지 다음 실행의 머리 아래에 끝난 실행의 값이 보인다(이 꾸러미의 범위 밖). `tests/fx_brk/debug.rs`, `tests/fx_live`, `tests/fx_ask2`, `tests/fx_replay/run.rs`, `tests/fx_start`, `tests/aic_f/facts.rs`는 아직 사건마다 `advance_clock`으로 심장박동을 민다(같은 위험). `fx_ask2`는 물음의 한도를 그 시계로 재므로 그대로 옮길 수 없다.
