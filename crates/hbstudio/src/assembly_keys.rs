@@ -28,12 +28,13 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, KeyBinding, SharedString};
 use hbs_keymap::{
-    ActionDecl, ActionId, BindingSource, Catalog, DefaultDecl, EffectiveTable, KeyContext,
-    KeyPolicy, KeymapFileError, LOCKED_ACTION,
+    ActionDecl, ActionId, Catalog, DefaultDecl, EffectiveTable, KeyContext, KeyPolicy,
+    LOCKED_ACTION,
 };
 use hbs_shell::{Availability, OneLine};
 use hbs_ui::{UiLanguage, UiPhrase};
-use hbs_workspace::{KeymapEvent, KeymapFile, KeymapSnapshot, NavTarget};
+pub use hbs_view_settings::{key_file_problem_in, source_word};
+use hbs_workspace::{KeymapEdit, KeymapEvent, KeymapFile, KeymapSnapshot, NavTarget};
 
 use super::Assembly;
 use crate::{NoticeLevel, StartError};
@@ -628,75 +629,6 @@ pub fn first_keys(cx: &mut App, first: &KeyRegistration) -> Result<(), StartErro
     }
 }
 
-/// The words of the key file's state when its user layer is not applied (`ux.md` 3 「키의
-/// 낱말」, 파일); `None` when it is (a file read, no file, not read yet) or when the folders are
-/// not known (the start's notice of the folders says that).
-pub fn key_file_problem_in(lang: UiLanguage, file: &KeymapFile) -> Option<String> {
-    let reason = match file {
-        KeymapFile::NotRead | KeymapFile::Missing | KeymapFile::Read | KeymapFile::NoFolder(_) => {
-            return None;
-        }
-        KeymapFile::Broken(broken) => match broken.excerpt() {
-            Some(excerpt) => hbs_ui::ui_format!(
-                lang,
-                "Key file error: line {} column {} · {}",
-                "키 파일 오류: {}줄 {}칸 · {}",
-                excerpt.line,
-                excerpt.column,
-                excerpt.text
-            ),
-            None => hbs_ui::ui_format!(
-                lang,
-                "Key file error: {}",
-                "키 파일 오류: {}",
-                broken.detail()
-            ),
-        },
-        KeymapFile::Unreadable(failure) => hbs_ui::ui_format!(
-            lang,
-            "Key file not read: {}",
-            "키 파일을 읽지 못함: {}",
-            failure.message
-        ),
-        KeymapFile::TooLarge { size, limit } => hbs_ui::ui_format!(
-            lang,
-            "Key file too large: {size} bytes, limit {limit} bytes",
-            "키 파일이 너무 큼: {size}바이트, 한도 {limit}바이트"
-        ),
-        KeymapFile::Refused(KeymapFileError::VersionMissing) => {
-            lang.label("No version", "판 없음").to_owned()
-        }
-        KeymapFile::Refused(KeymapFileError::VersionUnknown { raw, .. }) => hbs_ui::ui_format!(
-            lang,
-            "Value unknown to this version {raw}",
-            "이 버전이 모르는 값 {raw}"
-        ),
-        KeymapFile::Refused(KeymapFileError::NotRows { kind, .. }) => {
-            hbs_ui::ui_format!(lang, "Not rows: {}", "행의 꼴이 아님: {}", kind.as_str())
-        }
-        KeymapFile::Refused(KeymapFileError::TooManyRows { count, limit }) => hbs_ui::ui_format!(
-            lang,
-            "Too many rows: {count}, limit {limit}",
-            "행이 너무 많음: {count}개, 한도 {limit}개"
-        ),
-    };
-    Some(hbs_ui::ui_format!(
-        lang,
-        "Unavailable (key file error) · {reason}",
-        "쓸 수 없음(키 파일 오류) · {reason}"
-    ))
-}
-
-/// The word of a binding's source (`ux.md` 3 `키의 출처`).
-pub fn source_word(source: BindingSource) -> UiPhrase {
-    match source {
-        BindingSource::Default => UiPhrase::new("Default", "기본"),
-        BindingSource::User => UiPhrase::new("User", "사용자"),
-        BindingSource::Locked => UiPhrase::new("Locked", "잠김"),
-        BindingSource::Fixed => UiPhrase::new("Fixed", "고정"),
-    }
-}
-
 impl Assembly {
     /// The app's key catalog.
     pub fn key_catalog(&self) -> &KeyCatalog {
@@ -745,6 +677,7 @@ impl Assembly {
                 self.registered = new;
                 self.key_refusal = None;
                 self.show_keys(cx);
+                self.push_keys(cx);
                 Ok(())
             }
             KeysApplied::Refused(refused) => {
@@ -767,6 +700,7 @@ impl Assembly {
     fn keys_refused(&mut self, refused: KeysRefused, cx: &mut Context<Self>) {
         let shown = refused.clone();
         self.key_refusal = Some(refused);
+        self.push_keys(cx);
         self.translated_notice(
             NoticeLevel::Error,
             move |lang| {
@@ -792,6 +726,19 @@ impl Assembly {
             titles: self.keys.titles.clone(),
         };
         shell.update(cx, |shell, cx| shell.set_key_table(keys, cx));
+        // The run panel's stop and rerun buttons show their keys from the same table (judgment
+        // J153).
+        if let Some(panel) = self.run_panel() {
+            let shown = |id: &str| {
+                let id = ActionId::new(id)?;
+                self.registered
+                    .table
+                    .shown_key(&self.keys.catalog, &id, KeyContext::Shell)
+                    .map(|keys| SharedString::from(hbs_ui::key_label(&keys.canonical())))
+            };
+            let (stop, rerun) = (shown(hbs_shell::RUN_STOP), shown(hbs_shell::RUN_RERUN));
+            panel.update(cx, |panel, cx| panel.set_shown_keys(stop, rerun, cx));
+        }
     }
 
     /// The key file's model read the file (`hbstudio.md` KEY-C 1): a file whose user layer is not
@@ -814,18 +761,74 @@ impl Assembly {
             // The file builds the table in force again (review KEY-G1 F6): no refusal stands.
             self.key_refusal = None;
         }
+        // The key editor shows the file's state and the registered table (package KEY-G2).
+        self.push_keys(cx);
+    }
+
+    /// What the key editor of an open settings window is given (`hbs_view_settings.md` KEY-C
+    /// 2): the registered table, the catalog, the titles, the key file's snapshot and the last
+    /// refusal. Nothing without a settings window.
+    pub(super) fn push_keys(&self, cx: &mut App) {
+        let (Some(view), Some(handle)) = (self.settings_view.clone(), self.settings_window) else {
+            return;
+        };
+        let refusal = self.key_refusal.as_ref().map(|refused| {
+            [UiLanguage::English, UiLanguage::Korean]
+                .map(|lang| SharedString::from(refused.text_in(lang)))
+        });
+        let input = hbs_view_settings::KeyEditorInput {
+            table: self.registered.table.clone(),
+            catalog: self.keys.catalog.clone(),
+            titles: self.keys.titles.clone(),
+            file: self.models.keymap.read(cx).snapshot(),
+            refusal,
+        };
+        // `Err` when the window is gone: there is no editor to give it to.
+        let _ = handle.update(cx, |_, window, cx| {
+            view.update(cx, |view, cx| view.set_keys(input, window, cx))
+        });
+    }
+
+    /// The key editor asks for changes of the key file (`hbstudio.md` KEY-C 7): the key file's
+    /// model writes them; a refusal at once is a notice with why (the editor says it too, from the
+    /// model's snapshot, once the write ends).
+    pub(super) fn write_keys(&mut self, edits: Vec<KeymapEdit>, cx: &mut Context<Self>) {
+        let answer = self
+            .models
+            .keymap
+            .update(cx, |keymap, cx| keymap.write(edits, cx));
+        if let Err(error) = answer {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                move |lang| hbs_view_settings::write_error_in(lang, &error),
+                cx,
+            );
+        }
+    }
+
+    /// The key editor of the settings window is shown (`키: 키 편집기 열기`): the window opens or
+    /// comes to the front, and its category 키보드 is chosen.
+    fn show_key_editor(&mut self, cx: &mut Context<Self>) {
+        self.open_settings_window(cx);
+        let (Some(view), Some(handle)) = (self.settings_view.clone(), self.settings_window) else {
+            return;
+        };
+        // `Err` when the window is gone: nothing to show.
+        let _ = handle.update(cx, |_, window, cx| {
+            view.update(cx, |view, cx| view.show_keys(window, cx))
+        });
     }
 
     /// The three key commands (`hbstudio.md` KEY-C 4); `false` for another id.
     pub(super) fn keymap_command(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         match id {
             KEYMAP_OPEN => {
-                // The key editor is the settings window's category (package KEY-G2); opening it
-                // reads the key file (`hbs_keymap.md` 7.1).
+                // The key editor is the settings window's category 키보드; opening it reads the
+                // key file (`hbs_keymap.md` 7.1).
                 self.models
                     .keymap
                     .update(cx, |keymap, cx| keymap.reload(cx));
-                self.open_settings_window(cx);
+                self.show_key_editor(cx);
             }
             KEYMAP_OPEN_FILE => {
                 let path = self.models.keymap.read(cx).path().map(Path::to_path_buf);

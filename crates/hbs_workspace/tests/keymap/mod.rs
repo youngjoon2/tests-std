@@ -1,6 +1,9 @@
 //! Contract change KEY-C, package KEY-G1: the key file's model `Keymap` (`hbs_workspace.md`
 //! 「키 파일의 모델 Keymap」) and the bytes of a key file through `parse_toml` and
-//! `decode_keymap` (judgment J140: the cases `hbs_keymap` cannot reach from bytes).
+//! `decode_keymap` (judgment J140: the cases `hbs_keymap` cannot reach from bytes). Package
+//! KEY-G2: the writes (`writes`).
+
+mod writes;
 
 use std::cell::RefCell;
 use std::path::PathBuf;

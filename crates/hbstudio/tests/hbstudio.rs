@@ -79,6 +79,8 @@ mod fx_ui1;
 mod fx_ui1b;
 // Package KEY-G1: the keys of contract change KEY-C.
 mod key_g1;
+// Package KEY-G2: the key editor of the settings window.
+mod key_g2;
 
 mod fx_safe;
 mod fx_start;

@@ -154,14 +154,22 @@ fn the_categories_equal_their_hand_written_copy_and_the_words_of_ux_11() {
         SETTINGS_CATEGORIES.map(|(category, word)| (category, [word.english, word.korean])),
         [
             (SettingsCategory::Appearance, ["Appearance", "모양"]),
-            (SettingsCategory::Agents, ["Agents", "에이전트"])
+            (SettingsCategory::Agents, ["Agents", "에이전트"]),
+            // Contract change KEY-C (package KEY-G2): the third category is the key editor.
+            (SettingsCategory::Keyboard, ["Keyboard", "키보드"])
         ]
     );
-    // ux.md is written in Korean: the Korean words are its words.
+    // ux.md is written in Korean: the Korean words are its words. The two categories of
+    // settings are quoted in its list of items; the key editor's is 「키보드」 (`Keyboard`).
     let screen = section(UX, UX_11);
-    for (_, word) in SETTINGS_CATEGORIES {
+    for (category, word) in SETTINGS_CATEGORIES {
         let word = word.korean;
-        assert!(screen.contains(&format!("\"{word}\"(")), "{word}");
+        let written = if category == SettingsCategory::Keyboard {
+            format!("셋째 범주 「{word}」(`Keyboard`)")
+        } else {
+            format!("\"{word}\"(")
+        };
+        assert!(screen.contains(&written), "{word}");
     }
 }
 

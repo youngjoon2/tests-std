@@ -35,6 +35,7 @@ mod cost;
 mod disk;
 mod document;
 mod files;
+mod keyboard;
 mod keys;
 mod kit;
 mod safety;
@@ -57,7 +58,8 @@ use hbs_ui::TextInput;
 use hbs_ui::combobox::ComboBox;
 use hbs_view_settings::{
     BannerButton, BannerFrame, BannerKind, FieldFrame, ItemButton, ItemButtonFrame, ItemFrame,
-    ItemLine, ItemLineKind, SETTINGS_ITEMS, SettingsCategory, SettingsControl, settings_item,
+    ItemLine, ItemLineKind, SETTINGS_CATEGORIES, SETTINGS_ITEMS, SettingsCategory, SettingsControl,
+    settings_item,
 };
 use hbs_workspace::{SettingKey, SettingsFile};
 
@@ -194,8 +196,11 @@ pub fn choose_with(
 ) {
     let search = h.view_focus();
     h.cx.update(|window, cx| window.focus(&search, cx));
-    press(h, "tab");
-    if category == SettingsCategory::Agents {
+    let place = SETTINGS_CATEGORIES
+        .iter()
+        .position(|(listed, _)| *listed == category)
+        .unwrap_or(0);
+    for _ in 0..=place {
         press(h, "tab");
     }
     press(h, "enter");
@@ -247,7 +252,8 @@ pub fn focus_part(h: &mut SettingsHarness, key: SettingKey, part: Part) {
     choose(h, item.category);
     let search = h.view_focus();
     h.focus(&search);
-    let mut stops = 2;
+    // The categories' buttons (the third, 키보드, came with contract change KEY-C).
+    let mut stops = SETTINGS_CATEGORIES.len();
     for other in SETTINGS_ITEMS
         .iter()
         .filter(|other| other.category == item.category)

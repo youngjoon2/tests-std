@@ -648,5 +648,5 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | 1 | 묶음을 통째로 바꿀 때(`clear_key_bindings` 뒤 다시 등록) 창에 남은 대기 키가 어떻게 되는가. `clear_pending_keystrokes`는 `pub(crate)`다 | KEY-G1 |
 | 2 | `ctrl-k` 대기 중에 `ctrl-shift-f12`를 누르면 대기가 풀리고 안전 동작이 정확히 한 번 도는가(6절). 접두부에 묶음이 있으면 그 묶음이 먼저 한 번, 그 뒤 안전 동작이 한 번 도는가. 조합 중, 모달 중, 설정 창에서도 | KEY-G1 |
 | 3 | 찾기 막대의 묶음이 칸의 글 칸 보호(`HbsTextInput`의 `NoAction`)보다 먼저 도는 길(같은 깊이의 등록 차례, 또는 칸 요소의 문맥) | KEY-G3 |
-| 4 | 녹화 칸이 앱의 묶음을 막는 길(`App::intercept_keystrokes`)이 잠긴 키를 지나게 하고, 그 키가 설정 창의 대화 상자 층에서 포커스 경로의 `HbsSettings`로 잠긴 묶음에 닿는가(6절) | KEY-G2(별도 검토: 안전 렌즈) |
+| 4 | 녹화 칸이 앱의 묶음을 막는 길(`App::intercept_keystrokes`)이 잠긴 키를 지나게 하고, 그 키가 설정 창의 대화 상자 층에서 포커스 경로의 `HbsSettings`로 잠긴 묶음에 닿는가(6절) | KEY-G2(별도 검토: 안전 렌즈). 닿는다: 가로채기가 그 키만 멈추지 않고, 녹화 창이 뿌리(`HbsSettings`) 안의 층이다. 시험은 조립의 `key_g2::the_locked_key_runs_once_while_a_key_is_recorded`(`hbs_view_settings.md`의 「꾸러미 KEY-G2」 7) |
 | 5 | 실제 키보드에서 녹화 창이 시스템 키(`alt-f4`, `alt-space`, Windows 키)를 받는 모양. 창 없는 시험으로 알 수 없다: 소유자 확인 필요 | KEY-G2 |

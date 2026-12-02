@@ -80,7 +80,8 @@ mod index;
 pub use index::ProjectProfile;
 mod keymap;
 pub use keymap::{
-    Keymap, KeymapBytesError, KeymapEvent, KeymapFile, KeymapSnapshot, keymap_from_bytes,
+    Keymap, KeymapBytesError, KeymapEdit, KeymapEvent, KeymapFile, KeymapSnapshot,
+    KeymapWriteError, edited_rows, keymap_from_bytes, row_action,
 };
 mod navigator;
 mod project;

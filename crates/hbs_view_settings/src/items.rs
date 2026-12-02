@@ -1,4 +1,4 @@
-//! The two categories and the eleven items of the settings window (`ux.md` 11; S2-CG plan 7.3
+//! The three categories and the eleven items of the settings window (`ux.md` 11; S2-CG plan 7.3
 //! items 1 and 2; `quality-rules.md` 2), and the four appearance settings an AI operation may
 //! set (contract 59 3.2 `set_setting`, ADR 0045 B 10; package AIC-S).
 
@@ -11,11 +11,15 @@ pub enum SettingsCategory {
     Appearance,
     /// 에이전트: the five agent paths, then setting 11 (the approval of AI operations).
     Agents,
+    /// 키보드: the key editor (contract change KEY-C, `ux.md` 11 「키보드 범주」). Its rows are the
+    /// key file's and the registered table's, not settings (`quality-rules.md` ST-9): no item of
+    /// `SETTINGS_ITEMS` is in it.
+    Keyboard,
 }
 
 /// The categories in the order of the left column, with their words in both languages
 /// (`ux.md` 11; ADR 0037 A).
-pub const SETTINGS_CATEGORIES: [(SettingsCategory, hbs_ui::UiPhrase); 2] = [
+pub const SETTINGS_CATEGORIES: [(SettingsCategory, hbs_ui::UiPhrase); 3] = [
     (
         SettingsCategory::Appearance,
         hbs_ui::UiPhrase::new("Appearance", "모양"),
@@ -23,6 +27,10 @@ pub const SETTINGS_CATEGORIES: [(SettingsCategory, hbs_ui::UiPhrase); 2] = [
     (
         SettingsCategory::Agents,
         hbs_ui::UiPhrase::new("Agents", "에이전트"),
+    ),
+    (
+        SettingsCategory::Keyboard,
+        hbs_ui::UiPhrase::new("Keyboard", "키보드"),
     ),
 ];
 

@@ -520,30 +520,42 @@ impl Assembly {
         };
         // A field's refusal is a warning the user can act on, a failed paint an error (49.8,
         // 49.19 reading 17; `hbs_view_settings.md` 49.16).
-        self.settings_events = Some(cx.subscribe(&view, |this, _, event, cx| match event {
-            SettingsViewEvent::MakeSafe => this.make_safe(cx),
-            SettingsViewEvent::CloseRequested => this.close_settings_window(cx),
-            SettingsViewEvent::OpenFileRequested => this.open_settings_file(cx),
-            // The view gives both languages (`[English, Korean]`).
-            SettingsViewEvent::FieldRejected(texts) => {
-                let texts = texts.clone();
-                this.translated_notice(
-                    NoticeLevel::Warning,
-                    move |lang| lang.select(&texts[0], &texts[1]).clone(),
-                    cx,
-                )
-            }
-            SettingsViewEvent::RenderFailed(texts) => {
-                let texts = texts.clone();
-                this.translated_notice(
-                    NoticeLevel::Error,
-                    move |lang| lang.select(&texts[0], &texts[1]).clone(),
-                    cx,
-                )
+        self.settings_events = Some(cx.subscribe(&view, |this, _, event, cx| {
+            match event {
+                SettingsViewEvent::MakeSafe => this.make_safe(cx),
+                SettingsViewEvent::CloseRequested => this.close_settings_window(cx),
+                SettingsViewEvent::OpenFileRequested => this.open_settings_file(cx),
+                // The view gives both languages (`[English, Korean]`).
+                SettingsViewEvent::FieldRejected(texts) => {
+                    let texts = texts.clone();
+                    this.translated_notice(
+                        NoticeLevel::Warning,
+                        move |lang| lang.select(&texts[0], &texts[1]).clone(),
+                        cx,
+                    )
+                }
+                SettingsViewEvent::RenderFailed(texts) => {
+                    let texts = texts.clone();
+                    this.translated_notice(
+                        NoticeLevel::Error,
+                        move |lang| lang.select(&texts[0], &texts[1]).clone(),
+                        cx,
+                    )
+                }
+                // The key editor (`hbstudio.md` KEY-C 7): the key file's model writes and reads.
+                SettingsViewEvent::KeysWrite(edits) => this.write_keys(edits.clone(), cx),
+                SettingsViewEvent::KeyFileOpenRequested => {
+                    this.keymap_command(super::keys::KEYMAP_OPEN_FILE, cx);
+                }
+                SettingsViewEvent::KeysReloadRequested => this
+                    .models
+                    .keymap
+                    .update(cx, |keymap, cx| keymap.reload(cx)),
             }
         }));
         self.settings_window = Some(handle.into());
         self.settings_view = Some(view);
+        self.push_keys(cx);
         self.publish_bench_status(cx);
         self.sync_bench_chrome(cx);
         self.settings_appearance = made.borrow_mut().take();

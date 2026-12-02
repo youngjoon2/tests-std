@@ -8,6 +8,8 @@
 //! through `Settings::set` and `Settings::reset`; the view never touches the settings file and
 //! never applies appearance.
 
+mod keyboard;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -73,6 +75,16 @@ pub enum SettingsViewEvent {
     /// form. The kit's own text is given once and stands in both. The assembly shows it as a
     /// notice.
     RenderFailed([SharedString; 2]),
+    /// The key editor asks for these changes of the key file (contract change KEY-C,
+    /// `hbs_view_settings.md` KEY-C 2): the assembly gives them to `Keymap::write`. The view
+    /// judged them against the input it was given; the model judges them again.
+    KeysWrite(Vec<hbs_workspace::KeymapEdit>),
+    /// [키 파일 열기]: the key file as a document in the main window (the command
+    /// `키: 키 파일 열기`).
+    KeyFileOpenRequested,
+    /// The category 키보드 was chosen, or the key editor's `다시 읽기` pressed: the key file is read
+    /// again (`hbs_keymap.md` 7.1: 키 편집기를 열 때).
+    KeysReloadRequested,
 }
 
 /// The name of the search field in notices: its placeholder in both languages.
@@ -190,7 +202,9 @@ pub struct SettingsView {
     category: SettingsCategory,
     /// The confirmed value of the search field (49.8).
     query: SharedString,
-    categories: [FocusHandle; 2],
+    categories: [FocusHandle; 3],
+    /// The key editor of the category 키보드 (`keyboard`).
+    keys: keyboard::KeyEditor,
     items_scroll: gpui::ScrollHandle,
     items_bar: Scrollbar,
     /// One per item of `SETTINGS_ITEMS`, in its order.
@@ -507,6 +521,26 @@ impl SettingsView {
             })
         };
         let items_scroll = gpui::ScrollHandle::new();
+        let keys = keyboard::KeyEditor::new(&appearance, cx);
+        subscriptions.push(keys.watch(window, cx));
+        // The recording window and [키로 찾기] take keystrokes before the bindings of this window
+        // (`keyboard`); the locked keystroke always goes on to its binding.
+        let handle = window.window_handle();
+        let weak = cx.weak_entity();
+        subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != handle {
+                return;
+            }
+            let Some(view) = weak.upgrade() else {
+                return;
+            };
+            let stop = view.update(cx, |view, cx| {
+                view.intercepted(&event.keystroke, window, cx)
+            });
+            if stop {
+                cx.stop_propagation();
+            }
+        }));
         let mut view = SettingsView {
             bench_status: None,
             bench_style: (Icon::Info, hbs_ui::StatusTone::Info),
@@ -523,7 +557,9 @@ impl SettingsView {
             categories: [
                 focus_handle(TAB_CATEGORIES, cx),
                 focus_handle(TAB_CATEGORIES + 1, cx),
+                focus_handle(TAB_CATEGORIES + 2, cx),
             ],
+            keys,
             items_bar: Scrollbar::new(ScrollAxis::Vertical, items_scroll.clone()),
             items_scroll,
             controls,
@@ -708,6 +744,7 @@ impl SettingsView {
                 "placeholder",
             );
             self.prepared_language = language;
+            self.keys_language(language);
             // The languages' names follow the window's language (FR-UXA-25, FR-UXA-51).
             for control in &self.controls {
                 if control.item.control == SettingsControl::Language
@@ -722,7 +759,13 @@ impl SettingsView {
                 }
             }
         }
-        self.visible = visible_items(self.category, &self.query);
+        let keyboard = self.category == SettingsCategory::Keyboard;
+        // The category 키보드 shows the key editor and no item; its search filters the keys.
+        self.visible = if keyboard {
+            Vec::new()
+        } else {
+            visible_items(self.category, &self.query)
+        };
         let items: Vec<ItemFrame> = self
             .visible
             .iter()
@@ -735,7 +778,7 @@ impl SettingsView {
                 item_frame(language, control.item, &self.snapshot, &control.state, text)
             })
             .collect();
-        let empty = (!self.query.is_empty() && items.is_empty())
+        let empty = (!keyboard && !self.query.is_empty() && items.is_empty())
             .then(|| SharedString::from(language.label("No matching settings", SETTINGS_NO_MATCH)));
         let banners = banners(language, &self.snapshot);
         let unknown = (!self.snapshot.unknown.is_empty()).then(|| UnknownListFrame {
@@ -768,6 +811,7 @@ impl SettingsView {
             unknown,
             theme: None,
             metrics: None,
+            keys: keyboard.then(|| self.prepare_keys(language, window)),
         };
         cx.notify();
     }
@@ -783,7 +827,11 @@ impl SettingsView {
             // The value excludes a composition, so composing does not filter (49.8).
             TextInputEvent::Changed(value) if *value != self.query => {
                 self.query = value.clone();
-                self.prepare(window, cx);
+                if self.category == SettingsCategory::Keyboard {
+                    self.refilter_keys(window, cx);
+                } else {
+                    self.prepare(window, cx);
+                }
             }
             TextInputEvent::Cancelled => cx.emit(SettingsViewEvent::CloseRequested),
             // A refused edit of the user, or the refused emptying of a category chosen while the
@@ -1050,6 +1098,7 @@ impl SettingsView {
 
     /// A category is chosen: the search field is emptied (49.3 item 3).
     fn choose(&mut self, category: SettingsCategory, window: &mut Window, cx: &mut Context<Self>) {
+        let opened = category == SettingsCategory::Keyboard && self.category != category;
         self.category = category;
         // A composition in the search field refuses the change and keeps its query; the
         // record shows the query in effect, and the kit's `Rejected` of the change is a notice
@@ -1061,7 +1110,15 @@ impl SettingsView {
         {
             self.query = SharedString::default();
         }
-        self.prepare(window, cx);
+        if category == SettingsCategory::Keyboard {
+            self.refilter_keys(window, cx);
+        } else {
+            self.prepare(window, cx);
+        }
+        // Opening the key editor reads the key file (`hbs_keymap.md` 7.1).
+        if opened {
+            cx.emit(SettingsViewEvent::KeysReloadRequested);
+        }
     }
 
     fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1071,7 +1128,11 @@ impl SettingsView {
 
     /// The action `Close` (`ctrl-w` anywhere in the window, `escape` outside a text field):
     /// the view asks for the window to close (49.9).
-    fn close(&mut self, cx: &mut Context<Self>) {
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A dialog of the key editor closes first; the window stays (`keyboard`).
+        if self.close_key_dialog(window, cx) {
+            return;
+        }
         cx.emit(SettingsViewEvent::CloseRequested);
     }
 
@@ -1541,7 +1602,10 @@ impl Render for SettingsView {
             .on_action(
                 cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
             )
-            .on_action(cx.listener(|this, _: &Close, _, cx| this.close(cx)))
+            .on_action(cx.listener(|this, _: &Close, window, cx| this.close(window, cx)))
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                this.key_editor_key(event, window, cx)
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -1551,15 +1615,27 @@ impl Render for SettingsView {
         for (index, banner) in self.prepared.banners.iter().enumerate() {
             body = body.child(self.banner_element(index, banner, style, cx));
         }
+        let right_column = match &self.prepared.keys {
+            Some(keys) => div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .child(self.keys_element(keys, style, cx)),
+            None => div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .child(right)
+                .child(self.items_bar.element(style)),
+        };
         body = body.child(
-            div().flex().flex_1().min_h_0().child(left).child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .child(right)
-                    .child(self.items_bar.element(style)),
-            ),
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(left)
+                .child(right_column),
         );
         let heading = style
             .language
@@ -1574,7 +1650,7 @@ impl Render for SettingsView {
             style,
             heading,
             body,
-            Self::on_press(cx, |this, _, cx| this.close(cx)),
+            Self::on_press(cx, |this, window, cx| this.close(window, cx)),
         )
         .standalone()
         .status(bench_title)
@@ -1623,7 +1699,12 @@ impl Render for SettingsView {
                 }),
             );
         }
-        root.child(frame)
+        let overlay = self
+            .prepared
+            .keys
+            .as_ref()
+            .and_then(|keys| self.keys_overlay(keys, style, cx));
+        root.relative().child(frame).children(overlay)
     }
 }
 

@@ -1,12 +1,15 @@
 //! What the settings view drew: the frame record (S2-CG plan 7.3; plan G-5). It is the
 //! record of the last render, kept by the view; it is not a reading of the screen.
 
+use std::sync::Arc;
+
 use gpui::SharedString;
 use hbs_ui::icons::Icon;
 use hbs_ui::theme::Theme;
 use hbs_workspace::SettingKey;
 
 use crate::items::{SettingsCategory, SettingsControl};
+use crate::keys::{KeyCommand, KeyRow, in_language};
 
 /// What the last render drew. Empty (no categories) until a render records it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -29,6 +32,167 @@ pub struct SettingsFrame {
     pub theme: Option<Theme>,
     /// Metrics the last render used, with the same meaning as ShellFrame::metrics.
     pub metrics: Option<hbs_ui::metrics::UiMetrics>,
+    /// The key editor, when the category 키보드 is drawn (contract change KEY-C, package
+    /// KEY-G2).
+    pub keys: Option<KeyEditorFrame>,
+}
+
+/// What a banner of the key editor says (`ux.md` 3 「키의 낱말」, 파일과 적용).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyBannerKind {
+    /// No read of the key file has ended: `찾는 중`.
+    NotRead,
+    /// The user layer is not applied because of the file: `쓸 수 없음(키 파일 오류) · {이유}`, or
+    /// the folders are not known.
+    FileNotUsable,
+    /// The file changed on disk: `디스크의 키 파일이 바뀜` and `다시 읽기`.
+    ChangedOnDisk,
+    /// The apply function refused the table the file built: `키를 적용하지 못함: {원인}`.
+    NotApplied,
+    /// The last write did not store its rows: `저장하지 못함: {원인}`.
+    NotStored,
+    /// A write runs: `저장 중`.
+    Writing,
+}
+
+impl KeyBannerKind {
+    /// The icon beside the banner's text [ours].
+    pub const fn icon(self) -> Icon {
+        match self {
+            KeyBannerKind::NotRead | KeyBannerKind::Writing => Icon::Refresh,
+            KeyBannerKind::FileNotUsable | KeyBannerKind::NotApplied | KeyBannerKind::NotStored => {
+                Icon::Error
+            }
+            KeyBannerKind::ChangedOnDisk => Icon::Warning,
+        }
+    }
+}
+
+/// A banner of the key editor as drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyBannerFrame {
+    pub kind: KeyBannerKind,
+    pub text: SharedString,
+    /// `다시 읽기` on a changed file.
+    pub button: Option<BannerButton>,
+}
+
+/// A button of the key editor as drawn, with why it is off (`쓸 수 없음(이유)`, `잠긴 키`, …).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyButtonFrame {
+    pub button: KeyButton,
+    pub disabled: Option<SharedString>,
+}
+
+/// The buttons of the key editor (`ux.md` 11): the four of the selected row, then the category
+/// head's two, then the two filters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyButton {
+    Row(KeyCommand),
+    /// [모두 기본값으로]: the question, its default answer `취소`.
+    ResetAll,
+    /// [키 파일 열기].
+    OpenFile,
+    /// [키로 찾기]: on, the search field takes the keys pressed.
+    SearchByKeys,
+    /// [충돌만] (`Alt+C`).
+    ConflictsOnly,
+}
+
+/// The recording window as drawn (`ux.md` 11 「녹화」).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecorderFrame {
+    /// The action the keys are for, its title.
+    pub action: SharedString,
+    /// What the recording field shows: the keys pressed (`Ctrl+K Ctrl+R`), `잠긴 키` after the
+    /// locked key, empty before a key.
+    pub shown: SharedString,
+    /// The text of [받기]: `받기`, or `그래도 묶기` when the keys conflict.
+    pub accept: SharedString,
+    /// Why [받기] is off; `None` when it is on.
+    pub refused: Option<SharedString>,
+    /// The rows the keys conflict with: the conflict's word, the action, the keys, the context,
+    /// the source.
+    pub conflicts: Vec<SharedString>,
+    /// The info lines (`ux.md` 3, 키 편집기의 정보 줄) and a key not taken (`키가 둘보다 많음`).
+    pub lines: Vec<SharedString>,
+    /// Where the focus is in the window.
+    pub focus: RecorderFocus,
+}
+
+/// The three places of the recording window's focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RecorderFocus {
+    Field,
+    Accept,
+    Cancel,
+}
+
+/// The key editor as prepared for the last render (`ux.md` 11 「키보드 범주」). The rows are
+/// shared, not copied, by each render.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyEditorFrame {
+    pub banners: Vec<KeyBannerFrame>,
+    /// Every row, in its order.
+    pub rows: Arc<[KeyRow]>,
+    /// The places in `rows` of the rows the filters keep, in order: the list's rows.
+    pub visible: Arc<[usize]>,
+    /// The selected row, a place in `visible`.
+    pub selected: Option<usize>,
+    /// The keys searched while [키로 찾기] is on (empty before a key); `None` while it is off.
+    pub by_keys: Option<SharedString>,
+    pub conflicts_only: bool,
+    /// The buttons in the order of [`KeyButton`]: the row's four (off without a selection), the
+    /// head's two, the filters' two.
+    pub buttons: Vec<KeyButtonFrame>,
+    /// The lines under the row's buttons: `이 동작에 키가 남지 않음` before a removal that leaves
+    /// the action without a key.
+    pub lines: Vec<SharedString>,
+    pub recorder: Option<RecorderFrame>,
+    /// The question of [모두 기본값으로] is shown.
+    pub question: bool,
+    /// The language the rows are drawn in.
+    pub language: hbs_ui::UiLanguage,
+}
+
+/// A row of the key editor in the window's language, for a reader of the frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyRowFrame {
+    pub action: SharedString,
+    pub id: SharedString,
+    pub keys: SharedString,
+    pub context: SharedString,
+    pub source: Option<SharedString>,
+    pub states: Vec<SharedString>,
+}
+
+impl KeyEditorFrame {
+    /// The list's rows in the window's language.
+    pub fn shown_rows(&self) -> Vec<KeyRowFrame> {
+        self.visible
+            .iter()
+            .filter_map(|place| self.rows.get(*place))
+            .map(|row| KeyRowFrame {
+                action: in_language(&row.title, self.language).clone(),
+                id: row.id.clone(),
+                keys: row.keys_text.clone(),
+                context: row.context_text.clone(),
+                source: row
+                    .source
+                    .map(|source| crate::keys::source_word(source).text(self.language).into()),
+                states: row
+                    .states
+                    .iter()
+                    .map(|state| in_language(&state.text, self.language).clone())
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The button `button` as drawn.
+    pub fn button(&self, button: KeyButton) -> Option<&KeyButtonFrame> {
+        self.buttons.iter().find(|frame| frame.button == button)
+    }
 }
 
 /// A category of the left column as drawn.
