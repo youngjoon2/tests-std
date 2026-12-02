@@ -8,6 +8,9 @@
 //!   whose project place holds the pack `demo`.
 //! - The two image files of the example project, embedded ([`ELF_ECU_A`], [`ELF_ECU_B`]),
 //!   with their digests and the segments `image_segments` must give for them.
+//! - [`zip`]: zip bytes made by hand for the pack archive (ADR 0060).
+
+pub mod zip;
 
 use std::path::{Path, PathBuf};
 

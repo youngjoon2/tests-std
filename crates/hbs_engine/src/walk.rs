@@ -23,6 +23,7 @@ use hbs_plan::{
     MAX_REPEAT, ObserveMode, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStep,
     PlanTest, PlanTestExpr, PlanValue, PlanWindow, SlotId, WindowEntry,
 };
+use hbs_record::version5::ComputedInput;
 use hbs_record::{
     Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LetSource,
     LineOutcome, Mode, NotRunReason, OperatorAnswer, ReadCause, RefusalError, ResourceEvent,
@@ -2034,6 +2035,7 @@ fn let_line(
             },
             value: valued.value.clone().into(),
             origin: Some(valued.origin),
+            computed_from: None,
             evidence: Some(valued.evidence),
             clock: Some(cx.clock()),
         }),
@@ -2044,6 +2046,7 @@ fn let_line(
             value: valued.value,
             origin: Some(valued.origin),
             not_known: valued.not_known,
+            inputs: None,
         }),
     );
     Ok(())
@@ -2466,14 +2469,28 @@ fn weak_origin(weak: bool, slots: &value::Slots, test: &hbs_plan::PlanTestExpr) 
         .into_iter()
         .find_map(|value| match value {
             PlanValue::Slot(slot) => match slots.get(*slot) {
-                Slot::Filled(filled) if filled.weak() => {
-                    Some(filled.origin.unwrap_or(Origin::Unknown))
-                }
+                Slot::Filled(filled) if filled.weak() => Some(weak_ground(filled)),
                 _ => None,
             },
             _ => None,
         })
         .or(Some(Origin::Unknown))
+}
+
+/// The origin a weak name rests on: its own, or for a computed value (ADR 0059) its first weak
+/// input's (a weak origin, or a "not known" value, L5). A verdict line whose ground is an
+/// operand gives that origin and no inputs, so the origin `computed` never stands there without
+/// them (record version 5, rule 4).
+fn weak_ground(filled: &Filled) -> Origin {
+    let input = filled
+        .inputs
+        .as_ref()
+        .and_then(|inputs| inputs.iter().find(|input| value::weak_input(input)));
+    match (filled.origin, input) {
+        (Some(Origin::Computed), Some(input)) => input.origin,
+        (Some(origin), _) => origin,
+        (None, _) => Origin::Unknown,
+    }
 }
 
 /// The words a field of a reading declares "not known".
@@ -3791,6 +3808,7 @@ fn round(
                 value: value.clone(),
                 origin: None,
                 not_known: false,
+                inputs: None,
             }),
         );
         vars.push((slot_name(cx, *slot)?, value.into()));
@@ -4238,13 +4256,19 @@ fn begin(
                 ObservedSource::Code {
                     id, args, roles, ..
                 } => {
+                    let inputs = value::inputs_of(args, &run.slots);
                     let (args, _) = match value::resolve_args(args, &run.slots) {
                         Ok(a) => a,
                         Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
                     };
                     run.begin_command(
                         cx,
-                        crate::command::Bound { id, args, roles },
+                        crate::command::Bound {
+                            id,
+                            args,
+                            roles,
+                            inputs,
+                        },
                         step,
                         ctx.owner,
                         out,
@@ -4300,6 +4324,7 @@ fn begin(
                 return unfilled(run, cx, section, ctx, node, iters, why, out);
             }
             if let hbs_plan::CallOrigin::Code { id } = &call.origin {
+                let inputs = value::inputs_of(&call.args, &run.slots);
                 let (args, _) = match value::resolve_args(&call.args, &run.slots) {
                     Ok(a) => a,
                     Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
@@ -4320,6 +4345,7 @@ fn begin(
                         id,
                         args,
                         roles: &call.roles,
+                        inputs,
                     },
                     step,
                     ctx.owner,
@@ -4381,13 +4407,19 @@ fn begin(
             ObservedSource::Code {
                 id, args, roles, ..
             } => {
+                let inputs = value::inputs_of(args, &run.slots);
                 let (args, _) = match value::resolve_args(args, &run.slots) {
                     Ok(a) => a,
                     Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
                 };
                 run.begin_command(
                     cx,
-                    crate::command::Bound { id, args, roles },
+                    crate::command::Bound {
+                        id,
+                        args,
+                        roles,
+                        inputs,
+                    },
                     step,
                     ctx.owner,
                     out,
@@ -4431,6 +4463,7 @@ fn begin(
                             source: LetSource::From(slot_name(cx, *from)?),
                             value: filled.value.clone().into(),
                             origin: filled.origin,
+                            computed_from: filled.inputs.clone(),
                             evidence: None,
                             clock: None,
                         }),
@@ -4603,9 +4636,16 @@ fn start_node(
 /// the test at once, without a read.
 fn slot_check(slots: &value::Slots, slot: SlotId, test: &Test, weak: Option<Origin>) -> Judgement {
     match slots.get(slot) {
+        // A name that holds a computed value (ADR 0059): judged with the inputs it rests on.
+        Slot::Filled(Filled {
+            value,
+            origin: Some(Origin::Computed),
+            inputs: Some(inputs),
+            ..
+        }) => judge::computed(value, inputs, test, weak),
         Slot::Filled(filled) => {
             let weak = if filled.weak() {
-                Some(filled.origin.unwrap_or(Origin::Unknown))
+                Some(weak_ground(filled))
             } else {
                 weak
             };
@@ -5272,6 +5312,7 @@ fn person_finished(
                     clock: None,
                     value: None,
                     origin: None,
+                    computed_from: None,
                     samples: 0,
                     gap: None,
                     verdict: judged,
@@ -5466,6 +5507,7 @@ pub(crate) fn answered(
                             },
                             value: seen.value.clone().into(),
                             origin: Some(seen.origin),
+                            computed_from: None,
                             evidence: Some(judge::interval(at)),
                             clock: Some(cx.clock()),
                         }),
@@ -5476,6 +5518,7 @@ pub(crate) fn answered(
                             value: seen.value.clone(),
                             origin: Some(seen.origin),
                             not_known: judge::not_known(&seen.value, &not_known),
+                            inputs: None,
                         }),
                     );
                     done(section);
@@ -5934,7 +5977,13 @@ pub(crate) fn output_let(
     seen: &crate::Observed,
     at: TimeSpan,
     clock: ClockName,
+    computed: Option<&[ComputedInput]>,
 ) -> EventBody {
+    // A computed value (record version 5, ADR 0059) carries its inputs and has no device time.
+    let (computed_from, evidence, clock) = match computed {
+        Some(inputs) => (Some(inputs.to_vec()), None, None),
+        None => (None, Some(judge::interval(at)), Some(clock)),
+    };
     EventBody::Let(LetEvent {
         step,
         name,
@@ -5944,8 +5993,9 @@ pub(crate) fn output_let(
         },
         value: seen.value.clone().into(),
         origin: Some(seen.origin),
-        evidence: Some(judge::interval(at)),
-        clock: Some(clock),
+        computed_from,
+        evidence,
+        clock,
     })
 }
 
@@ -5957,6 +6007,7 @@ pub(crate) fn command_ended(
     walk: &mut Walk,
     reply: &CallReply,
     at: TimeSpan,
+    computed: Option<&[ComputedInput]>,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let (section, ctx) = section_of(&mut walk.at, walk.file, cx).ok_or_else(lost_place)?;
@@ -6026,16 +6077,23 @@ pub(crate) fn command_ended(
             Work::Checking(check),
         ) => {
             let (test, weak) = *check;
-            let judged = judge::check(
-                Against {
-                    field: output,
-                    not_known: &[],
-                    test: &test,
-                    weak_operand: weak,
+            let judged = match computed {
+                // A computed output (ADR 0059): judged with the inputs it rests on, no device time.
+                Some(inputs) => match judge::field(reply, output) {
+                    Some(seen) => judge::computed(&seen.value, inputs, &test, weak),
+                    None => errored(),
                 },
-                reply,
-                at,
-            );
+                None => judge::check(
+                    Against {
+                        field: output,
+                        not_known: &[],
+                        test: &test,
+                        weak_operand: weak,
+                    },
+                    reply,
+                    at,
+                ),
+            };
             let result = judged.verdict;
             verdict(out, cx, rewrite(&node.step, &iters), Mode::Expect, judged);
             judged_line(run, cx, section, ctx, result, out)
@@ -6050,13 +6108,17 @@ pub(crate) fn command_ended(
             if let Some(value) = judge::field(reply, output) {
                 let step = rewrite(&node.step, &iters);
                 let name = slot_name(cx, *slot)?;
-                record(out, output_let(step, name, id, value, at, cx.clock()));
+                record(
+                    out,
+                    output_let(step, name, id, value, at, cx.clock(), computed),
+                );
                 run.slots.set(
                     *slot,
                     Slot::Filled(Filled {
                         value: value.value.clone(),
                         origin: Some(value.origin),
                         not_known: false,
+                        inputs: computed.map(<[ComputedInput]>::to_vec),
                     }),
                 );
                 done(section);

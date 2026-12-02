@@ -243,6 +243,8 @@ development
 grant
 revoke
 conflict
+# PKX (ADR 0060): the member `subject` of the report's `digest_match` is listed above (with the
+# refusals of a record); `expected_digest` and `digest_match` themselves are in wire-fields.txt.
 # FX-SIMMON (FR judgment 97): the subscription of a simulated start to its run's monitor.
 monitor
 

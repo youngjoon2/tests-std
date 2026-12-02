@@ -20,9 +20,10 @@
 //! of an intersected limit came from ([`EffectiveLimit::min_from`]) and the declared format of
 //! an image ([`ImageFormat`]).
 //!
-//! Contract change P2-C adds two file models whose decoders are skeletons until their packages
-//! fill them: the local layer of a bench ([`local`], ADR 0057) and the run suite file
-//! ([`suite`], ADR 0058).
+//! Contract change P2-C adds two file models: the local layer of a bench ([`local`], ADR 0057;
+//! package LB-N), whose decoder and layering are real, and a bench file of schema 2 whose
+//! devices may leave `address` to that layer; and the run suite file ([`suite`], ADR 0058),
+//! whose decoder is a skeleton until package SUITE-N1 fills it.
 
 mod profile_edit;
 pub use profile_edit::{ProfileEditError, ProfileKeyChange, profile_edit};
@@ -59,8 +60,8 @@ pub use identity::{IdentityGap, IdentityState, ReportedIdentity, identity_state}
 pub use kind::BenchKind;
 pub use layer::{DutLayer, decode_dut_layer, resolve_profile};
 pub use manifest::{
-    CodeCommandDecl, CommandEntry, DriverBody, DriverDecl, OutputSchema, PackManifest, ParamSchema,
-    RunSpec, decode_manifest,
+    CodeCommandDecl, CommandEntry, DriverBody, DriverDecl, OutputKind, OutputSchema, PackManifest,
+    ParamSchema, RunSpec, decode_manifest,
 };
 pub use model::{InitialState, Rule, RuleEffect, SimModel};
 pub use profile::{

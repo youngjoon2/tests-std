@@ -232,10 +232,13 @@ fn perform(
         .map(|(i, label)| {
             let mut device = relay.clone();
             device.name = name(label);
-            device.address.value = hbs_bench::Address {
-                transport: name("tcp"),
-                rest: format!("192.0.2.{}:1234", i + 1),
-            };
+            device.address = Some(hbs_schema::Spanned {
+                value: hbs_bench::Address {
+                    transport: name("tcp"),
+                    rest: format!("192.0.2.{}:1234", i + 1),
+                },
+                range: hbs_text::ByteRange { start: 0, end: 0 },
+            });
             device
         })
         .collect();
@@ -281,7 +284,7 @@ fn perform(
     let keys = bench
         .devices
         .iter()
-        .map(machine::DeviceKey::for_device)
+        .map(|device| machine::DeviceKey::for_device(device).unwrap())
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     let locks = MachineLocks::acquire(&root, &keys, owner.clone(), &mut SystemProcesses)?;

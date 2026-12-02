@@ -50,7 +50,7 @@ impl Command {
     }
 }
 pub(crate) enum Response {
-    Pack(c::PackReport),
+    Pack(Box<c::PackReport>),
     Manual(c::ManualResult),
     Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),
@@ -76,6 +76,19 @@ impl Response {
 /// table of [`control_error`] gives as `bench_request_refused`. A refusal that is a contract
 /// spelling has none: the spelling is the reason.
 pub(crate) fn control_reason(error: &CliError) -> Option<hbs_schema::language::LocalizedText> {
+    // A refused local layer (ADR 0057): the engine has no console line for its findings, so the
+    // reason names them after the line that counts them.
+    if let CliError::BenchLayer(fault) = error
+        && let crate::BenchLayerFault::Problems { found, .. } = fault.as_ref()
+    {
+        return Some(hbs_schema::language::LocalizedText::render(|lang| {
+            format!(
+                "{} · {}",
+                crate::text::bench_layer_in(lang, fault),
+                found.text(lang)
+            )
+        }));
+    }
     match error {
         CliError::IncompleteBench(cause) => control_reason(cause),
         CliError::BenchRequest(..)
@@ -96,6 +109,13 @@ pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) 
     use c::ErrorKind as K;
     use hbs_machine_store::read::StoreError as Machine;
     use hbs_run_store::StoreError as Record;
+    // A local layer that could not be read is refused as the file read it is (ADR 0057,
+    // `hbs_wire.md` "P2-C"): the system's words as the detail, or a limit's reason.
+    if let CliError::BenchLayer(fault) = error
+        && let crate::BenchLayerFault::Unreadable { error, .. } = fault.as_ref()
+    {
+        return control_error(&CliError::Input(error.clone()));
+    }
     let (kind, raw) = match error {
         CliError::BenchRequest(kind, raw) => return (*kind, raw.clone()),
         CliError::MachineHost {

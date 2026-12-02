@@ -17,6 +17,8 @@ pub enum FileKind {
     SimModel,
     /// `*.bench.toml`
     Bench,
+    /// `*.bench.local.toml`: the local layer of a bench (ADR 0057).
+    BenchLocal,
     /// `hbstudio.toml`
     Project,
     /// `pack.toml`
@@ -31,12 +33,14 @@ pub enum FileKind {
     Other,
 }
 
-/// The suffixes of the kinds a file name ends with, each with a name in front of it.
-const SUFFIXES: [(&str, FileKind); 7] = [
+/// The suffixes of the kinds a file name ends with, each with a name in front of it. The first
+/// that matches wins: `.bench.local.toml` stands before `.bench.toml` (`hbs_files.md` 41.1).
+const SUFFIXES: [(&str, FileKind); 8] = [
     (".hbt", FileKind::Test),
     (".csv", FileKind::TestCsv),
     (".dut.toml", FileKind::DutProfile),
     (".sim.toml", FileKind::SimModel),
+    (".bench.local.toml", FileKind::BenchLocal),
     (".bench.toml", FileKind::Bench),
     (".type.toml", FileKind::TypeFile),
     (".driver.toml", FileKind::DriverDescriptor),
@@ -44,8 +48,8 @@ const SUFFIXES: [(&str, FileKind); 7] = [
 
 /// The kind of the document at `path`, from the last path component only. The two whole
 /// names `hbstudio.toml` and `pack.toml` and the suffixes `.hbt`, `.csv`, `.dut.toml`, `.sim.toml`,
-/// `.bench.toml`, `.type.toml` and `.driver.toml` (with a non-empty name in front) match exactly, letter
-/// case included. Every other name, a path without a file name and a name that is not Unicode
+/// `.bench.local.toml`, `.bench.toml`, `.type.toml` and `.driver.toml` (with a non-empty name in
+/// front) match exactly, letter case included. Every other name, a path without a file name and a name that is not Unicode
 /// are `Other`. Nothing is read from the disk.
 pub fn kind_of(path: &Path) -> FileKind {
     let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {

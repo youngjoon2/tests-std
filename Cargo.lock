@@ -2318,6 +2318,7 @@ dependencies = [
  "hbs_script",
  "hbs_testkit",
  "hbs_text",
+ "miniz_oxide 0.9.1",
  "proptest",
  "sha2",
  "toml_edit 0.22.27",

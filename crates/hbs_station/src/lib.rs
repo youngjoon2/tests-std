@@ -295,9 +295,9 @@ impl Station {
 }
 
 pub use hbs_engine_client::{
-    DigestExclusion, PackAction, PackArgv, PackConflict, PackGrant, PackInspection, PackMember,
-    PackOperation, PackPin, PackReport, PackTransport, PackVerification, ReportPlace, ReportState,
-    VerificationLevel,
+    DigestExclusion, DigestMatch, DigestSubject, PackAction, PackArgv, PackConflict, PackGrant,
+    PackInspection, PackMember, PackOperation, PackPin, PackReport, PackTransport,
+    PackVerification, ReportPlace, ReportState, VerificationLevel,
 };
 
 #[cfg(test)]

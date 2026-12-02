@@ -51,7 +51,8 @@ pub(super) fn intend(
 ) -> Result<m::BusOpenIntent, CliError> {
     let d = driver.device;
     let entry = m::BusOpenIntent {
-        address: m::DeviceKey::for_device(d).map_err(|e| error(crate::text::address_error(e)))?,
+        address: super::connection::device_key(d)?
+            .map_err(|e| error(crate::text::address_error(e)))?,
         unit: d.unit,
         device: d.name.clone(),
         bench: declarations.bench.name.clone(),

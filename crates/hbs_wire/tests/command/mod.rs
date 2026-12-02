@@ -132,3 +132,186 @@ fn the_computed_output_types_hold_their_parts() {
     assert!(!matches!(output, CommandOutput::Observed(_)));
     assert_eq!(CALLBACK_REFUSED_COMPUTED, "computed_command");
 }
+
+/// The bodies of bundle D as package CALC-N1 widens it (`hbs_wire.md`, "P2-C"):
+/// `fixtures/s11/calc/variants.lines`, one body per line, by hand.
+const VARIANTS: &str = include_str!("../../../../fixtures/s11/calc/variants.lines");
+
+/// `fixtures/s11/calc/calc.transcript`: a computed difference and a failed ratio, by hand.
+const CALC: &str = include_str!("../../../../fixtures/s11/calc/calc.transcript");
+
+/// The lines of the variants after their format line.
+fn variant_lines() -> Vec<&'static str> {
+    let mut lines = VARIANTS.lines();
+    assert_eq!(lines.next(), Some("hbs-lines 1 bundle D"));
+    let lines: Vec<&str> = lines.collect();
+    assert_eq!(lines.len(), 10, "{lines:?}");
+    lines
+}
+
+fn raw(text: &str) -> Box<serde_json::value::RawValue> {
+    serde_json::value::RawValue::from_string(text.to_owned())
+        .unwrap_or_else(|error| panic!("{text}: {error}"))
+}
+
+/// The five results a computed command may give (a quantity, an integer, a truth value, a word,
+/// and a failure with its reason) read as the hand bytes say and are written back byte for
+/// byte: a computed output has no time and no clock, a failure its `detail`. The slips: a
+/// computed output read as an observed one (it has no `t`), a lost `as`, a detail dropped or
+/// moved before `outputs`, an output written with a time.
+#[test]
+fn the_computed_results_of_the_variants_read_and_write_their_bytes() {
+    use hbs_wire::Known;
+    use hbs_wire::command::{CommandOutput, Finished};
+    use hbs_wire::device::{Body, Outcome, ValueKind};
+
+    let lines = variant_lines();
+    let mut read = Vec::new();
+    for line in &lines[..5] {
+        let decoded = Finished::decode(&raw(line)).unwrap();
+        assert!(decoded.unknown_fields.is_empty(), "{line}");
+        assert_eq!(decoded.value.encode().unwrap().get(), *line);
+        read.push(decoded.value);
+    }
+    let computed = |finished: &Finished| match finished.outputs.as_slice() {
+        [(name, CommandOutput::Computed(value))] if name == "value" => value.clone(),
+        other => panic!("not one computed output: {other:?}"),
+    };
+    let quantity = computed(&read[0]);
+    assert_eq!(
+        (
+            quantity.value.get(),
+            quantity.unit.as_deref(),
+            &quantity.kind
+        ),
+        ("\"0.1\"", Some("V"), &None)
+    );
+    let int = computed(&read[1]);
+    assert_eq!(
+        (int.value.get(), int.unit.as_deref(), &int.kind),
+        ("\"10\"", None, &Some(Known::Known(ValueKind::Int)))
+    );
+    let flag = computed(&read[2]);
+    assert_eq!(
+        (flag.value.get(), &flag.kind),
+        ("true", &Some(Known::Known(ValueKind::Bool)))
+    );
+    let word = computed(&read[3]);
+    assert_eq!(
+        (word.value.get(), word.unit.as_deref(), &word.kind),
+        ("\"dec\"", None, &None)
+    );
+    for done in &read[..4] {
+        assert_eq!(done.outcome, Known::Known(Outcome::Done));
+        assert_eq!(done.detail, None);
+    }
+    assert_eq!(read[4].outcome, Known::Known(Outcome::Failed));
+    assert!(read[4].outputs.is_empty());
+    assert_eq!(read[4].detail.as_deref(), Some("no_capture"));
+}
+
+/// The three shapes the host does not understand (`hbs_wire.md`, "P2-C", rule 1): a computed
+/// output with a time and a clock, an observed output without them, a `done` result with a
+/// `detail`. Each is refused as a whole, naming the member; written, the last is refused too.
+/// The slips: a computed value taken with a device time, an observed value taken without one,
+/// a failure's reason on a success.
+#[test]
+fn the_refused_shapes_of_the_variants_are_not_understood() {
+    use hbs_wire::command::{CommandOutput, ComputedValue, Finished};
+    use hbs_wire::device::{Body, Outcome};
+    use hbs_wire::{Known, WireError};
+
+    let lines = variant_lines();
+    for (line, field) in [(lines[5], "t"), (lines[6], "t"), (lines[7], "detail")] {
+        match Finished::decode(&raw(line)) {
+            Err(WireError::WrongType { field: named } | WireError::Missing { field: named }) => {
+                assert_eq!(named, field, "{line}")
+            }
+            other => panic!("{line}: {other:?}"),
+        }
+    }
+    let success_with_reason = Finished {
+        outcome: Known::Known(Outcome::Done),
+        outputs: vec![(
+            "value".to_owned(),
+            CommandOutput::Computed(ComputedValue {
+                value: hbs_wire::RawJson::new(raw("\"0.1\"")),
+                unit: Some("V".to_owned()),
+                kind: None,
+            }),
+        )],
+        detail: Some("no_capture".to_owned()),
+    };
+    assert!(success_with_reason.encode().is_err());
+}
+
+/// A computed command's callback and the host's refusal of it (`hbs_wire.md`, "P2-C", rule 3):
+/// the callback is an ordinary `host.invoke`, and the refusal is the error `rejected` whose
+/// detail is `computed_command`, byte for byte. The slip: another word or kind for the refusal.
+#[test]
+fn the_refusal_of_a_computed_commands_callback_has_its_bytes() {
+    use hbs_wire::Known;
+    use hbs_wire::command::{CALLBACK_REFUSED_COMPUTED, Invoke, Method};
+    use hbs_wire::device::{Body, ErrorData, ErrorKind, ErrorObject};
+
+    let lines = variant_lines();
+    let callback: serde_json::Value = serde_json::from_str(lines[8]).unwrap();
+    assert_eq!(callback["method"], Method::Invoke.as_str());
+    let params = serde_json::to_string(&callback["params"]).unwrap();
+    let invoke = Invoke::decode(&raw(&params)).unwrap();
+    assert_eq!(invoke.value.parent, "rpc:2");
+    let refusal = ErrorObject {
+        code: ErrorKind::Rejected.code(),
+        message: ErrorKind::Rejected.as_str().to_owned(),
+        data: ErrorData {
+            kind: Known::Known(ErrorKind::Rejected),
+            detail: Some(CALLBACK_REFUSED_COMPUTED.to_owned()),
+        },
+    };
+    let encoded = refusal.encode().unwrap();
+    let expected = format!(
+        "{{\"error\":{},\"id\":\"rpc:1\",\"jsonrpc\":\"2.0\"}}",
+        encoded.get()
+    );
+    assert_eq!(lines[9], expected);
+    let answer: serde_json::Value = serde_json::from_str(lines[9]).unwrap();
+    assert_eq!(answer["id"], callback["id"]);
+}
+
+/// The hand transcript of a computed difference and a failed ratio: every request and result
+/// body reads and is written back byte for byte (the masked `@HASH@` and version `*` stay as
+/// written). The slips: a computed result that does not survive the codec, a failure's detail
+/// lost, a request of the run changed by the widening.
+#[test]
+fn the_calc_transcript_bodies_read_and_write_their_bytes() {
+    use hbs_wire::command::{CommandOutput, Finished, Run};
+    use hbs_wire::device::{Body, Initialize, Initialized};
+    use serde_json::value::RawValue;
+
+    fn check<T: Body>(raw: &RawValue) -> T {
+        let decoded = T::decode(raw).unwrap();
+        assert!(decoded.unknown_fields.is_empty(), "{}", raw.get());
+        assert_eq!(decoded.value.encode().unwrap().get(), raw.get());
+        decoded.value
+    }
+    let mut lines = CALC.lines();
+    assert!(lines.next().unwrap().starts_with("hbs-transcript 1 "));
+    let mut finished = Vec::new();
+    for (index, line) in lines.enumerate() {
+        let (_, frame) = line.split_once(' ').unwrap();
+        let envelope: std::collections::BTreeMap<String, Box<RawValue>> =
+            serde_json::from_str(frame).unwrap();
+        match index {
+            0 => drop(check::<Initialize>(&envelope["params"])),
+            1 => drop(check::<Initialized>(&envelope["result"])),
+            2 | 4 => drop(check::<Run>(&envelope["params"])),
+            3 | 5 => finished.push(check::<Finished>(&envelope["result"])),
+            _ => panic!("unexpected transcript line {index}"),
+        }
+    }
+    assert!(matches!(
+        finished[0].outputs.as_slice(),
+        [(_, CommandOutput::Computed(_))]
+    ));
+    assert_eq!(finished[1].detail.as_deref(), Some("division_by_zero"));
+}

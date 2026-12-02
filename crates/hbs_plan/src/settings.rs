@@ -37,7 +37,8 @@ pub enum TransportCheck {
     Offered,
     /// It is not: refused. `offered` is the driver's list as declared (it may be empty).
     NotOffered { transport: Name, offered: Vec<Name> },
-    /// No schema was given: nothing is checked, and this is not a pass.
+    /// No schema was given, or the device has no address (neither bench layer writes one, ADR
+    /// 0057): nothing is checked, and this is not a pass.
     NotChecked,
 }
 
@@ -131,16 +132,19 @@ pub fn check_device(
             settings: TableCheck::SchemaNotGiven,
         });
     };
-    let transport = &device.address.value.transport;
-    Ok(DeviceCheck {
-        transport: if schema.transports.contains(transport) {
+    // A device without an address (ADR 0057) has no transport to hold against the driver's.
+    let transport = match &device.address {
+        None => TransportCheck::NotChecked,
+        Some(address) if schema.transports.contains(&address.value.transport) => {
             TransportCheck::Offered
-        } else {
-            TransportCheck::NotOffered {
-                transport: transport.clone(),
-                offered: schema.transports.to_vec(),
-            }
+        }
+        Some(address) => TransportCheck::NotOffered {
+            transport: address.value.transport.clone(),
+            offered: schema.transports.to_vec(),
         },
+    };
+    Ok(DeviceCheck {
+        transport,
         settings: check_table(device.settings.as_ref(), schema.settings, units)?,
     })
 }

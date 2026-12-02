@@ -136,7 +136,12 @@ impl Method {
 mod packs;
 pub use packs::*;
 spelling_table!(Target, 2, {Simulated => "simulated", Bench => "bench"});
-spelling_table!(EvidenceAbsence, 2, {FileMissing => "file_missing", FileUnreadable => "file_unreadable"});
+// P2-C (ADR 0057): `no_address`, a device neither bench layer gives an address.
+spelling_table!(EvidenceAbsence, 3, {
+    FileMissing => "file_missing",
+    FileUnreadable => "file_unreadable",
+    NoAddress => "no_address",
+});
 spelling_table!(EvidenceKind, 60, {
     BenchName => "bench_name",
     ProfileName => "profile_name",
@@ -199,9 +204,11 @@ spelling_table!(EvidenceKind, 60, {
     AdapterVersion => "adapter_version",
     FirstExchangeFailure => "first_exchange_failure",
 });
-spelling_table!(EvidenceSource, 8, {
+spelling_table!(EvidenceSource, 9, {
     ManualSession => "manual_session",
     BenchFile => "bench_file",
+    // P2-C (ADR 0057): a value the bench's local layer wrote.
+    BenchLocal => "bench_local",
     Profile => "profile",
     DriverDeclaration => "driver_declaration",
     Engine => "engine",
@@ -316,7 +323,7 @@ impl ErrorKind {
 }
 
 /// Exact mask paths, relative to the message body. Only the listed message shapes apply.
-pub const MASKED_TRANSCRIPT_FIELDS: [&str; 23] = [
+pub const MASKED_TRANSCRIPT_FIELDS: [&str; 24] = [
     "client.version",
     "engine.version",
     "run",
@@ -328,6 +335,8 @@ pub const MASKED_TRANSCRIPT_FIELDS: [&str; 23] = [
     "data.path",
     "data.run",
     "bench.path",
+    // P2-C (ADR 0057): the bench's local layer, beside `bench.path`.
+    "bench_local.path",
     "start.tests[].path",
     "start.profile_chain[].path",
     "start.output_parent",

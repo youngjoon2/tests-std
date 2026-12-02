@@ -1,0 +1,5 @@
+id = "example"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "notes.txt", "sub/data.txt"]

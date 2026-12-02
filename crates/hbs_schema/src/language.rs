@@ -333,6 +333,11 @@ vocabulary! {
     // The bench setup wizard's Driver step for the type the product's debugger pack templates
     // implement, while no driver of the registry implements it (package ONB-2, IMP-003).
     NoDebuggerPack => ("No debugger pack", "디버거 팩 없음"),
+    // A stated digest held against the bytes read (ADR 0060): a pack folder's digest, or the
+    // SHA-256 of a pack archive, which an archive's install needs.
+    DigestMatches => ("Digest matches", "다이제스트 일치"),
+    DigestMismatch => ("Digest mismatch", "다이제스트 불일치"),
+    UnavailableNoExpectedDigest => ("Unavailable (no expected digest)", "쓸 수 없음(기대 다이제스트 없음)"),
 }
 
 /// Render the reason inside the fixed two-language availability label.

@@ -2,7 +2,7 @@
 //! markers `not-supported-yet` and `not-in-this-stage` left with the wave package of the crate
 //! (S2-N7). Contract change P2-C brought `not-in-this-stage` back for the skeletons of the
 //! local layer and the suite file (`hbs_bench.md` 33.6), with the two kinds of the local layer;
-//! packages LB-N and SUITE-N1 remove the marker again.
+//! package LB-N filled the local layer, and package SUITE-N1 removes the marker again.
 
 use hbs_bench::BenchKind;
 

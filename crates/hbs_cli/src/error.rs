@@ -150,6 +150,28 @@ pub enum CliError {
     /// simulator is not launched without it, since it would then decode with another unit
     /// table than the one the record header names.
     Units(WireError),
+    /// The bench's two layers could not be used (ADR 0057, `hbs_cli.md` "P2-C · 로컬 벤치 층"):
+    /// before any device. The bench is never used with its shared layer alone. Boxed: the error
+    /// of every command stays small.
+    BenchLayer(Box<BenchLayerFault>),
+}
+
+/// Why the bench's layers could not be used (`hbs_cli.md` "P2-C · 로컬 벤치 층", the error
+/// table): each is said by one line of that table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BenchLayerFault {
+    /// The bench file's name is not `<name>.bench.toml`: it has no local layer's place.
+    NotBenchName { path: PathBuf },
+    /// The local layer is there and could not be read (`error` names why; never an absent or
+    /// empty layer).
+    Unreadable { path: PathBuf, error: InputError },
+    /// The local layer has `count` findings of severity error (its decoder's and the
+    /// layering's); `found` holds them in words for a caller with no console.
+    Problems {
+        path: PathBuf,
+        count: usize,
+        found: hbs_schema::language::LocalizedText,
+    },
 }
 
 impl CliError {
@@ -190,7 +212,14 @@ impl CliError {
             | CliError::TooManyTypes { .. }
             | CliError::RoleTypeMissing { .. }
             | CliError::RoleTypeAmbiguous { .. }
-            | CliError::Units(_) => ExitCode::Errored,
+            | CliError::Units(_)
+            | CliError::BenchLayer(_) => ExitCode::Errored,
         }
+    }
+}
+
+impl From<BenchLayerFault> for CliError {
+    fn from(fault: BenchLayerFault) -> Self {
+        CliError::BenchLayer(Box::new(fault))
     }
 }

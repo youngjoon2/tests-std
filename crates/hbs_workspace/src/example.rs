@@ -37,9 +37,9 @@ const EXAMPLE_FILES: [(&str, &[u8]); 5] = [
     (".gitignore", EXAMPLE_GITIGNORE),
 ];
 
-/// The one line of the example's `.gitignore`: the run folder of design 7
-/// (`.hbstudio\runs\`), written with `/` as git reads it.
-const EXAMPLE_GITIGNORE: &[u8] = b".hbstudio/runs/\n";
+/// The lines of the example's `.gitignore`: the run folder of design 7 (`.hbstudio\runs\`),
+/// written with `/` as git reads it, and the local layers of the benches (ADR 0057).
+const EXAMPLE_GITIGNORE: &[u8] = b".hbstudio/runs/\n*.bench.local.toml\n";
 
 /// Why the example was not made, in both screen languages. A system cause is the system's text
 /// after the path, in either language.
@@ -158,8 +158,9 @@ mod tests {
     }
 
     /// FR-FNB-26: catches an example whose run records git would take in. The example made
-    /// has a `.gitignore` of the one line `.hbstudio/runs/`, beside its four files. Before
-    /// FX-UI1b it had only the four files.
+    /// has a `.gitignore` of the line `.hbstudio/runs/` and, since package LB-N (ADR 0057), the
+    /// line `*.bench.local.toml`, beside its four files. Before FX-UI1b it had only the four
+    /// files. Catches also a local bench layer git would take in.
     #[test]
     fn the_example_keeps_its_run_records_out_of_git() {
         let parent = hbs_testkit::scratch_dir("example-gitignore");
@@ -178,7 +179,7 @@ mod tests {
             ]
         );
         match fs::read(made.root.join(".gitignore")) {
-            Ok(bytes) => assert_eq!(bytes, b".hbstudio/runs/\n"),
+            Ok(bytes) => assert_eq!(bytes, b".hbstudio/runs/\n*.bench.local.toml\n"),
             Err(error) => panic!("reading .gitignore failed: {error}"),
         }
         if let Err(error) = fs::remove_dir_all(&parent) {

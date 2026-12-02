@@ -1054,7 +1054,7 @@ fn a_menu_title_needs_english_on_its_own_menu() {
 /// place that was neither (`hbs_workspace/src/registry.rs`, the English `Display` of the project
 /// file's exceeded input limit, held by package FU-GB) is gone: package FU-LANG keeps the limit
 /// as its value and words it in the window's language.
-const SYSTEM_TEXT: [(&str, &str, &str); 24] = [
+const SYSTEM_TEXT: [(&str, &str, &str); 27] = [
     (
         "hbs_ui/src/editor/element.rs",
         "error.to_string()",
@@ -1134,6 +1134,21 @@ const SYSTEM_TEXT: [(&str, &str, &str); 24] = [
         "hbs_view_results/src/view/export.rs",
         "\"내보내기 실패 · 시스템 경로 창 · {error}\"",
         "gpui's path window error (FX-RES, the export's file)",
+    ),
+    (
+        "hbs_view_packs/src/manager.rs",
+        "error.to_string()",
+        "gpui's path window error (PKX, the pack manager's browse)",
+    ),
+    (
+        "hbs_view_packs/src/manager.rs",
+        "\"System path dialog · {error}\"",
+        "gpui's path window error (PKX, the pack manager's browse)",
+    ),
+    (
+        "hbs_view_packs/src/manager.rs",
+        "\"시스템 경로 창 · {error}\"",
+        "gpui's path window error (PKX, the pack manager's browse)",
     ),
     (
         "hbs_workspace/src/bench_setup.rs",

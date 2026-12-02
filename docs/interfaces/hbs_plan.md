@@ -1464,7 +1464,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 **규칙**(꾸러미 S3-C 판정 6절의 4).
 
 1. **스키마를 받지 못함.** `schema`가 `None`이면 전송은 `NotChecked`, 표는 `SchemaNotGiven`이다. 통과가 아니다(AGENTS 2절의 6): 부르는 쪽은 거부한다.
-2. **전송.** 장비 주소의 전송 낱말(`Device::address`의 `Address::transport`)이 `schema.transports`에 있으면(이름이 같으면) `Offered`, 없으면 `NotOffered { transport, offered }`(드라이버가 선언한 목록 그대로)다. `transports`가 비었으면 모든 주소가 `NotOffered`다(판정의 글자대로, 18.10절의 4). 주소의 꼴과 정규형은 `hbs_bench::TransportAddress::read`(`hbs_bench.md` 31.2절)가 따로 본다.
+2. **전송.** 장비 주소의 전송 낱말(`Device::address`의 `Address::transport`)이 `schema.transports`에 있으면(이름이 같으면) `Offered`, 없으면 `NotOffered { transport, offered }`(드라이버가 선언한 목록 그대로)다. 장비에 주소가 없으면(벤치의 두 층 모두 쓰지 않음, ADR 0057, 꾸러미 LB-N) 볼 전송이 없어 `NotChecked`다: 통과가 아니고, 부르는 쪽(`hbs_cli`)은 그런 장비를 열기 전에 `쓸 수 없음(주소 없음)`으로 거부한다. `transports`가 비었으면 모든 주소가 `NotOffered`다(판정의 글자대로, 18.10절의 4). 주소의 꼴과 정규형은 `hbs_bench::TransportAddress::read`(`hbs_bench.md` 31.2절)가 따로 본다.
 3. **스키마 목록.** 한 목록(`settings`나 `target`)에 같은 이름이 둘이면 `SettingsError::NameTwice { name }`이다(고르지 않는다, FB-8). 목록의 항목마다 키 하나를 목록의 차례로 본다(`KeyCheck`).
 4. **스키마의 글.** 항목의 `type`, `range`, `default`는 `hbs_catalog`의 문법으로 읽는다(`hbs_catalog.md` 27절): `read_type_word(type, 단위 표)`, `read_typed_range(range, 타입, 단위 표)`, `read_setting_value(글로 쓴 default, 타입, 단위 표)`. 이 차례로 처음 읽히지 않는 것이 그 키의 `SchemaFault { part, kind }`이고 그 키는 보지 않는다. 같은 문법을 이 크레이트에 다시 쓰지 않는다(AGENTS 10절).
 5. **값.** 표에 그 키가 있으면 그 값을 `read_setting_value(값, 타입, 단위 표)`로 읽는다. 읽히지 않으면 `Refused { written: 쓴 값 그대로, refusal: Type(kind) }`다. 읽혔고 범위가 있는데 그 밖이면(두 끝은 안. 견주는 규칙은 4.13.1절 `range-exceeded`의 것이고, 두 끝과 모두 견줄 수 있어야 범위 안팎을 판정한다) `Refused { …, OutOfRange { low, high } }`다. 어느 끝과든 견줄 수 없으면 `Refused { …, Incomparable }`다. 범위 안이거나 범위가 없으면 `Written { value, range: 쓴 값의 범위 }`다. (`OutOfRange`의 `range`는 스키마의 범위 `(아래, 위)`다.) 값을 고치거나 깎거나 버리지 않는다(HB-12, `ux.md` 5절).
@@ -1749,7 +1749,7 @@ pub fn draft_label(count: usize, language: Language) -> String;
 
 ## P2-C · 따르는 차원과 계산 출처 (계약 변경 P2-C, ADR 0059)
 
-[ADR 0059](../adr/0059-calc-code-commands.md)의 결합 몫이다. 선언의 모델은 `hbs_catalog.md`의 「넓힌 코드 명령」, 실행은 `hbs_engine.md`의 「계산 코드 명령」이다. 구현은 꾸러미 CALC-N1이다.
+[ADR 0059](../adr/0059-calc-code-commands.md)의 결합 몫이다. 선언의 모델은 `hbs_catalog.md`의 「넓힌 코드 명령」, 실행은 `hbs_engine.md`의 「계산 코드 명령」이다. 꾸러미 CALC-N1이 구현했다.
 
 - **`quantity` 인자.** 양인 값(리터럴, 양의 `$이름`, 양의 `$dut.` 값)을 받는다. 양이 아닌 값은 `value-type`이다. 그 호출에서 그 인자의 차원은 받은 값의 차원이다.
 - **`like:<a>` 인자.** 받은 값의 차원이 그 호출에서 `<a>`가 받은 값의 차원과 같아야 한다. 다르면 그 인자의 값에 `dimension-mismatch`다. `<a>`의 값이 지적을 받았으면 따르는 인자는 보지 않는다(지적을 받은 값에 기대는 확인은 하지 않는다).
@@ -1759,3 +1759,5 @@ pub fn draft_label(count: usize, language: Language) -> String;
 - **시뮬레이션.** `calc`의 명령은 `host_only`이므로 시뮬레이션의 사전 점검이 허락을 세운다(6.2.1절, D-8): 제품 자리의 `calc`가 이 PC에서 허락된 상태여야 한다. 허락하지 못하면 지금처럼 `code-host-unavailable`이다.
 - **진단.** 이 절은 새 종류를 더하지 않는다(`dimension-mismatch`, `value-type`, 그리고 선언의 진단 `like-unknown`, `computed-mixed`, `computed-reaches-device`는 레지스트리의 것).
 - **손 기준.** `fixtures/s11/calc/calc.hbt`(지적 없이 묶이고 돈다). 따르는 차원의 거부 사례는 CALC-N1이 결합 시험에 쓴다(`a=1V b=1A`의 `dimension-mismatch`, `like_unit`의 실행 때 단위).
+- **구현(CALC-N1).** `call_arguments`(`expand.rs`)가 묶는다. `quantity` 인자는 `for each`의 값처럼 쓴 꼴로 타입을 얻어(`listed_value`) 양만 받는다. `like:<a>` 인자는 다른 인자를 다 묶은 뒤, `a`가 얻은 차원(`a`가 고정 차원이면 그 차원)의 양으로 묶는다: 쓴 양과 `$dut.` 값은 지금의 차원 대조, `$이름`은 그 이름의 양이 다른 차원이면 `dimension-mismatch`(지금의 `ref-type` 대신, 이 절의 규칙). `a`의 값이 지적을 받았거나 `a`가 쓰이지 않았으면 따르는 인자는 보지 않는다. 따르는 인자가 얻은 타입은 그 호출의 이름 표(`Named::Value`)에 실리고, 출력의 타입은 `output_type`이 그 표에서 푼다(`like`는 그 인자의 차원, `like_unit`은 그 `unit` 인자의 값인 단위의 차원). `like_unit` 인자가 실행 때의 이름(`PlanValue::Slot`)이면 그 값에 `value-type`이다. 이 판의 언어에서 `unit` 타입의 이름을 실행 때 채우는 길은 없다(읽기와 계산의 출력에 `unit` 타입이 없다): 이 규칙은 그 길이 생길 때를 위한 것이고 시험할 수 있는 입력이 없다.
+- **시험(CALC-N1).** `tests/scenarios/binding/calc/`: 계산 출력의 타입(`$dv <= 200 mV`, 정수 출력의 `==`, `like_unit`의 차원, 계산 값을 받은 계산), 지적 일곱(`like:`의 다른 차원 셋: 쓴 값, 계산한 전류 `$i`, 그리고 `a`의 지적 뒤에 보지 않음, `quantity`의 수, 계산한 전압과 전류의 비교 둘, 양 출력의 허용 오차 없는 `==`). `calc.hbt`가 지적 없이 묶이고 도는 것은 `hbs_cli`의 `tests/calc/`가 본다.

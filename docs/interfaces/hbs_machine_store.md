@@ -40,6 +40,7 @@ S3-N3이 저장 본문을 채웠다. `codec`는 엄격한 판별 JSON 읽기와 
 |---|---|
 | enable_pack | TrustEntry → () |
 | disable_pack | &TypeName, Version, PackPlace → () |
+| disable_pack_everywhere | &TypeName → Vec<TrustEntry>. 그 팩의 모든 항목(판·자리·개발 중 폴더)을 한 번의 쓰기로 지우고 지운 것을 기록의 차례로 준다. 없으면 빈 답이고 쓰지 않는다(`hbs pack disable <id>`, 꾸러미 PKX, ADR 0060) |
 | read_conformance | &ConformanceKey → Option<ConformanceRead> |
 | record_conformance | ConformanceResult → () |
 | read_permit | &Name → Option<Permit> |
@@ -83,7 +84,7 @@ Permit은 Name id, PermitBinding, expires_utc(i64 Unix UTC 초), without_watchdo
 
 ## 7. 장비 잠금과 생존 관찰
 
-**판정 28절.** DeviceKey는 언제나 hbs_bench의 정규형 주소 하나다. `for_address(&Address)`는 TransportAddress::read/normal_form만 부르며 실패를 AddressProblem 그대로 준다. `for_device(&Device)`도 그 주소만 쓴다. unit(국번), 장비 이름, 드라이버 이름, 신원 단서와 보고된 신원은 키에 들지 않는다. 같은 주소 뒤의 장비들은 잠금 하나를 공유한다. 신원을 받기 전후에 키를 바꾸지 않는다. 키는 private String이며 외부에서 임의 문자열로 만들 수 없다. 지원하지 않는 주소를 다른 키로 읽는 대체 길이 없다.
+**판정 28절.** DeviceKey는 언제나 hbs_bench의 정규형 주소 하나다. `for_address(&Address)`는 TransportAddress::read/normal_form만 부르며 실패를 AddressProblem 그대로 준다. `for_device(&Device)`도 그 주소만 쓴다. 꾸러미 LB-N(ADR 0057) 뒤로 장비의 주소는 선택이므로 답은 `Option<Result<DeviceKey, AddressProblem>>`이다: 두 벤치 층 모두 주소를 쓰지 않은 장비는 `None`이다(키가 없고 아무도 그 장비를 열지 않는다. 다른 키로 세우지 않는다). unit(국번), 장비 이름, 드라이버 이름, 신원 단서와 보고된 신원은 키에 들지 않는다. 같은 주소 뒤의 장비들은 잠금 하나를 공유한다. 신원을 받기 전후에 키를 바꾸지 않는다. 키는 private String이며 외부에서 임의 문자열로 만들 수 없다. 지원하지 않는 주소를 다른 키로 읽는 대체 길이 없다.
 
 Owner는 session(String 표시 이름), engine(ProcessIdentity), adapters(Vec<AdapterOwner>)다. ProcessIdentity는 rpc ProcessStamp의 pid(u32)와 created(u64)를 값으로 옮긴 것이다. created는 생성 표식의 동일성만 비교하며 UTC/단조 시계로 읽지 않는다. AdapterOwner는 process와 initialize에서 선언한 EOF 종료 한도 eof_finish_millis: Option<u64>를 보존한다. 없음은 모름이며 0으로 바꾸지 않는다.
 

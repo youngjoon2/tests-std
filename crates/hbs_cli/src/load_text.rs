@@ -370,7 +370,7 @@ fn format_word(format: ImageFormat) -> &'static str {
 
 /// The stage label of a refusal's line (`spec/ux.md` 3): preflight is its own stage, after the
 /// static checks whose lines carry a severity.
-const PREFLIGHT: &str = "사전 점검";
+pub(crate) const PREFLIGHT: &str = "사전 점검";
 
 /// The fixed words of `spec/ux.md` 3 for the spellings of preflight's refusals that have one
 /// (FX-DOC1 6e, FX-CLI5): a role without a twin, a profile without a model, a driver of a pack

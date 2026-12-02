@@ -1188,7 +1188,7 @@ pub fn check_bench(request: &CheckBenchRequest, install: &Install, out: &mut dyn
 **차례.** 처음 실패한 곳에서 멈춘다. 실패는 그 글을 쓰고 종료 2이며 그 전까지 쓴 진단은 남는다.
 
 1. 경로와 설치의 `packs()`가 유니코드인지 본다(A0처럼). 벤치 파일을 `InputClass::Bench`의 한도로 읽고 TOML로 읽는다(8.2절의 `Input`, `Toml`의 글).
-2. 파일 이름이 `<이름>.bench.toml`(이름은 비지 않음)이 아니면 `hbs: <경로>: 벤치 파일의 파일 이름은 <이름>.bench.toml이어야 한다` / `hbs: {}: bench file name must be <name>.bench.toml`이고 종료 2다(`CliError::RunOption { option: "--bench", .. }`). `<이름>.bench.toml`은 글자 그대로다.
+2. 파일 이름이 `<이름>.bench.toml`(이름은 비지 않음)이 아니면 `hbs: <경로>: 벤치 파일의 파일 이름은 <이름>.bench.toml이어야 한다` / `hbs: {}: bench file name must be <name>.bench.toml`이고 종료 2다(`CliError::RunOption { option: "--bench", .. }`). `<이름>.bench.toml`은 글자 그대로다. **LB-N 뒤:** 이름은 1의 읽기 전에 보고, 글은 「P2-C · 로컬 벤치 층」의 `NotBenchName` 줄(`hbs: <경로>: 벤치 파일의 이름이 아니다(<이름>.bench.toml)`, `CliError::BenchLayer`)이다. 두 층을 읽은 뒤 stdout과 진단보다 먼저 그 절의 첫 줄을 쓰고, 로컬 층이 있으면 3의 진단과 6의 찾기는 두 층을 합친 벤치로 한다.
 3. `hbs_bench::decode_bench(나무, Some(<이름>))`의 진단을 7.3절의 꼴로 쓴다(경로는 받은 글).
 4. 프로젝트와 레지스트리: 벤치 파일의 경로로 A2(그 프로젝트 파일)와 A3(제품 자리, 설치의 사용자 자리, 프로젝트 자리, `check`처럼 이 PC의 신뢰 기록)를 한다. 프로젝트 파일의 진단과 레지스트리 문제의 줄(20.9절)을 쓴다. 실패는 8.2절과 20.9절의 글이다.
 5. 20.5.1절의 경고를 이 벤치 파일에 쓴다. 프로젝트의 프로필은 20.5.1절의 훑기다. 모르면(프로젝트 없음, 훑기 실패, 한도) 보지 않는다.
@@ -1982,6 +1982,10 @@ ExpectedInput은 PathBuf와 필수 Digest다. RunExpectations는 profile_chain: 
 | pack test <폴더> | 폴더 하나, 다른 선택 없음 |
 | pack enable <폴더> [--interpreter <절대 경로>] | 인터프리터 선언이 있으면 경로 필수. PATH를 찾지 않음 |
 | pack list [<프로젝트 폴더>] | 폴더 0 또는 1. 준 폴더에서 find_project로 프로젝트 자리 확인 |
+| pack dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | enable과 같은 꼴(꾸러미 PKX, ADR 0060) |
+| pack digest <폴더 또는 zip> | 하나, 다른 선택 없음(꾸러미 PKX) |
+| pack install <폴더 또는 zip> --expect <다이제스트> | 하나와 `--expect` 필수. 값은 `sha256:`와 소문자 16진 64자리, 아니면 InvalidValue(꾸러미 PKX) |
+| pack disable <팩 id> | 하나. 팩 id(TypeName)가 아니면 NotAName { `<id>` }(꾸러미 PKX) |
 | probe --bench <파일> | 벤치 파일 필수. 자동 탐색/전체 포트 열기 없음 |
 | safe --bench <파일> | 벤치 파일 필수 |
 | run … --simulated 또는 --bench <파일> --arm <허가 id> | 두 대상은 동시 사용 불가. arm은 bench 없이 불가. 벤치 실행은 지정한 허가를 연 장비와 대조한 뒤 무장한다 |
@@ -2019,6 +2023,10 @@ S3-ON이 관문 전의 P-1 거부를 거두었다. `run --bench`, `safe`, `probe
 | pack test | 모든 벡터 통과(Passed) | 벡터 실패(Failed) | 오류 | 없음 |
 | pack enable | 허용함(Enabled) | 입력 id 불일치(IdMismatch), 쓰기 없음 | 오류 | 없음 |
 | pack list | 표시함(Listed) | 없음 | 오류 | 없음 |
+| pack dev | 개발 중 기록(Enabled) | 입력 id 불일치(IdMismatch), 쓰기 없음 | 오류 | 없음 |
+| pack digest | 출력함(Printed) | 없음 | 오류 | 없음 |
+| pack install | 설치함(Installed) | 다이제스트 불일치(DigestMismatch), 쓰기 없음 | 오류 | 없음 |
+| pack disable | 거둠(Disabled) | 이 PC에 허용 기록 없음(NothingRecorded), 쓰기 없음 | 오류 | 없음 |
 | probe | 모든 질의 답함(Answered) | 답하지 않은 질의(Unanswered) | 오류 | 없음 |
 | safe | 모든 채널 확인됨이고 파일이 맞히지 못한 이 벤치의 통전 항목 없음(Confirmed) | 없음 | 오류 | 확인되지 않은 채널, 또는 파일이 맞히지 못한 이 벤치의 통전 항목(Unconfirmed, FX-SAFE 수정 회차 2의 F6) |
 
@@ -2097,7 +2105,7 @@ pack test는 기술 파일을 읽어 공통 구조·타입 검사를 통과시�
 
 능력마다 고른 언어의 `Declared` / `선언됨` 또는 `Matches own simulation` / `자기 시뮬레이션과 일치`를 출력하고(판단 D-17), 실패는 vector id/단계/원인/송신·수신 원문 바이트를 보인다. 원인 글은 고른 언어 하나다(뒤에 바뀜: FU-ENG, main `6ca81d7`, `conformance.md` 2절). 줄의 꼴(`step`, `sent=`, `received=`)과 원인의 종류 `conformance_failed`는 언어와 상관없이 그대로다. 결과는 팩 id·판·digest·driver별 PC 저장소에 적는다. run.jsonl은 없다. 다른 digest의 증거는 Declared다. --require verified는 모든 사용 능력의 실장비 검증을 요구한다. 이 판이 기록하는 수준은 선언됨과 자기 시뮬레이션과 일치뿐이므로 시뮬레이션과 벤치 실행 모두 사전 점검 거부(종료 2)다. 거부 줄의 까닭은 이 사실을 고른 언어로 말하고 개발 단계 낱말을 쓰지 않는다. 기록의 거절 `subject`는 `--require verified`다(FR-FNB-24, FR-GAP-6).
 
-pack enable은 매니페스트의 실행 줄, 명시한 인터프리터 경로, 통신 수단, 라이선스, 해시와 해시가 덮지 못하는 외부 코드/장비를 먼저 보인다. stdin 한 줄의 팩 id가 정확히 일치할 때만 그 현재 digest를 기록한다. 다른 id나 EOF는 허용을 기록하지 않는다. 인터프리터 선언에는 명시한 절대 경로가 필수이며 PATH 검색은 없다. 개발 중 상태를 만드는 CLI 선택은 없다.
+pack enable은 매니페스트의 실행 줄, 명시한 인터프리터 경로, 통신 수단, 라이선스, 해시와 해시가 덮지 못하는 외부 코드/장비를 먼저 보인다. stdin 한 줄의 팩 id가 정확히 일치할 때만 그 현재 digest를 기록한다. 다른 id나 EOF는 허용을 기록하지 않는다. 인터프리터 선언에는 명시한 절대 경로가 필수이며 PATH 검색은 없다. 개발 중 상태를 만드는 CLI 선택은 없다. 뒤에 바뀜(꾸러미 PKX, ADR 0060): `pack dev`가 만들고 `pack disable`이 거둔다(끝의 「꾸러미 PKX」).
 
 pack list는 제품·사용자·프로젝트 자리와 상태를 보인다. 고정 문구는 ux 3절을 그대로 쓴다. 제품 확인됨을 미검증으로 보이거나 읽지 않은 자리를 빈 성공으로 바꾸지 않는다. 링크한 팩 폴더의 거부와 레지스트리 문제도 이유를 남긴다. 뒤에 더함(꾸러미 BB3-FIX-FN, 검토 BB3-FN의 F8): 준 프로젝트 폴더가 폴더가 아니면(없거나 파일이면) 그 위의 프로젝트를 찾지 않고 `hbs: Pack <폴더>: Unavailable (No such folder)` / `hbs: 팩 <폴더>: 쓸 수 없음(폴더 없음)`으로 거부한다(종료 2, 목록 없음). 있는 폴더가 어느 프로젝트에도 들지 않으면 앞처럼 `No project file` / `프로젝트 파일 없음`이다. 앞에는 프로젝트 안의 없는 하위 폴더가 그 프로젝트의 팩을 0으로 보였고, 프로젝트 밖의 없는 폴더는 `프로젝트 파일 없음`이었다. 시험: `tests/pack_commands`의 `list_of_a_folder_that_is_not_there_is_refused_and_lists_nothing`.
 
@@ -2531,7 +2539,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - `gate::crash::ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan`: 시험은 심장박동을 보내지 않고 시뮬레이터의 대본 줄(`hbs-sim: fault …; device.invoke; no_reply`)을 20 s 기다렸다. 부하로 실행이 그 호출에 닿기 전에 3 s의 심장박동 기한이 지나면 엔진이 실행을 안전화해 그 줄은 오지 않았다(main `9965fd4b`의 전체 gate: 맞는 complete 줄 없음). 이제 그 줄을 기다리는 동안 0.5 s마다 심장박동을 보낸다(앱의 주기). 기다리는 사건: 대본의 그 줄. 한도는 엔진 프로세스의 감독 한도(60 s)이고 고장 난 경우만 묶는다.
   - 같은 꼴로 함께 고친 것: `tests/control`의 `eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`(심장박동 없이 시뮬레이터의 준비 줄을 기다렸다. 이제 기다리는 동안 심장박동을 보낸다. 심장박동 만료 시험은 일부러 보내지 않는다). `tests/bench_run/interactive`의 대본 줄 기다림(`callback_faults`, `debug_faults`의 `resumed_late`, `dll_fault`, `exchange_faults`, `fx_bench`, `manual`, `opening`, `protection_faults`)은 8~20 s 동안 심장박동 없이 기다렸다. 이제 시험 소유자의 `Client::journal_line`이 0.5 s마다 심장박동을 보내며 그 줄을 기다린다(한도는 사례의 감독 한도).
   - 끝 코드의 경합: 기록을 쓰지 못해 벤치 세션이 스스로 끝나는 사례(`callback_faults`의 `record`, `debug_faults`의 `record`·`manual_record`, `manual`의 `record_disarmed`·`record_armed`)는 그 끝과 시험의 입력 끝이 경합해 엔진의 끝 코드가 0이기도 2이기도 했다. 시험은 세션이 닫혔다는 관찰(`bench.changed`의 `closed`)을 기다린 뒤 입력을 닫는다(`Client::until_closed`): 그러면 쥔 것이 없어 0이다.
-  - 같은 꼴로 남은 것(고치지 않음): 데모 팩 드라이버와 루프백 재생 상대를 쓰는 `bench_run`의 다른 시험(응답 기한 200 ms. 팩 다이제스트가 바뀌면 손으로 쓴 레지스트리 다이제스트가 있는 시험(`only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`)의 손 값을 다시 지어야 해서 이 꾸러미에서는 하지 않았다), `hbs_link` 적합성 연결의 프로세스 띄우기 기한 5 s(`conformance/connection.rs`의 `LIMIT`, 제품 상수).
+  - 같은 꼴로 남은 것(고치지 않음): 데모 팩 드라이버와 루프백 재생 상대를 쓰는 `bench_run`의 다른 시험(응답 기한 200 ms. 팩 다이제스트가 바뀌면 손으로 쓴 레지스트리 다이제스트가 있는 시험(`only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`)의 손 값을 다시 지어야 해서 이 꾸러미에서는 하지 않았다), `hbs_link` 적합성 연결의 프로세스 띄우기 기한 5 s(`conformance/connection.rs`의 `LIMIT`, 제품 상수). 뒤에 바뀜: 그 `bench_run` 시험 가운데 부하에서 떨어진 것은 꾸러미 LOAD-2가 고쳤다(아래 「꾸러미 LOAD-2」).
 - **코드 명령 메모리 적합성의 까닭(E3).** `hbs pack test`의 `<명령> <digest> failed · <까닭>`에서 까닭은 콘솔 언어다(앞에는 영어뿐이었다). 줄의 꼴(`passed`, `failed`, `·`의 자리)은 그대로다.
   - 호스트가 짓는 글은 두 언어의 짝이다(`src/packs/command_test.rs`). 연결의 고장은 `hbs_link::command::Fault`의 `words`(`hbs_link.md`의 「FU3-ENG」)이고, 엔진의 거부 글(`hbs_engine::command::prepare`의 `Detail`), 명령이 보낸 줄, 전송과 운영체제의 원문은 원문 그대로다.
   - 실행 호스트(`src/packs/command/host.rs`)가 엔진에 주는 같은 고장의 글, 곧 `CallReply`의 `detail`과 기록의 바이트는 `Fault::detail`이고 앞과 같다(`packs/command/values.rs`의 `run`, `invoked`, `finished_on`, `hbs_link`의 `PackProcess`). 실행 호스트의 콘솔 줄(`<팩>: <글>`)도 같은 `detail`이라 바이트가 같다.
@@ -2561,7 +2569,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 같은 꼴로 더한 것, `tests/pack_commands/external.rs`: `explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformance`, `the_reason_of_a_failed_memory_vector_is_in_the_console_language`(코드 명령의 적합성, 기한 5 s), `the_two_file_python_template_binds_only_the_approved_interpreter_and_reports_a_failed_vector`(재생 상대가 인터프리터 자리에 선 적합성 세션, `LIMIT` 5 s).
 - **함께 고친 부하의 경합(기한이 아님).** `tests/bench_run/interactive/dll_fault.rs`의 `blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed`는 대역 DLL의 일지 줄(`read_memory 0x1000 0 1`)을 본 뒤 선택 파일을 `attach return -19`로 바꾼다. 대역은 일지를 먼저 쓰고 선택을 읽었으므로, 부하로 그 사이가 벌어지면 붙잡혀야 할 읽기가 바뀐 선택을 읽고 `Done`으로 끝나 기록에 `Unknown`이 없었다(이 꾸러미의 첫 핵심 gate). 이제 대역은 선택을 먼저 읽고 일지를 쓴다(`hbs_testkit.md` 16절의 「뒤에 바뀜」). 시험이 기다리는 사건(일지의 그 줄)은 그대로이고, 그 줄이 보이면 그 호출의 선택은 이미 정해졌다.
 - **비용.** 이 시험들이 도는 동안 같은 실행 파일의 다른 감독된 시험은 기다린다. 실행 파일 전체가 그만큼 길어진다(꾸러미의 PC에서 한 번 128 s였던 것이 세 번 187~189 s).
-- **남은 것.** 다른 시험 프로세스와 이 PC의 다른 일(다른 worktree의 gate, 빌드)은 막지 않는다. 그 부하가 크면 이 시험들도 기한으로 떨어질 수 있다. 같은 꼴이나 적합성이 아닌 것: 데모 팩의 응답 기한 200 ms에 기대는 `bench_run`의 시험(판정 J75의 3, 보류)은 그대로다.
+- **남은 것.** 다른 시험 프로세스와 이 PC의 다른 일(다른 worktree의 gate, 빌드)은 막지 않는다. 그 부하가 크면 이 시험들도 기한으로 떨어질 수 있다. 같은 꼴이나 적합성이 아닌 것: 데모 팩의 응답 기한 200 ms에 기대는 `bench_run`의 시험(판정 J75의 3, 보류)은 그대로다. 뒤에 바뀜(꾸러미 LOAD-2): 그 `bench_run` 시험은 고쳤고, 적합성 시험에서 실제로 묶는 기한은 팩이 선언한 `reply_timeout`이었다(아래 「꾸러미 LOAD-2」).
 - **근거.** 같은 실행 파일을 기본 병렬로 세 번 돌려 모두 통과했다(꾸러미 FU3-CONF 보고).
 
 ## 꾸러미 FU3-FIX-C: 독립 리뷰의 고침 (엔진의 끝 코드, 명령줄 시험)
@@ -2599,6 +2607,33 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - **`tests/bench_run/interactive/debug_faults.rs`의 `pending_manual_read_refuses_four_resume_operations_without_closing_the_debug_session`(시간 가정).**
   - 원인: 상대가 수동 읽기(`SPEED?`)의 답을 붙잡은 채 시험이 재개 조작 넷의 거부를 하나씩 받았다. 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이고 데모 팩의 `reply_timeout`은 200 ms다. 부하로 넷의 왕복이 200 ms를 넘으면 수동 읽기가 기한으로 끝나 `Done`이 아니었다(그 사례의 `manual.outcome` 단언).
   - 고침: 이 사례는 `Case::patient_driver`(응답 기한 30 s, 꾸러미 FU3-ENG E2)를 쓰고, 그 팩의 레지스트리 다이제스트를 손으로 다시 지었다(`interactive/safety.rs`의 `PATIENT_REGISTRY`. `sha256sum`과 PowerShell의 .NET SHA-256 둘로 계산했고, 같은 방법이 앞의 `REGISTRY`를 다시 낸다). 남은 실시간 경계는 호출 기한 5 s(제품 상수 `CALL_DEADLINE_MS`)다: 넷의 왕복이 그 안이어야 한다. 넷을 한꺼번에 보낼 수는 없다. 엔진은 디버그 조작을 하나씩 받고, 앞의 것이 답받기 전의 것은 `busy`(`debug_control_pending`)로 거부한다.
+- 뒤에 바뀜(꾸러미 LOAD-2): 같은 원인으로 남았던 시험은 아래 「꾸러미 LOAD-2」.
+
+## 꾸러미 LOAD-2: 데모 팩 200 ms 계열의 시험 (판정 J75의 3, J119)
+
+원인은 둘이었다. 둘 다 시험의 시간 가정이고, 감독기는 원인이 아니다. 제품의 기한과 상수, 계약, 엔진 끝 코드 표(J73·J75·J76)는 바꾸지 않았다. 셋째 무리(적합성)는 시험 쪽에서 고칠 수 없어 그대로 두었다. 원인을 가른 일시 계측(상대나 재시작을 늦추는 것)은 커밋하지 않았다.
+
+- **응답 기한 200 ms.** 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이고 데모 팩의 `reply_timeout`은 200 ms다. 부하로 드라이버나 상대의 차례가 그만큼 늦으면 상대의 답이 오기 전에 교환이 끝났다.
+  - `tests/bench_run/interactive/manual.rs`의 `direct_manual_scope_pins_the_approved_endpoint_limits_and_preserves_project_inputs`: 연결의 신원 질의가 끝나 `link_failed`, 또는 수동 읽기가 `unknown`.
+  - `tests/bench_run/interactive/safety.rs`의 `explicit_safety_during_end_readback_revokes_once`, `explicit_safety_while_idle_revokes_once`(같은 함수의 `explicit_safety_during_run_revokes_once`도): 확인 읽기(`STATE?`)가 끝나 `SafeUnconfirmed`. 끝 되읽기 사례는 상대가 그 답을 붙잡은 채 시험의 요청과 거부가 오가므로 200 ms가 특히 빠듯했다.
+  - `tests/bench_run/interactive/streams.rs`의 `uncredited_monitor_batches_leave_a_gap_while_the_bench_finishes_and_accepts_control`: 읽기 32 가운데 일부만 값을 얻었다(지시서의 관찰: 30, 19).
+  - `tests/bench_run/mod.rs`의 `required_target_is_checked_before_open_and_saved_substitution_is_replayed`: 복구의 확인이 끝나 `Unconfirmed`.
+  - 근거: 상대가 둘째 교환부터 답마다 300 ms 늦게 쓰게 한 계측에서 옛 시험은 모두 그 꼴로 떨어졌다(`Unknown`, `SafeUnconfirmed`, 32 중 0, `통전 가능성 남음`). 새 시험은 같은 계측에서 모두 통과했다.
+  - 고침: `Case::patient_driver`(30 s). 시작이 있는 시험은 그 팩의 `PATIENT_REGISTRY`로 시작한다(`run_request_with`). `required_target_…`는 스스로 고쳐 쓰는 기술 파일에 같은 바꿈을 더한다(`bench_run/mod.rs`의 `patient`, `patient_driver`도 그것을 쓴다). 200 ms 자체를 보던 시험은 없었다. 남은 실시간 경계는 호출 기한 5 s(`CALL_DEADLINE_MS`)다.
+- **안전 전용 재시작의 기한.** `tests/bench_run/interactive.rs`의 `a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unknown`과 `tests/bench_run/interactive/safety.rs`의 `heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel`.
+  - 원인: 확인 읽기가 RUNNING이면 사다리는 어댑터를 끝내고 안전 전용 재시작을 한다. 재시작은 사다리의 기한(`request_ms`, 5 s) 안에 끝나야 한다. 루프백 상대는 연결을 하나만 받아 재시작의 연결을 거절했다. 닫힌 루프백 포트로의 연결은 Windows에서 SYN 재시도 뒤 약 2 s에 거절된다(부하 없이 잰 재시작: 2.13 s). 부하로 재시작 프로세스의 시작이 남은 약 3 s를 넘으면 채널은 기한으로 알 수 없음이 되고, 그 원인은 `restart_failed`가 아니라 읽기의 `safe_unconfirmed`였다(첫 시험의 실패).
+  - 늦은 결과: 기한 뒤에 온 재시작의 결과는 엔진이 받을 데가 없어 벤치 세션이 `hbs: internal error: engine refused host input: no safe-only restart is pending`로 끝났다(`bench.changed`의 `closed`, `detail` `invalid_request`). 그 뒤 엔진은 쥔 것이 없어 심장박동을 재지 않았고, 심장박동을 끊고 끝을 기다리던 둘째 시험은 소유자 프로세스의 한도(60 s)에서 떨어졌다. 재시작을 6 s 늦추는 계측으로 두 꼴을 결정적으로 재현했다. 이 제품 동작은 고치지 않았다(「남은 것」).
+  - 고침: 루프백 상대의 선택 `close_later_connections()`(`hbs_testkit.md` 12.4절)로 재시작의 연결을 받자마자 닫는다. 재시작은 흐름의 끝을 보고 바로 `restart_failed`로 끝난다(부하 없이 0.13 s). 두 시험은 `patient_driver`도 쓴다(RUNNING을 읽는 것이 사례의 뜻이다). 둘 다 재시작이 상대에 한 번 닿았음(`later_connections() == 1`)을 보고, 둘째 시험은 채널의 원인이 `restart_failed`임도 본다: 재시작이 기한으로 끝나면 60 s를 기다리지 않고 그 자리에서 떨어진다.
+  - 근거: 재시작을 3.5 s 늦춘 계측에서 옛 첫 시험은 `safe_unconfirmed`로 떨어지고 새 두 시험은 통과했다.
+  - 남은 실시간 경계: 사다리의 재시작 기한 5 s(제품 상수).
+- **적합성: `tests/pack_commands`의 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`(그대로 둠).**
+  - 원인: 드라이버의 교환 기한은 적합성 세션의 기한(호출 4 s, 열기와 안전 5 s)과 팩이 선언한 `reply_timeout`(템플릿 200 ms·250 ms, 데모 200 ms) 가운데 이른 것이다. 실제로 묶는 것은 뒤의 것이다. 답은 시험 프로세스 안의 세션이 터널로 넣는다. 부하로 그 왕복이 선언한 창을 넘으면 `outcome_unknown`(`absolute exchange deadline; received_hex=`)이다. 세션이 답을 300 ms 늦게 넣는 계측으로 FU3-ENG의 꼴(`received=`에는 상대의 답, `received_hex=`는 빔)을 그대로 재현했다.
+  - 시험 쪽에서 고칠 수 없는 까닭: 복사본의 `reply_timeout`을 30 s로 올리면 같은 계측에서 `declared_base`는 통과하나 `safety_eof`의 `safe_eof_idle`이 `EOF 뒤 종료의 기한이 지났다`로 떨어졌다. EOF 뒤에는 터널이 닫혀 확인(`*OPC?`)의 답이 오지 않고, 드라이버는 그 창으로 포기해야 어댑터의 EOF 기한(5 s) 안에 끝난다. 곧 그 창은 적합성이 판정하는 것의 일부이고, 올리면 판정하는 것이 바뀐다. 시험이 기다릴 사건도 그 창 안의 드라이버 일뿐이다.
+- **남은 것.**
+  - 늦은 재시작 결과: 사다리가 재시작을 기한으로 포기한 뒤 온 결과가 엔진의 내부 오류가 되어 벤치 세션을 끝낸다. 재시작이 그 기한을 넘기면(실장비의 느린 열기도) 같은 길이다(코드 읽기. 실장비로는 보지 않았다). 그 결과(실패, 그리고 늦게 열린 어댑터)를 어떻게 다룰지는 계약(`hbs_engine.md`의 사다리 표)에 없다.
+  - 위의 적합성 시험과 같은 꼴: `bad_descriptors_and_wrong_twins_…`, `tests/fx_conf`의 셋.
+  - 같은 재시작 꼴이나 목록에 없던 것: `tests/bench_run/mod.rs`의 `scratch_permit_runs_real_guard_and_reports_unconfirmed_readback`(콘솔 벤치 실행, 데모 팩 200 ms, 거절되는 재시작). 그 사례의 허가와 적합성 기록은 원래 팩의 다이제스트에 묶여 있어 그대로 두었다.
+  - 사다리의 재시작 기한 5 s 자체: `tests/bench_run/interactive/exchange_faults.rs`의 셋(`idle_safe_…`, `idle_confirmation_…`, `running_read_…`)은 재생 상대를 드라이버로 다시 띄우는 재시작이 부하 없이 0.13 s에 `restart_failed`로 끝난다. 이 꾸러미의 한 핵심 gate(이 PC의 다른 빌드와 시험이 함께 돈 때)에서 셋이 함께 그 기한을 넘겨 원인이 `safe_unconfirmed`였다. 시험 쪽에서 줄일 몫이 없는 제품 상수의 경계다.
 
 ## P2-C · 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
 
@@ -2626,6 +2661,20 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - **기록 머리.** 벤치 실행의 머리 `inputs`에 `bench`(공용 층)와, 로컬 층이 있으면 `bench_local`을 `dut` 사슬 뒤에 넣고 두 파일을 입력 저장소에 둔다(20.8절의 표를 넓힘). 실행 입력 다이제스트의 줄에는 넣지 않는다(20.8절의 「이미지 파일과 벤치 파일」 그대로). 머리 `bench.devices[]`의 `layer`는 `layer_bench`의 층이다. 이것은 판 5의 머리다(`hbs_record.md`).
 - **엔진 모드.** `bench.preflight`·`bench.connect`의 `bench_local`을 `LocalExpect`로 옮겨 같은 읽기를 쓴다(`Absent`는 멤버 없음, `Present(d)`는 멤버의 다이제스트). 다르면 `bench_local_mismatch`다(`hbs_wire.md`의 「P2-C」). `bench.recover`는 `Unchecked`다.
 - **시험(LB-N).** 스크래치 프로젝트에서: 두 층의 첫 줄(있음, 없음, 두 언어), 읽지 못한 로컬 층의 종료 2와 장비에 닿지 않음, 로컬 층의 진단, 주소 없는 장비의 사전 점검 거절(포트를 열지 않음: 메모리 상대와 연습 세션), 머리의 두 입력과 장비의 층, 로컬 층의 `expect`가 바꾼 지문, 주소만 바꾼 잠금 키.
+  - 구현된 시험: `src/bench/layers/tests.rs`(첫 줄과 오류 줄의 바이트 두 언어, 두 층의 읽기와 합침, 읽지 못한 층과 진단 있는 층의 멈춤, 엔진이 받은 `bench_local`과 읽은 것의 대조와 `bench_local_mismatch`, 읽지 못한 로컬 층의 엔진 답, 로컬 `expect`가 바꾼 지문과 주소만 바꾼 잠금 키), `tests/lb_n`(주소 없는 배선 장비의 벤치 실행 거절: 첫 줄, 거절 줄, 머리의 `bench`·`bench_local` 입력, 기록의 `no-address`, 종료 2, 잠금과 드라이버 없음. 읽지 못한 로컬 층의 실행. `hbs probe`의 주소 없음 줄. `hbs safe`가 그 장비에 기록부 항목을 맞추지 않음), `tests/fx_prof/bench.rs`의 `a_local_layer_is_named_first_and_a_refused_one_stops_the_check`(`hbs check --bench`). 시험의 장비는 모두 주소가 없어 포트, 드라이버 프로세스, 장비를 열지 않는다. 머리의 장비 층은 여는 길(`bind`, 수동 세션의 `Binding`)이 `execute::identity_of`로 쓰므로 그 함수를 시험이 직접 부른다: 장비를 연 벤치 실행의 머리는 루프백 TCP 상대가 필요해 이 꾸러미의 시험에 없다.
+- **LB-N이 정한 읽기.**
+  - 두 층은 `src/bench/layers.rs`의 `load`가 한 번 읽고 합친다(`hbs probe`, `hbs safe`, `hbs run --bench`, 엔진의 사전 점검·연결·세션 실행·`bench.recover`). `hbs check --bench`는 진단 줄을 공용 층과 같은 꼴로 쓰려고 `loader::bench_file`이 같은 읽기(`read_bench_layers`)를 한다.
+  - 첫 줄은 명령줄의 넷과 엔진의 `bench.recover`(엔진의 콘솔, `hbs safe`와 같은 길)가 쓴다. 엔진의 사전 점검, 연결, 세션 실행은 쓰지 않는다. `hbs probe --redacted`는 쓰지 않는다: 가린 보고는 경로를 오류 출력에서도 빼고(5단계 「가린 탐침 보고」), 그 명령의 진단 줄은 원래 버려진다.
+  - `hbs run --bench`는 벤치의 두 층을 적재(A0~A12)보다 먼저 읽는다: 첫 줄이 다른 어떤 줄보다 앞서게. 그래서 두 층의 오류가 적재 오류보다 먼저 나온다.
+  - `<이유>`(로컬 층을 읽지 못함)는 8.2절의 `Input` 글에서 앞의 `hbs: <경로>: `를 뺀 것이다: `파일을 읽지 못했다: <시스템의 글>`, 한도면 `파일을 읽지 못했다: <한도의 글>`. 줄이 이미 경로를 든다.
+  - 로컬 층의 진단 줄은 7.3절의 꼴이고 경로는 로컬 층의 경로(공용 층 경로의 글에서 끝만 바꾼 것, `hbs_files.md` 41.5)다. `<n>`은 심각도 error인 진단의 수다. 로컬 층의 TOML 오류는 다른 TOML 입력처럼 8.2절의 `Toml` 글이다.
+  - `hbs check --bench`에서 공용 층의 이름 규칙은 이 절의 `NotBenchName` 줄이다(20.5.2절의 2를 대신한다: 이름은 읽기 전에 본다). 로컬 층의 진단은 그 검사의 찾기가 아니라 명령의 오류다(종료 2, stdout 없음).
+  - 사전 점검의 거절: 기록의 `refused` 줄은 단계 `preflight`, 장비마다 종류 `no-address`와 주체(장비 이름)다. 그 줄 앞에 머리가 있고 머리의 `inputs`에 두 층이 든다. 잠금, 팩 허가, 드라이버를 보기 전이다(다른 벤치 거절보다 먼저).
+  - 엔진: `bench.preflight`의 관찰은 주소 없는 장비에 근거 `address`·`bench_file`·`no_address`를 보이고 그 장비의 역할의 열기 설정은 보지 않는다(관찰을 답한다). `bench.connect`는 배선된 장비 하나라도 주소가 없으면 아무것도 열지 않고 거부한다(`invalid_request`/`bench_request_refused`, 이유 `<장비>: 쓸 수 없음(주소 없음)`). 줄인 연결이 없다.
+  - 엔진: 로컬 층의 진단이나 TOML 오류, 공용 층 이름의 오류는 호스트의 거부(`invalid_request`/`bench_request_refused`)이고 두 언어의 이유가 든다. 진단이면 이유는 위 표의 줄(`… 쓸 수 없음(문제 <n>개)`) 뒤에 ` · `와 진단마다 `<범위> <종류> <글>`이다(엔진에는 진단 줄을 쓸 콘솔이 없다). 로컬 층을 읽지 못하면 지금의 파일 읽기 거부와 같은 답이다(`io`와 시스템의 글, 한도면 `bench_request_refused`와 이유).
+  - 엔진: `bench_local.path`는 엔진이 정한 자리(`bench_local_beside`)와 경로 조각으로 같아야 한다. 세션 중의 다시 읽기(무장, 허가, 수동 요청, 실행의 준비)는 공용 층처럼 지금 디스크의 두 층을 읽고, 바뀜은 지문(로컬 `expect`)이나 열기 요청(주소, unit, 설정)의 다름으로 드러난다. 세션 실행은 연결이 고정한 두 층(`BenchFiles`의 `bench`와 `bench_local`)과 시작 때 다시 읽은 두 층이 다르면(다이제스트가 다르거나, 로컬 층이 생기거나 없어짐) 실행을 거부한다(`invalid_request`/`inputs_changed`, 판정 J131): 머리의 장비 `layer`는 연결의 것이므로 `inputs`의 두 층도 같은 바이트여야 한다. 그다음 실행의 입력은 연결이 고정한 두 층을 다이제스트로 대어 다시 읽는다(`Destination::Session`: 다르면 `digest_mismatch`나 `bench_local_mismatch`). 첫 구현은 시작 때 다시 읽은 바이트를 대었다(안전 검토 F2).
+  - 기록: 수동 세션의 머리도 장비의 층을 적고(연결이 연 장비, 같은 `Binding`), 그래서 `inputs`에도 두 층의 바이트를 `dut` 사슬 뒤에 넣는다(판정 J131). 수동 요청은 저장한 입력이 연결의 것과 다르면 이미 `inputs_changed`로 거부되므로 그 바이트는 연결의 것이다. 첫 구현은 수동 세션의 `inputs`에 벤치 층을 넣지 않았다(안전 검토의 계약 문제).
+  - 수정 회차 1의 시험: `src/bench/layers/tests.rs`의 `a_device_without_an_address_has_no_key_to_open`(여는 장비마다의 잠금 키는 `connection::device_key` 하나가 짓는다: 열기 요청, 드라이버 호스트의 잠금, 버스 열기 의도, 안전 계획), `a_bench_changed_since_the_connection_is_not_the_connections`, `a_sessions_run_reads_the_layers_its_connection_pinned`. `tests/bench_run/interactive/bench_layers.rs`(엔진 제어로: 사전 점검의 근거와 출처, 주소 없는 배선 장비의 사전 점검, 클라이언트가 보내지 않거나 다른 자리·바이트의 `bench_local` 거부, 주소 없는 배선 장비 둘의 연결 거부와 아무것도 열지 않음. 장비는 모두 주소가 없거나 배선되지 않아 포트를 열지 않는다). `tests/bench_run/interactive/manual.rs`의 수동 기록이 `inputs`의 `bench`와 장비의 층을 본다(이미 있던 루프백 시험에 단언만 더했다). `tests/fx_prof/bench.rs`가 대상이 없는 링크의 `hbs check --bench`(종료 2)를 본다.
 
 ## P2-C · 실행 묶음 (계약 변경 P2-C, ADR 0058)
 
@@ -2675,6 +2724,29 @@ hbs plan --suite <묶음 파일> --dut <파일>
 
 ## P2-C · 계산 코드 명령 (계약 변경 P2-C, ADR 0059)
 
-- 호스트의 몫은 「5단계 계약 39 · 코드 명령」과 「코드 명령 호스트 하나」의 길 그대로다. 더하는 것: 계산 명령의 콜백 거부(`computed_command`), 계산 출력의 대조와 시각(엔진이 받은 순간), 결과의 `detail`을 엔진에 넘김(`hbs_wire.md`의 「P2-C」, `hbs_engine.md`의 「계산 코드 명령」). 구현은 CALC-N1이다.
+- 호스트의 몫은 「5단계 계약 39 · 코드 명령」과 「코드 명령 호스트 하나」의 길 그대로다. 더하는 것: 계산 명령의 콜백 거부(`computed_command`), 계산 출력의 대조와 시각(엔진이 받은 순간), 결과의 `detail`을 엔진에 넘김(`hbs_wire.md`의 「P2-C」, `hbs_engine.md`의 「계산 코드 명령」). 꾸러미 CALC-N1이 구현했다.
+  - **콜백.** 걸린 명령이 계산 명령이면(`hbs_catalog::is_computed`) 호스트는 그 콜백을 묶지 않고 엔진에 넘기지 않으며 바로 오류 답 `rejected`, `detail` `computed_command`로 답한다(`packs/command/host.rs`). 호출은 그대로 결과를 기다린다. 엔진이 계산 명령의 콜백을 거부한 답(`hbs_engine::command::Answer::RefusedComputed`)도 같은 바이트로 쓴다(수정 회차 1, 리뷰 F6): 호스트가 먼저 보든 엔진이 보든 팩이 받는 낱말은 `computed_command`다.
+  - **출력.** `packs/command/values.rs`의 `finished_on`이 계산 출력을 그 호출의 타입(`hbs_engine::command::place_in_call`, `unit_in_call`)으로 읽고(`device::computed_from_wire`), 선언의 출처가 `computed`인지 보고, 시각 `[null, now]`와 실행의 시계를 붙인다(지금 측정 아래의 출력과 같은 꼴: 엔진이 결과를 안 순간). 계산이 아닌 출력의 대조는 `Origin::at_most`로 바뀌었고 뜻은 그대로다. 장비 출처로 선언한 출력에 온 계산 출력과, 계산으로 선언한 출력에 온 장비 출처의 값은 알아듣지 못한 답이다(`values.rs`의 단위 시험 `an_output_whose_origin_is_not_its_declarations_is_not_understood`, 리뷰 F3).
+  - **실패.** `failed`·`rejected`의 `detail`은 엔진에 주는 `Detail`의 `text`가 되고 `kind`는 그 결과의 철자다(`node_error`의 `cause`). `detail`이 없으면 지금처럼 `command-outcome`과 결과의 철자다.
+  - **시험.** `tests/calc/`: `fixtures/s1/project`에 `calc.hbt`와 손 매니페스트의 `calc` 팩(프로그램은 손 대화록을 따르는 재생 상대)을 둔 시뮬레이션 실행(제품 자리는 손 기록이 쓴 보관 제품 폴더, `frozen_install`). 계산 명령의 콜백이 바이트 그대로 거부되고 호출이 이어져 기록이 `calc.run.jsonl`과 같음(머리의 자리 표시는 실행의 값, `calc` 팩은 이 시험이 둔 프로젝트 자리, 나머지 줄은 바이트 그대로: n 9는 판정 J132 2가 고친 계약 철자다, `hbs_wire.md`의 「손 기준의 고침」), 그리고 0 나눗셈의 비율이 그 까닭으로 오류(종료 3). 실제 `hbs-cmd-calc.exe`와 제품 자리는 CALC-N2다.
 - `hbs pack test <팩 폴더>`는 팩이 `command_vectors`를 나열했으면 그 손 계산 벡터를 돌린다(`conformance.md`의 「손 계산 벡터」). 형식 벡터(「코드 명령 팩의 실행·적합성」)는 그대로 돈다. 손 계산 벡터의 줄은 사례마다 `<명령> 사례 <k> 통과` / `<command> case <k> passed`, 실패는 `<명령> 사례 <k> 실패 · <까닭>` / `<command> case <k> failed · <reason>`이고 실패가 하나라도 있으면 종료 1이다(22.4절의 `Failed`). 구현은 CALC-N2다.
 - 제품 팩 `calc`의 자리와 프로그램(`packs\calc\`, `hbs-cmd-calc.exe`)과 앱 폴더 꾸리기는 CALC-N2가 4절과 앱 폴더 표에 적는다.
+
+## 꾸러미 PKX: 팩 설치 UX와 zip 설치 ([ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
+
+명령줄의 개발 중 고리, 기대 다이제스트, zip 설치다. 엔진의 `pack.manage`(`src/packs/management.rs`의 `apply`)가 zip과 기대 다이제스트를 받고, 명령줄의 `pack install`은 같은 함수를 이 프로세스에서 부른다. 사용법 줄은 `사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | disable <팩 id> | list [<프로젝트 폴더>] | digest <폴더 또는 zip> | install <폴더 또는 zip> --expect <다이제스트>` / `Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | dev <project pack folder> [--interpreter <absolute path>] | disable <pack id> | list [<project folder>] | digest <folder or zip> | install <folder or zip> --expect <digest>`다.
+
+| 함수 | 입력과 결과 |
+|---|---|
+| pack_develop | &PackEnableRequest, &Install, &StoreRoot, BufRead 입력, out, err → PackEnableCode |
+| pack_digest | &PackDigestRequest { source }, out, err → PackDigestCode { Printed = 0, Errored = 2 } |
+| pack_install | &PackInstallRequest { source, expected: Digest }, &Install, &StoreRoot, out, err → PackInstallCode { Installed = 0, DigestMismatch = 1, Errored = 2 } |
+| pack_disable | &PackDisableRequest { id: TypeName }, &StoreRoot, out, err → PackDisableCode { Disabled = 0, NothingRecorded = 1, Errored = 2 } |
+
+- **`pack digest <폴더 또는 zip>`.** stdout에 다이제스트 한 줄(`sha256:<16진 64자리>`)이다. 폴더면 팩 다이제스트(설치의 한도로 읽은 나열 파일의 `pack_digest`, 설치가 고정하는 값), `.zip` 파일이면 그 바이트의 SHA-256이다(쓰기를 막은 핸들로 읽는다, 한도 272 MiB). 아무것도 쓰지 않는다.
+- **`pack install <폴더 또는 zip> --expect <다이제스트>`.** `--expect`는 늘 필수다(없으면 `hbs: 빠진 인자: --expect`, 2). 먼저 위의 다이제스트를 짓고 견준다. 다르면 stderr에 `hbs: 팩 <경로>: 쓸 수 없음(다이제스트 불일치: 기대 <값>, 실제 <값>)` / `hbs: Pack <path>: Unavailable (Digest mismatch: expected <value>, actual <value>)`이고 종료 1, 아무것도 쓰지 않는다. 같으면 `pack.manage`의 검사(기대 다이제스트와 함께) 뒤 그 판·해시의 설치다. stdout: `팩 <id> <판>`, `다이제스트 일치: <값>`, `받은 바이트가 이 값의 바이트라는 뜻이다. 누가 만들었는지는 말하지 않는다. 서명이 아니다.`, `설치함: <폴더>`, `상태: <상태 낱말> (설치는 허용이 아니다: hbs pack enable <폴더>)`. 설치 자리는 사용자 팩 자리의 `<id>\<판>`이고 같은 판이 있으면 거부하고 그대로 둔다(폴더 설치와 같다).
+- **zip.** `pack.manage`와 `pack install`이 같은 길이다: 기대 다이제스트 필수(없으면 `쓸 수 없음(기대 다이제스트 없음)` / `Unavailable (no expected digest)`), 다이제스트 확인, 엄격한 읽기, 사용자 팩 자리의 부모 폴더 아래 준비 폴더 `.hbs-archive-<프로세스>-<n>`, 폴더 설치의 검사, 게시, 준비 폴더 지우기. 거부의 글은 `팩 아카이브 거부: <이유>` / `pack archive refused: <reason>`이다(`hbs_files.md`의 「팩 zip 설치」). zip은 검사(`inspect`)와 설치(`install`)만 받는다. 그 밖의 작업은 `아카이브는 검사하고 설치한다. 허용은 설치한 폴더에 한다` / `an archive is inspected and installed; permit the installed folder`로 거부한다. zip의 검사 답은 `folder`가 zip의 경로이고 `place`는 `input`이며, 실행 줄의 경로는 zip의 경로 뒤에 항목 이름을 붙인 꼴이다(준비 폴더는 답 전에 지워진다). 준비 폴더를 지우지 못하면 오류이고 한 일을 함께 적는다(`팩 판 설치됨 · 준비 폴더 …: 만든 것을 지우지 못함: …`).
+- **폴더의 기대 다이제스트.** `pack.manage`의 `expected_digest`가 있으면 팩 다이제스트와 견준다. 다르면 위와 같은 글로 거부하고, 같으면 답의 `digest_match`가 `{ subject: pack, digest }`다. 설치의 답도 그것을 싣는다(설치한 폴더를 다시 읽을 때는 그 값으로 견주지 않는다).
+- **`pack dev <프로젝트 팩 폴더>`.** `pack enable`의 줄(팩, 라이선스, 실행 선언, 인터프리터, 통신 수단, 파일, 팩 해시, 해시 범위 밖)에 `개발 중: <폴더> · 이 폴더의 파일이 바뀌어도 허용이 이어진다. 이 프로젝트 안에서만 유효하고 무인 허가에는 쓸 수 없다`를 더하고 팩 id를 입력받는다. id가 정확히 같을 때만 `development_folder`가 그 폴더인 항목을 쓰고 `개발 중 기록: <폴더>`다. 다른 id와 EOF는 쓰지 않고 1이다(`enable`과 같은 글). 사용자 자리의 팩은 `개발 중 지정에는 프로젝트의 팩 폴더 필요`, 두 자리 밖은 `enable`과 같은 거부다(2). 개발 중 팩은 파일을 고쳐도 `개발 중`이고(`pack list <프로젝트>`), `host_only` 코드 명령의 실행 허락(`launch_trust`)을 받으며, 무인 허가의 발급은 엔진이 거부한다(`pack_not_allowed`).
+- **`pack disable <팩 id>`.** 이 PC의 그 팩의 허용 기록을 모두 거둔다: 모든 판과 자리의 허용, 모든 폴더의 개발 중. 거둔 항목마다 stdout 한 줄이다: `허용 해제: <자리> <id> <판> <다이제스트>` 또는 `허용 해제: <id> <판> · 개발 중 · <폴더>`. 없으면 stderr `hbs: 팩 <id>: 이 PC에 허용 기록 없음` / `hbs: Pack <id>: no permission recorded on this PC`이고 1, 쓰기 없음.
+- **시험.** `src/packs/management/tests.rs`의 `a_folders_stated_digest_is_checked_before_anything_is_written`, `an_archive_is_inspected_and_installed_only_with_its_digest_and_leaves_no_staging`, `tests/pack_commands/pkx.rs`(실제 `hbs.exe`가 부르는 함수를 사례 폴더 아래 PC 저장 뿌리로: `the_stated_digest_binds_what_is_installed_and_a_mismatch_leaves_nothing`, `development_is_recorded_only_for_a_project_pack_on_its_exact_id`, `development_survives_an_edit_and_disable_takes_every_grant_away`), `tests/fx_simcmd`의 `a_pack_in_development_runs_its_host_only_command_after_an_edit`(`pack dev` 뒤 고친 팩의 `host_only` 명령이 실제 시뮬레이터와 명령 프로세스로 돌고, 같은 바이트의 보통 허용이면 `code-host-unavailable`로 거부), `tests/stage_options`의 `pkx_forms`(꼴과 사용법 오류), `tests/binary`와 `tests/fx_cli`의 사용법 줄. 무인 허가의 거부는 `hbs_engine`의 `a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it`이 본다.

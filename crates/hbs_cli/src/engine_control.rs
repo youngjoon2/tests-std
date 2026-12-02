@@ -1405,7 +1405,7 @@ fn serving(
             Ready::Bench(service::Update::Reply(id, response)) => Some(match *response {
                 service::Response::Manual(result) => respond(&server, &id, &result),
                 service::Response::Monitoring(connection) => respond(&server, &id, &connection),
-                service::Response::Pack(data) => respond(&server, &id, &data),
+                service::Response::Pack(data) => respond(&server, &id, &*data),
                 service::Response::Discovery(data) => respond(&server, &id, &data),
                 service::Response::Observation(data) => respond(&server, &id, &data),
                 service::Response::Recovery(data) => respond(&server, &id, &data),

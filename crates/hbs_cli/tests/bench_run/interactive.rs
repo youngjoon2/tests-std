@@ -1,6 +1,7 @@
 //! Session control over the real stdio owner and standard driver, with a scratch machine
 //! store. The only socket endpoint is the testkit's scripted loopback byte peer.
 use super::*;
+mod bench_layers;
 mod callback_faults;
 mod debug_faults;
 mod declared_groups;
@@ -366,6 +367,7 @@ fn inputs(case: &Case, bench: PathBuf) -> c::BenchFiles {
     c::BenchFiles {
         manual: None,
         bench: pin(&bench),
+        bench_local: None,
         profile_chain: vec![pin(&case.project.join("duts/rig_a.dut.toml"))],
     }
 }
@@ -559,7 +561,8 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     let dut = &files.profile_chain[0].path;
     let revised = fs::read_to_string(dut).unwrap() + "\n[var]\ncount=1\n";
     fs::write(dut, revised).unwrap();
-    let revised = fs::read_to_string(&files.bench.path).unwrap() + "\n# bench comment\n";
+    let connected_bench = fs::read_to_string(&files.bench.path).unwrap();
+    let revised = connected_bench.clone() + "\n# bench comment\n";
     fs::write(&files.bench.path, revised).unwrap();
     let fresh = pin(Path::new(dut));
     assert_ne!(fresh.sha256, files.profile_chain[0].sha256);
@@ -617,6 +620,19 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         panic!("the earlier profile pins must not start a run");
     };
     assert!(rejection.message.contains("DUT 사슬"));
+    // Judgment J131 (package LB-N, fix round 1): a session's run reads the bench layers its
+    // connection pinned, so the bench edited since the connection (a comment) refuses the start
+    // before any run folder, and the same start runs once the pinned bytes are back. The header's
+    // device layers are the connection's; its inputs are then the same bytes.
+    let c::StartReply::NotStarted(changed) = client.ok(c::Method::Start, &start) else {
+        panic!("a bench edited since the connection must not start the run");
+    };
+    assert!(
+        changed.message.contains("연결한 벤치 파일이 바뀌어"),
+        "{changed:?}"
+    );
+    assert!(!req.run.out.exists() || fs::read_dir(&req.run.out).unwrap().next().is_none());
+    fs::write(&files.bench.path, &connected_bench).unwrap();
     let c::StartReply::Started(started) = client.ok(c::Method::Start, &start) else {
         panic!("armed session did not start");
     };
@@ -1110,8 +1126,14 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The confirmation reads RUNNING within the call deadline, not the demo pack's 200 ms, and
+    // the ladder's safe-only restart (bounded by the engine's 5 s) meets the end of the stream at
+    // once instead of a refusal, which Windows reports after about 2 s of SYN retries. On a
+    // loaded machine the restart outlived the 5 s and the channel's cause was the readback's
+    // (`safe_unconfirmed`), not `restart_failed` (package LOAD-2).
+    case.patient_driver();
     let peer = case.peer("close-loss.bytes", &[(12, b"RUNNING\n")]);
+    peer.close_later_connections();
     let files = inputs(&case, case.bench(peer.port()));
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     let mut client = Client::open(&case.folder);
@@ -1147,6 +1169,7 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
             .is_some_and(|v| v.contains("restart_failed")),
         "{ch:?}"
     );
+    assert_eq!(peer.later_connections(), 1);
     assert_eq!(
         hbs_cli::SystemProcesses.observe(original),
         m::ProcessLife::Gone

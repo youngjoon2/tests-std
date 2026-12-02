@@ -1,10 +1,44 @@
 use super::*;
 use crate::control::{
-    DigestExclusion, PackAction, PackArgv, PackConflict, PackGrant, PackInspection, PackMember,
-    PackOperation, PackPin, PackReport, PackTransport, PackVerification, ReportPlace, ReportState,
-    VerificationLevel,
+    DigestExclusion, DigestMatch, DigestSubject, PackAction, PackArgv, PackConflict, PackGrant,
+    PackInspection, PackMember, PackOperation, PackPin, PackReport, PackTransport,
+    PackVerification, ReportPlace, ReportState, VerificationLevel,
 };
 bodies!(PackAction, PackReport);
+
+/// A stated or matched digest has the one text form of a digest (ADR 0060).
+fn digest_text(value: &str) -> Result<(), WireError> {
+    if hbs_schema::Digest::new(value).is_none() {
+        return Err(bad(
+            "digest is not sha256: and 64 lowercase hexadecimal digits",
+        ));
+    }
+    Ok(())
+}
+impl Shape for DigestMatch {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        digest_text(&self.digest)?;
+        o.string(
+            "subject",
+            spelling(
+                "subject",
+                &self.subject,
+                DigestSubject::as_str,
+                DigestSubject::parse,
+            )?,
+        );
+        o.string("digest", &self.digest);
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let read = Self {
+            subject: known(f, "subject", DigestSubject::parse)?,
+            digest: f.string("digest")?,
+        };
+        digest_text(&read.digest)?;
+        Ok(read)
+    }
+}
 
 impl Shape for PackPin {
     fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
@@ -61,10 +95,14 @@ impl Shape for PackAction {
         if let Some(v) = &self.revoke {
             o.object("revoke", |o| v.write(o))?;
         }
+        if let Some(v) = &self.expected_digest {
+            digest_text(v)?;
+            o.string("expected_digest", v);
+        }
         Ok(())
     }
     fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        Ok(Self {
+        let action = Self {
             operation: known(f, "operation", PackOperation::parse)?,
             folder: f.string("folder")?,
             project: f.opt_string("project")?,
@@ -75,7 +113,12 @@ impl Shape for PackAction {
                 .transpose()?,
             confirmation: f.opt_string("confirmation")?,
             revoke: opt_shape(f, "revoke")?,
-        })
+            expected_digest: f.opt_string("expected_digest")?,
+        };
+        if let Some(v) = &action.expected_digest {
+            digest_text(v)?;
+        }
+        Ok(action)
     }
 }
 fn opt_shape<T: Shape>(f: &mut Fields<'_, '_>, key: &'static str) -> Result<Option<T>, WireError> {
@@ -252,6 +295,9 @@ impl Shape for PackReport {
                 spelling("conflict", v, PackConflict::as_str, PackConflict::parse)?,
             );
         }
+        if let Some(v) = &self.digest_match {
+            o.object("digest_match", |o| v.write(o))?;
+        }
         Ok(())
     }
     fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -266,6 +312,7 @@ impl Shape for PackReport {
                 .opt("conflict")
                 .map(|v| known_of(v, "conflict", PackConflict::parse))
                 .transpose()?,
+            digest_match: opt_shape(f, "digest_match")?,
         })
     }
 }

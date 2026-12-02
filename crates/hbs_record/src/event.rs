@@ -35,13 +35,20 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// ([`Mode::Ask`]), and the reasons `no_operator` and `operator_timeout` of 판정 불가 and 미평가;
 /// none of them stands anywhere in a record of version 1 to 3. The header member that says an AI
 /// operation started the run ([`Header::started_by`], contract 59) grows version 4 too: it stands
-/// in no header of version 1 to 3.
-pub const RECORD_VERSION: u32 = 4;
+/// in no header of version 1 to 3. Version 5 (contract change P2-C, `hbs_record.md`, "기록 판
+/// 5") gathers the second stage of improvements, raised once; its members stand nowhere in a
+/// record of version 1 to 4. Package CALC-N1 added the origin `computed` of a code command's
+/// computed value and its inputs ([`CommandValue::from`], [`LetEvent::computed_from`],
+/// [`VerdictEvent::computed_from`]). Package LB-N added the two layers of a bench run's bench to
+/// the header's inputs ([`InputKind::Bench`], [`InputKind::BenchLocal`]) and the layer of each
+/// value of its devices ([`DeviceIdentity::layer`]). A record of version 5 that uses none of them
+/// has the bytes of version 4 but the header's `record`.
+pub const RECORD_VERSION: u32 = 5;
 
-/// The record versions the fold reads: versions 1 to 3 as before and this version. A line that
+/// The record versions the fold reads: versions 1 to 4 as before and this version. A line that
 /// only a later version has stands nowhere in a record of an earlier one (`hbs_record.md`,
 /// FX-STOP section); each version has every line of the one before.
-pub const RECORD_VERSIONS_READ: [u32; 4] = [1, 2, 3, RECORD_VERSION];
+pub const RECORD_VERSIONS_READ: [u32; 5] = [1, 2, 3, 4, RECORD_VERSION];
 
 /// The first line of a record. Members `tool.version`, `run`, `started_utc` and
 /// `inputs[].path` change from run to run; a reference record holds `*` there.
@@ -238,6 +245,11 @@ pub enum InputKind {
     /// A file of a profile a `duts` line lists and the run was not given, or of its chain
     /// (OD-69).
     ListedDut,
+    /// The shared layer of a bench run's bench, `<name>.bench.toml` (record version 5, ADR 0057).
+    Bench,
+    /// The local layer of a bench run's bench, `<name>.bench.local.toml`, when it was there
+    /// (record version 5, ADR 0057).
+    BenchLocal,
 }
 
 spellings!(InputKind {
@@ -249,6 +261,8 @@ spellings!(InputKind {
     Import => "import",
     Procedure => "procedure",
     ListedDut => "listed_dut",
+    Bench => "bench",
+    BenchLocal => "bench_local",
 });
 
 /// One input file of the run.
@@ -1058,6 +1072,10 @@ pub struct VerdictEvent {
     pub clock: Option<ClockName>,
     pub value: Option<LineValue>,
     pub origin: Option<Origin>,
+    /// Record version 5 (ADR 0059): the inputs of the computed value the line judged, present
+    /// exactly when `origin` is [`Origin::Computed`]; an empty list when it rests on no input
+    /// with an origin.
+    pub computed_from: Option<Vec<crate::version5::ComputedInput>>,
     pub samples: u32,
     /// The longest distance between samples, in ns. `None` when no sample exists and outside
     /// a window.
@@ -1263,6 +1281,10 @@ pub struct LetEvent {
     /// copied name the origin that name holds, absent when it holds none (a loop variable, whose
     /// values the plan wrote).
     pub origin: Option<Origin>,
+    /// Record version 5 (ADR 0059): the inputs of a computed value, present exactly when
+    /// `origin` is [`Origin::Computed`] (a copied name carries those of the name it copies). A
+    /// computed value has no device time: such a line has no `evidence` and no `clock`.
+    pub computed_from: Option<Vec<crate::version5::ComputedInput>>,
     pub evidence: Option<TimeInterval>,
     /// Present exactly when `evidence` is.
     pub clock: Option<ClockName>,
@@ -1404,6 +1426,9 @@ pub struct CommandValue {
     pub label: String,
     pub value: LineValue,
     pub origin: Option<Origin>,
+    /// Record version 5 (ADR 0059): the inputs of a computed result, present exactly when
+    /// `origin` is [`Origin::Computed`]; `at` is then when the engine took the result.
+    pub from: Option<Vec<crate::version5::ComputedInput>>,
     pub at: Nanos,
     pub clock: ClockName,
 }

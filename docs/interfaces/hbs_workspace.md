@@ -578,7 +578,7 @@ pub fn create_new_project(folder: &Path, name: &str, files: &NewProjectFiles) ->
 pub struct CreatedProject { pub root: PathBuf, pub profile: PathBuf, pub test: PathBuf }
 pub const NEW_PROJECT_TEST_FILE: &str = "start.hbt";
 pub const NEW_PROJECT_TEST_TITLE: &str = "Safe state";
-pub const NEW_PROJECT_GITIGNORE: &str;    // 한 줄 ".hbstudio/runs/"
+pub const NEW_PROJECT_GITIGNORE: &str;    // 두 줄 ".hbstudio/runs/", "*.bench.local.toml"
 pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = space", "indent_size = 2"
 ```
 
@@ -589,7 +589,7 @@ pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = 
   2. `<dut>.dut.toml`: `schema = 1`, `name`, `sim = "<dut>.sim.toml"`, 역할마다 `[role.<r>]`의 `type`(판 없는 이름)과 고른 `safe`, 묶은 한계가 있으면 `[role.<r>.limits]`의 `<종류> = "<r>_<종류>"`(타입의 종류 차례), 그다음 `[limit.<r>_<종류>]`의 사람이 친 `min`(있을 때)과 `max`. 한계를 적지 않은 역할은 한계 없이 쓴다. 레일, 변수, 신원 확인은 쓰지 않는다: 사람이 적은 값이 아니다.
   3. `<dut>.sim.toml`: `schema = 1` 한 줄. 규칙 없는 모델이라 쌍둥이는 타입이 선언한 기본 동작을 한다.
   4. `start.hbt`: 시작 테스트(아래).
-  5. `.gitignore`: `.hbstudio/runs/` 한 줄. 설계 7장("프로젝트를 만들 때 `.hbstudio\runs\`를 git에서 빼는 줄을 넣는다")이고 예제와 같은 바이트다.
+  5. `.gitignore`: `.hbstudio/runs/` 한 줄. 설계 7장("프로젝트를 만들 때 `.hbstudio\runs\`를 git에서 빼는 줄을 넣는다")이고 예제와 같은 바이트다. 꾸러미 LB-N(ADR 0057)이 둘째 줄 `*.bench.local.toml`을 더했다: 벤치의 로컬 층(이 PC의 주소와 신원)을 git에서 뺀다.
   6. `.editorconfig`: 설계 6.10("새 프로젝트에는 `.editorconfig`가 들어가고")이다. 설계 6.2의 규칙만 적는다: `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(들여쓰기는 공백, 도구는 2칸).
 - **시작 테스트.** 고른 역할만 부르고 타입이 선언한 동사와 읽기만 쓴다. 역할의 안전 상태(타입의 고정된 `safe = { verb, confirm }`, 또는 역할이 고른 위치, 없으면 타입의 기본 위치)가 동사를 보내면, 그 역할마다 `<r>.<동사>` 한 줄과 `expect <r>.<확인 조건>` 한 줄이다. 확인 조건은 타입의 `confirm`을 역할 앞에 붙여 쓴 것이다(`expect main.output == off`). 그래서 판정 줄이 역할마다 하나이고, 모든 동작이 안전 쪽이다(`de_energize`). 위치가 아무것도 보내지 않는 역할(debugger의 기본 `leave`)과 안전 상태가 없는 타입의 역할은 부르지 않고 `uses` 줄도 없다. 판정 줄이 하나도 없으면 `시작 테스트가 확인할 안전 상태가 있는 역할이 없음`으로 거부한다(설계 6.7: 판정 줄이 없는 테스트는 판정 없음이다). 제목은 `Safe state`다.
 - **자리(`new_project_place`).** 프로젝트 폴더는 `<폴더>\<이름>`이다: 사람이 폴더를 고르고 프로젝트에 이름을 준다(예제가 고른 폴더 아래에 만들어지는 것과 같은 자리). 파일 형식에 프로젝트 이름의 필드는 없다. 이름은 설계 6.2의 이름 꼴이다. 거부: `절대 폴더 경로 필요`, `프로젝트 이름 형식이 아님 {이름}: …`, `폴더 없음 · {폴더}`, `폴더가 아님 · {경로}`(파일이나 링크), `폴더가 비어 있지 않음 · {경로}`, 시스템 오류(`{경로} · {시스템의 글}`. 운영체제의 오류 코드가 없으면 `{경로} · 시스템의 글 없음`, 판정 J85). 없거나 빈 폴더만 받는다. 아무것도 쓰지 않는다. 배경 실행기에서 부른다.
@@ -2014,7 +2014,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 - **미리 보기의 자리**(FR-UXA-55). 구조 편집의 미리 보기는 바뀌는 자리를 `[{줄}:{칸}]`(범위면 `[{줄}:{칸}–{줄}:{칸}]`)로 보인다. 칸은 문제 패널과 같은 셈이다.
 - **층 이유의 원인**(FR-UXA-44). `layer_reason_with_cause_in(reason, language)`은 `layer_reason_text_in`의 글에 `DutProfileNotLoaded`와 `ProfileNotLoaded`의 원인을 ` · ` 뒤에 붙인다. 한 문서의 층을 보이는 뷰(원문 뷰의 띠와 완성의 거절, 문제 패널)가 이것을 쓰고, 짧은 글이 맞는 자리(명령 패널, 다이어그램, 실행 패널의 상태 줄)는 `layer_reason_text_in` 그대로다. 원인은 이렇다: 사슬의 오류와 절차 파일의 오류는 그 오류의 글(파일 경로와 운영체제 원문. 뒤에 바뀜, 꾸러미 FU-LIM, main `2461e1b`: 넘은 입력 한도는 운영체제 원문이 아니라 그 언어의 한도 글이다), UTF-8이 아닌 절차 파일은 `{경로}: {n}바이트에서 올바르지 않은 UTF-8`, 오류 발견은 첫 오류의 `{파일 이름}:{줄}: {메시지}`와 더 있으면 ` 외 {수}건`이다. `ProjectFile`은 원인을 싣지 않는 값이라 그대로다(보고서의 요청). (꾸러미 FX-GEN-W가 고쳤다: `ProjectFile`이 원인을 싣고 같은 꼴로 붙는다. `ProfileNotLoaded`는 지웠다. 27.40.1의 3, 5.)
 - **설정 항목 보기의 이유**(FR-UXA-18). `document_words::form_reasons_in(language, writable, doc) -> [Option<&str>; 3]`은 [되돌리기], [다시 하기], [저장]이 쓸 수 없는 이유다: `문서가 닫힘`, `안전 항목 읽기 전용`, `되돌릴 편집 없음`, `다시 할 편집 없음`, 저장 중의 낱말, `저장할 변경 없음`.
-- **예제의 `.gitignore`**(FR-FNB-26). 예제 만들기는 다섯 파일을 쓴다. 다섯째는 `.gitignore`이고 그 글은 `.hbstudio/runs/` 한 줄이다.
+- **예제의 `.gitignore`**(FR-FNB-26). 예제 만들기는 다섯 파일을 쓴다. 다섯째는 `.gitignore`이고 그 글은 `.hbstudio/runs/` 한 줄이다. 꾸러미 LB-N(ADR 0057) 뒤로 둘째 줄 `*.bench.local.toml`이 있다(새 프로젝트와 같은 바이트).
 
 ## AI 조작의 승인: 설정 11 (계약 59, ADR 0045)
 

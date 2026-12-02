@@ -100,6 +100,7 @@ pub fn manifest_demo() -> PackManifest {
             id: written("demo.spin_up@1", 184, 200),
             file: written("commands/fan.hbt", 208, 226),
         }],
+        command_vectors: None,
     }
 }
 

@@ -78,7 +78,7 @@ const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... (--dut <file.dut.t
 const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...";
 
 const ENGINE_USAGE: &str = "사용법: hbs engine";
-const PACK_USAGE: &str = "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]";
+const PACK_USAGE: &str = "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | disable <팩 id> | list [<프로젝트 폴더>] | digest <폴더 또는 zip> | install <폴더 또는 zip> --expect <다이제스트>";
 const PROBE_USAGE: &str = "사용법: hbs probe --bench <파일> [--redacted]";
 const SAFE_USAGE: &str = "사용법: hbs safe --bench <파일>";
 /// The usage line after a usage error of `hbs permit` (FR-GAP-1).
@@ -157,7 +157,7 @@ fn usage_line(args: &[OsString]) -> &'static str {
         ),
         Some("engine") => hbs_cli::presentation::label("Usage: hbs engine", ENGINE_USAGE),
         Some("pack") => hbs_cli::presentation::label(
-            "Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | list [<project folder>]",
+            "Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | dev <project pack folder> [--interpreter <absolute path>] | disable <pack id> | list [<project folder>] | digest <folder or zip> | install <folder or zip> --expect <digest>",
             PACK_USAGE,
         ),
         Some("probe") => hbs_cli::presentation::label(
@@ -417,6 +417,36 @@ fn main() -> ExitCode {
         },
         Command::PackList(request) => {
             match hbs_cli::pack_list(&request, &install, &root, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
+        // ADR 0060: the development mode without a window, the stated digest, the zip install.
+        Command::PackDevelop(request) => match hbs_cli::pack_develop(
+            &request,
+            &install,
+            &root,
+            &mut std::io::stdin().lock(),
+            &mut stdout,
+            &mut stderr,
+        ) {
+            Ok(code) => code as u8,
+            Err(error) => error.exit_code() as u8,
+        },
+        Command::PackDisable(request) => {
+            match hbs_cli::pack_disable(&request, &root, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
+        Command::PackDigest(request) => {
+            match hbs_cli::pack_digest(&request, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
+        Command::PackInstall(request) => {
+            match hbs_cli::pack_install(&request, &install, &root, &mut stdout, &mut stderr) {
                 Ok(code) => code as u8,
                 Err(error) => error.exit_code() as u8,
             }

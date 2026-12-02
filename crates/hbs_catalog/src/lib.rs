@@ -40,7 +40,7 @@ mod build;
 mod code_command;
 mod command;
 mod csv;
-pub use code_command::{CodeDeclaration, CodeOutput, CodeParameter};
+pub use code_command::{CodeDeclaration, CodeOutput, CodeOutputKind, CodeParameter, is_computed};
 pub use csv::{
     CsvCommand, CsvCommands, CsvKey, CsvKind, CsvLookup, CsvMap, CsvMapFile, CsvRole, CsvSource,
     CsvTarget, EXPECTED_MAX, EXPECTED_MIN, csv_diagnostic, decode_csv_map,

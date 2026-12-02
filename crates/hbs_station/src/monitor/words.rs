@@ -79,6 +79,8 @@ fn origin_text(lang: Language, origin: &Known<Origin>) -> String {
         Known::Known(Origin::Acknowledged) => W::Acknowledged,
         Known::Known(Origin::SetpointReadback) => W::SetpointReadback,
         Known::Known(Origin::Unknown) => W::Unknown,
+        // ADR 0059: a code command's computed value. Its inputs' words are package CALC-G's.
+        Known::Known(Origin::Computed) => W::Computed,
         Known::Unrecognized(raw) => return unknown(lang, raw),
     };
     word.text(lang).into()

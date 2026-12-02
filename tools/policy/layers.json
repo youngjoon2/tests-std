@@ -408,6 +408,17 @@
       "paths": ["regex", "regex_lite", "regex_automata", "regex_syntax", "fancy_regex", "pcre2", "onig"],
       "macros": [],
       "idents": []
+    },
+    {
+      "name": "inflate-in-files",
+      "about": "ADR 0060 (owner judgment J113 1, package PKX), dependencies.md 1: the DEFLATE decoder of a pack archive (miniz_oxide) is named only by hbs_files, whose executable_pack::archive reads the zip, checks its stated digest and stages the pack; the decompression of every other path goes through that one reader. The other decompression crates of Cargo.lock (flate2, zune-inflate, fdeflate, zlib-rs; F5 of the PKX review) are refused the same way, so no crate opens a second way to inflate. Each one-segment path matches every path of its crate by prefix, tests included. A dependency renamed in a manifest is named in code by its new name, which this rule does not see: the manifests are protected paths, and hbs_files test no_other_manifest_declares_a_decompression_crate reads them.",
+      "appliesTo": ["*"],
+      "except": ["hbs_files"],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": ["miniz_oxide", "flate2", "zune_inflate", "fdeflate", "zlib_rs"],
+      "macros": [],
+      "idents": []
     }
   ],
   "appFolder": {

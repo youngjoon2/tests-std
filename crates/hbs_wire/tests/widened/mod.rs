@@ -503,6 +503,7 @@ unknown_fields: Vec::new(),
                 },
                 value: Value::Quantity(volts(12, 0)).into(),
                 origin: Some(Origin::Measured),
+                computed_from: None,
                 evidence: Some(hbs_schema::TimeInterval {
                     earliest: None,
                     latest: Nanos(7),

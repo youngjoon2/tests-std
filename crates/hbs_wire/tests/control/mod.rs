@@ -1,6 +1,7 @@
 //! Contract 33c: independent spellings, exact masks and explicit codec boundaries.
 
 mod bench;
+mod bench_layers;
 mod debug;
 mod live;
 mod masks;
@@ -207,6 +208,7 @@ fn response_and_frame_tables_preserve_their_distinctions() {
         [
             "manual_session",
             "bench_file",
+            "bench_local",
             "profile",
             "driver_declaration",
             "engine",
@@ -215,7 +217,10 @@ fn response_and_frame_tables_preserve_their_distinctions() {
             "host_record"
         ]
     );
-    table!(EvidenceAbsence, ["file_missing", "file_unreadable"]);
+    table!(
+        EvidenceAbsence,
+        ["file_missing", "file_unreadable", "no_address"]
+    );
     table!(
         DiscoveryIssueKind,
         [

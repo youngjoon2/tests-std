@@ -20,6 +20,7 @@ fn project_development_admission_crosses_resident_control_and_never_applies_a_st
         expected: None,
         confirmation: None,
         revoke: None,
+        expected_digest: None,
     };
     let first: c::PackReport = client.ok(c::Method::ManagePack, &inspect);
     assert_eq!(first.place, Known::Known(c::ReportPlace::Project));
@@ -114,6 +115,7 @@ fn resident_pack_inspection_matches_all_reviewed_member_bytes_before_granting_an
         expected: None,
         confirmation: None,
         revoke: None,
+        expected_digest: None,
     };
     let mut client = Client::open(&case.folder);
     let message = client.call(c::Method::ManagePack, &request);

@@ -3,7 +3,7 @@
 use super::*;
 use hbs_record::{
     ArmState, ArmingHeader, BenchHeader, Capability, CapabilityVerification, IdentityReport,
-    LadderStep, PauseAction,
+    LadderStep, PauseAction, version5::DeviceLayers,
 };
 
 pub(super) fn detail_at(out: &mut Object<'_>, key: &str, value: &Detail) -> Result<(), WireError> {
@@ -124,10 +124,35 @@ pub(super) fn bench(out: &mut Object<'_>, value: &BenchHeader) -> Result<(), Wir
                         }
                     }
                     Ok(())
-                })
+                })?;
+                if let Some(layer) = &device.layer {
+                    out.object("layer", |out| device_layers(out, layer))?;
+                }
+                Ok(())
             })
         })
     })
+}
+
+/// `layer` of a header device (record version 5): each key that has a layer, in the order
+/// `address`, `unit`, `expect`, `settings`. A layer object with no key is no value: it is not
+/// written in place of none.
+fn device_layers(out: &mut Object<'_>, layer: &DeviceLayers) -> Result<(), WireError> {
+    let keys = [
+        ("address", layer.address),
+        ("unit", layer.unit),
+        ("expect", layer.expect),
+        ("settings", layer.settings),
+    ];
+    if keys.iter().all(|(_, layer)| layer.is_none()) {
+        return Err(unencodable("layer: an empty object in place of none"));
+    }
+    for (key, layer) in keys {
+        if let Some(layer) = layer {
+            out.string(key, layer.as_str());
+        }
+    }
+    Ok(())
 }
 fn timestamp(out: &mut Object<'_>, at: hbs_schema::Nanos, clock: ClockName) {
     out.number("at", at.0);

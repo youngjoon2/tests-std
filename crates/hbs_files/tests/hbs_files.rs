@@ -16,7 +16,13 @@
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
+// The pack archive of ADR 0060: zips made by hand (`hbs_files::fixtures::zip`), read through
+// the pinned handle of Windows.
+#[cfg(all(windows, feature = "fixtures"))]
+mod archive;
 mod bench_layers;
+#[cfg(feature = "fixtures")]
+mod calc_declarations;
 #[cfg(feature = "fixtures")]
 mod chains;
 mod data_files;

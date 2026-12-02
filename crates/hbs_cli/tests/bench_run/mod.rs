@@ -62,9 +62,7 @@ type='demo.fan'
         let pack = self.project.join(".hbstudio/packs/demo");
         let descriptor = pack.join("fan.driver.toml");
         let text = fs::read_to_string(&descriptor).unwrap();
-        let fast = "reply_timeout = \"200 ms\"";
-        assert_eq!(text.matches(fast).count(), 1, "{text}");
-        fs::write(&descriptor, text.replace(fast, "reply_timeout = \"30 s\"")).unwrap();
+        fs::write(&descriptor, patient(&text)).unwrap();
         let mut said = Vec::new();
         assert_eq!(
             hbs_cli::pack_enable(
@@ -186,6 +184,15 @@ cooler='fan'
         };
         f::write_permit(&self.root, &permit).unwrap();
     }
+}
+/// The demo pack's driver descriptor `text` with its one reply deadline raised from 200 ms to
+/// 30 s ([`Case::patient_driver`]): the call deadline (5 s, the product's) then bounds each
+/// exchange, and the peer's answers decide the case instead of how soon a loaded machine runs the
+/// driver and the peer (packages FU3-ENG E2, LOAD, LOAD-2).
+pub(crate) fn patient(text: &str) -> String {
+    let fast = "reply_timeout = \"200 ms\"";
+    assert_eq!(text.matches(fast).count(), 1, "{text}");
+    text.replace(fast, "reply_timeout = \"30 s\"")
 }
 const FINGERPRINT: &str = r#"hbs-safety 1
 allow_unguarded -
@@ -645,7 +652,10 @@ fn required_target_is_checked_before_open_and_saved_substitution_is_replayed() {
     let pack = case.project.join(".hbstudio/packs/demo");
     let file = pack.join("fan.driver.toml");
     let original = fs::read_to_string(&file).unwrap();
-    let descriptor = original
+    // The recovery's STOP and its STATE? confirmation are bounded by the call deadline, not by
+    // the demo pack's 200 ms: on a loaded machine that ran out before the peer's STOPPED was read,
+    // and the safe ended unconfirmed (package LOAD-2).
+    let descriptor = patient(&original)
         .replace(
             "framing =",
             "target = { node = { type = \"int\", range = \"1 .. 9\" } }\nframing =",
@@ -713,7 +723,10 @@ fn required_target_is_checked_before_open_and_saved_substitution_is_replayed() {
     )
     .value
     .unwrap();
-    assert_eq!(bench.devices[0].address.value, address);
+    assert_eq!(
+        bench.devices[0].address.as_ref().map(|a| &a.value),
+        Some(&address)
+    );
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     hbs_cli::persist_journal(
         &store,

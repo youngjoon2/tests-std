@@ -787,6 +787,13 @@ impl<'a> Binder<'a> {
         let mut written_names: Vec<&Name> = Vec::new();
         let mut values: Vec<(Name, PlanValue, Known)> = Vec::new();
         let mut roles: Vec<(Name, Name)> = Vec::new();
+        // ADR 0059: the type each following parameter got in this call, the parameters whose
+        // written value has a finding, the `like:` arguments bound once their parameter is,
+        // and where each value is written.
+        let mut followed: Vec<(Name, ValueType)> = Vec::new();
+        let mut failed: Vec<&Name> = Vec::new();
+        let mut following: Vec<(&'a hbs_script::Argument, &Name)> = Vec::new();
+        let mut written_at: Vec<(&Name, ByteRange)> = Vec::new();
         for argument in arguments {
             let name = &argument.name.value;
             let Some(param) = def.params.iter().find(|param| param.name == *name) else {
@@ -800,6 +807,27 @@ impl<'a> Binder<'a> {
                 continue;
             }
             written_names.push(name);
+            written_at.push((name, argument.value.range));
+            match &param.value_type {
+                ValueType::AnyQuantity => {
+                    match self.any_quantity(ctx, &argument.value) {
+                        Some((bound, value_type)) => {
+                            followed.push((name.clone(), value_type));
+                            values.push((name.clone(), bound.value, bound.known));
+                        }
+                        None => {
+                            failed.push(name);
+                            complete = false;
+                        }
+                    }
+                    continue;
+                }
+                ValueType::Like(target) => {
+                    following.push((argument, target));
+                    continue;
+                }
+                _ => {}
+            }
             if let ValueType::Role(type_name) = &param.value_type {
                 let ValueExpr::Word(role) = &argument.value.value else {
                     self.report(ctx, PlanKind::ValueType, argument.value.range);
@@ -826,6 +854,7 @@ impl<'a> Binder<'a> {
             let bound = self.value(ctx, &argument.value, &param.value_type);
             self.arg_place = None;
             let Some(bound) = bound else {
+                failed.push(name);
                 complete = false;
                 continue;
             };
@@ -833,6 +862,52 @@ impl<'a> Binder<'a> {
                 complete &= self.in_range(ctx, &bound, &param.value_type, low, high);
             }
             values.push((name.clone(), bound.value, bound.known));
+        }
+        // A `like:<a>` argument once `a` is bound: a quantity of the dimension `a` got. When the
+        // value of `a` has a finding, nothing that leans on it is checked (`hbs_plan.md`, "따르는
+        // 차원과 계산 출처").
+        while !following.is_empty() {
+            let before = following.len();
+            let pending: Vec<Name> = following
+                .iter()
+                .map(|(argument, _)| argument.name.value.clone())
+                .collect();
+            let mut waiting = Vec::new();
+            for (argument, target) in std::mem::take(&mut following) {
+                if pending.contains(target) {
+                    waiting.push((argument, target));
+                    continue;
+                }
+                let name = &argument.name.value;
+                let dimension = if failed.contains(&target) {
+                    None
+                } else {
+                    followed_dimension(def, &followed, target)
+                };
+                let Some(dimension) = dimension else {
+                    failed.push(name);
+                    complete = false;
+                    continue;
+                };
+                let place = ValueType::Quantity(dimension);
+                match self.like_value(ctx, &argument.value, &place) {
+                    Some(bound) => {
+                        followed.push((name.clone(), place));
+                        values.push((name.clone(), bound.value, bound.known));
+                    }
+                    None => {
+                        failed.push(name);
+                        complete = false;
+                    }
+                }
+            }
+            following = waiting;
+            if following.len() == before {
+                // A `like:` that waits on itself: the registry refuses such a declaration
+                // (`like-unknown`), so no line of a plan meets it.
+                complete = false;
+                break;
+            }
         }
         for param in &def.params {
             if matches!(def.kind, CommandKind::Code { .. })
@@ -873,16 +948,152 @@ impl<'a> Binder<'a> {
                     (PlanValue::Literal(default.clone()), Known::One(default))
                 }
             };
+            // A following parameter's type in this call is the one its value got (ADR 0059).
+            let value_type = followed
+                .iter()
+                .find(|(name, _)| *name == param.name)
+                .map_or_else(|| param.value_type.clone(), |(_, got)| got.clone());
             args.push((param.name.clone(), value.clone()));
             names.push((
                 param.name.clone(),
                 Named::Value {
                     value,
                     known,
-                    value_type: param.value_type.clone(),
+                    value_type,
                 },
             ));
         }
+        // An output in the unit of a `unit` parameter needs that unit when the plan is built: a
+        // value a run fills in gives the output no type (`hbs_plan.md`, "따르는 차원과 계산
+        // 출처").
+        for output in &def.outputs {
+            let ValueType::LikeUnit(unit) = &output.value_type else {
+                continue;
+            };
+            let late = names.iter().any(|(name, named)| {
+                name == unit
+                    && matches!(
+                        named,
+                        Named::Value {
+                            value: PlanValue::Slot(_),
+                            ..
+                        }
+                    )
+            });
+            if late {
+                let at = written_at
+                    .iter()
+                    .find(|(name, _)| *name == unit)
+                    .map_or(call.name.range, |(_, range)| *range);
+                self.report(ctx, PlanKind::ValueType, at);
+                return None;
+            }
+        }
         Some((args, ordered_roles, names))
+    }
+
+    /// The value of a `quantity` argument (ADR 0059): a written quantity, a `$name` or a
+    /// `$dut.` value that is a quantity, with its type; anything else is `value-type` on the
+    /// value.
+    fn any_quantity(
+        &mut self,
+        ctx: &Ctx,
+        written: &hbs_schema::Spanned<ValueExpr>,
+    ) -> Option<(crate::value::Bound, ValueType)> {
+        let (bound, value_type) = self.listed_value(ctx, written)?;
+        if matches!(value_type, ValueType::Quantity(_)) {
+            Some((bound, value_type))
+        } else {
+            self.report(ctx, PlanKind::ValueType, written.range);
+            None
+        }
+    }
+
+    /// The value of a `like:<a>` argument once `a` got a quantity of `place`'s dimension: a
+    /// `$name` of another dimension is `dimension-mismatch` on the value (ADR 0059), as a
+    /// written quantity or a `$dut.` value of another dimension is.
+    fn like_value(
+        &mut self,
+        ctx: &Ctx,
+        written: &hbs_schema::Spanned<ValueExpr>,
+        place: &ValueType,
+    ) -> Option<crate::value::Bound> {
+        if let ValueExpr::Reference(hbs_script::Reference::Name { name, field: None }) =
+            &written.value
+        {
+            let held = match self.lookup(ctx, name) {
+                Some(Named::Value { value_type, .. }) => Some(value_type.clone()),
+                Some(Named::Slot {
+                    value_type: Some(value_type),
+                    ..
+                }) => Some(value_type.clone()),
+                _ => None,
+            };
+            if let Some(ValueType::Quantity(held)) = held
+                && ValueType::Quantity(held) != *place
+            {
+                self.report(ctx, PlanKind::DimensionMismatch, written.range);
+                return None;
+            }
+        }
+        self.value(ctx, written, place)
+    }
+}
+
+/// The dimension the parameter `target` of `def` has in a call: its declared one, or the one
+/// its value got when it follows the call (`followed`). `None` when it follows and its value
+/// did not bind.
+fn followed_dimension(
+    def: &CommandDef,
+    followed: &[(Name, ValueType)],
+    target: &Name,
+) -> Option<hbs_schema::Dimension> {
+    let got = followed
+        .iter()
+        .find(|(name, _)| name == target)
+        .map(|(_, got)| got);
+    let declared = def
+        .params
+        .iter()
+        .find(|param| param.name == *target)
+        .map(|param| &param.value_type);
+    match (got, declared) {
+        (Some(ValueType::Quantity(dimension)), _)
+        | (None, Some(ValueType::Quantity(dimension))) => Some(dimension.clone()),
+        _ => None,
+    }
+}
+
+/// The type of a code command's output in a call whose parameters bound as `names` (ADR 0059):
+/// a `like` output has the dimension its parameter got, a `like_unit` output the dimension of
+/// the unit its `unit` parameter got; any other output its declared type. `None` when the call
+/// gives it none.
+pub(crate) fn output_type(
+    output: &hbs_catalog::Output,
+    names: &[(Name, Named)],
+) -> Option<ValueType> {
+    let bound = |wanted: &Name| {
+        names.iter().find_map(|(name, named)| match named {
+            Named::Value {
+                value, value_type, ..
+            } if name == wanted => Some((value, value_type)),
+            _ => None,
+        })
+    };
+    match &output.value_type {
+        ValueType::Like(parameter) => match bound(parameter)? {
+            (_, ValueType::Quantity(dimension)) => Some(ValueType::Quantity(dimension.clone())),
+            _ => None,
+        },
+        ValueType::LikeUnit(parameter) => match bound(parameter)?.0 {
+            PlanValue::Literal(hbs_schema::Value::Unit(unit))
+            | PlanValue::Default(hbs_schema::Value::Unit(unit))
+            | PlanValue::Dut {
+                value: hbs_schema::Value::Unit(unit),
+                ..
+            } => Some(ValueType::Quantity(unit.dimension.clone())),
+            _ => None,
+        },
+        declared => Some(declared.clone()),
     }
 }

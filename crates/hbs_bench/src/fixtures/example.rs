@@ -274,6 +274,7 @@ pub fn manifest_relay8() -> PackManifest {
         }],
         types: Vec::new(),
         commands: Vec::new(),
+        command_vectors: None,
     }
 }
 
@@ -412,13 +413,13 @@ fn device(device: &str, driver: (&str, usize), address: (&str, &str, usize)) -> 
             value: type_name(driver.0),
             range: at(driver.1, driver.1 + driver.0.len() + 2),
         },
-        address: Spanned {
+        address: Some(Spanned {
             value: Address {
                 transport: name(transport),
                 rest: rest.to_owned(),
             },
             range: at(start, start + transport.len() + 1 + rest.len() + 2),
-        },
+        }),
         unit: None,
         expect: Vec::new(),
         settings: None,

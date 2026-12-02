@@ -382,7 +382,7 @@ pub(super) fn code_registry() -> Registry {
                     "acme.sample@1",
                     vec![CodeOutput {
                         name: name("value"),
-                        unit: Some("V".into()),
+                        kind: Some(hbs_catalog::CodeOutputKind::Unit("V".into())),
                         origin: Origin::Measured,
                         class: token("level"),
                     }],

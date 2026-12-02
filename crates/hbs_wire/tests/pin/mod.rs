@@ -14,12 +14,14 @@ use hbs_wire::record::{MASK, MASKED_HEADER_FIELDS};
 /// FX-STOP raised the record version to 2 (the lines of a person's stop) and FX-GEN2 to 3 (the
 /// header's `procedure` inputs name every procedure file the run used, `hbs_record.md` "기록 판
 /// 3"); the protocol stays.
-/// FX-ASK1 raised it to 4 (the person lines `ask` and `operator`).
+/// FX-ASK1 raised it to 4 (the person lines `ask` and `operator`), and contract change P2-C to 5
+/// once (CALC-N1: the origin `computed` and the inputs of a computed value; LB-N: the bench layers
+/// in a bench run's header, `hbs_record.md` "기록 판 5"); the protocol stays 1.
 /// Catches: a drift of the protocol or of the record version from its hand-written value.
 #[test]
-fn the_protocol_is_version_1_and_the_record_version_4() {
+fn the_protocol_is_version_1_and_the_record_version_5() {
     assert_eq!(PROTOCOL, 1);
-    assert_eq!(RECORD_VERSION, 4);
+    assert_eq!(RECORD_VERSION, 5);
 }
 
 #[test]

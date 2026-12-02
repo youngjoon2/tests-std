@@ -1521,7 +1521,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 ### 팩 관리자
 
-pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파일을 고정해 id·판·다이제스트와 실제 argv, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖, 샌드박스 유무를 반환한다. install·enable·disable·develop은 표시한 id·판·해시를 다시 읽어 일치를 확인한다. 허용과 개발 중 지정에는 사람이 입력한 팩 id가 필요하다. 폴더 설치는 선택한 사용자 자리의 새 판에만 게시한다. 프로젝트의 개발 중 지정은 그 프로젝트 안에서만 유효하며 무인 허가에 쓸 수 없다. 판정 76.3에 따라 압축 파일은 거부한다. [손 대화록](../../fixtures/s5/control/pack-management.transcript)
+pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파일을 고정해 id·판·다이제스트와 실제 argv, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖, 샌드박스 유무를 반환한다. install·enable·disable·develop은 표시한 id·판·해시를 다시 읽어 일치를 확인한다. 허용과 개발 중 지정에는 사람이 입력한 팩 id가 필요하다. 폴더 설치는 선택한 사용자 자리의 새 판에만 게시한다. 프로젝트의 개발 중 지정은 그 프로젝트 안에서만 유효하며 무인 허가에 쓸 수 없다. 판정 76.3에 따라 압축 파일은 거부한다. [손 대화록](../../fixtures/s5/control/pack-management.transcript) 뒤에 바뀜(꾸러미 PKX, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md)): `folder`가 `.zip` 파일이면 아카이브이고 `expected_digest`(그 바이트의 SHA-256)가 필수다. 검사와 설치만 받는다. 아래 「기대 다이제스트」.
 
 수동 결과의 멤버는 순서대로 `session, directory, number, outcome, detail?`이다. detail은 `kind, text?` 객체다. 가드 거부의 kind는 기록의 RefusalError 철자이고 교환 결과에는 받은 종류와 원문을 보존한다. 나머지 세부 근거는 directory와 사건 번호로 찾는다.
 모니터 배치는 `session, sequence, at_ns, clock, readings, device?, console, issues?, lost` 순서다. console은 device에서 받은 줄이다. issues의 각 행은 `kind, role?, reading?, stream?, sequence?, previous?, detail?` 순서다. 빈 읽기는 read_unavailable과 역할·읽기·결과를 보낸다. unknown_stream은 모르는 구독, stream_order는 앞선 순번과 같거나 작은 순번, raw_item은 해석되지 않은 구독 항목 원문이다. 관측되지 않은 필드와 시각을 만들지 않는다.
@@ -1530,8 +1530,9 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 | 객체 | 멤버 순서와 값 |
 |---|---|
-| pack.manage | operation, folder, project?, interpreter?, expected?, confirmation?, revoke?. operation은 inspect, install, enable, disable, develop 중 하나다. |
-| 검사 결과 | pin, folder, place, state, inspection?, grant?, conflict?. place는 input, product, user, project다. state는 product, product_unverified, enabled, not_enabled, changed, development, unavailable이다. conflict는 conflict 또는 ambiguous_pin이다. |
+| pack.manage | operation, folder, project?, interpreter?, expected?, confirmation?, revoke?, expected_digest?. operation은 inspect, install, enable, disable, develop 중 하나다. expected_digest는 꾸러미 PKX가 더했다 |
+| 검사 결과 | pin, folder, place, state, inspection?, grant?, conflict?, digest_match?. place는 input, product, user, project다. state는 product, product_unverified, enabled, not_enabled, changed, development, unavailable이다. conflict는 conflict 또는 ambiguous_pin이다. digest_match는 꾸러미 PKX가 더했다 |
+| digest_match | subject, digest. subject는 pack(폴더의 팩 다이제스트) 또는 archive(zip 파일의 SHA-256)다 |
 | pin | id, version, digest |
 | inspection | license, commands, transports, files, digest_exclusions, verification, sandbox, needs_interpreter |
 | commands 원소 | program?, args. 인터프리터를 고르지 않았으면 program을 생략하고 각 인자를 따로 보존한다. |
@@ -1542,6 +1543,13 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | grant와 revoke | pin, development, interpreter?. 해제할 때는 화면이 본 grant 전체를 revoke로 돌려보낸다. |
 
 팩 파일을 읽을 수 없는 경우 해당 폴더의 허용 기록이 있으면 state는 unavailable이고 inspection을 생략한다. 같은 폴더와 같은 허용인지 확인해 거둘 수 있다.
+
+#### 기대 다이제스트 (꾸러미 PKX, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
+
+- **요청의 `expected_digest`(선택, 글).** 사람이 적은 다이제스트이고 꼴은 `sha256:`와 소문자 16진 64자리 하나다. 다른 꼴은 읽기와 쓰기가 모두 거부한다(`WireError`). 폴더면 팩 다이제스트, zip이면 그 파일 바이트의 SHA-256이다. 없으면 바이트가 앞과 같다. Rust: `PackAction::expected_digest: Option<String>`.
+- **답의 `digest_match`(선택, 객체 `subject, digest`).** 요청이 기대 다이제스트를 실었고 엔진이 읽은 바이트가 그 값일 때만 있다. `subject`는 `pack` 또는 `archive`(모르는 철자는 값으로 남는다, `Known::Unrecognized`), `digest`는 그 값이다. 다르면 답이 아니라 거부다(호스트의 이유 `다이제스트 불일치: 기대 <값>, 실제 <값>`). Rust: `PackReport::digest_match: Option<DigestMatch>`, `DigestMatch { subject: Known<DigestSubject>, digest: String }`, `DigestSubject { Pack, Archive }`.
+- **zip의 답.** 검사의 `folder`는 zip의 경로, `place`는 `input`이다. 설치의 답은 설치한 폴더의 검사이고 `digest_match`는 zip의 것이다.
+- **손 기준.** [`fixtures/s10/control/pack-digest.transcript`](../../fixtures/s10/control/pack-digest.transcript): zip의 검사와 그 답(`archive`), 폴더의 설치와 그 답(`pack`). 다이제스트는 꼴만 맞춘 자리 표시 값이다. 시험: `tests/control`의 `a_stated_digest_and_its_match_cross_with_their_bytes`(줄마다 읽고 같은 바이트로 쓰기, 꼴이 아닌 값의 거부, 모르는 subject).
 
 ## 33. 5단계 끝에서 동결한 묶음 D와 제어 통로 추가분
 
@@ -1728,19 +1736,22 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 - **가림.** 25.4절의 가림에 `suite.path`를 더한다.
 - **Rust.** 멤버의 꼴은 이미 있는 `control::InputFile { path, sha256 }`이다. `Start::suite: Option<InputFile>`은 SUITE-N1, `BenchFiles::bench_local: Option<InputFile>`은 LB-N이 더한다: 지금 더하면 이 크레이트 밖의 구조체 식이 깨지고 코덱 없이 멤버만 선다.
+- **LB-N 뒤.** `BenchFiles::bench_local`과 그 코덱(`bench` 바로 뒤, 없으면 쓰지 않음), `EvidenceSource::BenchLocal`(`bench_local`, `BenchFile` 다음), `EvidenceAbsence::NoAddress`(`no_address`), 거부의 `detail` 철자 `control::BENCH_LOCAL_MISMATCH`(`bench_local_mismatch`. 그 철자는 이 크레이트 밖의 글에 쓸 수 없으므로 `hbs_cli`가 이 상수를 쓴다)를 더했다. 가림의 목록 `MASKED_TRANSCRIPT_FIELDS`에 `bench_local.path`를 `bench.path` 다음에 더했다(24개). 기록 머리의 몫은 아래 「기록 줄: 판 5」와 `hbs_record.md`의 「기록 판 5」다.
 
 ### 묶음 D: 계산 출력과 실패의 까닭 (ADR 0059, ACC-5.5의 동결을 고침)
 
 32절과 33절의 동결을 이렇게 고친다. 32절의 네 요청과 앞의 답은 바이트 그대로다.
 
 - **계산 출력.** `command.run`의 답 `outputs`의 값 가운데 `origin`이 `computed`인 것은 `value`, `unit?`, `as?`, `origin`이고 `t`와 `clock`이 없다. 값의 철자는 4절·4.1절 그대로다(양은 `unit`, 정수·글·참거짓은 `as`, 낱말은 둘 다 없음). 계산 값에는 장비의 시각이 없고, 그 값의 시각은 엔진이 답을 받은 순간(`command_value`의 `at`)이다.
-- **실패의 까닭.** 답에 선택 멤버 `detail`(글)을 `outputs` 뒤에 더한다: `outcome, outputs, detail?`. `outcome`이 `failed`나 `rejected`일 때만 있다. `calc`의 까닭 낱말은 `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」에 있다. 엔진은 그 글을 그 줄의 오류 원인 글로 기록한다(`node_error`의 `cause.text`).
+- **실패의 까닭.** 답에 선택 멤버 `detail`(글)을 `outputs` 뒤에 더한다: `outcome, outputs, detail?`. `calc`의 까닭 낱말은 `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」에 있다. 엔진은 그 글을 그 줄의 오류 원인 글로 기록한다(`node_error`의 `cause.text`). 보내는 규칙과 받는 규칙은 따로다(판정 J132 5, ADR 0059는 그대로).
+  - **보내는 쪽(팩).** `detail`은 `outcome`이 `failed`나 `rejected`일 때만 쓴다. `done`의 답에는 쓰지 않는다.
+  - **받는 쪽(호스트, 이 크레이트의 코덱).** `outcome`이 `done`인 답에 `detail`이 있으면 거부한다(아래 규칙 1, 코덱의 `WrongType { field: "detail" }`). 그 밖의 `outcome` 철자(`failed`, `rejected`, 이 판이 모르는 철자)에 온 `detail`은 받는다: 모르는 철자의 답은 그 철자 때문에 이미 알아듣지 못한 답이고, `detail`은 그 원문과 함께 남는다. 받은 `detail`을 오류 원인 글로 쓰는 것은 `failed`와 `rejected`의 답이다.
 - **받는 쪽의 규칙(호스트).**
   1. 계산 출력에 `t`나 `clock`이 있으면, 계산이 아닌 출력에 그 둘이 없으면, `done`의 답에 `detail`이 있으면 "알아듣지 못함"이다(5절의 받은 뒤: 그 호출은 결과 모름이고 원문이 기록된다).
   2. 출력의 출처는 선언과 같아야 한다: 선언이 `computed`이면 `computed`만, 아니면 지금 규칙(콜백 값과의 대조). 계산 출력의 값은 선언의 타입과 따르는 차원(인자가 받은 값의 차원, `like_unit` 인자가 준 단위)에 대 본다.
   3. 계산 명령(출력이 `computed`인 명령)의 콜백(`host.invoke`, `host.wait`, `host.record`)은 모두 오류 답 `rejected`, `detail` `computed_command`다: `{"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"computed_command"}},"id":…,"jsonrpc":"2.0"}`. 장비에 아무것도 보내지 않고 가상 시계를 옮기지 않는다.
 - **앞 판의 호스트.** 모르는 출처 `computed`는 `Known::Unrecognized`, 빠진 `t`는 `Missing { field: "t" }`라 그 답은 알아듣지 못한 답이다. 그래서 판을 올리지 않아도 앞 판이 계산 값을 측정으로 받지 않는다.
-- **Rust(이 판의 타입, 몸 없음).** `command::ComputedValue { value: RawJson, unit: Option<String>, kind: Option<Known<ValueKind>> }`, `command::CommandOutput { Observed(ValueOut), Computed(ComputedValue) }`, `command::CALLBACK_REFUSED_COMPUTED`(`computed_command`). `Finished::outputs`를 `Vec<(String, CommandOutput)>`로, `Finished::detail: Option<String>`을 더하는 것과 그 코덱은 CALC-N1이다.
+- **Rust.** `command::ComputedValue { value: RawJson, unit: Option<String>, kind: Option<Known<ValueKind>> }`, `command::CommandOutput { Observed(ValueOut), Computed(ComputedValue) }`, `command::CALLBACK_REFUSED_COMPUTED`(`computed_command`). 꾸러미 CALC-N1이 `Finished::outputs: Vec<(String, CommandOutput)>`, `Finished::detail: Option<String>`과 그 코덱을 더했다. 읽기: 출력의 `origin`이 `computed`이면 계산 출력이고 `t`나 `clock`이 있으면 그 멤버의 `WrongType`, 아니면 지금의 `ValueOut`(`t`가 없으면 `Missing { field: "t" }`). `done`에 `detail`이 있으면 `WrongType { field: "detail" }`. 계산 값의 `value`는 인자의 값과 같은 꼴만 받는다(JSON 글, 또는 `as`가 있는 JSON 참거짓). 쓰기: 같은 차례(`value, unit?, as?, origin`), `done`에 `detail`을 쓰려 하면 `Unencodable`. 호스트가 계산 출력을 선언의 타입에 대 읽는 함수는 `device::computed_from_wire`다(`value_from_wire`와 같은 규칙, 시각을 보지 않는다).
 
 ### 기록 줄: 판 5 (`hbs_record.md`의 「기록 판 5」)
 
@@ -1748,7 +1759,8 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 - 머리: `inputs[].kind`의 철자 넷, `bench.devices[]`의 `layer?`(`reported` 뒤), 끝의 `suite?`. 판 5보다 앞의 머리에 있으면 그 판에 자리가 없다(접기의 `Misplaced { n: 0 }`).
 - 새 줄 `suite_stop`: `k, n, step, verdict, at, clock, source`.
-- `command_value`의 `from?`(`origin` 뒤), `let`과 `verdict`의 `computed_from?`(`origin` 뒤). 원소는 `{"arg":"<인자>","origin":"<출처>"}`이고 빈 목록은 `[]`다. 값 자리는 4.1절의 철자 그대로다.
+- `command_value`의 `from?`(`origin` 뒤), `let`과 `verdict`의 `computed_from?`(`origin` 뒤). 원소는 `{"arg":"<인자>","origin":"<출처>","weak"?:"not_known"}`이고 빈 목록은 `[]`다. 값 자리는 4.1절의 철자 그대로다.
+- 원소의 `weak`(판정 J132 4, CALC-N1 수정 회차 1): 그 인자가 받은 값이 필드가 선언한 「모름」 낱말이면 `origin` 뒤에 `"weak":"not_known"`이 선다(`hbs_record.md`의 「「모름」 낱말의 근원」). 참일 때만 쓰고(`ComputedInput::not_known`), 읽을 때 다른 철자나 문자열이 아닌 값은 `WrongType { field: "weak" }`, 없으면 거짓이다. 철자는 `line_write::NOT_KNOWN`이다(낱말 하나짜리 멤버 `release`, `until`과 같은 꼴).
 - 철자: `ScopeKind`의 `suite_setup`, `suite_teardown`, `Flow`의 `suite_setup_failed`, `NotRunReason`의 `suite_stopped`, 경로 마디 `suite`, `Origin`의 `computed`. 기록 줄의 라벨에는 모르는 철자의 자리가 없다(4.3절): 판 5 앞의 읽는 쪽은 그 줄을 `WrongType`으로 거절한다.
 - 가림: 머리의 가릴 필드(`MASKED_HEADER_FIELDS`)는 그대로다. 새 입력의 `path`는 `inputs[].path`의 가림에 든다.
 
@@ -1763,4 +1775,8 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `fixtures/s11/record5/v5.lines`, `suites/nightly.run.jsonl`, `calc/calc.run.jsonl` | 판 5 | 기록 줄의 왕복(구현 꾸러미) |
 
 - 이 판의 시험: `tests/command/mod.rs`의 `the_computed_output_types_hold_their_parts`(새 타입의 값과 거부 답의 철자). 손 바이트의 읽기와 쓰기, 거부는 구현 꾸러미가 쓴다(LB-N: `control.lines`, SUITE-N1: `start.lines`, CALC-N1: `calc.transcript`, `variants.lines`, 판 5 줄).
+- LB-N의 시험: `tests/control/bench_layers.rs`(`control.lines` 여섯 줄: 두 입력 몸, 근거 셋은 관찰의 장비 행 안에서, `bench_local_mismatch` 답, 그리고 `bench.preflight`·`bench.connect`의 `bench_local.path` 가림), `tests/bench_layer_header/`(`fixtures/s11/record5/v5.lines`의 첫 줄: 판 5 머리의 두 입력과 장비의 층). 철자 표의 시험(`tests/control/mod.rs`)과 가림 목록의 시험(`tests/control/masks.rs`)이 새 철자와 `bench_local.path`를 본다.
+- CALC-N1의 시험: `tests/command/mod.rs`의 `the_computed_results_of_the_variants_read_and_write_their_bytes`(받는 넷과 실패), `the_refused_shapes_of_the_variants_are_not_understood`(거부 셋과 `done`의 `detail` 쓰기), `the_refusal_of_a_computed_commands_callback_has_its_bytes`(콜백과 거부 답의 바이트), `the_calc_transcript_bodies_read_and_write_their_bytes`. 판 5 줄은 `tests/computed_lines/`(`calc.run.jsonl`의 n 8·9·10, `v5.lines`의 계산 줄 셋, 근원 원소의 `weak`(`a_not_known_input_carries_its_weak_member`), 근원 원소의 거부(`weak`의 다른 철자와 `false` 포함)). 앞 판의 묶음 D 대화록 `fixtures/s5/control/command.transcript`의 바이트는 `every_request_result_and_error_matches_the_hand_written_body_bytes`가 그대로 본다.
+- **손 기준의 고침(판정 J132 2).** `fixtures/s11/calc/calc.run.jsonl`의 n 9(계산 값의 `let`)는 명령을 `"command":"calc.abs_diff@1","output":"value"`로 썼다(P2-C의 잘못). 기록 판 2부터 `let`의 명령은 객체 `"command":{"id":…,"output":…}`다(`hbs_record.md`의 「`let`의 원천」, `fixtures/s7/ends/`, 이 크레이트의 `end_lines`). CALC-N1 수정 회차 1이 그 한 줄을 계약 철자로 고쳤고(다른 바이트는 그대로), 시험은 그 줄을 그대로 견준다(`the_let_of_the_calc_record_reads_and_writes_as_its_hand_bytes`, `hbs_cli`의 `tests/calc/`).
+- **지식 정적 입력의 따르는 타입(CALC-N1, 리뷰 F5).** `static_input`의 명령 인자와 출력의 `ty`에 철자 셋이 더해졌다: 인자 `quantity`는 `"any_quantity"`, 인자 `like:<a>`와 출력 `like = "<a>"`는 `{"like":"<a>"}`, 출력 `like_unit = "<u>"`는 `{"like_unit":"<u>"}`다(`hbs_schema::ValueType`의 `AnyQuantity`, `Like`, `LikeUnit`). 계산 출력의 `origin`은 `"computed"`다. 스냅샷 판은 2 그대로다(`hbs_knowledge_mcp.md`의 「판 2의 넓힘」). 시험: `tests/knowledge`의 `the_static_input_carries_the_following_types_of_a_code_command`(철자와 복원).
 - 정책: `tools/policy/wire-fields.txt`에 `computed_from`, `suite_stop`, `bench_local_mismatch`, `computed_command`, `suite_selection`, `suite_entries`, `suite_duts`, `suite_invalid`, `no_address`를 더했다. 흔하거나 다른 크레이트가 철자로 쓰는 이름 `bench_local`, `suite`, `stop_on`, `arg`는 `wire-keys.txt`에 더했다(키로만 막는다. `from`, `detail`, `layer`, `unavailable`은 이미 있다).
