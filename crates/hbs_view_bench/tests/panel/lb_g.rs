@@ -1,0 +1,575 @@
+//! Package LB-G (ADR 0057; `hbs_view_bench.md` "P2-C"): the bench panel's device rows say the
+//! layer of each value (` · 벤치 파일` / ` · 벤치 로컬 층`) and warn without an address, and the
+//! bench page's 「이 PC」 section shows and writes this PC's local layer. The bench files are
+//! the hand layers of `fixtures/s11/bench_layers/` in scratch folders; no port is opened.
+use super::*;
+use hbs_station::{BenchEvidence, EvidenceAbsence, EvidenceKind, EvidenceSource, EvidenceValue};
+use hbs_ui::tree::TreeSource;
+use std::{collections::HashSet, fs, path::PathBuf};
+
+const SHARED: &str = include_str!("../../../../fixtures/s11/bench_layers/desk3.bench.toml");
+const LOCAL: &str = include_str!("../../../../fixtures/s11/bench_layers/desk3.bench.local.toml");
+const REFUSED_DRIVER: &str =
+    include_str!("../../../../fixtures/s11/bench_layers/refused/driver/desk3.bench.local.toml");
+
+/// A scratch folder with the hand shared layer and, when given, a local layer beside it; the
+/// shared layer's path.
+fn bench(prefix: &str, local: Option<&str>) -> PathBuf {
+    let folder = hbs_testkit::scratch_dir(prefix);
+    let bench = folder.join("desk3.bench.toml");
+    fs::write(&bench, SHARED).unwrap_or_else(|e| panic!("{e}"));
+    if let Some(local) = local {
+        fs::write(folder.join("desk3.bench.local.toml"), local).unwrap_or_else(|e| panic!("{e}"));
+    }
+    bench
+}
+
+/// The panel's declared rows of the saved bench at `path`, each as its label, detail, icon and
+/// tooltip lines.
+fn declared(path: &std::path::Path) -> Vec<(String, String, Option<Icon>, Vec<String>)> {
+    let mut rows = Rows::prepare(hbs_ui::UiLanguage::Korean, None, &HashSet::new());
+    rows.add_declaration(&hbs_workspace::saved_bench_declaration(path), None);
+    (0..rows.len())
+        .filter_map(|i| {
+            let row = rows.row(i)?;
+            let tip = rows
+                .row_tooltip(i)
+                .map(|tip| tip.lines().map(str::to_owned).collect())
+                .unwrap_or_default();
+            Some((
+                row.label.to_string(),
+                row.detail.map(|d| d.to_string()).unwrap_or_default(),
+                row.icon,
+                tip,
+            ))
+        })
+        .collect()
+}
+
+fn device<'r>(
+    rows: &'r [(String, String, Option<Icon>, Vec<String>)],
+    name: &str,
+) -> &'r (String, String, Option<Icon>, Vec<String>) {
+    rows.iter()
+        .find(|(label, ..)| label == name)
+        .unwrap_or_else(|| panic!("no row {name}: {rows:?}"))
+}
+
+/// The declared device rows of the hand layers: each tooltip line of an address, an identity, a
+/// unit and settings ends with the layer that wrote the value, by hand against
+/// `layered.cases`; a device neither layer gives an address warns with `쓸 수 없음(주소 없음)` in
+/// its row and its tooltip; without the local layer every value is the bench file's; a local
+/// layer that cannot be used is shown with its cause in place of the devices. Catches a local
+/// value said to be the bench file's (or the other way round), the layer word missing, an
+/// address made up for a device without one or its row drawn as a usable device, and a broken
+/// local layer's values shown as the bench file's.
+#[test]
+fn declared_rows_say_the_layer_of_each_value_and_warn_without_an_address() {
+    let layered = declared(&bench("lbg-panel-layered", Some(LOCAL)));
+    let (_, psu_detail, psu_icon, psu) = device(&layered, "psu1");
+    assert_eq!(*psu_icon, Some(Icon::Device));
+    assert!(!psu_detail.contains("주소 없음"), "{psu_detail}");
+    assert_eq!(
+        psu[..3],
+        [
+            "드라이버 · rigol.dp800",
+            "주소 · tcp:192.0.2.10:5555 · 벤치 로컬 층",
+            "기대 신원 · model=DP832, serial=EXAMPLE0101 · 벤치 로컬 층",
+        ]
+    );
+    let (_, _, _, relay) = device(&layered, "relay1");
+    assert_eq!(
+        relay[1..4],
+        [
+            "주소 · serial:usb=FFFF:0001:EXAMPLE0001 · 벤치 로컬 층",
+            "기대 신원 · 선언 없음",
+            "설정 · baud, dtr, rts · 벤치 로컬 층",
+        ]
+    );
+    let (_, _, _, t32) = device(&layered, "t32");
+    assert_eq!(t32[1], "주소 · tcp:localhost:20000 · 벤치 파일");
+    let (_, con_detail, con_icon, con) = device(&layered, "con1");
+    assert_eq!(*con_icon, Some(Icon::Warning));
+    assert!(
+        con_detail.ends_with("쓸 수 없음(주소 없음)"),
+        "{con_detail}"
+    );
+    assert_eq!(con[1], "주소 · 쓸 수 없음(주소 없음)");
+    // Without this PC's layer: the bench file's values, and psu1 has no address.
+    let shared = declared(&bench("lbg-panel-shared", None));
+    let (_, psu_detail, psu_icon, psu) = device(&shared, "psu1");
+    assert_eq!(*psu_icon, Some(Icon::Warning));
+    assert!(
+        psu_detail.ends_with("쓸 수 없음(주소 없음)"),
+        "{psu_detail}"
+    );
+    assert_eq!(
+        psu[1..3],
+        [
+            "주소 · 쓸 수 없음(주소 없음)",
+            "기대 신원 · model=DP832 · 벤치 파일"
+        ]
+    );
+    let (_, _, _, relay) = device(&shared, "relay1");
+    assert_eq!(relay[3], "설정 · baud, dtr, rts · 벤치 파일");
+    // A local layer the decoder refuses: its cause, no device.
+    let broken = declared(&bench("lbg-panel-broken", Some(REFUSED_DRIVER)));
+    assert_eq!(broken.len(), 1, "{broken:?}");
+    let (label, detail, icon, _) = &broken[0];
+    assert_eq!(label, "벤치 파일");
+    assert_eq!(*icon, Some(Icon::Warning));
+    assert!(
+        detail.starts_with("벤치 로컬 층 · ") && detail.contains("local-key-not-allowed"),
+        "{detail}"
+    );
+}
+
+/// One bench value the engine names for a device (`hbs_wire.md` "P2-C").
+fn named(
+    kind: EvidenceKind,
+    source: EvidenceSource,
+    name: Option<&str>,
+    requested: Option<&str>,
+) -> BenchEvidence {
+    BenchEvidence {
+        kind: Known::Known(kind),
+        source: Known::Known(source),
+        subject: hbs_station::EvidenceSubject {
+            name: name.map(str::to_owned),
+            ..Default::default()
+        },
+        unavailable: None,
+        requested: requested.map(|v| EvidenceValue::Text(v.into())),
+        observed: None,
+        origin: None,
+        clock: None,
+        detail: None,
+    }
+}
+
+/// The device rows of an observation: the tooltip says the address and each identity clue with
+/// the layer the engine names (its evidence's source, which wins over the app's own read), and a
+/// device the engine names `no_address` warns with `쓸 수 없음(주소 없음)` in its row and
+/// tooltip; that warned row is among the rows an AI operation's preflight problems read. Catches
+/// the layer taken from anything but the engine's source, an address shown for a device without
+/// one, and a device without an address drawn as information.
+#[test]
+fn observed_device_rows_say_the_engines_layer_and_warn_without_an_address() {
+    use EvidenceKind::{Address, IdentityField};
+    use EvidenceSource::{BenchFile, BenchLocal};
+    let device = |name: &str, evidence| BenchDevice {
+        device: name.into(),
+        connection: name.into(),
+        state: Known::Known(DevicePhase::Disconnected),
+        identity: Known::Known(DeviceIdentity::Undeclared),
+        unreadable_protection: None,
+        unverified_safety: None,
+        evidence,
+    };
+    let mut no_address = named(Address, BenchFile, None, None);
+    no_address.unavailable = Some(Known::Known(EvidenceAbsence::NoAddress));
+    let observation = BenchObservation {
+        idle_time: None,
+        session: 3,
+        revision: None,
+        closed: false,
+        state: Known::Known(BenchPhase::Disarmed),
+        fingerprint: None,
+        devices: vec![
+            device(
+                "psu1",
+                vec![
+                    named(Address, BenchLocal, None, Some("tcp:192.0.2.10:5555")),
+                    named(
+                        IdentityField,
+                        BenchLocal,
+                        Some("serial"),
+                        Some("EXAMPLE0101"),
+                    ),
+                ],
+            ),
+            device(
+                "t32",
+                vec![
+                    named(Address, BenchFile, None, Some("tcp:localhost:20000")),
+                    named(
+                        IdentityField,
+                        BenchFile,
+                        Some("model"),
+                        Some("EXAMPLE-MODEL"),
+                    ),
+                ],
+            ),
+            device("con1", vec![no_address]),
+        ],
+        channels: vec![],
+        permit: None,
+        evidence: vec![],
+        detail: None,
+    };
+    let lang = hbs_ui::UiLanguage::Korean;
+    let rows = Rows::prepare(lang, Some(&observation), &HashSet::new());
+    let tip = |name: &str| {
+        let index = (0..rows.len())
+            .find(|&i| {
+                rows.row(i)
+                    .is_some_and(|r| r.label.as_ref() == name && r.depth == 1)
+            })
+            .unwrap_or_else(|| panic!("no row {name}"));
+        (
+            rows.row(index),
+            rows.row_tooltip(index).map(|t| t.to_string()),
+        )
+    };
+    let (psu, psu_tip) = tip("psu1");
+    assert_eq!(
+        psu_tip.as_deref(),
+        Some(
+            "주소 · tcp:192.0.2.10:5555 · 벤치 로컬 층\n기대 신원 · serial=EXAMPLE0101 · 벤치 로컬 층"
+        )
+    );
+    assert_eq!(psu.and_then(|r| r.icon), Some(Icon::Info));
+    let (_, t32_tip) = tip("t32");
+    assert_eq!(
+        t32_tip.as_deref(),
+        Some("주소 · tcp:localhost:20000 · 벤치 파일\n기대 신원 · model=EXAMPLE-MODEL · 벤치 파일")
+    );
+    let (con, con_tip) = tip("con1");
+    assert_eq!(con_tip.as_deref(), Some("주소 · 쓸 수 없음(주소 없음)"));
+    let con = con.unwrap_or_else(|| panic!("con1"));
+    assert_eq!(con.icon, Some(Icon::Warning));
+    assert!(
+        con.detail
+            .as_deref()
+            .is_some_and(|d| d.ends_with(" · 쓸 수 없음(주소 없음)")),
+        "{con:?}"
+    );
+    let warned: Vec<_> = observed_rows(lang, &observation)
+        .into_iter()
+        .filter(|r| r.icon == Icon::Warning)
+        .map(|r| r.subject)
+        .collect();
+    assert_eq!(warned, ["con1"]);
+}
+
+/// The bench page of `bench` in a window, with the demo pack's product place (the page's form
+/// needs a ready registry); the documents, the station and the editor.
+fn page(
+    cx: &mut TestAppContext,
+    root: &std::path::Path,
+    bench: &std::path::Path,
+) -> (
+    VisualTestContext,
+    Entity<BenchEditor>,
+    Entity<Documents>,
+    Entity<Station>,
+) {
+    let pack = root.join("product/demo");
+    for (path, bytes) in [
+        (
+            "pack.toml",
+            &include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/pack.toml")[..],
+        ),
+        (
+            "types/fan.type.toml",
+            &include_bytes!(
+                "../../../../fixtures/s3/demo/.hbstudio/packs/demo/types/fan.type.toml"
+            )[..],
+        ),
+        (
+            "commands/fan.hbt",
+            &include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/commands/fan.hbt")[..],
+        ),
+        (
+            "fan.driver.toml",
+            &include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/fan.driver.toml")[..],
+        ),
+    ] {
+        let file = pack.join(path);
+        if let Some(folder) = file.parent() {
+            fs::create_dir_all(folder).unwrap_or_else(|e| panic!("{e}"));
+        }
+        fs::write(file, bytes).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let docs = cx.new(Documents::new);
+    let project = cx.new(|cx| Project::new(docs.clone(), ScanLimits::PRODUCT, cx));
+    let regs = cx.new(|cx| {
+        Registries::new(
+            PackPlaceInputs::new(Arc::<std::path::Path>::from(root.join("product"))),
+            project.clone(),
+            docs.clone(),
+            cx,
+        )
+    });
+    docs.update(cx, |d, cx| d.open(bench, cx))
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    let station = cx.new(|cx| Station::new(None, cx));
+    cx.run_until_parked();
+    let id = docs.read_with(cx, |d, _| d.ids()[0]);
+    let window = cx.open_window(size(px(900.), px(700.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        BenchEditor::new(
+            BenchEditorServices {
+                documents: docs.clone(),
+                registries: regs.clone(),
+                station: station.clone(),
+            },
+            id,
+            look,
+            0,
+            window,
+            cx,
+        )
+    });
+    let editor = window.root(cx).unwrap_or_else(|e| panic!("{e}"));
+    let visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    (visual, editor, docs, station)
+}
+
+/// The page's painted rows as `<label>|<detail>`.
+fn painted(visual: &mut VisualTestContext, editor: &Entity<BenchEditor>) -> Vec<String> {
+    visual.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        editor
+            .read(cx)
+            .frame(cx)
+            .rows
+            .iter()
+            .map(|r| {
+                format!(
+                    "{}|{}",
+                    r.label.as_deref().unwrap_or_default(),
+                    r.detail.as_deref().unwrap_or_default()
+                )
+            })
+            .collect()
+    })
+}
+
+/// The section's row of `device`'s `key`.
+fn local_row(
+    visual: &mut VisualTestContext,
+    editor: &Entity<BenchEditor>,
+    device: &str,
+    key: hbs_workspace::LocalKey,
+) -> usize {
+    visual.update(|_, cx| {
+        editor
+            .read(cx)
+            .local_section()
+            .and_then(|s| {
+                s.rows
+                    .iter()
+                    .position(|r| r.device.as_str() == device && r.key == key)
+            })
+            .unwrap_or_else(|| panic!("no section row {device} {key:?}"))
+    })
+}
+
+/// The bench page's 「이 PC」 section: its head says the values are this PC's and not
+/// committed; each key of each device says the value both layers make and its layer; a value
+/// confirmed in the section makes the local layer beside the bench (the shared file untouched),
+/// says it was saved, reads the section again and tells the assembly; while the safety fields
+/// are read-only, or while the local layer's own document has unsaved edits, nothing is
+/// written; a local layer that cannot be used is shown with its cause, offers no row and is
+/// left as it is. Catches a write to the bench file, a write while armed or over unsaved edits,
+/// a section that does not show the new value or its layer, an edit offered on a broken layer,
+/// and a broken layer written over.
+#[gpui::test]
+fn the_this_pc_section_writes_the_local_layer_beside_the_bench(cx: &mut TestAppContext) {
+    use hbs_workspace::LocalKey;
+    let root = hbs_testkit::scratch_dir("lbg-this-pc");
+    let bench = root.join("desk3.bench.toml");
+    let shared = "schema = 2\nname = \"desk3\"\n\n[device.fan]\ndriver = \"demo.fan_ascii\"\n";
+    fs::write(&bench, shared).unwrap_or_else(|e| panic!("{e}"));
+    let beside = root.join("desk3.bench.local.toml");
+    let (mut visual, editor, docs, station) = page(cx, &root, &bench);
+    let rows = painted(&mut visual, &editor);
+    assert!(
+        rows.contains(&"이 PC|이 PC만의 값 · 커밋하지 않음(*.bench.local.toml)".to_owned()),
+        "{rows:?}"
+    );
+    for row in [
+        "fan · 주소|쓸 수 없음(주소 없음)",
+        "fan · unit|설정 안 함",
+        "fan · 기대 신원|설정 안 함",
+        "fan · 설정|설정 안 함",
+    ] {
+        assert!(rows.contains(&row.to_owned()), "{row}: {rows:?}");
+    }
+    let written = Rc::new(std::cell::Cell::new(0));
+    let count = written.clone();
+    let _watch = visual.update(|_, cx| {
+        cx.subscribe(&editor, move |_, event: &BenchEditorEvent, _| {
+            if matches!(event, BenchEditorEvent::LocalLayerWritten) {
+                count.set(count.get() + 1);
+            }
+        })
+    });
+    let address = local_row(&mut visual, &editor, "fan", LocalKey::Address);
+    // Armed: the safety fields are read-only, and so is this PC's layer.
+    #[cfg(feature = "fixtures")]
+    {
+        let normal = visual.update(|_, cx| (*station.read(cx).snapshot()).clone());
+        visual.update(|w, cx| {
+            let mut armed = normal.clone();
+            armed.bench.connection = Some(7);
+            armed.bench.observation = Some(Arc::new(BenchObservation {
+                idle_time: None,
+                session: 7,
+                revision: Some(1),
+                closed: false,
+                state: Known::Known(BenchPhase::Armed),
+                fingerprint: Some("c".repeat(64)),
+                permit: None,
+                evidence: vec![],
+                detail: None,
+                devices: vec![],
+                channels: vec![],
+            }));
+            station.update(cx, |s, cx| hbs_station::fixtures::publish(s, armed, cx));
+            editor.update(cx, |e, cx| {
+                e.select_local(address, w, cx);
+                e.apply_local("tcp:127.0.0.1:5025".into(), cx);
+            });
+        });
+        visual.run_until_parked();
+        visual.update(|_, cx| {
+            assert_eq!(
+                editor.read(cx).local_message().map(|m| m.to_string()),
+                Some("쓸 수 없음(안전 항목 읽기 전용)".into())
+            );
+        });
+        assert!(!beside.exists());
+        visual.update(|_, cx| {
+            station.update(cx, |s, cx| hbs_station::fixtures::publish(s, normal, cx))
+        });
+    }
+    visual.update(|w, cx| {
+        editor.update(cx, |e, cx| {
+            e.select_local(address, w, cx);
+            assert_eq!(e.local_selected(), Some(address));
+            assert_eq!(e.selected(), None);
+            e.apply_local("tcp:127.0.0.1:5025".into(), cx);
+        })
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        fs::read_to_string(&beside).unwrap_or_default(),
+        "schema = 1\nbench = \"desk3\"\n\n[device.fan]\naddress = \"tcp:127.0.0.1:5025\"\n"
+    );
+    assert_eq!(fs::read_to_string(&bench).unwrap_or_default(), shared);
+    assert_eq!(written.get(), 1);
+    visual.update(|_, cx| {
+        assert_eq!(
+            editor.read(cx).local_message().map(|m| m.to_string()),
+            Some("벤치 로컬 층 · 저장됨".into())
+        );
+    });
+    let rows = painted(&mut visual, &editor);
+    assert!(
+        rows.contains(&"fan · 주소|tcp:127.0.0.1:5025 · 벤치 로컬 층".to_owned()),
+        "{rows:?}"
+    );
+    // The local layer open with unsaved edits: the section writes nothing over them.
+    docs.update(&mut visual, |d, cx| d.open(&beside, cx))
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    visual.run_until_parked();
+    let local_id = visual.update(|_, cx| {
+        let d = docs.read(cx);
+        d.ids()
+            .into_iter()
+            .find(|id| {
+                d.snapshot(*id)
+                    .is_some_and(|s| s.path.file_name() == beside.file_name())
+            })
+            .unwrap_or_else(|| panic!("the local layer's document"))
+    });
+    visual.update(|w, cx| {
+        // An edit of the open document: its first line moved down.
+        docs.update(cx, |d, cx| {
+            let base = d.snapshot(local_id).map(|s| s.revision);
+            d.move_lines(
+                local_id,
+                base.unwrap_or_else(|| panic!("revision")),
+                0..1,
+                1,
+                cx,
+            )
+            .unwrap_or_else(|e| panic!("{e:?}"));
+            assert!(d.snapshot(local_id).is_some_and(|s| s.dirty));
+        });
+        let unit = editor
+            .read(cx)
+            .local_section()
+            .and_then(|s| {
+                s.rows
+                    .iter()
+                    .position(|r| r.device.as_str() == "fan" && r.key == LocalKey::Unit)
+            })
+            .unwrap_or_else(|| panic!("unit row"));
+        editor.update(cx, |e, cx| {
+            e.select_local(unit, w, cx);
+            e.apply_local("2".into(), cx);
+        });
+    });
+    visual.run_until_parked();
+    visual.update(|_, cx| {
+        assert_eq!(
+            editor.read(cx).local_message().map(|m| m.to_string()),
+            Some("쓸 수 없음(저장 안 됨 · 벤치 로컬 층)".into())
+        );
+    });
+    assert_eq!(written.get(), 1);
+    assert!(
+        !fs::read_to_string(&beside)
+            .unwrap_or_default()
+            .contains("unit")
+    );
+}
+
+/// A local layer that cannot be used: the section shows its cause and offers no row, and
+/// nothing is written to it. Catches a broken layer read as absent (the bench file's values with
+/// an offer to edit) and a write over it.
+#[gpui::test]
+fn a_broken_local_layer_is_shown_on_the_page_and_left_as_it_is(cx: &mut TestAppContext) {
+    let root = hbs_testkit::scratch_dir("lbg-this-pc-broken");
+    let bench = root.join("desk3.bench.toml");
+    fs::write(
+        &bench,
+        "schema = 2\nname = \"desk3\"\n\n[device.psu1]\ndriver = \"demo.fan_ascii\"\n",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let beside = root.join("desk3.bench.local.toml");
+    fs::write(&beside, REFUSED_DRIVER).unwrap_or_else(|e| panic!("{e}"));
+    let (mut visual, editor, _docs, _station) = page(cx, &root, &bench);
+    let rows = painted(&mut visual, &editor);
+    let broken = rows
+        .iter()
+        .find(|r| r.starts_with("벤치 로컬 층|"))
+        .unwrap_or_else(|| panic!("{rows:?}"));
+    assert!(
+        broken.starts_with("벤치 로컬 층|쓸 수 없음(벤치 로컬 층 · ")
+            && broken.contains("local-key-not-allowed"),
+        "{broken}"
+    );
+    assert!(
+        !rows.iter().any(|r| r.starts_with("psu1 · 주소|")),
+        "{rows:?}"
+    );
+    visual.update(|w, cx| {
+        editor.update(cx, |e, cx| {
+            assert!(e.local_section().is_some_and(|s| !s.editable()));
+            e.select_local(0, w, cx);
+            assert_eq!(e.local_selected(), None);
+            e.apply_local("tcp:127.0.0.1:5025".into(), cx);
+        })
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        fs::read_to_string(&beside).unwrap_or_default(),
+        REFUSED_DRIVER
+    );
+}

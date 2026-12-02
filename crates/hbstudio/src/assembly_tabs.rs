@@ -587,9 +587,19 @@ impl Assembly {
                         });
                         form_events.push(cx.subscribe(
                             &form,
-                            move |_, _: &hbs_view_bench::BenchEditorEvent, cx| {
-                                let _ = weak.update(cx, |a, cx| {
-                                    let _ = a.try_show_document(id, &NavTarget::Start, true, cx);
+                            move |_, event: &hbs_view_bench::BenchEditorEvent, cx| {
+                                let _ = weak.update(cx, |a, cx| match event {
+                                    hbs_view_bench::BenchEditorEvent::OpenFile(_) => {
+                                        let _ =
+                                            a.try_show_document(id, &NavTarget::Start, true, cx);
+                                    }
+                                    // The 「이 PC」 section wrote the bench's local layer
+                                    // (ADR 0057): the bench panel reads its values again.
+                                    hbs_view_bench::BenchEditorEvent::LocalLayerWritten => {
+                                        if let Some(panel) = a.bench_panel() {
+                                            panel.update(cx, |p, cx| p.local_layer_written(cx));
+                                        }
+                                    }
                                 });
                             },
                         ));

@@ -781,3 +781,74 @@ fn both_mode_buttons_fit_at_ui14(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// Package LB-G (ADR 0057; `hbs_view_explorer.md` "P2-C"): a bench's local layer
+/// `<name>.bench.local.toml` is no row of its own beside its bench file; the bench file's row
+/// opens to one child `이 PC` with the bench file's icon, whose entry is the local layer's. A
+/// local layer whose folder has no bench file of its name stands alone with its file name, a
+/// warning and `공용 층 없음`. A bench file without a local layer stays a leaf. Catches the
+/// local layer listed twice or not at all, under another bench, named by its file name under
+/// its bench, a lone layer shown as a plain file, and every bench file made expandable.
+#[test]
+fn a_local_layer_is_its_benchs_child_and_alone_it_warns() {
+    let entry = |path: &str, depth: u16, kind: EntryKind| ProjectEntry {
+        path: Arc::from(Path::new(path)),
+        depth,
+        kind,
+        issue: None,
+    };
+    let entries = vec![
+        entry("benches", 0, EntryKind::Folder),
+        entry(r"benches\desk3.bench.local.toml", 1, EntryKind::File),
+        entry(r"benches\desk3.bench.toml", 1, EntryKind::File),
+        entry(r"benches\lone.bench.local.toml", 1, EntryKind::File),
+        entry(r"benches\solo.bench.toml", 1, EntryKind::File),
+    ];
+    let snapshot = ProjectSnapshot::new(
+        Arc::from(Path::new(r"C:\hbs-fixture\벤치 층")),
+        1,
+        entries,
+        ScanState::Complete,
+    )
+    .unwrap();
+    let lone = row(
+        Some(3),
+        None,
+        1,
+        "lone.bench.local.toml",
+        ExplorerRowKind::File { expanded: None },
+        Some("공용 층 없음"),
+        Some(Icon::Warning),
+    );
+    assert_eq!(
+        rows(&snapshot, &expanded(&["benches"]), ""),
+        vec![
+            folder(0, 0, "benches", true),
+            file(2, 1, "desk3.bench.toml", Some(false), None),
+            lone.clone(),
+            file(4, 1, "solo.bench.toml", None, None),
+        ]
+    );
+    assert_eq!(
+        rows(
+            &snapshot,
+            &expanded(&["benches", r"benches\desk3.bench.toml"]),
+            ""
+        ),
+        vec![
+            folder(0, 0, "benches", true),
+            file(2, 1, "desk3.bench.toml", Some(true), None),
+            file(1, 2, "이 PC", None, None),
+            lone,
+            file(4, 1, "solo.bench.toml", None, None),
+        ]
+    );
+    let english = visible_rows(
+        hbs_ui::UiLanguage::English,
+        &snapshot,
+        &expanded(&["benches", r"benches\desk3.bench.toml"]),
+        &TagFilter::new(""),
+    );
+    assert_eq!(english[2].label.as_ref(), "This PC");
+    assert_eq!(english[3].note.as_deref(), Some("No shared layer"));
+}

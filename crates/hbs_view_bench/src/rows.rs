@@ -177,14 +177,14 @@ impl Rows {
     }
     pub(super) fn add_declaration(
         &mut self,
-        declaration: &Result<hbs_workspace::BenchDeclaration, hbs_schema::language::LocalizedText>,
+        declaration: &Result<hbs_workspace::LayeredBench, hbs_schema::language::LocalizedText>,
         roles: Option<
             &Result<hbs_workspace::BenchRolesProfile, hbs_schema::language::LocalizedText>,
         >,
     ) {
         let lang = self.lang;
-        let bench = match declaration {
-            Ok(bench) => bench,
+        let (bench, layers) = match declaration {
+            Ok(layered) => (&layered.bench, &layered.layers),
             Err(reason) => {
                 self.push(
                     None,
@@ -236,7 +236,7 @@ impl Rows {
                 .or_default()
                 .push((profile, wire));
         }
-        for device in &bench.devices {
+        for (device, layers) in bench.devices.iter().zip(layers) {
             let key = id(&["declared-device", device.name.as_str()]);
             let children = wires.remove(&device.name).unwrap_or_default();
             let mut links = Vec::new();
@@ -245,6 +245,9 @@ impl Rows {
                 lang.label("Driver", "드라이버"),
                 device.driver.value.as_str()
             )];
+            // The values this PC's local layer may write, each with the layer that wrote it
+            // (ADR 0057).
+            tip.extend(declared_values(lang, device, layers));
             for (dut, wire) in &children {
                 let target = std::iter::once(device.name.as_str())
                     .chain(wire.target.value.rest.iter().map(String::as_str))
@@ -271,7 +274,7 @@ impl Rows {
                 }
             }
             let unknown = lang.label("Unknown", "알 수 없음");
-            let detail = links
+            let mut detail = links
                 .iter()
                 .filter(|(role, ty)| {
                     ty.is_some() || !links.iter().any(|(r, k)| r == role && k.is_some())
@@ -279,7 +282,22 @@ impl Rows {
                 .map(|(role, ty)| format!("→ {role} ({})", ty.unwrap_or(unknown)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let parent = self.push(None, key, device.name.as_str(), detail, None, Icon::Device);
+            // Neither layer gives an address: the device cannot be opened (ADR 0057).
+            let no_address = device.address.is_none();
+            if no_address {
+                let words = super::evidence::no_address_words(lang);
+                detail = if detail.is_empty() {
+                    words.to_owned()
+                } else {
+                    format!("{detail} · {words}")
+                };
+            }
+            let icon = if no_address {
+                Icon::Warning
+            } else {
+                Icon::Device
+            };
+            let parent = self.push(None, key, device.name.as_str(), detail, None, icon);
             self.tips.insert(parent, tip.join("\n").into());
         }
         // A syntactically valid wire may refer to a device the file never declared.
@@ -460,21 +478,35 @@ impl Rows {
                 let key = id(&["device", connection, &device.device]);
                 let open = !collapsed.contains(&key);
                 let children = channels.get(device.device.as_str());
+                // The address and identity the engine names, each with the layer that wrote it;
+                // a device without an address warns (ADR 0057).
+                let (values, no_address) = super::evidence::value_lines(lang, device);
+                let mut detail = hbs_ui::ui_format!(
+                    lang,
+                    "{} · {} · {} · Age unknown",
+                    "{} · {} · {} · 나이 알 수 없음",
+                    status_text_in(crate::bench_labels(lang), &device.state),
+                    status_text_in(crate::bench_labels(lang), &device.identity),
+                    super::evidence::provenance(lang, Some(device), K::DeviceFact, None, None)
+                );
+                if no_address {
+                    detail = format!("{detail} · {}", super::evidence::no_address_words(lang));
+                }
                 let node = rows.push(
                     Some(root),
                     key,
                     &device.device,
-                    hbs_ui::ui_format!(
-                        lang,
-                        "{} · {} · {} · Age unknown",
-                        "{} · {} · {} · 나이 알 수 없음",
-                        status_text_in(crate::bench_labels(lang), &device.state),
-                        status_text_in(crate::bench_labels(lang), &device.identity),
-                        super::evidence::provenance(lang, Some(device), K::DeviceFact, None, None)
-                    ),
+                    detail,
                     children.map(|_| open),
-                    Icon::Info,
+                    if no_address {
+                        Icon::Warning
+                    } else {
+                        Icon::Info
+                    },
                 );
+                if !values.is_empty() {
+                    rows.tips.insert(node, values.join("\n").into());
+                }
                 rows.observed
                     .push((node, ObservedRowKind::Device, device.device.clone()));
                 if open && let Some(children) = children {
@@ -492,6 +524,78 @@ impl Rows {
         rows
     }
 }
+/// The tooltip lines of a declared device's values this PC's local layer may write (ADR 0057;
+/// `hbs_view_bench.md` "P2-C"): the address and the expected identity always, the unit and the
+/// settings when either layer writes them, each line ending with the layer that wrote the value
+/// (` · 벤치 파일` / ` · 벤치 로컬 층`). An address neither layer writes is `쓸 수 없음(주소
+/// 없음)`, an identity neither declares `선언 없음`.
+fn declared_values(
+    lang: hbs_ui::UiLanguage,
+    device: &hbs_workspace::DeclaredDevice,
+    layers: &hbs_workspace::BenchDeviceLayers,
+) -> Vec<String> {
+    use hbs_schema::{BenchLayer, language::StatusWord};
+    let line = |key: &str, value: &str, layer: Option<BenchLayer>| {
+        let layer = layer.map_or("", |layer| match layer {
+            BenchLayer::Shared => StatusWord::BenchFile.label_with(lang.labels()),
+            BenchLayer::Local => StatusWord::BenchLocalLayer.label_with(lang.labels()),
+        });
+        if layer.is_empty() {
+            format!("{key} · {value}")
+        } else {
+            format!("{key} · {value} · {layer}")
+        }
+    };
+    let mut lines = vec![match &device.address {
+        Some(address) => line(
+            lang.label("Address", "주소"),
+            &format!(
+                "{}:{}",
+                address.value.transport.as_str(),
+                address.value.rest
+            ),
+            layers.address,
+        ),
+        None => format!(
+            "{} · {}",
+            lang.label("Address", "주소"),
+            super::evidence::no_address_words(lang)
+        ),
+    }];
+    if let Some(unit) = device.unit {
+        lines.push(line("unit", &unit.to_string(), layers.unit));
+    }
+    let identity = lang.label("Expected identity", "기대 신원");
+    lines.push(match layers.expect {
+        Some(_) if device.expect.is_empty() => {
+            line(identity, lang.label("None", "없음"), layers.expect)
+        }
+        Some(_) => line(
+            identity,
+            &device
+                .expect
+                .iter()
+                .map(|(key, value)| format!("{}={value}", key.as_str()))
+                .collect::<Vec<_>>()
+                .join(", "),
+            layers.expect,
+        ),
+        None => format!(
+            "{identity} · {}",
+            StatusWord::NoDeclaration.label_with(lang.labels())
+        ),
+    });
+    if let Some(settings) = &device.settings {
+        let keys: Vec<&str> = settings.entries.iter().map(|e| e.key.as_str()).collect();
+        lines.push(line(
+            lang.label("Settings", "설정"),
+            &keys.join(", "),
+            layers.settings,
+        ));
+    }
+    lines
+}
+
 impl TreeSource for Rows {
     fn len(&self) -> usize {
         self.items.len()

@@ -835,6 +835,7 @@ fn the_bench_page_asks_for_the_panels_actions_and_shows_identities_and_discovery
 
 mod bb_fg;
 mod fx_safe;
+mod lb_g;
 
 #[gpui::test]
 fn make_safe_keeps_its_reason_in_one_line_and_its_shortcut_visible_at_ui14(

@@ -28,11 +28,17 @@ mod analysis;
 mod bench_document;
 mod bench_pins;
 pub use bench_pins::{
-    BenchFilesError, saved_bench_declaration, saved_bench_devices, saved_bench_files,
-    saved_bench_roles,
+    BenchFilesError, SavedBenchFiles, saved_bench_declaration, saved_bench_devices,
+    saved_bench_files, saved_bench_roles,
 };
+mod bench_local;
+pub use bench_local::{LocalKey, LocalLayerState, LocalRow, LocalSection};
 pub use hbs_bench::AddressProblem;
-pub use hbs_bench::{Bench as BenchDeclaration, DutProfile as BenchRolesProfile};
+pub use hbs_bench::local::{DeviceLayers as BenchDeviceLayers, LayeredBench};
+pub use hbs_bench::{
+    Bench as BenchDeclaration, Device as DeclaredDevice, DutProfile as BenchRolesProfile,
+};
+pub use hbs_files::bench_layers::BenchLayerError;
 mod example;
 pub use example::{ExampleProject, create_welcome_example};
 mod made;

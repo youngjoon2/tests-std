@@ -218,8 +218,10 @@ pub struct BenchPanel {
     profile_file: Option<Arc<std::path::Path>>,
     role_types:
         Option<Arc<Result<hbs_workspace::BenchRolesProfile, hbs_schema::language::LocalizedText>>>,
+    /// The selected bench's saved declarations with this PC's local layer over them and the
+    /// layer of each device's values (ADR 0057).
     declaration:
-        Option<Arc<Result<hbs_workspace::BenchDeclaration, hbs_schema::language::LocalizedText>>>,
+        Option<Arc<Result<hbs_workspace::LayeredBench, hbs_schema::language::LocalizedText>>>,
     declaration_read: Option<gpui::Task<()>>,
     bindings: Vec<gpui::Subscription>,
     tree: Entity<Tree>,
@@ -385,9 +387,14 @@ impl BenchPanel {
             cx.subscribe(
                 documents,
                 |p, docs, event: &hbs_workspace::DocumentEvent, cx| {
+                    // A saved local layer of a bench (ADR 0057) changes the selected bench's
+                    // values as its own file does.
                     if let hbs_workspace::DocumentEvent::Saved { id, .. } = event
                         && docs.read(cx).snapshot(*id).is_some_and(|s| {
                             Some(s.path.as_ref()) == p.bench_file.as_deref()
+                                || p.bench_file.is_some()
+                                    && hbs_workspace::kind_of(&s.path)
+                                        == hbs_workspace::FileKind::BenchLocal
                                 || p.profile_file.is_some()
                                     && hbs_workspace::kind_of(&s.path)
                                         == hbs_workspace::FileKind::DutProfile
@@ -404,8 +411,8 @@ impl BenchPanel {
     }
     /// Name declared by the selected bench, or its selected filename while no declaration is readable.
     pub fn header_subtitle(&self) -> Option<SharedString> {
-        if let Some(Ok(bench)) = self.declaration.as_deref() {
-            return Some(bench.name.as_str().to_owned().into());
+        if let Some(Ok(layered)) = self.declaration.as_deref() {
+            return Some(layered.bench.name.as_str().to_owned().into());
         }
         Some(
             self.bench_file
@@ -415,6 +422,13 @@ impl BenchPanel {
                 .into_owned()
                 .into(),
         )
+    }
+    /// Reads the selected bench's saved declarations again: this PC's local layer of a bench
+    /// was written outside a document (the bench page's 「이 PC」 section, ADR 0057).
+    pub fn local_layer_written(&mut self, cx: &mut Context<Self>) {
+        if self.bench_file.is_some() {
+            self.read_declaration(cx);
+        }
     }
     fn read_declaration(&mut self, cx: &mut Context<Self>) {
         self.declaration_read = None;
