@@ -1280,3 +1280,28 @@ pub mod bench_layers {                             // hbs_files::bench_layers (�
 ### 41.4 시험
 
 이 판: `tests/bench_layers`의 `the_bench_layer_reads_are_skeletons`(골격의 답). LB-N: 짝의 이름, 없음과 읽기 실패의 구별(한글과 빈칸이 든 스크래치 폴더, 권한 없는 파일은 만들지 않고 폴더 자리로), 두 다이제스트의 다름과 있음·없음의 다름, 한도. SUITE-N1·N2: 묶음의 줄(손 값), 묶음 없는 실행의 글이 바이트 그대로임.
+
+## 42. 키 파일의 행 패치 (계약 변경 KEY-C, ADR 0064)
+
+사용자 키 파일 `keymap.toml`([hbs_keymap.md](hbs_keymap.md) 7절)의 행은 표의 배열(`[[bind]]`, `[[unbind]]`)의 원소다. 21절의 패치는 표의 배열의 원소에 닿지 않는다(31절의 11과 12). 키 편집기가 행 하나만 바꾸도록 패치 셋을 더한다.
+
+- **상태.** 계약(KEY-C): 이 설명과 손 fixture만 있고 코드 골격은 없다. 구현은 KEY-N2다. `PatchError`에 갈래를 더하지 않는다: 지금의 다섯으로 답한다(다른 크레이트의 `match`가 그대로다).
+
+```rust
+pub fn patch_append_row(source: &[u8], tree: &Tree, array: &str, entries: &[(String, TomlScalar)]) -> Result<Patch, PatchError>;
+pub fn patch_remove_row(source: &[u8], tree: &Tree, array: &str, index: usize) -> Result<Patch, PatchError>;
+pub fn patch_set_row_value(source: &[u8], tree: &Tree, array: &str, index: usize, key: &str, value: &TomlScalar) -> Result<Patch, PatchError>;
+```
+
+| 연산 | 범위와 바꿀 글 |
+|---|---|
+| `patch_append_row(array, entries)` | 파일 끝의 빈 범위. 바꿀 글은 `[[<array>]]`와 항목들(준 차례, `key = value`)이다. 줄바꿈은 파일의 것이다(21절). 문서가 줄바꿈으로 끝나면 머리 앞에 빈 줄 하나(줄바꿈 하나)를 두고 머리와 항목마다 뒤에 줄바꿈을 쓴다. 줄바꿈 없이 끝나면 줄바꿈 둘을 먼저 쓰고 마지막 항목에는 붙이지 않는다(21절 (b): 끝 줄바꿈 없음을 지킨다). 빈 문서(BOM만 있는 문서 포함)는 빈 줄 없이 줄마다 뒤에 LF다 |
+| `patch_remove_row(array, index)` | 그 원소의 머리 줄의 처음부터 그 원소의 마지막 키/값 줄(같은 줄의 주석 포함)의 줄바꿈까지. 그 사이의 주석 줄과 빈 줄도 지운다. 그 뒤의 빈 줄, 주석, 다음 머리는 남는다. 그 줄에 줄바꿈이 없으면(문서의 끝) 21절 (c)처럼 머리 앞의 줄바꿈 하나도 지운다 |
+| `patch_set_row_value(array, index, key, value)` | 그 원소의 그 키의 값 토큰만(따옴표 포함). 21절의 `patch_set_value`와 같다 |
+
+- `array`는 뿌리의 키 하나다. 그 키가 없거나, 표의 배열이 아니거나, `index`의 원소가 없거나, 원소에 그 키가 없으면 `NoSuchPath`다. 값이 스칼라가 아니면 `NotAScalar`, 원소가 인라인 표의 배열(`bind = [{ … }]`)이면 `NotATable`, 트리가 `source`의 것이 아니면 `StaleTree`다. `patch_append_row`는 같은 이름의 뿌리 키가 표의 배열이 아닌 값이면 `NotATable`, 항목의 키가 겹치면 `KeyExists`다.
+- **원소의 범위.** 트리(`hbs_schema.md`의 범위 규칙 6)는 표의 배열의 원소마다 그 머리의 범위를 준다. 원소의 마지막 키/값 줄은 그 원소의 키/값 가운데 값의 끝이 가장 뒤인 것의 줄이다. 키/값이 없는 원소의 마지막 줄은 머리 줄이다.
+- **국소성**(ACC-2.3과 같은 꼴). 패치를 적용한 결과의 `parse_toml`은 대상 원소 말고는 옛 트리와 같고(지운 원소 뒤의 원소는 자리가 하나씩 당겨진다), 패치 밖의 바이트, BOM, 줄바꿈은 같다. 주석과 CRLF가 섞인 파일에서도 같다.
+- **손 fixture.** `fixtures/s12/keymap/mixed.keymap.toml`과 그 CRLF판(시험 코드)이 대상이다. 패치 뒤의 기대 바이트는 KEY-N2가 시험 코드에 손으로 쓴다. 시험 대상이 낸 바이트를 기대로 쓰지 않는다.
+- **첫 쓰기.** 파일이 없으면 부르는 쪽(`hbs_workspace::Keymap`)이 빈 문서에 `patch_insert_key([], "version", 1)`을 하고, 그 결과에 `patch_append_row`를 한다. 두 패치를 36절의 저장 하나로 한 번에 쓴다.
+- **키 파일의 읽기.** 바이트는 `read_input`(4절)과 `parse_toml`(3절)이 읽는다. 오류의 갈래(구문, 같은 키 둘, UTF-8이 아님)와 줄·칸·발췌는 그대로다. 행의 뜻은 `hbs_keymap::decode_keymap`이 푼다.

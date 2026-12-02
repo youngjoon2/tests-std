@@ -472,3 +472,15 @@ S3-G5a의 렌더는 같은 스타일 스냅샷에서 꺼낸 테마와 치수를 
 ## 꾸러미 BB3-FIX-UI: 모르는 키 목록의 막대 (BB3-UI F1)
 
 - 「이 버전이 모르는 설정」 목록(여덟 행까지 보이는 가상 목록)은 키가 더 많으면 키트의 세로 막대를 보인다(`ux.md` 4절, J57. `VirtualList::set_scrollbar`). `SettingsView::unknown_scrollbar(cx)`가 마지막 paint의 막대다. 시험: `tests/settings/unknown.rs`의 `many_unknown_keys_build_only_the_rows_the_list_shows`.
+
+## 계약 변경 KEY-C: 설정 창의 키와 범주 「키보드」 (ADR 0064, 0065)
+
+- **상태.** 계약(KEY-C). 1은 KEY-G1, 2는 KEY-G2가 구현한다.
+
+1. **설정 창의 키.** 49.9의 표(`SETTINGS_SEARCH_KEYMAP`)는 기본 표의 선언으로 그대로다. 동작 id는 `FocusSearch` → `settings.search.focus`, `Close` → `settings.window.close`이고 문맥은 `Settings`(`HbsSettings`)다. 정책은 둘 다 `자유`다([hbs_keymap.md](hbs_keymap.md) 12.1절). `install_keymap`은 이 뷰의 선언(`ActionDecl`, `DefaultDecl`)과, id와 키 글자와 gpui 문맥 술어로 gpui 묶음을 짓는 함수로 바뀐다. 등록은 조립의 적용 함수가 한다(`hbstudio.md`의 KEY-C 절). 설정 창에서도 잠긴 `ctrl-shift-f12`와 확대 키가 돈다(지금 그대로).
+2. **범주 「키보드」(키 편집기).** `ux.md` 11절의 「키보드 범주」가 화면의 원문이다.
+   - 셋째 범주다(`Keyboard` / `키보드`). 설정 항목(`SETTINGS_ITEMS`)이 아니다: 그 행은 설정 키가 아니라 키 파일의 행이다(`quality-rules.md` ST-9). 두 범주와 항목의 차례는 그대로다. `SETTINGS_CATEGORIES`의 손 사본 시험은 KEY-G2가 셋째를 더해 고친다.
+   - 입력은 작업공간의 `Keymap`의 스냅샷(`hbs_workspace.md`의 KEY-C 절)과 카탈로그, 동작의 제목(조립이 준다)이다. 행(동작, 키, 문맥, 출처, 상태)은 스냅샷이 올 때 배경에서 짓고 render에서 짓거나 거르거나 정렬하지 않는다. 키트의 가상 목록이고 행의 높이는 고정이다.
+   - 찾기 둘(제목·id, 키로 찾기)과 충돌만 거르기(`Alt+C`), 행의 동작([키 바꾸기], [키 더하기], [키 없애기], [기본값으로]), 범주 머리의 [모두 기본값으로]와 [키 파일 열기], 파일 오류의 배너와 `다시 읽기`.
+   - 뷰는 파일을 쓰지 않는다: 바꿈은 사건(`SettingsViewEvent`의 새 갈래, 이름은 KEY-G2)으로 조립에 가고, 조립이 `Keymap`의 쓰기를 부른다. 녹화 창은 조립이 셸의 대화 상자 층에 띄운다. 녹화 칸은 글을 받는 칸이 아니고, 그동안 앱의 묶음은 돌지 않으며 잠긴 키만 돈다(`hbs_keymap.md` 16절의 4).
+   - 시험(KEY-G2): 행이 유효 표와 같다(출처, 상태, 적용하지 않은 행의 원문). 찾기 둘과 충돌 거르기가 `fixtures/s12/keymap/`의 사례에서 기대한 행을 남긴다. 녹화: 받을 수 없는 키에서 [받기]가 꺼지고 이유가 보이며, 충돌이 있으면 가려질 행이 보인다. [기본값으로]와 [모두 기본값으로]가 쓰는 바이트가 기대와 같고 뒤의 것은 물음을 거친다. 디스크에서 바뀐 파일에는 쓰지 않는다.

@@ -4,7 +4,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 | 지도 | 다루는 것 |
 |---|---|
-| README.md(이 파일) | 뿌리 폴더, 크레이트 51개의 표, 기능에서 코드로, 고치는 법 |
+| README.md(이 파일) | 뿌리 폴더, 크레이트 52개의 표, 기능에서 코드로, 고치는 법 |
 | [pure.md](pure.md) | 순수 계층 열: 파일마다의 모듈, 입구, 주의, 시험 |
 | [io.md](io.md) | IO 계층, 창 없는 실행 파일, 시험 도구 `hbs_testkit`, 데이터 폴더 넷 |
 | [app.md](app.md) | 모델 넷, UI 열여덟(키트, 셸, 뷰 열여섯), 조립 `hbstudio` |
@@ -19,7 +19,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 | 경로 | 든 것 | 고치는 이 | 자세한 곳 |
 |---|---|---|---|
-| `crates/` | 크레이트 51개(`hbs_*`와 `hbstudio`). 크레이트마다 `src/`, `tests/`, 그리고 `Cargo.toml`. 순수 크레이트와 프로세스를 띄우는 크레이트는 자기 `clippy.toml`도 있다 | 꾸러미(범위 파일의 `path`). 모든 `Cargo.toml`과 `clippy.toml`은 보호 경로 | 2절, [pure.md](pure.md), [io.md](io.md), [app.md](app.md) |
+| `crates/` | 크레이트 52개(`hbs_*`와 `hbstudio`). 크레이트마다 `src/`, `tests/`, 그리고 `Cargo.toml`. 순수 크레이트와 프로세스를 띄우는 크레이트는 자기 `clippy.toml`도 있다 | 꾸러미(범위 파일의 `path`). 모든 `Cargo.toml`과 `clippy.toml`은 보호 경로 | 2절, [pure.md](pure.md), [io.md](io.md), [app.md](app.md) |
 | `packs/` | 제품 팩 `std` 하나(`packs/std/`: 매니페스트, 타입 여섯, CSV 대응표) | 계약 변경 꾸러미. 한 바이트가 바뀌어도 팩 다이제스트와 기준 파일이 함께 바뀐다 | [io.md](io.md#packsstd) |
 | `templates/` | 기술 파일 템플릿 여덟, Python 참조 어댑터, 디버거 팩 템플릿 둘(`rsp_debugger`, `t32_debugger`: 앱 실행 폴더에서 그 드라이버가 함께 든다, 꾸러미 ONB-2), 환영 쪽 예제 프로젝트 | 계약 변경 꾸러미(손 다이제스트 `fixtures/s4/transport/templates.digests`) | [io.md](io.md#templates) |
 | `conformance/` | 적합성 벡터 판 1(파일 일곱) | 계약 변경 꾸러미 | [io.md](io.md#conformance), [conformance.md](../../interfaces/conformance.md) |
@@ -29,7 +29,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `vendor/` | `Cargo.lock`의 외부 패키지마다 폴더 `<이름>-<판>/` 하나(지을 때 636개: crates.io에서 598개, git 출처 여섯에서 38개)와 `.gitignore`(`!*`: 저장소의 무시 규칙이 닿지 않게). 작업공간을 `x86_64-pc-windows-msvc`로 빌드할 때 컴파일되는 패키지(309개)는 `cargo vendor`가 복사한 소스 그대로이고, 나머지(327개)는 `Cargo.toml`과 타깃마다 빈 대역 파일만 있다. 폴더마다 파일의 SHA-256을 적은 `.cargo-checksum.json`이 있다. cargo는 오프라인으로 이 폴더만 읽는다(`.cargo/config.toml`) | 생성물이고 보호 경로다. 손으로 고치지 않고 `tools/vendor.ps1`이 `Cargo.lock`과 cargo의 캐시에서 짓는다. 보호는 폴더 단위라 범위 파일의 `path vendor/**` 그 자체로만 고친다. `Cargo.lock`을 바꾸는 꾸러미가 같은 꾸러미에서 다시 짓는다(판정 J98). gate의 `vendor` 단계가 보고, 다른 트리 검사(형식, 링크, 훑기, 컴파일된 파일)는 이 폴더를 건너뛴다 | [tools/README.md](../../../tools/README.md#vendored-sources-toolsvendorps1-vendor-cargoconfigtoml), [ADR 0055](../../adr/0055-vendored-dependencies.md), [setup.md](../../process/setup.md) 6절과 12절 |
 | `tools/` | gate(`tools/gate.ps1`), 자체 시험, 빌드 토큰 스크립트(`tools/cargo.ps1`, `tools/cargo.cmd`), `vendor/`와 `.cargo/config.toml`을 짓는 `tools/vendor.ps1`, 외부 패키지 라이선스 목록을 다시 쓰는 `tools/third-party.ps1`, 정책(`tools/policy/`) | 보호 경로. 크레이트를 들이지 않는 정책 조정은 주도 세션의 직접 커밋 | [tools/README.md](../../../tools/README.md) |
 | `ops/` | 셸 확인(`ops/env.ps1`, `ops/env.cmd`), 처음 준비(`ops/setup.cmd`), 꾸러미 worktree(`ops/worktree.ps1`), 앱 실행 폴더(`ops/build-app.ps1`, `ops/build-app.cmd`, 인자 `dev`는 개발 빌드), 배포 ZIP(`ops/package-app.ps1`, `ops/package-app.cmd`, 꾸러미 ONB-2), 커밋 hook의 원본(`ops/hooks/pre-commit`) | 보호 경로 | [setup.md](../../process/setup.md) |
-| `Cargo.toml` | 작업공간: `members` 51개, 의존의 판, 산출물 정책 | 보호 경로. 크레이트를 들이는 계약 꾸러미 | [tools/README.md](../../../tools/README.md)의 "Adding a crate", "Artifact policy" |
+| `Cargo.toml` | 작업공간: `members` 52개, 의존의 판, 산출물 정책 | 보호 경로. 크레이트를 들이는 계약 꾸러미 | [tools/README.md](../../../tools/README.md)의 "Adding a crate", "Artifact policy" |
 | `Cargo.lock` | 잠근 의존 | 보호 경로 | [dependencies.md](../dependencies.md) |
 | `rust-toolchain.toml` | 툴체인 판 `1.98.1`과 `rustfmt`, `clippy`. 호스트(msvc)는 정하지 못해 폴더별 override가 고른다 | 보호 경로 | [setup.md](../../process/setup.md) 4절 |
 | `rustfmt.toml` | `edition = "2024"`, `newline_style = "Unix"` | 보호 경로 | |
@@ -46,9 +46,9 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 조율 가지 `coord`(보드, 꾸러미 폴더)는 제품 저장소의 트리 밖이다. 이 PC에서는 `D:\hbstudio-wt\coord`에 있다([setup.md](../../process/setup.md) 2절, [workflow.md](../../process/workflow.md) 2절).
 
-## 2. 크레이트 51개
+## 2. 크레이트 52개
 
-뿌리 `Cargo.toml`의 `members` 전부다. 계층은 `tools/policy/layers.json`의 `layer`이고 gate가 검사한다. 의존 규칙은 [overview.md](../overview.md) 3절(DR-1~DR-8), 책임의 규범은 [설계 11장](../../design/11-modules.md)이다. 실행 파일 칸의 "(시험)"은 시험만 쓰는 실행 파일이고, 견본은 `examples/`의 예제다.
+뿌리 `Cargo.toml`의 `members` 전부다(52번째 `hbs_keymap`은 계약 변경 KEY-C가 들였다). 계층은 `tools/policy/layers.json`의 `layer`이고 gate가 검사한다. 의존 규칙은 [overview.md](../overview.md) 3절(DR-1~DR-8), 책임의 규범은 [설계 11장](../../design/11-modules.md)이다. 실행 파일 칸의 "(시험)"은 시험만 쓰는 실행 파일이고, 견본은 `examples/`의 예제다.
 
 | 크레이트 | 계층 | 책임 | 실행 파일 | 지도 | 계약 |
 |---|---|---|---|---|---|
@@ -57,6 +57,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `hbs_script` | 순수 | `.hbt` 구문을 명령 지식 없이 해석, 조건 문법, 구조 편집 | | [pure.md](pure.md#hbs_script) | [hbs_script.md](../../interfaces/hbs_script.md) |
 | `hbs_catalog` | 순수 | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | | [pure.md](pure.md#hbs_catalog) | [hbs_catalog.md](../../interfaces/hbs_catalog.md) |
 | `hbs_bench` | 순수 | 벤치, DUT 프로필(`extends`), 시뮬레이션 모델, 매니페스트, 기술 파일, 복호기, 템플릿 파서, 역할 해석, 한계, 안전 지문 | | [pure.md](pure.md#hbs_bench) | [hbs_bench.md](../../interfaces/hbs_bench.md) |
+| `hbs_keymap` | 순수 | 키 글자, 닫힌 문맥, 동작의 키 정책과 카탈로그, 잠긴 묶음, 사용자 키 파일의 행, 유효 표와 충돌(KEY-C 골격) | | [pure.md](pure.md#hbs_keymap) | [hbs_keymap.md](../../interfaces/hbs_keymap.md) |
 | `hbs_plan` | 순수 | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | | [pure.md](pure.md#hbs_plan) | [hbs_plan.md](../../interfaces/hbs_plan.md) |
 | `hbs_engine` | 순수 | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | | [pure.md](pure.md#hbs_engine) | [hbs_engine.md](../../interfaces/hbs_engine.md), [safety-gate.md](../../interfaces/safety-gate.md) |
 | `hbs_record` | 순수 | 사건 모델, 판정 접기, 내보내기 | | [pure.md](pure.md#hbs_record) | [hbs_record.md](../../interfaces/hbs_record.md) |
@@ -238,6 +239,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | 상태 낱말, 두 언어, 설정 창 (FS-UI-4, FS-UI-7, FS-UI-8) | `hbs_schema`, `hbs_view_settings` | `crates/hbs_schema/src/language.rs`, `crates/hbs_view_settings/src/view.rs`, `crates/hbs_workspace/src/settings.rs` | [pure.md](pure.md#hbs_schema), [app.md](app.md#hbs_view_settings), [app.md](app.md#hbs_workspace) |
 | 환영 탭과 새 프로젝트 마법사 (FS-UI-5, FS-UI-6) | `hbs_view_welcome`, `hbs_view_dut` | `crates/hbs_view_welcome/src/lib.rs`, `crates/hbs_view_dut/src/new_project.rs`, `crates/hbs_workspace/src/new_project.rs` | [app.md](app.md#hbs_view_welcome), [app.md](app.md#hbs_view_dut), [app.md](app.md#hbs_workspace) |
 | 키보드와 IME, Zed 모양과 각진 모서리 (FS-UI-9, FS-UI-10) | `hbs_ui`, `hbstudio`(창의 바깥 모서리) | `crates/hbs_ui/src/focus.rs`, `crates/hbs_ui/src/input_buffer.rs`, `crates/hbs_ui/src/metrics.rs`, `crates/hbs_ui/src/toggle.rs`(토글 스위치의 조금 둥근 모서리, [ADR 0050](../../adr/0050-rounded-toggle-switch.md)), `crates/hbstudio/src/app_window.rs`(창을 여는 한 곳 `app_window::open`, [ADR 0049](../../adr/0049-square-window-corners.md)) | [app.md](app.md#hbs_ui), [app.md](app.md#hbstudio) |
+| 사용자 키 파일, 유효 표, 키 편집기, 잠긴 안전 키 (계약만, `functional-spec.md` 4.7절) | `hbs_keymap`, KEY-G1부터 `hbs_shell`, `hbs_workspace`, `hbs_view_settings`, `hbs_ui`, `hbstudio` | `crates/hbs_keymap/src/table.rs`, `crates/hbs_keymap/src/catalog.rs`, `crates/hbs_keymap/src/file.rs` | [pure.md](pure.md#hbs_keymap) |
 
 ### 3.15 비기능 (QLT)
 
@@ -269,6 +271,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 - **손댈 자리.** 키: `crates/hbs_shell/src/keymap.rs`의 `ShellAction`, `KEYMAP`(18줄), `install_keymap`. 조합 중에도 앱에 닿는 키는 `DEDICATED_KEYS`, 디버거 키는 `RESERVED_KEYS`와 `DEBUG_COMMANDS`다. 셸이 정하는 명령 id는 `crates/hbs_shell/src/command.rs`, 처리는 `crates/hbs_shell/src/shell.rs`다. 손 사본은 `crates/hbs_shell/src/fixtures/`의 `expected_keymap`, `expected_keymap_stage3`, `expected_keymap_stage4`다. 팔레트 명령: 조립의 명령 표(`crates/hbstudio/src/commands*.rs`, `COMMANDS_*`), 등록 차례 `crates/hbstudio/src/assembly_commands.rs`의 `command_titles`, 처리 `Assembly::run_command_id`, 가용성 `crates/hbstudio/src/assembly_register.rs`의 `availability`. AI 조작이 그 명령을 쓰면 `Assembly::operation_available`도 본다. 셸은 조립의 명령 id를 모른다. 셸의 키 둘(`ctrl-shift-r`, `TEST_FORMAT_KEY`)이 돌리는 명령은 등록하는 쪽이 `Command::bound_to(CommandKey::OpenReview)`, `Command::bound_to(CommandKey::SwitchTestFormat)`로 묶고(`crates/hbstudio/src/assembly_register.rs`의 `shell_key`), 팔레트 줄의 키도 그 묶음으로 찾는다. 한 키에 둘째 묶음은 등록에서 `RegistrationError::DuplicateKey`로 거절된다(꾸러미 FU-GB, main `af19d08`). 지도: [app.md](app.md#hbs_shell), [동작 색인](app.md#동작-색인).
 - **지킬 규칙.** 돌 수 없는 명령은 지우지 않고 `쓸 수 없음(이유)`로 꺼서 보인다(I6, FB-3). 키는 [ux.md](../../spec/ux.md#71-키-요구) 7.1절, 팔레트는 2절.
+- **계약 변경 KEY-C 뒤(ADR 0064, 0065).** 위의 상수 표는 기본 표의 선언이 되고, 등록되는 것은 사용자 키 파일과 합친 유효 표다([hbs_keymap.md](../../interfaces/hbs_keymap.md) 9절). `CommandKey`, `Command::bound_to`, `RegistrationError::DuplicateKey`는 KEY-G1에서 없어진다([hbs_shell.md](../../interfaces/hbs_shell.md)의 KEY-C 절). 새 명령을 등록하는 꾸러미는 키 정책 표([hbs_keymap.md](../../interfaces/hbs_keymap.md) 12.2절)에 줄과 근거를 더한다(계약 변경).
 - **꾸러미.** 키는 셸 계약(계약 46, 48, 55)의 표면이고 손 사본이 `src/fixtures/`에 있어 계약 변경이다. 조립의 새 표에 팔레트 명령을 더하는 것은 기능 꾸러미다.
 - **시험.** `.\tools\cargo.ps1 test -p hbs_shell --all-features`, 실행 파일을 지은 뒤 `.\tools\cargo.ps1 test -p hbstudio --all-features`.
 - **예.** `877cc8d` S3-CGa(계약 55 셸 3단계: `keymap.rs`의 고정 키 넷, `command.rs`, 손 사본, `hbs_shell.md`, `ux.md`). 조립 쪽 팔레트 명령의 예는 `7f231b8` FX-NEWPRJ(`COMMANDS_NEWPRJ`)다.

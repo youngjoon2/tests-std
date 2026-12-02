@@ -3293,3 +3293,27 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
   - 한계: 앱의 창이 활성인 채로 활성이 되지 않은 프로그램이 클립보드를 쓰면, 다음 활성이나 다음 붙여넣기 때까지 가용성은 전에 안 값이다. 붙여넣기 키와 명령은 늘 그때의 클립보드를 읽는다.
   - 시험: `src/clipboard.rs`의 `the_kit_reads_the_clipboard_once_until_it_forgets`, `hbstudio`의 `tests/fx_auth/context_menu.rs`의 `clipboard_availability_matches_in_edit_menu_and_palette`.
 - **키 없는 구역 줄(F9).** `UiStyle::section_line(value)`는 `section_row`와 같은 틀(높이, 여백, 위 선, 크기)의 줄이고 키 칸 없이 값이 줄을 가로지른다. 다른 곳에서 지은 한 구절이라 제 키가 없는 사실(결과 보기의 시작한 쪽)에 쓴다(`hbs_view_results.md`).
+
+## 계약 변경 KEY-C: 키트의 키 (ADR 0064, 0065)
+
+사람이 키를 바꿀 수 있게 되어(키 파일과 유효 표, [hbs_keymap.md](hbs_keymap.md)) 키트의 두 계약이 바뀐다: 보호는 한 번이 아니라 다시 만든다(T058, 46.6, 46.13), 편집기·찾기 막대·완성의 키는 상수 표가 아니라 유효 표에서 온다(46.6, 28.6, 28.18). 키트는 여전히 다른 `hbs_*`를 모른다: `hbs_keymap`의 타입이 아니라 gpui의 묶음과 키 글자를 받는다.
+
+- **상태.** 계약(KEY-C). 구현은 KEY-G1(1, 2)과 KEY-G3(3).
+
+1. **보호를 다시 만들기.** `Installed` 전역의 「한 번뿐」을 없애고, 앱의 키를 통째로 바꾸는 함수 하나를 둔다.
+   ```rust
+   pub fn replace_key_bindings(cx: &mut App, app: Vec<KeyBinding>, passing: &[SharedString]) -> Result<(), KeymapReplaceError>;
+   ```
+   - 먼저 검사한다. 걸리면 아무것도 바꾸지 않고 `Err`다: 문맥 없는 묶음, `passing`의 키가 한 키가 아니거나 그 키의 앱 묶음이 없음, 보호의 묶음을 짓지 못함. 오류의 갈래와 글은 KEY-G1이 정하고 이 절에 적는다(지금의 `Result<(), String>`의 글을 잇는다).
+   - 그다음 한 번의 호출 안에서: 모든 묶음을 지우고(`clear_key_bindings`), `app`을 준 차례로 등록하고, 보호를 등록한다. 보호는 지금과 같다: 모든 앱 묶음의 키와 각 접두부를 `HbsTextInput && composing`의 `NoAction`으로(`passing`의 온전한 키는 빼고), `EDIT_KEYS`와 `AREA_EDIT_KEYS`의 `NoAction`, KEY-G3 전까지는 편집기 표의 `HbsEditor` `NoAction`.
+   - 한 번의 주 스레드 차례라서 어느 창의 키 처리도 중간 상태를 보지 않는다. `Err`면 앞의 묶음이 그대로 돈다.
+   - 「초기화 이후 추가 등록은 계약 위반」(T058의 「키와 호출자의 등록 의무」)은 이렇게 바뀐다: **앱의 키 묶음은 조립의 적용 함수 하나가 이 함수로만 바꾼다.** 뷰의 생성자와 render에서 묶지 않는다는 의무, 모든 묶음에 문맥을 두는 의무, 문맥 없는 묶음의 거절은 그대로다. `install_text_input_keymap`과 `install_text_input_keymap_passing`은 이 함수로 바뀐다(남길지는 KEY-G1이 정한다).
+2. **조합 중에도 도는 키.** `passing`은 조립이 유효 표에서 준다: `passes_composition`인 동작(잠긴 안전 상태로, 탭 저장)의 키 하나짜리 묶음의 키다(`hbs_keymap.md` 9.6절). 전용 키는 키 글자가 아니라 동작의 성질이다. 키트는 그 글자만 안다.
+3. **편집기·찾기 막대·완성의 키**(KEY-G3, J126의 2).
+   - 상수 표 `EDITOR_KEYMAP`, `FIND_BAR_KEYMAP`, `COMPLETION_KEYMAP`, `LANGUAGE_KEYMAP`, `CONTEXT_MENU_KEYMAP`은 **기본 표의 선언**으로 남는다. 손 사본과 참고서 대조의 근거 시험(46.6, 28.6, 28.18)은 기본 표의 시험으로 그대로 돈다. 위젯은 그 표를 직접 훑지 않고, 유효 표에서 온 gpui 묶음의 동작을 처리한다.
+   - **동작 id.** `EditorAction`과 `MenuAction`의 갈래마다 하나다(`hbs_keymap.md` 12.1절의 표: `editor.move.left`, `editor.find.next`, `editor.menu.accept` 같은 것). 키트는 id와 동작을 잇는 함수와, 동작을 gpui 묶음으로 짓는 함수(id, 키 글자, gpui 문맥 술어를 받아 `Option<KeyBinding>`)를 낸다. 이름은 KEY-G3이 정하고 이 절에 적는다.
+   - **문맥.** 글 요소는 지금처럼 `HbsTextInput HbsEditor`이고, 메뉴가 보이는 동안 `menu`를 더한다(`EditorMenu` = `HbsEditor && menu`). 찾기 막대의 요소는 `HbsFindBar`, 두 칸은 `HbsFindQuery`, `HbsFindReplacement`를 갖는다(`hbs_keymap.md` 4절).
+   - **지킬 것(지금과 같다).** 조합 중이거나 포커스 이전을 기다리는 동안 편집기·찾기 막대·메뉴의 동작은 돌지 않는다. `Editor` 문맥의 `editor.find.next`, `editor.find.previous`, `editor.find.toggle_case`, `editor.find.close`는 막대가 보일 때만 돌고 아니면 처리하지 않고 다음으로 보낸다(gpui의 `propagate`). 메뉴가 보이면 `EditorMenu`의 묶음이 `Editor`의 묶음보다 먼저다(깊은 문맥). 찾기 막대의 묶음은 칸의 글 칸 보호보다 먼저 돈다(지금은 capture 단계 리스너다. 길은 `hbs_keymap.md` 16절의 3). 글자를 치는 것만으로 메뉴 항목을 고르지 않는다.
+   - **사람이 바꾼 키.** 사용자가 편집기의 기본 묶음을 없애면 그 키는 편집기가 처리하지 않는다. 예: `tab`의 묶음을 없애면 글에서 Tab은 들여쓰기가 아니고 영역 안의 순환으로 간다. 사용자 묶음은 8절의 규칙(첫 키, 부품의 키)을 지난 것뿐이라서 수식 없는 방향 키나 Enter를 새로 묶지 못한다.
+4. **46.13과 28.12의 호출자의 의무** 가운데 "키트의 보호를 마지막에 한 번 설치한 뒤 편집기를 만든다"는 1로 바뀐다.
+5. **시험**(KEY-G1, KEY-G3): 바꾸기 뒤 보호가 새 표의 chord 접두부를 막는다(조합 중의 `ctrl-k`가 대기로 가지 않음), `Err`면 앞의 묶음이 그대로 돈다, `passing`의 키가 조합 중에 돈다, 편집기의 키를 사용자 키로 바꾸면 새 키가 돌고 옛 키는 돌지 않는다, 조합 중에는 편집기의 사용자 키도 돌지 않는다.

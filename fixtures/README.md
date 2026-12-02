@@ -834,3 +834,17 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분 |
 
 - 값: 주소는 `192.0.2.x`, `localhost`, 시리얼은 `EXAMPLE01xx`, USB 식별은 `FFFF:000n`이다(규칙 6).
+
+## 키보드 단축키의 폴더 (`fixtures/s12/`)
+
+계약 변경 꾸러미 KEY-C가 손으로 썼다([ADR 0064](../docs/adr/0064-user-keymap-and-key-editor.md), [0065](../docs/adr/0065-keys-and-bench-safety.md), [hbs_keymap.md](../docs/interfaces/hbs_keymap.md) 13절). 모두 UTF-8, LF, BOM 없음이고 시험 대상 코드가 낸 것을 옮기지 않았다(규칙 2). CRLF와 BOM의 판은 시험 코드가 바이트를 명시해 짓는다. 기대 값의 범위는 실은 글에서 손으로 센 바이트 위치다.
+
+### s12/keymap
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `*.keymap.toml` 열여섯 | `version = 1`. 다른 것 셋: `empty`(없음), `version2`(2), `version-text`(글 `"1"`) | 사용자 키 파일: `empty`(0바이트), `version-only`, `chord`, `unbind`, `user-overlap`, `prefix`, `unknown-action`, `fields`, `bad-key`, `locked`, `policy`, `syntax`(구문 오류), `version2`, `version-text`, `shape`(행이 표의 배열이 아님), `mixed`(주석, 빈 줄, 모르는 뿌리 키가 섞임) |
+| `catalog.lines` | 첫 줄 `hbs-keymap-catalog 1` | 사례가 쓰는 손 카탈로그: 동작 열셋(정책, 문맥, 조합 중 통과, 보이는 키의 주인), 기본 묶음 열다섯(고정 `escape` 하나 포함), 잠긴 묶음 둘 |
+| `keymap.cases` | 첫 줄 `hbs-keymap-cases 1` | 파일마다의 기대: 파일 오류 또는 행마다의 결과(`row`: 적용, 효과 없음, 적용하지 않음과 이유 낱말), 모르는 키(`unknown`), 기본 표에서 빠진 묶음(`removed`)과 더해진 묶음(`added`), 충돌(`conflict`), CRLF 판의 같은 결과(`crlf`), 원문 그대로(`literal`) |
+
+- 값: 동작 id와 키 글자뿐이고 private 값이 없다(규칙 6).

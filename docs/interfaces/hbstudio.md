@@ -1284,3 +1284,35 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **`fx_simmon`의 모니터 행 기다림.** 그 시험의 두 디버그 실행은 서로 다른 엔진 세션이고 실행 id가 보통 같다(`00000001`: 엔진은 시작 시각의 기록 폴더마다 1부터 센다). 모니터 패널은 세션 값(`MonitorSession::Run(id)`)이 같으면 옛 행을 지우지 않고 새 행을 배경에서 짓는다. 그래서 두 실행에 다 있는 읽기 키(`main.setpoint.voltage`)를 아직 남은 끝난 실행의 행에서 찾고 기다림이 끝났다(부하에서 `the ended run's values are gone`). 이제 `await_readings`는 행을 볼 때마다 먼저 쌓인 일(배경의 행 짓기 포함)을 끝까지 돌린다. 패널 쪽의 잠깐 남는 옛 행은 「남은 것」에 있다.
 - **시험.** `hbs_station`의 `tests/session`의 `a_given_interval_times_the_ready_sessions_heartbeat`(주입한 간격 하나에 박동 하나, 실행기 시계로는 박동 없음, `Ready` 전에는 바꾸지 않음). `tests/support/lease.rs`의 `the_lease_clock_wakes_a_passed_due_and_keeps_a_later_one`(기한이 지난 future만 깨움). 부하에서의 확인은 꾸러미 LOAD-3의 보고에 있다.
 - **남은 것.** 모니터 패널(`hbs_view_monitor`의 `set_snapshot_inner`)은 앞 실행과 같은 id의 다음 실행(다른 엔진 세션)으로 넘어갈 때 옛 행을 지우지 않아, 새 행이 지어질 때까지 다음 실행의 머리 아래에 끝난 실행의 값이 보인다(이 꾸러미의 범위 밖). `tests/fx_brk/debug.rs`, `tests/fx_live`, `tests/fx_ask2`, `tests/fx_replay/run.rs`, `tests/fx_start`, `tests/aic_f/facts.rs`는 아직 사건마다 `advance_clock`으로 심장박동을 민다(같은 위험). `fx_ask2`는 물음의 한도를 그 시계로 재므로 그대로 옮길 수 없다.
+
+## 계약 변경 KEY-C: 카탈로그, 적용 함수, 키 정책 표, 키 목록 (ADR 0064, 0065)
+
+사람이 키 파일로 키를 바꾸고(유효 표, [hbs_keymap.md](hbs_keymap.md)), 조립은 그 표를 등록하는 **유일한** 자리다.
+
+- **상태.** 계약(KEY-C). 구현은 KEY-G1(1~6), KEY-G2(키 편집기의 사건과 녹화 창, 7). 별도 검토(안전 렌즈)가 1, 2, 3을 본다.
+
+1. **시작의 차례**(49.3의 1을 바꾼다).
+   - 키 묶음 여섯을 차례로 묶던 자리에서 **카탈로그를 짓는다**: 셸의 선언(명령이 아닌 동작 다섯과 셸의 기본 키), 키트의 편집기 동작(KEY-G3부터), 설정 창·검토·대화의 선언, 그리고 조립의 명령과 그 정책 표(3). `hbs_keymap::Catalog::new`가 거절하면 `StartError::Keymap`이다(코드의 결함이고 시험이 잡는다).
+   - 처음 적용은 `effective(catalog, None)`(기본 표와 잠긴 묶음)으로 2의 적용 함수를 부른다. 파일을 기다리지 않는다: 창은 지금처럼 UI 상태 파일 하나만 기다린다(49.3의 2).
+   - 모델에 `Keymap`(`hbs_workspace.md`의 KEY-C 절)을 더한다. 그 사건(`Changed`)마다 스냅샷의 표로 적용 함수를 부른다. 앱 전체의 `MakeSafe` 처리기는 지금 그대로다.
+2. **적용 함수**(ADR 0065의 결정 1). 앱의 키 묶음을 바꾸는 곳은 이 함수 하나다.
+   1. 유효 표의 묶음마다 그 동작의 주인이 낸 짓기 함수로 gpui 묶음을 짓는다. 문맥 이름은 `hbs_keymap.md` 4절의 gpui 문맥 술어가 된다. 짓지 못하는 id가 하나라도 있으면 적용하지 않는다: 앞의 표가 남고 오류 알림(시작이면 `StartError::Keymap`).
+   2. 조합 중에도 도는 키는 유효 표의 `passes_composition` 동작의 키 하나짜리 묶음의 키다.
+   3. `hbs_ui::replace_key_bindings`로 한 번에 바꾼다. `Err`면 앞의 표가 남고 그 글의 오류 알림이다.
+   4. 바꾼 뒤 `cx.key_bindings()`에서 확인한다: `ctrl-shift-f12`의 앱 묶음은 두 창의 문맥(`Shell`, `HbsSettings`)의 `MakeSafe` 둘뿐이고, 다른 앱 묶음은 그 키를 차례의 어느 자리에도 쓰지 않는다(키트의 `NoAction` 보호는 뺀다). 아니면 앞의 표를 다시 적용하고 오류 알림이다.
+   5. 성공하면 셸(보이는 키, 대기 표시)과 설정 창(키 편집기)에 그 표를 준다.
+   - 한 번의 주 스레드 차례에서 끝나므로 중간 상태는 어느 창의 키 처리에도 보이지 않는다. 남은 대기 키의 처리는 `hbs_keymap.md` 16절의 1이다.
+3. **명령의 키 정책 표.** `hbs_keymap.md` 12.2절이 원문이다. 조립의 코드 표(이름은 KEY-G1)가 등록하는 모든 명령의 정책과 보이는 키(`shows_key_of`)를 갖고, 카탈로그의 명령 동작은 그 표에서 짓는다. 정책을 이름에서 추정하지 않는다. 시험: 그 표가 조립의 손 사본(`src/fixtures`)과 같고, `command_titles()`의 모든 명령과 셸의 명령 넷에 줄이 있고, 줄마다 등록된 명령이 있다. 새 명령을 등록하는 꾸러미는 이 표와 그 근거를 함께 더한다(계약 변경).
+4. **새 명령 셋**(KEY-G1, KEY-G2. 모두 `자유`).
+
+   | id | 제목 | 하는 일 | 쓸 수 없을 때 |
+   |---|---|---|---|
+   | `hbstudio.keymap.open` | `키: 키 편집기 열기` / `Keys: Open key editor` | 설정 창을 열거나 앞으로 내고 범주 「키보드」를 고른다. 기본 chord `Ctrl+K Ctrl+S` | 없다 |
+   | `hbstudio.keymap.open_file` | `키: 키 파일 열기` / `Keys: Open key file` | 로밍 앱 폴더의 `keymap.toml`을 주 창에 문서로 연다 | 폴더를 모름: `설정 폴더를 알 수 없음`. 아직 읽지 않음: `찾는 중`. 파일이 없음: `키 파일 없음` / `no key file` [출발점] |
+   | `hbstudio.keymap.reload` | `키: 키 파일 다시 읽기` / `Keys: Reload key file` | `Keymap::reload` | 폴더를 모름: `설정 폴더를 알 수 없음` |
+
+   - 그 파일을 문서로 저장하면 조립이 `Keymap::reload`를 부른다(설정 파일과 같다, 49.5).
+5. **키를 보이는 자리.** 메뉴의 오른쪽 칸(`assembly_menu.rs`의 `shortcut`, `edit`), 팔레트 줄의 키(`editor_key`와 `menu::shortcut`으로 짓던 `Command::key`), Help의 키 목록(`assembly_menu_help.rs`)은 상수 표를 읽지 않고 유효 표를 읽는다(`hbs_keymap.md` 9.3절). Help의 키 목록은 지금의 유효 표 전체이고 줄마다 출처(`ux.md` 3절의 `키의 출처`)가 붙는다. 머리에 [키 편집기 열기]가 있다. `벤치: 안전 상태로`의 줄은 잠긴 키를 보인다.
+6. **AI 조작.** 키 파일이나 키 편집기를 바꾸는 조작 도구는 없다(ADR 0065). 계약 59의 동작 표는 그대로다.
+7. **키 편집기**(KEY-G2). 설정 창의 사건을 받아 `Keymap`의 쓰기를 부르고, 녹화 창을 셸의 대화 상자 층에 띄운다. [모두 기본값으로]는 셸의 물음(기본 답 `취소`)을 거친다. [키 파일 열기]는 4의 `hbstudio.keymap.open_file`과 같다.
+8. **시험**(KEY-G1, 창 없는 앱 시험. ACC-7.19, ACC-7.20): 키 파일이 없을 때 등록된 묶음이 지금의 묶음과 새 chord와 같다(지금의 키 시험이 그대로 통과한다). `bind`·`unbind` 행, 깨진 파일(바이트가 그대로), 적용의 거절(시험이 넣은 짓지 못하는 id: 앞의 묶음이 그대로 돈다). `fixtures/s12/keymap/`의 모든 사용자 파일(거절되는 것 포함)에서 조합 중·chord 대기 중·모달이 떠 있을 때·설정 창에서 `ctrl-shift-f12`가 안전 동작을 정확히 한 번 돌린다. 시험은 실제 로밍 폴더를 쓰지 않는다(폴더는 입력으로 준다).

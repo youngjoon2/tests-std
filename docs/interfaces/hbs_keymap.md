@@ -132,7 +132,7 @@
 
 ### 7.1 자리와 때
 
-- 로밍 앱 폴더(`AppFolders::roaming`)의 `hbstudio\keymap.toml`(`KEYMAP_FILE`)이다. `settings.toml`의 곁이고 다른 파일이다. 설정 표(`quality-rules.md` 2장)의 열한 줄은 그대로다: 키 파일의 행은 설정 키가 아니다(ST-8, 새 규칙 ST-9).
+- 로밍 앱 폴더(`AppFolders::roaming`, 곧 `%APPDATA%\hbstudio`)의 `keymap.toml`(`KEYMAP_FILE`)이다. `settings.toml`의 곁이고 다른 파일이다. 설정 표(`quality-rules.md` 2장)의 열한 줄은 그대로다: 키 파일의 행은 설정 키가 아니다(ST-8, 새 규칙 ST-9).
 - 프로젝트 층은 없다. 층은 기본 표와 이 파일 하나다.
 - **읽는 때.** 시작할 때, 키 편집기를 열 때, 그 파일을 문서로 저장한 뒤, 명령 `키: 키 파일 다시 읽기`. 폴링과 파일 감시는 없다(PF-4).
 - **쓰는 때.** 키 편집기에서 바꿀 때만. 그 행의 바이트만 고친다([hbs_files.md](hbs_files.md) 42절). 쓰기 전에 파일을 읽어 마지막으로 읽었거나 쓴 바이트와 다르면 쓰지 않는다. 파일이 없으면 첫 쓰기가 `version = 1`과 그 행으로 만든다. 읽기는 아무것도 만들지 않는다. 깨진 파일과 읽지 못한 파일에는 쓰지 않는다. 모두 설정 파일의 규칙 그대로다([hbs_workspace.md](hbs_workspace.md) 27.7, 27.20).

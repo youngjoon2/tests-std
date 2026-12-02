@@ -341,6 +341,7 @@ flowchart TD
 ```text
 %APPDATA%\hbstudio\
   settings.toml                 설정. 키 하나씩 범위 패치로 쓴다
+  keymap.toml                   사용자 키 파일(계약 KEY-C). 행 하나씩 범위 패치로 쓴다
 %LOCALAPPDATA%\hbstudio\
   ui-state.json                 창 배치 글, 최근 폴더, 세션(폴더, 열린 탭, 활성 탭, 선택), 대화의 선택
   ui-state.rejected-<n>.json    읽지 못했거나 거절한 UI 상태를 옮겨 둔 것
@@ -364,6 +365,7 @@ flowchart TD
 | 상태 | 쓰는 쪽 | 읽는 쪽 |
 |---|---|---|
 | `settings.toml` | `hbs_workspace` `src/settings.rs`의 `Settings`. 키 목록은 `SETTING_KEYS`(설정 11 `agent_operations_without_approval` 포함). 그 밖의 설정은 없다(`quality-rules.md` 2장) | 같은 곳. 시작할 때와 `reload` 때 백그라운드에서 |
+| `keymap.toml` | 계약만(KEY-C, [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)): `hbs_workspace`의 `Keymap`이 키 편집기의 바꿈을 행 하나의 패치로 쓴다(KEY-G2). 사람이 문서로 열어 고칠 수도 있다. 설정이 아니다(`quality-rules.md` ST-9) | `Keymap`. 시작할 때와 `reload` 때 백그라운드에서. 창은 기다리지 않는다(처음 묶음은 기본 표와 잠긴 묶음). 지금 판은 읽지 않는다 |
 | `ui-state.json` | 끝낼 때 한 번(`hbstudio` `src/assembly_quit.rs` → `UiStateStore::save`) | 시작할 때 한 번(`UiStateStore::load`). 창은 이 읽기 하나만 기다린다 |
 | `reviewed-run-inputs.txt` | `hbs_runs` `src/reviewed_input.rs` | 같은 곳 |
 | 사용자 팩 자리 | 엔진의 팩 설치(`hbs_cli` `src/packs/management.rs`) | 앱과 엔진의 레지스트리 적재. 프로젝트가 `hbstudio.toml`의 `[pack]`으로 고정한 것만 |
@@ -371,7 +373,7 @@ flowchart TD
 | 대화 폴더 | `hbs_agent`(사본, 스냅샷, 표), 에이전트(`edits\`) | 에이전트, 지식 서버(스냅샷), 조작 서버(표), 턴 끝의 `hbs_agent` |
 
 - 파일 쓰기는 원자적이다. 문서, 설정, UI 상태, PC 단위 저장은 모두 `hbs_files::save_file`(곁의 임시 파일, `sync_all`, 바꿔 놓기)을 지난다. PC 단위 저장은 그 앞에 `<파일>.write-lock`을 잡고, 잡혀 있으면 기다리지 않고 거부한다(`hbs_machine_store` `src/storage.rs`).
-- 형식은 모두 판 멤버를 단다: `settings.toml`(TOML), `ui-state.json`의 `version`, PC 단위 저장의 `store_revision`([hbs_machine_store.md 2절](../interfaces/hbs_machine_store.md#2-뿌리와-파일-자리)).
+- 형식은 모두 판 멤버를 단다: `settings.toml`(TOML), `keymap.toml`의 `version`(KEY-C), `ui-state.json`의 `version`, PC 단위 저장의 `store_revision`([hbs_machine_store.md 2절](../interfaces/hbs_machine_store.md#2-뿌리와-파일-자리)).
 - 엔진의 진단은 파일로 남지 않는다. `hbs.exe engine`의 stderr로만 나가고, 앱은 그것을 사건으로 받는다.
 
 ## 6. 빌드와 설치 배치
