@@ -52,10 +52,8 @@ fn received(o: &Operated) -> Vec<String> {
 
 /// How many start requests the engine received.
 fn starts(o: &Operated) -> usize {
-    received(o)
-        .iter()
-        .filter(|l| l.contains("\"method\":\"run.start\""))
-        .count()
+    let start = hbs_station::ControlMethod::Start.as_str();
+    received(o).iter().filter(|l| l.contains(start)).count()
 }
 
 /// Waits until the current run is ended and is not the run `before`; gives its id.
