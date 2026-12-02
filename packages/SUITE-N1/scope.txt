@@ -1,0 +1,9 @@
+# SUITE-N1: run suites (decode, plan, engine, record), ADR 0058, J113
+base 41d2bc09c49615170b248d92ccecb1f786b1dbd9
+path crates/**
+path fixtures/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
+path docs/architecture/runtime.md
