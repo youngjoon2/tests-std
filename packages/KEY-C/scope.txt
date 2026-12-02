@@ -1,5 +1,5 @@
 # KEY-C: keyboard shortcut contract change (user keymap, key editor, chords, key safety), ADR 0064-0065, J125-J126
-base 6fb47d9a6fdcfc4454df962cdbc1702c5eefe1b0
+base 72a9223134e74be3bf93f5796a080baa3e02ca69
 protected Cargo.toml
 protected Cargo.lock
 protected crates/hbs_keymap/Cargo.toml
