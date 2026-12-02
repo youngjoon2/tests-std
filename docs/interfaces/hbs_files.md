@@ -1283,36 +1283,51 @@ pub mod bench_layers {                             // hbs_files::bench_layers (�
 
 ## 팩 zip 설치 (꾸러미 PKX, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
 
-압축 해제는 이 크레이트에만 있다(`executable_pack::archive`, 의존 `miniz_oxide` =0.9.1의 `inflate::core`, 기본 기능 없이. `tools/policy/layers.json`의 api 규칙 `inflate-in-files`).
+압축 해제는 이 크레이트에만 있다(`executable_pack::archive`, 의존 `miniz_oxide` =0.9.1의 `inflate::core`, 기본 기능 없이). `tools/policy/layers.json`의 api 규칙 `inflate-in-files`가 다른 크레이트에서 lock의 풀기 크레이트 다섯(`miniz_oxide`, `flate2`, `zune_inflate`, `fdeflate`, `zlib_rs`)의 경로를 막고, 시험 `no_other_manifest_declares_a_decompression_crate`가 다른 크레이트의 매니페스트에 그것을 이름이나 다른 이름(`package = "..."`)으로 들이는 줄이 없는지 본다(보안 검토 F5).
 
 ```rust
 pub mod executable_pack::archive {
     pub const ARCHIVE_BYTES_MAX: u64;      // INSTALL_BYTES_MAX + 16 MiB = 272 MiB
     pub const ARCHIVE_ENTRIES_MAX: usize;  // 2 × INSTALL_MEMBERS_MAX = 8192
     pub const ENTRY_BYTES_MAX: u64;        // PACK_PAYLOAD_LIMITS.bytes = 64 MiB
+    pub const NAME_SHOWN_MAX: usize;       // 거부의 글이 보이는 이름의 바이트 = 1024
+    pub fn shown_name(raw: &[u8], lang: Language) -> String;     // 아래 「글」의 꼴
     pub fn is_archive(path: &Path) -> bool;                       // `.zip`(대소문자 무시)이고 폴더가 아님
     pub fn archive_digest(path: &Path) -> Result<Digest, ArchiveError>;
     pub fn stage(archive: &Path, expected: &Digest, parent: &Path) -> Result<Staged, ArchiveError>;
     pub struct Staged;   // folder(), discard() -> Result<(), ArchiveError>; 버리면 같은 것을 답 없이 지운다
-    pub enum ArchiveError { Read, TooLarge, DigestMismatch { expected, actual }, Refused(Refusal), Staging, Cleanup }
+    pub enum ArchiveError { Read, TooLarge, DigestMismatch { expected, actual }, Refused(Refusal), Staging { path, detail, cleanup: Option<(PathBuf, String)> }, Cleanup }
     pub enum Refusal { NotZip, AmbiguousEnd, Zip64, MultiDisk, Layout, Truncated, TooManyEntries, Encrypted, Method, Flags, NameEncoding, Path, Duplicate, FileFolder, Link, Special, Folder, HeaderMismatch, EntryTooLarge, TotalTooLarge, Larger, Smaller, Corrupt, Crc, NoManifest, Manifest, Unlisted, Missing }
 }
 ```
 
-**차례(`stage`).** 디스크에 쓰는 것은 마지막 걸음뿐이다.
+**차례(`stage`).** 디스크를 바꾸는 것은 마지막 두 걸음뿐이다.
 
 1. **바이트와 다이제스트.** 절대 경로(상대 성분 없음)를 쓰기를 막고 링크를 따라가지 않는 핸들 하나로 연다(폴더 설치의 `pin`과 같다. 다른 핸들이 쓰는 중이면 열지 못하고 `Read`다). 크기가 `ARCHIVE_BYTES_MAX`를 넘으면 읽기 전에 `TooLarge`다. 끝까지 읽은 바이트의 SHA-256이 `expected`와 다르면 `DigestMismatch { expected, actual }`이고 그 뒤는 하지 않는다.
 2. **zip의 꼴.** 끝 레코드는 주석이 바이트의 끝에 닿는 것 하나다(없으면 `NotZip`, 둘이면 `AmbiguousEnd`). ZIP64 표지(크기·오프셋 `0xFFFFFFFF`, 항목 수 `0xFFFF`, ZIP64 끝 위치자, 덧붙임 필드 id 1)는 `Zip64`, 디스크 번호가 0이 아니면 `MultiDisk`다. 중앙 디렉터리는 끝 레코드에서 끝나고, 로컬 레코드는 바이트 0부터 중앙 디렉터리의 시작까지 빈틈과 겹침 없이 이어진다(데이터 서술자는 그 데이터 바로 뒤, 서명이 있어도 없어도 된다). 어기면 `Layout { at }`이다. 로컬 레코드의 플래그·방식·이름이 중앙 레코드와 같아야 하고, 크기와 CRC도 같아야 한다(서술자를 쓰는 항목은 0도 된다). 어기면 `HeaderMismatch`다.
-3. **항목.** 플래그 0·6·13은 `Encrypted`, 1·2·3·11 밖의 플래그는 `Flags`, 방식 0(stored)과 8(deflate) 밖은 `Method`다. 이름은 ASCII이거나 플래그 11로 표시한 UTF-8이다(`NameEncoding`). 이름은 `/`로 나눈 상대 경로이고 각 성분이 폴더 설치의 이름 규칙(빈 이름, `.`, `..`, 끝의 점·빈칸, 제어 문자, `<>:"/\|?*`, `CON`·`COM1` 같은 장치 이름)을 지난다. 절대 경로와 드라이브도 여기서 `Path`다. 이름의 `\`는 검사 전에 `/`로 읽는다(Windows PowerShell 5.1의 `Compress-Archive`가 쓰는 꼴. Windows의 이름에는 `\`가 없다). 거부의 글은 아카이브의 철자 그대로다. 대소문자만 다른 이름이나 폴더 철자는 `Duplicate`, 파일이면서 다른 항목의 폴더인 경로는 `FileFolder`다. 외부 속성의 Unix 링크와 재분석 지점(`0x400`)은 `Link`, 일반 파일·폴더가 아닌 것은 `Special`, 데이터가 있는 폴더 항목은 `Folder`다.
+3. **항목.** 플래그 0·6·13은 `Encrypted`, 1·2·3·11 밖의 플래그는 `Flags`, 방식 0(stored)과 8(deflate) 밖은 `Method`다. 이름은 ASCII이거나 플래그 11로 표시한 UTF-8이다(`NameEncoding { raw }`, 이름의 바이트). 이름은 `/`로 나눈 상대 경로이고 각 성분이 폴더 설치의 이름 규칙(빈 이름, `.`, `..`, 끝의 점·빈칸, 제어 문자, `<>:"/\|?*`, `CON`·`COM1` 같은 장치 이름)을 지난다. 절대 경로와 드라이브도 여기서 `Path`다. 이름의 `\`는 검사 전에 `/`로 읽는다(Windows PowerShell 5.1의 `Compress-Archive`가 쓰는 꼴. Windows의 이름에는 `\`가 없다). 거부의 글은 이름을 아카이브의 철자로 싣는다(아래 「글」의 꼴). 대소문자만 다른 이름이나 폴더 철자는 `Duplicate`, 파일이면서 다른 항목의 폴더인 경로는 `FileFolder`다. 외부 속성 위 절반의 링크 모드(`0o120000`)는 항목을 만든 시스템이 무엇이든 `Link`이고(보안 검토 F6), 재분석 지점(`0x400`)도 `Link`다. Unix가 만든 항목의 그 밖의 모드(일반 파일·폴더가 아닌 것)는 `Special`, 데이터가 있는 폴더 항목은 `Folder`다. 이름의 글자 수는 세지 않는다: NTFS가 받지 않는 255자 넘는 성분은 쓰기에서 `Staging`이다.
 4. **크기.** 파일 항목은 `INSTALL_MEMBERS_MAX`개까지, 항목 전체는 `ARCHIVE_ENTRIES_MAX`개까지다(`TooManyEntries`). 선언 크기는 항목마다 `ENTRY_BYTES_MAX`(`EntryTooLarge`), 합계 `INSTALL_BYTES_MAX`(`TotalTooLarge`)까지이고 데이터를 읽기 전에 본다.
 5. **팩.** `pack.toml`은 뿌리에 있거나, 모든 항목이 든 하나의 맨 위 폴더에 있다(아니면 `NoManifest`). 매니페스트는 폴더 설치처럼 한도를 보고 해석하고 복호하고 목록을 검사한다(`Manifest { detail }`, 두 언어). 아카이브의 파일은 모두 매니페스트가 나열한 것이어야 하고(`Unlisted`), 나열한 파일은 모두 아카이브에 있어야 하며(`Missing`), 폴더 항목은 나열한 파일의 폴더여야 한다(`Unlisted`).
 6. **내용.** 모든 파일을 풀어 본다. stored는 데이터가 선언 크기와 같아야 한다. deflate는 선언 크기의 버퍼에 푼다: 더 나오려 하면 그 자리에서 멈추고 `Larger`(크기 폭탄), 덜 나오면 `Smaller { actual }`, 스트림이 데이터 안에서 끝나지 않거나 데이터를 다 쓰지 않거나 깨졌으면 `Corrupt`다. 결과의 CRC-32가 다르면 `Crc`다. 여기까지 디스크에는 아무것도 없다.
-7. **준비 폴더.** `parent` 아래 새 폴더 `.hbs-archive-<프로세스>-<n>`을 만들고(있으면 실패), 파일을 다시 풀어 `create_new`로 쓴다. 쓰다가 실패하면 만든 파일과 폴더를 거꾸로 지우고 `Staging { path, detail, cleanup }`이다(`cleanup`은 지우지 못한 것).
+7. **남은 준비 폴더(보안 검토 F3).** 먼저 `parent` 안의 `.hbs-archive-`로 시작하는 폴더 가운데 링크가 아닌 진짜 폴더를 통째로 지운다(`remove_dir_all`. 안의 링크는 링크만 지운다). 끝난 프로세스가 남긴 것이다. 쓰는 중인 준비 폴더는 그 폴더와 파일을 지우기에서 잡고 있으므로 지워지지 않고 그대로 남는다. 지우지 못한 것은 이 설치의 오류가 아니다. 같은 이름 다른 것(파일, `.hbs-install-*`)에는 닿지 않는다.
+8. **준비 폴더.** `parent` 아래 새 폴더 `.hbs-archive-<프로세스>-<n>`을 만든다. 이름이 이미 있으면(지우지 못한 남은 것) 다음 `n`을 쓰고, 64번까지 해 본다. 만든 폴더마다 바로 잡는다: 링크를 따라가지 않고 열어 링크나 폴더 아닌 것이면 실패하고, 읽기만 함께 쓰며(쓰기·지우기·이름 바꾸기를 막는다) `discard`까지 놓지 않는다. 파일은 다시 풀어 `create_new`로 만들고 만드는 순간부터 다른 쓰기와 지우기를 막는다. 다 쓰면 쓰기 핸들을 닫고 같은 막음으로 다시 열어, 같은 파일(볼륨·파일 번호·만든 시각)이고 같은 바이트인지 견준다(사이에 바뀐 것은 `the staged file was replaced while it was written`이나 `... changed while it was written`). 다시 연 핸들은 `discard`까지 놓지 않는다. 다 쓴 뒤 잡은 폴더 가운데 링크가 된 것이 있으면 실패한다. 실패하면 만든 것을 거꾸로 지우고 `Staging { path, detail, cleanup }`이다(`cleanup`은 지우지 못한 첫 것과 그 까닭).
 
-**호출자의 몫(`hbs_cli`의 `pack.manage`).** 준비 폴더를 `Files::for_install`로 읽어 폴더 설치의 검사(고정 핸들, 재분석 지점, 나열 파일, 상한, 팩 다이제스트)를 그대로 지나고, 게시는 `install_to`다. 읽은 `Files`를 놓은 뒤 `discard`가 만든 것만 거꾸로 지운다(없어진 것은 지운 것으로 본다). 그 오류는 `Cleanup`이다.
+**호출자의 몫(`hbs_cli`의 `pack.manage`).** 준비 폴더를 `Files::for_install`로 읽어 폴더 설치의 검사(고정 핸들, 재분석 지점, 나열 파일, 상한, 팩 다이제스트)를 그대로 지나고, 게시는 `install_to`다. 잡은 핸들은 읽기를 함께 쓰므로 폴더 설치의 고정 핸들과 함께 열린다. 읽은 `Files`를 놓은 뒤 `discard`가 잡은 핸들을 모두 닫고, 만든 것을 거꾸로 지운다. 지우기는 경로를 링크를 따라가지 않고 열어 만든 것과 같은 것(볼륨·파일 번호·만든 시각)일 때만 그 핸들로 지운다. 다른 것이 그 자리에 있으면 그대로 두고 말한다(`not the folder or file the staging made · left as it is`). 없어진 것은 지운 것으로 본다. 지우지 못한 것은 건너뛰고 다음을 지우며, 첫 것이 `Cleanup`이다.
 
-**글.** `ArchiveError::message_in(lang)`과 `Refusal::message_in(lang)`은 두 언어다. `DigestMismatch`는 `다이제스트 불일치: 기대 <값>, 실제 <값>` / `Digest mismatch: expected <value>, actual <value>`(ux 3절의 낱말), `Refused`는 `팩 아카이브 거부: <이유>` / `pack archive refused: <reason>`이다. 이유는 항목 이름을 아카이브의 철자 그대로 싣는다.
+**글.** `ArchiveError::message_in(lang)`과 `Refusal::message_in(lang)`은 두 언어다. `DigestMismatch`는 `다이제스트 불일치: 기대 <값>, 실제 <값>` / `Digest mismatch: expected <value>, actual <value>`(ux 3절의 낱말), `Refused`는 `팩 아카이브 거부: <이유>` / `pack archive refused: <reason>`이다. 이유는 항목 이름을 아카이브의 철자로 싣되 `shown_name`의 꼴로 쓴다(보안 검토 F2): 제어 문자(유니코드 Cc)와 보이지 않는 서식 문자(방향 표시·삽입·덮어쓰기·격리, 폭 없는 문자, 줄·문단 구분자, 바이트 순서 표시)는 `⟨U+001B⟩`처럼 코드로, UTF-8이 아닌 바이트는 `⟨0xFF⟩`로, 여는 괄호 `⟨` 자체는 `⟨U+27E8⟩`로 쓴다. 그 밖의 글자는 그대로다(`\` 포함). 그래서 그런 바이트는 터미널과 화면에 그대로 가지 않고, 글의 `⟨`는 늘 이 꼴을 연다(원문을 잃지 않는다). 보이는 꼴은 `NAME_SHOWN_MAX`(1024) 바이트까지이고 꼴 하나를 자르지 않는다. 길면 `…(잘림: 이름은 <n>바이트)` / `… (cut: the name has <n> bytes)`가 붙는다(`<n>`은 원래 이름의 바이트). `Staging`과 `Cleanup`의 경로도 같은 꼴이다. 그래서 거부의 글은 이름 길이와 상관없이 몇 KiB 안이고, `pack.manage`의 답은 제어 줄 한도(256 KiB) 안에 든다.
 
-**픽스처.** `fixtures::zip`(기능 `fixtures`)은 시험이 쓰는 zip 바이트를 손으로 짓는다: 레코드를 필드마다(`ZipEntry`, `zip`, `central`), DEFLATE를 비트마다(stored 블록, 고정 Huffman의 글자, 길이 258·거리 1의 되풀이 `bomb`), CRC-32는 표 없이 비트마다(읽는 쪽과 나누는 것이 없다). 읽는 쪽을 부르지 않는다.
+**픽스처.** `fixtures::zip`(기능 `fixtures`)은 시험이 쓰는 zip 바이트를 손으로 짓는다: 레코드를 필드마다(`ZipEntry`, `zip`, `central`. 중앙과 로컬의 덧붙임 필드 `extra`, `local_extra` 포함), DEFLATE를 비트마다(stored 블록, 고정 Huffman의 글자, 길이 258·거리 1의 되풀이 `bomb`), CRC-32는 표 없이 비트마다(읽는 쪽과 나누는 것이 없다). 읽는 쪽을 부르지 않는다.
 
 **시험.** `tests/archive`: `a_checked_archive_stages_the_listed_files_and_reads_as_the_folder`(뿌리, 맨 위 폴더, 데이터 서술자. 손으로 만든 같은 폴더와 팩 다이제스트가 같고 지운 뒤 남는 것이 없다), `each_refused_archive_names_its_reason_and_writes_nothing`(경로 탈출 여섯, 나열 밖 파일·폴더, 빠진 파일, 암호 셋, 다른 방식, 플래그, 크기의 차와 폭탄과 상한, CRC, 링크·재분석 지점·특수, 이름, ZIP64, 겹침·빈틈·앞붙음, 로컬 이름, 매니페스트 없음. 각각 그 이유이고 준비 자리가 그대로다), `the_stated_digest_is_checked_first_and_names_both_values`, `the_refusals_are_said_in_each_language`, `an_archive_is_a_zip_file_read_only_while_no_one_writes_it`, `an_archive_of_compress_archive_stages_as_the_folder_it_was_made_from`(`fixtures/s10/pack_archive/compress-archive.zip`: `Compress-Archive`가 그 곁의 폴더로 지은 zip 그대로. `\` 구분자, 맨 위 폴더, 그 도구의 DEFLATE 블록). `src/executable_pack/archive.rs`의 `the_crc_is_the_crc_of_zip`(검사 값 `0xCBF43926`).
+
+보안 검토의 경미 여섯(판정 J121)으로 더한 시험:
+- `each_refused_archive_names_its_reason_and_writes_nothing`에 더한 것(F4, F6): 끝 레코드 둘, 다른 디스크 넷(끝 레코드의 두 번호, 디스크의 항목 수, 항목의 디스크), 항목 수(모두 8193, 파일 4097), ZIP64 위치자와 중앙·로컬 덧붙임 id 1, 끝을 넘는 덧붙임, 로컬의 플래그·방식·CRC·두 크기, 서술자 항목의 로컬 CRC, 서술자의 CRC·두 크기, 스트림 뒤의 바이트, 다른 시스템의 링크 모드, 표시하고 UTF-8이 아닌 이름.
+- `a_descriptor_without_its_signature_is_read_too`.
+- `the_staged_files_are_held_until_the_discard_and_a_drop_removes_them`(F1): 쓰기·지우기·이름 바꾸기가 막히고 폴더 설치는 읽는다. `discard` 없이 버려도 지운다.
+- `a_write_that_fails_removes_what_the_stage_made`(F4): 300자 이름이 쓰기에서 실패하면 먼저 쓴 것까지 지운다.
+- `leftover_staging_folders_are_removed_and_one_in_use_is_left`(F3).
+- `a_refusal_says_a_long_name_with_escapes_and_within_its_limit`(F2).
+- `no_other_manifest_declares_a_decompression_crate`(F5).
+- `src/executable_pack/archive.rs`: `a_name_is_said_without_its_control_characters_and_within_its_limit`, `a_removal_leaves_what_the_staging_did_not_make`, `a_taken_staging_name_is_passed_over`.
+- `hbs_cli`의 `an_archive_refusal_of_a_long_name_fits_the_control_line`(엔진의 답이 제어 줄 한도 안)와 `pack_commands::pkx`의 `a_failed_archive_install_leaves_no_staging_and_says_a_name_safely`(폴더 설치나 게시가 실패해도 준비 폴더가 남지 않는다).
+- 시험하지 못한 것: 잡은 폴더가 쓰는 도중 링크가 되는 경우. 권한 없이 접합점을 만드는 도우미가 `hbs_testkit`에 없다(`hbs_workspace.md`의 확인할 것 6).
