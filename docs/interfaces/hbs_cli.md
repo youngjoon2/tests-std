@@ -2067,10 +2067,10 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 | 실행이나 열린 벤치 연결이 있을 때의 제어 입력의 끝(EOF) | 2 (`Errored`). FU3-ENG 앞에는 0이었다 | 그 경우의 진단(유휴 벤치의 `idle_control_loss=eof` 같은 것) 그대로 |
 | 심장박동 만료(실행이나 열린 벤치 연결이 있을 때만 잰다) | 2 (`Errored`). FU3-ENG 앞에는 0이었다 | 그 경우의 진단(유휴 벤치의 `idle_control_loss=heartbeat_expired` 같은 것) 그대로 |
 | 제어 상실(위의 어느 것이든)이 끊은 실행의 `run.finished` 끝 코드가 4(끝 상태가 확인되지 않음, 기록이 미완) | 4 (`Unconfirmed`). 다른 코드보다 먼저다 | 그 실행의 진단 그대로 |
-| 엔진 내부의 실패(실행이나 벤치 작업자의 실패, 순서가 어긋난 실행 갱신 같은 것)로 세션이 먼저 끝남 | 실패한 차례가 시작될 때 엔진이 실행을 쥐고 있었으면(시작을 받아 `run.finished`를 아직 보내지 않음) 4: 그 실행의 끝을 읽지 않았다(리뷰 A-F6). 그 오류의 코드(`CliError::exit_code`)나 앞서 제어 상실이 끊은 실행의 접힌 코드가 4여도 4. 그 밖은 2. 세션을 닫은 끝(0)이 아니다(FU3-ENG F2) | 그 오류 한 줄(`hbs.exe`가 오류를 말하는 줄과 같다) |
+| 엔진 내부의 실패(실행이나 벤치 작업자의 실패, 순서가 어긋난 실행 갱신 같은 것)로 세션이 먼저 끝남 | 실패한 차례가 시작될 때 엔진이 실행을 쥐고 있었으면(시작을 받아 `run.finished`를 아직 보내지 않음) 4: 그 실행의 끝을 읽지 않았다(리뷰 A-F6). 그 오류의 코드(`CliError::exit_code`)나 앞서 제어 상실이 끊은 실행의 접힌 코드가 4여도 4. 그 밖은 2. 세션을 닫은 끝(0)이 아니다(FU3-ENG F2) | 그 오류 한 줄(`hbs.exe`가 오류를 말하는 줄과 같다). 엔진은 다른 끝처럼 출력이 받아 둔 답을 쓴 뒤에 끝나고, 쓰지 못하면 위 `output_failed` 줄처럼 그 까닭을 한 번 더 말한다(꾸러미 LOAD-4N. 끝 코드는 이 줄의 것 그대로다) |
 
 - 제어를 잃은 뒤에는 그 통로의 요청을 더 받지 않는다: 뒤이어 온 `engine.shutdown`에도 답하지 않는다.
-- 시험: `tests/bb_fn/`의 `a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0`(실제 `hbs.exe engine`, `--lang` 없음·`en`·`ko`: 악수 앞의 JSON 아닌 줄, 악수 뒤의 JSON 아닌 줄, 묻지 않은 응답은 2와 원인 한 줄과 그 뒤 답 없음, 손 악수 `c_handshake`는 0과 두 답), `a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more`(실제 `hbs.exe engine`, 세 언어 선택: 손 악수의 판 번호만 바꾼 `engine.initialize`는 `protocol_mismatch` 답 하나, 2, stderr 없음, 뒤의 `engine.shutdown`에 답 없음. 리뷰 C-F9), `tests/fx_stop/`의 `a_wrong_control_line_is_recorded_as_a_protocol_fault`(실행 중의 묻지 않은 응답: 기록의 `protocol_fault`, 엔진 2), `src/engine_control/serve_tests.rs`의 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`(이 시험 실행 파일의 프로세스로 띄운 이 크레이트의 엔진 세션, 실행 갱신의 순서를 어기는 실행 작업자: 시작 답 없이 stderr 한 줄 `hbs: Engine control: Unavailable (progress before started)`, 4. 입력은 열려 있어 제어 상실이 아니다. 리뷰 A-F6, C-F9). EOF와 심장박동 만료는 아래 「바뀜(FU3-ENG)」의 시험들이 본다(앞에는 `tests/control/`의 `lost_control` 시험들이 0을 보았다).
+- 시험: `tests/bb_fn/`의 `a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0`(실제 `hbs.exe engine`, `--lang` 없음·`en`·`ko`: 악수 앞의 JSON 아닌 줄, 악수 뒤의 JSON 아닌 줄, 묻지 않은 응답은 2와 원인 한 줄과 그 뒤 답 없음, 손 악수 `c_handshake`는 0과 두 답), `a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more`(실제 `hbs.exe engine`, 세 언어 선택: 손 악수의 판 번호만 바꾼 `engine.initialize`는 `protocol_mismatch` 답 하나, 2, stderr 없음, 뒤의 `engine.shutdown`에 답 없음. 리뷰 C-F9), `tests/fx_stop/`의 `a_wrong_control_line_is_recorded_as_a_protocol_fault`(실행 중의 묻지 않은 응답: 기록의 `protocol_fault`, 엔진 2), `src/engine_control/serve_tests.rs`의 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`(이 시험 실행 파일의 프로세스로 띄운 이 크레이트의 엔진 세션, 실행 갱신의 순서를 어기는 실행 작업자: 시작 답 없이 stderr 한 줄 `hbs: Engine control: Unavailable (progress before started)`, 4. 입력은 열려 있어 제어 상실이 아니다. 리뷰 A-F6, C-F9. 실패 앞에 받아 둔 악수의 답은 엔진이 끝나기 전에 쓰인다)와 `an_answer_the_output_cannot_write_after_an_internal_failure_is_said`(같은 실패에 출력이 쓰지 못함: 그 줄 뒤에 출력의 줄 한 번, 4, 답 없음. 둘 다 아래 「꾸러미 LOAD-4N」). EOF와 심장박동 만료는 아래 「바뀜(FU3-ENG)」의 시험들이 본다(앞에는 `tests/control/`의 `lost_control` 시험들이 0을 보았다).
 
 **바뀜(FU3-ENG, 주도 세션의 판정 J73).** 앞의 계약은 제어 입력의 끝과 심장박동 만료의 끝 코드를 정하지 않았고, 구현은 둘 다 0이었다. 그래서 그 사이 실행이 중단되어도 끝 코드만 보는 쪽에는 정상 끝으로 보였다(정직성 6). J73:
 
@@ -2637,6 +2637,28 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 위의 적합성 시험과 같은 꼴: `bad_descriptors_and_wrong_twins_…`, `tests/fx_conf`의 셋.
   - 같은 재시작 꼴이나 목록에 없던 것: `tests/bench_run/mod.rs`의 `scratch_permit_runs_real_guard_and_reports_unconfirmed_readback`(콘솔 벤치 실행, 데모 팩 200 ms, 거절되는 재시작). 그 사례의 허가와 적합성 기록은 원래 팩의 다이제스트에 묶여 있어 그대로 두었다.
   - 사다리의 재시작 기한 5 s 자체: `tests/bench_run/interactive/exchange_faults.rs`의 셋(`idle_safe_…`, `idle_confirmation_…`, `running_read_…`)은 재생 상대를 드라이버로 다시 띄우는 재시작이 부하 없이 0.13 s에 `restart_failed`로 끝난다. 이 꾸러미의 한 핵심 gate(이 PC의 다른 빌드와 시험이 함께 돈 때)에서 셋이 함께 그 기한을 넘겨 원인이 `safe_unconfirmed`였다. 시험 쪽에서 줄일 몫이 없는 제품 상수의 경계다.
+
+## 꾸러미 LOAD-4N: 흔들리던 단위 시험 둘 (판정 J148)
+
+원인은 서로 다르다. 첫째는 시험이 프로세스의 공유 상태를 두 번 읽은 것이고, 둘째는 제품이다: 내부 실패로 끝나는 엔진이 출력이 받아 둔 답을 쓰기 전에 끝날 수 있었다. 엔진 끝 코드 표(J73·J75·J76), 제품의 기한과 상수는 바꾸지 않았다.
+
+- **`src/bench/layers/tests.rs`의 `a_bench_is_read_as_its_two_layers_and_layered`(공유 상태).**
+  - 관찰: 전체 단위 시험 실행에서 `left: "hbs: bench local layer: none\n"`, `right: "hbs: 벤치 로컬 층: 없음\n"`.
+  - 원인: 콘솔 언어는 프로세스에 한 번 정하는 선택이다(`hbs_link::text`의 `OnceLock`. 정하기 전에는 영어). 시험은 그 선택을 두 번 읽었다: 벤치 읽기가 첫 줄을 쓸 때와 시험이 기대할 바이트를 지을 때(`presentation::language()`). 같은 실행 파일의 다른 시험이 그 사이에 한국어를 고르면 둘이 달랐다. 이 실행 파일에서 언어를 고르는 시험은 모두 한국어를 고른다(`korean_transcript`).
+  - 고침: 시험이 먼저 한국어를 고르고, 두 첫 줄을 손으로 쓴 바이트(`hbs: 벤치 로컬 층: <경로>`, `hbs: 벤치 로컬 층: 없음`)와 견준다. 두 언어의 바이트는 `the_first_line_names_the_local_layer_or_none_in_both_languages`가 그대로 본다. 제품은 그대로다.
+- **`src/engine_control/serve_tests.rs`의 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`(제품).**
+  - 관찰: 부하에서 stdout의 답이 0개였다(기대는 악수의 답 하나).
+  - 원인: 내부 실패로 세션이 끝나면 `serving`이 서버를 놓고, `serve`는 실패를 말한 뒤 곧 끝 코드를 돌려주었다. 서버를 놓으면 쓰기 스레드가 받아 둔 답을 쓴 뒤 출력을 닫는다(`hbs_rpc.md`의 받는 쪽 연결). 엔진은 그 쓰기를 기다리지 않았다. 그래서 쓰기 스레드가 늦으면 프로세스가 먼저 끝나 받아 둔 답이 쓰이지 않았다. 실제 `hbs.exe engine`도 같다: `main`이 돌아오면 프로세스가 끝난다. 다른 끝(`engine.shutdown`, 판 불일치, 제어 상실)은 마지막 답의 영수증을 기다린다(BB3 FN-F2).
+  - 고침(제품): `serve`는 실패를 말한 뒤 출력이 마지막으로 받아 둔 프레임의 영수증을 `FINAL_WRITE_LIMIT`(5 s) 안에 기다린다(`SessionEnd::last_written`. 제어 상실의 끝과 같은 함수다). 쓰지 못하면 그 까닭을 한 번 말하고 `output_failed`로 센다. 끝 코드는 내부 실패의 것 그대로다(실행을 쥔 차례면 4). 이미 말한 출력 실패는 다시 말하지 않는다. 기한의 줄은 `hbs: Engine control: Unavailable (control output did not finish before its deadline)` / `hbs: 엔진 제어: 쓸 수 없음(control output did not finish before its deadline)`이다(`finish_output`에 앞서 있던 글이고, 세부는 영어뿐이다).
+  - 시험: 엔진 프로세스(`failing_engine`)는 처음부터 stdout을 쥔다. 출력의 쓰기 스레드는 프레임마다 std의 stdout 잠금 아래에서 쓴다(`hbs_rpc`의 served output). 그래서 실패할 때 악수의 답은 늘 아직 쓰이지 않았다. 세션이 돌아오면 다시 쥐므로, 그때까지 쓰지 않은 것은 쓰이지 않는다.
+    - `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`: 실패의 줄이 나오면 stdout을 놓는다. 답은 하나(`rpc:1`)이고 stderr는 그 줄 하나이며 끝 코드는 4다.
+    - `an_answer_the_output_cannot_write_after_an_internal_failure_is_said`(새 시험): 끝까지 쥔다. stderr는 실패의 줄 뒤에 기한의 줄 한 번이고, 끝 코드는 4이며 답은 없다. 5 s를 기다린다. 기다림을 뺀 `serve`(고치기 전)에서는 둘째 줄이 없어 20번 모두 떨어졌다.
+- **근거.** 아래 수는 트리 전체를 Idle 우선순위로 띄우고 burner 8개, 한 번 10분 이하로 돌린 것이다(판정 J122).
+  - 옛 코드: `hbs_cli` 단위 시험 전체 57번 중 9번 떨어졌다. 그 가운데 첫째 시험이 1번, 둘째 시험이 3번이다.
+  - 새 코드의 수는 꾸러미 보고에 있다.
+- **남은 것.** 같은 부하에서 다른 단위 시험도 떨어졌다. 이 꾸러미는 고치지 않았다.
+  - `peer::tests::what_a_simulator_writes_besides_its_replies_is_on_the_error_stream`: 3번. 버린 stderr와 메시지의 수가 기대와 달랐다.
+  - `bench::rehearsal`의 셋(`tests/gate/rehearsal.rs`): 2번.
 
 ## P2-C · 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
 
