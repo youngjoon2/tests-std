@@ -580,9 +580,13 @@ impl Station {
                 sha256: digest.into(),
             })
         };
+        // The local layer beside the bench is read and sent by package LB-G (`hbs_station.md`
+        // "P2-C"); until then no local layer is sent, and the engine refuses a bench that has one
+        // with `bench_local_mismatch` rather than use its shared layer alone.
         Ok(BenchFiles {
             manual: None,
             bench: file(bench)?,
+            bench_local: None,
             profile_chain: chain.iter().copied().map(file).collect::<Result<_, _>>()?,
         })
     }

@@ -76,7 +76,7 @@ pub use command::{
     FmtRequest, InputRef, PlanRequest, RunRequest, UsageError, command_language, parse_args,
 };
 pub use convert::{ConvertCode, convert};
-pub use error::CliError;
+pub use error::{BenchLayerFault, CliError};
 pub use fmt::{FmtCode, fmt};
 pub use install::Install;
 pub use limits::{

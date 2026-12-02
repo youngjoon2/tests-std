@@ -421,6 +421,64 @@ pub(crate) fn bench_error_in(
             crate::load_text::role_type_ambiguous_in(lang, role, type_name)
         }
         E::Units(e) => crate::load_text::units_in(lang, e),
+        E::BenchLayer(fault) => bench_layer_in(lang, fault),
+    }
+}
+
+/// The line of a bench whose layers could not be used (`hbs_cli.md` "P2-C · 로컬 벤치 층", the
+/// error table; the bytes are the contract). The reason of an unreadable local layer is the
+/// text of its read error after the path the line already names (8.2).
+pub(crate) fn bench_layer_in(
+    lang: hbs_schema::language::Language,
+    fault: &crate::BenchLayerFault,
+) -> String {
+    use crate::BenchLayerFault as F;
+    match fault {
+        F::NotBenchName { path } => hbs_schema::human_format!(
+            lang,
+            "hbs: {}: not a bench file name (<name>.bench.toml)",
+            "hbs: {}: 벤치 파일의 이름이 아니다(<이름>.bench.toml)",
+            path.display()
+        ),
+        F::Unreadable { path, error } => {
+            let reason = match error {
+                InputError::Read { detail, .. } => hbs_schema::human_format!(
+                    lang,
+                    "could not read file: {detail}",
+                    "파일을 읽지 못했다: {detail}"
+                ),
+                InputError::Limit { exceeded, .. } => hbs_schema::human_format!(
+                    lang,
+                    "could not read file: {}",
+                    "파일을 읽지 못했다: {}",
+                    exceeded.message_in(lang)
+                ),
+                InputError::DigestMismatch {
+                    expected, actual, ..
+                } => hbs_schema::human_format!(
+                    lang,
+                    "digest mismatch: expected {}, read {}",
+                    "다이제스트가 다르다: 기대 {}, 읽은 바이트 {}",
+                    expected.as_str(),
+                    actual.as_str()
+                ),
+                InputError::PathForm { text } => {
+                    hbs_schema::human_format!(lang, "invalid path {text}", "잘못된 경로 {text}")
+                }
+            };
+            hbs_schema::human_format!(
+                lang,
+                "hbs: bench local layer {}: unavailable ({reason})",
+                "hbs: 벤치 로컬 층 {}: 쓸 수 없음({reason})",
+                path.display()
+            )
+        }
+        F::Problems { path, count, .. } => hbs_schema::human_format!(
+            lang,
+            "hbs: bench local layer {}: unavailable ({count} problems)",
+            "hbs: 벤치 로컬 층 {}: 쓸 수 없음(문제 {count}개)",
+            path.display()
+        ),
     }
 }
 

@@ -674,7 +674,7 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `board.dut.toml` | UTF-8, LF | `sim = "board.sim.toml"`, 역할 둘(`main`은 `[role.main.limits]`의 `voltage = "main_voltage"`), `[limit.main_voltage]`의 `min = "9 V"`, `max = "16 V"` |
 | `board.sim.toml` | UTF-8, LF | `schema = 1` 한 줄: 규칙 없는 모델 |
 | `start.hbt` | UTF-8, LF | 시작 테스트 `Safe state`: 역할마다 타입의 안전 동작(`off`)과 확인 조건(`expect <역할>.output == off`) |
-| `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
+| `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다)과, 꾸러미 LB-N(ADR 0057)이 더한 `*.bench.local.toml` 한 줄. 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`와 이 폴더에 없는 `*.bench.local.toml`뿐이다 |
 | `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
 
 ### s9/operator (FX-ASK1, FX-ASK2, FX-ASK3, GEN-R-21, ADR 0043, 기록 판 4)

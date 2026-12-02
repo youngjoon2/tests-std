@@ -288,14 +288,15 @@ impl BenchSetup {
                 diagnostic_text(&b.diagnostics)
             )
         })?;
-        for dev in value.devices {
-            hbs_bench::TransportAddress::read(&dev.address.value).map_err(|e| {
+        // The wizard writes a bench of schema 1: every device has its address.
+        for address in value.devices.iter().filter_map(|dev| dev.address.as_ref()) {
+            hbs_bench::TransportAddress::read(&address.value).map_err(|e| {
                 hbs_schema::human_format!(
                     lang,
                     "Device address · {}:{} · {}",
                     "장비 주소 · {}:{} · {}",
-                    dev.address.value.transport.as_str(),
-                    dev.address.value.rest,
+                    address.value.transport.as_str(),
+                    address.value.rest,
                     e.description_in(lang)
                 )
             })?;

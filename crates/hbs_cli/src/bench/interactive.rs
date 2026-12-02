@@ -546,7 +546,7 @@ impl Live<'_> {
                             }
                             crate::run::prepare_session_run(
                                 &request,
-                                &current.files.bench,
+                                &current.files,
                                 &root,
                                 &install,
                                 &version,

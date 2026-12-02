@@ -10,7 +10,8 @@
 //! contract 30: the files of the demo project this crate decodes and their fixtures; and
 //! contract change S3-CB: the form and normal form of an address, a device's identity state,
 //! the source of an intersected minimum and the declared format of an image; and package
-//! FX-TWIN: the answer rules of a model (`on`).
+//! FX-TWIN: the answer rules of a model (`on`); and package LB-N: the bench of schema 2, the
+//! local layer and the layering of the two (`fixtures/s11/bench_layers/`).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -54,6 +55,8 @@ mod identities;
 mod kind;
 #[cfg(feature = "fixtures")]
 mod limit;
+#[cfg(feature = "fixtures")]
+mod local_layers;
 #[cfg(feature = "fixtures")]
 mod manifest_files;
 #[cfg(feature = "fixtures")]

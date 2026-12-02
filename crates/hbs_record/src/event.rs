@@ -35,13 +35,17 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// ([`Mode::Ask`]), and the reasons `no_operator` and `operator_timeout` of 판정 불가 and 미평가;
 /// none of them stands anywhere in a record of version 1 to 3. The header member that says an AI
 /// operation started the run ([`Header::started_by`], contract 59) grows version 4 too: it stands
-/// in no header of version 1 to 3.
-pub const RECORD_VERSION: u32 = 4;
+/// in no header of version 1 to 3. Version 5 (contract change P2-C; package LB-N raised it) adds
+/// the two layers of a bench run's bench to the header's inputs ([`InputKind::Bench`],
+/// [`InputKind::BenchLocal`]) and the layer of each value of its devices
+/// ([`DeviceIdentity::layer`]); neither stands in a header of version 1 to 4. A record of
+/// version 5 that uses none of them has the bytes of version 4 but the header's `record`.
+pub const RECORD_VERSION: u32 = 5;
 
-/// The record versions the fold reads: versions 1 to 3 as before and this version. A line that
+/// The record versions the fold reads: versions 1 to 4 as before and this version. A line that
 /// only a later version has stands nowhere in a record of an earlier one (`hbs_record.md`,
 /// FX-STOP section); each version has every line of the one before.
-pub const RECORD_VERSIONS_READ: [u32; 4] = [1, 2, 3, RECORD_VERSION];
+pub const RECORD_VERSIONS_READ: [u32; 5] = [1, 2, 3, 4, RECORD_VERSION];
 
 /// The first line of a record. Members `tool.version`, `run`, `started_utc` and
 /// `inputs[].path` change from run to run; a reference record holds `*` there.
@@ -238,6 +242,11 @@ pub enum InputKind {
     /// A file of a profile a `duts` line lists and the run was not given, or of its chain
     /// (OD-69).
     ListedDut,
+    /// The shared layer of a bench run's bench, `<name>.bench.toml` (record version 5, ADR 0057).
+    Bench,
+    /// The local layer of a bench run's bench, `<name>.bench.local.toml`, when it was there
+    /// (record version 5, ADR 0057).
+    BenchLocal,
 }
 
 spellings!(InputKind {
@@ -249,6 +258,8 @@ spellings!(InputKind {
     Import => "import",
     Procedure => "procedure",
     ListedDut => "listed_dut",
+    Bench => "bench",
+    BenchLocal => "bench_local",
 });
 
 /// One input file of the run.

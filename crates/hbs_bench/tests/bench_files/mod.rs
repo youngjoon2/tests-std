@@ -37,12 +37,13 @@ fn clean(decoded: Decoded<Bench>) -> Bench {
 }
 
 /// `schema` and `name` are required; the name is the file's (`.bench.toml` cut off); a key
-/// no schema knows is `key-unknown`.
+/// no schema knows is `key-unknown`. A schema other than 1 and 2 is `schema-unknown` (schema 2
+/// is the bench with optional addresses since package LB-N, `local_layers`).
 #[test]
 fn the_root_has_a_schema_a_name_and_known_keys() {
-    let text = "schema = 2\nname = \"desk\"\ncolour = \"red\"\n";
+    let text = "schema = 3\nname = \"desk\"\ncolour = \"red\"\n";
     let tree = TreeBuilder::new("root", text)
-        .pair("schema", TreeItem::integer(2))
+        .pair("schema", TreeItem::integer(3))
         .pair("name", TreeItem::text("desk"))
         .pair("colour", TreeItem::text("red"))
         .finish();
@@ -51,7 +52,7 @@ fn the_root_has_a_schema_a_name_and_known_keys() {
     assert_findings(
         &decoded.diagnostics,
         &[
-            error("schema-unknown", Layer::Structure, only(text, "2")),
+            error("schema-unknown", Layer::Structure, only(text, "3")),
             error("key-unknown", Layer::Structure, only(text, "colour")),
         ],
     );
@@ -117,13 +118,13 @@ fn a_device_decodes_with_what_it_writes() {
     );
     assert_eq!(
         psu.address,
-        Spanned {
+        Some(Spanned {
             value: Address {
                 transport: name("tcp"),
                 rest: "192.0.2.10:5555".to_owned(),
             },
             range: only(&text, "\"tcp:192.0.2.10:5555\""),
-        }
+        })
     );
     assert_eq!(psu.unit, Some(u32::MAX));
     assert_eq!(

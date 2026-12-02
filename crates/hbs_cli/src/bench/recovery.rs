@@ -3,7 +3,7 @@
 //! `hbs safe --bench <file>` writes what it did as lines; the engine's `bench.recover` (FX-SAFE,
 //! `hbs_wire.md` 29.1) runs the same path and answers with the same facts as a [`Report`]. One
 //! path: the report is filled where a line is written, and nothing in it is made elsewhere.
-use super::{BenchDriver, DriverHost, connection, error, line, load_bench, localized, target};
+use super::{BenchDriver, DriverHost, connection, error, line, localized, target};
 use crate::{CliError, Install, SafeCode, SafeRequest, loader::Registered};
 use hbs_bench::{Device, IdentityState};
 use hbs_engine::{ExchangeOutcome, Input, RecoveryConfirmation, SafetyEffect, SafetyInput};
@@ -353,7 +353,15 @@ pub(crate) fn recover(
     err: &mut dyn Write,
     report: &mut Report,
 ) -> Result<SafeCode, CliError> {
-    let (_, bench) = load_bench(bench_file)?;
+    // The engine's `bench.recover` reads both layers too, unchecked: it carries no digest
+    // (`hbs_wire.md` "P2-C").
+    let bench = super::layers::load(
+        bench_file,
+        None,
+        &hbs_files::bench_layers::LocalExpect::Unchecked,
+        super::layers::Said::Console(&mut *err),
+    )?
+    .bench;
     super::before_lock(root, err)?;
     let store =
         m::MachineStore::open_writer(root.clone()).map_err(|e| CliError::Machine(Box::new(e)))?;
@@ -367,7 +375,21 @@ pub(crate) fn recover(
     let mut groups = Vec::new();
     let mut confirmed = true;
     for device in &bench.devices {
-        let key = m::DeviceKey::for_device(device).map_err(|e| {
+        // A device neither layer gives an address matches no ledger entry: an entry of this
+        // bench that only it could have matched stays unmatched below (ADR 0057).
+        let Some(key) = m::DeviceKey::for_device(device) else {
+            line(
+                out,
+                crate::console_format!(
+                    "{}: {}",
+                    "{}: {}",
+                    device.name.as_str(),
+                    super::layers::no_address_in(crate::presentation::language())
+                ),
+            )?;
+            continue;
+        };
+        let key = key.map_err(|e| {
             error(hbs_schema::human_text!(
                 |lang| "{}: {}",
                 "{}: {}",

@@ -366,6 +366,7 @@ fn inputs(case: &Case, bench: PathBuf) -> c::BenchFiles {
     c::BenchFiles {
         manual: None,
         bench: pin(&bench),
+        bench_local: None,
         profile_chain: vec![pin(&case.project.join("duts/rig_a.dut.toml"))],
     }
 }

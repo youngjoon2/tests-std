@@ -428,26 +428,27 @@ pub fn archived_header(header: &str) -> String {
     reissued_header(&header.replacen(then, now, 1))
 }
 
-/// The masked header of a reference record of record version 1 or 3 as a writer of this version
-/// writes it, masked (`hbs_wire.md` 8): the member `record` is the version this build writes
-/// (`fixtures/s9/operator/record-version.cases`, by hand; FX-STOP raised it to 2, FX-GEN2 to 3,
-/// FX-ASK1 to 4; the lines a record of version 1 or 3 holds are written as before), and every
-/// input has its `path_kind`, masked as its path is (`fixtures/s7/paths/path-kind.cases`, by
-/// hand; FX-CLI5: the writer puts it on every input). Nothing else of the header changes. A
-/// reference header whose inputs hold no `path_kind` (`fixtures/s7/ports/`, FX-PORT: the
-/// records of version 3 a lost port cut, their header the one of the record they widen with
-/// `record` 3) takes the masked `path_kind` alone.
+/// The masked header of a reference record of record version 1, 3 or 4 as a writer of this
+/// version writes it, masked (`hbs_wire.md` 8): the member `record` is the version this build
+/// writes (`fixtures/s11/record5/record-version.cases`, by hand; FX-STOP raised it to 2, FX-GEN2
+/// to 3, FX-ASK1 to 4, LB-N to 5; the lines a record of an earlier version holds are written as
+/// before), and every input has its `path_kind`, masked as its path is
+/// (`fixtures/s7/paths/path-kind.cases`, by hand; FX-CLI5: the writer puts it on every input).
+/// Nothing else of the header changes. A reference header whose inputs hold no `path_kind`
+/// (`fixtures/s7/ports/`, FX-PORT: the records of version 3 a lost port cut, their header the
+/// one of the record they widen with `record` 3) takes the masked `path_kind` alone.
 pub fn reissued_header(header: &str) -> String {
     with_path_kinds(&reversioned(header))
 }
 
-/// `header`, a reference header of record version 1, 3 or of this version, with the member
-/// `record` this build writes (`fixtures/s9/operator/record-version.cases`, by hand; FX-ASK1
-/// raised it to 4) and nothing else changed: for a reference of version 3 whose inputs hold their
+/// `header`, a reference header of record version 1, 3, 4 or of this version, with the member
+/// `record` this build writes (`fixtures/s11/record5/record-version.cases`, by hand; LB-N raised
+/// it to 5) and nothing else changed: for a reference of version 3 whose inputs hold their
 /// `path_kind` already (FX-GEN2's `layers`).
 pub fn reversioned(header: &str) -> String {
-    let mut cases = include_str!("../../../../fixtures/s9/operator/record-version.cases").lines();
-    let (Some("hbs-record-version 2"), Some(first), Some(third), Some(now), None) = (
+    let mut cases = include_str!("../../../../fixtures/s11/record5/record-version.cases").lines();
+    let (Some("hbs-record-version 2"), Some(first), Some(third), Some(fourth), Some(now), None) = (
+        cases.next(),
         cases.next(),
         cases.next(),
         cases.next(),
@@ -456,15 +457,15 @@ pub fn reversioned(header: &str) -> String {
     ) else {
         panic!("record version fixture shape");
     };
-    assert_eq!(hbs_record::RECORD_VERSION, 4, "the fixture names version 4");
+    assert_eq!(hbs_record::RECORD_VERSION, 5, "the fixture names version 5");
     if header.starts_with(now) {
         return header.to_owned();
     }
-    let then = [first, third]
+    let then = [first, third, fourth]
         .into_iter()
         .find(|then| header.starts_with(then))
         .unwrap_or_else(|| {
-            panic!("a reference header of record version 1, 3 or of this version: {header}")
+            panic!("a reference header of record version 1, 3, 4 or of this version: {header}")
         });
     header.replacen(then, now, 1)
 }

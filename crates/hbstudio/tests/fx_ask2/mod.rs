@@ -32,6 +32,10 @@ use std::{
 const TEST: &str = include_str!("../../../../fixtures/s9/operator/project/tests/answered.hbt");
 const RECORD: &str = include_str!("../../../../fixtures/s9/operator/answered.run.jsonl");
 const READABLE: &str = include_str!("../../../../fixtures/s9/operator/readable.cases");
+/// The header's start of each record version, by hand (`fixtures/s11/record5/`): the hand record
+/// is of version 4, and a writer of this version (5 since package LB-N) writes it with its own
+/// `record` and nothing else changed.
+const VERSIONS: &str = include_str!("../../../../fixtures/s11/record5/record-version.cases");
 const DUT: &[u8] = include_bytes!("../../../../fixtures/s1/project/duts/board_a.dut.toml");
 const SIM: &[u8] = include_bytes!("../../../../fixtures/s1/project/duts/board_a.sim.toml");
 
@@ -337,6 +341,19 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
             .unwrap_or_else(|| panic!("a case of two members: {case}"));
         record.replace(masked, written)
     });
+    let mut versions = VERSIONS.lines();
+    let (Some("hbs-record-version 2"), Some(_), Some(_), Some(four), Some(five), None) = (
+        versions.next(),
+        versions.next(),
+        versions.next(),
+        versions.next(),
+        versions.next(),
+        versions.next(),
+    ) else {
+        panic!("record version fixture shape");
+    };
+    assert_eq!(readable.matches(four).count(), 1, "a header of version 4");
+    let readable = readable.replacen(four, five, 1);
     scratch.write(&hand.join("run.jsonl"), readable.as_bytes());
     // The header of a record read as the results do, its masked members (`hbs_wire.md` 8)
     // cleared.

@@ -1,12 +1,13 @@
 //! Equipment sessions share the same descriptor, opening checks and machine lock.
 use crate::{CliError, Install};
 use hbs_machine_store::read::StoreRoot;
-use std::{io::Write, path::Path};
+use std::io::Write;
 mod bus_open;
 mod connection;
 mod discovery;
 mod drive;
 mod interactive;
+pub(crate) mod layers;
 mod manual;
 mod manual_scope;
 mod observation;
@@ -57,48 +58,6 @@ pub(super) fn invalid(
     display: impl Into<hbs_schema::language::LocalizedText>,
 ) -> CliError {
     reported(hbs_wire::control::ErrorKind::InvalidRequest, token, display)
-}
-
-pub(super) fn load_bench(
-    path: &Path,
-) -> Result<(hbs_files::InputFile, hbs_bench::Bench), CliError> {
-    let file = hbs_files::read_input_limited(path, None, hbs_files::InputClass::Bench.limits())
-        .map_err(CliError::Input)?;
-    let tree = hbs_files::parse_toml(&file.bytes).map_err(|error| CliError::Toml {
-        path: file.path.clone(),
-        error,
-    })?;
-    let expected = file
-        .path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_suffix(".bench.toml"))
-        .ok_or_else(|| {
-            error(hbs_schema::human_text!(
-                "Bench file name must be <name>.bench.toml",
-                "벤치 파일 이름은 <이름>.bench.toml이어야 함"
-            ))
-        })?;
-    let decoded = hbs_bench::decode_bench(&tree, Some(expected));
-    let bench = decoded.value.ok_or_else(|| {
-        error(hbs_schema::human_text!(
-            |lang| "Could not decode bench: {}",
-            "벤치 복호: {}",
-            decoded
-                .diagnostics
-                .iter()
-                .map(|d| format!(
-                    "{}..{} {} {}",
-                    d.range.start,
-                    d.range.end,
-                    d.kind.0,
-                    d.message_in(lang)
-                ))
-                .collect::<Vec<_>>()
-                .join(" · ")
-        ))
-    })?;
-    Ok((file, bench))
 }
 
 fn line(out: &mut dyn Write, text: impl std::fmt::Display) -> Result<(), CliError> {
@@ -186,7 +145,11 @@ fn distinct_ports<'a>(
 ) -> Result<(), hbs_schema::language::LocalizedText> {
     let mut seen = Vec::new();
     for device in devices {
-        let key = hbs_machine_store::write::DeviceKey::for_device(device).map_err(|e| {
+        // A device without an address opens no port (ADR 0057): it is no one's neighbour.
+        let Some(key) = hbs_machine_store::write::DeviceKey::for_device(device) else {
+            continue;
+        };
+        let key = key.map_err(|e| {
             hbs_schema::human_text!(
                 |lang| "{}: {}",
                 "{}: {}",
@@ -322,7 +285,13 @@ pub(crate) fn probe(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<crate::ProbeCode, CliError> {
-    let (_, bench) = load_bench(&request.bench)?;
+    let bench = layers::load(
+        &request.bench,
+        None,
+        &hbs_files::bench_layers::LocalExpect::Unchecked,
+        layers::Said::Console(&mut *err),
+    )?
+    .bench;
     before_lock(root, err)?;
     distinct_ports(&bench.devices).map_err(|why| {
         crate::text::say(err, why.text(crate::presentation::language()));
@@ -332,6 +301,30 @@ pub(crate) fn probe(
     let units = registry.snapshot.registry.units();
     let mut code = crate::ProbeCode::Answered;
     for (index, device) in bench.devices.iter().enumerate() {
+        // A device neither layer gives an address is not opened and not queried; it is not an
+        // unanswered probe either: it cannot be used (`hbs_cli.md` "P2-C · 로컬 벤치 층").
+        if device.address.is_none() {
+            let reason = layers::no_address_in(crate::presentation::language());
+            if request.redacted {
+                line(
+                    out,
+                    crate::console_format!(
+                        "Device {} probe · {reason}",
+                        "장비 {} 탐침 · {reason}",
+                        index + 1
+                    ),
+                )?;
+            }
+            line(
+                err,
+                crate::console_format!(
+                    "hbs: {} probe: {reason}",
+                    "hbs: {} 탐침: {reason}",
+                    device.name.as_str()
+                ),
+            )?;
+            continue;
+        }
         let d = BenchDriver::select(
             device,
             &registry.drivers,

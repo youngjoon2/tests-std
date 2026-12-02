@@ -95,15 +95,22 @@ fn lock_keys_normalize_addresses_and_ignore_units_names_and_identity_clues() {
     );
 
     let mut first = hbs_bench::fixtures::bench_desk3().devices.remove(0);
-    first.address.value = tcp("192.0.2.1:1234");
+    if let Some(address) = &mut first.address {
+        address.value = tcp("192.0.2.1:1234");
+    }
     first.unit = Some(1);
     first.expect = vec![(name("serial"), "EXAMPLE0001".into())];
     let mut second = first.clone();
     second.name = name("different");
     second.unit = Some(2);
     second.expect = vec![(name("serial"), "EXAMPLE0002".into())];
-    assert_eq!(DeviceKey::for_device(&first).unwrap(), key);
-    assert_eq!(DeviceKey::for_device(&second).unwrap(), key);
+    assert_eq!(DeviceKey::for_device(&first), Some(Ok(key.clone())));
+    assert_eq!(DeviceKey::for_device(&second), Some(Ok(key)));
+    // ADR 0057 (package LB-N): a device neither bench layer gives an address has no key; no
+    // other key stands in for it.
+    let mut unaddressed = first;
+    unaddressed.address = None;
+    assert_eq!(DeviceKey::for_device(&unaddressed), None);
 }
 
 #[test]

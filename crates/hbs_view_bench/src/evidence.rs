@@ -92,6 +92,10 @@ fn source(lang: hbs_ui::UiLanguage, s: &S) -> &'static str {
             hbs_schema::language::StatusWord::ManualSessionLimit.label_with(lang.labels())
         }
         S::BenchFile => hbs_schema::language::StatusWord::BenchFile.label_with(lang.labels()),
+        // ADR 0057: a value the bench's local layer wrote (the panel's per-value layer is LB-G's).
+        S::BenchLocal => {
+            hbs_schema::language::StatusWord::BenchLocalLayer.label_with(lang.labels())
+        }
         S::Profile => hbs_schema::language::StatusWord::DutProfile.label_with(lang.labels()),
         S::DriverDeclaration => {
             hbs_schema::language::StatusWord::DriverDeclaration.label_with(lang.labels())
@@ -308,6 +312,10 @@ pub(super) fn describe(
                     "Unavailable (file could not be read)",
                     "쓸 수 없음(파일을 읽지 못함)",
                 ),
+                // ADR 0057: neither bench layer gives the device an address.
+                hbs_station::EvidenceAbsence::NoAddress => {
+                    lang.label("Unavailable (no address)", "쓸 수 없음(주소 없음)")
+                }
             })
             .into_owned(),
         );
@@ -512,6 +520,7 @@ mod vocabulary {
         );
         for (source, expected) in [
             (S::BenchFile, "벤치 파일"),
+            (S::BenchLocal, "벤치 로컬 층"),
             (S::Profile, "DUT 프로필"),
             (S::DriverDeclaration, "드라이버 선언"),
             (S::Engine, "엔진"),

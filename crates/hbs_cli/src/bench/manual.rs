@@ -34,6 +34,10 @@ impl Binding {
                 device.name.as_str(),
                 &device.expected,
                 &device.reported,
+                selection
+                    .layers
+                    .iter()
+                    .find(|layer| layer.device == device.name),
             ));
             let driver = selection
                 .bench

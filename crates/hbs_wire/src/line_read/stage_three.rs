@@ -6,8 +6,9 @@ use hbs_record::{
     ConnectionAction, ConnectionEvent, ControlLoss, ControlLostEvent, DeviceIdentity,
     IdentityLabel, IdentityReport, JobCheck, JournalFailureEvent, LadderEvent, LadderStep,
     NodeErrorEvent, NodePhase, NotRunEvent, NotRunReason, PauseAction, PauseEvent, RunEndEvent,
-    StopEvent, StopKind, VerificationLevel,
+    StopEvent, StopKind, VerificationLevel, version5::DeviceLayers,
 };
+use hbs_schema::BenchLayer;
 
 pub(super) fn optional<'n, 'a, T>(
     fields: &mut Fields<'n, 'a>,
@@ -116,8 +117,28 @@ pub(super) fn bench(fields: &mut Fields<'_, '_>) -> Result<BenchHeader, WireErro
                         _ => Err(WireError::WrongType { field: "kind" }),
                     }
                 })?,
+                layer: optional(fields, "layer", device_layers)?,
             })
         })?,
+    })
+}
+
+/// `layer` of a header device (record version 5, ADR 0057): the layer of each key that has a
+/// value, `shared` or `local`. Another spelling has no place in a record (4.3).
+fn device_layers(fields: &mut Fields<'_, '_>) -> Result<DeviceLayers, WireError> {
+    let mut layer = |key: &'static str| -> Result<Option<BenchLayer>, WireError> {
+        fields
+            .opt(key)
+            .map(|node| {
+                BenchLayer::parse(&node.string(key)?).ok_or(WireError::WrongType { field: key })
+            })
+            .transpose()
+    };
+    Ok(DeviceLayers {
+        address: layer("address")?,
+        unit: layer("unit")?,
+        expect: layer("expect")?,
+        settings: layer("settings")?,
     })
 }
 fn timestamp(fields: &mut Fields<'_, '_>) -> Result<(Nanos, ClockName), WireError> {

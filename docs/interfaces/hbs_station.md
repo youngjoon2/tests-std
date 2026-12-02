@@ -197,6 +197,8 @@ Station의 표면은 바뀌지 않는다. AI가 시킨 벤치 조작(`bench_disc
 
 구현은 꾸러미 LB-N(엔진 쪽)과 LB-G(모델과 화면)다.
 
+**상태(LB-N 뒤).** 엔진 쪽은 구현되었다(`hbs_cli.md`의 「P2-C · 로컬 벤치 층」). 모델은 아직 로컬 층을 읽지 않는다: `Station::bench_files`가 짓는 `BenchFiles`의 `bench_local`은 `None`이다(LB-N은 새 멤버를 구조체 식에 더했을 뿐이다). 그래서 LB-G 전에는 로컬 층이 있는 벤치의 사전 점검과 연결을 엔진이 `bench_local_mismatch`로 거부한다: 공용 층만으로 진행하지 않는다. 아래 읽기와 스냅샷은 LB-G가 넣는다.
+
 - **읽기.** 벤치를 고르고 연결할 때 모델은 공용 층과 그 곁의 로컬 층을 읽는다(`hbs_files::read_bench_layers`, `Unchecked`). 읽은 로컬 층의 경로와 다이제스트를 `bench.preflight`·`bench.connect`의 `bench_local`로 싣고, 없으면 싣지 않는다(`hbs_wire.md`의 「P2-C」). 엔진이 `bench_local_mismatch`로 거부하면 그 글 그대로 보이고 연결하지 않는다(다시 읽고 사람이 다시 누른다).
 - **스냅샷.** 장비마다 값의 층을 지닌다: 주소, unit, 기대 신원, 설정 각각 `벤치 파일` / `벤치 로컬 층`, 값이 없으면 없음. 엔진 관찰의 근거(`source` `bench_local`)가 오면 그것이 이긴다: 모델이 읽은 것과 엔진이 쓴 것이 다르면 엔진의 것이다(그리고 그 차이는 `bench_local_mismatch`가 이미 막았다).
 - **주소 없음.** 관찰 근거의 `unavailable` `no_address`인 장비는 `쓸 수 없음(주소 없음)`이다. 연결 단추는 그 장비 때문에 꺼지지 않는다(그 장비만 쓸 수 없다). 벤치 실행은 엔진의 사전 점검이 거부한다.

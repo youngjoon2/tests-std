@@ -131,9 +131,11 @@ fn assert_is(folder: &Path, reference: &str, context: &str) {
         expected.len(),
         "{context}: lines of the record"
     );
+    // The hand references are of record version 4: as a writer of this version writes them
+    // (LB-N raised it to 5; only the header's `record` changes).
     assert_eq!(
         hbs_wire::record::mask_header(&written[0]).unwrap(),
-        expected[0],
+        support::reversioned(expected[0]),
         "{context}: the header"
     );
     for (n, (line, hand)) in written.iter().zip(&expected).enumerate().skip(1) {

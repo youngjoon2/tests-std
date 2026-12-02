@@ -1279,4 +1279,10 @@ pub mod bench_layers {                             // hbs_files::bench_layers (�
 
 ### 41.4 시험
 
-이 판: `tests/bench_layers`의 `the_bench_layer_reads_are_skeletons`(골격의 답). LB-N: 짝의 이름, 없음과 읽기 실패의 구별(한글과 빈칸이 든 스크래치 폴더, 권한 없는 파일은 만들지 않고 폴더 자리로), 두 다이제스트의 다름과 있음·없음의 다름, 한도. SUITE-N1·N2: 묶음의 줄(손 값), 묶음 없는 실행의 글이 바이트 그대로임.
+P2-C 판: `tests/bench_layers`의 `the_bench_layer_reads_are_skeletons`(골격의 답). LB-N이 그 시험을 동작의 시험으로 바꿨다(`tests/bench_layers`): `the_local_layer_is_beside_the_shared_one_and_nowhere_else`(짝의 이름), `absent_is_only_a_name_the_system_does_not_have`(없음과 읽기 실패의 구별, 한글과 빈칸이 든 스크래치 폴더, 권한 없는 파일은 만들지 않고 폴더 자리로), `what_the_client_saw_must_be_what_is_read`(두 다이제스트의 다름과 있음·없음의 다름), `the_local_layer_is_read_under_the_bench_text_limits`(한도), `the_hand_layers_read_from_their_bytes_give_the_hand_answers`(`fixtures/s11/bench_layers/`의 손 사례를 이 크레이트의 TOML 읽기로). `tests/file_kinds`와 `tests/input_limits`가 `FileKind::BenchLocal`과 `InputClass::BenchLocal`을 본다. SUITE-N1·N2: 묶음의 줄(손 값), 묶음 없는 실행의 글이 바이트 그대로임.
+
+### 41.5 LB-N이 정한 읽기
+
+- **상태.** `bench_local_beside`, `read_bench_layers`는 진짜이고 `BenchLayerError::NotInThisStage`는 없앴다. `FileKind::BenchLocal`과 `InputClass::BenchLocal`(한도는 `Bench`와 같은 글 한도)을 더했다. `InputClass::Suite`와 `FileKind::Suite`는 SUITE-N2의 몫이다.
+- **짝의 글.** 짝의 경로는 받은 경로의 글에서 끝의 `.bench.toml`을 `.bench.local.toml`로 바꾼 것이다: 부르는 쪽이 쓴 구분자(`/`, `\`)가 그대로다(`hbs_cli`의 첫 줄과 진단 줄이 공용 층과 같은 꼴로 짝을 이름 짓는다). 그래서 경로의 글이 그 마지막 조각으로 끝나야 한다: 끝에 구분자가 붙은 경로(`benches/desk3.bench.toml/`)나 유니코드가 아닌 경로는 `NotBenchName`이다.
+- **없음.** 없음은 시스템이 그 이름이 없다고 답한 때(`io::ErrorKind::NotFound`)뿐이다. 그 밖의 실패는 한도 있는 읽기의 오류(`InputError::Limit` 또는 시스템 글의 `InputError::Read`)로 `Local`이다. 로컬 층을 읽지 못하면 기대(`LocalExpect`)를 보기 전에 그 오류다.

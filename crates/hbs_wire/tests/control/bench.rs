@@ -126,6 +126,7 @@ fn bench_files_require_a_profile_for_both_directions() {
             path: "demo.bench".into(),
             sha256: "b".repeat(64),
         },
+        bench_local: None,
         profile_chain: vec![],
     };
     assert!(empty.encode().is_err());
@@ -201,7 +202,7 @@ fn bench_file_order_and_optional_observation_values_match_hand_bytes() {
         path: name.into(),
         sha256: digest.clone(),
     };
-    check(BenchFiles{manual:None,bench:file("station"), profile_chain: vec![file("dut"),file("parent")]},
+    check(BenchFiles{manual:None,bench:file("station"),bench_local:None, profile_chain: vec![file("dut"),file("parent")]},
         &r#"{"bench":{"path":"station","sha256":"DIGEST"},"profile_chain":[{"path":"dut","sha256":"DIGEST"},{"path":"parent","sha256":"DIGEST"}]}"#.replace("DIGEST",&digest));
     check(BenchObservation {
         session: 17,revision:Some(8),idle_time:None,closed:false,state:Known::Known(BenchPhase::Armed),

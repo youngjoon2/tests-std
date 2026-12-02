@@ -11,7 +11,7 @@ use hbs_files::{
 use crate::support::{remove, scratch, write};
 
 #[test]
-fn all_fifteen_budgets_match_the_hand_table() {
+fn all_sixteen_budgets_match_the_hand_table() {
     use InputClass::*;
     let classes = [
         Test,
@@ -20,6 +20,8 @@ fn all_fifteen_budgets_match_the_hand_table() {
         DutLayer,
         SimModel,
         Bench,
+        // ADR 0057 (package LB-N): the local layer of a bench, the same text budget.
+        BenchLocal,
         Project,
         Manifest,
         TypeFile,

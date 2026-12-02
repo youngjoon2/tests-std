@@ -1526,12 +1526,14 @@ profile_edit는 같은 원문의 파서 트리와 바이트를 앞뒤 한 쌍씩
 
 [ADR 0057](../adr/0057-local-bench-layer.md)의 순수 몫이다. 파일을 읽는 것은 `hbs_files`(`hbs_files.md`의 「로컬 벤치 층의 짝 파일」), 엔진 제어의 몸은 `hbs_wire.md`의 「P2-C」, 기록은 `hbs_record.md`의 「기록 판 5」다. 구현은 꾸러미 LB-N이고 안전 별도 검토를 받는다.
 
+**상태(LB-N 뒤).** 이 절의 본문은 모두 진짜다: 판 2의 `decode_bench`, `decode_bench_local`, `layer_bench`. 골격 `S`와 그 답은 없앴다. 종류 `not-in-this-stage`는 34절의 골격(SUITE-N1)만 쓴다. 구현이 정한 읽기는 33.8절이다.
+
 ### 33.1 공용 층의 판 2 (`decode_bench`)
 
 - `schema`는 1이나 2다. 그 밖의 정수는 `schema-unknown`(4절과 같다).
 - 판 1은 19절 그대로다: `address`가 필수다.
 - 판 2는 `[device.<이름>]`의 `address`가 선택이다. 그 밖의 키, 확인, 진단은 판 1과 같다.
-- 모델: `Device::address`가 `Option<Spanned<Address>>`가 된다(LB-N). 판 1 파일의 복호한 값에서는 언제나 `Some`이다. `None`은 "공용 층이 주소를 쓰지 않음"이고 기본 주소로 채우지 않는다.
+- 모델: `Device::address`가 `Option<Spanned<Address>>`가 된다(LB-N이 바꿨다). 판 1 파일의 복호한 값에서는 언제나 `Some`이다. `None`은 "공용 층이 주소를 쓰지 않음"이고 기본 주소로 채우지 않는다.
 
 ### 33.2 로컬 층 파일 (`decode_bench_local`)
 
@@ -1562,7 +1564,7 @@ profile_edit는 같은 원문의 파서 트리와 바이트를 앞뒤 한 쌍씩
 
 ### 33.3 합침 (`layer_bench`)
 
-`layer_bench(shared, local)`는 공용 층의 복호한 값과 로컬 층의 복호한 값(없으면 `None`)을 합친다. 진짜 본문은 LB-N이 넣는다.
+`layer_bench(shared, local)`는 공용 층의 복호한 값과 로컬 층의 복호한 값(없으면 `None`)을 합친다. 진짜 본문은 LB-N이 넣었다.
 
 1. `local`이 `None`이면 답은 `shared` 그대로이고 모든 장비의 층은 값이 있는 키마다 `Shared`다.
 2. 로컬 층의 `bench`가 공용 층의 `name`과 다르면 `name-mismatch`(로컬 파일의 `bench` 값 범위)이고 값이 없다. 파일 이름의 규칙(33.2)이 같은 것을 보므로, 손으로 지은 값에서만 서는 진단이다.
@@ -1586,7 +1588,7 @@ pub mod local {                                    // hbs_bench::local (골격: 
 }
 ```
 
-`S`는 이 판의 골격이다: 진단 `not-in-this-stage`(error, structure, 범위 `0..0`) 하나와 값 `None`을 답한다. LB-N이 진짜 본문으로 바꾸고 그 갈래와 종류를 없앤다(12절의 앞 판과 같은 길).
+`S`는 계약 변경 P2-C 판의 골격이었다: 진단 `not-in-this-stage`(error, structure, 범위 `0..0`) 하나와 값 `None`을 답했다. LB-N이 진짜 본문으로 바꿨다. 종류 `not-in-this-stage`와 `BenchKind::NotInThisStage`는 34절의 골격이 아직 쓰므로 남았고 SUITE-N1이 없앤다(12절의 앞 판과 같은 길).
 
 ### 33.4 주소가 없는 장비
 
@@ -1603,7 +1605,7 @@ pub mod local {                                    // hbs_bench::local (골격: 
 |---|---|---|---|---|
 | `local-key-not-allowed` | error | structure | 그 키 | 33.2절 |
 | `local-device-unknown` | error | binding | 로컬 파일의 장비 이름 | 33.3절 |
-| `not-in-this-stage` | error | structure | `0..0` | 33.3절과 34절의 골격(LB-N, SUITE-N1이 없앤다) |
+| `not-in-this-stage` | error | structure | `0..0` | 34절의 골격(SUITE-N1이 없앤다). 33.3절의 골격은 LB-N이 없앴다 |
 
 `BenchKind`의 갈래는 `LocalKeyNotAllowed`, `LocalDeviceUnknown`, `NotInThisStage`이고, 셋을 더해 41개다(28절의 37개에 FX 꾸러미들이 더한 하나, 이 절의 셋).
 
@@ -1614,7 +1616,15 @@ pub mod local {                                    // hbs_bench::local (골격: 
 - 받는 두 층: `desk3.bench.toml`(판 2)과 `desk3.bench.local.toml`. 합친 값과 층의 기대는 `layered.cases`다(`<장비>|<키>|<층>|<값>`, 층 `none`은 두 층 모두 주소 없음).
 - 설계 14장의 로컬 층: `example/desk3.bench.local.toml`은 설계 14장의 블록과 바이트로 같고(`tests/example`의 `the_local_layer_of_design_14_is_its_fixture`), `fixtures/s2/example/benches/desk3.bench.toml`(판 1) 위에 놓인다.
 - 거부하는 로컬 층 여섯: `refused/<경우>/desk3.bench.local.toml`과 `expected.diag`(`hbs-diag 1`의 한 줄: 위치, 심각도, 층, 종류, 범위).
-- 이 판의 시험: `tests/kind`(종류 41개의 철자), `tests/skeleton`의 `the_local_layer_and_the_suite_decoders_are_skeletons`(골격의 답), `tests/example`의 설계 14장 블록. 동작의 시험(표마다 행마다, 합침의 표, 거부 여섯의 진단)은 LB-N이 쓴다.
+- P2-C 판의 시험: `tests/kind`(종류 41개의 철자), `tests/example`의 설계 14장 블록. 골격의 답을 보던 `tests/skeleton`의 시험은 LB-N 뒤로 묶음 파일만 본다(`the_suite_decoder_is_a_skeleton`).
+- LB-N의 시험(`tests/local_layers`, 손 파일의 나무는 `TreeBuilder`로 토큰마다 선언): `the_two_hand_layers_make_the_values_and_layers_of_layered_cases`(합침의 표 줄마다), `the_shared_layer_of_schema_2_may_leave_the_address_out`(판 1의 `key-missing`, 판 3의 `schema-unknown`), `each_refused_local_layer_gives_its_hand_diagnostics`(거부 여섯의 `expected.diag`), `a_refused_local_layer_makes_no_bench`, `without_a_local_value_the_bench_is_the_shared_one`, `an_empty_local_expect_clears_the_shared_one`, `the_keys_of_a_local_device_are_checked_as_the_shared_ones`, `design_14s_local_layer_lies_on_the_example_bench`, 속성 시험 `each_key_is_the_local_one_when_written_and_the_shared_one_otherwise`. 실제 TOML 읽기(`hbs_files::parse_toml`)로 같은 손 사례를 맞추는 것은 `hbs_files`의 `tests/bench_layers`다.
+
+### 33.8 LB-N이 정한 읽기
+
+- **판 2와 주소.** 장비가 `address`를 써야 하는지는 `schema`가 정한다: 1이면 필수, 2이면 선택이다. `schema` 자체에 진단이 있으면(없음, 모르는 수, 정수 아님) 이 확인은 하지 않는다(값에 진단이 있으면 그 값에 기대는 확인을 하지 않는다는 7절의 규칙). 판 2 앞에는 모르는 `schema`에도 `address`의 `key-missing`이 함께 섰다. 벤치 파일의 `schema-unknown` 글은 아는 번호 둘(1, 2)을 말한다. 로컬 층의 것은 1을 말한다.
+- **비어 있는 공용 `expect`.** 모델(`Device::expect`)은 쓰지 않은 것과 `expect = {}`를 가르지 않는다. 그래서 공용 층의 단서 없는 `expect`는 값이 없고 층도 없다. 로컬 층의 `expect = {}`는 선언이다: 값은 빈 목록이고 층은 `local`이다.
+- **범위.** 로컬 층 장비의 이름(`LocalDevice::name`)의 범위는 그 키(`[device.psu1]`의 `psu1`)이고 `local-device-unknown`이 그 범위에 선다. 합친 벤치에서 값의 범위는 그 값을 쓴 층의 파일의 것이다. `layer_bench`의 `name-mismatch` 글은 공용 층의 이름을 든다.
+- **모든 진단.** `layer_bench`는 이름이 다른 것과 모르는 장비를 모두 알린다(처음 것에서 멈추지 않는다).
 
 ## 34. 실행 묶음 파일 (계약 변경 P2-C, ADR 0058)
 

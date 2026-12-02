@@ -394,20 +394,61 @@ pub fn check_bench(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<CheckCode, CliError> {
-    let (file, tree, document) = loader::bench_file(&request.bench, install, err)?;
-    let Some(name) = bench_name(&file.path) else {
-        let detail = crate::console_format!(
-            "bench file name must be <name>.bench.toml",
-            "벤치 파일의 파일 이름은 <이름>.bench.toml이어야 한다"
-        );
-        say(err, &format!("hbs: {}: {detail}", file.path.display()));
-        return Err(CliError::RunOption {
-            option: "--bench",
-            detail,
-        });
-    };
+    let (shared, local) = loader::bench_file(&request.bench, install, err)?;
+    let loader::BenchText {
+        file,
+        tree,
+        document,
+    } = shared;
+    // `read_bench_layers` gave the file a name `<name>.bench.toml` with a name in front.
+    let name = bench_name(&file.path).unwrap_or_default();
     let decoded = hbs_bench::decode_bench(&tree, Some(name));
     let mut findings = written(err, &file.path, &document, &decoded.diagnostics);
+    // ADR 0057: the local layer's findings are the command's error (exit 2), after its lines;
+    // the bench is not checked with its shared layer alone.
+    let decoded = match &local {
+        None => decoded
+            .value
+            .map(|bench| hbs_bench::local::layer_bench(&bench, None)),
+        Some(local) => {
+            let read = hbs_bench::local::decode_bench_local(&local.tree, Some(name));
+            let mut found = read.diagnostics.clone();
+            let layered = match (&decoded.value, &read.value) {
+                (Some(bench), Some(written_local)) => {
+                    let layered = hbs_bench::local::layer_bench(bench, Some(written_local));
+                    found.extend(layered.diagnostics.iter().cloned());
+                    Some(layered)
+                }
+                _ => None,
+            };
+            if found.iter().any(|f| f.severity == Severity::Error) || read.value.is_none() {
+                written(err, &local.file.path, &local.document, &found);
+                let error = CliError::from(crate::BenchLayerFault::Problems {
+                    path: local.file.path.clone(),
+                    count: found
+                        .iter()
+                        .filter(|f| f.severity == Severity::Error)
+                        .count(),
+                    found: LocalizedText::render(|lang| {
+                        found
+                            .iter()
+                            .map(|d| format!("{} {}", d.kind.0, d.message_in(lang)))
+                            .collect::<Vec<_>>()
+                            .join(" · ")
+                    }),
+                });
+                say(err, &text::bench_error(&error));
+                return Err(error);
+            }
+            layered
+        }
+    };
+    let decoded = hbs_schema::Decoded {
+        value: decoded
+            .and_then(|layered| layered.value)
+            .map(|layered| layered.bench),
+        diagnostics: Vec::new(),
+    };
     let context = loader::bench_context(&file.path, install, err)?;
     findings |= context.findings;
     let registry = &context.registry;
