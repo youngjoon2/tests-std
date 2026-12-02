@@ -1,0 +1,6 @@
+# LOAD-4N: two hbs_cli tests that fail under load or test order (J148)
+base 9b230f7c4ea796c673e9d971b26f78c2c6ea7839
+path crates/hbs_cli/**
+path crates/hbs_testkit/**
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_testkit.md
