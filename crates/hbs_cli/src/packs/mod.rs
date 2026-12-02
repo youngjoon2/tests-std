@@ -12,6 +12,7 @@ use std::{
 
 pub(crate) mod command;
 mod command_test;
+mod command_vectors;
 mod install;
 pub(crate) mod management;
 mod projection;

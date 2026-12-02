@@ -2,7 +2,7 @@
 
 main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리도 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 남은 후속의 정리(FU3-UI `0a89496`부터 FU3-LIC `7edf2ef`까지)가 바꾼 자리는 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 개수는 다시 세지 않았다. 그 뒤의 병합(FU3-CONF `baf777ae`와 독립 리뷰 뒤의 고침 FU3-FIX-B `3495a78a`, FU3-FIX-C `c9fed135`, FU3-FIX-A `899fadf5`)이 바꾼 자리는 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄고, 이때도 개수는 다시 세지 않았다. 세 번째 블랙박스 검토 뒤의 고침(BB3-FIX-OP `9b07295a`부터 BB3-FIX-REST `6756685e`까지)이 바꾼 자리(`hbs_rpc`의 `said.rs`, `hbs_files`의 `held_path.rs`, `hbs_link`, `hbs_control_mcp`, `hbs_cli`, `hbs_testkit`)는 꾸러미 BB3-FIX-DOC가 main `6756685e`의 코드로 맞췄다. 개수는 다시 세지 않았다.
 
-이 파일은 IO 계층 열둘, 창 없는 실행 파일 다섯, 개발 전용 `hbs_testkit`, 그리고 시험과 실행이 읽는 데이터 폴더 넷(`packs/`, `templates/`, `conformance/`, `fixtures/`)이 코드의 어느 파일에 있는지를 적는다. 지켜야 할 것(경로, 계층, DR-1~DR-8, I1~I15)은 [overview.md](../overview.md), 크레이트의 책임은 [설계 11장](../../design/11-modules.md), 계약 목록은 [interfaces.md](../interfaces.md)에 있다. 여기서는 되풀이하지 않고 가리킨다.
+이 파일은 IO 계층 열둘, 창 없는 실행 파일 여섯, 개발 전용 `hbs_testkit`, 그리고 시험과 실행이 읽는 데이터 폴더 넷(`packs/`, `templates/`, `conformance/`, `fixtures/`)이 코드의 어느 파일에 있는지를 적는다. 실행 파일의 여섯째 `hbs_cmd_calc`와 `packs/calc`는 꾸러미 CALC-N2가 더했다(개수는 다시 세지 않았다. 그 크레이트의 행은 그 꾸러미의 트리에서 센 것이다). 지켜야 할 것(경로, 계층, DR-1~DR-8, I1~I15)은 [overview.md](../overview.md), 크레이트의 책임은 [설계 11장](../../design/11-modules.md), 계약 목록은 [interfaces.md](../interfaces.md)에 있다. 여기서는 되풀이하지 않고 가리킨다.
 
 | 지도 | 다루는 것 |
 |---|---|
@@ -18,9 +18,9 @@ main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 �
 | 계층 | 크레이트 |
 |---|---|
 | IO | [hbs_rpc](#hbs_rpc), [hbs_wire](#hbs_wire), [hbs_files](#hbs_files), [hbs_run_store](#hbs_run_store), [hbs_machine_store](#hbs_machine_store), [hbs_link](#hbs_link), [hbs_engine_client](#hbs_engine_client), [hbs_adapter](#hbs_adapter), [hbs_transport](#hbs_transport), [hbs_agent](#hbs_agent), [hbs_knowledge_mcp](#hbs_knowledge_mcp), [hbs_control_mcp](#hbs_control_mcp) |
-| 실행 파일(창 없음) | [hbs_cli](#hbs_cli), [hbs_simhost](#hbs_simhost), [hbs_driver_std](#hbs_driver_std), [hbs_driver_gdb](#hbs_driver_gdb), [hbs_driver_t32](#hbs_driver_t32) |
+| 실행 파일(창 없음) | [hbs_cli](#hbs_cli), [hbs_simhost](#hbs_simhost), [hbs_driver_std](#hbs_driver_std), [hbs_driver_gdb](#hbs_driver_gdb), [hbs_driver_t32](#hbs_driver_t32), [hbs_cmd_calc](#hbs_cmd_calc) |
 | 개발 전용 | [hbs_testkit](#hbs_testkit) |
-| 데이터 | [packs/std](#packsstd), [templates](#templates), [conformance](#conformance), [fixtures](#fixtures) |
+| 데이터 | [packs/std](#packsstd), [packs/calc](#packscalc), [templates](#templates), [conformance](#conformance), [fixtures](#fixtures) |
 
 ## 공통 사항
 
@@ -68,6 +68,7 @@ flowchart LR
     dstd["hbs_driver_std"]
     dgdb["hbs_driver_gdb"]
     dt32["hbs_driver_t32"]
+    calc["hbs_cmd_calc (hbs-cmd-calc.exe)"]
   end
   subgraph IO[IO]
     rpc[hbs_rpc]
@@ -105,6 +106,8 @@ flowchart LR
   dt32 --> transport
   dt32 --> wire
   dt32 --> files
+  calc --> rpc
+  calc --> wire
   runstore --> wire
   runstore --> files
   mstore --> files
@@ -146,6 +149,7 @@ flowchart LR
 | `hbs_driver_std` | 실행 파일 | `hbs-driver-std.exe` | 12 / 4058 | 9 / 2493 | [hbs_driver_std.md](../../interfaces/hbs_driver_std.md) |
 | `hbs_driver_gdb` | 실행 파일 | `hbs-driver-gdb.exe` | 5 / 1848 | 2 / 608 | [hbs_driver_gdb.md](../../interfaces/hbs_driver_gdb.md) |
 | `hbs_driver_t32` | 실행 파일 | `hbs-driver-t32.exe` | 5 / 1050 | 2 / 614 | [hbs_driver_t32.md](../../interfaces/hbs_driver_t32.md) |
+| `hbs_cmd_calc` | 실행 파일 | `hbs-cmd-calc.exe`(제품 팩 `calc`의 프로그램) | 5 / 1635 | 2 / 132 | [hbs_catalog.md](../../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059) 「계산 코드 명령 팩 `calc`」 |
 | `hbs_testkit` | 개발 전용 | `hbs-peer.exe`(시험 전용), cdylib `hbs_testkit.dll` | 15 / 4110 | 11 / 2006 | [hbs_testkit.md](../../interfaces/hbs_testkit.md) |
 
 `tests` 칸은 `tests/` 아래 `.rs` 파일만 센다(데이터 파일 제외). 실행 파일의 이름은 `Cargo.toml`의 `[[bin]]`이고, 없으면 `src/main.rs`의 기본 이름(패키지 이름)이다.
@@ -791,7 +795,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `bench/observation.rs` | 디스크에서 읽은 선언과 이 세션이 관찰한 것을 가르기, 보호의 되읽기 | 내부 |
 | `bench/recovery.rs` | `hbs safe --bench`와 `bench.recover`: 끊긴 실행이 기록한 계획만 다시 실행 | `safe` |
 | `packs/mod.rs` | 호스트의 팩 명령(저장 뿌리와 설치 경로는 명시 입력) | 내부 |
-| `packs/testing.rs`, `packs/projection.rs`, `packs/command_test.rs` | `hbs pack test`: 선언한 스키마만 적합성 사례로, 코드 명령 팩의 프로토콜 적합성. 메모리 벡터의 까닭은 콘솔 언어이고 연결 고장은 `hbs_link::command::Fault`의 `words`다(꾸러미 FU3-ENG). 카탈로그의 고장은 그 철자(`projection.rs`) | 내부 |
+| `packs/testing.rs`, `packs/projection.rs`, `packs/command_test.rs`, `packs/command_vectors.rs` | `hbs pack test`: 선언한 스키마만 적합성 사례로, 코드 명령 팩의 프로토콜 적합성. 메모리 벡터의 까닭은 콘솔 언어이고 연결 고장은 `hbs_link::command::Fault`의 `words`다(꾸러미 FU3-ENG). 카탈로그의 고장은 그 철자(`projection.rs`). 꾸러미 CALC-N2: 손 계산 벡터(`command_vectors.rs`가 파일을 사례로 읽고, 사례의 인자를 선언의 타입으로 읽고, 답을 철자로 견준다. `command_test.rs`가 형식 벡터 뒤에 한 연결에서 돌린다), 계산 명령의 형식 벡터는 그 명령의 첫 `outputs` 사례의 인자, 확인된 제품 자리의 팩은 허용 기록 없이(`pinned_for_test`) | 내부 |
 | `packs/trust.rs` | `hbs pack enable`, `hbs pack dev`(같은 확인에 개발 중 기록, 프로젝트 자리만), `hbs pack disable`(그 팩의 허용을 모두 거둠)과 `hbs pack list`: 사람의 확인, 신뢰 기록. `pack list <폴더>`는 위의 프로젝트를 찾기 전에 `given_folder`가 그 경로가 폴더인지 보고, 아니면(없는 경로, 파일) `쓸 수 없음(폴더 없음)` / `Unavailable (No such folder)`로 아무것도 쓰지 않고 2다(검토 BB3-FN의 F8, 꾸러미 BB3-FIX-FN. 앞에는 프로젝트 안의 없는 폴더가 부모 프로젝트의 팩을 0으로 보였다) | 내부 `given_folder` |
 | `packs/management.rs`, `packs/management/tests.rs` | 엔진 모드의 팩 관리자: 게시와 신뢰 변경. 기대 다이제스트(`expected_digest`)를 견주고(`stated`, `mismatch`), zip은 `from_archive`가 준비 폴더로 풀어 같은 길(`act`)로 검사·설치한 뒤 준비 폴더를 지운다(ADR 0060) | 내부 |
 | `packs/install.rs` | `hbs pack digest`와 `hbs pack install --expect`: 폴더의 팩 다이제스트나 zip의 SHA-256을 짓고 견준 뒤 `management::apply`로 검사와 설치 | 내부 |
@@ -996,6 +1000,41 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 **시험.** 대상 `tests/states.rs`와 `native`, `template`(디버거 팩 템플릿 `templates/t32_debugger/`의 매니페스트, 빈 배치와 다이제스트가 아닌 자리 표시, 시험용 DLL의 다이제스트를 적은 템플릿이 열리는 것, 꾸러미 ONB-2). fixture 폴더: `fixtures/s3`, `s5`, `conformance/debugger@1.vectors`, `templates/t32_debugger/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_t32 --all-features`.
 
+## hbs_cmd_calc
+
+| 항목 | 내용 |
+|---|---|
+| 경로 | `crates/hbs_cmd_calc` |
+| 계층 | 실행 파일(창 없음) |
+| 실행 파일 | `hbs-cmd-calc.exe`, 진입점 `src/main.rs`(라이브러리 없음) |
+| 계약 | 39의 넓힘(P2-C): [hbs_catalog.md](../../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059) 「계산 코드 명령 팩 `calc`」, 묶음 D [hbs_wire.md](../../interfaces/hbs_wire.md) 32절과 「P2-C」, [ADR 0059](../../adr/0059-calc-code-commands.md) |
+| 책임(설계 11장) | 제품 팩 `calc`의 계산 코드 명령 프로그램: 묶음 D를 stdio로 말하고 인자만으로 값을 낸다 |
+| `src` | 5 파일, 1635줄(꾸러미 CALC-N2의 트리) |
+
+**의존.** `hbs_schema`(`Decimal`, `Quantity`, 제품 단위표), `hbs_rpc`(`serve_stdio`), `hbs_wire`(묶음 D와 `initialize`의 코덱, 인자의 읽기 `arg_from_wire`, 값의 철자 `value_to_wire`), `futures`(`block_on`), `regex`(이 크레이트에만, 기능 `std`·`unicode-perl`·`unicode-case`). 계층 규칙 9: 장비, 엔진, 링크, 저장소, 모델, UI 크레이트에 닿지 않는다(`layers.json`의 reach 규칙). 쓰는 쪽: 없다(실행 파일). `hbs_cli`의 시험이 그 실행 파일을 쓴다(`testBins.map`).
+
+**바이너리.**
+
+| 이름 | 진입점 | 인자 | 띄우는 쪽 |
+|---|---|---|---|
+| `hbs-cmd-calc` | `src/main.rs` | 없음 | `hbs.exe`가 제품 팩 `calc`의 코드 명령 프로세스로(`hbs_cli`의 `packs/command/host.rs`, `hbs pack test`의 `packs/command_test.rs`). 팩 폴더 `packs\calc\`의 `bin\` |
+
+**모듈.**
+
+| 파일 | 하는 일 | 대표 |
+|---|---|---|
+| `main.rs` | `serve::run`의 종료 코드로 끝난다 | |
+| `serve.rs` | stdio의 묶음 D: `initialize`(프로토콜 1, 한 번, 받은 `manifest_sha256`을 돌려줌), `command.run`(결과 `done`과 출력 `value` 하나, 또는 `failed`와 `detail`), 그 밖의 거부(오류 답 `rejected`·`unsupported`와 까닭 글). 요청마다 답을 다 쓴 뒤 다음을 받는다. stdin EOF면 0, 연결이 깨지면 1과 stderr 한 줄 | `run` |
+| `calc.rs` | 명령 열둘: 선언대로 인자 읽기(`Args`: `quantity`는 그 단위의 차원, `like:a`는 `a`의 차원, 제품 단위표의 단위만), 계산, 닫힌 까닭 여덟 | `run`, `Failure`, `Refusal`, `Stop` |
+| `number.rs` | 정규형 철자, 유효숫자 12자리 짝수 쪽 반올림의 나눗셈(긴 나눗셈, `u128` 안), 캡처한 수(앞자리 0, 12자리 반올림)와 정수(십진·16진) | `canonical`, `quotient`, `read_number`, `read_int`, `Base`, `SIGNIFICANT` |
+| `pattern.rs` | 정규식: 크기 한도 `PATTERN_SIZE_MAX`(1 MiB) 안의 컴파일, 어디든 맞음, 캡처 무리 하나의 첫 맞음 | `compile`, `matches`, `captured`, `PATTERN_SIZE_MAX` |
+
+**입구.** 실행 파일이 하나뿐이다. 명령 하나를 고치려면 `calc.rs`의 `run`의 갈래와 `packs/calc/pack.toml`의 선언이 같아야 한다(매니페스트는 손 fixture의 바이트이고 계약 변경 꾸러미의 몫이다). 같음은 `hbs_cli`의 `tests/calc/product.rs`(형식 벡터와 손 계산 벡터)가 본다.
+
+**주의.** 정규식 크레이트는 이 크레이트에만 있다(api 규칙 `regex-only-in-calc`). 부동소수를 쓰지 않는다. 담지 못하는 수는 `overflow`이고 0이나 빈 글로 바꾸지 않는다. 기다림에 한도가 없다(호스트가 실제 시간 한도로 끝낸다). 스레드는 `hbs_rpc`의 것뿐이다.
+
+**시험.** 단위 시험 `src/calc.rs`, `number.rs`, `pattern.rs`(명령마다의 값, 까닭 여덟, 반올림, 철자, 캡처의 문법, 크기 한도, 선언 밖의 인자). 대상 `tests/hbs_cmd_calc.rs`와 `process`(감독된 일꾼에서 `run_bounded`로: 손 대화록 `fixtures/s11/calc/calc.transcript`와 `program.transcript`에 바이트 그대로, stdin EOF에서 0). fixture 폴더: `fixtures/s11/calc`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_cmd_calc --all-features`, 그리고 `hbs_cli`의 `tests/calc`(`.\tools\cargo.ps1 build -p hbs_cmd_calc --bins --all-features`를 먼저).
+
 ## hbs_testkit
 
 | 항목 | 내용 |
@@ -1076,6 +1115,18 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 - **읽는 곳.** 제품: `hbs_files::load_registry`(제품 자리의 팩마다 `hbs_files::product_state`로 상태를 매긴다), 그 위의 `hbs.exe`와 앱. 시험: `hbs_catalog`의 fixture(`TEXT_STD_SUPPLY` 같은 바이트), `hbs_files`의 `tests/std_pack_files`, `tests/product_check`, `tests/registry_load`, `hbs_driver_std`의 시험.
 - **고칠 때.** 한 바이트라도 바꾸면 팩 다이제스트가 바뀐다. 그래서 `hbs_files`의 `PRODUCT_PACK_TABLE`(`src/product.rs`), 지금 std의 손 다이제스트 `fixtures/s7/csv/std.digests`, 그 다이제스트를 인용하는 기록과 대화록이 함께 바뀐다(`fixtures/s2/digests/`의 `std.txt`와 `registry.txt`는 얼린 std 0.3.0을 인용하는 2·3단계 기준이다, [fixtures/README.md](../../../fixtures/README.md)). 개정의 선례는 [hbs_catalog.md](../../interfaces/hbs_catalog.md) 17.4~17.7절이고 재발행의 방법은 [fixtures/README.md](../../../fixtures/README.md)의 2단계 절 "규칙에 덧붙임" 7이다. 계약 변경 꾸러미의 일이다.
 - 옛 std의 얼린 사본이 둘 있다: `fixtures/s1/types/supply.type.toml`(1단계 바이트)과 `fixtures/s4/frozen-product/packs/std/`(`hbs_files::fixtures::frozen_product_place()`).
+
+### packs/calc
+
+제품 팩 `calc` 하나가 든 폴더다(꾸러미 CALC-N2, [ADR 0059](../../adr/0059-calc-code-commands.md)). 설치에서는 `hbs.exe` 곁의 `packs\calc\`이고 그 `bin\hbs-cmd-calc.exe`가 프로그램이다(빌드가 짓는다. 저장소에는 없다). 계약은 [hbs_catalog.md](../../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059)의 「계산 코드 명령 팩 `calc`」이다.
+
+| 파일 | 내용 |
+|---|---|
+| `pack.toml` | 매니페스트: `id = "calc"`, `version = "1.0.0"`, `command_vectors`, 계산 코드 명령 열둘. `fixtures/s11/calc/pack.toml`의 바이트 그대로다 |
+| `vectors/calc.vectors.toml` | 손 계산 벡터 31. `fixtures/s11/calc/calc.vectors.toml`의 바이트 그대로다 |
+
+- **읽는 곳.** 제품: `hbs_files::load_registry`(제품 자리의 팩마다 `product_digest`와 `product_state`로 확인한다: 프로그램을 뺀 선언의 다이제스트, `PRODUCT_PROGRAM_PACKS`), `hbs pack test`. 시험: `hbs_files`의 `tests/product_check`(저장소에서는 프로그램이 없어 `제품(미검증)`), `hbs_cli`의 시험 지원 `calc_pack`(프로그램과 함께 설치에 옮긴다)과 `tests/calc/product.rs`.
+- **고칠 때.** 한 바이트라도 바꾸면 선언의 다이제스트가 바뀐다. 그래서 `PRODUCT_PROGRAM_PACKS`(`hbs_files` `src/product.rs`), 손 다이제스트 `fixtures/s11/calc/calc.digests`, `fixtures/s11/calc/`의 손 fixture가 함께 바뀐다. 계약 변경 꾸러미의 일이다.
 
 ### templates
 

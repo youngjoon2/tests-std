@@ -241,7 +241,7 @@ fn run(
                         ),
                     ));
                 }
-                let (launch, interpreter) = super::command::launch(&files, Some(&entry), run)
+                let (launch, interpreter) = super::command::launch(&files, entry.as_ref(), run)
                     .map_err(|why| bad(&request.folder, why))?;
                 Trial {
                     executable: launch.executable,

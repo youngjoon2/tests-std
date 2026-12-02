@@ -321,6 +321,16 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 - **근거.** CMD-6. 설계 [5장](../design/05-command-model.md). [`hbs_wire.md`](../interfaces/hbs_wire.md) 32·33절. [ADR 0041](../adr/0041-host-only-code-commands-in-simulation.md).
 - **크레이트.** [`hbs_link`], [`hbs_engine`], [`hbs_wire`], [`hbs_cli`].
 
+#### FS-CMD-4
+
+제품 팩 `calc`의 계산 코드 명령 열둘이 읽은 값의 차와 합, 배율, 비, 전력, 저항, 개수의 물리량, 비트 필드, 정규식의 맞춤과 캡처를 낸다(꾸러미 CALC-N2, ADR 0059).
+
+- **입구.** 테스트 줄의 `call calc.<명령> …`과 `let x = call …`(예: `let dv = call calc.abs_diff a=$v b=11900mV`). 명령줄 `hbs pack test <calc 팩 폴더>`(앱 폴더에서는 `packs\calc`)가 형식 벡터와 손 계산 벡터 31을 돌린다.
+- **규칙과 한계.** 프로그램은 제품 팩의 `bin\hbs-cmd-calc.exe`(크레이트 `hbs_cmd_calc`)이고 묶음 D를 stdio로 말한다. 인자만으로 값을 내고 장비에 닿지 않는다(역할·효과 없음, `sim = "host_only"`, 출처 `computed`). 수는 `Decimal`과 `i128`로 정확히 계산하고 결과는 정규형 철자(`3.00`이 아니라 `3`)다. 나눗셈(`ratio`, `resistance`)과 캡처한 수는 유효숫자 12자리, 짝수 쪽 반올림이다. 넘침, 0 나눗셈, 정확히 바꿀 수 없는 단위, 온도, 범위 밖의 비트 인자, 잘못된 정규식, 캡처 없음, 수가 아닌 캡처는 실패이고 그 까닭 낱말(`overflow`, `division_by_zero`, `inexact_unit`, `temperature`, `out_of_range`, `pattern_invalid`, `no_capture`, `not_a_number`)이 줄의 오류 원인이 된다. 0이나 빈 글로 바꾸지 않는다. 제품 단위표의 단위만 안다(팩이 선언한 단위의 인자는 거부된다). 정규식은 크레이트 `regex`(선형 시간, 역참조·둘러보기 없음, `\p{…}` 없음)이고 컴파일한 패턴은 1 MiB 안이어야 한다. 제품 자리의 calc는 프로그램을 뺀 선언의 다이제스트로 확인되어 허용 기록 없이 돈다(프로그램의 바이트는 빌드마다 달라 확인하지 않는다). stdin이 끝나면 프로그램은 0으로 스스로 끝난다. 앱 실행 폴더(`ops\build-app.*`)에는 아직 프로그램이 들지 않는다: 그 폴더의 calc는 `제품(미검증)`이다(아래 4.6절).
+- **검증.** 자동 시험으로 확인: 손 계산 벡터 31과 형식 벡터 열둘의 통과, 까닭 여덟, `calc.hbt`의 시뮬레이션 기록이 손 기록 `calc.run.jsonl`과 같음, 손 대화록에 바이트 그대로 답함, EOF 종료(`hbs_cmd_calc`, `hbs_cli`의 `tests/calc/product.rs`, `hbs_files`의 `tests/product_check`). 시뮬레이션의 통과는 계산 코드의 확인이고 장비 능력의 검증 수준을 올리지 않는다.
+- **근거.** [ADR 0059](../adr/0059-calc-code-commands.md). [`hbs_catalog.md`](../interfaces/hbs_catalog.md)의 「계산 코드 명령 팩 `calc`」. [`conformance.md`](../interfaces/conformance.md)의 「손 계산 벡터」. [`hbs_files.md`](../interfaces/hbs_files.md) 33.1절.
+- **크레이트.** [`hbs_cmd_calc`], [`hbs_cli`], [`hbs_files`].
+
 ### 1.5 DUT 프로필과 벤치 (DUT)
 
 요구: [1.5절](requirements.md#15-dut-프로필과-벤치-dut).
@@ -1681,7 +1691,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 |---|---|---|---|
 | 로컬 벤치 층: 공용 층 `<이름>.bench.toml`과 이 PC의 `<이름>.bench.local.toml`, 값마다의 층, 주소 없음 | [ADR 0057](../adr/0057-local-bench-layer.md), `hbs_bench.md` 33절, `hbs_files.md` 41절, `hbs_wire.md`·`hbs_cli.md`의 「P2-C」 | LB-N(안전 별도 검토), LB-G | 벤치는 한 파일이고 `address`가 필수다. `*.bench.local.toml`은 읽지 않는다 |
 | 실행 묶음: `*.suite.toml`, 묶음 범위, `stop_on`, `hbs run`·`check`·`plan`의 `--suite`, 여러 기록의 내보내기 | [ADR 0058](../adr/0058-run-suites.md), `hbs_bench.md` 34절, `hbs_plan.md`·`hbs_engine.md`·`hbs_cli.md`의 「P2-C」 | SUITE-N1(별도 검토), SUITE-N2, SUITE-G | `--suite`는 모르는 인자다. `hbs export`는 폴더 하나다 |
-| 계산 코드 명령: 제품 팩 `calc`(열둘), 출력 타입·따르는 차원·출처 `계산`, 손 계산 벡터 | [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」·「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | CALC-N1(별도 검토, 구현함), CALC-N2, CALC-G | 코드 명령 계약의 넓힘(출력 타입, 따르는 차원, 출처 `계산`과 근원, 묶음 D의 계산 출력과 `detail`, 콜백 거부)은 CALC-N1이 넣었다(FS-CMD-3). `packs\calc\`와 `hbs-cmd-calc.exe`, `hbs pack test`의 손 계산 벡터가 없고(CALC-N2), 화면은 출처를 근원 없이 `계산`으로만 보인다(CALC-G) |
+| 계산 코드 명령: 제품 팩 `calc`(열둘), 출력 타입·따르는 차원·출처 `계산`, 손 계산 벡터 | [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」·「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | CALC-N1(별도 검토, 구현함), CALC-N2(구현함, 앱 폴더 몫은 남음), CALC-G | 코드 명령 계약의 넓힘(출력 타입, 따르는 차원, 출처 `계산`과 근원, 묶음 D의 계산 출력과 `detail`, 콜백 거부)은 CALC-N1이 넣었다(FS-CMD-3). `packs\calc\`와 `hbs-cmd-calc.exe`, `hbs pack test`의 손 계산 벡터, 제품 자리의 확인은 CALC-N2가 넣었다(FS-CMD-4). 앱 실행 폴더(`ops\build-app.*`)가 그 프로그램을 `packs\calc\bin\`에 넣는 일은 남았다(두 스크립트와 자체 시험을 함께 고치는 일이라 CALC-N2의 범위 밖이었다). 화면은 출처를 근원 없이 `계산`으로만 보인다(CALC-G) |
 | 기록 판 5 | `hbs_record.md`의 「기록 판 5」 | 위의 첫 구현 꾸러미가 판을 올린다 | 쓰는 판은 5다(CALC-N1이 올렸다: 계산 출처와 근원). 로컬 층과 묶음의 멤버는 LB-N, SUITE-N1이 같은 판에 더한다 |
 
 ## 5. 수용 항목에서 기능으로
@@ -1787,6 +1797,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 [`hbs_bench`]: ../architecture/code-map/pure.md#hbs_bench
 [`hbs_catalog`]: ../architecture/code-map/pure.md#hbs_catalog
 [`hbs_cli`]: ../architecture/code-map/io.md#hbs_cli
+[`hbs_cmd_calc`]: ../architecture/code-map/io.md#hbs_cmd_calc
 [`hbs_control_mcp`]: ../architecture/code-map/io.md#hbs_control_mcp
 [`hbs_debug`]: ../architecture/code-map/pure.md#hbs_debug
 [`hbs_driver_gdb`]: ../architecture/code-map/io.md#hbs_driver_gdb

@@ -3,7 +3,7 @@
 //! `fixtures/s1/project` with the hand test `fixtures/s11/calc/calc.hbt` and the calc pack's hand
 //! manifest `fixtures/s11/calc/pack.toml` in the project place; its program is the replay peer of
 //! `hbs_testkit`, which answers from the hand transcript `fixtures/s11/calc/calc.transcript` (the
-//! real `hbs-cmd-calc.exe` and the product place are package CALC-N2's). The record is held
+//! real `hbs-cmd-calc.exe` in the product place is `product.rs`, package CALC-N2). The record is held
 //! against the hand record `fixtures/s11/calc/calc.run.jsonl`. As in `fx_simcmd`, a run that
 //! starts the command calls the library `hbs.exe` calls, with a scratch PC store that permits
 //! the pack; the simulator and the command are real processes.
@@ -21,6 +21,8 @@ use hbs_schema::{Detail, UnitTable, Verdict};
 use hbs_wire::record::decode_line;
 
 use crate::support::{self, Simulator, case_folder, supervised};
+
+mod product;
 
 const MANIFEST: &str = include_str!("../../../../fixtures/s11/calc/pack.toml");
 const VECTORS: &str = include_str!("../../../../fixtures/s11/calc/calc.vectors.toml");
@@ -188,9 +190,10 @@ fn refused_callback_script() -> String {
 
 /// The record the run wrote, held against the hand record: the header with the values the
 /// hand record leaves to the run (`@REGISTRY@`, `@INPUT@`) and with the calc pack as this case
-/// placed it (`@CALC_PACK@`; the product place is CALC-N2's), every other line byte for byte (the
+/// placed it (`@CALC_PACK@`, and the state `state` its place gives it: `enabled` in a project
+/// place, `product` in the product place, package CALC-N2), every other line byte for byte (the
 /// `let` of n 9 in the spelling of record version 2 since judgment J132 2).
-fn assert_calc_record(folder: &Path, digest: &str) {
+fn assert_calc_record(folder: &Path, digest: &str, state: &str) {
     let written = support::record_lines(folder);
     let expected = support::lf_lines(RECORD);
     assert_eq!(written.len(), expected.len(), "{written:#?}");
@@ -207,10 +210,7 @@ fn assert_calc_record(folder: &Path, digest: &str) {
         })
         .unwrap_or_else(|| panic!("the header names no calc pack: {}", written[0]));
     assert_eq!(calc.digest.as_str(), format!("sha256:{digest}"));
-    assert_eq!(
-        calc.state, "enabled",
-        "a pack of the project place, permitted"
-    );
+    assert_eq!(calc.state, state, "the calc pack's state");
     // The hand header with the run's values in its placeholders, the calc pack's state the one of
     // the place this case put it in: the word after its digest.
     let mut reference = expected[0]
@@ -249,7 +249,7 @@ fn a_computed_difference_runs_to_its_record_and_its_callback_is_refused() {
     assert_eq!(code, ExitCode::Clean, "{err}\n{out:#?}");
     let (received, expected) = case.journal(&script);
     assert_eq!(received, expected, "{err}");
-    assert_calc_record(&folder, &case.digest);
+    assert_calc_record(&folder, &case.digest, "enabled");
 }
 
 /// The hand transcript whole: after the difference, a ratio by zero fails with the pack's reason

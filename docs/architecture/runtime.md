@@ -55,11 +55,11 @@ flowchart TD
 | `hbs-adapter-rig.exe` | `hbs_adapter` | 런타임을 어댑터 프로세스에 올려 그 크레이트 자기 시험을 돌린다 |
 | `hbs-peer.exe` | `hbs_testkit` | 재생 상대. 곁의 대본(`.script`)대로 원문 바이트로 답하고 받은 줄을 일지(`.journal`)에 적는다. `hbs_rpc`를 쓰지 않는다 |
 
-계약만 있고 트리에 아직 없는 실행 파일이 하나 있다(계약 변경 P2-C, [ADR 0059](../adr/0059-calc-code-commands.md)). 크레이트와 팩 폴더를 짓는 것은 꾸러미 CALC-N2다.
+제품 팩의 계산 코드 명령 프로그램이 하나 있다(계약 변경 P2-C, [ADR 0059](../adr/0059-calc-code-commands.md). 꾸러미 CALC-N2가 지었다).
 
 | 실행 파일 | 크레이트 | 띄우는 쪽과 통로 |
 |---|---|---|
-| `hbs-cmd-calc.exe` | `hbs_cmd_calc` | 제품 팩 `calc`의 계산 코드 명령 프로그램이다. 자리는 `packs\calc\bin\`이고, 매니페스트의 명령마다 `run = { program = "bin/hbs-cmd-calc.exe" }`다(`fixtures/s11/calc/pack.toml`). 위의 「코드 명령 프로세스」와 같은 자리에서 같은 규칙으로 뜬다: 팩 폴더, `ExplicitOnly`(빈 목록), `OwnedTree`, 묶음 D. 인자만으로 값을 내고 호스트 콜백을 쓰지 않는다(호스트가 `computed_command`로 거부한다). stdin EOF에서 스스로 끝난다([hbs_catalog.md 「계산 코드 명령 팩 `calc`」](../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059), [hbs_wire.md 「P2-C」](../interfaces/hbs_wire.md#p2-c-로컬-벤치-층-실행-묶음-계산-출력-계약-변경-p2-c-adr-005700580059)) |
+| `hbs-cmd-calc.exe` | `hbs_cmd_calc` `src/main.rs` → `serve::run`(`src/serve.rs`) | 제품 팩 `calc`의 계산 코드 명령 프로그램이다. 자리는 `packs\calc\bin\`이고, 매니페스트의 명령마다 `run = { program = "bin/hbs-cmd-calc.exe" }`다(`packs/calc/pack.toml`). 위의 「코드 명령 프로세스」와 같은 자리에서 같은 규칙으로 뜬다: 엔진의 `Host::start`와 `hbs pack test`(`hbs_cli` `src/packs/command_test.rs`)가 `PackProcess::open`으로, 팩 폴더, `ExplicitOnly`(빈 목록), `OwnedTree`, 묶음 D, 인자 없음. stdin·stdout은 `hbs_rpc::serve_stdio`의 받는 쪽이고 요청을 받은 차례로 하나씩 답한다. 인자만으로 값을 내고 호스트 콜백을 쓰지 않는다(호스트가 `computed_command`로 거부한다). 확인된 제품 팩이라 허용 기록 없이 뜬다. stdin EOF에서 그 앞의 요청에 다 답한 뒤 종료 코드 0으로 스스로 끝나고, 연결이 깨지면 1이다(stderr 한 줄 `hbs-cmd-calc: …`). 정규식 크레이트는 이 프로세스에만 있다([hbs_catalog.md 「계산 코드 명령 팩 `calc`」](../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059), [hbs_wire.md 「P2-C」](../interfaces/hbs_wire.md#p2-c-로컬-벤치-층-실행-묶음-계산-출력-계약-변경-p2-c-adr-005700580059)) |
 
 ### 1.3 수명과 끝
 
@@ -269,7 +269,7 @@ flowchart TD
    - zip(`from_archive`): 기대 다이제스트(파일의 SHA-256)가 필수다. `hbs_files` `src/executable_pack/archive.rs`의 `stage`가 쓰기를 막은 핸들로 바이트를 읽어 다이제스트를 먼저 견주고, zip을 엄격히 읽고(`miniz_oxide`의 `inflate::core`로 선언 크기의 버퍼에 푼다), 모든 항목을 검사한 뒤에야 사용자 팩 자리의 부모 폴더 아래 준비 폴더 `.hbs-archive-<프로세스>-<n>`에 쓴다(그 전에 끝난 프로세스가 남긴 준비 폴더를 지운다). 만든 폴더와 파일은 `discard`까지 잡아 다른 프로세스의 쓰기·지우기·이름 바꾸기를 막는다(`archive/held.rs`). 그 폴더를 폴더 설치의 검사(`Files::for_install`)와 같은 길로 검사·설치하고, 끝나면 성공이든 실패든 준비 폴더를 지운다(`Staged::discard`. 만든 것만 그 정체로). zip은 검사와 설치만 받는다. 답의 `digest_match`는 `archive`다.
 3. 답을 받으면 관리자가 `Registries::reload`를 부른다. 레지스트리 세대가 오르고 분석이 다시 돈다(4.1).
 4. 명령줄: `hbs pack enable <폴더> [--interpreter <절대 경로>]`(`hbs_cli` `src/packs/trust.rs`. 같은 내용을 보이고 팩 id를 입력받는다), `hbs pack dev <프로젝트 팩 폴더> [--interpreter <절대 경로>]`(같은 확인으로 그 폴더의 개발 중 항목을 쓴다. 프로젝트 자리 밖은 거부), `hbs pack disable <팩 id>`(이 PC의 그 팩의 허용과 개발 중을 모두 거둔다, `disable_pack_everywhere`), `hbs pack list [<프로젝트 폴더>]`, `hbs pack digest <폴더 또는 zip>`(보낼 다이제스트 한 줄), `hbs pack install <폴더 또는 zip> --expect <다이제스트>`(`src/packs/install.rs`. 다이제스트를 견준 뒤 위 2의 검사와 설치를 이 프로세스에서 부른다. 불일치는 종료 1이고 쓰지 않는다).
-5. 적합성: `hbs pack test <폴더>`(`hbs_cli` `src/packs/testing.rs`) → `hbs_link`의 `conformance`(`src/conformance/runner.rs`). 드라이버를 `SafeOnEof`로 띄우고, 쌍둥이 쪽으로 `hbs-sim.exe`(`start_twin`)나 기술 파일의 `[sim]` 표로 지은 바이트 상대를 쓴다. 벡터는 저장소의 `conformance/*.vectors`를 컴파일 때 넣은 것이다(`src/conformance/vectors.rs`). 결과는 `conformance.json`에 적고(`record_conformance`), 작업 폴더는 `station\conformance-work\`다. 적합성을 실행하는 길은 이 명령뿐이고, 팩 관리자의 검사는 기록된 결과를 읽는다.
+5. 적합성: `hbs pack test <폴더>`(`hbs_cli` `src/packs/testing.rs`) → `hbs_link`의 `conformance`(`src/conformance/runner.rs`). 드라이버를 `SafeOnEof`로 띄우고, 쌍둥이 쪽으로 `hbs-sim.exe`(`start_twin`)나 기술 파일의 `[sim]` 표로 지은 바이트 상대를 쓴다. 벡터는 저장소의 `conformance/*.vectors`를 컴파일 때 넣은 것이다(`src/conformance/vectors.rs`). 결과는 `conformance.json`에 적고(`record_conformance`), 작업 폴더는 `station\conformance-work\`다. 적합성을 실행하는 길은 이 명령뿐이고, 팩 관리자의 검사는 기록된 결과를 읽는다. 코드 명령 팩은 `src/packs/command_test.rs`가 명령마다 그 팩의 프로그램을 `PackProcess::open`으로 띄워 메모리 형식 벡터를 돌리고, 팩이 `command_vectors`를 나열했으면 그 손 계산 벡터를 사례마다 한 연결에서 돌린다(꾸러미 CALC-N2, [conformance.md 「손 계산 벡터」](../interfaces/conformance.md#손-계산-벡터-계약-변경-p2-c-adr-0059)). 확인된 제품 팩(calc)은 허용 기록 없이 시험한다.
 6. 실행 때: 어댑터의 허락(`AdapterAdmission`)은 제품 팩의 확인(`hbs_files` `src/product.rs`의 기대 다이제스트)이나 지금 다이제스트의 허용만 받는다.
 
 - 규범: [설계 4장](../design/04-packs.md)의 「수명주기」와 「신뢰와 안전」, [hbs_machine_store.md 5절](../interfaces/hbs_machine_store.md#5-신뢰-기록과-적합성), [conformance.md](../interfaces/conformance.md), [hbs_view_packs.md](../interfaces/hbs_view_packs.md), [hbs_cli.md 22.6](../interfaces/hbs_cli.md#226-팩-명령과-탐침), [hbs_link.md 2절](../interfaces/hbs_link.md#2-띄우기와-허가).
@@ -392,7 +392,7 @@ flowchart TD
 | `hbs_control_mcp` | `hbs_control_mcp.exe` | 제품 |
 | `hbs_adapter` | `hbs-adapter-rig.exe` | 시험 |
 | `hbs_testkit` | `hbs-peer.exe` | 시험 |
-| `hbs_cmd_calc` | `hbs-cmd-calc.exe` | 제품 팩 `calc`의 프로그램. 계약만 있고 꾸러미 CALC-N2가 짓는다(1.2절). 설치 배치에서는 `packs\calc\bin\`에 놓이고 `hbs.exe` 곁에 놓이지 않는다 |
+| `hbs_cmd_calc` | `hbs-cmd-calc.exe` | 제품 팩 `calc`의 프로그램(1.2절, 꾸러미 CALC-N2). 설치 배치에서는 `packs\calc\bin\`에 놓이고 `hbs.exe` 곁에 놓이지 않는다(6.2절) |
 
 - 빌드 결과는 worktree의 `target\debug\`나 `target\release\`다. `CARGO_TARGET_DIR`은 쓰지 않고, `ops\env.ps1`과 `ops\env.cmd`가 그것이 설정돼 있으면 거부한다. 뿌리 `Cargo.toml`에는 `[profile.dev]`만 있고 `[profile.release]`는 없다.
 - `cargo build -p hbstudio`는 그 꾸러미의 실행 파일 `hbstudio.exe`만 짓는다. 엔진, 시뮬레이터, 드라이버, 서버는 그 꾸러미들을 따로 지어야 생긴다. 전체 gate는 `cargo build --workspace --bins`로 모든 실행 파일을 짓고(dev 프로필), 시험은 `--all-features`로 지어 fixture 코드가 링크된 실행 파일을 쓴다. 기본 기능으로 fixture 없이 지어지는지는 전체 gate가 따로 본다([tools/README.md 「Gate stages」](../../tools/README.md#gate-stages)).
@@ -408,13 +408,15 @@ flowchart TD
   hbs_knowledge_mcp.exe         hbs.exe 곁(AppInputs::conversation_places)
   hbs_control_mcp.exe           hbs.exe 곁(같은 곳)
   packs\std\                    제품 팩 자리(hbs_files::PRODUCT_PACKS). 저장소의 packs\를 옮긴 것
+  packs\calc\                   제품 팩 calc(꾸러미 CALC-N2). 저장소의 packs\calc\와
+    bin\hbs-cmd-calc.exe        그 팩이 나열하고 띄우는 프로그램(빌드가 짓는다. 6.3절)
   templates\                    Install::templates가 경로를 짓기만 한다
 ```
 
 - 경로는 실행 중인 실행 파일의 경로(`std::env::current_exe`)에서 파일 이름만 바꿔 짓는다(`with_file_name`). PATH 탐색, 설정, 옵션, 환경 변수, 다른 폴더는 없다. 짓기만 하고 있는지 보지 않는다. 없는 파일은 그것을 읽거나 띄우는 자리가 원인과 함께 알린다([hbs_cli.md 4절](../interfaces/hbs_cli.md#4-설치-배치-od-7), [hbs_files.md 30절](../interfaces/hbs_files.md#30-앱-자리-app_places-계약-변경-s2-c4), [38절](../interfaces/hbs_files.md#38-엔진과-기록-폴더의-자리-s3-cx-d)).
   - 엔진이 없으면 엔진 세션은 `쓸 수 없음(이유)`이다(`hbs_station`의 `EngineUnavailable::Missing`).
   - 지식 서버가 없으면 대화를 열 수 없다. 조작 서버가 없으면 그 대화의 조작은 쓸 수 없고 대화는 지식 서버만으로 연다.
-  - 제품 팩 자리의 팩은 `hbs_files` `src/product.rs`의 기대 id, 판, 다이제스트로 확인한다. 두 실행 파일이 같은 적재기를 쓰므로 같은 상태를 낸다.
+  - 제품 팩 자리의 팩은 `hbs_files` `src/product.rs`의 기대 id, 판, 다이제스트로 확인한다. 두 실행 파일이 같은 적재기를 쓰므로 같은 상태를 낸다. calc처럼 빌드가 짓는 프로그램을 나열하는 팩은 그 프로그램을 뺀 선언의 다이제스트로 확인하고, 프로그램은 나열한 파일로 있는지만 본다(`PRODUCT_PROGRAM_PACKS`, 꾸러미 CALC-N2, [hbs_files.md 33.1절](../interfaces/hbs_files.md#331-프로그램을-싣는-제품-팩-꾸러미-calc-n2-adr-0059-3)). 프로그램이 없으면 그 팩은 `제품(미검증)`이고 나열한 파일이 없다는 문제가 보인다.
 - `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 `Install`이 모른다. 디버거 팩의 매니페스트가 `run = { program = … }`으로 나열하고, 드라이버는 시작할 때 자기 실행 파일이 그 팩의 나열한 드라이버인지 확인한다(`hbs_files` `src/executable_pack.rs`의 `native_driver`). 앱 실행 폴더에서 두 드라이버는 `templates\`의 디버거 팩 템플릿 폴더 안에 있다(6.3절, 꾸러미 ONB-2).
 - `templates\`와 `conformance\`는 실행 중에 읽지 않는다. 적합성 벡터는 `hbs_link`가, 환영 쪽 예제(`templates/welcome/`)는 `hbs_workspace`가 컴파일 때 넣는다. 그 밖의 템플릿 팩을 제품 코드가 스스로 읽는 자리는 없다(시험만 읽는다).
 
@@ -447,6 +449,7 @@ flowchart TD
 - **끝.** 종료 코드는 꾸렸으면 0, 셸 확인, 빌드, 꾸리기 가운데 하나가 실패하면 1(마지막 줄 `[build-app] REFUSED: …`나 `[build-app] FAILED: …`가 이유를 말한다), `dev` 아닌 인자를 주면 2다. 빈 인자(`""`)도 인자다: 두 입구 모두 그것을 2로 거부하고 짓지 않는다(검토 BB3-FN의 F19, 꾸러미 BB3-FIX-TOOL, 판정 J99. 자체 시험 `build-app-cmd-takes-no-empty-argument`, `build-app-ps1-takes-no-empty-argument`). `dev`는 소문자 그대로만 받고, 그 뒤의 인자(빈 인자도)는 2로 거부한다. 설정, 스크립트 자신의 환경 변수, 다른 출력 폴더는 없다.
 - **dev 빌드(꾸러미 ONB-2, IMP-013).** 인자 `dev`는 cargo의 dev 프로필(뿌리 `Cargo.toml`의 `[profile.dev]`)로 짓고 `target\debug\`의 실행 파일로 같은 배치를 꾸린 뒤 `DEV-BUILD.txt`를 쓴다. 마지막 줄은 `[build-app] OK: target\app\ is laid out from a dev build (not for distribution); start target\app\hbstudio.exe`다. release 빌드의 배치는 그 파일이 없다는 것 말고 바뀌지 않는다. 어느 빌드로 꾸렸는지는 그 파일로 안다: 인자 없는 실행은 `target\app\`을 새로 꾸리므로 dev 빌드의 그 파일이 남지 않는다.
 - **넣지 않는 것.** 시험 전용 실행 파일 셋(1.2절). `conformance\`도 넣지 않는다(실행 중에 읽지 않는다).
+- **제품 팩 calc의 프로그램(꾸러미 CALC-N2, 아직 꾸리지 않음).** `packs\`의 사본에는 저장소의 `packs\calc\`(매니페스트와 손 계산 벡터)가 들지만, 그 팩이 나열한 `bin\hbs-cmd-calc.exe`는 두 스크립트가 아직 짓지도 넣지도 않는다. 그 일은 `ops\build-app.ps1`과 `ops\build-app.cmd`를 함께 고치고 자체 시험(`tools\test-gate.ps1`의 `build-app-*`: 빌드 명령의 bin, 꾸린 `packs\`)이 그 배치를 알아야 해서 꾸러미 CALC-N2의 범위(`.ps1`만)를 넘었다(그 보고의 요청). 그때까지 이 폴더의 calc는 `제품(미검증)`이고, 실행과 검사마다 나열한 파일이 없다는 팩 문제 한 줄이 보인다. 시험의 설치는 `hbs_cli`의 시험 지원 `calc_pack`이 빌드한 프로그램을 그 자리에 넣는다.
 - **디버거 팩 템플릿(꾸러미 ONB-2, IMP-003).** 디버거 드라이버 `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 `hbs.exe` 곁에 두지 않는다. 코드가 그 곁에서 찾지 않고(6.2절의 `native_driver`), 드라이버는 자기를 나열한 디버거 팩의 폴더에서 그 팩의 파일일 때만 돈다. 그래서 두 스크립트는 드라이버를 지어 그것을 나열하고 띄우는 템플릿의 폴더에 넣는다: `templates\rsp_debugger\hbs-driver-gdb.exe`, `templates\t32_debugger\hbs-driver-t32.exe`. 템플릿 폴더 하나(`pack.toml`, `target.toml`, 드라이버)가 그대로 디버거 팩이고, 사람이 프로젝트 팩 자리에 복사해 타깃을 적고 허용한다([설명서 「디버거 팩」](../manual/README.md#디버거-팩)). 목록은 `.ps1`의 `$debuggerDrivers`, `.cmd`의 `_hbs_debuggers`(`<꾸러미>:<bin>:<템플릿>`)다. 제품 팩(`packs\`)으로 싣지 않는 까닭: 팩 다이제스트가 드라이버 실행 파일의 바이트를 덮고 그 바이트는 빌드마다 달라 제품 팩 표(6.2절)에 적을 수 없으며, 표에 없는 제품 자리의 팩(`제품 자리(미검증)`)의 드라이버는 `hbs_link`가 띄우지 않는다(`AdapterAdmission::ProductUnverified`). 또 타깃 배치(`target.toml`)는 타깃마다 다르고 팩이 나열한 파일이어야 한다. 두 드라이버가 링크하는 외부 패키지는 루트 여섯이 링크하는 것 안에 있어 `notices\third-party\`가 덮는다(자체 시험 `build-app-debugger-drivers-link-only-what-the-notices-cover`).
 - **배포 ZIP(꾸러미 ONB-2, IMP-013, 소유자 결정 C의 J112).** `ops\package-app.ps1`과 `ops\package-app.cmd`(인자 없음)는 같은 셸의 `build-app`을 인자 없이 돌려 release 빌드로 `target\app\`을 새로 꾸린 뒤, 판을 읽고 `target\dist\hbstudio-<판>.zip`과 `.zip.sha256`을 쓰고 확인한다. 판은 뿌리 `Cargo.toml`의 `[workspace.package]` `version`이다(모든 꾸러미가 `version.workspace = true`이므로 실행 파일의 `CARGO_PKG_VERSION`, 기록에 남는 판과 같다). git에 묻지 않으므로 git 없는 트리에서도 정해지고, 글자는 영문자·숫자·`.`·`+`·`-`만 받는다. ZIP은 `target\app\`의 파일을 `/` 경로로 맨 위 폴더 없이 담는다(`.ps1`은 .NET의 `System.IO.Compression`, `.cmd`는 Windows의 `tar.exe`). `.sha256`은 소문자 16진 64자리, 빈칸 둘, ZIP 이름이고 줄 끝이 없다(`.cmd`는 `certutil.exe`로 잰다). 확인은 `target\dist\check\`를 지우고 그 빈 폴더에 ZIP을 풀어 파일의 경로와 바이트가 `target\app\`과 같은지 견주고(`.cmd`는 `fc.exe /b`), 그 폴더의 `hbs.exe help`를 경로로 띄워 종료 코드 0을 본다(`.ps1`은 60초 한도, `.cmd`는 한도 없음). 그 폴더는 확인한 사본으로 남는다. 종료 코드는 0, 실패 1(`[package-app] FAILED: …`, `.cmd`가 Windows 프로그램을 못 찾으면 `[package-app] REFUSED: …`), 인자 2다. 설치 프로그램과 서명은 없다.
 - **`templates\`를 넣는 이유.** 코드는 `Install::templates`로 `<설치 폴더>\templates` 경로를 짓기만 하고 읽지 않는다(6.2절). 그러나 [설명서](../manual/README.md)의 「적합성과 템플릿」이 드라이버 템플릿 팩이 설치 폴더의 `templates\`에 있다고 적고, 팩 작성자가 그 폴더를 복사해 쓴다([기능 사양서](../spec/functional-spec.md)). 코드가 짓는 자리와 문서가 말하는 자리가 같으므로 저장소의 `templates\`를 그대로 옮긴다. 환영 쪽 예제 `templates\welcome\`도 함께 옮겨진다(앱은 그것을 컴파일 때 넣었으므로 읽지 않는다).

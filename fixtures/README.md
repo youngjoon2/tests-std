@@ -831,8 +831,10 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
-| `pack.toml` | 매니페스트(`host_api = "^1"`) | 제품 팩 `calc`의 매니페스트: 받는 넓힌 선언 열둘. 꾸러미 CALC-N2가 `packs/calc/pack.toml`로 바이트 그대로 싣는다 |
-| `calc.vectors.toml` | `schema = 1` | 손 계산 벡터(`[[case]]`: `command`, `args`, `outputs` 또는 `failed`). 꾸러미 CALC-N2가 `packs/calc/vectors/calc.vectors.toml`로 바이트 그대로 싣는다 |
+| `pack.toml` | 매니페스트(`host_api = "^1"`) | 제품 팩 `calc`의 매니페스트: 받는 넓힌 선언 열둘. 꾸러미 CALC-N2가 `packs/calc/pack.toml`로 바이트 그대로 실었다 |
+| `calc.vectors.toml` | `schema = 1` | 손 계산 벡터(`[[case]]`: `command`, `args`, `outputs` 또는 `failed`). 꾸러미 CALC-N2가 `packs/calc/vectors/calc.vectors.toml`로 바이트 그대로 실었다 |
+| `calc.digests` | `hbs-conformance-digests 1` | 제품 팩 calc의 손 다이제스트(꾸러미 CALC-N2, Git Bash `sha256sum`과 `Get-FileHash`로 따로 셌다): `file` 줄 둘(`packs/calc/`의 매니페스트와 벡터), `program` 줄 하나(빌드가 짓는 `packs/calc/bin/hbs-cmd-calc.exe`: 다이제스트가 없다), `declarations` 줄 하나(프로그램을 뺀 나열한 파일의 팩 다이제스트, `hbs_files`의 `PRODUCT_PROGRAM_PACKS`). `hbs_files`의 `tests/product_check`가 읽는다 |
+| `program.transcript` | `hbs-transcript 1` | `hbs-cmd-calc.exe`의 손 대화록(꾸러미 CALC-N2가 계약에서 손으로 썼다): `initialize` 전의 실행의 거부, 악수, 까닭 넷(`overflow`, `division_by_zero`, `no_capture`, `pattern_invalid`)의 `failed`, 그 뒤의 `done`(정수), 거부하는 요청 넷(다른 메서드 `unsupported`, 팩에 없는 명령 `unsupported`, 차원이 다른 인자 `rejected`, 두 번째 `initialize` `rejected`). `@HASH@`는 매니페스트 다이제스트의 자리 표시, `version`은 가린 `*`다. `hbs_cmd_calc`의 `tests/process`가 읽는다 |
 | `refused/*.pack.toml`, `*.diag` | `hbs-diag 1` | 거부하는 선언 다섯: `two_kinds`(`unit`과 `type`), `like_unknown`(없는 인자를 따름), `computed_roles`(계산 출력과 역할·효과), `computed_mixed`(계산과 측정 출력), `output_type`(모르는 타입 낱말) |
 | `calc.transcript` | `hbs-transcript 1` | 묶음 D의 손 대화록: 계산한 차(시각 없는 출력)와 0 나눗셈의 실패(`detail`) |
 | `variants.lines` | `hbs-lines 1 bundle D` | 묶음 D의 몸: 받는 계산 출력 넷과 실패, 거부하는 꼴 셋(시각이 든 계산 출력, 시각이 없는 측정 출력, `done`의 `detail`), 계산 명령의 콜백과 그 거부 답 |

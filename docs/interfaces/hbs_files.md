@@ -320,6 +320,10 @@ pub fn app_places(executable: &Path) -> AppPlaces;                              
 pub struct ExpectedPack { pub id: &'static str, pub version: &'static str, pub digest: &'static str }   // + Copy
 pub const PRODUCT_PACK_TABLE: &[ExpectedPack];
 pub fn product_state(id: &TypeName, version: &str, digest: Option<&Digest>) -> hbs_catalog::PackState;   // 진짜. 33절
+// 꾸러미 CALC-N2가 더함(33.1절): 빌드가 짓는 프로그램을 나열하는 제품 팩
+pub struct ExpectedProgramPack { pub id: &'static str, pub version: &'static str, pub programs: &'static [&'static str], pub declarations: &'static str }   // + Copy
+pub const PRODUCT_PROGRAM_PACKS: &[ExpectedProgramPack];
+pub fn product_digest(id: &TypeName, files: &[(String, Digest)]) -> Option<Digest>;
 ```
 
 ### 14.1 골격 표 (S2-N8이 채웠다)
@@ -686,7 +690,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
    - `[[type]]` 파일마다 그 바이트를 `parse_toml`로 읽어 `TypeFilePart { file, digest, tree, text }`(`text`는 읽은 바이트), UTF-8이 아니면 `NotText { file, valid_up_to, bytes }`, TOML이 아니면 `NotToml { file, range, detail, text }`.
    - 그룹 `[[command]]`마다: 바이트가 UTF-8이 아니면 `NotText { file, valid_up_to, bytes }`(`valid_up_to`는 UTF-8인 가장 긴 앞부분의 길이). 아니면 `GroupFilePart { id, file, digest, text }`이고 `id`는 매니페스트의 `<팩>.<그룹>@<major>`다(그 꼴은 매니페스트의 복호가 본다, `hbs_bench.md` 24절). `.hbt`는 해석하지 않는다.
    - 매니페스트가 없는(`None`) 팩은 위의 파일을 읽지 않는다.
-4. **상태.** 제품 자리의 팩은 제품 팩 확인의 답(`product_state(id, 판, 팩 다이제스트)`: `Product`나 `ProductUnverified`, 33절)이고 `states`는 쓰지 않는다: 허용 기록이 확인을 대신하지 않는다(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절, 검토 F1, fail-closed. 제품 팩은 허용이 필요 없다). 사용자 자리와 프로젝트 자리의 팩은 `states`에서 그 팩의 id(매니페스트의 `id`)에 준 상태, 없으면 `NotEnabled`다. 매니페스트가 없으면 제품 자리는 `ProductUnverified`, 다른 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_catalog.md` 23.3절). 확인은 이 적재기 안의 함수 하나이고 명령줄과 앱이 이 적재기로 부른다(T-7).
+4. **상태.** 제품 자리의 팩은 제품 팩 확인의 답(`product_state(id, 판, product_digest(id, 나열한 파일))`: `Product`나 `ProductUnverified`, 33절. 견주는 지문은 팩 다이제스트이고, 빌드가 짓는 프로그램을 나열하는 제품 팩은 그 선언의 지문이다, 33.1절)이고 `states`는 쓰지 않는다: 허용 기록이 확인을 대신하지 않는다(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절, 검토 F1, fail-closed. 제품 팩은 허용이 필요 없다). 사용자 자리와 프로젝트 자리의 팩은 `states`에서 그 팩의 id(매니페스트의 `id`)에 준 상태, 없으면 `NotEnabled`다. 매니페스트가 없으면 제품 자리는 `ProductUnverified`, 다른 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_catalog.md` 23.3절). 확인은 이 적재기 안의 함수 하나이고 명령줄과 앱이 이 적재기로 부른다(T-7).
 5. **고정.** `project`가 있으면 `[pack]`의 고정 가운데 그 팩의 id의 것을 `VersionReq::matches`로 매니페스트의 판에 댄다: 맞으면 `Fits`, 아니면 `Unfit { wanted }`. 고정이 없으면 `NotPinned`. `wanted`는 요구의 철자다(`=x.y.z`, `^x`, `^x.y`, `^x.y.z`: 요구마다 철자가 하나라서 쓴 글과 같다, `hbs_bench.md` 23절). 매니페스트가 있는 어느 팩의 id도 아닌 고정은 `unmatched_pins`에 `(id, wanted)`로, 파일 차례다. `type_pins`는 `[type]`의 고정, 파일 차례다. `project`가 `None`이면 셋 다 비었다.
    **판을 알 수 없는 고정**(계약 변경 S3-CS 수정 회차, 검토 C4, 꾸러미 S3-C 결정 20절). 고정한 id마다 사용자 자리에서 판을 읽지 못한 폴더가 있으면 `problems`에 `PlaceProblem::PinFitUnknown { place: User, id, folders }` 하나가 든다(발견의 문제 다음, id 차례, `folders`는 자리 안 이름의 차례). 판을 읽지 못한 폴더는 발견의 `user_unknown`(19절)과, 매니페스트를 읽지 못하거나 복호하지 못한(`manifest`가 `None`인) 그 id의 사용자 조각이다. 그 고정이 그 폴더에 맞는지는 모르는 값이므로 그 고정은 그 id의 어느 조각도 고르지 않는다(`hbs_catalog.md` 23.4절 2): 깨진 판을 후보에서 말없이 빼면, 어느 판이 쓰일지 사용자가 보지 못한 채 정해진다.
 6. 프로세스를 띄우지 않고, 아무것도 쓰지 않고, 준 자리와 나열된 파일 밖을 읽지 않는다. 한도는 발견(19절)과 `read_input`의 것이다.
@@ -881,6 +885,29 @@ pub fn profile_beside(profile: &Path, name: &Name) -> PathBuf;                  
 **보장.** 표에 없는 팩, 표와 한 바이트라도 다른 팩은 `Product`가 되지 않고, `states`가 무엇을 말하든 그렇다(`Enabled`도 되지 않는다). 같은 바이트는 어느 PC의 어느 제품 자리에서도 같은 답이다.
 
 **호출자가 가정하면 안 되는 것.** `Product`인 팩이 장비에 안전하다(검증 수준은 따로다, 정직성 규칙 8). 표가 이 판 밖의 std를 안다. 제품 자리 밖의 같은 바이트가 `Product`다(사용자 자리와 프로젝트 자리에는 부르지 않는다).
+
+### 33.1 프로그램을 싣는 제품 팩 (꾸러미 CALC-N2, ADR 0059 3)
+
+제품 팩 `calc`는 빌드가 짓는 프로그램(`bin/hbs-cmd-calc.exe`)을 나열한다. 그 바이트는 빌드마다 달라 위의 표처럼 팩 전체의 지문으로 적을 수 없다. 그래서 표를 하나 더 두고 확인의 입력을 바꿨다. 위의 표와 std의 답은 그대로다.
+
+```rust
+pub struct ExpectedProgramPack {                 // Clone, Copy, Debug, PartialEq, Eq
+    pub id: &'static str,
+    pub version: &'static str,
+    pub programs: &'static [&'static str],       // 나열한 파일 가운데 빌드가 짓는 것
+    pub declarations: &'static str,              // 그 밖의 나열한 파일의 팩 지문(20절의 식)
+}
+pub const PRODUCT_PROGRAM_PACKS: &[ExpectedProgramPack];   // calc 1.0.0 한 줄
+pub fn product_digest(id: &TypeName, files: &[(String, Digest)]) -> Option<Digest>;
+pub fn product_state(id: &TypeName, version: &str, digest: Option<&Digest>) -> PackState;  // 꼴 그대로
+```
+
+- **`product_digest`.** 확인이 견줄 지문이다: `PRODUCT_PROGRAM_PACKS`의 id면 그 프로그램을 뺀 나열한 파일의 팩 지문이고 프로그램 하나라도 파일 목록에 없으면 `None`, 그 밖의 id면 모든 나열한 파일의 팩 지문(= 팩 지문)이다. `files`는 나열한 경로와 그 파일 지문이다.
+- **`product_state`.** 인자 `digest`는 그 팩의 `product_digest`다. `PRODUCT_PACK_TABLE`의 한 줄이 그 id, 판, 지문을 가지거나 `PRODUCT_PROGRAM_PACKS`의 한 줄이 그 id, 판, 선언 지문을 가질 때만 `Product`다. std의 `product_digest`는 팩 지문이므로 std의 답과 앞 판의 부름(`hbs_driver_std`의 `load.rs`, 표 `PRODUCT_PACK_TABLE`만 돈다)은 그대로다.
+- **부르는 곳.** `load_registry`(29.1절의 4: 나열한 파일을 모두 읽었을 때 그 목록으로 `product_digest`를 짓고 `product_state`에 준다. 레지스트리의 팩 지문 `PackPart::digest`는 여전히 모든 파일의 팩 지문이다), `hbs_cli`의 팩 관리자 검사(`packs/management.rs`, `executable_pack::Files::members`의 지문), `hbs_cli`의 제품 자리 팩 시험(`packs/command_test.rs`의 `pinned_for_test`).
+- **calc의 줄.** id `calc`, 판 `1.0.0`, 프로그램 `bin/hbs-cmd-calc.exe`, 선언 지문 `sha256:8677d0e1586b55377e9a25aab3c4761ca66532a277a80a36712c31175d0ba986`(`pack.toml` `48dbf989…4d3760`, `vectors/calc.vectors.toml` `7ad7ee7d…ed2d68`의 정렬한 `file` 줄. Git Bash `sha256sum`과 `Get-FileHash`로 따로 셌다). 손 기준은 `fixtures/s11/calc/calc.digests`다.
+- **보지 않는 것.** 프로그램의 바이트. 프로그램이 나열한 파일로 읽혔는지(있는지)만 본다. 이유와 한계는 `hbs_catalog.md`의 「제품 자리의 확인」이다.
+- **시험**(`tests/product_check`). 표의 calc와 손 지문, 저장소의 `packs/calc/`가 `fixtures/s11/calc/`의 바이트임, 저장소의 제품 자리에서 calc는 프로그램이 없어 `ProductUnverified`이고 그 파일의 `Missing` 문제가 남음, 스크래치 자리의 사본은 프로그램의 바이트가 달라도 `Product`(팩 지문은 다르다)이고 프로그램이 없거나 선언 한 바이트가 다르거나 판이 다르면 `ProductUnverified`, `product_digest`와 `product_state`의 표(다른 id·판, std의 id, 프로그램을 넣은 팩 지문, 없음).
 
 ## 34. 계약 변경 S3-CS 행 CS-b가 정한 읽기
 

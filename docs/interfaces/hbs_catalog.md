@@ -1980,7 +1980,28 @@ pub const EXPECTED_MAX: &str = "expected_max";
 
 ## 계산 코드 명령 팩 `calc` (계약 변경 P2-C, ADR 0059)
 
-제품 팩 `calc`(`packs\calc\`, 판 `1.0.0`, `host_api = "^1"`, 라이선스 `MIT OR Apache-2.0`)와 그 프로그램 `hbs_cmd_calc`(`hbs-cmd-calc.exe`)의 계약이다. 매니페스트는 `fixtures/s11/calc/pack.toml`의 바이트 그대로이고 CALC-N2가 `packs/calc/pack.toml`로 싣는다(나열한 파일: `pack.toml`, `bin/hbs-cmd-calc.exe`, `vectors/calc.vectors.toml`). 제품 자리의 확인(기대 다이제스트)은 ONB-2가 정하는 길을 따른다: 실행 파일이 빌드마다 다르므로 std의 표처럼 고정한 다이제스트로 확인할 수 없다(CALC-N2가 그 길을 쓰고 이 절에 적는다).
+제품 팩 `calc`(`packs\calc\`, 판 `1.0.0`, `host_api = "^1"`, 라이선스 `MIT OR Apache-2.0`)와 그 프로그램 `hbs_cmd_calc`(`hbs-cmd-calc.exe`)의 계약이다. 매니페스트는 `fixtures/s11/calc/pack.toml`의 바이트 그대로이고 CALC-N2가 `packs/calc/pack.toml`로 실었다(나열한 파일: `pack.toml`, `bin/hbs-cmd-calc.exe`, `vectors/calc.vectors.toml`). 제품 자리의 확인은 아래 「제품 자리의 확인」이다: 실행 파일이 빌드마다 다르므로 std의 표처럼 팩 전체의 고정한 다이제스트로 확인할 수 없다.
+
+### 제품 자리의 확인 (꾸러미 CALC-N2)
+
+std와 같은 제품 팩의 길이다: 제품 자리(`packs\`)에 놓이고, 코드 상수의 표로 확인하고, 확인되면 `제품`(`product`)이라 허용 기록 없이 돈다(`hbs_cli`의 `launch_trust`). 다른 것은 표의 꼴 하나다(`hbs_files.md`의 「제품 팩 확인」).
+
+- **표.** `hbs_files::PRODUCT_PROGRAM_PACKS`(`src/product.rs`)가 빌드가 짓는 프로그램을 나열하는 제품 팩을 적는다: id `calc`, 판 `1.0.0`, 프로그램 `bin/hbs-cmd-calc.exe`, 그리고 선언의 다이제스트 `sha256:8677d0e1586b55377e9a25aab3c4761ca66532a277a80a36712c31175d0ba986`. 선언의 다이제스트는 나열한 파일 가운데 프로그램을 뺀 파일(`pack.toml`, `vectors/calc.vectors.toml`)의 팩 다이제스트(`hbs_files.md` 20절의 식)다. 매니페스트가 그 안에 들므로 나열한 파일, 프로그램의 경로, 명령의 선언이 모두 고정된다. 손 다이제스트는 `fixtures/s11/calc/calc.digests`다(`sha256sum`과 `Get-FileHash`로 따로 셌다).
+- **확인.** 제품 자리의 팩마다 `hbs_files::product_digest(id, 나열한 파일)`이 견줄 다이제스트를 짓고(`PRODUCT_PROGRAM_PACKS`의 id면 프로그램을 뺀 파일의 팩 다이제스트, 프로그램이 나열한 파일에 없으면 없음, 그 밖의 id면 모든 파일의 팩 다이제스트) `product_state`가 두 표에 견준다. 나열한 파일을 하나라도 읽지 못하면(프로그램이 없으면) 다이제스트가 없고 `제품(미검증)`이며 그 파일이 팩의 문제(`팩이 나열한 파일이 없다`)로 남는다.
+- **보지 않는 것.** 프로그램의 바이트다. 빌드마다 달라 표에 적을 수 없다. 설치 배치에서 프로그램은 `hbs.exe`와 같은 폴더 아래(`packs\calc\bin\`)에 있고, 그 폴더를 바꿀 수 있는 사람은 `hbs.exe`도 바꿀 수 있다(소스 빌드의 앱 폴더가 아직 프로그램을 넣지 않는 것은 `runtime.md` 6.3절). 확인이 말하는 것은 "이 빌드가 기대한 선언과 벡터이고 그 프로그램 파일이 있다"이다. 실행된 프로그램의 바이트는 팩 다이제스트에 들어 레지스트리와 기록 머리(`packs[].digest`)에 남는다. 서명이 아니다.
+- **저장소의 자리.** 저장소의 `packs/calc/`에는 프로그램이 없다(빌드가 짓는다). 그래서 저장소의 제품 자리를 그대로 읽으면 calc는 `제품(미검증)`이고 문제 하나가 남는다(`hbs_files`의 `tests/product_check`가 본다). 설치 배치는 프로그램을 `bin\`에 둔다: 시험의 설치는 `hbs_cli`의 시험 지원 `calc_pack`이 넣고, 소스 빌드의 앱 폴더(`ops\build-app.*`)는 아직 넣지 않는다(`runtime.md` 6.3절).
+- **팩 시험.** 제품 자리의 팩도 `hbs pack test`로 시험할 수 있다: 확인이 `제품`이면 허용 기록 없이 돌고, 아니면 아무것도 띄우지 않고 `제품 자리의 팩은 확인된 제품 팩으로만 실행한다 · <상태>`로 거부한다(`hbs_cli.md`의 「P2-C · 계산 코드 명령」).
+
+### 프로그램 `hbs-cmd-calc.exe` (꾸러미 CALC-N2)
+
+- **말.** stdin과 stdout의 묶음 D(`hbs_wire.md` 32절과 「P2-C」). 요청을 받은 차례로 하나씩 답하고, 답을 다 쓴 뒤에 다음 요청을 받는다. 자기 요청(콜백)을 보내지 않는다.
+- **`initialize`.** 프로토콜 1만 받고 한 번만 받는다. 답의 `adapter`는 `hbs-cmd-calc`와 빌드의 패키지 판이고, `manifest_sha256`은 받은 값을 그대로 돌려준다(프로그램은 자기 팩의 파일을 읽지 않는다). `eof_deadline_ms`와 `latency_bound_ms`는 쓰지 않는다(모른다).
+- **`command.run`.** 위 표의 명령 열둘이다. 결과는 `done`과 출력 `value` 하나(출처 `computed`, 시각 없음) 또는 `failed`와 까닭 낱말의 `detail`이다. 인자는 선언대로 읽는다: 빠지거나 선언 밖이거나 두 번이거나 타입이 맞지 않는 인자, `like:a`인데 `a`와 차원이 다른 인자, 역할을 준 호출은 계산하지 않고 오류 답 `rejected`와 까닭 글이다. 선언에 없는 명령과 다른 메서드는 `unsupported`다. `initialize` 전의 `command.run`도 `rejected`다. 이것들은 계산의 실패가 아니므로 닫힌 까닭 표에 들지 않는다(엔진은 그 답을 이유가 보이는 오류로 남긴다).
+- **단위.** 제품 단위표(`UnitTable::product()`)의 단위만 안다. 팩이 선언한 단위의 양과 `unit` 인자는 `rejected`다(이 프로그램은 그 단위의 배율을 받지 못한다).
+- **끝.** stdin이 끝나면(EOF) 그 앞의 요청에 모두 답한 뒤 출력을 닫고 종료 코드 0으로 스스로 끝난다. 연결이 깨지면(답을 쓰지 못함, 입력의 고장) stderr에 한 줄(`hbs-cmd-calc: …`)을 쓰고 1이다. 그 밖의 끝, 인자, 설정, 환경 변수는 없다. 기다림에 한도가 없다: 호스트가 실제 시간 한도로 그 프로세스 나무를 끝낸다.
+- **정규식의 크기.** 컴파일한 패턴은 코드 상수 `PATTERN_SIZE_MAX`(1 MiB) 안이어야 한다. 넘으면 `pattern_invalid`다.
+- **캡처한 수의 자릿수.** `capture_number`가 읽은 수도 유효숫자 12자리로 짝수 쪽 반올림한다(DRAFT-2 5.3의 자릿수: 나눗셈과 캡처). 12자리 안의 수는 그대로다. 반올림한 뒤에도 담지 못하면 `overflow`다.
+- **손 대화록.** `fixtures/s11/calc/calc.transcript`(계약의 것)와 `fixtures/s11/calc/program.transcript`(CALC-N2가 손으로 썼다: `initialize` 전의 실행, 까닭 넷, 그 뒤의 `done`, 거부하는 요청 넷).
 
 ### 명령
 
@@ -2039,4 +2060,7 @@ pub const EXPECTED_MAX: &str = "expected_max";
 
 ### 시험(구현 꾸러미)
 
-CALC-N1(구현함): 넓힌 선언의 표마다 행마다(`hbs_catalog`의 `tests/code_commands/`), 받는 선언 열둘의 `CommandDef`와 거부 다섯(`fixtures/s11/calc/refused/`)의 진단(`hbs_files`의 `tests/calc_declarations/`: 매니페스트를 바이트에서 읽고 적재기와 `Registry::build`로 묶는다). CALC-N2: 벡터 모두 통과, 실패의 까닭, `calc.run.jsonl`과 같은 기록, EOF에서 스스로 끝남, 정규식 크레이트가 이 크레이트에만 있음(gate의 `regex-only-in-calc`).
+CALC-N1(구현함): 넓힌 선언의 표마다 행마다(`hbs_catalog`의 `tests/code_commands/`), 받는 선언 열둘의 `CommandDef`와 거부 다섯(`fixtures/s11/calc/refused/`)의 진단(`hbs_files`의 `tests/calc_declarations/`: 매니페스트를 바이트에서 읽고 적재기와 `Registry::build`로 묶는다). CALC-N2(구현함):
+- `hbs_cmd_calc`: 단위 시험(`src/calc.rs`, `number.rs`, `pattern.rs`)이 명령마다의 값과 까닭 여덟을 저마다의 낱말로 본다(`overflow` 포함), 유효숫자 12자리의 짝수 쪽 반올림(동점이 그대로인 것, 올라가는 것, 나머지가 동점을 깨는 것, 9의 올림), 정규형 철자, 캡처한 수와 정수의 문법, 패턴 크기 한도, 선언 밖의 인자의 거부. 프로세스 시험 `tests/process`(감독된 일꾼에서 입력을 다 쓰고 닫은 실행): 손 대화록 `calc.transcript`에 바이트 그대로 답함, `program.transcript`(까닭 넷의 `detail`과 거부 넷), stdin이 끝나면 종료 코드 0(아무것도 묻지 않았을 때와 답한 뒤).
+- `hbs_files`의 `tests/product_check`: 표의 calc와 손 다이제스트(`calc.digests`), `packs/calc/`의 바이트가 `fixtures/s11/calc/`의 것, 프로그램이 다른 두 사본 모두 `제품`, 프로그램이 없으면·선언이 한 바이트 다르면·판이 다르면 `제품(미검증)`, `product_digest`.
+- `hbs_cli`의 `tests/calc/product.rs`: 제품 자리의 calc(저장소의 팩과 실제 `hbs-cmd-calc.exe`)의 `hbs pack test`가 형식 벡터 열둘과 손 계산 벡터 31을 통과함, 손 사례가 답과 다르면 그 사례만 까닭과 함께 실패(종료 1), 선언이 바뀐 제품 calc는 띄우지 않음, `calc.hbt`의 시뮬레이션 실행이 `calc.run.jsonl`과 같음(머리의 calc는 `product`). `src/packs/command_vectors.rs`의 단위 시험: 벡터 파일의 읽기, 꼴이 아닌 파일의 거부, 철자로 견주기. 정규식 크레이트가 이 크레이트에만 있음은 gate의 `regex-only-in-calc`가 본다.

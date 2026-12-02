@@ -2216,6 +2216,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_cmd_calc"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_rpc",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_wire",
+ "regex",
+]
+
+[[package]]
 name = "hbs_control_mcp"
 version = "0.1.0"
 dependencies = [

@@ -21,7 +21,7 @@ use crate::digests::pack_digest;
 use crate::discover::{DiscoveryProblem, FoundPack, PackPlaces, discover_packs};
 use crate::input::InputFile;
 use crate::limits::{InputClass, PACK_PAYLOAD_LIMITS, read_limited_exact};
-use crate::product::product_state;
+use crate::product::{product_digest, product_state};
 
 /// The manifest's own path among the listed files.
 const MANIFEST_FILE: &str = "pack.toml";
@@ -361,20 +361,24 @@ fn pack_part(
         };
     }
     let listed = read_listed(found, &manifest, &mut part.problems, lang);
-    if listed.len() == manifest.files.len() {
-        let lines: Vec<(String, Digest)> = listed
+    let lines: Option<Vec<(String, Digest)>> = (listed.len() == manifest.files.len()).then(|| {
+        listed
             .iter()
             .map(|(path, file)| ((*path).to_owned(), file.digest.clone()))
-            .collect();
-        part.digest = Some(pack_digest(&lines));
-    }
+            .collect()
+    });
+    part.digest = lines.as_deref().map(pack_digest);
     // The product place has the check's answer and nothing else: the states (a trust record)
-    // never stand in for it (contract change S3-CS, fix round, `hbs_files.md` 33).
+    // never stand in for it (contract change S3-CS, fix round, `hbs_files.md` 33). A pack with a
+    // program of the build is checked by its declarations (package CALC-N2).
     part.state = match place {
         PackPlace::Product => {
             let version = manifest.version;
             let version = format!("{}.{}.{}", version.major, version.minor, version.patch);
-            product_state(&manifest.id, &version, part.digest.as_ref())
+            let checked = lines
+                .as_deref()
+                .and_then(|lines| product_digest(&manifest.id, lines));
+            product_state(&manifest.id, &version, checked.as_ref())
         }
         PackPlace::User | PackPlace::Project => states
             .iter()

@@ -3727,7 +3727,44 @@ sim = "host_only"
 - 출처 `computed`의 명령은 역할과 효과를 선언하지 않고(`computed-reaches-device`), 출력이 모두 계산이어야 합니다(`computed-mixed`). 장비에 닿는 길이 없습니다: 그 프로그램이 호스트 콜백을 부르면 모두 `rejected`(`computed_command`)로 거부되고, 호출은 결과를 기다립니다.
 - 기록은 계산 값의 출처를 `computed`로 적고 입력의 출처(근원)를 함께 적습니다: `command_value`의 `from`, `let`과 판정 줄의 `computed_from`(예: `[{"arg":"a","origin":"measured"}]`, 리터럴만 받은 값은 `[]`). 근원에 `commanded_unconfirmed`나 `unknown`이 있거나, 인자가 받은 값이 그 필드가 「모름」으로 선언한 낱말이면(근원 원소에 `"weak":"not_known"`) 그 값에 건 조건은 「판정 불가(약한 근거)」입니다. 그 낱말에 직접 건 조건과 같습니다. 계산 값에는 장비의 시각이 없습니다. 내보내기(JUnit, CSV)는 출처 `computed`만 싣고 근원은 싣지 않습니다.
 - 계산이 실패하면(0으로 나눔 같은 것) 그 줄은 노드 오류이고 원인은 프로그램이 준 까닭입니다: 결과 줄 「노드 오류: … (command: failed · division_by_zero)」. 값을 0이나 빈 글로 채우지 않습니다.
-- 제품 팩 `calc`(차, 합, 배율, 비, 전력, 저항, 비트, 정규식)는 이 판에 아직 없습니다. 화면의 출처 칸은 근원 없이 `계산`으로만 보입니다.
+- 화면의 출처 칸은 근원 없이 `계산`으로만 보입니다.
+
+**제품 팩 `calc`.** 제품이 싣는 계산 코드 명령 열둘입니다. 제품 자리(설치 폴더의 `packs\calc\`)에 있고, 프로그램 `bin\hbs-cmd-calc.exe`가 계산합니다. 허용하지 않아도 씁니다(확인된 제품 팩). 장비에 닿지 않고 시뮬레이션과 벤치에서 같은 코드로 돕니다.
+
+```text
+uses supply main
+
+test Supply voltage matches its setpoint
+  id calc_diff
+  setup
+    main.set voltage=12V limit=2A
+    main.on
+  let v = main.voltage
+  let dv = call calc.abs_diff a=$v b=11900mV
+  expect $dv <= 200 mV
+  teardown
+    main.off
+```
+
+| 명령 | 인자 | 값 |
+|---|---|---|
+| `calc.diff`, `calc.sum`, `calc.abs_diff` | `a`(양), `b`(`a`와 같은 차원) | `a − b`, `a + b`, `a − b`의 절댓값. 단위는 `a`의 것 |
+| `calc.scale` | `value`(양), `factor`(비율: `%`, `ppm`) | `value × factor`. `150 %`는 1.5배 |
+| `calc.ratio` | `a`, `b`(같은 차원) | `a ÷ b`를 `%`로 |
+| `calc.power`, `calc.resistance` | `voltage`, `current` | `W`, `ohm` |
+| `calc.from_count` | `count`(정수), `lsb`(양) | `count × lsb`, 단위는 `lsb`의 것 |
+| `calc.bits` | `value`, `mask`, `shift`(기본 0) | `(value AND mask) >> shift`(정수) |
+| `calc.matches` | `text`, `pattern` | 정규식이 글의 어디든 맞으면 참 |
+| `calc.capture_number` | `text`, `pattern`, `unit` | 캡처 무리 하나를 수로 읽은 그 단위의 양 |
+| `calc.capture_int` | `text`, `pattern`, `base`(`dec`나 `hex`, 기본 `dec`) | 캡처 무리 하나를 그 진법으로 읽은 정수 |
+
+- 수는 십진으로 정확히 계산합니다(부동소수점이 없습니다). 결과는 끝의 0을 지운 꼴입니다(`3.00`이 아니라 `3`). 나눗셈(`ratio`, `resistance`)과 캡처한 수는 유효숫자 12자리로 짝수 쪽 반올림합니다(`1 V ÷ 3 A`는 `0.333333333333 ohm`).
+- 값을 낼 수 없으면 실패이고 줄은 노드 오류입니다. 까닭 낱말: `overflow`(담을 수 없는 수), `division_by_zero`, `inexact_unit`(정확히 바꿀 수 없는 단위: `1 min − 1 s`), `temperature`(`degC`와 `K`처럼 영점이 다른 두 온도, 온도의 배율과 비), `out_of_range`(`bits`의 음수나 0~127 밖의 `shift`), `pattern_invalid`(잘못된 정규식, 캡처 무리가 하나가 아님), `no_capture`, `not_a_number`. 0이나 빈 글, 거짓으로 채우지 않습니다.
+- 정규식은 Rust의 `regex` 문법입니다: 선형 시간이고 역참조와 둘러보기가 없습니다. `\d`, `\w`, `\s`, `\b`와 `(?i)`는 되고, 유니코드 속성 `\p{…}`는 `pattern_invalid`입니다. 언어의 `matches`(양 끝을 고정한 와일드카드)와 달리 `calc.matches`는 글의 어디든 찾습니다.
+- 제품 단위표의 단위만 압니다. 팩이 선언한 단위를 주면 계산하지 않고 그 이유로 거부합니다.
+- `hbs pack test packs\calc`(설치 폴더에서)가 각 명령의 형식 벡터와 손 계산 벡터 31을 돌립니다: 줄마다 「calc.diff@1 사례 1 통과」처럼 나오고, 하나라도 실패하면 종료 코드 1입니다.
+- 제품 자리의 calc는 매니페스트와 벡터의 바이트로 확인합니다. 프로그램은 빌드마다 바이트가 달라 확인하지 않고 그 자리에 있는지만 봅니다. 매니페스트나 벡터를 고치면 `제품 자리(미검증)`이 되어 돌지 않습니다.
+- **소스에서 지은 앱 폴더.** 지금의 `ops\build-app.ps1`·`ops\build-app.cmd`는 `packs\calc\`를 옮기지만 그 프로그램은 아직 넣지 않습니다. 그 폴더에서 calc는 `제품 자리(미검증)`이고, 실행과 검사마다 「bin/hbs-cmd-calc.exe: 팩이 나열한 파일이 없다」는 팩 문제가 한 줄 보입니다.
 
 ### 기술 파일의 Modbus TCP와 레지스터
 

@@ -147,12 +147,36 @@ pub enum Simulator<'a> {
     Peer(&'a str),
 }
 
-/// Copies the product place of the tests into `<folder>\packs`, the product pack place of an
-/// install there (`hbs_cli.md` 4, 20.4): the folder `hbs_files::fixtures::product_place()`
-/// names, which holds the std pack since the cutover S2-CX (plan W-5). No test writes a path
-/// inside it.
+/// Copies the std pack of the product place of the tests into `<folder>\packs\std`, the product
+/// pack place of an install there (`hbs_cli.md` 4, 20.4): the folder `std` of
+/// `hbs_files::fixtures::product_place()`, which holds the std pack since the cutover S2-CX
+/// (plan W-5). No test writes a path inside it.
+///
+/// Only std (package CALC-N2): the place's other pack, `calc`, lists its program
+/// `bin/hbs-cmd-calc.exe`, which a build makes and the repository does not hold, so the folder
+/// is the product's calc only with that program beside it ([`calc_pack`]). A test that runs calc
+/// adds it; every other test has the product place it had before calc, whose hand records name
+/// std alone.
 pub fn product_packs(folder: &Path) {
-    copy_tree(&product_place(), &folder.join("packs"));
+    copy_tree(
+        &product_place().join("std"),
+        &folder.join("packs").join("std"),
+    );
+}
+
+/// Copies the product pack calc into `<packs>\calc` with its program, as an app folder holds it
+/// (`hbs_catalog.md`, "계산 코드 명령 팩 `calc`"): the repository's `packs/calc/` and the
+/// `hbs-cmd-calc.exe` cargo built, at `bin\hbs-cmd-calc.exe`.
+pub fn calc_pack(packs: &Path) -> PathBuf {
+    let pack = packs.join("calc");
+    copy_tree(&product_place().join("calc"), &pack);
+    fs::create_dir_all(pack.join("bin")).unwrap();
+    fs::copy(
+        built("hbs-cmd-calc.exe"),
+        pack.join("bin").join("hbs-cmd-calc.exe"),
+    )
+    .unwrap();
+    pack
 }
 
 /// Copies the folder `from` with everything in it to `to`, made here.
@@ -172,14 +196,12 @@ pub fn copy_tree(from: &Path, to: &Path) {
 /// Builds the install layout of OD-7 in `folder` (created here): `hbs.exe`, `hbs-sim.exe`
 /// and the product pack place `packs` ([`product_packs`]). Returns the path of `hbs.exe`.
 pub fn install(folder: &Path, simulator: Simulator<'_>) -> PathBuf {
-    install_with(folder, simulator, &product_place())
+    product_packs(folder);
+    programs(folder, simulator)
 }
 pub fn frozen_install(folder: &Path, simulator: Simulator<'_>) -> PathBuf {
-    install_with(
-        folder,
-        simulator,
-        &hbs_files::fixtures::frozen_product_place(),
-    )
+    frozen_packs(folder);
+    programs(folder, simulator)
 }
 pub fn frozen_packs(folder: &Path) {
     copy_tree(
@@ -187,9 +209,9 @@ pub fn frozen_packs(folder: &Path) {
         &folder.join("packs"),
     );
 }
-fn install_with(folder: &Path, simulator: Simulator<'_>, product: &Path) -> PathBuf {
+/// `hbs.exe` and what answers as `hbs-sim.exe` in `folder`: the path of `hbs.exe`.
+fn programs(folder: &Path, simulator: Simulator<'_>) -> PathBuf {
     fs::create_dir_all(folder).unwrap();
-    copy_tree(product, &folder.join("packs"));
     let hbs = folder.join("hbs.exe");
     fs::copy(built("hbs.exe"), &hbs).unwrap();
     let sim = folder.join("hbs-sim.exe");
