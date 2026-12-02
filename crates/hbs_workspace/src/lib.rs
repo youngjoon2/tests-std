@@ -78,6 +78,10 @@ mod form;
 mod ids;
 mod index;
 pub use index::ProjectProfile;
+mod keymap;
+pub use keymap::{
+    Keymap, KeymapBytesError, KeymapEvent, KeymapFile, KeymapSnapshot, keymap_from_bytes,
+};
 mod navigator;
 mod project;
 mod project_check;

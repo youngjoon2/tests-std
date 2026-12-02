@@ -597,7 +597,7 @@ pub(super) fn registry(
                     view
                 },
             )
-            .dock_icon(Icon::Warning, Some("Ctrl+Shift+M"))
+            .dock_icon(Icon::Warning, Some(hbs_shell::PROBLEMS_SHOW))
             .header(move |_, cx| {
                 panel_tools(
                     &problems_header.problems,
@@ -830,16 +830,8 @@ pub(super) fn registry(
         .available_when(move |context, cx| {
             availability(id, context, &check_models, &check_fixed, &check_parts, cx)
         });
-        // The palette's row shows the key the editor gives the command (FR-UXA-27).
-        let command = match editor_key(id).or_else(|| super::menu::shortcut(id)) {
-            Some(key) => command.key(key),
-            None => command,
-        };
-        // The shell's key that runs the command, whose id the shell does not hold (FU-GB).
-        let command = match shell_key(id) {
-            Some(key) => command.bound_to(key),
-            None => command,
-        };
+        // Its keys are the registered key table's (contract change KEY-C): the palette row
+        // shows the key that runs it, or the key of the action it borrows (FR-UXA-27).
         registry.add_command(command)?;
     }
     super::menu::register(&mut registry, &assembly, parts)?;
@@ -1028,38 +1020,6 @@ fn new_project_availability(models: &Models, fixed: &Fixed, cx: &App) -> Availab
     }
 }
 
-/// The key of the editor's tables (`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`) that does what the
-/// editor command `id` does; `None` for a command the editor has no key for. Read from the
-/// tables, so the palette shows the key the editor takes.
-fn editor_key(id: &str) -> Option<&'static str> {
-    use hbs_ui::editor::{EDITOR_KEYMAP, EditorAction, LANGUAGE_KEYMAP};
-    let action = match id {
-        COMMAND_EDITOR_FIND => EditorAction::OpenFind,
-        COMMAND_EDITOR_REPLACE => EditorAction::OpenReplace,
-        COMMAND_EDITOR_COMPLETIONS => EditorAction::ShowCompletions,
-        COMMAND_EDITOR_QUICK_FIX => EditorAction::ShowQuickFixes,
-        COMMAND_EDITOR_NEXT_DIAGNOSTIC => EditorAction::NextDiagnostic,
-        COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => EditorAction::PreviousDiagnostic,
-        other => super::menu::edit(other)?.1,
-    };
-    EDITOR_KEYMAP
-        .iter()
-        .chain(LANGUAGE_KEYMAP.iter())
-        .find(|(_, bound)| *bound == action)
-        .map(|(key, _)| *key)
-}
-
-/// The shell's key that runs the command `id` (package FU-GB: the shell owns the key, the
-/// assembly the command): `ctrl-shift-r` opens the review (`검토: 변경 열기`), `TEST_FORMAT_KEY`
-/// switches the test format (`테스트 형식 전환`); `None` for the other commands.
-fn shell_key(id: &str) -> Option<hbs_shell::CommandKey> {
-    match id {
-        super::assist::REVIEW => Some(hbs_shell::CommandKey::OpenReview),
-        super::test_file::SWITCH => Some(hbs_shell::CommandKey::SwitchTestFormat),
-        _ => None,
-    }
-}
-
 /// Whether a command over the open folder's scan can run now (`프로젝트: 파일 찾기`,
 /// `작업공간: DUT 프로필 고르기`), and why not: one judgment for those commands and the AI
 /// operations that read the project's files (contract 59, 3.1; `plan.md` 「가용성 판단의 자리」).
@@ -1083,6 +1043,9 @@ pub(super) fn availability(
     parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    if let Some(answer) = super::keys::availability(id, models, fixed, cx) {
+        return answer;
+    }
     let tab_kind = context
         .active_tab
         .as_ref()

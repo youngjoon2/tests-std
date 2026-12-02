@@ -19,28 +19,19 @@ pub const COMMAND_TAB_CLOSE: &str = "shell.tab.close";
 pub const COMMAND_TAB_NEXT: &str = "shell.tab.next";
 /// The id of the shell command that activates the previous entry (`ctrl-pageup`).
 pub const COMMAND_TAB_PREVIOUS: &str = "shell.tab.previous";
-/// The four shell commands as `(id, title in both languages, key hint)`, in the order the
-/// palette lists them after the registered commands (`ux.md` 2.1.2).
-pub const SHELL_COMMANDS: [(&str, UiPhrase, &str); 4] = [
-    (
-        COMMAND_TAB_SAVE,
-        UiPhrase::new("Tab: Save", "탭: 저장"),
-        "Ctrl+S",
-    ),
-    (
-        COMMAND_TAB_CLOSE,
-        UiPhrase::new("Tab: Close", "탭: 닫기"),
-        "Ctrl+W",
-    ),
+/// The four shell commands as `(id, title in both languages)`, in the order the palette lists
+/// them after the registered commands (`ux.md` 2.1.2). Their keys are those of the registered
+/// key table (contract change KEY-C).
+pub const SHELL_COMMANDS: [(&str, UiPhrase); 4] = [
+    (COMMAND_TAB_SAVE, UiPhrase::new("Tab: Save", "탭: 저장")),
+    (COMMAND_TAB_CLOSE, UiPhrase::new("Tab: Close", "탭: 닫기")),
     (
         COMMAND_TAB_NEXT,
         UiPhrase::new("Tab: Next tab", "탭: 다음 탭"),
-        "Ctrl+PageDown",
     ),
     (
         COMMAND_TAB_PREVIOUS,
         UiPhrase::new("Tab: Previous tab", "탭: 이전 탭"),
-        "Ctrl+PageUp",
     ),
 ];
 /// The id of the registrant's command that `ctrl-,` runs: `설정: 설정 열기`, registered by the
@@ -58,18 +49,6 @@ pub const RUN_RERUN: &str = "shell.run.rerun";
 /// 55).
 pub const PROBLEMS_SHOW: &str = "shell.problems.show";
 
-/// A key of the shell that runs the registered command bound to it ([`Command::bound_to`]),
-/// whatever that command's id (package FU-GB). The shell owns the key and its binding; the
-/// registrant owns the command and its id, so the shell holds no id of the registrant's. The
-/// keys whose command id the shell fixes are the constants above (`SETTINGS_OPEN`, `RUN_START`,
-/// ...) and `DEBUG_COMMANDS`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CommandKey {
-    /// `ctrl-shift-r` (`ShellAction::OpenReview` of `KEYMAP`).
-    OpenReview,
-    /// `TEST_FORMAT_KEY`, bound by `install_debug_keymap`.
-    SwitchTestFormat,
-}
 /// The reason of the save and close commands while no document tab is active.
 pub const UNAVAILABLE_NO_DOCUMENT_TAB: &str = "열린 문서 탭 없음";
 /// The reason of the next and previous commands while the strip has fewer than two entries.
@@ -176,13 +155,6 @@ pub struct Command {
     pub(crate) title: SharedString,
     pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) description: Option<OneLine>,
-    /// The key the palette's row shows, as the reader writes it (`Ctrl+F`); `None` when the
-    /// registrant names none. A command the shell's own keymap runs shows its binding without
-    /// one (`ux.md` 2.1.2, FR-UXA-27).
-    pub(crate) key: Option<SharedString>,
-    /// The shell's key that runs this command ([`Command::bound_to`]); `None` for a command no
-    /// such key runs.
-    pub(crate) bound: Option<CommandKey>,
     pub(crate) run: CommandRun,
     pub(crate) availability: Option<AvailabilityCheck>,
 }
@@ -202,33 +174,8 @@ impl Command {
             title: title.into(),
             titles: None,
             description: None,
-            key: None,
-            bound: None,
             run: Rc::new(run),
             availability: None,
-        }
-    }
-
-    /// Gives the command the key that does what it does where the registrant's part handles
-    /// it (an editor's key table), in gpui's notation (`ctrl-f`); the palette's row shows it as
-    /// `Ctrl+F` (`ux.md` 2.1.2). Building calls nothing.
-    pub fn key(self, keystroke: &str) -> Command {
-        Command {
-            key: Some(hbs_ui::key_label(keystroke).into()),
-            ..self
-        }
-    }
-
-    /// Binds the command to the shell's key `key` (package FU-GB): the key runs it as the
-    /// palette does (deferred, its availability asked right before; nothing while an overlay is
-    /// shown or while it cannot run), and the palette's row shows that key as it is bound from
-    /// where the palette was opened, unless [`Command::key`] names one. A key no registered
-    /// command is bound to does nothing. Two commands bound to one key are refused at
-    /// registration (`RegistrationError::DuplicateKey`). Building calls nothing.
-    pub fn bound_to(self, key: CommandKey) -> Command {
-        Command {
-            bound: Some(key),
-            ..self
         }
     }
 

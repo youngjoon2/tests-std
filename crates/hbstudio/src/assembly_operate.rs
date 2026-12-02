@@ -23,7 +23,7 @@ mod act;
 #[path = "assembly_operate_check.rs"]
 mod check;
 #[path = "assembly_operate_look.rs"]
-mod look;
+pub(super) mod look;
 #[path = "assembly_operate_paths.rs"]
 mod paths;
 #[path = "assembly_operate_run.rs"]

@@ -43,6 +43,9 @@ mod fixture;
 mod fx_auth;
 #[cfg(feature = "fixtures")]
 mod index;
+// Package KEY-G1: the key file's model (contract change KEY-C).
+#[cfg(feature = "fixtures")]
+mod keymap;
 #[cfg(feature = "fixtures")]
 mod lines;
 #[cfg(feature = "fixtures")]

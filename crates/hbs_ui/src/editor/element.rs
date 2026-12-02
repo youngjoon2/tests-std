@@ -1243,6 +1243,7 @@ pub(super) fn render(
             .overflow_hidden()
             .cursor(CursorStyle::IBeam)
             .on_key_down(cx.listener(DocumentEditor::text_key_down))
+            .on_action(cx.listener(DocumentEditor::toggle_comment_key))
             .on_mouse_down(MouseButton::Left, cx.listener(DocumentEditor::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(DocumentEditor::line_menu))
             .child(

@@ -798,6 +798,9 @@ pub fn create_run_settings(
                             this.refresh(cx);
                         }
                         LaunchEvent::Idle => this.refresh(cx),
+                        // A rerun's confirmation is the run panel's (judgment J133); the run
+                        // settings start no rerun.
+                        LaunchEvent::ConfirmBenchRerun(_) => this.refresh(cx),
                     }
                     cx.notify();
                 },

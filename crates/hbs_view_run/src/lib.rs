@@ -158,6 +158,36 @@ pub struct ImageFileWanted {
 pub enum RunPanelEvent {
     Settings,
     Notice(hbs_schema::language::LocalizedText),
+    /// A person's rerun on the bench is prepared up to its start request and waits for the
+    /// bench rerun confirmation (judgment J133, `hbs_view_run.md` KEY-C 2): the host shows the
+    /// window and gives the answer back with [`RunPanel::answer_bench_rerun`]. Nothing went to
+    /// the engine.
+    BenchRerun(BenchRerun),
+}
+/// The rerun on the bench that waits for the person (judgment J133, `hbs_view_run.md` KEY-C 2):
+/// what the confirmation shows of it besides the bench, which the host names from the workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchRerun {
+    /// The DUT profile of the last run.
+    pub profile: Arc<Path>,
+    /// The test file of the last run.
+    pub file: Arc<Path>,
+    /// What of the file runs.
+    pub scope: hbs_runs::RunScope,
+    pub debug: bool,
+}
+impl BenchRerun {
+    pub(crate) fn of(request: &hbs_runs::RunRequest, debug: bool) -> Self {
+        BenchRerun {
+            profile: request
+                .profile_chain
+                .first()
+                .map_or_else(|| Arc::from(Path::new("")), |p| p.path.clone()),
+            file: request.file.path.clone(),
+            scope: request.scope.clone(),
+            debug,
+        }
+    }
 }
 /// What became of a start an AI operation asked for with [`RunPanel::start_for_operation`]
 /// (contract 59, 4.3): the host moves the operation's card along. The person's own starts tell

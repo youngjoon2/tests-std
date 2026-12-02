@@ -8,7 +8,8 @@ mod run_confirm;
 mod setup;
 pub use approval::{ApprovalClosed, ApprovalDialog, ApprovalPurpose, ConnectionReview};
 pub use run_confirm::{
-    BENCH_RUN_TITLE, BenchRunAnswer, BenchRunConfirmation, BenchRunRequest, BenchRunSelection,
+    BENCH_RERUN_TITLE, BENCH_RUN_TITLE, BenchRunAnswer, BenchRunConfirmation, BenchRunOrigin,
+    BenchRunRequest, BenchRunSelection,
 };
 pub use setup::{BenchSetupWizard, SetupField, SetupStep, SetupWizardEvent};
 mod rows;

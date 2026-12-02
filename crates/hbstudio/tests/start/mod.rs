@@ -244,6 +244,7 @@ impl Log {
                     quit_sink.borrow_mut().push(match event {
                         AssemblyEvent::Quit => "quit".to_owned(),
                         AssemblyEvent::WindowFailed(error) => format!("window failed: {error:?}"),
+                        AssemblyEvent::KeysLost(error) => format!("keys lost: {error:?}"),
                     })
                 }),
                 cx.subscribe(&ui_state, move |_, event: &UiStateEvent, _| {

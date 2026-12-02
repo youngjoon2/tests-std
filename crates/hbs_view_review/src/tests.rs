@@ -8,6 +8,16 @@ use hbs_plan::impact::{Impact, ImpactKind};
 use hbs_text::{TextBuffer, TextDocument};
 use std::{cell::RefCell, path::Path, rc::Rc};
 
+/// Binds the review's default keys as the assembly's apply function builds them (contract change
+/// KEY-C).
+fn install_keymap(cx: &mut App) {
+    let bindings: Vec<KeyBinding> = REVIEW_KEYS
+        .iter()
+        .map(|(id, keys, _, _, _)| key_binding(id, keys, CONTEXT, cx).unwrap())
+        .collect();
+    cx.bind_keys(bindings);
+}
+
 fn press(cx: &mut VisualTestContext, key: &'static str) {
     cx.update(|w, cx| {
         w.dispatch_event(

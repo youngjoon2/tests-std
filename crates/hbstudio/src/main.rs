@@ -53,7 +53,9 @@ fn main() -> ExitCode {
         application.run(move |cx| match Assembly::start(inputs, cx) {
             Ok(assembly) => {
                 cx.subscribe(&assembly, move |_, event, _| {
-                    if let AssemblyEvent::WindowFailed(error) = event {
+                    if let AssemblyEvent::WindowFailed(error) | AssemblyEvent::KeysLost(error) =
+                        event
+                    {
                         eprintln!("{}", error.message_in(hbs_ui::UiLanguage::English));
                         failed.set(true);
                     }

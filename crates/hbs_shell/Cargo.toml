@@ -13,6 +13,9 @@ fixtures = []
 [dependencies]
 gpui.workspace = true
 hbs_ui = { path = "../hbs_ui" }
+# Contract change KEY-C (hbs_shell.md KEY-C): the declarations of the shell's keys, the
+# registered key table it shows and the pending keys' continuations (a pure crate).
+hbs_keymap.workspace = true
 # The text form of the version-1 layout state (contract 48, S2-CG plan 6.3 item 11): typed
 # structs decoded with `deny_unknown_fields`, which needs the derive macros.
 serde = { workspace = true, features = ["derive"] }

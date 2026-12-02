@@ -5,6 +5,16 @@ use gpui::{
 };
 use hbs_assist::{AgentInputs, CodexPaths};
 use std::{cell::RefCell, path::Path, rc::Rc};
+
+/// Binds the conversation's default keys as the assembly's apply function builds them
+/// (contract change KEY-C).
+fn install_keymap(cx: &mut App) {
+    let bindings: Vec<gpui::KeyBinding> = CONVERSATION_KEYS
+        .iter()
+        .map(|(id, keys, _)| key_binding(id, keys, CONTEXT, cx).unwrap())
+        .collect();
+    cx.bind_keys(bindings);
+}
 pub(crate) fn key(cx: &mut VisualTestContext, key: &'static str) {
     cx.update(|window, cx| {
         window.dispatch_event(

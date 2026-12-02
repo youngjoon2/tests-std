@@ -77,6 +77,8 @@ mod fx_simmon;
 mod fx_replay;
 mod fx_ui1;
 mod fx_ui1b;
+// Package KEY-G1: the keys of contract change KEY-C.
+mod key_g1;
 
 mod fx_safe;
 mod fx_start;

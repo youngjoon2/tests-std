@@ -1,0 +1,1036 @@
+//! The keys of the app (contract change KEY-C, `hbstudio.md` KEY-C 1 to 6 and 9; ADR 0064,
+//! ADR 0065; package KEY-G1): the catalog built at the start, the command key policy table, the
+//! apply function that is the one place the app's key bindings change, the key file's model
+//! wired to it, the three key commands, the key list of Help and the bench rerun confirmation.
+//!
+//! The apply function (`hbstudio.md` KEY-C 2):
+//! 1. builds a gpui binding for each binding of the effective table by the action's owner (the
+//!    shell, the settings window, the review, the conversation, the kit's editor); one id no
+//!    owner builds refuses the table and changes nothing;
+//! 2. lets the one-keystroke bindings of the actions that pass a composing field through the
+//!    kit's protection;
+//! 3. replaces every binding at once (`hbs_ui::replace_key_bindings`; its refusal changes
+//!    nothing);
+//! 4. checks every binding then registered, the kit's `NoAction` protection included: the
+//!    locked keystroke `ctrl-shift-f12` is used, at any place of any binding, only by the two
+//!    locked bindings (`MakeSafe` in `Shell` and in `HbsSettings`), and both are there. A table
+//!    that fails is refused: the table registered before is registered again the same way and
+//!    checked again. When that fails too, the app ends with the cause (`AssemblyEvent::KeysLost`):
+//!    it never runs without keys or without the safety key. At the start there is no table
+//!    before: a failure is `StartError::Keymap`.
+//!
+//! What is registered is the only table any place shows keys from (judgment J133 5): the shell
+//! gets it, and a refused table is only a notice with its cause.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use gpui::{App, AppContext, Context, KeyBinding, SharedString};
+use hbs_keymap::{
+    ActionDecl, ActionId, BindingSource, Catalog, DefaultDecl, EffectiveTable, KeyContext,
+    KeyPolicy, KeymapFileError, LOCKED_ACTION,
+};
+use hbs_shell::{Availability, OneLine};
+use hbs_ui::{UiLanguage, UiPhrase};
+use hbs_workspace::{KeymapEvent, KeymapFile, KeymapSnapshot, NavTarget};
+
+use super::Assembly;
+use crate::{NoticeLevel, StartError};
+
+/// `키: 키 편집기 열기`: the settings window, where package KEY-G2 puts the key editor.
+pub const KEYMAP_OPEN: &str = "hbstudio.keymap.open";
+/// `키: 키 파일 열기`: the roaming folder's `keymap.toml` as a document of the main window.
+pub const KEYMAP_OPEN_FILE: &str = "hbstudio.keymap.open_file";
+/// `키: 키 파일 다시 읽기`: `Keymap::reload`.
+pub const KEYMAP_RELOAD: &str = "hbstudio.keymap.reload";
+
+/// The three key commands (`hbstudio.md` KEY-C 4), in the order the palette lists them.
+pub const KEYMAP_COMMANDS: [(&str, UiPhrase); 3] = [
+    (
+        KEYMAP_OPEN,
+        UiPhrase::new("Keys: Open key editor", "키: 키 편집기 열기"),
+    ),
+    (
+        KEYMAP_OPEN_FILE,
+        UiPhrase::new("Keys: Open key file", "키: 키 파일 열기"),
+    ),
+    (
+        KEYMAP_RELOAD,
+        UiPhrase::new("Keys: Reload key file", "키: 키 파일 다시 읽기"),
+    ),
+];
+
+/// The default chords of the assembly's commands (`hbs_keymap.md` 12.4), in `Shell`.
+pub const ASSEMBLY_CHORDS: [(&str, &str); 2] = [
+    ("ctrl-k ctrl-s", KEYMAP_OPEN),
+    ("ctrl-k ctrl-o", crate::COMMAND_OPEN_FOLDER),
+];
+
+use KeyPolicy::{ConfirmationFollows as Confirm, Free, NoKey};
+
+/// The key policy table of the commands (`hbs_keymap.md` 12.2, its original; `hbstudio.md`
+/// KEY-C 3): every registered command's id, its policy and the action whose key its menu and
+/// palette rows show when it has none of its own. The policy is the contract's word for the
+/// command, never read from its name. A command registered without a row here, or a row whose
+/// command is not registered, is a defect the tests catch.
+pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 107] = [
+    // Confirmation follows: the command opens a person's window first.
+    ("shell.run.start", Confirm, None),
+    ("hbstudio.run.bench_setup", Confirm, None),
+    ("shell.run.rerun", Confirm, None),
+    ("hbstudio.bench.connect", Confirm, None),
+    ("hbstudio.bench.arm", Confirm, None),
+    ("hbstudio.results.remove", Confirm, None),
+    ("hbstudio.breakpoints.remove_all", Confirm, None),
+    // No key: extending arming, issuing a permit, and the make-safe command whose key is the
+    // locked binding.
+    ("hbstudio.bench.keep", NoKey, None),
+    ("hbstudio.bench.permit", NoKey, None),
+    ("hbstudio.bench.safe", NoKey, Some(LOCKED_ACTION)),
+    // Free: views and moves.
+    ("hbstudio.show.explorer", Free, None),
+    ("hbstudio.show.outline", Free, None),
+    ("hbstudio.show.command", Free, None),
+    ("hbstudio.show.bench", Free, None),
+    ("hbstudio.show.run", Free, None),
+    ("hbstudio.show.results", Free, None),
+    ("hbstudio.panel.monitor", Free, None),
+    ("hbstudio.panel.packs", Free, None),
+    ("hbstudio.panel.conversation", Free, None),
+    ("hbstudio.panel.review", Free, None),
+    ("hbstudio.area.left", Free, None),
+    ("hbstudio.area.right", Free, None),
+    ("hbstudio.area.bottom", Free, None),
+    ("hbstudio.area.auxiliary", Free, None),
+    ("hbstudio.area.center", Free, None),
+    ("hbstudio.editor.view_source", Free, None),
+    ("hbstudio.editor.view_steps", Free, None),
+    ("hbstudio.editor.view_diagram", Free, None),
+    ("hbstudio.view.csv", Free, None),
+    ("hbstudio.test.switch-format", Free, None),
+    (
+        "hbstudio.show.palette",
+        Free,
+        Some(hbs_shell::PALETTE_TOGGLE),
+    ),
+    ("hbstudio.help.shortcuts", Free, None),
+    ("hbstudio.help.about", Free, None),
+    ("hbstudio.bench.page", Free, None),
+    ("shell.problems.show", Free, None),
+    ("shell.tab.next", Free, None),
+    ("shell.tab.previous", Free, None),
+    ("shell.settings.open", Free, None),
+    ("hbstudio.breakpoints.show", Free, None),
+    ("hbstudio.breakpoints.go_to", Free, None),
+    // Free: zoom (in `Shell` and `Settings`).
+    ("shell.zoom.in", Free, None),
+    ("shell.zoom.out", Free, None),
+    ("shell.zoom.reset", Free, None),
+    // Free: walking a record and the results.
+    ("hbstudio.results.continue", Free, None),
+    ("hbstudio.results.step_over", Free, None),
+    ("hbstudio.results.step_in", Free, None),
+    ("hbstudio.results.step_out", Free, None),
+    ("hbstudio.results.end", Free, None),
+    ("hbstudio.results.source_line", Free, None),
+    ("hbstudio.results.start", Free, None),
+    ("hbstudio.results.step_back", Free, None),
+    ("hbstudio.results.failures_only", Free, None),
+    ("hbstudio.results.previous_failure", Free, None),
+    ("hbstudio.results.next_failure", Free, None),
+    // Free: files, documents, the project.
+    ("hbstudio.project.open_folder", Free, None),
+    ("hbstudio.project.rescan", Free, None),
+    ("shell.finder.file", Free, None),
+    ("hbstudio.file.new_document", Free, None),
+    ("hbstudio.settings.open_file", Free, None),
+    ("hbstudio.file.open", Free, None),
+    ("hbstudio.file.new_test", Free, None),
+    ("hbstudio.project.open_recent", Free, None),
+    (super::commands::newprj::COMMAND_NEW_PROJECT, Free, None),
+    ("hbstudio.test.import", Free, None),
+    ("hbstudio.test.export", Free, None),
+    ("hbstudio.results.export_junit", Free, None),
+    ("hbstudio.results.export_csv", Free, None),
+    ("hbstudio.results.export_lines", Free, None),
+    (
+        super::commands::prj::COMMAND_PROBLEMS_CHECK_PROJECT,
+        Free,
+        None,
+    ),
+    ("shell.tab.save", Free, None),
+    ("shell.tab.close", Free, None),
+    ("hbstudio.window.close", Free, None),
+    // Free: the scenario, the conversation, a breakpoint.
+    ("hbstudio.scenario.author", Free, None),
+    ("hbstudio.conversation.attach", Free, None),
+    ("hbstudio.conversation.close", Free, None),
+    ("hbstudio.breakpoints.remove", Free, None),
+    // Free: the editor's commands, each showing the key of the editor action it runs.
+    ("hbstudio.editor.find", Free, Some("editor.find.open")),
+    (
+        "hbstudio.editor.replace",
+        Free,
+        Some("editor.find.open_replace"),
+    ),
+    ("hbstudio.editor.format_document", Free, None),
+    (
+        "hbstudio.editor.show_completions",
+        Free,
+        Some("editor.completions.show"),
+    ),
+    (
+        "hbstudio.editor.quick_fix",
+        Free,
+        Some("editor.quick_fixes.show"),
+    ),
+    (
+        "hbstudio.editor.next_diagnostic",
+        Free,
+        Some("editor.diagnostic.next"),
+    ),
+    (
+        "hbstudio.editor.previous_diagnostic",
+        Free,
+        Some("editor.diagnostic.previous"),
+    ),
+    ("hbstudio.editor.undo", Free, Some("editor.undo")),
+    ("hbstudio.editor.redo", Free, Some("editor.redo")),
+    ("hbstudio.editor.cut", Free, Some("editor.cut")),
+    ("hbstudio.editor.copy", Free, Some("editor.copy")),
+    ("hbstudio.editor.paste", Free, Some("editor.paste")),
+    // Free: choosing in the workspace, the simulation run, stop, the debugger.
+    ("hbstudio.workspace.pick_dut", Free, None),
+    ("hbstudio.workspace.pick_bench", Free, None),
+    ("hbstudio.workspace.pick_target", Free, None),
+    ("hbstudio.run.simulation_setup", Free, None),
+    ("shell.run.stop", Free, None),
+    ("shell.debug.continue", Free, None),
+    ("shell.debug.over", Free, None),
+    ("shell.debug.in", Free, None),
+    ("shell.debug.out", Free, None),
+    ("shell.debug.pause", Free, None),
+    ("shell.debug.breakpoint", Free, None),
+    // Free: the bench's steps that open no device without a confirmation.
+    ("hbstudio.bench.setup", Free, None),
+    ("hbstudio.bench.discover", Free, None),
+    ("hbstudio.bench.preflight", Free, None),
+    ("hbstudio.bench.close", Free, None),
+    ("hbstudio.bench.read_ledger", Free, None),
+    // Free: the key commands.
+    (KEYMAP_OPEN, Free, None),
+    (KEYMAP_OPEN_FILE, Free, None),
+    (KEYMAP_RELOAD, Free, None),
+];
+
+/// Who builds the gpui binding of an action (`hbstudio.md` KEY-C 2.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owner {
+    Shell,
+    Settings,
+    Review,
+    Conversation,
+    Editor,
+}
+
+/// The catalog of the app's actions and default bindings, who builds each action's binding,
+/// and each action's title (for the key list and the pending-key item).
+pub struct KeyCatalog {
+    pub catalog: Arc<Catalog>,
+    owners: HashMap<ActionId, Owner>,
+    pub titles: Arc<HashMap<ActionId, UiPhrase>>,
+}
+
+/// The id written `text`, which a code table holds; a text that is no id is a defect of the
+/// table, named.
+fn action_id(text: &str) -> Result<ActionId, String> {
+    ActionId::new(text).ok_or_else(|| format!("not an action id: {text}"))
+}
+
+/// The context written as its name (`hbs_keymap.md` 4); the kit writes only those names.
+fn context_named(name: &str) -> Result<KeyContext, String> {
+    KeyContext::from_name(name).ok_or_else(|| format!("not a key context: {name}"))
+}
+
+/// One row of the Help key list: the action's title in both languages, the keys as the reader
+/// writes them and the source's word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyListRow {
+    pub title: [SharedString; 2],
+    pub keys: SharedString,
+    pub source: UiPhrase,
+}
+
+/// Builds the app's catalog (`hbstudio.md` KEY-C 1): the shell's actions, the commands of the
+/// policy table, the settings window's, the review's, the conversation's and the editor's
+/// actions; the defaults in the order of `hbs_keymap.md` 12.3: the shell's keys (its two keys of
+/// the assembly's commands named), the assembly's chords, the review's, the conversation's, the
+/// settings window's, the editor's. Until package KEY-G3 moves the editor's keys to the effective
+/// table, its table rows are fixed defaults (the widget takes them through its own tables) and
+/// only the chord `ctrl-k ctrl-c` is a default a key file may change. A refusal of
+/// `Catalog::new` is a defect of these tables: its text is the error.
+pub fn key_catalog() -> Result<KeyCatalog, String> {
+    let mut owners = HashMap::new();
+    let mut titles: HashMap<ActionId, UiPhrase> = HashMap::new();
+    let mut decls: Vec<ActionDecl> = Vec::new();
+    let mut declare = |decl: ActionDecl, owner: Owner, title: Option<UiPhrase>| {
+        owners.insert(decl.id.clone(), owner);
+        if let Some(title) = title {
+            titles.insert(decl.id.clone(), title);
+        }
+        decls.push(decl);
+    };
+    for decl in hbs_shell::action_decls()? {
+        let title = hbs_shell::SHELL_ACTION_TITLES
+            .iter()
+            .find(|(id, _)| *id == decl.id.as_str())
+            .map(|(_, title)| *title);
+        declare(decl, Owner::Shell, title);
+    }
+    let command_titles: HashMap<&str, UiPhrase> = super::commands::command_titles()
+        .chain(hbs_shell::SHELL_COMMANDS)
+        .collect();
+    for (id, policy, shows) in COMMAND_KEY_POLICIES {
+        let contexts = if id.starts_with("shell.zoom.") {
+            vec![KeyContext::Shell, KeyContext::Settings]
+        } else {
+            vec![KeyContext::Shell]
+        };
+        let decl = ActionDecl {
+            id: action_id(id)?,
+            contexts,
+            policy,
+            passes_composition: id == hbs_shell::COMMAND_TAB_SAVE,
+            shows_key_of: shows.map(action_id).transpose()?,
+        };
+        declare(decl, Owner::Shell, command_titles.get(id).copied());
+    }
+    for (id, _, title) in hbs_view_settings::SETTINGS_ACTIONS {
+        let decl = ActionDecl {
+            id: action_id(id)?,
+            contexts: vec![KeyContext::Settings],
+            policy: Free,
+            passes_composition: false,
+            shows_key_of: None,
+        };
+        declare(decl, Owner::Settings, Some(title));
+    }
+    for (id, _, policy, _, title) in hbs_view_review::REVIEW_KEYS {
+        let decl = ActionDecl {
+            id: action_id(id)?,
+            contexts: vec![KeyContext::Review],
+            policy: KeyPolicy::from_spelling(policy).unwrap_or(NoKey),
+            passes_composition: false,
+            shows_key_of: None,
+        };
+        declare(decl, Owner::Review, Some(title));
+    }
+    for (id, _, title) in hbs_view_conversation::CONVERSATION_KEYS {
+        let decl = ActionDecl {
+            id: action_id(id)?,
+            contexts: vec![KeyContext::Conversation],
+            policy: Free,
+            passes_composition: false,
+            shows_key_of: None,
+        };
+        declare(decl, Owner::Conversation, Some(title));
+    }
+    for editor in hbs_ui::editor::EDITOR_ACTIONS {
+        let decl = ActionDecl {
+            id: action_id(editor.id)?,
+            contexts: editor
+                .contexts
+                .iter()
+                .map(|name| context_named(name))
+                .collect::<Result<_, _>>()?,
+            policy: Free,
+            passes_composition: false,
+            shows_key_of: None,
+        };
+        declare(decl, Owner::Editor, Some(editor.title));
+    }
+    let default = |keys: &str, action: ActionId, context: KeyContext, fixed: bool| DefaultDecl {
+        keys: keys.to_owned(),
+        action,
+        context,
+        fixed,
+    };
+    let mut defaults = hbs_shell::default_decls(
+        &action_id(super::assist::REVIEW)?,
+        &action_id(super::test_file::SWITCH)?,
+    )?;
+    for (keys, id) in ASSEMBLY_CHORDS {
+        defaults.push(default(keys, action_id(id)?, KeyContext::Shell, false));
+    }
+    for (id, keys, _, fixed, _) in hbs_view_review::REVIEW_KEYS {
+        defaults.push(default(keys, action_id(id)?, KeyContext::Review, fixed));
+    }
+    for (id, keys, _) in hbs_view_conversation::CONVERSATION_KEYS {
+        defaults.push(default(
+            keys,
+            action_id(id)?,
+            KeyContext::Conversation,
+            false,
+        ));
+    }
+    for (keys, action) in hbs_view_settings::SETTINGS_SEARCH_KEYMAP {
+        defaults.push(default(
+            keys,
+            action_id(action.id())?,
+            KeyContext::Settings,
+            false,
+        ));
+    }
+    for row in hbs_ui::editor::editor_default_rows() {
+        let chord = row.keys == hbs_ui::editor::TOGGLE_COMMENT_CHORD;
+        defaults.push(default(
+            row.keys,
+            action_id(row.id)?,
+            context_named(row.context)?,
+            !chord,
+        ));
+    }
+    Ok(KeyCatalog {
+        catalog: Arc::new(Catalog::new(decls, defaults).map_err(|error| format!("{error:?}"))?),
+        owners,
+        titles: Arc::new(titles),
+    })
+}
+
+/// One registration of the app's keys: the effective table, the gpui bindings built from it in
+/// its order, and the keys that pass the kit's protection while a field composes.
+#[derive(Clone)]
+pub struct KeyRegistration {
+    pub table: Arc<EffectiveTable>,
+    pub bindings: Vec<KeyBinding>,
+    pub passing: Vec<SharedString>,
+}
+
+/// Why the apply function did not register a table (`hbstudio.md` KEY-C 2; `ux.md` 3
+/// 「키의 낱말」: `키를 적용하지 못함: {원인}`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeysRefused {
+    /// No owner builds a binding of `id` for `keys` in `context` (step 1).
+    Unbuildable {
+        id: String,
+        keys: String,
+        context: &'static str,
+    },
+    /// A user binding of an editor action other than the comment toggle (step 1): until package
+    /// KEY-G3 the editor's keys are the kit's own tables and cannot be changed, so the table is
+    /// refused whole (`hbstudio.md` KEY-C, review KEY-G1 F3).
+    EditorKeyFixed {
+        id: String,
+        keys: String,
+        context: &'static str,
+    },
+    /// The kit refused the replacement and changed nothing (step 3).
+    Kit(String),
+    /// A registered binding other than the two locked ones uses the locked keystroke, or one of
+    /// the two is missing (step 4): the binding's keys, action and context as gpui names them.
+    LockedKey(String),
+}
+
+impl KeysRefused {
+    /// The cause in `lang`.
+    pub fn text_in(&self, lang: UiLanguage) -> String {
+        match self {
+            KeysRefused::Unbuildable { id, keys, context } => hbs_ui::ui_format!(
+                lang,
+                "no binding can be built for {id} · {keys} · {context}",
+                "{id} · {keys} · {context}의 묶음을 지을 수 없음"
+            ),
+            KeysRefused::EditorKeyFixed { id, keys, context } => hbs_ui::ui_format!(
+                lang,
+                "editor keys cannot be changed in this version · {id} · {keys} · {context}",
+                "이 판에서는 편집기 키를 바꿀 수 없음 · {id} · {keys} · {context}"
+            ),
+            KeysRefused::Kit(text) => text.clone(),
+            KeysRefused::LockedKey(detail) => hbs_ui::ui_format!(
+                lang,
+                "the locked key Ctrl+Shift+F12 is not the safety key alone · {detail}",
+                "잠긴 키 Ctrl+Shift+F12가 안전 키 하나만의 것이 아님 · {detail}"
+            ),
+        }
+    }
+}
+
+impl KeyCatalog {
+    /// Steps 1 and 2 of the apply function for `table`: the gpui binding of each binding by its
+    /// action's owner, in the table's order, and the keys that pass a composing field (the
+    /// one-keystroke bindings of the actions that declare it, `hbs_keymap.md` 9.6). The first
+    /// binding no owner builds refuses the table.
+    pub fn registration(
+        &self,
+        table: Arc<EffectiveTable>,
+        cx: &App,
+    ) -> Result<KeyRegistration, KeysRefused> {
+        let mut bindings = Vec::with_capacity(table.bindings().len());
+        for binding in table.bindings() {
+            let keys = binding.keys.canonical();
+            let predicate = hbs_shell::context_predicate(binding.context);
+            let id = binding.action.as_str();
+            let built = match self.owners.get(&binding.action) {
+                Some(Owner::Shell) => hbs_shell::key_binding(id, &keys, predicate, cx),
+                Some(Owner::Settings) => hbs_view_settings::key_binding(id, &keys, predicate, cx),
+                Some(Owner::Review) => hbs_view_review::key_binding(id, &keys, predicate, cx),
+                Some(Owner::Conversation) => {
+                    hbs_view_conversation::key_binding(id, &keys, predicate, cx)
+                }
+                Some(Owner::Editor) => hbs_ui::editor::editor_key_binding(id, &keys, predicate, cx),
+                None => None,
+            };
+            let Some(built) = built else {
+                let (id, context) = (id.to_owned(), binding.context.name());
+                let editor = self.owners.get(&binding.action) == Some(&Owner::Editor);
+                return Err(if editor && id != hbs_ui::editor::TOGGLE_COMMENT_ID {
+                    KeysRefused::EditorKeyFixed { id, keys, context }
+                } else {
+                    KeysRefused::Unbuildable { id, keys, context }
+                });
+            };
+            bindings.push(built);
+        }
+        let mut passing: Vec<SharedString> = Vec::new();
+        for binding in table.composition_bindings(&self.catalog) {
+            let keys = SharedString::from(binding.keys.canonical());
+            if !passing.contains(&keys) {
+                passing.push(keys);
+            }
+        }
+        Ok(KeyRegistration {
+            table,
+            bindings,
+            passing,
+        })
+    }
+}
+
+/// Step 4 of the apply function: every binding registered now, the kit's protection included,
+/// that uses the locked keystroke `ctrl-shift-f12` at any place is one of the two locked
+/// bindings (`MakeSafe` in `Shell` and in `HbsSettings`), and both are there once.
+pub fn locked_key_check(cx: &App) -> Result<(), KeysRefused> {
+    let os = cx.platform_info().os;
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let mut found = Vec::new();
+    for binding in keymap.bindings() {
+        let locked = binding.keystrokes().iter().any(|key| {
+            let key = key.inner();
+            let m = key.modifiers;
+            key.key == "f12" && m.control && m.shift && !m.alt && !m.platform && !m.function
+        });
+        if !locked {
+            continue;
+        }
+        let context = binding
+            .predicate()
+            .map(|predicate| predicate.to_string())
+            .unwrap_or_default();
+        let keys = binding
+            .keystrokes()
+            .iter()
+            .map(|key| key.unparse(os))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let name = binding.action().name();
+        let is_safe = name == "hbs_shell::MakeSafe"
+            && binding.keystrokes().len() == 1
+            && (context == "Shell" || context == "HbsSettings");
+        if !is_safe {
+            return Err(KeysRefused::LockedKey(format!(
+                "{keys} · {name} · {context}"
+            )));
+        }
+        found.push(context);
+    }
+    found.sort();
+    if found != ["HbsSettings", "Shell"] {
+        return Err(KeysRefused::LockedKey(format!(
+            "MakeSafe · {}",
+            found.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// What became of one application of keys.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeysApplied {
+    /// The new table is registered.
+    Applied,
+    /// The new table was refused; the table before is registered again.
+    Refused(KeysRefused),
+    /// The new table was refused and the table before could not be registered again either
+    /// (or there was none): the app must not run on.
+    Lost {
+        refused: KeysRefused,
+        again: Option<KeysRefused>,
+    },
+}
+
+/// Steps 3 and 4 for `registration`: the replacement and the check.
+fn register(cx: &mut App, registration: &KeyRegistration) -> Result<(), KeysRefused> {
+    hbs_ui::replace_key_bindings(cx, registration.bindings.clone(), &registration.passing)
+        .map_err(|error| KeysRefused::Kit(error.text()))?;
+    locked_key_check(cx)
+}
+
+/// The apply function's steps 3 and 4 for `new`, and on a refusal the same for `previous`, the
+/// table registered before (`hbstudio.md` KEY-C 2). One call: one turn of the main thread, so no
+/// window's key handling sees a state in between.
+pub fn apply_registration(
+    cx: &mut App,
+    new: &KeyRegistration,
+    previous: Option<&KeyRegistration>,
+) -> KeysApplied {
+    let Err(refused) = register(cx, new) else {
+        return KeysApplied::Applied;
+    };
+    let Some(previous) = previous else {
+        return KeysApplied::Lost {
+            refused,
+            again: None,
+        };
+    };
+    match register(cx, previous) {
+        Ok(()) => KeysApplied::Refused(refused),
+        Err(again) => KeysApplied::Lost {
+            refused,
+            again: Some(again),
+        },
+    }
+}
+
+/// The start's catalog and first registration (`hbstudio.md` KEY-C 1): the default table and
+/// the locked binding, before any window and without waiting for the key file. Any failure is
+/// the start error `Keymap` with its cause (in English, as before the settings are read).
+pub(super) fn start_keys(cx: &mut App) -> Result<(KeyCatalog, KeyRegistration), StartError> {
+    let keys = key_catalog().map_err(|cause| StartError::Keymap(cause.into()))?;
+    let table = Arc::new(hbs_keymap::effective(&keys.catalog, None));
+    let first = keys
+        .registration(table, cx)
+        .map_err(|refused| StartError::Keymap(refused.text_in(UiLanguage::English).into()))?;
+    first_keys(cx, &first)?;
+    Ok((keys, first))
+}
+
+/// The start's first application of `first` (`hbstudio.md` KEY-C 2): nothing is registered
+/// before it, so a refusal has no table to go back to and is the start error `Keymap` with its
+/// cause (in English); applied, the registration is in force.
+pub fn first_keys(cx: &mut App, first: &KeyRegistration) -> Result<(), StartError> {
+    match apply_registration(cx, first, None) {
+        KeysApplied::Applied => Ok(()),
+        KeysApplied::Refused(refused) | KeysApplied::Lost { refused, .. } => Err(
+            StartError::Keymap(refused.text_in(UiLanguage::English).into()),
+        ),
+    }
+}
+
+/// The words of the key file's state when its user layer is not applied (`ux.md` 3 「키의
+/// 낱말」, 파일); `None` when it is (a file read, no file, not read yet) or when the folders are
+/// not known (the start's notice of the folders says that).
+pub fn key_file_problem_in(lang: UiLanguage, file: &KeymapFile) -> Option<String> {
+    let reason = match file {
+        KeymapFile::NotRead | KeymapFile::Missing | KeymapFile::Read | KeymapFile::NoFolder(_) => {
+            return None;
+        }
+        KeymapFile::Broken(broken) => match broken.excerpt() {
+            Some(excerpt) => hbs_ui::ui_format!(
+                lang,
+                "Key file error: line {} column {} · {}",
+                "키 파일 오류: {}줄 {}칸 · {}",
+                excerpt.line,
+                excerpt.column,
+                excerpt.text
+            ),
+            None => hbs_ui::ui_format!(
+                lang,
+                "Key file error: {}",
+                "키 파일 오류: {}",
+                broken.detail()
+            ),
+        },
+        KeymapFile::Unreadable(failure) => hbs_ui::ui_format!(
+            lang,
+            "Key file not read: {}",
+            "키 파일을 읽지 못함: {}",
+            failure.message
+        ),
+        KeymapFile::TooLarge { size, limit } => hbs_ui::ui_format!(
+            lang,
+            "Key file too large: {size} bytes, limit {limit} bytes",
+            "키 파일이 너무 큼: {size}바이트, 한도 {limit}바이트"
+        ),
+        KeymapFile::Refused(KeymapFileError::VersionMissing) => {
+            lang.label("No version", "판 없음").to_owned()
+        }
+        KeymapFile::Refused(KeymapFileError::VersionUnknown { raw, .. }) => hbs_ui::ui_format!(
+            lang,
+            "Value unknown to this version {raw}",
+            "이 버전이 모르는 값 {raw}"
+        ),
+        KeymapFile::Refused(KeymapFileError::NotRows { kind, .. }) => {
+            hbs_ui::ui_format!(lang, "Not rows: {}", "행의 꼴이 아님: {}", kind.as_str())
+        }
+        KeymapFile::Refused(KeymapFileError::TooManyRows { count, limit }) => hbs_ui::ui_format!(
+            lang,
+            "Too many rows: {count}, limit {limit}",
+            "행이 너무 많음: {count}개, 한도 {limit}개"
+        ),
+    };
+    Some(hbs_ui::ui_format!(
+        lang,
+        "Unavailable (key file error) · {reason}",
+        "쓸 수 없음(키 파일 오류) · {reason}"
+    ))
+}
+
+/// The word of a binding's source (`ux.md` 3 `키의 출처`).
+pub fn source_word(source: BindingSource) -> UiPhrase {
+    match source {
+        BindingSource::Default => UiPhrase::new("Default", "기본"),
+        BindingSource::User => UiPhrase::new("User", "사용자"),
+        BindingSource::Locked => UiPhrase::new("Locked", "잠김"),
+        BindingSource::Fixed => UiPhrase::new("Fixed", "고정"),
+    }
+}
+
+impl Assembly {
+    /// The app's key catalog.
+    pub fn key_catalog(&self) -> &KeyCatalog {
+        &self.keys
+    }
+
+    /// The registration in force: the table every place shows keys from.
+    pub fn registered_keys(&self) -> &KeyRegistration {
+        &self.registered
+    }
+
+    /// The cause of the last refused table; `None` after a table was registered.
+    pub fn key_refusal(&self) -> Option<&KeysRefused> {
+        self.key_refusal.as_ref()
+    }
+
+    /// The apply function for `table` (`hbstudio.md` KEY-C 2), over the registration in force.
+    pub fn apply_keys(
+        &mut self,
+        table: Arc<EffectiveTable>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), KeysRefused> {
+        let new = match self.keys.registration(table, cx) {
+            Ok(new) => new,
+            Err(refused) => {
+                self.keys_refused(refused.clone(), cx);
+                return Err(refused);
+            }
+        };
+        let previous = self.registered.clone();
+        self.apply_registration_over(new, previous, cx)
+    }
+
+    /// The apply function's steps 3 to 6 for `new`, with `previous` the registration to go back
+    /// to on a refusal: registered, `new` is the table in force and the shell shows it; refused,
+    /// the refusal is a notice and the table before stays; lost, the app ends with the cause
+    /// (`AssemblyEvent::KeysLost`). `apply_keys` calls it with the registration in force.
+    pub fn apply_registration_over(
+        &mut self,
+        new: KeyRegistration,
+        previous: KeyRegistration,
+        cx: &mut Context<Self>,
+    ) -> Result<(), KeysRefused> {
+        match apply_registration(cx, &new, Some(&previous)) {
+            KeysApplied::Applied => {
+                self.registered = new;
+                self.key_refusal = None;
+                self.show_keys(cx);
+                Ok(())
+            }
+            KeysApplied::Refused(refused) => {
+                self.registered = previous;
+                self.keys_refused(refused.clone(), cx);
+                Err(refused)
+            }
+            KeysApplied::Lost { refused, again } => {
+                let cause = again.unwrap_or_else(|| refused.clone());
+                let text = SharedString::from(cause.text_in(UiLanguage::English));
+                cx.emit(super::AssemblyEvent::KeysLost(crate::StartError::Keymap(
+                    text,
+                )));
+                cx.quit();
+                Err(refused)
+            }
+        }
+    }
+
+    fn keys_refused(&mut self, refused: KeysRefused, cx: &mut Context<Self>) {
+        let shown = refused.clone();
+        self.key_refusal = Some(refused);
+        self.translated_notice(
+            NoticeLevel::Error,
+            move |lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Keys not applied: {}",
+                    "키를 적용하지 못함: {}",
+                    shown.text_in(lang)
+                )
+            },
+            cx,
+        );
+    }
+
+    /// Gives the shell the registered table (`hbs_shell.md` KEY-C 5).
+    pub(super) fn show_keys(&self, cx: &mut App) {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        let keys = hbs_shell::KeyTable {
+            table: self.registered.table.clone(),
+            catalog: self.keys.catalog.clone(),
+            titles: self.keys.titles.clone(),
+        };
+        shell.update(cx, |shell, cx| shell.set_key_table(keys, cx));
+    }
+
+    /// The key file's model read the file (`hbstudio.md` KEY-C 1): a file whose user layer is not
+    /// applied is a notice with why; the table it built goes to the apply function unless it is
+    /// the one in force.
+    pub(super) fn keymap_event(&mut self, event: &KeymapEvent, cx: &mut Context<Self>) {
+        let KeymapEvent::Changed(snapshot) = event;
+        let snapshot: Arc<KeymapSnapshot> = snapshot.clone();
+        if snapshot.file.is_error() {
+            let file = snapshot.file.clone();
+            self.translated_notice(
+                NoticeLevel::Error,
+                move |lang| key_file_problem_in(lang, &file).unwrap_or_default(),
+                cx,
+            );
+        }
+        if *snapshot.table != *self.registered.table {
+            let _refused = self.apply_keys(snapshot.table.clone(), cx);
+        } else {
+            // The file builds the table in force again (review KEY-G1 F6): no refusal stands.
+            self.key_refusal = None;
+        }
+    }
+
+    /// The three key commands (`hbstudio.md` KEY-C 4); `false` for another id.
+    pub(super) fn keymap_command(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        match id {
+            KEYMAP_OPEN => {
+                // The key editor is the settings window's category (package KEY-G2); opening it
+                // reads the key file (`hbs_keymap.md` 7.1).
+                self.models
+                    .keymap
+                    .update(cx, |keymap, cx| keymap.reload(cx));
+                self.open_settings_window(cx);
+            }
+            KEYMAP_OPEN_FILE => {
+                let path = self.models.keymap.read(cx).path().map(Path::to_path_buf);
+                if let Ok(path) = path {
+                    // A refusal was said in a notice.
+                    let _ = self.open(
+                        &path,
+                        NavTarget::Start,
+                        super::tabs::Purpose::KeymapFile,
+                        None,
+                        cx,
+                    );
+                }
+            }
+            KEYMAP_RELOAD => self
+                .models
+                .keymap
+                .update(cx, |keymap, cx| keymap.reload(cx)),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The key file was saved as a document: it is read again (as the settings file, 49.5).
+    pub(super) fn keymap_document_saved(&mut self, cx: &mut Context<Self>) {
+        self.models
+            .keymap
+            .update(cx, |keymap, cx| keymap.reload(cx));
+    }
+
+    /// The bench rerun confirmation (`hbstudio.md` KEY-C 9; judgment J133): the run panel's
+    /// rerun on the bench waits before its start request; the window shows the run over the
+    /// bench in the shell's dialog layer and its answer goes back to the panel. A window that
+    /// cannot open answers [취소] and says why.
+    pub(super) fn confirm_bench_rerun(
+        &mut self,
+        rerun: hbs_view_run::BenchRerun,
+        cx: &mut Context<Self>,
+    ) {
+        use hbs_view_bench::{
+            BenchRunAnswer, BenchRunConfirmation, BenchRunOrigin, BenchRunRequest,
+            BenchRunSelection,
+        };
+        let Some(panel) = self.run_panel() else {
+            return;
+        };
+        let context = self.models.context.read(cx).snapshot();
+        let name = |path: Option<&Path>, suffix: &str| {
+            path.and_then(|p| super::operate::look::chosen_name(p, suffix))
+        };
+        // The window names the bench and the DUT profile as an AI operation's bench run window
+        // does; a row it cannot name is no confirmation to ask for, and nothing starts.
+        let (Some(bench), Some(profile)) = (
+            name(context.bench.as_deref(), ".bench.toml"),
+            name(Some(&rerun.profile), ".dut.toml"),
+        ) else {
+            panel.update(cx, |panel, cx| panel.answer_bench_rerun(false, cx));
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Bench rerun not started: the run's bench or DUT profile is not known",
+                        "벤치 다시 실행을 시작하지 않음: 실행의 벤치 또는 DUT 프로필을 모름",
+                    )
+                },
+                cx,
+            );
+            return;
+        };
+        let selection = match &rerun.scope {
+            hbs_runs::RunScope::File => None,
+            hbs_runs::RunScope::Test(name) => {
+                Some(BenchRunSelection::Test(name.to_string().into()))
+            }
+            hbs_runs::RunScope::Tag(name) => {
+                Some(BenchRunSelection::Tag(name.as_str().to_owned().into()))
+            }
+        };
+        let request = BenchRunRequest {
+            bench: bench.into(),
+            profile: profile.into(),
+            file: file_name(&rerun.file),
+            selection,
+            debug: rerun.debug,
+            origin: BenchRunOrigin::Rerun,
+        };
+        let (Some(look), Some(id)) = (
+            self.main_appearance.clone(),
+            hbs_shell::DialogId::new(BENCH_RERUN_DIALOG),
+        ) else {
+            panel.update(cx, |panel, cx| panel.answer_bench_rerun(false, cx));
+            return;
+        };
+        let station = self.models.station.clone();
+        let opened = self.in_main_window(cx, |shell, window, cx| {
+            let view = cx.new(|cx| BenchRunConfirmation::new(station, request, look, cx));
+            shell
+                .update(cx, |s, cx| {
+                    s.open_dialog(id.clone(), view.clone(), window, cx)
+                })
+                .map(|_| view)
+        });
+        match opened {
+            Some(Ok(view)) => {
+                let answered = cx.subscribe(&view, |this, _, answer: &BenchRunAnswer, cx| {
+                    this.bench_rerun_answered(*answer == BenchRunAnswer::Start, cx)
+                });
+                self.bench_rerun = Some(answered);
+            }
+            Some(Err(error)) => {
+                panel.update(cx, |panel, cx| panel.answer_bench_rerun(false, cx));
+                self.error_notice(NoticeLevel::Warning, &error, cx);
+            }
+            None => panel.update(cx, |panel, cx| panel.answer_bench_rerun(false, cx)),
+        }
+    }
+
+    fn bench_rerun_answered(&mut self, start: bool, cx: &mut Context<Self>) {
+        self.bench_rerun = None;
+        if let Some(id) = hbs_shell::DialogId::new(BENCH_RERUN_DIALOG)
+            && let Some(Err(error)) = self.in_main_window(cx, |shell, window, cx| {
+                shell.update(cx, |s, cx| s.close_dialog(&id, window, cx))
+            })
+        {
+            self.error_notice(NoticeLevel::Warning, &error, cx);
+        }
+        if let Some(panel) = self.run_panel() {
+            panel.update(cx, |panel, cx| panel.answer_bench_rerun(start, cx));
+        }
+    }
+
+    /// The Help key list's rows (`hbstudio.md` KEY-C 5): every binding of the registered table
+    /// that runs, in its order, with the action's title (its id when it has none), the keys and
+    /// the source's word.
+    pub fn key_list_rows(&self) -> Vec<KeyListRow> {
+        let table = &self.registered.table;
+        let beaten: Vec<usize> = table
+            .conflicts()
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.kind,
+                    hbs_keymap::ConflictKind::Overridden | hbs_keymap::ConflictKind::SameKey
+                )
+            })
+            .map(|c| c.second)
+            .collect();
+        table
+            .bindings()
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !beaten.contains(at))
+            .map(|(_, binding)| {
+                let title = match self.keys.titles.get(&binding.action) {
+                    Some(title) => [title.english, title.korean].map(SharedString::from),
+                    None => [0, 1].map(|_| SharedString::from(binding.action.as_str().to_owned())),
+                };
+                KeyListRow {
+                    title,
+                    keys: hbs_ui::key_label(&binding.keys.canonical()).into(),
+                    source: source_word(binding.source),
+                }
+            })
+            .collect()
+    }
+}
+
+/// The dialog id of the bench rerun confirmation.
+const BENCH_RERUN_DIALOG: &str = "hbstudio.run.bench-rerun";
+
+/// The last part of `path`, or the whole path when it has none.
+fn file_name(path: &Path) -> SharedString {
+    path.file_name()
+        .map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+        .into()
+}
+
+/// Whether a key command can run now (`hbstudio.md` KEY-C 4); `None` for another id.
+pub(super) fn availability(
+    id: &str,
+    models: &super::Models,
+    fixed: &super::register::Fixed,
+    cx: &App,
+) -> Option<Availability> {
+    let unavailable = |english: &'static str, korean: &'static str| {
+        Availability::Unavailable(
+            OneLine::bilingual(english, korean).unwrap_or_else(|| fixed.pending.clone()),
+        )
+    };
+    let keymap = models.keymap.read(cx);
+    match id {
+        KEYMAP_OPEN => Some(Availability::Available),
+        KEYMAP_RELOAD => Some(match keymap.path() {
+            Ok(_) => Availability::Available,
+            Err(_) => unavailable("Settings folder unknown", "설정 폴더를 알 수 없음"),
+        }),
+        KEYMAP_OPEN_FILE => Some(match (&keymap.snapshot().file, keymap.path()) {
+            (_, Err(_)) => unavailable("Settings folder unknown", "설정 폴더를 알 수 없음"),
+            (KeymapFile::NotRead, _) => unavailable("Searching", "찾는 중"),
+            (KeymapFile::Missing, _) => unavailable("no key file", "키 파일 없음"),
+            _ => Availability::Available,
+        }),
+        _ => None,
+    }
+}

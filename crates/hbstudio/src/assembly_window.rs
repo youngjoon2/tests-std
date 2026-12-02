@@ -262,6 +262,10 @@ impl Assembly {
                     |lang| lang.select(msg.english.clone(), msg.korean.clone()),
                     cx,
                 ),
+                // Judgment J133: a rerun on the bench asks the person first.
+                hbs_view_run::RunPanelEvent::BenchRerun(rerun) => {
+                    this.confirm_bench_rerun(rerun.clone(), cx)
+                }
             }));
         }
         if let Some(results) = self.results_view() {
@@ -302,6 +306,8 @@ impl Assembly {
         subscriptions.extend(self.remembered_choice_events(&shell, cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
+        // The registered key table, for the keys the shell shows (contract change KEY-C).
+        self.show_keys(cx);
         self.registry_inputs(cx);
         self.stage5_layout(cx);
         self.refresh_choices(cx);
