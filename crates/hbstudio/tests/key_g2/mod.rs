@@ -389,3 +389,88 @@ fn the_run_panel_buttons_show_the_registered_keys() {
         scratch.finish();
     }
 }
+
+/// Judgment J159 F1 (ACC-7.20, ADR 0065 결정 1): in the app, in each other state in which the
+/// settings window takes keystrokes itself or shows a dialog, `Ctrl+Shift+F12` runs the safety
+/// action exactly once: the search field taking keys for [키로 찾기] (the key is not searched), the
+/// question of [모두 기본값으로], and [취소] of the recording window. Catches a state of the key
+/// editor that stops, delays or searches the locked key.
+#[test]
+fn the_locked_key_runs_once_in_every_state_of_the_key_editor() {
+    let cx = TestAppContext::single();
+    let scratch = ScratchApp::new("key-g2-locked-states");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let chord = b"version = 1\n\n[[bind]]\nkey = \"ctrl-k ctrl-r\"\naction = \"shell.run.start\"\n";
+    let mut h = launch_with(&cx, &scratch, Some(chord));
+    let view = key_editor(&mut h);
+    let hits = count_make_safe(&mut h);
+    press(&mut h, &view, KeyButton::SearchByKeys);
+    let mut settings = h.settings_window();
+    settings.key("ctrl-k");
+    settings.key("ctrl-shift-f12");
+    drop(settings);
+    h.settle();
+    assert_eq!(hits.get(), 1, "search by keys");
+    assert_eq!(frame(&mut h, &view).by_keys.as_deref(), Some("Ctrl+K"));
+    press(&mut h, &view, KeyButton::SearchByKeys);
+    press(&mut h, &view, KeyButton::ResetAll);
+    assert!(frame(&mut h, &view).question);
+    h.settings_window().key("ctrl-shift-f12");
+    h.settle();
+    assert_eq!(hits.get(), 2, "the question");
+    h.settings_window().key("escape");
+    select(&mut h, &view, "hbstudio.keymap.reload", "");
+    press(&mut h, &view, KeyButton::Row(KeyCommand::Add));
+    let mut settings = h.settings_window();
+    settings.key("tab");
+    settings.key("tab");
+    settings.key("ctrl-shift-f12");
+    drop(settings);
+    h.settle();
+    assert_eq!(hits.get(), 3, "[취소] of the recording");
+    let file = scratch.folders().roaming.join(hbs_keymap::KEYMAP_FILE);
+    assert_eq!(std::fs::read(&file).unwrap(), chord.to_vec());
+    drop(h);
+    scratch.finish();
+}
+
+/// Judgment J159 F2 in the app: a recording of a user row stays open while the key file changes
+/// on disk; once the file is read again with another action's row at that place, the recording
+/// closes and says why, and its keys are written nowhere. Catches the review's path: [받기] after a
+/// read changes the key of another action's row.
+#[test]
+fn a_recording_of_a_row_the_read_changed_writes_nothing() {
+    let cx = TestAppContext::single();
+    let scratch = ScratchApp::new("key-g2-reread");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let chord = b"version = 1\n\n[[bind]]\nkey = \"ctrl-k ctrl-r\"\naction = \"shell.run.start\"\n";
+    let mut h = launch_with(&cx, &scratch, Some(chord));
+    let view = key_editor(&mut h);
+    select(&mut h, &view, "shell.run.start", "ctrl-k ctrl-r");
+    press(&mut h, &view, KeyButton::Row(KeyCommand::Change));
+    assert!(frame(&mut h, &view).recorder.is_some());
+    let file = scratch.folders().roaming.join(hbs_keymap::KEYMAP_FILE);
+    let theirs =
+        b"version = 1\n\n[[bind]]\nkey = \"ctrl-k ctrl-r\"\naction = \"shell.problems.show\"\n";
+    std::fs::write(&file, theirs).unwrap();
+    run(&mut h, hbstudio::KEYMAP_RELOAD);
+    let editor = frame(&mut h, &view);
+    assert!(editor.recorder.is_none(), "the recording closed");
+    assert!(
+        editor
+            .banners
+            .iter()
+            .any(|b| b.text == "저장하지 못함: 행이 바뀌어 다시 고르기"),
+        "{:?}",
+        editor.banners
+    );
+    let mut settings = h.settings_window();
+    settings.key("ctrl-k");
+    settings.key("ctrl-m");
+    settings.key("enter");
+    drop(settings);
+    h.settle();
+    assert_eq!(std::fs::read(&file).unwrap(), theirs.to_vec());
+    drop(h);
+    scratch.finish();
+}

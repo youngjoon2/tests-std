@@ -495,12 +495,13 @@ KEY-C 2를 구현했다. 소스는 `src/keys.rs`(키 편집기의 모델: 행, �
 // 입력과 뷰(view.rs, view/keyboard.rs)
 pub struct KeyEditorInput { pub table: Arc<EffectiveTable>, pub catalog: Arc<Catalog>,
     pub titles: Arc<HashMap<ActionId, UiPhrase>>, pub file: Arc<KeymapSnapshot>,
-    pub refusal: Option<Words> }                                                 // Clone. table: 등록된 표, refusal: 마지막 거절의 원인 [영어, 한국어]
+    pub refusal: Option<Words>, pub write_failure: Option<SettingsWriteFailure> }   // write_failure: 수정 회차 1(J159 F6)                                                 // Clone. table: 등록된 표, refusal: 마지막 거절의 원인 [영어, 한국어]
 impl SettingsView {
     pub fn set_keys(&mut self, input: KeyEditorInput, window, cx);               // 조립이 창을 열 때, 키 파일의 사건마다, 적용과 거절마다
     pub fn show_keys(&mut self, window, cx);                                     // 범주 「키보드」를 고르고 검색 칸에 포커스
     pub fn press_key_button(&mut self, button: KeyButton, window, cx);           // 단추를 누름(누르기, 그 단추의 Enter와 같다)
     pub fn select_key_row(&mut self, place: usize, window, cx);                  // 행을 고르고 목록에 포커스(행 누르기와 같다)
+    pub fn key_write_refused(&mut self, words: Words, window, cx);               // 곧바로 거절된 쓰기의 이유를 배너에(J159 F5)
 }
 // 모델(keys.rs, 순수)
 pub type Words = [SharedString; 2];
@@ -543,3 +544,11 @@ pub struct RecorderFrame { pub action, pub shown, pub accept, pub refused: Optio
 13. **Tab.** 범주가 셋이 되어 범주 단추가 하나 는다(Tab 자리 4). 키 편집기의 단추와 목록은 Tab 자리 200대, 녹화 창은 300대다. 그려지지 않은 것은 들지 않는다.
 
 **시험**(`tests/settings/keyboard.rs`). `the_rows_are_the_registered_table_and_the_rows_not_applied`(fixture의 키 파일 열여섯, 손 카탈로그), `the_conflicts_are_the_states_of_their_rows`(`user-overlap`, `prefix`), `the_searches_and_the_conflict_filter_keep_the_expected_rows`(제목·id·키로 찾기·`Alt+C`, 키로 찾기 중 `ctrl-w`가 창을 닫지 않음), `the_recording_judges_each_key_before_it_is_written`(첫 키, 시스템 키, 부품 키, `win`, 셋째 키, 충돌과 `그래도 묶기`, 쓰는 편집), `the_locked_key_is_not_recorded_and_reaches_its_binding`(뷰 수준의 (마): 시험의 탐침 묶음이 `HbsSettings`에서 한 번 돈다), `the_recording_window_moves_its_focus_among_its_three_places`(행의 `Enter`, Tab, [취소]), `each_command_of_a_row_writes_its_change_or_says_why_not`, `reset_all_asks_first_and_its_default_is_cancel`, `the_file_state_turns_the_edits_off_and_says_why`, `opening_the_key_editor_asks_for_a_read`, `the_rows_are_shared_by_every_render`. 앞 판의 시험이 범주 둘을 셈하던 자리(`surface/items.rs`의 손 사본, `settings/mod.rs`의 Tab 수, `files.rs`, `search.rs`의 기록)는 셋으로 고쳤다.
+
+### 꾸러미 KEY-G2 수정 회차 1 (판정 J159)
+
+1. **잠긴 키 시험의 범위(F1).** 「가로채기가 키를 멈추거나 대화 상자가 떠 있는 모든 상태」다: 녹화 창(녹화 칸, [받기], [취소]), [키로 찾기]가 검색 칸에 키를 받는 동안, [모두 기본값으로]의 물음. 상태마다 `ctrl-shift-f12`가 `Settings`의 잠긴 묶음을 한 번 돌리고, 녹화하거나 찾는 키로 받지 않는다. 시험: 뷰의 `the_locked_key_reaches_its_binding_in_every_state_that_takes_keys`(시험의 탐침 묶음), 조립의 `the_locked_key_runs_once_in_every_state_of_the_key_editor`(실제 `MakeSafe`)와 `the_locked_key_runs_once_while_a_key_is_recorded`.
+2. **다시 읽은 파일의 행(F2).** 행 명령과 녹화 창이 겨누는 사용자 행은 자리만이 아니라 내용(종류, `key`·`action`·`context`의 원문)으로 이름 붙인다(`hbs_workspace::RowId`). 녹화 중에 입력이 바뀌어 그 행이 그대로 없으면 녹화 창을 닫고 배너 `저장하지 못함: 행이 바뀌어 다시 고르기`를 보인다. 목록이 아직 앞 파일의 행을 보이는 사이의 명령도 같은 확인으로 쓰지 않는다. 키 파일의 모델도 같은 내용으로 다시 확인한다(`RowChanged`). 시험: 뷰의 `a_row_changed_by_a_read_is_not_written`, 조립의 `a_recording_of_a_row_the_read_changed_writes_nothing`.
+3. **곧바로 거절된 쓰기(F5).** 조립은 모델이 곧바로 거절한 쓰기의 이유를 알림과 함께 `key_write_refused`로 편집기에 준다. 편집기는 그것을 배너 `저장하지 못함: {원인}`으로 다음 쓰기를 청할 때까지 보인다.
+4. **쓰기 실패의 세부(F6).** 파일 조작의 실패는 설정 파일과 같은 꼴이다: `저장하지 못함: {걸음}: {시스템의 글}`과 남은 임시 파일(`write_failure_text_in`). 행 패치의 거절은 고정 낱말이다: `NotAScalar`·`NotATable`은 `여기서는 고칠 수 없음`, `NoSuchPath`는 `행을 찾지 못함`, `KeyExists`는 `항목이 이미 있음`, `StaleTree`는 `읽은 내용과 맞지 않음`. 한도를 넘는 결과는 `키 파일이 너무 큼: …`과 `행이 너무 많음: …`이다 [출발점].
+5. **문맥 없는 행의 [키 없애기].** 사용자 행에 `context`가 없고 그 동작의 문맥이 둘 이상이면, 그 행을 고른 동안 단추 아래에 `행 전체가 지워짐: 모든 문맥({문맥들})의 키`를 보인다. [키 없애기]는 그 행 하나를 지우므로 모든 문맥의 그 키가 함께 없어진다 [출발점]. 시험: `refusals_failures_and_a_whole_row_are_said`.

@@ -22,9 +22,9 @@ use hbs_files::{
     patch_remove_row, patch_set_row_value,
 };
 use hbs_keymap::{
-    ActionId, Candidate, Catalog, EffectiveTable, KEYMAP_FILE, KEYMAP_MAX_BYTES, KEYMAP_VERSION,
-    KeyContext, KeySequence, KeymapFileError, RawField, Row, RowKind, RowOutcome, RowReason,
-    RowRef, UserKeymap, check_candidate, decode_keymap, effective,
+    ActionId, Candidate, Catalog, EffectiveTable, KEYMAP_FILE, KEYMAP_MAX_BYTES, KEYMAP_ROWS_MAX,
+    KEYMAP_VERSION, KeyContext, KeySequence, KeymapFileError, RawField, Row, RowKind, RowOutcome,
+    RowReason, RowRef, UserKeymap, check_candidate, decode_keymap, effective,
 };
 use hbs_text::ByteRange;
 
@@ -96,8 +96,41 @@ pub enum KeymapEvent {
     Changed(Arc<KeymapSnapshot>),
 }
 
+/// A row of the key file named by its place and its content (review KEY-G2 F2, judgment J159):
+/// its array and its place there, and the raw text of its `key`, `action` and `context` (`None`
+/// for a field the row does not have). A write whose row is not there with that content any more
+/// (the file was read again) is refused: the place alone could name another row.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RowId {
+    pub row: RowRef,
+    pub key: Option<String>,
+    pub action: Option<String>,
+    pub context: Option<String>,
+}
+
+impl RowId {
+    /// The name of `row` as it is now.
+    pub fn of(row: &Row) -> RowId {
+        let raw = |field: &Option<RawField>| field.as_ref().map(|f| f.raw.clone());
+        RowId {
+            row: RowRef {
+                kind: row.kind,
+                index: row.index,
+            },
+            key: raw(&row.key),
+            action: raw(&row.action),
+            context: raw(&row.context),
+        }
+    }
+
+    /// Whether `row` is this row: the same place and the same content.
+    pub fn matches(&self, row: &Row) -> bool {
+        *self == RowId::of(row)
+    }
+}
+
 /// One change of the key file (`hbs_workspace.md` KEY-C 7; package KEY-G2). A row is named as
-/// the snapshot's `user` names it ([`RowRef`]: its array and its place there); the rows of one
+/// the snapshot's `user` holds it ([`RowId`]: its place and its content); the rows of one
 /// [`Keymap::write`] are those of the file before it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum KeymapEdit {
@@ -116,10 +149,10 @@ pub enum KeymapEdit {
         context: Option<KeyContext>,
     },
     /// The row goes, with the comments and blank lines `hbs_files.md` 42 removes with it.
-    RemoveRow(RowRef),
+    RemoveRow(RowId),
     /// The `key` value of a `bind` row becomes `keys`; the row keeps its place and its other
     /// fields.
-    SetRowKey { row: RowRef, keys: KeySequence },
+    SetRowKey { row: RowId, keys: KeySequence },
     /// Every `bind` and `unbind` row whose `action` is the id goes: the action has its default
     /// keys again.
     ResetAction(ActionId),
@@ -140,9 +173,14 @@ pub enum KeymapWriteError {
     FileNotUsable,
     /// The file changed on disk since the last read or write: read it again first.
     ChangedOnDisk,
-    /// The edit at `edit` names a row the file does not have, or a `SetRowKey` names an
-    /// `unbind` row.
+    /// The edit at `edit` is a `SetRowKey` of an `unbind` row.
     NoSuchRow { edit: usize },
+    /// The edit at `edit` names a row the file does not hold with that content any more: it was
+    /// read again since the row was chosen (judgment J159).
+    RowChanged { edit: usize },
+    /// The file after the edits would hold more rows than `KEYMAP_ROWS_MAX`: its user layer would
+    /// not be applied (judgment J159).
+    TooManyRows { count: usize, limit: usize },
     /// The edit at `edit` would write a row that is not applied, for `reason` (`hbs_keymap.md`
     /// 8.1, 9.5): the locked key and the actions without keys are refused here.
     Refused { edit: usize, reason: RowReason },
@@ -315,6 +353,16 @@ impl Keymap {
             judge_edit(&self.catalog, &self.snapshot.table, user, edit)
                 .map_err(|why| why.at(at))?;
         }
+        // A file over the row limit is not applied at all (`hbs_keymap.md` 7.4): such a write is
+        // refused before it is made. Its size is checked on the background executor, before the
+        // save (`WriteRefusal::TooLarge`).
+        let count = edited_rows(user, &edits)?.rows.len();
+        if count > KEYMAP_ROWS_MAX {
+            return Err(KeymapWriteError::TooManyRows {
+                count,
+                limit: KEYMAP_ROWS_MAX,
+            });
+        }
         let Ok(target) = &self.file else {
             return Err(KeymapWriteError::FileNotUsable);
         };
@@ -358,6 +406,9 @@ impl Keymap {
                 next.stored = Stored::No(WriteRefusal::ChangedOnDisk);
             }
             WriteEnd::Patch(error) => next.stored = Stored::No(WriteRefusal::Patch(error)),
+            WriteEnd::TooLarge { size, limit } => {
+                next.stored = Stored::No(WriteRefusal::TooLarge { size, limit })
+            }
             WriteEnd::Io(failure) => {
                 next.stored = Stored::No(WriteRefusal::Io(failure.failure.clone()));
                 self.write_failure = Some(failure);
@@ -372,6 +423,7 @@ impl Keymap {
 /// Why one edit is refused, before the place of the edit is known.
 enum EditRefusal {
     NoSuchRow,
+    RowChanged,
     Refused(RowReason),
 }
 
@@ -379,17 +431,19 @@ impl EditRefusal {
     fn at(self, edit: usize) -> KeymapWriteError {
         match self {
             EditRefusal::NoSuchRow => KeymapWriteError::NoSuchRow { edit },
+            EditRefusal::RowChanged => KeymapWriteError::RowChanged { edit },
             EditRefusal::Refused(reason) => KeymapWriteError::Refused { edit, reason },
         }
     }
 }
 
-/// The row of `user` named `at`.
-fn row_of(user: Option<&UserKeymap>, at: RowRef) -> Option<&Row> {
+/// The row of `user` that `id` names, when it is there with that content.
+fn row_of<'u>(user: Option<&'u UserKeymap>, id: &RowId) -> Option<&'u Row> {
     user?
         .rows
         .iter()
-        .find(|row| row.kind == at.kind && row.index == at.index)
+        .find(|row| row.kind == id.row.kind && row.index == id.row.index)
+        .filter(|row| id.matches(row))
 }
 
 /// The action and the context a `bind` row names, as the judgment reads them; the reason when
@@ -445,11 +499,12 @@ fn judge_edit(
                 _ => Err(EditRefusal::NoSuchRow),
             }
         }
-        KeymapEdit::RemoveRow(at) => row_of(user, *at).map(|_| ()).ok_or(EditRefusal::NoSuchRow),
+        KeymapEdit::RemoveRow(id) => row_of(user, id).map(|_| ()).ok_or(EditRefusal::RowChanged),
         KeymapEdit::SetRowKey { row, keys } => {
-            let row = row_of(user, *row)
-                .filter(|row| row.kind == RowKind::Bind)
-                .ok_or(EditRefusal::NoSuchRow)?;
+            let row = row_of(user, row).ok_or(EditRefusal::RowChanged)?;
+            if row.kind != RowKind::Bind {
+                return Err(EditRefusal::NoSuchRow);
+            }
             let (action, context) = row_action(row).map_err(EditRefusal::Refused)?;
             candidate(keys, &action, context)
         }
@@ -471,21 +526,14 @@ fn written(text: &str) -> RawField {
 /// [`Keymap::write`] wrote them: a new key in place, the rows removed, the new rows at the end of
 /// their arrays (`UserKeymap::rows` holds the `bind` rows first). Pure: no bytes. The key editor
 /// previews a recorded key with it, and an `unbind` is judged on it (`hbs_keymap.md` 9.5). An
-/// edit naming a row that is not there (a `SetRowKey` of an `unbind` row too) is `NoSuchRow`.
+/// edit naming a row that is not there with its content is `RowChanged`; a `SetRowKey` of an
+/// `unbind` row is `NoSuchRow`.
 pub fn edited_rows(
     user: Option<&UserKeymap>,
     edits: &[KeymapEdit],
 ) -> Result<UserKeymap, KeymapWriteError> {
     let mut rows: Vec<Row> = user.map(|user| user.rows.clone()).unwrap_or_default();
     let unknown = user.map(|user| user.unknown.clone()).unwrap_or_default();
-    let refs = |rows: &[Row]| -> Vec<RowRef> {
-        rows.iter()
-            .map(|row| RowRef {
-                kind: row.kind,
-                index: row.index,
-            })
-            .collect()
-    };
     let mut gone: BTreeSet<(RowKind, usize)> = BTreeSet::new();
     let mut added: Vec<Row> = Vec::new();
     for (at, edit) in edits.iter().enumerate() {
@@ -512,18 +560,19 @@ pub fn edited_rows(
                 context: context.map(|context| written(context.name())),
                 unknown: Vec::new(),
             }),
-            KeymapEdit::RemoveRow(row) => {
-                if !refs(&rows).contains(row) {
+            KeymapEdit::RemoveRow(id) => {
+                if !rows.iter().any(|row| id.matches(row)) {
+                    return Err(KeymapWriteError::RowChanged { edit: at });
+                }
+                gone.insert((id.row.kind, id.row.index));
+            }
+            KeymapEdit::SetRowKey { row: id, keys } => {
+                let Some(found) = rows.iter_mut().find(|r| id.matches(r)) else {
+                    return Err(KeymapWriteError::RowChanged { edit: at });
+                };
+                if found.kind != RowKind::Bind {
                     return Err(KeymapWriteError::NoSuchRow { edit: at });
                 }
-                gone.insert((row.kind, row.index));
-            }
-            KeymapEdit::SetRowKey { row, keys } => {
-                let Some(found) = rows.iter_mut().find(|r| {
-                    r.kind == RowKind::Bind && r.kind == row.kind && r.index == row.index
-                }) else {
-                    return Err(KeymapWriteError::NoSuchRow { edit: at });
-                };
                 found.key = Some(written(&keys.canonical()));
             }
             KeymapEdit::ResetAction(action) => gone.extend(
@@ -575,6 +624,9 @@ enum WriteEnd {
     /// A row patch refused the edit (`hbs_files.md` 42: a row with a part under a later header
     /// is `NotATable`); nothing written.
     Patch(PatchError),
+    /// The file after the edits would be larger than `KEYMAP_MAX_BYTES`: its user layer would not
+    /// be applied (judgment J159); nothing written.
+    TooLarge { size: u64, limit: u64 },
     /// A file operation failed; the file is as it was.
     Io(SettingsWriteFailure),
 }
@@ -604,6 +656,13 @@ fn write_keymap(job: WriteJob) -> WriteEnd {
         Ok(None) => return WriteEnd::Nothing,
         Err(error) => return WriteEnd::Patch(error),
     };
+    let size = after.len() as u64;
+    if size > KEYMAP_MAX_BYTES {
+        return WriteEnd::TooLarge {
+            size,
+            limit: KEYMAP_MAX_BYTES,
+        };
+    }
     let baseline = match known {
         Some(bytes) => hbs_files::SaveBaseline::Unchanged {
             bytes,
@@ -694,10 +753,10 @@ fn edit_bytes(
                 }
                 appends.push((kind, entries));
             }
-            KeymapEdit::RemoveRow(row) => {
-                gone.insert((row.kind, std::cmp::Reverse(row.index)));
+            KeymapEdit::RemoveRow(id) => {
+                gone.insert((id.row.kind, std::cmp::Reverse(id.row.index)));
             }
-            KeymapEdit::SetRowKey { row, keys } => sets.push((*row, keys.canonical())),
+            KeymapEdit::SetRowKey { row, keys } => sets.push((row.row, keys.canonical())),
             KeymapEdit::ResetAction(action) => gone.extend(
                 rows.iter()
                     .filter(|row| {

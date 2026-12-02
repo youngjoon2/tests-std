@@ -782,6 +782,7 @@ impl Assembly {
             titles: self.keys.titles.clone(),
             file: self.models.keymap.read(cx).snapshot(),
             refusal,
+            write_failure: self.models.keymap.read(cx).write_failure().cloned(),
         };
         // `Err` when the window is gone: there is no editor to give it to.
         let _ = handle.update(cx, |_, window, cx| {
@@ -798,6 +799,15 @@ impl Assembly {
             .keymap
             .update(cx, |keymap, cx| keymap.write(edits, cx));
         if let Err(error) = answer {
+            // The editor says it too, in its banner (judgment J159 F5).
+            let words = [UiLanguage::English, UiLanguage::Korean]
+                .map(|lang| SharedString::from(hbs_view_settings::write_error_in(lang, &error)));
+            if let (Some(view), Some(handle)) = (self.settings_view.clone(), self.settings_window) {
+                // `Err` when the window is gone: there is no editor to tell.
+                let _ = handle.update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| view.key_write_refused(words, window, cx))
+                });
+            }
             self.translated_notice(
                 NoticeLevel::Warning,
                 move |lang| hbs_view_settings::write_error_in(lang, &error),

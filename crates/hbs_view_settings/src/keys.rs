@@ -20,7 +20,8 @@ use hbs_keymap::{
 use hbs_ui::icons::Icon;
 use hbs_ui::{UiLanguage, UiPhrase};
 use hbs_workspace::{
-    KeymapEdit, KeymapFile, KeymapSnapshot, Stored, WriteRefusal, edited_rows, row_action,
+    KeymapEdit, KeymapFile, KeymapSnapshot, RowId, SettingsWriteFailure, Stored, WriteRefusal,
+    edited_rows, row_action,
 };
 
 use crate::text::{no_folder_text_in, unavailable_in};
@@ -58,6 +59,9 @@ pub struct KeyEditorInput {
     /// The cause of the last table the apply function refused, `[English, Korean]`; `None`
     /// after a table was registered.
     pub refusal: Option<Words>,
+    /// The failed write in full (`Keymap::write_failure`): the step and a temporary file left
+    /// behind, said as the settings file's (judgment J159 F6).
+    pub write_failure: Option<SettingsWriteFailure>,
 }
 
 /// The word of a binding's source (`ux.md` 3 `키의 출처`).
@@ -204,12 +208,12 @@ impl KeyState {
 pub enum KeyRowKind {
     /// A binding of the registered table, at `place`; `user` is the key file's row it comes
     /// from, when the rows map to the table.
-    Binding { place: usize, user: Option<RowRef> },
+    Binding { place: usize, user: Option<RowId> },
     /// An action with no binding: one row, keys empty.
     Keyless,
     /// A row of the key file that is not applied, or has no effect (`row`), or a root entry the
     /// version does not know (`None`): its raw text and its reason, at the end of the list.
-    File { row: Option<RowRef> },
+    File { row: Option<RowId> },
 }
 
 /// One row of the key editor (`ux.md` 11: 동작, 키, 문맥, 출처, 상태).
@@ -348,11 +352,18 @@ pub fn key_rows(input: &KeyEditorInput) -> KeyRows {
         .user
         .as_deref()
         .filter(|_| *input.table == *input.file.table);
-    let mut owner: HashMap<usize, RowRef> = HashMap::new();
+    let mut owner: HashMap<usize, RowId> = HashMap::new();
     if let Some(user) = user {
-        for (row, places) in row_places(catalog, table, user) {
+        for (at, places) in row_places(catalog, table, user) {
+            let Some(row) = user
+                .rows
+                .iter()
+                .find(|row| row.kind == at.kind && row.index == at.index)
+            else {
+                continue;
+            };
             for place in places {
-                owner.insert(place, row);
+                owner.insert(place, RowId::of(row));
             }
         }
     }
@@ -451,7 +462,7 @@ pub fn key_rows(input: &KeyEditorInput) -> KeyRows {
             rows.push(KeyRow {
                 kind: KeyRowKind::Binding {
                     place,
-                    user: owner.get(&place).copied(),
+                    user: owner.get(&place).cloned(),
                 },
                 action: Some(decl.id.clone()),
                 id: id.clone(),
@@ -467,10 +478,10 @@ pub fn key_rows(input: &KeyEditorInput) -> KeyRows {
     }
     if let Some(user) = user {
         for (row, outcome) in user.rows.iter().zip(table.rows()) {
-            let (at, reason, icon) = match outcome {
+            let (reason, icon) = match outcome {
                 RowOutcome::Applied(_) => continue,
-                RowOutcome::NotApplied { row, reason } => (*row, reason, Icon::Error),
-                RowOutcome::NoEffect { row, reason } => (*row, reason, Icon::Info),
+                RowOutcome::NotApplied { reason, .. } => (reason, Icon::Error),
+                RowOutcome::NoEffect { reason, .. } => (reason, Icon::Info),
             };
             let raw = |field: &Option<hbs_keymap::RawField>| -> SharedString {
                 field
@@ -481,7 +492,9 @@ pub fn key_rows(input: &KeyEditorInput) -> KeyRows {
             };
             let head = format!("[[{}]] {}", row.kind.as_str(), raw(&row.action));
             rows.push(KeyRow {
-                kind: KeyRowKind::File { row: Some(at) },
+                kind: KeyRowKind::File {
+                    row: Some(RowId::of(row)),
+                },
                 action: row_action(row).ok().map(|(action, _)| action),
                 id: raw(&row.action),
                 title: [head.clone().into(), head.into()],
@@ -596,7 +609,7 @@ pub enum RecordTarget {
     /// The `key` of a user `bind` row changes in place (the row keeps its place, so the same
     /// rows win as before; `hbs_workspace.md` KEY-C 7).
     User {
-        row: RowRef,
+        row: RowId,
         action: ActionId,
         context: Option<KeyContext>,
     },
@@ -636,7 +649,10 @@ impl RecordTarget {
                     context: Some(*context),
                 },
             ],
-            RecordTarget::User { row, .. } => vec![KeymapEdit::SetRowKey { row: *row, keys }],
+            RecordTarget::User { row, .. } => vec![KeymapEdit::SetRowKey {
+                row: row.clone(),
+                keys,
+            }],
         }
     }
 }
@@ -666,7 +682,7 @@ pub fn command_use(
     if let KeyRowKind::File { row: Some(at) } = &row.kind
         && command == KeyCommand::Remove
     {
-        return CommandUse::Write(vec![KeymapEdit::RemoveRow(*at)]);
+        return CommandUse::Write(vec![KeymapEdit::RemoveRow(at.clone())]);
     }
     let Some(action) = &row.action else {
         return unavailable(UiPhrase::new("not applied", "적용하지 않은 행"));
@@ -687,7 +703,7 @@ pub fn command_use(
         return CommandUse::Off(reason_words(&RowReason::NoKeyPolicy));
     }
     let user_row = match &row.kind {
-        KeyRowKind::Binding { user, .. } => *user,
+        KeyRowKind::Binding { user, .. } => user.clone(),
         _ => None,
     };
     match (command, &row.keys, row.source) {
@@ -722,7 +738,7 @@ pub fn command_use(
                 let context = user
                     .rows
                     .iter()
-                    .find(|r| r.kind == at.kind && r.index == at.index)
+                    .find(|r| at.matches(r))
                     .and_then(|r| row_action(r).ok())
                     .and_then(|(_, context)| context);
                 CommandUse::Record(RecordTarget::User {
@@ -849,7 +865,7 @@ pub fn verdict(input: &KeyEditorInput, target: &RecordTarget, strokes: &[String]
     let table: EffectiveTable = effective(&input.catalog, Some(&rows));
     // The row the keys are written in: the changed row, or the last `bind` row.
     let written = match target {
-        RecordTarget::User { row, .. } => *row,
+        RecordTarget::User { row, .. } => row.row,
         RecordTarget::Add { .. } | RecordTarget::Default { .. } => RowRef {
             kind: RowKind::Bind,
             index: rows
@@ -1023,11 +1039,12 @@ pub fn key_not_stored_in(lang: UiLanguage, refusal: &WriteRefusal) -> String {
         WriteRefusal::ChangedOnDisk => lang
             .label("The key file changed on disk", "디스크의 키 파일이 바뀜")
             .to_owned(),
-        WriteRefusal::Patch(
-            hbs_workspace::PatchError::NotAScalar | hbs_workspace::PatchError::NotATable,
-        ) => lang
-            .label("Cannot be edited here", "여기서는 고칠 수 없음")
-            .to_owned(),
+        WriteRefusal::Patch(error) => patch_words(lang, error),
+        WriteRefusal::TooLarge { size, limit } => hbs_ui::ui_format!(
+            lang,
+            "Key file too large: {size} bytes, limit {limit} bytes",
+            "키 파일이 너무 큼: {size}바이트, 한도 {limit}바이트"
+        ),
         other => hbs_ui::ui_format!(
             lang,
             "Value unknown to this version {other:?}",
@@ -1048,7 +1065,93 @@ pub fn write_error_in(lang: UiLanguage, error: &hbs_workspace::KeymapWriteError)
             .label("The key file changed on disk", "디스크의 키 파일이 바뀜")
             .to_owned(),
         E::NoSuchRow { .. } => lang.label("Row not found", "행을 찾지 못함").to_owned(),
+        E::RowChanged { .. } => lang
+            .label(
+                "The row changed: choose it again",
+                "행이 바뀌어 다시 고르기",
+            )
+            .to_owned(),
+        E::TooManyRows { count, limit } => hbs_ui::ui_format!(
+            lang,
+            "Too many rows: {count}, limit {limit}",
+            "행이 너무 많음: {count}개, 한도 {limit}개"
+        ),
         E::Refused { reason, .. } => in_language(&reason_words(reason), lang).to_string(),
     };
     hbs_ui::ui_format!(lang, "Could not save: {cause}", "저장하지 못함: {cause}")
+}
+
+/// The words of a row patch's refusal (judgment J159 F6): `여기서는 고칠 수 없음` for a row the
+/// patches cannot change in place (`hbs_files.md` 21, 42), and [ours] for the others, which a
+/// write of the key editor meets only when the file is not what it read.
+fn patch_words(lang: UiLanguage, error: &hbs_workspace::PatchError) -> String {
+    use hbs_workspace::PatchError as P;
+    match error {
+        P::NotAScalar | P::NotATable => {
+            lang.label("Cannot be edited here", "여기서는 고칠 수 없음")
+        }
+        P::NoSuchPath => lang.label("Row not found", "행을 찾지 못함"),
+        P::KeyExists => lang.label("Entry already there", "항목이 이미 있음"),
+        P::StaleTree => lang.label("The bytes are not those read", "읽은 내용과 맞지 않음"),
+    }
+    .to_owned()
+}
+
+/// The words of the key file's failed write (`ux.md` 11: `저장하지 못함: {원인}`), with its step and
+/// a temporary file left behind in the form of the settings file's (judgment J159 F6) when the
+/// model keeps the failure in full.
+pub fn key_write_failed_in(
+    lang: UiLanguage,
+    refusal: &WriteRefusal,
+    failure: Option<&SettingsWriteFailure>,
+) -> String {
+    match (refusal, failure) {
+        (WriteRefusal::Io(io), Some(full)) if full.failure == *io => {
+            crate::text::write_failure_text_in(lang, full)
+        }
+        _ => key_not_stored_in(lang, refusal),
+    }
+}
+
+/// Whether `row` is still the file's row it was built from: its key file row, by place and
+/// content (judgment J159 F2). A row of no file row is always.
+pub fn row_still_there(input: &KeyEditorInput, row: &KeyRow) -> bool {
+    let id = match &row.kind {
+        KeyRowKind::Binding { user: Some(id), .. } | KeyRowKind::File { row: Some(id) } => id,
+        _ => return true,
+    };
+    input
+        .file
+        .user
+        .as_deref()
+        .is_some_and(|user| user.rows.iter().any(|r| id.matches(r)))
+}
+
+/// The line before [키 없애기] of a user row with no `context` (judgment J159): the row binds the
+/// key in every context its action declares, and the whole row goes.
+pub fn whole_row_words(input: &KeyEditorInput, row: &KeyRow) -> Option<Words> {
+    let KeyRowKind::Binding { user: Some(id), .. } = &row.kind else {
+        return None;
+    };
+    if id.context.is_some() {
+        return None;
+    }
+    let contexts = input
+        .catalog
+        .action(row.action.as_ref()?.as_str())?
+        .contexts
+        .iter()
+        .map(|c| c.name())
+        .collect::<Vec<_>>();
+    if contexts.len() < 2 {
+        return None;
+    }
+    let contexts = contexts.join(", ");
+    Some(both(|lang| {
+        hbs_ui::ui_format!(
+            lang,
+            "The whole row goes: its key in every context ({contexts})",
+            "행 전체가 지워짐: 모든 문맥({contexts})의 키"
+        )
+    }))
 }

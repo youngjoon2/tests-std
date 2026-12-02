@@ -43,8 +43,9 @@ pub use keymap::{
 pub use keys::{
     CommandUse, KEY_COMMANDS, KeyCommand, KeyEditorInput, KeyFilter, KeyRow, KeyRowKind, KeyRows,
     KeyState, RecordTarget, Verdict, Words, command_use, edit_block, filtered, in_language,
-    key_error_why, key_file_problem_in, key_not_stored_in, key_rows, leaves_no_key, reason_words,
-    row_places, source_word, stroke_text, verdict, write_error_in,
+    key_error_why, key_file_problem_in, key_not_stored_in, key_rows, key_write_failed_in,
+    leaves_no_key, reason_words, row_places, row_still_there, source_word, stroke_text, verdict,
+    whole_row_words, write_error_in,
 };
 pub use prepare::{SettingChange, appearance_change, controls_unavailable_in, field_refusal};
 pub use text::{

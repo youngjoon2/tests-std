@@ -39,7 +39,8 @@ use crate::items::SettingsCategory;
 use crate::keys::{
     CommandUse, KEY_COMMANDS, KeyCommand, KeyEditorInput, KeyFilter, KeyRow, KeyRows, NO_KEY_LEFT,
     RecordTarget, Verdict, Words, command_use, filtered, in_language, key_error_why,
-    key_file_problem_in, key_not_stored_in, key_rows, leaves_no_key, stroke_text, verdict,
+    key_file_problem_in, key_rows, key_write_failed_in, leaves_no_key, row_still_there,
+    stroke_text, verdict, whole_row_words, write_error_in,
 };
 use crate::text::{SETTINGS_RELOAD, no_folder_text_in, unavailable_in};
 
@@ -160,6 +161,10 @@ pub(super) struct KeyEditor {
     question: Option<(Entity<Modal>, Subscription)>,
     /// The build or filter that runs; a newer one replaces it (dropping a task cancels it).
     build: Option<Task<()>>,
+    /// Why the last change asked for was not written at once (judgment J159 F2, F5): the key
+    /// file's model refused it, or its row changed when the file was read again. A banner until
+    /// the next change is asked for.
+    notice: Option<Words>,
     /// The running task builds the rows from a new input: a filter asked meanwhile builds them
     /// too, or the new input would be lost with the task it replaces.
     building: bool,
@@ -227,6 +232,7 @@ impl KeyEditor {
             question: None,
             build: None,
             building: false,
+            notice: None,
         }
     }
 
@@ -372,10 +378,42 @@ impl SettingsView {
     /// table, the catalog, the titles, the key file's snapshot and the last refusal. The rows are
     /// built on the background executor; an open recording window is judged again against it.
     pub fn set_keys(&mut self, input: KeyEditorInput, window: &mut Window, cx: &mut Context<Self>) {
+        // A recording of a user row whose row the file no longer holds as it was (read again,
+        // judgment J159 F2) is closed: its keys would go to another row.
+        let gone = self
+            .keys
+            .recorder
+            .as_ref()
+            .is_some_and(|recorder| match &recorder.target {
+                RecordTarget::User { row, .. } => !input
+                    .file
+                    .user
+                    .as_deref()
+                    .is_some_and(|user| user.rows.iter().any(|r| row.matches(r))),
+                RecordTarget::Add { .. } | RecordTarget::Default { .. } => false,
+            });
         self.keys.input = Some(input);
+        if gone {
+            self.keys.notice = Some(row_changed());
+            self.close_recorder(window, cx);
+        }
         self.rebuild_keys(window, cx);
         self.judge_recording();
         self.prepare(window, cx);
+    }
+
+    /// The key file's model refused at once the change the editor asked for: `words` (`저장하지
+    /// 못함: {원인}`, both languages) stay in a banner of the editor until the next change is
+    /// asked for (judgment J159 F5).
+    pub fn key_write_refused(&mut self, words: Words, window: &mut Window, cx: &mut Context<Self>) {
+        self.keys.notice = Some(words);
+        self.prepare(window, cx);
+    }
+
+    /// Asks the assembly for `edits`; a notice of the change before ends.
+    fn ask_write(&mut self, edits: Vec<hbs_workspace::KeymapEdit>, cx: &mut Context<Self>) {
+        self.keys.notice = None;
+        cx.emit(SettingsViewEvent::KeysWrite(edits));
     }
 
     /// Shows the category 키보드 (the command `키: 키 편집기 열기`, `Ctrl+K Ctrl+S`, the Help key
@@ -539,9 +577,16 @@ impl SettingsView {
         else {
             return;
         };
+        // The list may still show rows of the file before a read (they are built on the
+        // background executor): a row the file no longer holds as it was is not written.
+        if !row_still_there(&input, &row) {
+            self.keys.notice = Some(row_changed());
+            self.prepare(window, cx);
+            return;
+        }
         match command_use(&input, &self.keys.rows, &row, command) {
             CommandUse::Off(_) => {}
-            CommandUse::Write(edits) => cx.emit(SettingsViewEvent::KeysWrite(edits)),
+            CommandUse::Write(edits) => self.ask_write(edits, cx),
             CommandUse::Record(target) => self.open_recorder(target, row.title, window, cx),
         }
     }
@@ -608,7 +653,7 @@ impl SettingsView {
         };
         let edits = recorder.target.edits(keys);
         self.close_recorder(window, cx);
-        cx.emit(SettingsViewEvent::KeysWrite(edits));
+        self.ask_write(edits, cx);
     }
 
     /// A keystroke reached the settings window while the window takes keys itself (the
@@ -761,9 +806,7 @@ impl SettingsView {
                 let reset = chosen.index == 0;
                 view.close_question(window, cx);
                 if reset {
-                    cx.emit(SettingsViewEvent::KeysWrite(vec![
-                        hbs_workspace::KeymapEdit::ResetAll,
-                    ]));
+                    view.ask_write(vec![hbs_workspace::KeymapEdit::ResetAll], cx);
                 }
             },
         );
@@ -902,7 +945,8 @@ impl SettingsView {
                 Stored::No(hbs_workspace::WriteRefusal::ChangedOnDisk) if file.changed_on_disk => {}
                 Stored::No(refusal) => banners.push(KeyBannerFrame {
                     kind: KeyBannerKind::NotStored,
-                    text: key_not_stored_in(language, refusal).into(),
+                    text: key_write_failed_in(language, refusal, input.write_failure.as_ref())
+                        .into(),
                     button: None,
                 }),
             }
@@ -948,6 +992,22 @@ impl SettingsView {
                 && leaves_no_key(input, row)
             {
                 lines.push(NO_KEY_LEFT.text(language).into());
+            }
+            if let Some(row) = selected
+                && matches!(
+                    command_use(input, &self.keys.rows, row, KeyCommand::Remove),
+                    CommandUse::Write(_)
+                )
+                && let Some(words) = whole_row_words(input, row)
+            {
+                lines.push(text(&words));
+            }
+            if let Some(notice) = &self.keys.notice {
+                banners.push(KeyBannerFrame {
+                    kind: KeyBannerKind::NotStored,
+                    text: text(notice),
+                    button: None,
+                });
             }
         }
         let recorder = self.keys.recorder.as_ref().map(|recorder| {
@@ -1260,4 +1320,15 @@ impl SettingsView {
             );
         Some(hbs_ui::modal::overlay_layer(style, dialog, |_, _, _| {}).into_any_element())
     }
+}
+
+/// `저장하지 못함: 행이 바뀌어 다시 고르기` (judgment J159 F2).
+fn row_changed() -> Words {
+    [UiLanguage::English, UiLanguage::Korean].map(|lang| {
+        write_error_in(
+            lang,
+            &hbs_workspace::KeymapWriteError::RowChanged { edit: 0 },
+        )
+        .into()
+    })
 }

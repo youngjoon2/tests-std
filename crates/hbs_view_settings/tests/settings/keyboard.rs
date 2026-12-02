@@ -13,8 +13,7 @@ use std::sync::Arc;
 
 use gpui::{KeyBinding, TestAppContext, actions};
 use hbs_keymap::{
-    ActionDecl, ActionId, Catalog, DefaultDecl, KeyContext, KeyPolicy, KeySequence, RowKind,
-    RowOutcome, RowRef,
+    ActionDecl, ActionId, Catalog, DefaultDecl, KeyContext, KeyPolicy, KeySequence, RowOutcome,
 };
 use hbs_ui::UiPhrase;
 use hbs_view_settings::{
@@ -130,6 +129,7 @@ fn input_of(bytes: Option<&[u8]>) -> KeyEditorInput {
         titles: titles(),
         file,
         refusal: None,
+        write_failure: None,
     }
 }
 
@@ -666,10 +666,7 @@ fn each_command_of_a_row_writes_its_change_or_says_why_not(cx: &mut TestAppConte
     assert_eq!(
         writes(&events),
         [
-            vec![KeymapEdit::RemoveRow(RowRef {
-                kind: RowKind::Bind,
-                index: 0
-            })],
+            vec![KeymapEdit::RemoveRow(hbs_workspace::RowId::of(row))],
             vec![KeymapEdit::ResetAction(id(&action))],
         ]
     );
@@ -883,5 +880,187 @@ fn the_rows_are_shared_by_every_render(cx: &mut TestAppContext) {
     let second = editor(&mut h);
     assert!(Arc::ptr_eq(&first.rows, &second.rows));
     assert!(Arc::ptr_eq(&first.visible, &second.visible));
+    h.finish();
+}
+
+/// Judgment J159 F1 (`hbs_view_settings.md` 「꾸러미 KEY-G2」 7): in every state in which the
+/// window takes keystrokes itself or shows a dialog, `Ctrl+Shift+F12` reaches the binding of the
+/// settings context once: the search field with [키로 찾기] (the key is not searched), the
+/// question of [모두 기본값으로], and the recording window with the focus on each of its three
+/// places. The binding is this test's probe in `HbsSettings`. Catches a state that stops or
+/// takes the locked key (`|| locked` removed from the search's branch of the interceptor).
+#[gpui::test]
+fn the_locked_key_reaches_its_binding_in_every_state_that_takes_keys(cx: &mut TestAppContext) {
+    let hits = Rc::new(Cell::new(0));
+    let count = hits.clone();
+    cx.update(|cx| {
+        cx.bind_keys([KeyBinding::new(
+            "ctrl-shift-f12",
+            SafetyProbe,
+            Some("HbsSettings"),
+        )]);
+        cx.on_action(move |_: &SafetyProbe, _| count.set(count.get() + 1));
+    });
+    let chord = std::fs::read(folder().join("chord.keymap.toml")).unwrap();
+    let mut h = open(cx, input_of(Some(&chord)));
+    // [키로 찾기]: the search field takes the keys.
+    press(&mut h, KeyButton::SearchByKeys);
+    h.key("ctrl-k");
+    h.key("ctrl-shift-f12");
+    assert_eq!(hits.get(), 1, "search by keys");
+    assert_eq!(
+        editor(&mut h).by_keys.as_deref(),
+        Some("Ctrl+K"),
+        "not searched"
+    );
+    press(&mut h, KeyButton::SearchByKeys);
+    // The question of [모두 기본값으로].
+    press(&mut h, KeyButton::ResetAll);
+    assert!(editor(&mut h).question);
+    h.key("ctrl-shift-f12");
+    assert_eq!(hits.get(), 2, "the question");
+    assert!(editor(&mut h).question, "the question stays");
+    h.key("escape");
+    // The recording window, its field and its two buttons.
+    select(&mut h, "shell.problems.show", "ctrl-shift-m");
+    press(&mut h, KeyButton::Row(KeyCommand::Add));
+    for (n, place) in [
+        RecorderFocus::Field,
+        RecorderFocus::Accept,
+        RecorderFocus::Cancel,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(editor(&mut h).recorder.unwrap().focus, place);
+        h.key("ctrl-shift-f12");
+        assert_eq!(hits.get(), 3 + n as u32, "{place:?}");
+        h.key("tab");
+    }
+    assert!(editor(&mut h).recorder.is_some());
+    h.finish();
+}
+
+/// Judgment J159 F2: the recording window of a user row closes when the key file is read again
+/// and that row is not there as it was, and says why; nothing is written. A row of the list that
+/// the file no longer holds is not written either. Catches a recording that writes its keys into
+/// the row now at the old place (another action's).
+#[gpui::test]
+fn a_row_changed_by_a_read_is_not_written(cx: &mut TestAppContext) {
+    let chord = std::fs::read(folder().join("chord.keymap.toml")).unwrap();
+    let mut h = open(cx, input_of(Some(&chord)));
+    let events = h.record::<SettingsView, SettingsViewEvent>(&h.view.clone());
+    select(&mut h, "shell.run.start", "ctrl-k ctrl-r");
+    press(&mut h, KeyButton::Row(KeyCommand::Change));
+    assert!(editor(&mut h).recorder.is_some());
+    h.key("ctrl-k");
+    h.key("ctrl-m");
+    let other =
+        b"version = 1\n\n[[bind]]\nkey = \"ctrl-k ctrl-r\"\naction = \"shell.problems.show\"\n";
+    h.update(|view, window, cx| view.set_keys(input_of(Some(other)), window, cx));
+    h.draw();
+    let frame = editor(&mut h);
+    assert!(frame.recorder.is_none(), "the recording closed");
+    assert!(
+        frame
+            .banners
+            .iter()
+            .any(|b| b.text == "저장하지 못함: 행이 바뀌어 다시 고르기"),
+        "{:?}",
+        frame.banners
+    );
+    h.key("enter");
+    assert_eq!(writes(&events), Vec::<Vec<KeymapEdit>>::new());
+    // A list row still built from the file before a read: its removal is not written.
+    select(&mut h, "shell.problems.show", "ctrl-k ctrl-r");
+    let stale = input_of(Some(&chord));
+    h.update(|view, window, cx| {
+        view.set_keys(stale, window, cx);
+        view.press_key_button(KeyButton::Row(KeyCommand::Remove), window, cx);
+    });
+    h.draw();
+    assert_eq!(writes(&events), Vec::<Vec<KeymapEdit>>::new());
+    h.finish();
+}
+
+/// Judgment J159 F5, F6 and [키 없애기] of a row with no context: a write the model refused at
+/// once is said in the editor's banner; a failed write names its step and the temporary file left
+/// behind as the settings file's does; a patch's refusal is a fixed word; before [키 없애기] of a
+/// user row with no `context` the editor says the whole row goes. Catches a refusal said only in
+/// the main window, a failure without its step, and a removal whose reach is not said.
+#[gpui::test]
+fn refusals_failures_and_a_whole_row_are_said(cx: &mut TestAppContext) {
+    let mut h = open(cx, input_of(None));
+    h.update(|view, window, cx| {
+        view.key_write_refused(
+            [
+                "Could not save: Too many rows: 2049, limit 2048".into(),
+                "저장하지 못함: 행이 너무 많음: 2049개, 한도 2048개".into(),
+            ],
+            window,
+            cx,
+        )
+    });
+    h.draw();
+    assert!(
+        editor(&mut h)
+            .banners
+            .iter()
+            .any(|b| b.kind == KeyBannerKind::NotStored
+                && b.text == "저장하지 못함: 행이 너무 많음: 2049개, 한도 2048개")
+    );
+    let base = input_of(None);
+    let failure = hbs_workspace::SettingsWriteFailure {
+        step: hbs_workspace::SaveStep::Replace,
+        failure: hbs_workspace::IoFailure {
+            kind: std::io::ErrorKind::PermissionDenied,
+            os_code: Some(5),
+            message: "access denied".into(),
+        },
+        leftover: None,
+    };
+    let failed = KeyEditorInput {
+        file: Arc::new(KeymapSnapshot {
+            stored: Stored::No(WriteRefusal::Io(failure.failure.clone())),
+            ..(*base.file).clone()
+        }),
+        write_failure: Some(failure),
+        ..base.clone()
+    };
+    h.update(|view, window, cx| view.set_keys(failed, window, cx));
+    h.draw();
+    assert!(
+        editor(&mut h)
+            .banners
+            .iter()
+            .any(|b| b.text == "저장하지 못함: 파일을 바꾸지 못함: access denied"),
+        "{:?}",
+        editor(&mut h).banners
+    );
+    for (error, word) in [
+        (PatchError::NoSuchPath, "저장하지 못함: 행을 찾지 못함"),
+        (PatchError::KeyExists, "저장하지 못함: 항목이 이미 있음"),
+        (
+            PatchError::StaleTree,
+            "저장하지 못함: 읽은 내용과 맞지 않음",
+        ),
+    ] {
+        assert_eq!(
+            hbs_view_settings::key_not_stored_in(
+                hbs_ui::UiLanguage::Korean,
+                &WriteRefusal::Patch(error)
+            ),
+            word
+        );
+    }
+    // A user row of the zoom with no context binds it in `Shell` and `Settings`.
+    let whole = b"version = 1\n\n[[bind]]\nkey = \"ctrl-k ctrl-z\"\naction = \"shell.zoom.in\"\n";
+    h.update(|view, window, cx| view.set_keys(input_of(Some(whole)), window, cx));
+    h.draw();
+    select(&mut h, "shell.zoom.in", "ctrl-k ctrl-z");
+    assert_eq!(
+        editor(&mut h).lines,
+        ["행 전체가 지워짐: 모든 문맥(Shell, Settings)의 키"]
+    );
     h.finish();
 }

@@ -10,7 +10,8 @@ use gpui::TestAppContext;
 use hbs_files::PatchError;
 use hbs_keymap::{KeyContext, KeySequence, RowKind, RowReason, RowRef};
 use hbs_workspace::{
-    KeymapEdit, KeymapFile, KeymapWriteError, Stored, WriteRefusal, edited_rows, keymap_from_bytes,
+    KeymapEdit, KeymapFile, KeymapWriteError, RowId, Stored, WriteRefusal, edited_rows,
+    keymap_from_bytes,
 };
 
 use super::{Model, catalog, folders, id, model};
@@ -39,8 +40,31 @@ fn bind(text: &str, action: &str, context: Option<KeyContext>) -> KeymapEdit {
     }
 }
 
-fn row(kind: RowKind, index: usize) -> RowRef {
-    RowRef { kind, index }
+/// The row of `bytes` at `index` of the array `kind`, named by its place and content; a place
+/// the bytes do not hold is named with no content.
+fn row_in(bytes: &str, kind: RowKind, index: usize) -> RowId {
+    let user = match keymap_from_bytes(bytes.as_bytes()) {
+        Ok(user) => user,
+        Err(error) => panic!("{error:?}"),
+    };
+    match user
+        .rows
+        .iter()
+        .find(|row| row.kind == kind && row.index == index)
+    {
+        Some(row) => RowId::of(row),
+        None => RowId {
+            row: RowRef { kind, index },
+            key: None,
+            action: None,
+            context: None,
+        },
+    }
+}
+
+/// The row of [`HAND`] at `index` of the array `kind`.
+fn row(kind: RowKind, index: usize) -> RowId {
+    row_in(HAND, kind, index)
 }
 
 /// A key file with comments, both arrays and a context, as a person writes it.
@@ -235,7 +259,7 @@ fn a_write_is_judged_before_any_byte(cx: &mut TestAppContext) {
         ),
         (
             KeymapEdit::RemoveRow(row(RowKind::Bind, 7)),
-            KeymapWriteError::NoSuchRow { edit: 0 },
+            KeymapWriteError::RowChanged { edit: 0 },
         ),
         (
             KeymapEdit::SetRowKey {
@@ -351,7 +375,12 @@ fn a_row_the_patch_cannot_remove_says_why(cx: &mut TestAppContext) {
         .clone()
         .unwrap();
     assert_eq!(user.rows.len(), 1, "the row is a row of the file");
-    write(cx, &m, vec![KeymapEdit::RemoveRow(row(RowKind::Bind, 0))]).unwrap();
+    write(
+        cx,
+        &m,
+        vec![KeymapEdit::RemoveRow(row_in(bytes, RowKind::Bind, 0))],
+    )
+    .unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), bytes);
     assert_eq!(
         cx.read(|cx| m.keymap.read(cx).snapshot()).stored,
@@ -415,4 +444,142 @@ fn the_previewed_rows_are_the_rows_written(cx: &mut TestAppContext) {
         drop(m);
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+/// Judgment J159 F2: a row is named by its place and its content. After the file was read again
+/// with another row at that place, a removal and a new key of the row chosen before are refused
+/// (`RowChanged`) and nothing is written; the row named as it is now is written. Catches a write
+/// by place alone that changes another action's row.
+#[gpui::test]
+fn a_row_named_before_the_file_changed_is_not_written(cx: &mut TestAppContext) {
+    let (root, file, m) = read_model(cx, "key-g2-row-changed", Some(HAND.as_bytes()));
+    let before = row(RowKind::Bind, 0);
+    let theirs =
+        "version = 1\n\n[[bind]]\nkey = \"ctrl-k ctrl-q\"\naction = \"shell.problems.show\"\n";
+    std::fs::write(&file, theirs).unwrap();
+    cx.update(|cx| m.keymap.update(cx, |keymap, cx| keymap.reload(cx)));
+    cx.run_until_parked();
+    assert_eq!(
+        write(cx, &m, vec![KeymapEdit::RemoveRow(before.clone())]),
+        Err(KeymapWriteError::RowChanged { edit: 0 })
+    );
+    assert_eq!(
+        write(
+            cx,
+            &m,
+            vec![KeymapEdit::SetRowKey {
+                row: before,
+                keys: keys("ctrl-k ctrl-m"),
+            }]
+        ),
+        Err(KeymapWriteError::RowChanged { edit: 0 })
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+    write(
+        cx,
+        &m,
+        vec![KeymapEdit::RemoveRow(row_in(theirs, RowKind::Bind, 0))],
+    )
+    .unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "version = 1\n\n");
+    drop(m);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Judgment J159 F4: a new key of a user row is judged as a `bind` row of its action and context
+/// (the locked key at either place, a component key), and an `unbind` of the locked key is
+/// refused as the locked key whatever its action. Catches a judgment that reads the row's place
+/// and not its keys.
+#[gpui::test]
+fn a_new_key_and_an_unbind_of_the_locked_key_are_judged(cx: &mut TestAppContext) {
+    let (root, file, m) = read_model(cx, "key-g2-judged-row", Some(HAND.as_bytes()));
+    for (keys_text, reason) in [
+        ("ctrl-shift-f12", RowReason::LockedKey),
+        ("ctrl-k ctrl-shift-f12", RowReason::LockedKey),
+        ("ctrl-k tab", RowReason::ComponentKey),
+    ] {
+        assert_eq!(
+            write(
+                cx,
+                &m,
+                vec![KeymapEdit::SetRowKey {
+                    row: row(RowKind::Bind, 1),
+                    keys: keys(keys_text),
+                }]
+            ),
+            Err(KeymapWriteError::Refused { edit: 0, reason }),
+            "{keys_text}"
+        );
+    }
+    for (action, context) in [
+        ("shell.safety.make_safe", None),
+        ("shell.safety.make_safe", Some(KeyContext::Settings)),
+        ("shell.run.start", Some(KeyContext::Shell)),
+    ] {
+        assert_eq!(
+            write(
+                cx,
+                &m,
+                vec![KeymapEdit::Unbind {
+                    keys: keys("ctrl-shift-f12"),
+                    action: id(action),
+                    context,
+                }]
+            ),
+            Err(KeymapWriteError::Refused {
+                edit: 0,
+                reason: RowReason::LockedKey
+            }),
+            "{action}"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), HAND);
+    drop(m);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Judgment J159 F3: a write whose file would be over the limits is refused before anything is
+/// written: more rows than `KEYMAP_ROWS_MAX` at the call (`TooManyRows`), more bytes than
+/// `KEYMAP_MAX_BYTES` on the background executor (`stored` says why). Catches a write that leaves
+/// a file whose whole user layer is then not applied.
+#[gpui::test]
+fn a_write_over_the_limits_is_refused(cx: &mut TestAppContext) {
+    let limit = hbs_keymap::KEYMAP_ROWS_MAX;
+    let mut full = String::from("version = 1\n");
+    for _ in 0..limit {
+        full.push_str("\n[[bind]]\nkey = \"ctrl-k ctrl-x\"\naction = \"shell.problems.show\"\n");
+    }
+    let (root, file, m) = read_model(cx, "key-g2-too-many", Some(full.as_bytes()));
+    assert_eq!(
+        cx.read(|cx| m.keymap.read(cx).snapshot()).file,
+        KeymapFile::Read
+    );
+    assert_eq!(
+        write(cx, &m, vec![bind("ctrl-k ctrl-y", "shell.run.start", None)]),
+        Err(KeymapWriteError::TooManyRows {
+            count: limit + 1,
+            limit
+        })
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), full);
+    drop(m);
+    std::fs::remove_dir_all(root).unwrap();
+
+    let max = hbs_keymap::KEYMAP_MAX_BYTES as usize;
+    let mut large = String::from("version = 1\n# ");
+    large.push_str(&"x".repeat(max - large.len() - 20));
+    large.push('\n');
+    let (root, file, m) = read_model(cx, "key-g2-too-large", Some(large.as_bytes()));
+    write(cx, &m, vec![bind("ctrl-k ctrl-y", "shell.run.start", None)]).unwrap();
+    let shown = cx.read(|cx| m.keymap.read(cx).snapshot());
+    match &shown.stored {
+        Stored::No(WriteRefusal::TooLarge { size, limit }) => {
+            assert!(*size > *limit);
+            assert_eq!(*limit, hbs_keymap::KEYMAP_MAX_BYTES);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), large);
+    drop(m);
+    std::fs::remove_dir_all(root).unwrap();
 }

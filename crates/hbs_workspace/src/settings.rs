@@ -232,6 +232,9 @@ pub enum WriteRefusal {
     /// The range patch of contract 23 refused the edit (the key is written in a construct the
     /// patch functions do not rewrite, `hbs_files.md` 21); nothing was written. Row a2.
     Patch(PatchError),
+    /// The file after the edit would be larger than its limit (the key file's
+    /// `KEYMAP_MAX_BYTES`, package KEY-G2, judgment J159); nothing was written.
+    TooLarge { size: u64, limit: u64 },
 }
 
 /// Why `Settings::set` or `Settings::reset` refused at once; nothing changes (contract 27 row
