@@ -1,40 +1,19 @@
-# SUITE-N1 보고
+# SUITE-N1 보고 (수정 회차 1)
 - rev: 23 | package: SUITE-N1 | status: done
-- branch: pkg/SUITE-N1 | commit: 2bb6f6d3cf0fd01bf7b51664b7ab697b42e3c297 | gate: PASS
+- branch: pkg/SUITE-N1 | commit: 3f7ec94764f30700708aaafaa4ef89990199d6cd | gate: PASS
 
-> 주도 세션이 옮김(요약).
+> 주도 세션이 옮김(요약). 1회차는 `report-1.md`.
 
-## 변경 요약
-- 실제 `hbs.exe engine`과 `hbs-sim.exe`로 두 번 돌린 기록이 손 기록 `nightly.run.jsonl`과 바이트 그대로 같다(가린 머리는 빼고). 종료 코드는 1이다.
-- **hbs_bench.** `decode_suite`를 구현했다. 마지막 골격 `BenchKind::NotInThisStage`를 지웠다.
-- **hbs_plan.** `build_suite`, `SuiteScope`, 진단 `suite-scope-test`·`suite-entry-empty`.
-- **hbs_engine.** 묶음 범위의 준비·정리·해제를 맡는다(`walk.rs`). 정책 `suite_policy`는 기록의 접기 `TestFold`로 판정을 읽는다.
-- **hbs_record.** 판 5에 묶음 몫을 더했다: `Header::suite`, `SuiteStop`, 철자, 접기 규칙 1~3, JUnit 속성, `TestFold`.
-- **hbs_wire.** 머리 `suite`, 줄 `suite_stop`, `Start::suite`, 거부 철자 넷, 가림 둘.
-- **hbs_files·hbs_cli.** `InputClass::Suite`, 적재기의 묶음 확인, 결과 낱말 둘.
-- **문서.** 계약 일곱, 기능 사양서 FS-EXE-10, 코드 지도, `runtime.md`, 설명서 「실행 묶음」.
+- **F1.** 묶음 준비가 실패하면 어떤 끝이 겹쳐도 선택 테스트마다 `suite_setup_failed`를 쓴다(`suite_setup_failed` 함수).
+- **F2.** 정책은 판정이 정해진 모든 테스트에 댄다. 파일 준비 실패의 오류도 든다. 중단 뒤 그 파일의 남은 테스트는 `suite_stopped`다.
+- **F3.** 묶음 범위의 `resource` 해제는 단계를 싣는다. 정리가 없으면 준비의 키워드 줄, 정리 안이면 정리의 키워드 줄이다. 접기의 대체 길은 지웠다.
+- **F4.** 엔진 시험 열하나를 더했다. 변이 25개를 모두 잡는다.
+- **F5.** 해제 중 제어 상실은 파일 범위와 같게 정리를 이어 간다.
+- **F6.** 접기의 결함은 비상 `suite_unfolded` → `run_error`이고, 안전 순서는 지금처럼 돈다.
+- **판정 7.**
+  - `VerdictKind`는 그대로다.
+  - 키워드 줄의 단계 규칙을 `hbs_engine.md`와 `hbs_plan.md`에 적었다.
+  - `suite_stop` 뒤의 `enter`는 `Misplaced`다.
+- **요청.** 정리 안 해제의 단계, 준비 실패 파일의 남은 테스트를 `suite_stopped`로 쓰는 읽기를 확인해 달라.
 
-## 수용 기준별 근거
-1~7 모두 시험이 있다.
-- 엔진 `stage_three/suites.rs`, 기록 `tests/suites`, `hbs_plan` `tests/suites`가 손 진단을 바이트로 본다.
-- `hbs_wire` `suite_lines`·`control/suites.rs`, `hbs_cli` `tests/suites`가 실제 실행을 손 기록과 견준다.
-- `hbs_files`의 손 다이제스트도 본다.
-
-## 계약과 다른 점, 남은 것
-- `SuiteStopEvent::verdict`는 `VerdictKind`다. 판정 낱말만 왕복된다.
-- 묶음 범위의 `enter`·`leave` 단계는 키워드 줄 `setup`·`teardown`이다. 손 기록이 그렇게 적었다. 계약에는 이 규칙이 없다.
-- `start.suite.path`도 가린다.
-- `RunResult::suite_scope`와 `TestResult::suite_setup_failed`를 더했다.
-- 정책은 실제로 돈 테스트에만 댄다.
-- **남은 것.**
-  - 계획 글의 묶음 범위(SUITE-N2)
-  - 디버그 색인, 들여다보기의 `HeldBy`, 투영과 영향
-  - 실장비 검증 없음
-
-## 별도 검토가 볼 곳
-- `walk.rs`: `suite_begin`, `suite_end`, `suite_policy`, `SuiteAt`, `leave_all`과 `unrun`의 묶음 갈래
-- `run.rs`: `suite_feed`, `suite_verdict`
-- `fold.rs`: `suite_stopped`, `enter`, `suite_left`, `file_released`, `exit_code`
-- `streaming.rs`: `TestFold`
-
-REPORT SUITE-N1 2bb6f6d3cf0fd01bf7b51664b7ab697b42e3c297 gate=PASS
+REPORT SUITE-N1 3f7ec94764f30700708aaafaa4ef89990199d6cd gate=PASS
