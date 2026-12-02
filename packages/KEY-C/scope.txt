@@ -3,6 +3,8 @@ base 72a9223134e74be3bf93f5796a080baa3e02ca69
 protected Cargo.toml
 protected Cargo.lock
 protected crates/hbs_keymap/Cargo.toml
+protected crates/hbs_keymap/clippy.toml
+protected AGENTS.md
 protected docs/adr/0064-user-keymap-and-key-editor.md
 protected docs/adr/0065-keys-and-bench-safety.md
 protected docs/adr/README.md
@@ -20,3 +22,6 @@ path docs/architecture/quality-rules.md
 path docs/architecture/interfaces.md
 path docs/architecture/code-map/**
 path docs/architecture/runtime.md
+path README.ko.md
+path docs/README.ko.md
+path docs/architecture/overview.md
