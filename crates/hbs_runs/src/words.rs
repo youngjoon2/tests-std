@@ -1,13 +1,15 @@
 //! The words of a record's facts the screens show (FX-UI2e, FX-RES request 2): one table for
 //! the results view and the run panel. A verdict with its reason, a person's stop, why a selected
-//! test did not run, what a `let` took its value from, and a refusal of preflight. They are the
+//! test did not run, what a `let` took its value from, a refusal of preflight, and the origin of
+//! a recorded value with a computed value's inputs (package CALC-G). They are the
 //! words of `hbs run`'s result lines (`hbs_cli.md` 7.2, 7.5, 7.6) and of ux 3; the screens keep
 //! no copy of them. A value this version has no words for keeps its spelling, marked unknown
 //! (`이 버전이 모르는 값 <철자>`): it is shown, never dropped.
+use hbs_record::version5::ComputedInput;
 use hbs_record::{LetSource, NotRunReason, StopKind, TestResult};
 use hbs_schema::language::{Language, StatusWord as W};
 use hbs_schema::{
-    InconclusiveReason as I, NotEvaluatedReason as N, SkipReason as S, Verdict, VerdictKind,
+    InconclusiveReason as I, NotEvaluatedReason as N, Origin, SkipReason as S, Verdict, VerdictKind,
 };
 
 /// `이 버전이 모르는 값 <spelling>` / `Value unknown to this version <spelling>` (ux 3).
@@ -203,6 +205,63 @@ pub fn let_source_text_in(lang: Language, source: &LetSource) -> String {
         }
         other => unknown(lang, &format!("{other:?}")),
     }
+}
+
+/// The origin of a recorded value in ux 3's words (ADR 0059; `hbs_runs.md`, P2-C): the word of
+/// the origin axis, and for a computed value the origins of its inputs (`from`,
+/// `computed_from`, the list the record wrote) beside it. Each origin of the list once, in the
+/// axis's order (`Origin::ALL`), joined by ` · `: `계산(측정에서)`,
+/// `계산(설정값 되읽기 · 측정에서)` / `Computed (from Measurement)`. A computed value of plan
+/// values only (an empty list) is `계산` alone. When an input was the 「unknown」 word its field
+/// declares (`weak: not_known`, judgment J132 4) that fact follows: `계산(설정값 되읽기에서) · 근원
+/// 값 알 수 없음` / `Computed (from Setpoint readback) · Input value Unknown`, the axis word
+/// `알 수 없음` with what it is said of. Any other origin, and a computed origin the record gave
+/// no list for, is its word alone: no list is made up.
+pub fn origin_text_in(lang: Language, origin: Origin, inputs: Option<&[ComputedInput]>) -> String {
+    let word = origin.word().text(lang);
+    let Some(inputs) = inputs.filter(|_| origin == Origin::Computed) else {
+        return word.to_owned();
+    };
+    let mut text = if inputs.is_empty() {
+        word.to_owned()
+    } else {
+        let list = Origin::ALL
+            .iter()
+            .filter(|of| inputs.iter().any(|input| input.origin == **of))
+            .map(|of| of.word().text(lang))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        hbs_schema::human_format!(lang, "{word} (from {list})", "{word}({list}에서)")
+    };
+    if inputs.iter().any(|input| input.not_known) {
+        text.push_str(" · ");
+        text.push_str(&said_unknown(lang, lang.label("Input value", "근원 값")));
+    }
+    text
+}
+
+/// One input of a computed value, a line of the list a screen shows of it (`hbs_view_results.md`,
+/// P2-C: the tooltip): `<인자> · <출처 낱말>`, and ` · 값 알 수 없음` / ` · Value Unknown` when
+/// the value the argument got was the 「unknown」 word its field declares (`weak: not_known`). An
+/// argument that got a computed value has one input for each origin of that value's inputs: the
+/// record's list, as written.
+pub fn computed_input_text_in(lang: Language, input: &ComputedInput) -> String {
+    let mut text = format!(
+        "{} · {}",
+        input.arg.as_str(),
+        input.origin.word().text(lang)
+    );
+    if input.not_known {
+        text.push_str(" · ");
+        text.push_str(&said_unknown(lang, lang.label("Value", "값")));
+    }
+    text
+}
+
+/// `<what> 알 수 없음` / `<what> Unknown`: the axis word of ux 3 said of `what`, as the evidence
+/// rows say a value they do not have (`값 알 수 없음`).
+fn said_unknown(lang: Language, what: &str) -> String {
+    format!("{what} {}", W::Unknown.text(lang))
 }
 
 /// A refusal of preflight by the kind's spelling in the record (`PreflightRefusal::kind`,

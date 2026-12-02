@@ -62,9 +62,10 @@ fn follows(param: &str) -> Spanned<Name> {
 }
 
 /// The pack `lab` with `lab.diff@1` (`a: quantity`, `b: like:a`, an output like `a`),
-/// `lab.bits@1` (two integers, an integer output) and `lab.capture@1` (a text and a `unit`, an
-/// output in that unit), beside the pack `alpha`.
-fn calc_registry() -> Registry {
+/// `lab.bits@1` (two integers, an integer output), `lab.capture@1` (a text and a `unit`, an
+/// output in that unit) and `lab.split@1` (an integer, two integer outputs: no one value of it;
+/// package CALC-G), beside the pack `alpha`.
+pub(super) fn calc_registry() -> Registry {
     let pack = PackPart {
         place: PackPlace::Project,
         folder: "lab".to_owned(),
@@ -90,6 +91,21 @@ fn calc_registry() -> Registry {
                     vec![param("text", "text"), param("unit", "unit")],
                     CodeOutputKind::LikeUnit(follows("unit")),
                 ),
+                CodeDeclaration {
+                    outputs: ["low", "high"]
+                        .map(|output| CodeOutput {
+                            name: name(output),
+                            kind: Some(CodeOutputKind::Type(token("int"))),
+                            origin: Origin::Computed,
+                            class: token("level"),
+                        })
+                        .to_vec(),
+                    ..computed(
+                        "lab.split@1",
+                        vec![param("value", "int")],
+                        CodeOutputKind::Type(token("int")),
+                    )
+                },
             ],
             drivers: Vec::new(),
         }),

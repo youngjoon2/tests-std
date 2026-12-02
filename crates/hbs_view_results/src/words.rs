@@ -1,8 +1,10 @@
 use crate::LinkState;
+use hbs_record::version5::ComputedInput;
 use hbs_record::{Capability, EndState, LineValue, VerdictNote, VerificationLevel};
 use hbs_runs::RecordedVerdict;
 use hbs_schema::{ClockName, Detail, Origin, Source, Value, Verdict};
 use hbs_ui::icons::Icon;
+use std::sync::Arc;
 
 /// A verdict's words with its reason and its icon. The words are `hbs_runs::verdict_text_in`'s,
 /// the one table the run panel and `hbs run`'s result lines share (FX-RES request 2, FX-UI2e):
@@ -116,22 +118,27 @@ pub fn end(lang: hbs_ui::UiLanguage, s: EndState) -> &'static str {
         EndState::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
     }
 }
-fn origin(lang: hbs_ui::UiLanguage, s: Origin) -> &'static str {
-    match s {
-        Origin::Measured => hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
-        Origin::Acknowledged => {
-            hbs_schema::language::StatusWord::Acknowledged.label_with(lang.labels())
-        }
-        Origin::Commanded => hbs_schema::language::StatusWord::Commanded.label_with(lang.labels()),
-        Origin::CommandedUnconfirmed => {
-            hbs_schema::language::StatusWord::CommandedUnconfirmed.label_with(lang.labels())
-        }
-        Origin::SetpointReadback => {
-            hbs_schema::language::StatusWord::SetpointReadback.label_with(lang.labels())
-        }
-        // ADR 0059: a code command's computed value. Its inputs' words are package CALC-G's.
-        Origin::Computed => hbs_schema::language::StatusWord::Computed.label_with(lang.labels()),
-        Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
+/// The origin of a recorded value, with a computed value's inputs (package CALC-G):
+/// `hbs_runs::origin_text_in`, the one wording of ux 3's origin axis (`계산(측정에서)`).
+fn origin(lang: hbs_ui::UiLanguage, o: Origin, inputs: Option<&[ComputedInput]>) -> String {
+    hbs_runs::origin_text_in(crate::model_language(lang), o, inputs)
+}
+/// The inputs of a computed value, one line each (`<인자> · <출처 낱말>`, `hbs_view_results.md`
+/// P2-C: the row's tooltip and details); none for any other origin and for a value of plan
+/// values only, which has no input to name.
+pub(crate) fn inputs(
+    lang: hbs_ui::UiLanguage,
+    o: Option<Origin>,
+    inputs: Option<&[ComputedInput]>,
+) -> Arc<[gpui::SharedString]> {
+    match inputs {
+        Some(list) if o == Some(Origin::Computed) => list
+            .iter()
+            .map(|input| {
+                hbs_runs::computed_input_text_in(crate::model_language(lang), input).into()
+            })
+            .collect(),
+        _ => Arc::from([]),
     }
 }
 /// A `let` line of the record (FR-FNA-25, FX-UI2e): the name, what it took its value from (the
@@ -143,7 +150,14 @@ pub(crate) fn binding(lang: hbs_ui::UiLanguage, line: &hbs_runs::RecordedLet) ->
     let from = hbs_runs::let_source_text_in(crate::model_language(lang), &e.source);
     let origin = e.origin.map_or_else(
         || lang.label("No origin", "출처 없음").to_owned(),
-        |o| hbs_ui::ui_format!(lang, "Origin {}", "출처 {}", origin(lang, o)),
+        |o| {
+            hbs_ui::ui_format!(
+                lang,
+                "Origin {}",
+                "출처 {}",
+                origin(lang, o, e.computed_from.as_deref())
+            )
+        },
     );
     let mut text = hbs_ui::ui_format!(
         lang,
@@ -272,9 +286,14 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
             lang,
             "Origin {}",
             "출처 {}",
-            j.origin
-                .map(|v| origin(lang, v))
-                .unwrap_or(hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()))
+            j.origin.map_or_else(
+                || {
+                    hbs_schema::language::StatusWord::Unknown
+                        .label_with(lang.labels())
+                        .to_owned()
+                },
+                |v| origin(lang, v, j.computed_from.as_deref())
+            )
         ),
     ];
     let clock = j

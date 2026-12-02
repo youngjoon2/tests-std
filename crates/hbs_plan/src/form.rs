@@ -12,7 +12,7 @@ mod keyword;
 use hbs_bench::{BoundSource, EffectiveLimit, LimitLookup};
 use hbs_catalog::{CommandId, CommandOrigin, DeviceType, Param, TypeLookup, group_command};
 use hbs_schema::{Name, Spanned, TypeId, TypeName, Unit, Value, ValueType};
-use hbs_script::{Node, NodeKind};
+use hbs_script::{Call, Node, NodeKind, Operand};
 use hbs_text::LineId;
 
 use crate::action::written_arguments;
@@ -66,7 +66,8 @@ pub enum FormCommand {
         verb: Name,
         vendor: Option<Name>,
     },
-    /// `call NAME`: the group and where its definition is.
+    /// `call NAME`: the group or code command and where its definition is. A `let` whose value
+    /// is a `call`'s output is that call's line (package CALC-G).
     Call { name: TypeName, origin: CallOrigin },
     /// `start ROLE.STREAM`.
     Start {
@@ -178,9 +179,11 @@ pub fn form(
     binder.bind_roles();
     let (primary, args) = match &node.kind {
         NodeKind::Action(action) => (&action.primary, &action.args),
-        NodeKind::Call(call) => (&call.primary, &call.args),
         NodeKind::Start(start) => (&start.primary, &start.args),
-        _ => return keyword::keyword_form(input, &binder, file, node, group),
+        _ => match called(node) {
+            Some(call) => (&call.primary, &call.args),
+            None => return keyword::keyword_form(input, &binder, file, node, group),
+        },
     };
     let mut arguments = Vec::new();
     for (name, value) in primary.iter().map(|value| (None, value)).chain(
@@ -343,7 +346,8 @@ fn declaration<'a>(
                 stream.params.clone(),
             ))
         }
-        NodeKind::Call(call) => {
+        _ => {
+            let call = called(node)?;
             let ctx = Ctx {
                 file,
                 path: Vec::new(),
@@ -368,6 +372,20 @@ fn declaration<'a>(
                 definition.params,
             ))
         }
+    }
+}
+
+/// The call a line makes as its command: a `call` line, and a `let` whose value is a `call`'s
+/// output (`let dv = call calc.abs_diff a=$v b=11900mV`; package CALC-G, `hbs_plan.md` 18.3
+/// rule 1). The call's arguments are the line's, so its form is the call's. A condition whose
+/// source is a `call` keeps its keyword form (18.3.1).
+fn called(node: &Node) -> Option<&Call> {
+    match &node.kind {
+        NodeKind::Call(call)
+        | NodeKind::Let {
+            source: Operand::Call(call),
+            ..
+        } => Some(call),
         _ => None,
     }
 }

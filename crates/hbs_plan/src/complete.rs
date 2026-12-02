@@ -3,11 +3,13 @@
 
 use hbs_bench::DutValue;
 use hbs_catalog::{
-    CommandId, CommandKind, CommandOrigin, DeviceType, KEYWORD_ENTRIES, Param, ReadingClass,
-    Registry, TypeLookup, group_command,
+    CommandDef, CommandId, CommandKind, CommandLookup, CommandOrigin, DeviceType, KEYWORD_ENTRIES,
+    Param, ReadingClass, Registry, TypeLookup, group_command,
 };
-use hbs_schema::{Name, Spanned, TypeName, ValueType};
-use hbs_script::{EditOp, Keyword, Node, NodeKind, Operand, ParamType, Reference, ValueExpr, edit};
+use hbs_schema::{Name, Quantity, Spanned, TypeName, ValueType};
+use hbs_script::{
+    Call, EditOp, Keyword, Node, NodeKind, Operand, ParamType, Reference, ValueExpr, edit,
+};
 use hbs_text::{ByteRange, LineId, Patch};
 
 use crate::input::{DutInput, ImportTarget, ProcedureLayers, SourceFile};
@@ -57,6 +59,10 @@ pub enum CandidateKind {
     DutValue,
     /// A group a `call` can name.
     Group,
+    /// A code command a `call` can name (package CALC-G): in a `call` line after the groups,
+    /// and in the value of a `let` or an `expect` outside a window, where a code command of one
+    /// output is the only call that gives a value.
+    Command,
     Type,
     /// A `$name` of a `let`, a loop variable or a `param`.
     Reference,
@@ -94,9 +100,12 @@ pub struct Completion {
 /// after a member the required arguments the line does not write yet; after `NAME=` or a
 /// comparison the words of the enumeration, the units of the dimension after a number, the
 /// `$dut.` values of the profile whose type fits and then the `$name`s in scope whose type
-/// fits; after `call` the groups the file can call; after `uses` the types. Each category in
-/// declaration order, never sorted again; a typed prefix keeps the candidates that start with
-/// it and the patch replaces it.
+/// fits; after `call` the groups the file can call and the code commands of the registry, after
+/// `call NAME` the arguments of the registry's command of that name (package CALC-G); as the
+/// source of a `let` or an `expect` outside a window, after `call` the code commands of one
+/// output, their arguments and a value of the output's type; after `uses` the types. Each
+/// category in declaration order, never sorted again; a typed prefix keeps the candidates that
+/// start with it and the patch replaces it.
 pub fn complete(input: &CompletionInput<'_>) -> Completion {
     let candidates = match input.files.get(input.file) {
         Some(file) => Completer { input, file }.candidates(),
@@ -159,8 +168,13 @@ impl<'a> Completer<'_, 'a> {
         }
         match *head {
             "call" => match more {
-                [typed] => self.groups(typed),
-                _ => Vec::new(),
+                [typed] => {
+                    let mut candidates = self.groups(typed);
+                    candidates.extend(self.commands(typed, false));
+                    candidates
+                }
+                [name, rest @ ..] => self.call_arguments(name, rest),
+                [] => Vec::new(),
             },
             "uses" => match more {
                 [typed] => self.types(typed),
@@ -178,21 +192,26 @@ impl<'a> Completer<'_, 'a> {
             // never`. `always` and `watch always` hold their condition through a span and an
             // event is an instant (`always-on-event`), so they offer levels only, as `wait
             // until` and every condition outside a window do.
+            // A `call` is a source only where its value is read once (`let` and `expect`
+            // outside a window): a code command's output has no sample instants, so a window
+            // line, `wait until` and `watch` refuse it (`source-not-sampled`).
             "let" => match more {
-                [_, "=", source @ ..] => self.condition(source, !in_window, group),
+                [_, "=", source @ ..] => self.condition(source, !in_window, !in_window, group),
                 _ => Vec::new(),
             },
             "wait" => match more {
-                ["until", condition @ ..] => self.condition(condition, true, group),
+                ["until", condition @ ..] => self.condition(condition, true, false, group),
                 _ => Vec::new(),
             },
             "watch" => match more {
-                [mode, condition @ ..] => self.condition(condition, *mode == "always", group),
+                [mode, condition @ ..] => {
+                    self.condition(condition, *mode == "always", false, group)
+                }
                 _ => Vec::new(),
             },
-            "expect" => self.condition(more, !in_window, group),
-            "always" => self.condition(more, true, group),
-            "never" => self.condition(more, false, group),
+            "expect" => self.condition(more, !in_window, !in_window, group),
+            "always" => self.condition(more, true, false, group),
+            "never" => self.condition(more, false, false, group),
             member => match member.split_once('.') {
                 Some((role, verb)) => self.after_member(role, verb, more, group),
                 None => Vec::new(),
@@ -524,11 +543,25 @@ impl<'a> Completer<'_, 'a> {
 
     /// A condition written as `words`, the last being typed: the role or reading of its
     /// source (the levels only when `levels_only`), the reading's arguments, or a value of the
-    /// read field after its test word.
-    fn condition(&self, words: &[&str], levels_only: bool, group: Option<&Node>) -> Vec<Candidate> {
+    /// read field after its test word. Where `calls`, a `call` source too: the code commands of
+    /// one output, the call's arguments, a value of its output after the test word.
+    fn condition(
+        &self,
+        words: &[&str],
+        levels_only: bool,
+        calls: bool,
+        group: Option<&Node>,
+    ) -> Vec<Candidate> {
         let Some((source, after)) = words.split_first() else {
             return Vec::new();
         };
+        if *source == "call" {
+            return match after {
+                [typed] if calls => self.commands(typed, true),
+                [name, rest @ ..] if calls => self.call_source(name, rest),
+                _ => Vec::new(),
+            };
+        }
         let Some((role, reading)) = source.split_once('.') else {
             return match after {
                 [] => self.roles(source, group),
@@ -590,21 +623,33 @@ impl<'a> Completer<'_, 'a> {
             .find(|(_, letter)| !(letter.is_ascii_digit() || matches!(letter, '.' | '-' | '_')))
             .map_or(typed.len(), |(at, _)| at);
         if number_end > 0 {
-            let ValueType::Quantity(dimension) = value_type else {
-                return Vec::new();
+            let units = match value_type {
+                ValueType::Quantity(dimension) => self.input.registry.units_of(dimension),
+                // A quantity of any dimension (`quantity`, package CALC-G): every unit fits.
+                ValueType::AnyQuantity => self.input.registry.units().units().iter().collect(),
+                _ => return Vec::new(),
             };
             let unit_typed = typed.get(number_end..).unwrap_or("");
             let at = self.typed_range(unit_typed);
-            return self
-                .input
-                .registry
-                .units_of(dimension)
+            return units
                 .into_iter()
                 .filter(|unit| unit.symbol.starts_with(unit_typed))
                 .map(|unit| replace(&unit.symbol, CandidateKind::Unit, at, None))
                 .collect();
         }
         let at = self.typed_range(typed);
+        if *value_type == ValueType::Unit {
+            // A unit argument (`calc.capture_number unit=`, package CALC-G): the table's units.
+            return self
+                .input
+                .registry
+                .units()
+                .units()
+                .iter()
+                .filter(|unit| unit.symbol.starts_with(typed))
+                .map(|unit| replace(&unit.symbol, CandidateKind::Unit, at, None))
+                .collect();
+        }
         let words: Vec<&str> = match value_type {
             ValueType::Enum(words) => words.iter().map(Name::as_str).collect(),
             ValueType::Bool => vec!["true", "false"],
@@ -626,7 +671,7 @@ impl<'a> Completer<'_, 'a> {
             }
             for (name, of_type) in self.names() {
                 let label = format!("${}", name.as_str());
-                if label.starts_with(typed) && fits(&of_type, value_type) {
+                if label.starts_with(typed) && place_fits(&of_type, value_type) {
                     candidates.push(replace(&label, CandidateKind::Reference, at, None));
                 }
             }
@@ -641,9 +686,11 @@ impl<'a> Completer<'_, 'a> {
     /// the `let`s of the file `setup`, then the loop variables around the line and the `let`s
     /// above it in the test; in the file `setup` its `let`s above the line; in the file
     /// `teardown` the `let`s of the file `setup` and its own above the line. A name declared
-    /// inside a `repeat` or a `for each` is in scope only inside it. A name whose type is not
-    /// known here (a `let` of a `call`, a loop over a value that is no literal) is left out:
-    /// no type fits it (`ref-type`).
+    /// inside a `repeat` or a `for each` is in scope only inside it. A `let` of a code
+    /// command's `call` has its output's type ([`Self::call_type`], package CALC-G). A name
+    /// whose type is not known here (a `let` of a group's `call`, an output that follows a
+    /// `$dut.` value, a loop over a value that is no literal) is left out: no type fits it
+    /// (`ref-type`).
     fn names(&self) -> Vec<(Name, ValueType)> {
         let document = self.file.document;
         let offset = self.input.offset;
@@ -795,8 +842,68 @@ impl<'a> Completer<'_, 'a> {
                     .map(|(_, of_type)| of_type.clone()),
                 _ => None,
             },
+            Operand::Call(call) => self.call_type(call, scope),
             _ => None,
         }
+    }
+
+    /// The type of the one output of the code command a `call` names, as the binding gives it
+    /// (package CALC-G; `hbs_plan.md`, P2-C): the declared type, or for an output that follows
+    /// an argument the dimension of that argument's written quantity, `$name` above the line
+    /// or `unit` word. `None` when the line does not say it here (another source, a `$dut.`
+    /// value, no such argument), as for any other value the binding alone types.
+    fn call_type(&self, call: &Call, scope: &Scope<'_, 'a>) -> Option<ValueType> {
+        let command = self.called(call.name.value.as_str())?;
+        let (CommandKind::Code { .. }, [output]) = (&command.kind, command.outputs.as_slice())
+        else {
+            return None;
+        };
+        let argument = |name: &Name| {
+            call.args
+                .iter()
+                .find(|written| written.name.value == *name)
+                .map(|written| &written.value)
+        };
+        let quantity =
+            |of_type: ValueType| matches!(of_type, ValueType::Quantity(_)).then_some(of_type);
+        let mut place = output.value_type.clone();
+        // A chain of follows is no longer than the declaration's parameters.
+        for _ in 0..=command.params.len() {
+            place = match place {
+                ValueType::Like(name) => {
+                    let param = command.params.iter().find(|param| param.name == name)?;
+                    match &param.value_type {
+                        ValueType::Like(_) => param.value_type.clone(),
+                        ValueType::Quantity(_) => return Some(param.value_type.clone()),
+                        _ => {
+                            let written = argument(&name)?;
+                            return match &written.value {
+                                ValueExpr::Reference(Reference::Name { name, field: None }) => {
+                                    scope
+                                        .names
+                                        .iter()
+                                        .rev()
+                                        .find(|(declared, _)| declared == name)
+                                        .and_then(|(_, of_type)| quantity(of_type.clone()))
+                                }
+                                _ => listed(written, self.input.registry.units())
+                                    .ok()
+                                    .and_then(|(_, of_type)| quantity(of_type)),
+                            };
+                        }
+                    }
+                }
+                ValueType::LikeUnit(name) => {
+                    let ValueExpr::Word(symbol) = &argument(&name)?.value else {
+                        return None;
+                    };
+                    let unit = self.input.registry.units().lookup(symbol.as_str())?;
+                    return Some(ValueType::Quantity(unit.dimension.clone()));
+                }
+                other => return Some(other),
+            };
+        }
+        None
     }
 
     /// The type of the values of a `for each` line and of its `in` lines, joined as the
@@ -881,6 +988,168 @@ impl<'a> Completer<'_, 'a> {
             .filter(|(label, _)| label.starts_with(typed))
             .map(|(label, help)| replace(&label, CandidateKind::Group, at, help))
             .collect()
+    }
+
+    /// The code commands of the registry a `call` can name (package CALC-G), each name once in
+    /// the registry's order with its help. With `valued` only those a value can be read from:
+    /// one output and one command of the name (the binding's rule, `call-output-unavailable`
+    /// otherwise).
+    fn commands(&self, typed: &str, valued: bool) -> Vec<Candidate> {
+        let at = self.typed_range(typed);
+        let registry = self.input.registry;
+        let mut seen: Vec<&str> = Vec::new();
+        let mut candidates = Vec::new();
+        for command in registry.commands() {
+            let label = command.id.name.as_str();
+            if !matches!(command.kind, CommandKind::Code { .. })
+                || seen.contains(&label)
+                || !label.starts_with(typed)
+            {
+                continue;
+            }
+            seen.push(label);
+            let one = matches!(
+                registry.command(&command.id.name),
+                CommandLookup::Found(found) if found.id == command.id
+            );
+            if valued && !(one && command.outputs.len() == 1) {
+                continue;
+            }
+            candidates.push(replace(
+                label,
+                CandidateKind::Command,
+                at,
+                command.help.clone(),
+            ));
+        }
+        candidates
+    }
+
+    /// The command of the registry a `call` names (a code command or a pack's group), when one
+    /// command has that name.
+    fn called(&self, name: &str) -> Option<&'a CommandDef> {
+        match self.input.registry.command(&TypeName::new(name)?) {
+            CommandLookup::Found(found) => Some(found),
+            _ => None,
+        }
+    }
+
+    /// After `call NAME` and its arguments, `more` the last being typed: the arguments of the
+    /// command the registry gives that name (package CALC-G), as a member's.
+    fn call_arguments(&self, name: &str, more: &[&str]) -> Vec<Candidate> {
+        match self.called(name) {
+            Some(command) => self.arguments_of(&command.params, more),
+            None => Vec::new(),
+        }
+    }
+
+    /// After `call NAME` as the source of a condition: its arguments, or after its test word a
+    /// value of its one output's type (the dimension an output that follows an argument gets
+    /// from that argument's written value).
+    fn call_source(&self, name: &str, more: &[&str]) -> Vec<Candidate> {
+        let Some(command) = self.called(name) else {
+            return Vec::new();
+        };
+        let Some(test) = more.iter().position(|word| TESTS.contains(word)) else {
+            return self.arguments_of(&command.params, more);
+        };
+        let Some((typed, _)) = more.split_last() else {
+            return Vec::new();
+        };
+        let ([output], true) = (command.outputs.as_slice(), test + 1 < more.len()) else {
+            return Vec::new();
+        };
+        let written = &more[..test];
+        match self.followed(&output.value_type, &command.params, written, 0) {
+            Some(value_type) => self.values(&value_type, typed),
+            None => Vec::new(),
+        }
+    }
+
+    /// The arguments of a declaration written as `more`, the last being typed, as
+    /// [`Self::arguments`]; a value of an argument that follows another (`like:<a>`) takes the
+    /// dimension `a`'s written value has, and none when it is not known here.
+    fn arguments_of(&self, params: &[Param], more: &[&str]) -> Vec<Candidate> {
+        let Some((typed, written)) = more.split_last() else {
+            return Vec::new();
+        };
+        if let Some((name, value)) = typed.split_once('=')
+            && let Some(param) = params.iter().find(|param| param.name.as_str() == name)
+            && matches!(param.value_type, ValueType::Like(_))
+        {
+            return match self.followed(&param.value_type, params, written, 0) {
+                Some(value_type) => self.values(&value_type, value),
+                None => Vec::new(),
+            };
+        }
+        self.arguments(params, more)
+    }
+
+    /// The type a place of `value_type` has on a line that writes `written` (`NAME=VALUE`
+    /// words): a quantity of the dimension the followed argument's written value has
+    /// (`like:<a>`, an output `like = "<a>"`), of the unit the `unit` argument writes (an output
+    /// `like_unit`), else `value_type` itself. `None` when the line does not say it (the
+    /// argument not written, a value whose dimension is not known before binding). `depth`
+    /// bounds a chain of follows by the declaration's parameters.
+    fn followed(
+        &self,
+        value_type: &ValueType,
+        params: &[Param],
+        written: &[&str],
+        depth: usize,
+    ) -> Option<ValueType> {
+        let argument = |name: &Name| {
+            written.iter().find_map(|word| match word.split_once('=') {
+                Some((written, value)) if written == name.as_str() => Some(value),
+                _ => None,
+            })
+        };
+        match value_type {
+            ValueType::Like(name) => {
+                let param = params.iter().find(|param| param.name == *name)?;
+                match &param.value_type {
+                    ValueType::Quantity(_) => Some(param.value_type.clone()),
+                    ValueType::Like(_) if depth < params.len() => {
+                        self.followed(&param.value_type, params, written, depth + 1)
+                    }
+                    _ => self.written_type(argument(name)?),
+                }
+            }
+            ValueType::LikeUnit(name) => {
+                let unit = self.input.registry.units().lookup(argument(name)?)?;
+                Some(ValueType::Quantity(unit.dimension.clone()))
+            }
+            other => Some(other.clone()),
+        }
+    }
+
+    /// The type of a written value that is a quantity: a quantity of the table (`12V`), a
+    /// `$dut.` value of the profile, a `$name` in scope. `None` for any other.
+    fn written_type(&self, value: &str) -> Option<ValueType> {
+        if let Some(path) = value.strip_prefix("$dut.") {
+            let dut = self.input.dut?;
+            return dut
+                .profile
+                .values()
+                .into_iter()
+                .find_map(|(found, value)| match value {
+                    DutValue::Quantity(quantity) if found == path => {
+                        Some(ValueType::Quantity(quantity.unit.dimension.clone()))
+                    }
+                    _ => None,
+                });
+        }
+        if let Some(name) = value.strip_prefix('$') {
+            return self
+                .names()
+                .into_iter()
+                .rev()
+                .find(|(found, _)| found.as_str() == name)
+                .map(|(_, of_type)| of_type)
+                .filter(|of_type| matches!(of_type, ValueType::Quantity(_)));
+        }
+        let quantity = Quantity::parse(value, self.input.registry.units()).ok()?;
+        Some(ValueType::Quantity(quantity.unit.dimension))
     }
 
     /// The type names of the registry, each once, in the registry's order.
@@ -1040,12 +1309,22 @@ fn replace(label: &str, kind: CandidateKind, at: ByteRange, help: Option<String>
     }
 }
 
+/// Whether a value of type `of_type` fits a place of type `value_type`: the binding's rule
+/// (`value::fits`), and any quantity at a place of any dimension (`quantity`, package CALC-G).
+fn place_fits(of_type: &ValueType, value_type: &ValueType) -> bool {
+    match value_type {
+        ValueType::AnyQuantity => matches!(of_type, ValueType::Quantity(_)),
+        _ => fits(of_type, value_type),
+    }
+}
+
 /// Whether a value of the profile fits a place of type `value_type`.
 fn dut_fits(value: &DutValue, value_type: &ValueType) -> bool {
     match (value, value_type) {
         (DutValue::Quantity(quantity), ValueType::Quantity(dimension)) => {
             quantity.unit.dimension == *dimension
         }
+        (DutValue::Quantity(_), ValueType::AnyQuantity) => true,
         (DutValue::Text(_), ValueType::Text)
         | (DutValue::Int(_), ValueType::Int | ValueType::Address)
         | (DutValue::Bool(_), ValueType::Bool)

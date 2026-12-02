@@ -188,6 +188,13 @@ pub(crate) fn build(
                     lang.label("command", "명령"),
                 )
             }
+            FormCommand::Call {
+                name,
+                origin: hbs_plan::CallOrigin::Code { .. },
+            } => (
+                name.as_str().to_owned(),
+                lang.label("code command", "코드 명령"),
+            ),
             FormCommand::Call { name, .. } => {
                 (name.as_str().to_owned(), lang.label("group", "그룹"))
             }
@@ -254,6 +261,20 @@ pub(crate) fn build(
                     p.help.as_deref().unwrap_or(absent)
                 )
                 .into(),
+            ));
+        }
+        // The declared outputs: a code command's type and origin (package CALC-G).
+        if !help.outputs.is_empty() {
+            rows.push(Row::Section(lang.label("Outputs", "출력").into()));
+        }
+        for output in help.outputs.iter() {
+            let words = crate::display::output(lang, output, &answer.units);
+            let value = words
+                .split_once(" · ")
+                .map_or_else(|| words.clone(), |(_, rest)| rest.to_owned());
+            rows.push(Row::Pair(
+                output.name.as_str().to_owned().into(),
+                value.into(),
             ));
         }
     }
@@ -472,6 +493,15 @@ fn edit_rows(
                 param.help.is_some(),
             ));
         }
+        // The declared outputs: a code command's type and origin (package CALC-G).
+        if !help.outputs.is_empty() {
+            rows.push(Row::Section(lang.label("Outputs", "출력").into()));
+        }
+        for output in help.outputs.iter() {
+            rows.push(Row::Text(
+                crate::display::output(lang, output, &answer.units).into(),
+            ));
+        }
     } else if let Some(reason) = &answer.help_error {
         let reason = hbs_schema::language::unavailable(
             crate::model_language(lang),
@@ -558,14 +588,20 @@ fn field_rows(
             ));
         }
         if let FieldKind::Typed { value_type, units } = &field.kind {
+            let declared = crate::display::value_type(value_type, &answer.units);
             rows.push(Row::Text(
-                hbs_ui::ui_format!(
-                    lang,
-                    "Type: {} · Unit: {}",
-                    "타입: {} · 단위: {}",
-                    crate::display::value_type(value_type, &answer.units),
-                    units_text(units)
-                )
+                if crate::display::follows(value_type) {
+                    // The unit is the written value's (`quantity`) or follows another
+                    // argument's (`like:<a>`): no list of units is named (package CALC-G).
+                    hbs_ui::ui_format!(lang, "Type: {declared}", "타입: {declared}")
+                } else {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Type: {declared} · Unit: {}",
+                        "타입: {declared} · 단위: {}",
+                        units_text(units)
+                    )
+                }
                 .into(),
             ));
             // A keyword line's value has no declaration and no limit: only a range the

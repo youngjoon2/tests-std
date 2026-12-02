@@ -2302,3 +2302,10 @@ impl LocalSection {
   - `write(bytes, lang)`: `hbs_files::save_file`. 읽을 때 없었으면 `SaveBaseline::Absent`(그 사이 생긴 파일은 바꾸지 않는다), 있었으면 `Unchanged { 읽은 바이트, MissingFile::Refuse }`다. 실패의 글은 문서 저장의 글(`document_words::save_cause_text_in`)이다. `Unavailable`이면 아무것도 쓰지 않는다.
 - **안전 잠금.** `Documents::set_safety_locked`가 `FileKind::BenchLocal` 문서에도 걸린다(`DutProfile`, `Bench`와 같다): 무장 동안 로컬 층의 편집과 저장은 `SafetyLocked`다. 로컬 층의 `address`와 `expect`는 벤치의 접속과 신원이다.
 - **시험.** `tests/bench_local/mod.rs`(단위 시험, `src/bench_local.rs`가 묶는다): `the_rows_are_the_hand_layers_values_with_the_layer_that_wrote_each`(손 두 층과 `layered.cases`, 없는 층), `a_first_edit_makes_the_local_layer_beside_the_bench`(손 바이트, 쓰기 전에는 아무것도 없음, 그 사이 생긴 파일을 바꾸지 않음), `an_edit_changes_only_its_key_and_a_write_needs_the_bytes_read`(주석과 다른 키가 그대로, 넣기·새 표·지우기, 디스크에서 바뀌면 쓰지 않음), `an_edit_the_engine_would_refuse_is_refused_and_writes_nothing`, `a_broken_local_layer_is_shown_with_its_cause_and_left_as_it_is`(허용 밖 키, 자리의 폴더, 다른 이름의 벤치 파일), `the_inspection_reads_the_local_layer_beside_the_bench`(점검 파일의 경로와 다이제스트, 없음, 읽지 못함), `the_saved_declaration_is_the_layered_bench`, `a_local_layer_document_is_read_only_while_the_safety_fields_are`(안전 잠금의 편집과 저장 거부).
+
+## 꾸러미 CALC-G: 계산 명령의 도움말과 완성 (ADR 0059)
+
+- **`FormHelp::outputs: Arc<[hbs_catalog::Output]>`(새 멤버).** 선언의 출력이 선언 차례로 든다: 코드 명령의 출력(타입 `like`·`like_unit`·고정 단위·`int` 따위와 출처 `computed`), 읽기의 칸, 동작의 출력. 출력이 없는 선언(그룹, 스트림, 벤더 동작)은 빈 목록이다. 선언에서 그대로 옮기고 짓지 않는다. 명령 패널이 도움말 카드에 보인다(`hbs_view_command.md`의 「CALC-G」).
+- **`let`의 `call`.** 폼의 답은 `hbs_plan::form`의 것 그대로다: 값이 `call`의 출력인 `let` 줄은 그 `call`의 폼이고(`hbs_plan.md`의 「CALC-G」), 도움말은 `call` 줄과 같은 길(`CallOrigin::Code`는 레지스트리의 선언)로 읽는다.
+- **완성 항목의 팩(27.33의 5).** 새 후보 종류 `CandidateKind::Command`(코드 명령)는 `Group`처럼 레지스트리의 그 이름의 명령이 온 팩이다. 인자(`Argument`)와 열거 낱말(`Word`)은 지금처럼 그 이름을 선언한 타입들의 팩에 더해 팩 명령(코드 명령과 팩의 그룹, `CommandOrigin::Pack`)의 매개변수도 본다: 선언한 곳들의 팩이 하나면 그 팩, 여럿이거나 그 팩이 레지스트리의 고른 팩이 아니면 `NotNamed`(지금 규칙 그대로). 그래서 `calc.diff`의 `a`는 팩 `calc`이고, 허용되지 않은 팩이면 그 줄에 `허용 안 됨`이 붙는다.
+- 시험: 폼과 완성의 규칙은 `hbs_plan`의 `tests/scenarios/binding/calc_g/`, 도움말 카드는 `hbs_view_command`의 `tests/form/calc_g.rs`다.

@@ -68,6 +68,11 @@ pub struct FormHelp {
     pub description: Option<Arc<str>>,
     pub parameters: Arc<[Param]>,
     pub effects: Option<Effects>,
+    /// The declared outputs, in declared order (package CALC-G): a code command's outputs with
+    /// their type (`like`, `like_unit`, a fixed unit, `int`…) and origin (`computed`), a
+    /// reading's fields. Empty for a declaration without outputs (a group, a stream, a vendor
+    /// action).
+    pub outputs: Arc<[hbs_catalog::Output]>,
 }
 
 /// One reply. Consumers require both the outstanding request and the whole key.
@@ -381,6 +386,7 @@ impl FormSources {
                     description: None,
                     parameters: declaration.params.clone().into(),
                     effects: None,
+                    outputs: Arc::from([]),
                 })
             }
             FormCommand::Start {
@@ -401,6 +407,7 @@ impl FormSources {
                     description: stream.help.as_deref().map(Arc::from),
                     parameters: stream.params.clone().into(),
                     effects: None,
+                    outputs: Arc::from([]),
                 })
             }
             FormCommand::Keyword { .. } => Err(no_declaration()),
@@ -478,6 +485,7 @@ impl FormHelp {
             description: definition.help.as_deref().map(Arc::from),
             parameters: definition.params.clone().into(),
             effects: Some(definition.effects.clone()),
+            outputs: definition.outputs.clone().into(),
         }
     }
 }

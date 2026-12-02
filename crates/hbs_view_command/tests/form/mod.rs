@@ -1,3 +1,4 @@
+mod calc_g;
 mod editing;
 mod ime;
 mod state;
