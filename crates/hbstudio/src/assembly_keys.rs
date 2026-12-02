@@ -847,10 +847,28 @@ impl Assembly {
             return;
         };
         let context = self.models.context.read(cx).snapshot();
-        let bench = context
-            .bench
-            .as_deref()
-            .map_or_else(SharedString::default, file_name);
+        let name = |path: Option<&Path>, suffix: &str| {
+            path.and_then(|p| super::operate::look::chosen_name(p, suffix))
+        };
+        // The window names the bench and the DUT profile as an AI operation's bench run window
+        // does; a row it cannot name is no confirmation to ask for, and nothing starts.
+        let (Some(bench), Some(profile)) = (
+            name(context.bench.as_deref(), ".bench.toml"),
+            name(Some(&rerun.profile), ".dut.toml"),
+        ) else {
+            panel.update(cx, |panel, cx| panel.answer_bench_rerun(false, cx));
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    lang.label(
+                        "Bench rerun not started: the run's bench or DUT profile is not known",
+                        "벤치 다시 실행을 시작하지 않음: 실행의 벤치 또는 DUT 프로필을 모름",
+                    )
+                },
+                cx,
+            );
+            return;
+        };
         let selection = match &rerun.scope {
             hbs_runs::RunScope::File => None,
             hbs_runs::RunScope::Test(name) => {
@@ -861,8 +879,8 @@ impl Assembly {
             }
         };
         let request = BenchRunRequest {
-            bench,
-            profile: file_name(&rerun.profile),
+            bench: bench.into(),
+            profile: profile.into(),
             file: file_name(&rerun.file),
             selection,
             debug: rerun.debug,

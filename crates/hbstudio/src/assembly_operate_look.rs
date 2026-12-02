@@ -38,8 +38,9 @@ pub(super) fn project_path_of(root: Option<&Path>, path: &Path) -> Option<String
 }
 
 /// The name a file of `kind` is chosen by: its file name without the kind's double extension
-/// (`board.dut.toml` → `board`, `desk1.bench.toml` → `desk1`).
-pub(super) fn chosen_name(path: &Path, suffix: &str) -> Option<String> {
+/// (`board.dut.toml` → `board`, `desk1.bench.toml` → `desk1`). The bench rerun confirmation
+/// names its rows with it too (package KEY-G1).
+pub(crate) fn chosen_name(path: &Path, suffix: &str) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let lower = name.to_ascii_lowercase();
     lower

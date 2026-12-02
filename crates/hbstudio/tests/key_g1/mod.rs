@@ -5,6 +5,7 @@
 mod apply;
 mod catalog;
 mod locked;
+mod rerun;
 
 use std::sync::Arc;
 
