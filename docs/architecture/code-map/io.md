@@ -1119,7 +1119,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 ### packs/calc
 
-제품 팩 `calc` 하나가 든 폴더다(꾸러미 CALC-N2, [ADR 0059](../../adr/0059-calc-code-commands.md)). 설치에서는 `hbs.exe` 곁의 `packs\calc\`이고 그 `bin\hbs-cmd-calc.exe`가 프로그램이다(빌드가 짓는다. 저장소에는 없다). 계약은 [hbs_catalog.md](../../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059)의 「계산 코드 명령 팩 `calc`」이다.
+제품 팩 `calc` 하나가 든 폴더다(꾸러미 CALC-N2, [ADR 0059](../../adr/0059-calc-code-commands.md)). 설치에서는 `hbs.exe` 곁의 `packs\calc\`이고 그 `bin\hbs-cmd-calc.exe`가 프로그램이다(빌드가 짓는다. 저장소에는 없다. 앱 실행 폴더에는 `ops\build-app.*`가 지어 넣는다). 계약은 [hbs_catalog.md](../../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059)의 「계산 코드 명령 팩 `calc`」이다.
 
 | 파일 | 내용 |
 |---|---|
@@ -1131,7 +1131,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 ### templates
 
-설치 폴더의 `templates\`에 실리는 제품 데이터다. 팩 발견 자리 밖이어서 레지스트리와 std 다이제스트에 들지 않는다. 기술 파일 템플릿 여덟, Python 참조 어댑터 하나, 디버거 팩 템플릿 둘은 모두 `템플릿(미검증)`이다(각 파일의 머리 줄). 앱 실행 폴더(`ops\build-app.*`)는 디버거 팩 템플릿의 폴더에 그 드라이버 실행 파일을 넣는다(꾸러미 ONB-2). 표준과 지은 값의 경계는 [conformance.md](../../interfaces/conformance.md) 6절이다. 기술 파일 템플릿 여덟의 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(판 4. `file|` 28줄과 `pack|` 8줄, 꾸러미 FU-ENG가 판 3에 `conformance/debugger@1.vectors`의 줄을 더했다, main `6ca81d7`)이고, `python_relay`와 `welcome`은 거기에 들지 않는다. 코드에서 설치 자리를 가리키는 것은 `Install::templates`다.
+설치 폴더의 `templates\`에 실리는 제품 데이터다. 팩 발견 자리 밖이어서 레지스트리와 std 다이제스트에 들지 않는다. 기술 파일 템플릿 여덟, Python 참조 어댑터 하나, 디버거 팩 템플릿 둘은 모두 `템플릿(미검증)`이다(각 파일의 머리 줄). 앱 실행 폴더(`ops\build-app.*`)는 디버거 팩 템플릿의 폴더에 그 드라이버 실행 파일을 넣는다(꾸러미 ONB-2). 제품 팩의 프로그램은 같은 식으로 `packs\calc\bin\`에 넣는다(꾸러미 CALC-N2). 표준과 지은 값의 경계는 [conformance.md](../../interfaces/conformance.md) 6절이다. 기술 파일 템플릿 여덟의 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(판 4. `file|` 28줄과 `pack|` 8줄, 꾸러미 FU-ENG가 판 3에 `conformance/debugger@1.vectors`의 줄을 더했다, main `6ca81d7`)이고, `python_relay`와 `welcome`은 거기에 들지 않는다. 코드에서 설치 자리를 가리키는 것은 `Install::templates`다.
 
 | 폴더 | 내용 | 읽는 곳 |
 |---|---|---|

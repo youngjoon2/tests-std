@@ -29,7 +29,7 @@
 | IO | `hbs_agent`, `hbs_knowledge_mcp` | ACP 클라이언트와 변경 제안, 조회 전용 지식 통로 |
 | IO | `hbs_control_mcp` | AI 조작 통로: 에이전트가 띄우는 stdio MCP 서버(실행 파일)와, 대화마다 앱이 여는 이름 있는 파이프의 앱 쪽 끝(`hbs_assist`가 쓴다). 판단은 앱이 한다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md), 계약 59) |
 | 실행 파일 | `hbs_cli`(`hbs.exe`), `hbs_simhost`(`hbs-sim.exe`), `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` | 엔진과 CLI, 시뮬레이터 호스트, 기술 파일 실행기, GDB RSP 드라이버, TRACE32 드라이버 |
-| 실행 파일 | `hbs_cmd_calc`(`hbs-cmd-calc.exe`) | 제품 팩 `calc`의 계산 코드 명령 프로그램. 묶음 D를 stdio로 말하고 인자만으로 값을 낸다. 장비, 엔진, 저장소, 모델, UI에 닿지 않는다. 정규식 크레이트는 이 크레이트에만 있다([ADR 0059](../adr/0059-calc-code-commands.md)). 계층 표에는 계약 P2-C가 넣고 크레이트는 꾸러미 CALC-N2가 만든다 |
+| 실행 파일 | `hbs_cmd_calc`(`hbs-cmd-calc.exe`) | 제품 팩 `calc`의 계산 코드 명령 프로그램. 묶음 D를 stdio로 말하고 인자만으로 값을 낸다. 장비, 엔진, 저장소, 모델, UI에 닿지 않는다. 정규식 크레이트는 이 크레이트에만 있다([ADR 0059](../adr/0059-calc-code-commands.md)). 계층 표에는 계약 P2-C가 넣었고 크레이트는 꾸러미 CALC-N2가 만들었다 |
 | 모델 | `hbs_workspace` | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 |
 | 모델 | `hbs_station` | 엔진 세션, 장비, 무장, 모니터, 수동 조작 |
 | 모델 | `hbs_runs` | 실행 제어, 결과, 디버그 연결 |

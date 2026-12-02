@@ -103,7 +103,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
   - 그래프 밖의 패키지(lock에만 있는 다른 OS 전용 패키지)는 검사하지 않는다. 그렇다고 허용 목록에 드는 것은 아니다.
   - 다른 OS를 지원하게 되면 다시 본다.
 - 고지문(의존성 라이선스, One 테마의 MIT 고지, Lucide의 ISC 고지, 두 글꼴의 OFL 1.1 본문, 고쳐 쓴 Apache-2.0 코드의 출처)은 설치본에 포함한다. 설치본은 앱 실행 폴더 `target\app\`이고 고지문은 그 `notices\`에 든다([tools/README.md](../../tools/README.md)의 「App folder」).
-  - **의존성 라이선스.** 제품 실행 파일 여섯이 링크하는 외부 패키지마다 이름, 판, 출처, 매니페스트의 라이선스 식, 그 패키지 소스에 든 라이선스 파일의 본문이 저장소의 [third-party/](../../third-party/README.md)에 있다. 대상은 `x86_64-pc-windows-msvc`, 보통 의존, 제품이 켜는 기능이고 판은 `Cargo.lock`의 것이다. 본문은 cargo가 읽는 소스(저장소의 `vendor\`, 6장)의 파일을 바이트 그대로 옮긴 것이고, 같은 본문은 한 번만 둔다. 앱 실행 폴더에는 `notices\third-party\`로 통째로 든다.
+  - **의존성 라이선스.** 제품 실행 파일 여섯과 제품 팩의 프로그램(calc의 `hbs-cmd-calc.exe`, 꾸러미 CALC-N2)이 링크하는 외부 패키지마다 이름, 판, 출처, 매니페스트의 라이선스 식, 그 패키지 소스에 든 라이선스 파일의 본문이 저장소의 [third-party/](../../third-party/README.md)에 있다. 대상은 `x86_64-pc-windows-msvc`, 보통 의존, 제품이 켜는 기능이고 판은 `Cargo.lock`의 것이다. 본문은 cargo가 읽는 소스(저장소의 `vendor\`, 6장)의 파일을 바이트 그대로 옮긴 것이고, 같은 본문은 한 번만 둔다. 앱 실행 폴더에는 `notices\third-party\`로 통째로 든다.
   - **라이선스 파일이 없는 패키지.** 소스에 라이선스 파일이 없는 패키지는 그 사실과 매니페스트의 라이선스 식을 목록에 적는다. 본문은 정책(`tools/policy/layers.json`의 `appFolder.notices.thirdParty.borrowed`)이 정한, 같은 라이선스인 다른 링크 패키지의 파일을 싣고 목록이 그 사실을 적는다.
   - **어긋남.** gate의 `layers` 단계가 `cargo tree`(오프라인)로 링크되는 패키지를 다시 구해 목록과 견준다. 패키지가 더해지거나 빠지거나, 판이나 라이선스 식이 바뀌거나, 본문이 빠지거나 바이트가 다르면 실패한다.
   - **다시 짓기.** 의존성을 바꾸는 계약 꾸러미는 `Cargo.lock`을 바꾼 뒤 `tools\vendor.ps1`로 `vendor\`를, `tools\third-party.ps1`로 이 폴더를 다시 짓는다. 두 스크립트 모두 네트워크를 쓰지 않는다. 쓰는 법은 [tools/README.md](../../tools/README.md)의 「Vendored sources」와 「Third-party licenses」에 있다.

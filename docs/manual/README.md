@@ -3764,7 +3764,7 @@ test Supply voltage matches its setpoint
 - 제품 단위표의 단위만 압니다. 팩이 선언한 단위를 주면 계산하지 않고 그 이유로 거부합니다.
 - `hbs pack test packs\calc`(설치 폴더에서)가 각 명령의 형식 벡터와 손 계산 벡터 31을 돌립니다: 줄마다 「calc.diff@1 사례 1 통과」처럼 나오고, 하나라도 실패하면 종료 코드 1입니다.
 - 제품 자리의 calc는 매니페스트와 벡터의 바이트로 확인합니다. 프로그램은 빌드마다 바이트가 달라 확인하지 않고 그 자리에 있는지만 봅니다. 매니페스트나 벡터를 고치면 `제품 자리(미검증)`이 되어 돌지 않습니다.
-- **소스에서 지은 앱 폴더.** 지금의 `ops\build-app.ps1`·`ops\build-app.cmd`는 `packs\calc\`를 옮기지만 그 프로그램은 아직 넣지 않습니다. 그 폴더에서 calc는 `제품 자리(미검증)`이고, 실행과 검사마다 「bin/hbs-cmd-calc.exe: 팩이 나열한 파일이 없다」는 팩 문제가 한 줄 보입니다.
+- **소스에서 지은 앱 폴더.** `ops\build-app.ps1`·`ops\build-app.cmd`는 `packs\calc\`를 옮기고 그 프로그램을 지어 `packs\calc\bin\hbs-cmd-calc.exe`에 넣습니다. 그 프로그램을 지우거나 옮기면 calc는 `제품 자리(미검증)`가 되고, 실행과 검사마다 「bin/hbs-cmd-calc.exe: 팩이 나열한 파일이 없다」는 팩 문제가 한 줄 보입니다.
 
 ### 기술 파일의 Modbus TCP와 레지스터
 

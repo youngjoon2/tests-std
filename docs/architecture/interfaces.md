@@ -165,7 +165,7 @@
 | 33, 39 | 엔진 제어의 `bench_local`, 근거 출처 `bench_local`, `no_address`, `run.start`의 `suite`, 묶음 D의 계산 출력(시각 없음)과 `detail`, 계산 명령의 콜백 거부 | `hbs_wire` | `hbs_wire.md`의 「P2-C」 | 골격(P2-C) |
 | 53 | 기록 판 5: 두 층의 입력과 장비마다의 층, 묶음 머리와 `suite_stop` 줄, 근원 `from`·`computed_from`, 출처 `computed` | `hbs_record`, `hbs_wire`(기록 몫) | `hbs_record.md`의 「기록 판 5」 | 골격(P2-C) |
 | 50, 52 | 명령줄: `--suite`, 로컬 층의 진단 줄, 사전 점검의 주소 없음, 여러 폴더의 내보내기 | `hbs_cli` | `hbs_cli.md`의 P2-C 세 절 | 계약(P2-C) |
-| 39 | 계산 코드 명령 팩 `calc`(명령 열둘, 실패의 까닭 여덟)와 그 프로그램, 손 계산 벡터 | `hbs_cmd_calc`(새, CALC-N2가 만든다), `packs\calc` | `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | 계약(P2-C) |
+| 39 | 계산 코드 명령 팩 `calc`(명령 열둘, 실패의 까닭 여덟)와 그 프로그램, 손 계산 벡터 | `hbs_cmd_calc`(CALC-N2가 만들었다), `packs\calc` | `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | 계약(P2-C). 구현(CALC-N2: 프로그램, 손 계산 벡터, 제품 자리의 확인, 앱 실행 폴더의 `packs\calc\bin\`) |
 | 36, 37, 38 | 상태 낱말(출처 `계산`, 근거의 출처 `벤치 로컬 층`, `묶음 중단`, `묶음 준비 실패`, `주소 없음`)과 라벨(`BenchLayer`, `StopOn`), 모델과 화면의 몫 | `hbs_schema`, `hbs_station`, `hbs_runs`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_explorer` | [ux.md](../spec/ux.md) 3절, [glossary.md](../spec/glossary.md), 각 크레이트 문서의 P2-C 절 | 골격(P2-C: `hbs_schema`의 낱말과 라벨), 모델과 화면은 계약 |
 
 - "골격"은 설명 문서와 컴파일되는 골격(몸은 「이 단계에 없음」)과 fixture가 있는 행이고, "계약"은 설명 문서와 fixture만 있는 행이다. 골격의 「이 단계에 없음」은 구현 꾸러미가 지운다.

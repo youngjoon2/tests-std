@@ -11,13 +11,15 @@
 # It builds the tree it lies in, whatever the current folder, and in this order:
 #   1. Runs the checks of ops\env.ps1 in the tree's root folder; it stops when one fails.
 #   2. tools\cargo.ps1 build --release --locked (dev: build --locked), with -p and --bin for each
-#      executable and each debugger driver below, under the rules of tools\cargo.ps1 for the tree:
+#      executable, each debugger driver and each pack program below, under the rules of
+#      tools\cargo.ps1 for the tree:
 #      in the multi-worktree arrangement a shared slot, two jobs and the 30 GB disk check; in any
 #      other tree (a clone, or a source bundle without .git, which needs no git at all) cargo as
 #      given.
-#   3. Checks that the build left each executable and each debugger driver in target\release\
-#      (dev: target\debug\), and that the tree has each folder and each notice below, the folder
-#      third-party\ and the pack.toml of each debugger pack template.
+#   3. Checks that the build left each executable, each debugger driver and each pack program in
+#      target\release\ (dev: target\debug\), and that the tree has each folder and each notice
+#      below, the folder third-party\, the pack.toml of each debugger pack template and the
+#      pack.toml of each product pack with a program.
 #   4. Removes target\app\ when it is there (that folder only) and lays it out anew:
 #        hbstudio.exe            the app
 #        hbs.exe                 beside hbstudio.exe (hbs_files::engine_path)
@@ -25,7 +27,12 @@
 #        hbs-driver-std.exe      beside hbs.exe (Install::driver_std)
 #        hbs_knowledge_mcp.exe   beside hbs.exe (hbstudio AppInputs::conversation_places)
 #        hbs_control_mcp.exe     beside hbs.exe (the same)
-#        packs\                  a copy of packs\ of this tree (hbs_files::PRODUCT_PACKS)
+#        packs\                  a copy of packs\ of this tree (hbs_files::PRODUCT_PACKS), and
+#                                in the folder of each product pack with a program the program
+#                                that pack lists: packs\calc\bin\hbs-cmd-calc.exe, the program
+#                                of the calc commands (hbs_files::PRODUCT_PROGRAM_PACKS; the
+#                                build makes its bytes, so the product check reads the pack's
+#                                other files, and the pack digest holds the program's bytes)
 #        templates\              a copy of templates\ of this tree (the place Install::templates
 #                                forms; the manual says the driver template packs are there),
 #                                and in the folder of each debugger pack template the debugger
@@ -47,8 +54,9 @@
 # Not laid out: the test executables (hbs-sim-faults.exe, hbs-adapter-rig.exe, hbs-peer.exe).
 # The gate (layers stage, policy appFolder) checks that this layout is the one the code forms,
 # that the notices are those of the policy, that third-party\ holds what tools\third-party.ps1
-# writes and that ops\build-app.cmd names the same; tools\test-gate.ps1 runs both and checks
-# that they lay out the same files, the debugger drivers in their templates' folders among them.
+# writes and that ops\build-app.cmd names the same, the pack programs among them;
+# tools\test-gate.ps1 runs both and checks that they lay out the same files, the debugger drivers
+# in their templates' folders and the pack programs in their packs' folders among them.
 #
 # No setting and no environment variable of its own; no other output folder.
 # Exit code: 0 when target\app\ is laid out; 1 when the shell check, the build or the layout fails,
@@ -78,6 +86,12 @@ $folders = @('packs', 'templates')
 $debuggerDrivers = @(
     [pscustomobject]@{ Package = 'hbs_driver_gdb'; Bin = 'hbs-driver-gdb'; Template = 'rsp_debugger' }
     [pscustomobject]@{ Package = 'hbs_driver_t32'; Bin = 'hbs-driver-t32'; Template = 't32_debugger' }
+)
+# The pack programs: the package and the bin target that builds each one, and the product pack
+# below packs\ that lists it as bin/<bin>.exe (hbs_files::PRODUCT_PROGRAM_PACKS); each is copied
+# into packs\<pack>\bin\ of the app folder (the gate compares this list with that table).
+$packPrograms = @(
+    [pscustomobject]@{ Package = 'hbs_cmd_calc'; Bin = 'hbs-cmd-calc'; Pack = 'calc' }
 )
 # The notices: files of the tree, each copied to its path below target\app\<noticeFolder>\ (the
 # policy entry appFolder.notices of tools\policy\layers.json names them; the gate compares).
@@ -172,14 +186,14 @@ try {
     $arguments = @('build')
     if (-not $dev) { $arguments += '--release' }
     $arguments += '--locked'
-    foreach ($executable in @($executables) + @($debuggerDrivers)) { $arguments += @('-p', $executable.Package) }
-    foreach ($executable in @($executables) + @($debuggerDrivers)) { $arguments += @('--bin', $executable.Bin) }
+    foreach ($executable in @($executables) + @($debuggerDrivers) + @($packPrograms)) { $arguments += @('-p', $executable.Package) }
+    foreach ($executable in @($executables) + @($debuggerDrivers) + @($packPrograms)) { $arguments += @('--bin', $executable.Bin) }
     & (Join-Path $root 'tools\cargo.ps1') @arguments
     $status = $LASTEXITCODE
     if ($status -ne 0) {
         throw "[build-app] FAILED: the build failed (tools\cargo.ps1 exit $status); target\app\ was not changed."
     }
-    foreach ($executable in @($executables) + @($debuggerDrivers)) {
+    foreach ($executable in @($executables) + @($debuggerDrivers) + @($packPrograms)) {
         $file = Join-Path $output ($executable.Bin + '.exe')
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
             throw "[build-app] FAILED: the build left no target\$built\$($executable.Bin).exe; target\app\ was not changed."
@@ -201,6 +215,12 @@ try {
     }
     foreach ($driver in $debuggerDrivers) {
         $relative = "templates\$($driver.Template)\pack.toml"
+        if (-not (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) {
+            throw "[build-app] FAILED: this tree has no file $relative; target\app\ was not changed."
+        }
+    }
+    foreach ($program in $packPrograms) {
+        $relative = "packs\$($program.Pack)\pack.toml"
         if (-not (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) {
             throw "[build-app] FAILED: this tree has no file $relative; target\app\ was not changed."
         }
@@ -244,6 +264,17 @@ try {
             throw "[build-app] FAILED: copying target\$built\$name into target\app\$to failed: $(Get-Reason $_); target\app\ is incomplete."
         }
         Write-Host "[build-app] target\app\$to (the driver of the debugger pack template $($driver.Template))"
+    }
+    foreach ($program in $packPrograms) {
+        $name = $program.Bin + '.exe'
+        $to = "packs\$($program.Pack)\bin\$name"
+        try {
+            [void][IO.Directory]::CreateDirectory((Join-Path $app "packs\$($program.Pack)\bin"))
+            [IO.File]::Copy((Join-Path $output $name), (Join-Path $app $to))
+        } catch {
+            throw "[build-app] FAILED: copying target\$built\$name into target\app\$to failed: $(Get-Reason $_); target\app\ is incomplete."
+        }
+        Write-Host "[build-app] target\app\$to (the program of the product pack $($program.Pack))"
     }
     foreach ($notice in $notices) {
         $relative = $notice.Replace('/', '\')
