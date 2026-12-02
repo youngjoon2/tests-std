@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-02 | main@72a92231(LOAD-3 병합, push 전. origin 6fb47d9a) | 소유자가 계정을 바꿔 다섯 에이전트를 이어 가게 했다: KEY-C(g1), PKX 수정 회차 3(g2), LOAD-2(n1), LB-N(n4), CALC-N1(n5). E는 J123. BB3-UI의 A는 보류
+updated: 2026-12-02 | main@e4715f8c(LOAD-3·LOAD-2·PKX 병합, push 전. origin 6fb47d9a) → 전체 gate | 도는 것: LB-N 수정 회차 1(n4), CALC-N1 수정 회차 1(n5), KEY-C 안전 검토(g1). E는 J123. BB3-UI의 A는 보류
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -147,7 +147,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | CALC-N1 | 계산 코드 명령의 계약 넓힘: 선언·계획·엔진·전송·기록(ADR 0059) | n5, Opus | 보고(1b20bc55) → 검토 수정 필요(주요 하나) → 수정 회차 1(J132) | CALC-N2 |
 | LOAD-2 | 데모 팩 200 ms 계열 hbs_cli 시험 여덟(J75-3) | n1, Opus | merged(main ef978961, J128. gate 둘째에 PASS) | ENG-LATE |
 | LOAD-3 | 부하에서 떨어지는 hbstudio 시험(심장박동 임대와 gpui 시험 시계, J78·J82) | g1, Opus | merged(main 72a92231, J127) | MON-FIX, LOAD-4 |
-| PKX | 팩 설치 UX와 zip 설치(다이제스트 필수), ADR 0060, 보안 별도 검토 | g2, Opus | 수정 회차 3 보고(8f2556db, J129) → main 사본 gate(main과 충돌 없음) | 병합 |
+| PKX | 팩 설치 UX와 zip 설치(다이제스트 필수), ADR 0060, 보안 별도 검토 | g2, Opus | merged(main e4715f8c. 끝 8f2556db, 보안 검토 PASS, J121·J129) | — |
 ## 세 번째 블랙박스 검토 BB3 (Fable 5.2, 2026-12-01)
 소유자 요청 "fable5.2를 통해서 기능,uiux 독립 검증 및 리뷰 진행". 공통 `packages/BB3/common.md`, 판정 `packages/BB3/judgment.md`(J95~J97), 고침 공통 `packages/BB3-FIX/common.md`. 기준 main e63f52ee.
 
