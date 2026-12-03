@@ -1,0 +1,15 @@
+# SLOT-N1: slot, then and at end in the script, plan, catalog keywords and the authoring list (SLOT-C contract, J174)
+base 2619a051e05837ce4997ffb52d508ccec88b8d60
+path crates/hbs_script/**
+path crates/hbs_plan/**
+path crates/hbs_catalog/**
+path crates/hbs_workspace/**
+path crates/hbs_view_source/**
+path docs/interfaces/hbs_script.md
+path docs/interfaces/hbs_plan.md
+path docs/interfaces/hbs_catalog.md
+path docs/interfaces/hbs_workspace.md
+path docs/interfaces/hbs_view_source.md
+path docs/spec/functional-spec.md
+path docs/manual/**
+path docs/architecture/code-map/**
