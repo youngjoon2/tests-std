@@ -88,7 +88,7 @@ flowchart LR
 - Device types are data, and so are their twins, so a type that a pack defines is simulated too.
 - Each driver shows a verification level per capability: declared, matches its own simulation, reads verified on this device, actions and safety verified on this device. This version records only the first two, so `hbs run --require verified` is always refused at preflight.
 - The app hands AI agents two MCP servers: a read-only knowledge server (`hbs_knowledge_mcp`) and the operation server (`hbs_control_mcp`), which reaches the app over the conversation's named pipe. An operation is not a new path: the app runs it as the command a person would run.
-- The code is 51 Rust crates in layers: pure (no IO, clock or threads), IO, windowless executables, models (gpui without drawing), UI, and a dev-only test kit. The gate checks the layer rules.
+- The code is 53 Rust crates in layers: pure (no IO, clock or threads), IO, windowless executables, models (gpui without drawing), UI, and a dev-only test kit. The gate checks the layer rules.
 
 ## A first test
 
@@ -284,7 +284,7 @@ Then start `target\app\hbstudio.exe`. The programs find one another by place, ne
 - Each run lays out `target\app\` anew and removes nothing outside it. When the build fails, or the tree lacks a notice or `third-party\`, the folder is left as it was; the last line says why, and the exit code is not 0.
 - A dev build's folder holds `DEV-BUILD.txt`, which says so: it is not for distribution. A run without `dev` lays the folder out anew, without that file.
 - The debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe` are not beside `hbs.exe`: they run only from the folder of a debugger pack that lists them. Each comes in its pack template; copy that folder into a project's `.hbstudio\packs\`, declare the target in its `target.toml` and allow it in the pack manager (the manual's [디버거 팩](docs/manual/README.md#디버거-팩), debugger packs).
-- To take the app to another PC, `.\ops\package-app.ps1` (`ops\package-app.cmd`) lays out a release build and packs it into `target\dist\hbstudio-<version>.zip` with its SHA-256 in `hbstudio-<version>.zip.sha256`; the version is that of `[workspace.package]` in `Cargo.toml`. It unpacks the ZIP into an empty folder and checks the files and `hbs.exe help` there. There is no installer and no signature ([`tools/README.md`](tools/README.md), Portable ZIP).
+- To take the app to another PC, `.\ops\package-app.ps1` (`ops\package-app.cmd`) lays out a release build and packs it into `target\dist\hbstudio-<version>.zip` with its SHA-256 in `hbstudio-<version>.zip.sha256`; the version is that of `[workspace.package]` in `Cargo.toml`. It unpacks the ZIP into an empty folder and checks the files, that no executable imports a DLL of the VC++ runtime, and `hbs.exe help` there. The executables link the C runtime statically (`.cargo\config.toml`), so the receiving PC needs no VC++ Redistributable. There is no installer and no signature ([`tools/README.md`](tools/README.md), Portable ZIP).
 
 From there, the manual's [빠른 시작](docs/manual/README.md#빠른-시작) (quick start) walks through the first run; from the command line, `target\app\hbs.exe` runs the example of [A first test](#a-first-test).
 
@@ -306,7 +306,7 @@ Most documents are written in Korean. [`tools/README.md`](tools/README.md) and t
 ## Repository layout
 
 ```text
-crates/        51 Rust crates (hbs_*): pure, IO, executables, models, UI, and the dev-only testkit
+crates/        53 Rust crates (hbs_*): pure, IO, executables, models, UI, and the dev-only testkit
 packs/std/     the product pack: types supply, relay, debugger, console, can, and the raw endpoint
 templates/     the welcome example and the driver template packs
 conformance/   conformance test vectors per device type

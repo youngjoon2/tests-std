@@ -89,7 +89,7 @@ Start with the [studio tour](manual/README.md#화면-둘러보기) for the title
 | [dependencies.md](architecture/dependencies.md) | The external crates that may be used, licenses, git sources, and what was rejected |
 | [interfaces.md](architecture/interfaces.md) | The contract registry: number, crates, document and state of every contract, and when each protocol bundle froze |
 | [runtime.md](architecture/runtime.md) | How the tree runs: processes and who starts them, the channels, threads, the main flows, state on disk, build and install layout, clocks |
-| [code-map/README.md](architecture/code-map/README.md) | The code map's index: the root folders, the 51 crates, from features to code, and how to make common changes |
+| [code-map/README.md](architecture/code-map/README.md) | The code map's index: the root folders, the 53 crates, from features to code, and how to make common changes |
 | [code-map/pure.md](architecture/code-map/pure.md), [io.md](architecture/code-map/io.md), [app.md](architecture/code-map/app.md) | The code map per crate, file by file: pure crates; IO crates, windowless executables, test tools and data folders; models, UI and the assembly |
 
 - **Start with:** [overview.md](architecture/overview.md), then [code-map/README.md](architecture/code-map/README.md).

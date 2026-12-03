@@ -1792,6 +1792,7 @@ hbs-sim: eof-safe end
 - 적합성 벡터(계약 34, `conformance/<타입>@<major>.vectors`, 꾸러미 S3-C3b 행 e)는 벡터마다 바이트가 없는 몫(호출과 기대하는 답)을 적는다. 그 몫을 실제 `hbs-sim.exe`에 프로토콜로 대는 시험의 자리는 이 패키지의 통합 시험 모듈 하나(`crates/hbs_simhost/tests/vectors/`)다. 요청은 `hbs_wire`의 코덱으로 짓고 답을 벡터의 기대와 견준다(26절의 방법).
 - `hbs_simhost`는 `hbs_adapter`로 옮겨 가지 않는다(OD-47 (a)): 시뮬레이터는 제품 어댑터 런타임이 아니고, 동결한 묶음 B의 서빙을 다시 쓰지 않는다.
 - 그 시험은 벡터 데이터와 그 꼴(34c, 꾸러미 S3-C2b 행 b1)이 병합된 뒤 `hbs_simhost`의 시험을 가지는 꾸러미가 쓴다. S3-F1의 base에 벡터가 없으면(3단계 N 계획 7.3절의 차례로는 없다) 주도 세션이 그 꾸러미를 정한다.
+- 바로잡음(문서 정리 꾸러미 DOC-REV, main `e69884a4`의 트리. 꾸러미 CLEAN-1의 요청, 판정 J160): 모듈 `crates/hbs_simhost/tests/vectors/`는 만들어지지 않았다. 바이트 없는 몫이 실제 `hbs-sim.exe`에 닿는 자리는 둘이다. (1) `hbs pack test`의 적합성 실행기가 시뮬레이터를 독립 쌍둥이로 띄워(`hbs_link`의 `src/conformance/runner/opening.rs`, `Termination::SafeOnEof`) 벡터의 호출을 `twin_exchange`로 보내고 드라이버의 답과 견준다(계약 34c, [conformance.md](conformance.md)). (2) 이 패키지의 시험 `tests/twins/mod.rs`의 `debugger_state_vector_checks_both_readings_and_closes_the_twin`이 `conformance/debugger@1.vectors`의 첫 벡터 `debugger_state`를 실제 `hbs-sim.exe`에 대고 읽기 둘과 닫기를 본다. 요청은 `hbs_wire`의 코덱으로 짓는다.
 
 ### 30.7 보호와 워치독의 되읽기 (판정 30)
 
@@ -1863,6 +1864,6 @@ S3-F1의 시험은 아래 수용을 본문으로 검사한다. 순수 `tests/fau
 | F14 | 이미 계획을 가진 세계에 계획을 다시 붙이면 호출 수는 유지하고 계획만 바꾼다. OutOfLimit의 Done에 원래 빠진 필드도 선언한 자리로 넣는다 | 28.7절의 3은 계획 밖의 self를 유지하고, 6은 Done의 그 필드 값이 선언한 값이라고 정한다 |
 | F15 | 일지의 이긴 호스트 결함 줄과 우선순위는 28.8절이다 | 소유자 판정 33. 조합은 엔진 내부가 아닌 결함 장치의 뜻으로 정했다 |
 
-현재 남은 자리: `device.kick`·`device.health`의 시뮬레이터 뜻은 30.3절대로 이 넓힘의 밖이다. 30.6절의 바이트 없는 벡터 시험은 S3-C3b e 뒤에 구현한다. SafeOnEof로 띄우는 쪽은 S3-N4l의 몫이며, 이 호스트의 안전화 자체는 두 종료 경로에서 동작한다.
+현재 남은 자리: `device.kick`·`device.health`의 시뮬레이터 뜻은 30.3절대로 이 넓힘의 밖이다. 30.6절의 바이트 없는 벡터 시험은 S3-C3b e 뒤에 구현한다(뒤에 바뀜: 그 자리는 30.6절의 바로잡음). SafeOnEof로 띄우는 쪽은 S3-N4l의 몫이며, 이 호스트의 안전화 자체는 두 종료 경로에서 동작한다.
 
 결함 위치의 occurrence는 해당 역할·멤버로 실제 보낸 장비 호출만 센다. 중단점, 실패에서 멈춤, 정지 유지와 재개 자체는 세지 않는다. 재개 후 처음 보낸 호출은 같은 실행의 다음 회차를 쓴다.

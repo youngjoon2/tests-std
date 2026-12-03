@@ -114,7 +114,7 @@ const = { width = "10ms" }
 - **다시 변환.** 자리 줄 하나를 지금 대응표로 다시 본다. 같은 부모 아래에서 원문의 TC#와 Sequence가 같은 자리(`hold` 밖)를 차례대로 함께 본다. 풀리면 첫 자리 줄의 자리에 슬롯의 줄(그 줄의 들여쓰기, 창 아래는 파일의 한 단위 더)을 쓰고 다른 자리 줄을 지운다. 그 밖에 바뀌는 것은 문서의 `uses` 줄이 선언하지 않은 역할의 `uses` 줄(마지막 `uses`·`import` 줄 뒤, 없으면 `hbt` 줄 뒤나 파일 처음)과, 바뀐 줄로 테스트가 이제 놓지 않는 보유의 `hold` 줄(같은 해제를 든 `hold` 줄이 없을 때, 테스트의 마지막 줄 뒤)뿐이다. 있는 `hold` 줄은 지우지 않는다. 줄 끝은 그 줄의 것을 따른다. 못 풀면 이유를 그 행의 줄과 원문(CSV 행)으로 알리고 문서는 그대로다. `hold` 줄은 다시 변환하지 않는다(사람이 지운다).
 - **거꾸로.** `.hbt`를 CSV로 바꿀 때 `unconverted` 줄은 그 줄이 원인이다: 표현할 수 없는 구조이고 세부는 `an unconverted line of a CSV draft has no CSV form: convert it again or write it in .hbt` / `CSV 초안의 변환 안 된 줄(unconverted)에는 CSV 꼴이 없음: 다시 변환하거나 .hbt로 고쳐 씀`이다. 테스트 바로 아래의 `hold` 줄도 같다(step 밖의 줄이라는 원인이 아니다).
 - **그대로인 것.** 엄격한 변환, CSV 보기의 토글, AI의 `import_test`(초안을 쓰지 않는다), 형식 판 `hbt 1`.
-- **명령줄.** `hbs convert <test.csv> <new.hbt> [--draft]`([hbs_cli.md](hbs_cli.md) 23절). 화면의 갈래는 꾸러미 CSVD-G가 한다.
+- **명령줄.** `hbs convert <test.csv> <new.hbt> [--draft]`([hbs_cli.md](hbs_cli.md) 23절). 화면의 갈래는 꾸러미 CSVD-G가 했다(main `d3d2298`): 「테스트 파일 가져오기」의 확인 창(세 단추 [취소] [가져오기] [초안으로 가져오기]), 탭 제목 뒤의 `초안(변환 안 된 줄 <n>)`, `편집기: 이 줄 다시 변환`과 빠른 수정 「이 줄 다시 변환」, 초안의 실행 거부([hbstudio.md](hbstudio.md)의 「꾸러미 CSVD-G」, [hbs_view_source.md](hbs_view_source.md)의 「CSV 초안의 화면」).
 
 ## 외부 CSV의 관례와 대응표 판 3 (꾸러미 REV-CSV1, ADR 0066)
 

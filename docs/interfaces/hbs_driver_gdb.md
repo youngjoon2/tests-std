@@ -24,7 +24,7 @@ reset은 전용 타깃으로 선언된 서버에 맞는 고정 동작을 선택�
 
 - **스텁의 거절(FR-FNB-17).** 요청을 쓴 뒤 스텁이 `-`(NAK)나 오류 답 `E NN`으로 거절하면 호출의 결과는 오류가 아니라 `outcome: rejected`(장비가 거절로 답함)이고, 받은 바이트는 `RSP refusal of <verb>: received_hex=<16진>` 로그에 남는다. 오류 `rejected`는 장비에 닿기 전의 거부(상태, 끊긴 상대)에만 쓴다. 요청의 첫 바이트를 쓰기 전에 취소된 호출은 `not_sent`다(쓴 뒤의 취소는 지금처럼 `outcome_unknown`).
 - **값 답(FR-FNB-18).** 오류 답은 `E`와 16진 숫자 둘의 세 글자뿐이다(`session::is_error_reply`). `m`·`p`의 대문자 16진 값 답이 `E`로 시작해도(`E5A0B1C2`) 값이다.
-- 시험: `session::tests::only_e_and_two_hex_digits_is_an_error_reply`, `session::tests::a_cancel_before_the_write_sends_nothing_and_is_unsent`, `native::refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_and_bytes`.
+- 시험: `session::tests::only_e_and_two_hex_digits_is_an_error_reply`, `session::tests::a_cancel_before_the_write_sends_nothing_and_is_unsent`, `native::a_refused_rsp_read_preserves_its_outcome_and_bytes`, `native::a_lost_rsp_read_preserves_its_outcome_and_bytes`, `native::a_cancelled_rsp_wait_preserves_its_outcome_and_bytes`, `native::a_disconnected_rsp_read_preserves_its_outcome_and_bytes`(넷은 꾸러미 LOAD-9가 한 시험을 결함마다 나눈 것이다, [hbs_driver_std.md](hbs_driver_std.md)의 「꾸러미 LOAD-9」).
 
 ## 제품의 디버거 팩 템플릿 (꾸러미 ONB-2, IMP-003)
 
