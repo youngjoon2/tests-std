@@ -2985,3 +2985,11 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
   - 투영: `projection::rsp_model`이 가상 타깃 선언에서 쌍둥이의 모델을 따로 짓는다(`[initial.<역할>] state = "halted"`와 주소마다 `put` 규칙 하나, [conformance.md](conformance.md)의 「구현에서 정한 것」 4). `projection::profile(types, model)`이 지은 DUT 프로필에 `sim = "conformance.sim.toml"`을 적고, 그 모델이 쌍둥이 입력 `Sim`이다. 손 기준은 `fixtures/s14/debugger/twin-memory.sim.toml`이다.
   - 상대 없는 실행 드라이버의 거부 글은 위의 새 글 그대로다.
   - 시험: `src/packs/testing/tests.rs`(`packs::testing::tests`, 일곱: 손 팩의 복호와 binding, 배치, 손 바이트 벡터, 사례의 합계, `peer-decode.cases`의 사례마다의 진단, 안전 사례, 쌍둥이 모델), `tests/pack_commands/rsp.rs`(셋: 템플릿이 Base와 SafetyEof를 `자기 시뮬레이션과 일치`로 내는지, 쓰기 주소를 읽기와 겹치게 고친 사본이 쌍둥이 견줌에서 실패하는지, TRACE32 템플릿의 거부 글과 종료 2, 기록 없음).
+
+## 꾸러미 LOAD-10: 코드 명령 호출의 기한과 팩 프로세스의 시작 (판정 J196)
+
+`tests/bench_run/interactive/callback_faults.rs`의 사례 셋이 한 회차에서 함께 떨어진 꼴이다(꾸러미 LOAD-9의 보고: `external command deadline elapsed`, 그 뒤 시험의 일지 대기 60 s). 제품의 동작, 기한과 상수, 계약 표면은 바꾸지 않았다.
+
+- **원인.** 엔진은 코드 명령의 호출에 호출 기한(`CALL_DEADLINE_MS`, 5 s)을 그 시작에서부터 준다. 호스트는 그 기한 안에서 팩의 프로세스를 띄우고 인사한다(`hbs_link`의 `PackProcess::open`, `packs/command/host.rs`의 `Bound::Deadline`). 시험의 팩 프로세스는 방금 복사한 `hbs-peer.exe`(`sample.exe`)다. 일시 계측(커밋하지 않음: 재생 상대가 시작, 받은 줄, 일지 흘림의 벽시계 시각을 적고, 시험이 시작 답과 일지 줄을 본 시각을 적음)으로 보면, 시작 답에서 팩 프로세스의 `main`까지가 그 호출 시간의 거의 전부였다. 그 뒤 콜백이 장비에 닿기까지는 0.03~0.3 s, 일지 흘림(`sync_all`)은 줄마다 1~100 ms였다. 부하 아래(Idle, burner 8, `bench_run::` 전체 두 줄과 함께) 시작 답에서 팩 프로세스의 `main`까지는 중앙값 1.4 s, 90 %가 3.4 s, 99 %가 4.5 s, 가장 길게 5.3 s였다. 떨어진 사례 일곱은 모두 팩 프로세스가 5 s 안에 `main`에 이르지 못했다(시각 기록이 없다). 장비 쪽 상대의 시작은 연결 때라 이 기한 밖이다.
+- **시험 쪽에서 한 것(결정적이지 않음).** `tests/bench_run/commands.rs`의 `install_pack`이 복사한 팩 실행 파일을 실행 전에 한 번 입력 없이 띄우고(`warm`: 끝 코드 0, 표준 출력과 일지가 빔), 그 일지를 지운다. 방금 쓴 실행 파일의 첫 시작이 드는 값을 기한 밖으로 옮긴다. 같은 부하에서 같은 때 견주면 팩 프로세스의 시작은 중앙값 2.0 s에서 1.3 s로, 99 %가 4.9 s에서 3.8 s로 줄었고, `callback_faults`·`commands`의 실패는 옛 것 2(사례 79)에서 0(사례 78)이 되었다. 그래도 시작 자체는 기한 안에 남는다. 더 무거운 부하에서는 떨어질 수 있다.
+- **남은 것(주도 세션의 결정).** 결정적으로 고치려면 팩 프로세스의 시작과 인사를 호출 기한 밖에 두거나(예: 실행이나 무장 때 팩 프로세스를 미리 띄움), 시험이 그 시작을 기다릴 자리가 제품에 있어야 한다. 둘 다 제품의 동작이나 시험 자리의 바뀜이고, 이 꾸러미의 범위(`tests/`, `hbs_testkit`)와 지시(제품 상수·계약은 그대로)의 밖이다.

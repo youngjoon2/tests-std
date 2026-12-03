@@ -384,15 +384,19 @@ fn a_disconnected_rsp_read_preserves_its_outcome_and_bytes() {
     );
 }
 /// A reply cut short on the bench's TCP route ends the call with `outcome_unknown` and the
-/// bytes received, as on the conformance tunnel (review F1 of REV-DBG-N): the exchange ends
-/// `ANSWER_MARGIN` before the call's deadline, so the driver's own answer reaches the host
-/// before the adapter answers the deadline without the bytes. Catches an exchange that waits
-/// out the whole deadline on TCP (the adapter's answer, with no `received_hex`, wins) and a
-/// driver that writes the read again.
+/// bytes received (review F1 of REV-DBG-N): here the peer ends the connection after the cut
+/// bytes, so the driver's answer comes with that end and races no deadline. Catches a TCP route
+/// that loses the received bytes on the way to the host and a driver that writes the read again.
+/// That the exchange of a cut reply ends `ANSWER_MARGIN` before the call's deadline, so that the
+/// driver's answer comes before the adapter's answer of the deadline, the unit test
+/// `backend::tests::a_cut_reply_ends_the_exchange_100_ms_before_the_call_deadline_with_its_bytes`
+/// sees on exact deadlines (package LOAD-10). Before, this test let the peer fall silent after
+/// the cut bytes with a call deadline of 400 ms, and the two answers raced 100 ms apart in real
+/// time; a loaded machine lost the race in up to a third of its rounds (package LOAD-9).
 #[test]
-fn a_cut_reply_on_tcp_ends_unknown_with_its_bytes_before_the_deadline() {
+fn a_cut_reply_on_tcp_ends_unknown_with_its_bytes() {
     if hbs_testkit::supervise(
-        "native::a_cut_reply_on_tcp_ends_unknown_with_its_bytes_before_the_deadline",
+        "native::a_cut_reply_on_tcp_ends_unknown_with_its_bytes",
         LIMITS,
     ) == Role::Supervisor
     {
@@ -400,10 +404,10 @@ fn a_cut_reply_on_tcp_ends_unknown_with_its_bytes_before_the_deadline() {
     }
     let pack = pack();
     let journal = pack.dir.join("cut.bytes");
-    let remote = hbs_testkit::loopback_peer(
+    let remote = hbs_testkit::loopback_disconnect(
         vec![
             exchange(b"$?#3f", b"+$S05#b8"),
-            // The answer `$01#61` without its last checksum digit.
+            // The answer `$01#61` without its last checksum digit, then the connection's end.
             exchange(b"+$m1000,1#8b", b"+$01#6"),
         ],
         &journal,
@@ -412,22 +416,15 @@ fn a_cut_reply_on_tcp_ends_unknown_with_its_bytes_before_the_deadline() {
     let mut p = start(&pack, remote.port());
     invoke(&mut p, 4, "connect", "{}");
     reply(&mut p, 4, item(RPC, "invoke_done"));
-    let body = item(RPC, "invoke")
-        .replace("@CHANNEL@", "ep1")
-        .replace("@VERB@", "read8")
-        .replace("@ARGS@", item(RSP, "addr"))
-        .replace("@ID@", "20")
-        .replace("5000", "400");
-    send(&mut p, 20, "device.invoke", &body);
+    invoke(&mut p, 20, "read8", item(RSP, "addr"));
     let line = String::from_utf8(p.read_line()).unwrap();
     assert!(
         line.contains("outcome_unknown") && line.contains("received_hex=2430312336"),
         "{line}"
     );
-    let ended = p.finish();
+    p.finish();
     remote.finish();
-    assert_eq!(ended.exit_code, Some(0));
-    check_peer(&journal, b"$?#3f+$m1000,1#8b\x03");
+    check_peer(&journal, b"$?#3f+$m1000,1#8b");
 }
 
 #[test]

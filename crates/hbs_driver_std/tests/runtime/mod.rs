@@ -150,11 +150,71 @@ impl Layout {
             LIMITS,
         )
     }
+    /// [`Layout::new`] with the descriptor's reply deadline (`reply_timeout`, 200 ms or 250 ms)
+    /// raised to 30 s, and the digest of that copy from [`PATIENT`] (package LOAD-10, as
+    /// `Case::patient_driver` of `hbs_cli` since package LOAD-2). The call's deadline (5 s, the
+    /// open's and the invoke's `deadline_ms`) then bounds each exchange. The short deadline
+    /// covered the test's own steps: reading the `tunnel.write` line and writing the
+    /// `tunnel.read` line, or the loopback peer's answer. On a loaded machine they took longer
+    /// than 250 ms now and then, and the exchange ended `absolute exchange deadline` before the
+    /// bytes came. Only for cases whose result rests on the bytes the device sends, never on the
+    /// reply deadline running out.
+    fn patient(family: &str) -> Self {
+        let mut layout = Self::new(family);
+        let file = layout.pack.join(layout.descriptor);
+        let source = std::fs::read_to_string(&file).unwrap();
+        let changed = ["200 ms", "250 ms"]
+            .iter()
+            .fold(source.clone(), |text, short| {
+                text.replace(
+                    &format!("reply_timeout = \"{short}\""),
+                    "reply_timeout = \"30 s\"",
+                )
+            });
+        assert_ne!(changed, source, "{family}");
+        assert_eq!(changed.matches("reply_timeout").count(), 1, "{family}");
+        std::fs::write(file, changed).unwrap();
+        layout.hash = PATIENT
+            .iter()
+            .find(|(name, _)| *name == family)
+            .unwrap()
+            .1
+            .into();
+        layout
+    }
     fn remove(self) {
         assert!(self.scratch.starts_with(root().join("target")));
         std::fs::remove_dir_all(self.scratch).unwrap();
     }
 }
+/// The pack digest of each patient copy ([`Layout::patient`]): the sorted lines
+/// `file <path> sha256:<file>` of the pack's listed files, with the descriptor's
+/// `reply_timeout` written `"30 s"`. Computed by hand with two tools, `sha256sum` over a `sed`
+/// edit in Git Bash and .NET's SHA-256 in PowerShell; both give the recorded digests of the
+/// unchanged packs (`templates.digests`, [`DEMO_HASH`]). The demo one is that of `hbs_cli`'s
+/// `Case::patient_driver` (package LOAD-10).
+const PATIENT: [(&str, &str); 5] = [
+    (
+        "demo",
+        "9b0d8d478553ec46f6863804864e7f7217756222189dc31bdf0aed6705fd6b53",
+    ),
+    (
+        "hex_relay",
+        "cab7ab9d75c772ffaa0ebfe678233873d87013cd787d093f07537eab04dd75e0",
+    ),
+    (
+        "modbus_relay",
+        "261d112b948295161f6886385e63ef1ccf26cf618ef67b8a18b59d21c67aff56",
+    ),
+    (
+        "scpi_supply",
+        "0d4957704c504f2c312fa565faccdf5f0348d804d7b4458fb170aaa905692721",
+    ),
+    (
+        "slcan_can",
+        "7d63891856527a3ac97a9a1747cbffc3e3d4d7665b807090c6aa4b104bd05d1f",
+    ),
+];
 fn line(process: &mut Started) -> String {
     String::from_utf8(process.read_line()).unwrap()
 }
@@ -286,7 +346,7 @@ fn actual_loopback_identify_readings_and_safe_verbs_match_hand_bytes() {
     {
         return;
     }
-    let layout = Layout::new("demo");
+    let layout = Layout::patient("demo");
     let journal = layout.scratch.join("raw.journal");
     let peer = hbs_testkit::loopback_peer(
         vec![
@@ -410,7 +470,7 @@ fn rtu_requires_bench_unit_and_rejects_target_before_any_tunnel_write() {
     {
         return;
     }
-    let layout = Layout::new("modbus_relay");
+    let layout = Layout::patient("modbus_relay");
     let mut process = layout.start();
     assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
     for extra in [
@@ -545,7 +605,7 @@ fn stream_samples_mark_and_stop_use_declared_bytes_and_adapter_clock() {
     {
         return;
     }
-    let layout = Layout::new("demo");
+    let layout = Layout::patient("demo");
     let mut process = layout.start();
     assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
     open(&mut process, &layout, "tunnel:EXAMPLE0001", "");
@@ -664,7 +724,7 @@ fn scpi_requires_opc_after_the_action_and_the_safe_verb() {
     {
         return;
     }
-    let layout = Layout::new("scpi_supply");
+    let layout = Layout::patient("scpi_supply");
     let mut process = layout.start();
     initialize(&mut process, &layout.hash);
     open(&mut process, &layout, "tunnel:EXAMPLE0001", "");
@@ -702,7 +762,7 @@ fn hex_replies_validate_checksum_and_whole_length() {
     {
         return;
     }
-    let layout = Layout::new("hex_relay");
+    let layout = Layout::patient("hex_relay");
     let mut process = layout.start();
     initialize(&mut process, &layout.hash);
     open(&mut process, &layout, "tunnel:EXAMPLE0001", "");
@@ -835,7 +895,7 @@ fn rejected_identification_retains_the_exact_exception_frame_in_the_open_error()
     {
         return;
     }
-    let mut layout = Layout::new("modbus_relay");
+    let mut layout = Layout::patient("modbus_relay");
     let file = layout.pack.join(layout.descriptor);
     let source = std::fs::read_to_string(&file).unwrap();
     std::fs::write(
@@ -846,8 +906,11 @@ fn rejected_identification_retains_the_exact_exception_frame_in_the_open_error()
         ),
     )
     .unwrap();
-    // Independent SHA-256 over the two sorted file-digest lines of this test pack.
-    layout.hash = "27380a5cec30496a82e8e66810f8d670914629e41ee1e1c4a75d55aeacb51e1f".into();
+    // Independent SHA-256 over the two sorted file-digest lines of this test pack: the patient
+    // copy (`reply_timeout = "30 s"`, package LOAD-10) with this identify, computed by hand as
+    // [`PATIENT`] is. The template with this identify alone is
+    // 27380a5cec30496a82e8e66810f8d670914629e41ee1e1c4a75d55aeacb51e1f, which both tools give.
+    layout.hash = "39281ee39db97defe0a7893a536d6fcbf012a9547a59d9b0ff92ea671369379c".into();
     let mut process = layout.start();
     assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
     open(

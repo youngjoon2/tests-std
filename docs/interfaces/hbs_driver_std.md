@@ -156,3 +156,21 @@ HID·RTU 등 이진 프레이밍은 자발적 스트림 표본을 제공하지 �
   - 쉬는 때(다른 worktree의 gate가 돌던 때 한 번): 옛 `five_shipped_…` 5.4 s.
   - 부하 아래 같은 때 옛 실행 파일과 새 실행 파일을 함께(두 번): 옛 `five_shipped_…`는 사례 한도로 8/31, 4/16 실패(평균 27.1 s, 25.8 s). 새 다섯은 0/245, 0/125(평균 6.0~6.8 s, 가장 길게 12.5 s). 나눈 다른 시험의 옛 평균 9~19 s가 새 사례마다 4~7 s가 되었고, 새 쪽 실패는 사례 한도로 떨어진 것이 없다.
   - 기제: 사례의 시간은 사본과 드라이버 실행의 수에 비례한다(드라이버 실행 파일의 복사와 첫 실행). 쉬는 PC에서 다섯 팩이 3.6~5.4 s인데 부하에서 25~30 s였고, 새 사례 하나는 그 약 5분의 1이다.
+
+## 꾸러미 LOAD-10: 팩 응답 기한 안의 시험 입력 (판정 J196)
+
+부하 아래에서 드물게(옛 코드와 새 코드에서 25회에 한 번꼴, 꾸러미 LOAD-9의 「같은 꼴이 아닌 실패」) 시험이 팩의 응답 기한(`reply_timeout`, 템플릿과 데모의 200 ms·250 ms) 안에 장비의 바이트를 넣지 못해 교환이 `absolute exchange deadline`으로 끝났다. 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이다. 터널 사례에서는 시험이 `tunnel.write` 줄을 읽고 `tunnel.read` 줄을 쓰는 일, 루프백 사례에서는 시험 프로세스 안의 상대가 답을 쓰는 일이 그 200~250 ms 안에 있었다. Idle 우선순위의 시험 프로세스 트리는 부하 아래에서 그만큼 멈출 수 있다. 제품의 동작과 상수, 손 바이트와 단언, 사례 한도는 그대로다.
+
+- **고침.** `tests/runtime`의 `Layout::patient`: `Layout::new`의 사본에서 기술 파일의 `reply_timeout`(200 ms나 250 ms, 정확히 하나)을 `"30 s"`로 바꾸고, 그 사본의 팩 다이제스트를 손 값 `PATIENT`에서 쓴다(`hbs_cli`의 `Case::patient_driver`, 꾸러미 LOAD-2와 같은 방법). 그러면 교환마다 호출 기한(5 s, 열기와 호출의 `deadline_ms`)이 묶는다. 손 다이제스트는 두 도구로 계산했다: Git Bash의 `sed` 편집에 `sha256sum`, PowerShell의 .NET SHA-256. 둘 다 바꾸지 않은 팩의 기록된 다이제스트(`templates.digests`, `DEMO_HASH`)를 그대로 낸다. 데모의 값은 `Case::patient_driver`의 것과 같다.
+  - 다이제스트(파일 줄 `file <경로> sha256:<파일>`을 바이트 순으로 늘어놓은 것의 SHA-256): `demo` `9b0d8d478553ec46f6863804864e7f7217756222189dc31bdf0aed6705fd6b53`, `hex_relay` `cab7ab9d75c772ffaa0ebfe678233873d87013cd787d093f07537eab04dd75e0`, `modbus_relay` `261d112b948295161f6886385e63ef1ccf26cf618ef67b8a18b59d21c67aff56`, `scpi_supply` `0d4957704c504f2c312fa565faccdf5f0348d804d7b4458fb170aaa905692721`, `slcan_can` `7d63891856527a3ac97a9a1747cbffc3e3d4d7665b807090c6aa4b104bd05d1f`. `rejected_identification_…`의 사본(인내 사본에 그 시험의 `identify`를 더함)은 `39281ee39db97defe0a7893a536d6fcbf012a9547a59d9b0ff92ea671369379c`다.
+- **바꾼 시험(결과가 장비의 바이트에 달린 것).** `actual_loopback_identify_readings_and_safe_verbs_match_hand_bytes`(데모, 루프백), `stream_samples_mark_and_stop_use_declared_bytes_and_adapter_clock`(데모), `scpi_requires_opc_after_the_action_and_the_safe_verb`(`scpi_supply`), `hex_replies_validate_checksum_and_whole_length`(`hex_relay`), `rtu_requires_bench_unit_and_rejects_target_before_any_tunnel_write`(`modbus_relay`), `rejected_identification_retains_the_exact_exception_frame_in_the_open_error`(`modbus_relay`), `slcan`의 다섯(`bel_is_a_framed_rejection_…`, `interleaved_can_frames_…`, 꾸러미 LOAD-9가 나눈 셋이 함께 쓰는 `initialized`). 각 시험이 보는 것은 그대로다. 그 바이트가 오면 드라이버는 기한을 기다리지 않고 판정한다(합계와 길이, BEL, `*OPC?`의 `0`, 예외 틀, 다른 거래).
+- **그대로 둔 것(응답 기한이 사례의 뜻이거나 결과가 그것에 달림).**
+  - `mismatched_and_absent_replies_…`: 없는 답은 응답 기한이 끝내는 것이 사례다. 어긋난 답 `nonsense
+`도 터미네이터(`
+`)가 없어 응답 기한이 끝낸다.
+  - `an_opc_step_that_fails_after_the_main_write_…`: 명령 간격 1000 ms가 응답 기한 250 ms를 넘는 것이 사례다.
+  - `full_safe_write_with_failed_opc_…`: EOF 뒤의 안전 항목은 `*OPC?`의 답이 올 수 없어 응답 기한으로 끝나는 것이 사례다(30 s면 EOF 기한 5 s와 어댑터의 기한 답이 경주한다).
+  - `eof_after_timeout_…`, `eof_during_a_proven_pending_read_…`, `health_…`, `failed_pre_action_…`, `modbus_tcp`의 시험: 응답 기한이 1 s인 손 팩(`health`, `drain`, `register`)이거나 응답 기한이 사례의 뜻이다.
+  - `relay_eof`, 제품 팩 다섯의 초기화: 시험이 넣는 장비 바이트가 없다.
+- **근거.** 부하 아래(부하 스크립트, burner 8개, 시험 프로세스 트리를 모두 Idle로, 한 번 7~8분) 옛 실행 파일과 새 실행 파일을 같은 때 함께 `runtime::`로 돌렸다. 가벼운 부하(34회씩)에서는 둘 다 0이었다. 무거운 부하(`hbs_cli`의 `bench_run::` 두 줄과 함께, 15회씩)에서 옛 `stream_samples_…`는 2회 열기의 신원 교환이 응답 기한으로 끝나 떨어졌고(`device_opened` 없음), 새 것은 0이었다. 두 쪽 다 떨어진 `five_shipped_…`(옛 3, 새 4, 사례 한도 30 s)는 꾸러미 LOAD-9가 나눈 시험이다.
+- **꾸러미 LOAD-9와 합침.** main e69884a4를 합칠 때 LOAD-9가 나눈 `hex_replies_…`와 slcan의 `initialized`(셋)에도 `Layout::patient`를 썼다.
