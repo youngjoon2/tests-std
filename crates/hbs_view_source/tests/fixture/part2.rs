@@ -193,7 +193,14 @@ fn the_fix_titles_equal_their_copy_and_cover_the_kinds_with_a_fix() {
         .map(|row| code(row[0]))
         .collect();
     let titled: Vec<&str> = QUICK_FIX_TITLES.iter().map(|(kind, _)| *kind).collect();
-    assert_eq!(titled, kinds, "the kinds of hbs_script.md 24");
+    // The script's fixes, then the one fix of a plan finding: converting a CSV draft's line
+    // again (ADR 0056, package CSVD-G; `hbs_workspace::FixState::ConvertAgain`).
+    let mut expected = kinds.clone();
+    expected.push("unconverted-line");
+    assert_eq!(
+        titled, expected,
+        "the kinds of hbs_script.md 24 and the draft's"
+    );
 }
 
 /// The texts of `hbs_view_source.md` 9.9, keyed by the value they are the text of.

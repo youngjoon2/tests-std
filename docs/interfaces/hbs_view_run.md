@@ -350,3 +350,7 @@ impl RunPanel {
 
 - `RunPanel::set_shown_keys(stop: Option<SharedString>, rerun: Option<SharedString>, cx)`와 `shown_keys() -> &[Option<SharedString>; 2]`. [정지]와 [마지막 실행 다시]의 이름 곁 키 글자는 상수가 아니라 조립이 주는 등록된 표의 보이는 키다(`hbs_keymap.md` 9.3). 키가 없으면 이름만 보인다. 처음 부르기 전에는 키가 없다.
 - 시험은 조립의 `tests/key_g2`의 `the_run_panel_buttons_show_the_registered_keys`다. 같은 꾸러미가 `tests/run/key_g1.rs`의 `Station::bench_files` 호출을 세 인자(로컬 층 `None`)로 고쳤다: 기준 커밋에서 LB-G와 KEY-G1이 함께 들어와 그 시험이 빌드되지 않았다.
+
+## CSV 초안의 실행 (꾸러미 CSVD-G, ADR 0056)
+
+고른 테스트 파일의 지금 글에 `unconverted` 줄이 있으면 그 파일의 실행 입력은 `RunInputsReason::Draft`이고 확인은 `쓸 수 없음(<경로> · 초안(변환 안 된 줄 <n>))` / `Unavailable (<path> · Draft (<n> unconverted lines))`이다. 저장을 묻지 않는다(저장해도 돌지 않는다). 시작, 다시 실행, 조작의 시작, 계획 재생, 벤치의 시험 묶음이 같은 이유로 거부된다. 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`.

@@ -295,7 +295,7 @@ impl SourceServices { pub fn with_analysis(self, analysis: Entity<Analysis>) -> 
 
 // 표(tables.rs, 9.3). 모두 진짜이고 순수하다
 pub const SEVERITY_LABELS: [(Severity, StatusWord); 4];   // ux.md 3의 선언된 짝(S7-LANG2)
-pub const QUICK_FIX_TITLES: [(&str /* 진단 종류의 철자 */, UiPhrase /* 두 언어의 제목 */); 6];
+pub const QUICK_FIX_TITLES: [(&str /* 진단 종류의 철자 */, UiPhrase /* 두 언어의 제목 */); 7];
 pub fn quick_fix_title_in(lang: UiLanguage, kind: &str) -> &str;
 pub const HELP_NOT_GIVEN: &str;                                          // "제공 안 됨"
 pub fn token_kind(class: &TokenClass) -> Option<TokenKind>;
@@ -393,6 +393,7 @@ impl OutlineView {
 | `quote-not-ascii` | `따옴표를 ASCII 따옴표로 바꾸기` |
 | `unit-not-ascii` | `단위를 ASCII 글자로 쓰기` |
 | `window-not-attached` | `창을 한 단계 들여 쓰기` |
+| `unconverted-line` | `이 줄 다시 변환` (꾸러미 CSVD-G, 아래 「CSV 초안의 화면」) |
 
 **표시와 메뉴의 행.**
 
@@ -839,3 +840,11 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 - 다시 변환: `hbs_plan::scenario_csv::reconvert`(패치, 또는 `NotUnconverted`·`Hold`·`Refused`).
 - 자리의 수와 자리: `hbs_plan::scenario_csv::unconverted_lines(&Script)`, 계획의 진단 `unconverted-line`([hbs_plan.md](hbs_plan.md) 4.12절).
 - 낱말: `hbs_plan::scenario_csv::unconverted_label`과 `ux.md` 3절. 원문 뷰의 토큰은 `hbs_script`의 토큰 부류 그대로다(`unconverted`와 이유는 키워드, 원문은 글, [hbs_script.md](hbs_script.md) 31절).
+
+## CSV 초안의 화면 (꾸러미 CSVD-G, ADR 0056)
+
+- **빠른 수정 「이 줄 다시 변환」 / "Convert this line again".** `hbs_plan`의 `unconverted-line`이 행의 자리 줄에 있으면 그 발견의 수정은 `FixState::ConvertAgain(줄)`이다([hbs_workspace.md](hbs_workspace.md)의 「꾸러미 CSVD-G」). `offers_fix`가 그것에도 참이고 `QUICK_FIX_TITLES`에 그 종류의 행이 있다(일곱째: `hbs_script.md` 24절의 여섯 뒤, 이 수정은 스크립트가 아니라 작업공간의 것이다). 메뉴의 행을 받으면 뷰가 `Analysis::reconvert`로 그 줄을 그 순간의 대응표로 다시 본다(배경 실행기). 풀리면 그 패치를 그 답이 읽은 판에 되돌리기 한 걸음으로 쓴다(`Documents::edit`, `EditMerge::NewStep`). 못 풀면 글을 그대로 두고 알림 `SourceNotice::ConvertAgain(ConvertAgainFailure)`를 낸다. 메뉴를 보인 뒤 텍스트 층이 낡았으면 지금처럼 `FixStale`이다. `hold` 줄에는 수정이 없다.
+- **팔레트의 길.** `SourceView::convert_line_again(cx) -> Result<(), SourceViewError>`는 캐럿의 줄에 같은 일을 한다(조립의 `편집기: 이 줄 다시 변환`). 캐럿이 자리 줄이 아니면 알림이다. 뷰의 문서가 닫혔으면 `UnknownDocument`.
+- **알림의 글.** `이 줄 다시 변환: <까닭>` / `Convert this line again: <reason>`. `ConvertAgainFailure`는 `Refused(ReconvertRefusal)`(슬롯의 행마다 `<줄> · 변환할 수 없음(<이유>: <세부>) · <원문>`, 또는 `쓸 수 없음(hold 줄은 사람이 지울 때까지 남음)`, `쓸 수 없음(변환 안 된 줄이 아님)`), `NoAnalysis`와 `Analysis(AnalysisError)`(완성의 거절과 같은 이유의 `쓸 수 없음(…)`), `Edit(EditFailure)`(그새 바뀐 문서 같은 것, `쓸 수 없음(…)`)다. `text_in(lang)`이 그 글이다.
+- 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`(팔레트와 빠른 수정, 거부의 글과 그대로인 글, 고친 대응표로 그 슬롯만 바뀜, 되돌리기 한 걸음), `tests/fixture/part2.rs`의 `the_fix_titles_equal_their_copy_and_cover_the_kinds_with_a_fix`.
+

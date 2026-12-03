@@ -139,6 +139,13 @@ pub(crate) enum MenuShown {
         key: AnalysisKey,
         patches: Arc<[Patch]>,
     },
+    /// The one fix of an `unconverted-line` of the analysis `key`: converting its line `line`
+    /// again, worked out when the item is accepted (ADR 0056, package CSVD-G).
+    ConvertAgain {
+        generation: u64,
+        key: AnalysisKey,
+        line: LineId,
+    },
 }
 
 /// The decorations of `analysis` over `text`, the text of its revision: a token span for each

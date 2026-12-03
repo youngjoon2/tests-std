@@ -91,3 +91,7 @@
 분석이 낡은 층과 그 발견은 행에서 낡은 것으로 보인다(정직성 3, `ux.md` 3절): 층 요약 행은 ` · 낡음` / ` · Stale`을 붙이고, 발견이 없는 낡은 층은 `Refresh` 아이콘이다. 발견 행은 메시지 끝에 ` · 낡음`을 붙인다. 현재 층과 그 발견은 신선도 낱말과 아이콘을 둘 다 생략한다(`현재`는 툴팁의 전문에만 있다). 동작은 그대로이고 시험을 더했다: `tests/problems/fu3.rs`의 `rows_of_a_stale_analysis_say_stale_and_current_rows_say_no_freshness`(두 언어, 입력 세대가 오른 뒤 텍스트 층은 그대로 현재이고 레지스트리와 벤치 층이 낡음).
 
 프로젝트 범위의 층 요약 행도 같은 규칙이다(판정 J81 1, 꾸러미 FU3-FIX-B): 행은 `{층}: 문제 {n}, 경고 {n}, 풀리지 않음 {n}, 힌트 {n}`이고, 보고가 낡았을 때만 ` · 낡음`이 붙는다. 앞에는 현재 보고에도 ` · 현재`가 붙었다. 시험: `tests/problems/fx_prj.rs`의 `the_project_section_shows_the_report_apart_from_the_open_documents`.
+
+## CSV 초안의 자리 줄 (꾸러미 CSVD-G, ADR 0056)
+
+열린 문서 범위에서 `unconverted-line`(계획의 발견, 풀리지 않음)의 행 메시지 끝에 그 줄의 원문이 온다: `<메시지> · <원문>`(CSV 행, `hold` 줄은 해제 명령). 메시지는 이미 이유를 싣는다(`변환 안 된 줄(<이유>)`). 원문은 분석의 `DocumentAnalysis::unconverted`에서 발견의 범위로 찾는다. 프로젝트 검사의 보고에는 분석이 없어 메시지만이다. 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`.

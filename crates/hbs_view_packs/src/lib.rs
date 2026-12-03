@@ -618,7 +618,14 @@ impl PacksPanel {
             return;
         };
         let lang = self.look.read(cx).snapshot().language;
-        let lines: Arc<[DetailLine]> = entry_lines(lang, pack, place, &reg.registry).into();
+        // The pack's CSV map as the registry indexed it (package CSVD-G, ADR 0066).
+        let maps = reg.registry.csv_maps();
+        let map = maps.iter().find(|map| {
+            map.origin.pack == pack.id
+                && map.origin.version == pack.version
+                && map.origin.place == place
+        });
+        let lines: Arc<[DetailLine]> = entry_lines(lang, pack, place, &reg.registry, map).into();
         let n = lines.len();
         *self.detail.borrow_mut() = lines;
         self.details.update(cx, |l, cx| l.set_count(n, cx));
@@ -641,6 +648,7 @@ fn entry_lines(
     p: &PackEntry,
     place: PackPlace,
     registry: &hbs_catalog::Registry,
+    csv_map: Option<&hbs_catalog::CsvMapSummary>,
 ) -> Vec<DetailLine> {
     let contents = if p.selected {
         let commands = registry
@@ -753,6 +761,9 @@ fn entry_lines(
     for t in &p.types {
         lines.push((t.to_string().into(), None));
     }
+    if let Some(map) = csv_map {
+        lines.push((csv_map_text(lang, map).into(), None));
+    }
     lines.push((
         lang.label(
             "Inspect the folder for capability verification, run lines, interpreter and files",
@@ -798,6 +809,31 @@ fn entry_lines(
         })
         .collect()
 }
+/// The line of a pack's CSV map (package CSVD-G; the pack manager's part of `DRAFT-REV` R-07):
+/// `대응표: 명령 <n>개` / `CSV map: <n> commands`, then for each type its entries name that the
+/// pack does not contribute ` · 바깥 타입 <타입>(<공급 팩>)` / ` · outer type <type> (<pack>)`, the
+/// pack being the selected one that contributes it, or `선택된 팩 없음` / `no selected pack`.
+pub fn csv_map_text(lang: hbs_ui::UiLanguage, map: &hbs_catalog::CsvMapSummary) -> String {
+    let mut text = hbs_ui::ui_format!(
+        lang,
+        "CSV map: {} commands",
+        "대응표: 명령 {}개",
+        map.commands
+    );
+    for (id, provider) in &map.outside {
+        let provider = provider.as_ref().map_or_else(
+            || lang.label("no selected pack", "선택된 팩 없음").to_owned(),
+            |pack| pack.as_str().to_owned(),
+        );
+        text.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · outer type {id} ({provider})",
+            " · 바깥 타입 {id}({provider})"
+        ));
+    }
+    text
+}
+
 /// The message line of a trust record that cannot be read for `reason`, in `lang`.
 fn trust_text(lang: hbs_ui::UiLanguage, reason: &str) -> SharedString {
     hbs_ui::ui_format!(

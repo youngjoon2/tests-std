@@ -34,6 +34,8 @@ mod aic_p;
 // Package AIC-STALE: a new file's row goes stale with what its analysis reads.
 mod aic_stale;
 mod bb_fg;
+// Package CSVD-G: the CSV draft import in the app (ADR 0056).
+mod csvd_g;
 // Package FU-GB: the assembly's commands bound to the shell's keys.
 mod fu_gb;
 // Package FU-RUN2: the run panel is given the monitor's registry.

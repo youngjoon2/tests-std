@@ -49,6 +49,13 @@ pub enum RunInputsReason {
     Layer(LayerReason),
     NoRunFolder,
     Input(Arc<InputProblem>),
+    /// The test file is a CSV draft that holds `lines` `unconverted` lines (ADR 0056 decision 8,
+    /// package CSVD-G): it runs on no target until each is converted again or written in
+    /// `.hbt`. Its words are `<path> · 초안(변환 안 된 줄 <n>)` (`draft_label`).
+    Draft {
+        path: Arc<Path>,
+        lines: usize,
+    },
 }
 
 /// Why one input of a run could not be used: the file it is about and the cause. Its words

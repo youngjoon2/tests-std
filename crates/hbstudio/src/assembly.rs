@@ -281,6 +281,9 @@ pub struct Assembly {
     /// The tab map (49.4): per document, the shell's id of its one tab and the view it holds.
     tabs: HashMap<DocumentId, OpenTab>,
     export_document: Option<DocumentId>,
+    /// The CSV file an import asks how to convert, with the folder that was open when it was
+    /// chosen (package CSVD-G): taken by the answer of that question.
+    import_source: Option<(std::path::PathBuf, Option<std::path::PathBuf>)>,
     /// The open requests that wait for their answer, with what to do with it.
     opens: HashMap<OpenRequest, Opening>,
     live_line: live_line::LiveLine,
@@ -539,6 +542,8 @@ impl Assembly {
             subscriptions.push(cx.subscribe(analysis, |this, _, event, cx| {
                 if let hbs_workspace::AnalysisEvent::Updated { id, .. } = event {
                     this.author_analysed(*id, cx);
+                    // A CSV draft's tab says how many lines did not convert (package CSVD-G).
+                    this.mark_draft(*id, cx);
                 }
             }));
         }
@@ -562,6 +567,7 @@ impl Assembly {
             applied: None,
             tabs: HashMap::new(),
             export_document: None,
+            import_source: None,
             opens: HashMap::new(),
             live_line: Default::default(),
             line_navigation: nav_line::LineNavigation::default(),

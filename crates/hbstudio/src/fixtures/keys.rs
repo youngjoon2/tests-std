@@ -24,7 +24,7 @@ pub const NO_KEY: [&str; 3] = [
 /// The commands of 12.2 whose policy is `free`, group by group (views and moves 30, zoom 3,
 /// record walks 11, files 18, scenario 1, conversation 2, breakpoint 1, editor 12, choosing 3,
 /// run 1, stop 1, debugger 6, bench 5, keys 3).
-pub const FREE: [&str; 97] = [
+pub const FREE: [&str; 98] = [
     "hbstudio.show.explorer",
     "hbstudio.show.outline",
     "hbstudio.show.command",
@@ -94,6 +94,7 @@ pub const FREE: [&str; 97] = [
     "hbstudio.editor.find",
     "hbstudio.editor.replace",
     "hbstudio.editor.format_document",
+    "hbstudio.editor.convert_line_again",
     "hbstudio.editor.show_completions",
     "hbstudio.editor.quick_fix",
     "hbstudio.editor.next_diagnostic",

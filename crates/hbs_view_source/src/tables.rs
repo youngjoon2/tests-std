@@ -32,7 +32,7 @@ pub const SEVERITY_LABELS: [(Severity, StatusWord); 4] = [
 /// The menu title of the quick fix of each diagnostic kind that has one (`hbs_script.md` 24),
 /// keyed by the kind's fixed spelling [출발점] (plan OD-32 (a)), in both languages. A kind
 /// without a row is shown by its own spelling ([`quick_fix_title_in`]).
-pub const QUICK_FIX_TITLES: [(&str, UiPhrase); 6] = [
+pub const QUICK_FIX_TITLES: [(&str, UiPhrase); 7] = [
     (
         "tab-in-indent",
         UiPhrase::new(
@@ -71,6 +71,12 @@ pub const QUICK_FIX_TITLES: [(&str, UiPhrase); 6] = [
     (
         "window-not-attached",
         UiPhrase::new("Indent the window one level", "창을 한 단계 들여 쓰기"),
+    ),
+    // The `unconverted-line` of a CSV draft's row line (ADR 0056 decision 9, package CSVD-G):
+    // `hbs_plan`'s finding, whose fix converts the line again with the packs' maps of the moment.
+    (
+        "unconverted-line",
+        UiPhrase::new("Convert this line again", "이 줄 다시 변환"),
     ),
 ];
 
@@ -156,11 +162,15 @@ pub fn quick_fix_title_in(lang: hbs_ui::UiLanguage, kind: &str) -> &str {
 }
 
 /// Whether the mark of `finding` offers a quick fix to the widget (`Mark::has_fix`): it has
-/// one (`FixState::Fix`), or its fix was refused for a reason other than "no fix"
+/// one (`FixState::Fix`, or `FixState::ConvertAgain`, the fix of a CSV draft's row line, worked
+/// out when it is chosen), or its fix was refused for a reason other than "no fix"
 /// (`FixState::Refused`), so that asking for it reaches the view, which reports the refusal
 /// (`SourceNotice::FixRefused`, ER-4).
 pub fn offers_fix(finding: &Finding) -> bool {
-    matches!(finding.fix, FixState::Fix(_) | FixState::Refused(_))
+    matches!(
+        finding.fix,
+        FixState::Fix(_) | FixState::ConvertAgain(_) | FixState::Refused(_)
+    )
 }
 
 /// The mark of `finding` (`hbs_view_source.md` 9.3): over the diagnostic's range, in the style

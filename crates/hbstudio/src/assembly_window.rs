@@ -432,6 +432,7 @@ impl Assembly {
             self.refresh_message(cx);
             self.refresh_choices(cx);
             self.refresh_document_status(cx);
+            self.refresh_draft_marks(cx);
             self.publish_bench_status(cx);
             self.sync_bench_chrome(cx);
             self.applied = Some(look);

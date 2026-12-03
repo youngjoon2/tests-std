@@ -993,6 +993,7 @@ pub fn projected_analysis(
         ],
         inputs: Arc::from([]),
         pack_notes: Arc::from([]),
+        unconverted: Arc::from([]),
         plan: None,
         projection: Some(Arc::new(projection)),
         projection_error: None,

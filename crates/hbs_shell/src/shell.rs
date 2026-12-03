@@ -208,6 +208,9 @@ struct OpenToolbar {
 struct OpenTab {
     info: TabInfo,
     tooltip: Option<SharedString>,
+    /// The mark after the title in the strip (`set_tab_mark`; a CSV draft's
+    /// `초안(변환 안 된 줄 <n>)`, package CSVD-G).
+    mark: Option<SharedString>,
     body: OpenBody,
     toolbar: Option<OpenToolbar>,
 }
