@@ -75,6 +75,14 @@ pub const DIRECTIVE_GRIP_FILE: &str = "! grip file";
 /// Head directive `! grip port`: before serving, the peer binds a listening socket to a free
 /// 127.0.0.1 port, journals the port number, and holds the port until it ends.
 pub const DIRECTIVE_GRIP_PORT: &str = "! grip port";
+/// Head directive `! ready`: once the script is read and any grip held, just before the peer
+/// reads its first input line, it journals [`JOURNAL_READY`] and flushes it to the disk (package
+/// LOAD-5). A test that a product launches the peer for waits for that line
+/// ([`crate::wait_for_journal_line`]) before a real-time limit of the product starts: the
+/// process's start, which load can slow down, is then behind it.
+pub const DIRECTIVE_READY: &str = "! ready";
+/// The journal line of [`DIRECTIVE_READY`]. Like the argument lines it starts with `#`.
+pub const JOURNAL_READY: &str = "# ready";
 /// Head directive `! capture <name> <open> <close>`, three space-separated nonempty byte
 /// strings: the first received line that holds `<open>` gives the bytes between it and the
 /// next `<close>`; from then on every `<name>` in a reply line is written as those bytes (a value

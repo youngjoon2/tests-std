@@ -2607,7 +2607,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 남은 실시간 경계는 제품의 것이다: 심장박동 기한 3 s(묶음마다 하나를 보낸다), 시뮬레이터 답 기한 10 s(`HostLimits::PRODUCT.sim_reply`: 붙잡힌 교환이 그 안에 출력 실패를 만나야 한다). 묶음은 셋이다.
 - **`tests/bench_run/interactive/opening.rs`의 `a_competing_connect_preserves_the_first_owners_lock_and_device`(시간 가정).**
   - 관찰: 부하에서 둘째 엔진의 연결이 잠금으로 거부되지 않고 `open tcp: AddressUnavailable`(10061)로 실패했다. 시험이 둘째 엔진을 띄우고 그 답을 기다리는 동안 첫째에 심장박동을 보내지 않았다. 열린 벤치를 쥔 첫째는 3 s 뒤 제어를 잃고 벤치를 안전화해 잠금을 놓았다. 그러면 둘째는 장비를 열려 했고, 루프백 상대는 연결을 하나만 받는다. 첫째의 stdout이 닫기 전에 끝나는 실패도 같은 뿌리다.
-  - 고침: `Client::read_beside`(와 `open_beside`, `call_beside`, `ok_beside`, `refused_beside`)는 둘째를 기다리는 동안 첫째에도 제때 심장박동을 보낸다(앱이 쥔 엔진마다 보내듯). 둘째의 끝(`finish`)은 첫째가 벤치를 닫은 뒤로 옮겼다: 그때부터 첫째는 쥔 것이 없다. 남은 실시간 경계는 제품의 심장박동 기한 3 s뿐이다.
+  - 고침: `Client::read_beside`(와 `open_beside`, `call_beside`, `ok_beside`, `refused_beside`)는 둘째를 기다리는 동안 첫째에도 제때 심장박동을 보낸다(앱이 쥔 엔진마다 보내듯). 둘째의 끝(`finish`)은 첫째가 벤치를 닫은 뒤로 옮겼다: 그때부터 첫째는 쥔 것이 없다. 남은 실시간 경계는 제품의 심장박동 기한 3 s뿐이다. 뒤에 바뀜(꾸러미 LOAD-5): 데모 팩의 200 ms도 첫째의 연결을 끝냈다. 이제 `patient_driver`를 쓴다.
 - **`tests/bench_run/interactive/debug_faults.rs`의 `pending_manual_read_refuses_four_resume_operations_without_closing_the_debug_session`(시간 가정).**
   - 원인: 상대가 수동 읽기(`SPEED?`)의 답을 붙잡은 채 시험이 재개 조작 넷의 거부를 하나씩 받았다. 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이고 데모 팩의 `reply_timeout`은 200 ms다. 부하로 넷의 왕복이 200 ms를 넘으면 수동 읽기가 기한으로 끝나 `Done`이 아니었다(그 사례의 `manual.outcome` 단언).
   - 고침: 이 사례는 `Case::patient_driver`(응답 기한 30 s, 꾸러미 FU3-ENG E2)를 쓰고, 그 팩의 레지스트리 다이제스트를 손으로 다시 지었다(`interactive/safety.rs`의 `PATIENT_REGISTRY`. `sha256sum`과 PowerShell의 .NET SHA-256 둘로 계산했고, 같은 방법이 앞의 `REGISTRY`를 다시 낸다). 남은 실시간 경계는 호출 기한 5 s(제품 상수 `CALL_DEADLINE_MS`)다: 넷의 왕복이 그 안이어야 한다. 넷을 한꺼번에 보낼 수는 없다. 엔진은 디버그 조작을 하나씩 받고, 앞의 것이 답받기 전의 것은 `busy`(`debug_control_pending`)로 거부한다.
@@ -2630,6 +2630,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 고침: 루프백 상대의 선택 `close_later_connections()`(`hbs_testkit.md` 12.4절)로 재시작의 연결을 받자마자 닫는다. 재시작은 흐름의 끝을 보고 바로 `restart_failed`로 끝난다(부하 없이 0.13 s). 두 시험은 `patient_driver`도 쓴다(RUNNING을 읽는 것이 사례의 뜻이다). 둘 다 재시작이 상대에 한 번 닿았음(`later_connections() == 1`)을 보고, 둘째 시험은 채널의 원인이 `restart_failed`임도 본다: 재시작이 기한으로 끝나면 60 s를 기다리지 않고 그 자리에서 떨어진다.
   - 근거: 재시작을 3.5 s 늦춘 계측에서 옛 첫 시험은 `safe_unconfirmed`로 떨어지고 새 두 시험은 통과했다.
   - 남은 실시간 경계: 사다리의 재시작 기한 5 s(제품 상수).
+  - 뒤에 바뀜(꾸러미 LOAD-5): 첫 시험은 재시작이 프로세스를 띄우지 못하게 해 그 경계를 없앴다(아래 「꾸러미 LOAD-5」).
 - **적합성: `tests/pack_commands`의 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`(그대로 둠).**
   - 원인: 드라이버의 교환 기한은 적합성 세션의 기한(호출 4 s, 열기와 안전 5 s)과 팩이 선언한 `reply_timeout`(템플릿 200 ms·250 ms, 데모 200 ms) 가운데 이른 것이다. 실제로 묶는 것은 뒤의 것이다. 답은 시험 프로세스 안의 세션이 터널로 넣는다. 부하로 그 왕복이 선언한 창을 넘으면 `outcome_unknown`(`absolute exchange deadline; received_hex=`)이다. 세션이 답을 300 ms 늦게 넣는 계측으로 FU3-ENG의 꼴(`received=`에는 상대의 답, `received_hex=`는 빔)을 그대로 재현했다.
   - 시험 쪽에서 고칠 수 없는 까닭: 복사본의 `reply_timeout`을 30 s로 올리면 같은 계측에서 `declared_base`는 통과하나 `safety_eof`의 `safe_eof_idle`이 `EOF 뒤 종료의 기한이 지났다`로 떨어졌다. EOF 뒤에는 터널이 닫혀 확인(`*OPC?`)의 답이 오지 않고, 드라이버는 그 창으로 포기해야 어댑터의 EOF 기한(5 s) 안에 끝난다. 곧 그 창은 적합성이 판정하는 것의 일부이고, 올리면 판정하는 것이 바뀐다. 시험이 기다릴 사건도 그 창 안의 드라이버 일뿐이다.
@@ -2682,6 +2683,42 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - **남은 것.** 같은 부하에서 다른 단위 시험도 떨어졌다. 이 꾸러미는 고치지 않았다.
   - `peer::tests::what_a_simulator_writes_besides_its_replies_is_on_the_error_stream`: 3번. 버린 stderr와 메시지의 수가 기대와 달랐다.
   - `bench::rehearsal`의 셋(`tests/gate/rehearsal.rs`): 2번.
+  - 뒤에 바뀜: 둘 다 꾸러미 LOAD-5가 고쳤다(아래 「꾸러미 LOAD-5」).
+
+## 꾸러미 LOAD-5: 부하에서 흔들리던 `hbs_cli` 시험 (판정 J165)
+
+원인은 모두 시험의 실시간 가정이었다. 제품의 동작, 기한과 상수(호출 기한 5 s, 사다리의 재시작 기한 5 s, 심장박동 3 s, `HostLimits::PRODUCT`), 계약 표면, 엔진 끝 코드 표는 바꾸지 않았다. 제품 코드의 바뀜은 시험이 링크를 받는 자리 하나다(`session::run_paced`, 아래). 감독기의 panic(`supervisor.rs:370`)은 작업자가 실패했다는 보고이고, 실패의 자리는 작업자의 panic이다.
+
+- **`peer::tests::what_a_simulator_writes_besides_its_replies_is_on_the_error_stream`(읽는 스레드의 차례).**
+  - 관찰: `said.messages > 0`이 떨어졌다. 말한 줄은 `stderr 491520바이트를 버렸다`와 `메시지 128개와 형식 위반 130개를 버렸다` 둘뿐이었다. stderr의 8칸(4096바이트씩)이 받기 큐를 먼저 채워 메시지가 하나도 들지 못했다.
+  - 원인: 상대는 입력의 끝에서 stdout(메시지와 메시지 아닌 줄)을 쓴 뒤 stderr를 썼다. 두 파이프는 링크의 다른 스레드가 읽는다. 상대의 stdout 쓰기가 돌아와도 stdout을 읽는 스레드가 그 줄을 큐에 넣었다는 뜻은 아니다. 부하로 그 스레드가 늦으면 stderr를 읽는 스레드가 큐를 먼저 채운다. 손실을 받는 칸은 종류와 상관없이 같다(`hbs_rpc` 큐의 `LOSSY_HEADROOM`과 예약).
+  - 고침(시험과 그 상대): 모드 `burst`의 상대는 시작하자마자 stdout 몫을 쓰고, 입력을 끝까지 읽은 뒤(답하지 않는다) stderr 몫을 쓴다. 시험은 `Link::poll_idle`로 사건을 받아 첫 메시지를 말할 때까지만 기다리고, 그 뒤 `finish`로 입력을 닫는다. 그래서 stderr의 첫 바이트보다 메시지 하나가 먼저 큐에 든다: 사건으로 정한 차례다. 그 앞의 libtest 줄(메시지 아님)도 먼저 말해진다. 보던 합(말함, 줄의 한도 밖으로 셈, 버림으로 셈)과 버린 것의 수는 그대로 본다.
+- **`bench::rehearsal`의 셋(`tests/gate/rehearsal.rs`, 실제는 둘: `a_stalled_peer_…`, `a_lost_heartbeat_…`).**
+  - 관찰: `ended before test position`. 기록은 `right`의 `safe_plan`이 `unknown`(`deadline`, `safe plan storage result did not arrive`)이었고 실행은 `Holding` 전에 끝났다.
+  - 원인: 연습 세션의 기한(요청과 계획 저장 1000 ms, 호출 1000 ms)은 엔진이 시작하자마자 걸린다. 두 상대(`hbs-peer.exe`의 새 복사본)는 `practice`가 막 띄웠다. 부하로 상대 프로세스의 시작이 늦으면 첫 답(계획 저장)이 1000 ms를 넘었다.
+  - 고침: 재생 상대의 새 머리 지시 `! ready`(`hbs_testkit.md` 12.2절, 12.3절). 시험은 G5의 대본(`fixtures/s3/gate/relay_*.script`) 형식 줄 뒤에 그 지시를 넣어 쓰고, 연습 세션을 시작하기 전에 두 상대의 일지에서 `# ready`를 기다린다(`wait_for_journal_line`, 사건). 일지 대조는 `#` 줄을 빼므로 그대로다. 대본의 기한 값과 연습의 기한(1000 ms)은 그대로다: 왼쪽의 멈춤이 그 기한을 보는 사례다.
+  - 둘째 원인(고친 뒤의 부하에서 드러남): 멈춘 왼쪽 접속점의 끝(사다리의 `end_adapter`, 기한 1000 ms)이 부하로 늦으면 엔진은 그것을 늦은 결과(`ended_late`, 기록 판 5, 꾸러미 ENG-LATE)로 적고 끝 상태는 같다. 시험의 기록 머리가 판 1이라 접기가 그 줄을 거부했다(`Fold { error: Misplaced { n: 19 } }`). 머리는 이제 엔진이 쓰는 판(`hbs_record::RECORD_VERSION`)이다. 시험이 보는 것(왼쪽 알 수 없음, 오른쪽 확인됨, 남은 의도, 끝 코드, 일지)은 두 길에서 같다.
+  - 남은 실시간 경계: 시작을 마친 상대가 요청 하나에 1000 ms 안에 답하는 것.
+- **판정 J165의 넷: 연결의 교환 기한(`absolute exchange deadline`).**
+  - `bench_run::interactive::debug_faults::failed_bench_check_expires_without_operator_input`, `bench_run::interactive::opening::a_competing_connect_preserves_the_first_owners_lock_and_device`: 연결의 신원 읽기(`ID?`)가 데모 팩의 `reply_timeout` 200 ms를 넘어 `Connect`가 거부되었다(`received_hex=`가 비거나 답의 앞부분).
+  - 고침: 두 시험은 `Case::patient_driver`(30 s)를 쓴다. 호출 기한 5 s(제품 상수)가 교환을 묶는다. `debug_faults`의 공통 함수는 데모 드라이버를 쓰는 모든 사례에서 그것을 쓰고(어느 사례도 200 ms 자체를 보지 않는다: 상대가 모든 요청에 온전히 답하거나 일부러 붙잡는다), 그 사례들은 `PATIENT_REGISTRY`로 시작한다.
+  - `bench_run::interactive::protection::malformed_protection_and_watchdog_readback_frames_cannot_authorize_the_resident_bench`: 같은 꼴로 `example.protected` 팩의 `reply_timeout` 1 s에서 `received_hex=44`(답의 첫 바이트)였다.
+  - 고침: 공통 함수 `device_read_fault`는 온전한 틀(LF로 끝나는 나쁜 답)의 사례에서 그 팩의 복사본의 `reply_timeout`을 30 s로 올린다(`patient_protected`). 잘린 답(`-short`)의 사례는 1 s 그대로다: 그 기한이 잘린 답을 끝내는 것이 사례의 뜻이고, 30 s면 드라이버의 답(호출 기한 5 s, 드라이버가 요청을 받은 때부터)보다 엔진의 무장 호출 기한(같은 5 s, 엔진이 보낸 때부터)이 먼저 와 다른 길(`arming_deadline`)로 간다. 같은 함수를 쓰는 `malformed_initial_health_…`, `out_of_range_device_bytes_…`도 같다.
+  - 남은 실시간 경계: 잘린 답의 사례에서 그 앞의 교환이 1 s 안에 끝나는 것.
+- **`bench_run::interactive::a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unknown`(재시작의 시작).**
+  - 관찰: 채널의 원인이 `restart_failed`가 아니라 `safe_unconfirmed`였다.
+  - 원인: 사다리의 안전 전용 재시작은 5 s(제품 상수) 안에 결과를 내야 한다. 꾸러미 LOAD-2 뒤의 재시작은 드라이버 프로세스를 띄우고, 그 드라이버가 상대의 닫힌 흐름을 만나 실패했다. 부하로 그 프로세스의 시작이 5 s를 넘으면 사다리가 기한으로 포기했다.
+  - 고침: 무장 뒤, 닫기 전에 설치의 `hbs-driver-std.exe`를 옆으로 옮긴다(Windows는 실행 중인 프로그램의 이름 바꾸기를 허락한다. 연결된 드라이버는 그대로 돈다). 재시작은 띄우기에서 곧 실패한다(`restart_failed`): 프로세스의 시작이 없다. 재시작이 장비에 닿지 않았음도 본다(`later_connections() == 0`, 전에는 1).
+  - 같은 꼴로 남은 것(목록에 없어 고치지 않음): `safety.rs`의 `heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel`.
+- **`scenarios::peer::an_open_that_gets_no_reply_is_open_failed_and_nothing_follows` → 단위 시험으로 옮김.**
+  - 관찰: 기록이 `open_failed`가 아니라 `launch_failed`(`deadline`)였다.
+  - 원인: 시험의 한도 `SHORT`(2 s)가 띄우기(링크의 연결 대기), 인사, 열기를 모두 묶었다. 부하로 상대의 시작이 2 s를 넘었다. `HostLimits`는 한도 하나뿐이고(계약), 이 크레이트에는 기능 플래그가 없다.
+  - 고침(제품의 시험 자리): `session::run`은 `run_paced(…, |_| {})`다. `run_paced`는 인사가 답받은 뒤 첫 열기 전에 받은 함수에 링크를 준다. 제품은 아무것도 하지 않는다. 단위 시험 `session::aborted::an_open_that_gets_no_reply_is_open_failed_and_nothing_follows`는 띄우기와 인사를 30 s 아래에서, 붙잡힌 열기를 0의 한도(`Link::limit_replies`) 아래에서 돌린다(TS-14, `session::aborted`의 `an_outstanding_exchange_…`와 같은 방법). 본다: 기록 `[fault open_failed(deadline), tail]`, 말한 줄 하나 `hbs: 역할 dev의 장비를 열지 못했다: 30000 ms 안에 답이 없다`(줄은 호스트의 한도를 이름한다), 상대의 일지(인사, 열기 하나, 그 뒤 없음). 통합 시험은 지웠다.
+- **근거.** 판정 J122의 부하(시험 프로세스 트리와 burner 8개 모두 Idle 우선순위, 시험 묶음 둘을 세 줄씩 함께, 한 번 10분 이하).
+  - 옛 코드(떨어진 수/돌린 수): `peer::…what_a_simulator…` 3/227, `a_lost_heartbeat_…` 4/227, `a_stalled_peer_…` 1/227, `failed_bench_check_expires_…` 1/39, `a_competing_connect_…` 1/39, `an_open_that_gets_no_reply_…`(통합) 1/39, `a_wrong_safety_readback_…` 0/39, `malformed_protection_…` 0/39.
+  - 새 코드 첫 회: `a_lost_heartbeat_…` 2/201(둘째 원인 `Misplaced`), 그 밖 0(단위 201번씩, 통합 35번씩). 머리 판을 고친 둘째 회: 0(단위 190번씩, `debug_faults`와 `protection`의 모든 시험과 나머지 둘 30번씩).
+  - 기제(일시 계측, 커밋하지 않음): 루프백 상대가 답마다 1.5 s 늦고 재생 상대가 시작에서 1.5 s 늦게 하면, 고침을 되돌린 시험은 지시서의 꼴로 떨어지고(`absolute exchange deadline; received_hex=` 셋, `ended before test position` 둘) 고친 시험은 통과한다.
+  - 변이: 상대가 stdout 몫을 입력의 끝에서 쓰면 `what_a_simulator…`가 첫 메시지를 기다리다 떨어진다. 드라이버를 옮기지 않으면 `later_connections()`가 1이라 떨어진다. `run_paced`가 링크를 넘기지 않으면 단위 시험이 떨어진다.
 
 ## P2-C · 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
 

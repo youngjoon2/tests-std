@@ -578,6 +578,23 @@ pub(crate) fn run(
     registry: Arc<Registry>,
     profile: Arc<DutProfile>,
 ) -> Result<(), CliError> {
+    run_paced(host, launch, plan, registry, profile, |_| {})
+}
+
+/// [`run`], with `greeted` given the link once the greeting was answered, before the first
+/// open. The product does nothing there. A test gives the open's stall it is about a limit that
+/// has passed while the launch and the greeting ran under one they did not reach
+/// (`Link::limit_replies`), so that no step waits on real time (TS-14; package LOAD-5: an open's
+/// stall under one short limit for the launch and the greeting too failed as the launch's when
+/// a loaded machine started the simulator slowly).
+pub(crate) fn run_paced(
+    host: &mut Host<'_, '_>,
+    launch: Launch<'_>,
+    plan: RunnablePlan,
+    registry: Arc<Registry>,
+    profile: Arc<DutProfile>,
+    greeted: impl FnOnce(&mut Link),
+) -> Result<(), CliError> {
     let limits = host.limits;
     if let Some(bridge) = &host.bridge
         && let Err(e) = bridge.check_debug(&plan)
@@ -636,6 +653,7 @@ pub(crate) fn run(
         say(host.err, &message);
         return end_early(host, link, kind, why, false, &safe_order);
     }
+    greeted(&mut link);
     // The roles the run opens (`hbs_cli.md` 20.7 step 11): `roles_to_open`, in its order. A
     // plan it does not take is the error `Engine::new` gives, and no role is opened.
     let roles: Vec<PlanRole> = plan.plan().roles().to_vec();
@@ -2017,6 +2035,14 @@ mod aborted {
     //! - The credit a stopped run owes, refused before it is written (21.3, the abort path item
     //!   4), driven on [`Host::abort`] once the connection ended: nothing more is sent, and each
     //!   opened channel's end state is said unknown. Its slips are on it.
+    //! - An open that gets no reply (`hbs_cli.md` 5, 6.5), through [`run_paced`]: the launch and
+    //!   the greeting run under a limit of 30 s they do not reach and the held open under a limit
+    //!   of zero, which has passed when it is looked at (TS-14). It replaces the process test of
+    //!   `scenarios::peer` that gave all three one limit of 2 s: a loaded machine started the
+    //!   peer past it and `launch_failed` was recorded instead (package LOAD-5). The slips it
+    //!   catches: the open's stall taken for another fault or recorded without its reason, the
+    //!   line of it unsaid or in other words, and a request (`device.safe`, `device.close`,
+    //!   `shutdown`) sent after the open that went unanswered.
 
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -2025,14 +2051,14 @@ mod aborted {
 
     use hbs_catalog::{DeviceType, Registry, decode_type};
     use hbs_engine::{EngineError, RunTarget};
-    use hbs_record::{ExitCode, StreamRef};
+    use hbs_record::{EventBody, ExitCode, FaultEvent, FaultKind, StreamRef};
     use hbs_rpc::{Message, wait_until};
     use hbs_run_store::{StoreError, create_run, read_run};
-    use hbs_schema::{Name, Source, UnitTable};
+    use hbs_schema::{Detail, Name, Source, UnitTable};
     use hbs_testkit::peer::{journal_path, script_path};
     use hbs_wire::device::mask_transcript_line;
 
-    use super::{Host, Launch, Phase, Stop, Stopped, run};
+    use super::{Host, Launch, Phase, Stop, Stopped, run, run_paced};
     use crate::error::CliError;
     use crate::limits::HostLimits;
     use crate::link::{Answer, Link};
@@ -2219,6 +2245,101 @@ effect = \"energize\"
                 "hbs: 내부 결함: 계획의 역할 dev이 선언과 맞지 않는다".to_owned(),
                 format!("hbs: 기록이 미완이다: {}", folder.display()),
             ]
+        );
+    }
+
+    #[test]
+    fn an_open_that_gets_no_reply_is_open_failed_and_nothing_follows() {
+        crate::presentation::korean_transcript();
+        if supervised(
+            "session::aborted::an_open_that_gets_no_reply_is_open_failed_and_nothing_follows",
+        ) {
+            return;
+        }
+        let case = std::env::current_dir().unwrap();
+        // The peer answers the greeting of `a_pass`, reads the open that follows and holds.
+        let script = PASS.lines().take(4).collect::<Vec<_>>().join("\n") + "\n! hold\n";
+        let sim = peer(&case, &script);
+        let files = Case::standard("cli-session-open");
+        let loaded = files.load(&[TEST], DUT);
+        let loaded = loaded.loaded();
+        let Ok(plan) = loaded.plan.clone().into_runnable() else {
+            panic!("the plan of the case is refused");
+        };
+        let out = case.join("기록 폴더");
+        fs::create_dir_all(&out).unwrap();
+        let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
+        let folder = store.folder().to_path_buf();
+        let mut err = Vec::new();
+        // The launch and the greeting wait under the host's 30 s; the pace shortens the open's
+        // wait to zero. The line of the stall names the host's limit.
+        let mut host = Host {
+            bridge: None,
+            power: crate::console::Power::default(),
+            store,
+            err: &mut err,
+            limits: limits(),
+        };
+        let launch = Launch {
+            target: RunTarget::Simulated,
+            sim_host: &sim,
+            args: Vec::new(),
+            manifest: MANIFEST,
+            tool_version: "9.8.7-test",
+            commands: Vec::new(),
+        };
+        let mut greeted = false;
+        let result = run_paced(
+            &mut host,
+            launch,
+            plan,
+            Arc::clone(&loaded.inputs.snapshot.registry),
+            Arc::new(loaded.inputs.profile.clone()),
+            |link| {
+                greeted = true;
+                link.limit_replies(Duration::ZERO);
+            },
+        );
+        drop(host);
+
+        assert_eq!(result, Ok(()));
+        assert!(greeted);
+        assert_eq!(
+            read_run(&folder)
+                .unwrap()
+                .events
+                .into_iter()
+                .map(|event| event.body)
+                .collect::<Vec<_>>(),
+            [
+                EventBody::Fault(FaultEvent {
+                    detail: Some(Detail {
+                        kind: "deadline".to_owned(),
+                        text: None,
+                    }),
+                    kind: FaultKind::OpenFailed,
+                    at: None,
+                    clock: None,
+                }),
+                EventBody::Tail,
+            ]
+        );
+        let said = String::from_utf8(err).unwrap();
+        assert_eq!(
+            said.lines().collect::<Vec<_>>(),
+            ["hbs: 역할 dev의 장비를 열지 못했다: 30000 ms 안에 답이 없다"]
+        );
+        // The greeting, then the open of `dev`, which stays outstanding: nothing is written
+        // after it (no `shutdown`; the peer journals what it reads while it holds).
+        let (received, sent) = journal(&sim, &script);
+        assert_eq!(received.len(), 2, "{received:?}");
+        assert_eq!(received[0], sent[0]);
+        let open = Message::parse(received[1].as_bytes()).unwrap();
+        assert!(
+            matches!(&open.kind, hbs_rpc::MessageKind::Request { method, .. }
+                if method == hbs_wire::device::Method::DeviceOpen.as_str()),
+            "{}",
+            received[1]
         );
     }
 

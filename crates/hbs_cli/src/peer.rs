@@ -1,10 +1,10 @@
 //! A test peer selected inside this crate's unit-test executable, for the process tests of the
 //! link that the replay peer of `hbs_testkit` cannot serve: it answers line by line and writes
 //! no stderr. Here are a simulator that writes past the receive queue before it answers, one
-//! that writes without pause and does not answer, one that writes past the receive queue while
-//! the host waits for it to exit, and one that does not exit. Like the test peer of `hbs_rpc`,
-//! it is a test of this executable that returns at once unless it was launched with its mode:
-//! no target, feature or switch enters the crate.
+//! that writes without pause and does not answer, one that writes past the receive queue on
+//! stdout from its start and on stderr while the host waits for it to exit, and one that does
+//! not exit. Like the test peer of `hbs_rpc`, it is a test of this executable that returns at
+//! once unless it was launched with its mode: no target, feature or switch enters the crate.
 //!
 //! The peer is launched through the link ([`Link::launch`]): an empty environment, the worker's
 //! case folder as its working folder, and libtest arguments that run only [`entry`], the mode
@@ -42,8 +42,8 @@ pub(crate) const FLOOD: &str = "flood";
 /// From its start writes without pause on stdout and stderr, and answers nothing; at the end of
 /// its input writes past the receive queue on both pipes before it exits.
 pub(crate) const SILENT: &str = "silent";
-/// Writes [`STDERR_MARK`] on stderr at its start, answers every request, and at the end of its
-/// input writes past the receive queue on both pipes before it exits.
+/// At its start writes the stdout part of a [`burst`], past the receive queue; then reads its
+/// input to the end without answering, writes the stderr part, also past the queue, and exits.
 pub(crate) const BURST: &str = "burst";
 const RAW_STDERR: &str = "raw-stderr";
 /// Answers every request and does not exit at the end of its input.
@@ -151,9 +151,15 @@ fn entry() {
     else {
         return;
     };
-    let answers = mode != SILENT;
+    let answers = mode != SILENT && mode != BURST;
     if mode == RAW_STDERR {
         write_stderr(STDERR_MARK);
+    }
+    if mode == BURST {
+        // Its stdout part first, before its input is read: the test takes events until it has
+        // said one of these messages, and only then ends the input, which starts the stderr
+        // part. So a message is queued before any stderr byte, whichever reader runs first.
+        burst_stdout();
     }
     let stop = Arc::new(AtomicBool::new(false));
     let mut flooding = None;
@@ -188,8 +194,11 @@ fn entry() {
     if let Some(flood) = flooding {
         flood.join().unwrap();
     }
-    if mode == BURST || mode == SILENT {
+    if mode == SILENT {
         burst();
+    }
+    if mode == BURST {
+        burst_stderr();
     }
     if mode == LINGER {
         // The supervisor ends it with the worker's job.
@@ -207,12 +216,22 @@ fn entry() {
 /// more than the `EVENT_CAPACITY` items of the receive queue. So a host that takes no event
 /// meanwhile has items of each kind dropped, however fast either side is.
 fn burst() {
+    burst_stdout();
+    burst_stderr();
+}
+
+/// The stdout part of a [`burst`].
+fn burst_stdout() {
     for _ in 0..BURST_LINES {
         write_line(message());
     }
     for _ in 0..BURST_LINES {
         write_line(NOT_A_MESSAGE);
     }
+}
+
+/// The stderr part of a [`burst`].
+fn burst_stderr() {
     for _ in 0..BURST_CHUNKS {
         write_stderr(&[STDERR_BYTE; 4096]);
     }
@@ -268,11 +287,14 @@ mod tests {
     //!   requests among lines that are no messages and stderr. The `waiting` tests of `link`
     //!   catch it whatever the speeds, with a stream that always has the next stderr chunk,
     //!   stream message or request of the adapter ready (S2-C decisions 51, C10).
-    //! - A simulator that writes past the receive queue while the host waits for it to exit:
-    //!   its stderr as received, a line for a message, for a line not read, for what was
-    //!   dropped of each, and every message of the burst said or counted. The slips these catch: an
-    //!   event of any kind not said or said in other words, stderr bytes changed, and a batch at
-    //!   the end too small to say what is left of an exited simulator.
+    //! - A simulator that writes past the receive queue on stdout from its start and on stderr
+    //!   while the host waits for it to exit: its stderr as received, a line for a message, for
+    //!   a line not read, for what was dropped of each, and every message of the burst said or
+    //!   counted. The host takes events only until it said the first message, so a message is
+    //!   queued before the stderr part starts (the end of the input starts it) whichever reader
+    //!   thread runs first. The slips these catch: an event of any kind not said or said in
+    //!   other words, stderr bytes changed, and a batch at the end too small to say what is
+    //!   left of an exited simulator.
 
     use std::io::{self, Write};
     use std::time::Duration;
@@ -493,9 +515,36 @@ mod tests {
         ) {
             return;
         }
-        let link = launch(BURST, Duration::from_secs(30));
-        // The host says nothing until the end: the burst comes while it waits for the exit.
+        let mut link = launch(BURST, Duration::from_secs(30));
         let mut err = Vec::new();
+        // The host takes events until it said one message of the stdout part, which the peer
+        // writes from its start: the event, not one reader thread outrunning the other, puts a
+        // message in the queue before any stderr byte. Before, both parts came after the end of
+        // the input and a loaded machine let the stderr reader fill the queue first: every
+        // message was dropped and none said (package LOAD-5). The stdout lines in front of it
+        // (libtest's, not messages) were said before it.
+        let mut end = link.termination();
+        let mut first = std::future::poll_fn(|cx| {
+            let event = link.poll_idle(&mut err, &mut end, cx);
+            assert!(
+                event.is_pending(),
+                "unexpected event before the first message"
+            );
+            if lines(&err).contains(&message_line()) {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
+            }
+        });
+        wait_until(&mut first, Duration::from_secs(30)).expect("the first message of the burst");
+        assert!(
+            lines(&err)
+                .iter()
+                .any(|line| line.starts_with("hbs: 시뮬레이터의 줄을 읽지 못했다: ")),
+            "{err:?}"
+        );
+        // From here the host takes no event until the end: the rest of the stdout part and the
+        // stderr part, which the end of the input starts, come while it waits for the exit.
         let ended = link.finish(Duration::from_secs(30), &mut err);
         assert!(matches!(ended.reaped, Reaped::Exited(_)));
         let said = said(&err);

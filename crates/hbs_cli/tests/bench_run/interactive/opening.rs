@@ -176,6 +176,11 @@ fn connect_refusal_silence_exit_and_control_eof_never_install_a_plan_or_arm() {
 /// control, made the bench safe and released the lock, and the second then opened the device (its
 /// connect failed on the peer, which takes one connection) or the first's stdout ended before its
 /// close. The second ends after the first closed the bench: from then on the first holds nothing.
+///
+/// The case is not about the demo pack's 200 ms reply deadline: the peer answers the identity
+/// read and the close's readback in full. With the patient driver the call's deadline (5 s, the
+/// product's) bounds them. Before, a loaded machine ended the first's identity read at 200 ms
+/// (`absolute exchange deadline`) and its connect was refused (package LOAD-5).
 #[test]
 fn a_competing_connect_preserves_the_first_owners_lock_and_device() {
     if support::supervised(
@@ -184,7 +189,7 @@ fn a_competing_connect_preserves_the_first_owners_lock_and_device() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    case.patient_driver();
     let peer = case.peer("owned.bytes", &[(12, b"STOPPED\n")]);
     let files = inputs(&case, case.bench(peer.port()));
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();

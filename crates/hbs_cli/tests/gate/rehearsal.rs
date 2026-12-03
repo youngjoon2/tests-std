@@ -38,11 +38,15 @@ fn peer(folder: &Path, label: &str, closed: bool) -> PracticeEndpoint {
     .unwrap();
     let path = hbs_testkit::peer::script_path(&program);
     let script = if closed && label == "left" {
-        "hbs-transcript 1 closed Gate endpoint\n! exit 23\n"
+        "hbs-transcript 1 closed Gate endpoint\n! exit 23\n".to_owned()
     } else if label == "left" {
-        include_str!("../../../../fixtures/s3/gate/relay_left.script")
+        ready(include_str!(
+            "../../../../fixtures/s3/gate/relay_left.script"
+        ))
     } else {
-        include_str!("../../../../fixtures/s3/gate/relay_right.script")
+        ready(include_str!(
+            "../../../../fixtures/s3/gate/relay_right.script"
+        ))
     };
     fs::write(&path, script).unwrap();
     PracticeEndpoint::ScriptedPeer {
@@ -50,6 +54,29 @@ fn peer(folder: &Path, label: &str, closed: bool) -> PracticeEndpoint {
         script: path,
         executable: program,
     }
+}
+
+/// `script` (a gate script, G5) with the head directive `! ready` after its format line: the peer
+/// journals `# ready` once it serves, a line the journal comparison skips as it skips every `#`
+/// line ([`exercise`]).
+fn ready(script: &str) -> String {
+    let (format, rest) = script.split_once('\n').unwrap();
+    format!("{format}\n{}\n{rest}", hbs_testkit::peer::DIRECTIVE_READY)
+}
+
+/// Waits until the peer of `label` journaled that it serves ([`ready`]). The engine's limits
+/// of the session (1000 ms for a request, its plan storage and its calls) start with the
+/// rehearsal and bind the answers of both peers; a peer whose start a loaded machine slowed down
+/// past them stored no plan in time and the run ended before the case's position (package
+/// LOAD-5). From here the starts are behind those limits: what meets them is a running peer's
+/// answer, and the stall the case is about. A line that never comes fails the case, naming the
+/// journal, within the case's limit.
+fn await_ready(folder: &Path, label: &str) {
+    let journal = hbs_testkit::peer::journal_path(&folder.join(format!("{label}.exe")));
+    hbs_testkit::wait_for_journal_line(&journal, LIMIT.case, |line| {
+        line == hbs_testkit::peer::JOURNAL_READY
+    })
+    .unwrap_or_else(|error| panic!("{}: {error}", journal.display()));
 }
 
 fn session(labels: &[&str]) -> SessionDescription {
@@ -177,6 +204,11 @@ fn perform(
             .collect(),
     )
     .unwrap();
+    if !closed {
+        for label in labels {
+            await_ready(&folder, label);
+        }
+    }
     let root = StoreRoot::new(folder.join("machine")).unwrap();
     let store = machine::MachineStore::open_writer(root.clone()).unwrap();
     let mut owner = crate::machine_owner("EXAMPLE_REHEARSAL".into()).unwrap();
@@ -296,8 +328,13 @@ fn perform(
         Source::Simulated,
     )
     .unwrap();
+    // The record version the engine writes for (`hbs_record::RECORD_VERSION`). Under load the
+    // stalled endpoint's end can outlast the ladder's step (`end_adapter`, its 1000 ms): the
+    // engine records it late (`ended_late`, record version 5, ENG-LATE) and the end states are
+    // the same. Before, the header said version 1, whose fold refuses that line (`Misplaced`),
+    // and the case failed on the record instead of on what it asserts (package LOAD-5).
     let mut header = records::header(
-        1,
+        hbs_record::RECORD_VERSION,
         1,
         records::tool("gate".into(), "1".into()),
         "00000001".into(),
