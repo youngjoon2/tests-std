@@ -402,8 +402,10 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         return;
     }
     let case = Case::new(&support::case_folder());
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.verify_safety();
-    case.driver();
     let peer = case.peer(
         "session.bytes",
         &[(23, b"STOPPED\n"), (12, b"STOPPED\n"), (12, b"STOPPED\n")],
@@ -587,8 +589,17 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     );
     let test = pin(&req.run.tests[0].path);
     // Independent input list for this hand project: one test, one leaf, no sim or imports,
-    // registry digest over the demo 0.2.0 and std 0.7.1 pack lines and the demo.fan pin.
-    let digest=hbs_files::digest(format!("test sha256:{}\ndut sha256:{}\nregistry sha256:48a34e57f5c18dd25587ab8afc59caca03ca5a55f564094af93eab53a972939e\n",test.sha256,fresh.sha256).as_bytes());
+    // registry digest over the demo 0.2.0 (the patient one) and std 0.7.1 pack lines and the
+    // demo.fan pin.
+    let digest = hbs_files::digest(
+        format!(
+            "test sha256:{}\ndut sha256:{}\nregistry sha256:{}\n",
+            test.sha256,
+            fresh.sha256,
+            safety::PATIENT_REGISTRY
+        )
+        .as_bytes(),
+    );
     let start = c::Start {
         bench_session: Some(id.session),
         target: Known::Known(c::Target::Bench),
@@ -700,7 +711,9 @@ fn idle_loss(case_name: &str, expire: bool) {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The confirmation's reply is held while the lock is looked at: the demo pack's 200 ms could
+    // end it first on a loaded machine. With 30 s its release ends it (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer("idle.bytes", &[(12, b"STOPPED\n")]);
     peer.hold_reply(16);
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
@@ -769,7 +782,9 @@ fn changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer("changed.bytes", &[(12, b"STOPPED\n"), (12, b"STOPPED\n")]);
     let files = inputs(&case, case.bench(peer.port()));
     let mut client = Client::open(&case.folder);
@@ -1010,7 +1025,9 @@ fn an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer("identity.bytes", &[(12, b"STOPPED\n")]);
     let file = case.bench(peer.port());
     let written = fs::read_to_string(&file)
@@ -1219,8 +1236,10 @@ fn a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes() {
         return;
     }
     let case = Case::new(&support::case_folder());
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.verify_safety();
-    case.driver();
     let peer = case.peer("permit-refusal.bytes", &[(12, b"STOPPED\n")]);
     let files = inputs(&case, case.bench(peer.port()));
     let mut client = Client::open(&case.folder);

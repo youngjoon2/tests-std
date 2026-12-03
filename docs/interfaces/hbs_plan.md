@@ -1919,3 +1919,13 @@ pub struct GivenValue { pub member: Name, pub parameter: Name, pub value: Value 
 - `order.declarations`와 `order.prime`의 이름은 제공 동작이어야 한다(아니면 그 이름에). 제공 동작 가운데 `declarations`에 없는 것이 있으면 `declarations_range`에, 동작 있는 안전 위치가 `prime`에 빠지면 `prime_range`에, 그 밖의 위치는 그 열쇠에.
 - 진단은 모두 `template-type`(binding)이고 범위 차례다. 하나라도 있으면 값이 없다.
 - 시험은 `hbs_cli`의 `packs::testing::tests`다: 손 팩의 값(`the_rsp_peer_pack_decodes_and_binds_to_debugger_and_the_template_carries_it`)과 `fixtures/s14/debugger/peer-decode.cases`의 binding 사례 일곱(`each_decode_case_has_exactly_its_hand_findings_in_order`).
+
+## SLOT-N3 · 슬롯의 CSV 변환 (꾸러미 SLOT-N3, ADR 0067)
+
+`scenario_csv`가 [scenario-csv.md](scenario-csv.md)의 「슬롯 시간과 순서 기대, 대응표 판 4」를 구현한다. 공개 표면(`convert`, `draft`, `reconvert`, `Format::csv_table`, `Reason`, `Refusal`, `CsvRow`, `Draft`)은 그대로다.
+
+- **앞(`forward`).** 테스트마다 `test N` 다음 줄이 `  on fail continue`다(엄격, 초안 모두). 슬롯의 꼴은 `shape`가 정한다: 기대가 없고 W가 직접 대기 합 이하이면 맨 step, 그 밖이면 `slot W ms`(깊이 0) 아래 기대 줄(깊이 1, 같은 열쇠의 뒤 행은 `then`으로 깊이 2), 이어서 동작·대기·`call` 줄(깊이 0)이다. 기대가 있는데 직접 대기 합이 W 이상이면 슬롯의 모든 행이 `Timing`(「직접 대기가 슬롯의 창을 채움」)이다. 지금까지의 끝의 `wait <남은>` 줄과 「동작과 기대가 섞임」, 「끝의 수준 읽기」, 「사건 둘」의 거부는 없다. `Operation`이 사건 기대의 열쇠(`values::Key`: 역할, 읽기, 쓴 인자와 선언된 기본값의 해석한 값, 이름 차례)를 지닌다.
+- **거꾸로(`reverse`).** 머리에 `on fail continue`가 없는 테스트는 `test` 줄이 `Structure`다(그 머리 줄 자체는 행이 아니다). 맨 step의 줄은 지금처럼 행이고 시간 칸은 0이다. 블록 자리의 `within`은 그 줄이 `Structure`이고 아래 줄은 보지 않는다(그 줄들의 주석도 떠도는 주석으로 거부하지 않는다). `slot` step은 동작·대기·`call` 행(시간 칸 W)을 줄 차례로, 이어서 슬롯 아래 기대 행(동작 행이 있으면 0, 없으면 W)을 줄 차례로 쓴다. 기대 행은 사건 `expect`·`then`(`observe = "event"`), `expect … at end`(`level-end`), 조건 없는 사건 `never`(`absent`)다. 그 밖의 거부와 세부는 [scenario-csv.md](scenario-csv.md)의 「SLOT-N3 (구현)」이다. `CsvRow::source`의 앞 줄은 `slot` step의 행이면 `slot` 줄이다.
+- **초안과 다시 변환.** 초안의 테스트 머리도 `on fail continue`다. `timing` 자리는 기대가 있는데 직접 대기 합이 W 이상인 슬롯의 행이다. 다시 변환이 쓰는 슬롯의 줄에 `slot` 머리 줄이 든다(자리 줄의 들여쓰기, 슬롯 아래는 파일의 한 단위 더).
+- **계획 시간선.** 앞 방향의 결과를 `build`와 `project`로 묶은 시간선이 손 기준 `restated/timing.txt`(`hbs-csv-timeline 2`, 열 `slot=`)와 같고, `.hbt` → CSV → `.hbt`에서 같다(`tests/scenario_csv`의 `hand_pair_and_planner_agree_in_both_directions`, `tests/csv_slot`의 `the_plans_timeline_is_the_same_in_both_directions`). 슬롯 step의 끝은 시작에 W와 직접 대기 합 가운데 긴 것을 더한 것이다. SLOT-N2 전에는 그 계획에 `not-in-this-stage`가 서고 시험은 그 종류만 받는다.
+- **시험.** `tests/csv_slot`(새), `tests/scenario_csv`, `tests/csv_draft`, `tests/csv_external`. s7의 기대는 `fixtures/s13/slot/csv/restated/`를 읽는다. `hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT`(`src/fixtures`, 이 꾸러미의 범위 밖)는 얼린 s7 파일 그대로이고, 변환 결과와 견주는 시험은 `restated/action-event.hbt`를 직접 읽는다.

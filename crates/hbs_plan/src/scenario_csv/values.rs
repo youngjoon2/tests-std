@@ -82,6 +82,28 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
                 expected: None,
             }
         }
+        CsvKind::Absent => {
+            let r = device.reading(&map.member).ok_or_else(unavailable)?;
+            if let Some(g) = &r.group {
+                return Err((
+                    Reason::Structure,
+                    hbs_schema::human_text!("needs group {}", "그룹 {} 필요", g.as_str()),
+                ));
+            }
+            // An absence (version 4) is of an event: the registry says what the reading is
+            // (`scenario-csv.md` 「대응표 판 4」).
+            if r.class != ReadingClass::Event {
+                let name = map.names.first().map_or("", String::as_str);
+                return Err((
+                    Reason::Declaration,
+                    format!("{name} · absent / event").into(),
+                ));
+            }
+            Member {
+                params: &r.params,
+                expected: None,
+            }
+        }
         CsvKind::Event | CsvKind::LevelEnd => {
             let r = device.reading(&map.member).ok_or_else(unavailable)?;
             if let Some(g) = &r.group {
@@ -335,6 +357,56 @@ pub(super) fn key_cell(
     to_cell(doc, expr, ty, reg).map(Some)
 }
 
+/// The value of the `.hbt` token `token` of type `ty`, when it is one.
+pub(super) fn value_of(token: &str, ty: &ValueType, reg: &Registry) -> Option<Value> {
+    let expr = hbs_catalog::hbt_value(token)?;
+    let spanned = Spanned {
+        value: expr,
+        range: ByteRange {
+            start: 0,
+            end: token.len(),
+        },
+    };
+    crate::value::literal(&spanned, ty, reg.units()).ok()
+}
+
+/// What an event expectation watches (`hbs_plan.md` 「SLOT-C」, `observed_key`): its role, its
+/// reading, and the value of each argument of the reading, written or declared by default, by
+/// the order of their names. Two rows or lines of one key in a slot are an ordered expectation
+/// (`scenario-csv.md` 「슬롯 시간과 순서 기대, 대응표 판 4」): `id=0x100` and `id=256` are one
+/// key.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Key {
+    role: Name,
+    reading: Name,
+    filters: Vec<(Name, Value)>,
+}
+
+impl Key {
+    /// The key of `role.reading` of the declaration `decl` with the values `given`.
+    pub(super) fn new(
+        role: &Name,
+        reading: &Name,
+        decl: &Member<'_>,
+        given: Vec<(Name, Value)>,
+    ) -> Key {
+        let mut filters = given;
+        for p in decl.params {
+            if let Some(default) = &p.default
+                && !filters.iter().any(|(name, _)| *name == p.name)
+            {
+                filters.push((p.name.clone(), default.clone()));
+            }
+        }
+        filters.sort_by(|(one, _), (other, _)| one.as_str().cmp(other.as_str()));
+        Key {
+            role: role.clone(),
+            reading: reading.clone(),
+            filters,
+        }
+    }
+}
+
 pub(super) fn duration(expr: &Spanned<ValueExpr>, reg: &Registry) -> Result<u64, Problem> {
     let bad = || (Reason::Timing, "ms".into());
     let Value::Quantity(q) =
@@ -369,7 +441,7 @@ pub(super) fn declared(
         .ok_or_else(|| unresolved(id.to_string()))?;
     let params = match kind {
         CsvKind::Action => device.verb(member).map(|verb| verb.params.as_slice()),
-        CsvKind::Event | CsvKind::LevelEnd => device
+        CsvKind::Event | CsvKind::LevelEnd | CsvKind::Absent => device
             .reading(member)
             .map(|reading| reading.params.as_slice()),
         CsvKind::Wait | CsvKind::Call(_) => None,

@@ -280,7 +280,8 @@ async fn linked_document_operations_use_the_same_editor(cx: &mut TestAppContext)
         diagnostics.contains("frobnicate") && diagnostics.contains("alias/sample.hbt"),
         "{diagnostics}"
     );
-    let edited = "test 1\n  step 1\n    wait 37 ms\n";
+    // A CSV test goes on after a failure (ADR 0067): the export needs `on fail continue`.
+    let edited = "test 1\n  on fail continue\n  step 1\n    wait 37 ms\n";
     replace(&mut o, edited);
     o.send(&hand("alias-export", &[]));
     let exported = settled(&mut o, 2, true).await.unwrap();

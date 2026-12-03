@@ -51,6 +51,12 @@
 //!   give [`csv_draft_commands`], the type [`bench_v1`], the group [`bench_cycle`], and the
 //!   registry of them [`registry_csv_draft`] (and [`registry_csv_draft_with`] for a map with
 //!   more commands).
+//! - The slot fixtures (ADR 0067, `fixtures/s13/slot/csv/`): the version 4 map
+//!   [`TEXT_CSV_SLOT_MAP`], its tree [`tree_csv_slot_map`] and the commands its decoding must
+//!   give [`csv_slot_commands`], the std registry with that map [`registry_csv_slot`] (and
+//!   [`registry_csv_slot_with`] for a map with more commands), and the
+//!   two maps the decoder refuses with their trees ([`TEXT_CSV_ABSENT_EXPECTED_MAP`],
+//!   [`tree_csv_absent_expected_map`], [`TEXT_CSV_ABSENT_V3_MAP`], [`tree_csv_absent_v3_map`]).
 //!
 //! Nothing here calls [`decode_type`](crate::decode_type), [`Registry::new`](crate::Registry::new),
 //! [`Registry::build`](crate::Registry::build), a TOML reader, `parse_condition`, or a parser of
@@ -62,6 +68,7 @@
 
 mod builders;
 mod csv_draft;
+mod csv_slot;
 mod demo;
 mod demo_v2;
 mod registry;
@@ -77,6 +84,11 @@ pub use builders::{
 pub use csv_draft::{
     TEXT_CSV_DRAFT_MAP, bench_cycle, bench_v1, csv_draft_commands, registry_csv_draft,
     registry_csv_draft_with, tree_csv_draft_map,
+};
+pub use csv_slot::{
+    TEXT_CSV_ABSENT_EXPECTED_MAP, TEXT_CSV_ABSENT_V3_MAP, TEXT_CSV_SLOT_MAP, csv_slot_commands,
+    registry_csv_slot, registry_csv_slot_with, tree_csv_absent_expected_map,
+    tree_csv_absent_v3_map, tree_csv_slot_map,
 };
 pub use demo::{
     TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_DEMO, demo_fan_v1, demo_pack_entry, demo_snapshot,

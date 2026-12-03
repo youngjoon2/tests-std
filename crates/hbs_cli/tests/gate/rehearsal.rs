@@ -380,6 +380,7 @@ fn perform(
         limits: HostLimits::PRODUCT,
         bridge: Some(bridge),
         power: Default::default(),
+        pace: &mut crate::session::unpaced,
     };
     super::execute::run_bound(
         &mut host,

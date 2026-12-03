@@ -60,7 +60,20 @@ pub(crate) struct Host<'a, 'b> {
     pub limits: HostLimits,
     pub bridge: Option<Arc<crate::run_bridge::RunBridge>>,
     pub power: crate::console::Power<crate::console::SystemPower>,
+    /// Given the link each time the host starts awaiting the answer of a request it wrote to
+    /// the simulator ([`Host::settled`], `Drive::wait`): the greeting, each open, each request
+    /// of the engine's run, each request that ends the session or safes it (the exchange a
+    /// stopped run left outstanding is awaited once more on the abort path). The product's
+    /// does nothing ([`unpaced`]). A test gives the one stall it is about a limit that has
+    /// passed and every request before it one it does not reach (`Link::limit_replies`), so
+    /// that no step waits on real time (TS-14; packages LOAD-5, LOAD-6: one short limit for
+    /// the launch, the greeting and the requests before the stall failed as another fault when
+    /// a loaded machine started the simulator slowly).
+    pub pace: &'a mut (dyn FnMut(&mut Link) + 'b),
 }
+
+/// The pace of the product's runs: the link keeps the host's `sim_reply` for every request.
+pub(crate) fn unpaced(_: &mut Link) {}
 
 /// Why a session stopped while the simulator runs, and the message that says it (`hbs_cli.md`
 /// 8.3, 8.4): written after the safing, before the line that says the record is incomplete.
@@ -233,6 +246,7 @@ impl Host<'_, '_> {
             Ok(exchange) => exchange,
             Err(answer) => return answer,
         };
+        (self.pace)(link);
         loop {
             match link.next(&mut exchange, self.err) {
                 Next::Answer(answer) => return answer,
@@ -578,23 +592,6 @@ pub(crate) fn run(
     registry: Arc<Registry>,
     profile: Arc<DutProfile>,
 ) -> Result<(), CliError> {
-    run_paced(host, launch, plan, registry, profile, |_| {})
-}
-
-/// [`run`], with `greeted` given the link once the greeting was answered, before the first
-/// open. The product does nothing there. A test gives the open's stall it is about a limit that
-/// has passed while the launch and the greeting ran under one they did not reach
-/// (`Link::limit_replies`), so that no step waits on real time (TS-14; package LOAD-5: an open's
-/// stall under one short limit for the launch and the greeting too failed as the launch's when
-/// a loaded machine started the simulator slowly).
-pub(crate) fn run_paced(
-    host: &mut Host<'_, '_>,
-    launch: Launch<'_>,
-    plan: RunnablePlan,
-    registry: Arc<Registry>,
-    profile: Arc<DutProfile>,
-    greeted: impl FnOnce(&mut Link),
-) -> Result<(), CliError> {
     let limits = host.limits;
     if let Some(bridge) = &host.bridge
         && let Err(e) = bridge.check_debug(&plan)
@@ -653,7 +650,6 @@ pub(crate) fn run_paced(
         say(host.err, &message);
         return end_early(host, link, kind, why, false, &safe_order);
     }
-    greeted(&mut link);
     // The roles the run opens (`hbs_cli.md` 20.7 step 11): `roles_to_open`, in its order. A
     // plan it does not take is the error `Engine::new` gives, and no role is opened.
     let roles: Vec<PlanRole> = plan.plan().roles().to_vec();
@@ -1571,6 +1567,7 @@ impl Drive<'_, '_, '_> {
             Ok(exchange) => exchange,
             Err(answer) => return Ok(Waited::Answer(answer)),
         };
+        (self.host.pace)(self.link);
         let signals = !matches!(under, Under::Advance { .. });
         loop {
             let bridge = self.host.bridge.clone().filter(|_| signals);
@@ -1980,6 +1977,7 @@ mod tests {
             let mut host = Host {
                 bridge: None,
                 power: crate::console::Power::default(),
+                pace: &mut super::unpaced,
                 store,
                 err: &mut err,
                 limits,
@@ -2035,14 +2033,15 @@ mod aborted {
     //! - The credit a stopped run owes, refused before it is written (21.3, the abort path item
     //!   4), driven on [`Host::abort`] once the connection ended: nothing more is sent, and each
     //!   opened channel's end state is said unknown. Its slips are on it.
-    //! - An open that gets no reply (`hbs_cli.md` 5, 6.5), through [`run_paced`]: the launch and
-    //!   the greeting run under a limit of 30 s they do not reach and the held open under a limit
-    //!   of zero, which has passed when it is looked at (TS-14). It replaces the process test of
-    //!   `scenarios::peer` that gave all three one limit of 2 s: a loaded machine started the
-    //!   peer past it and `launch_failed` was recorded instead (package LOAD-5). The slips it
-    //!   catches: the open's stall taken for another fault or recorded without its reason, the
-    //!   line of it unsaid or in other words, and a request (`device.safe`, `device.close`,
-    //!   `shutdown`) sent after the open that went unanswered.
+    //! - An open that gets no reply (`hbs_cli.md` 5, 6.5), through [`run`] with the host's
+    //!   pace ([`Host::pace`]): the launch and the greeting run under a limit of 30 s they do not
+    //!   reach and the held open under a limit of zero, which has passed when it is looked at
+    //!   (TS-14). It replaces the process test of `scenarios::peer` that gave all three one limit
+    //!   of 2 s: a loaded machine started the peer past it and `launch_failed` was recorded
+    //!   instead (package LOAD-5). The slips it catches: the open's stall taken for another
+    //!   fault or recorded without its reason, the line of it unsaid or in other words, and a
+    //!   request (`device.safe`, `device.close`, `shutdown`) sent or awaited after the open that
+    //!   went unanswered.
 
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -2058,7 +2057,7 @@ mod aborted {
     use hbs_testkit::peer::{journal_path, script_path};
     use hbs_wire::device::mask_transcript_line;
 
-    use super::{Host, Launch, Phase, Stop, Stopped, run, run_paced};
+    use super::{Host, Launch, Phase, Stop, Stopped, run};
     use crate::error::CliError;
     use crate::limits::HostLimits;
     use crate::link::{Answer, Link};
@@ -2202,6 +2201,7 @@ effect = \"energize\"
         let mut host = Host {
             bridge: None,
             power: crate::console::Power::default(),
+            pace: &mut super::unpaced,
             store,
             err: &mut err,
             limits: limits(),
@@ -2271,11 +2271,20 @@ effect = \"energize\"
         let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
         let folder = store.folder().to_path_buf();
         let mut err = Vec::new();
-        // The launch and the greeting wait under the host's 30 s; the pace shortens the open's
-        // wait to zero. The line of the stall names the host's limit.
+        // The launch and the greeting (the first answer awaited) wait under the host's 30 s;
+        // the pace shortens the wait for the second, the open's, to zero. The line of the stall
+        // names the host's limit.
+        let mut awaited = 0;
+        let mut pace = |link: &mut Link| {
+            awaited += 1;
+            if awaited == 2 {
+                link.limit_replies(Duration::ZERO);
+            }
+        };
         let mut host = Host {
             bridge: None,
             power: crate::console::Power::default(),
+            pace: &mut pace,
             store,
             err: &mut err,
             limits: limits(),
@@ -2288,22 +2297,19 @@ effect = \"energize\"
             tool_version: "9.8.7-test",
             commands: Vec::new(),
         };
-        let mut greeted = false;
-        let result = run_paced(
+        let result = run(
             &mut host,
             launch,
             plan,
             Arc::clone(&loaded.inputs.snapshot.registry),
             Arc::new(loaded.inputs.profile.clone()),
-            |link| {
-                greeted = true;
-                link.limit_replies(Duration::ZERO);
-            },
         );
         drop(host);
 
         assert_eq!(result, Ok(()));
-        assert!(greeted);
+        // The greeting and the open: the session awaits nothing after the open that went
+        // unanswered.
+        assert_eq!(awaited, 2);
         assert_eq!(
             read_run(&folder)
                 .unwrap()
@@ -2379,6 +2385,7 @@ effect = \"energize\"
         let mut host = Host {
             bridge: None,
             power: crate::console::Power::default(),
+            pace: &mut super::unpaced,
             store,
             err: &mut err,
             limits: limits(),
@@ -2467,6 +2474,7 @@ effect = \"energize\"
         let mut host = Host {
             bridge: None,
             power: crate::console::Power::default(),
+            pace: &mut super::unpaced,
             store,
             err: &mut err,
             limits: stalled,
@@ -2562,6 +2570,7 @@ effect = \"energize\"
         let mut host = Host {
             bridge: None,
             power: crate::console::Power::default(),
+            pace: &mut super::unpaced,
             store,
             err: &mut err,
             limits: limits(),
@@ -2706,6 +2715,7 @@ mod budget {
         let mut host = Host {
             bridge: None,
             power: crate::console::Power::default(),
+            pace: &mut super::unpaced,
             store,
             err: &mut err,
             limits,
@@ -2811,6 +2821,7 @@ mod budget {
         let mut host = Host {
             bridge: None,
             power: crate::console::Power::default(),
+            pace: &mut super::unpaced,
             store,
             err: &mut err,
             limits,
@@ -3318,3 +3329,7 @@ mod deferred {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "fixtures/stall_tests.rs"]
+mod stall_tests;

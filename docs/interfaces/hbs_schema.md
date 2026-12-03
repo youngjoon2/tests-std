@@ -6,7 +6,7 @@
 - 하는 일: 다른 모든 크레이트가 함께 쓰는 낱말을 가진다. 정확한 십진수, 단위와 차원, 양, 팩의 단위 선언, 허용 오차, 정격, 주소 범위, 이름과 타입 id, 값과 값 타입, 고정 라벨(효과 등급, 출처, 원천, 시계 이름, 판정), 시각, 다이제스트와 단계 참조, 한계 주석과 상세, 진단의 모양, 범위가 붙은 데이터 트리다.
 - 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-2, ACC-1.2). 넓힌 표면은 계약을 병합할 때 골격이었고 구현 꾸러미 S2-N1이 본문을 채웠다(2.1절). 1단계 입력에 대한 1단계 표면의 답은 바뀌지 않는다(계획 W-1).
 - 이 크레이트에는 부동소수 타입이 없다(`f32`, `f64`). 수는 쓴 그대로 보존하고 정확히 계산한다.
-- 이 크레이트에는 화면 문구가 없다. 여기의 철자는 파일, 전송, 기록에 쓰는 것이다. 화면과 출력의 낱말(`spec/ux.md` 3절)은 그것을 보이는 크레이트가 이 라벨에서 고른다.
+- 이 크레이트에는 화면 문구가 없다. 여기의 철자는 파일, 전송, 기록에 쓰는 것이다. 화면과 출력의 낱말(`spec/ux.md` 3절)은 그것을 보이는 크레이트가 이 라벨에서 고른다. 예외는 끝의 두 절이다: 두 언어의 틀(「화면과 명령줄의 언어」)과 팩 거부의 다음 할 일(「꾸러미 PKG-HINT-G」).
 
 ## 1. 근거
 
@@ -910,3 +910,19 @@ Language::label(english, korean)은 정적 두 언어 문구를 선택한다. Lo
 - **2단계 개선의 낱말(계약 변경 P2-C, ADR 0057~0059).** `StatusWord`에 `ux.md` 3의 행을 두 표의 차례대로 다섯 더했다. 첫 표(축): 출처 축의 끝(`OperatorAnswer` 다음)에 `Computed`(`계산` / `Computed`. 근원이 괄호로 붙는 꼴 `계산(측정에서)`은 `ux.md` 3의 「쓰는 곳」), 근거의 출처 축의 `BenchFile` 다음에 `BenchLocalLayer`(`벤치 로컬 층` / `Local bench layer`), 새 축 "실행 묶음"의 `SuiteStopped`(`묶음 중단` / `Suite stopped`)와 `SuiteSetupFailed`(`묶음 준비 실패` / `Suite setup failed`). 둘째 표(문구): 운영자 행 다음에 `NoAddress`(`주소 없음` / `No address`, 가용성의 이유). 시험: `tests/language/`의 `each_word_in_both_ux_tables_has_its_declared_translation`(그대로).
 - **출처의 낱말(꾸러미 CALC-G).** `Origin::word(self) -> StatusWord`(`src/language.rs`)는 ux 3 출처 축의 낱말이다: `commanded` 지령, `acknowledged` 응답 확인, `commanded_unconfirmed` 지령(미확인), `setpoint_readback` 설정값 되읽기, `measured` 측정, `unknown` 알 수 없음, `computed` 계산. 화면들(결과 보기, 벤치 패널, 모니터, 명령 패널)이 이 한 표를 읽는다(전에는 크레이트마다 같은 `match`가 있었다). 계산 값의 근원은 이 낱말에 들지 않는다: 근원을 지닌 쪽이 곁에 붙인다(`hbs_runs::origin_text_in`, `hbs_runs.md`의 「P2-C」). 시험: `tests/language/`의 `each_origin_has_the_word_of_its_place_on_the_origin_axis`(ux 3의 출처 행과 `Origin::ALL`의 차례로 견줌, `사람의 답`은 기록의 출처가 아니라 뺀다).
 - **기대 다이제스트의 낱말(꾸러미 PKX, ADR 0060).** `StatusWord`의 끝, `NoDebuggerPack` 다음에 `ux.md` 3 둘째 표(문구)의 끝 행 셋을 그 차례로 더했다: `DigestMatches`(`다이제스트 일치` / `Digest matches`), `DigestMismatch`(`다이제스트 불일치` / `Digest mismatch`), `UnavailableNoExpectedDigest`(`쓸 수 없음(기대 다이제스트 없음)` / `Unavailable (no expected digest)`). 팩 관리자, 엔진의 `pack.manage`, 명령줄 `hbs pack digest`·`hbs pack install`이 쓴다(`hbs_cli.md`의 「꾸러미 PKX」, `hbs_view_packs.md`). 시험: `tests/language/`의 `each_word_in_both_ux_tables_has_its_declared_translation`(그대로).
+
+## 꾸러미 PKG-HINT-G: 팩 거부의 다음 할 일 (`next_step`, R-11, 판정 J172)
+
+`pub mod next_step`(`src/next_step.rs`)은 사람이 고칠 수 있는 팩 거부의 다음 할 일의 글이다: `<이유> · Next step: <할 일>` / `<이유> · 다음 할 일: <할 일>`. 명령줄과 엔진의 `pack.manage`(`hbs_cli`, 꾸러미 REV-HINT가 지은 글)와 팩 관리자의 꺼진 단추(`hbs_view_packs`)가 이 한 원천을 쓴다. 글을 이 크레이트로 옮긴 까닭은 계층이다: 뷰는 IO 크레이트(`hbs_cli`, `hbs_files`)에 의존할 수 없고, 두 쪽이 함께 의존하는 가장 낮은 크레이트가 이것이다. 글은 REV-HINT의 것과 바이트까지 같다.
+
+- **경로 없음.** 순수 계층이라 `std::path`를 쓰지 않는다. 폴더는 부르는 쪽이 지은 경로의 글(`String`, `&str`)로 받는다: 팩 폴더, 사용자 팩 자리의 `<id>\<판>`, 알려진 프로젝트의 `<프로젝트>\.hbstudio\packs\<id>`. 빈칸이 든 폴더는 명령의 인자 하나로 큰따옴표로 감싼다. 모르는 프로젝트는 꼴 `<project folder>\.hbstudio\packs\<id>` / `<프로젝트 폴더>\.hbstudio\packs\<id>`로 적고 감싸지 않는다.
+- **표면.**
+  - `PROJECT_PACKS: [&str; 2]`(`.hbstudio`, `packs`): 프로젝트 폴더 아래 팩 자리의 폴더들. `hbs_files::project_pack_place`가 이것으로 자리를 짓고, 팩 관리자가 같은 자리를 이것으로 짓는다.
+  - `INTERPRETER: &str`(`python`): 팩의 실행 선언이 이름할 수 있는 하나의 인터프리터. `hbs_cli`가 그 밖의 이름을 거부하고, 팩 관리자는 검사 답의 `needs_interpreter`에서 이 이름을 읽는다.
+  - `then(reason, step)`: 이유 뒤에 다음 할 일.
+  - `Verb`(`Enable` = `hbs pack enable`, `Develop` = `hbs pack dev`).
+  - `Pack { folder, id, interpreters }`: 팩의 폴더의 글, id, 선언한 인터프리터(이름마다 한 번).
+  - `Project`(`Folder(<프로젝트 자리의 팩 폴더의 글>)`, `Unknown`).
+  - 거부마다의 글: `outside_places(reason, &Pack, user_folder, &Project, Verb)`(두 자리 밖. `user_folder`는 사용자 자리의 `<id>\<판>`이고 `Develop`에는 쓰지 않는다), `not_permitted(reason, &Pack, in_project)`, `development_needs_project(reason, &Pack, &Project)`, `interpreter(reason, &Pack, Verb)`, `confirmation(reason, id)`, `installed(reason, &Pack, folder)`. 글의 표는 `hbs_cli.md`의 「꾸러미 REV-HINT」다.
+- **손 기준.** `src/next_step/cases.txt`: 명령줄과 팩 관리자가 모두 만나는 거부의 사례 아홉과 그 다음 할 일(두 언어)을 손으로 쓴 표다. 사례마다의 상황(팩 id, 판, 사용자 자리, 프로젝트, 폴더)이 머리 주석에 있다. 이 크레이트, `hbs_cli`, `hbs_view_packs`의 시험이 이 한 표를 읽는다.
+- **시험.** `src/next_step/tests.rs`의 `each_case_of_the_shared_table_is_the_step_after_the_reason`(표의 사례마다 두 언어, 이유가 앞에 그대로), `the_command_line_s_own_steps_name_the_folder_as_one_argument`(명령줄만의 두 글: 허용 기록 없음과 같은 판 다시 설치, 빈칸 경로의 따옴표).

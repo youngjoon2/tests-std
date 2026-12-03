@@ -4,7 +4,9 @@ use hbs_catalog::{
     CommandLookup, CsvCommand, CsvKind, EXPECTED_MAX, EXPECTED_MIN, Registry, TypeLookup,
 };
 use hbs_schema::{Name, Spanned, TypeId};
-use hbs_script::{Argument, CompareOp, ConditionTest, Node, NodeKind, Operand, ValueExpr};
+use hbs_script::{
+    Argument, CompareOp, ConditionTest, Judge, Node, NodeKind, OnFail, Operand, ValueExpr,
+};
 use hbs_text::TextDocument;
 
 use super::{CsvRow, CsvTable, Problem, Reason, Refusal, cells, state::Effect, values};
@@ -115,12 +117,19 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<CsvTable, Ve
                         0
                     }
                 };
+                // A CSV test goes on after a failure (judgment J164): its head says so.
+                let continues = |line: &Node| matches!(&line.kind, NodeKind::OnFail(what) if what.value == OnFail::Continue);
                 if n.children.is_empty() {
                     w.refuse(n, Reason::Structure, cause::no_steps())
+                } else if !n.children.iter().any(continues) {
+                    w.refuse(n, Reason::Structure, cause::no_continue())
                 }
                 let mut last = None;
                 for step in &n.children {
                     w.structural_comment(step);
+                    if continues(step) {
+                        continue;
+                    }
                     if let NodeKind::Unconverted(_) = step.kind {
                         // A draft's `hold` line (ADR 0056): it is its own cause.
                         w.refuse(step, Reason::Structure, cause::unconverted());
@@ -201,47 +210,167 @@ impl Writer<'_> {
             self.refuse(step, Reason::Structure, cause::empty_step());
             return;
         }
+        if let Some(head) = step.children.first()
+            && let NodeKind::Slot(written) = &head.kind
+        {
+            self.slot_step(tc, slot, step, head, written);
+            return;
+        }
+        // A plain step: its rows have the time 0.
         for n in &step.children {
-            // The line of the row's slot: the `within` the row stands under, or the row's own.
-            let slot_line = self.line(n.range.start);
-            if let NodeKind::Within(w) = &n.kind {
-                self.structural_comment(n);
-                let alone = w.full.is_some() && step.children.len() == 1 && n.children.len() == 1;
-                if !alone {
-                    self.refuse(n, Reason::Timing, cause::window_alone());
-                }
-                let ms = match values::duration(&w.length, self.reg) {
-                    Ok(ms) => ms,
-                    Err((r, s)) => {
-                        self.fail(self.line(n.range.start), r, s);
-                        continue;
-                    }
-                };
-                let delay = match w
-                    .delay
-                    .as_ref()
-                    .map(|v| values::duration(v, self.reg))
-                    .transpose()
-                {
-                    Ok(v) => v.unwrap_or(0),
-                    Err((r, s)) => {
-                        self.fail(self.line(n.range.start), r, s);
-                        continue;
-                    }
-                };
-                if delay != 0 && delay != ms {
-                    if alone {
-                        self.refuse(n, Reason::Timing, cause::window_delay());
-                    }
-                    continue;
-                }
-                for c in &n.children {
-                    self.row(tc, slot, c, Some((delay, ms)), slot_line)
-                }
-            } else {
-                self.row(tc, slot, n, None, slot_line)
+            let line = self.line(n.range.start);
+            if let Some(cells) = self.line_row(tc, slot, n, 0, false) {
+                self.push(cells, (line, line));
             }
         }
+    }
+
+    /// A step whose first line is `slot W` (ADR 0067, `scenario-csv.md` 「`.hbt` → CSV」): the
+    /// action, wait and call rows of its lines in line order with the time W, then the rows of
+    /// the expectations under the `slot` line in line order, with the time 0, or W when the step
+    /// has no other row. The source of each row is the `slot` line and the row's own line.
+    fn slot_step(
+        &mut self,
+        tc: u32,
+        no: u32,
+        step: &Node,
+        head: &Node,
+        written: &hbs_script::slot::Slot,
+    ) {
+        self.structural_comment(head);
+        let slot_line = self.line(head.range.start);
+        let lines = &step.children[1..];
+        if lines.is_empty() && head.children.is_empty() {
+            self.refuse(step, Reason::Structure, cause::empty_step());
+            return;
+        }
+        let ms = match values::duration(&written.length, self.reg) {
+            // `slot 0` is no slot (the plan's `slot-length`); a CSV time of 0 is none either.
+            Ok(0) => Err((Reason::Timing, "0 ms".into())),
+            other => other,
+        };
+        let ms = match ms {
+            Ok(ms) => ms,
+            Err((reason, detail)) => {
+                self.fail(slot_line, reason, detail);
+                self.forget_comments(step);
+                return;
+            }
+        };
+        // The direct waits fill W: the CSV of these rows is a plain step, or has no `.hbt` form.
+        let waits = lines
+            .iter()
+            .filter_map(|n| match &n.kind {
+                NodeKind::Wait(v) => values::duration(v, self.reg).ok(),
+                _ => None,
+            })
+            .fold(0u64, u64::saturating_add);
+        if waits >= ms {
+            let (reason, detail) = super::forward::waits_fill_the_slot();
+            self.refuse(head, reason, detail);
+        }
+        let mut rows = Vec::new();
+        for n in lines {
+            let line = self.line(n.range.start);
+            if let Some(cells) = self.line_row(tc, no, n, ms, true) {
+                rows.push((cells, (slot_line, line)));
+            }
+        }
+        let time = if lines.is_empty() { ms } else { 0 };
+        let mut keys: Vec<values::Key> = Vec::new();
+        for c in &head.children {
+            let line = self.line(c.range.start);
+            let key = match &c.kind {
+                NodeKind::Expect(judge) if judge.at_end.is_none() => self.key_of(judge),
+                _ => None,
+            };
+            if key.as_ref().is_some_and(|key| keys.contains(key)) {
+                self.refuse(c, Reason::Structure, cause::same_key());
+                self.forget_comments(c);
+                continue;
+            }
+            if let Some(cells) = self.expectation_row(tc, no, c, time) {
+                rows.push((cells, (slot_line, line)));
+            }
+            for then in &c.children {
+                let at = self.line(then.range.start);
+                if let NodeKind::Then(judge) = &then.kind
+                    && key.is_some()
+                    && self.key_of(judge) != key
+                {
+                    self.refuse(then, Reason::Structure, cause::then_key());
+                    self.forget_comments(then);
+                    continue;
+                }
+                if let Some(cells) = self.expectation_row(tc, no, then, time) {
+                    rows.push((cells, (slot_line, at)));
+                }
+            }
+            keys.extend(key);
+        }
+        for (cells, source) in rows {
+            self.push(cells, source);
+        }
+    }
+
+    /// The key an event expectation watches, when its reading is an event and its arguments'
+    /// values bind.
+    fn key_of(&self, judge: &Judge) -> Option<values::Key> {
+        let Operand::Reading {
+            role,
+            reading,
+            field: None,
+            args,
+        } = &judge.condition.left
+        else {
+            return None;
+        };
+        let (id, _) = self.roles.get(&role.value)?;
+        let decl = self.reg.type_by_id(id)?.reading(&reading.value)?;
+        // Only an event has a key: a level line has its own refusal.
+        if decl.class != hbs_catalog::ReadingClass::Event {
+            return None;
+        }
+        let member = values::Member {
+            params: &decl.params,
+            expected: None,
+        };
+        let given = args
+            .iter()
+            .map(|a| {
+                let ty = values::expected_type(&member, &a.name.value)?;
+                let value = crate::value::literal(&a.value, ty, self.reg.units()).ok()?;
+                Some((a.name.value.clone(), value))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(values::Key::new(
+            &role.value,
+            &reading.value,
+            &member,
+            given,
+        ))
+    }
+
+    /// The comments in the lines of `node` and under it: a refused line's own, so that they are
+    /// not refused again as loose comments (FR-VER-8).
+    fn forget_comments(&mut self, node: &Node) {
+        let first = self.line(node.range.start);
+        let mut last = node;
+        while let Some(child) = last.children.last() {
+            last = child;
+        }
+        let end = self.line(last.range.start);
+        self.comments.retain(|line, _| *line < first || *line > end);
+    }
+
+    fn push(&mut self, cells: [String; 6], source: (usize, usize)) {
+        let row = CsvRow {
+            line: self.rows.len() + 2,
+            record: cells::emit(&cells),
+            cells,
+            source,
+        };
+        self.rows.push(row);
     }
     fn structural_comment(&mut self, n: &Node) {
         let line = self.line(n.range.start);
@@ -289,13 +418,18 @@ impl Writer<'_> {
         }
         Ok(description)
     }
-    fn row(&mut self, tc: u32, slot: u32, n: &Node, window: Option<(u64, u64)>, slot_line: usize) {
-        if !n.children.is_empty() {
-            self.refuse(n, Reason::Structure, cause::lines_under());
-            return;
-        }
-        match self.description(n).and_then(|description| {
-            let (cmd, params) = self.fields(n, window)?;
+    /// The cells of a row of `n` with the time `time` and the fields `fields` gives, or its
+    /// refusal on its line.
+    fn row(
+        &mut self,
+        tc: u32,
+        slot: u32,
+        n: &Node,
+        time: u64,
+        fields: impl FnOnce(&mut Self) -> Result<(String, String), Problem>,
+    ) -> Option<[String; 6]> {
+        let cells = self.description(n).and_then(|description| {
+            let (cmd, params) = fields(self)?;
             if params.contains(['\n', '\r']) {
                 return Err((Reason::Structure, params.into()));
             }
@@ -304,31 +438,56 @@ impl Writer<'_> {
                 slot.to_string(),
                 cmd,
                 params,
-                window.map_or(0, |(_, end)| end).to_string(),
+                time.to_string(),
                 description,
             ])
-        }) {
-            Ok(fields) => {
-                let row = CsvRow {
-                    line: self.rows.len() + 2,
-                    record: cells::emit(&fields),
-                    cells: fields,
-                    source: (slot_line, self.line(n.range.start)),
-                };
-                self.rows.push(row)
+        });
+        match cells {
+            Ok(cells) => Some(cells),
+            Err((r, msg)) => {
+                self.fail(self.line(n.range.start), r, msg);
+                None
             }
-            Err((r, msg)) => self.fail(self.line(n.range.start), r, msg),
         }
     }
-    fn fields(
+
+    /// The row of a line of a step: an action, a wait or a call. A window at block position is
+    /// no CSV slot (judgment J164): it is refused with its lines.
+    fn line_row(
         &mut self,
+        tc: u32,
+        slot: u32,
         n: &Node,
-        window: Option<(u64, u64)>,
-    ) -> Result<(String, String), Problem> {
+        time: u64,
+        in_slot: bool,
+    ) -> Option<[String; 6]> {
+        if let NodeKind::Within(_) = n.kind {
+            self.refuse(n, Reason::Structure, cause::block_window());
+            self.forget_comments(n);
+            return None;
+        }
+        if !n.children.is_empty() {
+            self.refuse(n, Reason::Structure, cause::lines_under());
+            return None;
+        }
+        self.row(tc, slot, n, time, |w| w.fields(n, in_slot))
+    }
+
+    /// The row of a line under a `slot` line: an event expectation and each of its `then`
+    /// lines, an end read, an absence.
+    fn expectation_row(&mut self, tc: u32, slot: u32, n: &Node, time: u64) -> Option<[String; 6]> {
+        self.row(tc, slot, n, time, |w| w.expectation(n))
+    }
+
+    fn fields(&mut self, n: &Node, in_slot: bool) -> Result<(String, String), Problem> {
         let bad = || (Reason::Structure, cause::no_form());
-        match (&n.kind, window) {
-            (NodeKind::Wait(v), None) => {
+        match &n.kind {
+            NodeKind::Wait(v) => {
                 let ms = values::duration(v, self.reg)?;
+                // In a slot the row's time is W: the direct wait is its parameter, never 0.
+                if in_slot && ms == 0 {
+                    return Err((Reason::Timing, "0 ms".into()));
+                }
                 let map =
                     values::reverse_map(self.reg, &CsvKind::Wait, None, "", "wait", |_| true)?;
                 let params = match map.keys().next() {
@@ -337,7 +496,7 @@ impl Writer<'_> {
                 };
                 Ok((map.names[0].clone(), params))
             }
-            (NodeKind::Action(a), None) if a.vendor.is_none() => {
+            NodeKind::Action(a) if a.vendor.is_none() => {
                 let row = self.member_row(
                     CsvKind::Action,
                     &a.role.value,
@@ -366,75 +525,110 @@ impl Writer<'_> {
             }
             // Version 2 (ADR 0056): a call of a group or a code command that takes no role, when
             // a pack maps a command of its name. A call no map names has no CSV form, as before.
-            (NodeKind::Call(call), None) if self.mapped_call(call) => self.call_row(call),
-            (NodeKind::Expect(j), Some((delay, ms))) if j.hold.is_none() => {
-                let Operand::Reading {
-                    role,
-                    reading,
-                    field: None,
-                    args,
-                } = &j.condition.left
-                else {
-                    return Err((Reason::Structure, cause::expect_source()));
-                };
-                let (id, _) = self
-                    .roles
-                    .get(&role.value)
-                    .ok_or_else(|| (Reason::Unresolved, role.value.as_str().into()))?;
-                let device = self.reg.type_by_id(id).ok_or_else(bad)?;
-                let decl = device
-                    .reading(&reading.value)
-                    .ok_or_else(|| (Reason::Unresolved, reading.value.as_str().into()))?;
-                let kind = if decl.class == hbs_catalog::ReadingClass::Event {
-                    if delay != 0 {
-                        return Err((Reason::Timing, format!("{delay} ms").into()));
-                    }
-                    CsvKind::Event
-                } else {
-                    return Err((Reason::Timing, format!("{ms} ms").into()));
-                };
-                // A reading the packs map to no CSV command has no mapping, whatever its test:
-                // the missing map is the cause (FR-VER-8).
-                let map = values::reverse_map(
-                    self.reg,
-                    &kind,
-                    Some(id),
-                    role.value.as_str(),
-                    reading.value.as_str(),
-                    |m| constants_fit(self.reg, m, args),
-                )?;
-                // A map with the ends of a range (version 2) takes a range; one with `expected`
-                // takes one value, a quantity as the range of that one value.
-                let ranged = map.key_for(EXPECTED_MIN).is_some();
-                let expected = match &j.condition.test {
-                    ConditionTest::Occurs => None,
-                    ConditionTest::InRange { low, high } if ranged => {
-                        Some(Expected::Range(low, high))
-                    }
-                    ConditionTest::InRange { low, high }
-                        if matches!(low.value, ValueExpr::Quantity { .. })
-                            && self.doc.text(low.range) == self.doc.text(high.range) =>
-                    {
-                        Some(Expected::Value(low))
-                    }
-                    ConditionTest::Compare { op, value }
-                        if op.value == CompareOp::Eq
-                            && !matches!(value.value, ValueExpr::Quantity { .. }) =>
-                    {
-                        Some(Expected::Value(value))
-                    }
-                    _ => return Err((Reason::Structure, cause::expect_test())),
-                };
-                self.member_row(kind, &role.value, &reading.value, args, None, expected)
-            }
+            NodeKind::Call(call) if self.mapped_call(call) => self.call_row(call),
             // A draft's `unconverted` line (ADR 0056) is its own cause: its row did not convert.
-            (NodeKind::Unconverted(_), _) => Err((Reason::Structure, cause::unconverted())),
+            NodeKind::Unconverted(_) => Err((Reason::Structure, cause::unconverted())),
             // Package FX-ASK1 (ADR 0038 decision 4): a person's answer has no CSV form.
-            (NodeKind::Ask(_) | NodeKind::Operator(_), _) => {
-                Err((Reason::Structure, cause::person()))
-            }
+            NodeKind::Ask(_) | NodeKind::Operator(_) => Err((Reason::Structure, cause::person())),
             _ => Err(bad()),
         }
+    }
+
+    /// The command and the `Params` cell of a line under a `slot` line (ADR 0067): an event
+    /// `expect` or `then` (`observe = "event"`), `expect … at end` of a level
+    /// (`observe = "level-end"`), a `never` without a condition of an event
+    /// (`observe = "absent"`). Any other line there has no CSV form.
+    fn expectation(&mut self, n: &Node) -> Result<(String, String), Problem> {
+        /// What the line is in CSV.
+        enum Want {
+            Event,
+            End,
+            Absent,
+        }
+        let (judge, want) = match &n.kind {
+            NodeKind::Expect(j) if j.at_end.is_some() => (j, Want::End),
+            NodeKind::Expect(j) | NodeKind::Then(j) => (j, Want::Event),
+            NodeKind::Never(j) => (j, Want::Absent),
+            NodeKind::Unconverted(_) => return Err((Reason::Structure, cause::unconverted())),
+            NodeKind::Ask(_) | NodeKind::Operator(_) => {
+                return Err((Reason::Structure, cause::person()));
+            }
+            _ => return Err((Reason::Structure, cause::no_form())),
+        };
+        if judge.hold.is_some() {
+            return Err((Reason::Structure, cause::no_form()));
+        }
+        let Operand::Reading {
+            role,
+            reading,
+            field: None,
+            args,
+        } = &judge.condition.left
+        else {
+            return Err((Reason::Structure, cause::expect_source()));
+        };
+        let (id, _) = self
+            .roles
+            .get(&role.value)
+            .ok_or_else(|| (Reason::Unresolved, role.value.as_str().into()))?;
+        let id = id.clone();
+        let device = self
+            .reg
+            .type_by_id(&id)
+            .ok_or_else(|| (Reason::Unresolved, id.to_string().into()))?;
+        let decl = device
+            .reading(&reading.value)
+            .ok_or_else(|| (Reason::Unresolved, reading.value.as_str().into()))?;
+        let event = decl.class == hbs_catalog::ReadingClass::Event;
+        let kind = match want {
+            Want::Event if event => CsvKind::Event,
+            Want::Event => return Err((Reason::Structure, cause::level_in_slot())),
+            Want::End if !event => CsvKind::LevelEnd,
+            Want::End => return Err((Reason::Structure, cause::end_read_event())),
+            Want::Absent if event && matches!(judge.condition.test, ConditionTest::Occurs) => {
+                CsvKind::Absent
+            }
+            Want::Absent => return Err((Reason::Structure, cause::absence())),
+        };
+        // The line resolves before its map is looked for (BB3 FN-F1), and a reading the packs
+        // map to no CSV command has no mapping, whatever its test (FR-VER-8).
+        values::declared(
+            self.reg,
+            &kind,
+            &id,
+            role.value.as_str(),
+            &reading.value,
+            args,
+        )?;
+        let map = values::reverse_map(
+            self.reg,
+            &kind,
+            Some(&id),
+            role.value.as_str(),
+            reading.value.as_str(),
+            |m| constants_fit(self.reg, m, args),
+        )?;
+        // A map with the ends of a range (version 2) takes a range; one with `expected` takes
+        // one value, a quantity as the range of that one value. An absence takes none.
+        let ranged = map.key_for(EXPECTED_MIN).is_some();
+        let expected = match &judge.condition.test {
+            ConditionTest::Occurs if kind != CsvKind::LevelEnd => None,
+            ConditionTest::InRange { low, high } if ranged => Some(Expected::Range(low, high)),
+            ConditionTest::InRange { low, high }
+                if matches!(low.value, ValueExpr::Quantity { .. })
+                    && self.doc.text(low.range) == self.doc.text(high.range) =>
+            {
+                Some(Expected::Value(low))
+            }
+            ConditionTest::Compare { op, value }
+                if op.value == CompareOp::Eq
+                    && !matches!(value.value, ValueExpr::Quantity { .. }) =>
+            {
+                Some(Expected::Value(value))
+            }
+            _ => return Err((Reason::Structure, cause::expect_test())),
+        };
+        self.member_row(kind, &role.value, &reading.value, args, None, expected)
     }
     fn member_row(
         &mut self,
@@ -609,9 +803,10 @@ fn roles_read(node: &Node, found: &mut BTreeSet<Name>) {
         NodeKind::Start(start) => {
             found.insert(start.role.value.clone());
         }
-        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
-            operand(&judge.condition.left, found)
-        }
+        NodeKind::Expect(judge)
+        | NodeKind::Always(judge)
+        | NodeKind::Never(judge)
+        | NodeKind::Then(judge) => operand(&judge.condition.left, found),
         NodeKind::WaitUntil { condition, .. } | NodeKind::Watch { condition, .. } => {
             operand(&condition.left, found)
         }
@@ -660,16 +855,46 @@ mod cause {
             "줄이 없는 step에는 CSV 행이 없음"
         )
     }
-    pub(super) fn window_alone() -> LocalizedText {
+    pub(super) fn no_continue() -> LocalizedText {
         human_text!(
-            "a window is a CSV slot only as the step's one line, with full and one line under it",
-            "창은 step의 유일한 줄이고 full이며 아래에 줄이 하나일 때만 CSV 슬롯이 됨"
+            "a CSV test goes on after a failure: write on fail continue",
+            "CSV는 실패 뒤에도 다음 슬롯을 돎: on fail continue를 씀"
         )
     }
-    pub(super) fn window_delay() -> LocalizedText {
+    pub(super) fn block_window() -> LocalizedText {
         human_text!(
-            "a window's delay other than zero or its length has no CSV time",
-            "0도 길이도 아닌 창의 지연에는 CSV 시간이 없음"
+            "a window at block position is no CSV slot: write slot",
+            "블록 자리의 창은 CSV 슬롯이 아님: slot으로 씀"
+        )
+    }
+    pub(super) fn same_key() -> LocalizedText {
+        human_text!(
+            "a second expectation of the key of an expectation before it in the slot is a CSV row only as a then line",
+            "슬롯에서 앞 기대와 같은 열쇠의 기대는 then 줄일 때만 CSV 행이 됨"
+        )
+    }
+    pub(super) fn then_key() -> LocalizedText {
+        human_text!(
+            "a then line is a CSV row only with the key of its expect line",
+            "then 줄은 그 expect 줄과 같은 열쇠일 때만 CSV 행이 됨"
+        )
+    }
+    pub(super) fn level_in_slot() -> LocalizedText {
+        human_text!(
+            "an expectation of a level in a slot is a CSV row only as an end read: write at end",
+            "슬롯 안의 레벨 기대는 끝 읽기일 때만 CSV 행이 됨: at end를 씀"
+        )
+    }
+    pub(super) fn end_read_event() -> LocalizedText {
+        human_text!(
+            "an end read reads a level, not an event",
+            "끝 읽기는 사건이 아니라 레벨을 읽음"
+        )
+    }
+    pub(super) fn absence() -> LocalizedText {
+        human_text!(
+            "a CSV absence is a never line of an event without a condition",
+            "CSV의 부재 기대는 조건 없는 사건의 never 줄뿐임"
         )
     }
     pub(super) fn lines_under() -> LocalizedText {

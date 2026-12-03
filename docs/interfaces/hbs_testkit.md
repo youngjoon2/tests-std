@@ -623,7 +623,7 @@ pub fn supervise_alone(test_name: &str, limits: Limits) -> Role;
   - 혼자 사례의 순서나 시작 시각이 정해진다. libtest가 시험을 고르는 차례와 앞선 사례의 끝에 달렸다.
   - 제품의 기한이 늘어난다. 기한은 그대로이고, 사례가 그 기한 안에 할 일을 다른 사례의 부하 없이 한다.
 - **비용.** 혼자 사례가 도는 동안 같은 프로세스의 다른 감독된 사례는 기다린다. 혼자 사례가 많으면 시험 실행 파일 전체가 그만큼 길어진다. 판정을 제품의 기한이 정하는 사례에만 쓴다.
-- **쓰는 곳.** `hbs_cli`의 `tests/pack_commands`(다섯), `tests/fx_conf`(셋)(`hbs_cli.md`의 「꾸러미 FU3-CONF」), `hbs_link`의 `tests/conformance_process`(일곱, `hbs_link.md`의 「꾸러미 FU3-CONF」).
+- **쓰는 곳.** `hbs_cli`의 `tests/pack_commands`(열셋: 꾸러미 LOAD-7이 제품 템플릿과 데모의 한 사례를 팩마다 아홉으로 나눴다), `tests/fx_conf`(셋)(`hbs_cli.md`의 「꾸러미 FU3-CONF」), `hbs_link`의 `tests/conformance_process`(일곱, `hbs_link.md`의 「꾸러미 FU3-CONF」).
 
 | 무엇 | 시험 |
 |---|---|

@@ -40,7 +40,9 @@ fn an_event_that_decides_the_window_ends_it_on_a_bench() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.permit();
     // `ALARM ON\n` and `START\n` (15 bytes), then `STOP\n`, the end's `STOP\n` and `STATE?\n`.
     let peer = case.peer(

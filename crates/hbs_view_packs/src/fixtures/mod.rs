@@ -47,3 +47,8 @@ pub fn rows(panel: &PacksPanel) -> Vec<SharedString> {
         .map(|item| item.label.clone())
         .collect()
 }
+/// The user pack place the assembly gave the panel (package PKG-HINT-G: an app test holds it to
+/// the inputs' place).
+pub fn user_pack_place(panel: &PacksPanel) -> Option<Arc<Path>> {
+    panel.user_packs.clone()
+}

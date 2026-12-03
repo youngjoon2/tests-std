@@ -176,6 +176,8 @@ pub struct Models {
 struct Language {
     registries: Entity<Registries>,
     analysis: Entity<Analysis>,
+    /// The user pack place of the inputs' pack places, when they name one.
+    user_packs: Option<std::sync::Arc<std::path::Path>>,
 }
 
 impl Models {
@@ -229,6 +231,13 @@ impl Models {
     /// none (`AppInputs::with_pack_places`).
     pub fn registries(&self) -> Option<&Entity<Registries>> {
         self.language.as_ref().map(|language| &language.registries)
+    }
+
+    /// The user pack place of the inputs' pack places (`PackPlaceInputs::user`): the pack
+    /// manager names it in an off button's next step (package PKG-HINT-G). `None` when the
+    /// inputs named no pack places or no user place.
+    pub fn user_packs(&self) -> Option<&std::sync::Arc<std::path::Path>> {
+        self.language.as_ref()?.user_packs.as_ref()
     }
 
     /// The analysis of the open documents (49.20); `None` exactly when
@@ -350,6 +359,7 @@ impl Assembly {
         // Part 2 (49.20): the registry supply over the pack places and the analysis, after the
         // services they follow.
         let language = inputs.pack_places().map(|places| {
+            let user_packs = places.user().cloned();
             let places = places.clone();
             let registries =
                 cx.new(|cx| Registries::new(places, project.clone(), documents.clone(), cx));
@@ -365,6 +375,7 @@ impl Assembly {
             Language {
                 registries,
                 analysis,
+                user_packs,
             }
         });
         let models = Models {
