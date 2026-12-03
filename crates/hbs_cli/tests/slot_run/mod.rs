@@ -11,6 +11,10 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use hbs_record::EventBody;
+use hbs_record::version6::{SlotAnchor, SlotEvent};
+use hbs_schema::Nanos;
+
 use crate::support::{self, Simulator, supervised};
 
 const TEST: &str = include_str!("../../../../fixtures/s13/slot/csv/d_same_slot.hbt");
@@ -68,15 +72,46 @@ fn run(hbs: &Path, project: &Path, dut: &str) -> (Option<i64>, String, PathBuf) 
     (ran.exit_code, text(&ran.stdout), folder)
 }
 
-/// The record's line of kind `k` whose step is at `line` of the test file.
-fn line_of(lines: &[String], k: &str, line: u32) -> String {
-    let kind = format!("{{\"k\":\"{k}\",");
-    let at = format!("\"line\":{line},");
+/// The record in `folder`, read as typed lines.
+fn record(folder: &Path) -> Vec<EventBody> {
+    hbs_run_store::read_run(folder)
+        .unwrap_or_else(|error| panic!("{error:?}"))
+        .events
+        .into_iter()
+        .map(|event| event.body)
+        .collect()
+}
+
+/// The record version its header states.
+fn version(lines: &[EventBody]) -> u32 {
+    match lines.first() {
+        Some(EventBody::Header(header)) => header.record,
+        other => panic!("a header first: {other:?}"),
+    }
+}
+
+/// The verdict word of the verdict line of the step at `line`.
+fn verdict_at(lines: &[EventBody], line: u32) -> &'static str {
     lines
         .iter()
-        .find(|written| written.starts_with(&kind) && written.contains(&at))
-        .unwrap_or_else(|| panic!("no {k} line at {line}: {lines:#?}"))
-        .clone()
+        .find_map(|body| match body {
+            EventBody::Verdict(verdict) if verdict.step.line == line => {
+                Some(verdict.verdict.kind().as_str())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no verdict line at {line}: {lines:#?}"))
+}
+
+/// The `slot` line whose step is at `line`.
+fn slot_at(lines: &[EventBody], line: u32) -> &SlotEvent {
+    lines
+        .iter()
+        .find_map(|body| match body {
+            EventBody::Slot(slot) if slot.step.line == line => Some(slot),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no slot line at {line}: {lines:#?}"))
 }
 
 /// The slot's lines pass on `gw` (exit 0, the slot kept its time) and the line of `BUS_C` fails
@@ -94,21 +129,20 @@ fn a_test_with_a_slot_runs_to_its_end_in_the_simulator() {
     let (code, out, folder) = run(&hbs, &project, "gw");
     assert_eq!(code, Some(0), "{out}");
     assert!(out.contains("[시뮬레이션 실행] 통과: 1\n"), "{out}");
-    let lines = support::record_lines(&folder);
-    assert!(lines[0].contains("\"record\":6,"), "{}", lines[0]);
+    let lines = record(&folder);
+    assert_eq!(version(&lines), 6);
     for line in [9, 11] {
-        let judged = line_of(&lines, "verdict", line);
-        assert!(judged.contains("\"verdict\":\"pass\""), "{judged}");
+        assert_eq!(verdict_at(&lines, line), "pass");
     }
-    let slot = line_of(&lines, "slot", 7);
-    for member in [
-        "\"length\":10000000,",
-        "\"anchor\":\"start\",",
-        "\"nominal\":[0,10000000],",
-        "\"held_to\":10000000,",
-    ] {
-        assert!(slot.contains(member), "{member}: {slot}");
-    }
+    let slot = slot_at(&lines, 7);
+    assert_eq!(slot.length, 10_000_000);
+    assert_eq!(slot.anchor, SlotAnchor::Start);
+    assert_eq!(
+        (slot.nominal.start, slot.nominal.end),
+        (Nanos(0), Nanos(10_000_000))
+    );
+    assert_eq!(slot.held_to, Some(Nanos(10_000_000)));
+    assert!(slot.overrun.is_none());
     let csv = support::run_hbs(
         &hbs,
         &[
@@ -129,8 +163,8 @@ fn a_test_with_a_slot_runs_to_its_end_in_the_simulator() {
     let (code, out, folder) = run(&hbs, &project, "gw_late");
     assert_eq!(code, Some(1), "{out}");
     assert!(out.contains("[시뮬레이션 실행] 실패: 1\n"), "{out}");
-    let lines = support::record_lines(&folder);
-    assert!(line_of(&lines, "verdict", 9).contains("\"verdict\":\"pass\""));
-    assert!(line_of(&lines, "verdict", 11).contains("\"verdict\":\"fail\""));
-    assert!(line_of(&lines, "slot", 7).contains("\"held_to\":10000000,"));
+    let lines = record(&folder);
+    assert_eq!(verdict_at(&lines, 9), "pass");
+    assert_eq!(verdict_at(&lines, 11), "fail");
+    assert_eq!(slot_at(&lines, 7).held_to, Some(Nanos(10_000_000)));
 }

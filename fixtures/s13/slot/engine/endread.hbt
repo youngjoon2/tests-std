@@ -1,6 +1,7 @@
 uses can BUS_A
 uses can BUS_B
 test End read
+  on fail continue
   step 1
     slot 10 ms
       expect BUS_B.state == on at end

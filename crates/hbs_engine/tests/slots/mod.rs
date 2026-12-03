@@ -532,41 +532,6 @@ fn run_text(text: &str, case: &Case) -> Vec<EventBody> {
     drive(&mut engine, started(&roles(text)), &mut port).lines
 }
 
-/// The cases of the hand file whose expected lines do not agree with ADR 0067 decision 7 and
-/// design O9: their tests have no `on fail` line, so they stop on a failure (`on fail stop`),
-/// and a line of their slot fails; the hand file lists the step left `ran_to_end` and the steps
-/// after it run, as if the test went on after the failure. The hand file's own cases `fail_stop`
-/// and `fail_continue`, and `hbs_engine.md` "SLOT-C" (실패 뒤), say the stop comes at the slot's
-/// end: the step is left `stopped_on_fail` and no step after it is entered. Reported to the lead
-/// session (package SLOT-N2).
-const STOPPED_ON_A_FAILURE: [&str; 7] = [
-    "overrun",
-    "ordered_in_order",
-    "ordered_swapped",
-    "ordered_one",
-    "ordered_between",
-    "ordered_more",
-    "end_read",
-];
-
-/// The lines a case of [`STOPPED_ON_A_FAILURE`] gives under decision 7: the hand lines to the
-/// first `slot` line, then its step's `leave` with the flow `stopped_on_fail`, and nothing after
-/// it. The hand lines after that stop are held by the variants of the cases whose slot lines
-/// all pass ([`an_overrun_alone_leaves_a_pass_and_exit_code_zero`],
-/// [`a_slot_after_an_end_read_starts_at_the_reply`]).
-fn stopped_on_a_failure(expected: &[String]) -> Vec<String> {
-    let slot = expected
-        .iter()
-        .position(|line| line.starts_with("slot "))
-        .unwrap_or_else(|| panic!("a slot line: {expected:?}"));
-    let mut lines = expected[..=slot].to_vec();
-    let leave = expected
-        .get(slot + 1)
-        .unwrap_or_else(|| panic!("a leave after the slot line: {expected:?}"));
-    lines.push(leave.replace("flow=ran_to_end", "flow=stopped_on_fail"));
-    lines
-}
-
 /// Acceptance 1: every case of `engine/cases.timeline` gives the lines it lists, in record
 /// order, and none it says is absent; the record folds as a record of version 6, each verdict
 /// line a line of its test with its notes, each overran slot the test's warning. Catches a grid
@@ -583,11 +548,7 @@ fn every_case_of_the_hand_timeline() {
     let mut wrong = Vec::new();
     for case in &cases {
         let lines = run(case);
-        let expected = if STOPPED_ON_A_FAILURE.contains(&case.name.as_str()) {
-            stopped_on_a_failure(&case.expected)
-        } else {
-            case.expected.clone()
-        };
+        let expected = case.expected.clone();
         let found = listed(&lines);
         if found != expected {
             wrong.push(format!(
@@ -633,18 +594,17 @@ fn every_case_of_the_hand_timeline() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Acceptance 4 (judgment J164) and the tail of the case `overrun`: with an event on `BUS_C`
-/// too, every line of the overran slot passes, each with its note; the step is left
-/// `ran_to_end`, and the next slot starts where the walk reached it (`after_overrun`) with its
-/// whole W, as the hand file lists. The run folds to a pass with exit code 0 and the slot as
+/// Acceptance 4 (judgment J164), a variant of the case `overrun`: with an event on `BUS_C` too,
+/// every line of the overran slot passes, each with its note; the step is left `ran_to_end`,
+/// and the next slot starts where the walk reached it (`after_overrun`) with its whole W. The run folds to a pass with exit code 0 and the slot as
 /// the test's warning. Catches an overrun that turns a verdict or the exit code, and a slot
 /// after an overrun on the grid.
 #[test]
 fn an_overrun_alone_leaves_a_pass_and_exit_code_zero() {
     let mut case = cases()
         .into_iter()
-        .find(|case| case.name == "overrun")
-        .unwrap_or_else(|| panic!("the case overrun"));
+        .find(|case| case.file == "overrun.hbt")
+        .unwrap_or_else(|| panic!("the case of overrun.hbt"));
     case.events.push(Event {
         from: 3_000_000,
         to: 3_000_000,
@@ -658,10 +618,15 @@ fn an_overrun_alone_leaves_a_pass_and_exit_code_zero() {
         .expected
         .iter()
         .map(|line| {
-            if line == "verdict 8 fail notes=slot_overrun" {
-                "verdict 8 pass value=01 notes=slot_overrun".to_owned()
-            } else {
-                line.clone()
+            // Every slot line passes: the step runs to its end (ADR 0067 decision 7).
+            match line.as_str() {
+                "verdict 9 fail notes=slot_overrun" => {
+                    "verdict 9 pass value=01 notes=slot_overrun".to_owned()
+                }
+                "leave 6 flow=stopped_on_fail at=12000000" => {
+                    "leave 6 flow=ran_to_end at=12000000".to_owned()
+                }
+                _ => line.clone(),
             }
         })
         .collect();
@@ -679,7 +644,7 @@ fn an_overrun_alone_leaves_a_pass_and_exit_code_zero() {
     );
     assert_eq!(hbs_record::exit_code(&result), ExitCode::Clean);
 }
-/// The tail of the case `end_read` (ADR 0067 decision 6, A4): with the level `on` to the end,
+/// A variant of the case `end_read` (ADR 0067 decision 6, A4): with the level `on` to the end,
 /// the end read passes; the step is left `ran_to_end` after the read, and the next slot starts
 /// at the reply of that read (`after_end_read`), as the hand file lists. Catches a slot after an
 /// end read on the grid (it would start before the read was answered) and an end read that is
@@ -696,10 +661,15 @@ fn a_slot_after_an_end_read_starts_at_the_reply() {
         .expected
         .iter()
         .map(|line| {
-            if line == "verdict 6 fail value=off read_late=0" {
-                "verdict 6 pass value=on read_late=0".to_owned()
-            } else {
-                line.clone()
+            // The end read passes: the step runs to its end (ADR 0067 decision 7).
+            match line.as_str() {
+                "verdict 7 fail value=off read_late=0" => {
+                    "verdict 7 pass value=on read_late=0".to_owned()
+                }
+                "leave 5 flow=stopped_on_fail at=10500000" => {
+                    "leave 5 flow=ran_to_end at=10500000".to_owned()
+                }
+                _ => line.clone(),
             }
         })
         .collect();

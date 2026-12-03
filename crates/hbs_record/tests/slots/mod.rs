@@ -305,8 +305,11 @@ fn the_record_version_cases_name_this_version_last() {
     assert_eq!(cases.next(), Some("hbs-record-version 2"));
     let cases: Vec<&str> = cases.collect();
     let version = |case: &str| -> u32 {
-        case.trim_start_matches("{\"k\":\"header\",\"n\":0,\"record\":")
-            .trim_end_matches(',')
+        // The head of a header line ends in the member of the record version and its comma.
+        case.trim_end_matches(',')
+            .rsplit(':')
+            .next()
+            .unwrap_or_default()
             .parse()
             .unwrap_or_else(|_| panic!("{case}"))
     };
