@@ -362,3 +362,10 @@ impl RunPanel {
 ## CSV 초안의 실행 (꾸러미 CSVD-G, ADR 0056)
 
 고른 테스트 파일의 지금 글에 `unconverted` 줄이 있으면 그 파일의 실행 입력은 `RunInputsReason::Draft`이고 확인은 `쓸 수 없음(<경로> · 초안(변환 안 된 줄 <n>))` / `Unavailable (<path> · Draft (<n> unconverted lines))`이다. 저장을 묻지 않는다(저장해도 돌지 않는다). 시작, 다시 실행, 조작의 시작, 계획 재생, 벤치의 시험 묶음이 같은 이유로 거부된다. 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`.
+
+## SLOT-G · 실행의 끝에 슬롯 시간 넘김 (ADR 0067 결정 4, 판정 J164·J192)
+
+- 끝난 실행의 사실 행(`end_facts`)에 넘긴 슬롯마다 경고 행이 선다. `hbs run`의 결과 줄 2f(`hbs_cli.md` 「SLOT-C」)와 같은 사실이다: `슬롯 시간 넘김 · 2 ms · 줄이 늦음 · <파일> · 4줄 · <테스트 제목>` / `Slot time overrun · 2 ms · Lines late · <file> · line 4 · <title>`. 파일 범위의 슬롯(`FileResult::slot_overruns`)은 제목 대신 `파일 범위` / `File scope`다. 낱말은 결과 보기와 같은 `hbs_runs::slot_overrun_text_in`이다.
+- 자리는 끊긴 테스트 행 다음, 실행하지 않은 테스트 행 앞이다. 다른 무리처럼 `END_FACTS_MAX`개까지 보이고 나머지는 `외 n건 · 결과에 있음` 한 행이다.
+- 판정 줄이 없는 슬롯(동작만, 유지만)의 넘김도 선다(`TestResult::slot_overruns`). 넘김은 판정이 아니므로 판정의 수(`판정 · 통과 1`)와 그 아이콘은 그대로다.
+- 시험: `tests/run/slot_g.rs`(테스트와 파일 범위의 넘김 행, 판정의 수, 두 언어).

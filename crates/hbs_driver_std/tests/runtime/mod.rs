@@ -1,6 +1,7 @@
 #![cfg(test)]
 mod modbus_tcp;
 mod relay_eof;
+mod shipped;
 mod slcan;
 use hbs_testkit::{Limits, Role, Started};
 use std::{
@@ -293,41 +294,6 @@ fn finish(mut process: Started) {
 }
 
 #[test]
-fn five_shipped_packs_initialize_with_exact_bytes_and_reject_wrong_digest() {
-    if hbs_testkit::supervise(
-        "runtime::five_shipped_packs_initialize_with_exact_bytes_and_reject_wrong_digest",
-        LIMITS,
-    ) == Role::Supervisor
-    {
-        return;
-    }
-    for family in [
-        "ascii_relay",
-        "hex_relay",
-        "modbus_relay",
-        "scpi_supply",
-        "demo",
-    ] {
-        let layout = Layout::new(family);
-        let mut process = layout.start();
-        let answer = initialize(&mut process, &layout.hash);
-        assert!(answer.contains(data("adapter_name")), "{family}: {answer}");
-        assert!(answer.contains(&layout.hash));
-        send(&mut process, 2, "shutdown", "{}");
-        assert!(reply(&mut process, 2).contains(data("empty_result")));
-        assert_eq!(process.finish().exit_code, Some(0));
-        let mut process = layout.start();
-        let answer = initialize(&mut process, &"a".repeat(64));
-        assert!(answer.contains(data("has_error")), "{answer}");
-        assert!(!answer.contains(data("has_adapter")));
-        open(&mut process, &layout, "tunnel:EXAMPLE0001", "");
-        assert!(reply(&mut process, 2).contains("initialize must be first"));
-        assert_eq!(process.finish().exit_code, Some(0));
-        layout.remove();
-    }
-}
-
-#[test]
 fn failed_pre_action_error_check_refuses_without_sending_the_main_action() {
     if hbs_testkit::supervise(
         "runtime::failed_pre_action_error_check_refuses_without_sending_the_main_action",
@@ -431,56 +397,68 @@ fn actual_loopback_identify_readings_and_safe_verbs_match_hand_bytes() {
     layout.remove();
 }
 
-#[test]
-fn mismatched_and_absent_replies_preserve_failure_and_never_resend() {
-    if hbs_testkit::supervise(
-        "runtime::mismatched_and_absent_replies_preserve_failure_and_never_resend",
-        LIMITS,
-    ) == Role::Supervisor
-    {
+/// One supervised case per reply (package LOAD-9): the mismatched and the absent reply ran one
+/// after another in one case of 30 s before, which the load of other builds and tests brought
+/// near its limit.
+fn a_failed_reply_is_kept_and_never_resent(test: &str, response: &[u8]) {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
         return;
     }
-    for response in [b"nonsense\n".to_vec(), Vec::new()] {
-        let layout = Layout::new("ascii_relay");
-        let journal = layout.scratch.join("raw.journal");
-        let peer = hbs_testkit::loopback_peer(
-            vec![hbs_testkit::Exchange {
-                receive: 12,
-                reply: response.clone(),
-            }],
-            &journal,
-            Duration::from_secs(25),
-        );
-        let mut process = layout.start();
-        assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
-        open(
-            &mut process,
-            &layout,
-            &format!("tcp:127.0.0.1:{}", peer.port()),
-            "",
-        );
-        let answer = reply(&mut process, 2);
-        assert!(answer.contains(data("no_identity")));
-        assert!(answer.contains(data("no_sent")));
-        safe_plan(&mut process, "1", "open");
-        invoke(&mut process, 4, "state", "1", "{}");
-        let answer = reply(&mut process, 4);
-        assert!(answer.contains("outcome_unknown"), "{answer}");
-        assert!(!answer.contains(data("has_values")));
-        if !response.is_empty() {
-            assert!(answer.contains("6e6f6e73656e73650a"), "{answer}");
-        }
-        send(&mut process, 5, "device.safe", data("safe_request"));
-        assert!(reply(&mut process, 5).contains(data("safe_commanded")));
-        finish(process);
-        peer.finish();
-        let raw = std::fs::read_to_string(journal).unwrap();
-        assert_eq!(
-            raw.lines().skip(1).collect::<Vec<_>>(),
-            ["relay read 1", "relay off 1"]
-        );
-        layout.remove();
+    let layout = Layout::new("ascii_relay");
+    let journal = layout.scratch.join("raw.journal");
+    let peer = hbs_testkit::loopback_peer(
+        vec![hbs_testkit::Exchange {
+            receive: 12,
+            reply: response.to_vec(),
+        }],
+        &journal,
+        Duration::from_secs(25),
+    );
+    let mut process = layout.start();
+    assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
+    open(
+        &mut process,
+        &layout,
+        &format!("tcp:127.0.0.1:{}", peer.port()),
+        "",
+    );
+    let answer = reply(&mut process, 2);
+    assert!(answer.contains(data("no_identity")));
+    assert!(answer.contains(data("no_sent")));
+    safe_plan(&mut process, "1", "open");
+    invoke(&mut process, 4, "state", "1", "{}");
+    let answer = reply(&mut process, 4);
+    assert!(answer.contains("outcome_unknown"), "{answer}");
+    assert!(!answer.contains(data("has_values")));
+    if !response.is_empty() {
+        assert!(answer.contains("6e6f6e73656e73650a"), "{answer}");
     }
+    send(&mut process, 5, "device.safe", data("safe_request"));
+    assert!(reply(&mut process, 5).contains(data("safe_commanded")));
+    finish(process);
+    peer.finish();
+    let raw = std::fs::read_to_string(journal).unwrap();
+    assert_eq!(
+        raw.lines().skip(1).collect::<Vec<_>>(),
+        ["relay read 1", "relay off 1"]
+    );
+    layout.remove();
+}
+
+#[test]
+fn a_mismatched_reply_preserves_failure_and_is_never_resent() {
+    a_failed_reply_is_kept_and_never_resent(
+        "runtime::a_mismatched_reply_preserves_failure_and_is_never_resent",
+        b"nonsense\n",
+    );
+}
+
+#[test]
+fn an_absent_reply_preserves_failure_and_is_never_resent() {
+    a_failed_reply_is_kept_and_never_resent(
+        "runtime::an_absent_reply_preserves_failure_and_is_never_resent",
+        b"",
+    );
 }
 
 #[test]
@@ -735,10 +713,12 @@ fn eof_during_a_proven_pending_read_runs_saved_safety() {
     layout.remove();
 }
 
+// The SCPI half and the hex half were one case of 30 s before, each with its own pack copy and
+// driver start; the load of other builds and tests brought it near its limit (package LOAD-9).
 #[test]
-fn scpi_requires_opc_and_hex_replies_validate_checksum_and_whole_length() {
+fn scpi_requires_opc_after_the_action_and_the_safe_verb() {
     if hbs_testkit::supervise(
-        "runtime::scpi_requires_opc_and_hex_replies_validate_checksum_and_whole_length",
+        "runtime::scpi_requires_opc_after_the_action_and_the_safe_verb",
         LIMITS,
     ) == Role::Supervisor
     {
@@ -771,6 +751,17 @@ fn scpi_requires_opc_and_hex_replies_validate_checksum_and_whole_length() {
     assert!(reply(&mut process, 5).contains(data("safe_commanded")));
     finish(process);
     layout.remove();
+}
+
+#[test]
+fn hex_replies_validate_checksum_and_whole_length() {
+    if hbs_testkit::supervise(
+        "runtime::hex_replies_validate_checksum_and_whole_length",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
     let layout = Layout::patient("hex_relay");
     let mut process = layout.start();
     initialize(&mut process, &layout.hash);

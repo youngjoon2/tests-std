@@ -475,7 +475,7 @@
   "testBins": {
     "about": "Crates whose integration tests need executables, mostly of other workspace crates: { \"crate\": [\"package with the bin or example\"] }. A crate may name its own package for a test-only executable that its tests run (hbs_adapter: hbs-adapter-rig, N plan OD-44 (a)); cargo builds a package's own bins for its integration tests anyway, so such an entry only builds them earlier. Core mode builds the bins and examples of the listed packages before the tests (hbs_view_bench runs the example approval_session of hbs_cli).",
     "map": {
-      "hbs_cli": ["hbs_simhost", "hbs_testkit", "hbs_driver_std", "hbs_driver_t32", "hbs_adapter", "hbs_cmd_calc"],
+      "hbs_cli": ["hbs_simhost", "hbs_testkit", "hbs_driver_std", "hbs_driver_t32", "hbs_driver_gdb", "hbs_adapter", "hbs_cmd_calc"],
       "hbs_simhost": ["hbs_testkit"],
       "hbs_engine_client": ["hbs_cli", "hbs_simhost", "hbs_testkit"],
       "hbs_link": ["hbs_simhost", "hbs_testkit", "hbs_driver_std"],

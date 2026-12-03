@@ -222,17 +222,16 @@ fn refuses_the_length_and_then_every_normal_request(
     );
 }
 
-#[test]
-fn the_mbap_length_ends_each_reply_so_an_exception_is_a_refusal_and_a_bad_length_loses_the_reply() {
-    // Mutation: the reply's end is taken from the reply template instead of its length field
-    // (the 9-byte exception waits for 11 bytes and times out), the 2..254 bound is dropped (a
-    // length of 0 or 1 reads as a short frame and keeps the association, 255 times out), or
-    // the exception log loses its Modbus TCP wording or its received bytes.
-    if hbs_testkit::supervise(
-        "runtime::modbus_tcp::the_mbap_length_ends_each_reply_so_an_exception_is_a_refusal_and_a_bad_length_loses_the_reply",
-        LIMITS,
-    ) == Role::Supervisor
-    {
+/// One supervised case per hand reply session (package LOAD-9): the three sessions ran one
+/// after another in one case of 30 s before, which the load of other builds and tests brought
+/// near its limit. The hand file holds exactly these three sessions, so none is left unrun.
+//
+// Mutation: the reply's end is taken from the reply template instead of its length field
+// (the 9-byte exception waits for 11 bytes and times out), the 2..254 bound is dropped (a
+// length of 0 or 1 reads as a short frame and keeps the association, 255 times out), or
+// the exception log loses its Modbus TCP wording or its received bytes.
+fn the_mbap_length_ends_the_reply(test: &str, wanted: &str) {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
         return;
     }
     let sessions = reply_sessions();
@@ -243,47 +242,72 @@ fn the_mbap_length_ends_each_reply_so_an_exception_is_a_refusal_and_a_bad_length
             .collect::<Vec<_>>(),
         ["exception", "length_1", "length_255"]
     );
-    for ReplySession {
+    let Some(ReplySession {
         name,
         exchanges,
         refused,
-    } in &sessions
-    {
-        let journal = format!("{name}.journal");
-        let (layout, peer, mut process, _) = opened(exchanges, &journal);
-        let mut id = 4;
-        if *name == "exception" {
-            // The exception reply is the device's refusal, logged with its received bytes.
-            let exception = digits(exchanges[1].1);
-            invoke(&mut process, id, "voltage", "1", "{}");
-            let (_, log) = reply_with_log(
-                &mut process,
-                id,
-                value(REPLIES, "outcome_rejected"),
-                &[
-                    hbs_wire::device::Method::Log.as_str(),
-                    value(REPLIES, "exception_log"),
-                    &format!("received_hex={exception}"),
-                ],
-            );
-            assert!(!log.contains("RTU"), "{log}");
-            // The association stays: the next request reads its value.
-            invoke(&mut process, id + 1, "voltage", "1", "{}");
-            let answer = reply(&mut process, id + 1);
-            assert!(answer.contains(session("voltage_value")), "{answer}");
-            id += 2;
-        }
-        refuses_the_length_and_then_every_normal_request(&mut process, id, refused);
-        finish(process);
-        peer.finish();
-        assert_eq!(
-            journal_bytes(&layout, &journal),
-            exchanges
-                .iter()
-                .flat_map(|(request, _)| bytes(request))
-                .collect::<Vec<_>>(),
-            "{name}"
+    }) = sessions.into_iter().find(|session| session.name == wanted)
+    else {
+        panic!("no hand session {wanted}")
+    };
+    let journal = format!("{name}.journal");
+    let (layout, peer, mut process, _) = opened(&exchanges, &journal);
+    let mut id = 4;
+    if name == "exception" {
+        // The exception reply is the device's refusal, logged with its received bytes.
+        let exception = digits(exchanges[1].1);
+        invoke(&mut process, id, "voltage", "1", "{}");
+        let (_, log) = reply_with_log(
+            &mut process,
+            id,
+            value(REPLIES, "outcome_rejected"),
+            &[
+                hbs_wire::device::Method::Log.as_str(),
+                value(REPLIES, "exception_log"),
+                &format!("received_hex={exception}"),
+            ],
         );
-        layout.remove();
+        assert!(!log.contains("RTU"), "{log}");
+        // The association stays: the next request reads its value.
+        invoke(&mut process, id + 1, "voltage", "1", "{}");
+        let answer = reply(&mut process, id + 1);
+        assert!(answer.contains(session("voltage_value")), "{answer}");
+        id += 2;
     }
+    refuses_the_length_and_then_every_normal_request(&mut process, id, refused);
+    finish(process);
+    peer.finish();
+    assert_eq!(
+        journal_bytes(&layout, &journal),
+        exchanges
+            .iter()
+            .flat_map(|(request, _)| bytes(request))
+            .collect::<Vec<_>>(),
+        "{name}"
+    );
+    layout.remove();
+}
+
+#[test]
+fn an_exception_reply_ends_by_its_mbap_length_and_is_a_refusal() {
+    the_mbap_length_ends_the_reply(
+        "runtime::modbus_tcp::an_exception_reply_ends_by_its_mbap_length_and_is_a_refusal",
+        "exception",
+    );
+}
+
+#[test]
+fn an_mbap_length_of_1_loses_the_reply_and_the_association() {
+    the_mbap_length_ends_the_reply(
+        "runtime::modbus_tcp::an_mbap_length_of_1_loses_the_reply_and_the_association",
+        "length_1",
+    );
+}
+
+#[test]
+fn an_mbap_length_of_255_loses_the_reply_and_the_association() {
+    the_mbap_length_ends_the_reply(
+        "runtime::modbus_tcp::an_mbap_length_of_255_loses_the_reply_and_the_association",
+        "length_255",
+    );
 }

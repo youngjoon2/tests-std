@@ -256,106 +256,133 @@ fn debugger_state_vector_checks_both_readings_and_closes_rsp() {
     check_peer(&journal, b"$?#3f+$?#3f+$?#3f+$?#3f+");
 }
 
-#[test]
-fn refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_and_bytes() {
-    if hbs_testkit::supervise(
-        "native::refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_and_bytes",
-        LIMITS,
-    ) == Role::Supervisor
-    {
+/// One supervised case per fault (package LOAD-9): the four faults ran one after another on one
+/// pack copy in one case of 45 s before, which the load of other builds and tests brought near
+/// its limit. Each case has its own pack copy and peer now.
+fn an_rsp_exchange_fault_preserves_its_outcome_and_bytes(test: &str, fault: &str) {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
         return;
     }
     let pack = pack();
-    for fault in ["remote_error", "deadline", "cancel", "disconnect"] {
-        let journal = pack.dir.join(format!("{fault}.bytes"));
-        let mut script = vec![exchange(b"$?#3f", b"+$S05#b8")];
-        let (op, args, request) = if fault == "cancel" {
-            ("wait_halt", item(RSP, "wait"), b"+$?#3f".as_slice())
-        } else {
-            ("read8", item(RSP, "addr"), b"+$m1000,1#8b".as_slice())
-        };
-        let reply_bytes: &[u8] = match fault {
-            "remote_error" => b"+$E01#a6",
-            "disconnect" => b"",
-            _ => b"+",
-        };
-        script.push(exchange(request, reply_bytes));
-        if fault == "cancel" {
-            script.push(exchange(b"", b"$S02#b5"));
-        } else if fault == "remote_error" {
-            script.push(exchange(b"+$c#63", b"+"));
-            script.push(exchange(b"\x03", b"$S02#b5"));
-        }
-        let remote = if fault == "disconnect" {
-            hbs_testkit::loopback_disconnect(script, &journal, LIMITS.case)
-        } else {
-            hbs_testkit::loopback_peer(script, &journal, LIMITS.case)
-        };
-        if fault == "cancel" {
-            remote.hold_exchange(2);
-        }
-        let mut p = start(&pack, remote.port());
-        invoke(&mut p, 4, "connect", "{}");
-        reply(&mut p, 4, item(RPC, "invoke_done"));
-        let mut body = item(RPC, "invoke")
-            .replace("@CHANNEL@", "ep1")
-            .replace("@VERB@", op)
-            .replace("@ARGS@", args)
-            .replace("@ID@", "20");
-        if fault == "deadline" {
-            body = body.replace("5000", "150");
-        }
-        send(&mut p, 20, "device.invoke", &body);
-        remote.wait_received(5 + request.len());
-        if fault == "cancel" {
-            p.write(format!("{}\n", item(RPC, "cancel")).as_bytes());
-        }
-        if fault == "remote_error" {
-            // FR-FNB-17: the stub answered `E01`: its bytes are logged first, then the call's
-            // outcome is the device's refusal, not an error that it was refused before it
-            // reached the device.
-            let log = String::from_utf8(p.read_line()).unwrap();
-            assert!(
-                log.contains("RSP refusal of read8: received_hex=453031"),
-                "{log}"
-            );
-            reply(
-                &mut p,
-                20,
-                &item(RPC, "invoke_done").replace("done", "rejected"),
-            );
-            invoke(&mut p, 21, "go", "{}");
-            reply(&mut p, 21, item(RPC, "invoke_done"));
-        } else {
-            reply(&mut p, 20, "outcome_unknown");
-            if fault == "cancel" {
-                remote.release_reply();
-                invoke(&mut p, 21, "read8", item(RSP, "addr"));
-                reply(&mut p, 21, "RSP: State");
-            }
-        }
-        let ended = p.finish();
-        remote.finish();
-        let trace = String::from_utf8(ended.stderr).unwrap();
-        let (bytes, line): (&[u8], &str) = match fault {
-            "remote_error" => (b"$?#3f+$m1000,1#8b+$c#63\x03+", "halt commanded"),
-            "deadline" => (b"$?#3f+$m1000,1#8b\x03", "halt commanded (io)"),
-            "cancel" => (b"$?#3f+$?#3f\x03", "halt commanded (io)"),
-            _ => (b"$?#3f+$m1000,1#8b", "halt not commanded (rejected)"),
-        };
-        check_peer(&journal, bytes);
-        let outcomes: Vec<_> = trace
-            .lines()
-            .filter(|l| l.starts_with("hbs-adapter: eof-safe d1 1 "))
-            .collect();
-        assert_eq!(outcomes.len(), 1, "{fault}: {trace}");
-        assert!(
-            outcomes[0].starts_with(&format!("hbs-adapter: eof-safe d1 1 {line}")),
-            "{fault}: {trace}"
-        );
+    let journal = pack.dir.join(format!("{fault}.bytes"));
+    let mut script = vec![exchange(b"$?#3f", b"+$S05#b8")];
+    let (op, args, request) = if fault == "cancel" {
+        ("wait_halt", item(RSP, "wait"), b"+$?#3f".as_slice())
+    } else {
+        ("read8", item(RSP, "addr"), b"+$m1000,1#8b".as_slice())
+    };
+    let reply_bytes: &[u8] = match fault {
+        "remote_error" => b"+$E01#a6",
+        "disconnect" => b"",
+        _ => b"+",
+    };
+    script.push(exchange(request, reply_bytes));
+    if fault == "cancel" {
+        script.push(exchange(b"", b"$S02#b5"));
+    } else if fault == "remote_error" {
+        script.push(exchange(b"+$c#63", b"+"));
+        script.push(exchange(b"\x03", b"$S02#b5"));
     }
+    let remote = if fault == "disconnect" {
+        hbs_testkit::loopback_disconnect(script, &journal, LIMITS.case)
+    } else {
+        hbs_testkit::loopback_peer(script, &journal, LIMITS.case)
+    };
+    if fault == "cancel" {
+        remote.hold_exchange(2);
+    }
+    let mut p = start(&pack, remote.port());
+    invoke(&mut p, 4, "connect", "{}");
+    reply(&mut p, 4, item(RPC, "invoke_done"));
+    let mut body = item(RPC, "invoke")
+        .replace("@CHANNEL@", "ep1")
+        .replace("@VERB@", op)
+        .replace("@ARGS@", args)
+        .replace("@ID@", "20");
+    if fault == "deadline" {
+        body = body.replace("5000", "150");
+    }
+    send(&mut p, 20, "device.invoke", &body);
+    remote.wait_received(5 + request.len());
+    if fault == "cancel" {
+        p.write(format!("{}\n", item(RPC, "cancel")).as_bytes());
+    }
+    if fault == "remote_error" {
+        // FR-FNB-17: the stub answered `E01`: its bytes are logged first, then the call's
+        // outcome is the device's refusal, not an error that it was refused before it
+        // reached the device.
+        let log = String::from_utf8(p.read_line()).unwrap();
+        assert!(
+            log.contains("RSP refusal of read8: received_hex=453031"),
+            "{log}"
+        );
+        reply(
+            &mut p,
+            20,
+            &item(RPC, "invoke_done").replace("done", "rejected"),
+        );
+        invoke(&mut p, 21, "go", "{}");
+        reply(&mut p, 21, item(RPC, "invoke_done"));
+    } else {
+        reply(&mut p, 20, "outcome_unknown");
+        if fault == "cancel" {
+            remote.release_reply();
+            invoke(&mut p, 21, "read8", item(RSP, "addr"));
+            reply(&mut p, 21, "RSP: State");
+        }
+    }
+    let ended = p.finish();
+    remote.finish();
+    let trace = String::from_utf8(ended.stderr).unwrap();
+    let (bytes, line): (&[u8], &str) = match fault {
+        "remote_error" => (b"$?#3f+$m1000,1#8b+$c#63\x03+", "halt commanded"),
+        "deadline" => (b"$?#3f+$m1000,1#8b\x03", "halt commanded (io)"),
+        "cancel" => (b"$?#3f+$?#3f\x03", "halt commanded (io)"),
+        _ => (b"$?#3f+$m1000,1#8b", "halt not commanded (rejected)"),
+    };
+    check_peer(&journal, bytes);
+    let outcomes: Vec<_> = trace
+        .lines()
+        .filter(|l| l.starts_with("hbs-adapter: eof-safe d1 1 "))
+        .collect();
+    assert_eq!(outcomes.len(), 1, "{fault}: {trace}");
+    assert!(
+        outcomes[0].starts_with(&format!("hbs-adapter: eof-safe d1 1 {line}")),
+        "{fault}: {trace}"
+    );
 }
 
+#[test]
+fn a_refused_rsp_read_preserves_its_outcome_and_bytes() {
+    an_rsp_exchange_fault_preserves_its_outcome_and_bytes(
+        "native::a_refused_rsp_read_preserves_its_outcome_and_bytes",
+        "remote_error",
+    );
+}
+
+#[test]
+fn a_lost_rsp_read_preserves_its_outcome_and_bytes() {
+    an_rsp_exchange_fault_preserves_its_outcome_and_bytes(
+        "native::a_lost_rsp_read_preserves_its_outcome_and_bytes",
+        "deadline",
+    );
+}
+
+#[test]
+fn a_cancelled_rsp_wait_preserves_its_outcome_and_bytes() {
+    an_rsp_exchange_fault_preserves_its_outcome_and_bytes(
+        "native::a_cancelled_rsp_wait_preserves_its_outcome_and_bytes",
+        "cancel",
+    );
+}
+
+#[test]
+fn a_disconnected_rsp_read_preserves_its_outcome_and_bytes() {
+    an_rsp_exchange_fault_preserves_its_outcome_and_bytes(
+        "native::a_disconnected_rsp_read_preserves_its_outcome_and_bytes",
+        "disconnect",
+    );
+}
 /// A reply cut short on the bench's TCP route ends the call with `outcome_unknown` and the
 /// bytes received (review F1 of REV-DBG-N): here the peer ends the connection after the cut
 /// bytes, so the driver's answer comes with that end and races no deadline. Catches a TCP route
@@ -558,69 +585,92 @@ fn halted_event_and_reply(peer: &mut Started, id: u32, hand: &str) {
     );
 }
 
-#[test]
-fn native_symbols_and_halted_pc_use_the_selected_elf_layout_and_negotiated_stop() {
-    if hbs_testkit::supervise(
-        "native::native_symbols_and_halted_pc_use_the_selected_elf_layout_and_negotiated_stop",
-        LIMITS,
-    ) == Role::Supervisor
-    {
+/// One supervised case per ELF (package LOAD-9): the three ELF selections ran one after another
+/// in one case of 45 s before, each with its own pack copy, peer and driver start, which the load
+/// of other builds and tests brought near its limit.
+fn native_symbols_and_halted_pc_use_the_selected_elf(test: &str, order: &str, machine: u16) {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
         return;
     }
-    for (order, machine) in [("big", 40), ("little", 40), ("big", 62)] {
-        let pack = pack_with_symbols(Some((order, machine)));
-        let journal = pack.dir.join("symbol.bytes");
-        let valid = order == "big" && machine == 40;
-        let mut turns = vec![exchange(b"$?#3f", b"+$S05#b8")];
-        if valid {
-            turns.extend([
-                exchange(b"+$m1000,2#8c", b"+$1234#ca"),
-                exchange(
-                    b"+$qSupported:swbreak+;hwbreak+#d5",
-                    b"+$hwbreak+;swbreak+#64",
-                ),
-                exchange(b"+$c#63", b"+"),
-                exchange(b"\x03", b"$T05hwbreak:;07:00001234;#78"),
-            ]);
-        }
-        let remote = hbs_testkit::loopback_peer(turns, &journal, LIMITS.case);
-        let mut peer = start(&pack, remote.port());
-        invoke(&mut peer, 4, "connect", "{}");
-        reply(&mut peer, 4, item(RPC, "invoke_done"));
-        invoke(&mut peer, 5, "var", item(RSP, "var_state"));
-        reply(
-            &mut peer,
-            5,
-            if valid {
-                item(RSP, "var_measured")
-            } else {
-                "symbol file differs from the declared target"
-            },
-        );
-        if valid {
-            send(
-                &mut peer,
-                6,
-                "device.subscribe",
-                &item(RPC, "subscribe_alarm").replace("alarm", "halted"),
-            );
-            reply(&mut peer, 6, item(RPC, "subscription_one"));
-            invoke(&mut peer, 7, "go", "{}");
-            reply(&mut peer, 7, item(RPC, "invoke_done"));
-            invoke(&mut peer, 8, "halt", "{}");
-            halted_event_and_reply(&mut peer, 8, item(RSP, "rsp_stop"));
-        }
-        send(&mut peer, 9, "device.close", item(RPC, "device_d1"));
-        reply(&mut peer, 9, item(RPC, "empty_result"));
-        assert_eq!(peer.finish().exit_code, Some(0));
-        remote.finish();
-        check_peer(
-            &journal,
-            if valid {
-                b"$?#3f+$m1000,2#8c+$qSupported:swbreak+;hwbreak+#d5+$c#63\x03+"
-            } else {
-                b"$?#3f+"
-            },
-        );
+    let pack = pack_with_symbols(Some((order, machine)));
+    let journal = pack.dir.join("symbol.bytes");
+    let valid = order == "big" && machine == 40;
+    let mut turns = vec![exchange(b"$?#3f", b"+$S05#b8")];
+    if valid {
+        turns.extend([
+            exchange(b"+$m1000,2#8c", b"+$1234#ca"),
+            exchange(
+                b"+$qSupported:swbreak+;hwbreak+#d5",
+                b"+$hwbreak+;swbreak+#64",
+            ),
+            exchange(b"+$c#63", b"+"),
+            exchange(b"\x03", b"$T05hwbreak:;07:00001234;#78"),
+        ]);
     }
+    let remote = hbs_testkit::loopback_peer(turns, &journal, LIMITS.case);
+    let mut peer = start(&pack, remote.port());
+    invoke(&mut peer, 4, "connect", "{}");
+    reply(&mut peer, 4, item(RPC, "invoke_done"));
+    invoke(&mut peer, 5, "var", item(RSP, "var_state"));
+    reply(
+        &mut peer,
+        5,
+        if valid {
+            item(RSP, "var_measured")
+        } else {
+            "symbol file differs from the declared target"
+        },
+    );
+    if valid {
+        send(
+            &mut peer,
+            6,
+            "device.subscribe",
+            &item(RPC, "subscribe_alarm").replace("alarm", "halted"),
+        );
+        reply(&mut peer, 6, item(RPC, "subscription_one"));
+        invoke(&mut peer, 7, "go", "{}");
+        reply(&mut peer, 7, item(RPC, "invoke_done"));
+        invoke(&mut peer, 8, "halt", "{}");
+        halted_event_and_reply(&mut peer, 8, item(RSP, "rsp_stop"));
+    }
+    send(&mut peer, 9, "device.close", item(RPC, "device_d1"));
+    reply(&mut peer, 9, item(RPC, "empty_result"));
+    assert_eq!(peer.finish().exit_code, Some(0));
+    remote.finish();
+    check_peer(
+        &journal,
+        if valid {
+            b"$?#3f+$m1000,2#8c+$qSupported:swbreak+;hwbreak+#d5+$c#63\x03+"
+        } else {
+            b"$?#3f+"
+        },
+    );
+}
+
+#[test]
+fn native_symbols_and_halted_pc_use_the_selected_elf_layout_and_negotiated_stop() {
+    native_symbols_and_halted_pc_use_the_selected_elf(
+        "native::native_symbols_and_halted_pc_use_the_selected_elf_layout_and_negotiated_stop",
+        "big",
+        40,
+    );
+}
+
+#[test]
+fn a_little_endian_elf_against_a_big_endian_target_reads_no_symbol() {
+    native_symbols_and_halted_pc_use_the_selected_elf(
+        "native::a_little_endian_elf_against_a_big_endian_target_reads_no_symbol",
+        "little",
+        40,
+    );
+}
+
+#[test]
+fn an_elf_of_another_machine_reads_no_symbol() {
+    native_symbols_and_halted_pc_use_the_selected_elf(
+        "native::an_elf_of_another_machine_reads_no_symbol",
+        "big",
+        62,
+    );
 }

@@ -1,4 +1,4 @@
-use crate::{MarkKind, MarkRecord, PlanInterval, TIMELINE};
+use crate::{MarkKind, MarkRecord, PlanInterval, SlotMark, TIMELINE};
 use gpui::{AnyElement, Bounds, canvas, div, fill, point, prelude::*, px, size};
 use hbs_plan::Lane;
 use hbs_plan::words::{self, Words};
@@ -25,7 +25,15 @@ pub(crate) fn mark_label(
 ) -> Words {
     let kind = mark.kind;
     if kind == MarkKind::InsideWindow {
-        return Words::new().phrase(lang.label("Inside window", "창 안"));
+        let inside = Words::new().phrase(lang.label("Inside window", "창 안"));
+        // A line of a slot (ADR 0067, package SLOT-G; ux 3): an ordered expectation's line by
+        // its place, `창 안 · 2번째 사건`; an end read, `끝 읽기`, its one read at the slot's end.
+        return match mark.slot {
+            Some(SlotMark::Ordered(k)) => inside.and(Words::new().word(ordinal(lang, k))),
+            Some(SlotMark::EndRead) => Words::new()
+                .word(hbs_schema::language::StatusWord::EndRead.label_with(lang.labels())),
+            _ => inside,
+        };
     }
     // The legend names every kind, including observations inside a known window.
     let word = TIMELINE
@@ -38,8 +46,24 @@ pub(crate) fn mark_label(
         MarkKind::Delay => lang.label("Window start delay", "창 시작 지연"),
         _ => word,
     });
+    // A slot's bar is its nominal span, computed, not measured (`명목`, ux 3; package SLOT-G).
+    let slot = match mark.slot {
+        Some(SlotMark::Nominal { grid }) => {
+            label = label.and(
+                Words::new()
+                    .word(hbs_schema::language::StatusWord::Nominal.label_with(lang.labels())),
+            );
+            Some(grid)
+        }
+        _ => None,
+    };
     if let Some(i) = mark.interval {
         label = label.and(interval_words(lang, i));
+    }
+    if slot == Some(true) {
+        label = label.and(
+            Words::new().word(hbs_schema::language::StatusWord::Grid.label_with(lang.labels())),
+        );
     }
     if let Some(timeout) = mark.timeout_length {
         let limit = words::length(
@@ -86,6 +110,13 @@ pub(crate) fn mark_label(
         label = label.and(head).and(end);
     }
     label
+}
+
+/// The place of a line of an ordered expectation in ux 3's words: `2번째 사건` / `Event 2`.
+pub(crate) fn ordinal(lang: hbs_ui::UiLanguage, k: u32) -> String {
+    hbs_schema::language::StatusWord::EventOrdinal
+        .label_with(lang.labels())
+        .replace("{k}", &k.to_string())
 }
 
 /// The words of the timeline's axis without its position, which the head shows as a badge: the
@@ -260,7 +291,14 @@ pub(crate) fn mark_element(
     if let Some(end) = mark.timeout_end {
         return timeout_limit(origin, end, style);
     }
-    glyph(mark.kind, mark.shape, mark.lane_span, nodes, style)
+    glyph(
+        mark.kind,
+        mark.shape,
+        mark.lane_span,
+        nodes,
+        mark.slot,
+        style,
+    )
 }
 
 fn timeout_limit(origin: u16, end: u16, style: UiStyle) -> AnyElement {
@@ -306,7 +344,7 @@ pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
         end: 3 * TRACK / 4,
         lead: false,
     };
-    let mark = |kind| glyph(kind, Some(sample), None, 0, style);
+    let mark = |kind| glyph(kind, Some(sample), None, 0, None, style);
     let dashed = |name: &'static str, color| {
         div()
             .debug_selector(move || name.into())
@@ -326,6 +364,7 @@ pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
         }),
         None,
         0,
+        None,
         style,
     );
     div()
@@ -354,6 +393,16 @@ pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
                 (
                     mark(MarkKind::InsideWindow),
                     lang.label("Inside window", "창 안").into(),
+                ),
+                // A slot's nominal bar (package SLOT-G): `슬롯(명목)`.
+                (
+                    mark(MarkKind::SlotBar),
+                    format!(
+                        "{} ({})",
+                        lang.label("Slot", "슬롯"),
+                        hbs_schema::language::StatusWord::Nominal.label_with(lang.labels())
+                    )
+                    .into(),
                 ),
                 (
                     mark(MarkKind::HoldMark),
@@ -391,6 +440,7 @@ fn glyph(
     shape: Option<hbs_ui::lane::LaneShape>,
     lane: Option<(usize, usize)>,
     nodes: usize,
+    slot: Option<SlotMark>,
     style: UiStyle,
 ) -> AnyElement {
     let glyph = canvas(
@@ -406,7 +456,7 @@ fn glyph(
                 }
                 MarkKind::WaitGap => style.theme.color(Token::Warning),
                 MarkKind::HoldMark => style.theme.color(Token::SyntaxString),
-                MarkKind::WindowBar => style.theme.color(Token::TextAccent),
+                MarkKind::WindowBar | MarkKind::SlotBar => style.theme.color(Token::TextAccent),
                 // The inside of a window is the window's color, lighter than its bar (견본 6판
                 // `.mk.inwin`).
                 MarkKind::InsideWindow => style.theme.color(Token::TextAccent).opacity(0.55),
@@ -478,6 +528,25 @@ fn glyph(
                     dots(at(s.origin), at(s.start), middle);
                     rect(at(s.start), middle - unit, 1., 2. * unit);
                 }
+                // A slot's nominal bar (package SLOT-G): an outline from S to E, the plan's span
+                // and not a measurement, with the grid's link at S when the slot follows the slot
+                // before it.
+                (MarkKind::SlotBar, Some(s)) => {
+                    let (from, to) = (at(s.start), at(s.end));
+                    let (top, h) = (middle - unit * 1.5, unit * 3.);
+                    let w = (to - from).max(1.);
+                    rect(from, top, w, 1.);
+                    rect(from, top + h - 1., w, 1.);
+                    rect(from, top, 1., h);
+                    rect(to, top, 1., h);
+                    if matches!(slot, Some(SlotMark::Nominal { grid: true })) {
+                        rect(from, middle - unit * 2.5, 2., unit * 5.);
+                    }
+                }
+                // An end read: its one read at the slot's end.
+                (MarkKind::InsideWindow, Some(s)) if slot == Some(SlotMark::EndRead) => {
+                    rect(at(s.end) - 1., middle - unit * 1.5, 3., unit * 3.);
+                }
                 (MarkKind::InsideWindow | MarkKind::AlwaysBand, Some(s)) => {
                     let from = at(if s.lead { s.origin } else { s.start });
                     rect(from, middle - unit, (at(s.end) - from).max(1.), 2. * unit);
@@ -515,7 +584,7 @@ fn glyph(
                 }
                 // A length the plan does not know: no length is drawn; the label says `모름`.
                 (MarkKind::WaitGap | MarkKind::WindowBar | MarkKind::Delay, None)
-                | (MarkKind::InsideWindow | MarkKind::HoldMark, None) => {}
+                | (MarkKind::InsideWindow | MarkKind::HoldMark | MarkKind::SlotBar, None) => {}
             }
         },
     )
@@ -535,6 +604,69 @@ fn glyph(
 mod tests {
     use super::{axis_caption, interior_labels};
     use hbs_ui::{UiLanguage, lane::Axis};
+
+    /// The words of a slot's marks in both languages (package SLOT-G; ux 3 `명목`, `격자`,
+    /// `{k}번째 사건`, `끝 읽기`, `슬롯 시작`). Catches a word written in one language only, the
+    /// nominal word left off the bar (a plan span read as a measurement), and a grid slot that
+    /// does not say so.
+    #[test]
+    fn the_slot_marks_words_are_ux_3_s_in_both_languages() {
+        use crate::{MarkKind, MarkRecord, PlanAnchor, PlanInterval, SlotMark};
+        let source = hbs_plan::SourceMap {
+            file: 0,
+            line: hbs_text::TextDocument::parse(b"slot 10 ms\n")
+                .unwrap()
+                .lines()[0]
+                .id,
+            range: hbs_text::ByteRange { start: 0, end: 10 },
+        };
+        let mark = |kind, interval, slot| MarkRecord {
+            source,
+            kind,
+            label: std::sync::Arc::from(""),
+            lane_span: None,
+            interval,
+            lane: None,
+            shape: None,
+            timeout_end: None,
+            timeout_length: None,
+            slot: Some(slot),
+        };
+        let bar = mark(
+            MarkKind::SlotBar,
+            Some(PlanInterval {
+                anchor: PlanAnchor::SlotStart,
+                length: hbs_plan::Length::Known(hbs_schema::Nanos(10_000_000)),
+                delay: None,
+                full: false,
+            }),
+            SlotMark::Nominal { grid: true },
+        );
+        let ordered = mark(MarkKind::InsideWindow, None, SlotMark::Ordered(3));
+        let end = mark(MarkKind::InsideWindow, None, SlotMark::EndRead);
+        for (lang, words) in [
+            (
+                UiLanguage::Korean,
+                [
+                    "슬롯 · 명목 · 계획 · 상대 · 기준 슬롯 시작 · 길이 10 ms · 격자",
+                    "창 안 · 3번째 사건",
+                    "끝 읽기",
+                ],
+            ),
+            (
+                UiLanguage::English,
+                [
+                    "Slot · Nominal · Plan · Relative · Anchor Slot start · Length 10 ms · Grid",
+                    "Inside window · Event 3",
+                    "End read",
+                ],
+            ),
+        ] {
+            for (mark, expected) in [&bar, &ordered, &end].into_iter().zip(words) {
+                assert_eq!(super::mark_label(lang, mark, None).text(), expected);
+            }
+        }
+    }
 
     #[test]
     fn five_second_plan_labels_every_interior_second_on_its_actual_axis() {

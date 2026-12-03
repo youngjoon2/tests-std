@@ -15,10 +15,11 @@ pub use result::*;
 mod words;
 pub use words::{
     PREFLIGHT_SPELLINGS_WITHOUT_A_WORD, aborted_by_end_in, aborted_by_stop_in,
-    computed_input_text_in, left_by_suite_stop, let_source_text_in, not_run_text_in,
-    not_run_verdict_in, origin_text_in, person_answer_text_in, preflight_refusal_text_in,
-    stop_text_in, suite_setup_failed_verdict_in, suite_stop_text_in, suite_stopped_text_in,
-    test_verdict_reason_in, verdict_text_in, verdict_word_in,
+    computed_input_text_in, end_read_late_text_in, event_ordinal_text_in, left_by_suite_stop,
+    let_source_text_in, not_run_text_in, not_run_verdict_in, origin_text_in, person_answer_text_in,
+    preflight_refusal_text_in, slot_overrun_text_in, stop_text_in, suite_setup_failed_verdict_in,
+    suite_stop_text_in, suite_stopped_text_in, test_verdict_reason_in, verdict_text_in,
+    verdict_word_in,
 };
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

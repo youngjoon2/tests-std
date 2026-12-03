@@ -530,3 +530,57 @@ fn the_suites_words_are_ux_3s_in_both_languages() {
     );
     assert_eq!(suite_stopped_text_in(Korean, &left[1..2]), None);
 }
+
+/// Package SLOT-G (ADR 0067; ux 3 「슬롯」): the words of a slot that overran, with each cause of
+/// the record's table, the place of a line of an ordered expectation and how late an end read
+/// asked, in both languages. Catches a cause said with another one's word, an amount rounded or
+/// in another unit than the screens' (`1.5 ms`, not `1500 us`), the warning folded into a verdict
+/// word, the place written as the record line's number, and a zero lateness left out.
+#[test]
+fn the_slot_words_are_ux_3_s() {
+    use hbs_record::version6::{Overrun, OverrunCause};
+    let overrun = |by, cause| Overrun {
+        by,
+        cause,
+        step: None,
+    };
+    for (cause, by, english, korean) in [
+        (
+            OverrunCause::Lines,
+            2_000_000,
+            "Slot time overrun · 2 ms · Lines late",
+            "슬롯 시간 넘김 · 2 ms · 줄이 늦음",
+        ),
+        (
+            OverrunCause::Prepare,
+            1_500_000,
+            "Slot time overrun · 1.5 ms · Next slot not ready",
+            "슬롯 시간 넘김 · 1.5 ms · 다음 슬롯 준비가 늦음",
+        ),
+        (
+            OverrunCause::Arrival,
+            130,
+            "Slot time overrun · 130 ns · Arrived late",
+            "슬롯 시간 넘김 · 130 ns · 늦게 도착",
+        ),
+        (
+            OverrunCause::Paused,
+            3_000_000_000,
+            "Slot time overrun · 3 s · Paused",
+            "슬롯 시간 넘김 · 3 s · 일시 정지",
+        ),
+    ] {
+        assert_eq!(slot_overrun_text_in(English, &overrun(by, cause)), english);
+        assert_eq!(slot_overrun_text_in(Korean, &overrun(by, cause)), korean);
+    }
+    assert_eq!(event_ordinal_text_in(Korean, 2), "2번째 사건");
+    assert_eq!(event_ordinal_text_in(English, 12), "Event 12");
+    assert_eq!(
+        end_read_late_text_in(Korean, 2_000_000),
+        "끝 읽기 · E 뒤 2 ms에 요청"
+    );
+    assert_eq!(
+        end_read_late_text_in(English, 0),
+        "End read · Requested 0 ns after E"
+    );
+}

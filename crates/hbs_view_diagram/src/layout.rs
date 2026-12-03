@@ -545,9 +545,16 @@ impl Layout {
                         self.window(w, Some(i), text);
                     }
                 }
-                ProjectedKind::Repeat { parts, .. }
-                | ProjectedKind::ForEach { parts, .. }
-                | ProjectedKind::Step { parts, .. } => self.parts(parts, Some(i), text),
+                ProjectedKind::Step { parts, slot, .. } => {
+                    // The `slot` line is the step's first line (ADR 0067, package SLOT-G).
+                    if let Some(slot) = slot {
+                        self.slot(slot, i, &p.step, text);
+                    }
+                    self.parts(parts, Some(i), text)
+                }
+                ProjectedKind::Repeat { parts, .. } | ProjectedKind::ForEach { parts, .. } => {
+                    self.parts(parts, Some(i), text)
+                }
                 ProjectedKind::Call(call) => {
                     self.parts(&call.parts, Some(i), text);
                     for w in &call.windows {
@@ -566,6 +573,52 @@ impl Layout {
                     .into()
                 }
             }
+        }
+    }
+    /// The `slot` line of the step `parent` (ADR 0067, design 6.10 「다이어그램」, package SLOT-G):
+    /// its node with the nominal bar [S, S + W] on the axis, the plan's (`명목`), the grid's link
+    /// mark when it follows the slot before it, and the lines under it judged over that span:
+    /// an ordered expectation's lines with their places, an end read at the bar's end.
+    fn slot(
+        &mut self,
+        slot: &hbs_plan::ProjectedSlot,
+        parent: usize,
+        step: &StepRef,
+        text: &TextDocument,
+    ) {
+        let mut at = step.clone();
+        if slot.source.file == self.file
+            && let Some(line) = text.line(slot.source.line)
+            && let Ok(number) = u32::try_from(line.number)
+        {
+            at.line = number;
+        }
+        let i = self.push(
+            slot.source,
+            &at,
+            self.raw(&slot.source, text),
+            false,
+            Some(parent),
+        );
+        let bar = self.mark(
+            i,
+            slot.source,
+            MarkKind::SlotBar,
+            Some((PlanAnchor::SlotStart, slot.length)),
+            None,
+        );
+        self.nodes[i].marks[bar].slot = Some(crate::SlotMark::Nominal {
+            grid: slot.anchor == hbs_plan::step_slot::PlannedAnchor::Grid,
+        });
+        let span = match slot.length {
+            Length::Known(end) => {
+                self.timed(i, bar, LaneStart::At(0), end.0);
+                Some((LaneStart::At(0), end.0))
+            }
+            Length::Unknown(_) => None,
+        };
+        for m in &slot.marks {
+            self.observation(m, i, text, span);
         }
     }
     fn window(&mut self, w: &ProjectedWindow, parent: Option<usize>, text: &TextDocument) {
@@ -643,15 +696,23 @@ impl Layout {
                     self.timed(i, mark, start, end);
                 }
             }
-            // ADR 0067: an ordered expectation's line stands inside its window as an `expect`
-            // does; the slot's own drawing (and the end read's) is package SLOT-G's.
-            MarkMode::Let { .. }
-            | MarkMode::Expect { hold: None }
-            | MarkMode::Ordered { .. }
-            | MarkMode::EndRead => {
+            // ADR 0067 (package SLOT-G): an ordered expectation's line stands inside its window
+            // or slot as an `expect` does, with its place; an end read is a mark at the slot's
+            // end (its one read at E).
+            MarkMode::Let { .. } | MarkMode::Expect { hold: None } | MarkMode::Ordered { .. } => {
                 if let Some((start, end)) = window {
                     let mark = self.mark(i, m.source, MarkKind::InsideWindow, None, None);
+                    if let MarkMode::Ordered { ordinal } = m.mode {
+                        self.nodes[i].marks[mark].slot = Some(crate::SlotMark::Ordered(ordinal));
+                    }
                     self.timed(i, mark, start, end);
+                }
+            }
+            MarkMode::EndRead => {
+                let mark = self.mark(i, m.source, MarkKind::InsideWindow, None, None);
+                self.nodes[i].marks[mark].slot = Some(crate::SlotMark::EndRead);
+                if let Some((_, end)) = window {
+                    self.timed(i, mark, LaneStart::At(end), end);
                 }
             }
         }
@@ -681,6 +742,7 @@ impl Layout {
             shape: None,
             timeout_end: None,
             timeout_length: None,
+            slot: None,
         });
         marks.len() - 1
     }
@@ -785,7 +847,18 @@ impl Visible {
                 .iter()
                 .map(|mark| {
                     if mark.kind == MarkKind::InsideWindow {
-                        return layout.lang.label("inside the window", "창 안").to_owned();
+                        // A line of a slot by its place or as its end read (package SLOT-G).
+                        return match mark.slot {
+                            Some(crate::SlotMark::Ordered(k)) => {
+                                crate::drawing::ordinal(layout.lang, k)
+                            }
+                            Some(crate::SlotMark::EndRead) => {
+                                hbs_schema::language::StatusWord::EndRead
+                                    .label_with(layout.lang.labels())
+                                    .to_owned()
+                            }
+                            _ => layout.lang.label("inside the window", "창 안").to_owned(),
+                        };
                     }
                     let word = crate::TIMELINE
                         .iter()

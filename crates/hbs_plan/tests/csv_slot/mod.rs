@@ -185,31 +185,26 @@ fn waits_that_fill_the_window_of_an_expectation_are_a_different_interval() {
 /// their line with their reason and detail, and nothing else is refused: a test without
 /// `on fail continue` on its `test` line, a window at block position on its `within` line (not
 /// the expectation under it). The slips these catch: a test that stops at a failure written to
-/// CSV, the `within … full` step still taken, the refusal handed down to the lines under it.
+/// CSV, the `within … full` step still taken, the refusal handed down to the lines under it or
+/// up to its `step` line.
 ///
-/// The hand table gives the refusal of `within_full.hbt` the line 7, the `step 2` line; the
-/// contract (`scenario-csv.md` 「`.hbt` → CSV」: 「그 `within` 줄이 `Structure`」) and FR-VER-8 put it
-/// on the `within` line, line 8 of that file. The conversion follows the contract, and this test
-/// takes the line of that entry from the file's `within` line (reported to the lead session as
-/// a fault of the hand table); the rest of the entry, and the other entry whole, are the table's.
+/// Package SLOT-G (judgment J188) fixed the hand table: it gave the refusal of `within_full.hbt`
+/// the line 7, the `step 2` line, where the contract (`scenario-csv.md` 「`.hbt` → CSV」: 「그
+/// `within` 줄이 `Structure`」) and FR-VER-8 put it on the `within` line, line 8. The table is now
+/// compared as written.
 #[test]
 fn the_reverse_refusals_are_the_hand_table() {
     let reg = registry_csv_slot();
     let mut lines = REVERSE_REFUSALS.lines();
     assert_eq!(lines.next(), Some("hbs-csv-refusals 1"));
-    let within = REFUSED[1]
-        .1
-        .lines()
-        .position(|line| line.trim_start().starts_with("within "))
-        .map(|at| at + 1)
-        .unwrap_or_else(|| panic!("within_full.hbt has a within line"));
-    let expected: Vec<String> = lines
+    let expected: Vec<&str> = lines
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|line| match line.strip_prefix("within_full.hbt:7 ") {
-            Some(rest) => format!("within_full.hbt:{within} {rest}"),
-            None => line.to_owned(),
-        })
         .collect();
+    // The table names the `within` line of the file (8), not its `step` line (7).
+    assert_eq!(
+        REFUSED[1].1.lines().nth(7).map(str::trim_start),
+        Some("within 10 ms full")
+    );
     assert_eq!(expected.len(), 2, "{expected:?}");
     let mut written = Vec::new();
     for (file, text) in REFUSED {
@@ -356,8 +351,8 @@ fn what_a_slot_step_cannot_say_in_csv_is_refused_on_its_line() {
 type Step = (String, String, Option<(Length, Length, usize)>, usize);
 
 /// The steps of the plan `build` gives for `text` with `reg`, the roles bound to the types of
-/// their `uses` lines. Until the engine runs slots (SLOT-N2) a slot is `not-in-this-stage`
-/// (J177); the plan has no other error.
+/// their `uses` lines. The plan has no error: since SLOT-N2 the engine runs slots, and the
+/// stage refusal `not-in-this-stage` of judgment J177 is gone.
 fn timeline(text: &str, reg: &Registry) -> Vec<Step> {
     let document = doc(text);
     let script = hbs_script::parse(&document);
@@ -369,13 +364,10 @@ fn timeline(text: &str, reg: &Registry) -> Vec<Step> {
         listed: &[],
     });
     assert!(
-        plan.diagnostics()
-            .iter()
-            .all(|d| d.kind.0 == "not-in-this-stage"
-                || !matches!(
-                    d.severity,
-                    hbs_schema::Severity::Error | hbs_schema::Severity::Unresolved
-                )),
+        plan.diagnostics().iter().all(|d| !matches!(
+            d.severity,
+            hbs_schema::Severity::Error | hbs_schema::Severity::Unresolved
+        )),
         "{text}\n{:?}",
         plan.diagnostics()
     );

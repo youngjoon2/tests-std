@@ -35,10 +35,10 @@ fn hand_grid(
     crate::csv_grid::Grid::converted(&table, doc, lang)
 }
 
-/// `fixtures/s7/csv/action-event.hbt` under the slot rules (ADR 0067): the `.hbt` the converter
-/// makes of `action-event.csv` now, restated in `fixtures/s13/slot/csv/restated/`.
-const ACTION_EVENT_HBT: &str =
-    include_str!("../../../../fixtures/s13/slot/csv/restated/action-event.hbt");
+// `fixtures/s7/csv/action-event.hbt` under the slot rules (ADR 0067): the `.hbt` the converter
+// makes of `action-event.csv` now, restated in `fixtures/s13/slot/csv/restated/` and given by
+// the fixture's constant (package SLOT-G).
+use hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT as ACTION_EVENT_HBT;
 
 /// The converter's rows of [`ACTION_EVENT_HBT`], by hand (`action-event.csv`): each row's six
 /// cells and its slot's and its own HBT line (TS-5: not the converter's output).

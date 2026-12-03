@@ -251,6 +251,17 @@ fn open(folder: &Folder, program: &Path) -> (String, Option<String>) {
     (init, opened)
 }
 
+/// The template's manifest completed as the manual says: the digest of the test library in
+/// `api_sha256`.
+fn completed() -> String {
+    let library = std::env::current_exe()
+        .unwrap()
+        .with_file_name("hbs_testkit.dll");
+    let digest = hbs_files::digest(&fs::read(library).unwrap());
+    let completed = MANIFEST.replace(PLACEHOLDER, digest.as_str());
+    assert_ne!(completed, MANIFEST);
+    completed
+}
 /// The template's folder, completed as the manual says (the library's digest written in
 /// `api_sha256`; its path and the byte order in the bench's settings), is a pack the driver
 /// starts and opens in: the driver finds itself as the listed file, answers the handshake with
@@ -259,23 +270,20 @@ fn open(folder: &Folder, program: &Path) -> (String, Option<String>) {
 /// template does not list is refused at the handshake. Catches a layout that puts the driver
 /// under another name, a template whose layout or settings the driver refuses at open, and a
 /// placeholder that would let a library load.
+///
+/// The three starts were one case of 45 s before, with two folder copies and a third copy of the
+/// driver; the load of other builds and tests brought it near its limit (package LOAD-9). Each
+/// is a case of its own now.
 #[test]
-fn the_completed_template_opens_and_the_shipped_one_loads_no_library() {
+fn the_completed_template_opens_with_its_digest() {
     if hbs_testkit::supervise(
-        "template::the_completed_template_opens_and_the_shipped_one_loads_no_library",
+        "template::the_completed_template_opens_with_its_digest",
         LIMITS,
     ) == Role::Supervisor
     {
         return;
     }
-    let library = std::env::current_exe()
-        .unwrap()
-        .with_file_name("hbs_testkit.dll");
-    let digest = hbs_files::digest(&fs::read(library).unwrap());
-    let completed = MANIFEST.replace(PLACEHOLDER, digest.as_str());
-    assert_ne!(completed, MANIFEST);
-
-    let done = folder("t32-template-done", &completed);
+    let done = folder("t32-template-done", &completed());
     let (init, opened) = open(&done, &done.program);
     assert!(
         init.contains(item(RPC, "has_adapter")) && init.contains(&done.hash),
@@ -283,7 +291,15 @@ fn the_completed_template_opens_and_the_shipped_one_loads_no_library() {
     );
     let opened = opened.unwrap();
     assert!(opened.contains(item(OPS, "debugger_type")), "{opened}");
-
+}
+/// The template as shipped (its placeholder is no digest) opens nothing.
+#[test]
+fn the_shipped_template_loads_no_library() {
+    if hbs_testkit::supervise("template::the_shipped_template_loads_no_library", LIMITS)
+        == Role::Supervisor
+    {
+        return;
+    }
     let shipped = folder("t32-template-shipped", MANIFEST);
     let (init, opened) = open(&shipped, &shipped.program);
     assert!(init.contains(item(RPC, "has_adapter")), "{init}");
@@ -293,7 +309,18 @@ fn the_completed_template_opens_and_the_shipped_one_loads_no_library() {
             && opened.contains("admitted pack does not declare the vendor DLL digest"),
         "{opened}"
     );
-
+}
+/// The driver under a name the completed template does not list is refused at the handshake.
+#[test]
+fn the_driver_under_a_name_the_template_does_not_list_is_refused() {
+    if hbs_testkit::supervise(
+        "template::the_driver_under_a_name_the_template_does_not_list_is_refused",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let done = folder("t32-template-done", &completed());
     let other = done.dir.join("debugger.exe");
     fs::copy(env!("CARGO_BIN_EXE_hbs-driver-t32"), &other).unwrap();
     let (init, opened) = open(&done, &other);

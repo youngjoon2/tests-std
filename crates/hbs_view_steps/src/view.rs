@@ -1448,7 +1448,12 @@ impl Render for StepsView {
                     })).when_some(self.slot(), |d,s| d.children(s.kind_counts.iter().map(|(icon, count)| {
                         div().flex().items_center().gap(style.metrics.scaled_px(3.)).text_size(px(style.metrics.secondary_size()))
                             .child(icon.draw(style.theme, crate::slots::kind_color(*icon), style.metrics)).child(count.clone())
-                    }))).child(div().flex_1())
+                    })))
+                    // The chosen step's slot length chip (package SLOT-G).
+                    .when_some(self.slot().and_then(|s| s.slot_chip.clone()), |d, chip| {
+                        d.child(div().debug_selector(|| "steps-chosen-slot-chip".into()).child(hbs_ui::lane::length_chip(chip, style)))
+                    })
+                    .child(div().flex_1())
                     .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(px(style.metrics.space())).child(hbs_ui::painted_text(hbs_plan::words::POSITION.text(crate::model_language(lang))))),
             )
             .child(div().flex().items_center().gap(px(style.metrics.space())).px(style.metrics.scaled_px(10.)).child(author).child(up).child(down)
@@ -1519,7 +1524,12 @@ impl Render for StepsView {
                                                 .child(self.roles.clone()),
                                         )
                                     })
-                            .children(self.frame.lanes.as_ref().map(|lanes| {
+                            // The step's slot (package SLOT-G): its nominal span on the card's
+                            // axis, above the window lanes.
+                            .children(self.frame.lanes.as_ref().and_then(|lanes| lanes.slot.as_ref()).map(|slot| {
+                                slot_lane_row(slot, style, &self.appearance)
+                            }))
+                            .children(self.frame.lanes.as_ref().filter(|lanes| !lanes.lanes.is_empty()).map(|lanes| {
                                 let shown = lanes.lanes.len().min(LANE_ROWS) as f32;
                                 // The rows and the list's focus border: five lanes fit (BB3-UI F1).
                                 div().id("steps-lane-scroll").debug_selector(|| "steps-lanes".into()).w_full()
@@ -1977,6 +1987,122 @@ fn lane_row(
     };
     div()
         .size_full()
+        .flex()
+        .items_center()
+        .gap(px(metrics.space()))
+        .child(label)
+        .child(drawn)
+        .into_any_element()
+}
+
+/// The lane of the chosen card's slot (ADR 0067, design 6.10 「카드」; package SLOT-G): the `slot`
+/// line and where it starts (`첫 슬롯`, `격자 · …`), then its nominal span across the step on the
+/// card's axis with its chip `명목 · 10 ms`, the grid's mark that links it to the slot before at
+/// its start, and a mark at its end for each end read; or the unknown length's words. The plan's
+/// span only: a run's measurement of the slot is in the results. Every place comes from the
+/// snapshot.
+fn slot_lane_row(
+    slot: &crate::SlotLane,
+    style: UiStyle,
+    appearance: &Entity<UiAppearance>,
+) -> AnyElement {
+    let metrics = style.metrics;
+    let theme = style.theme;
+    let accent = theme.color(hbs_ui::theme::Token::TextAccent);
+    let label = div()
+        .w(relative(0.26))
+        .flex_shrink_0()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .child(
+            hbs_ui::TruncatedLabel::new("slot-lane-label", slot.label.clone(), appearance.clone())
+                .code_label()
+                .stacked()
+                .with_tooltip(slot.label.clone()),
+        )
+        .child(
+            hbs_ui::TruncatedLabel::new(
+                "slot-lane-anchor",
+                slot.anchor.clone(),
+                appearance.clone(),
+            )
+            .secondary()
+            .stacked()
+            .with_tooltip(slot.anchor.clone()),
+        );
+    let drawn = match &slot.drawn {
+        LaneDrawn::Known { shape, chip } => {
+            let place = |n: u16| f32::from(n) / f32::from(hbs_ui::lane::TRACK);
+            let (start, end) = (place(shape.start), place(shape.end));
+            let end_read = theme.color(hbs_ui::theme::Token::SyntaxString);
+            div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(
+                    div()
+                        .debug_selector(|| "slot-lane-nominal".into())
+                        .absolute()
+                        .left(relative(start))
+                        .w(relative((end - start).max(0.)))
+                        .top(px(metrics.row_height() * 0.62))
+                        .h(metrics.scaled_px(7.))
+                        .border_1()
+                        .border_color(accent),
+                )
+                .when(slot.grid, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "slot-lane-grid".into())
+                            .absolute()
+                            .left(relative(start))
+                            .top(px(metrics.row_height() * 0.45))
+                            .h(metrics.scaled_px(13.))
+                            .w(px(2. * metrics.line()))
+                            .bg(accent),
+                    )
+                })
+                .children(slot.end_reads.iter().enumerate().map(|(n, _)| {
+                    div()
+                        .debug_selector(move || format!("slot-lane-end-read:{n}"))
+                        .absolute()
+                        .right(relative(1. - end))
+                        .top(px(metrics.row_height() * 0.45))
+                        .h(metrics.scaled_px(13.))
+                        .w(metrics.scaled_px(3.))
+                        .bg(end_read)
+                }))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .max_w(px(metrics.rem_pixels(CHIP_REM)))
+                        .flex()
+                        .overflow_hidden()
+                        .debug_selector({
+                            let chip = chip.clone();
+                            move || format!("slot-lane-chip:{chip}")
+                        })
+                        .child(hbs_ui::lane::length_chip(chip.clone(), style)),
+                )
+        }
+        LaneDrawn::Unknown { words } => div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(metrics.space()))
+            .child(hbs_ui::icons::Icon::Info.draw(theme, hbs_ui::theme::Token::Icon, metrics))
+            .child(hbs_ui::painted_text(words.clone())),
+    };
+    div()
+        .debug_selector(|| "steps-slot-lane".into())
+        .w_full()
+        .h(px(metrics.lane_row_height()))
         .flex()
         .items_center()
         .gap(px(metrics.space()))

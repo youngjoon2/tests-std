@@ -27,6 +27,8 @@
 //!   (package FX-UI3).
 //! - `fu_lim`: a profile chain's file or a procedure file over its input limit, the limit said
 //!   in the window's language (package FU-LIM).
+//! - `slot_n1`, `slot_g`: the slot forms in the authoring list, `slot` and `then` (package
+//!   SLOT-N1) and the end read `expect … at end` (package SLOT-G).
 
 mod beside;
 mod complete;
@@ -38,6 +40,7 @@ mod layers;
 mod multi_profile;
 mod packs;
 mod problems;
+mod slot_g;
 mod slot_n1;
 mod toml;
 mod unicode;
