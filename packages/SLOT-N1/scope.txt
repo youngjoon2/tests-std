@@ -13,3 +13,16 @@ path docs/interfaces/hbs_view_source.md
 path docs/spec/functional-spec.md
 path docs/manual/**
 path docs/architecture/code-map/**
+path crates/hbs_debug/**
+path crates/hbs_engine/**
+path crates/hbs_wire/**
+path crates/hbs_view_steps/**
+path crates/hbs_view_diagram/**
+path docs/interfaces/hbs_debug.md
+path docs/interfaces/hbs_engine.md
+path docs/interfaces/hbs_wire.md
+path docs/interfaces/hbs_view_steps.md
+path docs/interfaces/hbs_view_diagram.md
+protected tools/policy/wire-fields.txt
+crate hbs_knowledge_mcp
+crate hbs_cli

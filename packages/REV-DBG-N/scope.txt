@@ -1,0 +1,26 @@
+# REV-DBG-N: RSP virtual-target conformance peer, gdb driver tunnel and lost-reply disconnect, pack test projection (ADR 0068, J180)
+base 8b624e56c977329fa659922742ff2c83bbe28615
+path crates/hbs_bench/**
+path crates/hbs_link/**
+path crates/hbs_driver_gdb/**
+path crates/hbs_driver_t32/tests/**
+path crates/hbs_simhost/tests/**
+path crates/hbs_cli/src/packs/**
+path crates/hbs_cli/tests/pack_commands/**
+path crates/hbs_plan/**
+path conformance/debugger@1.vectors
+path templates/rsp_debugger/**
+path templates/t32_debugger/**
+path fixtures/s14/debugger/**
+path fixtures/s4/transport/templates.digests
+path fixtures/README.md
+path docs/interfaces/conformance.md
+path docs/interfaces/hbs_bench.md
+path docs/interfaces/hbs_link.md
+path docs/interfaces/hbs_driver_gdb.md
+path docs/interfaces/hbs_driver_t32.md
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_plan.md
+path docs/manual/**
+path docs/spec/functional-spec.md
+path docs/architecture/code-map/**
