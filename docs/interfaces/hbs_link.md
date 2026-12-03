@@ -155,7 +155,7 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
 
 ## 적합성 상대의 RSP 가상 타깃 (계약 변경 REV-DBG-C, ADR 0068)
 
-이 절은 계약이고 구현은 꾸러미 REV-DBG-N이다(별도 검토). 상대가 무엇에 어떻게 답하는지(받는 패킷의 닫힌 목록, 상태, 정지 답, 거부의 낱말과 글, 노트, 상한, 쌍둥이와의 견줌, 필수 집합)는 [conformance.md](conformance.md)의 「RSP 가상 타깃 상대」, 선언의 꼴은 [hbs_bench.md](hbs_bench.md) 36절이다. 이 절은 이 크레이트의 표면과 러너의 몫이다.
+이 절은 계약이고 꾸러미 REV-DBG-N이 구현했다(별도 검토). 구현이 정한 것은 절 끝의 「REV-DBG-N」이다. 상대가 무엇에 어떻게 답하는지(받는 패킷의 닫힌 목록, 상태, 정지 답, 거부의 낱말과 글, 노트, 상한, 쌍둥이와의 견줌, 필수 집합)는 [conformance.md](conformance.md)의 「RSP 가상 타깃 상대」, 선언의 꼴은 [hbs_bench.md](hbs_bench.md) 36절이다. 이 절은 이 크레이트의 표면과 러너의 몫이다.
 
 - **요청.** `ConformanceRequest`의 상대 선언은 지금 `descriptor: Descriptor` 하나다. REV-DBG-N이 이것을 둘 가운데 하나인 값으로 바꾼다: 기술 파일 상대(`Descriptor`, 지금 그대로)와 RSP 가상 타깃(`hbs_bench::descriptor::rsp::RspPeer`). 둘을 함께 지니는 꼴은 없다. 이름과 꼴은 REV-DBG-N이 정하고 이 문서에 적는다. `preparation::validate`는 RSP 상대에서 `debugger@1` 하나인 타입 사례와 `[order]`가 덮는 동작을 다시 본다(호스트의 binding 검사와 같은 규칙, 실행 전 거부는 `InvalidVector`가 아니라 실행 준비의 거부 글이다).
 - **상대.** RSP 가상 타깃은 기존 바이트 상대(`conformance/peer.rs`)와 같은 자리에 선다: 러너가 드라이버의 `tunnel.write` 바이트를 넣고 답 바이트를 받아 `tunnel.read`로 돌려준다. 패킷이 여러 쓰기에 나뉘어 와도 모으고, 쓰기 하나에 패킷과 확인 응답이 여럿 와도 받은 차례로 처리한다. 프레임, 합계, 탈출, 확인 응답은 상대 자신의 계산이고 `hbs_driver_gdb`(제품 바이너리 크레이트)에 의존하지 않는다. 의존 간선은 늘지 않는다(`hbs_bench`는 이미 의존한다).
@@ -165,3 +165,14 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
 - **러너의 차례.** RSP 상대에서 `declarations`는 `[order].declarations`, 안전 벡터의 준비는 `[order].prime.<위치>`, 막힌 호출은 타입이 `timing = "blocks"`로 선언한 첫 제공 동작이다. 기술 파일 상대의 차례는 바뀌지 않는다.
 - **시험(초안, REV-DBG-N).** `conformance::peer_tests`에 RSP 모듈: `fixtures/s14/debugger/rsp-peer.cases`를 줄마다 그대로(교환, 노트, 거부의 낱말, 모델 관찰). `conformance::runner::tests`: 재생 드라이버 대화록 `fixtures/s14/debugger/rsp-*.transcript`의 틀린 넷(`rsp-wrong-checksum`, `rsp-no-stop-reply`, `rsp-eof-no-halt`, `rsp-truncated-resend`)이 각자의 글로 실패하고 지키는 둘(`rsp-no-stop-reply-kept`, `rsp-truncated-kept`)이 노트와 함께 통과하는지. 대화록의 요청 줄은 문서이고 일지와 견주지 않는다(FX-CONF와 같다). 시험은 상대가 드라이버에 넣은 바이트와 드라이버의 답을 본다. 감독은 「꾸러미 FU3-CONF」의 `supervise_alone`이다.
 - **한계.** L-CONF-RSP-PEER, L-CONF-RSP-RESET, L-CONF-RSP-RUN(`conformance.md`). 통과는 자기 시뮬레이션과의 일치일 뿐 실장비 검증이 아니다. 루프백 TCP와 실제 GDB 서버는 열지 않는다.
+- **REV-DBG-N.** 구현이 정한 것이다.
+  - 요청: `ConformanceRequest.peer: TestPeer`이고 `TestPeer`는 `Descriptor(Descriptor)`와 `Rsp(RspTarget)` 둘이다. `RspTarget { peer: RspPeer, settings: Vec<(Name, Value)>, target: Vec<(Name, Value)>, inputs: Vec<GivenArgument>, blocking: Option<Name> }`이고 `GivenArgument { member, parameter, value }`다. 값은 호스트가 `hbs_plan::validate_rsp_peer`로 읽은 `[given]`이다. `blocking`은 타입이 `timing = "blocks"`로 선언한 첫 제공 동작이다.
+  - 모듈: 가상 타깃은 `conformance/peer_rsp.rs`의 `VirtualTarget`이다. `conformance/connection.rs`의 `BytePeer`가 기술 파일 상대(`Peer`)와 가상 타깃 가운데 하나를 터널 뒤에 둔다. 러너의 RSP 몫은 `conformance/runner/rsp.rs`다.
+  - 열기 값과 호출 인자: 벡터에 쓴 값, `[given]`의 값, 선택 규칙의 차례다. `[given]` 값의 출처 철자는 `pack conformance input`이다. 경로 값은 쓴 꼴 `'…'`로 보낸다.
+  - 붙잡은 답(바이트 장벽까지, EOF 뒤)은 드라이버에 닿지 않았으므로 상대가 그 `+`를 기다리지 않는다(`VirtualTarget::kept`).
+  - 오류 사례: `malformed`, `cancel`, `no_reply`, `bad_checksum`, 그다음 `no_stop_reply`다. 러너는 답과 새 쓰기 가운데 먼저 오는 것을 기다리므로(`Child::until_answer_or_write`) 다시 쓴 요청은 곧바로 실패한다. 원문 검사는 앞의 `+`를 뺀 답 패킷이다.
+  - 도는 타깃의 막힌 호출: 가상 타깃이 콘솔 출력 패킷 하나(`VirtualTarget::console`)를 보내고 러너가 드라이버의 `+`를 기다린 뒤 EOF를 보낸다. 어댑터는 EOF를 아직 줄에 있는 요청보다 먼저 다루기 때문이다.
+  - 명시 안전화 뒤에는 안전 동작의 `confirmed_by` 읽기만 확인하고, EOF 뒤에는 `state`의 모델 관찰만 한다. 쌍둥이 항목이 없는 동작은 노트 `형식만 본다: <동작>에는 독립 쌍둥이 항목이 없다. …`다.
+  - 실행 준비의 RSP 거부는 `LinkErrorKind::NotAllowed`다.
+  - 글과 그 밖의 결정은 [conformance.md](conformance.md)의 「구현에서 정한 것」이다.
+  - 시험: `conformance::peer_rsp::tests`(`tests/conformance_rsp/mod.rs`, 여섯, 손으로 적은 가상 타깃으로 `rsp-peer.cases`와 `rsp-safety.cases`), `conformance::runner::tests::rsp`(`tests/conformance_process/rsp.rs`, 넷, 재생 드라이버 대화록 여섯과 재생 쌍둥이 `fixtures/s14/debugger/rsp-twin.transcript`).

@@ -921,11 +921,14 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `pack/conformance-target.toml`, `pack/target.toml` | 타깃 배치 `version = 1` | 같은 가상 타깃을 드라이버 쪽에서 적은 시험용 배치(자료 0x1000..0x1017, 레지스터 2와 PC 7, 하드웨어 중단점 크기 2, pyOCD)와 템플릿 그대로의 빈 배치 |
 | `peer-decode.cases` | 첫 줄 `hbs-rsp-peer-decode 1` | `pack/pack.toml`을 한 자리 바꾼 사례 스물넷과 기대 진단(종류, 층, 자리). 꼴은 파일 머리의 주석 |
 | `rsp-peer.cases` | 첫 줄 `hbs-rsp-peer-cases 1` | 가상 타깃의 교환(받은 바이트, 보낸 바이트, 뒤의 실행 상태, 규격의 쪽), 목록 밖 노트 둘(탈출이 든 `X` 패킷 포함), 거부 일곱(합계 둘: 틀린 합계와 탈출을 푼 본문의 합계, run-length, 패킷 밖 바이트, 도는 중, 확인 응답 전, 떨어진 타깃), 모델 관찰 셋 |
-| `rsp-bytes.vectors` | 첫 줄 `hbs-vectors 1`(`conformance.md` 4절) | 템플릿 드라이버 `example.rsp_debugger`의 손 바이트 벡터 `rsp_hand_bytes`(Base): 연결, 상태 질의, `m`, `p`, `M`, `Z1`, `c`, 인터럽트, `s`, 확인 응답, `D`. REV-DBG-N이 `conformance/debugger@1.vectors`로 옮긴다 |
 | `rsp-safety.cases` | 첫 줄 `hbs-rsp-safety-cases 1` | SafetyEof 네 벡터 × 동작 있는 안전 위치 둘(`halt`, `disconnect`)의 준비, 막힌 호출, 드라이버가 쓰는 바이트, 가상 타깃의 끝 상태, 쌍둥이의 낱말 |
 | `rsp-wrong-checksum.transcript`, `rsp-no-stop-reply.transcript`, `rsp-eof-no-halt.transcript`, `rsp-truncated-resend.transcript` | 첫 줄 `hbs-transcript 1 …` | 틀린 재생 드라이버 넷: 합계가 틀린 패킷, 정지 답 없이 정지를 확인(ACK나 자기 쓰기를 정지로 침), EOF에서 저장한 정지 지령을 쓰지 않음, 잘린 답 뒤 질의를 다시 씀(자동 재전송) |
 | `rsp-no-stop-reply-kept.transcript`, `rsp-truncated-kept.transcript` | 첫 줄 `hbs-transcript 1 …` | 같은 두 사례에서 규칙을 지키는 재생 드라이버(`outcome_unknown`, 원문, 재전송 없음) |
+| `rsp-twin.transcript` | 첫 줄 `hbs-transcript 1 …` | REV-DBG-N이 더함. 러너 사례의 독립 `debugger@1` 쌍둥이를 재생한다: `initialize`, 역할 `r0_0`의 열기, `connect`, `go`, `halt`의 `done`, `state`의 `halted` |
+| `twin-memory.sim.toml` | 머리 주석 `# hbs-rsp-twin-model 1`, 모델 `schema = 1` | REV-DBG-N이 더함. `hbs pack test`가 `pack/pack.toml`의 가상 타깃에서 지어 쌍둥이에 주는 `Sim` 입력의 손 기준: `[initial.r0_0] state = "halted"`와 구간 `0x1000..0x1017`의 주소마다 `put` 규칙 하나(그 주소부터 구간 안의 많아야 8바이트를 낮은 바이트부터 이은 정수). 시험 대상 코드가 아니라 손 바이트를 도는 PowerShell 반복으로 썼다 |
 
-- 대화록의 요청 줄(`>`)은 문서이고 러너의 실제 요청과 견주지 않는다(`fixtures/s9/conformance/tcp-*.transcript`와 같다). 판정은 드라이버가 쓴 터널 바이트와 그 답이다. 쌍둥이의 재생 대화록과 쌍둥이 메모리 투영의 손 기준은 러너의 요청에 기대므로 REV-DBG-N이 더한다(주도 세션이 그 범위를 준다).
+- 대화록의 요청 줄(`>`)은 문서이고 러너의 실제 요청과 견주지 않는다(`fixtures/s9/conformance/tcp-*.transcript`와 같다). 판정은 드라이버가 쓴 터널 바이트와 그 답이다. 쌍둥이의 재생 대화록(`rsp-twin.transcript`)과 쌍둥이 모델의 손 기준(`twin-memory.sim.toml`)은 REV-DBG-N이 더했다.
+- **REV-DBG-N의 바로잡음.** `rsp-eof-no-halt.transcript`는 계약 fixture를 고친 것이다. 러너는 장비를 열 때 그 위치의 선언한 안전 계획을 판 0으로 저장한다(`rpc:3`). 그런데 처음 대화록에는 그 줄이 없어, 답의 `stored`가 러너가 보낸 판과 어긋났다. 판 0의 줄(계획 `halt`)을 더했고 그 뒤의 `rpc` 번호와 판(1, 2)이 하나씩 밀렸다. 틀린 드라이버의 꼴(EOF에서 정지 지령을 쓰지 않음)은 그대로다.
+- **옮김.** `rsp-bytes.vectors`(템플릿 드라이버의 손 바이트 벡터 `rsp_hand_bytes`)는 REV-DBG-N이 `conformance/debugger@1.vectors`의 둘째 벡터로 옮겼고 이 폴더에서 지웠다. 그 파일의 다이제스트 줄(`fixtures/s4/transport/templates.digests`)은 해시만 바뀌었다.
 - 값: 주소, 레지스터 번호와 값, 크기, 신호 번호(05, 02)는 모두 지은 값이고 어느 장비나 보드의 것이 아니다(규칙 6). 실제 포트와 주소는 없다: 열기의 주소는 적합성 터널 `tunnel:conformance`뿐이다.
-- 시험: `hbs_cli`의 `src/packs/testing/tests.rs`(꼴, 합계, 지금의 복호기로 읽힘). 상대와 러너의 시험은 REV-DBG-N이다(`hbs_link.md`의 「적합성 상대의 RSP 가상 타깃」).
+- 시험: `hbs_cli`의 `src/packs/testing/tests.rs`(`pack/`, `peer-decode.cases`, `rsp-peer.cases`와 `rsp-safety.cases`의 꼴과 합계, `twin-memory.sim.toml`), `hbs_link`의 `tests/conformance_rsp/mod.rs`(`rsp-peer.cases`, `rsp-safety.cases`), `tests/conformance_process/rsp.rs`(대화록 여섯과 `rsp-twin.transcript`), `hbs_cli`의 `tests/pack_commands/rsp.rs`(템플릿 `rsp_debugger`와 `t32_debugger`).

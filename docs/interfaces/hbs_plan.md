@@ -1892,3 +1892,30 @@ SLOT-C 뒤의 단계(해석기가 새 줄을 읽지 않던 때)는 끝났다. �
 | `fixtures/s13/slot/project/duts/gw.dut.toml` | `schema = 1` | 사실 자료 A.4의 DUT(역할 `BUS_A`·`BUS_B`·`BUS_C`, 타입 std `can`) |
 
 - SLOT-C의 시험 `tests/slot_skeleton`은 SLOT-N1이 `tests/slot_plan`으로 바꾸었다: `the_key_is_the_role_the_reading_and_the_values_of_the_arguments`(열쇠의 사례), `the_binding_findings_of_the_slot_forms_are_the_hand_table`(`gw`의 역할을 손으로 쓴 프로필과 std 레지스트리로 묶은 결합 진단이 `plan-refused.diag`와 바이트로 같음), `the_slots_of_the_plan_are_the_hand_timeline`(계획의 슬롯이 `slot.timeline`의 줄마다 테스트 줄, `slot` 줄, W, 기준점이고, 구간이 계획의 길이로 이어짐), `the_slot_of_the_hand_file_holds_its_lines`, `a_slot_after_a_slot_step_of_the_same_list_is_on_the_grid`, `an_overrun_is_said_only_of_known_waits_at_the_top`, `the_completion_offers_slot_and_then_at_their_places`, `the_plan_text_shows_the_slot_and_its_lines`. 결합의 속성 시험(`tests/scenarios/binding/properties`)의 `every_slot_form_keeps_the_properties_alone_and_in_a_slot_step`이 슬롯의 꼴을 홀로, 슬롯 step 안에서 견준다.
+
+## RSP 가상 타깃의 binding 검사 (꾸러미 REV-DBG-N, ADR 0068)
+
+[hbs_bench.md](hbs_bench.md) 36.3절의 구현이다. 모듈은 `src/descriptor/rsp.rs`이고 크레이트 뿌리에서 낸다.
+
+```rust
+pub fn validate_rsp_peer(
+    peer: &hbs_bench::descriptor::rsp::RspPeer,
+    types: &[DeviceType],
+    groups: &[Name],
+    units: &UnitTable,
+) -> Decoded<RspBinding>;
+
+pub struct RspBinding {
+    pub settings: Vec<(Name, Value)>, // given.settings, 파일 차례
+    pub target: Vec<(Name, Value)>,   // given.target, 파일 차례
+    pub inputs: Vec<GivenValue>,      // given.inputs, 파일 차례
+}
+pub struct GivenValue { pub member: Name, pub parameter: Name, pub value: Value }
+```
+
+- `types`가 정확히 `debugger@1` 하나가 아니면 `framing`에 진단 하나만 내고 다른 것은 보지 않는다. RSP 가상 타깃은 `debugger@1`에만 답한다.
+- `given.settings`·`given.target`의 글은 상대의 그 키 스키마의 타입으로 `hbs_catalog::read_setting_value`로 읽는다(스키마의 `default`와 같은 읽기). `given.inputs`의 글은 그 매개변수의 타입으로 `hbs_catalog::read_typed_value`로 읽는다. 그래서 글 타입의 값은 `'"counter"'`처럼 따옴표 안의 글이다.
+- 멤버는 드라이버가 제공하는 그룹 안의 동작이나 읽기여야 하고, 매개변수는 그 멤버의 것이어야 한다(아니면 그 키에). 읽지 못한 값은 그 값에.
+- `order.declarations`와 `order.prime`의 이름은 제공 동작이어야 한다(아니면 그 이름에). 제공 동작 가운데 `declarations`에 없는 것이 있으면 `declarations_range`에, 동작 있는 안전 위치가 `prime`에 빠지면 `prime_range`에, 그 밖의 위치는 그 열쇠에.
+- 진단은 모두 `template-type`(binding)이고 범위 차례다. 하나라도 있으면 값이 없다.
+- 시험은 `hbs_cli`의 `packs::testing::tests`다: 손 팩의 값(`the_rsp_peer_pack_decodes_and_binds_to_debugger_and_the_template_carries_it`)과 `fixtures/s14/debugger/peer-decode.cases`의 binding 사례 일곱(`each_decode_case_has_exactly_its_hand_findings_in_order`).

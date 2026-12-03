@@ -1,6 +1,6 @@
 //! Each opened debugger owns one RSP session. Control can cancel an active read
 //! without acquiring the IO worker's session or writing a competing request.
-use crate::target::{self, Target};
+use crate::target::{self, Route, Target};
 use hbs_adapter::{CallOutput, Device, DeviceControl, DeviceError, OutputSender, SafeItemOutcome};
 use hbs_bench::DriverDecl;
 use hbs_driver_gdb::session::{Error, Session, State, Stopped};
@@ -20,6 +20,72 @@ use std::{
 };
 
 use hbs_adapter::debugger::{endpoint, returned, validate_item, word};
+use hbs_transport::{
+    Channel, ControlLines, TransportError, TransportErrorKind, memory::MemoryChannel,
+};
+
+/// How long a safety item of a session over the conformance tunnel waits for the virtual
+/// target's answer. The tunnel's only input is the host's stdin: after EOF no answer can come
+/// (L-CONF-EOF-REPLY), and an item cannot tell an EOF round from an explicit one. Without this
+/// bound the item would wait out the whole EOF deadline. The bench's TCP route keeps the
+/// item's own deadline (`hbs_driver_gdb.md`, contract change REV-DBG-C).
+const TUNNEL_SAFE_REPLY: Duration = Duration::from_secs(2);
+
+/// A call's RSP exchange over the conformance tunnel ends this long before the call's deadline,
+/// so that the driver's own typed answer, with the bytes it received (a cut reply,
+/// `received_hex`), reaches the adapter before the adapter answers the deadline for it without
+/// them (`hbs_driver_gdb.md`, contract change REV-DBG-C; the error case `malformed` of
+/// `conformance.md`). The bench's TCP route keeps the call's own deadline.
+const ANSWER_MARGIN: Duration = Duration::from_millis(100);
+
+/// The RSP session's channel over the conformance tunnel: each write is one `tunnel.write`
+/// notification, and the bytes of `tunnel.read` arrive through [`Control::tunnel_read`] into
+/// the memory pair whose other end this reads.
+struct TunnelChannel {
+    tunnel: device::TunnelAddress,
+    received: MemoryChannel,
+    output: OutputSender,
+}
+fn tunnel_fault(operation: &'static str, error: &DeviceError) -> TransportError {
+    TransportError {
+        kind: TransportErrorKind::Io {
+            code: None,
+            detail: error.detail.clone().unwrap_or_default(),
+        },
+        operation,
+        transferred: 0,
+        header_sent: false,
+    }
+}
+impl Channel for TunnelChannel {
+    fn write_all(&mut self, bytes: &[u8], _: Instant) -> Result<(), TransportError> {
+        self.output
+            .try_send(hbs_adapter::DriverOutput::Tunnel(device::TunnelWrite {
+                tunnel: self.tunnel.clone(),
+                bytes: bytes.to_vec(),
+            }))
+            .map_err(|error| tunnel_fault("tunnel write", &error))
+    }
+    fn read(&mut self, buffer: &mut [u8], deadline: Instant) -> Result<usize, TransportError> {
+        self.received.read(buffer, deadline)
+    }
+    fn read_available(
+        &mut self,
+        buffer: &mut [u8],
+        deadline: Instant,
+    ) -> Result<usize, TransportError> {
+        self.received.read_available(buffer, deadline)
+    }
+    fn purge(&mut self, deadline: Instant) -> Result<(), TransportError> {
+        self.received.purge(deadline)
+    }
+    fn close(&mut self) -> Result<(), TransportError> {
+        self.received.close()
+    }
+    fn control_lines(&mut self, deadline: Instant) -> Result<ControlLines, TransportError> {
+        self.received.control_lines(deadline)
+    }
+}
 pub use hbs_adapter::debugger::{failure, unsupported};
 fn remote(error: Error) -> DeviceError {
     let mut detail = failure(
@@ -62,9 +128,20 @@ fn call_failure(error: Error) -> Failure {
         other => Failure::Device(remote(other)),
     }
 }
+/// The writing end of each open session's tunnel, by its address.
+type Tunnels = Vec<(device::TunnelAddress, Arc<Mutex<MemoryChannel>>)>;
 #[derive(Default)]
 struct Control {
     active: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    /// The writing end of each open session's tunnel, for `tunnel.read`.
+    tunnels: Mutex<Tunnels>,
+}
+impl Control {
+    fn tunnels(&self) -> Result<std::sync::MutexGuard<'_, Tunnels>, DeviceError> {
+        self.tunnels
+            .lock()
+            .map_err(|_| failure(ErrorKind::Io, "debugger tunnel lock poisoned"))
+    }
 }
 impl Control {
     fn start(&self, serial: &str) -> Result<Arc<AtomicBool>, DeviceError> {
@@ -110,8 +187,21 @@ impl DeviceControl for Control {
             "no independent debugger health reply is declared",
         ))
     }
-    fn tunnel_read(&self, _: &device::TunnelRead, _: Instant) -> Result<(), DeviceError> {
-        Err(unsupported("RSP adapter uses a declared TCP channel"))
+    fn tunnel_read(
+        &self,
+        input: &device::TunnelRead,
+        deadline: Instant,
+    ) -> Result<(), DeviceError> {
+        let peer = self
+            .tunnels()?
+            .iter()
+            .find(|(address, _)| address == &input.tunnel)
+            .map(|(_, peer)| Arc::clone(peer))
+            .ok_or_else(|| failure(ErrorKind::Rejected, "unknown tunnel"))?;
+        peer.lock()
+            .map_err(|_| failure(ErrorKind::Io, "debugger tunnel lock poisoned"))?
+            .write_all(&input.bytes, deadline)
+            .map_err(|e| failure(ErrorKind::Io, format!("tunnel input: {e:?}")))
     }
 }
 struct Opened {
@@ -120,6 +210,8 @@ struct Opened {
     layout: crate::layout::Layout,
     subscriptions: Vec<String>,
     safe_only: bool,
+    /// The conformance tunnel of the session, if it runs over one.
+    tunnel: Option<device::TunnelAddress>,
 }
 pub struct Backend {
     files: Files,
@@ -176,7 +268,7 @@ impl Device for Backend {
             Known::Known(device::OpenMode::SafeOnly) => true,
             _ => return Err(unsupported("unknown open mode")),
         };
-        let (address, config) = target::open(request, &self.decl)?;
+        let (route, config) = target::open(request, &self.decl)?;
         if let Some(path) = &config.symbols {
             if !self.decl.groups.iter().any(|g| g.as_str() == "symbols") {
                 return Err(failure(
@@ -210,8 +302,33 @@ impl Device for Backend {
             .next
             .checked_add(1)
             .ok_or_else(|| failure(ErrorKind::Rejected, "device serial exhausted"))?;
-        let channel = hbs_transport::open(address, hbs_transport::ChannelSettings::Tcp, end)
-            .map_err(|e| failure(ErrorKind::Io, format!("open RSP: {e:?}")))?;
+        let (channel, tunnel): (Box<dyn Channel>, _) = match route {
+            Route::Tcp(address) => (
+                hbs_transport::open(address, hbs_transport::ChannelSettings::Tcp, end)
+                    .map_err(|e| failure(ErrorKind::Io, format!("open RSP: {e:?}")))?,
+                None,
+            ),
+            Route::Tunnel(address) => {
+                let output = self
+                    .output
+                    .clone()
+                    .ok_or_else(|| failure(ErrorKind::Io, "missing tunnel sender"))?;
+                let mut tunnels = self.control.tunnels()?;
+                if tunnels.iter().any(|(held, _)| held == &address) {
+                    return Err(failure(ErrorKind::Rejected, "tunnel is already open"));
+                }
+                let (received, peer) = hbs_transport::memory::pair();
+                tunnels.push((address.clone(), Arc::new(Mutex::new(peer))));
+                (
+                    Box::new(TunnelChannel {
+                        tunnel: address.clone(),
+                        received,
+                        output,
+                    }),
+                    Some(address),
+                )
+            }
+        };
         self.devices.insert(
             id.clone(),
             Opened {
@@ -220,6 +337,7 @@ impl Device for Backend {
                 layout,
                 safe_only,
                 subscriptions: Vec::new(),
+                tunnel,
             },
         );
         self.next = next;
@@ -259,7 +377,18 @@ impl Device for Backend {
         opened
             .session
             .cancellation(Some(self.control.start(&call.call)?));
-        let answer = perform(&self.files, opened, call, end, self.output.as_ref());
+        let exchange_end = if opened.tunnel.is_some() {
+            end.checked_sub(ANSWER_MARGIN).unwrap_or(end)
+        } else {
+            end
+        };
+        let answer = perform(
+            &self.files,
+            opened,
+            call,
+            exchange_end,
+            self.output.as_ref(),
+        );
         opened.session.cancellation(None);
         self.control.end()?;
         match answer {
@@ -303,6 +432,11 @@ impl Device for Backend {
                 .devices
                 .get_mut(device)
                 .ok_or_else(|| failure(ErrorKind::Rejected, "unknown debugger handle"))?;
+            let end = if o.tunnel.is_some() {
+                end.min(Instant::now() + TUNNEL_SAFE_REPLY)
+            } else {
+                end
+            };
             let r = if item.target == "halt" {
                 let before = o.session.issued_halts();
                 let result = o.session.halt(end).and_then(|stop| {
@@ -317,7 +451,7 @@ impl Device for Backend {
                 result
             } else {
                 let before = (o.session.issued_halts(), o.session.issued_detaches());
-                let result = o.session.detach(end);
+                let result = o.session.safe_detach(end);
                 sent = (o.session.issued_halts(), o.session.issued_detaches()) != before;
                 result
             };
@@ -373,6 +507,11 @@ impl Device for Backend {
             .get_mut(id)
             .ok_or_else(|| failure(ErrorKind::Rejected, "unknown debugger handle"))?;
         opened.session.close().map_err(remote)?;
+        if let Some(tunnel) = &opened.tunnel {
+            self.control
+                .tunnels()?
+                .retain(|(address, _)| address != tunnel);
+        }
         self.devices.remove(id);
         Ok(())
     }

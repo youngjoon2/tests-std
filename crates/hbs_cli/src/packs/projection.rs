@@ -188,8 +188,13 @@ pub(super) fn kind(
     })
 }
 
-pub(super) fn profile(types: &[c::TypeCase]) -> Vec<u8> {
+/// The DUT profile of the independent twin: one generated role a channel. model names the
+/// simulation model file the twin is given too (the RSP virtual target's, `rsp_model`).
+pub(super) fn profile(types: &[c::TypeCase], model: Option<&str>) -> Vec<u8> {
     let mut text = String::from("schema = 1\nname = \"conformance\"\n");
+    if let Some(model) = model {
+        text.push_str(&format!("sim = \"{model}\"\n"));
+    }
     for kind in types {
         for role in &kind.twin_roles {
             text.push_str(&format!(
@@ -203,6 +208,45 @@ pub(super) fn profile(types: &[c::TypeCase]) -> Vec<u8> {
         }
     }
     text.into_bytes()
+}
+
+/// The model the independent twin of an RSP virtual target starts from (`Sim` input,
+/// `conformance.md`, "independent twin"), computed from the declaration alone, apart from the
+/// peer: the virtual target starts halted, which the twin's `state` is by the declared
+/// correspondence (`halted` → `halted`), and for every address A of a memory block one rule
+/// puts into the twin's `memory` table the integer of the at most 8 bytes from A within the
+/// block, lowest byte first (the virtual target is little-endian and byte addressed), so that
+/// `read8` to `read64` at A see the same bytes through their masks. The rules hold no
+/// condition and no delay. The role is the one generated role of the one type case.
+pub(super) fn rsp_model(
+    target: &hbs_bench::descriptor::rsp::VirtualTarget,
+    types: &[c::TypeCase],
+) -> Result<Vec<u8>, String> {
+    let role = match types {
+        [kind] => match kind.twin_roles.as_slice() {
+            [role] => role.as_str(),
+            _ => return Err("an RSP virtual target has one twin role".into()),
+        },
+        _ => return Err("an RSP virtual target has one type case".into()),
+    };
+    let mut text = format!("schema = 1\n\n[initial.{role}]\nstate = \"halted\"\n");
+    for block in &target.memory {
+        let bytes = &block.bytes.value;
+        for offset in 0..bytes.len() {
+            let address = u64::try_from(offset)
+                .ok()
+                .and_then(|offset| block.first.value.checked_add(offset))
+                .ok_or("a memory address does not fit u64")?;
+            let end = (offset + 8).min(bytes.len());
+            let mut word = [0; 8];
+            word[..end - offset].copy_from_slice(&bytes[offset..end]);
+            let value = u64::from_le_bytes(word);
+            text.push_str(&format!(
+                "\n[[rule]]\nwhen = []\nafter = \"0 s\"\nput = {{ role = \"{role}\", table = \"memory\", key = \"{address:#x}\", value = \"{value:#x}\" }}\n"
+            ));
+        }
+    }
+    Ok(text.into_bytes())
 }
 
 #[cfg(test)]

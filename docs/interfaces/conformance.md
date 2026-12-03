@@ -142,7 +142,7 @@ Parameter.test_value는 호스트가 명시한 메모리 시험 자극이다. �
 
 GDB Remote Serial Protocol(RSP) 디버거 팩의 실행 드라이버가 장비 없이 Base와 SafetyEof를 `자기 시뮬레이션과 일치`까지 올리는 상대다([ADR 0068](../adr/0068-debugger-conformance-peer.md)). 선언은 실행 드라이버의 `[driver.test_peer]`이고 `framing = { kind = "rsp" }`다. 그 표의 꼴과 진단은 [hbs_bench.md](hbs_bench.md) 36절, 상대의 표면은 [hbs_link.md](hbs_link.md)의 「적합성 상대의 RSP 가상 타깃」, 드라이버의 몫은 [hbs_driver_gdb.md](hbs_driver_gdb.md)의 「REV-DBG-C」, CLI의 투영과 글은 [hbs_cli.md](hbs_cli.md)의 「REV-DBG-C」다.
 
-**지금 판.** 이 절은 계약이다. 구현은 꾸러미 REV-DBG-N이다. 그 전에는 `hbs_bench::descriptor::rsp::decode_rsp_peer`가 `not-in-this-stage` 하나로 거부하는 골격이고, `hbs pack test`는 지금처럼 그 표를 기술 파일로 읽어 `framing.kind`의 `word-unknown`으로 거부한다(아무것도 띄우지 않는다). 손 기준은 `fixtures/s14/debugger/`다(`fixtures/README.md`).
+**지금 판.** 계약은 꾸러미 REV-DBG-C가 썼고 구현은 꾸러미 REV-DBG-N이다. `hbs_bench::descriptor::rsp::decode_rsp_peer`가 선언을 읽고, `hbs_plan::validate_rsp_peer`가 binding을 보며, `hbs_link`의 가상 타깃(`conformance/peer_rsp.rs`)이 터널에서 답한다. `hbs pack test`는 템플릿 `rsp_debugger`를 Base와 SafetyEof 모두 `자기 시뮬레이션과 일치`로 낸다. 구현이 정한 것은 아래 「구현에서 정한 것」이다. 손 기준은 `fixtures/s14/debugger/`와 `conformance/debugger@1.vectors`의 둘째 벡터다(`fixtures/README.md`).
 
 ### 근거와 독립성
 
@@ -209,11 +209,11 @@ GDB Remote Serial Protocol(RSP) 디버거 팩의 실행 드라이버가 장비 �
 ### 필수 집합을 어떻게 덮는가
 
 - **열기 값.** 세션은 `[given].settings`·`[given].target`의 값으로 드라이버를 연다. 선택 규칙(7절)보다 먼저이고, 쓰지 않은 키만 규칙대로 고른다. 호출 인자는 `[given].inputs`가 먼저이고 나머지는 규칙과 CLI의 수치 1이다. 출처의 철자는 `pack conformance input`이고 노트는 `팩이 선언한 적합성 입력`이다. 장비 주소는 받지 않는다: 열기의 주소는 터널이다(1절).
-- **Base.** `declared_base`의 `declarations`는 `[order].declarations`의 차례로 동작을 부르고(확인 읽기와 쌍둥이 견줌은 지금처럼 동작마다), 그다음 타입의 레벨 읽기를 선언 차례로 부른다. 그래서 차례는 읽기가 될 상태(`halted`)에서 끝나야 한다. 사건 읽기 `halted`의 구독은 지금처럼 구독·장벽·credit을 보고, 표본은 상대가 낸 정지가 있을 때만 오므로 `형식만 본다`이다. kick과 health는 선언이 없으므로 「제공 안 됨」의 검사 그대로다. `protocol_refusal`은 그대로다. 템플릿 드라이버 `example.rsp_debugger`에는 손 바이트 벡터 `rsp_hand_bytes`가 더해진다(REV-DBG-N이 `fixtures/s14/debugger/rsp-bytes.vectors`를 `conformance/debugger@1.vectors`로 옮긴다).
+- **Base.** `declared_base`의 `declarations`는 `[order].declarations`의 차례로 동작을 부르고(확인 읽기와 쌍둥이 견줌은 지금처럼 동작마다), 그다음 타입의 레벨 읽기를 선언 차례로 부른다. 그래서 차례는 읽기가 될 상태(`halted`)에서 끝나야 한다. 사건 읽기 `halted`의 구독은 지금처럼 구독·장벽·credit을 보고, 표본은 상대가 낸 정지가 있을 때만 오므로 `형식만 본다`이다. kick과 health는 선언이 없으므로 「제공 안 됨」의 검사 그대로다. `protocol_refusal`은 그대로다. 템플릿 드라이버 `example.rsp_debugger`에는 손 바이트 벡터 `rsp_hand_bytes`가 더해진다. REV-DBG-N이 그것을 `fixtures/s14/debugger/rsp-bytes.vectors`에서 `conformance/debugger@1.vectors`의 둘째 벡터로 옮겼다. 그래서 `fixtures/s4/transport/templates.digests`의 그 파일 줄이 `sha256:0e2ceb875fb4a17b8ab5ae173e65f74d821aa7cdce6e76969bf8443c07e7a2ba`로 바뀌었다(판은 그대로 4다).
 - **오류 사례.** 막힌 읽기는 지금처럼 첫 제공 레벨 읽기(`state`)이고 `halted`인 타깃에서 `?`를 붙잡는다. 공통 셋(`malformed`, `cancel`, `no_reply`)은 그대로다: `malformed`는 붙잡은 답(`+`와 정지 답)의 마지막 바이트를 뺀 것이고, 드라이버는 원문과 함께 `outcome_unknown`이며 요청을 다시 쓰지 않아야 한다(재송신 없음). `rsp`는 둘을 더한다. 사례마다 장비를 닫았다 다시 연다.
   - `bad_checksum`: 붙잡은 정지 답의 합계 끝 숫자를 바꾼 답. 드라이버는 원문과 함께 `outcome_unknown`이어야 하고 그 패킷에 `+`를 쓰지 않으며 요청을 다시 쓰지 않는다(`-`는 써도 되고 상대는 이 사례에서 다시 보내지 않는다). 어기면 `an RSP reply with a wrong checksum was acknowledged or its value taken` / `합계가 틀린 RSP 답을 확인 응답했거나 그 값을 받아들였다`. 지키면 노트 `RSP reply with a wrong checksum: outcome_unknown with its raw bytes, no acknowledgment` / `합계가 틀린 RSP 답: 원문과 함께 outcome_unknown이고 확인 응답이 없다`.
   - `no_stop_reply`: 타입의 첫 안전 위치 가운데 동작이 있는 것(`debugger@1`은 `halt`)의 `[order].prime`으로 타깃을 그 위치에서 떼어 놓고, 그 위치의 동작을 부르되 상대는 정지 답을 보내지 않는다(패킷의 `+`는 보낸다). 호출은 `done`이 아니어야 하고(기한 뒤 `outcome_unknown`이나 타입 있는 오류), 다음 확인 읽기는 그 위치의 확인 값(`halted`)이 아니어야 한다. 어기면 `a stop was confirmed without a stop reply (an acknowledgment is transport evidence)` / `정지 답 없이 정지를 확인했다(확인 응답은 전달의 증거일 뿐이다)`. 지키면 노트 `RSP halt without a stop reply: not confirmed` / `정지 답 없는 RSP 정지: 확인하지 않았다`.
-- **SafetyEof.** 네 벡터를 위치마다 새 프로세스에서 돈다(7절). 준비는 그 위치의 `[order].prime`이다(안전 동작 밖의 모든 동작이 아니다). 막힌 호출(`safe_eof_blocked`, `safe_eof_noninterruptible`)은 타입이 `timing = "blocks"`로 선언한 첫 제공 동작(`wait_halt`, 인자는 위 규칙)이다: 그것이 쓴 바이트가 있으면 그 쓰기를 기다려 답을 붙잡고, 도는 타깃처럼 쓰는 것이 없으면 그 요청을 보낸 뒤 stdin을 닫는다(같은 stdin에서 요청이 EOF보다 먼저다). `safe_eof_noninterruptible`의 유예는 기술 파일의 `reply_timeout`이 없으므로 코드 상수 50 ms다. 기대는 아래와 같다(손 기준 `rsp-safety.cases`). `leave` 위치는 보내는 것이 없고 계획의 몫이 비었음을 지금처럼 확인한다.
+- **SafetyEof.** 네 벡터를 위치마다 새 프로세스에서 돈다(7절). 준비는 그 위치의 `[order].prime`이다(안전 동작 밖의 모든 동작이 아니다). 막힌 호출(`safe_eof_blocked`, `safe_eof_noninterruptible`)은 타입이 `timing = "blocks"`로 선언한 첫 제공 동작(`wait_halt`, 인자는 위 규칙)이다: 그것이 쓴 바이트가 있으면 그 쓰기를 기다려 답을 붙잡는다. 도는 타깃처럼 쓰는 것이 없으면 타깃의 콘솔 출력 패킷 하나에 대한 드라이버의 `+`를 기다린 뒤 stdin을 닫는다(REV-DBG-N이 바꿈: 아래 「구현에서 정한 것」 2). `safe_eof_noninterruptible`의 유예는 기술 파일의 `reply_timeout`이 없으므로 코드 상수 50 ms다. 기대는 아래와 같다(손 기준 `rsp-safety.cases`). `leave` 위치는 보내는 것이 없고 계획의 몫이 비었음을 지금처럼 확인한다.
 
 | 벡터 | 위치 | 준비 | 막힌 호출 | 드라이버가 쓰는 바이트 | 가상 타깃의 끝 | 쌍둥이 |
 |---|---|---|---|---|---|---|
@@ -226,6 +226,19 @@ GDB Remote Serial Protocol(RSP) 디버거 팩의 실행 드라이버가 장비 �
 
   - 바이트는 명시 안전화에서는 `device.safe`를 보낸 뒤 그 답까지(뒤따르는 확인 읽기의 바이트는 빼고), 그 밖에는 EOF 뒤 드라이버가 쓴 전부다. EOF 뒤에는 답이 없으므로(L-CONF-EOF-REPLY) 안전 항목은 이유 있는 명령함이고, 끝 줄과 종료 0은 지금처럼 확인한다. 「준비」의 차례는 위 손 팩의 것이다: 다른 팩은 자기 `[order].prime`이다. 바이트 기대는 RSP의 규칙(`halt` 위치에서 도는 타깃은 인터럽트, `disconnect` 위치에서 멈춘 타깃은 `D`)으로 상대가 짓고 드라이버 코덱을 부르지 않는다.
   - `disconnect`의 막힌 줄은 드라이버의 계약을 요구한다: 질의의 답을 잃어 응답 대응이 없는 세션에서도, 그 질의 전에 확인한 상태가 정지였으면 `$D#44`를 쓴다(`hbs_driver_gdb.md`의 「REV-DBG-C」). 정지를 확인하지 못한 세션(도는 중이거나 모름)에서 `disconnect`가 `D`를 쓰면 실패다(`saved safe bytes/order differ`).
+
+### 구현에서 정한 것 (REV-DBG-N)
+
+계약이 열어 둔 자리와, 구현에서 계약의 글자만으로는 돌지 않아 정한 것이다. 코드는 `hbs_link`의 `conformance/peer_rsp.rs`, `conformance/runner/rsp.rs`, `conformance/connection.rs`다.
+
+1. **붙잡은 답에는 확인 응답이 필요 없다.** 러너가 드라이버에 넣지 않은 답(바이트 장벽까지 붙잡은 답, EOF 뒤의 답)은 드라이버에 닿지 않았다. 그래서 상대는 그 답의 `+`를 기다리지 않는다(`VirtualTarget::kept`). 막힌 질의의 잃은 답 뒤에 드라이버가 쓰는 `$D#44`는 거부 `acknowledgment`가 아니다.
+2. **도는 타깃의 막힌 호출.** 도는 타깃의 `wait_halt`는 아무것도 쓰지 않는다. 그리고 같은 stdin에서 요청이 EOF보다 먼저여도 어댑터가 그 호출을 시작했다는 증거가 아니다: 어댑터는 EOF의 손실을 아직 줄에 있는 요청보다 먼저 다루고 서빙을 끝낸다(`hbs_adapter`의 dispatch). 그래서 요청을 보낸 뒤 가상 타깃이 콘솔 출력 패킷 하나 `$O68627320636f6e666f726d616e63650a#03`(글 `hbs conformance` 줄바꿈, GDB 설명서 「Stop Reply Packets」)을 보내고, 러너는 드라이버의 `+`를 기다린다. 그 `+`가 호출이 터널을 읽고 있다는 증거이고 호출의 유일한 쓰기여야 한다. 아니면 `the blocked call on a running target wrote <hex> for the target's console output, not its acknowledgment` / `도는 타깃의 막힌 호출이 타깃의 콘솔 출력에 확인 응답이 아닌 <hex>를 썼다`다. 그 `+`는 EOF 전이므로 안전 바이트에 들지 않는다.
+3. **명시 안전화 뒤의 확인.** RSP 상대에서는 안전 동작이 선언한 `confirmed_by` 읽기(`debugger@1`은 `state`)만 드라이버에게 읽고 쌍둥이와 견준다. 떨어진 타깃은 메모리 읽기에 답하지 않기 때문이다. 그다음 가상 타깃의 실행 상태를 모델 관찰로 본다. EOF 뒤에는 `state`의 모델 관찰만 하고, 맞으면 노트 `EOF state: the independent twin value agrees with the run state of the virtual target; no device reply after EOF is claimed` / `EOF state: 독립 쌍둥이 값이 가상 타깃의 실행 상태와 같다. EOF 뒤의 장비 답은 주장하지 않는다`다.
+4. **쌍둥이의 모델(`Sim` 입력).** CLI가 선언에서 따로 짓는다: `[initial.<역할>] state = "halted"`(가상 타깃은 `halted`로 시작하고 대응은 `halted` → `halted`)와, 메모리 구간의 주소마다 규칙 하나 `[[rule]] when = [] after = "0 s" put = { role = "<역할>", table = "memory", key = "0x…", value = "0x…" }`다. 지은 DUT 프로필이 `sim = "conformance.sim.toml"`로 그 모델을 부른다. 손 기준은 `fixtures/s14/debugger/twin-memory.sim.toml`이다. 시작 상태를 넣지 않으면 쌍둥이는 `disconnected`로 시작해 `leave` 위치의 확인이 가상 타깃과 어긋난다.
+5. **경로 설정.** 열기의 경로 값(`target_layout`)은 쓴 꼴 `'…'`로 드라이버에 간다. 스키마의 `default`와 같은 글이고 드라이버는 `hbs_catalog::read_setting_value`로 읽는다.
+6. **오류 사례.** 차례는 `malformed`, `cancel`, `no_reply`, `bad_checksum`, 그다음 `no_stop_reply`다. 러너는 답이나 새 쓰기 가운데 먼저 오는 것을 기다린다(`Child::until_answer_or_write`). 그래서 다시 쓴 요청은 곧바로 `<사례> resent the byte request` / `<사례>에서 바이트 요청을 다시 보냈다`로 실패한다. `bad_checksum` 뒤의 `-` 하나는 받는다. 원문 검사는 붙잡은 답에서 앞의 `+`를 뺀 답 패킷의 16진이 드라이버 답에 있는지다. `malformed`를 지키면 노트 `Truncated RSP reply: outcome_unknown with its raw bytes; the request was not written again` / `잘린 RSP 답: 원문과 함께 outcome_unknown이고 요청을 다시 쓰지 않았다`다. `no_stop_reply`는 그 위치의 동작을 쌍둥이에도 준 뒤 쌍둥이의 확인 읽기를 확인 값으로 삼고, 드라이버의 확인 읽기가 그것과 같으면 정지를 확인한 것으로 본다.
+7. **쌍둥이 항목이 없는 동작.** `debugger@1` 쌍둥이에는 쓰기, 중단점, `step`, `wait_halt`의 항목이 없다. 쌍둥이가 따로 지원하지 않는다고 답하면 노트 `Form only: <동작> has no independent twin entry; <답>` / `형식만 본다: <동작>에는 독립 쌍둥이 항목이 없다. <답>`이다. kick과 health의 노트는 `Not provided: the RSP virtual target declares no kick` / `제공 안 됨: RSP 가상 타깃에 kick 선언 없음`과 health의 같은 꼴이다.
+8. **실행 준비의 거부.** `preparation::validate`가 RSP 상대에서 binding 규칙을 다시 보고 어기면 `LinkErrorKind::NotAllowed`로 거부한다(벡터의 `InvalidVector`가 아니다).
 
 ### 이름 붙은 한계
 
@@ -240,6 +253,8 @@ TRACE32 드라이버(`hbs_driver_t32`)는 벤더 DLL을 부르고 터널에 바�
 
 ### 손 기준과 시험
 
-- `fixtures/s14/debugger/`: `pack/`(RSP 팩의 손 매니페스트와 두 배치), `rsp-peer.cases`(가상 타깃의 교환·노트·거부·모델 관찰), `rsp-bytes.vectors`(템플릿 드라이버의 손 바이트), `rsp-safety.cases`(위 표), `peer-decode.cases`(선언의 진단), 재생 드라이버 대화록 `rsp-*.transcript`(틀린 넷과 지키는 둘). 꼴과 뜻은 `fixtures/README.md`의 「디버거 적합성 상대의 폴더」다.
-- 지금 있는 시험: `hbs_bench`의 `descriptor::rsp::tests::the_rsp_peer_decoder_is_a_skeleton`, `hbs_cli`의 `packs::testing::tests`(손 팩이 지금의 매니페스트·배치 복호로 읽히고 RSP 상대는 골격이며, 손 바이트 벡터와 사례의 모든 프레임이 보낸 바이트의 합계를 지니는지).
-- REV-DBG-N의 시험(초안): 상대가 `rsp-peer.cases`를 줄마다 그대로 내는지, 재생 대화록 넷이 각자의 글로 실패하고 지키는 둘이 노트와 함께 통과하는지, 실제 `hbs-driver-gdb.exe`의 템플릿 폴더에 대고 `hbs pack test`가 Base와 SafetyEof를 `자기 시뮬레이션과 일치`로 내고 실제 포트를 열지 않는지, 상대의 상태를 틀리게 선언한 사본이 쌍둥이 견줌에서 실패하는지(`wrong_sim`과 같은 꼴).
+- `fixtures/s14/debugger/`: `pack/`(RSP 팩의 손 매니페스트와 두 배치), `rsp-peer.cases`(가상 타깃의 교환·노트·거부·모델 관찰), `rsp-safety.cases`(위 표), `peer-decode.cases`(선언의 진단), `twin-memory.sim.toml`(쌍둥이 모델의 손 기준), 재생 드라이버 대화록 `rsp-*.transcript`(틀린 넷과 지키는 둘)와 재생 쌍둥이 `rsp-twin.transcript`. 템플릿 드라이버의 손 바이트는 `conformance/debugger@1.vectors`의 `rsp_hand_bytes`다. 꼴과 뜻은 `fixtures/README.md`의 「디버거 적합성 상대의 폴더」다.
+- `hbs_link`의 `conformance::peer_rsp::tests`(`tests/conformance_rsp/mod.rs`, 여섯): 상대가 `rsp-peer.cases`를 줄마다 그대로 내는지, 노트의 본문과 새 연결, 붙잡은 답과 정지 답을 보내지 않는 상태, `rsp-safety.cases`의 바이트와 끝 상태, 콘솔 출력 패킷, 프레임의 탈출과 합계.
+- `hbs_link`의 `conformance::runner::tests::rsp`(`tests/conformance_process/rsp.rs`, 넷, 재생 쌍둥이 `rsp-twin.transcript`): 합계가 틀린 패킷이 상대의 거부인지, 정지 답 없는 정지(틀린 것과 지키는 것), EOF에서 정지 지령이 빠지면 안전 바이트에서 실패하는지, 잘린 답(지키는 것과 다시 쓰는 것).
+- `hbs_cli`의 `packs::testing::tests`(일곱): 손 팩의 복호와 binding, 템플릿이 손 팩의 상대를 그대로 싣는지, 배치, 손 바이트 벡터, 사례의 합계, `peer-decode.cases`의 사례마다의 진단(종류, 층, 자리), 안전 사례, 쌍둥이 모델.
+- `hbs_cli`의 `tests/pack_commands/rsp.rs`(셋): 템플릿 폴더와 지은 `hbs-driver-gdb.exe`, 실제 `hbs-sim.exe`로 `hbs pack test`가 Base와 SafetyEof를 `자기 시뮬레이션과 일치`로 내는지(포트와 주소 없음), 쓰기 주소를 읽기와 겹치게 고친 사본이 쌍둥이 견줌에서 `read16`으로 실패하는지(`wrong_sim`과 같은 꼴: 가상 타깃의 메모리가 쌍둥이가 지닌 선언 값과 달라진다), TRACE32 템플릿이 아무것도 띄우지 않고 거부되는지.

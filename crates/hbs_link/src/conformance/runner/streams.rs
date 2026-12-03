@@ -54,9 +54,11 @@ impl Run<'_> {
                 )
             })?
             .clone();
-        let template = self
-            .request
-            .descriptor
+        if self.rsp().is_some() {
+            return self.subscribe_rsp(member, channel, reading);
+        }
+        let descriptor = self.descriptor()?;
+        let template = descriptor
             .streams
             .iter()
             .find(|stream| &stream.name.value == member)
@@ -77,8 +79,8 @@ impl Run<'_> {
                 .into_iter()
                 .map(|selection| (selection.name, selection.value)),
         );
-        let binary = frame::binary(&self.request.descriptor.framing);
-        let framing = &self.request.descriptor.framing;
+        let binary = frame::binary(&descriptor.framing);
+        let framing = &descriptor.framing;
         // Streams are line framing only (32.2): no frame of theirs takes a transaction number.
         let (start, stop, spontaneous) = match &template.commands {
             Some((start, stop)) => (
@@ -87,9 +89,7 @@ impl Run<'_> {
                 None,
             ),
             None => {
-                let sample = self
-                    .request
-                    .descriptor
+                let sample = descriptor
                     .sim
                     .as_ref()
                     .and_then(|sim| sim.samples.iter().find(|(name, _)| &name.value == member))
@@ -306,8 +306,12 @@ impl Run<'_> {
         let id = stream.id.clone();
         // Repeat the explicitly declared sample, not an invented measurement. Supply
         // exactly one message credit before the next mark: a mark may wait for queued
-        // samples and cannot manufacture credit to deliver them.
-        self.driver.input(sample)?;
+        // samples and cannot manufacture credit to deliver them. The RSP virtual target has
+        // no sample to repeat: a stop of it is the only one (form only, `subscribe_rsp`).
+        let rsp = self.rsp().is_some();
+        if !rsp {
+            self.driver.input(sample)?;
+        }
         let before = self.driver.notifications.len();
         self.driver.notify(
             Method::DeviceCredit,
@@ -326,8 +330,10 @@ impl Run<'_> {
             .credit
             .checked_add(1)
             .ok_or_else(|| human!("credit overflow", "credit이 넘쳤다"))?;
-        self.driver
-            .until_activity(self.driver.writes.len(), Some(before))?;
+        if !rsp {
+            self.driver
+                .until_activity(self.driver.writes.len(), Some(before))?;
+        }
         self.observe_stream()
     }
 }

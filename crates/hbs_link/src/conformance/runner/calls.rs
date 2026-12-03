@@ -20,8 +20,11 @@ fn vector_argument(error: hbs_wire::WireError) -> String {
 }
 
 impl Run<'_> {
+    /// The arguments of `member`: the vector's own first, then the RSP virtual target's given
+    /// inputs, then the selection rule (`conformance.md` 7).
     pub(super) fn parameters(
         &mut self,
+        member: &Name,
         params: &[Parameter],
         explicit: &[(Name, Value)],
     ) -> Result<Vec<(Name, Value)>, String> {
@@ -40,6 +43,8 @@ impl Run<'_> {
             let (value, source) =
                 if let Some((_, value)) = explicit.iter().find(|(name, _)| name == &param.name) {
                     (value.clone(), super::super::declarations::LITERAL.english)
+                } else if let Some(value) = self.given_input(member, &param.name) {
+                    (value, super::super::declarations::GIVEN.english)
                 } else {
                     let choices = select_parameters(
                         std::slice::from_ref(param),
@@ -202,7 +207,7 @@ impl Run<'_> {
                 "벡터의 멤버가 제공하는 그룹에 없다"
             ));
         }
-        let args = self.parameters(&params, explicit)?;
+        let args = self.parameters(member, &params, explicit)?;
         let writes = self.driver.writes.len();
         let reads = self.driver.reads.len();
         let mut pending = self.begin_invoke(member, &args, channel)?;
@@ -222,7 +227,21 @@ impl Run<'_> {
             &self.request.declarations.units,
         )?;
         let twin_reply = self.twin_invoke(member, &args, channel)?;
-        let twin = if kind == CallKind::Reading
+        let twin = if kind == CallKind::Verb
+            && self.rsp().is_some()
+            && observe::error(&twin_reply) == Ok(device::ErrorKind::Unsupported)
+        {
+            // The twin of debugger@1 has no entry for the writes, the breakpoints, step and
+            // wait_halt: the virtual target's answer and the hand bytes judge them, not the twin
+            // (`conformance.md`, "independent twin").
+            self.note(human!(
+                "Form only: {} has no independent twin entry; {}",
+                "형식만 본다: {}에는 독립 쌍둥이 항목이 없다. {}",
+                member.as_str(),
+                twin_reply.raw()
+            ));
+            None
+        } else if kind == CallKind::Reading
             && observe::error(&twin_reply) == Ok(device::ErrorKind::Unsupported)
         {
             self.note(human!(
@@ -306,12 +325,13 @@ impl Run<'_> {
     }
 
     pub(super) fn declarations(&mut self) -> Result<(), String> {
+        // An RSP virtual target is stateful: its verbs run in the order the pack declares
+        // (`[order].declarations`), never the type's declaration order (ADR 0068, decision 4).
         let verbs = self
-            .kind
-            .verbs
-            .iter()
+            .ordered_verbs()?
+            .unwrap_or_else(|| self.kind.verbs.clone())
+            .into_iter()
             .filter(|member| self.selected(member.group.as_ref()))
-            .cloned()
             .collect::<Vec<_>>();
         let readings = self
             .kind
@@ -378,7 +398,15 @@ impl Run<'_> {
     pub(super) fn kick(&mut self) -> Result<(), String> {
         let reads = self.driver.reads.len();
         let before = self.driver.writes.len();
-        let Some(template) = self.request.descriptor.kick.as_ref() else {
+        let Ok(descriptor) = self.descriptor() else {
+            self.remember(None, before, reads);
+            self.note(crate::text::language().label(
+                "Not provided: the RSP virtual target declares no kick",
+                "제공 안 됨: RSP 가상 타깃에 kick 선언 없음",
+            ));
+            return Ok(());
+        };
+        let Some(template) = descriptor.kick.as_ref() else {
             self.remember(None, before, reads);
             self.note(crate::text::language().label(
                 "Not provided: the descriptor declares no kick",
@@ -393,7 +421,7 @@ impl Run<'_> {
         .into_iter()
         .map(|selection| (selection.name, selection.value))
         .collect::<Vec<_>>();
-        let framing = &self.request.descriptor.framing;
+        let framing = &descriptor.framing;
         let expected = frame::pack(
             &observe::template(template, &target, frame::binary(framing))?,
             framing,
@@ -434,7 +462,8 @@ impl Run<'_> {
         let writes = self.driver.writes.len();
         let reply = self.exchange(Method::DeviceHealth, &device::Health { device })?;
         self.remember(reply.clone(), writes, reads);
-        let Some(health) = &self.request.descriptor.health else {
+        let descriptor = self.descriptor().ok();
+        let Some(health) = descriptor.and_then(|descriptor| descriptor.health.as_ref()) else {
             let body: device::HealthDone = observe::result(&reply)?;
             if body.status != Known::Known(device::HealthStatus::Unknown)
                 || body.detail.as_ref().is_none_or(|detail| detail.is_empty())
@@ -446,22 +475,30 @@ impl Run<'_> {
                     "선언 없는 health는 장비 IO 없이 이유와 함께 unknown이어야 한다"
                 ));
             }
-            self.note(crate::text::language().label(
-                "Not provided: the descriptor declares no health",
-                "제공 안 됨: 기술 파일에 health 선언 없음",
-            ));
+            self.note(if descriptor.is_some() {
+                crate::text::language().label(
+                    "Not provided: the descriptor declares no health",
+                    "제공 안 됨: 기술 파일에 health 선언 없음",
+                )
+            } else {
+                crate::text::language().label(
+                    "Not provided: the RSP virtual target declares no health",
+                    "제공 안 됨: RSP 가상 타깃에 health 선언 없음",
+                )
+            });
             return Ok(());
         };
+        let descriptor = self.descriptor()?;
         let body: device::HealthDone = observe::result(&reply)?;
         let bytes = self.driver.reads[reads..].concat();
         let raw = frame::unpack(
             super::super::reports::payload(self.reports.input, &bytes)?,
-            &self.request.descriptor.framing,
+            &descriptor.framing,
         )?;
         let captures = super::super::peer_text::capture(
             &health.exchange.reply,
             &raw,
-            frame::binary(&self.request.descriptor.framing),
+            frame::binary(&descriptor.framing),
         )?
         .ok_or_else(|| {
             human!(
@@ -530,13 +567,25 @@ impl Run<'_> {
     fn failure_cases(&mut self) -> Result<(), String> {
         let reading = self.blocking_read()?;
         let mut faults = vec!["malformed", "cancel", "no_reply"];
-        if self.request.descriptor.framing.kind == FramingKind::ModbusTcp {
+        if self
+            .descriptor()
+            .is_ok_and(|descriptor| descriptor.framing.kind == FramingKind::ModbusTcp)
+        {
             // Contract 35, 32.5.1: the answer to another transaction loses the response
             // association; an exception reply is the device's refusal and keeps it.
             faults.extend(["another_transaction", "exception"]);
         }
+        if self.rsp().is_some() {
+            // `conformance.md`, "RSP virtual target": a reply with a wrong checksum.
+            faults.push("bad_checksum");
+        }
         for fault in faults {
             self.fault(&reading, fault)?;
+            self.close_driver()?;
+            self.open()?;
+        }
+        if self.rsp().is_some() {
+            self.no_stop_reply()?;
             self.close_driver()?;
             self.open()?;
         }
@@ -551,7 +600,7 @@ impl Run<'_> {
         reading: &super::super::Reading,
         fault: &str,
     ) -> Result<(), String> {
-        let args = self.parameters(&reading.params, &[])?;
+        let args = self.parameters(&reading.name, &reading.params, &[])?;
         let start = self.driver.writes.len();
         let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
         self.driver.until_write(&mut pending, start)?;
@@ -564,7 +613,10 @@ impl Run<'_> {
                     "바이트 상대에 망가뜨릴 읽기 답이 없다"
                 )
             })?;
-            let bytes = wrong_answer(fault, held, &self.request.descriptor.framing)?;
+            let bytes = match self.descriptor() {
+                Ok(descriptor) => wrong_answer(fault, held, &descriptor.framing)?,
+                Err(_) => super::rsp::wrong_answer(fault, held)?,
+            };
             self.driver.input(bytes.clone())?;
             Some(bytes)
         };
@@ -577,6 +629,10 @@ impl Run<'_> {
             })?;
             self.driver
                 .notify(Method::DeviceCancel, &device::Cancel { call })?;
+        }
+        if self.rsp().is_some() {
+            let reply = self.rsp_fault_wait(fault, start, &mut pending)?;
+            return self.rsp_fault_answer(fault, start, &reply, wrong.as_deref());
         }
         let reply = self.driver.wait(&mut pending, false)?;
         if self.driver.writes.len() != start + 1 {

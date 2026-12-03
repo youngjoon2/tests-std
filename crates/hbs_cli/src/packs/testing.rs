@@ -86,9 +86,11 @@ fn run(
     {
         return Err(bad(
             &request.folder,
+            // The text says the result (ADR 0068, decision 7), never a reason made from the
+            // driver's name: why a pack has no peer is its template's and its contract's.
             hbs_schema::human_text!(
-                "{}: no independent conformance peer declared for the executable driver",
-                "{}: 실행 드라이버의 독립 적합성 상대 선언 없음",
+                "{}: no independent conformance peer declared for the executable driver; its capabilities stay Declared: arming it on a bench needs a person's approval of unverified safety for the device, and no unattended permit takes it (HB-27)",
+                "{}: 실행 드라이버의 독립 적합성 상대 선언 없음. 능력 수준은 선언됨이고, 벤치에서 무장하려면 장비마다 확인하지 않은 안전을 사람이 승인해야 하며 무인 허가로는 무장되지 않는다(HB-27)",
                 driver.id.as_str()
             ),
         ));
@@ -169,7 +171,7 @@ fn run(
                 Trial {
                     executable: super::absolute(install.driver_std())?,
                     program: c::DriverProgram::Descriptor(checked.file.file.clone()),
-                    peer: checked.descriptor.clone(),
+                    peer: c::TestPeer::Descriptor(Box::new(checked.descriptor.clone())),
                     _pin: None,
                 }
             }
@@ -181,18 +183,6 @@ fn run(
                         hbs_schema::human_text!(
                             "No independent conformance peer",
                             "독립 적합성 상대 없음",
-                        ),
-                    )
-                })?;
-                let decoded = hbs_bench::descriptor::decode_descriptor(tree, registry.units());
-                let peer = decoded.value.ok_or_else(|| {
-                    let found = super::findings(&pack.found.manifest.bytes, &decoded.diagnostics);
-                    bad(
-                        &request.folder,
-                        hbs_schema::human_text!(
-                            |lang| "Conformance peer: {}",
-                            "적합성 상대: {}",
-                            found.text(lang)
                         ),
                     )
                 })?;
@@ -211,27 +201,9 @@ fn run(
                         })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let checked = hbs_plan::validate_descriptor(
-                    &peer,
-                    &kinds,
-                    &driver.groups,
-                    &pack.manifest.id,
-                    &driver.id,
-                    registry.units(),
-                );
-                if checked.value.is_none() || !checked.diagnostics.is_empty() {
-                    let found = super::findings(&pack.found.manifest.bytes, &checked.diagnostics);
-                    return Err(bad(
-                        &request.folder,
-                        hbs_schema::human_text!(
-                            |lang| "Conformance peer type: {}",
-                            "적합성 상대의 타입: {}",
-                            found.text(lang)
-                        ),
-                    ));
-                }
-                if !same_schema(&driver.settings, &peer.settings)
-                    || !same_schema(&driver.target, &peer.target)
+                let peer = test_peer(&pack, &request.folder, driver, tree, &kinds, &registry)?;
+                let (settings, target) = peer_schemas(&peer);
+                if !same_schema(&driver.settings, settings) || !same_schema(&driver.target, target)
                 {
                     return Err(bad(
                         &request.folder,
@@ -251,11 +223,13 @@ fn run(
                 }
             }
         };
-        let count = started
-            .peer
-            .channels
-            .as_ref()
-            .map_or(1, |ch| ch.count.value as usize);
+        let count = match &started.peer {
+            c::TestPeer::Descriptor(descriptor) => descriptor
+                .channels
+                .as_ref()
+                .map_or(1, |ch| ch.count.value as usize),
+            c::TestPeer::Rsp(_) => 1,
+        };
         if count > 1024 {
             return Err(bad(
                 &request.folder,
@@ -435,10 +409,123 @@ fn same_schema(a: &[hbs_bench::ParamSchema], b: &[hbs_bench::ParamSchema]) -> bo
             })
         })
 }
+/// Whether a `test_peer` tree is an RSP virtual target: its `framing.kind` alone is read here,
+/// the word `rsp` (`hbs_bench.md` 36.1). Everything else is the chosen decoder's.
+fn rsp_framing(tree: &hbs_schema::Tree) -> bool {
+    tree.root
+        .get("framing")
+        .and_then(|framing| match &framing.value.kind {
+            hbs_schema::TreeKind::Table(table) => table.get("kind"),
+            _ => None,
+        })
+        .is_some_and(|kind| {
+            matches!(&kind.value.kind, hbs_schema::TreeKind::Text(word) if word == hbs_bench::descriptor::rsp::RSP_FRAMING)
+        })
+}
+
+/// The executable driver's conformance peer: a byte descriptor (contract 35) or an RSP virtual
+/// target (`hbs_bench.md` 36), decoded and bound to the selected types. Findings are refused
+/// with their words before anything starts.
+fn test_peer(
+    pack: &Pack,
+    folder: &Path,
+    driver: &hbs_bench::DriverDecl,
+    tree: &hbs_schema::Tree,
+    kinds: &[hbs_catalog::DeviceType],
+    registry: &Registry,
+) -> Result<c::TestPeer, CliError> {
+    let structure = |diagnostics: &[hbs_schema::Diagnostic]| {
+        let found = super::findings(&pack.found.manifest.bytes, diagnostics);
+        bad(
+            folder,
+            hbs_schema::human_text!(
+                |lang| "Conformance peer: {}",
+                "적합성 상대: {}",
+                found.text(lang)
+            ),
+        )
+    };
+    let binding = |diagnostics: &[hbs_schema::Diagnostic]| {
+        let found = super::findings(&pack.found.manifest.bytes, diagnostics);
+        bad(
+            folder,
+            hbs_schema::human_text!(
+                |lang| "Conformance peer type: {}",
+                "적합성 상대의 타입: {}",
+                found.text(lang)
+            ),
+        )
+    };
+    if rsp_framing(tree) {
+        let decoded = hbs_bench::descriptor::rsp::decode_rsp_peer(tree, registry.units());
+        let peer = decoded
+            .value
+            .ok_or_else(|| structure(&decoded.diagnostics))?;
+        let checked = hbs_plan::validate_rsp_peer(&peer, kinds, &driver.groups, registry.units());
+        let given = match checked.value {
+            Some(given) if checked.diagnostics.is_empty() => given,
+            _ => return Err(binding(&checked.diagnostics)),
+        };
+        // The blocked call of the safety vectors: the first provided verb the type declares
+        // `timing = "blocks"` (`conformance.md`).
+        let blocking = kinds.first().and_then(|kind| {
+            kind.verbs
+                .iter()
+                .find(|verb| {
+                    matches!(verb.timing, Some(hbs_catalog::Timing::Blocks { .. }))
+                        && verb
+                            .group
+                            .as_ref()
+                            .is_none_or(|group| driver.groups.contains(group))
+                })
+                .map(|verb| verb.name.clone())
+        });
+        return Ok(c::TestPeer::Rsp(Box::new(c::RspTarget {
+            peer,
+            settings: given.settings,
+            target: given.target,
+            inputs: given
+                .inputs
+                .into_iter()
+                .map(|input| c::GivenArgument {
+                    member: input.member,
+                    parameter: input.parameter,
+                    value: input.value,
+                })
+                .collect(),
+            blocking,
+        })));
+    }
+    let decoded = hbs_bench::descriptor::decode_descriptor(tree, registry.units());
+    let peer = decoded
+        .value
+        .ok_or_else(|| structure(&decoded.diagnostics))?;
+    let checked = hbs_plan::validate_descriptor(
+        &peer,
+        kinds,
+        &driver.groups,
+        &pack.manifest.id,
+        &driver.id,
+        registry.units(),
+    );
+    if checked.value.is_none() || !checked.diagnostics.is_empty() {
+        return Err(binding(&checked.diagnostics));
+    }
+    Ok(c::TestPeer::Descriptor(Box::new(peer)))
+}
+
+/// The setting and target schemas a peer declares.
+fn peer_schemas(peer: &c::TestPeer) -> (&[hbs_bench::ParamSchema], &[hbs_bench::ParamSchema]) {
+    match peer {
+        c::TestPeer::Descriptor(descriptor) => (&descriptor.settings, &descriptor.target),
+        c::TestPeer::Rsp(target) => (&target.peer.settings, &target.peer.target),
+    }
+}
+
 struct Trial {
     executable: PathBuf,
     program: c::DriverProgram,
-    peer: hbs_bench::descriptor::Descriptor,
+    peer: c::TestPeer,
     _pin: Option<(
         hbs_files::executable_pack::Files,
         Option<hbs_files::executable_pack::Interpreter>,
@@ -511,11 +598,26 @@ fn execute(
         let text = hbs_wire::record::encode_units(&units).map_err(CliError::Units)?;
         inputs.push(work.put(c::TwinInputKind::Units, "units.json", text.as_bytes())?);
     }
+    // The RSP virtual target's start state is given to the independent twin too
+    // (`conformance.md`, "independent twin"): a model computed from the declaration apart from
+    // the peer, which the generated profile names.
+    const MODEL: &str = "conformance.sim.toml";
+    let model = match &driver.peer {
+        c::TestPeer::Rsp(target) => Some(
+            projection::rsp_model(&target.peer.virtual_target, types)
+                .map_err(|detail| bad(&pack.found.folder, detail))?,
+        ),
+        c::TestPeer::Descriptor(_) => None,
+    };
     inputs.push(work.put(
         c::TwinInputKind::Dut,
         "conformance.dut.toml",
-        &projection::profile(types),
+        &projection::profile(types, model.as_ref().map(|_| MODEL)),
     )?);
+    if let Some(model) = &model {
+        inputs.push(work.put(c::TwinInputKind::Sim, MODEL, model)?);
+    }
+    let (settings, target) = peer_schemas(&driver.peer);
     let request = c::ConformanceRequest {
         executable: driver.executable.clone(),
         pack_dir: pack.found.folder.clone(),
@@ -526,13 +628,13 @@ fn execute(
             pack_digest: pack.digest.clone(),
             driver: id.clone(),
         },
-        descriptor: driver.peer.clone(),
+        peer: driver.peer.clone(),
         vectors: c::required_vectors(types, id).map_err(CliError::Link)?,
         declarations: c::Declarations {
             types: types.to_vec(),
-            settings: projection::schemas(&driver.peer.settings, registry.units())
+            settings: projection::schemas(settings, registry.units())
                 .map_err(|detail| bad(&pack.found.folder, detail))?,
-            target: projection::schemas(&driver.peer.target, registry.units())
+            target: projection::schemas(target, registry.units())
                 .map_err(|detail| bad(&pack.found.folder, detail))?,
             units: registry.units().clone(),
             twin: c::TwinSource {

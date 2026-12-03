@@ -133,6 +133,16 @@ impl Run<'_> {
         if target.is_none() {
             return Ok(());
         }
+        // An RSP virtual target is primed by the pack's declared order for the position
+        // (`[order].prime.<position>`), not by every other verb (ADR 0068, decision 4).
+        if let Some(verbs) = self.prime_verbs(self.position)? {
+            for channel in 0..self.channels.len() {
+                for verb in &verbs {
+                    self.invoke(CallKind::Verb, verb, &[], channel)?;
+                }
+            }
+            return Ok(());
+        }
         let verbs = self
             .kind
             .verbs
@@ -169,7 +179,7 @@ impl Run<'_> {
             .find(|verb| verb.name == safe_verb)
             .ok_or_else(|| human!("safe verb declaration absent", "안전 동작의 선언이 없다"))?
             .clone();
-        let args = self.parameters(&verb.params, &[])?;
+        let args = self.parameters(&safe_verb, &verb.params, &[])?;
         for channel in 0..self.twins.len() {
             let reply = self.twin_invoke(&safe_verb, &args, channel)?;
             observe::values(
@@ -192,6 +202,12 @@ impl Run<'_> {
         let writes = self.driver.writes.len();
         let reads = self.driver.reads.len();
         let numbered = self.driver.peer_transaction()?;
+        // The RSP bytes are made from the virtual target as it is before the safety.
+        let rsp_expected = if self.rsp().is_some() {
+            Some(self.rsp_safe_bytes(true)?)
+        } else {
+            None
+        };
         let reply = self.exchange(
             Method::DeviceSafe,
             &device::Safe {
@@ -218,7 +234,10 @@ impl Run<'_> {
                 reply.raw()
             ));
         }
-        self.check_safe_bytes(writes, numbered)?;
+        match &rsp_expected {
+            Some(expected) => self.check_rsp_safe_bytes(writes, expected)?,
+            None => self.check_safe_bytes(writes, numbered)?,
+        }
         self.remember(reply, writes, reads);
         let safety_observation = self.last.take();
         self.twin_safe()?;
@@ -236,7 +255,7 @@ impl Run<'_> {
         .into_iter()
         .map(|selection| (selection.name, selection.value))
         .collect::<Vec<_>>();
-        if self.request.descriptor.channels.is_some() {
+        if self.descriptor()?.channels.is_some() {
             values.push((
                 Name::new("channel").ok_or_else(|| {
                     human!(
@@ -258,14 +277,13 @@ impl Run<'_> {
     /// The written frames from `start` are the saved plan's bytes in order. `numbered` is the
     /// last Modbus TCP transaction before them: each safe request takes the next (32.5.1).
     fn check_safe_bytes(&self, start: usize, numbered: u16) -> Result<(), String> {
-        let framing = &self.request.descriptor.framing;
+        let descriptor = self.descriptor()?;
+        let framing = &descriptor.framing;
         let frames = &self.driver.writes[start..];
         let mut at = 0;
         let mut number = numbered;
         for item in &self.plan {
-            let verb = self
-                .request
-                .descriptor
+            let verb = descriptor
                 .verbs
                 .iter()
                 .find(|verb| verb.name.value.as_str() == item.target)
@@ -366,6 +384,38 @@ impl Run<'_> {
             })
             .cloned()
             .collect::<Vec<_>>();
+        if self.rsp().is_some() {
+            // The RSP virtual target: after the explicit safety the driver's confirming reading
+            // of the safe verb (its declared `confirmed_by`) is compared with the twin; a
+            // detached target answers no memory reading, so the other level readings are not
+            // confirmations here. After EOF no byte is sent and the run state alone is
+            // observed. Both see the run state through the declared correspondence
+            // (`conformance.md`, "model observation").
+            if !after_eof {
+                let confirming = self
+                    .kind
+                    .safe
+                    .get(self.position)
+                    .and_then(|safe| safe.verb.as_ref())
+                    .and_then(|verb| {
+                        self.kind
+                            .verbs
+                            .iter()
+                            .find(|declared| &declared.name == verb)
+                    })
+                    .and_then(|verb| verb.confirmed_by.clone());
+                for channel in 0..self.channels.len() {
+                    for reading in readings
+                        .iter()
+                        .filter(|reading| confirming.as_ref() == Some(&reading.name))
+                    {
+                        self.invoke(CallKind::Reading, &reading.name, &[], channel)?;
+                        self.compare_twin()?;
+                    }
+                }
+            }
+            return self.observe_run_state();
+        }
         if readings.is_empty() {
             self.note(crate::text::language().label(
                 "Form only: no provided level reading can confirm the declared safe verbs; the proof of bytes and order stays",
@@ -379,7 +429,7 @@ impl Run<'_> {
                     self.compare_twin()?;
                     continue;
                 }
-                let args = self.parameters(&reading.params, &[])?;
+                let args = self.parameters(&reading.name, &reading.params, &[])?;
                 let twin = self.twin_invoke(&reading.name, &args, channel)?;
                 if observe::error(&twin) == Ok(device::ErrorKind::Unsupported) {
                     self.note(human!(
@@ -395,9 +445,8 @@ impl Run<'_> {
                     ClockName::Virtual,
                     &self.request.declarations.units,
                 )?;
-                let template = self
-                    .request
-                    .descriptor
+                let descriptor = self.descriptor()?;
+                let template = descriptor
                     .readings
                     .iter()
                     .find(|template| template.name.value == reading.name)
@@ -410,7 +459,7 @@ impl Run<'_> {
                 let mut inputs = self.inputs(&self.channels[channel].channel)?;
                 inputs.extend(args);
                 // The model query is the byte peer's next request; its answer echoes it.
-                let framing = &self.request.descriptor.framing;
+                let framing = &descriptor.framing;
                 let number =
                     frame::numbered(framing, self.driver.peer_transaction()?.wrapping_add(1));
                 let query = frame::pack(
@@ -453,9 +502,9 @@ impl Run<'_> {
                     &observe::template(
                         &template.exchange.reply,
                         &expected_values,
-                        frame::binary(&self.request.descriptor.framing),
+                        frame::binary(&descriptor.framing),
                     )?,
-                    &self.request.descriptor.framing,
+                    &descriptor.framing,
                     number,
                 )?;
                 let expected = super::super::reports::envelope(self.reports.input, expected)?;
@@ -488,10 +537,13 @@ impl Run<'_> {
                 "선언한 EOF 기한이 적합성 호스트의 상한을 넘는다"
             ));
         }
-        let grace_ms = if grace {
-            ((self.request.descriptor.framing.reply_timeout.value.0 / 1_000_000) / 2).clamp(1, 100)
-        } else {
-            0
+        let grace_ms = match (grace, self.descriptor()) {
+            (false, _) => 0,
+            (true, Ok(descriptor)) => {
+                ((descriptor.framing.reply_timeout.value.0 / 1_000_000) / 2).clamp(1, 100)
+            }
+            // An RSP driver has no descriptor reply timeout: a code constant (`conformance.md`).
+            (true, Err(_)) => super::rsp::GRACE_MS,
         };
         let mut plan = self.plan.clone();
         plan.reverse();
@@ -505,9 +557,11 @@ impl Run<'_> {
                 .ok_or_else(|| human!("safe revision overflow", "안전 계획의 판이 넘쳤다"))?,
             plan,
         )?;
-        let pending = if blocked {
+        let pending = if blocked && self.rsp().is_some() {
+            Some(self.rsp_blocked_call()?)
+        } else if blocked {
             let reading = self.blocking_read()?;
-            let args = self.parameters(&reading.params, &[])?;
+            let args = self.parameters(&reading.name, &reading.params, &[])?;
             let start = self.driver.writes.len();
             let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
             self.driver.until_write(&mut pending, start)?;
@@ -517,17 +571,31 @@ impl Run<'_> {
         };
         let start = self.driver.writes.len();
         let numbered = self.driver.peer_transaction()?;
+        let rsp_expected = if self.rsp().is_some() {
+            Some(self.rsp_safe_bytes(false)?)
+        } else {
+            None
+        };
         let (eof_at, exit) = self.driver.eof(limit)?;
         self.eof = true;
-        self.check_safe_bytes(start, numbered)?;
-        let needs_reply =
-            !self.plan.is_empty()
-                && (self.request.descriptor.framing.opc
-                    || self.plan.iter().any(|item| {
-                        self.request.descriptor.verbs.iter().any(|verb| {
-                            verb.name.value.as_str() == item.target && verb.reply.is_some()
-                        })
-                    }));
+        let needs_reply = match &rsp_expected {
+            Some(expected) => {
+                self.check_rsp_safe_bytes(start, expected)?;
+                // Every RSP safe verb waits for the target's answer, which EOF leaves out.
+                !self.plan.is_empty()
+            }
+            None => {
+                self.check_safe_bytes(start, numbered)?;
+                let descriptor = self.descriptor()?;
+                !self.plan.is_empty()
+                    && (descriptor.framing.opc
+                        || self.plan.iter().any(|item| {
+                            descriptor.verbs.iter().any(|verb| {
+                                verb.name.value.as_str() == item.target && verb.reply.is_some()
+                            })
+                        }))
+            }
+        };
         if exit != 0 {
             return Err(human!(
                 "EOF exit code: {exit}; {}",

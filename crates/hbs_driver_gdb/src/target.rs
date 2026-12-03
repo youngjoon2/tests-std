@@ -7,6 +7,13 @@ use hbs_wire::{
     RawJson,
     device::{self, ErrorKind},
 };
+/// Where the RSP session runs: the bench's declared TCP channel, or the conformance tunnel a
+/// conformance runner gives (`hbs_driver_gdb.md`, contract change REV-DBG-C). No bench file or
+/// engine can make a tunnel address (`hbs_link.md` 1).
+pub enum Route {
+    Tcp(TransportAddress),
+    Tunnel(device::TunnelAddress),
+}
 pub struct Target {
     pub layout_file: Option<String>,
     pub big: Option<bool>,
@@ -16,26 +23,32 @@ pub struct Target {
 pub fn open(
     request: &device::DeviceOpen,
     driver: &DriverDecl,
-) -> Result<(TransportAddress, Target), DeviceError> {
+) -> Result<(Route, Target), DeviceError> {
     if request.driver != driver.id.as_str() || request.unit.is_some() {
         return Err(failure(
             ErrorKind::Rejected,
             "invalid debugger instance or unit",
         ));
     }
-    let (scheme, rest) = request
-        .address
-        .split_once(':')
-        .ok_or_else(|| failure(ErrorKind::Rejected, "address has no transport"))?;
-    if scheme != "tcp" {
-        return Err(unsupported("RSP requires the declared TCP transport"));
-    }
-    let address = TransportAddress::read(&hbs_bench::Address {
-        transport: Name::new(scheme)
-            .ok_or_else(|| failure(ErrorKind::Rejected, "transport name"))?,
-        rest: rest.into(),
-    })
-    .map_err(|e| failure(ErrorKind::Rejected, format!("address: {e:?}")))?;
+    let route = if let Some(tunnel) = device::TunnelAddress::parse(&request.address) {
+        Route::Tunnel(tunnel)
+    } else {
+        let (scheme, rest) = request
+            .address
+            .split_once(':')
+            .ok_or_else(|| failure(ErrorKind::Rejected, "address has no transport"))?;
+        if scheme != "tcp" {
+            return Err(unsupported("RSP requires the declared TCP transport"));
+        }
+        Route::Tcp(
+            TransportAddress::read(&hbs_bench::Address {
+                transport: Name::new(scheme)
+                    .ok_or_else(|| failure(ErrorKind::Rejected, "transport name"))?,
+                rest: rest.into(),
+            })
+            .map_err(|e| failure(ErrorKind::Rejected, format!("address: {e:?}")))?,
+        )
+    };
     let settings = values(Some(&request.settings), &driver.settings)?;
     let target = values(request.target.as_ref(), &driver.target)?;
     let mut config = Target {
@@ -75,7 +88,7 @@ pub fn open(
             "ELF symbols require the target's declared byte order and machine",
         ));
     }
-    Ok((address, config))
+    Ok((route, config))
 }
 fn values(
     raw: Option<&RawJson>,

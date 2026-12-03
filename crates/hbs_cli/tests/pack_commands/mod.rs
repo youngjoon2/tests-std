@@ -2,6 +2,7 @@
 mod external;
 mod hint;
 mod pkx;
+mod rsp;
 use super::support;
 use hbs_cli::{
     Install, PackEnableCode, PackEnableRequest, PackListCode, PackListRequest, pack_enable,

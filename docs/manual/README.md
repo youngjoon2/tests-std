@@ -3908,7 +3908,7 @@ test Supply voltage matches its setpoint
 | `templates\rsp_debugger\` | `example.rsp_debugger` | `hbs-driver-gdb.exe` | GDB Remote Serial Protocol 서버(OpenOCD, pyOCD, J-Link GDB Server 같은 것)의 TCP 주소 |
 | `templates\t32_debugger\` | `example.t32_debugger` | `hbs-driver-t32.exe` | TRACE32의 Remote API. 이 PC의 TRACE32 설치에 든 64비트 DLL을 쓰고, 주소는 TRACE32가 듣는 TCP 주소입니다 |
 
-템플릿 폴더 하나는 `pack.toml`, `target.toml`, 드라이버 실행 파일 세 파일입니다. 드라이버는 자기를 나열한 팩의 폴더에서, 그 팩이 나열한 파일일 때만 돕니다. 그래서 실행 파일을 `hbs.exe` 곁에 두지 않고 팩 폴더 안에 둡니다.
+템플릿 폴더 하나는 `pack.toml`, `target.toml`, 드라이버 실행 파일 세 파일입니다. GDB 서버 템플릿에는 적합성 시험용 배치 `conformance-target.toml`이 하나 더 있습니다(아래 「적합성 시험」). 드라이버는 자기를 나열한 팩의 폴더에서, 그 팩이 나열한 파일일 때만 돕니다. 그래서 실행 파일을 `hbs.exe` 곁에 두지 않고 팩 폴더 안에 둡니다.
 
 ### 제품의 몫과 프로젝트의 몫
 
@@ -3969,7 +3969,13 @@ settings = { api_library = 'C:\EXAMPLE\t32api64.dll', byte_order = "big" }
 
 > **주의: 두 디버거 드라이버는 실장비에서 확인하지 않았습니다**
 >
-> 두 템플릿은 `템플릿(미검증)`입니다. `hbs-driver-gdb`는 손으로 쓴 바이트와 루프백 상대로, `hbs-driver-t32`는 시험용 DLL로만 시험했습니다. 팩 관리자의 능력별 검증 수준은 `선언됨`이고, 실제 서버, 프로브, 타깃과의 동작은 확인하지 않았습니다.
+> 두 템플릿은 `템플릿(미검증)`입니다. `hbs-driver-gdb`는 손으로 쓴 바이트, 루프백 상대, 적합성 시험의 가상 타깃으로, `hbs-driver-t32`는 시험용 DLL로만 시험했습니다. 실제 서버, 프로브, 타깃과의 동작은 확인하지 않았습니다.
+
+### 적합성 시험
+
+- **GDB 서버 팩.** 템플릿의 `pack.toml`에는 `[driver.test_peer]`(RSP 가상 타깃)가 있습니다. 허용한 팩에 `hbs pack test {팩 폴더}`를 돌리면 드라이버를 적합성 터널로만 열어 가상 타깃에 대고 시험합니다. 포트와 주소는 열지 않습니다. 통과하면 Base와 SafetyEof의 능력별 수준이 `자기 시뮬레이션과 일치`가 됩니다. 이것은 실장비 검증이 아닙니다.
+- `[driver.test_peer]`의 값과 `conformance-target.toml`은 시험용으로 지은 값이고 어느 보드의 것도 아닙니다. 그대로 두세요. 고치면 다이제스트가 바뀌어 다시 허용해야 하고, 가상 타깃과 드라이버의 배치가 어긋나 시험이 실패할 수 있습니다. 벤치의 타깃은 `target.toml`에 적습니다.
+- **TRACE32 팩.** 적합성 상대가 없습니다. `hbs pack test`는 아무것도 띄우지 않고 거부하며, 글이 그 결과를 말합니다: 능력 수준은 `선언됨`이고, 벤치에서 무장하려면 장비마다 확인하지 않은 안전을 사람이 승인해야 하며 무인 허가로는 무장되지 않습니다.
 
 ### 지금의 한계
 
