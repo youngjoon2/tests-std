@@ -1,71 +1,56 @@
-# PKG-HINT-G 보고
+# PKG-HINT-G 보고 (수정 회차 1)
 - rev: 24 | package: PKG-HINT-G | status: done
 - branch: pkg/PKG-HINT-G | commit: 4e65bf5e4c3b65706b2664f7702083fbbd292768 | gate: PASS
 
 ## 변경 요약
-- **원천을 순수 크레이트로 옮김.** 새 모듈 `crates/hbs_schema/src/next_step.rs`(`pub mod next_step`)를 만들었다. REV-HINT의 다음 할 일 글을 바이트까지 그대로 옮겼다.
-  - 담은 것: `then`, `Verb`, `Pack { folder, id, interpreters }`, `Project { Folder(String), Unknown }`, `outside_places`, `not_permitted`, `development_needs_project`, `interpreter`, `confirmation`, `installed`, `PROJECT_PACKS`, `INTERPRETER`.
-  - 순수 계층이라 `std::path`를 쓰지 않는다. 경로는 부르는 쪽이 지은 글로 받는다. 모르는 프로젝트는 꼴 `<project folder>\.hbstudio\packs\<id>`로 적는다.
-- **hbs_cli.** `src/packs/next_step.rs`는 얇은 연결층이 되었다. `Subject`와 `Project`의 경로를 `display()` 글로 바꾸고, 매니페스트의 인터프리터를 넘긴다. 함수 이름, 시그니처, 부르는 곳은 그대로다.
-  - `command.rs`의 `"python"` 검사는 `hbs_schema::next_step::INTERPRETER`를 쓴다.
-- **hbs_files.** `project.rs`의 `PROJECT_PACKS`는 `hbs_schema::next_step::PROJECT_PACKS`에서 읽는다. 프로젝트 팩 자리의 철자가 한 곳에만 있다.
-- **hbs_view_packs.** `manager.rs`의 `action`에서 고칠 수 있는 꺼진 이유 넷 뒤에 같은 원천의 다음 할 일을 붙인다(두 언어).
-  - 넷: 두 자리 밖, 사용자 자리의 팩에 개발 중, 인터프리터 불일치, 확인 id.
-  - 꼴: `쓸 수 없음(<이유> · 다음 할 일: …)`.
-  - 돕는 함수: `hint_pack`, `PacksPanel::user_folder`, `PacksPanel::project_folder`.
-  - 새 필드 `user_packs`와 `pub fn set_user_pack_place`, 시험 진입점 `fixtures::user_pack_place`를 더했다.
-  - 다음 할 일을 붙이지 않는 경우는 엔진과 같다: [허용 해제], zip, 제품 팩, 검사 답이 없는 경우.
-- **hbstudio.** 입력의 사용자 팩 자리(`PackPlaceInputs::user`)를 `Models::user_packs()`로 쥔다. `assembly_register.rs`가 팩 관리자를 지을 때 그 자리를 넘긴다.
-- **문서.** 다음 문서를 고쳤다:
-  - 계약: `hbs_schema.md`, `hbs_view_packs.md`, `hbs_cli.md`, `hbs_files.md`, `hbstudio.md`의 새 절 「꾸러미 PKG-HINT-G」.
-  - 설명서의 팩 관리자 꺼진 이유 절과 영어 표.
-  - 기능 사양서 FS-PCK-3, FS-PCK-4.
-  - 코드 지도 `pure.md`, `io.md`, `app.md`.
+- **F1: 이의. 고치지 않았고 새 커밋도 없다.** 같은 조건에서 견주면 이 꾸러미의 코드와 main의 코드에서 이 시험의 시간이 같다. 늦어진 것은 PC 부하 때문이다. 근거:
+  - **같은 조건의 A/B.** 같은 worktree, 같은 `target\`, 같은 `hbs-sim.exe`·`hbs-driver-std.exe`로 견줬다.
+    - 이 꾸러미의 트리: `finished in` 35.80 s, 38.21 s, 36.32 s.
+    - main의 코드: 바뀐 소스 다섯(`hbs_cli`의 `packs/command.rs`, `packs/next_step.rs`, `packs/next_step/tests.rs`, `hbs_files/src/project.rs`, `hbs_schema/src/lib.rs`)을 잠시 base `d7f66696`의 것으로 되돌리고 `hbs.exe`를 다시 지었다. 결과는 35.87 s, 34.99 s.
+    - 그 뒤 `git checkout HEAD --`로 되돌렸고 작업 트리는 깨끗하다.
+    - 차이가 없다. 같은 base 코드가 리드의 측정에서는 73 s였고 여기서는 35 s다. 리드의 측정도 부하 아래에서 잰 것이다.
+  - **코드 경로.** 이 시험(`hbs_cli::pack_test`, 템플릿 아홉)이 지나는 곳에서 이 꾸러미가 바꾼 것은 둘뿐이다.
+    - `declared_argv`의 `"python"`을 같은 값의 상수 `hbs_schema::next_step::INTERPRETER`로 바꿨다.
+    - `hbs_files`의 `PROJECT_PACKS`를 같은 값의 `hbs_schema` 상수로 바꿨다.
+    - 다음 할 일의 글은 거부될 때만 짓는다. 이 시험의 템플릿은 모두 통과하므로 그 길을 타지 않는다.
+  - **리드의 실패 기록.** g1의 `target\testkit`에 남은 두 사례 폴더에서 템플릿마다의 시간이 크게 흔들린다.
+    - `case-68436-367`(11:26, 같은 프로세스의 사례 367번째. hbs_cli 시험 전체를 돌리던 중): hex_relay 44 s.
+    - `case-52604-0`(11:31, 따로 돌린 것): 같은 hex_relay가 9 s, scpi_supply 6 s 대 11 s, hid_relay 30 s. asymmetric_hid와 demo에 이르기 전에 120 s에 닿았다.
+    - 같은 바이너리로 템플릿 하나가 다섯 배 흔들리는 것은 코드가 아니라 부하의 모양이다.
+    - 그 무렵과 지금의 빌드 슬롯 보유자(로그에 남은 것): main 사본 `D:\hbstudio`의 `cargo test --workspace --all-features`, `n4`의 `--workspace --no-run`, `n5`와 `g2`의 시험. 이 시험의 하위 프로세스(엔진, 드라이버, 시뮬레이터)는 다른 worktree의 시험 프로세스와 CPU를 나눈다. 빌드 슬롯은 cargo만 세고 시험 실행 파일의 프로세스는 세지 않는다.
+- **내 gate가 통과한 까닭.** 두 번 모두 이 시험이 120 s 안에 끝났다.
+  - 첫 gate(11:05 무렵): 60 s를 넘었고(`has been running for over 60 seconds`) 통과했다. hbs_cli 통합 시험 508개가 249.84 s.
+  - 이번 회차의 gate: 역시 60 s를 넘고 통과했다. 508개가 266.43 s. 이 gate가 도는 동안에도 `D:\hbstudio`의 `--workspace` 시험과 `n4`, `n5`가 돌았다.
+  - 이 시험은 부하 아래에서 60~120 s 사이에 있어, 그때의 PC 부하에 따라 한도를 넘거나 넘지 않는다. 이것은 main에서도 같다. 리드가 잰 73 s도 그 범위다.
 
 ## 수용 기준별 근거
-1. **꺼진 이유마다 다음 할 일, 명령줄과 같음.** 손으로 쓴 표 `crates/hbs_schema/src/next_step/cases.txt`(사례 아홉, 두 언어)를 시험 셋이 함께 읽는다. 각 시험이 같은 상황을 자기 쪽의 꼴로 만든다.
-   - `hbs_cli` `src/packs/next_step/tests.rs`의 `the_command_line_names_the_steps_of_the_table_the_pack_manager_shows`: 명령줄과 엔진이 넘기는 꼴(Path, `project_pack_place`, 사용자 자리의 `<id>\<판>`)로 넣는다.
-   - `hbs_view_packs` `src/manager/tests.rs`의 `each_off_reason_a_person_can_fix_names_the_command_line_s_next_step`: 검사 답, 친 칸, 프로젝트, 사용자 자리로 패널의 `action` 거부 글을 만든다. 이유 부분은 패널의 낱말 그대로이고 할 일 부분은 표와 같다. 단추의 `쓸 수 없음(…)`도 확인한다.
-   - `hbs_schema`의 `each_case_of_the_shared_table_is_the_step_after_the_reason`.
-   - 같은 거부에 대해 두 쪽 글이 한 표와 같으므로 서로 같다.
-   - 다음 할 일이 없는 경우는 `an_off_reason_with_nothing_to_do_next_has_no_step`이 본다.
-   - 조립이 사용자 자리를 넘기는 것은 `hbstudio` `tests/run/stage_five.rs`의 `pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confirmed_grant` 앞머리 단언이 본다.
-2. **경로 꼴.**
-   - 프로젝트가 있을 때: `<프로젝트>\.hbstudio\packs\<id>`. 사례 `outside-enable`, `develop-user`.
-   - 없을 때: 꼴 `<프로젝트 폴더>\.hbstudio\packs\<id>`, 따옴표 없음. 사례 `outside-enable-unknown-project`, `outside-develop`, `develop-user-unknown-project`.
-   - 사용자 자리가 없을 때: 복사의 길만. 사례 `outside-enable-no-user-place`.
-   - 빈칸 경로는 따옴표로 감싼다.
-   - REV-HINT 시험 모두(next_step 넷, `refusals_a_person_can_fix_name_the_next_step` 등)가 고치지 않은 채 통과한다. 명령줄 글의 바이트는 바뀌지 않았다.
-3. **낱말, 문서, gate.** 새 상태 낱말은 없다. `쓸 수 없음(…)`의 고정 꼴을 그대로 쓴다. 문서는 위와 같다. 핵심 gate PASS.
+첫 보고와 같다. 이 회차에는 코드와 문서를 바꾸지 않았다.
 
 ## 설계 결정과 이유
-- **원천을 hbs_schema에 두었다.** 뷰는 IO 크레이트(hbs_cli, hbs_files)에 의존할 수 없다. hbs_cli와 hbs_view_packs가 함께 의존하는 가장 낮은 크레이트가 hbs_schema다. `Cargo.toml`은 범위 밖이라 의존을 더하지 않았다. 순수 계층 API 규칙 때문에 경로는 글로 받는다.
-- **hbs_cli에 연결층을 남겼다.** REV-HINT 시험을 바꾸지 않고 통과시키려고 함수 모양을 그대로 두었다. 글의 구현은 schema 한 곳에만 있다.
-- **패널의 인터프리터 이름은 상수에서 읽는다.** 패널은 검사 답의 `needs_interpreter`만 안다. 엔진은 `python` 말고 다른 인터프리터를 선언한 팩의 검사를 거부한다(`declared_argv`). 그래서 이름을 `INTERPRETER` 상수에서 읽고, 엔진 검사도 같은 상수를 쓰게 묶었다.
-- **사용자 자리는 조립이 넘긴다.** 레지스트리에는 사용자 자리를 읽는 접근자가 없고, hbs_workspace는 범위 밖이다. 앱 곁의 엔진은 같은 known-folder 호출의 같은 자리를 쓴다.
-- **패널의 프로젝트 자리.** 요청이 싣는 프로젝트(UTF-8 경로일 때)에 `PROJECT_PACKS`를 붙여 짓는다. 엔진의 `configured_project` 뒤 `project_pack_place`와 같은 경로다.
-- **공유 표는 텍스트 파일로 두었다.** 세 크레이트의 시험이 `include_str!`로 읽는다. 어느 크레이트도 다른 쪽을 dev 의존으로 볼 수 없어서(`Cargo.toml` 범위 밖) 이 방식을 택했다.
-- **이유 줄이 둘이 될 수 있다.** 두 자리 밖 폴더에서는 [허용]의 이유에만 다음 할 일이 붙는다. [허용]과 [허용 해제]의 이유가 달라지므로 그 아래 이유 줄이 둘이다. FU3-UI의 규칙 그대로다.
+- 시험의 한도와 성질은 바꾸지 않았다. 이 꾸러미에는 고칠 원인이 없어서 커밋을 더하지 않았다. 부하에 민감한 이 시험을 어떻게 할지는 이 꾸러미 범위 밖이다. `hbs_cli` 시험 지원과 `hbs_testkit`의 감독 한도, 또는 운영(동시 실행) 문제다.
 
 ## gate 출력
 ```
-[gate] START clippy
-[gate] Clippy pass: non-test targets, unwrap family forbidden
-[gate] Clippy pass: all targets
-[gate] Compiled sources: 2567 file(s) from 64 dep-info file(s); all among the files the scans cover, every .rs file scanned with its crate; 718 compile-time read(s) of files outside their crate, each named in its source (not checked for the unresolved readers [hbs_bench])
+test pack_commands::shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator has been running for over 60 seconds
+test pack_commands::shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator ... ok
+test result: ok. 508 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 266.43s
+...
 [gate] START tests
 [gate] PASS (core: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)
 ```
 
 ## 계약과 다른 점, 남은 것
-- **소유자 확인 필요.** 이유 줄과 툴팁의 길이와 잘림, 그리고 두 자리 밖에서 이유 줄이 둘이 되는 모양.
-- **인터프리터 이름의 전제.** 엔진이 다른 인터프리터를 받게 되면 검사 답(`hbs_wire`의 `PackInspection`)에 선언한 이름이 실려야 한다. 그 전에는 패널이 `INTERPRETER` 상수로 안다. `hbs_cli.md`와 `hbs_view_packs.md`에 적었다.
-- **두 쪽 거부 차례의 차이(그대로 둠).** 패널과 엔진은 꺼지는 차례가 다르다. 패널은 개발 중 검사가 id 검사보다 앞이고, 엔진은 확인 id 검사가 앞이다. 그래서 같은 상태에서 고르는 이유가 다를 수 있다. 차례는 바꾸지 않았다.
+- 이 시험은 다른 worktree의 시험·빌드와 겹치면 120 s 한도를 넘을 수 있다. main의 코드에서도 그렇다. 편히 쉬는 PC에서는 약 36 s, 부하 아래에서는 60~120 s다.
+- 첫 보고의 소유자 확인 항목은 그대로다: 이유 줄과 툴팁의 길이와 잘림.
 
 ## 의존성과 lock 변경
 없음
 
 ## 리드에게 요청
-없음
+- F1의 판정을 부탁한다. 검증은 부하가 적을 때 다시 하면 된다. 같은 조건의 A/B는 위와 같다.
+- 이 시험이 부하로 실패하는 것을 막으려면 따로 꾸러미가 필요하다. 길은 셋이다:
+  - 감독기가 이 시험을 PC 단위로 홀로 돌리기
+  - 동시 시험 실행을 운영에서 막기
+  - 시험을 나누기
 
 REPORT PKG-HINT-G 4e65bf5e4c3b65706b2664f7702083fbbd292768 gate=PASS

@@ -1,0 +1,6 @@
+# LOAD-7: the pack conformance integration test that hits the case limit under load (J183)
+base 67295abc3cd090ea2d77419ebd176067d353ebb5
+path crates/hbs_cli/tests/**
+path crates/hbs_testkit/**
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_testkit.md
