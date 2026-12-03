@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@404381cd(LOAD-6·PKG-HINT-G 병합, push 전. origin 8b624e56) → 전체 gate | 도는 것: SLOT-N2(g2), SLOT-N3(g1), REV-DBG-N(n4), LOAD-7(n5). 다음: SLOT-G, 문서 정리, E-C, 3단계
+updated: 2026-12-03 | main@LOAD-7 병합(push 전. origin 404381cd) | 도는 것: SLOT-N2(g2), SLOT-N3(g1), REV-DBG-N 마무리(n4). 다음: SLOT-G, LOAD-8(G, J184), 문서 정리, E-C, 3단계
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -189,7 +189,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | REV-HINT | 팩 설치·허용 오류의 다음 할 일 안내(R-11) | n1, Opus | merged(main d29a2b4e. 끝 c21e6435, J172) | PKG-HINT-G(팩 관리자 단추 이유) |
 | LOAD-5 | hbs_cli의 부하에 흔들리는 시험(peer, bench rehearsal 셋, J165의 다섯) | n5, Opus | merged(main 916ccfcf. 끝 87aed1e0, J175) | — |
 | LOAD-6 | hbs_cli의 같은 꼴로 남은 실시간 시험(J175) | n5, Opus | merged(main 67295abc. 끝 fe6ae5e0, J182) | — |
-| LOAD-7 | 팩 적합성 통합 시험의 부하 민감성(J183) | n5, Opus | 진행 | — |
+| LOAD-7 | 팩 적합성 통합 시험의 부하 민감성(J183) | n5, Opus | merged(끝 7f4bf982, J186) | — |
 | REV-DBG-C | 디버거 팩 적합성 상대의 계약(RSP 가상 타깃, TRACE32 관찰만), ADR 0068(R-10, J161) | n4, Opus | merged(main 8b624e56. 끝 fda6c839, J180) | — |
 | REV-DBG-N | RSP 가상 타깃 상대, gdb 터널과 잃은 대응 뒤 disconnect, pack test | n4, Opus | 진행 | 별도 검토 |
 | DRAFT-REV2 | 슬롯 시간(`slot W`, 격자)과 순서 기대(`then`), 끝 읽기, F-1·F-3(`DRAFT/DRAFT-REV2.md`). 소유자 답: 넘김은 경고와 로그, 격자 지킴(J164) | Fable | 끝 | SLOT-C → SLOT-N1 → SLOT-N2·N3 → SLOT-G |
