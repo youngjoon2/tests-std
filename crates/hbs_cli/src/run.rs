@@ -77,12 +77,14 @@ pub(crate) fn run_observed(
     run_target(
         request,
         install,
-        limits,
+        Waits {
+            limits,
+            pace: &mut session::unpaced,
+        },
         tool_version,
         (out, err),
         bridge,
         Destination::Simulation,
-        &mut session::unpaced,
     )?
     .exit()
 }
@@ -103,12 +105,11 @@ pub(crate) fn run_paced(
     run_target(
         request,
         install,
-        limits,
+        Waits { limits, pace },
         tool_version,
         (out, err),
         None,
         Destination::Simulation,
-        pace,
     )?
     .exit()
 }
@@ -124,12 +125,14 @@ pub fn run_bench(
     run_target(
         &request.run,
         install,
-        &HostLimits::PRODUCT,
+        Waits {
+            limits: &HostLimits::PRODUCT,
+            pace: &mut session::unpaced,
+        },
         tool_version,
         (out, err),
         None,
         Destination::Cli(request, root),
-        &mut session::unpaced,
     )
     .and_then(RunOutcome::exit)
 }
@@ -147,12 +150,14 @@ pub fn run_bench_console(
     let result = run_target(
         &request.run,
         install,
-        &HostLimits::PRODUCT,
+        Waits {
+            limits: &HostLimits::PRODUCT,
+            pace: &mut session::unpaced,
+        },
         tool_version,
         (out, err),
         Some(bridge.clone()),
         Destination::Cli(request, root),
-        &mut session::unpaced,
     )
     .and_then(RunOutcome::exit);
     bridge.complete();
@@ -250,24 +255,32 @@ pub(crate) fn prepare_session_run(
     run_target(
         request,
         install,
-        &HostLimits::PRODUCT,
+        Waits {
+            limits: &HostLimits::PRODUCT,
+            pace: &mut session::unpaced,
+        },
         version,
         (&mut std::io::sink(), err),
         Some(bridge),
         Destination::Session(bench, root),
-        &mut session::unpaced,
     )
+}
+
+/// What the session of a run waits under: the host's limits, and the pace that gives the link
+/// a limit of its own for one answer ([`Host::pace`]).
+struct Waits<'w> {
+    limits: &'w HostLimits,
+    pace: &'w mut dyn FnMut(&mut crate::link::Link),
 }
 
 fn run_target(
     request: &RunRequest,
     install: &Install,
-    limits: &HostLimits,
+    waits: Waits<'_>,
     tool_version: &str,
     output: (&mut dyn Write, &mut dyn Write),
     bridge: Option<Arc<crate::run_bridge::RunBridge>>,
     equipment: Destination<'_>,
-    pace: &mut dyn FnMut(&mut crate::link::Link),
 ) -> Result<RunOutcome, CliError> {
     let (out, err) = output;
     if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
@@ -457,10 +470,10 @@ fn run_target(
     let mut host = Host {
         store,
         err,
-        limits: *limits,
+        limits: *waits.limits,
         bridge,
         power: crate::console::Power::default(),
-        pace,
+        pace: waits.pace,
     };
     match plan.into_runnable() {
         // 8: the plan's checks refused it.
