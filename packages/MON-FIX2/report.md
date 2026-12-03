@@ -76,3 +76,7 @@
 없음.
 
 REPORT MON-FIX2 b71ced3b39e85ae633ab551ced6e022345ccd5dc gate=PASS
+
+## main 합침 (주도 세션 기록)
+- main 2619a051을 합침(4d6b150e, 충돌은 hbs_view_run.md 끝의 두 절, 둘 다 남김). 범위 파일 base를 2619a051로 옮김. 자기 gate PASS.
+- REPORT MON-FIX2 4d6b150eaf3b661ad69ec6e2abdc665d099a7823 gate=PASS

@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@916ccfcf(LOAD-5 병합, push 전. origin 2619a051) | 도는 것: SLOT-N1(g2), MON-FIX2 main 합침(g1), REV-DBG-C(n4), LOAD-6(n5). 다음: SLOT-N2·N3(G, N1 뒤), SLOT-G, REV-DBG-N, PKG-HINT-G, 문서 정리, E-C, 3단계
+updated: 2026-12-03 | main@d7f66696(LOAD-5·MON-FIX2 병합, push 전. origin 2619a051) → 전체 gate | 도는 것: SLOT-N1(g2), PKG-HINT-G(g1), REV-DBG-C(n4), LOAD-6(n5). 다음: SLOT-N2·N3(G, N1 뒤), SLOT-G, REV-DBG-N, 문서 정리, E-C, 3단계
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -176,7 +176,8 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | KEY-G3 | 편집기·찾기 막대·완성의 키를 유효 표로(J126의 2) | g1, Opus | merged(main a63e1691. 끝 ca469ce8, 안전 검토 수정 회차 1, J168·J171) | — |
 | MON-FIX | 모니터가 다음 실행으로 넘어갈 때 옛 값(J127) | g2, Opus | merged(main e1bda05c. 끝 9895a1c7, J166) | MON-FIX2(조립 RunFacts, 실행 패널 들여다보기) |
 | CSVD-G | CSV 초안 가져오기 화면, 다시 변환, 탭 표시, 팩 관리자의 대응표 줄, Timeout 머리 알림 | g2, Opus | merged(main d3d22983. 끝 c118e437, J173) | — |
-| MON-FIX2 | 같은 엔진 세션의 같은 실행 id 다음 실행(조립 RunFacts, 실행 패널 들여다보기) | g1, Opus | 보고(b71ced3b, J176) → main 합침 중 | 병합 |
+| MON-FIX2 | 같은 엔진 세션의 같은 실행 id 다음 실행(조립 RunFacts, 실행 패널 들여다보기) | g1, Opus | merged(main d7f66696. 끝 4d6b150e, J176) | — |
+| PKG-HINT-G | 팩 관리자의 꺼진 단추 이유에 다음 할 일(R-11, J172) | g1, Opus | 진행 | — |
 | SUITE-G | 실행 묶음의 화면: 탐색기, 실행 설정, 결과의 항목 묶음 | g2, Opus | merged(main 2c6cec2d. 끝 93b0c890, J162) | — |
 | CLEAN-1 | 저장소의 레거시·불필요 파일 정리(소유자 요청) | n4, Opus | merged(main bc3c75bb, J160) | — |
 | REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 채널 이름 표 `[roles]`(대응표 판 3), 다른 팩의 타입에 매핑, ADR 0066(R-01·02·03·07, J161·J164) | n4, Opus | merged(main a3393e99. 끝 195ef2df, J169) | — |

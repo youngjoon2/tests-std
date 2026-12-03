@@ -1,0 +1,15 @@
+# PKG-HINT-G: pack manager disabled reasons carry the next step from the same source as the command line (R-11, J172)
+base d7f666960625d5d2d80875fb0e55d5a5fecfcaf1
+path crates/hbs_view_packs/**
+path crates/hbs_cli/**
+path crates/hbs_schema/**
+path crates/hbs_files/**
+path crates/hbstudio/**
+path docs/interfaces/hbs_view_packs.md
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_schema.md
+path docs/interfaces/hbs_files.md
+path docs/interfaces/hbstudio.md
+path docs/manual/**
+path docs/spec/functional-spec.md
+path docs/architecture/code-map/**
