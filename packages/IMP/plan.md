@@ -323,3 +323,10 @@
 - **J197 (gate 정책 조정, 주도 세션 직접 커밋 8d664678).** `tools/policy/layers.json`의 `testBins.map`에서 `hbs_cli`가 `hbs_driver_gdb`를 먼저 짓게 했다(J195의 낡은 드라이버 문제). 정책 조정이라 전체 gate와 자체 시험으로 확인한다.
 - **J198 (SLOT-G fa5405d1).** 받아들인다(main 사본 핵심 gate를 조건으로). 계획 보기(단계 보기, 다이어그램)는 명목만, 넘김 「슬롯 시간 넘김 · 양 · 늦은 것」은 결과 보기와 실행 패널(정직성 4: 계획과 기록을 섞지 않음). 완성에 `at end`는 넣지 않는다(`for`, `timeout`과 같음). SLOT-N3 기준 6은 SLOT-N2의 `slot_run`이 닫았다. 계약 fixture 줄 번호와 `TEXT_CSV_ACTION_EVENT_HBT` 옮김 받는다. 영어 `Event 13`과 `Event 2`의 겹침, 슬롯 레인·칩·막대의 모양은 소유자 확인 목록에 넣는다.
 - **J199 (LOAD-10 6f599af8).** 받아들인다(main 합침과 main 사본 핵심 gate를 조건으로). gdb: 성질을 단위 시험(쓰기 기한이 정확히 end−100 ms, 원문과 `OutcomeUnknown`)과 경주 없는 프로세스 시험(상대가 잘린 바이트 뒤 닫음)으로 나눔. std: `Layout::patient` 사본. cli `callback_faults`: 팩 프로세스 시작이 명령 호출 기한 5 s 안에 있는 것이 원인이고 `warm` 완화만 했다. 제품 쪽 결정적 고침(팩 프로세스를 호출 기한 밖에서 미리 띄우기 등)은 3단계 세션 자원(R-08, P3-C1)과 겹치므로 그 설계에서 정한다. 열린 줄로 적는다. LOAD-9와의 겹침(나뉜 사례에도 patient)은 main 합칠 때 에이전트가 한다.
+- **J200 (E-C 5cf286f7).** 받아들인다. gate를 바꾸므로 병합 뒤 전체 gate와 자체 시험으로 본다. E-1 이후의 판단:
+  1. **옮기는 차례는 gate의 단계 차례대로**(E-1 inputs·toolchain·paths·format, E-2 links·vendor·layers·scans와 Rust 토큰 훑개, E-3 dependencies·clippy, E-4 tests와 정리). 토큰 훑개가 C#과 Rust 두 곳에 있는 기간을 만들지 않는다.
+  2. **옮긴 단계의 결과 넘김:** hbs-gate.exe가 남은 `gate.ps1` 단계에 필요한 값(범위, 바뀐 경로, 메타데이터 등)을 `target\` 아래 넘김 파일로 쓰고 `gate.ps1`이 읽는다. 어느 계산도 두 곳에 구현하지 않는다.
+  3. **catch 절 확인:** hbs-gate.exe가 `powershell.exe -NoProfile -File tools\lib\<확인>.ps1`을 argv로 띄운다. 바뀐 `.ps1`이 없으면 해당 없음, AllSigned PC에서 그 확인을 돌릴 수 없으면 까닭 있는 FAIL.
+  4. base 대문자: 문서대로 소문자만. `gate.ps1`도 E-1에서 맞춘다. E-1 범위에 `crates/hbs_gate/clippy.toml`과 `Test-ClippyConfig`의 `@tool` 처리.
+  5. 각 E 꾸러미는 별도 검토(gate는 병합의 신뢰 근거).
+- **J201 (DOC-REV 3057e235).** 받아들인다. ACC-7.22(이번 물결의 소유자 확인 모음) 신설과 ACC-7.17~7.20을 「자동 시험으로 확인」으로 바꾼 것을 받는다. safety-gate.md 247·248행의 칸 대응 읽기도 받는다. 남은 것: J122(CPU 부하 규칙)를 `setup.md`로 옮기기(E-1 범위에 넣는다), `pure.md` 첫머리 수, `a_long_answer_the_server_does_not_read_ends_with_the_close`, CSVD-G `draft_summary` 중복은 이어받기 안내의 열린 줄로 둔다. 문서만이라 main 합친 뒤 전체 gate로 본다.
