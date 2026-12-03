@@ -1,0 +1,4 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,PsuOn,,500,on and hold
+1,1,ExpectPsuOutput,state=on,0,on at end
+1,2,PsuOff,,0,off

@@ -1,0 +1,11 @@
+hbs-export-headers 1
+# The export heads of SLOT-C (hbs_record.md "SLOT-C"): export version 3 and line export version 2.
+# csv: the header row of the CSV export (version 3). It ends in CRLF in the export.
+csv export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin,warnings
+# lines: the header row of the line export (version 2). It ends in CRLF in the export.
+lines export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns,notes
+# warning: one overran slot as the CSV warnings cell and the JUnit property value write it:
+# slot_overrun:<slot line>:<overrun in ns>:<cause>
+warning slot_overrun:6:2000000:lines
+# junit: the property a test case holds for that slot.
+junit <property name="warning" value="slot_overrun:6:2000000:lines"/>

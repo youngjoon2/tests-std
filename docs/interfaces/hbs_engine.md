@@ -1682,3 +1682,84 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 - **실패.** 결과가 `failed`면 그 줄은 지금의 코드 명령 실패와 같은 길의 오류이고(그 판정 줄은 오류, `let`은 그 이름에 값이 없다), 원인의 글에 받은 `detail`(까닭 낱말)이 실린다. 값을 0이나 빈 글로 채우지 않는다. 기록 철자(CALC-N1이 정함): 그 줄의 `node_error`(단계 `command`, 계약 39의 실패 줄 그대로)의 `cause`는 `{"kind":"<outcome>","text":"<detail>"}`이다: `kind`는 결과의 철자(`failed`, `rejected`), `text`는 받은 `detail` 그대로(`division_by_zero`). 결과 줄은 `(command: failed · division_by_zero)`다. `detail` 없는 실패는 지금처럼 `{"kind":"command-outcome","text":"<outcome>"}`이다(판 4의 바이트 그대로). 호스트가 그 값을 짓는다(`hbs_cli.md`의 「P2-C · 계산 코드 명령」).
 - **구현(CALC-N1).** `command::Active::computed`가 계산 명령의 근원 목록을 지닌다(`hbs_catalog::is_computed`의 정의만). 근원은 `value::inputs_of`가 그 줄의 계획 값(`PlanValue::Slot`의 채워진 이름)에서 짓는다: 출처 있는 이름은 그 출처, 계산 값을 지닌 이름은 그 근원들(인자 안에서 `Origin::ALL`의 차례, 겹침 없이, 이름의 `Filled::not_known`과 원소의 `not_known`을 합쳐). 원소가 약한지는 `value::weak_input`(약한 출처, 또는 「모름」)이 정하고 `Filled::weak`, `judge::computed`, `weak_ground`가 그것을 쓴다(수정 회차 1, 리뷰 F1). 콜백은 `Active::computed`가 있으면 가드 전에 `Answer::RefusedComputed`로 거부되고 기다림은 그대로다. 호스트는 그 답을 계약 낱말 `computed_command`로 쓴다(호스트는 보통 그 전에 스스로 같은 답을 한다. 수정 회차 1, 리뷰 F6: 앞 판은 `Answer::Rejected({kind: rejected, …})`라 팩이 `rejected`를 받았다). 출력과 인자의 대조는 `command::place_in_call`(따르는 타입을 그 호출의 차원으로)과 `unit_in_call`(`like_unit`의 단위), 출처는 `Origin::at_most`(계산은 같음)로 본다. 판정은 `judge::computed`다: 근원에 약한 출처가 있으면 판정 불가(약한 근거), 값 없음, 출처 `computed`와 근원. 그 밖은 값, 출처 `computed`, 근원, 표본 1, 창·증거·시계 없음. 연산자의 약한 이름(X3)은 그 이름의 출처로 판정 불가다(지금 규칙). 그 이름이 계산 값이면 그 출처는 첫 약한 근원의 출처이고 그 줄에 근원은 없다(`weak_ground`: 출처 `computed`는 근원 없이 서지 않는다, 기록 판 5의 규칙 4). `let`의 계산 값은 `Filled::inputs`가 지니고 이름 복사가 옮긴다.
 - **시험(CALC-N1).** 주입한 시계로: 출력이 선언과 다르면 오류, 콜백 거부 뒤에도 호출이 이어짐(그리고 장비 호출 0, 답은 `Answer::RefusedComputed`), 측정 근원의 계산 판정 통과, 지령(미확인) 근원의 판정 불가, 계산의 계산(근원이 풀림), 이름 복사, 실패의 `node_error`, 열거 인자에 「모름」 낱말을 준 계산의 판정 불가와 근원의 `not_known`(`a_not_known_word_makes_the_computed_condition_inconclusive`, 손으로 쓴 타입 `lab.door@1`). 근원의 차례·겹침·「모름」 합침은 `src/value.rs`의 단위 시험(`the_inputs_follow_the_arguments_and_the_spelling_table_each_origin_once`)이 본다. 실제 `hbs-cmd-calc.exe`와 끝까지 도는 시험은 CALC-N2(`fixtures/s11/calc/calc.run.jsonl`)다. 시험: `tests/stage_two/calc.rs`.
+
+## SLOT-C · 슬롯의 시간, 순서 기대, 끝 읽기 (계약 변경 SLOT-C, ADR 0067)
+
+[ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 엔진 몫이다(설계 6.5·6.7절, 7장 「시간, 정직하게」). 모두 순수 핵의 일이고 시계를 읽지 않는다: 시각은 지금처럼 입력이 준다. 가드는 그대로이고(모든 호출이 지금 길로 간다) 호스트에 가는 대기는 지금처럼 `Effect::WaitUntil { at }` 하나다. 구현은 꾸러미 SLOT-N2이고 별도 검토를 받는다(엔진, 기록).
+
+### 표면
+
+이 꾸러미(SLOT-C)가 둔 것(`hbs_engine::slot`, 순수 규칙 셋의 골격):
+
+```rust
+pub struct PreviousSlot { pub nominal_end: Nanos, pub overran: bool, pub paused: bool, pub end_read: Option<Nanos> }
+pub struct SlotStart { pub anchor: SlotAnchor, pub start: Nanos }                  // SlotAnchor: hbs_record::version6
+pub struct SlotFacts { pub start: Nanos, pub length: u64, pub arrived: Nanos,
+    pub lines_done: Option<Nanos>, pub next_ready: Option<Nanos>, pub paused: bool }
+pub struct SlotOverrun { pub by: u64, pub cause: OverrunCause }                   // OverrunCause: hbs_record::version6
+pub struct KeyedEvent { pub evidence: TimeInterval, pub weak: bool }
+pub enum Placement { Event(usize), Missing, Unplaced(InconclusiveReason) }
+pub enum SlotError { NotInThisStage }                                             // SLOT-N2가 없앤다
+pub fn slot_start(previous: Option<&PreviousSlot>, ready: Nanos) -> Result<SlotStart, SlotError>;          // 골격
+pub fn slot_overrun(facts: &SlotFacts) -> Result<Option<SlotOverrun>, SlotError>;                          // 골격
+pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent], observed: bool)
+    -> Result<Vec<Placement>, SlotError>;                                                                  // 골격
+```
+
+### 걷기
+
+1. **들어감.** `slot`이 있는 step에 들어가면(`enter`의 `at`이 도착이다) 슬롯 아래 사건 줄의 관측자를 준비한다(구독과 장벽: 창과 같은 기제, `subscribe`·`mark` 줄). 레벨 줄은 S에 첫 표본을 읽는다(창의 폴링 그대로).
+2. **기준점.** `slot_start`가 정한다.
+
+   | 앞 형제(`PreviousSlot`) | 기준점 | S |
+   |---|---|---|
+   | 없음(사슬의 처음, 계획의 `PlannedAnchor::Start`) | `start` | 준비가 끝난 순간 |
+   | 시간을 지켰고 끝 읽기·일시 정지가 없음 | `grid` | 앞 슬롯의 명목 끝 |
+   | 넘김 | `after_overrun` | 준비가 끝난 순간 |
+   | 일시 정지(넘기지 않음) | `after_pause` | 준비가 끝난 순간 |
+   | 끝 읽기(넘김·일시 정지 없음) | `after_end_read` | 마지막 끝 읽기의 응답 순간 |
+
+   넘김이 일시 정지보다, 일시 정지가 끝 읽기보다 먼저다. 격자의 다음 슬롯의 준비는 앞 슬롯의 줄이 끝난 뒤, 유지에 들기 전에 한다(그 `subscribe`·`mark` 줄은 앞 step의 범위 안, 유지 앞에 서고 `step`은 다음 슬롯의 줄이다). 그래서 격자의 S는 다음 step에 도착하기 전일 수 있다.
+3. **줄.** step의 줄은 지금처럼 차례로 돈다. 슬롯 아래 판정 줄은 [S, E]에서 판정한다(17절의 창의 판정 그대로: 증거 구간이 통째로 안, 실패와 「없었다」의 통과는 창 전체를 관측했을 때만).
+4. **유지.** 줄이 다 끝나고 다음 슬롯을 준비하면 `WaitUntil { at: E }`다. 깬 순간이 `held_to`다(늦음은 `held_to − E`). 판정 줄이 일찍 결정되어도 E까지 간다.
+5. **끝 읽기.** 깬 뒤(넘긴 슬롯이면 줄이 끝난 뒤 곧) 슬롯 아래의 끝 읽기를 줄 차례로 하나씩 읽는다(지금의 창 밖 `expect`와 같은 한 번의 읽기). 판정 줄은 `mode` `expect_at_end`, `window`가 [S, E], `evidence`가 [요청, 응답], `read_late`가 요청 − E다. 약한 근거는 지금처럼 판정 불가다.
+6. **끝.** 슬롯의 판정 줄을 슬롯 아래의 줄 차례(순서 기대는 그 줄들의 차례)로 쓰고, 그다음 `slot` 줄, 그다음 step의 `leave`다. 슬롯의 판정 줄은 결정된 순간이 아니라 슬롯의 끝에 쓴다: 넘김의 표지를 그 줄에 실을 수 있고(기록은 덧붙이기만 한다), 슬롯 안의 실패가 그 step을 끊지 않기 때문이다(아래 「실패 뒤」). 판정 줄의 시각 멤버(`evidence`, `through`)는 결정의 근거 그대로다.
+
+### 넘김(경고)
+
+`slot_overrun`이 E에 아는 사실로 정한다.
+
+| 차례 | 조건 | `cause` | `by` | `overrun.step` |
+|---|---|---|---|---|
+| 1 | 도착이 E보다 늦다 | `arrival` | 줄이 끝난 순간 − E | 없음 |
+| 2 | 슬롯 안에 일시 정지가 있었고 슬롯이 E 뒤에 끝났다 | `paused` | 끝난 순간 − E | 없음 |
+| 3 | E에 줄이 끝나지 않았다 | `lines` | 줄이 끝난 순간 − E | E에 돌던 줄 |
+| 4 | E에 다음 슬롯의 준비가 끝나지 않았다 | `prepare` | 준비가 끝난 순간 − E | 다음 슬롯의 `slot` 줄 |
+
+- 넘긴 슬롯은 유지가 없고(`held_to` 없음) 끝난 순간은 줄과 준비가 모두 끝난 순간이다. 그 슬롯의 판정 줄마다 표지 `slot_overrun`이 붙는다(`stimulus_unconfirmed` 뒤). 판정은 증거의 규칙대로이고 넘김이 바꾸지 않는다: 판정 불가로 돌리지 않고, 실패나 통과로 바꾸지 않으며, 종료 코드도 그대로다(소유자 답 Q-1).
+- 깨우는 지터(유지가 E보다 늦게 풀림)는 넘김이 아니다. 문턱은 없다.
+- 시뮬레이션의 가상 시계는 늦게 깨우지 않는다. 줄의 가상 시간(대기, 창, 모델의 지연)이 E를 넘기면 넘김이다.
+
+### 순서 기대(자리 대기, 가정 A2)
+
+- `place_ordered`: 판정 구간 안 그 열쇠의 사건을 스트림 차례로 i1, i2, …라 하면 k번째 줄은 ik다. 사건이 k개가 안 되고 창 전체를 관측했으면 `Missing`(실패, 값 없음), 관측하지 못했으면 지금의 판정 불가(`observation_gap`)다. 줄 수보다 많은 사건은 보지 않는다(A3).
+- 시작 가장자리에 걸친 사건(증거 구간이 S를 품음)이나 관측 공백이 있으면 그 자리부터 아직 결정 안 된 줄은 모두 `Unplaced`(`edge_straddle`, `observation_gap`)다. 출처가 약한 사건은 그 줄을 판정 불가(`weak_origin`)로 두고 자리는 쓴다.
+- 판정 줄은 `ordinal` k(1부터)와 댄 사건의 증거 구간, 값을 싣는다. 머리 줄도 `ordinal` 1이다.
+- 순서 기대 밖의 줄(같은 열쇠의 맨 `expect`, `never`)은 자리와 상관없이 모든 사건을 본다. 같은 스트림에 장벽을 겹쳐 치지 않는다: 한 열쇠의 관측자는 한 구독을 나눈다.
+- 시각을 찍지 않는 어댑터의 사건은 이른 쪽 경계가 장벽뿐이다. 격자 슬롯에서는 다음 슬롯의 장벽이 앞 슬롯의 줄이 끝날 때 서므로, 그 장벽과 S 사이에 온 사건은 S를 품어 가장자리에 걸친다(그 사건을 댄 자리부터 판정 불가). `within` 창의 순서 기대도 같은 규칙이다(창은 결정되면 끝난다, 6.5절).
+
+### 실패 뒤, 일시 정지, 끝
+
+- **실패 뒤(설계 6.7절).** 슬롯 아래 판정 줄의 실패는 그 step의 줄을 끊지 않는다. 슬롯의 끝에 멈춤이 일어난다: `on fail stop`이면 step의 흐름은 `stopped_on_fail`이고 테스트의 남은 step은 미평가(`earlier_failure`), `continue`면 step의 흐름은 `stopped_on_fail`이고 다음 step을 돈다(지금의 `Stop::StepFailure`와 같은 흐름). step 맨 위의 줄(창 밖 `expect`, `within`의 판정)이 실패하면 지금처럼 거기서 끊긴다: 슬롯은 유지 없이 끝나고(`held_to`도 `overrun`도 없는 `slot` 줄) 결정 안 된 슬롯 줄은 미평가(`earlier_failure`)다. 판정 불가와 경고는 멈추게 하지 않는다(`stop_of`). 오류는 언제나 정리로 간다(A8).
+- **일시 정지(설계 8장).** 슬롯이 열린 동안의 일시 정지는 창과 같다: `pause_windows`가 슬롯의 결정 안 된 판정 줄에도 판정 불가(`paused_in_window`)를 준다. 지금 그 함수는 걷기 틀의 `Work::Windows`만 돈다: 슬롯의 관측자도 그 길에 든다. 다음 슬롯의 기준점은 `after_pause`(넘겼으면 `after_overrun`)다.
+- **끝(정지, 안전 상태로, 제어 상실 등).** 슬롯이 열린 채 실행이 끊기면 결정된 판정 줄을 그 판정으로, 결정 안 된 줄을 지금의 끊긴 줄의 규칙(그 끝의 이유)으로 쓰고 `slot` 줄(유지 없음, E가 지났으면 넘김)을 쓴 뒤 지금처럼 범위를 떠난다.
+- **사람의 줄.** 슬롯 step에는 오지 않는다(계획의 `ask-in-slot`, `operator-in-slot`).
+
+### 손 기준과 시험
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s13/slot/engine/cases.timeline` | `hbs-slot-timeline 1` | 주입한 시계의 사례 열둘과 그 기대 줄: 격자(깨움마다 1 µs 늦음), 넘김(응답이 E 뒤, 다음 슬롯 `after_overrun`), 순서 기대의 다섯 경우(`01,02`, `02,01`, `01`, `01,99,02`, `01,02,03`)와 같은 열쇠의 `never`, 시작 가장자리, 끝 읽기(E 앞에서만 참인 레벨, 같은 줄의 창 기대는 통과, 다음 슬롯 `after_end_read`), 실패 뒤(`on fail stop`, `continue`), step 맨 위의 실패 |
+| `fixtures/s13/slot/engine/*.hbt` | 판 없음(`hbt 1`) | 사례의 테스트 파일 |
+
+- 이 꾸러미의 시험: `src/slot.rs`의 `the_slot_rules_are_skeletons`(세 규칙의 골격 답). SLOT-N2가 그것을 `cases.timeline`의 사례마다의 시험(주입한 시계, 기대 줄과 견줌)으로 바꾸고, 판 6 기록을 다시 읽어 같은 판정이 나오는지 본다.

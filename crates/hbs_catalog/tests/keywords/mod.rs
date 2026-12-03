@@ -73,7 +73,13 @@ fn document_rows() -> Vec<(String, String, String)> {
 
 #[test]
 fn the_table_is_the_one_of_the_description_document() {
-    let rows = document_rows();
+    // Contract change SLOT-C (ADR 0067): the table holds the rows of `slot` and `then`, which
+    // package SLOT-N1 adds to `KEYWORD_ENTRIES` with their `Keyword` variants.
+    let slot_words = [hbs_script::slot::SLOT, hbs_script::slot::THEN];
+    let rows: Vec<(String, String, String)> = document_rows()
+        .into_iter()
+        .filter(|(spelling, _, _)| !slot_words.contains(&spelling.as_str()))
+        .collect();
     let constant: Vec<(String, String, String)> = KEYWORD_ENTRIES
         .iter()
         .map(|entry| {
@@ -95,7 +101,24 @@ fn the_keywords_are_those_of_design_6_2_in_its_order() {
     let Some((list, _)) = after.split_once('`') else {
         panic!("the list of design 6.2 ends with a back quote");
     };
-    let designed: Vec<&str> = list.split(' ').collect();
+    let listed: Vec<&str> = list.split(' ').collect();
+    // Contract change SLOT-C (ADR 0067): design 6.2 lists the 33 keywords, `slot` and `then`
+    // among them. Package SLOT-N1 adds the two to `Keyword`, to this table and to the
+    // authoring pair in one change; until then the two stand in the design's list only, at
+    // their places.
+    let slot_words = [hbs_script::slot::SLOT, hbs_script::slot::THEN];
+    assert_eq!(
+        listed
+            .iter()
+            .filter(|word| slot_words.contains(word))
+            .count(),
+        2,
+        "design 6.2 lists slot and then once each"
+    );
+    let designed: Vec<&str> = listed
+        .into_iter()
+        .filter(|word| !slot_words.contains(word))
+        .collect();
     let constant: Vec<&str> = KEYWORD_ENTRIES
         .iter()
         .map(|entry| entry.keyword.as_str())

@@ -1,0 +1,24 @@
+hbt 1
+uses can BUS_A
+uses can BUS_B
+uses supply main
+
+test Script findings of the slot forms
+  slot 10 ms
+  step 1
+    main.on
+    slot 10 ms
+  step 2
+    slot 10 ms
+      main.off
+    slot 20 ms
+  step 3
+    slot 10 ms
+      expect main.current in 0.1 A .. 0.5 A for 5 ms
+        then main.current in 0.1 A .. 0.5 A
+    then BUS_B.frame id=0x100
+    BUS_A.send id=0x100 data=hex"01"
+      within 10 ms
+        expect main.output == on at end
+  teardown
+    main.off

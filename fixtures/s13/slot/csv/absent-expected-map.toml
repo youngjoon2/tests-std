@@ -1,0 +1,11 @@
+# A version 4 map that the decoder refuses (SLOT-C): an "absent" entry takes no "expected".
+version = 4
+
+[[command]]
+names = ["ExpectNotRxCan"]
+kind = "expect"
+type = "can@1"
+member = "frame"
+role = "param:network"
+observe = "absent"
+params = { id = "id", data = "expected" }

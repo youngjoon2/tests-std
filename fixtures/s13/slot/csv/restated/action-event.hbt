@@ -1,0 +1,12 @@
+uses example.pulse input
+test 1
+  on fail continue
+  step 1
+    input.write
+  step 2
+    wait 3 ms
+  step 3
+    input.write text="" count=0 flag=false
+  step 4
+    slot 7 ms
+      expect input.edge == "pulse"

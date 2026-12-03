@@ -1,0 +1,187 @@
+hbs-slot-timeline 1
+# Engine timelines of slot steps (SLOT-C, ADR 0067; hbs_engine.md "SLOT-C"). Hand-written from
+# the contract: no engine produced these lines.
+#
+# A case runs one test of a file of this folder on an injected clock (ns of the run clock,
+# clock "virtual"). The host facts of a case:
+#   wake +<ns>                 every wait (a `wait D` line and a slot's hold) reaches the engine
+#                              <ns> after its due instant; 0 when absent
+#   reply <line> +<ns>         the reply to the action of that line comes <ns> after its request;
+#                              every other action replies at once
+#   read +<ns>                 every read's reply comes <ns> after its request; 0 when absent
+#   event <from>..<to> <role>.<reading> id=<int> data=<hex>
+#                              an event item whose evidence interval is [from, to]
+#   level <at> <role>.<reading> = <word>
+#                              the level holds the word from <at> on
+# Every stream's watermark keeps up with the clock (full observation). Preparation (subscribe
+# and barrier) takes no time.
+#
+# The expected lines, in record order. Only these kinds are compared: enter, leave and action
+# of the test's steps, verdict, slot. The lines of subscribe, mark, read, event and wait are not
+# listed. Members (the bytes are hbs_wire.md "SLOT-C"):
+#   enter <step line> at=<ns>
+#   leave <step line> flow=<flow> at=<ns>
+#   action <line> t=<request>..<reply>
+#   verdict <line> <verdict>[/<reason>] [ordinal=<k>] [value=<hex or word>] [read_late=<ns>]
+#           [notes=<spelling>]
+#   slot <slot line> anchor=<anchor> nominal=<S>..<E> lines_done=<ns> [held_to=<ns>]
+#        [overrun=<by>/<cause>/<line>]
+#   absent enter <step line>   no step scope of that line is entered
+
+case grid grid.hbt Grid
+  wake +1000
+  enter 3 at=0
+  action 5 t=0..0
+  slot 4 anchor=start nominal=0..10000000 lines_done=0 held_to=10001000
+  leave 3 flow=ran_to_end at=10001000
+  enter 6 at=10001000
+  action 8 t=10001000..10001000
+  slot 7 anchor=grid nominal=10000000..30000000 lines_done=10001000 held_to=30001000
+  leave 6 flow=ran_to_end at=30001000
+  enter 9 at=30001000
+  action 11 t=30001000..30001000
+  slot 10 anchor=grid nominal=30000000..60000000 lines_done=30001000 held_to=60001000
+  leave 9 flow=ran_to_end at=60001000
+end
+
+case overrun overrun.hbt Overrun
+  reply 10 +12000000
+  event 2000000..2000000 BUS_B.frame id=0x100 data=01
+  enter 5 at=0
+  action 10 t=0..12000000
+  verdict 7 pass value=01 notes=slot_overrun
+  verdict 8 fail notes=slot_overrun
+  verdict 9 pass notes=slot_overrun
+  slot 6 anchor=start nominal=0..10000000 lines_done=12000000 overrun=2000000/lines/10
+  leave 5 flow=ran_to_end at=12000000
+  enter 11 at=12000000
+  action 13 t=12000000..12000000
+  slot 12 anchor=after_overrun nominal=12000000..22000000 lines_done=12000000 held_to=22000000
+  leave 11 flow=ran_to_end at=22000000
+end
+
+case ordered_in_order ordered.hbt Ordered
+  event 1000000..1000000 BUS_B.frame id=0x100 data=01
+  event 2000000..2000000 BUS_B.frame id=0x100 data=02
+  enter 4 at=0
+  action 9 t=0..0
+  verdict 6 pass ordinal=1 value=01
+  verdict 7 pass ordinal=2 value=02
+  verdict 8 fail value=01
+  slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
+  leave 4 flow=ran_to_end at=20000000
+end
+
+case ordered_swapped ordered.hbt Ordered
+  event 1000000..1000000 BUS_B.frame id=0x100 data=02
+  event 2000000..2000000 BUS_B.frame id=0x100 data=01
+  enter 4 at=0
+  action 9 t=0..0
+  verdict 6 fail ordinal=1 value=02
+  verdict 7 fail ordinal=2 value=01
+  verdict 8 fail value=02
+  slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
+  leave 4 flow=ran_to_end at=20000000
+end
+
+case ordered_one ordered.hbt Ordered
+  event 1000000..1000000 BUS_B.frame id=0x100 data=01
+  enter 4 at=0
+  action 9 t=0..0
+  verdict 6 pass ordinal=1 value=01
+  verdict 7 fail ordinal=2
+  verdict 8 fail value=01
+  slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
+  leave 4 flow=ran_to_end at=20000000
+end
+
+case ordered_between ordered.hbt Ordered
+  event 1000000..1000000 BUS_B.frame id=0x100 data=01
+  event 2000000..2000000 BUS_B.frame id=0x100 data=99
+  event 3000000..3000000 BUS_B.frame id=0x100 data=02
+  enter 4 at=0
+  action 9 t=0..0
+  verdict 6 pass ordinal=1 value=01
+  verdict 7 fail ordinal=2 value=99
+  verdict 8 fail value=01
+  slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
+  leave 4 flow=ran_to_end at=20000000
+end
+
+case ordered_more ordered.hbt Ordered
+  event 1000000..1000000 BUS_B.frame id=0x100 data=01
+  event 2000000..2000000 BUS_B.frame id=0x100 data=02
+  event 3000000..3000000 BUS_B.frame id=0x100 data=03
+  enter 4 at=0
+  action 9 t=0..0
+  verdict 6 pass ordinal=1 value=01
+  verdict 7 pass ordinal=2 value=02
+  verdict 8 fail value=01
+  slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
+  leave 4 flow=ran_to_end at=20000000
+end
+
+case ordered_straddle straddle.hbt Straddle
+  event 4000000..6000000 BUS_B.frame id=0x100 data=01
+  event 7000000..7000000 BUS_B.frame id=0x100 data=02
+  enter 4 at=0
+  leave 4 flow=ran_to_end at=5000000
+  enter 6 at=5000000
+  verdict 8 inconclusive/edge_straddle ordinal=1
+  verdict 9 inconclusive/edge_straddle ordinal=2
+  slot 7 anchor=start nominal=5000000..25000000 lines_done=5000000 held_to=25000000
+  leave 6 flow=ran_to_end at=25000000
+end
+
+case end_read endread.hbt End read
+  read +500000
+  level 0 BUS_B.state = on
+  level 8000000 BUS_B.state = off
+  enter 4 at=0
+  action 8 t=0..0
+  verdict 6 fail value=off read_late=0
+  verdict 7 pass value=on
+  slot 5 anchor=start nominal=0..10000000 lines_done=0 held_to=10000000
+  leave 4 flow=ran_to_end at=10500000
+  enter 9 at=10500000
+  action 11 t=10500000..10500000
+  slot 10 anchor=after_end_read nominal=10500000..20500000 lines_done=10500000 held_to=20500000
+  leave 9 flow=ran_to_end at=20500000
+end
+
+case fail_stop failflow_stop.hbt Fail flow
+  event 2000000..2000000 BUS_B.frame id=0x100 data=01
+  enter 5 at=0
+  action 8 t=0..0
+  action 10 t=5000000..5000000
+  verdict 7 fail value=01
+  slot 6 anchor=start nominal=0..10000000 lines_done=5000000 held_to=10000000
+  leave 5 flow=stopped_on_fail at=10000000
+  absent enter 11
+end
+
+case fail_continue failflow_continue.hbt Fail flow
+  event 2000000..2000000 BUS_B.frame id=0x100 data=01
+  enter 5 at=0
+  action 8 t=0..0
+  action 10 t=5000000..5000000
+  verdict 7 fail value=01
+  slot 6 anchor=start nominal=0..10000000 lines_done=5000000 held_to=10000000
+  leave 5 flow=stopped_on_fail at=10000000
+  enter 11 at=10000000
+  action 12 t=10000000..10000000
+  leave 11 flow=ran_to_end at=10000000
+end
+
+case top_failure topfail.hbt A failure above the slot lines
+  level 0 BUS_B.state = on
+  enter 5 at=0
+  action 8 t=0..0
+  verdict 9 fail value=on
+  verdict 7 not_evaluated/earlier_failure
+  slot 6 anchor=start nominal=0..10000000 lines_done=0
+  leave 5 flow=stopped_on_fail at=0
+  enter 11 at=0
+  action 12 t=0..0
+  leave 11 flow=ran_to_end at=0
+end

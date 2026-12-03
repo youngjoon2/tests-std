@@ -1,0 +1,4 @@
+test 1
+  on fail continue
+  step 1
+    unconverted declaration '1,1,Broken,x=1,0,'

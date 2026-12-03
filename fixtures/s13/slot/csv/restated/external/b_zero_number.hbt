@@ -1,0 +1,7 @@
+uses can BUS_A
+test 0
+  on fail continue
+  step 0
+    slot 10 ms
+    # tx
+    BUS_A.send id=0x100 data=hex"0102"

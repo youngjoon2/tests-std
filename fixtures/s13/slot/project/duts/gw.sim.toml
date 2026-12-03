@@ -1,0 +1,13 @@
+schema = 1
+
+[[rule]]
+on = { role = "BUS_A", send = { id = "0x100" } }
+when = []
+after = "2 ms"
+emit = { role = "BUS_B", frame = { id = "0x100", data = 'hex"01 02"', dlc = "2" } }
+
+[[rule]]
+on = { role = "BUS_A", send = { id = "0x100" } }
+when = []
+after = "3 ms"
+emit = { role = "BUS_C", frame = { id = "0x100", data = 'hex"01 02"', dlc = "2" } }

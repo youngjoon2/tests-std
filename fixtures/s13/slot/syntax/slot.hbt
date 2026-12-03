@@ -1,0 +1,45 @@
+hbt 1
+# Slot time, ordered expectations and end reads (ADR 0067): hand fixture of SLOT-C.
+uses can BUS_A
+uses can BUS_B
+uses can BUS_C
+uses supply main
+
+test Routing in one slot
+  on fail continue
+  step 1
+    slot 10 ms
+      # rx on B
+      expect BUS_B.frame id=0x100 == hex"0102"
+      # rx on C
+      expect BUS_C.frame id=0x100 == hex"0102"
+    # tx
+    BUS_A.send id=0x100 data=hex"0102"
+  step 2
+    slot 500 ms
+    # hold only
+    BUS_A.send id=0x101 data=hex"00"
+
+test Ordered frames and an end read
+  step Power on and three frames
+    slot 20 ms
+      expect BUS_B.frame id=0x100 == hex"01"
+        then BUS_B.frame id=0x100 == hex"02"
+        then BUS_B.frame id=256 == hex"03"   # 256 is the key 0x100
+      never BUS_C.frame id=0x100
+      let first = BUS_B.frame id=0x100
+      expect main.output == on at end
+    main.set voltage=12V limit=2A
+    main.on
+    BUS_A.send id=0x100 data=hex"01"
+  step Hold the output
+    slot 100 ms
+      always main.output == on
+      expect main.current in 0.1 A .. 0.5 A for 20 ms
+  step Ordered in a window
+    BUS_A.send id=0x200 data=hex"01"
+      within 50 ms
+        expect BUS_B.frame id=0x200
+          then BUS_B.frame id=0x200 == hex"02"
+  teardown
+    main.off
