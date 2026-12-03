@@ -39,6 +39,11 @@ pub enum ValueType {
     /// A quantity in the unit the `unit` parameter of this name gets in the same call (ADR 0059):
     /// a code command's output declared `like_unit = "<name>"`. Only the call gives it a unit.
     LikeUnit(Name),
+    /// A value held as a secret (ADR 0062, contract change P3-C1, `hbs_schema.md` "P3-C1"): the
+    /// parameter type word `secret`. Its value never stands in a project file, a plan, a record
+    /// or a screen: a test gives it only by name (`$secret.<name>`), and a host fills it in
+    /// just before the call it is sent with. No value of this crate is of this type.
+    Secret,
 }
 
 impl ValueType {
@@ -65,6 +70,7 @@ impl ValueType {
             Self::Path => "path".into(),
             Self::Image => "image".into(),
             Self::Unit => "unit".into(),
+            Self::Secret => "secret".into(),
             Self::Role(n) => format!("role {}", n.as_str()),
             Self::Enum(ns) => ns.iter().map(Name::as_str).collect::<Vec<_>>().join(" | "),
         }
@@ -91,4 +97,19 @@ pub enum Value {
     /// A unit of the table the value was read with: the value of a [`ValueType::Unit`]
     /// (contract 14 widened by contract 24, S2-C decisions 23 item 4).
     Unit(Unit),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The type word of a secret is the contract's (ADR 0062, `hbs_schema.md` "P3-C1"): catches
+    /// a declaration spelled otherwise, which the type files and `param` lines of
+    /// `fixtures/s15/session/` would not match.
+    #[test]
+    fn a_secret_is_declared_with_its_word() {
+        let units = crate::UnitTable::product();
+        assert_eq!(ValueType::Secret.declaration(&units), "secret");
+        assert_ne!(ValueType::Secret, ValueType::Text);
+    }
 }

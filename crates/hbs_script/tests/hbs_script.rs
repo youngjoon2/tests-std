@@ -46,6 +46,8 @@ mod scripts;
 #[cfg(feature = "fixtures")]
 mod scripts_read;
 #[cfg(feature = "fixtures")]
+mod session_stage;
+#[cfg(feature = "fixtures")]
 mod slot_forms;
 #[cfg(feature = "fixtures")]
 mod support;

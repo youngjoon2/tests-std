@@ -1935,3 +1935,82 @@ pub struct GivenValue { pub member: Name, pub parameter: Name, pub value: Value 
 - **초안과 다시 변환.** 초안의 테스트 머리도 `on fail continue`다. `timing` 자리는 기대가 있는데 직접 대기 합이 W 이상인 슬롯의 행이다. 다시 변환이 쓰는 슬롯의 줄에 `slot` 머리 줄이 든다(자리 줄의 들여쓰기, 슬롯 아래는 파일의 한 단위 더).
 - **계획 시간선.** 앞 방향의 결과를 `build`와 `project`로 묶은 시간선이 손 기준 `restated/timing.txt`(`hbs-csv-timeline 2`, 열 `slot=`)와 같고, `.hbt` → CSV → `.hbt`에서 같다(`tests/scenario_csv`의 `hand_pair_and_planner_agree_in_both_directions`, `tests/csv_slot`의 `the_plans_timeline_is_the_same_in_both_directions`). 슬롯 step의 끝은 시작에 W와 직접 대기 합 가운데 긴 것을 더한 것이다. SLOT-N2 전에는 그 계획에 `not-in-this-stage`가 서고 시험은 그 종류만 받는다.
 - **시험.** `tests/csv_slot`(새), `tests/scenario_csv`, `tests/csv_draft`, `tests/csv_external`. s7의 기대는 `fixtures/s13/slot/csv/restated/`를 읽는다. `hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT`(`src/fixtures`, 이 꾸러미의 범위 밖)는 얼린 s7 파일 그대로이고, 변환 결과와 견주는 시험은 `restated/action-event.hbt`를 직접 읽는다.
+
+## P3-C1 · 세션, 핸들 읽기, 집계, 비밀의 계획 (계약 변경 P3-C1, ADR 0061, ADR 0062)
+
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 계획 몫이다(설계 5장의 정적 검사, 6.3·6.4·6.6·6.7절). 꼴은 [hbs_script.md](hbs_script.md) 33절, 선언은 [hbs_catalog.md](hbs_catalog.md)의 「P3-C1」, 쌍둥이는 [hbs_sim.md](hbs_sim.md)의 「P3-C1」이다. 결합, 정적 검사, 계획 글, 투영, 완성은 꾸러미 P3-N1이 구현한다.
+
+### 표면
+
+P3-C1이 둔 것(`hbs_plan::session`, 계약 25의 평범한 자료):
+
+```rust
+pub struct PlanSessionStart { pub role: Name, pub session: Name, pub args: Vec<(Name, PlanValue)>, pub slot: SlotId, pub windows: Vec<PlanWindow> }
+pub struct PlanUpdate { pub slot: SlotId, pub args: Vec<(Name, PlanValue)>, pub windows: Vec<PlanWindow> }
+pub struct HandleRead { pub slot: SlotId, pub role: Name, pub session: Name, pub field: HandleField, pub poll_period: Option<Nanos> }
+pub enum HandleField { State, Field(Name) }
+pub enum SecretSource { Stored(Name), Sensitive(SlotId) }
+pub enum SessionPlanError { NotInThisStage }                                    // P3-N1이 없앤다
+pub fn capture_items(max_rate: &Quantity, held: Nanos) -> Result<u64, SessionPlanError>;   // 골격
+```
+
+P3-N1이 더할 것(P3-C1 때 더하면 이 크레이트 안의 빠짐없는 `match`가 뜻 없는 갈래를 받는다): `PlanNodeKind::StartSession(PlanSessionStart)`, `PlanNodeKind::Update(PlanUpdate)`, `ObservedSource::Handle(HandleRead)`, `PlanValue::Secret(SecretSource)`(셋 다 `#[non_exhaustive]`라 이 크레이트 밖의 `match`는 깨지지 않는다. 그 와일드카드 갈래가 새 갈래를 받는 자리는 P3-N1이 훑어 보고한다), 민감한 `let`의 표지(`PlanSlot`에 멤버를 더할지 슬롯 목록을 따로 둘지는 P3-N1이 정한다), 아래의 결합 진단, `capture_items`의 본문, 단계 거부.
+
+### 결합
+
+- **원천의 첫 이름.** 조건과 `let`의 원천 `X.Y[.Z]`에서 `X`가 그 줄에서 보이는 핸들(4.10절의 15: 같은 범위의 `start … as X`)이면 핸들 읽기다. 아니면 지금처럼 역할이다. 핸들 이름은 역할 이름과 같을 수 없으므로(`handle-is-role`) 두 읽기가 겹치지 않는다.
+- **핸들 읽기.** `X`가 스트림 핸들이면 `handle-not-session`(범위: 원천의 첫 이름)이다. 세션 핸들이면 `h.state`는 `HandleField::State`(필드 타입은 `hbs_catalog::session::state_field()`, 레벨, 폴 주기 없음)이고 `h.<f>`는 세션의 필드 `f`(없으면 읽기의 필드와 같은 `field-unknown`, 레벨, 폴 주기는 세션의 `poll_period`)다. 읽기의 인자(`h.sent id=1`)는 `arg-unknown`이다: 핸들 읽기에는 인자가 없다. 핸들 읽기는 레벨의 모든 규칙(창의 표본, `needs-hold`, `order-on-word`, 약한 근거)을 따른다. 순서 기대의 줄이면 `then-needs-event`(그 줄의 원천)다. 끝 읽기와 `watch`는 받는다.
+- **세션의 `start`.** `start ROLE.NAME … as h`의 `NAME`은 역할 타입의 스트림이나 세션이다(없으면 지금의 `member-unknown`의 자리). 세션이면 `PlanSessionStart`이고 인자는 동작 줄의 인자처럼 묶는다(타입, 단위, 범위, 기본값, 주 인자, 한계 대상 인자의 `limit-exceeded`·`limit-unbound`). 그 아래 창의 닻은 `WindowAnchor::Action`이다.
+- **`update h`.** `h`는 보이는 핸들이다(아니면 차례의 검사가 `stop-without-start`). 스트림 핸들이면 `handle-not-session`(범위: 핸들 이름)이고, 보이지 않거나 스트림인 핸들의 줄은 인자를 보지 않는다. 인자마다: 세션의 인자가 아니면 `arg-unknown`, 인자이지만 세션의 `update`에 없으면 `update-not-allowed`(범위: 인자 이름). 인자가 하나도 없으면 `update-not-allowed`(범위: 핸들 이름). 값은 세션의 그 인자처럼 묶는다(한계 포함). 창의 닻은 `Action`이다.
+- **표 인자.** `table` 인자의 값은 `'경로'`다(`path-needs-raw`, 6.3절). 표 파일의 바이트는 실행 입력의 일부이고 그 길(`PlanInput`의 멤버, 입력 다이제스트의 줄)은 P3-C2가 적는다. 입력에 그 파일이 없으면 `table-file-missing`, 머리 행이 선언한 열과 다르거나 칸이 그 열의 타입으로 읽히지 않거나 행이 `MAX_TABLE_ROWS`를 넘으면 `table-file-invalid`(범위: 경로 값)다.
+- **집계 읽기.** 레벨 읽기처럼 묶는다. `over` 인자는 기본값이 없으면 필수다(`arg-missing`). 새 지적은 없다.
+- **비밀.** `$secret.<이름>`은 `PlanValue::Secret(SecretSource::Stored(이름))`이다. `secret` 인자의 값은 비밀 참조, 민감한 이름(`let`이 민감한 읽기를 받은 이름: `SecretSource::Sensitive`), 그룹 안의 `secret` 인자(`param key secret`의 `$key`)뿐이다. 그 밖(글자 그대로의 값, `$dut.` 값, 다른 이름)은 `secret-literal`(범위: 그 값)이다. 비밀 참조, 민감한 이름, 그룹의 `secret` 인자가 `secret`이 아닌 자리(다른 인자, 조건의 양쪽, `let`의 원천, `ask`·`operator`의 글, `for each`의 값, 횟수와 시간)에 서면 `secret-flow`(범위: 그 값)다. 민감한 읽기를 판정 줄이 바로 읽는 것은 받는다(판정은 남고 값은 기록에서 표지다).
+- **`handle-is-role`.** `start … as h`의 `h`가 그 파일의 `uses` 역할 이름이거나, 그룹 안에서 그 그룹의 역할 인자 이름이면 오류다(범위: 핸들 이름). 그 줄에는 노드가 없고 핸들을 잡지 않는다.
+
+### 차례가 있는 검사 (4.13절을 넓힘)
+
+4.13.1절의 차례(줄의 차례, 실패 뒤의 갈래는 보지 않음, 테스트마다 파일 `setup`이 남긴 상태)에 더한다.
+
+- **잡힘.** 세션의 `start`는 핸들을 잡는다(스트림과 같다). 같은 역할에서 같은 세션 선언의 잡힌 핸들이 그 `max_live`보다 많아지는 `start`는 `session-max-live`(범위: 그 `start`의 핸들 이름)이고, 그 줄에는 노드가 없으며 그 핸들은 잡히지 않는다.
+- **잡힌 핸들만.** `update h`와 `h.<필드>`는 그 자리에서 `h`가 잡혀 있어야 한다(아니면 `stop-without-start`, 범위: 핸들 이름). `h.state`는 그 앞에 `h`를 지은 `start`가 있으면 된다(멈춘 뒤에도: 엔진의 마지막 앎을 읽는다, `attach`와 같다). `watch`의 핸들 읽기는 `watch`가 무장되는 자리(테스트 `setup` 뒤)의 상태로 본다.
+- **켜 둔 채 끝남.** `left-held`는 세션 핸들도 센다(스스로 끝나는 세션도: 그 끝을 계획은 모른다).
+- **스스로 끝나지 않는 세션.** `ends = "until_stop"`인 세션의 `h.state == finished`(비교 `==`, 낱말 `finished`)는 `session-never-finishes`(범위: 낱말 `finished`)다. 그 조건은 참이 될 수 없다.
+- **아티팩트 없는 `attach`.** 아티팩트를 선언하지 않은 세션의 `attach h`는 경고 `attach-no-artifact`(범위: 핸들 이름)다. 붙일 것이 없다.
+- **잡기의 어림(`capture-lines-exceeded`).** `max_rate` R을 선언한 스트림의 `start`마다, 그 줄부터 그 핸들을 닫는 첫 `stop`(없으면 범위의 끝)까지 차례의 길에서 확실한 시간 T를 더한다: 알려진 `wait D`, `slot W`, `within … full`의 길이(반복은 알려진 횟수만큼 곱한다. `wait until`의 기한, 실행이 채우는 값, 동작의 시간은 세지 않는다). `capture_items(R, T)`(R × T를 내린 수)가 호출자가 주는 첨부 파일의 줄 상한(`hbs_record::MAX_RECORD_LINES`, `record-lines-exceeded`와 같은 길: P3-N1이 `warn_record_lines`를 넓힌다)보다 크면 경고다(범위: 그 `start`의 핸들 이름). 아래쪽 어림이고 계획을 거절하지 않는다.
+
+### 진단 (4.12절의 표에 P3-N1이 더함)
+
+| 종류 | 심각도 | 언제 | 범위 |
+|---|---|---|---|
+| `handle-is-role` | error | 핸들 이름이 역할 이름(그룹 안에서는 역할 인자의 이름)이다 | 핸들 이름 |
+| `handle-not-session` | error | 스트림 핸들의 `update`나 읽기 | 핸들 이름 |
+| `update-not-allowed` | error | 세션의 `update`에 없는 인자, 또는 인자 없는 갱신 | 인자 이름, 없으면 핸들 이름 |
+| `session-never-finishes` | error | `until_stop` 세션의 `h.state == finished` | 낱말 `finished` |
+| `session-max-live` | error | 같은 역할에서 한 세션 선언의 잡힌 핸들이 `max_live`를 넘는다 | 그 `start`의 핸들 이름 |
+| `attach-no-artifact` | warning | 아티팩트를 선언하지 않은 세션의 `attach` | 핸들 이름 |
+| `capture-lines-exceeded` | warning | 잡기의 어림이 첨부의 줄 상한을 넘는다 | 그 `start`의 핸들 이름 |
+| `secret-literal` | error | 비밀 인자의 값이 비밀이 아니다 | 그 값 |
+| `secret-flow` | error | 비밀이나 민감한 값이 비밀 인자 밖에 선다 | 그 값 |
+| `table-file-missing` | error | 표 인자의 파일이 실행 입력에 없다 | 경로 값 |
+| `table-file-invalid` | error | 표 파일의 머리 행, 칸, 행 수가 선언과 맞지 않는다 | 경로 값 |
+
+- 모두 결합 층(`binding`)이다. 오류인 줄에는 노드가 없다. 넓힌 종류: `stop-without-start`(`update`와 필드 읽기), `left-held`(세션 핸들), `then-needs-event`(핸들 읽기), `limit-exceeded`·`limit-unbound`(세션의 시작과 갱신의 인자), `arg-unknown`(갱신의 인자, 핸들 읽기의 인자).
+- **단계 거부 `not-in-this-stage`.** 엔진(P3-N2)과 호스트(P3-N4, P3-N6)가 돌리기 전까지 P3-N1의 결합은 묶인 세션의 `start`, `update`, 핸들 읽기, 집계 읽기, 비밀 참조, 표 인자의 줄마다(그 노드 범위) 오류 `not-in-this-stage`를 낸다(「SLOT-C」의 SLOT-N1 회차 2와 같은 꼴과 글, 이유만 「엔진이 세션, 집계, 비밀을 아직 돌리지 않는다」). 그것을 없애는 것은 그 몫을 돌리는 꾸러미다.
+
+### 계획 글, 투영, 사전 점검, 완성
+
+- **계획 글(5절).** 세션의 `start`는 스트림의 `start` 줄 꼴에 낱말 `session`을 넣은 줄, `update`는 `update ` 슬롯 인자 자리, 핸들 읽기는 관측의 원천 자리에 `handle ` 슬롯 ` state` 또는 ` field ` 이름이다. 판은 `hbs-plan 1` 그대로다(세션이 없는 계획의 바이트는 바뀌지 않는다). 바이트는 P3-N1이 이 꼴 안에서 정하고 보고한다.
+- **투영(18.4절).** 세션의 `start`는 스트림처럼 레인을 갖고(끝은 그 핸들을 닫는 첫 `stop`, 없으면 `Held`), `update`는 그 레인 위의 동작 눈금이다.
+- **사전 점검(6.2절).** 시뮬레이션: 쌍둥이 선언이 없는 세션과 쌍둥이 집계가 없는 집계 읽기를 줄이 쓰면 그 멤버의 "시뮬레이션할 수 없음"이다(지금의 쌍둥이 항목 점검). 벤치: 계획이 부르는 비밀 가운데 이 PC의 저장소에 없는 것은 그 이름을 든 거부 `secret-not-set`이다(입력은 이름 목록, P3-N6).
+- **완성(8절).** `start <역할>.` 뒤에 세션, `update ` 뒤에 그 자리에서 잡힌 세션 핸들, `update h ` 뒤에 그 세션의 `update` 인자, 원천 자리의 `h.` 뒤에 `state`와 세션의 필드, `secret` 인자의 `=` 뒤에 `$secret.`을 낸다. `$secret.` 뒤의 이름은 내지 않는다(저장소는 이 크레이트 밖이다, P3-C4).
+
+### 손 기준과 시험
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s15/session/syntax/plan-refused.hbt`, `plan-refused.diag` | `hbt 1`, `hbs-diag 1` | 결합의 진단 열다섯(종류 열하나): `handle-is-role`, `handle-not-session` 둘(갱신, 읽기), `update-not-allowed` 둘(선언 밖, 인자 없음), `stop-without-start` 둘(시작 없는 갱신, 멈춘 뒤의 필드), `session-never-finishes`, `session-max-live`, `secret-literal`, `secret-flow` 둘(비밀이 아닌 인자, 조건의 민감한 이름), `attach-no-artifact`, `then-needs-event`(핸들 읽기의 순서 기대), `capture-lines-exceeded`(1 kHz × 20 min). 역할은 팩 타입 `rig.bus` 하나이고 프로필 없는 결합이다. 단계 거부 `not-in-this-stage`는 들지 않는다 |
+| `fixtures/s15/session/syntax/session.hbt` | `hbt 1` | 결합 진단이 없는 꼴 전부(단계 거부만 선다) |
+| `fixtures/s15/session/syntax/profiles/ramp.csv`, `bad-header.csv`, `bad-cell.csv` | CSV 머리 행 | 표 인자의 받는 파일과 `table-file-invalid` 둘(머리 행의 열 이름, `int` 칸의 `ten`) |
+
+- P3-C1의 시험(`tests/session_skeleton`): `the_capture_estimate_is_a_skeleton`, `the_hand_table_of_the_binding_findings_is_placed_on_its_file`(`plan-refused.diag`의 줄:칸과 바이트 범위가 같은 자리, 종류와 심각도가 이 절의 표).
+- P3-N1의 시험: `pack/types/bus.type.toml`의 레지스트리로 묶은 `plan-refused.hbt`의 결합 진단(단계 거부를 빼고)이 `plan-refused.diag`와 바이트로 같음, `session.hbt`에 결합 진단이 없음(단계 거부만), 표 파일 셋의 받음과 거부, 원천의 첫 이름(역할과 핸들), 차례의 검사(멈춘 뒤의 `h.state`는 받음), `capture_items`의 수(내림), 결합의 속성 시험에 세션의 꼴. `tests/session_skeleton`은 그 시험으로 바뀐다.

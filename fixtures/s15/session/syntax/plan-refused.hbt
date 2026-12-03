@@ -1,0 +1,36 @@
+hbt 1
+uses rig.bus bus
+
+test Binding findings of sessions and secrets
+  start bus.log as log
+  start bus.log as bus
+  update log id=0x200
+  start bus.periodic id=0x100 data=hex"01" period=10ms as hb
+  update hb id=0x200
+  update hb
+  update spare data=hex"02"
+  expect log.state == running
+  expect hb.state == finished
+  start bus.burst id=0x200 period=5ms length=50ms as b1
+  start bus.burst id=0x201 period=5ms length=50ms as b2
+  start bus.burst id=0x202 period=5ms length=50ms as b3
+  stop b1
+  stop b2
+  bus.unlock key=hex"00"
+  bus.send id=0x100 data=$secret.diag_key
+  let seed = bus.seed
+  expect $seed == hex"00"
+  stop hb
+  expect hb.sent >= 1
+  expect hb.state == stopped
+  attach hb
+  start bus.periodic id=0x300 data=hex"01" period=5ms as tick
+  step In a slot
+    slot 20 ms
+      expect tick.state == running
+        then tick.state == stopped
+  stop tick
+  start bus.log as big
+  wait 20 min
+  stop big
+  stop log

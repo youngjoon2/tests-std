@@ -28,6 +28,9 @@ mod lines;
 mod node;
 mod parse;
 mod scan;
+// The session forms of a test (contract change P3-C1, ADR 0061 and 0062): words and the update
+// line's value.
+pub mod session;
 // The slot forms of a step (contract change SLOT-C, ADR 0067): words and the head line's value.
 pub mod slot;
 mod standard;

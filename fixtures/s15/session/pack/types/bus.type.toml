@@ -1,0 +1,145 @@
+type = "rig.bus@1"
+per_channel = false
+safe = { verb = "bus_off", confirm = "state == off" }
+limit_kinds = ["period"]
+
+[verb.send]
+effect = "stimulate"
+[verb.send.param.id]
+type = "int"
+[verb.send.param.data]
+type = "bytes"
+
+[verb.bus_off]
+effect = "de_energize"
+confirmed_by = "state"
+
+[verb.unlock]
+effect = "setpoint"
+[verb.unlock.param.key]
+type = "secret"
+
+[verb.dump]
+effect = "observe"
+artifacts = [{ name = "dump", media = "application/octet-stream", max_bytes = 1048576 }]
+
+[reading.state]
+class = "level"
+values = ["on", "off"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[reading.frame]
+class = "event"
+origin = "measured"
+default_field = "data"
+[reading.frame.param.id]
+type = "int"
+filter = "id"
+[reading.frame.field.id]
+type = "int"
+[reading.frame.field.data]
+type = "bytes"
+[reading.frame.field.dlc]
+type = "int"
+
+[reading.seed]
+class = "level"
+type = "bytes"
+origin = "measured"
+poll_period = "100 ms"
+sensitive = true
+
+[stream.log]
+records = "frame"
+max_rate = "1 kHz"
+
+[group.cyclic.session.periodic]
+effect = "stimulate"
+resides = "adapter"
+ends = "until_stop"
+max_live = 8
+update = ["data", "period"]
+poll_period = "100 ms"
+[group.cyclic.session.periodic.param.id]
+type = "int"
+[group.cyclic.session.periodic.param.data]
+type = "bytes"
+[group.cyclic.session.periodic.param.period]
+type = "duration"
+range = "1 ms .. 10 s"
+limit = "period"
+[group.cyclic.session.periodic.field.sent]
+type = "int"
+origin = "commanded"
+
+[group.cyclic.session.burst]
+effect = "stimulate"
+resides = "adapter"
+ends = "self"
+max_live = 2
+[group.cyclic.session.burst.param.id]
+type = "int"
+[group.cyclic.session.burst.param.period]
+type = "duration"
+range = "1 ms .. 10 s"
+[group.cyclic.session.burst.param.length]
+type = "duration"
+
+[group.replay.verb.replay_abort]
+effect = "de_energize"
+
+[group.replay.session.profile]
+effect = "energize"
+resides = "device"
+ends = "self"
+max_live = 1
+stopped_by = "replay_abort"
+poll_period = "200 ms"
+artifacts = [{ name = "trace", media = "text/csv", max_bytes = 4194304 }]
+[group.replay.session.profile.param.file]
+type = "table"
+columns = [{ name = "at", type = "duration" }, { name = "level", type = "int" }]
+[group.replay.session.profile.field.row]
+type = "int"
+origin = "acknowledged"
+
+[group.stats.reading.rate]
+class = "level"
+origin = "measured"
+poll_period = "100 ms"
+aggregate = { of = "frame", over = "window" }
+[group.stats.reading.rate.param.id]
+type = "int"
+filter = "id"
+[group.stats.reading.rate.param.window]
+type = "duration"
+range = "10 ms .. 60 s"
+[group.stats.reading.rate.field.count]
+type = "int"
+[group.stats.reading.rate.field.max_gap]
+unit = "ms"
+[group.stats.reading.rate.field.max_dlc]
+type = "int"
+
+[twin]
+state = { state = "on" }
+groups = ["cyclic", "stats"]
+streams = ["log"]
+[twin.verb.send]
+set = {}
+emit = { frame = { id = "{id}", data = "{data}" } }
+[twin.verb.bus_off]
+set = { state = "off" }
+[twin.reading.state]
+value = "state"
+[twin.reading.rate]
+fields = { count = { aggregate = "count" }, max_gap = { aggregate = "max_gap" }, max_dlc = { aggregate = "max", field = "dlc" } }
+[twin.session.periodic]
+every = "{period}"
+emit = { frame = { id = "{id}", data = "{data}" } }
+fields = { sent = { count = "ticks" } }
+[twin.session.burst]
+every = "{period}"
+lasts = "{length}"
+emit = { frame = { id = "{id}" } }

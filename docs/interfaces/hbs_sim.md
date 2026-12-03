@@ -1867,3 +1867,59 @@ S3-F1의 시험은 아래 수용을 본문으로 검사한다. 순수 `tests/fau
 현재 남은 자리: `device.kick`·`device.health`의 시뮬레이터 뜻은 30.3절대로 이 넓힘의 밖이다. 30.6절의 바이트 없는 벡터 시험은 S3-C3b e 뒤에 구현한다(뒤에 바뀜: 그 자리는 30.6절의 바로잡음). SafeOnEof로 띄우는 쪽은 S3-N4l의 몫이며, 이 호스트의 안전화 자체는 두 종료 경로에서 동작한다.
 
 결함 위치의 occurrence는 해당 역할·멤버로 실제 보낸 장비 호출만 센다. 중단점, 실패에서 멈춤, 정지 유지와 재개 자체는 세지 않는다. 재개 후 처음 보낸 호출은 같은 실행의 다음 회차를 쓴다.
+
+## P3-C1 · 쌍둥이의 세션과 집계 원시 (계약 변경 P3-C1, ADR 0061)
+
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)의 이 크레이트 몫이다(결정 11). 선언의 꼴은 [hbs_catalog.md](hbs_catalog.md)의 「P3-C1」이다(`[twin.session.<s>]`, 쌍둥이 읽기의 `{ aggregate = … }`). 호스트(`hbs_simhost`)가 묶음 E의 메서드로 이 호출을 부르는 것과 답의 바이트는 P3-C2다. 구현은 꾸러미 P3-N2(별도 검토)다.
+
+### 표면
+
+P3-C1이 둔 것(`hbs_sim::session`):
+
+```rust
+pub struct SessionHandle(pub u32);                                     // + Copy, Hash, Ord
+pub enum TwinSessionReply { Done { handle: SessionHandle, state: SessionState, values: Vec<TwinValue> },
+    Unsupported, Rejected { detail: String } }
+pub struct TwinBasis { pub samples: u64, pub lost: u64, pub from: Nanos, pub to: Nanos }   // + Copy
+pub enum TwinAggregateReply { Done { basis: TwinBasis, values: Vec<TwinValue> }, Unsupported, Rejected { detail: String } }
+pub enum SessionError { NotInThisStage, Sim(SimError) }                // P3-N2가 NotInThisStage를 없앤다
+impl World {
+    pub fn session_start(&mut self, role: &Name, session: &Name, args: &[(Name, Value)]) -> Result<TwinSessionReply, SessionError>;
+    pub fn session_update(&mut self, handle: SessionHandle, args: &[(Name, Value)]) -> Result<TwinSessionReply, SessionError>;
+    pub fn session_read(&self, handle: SessionHandle) -> Result<TwinSessionReply, SessionError>;
+    pub fn session_stop(&mut self, handle: SessionHandle) -> Result<TwinSessionReply, SessionError>;
+    pub fn aggregate(&self, role: &Name, reading: &Name, args: &[(Name, Value)]) -> Result<TwinAggregateReply, SessionError>;
+}   // 모두 골격: Err(SessionError::NotInThisStage)
+```
+
+- `SessionState`는 `hbs_catalog::session`의 닫힌 낱말 다섯이다. 쌍둥이가 내는 것은 `running`, `finished`, `stopped`이고 `failed`는 결함 계획이 내게 할 수 있다(P3-C3이 정한다). `unknown`은 쌍둥이가 내지 않는다(세계는 자기 세션을 안다).
+- 세계가 그 타입의 세션 선언(`DeviceType::resources`, P3-N1)을 읽는 것은 P3-N2다. `World::new`의 확인(4.6절)에 쌍둥이 세션과 집계 원시의 이름과 값의 타입이 든다: 복호기가 이미 본 것을 다시 보는 것이고 어긋나면 `UnknownName`, `Mismatch`다.
+
+### 세션의 뜻
+
+- **시작.** `session_start`는 `role`의 쌍둥이가 `session`을 선언했을 때만 일을 한다(아니면 `Unsupported`). 인자는 동작의 인자처럼 본다(5.2절: 이름, 타입, 필수, 기본값, 범위. 어긋나면 `Rejected`). 그 역할에서 그 선언의 `running`인 세션이 이미 `max_live`이면 `Rejected`다. 받으면 새 핸들(세계의 첫 시작이 1, 그다음 번호. 다시 쓰지 않는다)과 `running`이고, 값은 그 순간의 필드다.
+- **틱.** `every`가 있으면 시작 순간 s에서 s + P, s + 2P, …에 틱이 선다(P는 그 순간의 인자로 읽은 주기). 틱마다 `set`과 `emit`이 그 틱 앞의 상태와 세션의 지금 인자(`{p}`)로 계산되어 한꺼번에 적용된다(동작의 꼴, 6.4절). 사건은 지금처럼 대기열에 들고 `MAX_PENDING_EVENTS`를 센다(넘으면 `EventOverflow`이고 그 틱의 일은 없다). 틱은 `advance`가 지나는 바뀜 시각이다: `next_event_time`이 알리고 `MAX_ACTIVATIONS`에 든다.
+- **스스로 끝남.** `lasts` L이 있으면 s + L에 `finished`가 되고 그 뒤 틱은 없다. 같은 시각의 틱은 서지 않는다(끝남이 먼저다).
+- **갱신.** `session_update`는 `running`인 세션만 받는다(아니면 `Rejected`). 인자마다 그 세션의 `update`에 든 인자여야 하고(아니면 아무것도 바꾸지 않고 `Rejected`) 타입이 맞아야 한다. 받으면 그 값이 다음 틱부터 쓰인다. 주기 인자가 바뀌면 다음 틱은 마지막 틱(없으면 시작) + 새 주기이고, 그것이 지금 이하이면 지금 + 새 주기다.
+- **읽기.** `session_read`는 상태와, `running`인 세션의 필드(선언 차례, 값을 아는 것만. `{ count = "ticks" }`는 시작 뒤의 틱 수)를 준다. 시간을 움직이지 않는다. `finished`, `stopped`인 세션은 상태만 준다.
+- **정지.** `session_stop`은 `running`을 `stopped`로 두고 그 뒤 틱을 없앤다. `finished`와 `stopped`는 그대로 답한다(정지가 끝남을 지우지 않는다). 모르는 핸들은 `Rejected`다.
+- **멈추는 동작.** `resides = "device"`인 세션의 `stopped_by` 동작을 `invoke`가 받으면 그 역할의 그 선언의 `running` 세션이 모두 `stopped`가 된다(동작의 다른 일과 함께).
+- **가상 시계.** 세션은 가상 시계로만 돈다. 시간이 서면 세션도 선다(일시 정지). 벽시계를 읽지 않는다.
+- **비밀 인자.** 쌍둥이는 `secret` 인자의 값을 보지 않는다(그 식에 쓸 수 없다, 복호기의 규칙): 있는지만 본다. 시뮬레이션 호스트가 무엇을 그 자리에 주는지는 P3-C2다.
+
+### 집계 원시의 뜻
+
+- **이력.** 세계는 역할과 사건 읽기마다 자기가 낸 항목(시각과 필드)을 `MAX_AGGREGATE_ITEMS`(65,536, P3-N2가 더하는 크레이트의 상수)까지 오래된 것부터 버리며 지닌다. 버린 항목의 가장 늦은 시각 D를 기억한다.
+- **창.** `aggregate`는 지금 시각 t에서 창 `over` W(0보다 큰 시간, 아니면 `Rejected`)의 [t − W, t]를 본다. 덮은 구간의 시작은 t − W, 세계의 시작 0, D 바로 뒤 가운데 가장 늦은 것이다. 그 구간이 창보다 짧으면 근거의 `from`이 그것을 말하고 판정은 엔진이 판정 불가로 한다(잃음을 지어내지 않는다). 쌍둥이의 `lost`는 언제나 0이다.
+- **거르기.** 집계 읽기의 인자 가운데 `filter`를 선언한 인자는 그 사건 필드가 같은 값인 항목만 남긴다(값으로 견준다: `0x100`과 `256`은 같다). `over`는 창이고, 그 밖의 인자는 거르지 않는다.
+- **원시.** `count`는 남은 항목 수다. `min`과 `max`는 그 필드를 가진 남은 항목의 최소와 최대이고(정수와 같은 차원의 양을 정확히 견준다), 그런 항목이 없으면 값이 없다(0이 아니다). `max_gap`은 덮은 구간의 시작, 남은 항목의 시각들, t를 차례로 이은 간격 가운데 가장 긴 것이고, 필드의 단위로 정확히 바꾼다. 항목이 없으면 구간의 길이다.
+- **근거.** `TwinBasis { samples: count, lost: 0, from: 덮은 구간의 시작, to: t }`, 시계는 가상 시계다.
+
+### 손 기준과 시험
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s15/session/twin/session.timeline` | 첫 줄 `hbs-session-twin 1` | 역할 `bus`(타입 `rig.bus@1`, 모델 없음)의 사례 여섯: 주기 세션의 틱·읽기·갱신(주기와 자료)·정지·멈춘 뒤의 읽기, 선언 밖 갱신의 거부, 스스로 끝나는 세션(끝난 뒤 정지는 끝남 그대로), `max_live`의 거부, 집계(두 항목, 거르기에 걸리는 항목 없음), 세계의 시작보다 앞을 덮는 창. 꼴은 파일 머리의 주석이다 |
+
+- P3-C1의 시험(`tests/session_skeleton`): `the_session_calls_are_skeletons`, `the_hand_timeline_keeps_its_rules`(줄의 시각이 줄지 않고, `sent`가 그 앞의 틱 수이며, 집계의 근거와 `count`, `max_gap`이 위의 창과 거르기의 규칙으로 센 값이다).
+- P3-N2의 시험: 그 타입 파일로 지은 세계가 시간선의 호출마다 그 답과 사건을 낸다(가상 시계를 호출의 시각으로 옮긴 뒤). `tests/session_skeleton`은 그 시험으로 바뀐다.

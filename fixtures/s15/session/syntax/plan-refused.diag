@@ -1,0 +1,16 @@
+hbs-diag 1
+6:20 error binding handle-is-role 112..115
+7:10 error binding handle-not-session 125..128
+9:13 error binding update-not-allowed 211..213
+10:10 error binding update-not-allowed 229..231
+11:10 error binding stop-without-start 241..246
+12:10 error binding handle-not-session 269..272
+13:22 error binding session-never-finishes 311..319
+16:54 error binding session-max-live 485..487
+19:18 error binding secret-literal 525..532
+20:26 error binding secret-flow 558..574
+22:10 error binding secret-flow 606..611
+24:10 error binding stop-without-start 642..644
+26:10 warning binding attach-no-artifact 693..695
+31:14 error binding then-needs-event 838..848
+33:20 warning binding capture-lines-exceeded 891..894

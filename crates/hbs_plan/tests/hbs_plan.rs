@@ -74,6 +74,8 @@ mod scenarios;
 #[cfg(feature = "fixtures")]
 mod selection;
 #[cfg(feature = "fixtures")]
+mod session_skeleton;
+#[cfg(feature = "fixtures")]
 mod skeleton;
 #[cfg(feature = "fixtures")]
 mod slot_plan;

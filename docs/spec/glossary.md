@@ -57,6 +57,13 @@
 | 순서 기대 | ordered expectation, `then` | 창 안 사건 `expect`와 그 아래 `then` 줄들. k번째 줄은 같은 보는 열쇠의 k번째 사건으로 판정한다(자리 대기) | 6.5절 |
 | 보는 열쇠 | observed key | 사건 읽기의 (역할, 읽기, 필터 인자의 값). 순서 기대의 줄과 CSV의 같은 (채널, id)가 이것이다 | 6.5절, `scenario-csv.md` |
 | 끝 읽기 | end read, `expect … at end` | 슬롯의 끝에 레벨을 한 번 읽어 판정하는 줄 | 6.5절 |
+| 세션 | session, `[group.<g>.session.<s>]` | 타입이 선언하는 넷째 멤버. 장비 쪽에서 계속 도는 일(주기 송신, 프로파일 재생, 녹화)이고 `start … as h`로 시작해 `stop h`로 멈춘다. 상태는 도는 중 / 스스로 끝남 / 실패 / 정지함 / 알 수 없음이다 | 3장, 6.7절, [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md) |
+| 갱신 | `update h …` | 도는 세션의 인자 가운데 타입이 `update`에 적은 것만 바꾸는 줄. 멈췄다 다시 시작하지 않는다 | 6.4절, 6.6절 |
+| 핸들 읽기 | handle read, `h.state`, `h.<필드>` | 세션 핸들의 상태와 필드를 읽는 원천. `역할.읽기` 자리에 핸들 이름을 쓴다. 레벨이다 | 6.4절, 6.6절 |
+| 집계 읽기 | aggregate reading, `aggregate = { of, over }` | 사건 읽기의 항목을 창에 걸쳐 요약한 레벨 읽기. 답은 근거(표본 수, 잃은 수, 구간)를 지닌다 | 3장, ADR 0061 |
+| 아티팩트 | artifact | 동작, 세션, 코드 명령이 선언한 이름으로 내는 큰 파일. 기록에는 참조만 남는다 | 2장, ADR 0061 |
+| 비밀 | secret, `$secret.<이름>`, 인자 타입 `secret` | 이름으로만 부르는 값. 값은 이 PC의 사용자별 저장소에 있고 전송 밖에서는 표지다 | 6.3절, [ADR 0062](../adr/0062-secrets-and-masking.md) |
+| 민감한 읽기 | sensitive reading, `sensitive = true` | 값이 기록과 화면에서 표지인 읽기. 그 값을 받은 `let`은 비밀 인자로만 흐른다 | 3장, ADR 0062 |
 | 관측자 | observer | 창이나 `watch`를 위해 준비한 구독과 판정 | 6.5절, 7장 |
 | 감시 | `watch` | setup 뒤부터 teardown 전까지 배경에서 보는 조건 | 6.6절 |
 | 계획 | plan | 테스트 + 레지스트리 + DUT 프로필(+ 배선)을 결정적으로 낮춘 것 | 2장 |

@@ -97,8 +97,11 @@ fn the_keywords_are_those_of_design_6_2_in_its_order() {
     let Some((list, _)) = after.split_once('`') else {
         panic!("the list of design 6.2 ends with a back quote");
     };
-    let designed: Vec<&str> = list.split(' ').collect();
+    // Contract change P3-C1 (ADR 0061) wrote `update` into the list of design 6.2: package P3-N1
+    // adds its `Keyword` with the authoring list of `hbs_workspace` and removes this filter.
+    let designed: Vec<&str> = list.split(' ').filter(|word| *word != "update").collect();
     assert_eq!(designed.len(), 33);
+    assert!(list.split(' ').any(|word| word == "update"));
     let constant: Vec<&str> = KEYWORD_ENTRIES
         .iter()
         .map(|entry| entry.keyword.as_str())

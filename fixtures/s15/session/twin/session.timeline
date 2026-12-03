@@ -1,0 +1,77 @@
+hbs-session-twin 1
+# Hand timeline of the twin's sessions and aggregate primitives (contract change P3-C1, ADR
+# 0061; hbs_sim.md, "P3-C1"). The world has one role `bus` of the type rig.bus@1
+# (../pack/types/bus.type.toml) and no model. Times are virtual nanoseconds; the host moves the
+# world to each call's time before the call. Handles count from 1 in each case, in the order
+# the starts are answered. Lines:
+# case|name
+# call|at_ns|start|session|name=value...
+# call|at_ns|update|handle|name=value...
+# call|at_ns|read|handle
+# call|at_ns|stop|handle
+# call|at_ns|verb|name|name=value...
+# call|at_ns|reading|name|name=value...
+# answer|state=WORD|field=value...                    a session's answer to the call above
+# answer|refused|why                                   the twin refuses the call; nothing changed
+# answer|done                                          a verb's answer
+# answer|basis=samples,lost,from_ns,to_ns|field=value...   an aggregate reading's answer
+# event|at_ns|reading|field=value...                  an event the world produced, in time order
+# A field the answer does not list has no value (it is not 0).
+case|periodic
+call|0|start|periodic|id=256|data=hex"01"|period=10ms
+answer|state=running|sent=0
+event|10000000|frame|id=256|data=hex"01"
+event|20000000|frame|id=256|data=hex"01"
+call|25000000|read|1
+answer|state=running|sent=2
+call|25000000|update|1|data=hex"02"|period=20ms
+answer|state=running|sent=2
+event|40000000|frame|id=256|data=hex"02"
+event|60000000|frame|id=256|data=hex"02"
+call|65000000|read|1
+answer|state=running|sent=4
+call|65000000|stop|1
+answer|state=stopped
+call|100000000|read|1
+answer|state=stopped
+case|update-not-declared
+call|0|start|periodic|id=256|data=hex"01"|period=10ms
+answer|state=running|sent=0
+call|5000000|update|1|id=512
+answer|refused|id is no argument the session updates
+case|burst-ends-by-itself
+call|0|start|burst|id=512|period=5ms|length=12ms
+answer|state=running
+event|5000000|frame|id=512
+event|10000000|frame|id=512
+call|20000000|read|1
+answer|state=finished
+call|20000000|stop|1
+answer|state=finished
+case|max-live
+call|0|start|burst|id=512|period=5ms|length=1s
+answer|state=running
+call|0|start|burst|id=513|period=5ms|length=1s
+answer|state=running
+call|0|start|burst|id=514|period=5ms|length=1s
+answer|refused|max_live 2
+case|aggregate
+call|0|verb|send|id=256|data=hex"01"
+answer|done
+event|0|frame|id=256|data=hex"01"
+call|300000000|verb|send|id=256|data=hex"02"
+answer|done
+event|300000000|frame|id=256|data=hex"02"
+call|900000000|verb|send|id=512|data=hex"03"
+answer|done
+event|900000000|frame|id=512|data=hex"03"
+call|1000000000|reading|rate|id=256|window=1s
+answer|basis=2,0,0,1000000000|count=2|max_gap=700ms
+call|1000000000|reading|rate|id=1024|window=1s
+answer|basis=0,0,0,1000000000|count=0|max_gap=1000ms
+case|aggregate-window-before-start
+call|100000000|verb|send|id=256|data=hex"01"
+answer|done
+event|100000000|frame|id=256|data=hex"01"
+call|500000000|reading|rate|id=256|window=1s
+answer|basis=1,0,0,500000000|count=1|max_gap=400ms

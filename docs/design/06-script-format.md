@@ -39,7 +39,7 @@ test 전원을 넣으면 부팅한다
 - 줄 머리의 탭은 파일당 진단 하나와 일괄 수정으로 처리한다.
 - 토큰은 ASCII 공백으로만 나눈다. 토큰 사이의 탭, 줄바꿈 없는 공백(U+00A0), 전각 공백(U+3000), 둥근 따옴표는 진단과 수정이 붙는다. 따옴표 안과 제목 안은 예외다.
 - 줄의 첫 토큰은 키워드이거나 `역할.명령`이다. 사용자가 지은 이름이 줄 머리에 오지 않는다. 그래서 키워드 오타는 카탈로그 없이도 오타로 잡힌다. 예외는 명령 줄 아래의 인자 줄(`이름=값`)뿐이다.
-- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step slot within expect then always never wait let call start stop attach repeat for in ask operator`. 끝의 둘은 사람의 줄의 머리 키워드다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). `slot`(step의 시간)과 `then`(순서 기대의 자식 줄)은 [ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)이 더했다. 이 33개는 사람이 쓰는 키워드다. 그 밖에 CSV 초안 가져오기가 쓰는 줄 머리 `unconverted`가 하나 더 있다([ADR 0056](../adr/0056-csv-draft-import.md), 6.6절). 사람이 쓰는 목록, 완성, 도움말에는 나오지 않는다. 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`, 그리고 끝 읽기의 `at end`(조건 뒤, 줄의 마지막 두 토큰일 때만. 그 밖의 `at`은 지금처럼 단위 낱말일 수 있다). 조건 뒤의 `then`은 예약이고 줄 머리의 `then`이 순서 기대다. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
+- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step slot within expect then always never wait let call start update stop attach repeat for in ask operator`. 끝의 둘은 사람의 줄의 머리 키워드다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). `slot`(step의 시간)과 `then`(순서 기대의 자식 줄)은 [ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)이, `update`(도는 세션의 인자를 바꿈)는 [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)이 더했다. 이 34개는 사람이 쓰는 키워드다. 그 밖에 CSV 초안 가져오기가 쓰는 줄 머리 `unconverted`가 하나 더 있다([ADR 0056](../adr/0056-csv-draft-import.md), 6.6절). 사람이 쓰는 목록, 완성, 도움말에는 나오지 않는다. 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`, 그리고 끝 읽기의 `at end`(조건 뒤, 줄의 마지막 두 토큰일 때만. 그 밖의 `at`은 지금처럼 단위 낱말일 수 있다). 조건 뒤의 `then`은 예약이고 줄 머리의 `then`이 순서 기대다. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
 - 이름은 `[A-Za-z_][A-Za-z0-9_]*`이고 대소문자를 가린다(`KL30` 가능). 역할, 그룹, 인자, 핸들, 태그, 기능 표지, DUT 프로필, 레일, 변수의 이름이 모두 이 규칙을 따른다. 팩의 것은 점으로 한정한다(`acme.adc_read`).
 - `test`, `step`, `about` 뒤는 줄 끝까지 그대로 제목이나 설명이다. 어느 언어로 써도 된다. 이 줄에서는 `#`도 글자다. `about`은 여러 줄로 반복해 쓸 수 있다.
 - 그 밖의 줄에서 `#`은 줄 머리 또는 공백 뒤에서 주석을 시작한다(따옴표 밖).
@@ -76,7 +76,7 @@ test 전원을 넣으면 부팅한다
 - **범위와 허용 오차.** `lo .. hi`는 양 끝을 포함한다. `v +- tol`의 tol은 같은 차원의 양이면 절대값, `%`이면 v에 대한 비율이다. `+-` 앞뒤는 띄운다.
 - **글자.** `"텍스트"`의 탈출은 `\" \\ \n \r \t \xNN`(NN은 7F 이하)이다. `'원문'`에는 탈출이 없고 작은따옴표는 `''`로 쓴다. 바이트는 `hex"DE AD BE EF"`다. `true`, `false`, 열거 낱말(맨 낱말)이 있다.
 - **경로.** 경로와 이미지 인자는 `'원문'`으로만 쓴다. 큰따옴표로 쓴 Windows 경로는 `\r`, `\t`가 다른 글자로 읽히므로 오류다. 상대 경로는 그 경로가 적힌 파일의 폴더가 기준이고 구분자는 `/`다. TOML 파일도 같은 규칙이다.
-- **참조.** `$이름`은 `param`, 반복 변수, `let` 값을 읽는다. `$dut.<경로>`는 이번 실행의 DUT 프로필을 TOML 경로 그대로 읽는다: `$dut.rail.vbat.nominal`, `$dut.var.boot_banner`, `$dut.image.app`. 값 자리의 맨 낱말은 열거 낱말, 역할, 핸들뿐이다. 횟수와 시간 자리에도 참조를 쓴다(`repeat $dut.var.soak_count`). 산술과 글자 합성은 없다. 차, 비, 전력, 비트 필드, 정규식 같은 계산은 제품 팩 `calc`의 코드 명령으로 하고 그 값을 `let`으로 받는다(6.4절의 값의 흐름, [ADR 0059](../adr/0059-calc-code-commands.md)).
+- **참조.** `$이름`은 `param`, 반복 변수, `let` 값을 읽는다. `$dut.<경로>`는 이번 실행의 DUT 프로필을 TOML 경로 그대로 읽는다: `$dut.rail.vbat.nominal`, `$dut.var.boot_banner`, `$dut.image.app`. `$secret.<이름>`은 이 PC의 비밀 저장소에 있는 값을 이름으로 가리킨다: 값은 `secret` 인자에만 쓰고, 실행 직전에 호스트가 풀며, 파일·기록·화면에는 이름만 선다([ADR 0062](../adr/0062-secrets-and-masking.md)). `$dut`과 `$secret` 혼자는 값이 아니다. 값 자리의 맨 낱말은 열거 낱말, 역할, 핸들뿐이다. 횟수와 시간 자리에도 참조를 쓴다(`repeat $dut.var.soak_count`). 산술과 글자 합성은 없다. 차, 비, 전력, 비트 필드, 정규식 같은 계산은 제품 팩 `calc`의 코드 명령으로 하고 그 값을 `let`으로 받는다(6.4절의 값의 흐름, [ADR 0059](../adr/0059-calc-code-commands.md)).
 
 ## 6.4 파일의 구조
 
@@ -104,7 +104,8 @@ item    = action | window
         | "unconverted" REASON 'row'                          # 변환 안 된 CSV 행(ADR 0056). 창 안과 그룹 안에는 쓰지 않는다
         | "repeat" COUNT body
         | "for" "each" NAME [ "in" values ] { "in" values } body
-action  = ROLE "." VERB args | "call" QNAME args | "start" ROLE "." NAME args "as" NAME
+action  = ROLE "." VERB args | "call" QNAME args | "start" ROLE "." NAME args "as" NAME   # start: 스트림이나 세션
+        | "update" NAME args                                  # 도는 세션의 인자를 바꾼다(ADR 0061)
             { NAME "=" value { NAME "=" value } }             # 자식: 인자 줄
             { window }                                        # 자식: 이 줄에서 세는 창
 args    = [ value ] { NAME "=" value }
@@ -113,7 +114,7 @@ window  = "within" DURATION [ ".." DURATION ] [ "full" ]
 judge   = ( "expect" | "always" | "never" ) cond [ "for" DURATION ]
             { "then" cond }                                   # 순서 기대: 사건 expect 아래만, for 없이. 6.5절
 cond    = source [ OP value | "in" range | "contains" text | "matches" text ]
-source  = ROLE "." READING [ "." FIELD ] { NAME "=" value } | "call" QNAME args | "$" NAME [ "." FIELD ]
+source  = ROLE "." READING [ "." FIELD ] { NAME "=" value } | "call" QNAME args | "$" NAME [ "." FIELD ]   # ROLE 자리의 핸들: h.state, h.<필드>
 OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 values  = value { "," value }
 REASON  = "unresolved" | "param" | "conflict" | "structure" | "timing" | "declaration" | "slot" | "hold"
@@ -154,7 +155,7 @@ REASON  = "unresolved" | "param" | "conflict" | "structure" | "timing" | "declar
 
 | `within`이 놓인 곳 | 시작 s | 완료 d |
 |---|---|---|
-| `역할.동작` 줄이나 `start` 줄 아래 | 요청을 보낸 순간 | 응답을 받은 순간 |
+| `역할.동작` 줄, `start` 줄, `update` 줄 아래 | 요청을 보낸 순간 | 응답을 받은 순간 |
 | `call` 줄 아래 | call이 끝난 순간 | s와 같다 |
 | 블록 자리(어느 줄에도 붙지 않음) | 실행이 그 줄에 온 순간 | s와 같다 |
 
@@ -244,7 +245,9 @@ test 1
 | `always C`, `never C` | 창 | 구간 내내 참이다 / 한 번도 참이 아니다 | 위반한 순간 실패 |
 | `let x = 읽기` (창 안) | 창 | 구간 안의 첫 값에 이름을 붙인다 | 값이 없으면 실패 |
 | `watch always C`, `watch never C` | 테스트 머리 | setup 뒤부터 teardown 전까지 배경에서 본다 | 위반 시각을 기록하고 실패, 정리로 간다 |
-| `start … as h`, `stop h`, `attach h` | 어디나 | 자원을 잡는다, 놓는다, 산출물을 결과에 붙인다 | 시작하지 못한 핸들은 "시작되지 않음"으로 기록하고 넘어간다 |
+| `start … as h`, `stop h`, `attach h` | 어디나 | 자원(스트림 잡기나 세션)을 잡는다, 놓는다, 산출물을 결과에 붙인다(세션이 정지에서 낸 아티팩트 포함) | 시작하지 못한 핸들은 "시작되지 않음"으로 기록하고 넘어간다 |
+| `update h …` | 어디나(창 안과 `slot` 아래는 아니다) | 도는 세션의 선언한 인자를 바꾼다. 가드를 지나 보내고 응답을 기다린다([ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)) | 한계 거부, 기한 초과, 장비 오류는 오류 |
+| `h.state`, `h.<필드>` | 조건과 `let`의 원천(레벨) | 세션의 상태(도는 중, 스스로 끝남, 실패, 정지함, 알 수 없음)와 선언한 필드를 읽는다. 상태는 엔진이 아는 값이고 필드는 세션의 폴 주기로 읽는다 | 레벨의 규칙대로. `unknown`은 모름이라 조건이 참도 거짓도 아니다 |
 | `repeat N`, `for each` | 본문, step, 그룹 | 본문을 반복한다 | 안쪽 줄의 규칙대로 |
 | `ask "질문"` | 본문, step, 준비, 정리, 그룹. 창 안, `watch`가 무장된 동안, 슬롯 step과 거기서 부른 그룹은 아니다 | 판정하는 줄이다. 사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다 | 물을 사람이 없으면 판정 불가(운영자 없음), 기다림의 한계가 지나면 판정 불가(운영자 응답 시간 넘김) |
 | `operator "지시"` | `ask`와 같다 | 판정하는 줄이 아니다. 사람에게 지시를 보이고, 사람이 확인할 때까지 기다린 뒤 다음 줄로 간다 | 물을 사람이 없거나 한계가 지나면 그 테스트를 거기서 끊는다. 테스트는 판정 불가이고 이유는 `ask`와 같다. 남은 판정 줄은 미평가(그 이유)이고 정리는 돈다 |
@@ -268,6 +271,7 @@ test 1
   - `stop_on`(낱말 `fail`, `inconclusive`, `error`. 기본은 빈 목록)에 드는 판정의 테스트가 끝나면 그 뒤의 선택 테스트는 미평가("묶음 중단")다. 들어간 파일의 teardown과 묶음 teardown은 돈다. 종료 코드는 판정이 정한다: 묶음 중단은 실행을 끊은 것(2)이 아니다.
   - 한 프로필의 묶음 실행은 실행 하나, 기록 하나다. 프로필 축(아래)은 묶음에도 그대로다. 묶음이 `duts`를 선언하면 그 목록이 프로필 축이고, 명령줄의 `--dut`와 겹치면 거부한다.
 - **자원.** `start … as 이름`은 `stop 이름`까지 자원을 잡는다. 상태 쌍(on/off, close/open)은 (역할, 채널)을 잡는다. 범위(테스트, 파일)를 나갈 때 남은 것은 엔진이 타입의 안전 상태로 역순으로 놓고 "엔진이 해제"를 경고로 기록한다. 그룹이 시작한 자원은 그 그룹이 놓아야 한다. 콘솔 출력 전체를 결과에 붙이려면 `start uart.capture as log`와 `attach log`를 쓴다.
+  - **세션([ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)).** 타입이 선언한 세션은 장비 쪽에서 계속 도는 일이다. `start bus.periodic id=0x100 data=hex"00 01" period=10ms as hb`로 시작하고, `update hb data=hex"00 02"`로 타입이 `update`에 적은 인자만 바꾸며(멈췄다 다시 시작하지 않으므로 출력에 틈이 없다), `wait until hb.state == finished timeout 30 s`처럼 상태를 기다리고, `stop hb`로 멈춘다. 핸들 이름은 그 파일의 역할 이름과 같을 수 없다. 엔진은 시작하기 전에 그 세션의 정지를 안전 계획에 싣고, 범위 끝에 남은 세션을 다른 자원처럼 놓으며("엔진이 해제"), 안전 상태로, 두 번째 정지, 제어 끊김에서는 세션을 먼저 멈춘다. 일시 정지 동안 벤치의 세션은 계속 돌고 시뮬레이션의 세션은 가상 시계와 함께 선다. 슬롯의 유지 동안에도 세션은 돈다. 핸들 읽기는 레벨이라 순서 기대(`then`)의 줄이 되지 못한다.
 - **감시.** `watch never uart.line contains "PANIC"`, `watch always main.voltage in 11 V .. 13 V`. 계획에 폴링 주기를 적고, 그보다 짧은 변화는 놓칠 수 있다고 밝힌다.
 - **적용 범위.** `duts a b`는 이 테스트가 해당하는 DUT 프로필의 목록이다. 실행의 프로필이 목록에 없으면 건너뜀("해당 없음")이다. 실행 하나는 프로필 하나(실행의 프로필)로 돈다. 여러 프로필은 프로필마다 따로 실행한다(아래 프로필 축). `needs 기능`은 없으면 건너뜀과 이유를 낸다.
   - 목록의 다른 프로필(목록 프로필)도 정적 검사를 받는다. 각 프로필은 자기 값과 자기 절차 파일로만 본다: `$dut.` 값과 한계, 테스트가 쓰는 역할의 존재·타입·`needs` 그룹, `call dut.이름`의 그룹이 그 프로필의 절차 파일에 있는지. 진단에 그 프로필의 이름이 붙는다. 범위는 그 프로필에 적용되는 테스트다(판단 D-7, D-19, D-23).
@@ -291,7 +295,7 @@ group power_up
 ```
 
 - 부를 때는 `call power_up psu=main limit=1.5A`다. 그룹이 건드리는 역할은 전부 역할 인자다. 그래서 부르는 줄에 어떤 역할에 전원이 들어가는지 보인다. 역할을 넘기는 길은 이것 하나다.
-- 인자 타입 낱말: `voltage current power resistance frequency duration temperature ratio int bool text bytes address path image`, 열거 `(fast|slow)`, 장비 타입 이름(역할 인자).
+- 인자 타입 낱말: `voltage current power resistance frequency duration temperature ratio int bool text bytes address path image secret`, 열거 `(fast|slow)`, 장비 타입 이름(역할 인자). `secret` 인자는 `$secret.<이름>`이나 다른 `secret` 인자만 받고 기본값과 범위가 없다([ADR 0062](../adr/0062-secrets-and-masking.md)).
 - `import '경로'`는 그 파일의 그룹만 들여온다. 테스트는 들여오지 않는다. 들여온 파일의 import는 따라오지 않는다. 순환은 오류다. 같은 이름의 그룹이 둘이면 import 줄의 오류다. 경로의 대소문자는 디스크의 이름과 정확히 같아야 한다.
 - DUT 프로필의 절차 파일에 든 그룹은 `call dut.이름`으로 부른다. `duts`의 모든 프로필에 그 그룹이 있어야 하고, 실행은 실행 프로필의 절차로 푼다(6.7절의 적용 범위). 절차 파일도 테스트 파일처럼 `import`를 쓰고 그 닫힘이 실행의 입력이다. `extends` 사슬의 절차는 그룹 이름 단위로 합친다: 가까운 층의 같은 이름 그룹이 이기고 부모의 다른 그룹은 남는다. 그래서 보드 계열은 공통 절차를 바탕 프로필에 두고 변형은 다른 그룹만 적는다(판단 D-22, [ADR 0040](../adr/0040-multi-profile-genericity.md)). 팩의 그룹과 코드 명령은 `call acme.이름`이다.
 - `step`이 든 그룹은 step 밖에서만 부른다.

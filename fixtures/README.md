@@ -933,3 +933,30 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 - **옮김.** `rsp-bytes.vectors`(템플릿 드라이버의 손 바이트 벡터 `rsp_hand_bytes`)는 REV-DBG-N이 `conformance/debugger@1.vectors`의 둘째 벡터로 옮겼고 이 폴더에서 지웠다. 그 파일의 다이제스트 줄(`fixtures/s4/transport/templates.digests`)은 해시만 바뀌었다.
 - 값: 주소, 레지스터 번호와 값, 크기, 신호 번호(05, 02)는 모두 지은 값이고 어느 장비나 보드의 것이 아니다(규칙 6). 실제 포트와 주소는 없다: 열기의 주소는 적합성 터널 `tunnel:conformance`뿐이다.
 - 시험: `hbs_cli`의 `src/packs/testing/tests.rs`(`pack/`, `peer-decode.cases`, `rsp-peer.cases`와 `rsp-safety.cases`의 꼴과 합계, `twin-memory.sim.toml`), `hbs_link`의 `tests/conformance_rsp/mod.rs`(`rsp-peer.cases`, `rsp-safety.cases`), `tests/conformance_process/rsp.rs`(대화록 여섯과 `rsp-twin.transcript`), `hbs_cli`의 `tests/pack_commands/rsp.rs`(템플릿 `rsp_debugger`와 `t32_debugger`).
+## 세션 자원과 비밀의 폴더 (`fixtures/s15/`)
+
+계약 변경 꾸러미 P3-C1이 손으로 썼다([ADR 0061](../docs/adr/0061-session-resources-aggregates-artifacts.md), [ADR 0062](../docs/adr/0062-secrets-and-masking.md)). 모두 UTF-8, LF, BOM 없음이고 시험 대상 코드가 낸 것을 옮기지 않았다(규칙 2). 진단의 바이트 범위는 글에서 센 위치다: 줄과 덮을 글자를 손으로 적고, 파일 밖의 작은 도구(Perl로 줄 머리 바이트를 더하고 그 줄에서 글자를 찾음)가 수로 바꿨다. 그 도구는 제품 코드를 부르지 않았다. 다이제스트는 없다. 파일마다의 뜻과 그것을 보는 시험은 주인 계약의 절에 있다.
+
+### s15/session/pack (`hbs_catalog.md`의 「P3-C1」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `pack.toml`, `types/bus.type.toml` | 매니페스트 0.1.0, `type = "rig.bus@1"` | 팩 `rig`의 타입 하나: 세션 셋(`periodic`, `burst`, `profile`), 집계 읽기 `rate`, 동작 `dump`의 아티팩트, `secret` 인자, 민감한 읽기 `seed`, 스트림의 `max_rate`, 쌍둥이 세션 둘과 집계 원시 셋. 시험의 `tree_of`가 읽는 좁은 꼴(주석 없음, 한 줄에 키 하나) |
+| `decl.cases` | 첫 줄 `hbs-session-decl 1` | 타입 파일을 한 자리 바꾼 사례 마흔여섯과 받는 사례 하나의 지적(종류, 층, 키 경로). 꼴은 파일 머리의 주석 |
+
+### s15/session/syntax (`hbs_script.md` 33절, `hbs_plan.md`의 「P3-C1」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `session.hbt` | `hbt 1` | 새 꼴 전부: 세션의 `start`, `update`(줄, 인자 줄과 창, 슬롯 step), 핸들 읽기, 집계 읽기, 스스로 끝나는 세션, 표 인자, `attach`, `param key secret`, `$secret.diag_key`, 민감한 `let` |
+| `refused.hbt`, `refused.diag` | `hbt 1`, `hbs-diag 1` | 해석기의 진단 여덟(P3-N1): `update`의 `line-invalid` 넷, 창과 `slot` 아래의 `child-not-allowed` 둘, `$secret`의 `line-invalid` 둘 |
+| `plan-refused.hbt`, `plan-refused.diag` | `hbt 1`, `hbs-diag 1` | 결합의 진단 열다섯(종류 열하나, P3-N1) |
+| `profiles/ramp.csv`, `bad-header.csv`, `bad-cell.csv` | CSV 머리 행 | 표 인자의 받는 파일과 거부 둘 |
+
+### s15/session/twin (`hbs_sim.md`의 「P3-C1」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `session.timeline` | 첫 줄 `hbs-session-twin 1` | 쌍둥이의 세션과 집계의 사례 여섯: 호출, 답, 사건(가상 시각). 꼴은 파일 머리의 주석 |
+
+- 값: 역할 이름, CAN 꼴의 id와 바이트, 비밀의 이름(`diag_key`)뿐이고 비밀의 값과 private 값이 없다(규칙 6).

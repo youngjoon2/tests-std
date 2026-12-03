@@ -48,6 +48,9 @@ mod render;
 mod roles;
 pub mod scenario_csv;
 mod sequence;
+// Sessions, handle reads and secrets (contract change P3-C1, ADR 0061 and 0062): the plan's types
+// and a skeleton.
+pub mod session;
 mod settings;
 // The slot of a step (contract change SLOT-C, ADR 0067): the plan's types and a skeleton.
 pub mod step_slot;
