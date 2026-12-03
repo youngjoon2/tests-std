@@ -159,12 +159,84 @@ pub fn read_draft(path: &Path, registry: Option<&Registry>) -> Result<Draft, Fil
     if format_of(path)? != Format::Csv {
         return Err(FileError::Format);
     }
+    let imported = import(path, true, registry)?;
+    match imported.draft {
+        // The bytes are the draft's text, taken out of it by `import`.
+        Some(mut draft) => {
+            draft.text = String::from_utf8_lossy(&imported.bytes).into_owned();
+            Ok(draft)
+        }
+        // A CSV imported as a draft always has one.
+        None => Err(FileError::Format),
+    }
+}
+
+/// What an import of a test file into a new `.hbt` makes (package CSVD-G): the bytes to write,
+/// whether they were converted, the draft of a CSV imported as one, and whether the CSV names its
+/// time column `Timeout` (read as `WindowTime`, ADR 0066), which the screen says as
+/// `hbs convert` does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Imported {
+    pub bytes: Vec<u8>,
+    pub converted: bool,
+    pub draft: Option<Draft>,
+    pub timeout_header: bool,
+}
+
+/// The import of the test file at `path` into a new `.hbt`, its source read once: a `.hbt` as
+/// its bytes, a CSV converted strictly, or with `draft` as its draft
+/// (`hbs_plan::scenario_csv::draft`). The refusals are those of [`read`] and [`read_draft`].
+pub fn import(
+    path: &Path,
+    draft: bool,
+    registry: Option<&Registry>,
+) -> Result<Imported, FileError> {
+    let from = format_of(path)?;
     let input = read_input(path, || {
         hbs_files::read_limited_exact(path, hbs_files::InputClass::Test.limits())
     })?;
+    if from == Format::Hbt {
+        return Ok(Imported {
+            bytes: input.bytes,
+            converted: false,
+            draft: None,
+            timeout_header: false,
+        });
+    }
     let document = TextDocument::parse(&input.bytes).map_err(FileError::Text)?;
+    let timeout_header = hbs_plan::scenario_csv::time_header(&document)
+        == Some(hbs_plan::scenario_csv::TimeHeader::Timeout);
+    if !draft {
+        let (bytes, converted) = prepare(from, &document, Format::Hbt, registry)?;
+        return Ok(Imported {
+            bytes,
+            converted,
+            draft: None,
+            timeout_header,
+        });
+    }
     let registry = registry.ok_or(FileError::Registry)?;
-    hbs_plan::scenario_csv::draft(&document, registry).map_err(FileError::Conversion)
+    let mut made =
+        hbs_plan::scenario_csv::draft(&document, registry).map_err(FileError::Conversion)?;
+    let bytes = std::mem::take(&mut made.text).into_bytes();
+    Ok(Imported {
+        bytes,
+        converted: true,
+        draft: Some(made),
+        timeout_header,
+    })
+}
+
+/// `<CSV 파일> · 머리 Timeout을 WindowTime으로 읽음` / `<CSV file> · header Timeout read as
+/// WindowTime`: the line `hbs convert` writes for a CSV whose time column is named `Timeout`
+/// (ADR 0066, `hbs_cli.md` 23.3).
+pub fn timeout_header_text(source: &Path, lang: crate::Language) -> String {
+    hbs_schema::human_format!(
+        lang,
+        "{} · header Timeout read as WindowTime",
+        "{} · 머리 Timeout을 WindowTime으로 읽음",
+        source.display()
+    )
 }
 
 /// What a draft made, in `lang`: `초안(변환 안 된 줄 <m>) · <새 파일> · 바뀐 행 <n> · <이유> <수>, …`

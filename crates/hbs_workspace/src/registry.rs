@@ -152,23 +152,6 @@ pub struct RegistryReady {
     trust_problem: Option<Arc<crate::StoreError>>,
     offers: Arc<[GroupOffer]>,
     group_problem: Option<hbs_plan::ReachError>,
-    /// See [`RegistryReady::csv_maps`].
-    csv_maps: Arc<[PackCsvMap]>,
-}
-
-/// The CSV map a pack declares (`csv-map.toml`, ADR 0038, ADR 0056), as the pack manager says it
-/// (package CSVD-G): how many commands the map declares and the types its entries name that the
-/// pack itself does not give, each with the selected pack that gives it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PackCsvMap {
-    pub pack: TypeName,
-    pub version: String,
-    pub digest: Digest,
-    /// The `[[command]]` entries of the map.
-    pub commands: usize,
-    /// The types the entries name (`type`) that the pack does not contribute, each once in type
-    /// id order, with the selected pack that contributes it; `None` when no selected pack does.
-    pub outer_types: Vec<(hbs_schema::TypeId, Option<TypeName>)>,
 }
 
 impl RegistryReady {
@@ -190,15 +173,7 @@ impl RegistryReady {
             drivers: Arc::from([]),
             declared: Arc::from([]),
             trust_problem: None,
-            csv_maps: Arc::from([]),
         }
-    }
-
-    /// The CSV maps the packs declare that read, in the loader's pack order (package CSVD-G):
-    /// what the pack manager says of each. A map that does not read is a registry problem, not
-    /// one of these. Empty for a registry made by hand with [`RegistryReady::new`].
-    pub fn csv_maps(&self) -> &Arc<[PackCsvMap]> {
-        &self.csv_maps
     }
 
     /// The files the packs of the places declare as the files of their group commands (each
@@ -578,7 +553,6 @@ impl Registries {
                         trust_problem: built.trust_problem,
                         offers: built.offers.into(),
                         group_problem: built.group_problem,
-                        csv_maps: built.csv_maps.into(),
                     }
                 }
             };
@@ -628,7 +602,6 @@ struct Built {
     drivers: Vec<crate::BenchDriverFields>,
     declared: Vec<drivers::Declared>,
     watched: Watched,
-    csv_maps: Vec<PackCsvMap>,
     /// The content, the project file and the registry's problems are those of the registry
     /// published when the build started (27.30 item 6).
     unchanged: bool,
@@ -711,27 +684,7 @@ fn build(
             ))
         })
         .collect();
-    // The CSV maps that read, kept before the parts are built (package CSVD-G).
-    let maps: Vec<_> = parts
-        .packs
-        .iter()
-        .filter_map(|pack| {
-            let manifest = pack.manifest.as_ref()?;
-            let entries = manifest.csv_map.as_ref()?.declarations.as_ref().ok()?;
-            Some((
-                manifest.id.clone(),
-                manifest.version.clone(),
-                pack.digest.clone()?,
-                entries.len(),
-                entries
-                    .iter()
-                    .filter_map(|entry| entry.device.clone())
-                    .collect::<Vec<_>>(),
-            ))
-        })
-        .collect();
     let registry = Registry::build(parts, UnitTable::product());
-    let csv_maps = csv_maps(&registry, maps);
     let (drivers, declared): (Vec<_>, Vec<_>) = loaded
         .drivers
         .into_iter()
@@ -826,46 +779,8 @@ fn build(
         drivers,
         declared,
         watched,
-        csv_maps,
         unchanged,
     }
-}
-
-/// Each map's summary: the types its entries name that its pack does not contribute, with the
-/// selected pack that contributes each (`Registry::pack_of_type`).
-fn csv_maps(
-    registry: &Registry,
-    maps: Vec<(TypeName, String, Digest, usize, Vec<hbs_schema::TypeId>)>,
-) -> Vec<PackCsvMap> {
-    maps.into_iter()
-        .map(|(pack, version, digest, commands, mut named)| {
-            let own = registry
-                .packs()
-                .iter()
-                .find(|entry| {
-                    entry.id == pack && entry.version == version && entry.digest == digest
-                })
-                .map(|entry| entry.types.as_slice())
-                .unwrap_or_default();
-            named.sort();
-            named.dedup();
-            let outer_types = named
-                .into_iter()
-                .filter(|id| !own.contains(id))
-                .map(|id| {
-                    let provider = registry.pack_of_type(&id).map(|entry| entry.id.clone());
-                    (id, provider)
-                })
-                .collect();
-            PackCsvMap {
-                pack,
-                version,
-                digest,
-                commands,
-                outer_types,
-            }
-        })
-        .collect()
 }
 
 /// Preserve the OS cause from the file handle. The shared Project table and UTF-8/line

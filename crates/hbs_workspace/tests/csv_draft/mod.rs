@@ -1,7 +1,7 @@
 //! Package CSVD-G: the CSV draft import in the app (ADR 0056). The draft read of a CSV file and
 //! its words, the `unconverted` lines an analysis publishes with their fix, the run that a
-//! draft refuses, converting a line again after the pack's map changed, and the pack's map as
-//! the pack manager says it. No `hbs.exe` is started.
+//! draft refuses, and converting a line again after the pack's map changed. No `hbs.exe` is
+//! started.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -12,8 +12,8 @@ use gpui::TestAppContext;
 use hbs_text::{ByteRange, LineId};
 use hbs_workspace::scenario_file::{self, FileError};
 use hbs_workspace::{
-    CheckLayer, EditMerge, FixState, Language, ReconvertRefusal, RegistryState, RunInputsReason,
-    RunInputsState, UnconvertedReason,
+    CheckLayer, EditMerge, FixState, Language, ReconvertRefusal, RunInputsReason, RunInputsState,
+    UnconvertedReason,
 };
 
 use crate::derived::{open, open_folder, published, text_of};
@@ -92,9 +92,6 @@ fn a_csv_is_read_as_a_draft_with_its_counts_and_its_words() {
     ));
     scratch.finish();
 }
-
-/// A pack's map as the test reads it: the pack, its commands, its outer types with their pack.
-type MapSaid<'a> = (&'a str, usize, Vec<(String, Option<&'a str>)>);
 
 /// Writes the pack `example` with the map `map` into the product place `packs`.
 fn write_pack(packs: &Path, map: &str) {
@@ -264,46 +261,5 @@ fn a_drafts_lines_are_published_with_their_fix_and_refuse_its_run(cx: &mut TestA
     );
     let analysis = published(&services, id, cx);
     assert_eq!(analysis.unconverted.len(), 2);
-    scratch.finish();
-}
-
-/// The slips: a pack's map not said, said with the count of the registry's entries (an entry the
-/// registry leaves out is still one of the map), a type of its own pack named as outer, an outer
-/// type without the pack that gives it.
-#[gpui::test]
-fn a_packs_map_is_said_with_its_commands_and_its_outer_types(cx: &mut TestAppContext) {
-    let scratch = Scratch::new("csv-draft-maps");
-    let packs = product_place(&scratch);
-    let outer = format!(
-        "{MAP_SEND}\n[[command]]\nnames = [\"Volt\"]\nkind = \"action\"\ntype = \"supply@1\"\nmember = \"on\"\nrole = \"fixed:main\"\nparams = {{}}\n"
-    );
-    write_pack(&packs, &outer);
-    let services = Services::new(&packs, cx);
-    cx.run_until_parked();
-    let state = services.registries.read_with(cx, |r, _| r.state());
-    let RegistryState::Ready(ready) = state.as_ref() else {
-        panic!("{state:?}")
-    };
-    let maps: Vec<MapSaid<'_>> = ready
-        .csv_maps()
-        .iter()
-        .map(|map| {
-            (
-                map.pack.as_str(),
-                map.commands,
-                map.outer_types
-                    .iter()
-                    .map(|(id, by)| (id.to_string(), by.as_ref().map(|p| p.as_str())))
-                    .collect(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        maps,
-        [
-            ("example", 2, vec![("supply@1".to_owned(), Some("std"))]),
-            ("std", 1, vec![]),
-        ]
-    );
     scratch.finish();
 }

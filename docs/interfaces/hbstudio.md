@@ -1291,11 +1291,11 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 
 사람이 키 파일로 키를 바꾸고(유효 표, [hbs_keymap.md](hbs_keymap.md)), 조립은 그 표를 등록하는 **유일한** 자리다.
 
-- **상태.** 계약(KEY-C, 안전 검토 뒤의 판정 J133을 담았다). 구현은 KEY-G1(1~6, 9), KEY-G2(키 편집기의 사건과 녹화 창, 7). 별도 검토(안전 렌즈)가 KEY-G1의 1, 2, 3, 9와 KEY-G2의 7을 본다. **KEY-G1이 구현했다**(`src/assembly_keys.rs`): 3의 코드 표는 `COMMAND_KEY_POLICIES`, 손 사본은 `src/fixtures/keys.rs`다. 2는 `KeyCatalog::registration`(1, 2)과 `apply_registration`(3, 4, 거절이면 앞의 등록으로)이고 `Assembly::apply_keys`가 부른다. 다시 등록도 실패하면 `AssemblyEvent::KeysLost(StartError::Keymap)`을 내고 앱을 끝낸다. 거절된 표와 쓸 수 없는 키 파일은 알림(`키를 적용하지 못함: {원인}`, `쓸 수 없음(키 파일 오류) · {이유}`)으로 보이고 마지막 거절은 `Assembly::key_refusal`에 남는다(KEY-G2의 배너). 편집기 동작은 카탈로그에 들고 그 표의 기본 묶음은 KEY-G3 전까지 고정 묶음이다(주석 chord만 고칠 수 있다). 5의 Help 키 목록의 [키 편집기 열기]는 그 창의 둘째 답이다.
-  - **편집기 키의 거절**(판정 J149의 3)
-    - KEY-G3 전까지는 키 파일에 편집기 동작(주석 전환 말고)에 키를 묶은 행이 하나라도 있으면 표 전체가 거절된다. 같은 파일의 다른 유효한 행도 적용되지 않는다.
-    - 원인은 `KeysRefused::EditorKeyFixed`다. 알림의 글은 `키를 적용하지 못함: 이 판에서는 편집기 키를 바꿀 수 없음 · {id} · {키} · {문맥}`이다.
-    - 다시 읽은 표가 등록된 표와 같으면 남은 거절(`key_refusal`)을 지운다.
+- **상태.** 계약(KEY-C, 안전 검토 뒤의 판정 J133을 담았다). 구현은 KEY-G1(1~6, 9), KEY-G2(키 편집기의 사건과 녹화 창, 7). 별도 검토(안전 렌즈)가 KEY-G1의 1, 2, 3, 9와 KEY-G2의 7을 본다. **KEY-G1이 구현했다**(`src/assembly_keys.rs`): 3의 코드 표는 `COMMAND_KEY_POLICIES`, 손 사본은 `src/fixtures/keys.rs`다. 2는 `KeyCatalog::registration`(1, 2)과 `apply_registration`(3, 4, 거절이면 앞의 등록으로)이고 `Assembly::apply_keys`가 부른다. 다시 등록도 실패하면 `AssemblyEvent::KeysLost(StartError::Keymap)`을 내고 앱을 끝낸다. 거절된 표와 쓸 수 없는 키 파일은 알림(`키를 적용하지 못함: {원인}`, `쓸 수 없음(키 파일 오류) · {이유}`)으로 보이고 마지막 거절은 `Assembly::key_refusal`에 남는다(KEY-G2의 배너). 편집기 동작은 카탈로그에 들고 그 표의 기본 묶음은 다른 기본 묶음처럼 키 파일이 바꾼다(KEY-G3). 5의 Help 키 목록의 [키 편집기 열기]는 그 창의 둘째 답이다.
+  - **편집기의 키**(KEY-G3, J126의 2). KEY-G1·G2의 「편집기 키의 거절」(판정 J149의 3, `KeysRefused::EditorKeyFixed`)은 없어졌다. 편집기·찾기 막대·완성의 기본 묶음은 고정이 아니고, 키 파일의 `bind`·`unbind` 행이 다른 동작의 행처럼 적용된다. 키트가 `editor::editor_key_binding`으로 `RunEditorAction`의 묶음을 짓는다(`hbs_ui.md`의 KEY-C 절 3). 다시 읽은 표가 등록된 표와 같으면 남은 거절(`key_refusal`)을 지우는 것(J149의 6)은 그대로다.
+    - **등록하는 것과 그 차례**(수정 회차 1, 판정 J168에서 넓힘). 2의 1에서 진 묶음(`overridden`·`same-key`의 둘째)은 짓지도 등록하지도 않는다. 나머지는 표의 차례를 키의 수, 그다음 그 문맥의 위 문맥 수(`KeyContext::ancestors`)로 안정 정렬한 차례로 짓고 등록한다. 키의 수가 첫째라서 chord가 모두 키 하나짜리 묶음 뒤에 있고, 접두부의 대기(`hbs_keymap.md` 10절의 `prefix`)가 언제나 걸린다. `EditorMenu`(`HbsEditor`와 같은 요소의 `menu`)와 `FindQuery`·`FindReplacement`(`HbsFindBar`와 같은 요소)는 위 문맥과 gpui의 깊이가 같아서 등록 차례가 이기는 쪽을 정한다. 정렬은 깊은 문맥이 이긴다는 표의 충돌(`hbs_keymap.md` 10절의 `shadowed`)을 파일의 행 차례와 상관없이 지킨다. 한 문맥 안의 차례(`overridden`, `same-key`를 정함)는 표의 차례 그대로다.
+    - **보이는 키.** 등록에 성공할 때마다(시작의 처음 적용 포함) 편집기 동작마다 그 첫 문맥의 보이는 키(`EffectiveTable::shown_key`)를 `hbs_ui::editor::set_shown_editor_keys`로 키트에 준다. 문맥 메뉴의 클립보드 항목이 그 키를 보인다(`hbs_ui.md` 28.18).
+    - **시험**(`tests/key_g3`). 키 파일의 편집기 행(`Editor`의 지우기, `FindQuery`의 다음 찾기, `EditorMenu`의 받기)과 지우기의 기본 `backspace`의 `unbind`가 거절 없이 적용되고 편집기에서 새 키가 그 동작을 하며 없앤 키는 아무것도 하지 않는다. 파일에서 `EditorMenu` 행이 `Editor` 행보다 앞이어도 메뉴가 보이면 메뉴의 키다. 키 편집기에서 편집기 행은 `기본`이고 녹화·기본값으로가 되며 부품의 키(`up`)는 녹화가 거절한다. 잠긴 키는 글, 찾기의 두 칸, 열린 완성 목록, 문맥 메뉴에서 안전 동작을 정확히 한 번 돌리고, 그 상태마다 `ctrl-k` 대기 뒤에도 한 번 돌린다. 검색 칸의 조합 중에도 그렇다(fixture의 모든 키 파일과 편집기 문맥마다 그 키를 주려는 파일). 그 파일의 행은 모두 `locked-key`로 적용되지 않는다. 수정 회차 1(`tests/key_g3/fix1.rs`): 진 묶음은 이긴 묶음이 놓아 보내도 돌지 않는다(`Editor`의 `ctrl-z`를 찾기에 주면 막대가 숨은 동안 되돌리기가 돌지 않는다). 접두부의 대기는 같은 문맥, 짧은 쪽이 깊을 때, chord가 깊을 때 모두 걸리고 1초 뒤에 짧은 쪽이 한 번 돈다. 문맥 메뉴의 키 글자는 등록된 표의 것이다(사용자 키, 없앤 기본 키 다음의 기본 키).
   - **시작 오류**(J149의 4, 7)
     - 셸 상수 표의 id 결함은 panic이 아니라 시작 오류 `StartError::Keymap`이다.
     - 처음 적용은 `first_keys`이고, 그 실패도 `StartError::Keymap`이다.
@@ -1305,7 +1305,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
     - 엔진은 제어 통로의 EOF로 안전 순서를 탄다(`docs/architecture/runtime.md`의 「앱 → 엔진」 줄). 엔진 쪽 시험은 `hbs_cli`의 `bench_run::interactive::idle_control_eof_drives_the_full_saved_plan_before_releasing_the_lock`와 `control::eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`다.
 
 1. **시작의 차례**(49.3의 1을 바꾼다).
-   - 키 묶음 여섯을 차례로 묶던 자리에서 **카탈로그를 짓는다**: 셸의 선언(명령이 아닌 동작 다섯과 셸의 기본 키), 키트의 편집기 동작(KEY-G3부터), 설정 창·검토·대화의 선언, 그리고 조립의 명령과 그 정책 표(3). `hbs_keymap::Catalog::new`가 거절하면 `StartError::Keymap`이다(코드의 결함이고 시험이 잡는다).
+   - 키 묶음 여섯을 차례로 묶던 자리에서 **카탈로그를 짓는다**: 셸의 선언(명령이 아닌 동작 다섯과 셸의 기본 키), 키트의 편집기 동작(KEY-G1부터 선언, KEY-G3부터 기본 묶음이 고정이 아님), 설정 창·검토·대화의 선언, 그리고 조립의 명령과 그 정책 표(3). `hbs_keymap::Catalog::new`가 거절하면 `StartError::Keymap`이다(코드의 결함이고 시험이 잡는다).
    - 처음 적용은 `effective(catalog, None)`(기본 표와 잠긴 묶음)으로 2의 적용 함수를 부른다. 파일을 기다리지 않는다: 창은 지금처럼 UI 상태 파일 하나만 기다린다(49.3의 2).
    - 모델에 `Keymap`(`hbs_workspace.md`의 KEY-C 절)을 더한다. 그 사건(`Changed`)마다 스냅샷의 표로 적용 함수를 부른다. 앱 전체의 `MakeSafe` 처리기는 지금 그대로다.
 2. **적용 함수**(ADR 0065의 결정 1). 앱의 키 묶음을 바꾸는 곳은 이 함수 하나다.
@@ -1349,9 +1349,10 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 ## 꾸러미 CSVD-G: CSV 초안 가져오기 (ADR 0056)
 
 - **가져오기의 물음.** 「테스트 파일 가져오기」에서 CSV 파일을 고르면 확인 창 `hbstudio.test.import-choice`가 묻는다: 제목 `Import test file` / `테스트 파일 가져오기`, 본문 `Import the whole CSV, or a draft that keeps each row that does not convert as an unconverted line. A draft does not run while it has one.` / `CSV 전체를 가져오거나, 바뀌지 않는 행을 변환 안 된 줄로 남기는 초안으로 가져옵니다. 초안은 그 줄이 있는 동안 돌지 않습니다.`, 단추 [취소] [가져오기] [초안으로 가져오기](`Cancel`, `Import`, `Import as draft`). [가져오기]는 앞과 같은 엄격한 가져오기, [초안으로 가져오기]는 `scenario_file::read_draft`다. 둘 다 이어서 새 경로 창을 열고 새 파일로만 쓴다(있는 파일은 쓰지 않는다). 취소는 아무것도 하지 않는다. `.hbt`를 고르면 묻지 않는다. CSV 보기의 토글과 AI의 `import_test`는 그대로다(초안을 쓰지 않는다).
+- **원본은 한 번 읽는다.** 가져오기는 `scenario_file::import`로 원본을 한 번 읽어 쓴다. CSV가 시간 열을 `Timeout`으로 썼으면(ADR 0066) 쓴 뒤 경고 알림 `<CSV 파일> · header Timeout read as WindowTime` / `<CSV 파일> · 머리 Timeout을 WindowTime으로 읽음`이 온다(`hbs convert`의 줄과 같다). 엄격한 가져오기와 초안 둘 다다.
 - **초안의 알림.** 쓴 뒤 경고 알림 하나가 초안이 만든 것을 말한다: `scenario_file::draft_summary`(`Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · <이유> <수>, …`). 그리고 새 파일을 탭으로 연다.
 - **탭의 표시.** 문서의 게시된 분석에 `unconverted` 줄이 `n`개 있으면 그 탭의 제목 뒤에 `Draft (<n> unconverted lines)` / `초안(변환 안 된 줄 <n>)`이 선다(`Shell::set_tab_mark`). 분석이 게시될 때마다, 탭이 열릴 때, 창의 언어가 바뀔 때 다시 짓는다. 줄이 없어지면 사라진다.
 - **`편집기: 이 줄 다시 변환`** (`hbstudio.editor.convert_line_again`, `Editor: Convert this line again`). 활성 탭의 원문 뷰가 캐럿 줄을 다시 변환한다(`SourceView::convert_line_again`, [hbs_view_source.md](hbs_view_source.md)의 「CSV 초안의 화면」). 가용성은 `편집기: 문서 정리`와 같다(`.hbt` 탭만). 키 정책은 `Free`이고 키가 없다. 빠른 수정(`편집기: 빠른 수정`, Ctrl+.)의 메뉴에도 같은 일이 「이 줄 다시 변환」으로 있다.
 - **실행.** 초안은 `RunInputsReason::Draft`로 어떤 대상에도 돌지 않는다([hbs_view_run.md](hbs_view_run.md)의 「CSV 초안의 실행」).
-- 시험: `tests/csvd_g/mod.rs`의 `a_csv_that_converts_imports_as_a_draft_with_the_strict_bytes`(엄격 바이트, `.hbt`는 묻지 않음, 취소), `a_draft_is_marked_shown_refused_to_run_and_converted_again`. 엄격한 가져오기의 시험(`test_formats`)은 물음에 [가져오기]로 답한다.
+- 시험: `tests/csvd_g/mod.rs`의 `a_csv_that_converts_imports_as_a_draft_with_the_strict_bytes`(엄격 바이트, `Timeout` 머리의 알림, `.hbt`는 묻지 않음, 취소), `a_draft_is_marked_shown_refused_to_run_and_converted_again`. 엄격한 가져오기의 시험(`test_formats`)은 물음에 [가져오기]로 답한다.
 

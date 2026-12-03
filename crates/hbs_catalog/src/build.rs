@@ -328,11 +328,15 @@ pub(crate) fn build(
         }
     }
 
+    // 9. The CSV maps of the selected packs: an entry may name a type of any selected pack
+    // (ADR 0066), so the types it may name are the registry's.
+    let provided: BTreeSet<TypeId> = types.iter().map(|kind| kind.id.clone()).collect();
     let maps = crate::CsvCommands::from_maps(
         chosen
             .iter()
             .filter(|p| p.entry.selected)
-            .map(|p| (p.part, p.entry.types.as_slice())),
+            .map(|p| (p.part, &p.entry)),
+        &provided,
         &mut problems,
     );
     (

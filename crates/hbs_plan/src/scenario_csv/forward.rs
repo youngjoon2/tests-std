@@ -6,7 +6,7 @@ use super::{
     state::{Effect, Holdings},
     values,
 };
-use hbs_catalog::{CsvCommand, CsvKind, CsvRole, Registry};
+use hbs_catalog::{CsvCommand, CsvKind, CsvLookup, CsvRole, Registry};
 use hbs_schema::Name;
 use hbs_text::TextDocument;
 use std::collections::BTreeMap;
@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<Refusal>> {
     let (rows, mut errors) = cells::read(doc.as_str());
     let mut roles = BTreeMap::new();
+    let mut spellings = Spellings::new();
     let mut body = String::new();
     let mut holdings = Holdings::default();
     let mut test = None;
@@ -24,7 +25,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
             body.push_str(&format!("test {tc}\n"))
         }
         body.push_str(&format!("  step {slot}\n"));
-        let ops = operations(&rows, reg, &mut roles);
+        let ops = operations(&rows, reg, &mut roles, &mut spellings);
         // A holding counts from the row that takes it, whatever its slot becomes: the strict
         // conversion refuses the file on any failure.
         for (row, op) in rows.iter().zip(&ops) {
@@ -111,21 +112,47 @@ pub(super) struct Operation {
 /// The roles of the conversion so far: role name to the name of its type.
 pub(super) type Roles = BTreeMap<String, String>;
 
+/// The CSV spelling each role of the conversion so far came from (`param:` roles, ADR 0066):
+/// one role comes from one spelling. `BUS-A` of a `[roles]` table and a bare `BUS_A` may be two
+/// channels of the earlier tool, so they are not joined.
+pub(super) type Spellings = BTreeMap<String, String>;
+
 /// Each row of a slot as its operation, or why it has none, in row order. A row that maps a
-/// role binds it in `roles` for the rows after it.
+/// role binds it in `roles`, and its spelling in `spellings`, for the rows after it.
 pub(super) fn operations(
     rows: &[Row<'_>],
     reg: &Registry,
     roles: &mut Roles,
+    spellings: &mut Spellings,
 ) -> Vec<Result<Operation, Problem>> {
     rows.iter()
         .map(|row| {
             reg.csv_commands()
                 .named(&row.command)
-                .map_err(|e| (e.into(), row.command.clone().into()))
-                .and_then(|map| operation(row, map, reg, roles))
+                .map_err(|e| lookup_problem(reg, &row.command, e))
+                .and_then(|map| operation(row, map, reg, roles, spellings))
         })
         .collect()
+}
+
+/// The problem of a CSV command name the maps do not give one entry for: unresolved with the
+/// name, or a conflict with the name and the pack of each entry that declares it (ADR 0066).
+pub(super) fn lookup_problem(reg: &Registry, name: &str, lookup: CsvLookup) -> Problem {
+    match lookup {
+        CsvLookup::Unresolved => (Reason::Unresolved, name.into()),
+        CsvLookup::Conflict => {
+            let packs: Vec<String> = reg
+                .csv_commands()
+                .origins_named(name)
+                .iter()
+                .map(|origin| origin.label())
+                .collect();
+            (
+                Reason::Conflict,
+                format!("{name} · {}", packs.join(", ")).into(),
+            )
+        }
+    }
 }
 
 /// What a slot whose rows all converted becomes.
@@ -204,11 +231,31 @@ pub(super) fn shape(rows: &[Row<'_>], ops: &[Operation]) -> Shape {
     Shape::Lines(lines)
 }
 
+/// The role a `param:` cell `spelling` names (ADR 0066): the role of the spelling in the map
+/// file's `[roles]`, else the spelling itself when it is a role name. Anything else is a
+/// parameter error that names the cell and the table.
+fn spelled_role(role: &CsvRole, key: &Name, spelling: &str) -> Result<Name, Problem> {
+    if let Some(role) = role.spellings().and_then(|table| table.role(spelling)) {
+        return Ok(role.clone());
+    }
+    Name::new(spelling).ok_or_else(|| {
+        (
+            Reason::Params,
+            hbs_schema::human_text!(
+                "{}={spelling} · not a role name and not in [roles]",
+                "{}={spelling} · 역할 이름이 아니고 [roles]에 없음",
+                key.as_str()
+            ),
+        )
+    })
+}
+
 fn operation(
     row: &Row<'_>,
     map: &CsvCommand,
     reg: &Registry,
     roles: &mut Roles,
+    spellings: &mut Spellings,
 ) -> Result<Operation, Problem> {
     let invalid = |s: &str| (Reason::Params, s.into());
     if map.kind == CsvKind::Wait {
@@ -243,12 +290,29 @@ fn operation(
     } else {
         let role = match &map.role {
             CsvRole::Fixed(n) => n.clone(),
-            CsvRole::Parameter(key) => row
-                .params
-                .iter()
-                .find(|(k, _)| k == key.as_str())
-                .and_then(|(_, s)| Name::new(s))
-                .ok_or_else(|| invalid(key.as_str()))?,
+            CsvRole::Parameter(key) | CsvRole::Spelled(key, _) => {
+                let spelling = row
+                    .params
+                    .iter()
+                    .find(|(k, _)| k == key.as_str())
+                    .map(|(_, s)| s.as_str())
+                    .ok_or_else(|| invalid(key.as_str()))?;
+                let role = spelled_role(&map.role, key, spelling)?;
+                // One role comes from one spelling in a conversion (ADR 0066).
+                match spellings.get(role.as_str()) {
+                    Some(before) if before != spelling => {
+                        return Err((
+                            Reason::Conflict,
+                            format!("{} · {before} / {spelling}", role.as_str()).into(),
+                        ));
+                    }
+                    Some(_) => {}
+                    None => {
+                        spellings.insert(role.as_str().into(), spelling.into());
+                    }
+                }
+                role
+            }
             CsvRole::None => return Err((Reason::Declaration, row.command.clone().into())),
         };
         let device = map
@@ -267,7 +331,7 @@ fn operation(
     let mut expected = None;
     let (mut low, mut high) = (None, None);
     for (key, val) in &row.params {
-        if matches!(&map.role,CsvRole::Parameter(n) if n.as_str()==key) {
+        if map.role.parameter().is_some_and(|n| n.as_str() == key) {
             continue;
         }
         let entry = map.key(key).ok_or_else(|| invalid(key))?;

@@ -139,8 +139,6 @@ pub struct PacksPanel {
     list: Entity<VirtualList>,
     rows: Rc<RefCell<Arc<[Item]>>>,
     registry: Option<Arc<RegistrySnapshot>>,
-    /// The CSV maps of the packs of the registry the supply published last (package CSVD-G).
-    csv_maps: Arc<[hbs_workspace::PackCsvMap]>,
     look: Entity<UiAppearance>,
     tab: isize,
     controls: Option<manager::Controls>,
@@ -381,7 +379,6 @@ impl PacksPanel {
             list,
             rows,
             registry: None,
-            csv_maps: Arc::from([]),
             look,
             tab,
             controls: None,
@@ -472,7 +469,6 @@ impl PacksPanel {
                     ProjectFileState::Read(file) => file.path.parent().map(Path::to_path_buf),
                     _ => None,
                 };
-                self.csv_maps = r.csv_maps().clone();
                 self.set_registry(Arc::new(r.snapshot().clone()), cx);
                 let selection = self.after_reload.take();
                 if r.trust_problem().is_none()
@@ -622,8 +618,12 @@ impl PacksPanel {
             return;
         };
         let lang = self.look.read(cx).snapshot().language;
-        let map = self.csv_maps.iter().find(|map| {
-            map.pack == pack.id && map.version == pack.version && map.digest == pack.digest
+        // The pack's CSV map as the registry indexed it (package CSVD-G, ADR 0066).
+        let maps = reg.registry.csv_maps();
+        let map = maps.iter().find(|map| {
+            map.origin.pack == pack.id
+                && map.origin.version == pack.version
+                && map.origin.place == place
         });
         let lines: Arc<[DetailLine]> = entry_lines(lang, pack, place, &reg.registry, map).into();
         let n = lines.len();
@@ -648,7 +648,7 @@ fn entry_lines(
     p: &PackEntry,
     place: PackPlace,
     registry: &hbs_catalog::Registry,
-    csv_map: Option<&hbs_workspace::PackCsvMap>,
+    csv_map: Option<&hbs_catalog::CsvMapSummary>,
 ) -> Vec<DetailLine> {
     let contents = if p.selected {
         let commands = registry
@@ -813,14 +813,14 @@ fn entry_lines(
 /// `대응표: 명령 <n>개` / `CSV map: <n> commands`, then for each type its entries name that the
 /// pack does not contribute ` · 바깥 타입 <타입>(<공급 팩>)` / ` · outer type <type> (<pack>)`, the
 /// pack being the selected one that contributes it, or `선택된 팩 없음` / `no selected pack`.
-pub fn csv_map_text(lang: hbs_ui::UiLanguage, map: &hbs_workspace::PackCsvMap) -> String {
+pub fn csv_map_text(lang: hbs_ui::UiLanguage, map: &hbs_catalog::CsvMapSummary) -> String {
     let mut text = hbs_ui::ui_format!(
         lang,
         "CSV map: {} commands",
         "대응표: 명령 {}개",
         map.commands
     );
-    for (id, provider) in &map.outer_types {
+    for (id, provider) in &map.outside {
         let provider = provider.as_ref().map_or_else(
             || lang.label("no selected pack", "선택된 팩 없음").to_owned(),
             |pack| pack.as_str().to_owned(),

@@ -267,3 +267,133 @@ fn convert_writes_over_nothing_and_needs_a_csv_that_reads() {
     assert!(!case.path("프로젝트/tests/c.hbt").exists());
     assert!(broken.err[0].contains("매개변수 오류"), "{:?}", broken.err);
 }
+
+/// The hand CSVs of the review's conversion experiment (`fixtures/s7/csv/external/`, ADR 0066)
+/// with a pack that has a CSV map and no type: its map names `can@1` of the product's std pack
+/// (version 3 with `[roles]`). The header `Timeout` and the numbers 0 are read: the rows of
+/// `a2` and `b` go on to the slot rules, where an action's window of 10 ms is a different
+/// observation interval; the draft says so on the row, and the strict conversion refuses the
+/// row with that reason, not the header or the number. `c`'s spelling `BUS-A` is the role
+/// `BUS_A` of the table. `e` converts. The pack list names the type of the other pack and its
+/// pack. The slips these catch: `Timeout` or 0 still refused, the alias not said, the header
+/// line said for a `WindowTime` CSV, a map entry of another pack's type refused, the spelling
+/// not read through `[roles]`, and a map line without the pack that gives the type.
+#[test]
+fn external_csv_conventions_and_a_map_of_another_pack_s_type_convert() {
+    korean();
+    let case = Case::new("cli-convert-external");
+    case.write("프로젝트/hbstudio.toml", "schema = 1\n\n[type]\ncan = 1\n");
+    case.write(
+        "프로젝트/.hbstudio/packs/maponly/pack.toml",
+        "id = \"maponly\"\nversion = \"0.1.0\"\nhost_api = \"^1\"\nlicense = \"MIT\"\nfiles = [\"pack.toml\", \"csv-map.toml\"]\n",
+    );
+    case.write(
+        "프로젝트/.hbstudio/packs/maponly/csv-map.toml",
+        include_str!("../../../../fixtures/s7/csv/external/maponly-map.toml"),
+    );
+    let sources = [
+        (
+            "a2_header_only",
+            include_str!("../../../../fixtures/s7/csv/external/a2_header_only.csv"),
+            include_str!("../../../../fixtures/s7/csv/external/a2_header_only.draft.hbt"),
+            "슬롯 1 / 1 · 10 ms",
+        ),
+        (
+            "b_zero_number",
+            include_str!("../../../../fixtures/s7/csv/external/b_zero_number.csv"),
+            include_str!("../../../../fixtures/s7/csv/external/b_zero_number.draft.hbt"),
+            "슬롯 0 / 0 · 10 ms",
+        ),
+        (
+            "c_hyphen_name",
+            include_str!("../../../../fixtures/s7/csv/external/c_hyphen_name.csv"),
+            include_str!("../../../../fixtures/s7/csv/external/c_hyphen_name.draft.hbt"),
+            "슬롯 1 / 1 · 10 ms",
+        ),
+    ];
+    for (name, csv, draft, slot) in sources {
+        let source = case.write(&format!("밖/{name}.csv"), csv);
+        let shown = source.display().to_string();
+        let row = csv.lines().nth(1).unwrap();
+        let strict = case.convert(
+            &format!("밖/{name}.csv"),
+            &format!("프로젝트/tests/{name}.hbt"),
+            false,
+        );
+        assert_eq!(strict.code, ConvertCode::Errored, "{name}");
+        assert_eq!(
+            strict.err,
+            [
+                format!("{shown}:2 · 변환할 수 없음(관측 시각 불일치: {slot}) · {row}"),
+                format!("hbs: {shown}: 변환하지 않았다(위에 적은 1개). 아무것도 쓰지 않았다"),
+            ],
+            "{name}"
+        );
+        let made = case.convert(
+            &format!("밖/{name}.csv"),
+            &format!("프로젝트/tests/{name}.hbt"),
+            true,
+        );
+        assert_eq!(
+            made.code,
+            ConvertCode::Unconverted,
+            "{name}: {:?}",
+            made.err
+        );
+        let destination = case.path(&format!("프로젝트/tests/{name}.hbt"));
+        assert_eq!(fs::read_to_string(&destination).unwrap(), draft, "{name}");
+        let summary = format!(
+            "초안(변환 안 된 줄 1) · {} · 바뀐 행 0 · 관측 시각 불일치 1\n",
+            destination.display()
+        );
+        let said = if name == "a2_header_only" {
+            format!("{shown} · 머리 Timeout을 WindowTime으로 읽음\n{summary}")
+        } else {
+            summary
+        };
+        assert_eq!(made.out, said, "{name}");
+    }
+    case.write(
+        "밖/e_split_slot.csv",
+        include_str!("../../../../fixtures/s7/csv/external/e_split_slot.csv"),
+    );
+    let split = case.convert(
+        "밖/e_split_slot.csv",
+        "프로젝트/tests/e_split_slot.hbt",
+        false,
+    );
+    assert_eq!(split.code, ConvertCode::Converted, "{:?}", split.err);
+    assert!(split.out.is_empty());
+    assert_eq!(
+        fs::read_to_string(case.path("프로젝트/tests/e_split_slot.hbt")).unwrap(),
+        include_str!("../../../../fixtures/s7/csv/external/e_split_slot.hbt")
+    );
+    let store = hbs_machine_store::read::StoreRoot::new(case.root.join("machine")).unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    hbs_cli::pack_list(
+        &hbs_cli::PackListRequest {
+            project: Some(case.path("프로젝트")),
+        },
+        &case.install,
+        &store,
+        &mut out,
+        &mut err,
+    )
+    .unwrap();
+    let listed = String::from_utf8(out).unwrap();
+    let lines: Vec<&str> = listed.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("project maponly 0.1.0 "))
+        .unwrap_or_else(|| panic!("{listed}"));
+    assert_eq!(
+        lines[at + 1],
+        "  대응표: 명령 2개 · 바깥 타입: can@1(std)",
+        "{listed}"
+    );
+    let example = lines
+        .iter()
+        .position(|line| line.starts_with("project example 0.1.0 "))
+        .unwrap_or_else(|| panic!("{listed}"));
+    assert_eq!(lines[example + 1], "  대응표: 명령 1개", "{listed}");
+}

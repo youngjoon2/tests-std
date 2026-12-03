@@ -1,11 +1,13 @@
 // NoAction/keymap API usage: https://github.com/zed-industries/zed,
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288,
 // crates/gpui/src/{keymap.rs,keymap/binding.rs,platform/keystroke.rs} (Apache-2.0).
-// See ../NOTICE.md. T058 v2 decision 10 requires application bindings FIRST.
+// See ../NOTICE.md. T058 v2 decision 10 requires application bindings before the composing
+// protection.
 //! The kit's input protection and the one way the app's key bindings change (contract change
-//! KEY-C 1 and 2, `hbs_ui.md`; package KEY-G1): [`replace_key_bindings`] clears every binding,
-//! binds the app's in the given order and builds the protection anew over them, in one call.
-use crate::editor::{EDITOR_CONTEXT, EDITOR_KEYMAP, LANGUAGE_KEYMAP};
+//! KEY-C 1 to 3, `hbs_ui.md`; packages KEY-G1, KEY-G3): [`replace_key_bindings`] clears every
+//! binding, binds the app's in the given order and builds the protection anew around them, in
+//! one call.
+use crate::editor::{RunEditorAction, editor_default_bindings};
 use gpui::{App, KeyBinding, NoAction, SharedString};
 use std::collections::BTreeSet;
 
@@ -99,13 +101,23 @@ impl std::fmt::Display for KeymapReplaceError {
 ///
 /// First the checks: every binding of `app` has a context; each key of `passing` (written as
 /// gpui parses it, `ctrl-shift-f12`) is one keystroke of a binding of `app`; every protection
-/// binding can be made. Then, in the same call: every binding is cleared, `app` is bound in the
-/// given order, and the protection after it: each key of an app binding and each of its
-/// prefixes as `NoAction` in `HbsTextInput && composing` (the whole keys of `passing` left out:
-/// their binding still runs while a field composes), the edit keys of the text fields as
-/// `NoAction` in `HbsTextInput` and `HbsTextArea`, and until package KEY-G3 the rows of the
-/// editor's key tables as `NoAction` in `HbsEditor`. No key gets an exception of its own: the
-/// protection bindings are ordinary bindings that `cx.key_bindings()` lists after the app's.
+/// binding can be made. Then, in the same call: every binding is cleared and three groups are
+/// bound in this order.
+/// 1. The protection of the kit's parts: the edit keys of the text fields as `NoAction` in
+///    `HbsTextInput` and `HbsTextArea`, and for each binding of `app` that runs an editor action
+///    ([`RunEditorAction`], package KEY-G3) a `NoAction` of its keys in its context. Bound before
+///    `app`, so at the same depth an app binding outranks them: the editor's and the find bar's
+///    bindings, whose contexts are on the same element as `HbsTextInput`, run before the field's
+///    own keys; and when the editor does not take a key of its own binding (a find key while the
+///    bar is hidden) no application binding of a shallower context runs in its place.
+/// 2. `app`, in the given order.
+/// 3. The composing protection: each key of an app binding and each of its prefixes as
+///    `NoAction` in `HbsTextInput && composing` (the whole keys of `passing` left out: their
+///    binding still runs while a field composes). Bound after `app`, so it outranks every
+///    binding while a field composes, the editor's included.
+///
+/// No key gets an exception of its own: the protection bindings are ordinary bindings that
+/// `cx.key_bindings()` lists beside the app's.
 ///
 /// The app's key bindings change only through this call (the assembly's apply function); a view
 /// binds nothing in its constructor or its render.
@@ -156,63 +168,73 @@ pub fn replace_key_bindings(
         // The same key may pass for two contexts (the locked binding's two windows).
         protected.remove(&whole);
     }
+    let no_action =
+        |keys: &str, predicate: Option<std::rc::Rc<gpui::KeyBindingContextPredicate>>, cx: &App| {
+            KeyBinding::load(keys, Box::new(NoAction {}), predicate, false, None, cx).map_err(
+                |error| KeymapReplaceError::Protection {
+                    keys: keys.to_owned(),
+                    detail: error.to_string(),
+                },
+            )
+        };
     // Also protect complete multi-key bindings, so their first key does not
     // become pending input. Prefixes alone cannot disable a longer binding.
     let predicate =
         KeyBinding::new("enter", NoAction {}, Some(TEXT_INPUT_COMPOSING_CONTEXT)).predicate();
-    let mut protection = Vec::new();
+    let mut composing = Vec::new();
     for keys in protected {
-        let binding = KeyBinding::load(
-            &keys,
-            Box::new(NoAction {}),
-            predicate.clone(),
-            false,
-            None,
-            cx,
-        )
-        .map_err(|error| KeymapReplaceError::Protection {
-            keys: keys.clone(),
-            detail: error.to_string(),
-        })?;
-        protection.push(binding);
+        composing.push(no_action(&keys, predicate.clone(), cx)?);
     }
     // Local editing belongs to the widget in both states; while marked its
     // listener delegates to native IME instead of stopping propagation.
-    protection
-        .extend(EDIT_KEYS.map(|key| KeyBinding::new(key, NoAction {}, Some(TEXT_INPUT_CONTEXT))));
-    protection.extend(
-        AREA_EDIT_KEYS.map(|key| KeyBinding::new(key, NoAction {}, Some(TEXT_AREA_CONTEXT))),
-    );
-    // Contract 46: the document editor's text carries `HbsTextInput HbsEditor`, so the keys
-    // above protect it too; the other rows of its key table are protected in `HbsEditor`.
-    // Contract 28 adds the language keys; the menu keys are all rows of the editor table.
-    // Until KEY-G3 the editor's keys are its own tables, not the effective table.
-    protection.extend(
-        EDITOR_KEYMAP
-            .iter()
-            .chain(LANGUAGE_KEYMAP.iter())
-            .filter(|(key, _)| !EDIT_KEYS.contains(key))
-            .map(|(key, _)| KeyBinding::new(key, NoAction {}, Some(EDITOR_CONTEXT))),
-    );
+    let mut parts: Vec<KeyBinding> = EDIT_KEYS
+        .map(|key| KeyBinding::new(key, NoAction {}, Some(TEXT_INPUT_CONTEXT)))
+        .into_iter()
+        .chain(AREA_EDIT_KEYS.map(|key| KeyBinding::new(key, NoAction {}, Some(TEXT_AREA_CONTEXT))))
+        .collect();
+    // Package KEY-G3: the keys of the editor's own bindings belong to the editor in their
+    // context, as its key tables did before.
+    for binding in &app {
+        let editor = binding
+            .action()
+            .as_any()
+            .downcast_ref::<RunEditorAction>()
+            .is_some();
+        if editor {
+            parts.push(no_action(&spelled(binding), binding.predicate(), cx)?);
+        }
+    }
     cx.clear_key_bindings();
+    cx.bind_keys(parts);
     cx.bind_keys(app);
-    cx.bind_keys(protection);
+    cx.bind_keys(composing);
     Ok(())
 }
 
 /// The shorthand of the kit's own tests, the gallery and the tests of the views (not of the
 /// app, whose keys change only through the assembly's apply function): the bindings bound so
-/// far with `bind_keys`, without the kit's protection of an earlier call, are given to
-/// [`replace_key_bindings`] with no passing key. So calling it again after more `bind_keys`
+/// far with `bind_keys`, without the kit's protection of an earlier call, and the editor's
+/// default bindings ([`editor_default_bindings`], package KEY-G3) not among them yet, are given
+/// to [`replace_key_bindings`] with no passing key. So calling it again after more `bind_keys`
 /// protects those too.
 pub fn install_text_input_keymap(cx: &mut App) -> Result<(), KeymapReplaceError> {
-    let app: Vec<KeyBinding> = cx
+    let mut app: Vec<KeyBinding> = cx
         .key_bindings()
         .borrow()
         .bindings()
         .filter(|binding| !gpui::is_no_action(binding.action()))
         .cloned()
         .collect();
+    for default in editor_default_bindings(cx) {
+        let bound = app.iter().any(|binding| {
+            binding.keystrokes() == default.keystrokes()
+                && binding.predicate() == default.predicate()
+                && binding.action().partial_eq(default.action())
+        });
+        if !bound {
+            app.push(default);
+        }
+    }
     replace_key_bindings(cx, app, &[])
 }
 

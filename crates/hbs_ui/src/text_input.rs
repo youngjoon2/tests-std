@@ -61,6 +61,9 @@ pub struct TextInput {
     appearance: Entity<UiAppearance>,
     role: InputTextStyle,
     picker_query: bool,
+    /// The key context of the field's element, `[plain, composing]` (`HbsTextInput` and
+    /// `HbsTextInput composing` unless the kit names more, as the find bar's fields do).
+    key_contexts: [&'static str; 2],
     buffer: InputBuffer,
     value: SharedString,
     value_version: Rc<()>,
@@ -152,6 +155,7 @@ impl TextInput {
             appearance,
             role,
             picker_query: false,
+            key_contexts: ["HbsTextInput", "HbsTextInput composing"],
             buffer: InputBuffer::default(),
             value: "".into(),
             value_version: Rc::new(()),
@@ -189,6 +193,14 @@ impl TextInput {
     /// An editable value between step buttons, centered and borderless at rest.
     pub fn inline_number(mut self) -> Self {
         self.inline_number = true;
+        self
+    }
+
+    /// The key context of the field's element, `[plain, composing]`: each holds `HbsTextInput`
+    /// (and the composing one `composing`) with the names a kit part adds on the same element
+    /// (the find bar's fields, package KEY-G3).
+    pub(crate) fn with_key_contexts(mut self, contexts: [&'static str; 2]) -> Self {
+        self.key_contexts = contexts;
         self
     }
 
@@ -872,9 +884,9 @@ impl Render for TextInput {
             .w_full()
             .flex_shrink_0()
             .key_context(if self.buffer.composing() || self.pending.is_some() {
-                "HbsTextInput composing"
+                self.key_contexts[1]
             } else {
-                "HbsTextInput"
+                self.key_contexts[0]
             })
             .cursor(CursorStyle::IBeam)
             .relative()

@@ -1,6 +1,6 @@
 use hbs_catalog::{
     CommandKind, CommandLookup, CsvCommand, CsvKey, CsvKind, EXPECTED_MAX, EXPECTED_MIN, Param,
-    ReadingClass, Registry, TypeLookup,
+    ReadingClass, Registry,
 };
 use hbs_schema::{Dimension, Name, Spanned, TypeId, Value, ValueType};
 use hbs_script::{Argument, ValueExpr};
@@ -57,12 +57,11 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
         .device
         .as_ref()
         .ok_or_else(|| (Reason::Declaration, map.member.as_str().into()))?;
-    let TypeLookup::Found(device) = reg.lookup(&id.name) else {
-        return Err((Reason::Unresolved, id.to_string().into()));
-    };
-    if device.id != *id {
-        return Err((Reason::Conflict, id.to_string().into()));
-    }
+    // The type of any selected pack (ADR 0066). One no selected pack gives (not installed, or
+    // pinned to another major) refuses the rows of this entry alone: a pack declaration error.
+    let device = reg
+        .type_by_id(id)
+        .ok_or_else(|| (Reason::Declaration, hbs_catalog::csv_unprovided(map, id)))?;
     let unavailable = || {
         (
             Reason::Unresolved,
@@ -405,24 +404,34 @@ pub(super) fn reverse_map<'a>(
         (CsvKind::Call(a), CsvKind::Call(b)) => a == b,
         (a, b) => a == b,
     };
-    let mut candidates = reg.csv_commands().entries().iter().filter(|m| {
-        same_kind(m)
-            && m.device.as_ref() == device
-            && (matches!(kind, CsvKind::Call(_)) || m.member.as_str() == member)
-            && !matches!(&m.role,hbs_catalog::CsvRole::Fixed(n) if n.as_str()!=role)
-            && fits(m)
-    });
+    let candidates: Vec<_> = reg
+        .csv_commands()
+        .entries_with_origins()
+        .filter(|(m, _)| {
+            same_kind(m)
+                && m.device.as_ref() == device
+                && (matches!(kind, CsvKind::Call(_)) || m.member.as_str() == member)
+                && !matches!(&m.role,hbs_catalog::CsvRole::Fixed(n) if n.as_str()!=role)
+                && fits(m)
+        })
+        .collect();
     // No CSV command for the member: the line resolves, the packs map it to no CSV form
     // (package FU3-PLAN, J47). The detail names the role and the member, as the line does.
-    let map = candidates
-        .next()
+    let (map, _) = candidates
+        .first()
+        .copied()
         .ok_or_else(|| (Reason::Unmapped, mapped(role, member).into()))?;
-    if candidates.next().is_some() {
-        return Err((Reason::Conflict, member.into()));
+    if candidates.len() > 1 {
+        // The entries may be of several packs' maps (ADR 0066): the detail names each one's pack.
+        let packs: Vec<String> = candidates.iter().map(|(_, o)| o.label()).collect();
+        return Err((
+            Reason::Conflict,
+            format!("{member} · {}", packs.join(", ")).into(),
+        ));
     }
     reg.csv_commands()
         .named(&map.names[0])
-        .map_err(|e| (e.into(), map.names[0].clone().into()))?;
+        .map_err(|e| super::forward::lookup_problem(reg, &map.names[0], e))?;
     Ok(map)
 }
 

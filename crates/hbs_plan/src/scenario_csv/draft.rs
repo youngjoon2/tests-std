@@ -14,7 +14,7 @@ use hbs_schema::Name;
 use hbs_script::{Node, NodeKind, Script, UNCONVERTED, UnconvertedReason};
 use hbs_text::{ByteRange, Line, LineEnding, LineId, Patch, TextDocument};
 
-use super::forward::{self, Operation, Roles, Shape};
+use super::forward::{self, Operation, Roles, Shape, Spellings};
 use super::state::{Effect, Holdings};
 use super::{HEADER, Reason, Refusal, admit, bounded, cells};
 
@@ -81,6 +81,7 @@ fn write(doc: &TextDocument, reg: &Registry) -> Result<Draft, Vec<Refusal>> {
         return Err(errors);
     }
     let mut roles = Roles::new();
+    let mut spellings = Spellings::new();
     let mut body = String::new();
     let mut holdings = Holdings::default();
     let mut counts: BTreeMap<UnconvertedReason, usize> = BTreeMap::new();
@@ -96,7 +97,7 @@ fn write(doc: &TextDocument, reg: &Registry) -> Result<Draft, Vec<Refusal>> {
             body.push_str(&format!("test {tc}\n"))
         }
         body.push_str(&format!("  step {slot}\n"));
-        let ops = forward::operations(&rows, reg, &mut roles);
+        let ops = forward::operations(&rows, reg, &mut roles, &mut spellings);
         let words: Vec<UnconvertedReason> = if ops.iter().all(Result::is_ok) {
             let ops: Vec<Operation> = ops.into_iter().flatten().collect();
             match forward::shape(&rows, &ops) {
@@ -260,7 +261,8 @@ pub fn reconvert(
     }
     let mut roles = declared_roles(&script);
     let before = roles.clone();
-    let ops = forward::operations(&rows, registry, &mut roles);
+    // The spellings of this slot alone: the document keeps no CSV spelling of its roles.
+    let ops = forward::operations(&rows, registry, &mut roles, &mut Spellings::new());
     let mut refusals = Vec::new();
     let mut converted = Vec::new();
     for (row, op) in rows.iter().zip(ops) {

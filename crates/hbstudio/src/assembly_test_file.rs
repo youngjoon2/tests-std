@@ -31,9 +31,6 @@ enum Input {
     Open(Arc<hbs_workspace::DocumentSnapshot>),
 }
 
-/// What a write of a converted test file makes: its bytes, whether they were converted (and so
-/// belong to the registry generation they were converted with), and, for a draft, what it made.
-type Prepared = (Vec<u8>, bool, Option<scenario_file::Draft>);
 impl Assembly {
     fn project_folder(&self, cx: &App) -> Option<PathBuf> {
         folder_root(&self.models.project.read(cx).state()).map(|root| root.to_path_buf())
@@ -250,31 +247,43 @@ impl Assembly {
             Input::External(_) | Input::Draft(_) => None,
             Input::Open(d) => Some((d.id, d.revision)),
         };
+        // The source of an import, which the `Timeout` header's line names (ADR 0066).
+        let source = match &input {
+            Input::External(p) | Input::Draft(p) => Some(p.clone()),
+            Input::Open(_) => None,
+        };
         let root = self.project_folder(cx);
         let work = cx.background_spawn(async move {
             let selected = registry.as_ref().map(|r| r.registry.as_ref());
-            let prepared: Result<Prepared, scenario_file::FileError> = match input {
-                Input::External(p) => {
-                    scenario_file::read(&p, to, selected).map(|(b, c)| (b, c, None))
-                }
-                Input::Draft(p) => scenario_file::read_draft(&p, selected).map(|mut draft| {
-                    let bytes = std::mem::take(&mut draft.text).into_bytes();
-                    (bytes, true, Some(draft))
-                }),
+            // An import reads its source once (`scenario_file::import`); an export converts the
+            // open document's text.
+            let prepared: Result<scenario_file::Imported, scenario_file::FileError> = match input {
+                Input::External(p) => scenario_file::import(&p, false, selected),
+                Input::Draft(p) => scenario_file::import(&p, true, selected),
                 Input::Open(d) => scenario_file::prepare(
                     scenario_file::format_of(&d.path)?,
                     &d.text,
                     to,
                     selected,
                 )
-                .map(|(b, c)| (b, c, None)),
+                .map(|(bytes, converted)| scenario_file::Imported {
+                    bytes,
+                    converted,
+                    draft: None,
+                    timeout_header: false,
+                }),
             };
             prepared
         });
         cx.spawn(async move |this, cx| {
             let answer = work.await;
             let _ = this.update(cx, |s, cx| {
-                let (bytes, converted, draft) = match answer {
+                let scenario_file::Imported {
+                    bytes,
+                    converted,
+                    draft,
+                    timeout_header,
+                } = match answer {
                     Ok(v) => v,
                     Err(e) => {
                         s.file_error(&e, cx);
@@ -310,6 +319,20 @@ impl Assembly {
                     let done = write.await;
                     let _ = this.update(cx, |s, cx| match done {
                         Ok(()) => {
+                            // A CSV whose time column is named `Timeout` was read as
+                            // `WindowTime` (ADR 0066): said, as `hbs convert` says it.
+                            if let Some(source) = source.as_ref().filter(|_| timeout_header) {
+                                s.translated_notice(
+                                    NoticeLevel::Warning,
+                                    |lang| {
+                                        scenario_file::timeout_header_text(
+                                            source,
+                                            crate::text::model_language(lang),
+                                        )
+                                    },
+                                    cx,
+                                );
+                            }
                             // What the draft made: the rows that converted and the lines that
                             // did not, by reason (ADR 0056, package CSVD-G).
                             if let Some(draft) = &draft {

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hbs_catalog::{
-    CommandLookup, CsvCommand, CsvKind, CsvRole, EXPECTED_MAX, EXPECTED_MIN, Registry, TypeLookup,
+    CommandLookup, CsvCommand, CsvKind, EXPECTED_MAX, EXPECTED_MIN, Registry, TypeLookup,
 };
 use hbs_schema::{Name, Spanned, TypeId};
 use hbs_script::{Argument, CompareOp, ConditionTest, Node, NodeKind, Operand, ValueExpr};
@@ -159,9 +159,11 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<CsvTable, Ve
     }
     Ok(CsvTable { rows: w.rows })
 }
+/// The number of a test or step title: its decimal spelling, `0` included (ADR 0066: 0 is a plain
+/// number of the CSV), above the one before.
 fn ascending(s: &str, last: &mut Option<u32>) -> Option<u32> {
     let v = s.parse::<u32>().ok()?;
-    if v == 0 || v.to_string() != s || last.is_some_and(|p| p >= v) {
+    if v.to_string() != s || last.is_some_and(|p| p >= v) {
         return None;
     }
     *last = Some(v);
@@ -348,7 +350,7 @@ impl Writer<'_> {
                     .reg
                     .csv_commands()
                     .named(&row.0)
-                    .map_err(|e| (e.into(), row.0.clone().into()))?;
+                    .map_err(|e| super::forward::lookup_problem(self.reg, &row.0, e))?;
                 let line = self.line(n.range.start);
                 let original = self
                     .doc
@@ -518,8 +520,15 @@ impl Writer<'_> {
     ) -> Result<String, Problem> {
         let mut kv = Vec::new();
         let mut names = BTreeSet::new();
-        if let (CsvRole::Parameter(n), Some(role)) = (&map.role, role) {
-            kv.push(format!("{}={}", n.as_str(), role.as_str()))
+        // The role's cell: its spelling in the map file's `[roles]` (version 3, ADR 0066), else the
+        // role name.
+        if let (Some(n), Some(role)) = (map.role.parameter(), role) {
+            let spelling = map
+                .role
+                .spellings()
+                .and_then(|table| table.spelling(role.as_str()))
+                .unwrap_or(role.as_str());
+            kv.push(format!("{}={}", n.as_str(), cells::parameter(spelling)))
         }
         // An argument the map gives no CSV key for has no CSV form: the line resolves.
         let unmapped =

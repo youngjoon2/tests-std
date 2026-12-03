@@ -136,6 +136,22 @@ fn a_csv_that_converts_imports_as_a_draft_with_the_strict_bytes(cx: &mut TestApp
     );
     let id = document_at(&h, &draft);
     assert_eq!(mark(&h, id), None);
+    // A CSV that names its time column `Timeout` is read as `WindowTime` (ADR 0066): the same
+    // bytes, and the line `hbs convert` writes.
+    let timeout = scratch.root().join("timeout.csv");
+    scratch.write(
+        &timeout,
+        WAIT_CSV.replacen("WindowTime", "Timeout", 1).as_bytes(),
+    );
+    let read = scratch.project_path("tests/timeout.hbt");
+    import(&mut h, &timeout, &["right", "enter"], &read);
+    assert_eq!(fs::read(&read).unwrap(), WAIT_HBT.as_bytes());
+    assert!(
+        notices(&h).iter().any(|(_, text)| *text
+            == format!("{} · header Timeout read as WindowTime", timeout.display())),
+        "{:?}",
+        notices(&h)
+    );
     // A `.hbt` source asks nothing: the path window follows at once.
     let copy = scratch.project_path("tests/wait-copy.hbt");
     import(&mut h, &draft, &[], &copy);

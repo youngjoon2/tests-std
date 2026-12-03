@@ -237,8 +237,8 @@ pub use project_check::{
     ProjectCheckReport, ProjectCheckSnapshot,
 };
 pub use registry::{
-    FileFindings, PackCsvMap, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState,
-    Registries, RegistryEvent, RegistryReady, RegistryState,
+    FileFindings, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState, Registries,
+    RegistryEvent, RegistryReady, RegistryState,
 };
 pub use run_inputs::{
     InputCause, InputProblem, RunInputs, RunInputsReason, RunInputsState, run_folder,

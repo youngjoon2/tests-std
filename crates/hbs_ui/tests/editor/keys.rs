@@ -289,14 +289,17 @@ fn no_row_of_the_editor_keymap_acts_while_a_find_field_has_focus() {
     }
 }
 
+/// Package KEY-G3: `ctrl-k` is no key outside the tables since the editor's default chord
+/// `ctrl-k ctrl-c` (`hbs_keymap.md` 12.4) is registered with the editor's keys; `ctrl-j` stands
+/// in its place.
 #[test]
 fn keys_outside_the_tables_reach_the_application_and_table_keys_do_not() {
     let mut editor = Editor::new(
         &mut TestAppContext::single(),
         lines(&["ab"]),
-        &["f5", "ctrl-k", "ctrl-z", "f3", "ctrl-shift-k"],
+        &["f5", "ctrl-j", "ctrl-z", "f3", "ctrl-shift-k"],
     );
-    for key in ["f5", "ctrl-k", "ctrl-shift-k"] {
+    for key in ["f5", "ctrl-j", "ctrl-shift-k"] {
         let before = editor.harness.outer_actions();
         editor.harness.key(key);
         assert_eq!(
