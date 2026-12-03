@@ -30,7 +30,8 @@ fn target_pack(case: &Case) -> PathBuf {
             .replace("PACK_DIGEST", digest.hex()),
     )
     .unwrap();
-    let mut trust = f::trust_demo_v2();
+    // The demo pack as the case admitted it (the patient one).
+    let mut trust = case.trust();
     trust.entries.push(TrustEntry {
         pack: type_name("example.rsp"),
         version: hbs_bench::Version::parse("1.0.0").unwrap(),
@@ -116,7 +117,9 @@ fn a_bench_halts_inspection_follows_the_calls_at_it_and_holds_only_this_runs_rea
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let probe = target_pack(&case);
     fs::write(
         case.project.join("duts/rig_a.dut.toml"),

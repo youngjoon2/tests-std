@@ -82,6 +82,33 @@ pub(crate) fn run_observed(
         (out, err),
         bridge,
         Destination::Simulation,
+        &mut session::unpaced,
+    )?
+    .exit()
+}
+
+/// [`run`] with `pace` given the session's link each time it starts awaiting an answer of the
+/// simulator ([`Host::pace`]): a test of a stall gives that one request a limit that has passed
+/// and every other one a limit it does not reach (TS-14, package LOAD-6).
+#[cfg(test)]
+pub(crate) fn run_paced(
+    request: &RunRequest,
+    install: &Install,
+    limits: &HostLimits,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    pace: &mut dyn FnMut(&mut crate::link::Link),
+) -> Result<ExitCode, CliError> {
+    run_target(
+        request,
+        install,
+        limits,
+        tool_version,
+        (out, err),
+        None,
+        Destination::Simulation,
+        pace,
     )?
     .exit()
 }
@@ -102,6 +129,7 @@ pub fn run_bench(
         (out, err),
         None,
         Destination::Cli(request, root),
+        &mut session::unpaced,
     )
     .and_then(RunOutcome::exit)
 }
@@ -124,6 +152,7 @@ pub fn run_bench_console(
         (out, err),
         Some(bridge.clone()),
         Destination::Cli(request, root),
+        &mut session::unpaced,
     )
     .and_then(RunOutcome::exit);
     bridge.complete();
@@ -226,6 +255,7 @@ pub(crate) fn prepare_session_run(
         (&mut std::io::sink(), err),
         Some(bridge),
         Destination::Session(bench, root),
+        &mut session::unpaced,
     )
 }
 
@@ -237,6 +267,7 @@ fn run_target(
     output: (&mut dyn Write, &mut dyn Write),
     bridge: Option<Arc<crate::run_bridge::RunBridge>>,
     equipment: Destination<'_>,
+    pace: &mut dyn FnMut(&mut crate::link::Link),
 ) -> Result<RunOutcome, CliError> {
     let (out, err) = output;
     if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
@@ -429,6 +460,7 @@ fn run_target(
         limits: *limits,
         bridge,
         power: crate::console::Power::default(),
+        pace,
     };
     match plan.into_runnable() {
         // 8: the plan's checks refused it.

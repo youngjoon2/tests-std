@@ -40,7 +40,9 @@ fn a_message_after_a_stop_answers_no_withdrawn_wait() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer(
         "stopped.bytes",
         &[
@@ -60,7 +62,12 @@ fn a_message_after_a_stop_answers_no_withdrawn_wait() {
     let id = c::BenchConnection {
         session: armed.session,
     };
-    let start = super::safety::run_request(&case, &req, armed.session);
+    let start = super::safety::run_request_with(
+        &case,
+        &req,
+        armed.session,
+        super::safety::PATIENT_REGISTRY,
+    );
     let reply: c::StartReply = client.ok(c::Method::Start, &start);
     let c::StartReply::Started(run) = reply else {
         panic!("start refused: {reply:?}");
@@ -151,7 +158,9 @@ fn a_message_during_a_pause_answers_no_withdrawn_wait() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer(
         "paused.bytes",
         &[
@@ -175,7 +184,12 @@ fn a_message_during_a_pause_answers_no_withdrawn_wait() {
         session: armed.session,
     };
     let debug = c::DebugStart {
-        start: super::safety::run_request(&case, &req, armed.session),
+        start: super::safety::run_request_with(
+            &case,
+            &req,
+            armed.session,
+            super::safety::PATIENT_REGISTRY,
+        ),
         breakpoints: Vec::new(),
         pause_on_failure: false,
         inspect: None,

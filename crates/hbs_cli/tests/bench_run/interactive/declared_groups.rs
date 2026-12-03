@@ -28,9 +28,15 @@ fn guarded(case: &Case, port: u16, group: &str) -> c::BenchFiles {
         pack.join("types/psu.type.toml"),
     )
     .unwrap();
-    fs::copy(
-        source.join(format!("{group}.driver.toml")),
+    // The peer answers the identity read, the protection's read back and the close in full: the
+    // reply deadline is raised from 1 s to 30 s, so that the call deadline (5 s, the product's)
+    // bounds each exchange and the peer's bytes decide (package LOAD-6).
+    let descriptor = fs::read_to_string(source.join(format!("{group}.driver.toml"))).unwrap();
+    let fast = "reply_timeout = \"1 s\"";
+    assert_eq!(descriptor.matches(fast).count(), 1, "{descriptor}");
+    fs::write(
         pack.join("psu.driver.toml"),
+        descriptor.replace(fast, "reply_timeout = \"30 s\""),
     )
     .unwrap();
     let manifest = fs::read_to_string(source.join("pack.toml")).unwrap();

@@ -119,7 +119,9 @@ fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() 
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer("manual.bytes", &[(7, b"10\n"), (18, b"STOPPED\n")]);
     let files = inputs(&case, case.bench(peer.port()));
     let root = case.folder.join("manual-runs");
@@ -360,7 +362,9 @@ fn idle_manual_record_and_energize_store_failures_refuse_the_operation_and_safe_
         let folder = support::case_folder().join(failure);
         fs::create_dir(&folder).unwrap();
         let case = Case::new(&folder);
-        case.driver();
+        // The peer answers every request in full: the call deadline (5 s, the product's) bounds
+        // each exchange, not the demo pack's 200 ms (package LOAD-6).
+        case.patient_driver();
         let bytes = case.folder.join("manual-store.bytes");
         let peer = case.peer(
             "manual-store.bytes",
