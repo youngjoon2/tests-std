@@ -1683,7 +1683,8 @@ mod stop {
         out
     }
 
-    fn supervised(name: &str) -> bool {        hbs_testkit::supervise(
+    fn supervised(name: &str) -> bool {
+        hbs_testkit::supervise(
             name,
             hbs_testkit::Limits {
                 case: Duration::from_secs(90),
@@ -1716,15 +1717,11 @@ mod stop {
         );
         assert_eq!(
             exported(&folder, ExportFormat::Csv),
-            version_3(include_str!(
-                "../../../fixtures/s7/stop/first-stop.csv"
-            ))
+            version_3(include_str!("../../../fixtures/s7/stop/first-stop.csv"))
         );
         assert_eq!(
             exported(&folder, ExportFormat::Junit),
-            version_3(include_str!(
-                "../../../fixtures/s7/stop/first-stop.xml"
-            ))
+            version_3(include_str!("../../../fixtures/s7/stop/first-stop.xml"))
         );
     }
 
@@ -1753,15 +1750,11 @@ mod stop {
         );
         assert_eq!(
             exported(&folder, ExportFormat::Csv),
-            version_3(include_str!(
-                "../../../fixtures/s7/stop/second-stop.csv"
-            ))
+            version_3(include_str!("../../../fixtures/s7/stop/second-stop.csv"))
         );
         assert_eq!(
             exported(&folder, ExportFormat::Junit),
-            version_3(include_str!(
-                "../../../fixtures/s7/stop/second-stop.xml"
-            ))
+            version_3(include_str!("../../../fixtures/s7/stop/second-stop.xml"))
         );
     }
 }
