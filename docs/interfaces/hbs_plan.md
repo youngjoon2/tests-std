@@ -2014,3 +2014,30 @@ P3-N1이 더할 것(P3-C1 때 더하면 이 크레이트 안의 빠짐없는 `ma
 
 - P3-C1의 시험(`tests/session_skeleton`): `the_capture_estimate_is_a_skeleton`, `the_hand_table_of_the_binding_findings_is_placed_on_its_file`(`plan-refused.diag`의 줄:칸과 바이트 범위가 같은 자리, 종류와 심각도가 이 절의 표).
 - P3-N1의 시험: `pack/types/bus.type.toml`의 레지스트리로 묶은 `plan-refused.hbt`의 결합 진단(단계 거부를 빼고)이 `plan-refused.diag`와 바이트로 같음, `session.hbt`에 결합 진단이 없음(단계 거부만), 표 파일 셋의 받음과 거부, 원천의 첫 이름(역할과 핸들), 차례의 검사(멈춘 뒤의 `h.state`는 받음), `capture_items`의 수(내림), 결합의 속성 시험에 세션의 꼴. `tests/session_skeleton`은 그 시험으로 바뀐다.
+
+### P3-N1 (구현 꾸러미)
+
+P3-C1 뒤의 단계(결합이 세션의 꼴을 묶지 않던 때)는 끝났다. 한 것:
+
+- **갈래.** `PlanNodeKind::StartSession(PlanSessionStart)`, `PlanNodeKind::Update(PlanUpdate)`, `ObservedSource::Handle(HandleRead)`, `PlanValue::Secret(SecretSource)`. 셋 다 `#[non_exhaustive]`라 이 크레이트 밖의 `match`는 컴파일된다. 와일드카드 갈래가 새 갈래를 받는 자리: `hbs_engine`의 `fit`는 새 갈래를 `Use::NotInThisStage`로 받아 계획을 시작하지 않는다(아래 「이중 방어」). `hbs_record`의 `lines.rs`는 조건 값의 `$secret.<이름>`을 이름으로 쓴다(값 없음). 그 밖의 자리(`hbs_debug`, `hbs_wire`의 투영, 뷰)는 단계 거부 때문에 그 계획을 받지 않는다.
+- **민감한 `let`의 표지.** `PlanSlot::sensitive: bool`(멤버 하나). 민감한 읽기를 받은 `let`의 이름이 참이다. `PlanSlot`의 글자는 이 크레이트 안에만 있다.
+- **결합.** 위 「결합」, 「차례가 있는 검사」의 규칙 전부(모듈 `session_bind`, `action`, `observe`, `value`, `sequence`). 세부:
+  - `handle-is-role`은 스트림의 `start`에도 선다(그 줄은 노드가 없고 핸들을 잡지 않는다).
+  - `session-max-live`는 같은 역할에서 같은 세션 선언의 잡힌 핸들을 센다(`LineWalk::live`).
+  - `update`의 인자 묶음은 세션의 `update` 인자만 받고 어느 것도 필수가 아니다. 선언된 인자이지만 `update`에 없는 것은 그 이름에 `update-not-allowed`, 선언되지 않은 이름은 `arg-unknown`이다.
+  - 핸들 읽기의 원천 범위는 `h.<읽기>`, 필드 읽기의 폴 주기는 세션의 `poll_period`이고 `needs-hold`는 필드 읽기에 선다(상태는 폴하지 않는다).
+  - `session-never-finishes`는 `until_stop` 세션의 `h.state == finished`(비교 `==`, 낱말 `finished`)에 선다.
+  - 비밀: `$secret.<이름>`은 `secret` 인자에서만 값이고 그 밖은 `secret-flow`다. `secret` 인자의 글자 값, `$dut.` 값, 비밀이 아닌 이름은 `secret-literal`이다. 민감한 `let`의 이름과 그룹의 `secret` 인자는 `secret` 인자에서만 받고, 조건의 원천, 다른 인자, `for each`의 값에서는 `secret-flow`다.
+- **단계 거부 `not-in-this-stage`.** 줄마다 한 번(그 줄의 노드 범위): 세션의 `start`, `update`, 핸들 읽기가 묶인 줄, 집계 읽기를 읽는 줄, 비밀 값(`$secret.`, 민감한 이름, 그룹의 `secret` 인자)이 묶인 줄, 그리고 민감한 읽기를 읽는 줄. 민감한 읽기를 넣은 까닭: 엔진이 그 값을 기록에 표지로 쓰는 길(P3-C2, P3-N4)이 아직 없어서 돌리면 값이 기록에 남는다. 표 인자는 세션의 `start`에만 있으므로 그 거부가 덮는다. 글은 `쓸 수 없음(이 단계에 없음): 엔진이 세션, 집계, 비밀을 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다`. 종류는 97개다. 구조 편집의 삽입 검사(`hbs_workspace`의 `form/author.rs`)는 이 종류를 넣은 줄의 오류로 세지 않는다(SLOT-N1의 전례).
+- **이중 방어.** `hbs_engine`의 `fit`: 세션의 `start`, `update`, 핸들 읽기, 비밀 값이 든 계획과, 역할 타입의 집계 읽기나 민감한 읽기를 읽는 계획은 `UnexpectedInput`(`not in this stage: …`)로 시작하지 않는다.
+- **표 파일.** `session::table_rows(columns, bytes, units) -> Result<u32, TableFileFault>`(`NotText`, `Header`, `Cell { row, column }`, `TooManyRows`)가 위 「표 인자」의 꼴을 본다. 결합이 그 파일의 바이트를 읽는 길(`PlanInput`의 멤버)은 P3-C2의 것이므로 결합은 아직 `table-file-missing`·`table-file-invalid`를 내지 않는다. 표 인자의 줄은 세션의 `start`라서 단계 거부가 선다. P3-C2가 입력을 더하면 결합이 이 함수로 두 종류를 낸다.
+- **잡기의 어림.** `capture_items(max_rate, held) -> u64`(헤르츠 × 초를 내림, 넘치면 `u64::MAX`, 기준 값을 못 셈이면 0). `SessionPlanError`는 지웠다. `warn_record_lines(plan, limit)`이 같은 상한으로 `capture-lines-exceeded`도 낸다: 계획이 `max_rate`를 선언한 스트림의 `start`마다 핸들 이름의 자리를 지니고(`Plan`의 비공개 멤버), 테스트마다 파일 `setup`, 테스트의 `setup`, 본문, `teardown`, 파일 `teardown`의 차례로 걸으며 그 `start`부터 그 핸들의 첫 `stop`(없으면 끝)까지 확실한 시간을 더한다: 알려진 `wait`, 슬롯 step의 알려진 W(그 step의 줄이 덜 걸리면 나머지), `within … full`의 알려진 길이, 핸들을 잡거나 놓지 않는 반복의 본문 × 알려진 횟수(잡거나 놓는 본문은 한 번).
+- **계획 글.** `start session <역할>.<세션><인자> as <슬롯> at …`, `update <슬롯><인자> at …`(그 아래 창), 관측의 원천 `handle <슬롯> state level` 또는 `handle <슬롯> field <이름> level poll <주기>`, 값 `secret(<이름>)`과 `sensitive(<슬롯>)`.
+- **투영.** 세션의 `start`는 `ProjectedKind::Start`(그 `stream` 칸이 세션의 이름)로 레인을 갖는다. `update`는 새 갈래 `ProjectedKind::Update { slot, windows }`다(`#[non_exhaustive]`: 뷰는 아직 와일드카드로 받는다).
+- **사전 점검.** 시뮬레이션: 쌍둥이 세션이 없는 세션의 `start`, 쌍둥이 집계가 없는 집계 읽기는 그 멤버의 `CannotSimulate`다. 벤치의 `secret-not-set`(입력은 이름 목록)은 P3-N6이다.
+- **완성.** `start <역할>.` 뒤에 스트림 다음 세션, 줄 머리 키워드에 `update`(항목 자리), `update ` 뒤에 위 줄들이 잡고 놓지 않은 세션 핸들, `update h ` 뒤에 그 세션의 `update` 인자, 원천 자리의 `h.` 뒤에 `state`와 세션의 필드, `secret` 인자의 `=` 뒤에 `$secret.`(그 뒤의 이름은 내지 않는다).
+- **시험.** `tests/session_plan`(`tests/session_skeleton`을 바꿈): `the_binding_findings_of_the_session_forms_are_the_hand_table`, `the_session_file_has_the_stage_refusal_only`, `the_first_name_of_a_source_is_a_handle_or_a_role`, `the_plan_text_shows_the_session_forms`, `the_capture_estimate_is_the_rate_times_the_time_rounded_down`, `the_table_files_are_held_against_their_columns`, `the_completion_offers_the_session_forms`. 결합의 속성 시험(`tests/scenarios/binding/properties`)의 종류 목록이 97개이고 생성 줄에 `update`와 `$secret.`가 있다.
+- **손 기준과 어긋남(주도 세션에 보고).** 이 절의 규칙대로 묶으면 손 기준과 다른 곳이 셋이고, 시험은 규칙의 답을 적고 그 까닭을 쓴다:
+  - `plan-refused.hbt`의 5번 줄 `start bus.log as log`는 36번 줄 `stop log`까지 34번 줄의 `wait 20 min`을 지나므로 `capture-lines-exceeded`가 하나 더 선다(`5:20`). `plan-refused.diag`에는 `big`의 것만 있다.
+  - `session.hbt`의 그룹 `unlock_with`는 역할 인자 없이 `bus`를 부른다. 설계 6.8(그룹이 건드리는 역할은 전부 역할 인자다)대로 `role-unknown`(7번 줄)과 그 `call`의 `call-has-errors`(53번 줄)가 선다.
+  - `session.hbt`의 `update hb` 아래 `within 1 s full`의 `always`는 지연이 없는 창(닻 `Action`)이라 `window-from-send` 경고(23번 줄)가 선다.

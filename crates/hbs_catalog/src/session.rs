@@ -3,16 +3,13 @@
 //! artifacts a verb or a session declares, sensitive readings, the table parameters of a
 //! session, a stream's highest rate, and the twin's sessions and aggregate primitives.
 //!
-//! The types are the contract's plain data. The decoder does not read the new keys yet: a type
-//! file that writes one gets the finding of a key or a word its table does not take, as before
-//! (`key-unknown`, `value-type`). Package P3-N1 gives [`decode_resources`] its body, folds the
-//! value into the decoder's [`DeviceType`](crate::DeviceType) as the one member `resources`
-//! (one member, so that the struct literals of the other crates change once), adds the kinds
-//! `session-stop-unfit` and `aggregate-invalid` to [`CatalogKind`](crate::CatalogKind) and
-//! removes [`ResourceError::NotInThisStage`]. The words, the constants and the lookups on a
-//! value are real.
+//! The types are the contract's plain data. The decoder reads the keys (package P3-N1): its
+//! value is the one member [`DeviceType::resources`](crate::DeviceType::resources) (one member, so
+//! that the struct literals of the other crates change once), and the kinds `session-stop-unfit`
+//! and `aggregate-invalid` of [`CatalogKind`](crate::CatalogKind) say why a declaration does not
+//! stand. [`decode_resources`] is that member of a decoded type file.
 
-use hbs_schema::{EffectClass, Name, Nanos, Origin, Quantity, Tree, UnitTable, ValueType};
+use hbs_schema::{Decoded, EffectClass, Name, Nanos, Origin, Quantity, Tree, UnitTable, ValueType};
 
 use crate::model::{Param, ReadingField, TwinEmit, TwinExpr};
 
@@ -305,16 +302,13 @@ impl ResourceDecls {
     }
 }
 
-/// Why [`decode_resources`] gave no value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResourceError {
-    /// The stage skeleton of P3-C1: package P3-N1 gives the body and removes this variant.
-    NotInThisStage,
-}
-
-/// The stage-3 declarations of the type file `tree` (`hbs_catalog.md`, "P3-C1"). Skeleton:
-/// [`ResourceError::NotInThisStage`].
-pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls, ResourceError> {
-    let _ = (tree, units);
-    Err(ResourceError::NotInThisStage)
+/// The stage-3 declarations of the type file `tree` (`hbs_catalog.md`, "P3-C1"): the
+/// [`DeviceType::resources`](crate::DeviceType::resources) of [`decode_type`](crate::decode_type)
+/// of the tree, with the same findings. No value when the file has a finding.
+pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Decoded<ResourceDecls> {
+    let decoded = crate::decode_type(tree, units);
+    Decoded {
+        value: decoded.value.map(|kind| kind.resources),
+        diagnostics: decoded.diagnostics,
+    }
 }

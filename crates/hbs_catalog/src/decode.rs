@@ -54,6 +54,9 @@ pub(crate) fn decode_type_of_pack(
         findings: Findings::default(),
         decoded_verbs: Vec::new(),
         armed: Vec::new(),
+        resources: crate::session::ResourceDecls::none(),
+        stops: Vec::new(),
+        aggregate_checks: Vec::new(),
     };
     let value = decoder.root(&tree.root);
     let diagnostics = decoder.findings.into_diagnostics();
@@ -83,10 +86,18 @@ pub(crate) struct Decoder<'d, 't> {
     /// Every `armed` of a watchdog group whose form decoded, with the ranges of its `reading`,
     /// `field` and `word` values: what [`Decoder::armed_rule`] holds against the readings.
     armed: Vec<(WatchdogArmed, [ByteRange; 3])>,
+    /// The stage-3 declarations decoded so far (contract change P3-C1): the value's
+    /// `resources` when the file has no finding.
+    pub(crate) resources: crate::session::ResourceDecls,
+    /// The stopping verbs of the device-resident sessions, held once every verb is decoded.
+    pub(crate) stops: Vec<crate::session_decl::StopCheck>,
+    /// The fields of the twin's aggregates, held once every reading is decoded.
+    pub(crate) aggregate_checks: Vec<crate::session_decl::AggregateCheck>,
 }
 
-/// The keys of the root table, in the order of the table of keys.
-const ROOT_KEYS: [&str; 13] = [
+/// The keys of the root table, in the order of the table of keys (`session`: contract change
+/// P3-C1).
+const ROOT_KEYS: [&str; 14] = [
     "schema",
     "type",
     "title",
@@ -100,11 +111,12 @@ const ROOT_KEYS: [&str; 13] = [
     "stream",
     "group",
     "twin",
+    "session",
 ];
 
-/// The keys of a group table.
-const GROUP_KEYS: [&str; 7] = [
-    "title", "help", "verb", "reading", "stream", "protects", "armed",
+/// The keys of a group table (`session`: contract change P3-C1).
+const GROUP_KEYS: [&str; 8] = [
+    "title", "help", "verb", "reading", "stream", "protects", "armed", "session",
 ];
 
 /// The keys of the `armed` table of a watchdog group, in the order of the table of keys.
@@ -148,6 +160,7 @@ impl Decoder<'_, '_> {
             stream,
             group,
             twin,
+            session,
         ] = keys.found;
 
         if let Some(schema) = schema {
@@ -187,6 +200,11 @@ impl Decoder<'_, '_> {
             None => Some(Vec::new()),
             Some(entry) => self.streams(&entry.value, None),
         };
+        // Base sessions before group sessions (`ResourceDecls::sessions`).
+        let sessions = match session {
+            None => Some(()),
+            Some(entry) => self.sessions(&entry.value, None),
+        };
         let groups = match group {
             None => Some(Groups {
                 names: Vec::new(),
@@ -203,11 +221,19 @@ impl Decoder<'_, '_> {
             .chain(groups.iter().flat_map(|groups| &groups.readings))
             .collect();
         self.armed_rule(&decoded);
+        self.stop_rule();
         self.members_apart(root);
         let twin = self
             .findings
             .required(root, twin, 12, "twin")
             .and_then(|entry| self.twin(&entry.value));
+        // The twin's aggregates are decoded with the twin: their types are held now.
+        let decoded: Vec<&Reading> = readings
+            .iter()
+            .flatten()
+            .chain(groups.iter().flat_map(|groups| &groups.readings))
+            .collect();
+        self.aggregate_rule(&decoded);
         self.pairs();
         if let Some(entry) = twin_entry(root) {
             self.twin_complete(entry);
@@ -229,6 +255,7 @@ impl Decoder<'_, '_> {
         readings.extend(group_readings);
         let mut streams = streams?;
         streams.extend(group_streams);
+        sessions?;
         Some(DeviceType {
             id: id?,
             title: title?,
@@ -243,6 +270,7 @@ impl Decoder<'_, '_> {
             streams,
             units: units?,
             twin: twin?,
+            resources: std::mem::take(&mut self.resources),
         })
     }
 
@@ -351,7 +379,7 @@ impl Decoder<'_, '_> {
             };
             let keys = slots(inner, GROUP_KEYS);
             self.findings.unknown_keys(&keys.unknown);
-            let [title, help, verb, reading, stream, protects, armed] = keys.found;
+            let [title, help, verb, reading, stream, protects, armed, session] = keys.found;
             match (self.protection(protects, armed), &name) {
                 (Some(None), _) => {}
                 (Some(Some(protects)), Some(group)) => {
@@ -382,6 +410,11 @@ impl Decoder<'_, '_> {
                 None => Some(Vec::new()),
                 Some(entry) => self.streams(&entry.value, group),
             };
+            if let Some(entry) = session
+                && self.sessions(&entry.value, group).is_none()
+            {
+                names = None;
+            }
             if !texts {
                 names = None;
             }
@@ -561,11 +594,11 @@ impl Decoder<'_, '_> {
         }
     }
 
-    /// Verbs, readings and streams are one name space, groups included (OD-2, 16.1): every
-    /// later key of a name is `member-duplicate`.
+    /// Verbs, readings, streams and sessions are one name space, groups included (OD-2, 16.1;
+    /// sessions: contract change P3-C1): every later key of a name is `member-duplicate`.
     fn members_apart(&mut self, root: &TreeTable) {
         let mut keys: Vec<&TreeEntry> = Vec::new();
-        for kind in ["verb", "reading", "stream"] {
+        for kind in ["verb", "reading", "stream", "session"] {
             let (entries, _) = members(root, kind);
             keys.extend(
                 entries
@@ -579,7 +612,7 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::MemberDuplicate,
                     entry.key_range,
-                    wording!("{} duplicates an earlier member name. Actions, readings and streams share a namespace across groups.", "`{}`는 이 타입에 앞서 선언된 멤버의 이름이다. 동작, 읽기, 스트림은 그룹까지 이름공간 하나다",
+                    wording!("{} duplicates an earlier member name. Actions, readings, streams and sessions share a namespace across groups.", "`{}`는 이 타입에 앞서 선언된 멤버의 이름이다. 동작, 읽기, 스트림, 세션은 그룹까지 이름공간 하나다",
                         entry.key
                     ),
                 );
@@ -770,6 +803,7 @@ impl Decoder<'_, '_> {
                 }
             }
         }
+        missing.extend(crate::session_decl::missing_stop_entries(declared, twin));
         if missing.is_empty() {
             return;
         }

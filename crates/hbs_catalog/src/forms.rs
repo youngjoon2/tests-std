@@ -159,7 +159,7 @@ impl Decoder<'_, '_> {
     }
 
     /// A quantity, held against the file's own declarations.
-    fn quantity_here(&self, text: &str) -> Result<Quantity, Fail> {
+    pub(crate) fn quantity_here(&self, text: &str) -> Result<Quantity, Fail> {
         let quantity = quantity_text(text, self.units, self.ambiguous)?;
         self.foreign(&quantity.unit)?;
         Ok(quantity)
@@ -520,7 +520,11 @@ pub fn read_typed_range(
 }
 
 /// A type word at `place` with `units`.
-fn type_word_text(text: &str, place: TypePlace, units: &UnitTable) -> Result<ValueType, Fail> {
+pub(crate) fn type_word_text(
+    text: &str,
+    place: TypePlace,
+    units: &UnitTable,
+) -> Result<ValueType, Fail> {
     let other_only = || {
         Fail::new(
             CatalogKind::ValueType,

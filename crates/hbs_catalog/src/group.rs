@@ -330,6 +330,8 @@ fn word_type(word: &str, units: &UnitTable) -> Option<ValueType> {
         "path" => ValueType::Path,
         "image" => ValueType::Image,
         "unit" => ValueType::Unit,
+        // ADR 0062: a group's `param NAME secret` takes a secret reference only.
+        crate::session_decl::SECRET_WORD => ValueType::Secret,
         _ => {
             return match units.dimension_named(word) {
                 Some(dimension) => Some(ValueType::Quantity(dimension)),

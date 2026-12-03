@@ -1614,7 +1614,7 @@ pub const KEYWORD_ENTRIES: [KeywordEntry; 31];                                  
 pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                   // 진짜
 ```
 
-- `KEYWORD_ENTRIES`는 줄 머리 키워드 33개(SLOT-N1 전에는 31개)마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`). 끝의 둘 `ask`, `operator`는 사람의 줄의 머리 키워드이고 FX-ASK2가 더했다(그 전에는 `hbs_script::PersonKeyword`로 따로 있었고, FX-ASK2가 그것을 지웠다). 영어 글(`words_in`)도 같은 차례로 있다.
+- `KEYWORD_ENTRIES`는 줄 머리 키워드 34개(SLOT-N1 전에는 31개, P3-N1 전에는 33개: P3-N1이 `start` 뒤에 `update`를 더했다)마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`). 끝의 둘 `ask`, `operator`는 사람의 줄의 머리 키워드이고 FX-ASK2가 더했다(그 전에는 `hbs_script::PersonKeyword`로 따로 있었고, FX-ASK2가 그것을 지웠다). 영어 글(`words_in`)도 같은 차례로 있다.
 - 제목과 도움말은 아래 표의 글 그대로다. 글은 설계의 문장에서 옮겼고 새 뜻을 짓지 않았다. 도움말에 든 다른 키워드의 철자(`call`, `for each`, `on fail stop` 같은 것)는 그 키워드 그대로다(O7).
 - 키워드는 레지스트리의 내용이 아니다(OD-D-39 (a)): `Registry::commands()`, `command`, `search`에 키워드는 없고, `build`와 `new`는 `CommandKind::Keyword`인 명령을 짓지 않는다. 2단계에 이 갈래로 짓는 `CommandDef`는 없다: 키워드에는 인자 표가 없고(문법은 계약 22) 효과와 출처를 설계가 적지 않았다. 표를 쓰는 곳은 완성의 키워드 후보다(`hbs_plan.md` 8절: 후보의 도움말).
 - 줄 안의 정해진 자리에 오는 낱말(`until`, `timeout`, `each`, `as`, `full`, `fail` 같은 것, 설계 6.2절)은 줄 머리 키워드가 아니고 이 표에 없다.
@@ -1647,6 +1647,7 @@ pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                
 | `let` | 값 이름 | 읽은 값에 이름을 붙이고 기록한다 | 6.4, 6.6 |
 | `call` | 부르기 | 그룹을 그 자리에 펼친다. 코드 명령이면 실행한다 | 6.6 |
 | `start` | 자원 시작 | 자원을 잡고 as 뒤의 핸들 이름을 붙인다 | 6.4, 6.6, 6.7 |
+| `update` | 갱신 | 도는 세션의 선언된 인자를 바꾼다. 멈췄다 다시 시작하지 않는다 | 6.4, 6.5, 6.6 |
 | `stop` | 자원 놓기 | start로 잡은 자원을 놓는다 | 6.6, 6.7 |
 | `attach` | 산출물 붙이기 | 핸들의 산출물을 결과에 붙인다 | 6.6, 6.7 |
 | `repeat` | 반복 | 본문을 정한 횟수만큼 반복한다 | 6.6, 6.8 |
@@ -2263,3 +2264,24 @@ pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls,
 
 - P3-C1의 시험(`tests/session_stage`): `the_decoder_of_this_stage_refuses_only_the_new_forms`(지금 복호기는 값을 내지 않고, 지적은 모두 새 꼴의 `key-unknown`·`value-type`이며 새 꼴마다 하나 이상), `the_hand_cases_edit_the_file_once_and_name_written_places`(사례의 바꿈이 한 자리, 종류와 층의 짝, 자리의 끝 키가 바뀐 글에 있음), `the_decoder_of_the_declarations_is_a_skeleton`, `the_words_and_bounds_are_the_contracts`.
 - P3-N1의 시험: `decl.cases`의 사례마다 그 지적(종류, 층, 범위가 가리키는 키)이 나오고 받는 사례는 `ResourceDecls`의 손 값과 같다. `tests/properties`의 키 목록과 값의 불변식에 이 절의 규칙이 든다. `tests/session_stage`는 그 시험으로 바뀐다.
+
+### P3-N1 (구현 꾸러미)
+
+P3-C1 뒤의 단계(복호기가 새 키를 모르던 때)는 끝났다. 한 것:
+
+- **모델.** `DeviceType::resources: ResourceDecls`(멤버 하나)와 조회 `DeviceType::session`. 새 키가 없는 파일은 `ResourceDecls::none()`이다. `DeviceType`의 글자가 있는 크레이트(`hbs_cli`, `hbs_engine`, `hbs_knowledge_mcp`, `hbs_plan`, `hbs_sim`, `hbs_view_monitor`, `hbs_wire`)와 이 크레이트의 고정물이 같은 변경에서 `none()`을 채운다. 빌더 `fixtures::device_type`도 그렇다.
+- **복호기.** 위 「타입 파일의 키」, 「쌍둥이」, 「이름 참조」의 규칙 전부(모듈 `session_decl`, `members`, `twin`, `decode`). 세부:
+  - 세션의 `stopped_by`가 가리키는 동작의 그룹, 효과, 매개변수는 모든 동작을 복호한 뒤에 본다(복호되지 않은 동작은 보지 않는다, 원칙 3).
+  - 쌍둥이 집계의 필드 타입(`count`는 `int`, `max_gap`은 시간, `min`·`max`는 사건 필드의 타입)은 모든 읽기를 복호한 뒤에 견주고, 맞지 않으면 `aggregate` 값에 `value-type`이다.
+  - 집계 읽기의 `of`가 맞는 읽기(레벨인 읽기의, 파생이 아닌 사건 읽기)가 아니면 그 인자의 `filter`와 쌍둥이 원시의 `field`는 보지 않는다(원칙 3).
+  - 표 인자의 `Param::value_type`은 `ValueType::Path`이고 열은 `Session::tables`다. 표 인자는 필수다.
+  - 쌍둥이의 집계 읽기 항목은 `Twin::readings`가 아니라 `ResourceDecls::twin_aggregates`에 든다(그 값은 식이 아니다). 쌍둥이 세션은 `ResourceDecls::twin_sessions`다.
+  - 동작과 세션의 `{p}`(쌍둥이 식)는 `secret` 인자를 이름으로 받지 않는다(`twin-name-unknown`).
+  - `group.rs`: 그룹 줄의 `param NAME secret`은 `ValueType::Secret`이다(그 전에는 역할 인자로 읽혔다).
+  - 공개 문법 `read_type_word`는 `secret`과 `table`을 받지 않는다: 코드 명령의 `secret`과 드라이버 설정의 `{ secret = … }`은 P3-C2·C4의 몫이다.
+- **`decode_resources`.** `pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Decoded<ResourceDecls>`: `decode_type`의 값의 `resources`와 같은 진단이다. `ResourceError`는 지웠다.
+- **진단.** `CatalogKind::SessionStopUnfit`(`session-stop-unfit`), `CatalogKind::AggregateInvalid`(`aggregate-invalid`), 둘 다 `binding`, 종류의 끝에.
+- **멤버 명령.** 세션은 `member_commands`의 끝(읽기 뒤)에 `CommandKind::Member { reading: false }`로 선다: 효과는 선언한 등급 하나, `needs_groups`는 세션의 그룹, 출력은 세션의 필드(출처와 레벨). 그래서 검색(23.7절)이 세션의 이름, 제목, 도움말을 본다. 새 갈래를 더하지 않은 까닭: `CommandKind`는 `#[non_exhaustive]`라 다른 크레이트의 와일드카드 갈래가 새 갈래를 말없이 받는다. 같은 `Member` 꼴이면 세션을 동작과 같이 보인다.
+- **키워드 표.** 25절의 `update` 줄과 `KEYWORD_ENTRIES`(34줄), `keyword_entry`의 갈래, 영어 글 「Update」 / 「Change the declared arguments of a running session. It is not stopped and started again.」. `hbs_script::Keyword::Update`와 `hbs_workspace`의 작성 목록 짝이 같은 변경이다.
+- **고정물.** `fixtures::{TEXT_RIG_BUS, rig_bus_resources, rig_bus_v1, registry_rig_bus}`: 손 타입 파일, 그 선언과 타입의 손 값(구조체 글자), 그 타입 하나와 제품 단위의 레지스트리(`hbs_plan`의 시험이 `uses rig.bus bus`를 묶는다).
+- **시험.** `tests/session_decl`(`tests/session_stage`를 바꿈): `every_case_gives_its_findings`(사례 마흔일곱마다 종류, 층, 키 경로가 가리키는 자리, 그리고 그 밖의 지적 없음), `the_accepted_file_is_the_hand_type`(받는 사례가 `rig_bus_v1`, `rig_bus_resources`이고 `decode_resources`가 같은 값), `a_session_is_a_member_command`, `the_words_and_bounds_are_the_contracts`. `tests/keywords`는 34개를 설계 6.2의 목록 그대로 견준다(`update` 빼기를 지웠다). `tests/kind`의 표에 두 종류.

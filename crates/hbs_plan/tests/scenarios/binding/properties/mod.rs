@@ -22,7 +22,7 @@ use super::support::{Declarations, FileOf, every_node};
 /// Every kind of the crate, written out here. A spelling of the binding layer that is not here
 /// fails the test; `the_list_of_kinds_holds_every_kind_of_the_crate` holds the list to
 /// `PlanKind::ALL`.
-const KINDS: [PlanKind; 85] = [
+const KINDS: [PlanKind; 97] = [
     PlanKind::RoleUndeclared,
     PlanKind::RoleTypeMismatch,
     PlanKind::RoleDuplicate,
@@ -110,12 +110,26 @@ const KINDS: [PlanKind; 85] = [
     PlanKind::AtEndNeedsLevel,
     PlanKind::AskInSlot,
     PlanKind::OperatorInSlot,
+    // Contract change P3-C1 (package P3-N1): sessions, handle reads, secrets, table files and
+    // the stage refusal.
+    PlanKind::HandleIsRole,
+    PlanKind::HandleNotSession,
+    PlanKind::UpdateNotAllowed,
+    PlanKind::SessionNeverFinishes,
+    PlanKind::SessionMaxLive,
+    PlanKind::AttachNoArtifact,
+    PlanKind::CaptureLinesExceeded,
+    PlanKind::SecretLiteral,
+    PlanKind::SecretFlow,
+    PlanKind::TableFileMissing,
+    PlanKind::TableFileInvalid,
+    PlanKind::NotInThisStage,
 ];
 
 /// The kinds after which a line keeps its part: judgments of bound values (limits, a declared
 /// range), the warning, and the call whose expanded lines have errors (the expansion stays to
 /// be seen).
-const KEEPS_THE_PART: [PlanKind; 14] = [
+const KEEPS_THE_PART: [PlanKind; 16] = [
     PlanKind::LimitExceeded,
     PlanKind::LimitNegative,
     PlanKind::LimitUnbound,
@@ -131,6 +145,10 @@ const KEEPS_THE_PART: [PlanKind; 14] = [
     PlanKind::StimulusUnconfirmed,
     PlanKind::SafeOrderIncomplete,
     PlanKind::NeedsHold,
+    // Contract change P3-C1: the warning on an `attach`, and the stage refusal, which stands on
+    // the line of a part the binding made.
+    PlanKind::AttachNoArtifact,
+    PlanKind::NotInThisStage,
 ];
 
 /// Lines a generated file is made of: every form of the grammar, with values and names that
@@ -183,8 +201,17 @@ const LINES: &[&str] = &[
     "call dut.reset",
     "call std.nothing",
     "start bus.log as trace",
+    "start bus.log as bus",
     "stop trace",
     "attach trace",
+    // Contract change P3-C1 (package P3-N1): an update and a handle read of a stream's handle,
+    // of no handle and without an argument, and secrets where no secret argument stands.
+    "update trace data=hex\"01\"",
+    "update gone data=hex\"01\"",
+    "update trace",
+    "expect trace.state == running",
+    "main.set voltage=$secret.v limit=2A",
+    "expect $secret.k == 1",
     "wait 100 ms",
     "wait $t",
     "wait 0.5 ns",

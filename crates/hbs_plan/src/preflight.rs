@@ -378,6 +378,8 @@ struct Lines<'p> {
     invokes: Vec<(&'p Invoke, SourceMap)>,
     readings: Vec<(&'p ObservedReading, SourceMap)>,
     starts: Vec<(&'p PlanStart, SourceMap)>,
+    /// A session's starts (contract change P3-C1).
+    sessions: Vec<(&'p crate::session::PlanSessionStart, SourceMap)>,
 }
 
 impl<'p> Lines<'p> {
@@ -467,6 +469,11 @@ impl<'p> Lines<'p> {
                 self.starts.push((start, node.source));
                 self.windows(&start.windows);
             }
+            PlanNodeKind::StartSession(start) => {
+                self.sessions.push((start, node.source));
+                self.windows(&start.windows);
+            }
+            PlanNodeKind::Update(update) => self.windows(&update.windows),
             PlanNodeKind::Step(step) => {
                 if let Some(slot) = &step.slot {
                     self.slot(slot);
@@ -670,6 +677,22 @@ fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: 
             );
         }
     }
+    // Contract change P3-C1: a session the twin does not declare cannot be simulated.
+    for (start, at) in &lines.sessions {
+        if let Some((kind, _)) = twin_of(&start.role)
+            && !kind
+                .resources
+                .twin_sessions
+                .iter()
+                .any(|entry| entry.session == start.session)
+        {
+            found.refuse(
+                PreflightKind::CannotSimulate,
+                Some(*at),
+                member(&start.role, &start.session),
+            );
+        }
+    }
 }
 
 /// `CannotSimulate` for the verb `verb` of `role` without a twin entry.
@@ -692,6 +715,18 @@ fn reading_entry(
     let level = kind.reading(reading).is_some_and(|declared| {
         declared.class == ReadingClass::Level && declared.derived.is_none()
     });
+    // An aggregate reading's entry is the twin's aggregate primitives (contract change P3-C1).
+    if kind.resources.aggregate(reading).is_some() {
+        let served = kind
+            .resources
+            .twin_aggregates
+            .iter()
+            .any(|(name, _)| name == reading);
+        if !served {
+            found.refuse(PreflightKind::CannotSimulate, at, member(role, reading));
+        }
+        return;
+    }
     if level && !twin.readings.iter().any(|entry| entry.reading == *reading) {
         found.refuse(PreflightKind::CannotSimulate, at, member(role, reading));
     }

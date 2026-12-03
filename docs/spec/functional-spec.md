@@ -1740,6 +1740,16 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | CSV 변환의 슬롯 꼴, 대응표 판 4 | `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」 | SLOT-N3(구현함) | `scenario-csv.md`의 「SLOT-N3 (구현)」. CSV의 슬롯은 `slot W` step과 순서 기대·끝 읽기로 바뀌고, 바꾼 테스트마다 `on fail continue`가 붙는다. 대응표 판 4 |
 | 화면: 슬롯의 명목 구간과 실측, 넘김 표시 | 설계 6.10, `hbs_view_steps.md`·`hbs_view_diagram.md`·`hbs_view_results.md`·`hbs_view_run.md`의 「SLOT-G」 | SLOT-G(구현함) | 단계 보기: 슬롯 카드의 길이 칩(`명목 · 10 ms`, `격자 · …`), 고른 카드의 슬롯 레인(step 전체의 명목 구간, 창 레인과 같은 축, 격자의 잇는 표식, 끝 읽기의 표식), `slot` 줄 행과 그 계획 낱말, 순서 기대의 `k번째 사건`, `끝 읽기`. 다이어그램: `slot` 줄 행의 명목 막대(`SlotBar`, 기준 `슬롯 시작`, 격자), 구간 안의 순서 기대 줄과 막대 끝의 끝 읽기, 범례 `슬롯 (명목)`. 계획 보기는 명목만 그린다(측정이 아님). 실측과 넘김은 기록에서: 결과 보기의 테스트 행(판정 그대로, 곁에 `슬롯 시간 넘김`)과 넘긴 슬롯마다의 경고 행(`슬롯 시간 넘김 · 2 ms · 줄이 늦음`, 자리), 파일 범위의 넘김, 판정 줄 근거의 `k번째 사건`과 `끝 읽기 · E 뒤 2 ms에 요청`. 실행 패널의 끝 사실 행(`hbs run`의 줄 2f와 같은 사실). 판정 줄 없는 슬롯의 넘김도 보인다. 배치·레인·칩의 모양은 소유자 확인 필요 |
 
+### 4.9 계약은 있고 구현은 아직인 것 (3단계 세션·집계·아티팩트·비밀, 계약 변경 P3-C1)
+
+4.6절과 같은 꼴이다. 세션 자원, 집계 읽기, 아티팩트, 비밀과 가림([ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md), [ADR 0062](../adr/0062-secrets-and-masking.md))은 계약과 손 기준(`fixtures/s15/session/`)이 병합되었다. 선언과 언어는 P3-N1이 구현했다. 실행(엔진, 쌍둥이, 전송, 기록, 호스트)은 아직이다: 그 줄이 든 계획은 결합의 단계 거부 `not-in-this-stage`(`쓸 수 없음(이 단계에 없음)`)로 어느 대상에서도 시작하지 않고, 엔진도 그 계획을 받지 않는다(이중 방어).
+
+| 기능 | 계약 | 구현 꾸러미 | 지금 판에서 |
+|---|---|---|---|
+| 타입 파일의 선언: 세션(`[session.<s>]`, `resides`, `ends`, `max_live`, `update`, 필드, `stopped_by`, 표 인자 `columns`), 집계 읽기 `aggregate = { of, over }`, 민감한 읽기 `sensitive`, `secret` 인자, 스트림의 `max_rate`, 동작과 세션의 `artifacts`, 쌍둥이의 세션과 집계 원시 | `hbs_catalog.md`·`hbs_schema.md`의 「P3-C1」 | P3-N1(구현함) | 복호기가 모든 키를 읽고 사례 마흔일곱의 지적(`session-stop-unfit`, `aggregate-invalid` 포함)을 낸다. 값은 `DeviceType::resources`다. 세션은 멤버 명령으로 카탈로그와 검색에 선다. 그룹의 `param NAME secret`은 비밀 인자다. 코드 명령과 드라이버 설정의 `secret`은 P3-C2·C4 |
+| 언어: `update HANDLE ARGS`, 핸들 읽기 `h.state`·`h.<필드>`, `$secret.<이름>`, 키워드 34개 | `hbs_script.md` 33절, `hbs_plan.md`의 「P3-C1」 | P3-N1(구현함) | 해석기, 표준 꼴, 토큰, 삽입 규칙, 키워드 항목, 작성 목록(`update`와 세션의 `start` 행), 완성(세션, 핸들, `update` 인자, `state`와 필드, `$secret.`)이 새 꼴을 안다. 결합이 세션의 `start`·`update`·핸들 읽기·비밀을 묶고 진단 열하나(`handle-is-role`, `handle-not-session`, `update-not-allowed`, `session-never-finishes`, `session-max-live`, `attach-no-artifact`, `capture-lines-exceeded`, `secret-literal`, `secret-flow`, `table-file-missing`, `table-file-invalid`)를 낸다. 표 파일의 꼴 검사는 함수로 있고, 결합이 파일을 읽는 입력은 P3-C2다. 그 줄과 집계 읽기·민감한 읽기의 줄은 단계 거부다 |
+| 실행: 세션의 시작·갱신·읽기·정지, 안전 계획, 집계의 근거와 판정 불가, 비밀의 저장소와 가림, 아티팩트, 기록 판 7 | ADR 0061·0062, P3-C2·C3·C4의 계약 | P3-N2, P3-N4, P3-N6 | 없음: 단계 거부 |
+
 ## 5. 수용 항목에서 기능으로
 
 [수용 체크리스트](requirements.md#4-수용-체크리스트)의 항목마다 그것이 나오는 기능과 4절의 자리다. 1절의 검증 칸에서 모았다.

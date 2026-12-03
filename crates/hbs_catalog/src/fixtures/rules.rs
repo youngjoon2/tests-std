@@ -438,6 +438,7 @@ fn kind_of(safe: &SafeOf, verbs: &[VerbOf]) -> DeviceType {
             )],
             rules: Vec::new(),
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 

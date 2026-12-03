@@ -454,6 +454,7 @@ fn check_value(document: &TextDocument, value: &Spanned<ValueExpr>) -> Result<()
                     let path: Vec<&str> = path.iter().map(Name::as_str).collect();
                     format!("$dut.{}", path.join("."))
                 }
+                Reference::Secret { name } => format!("$secret.{}", name.as_str()),
             };
             prop_assert_eq!(text, spelled);
         }
@@ -671,6 +672,14 @@ fn parts(document: &TextDocument, node: &Node) -> Result<Vec<ByteRange>, TestCas
             argument_parts(document, &start.args, &mut parts)?;
             check_name(document, &start.handle)?;
             parts.push(start.handle.range);
+        }
+        NodeKind::Update(update) => {
+            check_name(document, &update.handle)?;
+            parts.push(update.handle.range);
+            if let Some(primary) = &update.primary {
+                value(primary, &mut parts)?;
+            }
+            argument_parts(document, &update.args, &mut parts)?;
         }
         NodeKind::Within(within) => {
             for duration in within.delay.iter().chain([&within.length]) {

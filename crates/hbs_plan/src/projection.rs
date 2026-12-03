@@ -76,8 +76,14 @@ pub enum ProjectedKind {
     Operator { length: Length },
     /// `let` outside a window.
     Let { slot: SlotId },
-    /// `start`: it opens a resource lane.
+    /// `start`: it opens a resource lane (a stream's or a session's).
     Start(ProjectedStart),
+    /// `update h`: a tick on the lane of the session `slot` holds, with the windows under it
+    /// (contract change P3-C1).
+    Update {
+        slot: SlotId,
+        windows: Vec<ProjectedWindow>,
+    },
     /// `stop h`: it closes the lane of the handle `slot`.
     Stop { slot: SlotId },
     /// `attach h`.
@@ -119,6 +125,7 @@ pub struct ProjectedAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectedStart {
     pub role: Name,
+    /// The stream, or the session of a session's `start` (contract change P3-C1).
     pub stream: Name,
     /// The handle.
     pub slot: SlotId,
@@ -309,8 +316,9 @@ fn lanes(sections: &[&[PlanNode]]) -> HashMap<StepRef, SourceMap> {
             PlanNodeKind::Stop { slot } => {
                 stops.insert(*slot, node.source);
             }
-            PlanNodeKind::Start(start) => {
-                if let Some(source) = stops.get(&start.slot) {
+            PlanNodeKind::Start(crate::PlanStart { slot, .. })
+            | PlanNodeKind::StartSession(crate::session::PlanSessionStart { slot, .. }) => {
+                if let Some(source) = stops.get(slot) {
                     result.insert(node.step.clone(), *source);
                 }
             }
@@ -364,6 +372,22 @@ fn parts(
                         .map_or(Lane::Held, Lane::Stopped),
                     windows: windows(&start.windows)?,
                 }),
+                // A session's `start` has a lane as a stream's (contract change P3-C1): `stream`
+                // names the session.
+                PlanNodeKind::StartSession(start) => ProjectedKind::Start(ProjectedStart {
+                    role: start.role.clone(),
+                    stream: start.session.clone(),
+                    slot: start.slot,
+                    lane: lanes
+                        .get(&node.step)
+                        .copied()
+                        .map_or(Lane::Held, Lane::Stopped),
+                    windows: windows(&start.windows)?,
+                }),
+                PlanNodeKind::Update(update) => ProjectedKind::Update {
+                    slot: update.slot,
+                    windows: windows(&update.windows)?,
+                },
                 PlanNodeKind::Stop { slot } => ProjectedKind::Stop { slot: *slot },
                 PlanNodeKind::Attach { slot } => ProjectedKind::Attach { slot: *slot },
                 PlanNodeKind::Window(value) => ProjectedKind::Window(window(value)?),

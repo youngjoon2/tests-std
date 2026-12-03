@@ -315,6 +315,25 @@ pub(crate) struct Binder<'a> {
     /// Whether the line about to be bound follows a step with a slot in its list: a `step`
     /// line with a slot then starts on the grid (ADR 0067). Set by [`Binder::listed_line`].
     pub(crate) grid: bool,
+    /// What each handle holds: a stream, or a session of a role (contract change P3-C1).
+    pub(crate) handles: Vec<(SlotId, HandleOf)>,
+    /// The node range of the line being bound: where the stage refusal of a part of it stands.
+    pub(crate) current: Option<ByteRange>,
+    /// The lines the stage refusal `not-in-this-stage` was given for, once each.
+    pub(crate) refused_lines: Vec<(usize, ByteRange)>,
+    /// The starts of the streams that declare `max_rate`, for the capture estimate.
+    pub(crate) captures: Vec<crate::plan::Capture>,
+}
+
+/// What a handle holds (contract change P3-C1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum HandleOf {
+    Stream,
+    /// A session: the role of the run and the session's name.
+    Session {
+        role: Name,
+        session: Name,
+    },
 }
 
 impl<'a> Binder<'a> {
@@ -390,7 +409,74 @@ impl<'a> Binder<'a> {
             holds: Vec::new(),
             arg_place: None,
             grid: false,
+            handles: Vec::new(),
+            current: None,
+            refused_lines: Vec::new(),
+            captures: Vec::new(),
         }
+    }
+
+    /// The stage refusal `not-in-this-stage` on the line being bound (contract change P3-C1),
+    /// once per line.
+    pub(crate) fn stage_refuse(&mut self, ctx: &Ctx) {
+        if let Some(range) = self.current {
+            self.stage_refuse_at(ctx, range);
+        }
+    }
+
+    /// The stage refusal on the line of `range`, once per line.
+    pub(crate) fn stage_refuse_at(&mut self, ctx: &Ctx, range: ByteRange) {
+        let at = ctx.at.unwrap_or(range);
+        if self.refused_lines.contains(&(ctx.file, at)) {
+            return;
+        }
+        self.refused_lines.push((ctx.file, at));
+        self.findings.report(ctx.file, PlanKind::NotInThisStage, at);
+    }
+
+    /// What the handle `slot` holds. `None` for a slot no `start` made.
+    pub(crate) fn handle_of(&self, slot: SlotId) -> Option<&HandleOf> {
+        self.handles
+            .iter()
+            .find(|(id, _)| *id == slot)
+            .map(|(_, held)| held)
+    }
+
+    /// Whether the `let` slot `slot` read a sensitive reading (ADR 0062).
+    pub(crate) fn is_sensitive(&self, slot: SlotId) -> bool {
+        self.slots
+            .iter()
+            .any(|found| found.id == slot && found.sensitive)
+    }
+
+    /// Marks the `let` slot `slot` as one that read a sensitive reading.
+    pub(crate) fn mark_sensitive(&mut self, slot: SlotId) {
+        for found in &mut self.slots {
+            if found.id == slot {
+                found.sensitive = true;
+            }
+        }
+    }
+
+    /// Whether `name` is a role name of the lines of `ctx`: a role of the file's `uses` lines, or
+    /// in a group a role parameter (`handle-is-role`).
+    pub(crate) fn is_role_name(&self, ctx: &Ctx, name: &Name) -> bool {
+        match &ctx.roles {
+            Roles::File => self.roles.iter().any(|slot| slot.name == name),
+            Roles::Group(map) => map.iter().any(|(param, _)| param == name),
+        }
+    }
+
+    /// The role of the run named `name`, bound.
+    pub(crate) fn run_role(&self, name: &Name) -> Option<BoundRole<'a>> {
+        let slot = self.roles.iter().find(|slot| slot.name == name)?;
+        Some(BoundRole {
+            name: slot.name,
+            kind: slot.bound?,
+            needs: slot.needs,
+            position: slot.position,
+            safe: slot.safe,
+        })
     }
 
     /// A finding of the lines of `ctx` on `range`. A kind whose words name what the range
@@ -522,6 +608,7 @@ impl<'a> Binder<'a> {
             value_type,
             step,
             source,
+            sensitive: false,
         });
         Some(id)
     }
@@ -638,6 +725,13 @@ impl<'a> Binder<'a> {
     /// or a `never` outside a window, a hold outside a window), has no node and no finding of
     /// the binding.
     pub(crate) fn line(&mut self, ctx: &Ctx, node: &'a Node) -> Option<PlanNode> {
+        let outer = self.current.replace(node.range);
+        let bound = self.line_here(ctx, node);
+        self.current = outer;
+        bound
+    }
+
+    fn line_here(&mut self, ctx: &Ctx, node: &'a Node) -> Option<PlanNode> {
         self.visits = self.visits.saturating_add(1);
         match &node.kind {
             NodeKind::Action(action) => self.action(ctx, node, action),
@@ -692,8 +786,10 @@ impl<'a> Binder<'a> {
             }
             NodeKind::Attach(handle) => {
                 let slot = self.handle(ctx, handle, false)?;
+                self.attach_artifacts(ctx, slot, handle.range);
                 self.node(ctx, node, PlanNodeKind::Attach { slot })
             }
+            NodeKind::Update(update) => self.update(ctx, node, update),
             NodeKind::Repeat(count) => self.repeat(ctx, node, count),
             NodeKind::ForEach { variable, values } => self.for_each(ctx, node, variable, values),
             NodeKind::Step(title) => self.step_block(ctx, node, title.as_ref()),
@@ -946,6 +1042,9 @@ impl<'a> Binder<'a> {
             SlotKind::Let,
             bound.value_type.clone(),
         )?;
+        if bound.sensitive {
+            self.mark_sensitive(slot);
+        }
         self.declare(
             &name.value,
             Named::Slot {
@@ -979,7 +1078,10 @@ impl<'a> Binder<'a> {
             self.report(ctx, PlanKind::LetDuplicate, name.range);
             return None;
         }
-        let bound = self.source(ctx, source, node.range)?;
+        let outer = self.current.replace(node.range);
+        let bound = self.source(ctx, source, node.range);
+        self.current = outer;
+        let bound = bound?;
         if !self.sampled(ctx, &bound) {
             return None;
         }
@@ -990,6 +1092,9 @@ impl<'a> Binder<'a> {
             SlotKind::Let,
             bound.value_type.clone(),
         )?;
+        if bound.sensitive {
+            self.mark_sensitive(slot);
+        }
         self.declare(
             &name.value,
             Named::Slot {

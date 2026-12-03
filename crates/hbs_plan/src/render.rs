@@ -332,6 +332,26 @@ impl Writer<'_> {
                 self.line(depth, &text);
                 self.windows(depth + 1, &start.windows);
             }
+            PlanNodeKind::StartSession(start) => {
+                let text = format!(
+                    "start session {}.{}{} as {}{at}",
+                    start.role.as_str(),
+                    start.session.as_str(),
+                    self.args(&start.args),
+                    self.slot(start.slot)
+                );
+                self.line(depth, &text);
+                self.windows(depth + 1, &start.windows);
+            }
+            PlanNodeKind::Update(update) => {
+                let text = format!(
+                    "update {}{}{at}",
+                    self.slot(update.slot),
+                    self.args(&update.args)
+                );
+                self.line(depth, &text);
+                self.windows(depth + 1, &update.windows);
+            }
             PlanNodeKind::Stop { slot } => {
                 let text = format!("stop {}{at}", self.slot(*slot));
                 self.line(depth, &text);
@@ -532,6 +552,19 @@ impl Writer<'_> {
                 text
             }
             ObservedSource::Slot(slot) => self.slot(*slot),
+            ObservedSource::Handle(read) => {
+                let field = match &read.field {
+                    crate::session::HandleField::State => " state".to_owned(),
+                    crate::session::HandleField::Field(field) => {
+                        format!(" field {}", field.as_str())
+                    }
+                };
+                let mut text = format!("handle {}{field} level", self.slot(read.slot));
+                if let Some(period) = read.poll_period {
+                    let _ = write!(text, " poll {}", nanos_text(period));
+                }
+                text
+            }
         }
     }
 
@@ -550,6 +583,12 @@ impl Writer<'_> {
             PlanValue::Dut { path, value } => format!("$dut.{path}({})", value_text(value)),
             PlanValue::Slot(slot) => self.slot(*slot),
             PlanValue::Default(value) => format!("default({})", value_text(value)),
+            PlanValue::Secret(crate::session::SecretSource::Stored(name)) => {
+                format!("secret({})", name.as_str())
+            }
+            PlanValue::Secret(crate::session::SecretSource::Sensitive(slot)) => {
+                format!("sensitive({})", self.slot(*slot))
+            }
         }
     }
 
@@ -765,6 +804,7 @@ mod tests {
             diagnostics,
             foreign: Vec::new(),
             suite: None,
+            captures: Vec::new(),
         })
     }
 

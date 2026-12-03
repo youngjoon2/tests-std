@@ -203,6 +203,7 @@ fn a_twin_holds_its_lists_and_a_twin_reading_no_otherwise() {
             streams: Vec::new(),
             units: Vec::new(),
             twin: Some(whole()),
+            resources: hbs_catalog::session::ResourceDecls::none(),
         }
     );
 }
