@@ -5,8 +5,8 @@
 
 use hbs_plan::session::{SessionPlanError, capture_items};
 use hbs_schema::Nanos;
-use hbs_schema::fixtures::{decimal, unit};
 use hbs_schema::Quantity;
+use hbs_schema::fixtures::{decimal, unit};
 
 const PLAN_REFUSED_HBT: &str =
     include_str!("../../../../fixtures/s15/session/syntax/plan-refused.hbt");
@@ -47,9 +47,15 @@ fn the_hand_table_of_the_binding_findings_is_placed_on_its_file() {
         assert_eq!(*layer, "binding", "{line}");
         let expected = match *kind {
             "attach-no-artifact" | "capture-lines-exceeded" => "warning",
-            "handle-is-role" | "handle-not-session" | "update-not-allowed"
-            | "stop-without-start" | "session-never-finishes" | "session-max-live"
-            | "secret-literal" | "secret-flow" | "then-needs-event" => "error",
+            "handle-is-role"
+            | "handle-not-session"
+            | "update-not-allowed"
+            | "stop-without-start"
+            | "session-never-finishes"
+            | "session-max-live"
+            | "secret-literal"
+            | "secret-flow"
+            | "then-needs-event" => "error",
             other => panic!("no binding kind of P3-C1: {other}"),
         };
         assert_eq!(*severity, expected, "{line}");
@@ -70,7 +76,10 @@ fn the_hand_table_of_the_binding_findings_is_placed_on_its_file() {
             .map(str::len)
             .sum();
         assert_eq!(start, line_start + column - 1, "{line}");
-        assert!(start < end && !PLAN_REFUSED_HBT[start..end].contains('\n'), "{line}");
+        assert!(
+            start < end && !PLAN_REFUSED_HBT[start..end].contains('\n'),
+            "{line}"
+        );
         assert!(start >= last, "{line}");
         last = start;
         kinds.push(*kind);

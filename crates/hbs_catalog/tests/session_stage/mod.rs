@@ -6,8 +6,8 @@
 
 use hbs_catalog::decode_type;
 use hbs_catalog::session::{
-    Ends, MAX_ARTIFACT_BYTES, MAX_LIVE_SESSIONS, MAX_TABLE_ROWS, ResourceDecls, ResourceError,
-    Resides, STATE, SessionState, decode_resources, state_field,
+    Ends, MAX_ARTIFACT_BYTES, MAX_LIVE_SESSIONS, MAX_TABLE_ROWS, Resides, ResourceDecls,
+    ResourceError, STATE, SessionState, decode_resources, state_field,
 };
 use hbs_schema::fixtures::name;
 use hbs_schema::{UnitTable, ValueType};
@@ -114,8 +114,9 @@ fn layer_of(kind: &str) -> &'static str {
             "structure"
         }
         "member-duplicate" | "member-unknown" | "param-unknown" | "field-unknown"
-        | "twin-name-unknown" | "twin-incomplete" | "session-stop-unfit"
-        | "aggregate-invalid" => "binding",
+        | "twin-name-unknown" | "twin-incomplete" | "session-stop-unfit" | "aggregate-invalid" => {
+            "binding"
+        }
         other => panic!("no kind of the cases: {other}"),
     }
 }
@@ -177,15 +178,30 @@ fn the_decoder_of_the_declarations_is_a_skeleton() {
 /// state field that would take `unknown` as a value a condition can be true of.
 #[test]
 fn the_words_and_bounds_are_the_contracts() {
-    let words: Vec<&str> = SessionState::ALL.iter().map(|state| state.as_str()).collect();
-    assert_eq!(words, ["running", "finished", "failed", "stopped", "unknown"]);
+    let words: Vec<&str> = SessionState::ALL
+        .iter()
+        .map(|state| state.as_str())
+        .collect();
+    assert_eq!(
+        words,
+        ["running", "finished", "failed", "stopped", "unknown"]
+    );
     for state in SessionState::ALL {
         assert_eq!(SessionState::parse(state.as_str()), Some(state));
     }
     assert_eq!(SessionState::parse("Running"), None);
-    assert_eq!([Resides::Adapter.as_str(), Resides::Device.as_str()], ["adapter", "device"]);
-    assert_eq!([Ends::UntilStop.as_str(), Ends::ByItself.as_str()], ["until_stop", "self"]);
-    assert_eq!((MAX_LIVE_SESSIONS, MAX_ARTIFACT_BYTES, MAX_TABLE_ROWS), (16, 1 << 30, 100_000));
+    assert_eq!(
+        [Resides::Adapter.as_str(), Resides::Device.as_str()],
+        ["adapter", "device"]
+    );
+    assert_eq!(
+        [Ends::UntilStop.as_str(), Ends::ByItself.as_str()],
+        ["until_stop", "self"]
+    );
+    assert_eq!(
+        (MAX_LIVE_SESSIONS, MAX_ARTIFACT_BYTES, MAX_TABLE_ROWS),
+        (16, 1 << 30, 100_000)
+    );
     let field = state_field();
     assert_eq!(field.name, name(STATE));
     assert_eq!(

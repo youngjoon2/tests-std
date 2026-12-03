@@ -83,9 +83,9 @@ mod schema;
 #[cfg(feature = "fixtures")]
 mod search;
 #[cfg(feature = "fixtures")]
-mod session_stage;
-#[cfg(feature = "fixtures")]
 mod search_rules;
+#[cfg(feature = "fixtures")]
+mod session_stage;
 #[cfg(feature = "fixtures")]
 mod std_decode;
 #[cfg(feature = "fixtures")]

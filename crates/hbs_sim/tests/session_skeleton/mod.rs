@@ -134,11 +134,7 @@ fn the_hand_timeline_keeps_its_rules() {
                         times.insert(0, *from);
                         times.push(*to);
                         let gap = times.windows(2).map(|pair| pair[1] - pair[0]).max();
-                        assert_eq!(
-                            value(row, "max_gap").map(nanos),
-                            gap,
-                            "{case}: {row:?}"
-                        );
+                        assert_eq!(value(row, "max_gap").map(nanos), gap, "{case}: {row:?}");
                     }
                 }
                 other => panic!("{case}: no line `{other}`"),

@@ -58,7 +58,11 @@ fn the_parser_of_this_stage_refuses_each_update_line_only() {
 #[test]
 fn the_refused_file_is_refused_at_this_stage_only_for_its_new_lines() {
     let mut expected = update_heads(REFUSED_HBT);
-    expected.push((18, "line-invalid", "bus.unlock key=$secret.diag.key".to_owned()));
+    expected.push((
+        18,
+        "line-invalid",
+        "bus.unlock key=$secret.diag.key".to_owned(),
+    ));
     expected.sort();
     let mut found = found(REFUSED_HBT);
     found.sort();
@@ -88,11 +92,7 @@ fn assert_diag_places(text: &str, diag: &str) {
             panic!("a range: {line}");
         };
         let (row, column, start, end) = (number(row), number(column), number(start), number(end));
-        let line_start: usize = text
-            .split_inclusive('\n')
-            .take(row - 1)
-            .map(str::len)
-            .sum();
+        let line_start: usize = text.split_inclusive('\n').take(row - 1).map(str::len).sum();
         assert_eq!(start, line_start + column - 1, "{line}");
         assert!(start < end, "{line}");
         assert!(!text[start..end].contains('\n'), "{line}");
