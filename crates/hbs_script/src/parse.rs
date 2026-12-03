@@ -417,6 +417,34 @@ impl<'d> Reader<'d> {
         let Some(head) = head else {
             return Err((PlainKind::UnknownKeyword, first));
         };
+        // Section 32.3 (ADR 0067): a `slot` line in any place but the first line of a step,
+        // and a `then` line in any place but under an `expect` line of a window, say so. A
+        // `then` line takes no line under it.
+        match head {
+            Head::Keyword(Keyword::Slot) => {
+                let first_of_step = parent.is_some_and(|node| {
+                    let pending = &self.pending[node];
+                    matches!(pending.kind, NodeKind::Step(_)) && pending.children.is_empty()
+                });
+                if !first_of_step {
+                    return Err((PlainKind::SlotNotFirst, range));
+                }
+            }
+            Head::Keyword(Keyword::Then) if !matches!(parent_kind, Some(NodeKind::Then(_))) => {
+                let grandparent = self
+                    .chain
+                    .len()
+                    .checked_sub(2)
+                    .and_then(|at| self.chain.get(at))
+                    .map(|&node| &self.pending[node].kind);
+                let in_window =
+                    matches!(grandparent, Some(NodeKind::Within(_) | NodeKind::Slot(_)));
+                if !(in_window && accepts(parent_kind, head)) {
+                    return Err((PlainKind::ThenNeedsExpect, range));
+                }
+            }
+            _ => {}
+        }
         if !accepts(parent_kind, head) {
             // Section 19.1: a window does not take a person line, and says why (design 6.6,
             // package FX-ASK1).
@@ -461,7 +489,14 @@ impl<'d> Reader<'d> {
             },
             range,
         };
-        line.read(head)
+        let typed = line.read(head)?;
+        // Section 32.3: an end read stands under a `slot` line only.
+        if let Some(at_end) = typed.at_end()
+            && !matches!(parent_kind, Some(NodeKind::Slot(_)))
+        {
+            return Err((PlainKind::AtEndNeedsSlot, at_end));
+        }
+        Ok(typed)
     }
 
     /// The findings of a typed line that its text alone or its place among the other lines
@@ -474,7 +509,8 @@ impl<'d> Reader<'d> {
         }
         let source = self.source;
         let parent_kind = parent.map(|node| &self.pending[node].kind);
-        let in_window = matches!(parent_kind, Some(NodeKind::Within(_)));
+        // A slot is a window to the lines under it (section 32.3, design 6.5).
+        let in_window = matches!(parent_kind, Some(NodeKind::Within(_) | NodeKind::Slot(_)));
         let mut found = Vec::new();
         match kind {
             NodeKind::Version(number) if number.value != 1 => {
@@ -734,7 +770,8 @@ pub(crate) fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
                 Keyword::Teardown,
             ]) || is_body(head)
         }
-        NodeKind::Step(_) | NodeKind::Repeat(_) => is_body(head),
+        NodeKind::Step(_) => is_body(head) || keyword(&[Keyword::Slot]),
+        NodeKind::Repeat(_) => is_body(head),
         NodeKind::ForEach { .. } => keyword(&[Keyword::In]) || is_body(head),
         // Design 6.6: a loop stands in a body, a step or a group, not in a section.
         NodeKind::Setup | NodeKind::Teardown => {
@@ -743,12 +780,19 @@ pub(crate) fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
         NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) => {
             head == Head::ArgumentLine || keyword(&[Keyword::Within])
         }
-        NodeKind::Within(_) => keyword(&[
+        // Section 32.3: a slot takes the lines a window takes. Only the first line of a step
+        // is a slot (`form` and the insertion rules look at the siblings).
+        NodeKind::Within(_) | NodeKind::Slot(_) => keyword(&[
             Keyword::Expect,
             Keyword::Always,
             Keyword::Never,
             Keyword::Let,
         ]),
+        // A `then` line stands under an `expect` without a hold and without an end read, of a
+        // window (`form` and the insertion rules look at the line above the `expect`).
+        NodeKind::Expect(judge) => {
+            judge.hold.is_none() && judge.at_end.is_none() && keyword(&[Keyword::Then])
+        }
         _ => false,
     }
 }
@@ -783,6 +827,8 @@ pub(crate) fn typed_head(kind: &NodeKind) -> Option<Head> {
         OnFail(_) => Keyword::On,
         Watch { .. } => Keyword::Watch,
         Step(_) => Keyword::Step,
+        Slot(_) => Keyword::Slot,
+        Then(_) => Keyword::Then,
         Let { .. } => Keyword::Let,
         Call(_) => Keyword::Call,
         Start(_) => Keyword::Start,

@@ -2,22 +2,25 @@
 //! line `slot W`, the ordered expectation's child line `then C` and the end read
 //! `expect C at end`.
 //!
-//! The words and the value of the head line are real. The parser does not read the forms yet:
-//! a `slot` or `then` line is `unknown-keyword` and the words `at end` stay what the line's
-//! form makes of them, until package SLOT-N1 adds the nodes (`NodeKind::Slot`,
-//! `NodeKind::Then`, `Judge::at_end`), the keywords and the findings `slot-not-first`,
-//! `then-needs-expect` and `at-end-needs-slot` (`hbs_script.md` 32.3).
+//! The parser reads them (package SLOT-N1): a `slot` line is [`NodeKind::Slot`], a `then`
+//! line [`NodeKind::Then`], and the words `at end` of an `expect` line are
+//! [`Judge::at_end`](crate::Judge::at_end). A line in a place that does not take it is
+//! `slot-not-first`, `then-needs-expect` or `at-end-needs-slot` (`hbs_script.md` 32.3 and
+//! 32.4). What the time means is the plan's and the engine's.
+//!
+//! [`NodeKind::Slot`]: crate::NodeKind::Slot
+//! [`NodeKind::Then`]: crate::NodeKind::Then
 
 use hbs_schema::Spanned;
 
 use crate::node::ValueExpr;
 
-/// The head word of a step's slot line (design 6.2). A keyword a person writes; package
-/// SLOT-N1 adds it to [`Keyword`](crate::Keyword) with [`THEN`].
+/// The head word of a step's slot line (design 6.2): [`Keyword::Slot`](crate::Keyword::Slot).
 pub const SLOT: &str = "slot";
 
-/// The head word of an ordered expectation's child line (design 6.5). After a condition the
-/// word stays reserved (`then-reserved`).
+/// The head word of an ordered expectation's child line (design 6.5):
+/// [`Keyword::Then`](crate::Keyword::Then). After a condition the word stays reserved
+/// (`then-reserved`).
 pub const THEN: &str = "then";
 
 /// The two words after the condition of an end read, as the line's last two tokens.

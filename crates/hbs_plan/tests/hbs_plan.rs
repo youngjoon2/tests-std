@@ -74,7 +74,7 @@ mod selection;
 #[cfg(feature = "fixtures")]
 mod skeleton;
 #[cfg(feature = "fixtures")]
-mod slot_skeleton;
+mod slot_plan;
 #[cfg(feature = "fixtures")]
 mod stage2_fixtures;
 #[cfg(feature = "fixtures")]

@@ -49,7 +49,7 @@ fn timeline(s: &str, reg: &Registry) -> Vec<(String, String, Vec<u64>)> {
     let mut slots = vec![];
     for test in projection.tests {
         for step in test.body {
-            let ProjectedKind::Step { title, parts } = step.kind else {
+            let ProjectedKind::Step { title, parts, .. } = step.kind else {
                 panic!("{step:?}")
             };
             let waits = parts
@@ -381,7 +381,7 @@ fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
         .body
         .iter()
         .map(|step| {
-            let ProjectedKind::Step { title, parts } = &step.kind else {
+            let ProjectedKind::Step { title, parts, .. } = &step.kind else {
                 panic!("slot missing")
             };
             let [part] = parts.as_slice() else {

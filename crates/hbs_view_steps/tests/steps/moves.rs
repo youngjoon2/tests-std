@@ -71,6 +71,7 @@ pub(super) fn sweep(lines: &[hbs_text::Line], after: usize) -> hbs_plan::Project
     let mut step = wait(&lines[4], 0);
     step.kind = ProjectedKind::Step {
         title: Some("Check".into()),
+        slot: None,
         parts: vec![wait(&lines[5], 2_000_000_000)],
     };
     let mut repeated = wait(&lines[1], 0);

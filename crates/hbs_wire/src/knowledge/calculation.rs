@@ -1,8 +1,9 @@
 //! Wire output of the same static plan that supplies the Studio cards.
 use super::{Snapshot, mcp::Fault};
+use hbs_plan::step_slot::PlannedAnchor;
 use hbs_plan::{
     Count, Length, LengthUnknown, MarkMode, Plan, Projected, ProjectedKind, ProjectedMark,
-    ProjectedWindow, WindowAnchor,
+    ProjectedSlot, ProjectedWindow, WindowAnchor,
 };
 use hbs_text::TextDocument;
 use serde_json::{Value, json};
@@ -25,6 +26,9 @@ fn mark(m: &ProjectedMark) -> Value {
         MarkMode::Never => json!({"kind":"never"}),
         MarkMode::Let { slot } => json!({"kind":"let","slot":slot.0}),
         MarkMode::Expect { hold } => json!({"kind":"expect","hold":hold.map(length)}),
+        // ADR 0067: the k-th line of an ordered expectation, and an end read.
+        MarkMode::Ordered { ordinal } => json!({"kind":"ordered","ordinal":ordinal}),
+        MarkMode::EndRead => json!({"kind":"end_read"}),
     };
     json!({"line":m.step.line,"mode":mode})
 }
@@ -35,6 +39,15 @@ fn window(w: &ProjectedWindow) -> Value {
         WindowAnchor::Call => "call",
     };
     json!({"line":w.step.line,"anchor":anchor,"delay":w.delay.map(length),"length":length(w.length),"full":w.full,"marks":w.marks.iter().map(mark).collect::<Vec<_>>()})
+}
+/// The slot of a step (ADR 0067): its length, the plan's anchor, its start in its chain and its
+/// marks.
+fn step_slot(s: &ProjectedSlot) -> Value {
+    let anchor = match s.anchor {
+        PlannedAnchor::Start => "start",
+        PlannedAnchor::Grid => "grid",
+    };
+    json!({"length":length(s.length),"anchor":anchor,"from":length(s.from),"marks":s.marks.iter().map(mark).collect::<Vec<_>>()})
 }
 fn windows(ws: &[ProjectedWindow]) -> Vec<Value> {
     ws.iter().map(window).collect()
@@ -50,7 +63,7 @@ fn parts(nodes: &[Projected]) -> Vec<Value> {
  ProjectedKind::Start(s)=>json!({"kind":"start","role":s.role.as_str(),"stream":s.stream.as_str(),"slot":s.slot.0,"windows":windows(&s.windows)}),
  ProjectedKind::Stop{slot}=>json!({"kind":"stop","slot":slot.0}),ProjectedKind::Attach{slot}=>json!({"kind":"attach","slot":slot.0}),
  ProjectedKind::Window(w)=>json!({"kind":"window","window":window(w)}),
- ProjectedKind::Step{title,parts:children}=>json!({"kind":"step","title":title,"parts":parts(children)}),
+ ProjectedKind::Step{title,slot,parts:children}=>json!({"kind":"step","title":title,"slot":slot.as_ref().map(step_slot),"parts":parts(children)}),
  ProjectedKind::Call(c)=>json!({"kind":"call","name":c.name.as_str(),"parts":parts(&c.parts),"windows":windows(&c.windows)}),
  ProjectedKind::Repeat{count,parts:children}=>{let count=match count{Count::Known(n)=>json!(n),Count::Slot(s)=>json!({"slot":s.0})};json!({"kind":"repeat","count":count,"parts":parts(children)})},
  ProjectedKind::ForEach{slot,values,parts:children}=>json!({"kind":"for_each","slot":slot.0,"count":values.len(),"parts":parts(children)}),

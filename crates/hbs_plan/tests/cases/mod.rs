@@ -613,6 +613,9 @@ fn part_lines(plan: &Plan) -> Vec<u32> {
                     WindowEntry::Let(other) => {
                         panic!("the stage-1 binding makes no `let`: {other:?}")
                     }
+                    WindowEntry::Ordered(other) => {
+                        panic!("the stage-1 binding makes no ordered expectation: {other:?}")
+                    }
                 }));
             }
         }

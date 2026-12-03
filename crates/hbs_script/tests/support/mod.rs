@@ -25,6 +25,7 @@ pub fn unheld(condition: Condition) -> Judge {
     Judge {
         condition,
         hold: None,
+        at_end: None,
     }
 }
 

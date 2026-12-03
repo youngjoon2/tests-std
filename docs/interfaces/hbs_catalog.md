@@ -1614,7 +1614,7 @@ pub const KEYWORD_ENTRIES: [KeywordEntry; 31];                                  
 pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                   // 진짜
 ```
 
-- `KEYWORD_ENTRIES`는 줄 머리 키워드 31개마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`). 끝의 둘 `ask`, `operator`는 사람의 줄의 머리 키워드이고 FX-ASK2가 더했다(그 전에는 `hbs_script::PersonKeyword`로 따로 있었고, FX-ASK2가 그것을 지웠다). 영어 글(`words_in`)도 같은 차례로 있다.
+- `KEYWORD_ENTRIES`는 줄 머리 키워드 33개(SLOT-N1 전에는 31개)마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`). 끝의 둘 `ask`, `operator`는 사람의 줄의 머리 키워드이고 FX-ASK2가 더했다(그 전에는 `hbs_script::PersonKeyword`로 따로 있었고, FX-ASK2가 그것을 지웠다). 영어 글(`words_in`)도 같은 차례로 있다.
 - 제목과 도움말은 아래 표의 글 그대로다. 글은 설계의 문장에서 옮겼고 새 뜻을 짓지 않았다. 도움말에 든 다른 키워드의 철자(`call`, `for each`, `on fail stop` 같은 것)는 그 키워드 그대로다(O7).
 - 키워드는 레지스트리의 내용이 아니다(OD-D-39 (a)): `Registry::commands()`, `command`, `search`에 키워드는 없고, `build`와 `new`는 `CommandKind::Keyword`인 명령을 짓지 않는다. 2단계에 이 갈래로 짓는 `CommandDef`는 없다: 키워드에는 인자 표가 없고(문법은 계약 22) 효과와 출처를 설계가 적지 않았다. 표를 쓰는 곳은 완성의 키워드 후보다(`hbs_plan.md` 8절: 후보의 도움말).
 - 줄 안의 정해진 자리에 오는 낱말(`until`, `timeout`, `each`, `as`, `full`, `fail` 같은 것, 설계 6.2절)은 줄 머리 키워드가 아니고 이 표에 없다.
@@ -2102,6 +2102,6 @@ CALC-N1(구현함): 넓힌 선언의 표마다 행마다(`hbs_catalog`의 `tests
 
 [ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 이 크레이트 몫이다.
 
-- **키워드 `slot`, `then`.** 25절의 표에 두 줄(`slot`은 `step` 뒤, `then`은 `expect` 뒤, 설계 6.2절의 차례)을 더했다. `KEYWORD_ENTRIES`(33줄)와 `keyword_entry`의 갈래는 꾸러미 SLOT-N1이 `hbs_script::Keyword::Slot`·`Then`과 `hbs_workspace`의 작성 목록 짝과 함께 한 변경에서 더한다(`Keyword`는 이 크레이트와 `hbs_workspace`가 빠짐없이 짝짓는 열거다, ADR 0056 결정 2). 그때까지 `tests/keywords`의 근거 시험 둘(`the_table_is_the_one_of_the_description_document`, `the_keywords_are_those_of_design_6_2_in_its_order`)은 표와 설계 6.2의 목록에서 두 낱말을 빼고 견준다. SLOT-N1이 그 빼기를 지운다. 낱말 `at end`는 줄 안의 낱말이라 이 표에 없다.
+- **키워드 `slot`, `then`.** 25절의 표에 두 줄(`slot`은 `step` 뒤, `then`은 `expect` 뒤, 설계 6.2절의 차례)을 더했다. `KEYWORD_ENTRIES`(33줄)와 `keyword_entry`의 갈래는 꾸러미 SLOT-N1이 `hbs_script::Keyword::Slot`·`Then`과 `hbs_workspace`의 작성 목록 짝과 함께 한 변경에서 더한다(`Keyword`는 이 크레이트와 `hbs_workspace`가 빠짐없이 짝짓는 열거다, ADR 0056 결정 2). SLOT-C 뒤 SLOT-N1 전까지 `tests/keywords`의 근거 시험 둘(`the_table_is_the_one_of_the_description_document`, `the_keywords_are_those_of_design_6_2_in_its_order`)은 표와 설계 6.2의 목록에서 두 낱말을 빼고 견주었다. SLOT-N1이 두 줄(`slot` 「슬롯」, `then` 「순서 기대」, 25절 표의 글 그대로)과 영어 글을 더하고 그 빼기를 지웠다: 두 시험은 표 전체, 설계 6.2의 33개 전체와 견준다. 낱말 `at end`는 줄 안의 낱말이라 이 표에 없다.
 - **대응표 판 4.** `version = 4`는 판 3의 모든 키를 받고 기대의 `observe`에 `"absent"`를 더한다(`scenario-csv.md`의 「대응표 판 4」). 표면은 SLOT-N3이 더한다: `CsvKind::Absent`(철자 `absent`), 선언 오류의 원인 `absent / expected`(`expected`, `expected_min`, `expected_max`를 이음)와 `absent / event`(읽기가 사건이 아님, 레지스트리로 본다), 최상위 오류의 글 `Expected version 1, 2, 3 or 4 and known root keys` / `판 1, 2, 3, 4와 선언된 최상위 키가 필요함`. 판 1~3의 `absent`는 원인 `kind / observe`다. 이 단계(SLOT-C 뒤, SLOT-N3 전)의 복호기는 판 4를 모르는 판으로 거부한다.
 - **손 기준.** `fixtures/s13/slot/csv/slot-map.toml`(판 4, 받음), `absent-expected-map.toml`(판 4, `absent / expected`), `absent-v3-map.toml`(판 3의 `absent`, `kind / observe`). 시험은 SLOT-N3의 `tests/csv_map`이다.

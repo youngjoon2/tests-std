@@ -72,6 +72,8 @@ pub enum PlanNodeKind {
 pub struct PlanStep {
     /// The title as written, to the end of the line. `None` for a `step` line without one.
     pub title: Option<String>,
+    /// The step's `slot W` and the lines under it, when its first line is one (ADR 0067).
+    pub slot: Option<crate::step_slot::StepSlot>,
     pub nodes: Vec<PlanNode>,
 }
 
@@ -176,6 +178,8 @@ pub enum WindowEntry {
     Observer(Observer),
     /// `let NAME = SOURCE` in a window: the first value in the interval is named.
     Let(PlanLet),
+    /// An event `expect` of the window and its `then` lines (ADR 0067, `hbs_plan.md` "SLOT-C").
+    Ordered(crate::step_slot::OrderedExpect),
 }
 
 /// A `let` line in a window.

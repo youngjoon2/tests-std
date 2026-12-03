@@ -28,6 +28,14 @@
 //! `hbs_script::fixtures`.
 
 mod checks;
+
+/// A runnable plan from `plan` whatever its findings, as the hand plans of this module are made:
+/// for the tests of an engine's own answer to a plan the planner refuses (judgment J177: a plan
+/// with a slot is `not-in-this-stage`, and the engine refuses it too). No product path has a
+/// runnable plan the planner refused.
+pub fn runnable_despite_findings(plan: crate::Plan) -> crate::RunnablePlan {
+    crate::RunnablePlan::assemble(plan)
+}
 mod completion;
 mod csv;
 mod forms;

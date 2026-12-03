@@ -2664,6 +2664,9 @@ fn event_lines(
                     };
                     (shape, reading, None)
                 }
+                // `Engine::new` refuses a plan with an ordered expectation in this stage (`fit`,
+                // judgment J177); package SLOT-N2 runs it.
+                WindowEntry::Ordered(_) => continue,
             };
             let line = event_line(run, cx, shape, reading, test)?;
             // Without a delay the window counts from the send instant of its action (design
@@ -4312,7 +4315,9 @@ fn times_of_windows(windows: &[PlanWindow], slots: &value::Slots) -> Result<(), 
     for window in windows {
         let holds = window.entries.iter().filter_map(|entry| match entry {
             WindowEntry::Observer(observer) => observer.hold.as_ref(),
-            WindowEntry::Let(_) => None,
+            // An ordered expectation has no hold; `Engine::new` refuses a plan with one in this
+            // stage (`fit`, judgment J177).
+            WindowEntry::Let(_) | WindowEntry::Ordered(_) => None,
         });
         for time in std::iter::once(&window.length)
             .chain(&window.delay)
@@ -5333,6 +5338,9 @@ fn open_windows(
                     Some(planned.slot),
                     Vec::new(),
                 ),
+                // `Engine::new` refuses a plan with an ordered expectation in this stage (`fit`,
+                // judgment J177); package SLOT-N2 runs it.
+                WindowEntry::Ordered(_) => return Err(lost_place()),
             };
             let step = rewrite(step, iters);
             // A window line over a `$name` or a `call` does not fit (FR judgment D-4: the

@@ -672,7 +672,7 @@ impl Builder<'_> {
         let mut outer = None;
         if !inside_step || matches!(part.kind, ProjectedKind::Step { .. }) {
             let (title, parts) = match &part.kind {
-                ProjectedKind::Step { title, parts } => {
+                ProjectedKind::Step { title, parts, .. } => {
                     (title.as_deref().map(Arc::from), Arc::from(parts.clone()))
                 }
                 _ => (None, Arc::from([part.clone()])),
@@ -902,6 +902,11 @@ impl Builder<'_> {
                 "슬롯 {}",
                 slot.0
             )),
+            // ADR 0067: the line of an ordered expectation and the end read are drawn by package
+            // SLOT-G; until then they name their line's keyword words as a window's `expect`.
+            MarkMode::Ordered { ordinal: 1 } => Words::new().word("expect"),
+            MarkMode::Ordered { .. } => Words::new().word("then"),
+            MarkMode::EndRead => Words::new().word("expect").word("at end"),
         };
         let index = self.row(
             &mark.source,

@@ -86,3 +86,7 @@
 ## 꾸러미 BB3-FIX-UI: 계획의 낱말 (BB3-UI F6)
 
 - 머리의 칸 `계획` / `Plan`은 `hbs_plan::words::POSITION`이고, 슬롯이 주는 `repeat`의 횟수는 `반복 횟수 모름(슬롯 n)` / `Repeat count Unknown (slot n)`이다(`hbs_plan::words::slot_unknown`, 고정 낱말 `Unknown`의 대문자). 뷰가 이 낱말을 따로 짓지 않는다. 앞에는 영어에서 `Repeat count unknown (slot n)`이었다. 시험: `tests/diagram/mod.rs`의 `a_slot_count_says_its_unknown_in_the_plan_s_words`.
+
+## SLOT-N1 · 슬롯의 투영을 받는 데까지 (판정 J177, ADR 0067)
+
+`MarkMode`의 새 두 갈래(`Ordered { ordinal }`, `EndRead`)는 창 안의 표식(`MarkKind::InsideWindow`)으로 그린다. 창 밖에 서는 슬롯의 표식과 슬롯의 명목 막대, 넘김 표시는 그리지 않는다(꾸러미 SLOT-G). `ProjectedKind::Step`의 `slot`은 읽지 않는다.

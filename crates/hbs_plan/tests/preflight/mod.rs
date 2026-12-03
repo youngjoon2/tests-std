@@ -223,6 +223,48 @@ fn a_reading_the_engine_reads_by_itself_without_an_entry_cannot_simulate() {
     );
 }
 
+/// Package SLOT-N1: the lines under a step's `slot` are lines that read (ADR 0067). An end read
+/// of a reading whose twin entry is missing (`supply.current`, which the engine does not read by
+/// itself) cannot simulate, on that line. Catches the slot's lines left out of the members the
+/// lines use.
+#[test]
+fn a_reading_under_a_slot_without_an_entry_cannot_simulate() {
+    let profile = dut_ecu_a();
+    let planned = Planned::of(
+        "uses supply main\ntest T\n  main.set voltage=12V limit=2A\n  step s\n    slot 10 ms\n      expect main.current < 1 A at end\n    main.on\n",
+        &profile,
+    );
+    let types: Vec<DeviceType> = std_registry()
+        .types()
+        .iter()
+        .cloned()
+        .map(|mut kind| {
+            if kind.id == type_id("supply", 1)
+                && let Some(twin) = &mut kind.twin
+            {
+                twin.readings
+                    .retain(|entry| entry.reading.as_str() != "current");
+            }
+            kind
+        })
+        .collect();
+    let registry =
+        Registry::new(types, UnitTable::product()).unwrap_or_else(|error| panic!("{error:?}"));
+    // Until package SLOT-N2 the planner refuses the plan (`not-in-this-stage`, judgment J177):
+    // the case is a runnable plan made despite that finding.
+    assert!(planned.plan.clone().into_runnable().is_err());
+    let runnable = hbs_plan::fixtures::runnable_despite_findings(planned.plan.clone());
+    let answer = simulated(&runnable, &registry, &profile, None, &[]);
+    assert_eq!(
+        planned.said(&answer.refusals),
+        [(
+            PreflightKind::CannotSimulate,
+            "main.current",
+            Some("expect main.current < 1 A at end".to_owned())
+        )]
+    );
+}
+
 /// S2-C decisions 31 item 1: a condition of the simulation model that reads an event is a
 /// refusal of preflight (the world takes level conditions only), on `role.reading`.
 /// Catches: the model's conditions not looked at, a level condition refused.

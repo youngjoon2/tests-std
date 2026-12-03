@@ -38,6 +38,7 @@ mod layers;
 mod multi_profile;
 mod packs;
 mod problems;
+mod slot_n1;
 mod toml;
 mod unicode;
 

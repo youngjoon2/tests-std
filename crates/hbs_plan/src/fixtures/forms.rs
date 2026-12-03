@@ -335,6 +335,7 @@ pub fn plan_every_form() -> Plan {
             &in_step,
             PlanNodeKind::Step(PlanStep {
                 title: None,
+                slot: None,
                 nodes: vec![
                     node(
                         0,

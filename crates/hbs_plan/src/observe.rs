@@ -20,6 +20,7 @@ use crate::node::{
     Observation, ObserveMode, ObservedReading, ObservedSource, Observer, PlanTestExpr, PlanValue,
     PlanWindow, WindowAnchor, WindowEntry,
 };
+use crate::step_slot::SlotEntry;
 use crate::value::{self, Known};
 
 /// Where a condition stands: what the class rules of design 6.6 allow there.
@@ -542,7 +543,8 @@ impl<'a> Binder<'a> {
             .flat_map(|window| window.entries.iter())
             .filter_map(|entry| match entry {
                 WindowEntry::Observer(observer) => Some(&observer.observation.source),
-                WindowEntry::Let(_) => None,
+                // The lines of an ordered expectation read an event: nothing is polled.
+                WindowEntry::Let(_) | WindowEntry::Ordered(_) => None,
             });
         let counts = crate::head::polled(sources);
         self.note_line(&counts);
@@ -686,7 +688,23 @@ impl<'a> Binder<'a> {
         let delay = within.delay.as_ref().map(|delay| self.duration(ctx, delay));
         let length = self.duration(ctx, &within.length);
         let delayed = within.delay.is_some();
-        let entries = self.entries(ctx, node, anchor, delayed, unconfirmed);
+        let mut entries = Vec::new();
+        for entry in self.entries(ctx, node, Some(anchor), delayed, unconfirmed) {
+            match entry {
+                SlotEntry::Observer(observer) => entries.push(WindowEntry::Observer(observer)),
+                SlotEntry::Let(bound) => entries.push(WindowEntry::Let(bound)),
+                SlotEntry::Ordered(ordered) => {
+                    // Judgment J177: the engine does not run it in this stage (SLOT-N2).
+                    if let Some(head) = ordered.lines.first() {
+                        self.report(ctx, PlanKind::NotInThisStage, head.source.range);
+                    }
+                    entries.push(WindowEntry::Ordered(ordered));
+                }
+                // A window has no end read: the script refuses one there
+                // (`at-end-needs-slot`).
+                SlotEntry::EndRead(_) => {}
+            }
+        }
         let (step, source) = self.place(ctx.file, node, &ctx.path)?;
         let delay = match delay {
             None => None,
@@ -704,37 +722,61 @@ impl<'a> Binder<'a> {
         })
     }
 
-    /// The judging lines and `let` lines of a window. A judging line that does not bind is no
-    /// entry. A held `always` or `never` carries the script's finding (`hold-not-allowed`). The
-    /// warning `window-from-send` goes on the keyword of a bound `always` or `never` in a
-    /// window without a delay under an action (section 4.13).
-    fn entries(
+    /// The judging lines and `let` lines of a window (`anchor`) or of a slot (`None`): an
+    /// `expect` with `then` lines under it is an ordered expectation, an `expect … at end` an
+    /// end read (ADR 0067). A judging line that does not bind is no entry. A held `always` or
+    /// `never` carries the script's finding (`hold-not-allowed`). The warning
+    /// `window-from-send` goes on the keyword of a bound `always` or `never` in a window without
+    /// a delay under an action (section 4.13).
+    pub(crate) fn entries(
         &mut self,
         ctx: &Ctx,
         node: &'a Node,
-        anchor: WindowAnchor,
+        anchor: Option<WindowAnchor>,
         delayed: bool,
         unconfirmed: bool,
-    ) -> Vec<WindowEntry> {
+    ) -> Vec<SlotEntry> {
         let mut entries = Vec::new();
         for child in &node.children {
             self.visits = self.visits.saturating_add(1);
+            let ordered = child
+                .children
+                .iter()
+                .any(|line| matches!(line.kind, NodeKind::Then(_)));
             let (mode, condition, hold) = match &child.kind {
-                NodeKind::Expect(Judge { condition, hold }) => {
-                    (ObserveMode::Expect, condition, hold.as_ref())
+                NodeKind::Expect(Judge {
+                    condition,
+                    at_end: Some(_),
+                    ..
+                }) => {
+                    entries.extend(self.end_read(ctx, child, condition).map(SlotEntry::EndRead));
+                    continue;
                 }
+                NodeKind::Expect(Judge {
+                    condition,
+                    hold: None,
+                    at_end: None,
+                }) if ordered => {
+                    entries.extend(self.ordered(ctx, child, condition).map(SlotEntry::Ordered));
+                    continue;
+                }
+                NodeKind::Expect(Judge {
+                    condition, hold, ..
+                }) => (ObserveMode::Expect, condition, hold.as_ref()),
                 NodeKind::Always(Judge {
                     condition,
                     hold: None,
+                    ..
                 }) => (ObserveMode::Always, condition, None),
                 NodeKind::Never(Judge {
                     condition,
                     hold: None,
+                    ..
                 }) => (ObserveMode::Never, condition, None),
                 NodeKind::Let { name, source } => {
                     entries.extend(
                         self.window_let(ctx, child, name, source)
-                            .map(WindowEntry::Let),
+                            .map(SlotEntry::Let),
                     );
                     continue;
                 }
@@ -743,7 +785,7 @@ impl<'a> Binder<'a> {
             let Some((observer, token)) = self.observer(ctx, child, mode, condition, hold) else {
                 continue;
             };
-            let from_send = anchor == WindowAnchor::Action && !delayed;
+            let from_send = anchor == Some(WindowAnchor::Action) && !delayed;
             match mode {
                 ObserveMode::Always if from_send => {
                     self.report(ctx, PlanKind::WindowFromSend, keyword(child.range, ALWAYS));
@@ -756,7 +798,7 @@ impl<'a> Binder<'a> {
             self.needs_hold(ctx, child, &observer, token);
             let stimulus = mode == ObserveMode::Never
                 && unconfirmed
-                && matches!(anchor, WindowAnchor::Action | WindowAnchor::Call);
+                && matches!(anchor, Some(WindowAnchor::Action | WindowAnchor::Call));
             if stimulus {
                 self.report(
                     ctx,
@@ -764,7 +806,7 @@ impl<'a> Binder<'a> {
                     keyword(child.range, NEVER),
                 );
             }
-            entries.push(WindowEntry::Observer(Observer {
+            entries.push(SlotEntry::Observer(Observer {
                 stimulus_unconfirmed: stimulus,
                 ..observer
             }));
@@ -776,7 +818,13 @@ impl<'a> Binder<'a> {
     /// `expect` without `for` that holds a polled level against a range or an order passes
     /// when the level touches it once. Its words name the source as written at `token` and a
     /// hold of the effective period, given once the line's windows are bound.
-    fn needs_hold(&mut self, ctx: &Ctx, node: &Node, observer: &Observer, token: ByteRange) {
+    pub(crate) fn needs_hold(
+        &mut self,
+        ctx: &Ctx,
+        node: &Node,
+        observer: &Observer,
+        token: ByteRange,
+    ) {
         if observer.mode != ObserveMode::Expect || observer.hold.is_some() {
             return;
         }
@@ -818,7 +866,7 @@ impl<'a> Binder<'a> {
     /// the time), and the range of its source as written. An `always` reads a level only: on
     /// an event it is `always-on-event` on the source token, before its test (design 6.6, the
     /// class rule first as at the other places).
-    fn observer(
+    pub(crate) fn observer(
         &mut self,
         ctx: &Ctx,
         node: &'a Node,

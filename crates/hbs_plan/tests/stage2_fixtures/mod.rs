@@ -136,6 +136,11 @@ fn windows(windows_of: &[PlanWindow], found: &mut Vec<(StepRef, SourceMap)>) {
                     found.push((observer.step.clone(), observer.source));
                 }
                 WindowEntry::Let(bound) => found.push((bound.step.clone(), bound.source)),
+                WindowEntry::Ordered(ordered) => {
+                    for line in &ordered.lines {
+                        found.push((line.step.clone(), line.source));
+                    }
+                }
             }
         }
     }
@@ -193,6 +198,11 @@ fn named_slots(plan: &Plan) -> Vec<SlotId> {
             match entry {
                 WindowEntry::Observer(watching) => observer(watching, found),
                 WindowEntry::Let(bound) => found.push(bound.slot),
+                WindowEntry::Ordered(ordered) => {
+                    for line in &ordered.lines {
+                        observer(line, found);
+                    }
+                }
             }
         }
     }

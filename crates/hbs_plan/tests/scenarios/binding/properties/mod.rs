@@ -22,7 +22,7 @@ use super::support::{Declarations, FileOf, every_node};
 /// Every kind of the crate, written out here. A spelling of the binding layer that is not here
 /// fails the test; `the_list_of_kinds_holds_every_kind_of_the_crate` holds the list to
 /// `PlanKind::ALL`.
-const KINDS: [PlanKind; 78] = [
+const KINDS: [PlanKind; 86] = [
     PlanKind::RoleUndeclared,
     PlanKind::RoleTypeMismatch,
     PlanKind::RoleDuplicate,
@@ -102,6 +102,16 @@ const KINDS: [PlanKind; 78] = [
     // ADR 0058 (package SUITE-N1): a run suite's plan only; no generated file makes them.
     PlanKind::SuiteScopeTest,
     PlanKind::SuiteEntryEmpty,
+    // ADR 0067 (package SLOT-N1): the slot forms.
+    PlanKind::SlotLength,
+    PlanKind::SlotOverrun,
+    PlanKind::ThenOtherSource,
+    PlanKind::ThenNeedsEvent,
+    PlanKind::AtEndNeedsLevel,
+    PlanKind::AskInSlot,
+    PlanKind::OperatorInSlot,
+    // Judgment J177: the stage refusal until package SLOT-N2.
+    PlanKind::NotInThisStage,
 ];
 
 /// The kinds after which a line keeps its part: judgments of bound values (limits, a declared
@@ -321,6 +331,11 @@ fn parts(plan: &Plan) -> Vec<(StepRef, SourceMap)> {
                     found.push((observer.step.clone(), observer.source));
                 }
                 WindowEntry::Let(named) => found.push((named.step.clone(), named.source)),
+                WindowEntry::Ordered(ordered) => {
+                    for line in &ordered.lines {
+                        found.push((line.step.clone(), line.source));
+                    }
+                }
             }
         }
     };
@@ -501,6 +516,34 @@ fn every_form_of_the_lines_keeps_the_properties_alone_and_in_a_test() {
             "uses supply main\nuses console uart\ntest T\n  {line}\n"
         ));
     }
+}
+
+/// The slot forms (ADR 0067, package SLOT-N1), bound and refused, alone and in a step: kept
+/// apart from `LINES`, whose lines a generated file is made of, so that the generated files
+/// still reach plans that run.
+const SLOT_LINES: &[&str] = &[
+    "slot 10 ms",
+    "slot 0 ms",
+    "slot $t",
+    "expect main.output == on at end",
+    "expect uart.line contains \"OK\" at end",
+    "then uart.line contains \"OK\"",
+    "then main.output == on",
+    "ask \"Is it on?\"",
+];
+
+#[test]
+fn every_slot_form_keeps_the_properties_alone_and_in_a_slot_step() {
+    for line in SLOT_LINES {
+        check(&format!("{line}\n"));
+        check(&format!(
+            "uses supply main\nuses console uart\ntest T\n  step S\n    slot 20 ms\n      expect uart.line contains \"A\"\n        {line}\n      {line}\n    {line}\n"
+        ));
+    }
+    // Two slot steps on the grid, an ordered expectation and an end read.
+    check(
+        "uses supply main\nuses console uart\ntest Slots\n  step First\n    slot 20 ms\n      expect uart.line contains \"A\"\n        then uart.line contains \"B\"\n      expect main.output == on at end\n    main.on\n  step Second\n    slot 10 ms\n    wait 5 ms\n",
+    );
 }
 
 /// The generator reaches what the properties are about: calls, loops, windows with entries,

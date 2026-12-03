@@ -132,10 +132,17 @@ pub enum NodeKind {
     /// kept with its original (ADR 0056, design 6.6). The plan refuses to run while one is
     /// left (`unconverted-line` of `hbs_plan`).
     Unconverted(Unconverted),
+    /// `slot W`: the first line of a `step` (only comment lines before it), the step's own
+    /// time (ADR 0067, `hbs_script.md` 32). The judging lines and `let` lines under it are its
+    /// children.
+    Slot(crate::slot::Slot),
+    /// `then C`: a line of an ordered expectation, under an `expect` line of a window that has
+    /// no hold and no end read (ADR 0067). It never has a hold or an end read.
+    Then(Judge),
 }
 
 /// The head word of the line a CSV draft import writes for a row it did not convert (ADR 0056,
-/// design 6.2). It is no [`Keyword`]: the 31 keywords are the words a person writes, and the
+/// design 6.2). It is no [`Keyword`]: the 33 keywords are the words a person writes, and the
 /// authoring lists, the completion and the keyword help are made of them. The parser reads this
 /// head as well, wherever an item line stands outside a window and outside a group.
 pub const UNCONVERTED: &str = "unconverted";
@@ -206,8 +213,9 @@ impl UnconvertedReason {
     }
 }
 
-/// The keywords that can start a line (design 6.2), in its order: the 29 of the first stages and
-/// the two of the person lines (FX-ASK2).
+/// The keywords that can start a line (design 6.2), in its order: the 29 of the first stages, the
+/// two of the person lines (FX-ASK2) and the two of the slot forms (`slot`, `then`, ADR 0067):
+/// 33.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keyword {
     Hbt,
@@ -226,8 +234,12 @@ pub enum Keyword {
     Setup,
     Teardown,
     Step,
+    /// `slot W`: the time of a step (ADR 0067).
+    Slot,
     Within,
     Expect,
+    /// `then C`: a line of an ordered expectation (ADR 0067).
+    Then,
     Always,
     Never,
     Wait,
@@ -265,8 +277,10 @@ impl Keyword {
             Keyword::Setup => "setup",
             Keyword::Teardown => "teardown",
             Keyword::Step => "step",
+            Keyword::Slot => crate::slot::SLOT,
             Keyword::Within => "within",
             Keyword::Expect => "expect",
+            Keyword::Then => crate::slot::THEN,
             Keyword::Always => "always",
             Keyword::Never => "never",
             Keyword::Wait => "wait",
@@ -367,12 +381,15 @@ pub enum WatchMode {
     Never,
 }
 
-/// A judging line's condition and its hold `for D`.
+/// A judging line's condition, its hold `for D` and its end read `at end`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Judge {
     pub condition: Condition,
     /// The duration after `for`, when the line has one.
     pub hold: Option<Spanned<ValueExpr>>,
+    /// The words `at end` of an end read `expect C at end` (ADR 0067, `hbs_script.md` 32.2):
+    /// from the start of `at` to the end of `end`. Only an `expect` line has them.
+    pub at_end: Option<ByteRange>,
 }
 
 /// A value as the text gives it. The unit of a quantity is the word as written: it is not

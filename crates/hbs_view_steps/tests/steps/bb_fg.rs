@@ -24,6 +24,7 @@ fn the_chosen_card_is_named_by_the_index_of_this_files_cards(cx: &mut gpui::Test
         let mut part = wait(line, 0);
         part.kind = ProjectedKind::Step {
             title: Some(title.into()),
+            slot: None,
             parts,
         };
         part

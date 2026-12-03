@@ -70,8 +70,13 @@ pub(super) fn keyword_form<'a>(
             form.duration("timeout", timeout)?;
             Keyword::Wait
         }
-        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
-            let Judge { condition, hold } = judge;
+        NodeKind::Expect(judge)
+        | NodeKind::Always(judge)
+        | NodeKind::Never(judge)
+        | NodeKind::Then(judge) => {
+            let Judge {
+                condition, hold, ..
+            } = judge;
             form.condition(condition, reading(condition))?;
             if let Some(hold) = hold {
                 form.duration("hold", hold)?;
@@ -79,8 +84,13 @@ pub(super) fn keyword_form<'a>(
             match &node.kind {
                 NodeKind::Expect(_) => Keyword::Expect,
                 NodeKind::Always(_) => Keyword::Always,
+                NodeKind::Then(_) => Keyword::Then,
                 _ => Keyword::Never,
             }
+        }
+        NodeKind::Slot(slot) => {
+            form.duration("length", &slot.length)?;
+            Keyword::Slot
         }
         NodeKind::Watch { condition, .. } => {
             form.condition(condition, reading(condition))?;

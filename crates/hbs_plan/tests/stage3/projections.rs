@@ -36,6 +36,11 @@ fn window_lines(window: &PlanWindow, out: &mut Vec<Line>) {
         match entry {
             WindowEntry::Observer(observer) => out.push((observer.step.clone(), observer.source)),
             WindowEntry::Let(found) => out.push((found.step.clone(), found.source)),
+            WindowEntry::Ordered(ordered) => {
+                for line in &ordered.lines {
+                    out.push((line.step.clone(), line.source));
+                }
+            }
         }
     }
 }
@@ -185,6 +190,8 @@ fn same_window(plan: &PlanWindow, projected: &ProjectedWindow) {
                 ObserveMode::Never => MarkMode::Never,
             },
             WindowEntry::Let(found) => MarkMode::Let { slot: found.slot },
+            // The hand plans of stage 3 hold no ordered expectation (one mark per line, ADR 0067).
+            WindowEntry::Ordered(ordered) => panic!("no ordered expectation: {ordered:?}"),
         };
         assert_eq!(mark.mode, mode, "{:?}", mark.step);
     }
@@ -241,7 +248,7 @@ fn same_parts(nodes: &[PlanNode], parts: &[Projected]) {
             (PlanNodeKind::Window(window), ProjectedKind::Window(projected)) => {
                 same_window(window, projected);
             }
-            (PlanNodeKind::Step(step), ProjectedKind::Step { title, parts }) => {
+            (PlanNodeKind::Step(step), ProjectedKind::Step { title, parts, .. }) => {
                 assert_eq!(*title, step.title);
                 same_parts(&step.nodes, parts);
             }

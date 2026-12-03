@@ -100,8 +100,8 @@ pub use preflight::{
 };
 pub use projection::{
     Count, Lane, Length, LengthUnknown, MarkMode, Projected, ProjectedAction, ProjectedCall,
-    ProjectedKind, ProjectedMark, ProjectedStart, ProjectedWindow, Projection, ProjectionError,
-    TestProjection, project,
+    ProjectedKind, ProjectedMark, ProjectedSlot, ProjectedStart, ProjectedWindow, Projection,
+    ProjectionError, TestProjection, project,
 };
 pub use reach::{OfferedGroup, ReachError, ReachedGroups, reached_pack_groups};
 pub use record_lines::warn_record_lines;

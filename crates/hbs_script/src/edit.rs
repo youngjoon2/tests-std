@@ -127,6 +127,11 @@ pub fn insert_at(
 /// Parent at the insertion point, resolved once for an entire list of candidates.
 pub struct InsertionRules<'a> {
     parent: Option<&'a NodeKind>,
+    /// Whether the parent is a line of a window (`within` or `slot`): a `then` line stands
+    /// under an `expect` line of a window only (`hbs_script.md` 32.5).
+    parent_in_window: bool,
+    /// Whether a sibling of the insertion point is a `slot` line already.
+    slot: bool,
     low: Option<u8>,
     high: Option<u8>,
     first: bool,
@@ -143,6 +148,9 @@ impl InsertionRules<'_> {
         }
         match word {
             Some(Hbt) if !self.first || self.version => return false,
+            // Section 32.5: `slot` at the first child place of a step only, once.
+            Some(Slot) if !self.first || self.slot => return false,
+            Some(Then) if !self.parent_in_window => return false,
             Some(Setup) if self.setup => return false,
             Some(Teardown) if self.teardown => return false,
             _ => {}
@@ -169,8 +177,16 @@ pub fn insertion_rules<'a>(
             )
         }
     };
+    let grandparent = parent.and_then(|i| view.entries[i].parent);
     let mut rules = InsertionRules {
         parent: parent.map(|i| &view.entries[i].node.kind),
+        parent_in_window: grandparent.is_some_and(|i| {
+            matches!(
+                view.entries[i].node.kind,
+                NodeKind::Within(_) | NodeKind::Slot(_)
+            )
+        }),
+        slot: false,
         low: None,
         high: None,
         first: true,
@@ -189,6 +205,7 @@ pub fn insertion_rules<'a>(
         rules.version |= matches!(kind, NodeKind::Version(_));
         rules.setup |= matches!(kind, NodeKind::Setup);
         rules.teardown |= matches!(kind, NodeKind::Teardown);
+        rules.slot |= matches!(kind, NodeKind::Slot(_));
         if let Some(n) = crate::parse::typed_head(kind)
             .and_then(|head| crate::parse::section_number(rules.parent, head))
         {
@@ -1154,9 +1171,10 @@ fn arguments_of(kind: &NodeKind) -> Option<&[Argument]> {
         NodeKind::Call(call) => Some(&call.args),
         NodeKind::Start(start) => Some(&start.args),
         NodeKind::ArgumentLine(args) => Some(args),
-        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
-            of_source(&judge.condition.left)
-        }
+        NodeKind::Expect(judge)
+        | NodeKind::Always(judge)
+        | NodeKind::Never(judge)
+        | NodeKind::Then(judge) => of_source(&judge.condition.left),
         NodeKind::Watch { condition, .. } | NodeKind::WaitUntil { condition, .. } => {
             of_source(&condition.left)
         }

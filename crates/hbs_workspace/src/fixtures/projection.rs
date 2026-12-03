@@ -687,6 +687,7 @@ pub fn projection_suite() -> Projection {
                     "step Current that never comes",
                     ProjectedKind::Step {
                         title: Some("Current that never comes".to_owned()),
+                        slot: None,
                         parts: vec![part(
                             &file,
                             39,
@@ -706,6 +707,7 @@ pub fn projection_suite() -> Projection {
                     "step Glitch",
                     ProjectedKind::Step {
                         title: Some("Glitch".to_owned()),
+                        slot: None,
                         parts: vec![
                             bare(&file, 42, &glitch_second, "ign", "close"),
                             part(
@@ -855,6 +857,7 @@ pub fn projection_s3_cycle() -> Projection {
                         "step Power cycle and bus recovery",
                         ProjectedKind::Step {
                             title: Some("Power cycle and bus recovery".to_owned()),
+                            slot: None,
                             parts: vec![part(
                                 &file,
                                 24,

@@ -82,7 +82,10 @@ fn kind_at<'s>(script: &'s Script, document: &TextDocument, line: usize) -> &'s 
 fn the_hold_of_s1_is_the_value_after_for() {
     let document = document_s1_boot();
     let script = script_s1_boot();
-    let NodeKind::Expect(Judge { condition, hold }) = kind_at(&script, &document, 18) else {
+    let NodeKind::Expect(Judge {
+        condition, hold, ..
+    }) = kind_at(&script, &document, 18)
+    else {
         panic!("line 18 is not an expect line");
     };
     assert_eq!(
@@ -99,6 +102,7 @@ fn the_hold_of_s1_is_the_value_after_for() {
     let NodeKind::Expect(Judge {
         condition,
         hold: None,
+        at_end: None,
     }) = kind_at(&script, &document, 17)
     else {
         panic!("line 17 is not an expect line without a hold");

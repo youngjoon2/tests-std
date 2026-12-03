@@ -574,10 +574,10 @@ impl<'a> Binder<'a> {
             return None;
         }
         // Package FX-ASK1: a group with a person line, called while a watch is armed, is
-        // refused on the call line as the line itself would be in the body.
+        // refused on the call line as the line itself would be in the body; so is one called
+        // from a slot step (ADR 0067).
         if let Some(finding) = first_person(target.group.node)
-            .filter(|_| ctx.watched)
-            .and_then(crate::bind::while_watching)
+            .and_then(|person| crate::bind::person_refused(ctx, person))
         {
             self.report(ctx, finding, node.range);
             return None;
@@ -609,6 +609,7 @@ impl<'a> Binder<'a> {
             check,
             in_step: ctx.in_step,
             watched: ctx.watched,
+            in_slot: ctx.in_slot,
             loops: ctx.loops,
             calls: ctx.calls.iter().copied().chain([key]).collect(),
             floor: mark,
@@ -634,10 +635,11 @@ impl<'a> Binder<'a> {
             .iter()
             .filter(|child| !matches!(child.kind, NodeKind::About(_) | NodeKind::Param(_)))
             .collect();
-        let nodes: Vec<PlanNode> = body
-            .into_iter()
-            .filter_map(|child| self.line(&inner, child))
-            .collect();
+        let mut nodes: Vec<PlanNode> = Vec::new();
+        for child in body {
+            let bound = self.listed_line(&inner, child, &nodes);
+            nodes.extend(bound);
+        }
         self.report_left(expansion);
         self.seq.starter = starter;
         self.names.truncate(mark);
