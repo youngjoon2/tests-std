@@ -1295,6 +1295,19 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **`fx_simmon`의 모니터 행 기다림.** 그 시험의 두 디버그 실행은 서로 다른 엔진 세션이고 실행 id가 보통 같다(`00000001`: 엔진은 시작 시각의 기록 폴더마다 1부터 센다). 모니터 패널은 세션 값(`MonitorSession::Run(id)`)이 같으면 옛 행을 지우지 않고 새 행을 배경에서 짓는다. 그래서 두 실행에 다 있는 읽기 키(`main.setpoint.voltage`)를 아직 남은 끝난 실행의 행에서 찾고 기다림이 끝났다(부하에서 `the ended run's values are gone`). 이제 `await_readings`는 행을 볼 때마다 먼저 쌓인 일(배경의 행 짓기 포함)을 끝까지 돌린다. 패널 쪽의 잠깐 남는 옛 행은 「남은 것」에 있다.
 - **시험.** `hbs_station`의 `tests/session`의 `a_given_interval_times_the_ready_sessions_heartbeat`(주입한 간격 하나에 박동 하나, 실행기 시계로는 박동 없음, `Ready` 전에는 바꾸지 않음). `tests/support/lease.rs`의 `the_lease_clock_wakes_a_passed_due_and_keeps_a_later_one`(기한이 지난 future만 깨움). 부하에서의 확인은 꾸러미 LOAD-3의 보고에 있다.
 - **남은 것.** 모니터 패널(`hbs_view_monitor`의 `set_snapshot_inner`)은 앞 실행과 같은 id의 다음 실행(다른 엔진 세션)으로 넘어갈 때 옛 행을 지우지 않아, 새 행이 지어질 때까지 다음 실행의 머리 아래에 끝난 실행의 값이 보인다(이 꾸러미의 범위 밖). `tests/fx_brk/debug.rs`, `tests/fx_live`, `tests/fx_ask2`, `tests/fx_replay/run.rs`, `tests/fx_start`, `tests/aic_f/facts.rs`는 아직 사건마다 `advance_clock`으로 심장박동을 민다(같은 위험). `fx_ask2`는 물음의 한도를 그 시계로 재므로 그대로 옮길 수 없다.
+  뒤에 바뀜(꾸러미 MON-FIX, LOAD-8): 모니터 패널의 옛 행은 MON-FIX가 고쳤다. 여섯 시험은 LOAD-8이 임대와 맥박으로 옮겼다(아래 절).
+
+## 꾸러미 LOAD-8: 남은 실제 엔진 시험의 임대
+
+바뀐 것은 시험 도움 `tests/support/lease.rs`의 확인 하나, 그것을 쓰는 시험, 그리고 `hbs_runs`의 사람의 물음 타이머가 서는 때다.
+
+- **까닭.** 판정 J184의 실패(`fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run`, 거터 `Unavailable`≠`Breakpoint`)는 LOAD-3과 같은 기제다. 그 실행의 기록에 `control_lost`, `reason` `heartbeat_expired`가 첫 멈춤의 줄에 있다. 시험은 실행의 사건마다 `advance_clock`으로 심장박동을 밀었고, 사건 사이의 일(그리기, 목록에서 지우기, 배경 작업)에는 시험 시계가 서서 박동이 가지 않았다. 부하에서 그 사이가 3 s를 넘자 엔진이 실행을 끝냈고, 실행이 없는 묶음 파일의 줄은 그 파일 자신의 계획으로 풀려 `계획에 없는 줄`(`Unavailable`)이 되었다. 다른 다섯 무리도 실제 엔진이 실행을 쥔 동안 같은 방식으로 박동을 밀었다(같은 위험).
+- **고침.** 제품은 `hbs_runs`의 한 곳(아래 `fx_ask2`)만 바뀌었다. 실제 엔진 실행을 여는 시험은 세션 전에 `AppHarness::keep_lease`와 `AppHarness::pulse`를 부르고 사건마다의 `advance_clock`을 없앴다: `fx_brk/debug.rs`의 둘(`launch_held`), `fx_live`의 `launch`, `fx_replay/run.rs`, `fx_start`의 `launch`(그래서 `suite_g`도), `aic_f/facts.rs`의 실행하는 둘(`keep_lease`), `fx_ask2`. 박동이 밀던 `settle`이 다음 읽기의 앞에 필요한 곳(`aic_f/facts.rs`)에는 `settle`을 남겼다.
+- **`fx_ask2`.** 물음의 한도는 시험 시계로 잰다. 박동이 실시간으로 가므로 이제 그 시계는 시험 스레드가 park한 동안과 시험이 옮길 때만 나아간다(앞에는 사건마다 박동이 반 초씩 밀었다). 마지막 물음은 전처럼 한도 1 ms 앞으로 시계를 한 번에 옮겨 보고, 그다음 1 ms에 `timeout`을 본다. 박동은 그 시계에 없으므로 한꺼번에 몰리지 않는다.
+  - 부하에서 이 시험은 옛 코드에서도 사례 한도 90 s에 멈췄다. 원인은 제품(`hbs_runs`)이었다: 한계의 타이머를 그 작업이 처음 돈 때 지어, 옮김이 그 첫 차례보다 먼저 오면 한계가 1분 뒤로 밀렸다. 이제 타이머는 물음을 받은 차례에 선다(`hbs_runs.md`의 FX-ASK2 「한계의 타이머가 서는 때」).
+- **혼자 도는 사례.** 실제 엔진이 실행을 멈춰 쥔 동안 시험이 그리고 누르는 여섯은 `hbs_testkit::supervise_alone`으로 감독한다: `fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run`, `fx_live`, `fx_replay::run`, `fx_ask2`의 물음 시험, `aic_f::facts`의 실행하는 둘(`supervised_alone`). 시험 실행기에서는 배경 작업도 시험 스레드에서 돌고, 실행기는 돌 수 있는 작업 가운데 하나를 고르게 무작위로 고른다. 그래서 같은 프로세스의 다른 사례가 주는 부하와 쌓인 배경 작업이 전경의 박동을 늦출 수 있다(LOAD-3의 넷과 같은 까닭). `fx_start`와 `suite_g`는 실행을 멈춰 쥐지 않으므로 나란히 돈다. 재생 상대 시험(`…_awaits_the_engines_answer`)은 임대가 없다.
+- **남은 것.** 시험 스레드가 2.5 s 넘게 전경을 돌리지 못하면 임대가 끝난다(제품과 같은 경계). 시험 실행기에서는 오래 걸리는 배경 작업이 많이 쌓여도 그렇다(제품에서는 배경 작업이 다른 스레드에서 돈다). 부하에서의 확인은 꾸러미 LOAD-8의 보고에 있다.
+- **`Lease::keep`의 확인.** 세션이 이미 `Starting`, `Ready`, `Ending`이면 panic한다. 그 세션의 박동은 실행기 타이머에 남기 때문이다(「세션 전에」가 문서의 말만이 아니게).
 
 ## 계약 변경 KEY-C: 카탈로그, 적용 함수, 키 정책 표, 키 목록 (ADR 0064, 0065)
 

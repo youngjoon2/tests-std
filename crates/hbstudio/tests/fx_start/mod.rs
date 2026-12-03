@@ -84,15 +84,13 @@ impl<E: Clone + 'static> Events<E> {
     }
 }
 
-// gpui advances virtual timers while parked; the real child's heartbeat needs them.
-pub(crate) fn heartbeat(h: &mut AppHarness) {
-    h.cx.executor()
-        .advance_clock(Duration::from_millis(hbs_station::HEARTBEAT_INTERVAL_MS));
-    h.settle();
-}
-
 /// The assembly over the scratch install with the example open, `opened` open in a tab and
-/// `ecu_a` chosen from the palette, as a person does.
+/// `ecu_a` chosen from the palette, as a person does. The real engine holds a run on a lease of
+/// 3 s of real time: the lease and the test clock's pulse are taken before any session (package
+/// LOAD-8, as `run::real::launch` since LOAD-3), so the heartbeat goes each half second of real
+/// time whenever the foreground runs, also while the test reads and draws between two events of
+/// the run. Before, it went only when the test clock moved (`advance_clock` after each event of
+/// the runs, or a park).
 pub(crate) fn launch(cx: &mut TestAppContext, scratch: &ScratchApp, opened: &str) -> AppHarness {
     let inputs = crate::support::engine::install(scratch);
     // A copy of `ecu_a` that pins its own image's digest (FR-FNB-27). The digest is the one of
@@ -111,6 +109,8 @@ pub(crate) fn launch(cx: &mut TestAppContext, scratch: &ScratchApp, opened: &str
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs)
         .unwrap_or_else(|error| panic!("starting assembly: {error:?}"));
+    h.keep_lease();
+    h.pulse();
     h.settle();
     h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
         .unwrap_or_else(|error| panic!("opening scratch project: {error:?}"));
@@ -178,7 +178,6 @@ pub(crate) async fn ended(
     while ended.len() < count {
         match runs.next().await {
             RunsEvent::Changed(s) => {
-                heartbeat(h);
                 if let Some(run) = s.current.as_ref()
                     && run.phase == Phase::Ended
                     && !ended.iter().any(|seen| seen.id == run.id)
@@ -404,7 +403,6 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
         let RunsEvent::Changed(snapshot) = runs.next().await else {
             continue;
         };
-        heartbeat(&mut h);
         let Some(run) = &snapshot.current else {
             continue;
         };

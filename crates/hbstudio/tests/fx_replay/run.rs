@@ -54,19 +54,11 @@ impl<E: Clone + 'static> Events<E> {
     }
 }
 
-// gpui advances virtual timers while parked; the real child's heartbeat needs them.
-fn heartbeat(h: &mut AppHarness) {
-    h.cx.executor()
-        .advance_clock(Duration::from_millis(hbs_station::HEARTBEAT_INTERVAL_MS));
-    h.settle();
-}
-
 /// The first debug report of the run at a breakpoint. Fails on a run that ends first.
-async fn at_breakpoint(h: &mut AppHarness, events: &Events<RunsEvent>) -> Arc<DebugChanged> {
+async fn at_breakpoint(events: &Events<RunsEvent>) -> Arc<DebugChanged> {
     loop {
         match events.next().await {
             RunsEvent::Changed(s) => {
-                heartbeat(h);
                 if let Some(run) = &s.current {
                     assert_ne!(run.phase, Phase::Ended, "ended early: {:?}", run.outcome);
                     if let Some(d) = &run.debug
@@ -89,7 +81,10 @@ async fn at_breakpoint(h: &mut AppHarness, events: &Events<RunsEvent>) -> Arc<De
 /// of a run, its `계획` mark beside the run's position, and keys that still walk the replay.
 #[gpui::test]
 async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut TestAppContext) {
-    if hbs_testkit::supervise(
+    // Alone (package LOAD-8, as LOAD-3's four in `run::stage_five` and `fx_simmon`): the engine
+    // holds the run on its real-time lease while the test works, and the heartbeat goes from this
+    // test thread's foreground, which the other supervised cases of the test process can starve.
+    if hbs_testkit::supervise_alone(
         "fx_replay::run::a_run_started_during_a_replay_takes_the_position_and_the_keys",
         hbs_testkit::Limits {
             case: Duration::from_secs(90),
@@ -104,6 +99,12 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
     let inputs = crate::support::engine::install(&scratch);
     scratch.write(&scratch.project_path(hand::TEST_PATH), SCRIPT.as_bytes());
     let mut h = launch(cx, &scratch, inputs);
+    // The real engine holds the debug run on a lease of 3 s of real time: the heartbeat goes each
+    // half second of real time whenever the foreground runs, also while the test reads and draws
+    // the halted run (package LOAD-8, as `run::real::launch` since LOAD-3). Before, it went only
+    // when the test clock moved (`advance_clock` after each event of the run, or a park).
+    h.keep_lease();
+    h.pulse();
     let doc = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
     choose_dut(&mut h, &scratch);
     f9(&mut h, &scratch, hand::TEST_PATH, 7);
@@ -120,7 +121,7 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
     crate::run::choices::start_debug(&mut h, false);
-    let at = at_breakpoint(&mut h, &run).await;
+    let at = at_breakpoint(&run).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(7));
     h.settle();
     // The replay ended when the run started; the position is the run's.
@@ -150,7 +151,6 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
                 if current.phase == Phase::Ended {
                     break;
                 }
-                heartbeat(&mut h);
             }
             RunsEvent::ControlError { detail, .. } => panic!("continue failed: {detail:?}"),
             _ => {}
