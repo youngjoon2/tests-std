@@ -63,3 +63,7 @@
   - `crates/hbstudio/tests/key_g3/locked.rs`(`press_locked`, 메뉴 상태).
 
 REPORT KEY-G3 e66a5f2b16b63cfc7f4729e469c308e11b93f6a8 gate=PASS
+
+## main 합침 (주도 세션 기록)
+- main a56b2e76을 합침(ca469ce8, 충돌 없음). 범위 파일의 base를 a56b2e76으로 옮김. 에이전트의 자기 gate PASS.
+- REPORT KEY-G3 ca469ce8dcf9eb95494a9343c5feafcab9eb7c68 gate=PASS
