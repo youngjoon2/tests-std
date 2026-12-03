@@ -1,0 +1,6 @@
+hbs-digests 1
+sha256:853a64cc1cd287fd74327d5a7f6a326afeb076344b4e3454ce174fdf0b1a5723  run with a table
+  test sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  dut sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  table sha256:e6cbce3e35a022296f7da66061b174fa0ed3c887830dd384124d2e78e10491ac
+  registry sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff

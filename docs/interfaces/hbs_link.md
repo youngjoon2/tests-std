@@ -176,3 +176,15 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
   - 실행 준비의 RSP 거부는 `LinkErrorKind::NotAllowed`다.
   - 글과 그 밖의 결정은 [conformance.md](conformance.md)의 「구현에서 정한 것」이다.
   - 시험: `conformance::peer_rsp::tests`(`tests/conformance_rsp/mod.rs`, 여섯, 손으로 적은 가상 타깃으로 `rsp-peer.cases`와 `rsp-safety.cases`), `conformance::runner::tests::rsp`(`tests/conformance_process/rsp.rs`, 일곱, 재생 드라이버 대화록 열과 재생 쌍둥이 둘 `fixtures/s14/debugger/rsp-twin.transcript`, `rsp-twin-wrong-state.transcript`. 수정 회차 1이 셋을 더했다: 합계가 틀린 답의 확인 응답과 값 받아들임, 막힌 호출이 콘솔 출력에 확인 응답이 아닌 것을 씀, 모델 관찰에서 쌍둥이와 어긋남). `peer_rsp::tests`에는 `}` 뒤 날것의 `#`(검토 F5)이 더해져 일곱이다.
+
+## P3-C2 · 묶음 E의 호스팅, 팩 프로세스의 시작 (계약 변경 P3-C2, ADR 0061 결정 6·13, ADR 0062 결정 5)
+
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 링크 몫이다. 몸은 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 엔진의 규칙은 [hbs_engine.md](hbs_engine.md)의 「P3-C2」, 호스트가 실행을 짜는 일은 [hbs_cli.md](hbs_cli.md)의 「P3-C2」다. 구현은 꾸러미 P3-N4이고 별도 검토를 받는다(안전).
+
+- **세션의 호출은 `CheckedCall`이다.** `EndpointHost`의 장비 호출 입구는 가드가 만든 `CheckedCall` 하나 그대로이고, 그 호출의 종류(`CallKind`의 세션 갈래, P3-N2)에 따라 `device.session_start`, `update`, `read`, `stop`을 쓴다. 날 묶음 E의 몸을 받는 입구는 두지 않는다(1절의 `compile_fail`과 같은 뜻). 안전 계획의 세션 항목은 지금의 `StoreSafePlan` 길로 간다.
+- **받기(3절에 더함).** `device.session_event`는 Normal로 받는 손실 없는 알림이고 받은 차례대로 엔진의 입력이 된다. 연결에 맞지 않는 사건(모르는 장치, 그 연결이 시작하지 않은 `session_id`, 빈 `seq`)은 알아듣지 못함이고 그 원문을 기록에 남긴다(그 세션은 엔진이 `unknown`으로 둔다).
+- **근거와 아티팩트의 대조.** 집계 읽기의 답에 `basis`가 없거나 구간이 뒤집혔으면, 선언 밖의 아티팩트 이름을 보고했으면, 세션의 시작·갱신·읽기 답이 `artifacts`를 지녔으면 그 답은 알아듣지 못함이다(`hbs_wire.md`의 「P3-C2」의 받는 쪽 규칙). 아티팩트의 잼은 호스트가 호출이 끝난 뒤 한다(`hbs_run_store.md`의 「P3-C2」): 링크는 답을 받은 순간을 그 호출의 끝으로 적고(잼에 든 시간을 호출의 구간에 넣지 않는다) 잰 결과를 답과 함께 엔진에 준다.
+- **비밀.** 벤치 연결에는 `secret` 인자의 값을 싣고, 시뮬레이터 연결에는 표지를 싣는다(`session::ArgSlot`). 링크가 남기는 어댑터의 `log`와 stderr 줄(`LOG_LINES_MAX`)은 쓰기 전에 가린다(`hbs_wire::secret::redact`).
+- **코드 명령 팩의 프로세스(J199, 5단계 계약 39 절을 고친다).** 호스트는 실행의 계획이 부르는 코드 명령 팩마다 프로세스 하나를 실행을 시작할 때 띄우고 `initialize`를 마친다(`PackProcess`). 그 시작과 인사의 기한은 `PACK_START_DEADLINE_MS`(30,000 ms, 코드 상수)이고 띄운 순간부터 알아들은 `initialize` 답까지다. 명령 호출의 기한(`CALL_DEADLINE_MS`, 5,000 ms)은 `command.run`을 보낸 순간부터 센다: 프로세스의 시작이 그 안에 들지 않는다. 시작하지 못한 팩(띄우기 실패, 기한, 인사 실패)의 명령은 그 실행에서 「쓸 수 없음(이유)」이고 다시 띄우지 않는다. 프로세스는 실행의 끝(안전 순서 포함)에 닫는다. 팩마다 활성 명령이 하나인 규칙(`hbs_wire.md` 32절)은 그대로다.
+  - **수의 근거.** 꾸러미 LOAD-10이 부하 아래(Idle, 부하 8)에서 잰 팩 프로세스의 시작은 가장 길게 5.3 s였다(`hbs_cli.md`의 「꾸러미 LOAD-10」). 30 s는 그 다섯 배 남짓이고, 실행마다 한 번이라 실행의 시간 판정에 들지 않는다. 그 밖의 측정 근거는 없다(ADR 0061에 적음).
+- **시험(P3-N4).** 재생 상대로: 세션의 시작이 저장 계획의 답 뒤에만 나감(엔진 효과의 차례), 세션 사건의 받기와 빈 `seq`의 알아듣지 못함, 근거·아티팩트 대조의 알아듣지 못함, 비밀의 값이 시뮬레이터 연결과 일지에 없음, 팩 프로세스가 첫 명령 전에 시작하고 그 시작이 호출 기한에 들지 않음(시작이 느린 상대로), 시작하지 못한 팩의 명령이 「쓸 수 없음」. 이 꾸러미(P3-C2)의 시험은 `tests/surface`의 `a_pack_process_starts_under_its_own_bound`(상수의 값과 그것이 호출 기한보다 큼)다.

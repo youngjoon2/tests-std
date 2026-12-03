@@ -31,7 +31,8 @@
 //! And package LB-N's share of record version 5 and of the engine control (contract change P2-C,
 //! ADR 0057): the header of a bench run with both bench layers and each value's layer, the bench
 //! input's local layer, its evidence and its refusal. And package ENG-LATE's share of record
-//! version 5: the `connection` lines of the ladder's late results.
+//! version 5: the `connection` lines of the ladder's late results. And contract change P3-C2's hand
+//! bytes (bundle E, record version 7, the redaction cases) against the rules they were written from.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -41,6 +42,7 @@ mod bench_layer_header;
 mod bodies;
 mod bundle_b;
 mod bundle_c;
+mod bundle_e;
 mod codec_c;
 mod computed_lines;
 mod control;
@@ -60,10 +62,12 @@ mod pin;
 mod port_lines;
 mod reading;
 mod received_events;
+mod record7;
 mod record_answers;
 mod records;
 mod reissues;
 mod run_end_lines;
+mod secret_cases;
 mod shapes;
 mod slot_lines;
 mod stage_three_lines;

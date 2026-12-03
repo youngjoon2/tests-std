@@ -1,0 +1,25 @@
+hbs-lines 1 bundle E
+{"device":"d1","endpoint":"e1","call":"c1","session":"profile","session_id":"r1","channel":"e1","args":{"file":{"value":"C:\\EXAMPLE\\out\\inputs\\e6cbce3e35a022296f7da66061b174fa0ed3c887830dd384124d2e78e10491ac","as":"path"}},"deadline_ms":5000,"artifact_dir":"C:\\EXAMPLE\\out\\run\\artifacts\\c1"}
+{"device":"d1","endpoint":"twin","call":"c1","session":"periodic","session_id":"r1","channel":"twin","args":{"id":{"value":"256","as":"int"},"data":{"value":"01","as":"bytes"},"period":{"value":"10","unit":"ms"}},"deadline_ms":5000}
+{"device":"d1","call":"c3","session_id":"r1","args":{"data":{"value":"02","as":"bytes"},"period":{"value":"20","unit":"ms"}},"deadline_ms":5000}
+{"device":"d1","call":"c2","session_id":"r1","deadline_ms":5000}
+{"device":"d1","call":"c6","session_id":"r1","deadline_ms":5000}
+{"state":"running","values":{"sent":{"value":"2","as":"int","origin":"commanded","t":[25000000,25000000],"clock":"virtual"}}}
+{"state":"finished","artifacts":[{"name":"trace","bytes":24,"sha256":"98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d"}]}
+{"state":"paused"}
+{"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r2","seq":1,"state":"failed","t":[null,8000000000],"clock":"adapter","detail":"replay stopped by the device: EXAMPLE fault 7"}}
+{"device":"d1","revision":2,"plan":[{"endpoint":"e1","channel":"e1","target":"profile","delay_ms":0,"grace_ms":0,"session_id":"r1"},{"endpoint":"e1","channel":"e1","target":"replay_abort","delay_ms":0,"grace_ms":0},{"endpoint":"e1","channel":"e1","target":"bus_off","delay_ms":0,"grace_ms":0}]}
+{"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r1","commanded":true,"state":"stopped"},{"session_id":"r2","commanded":false,"state":"unknown"},{"session_id":"r3","commanded":true,"state":"running","reason":{"kind":"device_rejected","detail":"EXAMPLE busy"}}]}
+{"device":"d1","endpoint":"e1","call":"c5","verb":"dump","channel":"e1","args":{},"deadline_ms":5000,"artifact_dir":"C:\\EXAMPLE\\out\\run\\artifacts\\c5"}
+{"outcome":"done","values":{},"artifacts":[{"name":"dump","bytes":16,"sha256":"e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa"}]}
+{"device":"d1","endpoint":"twin","call":"c4","verb":"rate","channel":"twin","args":{"id":{"value":"256","as":"int"},"window":{"value":"25","unit":"ms"}},"deadline_ms":5000}
+{"outcome":"done","values":{"count":{"value":"2","as":"int","origin":"measured","t":[25000000,25000000],"clock":"virtual"},"max_gap":{"value":"10","unit":"ms","origin":"measured","t":[25000000,25000000],"clock":"virtual"}},"basis":{"samples":2,"lost":0,"span":[0,25000000],"clock":"virtual"}}
+{"device":"d1","endpoint":"e1","call":"c4","verb":"unlock","channel":"e1","args":{"key":{"value":"EXAMPLE-KEY-0001","as":"text"}},"deadline_ms":5000}
+{"device":"d1","endpoint":"twin","call":"c4","verb":"unlock","channel":"twin","args":{"key":{"secret":"diag_key"}},"deadline_ms":5000}
+{"command":"example.sign@1","args":{"key":{"secret":"diag_key"}},"roles":{},"deadline_ms":5000,"artifact_dir":"C:\\EXAMPLE\\out\\run\\artifacts\\cmd1"}
+{"outcome":"done","outputs":{},"artifacts":[{"name":"report","bytes":16,"sha256":"e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa"}]}
+{"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r2","seq":0,"state":"finished","t":[1,1],"clock":"adapter"}}
+{"outcome":"done","values":{},"basis":{"samples":0,"lost":0,"span":[0,1000000000]}}
+{"state":"stopped","artifacts":[{"name":"trace","bytes":24,"sha256":"98AE92BA6D10F28F98963E051D699AD7ADAF0772112AB2F051E49B16136D296D"}]}
+{"device":"d1","call":"c6","session_id":"","deadline_ms":5000}
+{"device":"d1","endpoint":"twin","call":"c4","verb":"unlock","channel":"twin","args":{"key":{"secret":"diag_key","value":"EXAMPLE-KEY-0001"}},"deadline_ms":5000}

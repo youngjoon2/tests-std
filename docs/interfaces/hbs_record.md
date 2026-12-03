@@ -1767,3 +1767,124 @@ pub mod version6 {                                 // hbs_record::version6
 - 내보내기와 줄 단위 내보내기의 손 기준(판 2, 판 1)은 그대로 기준이다. 시험은 `fixtures::export_v3_of_v2`와 `line_export_v2_of_v1`(`src/fixtures/versions.rs`)로 그 바이트에 이 판이 더하는 것(`export_version` 값, 열 `warnings`·`notes`의 빈 칸이나 손으로 준 표지)만 더해 견준다. 머리의 판을 바꿔 견주던 전례와 같다.
 
 **시험(이 판).** `src/version6.rs`의 `the_spellings_of_version_6_are_the_contracts`(새 철자의 읽기, 앞 판의 `Mode`·`VerdictNote`에서 읽히지 않음). `tests/slots`: 접기 규칙 1~4, 판 1~5 기록 속 판 6 줄의 `Misplaced`, `record-version.cases`의 머리, 넘긴 슬롯의 경고가 든 내보내기 판 3과 줄 단위 판 2를 `export/headers.txt`와 견줌. `hbs_wire`의 `tests/slot_lines`가 `v6.lines`의 줄마다의 바이트 왕복을 본다.
+
+## 기록 판 7: 세션, 아티팩트, 집계의 근거, 비밀의 표지 (계약 변경 P3-C2, ADR 0061·0062)
+
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 기록 몫이다. 3단계의 기록 변경(세션, 아티팩트, 집계의 근거, 비밀의 표지와 가림, 표 파일 입력)은 이 판 하나에 모인다(ADR 0061 결정 15. 판 6은 ADR 0067이 차지했다. 초안 DRAFT-3의 「판 5」는 그 뒤 두 판이 먼저 섰다). 바이트는 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 엔진이 줄을 쓰는 차례는 [hbs_engine.md](hbs_engine.md)의 「P3-C2」, 아티팩트를 재는 규칙은 [hbs_run_store.md](hbs_run_store.md)의 「P3-C2」, 손 기준은 `fixtures/s15/record7/`이다.
+
+**판.** `RECORD_VERSION`은 7이 된다. 올리는 것은 꾸러미 P3-N3이다: `RECORD_VERSION = 7`(`version7::VERSION`), `RECORD_VERSIONS_READ = [1, 2, 3, 4, 5, 6, 7]`, 판 고정 시험, 머리의 판을 견주는 시험 도움이 읽는 사례 파일(`fixtures/s15/record7/record-version.cases`: 판 6의 사례에 판 7의 머리 앞부분을 더한 것). P3-C2는 판을 올리지 않았다: 이 크레이트는 판 6을 쓰고 판 1~6을 읽는다.
+
+**판 1~6.** 기록과 기준 기록의 바이트는 그대로이고 지금처럼 접힌다. 판 7의 새 줄, 새 멤버, 새 철자는 판 1~6의 기록에 자리가 없다: `Misplaced`. 세션, 아티팩트, 집계, 비밀이 없는 판 7 기록의 본문 바이트는 판 6의 것과 같고 머리의 `record`만 다르다.
+
+**철자 표.** 판 7이 4.3절의 닫힌 표에 더하는 것이다. P3-C2는 앞 판의 라벨에 더할 철자를 `version7`의 상수로 두었다(P3-N3이 라벨로 옮긴다).
+
+| 라벨 | 더하는 철자 | 뜻 |
+|---|---|---|
+| `ResourceOp` | `update ended`(`version7::OP_UPDATE`, `OP_ENDED`) | 세션의 갱신. 어댑터가 알린(또는 엔진이 정한) 세션의 끝 |
+| `ResourceOutcome` | `device_rejected adapter_rejected unknown not_sent refused`(`version7::RESOURCE_OUTCOMES_ADDED`) | 세션 호출의 결과: 동작 줄의 결과 철자(`done`, `failed`는 이미 있다) |
+| `InputKind` | `table`(`version7::INPUT_TABLE`) | 세션의 표 인자가 부른 표 파일(ADR 0061 결정 7) |
+| `SessionWord`(새 라벨) | `running finished failed stopped unknown` | 세션의 상태. `hbs_catalog::session::SessionState`의 낱말 그대로다(기록은 레지스트리 없이 읽으므로 표를 따로 지니고, `hbs_engine`의 시험이 두 표를 견준다) |
+| `ArtifactOutcome`(새 라벨) | `saved not_produced missing mismatch too_large incomplete` | 아티팩트 하나의 결과(아래). `ux.md`의 고정 낱말 차례(저장됨, 없음(선언만), 파일 없음, 해시 불일치, 한도 초과, 미완)다. 「저장됨」의 철자가 `stored`가 아닌 것은 `stored`가 안전 계획 답의 멤버 이름이라 `tools/policy/wire-fields.txt`가 `hbs_wire` 밖의 글자 값으로 막기 때문이다 |
+| `SecretStore`(새 라벨) | `read not_read` | 실행이 이 PC의 비밀 저장소를 읽었는가 |
+| `InconclusiveReason`(`hbs_schema`) | `samples_lost`(`version7::SAMPLES_LOST`) | 집계가 잃었거나 창을 덮지 못함: 「표본 잃음」. `hbs_schema`의 라벨에 P3-N2가 더한다 |
+
+`artifact` 줄의 `detail.kind`는 닫힌 표가 아니라 지금의 `Detail`이고 이 판이 쓰는 낱말은 다섯이다: `max_bytes`, `run_total`(한도 초과의 까닭), `not_a_file`(파일 없음: 그 이름에 폴더, 링크, 재분석 지점이 있음), `not_reported`, `read_failed`(미완의 까닭. `read_failed`의 `text`는 시스템의 글). `resource` 줄 `ended`의 `detail.kind`: `port_lost`, `adapter_restarted`, `event_gap`(세션 사건의 빈 번호, `hbs_wire.md`의 「P3-C2」).
+
+**새 줄 `artifact`.**
+
+| 멤버 | 뜻 |
+|---|---|
+| `step?` | 그 아티팩트를 선언한 호출의 줄. 엔진이 해제한 세션의 정지, 안전 순서가 멈춘 세션은 없다 |
+| `handle?` | 세션의 아티팩트이면 그 핸들 |
+| `call` | 그 호출의 폴더 이름: 장비 호출과 세션 시작의 일련(`c<n>`), 코드 명령 실행의 `cmd<n>` |
+| `name`, `media` | 선언의 이름과 미디어 타입, 선언 그대로 |
+| `path` | `artifacts/<call>/<name>`, 실행 폴더 기준, 구분자 `/` |
+| `bytes?`, `digest?` | 호스트가 잰 크기와 다이제스트(`sha256:`가 붙은 꼴). 잰 것이 없으면 없다 |
+| `reported?` | `{bytes, digest}`: 보고가 있었고 결과가 `saved`가 아닐 때 그 보고 |
+| `outcome` | `ArtifactOutcome` |
+| `detail?` | 위의 낱말 |
+
+| `outcome` | 지니는 것 |
+|---|---|
+| `saved` | `bytes`, `digest`. `reported`는 없다(같은 값이다) |
+| `not_produced` | 셋 다 없다 |
+| `missing` | `reported`만 |
+| `mismatch` | `bytes`, `digest`, `reported`(서로 다르다) |
+| `too_large` | `bytes`(잰 크기). `digest`는 없다(한도 너머를 읽지 않는다). 보고가 있었으면 `reported` |
+| `incomplete` | `bytes`. 끝까지 읽었으면 `digest`. 보고가 있었으면 `reported` |
+
+- **자리.** 그 호출의 줄(`action`, 세션 정지의 `resource`, 코드 명령의 줄) 바로 뒤에 선언 차례로 선다. 호출의 줄이 없는 것(안전 순서가 멈춘 세션)은 끝 안전화의 `safe` 줄 뒤, `end_state` 줄 앞이다.
+- **시뮬레이션.** 쌍둥이는 아티팩트를 만들지 않는다: 아티팩트를 선언한 멤버의 호출마다 `not_produced`이고 `source`는 `simulated`다. 시뮬레이션 실행의 코드 명령이 낸 아티팩트는 저장된다(그 팩은 실제 프로세스다).
+
+**넓힌 줄과 멤버.**
+
+| `k` | 바뀐 것 | 뜻 |
+|---|---|---|
+| `header` | `suite?` 뒤에 `secrets?` | `{store, names}`: 계획이 비밀을 부르는 실행에만. `store`는 `read`(벤치: 저장소에서 값을 풀었다) 또는 `not_read`(시뮬레이션, ADR 0062 결정 8). `names`는 계획이 부르는 비밀의 이름을 처음 부른 차례로. 값도 그 해시도 없다 |
+| `header` | `inputs[].kind`에 `table` | 표 파일. 입력 목록에서 `listed_dut` 뒤, `type` 앞이고 계획이 처음 부른 차례로 경로마다 하나다(`hbs_cli.md`의 「P3-C2」) |
+| `resource` | `reading?` 뒤에 `session?`, `session_id?`, `args?`, `t?`, `at?`, `clock?`. `outcome` 뒤에 `error?`, `refusal?`, `state?`, `values?` | 세션의 줄에만(아래). 스트림 핸들의 줄은 판 6 그대로다 |
+| `read` | `reading` 뒤에 `handle?`. `values?` 뒤에 `basis?` | `handle`: 핸들 읽기 `h.<필드>`의 읽기(`device.session_read`)이고 그때 `reading`은 `<역할>.<세션>`이다. `basis`: 집계 읽기의 답의 근거 |
+| `verdict` | `read_late?` 뒤에 `basis?` | 집계 읽기를 판정한 줄에 그 근거(판정에 쓴 표본의 것) |
+| `safe` | `channels` 뒤에 `sessions?` | `device.safe`의 답의 `sessions`: `[{session_id, commanded, state}]`, 계획 차례. `commanded`는 `channels`의 것과 같이 참, 거짓, `null`(답이 말하지 않음)이고 `state`는 `SessionWord`다. 계획에 세션 항목이 없었으면 없다 |
+| 모든 줄 | `source` 앞에 `redacted?` | 호스트가 그 줄의 글을 가린 곳의 수(1 이상, `hbs_wire.md`의 「P3-C2」의 가림) |
+| 값의 자리 | 표지 `{"secret":"<이름>"}`, `{"sensitive":"<역할>.<읽기>"}` | 값이 서는 모든 자리(인자, 읽은 값, 판정의 `value`, `let`의 값, 회차의 `vars`, `command_value`)에 값 대신 선다. 비밀의 해시는 싣지 않는다(ADR 0062 「근거」) |
+
+**세션의 `resource` 줄.**
+
+| `op` | `step` | 멤버 | `outcome` |
+|---|---|---|---|
+| `start` | 그 줄 | `session`(`<역할>.<세션>`), `session_id`, `args`, `t`, `clock`, `state`, `values?` | 동작 줄의 결과 철자 일곱(`refused`면 `error`, `refusal?`, `detail?`는 동작 줄과 같은 규칙, 4.2절). 거부된 시작은 `session_id`가 없다(일련을 받지 않는다) |
+| `update` | 그 줄 | `session_id`, `args`, `t`, `clock`, `state`, `values?` | 같다. 시작하지 않은 핸들의 갱신은 `not_started`(H3) |
+| `stop` | 그 줄, 엔진의 해제는 없음(`release`: `engine`) | `session_id`, `t`, `clock`, `state`, `values?` | 같다. 엔진의 해제가 `done`이 아니면 정리 실패(H2 그대로) |
+| `attach` | 그 줄 | `session_id` | `done`: 그 세션의 `saved` 아티팩트를 그 테스트의 첨부로 넣는다. `path`와 `items`는 없다(스트림 핸들의 것이다) |
+| `ended` | 없음 | `session_id`, `at`, `clock`, `state`, `detail?` | `done`: 어댑터가 사건으로 알렸다. `unknown`: 엔진이 정했다(연결 상실, 어댑터 재시작, 사건의 빈 번호. `detail.kind`가 까닭) |
+
+- `state`는 그 호출 뒤 엔진이 아는 세션의 상태다: 답이 `done`이면 답의 `state`, `ended`이면 그 상태. 답이 없거나 알아듣지 못한 호출의 `state`는 `unknown`이다(0이나 `stopped`로 채우지 않는다, ADR 0061 결정 2).
+- `t`는 호출의 [보낸 순간, 답을 안 순간](엔진 시계), `at`은 엔진이 끝을 안 순간이다. 어댑터가 사건에 적은 시각은 기록하지 않는다: 엔진의 앎의 시각만이 판정의 시간 논리에 든다(설계 7장 「시간, 정직하게」).
+- `values`는 `read` 줄의 `values`와 같은 꼴이다.
+
+**접기(판 7에서만).**
+
+1. 세션의 `start`, `update`, `stop`, `attach` 줄은 그 단계의 자리에 선다(판 6의 단계 있는 `resource` 줄과 같다). `ended` 줄과 단계 없는 `artifact` 줄은 머리와 꼬리 사이 어디든 서고(규칙 7) 판정 후보를 주지 않는다.
+2. 결과가 `done`이 아닌 세션의 `start`, `update`, 명시한 `stop`은 같은 결과의 동작 줄처럼 접는다(판 6의 명시한 `start`의 규칙을 넓힌다): 준비에서는 준비 오류, 본문에서는 오류 판정, 정리에서는 정리 실패.
+3. `ended` 줄의 `state`가 `failed`나 `unknown`이면 결과의 경고 「세션 끝」(`TestResult::session_ends`, 그 줄이 선 가장 안쪽의 열린 테스트. 테스트 밖이면 `FileResult`)이다. 판정과 종료 코드는 바꾸지 않는다: 세션의 실패가 판정에 닿는 길은 테스트가 쓴 핸들 읽기(`h.state`)와 그 기대뿐이다.
+4. `artifact` 줄은 판정 후보를 주지 않는다. 결과는 그 줄을 단계의 범위(그 테스트, 파일, 실행)의 아티팩트로 지닌다(`TestResult::artifacts`, `FileResult::artifacts`, `RunResult::artifacts`). 결과 낱말은 지운 것 없이 그대로 실린다: `saved`가 아닌 것을 통과로 보이지 않는다.
+5. 판정 줄의 `basis`, 줄의 `redacted`, 머리의 `secrets`는 접기가 읽지 않는다(값을 읽지 않는 지금 규칙). 결과는 머리의 `secrets`를 그대로 싣는다.
+6. 표지는 값이 아니다. 표지가 선 자리의 값을 견주거나 0이나 빈 글로 바꾸지 않는다.
+
+**종료 코드(7절).** 바뀌지 않는다.
+
+**내보내기.** 내보내기 판(3)과 줄 단위 판(2)은 이 판에서 바뀌지 않는다: 아티팩트와 세션 끝을 내보내기에 싣는 것은 결과 화면과 함께 P3-G2가 요청하는 계약 변경이다(DRAFT-3 C3 「JUnit·CSV: 참조만」). 표지는 내보내기에서도 표지다.
+
+**표면(이 꾸러미, 진짜 철자).**
+
+```rust
+pub mod version7 {                                 // hbs_record::version7
+    pub const VERSION: u32 = 7;
+    pub const OP_UPDATE: &str; pub const OP_ENDED: &str; pub const RESOURCE_OUTCOMES_ADDED: [&str; 5];
+    pub const INPUT_TABLE: &str; pub const SAMPLES_LOST: &str;
+    pub enum SessionWord { Running, Finished, Failed, Stopped, Unknown }              // + Copy, Hash, ALL, as_str, parse
+    pub enum ArtifactOutcome { Saved, NotProduced, Missing, Mismatch, TooLarge, Incomplete }   // + Copy, Hash, ALL, as_str, parse
+    pub struct ArtifactReport { pub bytes: u64, pub digest: Digest }
+    pub struct ArtifactEvent { pub step: Option<StepRef>, pub handle: Option<Name>, pub call: String, pub name: Name,
+        pub media: String, pub path: String, pub bytes: Option<u64>, pub digest: Option<Digest>,
+        pub reported: Option<ArtifactReport>, pub outcome: ArtifactOutcome, pub detail: Option<Detail> }
+    pub struct Basis { pub samples: u64, pub lost: u64, pub from: Nanos, pub to: Nanos, pub clock: ClockName }   // + Copy
+    pub enum SecretMarker { Stored(Name), Sensitive { role: Name, reading: Name } }
+    pub enum SecretStore { Read, NotRead }                                           // + Copy, Hash, ALL, as_str, parse
+    pub struct SecretsHeader { pub store: SecretStore, pub names: Vec<Name> }
+}
+```
+
+**P3-N3이 더하는 것**(지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 코덱 없이 깨진다, 판 5·6의 전례): `ResourceOp::{Update, Ended}`, `ResourceOutcome`의 다섯 갈래, `InputKind::Table`, `ResourceEvent::session: Option<SessionPart>`(`SessionPart { session: Option<(Name, Name)>, session_id: Option<String>, args: Vec<(Name, LineValue)>, t: Option<TimeSpan>, at: Option<Nanos>, clock: Option<ClockName>, refusal: Option<RefusalError>, state: Option<SessionWord>, values: Vec<ReadValue> }`. 꼴은 P3-N3이 이 멤버 목록 안에서 정하고 보고한다), `EventBody::Artifact(ArtifactEvent)`, `ReadEvent::handle: Option<Name>`, `ReadEvent::basis`·`VerdictEvent::basis: Option<Basis>`, `Header::secrets: Option<SecretsHeader>`, `LineValue::Secret(SecretMarker)`, `Event::redacted: Option<u64>`, 결과의 `session_ends`와 `artifacts`, 위의 접기 규칙. 상수 `OP_UPDATE` 같은 것은 철자가 라벨의 `as_str`로 옮겨 가며 없어진다. `hbs_schema::InconclusiveReason::SamplesLost`는 P3-N2다.
+
+**손 기준.**
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s15/record7/v7.lines` | `hbs-lines 1 record` | 줄 차례로: 판 7의 머리 둘(벤치: 표 입력과 `secrets` `read`. 시뮬레이션: `not_read`), 세션 `periodic`의 시작, 갱신, 가드가 거부한 갱신(`arg_unfit`), 핸들 필드의 읽기(`handle`), `h.state`의 판정, 집계 읽기 둘과 그 판정(창보다 짧은 근거의 판정 불가 `samples_lost`, 덮은 근거의 통과), 스스로 끝난 `burst`의 `ended`와 정지(`finished`), 엔진의 해제(`release`), 연결 상실의 `ended`(`unknown`, `port_lost`), 비밀 인자의 표지, 민감한 읽기·`let`·인자의 표지, 벤치의 장비에 사는 세션의 시작(표 인자의 쓴 경로)과 정지, 아티팩트 결과 여섯, 가린 글과 `redacted`, 살아 있는 세션을 멈춘 `safe` 줄의 `sessions` |
+| `fixtures/s15/record7/record-version.cases` | `hbs-record-version 2` | 판 1·3·4·5·6·7의 머리 앞부분 |
+| `fixtures/s15/record7/digests.txt` | `hbs-digests 1` | 표 줄이 든 실행 입력 다이제스트의 견본(`hbs_cli.md`의 「P3-C2」) |
+| `fixtures/s15/record7/files.txt` | `hbs-digests 1` | 표 파일 `ramp.csv`와 아티팩트 손 파일 둘(`fixtures/s15/artifacts/trace.csv`, `dump.txt`)의 다이제스트 |
+
+**시험(이 판).** `src/version7.rs`의 `the_spellings_of_version_7_are_the_contracts`, `the_added_spellings_are_not_read_by_the_earlier_labels`(P3-N3이 철자를 옮기면 바뀐다), `the_record_version_cases_end_with_version_7`. 바이트의 틀은 `hbs_wire`의 `tests/record7`이 본다(멤버 차례, 결과마다 지니는 멤버, 값이 서지 않음). P3-N3의 시험: `v7.lines`의 줄마다의 왕복과 값, 판 1~6 기록 속 판 7 줄의 `Misplaced`, 위 접기 규칙 1~6, 머리의 판.

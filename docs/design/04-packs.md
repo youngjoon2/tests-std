@@ -21,7 +21,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 - `[[command]]`: 그룹 명령은 `id`(`<팩>.<그룹>@<major>`)와 `file`(그 그룹을 쓴 `.hbt` 파일의 경로)이다. 코드 명령은 `id`, `run`, `params`, `outputs`, `roles`, `effects`, `sim`이다([14장](14-example.md)의 예).
   - 코드 명령의 출력은 `unit`(고정 단위), `type`(`int`, `bool`, `text`, 열거), `like = "<인자>"`(그 양 인자의 차원), `like_unit = "<인자>"`(그 `unit` 인자가 준 단위) 가운데 하나를 쓴다. 인자 타입 낱말에는 `quantity`(어느 차원이든)와 `like:<인자>`(그 인자와 같은 차원)가 있다. 출처 `origin = "computed"`는 계산만 하는 명령의 것이다: 역할과 효과를 선언하지 않고, 호스트는 그 명령의 콜백을 받지 않는다([5장](05-command-model.md), [ADR 0059](../adr/0059-calc-code-commands.md)).
   - 선택 키 `command_vectors`(뿌리, 나열한 파일 하나)는 코드 명령의 손 계산 벡터다. `hbs pack test`가 그것을 돌린다([hbs_catalog.md](../interfaces/hbs_catalog.md)의 「계산 코드 명령 팩 `calc`」, `conformance.md`).
-  - 코드 명령은 낼 수 있는 큰 파일을 `artifacts = [{ name, media, max_bytes }]`로 선언하고, 인자 타입 `secret`을 쓸 수 있다([ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md), [ADR 0062](../adr/0062-secrets-and-masking.md). 매니페스트의 바이트는 3단계 계약 변경 P3-C2다).
+  - 코드 명령은 낼 수 있는 큰 파일을 `artifacts = [{ name, media, max_bytes }]`로 선언하고, 인자 타입 `secret`을 쓸 수 있다([ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md), [ADR 0062](../adr/0062-secrets-and-masking.md). 매니페스트의 키는 동작·세션의 `artifacts`와 같은 꼴이고 `secret` 인자는 `params.<이름>.type = "secret"`이다. 전송은 `command.run`의 `artifact_dir`와 끝 답의 `artifacts`, 시뮬레이션 실행에서는 비밀의 값 대신 표지다: [hbs_wire.md](../interfaces/hbs_wire.md)의 「P3-C2」).
 - `[[unit]]`: 2단계에는 받지 않는다. 그 키는 진단 `unit-in-manifest`를 받고, 팩 단위는 그 단위를 쓰는 타입 파일에 선언한다([3장](03-device-types.md)). 매니페스트의 단위는 아직 열린 결정이다([hbs_bench.md](../interfaces/hbs_bench.md) 24절).
 - 매니페스트의 경로는 모두 팩 폴더에서의 상대 경로이고 `/`로 나눈다. `\`, `..` 조각, 드라이브와 `:`, 앞의 `/`, 빈 조각이 든 경로는 받지 않는다(`path-form`). 경로는 `files`에 나열되어야 한다([hbs_bench.md](../interfaces/hbs_bench.md) 24절).
 - `run`은 `{ program = "bin/adapter.exe" }` 또는 `{ interpreter = "python", args = ["adapter.py"] }`다. 인터프리터 경로는 팩별로 이 PC의 신뢰 기록에 적는다(허용 대화상자에서 고른다). PATH 검색, `.cmd`, `.bat`는 없다. Python은 고정 인자(`-X utf8 -u -B`)로 띄운다. 환경 변수는 호스트가 명시한 것만 넘긴다. 작업 폴더는 팩 폴더다. stdout에는 프로토콜 줄만 온다. 그 밖의 줄은 세고 버리며, 반복되면 그 장비는 "응답 없음"이 된다.
@@ -65,7 +65,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 - 구독을 끝내는 메시지는 없다. 구독은 실행 끝까지 있고, `device.close`가 그 장치의 구독을 모두 끝낸다.
 - 시각에는 시계 이름이 붙고 값에는 출처가 붙는다. 그래서 `device.event`의 항목마다 `clock`과 `origin`이 있고, `through_ns`를 실은 메시지는 그 시각의 시계를 메시지의 `clock`으로 말하며, 장벽의 답도 `clock`을 적는다. 이른 쪽 경계를 모르는 시각은 `null`이다([hbs_wire.md](../interfaces/hbs_wire.md) 17.1절과 17.2절).
 - 코드 명령은 장비 핸들을 갖지 않는다.
-- 세션 자원(ADR 0061)은 어댑터가 맡는다: 세션의 시작·갱신·읽기·정지와 세션 사건, 집계 답의 근거 `basis`, 호출마다의 아티팩트 자리 `artifact_dir`와 답의 `artifacts`는 묶음 E로 더한다(더하기만, 프로토콜 주 버전 1 그대로). 그 바이트는 계약 변경 P3-C2다. 비밀 인자의 값은 전송에만 실리고 그 밖의 모든 곳에서는 표지다(ADR 0062).
+- 세션 자원(ADR 0061)은 어댑터가 맡는다: 세션의 시작·갱신·읽기·정지와 세션 사건, 집계 답의 근거 `basis`, 호출마다의 아티팩트 자리 `artifact_dir`와 답의 `artifacts`는 묶음 E로 더한다(더하기만, 프로토콜 주 버전 1 그대로). 그 바이트는 [hbs_wire.md](../interfaces/hbs_wire.md)의 「P3-C2」다. 세션의 이름(`session_id`)은 호스트가 짓고, 엔진은 시작 전에 그 세션을 멈추는 항목을 안전 계획에 저장한다: 어댑터는 `device.safe`와 stdin EOF에서 세션 항목을 먼저 실행한다. 어댑터는 아티팩트 자리 안의 선언한 이름에만 쓰고, 호스트가 그 파일을 스스로 잰다. 비밀 인자의 값은 벤치의 전송에만 실리고 시뮬레이션에는 표지가 가며 그 밖의 모든 곳에서는 표지와 가림이다(ADR 0062).
 - 계산 코드 명령(출처 `computed`)의 답은 장비의 시각을 싣지 않는다. 엔진이 받은 시각이 그 값의 시각이다. 실패한 답의 까닭은 선택 멤버 `detail`에 글로 실린다([hbs_wire.md](../interfaces/hbs_wire.md) 32절, [ADR 0059](../adr/0059-calc-code-commands.md)).
 
 **수명주기.**
@@ -73,7 +73,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 1. **발견.** 정해진 세 위치를 훑어 매니페스트를 읽는다. 프로세스는 뜨지 않는다.
 2. **허용.** 사람이 이 PC에서 팩마다 확인한다.
 3. **탐색.** `driver.discover`가 후보 주소와 신원 단서를 준다. 장비를 열지 않는다. USB 장비는 COM 번호가 아니라 제조사·제품·시리얼 또는 포트 위치로 적는다.
-4. **적재.** 벤치를 연결할 때 접속점마다 어댑터를 띄우고 `initialize`로 매니페스트 해시를 맞춘다. 실행의 계획이 부르는 코드 명령 팩의 프로세스도 실행을 시작할 때 띄우고 인사를 마친다. 그 시작에는 자기 기한이 있고, 명령 호출의 기한은 `command.run`을 보낸 순간부터 센다(판정 J199, ADR 0061의 결정 13).
+4. **적재.** 벤치를 연결할 때 접속점마다 어댑터를 띄우고 `initialize`로 매니페스트 해시를 맞춘다. 실행의 계획이 부르는 코드 명령 팩의 프로세스도 실행을 시작할 때 띄우고 인사를 마친다. 그 시작에는 자기 기한이 있고, 명령 호출의 기한은 `command.run`을 보낸 순간부터 센다(판정 J199, ADR 0061의 결정 13·22: 시작과 인사의 기한은 코드 상수 30 s, 시작하지 못한 팩의 명령은 그 실행에서 쓸 수 없음).
 5. **열기.** `device.open`은 기술 파일이 선언한 신원 질의만 보낸다. 상태를 바꾸는 동작은 보내지 않는다. 보낸 바이트를 기록한다. 포트를 여는 것만으로 생기는 일(`open_effects`)은 실장비에 처음 연결하기 전에 보여 준다. 신원은 "일치 / 선언 없음 / 확인할 수 없음 / 불일치"다. 불일치는 무장을 막는다.
 6. **안전 계획.** 무장할 때와 자원 보유가 바뀔 때마다 `device.safe_plan`을 보낸다.
 7. **상태 확인.** 모든 호출에 기한이 있고, 무장 전에 `device.health`를 부른다.

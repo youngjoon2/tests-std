@@ -31,6 +31,10 @@ mod mask;
 pub mod operate;
 mod ratings;
 pub mod record;
+// The masking of secret and sensitive values (contract change P3-C2, ADR 0062).
+pub mod secret;
+// Protocol bundle E: sessions, an aggregate's basis, artifacts (contract change P3-C2, ADR 0061).
+pub mod session;
 mod time;
 mod value;
 

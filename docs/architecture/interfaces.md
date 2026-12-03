@@ -245,9 +245,25 @@
 | 25, 43 | 세션의 `start`, `update`, 핸들 읽기, 비밀의 흐름, 표 파일, 결합 진단 열하나, 차례의 검사, 잡기의 어림, 단계 거부 | `hbs_plan`(`session`) | [hbs_plan.md](../interfaces/hbs_plan.md)의 「P3-C1」 | 골격(P3-C1). 구현은 P3-N1 |
 | 24, 44 | 쌍둥이 세션(틱, 갱신, 스스로 끝남, `max_live`, 멈추는 동작)과 집계 원시(이력, 창, 거르기, 근거) | `hbs_sim`(`session`) | [hbs_sim.md](../interfaces/hbs_sim.md)의 「P3-C1」 | 골격(P3-C1). 구현은 P3-N2(별도 검토) |
 
-- `PROTOCOL`과 팩의 `host_api`는 이 꾸러미에서 오르지 않는다. 전송 묶음 E, `basis`, `artifact_dir`·`artifacts`, 기록 판 7, 비밀의 표지, 팩 프로세스의 시작(J199)은 P3-C2가 이 표에 줄을 더한다.
+- `PROTOCOL`과 팩의 `host_api`는 이 꾸러미에서 오르지 않는다. 전송 묶음 E, `basis`, `artifact_dir`·`artifacts`, 기록 판 7, 비밀의 표지, 팩 프로세스의 시작(J199)은 3.14절(P3-C2)이다.
 - 새 고정 낱말(세션 상태, 집계, 아티팩트 결과, 가림)은 P3-C4가 `ux.md` 3절에 적는다.
 
+### 3.14 3단계 계약 2: 묶음 E, 집계의 근거, 아티팩트, 기록 판 7, 엔진의 세션 몫 ([ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md), [ADR 0062](../adr/0062-secrets-and-masking.md))
+
+새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 P3-C2가 썼다(골격과 손 기준 `fixtures/s15/bundle_e/`, `record7/`, `aggregate/`, `artifacts/`, `secret/`). `PROTOCOL`(1)과 팩의 `host_api`는 오르지 않는다: 묶음 E는 더하기만이다.
+
+| 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
+|---|---|---|---|---|
+| 18, 29b, 33b, 39 | 묶음 E(`device.session_start/update/read/stop`, `device.session_event`), 안전 계획의 세션 항목과 안전의 답 `sessions`, 집계의 근거 `basis`, `artifact_dir`·`artifacts`, 시뮬레이션의 비밀 표지, 표 인자의 꼴, 가상 시간 V7·V8, 기록 판 7의 바이트, 가림 | `hbs_wire`(`session`, `secret`) | [hbs_wire.md](../interfaces/hbs_wire.md)의 「P3-C2」 | 골격(P3-C2: 자료와 철자, `redact`). 코덱은 P3-N3, 가림은 P3-N4 |
+| 19, 53 | 기록 판 7: 세션의 `resource` 줄, `artifact` 줄과 결과 여섯, `read`·`verdict`의 `basis`, `safe`의 `sessions`, 머리의 `secrets`와 입력 `table`, 표지, `redacted`, 접기 | `hbs_record`(`version7`) | [hbs_record.md](../interfaces/hbs_record.md)의 「기록 판 7」 | 골격(P3-C2: 자료와 철자). 판을 올리는 것은 P3-N3 |
+| 21, 29d, 32a | 세션의 가드, 시작 전 안전 계획의 저장, 세션 항목이 먼저인 계획, 해제와 모든 종료 경로, `unknown`, `h.state`, 집계의 판정 불가 `samples_lost` | `hbs_engine`(`resources`) | [hbs_engine.md](../interfaces/hbs_engine.md)의 「P3-C2」 | 골격(P3-C2: `SessionSerial`, `aggregate_cover`). 구현은 P3-N2(별도 검토) |
+| 19(저장) | 실행 폴더의 `artifacts\<call>\`, 호스트의 잼과 결과의 차례, 실행의 합 | `hbs_run_store`(`artifacts`) | [hbs_run_store.md](../interfaces/hbs_run_store.md)의 「P3-C2」 | 골격(P3-C2). 잼은 P3-N4, 정리는 P3-N3 |
+| 32b, 39 | 세션 호출의 호스팅, 사건의 받기, 팩 프로세스의 시작(`PACK_START_DEADLINE_MS`, J199) | `hbs_link` | [hbs_link.md](../interfaces/hbs_link.md)의 「P3-C2」 | 상수(P3-C2). 구현은 P3-N4(별도 검토) |
+| 34r | 어댑터 런타임의 세션 표, 처리 차례 `SessionStop`, EOF의 세션 먼저와 일지 줄 | `hbs_adapter` | [hbs_adapter.md](../interfaces/hbs_adapter.md)의 「P3-C2」 | 계약만. 구현은 P3-N4 |
+| 50 | 팩 프로세스를 실행 시작에, 표 파일의 입력과 다이제스트 줄, 아티팩트의 자리와 드라이브의 여유, 비밀의 풀기와 가림, 시뮬레이터 호스트 | `hbs_cli`, `hbs_simhost` | [hbs_cli.md](../interfaces/hbs_cli.md)의 「P3-C2」 | 계약만. 구현은 P3-N4, P3-N6, P3-N2 |
+
+- 묶음 E의 메서드를 `device::Method`에 더하는 것과 그 짝(`hbs_adapter`의 표, 호스트의 분류)은 한 변경이다(P3-N3).
+- 새 고정 낱말(세션 상태, 집계, 아티팩트 결과 여섯, 가림·비밀 없음)은 P3-C4가 `ux.md` 3절에 적는다.
 ## 4. 유지한 계약의 보장
 
 피벗 전 등록부의 4.3, 4.4, 4.10절을 옮겼다. 절 번호를 그대로 둔 것은 코드 주석과 접점 문서가 이 번호를 인용하기 때문이다. 4.1, 4.2, 4.5~4.9, 4.11~4.12는 없다. 그 크레이트들은 3단계 끝에 지웠다(원천은 태그 `pre-pivot`). 6단계가 가져온 셋은 3장의 새 계약으로 다시 썼다. 1단계의 계약 46은 4.3과 4.4를, 계약 20은 4.10을 넓혔다. 2단계의 계약 28(키트 몫)은 4.3을, 계약 48은 4.4를, 계약 29a는 4.10을 넓혔다. 넓힌 보장은 각 절의 끝에 그 계약의 이름으로 있고, 원문은 그 계약의 설명 문서다.
