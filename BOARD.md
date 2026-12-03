@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@REV-DBG-N 병합(push 전. origin 404381cd. 9a3d3bd9 전체 gate는 부하로 FAIL, J191) | 도는 것: SLOT-N2 회차 3(g2, J192), LOAD-8(g1). 다음: 조용할 때 전체 gate와 push, SLOT-G, LOAD-9, 문서 정리, E-C, 3단계
+updated: 2026-12-03 | main@a5a8448a(LOAD-8 병합, push 전. origin f7a3bc4e: 전체 gate PASS) | 도는 것: SLOT-N2 회차 3(g2, J192), LOAD-9(n5). 다음: SLOT-G(g1), 문서 정리, E-C, 3단계
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -179,7 +179,8 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | MON-FIX2 | 같은 엔진 세션의 같은 실행 id 다음 실행(조립 RunFacts, 실행 패널 들여다보기) | g1, Opus | merged(main d7f66696. 끝 4d6b150e, J176) | — |
 | PKG-HINT-G | 팩 관리자의 꺼진 단추 이유에 다음 할 일(R-11, J172) | g1, Opus | 보고(4e65bf5e, J179) → 시험 하나가 120 s 한도 → 수정 회차 1에서 이의(부하, 같은 조건 A/B 같음) 받아들임(J183) | merged(main 404381cd. 끝 4e65bf5e, J179·J183) | — |
 | SLOT-N3 | CSV 변환의 슬롯 꼴·순서 기대·끝 읽기·부재 기대, 대응표 판 4 | g1, Opus | merged(main 9a3d3bd9. 끝 1319d37b, J188) | 기준 6은 SLOT-N2 뒤(SLOT-G) |
-| LOAD-8 | hbstudio 화면 시험의 부하 경합(J184) | g1, Opus | 진행 | — |
+| LOAD-8 | hbstudio 화면 시험의 부하 경합(J184), 사람 물음 타이머 결함 | g1, Opus | merged(main a5a8448a. 끝 cc3304ac, J193) | — |
+| LOAD-9 | N 크레이트의 사례 한도가 짧은 프로세스 시험(J191) | n5, Opus | 진행 | — |
 | SUITE-G | 실행 묶음의 화면: 탐색기, 실행 설정, 결과의 항목 묶음 | g2, Opus | merged(main 2c6cec2d. 끝 93b0c890, J162) | — |
 | CLEAN-1 | 저장소의 레거시·불필요 파일 정리(소유자 요청) | n4, Opus | merged(main bc3c75bb, J160) | — |
 | REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 채널 이름 표 `[roles]`(대응표 판 3), 다른 팩의 타입에 매핑, ADR 0066(R-01·02·03·07, J161·J164) | n4, Opus | merged(main a3393e99. 끝 195ef2df, J169) | — |
