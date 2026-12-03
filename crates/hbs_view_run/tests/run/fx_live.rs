@@ -422,6 +422,81 @@ fn what_a_halt_lacks_is_said_and_a_bench_value_names_its_driver(cx: &mut TestApp
     );
 }
 
+/// MON-FIX2 (J166): in one engine session the next run has the ended run's id, and it halts at
+/// its first line before its first batch (a breakpoint there). The station still holds the ended
+/// run's monitor of that engine session and id (number 1, finished); the next run was asked to
+/// start when the station's next run monitor number was 2. Its inspection says it has no monitor
+/// values and its Output tab shows none of the ended run's console lines; its first batch (number
+/// 2) makes the values and lines its own. The slip: the ended run's role readings and console
+/// shown as the next run's because its engine session and id are the same.
+#[gpui::test]
+fn the_next_run_of_an_id_shows_none_of_the_ended_runs_values(cx: &mut TestAppContext) {
+    let drawn = |v: &mut VisualTestContext, line: &str| {
+        let selector = hbs_ui::text_selector(&format!("가상 · 120 ns · {line}"));
+        v.debug_bounds(Box::leak(selector.into_boxed_str()))
+            .is_some()
+    };
+    let monitor_of = |state: &mut StationSnapshot, opened: u64, finished: bool, line: &str| {
+        let held = Arc::make_mut(state.run_monitor.as_mut().unwrap());
+        let monitor = Arc::make_mut(&mut held.monitor);
+        monitor.opened = opened;
+        monitor.finished = finished;
+        Arc::make_mut(&mut monitor.batches[0]).console = vec![line.into()];
+    };
+    let mut ended = station(Source::Simulated);
+    monitor_of(&mut ended, 1, true, "ended run");
+    let empty = Inspection {
+        held: vec![],
+        held_omitted: 0,
+        targets: vec![],
+        targets_omitted: 0,
+        observers: vec![],
+        observers_omitted: 0,
+    };
+    let mut next = halted(false, DebugState::AtBreakpoint, Some(empty));
+    Arc::make_mut(next.current.as_mut().unwrap()).monitor_from = 2;
+    let (mut v, panel, s) = crate::support::open(cx, |_, s, a, w, c| {
+        a.update(c, |a, c| a.set_language(Korean, c));
+        create_run_panel(s, a, 0, w, c)
+    });
+    v.update(|_, cx| {
+        panel.update(cx, |p, cx| p.select_tab(hbs_view_run::PanelTab::Output, cx));
+        s.station().update(cx, |st, cx| {
+            hbs_station::fixtures::publish(st, ended.clone(), cx)
+        });
+        s.runs().update(cx, |r, cx| fixtures::publish(r, next, cx));
+    });
+    let readings = |v: &mut VisualTestContext| -> Vec<String> {
+        draw(v);
+        v.update(|_, cx| panel.read(cx).inspection())
+            .iter()
+            .map(|(text, _)| text.to_string())
+            .filter(|text| text.starts_with("역할 읽기"))
+            .collect()
+    };
+    assert_eq!(
+        readings(&mut v),
+        ["역할 읽기 · 쓸 수 없음(이 실행의 모니터 값 없음)"]
+    );
+    assert!(!drawn(&mut v, "ended run"), "the ended run's console");
+    // The next run's first batch opens the station's run monitor number 2.
+    let mut first = ended;
+    monitor_of(&mut first, 2, false, "next run");
+    Arc::make_mut(
+        &mut Arc::make_mut(&mut Arc::make_mut(first.run_monitor.as_mut().unwrap()).monitor).batches
+            [0],
+    )
+    .readings = vec![reading("uart", "line", "text", "BOOT", Source::Simulated)];
+    v.update(|_, cx| {
+        s.station()
+            .update(cx, |st, cx| hbs_station::fixtures::publish(st, first, cx))
+    });
+    assert_eq!(
+        readings(&mut v),
+        ["역할 읽기 · uart.line.text · BOOT · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"]
+    );
+    assert!(drawn(&mut v, "next run"), "the next run's console");
+}
 /// Fix round 1 (the review's F2), the panel's share: a bench halt holds the fan's pair and an
 /// unread target; at the same halt (its token, its receipt time) the run's inspection is the one
 /// the engine sent again after the manual stop and read, and the panel's rows are the new ones:

@@ -27,9 +27,10 @@ const RESULTS_EXPORT_LINES_TITLE: UiPhrase = UiPhrase::new(
 
 /// The roles of a run's plan with the type each binds (FX-SIMMON), for its monitor's strips.
 pub(super) type RunRoles = Arc<[(hbs_schema::Name, hbs_schema::TypeId)]>;
-/// The roles found for one run: its engine session and id, and the roles (`None`: no plan of
-/// the run's own bytes was open).
-pub(super) type KnownRoles = ((u64, Arc<str>), Option<RunRoles>);
+/// The roles found for one run: the runs model's id of the run, and the roles (`None`: no plan
+/// of the run's own bytes was open). Not its engine session and engine id: the next run of one
+/// engine session can have the ended run's id (MON-FIX2).
+pub(super) type KnownRoles = (hbs_runs::RunId, Option<RunRoles>);
 
 /// The run state words of `run` (ux 3, the run state axis) and the severity of their icon: the
 /// run's own (`RunView::state_words`, `RunView::state_tone`), as the run panel draws them
@@ -672,41 +673,44 @@ impl Assembly {
         }
     }
     /// What the monitor learns of the current simulation run (FX-SIMMON): its engine session
-    /// and id, the roles of its plan with their types (found once per run, from the open
-    /// document of its test file whose plan is the run's own bytes, as the loop rounds are), and
-    /// its state in the run's words. A bench run's values are its connection's: no facts. Facts
-    /// are only replaced by another simulation run's: the ended run's stay with its values.
+    /// and id, the station's next run monitor number at its start (MON-FIX2), the roles of its
+    /// plan with their types (found once per run of the runs model, from the open document of its
+    /// test file whose plan is the run's own bytes, as the loop rounds are), and its state in the
+    /// run's words. A bench run's values are its connection's: no facts, and the simulation run's
+    /// facts stay. A simulation run without an engine id yet (its start has no answer) has none
+    /// known: the ended run's facts stay with its values only (MON-FIX2: the next run's id can be
+    /// the ended run's in the same engine session).
     fn monitor_run(&mut self, cx: &mut Context<Self>) {
         let Some(panel) = self.monitor_panel() else {
             return;
         };
         let snapshot = self.models.runs.read(cx).snapshot();
-        let run = snapshot
+        let Some(run) = snapshot
             .current
             .as_deref()
-            .filter(|run| run.request.target == hbs_runs::RunTarget::Simulated);
-        let Some(facts) = run.and_then(|run| {
-            let engine_run = run.engine_run.clone()?;
-            let key = (run.generation, engine_run.clone());
+            .filter(|run| run.request.target == hbs_runs::RunTarget::Simulated)
+        else {
+            return;
+        };
+        let facts = run.engine_run.clone().map(|engine_run| {
             let roles = match &self.runtime.monitor_roles {
-                Some((known, roles)) if *known == key => roles.clone(),
+                Some((known, roles)) if *known == run.id => roles.clone(),
                 _ => {
                     let roles = self.plan_roles(&run.request, cx);
-                    self.runtime.monitor_roles = Some((key, roles.clone()));
+                    self.runtime.monitor_roles = Some((run.id, roles.clone()));
                     roles
                 }
             };
-            Some(hbs_view_monitor::RunFacts {
+            hbs_view_monitor::RunFacts {
                 generation: run.generation,
                 run: engine_run,
+                monitor_from: run.monitor_from,
                 roles,
                 state: Some(run_state(run)),
-            })
-        }) else {
-            return;
-        };
+            }
+        });
         self.in_main_window(cx, |_, w, cx| {
-            panel.update(cx, |p, cx| p.set_run(Some(facts), w, cx))
+            panel.update(cx, |p, cx| p.set_run(facts, w, cx))
         });
     }
     /// The roles and types of the plan of the open document of the run's test file, when that

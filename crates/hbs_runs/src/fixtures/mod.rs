@@ -206,6 +206,8 @@ fn view(
         generation: 1,
         // A run with a folder started: the engine named it (the hand folders end in `example`).
         engine_run: folder.map(|_| Arc::from("example")),
+        // The station's monitors the hand screens publish carry no number (0): any is the run's.
+        monitor_from: 0,
         request: Arc::new(request()),
         choices: Arc::default(),
         in_series: false,

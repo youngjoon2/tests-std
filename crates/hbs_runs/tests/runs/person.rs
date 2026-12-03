@@ -117,7 +117,12 @@ async fn the_model_answers_each_asking_and_times_out_at_the_limit(cx: &mut TestA
     });
     let id = service
         .update(cx, |s, cx| {
-            s.start(GENERATION, handle.clone(), request(&scratch), cx)
+            s.start(
+                support::session(GENERATION),
+                handle.clone(),
+                request(&scratch),
+                cx,
+            )
         })
         .unwrap_or_else(|error| panic!("{error:?}"));
     for (token, answer) in [

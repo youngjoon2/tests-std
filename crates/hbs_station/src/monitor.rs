@@ -100,8 +100,15 @@ pub enum MonitorShown {
 /// Whose monitor [`StationSnapshot::monitor_of`] gives (FX-LIVE).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MonitorOf<'a> {
-    /// A simulation run: its engine session and its id as the engine names it.
-    Run { generation: u64, run: &'a str },
+    /// A simulation run: its engine session, its id as the engine names it, and the least number
+    /// the station may have given its own run monitor ([`StationSnapshot::next_run_monitor`] when
+    /// the run was asked to start, MON-FIX2): a monitor of the same engine session and id with a
+    /// smaller number is an earlier run's of that id.
+    Run {
+        generation: u64,
+        run: &'a str,
+        from: u64,
+    },
     /// A bench run: the generation of its connection.
     Bench(u64),
 }
@@ -121,7 +128,32 @@ impl<'a> ShownMonitor<'a> {
     }
 }
 
+impl RunMonitor {
+    /// This can be the monitor of the run of the engine session `generation` and the id `run`
+    /// that was asked to start when the station's next run monitor was to have the number `from`
+    /// (MON-FIX2): the engine session and the id are the run's, and the station opened this
+    /// monitor after that run was asked to start. A monitor opened before is an earlier run's:
+    /// within one engine session a run id repeats once the run of that id finished, so the id
+    /// alone does not tell the next run from the ended one until the next run's first batch. A
+    /// later run of the id asks with a greater number: of two runs whose numbers both pass, the
+    /// monitor is the later run's.
+    pub fn is_of(&self, generation: u64, run: &str, from: u64) -> bool {
+        self.generation == generation && *self.run == *run && self.monitor.opened >= from
+    }
+}
+
 impl StationSnapshot {
+    /// The number the station gives the next run monitor it opens (MON-FIX2): one more than the
+    /// number of the last one, 1 before any. A run asked to start now has its own monitor, once
+    /// its first batch comes, at this number or later; any run monitor the station holds now is
+    /// an earlier run's. Whoever starts a run reads it right before the start and keeps it with
+    /// the run (`hbs_runs::RunView::monitor_from`).
+    pub fn next_run_monitor(&self) -> u64 {
+        self.run_monitor
+            .as_ref()
+            .map_or(0, |m| m.monitor.opened)
+            .saturating_add(1)
+    }
     /// The values the monitor shows (FX-SIMMON): the session whose first batch came last, a
     /// bench connection's or a simulation run's. Before any run batch, the bench connection's.
     pub fn monitor(&self) -> ShownMonitor<'_> {
@@ -131,14 +163,19 @@ impl StationSnapshot {
         }
     }
     /// The monitor of one run, whichever the monitor panel shows (FX-LIVE): a simulation run's
-    /// by its engine session and id, a bench run's by its connection's generation. `None` when
-    /// the station holds no batch of that session.
+    /// by its engine session and id and a number from the least its run monitor may have
+    /// (MON-FIX2), a bench run's by its connection's generation. `None` when the station holds no
+    /// batch of that session.
     pub fn monitor_of(&self, of: &MonitorOf<'_>) -> Option<&Arc<MonitorSnapshot>> {
         match of {
-            MonitorOf::Run { generation, run } => self
+            MonitorOf::Run {
+                generation,
+                run,
+                from,
+            } => self
                 .run_monitor
                 .as_ref()
-                .filter(|m| m.generation == *generation && *m.run == **run)
+                .filter(|m| m.is_of(*generation, run, *from))
                 .map(|m| &m.monitor),
             MonitorOf::Bench(session) => Some(&self.bench.monitor)
                 .filter(|m| m.session == Some(MonitorSession::Bench(*session))),

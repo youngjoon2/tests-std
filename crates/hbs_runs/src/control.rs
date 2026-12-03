@@ -145,23 +145,16 @@ impl Runs {
     }
     pub fn start(
         &mut self,
-        generation: u64,
+        session: StartSession,
         control: Rc<RefCell<EngineControl>>,
         request: RunRequest,
         cx: &mut Context<Self>,
     ) -> Result<RunId, RunError> {
-        self.start_with(
-            generation,
-            control,
-            request,
-            RunChoices::default(),
-            None,
-            cx,
-        )
+        self.start_with(session, control, request, RunChoices::default(), None, cx)
     }
     pub fn start_debug(
         &mut self,
-        generation: u64,
+        session: StartSession,
         control: Rc<RefCell<EngineControl>>,
         request: RunRequest,
         breakpoints: Vec<hbs_schema::StepRef>,
@@ -169,7 +162,7 @@ impl Runs {
         cx: &mut Context<Self>,
     ) -> Result<RunId, RunError> {
         self.start_with(
-            generation,
+            session,
             control,
             request,
             RunChoices::default(),
@@ -178,10 +171,12 @@ impl Runs {
         )
     }
     /// A start with the run's other test files, image overrides and real speed (FX-START), and
-    /// with the debugger's breakpoints and pause-on-failure when `debug` is given.
+    /// with the debugger's breakpoints and pause-on-failure when `debug` is given. `session` is
+    /// what the station knows of the engine session of `control` right before this start
+    /// (MON-FIX2).
     pub fn start_with(
         &mut self,
-        generation: u64,
+        session: StartSession,
         control: Rc<RefCell<EngineControl>>,
         request: RunRequest,
         choices: RunChoices,
@@ -204,6 +199,10 @@ impl Runs {
             ))
         })?;
         let id = RunId(self.next_id);
+        let StartSession {
+            generation,
+            monitor_from,
+        } = session;
         let request = Arc::new(request);
         let reply = match debug {
             Some((breakpoints, pause_on_failure)) => {
@@ -263,6 +262,7 @@ impl Runs {
             id,
             generation,
             engine_run: None,
+            monitor_from,
             request,
             choices,
             in_series,

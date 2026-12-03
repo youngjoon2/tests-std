@@ -2,7 +2,7 @@ use crate::{ConfirmState, Placed, RunPanelError, RunServices, WorkStep};
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 use hbs_runs::{
     EndCause, Phase, RunChoices, RunImage, RunInputFile, RunMoreFile, RunRequest, RunScope, Runs,
-    RunsEvent,
+    RunsEvent, StartSession,
 };
 use hbs_station::{SessionEnd, SessionState, Station, StationEvent};
 use hbs_text::Revision;
@@ -1251,8 +1251,15 @@ impl Launch {
             (Some(pause), Some(r)) => Some((r.steps.to_vec(), pause)),
             _ => None,
         };
+        // The station's next run monitor number now: the run's own monitor has it or a later one,
+        // and a monitor of its engine session and id the station holds now is an earlier run's
+        // (MON-FIX2).
+        let session = StartSession {
+            generation,
+            monitor_from: self.station.read(cx).snapshot().next_run_monitor(),
+        };
         let result = self.runs.update(cx, |s, cx| {
-            s.start_with(generation, control, request, choices, debug, cx)
+            s.start_with(session, control, request, choices, debug, cx)
         });
         match result {
             Ok(id) => {
@@ -1489,8 +1496,12 @@ impl Launch {
                     (Some(pause), Some(r)) => Some((r.steps.to_vec(), pause)),
                     _ => None,
                 };
+                let session = StartSession {
+                    generation: *generation,
+                    monitor_from: self.station.read(cx).snapshot().next_run_monitor(),
+                };
                 match self.runs.update(cx, |s, cx| {
-                    s.start_with(*generation, control.clone(), request, choices, debug, cx)
+                    s.start_with(session, control.clone(), request, choices, debug, cx)
                 }) {
                     Ok(id) => {
                         self.running = Some(id);
