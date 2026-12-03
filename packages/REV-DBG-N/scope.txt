@@ -24,3 +24,6 @@ path docs/interfaces/hbs_plan.md
 path docs/manual/**
 path docs/spec/functional-spec.md
 path docs/architecture/code-map/**
+path crates/hbs_view_bench/tests/setup/mod.rs
+path docs/architecture/interfaces.md
+protected docs/adr/0068-debugger-conformance-peer.md
