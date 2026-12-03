@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@2619a051(KEY-G3·REV-HINT·CSVD-G·SLOT-C 병합, push 전. origin a56b2e76) → 전체 gate | 도는 것: SLOT-N1(g2), MON-FIX2(g1), LOAD-5(n5). 다음: SLOT-N2·N3(G, N1 뒤), SLOT-G, PKG-HINT-G, REV-DBG-C, 문서 정리, E-C, 3단계
+updated: 2026-12-03 | main@2619a051 push됨(전체 gate PASS) | 도는 것: SLOT-N1(g2), MON-FIX2(g1), REV-DBG-C(n4), LOAD-5 main 사본 gate(n5). 다음: SLOT-N2·N3(G, N1 뒤), SLOT-G, REV-DBG-N, PKG-HINT-G, LOAD-6, 문서 정리, E-C, 3단계
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -184,7 +184,8 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | SLOT-N1 | 슬롯·순서 기대·끝 읽기의 문법과 계획, 키워드 33 | g2, Opus | 진행 | SLOT-N2·N3(G) |
 | REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | n5, Opus | merged(main a56b2e76. 끝 9d37eb62, J170) | 문서 둘(문서 정리) |
 | REV-HINT | 팩 설치·허용 오류의 다음 할 일 안내(R-11) | n1, Opus | merged(main d29a2b4e. 끝 c21e6435, J172) | PKG-HINT-G(팩 관리자 단추 이유) |
-| LOAD-5 | hbs_cli의 부하에 흔들리는 시험(peer, bench rehearsal 셋, J165의 다섯) | n5, Opus | 진행 | — |
+| LOAD-5 | hbs_cli의 부하에 흔들리는 시험(peer, bench rehearsal 셋, J165의 다섯) | n5, Opus | 보고(87aed1e0, J175) → main 사본 gate | LOAD-6(남은 같은 꼴) |
+| REV-DBG-C | 디버거 팩 적합성 상대의 계약(RSP 가상 타깃, TRACE32 관찰만), ADR 0068(R-10, J161) | n4, Opus | 진행 | REV-DBG-N(별도 검토) |
 | DRAFT-REV2 | 슬롯 시간(`slot W`, 격자)과 순서 기대(`then`), 끝 읽기, F-1·F-3(`DRAFT/DRAFT-REV2.md`). 소유자 답: 넘김은 경고와 로그, 격자 지킴(J164) | Fable | 끝 | SLOT-C → SLOT-N1 → SLOT-N2·N3 → SLOT-G |
 | DRAFT-REV | R-03~07, R-10, E 설계 초안(`DRAFT/DRAFT-REV.md`). 소유자 답 J161: WindowTime은 반드시 지킴(근사 안 버림), 순서 기대 추가, TRACE32는 관찰만, E는 온전한 gate(Rust) | Fable | 끝 | REV-DBG-C, E-C |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
