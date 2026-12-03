@@ -1,5 +1,6 @@
 #![cfg(test)]
 mod external;
+mod hint;
 mod pkx;
 use super::support;
 use hbs_cli::{

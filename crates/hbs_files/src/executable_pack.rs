@@ -22,7 +22,7 @@ pub struct Files {
 }
 pub mod archive;
 mod install;
-pub use install::{INSTALL_BYTES_MAX, INSTALL_MEMBERS_MAX};
+pub use install::{INSTALL_BYTES_MAX, INSTALL_MEMBERS_MAX, InstallRefusal};
 impl Files {
     pub fn read(folder: &Path) -> Result<Self, String> {
         Self::read_inner(folder, false)

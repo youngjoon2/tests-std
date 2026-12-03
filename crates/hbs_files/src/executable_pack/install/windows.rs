@@ -102,7 +102,7 @@ fn inventory(scratch: &Path, known: &BTreeMap<PathBuf, bool>) -> Result<(), Stri
     }
     Ok(())
 }
-pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
+pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefusal> {
     if !user.is_absolute()
         || user
             .components()
@@ -120,9 +120,9 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
     let v = files.manifest.version;
     let target = id.join(format!("{}.{}.{}", v.major, v.minor, v.patch));
     match fs::symlink_metadata(&target) {
-        Ok(_) => return Err("conflicts with an installed version of the pack".into()),
+        Ok(_) => return Err(InstallRefusal::Installed { folder: target }),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(e.to_string().into()),
     }
     let scratch = base.join(format!(
         ".hbs-install-{}-{}",
@@ -182,12 +182,12 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
             let child = guarded(&path, dir)
                 .map_err(|e| format!("{reason} · cleaning up a staged file {e}"))?;
             if identity(&child)? != id {
-                return Err(format!("{reason} · a staged file changed"));
+                return Err(format!("{reason} · a staged file changed").into());
             }
             dispose(child).map_err(|e| format!("{reason} · cleaning up a staged file {e}"))?;
         }
         dispose(stage).map_err(|e| format!("{reason} · cleaning up a staging folder {e}"))?;
-        return Err(reason);
+        return Err(reason.into());
     }
     Ok(target)
 }

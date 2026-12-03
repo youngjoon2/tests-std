@@ -334,3 +334,108 @@ fn an_archive_refusal_of_a_long_name_fits_the_control_line() {
     assert!(left(&tmp).is_empty(), "{:?}", left(&tmp));
     fs::remove_dir_all(tmp).unwrap();
 }
+
+/// Package REV-HINT (R-11): the refusals of `pack.manage` the person can fix say the next step,
+/// after the reason they had, with the places this engine uses: a folder in no place names the
+/// user place's `<id>\<version>` and the chosen project's pack place, or that place's form when
+/// no project is chosen; the same version installed again names the installed folder; a wrong
+/// confirmation names the id; `develop` of a user-place pack names the project place; an
+/// interpreter path for a pack that declares none says to give none. A disable of a folder in no
+/// place has nothing to revoke and no next step. Catches a hint with another place than the code uses, a hint on a refusal
+/// nothing can fix, and a changed reason.
+#[test]
+fn refusals_a_person_can_fix_name_the_next_step() {
+    let tmp = hbs_testkit::scratch_dir("pack-next-step");
+    let user = tmp.join("user");
+    let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(user.clone());
+    let root = StoreRoot::new(tmp.join("store")).unwrap();
+    let dir = tmp.join("example");
+    source(&dir);
+    let project = tmp.join("project");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join(hbs_files::PROJECT_FILE), "schema = 1\n").unwrap();
+    let pin = apply(&ask(&dir), &install, &root).unwrap().pin;
+    let act = |op: Op, folder: &Path, chosen: Option<&Path>| PackAction {
+        operation: Known::Known(op),
+        expected: Some(pin.clone()),
+        confirmation: Some("example".into()),
+        project: chosen.map(|p| p.to_str().unwrap().into()),
+        ..ask(folder)
+    };
+    let refused = |action: &PackAction| words(apply(action, &install, &root).unwrap_err());
+    let installed_at = user.join("example").join("1.0.0");
+    let reason = "a user or project pack location is required";
+    assert_eq!(
+        refused(&act(Op::Enable, &dir, Some(&project))),
+        format!(
+            "{reason} · Next step: install it in the user pack location (hbs pack digest {d}, then hbs pack install {d} --expect <that digest>) and run hbs pack enable {u}, or copy it to the project pack location {p} and run hbs pack enable {p}",
+            d = shown(&dir),
+            u = shown(&installed_at),
+            p = shown(&hbs_files::project_pack_place(&project).join("example"))
+        )
+    );
+    assert_eq!(
+        refused(&act(Op::Develop, &dir, None)),
+        format!(
+            r"{reason} · Next step: copy it to the project pack location <project folder>\.hbstudio\packs\example and run hbs pack dev <project folder>\.hbstudio\packs\example"
+        )
+    );
+    // A disable has nothing to revoke there: the reason alone.
+    assert_eq!(refused(&act(Op::Disable, &dir, None)), reason);
+    // The same version installed twice: the installed folder.
+    apply(&act(Op::Install, &dir, None), &install, &root).unwrap();
+    assert_eq!(
+        refused(&act(Op::Install, &dir, None)),
+        format!(
+            "conflicts with an installed version of the pack · Next step: installed version: {i}; permit that folder (hbs pack enable {i}), or raise the version in pack.toml to install changed files",
+            i = shown(&installed_at)
+        )
+    );
+    let wrong = PackAction {
+        confirmation: Some("other".into()),
+        ..act(Op::Enable, &installed_at, None)
+    };
+    assert_eq!(
+        refused(&wrong),
+        "type the pack id exactly to permit it · Next step: enter the pack id exactly: example"
+    );
+    assert_eq!(
+        refused(&act(Op::Develop, &installed_at, Some(&project))),
+        format!(
+            "marking a pack in development needs a pack folder of the current project · Next step: permit this folder as it is (hbs pack enable {i}), or copy it to the project pack location {p} and run hbs pack dev {p}",
+            i = shown(&installed_at),
+            p = shown(&hbs_files::project_pack_place(&project).join("example"))
+        )
+    );
+    let interpreter = PackAction {
+        interpreter: Some(tmp.join("python.exe").to_str().unwrap().into()),
+        ..act(Op::Enable, &installed_at, None)
+    };
+    assert_eq!(
+        refused(&interpreter),
+        format!(
+            "the interpreter declaration and the given absolute path must agree · Next step: the pack declares no interpreter: run hbs pack enable {} without --interpreter",
+            shown(&installed_at)
+        )
+    );
+    // Nothing was permitted on the way.
+    assert!(
+        TrustReader::open(root.clone())
+            .unwrap()
+            .read_trust()
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+/// A path as the next step writes it in a command: quoted when it holds a space.
+fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    if text.contains(' ') {
+        format!("\"{text}\"")
+    } else {
+        text
+    }
+}
