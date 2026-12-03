@@ -181,7 +181,7 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
     let id = service
         .update(cx, |s, cx| {
             s.start_debug(
-                GENERATION,
+                support::session(GENERATION),
                 handle.clone(),
                 request(&scratch),
                 Vec::new(),
@@ -367,7 +367,12 @@ async fn second_stop_of_a_run_that_is_not_a_debug_run_reaches_the_engine_once(
     let snapshots = &mut peer.snapshots;
     let id = service
         .update(cx, |s, cx| {
-            s.start(GENERATION, handle.clone(), request(&scratch), cx)
+            s.start(
+                support::session(GENERATION),
+                handle.clone(),
+                request(&scratch),
+                cx,
+            )
         })
         .unwrap_or_else(|error| panic!("{error:?}"));
     let running = observed(snapshots, "the running run", |run| {

@@ -380,8 +380,10 @@ fn observer_text(
     )
 }
 
-/// The monitor of the run: a simulation run's by its engine session and id, a bench run's by its
-/// connection.
+/// The monitor of the run: a simulation run's by its engine session, its id and the station's
+/// run monitor number of its start (MON-FIX2: the ended run of the same id in the same engine
+/// session holds the station's monitor until the run's first batch, and its values are not this
+/// run's), a bench run's by its connection.
 pub(super) fn monitor_of<'s>(
     run: &RunView,
     station: &'s StationSnapshot,
@@ -390,6 +392,7 @@ pub(super) fn monitor_of<'s>(
         RunTarget::Simulated => MonitorOf::Run {
             generation: run.generation,
             run: run.engine_run.as_deref()?,
+            from: run.monitor_from,
         },
         RunTarget::Bench { session } => MonitorOf::Bench(*session),
     };

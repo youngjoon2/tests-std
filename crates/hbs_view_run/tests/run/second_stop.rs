@@ -177,11 +177,14 @@ fn session(cx: &mut TestAppContext, name: &str, script: &str, start: Start) -> S
             } => {
                 let id = forward
                     .update(cx, |r, cx| match start {
-                        Start::Run => {
-                            r.start(*generation, control.clone(), run_request.clone(), cx)
-                        }
+                        Start::Run => r.start(
+                            super::session(*generation),
+                            control.clone(),
+                            run_request.clone(),
+                            cx,
+                        ),
                         Start::Debug => r.start_debug(
-                            *generation,
+                            super::session(*generation),
                             control.clone(),
                             run_request.clone(),
                             Vec::new(),

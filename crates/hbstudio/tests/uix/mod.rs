@@ -159,6 +159,160 @@ fn halt_and_monitor_identify_the_same_simulated_run_and_the_saved_assertion(
     scratch.finish();
 }
 
+/// MON-FIX2 (J166) through the assembly: in one engine session the next run has the ended run's
+/// id. The halted run of the scene ends; the station's monitor of it is its first and finished,
+/// and its plan (the open document's) gives the supply's current a strip. The next run, of the
+/// same engine session and id, answered its start and sent nothing yet; it was asked to start when
+/// the station's next run monitor number was 2, and its test file's bytes are not the open
+/// document's (no plan of its own: no strip). The monitor's head keeps the ended run's end word
+/// and strip over its values; the next run's first batch (number 2) heads the next run's values
+/// with its state and without the ended run's plan. The slips: the next run's state put over the
+/// ended run's values (facts found by engine session and id alone), the ended run's plan found
+/// again for the next run (roles found once per engine session and id).
+#[gpui::test]
+fn the_next_run_of_an_id_in_one_engine_session_gets_its_own_head_and_plan(cx: &mut TestAppContext) {
+    use hbs_runs::{Phase, RunView};
+    use hbs_station::monitor::{MonitorSnapshot, RunMonitor};
+    use std::sync::Arc;
+    let (scratch, mut app) = boot(cx, "uix-mon-fix2");
+    app.cx
+        .update(|cx| simulation::halt(&app.assembly, scratch.project_root(), cx))
+        .unwrap();
+    app.settle();
+    let shell = app.read(|a, _| a.shell().unwrap());
+    // A run's start brings the run panel forward in the dock: the monitor is shown again before
+    // each look, as a person does.
+    let show = |app: &mut AppHarness| {
+        let mut main = app.main_window();
+        main.update(|w, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel("hbstudio.panel.monitor", false, w, cx)
+            })
+        })
+        .unwrap();
+        main.draw();
+        app.settle();
+    };
+    show(&mut app);
+    let (runs, station, panel) = app.read(|a, _| {
+        (
+            a.models().runs().unwrap().clone(),
+            a.models().station().unwrap().clone(),
+            a.monitor_panel().unwrap(),
+        )
+    });
+    // The head's words and whether the supply's current has a strip.
+    let look = |app: &AppHarness| {
+        app.read(|_, cx| {
+            let p = panel.read(cx);
+            let strip = p
+                .rows()
+                .iter()
+                .find(|r| {
+                    r.cells
+                        .as_ref()
+                        .is_some_and(|c| c[0].as_ref() == "main.current.value")
+                })
+                .map(|r| r.strip.is_some());
+            (p.head().map(|h| h.text.to_string()), strip)
+        })
+    };
+    let words = |run: &RunView| {
+        [
+            hbs_schema::language::Language::English,
+            hbs_schema::language::Language::Korean,
+        ]
+        .map(|lang| run.state_words(lang))
+    };
+    let current = |snapshot: &hbs_runs::RunsSnapshot| -> RunView {
+        (**snapshot.current.as_ref().unwrap()).clone()
+    };
+    // The halted run ends; the station's monitor of it is its first run monitor, finished.
+    let mut ended = (*app.read(|_, cx| runs.read(cx).snapshot())).clone();
+    let mut view = current(&ended);
+    view.phase = Phase::Ended;
+    view.debug = None;
+    // The hand end of a run that finished clean.
+    view.outcome = hbs_runs::fixtures::ended().current.unwrap().outcome.clone();
+    ended.current = Some(Arc::new(view.clone()));
+    let first = app.read(|_, cx| {
+        let mut state = (*station.read(cx).snapshot()).clone();
+        let held = Arc::make_mut(state.run_monitor.as_mut().unwrap());
+        let monitor = Arc::make_mut(&mut held.monitor);
+        monitor.opened = 1;
+        monitor.finished = true;
+        state
+    });
+    let held = first.run_monitor.clone().unwrap();
+    app.cx.update(|cx| {
+        station.update(cx, |s, cx| {
+            hbs_station::fixtures::publish(s, first.clone(), cx)
+        });
+        runs.update(cx, |r, cx| {
+            hbs_runs::fixtures::publish(r, ended.clone(), cx)
+        });
+    });
+    app.settle();
+    show(&mut app);
+    let (ended_head, strip) = look(&app);
+    let ended_head = ended_head.unwrap();
+    assert!(
+        words(&view)
+            .iter()
+            .any(|w| ended_head.ends_with(w.as_str())),
+        "{ended_head}"
+    );
+    assert_eq!(
+        strip,
+        Some(true),
+        "the ended run's plan gives the current a strip"
+    );
+    // The next run of the same engine session and id: started, running, nothing sent.
+    let mut next = ended.clone();
+    let mut run = current(&next);
+    run.id = hbs_runs::fixtures::run_of_no_series().id;
+    run.phase = Phase::Running;
+    run.outcome = None;
+    run.monitor_from = 2;
+    Arc::make_mut(&mut run.request).file.digest =
+        hbs_schema::Digest::new(&format!("sha256:{}", "f".repeat(64))).unwrap();
+    next.current = Some(Arc::new(run.clone()));
+    app.cx
+        .update(|cx| runs.update(cx, |r, cx| hbs_runs::fixtures::publish(r, next, cx)));
+    app.settle();
+    show(&mut app);
+    assert_eq!(look(&app), (Some(ended_head.clone()), Some(true)));
+    // Its first batch: the station's run monitor number 2 of the same engine session and id.
+    let mut opened = first;
+    opened.run_monitor = Some(Arc::new(RunMonitor {
+        generation: held.generation,
+        run: held.run.clone(),
+        monitor: Arc::new(MonitorSnapshot {
+            session: held.monitor.session.clone(),
+            batches: held.monitor.batches.iter().take(1).cloned().collect(),
+            opened: 2,
+            ..Default::default()
+        }),
+    }));
+    app.cx
+        .update(|cx| station.update(cx, |s, cx| hbs_station::fixtures::publish(s, opened, cx)));
+    app.settle();
+    show(&mut app);
+    let (head, strip) = look(&app);
+    let head = head.unwrap();
+    assert_ne!(head, ended_head);
+    assert!(
+        words(&run).iter().any(|w| head.ends_with(w.as_str())) && head.contains(&*held.run),
+        "{head}"
+    );
+    assert_eq!(
+        strip,
+        Some(false),
+        "the next run has no plan of its own bytes"
+    );
+    drop(app);
+    scratch.finish();
+}
 #[gpui::test]
 fn dragging_the_zoomed_monitor_bar_reveals_the_ages_and_simulation_strips(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, TextRun, font, point, px, size};

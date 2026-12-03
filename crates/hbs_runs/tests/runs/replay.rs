@@ -126,12 +126,17 @@ async fn six_replay_outcomes_keep_their_own_acknowledgements_and_record_boundari
         };
         let id = service
             .update(cx, |s, cx| {
-                s.start(4, handle.clone(), request(&scratch, hashes), cx)
+                s.start(
+                    support::session(4),
+                    handle.clone(),
+                    request(&scratch, hashes),
+                    cx,
+                )
             })
             .unwrap_or_else(|error| panic!("{error:?}"));
         assert_eq!(
             service.update(cx, |s, cx| s.start(
-                4,
+                support::session(4),
                 handle.clone(),
                 request(&scratch, hashes),
                 cx

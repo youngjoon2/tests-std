@@ -207,7 +207,12 @@ async fn a_bench_line_the_engine_ended_shows_its_end_without_a_notice(cx: &mut T
                 } => {
                     forward
                         .update(cx, |r, cx| {
-                            r.start(*generation, control.clone(), run_request.clone(), cx)
+                            r.start(
+                                session(*generation),
+                                control.clone(),
+                                run_request.clone(),
+                                cx,
+                            )
                         })
                         .unwrap_or_else(|e| panic!("start: {e:?}"));
                 }

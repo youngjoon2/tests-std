@@ -189,6 +189,16 @@ pub struct RunRequest {
     pub out: Arc<Path>,
 }
 
+/// What the station knows of the engine session a run is asked to start in, read right before
+/// the start (MON-FIX2): the session's generation, and the number the station gives the next run
+/// monitor it opens (`hbs_station::StationSnapshot::next_run_monitor`). They stand in the run's
+/// [`RunView::generation`] and [`RunView::monitor_from`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartSession {
+    pub generation: u64,
+    pub monitor_from: u64,
+}
+
 /// What a run's start gives besides its [`RunRequest`] (FX-START; FR-UXB-25, FR-GAP-10 (2),
 /// FR-GAP-14, FR-FNB-27): the run's other test files, the image overrides and real speed, and who
 /// started it (contract 59, 8). The default is a person's run of the request's one file, the
@@ -320,6 +330,11 @@ pub struct RunView {
     /// own monitor. `None` before the start's answer, and for a start the engine refused.
     pub generation: u64,
     pub engine_run: Option<Arc<str>>,
+    /// The least number the station may give the run's own run monitor (MON-FIX2): the
+    /// station's next number (`hbs_station::StationSnapshot::next_run_monitor`) when the run was
+    /// asked to start. Within one engine session the next run can have the ended run's id; a
+    /// monitor of that session and id with a smaller number is the ended run's, not this run's.
+    pub monitor_from: u64,
     pub request: Arc<RunRequest>,
     /// The run's other test files, image overrides and real speed (FX-START).
     pub choices: Arc<RunChoices>,

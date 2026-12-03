@@ -122,7 +122,12 @@ async fn replay(
     });
     let id = service
         .update(cx, |s, cx| {
-            s.start(GENERATION, handle.clone(), request(&scratch, target), cx)
+            s.start(
+                support::session(GENERATION),
+                handle.clone(),
+                request(&scratch, target),
+                cx,
+            )
         })
         .unwrap_or_else(|error| panic!("{error:?}"));
     (

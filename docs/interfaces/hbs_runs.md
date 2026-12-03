@@ -28,7 +28,7 @@
 ### FX-START · 실행의 선택: 여러 파일, 이미지, 실제 속도, 여러 프로필 (판정 96 물결 3, 판단 D-28의 화면 몫)
 
 - **`RunChoices`.** 요청 밖의 실행 선택이다(`Default`는 요청의 파일 하나, 프로필의 이미지, 가상 시계): `more: Arc<[RunMoreFile]>`(첫 파일 뒤의 테스트 파일, 각 `RunMoreFile {file, input_digest}`), `images: Arc<[RunImage]>`(`RunImage {name, path}`: 프로필이 선언한 이름과 고른 파일, CLI `--image`), `real_time: bool`. 파일이 여럿이면 `RunRequest::input_digest`는 첫 파일의 것(그 파일 하나의 실행 입력 다이제스트)이고 `RunRequest::inputs`는 모든 파일의 입력을 지닌다.
-- **시작.** `Runs::start_with(generation, control, request, choices, debug, cx)`가 하나의 시작이다. `start`는 기본 선택, `start_debug`는 기본 선택과 디버그다. 시작 줄은 파일 하나면 앞과 같은 `input_sha256`, 여럿이면 파일 차례의 `test_inputs`(`hbs_wire.md` 25.1.1절), 이미지는 `images`, 실제 속도는 시뮬레이션 시작에만 `real_time: true`다. 벤치 시작은 실제 속도를 싣지 않는다. 기본 선택의 시작 바이트는 앞 판과 같다.
+- **시작.** `Runs::start_with(generation, control, request, choices, debug, cx)`가 하나의 시작이다(뒤에 바뀜, MON-FIX2: 첫 인자가 `StartSession`이다. 아래 「MON-FIX2」 절). `start`는 기본 선택, `start_debug`는 기본 선택과 디버그다. 시작 줄은 파일 하나면 앞과 같은 `input_sha256`, 여럿이면 파일 차례의 `test_inputs`(`hbs_wire.md` 25.1.1절), 이미지는 `images`, 실제 속도는 시뮬레이션 시작에만 `real_time: true`다. 벤치 시작은 실제 속도를 싣지 않는다. 기본 선택의 시작 바이트는 앞 판과 같다.
 - **`RunView::choices`, `RunsSnapshot::last_choices`.** 실행이 가진 선택과 마지막 실행의 선택(「마지막 실행 다시」가 같은 파일·이미지·속도로 돈다).
 - **여러 DUT 프로필(`RunSeries`).** `Runs::begin_series(profiles, cx)`가 프로필 차례의 실행들을 연다. 그 뒤 시작하는 실행은 그 차례의 실행이고, 끝난 실행이 `RunSeries::ended`에 차례대로 쌓인다(각자 자기 기록). `Runs::stop_series(why, cx)`는 아직 돌지 않은 프로필이 돌지 않는 까닭(두 언어)을 남긴다. 실행을 하나씩 여는 것은 화면(`hbs_view_run`)이고 모델은 세지 않는다. `RunsSnapshot::series`가 마지막 선택의 것이다. `RunSeries::worst_first()`는 끝난 실행을 명령줄의 종료 코드 차례(4, 2, 1, 0, 3, `hbs_cli.md` 20.7.1)로, 종료 코드가 없는 실행(시작 거부, 결과 불명, 엔진의 끝)을 맨 앞에 두며 같은 것끼리는 돈 차례다. `RunOutcome::exit_code() -> Option<u8>`는 그 코드다(기록 크레이트 없이 화면이 쓴다).
 - **차례의 수명(`fix.md` F2).** 차례가 도는 동안(멈추지 않았고 끝난 실행이 프로필보다 적음) 시작한 실행만 그 차례의 실행이다: `RunView::in_series`가 참이고, 끝나면 `RunSeries::ended`에 들어간다. 그 밖의 시작(차례가 끝나거나 멈춘 뒤, 차례 없는 실행)은 `RunsSnapshot::series`를 지운다: 앞 차례의 줄은 그 차례의 실행에만 붙는다.
@@ -369,3 +369,10 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
   - `pub fn computed_input_text_in(lang: Language, input: &ComputedInput) -> String`: 근원 원소 하나의 줄 `<인자> · <출처 낱말>`이다(`a · 측정`). 「모름」 낱말을 받은 원소는 ` · 값 알 수 없음` / ` · Value Unknown`이 붙는다(`state · 설정값 되읽기 · 값 알 수 없음`). 계산 값을 받은 인자는 그 값의 근원마다 원소 하나다(기록의 목록 그대로).
   - 손 기록 `fixtures::COMPUTED_RECORD`(실행 `00000007`, 판 5): 측정 근원의 계산 `let`과 통과 판정, 두 출처(설정값 되읽기·측정)의 `let`, 계획 값만의 `let`(빈 목록), 계산 값의 이름 복사, 「모름」 근원과 지령(미확인) 근원의 판정 불가(약한 근거) 줄 둘.
   - 시험: `tests/results/words.rs`의 `a_computed_origin_names_its_inputs_origins_in_the_axis_order`(축의 차례, 한 번씩, 빈 목록, 「모름」, 측정 출처 곁의 목록은 읽지 않음, 두 언어), `each_input_of_a_computed_value_names_its_argument_and_origin`.
+
+### MON-FIX2 · 시작의 실행 모니터 번호 (판정 J166)
+
+- **시작.** `start`, `start_debug`, `start_with`의 첫 인자가 세대 하나에서 `StartSession { generation: u64, monitor_from: u64 }`으로 바뀌었다. `generation`은 앞과 같은 Station 세대이고, `monitor_from`은 시작을 청하기 바로 앞에 읽은 station의 다음 실행 모니터 번호(`StationSnapshot::next_run_monitor`, `hbs_station.md`의 「MON-FIX2」 절)다. 실행 패널의 시작과 다시(`hbs_view_run`의 `launch.rs`)가 station에서 읽어 준다. 보내는 바이트는 그대로다.
+- **`RunView::monitor_from: u64`.** 시작이 받은 번호를 그대로 둔다. 한 엔진 세션의 다음 실행은 끝난 실행의 id를 가질 수 있으므로(`hbs_station.md`의 「MON-FIX」), 뷰는 엔진 세션과 id에 이 번호까지 맞는 실행 모니터만 그 실행의 것으로 본다(실행 패널의 들여다보기, 조립이 모니터에 주는 사실).
+- 손 값(`fixtures`)의 실행은 `monitor_from: 0`이다: 손 화면이 내는 station의 모니터는 번호가 없고(0) 그 실행의 것이다.
+- 시험: `tests/runs/started_by.rs`(시작의 세대와 번호가 실행 보기에 그대로 남음).

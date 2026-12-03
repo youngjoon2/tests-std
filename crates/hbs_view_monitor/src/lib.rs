@@ -23,6 +23,11 @@ pub struct RunFacts {
     /// name is this run's.
     pub generation: u64,
     pub run: Arc<str>,
+    /// The station's next run monitor number when the run was asked to start
+    /// (`hbs_runs::RunView::monitor_from`, MON-FIX2): within one engine session the next run can
+    /// have the ended run's id, and a run monitor of that session and id with a smaller number is
+    /// the ended run's.
+    pub monitor_from: u64,
     /// The roles of the run's plan with the type each binds: the monitor draws a strip for a
     /// reading its type declares a level. `None` when no plan of the run's own bytes is known:
     /// the values are shown without strips.
@@ -31,6 +36,15 @@ pub struct RunFacts {
     /// at its end `끝남`, `정지 완료`, …, ux 3) with the severity of its icon. `None` while the
     /// composition knows none.
     pub state: Option<(hbs_schema::language::LocalizedText, Severity)>,
+}
+
+impl RunFacts {
+    /// These can be the facts of the run whose values `shown` are (MON-FIX2): the engine session
+    /// and the id are the run's, and the station opened the monitor after the run was asked to
+    /// start (`RunMonitor::is_of`).
+    fn of(&self, shown: &RunMonitor) -> bool {
+        shown.is_of(self.generation, &self.run, self.monitor_from)
+    }
 }
 
 /// The monitor's head (FX-SIMMON): whose values it shows, a bench connection or a simulation
@@ -91,10 +105,11 @@ pub struct MonitorPanel {
     authority: Option<Arc<hbs_station::StationSnapshot>>,
     /// The simulation run the composition last told of ([`MonitorPanel::set_run`]).
     run: Option<RunFacts>,
-    /// The last facts of the run whose values were shown when another run's facts came: they
-    /// stay with those values (its end words, its strips) until the monitor shows another
-    /// session (FX-SIMMON fix F2).
-    kept: Option<RunFacts>,
+    /// The last facts of the run whose values were shown when another run's facts came, with the
+    /// station's number of the run monitor they were shown with: they stay with those values (its
+    /// end words, its strips) until the monitor shows another run monitor (FX-SIMMON fix F2,
+    /// MON-FIX2).
+    kept: Option<(RunFacts, u64)>,
     head: Option<MonitorHead>,
     docked_header: bool,
     table_scroll: gpui::ScrollHandle,
@@ -228,22 +243,22 @@ impl MonitorPanel {
     /// monitor of that run draws strips from its plan's role types and names its state in its
     /// head. Facts of another run do not apply to the run monitor shown; the facts of the run
     /// shown stay with its values when another run's come, until the monitor shows another
-    /// session (its first batch).
+    /// run monitor (the next run's first batch). `None` while the composition knows no simulation
+    /// run's facts, as while a run it started has no id yet (MON-FIX2: the ended run's facts then
+    /// stay with its own run monitor only, and never head the next run's first batch when it
+    /// comes before the next run's facts).
     pub fn set_run(&mut self, facts: Option<RunFacts>, w: &mut Window, cx: &mut Context<Self>) {
         if self.run == facts {
             return;
         }
         let shown = self.shown_run(cx);
-        let of_shown = |f: &RunFacts| {
-            shown
-                .as_ref()
-                .is_some_and(|(generation, run)| f.generation == *generation && f.run == *run)
-        };
+        let of_shown = |f: &RunFacts| shown.as_ref().is_some_and(|run| f.of(run));
         if let Some(old) = self.run.take()
-            && of_shown(&old)
+            && let Some(run) = &shown
+            && old.of(run)
             && !facts.as_ref().is_some_and(of_shown)
         {
-            self.kept = Some(old);
+            self.kept = Some((old, run.monitor.opened));
         }
         self.run = facts;
         self.authority = None;
@@ -253,21 +268,28 @@ impl MonitorPanel {
     pub fn head(&self) -> Option<&MonitorHead> {
         self.head.as_ref()
     }
-    /// The engine session and id of the run whose values the station shows, if a run's.
-    fn shown_run(&self, cx: &App) -> Option<(u64, Arc<str>)> {
+    /// The run monitor whose values the station shows, if a run's.
+    fn shown_run(&self, cx: &App) -> Option<RunMonitor> {
         let state = self.station.as_ref()?.read(cx).snapshot();
         match state.monitor() {
-            ShownMonitor::Run(run) => Some((run.generation, run.run.clone())),
+            ShownMonitor::Run(run) => Some(run.clone()),
             ShownMonitor::Bench(_) => None,
         }
     }
     /// The facts the composition gave of the run `shown`, when they are that run's: the newest
-    /// facts, or the kept ones of the run shown before them.
+    /// facts, or the kept ones of the run monitor shown before them.
     fn facts_of(&self, shown: &RunMonitor) -> Option<&RunFacts> {
-        [self.run.as_ref(), self.kept.as_ref()]
-            .into_iter()
-            .flatten()
-            .find(|f| f.generation == shown.generation && f.run == shown.run)
+        self.run
+            .as_ref()
+            .filter(|f| f.of(shown))
+            .or_else(|| self.kept_of(shown))
+    }
+    /// The kept facts, when `shown` is the run monitor they were kept with.
+    fn kept_of(&self, shown: &RunMonitor) -> Option<&RunFacts> {
+        self.kept
+            .as_ref()
+            .filter(|(f, opened)| f.of(shown) && shown.monitor.opened == *opened)
+            .map(|(f, _)| f)
     }
     pub fn bind(&mut self, station: Entity<Station>, w: &mut Window, cx: &mut Context<Self>) {
         let mut previous = self.look.read(cx).snapshot().language;
@@ -369,11 +391,8 @@ impl MonitorPanel {
                 }
         });
         let shown = state.monitor();
-        // Kept facts go once the monitor shows another session than their run.
-        if self.kept.as_ref().is_some_and(|kept| {
-            !matches!(shown, ShownMonitor::Run(run)
-                if run.generation == kept.generation && run.run == kept.run)
-        }) {
+        // Kept facts go once the monitor shows another run monitor than theirs.
+        if !matches!(shown, ShownMonitor::Run(run) if self.kept_of(run).is_some()) {
             self.kept = None;
         }
         let mut changed = false;

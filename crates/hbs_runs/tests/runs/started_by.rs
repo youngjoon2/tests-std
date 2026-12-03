@@ -45,7 +45,8 @@ fn request(scratch: &Path) -> RunRequest {
 /// start line is the transcript's, its last member who started the run; the run view says who
 /// started it from the start's answer to its end; the last choices keep the files, images and
 /// speed and leave who started it out. The slips: the member dropped or written before another,
-/// another agent or approval sent, the run view without it, a rerun that takes it over.
+/// another agent or approval sent, the run view without it, a rerun that takes it over; the run view
+/// without the station's run monitor number of its start (MON-FIX2).
 #[gpui::test]
 async fn the_start_of_an_ai_operation_is_the_hand_transcripts_and_says_who_started_it(
     cx: &mut TestAppContext,
@@ -101,7 +102,10 @@ async fn the_start_of_an_ai_operation_is_the_hand_transcripts_and_says_who_start
     service
         .update(cx, |s, cx| {
             s.start_with(
-                GENERATION,
+                StartSession {
+                    generation: GENERATION,
+                    monitor_from: 3,
+                },
                 handle.clone(),
                 request(&scratch),
                 choices,
@@ -114,6 +118,9 @@ async fn the_start_of_an_ai_operation_is_the_hand_transcripts_and_says_who_start
     let current = snapshot.current.clone().unwrap_or_else(|| panic!("no run"));
     assert_eq!(current.started_by(), Some(by));
     assert_eq!(current.choices.started_by, Some(by));
+    // MON-FIX2: the run keeps the station's engine session and next run monitor number of its
+    // start, by which a view finds its own monitor.
+    assert_eq!((current.generation, current.monitor_from), (GENERATION, 3));
     // The person's "마지막 실행 다시" runs the same file again as a person's start.
     assert_eq!(*snapshot.last_choices, RunChoices::default());
     let ended = loop {

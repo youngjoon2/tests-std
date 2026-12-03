@@ -97,20 +97,35 @@ pub finished: bool,  // 엔진이 그 실행이 끝났다고 했다(`run.finishe
 - **끝남.** station은 엔진 세션 `generation`의 `ClientEvent::Finished`가 지금 가진 실행 모니터의 실행(같은 세션, 같은 id)을 말하면 그 모니터에 `finished`를 단다. 엔진은 한 실행의 배치를 모두 그 `run.finished` 앞에 보낸다(`hbs_engine_client`, FX-SIMMON). 다른 실행이나 다른 세션의 끝은 아무것도 달지 않는다.
 - **다음 실행.** 끝난 실행 모니터는 배치를 더 받지 않는다. 같은 세션에서 그 id의 배치가 오면 그것은 다음 실행의 첫 배치이고 새 `RunMonitor`를 연다(앞의 규칙: 다른 실행의 배치는 새 모니터를 열어 앞의 것을 바꾼다). 앞에는 그 배치의 순번(1)이 끝난 실행의 마지막 순번보다 크지 않아 버려졌고, 끝난 실행의 값이 다음 실행의 것으로 남았다.
 - **번호.** 새 실행 모니터의 `opened`는 앞에 가졌던 실행 모니터의 번호에 1을 더한 것이다. station은 실행 모니터를 비우지 않으므로 번호는 station이 사는 동안 늘기만 한다. 세션 이름(`MonitorSession::Run(id)`)과 엔진 세션이 같은 두 실행도 번호가 다르다. 모니터 패널은 세션 이름, 엔진 세션, 번호로 누구의 값인지 가른다(`hbs_view_monitor.md`의 「MON-FIX」 절).
-- **그대로인 것.** `monitor_of`, `monitor()`, 보이는 세션을 고르는 규칙, 벤치 연결의 모니터는 바뀌지 않는다. 벤치 연결 번호도 엔진 세션마다 1부터이지만 벤치 연결의 모니터는 새 엔진 세션에서 비워지고(`start_generation`) 그 세션의 연결만 받는다.
+- **그대로인 것.** `monitor()`, 보이는 세션을 고르는 규칙, 벤치 연결의 모니터는 바뀌지 않는다(`monitor_of`는 아래 「MON-FIX2」 절에서 바뀌었다). 벤치 연결 번호도 엔진 세션마다 1부터이지만 벤치 연결의 모니터는 새 엔진 세션에서 비워지고(`start_generation`) 그 세션의 연결만 받는다.
 - 시험: `tests/monitor/runs.rs`의 `a_batch_of_a_finished_runs_id_is_the_next_runs_own_monitor`(끝나기 전에는 같은 순번을 버림, 다른 실행이나 다른 세션의 끝은 아무것도 달지 않음, 끝난 뒤 같은 id의 배치가 번호 2의 새 모니터를 열고 그 배치만 가짐, 다른 세션의 같은 id는 번호 3).
+
+#### MON-FIX2 · 다음 실행의 첫 배치 전 (판정 J166)
+
+한 엔진 세션에서 같은 id의 다음 실행이 시작해 첫 배치를 보내기 전에는 station이 끝난 실행의 모니터(같은 엔진 세션, 같은 id)를 그대로 가진다. 엔진 세션과 id만으로 찾으면 그 값이 다음 실행의 것으로 보인다. 그래서 실행은 시작을 청할 때의 station 번호를 가진다.
+
+```rust
+impl StationSnapshot { pub fn next_run_monitor(&self) -> u64 }   // 지금 가진 실행 모니터의 번호 + 1, 없으면 1
+impl RunMonitor { pub fn is_of(&self, generation: u64, run: &str, from: u64) -> bool }
+pub enum MonitorOf<'a> { Run { generation: u64, run: &'a str, from: u64 }, Bench(u64) }
+```
+
+- **시작의 번호.** 실행을 시작하는 쪽(`hbs_view_run`의 launch)은 시작을 청하기 바로 앞에 `next_run_monitor`를 읽어 실행과 함께 둔다(`hbs_runs::StartSession`, `RunView::monitor_from`). 그 실행의 첫 배치가 여는 모니터는 그 번호이거나 그 뒤의 것이다. 지금 가진 실행 모니터는 앞 실행의 것이다.
+- **고르기.** `is_of`는 엔진 세션과 id가 같고 `opened >= from`일 때 참이다. 번호가 작은 모니터는 앞 실행의 것이다. 같은 id의 더 뒤 실행은 더 큰 번호로 청하므로, 두 실행의 번호가 다 맞으면 그 모니터는 뒤 실행의 것이다. 지금 실행(실행 모델의 `current`)은 늘 가장 뒤의 실행이다.
+- `monitor_of`의 `Run`은 `from`까지 맞아야 준다. 다음 실행의 첫 배치 전에는 `None`이고, 들여다보기는 `쓸 수 없음(이 실행의 모니터 값 없음)`을 보인다.
+- 시험: `tests/monitor/runs.rs`의 `the_next_run_of_an_id_finds_no_monitor_of_the_run_before_it`(번호 1의 끝난 모니터는 번호 2로 청한 다음 실행의 것이 아님, 끝난 실행은 자기 것을 찾음, 다음 실행의 첫 배치가 번호 2를 엶, 다음 번호 3).
 
 #### FX-LIVE · 한 실행의 모니터와 마지막 값 (FR-GAP-5, FR-UXB-1)
 
 실행 패널의 멈춤 들여다보기(`hbs_view_run.md`의 FX-LIVE 절)가 그 실행의 역할 읽기를 찾는 길이다. 모니터 패널이 무엇을 보이든 상관없다.
 
 ```rust
-pub enum MonitorOf<'a> { Run { generation: u64, run: &'a str }, Bench(u64) }
+pub enum MonitorOf<'a> { Run { generation: u64, run: &'a str, from: u64 }, Bench(u64) }
 impl StationSnapshot { pub fn monitor_of(&self, of: &MonitorOf<'_>) -> Option<&Arc<MonitorSnapshot>> }
 impl MonitorSnapshot { pub fn last_readings(&self) -> Vec<&MonitorReading> }
 ```
 
-- `monitor_of`는 시뮬레이션 실행의 모니터를 엔진 세션과 실행 id로(둘 다 같아야 한다), 벤치 실행의 것을 연결 세대로(`BenchSnapshot::monitor`의 세션이 `Bench(n)`일 때) 준다. 없으면 `None`이다.
+- `monitor_of`는 시뮬레이션 실행의 모니터를 엔진 세션과 실행 id, 실행의 시작 번호로(셋 다 맞아야 한다, 「MON-FIX2」 절), 벤치 실행의 것을 연결 세대로(`BenchSnapshot::monitor`의 세션이 `Bench(n)`일 때) 준다. 없으면 `None`이다.
 - `last_readings`는 보관한 배치(128개까지)의 필드마다 마지막 값을 역할·읽기·필드의 차례로 준다. 보관 한도 밖으로 밀려난 배치의 값은 없다.
 - 시험: `tests/monitor/runs.rs`의 `a_runs_monitor_and_its_last_values_are_found_by_their_session`(엔진 세션·id가 다르면 없음, 새 값이 옛 값을 바꿈, 필드가 따로 남음, 다른 연결 세대는 없음).
 - 같은 멈춤의 들여다보기 다시(`ClientEvent::Inspection`, `hbs_engine_client.md`의 FX-LIVE 절, 수정 회차 1)는 다른 제어 사건처럼 `StationEvent::Control`로 그대로 간다. 같은 멈춤이므로 벤치 모니터의 멈춘 자리(`halted_position`, 수동 조작의 `ManualAt::Halted` 토큰)를 바꾸지 않는다.

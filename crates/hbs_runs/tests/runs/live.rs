@@ -137,7 +137,7 @@ async fn a_halts_inspection_again_replaces_the_halts_and_keeps_the_halt(cx: &mut
     let id = service
         .update(cx, |s, cx| {
             s.start_debug(
-                GENERATION,
+                support::session(GENERATION),
                 handle.clone(),
                 request(&scratch),
                 Vec::new(),

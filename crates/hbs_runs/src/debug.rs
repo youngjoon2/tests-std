@@ -242,6 +242,7 @@ mod live_tests {
             id: RunId(1),
             generation: 1,
             engine_run: Some("example-run".into()),
+            monitor_from: 1,
             request,
             choices: Arc::default(),
             in_series: false,

@@ -183,7 +183,11 @@ fn a_runs_monitor_and_its_last_values_are_found_by_their_session() {
     }
     assert!(s.observe_monitor(1, &first));
     assert!(s.observe_monitor(1, &second));
-    let of = |generation, run| MonitorOf::Run { generation, run };
+    let of = |generation, run| MonitorOf::Run {
+        generation,
+        run,
+        from: 1,
+    };
     let monitor = s.monitor_of(&of(1, "00000001")).unwrap();
     let last: Vec<_> = monitor
         .last_readings()
@@ -209,6 +213,35 @@ fn a_runs_monitor_and_its_last_values_are_found_by_their_session() {
     s.bench.monitor = Arc::new(MonitorSnapshot::for_session(MonitorSession::Bench(5)));
     assert!(s.monitor_of(&MonitorOf::Bench(5)).is_some());
     assert!(s.monitor_of(&MonitorOf::Bench(4)).is_none());
+}
+
+/// MON-FIX2: in one engine session the next run of a finished run's id was asked to start when
+/// the station's next run monitor was to be number 2. Until its first batch the station holds the
+/// finished run's monitor (number 1) of the same engine session and id: it is not the next run's,
+/// whose monitor is none yet; the finished run's is still found as its own. The next run's first
+/// batch opens number 2, the next run's. The slips: a run's monitor found by its engine session
+/// and id alone,
+/// so the finished run's values stand as the next run's until its first batch; a number the next
+/// run would wait for that the station never gives it.
+#[test]
+fn the_next_run_of_an_id_finds_no_monitor_of_the_run_before_it() {
+    let mut s = station();
+    assert_eq!(s.next_run_monitor(), 1);
+    let ended_from = s.next_run_monitor();
+    assert!(s.observe_monitor(1, &batch(run("00000001"), 1, "one")));
+    assert!(s.observe_monitor(1, &finished("00000001")));
+    let next_from = s.next_run_monitor();
+    assert_eq!(next_from, 2);
+    let of = |from| MonitorOf::Run {
+        generation: 1,
+        run: "00000001",
+        from,
+    };
+    assert!(s.monitor_of(&of(next_from)).is_none());
+    assert_eq!(lines(s.monitor_of(&of(ended_from)).unwrap()), ["one"]);
+    assert!(s.observe_monitor(1, &batch(run("00000001"), 1, "two")));
+    assert_eq!(lines(s.monitor_of(&of(next_from)).unwrap()), ["two"]);
+    assert_eq!(s.next_run_monitor(), 3);
 }
 
 /// A bench batch keeps the bench rule: only the current connection's is taken, into the bench

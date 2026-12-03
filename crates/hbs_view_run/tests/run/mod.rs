@@ -40,6 +40,14 @@ use std::{
     task::{Poll, Waker},
     time::Duration,
 };
+/// The engine session `generation` as a start reads it from the station: no run monitor yet, so
+/// the run's own is the station's first (MON-FIX2).
+fn session(generation: u64) -> hbs_runs::StartSession {
+    hbs_runs::StartSession {
+        generation,
+        monitor_from: 1,
+    }
+}
 fn draw(v: &mut VisualTestContext) {
     v.run_until_parked();
     v.update(|w, cx| w.draw(cx).clear(cx));

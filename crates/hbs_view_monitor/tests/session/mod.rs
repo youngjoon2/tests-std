@@ -98,6 +98,7 @@ fn facts(generation: u64) -> RunFacts {
     RunFacts {
         generation,
         run: RUN.into(),
+        monitor_from: 1,
         roles: Some(Arc::from([
             role("main", "supply@1"),
             role("uart", "console@1"),
@@ -112,7 +113,8 @@ fn facts(generation: u64) -> RunFacts {
     }
 }
 
-/// A station whose monitor shows the run of engine session 1, without a bench connection.
+/// A station whose monitor shows the run of engine session 1 (the station's first run monitor),
+/// without a bench connection.
 fn station(cx: &mut TestAppContext) -> Entity<Station> {
     let station = cx.new(|cx| Station::new(None, cx));
     station.update(cx, |s, cx| {
@@ -124,6 +126,7 @@ fn station(cx: &mut TestAppContext) -> Entity<Station> {
             monitor: Arc::new(MonitorSnapshot {
                 session: Some(MonitorSession::Run(RUN.into())),
                 batches: run_batches(),
+                opened: 1,
                 ..Default::default()
             }),
         }));
@@ -337,6 +340,7 @@ fn an_ended_runs_head_and_strips_stay_until_the_next_runs_first_batch(cx: &mut T
     let next = RunFacts {
         generation: 2,
         run: "00000002".into(),
+        monitor_from: 2,
         roles: Some(Arc::from([])),
         state: Some((
             hbs_schema::language::LocalizedText {
@@ -393,6 +397,7 @@ fn an_ended_runs_head_and_strips_stay_until_the_next_runs_first_batch(cx: &mut T
                         lost: 0,
                     })]
                     .into(),
+                    opened: 2,
                     ..Default::default()
                 }),
             }));
@@ -492,6 +497,7 @@ fn the_next_run_of_the_same_id_never_shows_the_ended_runs_rows(cx: &mut TestAppC
     assert_eq!(drawn, ["3"], "the ended run's value is drawn first");
     let next = RunFacts {
         generation: 2,
+        monitor_from: 2,
         state: Some((
             hbs_schema::language::LocalizedText {
                 english: "Running".into(),
@@ -561,6 +567,132 @@ fn the_next_run_of_the_id_in_the_same_engine_session_takes_the_rows_off(cx: &mut
     );
 }
 
+/// The head's words and the samples of the strip of `main.current.current`, if a row has it.
+fn head_and_strip(
+    window: &mut VisualTestContext,
+    panel: &Entity<MonitorPanel>,
+) -> (Option<SharedString>, Option<Vec<StripSample>>) {
+    window.update(|_, cx| {
+        let p = panel.read(cx);
+        let strip = p
+            .rows()
+            .iter()
+            .find(|r| r.label.starts_with("main.current.current"))
+            .and_then(|r| r.strip.as_ref().map(|s| s.samples().to_vec()));
+        (p.head().map(|h| h.text.clone()), strip)
+    })
+}
+
+/// The facts the start answer of the next run of [`RUN`] in engine session 1 gives: asked to
+/// start when the station's next run monitor number was 2, running, its plan binding no type.
+fn next_facts() -> RunFacts {
+    RunFacts {
+        monitor_from: 2,
+        roles: Some(Arc::from([])),
+        state: Some((
+            hbs_schema::language::LocalizedText {
+                english: "Running".into(),
+                korean: "실행 중".into(),
+            },
+            Severity::Info,
+        )),
+        ..facts(1)
+    }
+}
+
+/// MON-FIX2 (J166): in one engine session the next run has the ended run's id. Its start answer
+/// gives its facts (`실행 중`) before its first batch, while the station still shows the ended
+/// run's monitor (number 1) of the same engine session and id. The head stays the ended run's with
+/// its end word, and its rows and strips stay; nothing of the next run is put on them, in the
+/// frame of the facts and after the pending work ran. The next run's first batch (number 2) makes
+/// the head the next run's and takes the ended run's rows off before the next run's are made; its
+/// rows have no strip (its plan binds no type). The slips: the next run's state over the ended
+/// run's values because the engine session and the id are the same (before MON-FIX2), the next
+/// run's plan taking the ended run's strips off, the ended run's plan on the next run's values.
+#[gpui::test]
+fn the_next_run_of_the_id_in_the_same_engine_session_heads_only_its_own_values(
+    cx: &mut TestAppContext,
+) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(1)));
+    let (ended, drawn) = shown(window, &panel, &["3"]);
+    assert_eq!(drawn, ["3"]);
+    let ended_look = (
+        Some(SharedString::from("시뮬레이션 실행 00000001 · 끝남")),
+        Some(vec![StripSample::Level(2.), StripSample::Level(3.)]),
+    );
+    assert_eq!(head_and_strip(window, &panel), ended_look);
+    window.update(|w, cx| panel.update(cx, |p, cx| p.set_run(Some(next_facts()), w, cx)));
+    assert_eq!(head_and_strip(window, &panel), ended_look);
+    window.run_until_parked();
+    assert_eq!(head_and_strip(window, &panel), ended_look);
+    let (labels, drawn) = shown(window, &panel, &["3"]);
+    assert_eq!(labels, ended);
+    assert_eq!(
+        drawn,
+        ["3"],
+        "the ended run's values stay under its own head"
+    );
+    // The next run's first batch: the station's run monitor number 2 of the same engine session.
+    window.update(|_, cx| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.run_monitor = Some(next_run_of_the_same_id(1, 2, 7));
+            hbs_station::fixtures::publish(s, state, cx);
+        })
+    });
+    let (head, _) = head_and_strip(window, &panel);
+    assert_eq!(head, Some("시뮬레이션 실행 00000001 · 실행 중".into()));
+    let (labels, drawn) = shown(window, &panel, &["3"]);
+    assert!(labels.iter().all(|l| !ended.contains(l)), "{labels:#?}");
+    assert!(drawn.is_empty(), "{drawn:?}");
+    window.run_until_parked();
+    let (head, strip) = head_and_strip(window, &panel);
+    assert_eq!(head, Some("시뮬레이션 실행 00000001 · 실행 중".into()));
+    assert_eq!(strip, None, "the next run's plan binds no type");
+    let (_, drawn) = shown(window, &panel, &["7", "3"]);
+    assert_eq!(drawn, ["7"]);
+}
+
+/// MON-FIX2: the next run of the ended run's id in the same engine session sends its first batch
+/// before the composition knows its facts (its start has no answer yet: the composition gives
+/// none). The ended run's facts stay with the ended run's monitor only: the next run's values
+/// (number 2) are headed by the run without a state and without the ended run's strips. The
+/// slips: the ended run's end word and plan put on the next run's values because the engine
+/// session and the id are the same.
+#[gpui::test]
+fn the_ended_runs_facts_stay_with_its_own_run_monitor(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, window) = panel(cx, &station, Some(facts(1)));
+    window.update(|w, cx| panel.update(cx, |p, cx| p.set_run(None, w, cx)));
+    window.run_until_parked();
+    assert_eq!(
+        head_and_strip(window, &panel),
+        (
+            Some("시뮬레이션 실행 00000001 · 끝남".into()),
+            Some(vec![StripSample::Level(2.), StripSample::Level(3.)])
+        )
+    );
+    window.update(|_, cx| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.run_monitor = Some(next_run_of_the_same_id(1, 2, 7));
+            hbs_station::fixtures::publish(s, state, cx);
+        })
+    });
+    window.run_until_parked();
+    assert_eq!(
+        head_and_strip(window, &panel),
+        (Some("시뮬레이션 실행 00000001".into()), None)
+    );
+    // Its facts come: the head says its state.
+    window.update(|w, cx| panel.update(cx, |p, cx| p.set_run(Some(next_facts()), w, cx)));
+    window.run_until_parked();
+    assert_eq!(
+        head_and_strip(window, &panel),
+        (Some("시뮬레이션 실행 00000001 · 실행 중".into()), None)
+    );
+}
 /// MON-FIX: bench connection numbers start again in each engine session. A panel hidden while
 /// the next engine session connected its connection of the same number shows no row of the
 /// connection before when it is shown again, before the new rows are made. The slip: rows kept
