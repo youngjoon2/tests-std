@@ -23,7 +23,9 @@ fn retired_alarm_messages_never_reach_idle_or_the_next_selected_record() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer(
         "stream.bytes",
         &[
@@ -44,7 +46,12 @@ fn retired_alarm_messages_never_reach_idle_or_the_next_selected_record() {
     let id = c::BenchConnection {
         session: armed.session,
     };
-    let mut start = super::safety::run_request(&case, &request, armed.session);
+    let mut start = super::safety::run_request_with(
+        &case,
+        &request,
+        armed.session,
+        super::safety::PATIENT_REGISTRY,
+    );
     start.selection.tests = vec!["streams".into()];
     let first = run(&mut client, &start);
     assert!(first.events.iter().any(

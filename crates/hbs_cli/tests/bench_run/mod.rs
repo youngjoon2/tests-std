@@ -143,9 +143,27 @@ cooler='fan'
         }));
         hbs_testkit::loopback_peer(steps, &self.folder.join(label), Duration::from_secs(30))
     }
+    /// The trust record of the case's store as it stands: [`f::trust_demo_v2`] as
+    /// [`Case::new`] wrote it, or with the demo pack of [`Case::patient_driver`] admitted in its
+    /// place. A test that admits another pack beside the demo pack starts from it.
+    pub(crate) fn trust(&self) -> hbs_machine_store::read::TrustRecord {
+        hbs_machine_store::read::TrustReader::open(self.root.clone())
+            .unwrap()
+            .read_trust()
+            .unwrap()
+    }
+    /// Records the self-simulation of `safety_eof` for the demo pack the store admits (the
+    /// patient one after [`Case::patient_driver`]).
     fn verify_safety(&self) {
         let store = m::MachineStore::open_writer(self.root.clone()).unwrap();
-        let trust = f::trust_demo_v2().entries.remove(0);
+        let mut demo = self
+            .trust()
+            .entries
+            .into_iter()
+            .filter(|entry| entry.pack == type_name("demo"));
+        let (Some(trust), None) = (demo.next(), demo.next()) else {
+            panic!("the store admits one demo pack");
+        };
         store
             .record_conformance(m::ConformanceResult {
                 key: m::ConformanceKey {
@@ -248,7 +266,9 @@ fn loopback_probe_keeps_raw_bytes_identity_and_live_owner_separate() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer("probe.bytes", &[]);
     let request = hbs_cli::ProbeRequest {
         redacted: false,
@@ -315,7 +335,9 @@ fn scratch_permit_runs_real_guard_and_reports_unconfirmed_readback() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.permit();
     let peer = case.peer(
         "run.bytes",
@@ -368,7 +390,9 @@ fn a_confirmed_channel_closes_without_replaying_its_stored_plan() {
         .unwrap()
         .record_intent(f::channel(), &f::owner(), m::IntentKind::ImageChange, None)
         .unwrap();
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.permit();
     let peer = case.peer("confirmed.bytes", &[(23, b"STOPPED\n")]);
     let req = case.request(peer.port(), START, "run");
@@ -397,7 +421,9 @@ fn a_fatal_bench_loop_error_leaves_the_adapter_plan_for_eof() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.permit();
     // After the first START, the second stimulus opens its alarm window. A malformed
     // stream line triggers a real driver diagnostic while the fan may be running.
@@ -551,7 +577,9 @@ fn standalone_safe_uses_only_surviving_addresses_and_preserves_every_refusal() {
     survivor(&case, 2, "example.different", "EXAMPLE0001");
     assert!(safe_result(&case, case.bench(1), SafeCode::Confirmed).contains("항목 없음"));
     assert!(safe_result(&case, case.bench(2), SafeCode::Unconfirmed).contains("드라이버가 다름"));
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let wrong = case.peer("wrong.bytes", &[]);
     survivor(&case, wrong.port(), "demo.fan_ascii", "EXAMPLE0002");
     assert!(
@@ -601,7 +629,9 @@ fn standalone_safe_keeps_the_plan_for_eof_after_a_failed_confirmation() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer("failed-confirm.bytes", &[(12, b"RUNNING\n")]);
     let (key, _) = survivor(&case, peer.port(), "demo.fan_ascii", "EXAMPLE0001");
     let out = safe_result(&case, case.bench(peer.port()), SafeCode::Unconfirmed);
@@ -852,7 +882,9 @@ fn a_preopen_effect_must_reach_the_output_before_identification_io() {
         }
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer("effects.bytes", &[]);
     let req = hbs_cli::ProbeRequest {
         redacted: false,

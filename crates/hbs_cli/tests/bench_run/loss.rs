@@ -44,7 +44,9 @@ fn product_bench_owner_entry() {
     };
     let folder = std::env::current_dir().unwrap();
     let case = Case::new(&folder);
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.permit();
     let req = case.request(port, TEST, "runs");
     let result = hbs_cli::run_bench(

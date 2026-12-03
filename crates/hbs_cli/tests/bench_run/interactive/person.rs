@@ -35,7 +35,9 @@ fn a_bench_run_asks_the_person_and_its_limit_ends_on_the_engines_clock() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     fs::write(
         case.project.join("duts/rig_a.dut.toml"),
         "schema=1\nname='rig_a'\npause_limit='2 s'\n[role.cooler]\ntype='demo.fan'\n",
@@ -54,7 +56,12 @@ fn a_bench_run_asks_the_person_and_its_limit_ends_on_the_engines_clock() {
         "{:?}",
         armed.detail
     );
-    let start = super::safety::run_request(&case, &req, armed.session);
+    let start = super::safety::run_request_with(
+        &case,
+        &req,
+        armed.session,
+        super::safety::PATIENT_REGISTRY,
+    );
     let c::StartReply::Started(run) = client.ok(c::Method::Start, &start) else {
         panic!("the bench run did not start")
     };
