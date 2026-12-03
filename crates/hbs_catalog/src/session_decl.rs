@@ -379,8 +379,8 @@ impl Decoder<'_, '_> {
                 .required(table, value_type, 1, "type")
                 .and_then(|entry| {
                     let text = self.findings.text(&entry.value)?;
-                    let result = type_word_text(text, TypePlace::Any, self.units).and_then(|found| {
-                        match found {
+                    let result = type_word_text(text, TypePlace::Any, self.units).and_then(
+                        |found| match found {
                             ValueType::Quantity(_)
                             | ValueType::Int
                             | ValueType::Bool
@@ -392,8 +392,8 @@ impl Decoder<'_, '_> {
                                     "열의 타입은 양, `int`, `bool`, 열거다: `{text}`"
                                 ),
                             )),
-                        }
-                    });
+                        },
+                    );
                     self.findings.kept(entry.value.range, result)
                 });
             columns.push((|| {
@@ -880,7 +880,9 @@ impl Decoder<'_, '_> {
                     );
                 }
                 let value = match &field.value.kind {
-                    TreeKind::Table(counted) => self.ticks(counted).map(|()| TwinSessionValue::Ticks),
+                    TreeKind::Table(counted) => {
+                        self.ticks(counted).map(|()| TwinSessionValue::Ticks)
+                    }
                     _ => self
                         .expression(&field.value, Params::Of(params))
                         .map(TwinSessionValue::Expr),
@@ -928,9 +930,7 @@ impl Decoder<'_, '_> {
         for written in [when, value, case, otherwise].into_iter().flatten() {
             self.findings.conflict(written, "fields");
         }
-        let fields = self
-            .findings
-            .required(table, fields, 0, "fields")?;
+        let fields = self.findings.required(table, fields, 0, "fields")?;
         let fields = self.findings.table(&fields.value)?;
         let mut primitives = Vec::with_capacity(fields.entries.len());
         for field in &fields.entries {
@@ -963,9 +963,7 @@ impl Decoder<'_, '_> {
         if [when, value, case, otherwise].iter().any(Option::is_some) {
             return None;
         }
-        self.resources
-            .twin_aggregates
-            .push((reading?, primitives));
+        self.resources.twin_aggregates.push((reading?, primitives));
         Some(())
     }
 
@@ -1040,7 +1038,12 @@ impl Decoder<'_, '_> {
             let field_type = readings
                 .iter()
                 .find(|reading| reading.name == check.reading)
-                .and_then(|reading| reading.fields.iter().find(|field| field.name == check.field))
+                .and_then(|reading| {
+                    reading
+                        .fields
+                        .iter()
+                        .find(|field| field.name == check.field)
+                })
                 .map(|field| field.value_type.clone());
             let Some(field_type) = field_type else {
                 continue;

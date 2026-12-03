@@ -13,12 +13,10 @@ use super::std_pack::{
 };
 use crate::registry::Content;
 use crate::session::{
-    Aggregate, ArtifactDecl, Ends, ResourceDecls, Resides, Session, SessionField, TableColumn,
+    Aggregate, ArtifactDecl, Ends, Resides, ResourceDecls, Session, SessionField, TableColumn,
     TableParam, TwinAggregate, TwinSession, TwinSessionValue,
 };
-use crate::{
-    DeviceType, Param, Reading, Registry, SafeDecl, SafeState, Twin, TwinEmit, Verb,
-};
+use crate::{DeviceType, Param, Reading, Registry, SafeDecl, SafeState, Twin, TwinEmit, Verb};
 
 /// `fixtures/s15/session/pack/types/bus.type.toml`: the type `rig.bus@1` with every key of the
 /// stage-3 declarations.
@@ -192,10 +190,7 @@ pub fn rig_bus_resources() -> ResourceDecls {
             vec![
                 (name("count"), TwinAggregate::Count),
                 (name("max_gap"), TwinAggregate::MaxGap),
-                (
-                    name("max_dlc"),
-                    TwinAggregate::Max { field: name("dlc") },
-                ),
+                (name("max_dlc"), TwinAggregate::Max { field: name("dlc") }),
             ],
         )],
     }

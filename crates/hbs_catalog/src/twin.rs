@@ -18,8 +18,7 @@ use crate::model::{
 
 /// The keys of the twin table.
 const TWIN_KEYS: [&str; 10] = [
-    "state", "input", "verb", "reading", "table", "groups", "streams", "rating", "rule",
-    "session",
+    "state", "input", "verb", "reading", "table", "groups", "streams", "rating", "rule", "session",
 ];
 
 /// The places of the keys of a twin reading table, in the order of the table of keys. The

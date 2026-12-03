@@ -80,6 +80,7 @@ fn slot(id: u32, slot_name: &str, kind: SlotKind, value_type: Option<ValueType>)
         value_type,
         step: at(0, 2, &[ScopeSeg::File, ScopeSeg::Test(1)]),
         source: nowhere(0),
+        sensitive: false,
     }
 }
 
@@ -616,5 +617,6 @@ pub fn plan_every_form() -> Plan {
             ),
         ],
         suite: None,
+        captures: Vec::new(),
     })
 }

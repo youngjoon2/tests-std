@@ -208,6 +208,11 @@ fn bound(written: &ValueExpr) -> Bound {
             },
             ..Bound::default()
         },
+        // A secret reference (ADR 0062): its name, never a value; the record holds no secret.
+        ValueExpr::Reference(Reference::Secret { name }) => Bound {
+            from: format!("$secret.{}", name.as_str()),
+            ..Bound::default()
+        },
         // A tolerance is no end as written; a later kind of value has none this version knows.
         _ => Bound::default(),
     }
@@ -547,5 +552,24 @@ pub fn export_report(
     match kind {
         ExportKind::Report(format) => crate::export(header, run, format, load),
         ExportKind::Lines => export_lines(header, run, lines, load),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bound;
+    use hbs_script::{Reference, ValueExpr};
+
+    /// A secret reference of a condition is written by its name and holds no value (ADR 0062,
+    /// package P3-N1): catches a secret written as an empty end, which would read as a value the
+    /// record lost, and a record that would hold the value.
+    #[test]
+    fn a_secret_is_written_by_its_name_only() {
+        let Some(key) = hbs_schema::Name::new("diag_key") else {
+            panic!("`diag_key` is a name");
+        };
+        let written = bound(&ValueExpr::Reference(Reference::Secret { name: key }));
+        assert_eq!(written.from, "$secret.diag_key");
+        assert_eq!((written.value.as_str(), written.unit.as_str()), ("", ""));
     }
 }

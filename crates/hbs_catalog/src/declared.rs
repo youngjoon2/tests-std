@@ -216,10 +216,7 @@ impl<'t> SessionDeclared<'t> {
 }
 
 /// `params` without the names whose type text is `secret`.
-fn without_secrets<'t>(
-    params: &Written<'t>,
-    types: &[(&'t str, Option<&'t str>)],
-) -> Written<'t> {
+fn without_secrets<'t>(params: &Written<'t>, types: &[(&'t str, Option<&'t str>)]) -> Written<'t> {
     Written {
         names: params
             .names

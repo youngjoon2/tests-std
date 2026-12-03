@@ -14,7 +14,7 @@ use hbs_schema::{
 use hbs_script::OnFail;
 use hbs_text::{ByteRange, LineId};
 
-use crate::node::{Observation, Observer, PlanNode, PlanSlot};
+use crate::node::{Observation, Observer, PlanNode, PlanSlot, SlotId};
 use crate::preflight::{ImageFact, Selection};
 
 /// Where a plan part came from: a line of one of the document snapshots the plan was built
@@ -44,6 +44,19 @@ pub struct Plan {
     diagnostics: Vec<Diagnostic>,
     foreign: Vec<(u32, Diagnostic)>,
     suite: Option<SuiteScope>,
+    /// The starts of the streams that declare `max_rate` (contract change P3-C1): what the
+    /// estimate of `capture-lines-exceeded` reads.
+    captures: Vec<Capture>,
+}
+
+/// The start of a stream that declares `max_rate`: its handle, the rate, and where its handle
+/// name is written (the input file and the range), for the capture estimate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Capture {
+    pub(crate) slot: SlotId,
+    pub(crate) max_rate: hbs_schema::Quantity,
+    pub(crate) file: usize,
+    pub(crate) handle: hbs_text::ByteRange,
 }
 
 /// Everything a plan holds, for the constructors inside the crate.
@@ -57,6 +70,7 @@ pub(crate) struct PlanParts {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) foreign: Vec<(u32, Diagnostic)>,
     pub(crate) suite: Option<SuiteScope>,
+    pub(crate) captures: Vec<Capture>,
 }
 
 impl Plan {
@@ -184,6 +198,7 @@ impl Plan {
             diagnostics,
             foreign,
             suite,
+            captures,
         } = parts;
         Plan {
             files,
@@ -195,7 +210,13 @@ impl Plan {
             diagnostics,
             foreign,
             suite,
+            captures,
         }
+    }
+
+    /// The starts of the streams that declare `max_rate`.
+    pub(crate) fn captures(&self) -> &[Capture] {
+        &self.captures
     }
 
     /// The findings `made` (each with its plan file) added to the plan's: those of file 0 to
@@ -466,6 +487,7 @@ mod tests {
             diagnostics,
             foreign,
             suite: None,
+            captures: Vec::new(),
         })
     }
 

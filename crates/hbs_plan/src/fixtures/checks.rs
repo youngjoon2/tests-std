@@ -851,6 +851,7 @@ fn twin(
         diagnostics,
         foreign: plan.foreign_diagnostics().to_vec(),
         suite: None,
+        captures: Vec::new(),
     })
 }
 

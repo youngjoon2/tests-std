@@ -110,7 +110,12 @@ fn every_case_gives_its_findings() {
         let text = match &case.edit {
             None => TEXT_RIG_BUS.to_owned(),
             Some((from, to)) => {
-                assert_eq!(TEXT_RIG_BUS.matches(from.as_str()).count(), 1, "{}", case.name);
+                assert_eq!(
+                    TEXT_RIG_BUS.matches(from.as_str()).count(),
+                    1,
+                    "{}",
+                    case.name
+                );
                 TEXT_RIG_BUS.replacen(from.as_str(), to, 1)
             }
         };
@@ -119,7 +124,13 @@ fn every_case_gives_its_findings() {
         let found: Vec<(&str, &str, ByteRange)> = decoded
             .diagnostics
             .iter()
-            .map(|diagnostic| (diagnostic.kind.0, diagnostic.layer.as_str(), diagnostic.range))
+            .map(|diagnostic| {
+                (
+                    diagnostic.kind.0,
+                    diagnostic.layer.as_str(),
+                    diagnostic.range,
+                )
+            })
             .collect();
         assert_eq!(
             found.len(),
@@ -133,7 +144,12 @@ fn every_case_gives_its_findings() {
         );
         for ((kind, layer, range), (want_kind, want_layer, at)) in found.iter().zip(&case.findings)
         {
-            assert_eq!((*kind, *layer), (want_kind.as_str(), want_layer.as_str()), "{}", case.name);
+            assert_eq!(
+                (*kind, *layer),
+                (want_kind.as_str(), want_layer.as_str()),
+                "{}",
+                case.name
+            );
             let named = places(&tree.root, at);
             assert!(
                 named.contains(range),
@@ -142,7 +158,12 @@ fn every_case_gives_its_findings() {
                 &text[range.start..range.end]
             );
         }
-        assert_eq!(decoded.value.is_none(), !case.findings.is_empty(), "{}", case.name);
+        assert_eq!(
+            decoded.value.is_none(),
+            !case.findings.is_empty(),
+            "{}",
+            case.name
+        );
     }
 }
 
@@ -165,16 +186,23 @@ fn the_accepted_file_is_the_hand_type() {
     // The lookups of the declarations.
     let declared = rig_bus_resources();
     assert_eq!(
-        declared.session(&name("profile")).map(|session| session.resides),
+        declared
+            .session(&name("profile"))
+            .map(|session| session.resides),
         Some(Resides::Device)
     );
     assert_eq!(
-        declared.aggregate(&name("rate")).map(|aggregate| aggregate.of.clone()),
+        declared
+            .aggregate(&name("rate"))
+            .map(|aggregate| aggregate.of.clone()),
         Some(name("frame"))
     );
     assert!(declared.is_sensitive(&name("seed")));
     assert!(!declared.is_sensitive(&name("state")));
-    assert_eq!(rig_bus_v1().session(&name("burst")).map(|s| s.ends), Some(Ends::ByItself));
+    assert_eq!(
+        rig_bus_v1().session(&name("burst")).map(|s| s.ends),
+        Some(Ends::ByItself)
+    );
     let none = ResourceDecls::none();
     assert_eq!(none.session(&name("periodic")), None);
 }
@@ -185,7 +213,10 @@ fn the_accepted_file_is_the_hand_type() {
 #[test]
 fn a_session_is_a_member_command() {
     let commands = member_commands(&rig_bus_v1());
-    let ids: Vec<&str> = commands.iter().map(|command| command.id.name.as_str()).collect();
+    let ids: Vec<&str> = commands
+        .iter()
+        .map(|command| command.id.name.as_str())
+        .collect();
     assert_eq!(
         ids[ids.len() - 3..],
         ["rig.bus.periodic", "rig.bus.burst", "rig.bus.profile"]
@@ -201,9 +232,16 @@ fn a_session_is_a_member_command() {
             reading: false,
         }
     );
-    assert_eq!(profile.effects, Effects::Declared(vec![EffectClass::Energize]));
+    assert_eq!(
+        profile.effects,
+        Effects::Declared(vec![EffectClass::Energize])
+    );
     assert_eq!(profile.needs_groups, vec![name("replay")]);
-    let outputs: Vec<&str> = profile.outputs.iter().map(|output| output.name.as_str()).collect();
+    let outputs: Vec<&str> = profile
+        .outputs
+        .iter()
+        .map(|output| output.name.as_str())
+        .collect();
     assert_eq!(outputs, ["row"]);
 }
 

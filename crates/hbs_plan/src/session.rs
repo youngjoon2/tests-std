@@ -121,7 +121,9 @@ pub fn table_rows(
     units: &UnitTable,
 ) -> Result<u32, TableFileFault> {
     let text = std::str::from_utf8(bytes).map_err(|_| TableFileFault::NotText)?;
-    let mut lines = text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line));
+    let mut lines = text
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line));
     let header: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
     if lines.next() != Some(header.join(",").as_str()) {
         return Err(TableFileFault::Header);

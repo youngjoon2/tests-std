@@ -74,7 +74,7 @@ mod scenarios;
 #[cfg(feature = "fixtures")]
 mod selection;
 #[cfg(feature = "fixtures")]
-mod session_skeleton;
+mod session_plan;
 #[cfg(feature = "fixtures")]
 mod skeleton;
 #[cfg(feature = "fixtures")]

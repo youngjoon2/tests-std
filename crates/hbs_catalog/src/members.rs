@@ -536,15 +536,22 @@ impl Decoder<'_, '_> {
             .required(table, value_type, 0, "type")
             .and_then(|entry| self.param_word(&entry.value, owner));
         if let Some(ParamWord::Table) = word {
-            return self.table_param(table, name, [limit, default, primary, range, filter], span, help, columns, owner);
+            return self.table_param(
+                table,
+                name,
+                [limit, default, primary, range, filter],
+                span,
+                help,
+                columns,
+                owner,
+            );
         }
         let value_type = word.map(|word| match word {
             ParamWord::Typed(value_type) => value_type,
             ParamWord::Table => ValueType::Path,
         });
         let secret = value_type == Some(ValueType::Secret);
-        let secret_refused =
-            secret && [default, range, limit, filter].iter().any(Option::is_some);
+        let secret_refused = secret && [default, range, limit, filter].iter().any(Option::is_some);
         let (limit, default, range, filter) = if secret {
             for entry in [default, range, limit, filter].into_iter().flatten() {
                 self.findings.conflict(entry, "type");
@@ -608,7 +615,11 @@ impl Decoder<'_, '_> {
 
     /// `primary`: a Boolean. `Some(false)` when it is absent; the range of `primary = true` goes
     /// to `range`.
-    fn primary(&mut self, primary: Option<&TreeEntry>, range: &mut Option<ByteRange>) -> Option<bool> {
+    fn primary(
+        &mut self,
+        primary: Option<&TreeEntry>,
+        range: &mut Option<ByteRange>,
+    ) -> Option<bool> {
         match primary {
             None => Some(false),
             Some(entry) => match &entry.value.kind {

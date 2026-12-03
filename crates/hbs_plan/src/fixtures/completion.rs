@@ -199,13 +199,14 @@ const KEYWORDS_IN_A_WINDOW: &str =
 const KEYWORDS_IN_A_SETUP: &str = "uses supply main\ntest Setup\n  setup\n    ";
 
 /// The keywords of [`KEYWORDS_IN_A_SETUP`], in the order of design 6.2.
-const SETUP_KEYWORDS: [Keyword; 10] = [
+const SETUP_KEYWORDS: [Keyword; 11] = [
     Keyword::Within,
     Keyword::Expect,
     Keyword::Wait,
     Keyword::Let,
     Keyword::Call,
     Keyword::Start,
+    Keyword::Update,
     Keyword::Stop,
     Keyword::Attach,
     Keyword::Ask,
@@ -214,7 +215,7 @@ const SETUP_KEYWORDS: [Keyword; 10] = [
 
 /// The keywords of [`KEYWORDS_IN_A_TEST`], in the order of design 6.2. The person lines `ask`
 /// and `operator` are body lines (package FX-ASK2) and come last.
-const TEST_KEYWORDS: [Keyword; 22] = [
+const TEST_KEYWORDS: [Keyword; 23] = [
     Keyword::About,
     Keyword::Id,
     Keyword::Tags,
@@ -231,6 +232,7 @@ const TEST_KEYWORDS: [Keyword; 22] = [
     Keyword::Let,
     Keyword::Call,
     Keyword::Start,
+    Keyword::Update,
     Keyword::Stop,
     Keyword::Attach,
     Keyword::Repeat,

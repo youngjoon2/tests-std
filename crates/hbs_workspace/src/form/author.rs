@@ -745,6 +745,31 @@ impl Declared<'_> {
                 item.disabled = unavailable(&stream.group);
                 self.rows.push(item);
             }
+            // Contract change P3-C1: a session starts as a stream does, and its `update` writes
+            // the arguments the session declares in `update` after a handle.
+            for session in &t.resources.sessions {
+                let head = format!("start {}.{}", role.as_str(), session.name.as_str());
+                let mut args = self.args(&session.params, Some(role));
+                args.push(field("Handle", " as ", AuthorValue::Name));
+                let mut item = recipe(&head, Some(Keyword::Start), args);
+                item.disabled = unavailable(&session.group);
+                self.rows.push(item);
+                if session.update.is_empty() {
+                    continue;
+                }
+                let updated: Vec<hbs_catalog::Param> = session
+                    .params
+                    .iter()
+                    .filter(|param| session.update.contains(&param.name))
+                    .cloned()
+                    .collect();
+                let mut fields = vec![field("Handle", " ", AuthorValue::Name)];
+                fields.extend(self.args(&updated, Some(role)));
+                let mut update = recipe("update", Some(Keyword::Update), fields);
+                update.label = format!("update · {}.{}", role.as_str(), session.name.as_str());
+                update.disabled = unavailable(&session.group);
+                self.rows.push(update);
+            }
             for vendor in reg
                 .vendors()
                 .actions
@@ -990,7 +1015,7 @@ impl Declared<'_> {
                 // The person lines (FX-ASK2): a quoted question or instruction (design 6.6).
                 Ask => vec![field("Question", " ", Typed(ValueType::Text))],
                 Operator => vec![field("Instruction", " ", Typed(ValueType::Text))],
-                Expect | Then | Always | Never | Watch | Let | Start | Call => {
+                Expect | Then | Always | Never | Watch | Let | Start | Update | Call => {
                     if !self.rows.iter().any(|r| r.syntax == Some(k)) {
                         let mut row = recipe(root, Some(k), vec![]);
                         row.disabled = Some(issue("No matching declarations", "맞는 선언 없음"));
@@ -1040,7 +1065,15 @@ impl FormSources {
         let introduced = result
             .diagnostics()
             .iter()
-            .filter(|d| !matches!(d.kind.0, "empty-block" | "empty-window"))
+            // Contract change P3-C1 (package P3-N1): the stage refusal `not-in-this-stage` refuses
+            // to run a plan with a session, an aggregate or a secret; writing the line is allowed,
+            // and the problem list shows the refusal (the exception SLOT-N1 had for slots).
+            .filter(|d| {
+                !matches!(
+                    d.kind.0,
+                    "empty-block" | "empty-window" | "not-in-this-stage"
+                )
+            })
             .filter(|d| {
                 matches!(
                     d.severity,

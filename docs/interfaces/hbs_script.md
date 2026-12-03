@@ -1369,3 +1369,12 @@ P3-N1이 더할 것(P3-C1 때 더하면 이 크레이트 밖의 구조체 식과
 
 - P3-C1의 시험(`tests/session_stage`): `the_parser_of_this_stage_refuses_each_update_line_only`(말뭉치의 `update` 줄 셋이 머리의 `unknown-keyword`이고 다른 진단이 없다: 핸들 읽기, 집계 읽기, 표 경로, `$secret.diag_key`는 이미 받는 줄), `the_refused_file_is_refused_at_this_stage_only_for_its_new_lines`(`update` 줄 여섯과 이름 셋의 참조 하나), `the_hand_table_of_the_refused_file_is_placed_on_it`(`refused.diag`의 줄:칸과 바이트 범위가 같은 자리), `src/session.rs`의 `the_session_words_are_the_contracts`.
 - P3-N1의 시험: `session.hbt`가 진단 없이 무손실로 읽히고 표준 꼴이며 줄마다 노드, `refused.hbt`의 진단이 `refused.diag`와 바이트로 같음, 키워드 표의 34개, 속성 시험의 생성기가 `update` 줄과 `$secret.` 참조를 쓴다. `tests/session_stage`는 그 시험으로 바뀐다.
+
+### 33.8 P3-N1 (구현 꾸러미)
+
+P3-C1 뒤의 단계(`update` 줄이 `unknown-keyword`이던 때)는 끝났다. 한 것:
+
+- `Keyword::Update`(`start` 뒤, 34개), `NodeKind::Update(session::Update)`, `Reference::Secret { name }`. `$secret` 혼자, `$secret.` 뒤에 이름이 없거나 둘 이상이면 값이 아니다(`line-invalid`). 조건과 `let`의 원천 자리의 `$secret.<이름>`은 꼴로 선다(계획의 `secret-flow`).
+- `update` 줄은 동작 줄처럼 인자 줄과 창을 자식으로 받고(19.1절), 항목 줄이다. 창 아래와 `slot` 아래는 `child-not-allowed`다. 부모가 `update`인 `within`은 붙은 창이다(`window-not-attached`가 서지 않는다).
+- 토큰(핸들은 `Name`), 표준 꼴(동작 줄의 인자 꼴), 개요(항목 아님), `AddArgument`(받음), 삽입 규칙(항목 자리)이 `update`를 안다.
+- 시험: `tests/session_forms`(`tests/session_stage`를 바꿈): `the_session_file_reads_back_without_a_finding_and_is_in_the_standard_form`, `the_nodes_of_the_session_file_are_the_contracts`(줄마다 노드와 부모), `a_secret_reference_is_its_own_reference`, `the_refused_places_give_the_hand_findings`(`refused.diag`와 바이트로 같음), `the_tokens_and_the_outline_know_the_update_line`, `the_insertion_rules_and_the_arguments_take_the_update_line`. 속성 시험의 생성기(`tests/properties/trees.rs`)가 `update` 줄과 `$secret.diag_key`를 쓴다. `tests/surface`, `tests/s2_surface`의 키워드는 34개다.

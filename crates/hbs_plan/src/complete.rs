@@ -2,6 +2,7 @@
 //! description document, section 8).
 
 use hbs_bench::DutValue;
+use hbs_catalog::session::Session;
 use hbs_catalog::{
     CommandDef, CommandId, CommandKind, CommandLookup, CommandOrigin, DeviceType, KEYWORD_ENTRIES,
     Param, ReadingClass, Registry, TypeLookup, group_command,
@@ -187,6 +188,27 @@ impl<'a> Completer<'_, 'a> {
                     None => self.roles(target, group),
                 },
                 _ => Vec::new(),
+            },
+            // Contract change P3-C1: after `update` the session handles held above the line,
+            // then the arguments the session declares in `update`.
+            "update" => match more {
+                [typed] => self.held_sessions(typed),
+                [handle, rest @ ..] => match self.session_of_handle(handle) {
+                    Some((_, session)) => {
+                        let params: Vec<Param> = session
+                            .params
+                            .iter()
+                            .filter(|param| session.update.contains(&param.name))
+                            .map(|param| Param {
+                                required: true,
+                                ..param.clone()
+                            })
+                            .collect();
+                        self.arguments(&params, rest)
+                    }
+                    None => Vec::new(),
+                },
+                [] => Vec::new(),
             },
             // The readings each condition offers (design 6.6; the second argument is "levels
             // only"): an event is read in a window (`expect`, `never`, `let`) and by `watch
@@ -479,11 +501,19 @@ impl<'a> Completer<'_, 'a> {
                 .filter(|reading| !levels_only || reading.class == ReadingClass::Level)
                 .map(|reading| (&reading.name, reading.help.as_ref()))
                 .collect(),
+            // A session stands where a stream does (contract change P3-C1).
             Member::Stream => kind
                 .streams
                 .iter()
                 .filter(|stream| offered(&stream.group))
                 .map(|stream| (&stream.name, stream.help.as_ref()))
+                .chain(
+                    kind.resources
+                        .sessions
+                        .iter()
+                        .filter(|session| offered(&session.group))
+                        .map(|session| (&session.name, session.help.as_ref())),
+                )
                 .collect(),
         };
         let mut candidates: Vec<_> = listed
@@ -610,6 +640,13 @@ impl<'a> Completer<'_, 'a> {
                 _ => Vec::new(),
             };
         };
+        // A handle read (contract change P3-C1): after `h.` the state and the session's fields.
+        if let Some((_, session)) = self.session_of_handle(role) {
+            return match after {
+                [] if !reading.contains('.') => self.handle_fields(session, reading),
+                _ => Vec::new(),
+            };
+        }
         if after.is_empty() {
             if reading.contains('.') {
                 return Vec::new();
@@ -702,6 +739,15 @@ impl<'a> Completer<'_, 'a> {
             .filter(|word| word.starts_with(typed))
             .map(|word| replace(word, CandidateKind::Word, at, None))
             .collect();
+        // A `secret` argument takes a secret reference (ADR 0062); the names of the store are not
+        // this crate's (P3-C4), so only the root is offered.
+        if *value_type == ValueType::Secret {
+            let root = format!("${}.", hbs_script::session::SECRET);
+            if root.starts_with(typed) {
+                candidates.push(replace(&root, CandidateKind::Reference, at, None));
+            }
+            return candidates;
+        }
         if typed.starts_with('$') {
             if let Some(dut) = self.input.dut {
                 for (path, value) in dut.profile.values() {
@@ -719,6 +765,70 @@ impl<'a> Completer<'_, 'a> {
             }
         }
         candidates
+    }
+
+    /// The handles of sessions the lines above the caret's line start and do not stop, in line
+    /// order (contract change P3-C1): what `update` names.
+    fn held_sessions(&self, typed: &str) -> Vec<Candidate> {
+        let at = self.typed_range(typed);
+        self.session_handles()
+            .into_iter()
+            .filter(|(handle, _)| handle.as_str().starts_with(typed))
+            .map(|(handle, _)| replace(handle.as_str(), CandidateKind::Role, at, None))
+            .collect()
+    }
+
+    /// The session the handle `handle` holds, by the lines above the caret's line.
+    fn session_of_handle(&self, handle: &str) -> Option<(Name, &'a Session)> {
+        self.session_handles()
+            .into_iter()
+            .rev()
+            .find(|(name, _)| name.as_str() == handle)
+    }
+
+    /// The session handles above the caret's line: each `start ROLE.SESSION … as H` of a session
+    /// of the role's type, without the ones a later `stop H` above the line let go.
+    fn session_handles(&self) -> Vec<(Name, &'a Session)> {
+        fn every<'n>(nodes: &'n [Node], into: &mut Vec<&'n Node>) {
+            for node in nodes {
+                into.push(node);
+                every(&node.children, into);
+            }
+        }
+        let mut lines = Vec::new();
+        every(&self.file.script.nodes, &mut lines);
+        let offset = self.input.offset;
+        let parents =
+            |node: &Node| parents_of(&self.file.script.nodes, node.line).unwrap_or_default();
+        let mut held: Vec<(Name, &'a Session)> = Vec::new();
+        for node in lines.into_iter().filter(|node| node.range.end < offset) {
+            match &node.kind {
+                NodeKind::Start(start) => {
+                    let group = parents(node)
+                        .into_iter()
+                        .find(|parent| matches!(parent.kind, NodeKind::Group(_)));
+                    let session = self
+                        .role_type(start.role.value.as_str(), group)
+                        .and_then(|kind| kind.session(&start.member.value));
+                    if let Some(session) = session {
+                        held.push((start.handle.value.clone(), session));
+                    }
+                }
+                NodeKind::Stop(handle) => held.retain(|(name, _)| *name != handle.value),
+                _ => {}
+            }
+        }
+        held
+    }
+
+    /// After `h.` of a session's handle: `state` and the session's fields.
+    fn handle_fields(&self, session: &Session, typed: &str) -> Vec<Candidate> {
+        let at = self.typed_range(typed);
+        std::iter::once(hbs_catalog::session::STATE)
+            .chain(session.fields.iter().map(|field| field.field.name.as_str()))
+            .filter(|label| label.starts_with(typed))
+            .map(|label| replace(label, CandidateKind::Member, at, None))
+            .collect()
     }
 
     /// The `$name`s the caret's line can read, each with its value type, in the order of the
@@ -1235,9 +1345,10 @@ struct Place<'n> {
 /// The item lines that are keywords (`hbs_script.md` 19.1), without `always` and `never`,
 /// which need a window (19.3). The person lines `ask` and `operator` are items: a window does
 /// not take them (19.3: `ask-in-window`, `operator-in-window`), and a window takes no item.
-const ITEMS: [Keyword; 12] = [
+const ITEMS: [Keyword; 13] = [
     Keyword::Call,
     Keyword::Start,
+    Keyword::Update,
     Keyword::Within,
     Keyword::Wait,
     Keyword::Expect,
@@ -1295,7 +1406,7 @@ impl Place<'_> {
             NodeKind::Setup | NodeKind::Teardown => {
                 ITEMS.contains(&keyword) && !matches!(keyword, Keyword::Repeat | Keyword::For)
             }
-            NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) => {
+            NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) | NodeKind::Update(_) => {
                 keyword == Keyword::Within
             }
             NodeKind::Within(_) | NodeKind::Slot(_) => matches!(
