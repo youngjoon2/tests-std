@@ -250,7 +250,11 @@ fn a_reading_under_a_slot_without_an_entry_cannot_simulate() {
         .collect();
     let registry =
         Registry::new(types, UnitTable::product()).unwrap_or_else(|error| panic!("{error:?}"));
-    let answer = simulated(&planned.runnable(), &registry, &profile, None, &[]);
+    // Until package SLOT-N2 the planner refuses the plan (`not-in-this-stage`, judgment J177):
+    // the case is a runnable plan made despite that finding.
+    assert!(planned.plan.clone().into_runnable().is_err());
+    let runnable = hbs_plan::fixtures::runnable_despite_findings(planned.plan.clone());
+    let answer = simulated(&runnable, &registry, &profile, None, &[]);
     assert_eq!(
         planned.said(&answer.refusals),
         [(

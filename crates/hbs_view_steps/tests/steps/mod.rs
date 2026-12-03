@@ -393,6 +393,7 @@ fn unresolved_parts_stay_in_one_step_with_or_without_a_projection(cx: &mut TestA
         let mut step = wait(&lines[1], 0);
         step.kind = ProjectedKind::Step {
             title: Some("Group".to_owned()),
+            slot: None,
             parts: vec![wait(&lines[2], 1), wait(&lines[4], 2)],
         };
         let mut analysis = (*given::projected_analysis(&snapshot, only(vec![step]))).clone();

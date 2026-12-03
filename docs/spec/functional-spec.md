@@ -1735,8 +1735,8 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 기능 | 계약 | 구현 꾸러미 | 지금 판에서 |
 |---|---|---|---|
 | 문법: `slot W`, `then C`, `expect C at end`, 키워드 33개 | `hbs_script.md` 32절, `hbs_catalog.md`의 「SLOT-C」 | SLOT-N1 | 해석기가 세 꼴을 읽고 자리를 본다(`slot-not-first`, `then-needs-expect`, `at-end-needs-slot`). 표준 표기, 토큰, 삽입 규칙이 새 줄을 안다. 키워드 항목, 작성 목록, 완성이 `slot`과 `then`을 제자리에서 낸다 |
-| 계획: 슬롯, 기준점(격자), 순서 기대의 열쇠, 끝 읽기, 결합 진단 일곱 | `hbs_plan.md`의 「SLOT-C」 | SLOT-N1 | `PlanStep::slot`과 일곱 진단(`slot-length`, `slot-overrun`, `then-other-source`, `then-needs-event`, `at-end-needs-level`, `ask-in-slot`, `operator-in-slot`), 계획 글의 `step_slot` 줄이 선다. `within` 아래 순서 기대의 계획 항목과 투영(카드, 다이어그램)의 슬롯은 아직 없다 |
-| 실행: 기준점과 격자, E까지의 유지, 넘김의 경고, 자리 대기, 끝 읽기, 기록 판 6, 내보내기 판 3 | `hbs_engine.md`·`hbs_record.md`·`hbs_wire.md`의 「SLOT-C」 | SLOT-N2(별도 검토) | 엔진은 아직 슬롯을 돌리지 않는다 |
+| 계획: 슬롯, 기준점(격자), 순서 기대의 열쇠, 끝 읽기, 결합 진단 일곱 | `hbs_plan.md`의 「SLOT-C」 | SLOT-N1 | `PlanStep::slot`, 창의 순서 기대(`WindowEntry::Ordered`), 일곱 진단(`slot-length`, `slot-overrun`, `then-other-source`, `then-needs-event`, `at-end-needs-level`, `ask-in-slot`, `operator-in-slot`), 계획 글의 `step_slot` 줄, 투영의 슬롯(길이, 기준점, 사슬 안의 시작, 표식)이 선다. 엔진이 돌리기 전까지 그런 계획은 `not-in-this-stage`(`쓸 수 없음(이 단계에 없음)`)로 어느 대상에서도 시작하지 않는다(판정 J177). 화면은 슬롯을 아직 그리지 않는다 |
+| 실행: 기준점과 격자, E까지의 유지, 넘김의 경고, 자리 대기, 끝 읽기, 기록 판 6, 내보내기 판 3 | `hbs_engine.md`·`hbs_record.md`·`hbs_wire.md`의 「SLOT-C」 | SLOT-N2(별도 검토) | 엔진은 아직 슬롯을 돌리지 않는다. 계획기와 엔진의 맞춤이 그런 계획을 거부하고, SLOT-N2가 그 거부를 없앤다 |
 | CSV 변환의 슬롯 꼴, 대응표 판 4 | `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」 | SLOT-N3 | 변환은 앞 판의 규칙 그대로다 |
 | 화면: 슬롯의 명목 구간과 실측, 넘김 표시 | 설계 6.10 | SLOT-G | 없음 |
 

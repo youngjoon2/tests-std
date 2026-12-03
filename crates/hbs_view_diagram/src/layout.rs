@@ -643,7 +643,12 @@ impl Layout {
                     self.timed(i, mark, start, end);
                 }
             }
-            MarkMode::Let { .. } | MarkMode::Expect { hold: None } => {
+            // ADR 0067: an ordered expectation's line stands inside its window as an `expect`
+            // does; the slot's own drawing (and the end read's) is package SLOT-G's.
+            MarkMode::Let { .. }
+            | MarkMode::Expect { hold: None }
+            | MarkMode::Ordered { .. }
+            | MarkMode::EndRead => {
                 if let Some((start, end)) = window {
                     let mark = self.mark(i, m.source, MarkKind::InsideWindow, None, None);
                     self.timed(i, mark, start, end);

@@ -543,7 +543,8 @@ impl<'a> Binder<'a> {
             .flat_map(|window| window.entries.iter())
             .filter_map(|entry| match entry {
                 WindowEntry::Observer(observer) => Some(&observer.observation.source),
-                WindowEntry::Let(_) => None,
+                // The lines of an ordered expectation read an event: nothing is polled.
+                WindowEntry::Let(_) | WindowEntry::Ordered(_) => None,
             });
         let counts = crate::head::polled(sources);
         self.note_line(&counts);
@@ -687,19 +688,23 @@ impl<'a> Binder<'a> {
         let delay = within.delay.as_ref().map(|delay| self.duration(ctx, delay));
         let length = self.duration(ctx, &within.length);
         let delayed = within.delay.is_some();
-        let entries = self
-            .entries(ctx, node, Some(anchor), delayed, unconfirmed)
-            .into_iter()
-            .filter_map(|entry| match entry {
-                SlotEntry::Observer(observer) => Some(WindowEntry::Observer(observer)),
-                SlotEntry::Let(bound) => Some(WindowEntry::Let(bound)),
-                // An ordered expectation of a `within` binds with its findings, but a window
-                // has no entry for it until `WindowEntry::Ordered` (`hbs_plan.md` "SLOT-C") is
-                // added with its consumers outside this crate. A window has no end read: the
-                // script refuses one there (`at-end-needs-slot`).
-                SlotEntry::Ordered(_) | SlotEntry::EndRead(_) => None,
-            })
-            .collect();
+        let mut entries = Vec::new();
+        for entry in self.entries(ctx, node, Some(anchor), delayed, unconfirmed) {
+            match entry {
+                SlotEntry::Observer(observer) => entries.push(WindowEntry::Observer(observer)),
+                SlotEntry::Let(bound) => entries.push(WindowEntry::Let(bound)),
+                SlotEntry::Ordered(ordered) => {
+                    // Judgment J177: the engine does not run it in this stage (SLOT-N2).
+                    if let Some(head) = ordered.lines.first() {
+                        self.report(ctx, PlanKind::NotInThisStage, head.source.range);
+                    }
+                    entries.push(WindowEntry::Ordered(ordered));
+                }
+                // A window has no end read: the script refuses one there
+                // (`at-end-needs-slot`).
+                SlotEntry::EndRead(_) => {}
+            }
+        }
         let (step, source) = self.place(ctx.file, node, &ctx.path)?;
         let delay = match delay {
             None => None,

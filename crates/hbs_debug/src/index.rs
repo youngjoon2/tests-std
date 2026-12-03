@@ -237,11 +237,17 @@ impl Index {
                     );
                 }
                 for entry in &window.entries {
-                    let source = match entry {
-                        WindowEntry::Observer(observer) => observer.source,
-                        WindowEntry::Let(value) => value.source,
+                    let sources = match entry {
+                        WindowEntry::Observer(observer) => vec![observer.source],
+                        WindowEntry::Let(value) => vec![value.source],
+                        // ADR 0067: every line of an ordered expectation is a line of the window.
+                        WindowEntry::Ordered(ordered) => {
+                            ordered.lines.iter().map(|line| line.source).collect()
+                        }
                     };
-                    self.add(source, selected, Some(at), true, NotSettable::EmptyBlock);
+                    for source in sources {
+                        self.add(source, selected, Some(at), true, NotSettable::EmptyBlock);
+                    }
                 }
             }
         }

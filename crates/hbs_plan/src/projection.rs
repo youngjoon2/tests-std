@@ -12,6 +12,7 @@ use crate::node::{
     WindowAnchor, WindowEntry,
 };
 use crate::plan::{Plan, SourceMap};
+use crate::step_slot::{OrderedExpect, PlannedAnchor, SlotEntry, StepSlot};
 
 /// The projection of the scope of one test file of a plan: its file `setup` and `teardown`
 /// and its tests.
@@ -83,9 +84,10 @@ pub enum ProjectedKind {
     Attach { slot: SlotId },
     /// A window at a block place: counted from the end of the line before it.
     Window(ProjectedWindow),
-    /// `step`: one card.
+    /// `step`: one card. A step with `slot W` has its slot (ADR 0067).
     Step {
         title: Option<String>,
+        slot: Option<ProjectedSlot>,
         parts: Vec<Projected>,
     },
     /// `call`: a folded box with the lines the group expands to and the windows under the
@@ -159,6 +161,25 @@ pub struct ProjectedWindow {
     pub marks: Vec<ProjectedMark>,
 }
 
+/// The slot of a `step` card (ADR 0067, `hbs_plan.md` "SLOT-C"): its length, the plan's anchor,
+/// where it stands in its chain of slots, and the lines under the `slot` line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectedSlot {
+    /// The `slot` line.
+    pub source: SourceMap,
+    /// `W`.
+    pub length: Length,
+    pub anchor: PlannedAnchor,
+    /// From the start of the first slot of the chain to the start of this one: zero for a
+    /// [`PlannedAnchor::Start`], the start of the slot before it plus its length for a
+    /// [`PlannedAnchor::Grid`]. Unknown when one of those lengths is (the first unknown's
+    /// reason). The run may start later (`hbs_engine.md` "SLOT-C"); this is the plan.
+    pub from: Length,
+    /// The judging lines, ordered expectations (one mark per line), end reads and `let` lines
+    /// under the `slot` line, in line order.
+    pub marks: Vec<ProjectedMark>,
+}
+
 /// A judging line (`expect`, `always`, `never`, and `for D` of an `expect`) or a `let` line in
 /// a window, or a `watch` line of a test's head.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,6 +202,13 @@ pub enum MarkMode {
     Let {
         slot: SlotId,
     },
+    /// The `ordinal`-th line of an ordered expectation (ADR 0067): 1 for its head `expect`
+    /// line, then its `then` lines in line order.
+    Ordered {
+        ordinal: u32,
+    },
+    /// `expect C at end`: one read at the slot's end (ADR 0067).
+    EndRead,
 }
 
 /// A length the plan gives, or why it gives none. An unknown length is never zero.
@@ -296,9 +324,12 @@ fn parts(
     nodes: &[PlanNode],
     lanes: &HashMap<StepRef, SourceMap>,
 ) -> Result<Vec<Projected>, ProjectionError> {
+    // The start and the length of the slot of the part before, for the grid (ADR 0067).
+    let mut chain: Option<(Length, Length)> = None;
     nodes
         .iter()
         .map(|node| {
+            let before = chain.take();
             let source = node.source;
             let kind = match &node.kind {
                 PlanNodeKind::Invoke(action) => ProjectedKind::Action(ProjectedAction {
@@ -336,10 +367,19 @@ fn parts(
                 PlanNodeKind::Stop { slot } => ProjectedKind::Stop { slot: *slot },
                 PlanNodeKind::Attach { slot } => ProjectedKind::Attach { slot: *slot },
                 PlanNodeKind::Window(value) => ProjectedKind::Window(window(value)?),
-                PlanNodeKind::Step(step) => ProjectedKind::Step {
-                    title: step.title.clone(),
-                    parts: parts(&step.nodes, lanes)?,
-                },
+                PlanNodeKind::Step(step) => {
+                    let slot = step
+                        .slot
+                        .as_ref()
+                        .map(|slot| projected_slot(slot, before))
+                        .transpose()?;
+                    chain = slot.as_ref().map(|slot| (slot.from, slot.length));
+                    ProjectedKind::Step {
+                        title: step.title.clone(),
+                        slot,
+                        parts: parts(&step.nodes, lanes)?,
+                    }
+                }
                 PlanNodeKind::Call(call) => ProjectedKind::Call(ProjectedCall {
                     name: call.name.clone(),
                     origin: call.origin.clone(),
@@ -372,6 +412,64 @@ fn parts(
         .collect()
 }
 
+/// The slot of a step card. `before` is the start and the length of the slot of the part right
+/// before it in its list, when that part is a slot step.
+fn projected_slot(
+    slot: &StepSlot,
+    before: Option<(Length, Length)>,
+) -> Result<ProjectedSlot, ProjectionError> {
+    let from = match (slot.anchor, before) {
+        (PlannedAnchor::Grid, Some((start, length))) => after(start, length),
+        _ => Length::Known(Nanos(0)),
+    };
+    let mut marks = Vec::new();
+    for entry in &slot.entries {
+        match entry {
+            SlotEntry::Observer(observer) => marks.push(mark(observer)?),
+            SlotEntry::Ordered(ordered) => marks.extend(ordered_marks(ordered)),
+            SlotEntry::EndRead(read) => marks.push(ProjectedMark {
+                step: read.step.clone(),
+                source: read.source,
+                mode: MarkMode::EndRead,
+            }),
+            SlotEntry::Let(value) => marks.push(ProjectedMark {
+                step: value.step.clone(),
+                source: value.source,
+                mode: MarkMode::Let { slot: value.slot },
+            }),
+        }
+    }
+    Ok(ProjectedSlot {
+        source: slot.source,
+        length: length(&slot.length, slot.source)?,
+        anchor: slot.anchor,
+        from,
+        marks,
+    })
+}
+
+/// `start + length`, or the first unknown of the two.
+fn after(start: Length, length: Length) -> Length {
+    match (start, length) {
+        (Length::Known(start), Length::Known(length)) => {
+            Length::Known(Nanos(start.0.saturating_add(length.0)))
+        }
+        (Length::Unknown(why), _) | (_, Length::Unknown(why)) => Length::Unknown(why),
+    }
+}
+
+/// One mark per line of an ordered expectation, numbered from 1.
+fn ordered_marks(ordered: &OrderedExpect) -> Vec<ProjectedMark> {
+    (1..)
+        .zip(&ordered.lines)
+        .map(|(ordinal, line)| ProjectedMark {
+            step: line.step.clone(),
+            source: line.source,
+            mode: MarkMode::Ordered { ordinal },
+        })
+        .collect()
+}
+
 fn windows(values: &[PlanWindow]) -> Result<Vec<ProjectedWindow>, ProjectionError> {
     values.iter().map(window).collect()
 }
@@ -388,18 +486,21 @@ fn window(value: &PlanWindow) -> Result<ProjectedWindow, ProjectionError> {
             .transpose()?,
         length: length(&value.length, value.source)?,
         full: value.full,
-        marks: value
-            .entries
-            .iter()
-            .map(|entry| match entry {
-                WindowEntry::Observer(observer) => mark(observer),
-                WindowEntry::Let(value) => Ok(ProjectedMark {
-                    step: value.step.clone(),
-                    source: value.source,
-                    mode: MarkMode::Let { slot: value.slot },
-                }),
-            })
-            .collect::<Result<_, _>>()?,
+        marks: {
+            let mut marks = Vec::new();
+            for entry in &value.entries {
+                match entry {
+                    WindowEntry::Observer(observer) => marks.push(mark(observer)?),
+                    WindowEntry::Let(value) => marks.push(ProjectedMark {
+                        step: value.step.clone(),
+                        source: value.source,
+                        mode: MarkMode::Let { slot: value.slot },
+                    }),
+                    WindowEntry::Ordered(ordered) => marks.extend(ordered_marks(ordered)),
+                }
+            }
+            marks
+        },
     })
 }
 

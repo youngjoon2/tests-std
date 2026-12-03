@@ -1841,14 +1841,14 @@ pub enum StepSlotError { NotInThisStage }                                   // S
 pub fn observed_key(reading: &ObservedReading) -> Result<ObservedKey, StepSlotError>;   // 골격
 ```
 
-SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨진다): `PlanStep::slot: Option<StepSlot>`, `WindowEntry::Ordered(OrderedExpect)`(`within` 아래의 순서 기대), `PlanKind`의 일곱 갈래(아래), 투영의 슬롯(아래), `observed_key`의 본문. 이 가운데 SLOT-N1이 한 것과 하지 못한 것은 아래 「SLOT-N1」이다.
+SLOT-N1이 더한 것(SLOT-C 때 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨졌다): `PlanStep::slot: Option<StepSlot>`, `WindowEntry::Ordered(OrderedExpect)`(`within` 아래의 순서 기대), `PlanKind`의 일곱 갈래(아래)와 단계 거부 `not-in-this-stage`(아래 「SLOT-N1」), 투영의 슬롯(아래), `observed_key`의 본문. 짝짓는 소비자(`hbs_debug`, `hbs_engine`, `hbs_wire`, `hbs_view_steps`, `hbs_view_diagram`)는 판정 J177로 범위에 들었고, 새 갈래를 받는 데까지만 고쳤다.
 
 ### 결합
 
 - **`slot` 줄.** `W`는 시간 값이다(값 자리의 시간과 같은 규칙: 리터럴, `$dut.` 값, 실행이 채우는 이름). 알려진 값이 0이면 `slot-length`다. 시간이 아니면 지금의 값 진단이다.
 - **기준점(`PlannedAnchor`).** 같은 노드 목록(테스트 본문, 그룹 본문, 반복의 본문)에서 바로 앞 노드가 `slot`이 있는 `step`이면 `Grid`, 아니면 `Start`다. 테스트의 첫 step, 반복의 본문의 첫 step(회차마다 다시 시작, 가정 A6)은 `Start`다. 실제 기준점(넘김 뒤, 끝 읽기 뒤, 일시 정지 뒤)은 엔진이 정한다.
 - **아래 줄.** 판정 줄과 `let`은 창의 줄과 같은 규칙으로 묶는다(`Observer`, `PlanLet`). `then` 줄들과 그 머리 줄은 `OrderedExpect` 하나가 되고 `key`는 머리 줄의 열쇠다. 끝 읽기는 `EndRead`이고 관측은 레벨이다.
-- **열쇠(`observed_key`).** 사건 읽기의 (역할, 읽기, 타입이 `filter`로 선언한 인자의 값). 인자는 읽기의 선언 차례다. 값은 해석한 값으로 견준다: `0x100`과 `256`은 같고, `$dut.` 값은 읽은 값으로 견주며, 실행이 채우는 이름은 같은 이름끼리만 같다.
+- **열쇠(`observed_key`).** 사건 읽기의 (역할, 읽기, 읽기의 인자 전부의 값)이고 인자는 이름의 차례다. 값은 해석한 값으로 견준다: `0x100`과 `256`은 같고, `$dut.` 값과 선언된 기본값은 그 값으로 견주며, 실행이 채우는 이름은 같은 이름끼리만 같다. 뒤에 바뀜(판정 J177, 꾸러미 SLOT-N1): SLOT-C는 「타입이 `filter`로 선언한 인자, 읽기의 선언 차례」라 썼다. 고정된 시그니처 `observed_key(reading: &ObservedReading) -> ObservedKey`가 받는 `ObservedReading`은 쓴 인자와 선언된 기본값을 쓴 차례로 지닐 뿐 선언의 차례도 인자가 거르는 것인지도 모르므로, 인자 전부를 이름 차례로 견준다. 그래서 쓴 차례가 달라도 같은 열쇠이고, 파생 읽기(`console.number`)의 `pattern`·`unit`도 열쇠에 든다(다른 패턴은 다른 스트림이다).
 - **시간선(투영).** `ProjectedKind::Step`이 슬롯을 지닌다: 길이(`Length`), `PlannedAnchor`, 판정 표지(`ProjectedMark`: 순서 기대의 자리 k와 끝 읽기를 가르는 갈래를 `MarkMode`에 더함). 잇닿은 슬롯의 사슬에서 k번째 슬롯은 사슬의 첫 슬롯의 시작에서 앞 슬롯들의 W 합만큼 뒤다. 슬롯 step의 동작 눈금은 그 레인 안에 선다. 길이를 모르면(`$`의 값) `Length::Unknown(LengthUnknown::Slot(...))`이다.
 - **계획 글(5절).** `step` 노드 아래 첫 줄로 `step_slot ` 값 ` ` (`start` | `grid`) 자리, 그 아래 슬롯의 줄: 판정(5절의 꼴), 순서 기대는 머리 판정 줄 아래 `then ` 관측 자리, 끝 읽기는 `expect ` 관측 ` at end` 자리, `let`. `within` 아래의 순서 기대도 같은 `then` 줄이다. 판은 `hbs-plan 1` 그대로다(슬롯이 없는 계획의 바이트는 바뀌지 않는다).
 
@@ -1877,10 +1877,11 @@ SLOT-C 뒤의 단계(해석기가 새 줄을 읽지 않던 때)는 끝났다. �
 - **사전 점검.** 슬롯 아래 줄이 읽는 것(판정 줄, 순서 기대의 줄, 끝 읽기, `let`)도 줄이 쓰는 멤버다(6.2절의 쌍둥이 항목 점검). 시험: `tests/preflight`의 `a_reading_under_a_slot_without_an_entry_cannot_simulate`.
 - **완성.** `slot`은 step의 첫 줄 자리에서만, `then`은 창이나 슬롯 아래의 `for`·`at end` 없는 사건 `expect` 아래에서만 낸다(사건인지는 역할 타입의 읽기 선언으로 본다). 슬롯 아래 조건은 창 안의 조건처럼 사건도 낸다. 키워드 폼(`form/keyword.rs`)은 `slot`(길이)과 `then`(조건)의 폼을 준다.
 
-하지 못한 것(이 크레이트 밖의 소비자가 빠짐없이 짝지으므로 범위 밖을 고쳐야 한다. 꾸러미 SLOT-N1 보고의 「리드에게 요청」):
+회차 2(판정 J177):
 
-- `WindowEntry::Ordered`: `within` 아래의 순서 기대는 묶이고 지적을 내지만 창의 항목이 없다. 그 머리 줄과 `then` 줄은 계획에 서지 않는다.
-- 투영의 슬롯(`ProjectedKind::Step`의 슬롯, `MarkMode`의 두 갈래)과 계획 시간선의 구간.
+- **`WindowEntry::Ordered`.** `within` 아래의 순서 기대가 창의 항목이다. 계획 글은 창 아래에 머리 줄, 그 아래 `then` 줄이다. 사전 점검은 그 줄들이 읽는 것도 센다.
+- **투영의 슬롯.** `ProjectedKind::Step { title, slot: Option<ProjectedSlot>, parts }`이다. `ProjectedSlot { source, length: Length, anchor: PlannedAnchor, from: Length, marks: Vec<ProjectedMark> }`의 `from`은 사슬의 첫 슬롯의 시작에서 이 슬롯의 시작까지다: `Start`는 0, `Grid`는 같은 목록의 바로 앞 부분(슬롯 step)의 `from`과 길이의 합이고, 둘 가운데 모르는 것이 있으면 그 처음의 까닭으로 `Unknown`이다. `marks`는 슬롯 아래 줄 차례이고, 순서 기대는 줄마다 표식 하나다. `MarkMode`의 두 갈래: `Ordered { ordinal: u32 }`(순서 기대의 k번째 줄, 머리 줄이 1. 창의 순서 기대도 이 갈래다), `EndRead`(끝 읽기). 시험: `tests/slot_plan`의 `the_projection_of_the_slots_is_the_hand_timeline`(`slot.timeline`의 다섯 칸 모두).
+- **단계 거부 `not-in-this-stage`(이 단계에 없음).** SLOT-N2가 병합되기 전까지 엔진은 슬롯, 순서 기대, 끝 읽기를 돌리지 않는다. 그래서 결합이 묶인 `slot` 줄마다(그 노드 범위), 그리고 `within` 아래 순서 기대의 머리 `expect` 줄마다(그 노드 범위) 오류 `not-in-this-stage`(`PlanKind::NotInThisStage`, 층 `binding`)를 낸다. 끝 읽기는 슬롯 아래에만 서므로 그 슬롯의 지적이 덮는다. 글은 `쓸 수 없음(이 단계에 없음): 엔진이 슬롯 시간, 순서 기대, 끝 읽기를 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다`(고정 낱말 `쓸 수 없음(이유)`, 이유는 단계 표지의 낱말). 오류이므로 `into_runnable`이 거부하고, 돌 수 있는 계획을 받는 모든 길(시뮬레이션, 벤치, 디버그, 사전 점검)이 시작하지 않으며 `hbs run`은 그 진단으로 `refused` 줄을 쓴다(6.1절). 이름은 단계 골격의 표지 `NotInThisStage`(`tools/policy/names.json`의 `stageStubMarker`)이므로 단계 끝의 전체 gate가 그것이 남지 않았는지 본다. 엔진도 그런 계획을 받으면 시작하지 않는다(`hbs_engine.md`의 「SLOT-C」). **SLOT-N2가 슬롯을 돌리면서 이 종류와 그 거부를 없앤다.** 구조 편집(`hbs_workspace`의 삽입 검사)은 이 종류를 넣은 줄의 오류로 세지 않는다: 쓰는 것은 되고 문제 목록이 거부를 보인다. 시험: `tests/slot_plan`의 `a_plan_with_a_slot_or_an_ordered_expectation_is_not_in_this_stage`, `hbs_engine`의 `tests/fitting`의 `a_plan_with_a_slot_is_not_in_this_stage`. `plan-refused.diag`(SLOT-C의 손 기준)는 이 종류를 들지 않으므로 그 시험은 이 종류를 빼고 견준다.
 
 ### 손 기준과 시험
 

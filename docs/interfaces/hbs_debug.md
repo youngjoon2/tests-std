@@ -532,3 +532,7 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 지시가 허락한 원료로 `legacy/crates/hbs_debug`의 `src/model.rs`, `src/live_model.rs`, `src/live.rs`(앞부분), `tests/contract.rs`(조작 행렬의 시험, 낡음의 시험)를 읽었다. 건진 것은 생각뿐이다: 위치의 종류 × 조작의 행렬과 그 시험, 낡음이 붙어 살고 되돌리기로 돌아온 같은 글도 낡음인 것, 낡은 재생에서 Stop이 되는 것, 재생의 Pause가 쓸 수 없는 것, 위치 없는 것을 지어내지 않는 것, 중단점의 넣은 차례와 중복 없음, 지금 자리의 중단점이 떠나는 것을 막지 않는 것. 코드와 옛 어휘(행, 칸, 실행 도구의 낱말)는 옮기지 않았다(NM-1, `tools/policy/names.json`).
 
 실행 디버거는 정리 본문과 정리 머리에 중단점을 걸지 않는다. 위치 해석이 가리킨 노드가 모두 정리 범위면 표식에는 정리 줄이라 멈출 수 없다는 이유가 붙는다. 잃은 줄, 해석 또는 엔진 확인을 기다리는 줄, 걸 수 없는 줄은 각각 다른 모양이다.
+
+## SLOT-N1 · 창의 순서 기대 (판정 J177, ADR 0067)
+
+창의 항목 `WindowEntry::Ordered`(순서 기대)의 줄마다 창의 다른 줄처럼 중단점 자리를 둔다(`index.rs`). 슬롯이 든 계획은 계획기가 `not-in-this-stage`로 거부하므로 디버그 실행도 시작하지 않는다(`hbs_plan.md`의 「SLOT-C」).

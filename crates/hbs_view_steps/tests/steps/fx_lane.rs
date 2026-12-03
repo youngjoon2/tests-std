@@ -60,6 +60,7 @@ fn step(line: &Line, title: &str, parts: Vec<Projected>) -> Projected {
         line,
         ProjectedKind::Step {
             title: Some(title.into()),
+            slot: None,
             parts,
         },
     )

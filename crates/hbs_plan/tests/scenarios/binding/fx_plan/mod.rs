@@ -461,7 +461,7 @@ fn a_never_after_a_code_command_is_stimulus_unconfirmed() {
             .flat_map(|window| window.entries.iter())
             .map(|entry| match entry {
                 WindowEntry::Observer(observer) => observer.stimulus_unconfirmed,
-                WindowEntry::Let(_) => false,
+                WindowEntry::Let(_) | WindowEntry::Ordered(_) => false,
             })
             .collect();
         assert_eq!(flagged, [true], "{node:?}");

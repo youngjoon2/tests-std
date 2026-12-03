@@ -236,6 +236,11 @@ kinds! {
         AskInSlot => "ask-in-slot",
         /// The same for an `operator` line.
         OperatorInSlot => "operator-in-slot",
+        /// ADR 0067, judgment J177: a slot, an ordered expectation or an end read, which the
+        /// engine does not run in this stage. On the `slot` line, or on the head `expect` line of
+        /// an ordered expectation of a `within`. The plan starts on no target; package SLOT-N2
+        /// removes the kind.
+        NotInThisStage => "not-in-this-stage",
     }
 }
 
@@ -330,7 +335,8 @@ impl PlanKind {
             | PlanKind::ThenNeedsEvent
             | PlanKind::AtEndNeedsLevel
             | PlanKind::AskInSlot
-            | PlanKind::OperatorInSlot => Severity::Error,
+            | PlanKind::OperatorInSlot
+            | PlanKind::NotInThisStage => Severity::Error,
         }
     }
 
@@ -671,6 +677,10 @@ impl PlanKind {
             PlanKind::AskInSlot => Phrase::new(
                 "An ask cannot run in a slot step: waiting for a person cannot keep the slot's time. Write it in another step.",
                 "슬롯 step에는 `ask`를 쓰지 않는다. 사람을 기다리면 슬롯의 시간을 지킬 수 없다. 다른 step에 써라",
+            ),
+            PlanKind::NotInThisStage => Phrase::new(
+                "Unavailable (not in this stage): the engine does not run slot time, ordered expectations or end reads yet. The plan starts on no target.",
+                "쓸 수 없음(이 단계에 없음): 엔진이 슬롯 시간, 순서 기대, 끝 읽기를 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다",
             ),
             PlanKind::OperatorInSlot => Phrase::new(
                 "An operator step cannot run in a slot step: waiting for a person cannot keep the slot's time. Write it in another step.",

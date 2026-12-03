@@ -126,6 +126,14 @@ pub(crate) fn fit(
 ) -> Result<Fitted, EngineError> {
     let plan = runnable.plan();
     let parts = applied(runnable);
+    // Judgment J177 (`hbs_engine.md` "SLOT-C"): this stage runs no slot, ordered expectation or
+    // end read. The planner refuses such a plan (`not-in-this-stage`); a runnable plan that
+    // holds one anyway is not started. Package SLOT-N2 removes this answer.
+    if holds_slot_forms(&parts) {
+        return Err(EngineError::UnexpectedInput {
+            detail: NOT_IN_THIS_STAGE.to_owned(),
+        });
+    }
     let uses = part_uses(&parts);
     if uses.iter().any(|used| matches!(used, Use::Unknown)) {
         return Err(EngineError::UnexpectedInput {
@@ -485,7 +493,7 @@ fn misplaced_in_windows(windows: &[PlanWindow]) -> Option<&Name> {
                     && matches!(observer.mode, ObserveMode::Expect | ObserveMode::Never);
                 (!allowed).then_some(role)
             }
-            WindowEntry::Let(_) => None,
+            WindowEntry::Let(_) | WindowEntry::Ordered(_) => None,
         })
 }
 
@@ -544,6 +552,10 @@ fn unsampled_in_windows(windows: &[PlanWindow]) -> bool {
         .any(|entry| match entry {
             WindowEntry::Observer(observer) => not_read(&observer.observation.source),
             WindowEntry::Let(planned) => not_read(&planned.reading),
+            WindowEntry::Ordered(ordered) => ordered
+                .lines
+                .iter()
+                .any(|line| not_read(&line.observation.source)),
         })
 }
 
@@ -642,6 +654,40 @@ fn resolve_identity(
         test,
         origin: bound.origin,
         not_known: bound.not_known,
+    })
+}
+
+/// The words of the refusal of a plan with a slot, an ordered expectation or an end read in this
+/// stage (judgment J177): the existing "not in this stage" answer of a skeleton.
+pub(crate) const NOT_IN_THIS_STAGE: &str =
+    "not in this stage: slot time, ordered expectations and end reads (package SLOT-N2)";
+
+/// Whether a part the run applies holds a step with a slot or a window with an ordered
+/// expectation (ADR 0067).
+fn holds_slot_forms(parts: &[Part<'_>]) -> bool {
+    fn windows(windows: &[PlanWindow]) -> bool {
+        windows.iter().any(|window| {
+            window
+                .entries
+                .iter()
+                .any(|entry| matches!(entry, WindowEntry::Ordered(_)))
+        })
+    }
+    fn nodes(list: &[PlanNode]) -> bool {
+        list.iter().any(|node| match &node.kind {
+            PlanNodeKind::Step(step) => step.slot.is_some() || nodes(&step.nodes),
+            PlanNodeKind::Invoke(invoke) => windows(&invoke.windows),
+            PlanNodeKind::Start(start) => windows(&start.windows),
+            PlanNodeKind::Window(window) => windows(std::slice::from_ref(window)),
+            PlanNodeKind::Call(call) => nodes(&call.nodes) || windows(&call.windows),
+            PlanNodeKind::Repeat { nodes: inner, .. }
+            | PlanNodeKind::ForEach { nodes: inner, .. } => nodes(inner),
+            _ => false,
+        })
+    }
+    parts.iter().any(|part| match part {
+        Part::Nodes(list) => nodes(list),
+        Part::Test(test) => nodes(&test.setup) || nodes(&test.body) || nodes(&test.teardown),
     })
 }
 
@@ -747,6 +793,11 @@ fn window_uses<'p>(windows: &'p [PlanWindow], out: &mut Vec<Use<'p>>) {
                     observer.hold.iter().for_each(|hold| value_uses(hold, out));
                 }
                 WindowEntry::Let(planned) => source_uses(&planned.reading, out),
+                WindowEntry::Ordered(ordered) => {
+                    for line in &ordered.lines {
+                        observation_uses(&line.observation, out);
+                    }
+                }
             }
         }
     }

@@ -311,6 +311,9 @@ fn observers(window: &PlanWindow) -> impl Iterator<Item = &Observer> {
     window.entries.iter().map(|entry| match entry {
         WindowEntry::Observer(observer) => observer,
         WindowEntry::Let(other) => panic!("the stage-1 binding makes no `let`: {other:?}"),
+        WindowEntry::Ordered(other) => {
+            panic!("the stage-1 binding makes no ordered expectation: {other:?}")
+        }
     })
 }
 

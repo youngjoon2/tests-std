@@ -1755,6 +1755,13 @@ pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent]
 - **끝(정지, 안전 상태로, 제어 상실 등).** 슬롯이 열린 채 실행이 끊기면 결정된 판정 줄을 그 판정으로, 결정 안 된 줄을 지금의 끊긴 줄의 규칙(그 끝의 이유)으로 쓰고 `slot` 줄(유지 없음, E가 지났으면 넘김)을 쓴 뒤 지금처럼 범위를 떠난다.
 - **사람의 줄.** 슬롯 step에는 오지 않는다(계획의 `ask-in-slot`, `operator-in-slot`).
 
+### SLOT-N1 뒤, SLOT-N2 전 (판정 J177)
+
+- 이 엔진은 슬롯, 순서 기대, 끝 읽기를 돌리지 않는다. 계획기가 그런 계획을 `not-in-this-stage`(「이 단계에 없음」)로 거부하므로 어느 대상으로도 시작하지 않는다(`hbs_plan.md`의 「SLOT-C」의 「SLOT-N1」).
+- 그래도 그런 `RunnablePlan`(슬롯이 있는 step, 창의 `WindowEntry::Ordered`)을 받으면 `Engine::new`의 맞춤이 다른 무엇보다 먼저 `EngineError::UnexpectedInput { detail }`로 거부한다. `detail`은 `not in this stage: slot time, ordered expectations and end reads (package SLOT-N2)`이고 엔진은 생기지 않는다. 새 오류 갈래는 없다. 걷기의 빠짐없는 `match`는 `WindowEntry::Ordered`를 받되 돌리지 않는다(맞춤이 먼저 거부한다).
+- SLOT-N2가 이 거부와 계획기의 `not-in-this-stage`를 없앤다.
+- 시험: `tests/fitting`의 `a_plan_with_a_slot_is_not_in_this_stage`(계획기의 거부, 그리고 `hbs_plan::fixtures::runnable_despite_findings`로 만든 돌 수 있는 계획을 엔진이 그 이유로 거부함).
+
 ### 손 기준과 시험
 
 | 파일 | 판 | 무엇 |

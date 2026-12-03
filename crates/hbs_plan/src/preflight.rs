@@ -499,6 +499,11 @@ impl<'p> Lines<'p> {
                         self.observed(&observer.observation.source, observer.source);
                     }
                     WindowEntry::Let(found) => self.observed(&found.reading, found.source),
+                    WindowEntry::Ordered(ordered) => {
+                        for line in &ordered.lines {
+                            self.observed(&line.observation.source, line.source);
+                        }
+                    }
                 }
             }
         }

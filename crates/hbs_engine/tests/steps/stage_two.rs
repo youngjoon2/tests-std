@@ -66,6 +66,12 @@ fn windows<'p>(places: &mut Vec<(&'p StepRef, Place<'p>)>, windows: &'p [PlanWin
                 WindowEntry::Let(planned) => {
                     places.push((&planned.step, Place::WindowLet(planned)))
                 }
+                // The stage-two plans of these cases hold no ordered expectation (ADR 0067).
+                WindowEntry::Ordered(ordered) => {
+                    for line in &ordered.lines {
+                        places.push((&line.step, Place::Observer(line, false)));
+                    }
+                }
             }
         }
     }

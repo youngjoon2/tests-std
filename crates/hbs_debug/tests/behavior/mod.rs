@@ -20,10 +20,14 @@ fn observation_rows_unknown_paths_and_unselected_nodes_stay_unplaced() {
     };
     let mut refs = vec![action.windows[0].step.clone()];
     for entry in &action.windows[0].entries {
-        refs.push(match entry {
-            hbs_plan::WindowEntry::Observer(observer) => observer.step.clone(),
-            hbs_plan::WindowEntry::Let(value) => value.step.clone(),
-        });
+        match entry {
+            hbs_plan::WindowEntry::Observer(observer) => refs.push(observer.step.clone()),
+            hbs_plan::WindowEntry::Let(value) => refs.push(value.step.clone()),
+            // ADR 0067: every line of an ordered expectation (the hand plan holds none).
+            hbs_plan::WindowEntry::Ordered(ordered) => {
+                refs.extend(ordered.lines.iter().map(|line| line.step.clone()));
+            }
+        }
     }
     let mut extra = step(&plan, 7, None);
     extra.path.push(ScopeSeg::Iter(1));

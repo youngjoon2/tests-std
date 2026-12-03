@@ -85,7 +85,7 @@ fn observed(windows: &[PlanWindow]) -> Vec<(ObserveMode, ReadingClass)> {
                 ObservedSource::Reading(reading) => Some((observer.mode, reading.class)),
                 _ => None,
             },
-            WindowEntry::Let(_) => None,
+            WindowEntry::Let(_) | WindowEntry::Ordered(_) => None,
         })
         .collect()
 }
@@ -264,6 +264,7 @@ fn an_event_in_a_window_or_a_watch_and_a_level_anywhere_bind() {
         .entries
         .iter()
         .map(|entry| match entry {
+            WindowEntry::Ordered(_) => "ordered",
             WindowEntry::Observer(observer) => match &observer.observation.test {
                 PlanTestExpr::Contains(_) => "contains",
                 PlanTestExpr::Occurs => "occurs",

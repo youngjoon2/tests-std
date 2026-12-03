@@ -16,7 +16,7 @@ use crate::node::{
     PlanTestExpr, PlanValue, PlanWindow, SlotId, SlotKind, WindowAnchor, WindowEntry,
 };
 use crate::plan::{Plan, PlanRole, PlanTest, RoleSafe, SuiteScope};
-use crate::step_slot::{PlannedAnchor, SlotEntry, StepSlot};
+use crate::step_slot::{OrderedExpect, PlannedAnchor, SlotEntry, StepSlot};
 
 /// The first line of every plan text.
 pub(crate) const HEADER: &str = "hbs-plan 1";
@@ -375,21 +375,7 @@ impl Writer<'_> {
                     let text = self.observer(observer);
                     self.line(depth + 1, &text);
                 }
-                SlotEntry::Ordered(ordered) => {
-                    let mut lines = ordered.lines.iter();
-                    if let Some(head) = lines.next() {
-                        let text = self.observer(head);
-                        self.line(depth + 1, &text);
-                    }
-                    for then in lines {
-                        let text = format!(
-                            "then {}{}",
-                            self.observation(&then.observation),
-                            self.at(&then.step)
-                        );
-                        self.line(depth + 2, &text);
-                    }
-                }
+                SlotEntry::Ordered(ordered) => self.ordered(depth + 1, ordered),
                 SlotEntry::EndRead(read) => {
                     let text = format!(
                         "expect {} at end{}",
@@ -408,6 +394,23 @@ impl Writer<'_> {
                     self.line(depth + 1, &text);
                 }
             }
+        }
+    }
+
+    /// An ordered expectation: its head line, and its `then` lines under it.
+    fn ordered(&mut self, depth: usize, ordered: &OrderedExpect) {
+        let mut lines = ordered.lines.iter();
+        if let Some(head) = lines.next() {
+            let text = self.observer(head);
+            self.line(depth, &text);
+        }
+        for then in lines {
+            let text = format!(
+                "then {}{}",
+                self.observation(&then.observation),
+                self.at(&then.step)
+            );
+            self.line(depth + 1, &text);
         }
     }
 
@@ -442,6 +445,10 @@ impl Writer<'_> {
                     self.source(&bound.reading),
                     self.at(&bound.step)
                 ),
+                WindowEntry::Ordered(ordered) => {
+                    self.ordered(depth + 1, ordered);
+                    continue;
+                }
             };
             self.line(depth + 1, &text);
         }

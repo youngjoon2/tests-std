@@ -65,6 +65,7 @@ fn a_row_inside_a_step_chooses_the_step(cx: &mut TestAppContext) {
     let mut step = wait(&lines[1], 0);
     step.kind = ProjectedKind::Step {
         title: Some("Check".into()),
+        slot: None,
         parts: vec![wait(&lines[2], 1_000_000_000)],
     };
     publish(&mut h, only(vec![step, wait(&lines[3], 2_000_000_000)]));

@@ -11,7 +11,7 @@ main `20eff48` 기준. 개수는 이 커밋에서 `git ls-files`로 센 것이�
 | [io.md](io.md) | IO 계층, 창 없는 실행 파일, 개발 전용 [`hbs_testkit`](io.md#hbs_testkit), 데이터 폴더 |
 | [app.md](app.md) | 모델 계층, UI 계층, 조립 [`hbstudio`](app.md#hbstudio) |
 
-열 크레이트의 `src`는 합쳐서 249개 파일, 111,291줄이다(꾸러미 SLOT-N1이 그 꾸러미의 트리로 다시 셌다. 계약 변경 KEY-C가 들인 열한째 `hbs_keymap`은 따로 센다). 크레이트 머리 표의 `src` 칸 가운데 `hbs_schema`, `hbs_engine`, `hbs_record`는 계약 변경 SLOT-C가 main `d29a2b4e`에 새 파일 넷을 더한 트리로, `hbs_script`, `hbs_catalog`, `hbs_plan`은 꾸러미 SLOT-N1의 트리로 다시 셌다. 절의 차례는 의존의 층 차례다(`AGENTS.md` 5절 1번). 끝의 넷(`hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug`)은 같은 다섯째 층이다.
+열 크레이트의 `src`는 합쳐서 249개 파일, 111,499줄이다(꾸러미 SLOT-N1 회차 2가 그 꾸러미의 트리로 다시 셌다. 계약 변경 KEY-C가 들인 열한째 `hbs_keymap`은 따로 센다). 크레이트 머리 표의 `src` 칸 가운데 `hbs_schema`, `hbs_record`는 계약 변경 SLOT-C가 main `d29a2b4e`에 새 파일 넷을 더한 트리로, `hbs_script`, `hbs_catalog`, `hbs_plan`, `hbs_engine`, `hbs_debug`는 꾸러미 SLOT-N1의 트리로 다시 셌다. 절의 차례는 의존의 층 차례다(`AGENTS.md` 5절 1번). 끝의 넷(`hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug`)은 같은 다섯째 층이다.
 
 ## 순수 계층의 공통 사항
 
@@ -487,7 +487,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_plan` | 순수, 넷째 층 | 없음 | [hbs_plan.md](../../interfaces/hbs_plan.md)(계약 43, 25) | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | 55개, 27,107줄 |
+| `crates/hbs_plan` | 순수, 넷째 층 | 없음 | [hbs_plan.md](../../interfaces/hbs_plan.md)(계약 43, 25) | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | 55개, 27,250줄 |
 
 ### 의존
 
@@ -525,7 +525,7 @@ flowchart TD
 | `projection.rs` | 테스트 파일 하나의 투영: 화면이 그리는 카드와 타임라인. 반복을 펼치지 않고, 계획이 모르는 길이를 만들지 않는다. 값은 계획의 값이고 측정이 아니다 | `project`, `Projection`, `TestProjection`, `Projected`, `Lane`, `Length`, `LengthUnknown`, `ProjectionError` | 18.4 |
 | `reach.rs` | 입력의 `call` 줄이 닿는 팩 그룹 파일. 명령줄과 앱이 이 함수 하나를 부른다 | `reached_pack_groups`, `ReachedGroups`, `OfferedGroup`, `ReachError` | 18.5 |
 | `settings.rs` | 벤치 장비의 `settings`와 DUT 역할의 `target`을 드라이버의 매개변수 스키마에 대는 검사. 고치거나 깎거나 버리지 않는다 | `check_device`, `check_target`, `check_table`, `DriverSchema`, `DeviceCheck`, `KeyState` | 18.6 |
-| `step_slot.rs` | step의 슬롯의 계획 자료(계약 변경 SLOT-C, ADR 0067)와 그 결합(꾸러미 SLOT-N1): 길이와 계획의 기준점, 슬롯 아래 줄, 순서 기대와 그 보는 열쇠, 끝 읽기, 지적 `slot-length`, `slot-overrun`, `then-other-source`, `then-needs-event`, `at-end-needs-level`. 슬롯 아래 줄은 창의 줄과 같은 `observe.rs`의 `entries`가 묶고, 기준점은 `bind.rs`의 `listed_line`이, 사람의 줄의 `ask-in-slot`·`operator-in-slot`은 `bind.rs`의 `person_refused`가 정한다 | `step_slot::StepSlot`, `PlannedAnchor`, `SlotEntry`, `OrderedExpect`, `EndRead`, `ObservedKey`, `observed_key` | 「SLOT-C」 |
+| `step_slot.rs` | step의 슬롯의 계획 자료(계약 변경 SLOT-C, ADR 0067)와 그 결합(꾸러미 SLOT-N1): 길이와 계획의 기준점, 슬롯 아래 줄, 순서 기대와 그 보는 열쇠, 끝 읽기, 지적 `slot-length`, `slot-overrun`, `then-other-source`, `then-needs-event`, `at-end-needs-level`. 슬롯 아래 줄은 창의 줄과 같은 `observe.rs`의 `entries`가 묶고, 기준점은 `bind.rs`의 `listed_line`이, 사람의 줄의 `ask-in-slot`·`operator-in-slot`은 `bind.rs`의 `person_refused`가 정한다. 판정 J177의 단계 거부 `not-in-this-stage`는 `bind.rs`(묶인 `slot` 줄)와 `observe.rs`(창의 순서 기대의 머리 줄)가 내고 SLOT-N2가 없앤다. 투영의 슬롯(`ProjectedSlot`, `MarkMode::Ordered`·`EndRead`)은 `projection.rs`다 | `step_slot::StepSlot`, `PlannedAnchor`, `SlotEntry`, `OrderedExpect`, `EndRead`, `ObservedKey`, `observed_key` | 「SLOT-C」 |
 | `descriptor.rs`와 `descriptor/`: `check.rs`, `parameters.rs`, `simulation.rs`, `templates.rs`, `vendor.rs` | 기술 파일 선언과 벤더 호출의 호스트 쪽 타입 검사. 드라이버 프로세스에는 레지스트리가 없다. `check.rs`가 본 검사, `parameters.rs`가 값과 타입의 맞음, `simulation.rs`가 `[sim]`, `templates.rs`가 템플릿의 자리 이름과 필드, `vendor.rs`가 벤더 제공자 | `validate_descriptor`, `DescriptorValidation`, `TypedPlaceholder`, `bind_vendor_call`, `BoundVendor`, `VendorBindingError` | 19 |
 | `impact.rs`, `impact/discharge.rs` | 따로 묶은 두 계획의 읽기 전용 비교(제안 검토). 반복은 횟수를 곱하고 펼치지 않는다. `discharge.rs`는 역할마다의 방전 대기 구간 | `impact::compare_plans`, `impact::PlanImpact`, `impact::Impact`, `impact::ImpactKind`, `impact::ImpactInput` | [제안에서 달라진 계획](../../interfaces/hbs_plan.md#제안에서-달라진-계획-6단계-계약-25) |
 | `scenario_csv/`: `mod.rs`, `cells.rs`, `draft.rs`, `forward.rs`, `reverse.rs`, `state.rs`, `values.rs` | `.hbt`와 여섯 칸 테스트 CSV 사이의 변환. `forward.rs`는 CSV → `.hbt`(엄격한 변환과 초안이 함께 쓰는 슬롯: `operations`, `shape`), `draft.rs`는 CSV 초안과 변환 안 된 줄의 다시 변환(꾸러미 CSVD: `draft`, `reconvert`, `unconverted_lines`), `reverse.rs`는 `.hbt` → CSV(변환 안 된 줄은 그 줄이 원인, 판 2의 `call`·상수·범위), `cells.rs`는 칸 읽기와 쓰기, `values.rs`는 값과 대응(판 2의 낱말·단위·상수), `state.rs`는 끝에 쥔 자원 견주기(`Effect`, 초안의 `hold` 줄). 꾸러미 REV-CSV1(ADR 0066): `cells.rs`가 머리 `Timeout`(`time_header`, `TimeHeader`)과 번호 0·`0x`를 읽고, `forward.rs`가 `[roles]`의 철자(`spelled_role`, `Spellings`)와 충돌 세부의 팩(`lookup_problem`)을, `values.rs`가 없는 타입의 `Declaration`을 맡는다. `Format::csv_table`은 `.hbt`의 CSV 꼴을 행(`CsvRow`: CSV 줄, 레코드, 인용 전의 셀 여섯, 슬롯 줄과 자기 줄)의 `CsvTable`로 주고, `convert`는 그 `text()`다. 거부 이유의 낱말은 `Reason::label` 한 표이고 세부는 `Refusal::detail_in`이다. `Reason::Unmapped`(대응 없음)는 줄이 풀리지만 팩이 CSV 꼴을 선언하지 않은 것이고, `Unresolved`는 이름이 선언되지 않은 것뿐이다(꾸러미 FU3-PLAN, main `fd9a222`, 판정 J47). 뒤에 바뀜(검토 BB3-FN의 F1, 꾸러미 BB3-FIX-FN): `.hbt` → CSV는 대응표를 보기 전에 줄이 풀리는지 본다. `values.rs`의 `declared`가 `reverse_map` 앞에서 역할 타입의 동작·읽기와 인자 이름을 보고, 선언 없는 동작은 `Unresolved`(세부 `역할.동작`), 선언 없는 인자는 `Unresolved`(세부 `역할.동작 · 인자`)다. 대응의 유무와 상관없다. `Unmapped`는 선언된 줄에만 남는다(시험 `tests/scenario_csv/mod.rs`의 `an_undeclared_member_or_argument_is_unresolved_whatever_the_map`) | `scenario_csv::convert`, `scenario_csv::Format`, `Format::csv_table`, `scenario_csv::CsvTable`, `scenario_csv::CsvRow`, `scenario_csv::Refusal`, `scenario_csv::Reason`, `scenario_csv::HEADER`, `scenario_csv::draft`, `scenario_csv::reconvert`, `scenario_csv::unconverted_lines`, `scenario_csv::unconverted_label` | [테스트 CSV 변환의 Rust 표면](../../interfaces/hbs_plan.md#테스트-csv-변환의-rust-표면) |
@@ -574,7 +574,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_engine` | 순수, 다섯째 층 | 없음(엔진 프로세스 `hbs.exe engine`은 [`hbs_cli`](io.md#hbs_cli)가 이 상태 기계를 몬다) | [hbs_engine.md](../../interfaces/hbs_engine.md)(계약 21의 엔진 몫, 29d, 32a), [safety-gate.md](../../interfaces/safety-gate.md)(32a의 관문 목록) | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | 29개, 22,593줄 |
+| `crates/hbs_engine` | 순수, 다섯째 층 | 없음(엔진 프로세스 `hbs.exe engine`은 [`hbs_cli`](io.md#hbs_cli)가 이 상태 기계를 몬다) | [hbs_engine.md](../../interfaces/hbs_engine.md)(계약 21의 엔진 몫, 29d, 32a), [safety-gate.md](../../interfaces/safety-gate.md)(32a의 관문 목록) | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | 29개, 22,652줄 |
 
 ### 의존
 
@@ -609,7 +609,7 @@ flowchart TD
 | `journal.rs` | 통전 기록부의 의도: 가드 호출보다 먼저 남긴다. 확인은 RPC id와 무관하다 | (내부) `Journal`, `Authorization` | 17.10 |
 | `ladder.rs` | 연결마다 한도 있는 안전 순서(사다리). 모든 전이가 호스트 사실 하나를 소비한다. 종료·재시작 걸음의 기한 뒤에 빚진 답(늦은 결과)을 기다려 받는다(`Phase::Late`, `Phase::Closing`). 어댑터를 끝내고 다시 열지 못한 접속점은 뒤 회차에 보내지 않고 닫는다(`close_gone_lanes`, 장비의 `adapter_gone`) | (내부) `Safety` | 17.9, 17.9.1 |
 | `sim_safety.rs` | 시뮬레이터 세션에서 동적 해제가 같은 저장 계획 경계를 쓴다 | (내부) `StoredPlan`, `Deferred` | 17.9 |
-| `slot.rs` | 슬롯의 시간 규칙(계약 변경 SLOT-C, ADR 0067): 기준점(격자), 넘김과 늦은 것, 순서 기대의 자리 대기. 순수 함수 셋의 골격(`NotInThisStage`)이고 걷기는 아직 부르지 않는다. 본문은 SLOT-N2 | `slot::slot_start`, `slot::slot_overrun`, `slot::place_ordered`, `slot::PreviousSlot`, `slot::SlotFacts`, `slot::Placement` | 「SLOT-C」 |
+| `slot.rs` | 슬롯의 시간 규칙(계약 변경 SLOT-C, ADR 0067): 기준점(격자), 넘김과 늦은 것, 순서 기대의 자리 대기. 순수 함수 셋의 골격(`NotInThisStage`)이고 걷기는 아직 부르지 않는다. 본문은 SLOT-N2. 그때까지 `fit.rs`의 `holds_slot_forms`가 슬롯이나 창의 순서 기대가 든 계획을 `UnexpectedInput`(`NOT_IN_THIS_STAGE`의 글)으로 거부한다(판정 J177, 꾸러미 SLOT-N1) | `slot::slot_start`, `slot::slot_overrun`, `slot::place_ordered`, `slot::PreviousSlot`, `slot::SlotFacts`, `slot::Placement` | 「SLOT-C」 |
 | `safe_order.rs` | 연결마다 끝 교환 하나로 역할 순서가 서는지. 시뮬레이션 호스트는 첫 계획을 저장하기 전에 부른다 | `validate_safe_order`, `validate_session_order`, `SafeOrderBinding` | 17.9, [FX-ENG1](../../interfaces/hbs_engine.md#fx-eng1-정지제어-상실끝-안전화-fr-판정-96) |
 | `fixtures/`: `mod.rs`, `command_callbacks.rs`, `kick_lane.rs` | 개발 전용 연습 세션의 입구(기능 `fixtures`). `command_callbacks.rs`와 `kick_lane.rs`는 `#[cfg(test)]` 단위 시험이다 | `rehearsal_config` | 12, 17.1 |
 
@@ -779,7 +779,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_debug` | 순수, 다섯째 층 | 없음 | [hbs_debug.md](../../interfaces/hbs_debug.md)(계약 54) | 중단점, 조작, 재생 표, 실행 중 위치의 거울 | 10개, 2,041줄 |
+| `crates/hbs_debug` | 순수, 다섯째 층 | 없음 | [hbs_debug.md](../../interfaces/hbs_debug.md)(계약 54) | 중단점, 조작, 재생 표, 실행 중 위치의 거울 | 10개, 2,047줄 |
 
 ### 의존
 

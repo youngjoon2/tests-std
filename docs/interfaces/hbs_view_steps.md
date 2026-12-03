@@ -276,3 +276,7 @@ Rows는 요약 명령을 내용 글꼴로 그리고 키워드·역할·멤버·�
 ## CSV 초안의 자리 줄 (꾸러미 CSVD-G, ADR 0056)
 
 `unconverted` 줄은 계획에 노드가 없으므로 지금처럼 풀리지 않은 원문 행으로 서지만, 그 행의 이름표는 `.hbt` 철자가 아니라 원문(CSV 행, `hold` 줄은 해제 명령)이고 세부는 `변환 안 된 줄(<이유>)` / `Unconverted line (<reason>)`이다(`DocumentAnalysis::unconverted`, ux.md 3절). 그 줄을 지닌 step의 카드는 지금처럼 풀리지 않음이다. 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`.
+
+## SLOT-N1 · 슬롯의 투영을 받는 데까지 (판정 J177, ADR 0067)
+
+투영의 `ProjectedKind::Step`에 `slot`이, `MarkMode`에 `Ordered { ordinal }`과 `EndRead`가 더해졌다(`hbs_plan.md`의 「SLOT-C」). 이 뷰는 그것을 받는 데까지만 고쳤고 슬롯을 그리지 않는다(명목 구간과 실측, 넘김 표시는 꾸러미 SLOT-G). 카드의 행은 지금처럼 step의 줄이다. 창 안 순서 기대의 줄은 행의 세부가 그 줄의 키워드 낱말이다: 머리 줄(`ordinal` 1)은 `expect`, 그 뒤는 `then`. 끝 읽기는 `expect`, `at end`다. 슬롯이 든 계획은 계획기가 `not-in-this-stage`로 거부하므로 실행되지 않는다.

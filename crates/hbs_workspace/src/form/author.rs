@@ -979,7 +979,15 @@ impl FormSources {
         let introduced = result
             .diagnostics()
             .iter()
-            .filter(|d| !matches!(d.kind.0, "empty-block" | "empty-window"))
+            // `not-in-this-stage` (judgment J177) refuses to run a plan with a slot, an ordered
+            // expectation or an end read until package SLOT-N2; writing one is no error of the
+            // line, and the problems show the refusal.
+            .filter(|d| {
+                !matches!(
+                    d.kind.0,
+                    "empty-block" | "empty-window" | "not-in-this-stage"
+                )
+            })
             .filter(|d| {
                 matches!(
                     d.severity,

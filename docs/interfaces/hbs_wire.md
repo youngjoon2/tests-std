@@ -1592,6 +1592,14 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 - 기존 철자(`{"nanoseconds":n}`, `{"unknown":"action"}`, `{"unknown":"until"}`, `{"unknown":"slot","slot":n}`)와 다른 item의 바이트는 그대로다. 스냅샷 판(`snapshot_version` 2)도 그대로다: 응답의 넓힘이고 스냅샷의 멤버는 바뀌지 않는다. 새 JSON 키는 없다(`kind`, `length`, `unknown`은 있던 키다).
 - 시험: `hbs_knowledge_mcp`의 `queries::calculation::the_timeline_gives_a_person_line_the_length_of_the_person_s_answer`.
 
+#### 지식 계산의 슬롯 (꾸러미 SLOT-N1, 판정 J177)
+
+`calculation`이 투영의 슬롯(`hbs_plan.md`의 「SLOT-C」)을 쓴다.
+
+- `step` item에 키 `slot`이 선다: 슬롯이 없으면 `null`, 있으면 `{"length":<길이>,"anchor":"start"|"grid","from":<길이>,"marks":[<표식>…]}`. `from`은 사슬의 첫 슬롯의 시작에서 이 슬롯의 시작까지다. 표식은 창의 표식과 같은 꼴이다.
+- 표식의 `mode`에 두 꼴이 더해진다: 순서 기대의 k번째 줄 `{"kind":"ordered","ordinal":k}`(머리 줄이 1, 창의 순서 기대도 이 꼴), 끝 읽기 `{"kind":"end_read"}`.
+- 다른 item과 표식의 바이트는 그대로다. 스냅샷 판도 그대로다. 새 JSON 키는 `slot`의 객체 안 `from`이고(`slot`, `length`, `anchor`, `marks`, `kind`는 있던 키, `ordinal`은 SLOT-C가 `wire-fields.txt`에 둔 이름이다) 흔한 낱말이라 `wire-fields.txt`에 더하지 않았다.
+
 ## FR 수정 FX-CLI (판정 96, 묶음 C의 더하기)
 
 **제어 오류의 이유(FR-FNB-3).** `control::ErrorData`에 선택 멤버 `reason`을 더한다: `data:{kind, detail?, reason?:{en, ko}}`(`ErrorReason { english, korean }`). 호스트는 종류와 `detail`의 철자가 까닭을 말하지 못하는 거부(팩 요청의 거부, 철자가 없는 PC 저장소 호스트 거부, 그 밖의 `bench_request_refused`)에 자기 설명을 영어와 한국어로 싣는다. 파일·장비·시스템에서 받은 값은 두 글에 받은 그대로다. 수신자는 창의 언어의 글을 보인다. 이유가 없는 답의 바이트는 그대로다. 손 기준: `tests/control`의 오류 몸 대조. 정책 `tools/policy/wire-keys.txt`에 `en`, `ko`를 더했다.
