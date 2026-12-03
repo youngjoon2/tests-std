@@ -612,10 +612,16 @@ impl Decoder<'_, '_> {
         live
     }
 
-    /// A session's `field` table: one field per key, each with its `origin`. The name `state`
+    /// A session's `field` table: one field per key, one or more (an empty table is `value-type`,
+    /// as a reading's), each with its `origin`. The name `state`
     /// is the handle read's own (`member-duplicate` on the key).
     fn session_fields(&mut self, value: &TreeValue) -> Option<Vec<crate::session::SessionField>> {
         let table = self.findings.table(value)?;
+        // As a reading's `field` table, one field or more: the poll period goes with the fields.
+        if table.entries.is_empty() {
+            self.findings.empty(value.range);
+            return None;
+        }
         let fields = table
             .entries
             .iter()
@@ -816,9 +822,7 @@ impl Decoder<'_, '_> {
             .strip_prefix('{')
             .and_then(|rest| rest.strip_suffix('}'))
         {
-            let Some(param) = self.findings.name(inside, value.range) else {
-                return None;
-            };
+            let param = self.findings.name(inside, value.range)?;
             let unknown = session.is_some_and(|session| {
                 session.duration_param(inside) == Lookup::Undeclared
                     || session.twin_params().lookup(inside) == Lookup::Undeclared

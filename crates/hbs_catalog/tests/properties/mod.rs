@@ -1,13 +1,14 @@
 //! Properties of `decode_type` on trees near the std files: random edits of the tree of the
-//! stage-1 file and of the six stage-2 std files (proptest, `failure_persistence: None`), and
-//! every single change of one kind, one at a time.
+//! stage-1 file, of the six stage-2 std files, of the shipped supply and of the hand type file of
+//! the stage-3 declarations (`rig.bus@1`, package P3-N1; proptest, `failure_persistence: None`),
+//! and every single change of one kind, one at a time.
 //!
 //! On every tree (section 9): no panic; a type exactly when there is no finding; every
 //! finding an error without data, of a kind of sections 5.2 and 16.11 with its layer, on a
 //! range of the tree; the findings in the order of section 5.4; the same result twice; and a
 //! type that keeps the invariants of sections 3 and 16.1.
 
-use hbs_catalog::fixtures::{TEXT_PRODUCT_SUPPLY, tree_supply_v1};
+use hbs_catalog::fixtures::{TEXT_PRODUCT_SUPPLY, TEXT_RIG_BUS, tree_supply_v1};
 use hbs_catalog::{
     DeviceType, EffectDecl, Param, Protects, ReadingClass, SafeDecl, SafeState, TwinExpr,
     decode_type,
@@ -174,11 +175,97 @@ fn check(tree: &Tree) -> Decoded<DeviceType> {
     decoded
 }
 
+/// Contract change P3-C1 (`hbs_catalog.md`, "P3-C1"): the invariants of a type's stage-3
+/// declarations. A session's effect is no `de_energize`, its `max_live` 1 to 16, its `update` its
+/// parameters, its poll period there exactly with fields, its stopping verb there exactly for a
+/// device-resident session and a `de_energize` verb of its group without parameters; an aggregate's
+/// `of` an event reading that is not derived and its `over` a duration parameter; a table of a
+/// session's parameter of the type `path`; an artifact's size 1 to 1 GiB; a stream's rate above
+/// zero.
+fn resource_invariants(value: &DeviceType) {
+    use hbs_catalog::session::{MAX_ARTIFACT_BYTES, MAX_LIVE_SESSIONS, Resides};
+    let declared = &value.resources;
+    for session in &declared.sessions {
+        assert_ne!(session.effect, hbs_schema::EffectClass::DeEnergize);
+        assert!((1..=MAX_LIVE_SESSIONS).contains(&session.max_live));
+        for update in &session.update {
+            assert!(session.params.iter().any(|param| param.name == *update));
+        }
+        assert_eq!(session.poll_period.is_some(), !session.fields.is_empty());
+        assert_eq!(
+            session.stopped_by.is_some(),
+            session.resides == Resides::Device
+        );
+        if let Some(stop) = &session.stopped_by {
+            let verb = value
+                .verb(stop)
+                .unwrap_or_else(|| panic!("{} stops with no verb", session.name.as_str()));
+            assert_eq!(verb.group, session.group);
+            assert!(verb.params.is_empty());
+            let de_energize = hbs_schema::EffectClass::DeEnergize;
+            assert!(match verb.effect {
+                EffectDecl::Always(class) => class == de_energize,
+                EffectDecl::BySafeSide {
+                    toward_safe,
+                    otherwise,
+                } => toward_safe == de_energize && otherwise == de_energize,
+            });
+        }
+        for table in &session.tables {
+            let param = session
+                .params
+                .iter()
+                .find(|param| param.name == table.param)
+                .unwrap_or_else(|| panic!("a table of no parameter"));
+            assert_eq!(param.value_type, ValueType::Path);
+            assert!(!table.columns.is_empty() && table.columns.len() <= 16);
+        }
+        for artifact in &session.artifacts {
+            assert!((1..=MAX_ARTIFACT_BYTES).contains(&artifact.max_bytes));
+        }
+    }
+    for (reading, aggregate) in &declared.aggregates {
+        let level = value
+            .reading(reading)
+            .unwrap_or_else(|| panic!("an aggregate of no reading"));
+        assert_eq!(level.class, ReadingClass::Level);
+        let of = value
+            .reading(&aggregate.of)
+            .unwrap_or_else(|| panic!("an aggregate of no event"));
+        assert!(of.class == ReadingClass::Event && of.derived.is_none());
+        let over = level
+            .params
+            .iter()
+            .find(|param| param.name == aggregate.over)
+            .unwrap_or_else(|| panic!("an aggregate over no parameter"));
+        assert_eq!(
+            over.value_type,
+            ValueType::Quantity(hbs_schema::Dimension::Duration)
+        );
+    }
+    for (_, rate) in &declared.max_rates {
+        assert!(rate.value.mantissa() > 0);
+    }
+    for (_, artifacts) in &declared.verb_artifacts {
+        for artifact in artifacts {
+            assert!((1..=MAX_ARTIFACT_BYTES).contains(&artifact.max_bytes));
+        }
+    }
+}
+
 /// Sections 3 and 16.1: the invariants of a decoded type.
 fn invariants(value: &DeviceType) {
     let mut members: Vec<&str> = value.verbs.iter().map(|verb| verb.name.as_str()).collect();
     members.extend(value.readings.iter().map(|reading| reading.name.as_str()));
     members.extend(value.streams.iter().map(|stream| stream.name.as_str()));
+    // Contract change P3-C1: sessions share the name space.
+    members.extend(
+        value
+            .resources
+            .sessions
+            .iter()
+            .map(|session| session.name.as_str()),
+    );
     for (index, member) in members.iter().enumerate() {
         assert!(!members[index + 1..].contains(member), "{member} twice");
     }
@@ -418,6 +505,7 @@ fn invariants(value: &DeviceType) {
             assert!(ok(expr, &[]));
         }
     }
+    resource_invariants(value);
 }
 
 /// Whether a twin expression names only what its place declares.
@@ -691,6 +779,8 @@ fn trees() -> Vec<Tree> {
             .map(|(label, text, _)| tree_of(label, text)),
     );
     trees.push(tree_of("shipped supply", TEXT_PRODUCT_SUPPLY));
+    // Contract change P3-C1 (package P3-N1): the hand type file of the stage-3 declarations.
+    trees.push(tree_of("rig.bus", TEXT_RIG_BUS));
     trees
 }
 
@@ -708,7 +798,7 @@ proptest! {
 
     #[test]
     fn every_edit_of_a_stage_2_std_tree_keeps_the_properties(
-        which in 1usize..8,
+        which in 1usize..9,
         edits in proptest::collection::vec(edit(), 1..5),
     ) {
         let mut tree = trees().swap_remove(which);

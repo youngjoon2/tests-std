@@ -309,9 +309,14 @@ impl<'a> Binder<'a> {
             self.report(ctx, PlanKind::FieldUnknown, third.range);
             return Some(None);
         }
-        let declared = self
+        // A handle the binding made names a session of its role's type; were it not found, the line
+        // has no source rather than a role's reading.
+        let Some(declared) = self
             .run_role(&role)
-            .and_then(|role| role.kind.session(&session))?;
+            .and_then(|role| role.kind.session(&session))
+        else {
+            return Some(None);
+        };
         let (field, value_type, poll_period) =
             if second.value.as_str() == hbs_catalog::session::STATE {
                 (HandleField::State, state_field().value_type, None)

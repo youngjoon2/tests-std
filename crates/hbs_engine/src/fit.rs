@@ -1046,3 +1046,41 @@ fn open_roles(
         .map(|role| role.role.clone())
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Use, source_uses, value_uses};
+    use hbs_plan::session::{HandleField, HandleRead, SecretSource};
+    use hbs_plan::{ObservedSource, PlanValue, SlotId};
+    use hbs_schema::Name;
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap_or_else(|| panic!("`{text}` is a name"))
+    }
+
+    /// Package P3-N1, the double defense: a secret value and a handle read are forms this stage
+    /// does not run, told apart from a form this version does not know, and they name no role.
+    /// Catches a session's form taken as an unknown form (its words would not say the stage) or
+    /// as nothing (the plan would start).
+    #[test]
+    fn a_secret_and_a_handle_read_are_not_in_this_stage() {
+        let mut uses = Vec::new();
+        value_uses(
+            &PlanValue::Secret(SecretSource::Stored(name("diag_key"))),
+            &mut uses,
+        );
+        let handle = ObservedSource::Handle(HandleRead {
+            slot: SlotId(0),
+            role: name("bus"),
+            session: name("periodic"),
+            field: HandleField::State,
+            poll_period: None,
+        });
+        source_uses(&handle, &mut uses);
+        assert_eq!(uses.len(), 2);
+        for used in &uses {
+            assert!(matches!(used, Use::NotInThisStage));
+            assert_eq!(used.role(), None);
+        }
+    }
+}

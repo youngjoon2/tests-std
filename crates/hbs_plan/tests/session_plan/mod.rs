@@ -11,7 +11,7 @@ use hbs_plan::{
     PlanValue, ProcedureLayers, SourceFile, build, complete, render, warn_record_lines,
 };
 use hbs_schema::fixtures::{decimal, name, unit};
-use hbs_schema::{Diagnostic, Layer, Nanos, Quantity, Severity, UnitTable, ValueType};
+use hbs_schema::{Diagnostic, Layer, Nanos, Quantity, Severity, UnitTable};
 use hbs_script::parse;
 use hbs_text::TextDocument;
 
@@ -365,7 +365,6 @@ fn the_table_files_are_held_against_their_columns() {
         table_rows(columns, &[0xff, 0xfe], &units),
         Err(TableFileFault::NotText)
     );
-    let _ = ValueType::Int;
 }
 
 /// The labels the completion offers at the end of `text`, with their kinds.
