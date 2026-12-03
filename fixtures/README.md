@@ -981,3 +981,7 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `secret/redact.cases` | `hbs-redact 2` | `hbs_wire.md`의 「P3-C2」 | 가림의 사례 열넷(수정 회차 1에서 판 2: 왼쪽 먼저, `bytes` 값, 이스케이프된 꼴, 표지 글 안, 빈 값, 짧은 값을 더함) |
 
 - 값: 비밀의 값은 가짜(`EXAMPLE-KEY-0001`)이고 손 기록에는 서지 않는다. 주소는 문서용(`192.0.2.10`), 시리얼은 `EXAMPLE0001`, 경로는 `C:\EXAMPLE\…`이거나 자리 표시다(규칙 6).
+- **바로잡음(계약 변경 P3-C2 수정 회차, 판정 J207).** 꾸러미 P3-N1이 `session/syntax/`의 손 기준 셋이 계약의 규칙과 어긋남을 찾았다(규칙이 맞다). 판 필드는 그대로다.
+  - `plan-refused.hbt`: 5행의 `start bus.log as log`가 `wait 20 min`을 넘어 열려 있어 규칙대로면 `capture-lines-exceeded`가 하나 더 섰다. `stop log`를 `wait 20 min` 앞(34행)으로 옮겼다. 33행까지의 바이트와 `plan-refused.diag`는 그대로다.
+  - `session.hbt`: 그룹 `unlock_with`가 역할 인자 없이 `bus`를 불러 `role-unknown`(7행)과 `call-has-errors`(53행)가 섰다. 역할 인자 `param port rig.bus`를 더하고 몸을 `port.unlock`, 부름을 `call unlock_with port=bus key=…`로 고쳤다(7행부터 한 줄씩 밀렸다).
+  - `session.hbt`: `update hb` 아래 `within 1 s full`의 `always`가 지연 없이 동작에 붙어 `window-from-send`가 섰다. 창을 `within 100 ms .. 1 s full`로 고쳤다.
