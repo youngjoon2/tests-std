@@ -1,0 +1,8 @@
+hbs-diag 1
+7:3 error structure slot-not-first 95..105
+10:5 error structure slot-not-first 131..141
+13:7 error structure child-not-allowed 172..180
+14:5 error structure slot-not-first 185..195
+18:9 error structure then-needs-expect 281..316
+19:5 error structure then-needs-expect 321..346
+22:34 error structure at-end-needs-slot 436..442

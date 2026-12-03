@@ -1,0 +1,11 @@
+uses can BUS_A
+uses can BUS_C
+test 1
+  on fail continue
+  step 1
+    # tx
+    BUS_A.send id=0x100 data=hex"0102"
+  step 2
+    slot 10 ms
+      # not on C
+      never BUS_C.frame id=0x100

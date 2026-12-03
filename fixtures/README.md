@@ -871,3 +871,40 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `keymap.cases` | 첫 줄 `hbs-keymap-cases 1` | 파일마다의 기대: 파일 오류 또는 행마다의 결과(`row`: 적용, 효과 없음, 적용하지 않음과 이유 낱말), 모르는 키(`unknown`), 기본 표에서 빠진 묶음(`removed`)과 더해진 묶음(`added`), 충돌(`conflict`), CRLF 판의 같은 결과(`crlf`), 원문 그대로(`literal`) |
 
 - 값: 동작 id와 키 글자뿐이고 private 값이 없다(규칙 6).
+## 슬롯 시간의 폴더 (`fixtures/s13/`)
+
+계약 변경 꾸러미 SLOT-C가 손으로 썼다([ADR 0067](../docs/adr/0067-slot-time-and-ordered-expectations.md)). 모두 UTF-8, LF, BOM 없음이고 시험 대상 코드가 낸 것을 옮기지 않았다(규칙 2). 진단의 바이트 범위는 글에서 센 위치다(파일 밖의 작은 도구로 줄 머리 바이트를 더했다). 다이제스트는 없다: 판 6 기록의 줄은 가짜 다이제스트(`sha256:1111…`)를 쓴다. 파일마다의 뜻과 그것을 보는 시험은 주인 계약의 절에 있다.
+
+### s13/slot/syntax (`hbs_script.md` 32절, `hbs_plan.md`의 「SLOT-C」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `slot.hbt` | `hbt 1` | 새 꼴 전부: 슬롯(사건 기대 둘과 동작, 유지만 하는 슬롯, 격자로 잇닿은 슬롯), 순서 기대(`slot` 아래와 `within` 아래, `0x100`과 `256`), 같은 열쇠의 `never`, `let`, 끝 읽기, `always`, `for`, 주석 |
+| `refused.hbt`, `refused.diag` | `hbt 1`, `hbs-diag 1` | 해석기의 진단: `slot-not-first` 셋, `slot` 아래 동작의 `child-not-allowed`, `then-needs-expect` 둘, `at-end-needs-slot` |
+| `plan-refused.hbt`, `plan-refused.diag` | `hbt 1`, `hbs-diag 1` | 결합의 진단 일곱: `slot-length`, `slot-overrun`, `then-other-source`, `then-needs-event`, `at-end-needs-level`, `ask-in-slot`, `operator-in-slot` |
+
+### s13/slot/plan, engine, record6, export, project
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `plan/slot.timeline` | `hbs-slot-plan 1` | `syntax/slot.hbt`의 슬롯 step마다 테스트 줄, `slot` 줄, W, 계획의 기준점, 사슬 안의 구간 |
+| `engine/cases.timeline`, `engine/*.hbt` | `hbs-slot-timeline 1`, `hbt 1` | 엔진의 사례 열둘(격자와 깨움 지터, 넘김, 순서 기대의 여섯 경우, 끝 읽기, 실패 뒤 둘, step 맨 위의 실패): 호스트의 사실과 기대 줄. 꼴은 파일 머리의 주석이다 |
+| `record6/v6.lines` | `hbs-lines 1 record` | 판 6 머리와 줄 열여덟(`slot` 줄 열, 판정 줄 여덟) |
+| `record6/record-version.cases` | `hbs-record-version 2` | 판 1·3·4·5·6의 머리 앞부분(`fixtures/s11/record5/record-version.cases`에 판 6 한 줄) |
+| `export/headers.txt` | `hbs-export-headers 1` | 내보내기 판 3의 CSV 머리 행, 줄 단위 판 2의 머리 행, 경고 하나의 글, JUnit 속성 |
+| `project/duts/gw.dut.toml`, `gw.sim.toml` | `schema = 1` | 사실 자료 A.4의 DUT와 모델(타입은 std `can`): B에 2 ms, C에 3 ms 뒤 프레임 |
+| `project/duts/gw_late.dut.toml`, `gw_late.sim.toml` | `schema = 1` | C의 지연만 12 ms(창 밖) |
+
+### s13/slot/csv (`scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `slot-map.toml` | `version = 4` | 판 4 대응표(`absent` 포함) |
+| `absent-expected-map.toml`, `absent-v3-map.toml` | `version = 4`, `version = 3` | 대응표의 선언 오류 둘 |
+| `d_same_slot`, `g_action_window`, `same_key`, `level_end`, `absent`의 `.csv`, `.hbt`(와 `.std.csv`) | CSV 머리 행, `hbt 1` | 두 방향의 짝. `.std.csv`는 `.hbt` → CSV의 표준 꼴이 입력과 다를 때만 있다 |
+| `wait_over_window.csv`, `.draft.hbt` | CSV, `hbt 1` | 기대가 있고 직접 대기 합이 W 이상: 엄격은 거부, 초안은 `timing` |
+| `no_continue.hbt`, `within_full.hbt`, `reverse.refusals` | `hbt 1`, `hbs-csv-refusals 1` | `.hbt` → CSV의 거부 둘과 그 줄·이유·세부 |
+| `draft/timing.csv`, `.hbt` | CSV, `hbt 1` | `fixtures/s7/csv/draft/bench-map.toml`로 짓는 새 `timing` 초안 |
+| `restated/**` | `hbt 1`, `hbs-csv-timeline 2` | `fixtures/s7/csv/`의 기대 `.hbt`와 `timing.txt`를 SLOT-C의 규칙으로 다시 쓴 것(입력 CSV는 s7의 같은 이름). s7의 것은 판 1~3 규칙의 얼린 기준으로 남는다 |
+
+- 값: 역할 이름과 CAN id, 가짜 다이제스트뿐이고 private 값이 없다(규칙 6).

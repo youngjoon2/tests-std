@@ -48,6 +48,12 @@ pub(super) fn reason_with_paths(
         RunInputsReason::Input(problem) => {
             problem.message_with_paths(model, &|path| show(path, model))
         }
+        // A CSV draft with `unconverted` lines runs on no target (ADR 0056, package CSVD-G).
+        RunInputsReason::Draft { path, lines } => format!(
+            "{} · {}",
+            show(path, model),
+            hbs_workspace::draft_label(*lines, model)
+        ),
         other => hbs_ui::ui_format!(
             lang,
             "value unknown to this version {other:?}",

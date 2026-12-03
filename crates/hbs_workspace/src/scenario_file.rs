@@ -2,6 +2,9 @@
 //! operations on its background executor.
 use hbs_catalog::Registry;
 pub use hbs_catalog::RegistrySnapshot;
+/// The draft of a CSV test file (ADR 0056): its `.hbt` text, the rows that converted and the
+/// `unconverted` lines by reason (package CSVD-G).
+pub use hbs_plan::scenario_csv::Draft;
 /// The converter's CSV table (`Format::csv_table`) by name, for a view that draws its rows and
 /// does not reach `hbs_plan` (package FU3-KIT K2).
 pub use hbs_plan::scenario_csv::{CsvRow, CsvTable, Format, Reason, Refusal, convert};
@@ -146,14 +149,134 @@ pub fn read_held(
     )
 }
 
-fn read_file(
+/// The draft `.hbt` of the CSV test file at `path` (ADR 0056 decision 1, package CSVD-G):
+/// the slots that convert as the strict conversion writes them, every other row an
+/// `unconverted` line with its original. A file that is no CSV test file is `Format`; a CSV
+/// that has no draft is `Conversion` with the refusals the strict conversion gives
+/// (`hbs_plan::scenario_csv::draft`). The draft of a CSV the strict conversion converts is its
+/// bytes.
+pub fn read_draft(path: &Path, registry: Option<&Registry>) -> Result<Draft, FileError> {
+    if format_of(path)? != Format::Csv {
+        return Err(FileError::Format);
+    }
+    let imported = import(path, true, registry)?;
+    match imported.draft {
+        // The bytes are the draft's text, taken out of it by `import`.
+        Some(mut draft) => {
+            draft.text = String::from_utf8_lossy(&imported.bytes).into_owned();
+            Ok(draft)
+        }
+        // A CSV imported as a draft always has one.
+        None => Err(FileError::Format),
+    }
+}
+
+/// What an import of a test file into a new `.hbt` makes (package CSVD-G): the bytes to write,
+/// whether they were converted, the draft of a CSV imported as one, and whether the CSV names its
+/// time column `Timeout` (read as `WindowTime`, ADR 0066), which the screen says as
+/// `hbs convert` does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Imported {
+    pub bytes: Vec<u8>,
+    pub converted: bool,
+    pub draft: Option<Draft>,
+    pub timeout_header: bool,
+}
+
+/// The import of the test file at `path` into a new `.hbt`, its source read once: a `.hbt` as
+/// its bytes, a CSV converted strictly, or with `draft` as its draft
+/// (`hbs_plan::scenario_csv::draft`). The refusals are those of [`read`] and [`read_draft`].
+pub fn import(
+    path: &Path,
+    draft: bool,
+    registry: Option<&Registry>,
+) -> Result<Imported, FileError> {
+    let from = format_of(path)?;
+    let input = read_input(path, || {
+        hbs_files::read_limited_exact(path, hbs_files::InputClass::Test.limits())
+    })?;
+    if from == Format::Hbt {
+        return Ok(Imported {
+            bytes: input.bytes,
+            converted: false,
+            draft: None,
+            timeout_header: false,
+        });
+    }
+    let document = TextDocument::parse(&input.bytes).map_err(FileError::Text)?;
+    let timeout_header = hbs_plan::scenario_csv::time_header(&document)
+        == Some(hbs_plan::scenario_csv::TimeHeader::Timeout);
+    if !draft {
+        let (bytes, converted) = prepare(from, &document, Format::Hbt, registry)?;
+        return Ok(Imported {
+            bytes,
+            converted,
+            draft: None,
+            timeout_header,
+        });
+    }
+    let registry = registry.ok_or(FileError::Registry)?;
+    let mut made =
+        hbs_plan::scenario_csv::draft(&document, registry).map_err(FileError::Conversion)?;
+    let bytes = std::mem::take(&mut made.text).into_bytes();
+    Ok(Imported {
+        bytes,
+        converted: true,
+        draft: Some(made),
+        timeout_header,
+    })
+}
+
+/// `<CSV 파일> · 머리 Timeout을 WindowTime으로 읽음` / `<CSV file> · header Timeout read as
+/// WindowTime`: the line `hbs convert` writes for a CSV whose time column is named `Timeout`
+/// (ADR 0066, `hbs_cli.md` 23.3).
+pub fn timeout_header_text(source: &Path, lang: crate::Language) -> String {
+    hbs_schema::human_format!(
+        lang,
+        "{} · header Timeout read as WindowTime",
+        "{} · 머리 Timeout을 WindowTime으로 읽음",
+        source.display()
+    )
+}
+
+/// What a draft made, in `lang`: `초안(변환 안 된 줄 <m>) · <새 파일> · 바뀐 행 <n> · <이유> <수>, …`
+/// / `Draft (<m> unconverted lines) · <new file> · rows converted <n> · <reason> <count>, …`,
+/// the words `hbs convert --draft` writes (`hbs_cli.md` 23). Each reason is the line's word of
+/// `ux.md` 3 with its count, in the order of `UnconvertedReason::ALL`; a draft with no
+/// `unconverted` line names none.
+pub fn draft_summary(draft: &Draft, path: &Path, lang: crate::Language) -> String {
+    let reasons: Vec<String> = draft
+        .unconverted
+        .iter()
+        .map(|(reason, count)| {
+            format!(
+                "{} {count}",
+                hbs_plan::scenario_csv::unconverted_label(*reason, lang)
+            )
+        })
+        .collect();
+    let head = crate::draft_label(draft.unconverted_lines(), lang);
+    let reasons = if reasons.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", reasons.join(", "))
+    };
+    hbs_schema::human_format!(
+        lang,
+        "{head} · {} · rows converted {}{reasons}",
+        "{head} · {} · 바뀐 행 {}{reasons}",
+        path.display(),
+        draft.converted
+    )
+}
+
+/// The bytes of the test file at `path` as `read` gives them, a refusal of its limits as
+/// `Limit` and any other failure as `Read`.
+fn read_input(
     path: &Path,
     read: impl FnOnce() -> std::io::Result<hbs_files::InputFile>,
-    to: Format,
-    registry: Option<&Registry>,
-) -> Result<(Vec<u8>, bool), FileError> {
-    let from = format_of(path)?;
-    let input = read().map_err(|e| {
+) -> Result<hbs_files::InputFile, FileError> {
+    read().map_err(|e| {
         match e
             .get_ref()
             .and_then(|cause| cause.downcast_ref::<hbs_files::InputLimitExceeded>())
@@ -164,7 +287,17 @@ fn read_file(
                 detail: e.to_string(),
             }),
         }
-    })?;
+    })
+}
+
+fn read_file(
+    path: &Path,
+    read: impl FnOnce() -> std::io::Result<hbs_files::InputFile>,
+    to: Format,
+    registry: Option<&Registry>,
+) -> Result<(Vec<u8>, bool), FileError> {
+    let from = format_of(path)?;
+    let input = read_input(path, read)?;
     if from == to {
         return Ok((input.bytes, false));
     }

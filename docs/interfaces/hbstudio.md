@@ -116,9 +116,9 @@ pub const UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_NO_
 // 4부(commands_part4.rs, 49.33): PANEL_RUN, PANEL_RESULTS, RUN_SETTINGS_DIALOG: &str;  COMMANDS_STAGE4: [(&str, UiPhrase); 3]
 // 물결 2(commands_part4.rs, 「꾸러미 FX-UI1b (물결 2)」의 4, 49.11.1): COMMAND_OPEN_RECENT, COMMAND_SHOW_EXPLORER, COMMAND_SHOW_OUTLINE,
 //     COMMAND_SHOW_COMMAND, COMMAND_SHOW_BENCH, COMMAND_SHOW_RUN, COMMAND_SHOW_RESULTS, COMMAND_PICK_BENCH, COMMAND_PICK_TARGET,
-//     COMMAND_FORMAT_DOCUMENT, COMMAND_BENCH_SETUP, COMMAND_BENCH_DISCOVER, COMMAND_BENCH_PREFLIGHT, COMMAND_BENCH_CONNECT,
+//     COMMAND_FORMAT_DOCUMENT, COMMAND_CONVERT_LINE_AGAIN, COMMAND_BENCH_SETUP, COMMAND_BENCH_DISCOVER, COMMAND_BENCH_PREFLIGHT, COMMAND_BENCH_CONNECT,
 //     COMMAND_BENCH_ARM, COMMAND_BENCH_KEEP, COMMAND_BENCH_SAFE, COMMAND_BENCH_PERMIT, COMMAND_BENCH_CLOSE,
-//     COMMAND_CONVERSATION_ATTACH, COMMAND_CONVERSATION_CLOSE: &str;  COMMANDS_WAVE2: [(&str, UiPhrase); 29]
+//     COMMAND_CONVERSATION_ATTACH, COMMAND_CONVERSATION_CLOSE: &str;  COMMANDS_WAVE2: [(&str, UiPhrase); 30]
 // 그 밖의 명령 표(COMMANDS_WAVE3, COMMANDS_BRK, COMMANDS_PRJ, COMMANDS_NEWPRJ, assembly_stage5.rs의 commands(),
 //     assembly_register.rs의 INTERACTION_COMMANDS)는 조립 안의 것이고 내보내지 않는다.
 
@@ -295,7 +295,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 ### 49.11.1 꾸러미 FX-UI2d: 결과 패널의 단추를 팔레트에서 (판정 96 9절, FR-GAP-17, FX-UI1b 요청 1)
 
-`COMMANDS_WAVE2`는 28개다. FX-UI1b의 21개 뒤에 결과 패널의 단추 일곱이 온다. 뒤에 바뀜: 29개다. 꾸러미 FX-AUTH가 `편집기: 문서 정리` 뒤에 `파일: 새 테스트`(`hbstudio.file.new_test`)를 더했다(49.11.2, main `0f3cc0b`). 결과 패널의 단추 일곱은 여전히 끝에 온다.
+`COMMANDS_WAVE2`는 28개다. FX-UI1b의 21개 뒤에 결과 패널의 단추 일곱이 온다. 뒤에 바뀜: 29개다. 꾸러미 FX-AUTH가 `편집기: 문서 정리` 뒤에 `파일: 새 테스트`(`hbstudio.file.new_test`)를 더했다(49.11.2, main `0f3cc0b`). 결과 패널의 단추 일곱은 여전히 끝에 온다. 뒤에 바뀜: 30개다. 꾸러미 CSVD-G가 `편집기: 문서 정리` 뒤에 `편집기: 이 줄 다시 변환`(`hbstudio.editor.convert_line_again`)을 더했다(아래 「꾸러미 CSVD-G」).
 
 | id | 제목 | 하는 일 |
 |---|---|---|
@@ -1354,3 +1354,14 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **키 글자의 자리(J153).** 실행 패널의 [정지]와 [마지막 실행 다시]가 상수로 박던 `Shift+F5`, `Ctrl+Shift+F5`는 등록된 표의 보이는 키(`EffectiveTable::shown_key`, `Shell`)를 `RunPanel::set_shown_keys`로 받는다(`show_keys`가 셸에 표를 줄 때 함께). 키가 없으면 이름만 보인다. 찾아본 다른 자리: 벤치 패널의 [안전 상태로]와 내보내기 창의 안내에 있는 `Ctrl+Shift+F12`는 잠긴 묶음이라 어떤 표에서도 같으므로 그대로 두었다.
 - **옮긴 것.** `key_file_problem_in`과 `source_word`는 `hbs_view_settings`로 옮겼고 이 크레이트는 그것을 다시 내보낸다.
 - **시험**(`tests/key_g2`). `the_locked_key_runs_once_while_a_key_is_recorded`(ACC-7.20 (마): fixture의 키 파일 열여섯마다 녹화 칸과 [받기]에서 `ctrl-shift-f12`가 안전 동작을 한 번씩 돌리고 녹화되지 않으며 쓰지 않음, 포커스 경로의 `HbsSettings`. 고칠 수 없는 파일에서는 녹화 창이 열리지 않고 배너가 까닭을 보임), `a_recorded_key_is_written_registered_and_runs`(손 바이트, 등록, 사용자 행, 주 창에서 한 번 돎), `reset_all_asks_and_then_removes_every_row`, `a_key_file_changed_on_disk_is_not_written`, `the_ways_in_open_the_key_editor`, `the_run_panel_buttons_show_the_registered_keys`(J153). 범주가 셋이 되어 `stage3/edits.rs`의 Tab 수를 하나 늘렸다.
+
+## 꾸러미 CSVD-G: CSV 초안 가져오기 (ADR 0056)
+
+- **가져오기의 물음.** 「테스트 파일 가져오기」에서 CSV 파일을 고르면 확인 창 `hbstudio.test.import-choice`가 묻는다: 제목 `Import test file` / `테스트 파일 가져오기`, 본문 `Import the whole CSV, or a draft that keeps each row that does not convert as an unconverted line. A draft does not run while it has one.` / `CSV 전체를 가져오거나, 바뀌지 않는 행을 변환 안 된 줄로 남기는 초안으로 가져옵니다. 초안은 그 줄이 있는 동안 돌지 않습니다.`, 단추 [취소] [가져오기] [초안으로 가져오기](`Cancel`, `Import`, `Import as draft`). [가져오기]는 앞과 같은 엄격한 가져오기, [초안으로 가져오기]는 `scenario_file::read_draft`다. 둘 다 이어서 새 경로 창을 열고 새 파일로만 쓴다(있는 파일은 쓰지 않는다). 취소는 아무것도 하지 않는다. `.hbt`를 고르면 묻지 않는다. CSV 보기의 토글과 AI의 `import_test`는 그대로다(초안을 쓰지 않는다).
+- **원본은 한 번 읽는다.** 가져오기는 `scenario_file::import`로 원본을 한 번 읽어 쓴다. CSV가 시간 열을 `Timeout`으로 썼으면(ADR 0066) 쓴 뒤 경고 알림 `<CSV 파일> · header Timeout read as WindowTime` / `<CSV 파일> · 머리 Timeout을 WindowTime으로 읽음`이 온다(`hbs convert`의 줄과 같다). 엄격한 가져오기와 초안 둘 다다.
+- **초안의 알림.** 쓴 뒤 경고 알림 하나가 초안이 만든 것을 말한다: `scenario_file::draft_summary`(`Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · <이유> <수>, …`). 그리고 새 파일을 탭으로 연다.
+- **탭의 표시.** 문서의 게시된 분석에 `unconverted` 줄이 `n`개 있으면 그 탭의 제목 뒤에 `Draft (<n> unconverted lines)` / `초안(변환 안 된 줄 <n>)`이 선다(`Shell::set_tab_mark`). 분석이 게시될 때마다, 탭이 열릴 때, 창의 언어가 바뀔 때 다시 짓는다. 줄이 없어지면 사라진다.
+- **`편집기: 이 줄 다시 변환`** (`hbstudio.editor.convert_line_again`, `Editor: Convert this line again`). 활성 탭의 원문 뷰가 캐럿 줄을 다시 변환한다(`SourceView::convert_line_again`, [hbs_view_source.md](hbs_view_source.md)의 「CSV 초안의 화면」). 가용성은 `편집기: 문서 정리`와 같다(`.hbt` 탭만). 키 정책은 `Free`이고 키가 없다. 빠른 수정(`편집기: 빠른 수정`, Ctrl+.)의 메뉴에도 같은 일이 「이 줄 다시 변환」으로 있다.
+- **실행.** 초안은 `RunInputsReason::Draft`로 어떤 대상에도 돌지 않는다([hbs_view_run.md](hbs_view_run.md)의 「CSV 초안의 실행」).
+- 시험: `tests/csvd_g/mod.rs`의 `a_csv_that_converts_imports_as_a_draft_with_the_strict_bytes`(엄격 바이트, `Timeout` 머리의 알림, `.hbt`는 묻지 않음, 취소), `a_draft_is_marked_shown_refused_to_run_and_converted_again`. 엄격한 가져오기의 시험(`test_formats`)은 물음에 [가져오기]로 답한다.
+

@@ -1,0 +1,12 @@
+uses can BUS_A
+uses can BUS_B
+test 1
+  on fail continue
+  step 1
+    slot 20 ms
+      # first
+      expect BUS_B.frame id=0x100 == hex"01"
+        # second
+        then BUS_B.frame id=0x100 == hex"02"
+    # tx
+    BUS_A.send id=0x100 data=hex"01"

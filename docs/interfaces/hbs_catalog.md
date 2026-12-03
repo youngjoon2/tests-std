@@ -1637,8 +1637,10 @@ pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                
 | `setup` | 준비 | 준비 줄들이다. 여기서 실패하면 오류(준비 실패)다 | 6.1, 6.6 |
 | `teardown` | 정리 | 정리 줄들이다. 앞이 실패해도 돈다 | 6.1, 6.7 |
 | `step` | 단계 | 본문의 줄을 묶는다. step 안에 step은 쓰지 않는다 | 6.4 |
+| `slot` | 슬롯 | step의 첫 줄에 쓴다. 아래 판정 줄은 슬롯 안에서 판정하고 step은 슬롯의 끝까지 간다 | 6.4, 6.5, 6.6 |
 | `within` | 창 | 붙은 줄에서 세는 판정 구간을 연다 | 6.5, 6.6 |
 | `expect` | 기대 | 조건을 판정한다. 창 안에서는 구간 안에 한 번이라도 참이어야 한다 | 6.6 |
+| `then` | 순서 기대 | 창 안 사건 expect 아래에 쓴다. 같은 열쇠의 다음 차례 사건이 조건에 맞아야 한다 | 6.4, 6.5, 6.6 |
 | `always` | 늘 참 | 창의 구간 내내 조건이 참이어야 한다 | 6.6 |
 | `never` | 한 번도 아님 | 창의 구간에서 조건이 한 번도 참이 아니어야 한다 | 6.6 |
 | `wait` | 기다림 | 정한 시간 이상 기다린다. wait until은 조건이 참이 될 때까지 읽는다 | 6.5, 6.6 |
@@ -2095,3 +2097,11 @@ CALC-N1(구현함): 넓힌 선언의 표마다 행마다(`hbs_catalog`의 `tests
 - `hbs_cmd_calc`: 단위 시험(`src/calc.rs`, `number.rs`, `pattern.rs`)이 명령마다의 값과 까닭 여덟을 저마다의 낱말로 본다(`overflow` 포함), 유효숫자 12자리의 짝수 쪽 반올림(동점이 그대로인 것, 올라가는 것, 나머지가 동점을 깨는 것, 9의 올림), 정규형 철자, 캡처한 수와 정수의 문법, 패턴 크기 한도, 선언 밖의 인자의 거부. 프로세스 시험 `tests/process`(감독된 일꾼에서 입력을 다 쓰고 닫은 실행): 손 대화록 `calc.transcript`에 바이트 그대로 답함, `program.transcript`(까닭 넷의 `detail`과 거부 넷), stdin이 끝나면 종료 코드 0(아무것도 묻지 않았을 때와 답한 뒤).
 - `hbs_files`의 `tests/product_check`: 표의 calc와 손 다이제스트(`calc.digests`), `packs/calc/`의 바이트가 `fixtures/s11/calc/`의 것, 프로그램이 다른 두 사본 모두 `제품`, 프로그램이 없으면·선언이 한 바이트 다르면·판이 다르면 `제품(미검증)`, `product_digest`.
 - `hbs_cli`의 `tests/calc/product.rs`: 제품 자리의 calc(저장소의 팩과 실제 `hbs-cmd-calc.exe`)의 `hbs pack test`가 형식 벡터 열둘과 손 계산 벡터 31을 통과함, 손 사례가 답과 다르면 그 사례만 까닭과 함께 실패(종료 1), 선언이 바뀐 제품 calc는 띄우지 않음, `calc.hbt`의 시뮬레이션 실행이 `calc.run.jsonl`과 같음(머리의 calc는 `product`). `src/packs/command_vectors.rs`의 단위 시험: 벡터 파일의 읽기, 꼴이 아닌 파일의 거부, 철자로 견주기. 정규식 크레이트가 이 크레이트에만 있음은 gate의 `regex-only-in-calc`가 본다.
+
+## SLOT-C · 키워드 둘과 대응표 판 4 (계약 변경 SLOT-C, ADR 0067)
+
+[ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 이 크레이트 몫이다.
+
+- **키워드 `slot`, `then`.** 25절의 표에 두 줄(`slot`은 `step` 뒤, `then`은 `expect` 뒤, 설계 6.2절의 차례)을 더했다. `KEYWORD_ENTRIES`(33줄)와 `keyword_entry`의 갈래는 꾸러미 SLOT-N1이 `hbs_script::Keyword::Slot`·`Then`과 `hbs_workspace`의 작성 목록 짝과 함께 한 변경에서 더한다(`Keyword`는 이 크레이트와 `hbs_workspace`가 빠짐없이 짝짓는 열거다, ADR 0056 결정 2). 그때까지 `tests/keywords`의 근거 시험 둘(`the_table_is_the_one_of_the_description_document`, `the_keywords_are_those_of_design_6_2_in_its_order`)은 표와 설계 6.2의 목록에서 두 낱말을 빼고 견준다. SLOT-N1이 그 빼기를 지운다. 낱말 `at end`는 줄 안의 낱말이라 이 표에 없다.
+- **대응표 판 4.** `version = 4`는 판 3의 모든 키를 받고 기대의 `observe`에 `"absent"`를 더한다(`scenario-csv.md`의 「대응표 판 4」). 표면은 SLOT-N3이 더한다: `CsvKind::Absent`(철자 `absent`), 선언 오류의 원인 `absent / expected`(`expected`, `expected_min`, `expected_max`를 이음)와 `absent / event`(읽기가 사건이 아님, 레지스트리로 본다), 최상위 오류의 글 `Expected version 1, 2, 3 or 4 and known root keys` / `판 1, 2, 3, 4와 선언된 최상위 키가 필요함`. 판 1~3의 `absent`는 원인 `kind / observe`다. 이 단계(SLOT-C 뒤, SLOT-N3 전)의 복호기는 판 4를 모르는 판으로 거부한다.
+- **손 기준.** `fixtures/s13/slot/csv/slot-map.toml`(판 4, 받음), `absent-expected-map.toml`(판 4, `absent / expected`), `absent-v3-map.toml`(판 3의 `absent`, `kind / observe`). 시험은 SLOT-N3의 `tests/csv_map`이다.

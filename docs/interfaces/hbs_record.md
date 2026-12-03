@@ -1692,3 +1692,71 @@ pub fn export_report(header: &Header, run: &RunResult, lines: &RecordLines, kind
 ## AI 조작: 테스트 id의 읽기 (계약 59, 꾸러미 AIC-F 수정 회차 2)
 
 - `pub fn test_ids(digest: &Digest, document: &TextDocument) -> Result<HashMap<u32, Option<Name>>, ExportError>`: 입력 사본의 테스트마다 그 `test` 줄의 1부터 센 줄로 id(`id` 줄의 이름, 없으면 `None`)를 준다. `id` 줄이 둘인 테스트는 `ExportError::AmbiguousId`다. CSV 내보내기가 테스트의 id를 짓는 그 읽기이고, 바뀌지 않았다(공개만 했다). `hbs_runs::RunResults::test_id`가 이것으로 AI 조작 `get_record`의 `tests[].id`를 준다.
+
+## 기록 판 6: 슬롯, 순서 기대, 끝 읽기 (계약 변경 SLOT-C, ADR 0067)
+
+[ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 기록 몫이다. 바이트는 `hbs_wire.md`의 「SLOT-C」, 손 기준은 `fixtures/s13/slot/record6/`이다. 걷기가 줄을 쓰는 차례는 `hbs_engine.md`의 「SLOT-C」다.
+
+**판.** `RECORD_VERSION`은 6이 된다. 올리는 것은 꾸러미 SLOT-N2다: `RECORD_VERSION = 6`, `RECORD_VERSIONS_READ = [1, 2, 3, 4, 5, 6]`, 판 고정 시험, 기준 기록의 머리를 판 6으로 견주는 시험 도움이 읽는 사례 파일(`fixtures/s13/slot/record6/record-version.cases`: 판 1·3·4·5·6의 머리 앞부분). 이 계약 꾸러미의 코드는 판 5를 쓴다: 새 줄과 라벨의 타입과 철자만 있다(아래 「표면」).
+
+**판 1~5.** 기록과 기준 기록의 바이트는 그대로이고 지금처럼 접힌다. 판 6의 새 줄, 새 멤버, 새 철자는 판 1~5의 기록에 자리가 없다: `Misplaced`. 슬롯이 없는 판 6 기록의 본문 바이트는 판 5의 것과 같고 머리의 `record`만 다르다.
+
+**철자 표.** 판 6이 4.3절의 닫힌 표에 더하는 것이다.
+
+| 라벨 | 더하는 철자 | 뜻 |
+|---|---|---|
+| `Mode` | `expect_at_end` | 끝 읽기(`expect C at end`)의 판정 줄 |
+| `VerdictNote` | `slot_overrun` | 시간을 넘긴 슬롯의 판정 줄(`stimulus_unconfirmed` 뒤) |
+| `SlotAnchor`(새 라벨) | `start grid after_overrun after_end_read after_pause` | 슬롯의 기준점 |
+| `OverrunCause`(새 라벨) | `lines prepare arrival paused` | 늦은 것: 줄, 다음 슬롯의 준비, 도착, 일시 정지 |
+
+**새 줄.**
+
+| `k` | 멤버 | 타입과 뜻 |
+|---|---|---|
+| `slot` | `step`, `length`, `anchor`, `nominal`, `lines_done`, `held_to?`, `overrun?`, `clock` | `version6::SlotEvent`. 슬롯 하나가 끝났다. `step`은 `slot` 줄, `length`는 W(ns), `anchor`는 기준점, `nominal`은 [S, E](계산한 값), `lines_done`은 step의 줄이 끝난(또는 끊긴) 순간, `held_to`는 유지가 풀린 순간(시간을 지켰고 끊기지 않은 슬롯만), `overrun`은 `{by, cause, step?}`(넘긴 슬롯만: 넘긴 ns, 늦은 것, `lines`면 E에 돌던 줄, `prepare`면 다음 슬롯의 `slot` 줄). 도착은 그 step의 `enter`의 `at`이다 |
+
+**줄의 새 멤버.**
+
+| `k` | 바뀐 것 | 뜻 |
+|---|---|---|
+| `verdict` | `mode` 뒤에 `ordinal?` | 순서 기대의 줄만(머리 줄 포함): 자리 k, 1부터 |
+| `verdict` | `gap?` 뒤에 `read_late?` | 끝 읽기의 줄만: 요청이 E보다 늦은 ns(0 포함). 그 줄의 `window`는 그 슬롯의 [S, E], `evidence`는 [요청, 응답]이다 |
+
+**자리(엔진이 쓰는 차례).** 슬롯의 판정 줄은 슬롯의 끝에 줄 차례로 서고, 그 바로 뒤에 `slot` 줄, 그 뒤에 step의 `leave`다. 격자의 다음 슬롯의 준비 줄(`subscribe`, `mark`)은 앞 step의 범위 안, `slot` 줄 앞에 서고 그 `step`은 다음 슬롯의 줄이다.
+
+**접기(판 6에서만).**
+
+1. `slot` 줄은 열린 step 범위 안에 서고 그 `step`의 경로가 그 범위의 경로다. 한 step 범위에 하나까지이고 그 범위의 `leave` 바로 앞에 선다. 어기면 `Misplaced`다.
+2. `held_to`와 `overrun`이 함께 있으면 `Misplaced`다. 둘 다 없으면 끊긴 슬롯이다: 그 step의 `leave`의 흐름이 `ran_to_end`가 아니어야 한다.
+3. 결과: `TestResult::slot_overruns`(넘긴 슬롯마다 `slot` 줄의 단계와 `Overrun`, 줄 차례)와 `LineResult::notes`(판정 줄의 표지)다. 넘김은 판정을 바꾸지 않는다: 접기는 판정을 지금처럼 판정 줄과 흐름에서 정한다.
+4. `ordinal`과 `read_late`는 판정을 바꾸지 않는다(결과의 줄이 싣는다). `ordinal`이 `mode` `expect` 밖에 있거나 `read_late`가 `expect_at_end` 밖에 있으면 `Misplaced`다.
+
+**종료 코드(7절).** 바뀌지 않는다. 넘김은 경고이고 종료 코드에 들지 않는다(소유자 답 Q-1).
+
+**내보내기 판 3.** `EXPORT_VERSION`은 3이 된다(SLOT-N2). 판 2의 바이트에 다음을 더한다. 경고 하나의 글은 `slot_overrun:<slot 줄>:<넘긴 ns>:<cause>`다(`fixtures/s13/slot/export/headers.txt`).
+
+- CSV: 머리 행 끝에 열 `warnings`. 테스트 행은 그 테스트의 넘긴 슬롯마다의 경고를 기록 차례로 `;`로 잇는다(없으면 빈 칸). `[run]` 행과 돌지 않은 테스트의 행은 빈 칸이다.
+- JUnit: `export_version` 속성이 3이다. 넘긴 슬롯이 있는 테스트의 `testcase`는 첫 자식으로 `<properties>`를 갖고 그 안에 넘긴 슬롯마다 `<property name="warning" value="<경고>"/>`를 기록 차례로 둔다.
+
+**줄 단위 내보내기 판 2.** `LINE_EXPORT_VERSION`은 2가 된다(SLOT-N2). 머리 행 끝에 열 `notes`(판정 줄의 표지를 `;`로 이음: `stimulus_unconfirmed`, `slot_overrun`). `slot` 줄마다 행 하나를 더한다: `kind` `slot`, `from_ns`·`to_ns`는 `nominal`, `clock`, 넘겼으면 `reason`에 `cause`, `value`에 넘긴 ns, `unit` `ns`, `notes`에 `slot_overrun`. 다른 열은 비운다.
+
+**표면(이 꾸러미, 진짜 철자).**
+
+```rust
+pub mod version6 {                                 // hbs_record::version6
+    pub struct SlotEvent { pub step: StepRef, pub length: u64, pub anchor: SlotAnchor, pub nominal: TimeSpan,
+        pub lines_done: Nanos, pub held_to: Option<Nanos>, pub overrun: Option<Overrun>, pub clock: ClockName }
+    pub enum SlotAnchor { Start, Grid, AfterOverrun, AfterEndRead, AfterPause }      // + Copy, ALL, as_str, parse
+    pub struct Overrun { pub by: u64, pub cause: OverrunCause, pub step: Option<StepRef> }
+    pub enum OverrunCause { Lines, Prepare, Arrival, Paused }                       // + Copy, ALL, as_str, parse
+    pub const EXPECT_AT_END: &str = "expect_at_end";   // Mode::ExpectAtEnd의 철자(SLOT-N2)
+    pub const SLOT_OVERRUN: &str = "slot_overrun";     // VerdictNote::SlotOverrun의 철자(SLOT-N2)
+}
+```
+
+기존 타입의 멤버와 갈래(`EventBody::Slot(SlotEvent)`, `VerdictEvent::ordinal: Option<u32>`, `VerdictEvent::read_late: Option<u64>`, `Mode::ExpectAtEnd`, `VerdictNote::SlotOverrun`, `TestResult::slot_overruns`, `LineResult::notes`)는 SLOT-N2가 더한다(기록 판 5의 전례: 지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨진다).
+
+**손 기준.** `fixtures/s13/slot/record6/v6.lines`(`hbs-lines 1 record`: 판 6 머리, `slot` 줄 열(기준점 다섯, 넘김의 늦은 것 넷, 끊긴 슬롯), 순서 기대의 판정 줄 넷(통과, 실패의 값, 없음, 자리를 정하지 못함), 끝 읽기 둘(실패, 넘긴 슬롯의 통과와 표지), 넘긴 슬롯의 판정 줄 둘(표지 하나, 표지 둘의 차례)), `record-version.cases`, `export/headers.txt`(`hbs-export-headers 1`).
+
+**시험(이 판).** `src/version6.rs`의 `the_spellings_of_version_6_are_the_contracts`(새 라벨의 철자와 읽기, 새 철자가 앞 판의 `Mode`·`VerdictNote`에서 읽히지 않음). `hbs_wire`의 `tests/slot_lines`가 이 단계의 코덱이 판 6 줄을 그 새 멤버로 거부함을 본다. 접기, 종료 코드, 내보내기, 바이트의 왕복은 SLOT-N2가 쓴다.

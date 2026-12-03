@@ -21,7 +21,9 @@ pub(super) enum PathPurpose {
     Folder,
     Document,
     Import,
-    ImportDestination(std::path::PathBuf, Option<std::path::PathBuf>),
+    /// The new `.hbt` of an import of the source file, with the folder open when it was chosen,
+    /// and whether the CSV is imported as a draft (ADR 0056, package CSVD-G).
+    ImportDestination(std::path::PathBuf, Option<std::path::PathBuf>, bool),
     Export(
         hbs_workspace::DocumentId,
         hbs_workspace::scenario_file::Format,

@@ -1,0 +1,8 @@
+hbs-diag 1
+10:10 error binding slot-length 147..151
+13:10 error binding slot-overrun 225..230
+19:14 error binding then-other-source 351..371
+24:14 error binding then-needs-event 503..514
+27:14 error binding at-end-needs-level 577..597
+30:5 error binding ask-in-slot 650..670
+33:5 error binding operator-in-slot 724..736

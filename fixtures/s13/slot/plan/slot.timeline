@@ -1,0 +1,9 @@
+hbs-slot-plan 1
+# The slot steps of the plan of ../syntax/slot.hbt (SLOT-C, hbs_plan.md "SLOT-C").
+# <test line> <slot line> <W ns> <anchor> <from ns>..<to ns>
+# anchor: start (the first slot of a chain) or grid (the previous sibling step of the same body
+# is a slot step). from..to is relative to the start of the chain's first slot.
+8 11 10000000 start 0..10000000
+8 19 500000000 grid 10000000..510000000
+23 25 20000000 start 0..20000000
+23 36 100000000 grid 20000000..120000000

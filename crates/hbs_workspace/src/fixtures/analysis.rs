@@ -174,6 +174,7 @@ fn done(snapshot: &DocumentSnapshot) -> DocumentAnalysis {
         layers: [LayerState::Done, LayerState::Done, LayerState::Done],
         inputs: Arc::from([]),
         pack_notes: Arc::from([]),
+        unconverted: Arc::from([]),
         plan: None,
         projection: None,
         projection_error: None,

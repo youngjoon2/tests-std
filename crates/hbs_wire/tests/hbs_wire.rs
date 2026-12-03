@@ -65,6 +65,7 @@ mod records;
 mod reissues;
 mod run_end_lines;
 mod shapes;
+mod slot_lines;
 mod stage_three_lines;
 mod stage_three_record;
 mod stage_three_transcripts;

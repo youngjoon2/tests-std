@@ -66,3 +66,7 @@ AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 �
 - **zip(c).** zip의 검사 답은 자리가 `input`이라 [허용]·[개발 중으로 지정]·[허용 해제]는 지금처럼 `쓸 수 없음(사용자 또는 프로젝트 팩 자리 필요)`이다. [이 판 설치]는 zip을 사용자 자리에 풀어 게시하고, 그 뒤 패널은 설치한 폴더를 기대 다이제스트 없이 다시 검사한다.
 - **[적합성 시험]은 없다.** 앞(FU-ENG)과 같다: 팩 관리자의 어느 작업도 적합성을 돌리지 않는다. 넣는 것은 다음 꾸러미의 몫이다(ADR 0060 결정 5).
 - 시험: `src/manager/tests.rs`의 `the_install_dialog_has_its_browse_buttons_the_digest_field_and_its_note`, `each_browse_opens_the_system_path_window_and_fills_its_field`(시험 플랫폼의 `simulate_path_prompt_response`로 창의 선택지와 답), `the_stated_digest_goes_with_the_request_and_a_zip_needs_one`, `a_matched_digest_and_its_meaning_are_in_the_confirmation`.
+
+## 꾸러미 CSVD-G: 대응표의 줄 (DRAFT-REV R-07의 팩 관리자 몫)
+
+고른 팩의 대응표가 레지스트리의 색인에 있으면 상세의 타입 목록 뒤에 한 줄이 온다: `대응표: 명령 <n>개` / `CSV map: <n> commands`, 그리고 항목이 가리키는 다른 팩의 타입마다 ` · 바깥 타입 <타입>(<공급 팩>)` / ` · outer type <type> (<pack>)`. 값은 `Registry::csv_maps()`의 `CsvMapSummary`(꾸러미 REV-CSV1, ADR 0066: 팩·판·자리 `origin`, 색인한 항목 수 `commands`, 바깥 타입과 그것을 주는 선택된 팩 `outside`)이고 이 패널은 셈하지 않는다. 고른 행의 팩 id·판·자리가 `origin`과 같은 요약이 그 팩의 것이다. 공급 팩이 없으면(그 항목의 행은 변환에서 거부된다) `선택된 팩 없음` / `no selected pack`이다. `pub fn csv_map_text(lang, &CsvMapSummary) -> String`이 그 글이다. 대응표가 없거나 선택되지 않은 팩에는 줄이 없다. 명령줄 `hbs pack list`의 같은 사실은 REV-CSV1의 것이다. 시험: `src/manager/tests.rs`의 `a_chosen_packs_csv_map_is_said_in_its_detail`(두 언어, 공급 팩 없는 바깥 타입).

@@ -702,6 +702,7 @@ pub(crate) fn script_layers(
             )),
         ),
     };
+    convert_again(&mut findings, script);
     ScriptLayers {
         registry: LayerState::Done,
         bench,
@@ -711,6 +712,28 @@ pub(crate) fn script_layers(
         inputs: inputs.read,
         pack_notes: pack_notes(script, registry),
         plan,
+    }
+}
+
+/// The fix of each `unconverted-line` of a row line of a CSV draft: converting the line again
+/// (ADR 0056, package CSVD-G). The finding's range is the line's node range (`hbs_plan` 4.12).
+/// A `hold` line keeps `NoFixFunction`: it is never converted again.
+fn convert_again(findings: &mut [Finding], script: &Script) {
+    let lines = crate::draft::unconverted_lines(script);
+    if lines.is_empty() {
+        return;
+    }
+    let kind = hbs_plan::PlanKind::UnconvertedLine.as_str();
+    for finding in findings.iter_mut() {
+        if finding.diagnostic.kind.0 != kind {
+            continue;
+        }
+        if let Some(line) = lines.iter().find(|line| {
+            line.range == finding.diagnostic.range
+                && line.reason != hbs_script::UnconvertedReason::Hold
+        }) {
+            finding.fix = FixState::ConvertAgain(line.line);
+        }
     }
 }
 

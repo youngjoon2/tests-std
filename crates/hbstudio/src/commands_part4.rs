@@ -31,6 +31,10 @@ pub const COMMAND_PICK_BENCH: &str = "hbstudio.workspace.pick_bench";
 pub const COMMAND_PICK_TARGET: &str = "hbstudio.workspace.pick_target";
 /// `편집기: 문서 정리`: the standard form of `hbs fmt` as one undo step (FR-GAP-11).
 pub const COMMAND_FORMAT_DOCUMENT: &str = "hbstudio.editor.format_document";
+/// `편집기: 이 줄 다시 변환`: the quick fix of a CSV draft's `unconverted` line on the caret's
+/// line, converting it again with the packs' maps of the moment (ADR 0056 decision 9, package
+/// CSVD-G; `SourceView::convert_line_again`).
+pub const COMMAND_CONVERT_LINE_AGAIN: &str = "hbstudio.editor.convert_line_again";
 /// `파일: 새 테스트`: a new test file that starts with the skeleton of one test (package
 /// FX-AUTH, FR-UXA-58; `hbstudio.md` 49.11.2).
 pub const COMMAND_NEW_TEST: &str = "hbstudio.file.new_test";
@@ -61,7 +65,7 @@ pub const COMMAND_RESULTS_SOURCE_LINE: &str = "hbstudio.results.source_line";
 /// the ways to what had no palette row. Each is listed disabled with its reason while it cannot
 /// run. The last seven are FX-UI2d's: the results panel's buttons. Package FX-AUTH adds
 /// `파일: 새 테스트` after `편집기: 문서 정리` (FR-UXA-58).
-pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 29] = [
+pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 30] = [
     (
         COMMAND_OPEN_RECENT,
         hbs_ui::UiPhrase::new("Project: Open recent folder", "프로젝트: 최근 폴더 열기"),
@@ -101,6 +105,10 @@ pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 29] = [
     (
         COMMAND_FORMAT_DOCUMENT,
         hbs_ui::UiPhrase::new("Editor: Format document", "편집기: 문서 정리"),
+    ),
+    (
+        COMMAND_CONVERT_LINE_AGAIN,
+        hbs_ui::UiPhrase::new("Editor: Convert this line again", "편집기: 이 줄 다시 변환"),
     ),
     (
         COMMAND_NEW_TEST,

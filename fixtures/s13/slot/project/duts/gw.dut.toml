@@ -1,0 +1,12 @@
+schema = 1
+name = "gw"
+sim = "gw.sim.toml"
+
+[role.BUS_A]
+type = "can"
+
+[role.BUS_B]
+type = "can"
+
+[role.BUS_C]
+type = "can"

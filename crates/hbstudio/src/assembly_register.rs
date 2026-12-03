@@ -880,7 +880,7 @@ fn wave2_availability(
             Some(phrase) => reason(phrase),
             None => Availability::Available,
         },
-        crate::COMMAND_FORMAT_DOCUMENT => match tab_kind {
+        crate::COMMAND_FORMAT_DOCUMENT | crate::COMMAND_CONVERT_LINE_AGAIN => match tab_kind {
             Some(TabViews::Script) => Availability::Available,
             Some(_) => Availability::Unavailable(fixed.no_such_view.clone()),
             None => Availability::Unavailable(fixed.no_document_tab.clone()),

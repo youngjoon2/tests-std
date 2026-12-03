@@ -1,0 +1,33 @@
+hbt 1
+uses can BUS_A
+uses can BUS_B
+
+group confirm
+  operator "Check the LED"
+
+test Binding findings of the slot forms
+  step Zero length
+    slot 0 ms
+    BUS_A.send id=0x100 data=hex"01"
+  step Waits fill the slot
+    slot 10 ms
+    wait 6 ms
+    wait 4 ms
+  step Another key
+    slot 20 ms
+      expect BUS_B.frame id=0x100 == hex"01"
+        then BUS_B.frame id=0x200 == hex"02"
+    BUS_A.send id=0x100 data=hex"01"
+  step A level in order
+    slot 20 ms
+      expect BUS_B.state == on
+        then BUS_B.state == off
+  step An event at the end
+    slot 20 ms
+      expect BUS_B.frame id=0x100 at end
+  step A person in a slot
+    slot 20 ms
+    ask "Is the LED on?"
+  step A person in a called group
+    slot 20 ms
+    call confirm

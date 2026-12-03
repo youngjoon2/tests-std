@@ -49,6 +49,8 @@ mod roles;
 pub mod scenario_csv;
 mod sequence;
 mod settings;
+// The slot of a step (contract change SLOT-C, ADR 0067): the plan's types and a skeleton.
+pub mod step_slot;
 mod value;
 pub mod words;
 

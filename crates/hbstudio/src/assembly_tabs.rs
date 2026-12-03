@@ -784,6 +784,7 @@ impl Assembly {
                         _notices: subscriptions,
                     },
                 );
+                self.mark_draft(id, cx);
                 revealed.map_err(ShowFailed::View)
             }
             Some(Err(error)) => {
@@ -846,6 +847,34 @@ impl Assembly {
             _ => NoticeLevel::Error,
         };
         self.translated_notice(level, |lang| notice.text(lang), cx);
+    }
+
+    /// The tab of `id` shows the draft mark of its document (ADR 0056, package CSVD-G):
+    /// `초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)` after the title while the
+    /// published analysis of the document holds `n` `unconverted` lines, no mark once it holds
+    /// none (`hbs_shell::Shell::set_tab_mark`).
+    pub(super) fn mark_draft(&mut self, id: DocumentId, cx: &mut gpui::App) {
+        let (Some(tab), Some(shell)) = (self.tab_of(id), self.shell.clone()) else {
+            return;
+        };
+        let lines = self
+            .models
+            .analysis()
+            .and_then(|analysis| analysis.read(cx).snapshot(id))
+            .map_or(0, |analysis| analysis.unconverted.len());
+        let language = crate::text::model_language(self.parts.look().language);
+        let mark = (lines > 0).then(|| hbs_workspace::draft_label(lines, language).into());
+        if let Err(error) = shell.update(cx, |shell, cx| shell.set_tab_mark(&tab, mark, cx)) {
+            self.error_notice(NoticeLevel::Error, &error, cx);
+        }
+    }
+
+    /// Every tab's draft mark again, in the window's language (a language change).
+    pub(super) fn refresh_draft_marks(&mut self, cx: &mut gpui::App) {
+        let ids: Vec<DocumentId> = self.tabs.keys().copied().collect();
+        for id in ids {
+            self.mark_draft(id, cx);
+        }
     }
 
     /// The tab of `id` shows the document's dirty flag (49.4 item 5).

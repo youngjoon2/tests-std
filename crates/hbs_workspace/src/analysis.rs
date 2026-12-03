@@ -309,6 +309,11 @@ pub enum FixState {
     /// No fix function exists for this finding's layer in this stage (the registry and bench
     /// layers).
     NoFixFunction,
+    /// The `unconverted-line` of a row line of a CSV draft (ADR 0056, package CSVD-G): its fix
+    /// is to convert that line again, worked out only when asked ([`Analysis::reconvert`]),
+    /// with the packs' maps of that moment. A `hold` line has none (it stays until a person
+    /// removes it): its finding is `NoFixFunction`.
+    ConvertAgain(LineId),
 }
 
 /// One diagnostic with the layer that found it and its fix.
@@ -358,6 +363,10 @@ pub struct DocumentAnalysis {
     /// The packs whose state is neither `Product` nor `Enabled` and whose declarations this
     /// document uses, in the registry's pack order.
     pub pack_notes: Arc<[PackNote]>,
+    /// The `unconverted` lines of a CSV draft (ADR 0056), in line order, as the text layer
+    /// read them; empty for a document that holds none and for the other kinds (package
+    /// CSVD-G).
+    pub unconverted: Arc<[crate::UnconvertedLine]>,
     /// The plan of contract 25; only when all three layers are `Done`.
     pub plan: Option<Arc<Plan>>,
     /// The static card/timeline projection of this key (contract 27 part 4).
@@ -671,9 +680,14 @@ impl Job {
             None => (None, None),
         };
         let profile = checked_profile(&beyond.layers, self.dut.as_ref());
+        let unconverted = text
+            .script
+            .as_deref()
+            .map_or_else(|| Arc::from([]), crate::draft::unconverted_lines);
         let analysis = DocumentAnalysis {
             key: self.key,
             kind: self.kind,
+            unconverted,
             script: text.script,
             not_toml: text.not_toml,
             tokens: text.tokens,
@@ -967,6 +981,16 @@ impl Analysis {
         {
             return State::Unavailable(Reason::Stale);
         }
+        // A CSV draft runs on no target while it holds `unconverted` lines (ADR 0056 decision
+        // 8): said before any save is asked for, since saving would not make it run.
+        if let Some(published) = &open.published
+            && !published.unconverted.is_empty()
+        {
+            return State::Unavailable(Reason::Draft {
+                path: open.path.clone(),
+                lines: published.unconverted.len(),
+            });
+        }
         let mut files: Vec<_> = self
             .dirty
             .contains_key(&id)
@@ -1069,6 +1093,39 @@ impl Analysis {
             self.answer(asked, None, cx);
         }
         Ok(request)
+    }
+
+    /// Converts the `unconverted` line `line` of the current revision of the test document `id`
+    /// again with the packs' maps of the registry it binds against (ADR 0056 decision 9,
+    /// `hbs_plan::scenario_csv::reconvert`; package CSVD-G), on the background executor. The
+    /// answer names the revision it read: its patches are against that revision only, and an
+    /// edit made since refuses them (`EditFailure::StaleBase`). `UnknownDocument` for a document
+    /// that is not open, `Unavailable(NotThisKind)` for one that is no test file, and
+    /// `Unavailable` with the reason while no registry can be used. Emits no event.
+    pub fn reconvert(
+        &self,
+        id: DocumentId,
+        line: LineId,
+        cx: &gpui::App,
+    ) -> Result<gpui::Task<crate::ReconvertAnswer>, AnalysisError> {
+        let open = self.find(id).ok_or(AnalysisError::UnknownDocument)?;
+        if open.kind != FileKind::Test {
+            return Err(AnalysisError::Unavailable(LayerReason::NotThisKind));
+        }
+        let registry = Arc::clone(
+            &usable(&self.registry)
+                .map_err(AnalysisError::Unavailable)?
+                .snapshot()
+                .registry,
+        );
+        let text = Arc::clone(&open.text);
+        let revision = open.revision;
+        Ok(cx.background_spawn(async move {
+            crate::ReconvertAnswer {
+                revision,
+                answer: hbs_plan::scenario_csv::reconvert(&text, line, &registry),
+            }
+        }))
     }
 
     /// What the structure edits of the test document `id` read (`AuthorSource`): the key of its

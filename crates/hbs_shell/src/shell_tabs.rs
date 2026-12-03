@@ -134,6 +134,7 @@ impl Shell {
             TabBody::Subviews(subviews) => OpenBody::Subviews(TabSubviews::new(subviews, cx)?),
         };
         self.documents.push(OpenTab {
+            mark: None,
             info: TabInfo {
                 id: id.clone(),
                 title,
@@ -217,6 +218,38 @@ impl Shell {
             }
         }
         Ok(())
+    }
+
+    /// Sets the mark the strip shows after the title of the document tab `id`
+    /// (`<title> · <mark>`; package CSVD-G: a CSV draft's `초안(변환 안 된 줄 <n>)`), or takes it
+    /// away (`None`). The registrant feeds it; the title, the tooltip line and what the other
+    /// calls read of the tab (`tabs`, `TabInfo`) stay the title alone. An id that is not open is
+    /// `UnknownTab`; a mark that is empty, only white space or holds a line break is
+    /// `InvalidTitle`. Nothing changes on an error.
+    pub fn set_tab_mark(
+        &mut self,
+        id: &TabId,
+        mark: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), TabError> {
+        let index = self
+            .position(id)
+            .ok_or_else(|| TabError::UnknownTab(id.clone()))?;
+        if mark.as_ref().is_some_and(|mark| !one_line(mark)) {
+            return Err(TabError::InvalidTitle);
+        }
+        if self.documents[index].mark != mark {
+            self.documents[index].mark = mark;
+            self.sync_strip_later(cx);
+            cx.notify();
+        }
+        Ok(())
+    }
+
+    /// The mark of the document tab `id` (`set_tab_mark`); `None` when it has none or is not
+    /// open.
+    pub fn tab_mark(&self, id: &TabId) -> Option<SharedString> {
+        self.documents[self.position(id)?].mark.clone()
     }
 
     /// Asks to close the document tab `id`: a clean tab closes at once (`Closed`), also while
@@ -312,7 +345,10 @@ impl Shell {
             .iter()
             .map(|panel| TabItem::new(panel.title.clone()))
             .chain(self.documents.iter().map(|tab| TabItem {
-                label: tab.info.title.clone(),
+                label: match &tab.mark {
+                    Some(mark) => format!("{} · {mark}", tab.info.title).into(),
+                    None => tab.info.title.clone(),
+                },
                 tooltip: tab.tooltip.clone(),
                 dirty: tab.info.dirty,
                 closable: true,

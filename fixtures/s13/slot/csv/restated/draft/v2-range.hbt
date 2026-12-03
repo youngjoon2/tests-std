@@ -1,0 +1,6 @@
+uses example.bench main
+test 1
+  on fail continue
+  step 1
+    slot 20 ms
+      expect main.edge in 1.5V .. 2V

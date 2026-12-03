@@ -189,6 +189,21 @@
 - 셸은 여전히 등록한 쪽의 명령 id를 글자로 갖지 않는다: 명령 키의 id는 조립이 준 유효 표에서 온다.
 - `PROTOCOL`, `CONTROL_PROTOCOL`, 팩의 `host_api`(`^1`)는 오르지 않는다. 묶음 D의 동결(5장)을 고친다: 계산 출력에는 `t`와 `clock`이 없고 답에 `detail?`이 있다. 앞 판의 호스트는 그 답을 알아듣지 못한 답으로 받는다. 기록 판은 판 5의 멤버를 처음 쓰는 구현 꾸러미가 올린다.
 
+### 3.10 슬롯 기준 시간과 순서 기대 ([ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md))
+
+새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 SLOT-C 하나가 썼고(골격과 손 기준 `fixtures/s13/slot/`), 구현은 SLOT-N1(G 차선), SLOT-N2(별도 검토), SLOT-N3, SLOT-G다.
+
+| 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
+|---|---|---|---|---|
+| 15, 22 | 머리 줄 `slot W`, 자식 줄 `then C`, 끝 읽기 `expect C at end`, 구조 진단 셋, 키워드 33개 | `hbs_script`(`slot`), `hbs_catalog`(키워드 항목), `hbs_workspace`(작성 목록의 짝) | [hbs_script.md](../interfaces/hbs_script.md) 32절, [hbs_catalog.md](../interfaces/hbs_catalog.md)의 「SLOT-C」 | 골격(SLOT-C) |
+| 25, 43 | 계획의 슬롯·순서 기대·끝 읽기, 보는 열쇠, 결합 진단 일곱, 시간선의 슬롯 | `hbs_plan`(`step_slot`) | [hbs_plan.md](../interfaces/hbs_plan.md)의 「SLOT-C」 | 골격(SLOT-C) |
+| 21, 29d | 기준점과 격자, 앞선 준비, 유지, 끝 읽기, 넘김의 경고, 자리 대기, 슬롯 안의 실패 뒤 | `hbs_engine`(`slot`) | [hbs_engine.md](../interfaces/hbs_engine.md)의 「SLOT-C」 | 골격(SLOT-C) |
+| 19, 53 | 기록 판 6(`slot` 줄, `ordinal`, `read_late`, `expect_at_end`, `slot_overrun`), 내보내기 판 3, 줄 단위 판 2 | `hbs_record`(`version6`), `hbs_wire`(기록 몫) | [hbs_record.md](../interfaces/hbs_record.md)의 「기록 판 6」, [hbs_wire.md](../interfaces/hbs_wire.md)의 「SLOT-C」 | 골격(SLOT-C) |
+| 50 | CSV 변환의 슬롯 꼴, `on fail continue`, 대응표 판 4(`absent`), 가정 A1~A8 | `hbs_plan`(`scenario_csv`), `hbs_catalog`(대응표) | [scenario-csv.md](../interfaces/scenario-csv.md)의 「슬롯 시간과 순서 기대, 대응표 판 4」 | 계약(SLOT-C) |
+
+- `PROTOCOL`과 팩의 `host_api`는 오르지 않는다. 엔진이 호스트에 내는 대기는 그대로 `WaitUntil`이다.
+- 새 고정 낱말(「슬롯 시간 넘김」과 기준점·늦은 것의 낱말)은 `ux.md` 3절의 「슬롯 시간의 낱말」이고, `StatusWord`와 3절의 표에 옮기는 것은 SLOT-N2다.
+
 ## 4. 유지한 계약의 보장
 
 피벗 전 등록부의 4.3, 4.4, 4.10절을 옮겼다. 절 번호를 그대로 둔 것은 코드 주석과 접점 문서가 이 번호를 인용하기 때문이다. 4.1, 4.2, 4.5~4.9, 4.11~4.12는 없다. 그 크레이트들은 3단계 끝에 지웠다(원천은 태그 `pre-pivot`). 6단계가 가져온 셋은 3장의 새 계약으로 다시 썼다. 1단계의 계약 46은 4.3과 4.4를, 계약 20은 4.10을 넓혔다. 2단계의 계약 28(키트 몫)은 4.3을, 계약 48은 4.4를, 계약 29a는 4.10을 넓혔다. 넓힌 보장은 각 절의 끝에 그 계약의 이름으로 있고, 원문은 그 계약의 설명 문서다.

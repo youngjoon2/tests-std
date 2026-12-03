@@ -358,3 +358,7 @@ impl RunPanel {
 - **시작의 번호.** 실행 패널의 시작(`start_now`)과 엔진 세션이 준비된 뒤의 시작(`SessionReady`)은 `Runs::start_with`를 부르기 바로 앞에 `StationSnapshot::next_run_monitor`를 읽어 `StartSession`으로 준다(`hbs_runs.md`의 「MON-FIX2」 절).
 - 화면 글과 공개 표면은 그대로다.
 - 시험: `tests/run/fx_live.rs`의 `the_next_run_of_an_id_shows_none_of_the_ended_runs_values`(번호 1의 끝난 모니터와 번호 2로 청한 다음 실행의 멈춤: 역할 읽기는 `쓸 수 없음(이 실행의 모니터 값 없음)`, 출력에 끝난 실행의 콘솔 줄 없음, 번호 2의 첫 배치가 그 값과 줄을 보임).
+
+## CSV 초안의 실행 (꾸러미 CSVD-G, ADR 0056)
+
+고른 테스트 파일의 지금 글에 `unconverted` 줄이 있으면 그 파일의 실행 입력은 `RunInputsReason::Draft`이고 확인은 `쓸 수 없음(<경로> · 초안(변환 안 된 줄 <n>))` / `Unavailable (<path> · Draft (<n> unconverted lines))`이다. 저장을 묻지 않는다(저장해도 돌지 않는다). 시작, 다시 실행, 조작의 시작, 계획 재생, 벤치의 시험 묶음이 같은 이유로 거부된다. 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`.

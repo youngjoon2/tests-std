@@ -28,6 +28,8 @@ mod lines;
 mod node;
 mod parse;
 mod scan;
+// The slot forms of a step (contract change SLOT-C, ADR 0067): words and the head line's value.
+pub mod slot;
 mod standard;
 mod value;
 mod view;

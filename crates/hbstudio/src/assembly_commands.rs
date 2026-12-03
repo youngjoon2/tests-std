@@ -401,6 +401,7 @@ impl Assembly {
                 });
             }
             crate::COMMAND_FORMAT_DOCUMENT => self.format_document(context, cx),
+            crate::COMMAND_CONVERT_LINE_AGAIN => self.convert_line_again(context, cx),
             crate::commands_part4::COMMAND_NEW_TEST => self.choose_new_test(cx),
             crate::COMMAND_CONVERSATION_ATTACH => self.conversation_command(
                 hbs_view_conversation::ConversationAction::ChooseAttachments,
@@ -478,6 +479,32 @@ impl Assembly {
             let _ = this.update(cx, |this, cx| this.formatted(id, revision, patches, cx));
         })
         .detach();
+    }
+
+    /// `편집기: 이 줄 다시 변환` (ADR 0056 decision 9, package CSVD-G): the active test tab's
+    /// source converts the `unconverted` line under its caret again. What it changes is one undo
+    /// step; what it refuses (another line, a `hold` line, rows that still do not convert) is the
+    /// view's notice with its reasons.
+    fn convert_line_again(&mut self, context: &CommandContext, cx: &mut Context<Self>) {
+        let Some(view) = context
+            .active_tab
+            .as_ref()
+            .and_then(|tab| self.source_view(tab))
+        else {
+            return;
+        };
+        if let Err(error) = view.update(cx, |view, cx| view.convert_line_again(cx)) {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    command_failed_text(
+                        command_title_in(crate::COMMAND_CONVERT_LINE_AGAIN, lang),
+                        &error.text_in(lang),
+                    )
+                },
+                cx,
+            );
+        }
     }
 
     fn formatted(

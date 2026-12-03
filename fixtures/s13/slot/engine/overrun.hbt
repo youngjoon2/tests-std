@@ -1,0 +1,13 @@
+uses can BUS_A
+uses can BUS_B
+uses can BUS_C
+test Overrun
+  step 1
+    slot 10 ms
+      expect BUS_B.frame id=0x100
+      expect BUS_C.frame id=0x100
+      never BUS_B.frame id=0x1FF
+    BUS_A.send id=0x100 data=hex"01"
+  step 2
+    slot 10 ms
+    BUS_A.send id=0x101 data=hex"01"

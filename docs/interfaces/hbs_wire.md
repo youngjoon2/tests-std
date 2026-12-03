@@ -1783,3 +1783,19 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 - **손 기준의 고침(판정 J132 2).** `fixtures/s11/calc/calc.run.jsonl`의 n 9(계산 값의 `let`)는 명령을 `"command":"calc.abs_diff@1","output":"value"`로 썼다(P2-C의 잘못). 기록 판 2부터 `let`의 명령은 객체 `"command":{"id":…,"output":…}`다(`hbs_record.md`의 「`let`의 원천」, `fixtures/s7/ends/`, 이 크레이트의 `end_lines`). CALC-N1 수정 회차 1이 그 한 줄을 계약 철자로 고쳤고(다른 바이트는 그대로), 시험은 그 줄을 그대로 견준다(`the_let_of_the_calc_record_reads_and_writes_as_its_hand_bytes`, `hbs_cli`의 `tests/calc/`).
 - **지식 정적 입력의 따르는 타입(CALC-N1, 리뷰 F5).** `static_input`의 명령 인자와 출력의 `ty`에 철자 셋이 더해졌다: 인자 `quantity`는 `"any_quantity"`, 인자 `like:<a>`와 출력 `like = "<a>"`는 `{"like":"<a>"}`, 출력 `like_unit = "<u>"`는 `{"like_unit":"<u>"}`다(`hbs_schema::ValueType`의 `AnyQuantity`, `Like`, `LikeUnit`). 계산 출력의 `origin`은 `"computed"`다. 스냅샷 판은 2 그대로다(`hbs_knowledge_mcp.md`의 「판 2의 넓힘」). 시험: `tests/knowledge`의 `the_static_input_carries_the_following_types_of_a_code_command`(철자와 복원).
 - 정책: `tools/policy/wire-fields.txt`에 `computed_from`, `suite_stop`, `bench_local_mismatch`, `computed_command`, `suite_selection`, `suite_entries`, `suite_duts`, `suite_invalid`, `no_address`를 더했다. 흔하거나 다른 크레이트가 철자로 쓰는 이름 `bench_local`, `suite`, `stop_on`, `arg`는 `wire-keys.txt`에 더했다(키로만 막는다. `from`, `detail`, `layer`, `unavailable`은 이미 있다).
+
+## SLOT-C: 기록 판 6의 줄 (계약 변경 SLOT-C, ADR 0067)
+
+`hbs_record.md`의 「기록 판 6」의 바이트다. 기록 줄의 멤버 이름은 이 크레이트가 짓는다(`line_write`, `line_read`): 그래서 판 6의 멤버가 여기와 `tools/policy/wire-fields.txt`에 선다. 쓰고 읽는 규칙은 8절 그대로이고 다음을 더한다. 구현은 꾸러미 SLOT-N2다.
+
+- **새 줄 `slot`.** 멤버의 차례: `k, n, step, length, anchor, nominal, lines_done, held_to?, overrun?, clock, source`. `length`와 넘긴 양은 ns 정수, `nominal`은 [시작, 끝] ns 배열, `lines_done`·`held_to`는 ns 정수다. `overrun`은 `{"by":<ns>,"cause":"<철자>","step"?:<단계>}`이고 `step`은 `cause`가 `lines`·`prepare`일 때만 있다. `held_to`와 `overrun`은 함께 서지 않는다. 시각 멤버가 있으므로 `clock`이 있다.
+- **`verdict`의 새 멤버.** `ordinal`(정수 1 이상)은 `mode` 바로 뒤, `read_late`(ns 정수, 0 포함)는 `gap` 뒤(`through` 앞)다. `mode`의 새 철자 `expect_at_end`, `notes`의 새 철자 `slot_overrun`(`stimulus_unconfirmed` 뒤).
+- **철자.** `anchor`: `start`, `grid`, `after_overrun`, `after_end_read`, `after_pause`. `cause`: `lines`, `prepare`, `arrival`, `paused`(`hbs_record::version6`의 표).
+- **판 5 앞의 읽는 쪽.** 이 단계의 코덱은 `slot` 줄을 `WrongType { field: "k" }`, 끝 읽기를 `WrongType { field: "mode" }`, 표지 `slot_overrun`을 `WrongType { field: "notes" }`로 거부하고, `ordinal`·`read_late`는 모르는 멤버(`unknown_fields`)다. SLOT-N2가 모두 읽고 쓴다.
+- **이름 목록.** 다른 단어와 겹치지 않는 멤버 이름 넷 `lines_done`, `held_to`, `ordinal`, `read_late`와 `overrun`을 `tools/policy/wire-fields.txt`에 더했다(이 크레이트 밖의 Rust 글자 값으로 쓰지 않는다). 흔한 낱말인 `length`, `anchor`, `nominal`, `by`, `cause`, `step`은 주도 세션이 `wire-keys.txt`에서 다룬다(`nominal`, `length`, `by`, `cause`, `step`은 이미 그 목록에 있다).
+
+| 파일 | 꼴 | 보는 것 |
+|---|---|---|
+| `fixtures/s13/slot/record6/v6.lines` | `hbs-lines 1 record` | 판 6의 머리와 줄 열여덟(`hbs_record.md`의 「기록 판 6」 손 기준) |
+
+- 이 꾸러미의 시험: `tests/slot_lines`의 `the_lines_of_version_6_are_not_read_in_this_stage`(위 「판 5 앞의 읽는 쪽」: `slot` 줄 열, 끝 읽기 둘, 표지 둘이 그 멤버로 거부됨). SLOT-N2가 그것을 줄마다의 읽기·쓰기 왕복으로 바꾼다.

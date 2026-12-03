@@ -27,6 +27,8 @@ mod streaming;
 mod value;
 // The new labels and values of record version 5 (contract change P2-C, ADR 0057-0059).
 pub mod version5;
+// The new line and labels of record version 6 (contract change SLOT-C, ADR 0067).
+pub mod version6;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

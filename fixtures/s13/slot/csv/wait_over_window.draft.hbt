@@ -1,0 +1,6 @@
+uses can BUS_B
+test 1
+  on fail continue
+  step 1
+    unconverted timing '1,1,WaitTime,waitTime=20,10,'
+    unconverted timing '1,1,ExpectCanRx,network=BUS_B;id=0x100;data=0102,,rx'

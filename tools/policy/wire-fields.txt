@@ -272,3 +272,12 @@ suite_entries
 suite_duts
 suite_invalid
 computed_command
+
+# Contract change SLOT-C (ADR 0067; hbs_wire.md, section SLOT-C): the members of record version 6
+# that are no common word: the `slot` line's instants and overrun, and the verdict line's place of
+# an ordered expectation and the lateness of an end read. Their other members are common keys.
+lines_done
+held_to
+overrun
+ordinal
+read_late

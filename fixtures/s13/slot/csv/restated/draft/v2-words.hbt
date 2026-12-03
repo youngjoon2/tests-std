@@ -1,0 +1,5 @@
+uses example.bench main
+test 1
+  on fail continue
+  step 1
+    main.set level=2 mode=fast

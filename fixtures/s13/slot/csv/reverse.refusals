@@ -1,0 +1,5 @@
+hbs-csv-refusals 1
+# The refusals of the conversion .hbt -> CSV of the slot fixtures (SLOT-C; scenario-csv.md "SLOT-C").
+# <file>:<line> <reason> <detail in English>
+no_continue.hbt:2 structure a CSV test goes on after a failure: write on fail continue
+within_full.hbt:7 structure a window at block position is no CSV slot: write slot

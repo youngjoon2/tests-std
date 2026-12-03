@@ -31,6 +31,9 @@ compile_error!(
 
 #[cfg(feature = "fixtures")]
 mod analysis;
+// Package CSVD-G: the CSV draft import in the app (ADR 0056).
+#[cfg(feature = "fixtures")]
+mod csv_draft;
 #[cfg(feature = "fixtures")]
 mod derived;
 #[cfg(feature = "fixtures")]

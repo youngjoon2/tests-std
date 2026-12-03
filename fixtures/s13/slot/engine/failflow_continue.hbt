@@ -1,0 +1,12 @@
+uses can BUS_A
+uses can BUS_B
+test Fail flow
+  on fail continue
+  step 1
+    slot 10 ms
+      never BUS_B.frame id=0x100
+    BUS_A.send id=0x100 data=hex"01"
+    wait 5 ms
+    BUS_A.send id=0x101 data=hex"01"
+  step 2
+    BUS_A.send id=0x102 data=hex"01"
