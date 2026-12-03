@@ -1,5 +1,14 @@
 # BOARD
-updated: 2026-12-03 | main@c95f9812(P3-N1 병합, push 전. origin 997706f6) → 전체 gate | 도는 것: E-1 수정 회차 1(n1, J204), P3-C2 수정 회차 1(n5, J206·J207). g1·g2·n4 비었음. 다음: P3-N2(엔진 세션, 별도 검토)·N3, P3-C3·C4, E-2~E-4
+updated: 2026-12-03 밤 | **정리하고 멈춤(소유자 「적당히하고 커밋 푸시해」)** | main@c95f9812(P3-N1까지, 전체 gate 후 push) | 도는 것 없음
+
+## 멈춘 지점 (2026-12-03 밤, 소유자 지시 「적당히하고 커밋 푸시해」)
+- main: P3-N1까지 병합(c95f9812). 전체 gate PASS 뒤 push.
+- 병합 대기(커밋됨, worktree 깨끗함, 다음에 첫 일):
+  1. **P3-C2** n5 `pkg/P3-C2` fea645f3: 별도 검토(J206) 뒤 수정 회차 1과 J207 fixture 고침 끝, 자기 gate PASS. 주도 세션이 차이를 읽고 → main 사본 핵심 gate → 병합 → 전체 gate.
+  2. **E-1** n1 `pkg/E-1` 05357a60: 별도 검토(J204) 뒤 수정 회차 1 커밋까지 끝, 자기 gate·자체 시험은 멈춤으로 결과 없음. 핵심 gate와 `tools	est-gate.ps1`을 다시 돌리고 차이를 읽어 병합(gate를 바꾸므로 병합 뒤 전체 gate와 자체 시험).
+- 그 뒤 차례: P3-N2(엔진 세션, 별도 검토; J207의 시험 예외 줄 삭제, 단계 거부 통합 시험), P3-N3(코덱·기록 판 7; `wire-keys.txt`의 흔한 낱말과 `outcome`·`reason`은 이 꾸러미에서), P3-C3(조작 상대 적합성, ADR 0063), P3-C4(제어 통로·비밀 저장소·ux 낱말), P3-N4~N7, P3-G1·G2, E-2~E-4(E-4에서 ADR 0069 끝 코드 표와 AGENTS.md 계층 표·Instruction-Rev), 3단계 끝 검토.
+- 수용 기준 초안: P3-C1 보고와 P3-C2 보고(두 회차)의 「리드에게 요청」.
+- 소유자 몫: ACC-7.22(화면·키보드·한글 입력기 확인), 순서 기대 가정 A1~A8의 팀 확인, 실장비 확인.
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -190,9 +199,9 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | SLOT-N2 | 엔진의 슬롯 실행, 기록 판 6, 내보내기, StatusWord, 거부 없앰 | g2, Opus | merged(main db58e7d8. 끝 33a1ee31, 별도 검토 회차 3, J189·J192·J194·J195) | — |
 | SLOT-G | 슬롯의 화면, SLOT-N3 기준 6, 계약 fixture 줄 번호 | g1, Opus | merged(main e69884a4. 끝 fa5405d1, J198) | — |
 | E-C | 사내 AllSigned PC의 Rust 네이티브 gate 계약과 비계, ADR 0069 | n1, Opus | merged(main a4a0c36c. 끝 5cf286f7, J200) | — |
-| E-1 | 네이티브 gate로 inputs·toolchain·paths·format(+J122 setup.md) | n1, Opus | 보고(359801d7) → 별도 검토 수정 필요(주요 2, 차단 없음) → 수정 회차 1(J204, 정책 우회 안 함) | E-2 |
+| E-1 | 네이티브 gate로 inputs·toolchain·paths·format(+J122 setup.md) | n1, Opus | 수정 회차 1 커밋(05357a60), gate·자체 시험 다시 돌려야 함 → 병합 대기 | E-2 |
 | P3-C1 | 3단계 계약 1: 세션 자원·집계·아티팩트 선언, secret, update·h.state, ADR 0061·0062 | n4, Opus | merged(main 997706f6. 끝 3ba155ca, J202) | — |
-| P3-C2 | 3단계 계약 2: 묶음 E, basis, 아티팩트, 기록 판 7, 엔진의 세션 몫 | n5, Opus | 보고(d3039a4d) → 별도 검토 수정 필요(주요 5) → 수정 회차 1(J206, +fixture J207) | P3-N2·N3·N4·N6 |
+| P3-C2 | 3단계 계약 2: 묶음 E, basis, 아티팩트, 기록 판 7, 엔진의 세션 몫 | n5, Opus | 수정 회차 1 끝(fea645f3, 자기 gate PASS) → 병합 대기 | P3-N2·N3·N4·N6 |
 | P3-N1 | 3단계 구현 1: 선언과 언어(schema·catalog·script·plan·workspace), 단계 거부 | g1, Opus | merged(main c95f9812. 끝 4903592c, J207) | — |
 | DOC-REV | 문서 정리(J151~J198의 문서 몫, 설계 6.7, 이어받기 안내, 소유자 확인 목록) | n5, Opus | merged(main 8ad22ed8. 끝 3057e235, J201) | — |
 | REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | n5, Opus | merged(main a56b2e76. 끝 9d37eb62, J170) | 문서 둘(문서 정리) |

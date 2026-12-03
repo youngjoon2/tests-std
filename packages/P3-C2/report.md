@@ -1,158 +1,105 @@
-# P3-C2 보고
+# P3-C2 보고 (수정 회차 1)
 - rev: 24 | package: P3-C2 | status: done
-- branch: pkg/P3-C2 | commit: d3039a4df45faeeb0d95cf7ab41b796990b6e0ef | gate: PASS
+- branch: pkg/P3-C2 | commit: fea645f3a17330fdd75f7d48fab43f8a3ed812db | gate: PASS
+- 커밋을 둘 더했다: 211a4cdb1(J206), fea645f3a(J207). 앞 커밋은 다시 쓰지 않았다.
 
 ## 변경 요약
-- **ADR(보호 경로, 허락됨).**
-  - 0061에 「전송·기록·호스트의 결정」(결정 16~23)을 더했다: 묶음 E, 안전 계획의 세션 항목, 세션의 기록, `basis`의 바이트와 판정, 아티팩트의 자리와 잼, 표 파일, J199 상수, 판 7.
-  - 0062에 「가림의 바이트와 기록」(결정 10~13)을 더했다: 표지, 전송, 가림 규칙, 머리 `secrets`.
-  - 두 ADR의 상태 줄이 이 새 절을 가리킨다.
-- **설계(보호 경로, 허락됨).**
-  - 4장: 코드 명령 매니페스트의 `artifacts`·`secret`, 묶음 E 요약, J199의 30 s.
-  - 7장: 세션의 안전 계획 문단.
-  - README: 「3단계 계약 2」 묶음.
-- **계약 문서**(모두 각 파일의 새 절).
-  - `hbs_wire.md`「P3-C2」: 묶음 E 표, 앞 묶음 몸에 더하는 멤버, 가상 시간 V7·V8, `basis`, 아티팩트, 비밀(전송·표지·가림), 표 인자, 판 7 줄의 바이트, 가림 목록, 손 기준.
-  - `hbs_record.md`「기록 판 7」, `hbs_engine.md`「P3-C2」, `hbs_run_store.md`「P3-C2」, `hbs_adapter.md`·`hbs_link.md`·`hbs_cli.md`「P3-C2」.
-  - `hbs_rpc.md`: 「바뀌지 않음」 한 문단.
-  - `docs/architecture/interfaces.md` 3.14절, `fixtures/README.md`의 s15 절.
-- **골격 코드.**
-  - `hbs_wire::session`: 묶음 E 몸의 자료, 메서드 이름, `ArgSlot`, `Basis`, `ArtifactReport`, `SafeSession`.
-  - `hbs_wire::secret`: 표지 글(진짜), `redact`(골격).
-  - `hbs_record::version7`: `SessionWord`, `ArtifactOutcome`, `ArtifactEvent`, `Basis`, `SecretMarker`, `SecretsHeader`과 철자 상수.
-  - `hbs_engine::resources`: `SessionSerial`(진짜 `r<n>`), `aggregate_cover`(골격).
-  - `hbs_run_store::artifacts`: 상수, `create_artifact_dir`·`measure_artifact`(골격).
-  - `hbs_link::PACK_START_DEADLINE_MS = 30_000`.
-  - 골격이 아직 없는 몫은 `NotInThisStage`를 돌려준다.
-- **손 fixture**(모두 판 필드 있음).
-  - `fixtures/s15/bundle_e/`: `session.transcript`, `bench.transcript`, `variants.lines`.
-  - `fixtures/s15/record7/`: `v7.lines`, `record-version.cases`, `digests.txt`, `files.txt`.
-  - `fixtures/s15/aggregate/basis.cases`.
-  - `fixtures/s15/artifacts/`: `outcomes.cases`, `trace.csv`, `dump.txt`.
-  - `fixtures/s15/secret/redact.cases`.
-- **정책.** `tools/policy/wire-fields.txt`에 메서드 이름 다섯과 `session_id`, `artifact_dir`를 더했다.
-- **시험.**
-  - 단위 시험: 철자와 골격.
-  - `hbs_wire` `tests/bundle_e`, `tests/record7`, `tests/secret_cases`.
-  - `hbs_engine` `tests/resources`, `hbs_run_store` `tests/artifacts`.
-  - `hbs_link` `tests/surface`의 상수 시험.
+**fix.md 항목마다 한 일(모두 고침)**
+1. **F1 세션 이름의 범위.**
+   - `SessionSerial`(`r<n>`)은 이제 실행마다가 아니라 엔진의 세션 하나에서 1부터 이어 세고 다시 쓰지 않는다.
+     - 시뮬레이션 실행과 명령줄 벤치 실행: 그 실행 하나.
+     - 엔진 제어의 벤치 세션: `bench.connect`부터 끝까지의 모든 실행과 수동 조작.
+     - 그래서 한 어댑터 연결의 수명 안에서 한 이름은 한 세션만 가리킨다.
+   - 어댑터의 세션 표: 시작을 받은 순간 넣고, 정지의 답 뒤나 장치를 닫을 때 뺀다. `SESSIONS_MAX` 64는 표에 든 세션(시작 중, 도는 것, 정지 전의 끝난 것)을 센다.
+   - 고친 곳: `hbs_wire.md`, `hbs_engine.md`, `hbs_adapter.md`, `resources.rs`·`session.rs`의 주석, ADR 0061 결정 24.
+2. **F2 안전화가 멈추지 못한 세션.**
+   - 기록 판 7의 접기에 「세션 끝」을 더했다. 실행이 받은 `done` 정지로 끝나지 않은 세션마다, 마지막 사실로 행 하나를 짓는다.
+     - 끝 상태는 `commanded`(어댑터가 멈췄거나 끝났다고 말함), `failed`(정지를 해 봤는데 돈다), `unknown` 가운데 하나다.
+     - 행은 `version7::SessionEndRow`, `RunResult::session_ends`다.
+     - `confirmed`는 없다. 엔진에 확인 읽기가 없다(HB-17).
+   - 행은 채널의 끝 상태처럼 종료 코드에 든다(벤치 4, 시뮬레이션 2).
+   - 손 사례 `fixtures/s15/record7/session-ends.cases`(14개)를 더했다. 시험 `the_session_end_cases_keep_the_rule`은 규칙을 다시 지어 견준다.
+   - 고친 곳: `hbs_record.md`, `hbs_engine.md`, 설계 7장, ADR 결정 25, `quality-rules.md` HB-17.
+3. **F3 `safe` 줄의 까닭.**
+   - `sessions` 원소는 `{session_id, commanded, state, reason?}`이다. `reason`은 채널의 것과 같은 `{kind, text?}`이고 받은 원문 그대로다(`version7::SafeSessionLine`).
+   - `v7.lines`의 safe 줄에 멈춤, 까닭이 든 실패, `null`/`unknown` 셋을 실었다.
+   - 시험 `tests/record7`이 원소의 차례와 까닭이 있는지 본다.
+4. **F4 답에서 결과로의 표.**
+   - `SessionReply`에 `outcome`(`done`, 장비의 `rejected`, `failed`)을 맨 앞에 더했다. 두 대화록과 변형 줄의 모든 세션 답에도 넣었다.
+   - 변형 줄에 「장비가 거절한 시작」을 더해 25줄이 되었다.
+   - `hbs_cli.md`에 「세션 메서드의 답」 표(11.1절 꼴)를 더했다.
+   - `hbs_engine.md`에 「시작의 결과」 표를 더했다: 모든 결과(`refused`, `not_sent` 셋, `adapter_rejected`, 장비 거절·실패, `done`, `unknown`)에서 핸들과 세션 항목을 어떻게 하는지.
+   - 받는 쪽 규칙(모두 알아듣지 못함):
+     - 모르는 상태 철자.
+     - 표에 맞지 않는 답.
+     - 계획과 어긋나는 `sessions`. 이 경우 답 전체가 알아듣지 못함이다.
+     - 알아듣지 못한 사건.
+   - 대화록 시험이 세션 답이 `outcome, state`로 시작하는지 본다. ADR 결정 27.
+5. **F5 비밀 가림.**
+   - 가림은 글 하나에 건다: 타입 있는 몸의 글 멤버, 일지와 stderr의 줄, `hbs.exe` 자신의 stdout·stderr. 직렬화한 JSON 바이트에는 걸지 않는다.
+   - 찾는 꼴은 넷이다: UTF-8 글, 그 JSON 이스케이프, 소문자 16진, 대문자 16진. `bytes` 값은 푼 바이트로 센다.
+   - 이미 있는 표지 글은 통째로 옮기고 안을 찾지 않는다.
+   - `REDACT_MIN_BYTES` = 4보다 짧은 값(빈 값 포함)은 글에서 찾지 않는다.
+   - 자르기는 가린 뒤에 한다.
+   - 이름 붙은 한계 L-SECRET-SHORT, L-SECRET-ESCAPED를 더했다.
+   - `redact.cases`는 판 2, 사례 14개다.
+   - 고친 곳: `hbs_wire.md`, `secret.rs`, ADR 0062 결정 14·15, `hbs_link.md`.
+6. **F6 경로의 마디.** 잼은 실행 폴더 아래의 모든 마디(`artifacts`, 호출 폴더, 파일)에서 링크와 재분석 지점을 따라가지 않는다. 마디마다 연 핸들로 다음 마디를 연다. 걸리면 `detail` `outside_run_folder`다. `outcomes.cases`에 사례를 하나 더해 11개가 되었다. 고친 곳: `hbs_run_store.md`, `artifacts.rs`, `hbs_record.md`의 detail 낱말.
+7. **F7 가림 시험.** `the_hand_cases_are_what_the_rule_gives`가 규칙(왼쪽부터, 긴 꼴 먼저, 표지 건너뜀, 최소 길이)을 시험 안에서 다시 지어 출력과 수를 그대로 견준다. 「왼쪽 먼저」 사례를 더했다.
+8. **F8 주석.** `ArtifactEvent`의 `reported`(보고가 있고 `saved`가 아닌 모든 결과)와 `step`(엔진의 해제와 안전화)의 주석을 계약에 맞췄다.
+9. **F9 다이제스트.** `hbs_run_store` 시험 `the_digest_sample_is_its_text_and_the_record_cites_it`를 더했다. 견본이 그 해시한 글의 SHA-256이고, 줄의 낱말 차례가 맞고, 판 7 머리 둘이 그 값을 쓰는지 본다.
+
+**계약의 문제 10~14**
+10. **걸려 있는 시작.** 어댑터가 시작을 받은 순간 id를 표에 넣는다. 그래서 진행 중인 시작은 안전화나 EOF를 비켜 가지 않고, 끝나거나 취소된 뒤 멈춘다. 모르면 `unknown`이고 정지를 시도한다. 고친 곳: `hbs_adapter.md`, `hbs_engine.md`, ADR 결정 28.
+11. **안전 계획 상한.** `SAFE_PLAN_ENTRIES_MAX` = 128을 엔진 상수로 두었다. 넘는 시작 하나만 `not_sent`(`safe_plan_full`)이고 실행은 안전화하지 않는다. 저장된 판은 그대로 온전하다. ADR 결정 29.
+12. **가림의 한계.** 위 5와 같다. 정한 규칙은 자르기 차례와 `hbs.exe` 출력이다. 이름 붙인 한계는 짧은 값과 이스케이프 꼴이다. UTF-8이 아닌 바이트는 16진 두 꼴만 찾는다.
+13. **아티팩트의 합과 여유.**
+   - `MAX_RUN_ARTIFACT_BYTES`는 잰 모든 파일의 합이다(결과와 상관없이).
+   - 선언 합이 남은 양을 넘거나, 여유가 선언 합 + `ARTIFACT_DISK_RESERVE_BYTES`(1 GiB, 기록의 몫)보다 작으면 그 호출은 `not_sent`(`artifact_space`)다.
+   - 팩이 선언 밖에 쓰는 것은 묶지 못한다고 적었다. ADR 결정 30.
+14. **HB-18.** `quality-rules.md` HB-18의 차례를 safe, kick, cancel과 credit, 세션의 정지, invoke로 고쳤다. ADR 결정 31.
+
+**J207: P3-C1 손 기준 셋을 바로잡음**(판 필드는 그대로, `fixtures/README.md`에 적음)
+- (a) `plan-refused.hbt`: `stop log`를 `wait 20 min` 앞(34행)으로 옮겼다. 33행까지의 바이트와 `plan-refused.diag`는 그대로다.
+- (b) `session.hbt`: 그룹에 `param port rig.bus`를 더하고 몸을 `port.unlock`, 부름을 `call unlock_with port=bus key=…`로 고쳤다. 7행부터 한 줄씩 밀렸다.
+- (c) `session.hbt`: 창을 `within 100 ms .. 1 s full`로 고쳤다.
+- gate가 이 파일들을 읽는 `hbs_plan`·`hbs_script`의 시험도 함께 돌렸다.
 
 ## 수용 기준별 근거
-1. **계약 문서의 예가 손 fixture로 있고 판 필드가 있다.**
-   - 대화록 둘(`hbs-transcript 1 bundle E`), 변형 몸 24(`hbs-lines 1 bundle E`), 판 7 손 기록(`hbs-lines 1 record`, 머리 둘과 줄 28), 가림 사례(`hbs-redact 1`)가 있다.
-   - 근거 사례(`hbs-basis 1`), 아티팩트 사례(`hbs-artifact-outcomes 1`), 다이제스트(`hbs-digests 1`)도 있다.
-   - 시험이 fixture를 계약 규칙에 대 본다:
-     - 시작 전에 세션 항목이 든 계획의 저장이 확인된다.
-     - 세션 항목이 동작 항목보다 먼저다. 판은 하나씩 오르고, 끝난 세션은 다음 계획에 없다.
-     - 안전의 답 `sessions`가 계획과 같다.
-     - 사건의 `seq`는 1부터 오른다. 자리와 비밀 값은 벤치에만 간다.
-     - 몸과 판 7 줄의 멤버가 계약 차례다. 아티팩트 결과마다 지니는 멤버가 맞다.
-     - 기록에 비밀 값이 없고 `redacted`의 수가 맞다.
-     - 가림·근거·잼 사례가 규칙의 차례를 지킨다.
-     - `files.txt`가 `hbs_files::digest`와 같다. 기록의 `SessionWord`가 레지스트리의 `SessionState`와 같다.
-2. **골격이 컴파일되고 기존 시험이 통과한다.** 다섯 크레이트의 clippy(`--all-targets -D warnings`)와 gate의 시험 단계가 통과했다.
-3. **핵심 gate PASS.** 아래 출력이다.
+- 계약 문서의 예가 손 fixture로 있고 판 필드가 있다. 이번 회차에 더한 것: `session-ends.cases`(`hbs-session-ends 1`), `redact.cases`(판 2), 변형 25줄, 잼 사례 11개, `v7.lines`의 safe 줄.
+- 골격은 컴파일된다. 기존 시험과 새 시험이 gate에서 통과했다.
+- 핵심 gate PASS(커밋 fea645f3a).
 
 ## 설계 결정과 이유
-- **`session_id`는 호스트가 짓는다(`r<n>`).** 초안은 어댑터가 준다고 했다. 시작 전에 안전 계획에 그 세션을 실어야 하므로 이름이 시작보다 먼저 있어야 한다(ADR 0061 결정 6).
-- **안전 계획의 꼴.**
-  - 세션 항목은 `SafePlanEntry.session_id?`(뒤에 붙음)이다.
-  - 답은 `channels`와 따로 `sessions` `{session_id, commanded, state, reason?}`에 싣는다.
-  - 모르는 id는 `unknown`이다. 멈췄다고 하지 않는다.
-  - 한 장치의 계획은 세션 항목, `stopped_by` 동작, 채널 항목의 차례다.
-  - 기록의 `safe` 줄에도 `sessions?`를 더했다.
-- **`basis` 꼴.** `{samples, lost, span:[from,to], clock}`이다. 초안의 `from_ns`·`to_ns` 대신 기록의 구간 꼴을 써서 기록과 같은 바이트로 했다.
-- **근거가 없는 답.** 근거가 없거나 구간이 뒤집힌 집계 답은 알아듣지 못함이다(결과 `unknown`, 그래서 판정 불가). 근거가 있으면 `lost>0`이거나 구간 길이가 창보다 짧을 때 `samples_lost`다. 어댑터 시계라 길이만 견준다. 그런 표본은 약한 표본의 규칙으로 다룬다.
-- **아티팩트 결과의 철자는 `saved`다.** `stored`는 안전 계획 답의 멤버라 `wire-fields.txt`가 `hbs_wire` 밖에서 막는다. 그래서 「저장됨」의 철자를 `saved`로 했다. 화면의 낱말은 그대로다.
-- **잼의 차례**(같은 파일이 두 결과에 들지 않게): 보통 파일 없음, 선언 한도 넘음, 실행 합 넘음, 못 읽음, 보고 없음, 불일치, 저장됨.
-- **아티팩트의 수와 자리.**
-  - 한 실행의 합은 `MAX_RUN_ARTIFACT_BYTES` 16 GiB다.
-  - 드라이브 여유가 부족하면 그 호출은 `not_sent`(`artifact_space`)다.
-  - `artifact_dir`는 `device.invoke`, `device.session_start`, `command.run` 모두 맨 뒤에 둔다.
-  - 시뮬레이터에는 자리를 주지 않는다. 시뮬레이션의 코드 명령에는 준다.
-- **표 인자.** 값은 호스트가 저장한 입력(`<out>\inputs\<64 hex>`)의 절대 경로이고 `as` `path`다. 표는 10만 행까지라 한 줄에 실을 수 없다. 기록에는 쓴 경로와 머리의 `table` 입력이 남는다. 다이제스트에는 `listed_dut` 뒤, `registry` 앞에 `table` 줄이 선다. 견본은 `853a64cc…5723`이고 `sha256sum`과 `Get-FileHash`로 따로 세어 같았다.
-- **비밀.**
-  - 벤치에는 값이 `{"value":…,"as":"text"}`로 간다.
-  - 시뮬레이션에는 표지 `{"secret":…}`가 간다. 민감한 값은 `{"sensitive":"<역할>.<읽기>"}`다(이름의 모양에서 뜻을 읽지 않으려고 멤버를 갈랐다).
-  - 글 안의 표지는 `[secret:…]`·`[sensitive:…]`이다.
-  - 가림은 값의 바이트, 소문자 16진, 대문자 16진을 왼쪽부터, 긴 값부터 바꾼다. 줄의 `redacted`가 바꾼 수다.
-- **세션의 기록은 `resource` 줄을 넓혔다**(P3-C1 초안대로). `op`에 `update`·`ended`, 결과에 동작 줄의 철자, `t`/`at`/`state`/`values` 등을 더했다. 세션의 실패나 `unknown`은 결과의 경고이고 판정과 종료 코드를 바꾸지 않는다. 내보내기 판은 바꾸지 않았다(아티팩트를 내보내기에 싣는 것은 P3-G2의 요청).
-- **어댑터의 처리 차례.** `device.session_stop`은 Flow와 Normal 사이(`SessionStop`)다. RPC 칸은 그대로다.
-- **J199.** `PACK_START_DEADLINE_MS` = 30 s(LOAD-10의 최장 5.3 s의 다섯 배 남짓, 측정 근거는 없다고 ADR에 적음). 시작하지 못한 팩의 명령은 `not_sent`(`pack_unavailable`)다.
-- **앞 타입은 건드리지 않았다.** `Method`·`ResourceEvent` 같은 앞 타입에 갈래와 멤버를 더하지 않았다(P2-C·SLOT-C의 전례). 그 목록은 각 문서에 적었다.
+- **세션 답의 `outcome`.** 세션 답에 `outcome`을 더했다. 장비의 거절을 `device.invoke`와 같은 자리에서 받아야 결과 철자 일곱을 모두 전송에서 얻는다. 어댑터가 장비 전에 거절한 것은 지금처럼 오류 답이다.
+- **세션 끝 행.** 세션 끝을 새 줄 종류가 아니라 접기 규칙으로 두었다. 엔진이 쓰는 줄은 그대로이고, 기록의 사실(정지, 끝남, 안전 답)에서 결과를 짓는다. 그래서 확인 없는 「stopped」는 `commanded` 낱말로 드러난다.
+- **이름의 범위.** 이름 범위를 실행마다로 두지 않았다. 앞 실행의 `unknown` 세션이 같은 연결에 남아 있을 수 있으므로, 연결 수명을 덮는 엔진 세션 단위가 필요하다.
+- **안전 계획 상한.** 상한에 닿은 시작은 엔진이 보내지 않는다. 그 세션 없이도 저장된 판이 온전하므로 실행 전체의 안전화는 과하다.
 
 ## gate 출력
 ```
 [gate] START clippy
 [gate] Clippy pass: non-test targets, unwrap family forbidden
 [gate] Clippy pass: all targets
-[gate] Compiled sources: 1714 file(s) from 27 dep-info file(s); all among the files the scans cover, every .rs file scanned with its crate; 614 compile-time read(s) of files outside their crate, each named in its source (not checked for the unresolved readers [hbs_bench])
+[gate] Compiled sources: 2748 file(s) from 41 dep-info file(s); all among the files the scans cover, every .rs file scanned with its crate; 729 compile-time read(s) of files outside their crate, each named in its source (not checked for the unresolved readers [hbs_bench])
 [gate] START tests
 [gate] PASS (core: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)
 ```
-첫 두 회차는 FAIL이었다.
-- `[scans]`: `version7.rs` 시험의 JSON 키 글자 `"k"`. 글자 없이 고쳤다.
-- `[clippy]`: 시험의 `type_complexity`. 타입 별칭으로 고쳤다.
-- 이 PASS는 커밋 d3039a4df의 것이다.
 
 ## 계약과 다른 점, 남은 것
-- 범위 밖이라 쓰지 못한 문서가 있다. 규칙은 범위 안 문서에 적었다.
-  - `hbs_plan.md`: `PlanInput`의 표 파일 멤버, 사전 점검 `artifact-space`.
-  - `hbs_files.md` 29.3: `table` 줄.
-  - `hbs_bench.md` 35절: 코드 명령 매니페스트의 `artifacts`·`secret` 키(설계 4장과 `hbs_wire.md`에 적음).
-  - `hbs_schema.md`: `InconclusiveReason::SamplesLost`.
-  - `hbs_sim.md`: 시뮬레이터 호스트의 V7·V8을 가리키는 줄.
-  - 코드 지도: 새 모듈과 시험의 수.
-- `device-protocol.md`는 저장소에 없어서 만들지 않았다. 묶음 E는 `hbs_wire.md`에 두었다.
-- `ux.md` 3절의 낱말은 P3-C4다.
-- 시험 `the_added_spellings_are_not_read_by_the_earlier_labels`는 P3-N3이 철자를 라벨로 옮기면 바뀐다.
+- 범위 밖 문서는 앞 보고의 목록 그대로다(`hbs_plan.md`, `hbs_files.md` 29.3, `hbs_bench.md` 35절, `hbs_schema.md`, `hbs_sim.md`, 코드 지도). 이번에 더할 것이 둘 있다.
+  - `ux.md` 3절: 「세션 끝」 행의 낱말. 채널의 끝 상태 낱말을 쓴다(P3-C4).
+  - `hbs_plan.md`의 `hbs_plan.md` 「P3-C1」: `plan-refused.hbt`의 줄 수 설명. 바뀐 줄 번호는 34~36행뿐이고 진단 표는 그대로다.
+- 저장소가 8바이트보다 짧은 비밀을 거부하는 규칙은 P3-C4의 몫이다(본문에는 「그보다 짧은 비밀을 받지 않는다」로 적었다).
 
 ## 의존성과 lock 변경
 없음.
 
 ## 리드에게 요청
-1. **범위 밖 문서의 반영**(위 「남은 것」). `wire-keys.txt`에 흔한 낱말을 넣어 주십시오: `session`, `state`, `seq`, `basis`, `span`, `samples`, `lost`, `artifacts`, `bytes`, `sha256`, `digest`, `reported`, `sessions`, `secret`, `sensitive`, `secrets`, `store`, `names`, `redacted`, `media`, `at`.
-2. **Fable 별도 검토에서 볼 곳.**
-   - 시작 전 계획 저장과 세션 항목의 차례: `hbs_engine.md`「P3-C2」, `hbs_wire.md`의 「앞 묶음의 몸에 더하는 멤버」, `hbs_adapter.md`「P3-C2」.
-   - 모든 종료 경로와 `unknown`의 유지: 엔진 표.
-   - 안전 전용 재시작 뒤 `stopped_by`.
-   - 근거 없는 답을 알아듣지 못함으로 받는 것.
-   - 아티팩트 잼의 경로 규칙(재분석 지점, 장치 이름)과 결과의 차례.
-   - 가림의 자리와 L-SECRET-DERIVED.
-   - 비밀의 시뮬레이션 표지.
-   - 철자 `saved`.
-   - 30 s와 16 GiB의 수.
-3. **수용 기준 초안(지금 사실로 고침).**
-   - **P3-N2**(engine, sim, simhost; 별도 검토; 주입 시계)
-     - `CallKind` 세션 갈래, 세션 답·사건 입력.
-     - 시작 전 저장 답 뒤에만 시작한다. 저장이 실패하면 시작을 보내지 않고 17.10 안전화다.
-     - 계획에서 세션 항목이 먼저이고, 장비에 사는 세션이면 `stopped_by` 항목이 있다. 끝나면 그 항목을 뺀 새 판을 저장한다.
-     - 범위의 해제는 새것부터이고 「엔진이 해제」다.
-     - 종료 경로 표 전부에서 세션이 멈추거나 `unknown`으로 남는다.
-     - `h.state`는 사건으로 평가하고 폴링하지 않는다. `h.<필드>`는 `session_read`로 폴링한다.
-     - `aggregate_cover` 본문이 `basis.cases`를 지난다. `samples_lost`는 약한 표본 규칙이다.
-     - `InconclusiveReason::SamplesLost`(hbs_schema 범위 필요).
-     - 제품이 정의하지 않은 세션은 무장에서 energize 이상이다.
-     - 쌍둥이가 `session.timeline`의 호출마다 그 답과 사건을 낸다. simhost의 V7·V8로 `session.transcript`를 재생한다.
-     - 엔진 쪽 단계 거부를 없앤다.
-   - **P3-N3**(wire, record, run_store; 범위에 `hbs_adapter`·`hbs_cli`·`hbs_simhost`의 `Method` 짝 필요)
-     - 묶음 E와 앞 몸의 새 멤버의 코덱. `variants.lines` 19줄의 왕복과 거부 5줄의 그 멤버 거부.
-     - 대화록 둘의 왕복(`@HASH@`, `@TABLE@`, `*` 가림). `MASKED_TRANSCRIPT_FIELDS`에 `artifact_dir`.
-     - 판 7: `RECORD_VERSION` 7과 읽는 판 1~7, `v7.lines` 줄마다의 왕복.
-     - 판 1~6 속 판 7 줄은 `Misplaced`다. 접기 규칙 1~6.
-     - 정리가 `artifacts\`를 그 실행의 것으로 센다.
-   - **P3-N4**(adapter, link, cli; 별도 검토; 재생 상대)
-     - 어댑터의 세션 표와 `SessionStop` 차례. EOF와 `device.safe`에서 세션이 먼저 멈추고 일지 줄이 남는다. 모르는 id는 `not live unknown`이다.
-     - safe_only의 거부와 그 뒤 `stopped_by`로의 정지.
-     - `measure_artifact`·`create_artifact_dir`이 `outcomes.cases`를 지난다. 재분석 지점과 장치 이름은 열지 않는다.
-     - 근거·아티팩트·사건의 알아듣지 못함 대조.
-     - `redact`가 `redact.cases`를 지난다. 가짜 비밀이 기록·일지·제어 통로 어디에도 없다.
-     - 팩 프로세스가 실행 시작에 뜨고 호출 기한에 들지 않는다. 시작 실패는 `pack_unavailable`이다.
-     - 표 파일의 적재, 입력 `table`, 다이제스트 견본 `853a64cc…`.
-     - 드라이브 여유가 부족하면 `artifact_space`다.
-   - **P3-N6**(machine_store, cli secret)
-     - 값이 어디에도 없다.
-     - 사전 점검 `secret-not-set`(이름)과 `artifact-space`. hbs_plan 범위가 필요하다.
-     - 시뮬레이션은 저장소를 읽지 않고 머리가 `not_read`다. 벤치의 머리는 `read`와 이름들이다.
+1. **수용 기준 초안에 더할 것.**
+   - P3-N2: 「시작의 결과」 표, 엔진 세션 단위의 일련, `SAFE_PLAN_ENTRIES_MAX`.
+   - P3-N3: 판 7의 접기에 「세션 끝」 행과 종료 코드(`session-ends.cases`), `safe` 줄 `sessions`의 `reason`, 세션 답 `outcome`의 코덱(변형 25줄).
+   - P3-N4: 「세션 메서드의 답」 표, `redact.cases` 판 2, 잼의 마디 규칙과 `outside_run_folder`, 합과 여유의 `artifact_space`, 어댑터가 받는 순간 표에 넣는 규칙.
+2. **`wire-keys.txt`.** 앞 목록에 `outcome`, `reason`을 더해 주십시오(이미 있으면 그대로).
 
-REPORT P3-C2 d3039a4df45faeeb0d95cf7ab41b796990b6e0ef gate=PASS
+REPORT P3-C2 fea645f3a17330fdd75f7d48fab43f8a3ed812db gate=PASS
