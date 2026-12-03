@@ -1,6 +1,6 @@
 # 실행 구조
 
-main `20eff48` 기준. 뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다(두 번째 블랙박스 검토의 고침 BB2-FIX와 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef9`의 코드로 맞췄다. 독립 리뷰 FU3-REVIEW 뒤의 고침 FU3-CONF, FU3-FIX-B, FU3-FIX-C, FU3-FIX-A의 몫은 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄다. 외부 패키지의 소스를 저장소에 담은 꾸러미 VENDOR의 몫(6.3절, 6.4절)은 꾸러미 VENDOR-DOC가 main `6288a539`로 맞췄다).
+main `20eff48` 기준. 뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다(두 번째 블랙박스 검토의 고침 BB2-FIX와 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef9`의 코드로 맞췄다. 독립 리뷰 FU3-REVIEW 뒤의 고침 FU3-CONF, FU3-FIX-B, FU3-FIX-C, FU3-FIX-A의 몫은 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄다. 외부 패키지의 소스를 저장소에 담은 꾸러미 VENDOR의 몫(6.3절, 6.4절)은 꾸러미 VENDOR-DOC가 main `6288a539`로 맞췄다. 벤치의 로컬 층을 앱이 보내고 쓰는 꾸러미 LB-G의 몫(4.5절, 5.1절)은 문서 정리 꾸러미 DOC-REV가 main `e69884a4`의 코드로 맞췄다).
 
 지금 트리가 실제로 도는 방식을 한데 적은 지도다: 떠 있는 프로세스와 그것을 띄우는 자리(1절), 프로세스 사이의 통로(2절), 프로세스마다의 스레드(3절), 사용자의 동작 하나가 지나는 크레이트(4절), 디스크에 남는 상태(5절), 빌드와 설치 배치(6절), 시계(7절). 규범이 아니다. 지켜야 할 규칙은 [overview.md](overview.md)의 DR-1~DR-8과 I1~I15이고, 뜻과 이유는 [설계](../design/README.md)와 계약 문서(`docs/interfaces/`)에 있다. 여기서는 그 절로 링크하고, 코드가 규칙을 어디서 지키는지만 번호로 가리킨다. 크레이트 안의 파일마다의 지도는 [code-map/pure.md](code-map/pure.md), [code-map/io.md](code-map/io.md), [code-map/app.md](code-map/app.md)이고, 그 색인은 [code-map/README.md](code-map/README.md)다.
 
@@ -214,7 +214,7 @@ flowchart TD
 
 ### 4.5 벤치 실행 (무장, 가드, 안전 계획, 정지와 두 번째 정지)
 
-1. 벤치 화면(`hbs_view_bench` `src/setup.rs`)과 `hbstudio` `src/assembly_bench.rs`가 사전 점검(`bench.preflight`), 탐색(`bench.discover`, 장비를 열지 않는다), 연결(`bench.connect`)을 시킨다. 요청은 `hbs_station` `src/bench.rs` → `hbs_engine_client`의 `BenchControl`로 간다.
+1. 벤치 화면(`hbs_view_bench` `src/setup.rs`)과 `hbstudio` `src/assembly_bench.rs`가 사전 점검(`bench.preflight`), 탐색(`bench.discover`, 장비를 열지 않는다), 연결(`bench.connect`)을 시킨다. 요청은 `hbs_station` `src/bench.rs` → `hbs_engine_client`의 `BenchControl`로 간다. 앱이 보내는 벤치는 저장된 두 층이다(ADR 0057, 꾸러미 LB-G): `hbs_workspace` `src/bench_pins.rs`의 `saved_bench_files`가 백그라운드에서 벤치 파일, 곁의 로컬 층(그 이름의 항목이 있을 때), DUT 프로필 사슬을 읽어 경로와 다이제스트로 고정한다. 그 자리에 로컬 층이 있는데 읽지 못하면 그 누름은 오류로 끝나고 엔진에 아무것도 가지 않는다(공용 층만 보내지 않는다). 엔진은 로컬 층을 자기 자리에서 다시 읽고, 앱이 본 것과 다르면 `bench_local_mismatch`로 거부한다.
 2. 엔진: 벤치 제어를 밝힌 악수의 연결이면 `Service::start`가 `hbs-bench-session`을 띄운다. 연결은 `hbs_cli` `src/bench/interactive.rs`의 `connect` → `before_lock`(고아 처리, 남은 통전 의도 읽기) → `src/bench/execute.rs`의 `Declarations::open`: 접속점마다 어댑터를 띄워 `initialize`하고 장비를 잠근다(`src/bench/connection.rs`의 `DriverHost::start`, `MachineLocks::acquire` → `locks.json`). 띄우는 허락은 제품 팩의 확인이나 지금 다이제스트의 허용뿐이고, 아니면 띄우기 전에 거부한다(`AdapterAdmission`). 그다음 `device.open`(신원 질의만)을 보내고, 장비를 역할에 묶을 때(`bind`) Job 확인(`hbs_rpc::containment`)을 한다.
 3. 무장: 사람이 무장 대화상자(`hbs_view_bench` `src/approval.rs`)에서 → `bench.arm`. 엔진(`hbs_engine` `src/arming.rs`)이 보호(OVP, OCP, 워치독)를 넣고 받아들인 값을 되읽고, 안전 계획을 `device.safe_plan`으로 어댑터에 저장한다. 무장 중에는 절전을 막는다(`hbs_cli` `src/console.rs`, `SetThreadExecutionState`). 무장 토큰은 엔진 메모리에만 있다.
 4. 실행: `run.start`(대상 `bench`) → `hbs-bench-inputs`가 선택과 안전 지문을 다시 읽어 견준다 → `src/bench/drive.rs`의 `Drive`가 엔진 상태 기계를 돌린다. 장비 호출마다 가드(`hbs_engine` `src/guard.rs`)가 `CheckedCall`을 짓고, `hbs_link`의 `EndpointHost::invoke` → 어댑터 → `hbs_transport` → 장비로 간다. 전원을 넣는 호출 앞에 통전 의도를 적고 확인되면 지운다(`SafetyEffect::Journal` → `hbs_cli` `src/machine.rs`의 `persist_journal` → `energize.json`).
@@ -324,6 +324,7 @@ flowchart TD
 
 - 파일의 종류는 이름으로만 정한다(`hbs_files` `src/kind.rs`의 `FileKind`: `.type.toml`, `.driver.toml`, `pack.toml`, `csv-map.toml`도 있다. `.bench.local.toml`을 `.bench.toml`보다 먼저 본다). 내용을 읽지 않는다.
 - 벤치의 로컬 층(ADR 0057)의 자리는 공용 층 곁 하나뿐이다(`hbs_files` `src/bench_layers.rs`). 엔진(`hbs_cli` `src/bench/layers.rs`)이 벤치를 쓸 때마다 두 층을 읽어 합친다. 로컬 층이 「없음」은 그 폴더에 그 이름의 항목이 없을 때뿐이다(판정 J131). 이름이 있는데 읽지 못하면(대상이 없는 링크 포함) 또는 폴더에 닿지 못하면 그 벤치를 쓰는 일이 원인과 함께 거부되고, 공용 층만으로 진행하지 않는다.
+- 앱의 벤치 쪽 「이 PC」 구역(`hbs_workspace` `src/bench_local.rs`의 `LocalSection`, 화면은 `hbs_view_bench` `src/editor.rs`, 꾸러미 LB-G)이 로컬 층을 쓰는 유일한 앱의 자리다. 행은 벤치가 선언한 장비마다 네 키(`address`, `unit`, `expect`, `settings`)이고 두 층이 만든 값과 그 값을 쓴 층을 보인다. 확정하면 저장 단계 없이 곧바로 쓴다(판정 J151의 결정 3): 백그라운드에서 그 키 하나를 범위 패치로 고친 바이트를 엔진처럼 복호하고 공용 층과 합쳐 본 뒤, 없던 파일은 새로 만들고 있던 파일은 디스크의 바이트가 읽은 그대로일 때만 바꾼다(아니면 저장 거부의 까닭을 보인다). 빈 값은 그 키를 지운다. 안전 항목이 읽기 전용일 때(무장 중 같은 벤치 파일의 규칙)와 로컬 층의 문서 탭에 저장 안 된 편집이 있을 때는 쓰지 않고 이유를 보인다. 읽거나 복호하거나 합치지 못한 로컬 층은 원인과 함께 보이고 쓰지 않는다. 쓴 뒤 그 층의 깨끗한 문서는 다시 읽힌다. 탐색에서 로컬 층 파일은 그 벤치 파일 행 아래의 자식 행 `이 PC`다(`hbs_view_explorer` `src/rows.rs`).
 - 새 프로젝트는 `hbs_workspace` `src/new_project.rs`가 짓는다(`hbstudio.toml`, DUT 프로필, 시뮬레이션 모델, `start.hbt`, `.gitignore`, `.editorconfig`). 환영 쪽 예제는 `src/example.rs`가 `templates/welcome/`의 바이트를 컴파일 때 넣어 폴더 `hbstudio-example`에 쓴다.
 - 쓰는 것: 문서는 앱(`hbs_workspace` `Documents` → `hbs_files::save_file`)과 `hbs fmt`. 읽는 것: 앱, 엔진의 적재기, 지식 스냅샷을 짓는 앱.
 

@@ -32,7 +32,7 @@
 
 ## 3. 계약 목록
 
-번호는 다시 쓰지 않는다. 59는 7단계 뒤의 AI 조작(3.7절)이다. 2단계 개선(3.8절)과 키보드 단축키(3.9절)는 새 번호 없이 앞 계약을 넓힌다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다가 3단계 끝에 지웠다. 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔고 `legacy\`는 7단계에 없어졌다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
+번호는 다시 쓰지 않는다. 59는 7단계 뒤의 AI 조작(3.7절)이다. 2단계 개선(3.8절), 키보드 단축키(3.9절), 슬롯 기준 시간(3.10절), 디버거 팩의 적합성 상대(3.11절), 그 밖의 개선 물결의 넓힘(3.12절)은 새 번호 없이 앞 계약을 넓힌다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다가 3단계 끝에 지웠다. 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔고 `legacy\`는 7단계에 없어졌다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
 
 ### 3.1 유지한 계약
 
@@ -157,16 +157,16 @@
 
 | 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
-| 23, 35 | 벤치의 로컬 층: 공용 층 `schema = 2`(주소 선택), 로컬 층 `<이름>.bench.local.toml`의 복호와 두 층의 합침, 진단 종류 `local-key-not-allowed`·`local-device-unknown`, 두 층의 읽기 | `hbs_bench`(`local`), `hbs_files`(`bench_layers`) | `hbs_bench.md` 33절, `hbs_files.md` 41절 | 골격(P2-C) |
-| 23 | 실행 묶음 파일 `<이름>.suite.toml`의 복호, 파일 종류, 실행 입력 다이제스트의 줄 `suite`·`suite_scope` | `hbs_bench`(`suite`), `hbs_files` | `hbs_bench.md` 34절, `hbs_files.md` 41절 | 골격(P2-C) |
-| 24, 26, 35 | 넓힌 코드 명령 선언: 인자 `quantity`·`like:<인자>`, 출력 `type`·`like`·`like_unit`, 출처 `computed`, `command_vectors` | `hbs_bench`(매니페스트), `hbs_catalog` | `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」 | 계약(P2-C) |
-| 25 | 묶음 범위의 계획 노드(경로 마디 `suite`, `suite-scope-test`, `suite-entry-empty`), 따르는 차원과 계산 출처의 정적 검사 | `hbs_plan` | `hbs_plan.md`의 P2-C 두 절 | 계약(P2-C) |
-| 32a | 중단 정책(`StopOn`)과 묶음 범위의 실행, 계산 코드 명령의 실행(약한 근원은 판정 불가) | `hbs_engine` | `hbs_engine.md`의 P2-C 두 절 | 계약(P2-C) |
-| 33, 39 | 엔진 제어의 `bench_local`, 근거 출처 `bench_local`, `no_address`, `run.start`의 `suite`, 묶음 D의 계산 출력(시각 없음)과 `detail`, 계산 명령의 콜백 거부 | `hbs_wire` | `hbs_wire.md`의 「P2-C」 | 골격(P2-C) |
-| 53 | 기록 판 5: 두 층의 입력과 장비마다의 층, 묶음 머리와 `suite_stop` 줄, 근원 `from`·`computed_from`, 출처 `computed` | `hbs_record`, `hbs_wire`(기록 몫) | `hbs_record.md`의 「기록 판 5」 | 골격(P2-C) |
-| 50, 52 | 명령줄: `--suite`, 로컬 층의 진단 줄, 사전 점검의 주소 없음, 여러 폴더의 내보내기 | `hbs_cli` | `hbs_cli.md`의 P2-C 세 절 | 계약(P2-C) |
+| 23, 35 | 벤치의 로컬 층: 공용 층 `schema = 2`(주소 선택), 로컬 층 `<이름>.bench.local.toml`의 복호와 두 층의 합침, 진단 종류 `local-key-not-allowed`·`local-device-unknown`, 두 층의 읽기 | `hbs_bench`(`local`), `hbs_files`(`bench_layers`) | `hbs_bench.md` 33절, `hbs_files.md` 41절 | 골격(P2-C). 구현 병합(LB-N, main `41d2bc0`) |
+| 23 | 실행 묶음 파일 `<이름>.suite.toml`의 복호, 파일 종류, 실행 입력 다이제스트의 줄 `suite`·`suite_scope` | `hbs_bench`(`suite`), `hbs_files` | `hbs_bench.md` 34절, `hbs_files.md` 41절 | 골격(P2-C). 구현 병합(SUITE-N1, main `fd6dc87`) |
+| 24, 26, 35 | 넓힌 코드 명령 선언: 인자 `quantity`·`like:<인자>`, 출력 `type`·`like`·`like_unit`, 출처 `computed`, `command_vectors` | `hbs_bench`(매니페스트), `hbs_catalog` | `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」 | 계약(P2-C). 구현 병합(CALC-N1, main `fe88813`) |
+| 25 | 묶음 범위의 계획 노드(경로 마디 `suite`, `suite-scope-test`, `suite-entry-empty`), 따르는 차원과 계산 출처의 정적 검사 | `hbs_plan` | `hbs_plan.md`의 P2-C 두 절 | 계약(P2-C). 구현 병합(CALC-N1 `fe88813`, SUITE-N1 `fd6dc87`) |
+| 32a | 중단 정책(`StopOn`)과 묶음 범위의 실행, 계산 코드 명령의 실행(약한 근원은 판정 불가) | `hbs_engine` | `hbs_engine.md`의 P2-C 두 절 | 계약(P2-C). 구현 병합(CALC-N1 `fe88813`, SUITE-N1 `fd6dc87`) |
+| 33, 39 | 엔진 제어의 `bench_local`, 근거 출처 `bench_local`, `no_address`, `run.start`의 `suite`, 묶음 D의 계산 출력(시각 없음)과 `detail`, 계산 명령의 콜백 거부 | `hbs_wire` | `hbs_wire.md`의 「P2-C」 | 골격(P2-C). 구현 병합(CALC-N1 `fe88813`, LB-N `41d2bc0`, SUITE-N1 `fd6dc87`) |
+| 53 | 기록 판 5: 두 층의 입력과 장비마다의 층, 묶음 머리와 `suite_stop` 줄, 근원 `from`·`computed_from`, 출처 `computed` | `hbs_record`, `hbs_wire`(기록 몫) | `hbs_record.md`의 「기록 판 5」 | 골격(P2-C). 구현 병합(판 5를 처음 쓴 CALC-N1 `fe88813`, LB-N `41d2bc0`, SUITE-N1 `fd6dc87`) |
+| 50, 52 | 명령줄: `--suite`, 로컬 층의 진단 줄, 사전 점검의 주소 없음, 여러 폴더의 내보내기 | `hbs_cli` | `hbs_cli.md`의 P2-C 세 절 | 계약(P2-C). 구현 병합(LB-N `41d2bc0`, SUITE-N2 `9b230f7`) |
 | 39 | 계산 코드 명령 팩 `calc`(명령 열둘, 실패의 까닭 여덟)와 그 프로그램, 손 계산 벡터 | `hbs_cmd_calc`(CALC-N2가 만들었다), `packs\calc` | `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | 계약(P2-C). 구현(CALC-N2: 프로그램, 손 계산 벡터, 제품 자리의 확인, 앱 실행 폴더의 `packs\calc\bin\`) |
-| 36, 37, 38 | 상태 낱말(출처 `계산`, 근거의 출처 `벤치 로컬 층`, `묶음 중단`, `묶음 준비 실패`, `주소 없음`)과 라벨(`BenchLayer`, `StopOn`), 모델과 화면의 몫 | `hbs_schema`, `hbs_station`, `hbs_runs`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_explorer` | [ux.md](../spec/ux.md) 3절, [glossary.md](../spec/glossary.md), 각 크레이트 문서의 P2-C 절 | 골격(P2-C: `hbs_schema`의 낱말과 라벨), 모델과 화면은 계약 |
+| 36, 37, 38 | 상태 낱말(출처 `계산`, 근거의 출처 `벤치 로컬 층`, `묶음 중단`, `묶음 준비 실패`, `주소 없음`)과 라벨(`BenchLayer`, `StopOn`), 모델과 화면의 몫 | `hbs_schema`, `hbs_station`, `hbs_runs`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_explorer` | [ux.md](../spec/ux.md) 3절, [glossary.md](../spec/glossary.md), 각 크레이트 문서의 P2-C 절 | 골격(P2-C: `hbs_schema`의 낱말과 라벨), 모델과 화면은 계약. 구현 병합(LB-G `bb8e327`, SUITE-G `2c6cec2`, CALC-G `b5cd2fa`) |
 
 - "골격"은 설명 문서와 컴파일되는 골격(몸은 「이 단계에 없음」)과 fixture가 있는 행이고, "계약"은 설명 문서와 fixture만 있는 행이다. 골격의 「이 단계에 없음」은 구현 꾸러미가 지운다.
 
@@ -176,14 +176,14 @@
 
 | 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
-| 새 | 키 차례의 문법과 정규형, 닫힌 문맥 아홉, 동작과 키 정책, 카탈로그와 잠긴 묶음, 키 파일의 행, 행의 판정, 유효 표와 충돌, 동작 id 표와 명령의 키 정책 표와 기본 표 | `hbs_keymap`(새, 순수) | [hbs_keymap.md](../interfaces/hbs_keymap.md) | 골격(KEY-C) |
-| 23 | 키 파일의 `[[표]]` 행을 더하고, 지우고, 값을 바꾸는 범위 패치 | `hbs_files` | [hbs_files.md](../interfaces/hbs_files.md) 42절 | 계약(KEY-C) |
-| 27 | 키 파일의 모델 `Keymap`(읽는 때, 쓰기, 스냅샷, 사건) | `hbs_workspace` | [hbs_workspace.md](../interfaces/hbs_workspace.md)의 KEY-C 절 | 계약(KEY-C) |
-| 3, 46, 28 | 키트의 보호를 다시 만들기, 편집기·찾기 막대·완성의 키를 유효 표로(동작 id와 문맥) | `hbs_ui` | [hbs_ui.md](../interfaces/hbs_ui.md)의 KEY-C 절 | 계약(KEY-C) |
-| 4, 46, 48, 55 | 유효 표의 등록, 동작 id, 명령 키의 일반화(`Command::key`와 `CommandKey`를 없앰), 메뉴·팔레트·툴팁의 키, 대기 표시 | `hbs_shell` | [hbs_shell.md](../interfaces/hbs_shell.md)의 KEY-C 절 | 계약(KEY-C) |
-| 49 | 설정 창의 범주 「키보드」(키 편집기), 설정 창의 키의 동작 id | `hbs_view_settings` | [hbs_view_settings.md](../interfaces/hbs_view_settings.md)의 KEY-C 절 | 계약(KEY-C) |
-| 49 | 시작의 차례, 카탈로그를 짓기, 적용 함수, Help의 키 목록, 새 명령 셋 | `hbstudio` | [hbstudio.md](../interfaces/hbstudio.md)의 KEY-C 절 | 계약(KEY-C) |
-| 42 | 검토와 대화의 키의 동작 id와 정책 | `hbs_view_review`, `hbs_view_conversation` | [hbs_view_review.md](../interfaces/hbs_view_review.md), [hbs_view_conversation.md](../interfaces/hbs_view_conversation.md)의 KEY-C 절 | 계약(KEY-C) |
+| 새 | 키 차례의 문법과 정규형, 닫힌 문맥 아홉, 동작과 키 정책, 카탈로그와 잠긴 묶음, 키 파일의 행, 행의 판정, 유효 표와 충돌, 동작 id 표와 명령의 키 정책 표와 기본 표 | `hbs_keymap`(새, 순수) | [hbs_keymap.md](../interfaces/hbs_keymap.md) | 골격(KEY-C). 구현 병합(KEY-N1, main `635f655`. 등록 차례의 넓힘 9.1·10절은 KEY-G3 `a63e169`) |
+| 23 | 키 파일의 `[[표]]` 행을 더하고, 지우고, 값을 바꾸는 범위 패치 | `hbs_files` | [hbs_files.md](../interfaces/hbs_files.md) 42절 | 계약(KEY-C). 구현 병합(KEY-N2, main `4bea6f1`) |
+| 27 | 키 파일의 모델 `Keymap`(읽는 때, 쓰기, 스냅샷, 사건) | `hbs_workspace` | [hbs_workspace.md](../interfaces/hbs_workspace.md)의 KEY-C 절 | 계약(KEY-C). 구현 병합(읽기 KEY-G1 `ac3e79c`, 쓰기 KEY-G2 `5ee40f0`) |
+| 3, 46, 28 | 키트의 보호를 다시 만들기, 편집기·찾기 막대·완성의 키를 유효 표로(동작 id와 문맥) | `hbs_ui` | [hbs_ui.md](../interfaces/hbs_ui.md)의 KEY-C 절 | 계약(KEY-C). 구현 병합(보호 KEY-G1 `ac3e79c`, 편집기·찾기 막대·완성의 키 KEY-G3 `a63e169`) |
+| 4, 46, 48, 55 | 유효 표의 등록, 동작 id, 명령 키의 일반화(`Command::key`와 `CommandKey`를 없앰), 메뉴·팔레트·툴팁의 키, 대기 표시 | `hbs_shell` | [hbs_shell.md](../interfaces/hbs_shell.md)의 KEY-C 절 | 계약(KEY-C). 구현 병합(KEY-G1, main `ac3e79c`) |
+| 49 | 설정 창의 범주 「키보드」(키 편집기), 설정 창의 키의 동작 id | `hbs_view_settings` | [hbs_view_settings.md](../interfaces/hbs_view_settings.md)의 KEY-C 절 | 계약(KEY-C). 구현 병합(키 편집기 KEY-G2, main `5ee40f0`) |
+| 49 | 시작의 차례, 카탈로그를 짓기, 적용 함수, Help의 키 목록, 새 명령 셋 | `hbstudio` | [hbstudio.md](../interfaces/hbstudio.md)의 KEY-C 절 | 계약(KEY-C). 구현 병합(KEY-G1 `ac3e79c`, KEY-G2 `5ee40f0`, KEY-G3 `a63e169`) |
+| 42 | 검토와 대화의 키의 동작 id와 정책 | `hbs_view_review`, `hbs_view_conversation` | [hbs_view_review.md](../interfaces/hbs_view_review.md), [hbs_view_conversation.md](../interfaces/hbs_view_conversation.md)의 KEY-C 절 | 계약(KEY-C). 구현 병합(KEY-G1, main `ac3e79c`) |
 
 - 4.4절의 「키맵은 고정이다」는 이 계약이 바꿨다(4.4절).
 - 셸은 여전히 등록한 쪽의 명령 id를 글자로 갖지 않는다: 명령 키의 id는 조립이 준 유효 표에서 온다.
@@ -195,14 +195,15 @@
 
 | 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
-| 15, 22 | 머리 줄 `slot W`, 자식 줄 `then C`, 끝 읽기 `expect C at end`, 구조 진단 셋, 키워드 33개 | `hbs_script`(`slot`), `hbs_catalog`(키워드 항목), `hbs_workspace`(작성 목록의 짝) | [hbs_script.md](../interfaces/hbs_script.md) 32절, [hbs_catalog.md](../interfaces/hbs_catalog.md)의 「SLOT-C」 | 골격(SLOT-C) |
-| 25, 43 | 계획의 슬롯·순서 기대·끝 읽기, 보는 열쇠, 결합 진단 일곱, 시간선의 슬롯 | `hbs_plan`(`step_slot`) | [hbs_plan.md](../interfaces/hbs_plan.md)의 「SLOT-C」 | 골격(SLOT-C) |
-| 21, 29d | 기준점과 격자, 앞선 준비, 유지, 끝 읽기, 넘김의 경고, 자리 대기, 슬롯 안의 실패 뒤 | `hbs_engine`(`slot`) | [hbs_engine.md](../interfaces/hbs_engine.md)의 「SLOT-C」 | 골격(SLOT-C) |
-| 19, 53 | 기록 판 6(`slot` 줄, `ordinal`, `read_late`, `expect_at_end`, `slot_overrun`), 내보내기 판 3, 줄 단위 판 2 | `hbs_record`(`version6`), `hbs_wire`(기록 몫) | [hbs_record.md](../interfaces/hbs_record.md)의 「기록 판 6」, [hbs_wire.md](../interfaces/hbs_wire.md)의 「SLOT-C」 | 골격(SLOT-C) |
-| 50 | CSV 변환의 슬롯 꼴, `on fail continue`, 대응표 판 4(`absent`), 가정 A1~A8 | `hbs_plan`(`scenario_csv`), `hbs_catalog`(대응표) | [scenario-csv.md](../interfaces/scenario-csv.md)의 「슬롯 시간과 순서 기대, 대응표 판 4」 | 계약(SLOT-C) |
+| 15, 22 | 머리 줄 `slot W`, 자식 줄 `then C`, 끝 읽기 `expect C at end`, 구조 진단 셋, 키워드 33개 | `hbs_script`(`slot`), `hbs_catalog`(키워드 항목), `hbs_workspace`(작성 목록의 짝) | [hbs_script.md](../interfaces/hbs_script.md) 32절, [hbs_catalog.md](../interfaces/hbs_catalog.md)의 「SLOT-C」 | 골격(SLOT-C). 구현 병합(SLOT-N1, main `ff0cd7d`. 작성 목록과 완성의 화면은 SLOT-G `e69884a`) |
+| 25, 43 | 계획의 슬롯·순서 기대·끝 읽기, 보는 열쇠, 결합 진단 일곱, 시간선의 슬롯 | `hbs_plan`(`step_slot`) | [hbs_plan.md](../interfaces/hbs_plan.md)의 「SLOT-C」 | 골격(SLOT-C). 구현 병합(SLOT-N1, main `ff0cd7d`) |
+| 21, 29d | 기준점과 격자, 앞선 준비, 유지, 끝 읽기, 넘김의 경고, 자리 대기, 슬롯 안의 실패 뒤 | `hbs_engine`(`slot`) | [hbs_engine.md](../interfaces/hbs_engine.md)의 「SLOT-C」 | 골격(SLOT-C). 구현 병합(SLOT-N2, main `db58e7d`, 별도 검토. 슬롯 줄의 오류는 미루지 않는다: 판정 J192) |
+| 19, 53 | 기록 판 6(`slot` 줄, `ordinal`, `read_late`, `expect_at_end`, `slot_overrun`), 내보내기 판 3, 줄 단위 판 2 | `hbs_record`(`version6`), `hbs_wire`(기록 몫) | [hbs_record.md](../interfaces/hbs_record.md)의 「기록 판 6」, [hbs_wire.md](../interfaces/hbs_wire.md)의 「SLOT-C」 | 골격(SLOT-C). 구현 병합(SLOT-N2, main `db58e7d`) |
+| 50 | CSV 변환의 슬롯 꼴, `on fail continue`, 대응표 판 4(`absent`), 가정 A1~A8 | `hbs_plan`(`scenario_csv`), `hbs_catalog`(대응표) | [scenario-csv.md](../interfaces/scenario-csv.md)의 「슬롯 시간과 순서 기대, 대응표 판 4」 | 계약(SLOT-C). 구현 병합(SLOT-N3, main `9a3d3bd`) |
 
 - `PROTOCOL`과 팩의 `host_api`는 오르지 않는다. 엔진이 호스트에 내는 대기는 그대로 `WaitUntil`이다.
-- 새 고정 낱말(「슬롯 시간 넘김」과 기준점·늦은 것의 낱말)은 `ux.md` 3절의 「슬롯 시간의 낱말」이고, `StatusWord`와 3절의 표에 옮기는 것은 SLOT-N2다.
+- 새 고정 낱말(「슬롯 시간 넘김」과 기준점·늦은 것의 낱말)은 `ux.md` 3절의 「슬롯 시간의 낱말」이고, `StatusWord`와 3절의 표에 옮기는 것은 SLOT-N2다(병합 `db58e7d`).
+- 화면(단계 보기와 다이어그램의 명목 구간·칩·레인, 결과 보기와 실행 패널의 넘김)은 SLOT-G가 했다(main `e69884a`). 계약 fixture `fixtures/s13/slot/csv/reverse.refusals`의 줄 번호도 그 꾸러미가 고쳤다(판정 J188, J198).
 
 ### 3.11 디버거 팩의 적합성 상대 ([ADR 0068](../adr/0068-debugger-conformance-peer.md))
 
@@ -210,13 +211,27 @@
 
 | 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
-| 35 | 실행 드라이버 `test_peer`의 RSP 가상 타깃 꼴(`framing = { kind = "rsp" }`, `[given]`, `[order]`, `[virtual_target]`), 구조·binding 진단 | `hbs_bench`(`descriptor::rsp`), `hbs_plan`(binding) | [hbs_bench.md](../interfaces/hbs_bench.md) 36절 | 골격(REV-DBG-C) |
-| 34c | RSP 가상 타깃 상대(닫힌 패킷 목록, 거부, 노트, 상한), 쌍둥이 견줌, `rsp`의 오류 사례 둘과 안전 기대, 한계 L-CONF-RSP-PEER·RESET·RUN | `hbs_link`(`conformance`) | [conformance.md](../interfaces/conformance.md)의 「RSP 가상 타깃 상대」, [hbs_link.md](../interfaces/hbs_link.md)의 「적합성 상대의 RSP 가상 타깃」 | 계약(REV-DBG-C) |
-| 40 | gdb 드라이버의 적합성 터널 통로, 잃은 대응 뒤의 `disconnect`. TRACE32는 상대 없이 관찰만 | `hbs_driver_gdb`, `hbs_driver_t32`(문서만) | [hbs_driver_gdb.md](../interfaces/hbs_driver_gdb.md), [hbs_driver_t32.md](../interfaces/hbs_driver_t32.md)의 「REV-DBG-C」 | 계약(REV-DBG-C) |
-| 52 | `pack test`의 상대 복호 고르기와 투영(`[given]`, 쌍둥이의 `Sim` 입력), 상대 없는 실행 드라이버의 거부 글 | `hbs_cli`(`packs`) | [hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 REV-DBG-C」 | 계약(REV-DBG-C) |
+| 35 | 실행 드라이버 `test_peer`의 RSP 가상 타깃 꼴(`framing = { kind = "rsp" }`, `[given]`, `[order]`, `[virtual_target]`), 구조·binding 진단 | `hbs_bench`(`descriptor::rsp`), `hbs_plan`(binding) | [hbs_bench.md](../interfaces/hbs_bench.md) 36절 | 골격(REV-DBG-C). 구현 병합(REV-DBG-N, main `f7a3bc4`) |
+| 34c | RSP 가상 타깃 상대(닫힌 패킷 목록, 거부, 노트, 상한), 쌍둥이 견줌, `rsp`의 오류 사례 둘과 안전 기대, 한계 L-CONF-RSP-PEER·RESET·RUN | `hbs_link`(`conformance`) | [conformance.md](../interfaces/conformance.md)의 「RSP 가상 타깃 상대」, [hbs_link.md](../interfaces/hbs_link.md)의 「적합성 상대의 RSP 가상 타깃」 | 계약(REV-DBG-C). 구현 병합(REV-DBG-N, main `f7a3bc4`, 별도 검토) |
+| 40 | gdb 드라이버의 적합성 터널 통로, 잃은 대응 뒤의 `disconnect`. TRACE32는 상대 없이 관찰만 | `hbs_driver_gdb`, `hbs_driver_t32`(문서만) | [hbs_driver_gdb.md](../interfaces/hbs_driver_gdb.md), [hbs_driver_t32.md](../interfaces/hbs_driver_t32.md)의 「REV-DBG-C」 | 계약(REV-DBG-C). 구현 병합(REV-DBG-N, main `f7a3bc4`. 잘린 답의 원문은 벤치 TCP 길에서도 `outcome_unknown`과 함께 남는다: 판정 J190) |
+| 52 | `pack test`의 상대 복호 고르기와 투영(`[given]`, 쌍둥이의 `Sim` 입력), 상대 없는 실행 드라이버의 거부 글 | `hbs_cli`(`packs`) | [hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 REV-DBG-C」 | 계약(REV-DBG-C). 구현 병합(REV-DBG-N, main `f7a3bc4`) |
 
 - `PROTOCOL`과 팩의 `host_api`는 오르지 않는다. 적합성 결과의 저장 꼴(능력별 수준 둘)과 검증 수준의 낱말은 그대로다.
 - 손 바이트 벡터 `rsp_hand_bytes`는 `conformance/debugger@1.vectors`의 둘째 벡터다. REV-DBG-N이 `fixtures/s14/debugger/rsp-bytes.vectors`에서 옮겼고, 그 파일을 통째로 읽던 `hbs_driver_t32`, `hbs_simhost`, `hbs_driver_gdb`의 시험은 첫 벡터 `debugger_state`만 읽는다. 템플릿 다이제스트 기준(`fixtures/s4/transport/templates.digests`)은 그 해시만 바뀌었다.
+
+### 3.12 그 밖의 넓힘: 개선 물결의 나머지 (판정 J114~J198)
+
+개선 계획(조율 가지 `coord`의 `packages/IMP/plan.md`)의 꾸러미 가운데 3.8~3.11절 밖에서 앞 계약을 넓힌 것이다. 새 번호는 없다. 계약 문서는 그 꾸러미가 범위 안에서 고쳤다.
+
+| 꾸러미 | 무엇 | 문서 | 상태 |
+|---|---|---|---|
+| CSVD, CSVD-G | CSV 초안 가져오기: 줄 `unconverted`, 계획의 거부 `unconverted-line`, 대응표 판 2, `hbs convert --draft`, 앱의 가져오기 물음과 다시 변환([ADR 0056](../adr/0056-csv-draft-import.md)) | [hbs_script.md](../interfaces/hbs_script.md) 31절, [hbs_plan.md](../interfaces/hbs_plan.md) 4.12절, [scenario-csv.md](../interfaces/scenario-csv.md), [hbs_cli.md](../interfaces/hbs_cli.md) 23절, [hbs_view_source.md](../interfaces/hbs_view_source.md)와 [hbstudio.md](../interfaces/hbstudio.md)의 CSVD-G 절 | 병합(CSVD `5a2a8dd`, CSVD-G `d3d2298`) |
+| PKX | 팩 설치 UX와 zip 설치, 기대 다이제스트, `hbs pack digest`·`install --expect`·`dev`·`disable`([ADR 0060](../adr/0060-pack-install-ux-and-zip.md)) | [hbs_files.md](../interfaces/hbs_files.md), [hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 PKX」, [hbs_wire.md](../interfaces/hbs_wire.md) | 병합(`e4715f8`, 보안 별도 검토) |
+| REV-CSV1 | 외부 CSV의 관례(머리 `Timeout`, 번호 0·`0x`), 대응표 판 3의 `[roles]`, 다른 팩의 타입([ADR 0066](../adr/0066-external-csv-conventions.md)) | [scenario-csv.md](../interfaces/scenario-csv.md), [hbs_catalog.md](../interfaces/hbs_catalog.md) | 병합(`a3393e9`) |
+| ENG-LATE | 늦은 안전 재시작 결과의 기록(판 5의 철자 넷), 늦게 열린 어댑터는 닫기만, 끝난 접속점의 무장 거부 | [hbs_engine.md](../interfaces/hbs_engine.md) 17.9.1, [hbs_record.md](../interfaces/hbs_record.md), [hbs_wire.md](../interfaces/hbs_wire.md), [hbs_cli.md](../interfaces/hbs_cli.md), [hbs_link.md](../interfaces/hbs_link.md), [hbs_testkit.md](../interfaces/hbs_testkit.md), [safety-gate.md](../interfaces/safety-gate.md) G5 | 병합(`7cd6f42`, 안전 별도 검토) |
+| REV-HINT, PKG-HINT-G | 팩 거부의 다음 할 일. 글의 원천 `hbs_schema::next_step`을 명령줄, 엔진, 팩 관리자가 함께 쓴다 | [hbs_cli.md](../interfaces/hbs_cli.md), [hbs_schema.md](../interfaces/hbs_schema.md), [hbs_view_packs.md](../interfaces/hbs_view_packs.md)의 그 절 | 병합(REV-HINT `d29a2b4`, PKG-HINT-G `404381c`) |
+| MON-FIX, MON-FIX2 | 모니터의 행은 그것을 연 실행 모니터의 것이다(`MonitorSnapshot`의 `opened`·`finished`, `Runs::start`의 첫 인자, `RunFacts`·`RunView`의 `monitor_from`) | [hbs_station.md](../interfaces/hbs_station.md), [hbs_runs.md](../interfaces/hbs_runs.md), [hbs_view_run.md](../interfaces/hbs_view_run.md), [hbstudio.md](../interfaces/hbstudio.md) | 병합(MON-FIX `e1bda05`, MON-FIX2 `d7f6669`) |
+| LOAD, LOAD-2, LOAD-5 | 계약 47의 시험 표면: `start_unread_stdout`·`Unread`(`run_unread_stdout`을 대신함), 루프백 상대의 `close_later_connections`·`later_connections`, 재생 상대의 머리 지시 `! ready`(`DIRECTIVE_READY`, 일지 `JOURNAL_READY`). ENG-LATE가 `hold_later_connections`·`wait_later_connections`를 더했다 | [hbs_testkit.md](../interfaces/hbs_testkit.md) | 병합(LOAD `09a8b37`, LOAD-2 `ef97896`, LOAD-5 `916ccfc`) |
 
 ## 4. 유지한 계약의 보장
 

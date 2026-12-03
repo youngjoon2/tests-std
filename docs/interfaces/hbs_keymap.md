@@ -471,7 +471,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 
 ### 12.2 명령의 키 정책 표
 
-등록된 명령 104개(`hbstudio`의 `command_titles()`의 차례와 셸의 명령 넷)와 KEY-G1·G2가 더하는 명령 셋이다. 근거는 그 명령의 계약 글이다. 묶음으로 적은 줄의 근거는 그 줄의 모든 id에 맞는 글이고, 한 id에만 맞는 근거는 그 id의 줄로 따로 적는다. 표에 없는 명령을 등록하면 카탈로그가 거절한다(조립의 시험이 이 표의 손 사본과 견준다).
+등록된 명령 105개(`hbstudio`의 `command_titles()`의 차례와 셸의 명령 넷. 105째 `hbstudio.editor.convert_line_again`은 꾸러미 CSVD-G가 더했다)와 KEY-G1·G2가 더하는 명령 셋이다. 근거는 그 명령의 계약 글이다. 묶음으로 적은 줄의 근거는 그 줄의 모든 id에 맞는 글이고, 한 id에만 맞는 근거는 그 id의 줄로 따로 적는다. 표에 없는 명령을 등록하면 카탈로그가 거절한다(조립의 시험이 이 표의 손 사본과 견준다).
 
 **확인이 뒤따름**
 
@@ -505,7 +505,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | 대화 | `hbstudio.conversation.attach` | 첨부를 고르는 목록을 연다. 사람이 고른 파일의 가린 사본을 대화에 붙일 뿐이고 장비에 닿지 않는다([hbs_view_conversation.md](hbs_view_conversation.md)의 칩과 첨부 고르기, [hbs_control_mcp.md](hbs_control_mcp.md): 대화 자신의 명령이라 AI 조작의 표 밖이다) |
 | 대화 | `hbstudio.conversation.close` | 대화 세션을 닫는다. 끝나지 않은 AI 조작 카드는 `거부됨(대화 닫힘)`으로 답하고 조작 통로를 닫는다: 남은 조작을 멈추는 쪽이고 새 조작을 시작하지 않는다([hbs_control_mcp.md](hbs_control_mcp.md)의 「대화의 끝」) |
 | 중단점 | `hbstudio.breakpoints.remove` | 목록에서 고른 중단점 하나를 문서의 모음에서 뺀다. 실행 중이면 그 바뀜이 F9와 같은 길로 엔진에 가서 그 줄에서 멈추지 않게 될 뿐이고, 실행을 시작하거나 잇지 않는다(계속은 사람의 `shell.debug.continue`). 모두 지우기와 달리 하나만 지우고 물음이 없다([hbs_view_run.md](hbs_view_run.md)의 FX-BRK 절, [hbstudio.md](hbstudio.md) 49.11.3) |
-| 편집기의 명령 | `hbstudio.editor.find`, `hbstudio.editor.replace`, `hbstudio.editor.format_document`, `hbstudio.editor.show_completions`, `hbstudio.editor.quick_fix`, `hbstudio.editor.next_diagnostic`, `hbstudio.editor.previous_diagnostic`, `hbstudio.editor.undo`, `hbstudio.editor.redo`, `hbstudio.editor.cut`, `hbstudio.editor.copy`, `hbstudio.editor.paste` | 활성 탭의 편집기에 그 동작을 시킨다(`hbstudio.md` 49.11, 49.21). 보이는 키는 편집기 동작의 키다: 차례대로 `editor.find.open`, `editor.find.open_replace`, 없음, `editor.completions.show`, `editor.quick_fixes.show`, `editor.diagnostic.next`, `editor.diagnostic.previous`, `editor.undo`, `editor.redo`, `editor.cut`, `editor.copy`, `editor.paste` |
+| 편집기의 명령 | `hbstudio.editor.find`, `hbstudio.editor.replace`, `hbstudio.editor.format_document`, `hbstudio.editor.convert_line_again`, `hbstudio.editor.show_completions`, `hbstudio.editor.quick_fix`, `hbstudio.editor.next_diagnostic`, `hbstudio.editor.previous_diagnostic`, `hbstudio.editor.undo`, `hbstudio.editor.redo`, `hbstudio.editor.cut`, `hbstudio.editor.copy`, `hbstudio.editor.paste` | 활성 탭의 편집기에 그 동작을 시킨다(`hbstudio.md` 49.11, 49.21). `hbstudio.editor.convert_line_again`(꾸러미 CSVD-G)은 캐럿 줄의 변환 안 된 줄을 다시 변환하는 편집이고 장비에 닿지 않는다([hbstudio.md](hbstudio.md)의 「꾸러미 CSVD-G」). 보이는 키는 편집기 동작의 키다: 차례대로 `editor.find.open`, `editor.find.open_replace`, 없음, 없음, `editor.completions.show`, `editor.quick_fixes.show`, `editor.diagnostic.next`, `editor.diagnostic.previous`, `editor.undo`, `editor.redo`, `editor.cut`, `editor.copy`, `editor.paste` |
 | 작업공간의 고름 | `hbstudio.workspace.pick_dut`, `hbstudio.workspace.pick_bench`, `hbstudio.workspace.pick_target` | 찾기 창에서 사람이 고른다. 실행 중에는 꺼지고, 연결된 벤치의 배선을 바꾸는 고름은 사람의 배선 변경 확인을 거친다. 연결하지 않는다(`hbstudio.md` 49.22, `ux.md` 2.1의 DUT·벤치·대상 고르기) |
 | 실행 | `hbstudio.run.simulation_setup` | 대상을 시뮬레이션으로 한 실행 설정 대화상자를 연다. 시뮬레이션은 장비에 닿지 않는다([hbstudio.md](hbstudio.md)의 메뉴 Run) |
 | 정지 | `shell.run.stop` | 안전 쪽이다: 정리를 거치고 두 번째 정지는 안전 순서로 간다(`ux.md` 7절, 설계 7장의 Stop). 실행을 시작하지 않는다 |
@@ -514,7 +514,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | 벤치(장비를 여는 확인이 없는 것) | `hbstudio.bench.setup`, `hbstudio.bench.discover`, `hbstudio.bench.preflight`, `hbstudio.bench.close`, `hbstudio.bench.read_ledger` | 마법사는 사람이 확인한 뒤 프로젝트 파일만 쓴다(38.2). 탐색은 장비를 열지 않는다(38.1의 FX-WIZ). 사전 점검의 신원은 사전 점검 단계의 것이고 장비에서 읽은 신원은 연결에서 온다(`ux.md` 2.1의 벤치 쪽). 연결 닫기는 채널을 안전 쪽에서 끝낸다(`hbs_wire.md`의 `bench.close`, 설계 7장의 종료 경로). 통전 기록부 다시 읽기는 이 PC의 기록부만 읽는다 |
 | 키(KEY-G1·G2가 더함) | `hbstudio.keymap.open`(`키: 키 편집기 열기`), `hbstudio.keymap.open_file`(`키: 키 파일 열기`), `hbstudio.keymap.reload`(`키: 키 파일 다시 읽기`) | 설정 창의 키보드 범주를 열거나, 키 파일을 문서로 열거나, 다시 읽는다 |
 
-- 위 표의 id는 104 + 3이다: 확인이 뒤따름 7, 키 없음 3, 자유 97(보기와 이동 30, 확대 3, 기록 걷기 11, 파일 18, 시나리오 1, 대화 2, 중단점 1, 편집기 12, 고름 3, 실행 1, 정지 1, 디버그 6, 벤치 5, 키 3).
+- 위 표의 id는 105 + 3이다: 확인이 뒤따름 7, 키 없음 3, 자유 98(보기와 이동 30, 확대 3, 기록 걷기 11, 파일 18, 시나리오 1, 대화 2, 중단점 1, 편집기 13, 고름 3, 실행 1, 정지 1, 디버그 6, 벤치 5, 키 3).
 - 명령의 문맥은 `Shell`이다. 확대만 `Shell`, `Settings`다.
 
 ### 12.3 기본 표

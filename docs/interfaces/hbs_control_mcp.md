@@ -129,7 +129,7 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 
 ### 3.7 첫 걸음에 두지 않는 것 (도구 없음)
 
-화면만 바꾸는 명령(패널 보기, 하위 보기, 찾기, 기록 걷기의 커서, 탭 옮기기. 같은 사실을 조회가 준다), 문서 정리(`hbstudio.editor.format_document`: 내용을 바꾸므로 제안으로 간다), 대화 자신의 명령(첨부 고르기, 세션 닫기). 표 밖이라 서버가 `unknown_tool`로 거부한다.
+화면만 바꾸는 명령(패널 보기, 하위 보기, 찾기, 기록 걷기의 커서, 탭 옮기기. 같은 사실을 조회가 준다), 문서 정리(`hbstudio.editor.format_document`)와 이 줄 다시 변환(`hbstudio.editor.convert_line_again`, 꾸러미 CSVD-G): 내용을 바꾸므로 제안으로 간다. 대화 자신의 명령(첨부 고르기, 세션 닫기). 키 명령 셋(`hbstudio.keymap.open`, `hbstudio.keymap.open_file`, `hbstudio.keymap.reload`, 꾸러미 KEY-G1·G2): AI는 키를 바꾸지 못한다([ADR 0065](../adr/0065-keys-and-bench-safety.md)). 표 밖이라 서버가 `unknown_tool`로 거부한다.
 
 ## 4. 승인과 설정 11
 

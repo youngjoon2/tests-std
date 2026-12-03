@@ -2632,7 +2632,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 근거: 재시작을 3.5 s 늦춘 계측에서 옛 첫 시험은 `safe_unconfirmed`로 떨어지고 새 두 시험은 통과했다.
   - 남은 실시간 경계: 사다리의 재시작 기한 5 s(제품 상수).
   - 뒤에 바뀜(꾸러미 LOAD-5): 첫 시험은 재시작이 프로세스를 띄우지 못하게 해 그 경계를 없앴다(아래 「꾸러미 LOAD-5」).
-- **적합성: `tests/pack_commands`의 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`(그대로 둠).**
+- **적합성: `tests/pack_commands`의 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`(그대로 둠. 뒤에 바뀜: 꾸러미 LOAD-7이 팩마다 한 사례로 나눴다, `tests/pack_commands/shipped.rs`의 아홉, 아래 「꾸러미 LOAD-7」).**
   - 원인: 드라이버의 교환 기한은 적합성 세션의 기한(호출 4 s, 열기와 안전 5 s)과 팩이 선언한 `reply_timeout`(템플릿 200 ms·250 ms, 데모 200 ms) 가운데 이른 것이다. 실제로 묶는 것은 뒤의 것이다. 답은 시험 프로세스 안의 세션이 터널로 넣는다. 부하로 그 왕복이 선언한 창을 넘으면 `outcome_unknown`(`absolute exchange deadline; received_hex=`)이다. 세션이 답을 300 ms 늦게 넣는 계측으로 FU3-ENG의 꼴(`received=`에는 상대의 답, `received_hex=`는 빔)을 그대로 재현했다.
   - 시험 쪽에서 고칠 수 없는 까닭: 복사본의 `reply_timeout`을 30 s로 올리면 같은 계측에서 `declared_base`는 통과하나 `safety_eof`의 `safe_eof_idle`이 `EOF 뒤 종료의 기한이 지났다`로 떨어졌다. EOF 뒤에는 터널이 닫혀 확인(`*OPC?`)의 답이 오지 않고, 드라이버는 그 창으로 포기해야 어댑터의 EOF 기한(5 s) 안에 끝난다. 곧 그 창은 적합성이 판정하는 것의 일부이고, 올리면 판정하는 것이 바뀐다. 시험이 기다릴 사건도 그 창 안의 드라이버 일뿐이다.
   - 뒤에 바뀜(꾸러미 LOAD-7): 기한과 창은 그대로이고, 이 시험은 팩마다 한 사례로 나뉘었다. 아홉 팩을 한 사례 한도(120 s) 안에 잇달아 돌리던 것이 부하에서 그 한도에 걸렸다(아래 「꾸러미 LOAD-7」).

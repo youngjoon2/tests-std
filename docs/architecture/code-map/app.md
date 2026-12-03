@@ -1008,7 +1008,7 @@ flowchart TD
 | `prepare.rs` | 스냅샷과 컨트롤 상태에서 그릴 것(배너, 항목의 칸·꺼짐·단추·줄, 보일 항목)을 짓는 함수와 보낼 값의 검사. 단위 시험 둘 | `item_frame`, `banners`, `visible_items`, `field_change`, `toggle_change`, `SettingChange`, `appearance_change`, `field_refusal`, `controls_unavailable_in` |
 | `view.rs` | 뷰 엔티티. 키트 위젯(검색 칸, 콤보 상자, 글 칸, 토글, 단추, 모르는 키의 가상 목록), 스냅샷 반영, 보내기와 거부, 사건, render. 단위 시험 하나 | `SettingsServices`, `SettingsView`, `SettingsViewEvent`, `SettingsView::set_safety_drawn` |
 
-**입구.** `SettingsView::new`과 `SettingsViewEvent`(`Assembly::open_settings_window`). `install_keymap`(`crates/hbstudio/src/assembly.rs`가 시작 때 한 번). AI 조작 `set_setting`은 창의 칸과 같은 함수를 쓴다: `appearance_change`, `field_refusal`, `refused_text_in`, `SettingChange`, `AppearanceSetting`(`crates/hbstudio/src/assembly_operate_act.rs`), `controls_unavailable_in`(`crates/hbstudio/src/assembly_operate.rs`). 상태 표시줄의 설정 항목은 `SETTINGS_ITEMS`와 `no_folder_text_in`을 쓴다(`crates/hbstudio/src/status.rs`).
+**입구.** `SettingsView::new`과 `SettingsViewEvent`(`Assembly::open_settings_window`). 창의 키는 `keymap.rs`의 선언(`SETTINGS_SEARCH_KEYMAP`, `SETTINGS_ACTIONS`)과 `key_binding`이고, 등록은 조립의 적용 함수가 유효 표로 한다(`crates/hbstudio/src/assembly_keys.rs`, 꾸러미 KEY-G1. 앞의 `install_keymap`은 없다). AI 조작 `set_setting`은 창의 칸과 같은 함수를 쓴다: `appearance_change`, `field_refusal`, `refused_text_in`, `SettingChange`, `AppearanceSetting`(`crates/hbstudio/src/assembly_operate_act.rs`), `controls_unavailable_in`(`crates/hbstudio/src/assembly_operate.rs`). 상태 표시줄의 설정 항목은 `SETTINGS_ITEMS`와 `no_folder_text_in`을 쓴다(`crates/hbstudio/src/status.rs`).
 
 **주의.**
 
@@ -1355,7 +1355,7 @@ flowchart TD
 
 - 자리: dock 오른쪽 영역의 패널 `hbstudio.panel.conversation`(`CONVERSATION`, 제목 `대화`)이다. `crates/hbstudio/src/assembly_register.rs`의 `registry`가 `Region::Right`에 등록하고 `Panel::formerly_in`으로 옛 자리 `Region::Auxiliary`를 둔다: 그 자리를 저장한 배치는 거기서 연다. 화면 규칙은 [ux 1](../../spec/ux.md#1-화면-배치), [ux 2.1](../../spec/ux.md#21-대응표-요구)의 「AI 대화와 검토」 행, [ux 8](../../spec/ux.md#8-ai-대화와-검토), [ux 8.1](../../spec/ux.md#81-화면-요소)이다.
 - 스냅샷: 서비스 묶음이 없고 `hbs_assist::Assist` 엔티티 하나를 받는다. 대화는 `hbs_assist::ConversationSnapshot`(`Assist::conversation`), 조작 카드는 `hbs_assist::operate::OperateSnapshot`(`Assist::operations`), 변경 요약 막대는 `hbs_assist::ReviewSnapshot`(`Assist::review`, 수는 `ReviewSnapshot::summary`)이다. 패널은 모델을 `cx.observe_in`으로 보고 바뀔 때마다 `ConversationPanel::show_operations`를 스스로 부른다.
-- 사건·동작: `ConversationAction`(고르기, 첨부, 보내기, 취소, 권한 카드의 답, `AnswerOperation`, `RevokeAllowed` 같은 갈래)을 낸다. `crates/hbstudio/src/assembly_assist.rs`의 `Assembly::assist_events`가 받아 `Assembly::chat`으로 넘긴다(`AnswerOperation`은 `Assist::answer_card`, `RevokeAllowed`는 `Assist::revoke_allowed`). 팔레트의 첨부·닫기는 `assembly_commands.rs`의 `Assembly::conversation_command`가 패널 대신 같은 갈래를 낸다. 키 동작 `AllowOnce`, `RejectOnce`(`install_keymap`, 문맥 `HbsConversation`)는 포커스가 있는 카드에 간다. 조립이 부르는 메서드: `ConversationPanel::attachment_choices`, `ConversationPanel::attachment_labels`, `ConversationPanel::sent`.
+- 사건·동작: `ConversationAction`(고르기, 첨부, 보내기, 취소, 권한 카드의 답, `AnswerOperation`, `RevokeAllowed` 같은 갈래)을 낸다. `crates/hbstudio/src/assembly_assist.rs`의 `Assembly::assist_events`가 받아 `Assembly::chat`으로 넘긴다(`AnswerOperation`은 `Assist::answer_card`, `RevokeAllowed`는 `Assist::revoke_allowed`). 팔레트의 첨부·닫기는 `assembly_commands.rs`의 `Assembly::conversation_command`가 패널 대신 같은 갈래를 낸다. 키 동작 `AllowOnce`, `RejectOnce`(선언 `CONVERSATION_KEYS`와 묶음 짓기 `key_binding`, 문맥 `HbsConversation`. 등록은 조립의 적용 함수, 꾸러미 KEY-G1)는 포커스가 있는 카드에 간다. 조립이 부르는 메서드: `ConversationPanel::attachment_choices`, `ConversationPanel::attachment_labels`, `ConversationPanel::sent`.
 
 **의존.** 쓰는 것: `hbs_assist`([#hbs_assist](#hbs_assist)), `hbs_ui`([#hbs_ui](#hbs_ui)), 외부 `gpui`. 쓰는 쪽: `hbstudio`([#hbstudio](#hbstudio)).
 
@@ -1363,7 +1363,7 @@ flowchart TD
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | 대화 패널 엔티티. 에이전트 고르기, 띄우기 전 확인, 입력란, 기록 행(메시지의 줄을 보이는 폭에서 감은 문단, 기록 안의 권한 카드, 조작 카드)을 모델이나 언어가 바뀔 때 짓고 가상 목록으로 그린다. 변경 요약 막대, 키, 고른 행의 복사. 권한 카드는 여백 위아래 8, 좌우 10 DIP이고 제목·대상·단추 사이가 8 DIP다(꾸러미 FU3-UI) | `ConversationPanel`, `ConversationAction`, `ConversationRefusal`, `install_keymap`, `HISTORY_ROWS_MIN`, `HISTORY_SELECTOR` |
+| `lib.rs` | 대화 패널 엔티티. 에이전트 고르기, 띄우기 전 확인, 입력란, 기록 행(메시지의 줄을 보이는 폭에서 감은 문단, 기록 안의 권한 카드, 조작 카드)을 모델이나 언어가 바뀔 때 짓고 가상 목록으로 그린다. 변경 요약 막대, 키, 고른 행의 복사. 권한 카드는 여백 위아래 8, 좌우 10 DIP이고 제목·대상·단추 사이가 8 DIP다(꾸러미 FU3-UI) | `ConversationPanel`, `ConversationAction`, `ConversationRefusal`, `CONVERSATION_KEYS`, `key_binding`, `HISTORY_ROWS_MIN`, `HISTORY_SELECTOR` |
 | `header.rs` | 패널 머리의 도구와 더 보기 메뉴. 대화 명령과 같은 동작을 쓴다 | `ConversationPanel::header_tools`, `ConversationPanel::more_entries`, `ConversationPanel::choose_more` |
 | `chip_strip.rs` | 첨부·글꼴·언어가 바뀔 때 칩의 글과 폭을 준비하고 가로 스크롤 범위에 드는 칩을 그린다. `prepare_chip_strip`은 배경에서 다시 재는 동안 앞의 칩을 그대로 두고, 남은 첨부가 없을 때만 띠를 바로 비운다(꾸러미 FU3-FIX-B, main `3495a78a`, 리뷰 B-F3). 뒤에 바뀜(검토 BB3-UI의 F8, 꾸러미 BB3-FIX-UI): 같은 언어와 크기에서 그려진 칩은 폭을 그대로 쓰고, 새 칩은 `CHIPS_MEASURED_AT_ONCE`(넷)까지 그 갱신에서 잰다. 그보다 많으면(많은 칩의 언어·크기 바꿈) 배경에서 재고, 그동안은 아직 붙은 칩만 남는다. 뗀 칩은 곧바로 사라진다. 시험 `tests.rs`의 `the_attachment_strip_is_the_attachments_in_the_frame_after_a_change` | `ChipStrip`, `CHIPS_MEASURED_AT_ONCE` |
 | `chips.rs` | 첨부 칩과 첨부 고르기 목록: 파일, step 범위, 열지 않은 파일, 기준 판, 낡음, 가린 필드, 앞 턴의 사본 | `AttachmentChoice`, `StepLabel`, `CarriedCopy`, `ConversationPanel::attachment_choices` |
@@ -1397,7 +1397,7 @@ flowchart TD
 
 - 자리: 가운데 띠의 등록 패널 `hbstudio.panel.review`(`REVIEW`, 제목 `검토`)다. `crates/hbstudio/src/assembly_register.rs`의 `registry`가 `Region::Center`에 등록하고 `Panel::formerly_in`으로 옛 자리 `Region::Right`, `Region::Auxiliary`를 둔다. 대화 패널(기본 오른쪽 영역)과 함께 본다. 화면 규칙은 [ux 2.1](../../spec/ux.md#21-대응표-요구)의 「AI 대화와 검토」 행, [ux 8](../../spec/ux.md#8-ai-대화와-검토), [ux 8.1](../../spec/ux.md#81-화면-요소)의 수락·거절 키와 「새 파일의 제안」 행이다.
 - 스냅샷: 서비스 묶음이 없고 `hbs_assist::Assist` 엔티티 하나를 받는다. 목록과 상세는 `hbs_assist::ReviewSnapshot`(`Assist::review`)의 행과 새 파일이고, `AssistEvent::ReviewChanged`에 다시 센다. 줄 비교는 `ReviewSnapshot::changes`, `ReviewSnapshot::new_file_changes`를 배경에서 부른다.
-- 사건·동작: `ReviewAction`(`Accept`, `AcceptAll`)을 낸다. `crates/hbstudio/src/assembly_assist.rs`의 `Assembly::assist_events`가 받아 `assembly_assist_review.rs`의 `Assembly::review_action`으로 반영한다. 거절은 패널이 모델에 곧바로 한다(`Assist::reject_review`). 키 동작은 `AcceptCurrent`, `RejectCurrent`, `AcceptAll`, `RejectAll`, `CancelConfirmation`(`install_keymap`, 문맥 `HbsReview`: `alt-y`, `ctrl-alt-z`, `shift-alt-y`, `shift-alt-z`, `escape`)이다.
+- 사건·동작: `ReviewAction`(`Accept`, `AcceptAll`)을 낸다. `crates/hbstudio/src/assembly_assist.rs`의 `Assembly::assist_events`가 받아 `assembly_assist_review.rs`의 `Assembly::review_action`으로 반영한다. 거절은 패널이 모델에 곧바로 한다(`Assist::reject_review`). 키 동작은 `AcceptCurrent`, `RejectCurrent`, `AcceptAll`, `RejectAll`, `CancelConfirmation`(선언 `REVIEW_KEYS`와 묶음 짓기 `key_binding`, 문맥 `HbsReview`: 기본 키 `alt-y`, `ctrl-alt-z`, `shift-alt-y`, `shift-alt-z`, `escape`. 등록은 조립의 적용 함수, 꾸러미 KEY-G1)이다.
 
 **의존.** 쓰는 것: `hbs_assist`([#hbs_assist](#hbs_assist)), `hbs_ui`([#hbs_ui](#hbs_ui)), 외부 `gpui`. 시험만: `hbs_plan`([pure.md](pure.md#hbs_plan)), `hbs_text`([pure.md](pure.md#hbs_text)). 쓰는 쪽: `hbstudio`([#hbstudio](#hbstudio)).
 
@@ -1405,7 +1405,7 @@ flowchart TD
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | 검토 패널 엔티티. 조각과 새 파일의 행을 키트의 가상 목록에, 고른 행의 상세(자리, `-`/`+` 줄, 표시)를 목록에 그린다. 조각 머리는 보조 크기·흐린 색으로 30 DIP 들이고, 비교 줄은 본문 색 글에 줄 바탕(`deleted.background`, `created.background`)이 상세 폭 끝까지 간다. 머리 줄 아래에 선이 있다(꾸러미 FU3-UI). 위험 조각의 개별 확인, 수락할 수 없는 이유, 키. 넘침(검토 BB3-UI의 F1, 꾸러미 BB3-FIX-UI): 바뀐 줄 목록은 `LineScroll`이 쥔 키트의 세로·가로 막대 둘을 보이고, 상세 자체도 세로 막대(`detail_bar`)를 보인다. 목록은 가장 넓은 줄의 폭으로 가로로 넘긴다: 그 줄은 비교를 배경에서 지을 때 `widest_line`이 코드 글꼴의 칸 수(한글·한자·전각 2, 탭 1)로 고른다. 조각을 바꾸면 첫 줄부터 보인다 | `ReviewPanel`, `ReviewAction`, `install_keymap`, `place_text`, `diff_text`, `new_file_text`, `new_file_source_text`, `LineScroll`, `widest_line` |
+| `lib.rs` | 검토 패널 엔티티. 조각과 새 파일의 행을 키트의 가상 목록에, 고른 행의 상세(자리, `-`/`+` 줄, 표시)를 목록에 그린다. 조각 머리는 보조 크기·흐린 색으로 30 DIP 들이고, 비교 줄은 본문 색 글에 줄 바탕(`deleted.background`, `created.background`)이 상세 폭 끝까지 간다. 머리 줄 아래에 선이 있다(꾸러미 FU3-UI). 위험 조각의 개별 확인, 수락할 수 없는 이유, 키. 넘침(검토 BB3-UI의 F1, 꾸러미 BB3-FIX-UI): 바뀐 줄 목록은 `LineScroll`이 쥔 키트의 세로·가로 막대 둘을 보이고, 상세 자체도 세로 막대(`detail_bar`)를 보인다. 목록은 가장 넓은 줄의 폭으로 가로로 넘긴다: 그 줄은 비교를 배경에서 지을 때 `widest_line`이 코드 글꼴의 칸 수(한글·한자·전각 2, 탭 1)로 고른다. 조각을 바꾸면 첫 줄부터 보인다 | `ReviewPanel`, `ReviewAction`, `REVIEW_KEYS`, `key_binding`, `place_text`, `diff_text`, `new_file_text`, `new_file_source_text`, `LineScroll`, `widest_line` |
 | `tests.rs` | 단위 시험: 위험 조각의 확인과 거절, 같은 파일 조각의 구별과 줄 비교, 많은 줄의 조각이 보이는 줄만 짓기, 새 파일의 행과 출처, 낡은 새 파일의 수락 이유, 조각 머리와 비교 줄의 폭(`the_fragment_head_is_secondary_and_its_lines_run_across_the_detail`, 꾸러미 FU3-UI), 넘치는 줄과 낮은 상세의 막대(`overflowing_fragment_lines_and_a_low_detail_show_the_kit_bars`, 꾸러미 BB3-FIX-UI) | `a_fragment_of_many_lines_draws_only_the_lines_in_view` |
 
 **입구.** `ReviewPanel::new`(조립의 `registry`)와 `ReviewAction`이다. 수락의 반영은 조립(`Assembly::review_action`)이 한다. 목록 행의 글은 `place_text`와 `new_file_text`에서 시작한다.
@@ -1568,7 +1568,7 @@ flowchart TD
 1. **등록.** `assembly_register.rs`가 조립의 명령 ID, 두 언어의 제목과 가용성을 셸의 `Registry`에 등록한다. `assembly_menu.rs`의 `MENU`는 그 ID로 일곱 메뉴에 행을 배치한다. 항목을 고르면 팔레트와 같은 `Shell::run_command`를 거친다. 최근 폴더와 결과 내보내기의 하위 목록은 해당 메뉴에서 만든다.
 2. **가용성.** 조립의 모든 명령은 `assembly_register.rs`의 `availability` 한 함수가 판단한다. 갈래 함수는 `wave2_availability`, `list_availability`, `new_project_availability`, `folder_availability`(같은 파일)와 `assembly_stage5.rs`의 `availability`다. AI 조작도 이 함수를 부른다(`Assembly::command_availability`, `assembly_operate.rs`).
 3. **실행.** 조립의 명령은 모두 `Assembly::run_command_id`(`assembly_commands.rs`)로 들어와 이 차례로 갈래를 찾는다: `test_file_command`(`assembly_test_file.rs`), `wave2_command`(`assembly_commands.rs`), `breakpoint_command`(`assembly_run.rs`), `project_check_command`(`assembly_problems.rs`), 구조 편집(`open_author`, `assembly_author.rs`), 대화와 검토(`show_assist`, `assembly_assist.rs`), `stage5_command`(`assembly_stage5.rs`), 그리고 남은 `match`.
-4. **키.** 셸의 `KEYMAP`과 `install_debug_keymap`의 키는 `shell.rs`의 `on_action`이 받는다. 셸 자신의 일을 하거나, `command_key`로 셸이 정한 id의 명령을 돌리거나, `bound_key`로 등록한 쪽이 그 키에 묶은 명령(`Command::bound_to`, 조립은 `shell_key`)을 돌린다(아래 「키맵」). 편집기 명령의 키는 편집기 위젯의 표(`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`, `crates/hbs_ui/src/editor/`)이고, 팔레트의 행은 그 키를 보이기만 한다(`assembly_register.rs`의 `editor_key`).
+4. **키.** 등록되는 것은 유효 표다: 조립의 적용 함수(`assembly_keys.rs`, 꾸러미 KEY-G1~G3)가 기본 표의 선언(셸의 `KEYMAP`·`DEBUG_COMMANDS`, 뷰와 키트의 선언)과 사용자 키 파일을 합쳐 한 번에 등록한다. 셸의 동작은 셸이 받아 자기 일을 하고, 명령의 키는 `RunCommand { id }`로 팔레트와 같은 길(`shell_palette.rs`의 `command_key`)을 지난다(아래 「키맵」). 편집기·찾기 막대·완성의 키도 유효 표에서 오고(`crates/hbs_ui/src/editor/key_actions.rs`의 `editor_key_binding`, KEY-G3), 팔레트의 행은 등록된 표의 키를 보인다.
 5. **단추와 같은 길.** 패널 단추를 팔레트에서 부르는 명령은 그 패널의 동작을 그대로 보낸다: 벤치 명령은 벤치 패널에 `BenchAction`을 내게 하고(`bench_action_of`, 받는 곳은 `assembly_bench.rs`의 `bench_action`), 결과 명령은 `ResultsView::perform`을, 중단점 명령은 `BreakpointList::perform`을, 대화 명령은 대화 패널에 `ConversationAction`을 내게 한다(받는 곳은 `assembly_assist.rs`).
 
 **셸 자신의 명령** (표 `crates/hbs_shell/src/command.rs`의 `SHELL_COMMANDS`, 셸이 등록하고 판단한다)
@@ -1708,7 +1708,7 @@ flowchart TD
 
 합: 셸 넷, 조립 일흔여덟(9 + 4 + 5 + 3 + 29 + 1 + 1 + 7 + 9 + 4 + 6), 모두 여든둘이다.
 
-**키맵** (셸의 `KEYMAP`과 `install_debug_keymap`. 문맥은 `Shell`이고 `MakeSafe`만 `Shell || HbsSettings`)
+**키맵** (셸의 기본 표 선언 `KEYMAP`과 `DEBUG_COMMANDS`. 사용자 키 파일이 없을 때의 묶음이다. 문맥은 `Shell`이고 `MakeSafe`만 `Shell || HbsSettings`)
 
 | 키 | 셸의 동작 | 하는 일 |
 |---|---|---|
@@ -1722,13 +1722,13 @@ flowchart TD
 | `ctrl-,` | `OpenSettings` | `shell.settings.open` |
 | `f4`, `shift-f5`, `ctrl-shift-f5` | `RunStart`, `RunStop`, `RunRerun` | `shell.run.start`, `shell.run.stop`, `shell.run.rerun` |
 | `ctrl-shift-m` | `ShowProblems` | `shell.problems.show` |
-| `ctrl-shift-r` | `OpenReview` | `hbstudio.panel.review`(조립이 `CommandKey::OpenReview`에 묶음) |
+| `ctrl-shift-r` | `OpenReview` | `hbstudio.panel.review`(조립이 `default_decls`에 그 id를 넘김) |
 | `ctrl-shift-f12` | `MakeSafe` | 조립이 `Assembly::start`에서 `cx.on_action`으로 받아 `make_safe`(`assembly_bench.rs`). 상태 표시줄의 [안전 상태로] 단추도 같은 동작을 보낸다. 설정 창에서는 `SettingsViewEvent::MakeSafe`로 같은 `make_safe`(`assembly_window.rs`) |
-| `ctrl-alt-v` | `SwitchTestFormat` | `hbstudio.test.switch-format`(조립이 `CommandKey::SwitchTestFormat`에 묶음) |
+| `ctrl-alt-v` | `SwitchTestFormat` | `hbstudio.test.switch-format`(조립이 `default_decls`에 그 id를 넘김) |
 | `f5`, `f6`, `f9`, `f10`, `f11`, `shift-f11` | `DebugContinue`, `DebugPause`, `ToggleBreakpoint`, `DebugOver`, `DebugIn`, `DebugOut` | `shell.debug.continue` … `shell.debug.out` |
 
 - 글자 칸이 삼키지 않는 키는 유효 표의 `passes_composition` 동작(안전 상태로, 탭 저장)의 키 하나짜리 묶음이다. 적용 함수가 `hbs_ui::replace_key_bindings`에 넘긴다(`assembly_keys.rs`).
-- 뷰가 스스로 설치하는 키(팔레트 명령이 아니다): `hbs_view_review::install_keymap`(`alt-y`, `ctrl-alt-z`, `shift-alt-y`, `shift-alt-z`, `escape`), `hbs_view_conversation::install_keymap`(`shift-alt-a`, `shift-alt-x`), `hbs_view_settings::install_keymap`(`SETTINGS_SEARCH_KEYMAP`). 셋 다 `Assembly::start`가 설치하고 처리는 그 뷰 안이다.
+- 뷰가 선언하는 키(팔레트 명령이 아니다): `hbs_view_review`의 `REVIEW_KEYS`(`alt-y`, `ctrl-alt-z`, `shift-alt-y`, `shift-alt-z`, `escape`), `hbs_view_conversation`의 `CONVERSATION_KEYS`(`shift-alt-a`, `shift-alt-x`), `hbs_view_settings`의 `SETTINGS_SEARCH_KEYMAP`. 셋 다 기본 표의 선언이고 묶음은 그 뷰의 `key_binding`이 짓는다. 등록은 조립의 적용 함수가 유효 표로 하고, 처리는 그 뷰 안이다(꾸러미 KEY-G1. 앞의 `install_keymap` 셋은 없다).
 
 ### AI 조작의 길
 
