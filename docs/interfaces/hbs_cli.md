@@ -2544,7 +2544,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - `gate::crash::ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan`: 시험은 심장박동을 보내지 않고 시뮬레이터의 대본 줄(`hbs-sim: fault …; device.invoke; no_reply`)을 20 s 기다렸다. 부하로 실행이 그 호출에 닿기 전에 3 s의 심장박동 기한이 지나면 엔진이 실행을 안전화해 그 줄은 오지 않았다(main `9965fd4b`의 전체 gate: 맞는 complete 줄 없음). 이제 그 줄을 기다리는 동안 0.5 s마다 심장박동을 보낸다(앱의 주기). 기다리는 사건: 대본의 그 줄. 한도는 엔진 프로세스의 감독 한도(60 s)이고 고장 난 경우만 묶는다.
   - 같은 꼴로 함께 고친 것: `tests/control`의 `eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`(심장박동 없이 시뮬레이터의 준비 줄을 기다렸다. 이제 기다리는 동안 심장박동을 보낸다. 심장박동 만료 시험은 일부러 보내지 않는다). `tests/bench_run/interactive`의 대본 줄 기다림(`callback_faults`, `debug_faults`의 `resumed_late`, `dll_fault`, `exchange_faults`, `fx_bench`, `manual`, `opening`, `protection_faults`)은 8~20 s 동안 심장박동 없이 기다렸다. 이제 시험 소유자의 `Client::journal_line`이 0.5 s마다 심장박동을 보내며 그 줄을 기다린다(한도는 사례의 감독 한도).
   - 끝 코드의 경합: 기록을 쓰지 못해 벤치 세션이 스스로 끝나는 사례(`callback_faults`의 `record`, `debug_faults`의 `record`·`manual_record`, `manual`의 `record_disarmed`·`record_armed`)는 그 끝과 시험의 입력 끝이 경합해 엔진의 끝 코드가 0이기도 2이기도 했다. 시험은 세션이 닫혔다는 관찰(`bench.changed`의 `closed`)을 기다린 뒤 입력을 닫는다(`Client::until_closed`): 그러면 쥔 것이 없어 0이다.
-  - 같은 꼴로 남은 것(고치지 않음): 데모 팩 드라이버와 루프백 재생 상대를 쓰는 `bench_run`의 다른 시험(응답 기한 200 ms. 팩 다이제스트가 바뀌면 손으로 쓴 레지스트리 다이제스트가 있는 시험(`only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`)의 손 값을 다시 지어야 해서 이 꾸러미에서는 하지 않았다), `hbs_link` 적합성 연결의 프로세스 띄우기 기한 5 s(`conformance/connection.rs`의 `LIMIT`, 제품 상수). 뒤에 바뀜: 그 `bench_run` 시험 가운데 부하에서 떨어진 것은 꾸러미 LOAD-2가 고쳤다(아래 「꾸러미 LOAD-2」).
+  - 같은 꼴로 남은 것(고치지 않음): 데모 팩 드라이버와 루프백 재생 상대를 쓰는 `bench_run`의 다른 시험(응답 기한 200 ms. 팩 다이제스트가 바뀌면 손으로 쓴 레지스트리 다이제스트가 있는 시험(`only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`)의 손 값을 다시 지어야 해서 이 꾸러미에서는 하지 않았다), `hbs_link` 적합성 연결의 프로세스 띄우기 기한 5 s(`conformance/connection.rs`의 `LIMIT`, 제품 상수). 뒤에 바뀜: 그 `bench_run` 시험 가운데 부하에서 떨어진 것은 꾸러미 LOAD-2가 고쳤다(아래 「꾸러미 LOAD-2」). 나머지(손으로 쓴 레지스트리 다이제스트의 시험도)는 꾸러미 LOAD-6이 고쳤다.
 - **코드 명령 메모리 적합성의 까닭(E3).** `hbs pack test`의 `<명령> <digest> failed · <까닭>`에서 까닭은 콘솔 언어다(앞에는 영어뿐이었다). 줄의 꼴(`passed`, `failed`, `·`의 자리)은 그대로다.
   - 호스트가 짓는 글은 두 언어의 짝이다(`src/packs/command_test.rs`). 연결의 고장은 `hbs_link::command::Fault`의 `words`(`hbs_link.md`의 「FU3-ENG」)이고, 엔진의 거부 글(`hbs_engine::command::prepare`의 `Detail`), 명령이 보낸 줄, 전송과 운영체제의 원문은 원문 그대로다.
   - 실행 호스트(`src/packs/command/host.rs`)가 엔진에 주는 같은 고장의 글, 곧 `CallReply`의 `detail`과 기록의 바이트는 `Fault::detail`이고 앞과 같다(`packs/command/values.rs`의 `run`, `invoked`, `finished_on`, `hbs_link`의 `PackProcess`). 실행 호스트의 콘솔 줄(`<팩>: <글>`)도 같은 `detail`이라 바이트가 같다.
@@ -2569,7 +2569,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - `device.invoke` 4 s(`runner/calls.rs`): 요청 바이트 쓰기와 상대의 답 읽기.
   - 코드 명령(`external.rs`의 둘): 명령의 띄우기, 교환, 끝이 각 5 s(`src/packs/command_test.rs`의 `LIMIT`).
 - **혼자 도는 시험(여덟).**
-  - `tests/pack_commands/mod.rs`: `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`, `bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start`.
+  - `tests/pack_commands/mod.rs`: `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`, `bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start`. 뒤에 바뀜(꾸러미 LOAD-7): 앞의 것은 팩마다 한 사례로 나뉘어 `tests/pack_commands/shipped.rs`의 아홉이다(아래 「꾸러미 LOAD-7」).
   - `tests/fx_conf/mod.rs`: `the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_driver`, `modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause`, `the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected`.
   - 같은 꼴로 더한 것, `tests/pack_commands/external.rs`: `explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformance`, `the_reason_of_a_failed_memory_vector_is_in_the_console_language`(코드 명령의 적합성, 기한 5 s), `the_two_file_python_template_binds_only_the_approved_interpreter_and_reports_a_failed_vector`(재생 상대가 인터프리터 자리에 선 적합성 세션, `LIMIT` 5 s).
 - **함께 고친 부하의 경합(기한이 아님).** `tests/bench_run/interactive/dll_fault.rs`의 `blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed`는 대역 DLL의 일지 줄(`read_memory 0x1000 0 1`)을 본 뒤 선택 파일을 `attach return -19`로 바꾼다. 대역은 일지를 먼저 쓰고 선택을 읽었으므로, 부하로 그 사이가 벌어지면 붙잡혀야 할 읽기가 바뀐 선택을 읽고 `Done`으로 끝나 기록에 `Unknown`이 없었다(이 꾸러미의 첫 핵심 gate). 이제 대역은 선택을 먼저 읽고 일지를 쓴다(`hbs_testkit.md` 16절의 「뒤에 바뀜」). 시험이 기다리는 사건(일지의 그 줄)은 그대로이고, 그 줄이 보이면 그 호출의 선택은 이미 정해졌다.
@@ -2635,10 +2635,11 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - **적합성: `tests/pack_commands`의 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`(그대로 둠).**
   - 원인: 드라이버의 교환 기한은 적합성 세션의 기한(호출 4 s, 열기와 안전 5 s)과 팩이 선언한 `reply_timeout`(템플릿 200 ms·250 ms, 데모 200 ms) 가운데 이른 것이다. 실제로 묶는 것은 뒤의 것이다. 답은 시험 프로세스 안의 세션이 터널로 넣는다. 부하로 그 왕복이 선언한 창을 넘으면 `outcome_unknown`(`absolute exchange deadline; received_hex=`)이다. 세션이 답을 300 ms 늦게 넣는 계측으로 FU3-ENG의 꼴(`received=`에는 상대의 답, `received_hex=`는 빔)을 그대로 재현했다.
   - 시험 쪽에서 고칠 수 없는 까닭: 복사본의 `reply_timeout`을 30 s로 올리면 같은 계측에서 `declared_base`는 통과하나 `safety_eof`의 `safe_eof_idle`이 `EOF 뒤 종료의 기한이 지났다`로 떨어졌다. EOF 뒤에는 터널이 닫혀 확인(`*OPC?`)의 답이 오지 않고, 드라이버는 그 창으로 포기해야 어댑터의 EOF 기한(5 s) 안에 끝난다. 곧 그 창은 적합성이 판정하는 것의 일부이고, 올리면 판정하는 것이 바뀐다. 시험이 기다릴 사건도 그 창 안의 드라이버 일뿐이다.
+  - 뒤에 바뀜(꾸러미 LOAD-7): 기한과 창은 그대로이고, 이 시험은 팩마다 한 사례로 나뉘었다. 아홉 팩을 한 사례 한도(120 s) 안에 잇달아 돌리던 것이 부하에서 그 한도에 걸렸다(아래 「꾸러미 LOAD-7」).
 - **남은 것.**
   - 늦은 재시작 결과: 사다리가 재시작을 기한으로 포기한 뒤 온 결과가 엔진의 내부 오류가 되어 벤치 세션을 끝낸다. 재시작이 그 기한을 넘기면(실장비의 느린 열기도) 같은 길이다(코드 읽기. 실장비로는 보지 않았다). 그 결과(실패, 그리고 늦게 열린 어댑터)를 어떻게 다룰지는 계약(`hbs_engine.md`의 사다리 표)에 없다. 뒤에 바뀜: 꾸러미 ENG-LATE가 고쳤다(아래 「꾸러미 ENG-LATE」).
   - 위의 적합성 시험과 같은 꼴: `bad_descriptors_and_wrong_twins_…`, `tests/fx_conf`의 셋.
-  - 같은 재시작 꼴이나 목록에 없던 것: `tests/bench_run/mod.rs`의 `scratch_permit_runs_real_guard_and_reports_unconfirmed_readback`(콘솔 벤치 실행, 데모 팩 200 ms, 거절되는 재시작). 그 사례의 허가와 적합성 기록은 원래 팩의 다이제스트에 묶여 있어 그대로 두었다.
+  - 같은 재시작 꼴이나 목록에 없던 것: `tests/bench_run/mod.rs`의 `scratch_permit_runs_real_guard_and_reports_unconfirmed_readback`(콘솔 벤치 실행, 데모 팩 200 ms, 거절되는 재시작). 그 사례의 허가와 적합성 기록은 원래 팩의 다이제스트에 묶여 있어 그대로 두었다. 뒤에 바뀜(꾸러미 LOAD-6): 적합성 기록이 저장소가 허락한 데모 팩을 따르게 되어 그 사례도 `patient_driver`를 쓴다. 재시작은 그대로다(아래 「꾸러미 LOAD-6」).
   - 사다리의 재시작 기한 5 s 자체: `tests/bench_run/interactive/exchange_faults.rs`의 셋(`idle_safe_…`, `idle_confirmation_…`, `running_read_…`)은 재생 상대를 드라이버로 다시 띄우는 재시작이 부하 없이 0.13 s에 `restart_failed`로 끝난다. 이 꾸러미의 한 핵심 gate(이 PC의 다른 빌드와 시험이 함께 돈 때)에서 셋이 함께 그 기한을 넘겨 원인이 `safe_unconfirmed`였다. 시험 쪽에서 줄일 몫이 없는 제품 상수의 경계다.
 
 ## 꾸러미 ENG-LATE: 늦은 안전 전용 재시작 결과 (판정 J128)
@@ -2688,7 +2689,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 
 ## 꾸러미 LOAD-5: 부하에서 흔들리던 `hbs_cli` 시험 (판정 J165)
 
-원인은 모두 시험의 실시간 가정이었다. 제품의 동작, 기한과 상수(호출 기한 5 s, 사다리의 재시작 기한 5 s, 심장박동 3 s, `HostLimits::PRODUCT`), 계약 표면, 엔진 끝 코드 표는 바꾸지 않았다. 제품 코드의 바뀜은 시험이 링크를 받는 자리 하나다(`session::run_paced`, 아래). 감독기의 panic(`supervisor.rs:370`)은 작업자가 실패했다는 보고이고, 실패의 자리는 작업자의 panic이다.
+원인은 모두 시험의 실시간 가정이었다. 제품의 동작, 기한과 상수(호출 기한 5 s, 사다리의 재시작 기한 5 s, 심장박동 3 s, `HostLimits::PRODUCT`), 계약 표면, 엔진 끝 코드 표는 바꾸지 않았다. 제품 코드의 바뀜은 시험이 링크를 받는 자리 하나다(`session::run_paced`, 아래. 뒤에 바뀜: 꾸러미 LOAD-6이 `Host::pace`로 넓히고 `run_paced`를 지웠다, 아래 「꾸러미 LOAD-6」). 감독기의 panic(`supervisor.rs:370`)은 작업자가 실패했다는 보고이고, 실패의 자리는 작업자의 panic이다.
 
 - **`peer::tests::what_a_simulator_writes_besides_its_replies_is_on_the_error_stream`(읽는 스레드의 차례).**
   - 관찰: `said.messages > 0`이 떨어졌다. 말한 줄은 `stderr 491520바이트를 버렸다`와 `메시지 128개와 형식 위반 130개를 버렸다` 둘뿐이었다. stderr의 8칸(4096바이트씩)이 받기 큐를 먼저 채워 메시지가 하나도 들지 못했다.
@@ -2710,16 +2711,60 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 관찰: 채널의 원인이 `restart_failed`가 아니라 `safe_unconfirmed`였다.
   - 원인: 사다리의 안전 전용 재시작은 5 s(제품 상수) 안에 결과를 내야 한다. 꾸러미 LOAD-2 뒤의 재시작은 드라이버 프로세스를 띄우고, 그 드라이버가 상대의 닫힌 흐름을 만나 실패했다. 부하로 그 프로세스의 시작이 5 s를 넘으면 사다리가 기한으로 포기했다.
   - 고침: 무장 뒤, 닫기 전에 설치의 `hbs-driver-std.exe`를 옆으로 옮긴다(Windows는 실행 중인 프로그램의 이름 바꾸기를 허락한다. 연결된 드라이버는 그대로 돈다). 재시작은 띄우기에서 곧 실패한다(`restart_failed`): 프로세스의 시작이 없다. 재시작이 장비에 닿지 않았음도 본다(`later_connections() == 0`, 전에는 1).
-  - 같은 꼴로 남은 것(목록에 없어 고치지 않음): `safety.rs`의 `heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel`.
+  - 같은 꼴로 남은 것(목록에 없어 고치지 않음): `safety.rs`의 `heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel`. 뒤에 바뀜: 꾸러미 LOAD-6이 같은 방법으로 고쳤다.
 - **`scenarios::peer::an_open_that_gets_no_reply_is_open_failed_and_nothing_follows` → 단위 시험으로 옮김.**
   - 관찰: 기록이 `open_failed`가 아니라 `launch_failed`(`deadline`)였다.
   - 원인: 시험의 한도 `SHORT`(2 s)가 띄우기(링크의 연결 대기), 인사, 열기를 모두 묶었다. 부하로 상대의 시작이 2 s를 넘었다. `HostLimits`는 한도 하나뿐이고(계약), 이 크레이트에는 기능 플래그가 없다.
-  - 고침(제품의 시험 자리): `session::run`은 `run_paced(…, |_| {})`다. `run_paced`는 인사가 답받은 뒤 첫 열기 전에 받은 함수에 링크를 준다. 제품은 아무것도 하지 않는다. 단위 시험 `session::aborted::an_open_that_gets_no_reply_is_open_failed_and_nothing_follows`는 띄우기와 인사를 30 s 아래에서, 붙잡힌 열기를 0의 한도(`Link::limit_replies`) 아래에서 돌린다(TS-14, `session::aborted`의 `an_outstanding_exchange_…`와 같은 방법). 본다: 기록 `[fault open_failed(deadline), tail]`, 말한 줄 하나 `hbs: 역할 dev의 장비를 열지 못했다: 30000 ms 안에 답이 없다`(줄은 호스트의 한도를 이름한다), 상대의 일지(인사, 열기 하나, 그 뒤 없음). 통합 시험은 지웠다.
+  - 고침(제품의 시험 자리): `session::run`은 `run_paced(…, |_| {})`다. `run_paced`는 인사가 답받은 뒤 첫 열기 전에 받은 함수에 링크를 준다. 제품은 아무것도 하지 않는다. 단위 시험 `session::aborted::an_open_that_gets_no_reply_is_open_failed_and_nothing_follows`는 띄우기와 인사를 30 s 아래에서, 붙잡힌 열기를 0의 한도(`Link::limit_replies`) 아래에서 돌린다(TS-14, `session::aborted`의 `an_outstanding_exchange_…`와 같은 방법). 본다: 기록 `[fault open_failed(deadline), tail]`, 말한 줄 하나 `hbs: 역할 dev의 장비를 열지 못했다: 30000 ms 안에 답이 없다`(줄은 호스트의 한도를 이름한다), 상대의 일지(인사, 열기 하나, 그 뒤 없음). 통합 시험은 지웠다. 뒤에 바뀜(꾸러미 LOAD-6): 그 시험은 `run_paced` 대신 호스트의 `pace`로 둘째 답(열기)에 0의 한도를 주고, 기다린 답이 둘뿐임도 본다.
 - **근거.** 판정 J122의 부하(시험 프로세스 트리와 burner 8개 모두 Idle 우선순위, 시험 묶음 둘을 세 줄씩 함께, 한 번 10분 이하).
   - 옛 코드(떨어진 수/돌린 수): `peer::…what_a_simulator…` 3/227, `a_lost_heartbeat_…` 4/227, `a_stalled_peer_…` 1/227, `failed_bench_check_expires_…` 1/39, `a_competing_connect_…` 1/39, `an_open_that_gets_no_reply_…`(통합) 1/39, `a_wrong_safety_readback_…` 0/39, `malformed_protection_…` 0/39.
   - 새 코드 첫 회: `a_lost_heartbeat_…` 2/201(둘째 원인 `Misplaced`), 그 밖 0(단위 201번씩, 통합 35번씩). 머리 판을 고친 둘째 회: 0(단위 190번씩, `debug_faults`와 `protection`의 모든 시험과 나머지 둘 30번씩).
   - 기제(일시 계측, 커밋하지 않음): 루프백 상대가 답마다 1.5 s 늦고 재생 상대가 시작에서 1.5 s 늦게 하면, 고침을 되돌린 시험은 지시서의 꼴로 떨어지고(`absolute exchange deadline; received_hex=` 셋, `ended before test position` 둘) 고친 시험은 통과한다.
   - 변이: 상대가 stdout 몫을 입력의 끝에서 쓰면 `what_a_simulator…`가 첫 메시지를 기다리다 떨어진다. 드라이버를 옮기지 않으면 `later_connections()`가 1이라 떨어진다. `run_paced`가 링크를 넘기지 않으면 단위 시험이 떨어진다.
+
+## 꾸러미 LOAD-6: 같은 꼴로 남은 실시간 시험 (판정 J175)
+
+꾸러미 LOAD-5가 「같은 꼴로 남은 것」으로 적은 셋과, 그것을 찾다 만난 같은 꼴이다. 원인은 모두 시험의 실시간 가정이다. 제품의 동작, 기한과 상수(호출 기한 5 s, 사다리의 재시작 기한 5 s, `HostLimits::PRODUCT`), 계약 표면, 엔진 끝 코드 표는 바꾸지 않았다. 제품 코드의 바뀜은 시험이 링크를 받는 자리를 넓힌 것 하나다(`Host::pace`, 아래).
+
+- **시뮬레이터의 멈춤: `Host::pace`.**
+  - 원인: `scenarios::peer`의 멈춤 시험은 한도 하나(`SHORT` 2 s, 또는 3 s)로 띄우기(링크의 연결 대기), 인사, 멈춤 앞의 모든 요청을 묶었다. 상대 프로세스의 시작이나 인사가 부하로 그 한도를 넘으면 `launch_failed`였다(띄우기가 넘으면 인사도 쓰이지 않는다). 그 사례의 멈춤에 닿지 못했다.
+  - 고침(제품의 시험 자리): `session::Host`의 `pace`는 호스트가 시뮬레이터에 쓴 요청의 답을 기다리기 시작할 때마다 링크를 받는다(`Host::settled`, `Drive::wait`: 인사, 열기, 엔진의 요청, 세션을 끝내거나 안전화하는 요청. 멈춘 실행이 남긴 교환은 중단 길에서 한 번 더 기다린다). 제품의 것은 `session::unpaced`(아무것도 하지 않음)다. 꾸러미 LOAD-5의 `session::run_paced`(인사 뒤 한 번)는 이것으로 바꾸어 지웠다. 시험 빌드의 `run::run_paced`는 `hbs run`의 전부(적재, 실행, 결과 줄)를 그 `pace`로 돌린다.
+  - 단위 시험 `session::stall_tests`(`src/fixtures/stall_tests.rs`, 통합 시험 넷을 옮김): `fixtures/s1/project`의 `pass.hbt`를 `board_a`로, 얼린 제품 팩과 재생 상대(`a_pass`, `a_sim_lost`의 대본을 멈출 요청에서 자름)로 돌린다. 호스트의 한도는 30 s이고 사례의 멈춤인 n번째 답만 0의 한도를 받는다(TS-14). 인사가 오지 않음(첫째)과 그 결함을 저장하지 못함, 세션을 끝내는 요청 `device.close`(37번째)에 답이 없음, `sim_lost`의 붙잡힌 읽기(7번째)다. 본다: 기록의 줄, 결과 줄, 말한 줄(호스트의 한도 `30000 ms`를 이름한다), 상대의 인자와 일지, 기다린 답의 수(멈춘 답 뒤에는 아무것도 기다리지 않음). 기록 머리의 비교는 같은 상대 실행의 `scenarios::peer` 시험들이 본다. `session::aborted::an_open_that_gets_no_reply_…`는 `pace`로 둘째 답(열기)을 0으로 한다.
+- **`tests/bench_run/interactive/safety.rs`의 `heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_channel`(재시작의 시작).** 꾸러미 LOAD-5의 `a_wrong_safety_readback_…`와 같다: 무장 뒤 실행 전에 설치의 `hbs-driver-std.exe`를 옆으로 옮겨 사다리의 안전 전용 재시작이 띄우기에서 곧 `restart_failed`다. 실행은 연결된 드라이버로 간다. 재시작이 장비에 닿지 않았음을 본다(`later_connections() == 0`, 전에는 1).
+- **데모 팩의 200 ms(`bench_run`의 `case.driver()` 사용자).** 상대가 모든 요청에 온전히 답하거나 일부러 붙잡았다 놓는 시험은 `Case::patient_driver`(30 s)를 쓴다. 호출 기한 5 s(제품 상수)가 교환을 묶고 상대의 답이 사례를 정한다. 200 ms 자체를 보는 시험은 없었다.
+  - 바꾼 시험: `tests/bench_run/mod.rs`의 `loopback_probe_…`, `scratch_permit_…`, `a_confirmed_channel_…`, `a_fatal_bench_loop_error_…`, `standalone_safe_uses_…`, `standalone_safe_keeps_…`, `a_preopen_effect_…`. `commands.rs`의 `compare`(두 시험), `redacted_probe_…`, `a_callback_capable_…`, `a_callback_identity_mismatch_…`(스스로 고쳐 쓰는 데모 팩에 같은 바꿈). `loss.rs`의 `product_bench_owner_entry`. `interactive.rs`의 `only_human_approval_…`, `idle_loss`(두 시험), `changed_idle_limit_…`, `an_unreadable_pin_…`, `a_busy_permit_…`. `interactive/`의 `fx_bench.rs` 둘, `live.rs`, `manual.rs` 둘, `person.rs`, `protection.rs`의 `a_limit_without_device_protection_…`, `safety.rs`의 `an_unwritable_live_record_…`와 `an_unconfirmable_close_…`(스스로 2 s로 올리던 것을 30 s로), `streams.rs`의 `retired_alarm_…`. `tests/fx_bench`의 `an_event_that_decides_the_window_ends_it_on_a_bench`.
+  - 시험 도구: `Case::trust`(저장소의 신뢰 기록 그대로). `Case::verify_safety`(그래서 `permit`도)는 저장소가 허락한 데모 팩의 다이제스트로 적합성을 적는다. 전에는 픽스처의 다이제스트였고, 그래서 꾸러미 LOAD-2는 허가를 쓰는 시험을 그대로 두었다. 다른 팩을 더하는 `install_pack`과 `live.rs`의 `target_pack`은 `Case::trust`에서 시작한다. 시작이 있는 시험은 `PATIENT_REGISTRY`로 시작하고, `only_human_approval_…`의 손으로 쓴 레지스트리 다이제스트도 그것이다.
+- **다른 팩의 같은 꼴(답을 온전히 받는 교환을 팩의 짧은 기한이 묶음).** 복사본의 `reply_timeout`을 30 s로 올렸다.
+  - `example.guarded`(1 s, `fixtures/s7/d26`): `declared_groups.rs`의 두 시험(`guarded`).
+  - `example.protected`(1 s): `protection.rs`의 `arming_queries_…`, `safety_requested_while_arming_…`(붙잡힌 보호 읽기를 안전 요청이 끊는 사례. 1 s가 그 요청보다 먼저 올 수 있었다. 이제 무장 호출의 기한 5 s가 묶는다)는 `patient_protected`.
+  - `example.slcan_can`(250 ms, `templates/slcan_can`): `commands.rs`의 `install_loopback_can`(`opening.rs`의 버스 시험 둘, `descriptor_probe_…`).
+- **그대로 둔 것.**
+  - 교환이 없는 시험: `bench_layers.rs`의 셋, `descriptor_probe_…`(장비에 쓰지 않음).
+  - 짧은 기한이 사례의 뜻이거나 결과가 그 기한에 기대지 않는 시험: `exchange_faults.rs`의 `a_silent_or_malformed_identity_reply_…`(조용한 상대는 200 ms가 끝내고, 어느 길이든 연결 거부), `protection.rs`의 잘린 답 사례(꾸러미 LOAD-5), `peer::tests::without_a_reply_…`(답하지 않는 상대에 500 ms), `session::tests::a_simulator_that_does_not_exit_…`(끝나지 않는 상대에 거두기 200 ms), `person.rs`의 묻기 한도 2 s(엔진의 시계로 끝나는 것이 사례다. 그 시험의 200 ms만 바꿨다).
+  - `scratch_permit_…`의 재시작: 콘솔 실행 안이라 드라이버를 옮길 틈이 없다. 재시작이 늦어도(늦은 결과, 꾸러미 ENG-LATE) 시험이 보는 것(끝 코드, 알 수 없는 끝 상태, 남은 의도, 일지)은 같다.
+  - 제품 상수의 경계: 호출 기한 5 s, 사다리의 재시작 기한 5 s(`a_late_restart_failure_…`는 늦음 자체가 사례다), 심장박동 3 s, `HostLimits::PRODUCT`의 `sim_reply` 10 s와 `reap` 5 s(다른 `scenarios::peer` 시험), 연습 세션의 요청 기한 1000 ms(꾸러미 LOAD-5).
+- **근거.** 원인을 가른 일시 계측은 커밋하지 않았다.
+  - 기제(일시 계측): 루프백 상대가 답마다 1.5 s 늦게 쓰면 바꾼 `bench_run`·`fx_bench` 시험 38개 가운데 옛 시험은 33개가 떨어지고 새 시험은 38개 모두 통과한다(옛 코드에서 통과한 다섯은 이미 30 s이거나 2 s였던 둘, `loopback_lines`의 상대를 쓰는 하나, 결과가 기한에 기대지 않는 `bus_on_…`, 꾸러미 LOAD-5가 고친 `a_wrong_safety_…`). 재생 상대가 시작에서 3.5 s 늦으면 옛 `a_request_that_ends_…`와 `a_simulator_that_does_not_answer_…`는 `launch_failed`로 떨어지고 새 `session::stall_tests` 넷과 `an_open_…`은 통과한다(옛 인사 시험 둘은 이 계측에서 통과한다: 그 노출은 띄우기 자체가 2 s를 넘는 것이다). 표준 드라이버의 둘째 띄우기부터 6 s 늦으면 옛 `heartbeat_loss_…`는 `restart_failed` 단언에서 떨어지고 새 시험은 통과한다.
+  - 변이: `Drive::wait`가 `pace`를 부르지 않으면 `a_request_that_ends_…`와 `a_simulator_that_does_not_answer_…`가 기다린 답의 수(2≠37, 3≠7)로 떨어진다. `Host::settled`가 부르지 않으면 `stall_tests` 넷과 `an_open_…`이 모두 떨어진다. 드라이버를 옮기지 않으면 `heartbeat_loss_…`의 `later_connections()`가 1이라 떨어진다.
+  - 부하(판정 J122: 시험 프로세스 트리와 burner 8개 모두 Idle, 시험 세 줄을 함께, 한 번 9분): 바꾼 시험 43개를 옛 코드로 33~34번씩 돌리면 `heartbeat_loss_…`가 2/34로 떨어지고(`restart_failed` 단언, 위 계측과 같은 자리) 나머지는 0이었다. 새 코드로 31~32번씩 돌리면 모두 0이었다. 부하만으로는 드문 실패라 다른 시험의 원인은 위 계측으로 갈랐다.
+
+## 꾸러미 LOAD-7: 팩 적합성 시험을 팩마다 한 사례로 (판정 J181, J183)
+
+`tests/pack_commands`의 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`는 제품 템플릿 일곱(`scpi_supply`, `modbus_relay`, `ascii_relay`, `hex_relay`, `slcan_can`, `scpi_serial_supply`, `hid_relay`), `fixtures/s4/transport/asymmetric_hid`, 데모 팩의 아홉을 한 감독된 사례(`support::supervised_alone`, 한도 `support::LIMITS`의 120 s) 안에서 잇달아 `hbs pack test`로 돌렸다. 쉬는 PC에서 약 36 s, 다른 worktree의 시험·빌드와 겹치면 60~120 s였고, 한도를 넘으면 `the case limit passed before the worker exited`로 떨어졌다(PKG-HINT-G 수정 회차의 보고: 같은 바이너리에서 템플릿 하나의 시간이 다섯 배 흔들렸다). 원인은 코드가 아니라 한 사례에 묶인 일의 양이다: 사례의 시간은 아홉 팩의 합이고, 부하는 그 합을 한꺼번에 늘린다.
+
+- **고침.** 그 시험을 지우고 `tests/pack_commands/shipped.rs`에 팩마다 한 시험을 두었다: `pack_commands::shipped::<팩>_passes_against_the_product_driver_and_independent_simulator`(`scpi_supply`, `modbus_relay`, `ascii_relay`, `hex_relay`, `slcan_can`, `scpi_serial_supply`, `hid_relay`, `asymmetric_hid`, `demo`). 저마다 `support::supervised_alone`으로 혼자 돌고, 보는 것은 앞과 같다: 결과가 `Passed`, 모든 능력이 `자기 시뮬레이션과 일치`, `실장비 검증` 없음, 실패면 떨어진 벡터의 줄. 팩, 제품 드라이버(`hbs-driver-std.exe`), 독립 시뮬레이터(`hbs-sim.exe`)도 같다.
+  - 설치 자리에는 `hbs.exe`를 복사하지 않는다. `pack test`는 작업자 안에서 돌고 드라이버와 시뮬레이터, 제품 팩 자리만 쓴다. 사례마다 하는 복사를 줄였다.
+  - 바꾸지 않은 것: 사례 한도(120 s), 제품의 기한과 상수(호출 4 s, 열기와 안전 5 s, 팩의 `reply_timeout`), 시험 환경.
+- **한도가 묶는 것.** 사례 한도는 이제 팩 하나의 세션이 고장 났을 때를 묶는다. 사례의 시간은 쉬는 PC에서 팩마다 약 2~7 s다.
+- **같은 꼴을 본 것(그대로 둠).** 여러 적합성 세션을 한 사례에서 돌리는 시험: `bad_descriptors_and_wrong_twins_…`(세션 하나와 거부 둘, `hbs.exe` 둘), `tests/fx_conf`의 `the_register_test_pack_and_the_modbus_tcp_template_pass_…`(둘), `modbus_tcp_copies_with_wrong_answers_…`와 그 영어 사례(셋씩). 한 사례의 일이 옛 시험의 약 5분의 1 아래다(아래 근거).
+- **근거.** 시간을 재는 일시 계측은 커밋하지 않았다.
+  - 기제: 사례 한도를 일시로 20 s로 줄이고 옛 시험과 새 시험 아홉을 함께 돌리면 옛 시험은 `the case limit passed before the worker exited`(20.01 s)로 떨어지고 새 아홉은 모두 통과했다(팩 하나 2.5~6.2 s). 20 s 한도는 120 s 한도에서 모든 일이 여섯 배 느린 것과 같다. 옛 사례는 쉬는 PC의 약 3.3배에서 한도에 닿고, 새 사례는 가장 긴 팩도 약 16배까지 남는다.
+  - 부하(판정 J122: 부하 스크립트, burner, 시험 프로세스 트리 모두 Idle, burner 8 이하, 한 번 10분 이하. 이 PC의 다른 worktree도 그때 시험과 빌드를 돌렸다).
+    - 같은 때의 견줌: 옛 시험 실행 파일과 새 시험 실행 파일을 세 줄씩 함께(burner 넷씩, 7분) 돌렸다. 옛 시험은 12번 가운데 7번이 사례 한도로 떨어졌고(120.4~121.4 s, 통과한 다섯도 108~119 s), 새 시험은 81 사례(아홉 팩 × 9번)가 모두 통과했다. 새 사례의 가장 긴 것은 45.3 s(`hid_relay`, 설치 복사 포함)였고, 같은 때 옛 사례 안의 팩 하나는 52.4 s(`hex_relay`)까지 갔다.
+    - 앞선 두 번(burner 8, 옛 시험 세 줄 21번과 여섯 줄 18번): 옛 시험은 56~72 s, 79~97 s로 한도에 닿지 않아 0이었다. 부하가 옛 시험을 한도 넘어로 미는지는 그때 PC의 다른 일에 달렸다.
+    - 같은 꼴(옛 코드와 같은 시험): 여섯 줄 18번에서 `bad_descriptors_…`의 세션은 많아야 14.2 s, `fx_conf`의 세션은 많아야 11.1 s(둘이나 셋을 합쳐 사례마다 약 30 s 아래)였고, 새 코드와 함께 여섯 줄 12번 돈 때에도 세션 하나가 많아야 36.0 s, 20.3 s였다. 모두 통과했다.
+- **남은 것.** 제품의 기한이 판정을 뒤집는 꼴(`outcome_unknown`, `absolute exchange deadline; received_hex=`, 꾸러미 LOAD-2의 「적합성」)은 그대로다. 사례를 나눠도 팩마다 같은 교환을 같은 기한으로 한다. 위의 부하에서 새 사례 108 가운데 하나(`scpi_supply`의 `declared_base` step 3, 사례 21.9 s)가 이 꼴로 떨어졌다. 시험 쪽에서 그 창을 넓히면 적합성이 판정하는 것이 바뀐다(꾸러미 LOAD-2).
+- **비용.** 혼자 도는 사례가 하나에서 아홉이 되어, 사례마다 작업자를 띄우고 설치 자리를 만든다. 쉬는 PC에서 아홉의 합은 약 45 s(옛 한 사례 약 36~38 s)다.
 
 ## P2-C · 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
 
@@ -2887,7 +2932,7 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 ## 꾸러미 REV-HINT: 팩 거부의 다음 할 일 (리뷰 R-11)
 
-팩의 설치·허용·적합성 시험의 거부 가운데 사람이 고칠 수 있는 것은 이유 뒤에 다음 할 일을 붙인다: `<이유> · 다음 할 일: <할 일>` / `<reason> · Next step: <step>`. 명령줄은 앞처럼 `hbs: 팩 <경로>: 쓸 수 없음(<그 글>)` / `hbs: Pack <path>: Unavailable (<that text>)`이고, 엔진의 `pack.manage`는 같은 글을 거부의 까닭으로 낸다(팩 관리자의 「팩 작업 실패 · …」가 그것을 보인다). 글의 원천은 `src/packs/next_step.rs` 하나다. 거부 조건, 끝 코드, 이유의 낱말은 그대로다.
+팩의 설치·허용·적합성 시험의 거부 가운데 사람이 고칠 수 있는 것은 이유 뒤에 다음 할 일을 붙인다: `<이유> · 다음 할 일: <할 일>` / `<reason> · Next step: <step>`. 명령줄은 앞처럼 `hbs: 팩 <경로>: 쓸 수 없음(<그 글>)` / `hbs: Pack <path>: Unavailable (<that text>)`이고, 엔진의 `pack.manage`는 같은 글을 거부의 까닭으로 낸다(팩 관리자의 「팩 작업 실패 · …」가 그것을 보인다). 글의 원천은 `src/packs/next_step.rs` 하나다(꾸러미 PKG-HINT-G가 글을 `hbs_schema::next_step`으로 옮겼다. 이 모듈은 코드가 쓰는 자리를 경로의 글로, 매니페스트의 인터프리터를 이름으로 넘긴다. 아래 「꾸러미 PKG-HINT-G」). 거부 조건, 끝 코드, 이유의 낱말은 그대로다.
 
 - **자리.** 코드가 쓰는 자리만 적는다. 사용자 팩 자리는 `hbs.exe`가 받은 자리(`Install::user_packs`, 이 PC의 `%LOCALAPPDATA%\hbstudio\packs`의 실제 경로)의 `<id>\<판>`이고 설치가 게시하는 폴더다. 프로젝트 팩 자리는 그 폴더가 든 프로젝트(명령줄)나 고른 프로젝트(`pack.manage`의 `project`)의 `hbs_files::project_pack_place(<프로젝트>)\<id>`다. 프로젝트를 모르면 그 꼴 `<프로젝트 폴더>\.hbstudio\packs\<id>` / `<project folder>\.hbstudio\packs\<id>`로 적는다.
 - **명령.** 있는 명령과 인자만 쓴다: `hbs pack digest`, `hbs pack install <폴더> --expect <다이제스트>`, `hbs pack enable`, `hbs pack dev`, `hbs pack test`. 팩이 인터프리터를 선언하면 허용 명령에 ` --interpreter <인터프리터 python의 절대 경로>` / ` --interpreter <absolute path of interpreter python>`이 붙는다(이름은 매니페스트의 `run.interpreter`, 여럿이면 `, `로). 빈칸이 든 경로는 큰따옴표로 감싼다. 허용을 대신 해 주거나 폴더를 옮기는 길은 없다.
@@ -2904,16 +2949,23 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 다음 할 일을 붙이지 않은 거부와 까닭: 제품 자리의 팩(허용 절차가 없다. 이유가 그 말이다), `사용자 팩 자리 없음`(known-folder 실패, 사람이 고칠 자리가 없다), 다이제스트 불일치와 기대 다이제스트 없음(고정 어휘. 맞는 바이트를 받는 것 말고 할 일이 없다), 아카이브의 다른 작업(이유가 이미 할 일을 말한다), `pack.manage`의 `disable`에서 두 자리 밖이나 허용 기록 없음과 `pack disable`의 `이 PC에 허용 기록 없음`(거둘 것이 없다), `pack enable`·`dev`의 확인 줄이 다름(종료 1의 줄이 거부가 아니고, 앞 줄 `허용할 팩 id를 그대로 입력: <id>`가 id를 이미 보인다), 확인하는 동안 바이트가 바뀜·표시한 id·판·해시와 다름·검사한 허용 기록이 바뀜(다시 하는 것뿐이고 이유가 그 말이다), 레지스트리의 선택 모호(`hbs pack list`의 문제 줄이 자리를 말한다), `pack test`의 정적 검사와 `test_peer` 선언 없음(팩을 고치는 일이고 이유가 자리를 말한다).
 
-팩 관리자의 몫: 관리자는 엔진의 거부를 받아 보이므로 위의 `pack.manage` 글이 그대로 보인다. 관리자가 엔진에 보내기 전에 스스로 막는 꺼진 단추의 이유(`hbs_view_packs`의 `사용자 또는 프로젝트 팩 자리 필요`, `현재 프로젝트의 팩만 개발 중으로 지정할 수 있음`, `인터프리터 선언과 명시한 경로가 일치해야 함`, `표시한 팩 id 입력 필요`)는 gpui 크레이트의 글이고 이 꾸러미가 바꾸지 않았다.
+팩 관리자의 몫: 관리자는 엔진의 거부를 받아 보이므로 위의 `pack.manage` 글이 그대로 보인다. 관리자가 엔진에 보내기 전에 스스로 막는 꺼진 단추의 이유(`hbs_view_packs`의 `사용자 또는 프로젝트 팩 자리 필요`, `현재 프로젝트의 팩만 개발 중으로 지정할 수 있음`, `인터프리터 선언과 명시한 경로가 일치해야 함`, `표시한 팩 id 입력 필요`)는 이 꾸러미가 바꾸지 않았다. 꾸러미 PKG-HINT-G가 같은 다음 할 일을 붙였다(아래).
 
 시험: `src/packs/next_step/tests.rs`(글의 꼴: 두 자리와 명령, 꼴로 적은 프로젝트 자리, `dev`에 사용자 자리 없음, 빈칸 경로의 따옴표, 인터프리터, 두 언어), `src/packs/management/tests.rs`의 `refusals_a_person_can_fix_name_the_next_step`(`pack.manage`: 두 자리 밖, `develop`, `disable`, 같은 판 다시 설치, 확인, 인터프리터), `tests/pack_commands/hint.rs`의 `a_code_driver_template_s_refusals_name_the_place_and_the_permission`(실제 `hbs.exe`의 stderr, 두 언어: 프로젝트 안의 템플릿 사본에 `pack test`, 프로젝트 팩 자리로 옮긴 사본에 `pack test`. 사용자 자리는 이 PC의 자리이고 비교는 그 경로를 가려 한다)와 `enable_and_dev_refusals_name_the_next_step`(`pack enable`·`dev`, 사례 폴더 아래 사용자 자리와 PC 저장 뿌리).
+
+## 꾸러미 PKG-HINT-G: 다음 할 일의 글을 팩 관리자와 함께 씀 (R-11, 판정 J172)
+
+- **원천.** 다음 할 일의 글은 `hbs_schema::next_step`(순수 크레이트)에 있다. 명령줄, 엔진의 `pack.manage`, 팩 관리자의 꺼진 단추가 이 한 원천을 쓴다(`hbs_schema.md`의 「꾸러미 PKG-HINT-G」, `hbs_view_packs.md`의 「꾸러미 PKG-HINT-G」). `src/packs/next_step.rs`는 그 글에 이 크레이트가 아는 것을 넘기는 곳이다: 팩 폴더, `Install::user_packs`의 `<id>\<판>`, `hbs_files::project_pack_place(<프로젝트>)\<id>`를 경로의 글(`Path::display`)로, 매니페스트가 선언한 인터프리터 이름을 그대로. 함수와 부르는 곳(`trust.rs`, `command_test.rs`, `management.rs`)은 그대로다.
+- **바이트.** 명령줄과 `pack.manage`의 글은 한 바이트도 바뀌지 않았다. REV-HINT의 시험(`src/packs/next_step/tests.rs`의 넷, `refusals_a_person_can_fix_name_the_next_step`, `tests/pack_commands/hint.rs`)이 고치지 않고 통과한다.
+- **인터프리터 이름.** `src/packs/command.rs`의 `declared_argv`가 받는 하나의 인터프리터는 `hbs_schema::next_step::INTERPRETER`(`python`)다. 글은 앞과 같다(`지원하지 않는 인터프리터 <이름>`). 팩 관리자는 검사 답의 `needs_interpreter`만 알므로 그 이름을 이 상수에서 읽는다. 엔진이 다른 인터프리터를 받게 되면 답에 선언한 이름이 실려야 한다(`hbs_wire`의 `PackInspection`).
+- **시험.** `src/packs/next_step/tests.rs`의 `the_command_line_names_the_steps_of_the_table_the_pack_manager_shows`: 손으로 쓴 표 `crates/hbs_schema/src/next_step/cases.txt`의 사례 아홉(두 자리 밖의 `enable` 셋과 `dev`, 사용자 자리 팩의 `dev` 둘, 인터프리터 둘, 확인 id)을 명령줄이 넘기는 꼴(경로, `project_pack_place`, 사용자 자리의 `<id>\<판>`)로 이 크레이트의 함수에 넣고, 이유 뒤의 다음 할 일이 표의 두 언어 글과 같은지 본다. 팩 관리자의 시험이 같은 표를 읽는다.
 
 ## SLOT-C · 슬롯 시간 넘김의 글과 변환의 글 (계약 변경 SLOT-C, ADR 0067)
 
 [ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 이 크레이트 몫이다. 넘김의 글은 꾸러미 SLOT-N2, 변환의 글은 SLOT-N3이 구현한다.
 
 - **결과 줄(7.1절)의 새 줄 2f.** 넘긴 슬롯마다(`TestResult::slot_overruns`, 기록 차례) 그 테스트의 줄(2) 바로 뒤에 `[<단계>] 슬롯 시간 넘김: <입력>:<줄> · <넘긴 양> · <늦은 것>` 한 줄이다. `<입력>:<줄>`은 `slot` 줄의 자리(정리 실패의 상세 줄과 같은 꼴), `<넘긴 양>`은 ns를 정확히 나타내는 가장 큰 시간 단위의 값(`2 ms`, `1500 us`), `<늦은 것>`은 `ux.md` 3절의 「슬롯 시간의 낱말」(`줄이 늦음`, `다음 슬롯 준비가 늦음`, `늦게 도착`, `일시 정지`)이다. 영어 출력은 `[<stage>] Slot time overrun: <input>:<line> · <amount> · <cause>`다. 판정 낱말과 종료 코드는 바뀌지 않는다: 넘김만 있는 통과 테스트는 `통과`이고 종료 0이다.
-- **`hbs convert`(23절).** 글은 그대로이고 거부의 세부가 `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」의 셋(`직접 대기가 슬롯의 창을 채움`, `CSV는 실패 뒤에도 다음 슬롯을 돎: on fail continue를 씀`, `블록 자리의 창은 CSV 슬롯이 아님: slot으로 씀`)으로 넓어진다. `Timeout` 머리의 알림 줄(REV-CSV1)은 그대로다.
+- **`hbs convert`(23절).** 글은 그대로이고 거부의 세부가 `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」의 셋(`직접 대기가 슬롯의 창을 채움`, `CSV는 실패 뒤에도 다음 슬롯을 돎: on fail continue를 씀`, `블록 자리의 창은 CSV 슬롯이 아님: slot으로 씀`)으로 넓어진다. `Timeout` 머리의 알림 줄(REV-CSV1)은 그대로다. 구현(꾸러미 SLOT-N3): `convert.rs`는 바뀌지 않았다(글은 `scenario_csv`의 거부 그대로다). 시험은 `tests/convert`의 `external_csv_conventions_and_a_map_of_another_pack_s_type_convert`(사실 자료의 `a2`, `b`, `c`가 이제 엄격히 바뀌어 `fixtures/s13/slot/csv/restated/external/`과 같은 바이트, 초안도 같은 바이트이고 끝 코드 0)와 `the_slot_csv_files_convert_with_the_version_4_map`(프로젝트 팩의 판 4 대응표 파일로 짝 다섯, `wait_over_window`의 두 거부 줄, 대응표 파일 둘의 선언 오류)이다.
 - **내보내기(`hbs export`).** 판 3의 열과 속성은 `hbs_record.md`의 「기록 판 6」이다. 여러 기록의 내보내기는 폴더마다의 바이트 그대로다.
 - **구현(SLOT-N2).** 줄 2f는 `src/output.rs`의 `slot_overrun_line`이다. `<위치>`는 정리 실패의 상세 줄과 같은 꼴 `<입력>:<줄> [<범위>]`(같은 함수 `position`)이다. `<넘긴 양>`은 `overrun_amount`: 0이 아닌 ns를 나머지 없이 나누는 가장 큰 단위(`s`, `ms`, `us`)의 값이고, 그런 단위가 없으면 `<ns> ns`다. `<늦은 것>`은 `StatusWord`의 `LinesLate`, `NextSlotNotReady`, `ArrivedLate`, `Paused`(`일시 정지`)의 글이다. `hbs run`은 슬롯이 든 계획을 다른 계획처럼 돌린다(계획기와 엔진의 단계 거부가 없어졌다).
 - **시험(SLOT-N2).** `src/output.rs`의 단위 시험(넘긴 양의 단위, 줄의 꼴과 두 언어), `tests/slot_run`의 `a_test_with_a_slot_runs_to_its_end_in_the_simulator`(실제 `hbs.exe`와 시뮬레이터로 `fixtures/s13/slot/csv/d_same_slot.hbt`를 `gw`로는 통과·종료 0, `gw_late`로는 BUS_C 줄 실패·종료 1. 기록 판 6과 `slot` 줄, CSV 내보내기 판 3의 머리). 판 2의 손 기준을 견주던 내보내기 시험은 `hbs_record::fixtures::export_v3_of_v2`로 판 3의 바이트와 견준다.

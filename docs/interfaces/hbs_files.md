@@ -436,7 +436,7 @@ pub fn product_digest(id: &TypeName, files: &[(String, Digest)]) -> Option<Diges
   - 그 밖에는 경로를 준 그대로 걷는다: 정규화하지 않고, 대소문자를 바꾸지 않고, 링크를 풀지 않는다. 걸음 수는 경로의 조각 수가 한정한다.
   - 그 이름의 항목이 파일이 아니면(폴더) 프로젝트 파일이 아니고 위로 계속 간다. 파일이 있는지 보는 동안 "없음" 말고 다른 실패가 나면 `Err(Read { path: 본 경로, detail })`이다. `detail`은 시스템의 글 그대로다(계약이 아니다).
   - 환경 변수와 설정을 읽지 않는다. 그 파일이 복호되는지는 말하지 않는다.
-- `project_pack_place(project)`: `<project>\.hbstudio\packs`. 경로를 짓기만 하고 찾아보지 않는다. 두 적재기(`hbs_cli`, `hbs_workspace`)가 한 철자를 쓰게 하려는 것이다. 진짜 본문이다.
+- `project_pack_place(project)`: `<project>\.hbstudio\packs`. 경로를 짓기만 하고 찾아보지 않는다. 두 적재기(`hbs_cli`, `hbs_workspace`)가 한 철자를 쓰게 하려는 것이다. 진짜 본문이다. 폴더 이름 둘은 `hbs_schema::next_step::PROJECT_PACKS`에서 읽는다(꾸러미 PKG-HINT-G): 팩 거부의 다음 할 일과 팩 관리자가 이 자리를 같은 철자로 적는다.
 - 시험의 제품 자리는 `hbs_files::fixtures::product_place()`이고(계획 W-5), 예제 프로젝트의 폴더는 `hbs_files::fixtures::example_project()`다(26절). 폴더 fixture 셋은 `..` 조각이 없는 절대 경로다.
 
 ## 19. 팩 발견 (S2-N8 뒤의 `discover_packs`. 사용자 자리와 링크는 계약 변경 S3-CS 행 CS-b)

@@ -33,7 +33,8 @@ pub(super) fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathB
             hbs_files::digest(&fs::read(&exe).unwrap()),
         ),
     ]);
-    let mut trust = f::trust_demo_v2();
+    // The demo pack as the case admitted it (the patient one after `Case::patient_driver`).
+    let mut trust = case.trust();
     trust.entries.push(TrustEntry {
         pack: type_name("sample"),
         version: hbs_bench::Version {
@@ -68,7 +69,9 @@ pub(super) fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathB
 }
 fn compare(reported: &str, expected: ExitCode) {
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.permit_with_watchdog_exception(false);
     let journal = install_pack(&case, MANIFEST, reported);
     let peer = case.peer("command.bytes", &[(7, b"1200\n"), (12, b"STOPPED\n")]);
@@ -192,7 +195,9 @@ fn redacted_probe_keeps_results_and_removes_identifiers_from_every_output() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.permit();
     let peer = case.peer("probe-share.bytes", &[]);
     let request = hbs_cli::ProbeRequest {
@@ -347,7 +352,9 @@ fn a_callback_capable_of_energizing_the_bound_role_requires_its_watchdog() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     case.permit_with_watchdog_exception(false);
     let manifest = MANIFEST.replace(r#"["observe"]"#, r#"["observe", "energize"]"#);
     let journal = install_pack(&case, &manifest, "1200");
@@ -437,6 +444,12 @@ pub(super) fn install_loopback_can(case: &Case) -> hbs_schema::Digest {
         .collect::<Vec<_>>()
         .join("\n")
         + "\n";
+    // The peers answer every exchange in full, or hold a reply until the test releases it: the
+    // reply deadline is raised from 250 ms to 30 s, so that the call deadline (5 s, the
+    // product's) bounds each exchange and the peer's bytes decide (package LOAD-6).
+    let fast = "reply_timeout = \"250 ms\"";
+    assert_eq!(descriptor.matches(fast).count(), 1, "{descriptor}");
+    let descriptor = descriptor.replace(fast, "reply_timeout = \"30 s\"");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("pack.toml"), &manifest).unwrap();
     fs::write(folder.join("can.driver.toml"), &descriptor).unwrap();
@@ -490,6 +503,15 @@ fn a_callback_identity_mismatch_refuses_the_pack_and_only_end_safety_reaches_the
         input
             .replace("effect = \"setpoint\"", "effect = \"destructive\"")
             .replace("limit = \"speed\"\n", ""),
+    )
+    .unwrap();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms. The pack's digest below is of these bytes (package
+    // LOAD-6).
+    let descriptor = device_pack.join("fan.driver.toml");
+    fs::write(
+        &descriptor,
+        patient(&fs::read_to_string(&descriptor).unwrap()),
     )
     .unwrap();
     let profile = case.project.join("duts/rig_a.dut.toml");

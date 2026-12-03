@@ -77,10 +77,38 @@ pub(crate) fn run_observed(
     run_target(
         request,
         install,
-        limits,
+        Waits {
+            limits,
+            pace: &mut session::unpaced,
+        },
         tool_version,
         (out, err),
         bridge,
+        Destination::Simulation,
+    )?
+    .exit()
+}
+
+/// [`run`] with `pace` given the session's link each time it starts awaiting an answer of the
+/// simulator ([`Host::pace`]): a test of a stall gives that one request a limit that has passed
+/// and every other one a limit it does not reach (TS-14, package LOAD-6).
+#[cfg(test)]
+pub(crate) fn run_paced(
+    request: &RunRequest,
+    install: &Install,
+    limits: &HostLimits,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    pace: &mut dyn FnMut(&mut crate::link::Link),
+) -> Result<ExitCode, CliError> {
+    run_target(
+        request,
+        install,
+        Waits { limits, pace },
+        tool_version,
+        (out, err),
+        None,
         Destination::Simulation,
     )?
     .exit()
@@ -97,7 +125,10 @@ pub fn run_bench(
     run_target(
         &request.run,
         install,
-        &HostLimits::PRODUCT,
+        Waits {
+            limits: &HostLimits::PRODUCT,
+            pace: &mut session::unpaced,
+        },
         tool_version,
         (out, err),
         None,
@@ -119,7 +150,10 @@ pub fn run_bench_console(
     let result = run_target(
         &request.run,
         install,
-        &HostLimits::PRODUCT,
+        Waits {
+            limits: &HostLimits::PRODUCT,
+            pace: &mut session::unpaced,
+        },
         tool_version,
         (out, err),
         Some(bridge.clone()),
@@ -221,7 +255,10 @@ pub(crate) fn prepare_session_run(
     run_target(
         request,
         install,
-        &HostLimits::PRODUCT,
+        Waits {
+            limits: &HostLimits::PRODUCT,
+            pace: &mut session::unpaced,
+        },
         version,
         (&mut std::io::sink(), err),
         Some(bridge),
@@ -229,10 +266,17 @@ pub(crate) fn prepare_session_run(
     )
 }
 
+/// What the session of a run waits under: the host's limits, and the pace that gives the link
+/// a limit of its own for one answer ([`Host::pace`]).
+struct Waits<'w> {
+    limits: &'w HostLimits,
+    pace: &'w mut dyn FnMut(&mut crate::link::Link),
+}
+
 fn run_target(
     request: &RunRequest,
     install: &Install,
-    limits: &HostLimits,
+    waits: Waits<'_>,
     tool_version: &str,
     output: (&mut dyn Write, &mut dyn Write),
     bridge: Option<Arc<crate::run_bridge::RunBridge>>,
@@ -426,9 +470,10 @@ fn run_target(
     let mut host = Host {
         store,
         err,
-        limits: *limits,
+        limits: *waits.limits,
         bridge,
         power: crate::console::Power::default(),
+        pace: waits.pace,
     };
     match plan.into_runnable() {
         // 8: the plan's checks refused it.

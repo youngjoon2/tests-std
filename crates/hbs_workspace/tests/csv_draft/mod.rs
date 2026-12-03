@@ -20,9 +20,12 @@ use crate::derived::{open, open_folder, published, text_of};
 use crate::support::{Scratch, Services, example_project, product_place};
 
 const STRICT_CSV: &str = include_str!("../../../../fixtures/s7/csv/draft/strict.csv");
-const STRICT_HBT: &str = include_str!("../../../../fixtures/s7/csv/draft/strict.hbt");
+/// The `.hbt` of `strict.csv` under the slot rules (ADR 0067): `s13/slot/csv/restated/`.
+const STRICT_HBT: &str =
+    include_str!("../../../../fixtures/s13/slot/csv/restated/draft/strict.hbt");
 const UNRESOLVED_CSV: &str = include_str!("../../../../fixtures/s7/csv/draft/unresolved.csv");
-const UNRESOLVED_HBT: &str = include_str!("../../../../fixtures/s7/csv/draft/unresolved.hbt");
+const UNRESOLVED_HBT: &str =
+    include_str!("../../../../fixtures/s13/slot/csv/restated/draft/unresolved.hbt");
 const PULSE_TYPE: &str = include_str!("../../../../fixtures/s7/csv/pulse.type.toml");
 
 /// The pack `example` of the product place: the type `example.pulse@1` and a CSV map.

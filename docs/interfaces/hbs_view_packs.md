@@ -70,3 +70,21 @@ AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 �
 ## 꾸러미 CSVD-G: 대응표의 줄 (DRAFT-REV R-07의 팩 관리자 몫)
 
 고른 팩의 대응표가 레지스트리의 색인에 있으면 상세의 타입 목록 뒤에 한 줄이 온다: `대응표: 명령 <n>개` / `CSV map: <n> commands`, 그리고 항목이 가리키는 다른 팩의 타입마다 ` · 바깥 타입 <타입>(<공급 팩>)` / ` · outer type <type> (<pack>)`. 값은 `Registry::csv_maps()`의 `CsvMapSummary`(꾸러미 REV-CSV1, ADR 0066: 팩·판·자리 `origin`, 색인한 항목 수 `commands`, 바깥 타입과 그것을 주는 선택된 팩 `outside`)이고 이 패널은 셈하지 않는다. 고른 행의 팩 id·판·자리가 `origin`과 같은 요약이 그 팩의 것이다. 공급 팩이 없으면(그 항목의 행은 변환에서 거부된다) `선택된 팩 없음` / `no selected pack`이다. `pub fn csv_map_text(lang, &CsvMapSummary) -> String`이 그 글이다. 대응표가 없거나 선택되지 않은 팩에는 줄이 없다. 명령줄 `hbs pack list`의 같은 사실은 REV-CSV1의 것이다. 시험: `src/manager/tests.rs`의 `a_chosen_packs_csv_map_is_said_in_its_detail`(두 언어, 공급 팩 없는 바깥 타입).
+
+## 꾸러미 PKG-HINT-G: 꺼진 단추 이유의 다음 할 일 (R-11, 판정 J172)
+
+엔진에 보내기 전에 패널이 스스로 막는 꺼진 단추의 이유 가운데 사람이 고칠 수 있는 넷은 이유 뒤에 다음 할 일을 붙인다: `쓸 수 없음(<이유> · 다음 할 일: <할 일>)` / `Unavailable (<reason> · Next step: <step>)`. 할 일의 글은 명령줄과 엔진의 `pack.manage`가 같은 거부에 쓰는 글이다. 원천은 순수 크레이트의 `hbs_schema::next_step` 하나이고(`hbs_schema.md`, `hbs_cli.md`의 「꾸러미 PKG-HINT-G」), 이 패널은 IO 크레이트에 의존하지 않는다. 이유의 낱말과 거부 조건, 꺼지는 차례는 그대로다.
+
+| 꺼진 이유 | 단추 | 다음 할 일 |
+|---|---|---|
+| `사용자 또는 프로젝트 팩 자리 필요`(검사 답의 자리가 `input`) | [허용], [개발 중으로 지정] | [허용]: `사용자 팩 자리에 설치(hbs pack digest <폴더>, 그 값으로 hbs pack install <폴더> --expect <다이제스트>)한 뒤 hbs pack enable <사용자 자리>\<id>\<판>, 또는 프로젝트 팩 자리 <프로젝트>\.hbstudio\packs\<id>에 복사한 뒤 hbs pack enable …`. [개발 중으로 지정]: 프로젝트 쪽만(`hbs pack dev`) |
+| `현재 프로젝트의 팩만 개발 중으로 지정할 수 있음` | [개발 중으로 지정] | `이 폴더를 그대로 허용(hbs pack enable <폴더>)하거나, 프로젝트 팩 자리 <…>\<id>에 복사한 뒤 hbs pack dev <…>\<id>` |
+| `인터프리터 선언과 명시한 경로가 일치해야 함` | [허용], [개발 중으로 지정] | 선언이 있으면 `이 팩이 선언한 인터프리터: python. 그 절대 경로와 함께 hbs pack enable <폴더> --interpreter <인터프리터 python의 절대 경로>`, 없으면 `이 팩은 인터프리터를 선언하지 않는다. --interpreter 없이 hbs pack enable <폴더>`(개발 중은 `dev`) |
+| `표시한 팩 id 입력 필요` | [허용], [개발 중으로 지정] | `팩 id를 그대로 입력: <id>` |
+
+- **자리.** 엔진이 같은 요청에 쓰는 자리다. 프로젝트 자리는 요청이 싣는 프로젝트(`PackAction::project`, UTF-8 경로일 때)의 `<프로젝트>\.hbstudio\packs\<id>`(`hbs_schema::next_step::PROJECT_PACKS`. `hbs_files::project_pack_place`도 이것으로 짓는다)이고, 싣지 않으면 꼴 `<프로젝트 폴더>\.hbstudio\packs\<id>` / `<project folder>\.hbstudio\packs\<id>`다. 사용자 자리는 조립이 준 사용자 팩 자리(`PacksPanel::set_user_pack_place`, `hbs_workspace::PackPlaceInputs::user`)의 `<id>\<판>`이다. 앱 곁의 엔진도 같은 known-folder 호출의 같은 자리에 설치한다. 조립이 자리를 주지 않으면 설치의 길은 빠지고 복사의 길만 남는다(사용자 자리가 없는 엔진과 같다). 폴더는 요청이 싣는 폴더, id와 판은 검사 답의 것이다.
+- **인터프리터.** 검사 답의 `needs_interpreter`가 참이면 선언한 인터프리터는 `python`이다(`hbs_schema::next_step::INTERPRETER`): 엔진은 그 밖의 인터프리터를 선언한 팩을 검사하지 못하고 거부한다. 검사 답이 없으면(`inspection`이 없는 답) 선언을 모르므로 다음 할 일을 붙이지 않는다.
+- **다음 할 일이 없는 꺼진 이유.** 엔진의 거부와 같다: [허용 해제]의 `사용자 또는 프로젝트 팩 자리 필요`(그 자리에 거둘 허용이 없다), 제품 자리의 팩, zip(설치한 뒤 허용한다. 엔진은 다음 할 일 없이 거부한다), 그 밖의 꺼진 이유(검사 결과 필요, 이미 설치된 판, 허용 기록 없음, 충돌, 팩 파일을 읽을 수 없음, 기대 다이제스트).
+- **줄의 수.** 두 자리 밖의 폴더에서 [허용]의 이유에는 다음 할 일이 붙고 [허용 해제]의 이유에는 붙지 않으므로, 두 이유가 달라 「허용할 팩 id」 줄 아래의 이유 줄이 둘이다(FU3-UI의 규칙 그대로). 이유 줄과 툴팁의 길이, 잘림은 소유자 확인 필요다.
+- **조립.** `hbstudio`가 팩 관리자를 지을 때 입력의 사용자 팩 자리를 넘긴다(`hbstudio.md`의 「꾸러미 PKG-HINT-G」). 시험 진입점 `fixtures::user_pack_place(panel)`.
+- **시험.** `src/manager/tests.rs`의 `each_off_reason_a_person_can_fix_names_the_command_line_s_next_step`: 손으로 쓴 표 `crates/hbs_schema/src/next_step/cases.txt`의 사례 아홉(두 자리 밖의 [허용] 셋 — 프로젝트와 사용자 자리가 있을 때, 프로젝트가 없을 때, 사용자 자리가 없을 때 — 과 [개발 중으로 지정], 사용자 자리 팩의 개발 중 둘, 인터프리터 둘, 다른 id)을 패널이 만나는 꼴(검사 답, 친 칸, 프로젝트, 사용자 자리)로 만들고, 두 언어의 꺼진 이유가 패널의 이유 뒤에 표의 다음 할 일을 그대로 싣는지 본다. `hbs_cli`의 `the_command_line_names_the_steps_of_the_table_the_pack_manager_shows`가 같은 표를 명령줄의 함수와 견주므로, 두 시험이 함께 같은 거부의 다음 할 일이 같음을 본다. `an_off_reason_with_nothing_to_do_next_has_no_step`: [허용 해제], zip, 제품 자리, 검사 없는 답은 이유만이다. 고친 기대: `each_button_that_is_off_says_its_own_reason`과 `each_off_permission_button_says_its_own_reason`의 `표시한 팩 id 입력 필요` 줄에 다음 할 일이 붙었다.

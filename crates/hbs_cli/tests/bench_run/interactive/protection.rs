@@ -120,7 +120,9 @@ fn arming_queries_health_and_writes_then_reads_each_protection_and_watchdog() {
             .map(|(send, reply)| (send.len(), *reply))
             .collect();
         let peer = case.peer("protection.bytes", &exchanges);
-        let files = protected(&case, peer.port());
+        // The peer answers every exchange with a whole frame: the call deadline (5 s, the
+        // product's) bounds each, not the pack's 1 s (package LOAD-6).
+        let files = patient_protected(&case, peer.port());
         let mut client = Client::open(&case.folder);
         let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
         assert!(
@@ -179,7 +181,9 @@ fn a_limit_without_device_protection_names_the_software_only_bound() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
+    // exchange, not the demo pack's 200 ms (package LOAD-6).
+    case.patient_driver();
     let peer = case.peer("no-protection.bytes", &[(12, b"STOPPED\n")]);
     let dut = case.project.join("duts/rig_a.dut.toml");
     fs::write(
@@ -224,7 +228,10 @@ fn safety_requested_while_arming_cancels_the_device_exchange_before_safing() {
     // A silent device never confirms what happened to the interrupted protection read.
     let peer = case.peer("arm-interrupted.bytes", &[(8, b"READY\n"), (6, b"")]);
     let awaiting = b"ID?\nHEALTH?\nPROT?\n".len();
-    let files = protected(&case, peer.port());
+    // The protection read is held until the safety request cancels it: the pack's 1 s would end
+    // it first when a loaded machine is slow to deliver that request. With 30 s the arming
+    // call's deadline (5 s, the product's) bounds it (package LOAD-6).
+    let files = patient_protected(&case, peer.port());
     let mut client = Client::open(&case.folder);
     let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
     let id = c::BenchConnection {

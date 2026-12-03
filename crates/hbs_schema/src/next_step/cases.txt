@@ -1,0 +1,67 @@
+# The next steps of the refusals a person can fix, written by hand (package PKG-HINT-G).
+# Three tests read this one table and give each case the same situation in their own terms:
+# hbs_schema (src/next_step/tests.rs) the words of hbs_schema::next_step, hbs_cli
+# (src/packs/next_step/tests.rs) the command line's and the engine's words, hbs_view_packs
+# (src/manager/tests.rs) the pack manager's disabled buttons. Each holds the step after
+# " · Next step: " / " · 다음 할 일: " to the lines below, so the command line and the pack
+# manager name the same next step for the same refusal.
+#
+# The situation of every case: pack id example.relay, version 1.2.3; the user pack place
+# C:\EXAMPLE\user; the project folder C:\EXAMPLE\project; a folder in no pack place
+# C:\EXAMPLE\source\relay. The name of a case says what differs:
+# - outside-*: the folder stands in no pack place (the manager: place `input`).
+# - develop-user*: development asked for the user place's folder of this version.
+# - interpreter-*: the interpreter path given does not agree with the declaration.
+# - confirmation: the id typed is not example.relay.
+# "python" means the pack declares the interpreter python, "no interpreter" that it declares
+# none; "unknown project" that no project is known; "no user place" that the user pack place is
+# not known.
+#
+# Each case is its name in brackets, then the English step after "en: ", then the Korean step
+# after "ko: ".
+
+# Allow; python; project and user place known.
+[outside-enable]
+en: install it in the user pack location (hbs pack digest C:\EXAMPLE\source\relay, then hbs pack install C:\EXAMPLE\source\relay --expect <that digest>) and run hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3 --interpreter <absolute path of interpreter python>, or copy it to the project pack location C:\EXAMPLE\project\.hbstudio\packs\example.relay and run hbs pack enable C:\EXAMPLE\project\.hbstudio\packs\example.relay --interpreter <absolute path of interpreter python>
+ko: 사용자 팩 자리에 설치(hbs pack digest C:\EXAMPLE\source\relay, 그 값으로 hbs pack install C:\EXAMPLE\source\relay --expect <다이제스트>)한 뒤 hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3 --interpreter <인터프리터 python의 절대 경로>, 또는 프로젝트 팩 자리 C:\EXAMPLE\project\.hbstudio\packs\example.relay에 복사한 뒤 hbs pack enable C:\EXAMPLE\project\.hbstudio\packs\example.relay --interpreter <인터프리터 python의 절대 경로>
+
+# Allow; no interpreter; unknown project; the folder is C:\EXAMPLE dir\relay (a space).
+[outside-enable-unknown-project]
+en: install it in the user pack location (hbs pack digest "C:\EXAMPLE dir\relay", then hbs pack install "C:\EXAMPLE dir\relay" --expect <that digest>) and run hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3, or copy it to the project pack location <project folder>\.hbstudio\packs\example.relay and run hbs pack enable <project folder>\.hbstudio\packs\example.relay
+ko: 사용자 팩 자리에 설치(hbs pack digest "C:\EXAMPLE dir\relay", 그 값으로 hbs pack install "C:\EXAMPLE dir\relay" --expect <다이제스트>)한 뒤 hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3, 또는 프로젝트 팩 자리 <프로젝트 폴더>\.hbstudio\packs\example.relay에 복사한 뒤 hbs pack enable <프로젝트 폴더>\.hbstudio\packs\example.relay
+
+# Allow; python; project known; no user place.
+[outside-enable-no-user-place]
+en: copy it to the project pack location C:\EXAMPLE\project\.hbstudio\packs\example.relay and run hbs pack enable C:\EXAMPLE\project\.hbstudio\packs\example.relay --interpreter <absolute path of interpreter python>
+ko: 프로젝트 팩 자리 C:\EXAMPLE\project\.hbstudio\packs\example.relay에 복사한 뒤 hbs pack enable C:\EXAMPLE\project\.hbstudio\packs\example.relay --interpreter <인터프리터 python의 절대 경로>
+
+# Mark as in development; python; unknown project; the user place is known and not named.
+[outside-develop]
+en: copy it to the project pack location <project folder>\.hbstudio\packs\example.relay and run hbs pack dev <project folder>\.hbstudio\packs\example.relay --interpreter <absolute path of interpreter python>
+ko: 프로젝트 팩 자리 <프로젝트 폴더>\.hbstudio\packs\example.relay에 복사한 뒤 hbs pack dev <프로젝트 폴더>\.hbstudio\packs\example.relay --interpreter <인터프리터 python의 절대 경로>
+
+# Mark as in development of C:\EXAMPLE\user\example.relay\1.2.3; python; project known.
+[develop-user]
+en: permit this folder as it is (hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3 --interpreter <absolute path of interpreter python>), or copy it to the project pack location C:\EXAMPLE\project\.hbstudio\packs\example.relay and run hbs pack dev C:\EXAMPLE\project\.hbstudio\packs\example.relay --interpreter <absolute path of interpreter python>
+ko: 이 폴더를 그대로 허용(hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3 --interpreter <인터프리터 python의 절대 경로>)하거나, 프로젝트 팩 자리 C:\EXAMPLE\project\.hbstudio\packs\example.relay에 복사한 뒤 hbs pack dev C:\EXAMPLE\project\.hbstudio\packs\example.relay --interpreter <인터프리터 python의 절대 경로>
+
+# Mark as in development of C:\EXAMPLE\user\example.relay\1.2.3; no interpreter; unknown project.
+[develop-user-unknown-project]
+en: permit this folder as it is (hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3), or copy it to the project pack location <project folder>\.hbstudio\packs\example.relay and run hbs pack dev <project folder>\.hbstudio\packs\example.relay
+ko: 이 폴더를 그대로 허용(hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3)하거나, 프로젝트 팩 자리 <프로젝트 폴더>\.hbstudio\packs\example.relay에 복사한 뒤 hbs pack dev <프로젝트 폴더>\.hbstudio\packs\example.relay
+
+# Allow C:\EXAMPLE\user\example.relay\1.2.3; python; no interpreter path given.
+[interpreter-missing]
+en: the pack declares interpreter python: give its absolute path, hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3 --interpreter <absolute path of interpreter python>
+ko: 이 팩이 선언한 인터프리터: python. 그 절대 경로와 함께 hbs pack enable C:\EXAMPLE\user\example.relay\1.2.3 --interpreter <인터프리터 python의 절대 경로>
+
+# Mark as in development of C:\EXAMPLE\project\.hbstudio\packs\example.relay; no interpreter;
+# an interpreter path given.
+[interpreter-extra]
+en: the pack declares no interpreter: run hbs pack dev C:\EXAMPLE\project\.hbstudio\packs\example.relay without --interpreter
+ko: 이 팩은 인터프리터를 선언하지 않는다. --interpreter 없이 hbs pack dev C:\EXAMPLE\project\.hbstudio\packs\example.relay
+
+# Allow C:\EXAMPLE\user\example.relay\1.2.3 with another id typed.
+[confirmation]
+en: enter the pack id exactly: example.relay
+ko: 팩 id를 그대로 입력: example.relay

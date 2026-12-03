@@ -1,5 +1,7 @@
 use super::*;
 use gpui::{AnyElement, EventEmitter};
+use hbs_schema::language::Language;
+use hbs_schema::next_step::{self, Pack, Verb};
 use hbs_station::{SessionState, StationEvent};
 pub(super) struct Controls {
     pub(super) folder: Entity<TextInput>,
@@ -182,6 +184,24 @@ fn zip_path(path: &str) -> bool {
     Path::new(path)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+}
+/// The pack an off button's next step names (package PKG-HINT-G): the folder the request
+/// carries, the reported id and, as the engine read them, the interpreters it declares. The
+/// engine inspects only a pack whose interpreter is the one a declaration may name
+/// (`hbs_schema::next_step::INTERPRETER`), so a report that needs an interpreter declares that
+/// one. `None` without an inspection: what the pack declares is then not known, and the reason
+/// stands alone.
+fn hint_pack(r: &PackReport, folder: &str) -> Option<Pack> {
+    let inspection = r.inspection.as_ref()?;
+    Some(Pack {
+        folder: folder.to_owned(),
+        id: r.pin.id.clone(),
+        interpreters: if inspection.needs_interpreter {
+            vec![next_step::INTERPRETER.to_owned()]
+        } else {
+            Vec::new()
+        },
+    })
 }
 /// The icon of a reported pack state: permitted is information, every other is a warning.
 fn reported_icon(value: &Known<ReportState>) -> Icon {
@@ -484,6 +504,33 @@ impl PacksPanel {
             e.map(|r| hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into())
         });
     }
+    /// The folder an install of the reported version makes in the user pack place,
+    /// `<user pack place>\<id>\<version>`, the one the engine's next step names; `None` when the
+    /// assembly gave no user pack place.
+    fn user_folder(&self, r: &PackReport) -> Option<String> {
+        self.user_packs.as_ref().map(|user| {
+            user.join(&r.pin.id)
+                .join(&r.pin.version)
+                .display()
+                .to_string()
+        })
+    }
+    /// The reported pack's folder in the pack place of the project the requests carry
+    /// (`<project>\.hbstudio\packs\<id>`), or the place's form when they carry none: the project
+    /// the engine's next step names for the same request.
+    fn project_folder(&self, r: &PackReport) -> next_step::Project {
+        match self.project.as_deref().filter(|p| p.to_str().is_some()) {
+            Some(project) => next_step::Project::Folder(
+                next_step::PROJECT_PACKS
+                    .iter()
+                    .fold(project.to_path_buf(), |place, segment| place.join(segment))
+                    .join(&r.pin.id)
+                    .display()
+                    .to_string(),
+            ),
+            None => next_step::Project::Unknown,
+        }
+    }
     fn action(&self, op: Op, cx: &App) -> Result<PackAction, String> {
         let lang = self.look.read(cx).snapshot().language;
         if self.busy {
@@ -541,18 +588,43 @@ impl PacksPanel {
             {
                 return Err(conflict(lang, reason));
             }
+            let language = lang.select(Language::English, Language::Korean);
+            let pack = hint_pack(r, path);
             if matches!(op, Op::Enable | Op::Disable | Op::Develop)
                 && !matches!(
                     r.place,
                     Known::Known(ReportPlace::User | ReportPlace::Project)
                 )
             {
-                return Err(lang
-                    .label(
-                        "user or project pack location required",
-                        "사용자 또는 프로젝트 팩 자리 필요",
-                    )
-                    .into());
+                let reason = hbs_schema::human_text!(
+                    "user or project pack location required",
+                    "사용자 또는 프로젝트 팩 자리 필요"
+                );
+                // A folder in no place can be installed or copied and then permitted, the next
+                // step the engine names for the same refusal. A product pack needs no
+                // permission, a disable has nothing to revoke there, and an archive is
+                // installed before it is permitted (the engine refuses it with no next step).
+                let verb = match op {
+                    Op::Enable => Some(Verb::Enable),
+                    Op::Develop => Some(Verb::Develop),
+                    _ => None,
+                };
+                let text = match (verb, &pack) {
+                    (Some(verb), Some(pack))
+                        if r.place == Known::Known(ReportPlace::Input) && !zip_path(path) =>
+                    {
+                        let user = self.user_folder(r);
+                        next_step::outside_places(
+                            reason,
+                            pack,
+                            user.as_deref(),
+                            &self.project_folder(r),
+                            verb,
+                        )
+                    }
+                    _ => reason,
+                };
+                return Err(text.text(language).into());
             }
             if op == Op::Install && r.place == Known::Known(ReportPlace::User) {
                 return Err(lang
@@ -563,12 +635,17 @@ impl PacksPanel {
                     .into());
             }
             if op == Op::Develop && r.place != Known::Known(ReportPlace::Project) {
-                return Err(lang
-                    .label(
-                        "only packs in the current project can be marked as in development",
-                        "현재 프로젝트의 팩만 개발 중으로 지정할 수 있음",
-                    )
-                    .into());
+                let reason = hbs_schema::human_text!(
+                    "only packs in the current project can be marked as in development",
+                    "현재 프로젝트의 팩만 개발 중으로 지정할 수 있음"
+                );
+                let text = match &pack {
+                    Some(pack) => {
+                        next_step::development_needs_project(reason, pack, &self.project_folder(r))
+                    }
+                    None => reason,
+                };
+                return Err(text.text(language).into());
             }
             if op == Op::Disable {
                 a.revoke = Some(r.grant.clone().ok_or(lang.label(
@@ -583,19 +660,31 @@ impl PacksPanel {
             }
             if matches!(op, Op::Enable | Op::Develop) {
                 if id != r.pin.id {
-                    return Err(lang
-                        .label("enter the displayed pack ID", "표시한 팩 id 입력 필요")
+                    let reason = hbs_schema::human_text!(
+                        "enter the displayed pack ID",
+                        "표시한 팩 id 입력 필요"
+                    );
+                    return Err(next_step::confirmation(reason, &r.pin.id)
+                        .text(language)
                         .into());
                 }
                 if r.inspection.as_ref().is_some_and(|i| i.needs_interpreter)
                     != a.interpreter.is_some()
                 {
-                    return Err(lang
-                        .label(
-                            "explicit path must match the declared interpreter",
-                            "인터프리터 선언과 명시한 경로가 일치해야 함",
-                        )
-                        .into());
+                    let reason = hbs_schema::human_text!(
+                        "explicit path must match the declared interpreter",
+                        "인터프리터 선언과 명시한 경로가 일치해야 함"
+                    );
+                    let verb = if op == Op::Develop {
+                        Verb::Develop
+                    } else {
+                        Verb::Enable
+                    };
+                    let text = match &pack {
+                        Some(pack) => next_step::interpreter(reason, pack, verb),
+                        None => reason,
+                    };
+                    return Err(text.text(language).into());
                 }
                 a.confirmation = Some(id.into());
             }

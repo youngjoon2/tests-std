@@ -191,7 +191,7 @@ pub fn std_snapshot() -> RegistrySnapshot {
 }
 
 /// The six std types in type id order: `can`, `console`, `debugger`, `raw`, `relay`, `supply`.
-fn std_types() -> Vec<DeviceType> {
+pub(super) fn std_types() -> Vec<DeviceType> {
     vec![
         std_can_v1(),
         std_console_v1(),

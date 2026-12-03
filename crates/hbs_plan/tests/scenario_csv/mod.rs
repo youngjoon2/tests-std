@@ -7,9 +7,15 @@ use hbs_plan::{
 use hbs_schema::{Name, Nanos, UnitTable, fixtures::digest};
 use hbs_text::TextDocument;
 
-const HBT: &str = include_str!("../../../../fixtures/s7/csv/wait.hbt");
+/// The hand pair's `.hbt` under the slot rules (ADR 0067): `s13/slot/csv/restated/` writes the
+/// frozen `s7` file again with `on fail continue`.
+const HBT: &str = include_str!("../../../../fixtures/s13/slot/csv/restated/wait.hbt");
 const CSV: &str = include_str!("../../../../fixtures/s7/csv/wait.csv");
 const TIMING: &str = include_str!("../../../../fixtures/s7/csv/timing.csv");
+/// The `.hbt` of the hand pair of an action and an event (`s7/csv/action-event.csv`) under the
+/// slot rules: the frozen `s7` file restated in `s13/slot/csv/restated/` (ADR 0067).
+const ACTION_EVENT_HBT: &str =
+    include_str!("../../../../fixtures/s13/slot/csv/restated/action-event.hbt");
 fn doc(s: &str) -> TextDocument {
     TextDocument::parse(s.as_bytes()).unwrap_or_else(|e| panic!("invalid hand document: {e:?}"))
 }
@@ -29,7 +35,11 @@ fn registry(conflict: bool) -> Registry {
     }
     Registry::build(parts, UnitTable::product())
 }
-fn timeline(s: &str, reg: &Registry) -> Vec<(String, String, Vec<u64>)> {
+/// One step of a plan's timeline: the test, the step, the slot's W in ms when the step has one,
+/// and the direct waits in ms.
+type Timed = (String, String, Option<u64>, Vec<u64>);
+
+fn timeline(s: &str, reg: &Registry) -> Vec<Timed> {
     let d = doc(s);
     let script = hbs_script::parse(&d);
     let profile = hbs_bench::fixtures::dut_board_a();
@@ -43,13 +53,21 @@ fn timeline(s: &str, reg: &Registry) -> Vec<(String, String, Vec<u64>)> {
         pack_groups: &[],
         listed: &[],
     });
-    assert!(plan.diagnostics().is_empty(), "{:?}", plan.diagnostics());
+    // Until the engine runs slots (SLOT-N2), a plan with a slot is not in this stage (J177);
+    // its timeline is the plan's all the same.
+    assert!(
+        plan.diagnostics()
+            .iter()
+            .all(|d| d.kind.0 == "not-in-this-stage"),
+        "{:?}",
+        plan.diagnostics()
+    );
     let projection =
         project(&plan, 0).unwrap_or_else(|e| panic!("cannot project hand plan: {e:?}"));
     let mut slots = vec![];
     for test in projection.tests {
         for step in test.body {
-            let ProjectedKind::Step { title, parts, .. } = step.kind else {
+            let ProjectedKind::Step { title, slot, parts } = step.kind else {
                 panic!("{step:?}")
             };
             let waits = parts
@@ -61,25 +79,23 @@ fn timeline(s: &str, reg: &Registry) -> Vec<(String, String, Vec<u64>)> {
                     kind => panic!("{kind:?}"),
                 })
                 .collect();
+            let slot = slot.map(|slot| match slot.length {
+                Length::Known(Nanos(ns)) => ns / 1_000_000,
+                length => panic!("{length:?}"),
+            });
             slots.push((
                 test.title.clone(),
                 title.unwrap_or_else(|| panic!("missing slot title")),
+                slot,
                 waits,
             ));
         }
     }
     slots
 }
-
-fn assert_window(
-    source: &str,
-    reg: &Registry,
-    role: &str,
-    device: &str,
-    delay: Option<u64>,
-    end: u64,
-    observers: usize,
-) {
+/// The first step of the plan of `source` with `role` of `device` is a slot of `length` ms with
+/// `marks` marks.
+fn assert_slot(source: &str, reg: &Registry, role: &str, device: &str, length: u64, marks: usize) {
     let document = doc(source);
     let script = hbs_script::parse(&document);
     let mut profile = hbs_bench::fixtures::dut_board_a();
@@ -101,48 +117,75 @@ fn assert_window(
         pack_groups: &[],
         listed: &[],
     });
+    // Until the engine runs slots (SLOT-N2) the one error is the stage's (J177).
     assert!(
         !plan.diagnostics().iter().any(|d| matches!(
             d.severity,
             hbs_schema::Severity::Error | hbs_schema::Severity::Unresolved
-        )),
+        ) && d.kind.0 != "not-in-this-stage"),
         "{:?}",
         plan.diagnostics()
     );
     let projection = project(&plan, 0).unwrap_or_else(|e| panic!("missing test plan: {e:?}"));
-    let ProjectedKind::Step { parts, .. } = &projection.tests[0].body[0].kind else {
+    let ProjectedKind::Step {
+        slot: Some(slot), ..
+    } = &projection.tests[0].body[0].kind
+    else {
         panic!("missing slot")
     };
-    let ProjectedKind::Window(w) = &parts[0].kind else {
-        panic!("missing slot window")
-    };
-    assert_eq!(w.delay, delay.map(|v| Length::Known(Nanos(v * 1_000_000))));
-    assert_eq!(w.length, Length::Known(Nanos(end * 1_000_000)));
-    assert!(w.full);
-    assert_eq!(w.marks.len(), observers);
+    assert_eq!(slot.length, Length::Known(Nanos(length * 1_000_000)));
+    assert_eq!(slot.marks.len(), marks);
 }
+
+/// `timing.txt` of `s13/slot/csv/restated/` (`hbs-csv-timeline 2`): each step of the plan of a
+/// conversion of `timing.csv`, its start, its slot's W (`-` for a plain step), its direct waits
+/// and its end, the end of a slot step being its start and W or its waits, whichever is later.
+fn timeline_text(timed: Vec<Timed>) -> String {
+    let mut start = 0;
+    let mut written = String::from("hbs-csv-timeline 2\n");
+    for (tc, step, slot, waits) in timed {
+        let sum = waits.iter().sum::<u64>();
+        let end = start + slot.map_or(sum, |w| w.max(sum));
+        let ds = waits
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let w = slot.map_or("-".to_owned(), |w| w.to_string());
+        written.push_str(&format!(
+            "{tc}/{step} start={start} slot={w} waits={ds} end={end}\n"
+        ));
+        start = end;
+    }
+    written
+}
+
+/// The hand pair converts both ways to the bytes of the other, and the plan of the conversion of
+/// `timing.csv` is the restated hand timeline (SLOT-N3 criteria 5 and 7): a slot of waits whose W
+/// is longer than its waits is `slot W` (the wait of 50 ms in a slot of 100 ms), the others plain
+/// steps. The conversion of `timing.csv` is the restated `timing.hbt`, and the conversion of that
+/// back to CSV and again to `.hbt` plans the same timeline. Catches the remainder written as a
+/// second wait again, a slot written for waits that fill it, and a timeline that differs after
+/// the way back.
 #[test]
 fn hand_pair_and_planner_agree_in_both_directions() {
     let reg = registry(false);
     assert_eq!(convert(&doc(HBT), Format::Hbt, &reg).unwrap(), CSV);
     let converted = convert(&doc(CSV), Format::Csv, &reg).unwrap();
     assert_eq!(converted, HBT);
-    let mut start = 0;
-    let mut written = String::from("hbs-csv-timeline 1\n");
-    for (tc, slot, waits) in timeline(&convert(&doc(TIMING), Format::Csv, &reg).unwrap(), &reg) {
-        let end = start + waits.iter().sum::<u64>();
-        let ds = waits
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
-        written.push_str(&format!("{tc}/{slot} start={start} waits={ds} end={end}\n"));
-        start = end;
-    }
+    let hbt = convert(&doc(TIMING), Format::Csv, &reg).unwrap();
     assert_eq!(
-        written,
-        include_str!("../../../../fixtures/s7/csv/timing.txt")
+        hbt,
+        include_str!("../../../../fixtures/s13/slot/csv/restated/timing.hbt")
     );
+    let timed = timeline(&hbt, &reg);
+    assert_eq!(
+        timeline_text(timed.clone()),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/timing.txt")
+    );
+    let back = convert(&doc(&hbt), Format::Hbt, &reg).unwrap();
+    let again = convert(&doc(&back), Format::Csv, &reg).unwrap();
+    assert_eq!(timeline(&again, &reg), timed);
 }
 #[test]
 fn refuses_every_unrepresentable_line_and_retains_the_original_spelling() {
@@ -210,31 +253,62 @@ fn a_typed_action_uses_only_its_declared_role_verb_and_parameter_keys() {
     let registry = Registry::build(parts, UnitTable::product());
     let header = hbs_plan::scenario_csv::HEADER;
     let csv = format!("{header}\n1,1,SetExample,device=main;v=5rpm,0,apply\n");
-    let hbt = "uses alpha.fan main\ntest 1\n  step 1\n    # apply\n    main.set_speed speed=5rpm\n";
+    let hbt = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    # apply\n    main.set_speed speed=5rpm\n";
     assert_eq!(convert(&doc(&csv), Format::Csv, &registry).unwrap(), hbt);
     assert_eq!(convert(&doc(hbt), Format::Hbt, &registry).unwrap(), csv);
+    // ADR 0067: a level at the window's end is the end read of a slot, both ways; a window at
+    // block position is no CSV slot.
     let read = format!("{header}\n1,1,ReadExample,v=5rpm,40,\n");
-    let observed = "uses alpha.fan main\ntest 1\n  step 1\n    within 40 ms .. 40 ms full\n      expect main.speed in 5rpm .. 5rpm\n";
-    for (source, format) in [(read.as_str(), Format::Csv), (observed, Format::Hbt)] {
-        assert!(
-            convert(&doc(source), format, &registry)
-                .unwrap_err()
-                .iter()
-                .any(|e| e.reason == Reason::Timing)
-        );
-    }
+    let end_read = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    slot 40 ms\n      expect main.speed in 5rpm .. 5rpm at end\n";
+    assert_eq!(
+        convert(&doc(&read), Format::Csv, &registry).unwrap(),
+        end_read
+    );
+    assert_eq!(
+        convert(&doc(end_read), Format::Hbt, &registry).unwrap(),
+        read
+    );
+    let observed = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    within 40 ms .. 40 ms full\n      expect main.speed in 5rpm .. 5rpm\n";
+    let refused = convert(&doc(observed), Format::Hbt, &registry).unwrap_err();
+    assert_eq!(
+        refused
+            .iter()
+            .map(|e| (e.line, &e.reason, e.detail.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            5,
+            &Reason::Structure,
+            "a window at block position is no CSV slot: write slot"
+        )]
+    );
+    // An action and an expectation without time: the slot of 5 ms, the wait in it.
     let mixed = format!("{header}\n1,1,Wait,waitTime=2,0,\n1,1,ReadExample,v=5rpm,90,\n");
-    let failures = convert(&doc(&mixed), Format::Csv, &registry).unwrap_err();
-    assert_eq!(failures.len(), 2);
-    assert!(
+    assert_eq!(
+        convert(&doc(&mixed), Format::Csv, &registry).unwrap(),
+        "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    slot 5 ms\n      expect main.speed in 5rpm .. 5rpm at end\n    wait 2 ms\n"
+    );
+    // Direct waits that fill the slot's window: no `.hbt` form, on every row of the slot.
+    let full = mixed.replace("waitTime=2", "waitTime=5");
+    let failures = convert(&doc(&full), Format::Csv, &registry).unwrap_err();
+    assert_eq!(
         failures
             .iter()
-            .all(|e| e.reason == Reason::Timing && e.detail.contains("5 ms"))
+            .map(|e| (e.line, &e.reason, e.detail.as_str()))
+            .collect::<Vec<_>>(),
+        [2, 3].map(|line| (
+            line,
+            &Reason::Timing,
+            "the direct waits fill the slot's window"
+        ))
     );
+    // An action's window longer than its waits is its slot (ADR 0067), both ways.
+    let held = csv.replace(",0,apply", ",5,apply");
+    let slot = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    slot 5 ms\n    # apply\n    main.set_speed speed=5rpm\n";
+    assert_eq!(convert(&doc(&held), Format::Csv, &registry).unwrap(), slot);
+    assert_eq!(convert(&doc(slot), Format::Hbt, &registry).unwrap(), held);
     for bad in [
         csv.replace("v=5rpm", "v=5A"),
         csv.replace(";v=5rpm", ""),
-        csv.replace(",0,apply", ",5,apply"),
         csv.replace("device=main", "device=main.off"),
     ] {
         assert!(
@@ -291,19 +365,37 @@ fn receive(params: Vec<(String, hbs_catalog::CsvTarget)>) -> CsvCommand {
     }
 }
 
+/// ADR 0067 (`scenario-csv.md` 「CSV → `.hbt`」): the event rows of one key in a slot, which
+/// consume the evidence in turn, are one ordered expectation (the first row `expect`, the next
+/// `then` under it), and the W of a slot of expectations alone is their longest time. Back to
+/// CSV, the rows have that time. Two plain `expect` lines of one key in a slot are refused on
+/// the second, which has no CSV form apart from a `then` line. Catches two rows of one key
+/// written as two expectations that share one event, a `then` line written beside its head,
+/// and a second line of one key taken.
 #[test]
-fn events_that_consume_shared_evidence_cannot_be_converted() {
+fn events_of_one_key_are_an_ordered_expectation() {
     let reg = pulse_registry(vec![receive(vec![key("text", "expected")])]);
     let header = hbs_plan::scenario_csv::HEADER;
     let csv = format!("{header}\n1,1,Receive,text=second,8,\n1,1,Receive,,11,\n");
-    let hbt = "uses alpha.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect input.edge == \"second\"\n      expect input.edge\n";
-    let errors = convert(&doc(&csv), Format::Csv, &reg).unwrap_err();
-    assert_eq!(errors.iter().map(|e| e.line).collect::<Vec<_>>(), [2, 3]);
-    assert!(errors.iter().all(|e| e.reason == Reason::Timing));
-    assert!(convert(&doc(hbt), Format::Hbt, &reg).is_err());
+    let ordered = "uses alpha.pulse input\ntest 1\n  on fail continue\n  step 1\n    slot 11 ms\n      expect input.edge == \"second\"\n        then input.edge\n";
+    assert_eq!(convert(&doc(&csv), Format::Csv, &reg).unwrap(), ordered);
+    assert_eq!(
+        convert(&doc(ordered), Format::Hbt, &reg).unwrap(),
+        format!("{header}\n1,1,Receive,text=second,11,\n1,1,Receive,,11,\n")
+    );
+    assert_slot(ordered, &reg, "input", "alpha.pulse", 11, 2);
+    let twice = "uses alpha.pulse input\ntest 1\n  on fail continue\n  step 1\n    slot 11 ms\n      expect input.edge == \"second\"\n      expect input.edge\n";
+    let errors = convert(&doc(twice), Format::Hbt, &reg).unwrap_err();
+    assert_eq!(
+        errors
+            .iter()
+            .map(|e| (e.line, &e.reason))
+            .collect::<Vec<_>>(),
+        [(7, &Reason::Structure)]
+    );
     let single = format!("{header}\n1,1,Receive,text=second,11,\n");
     let projected = convert(&doc(&single), Format::Csv, &reg).unwrap();
-    assert_window(&projected, &reg, "input", "alpha.pulse", None, 11, 1);
+    assert_slot(&projected, &reg, "input", "alpha.pulse", 11, 1);
     assert_eq!(
         convert(&doc(&projected), Format::Hbt, &reg).unwrap(),
         single
@@ -331,6 +423,14 @@ fn structural_line_comments_have_no_csv_description_cell() {
             "test 1\n  step 1\n    within 4 ms full # timing\n      expect main.speed\n",
             "# timing",
         ),
+        (
+            "test 1\n  on fail continue\n  step 1\n    slot 4 ms # timing\n    wait 3 ms\n",
+            "# timing",
+        ),
+        (
+            "test 1\n  on fail continue # flow\n  step 1\n    wait 3 ms\n",
+            "# flow",
+        ),
     ] {
         let row = doc_text.lines().position(|l| l.contains(comment)).unwrap() + 1;
         assert!(
@@ -346,7 +446,7 @@ fn structural_line_comments_have_no_csv_description_cell() {
 
 #[test]
 fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
-    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_CSV as CSV, TEXT_CSV_ACTION_EVENT_HBT as HBT};
+    use hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_CSV as CSV;
     let reg = hbs_plan::fixtures::csv_action_event_registry();
     assert!(
         reg.csv_commands().errors().is_empty(),
@@ -354,8 +454,11 @@ fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
         reg.problems()
     );
     let converted = convert(&doc(CSV), Format::Csv, &reg).unwrap();
-    assert_eq!(convert(&doc(HBT), Format::Hbt, &reg).unwrap(), CSV);
-    assert_eq!(converted, HBT);
+    assert_eq!(
+        convert(&doc(ACTION_EVENT_HBT), Format::Hbt, &reg).unwrap(),
+        CSV
+    );
+    assert_eq!(converted, ACTION_EVENT_HBT);
     let document = doc(&converted);
     let script = hbs_script::parse(&document);
     let mut profile = hbs_bench::fixtures::dut_board_a();
@@ -376,14 +479,31 @@ fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
         pack_groups: &[],
         listed: &[],
     });
+    // The stage's refusal of a slot until SLOT-N2 (J177) is the plan's one error.
+    assert!(
+        plan.diagnostics()
+            .iter()
+            .all(|d| d.kind.0 == "not-in-this-stage"
+                || !matches!(d.severity, hbs_schema::Severity::Error)),
+        "{:?}",
+        plan.diagnostics()
+    );
     let p = project(&plan, 0).unwrap();
     let actual: Vec<_> = p.tests[0]
         .body
         .iter()
         .map(|step| {
-            let ProjectedKind::Step { title, parts, .. } = &step.kind else {
+            let ProjectedKind::Step { title, slot, parts } = &step.kind else {
                 panic!("slot missing")
             };
+            if let Some(slot) = slot {
+                assert!(parts.is_empty(), "{parts:?}");
+                assert_eq!(slot.marks.len(), 1);
+                let Length::Known(Nanos(n)) = slot.length else {
+                    panic!("slot length absent")
+                };
+                return (title.as_deref().unwrap(), format!("observe {n}"));
+            }
             let [part] = parts.as_slice() else {
                 panic!("unexpected slot size")
             };
@@ -392,14 +512,6 @@ fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
                 ProjectedKind::Wait {
                     length: Length::Known(Nanos(n)),
                 } => format!("wait {n}"),
-                ProjectedKind::Window(w) => {
-                    assert!(w.full);
-                    assert_eq!(w.marks.len(), 1);
-                    let Length::Known(Nanos(n)) = w.length else {
-                        panic!("window length absent")
-                    };
-                    format!("observe {n}")
-                }
                 other => panic!("unexpected slot {other:?}"),
             };
             (title.as_deref().unwrap(), kind)
@@ -440,9 +552,14 @@ fn a_refusal_names_its_cause_on_the_line_that_is_its_cause() {
     };
     // The welcome template's test, written here.
     let welcome = "uses console uart\n\ntest Welcome banner\n  within 1 s\n    expect uart.line contains \"READY\"\n";
+    // Its title, its head without `on fail continue` (J164) and its window outside a step.
     assert_eq!(
         said(welcome, &standard),
-        [(3, Reason::Structure), (4, Reason::Structure)]
+        [
+            (3, Reason::Structure),
+            (3, Reason::Structure),
+            (4, Reason::Structure)
+        ]
     );
     let errors = convert(&doc(welcome), Format::Hbt, &standard).unwrap_err();
     assert!(
@@ -457,23 +574,29 @@ fn a_refusal_names_its_cause_on_the_line_that_is_its_cause() {
     );
     assert_eq!(
         said(
-            "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line contains \"READY\"\n",
+            "uses console uart\ntest 1\n  on fail continue\n  step 1\n    slot 1 s\n      expect uart.line contains \"READY\"\n",
             &standard
         ),
-        [(5, Reason::Unmapped)]
+        [(6, Reason::Unmapped)]
     );
     let reg = registry(false);
     assert_eq!(
-        said("test Boot check\n  step 1\n    wait 12 ms\n", &reg),
+        said(
+            "test Boot check\n  on fail continue\n  step 1\n    wait 12 ms\n",
+            &reg
+        ),
         [(1, Reason::Structure)]
     );
     assert_eq!(
-        said("test 1\n  step one\n    wait 12 ms\n", &reg),
-        [(2, Reason::Structure)]
+        said(
+            "test 1\n  on fail continue\n  step one\n    wait 12 ms\n",
+            &reg
+        ),
+        [(3, Reason::Structure)]
     );
     assert!(
         convert(
-            &doc("test 1\n  step 1\n    wait 12 ms\n"),
+            &doc("test 1\n  on fail continue\n  step 1\n    wait 12 ms\n"),
             Format::Hbt,
             &reg
         )
@@ -488,13 +611,13 @@ fn a_refusal_names_its_cause_on_the_line_that_is_its_cause() {
 #[test]
 fn a_person_line_is_refused_with_its_cause() {
     let reg = registry(false);
-    let text = "test 1\n  step 1\n    wait 12 ms\n    ask \"Is the LED green?\"\n    operator \"Press the button\"\n";
+    let text = "test 1\n  on fail continue\n  step 1\n    wait 12 ms\n    ask \"Is the LED green?\"\n    operator \"Press the button\"\n";
     let errors = convert(&doc(text), Format::Hbt, &reg).unwrap_err();
     let said: Vec<(usize, Reason)> = errors
         .iter()
         .map(|error| (error.line, error.reason.clone()))
         .collect();
-    assert_eq!(said, [(4, Reason::Structure), (5, Reason::Structure)]);
+    assert_eq!(said, [(5, Reason::Structure), (6, Reason::Structure)]);
     for error in &errors {
         let english = error.label(hbs_schema::language::Language::English);
         assert!(english.contains("a person answers"), "{english}");
@@ -519,15 +642,15 @@ fn a_line_without_a_csv_form_has_no_mapping_with_its_role_and_member() {
             .map(|e| (e.line, e.reason, e.detail))
             .collect()
     };
-    let action = "uses alpha.fan main\ntest 1\n  step 1\n    main.set_speed speed=5rpm\n";
+    let action = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    main.set_speed speed=5rpm\n";
     assert_eq!(
         said(action, &registry(false)),
-        [(4, Reason::Unmapped, "main.set_speed".to_owned())]
+        [(5, Reason::Unmapped, "main.set_speed".to_owned())]
     );
-    let reading = "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line contains \"READY\"\n";
+    let reading = "uses console uart\ntest 1\n  on fail continue\n  step 1\n    slot 1 s\n      expect uart.line contains \"READY\"\n";
     assert_eq!(
         said(reading, &hbs_catalog::fixtures::std_registry()),
-        [(5, Reason::Unmapped, "uart.line".to_owned())]
+        [(6, Reason::Unmapped, "uart.line".to_owned())]
     );
     // A map of the action without a key for its argument.
     let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
@@ -548,16 +671,16 @@ fn a_line_without_a_csv_form_has_no_mapping_with_its_role_and_member() {
     let keyless = Registry::build(parts, UnitTable::product());
     assert_eq!(
         said(action, &keyless),
-        [(4, Reason::Unmapped, "main.set_speed · speed".to_owned())]
+        [(5, Reason::Unmapped, "main.set_speed · speed".to_owned())]
     );
     let refusal = &convert(&doc(action), Format::Hbt, &registry(false)).unwrap_err()[0];
     assert_eq!(
         refusal.label(Language::English),
-        "4 · Cannot convert (No mapping: main.set_speed) ·     main.set_speed speed=5rpm"
+        "5 · Cannot convert (No mapping: main.set_speed) ·     main.set_speed speed=5rpm"
     );
     assert_eq!(
         refusal.label(Language::Korean),
-        "4 · 변환할 수 없음(대응 없음: main.set_speed) ·     main.set_speed speed=5rpm"
+        "5 · 변환할 수 없음(대응 없음: main.set_speed) ·     main.set_speed speed=5rpm"
     );
     for language in Language::ALL {
         assert_ne!(
@@ -598,7 +721,9 @@ fn an_undeclared_member_or_argument_is_unresolved_whatever_the_map() {
             .map(|e| (e.line, e.reason, e.detail))
             .collect()
     };
-    let line = |body: &str| format!("uses alpha.fan main\ntest 1\n  step 1\n    {body}\n");
+    let line = |body: &str| {
+        format!("uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    {body}\n")
+    };
     let name = |s| Name::new(s).unwrap();
     // The action `set_speed` mapped with a key for its argument.
     let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
@@ -619,16 +744,16 @@ fn an_undeclared_member_or_argument_is_unresolved_whatever_the_map() {
     for reg in [&registry(false), &mapped] {
         assert_eq!(
             said(&line("main.set_sped speed=5rpm"), reg),
-            [(4, Reason::Unresolved, "main.set_sped".to_owned())]
+            [(5, Reason::Unresolved, "main.set_sped".to_owned())]
         );
         assert_eq!(
             said(&line("main.set_speed sped=5rpm"), reg),
-            [(4, Reason::Unresolved, "main.set_speed · sped".to_owned())]
+            [(5, Reason::Unresolved, "main.set_speed · sped".to_owned())]
         );
     }
     assert_eq!(
         said(&line("main.set_speed speed=5rpm"), &registry(false)),
-        [(4, Reason::Unmapped, "main.set_speed".to_owned())]
+        [(5, Reason::Unmapped, "main.set_speed".to_owned())]
     );
     let header = hbs_plan::scenario_csv::HEADER;
     assert_eq!(
@@ -643,13 +768,13 @@ fn an_undeclared_member_or_argument_is_unresolved_whatever_the_map() {
     // A reading: its undeclared argument, then a map without the `expected` key.
     let observed = |source: &str| {
         format!(
-            "uses alpha.pulse input\ntest 1\n  step 1\n    within 11 ms full\n      expect {source} == \"second\"\n"
+            "uses alpha.pulse input\ntest 1\n  on fail continue\n  step 1\n    slot 11 ms\n      expect {source} == \"second\"\n"
         )
     };
     let keyed = pulse_registry(vec![receive(vec![key("text", "expected")])]);
     assert_eq!(
         said(&observed("input.edge nope=1"), &keyed),
-        [(5, Reason::Unresolved, "input.edge · nope".to_owned())]
+        [(6, Reason::Unresolved, "input.edge · nope".to_owned())]
     );
     assert_eq!(
         convert(&doc(&observed("input.edge")), Format::Hbt, &keyed).unwrap(),
@@ -660,7 +785,7 @@ fn an_undeclared_member_or_argument_is_unresolved_whatever_the_map() {
             &observed("input.edge"),
             &pulse_registry(vec![receive(vec![])])
         ),
-        [(5, Reason::Unmapped, "input.edge · expected".to_owned())]
+        [(6, Reason::Unmapped, "input.edge · expected".to_owned())]
     );
     // A wait with no map: the member alone, as no role calls it.
     let unmapped = Registry::build(
@@ -668,8 +793,11 @@ fn an_undeclared_member_or_argument_is_unresolved_whatever_the_map() {
         UnitTable::product(),
     );
     assert_eq!(
-        said("test 1\n  step 1\n    wait 12 ms\n", &unmapped),
-        [(3, Reason::Unmapped, "wait".to_owned())]
+        said(
+            "test 1\n  on fail continue\n  step 1\n    wait 12 ms\n",
+            &unmapped
+        ),
+        [(4, Reason::Unmapped, "wait".to_owned())]
     );
 }
 
@@ -787,12 +915,12 @@ fn the_hand_pair_s_registry_holds_the_fixture_s_hand_values() {
 /// fail).
 #[test]
 fn the_csv_table_gives_each_row_its_cells_and_its_source_lines() {
-    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_CSV, TEXT_CSV_ACTION_EVENT_HBT};
+    use hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_CSV;
     let reg = hbs_plan::fixtures::csv_action_event_registry();
-    let table = Format::csv_table(&doc(TEXT_CSV_ACTION_EVENT_HBT), &reg).unwrap();
+    let table = Format::csv_table(&doc(ACTION_EVENT_HBT), &reg).unwrap();
     assert_eq!(table.text(), TEXT_CSV_ACTION_EVENT_CSV);
     assert_eq!(
-        convert(&doc(TEXT_CSV_ACTION_EVENT_HBT), Format::Hbt, &reg).unwrap(),
+        convert(&doc(ACTION_EVENT_HBT), Format::Hbt, &reg).unwrap(),
         TEXT_CSV_ACTION_EVENT_CSV
     );
     let rows: Vec<_> = table
@@ -804,10 +932,10 @@ fn the_csv_table_gives_each_row_its_cells_and_its_source_lines() {
     assert_eq!(
         rows,
         [
-            (2, records[0], (4, 4)),
-            (3, records[1], (6, 6)),
-            (4, records[2], (8, 8)),
-            (5, records[3], (10, 11)),
+            (2, records[0], (5, 5)),
+            (3, records[1], (7, 7)),
+            (4, records[2], (9, 9)),
+            (5, records[3], (11, 12)),
         ]
     );
     assert_eq!(
@@ -815,16 +943,16 @@ fn the_csv_table_gives_each_row_its_cells_and_its_source_lines() {
         ["1", "3", "Send", "text=;count=0;flag=false", "0", ""].map(String::from)
     );
     // A cell that CSV quotes: the cells are before quoting, the record after it.
-    let quoted = "test 1\n  step 1\n    # say \"ok\", now\n    wait 2 ms\n";
+    let quoted = "test 1\n  on fail continue\n  step 1\n    # say \"ok\", now\n    wait 2 ms\n";
     let table = Format::csv_table(&doc(quoted), &registry(false)).unwrap();
     assert_eq!(table.rows[0].cells[5], "say \"ok\", now");
     assert_eq!(
         table.rows[0].record,
         "1,1,Wait,waitTime=2,0,\"say \"\"ok\"\", now\""
     );
-    assert_eq!(table.rows[0].source, (4, 4));
+    assert_eq!(table.rows[0].source, (5, 5));
     // The refusals, by hand: a title that is not a number is that line's refusal, in both.
-    let refused = "test one\n  step 1\n    wait 2 ms\n";
+    let refused = "test one\n  on fail continue\n  step 1\n    wait 2 ms\n";
     let expected = vec![hbs_plan::scenario_csv::Refusal {
         line: 1,
         original: "test one".to_owned(),

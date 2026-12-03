@@ -74,7 +74,7 @@ fn the_header_timeout_reads_as_the_time_column() {
     );
     let window = csv("1,1,SetExample,device=main;v=5rpm,0,apply\n1,2,Wait,,40,\n");
     let timeout = window.replacen("WindowTime", "Timeout", 1);
-    let hbt = "uses alpha.fan main\ntest 1\n  step 1\n    # apply\n    main.set_speed speed=5rpm\n  step 2\n    wait 40 ms\n";
+    let hbt = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    # apply\n    main.set_speed speed=5rpm\n  step 2\n    wait 40 ms\n";
     for (source, header) in [
         (&window, TimeHeader::WindowTime),
         (&timeout, TimeHeader::Timeout),
@@ -129,7 +129,7 @@ fn the_header_timeout_reads_as_the_time_column() {
 fn zero_and_hexadecimal_numbers_are_plain_numbers() {
     let reg = registry(Some(vec![wait_map()]), None);
     let rows = csv("0,0,Wait,waitTime=5,0,\n0,1,Wait,waitTime=6,0,\n16,0,Wait,waitTime=7,0,\n");
-    let hbt = "test 0\n  step 0\n    wait 5 ms\n  step 1\n    wait 6 ms\ntest 16\n  step 0\n    wait 7 ms\n";
+    let hbt = "test 0\n  on fail continue\n  step 0\n    wait 5 ms\n  step 1\n    wait 6 ms\ntest 16\n  on fail continue\n  step 0\n    wait 7 ms\n";
     assert_eq!(convert(&doc(&rows), Format::Csv, &reg).as_deref(), Ok(hbt));
     assert_eq!(
         convert(&doc(hbt), Format::Hbt, &reg).as_deref(),
@@ -141,12 +141,12 @@ fn zero_and_hexadecimal_numbers_are_plain_numbers() {
     let joined = csv("1,1,Wait,waitTime=5,0,\n0x1,0x1,Wait,waitTime=6,0,\n");
     assert_eq!(
         convert(&doc(&joined), Format::Csv, &reg).as_deref(),
-        Ok("test 1\n  step 1\n    wait 5 ms\n    wait 6 ms\n")
+        Ok("test 1\n  on fail continue\n  step 1\n    wait 5 ms\n    wait 6 ms\n")
     );
     let upper = csv("0xFF,0xa,Wait,waitTime=5,0,\n");
     assert_eq!(
         convert(&doc(&upper), Format::Csv, &reg).as_deref(),
-        Ok("test 255\n  step 10\n    wait 5 ms\n")
+        Ok("test 255\n  on fail continue\n  step 10\n    wait 5 ms\n")
     );
     let source = doc(hbt);
     let script = hbs_script::parse(&source);
@@ -199,8 +199,7 @@ fn the_roles_table_reads_spellings_both_ways() {
         None,
     );
     let spelled = csv("1,1,SetExample,device=FAN-1;v=5rpm,0,apply\n");
-    let hbt =
-        "uses alpha.fan fan_1\ntest 1\n  step 1\n    # apply\n    fan_1.set_speed speed=5rpm\n";
+    let hbt = "uses alpha.fan fan_1\ntest 1\n  on fail continue\n  step 1\n    # apply\n    fan_1.set_speed speed=5rpm\n";
     assert_eq!(
         convert(&doc(&spelled), Format::Csv, &reg).as_deref(),
         Ok(hbt)
@@ -210,7 +209,7 @@ fn the_roles_table_reads_spellings_both_ways() {
         Ok(spelled.as_str())
     );
     let bare = csv("1,1,SetExample,device=main;v=5rpm,0,\n");
-    let main = "uses alpha.fan main\ntest 1\n  step 1\n    main.set_speed speed=5rpm\n";
+    let main = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    main.set_speed speed=5rpm\n";
     assert_eq!(convert(&doc(&bare), Format::Csv, &reg).as_deref(), Ok(main));
     assert_eq!(
         convert(&doc(main), Format::Hbt, &reg).as_deref(),
@@ -229,7 +228,7 @@ fn the_roles_table_reads_spellings_both_ways() {
     let drafted = draft(&doc(&mixed), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         drafted.text,
-        "uses alpha.fan fan_1\ntest 1\n  step 1\n    fan_1.set_speed speed=5rpm\n  step 2\n    unconverted conflict '1,2,SetExample,device=fan_1;v=5rpm,0,'\n"
+        "uses alpha.fan fan_1\ntest 1\n  on fail continue\n  step 1\n    fan_1.set_speed speed=5rpm\n  step 2\n    unconverted conflict '1,2,SetExample,device=fan_1;v=5rpm,0,'\n"
     );
     assert_eq!(drafted.unconverted, [(UnconvertedReason::Conflict, 1)]);
     let outside = csv("1,1,SetExample,device=FAN-2;v=5rpm,0,\n");
@@ -282,7 +281,7 @@ fn a_map_entry_names_a_type_of_any_selected_pack() {
     };
     assert!(finding("gamma.none@1") && finding("alpha.fan@2"));
     let good = csv("1,1,SetExample,device=main;v=5rpm,0,\n");
-    let hbt = "uses alpha.fan main\ntest 1\n  step 1\n    main.set_speed speed=5rpm\n";
+    let hbt = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    main.set_speed speed=5rpm\n";
     assert_eq!(convert(&doc(&good), Format::Csv, &reg).as_deref(), Ok(hbt));
     assert_eq!(
         convert(&doc(hbt), Format::Hbt, &reg).as_deref(),
@@ -311,7 +310,7 @@ fn a_map_entry_names_a_type_of_any_selected_pack() {
     let drafted = draft(&doc(&partly), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         drafted.text,
-        "uses alpha.fan main\ntest 1\n  step 1\n    main.set_speed speed=5rpm\n  step 2\n    unconverted declaration '1,2,Gone,,0,'\n  step 3\n    unconverted declaration '1,3,Later,,0,'\n"
+        "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    main.set_speed speed=5rpm\n  step 2\n    unconverted declaration '1,2,Gone,,0,'\n  step 3\n    unconverted declaration '1,3,Later,,0,'\n"
     );
     assert_eq!(
         unconverted_lines(&hbs_script::parse(&doc(&drafted.text))).len(),
@@ -354,7 +353,7 @@ fn an_alias_of_two_packs_is_a_conflict_that_names_both() {
             .collect::<Vec<_>>(),
         [(&Reason::Conflict, "SetExample · alpha 1.0.0, beta 1.0.0")]
     );
-    let hbt = "uses alpha.fan main\ntest 1\n  step 1\n    main.set_speed speed=5rpm\n";
+    let hbt = "uses alpha.fan main\ntest 1\n  on fail continue\n  step 1\n    main.set_speed speed=5rpm\n";
     let refused = convert(&doc(hbt), Format::Hbt, &reg).unwrap_err();
     assert_eq!(
         refused

@@ -1,5 +1,7 @@
 //! Exact decimals, units and dimensions, values and value types, labels, step references,
-//! diagnostics and the ranged data tree (contract 14, widened for stage 2).
+//! diagnostics and the ranged data tree (contract 14, widened for stage 2), and the words of a
+//! pack refusal's next step that the command line and the pack manager share ([`next_step`],
+//! package PKG-HINT-G).
 //!
 //! The description document is `docs/interfaces/hbs_schema.md`. Numbers are kept as written
 //! and calculated exactly: a calculation gives the exact result or an error, never a rounded
@@ -12,6 +14,7 @@ mod diagnostic;
 mod label;
 pub mod language;
 mod name;
+pub mod next_step;
 mod note;
 mod rating;
 mod step;

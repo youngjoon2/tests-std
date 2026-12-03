@@ -1,5 +1,5 @@
 //! Declarative command spellings used to interchange test documents (`csv-map.toml`, versions 1
-//! and 2; `scenario-csv.md`, ADR 0038 and 0056).
+//! to 4; `scenario-csv.md`, ADR 0038, 0056, 0066 and 0067).
 use std::collections::{BTreeMap, BTreeSet};
 
 use hbs_schema::language::{Language, LocalizedText};
@@ -17,6 +17,10 @@ pub enum CsvKind {
     Action,
     Event,
     LevelEnd,
+    /// Version 4 (`observe = "absent"`, ADR 0067): no event of the reading in the slot's whole
+    /// window, `never role.reading filters…` under the slot. The map gives the filter arguments
+    /// and the role key only.
+    Absent,
     /// Version 2 (`kind = "call"`): a group or a code command of a pack, called without a role
     /// (`role = "none"`). The id is the map's `member`, `name@major`.
     Call(CommandId),
@@ -222,6 +226,7 @@ pub fn decode_csv_map(tree: &Tree) -> CsvMap {
         Some(TreeKind::Integer(1)) => 1,
         Some(TreeKind::Integer(2)) => 2,
         Some(TreeKind::Integer(3)) => 3,
+        Some(TreeKind::Integer(4)) => 4,
         _ => 0,
     };
     if version == 0
@@ -232,8 +237,8 @@ pub fn decode_csv_map(tree: &Tree) -> CsvMap {
         return Err(csv_diagnostic(
             root.range,
             hbs_schema::human_text!(
-                "Expected version 1, 2 or 3 and known root keys",
-                "판 1, 2, 3과 선언된 최상위 키가 필요함"
+                "Expected version 1, 2, 3 or 4 and known root keys",
+                "판 1, 2, 3, 4와 선언된 최상위 키가 필요함"
             ),
         ));
     }
@@ -274,7 +279,7 @@ pub fn decode_csv_map(tree: &Tree) -> CsvMap {
                 let key = match reason {
                     "kind / type / role" | "params / role" | "call / role" => "role",
                     "names[]" | "names = []" => "names",
-                    "params (1:1)" | "expected / range" => "params",
+                    "params (1:1)" | "expected / range" | "absent / expected" => "params",
                     "wait / duration_ms" | "call / member" => "member",
                     "kind / observe" => "kind",
                     "omit / params" => "omit",
@@ -399,6 +404,7 @@ fn declaration(
             (Some("wait"), None) => CsvKind::Wait,
             (Some("expect"), Some("event")) => CsvKind::Event,
             (Some("expect"), Some("level-end")) => CsvKind::LevelEnd,
+            (Some("expect"), Some("absent")) if version >= 4 => CsvKind::Absent,
             _ => return Err("kind / observe"),
         };
         (kind, member)
@@ -462,6 +468,15 @@ fn declaration(
         if low != high || (low && has("expected")) {
             return Err("expected / range");
         }
+    }
+    // An absence (version 4) has no value: its keys are the reading's filters (assumption A7 of
+    // `scenario-csv.md`). That the reading is an event the registry says, at conversion.
+    if kind == CsvKind::Absent
+        && keys
+            .iter()
+            .any(|k| matches!(k.name.as_str(), "expected" | EXPECTED_MIN | EXPECTED_MAX))
+    {
+        return Err("absent / expected");
     }
     let mut omit = BTreeSet::new();
     if let Some(value) = field("omit") {

@@ -1,8 +1,11 @@
-//! The CSV map `csv-map.toml` of versions 1 and 2 (`scenario-csv.md`, ADR 0056): the decoder
-//! on the hand map of the draft fixtures against the commands it must give, and the keys and
-//! values each version takes and refuses.
+//! The CSV map `csv-map.toml` of versions 1 to 4 (`scenario-csv.md`, ADR 0056, 0066 and 0067):
+//! the decoder on the hand maps of the draft and the slot fixtures against the commands they
+//! must give, and the keys and values each version takes and refuses.
 
-use hbs_catalog::fixtures::{csv_draft_commands, tree_csv_draft_map};
+use hbs_catalog::fixtures::{
+    csv_draft_commands, csv_slot_commands, tree_csv_absent_expected_map, tree_csv_absent_v3_map,
+    tree_csv_draft_map, tree_csv_slot_map,
+};
 use hbs_catalog::{CsvKind, CsvRole, CsvRoles, CsvSource, decode_csv_map};
 use hbs_schema::Tree;
 use hbs_schema::fixtures::{TreeBuilder, TreeItem};
@@ -144,7 +147,8 @@ fn version_1_takes_none_of_the_keys_of_version_2() {
         Some("member".into())
     );
     assert_eq!(refusal(&one_command(2, call, items())), None);
-    assert!(decode_csv_map(&one_command(4, call, items())).is_err());
+    // A version no decoder knows (version 4 is SLOT-C's, ADR 0067).
+    assert!(decode_csv_map(&one_command(5, call, items())).is_err());
 }
 
 /// The rules of version 2 one by one: a call names `name@major`, has no type and no role; a
@@ -377,12 +381,15 @@ fn version_3_takes_a_roles_table_for_its_param_roles() {
     assert_eq!(table.role("BUS-A"), Some(&name("BUS_A")));
     assert_eq!(table.role("bus-a"), None);
     assert_eq!(table.spelling("BUS_A"), Some("BUS-A"));
+    // Version 4 takes every key of version 3 (ADR 0067).
+    let four = decode_csv_map(&with_roles(4, Some(&bus))).unwrap_or_else(|d| panic!("{d:?}"));
+    assert_eq!(four[0].role, CsvRole::Spelled(name("bus"), table.clone()));
     let plain = decode_csv_map(&with_roles(3, None)).unwrap_or_else(|d| panic!("{d:?}"));
     assert_eq!(plain[0].role, CsvRole::Parameter(name("bus")));
     for version in [1, 2] {
         assert_eq!(
             refusal(&with_roles(version, Some(&bus))),
-            Some("Expected version 1, 2 or 3 and known root keys".into()),
+            Some("Expected version 1, 2, 3 or 4 and known root keys".into()),
             "{version}"
         );
     }
@@ -435,5 +442,86 @@ fn version_3_takes_a_roles_table_for_its_param_roles() {
     assert_eq!(
         decode_csv_map(&tree).map_err(|d| d.message),
         Err("Invalid [roles] · roles".to_owned())
+    );
+}
+
+/// Version 4 (SLOT-C, ADR 0067; `scenario-csv.md` 「대응표 판 4」): the hand map
+/// `slot-map.toml` decodes to its hand commands, its `ExpectNotRxCan` an absence
+/// (`CsvKind::Absent`) with the filter `id` and the role key alone. The two hand maps the decoder
+/// refuses say their cause on the entry: an absence that maps `expected` (`absent / expected`,
+/// assumption A7) and an absence in version 3 (`kind / observe`); so do the ends of a range of an
+/// absence, and an absence in versions 1 and 2. The slips these catch: version 4 or `absent` not
+/// read, `absent` read as an event, an absence with a value taken, `absent` taken by an earlier
+/// version.
+#[test]
+fn version_4_takes_an_absence_with_its_filters_only() {
+    let decoded = decode_csv_map(&tree_csv_slot_map()).unwrap_or_else(|d| panic!("{d:?}"));
+    assert_eq!(decoded, csv_slot_commands());
+    let absent = decoded
+        .iter()
+        .find(|c| c.names == ["ExpectNotRxCan"])
+        .unwrap_or_else(|| panic!("no ExpectNotRxCan"));
+    assert_eq!(absent.kind, CsvKind::Absent);
+    assert_eq!(
+        absent
+            .keys()
+            .map(|k| (k.key, k.name.as_str()))
+            .collect::<Vec<_>>(),
+        [("id", "id")]
+    );
+    let refused = |tree: &Tree| decode_csv_map(tree).map_err(|d| d.message);
+    assert_eq!(
+        refused(&tree_csv_absent_expected_map()),
+        Err("Invalid command 1 · absent / expected".to_owned())
+    );
+    assert_eq!(
+        refused(&tree_csv_absent_v3_map()),
+        Err("Invalid command 1 · kind / observe".to_owned())
+    );
+    let absence = |version: i128, params: Vec<(&str, TreeItem)>, line: &str| {
+        let body = format!(
+            "names = [\"N\"]\nkind = \"expect\"\ntype = \"can@1\"\nmember = \"frame\"\nrole = \"param:network\"\nobserve = \"absent\"\n{line}\n"
+        );
+        one_command(
+            version,
+            &body,
+            vec![
+                ("names", names("N")),
+                ("kind", text("expect")),
+                ("type", text("can@1")),
+                ("member", text("frame")),
+                ("role", text("param:network")),
+                ("observe", text("absent")),
+                ("params", TreeItem::inline(params)),
+            ],
+        )
+    };
+    let ids = || vec![("id", text("id"))];
+    assert_eq!(
+        refusal(&absence(4, ids(), "params = { id = \"id\" }")),
+        None
+    );
+    for version in [1, 2, 3] {
+        assert_eq!(
+            refusal(&absence(version, ids(), "params = { id = \"id\" }")),
+            Some("kind / observe".into()),
+            "{version}"
+        );
+    }
+    assert_eq!(
+        refusal(&absence(
+            4,
+            vec![("lo", text("expected_min")), ("hi", text("expected_max"))],
+            "params = { lo = \"expected_min\", hi = \"expected_max\" }"
+        )),
+        Some("absent / expected".into())
+    );
+    // The root's words name the four versions.
+    let five = TreeBuilder::new("version_5", "version = 5\n")
+        .pair("version", TreeItem::integer(5))
+        .finish();
+    assert_eq!(
+        refused(&five),
+        Err("Expected version 1, 2, 3 or 4 and known root keys".to_owned())
     );
 }

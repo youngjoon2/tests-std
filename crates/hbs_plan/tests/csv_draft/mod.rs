@@ -17,77 +17,85 @@ use hbs_script::UnconvertedReason as R;
 use hbs_text::{TextBuffer, TextDocument};
 use proptest::prelude::*;
 
-/// The hand pairs of `fixtures/s7/csv/draft/`: each name with its CSV and its `.hbt`.
-const PAIRS: [(&str, &str, &str); 14] = [
+/// The hand pairs of `fixtures/s7/csv/draft/`: each name with its CSV and its `.hbt` under the
+/// slot rules (ADR 0067), which `fixtures/s13/slot/csv/restated/draft/` writes again; `timing` is
+/// the new draft of a different observation interval of `fixtures/s13/slot/csv/draft/`, and
+/// `timing-restated` the earlier one, which now converts.
+const PAIRS: [(&str, &str, &str); 15] = [
     (
         "strict",
         include_str!("../../../../fixtures/s7/csv/draft/strict.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/strict.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/strict.hbt"),
     ),
     (
         "unresolved",
         include_str!("../../../../fixtures/s7/csv/draft/unresolved.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/unresolved.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/unresolved.hbt"),
     ),
     (
         "param",
         include_str!("../../../../fixtures/s7/csv/draft/param.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/param.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/param.hbt"),
     ),
     (
         "conflict",
         include_str!("../../../../fixtures/s7/csv/draft/conflict.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/conflict.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/conflict.hbt"),
     ),
     (
         "structure",
         include_str!("../../../../fixtures/s7/csv/draft/structure.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/structure.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/structure.hbt"),
     ),
     (
         "timing",
+        include_str!("../../../../fixtures/s13/slot/csv/draft/timing.csv"),
+        include_str!("../../../../fixtures/s13/slot/csv/draft/timing.hbt"),
+    ),
+    (
+        "timing-restated",
         include_str!("../../../../fixtures/s7/csv/draft/timing.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/timing.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/timing.hbt"),
     ),
     (
         "declaration",
         include_str!("../../../../fixtures/s7/csv/draft/declaration.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/declaration.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/declaration.hbt"),
     ),
     (
         "slot",
         include_str!("../../../../fixtures/s7/csv/draft/slot.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/slot.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/slot.hbt"),
     ),
     (
         "hold",
         include_str!("../../../../fixtures/s7/csv/draft/hold.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/hold.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/hold.hbt"),
     ),
     (
         "v2-words",
         include_str!("../../../../fixtures/s7/csv/draft/v2-words.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/v2-words.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/v2-words.hbt"),
     ),
     (
         "v2-unit",
         include_str!("../../../../fixtures/s7/csv/draft/v2-unit.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/v2-unit.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/v2-unit.hbt"),
     ),
     (
         "v2-const",
         include_str!("../../../../fixtures/s7/csv/draft/v2-const.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/v2-const.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/v2-const.hbt"),
     ),
     (
         "v2-range",
         include_str!("../../../../fixtures/s7/csv/draft/v2-range.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/v2-range.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/v2-range.hbt"),
     ),
     (
         "v2-call",
         include_str!("../../../../fixtures/s7/csv/draft/v2-call.csv"),
-        include_str!("../../../../fixtures/s7/csv/draft/v2-call.hbt"),
+        include_str!("../../../../fixtures/s13/slot/csv/restated/draft/v2-call.hbt"),
     ),
 ];
 
@@ -124,7 +132,7 @@ fn reasons() -> Vec<ReasonCase> {
         (p, pc, ph, vec![(R::Param, 1)], 0),
         (c, cc, ch, vec![(R::Conflict, 1)], 0),
         (s, sc, sh, vec![(R::Structure, 1)], 0),
-        (t, tc, th, vec![(R::Timing, 1)], 1),
+        (t, tc, th, vec![(R::Timing, 2)], 2),
         (d, dc, dh, vec![(R::Declaration, 1)], 0),
         (l, lc, lh, vec![(R::Unresolved, 1), (R::Slot, 1)], 1),
         (h, hc, hh, vec![(R::Hold, 1)], 2),
@@ -155,11 +163,13 @@ fn mystery() -> CsvCommand {
 #[test]
 fn a_file_the_strict_conversion_converts_is_its_own_draft() {
     let reg = registry_csv_draft();
-    let (_, csv, hbt) = pair("strict");
-    assert_eq!(convert(&doc(csv), Format::Csv, &reg).as_deref(), Ok(hbt));
-    let made = draft(&doc(csv), &reg).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(made.text, hbt);
-    assert_eq!((made.converted, made.unconverted_lines()), (6, 0));
+    for (name, rows) in [("strict", 6), ("timing-restated", 2)] {
+        let (_, csv, hbt) = pair(name);
+        assert_eq!(convert(&doc(csv), Format::Csv, &reg).as_deref(), Ok(hbt));
+        let made = draft(&doc(csv), &reg).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(made.text, hbt);
+        assert_eq!((made.converted, made.unconverted_lines()), (rows, 0));
+    }
     // The hand pairs of the strict conversion of package S47-X, with their registries.
     let wait = hbs_catalog::fixtures::parts_two_dimensions();
     let mut wait = wait;
@@ -174,12 +184,12 @@ fn a_file_the_strict_conversion_converts_is_its_own_draft() {
     for (csv, hbt, reg) in [
         (
             include_str!("../../../../fixtures/s7/csv/wait.csv"),
-            include_str!("../../../../fixtures/s7/csv/wait.hbt"),
+            include_str!("../../../../fixtures/s13/slot/csv/restated/wait.hbt"),
             wait,
         ),
         (
             hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_CSV,
-            hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT,
+            include_str!("../../../../fixtures/s13/slot/csv/restated/action-event.hbt"),
             hbs_plan::fixtures::csv_action_event_registry(),
         ),
     ] {
@@ -436,20 +446,21 @@ fn a_plan_with_an_unconverted_line_does_not_run() {
 }
 
 /// CSVD-N acceptance 4: a reason of a slot leaves every row of the slot. A slot whose time has
-/// no `.hbt` form (an action with an expectation) is `timing` on each row; a slot with a row
-/// that does not convert keeps its other rows as `slot`. The slip this catches: a slot half
-/// converted, whose lines would hold another time than the CSV's.
+/// no `.hbt` form (an expectation whose direct waits fill the slot's window, ADR 0067) is
+/// `timing` on each row; a slot with a row that does not convert keeps its other rows as `slot`.
+/// The slip this catches: a slot half converted, whose lines would hold another time than the
+/// CSV's.
 #[test]
 fn a_slot_reason_leaves_every_row_of_the_slot() {
     let reg = registry_csv_draft();
     let header = hbs_plan::scenario_csv::HEADER;
     let csv = format!(
-        "{header}\n1,1,Ramp,to=5,0,\n1,1,Edge,lo=1;hi=2,5,\n1,2,Ramp,to=1,0,\n1,2,Ramp,to=x,0,\n1,2,Mode,level=1;speed=FAST,0,\n"
+        "{header}\n1,1,Wait,waitTime=5,0,\n1,1,Edge,lo=1;hi=2,5,\n1,2,Ramp,to=1,0,\n1,2,Ramp,to=x,0,\n1,2,Mode,level=1;speed=FAST,0,\n"
     );
     let made = draft(&doc(&csv), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         made.text,
-        "uses example.bench main\ntest 1\n  step 1\n    unconverted timing '1,1,Ramp,to=5,0,'\n    unconverted timing '1,1,Edge,lo=1;hi=2,5,'\n  step 2\n    unconverted slot '1,2,Ramp,to=1,0,'\n    unconverted param '1,2,Ramp,to=x,0,'\n    unconverted slot '1,2,Mode,level=1;speed=FAST,0,'\n"
+        "uses example.bench main\ntest 1\n  on fail continue\n  step 1\n    unconverted timing '1,1,Wait,waitTime=5,0,'\n    unconverted timing '1,1,Edge,lo=1;hi=2,5,'\n  step 2\n    unconverted slot '1,2,Ramp,to=1,0,'\n    unconverted param '1,2,Ramp,to=x,0,'\n    unconverted slot '1,2,Mode,level=1;speed=FAST,0,'\n"
     );
     assert_eq!(made.converted, 0);
 }
@@ -550,9 +561,9 @@ fn converting_again_changes_only_the_lines_of_its_slot() {
     let reg = registry_csv_draft_with(vec![mystery()]);
     let document = doc(hbt);
     let first =
-        reconvert(&document, line_id(&document, 4), &reg).unwrap_or_else(|e| panic!("{e:?}"));
-    let second =
         reconvert(&document, line_id(&document, 5), &reg).unwrap_or_else(|e| panic!("{e:?}"));
+    let second =
+        reconvert(&document, line_id(&document, 6), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(first, second);
     assert_eq!((first.rows, first.uses, first.holds), (2, 0, 0));
     let after = applied(&document, &first.patches);
@@ -563,11 +574,11 @@ fn converting_again_changes_only_the_lines_of_its_slot() {
     // Only the slot's lines changed: the lines before and after it are as they were.
     let before: Vec<&str> = hbt.lines().collect();
     let now: Vec<&str> = after.lines().collect();
-    assert_eq!(now[..3], before[..3]);
+    assert_eq!(now[..4], before[..4]);
     assert_eq!(now[now.len() - 2..], before[before.len() - 2..]);
     // Still unresolved with the draft's own registry: nothing changes, and the reason is said.
     let Err(ReconvertRefusal::Refused(refusals)) =
-        reconvert(&document, line_id(&document, 4), &registry_csv_draft())
+        reconvert(&document, line_id(&document, 5), &registry_csv_draft())
     else {
         panic!("converted with the draft's registry")
     };
@@ -576,10 +587,10 @@ fn converting_again_changes_only_the_lines_of_its_slot() {
             .iter()
             .map(|r| (r.line, r.reason.clone(), r.original.as_str()))
             .collect::<Vec<_>>(),
-        [(5, Reason::Unresolved, "1,1,Mystery,,0,")]
+        [(6, Reason::Unresolved, "1,1,Mystery,,0,")]
     );
     // A line that is no `unconverted` row line, and a `hold` line.
-    for number in [1, 3, 7] {
+    for number in [1, 3, 4, 7] {
         assert_eq!(
             reconvert(&document, line_id(&document, number), &reg),
             Err(ReconvertRefusal::NotUnconverted)
@@ -588,7 +599,7 @@ fn converting_again_changes_only_the_lines_of_its_slot() {
     let (_, _, held) = pair("hold");
     let held = doc(held);
     assert_eq!(
-        reconvert(&held, line_id(&held, 6), &reg),
+        reconvert(&held, line_id(&held, 7), &reg),
         Err(ReconvertRefusal::Hold)
     );
 }
@@ -605,15 +616,15 @@ fn converting_again_adds_the_hold_and_uses_lines_it_needs() {
     let made = draft(&doc(&csv), &registry_csv_draft()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         made.text,
-        "uses example.bench main\ntest 1\n  step 1\n    unconverted slot '1,1,On,,0,'\n    unconverted unresolved '1,1,Mystery,,0,'\n  step 2\n    wait 3 ms\n"
+        "uses example.bench main\ntest 1\n  on fail continue\n  step 1\n    unconverted slot '1,1,On,,0,'\n    unconverted unresolved '1,1,Mystery,,0,'\n  step 2\n    wait 3 ms\n"
     );
     let document = doc(&made.text);
     let again =
-        reconvert(&document, line_id(&document, 5), &reg).unwrap_or_else(|e| panic!("{e:?}"));
+        reconvert(&document, line_id(&document, 6), &reg).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!((again.rows, again.uses, again.holds), (2, 0, 1));
     assert_eq!(
         applied(&document, &again.patches),
-        "uses example.bench main\ntest 1\n  step 1\n    main.on\n    main.reset\n  step 2\n    wait 3 ms\n  unconverted hold 'main.off'\n"
+        "uses example.bench main\ntest 1\n  on fail continue\n  step 1\n    main.on\n    main.reset\n  step 2\n    wait 3 ms\n  unconverted hold 'main.off'\n"
     );
     // The same draft as the CSV with the new map writes it.
     assert_eq!(
@@ -737,6 +748,7 @@ fn an_unconverted_line_has_no_csv_form() {
 fn every_rule_of_version_2_converts_both_ways() {
     let reg = registry_csv_draft();
     for (name, csv, hbt) in [
+        pair("timing-restated"),
         pair("v2-words"),
         pair("v2-unit"),
         pair("v2-const"),
@@ -766,7 +778,9 @@ fn every_rule_of_version_2_converts_both_ways() {
 #[test]
 fn what_version_2_cannot_say_is_refused_with_its_cause() {
     let reg = registry_csv_draft();
-    let hbt = |line: &str| format!("uses example.bench main\ntest 1\n  step 1\n    {line}\n");
+    let hbt = |line: &str| {
+        format!("uses example.bench main\ntest 1\n  on fail continue\n  step 1\n    {line}\n")
+    };
     let refused = |text: &str, format| {
         convert(&doc(text), format, &reg)
             .unwrap_err()
@@ -796,7 +810,7 @@ fn what_version_2_cannot_say_is_refused_with_its_cause() {
     }
     // A call no map names has no CSV form, as before version 2; a map's call of a command the
     // registry does not have is unresolved.
-    let call = "test 1\n  step 1\n    call example.other count=1\n";
+    let call = "test 1\n  on fail continue\n  step 1\n    call example.other count=1\n";
     assert_eq!(
         convert(&doc(call), Format::Hbt, &reg)
             .unwrap_err()

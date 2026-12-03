@@ -346,7 +346,8 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
     ] {
         scratch.write(&pack.join(file), bytes);
     }
-    let script = include_str!("../../../../fixtures/s7/csv/action-event.hbt");
+    // The pair's `.hbt` under the slot rules (ADR 0067), which the CSV form converts.
+    let script = include_str!("../../../../fixtures/s13/slot/csv/restated/action-event.hbt");
     scratch.write(
         &scratch.project_path("tests/action-event.hbt"),
         script.as_bytes(),

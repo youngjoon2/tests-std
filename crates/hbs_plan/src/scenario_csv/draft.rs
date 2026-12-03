@@ -94,7 +94,7 @@ fn write(doc: &TextDocument, reg: &Registry) -> Result<Draft, Vec<Refusal>> {
                 holds(&mut body, &mut holdings, &mut counts);
             }
             test = Some(tc);
-            body.push_str(&format!("test {tc}\n"))
+            body.push_str(&forward::test_head(tc))
         }
         body.push_str(&format!("  step {slot}\n"));
         let ops = forward::operations(&rows, reg, &mut roles, &mut spellings);
