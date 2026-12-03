@@ -1962,6 +1962,8 @@ ST-6의 기존 읽기·저장 경로가 뿌리 키 `language`를 처리한다. �
 
 **슬롯의 꼴(꾸러미 SLOT-N1, ADR 0067).** 작성 목록의 키워드 행에 `slot`과 `then`이 있다(`KEYWORD_ENTRIES`의 차례, `Keyword`와 빠짐없이 짝지음). `slot`은 칸 하나(`Duration`, 시간 양)이고 `slot <값>`을 쓴다. `then`은 `expect`처럼 선언에서 오는 줄이다: 역할의 사건 읽기마다 `then <역할>.<읽기>` 행(비교와 값, 그리고 `· occurs`)이 서고, 맞는 선언이 없으면 키워드 행 하나가 "맞는 선언 없음"으로 꺼진다. 자리는 삽입 규칙이 정한다: `slot`은 `step`의 첫 자식 자리에서만, `then`은 창이나 슬롯 아래의 `expect`(`for`, `at end` 없음) 아래에서만 받는다(`hbs_script.md` 32.5절).
 
+**끝 읽기(꾸러미 SLOT-G, ADR 0067).** 역할의 레벨 읽기마다 끝 읽기 행 `expect <역할>.<읽기> · at end`가 선다(비교와 값, 값 칸 뒤에 ` at end`를 쓴다: `expect main.output == on at end`). 사건 읽기에는 없다(`at-end-needs-level`). 키워드는 `expect`라서 삽입 규칙이 창 안에서도 받지만, 끝 읽기는 `slot` 줄 바로 아래에만 설 수 있으므로(`at-end-needs-slot`) 그 자리(`slot` 줄 안, 그 자식의 앞뒤)가 아니면 행이 `이 위치에 넣을 수 없음`으로 꺼진다. 완성(`hbs_plan::complete`)은 줄 끝의 낱말(`for`, `timeout`, `at end`)을 내지 않는다: `slot`과 `then`의 완성은 SLOT-N1의 것 그대로다. 시험: `tests/derived/slot_g.rs`.
+
 UI 상태 판 1에서 conversation_choices는 선택 멤버다. 생략한 기존 파일은 빈 선택으로 읽는다. claude·codex·copilot의 model·mode에는 사용자가 선택하고 상대가 확인한 선택지 id와 원래 값의 쌍을 둔다. 대화 원문과 인증값은 이 파일에 쓰지 않는다.
 
 ### 테스트 파일의 보기·가져오기·내보내기

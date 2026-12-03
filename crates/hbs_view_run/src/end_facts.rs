@@ -34,6 +34,31 @@ pub(crate) fn lines(lang: hbs_ui::UiLanguage, outcome: &RunOutcome) -> Arc<[(Sha
         ))
     });
     bounded(lang, &mut out, cut, Icon::Warning);
+    // Each slot that did not keep its time (record version 6, ADR 0067; package SLOT-G), as
+    // `hbs run`'s line 2f says it: the warning with its amount and what was late, where its
+    // `slot` line is, and the test or the file it is of. A warning: the verdicts stay as they
+    // are, and the counts below are the verdicts'.
+    let overruns = result
+        .tests
+        .iter()
+        .flat_map(|test| {
+            test.slot_overruns
+                .iter()
+                .map(move |overrun| (overrun, test.title.as_str()))
+        })
+        .chain(result.files.iter().flat_map(|file| {
+            file.slot_overruns
+                .iter()
+                .map(|overrun| (overrun, lang.label("File scope", "파일 범위")))
+        }))
+        .map(|((step, overrun), owner)| {
+            format!(
+                "{} · {} · {owner}",
+                hbs_runs::slot_overrun_text_in(model, overrun),
+                place(lang, record, step)
+            )
+        });
+    bounded(lang, &mut out, overruns, Icon::Warning);
     // A run suite's stop left the tests after it unrun (ADR 0058): one fact, how many, as
     // `미평가(묶음 중단) · 3`; any other end's unrun tests one row each.
     let unrun = result

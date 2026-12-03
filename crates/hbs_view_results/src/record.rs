@@ -429,6 +429,26 @@ impl Builder<'_> {
             file: file_name(self.record, &step.input),
         });
     }
+    /// A warning row for each slot of `owner` (a test's title, a file's name) that did not keep
+    /// its time (record version 6, ADR 0067; package SLOT-G): `<owner> · 슬롯 시간 넘김 · 2 ms ·
+    /// 줄이 늦음`, with the place of the slot's `slot` line as its detail. A warning beside the
+    /// verdict, which stays as it is; the row is no failure.
+    fn overruns(&mut self, owner: &str, overruns: &[(StepRef, hbs_record::version6::Overrun)]) {
+        let lang = self.lang;
+        for (step, overrun) in overruns {
+            let warning = hbs_runs::slot_overrun_text_in(crate::model_language(lang), overrun);
+            let mut item = Item::new(format!("{owner} · {warning}"), Icon::Warning);
+            item.detail = Some(
+                words::line_place(
+                    lang,
+                    file_name(self.record, &step.input).as_deref(),
+                    step.line,
+                )
+                .into(),
+            );
+            self.items.push(item);
+        }
+    }
     fn line(&mut self, line: &LineResult, it: &[IterInfo]) {
         let lang = self.lang;
         let evidence = self
@@ -855,6 +875,14 @@ pub(crate) fn read(
                 None,
                 reason,
             );
+            // The test's row says that a slot of it overran, beside its verdict, which stays as
+            // it is (ADR 0067 decision 4, package SLOT-G); the rows below say each overrun.
+            if !test.slot_overruns.is_empty() {
+                let warning =
+                    hbs_schema::language::StatusWord::SlotTimeOverrun.label_with(lang.labels());
+                let row = &mut builder.items[parent];
+                row.label = format!("{} · {warning}", row.label).into();
+            }
             let mut rounds = HashMap::new();
             for scope in &test.scopes {
                 builder.scope(scope, &mut Vec::new(), false);
@@ -891,6 +919,9 @@ pub(crate) fn read(
                         .push(Item::new(format!("{} · {word}", test.title), Icon::Warning));
                 }
             }
+            // Each slot of the test that did not keep its time (record version 6, ADR 0067): a
+            // warning row under the test, its verdict as it is (package SLOT-G).
+            builder.overruns(&test.title, &test.slot_overruns);
             for item in &mut builder.items[parent + 1..] {
                 item.parent.get_or_insert(parent);
             }
@@ -946,6 +977,11 @@ pub(crate) fn read(
                     ));
                 }
             }
+            // A slot of a step of the file's setup or teardown that overran (record version 6,
+            // round 3 of SLOT-N2): the file's warning, as its other flags.
+            let name = file_name(r, &f.input)
+                .map_or_else(|| f.input.as_str().to_owned(), |n| n.to_string());
+            builder.overruns(&name, &f.slot_overruns);
         }
         if let Some(group) = group {
             for item in &mut builder.items[group + 1..] {

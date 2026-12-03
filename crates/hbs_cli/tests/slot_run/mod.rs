@@ -6,6 +6,11 @@
 //! comes 12 ms after the send, after the slot's end, and its line fails. The record is of
 //! version 6 and holds the slot's `slot` line; the CSV report is of export version 3. Each run
 //! is awaited to its exit (`run_bounded`).
+//!
+//! The same test closes criterion 6 of package SLOT-N3, which judgment J188 put after SLOT-N2
+//! (package SLOT-G): the `.hbt` the CSV conversion makes of `d_same_slot.csv` (the hand pair
+//! `fixtures/s13/slot/csv/d_same_slot.hbt`) prints `통과: 1` on `gw` and fails its `BUS_C` line
+//! on `gw_late`.
 
 use std::ffi::OsString;
 use std::fs;

@@ -346,6 +346,21 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
             nanos_text(v.0)
         ));
     }
+    // A line of a slot (record version 6, ADR 0067; package SLOT-G): the place of a line of an
+    // ordered expectation, `2번째 사건`, and how late an end read asked, `끝 읽기 · E 뒤 2 ms에
+    // 요청`. They change no verdict.
+    if let Some(k) = j.ordinal {
+        parts.push(hbs_runs::event_ordinal_text_in(
+            crate::model_language(lang),
+            k,
+        ));
+    }
+    if let Some(late) = j.read_late {
+        parts.push(hbs_runs::end_read_late_text_in(
+            crate::model_language(lang),
+            late,
+        ));
+    }
     for n in &j.notes {
         parts.push(match n {
             VerdictNote::StimulusUnconfirmed => {

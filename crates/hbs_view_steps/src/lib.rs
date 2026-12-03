@@ -6,7 +6,7 @@ mod rows;
 mod slots;
 mod state;
 mod view;
-pub use lanes::{CardLanes, LaneDrawn, WindowLane};
+pub use lanes::{CardLanes, LaneDrawn, SlotLane, WindowLane};
 pub use view::*;
 
 fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {

@@ -189,7 +189,7 @@ fn a_file_the_strict_conversion_converts_is_its_own_draft() {
         ),
         (
             hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_CSV,
-            include_str!("../../../../fixtures/s13/slot/csv/restated/action-event.hbt"),
+            hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT,
             hbs_plan::fixtures::csv_action_event_registry(),
         ),
     ] {
