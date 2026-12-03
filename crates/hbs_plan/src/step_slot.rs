@@ -25,6 +25,9 @@ use crate::value::Known;
 /// `slot W` and the lines under it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepSlot {
+    /// The step of the `slot` line: the step's own path (package SLOT-N2: the engine's `slot`
+    /// line and an overrun's next slot name it).
+    pub step: StepRef,
     /// The `slot` line.
     pub source: SourceMap,
     /// `W` as written: a duration above zero, or a name the run fills in with one.
@@ -202,10 +205,11 @@ impl<'a> Binder<'a> {
         if refused {
             return None;
         }
-        let (_, source) = self.place(ctx.file, line, &ctx.path)?;
+        let (step, source) = self.place(ctx.file, line, &ctx.path)?;
         let nanos = known_nanos(&length.value);
         Some((
             StepSlot {
+                step,
                 source,
                 length: length.value,
                 anchor,

@@ -479,6 +479,7 @@ fn verdict(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> Verdict
         unrun: None,
         step,
         mode,
+        ordinal: None,
         window: None,
         evidence: None,
         clock: None,
@@ -487,6 +488,7 @@ fn verdict(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> Verdict
         computed_from: None,
         samples,
         gap: None,
+        read_late: None,
         verdict,
         hold: None,
         through: None,
@@ -891,6 +893,7 @@ pub fn line_variants_b() -> Vec<Event> {
             origin: Some(Origin::Measured),
             computed_from: None,
             gap: Some(100 * MS),
+            read_late: None,
             ..verdict(at(15, &test_path(1)), Mode::Expect, 4, Verdict::Pass)
         }),
         EventBody::Verdict(VerdictEvent {
@@ -911,6 +914,7 @@ pub fn line_variants_b() -> Vec<Event> {
             origin: Some(Origin::SetpointReadback),
             computed_from: None,
             gap: Some(100 * MS),
+            read_late: None,
             ..verdict(at(19, &test_path(2)), Mode::WatchAlways, 11, Verdict::Pass)
         }),
         EventBody::Verdict(VerdictEvent {
@@ -942,6 +946,7 @@ pub fn line_variants_b() -> Vec<Event> {
             origin: Some(Origin::Measured),
             computed_from: None,
             gap: Some(100 * MS),
+            read_late: None,
             ..verdict(
                 at(22, &below(2, ScopeSeg::Step(1))),
                 Mode::WaitUntil,

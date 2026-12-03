@@ -195,6 +195,8 @@ vocabulary! {
     EndOfCall => ("End of call", "call 끝"),
     ConditionMet => ("Condition met", "조건 성립"),
     WindowStart => ("Window start", "창 시작"),
+    // A slot's lines count from its start (ADR 0067).
+    SlotStart => ("Slot start", "슬롯 시작"),
     ControlLost => ("Control lost", "제어 상실"),
     PausedBreakpoint => ("Paused · Breakpoint", "일시 정지 · 중단점"),
     PausedFailureOrError => ("Paused · Failure or error", "일시 정지 · 실패 또는 오류"),
@@ -256,6 +258,17 @@ vocabulary! {
     KeyOverridden => ("Overridden", "가려짐"),
     KeyConflict => ("Key conflict", "키 겹침"),
     KeyConflictWaiting => ("Key conflict (1 s wait)", "키 겹침(대기 1초)"),
+    // A step's slot (ADR 0067): the warning of a slot that did not keep its time, where a slot
+    // started, and what was late (`Paused` is the word of the debug axis above).
+    SlotTimeOverrun => ("Slot time overrun", "슬롯 시간 넘김"),
+    FirstSlot => ("First slot", "첫 슬롯"),
+    Grid => ("Grid", "격자"),
+    AfterOverrun => ("After overrun", "넘김 뒤"),
+    AfterEndRead => ("After end read", "끝 읽기 뒤"),
+    AfterPause => ("After pause", "일시 정지 뒤"),
+    LinesLate => ("Lines late", "줄이 늦음"),
+    NextSlotNotReady => ("Next slot not ready", "다음 슬롯 준비가 늦음"),
+    ArrivedLate => ("Arrived late", "늦게 도착"),
     OutcomeUnknown => ("Outcome unknown", "결과 불명"),
     IncompleteRecord => ("Incomplete record", "기록 미완"),
     AttachmentDoesNotMatchTheRecord => ("Attachment does not match the record", "첨부가 기록과 맞지 않음"),
@@ -343,6 +356,11 @@ vocabulary! {
     DigestMatches => ("Digest matches", "다이제스트 일치"),
     DigestMismatch => ("Digest mismatch", "다이제스트 불일치"),
     UnavailableNoExpectedDigest => ("Unavailable (no expected digest)", "쓸 수 없음(기대 다이제스트 없음)"),
+    // The lines of a slot (ADR 0067): the event a line of an ordered expectation was judged on
+    // (`{k}` its place), the verdict line of an end read, the computed interval of a slot.
+    EventOrdinal => ("Event {k}", "{k}번째 사건"),
+    EndRead => ("End read", "끝 읽기"),
+    Nominal => ("Nominal", "명목"),
 }
 
 impl crate::Origin {

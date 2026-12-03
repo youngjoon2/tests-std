@@ -346,13 +346,12 @@ fn a_safe_state_or_an_effect_chosen_by_the_role_fits_by_its_position() {
     );
 }
 
-/// Judgment J177 (`hbs_engine.md` "SLOT-C"): until package SLOT-N2 this engine runs no slot,
-/// ordered expectation or end read. The planner refuses such a plan (`not-in-this-stage`), so it
-/// starts on no target; a runnable plan that holds one anyway is refused by `Engine::new` with
-/// the reason, and no engine is made. Catches a slot step run without its slot (its judging
-/// lines and its time silently left out).
+/// Package SLOT-N2 (`hbs_engine.md` "SLOT-C"): the engine runs slots, ordered expectations and
+/// end reads. A plan with a slot and an end read is runnable and `Engine::new` takes it, the
+/// stage refusal of judgment J177 gone. Catches the refusal left in the fit, and a slot's lines
+/// left out of the roles the fit looks at.
 #[test]
-fn a_plan_with_a_slot_is_not_in_this_stage() {
+fn a_plan_with_a_slot_fits() {
     let text = "uses supply main\ntest T\n  main.set voltage=12V limit=2A\n  step s\n    slot 10 ms\n      expect main.output == on at end\n    main.on\n  main.off\n";
     let plan = crate::lines::plan_of(text, &registry_std(), &dut_board_a());
     let found: Vec<&str> = plan
@@ -360,15 +359,11 @@ fn a_plan_with_a_slot_is_not_in_this_stage() {
         .iter()
         .map(|diagnostic| diagnostic.kind.0)
         .collect();
-    assert!(found.contains(&"not-in-this-stage"), "{found:?}");
-    let refused = plan.clone().into_runnable();
-    assert!(refused.is_err());
-    let runnable = hbs_plan::fixtures::runnable_despite_findings(plan);
-    match new(runnable, registry_std(), dut_board_a()) {
-        Err(EngineError::UnexpectedInput { detail }) => {
-            assert!(detail.contains("not in this stage"), "{detail}");
-            assert!(detail.contains("slot"), "{detail}");
-        }
-        other => panic!("the engine took a plan with a slot: {:?}", other.err()),
+    assert!(!found.contains(&"not-in-this-stage"), "{found:?}");
+    let runnable = plan
+        .into_runnable()
+        .unwrap_or_else(|plan| panic!("{:?}", plan.diagnostics()));
+    if let Err(error) = new(runnable, registry_std(), dut_board_a()) {
+        panic!("the engine refuses a plan with a slot: {error:?}");
     }
 }

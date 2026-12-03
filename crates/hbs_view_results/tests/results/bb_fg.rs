@@ -116,7 +116,7 @@ fn the_export_of_a_record_that_did_not_end_says_so(cx: &mut TestAppContext) {
             let bytes = fs::read(&target).unwrap_or_default();
             assert!(!bytes.is_empty(), "{name}{end} was not written");
             if action == RecordAction::ExportLines {
-                assert_eq!(bytes, fixtures::RAILS_LINES.as_bytes(), "{name}");
+                assert_eq!(bytes, fixtures::rails_lines().into_bytes(), "{name}");
             }
             let format = lang.select(format[1], format[0]);
             let exported = lang.label("Exported", "내보냄");

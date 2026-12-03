@@ -350,6 +350,7 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
 fn result_line(step: StepRef, verdict: Verdict) -> LineResult {
     LineResult {
         evidence: None,
+        notes: Vec::new(),
         step,
         verdict,
         blocked_by: None,
@@ -845,6 +846,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                     Verdict::Pass,
                     vec![LineResult {
                         evidence: None,
+                        notes: Vec::new(),
                         blocked_by: None,
                         step: line_in(&setup_a, 3),
                         verdict: Verdict::Pass
@@ -856,6 +858,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                     Verdict::Fail,
                     vec![LineResult {
                         evidence: None,
+                        notes: Vec::new(),
                         blocked_by: None,
                         step: line_in(&teardown_a, 7),
                         verdict: Verdict::Fail
@@ -921,6 +924,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                 Verdict::Fail,
                 vec![LineResult {
                     evidence: None,
+                    notes: Vec::new(),
                     blocked_by: None,
                     step: file_part(&c, 2, ScopeSeg::Setup),
                     verdict: Verdict::Fail

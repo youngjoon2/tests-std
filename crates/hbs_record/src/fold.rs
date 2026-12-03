@@ -19,6 +19,7 @@ use crate::stage_three::{
 };
 use crate::value::LineValue;
 use crate::version5::SuiteStopEvent;
+use crate::version6::{Overrun, SlotEvent};
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
 /// iteration inside it one more (a file's setup or teardown counts one, as a test does). A
@@ -46,6 +47,9 @@ pub struct LineResult {
     /// version 2, FR-VER-13). `None` for any other verdict and when the line holds neither.
     /// It changes no verdict: the fold reads no value (section 6.4).
     pub evidence: Option<Box<LineEvidence>>,
+    /// The notes of the verdict line, as recorded (record version 6, rule 3: a line of an
+    /// overran slot carries `slot_overrun`). They change no verdict.
+    pub notes: Vec<crate::VerdictNote>,
 }
 
 /// The value and the origin a verdict line recorded, as it recorded them, and for an `ask` the
@@ -142,6 +146,10 @@ pub struct TestResult {
     /// body, the first that did (FX-ASK1, judgment C2). `None` when none cut it (one in the
     /// teardown cuts nothing).
     pub operator_cut: Option<PersonCut>,
+    /// Record version 6 (ADR 0067, rule 3): each slot of the test that did not keep its time,
+    /// the step of its `slot` line and how it overran, in record order. A warning: it changes
+    /// neither the verdict nor the exit code.
+    pub slot_overruns: Vec<(StepRef, Overrun)>,
 }
 
 /// The fold of the file scope of one test file.
@@ -451,6 +459,9 @@ pub(crate) struct Folder {
     suite_scope: Option<FileResult>,
     /// The suite's teardown was entered: no test, file scope or `not_run` line comes after.
     suite_closed: bool,
+    /// Record version 6, rule 1: the `slot` line just taken, the step of its scope and whether
+    /// it was cut (neither `held_to` nor `overrun`): the scope's `leave` is the next line.
+    slot_taken: Option<(StepRef, bool)>,
 }
 
 /// Whether a verdict carries a reason of the person lines (record version 4): `no_operator` or
@@ -478,6 +489,27 @@ fn bare(verdict: &crate::VerdictEvent) -> bool {
         && verdict.through.is_none()
         && verdict.hold.is_none()
         && verdict.notes.is_empty()
+        && verdict.ordinal.is_none()
+        && verdict.read_late.is_none()
+}
+
+/// The first record version whose lines may hold a step's slot: the line `slot`, the members
+/// `ordinal` and `read_late`, the mode `expect_at_end` and the note `slot_overrun`
+/// (`hbs_record.md`, "기록 판 6", ADR 0067).
+const SLOT_SINCE: u32 = 6;
+
+/// Whether a verdict line holds a spelling or a member of record version 6, and whether those
+/// stand where rule 4 puts them: `ordinal` with the mode `expect` only, `read_late` with the mode
+/// `expect_at_end` only. `None` when the line holds none of them.
+fn slot_members(verdict: &crate::VerdictEvent) -> Option<bool> {
+    let any = verdict.mode == Mode::ExpectAtEnd
+        || verdict.notes.contains(&crate::VerdictNote::SlotOverrun)
+        || verdict.ordinal.is_some()
+        || verdict.read_late.is_some();
+    any.then(|| {
+        (verdict.ordinal.is_none() || verdict.mode == Mode::Expect)
+            && (verdict.read_late.is_none() || verdict.mode == Mode::ExpectAtEnd)
+    })
 }
 
 /// The first record version whose lines may hold the origin `computed` and the inputs of a
@@ -541,6 +573,7 @@ impl Folder {
             suite_setup_failed: false,
             suite_scope: None,
             suite_closed: false,
+            slot_taken: None,
         }
     }
 
@@ -589,6 +622,13 @@ impl Folder {
         let left = self.left_test.take();
         if let Some((step, _)) = &asked
             && !matches!(body, EventBody::Verdict(verdict) if verdict.mode == Mode::Ask && &verdict.step == step && verdict.unrun.is_none())
+        {
+            return Err(Refusal::Misplaced);
+        }
+        // Record version 6, rules 1 and 2 (ADR 0067): a `slot` line stands right before the
+        // `leave` of its step's scope, and a cut slot's step is not left `ran_to_end`.
+        if let Some((step, cut)) = self.slot_taken.take()
+            && !matches!(body, EventBody::Leave(leave) if leave.step == step && leave.scope == ScopeKind::Step && !(cut && leave.flow == Flow::RanToEnd))
         {
             return Err(Refusal::Misplaced);
         }
@@ -846,6 +886,15 @@ impl Folder {
                 {
                     return Err(Refusal::Misplaced);
                 }
+                // Record version 6 (ADR 0067): its spellings and members stand in no record of
+                // an earlier version, and `ordinal` and `read_late` stand with their modes only
+                // (rule 4). They change no verdict.
+                match slot_members(verdict) {
+                    Some(fits) if !fits || self.version < SLOT_SINCE => {
+                        return Err(Refusal::Misplaced);
+                    }
+                    _ => {}
+                }
                 let open = self.open()?;
                 let place = open.verdict_place(verdict)?;
                 open.judged(n, place, verdict, answer);
@@ -902,8 +951,18 @@ impl Folder {
                 self.open()?.place(&wait.step)?;
             }
             EventBody::Mark(mark) => {
-                self.open()?.place(&mark.step)?;
+                let slots = self.version >= SLOT_SINCE;
+                let open = self.open()?;
+                // Record version 6 (ADR 0067): the barrier of the next slot of the grid stands
+                // in the scope of the slot before it and names a line of the next slot's step,
+                // not entered yet.
+                if slots {
+                    open.position(&mark.step)?;
+                } else {
+                    open.place(&mark.step)?;
+                }
             }
+            EventBody::Slot(slot) => self.slot(slot)?,
             EventBody::CommandValue(line) => {
                 self.open()?.place(&line.step)?;
             }
@@ -935,6 +994,39 @@ impl Folder {
             EventBody::Tail => self.complete = true,
             EventBody::SuiteStop(stop) => self.suite_stopped(stop, left)?,
         }
+        Ok(())
+    }
+
+    /// A `slot` line (record version 6, rules 1 to 3, ADR 0067): it stands in the open step
+    /// scope its `step` names, the innermost one, right before that scope's `leave`; `held_to`
+    /// and `overrun` never stand together, and a line with neither is a cut slot, whose step is
+    /// not left `ran_to_end`. An overrun is the test's warning: it changes no verdict.
+    fn slot(&mut self, slot: &SlotEvent) -> Result<(), Refusal> {
+        if self.version < SLOT_SINCE || (slot.held_to.is_some() && slot.overrun.is_some()) {
+            return Err(Refusal::Misplaced);
+        }
+        let open = self.open()?;
+        let place = open.place(&slot.step)?;
+        let innermost = open.inner.len().checked_sub(1);
+        let fits = place.scope.is_some()
+            && place.scope == innermost
+            && open.inner.last().is_some_and(|scope| {
+                scope.kind == ScopeKind::Step && scope.step.path == slot.step.path
+            });
+        if !fits {
+            return Err(Refusal::Misplaced);
+        }
+        let scope_step = open
+            .inner
+            .last()
+            .map(|scope| scope.step.clone())
+            .ok_or(Refusal::Misplaced)?;
+        if let (Some(overrun), Outer::Test(test)) = (&slot.overrun, &mut open.outer) {
+            test.slot_overruns
+                .push((slot.step.clone(), overrun.clone()));
+        }
+        let cut = slot.held_to.is_none() && slot.overrun.is_none();
+        self.slot_taken = Some((scope_step, cut));
         Ok(())
     }
 
@@ -1745,6 +1837,7 @@ impl Open {
                 .clone(),
             verdict,
             evidence: LineEvidence::of(event, answer),
+            notes: event.notes.clone(),
         };
         if let Some(reason) = unanswered {
             if let Some(scope) = self.scope_at(place) {
@@ -1896,6 +1989,7 @@ struct OpenTest {
     stopped: Option<StopKind>,
     cut_by: Option<NotRunReason>,
     operator_cut: Option<PersonCut>,
+    slot_overruns: Vec<(StepRef, Overrun)>,
 }
 
 impl OpenTest {
@@ -1915,6 +2009,7 @@ impl OpenTest {
             stopped: None,
             cut_by: None,
             operator_cut: None,
+            slot_overruns: Vec::new(),
         }
     }
 
@@ -1954,6 +2049,7 @@ impl OpenTest {
             stopped: self.stopped,
             cut_by: self.cut_by,
             operator_cut: self.operator_cut,
+            slot_overruns: self.slot_overruns,
         }
     }
 }

@@ -37,6 +37,7 @@
 use hbs_bench::DutProfile;
 use hbs_catalog::extract::{NumberPattern, PATTERN, UNIT, number_source};
 use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup, safe_verb_faults};
+use hbs_plan::step_slot::{SlotEntry, StepSlot};
 use hbs_plan::{
     Observation, ObserveMode, ObservedReading, ObservedSource, Plan, PlanNode, PlanNodeKind,
     PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
@@ -126,14 +127,6 @@ pub(crate) fn fit(
 ) -> Result<Fitted, EngineError> {
     let plan = runnable.plan();
     let parts = applied(runnable);
-    // Judgment J177 (`hbs_engine.md` "SLOT-C"): this stage runs no slot, ordered expectation or
-    // end read. The planner refuses such a plan (`not-in-this-stage`); a runnable plan that
-    // holds one anyway is not started. Package SLOT-N2 removes this answer.
-    if holds_slot_forms(&parts) {
-        return Err(EngineError::UnexpectedInput {
-            detail: NOT_IN_THIS_STAGE.to_owned(),
-        });
-    }
     let uses = part_uses(&parts);
     if uses.iter().any(|used| matches!(used, Use::Unknown)) {
         return Err(EngineError::UnexpectedInput {
@@ -497,6 +490,22 @@ fn misplaced_in_windows(windows: &[PlanWindow]) -> Option<&Name> {
         })
 }
 
+/// The role of the first line under a step's slot that observes an event reading where the
+/// design does not let it: `always` or `for D` (as in a window), an end read (ADR 0067: a level
+/// only, `at-end-needs-level`).
+fn misplaced_in_slot(slot: &StepSlot) -> Option<&Name> {
+    slot.entries.iter().find_map(|entry| match entry {
+        SlotEntry::Observer(observer) => {
+            let role = event_role(&observer.observation.source)?;
+            let allowed = observer.hold.is_none()
+                && matches!(observer.mode, ObserveMode::Expect | ObserveMode::Never);
+            (!allowed).then_some(role)
+        }
+        SlotEntry::EndRead(read) => event_role(&read.observation.source),
+        SlotEntry::Ordered(_) | SlotEntry::Let(_) => None,
+    })
+}
+
 /// The role of the first line of `nodes` that observes an event reading where the design does
 /// not let it.
 fn misplaced_in_nodes(nodes: &[PlanNode]) -> Option<&Name> {
@@ -510,7 +519,11 @@ fn misplaced_in_nodes(nodes: &[PlanNode]) -> Option<&Name> {
         PlanNodeKind::Call(call) => {
             misplaced_in_nodes(&call.nodes).or_else(|| misplaced_in_windows(&call.windows))
         }
-        PlanNodeKind::Step(step) => misplaced_in_nodes(&step.nodes),
+        PlanNodeKind::Step(step) => step
+            .slot
+            .as_ref()
+            .and_then(misplaced_in_slot)
+            .or_else(|| misplaced_in_nodes(&step.nodes)),
         PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
             misplaced_in_nodes(nodes)
         }
@@ -559,6 +572,20 @@ fn unsampled_in_windows(windows: &[PlanWindow]) -> bool {
         })
 }
 
+/// Whether a line under a step's slot reads a `$name` or a `call` (ADR 0067): its lines read
+/// their sources over the slot's time, and an end read reads its level once at the slot's end.
+fn unsampled_in_slot(slot: &StepSlot) -> bool {
+    slot.entries.iter().any(|entry| match entry {
+        SlotEntry::Observer(observer) => not_read(&observer.observation.source),
+        SlotEntry::Ordered(ordered) => ordered
+            .lines
+            .iter()
+            .any(|line| not_read(&line.observation.source)),
+        SlotEntry::EndRead(read) => not_read(&read.observation.source),
+        SlotEntry::Let(planned) => not_read(&planned.reading),
+    })
+}
+
 /// Whether a line of `nodes` that reads its source over time (a window line, a `wait until`)
 /// reads a `$name` or a `call`.
 fn unsampled_in_nodes(nodes: &[PlanNode]) -> bool {
@@ -570,7 +597,9 @@ fn unsampled_in_nodes(nodes: &[PlanNode]) -> bool {
         PlanNodeKind::Call(call) => {
             unsampled_in_nodes(&call.nodes) || unsampled_in_windows(&call.windows)
         }
-        PlanNodeKind::Step(step) => unsampled_in_nodes(&step.nodes),
+        PlanNodeKind::Step(step) => {
+            step.slot.as_ref().is_some_and(unsampled_in_slot) || unsampled_in_nodes(&step.nodes)
+        }
         PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
             unsampled_in_nodes(nodes)
         }
@@ -657,40 +686,6 @@ fn resolve_identity(
     })
 }
 
-/// The words of the refusal of a plan with a slot, an ordered expectation or an end read in this
-/// stage (judgment J177): the existing "not in this stage" answer of a skeleton.
-pub(crate) const NOT_IN_THIS_STAGE: &str =
-    "not in this stage: slot time, ordered expectations and end reads (package SLOT-N2)";
-
-/// Whether a part the run applies holds a step with a slot or a window with an ordered
-/// expectation (ADR 0067).
-fn holds_slot_forms(parts: &[Part<'_>]) -> bool {
-    fn windows(windows: &[PlanWindow]) -> bool {
-        windows.iter().any(|window| {
-            window
-                .entries
-                .iter()
-                .any(|entry| matches!(entry, WindowEntry::Ordered(_)))
-        })
-    }
-    fn nodes(list: &[PlanNode]) -> bool {
-        list.iter().any(|node| match &node.kind {
-            PlanNodeKind::Step(step) => step.slot.is_some() || nodes(&step.nodes),
-            PlanNodeKind::Invoke(invoke) => windows(&invoke.windows),
-            PlanNodeKind::Start(start) => windows(&start.windows),
-            PlanNodeKind::Window(window) => windows(std::slice::from_ref(window)),
-            PlanNodeKind::Call(call) => nodes(&call.nodes) || windows(&call.windows),
-            PlanNodeKind::Repeat { nodes: inner, .. }
-            | PlanNodeKind::ForEach { nodes: inner, .. } => nodes(inner),
-            _ => false,
-        })
-    }
-    parts.iter().any(|part| match part {
-        Part::Nodes(list) => nodes(list),
-        Part::Test(test) => nodes(&test.setup) || nodes(&test.body) || nodes(&test.teardown),
-    })
-}
-
 /// Every use of a role by the lines of `nodes`, in plan order.
 fn node_uses<'p>(nodes: &'p [PlanNode], out: &mut Vec<Use<'p>>) {
     for node in nodes {
@@ -704,7 +699,12 @@ fn node_uses<'p>(nodes: &'p [PlanNode], out: &mut Vec<Use<'p>>) {
                 window_uses(&invoke.windows, out);
             }
             PlanNodeKind::Check(observation) => observation_uses(observation, out),
-            PlanNodeKind::Step(step) => node_uses(&step.nodes, out),
+            PlanNodeKind::Step(step) => {
+                if let Some(slot) = &step.slot {
+                    slot_uses(slot, out);
+                }
+                node_uses(&step.nodes, out);
+            }
             PlanNodeKind::Call(call) => {
                 if let hbs_plan::CallOrigin::Code { id } = &call.origin {
                     out.push(Use::Code(id, &call.roles));
@@ -799,6 +799,26 @@ fn window_uses<'p>(windows: &'p [PlanWindow], out: &mut Vec<Use<'p>>) {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The uses of a step's slot (ADR 0067): its length and the lines under it, in line order.
+fn slot_uses<'p>(slot: &'p StepSlot, out: &mut Vec<Use<'p>>) {
+    value_uses(&slot.length, out);
+    for entry in &slot.entries {
+        match entry {
+            SlotEntry::Observer(observer) => {
+                observation_uses(&observer.observation, out);
+                observer.hold.iter().for_each(|hold| value_uses(hold, out));
+            }
+            SlotEntry::Ordered(ordered) => {
+                for line in &ordered.lines {
+                    observation_uses(&line.observation, out);
+                }
+            }
+            SlotEntry::EndRead(read) => observation_uses(&read.observation, out),
+            SlotEntry::Let(planned) => source_uses(&planned.reading, out),
         }
     }
 }

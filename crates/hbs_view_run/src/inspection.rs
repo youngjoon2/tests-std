@@ -354,6 +354,7 @@ fn observer_text(
             ObserverMode::Let => "let",
             ObserverMode::WaitUntil => "wait until",
             ObserverMode::Ask => "ask",
+            ObserverMode::ExpectAtEnd => "expect at end",
         }
         .to_owned(),
         Known::Unrecognized(raw) => unknown_word(lang, raw),

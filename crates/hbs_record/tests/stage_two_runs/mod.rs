@@ -525,6 +525,7 @@ fn the_result_fixtures_hold_what_their_records_say() {
                             step: scope,
                             line: LineResult {
                                 evidence: evidence_of(verdict),
+                                notes: verdict.notes.clone(),
                                 blocked_by: None,
                                 step: verdict.step.clone(),
                                 verdict: verdict.verdict,

@@ -296,6 +296,7 @@ pub fn verdict(step: StepRef, mode: Mode, judged: Judged) -> EventBody {
         origin: judged.origin,
         computed_from: None,
         gap: judged.gap,
+        read_late: None,
         ..record::verdict_event(step, mode, judged.samples, judged.verdict)
     })
 }

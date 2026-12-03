@@ -80,7 +80,7 @@ fn the_palette_exports_the_selected_record_as_its_line_csv(cx: &mut TestAppConte
     h.settle();
     assert_eq!(
         std::fs::read(&target).unwrap_or_default(),
-        hbs_runs::fixtures::RAILS_LINES.as_bytes()
+        hbs_runs::fixtures::rails_lines().into_bytes()
     );
     drop(h);
     scratch.finish();

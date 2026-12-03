@@ -70,6 +70,7 @@ fn verdict_line(
         unrun: None,
         step,
         mode: Mode::Expect,
+        ordinal: None,
         window: None,
         evidence: None,
         clock: None,
@@ -78,6 +79,7 @@ fn verdict_line(
         computed_from,
         samples: 1,
         gap: None,
+        read_late: None,
         verdict,
         hold: None,
         through: None,
@@ -278,9 +280,9 @@ fn a_test_a_computed_line_decided_reports_the_origin_computed() {
     // The hand record's test file is no input of its header, so the line's text is empty (the
     // rule of a deciding line in a file the header does not list, export version 2).
     let csv = export(header, &run, ExportFormat::Csv, copy).unwrap();
-    assert!(csv.ends_with(",12,,0.1 V,computed\r\n"), "{csv}");
+    assert!(csv.ends_with(",12,,0.1 V,computed,\r\n"), "{csv}");
     assert!(
-        csv.starts_with("export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin\r\n"),
+        csv.starts_with("export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin,warnings\r\n"),
         "{csv}"
     );
     let xml = export(header, &run, ExportFormat::Junit, copy).unwrap();

@@ -305,6 +305,45 @@ fn file_line(label: &str, file: &FileResult, inputs: &[InputRef]) -> Option<Stri
     ))
 }
 
+/// The amount of an overrun in the largest unit of time that says its nanoseconds exactly
+/// (`hbs_cli.md` "SLOT-C", row 2f): `2 ms`, `1500 us`, `7 ns`.
+fn overrun_amount(nanos: u64) -> String {
+    for (unit, symbol) in [(1_000_000_000, "s"), (1_000_000, "ms"), (1_000, "us")] {
+        if nanos != 0 && nanos % unit == 0 {
+            return format!("{} {symbol}", nanos / unit);
+        }
+    }
+    format!("{nanos} ns")
+}
+
+/// The line of one slot of a test that did not keep its time (record version 6, ADR 0067;
+/// `hbs_cli.md` "SLOT-C", row 2f): `[<단계>] 슬롯 시간 넘김: <위치> · <넘긴 양> · <늦은 것>`, the
+/// position of its `slot` line in the form of the other lines, the amount, and what was late in
+/// ux 3's words. A warning beside the test's line: it changes neither the verdict nor the exit
+/// code.
+fn slot_overrun_line(
+    label: &str,
+    step: &hbs_schema::StepRef,
+    overrun: &hbs_record::version6::Overrun,
+    inputs: &[InputRef],
+) -> String {
+    use hbs_record::version6::OverrunCause;
+    let lang = crate::presentation::language();
+    let late = match overrun.cause {
+        OverrunCause::Lines => StatusWord::LinesLate,
+        OverrunCause::Prepare => StatusWord::NextSlotNotReady,
+        OverrunCause::Arrival => StatusWord::ArrivedLate,
+        OverrunCause::Paused => StatusWord::Paused,
+    };
+    format!(
+        "[{label}] {}: {} · {} · {}",
+        StatusWord::SlotTimeOverrun.text(lang),
+        position(step, inputs),
+        overrun_amount(overrun.by),
+        late.text(lang)
+    )
+}
+
 /// A selected test the run's end left unrun: 미평가 with its reason, and its title.
 fn not_run_line(label: &str, test: &NotRunEvent) -> String {
     crate::console_format!(
@@ -456,6 +495,12 @@ pub(crate) fn result_lines(
     }
     for test in &result.tests {
         lines.push(test_line(label, test));
+        // Its slots that did not keep their time, right after it (record version 6, row 2f).
+        lines.extend(
+            test.slot_overruns
+                .iter()
+                .map(|(step, overrun)| slot_overrun_line(label, step, overrun, inputs)),
+        );
         lines.extend(
             test.lines
                 .iter()
@@ -598,6 +643,7 @@ mod tests {
             stopped: None,
             cut_by: None,
             operator_cut: None,
+            slot_overruns: Vec::new(),
             suite_setup_failed: false,
         }
     }
@@ -706,6 +752,80 @@ mod tests {
         }
     }
 
+    /// Record version 6 (ADR 0067, row 2f of `hbs_cli.md` "SLOT-C"): each slot of a test that
+    /// did not keep its time is a line right after the test's line, in record order: the place of
+    /// its `slot` line, the amount in the largest unit that says it exactly, and what was late in
+    /// ux 3's words; the test's verdict word stays the pass it is. Catches an overrun shown as a
+    /// verdict, an amount rounded (`1.5 ms` for 1500 us) or in nanoseconds, a cause in its record
+    /// spelling, and the line put after the other lines of the run.
+    #[test]
+    fn an_overran_slot_is_a_line_after_its_test() {
+        use hbs_record::version6::{Overrun, OverrunCause};
+        crate::presentation::korean_transcript();
+        let at = |line| StepRef {
+            input: fake('a'),
+            line,
+            path: vec![ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Step(1)],
+        };
+        let mut passed = test(Verdict::Pass, false, false);
+        passed.slot_overruns = vec![
+            (
+                at(6),
+                Overrun {
+                    by: 2_000_000,
+                    cause: OverrunCause::Lines,
+                    step: Some(at(10)),
+                },
+            ),
+            (
+                at(12),
+                Overrun {
+                    by: 1_500_000,
+                    cause: OverrunCause::Prepare,
+                    step: Some(at(14)),
+                },
+            ),
+            (
+                at(16),
+                Overrun {
+                    by: 1_000_000_000,
+                    cause: OverrunCause::Arrival,
+                    step: None,
+                },
+            ),
+            (
+                at(18),
+                Overrun {
+                    by: 7,
+                    cause: OverrunCause::Paused,
+                    step: None,
+                },
+            ),
+        ];
+        let inputs = [InputRef {
+            kind: InputKind::Test,
+            path: "tests/gw.hbt".to_owned(),
+            input: fake('a'),
+        }];
+        let shown = result_lines(
+            &result(Source::Simulated, vec![passed], vec![]),
+            true,
+            &inputs,
+            Path::new("runs"),
+        );
+        assert_eq!(
+            shown,
+            [
+                "[시뮬레이션 실행] 통과: 전원 켜기",
+                "[시뮬레이션 실행] 슬롯 시간 넘김: tests/gw.hbt:6 [file/test:1/step:1] · 2 ms · 줄이 늦음",
+                "[시뮬레이션 실행] 슬롯 시간 넘김: tests/gw.hbt:12 [file/test:1/step:1] · 1500 us · 다음 슬롯 준비가 늦음",
+                "[시뮬레이션 실행] 슬롯 시간 넘김: tests/gw.hbt:16 [file/test:1/step:1] · 1 s · 늦게 도착",
+                "[시뮬레이션 실행] 슬롯 시간 넘김: tests/gw.hbt:18 [file/test:1/step:1] · 7 ns · 일시 정지",
+                "기록: runs",
+            ]
+        );
+    }
+
     #[test]
     fn a_failed_setup_and_a_failed_cleanup_follow_the_verdict_word_in_that_order() {
         crate::presentation::korean_transcript();
@@ -739,6 +859,7 @@ mod tests {
         let mut test = test(Verdict::Error, true, false);
         test.lines.push(hbs_record::LineResult {
             evidence: None,
+            notes: Vec::new(),
             step: StepRef {
                 input: fake('b'),
                 line: 8,

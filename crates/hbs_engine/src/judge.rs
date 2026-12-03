@@ -49,6 +49,10 @@ pub(crate) struct Judgement {
     /// The watermark on the run clock when the line was decided: event lines only (16.13).
     pub(crate) through: Option<Nanos>,
     pub(crate) notes: Vec<VerdictNote>,
+    /// The place of a line of an ordered expectation, from 1 (record version 6, ADR 0067).
+    pub(crate) ordinal: Option<u32>,
+    /// How late an end read's request came after its slot's nominal end (record version 6).
+    pub(crate) read_late: Option<u64>,
 }
 
 impl Judgement {
@@ -65,6 +69,8 @@ impl Judgement {
             hold: None,
             through: None,
             notes: Vec::new(),
+            ordinal: None,
+            read_late: None,
         }
     }
 
@@ -86,6 +92,7 @@ impl Judgement {
             unrun: None,
             step,
             mode,
+            ordinal: self.ordinal,
             window: self.window,
             evidence: self.evidence,
             clock: timed.then_some(clock),
@@ -94,6 +101,7 @@ impl Judgement {
             computed_from: self.computed_from,
             samples: self.samples,
             gap: self.gap,
+            read_late: self.read_late,
             verdict: self.verdict,
             hold: self.hold,
             // A watermark is a member of event lines only; no polled line has one.
@@ -889,6 +897,8 @@ impl Line {
             hold,
             through: None,
             notes,
+            ordinal: None,
+            read_late: None,
         }
     }
 

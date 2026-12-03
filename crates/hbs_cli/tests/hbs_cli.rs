@@ -74,6 +74,7 @@ mod pack_commands;
 mod results;
 mod run_digests;
 mod scenarios;
+mod slot_run;
 mod stage_options;
 mod streams;
 mod suites;

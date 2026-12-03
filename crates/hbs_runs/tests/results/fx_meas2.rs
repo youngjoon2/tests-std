@@ -38,25 +38,24 @@ fn the_line_report_of_a_read_record_is_the_hand_report_of_hbs_export() {
             fixtures::RAILS_RECORD,
             fixtures::RAILS_INPUT_NAME,
             fixtures::RAILS_INPUT,
-            fixtures::RAILS_LINES,
+            fixtures::rails_lines(),
         ),
         (
             "20260101T000000Z-00000002",
             include_str!("../../../../fixtures/s2/runs/suite.run.jsonl"),
             "c5df6e40b9c880d5b10bc9723c612221bae45086bdbd5caf806008a3f2b1f5c2",
             include_bytes!("../../../../fixtures/s2/example/tests/suite.hbt").as_slice(),
-            hbs_record::fixtures::LINES_SUITE,
+            hbs_record::fixtures::line_export_v2_of_v1(
+                hbs_record::fixtures::LINES_SUITE,
+                &[(27, "stimulus_unconfirmed")],
+            ),
         ),
     ];
     for (name, record, hex, test, expected) in cases {
         let folder = folder_with(&root, name, record, hex, test);
         let read = fixtures::read_record(&folder).unwrap_or_else(|e| panic!("{e:?}"));
         assert!(read.record_lines().is_some(), "{name}");
-        assert_eq!(
-            read.export(ExportKind::Lines),
-            Ok(expected.to_owned()),
-            "{name}"
-        );
+        assert_eq!(read.export(ExportKind::Lines), Ok(expected), "{name}");
         let csv = read
             .export(ExportFormat::Csv)
             .unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -91,11 +90,15 @@ fn a_test_that_failed_in_a_packs_group_file_is_exported_from_the_screen() {
     let read = fixtures::read_record(&folder).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         read.export(ExportFormat::Csv),
-        Ok(hbs_record::fixtures::GROUP_FAIL_CSV.to_owned())
+        Ok(hbs_record::fixtures::export_v3_of_v2(
+            hbs_record::fixtures::GROUP_FAIL_CSV
+        ))
     );
     assert_eq!(
         read.export(ExportFormat::Junit),
-        Ok(hbs_record::fixtures::GROUP_FAIL_JUNIT.to_owned())
+        Ok(hbs_record::fixtures::export_v3_of_v2(
+            hbs_record::fixtures::GROUP_FAIL_JUNIT
+        ))
     );
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }
@@ -151,7 +154,7 @@ async fn the_line_report_is_written_to_the_chosen_file(cx: &mut TestAppContext) 
         .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         fs::read(&target).unwrap_or_default(),
-        fixtures::RAILS_LINES.as_bytes()
+        fixtures::rails_lines().into_bytes()
     );
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }

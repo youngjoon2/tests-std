@@ -2,6 +2,7 @@
 //! the order of its table, `source` last, no white space.
 
 use hbs_record::version5::ComputedInput;
+use hbs_record::version6::{OverrunCause, SlotEvent};
 use hbs_record::{
     ActionEvent, ActionOutcome, EndStateEvent, Enter, Event, EventBody, FaultEvent, Header,
     IdentityNote, Leave, LetEvent, LetSource, LimitRefusal, LineLimitNote, LineOutcome,
@@ -87,6 +88,7 @@ fn kind(body: &EventBody) -> Result<&'static str, WireError> {
         EventBody::Ask(_) => "ask",
         EventBody::Operator(_) => "operator",
         EventBody::SuiteStop(_) => "suite_stop",
+        EventBody::Slot(_) => "slot",
         _ => return Err(unencodable("a line kind this version does not know")),
     })
 }
@@ -198,6 +200,42 @@ pub(crate) fn unit_decl(out: &mut Object<'_>, declared: &PackUnit) -> Result<(),
     Ok(())
 }
 
+/// A `slot` line (record version 6, `hbs_wire.md` "SLOT-C"): `held_to` and `overrun` never
+/// together, and an overrun names its line exactly when the lines or the next slot's preparation
+/// were late; written otherwise, it would be read back as no line.
+fn slot_line(out: &mut Object<'_>, slot: &SlotEvent) -> Result<(), WireError> {
+    if slot.held_to.is_some() && slot.overrun.is_some() {
+        return Err(excluded("held_to", "with a slot that kept its time"));
+    }
+    step(out, &slot.step)?;
+    out.number("length", slot.length);
+    out.string("anchor", slot.anchor.as_str());
+    span(out, "nominal", Some(&slot.nominal))?;
+    out.number("lines_done", slot.lines_done.0);
+    if let Some(held_to) = slot.held_to {
+        out.number("held_to", held_to.0);
+    }
+    if let Some(overrun) = &slot.overrun {
+        let named = matches!(overrun.cause, OverrunCause::Lines | OverrunCause::Prepare);
+        if named != overrun.step.is_some() {
+            return Err(excluded(
+                "overrun.step",
+                "when the lines or the next slot's preparation were late",
+            ));
+        }
+        out.object("overrun", |out| {
+            out.number("by", overrun.by);
+            out.string("cause", overrun.cause.as_str());
+            match &overrun.step {
+                Some(line) => step(out, line),
+                None => Ok(()),
+            }
+        })?;
+    }
+    out.string("clock", slot.clock.as_str());
+    Ok(())
+}
+
 struct Writer<'u> {
     source: hbs_schema::Source,
     units: &'u UnitTable,
@@ -238,6 +276,7 @@ impl Writer<'_> {
             }
             EventBody::Let(binding) => self.binding(out, binding),
             EventBody::Resource(resource) => self.resource(out, resource),
+            EventBody::Slot(slot) => slot_line(out, slot),
             _ => stage_three::body(self, out, body),
         }
     }
@@ -977,6 +1016,12 @@ impl Writer<'_> {
             })?;
         }
         out.string("mode", verdict.mode.as_str());
+        if let Some(ordinal) = verdict.ordinal {
+            if ordinal == 0 {
+                return Err(unencodable("an ordinal counts from 1"));
+            }
+            out.number("ordinal", ordinal);
+        }
         span(out, "window", verdict.window.as_ref())?;
         if let Some(hold) = verdict.hold {
             out.number("hold", hold);
@@ -999,6 +1044,9 @@ impl Writer<'_> {
         out.number("samples", verdict.samples);
         if let Some(gap) = verdict.gap {
             out.number("gap", gap);
+        }
+        if let Some(read_late) = verdict.read_late {
+            out.number("read_late", read_late);
         }
         if let Some(through) = verdict.through {
             out.number("through", through.0);

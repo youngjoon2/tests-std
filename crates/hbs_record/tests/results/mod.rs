@@ -70,6 +70,7 @@ fn from_events(events: &[Event]) -> Copied {
                 };
                 test.2.push(LineResult {
                     evidence: evidence_of(verdict),
+                    notes: Vec::new(),
                     blocked_by: None,
                     step: verdict.step.clone(),
                     verdict: verdict.verdict,

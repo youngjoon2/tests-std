@@ -1697,11 +1697,15 @@ mod stop {
         );
         assert_eq!(
             exported(&folder, ExportFormat::Csv),
-            include_str!("../../../fixtures/s7/stop/first-stop.csv")
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../fixtures/s7/stop/first-stop.csv"
+            ))
         );
         assert_eq!(
             exported(&folder, ExportFormat::Junit),
-            include_str!("../../../fixtures/s7/stop/first-stop.xml")
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../fixtures/s7/stop/first-stop.xml"
+            ))
         );
     }
 
@@ -1730,11 +1734,15 @@ mod stop {
         );
         assert_eq!(
             exported(&folder, ExportFormat::Csv),
-            include_str!("../../../fixtures/s7/stop/second-stop.csv")
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../fixtures/s7/stop/second-stop.csv"
+            ))
         );
         assert_eq!(
             exported(&folder, ExportFormat::Junit),
-            include_str!("../../../fixtures/s7/stop/second-stop.xml")
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../fixtures/s7/stop/second-stop.xml"
+            ))
         );
     }
 }

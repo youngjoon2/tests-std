@@ -462,11 +462,15 @@ fn a_debug_stop_of_the_real_simulator_records_the_stop_and_the_unrun_test_and_ex
     for (format, expected) in [
         (
             "csv",
-            include_str!("../../../../fixtures/s7/stop/debug-stop.csv"),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/stop/debug-stop.csv"
+            )),
         ),
         (
             "junit",
-            include_str!("../../../../fixtures/s7/stop/debug-stop.xml"),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/stop/debug-stop.xml"
+            )),
         ),
     ] {
         let args = [

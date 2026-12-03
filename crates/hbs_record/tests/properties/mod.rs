@@ -333,6 +333,7 @@ fn check_result(events: &[Event], result: &RunResult) -> Result<(), TestCaseErro
         .filter_map(|body| match body {
             EventBody::Verdict(verdict) => Some(LineResult {
                 evidence: evidence_of(verdict),
+                notes: Vec::new(),
                 blocked_by: None,
                 step: verdict.step.clone(),
                 verdict: verdict.verdict,

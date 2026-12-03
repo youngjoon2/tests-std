@@ -130,7 +130,13 @@ fn assert_reports(ran: &Ran, reports: &[(&str, &str)]) {
             &ran.project,
         );
         assert_eq!(output.exit_code, Some(0), "{}", text(&output.stderr));
-        assert_eq!(text(&output.stdout), *expected, "{format}");
+        // The hand reports are of export version 2 and line report version 1: this version adds
+        // its columns (SLOT-N2; none of these lines has a note or a warning).
+        let expected = match *format {
+            "csv-lines" => hbs_record::fixtures::line_export_v2_of_v1(expected, &[]),
+            _ => hbs_record::fixtures::export_v3_of_v2(expected),
+        };
+        assert_eq!(text(&output.stdout), expected, "{format}");
     }
 }
 

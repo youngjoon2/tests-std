@@ -353,6 +353,11 @@ pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String 
                     .label_with(lang.labels())
                     .to_owned()
             }
+            // A line of a slot that did not keep its time (ADR 0067): the warning beside the
+            // verdict.
+            VerdictNote::SlotOverrun => hbs_schema::language::StatusWord::SlotTimeOverrun
+                .label_with(lang.labels())
+                .to_owned(),
         });
     }
     parts.join(" · ")

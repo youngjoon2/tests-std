@@ -106,6 +106,16 @@ fn evidenced(line: LineResult, value: Option<Value>, origin: Origin) -> LineResu
     }
 }
 
+/// The line with the note its verdict line records (`stimulus_unconfirmed` on a passing
+/// `never`, record version 6 rule 3: a line result keeps its notes), copied by hand from the
+/// reference record.
+fn unconfirmed(line: LineResult) -> LineResult {
+    LineResult {
+        notes: vec![crate::VerdictNote::StimulusUnconfirmed],
+        ..line
+    }
+}
+
 fn stepped(input: &Digest, line: u32, segments: &[ScopeSeg]) -> StepRef {
     st(input, line, segments)
 }
@@ -278,7 +288,7 @@ pub fn result_suite() -> RunResult {
     let mut first = vec![
         judged(&f, 19, &t1, Verdict::Pass),
         judged(&f, 22, &t1, Verdict::Pass),
-        judged(&f, 23, &t1, Verdict::Pass),
+        unconfirmed(judged(&f, 23, &t1, Verdict::Pass)),
         judged(&f, 26, &t1, Verdict::Pass),
         judged(&f, 27, &t1, Verdict::Pass),
     ];
@@ -431,7 +441,7 @@ pub fn result_stream_faults() -> RunResult {
             weak,
             // In record order: both lines are judged at `je`, in line order (FX-ENG4).
             vec![
-                judged(&f, 38, &at(6), Verdict::Pass),
+                unconfirmed(judged(&f, 38, &at(6), Verdict::Pass)),
                 evidenced(
                     judged(&f, 39, &at(6), weak),
                     None,
@@ -555,7 +565,7 @@ pub fn result_demo_fan() -> RunResult {
                 2,
                 vec![
                     judged(&f, 15, &t1, Verdict::Pass),
-                    judged(&f, 16, &t1, Verdict::Pass),
+                    unconfirmed(judged(&f, 16, &t1, Verdict::Pass)),
                 ],
                 vec![call(13, &[File, Test(1), Call(13)])],
                 false,

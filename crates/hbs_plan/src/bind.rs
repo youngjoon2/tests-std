@@ -762,8 +762,6 @@ impl<'a> Binder<'a> {
             Some(bound) => {
                 let (bound, length, range) = bound?;
                 self.slot_overrun(&inner, length, range, &nodes);
-                // Judgment J177: the engine does not run a slot in this stage (SLOT-N2).
-                self.report(&inner, PlanKind::NotInThisStage, bound.source.range);
                 Some(bound)
             }
         };

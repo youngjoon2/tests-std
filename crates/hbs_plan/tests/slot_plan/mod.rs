@@ -28,9 +28,6 @@ const PLAN_REFUSED_DIAG: &str =
     include_str!("../../../../fixtures/s13/slot/syntax/plan-refused.diag");
 const SLOT_PLAN: &str = include_str!("../../../../fixtures/s13/slot/plan/slot.timeline");
 
-/// The kind of the stage refusal of judgment J177 (`hbs_plan.md` "SLOT-C").
-const NOT_IN_THIS_STAGE: &str = "not-in-this-stage";
-
 /// The profile of `fixtures/s13/slot/project/duts/gw.dut.toml`, written here: the roles
 /// `BUS_A`, `BUS_B` and `BUS_C` of the std type `can`.
 fn gw() -> DutProfile {
@@ -76,9 +73,7 @@ fn built(text: &str, dut: Option<&DutProfile>) -> Built {
 fn binding_diag(built: &Built) -> String {
     let mut text = String::from("hbs-diag 1\n");
     for diagnostic in built.plan.diagnostics() {
-        // The stage refusal of judgment J177 is not of the hand table of SLOT-C: it is checked
-        // by `a_plan_with_a_slot_or_an_ordered_expectation_is_not_in_this_stage`.
-        if diagnostic.layer != Layer::Binding || diagnostic.kind.0 == NOT_IN_THIS_STAGE {
+        if diagnostic.layer != Layer::Binding {
             continue;
         }
         let Some(position) = built.document.position(diagnostic.range.start) else {
@@ -267,7 +262,6 @@ fn the_slots_of_the_plan_are_the_hand_timeline() {
         .diagnostics()
         .iter()
         .filter(|diagnostic| matches!(diagnostic.severity, Severity::Error | Severity::Unresolved))
-        .filter(|diagnostic| diagnostic.kind.0 != NOT_IN_THIS_STAGE)
         .collect();
     assert_eq!(errors, Vec::<&hbs_schema::Diagnostic>::new());
     let rows = timeline();
@@ -470,50 +464,31 @@ fn the_plan_text_shows_the_slot_and_its_lines() {
     assert!(grid > end);
 }
 
-/// Judgment J177 (`hbs_plan.md` "SLOT-C"): until package SLOT-N2, a plan with a slot or an
-/// ordered expectation (an end read stands under a slot) is refused by `not-in-this-stage` on
-/// each bound `slot` line and on the head line of each ordered expectation of a `within`, and
-/// it does not run. The rest of the hand file has no error. Catches a slot plan that runs with
-/// its slot silently left out, and the refusal on another line.
+/// Package SLOT-N2 (judgment J177 lifted): a plan with slots, ordered expectations and end
+/// reads is refused by nothing: the hand file binds without an error and is runnable, so it
+/// starts on a target (the engine runs it, `hbs_engine` `tests/slots`). Catches the stage
+/// refusal `not-in-this-stage` left on a `slot` line or on the head line of an ordered
+/// expectation of a `within`.
 #[test]
-fn a_plan_with_a_slot_or_an_ordered_expectation_is_not_in_this_stage() {
+fn a_plan_with_a_slot_or_an_ordered_expectation_is_runnable() {
     let built = built(SLOT_HBT, None);
-    let refused: Vec<(usize, &str)> = built
+    let kinds: Vec<&str> = built
+        .plan
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic.kind.0)
+        .collect();
+    assert!(!kinds.contains(&"not-in-this-stage"), "{kinds:?}");
+    let refused: Vec<&str> = built
         .plan
         .diagnostics()
         .iter()
         .filter(|diagnostic| matches!(diagnostic.severity, Severity::Error | Severity::Unresolved))
-        .map(|diagnostic| {
-            let line = built
-                .document
-                .position(diagnostic.range.start)
-                .map_or(0, |position| position.line);
-            (line, diagnostic.kind.0)
-        })
+        .map(|diagnostic| diagnostic.kind.0)
         .collect();
-    let lines: Vec<(usize, &str)> = [11, 19, 25, 36, 42]
-        .into_iter()
-        .map(|line| (line, NOT_IN_THIS_STAGE))
-        .collect();
-    assert_eq!(refused, lines);
-    for diagnostic in built.plan.diagnostics() {
-        if diagnostic.kind.0 == NOT_IN_THIS_STAGE {
-            assert_eq!(diagnostic.layer, Layer::Binding);
-            assert!(
-                diagnostic.message.contains("이 단계에 없음"),
-                "{}",
-                diagnostic.message
-            );
-            let words = built.document.text(diagnostic.range).unwrap_or_default();
-            assert!(
-                words.starts_with("slot ") || words == "expect BUS_B.frame id=0x200",
-                "{words}"
-            );
-        }
-    }
-    assert!(built.plan.into_runnable().is_err());
+    assert_eq!(refused, Vec::<&str>::new());
+    assert!(built.plan.into_runnable().is_ok());
 }
-
 /// Acceptance 4 (`hbs_plan.md` "SLOT-C", the projection): the projection of the hand file has
 /// one slot per row of `plan/slot.timeline`: its test, its `slot` line, `W`, the anchor and the
 /// interval in its chain (`from` to `from + W`). Its marks are the slot's lines, an ordered
