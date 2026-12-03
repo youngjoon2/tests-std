@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@997706f6(P3-C1 병합, push 전. origin 8ad22ed8) → 전체 gate | 도는 것: E-1(n1), P3-C2(n5), P3-N1(g1). 다음: P3-C3·C4, P3-N2~N7, P3-G1·G2, E-2~E-4
+updated: 2026-12-03 | main@c95f9812(P3-N1 병합, push 전. origin 997706f6) → 전체 gate | 도는 것: E-1 수정 회차 1(n1, J204), P3-C2 수정 회차 1(n5, J206·J207). g1·g2·n4 비었음. 다음: P3-N2(엔진 세션, 별도 검토)·N3, P3-C3·C4, E-2~E-4
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -190,10 +190,10 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | SLOT-N2 | 엔진의 슬롯 실행, 기록 판 6, 내보내기, StatusWord, 거부 없앰 | g2, Opus | merged(main db58e7d8. 끝 33a1ee31, 별도 검토 회차 3, J189·J192·J194·J195) | — |
 | SLOT-G | 슬롯의 화면, SLOT-N3 기준 6, 계약 fixture 줄 번호 | g1, Opus | merged(main e69884a4. 끝 fa5405d1, J198) | — |
 | E-C | 사내 AllSigned PC의 Rust 네이티브 gate 계약과 비계, ADR 0069 | n1, Opus | merged(main a4a0c36c. 끝 5cf286f7, J200) | — |
-| E-1 | 네이티브 gate로 inputs·toolchain·paths·format(+J122 setup.md) | n1, Opus | 진행 | 별도 검토, E-2 |
+| E-1 | 네이티브 gate로 inputs·toolchain·paths·format(+J122 setup.md) | n1, Opus | 보고(359801d7) → 별도 검토 수정 필요(주요 2, 차단 없음) → 수정 회차 1(J204, 정책 우회 안 함) | E-2 |
 | P3-C1 | 3단계 계약 1: 세션 자원·집계·아티팩트 선언, secret, update·h.state, ADR 0061·0062 | n4, Opus | merged(main 997706f6. 끝 3ba155ca, J202) | — |
-| P3-C2 | 3단계 계약 2: 묶음 E, basis, 아티팩트, 기록 판 7, 엔진의 세션 몫 | n5, Opus | 진행 | 별도 검토, P3-N2·N3·N4·N6 |
-| P3-N1 | 3단계 구현 1: 선언과 언어(schema·catalog·script·plan·workspace), 단계 거부 | g1, Opus | 진행 | — |
+| P3-C2 | 3단계 계약 2: 묶음 E, basis, 아티팩트, 기록 판 7, 엔진의 세션 몫 | n5, Opus | 보고(d3039a4d) → 별도 검토 수정 필요(주요 5) → 수정 회차 1(J206, +fixture J207) | P3-N2·N3·N4·N6 |
+| P3-N1 | 3단계 구현 1: 선언과 언어(schema·catalog·script·plan·workspace), 단계 거부 | g1, Opus | merged(main c95f9812. 끝 4903592c, J207) | — |
 | DOC-REV | 문서 정리(J151~J198의 문서 몫, 설계 6.7, 이어받기 안내, 소유자 확인 목록) | n5, Opus | merged(main 8ad22ed8. 끝 3057e235, J201) | — |
 | REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | n5, Opus | merged(main a56b2e76. 끝 9d37eb62, J170) | 문서 둘(문서 정리) |
 | REV-HINT | 팩 설치·허용 오류의 다음 할 일 안내(R-11) | n1, Opus | merged(main d29a2b4e. 끝 c21e6435, J172) | PKG-HINT-G(팩 관리자 단추 이유) |

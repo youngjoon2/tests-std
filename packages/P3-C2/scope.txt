@@ -25,3 +25,4 @@ path docs/interfaces/hbs_link.md
 path docs/interfaces/hbs_cli.md
 path docs/interfaces/device-protocol.md
 path docs/architecture/interfaces.md
+path docs/architecture/quality-rules.md
