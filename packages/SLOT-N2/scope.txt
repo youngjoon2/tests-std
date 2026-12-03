@@ -23,3 +23,4 @@ path docs/manual/**
 path docs/architecture/code-map/**
 path docs/architecture/runtime.md
 protected tools/policy/wire-fields.txt
+path fixtures/s13/slot/engine/**
