@@ -171,116 +171,134 @@ fn invoke(p: &mut Started, id: u32, name: &str, args: &str) {
     );
 }
 
-#[test]
-fn the_native_driver_uses_the_test_dll_and_issues_the_saved_halt_once_on_eof() {
-    if hbs_testkit::supervise(
-        "native::the_native_driver_uses_the_test_dll_and_issues_the_saved_halt_once_on_eof",
-        LIMITS,
-    ) == Role::Supervisor
-    {
+/// One supervised case per session (package LOAD-9): the idle, active and refused sessions ran
+/// one after another on one pack copy in one case of 45 s before, which the load of other builds
+/// and tests brought near its limit. Each case has its own pack copy now.
+fn the_native_driver_issues_the_saved_halt_once_on_eof(test: &str, case: &str) {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
         return;
     }
     assert_eq!(T32.lines().next(), Some("hbs-debugger-operations 1 t32"));
     let pack = pack();
     let journal = pack.dir.join("trace32-test.events");
-    for case in ["idle", "active", "refused"] {
-        fs::write(&journal, []).unwrap();
-        let mut p = start(&pack);
-        invoke(&mut p, 4, "state", "{}");
-        reply(&mut p, 4, item(OPS, "state_halted"));
-        match case {
-            "idle" => {
-                for (i, (verb, args, want)) in [
-                    ("read16", item(OPS, "addr"), item(T32, "scalar")),
-                    ("write16", item(T32, "write16"), item(RPC, "invoke_done")),
-                    ("reg", item(T32, "reg_read"), item(T32, "scalar")),
-                    (
-                        "write_reg",
-                        item(T32, "reg_write"),
-                        item(RPC, "invoke_done"),
-                    ),
-                    ("break_set", item(OPS, "addr"), item(RPC, "invoke_done")),
-                    ("break_clear", item(OPS, "addr"), item(RPC, "invoke_done")),
-                    ("step", "{}", item(RPC, "invoke_done")),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let id = 10 + i as u32;
-                    invoke(&mut p, id, verb, args);
-                    reply(&mut p, id, want);
-                }
-            }
-            "active" => {
-                invoke(&mut p, 5, "go", "{}");
-                reply(&mut p, 5, item(RPC, "invoke_done"));
-                invoke(&mut p, 6, "wait_halt", item(OPS, "wait"));
-                // The second running-state response proves that wait_halt reached the DLL.
-                hbs_testkit::wait_for_journal_line(&journal, LIMITS.case, |line| {
-                    line == "wait running"
-                })
-                .unwrap();
-            }
-            _ => {
-                for (i, (verb, args)) in [
-                    ("read8", item(T32, "address_wide")),
-                    ("write16", item(T32, "write_outside")),
-                    ("write_reg", item(T32, "forbidden_register")),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let id = 20 + i as u32;
-                    invoke(&mut p, id, verb, args);
-                    reply(&mut p, id, item(RPC, "has_error"));
-                }
+    fs::write(&journal, []).unwrap();
+    let mut p = start(&pack);
+    invoke(&mut p, 4, "state", "{}");
+    reply(&mut p, 4, item(OPS, "state_halted"));
+    match case {
+        "idle" => {
+            for (i, (verb, args, want)) in [
+                ("read16", item(OPS, "addr"), item(T32, "scalar")),
+                ("write16", item(T32, "write16"), item(RPC, "invoke_done")),
+                ("reg", item(T32, "reg_read"), item(T32, "scalar")),
+                (
+                    "write_reg",
+                    item(T32, "reg_write"),
+                    item(RPC, "invoke_done"),
+                ),
+                ("break_set", item(OPS, "addr"), item(RPC, "invoke_done")),
+                ("break_clear", item(OPS, "addr"), item(RPC, "invoke_done")),
+                ("step", "{}", item(RPC, "invoke_done")),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let id = 10 + i as u32;
+                invoke(&mut p, id, verb, args);
+                reply(&mut p, id, want);
             }
         }
-        let done = p.finish();
-        let log = String::from_utf8(done.stderr).unwrap();
-        assert_eq!(done.exit_code, Some(0), "{case}: {log}");
-        assert_eq!(
-            log.lines()
-                .filter(|l| *l == "hbs-adapter: eof-safe d1 1 halt commanded")
-                .count(),
-            1,
-            "{log}"
-        );
-        let lines = fs::read_to_string(&journal).unwrap();
-        if case == "idle" {
-            for op in [
-                "read_memory 0x1000 0 2",
-                "write_memory 0x1000 0 2",
-                "read_register counter",
-                "write_register counter 0x3412 0x0",
-                "step",
-                "break set",
-                "break clear",
-            ] {
-                assert_eq!(
-                    lines.lines().filter(|s| *s == op).count(),
-                    1,
-                    "{op}: {lines}"
-                );
+        "active" => {
+            invoke(&mut p, 5, "go", "{}");
+            reply(&mut p, 5, item(RPC, "invoke_done"));
+            invoke(&mut p, 6, "wait_halt", item(OPS, "wait"));
+            // The second running-state response proves that wait_halt reached the DLL.
+            hbs_testkit::wait_for_journal_line(&journal, LIMITS.case, |line| {
+                line == "wait running"
+            })
+            .unwrap();
+        }
+        _ => {
+            for (i, (verb, args)) in [
+                ("read8", item(T32, "address_wide")),
+                ("write16", item(T32, "write_outside")),
+                ("write_reg", item(T32, "forbidden_register")),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let id = 20 + i as u32;
+                invoke(&mut p, id, verb, args);
+                reply(&mut p, id, item(RPC, "has_error"));
             }
-        } else if case == "refused" {
-            assert!(
-                !lines.lines().any(|s| s.starts_with("read_memory ")
-                    || s.starts_with("write_memory ")
-                    || s.starts_with("write_register ")),
-                "{lines}"
+        }
+    }
+    let done = p.finish();
+    let log = String::from_utf8(done.stderr).unwrap();
+    assert_eq!(done.exit_code, Some(0), "{case}: {log}");
+    assert_eq!(
+        log.lines()
+            .filter(|l| *l == "hbs-adapter: eof-safe d1 1 halt commanded")
+            .count(),
+        1,
+        "{log}"
+    );
+    let lines = fs::read_to_string(&journal).unwrap();
+    if case == "idle" {
+        for op in [
+            "read_memory 0x1000 0 2",
+            "write_memory 0x1000 0 2",
+            "read_register counter",
+            "write_register counter 0x3412 0x0",
+            "step",
+            "break set",
+            "break clear",
+        ] {
+            assert_eq!(
+                lines.lines().filter(|s| *s == op).count(),
+                1,
+                "{op}: {lines}"
             );
         }
-        assert!(lines.ends_with("halt\nexit\nrelease_channel\n"), "{lines}");
-        assert_eq!(lines.lines().filter(|l| *l == "halt").count(), 1, "{lines}");
-        assert_eq!(
-            lines.lines().filter(|l| *l == "attach 1").count(),
-            1,
+    } else if case == "refused" {
+        assert!(
+            !lines.lines().any(|s| s.starts_with("read_memory ")
+                || s.starts_with("write_memory ")
+                || s.starts_with("write_register ")),
             "{lines}"
         );
-        assert!(!lines.lines().any(|l| l == "reset"), "{lines}");
-        assert_eq!(lines.lines().filter(|l| *l == "init").count(), 1, "{lines}");
     }
+    assert!(lines.ends_with("halt\nexit\nrelease_channel\n"), "{lines}");
+    assert_eq!(lines.lines().filter(|l| *l == "halt").count(), 1, "{lines}");
+    assert_eq!(
+        lines.lines().filter(|l| *l == "attach 1").count(),
+        1,
+        "{lines}"
+    );
+    assert!(!lines.lines().any(|l| l == "reset"), "{lines}");
+    assert_eq!(lines.lines().filter(|l| *l == "init").count(), 1, "{lines}");
+}
+#[test]
+fn the_native_driver_uses_the_test_dll_and_issues_the_saved_halt_once_on_eof_after_idle_operations()
+{
+    the_native_driver_issues_the_saved_halt_once_on_eof(
+        "native::the_native_driver_uses_the_test_dll_and_issues_the_saved_halt_once_on_eof_after_idle_operations",
+        "idle",
+    );
+}
+#[test]
+fn the_native_driver_issues_the_saved_halt_once_on_eof_while_it_waits_for_a_halt() {
+    the_native_driver_issues_the_saved_halt_once_on_eof(
+        "native::the_native_driver_issues_the_saved_halt_once_on_eof_while_it_waits_for_a_halt",
+        "active",
+    );
+}
+#[test]
+fn the_native_driver_issues_the_saved_halt_once_on_eof_after_refused_operations() {
+    the_native_driver_issues_the_saved_halt_once_on_eof(
+        "native::the_native_driver_issues_the_saved_halt_once_on_eof_after_refused_operations",
+        "refused",
+    );
 }
 
 #[test]
@@ -327,98 +345,153 @@ fn debugger_state_vector_checks_both_readings_and_closes_dll() {
     );
 }
 
-#[test]
-fn dll_admission_fails_before_any_target_operation() {
-    if hbs_testkit::supervise(
-        "native::dll_admission_fails_before_any_target_operation",
-        LIMITS,
-    ) == Role::Supervisor
-    {
+/// One supervised case per DLL fault (package LOAD-9): the four images ran one after another in
+/// one case of 45 s before, each with its own pack copy and driver start, which the load of other
+/// builds and tests brought near its limit.
+fn dll_admission_fails_before_any_target_operation(test: &str, image: &str, evidence: &str) {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
         return;
     }
-    for (image, evidence) in [
-        ("wrong_digest", "vendor DLL identity"),
-        ("relative", "must be absolute"),
-        ("missing_export", "Missing"),
-        ("wrong_arch", "Load"),
-    ] {
-        let pack = pack_image(image);
-        let journal = pack.dir.join("trace32-test.events");
-        fs::write(&journal, []).unwrap();
-        let mut p = opening(&pack, image == "relative");
-        reply(&mut p, 2, evidence);
-        let outcome = p.finish();
-        assert_eq!(
-            outcome.exit_code,
-            Some(0),
-            "{image}: {}",
-            String::from_utf8_lossy(&outcome.stderr)
-        );
-        assert!(fs::read(journal).unwrap().is_empty(), "{image}");
-    }
+    let pack = pack_image(image);
+    let journal = pack.dir.join("trace32-test.events");
+    fs::write(&journal, []).unwrap();
+    let mut p = opening(&pack, image == "relative");
+    reply(&mut p, 2, evidence);
+    let outcome = p.finish();
+    assert_eq!(
+        outcome.exit_code,
+        Some(0),
+        "{image}: {}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+    assert!(fs::read(journal).unwrap().is_empty(), "{image}");
 }
 #[test]
-fn selected_dll_errors_preserve_the_status_and_no_operation_is_retried() {
-    if hbs_testkit::supervise(
-        "native::selected_dll_errors_preserve_the_status_and_no_operation_is_retried",
-        LIMITS,
-    ) == Role::Supervisor
-    {
+fn a_dll_of_another_digest_fails_admission_before_any_target_operation() {
+    dll_admission_fails_before_any_target_operation(
+        "native::a_dll_of_another_digest_fails_admission_before_any_target_operation",
+        "wrong_digest",
+        "vendor DLL identity",
+    );
+}
+#[test]
+fn a_relative_dll_path_fails_admission_before_any_target_operation() {
+    dll_admission_fails_before_any_target_operation(
+        "native::a_relative_dll_path_fails_admission_before_any_target_operation",
+        "relative",
+        "must be absolute",
+    );
+}
+#[test]
+fn a_dll_without_the_exports_fails_admission_before_any_target_operation() {
+    dll_admission_fails_before_any_target_operation(
+        "native::a_dll_without_the_exports_fails_admission_before_any_target_operation",
+        "missing_export",
+        "Missing",
+    );
+}
+#[test]
+fn a_dll_of_another_machine_fails_admission_before_any_target_operation() {
+    dll_admission_fails_before_any_target_operation(
+        "native::a_dll_of_another_machine_fails_admission_before_any_target_operation",
+        "wrong_arch",
+        "Load",
+    );
+}
+/// One supervised case per failing Remote API call (package LOAD-9): the four calls ran one after
+/// another in one case of 45 s before, which the load of other builds and tests brought near its
+/// limit. Each case has its own pack copy now.
+fn a_selected_dll_error_preserves_the_status_and_is_not_retried(
+    test: &str,
+    selected: &str,
+    verb: &str,
+    args: &str,
+    entered: &str,
+) {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
         return;
     }
     let pack = pack();
     let journal = pack.dir.join("trace32-test.events");
     let faults = pack.dir.join("trace32-test.fault");
-    for (selected, verb, args, entered) in [
-        ("attach", "connect", "{}", "attach 1"),
-        ("state", "state", "{}", "state 2"),
-        (
-            "read_memory",
-            "read8",
-            item(OPS, "addr"),
-            "read_memory 0x1000 0 1",
-        ),
-        ("halt", "halt", "{}", "halt"),
-    ] {
-        fs::write(&journal, []).unwrap();
-        if selected == "attach" {
-            fs::write(&faults, "attach return -23").unwrap();
-            let mut p = opening(&pack, false);
-            reply(&mut p, 2, "-23");
-            assert_eq!(p.finish().exit_code, Some(0));
+    fs::write(&journal, []).unwrap();
+    if selected == "attach" {
+        fs::write(&faults, "attach return -23").unwrap();
+        let mut p = opening(&pack, false);
+        reply(&mut p, 2, "-23");
+        assert_eq!(p.finish().exit_code, Some(0));
+    } else {
+        let mut p = start(&pack);
+        fs::write(&faults, format!("{selected} return -23")).unwrap();
+        invoke(&mut p, 4, verb, args);
+        reply(&mut p, 4, "-23");
+        let ended = p.finish();
+        let diag = String::from_utf8(ended.stderr).unwrap();
+        if selected == "halt" {
+            assert!(
+                diag.lines()
+                    .any(|l| l.contains("halt commanded (io)") && l.contains("-23")),
+                "{diag}"
+            );
         } else {
-            let mut p = start(&pack);
-            fs::write(&faults, format!("{selected} return -23")).unwrap();
-            invoke(&mut p, 4, verb, args);
-            reply(&mut p, 4, "-23");
-            let ended = p.finish();
-            let diag = String::from_utf8(ended.stderr).unwrap();
-            if selected == "halt" {
-                assert!(
-                    diag.lines()
-                        .any(|l| l.contains("halt commanded (io)") && l.contains("-23")),
-                    "{diag}"
-                );
-            } else {
-                assert!(
-                    diag.lines()
-                        .any(|l| l == "hbs-adapter: eof-safe d1 1 halt commanded"),
-                    "{diag}"
-                );
-            }
+            assert!(
+                diag.lines()
+                    .any(|l| l == "hbs-adapter: eof-safe d1 1 halt commanded"),
+                "{diag}"
+            );
         }
-        let lines = fs::read_to_string(&journal).unwrap();
-        let count = match selected {
-            "state" | "halt" => 2,
-            _ => 1,
-        };
-        assert_eq!(
-            lines.lines().filter(|l| *l == entered).count(),
-            count,
-            "{selected}: {lines}"
-        );
-        fs::remove_file(&faults).unwrap();
     }
+    let lines = fs::read_to_string(&journal).unwrap();
+    let count = match selected {
+        "state" | "halt" => 2,
+        _ => 1,
+    };
+    assert_eq!(
+        lines.lines().filter(|l| *l == entered).count(),
+        count,
+        "{selected}: {lines}"
+    );
+    fs::remove_file(&faults).unwrap();
+}
+#[test]
+fn an_attach_error_preserves_the_status_and_is_not_retried() {
+    a_selected_dll_error_preserves_the_status_and_is_not_retried(
+        "native::an_attach_error_preserves_the_status_and_is_not_retried",
+        "attach",
+        "connect",
+        "{}",
+        "attach 1",
+    );
+}
+#[test]
+fn a_state_error_preserves_the_status_and_is_not_retried() {
+    a_selected_dll_error_preserves_the_status_and_is_not_retried(
+        "native::a_state_error_preserves_the_status_and_is_not_retried",
+        "state",
+        "state",
+        "{}",
+        "state 2",
+    );
+}
+#[test]
+fn a_read_memory_error_preserves_the_status_and_is_not_retried() {
+    a_selected_dll_error_preserves_the_status_and_is_not_retried(
+        "native::a_read_memory_error_preserves_the_status_and_is_not_retried",
+        "read_memory",
+        "read8",
+        item(OPS, "addr"),
+        "read_memory 0x1000 0 1",
+    );
+}
+#[test]
+fn a_halt_error_preserves_the_status_and_is_not_retried() {
+    a_selected_dll_error_preserves_the_status_and_is_not_retried(
+        "native::a_halt_error_preserves_the_status_and_is_not_retried",
+        "halt",
+        "halt",
+        "{}",
+        "halt",
+    );
 }
 #[test]
 fn eof_while_a_vendor_read_remains_blocked_cannot_confirm_the_saved_halt() {
@@ -498,61 +571,81 @@ fn halted_event_and_reply(peer: &mut Started, id: u32, hand: &str) {
     );
 }
 
-#[test]
-fn native_symbols_and_halted_pc_use_the_selected_elf_and_named_register() {
-    if hbs_testkit::supervise(
-        "native::native_symbols_and_halted_pc_use_the_selected_elf_and_named_register",
-        LIMITS,
-    ) == Role::Supervisor
-    {
+/// One supervised case per ELF (package LOAD-9): the three ELF selections ran one after another
+/// in one case of 45 s before, each with its own pack copy and driver start, which the load of
+/// other builds and tests brought near its limit.
+fn native_symbols_and_halted_pc_use_the_selected_elf(test: &str, order: &str, machine: u16) {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
         return;
     }
-    for (order, machine) in [("big", 40), ("little", 40), ("big", 62)] {
-        let pack = pack_with_symbols("standin", Some((order, machine)));
-        let journal = pack.dir.join("trace32-test.events");
-        fs::write(&journal, b"").unwrap();
-        let mut peer = start(&pack);
-        invoke(&mut peer, 4, "connect", "{}");
-        reply(&mut peer, 4, item(RPC, "invoke_done"));
-        let valid = order == "big" && machine == 40;
-        invoke(&mut peer, 5, "var", item(OPS, "var_state"));
-        reply(
-            &mut peer,
-            5,
-            if valid {
-                item(OPS, "var_measured")
-            } else {
-                "ELF differs from declared target"
-            },
-        );
+    let pack = pack_with_symbols("standin", Some((order, machine)));
+    let journal = pack.dir.join("trace32-test.events");
+    fs::write(&journal, b"").unwrap();
+    let mut peer = start(&pack);
+    invoke(&mut peer, 4, "connect", "{}");
+    reply(&mut peer, 4, item(RPC, "invoke_done"));
+    let valid = order == "big" && machine == 40;
+    invoke(&mut peer, 5, "var", item(OPS, "var_state"));
+    reply(
+        &mut peer,
+        5,
         if valid {
-            send(
-                &mut peer,
-                6,
-                "device.subscribe",
-                &item(RPC, "subscribe_alarm").replace("alarm", "halted"),
-            );
-            reply(&mut peer, 6, item(RPC, "subscription_one"));
-            invoke(&mut peer, 7, "go", "{}");
-            reply(&mut peer, 7, item(RPC, "invoke_done"));
-            invoke(&mut peer, 8, "halt", "{}");
-            halted_event_and_reply(&mut peer, 8, item(OPS, "dll_stop"));
-        }
-        send(&mut peer, 9, "device.close", item(RPC, "device_d1"));
-        reply(&mut peer, 9, item(RPC, "empty_result"));
-        assert_eq!(peer.finish().exit_code, Some(0));
-        let trace = fs::read_to_string(journal).unwrap();
-        let data = trace
-            .lines()
-            .filter(|l| l.starts_with("read_memory") || l.starts_with("read_register"))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            data,
-            if valid {
-                vec!["read_memory 0x1000 0 2", "read_register position"]
-            } else {
-                vec![]
-            }
+            item(OPS, "var_measured")
+        } else {
+            "ELF differs from declared target"
+        },
+    );
+    if valid {
+        send(
+            &mut peer,
+            6,
+            "device.subscribe",
+            &item(RPC, "subscribe_alarm").replace("alarm", "halted"),
         );
+        reply(&mut peer, 6, item(RPC, "subscription_one"));
+        invoke(&mut peer, 7, "go", "{}");
+        reply(&mut peer, 7, item(RPC, "invoke_done"));
+        invoke(&mut peer, 8, "halt", "{}");
+        halted_event_and_reply(&mut peer, 8, item(OPS, "dll_stop"));
     }
+    send(&mut peer, 9, "device.close", item(RPC, "device_d1"));
+    reply(&mut peer, 9, item(RPC, "empty_result"));
+    assert_eq!(peer.finish().exit_code, Some(0));
+    let trace = fs::read_to_string(journal).unwrap();
+    let data = trace
+        .lines()
+        .filter(|l| l.starts_with("read_memory") || l.starts_with("read_register"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        data,
+        if valid {
+            vec!["read_memory 0x1000 0 2", "read_register position"]
+        } else {
+            vec![]
+        }
+    );
+}
+#[test]
+fn native_symbols_and_halted_pc_use_the_selected_elf_and_named_register() {
+    native_symbols_and_halted_pc_use_the_selected_elf(
+        "native::native_symbols_and_halted_pc_use_the_selected_elf_and_named_register",
+        "big",
+        40,
+    );
+}
+#[test]
+fn a_little_endian_elf_against_a_big_endian_target_reads_no_symbol() {
+    native_symbols_and_halted_pc_use_the_selected_elf(
+        "native::a_little_endian_elf_against_a_big_endian_target_reads_no_symbol",
+        "little",
+        40,
+    );
+}
+#[test]
+fn an_elf_of_another_machine_reads_no_symbol() {
+    native_symbols_and_halted_pc_use_the_selected_elf(
+        "native::an_elf_of_another_machine_reads_no_symbol",
+        "big",
+        62,
+    );
 }
