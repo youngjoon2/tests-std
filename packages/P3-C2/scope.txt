@@ -1,0 +1,27 @@
+# P3-C2: stage-3 contract 2: bundle E, basis, artifacts, record version 7, engine session rules (DRAFT-3, J202)
+base 997706f644449cf6579fe6b72973a424e160c86d
+protected docs/adr/0061-session-resources-aggregates-artifacts.md
+protected docs/adr/0062-secrets-and-masking.md
+protected docs/design/04-packs.md
+protected docs/design/07-engine.md
+protected docs/design/README.md
+protected tools/policy/wire-fields.txt
+path crates/hbs_wire/**
+path crates/hbs_record/**
+path crates/hbs_engine/**
+path crates/hbs_run_store/**
+path crates/hbs_rpc/**
+path crates/hbs_adapter/**
+path crates/hbs_link/**
+path fixtures/s15/**
+path fixtures/README.md
+path docs/interfaces/hbs_wire.md
+path docs/interfaces/hbs_record.md
+path docs/interfaces/hbs_engine.md
+path docs/interfaces/hbs_run_store.md
+path docs/interfaces/hbs_rpc.md
+path docs/interfaces/hbs_adapter.md
+path docs/interfaces/hbs_link.md
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/device-protocol.md
+path docs/architecture/interfaces.md
