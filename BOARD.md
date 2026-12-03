@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@LOAD-9 병합(push 전. origin db58e7d8: 전체 gate PASS, LOAD-8·SLOT-N2 포함) | 도는 것: SLOT-G(g1), LOAD-10(n4). 다음: 문서 정리, TOOL(testBins), E-C, 3단계
+updated: 2026-12-03 | main@e69884a4(SLOT-G 병합, push 전. origin 8d664678) | 도는 것: E-C(n1), DOC-REV(n5), LOAD-10 main 합침(n4). g1·g2 비었음. 다음: E-1~E-4, 3단계(P3-C1: R-08 세션 자원·R-09 가림, J199의 팩 프로세스 시작 포함)
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -181,14 +181,16 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | SLOT-N3 | CSV 변환의 슬롯 꼴·순서 기대·끝 읽기·부재 기대, 대응표 판 4 | g1, Opus | merged(main 9a3d3bd9. 끝 1319d37b, J188) | 기준 6은 SLOT-N2 뒤(SLOT-G) |
 | LOAD-8 | hbstudio 화면 시험의 부하 경합(J184), 사람 물음 타이머 결함 | g1, Opus | merged(main a5a8448a. 끝 cc3304ac, J193) | — |
 | LOAD-9 | N 크레이트의 사례 한도가 짧은 프로세스 시험(J191) | n5, Opus | merged(끝 88654679, J196) | LOAD-10 |
-| LOAD-10 | 남은 실시간 실패 셋(gdb 잘린 답, std 터널 기한, cli 콜백) | n4, Opus | 진행 | — |
+| LOAD-10 | 남은 실시간 실패 셋(gdb 잘린 답, std 터널 기한, cli 콜백) | n4, Opus | 보고(6f599af8, J199) → main 합침 | cli 팩 프로세스 시작은 3단계 |
 | SUITE-G | 실행 묶음의 화면: 탐색기, 실행 설정, 결과의 항목 묶음 | g2, Opus | merged(main 2c6cec2d. 끝 93b0c890, J162) | — |
 | CLEAN-1 | 저장소의 레거시·불필요 파일 정리(소유자 요청) | n4, Opus | merged(main bc3c75bb, J160) | — |
 | REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 채널 이름 표 `[roles]`(대응표 판 3), 다른 팩의 타입에 매핑, ADR 0066(R-01·02·03·07, J161·J164) | n4, Opus | merged(main a3393e99. 끝 195ef2df, J169) | — |
 | SLOT-C | 슬롯 기준 시간·순서 기대·끝 읽기의 계약 변경, ADR 0067(J164) | n4, Opus | merged(main 2619a051. 끝 9a921904, J174) | — |
 | SLOT-N1 | 슬롯·순서 기대·끝 읽기의 문법과 계획, 키워드 33, SLOT-N2 전 실행 거부 | g2, Opus | merged(main ff0cd7d9. 끝 58763e0e, 회차 2, J177·J178) | — |
 | SLOT-N2 | 엔진의 슬롯 실행, 기록 판 6, 내보내기, StatusWord, 거부 없앰 | g2, Opus | merged(main db58e7d8. 끝 33a1ee31, 별도 검토 회차 3, J189·J192·J194·J195) | — |
-| SLOT-G | 슬롯의 화면, SLOT-N3 기준 6, 계약 fixture 줄 번호 | g1, Opus | 진행 | — |
+| SLOT-G | 슬롯의 화면, SLOT-N3 기준 6, 계약 fixture 줄 번호 | g1, Opus | merged(main e69884a4. 끝 fa5405d1, J198) | — |
+| E-C | 사내 AllSigned PC의 Rust 네이티브 gate 계약과 비계, ADR 0069 | n1, Opus | 진행 | E-1~E-4 |
+| DOC-REV | 문서 정리(J151~J198의 문서 몫, 설계 6.7, 이어받기 안내, 소유자 확인 목록) | n5, Opus | 진행 | — |
 | REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | n5, Opus | merged(main a56b2e76. 끝 9d37eb62, J170) | 문서 둘(문서 정리) |
 | REV-HINT | 팩 설치·허용 오류의 다음 할 일 안내(R-11) | n1, Opus | merged(main d29a2b4e. 끝 c21e6435, J172) | PKG-HINT-G(팩 관리자 단추 이유) |
 | LOAD-5 | hbs_cli의 부하에 흔들리는 시험(peer, bench rehearsal 셋, J165의 다섯) | n5, Opus | merged(main 916ccfcf. 끝 87aed1e0, J175) | — |
