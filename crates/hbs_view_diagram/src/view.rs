@@ -80,6 +80,10 @@ pub struct MarkRecord {
     /// Wait-until timeout bound on the same axis, independent of its unknown completion time.
     pub timeout_end: Option<u16>,
     pub timeout_length: Option<hbs_schema::Nanos>,
+    /// A mark of a step's slot (ADR 0067, package SLOT-G): the slot's nominal bar with its grid
+    /// link, a line of an ordered expectation with its place, an end read. `None` for every
+    /// other mark.
+    pub slot: Option<crate::SlotMark>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

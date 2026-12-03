@@ -111,6 +111,9 @@ pub struct AuthorChoice {
     head: String,
     syntax: Option<Keyword>,
     uses: Option<(TypeName, Name)>,
+    /// An end read `expect … at end` (ADR 0067): it stands directly under a `slot` line only
+    /// (`at-end-needs-slot`), which the place's rules of its keyword `expect` do not say.
+    end_read: bool,
 }
 fn field(label: &str, prefix: &str, kind: AuthorValue) -> AuthorField {
     AuthorField {
@@ -142,10 +145,49 @@ fn recipe(head: &str, word: Option<Keyword>, fields: Vec<AuthorField>) -> Author
         head: head.into(),
         syntax: word,
         uses: None,
+        end_read: false,
         fields,
         disabled: None,
         note: None,
     }
+}
+/// Whether `place` is directly under a `slot` line of `script`: an `expect … at end` may stand
+/// there only (ADR 0067, `hbs_script.md` 32).
+fn under_slot(script: &hbs_script::Script, place: WritePlace) -> bool {
+    fn parent_of<'a>(
+        nodes: &'a [hbs_script::Node],
+        parent: Option<&'a hbs_script::Node>,
+        line: LineId,
+    ) -> Option<Option<&'a hbs_script::Node>> {
+        for node in nodes {
+            if node.line == line {
+                return Some(parent);
+            }
+            if let Some(found) = parent_of(&node.children, Some(node), line) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    let parent = match place {
+        WritePlace::Root => None,
+        WritePlace::Inside(line) => {
+            fn find(nodes: &[hbs_script::Node], line: LineId) -> Option<&hbs_script::Node> {
+                nodes.iter().find_map(|node| {
+                    if node.line == line {
+                        Some(node)
+                    } else {
+                        find(&node.children, line)
+                    }
+                })
+            }
+            find(&script.nodes, line)
+        }
+        WritePlace::Before(line) | WritePlace::After(line) => {
+            parent_of(&script.nodes, None, line).flatten()
+        }
+    };
+    parent.is_some_and(|node| matches!(node.kind, NodeKind::Slot(_)))
 }
 impl AuthorField {
     pub fn validate(&self, raw: &str, units: &hbs_schema::UnitTable) -> Result<(), AuthorIssue> {
@@ -325,8 +367,9 @@ impl AuthorSource {
         declared.add_members();
         declared.add_groups();
         declared.keywords();
+        let slot = under_slot(&file.script, place);
         for item in &mut declared.rows {
-            if !rules.accepts(item.syntax) {
+            if !rules.accepts(item.syntax) || (item.end_read && !slot) {
                 item.disabled = Some(issue("Invalid position", "이 위치에 넣을 수 없음"));
             } else if item.fields.iter().any(|f| {
                 f.required
@@ -612,6 +655,24 @@ impl Declared<'_> {
             let mut occurs = recipe(&format!("then {read}"), Some(Keyword::Then), args.clone());
             occurs.label.push_str(" · occurs");
             rows.push(occurs);
+        } else {
+            // An end read (ADR 0067): a level read once at the slot's end, `expect C at end`.
+            let value = ty.map_or_else(
+                || field("Value", " ", AuthorValue::Quantity),
+                |ty| self.typed_field("Value", " ", ty),
+            );
+            let mut comparison = args.clone();
+            comparison.extend([
+                words("Operator", operators),
+                AuthorField {
+                    suffix: " at end".into(),
+                    ..value
+                },
+            ]);
+            let mut end = recipe(&format!("expect {read}"), Some(Keyword::Expect), comparison);
+            end.label.push_str(" · at end");
+            end.end_read = true;
+            rows.push(end);
         }
         let mut fields = vec![AuthorField {
             suffix: format!(" = {read}"),

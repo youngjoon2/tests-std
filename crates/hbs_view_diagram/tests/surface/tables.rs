@@ -7,7 +7,7 @@ use hbs_ui::UiLanguage;
 use hbs_view_diagram::{MarkKind::*, PlanAnchor, PlanInterval, TIMELINE};
 const UX: &str = include_str!("../../../../docs/spec/ux.md");
 /// The representation of each mark's Korean target in the table of ux §6, by hand.
-const REPRESENTATIONS: [(&str, &str); 8] = [
+const REPRESENTATIONS: [(&str, &str); 9] = [
     ("동작", "눈금"),
     ("대기", "간격"),
     ("창", "막대. 시작 지연을 함께 그린다"),
@@ -16,6 +16,7 @@ const REPRESENTATIONS: [(&str, &str); 8] = [
     ("never", "빗금"),
     ("for", "유지 표식"),
     ("start부터 stop까지의 자원", "레인"),
+    ("슬롯", "명목 막대. 격자로 이은 슬롯에는 잇는 표식"),
 ];
 #[test]
 fn every_timeline_mark_matches_its_hand_written_targets() {
@@ -33,7 +34,8 @@ fn every_timeline_mark_matches_its_hand_written_targets() {
                 ResourceLane,
                 "Resource from start to stop",
                 "start부터 stop까지의 자원"
-            )
+            ),
+            (SlotBar, "Slot", "슬롯")
         ]
     );
 }
@@ -77,6 +79,7 @@ fn every_planned_length_keeps_its_anchor_and_relative_clock() {
         (PlanAnchor::Window(WindowAnchor::Call), "call 끝"),
         (PlanAnchor::Window(WindowAnchor::Block), "창 시작"),
         (PlanAnchor::ConditionStart, "조건 성립"),
+        (PlanAnchor::SlotStart, "슬롯 시작"),
     ] {
         for length in [
             Length::Known(Nanos(0)),

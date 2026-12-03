@@ -187,6 +187,66 @@ pub fn pass_results() -> RunResults {
         Arc::from([]),
     )
 }
+/// The hand pass record ([`pass_results`]) with hand slot facts of record version 6 (ADR 0067,
+/// package SLOT-G): its test's slot at line 4 overran by 2 ms (its lines,
+/// `TestResult::slot_overruns`), its file scope's slot at line 2 overran by 1.5 ms (the next
+/// slot's preparation, `FileResult::slot_overruns`), and its first verdict line is the second
+/// event of an ordered expectation (`ordinal` 2) whose end read asked 2 ms after E (`read_late`).
+/// The verdicts are the pass record's: an overrun is a warning, never a verdict. The screens'
+/// tests of the slot words read it; nothing folds it again.
+pub fn slot_overran_results() -> RunResults {
+    use hbs_record::version6::{Overrun, OverrunCause};
+    let pass = pass_results();
+    let mut folded = pass.result().clone();
+    let mut verdicts = pass.verdicts().to_vec();
+    let Some(test) = folded.tests.first_mut() else {
+        panic!("the pass record has a test")
+    };
+    let mut slot = test.step.clone();
+    slot.line = 4;
+    test.slot_overruns.push((
+        slot.clone(),
+        Overrun {
+            by: 2_000_000,
+            cause: OverrunCause::Lines,
+            step: None,
+        },
+    ));
+    slot.line = 2;
+    folded.files.push(hbs_record::FileResult {
+        input: test.step.input.clone(),
+        setup_failed: false,
+        cleanup_failed: false,
+        engine_released: false,
+        slot_overruns: vec![(
+            slot,
+            Overrun {
+                by: 1_500_000,
+                cause: OverrunCause::Prepare,
+                step: None,
+            },
+        )],
+        setup: None,
+        teardown: None,
+    });
+    let Some(first) = verdicts.first_mut() else {
+        panic!("the pass record has a verdict line")
+    };
+    first.judgement.ordinal = Some(2);
+    first.judgement.read_late = Some(2_000_000);
+    RunResults::new(
+        Arc::new(pass.header().clone()),
+        Arc::new(folded),
+        RecordedDetails {
+            refusal: None,
+            verdicts: verdicts.into(),
+            end_states: pass.end_states().to_vec().into(),
+            problems: Arc::from([]),
+        },
+        Arc::from([]),
+        Arc::from([]),
+    )
+}
 /// `results` as a read of its record from the run folder place of the project `root` gives it
 /// (FX-MRG2): [`RunResults::project_root`] is `root`. Nothing on disk is looked at.
 pub fn in_project(mut results: RunResults, root: &Path) -> RunResults {

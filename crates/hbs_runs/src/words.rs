@@ -201,6 +201,47 @@ pub fn test_verdict_reason_in(lang: Language, test: &TestResult) -> Option<Strin
     aborted_by_end_in(lang, test)
 }
 
+/// The words of a slot that did not keep its time (record version 6, ADR 0067; ux 3 「슬롯」,
+/// package SLOT-G): the warning, how far past its nominal end the slot ended, and what was late,
+/// `슬롯 시간 넘김 · 2 ms · 줄이 늦음` / `Slot time overrun · 2 ms · Lines late`. The amount is the
+/// record's nanoseconds in the largest unit they reach, exact (FR-UXB-26). A warning beside a
+/// verdict, never one: the results view's test rows and the run panel say it with these words.
+pub fn slot_overrun_text_in(lang: Language, overrun: &hbs_record::version6::Overrun) -> String {
+    use hbs_record::version6::OverrunCause;
+    let late = match overrun.cause {
+        OverrunCause::Lines => W::LinesLate,
+        OverrunCause::Prepare => W::NextSlotNotReady,
+        OverrunCause::Arrival => W::ArrivedLate,
+        OverrunCause::Paused => W::Paused,
+    };
+    format!(
+        "{} · {} · {}",
+        W::SlotTimeOverrun.text(lang),
+        crate::time_text::nanos_text(overrun.by),
+        late.text(lang)
+    )
+}
+
+/// The place of a line of an ordered expectation (record version 6, `ordinal`; ux 3):
+/// `2번째 사건` / `Event 2`, the event of its key it was judged on.
+pub fn event_ordinal_text_in(lang: Language, ordinal: u32) -> String {
+    W::EventOrdinal
+        .text(lang)
+        .replace("{k}", &ordinal.to_string())
+}
+
+/// How late an end read asked (record version 6, `read_late`: its request less the slot's nominal
+/// end E, in ns): the word `끝 읽기` with the amount, `끝 읽기 · E 뒤 2 ms에 요청` / `End read ·
+/// Requested 2 ms after E`. Zero is said as it is (`0 ns`), not left out.
+pub fn end_read_late_text_in(lang: Language, nanos: u64) -> String {
+    let amount = crate::time_text::nanos_text(nanos);
+    format!(
+        "{} · {}",
+        W::EndRead.text(lang),
+        hbs_schema::human_format!(lang, "Requested {amount} after E", "E 뒤 {amount}에 요청")
+    )
+}
+
 /// Whether a selected test was left unrun by its run suite's stop (ADR 0058, `suite_stopped`).
 pub fn left_by_suite_stop(test: &hbs_record::NotRunEvent) -> bool {
     test.reason == NotRunReason::SuiteStopped

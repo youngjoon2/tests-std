@@ -1,5 +1,6 @@
 mod fx_ask2;
 mod fx_lane;
+mod slot_g;
 
 use crate::support::Harness;
 use gpui::TestAppContext;

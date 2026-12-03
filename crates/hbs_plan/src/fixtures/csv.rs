@@ -1,7 +1,8 @@
-//! The hand pair of an action and an event in both test formats (`fixtures/s7/csv/`) and the
-//! registry that maps it: the pack `example` with the type `example.pulse@1` and its CSV map
-//! (`Wait`, `Send`, `Receive`). The converter's tests and the CSV table of the source view use
-//! the same values (package FU3-PLAN).
+//! The hand pair of an action and an event in both test formats (the CSV of `fixtures/s7/csv/`,
+//! its `.hbt` under the slot rules in `fixtures/s13/slot/csv/restated/`) and the registry that
+//! maps it: the pack `example` with the type `example.pulse@1` and its CSV map (`Wait`, `Send`,
+//! `Receive`). The converter's tests and the CSV table of the source view use the same values
+//! (package FU3-PLAN).
 
 use hbs_catalog::{CsvCommand, CsvKind, CsvMapFile, CsvRole, CsvTarget, Registry, TypeFilePart};
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, digest, name};
@@ -12,10 +13,13 @@ pub fn csv_key(key: &str, hbt: &str) -> (String, CsvTarget) {
     (key.to_owned(), CsvTarget::cell(name(hbt)))
 }
 
-/// `fixtures/s7/csv/action-event.hbt`: an action, a wait, an action with arguments and an event
-/// in a window, one per step.
+/// The `.hbt` of [`TEXT_CSV_ACTION_EVENT_CSV`] under the slot rules (ADR 0067): an action, a
+/// wait, an action with arguments and an event in a 7 ms slot, one per step, after
+/// `on fail continue`. It is `fixtures/s13/slot/csv/restated/action-event.hbt`, the frozen
+/// `fixtures/s7/csv/action-event.hbt` written again (package SLOT-G, judgment J188): the
+/// converter makes it of the CSV, and the CSV is made of it.
 pub const TEXT_CSV_ACTION_EVENT_HBT: &str =
-    include_str!("../../../../fixtures/s7/csv/action-event.hbt");
+    include_str!("../../../../fixtures/s13/slot/csv/restated/action-event.hbt");
 /// `fixtures/s7/csv/action-event.csv`: the same test as six-column rows.
 pub const TEXT_CSV_ACTION_EVENT_CSV: &str =
     include_str!("../../../../fixtures/s7/csv/action-event.csv");

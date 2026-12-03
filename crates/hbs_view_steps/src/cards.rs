@@ -191,6 +191,21 @@ impl StepsView {
                                                 size,
                                             ))
                                             .child(hbs_ui::painted_text(count.clone()))
+                                    }))
+                                    // The slot length chip of a step with `slot W` (design
+                                    // 6.10 「카드」, package SLOT-G): its nominal span.
+                                    .children(slot.slot_chip.clone().map(|chip| {
+                                        div()
+                                            .flex_1()
+                                            .flex()
+                                            .justify_end()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .debug_selector({
+                                                let chip = chip.clone();
+                                                move || format!("slot-chip:{i}:{chip}")
+                                            })
+                                            .child(hbs_ui::lane::length_chip(chip, style))
                                     })),
                             )
                             .child(

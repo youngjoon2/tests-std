@@ -22,6 +22,7 @@ mod fx_ui2e;
 mod fx_ui3;
 mod navigation;
 mod painted_failures;
+mod slot_g;
 mod started_by;
 mod suite_g;
 use navigation::Probe;

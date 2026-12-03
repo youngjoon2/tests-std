@@ -6,6 +6,7 @@ mod fx_ui2e;
 mod layer;
 mod moves;
 mod selection;
+mod slot_g;
 
 use crate::support::Harness;
 use gpui::TestAppContext;

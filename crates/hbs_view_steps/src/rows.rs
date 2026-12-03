@@ -288,6 +288,8 @@ struct Builder<'a> {
     loops: Vec<String>,
     /// The lanes of the windows met, with their card, in line order.
     lanes: Vec<(SourceMap, crate::lanes::Pending)>,
+    /// The slots of the steps met (ADR 0067, package SLOT-G), with their card.
+    slots: Vec<(SourceMap, crate::lanes::PendingSlot)>,
 }
 impl Built {
     pub(crate) fn new(
@@ -305,6 +307,7 @@ impl Built {
             card: None,
             loops: Vec::new(),
             lanes: Vec::new(),
+            slots: Vec::new(),
         };
         let mut skipped = Vec::new();
         if let Some(projection) = &analysis.projection {
@@ -475,25 +478,43 @@ impl Built {
                 .unwrap_or(builder.cards.len());
             builder.cards.insert(index, card);
         }
-        // One axis per card: the lanes of the card's windows, in line order.
-        let mut grouped = Vec::<(SourceMap, Vec<crate::lanes::Pending>)>::new();
+        // One axis per card: the lanes of the card's windows, in line order, and its step's slot.
+        type Grouped = (
+            SourceMap,
+            Vec<crate::lanes::Pending>,
+            Option<crate::lanes::PendingSlot>,
+        );
+        let mut grouped = Vec::<Grouped>::new();
         let mut at = HashMap::<LineId, usize>::new();
-        for (card, lane) in std::mem::take(&mut builder.lanes) {
-            if card.file != builder.file {
-                continue;
-            }
-            let index = *at.entry(card.line).or_insert_with(|| {
-                grouped.push((card, Vec::new()));
+        let mut group = |card: SourceMap| {
+            *at.entry(card.line).or_insert_with(|| {
+                grouped.push((card, Vec::new(), None));
                 grouped.len() - 1
-            });
-            grouped[index].1.push(lane);
+            })
+        };
+        let mut indices = Vec::new();
+        for (card, lane) in std::mem::take(&mut builder.lanes) {
+            if card.file == builder.file {
+                indices.push((group(card), Some(lane), None));
+            }
+        }
+        for (card, slot) in std::mem::take(&mut builder.slots) {
+            if card.file == builder.file {
+                indices.push((group(card), None, Some(slot)));
+            }
+        }
+        for (index, lane, slot) in indices {
+            grouped[index].1.extend(lane);
+            if slot.is_some() {
+                grouped[index].2 = slot;
+            }
         }
         let lanes = grouped
             .into_iter()
-            .map(|(card, lanes)| {
+            .map(|(card, lanes, slot)| {
                 (
                     card.line,
-                    Arc::new(crate::lanes::card_lanes(lang, card, lanes)),
+                    Arc::new(crate::lanes::card_lanes(lang, card, lanes, slot)),
                 )
             })
             .collect();
@@ -830,7 +851,14 @@ impl Builder<'_> {
                     self.mark(mark, index);
                 }
             }
-            ProjectedKind::Step { parts, .. } => self.parts(parts, Some(index), true),
+            ProjectedKind::Step { parts, slot, .. } => {
+                // The slot line is the step's first line: its row, with the lines under it,
+                // comes before the step's other lines (ADR 0067, package SLOT-G).
+                if let Some(slot) = slot {
+                    self.slot(slot, index);
+                }
+                self.parts(parts, Some(index), true)
+            }
             ProjectedKind::Repeat { count, parts } => {
                 self.loops.push(repeat_words(lang, *count).text());
                 self.parts(parts, Some(index), inside_step);
@@ -874,6 +902,32 @@ impl Builder<'_> {
             self.mark(mark, index);
         }
     }
+    /// The `slot` line of a step under the step's row `parent` (ADR 0067, package SLOT-G): its
+    /// row with the nominal span's words (`명목 · 계획 · 상대 · 기준 슬롯 시작 · 길이 10 ms`) and its
+    /// anchor (`첫 슬롯`, `격자 · …`), the lines under it, and its lane in the card.
+    fn slot(&mut self, slot: &hbs_plan::ProjectedSlot, parent: usize) {
+        let lang = self.lang;
+        let raw = self.raw(&slot.source);
+        let detail = crate::lanes::slot_words(lang, slot.length)
+            .then()
+            .word(crate::lanes::slot_anchor(lang, slot));
+        let index = self.row(
+            &slot.source,
+            Some(parent),
+            raw.clone(),
+            Some(detail),
+            !slot.marks.is_empty(),
+            false,
+        );
+        self.rows[index].details_only = true;
+        for mark in &slot.marks {
+            self.mark(mark, index);
+        }
+        if let Some(card) = self.card {
+            let slot = crate::lanes::pending_slot(lang, slot, raw.trim().to_owned());
+            self.slots.push((card, slot));
+        }
+    }
     /// The lane of `window` under `owner` in the card the walk is in (FX-LANE).
     fn lane(&mut self, window: &ProjectedWindow, owner: Option<SourceMap>) {
         let Some(card) = self.card else {
@@ -902,11 +956,21 @@ impl Builder<'_> {
                 "슬롯 {}",
                 slot.0
             )),
-            // ADR 0067: the line of an ordered expectation and the end read are drawn by package
-            // SLOT-G; until then they name their line's keyword words as a window's `expect`.
-            MarkMode::Ordered { ordinal: 1 } => Words::new().word("expect"),
-            MarkMode::Ordered { .. } => Words::new().word("then"),
-            MarkMode::EndRead => Words::new().word("expect").word("at end"),
+            // ADR 0067 (package SLOT-G): the line of an ordered expectation is numbered by the
+            // event of its key it is judged on, `2번째 사건`; an end read is `끝 읽기` (ux 3).
+            MarkMode::Ordered { ordinal } => Words::new()
+                .word(if ordinal == 1 { "expect" } else { "then" })
+                .then()
+                .word(
+                    StatusWord::EventOrdinal
+                        .label_with(lang.labels())
+                        .replace("{k}", &ordinal.to_string()),
+                ),
+            MarkMode::EndRead => Words::new()
+                .word("expect")
+                .word("at end")
+                .then()
+                .word(StatusWord::EndRead.label_with(lang.labels())),
         };
         let index = self.row(
             &mark.source,

@@ -377,3 +377,13 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
 - **`RunView::monitor_from: u64`.** 시작이 받은 번호를 그대로 둔다. 한 엔진 세션의 다음 실행은 끝난 실행의 id를 가질 수 있으므로(`hbs_station.md`의 「MON-FIX」), 뷰는 엔진 세션과 id에 이 번호까지 맞는 실행 모니터만 그 실행의 것으로 본다(실행 패널의 들여다보기, 조립이 모니터에 주는 사실).
 - 손 값(`fixtures`)의 실행은 `monitor_from: 0`이다: 손 화면이 내는 station의 모니터는 번호가 없고(0) 그 실행의 것이다.
 - 시험: `tests/runs/started_by.rs`(시작의 세대와 번호가 실행 보기에 그대로 남음).
+
+## SLOT-G · 슬롯의 낱말 (ADR 0067, `ux.md` 3절 「슬롯」)
+
+화면이 기록 판 6의 슬롯 사실을 말하는 낱말의 표 하나(`src/words.rs`). 결과 보기와 실행 패널이 읽는다.
+
+- `pub fn slot_overrun_text_in(lang: Language, overrun: &hbs_record::version6::Overrun) -> String`: `슬롯 시간 넘김 · 2 ms · 줄이 늦음` / `Slot time overrun · 2 ms · Lines late`. 넘긴 양은 기록의 ns를 정확한 가장 큰 단위로(`time_text::nanos_text`, FR-UXB-26: `1.5 ms`), 늦은 것은 `OverrunCause`마다 `줄이 늦음`, `다음 슬롯 준비가 늦음`, `늦게 도착`, `일시 정지`다. `hbs run`의 줄 2f는 양을 그 단위가 나누는 가장 큰 단위로 쓴다(`1500 us`): 같은 값이고 화면은 FR-UXB-26의 꼴을 따른다.
+- `pub fn event_ordinal_text_in(lang: Language, ordinal: u32) -> String`: `2번째 사건` / `Event 2`.
+- `pub fn end_read_late_text_in(lang: Language, nanos: u64) -> String`: `끝 읽기 · E 뒤 2 ms에 요청` / `End read · Requested 2 ms after E`. 0은 `0 ns`다.
+- 손 fixture `fixtures::slot_overran_results()`: 손 통과 기록(`pass_results`)에 판 6의 손 사실을 더한 것. 테스트의 4행 슬롯이 2 ms 넘김(`lines`), 파일 범위의 2행 슬롯이 1.5 ms 넘김(`prepare`), 첫 판정 줄이 `ordinal` 2와 `read_late` 2 ms다. 판정은 통과 그대로다.
+- 시험: `tests/results/words.rs`의 `the_slot_words_are_ux_3_s`(원인 넷, 단위, 두 언어, 0의 늦음).

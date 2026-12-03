@@ -24,6 +24,7 @@
 | NeverHatch | never | 빗금 |
 | HoldMark | for | 유지 표식 |
 | ResourceLane | start부터 stop까지의 자원 | 레인 |
+| SlotBar | 슬롯(꾸러미 SLOT-G) | 명목 막대. 격자로 이은 슬롯에는 잇는 표식 |
 
 표지의 길이는 투영의 `Length`다. 미지 길이는 그 이유와 함께 두고 0으로 채우지 않는다. 판정 51에 따라 `PlanInterval`은 모든 계획 구간에 위치 `계획`과 시계 이름 `상대`를 붙인다. `상대`는 주어진 기준점에서 잰 계획 길이이며 실행하면 그 실행의 시계(시뮬레이션은 가상, 벤치는 엔진)로 잰다. 화면에는 `계획 · 상대 · 기준 <기준점> · 길이 <길이>`로 보인다. 두 보기의 공통 단위로 길이를 쓰고 대기의 기준은 앞 줄 끝, 창·창 지연의 기준은 투영의 `WindowAnchor`다. 동작 아래 창은 동작 지령을 기준으로 하되 끝과 지연을 응답에서 잰다(설계 6.5절의 [s, d + T]). call 아래 창은 호출 끝, 블록 창은 창 줄에 도달한 때를 쓴다. 유지 길이는 조건이 성립한 때부터다. 각 표지의 원문 줄이 어떤 단계·창·조건인지 가리킨다.
 
@@ -56,7 +57,7 @@
 
 ## 4. 화면 언어 (S7-LANG3, ACC-7.5)
 
-- `TIMELINE: [(MarkKind, &str, &str); 8]`은 표지마다 대상의 영어와 한국어다. 한국어는 UX 6절 표의 대상 열이고 영어는 Action, Wait, Window, `always`, `never`, `for`, Resource from start to stop이다(엔진 키워드는 두 언어에서 같다). 표현 열(눈금, 간격, …)은 그리는 모양의 근거이고 화면 글이 아니라서 시험의 손 사본으로 옮겼다.
+- `TIMELINE: [(MarkKind, &str, &str); 9]`은 표지마다 대상의 영어와 한국어다. 한국어는 UX 6절 표의 대상 열이고 영어는 Action, Wait, Window, `always`, `never`, `for`, Resource from start to stop, Slot이다(엔진 키워드는 두 언어에서 같다. `SlotBar`는 꾸러미 SLOT-G가 더했다). 표현 열(눈금, 간격, …)은 그리는 모양의 근거이고 화면 글이 아니라서 시험의 손 사본으로 옮겼다.
 - `PlanInterval::position(UiLanguage)`은 선언된 짝 `계획`(Plan), `clock(UiLanguage)`은 `상대`(Relative), `PlanAnchor::text(UiLanguage)`는 기준점의 선언된 짝이다. 그 값은 `hbs_plan::words`의 `POSITION`, `RELATIVE`다(꾸러미 FU3-KIT K1). 이 크레이트가 `hbs_workspace`에서 다시 내보내던 `PLAN_POSITION`, `PLAN_CLOCK`은 지웠다(그 값이 `hbs_workspace`에서 지워졌다). 자원 레인의 머리 `계획 · 상대 · 기준 동작 지령 (start) · 슬롯 n`도 `hbs_plan::words::anchored`로 짓는다.
 - 타임라인 행의 글은 키트의 그린 글(`hbs_ui::painted_text`)로 그린다. 언어를 바꾸면 투영을 다시 놓아 그 언어로 그린다. 시험: `hbstudio`의 `lang::panels::the_diagram_timeline_is_drawn_in_the_window_language`.
 - `DiagramError`의 한국어 `Display`를 지웠다.
@@ -67,7 +68,7 @@
 
 조건 대기의 알려진 시간 한계는 같은 상대 축에 점선으로 표시한다. 완료 시각은 계속 미정이다. 축 머리의 빗금은 지령부터 응답까지 제어할 수 없는 구간이고 Selected와 범례에서 각 표식과 근거를 확인한다.
 
-사슬에서 ←는 열린 상자를 접거나 부모로 가고, →는 닫힌 상자를 펴거나 첫 자식으로 간다. Enter·Space 한 번이 접힘을 한 번 바꾼다. 짧은 행에서 길이는 모름(이유)으로 표시하고 전체 근거는 Selected에서 읽는다. 범례에는 일곱 가지 모양을 보인다. 동작, 창, 지령부터 응답까지, 창 안, 조건 유지, 대기 상한, 모르는 길이다. 빗금의 이름은 창의 글과 같은 `지령부터 응답까지, 모름(장비 동작)` / `Command to response, Unknown (device action)`이다(`hbs_plan::words::command_to_response`, 꾸러미 FU3-PLAN). 창 안 표지는 창 막대의 색을 옅게 쓴다(견본 6판 `.mk.inwin`). 대기 상한은 경고색 점선 네모, 모르는 길이는 흐린 점선 네모다. 범례 그림은 축의 길이 계산에 참여하지 않는다. 선택한 사슬의 `line_label`은 현재 문서에서 해석할 수 있는 물리 줄만 담는다. Selected 머리 오른쪽에 이 번호를 보이고, 다른 파일의 줄은 근거가 있는 파일·바이트 범위를 유지한다.
+사슬에서 ←는 열린 상자를 접거나 부모로 가고, →는 닫힌 상자를 펴거나 첫 자식으로 간다. Enter·Space 한 번이 접힘을 한 번 바꾼다. 짧은 행에서 길이는 모름(이유)으로 표시하고 전체 근거는 Selected에서 읽는다. 범례에는 일곱 가지 모양을 보인다. 동작, 창, 지령부터 응답까지, 창 안, 조건 유지, 대기 상한, 모르는 길이다(꾸러미 SLOT-G 뒤에는 창 안 다음에 `슬롯 (명목)`이 더해 여덟이다). 빗금의 이름은 창의 글과 같은 `지령부터 응답까지, 모름(장비 동작)` / `Command to response, Unknown (device action)`이다(`hbs_plan::words::command_to_response`, 꾸러미 FU3-PLAN). 창 안 표지는 창 막대의 색을 옅게 쓴다(견본 6판 `.mk.inwin`). 대기 상한은 경고색 점선 네모, 모르는 길이는 흐린 점선 네모다. 범례 그림은 축의 길이 계산에 참여하지 않는다. 선택한 사슬의 `line_label`은 현재 문서에서 해석할 수 있는 물리 줄만 담는다. Selected 머리 오른쪽에 이 번호를 보이고, 다른 파일의 줄은 근거가 있는 파일·바이트 범위를 유지한다.
 
 ## 소유자 리뷰 회차의 사슬
 
@@ -89,4 +90,13 @@
 
 ## SLOT-N1 · 슬롯의 투영을 받는 데까지 (판정 J177, ADR 0067)
 
-`MarkMode`의 새 두 갈래(`Ordered { ordinal }`, `EndRead`)는 창 안의 표식(`MarkKind::InsideWindow`)으로 그린다. 창 밖에 서는 슬롯의 표식과 슬롯의 명목 막대, 넘김 표시는 그리지 않는다(꾸러미 SLOT-G). `ProjectedKind::Step`의 `slot`은 읽지 않는다.
+`MarkMode`의 새 두 갈래(`Ordered { ordinal }`, `EndRead`)는 창 안의 표식(`MarkKind::InsideWindow`)으로 그린다. 창 밖에 서는 슬롯의 표식과 슬롯의 명목 막대는 그리지 않았다(아래 「SLOT-G」, 뒤에 바뀜).
+
+## SLOT-G · 슬롯의 명목 막대 (ADR 0067, 설계 6.10 「다이어그램」)
+
+- **사슬.** `ProjectedKind::Step`의 `slot`이 있으면 `slot` 줄이 step의 첫 자식 행이다. 그 행의 `step`은 step의 `StepRef`에 `slot` 줄의 번호를 단 것이다(기록의 `slot` 줄이 가리키는 줄). 슬롯 아래 줄들은 그 행의 자식이다.
+- **명목 막대.** `slot` 줄의 표지는 `MarkKind::SlotBar` 하나다. `interval`은 기준 `PlanAnchor::SlotStart`(`슬롯 시작`)와 길이 W이고, 길이를 알면 [0, W]가 축 하나에 선다(창, 대기와 같은 축. 축의 규칙은 2.1절 그대로다). 글은 `슬롯 · 명목 · 계획 · 상대 · 기준 슬롯 시작 · 길이 10 ms`이고 격자로 이은 슬롯은 ` · 격자`가 붙는다(영어 `Slot · Nominal · Plan · Relative · Anchor Slot start · Length 10 ms · Grid`). 그림은 테두리만 있는 막대이고 격자면 막대 앞에 잇는 표식(굵은 세로 획)이 있다. 길이를 모르면 막대가 없고 글이 `길이 모름(이유)`다.
+- **슬롯 아래 줄.** 판정 줄은 슬롯의 [0, W] 위의 창 안 표식(`InsideWindow`)이다. 순서 기대의 줄은 `MarkRecord::slot`이 `SlotMark::Ordered(k)`이고 글이 `창 안 · k번째 사건`, 행의 짧은 글이 `k번째 사건`이다(창 안 순서 기대도 같다). 끝 읽기는 `SlotMark::EndRead`이고 막대의 끝 W에 선 표식([W, W])이며 글이 `끝 읽기`다. 막대는 `SlotMark::Nominal { grid }`다. 다른 표지의 `slot`은 `None`이다.
+- **범례.** 일곱 모양 뒤에 `슬롯 (명목)` / `Slot (Nominal)`의 견본이 더해졌다(여덟).
+- **실측과 넘김.** 이 보기는 정적 계획만 그린다(2절, ADR 0032 R). 실측(기록의 `slot` 줄: 도착, 줄이 끝난 순간, 유지가 풀린 순간)과 「슬롯 시간 넘김」은 결과 보기와 실행 패널이 보인다(`hbs_view_results.md`, `hbs_view_run.md`의 「SLOT-G」). 명목은 계산한 값이라 기록 위에 겹치지 않는다.
+- 시험: `tests/diagram/slot_g.rs`(격자 슬롯의 막대, 순서 기대와 끝 읽기의 자리, 창과 같은 축, 모르는 길이), `src/drawing.rs`의 `the_slot_marks_words_are_ux_3_s_in_both_languages`, `tests/surface/tables.rs`(ux 6절 표의 `슬롯` 행, 기준 `슬롯 시작`).

@@ -24,6 +24,10 @@ pub(crate) struct Slot {
     /// A card without a window lane that waits for a condition up to a known limit: its
     /// preview is the wait's dashed box (견본 6판 `.mk.waitc`, package FU3-PLAN).
     pub preview_wait: bool,
+    /// The slot length chip of a card whose step has `slot W` (design 6.10 「카드」, package
+    /// SLOT-G): the nominal span's words `명목 · 10 ms`, after `격자 · ` when the slot follows the
+    /// slot before it on the grid.
+    pub slot_chip: Option<SharedString>,
     pub readings: HashMap<LineId, DetailPhrase>,
 }
 #[derive(Clone, Eq, PartialEq)]
@@ -481,6 +485,26 @@ pub(crate) fn build(
                     }
                     windows.entry(role).or_default().push((shape, reading));
                 }
+            }
+            // The step's slot (package SLOT-G): its chip, and its nominal span as the preview of
+            // a card without a window lane.
+            if let Some(lane) = &card.slot {
+                let words = match &lane.drawn {
+                    crate::LaneDrawn::Known { shape, chip } => {
+                        slot.preview.get_or_insert(*shape);
+                        chip.clone()
+                    }
+                    crate::LaneDrawn::Unknown { words } => words.clone(),
+                };
+                slot.slot_chip = Some(if lane.grid {
+                    format!(
+                        "{} · {words}",
+                        hbs_schema::language::StatusWord::Grid.label_with(lang.labels())
+                    )
+                    .into()
+                } else {
+                    words
+                });
             }
         }
         for (&kind, count) in &counts {

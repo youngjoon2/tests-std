@@ -279,4 +279,17 @@ Rows는 요약 명령을 내용 글꼴로 그리고 키워드·역할·멤버·�
 
 ## SLOT-N1 · 슬롯의 투영을 받는 데까지 (판정 J177, ADR 0067)
 
-투영의 `ProjectedKind::Step`에 `slot`이, `MarkMode`에 `Ordered { ordinal }`과 `EndRead`가 더해졌다(`hbs_plan.md`의 「SLOT-C」). 이 뷰는 그것을 받는 데까지만 고쳤고 슬롯을 그리지 않는다(명목 구간과 실측, 넘김 표시는 꾸러미 SLOT-G). 카드의 행은 지금처럼 step의 줄이다. 창 안 순서 기대의 줄은 행의 세부가 그 줄의 키워드 낱말이다: 머리 줄(`ordinal` 1)은 `expect`, 그 뒤는 `then`. 끝 읽기는 `expect`, `at end`다. 슬롯이 든 계획은 SLOT-N1 때 계획기가 `not-in-this-stage`로 거부했고 SLOT-N2가 그 거부를 없앴다(이 뷰는 바뀌지 않았다).
+투영의 `ProjectedKind::Step`에 `slot`이, `MarkMode`에 `Ordered { ordinal }`과 `EndRead`가 더해졌다(`hbs_plan.md`의 「SLOT-C」). 이 뷰는 그것을 받는 데까지만 고쳤고 슬롯을 그리지 않았다(그림은 아래 「SLOT-G」, 뒤에 바뀜). 카드의 행은 지금처럼 step의 줄이다. 창 안 순서 기대의 줄은 행의 세부가 그 줄의 키워드 낱말이다: 머리 줄(`ordinal` 1)은 `expect`, 그 뒤는 `then`. 끝 읽기는 `expect`, `at end`다. 슬롯이 든 계획은 SLOT-N1 때 계획기가 `not-in-this-stage`로 거부했고 SLOT-N2가 그 거부를 없앴다(이 뷰는 바뀌지 않았다).
+
+## SLOT-G · 슬롯의 카드, 레인, 행 (ADR 0067, 설계 6.10 「카드」)
+
+계획의 값만 그린다. 슬롯의 구간은 계산한 명목 구간 [S, S + W]이고(`명목`, `ux.md` 3절) 측정이 아니다. 한 실행이 그 슬롯을 실제로 지킨 것(도착, 줄이 끝난 순간, 유지가 풀린 순간, 넘김)은 기록의 `slot` 줄이고 결과 보기와 실행 패널이 보인다(`hbs_view_results.md`, `hbs_view_run.md`의 「SLOT-G」). 이 뷰는 기록을 읽지 않는다(ADR 0032 R): 명목과 실측은 다른 화면에 따로 선다.
+
+- **행.** `slot` 줄은 step 카드의 첫 하위 행이다(SLOT-N1 때는 행이 없었다). 그 아래에 슬롯 아래 줄들이 선다. Details의 계획 줄은 `명목 · 계획 · 상대 · 기준 슬롯 시작 · 길이 10 ms · 첫 슬롯` / `Nominal · Plan · Relative · Anchor Slot start · Length 10 ms · First slot`이다. 격자로 이은 슬롯은 끝이 `격자 · 첫 슬롯 시작 뒤 10 ms` / `Grid · 10 ms after the first slot's start`다(투영의 `ProjectedSlot::from`). 길이를 모르면 `길이 모름(이유)`이다.
+- **순서 기대와 끝 읽기.** 순서 기대의 줄은 그 자리로 번호가 붙는다: `expect · 1번째 사건`, `then · 2번째 사건`(`ux.md` 3절의 `{k}번째 사건`). 끝 읽기는 `expect at end · 끝 읽기`다. SLOT-N1의 키워드 낱말(`expect`, `then`, `expect at end`)을 넓혔다.
+- **카드의 칩.** `slot`이 있는 step의 카드는 머리 아래 줄 끝에 슬롯 길이 칩을 단다: `명목 · 10 ms`, 격자로 이은 슬롯은 `격자 · 명목 · 20 ms`(`Slot::slot_chip`, 선택자 `slot-chip:<카드 번호>:<칩>`). 고른 카드의 가운데 열 머리에도 같은 칩이 있다(`steps-chosen-slot-chip`). 창 레인이 없는 슬롯 카드의 미리보기 띠는 슬롯의 명목 구간이다.
+- **슬롯 레인.** `CardLanes::slot: Option<SlotLane>`이 고른 카드의 슬롯이다. `SlotLane`은 `slot` 줄(`source`, `label`), 시작의 낱말(`anchor`: `첫 슬롯`, `격자 · …`), 격자인지(`grid`), 그리는 것(`drawn`: `LaneDrawn::Known`의 모양 [0, W]와 칩 `명목 · 10 ms`, 또는 `LaneDrawn::Unknown`의 `명목 · 모름(이유)`), 끝 읽기의 줄들(`end_reads`), 순서 기대의 줄과 자리(`ordered`)다. 슬롯의 [0, W]는 카드의 축 하나에 창 레인들과 함께 선다(축의 끝은 W와 창의 길이 가운데 긴 것). 슬롯의 0은 S이고 창의 0은 그 창의 기준이다: 같은 축척이고 두 기준 사이의 시간은 계획이 모른다(3.1절과 같다).
+- **그림.** Timeline의 레인 칸 위에 슬롯 레인 한 행(`steps-slot-lane`)이 있다. 왼쪽은 `slot` 줄과 시작의 낱말, 오른쪽은 step 전체에 걸친 명목 막대(테두리만, `slot-lane-nominal`)와 칩(`slot-lane-chip:<칩>`), 격자면 막대 앞의 잇는 표식(`slot-lane-grid`), 끝 읽기마다 막대 끝의 표식(`slot-lane-end-read:<n>`)이다. 길이를 모르면 막대 대신 정보 아이콘과 `명목 · 모름(이유)`다. 창 레인이 없는 슬롯 카드는 레인 목록을 그리지 않는다.
+- **정한 것.** 동작 눈금의 슬롯 안 자리는 그리지 않는다: 동작의 길이를 계획이 모르므로 첫 동작 뒤의 자리는 모름이고, 자리를 지어내지 않는다. 동작은 Timeline의 역할 행(동작 눈금)과 Rows에 있다. 넘김(「슬롯 시간 넘김」)은 기록의 사실이라 이 뷰에 없다.
+- 새 화면 라벨: `격자 · {길이}` 뒤의 `첫 슬롯 시작 뒤 {길이}` / `{length} after the first slot's start`. 상태 낱말은 `ux.md` 3절의 `명목`, `슬롯 시작`, `첫 슬롯`, `격자`, `{k}번째 사건`, `끝 읽기`만 쓴다.
+- 시험: `tests/steps/slot_g.rs`(두 슬롯 step의 칩, 레인, 격자 표식, 끝 읽기 표식, 행의 두 언어 낱말), `src/lanes.rs`의 `a_slot_is_its_nominal_span_on_the_cards_axis`(축, 칩, 시작의 낱말, 모르는 길이).

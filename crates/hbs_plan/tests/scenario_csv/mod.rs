@@ -12,10 +12,10 @@ use hbs_text::TextDocument;
 const HBT: &str = include_str!("../../../../fixtures/s13/slot/csv/restated/wait.hbt");
 const CSV: &str = include_str!("../../../../fixtures/s7/csv/wait.csv");
 const TIMING: &str = include_str!("../../../../fixtures/s7/csv/timing.csv");
-/// The `.hbt` of the hand pair of an action and an event (`s7/csv/action-event.csv`) under the
-/// slot rules: the frozen `s7` file restated in `s13/slot/csv/restated/` (ADR 0067).
-const ACTION_EVENT_HBT: &str =
-    include_str!("../../../../fixtures/s13/slot/csv/restated/action-event.hbt");
+// The `.hbt` of the hand pair of an action and an event (`s7/csv/action-event.csv`) under the
+// slot rules: the fixture's constant, the frozen `s7` file restated in `s13/slot/csv/restated/`
+// (ADR 0067; package SLOT-G).
+use hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT as ACTION_EVENT_HBT;
 fn doc(s: &str) -> TextDocument {
     TextDocument::parse(s.as_bytes()).unwrap_or_else(|e| panic!("invalid hand document: {e:?}"))
 }
