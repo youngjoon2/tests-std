@@ -608,6 +608,7 @@ fn unit_type(
             readings: Vec::new(),
             rules: Vec::new(),
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 

@@ -17,9 +17,11 @@ use crate::model::{
     Derived, EffectDecl, Param, Reading, ReadingClass, ReadingField, Stream, Timing, Verb,
     WriteSpan,
 };
+use crate::session::{SessionField, TableColumn, TableParam};
 
-/// The keys of a verb table, in the order of the table of keys.
-const VERB_KEYS: [&str; 12] = [
+/// The keys of a verb table, in the order of the table of keys (`artifacts`: contract change
+/// P3-C1).
+const VERB_KEYS: [&str; 13] = [
     "effect",
     "requires_fresh",
     "confirmed_by",
@@ -32,19 +34,23 @@ const VERB_KEYS: [&str; 12] = [
     "output",
     "title",
     "help",
+    "artifacts",
 ];
 
 /// The place of `timed_by` among the keys of a verb table.
 const TIMED_BY_PLACE: u8 = 6;
 
-/// The keys of a parameter table.
-const PARAM_KEYS: [&str; 8] = [
-    "type", "limit", "default", "primary", "range", "filter", "span", "help",
+/// The keys of a parameter table (`columns`: a table parameter's, contract change P3-C1).
+const PARAM_KEYS: [&str; 9] = [
+    "type", "limit", "default", "primary", "range", "filter", "span", "help", "columns",
 ];
+
+/// The place of `columns` among the keys of a parameter table.
+const COLUMNS_PLACE: u8 = 8;
 
 /// The keys of a reading table, in the order of the table of keys. `unit`, `values`, `type`
 /// and `field` are a group of which exactly one stands (none on a derived reading).
-const READING_KEYS: [&str; 14] = [
+const READING_KEYS: [&str; 16] = [
     "class",
     "origin",
     "poll_period",
@@ -59,6 +65,8 @@ const READING_KEYS: [&str; 14] = [
     "extract",
     "title",
     "help",
+    "aggregate",
+    "sensitive",
 ];
 
 /// The place of the group `unit`, `values`, `type`, `field` among the keys of a reading
@@ -69,8 +77,11 @@ const READING_GROUP_PLACE: u8 = 3;
 /// of which exactly one stands.
 const FIELD_KEYS: [&str; 5] = ["unit", "values", "type", "limit", "not_known"];
 
-/// The keys of a stream table.
-const STREAM_KEYS: [&str; 4] = ["records", "param", "title", "help"];
+/// The keys of a stream table (`max_rate`: contract change P3-C1).
+const STREAM_KEYS: [&str; 5] = ["records", "param", "title", "help", "max_rate"];
+
+/// The keys of a session's field table: a field's and `origin` (contract change P3-C1).
+const SESSION_FIELD_KEYS: [&str; 6] = ["unit", "values", "type", "limit", "not_known", "origin"];
 
 /// The words of `timing` (`hbs_catalog.md` 16.4).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -83,27 +94,61 @@ enum TimingWord {
 
 /// Whose parameters a `param` table holds, for what `filter` and `span` may say.
 #[derive(Clone, Copy)]
-enum Owner<'d> {
+pub(crate) enum Owner<'d> {
     /// A stream: no filter, no write width.
     Plain,
+    /// A session (contract change P3-C1): no filter, no write width, and the one owner whose
+    /// parameters take the type word `table`.
+    Session,
     /// A verb: no filter. `destructive` is whether its effect is `destructive` on some role,
     /// `None` when the effect has a finding: an `address` parameter of a verb that may be
     /// `destructive` takes a write width (`span`, `hbs_catalog.md` 26.3).
     Verb { destructive: Option<bool> },
-    /// A reading: its name, class and shape. No write width.
+    /// A reading: its name, class and shape, and for an aggregate level the event reading it
+    /// summarizes (`Some(None)` when that `of` is not a fitting reading: a filter of it is not
+    /// looked at, principle 3). No write width.
     Reading {
         name: &'d str,
         class: Class,
         shape: &'d Shape<'d>,
+        aggregate_of: Option<Option<&'d str>>,
     },
+}
+
+impl Owner<'_> {
+    /// Whether a parameter of this owner takes the type word `secret` (ADR 0062): a verb's, a
+    /// session's and a stream's do; a reading's does not.
+    fn takes_secret(&self) -> bool {
+        !matches!(self, Owner::Reading { .. })
+    }
+}
+
+/// The type word of a parameter as its owner reads it: a value type, a table parameter's
+/// columns (contract change P3-C1), or a finding.
+enum ParamWord {
+    Typed(ValueType),
+    Table,
 }
 
 /// The parameters of a `param` table and the write widths its `address` parameters declare,
 /// each in file order.
 #[derive(Default)]
-struct Params {
-    params: Vec<Param>,
+pub(crate) struct Params {
+    pub(crate) params: Vec<Param>,
     spans: Vec<WriteSpan>,
+    /// The table parameters with their columns, in parameter order (a session's only).
+    pub(crate) tables: Vec<TableParam>,
+}
+
+/// What one parameter table gives: the parameter, its value type when that decoded, the range of
+/// `primary = true`, the write width (`Some(None)` when none is declared) and the columns of a
+/// table parameter (`Some(None)` for a parameter of another type).
+struct ParamRead {
+    param: Option<Param>,
+    value_type: Option<ValueType>,
+    primary: Option<ByteRange>,
+    span: Option<Option<u64>>,
+    columns: Option<Option<Vec<TableColumn>>>,
 }
 
 /// The values a field or a single-valued reading declares, by the kept key of its group.
@@ -147,12 +192,17 @@ impl Decoder<'_, '_> {
             output,
             title,
             help,
+            artifacts,
         ] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
         let effect = self
             .findings
             .required(table, effect, 0, "effect")
             .and_then(|entry| self.effect(&entry.value));
+        let artifacts = match artifacts {
+            None => Some(Vec::new()),
+            Some(entry) => self.artifacts(&entry.value),
+        };
         let requires_fresh = match requires_fresh {
             None => Some(Vec::new()),
             Some(entry) => self.requires_fresh(&entry.value),
@@ -228,7 +278,15 @@ impl Decoder<'_, '_> {
         };
         let title = self.optional(title, |decoder, value| decoder.string(value));
         let help = self.optional(help, |decoder, value| decoder.string(value));
-        let Params { params, spans } = params?;
+        let Params { params, spans, .. } = params?;
+        let artifacts = artifacts?;
+        if let Some(name) = &name
+            && !artifacts.is_empty()
+        {
+            self.resources
+                .verb_artifacts
+                .push((name.clone(), artifacts));
+        }
         let verb = Verb {
             name: name?,
             group: group.cloned(),
@@ -379,18 +437,21 @@ impl Decoder<'_, '_> {
 
     /// A `param` table: one parameter per key, in file order, at most one primary, and the
     /// write widths its `address` parameters declare.
-    fn params(&mut self, value: &TreeValue, owner: Owner<'_>) -> Option<Params> {
+    pub(crate) fn params(&mut self, value: &TreeValue, owner: Owner<'_>) -> Option<Params> {
         let table = self.findings.table(value)?;
         let mut params = Vec::with_capacity(table.entries.len());
         let mut spans: Vec<Option<Option<u64>>> = Vec::with_capacity(table.entries.len());
+        let mut columns: Vec<Option<Option<Vec<TableColumn>>>> =
+            Vec::with_capacity(table.entries.len());
         let mut primaries: Vec<(usize, ByteRange)> = Vec::new();
         let mut types: Vec<Option<ValueType>> = Vec::with_capacity(table.entries.len());
         for (index, entry) in table.entries.iter().enumerate() {
-            let (param, value_type, primary, span) = self.param(entry, owner);
-            params.push(param);
-            spans.push(span);
-            types.push(value_type);
-            if let Some(primary) = primary {
+            let read = self.param(entry, owner);
+            params.push(read.param);
+            spans.push(read.span);
+            columns.push(read.columns);
+            types.push(read.value_type);
+            if let Some(primary) = read.primary {
                 primaries.push((index, primary));
             }
         }
@@ -420,24 +481,42 @@ impl Decoder<'_, '_> {
                 })
             })
             .collect();
-        Some(Params { params, spans })
+        let tables = all(columns)?
+            .into_iter()
+            .zip(&params)
+            .filter_map(|(columns, param)| {
+                columns.map(|columns| TableParam {
+                    param: param.name.clone(),
+                    columns,
+                })
+            })
+            .collect();
+        Some(Params {
+            params,
+            spans,
+            tables,
+        })
     }
 
-    /// One parameter, its value type when that decoded, the range of `primary = true`, and
-    /// the write width `span` (`Some(None)` when the parameter declares none).
-    fn param(
-        &mut self,
-        entry: &TreeEntry,
-        owner: Owner<'_>,
-    ) -> (
-        Option<Param>,
-        Option<ValueType>,
-        Option<ByteRange>,
-        Option<Option<u64>>,
-    ) {
+    /// One parameter, its value type when that decoded, the range of `primary = true`, the
+    /// write width `span` (`Some(None)` when the parameter declares none) and the columns of a
+    /// table parameter.
+    ///
+    /// Contract change P3-C1: a `secret` parameter (a verb's, a session's, a stream's) takes no
+    /// `default`, `range`, `limit` or `filter` (`key-conflict` on each: no secret's letters stand
+    /// in a type file); a `table` parameter (a session's only) takes `columns` (required) and
+    /// `help`, and every other parameter key is `key-conflict`. `columns` on any other parameter
+    /// is `key-unknown`.
+    fn param(&mut self, entry: &TreeEntry, owner: Owner<'_>) -> ParamRead {
         let name = self.findings.key_name(entry);
         let Some(table) = self.findings.table(&entry.value) else {
-            return (None, None, None, None);
+            return ParamRead {
+                param: None,
+                value_type: None,
+                primary: None,
+                span: None,
+                columns: None,
+            };
         };
         let keys = slots(table, PARAM_KEYS);
         let [
@@ -449,12 +528,40 @@ impl Decoder<'_, '_> {
             filter,
             span,
             help,
+            columns,
         ] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
-        let value_type = self
+        let word = self
             .findings
             .required(table, value_type, 0, "type")
-            .and_then(|entry| self.type_word(&entry.value, TypePlace::Any));
+            .and_then(|entry| self.param_word(&entry.value, owner));
+        if let Some(ParamWord::Table) = word {
+            return self.table_param(table, name, [limit, default, primary, range, filter], span, help, columns, owner);
+        }
+        let value_type = word.map(|word| match word {
+            ParamWord::Typed(value_type) => value_type,
+            ParamWord::Table => ValueType::Path,
+        });
+        let secret = value_type == Some(ValueType::Secret);
+        let secret_refused =
+            secret && [default, range, limit, filter].iter().any(Option::is_some);
+        let (limit, default, range, filter) = if secret {
+            for entry in [default, range, limit, filter].into_iter().flatten() {
+                self.findings.conflict(entry, "type");
+            }
+            (None, None, None, None)
+        } else {
+            (limit, default, range, filter)
+        };
+        let columns = match columns {
+            None => Some(None),
+            Some(entry) => {
+                if value_type.is_some() {
+                    self.findings.unknown_keys(&[entry]);
+                }
+                None
+            }
+        };
         let span = self.span(span, owner, value_type.as_ref());
         let limit = self.optional_limit(limit);
         // A default and a range are read with the parameter's type; without a type there is
@@ -469,12 +576,45 @@ impl Decoder<'_, '_> {
             decoder.range(value, value_type)
         });
         let mut primary_range = None;
-        let primary = match primary {
+        let primary = self.primary(primary, &mut primary_range);
+        let filter = self.filter(filter, owner);
+        let help = self.optional(help, |decoder, value| decoder.string(value));
+        let param = (|| {
+            if secret_refused {
+                return None;
+            }
+            let default = default?;
+            let filter = filter?;
+            Some(Param {
+                name: name?,
+                value_type: value_type.clone()?,
+                limit: limit?,
+                required: default.is_none() && filter.is_none(),
+                default,
+                primary: primary?,
+                range: range?,
+                filter,
+                help: help?,
+            })
+        })();
+        ParamRead {
+            param,
+            value_type,
+            primary: primary_range,
+            span,
+            columns,
+        }
+    }
+
+    /// `primary`: a Boolean. `Some(false)` when it is absent; the range of `primary = true` goes
+    /// to `range`.
+    fn primary(&mut self, primary: Option<&TreeEntry>, range: &mut Option<ByteRange>) -> Option<bool> {
+        match primary {
             None => Some(false),
             Some(entry) => match &entry.value.kind {
                 TreeKind::Bool(flag) => {
                     if *flag {
-                        primary_range = Some(entry.value.range);
+                        *range = Some(entry.value.range);
                     }
                     Some(*flag)
                 }
@@ -491,25 +631,75 @@ impl Decoder<'_, '_> {
                     None
                 }
             },
-        };
-        let filter = self.filter(filter, owner);
+        }
+    }
+
+    /// The type word of a parameter as `owner` takes it: `secret` where the owner takes a secret,
+    /// `table` for a session's parameter, else a type word of section 4.3 (`value-type` for a
+    /// word the place does not take).
+    fn param_word(&mut self, value: &TreeValue, owner: Owner<'_>) -> Option<ParamWord> {
+        if let TreeKind::Text(text) = &value.kind {
+            if text == crate::session_decl::SECRET_WORD && owner.takes_secret() {
+                return Some(ParamWord::Typed(ValueType::Secret));
+            }
+            if text == crate::session_decl::TABLE_WORD && matches!(owner, Owner::Session) {
+                return Some(ParamWord::Table);
+            }
+        }
+        self.type_word(value, TypePlace::Any).map(ParamWord::Typed)
+    }
+
+    /// A `table` parameter of a session (`hbs_catalog.md`, "P3-C1"): `columns` (required) and
+    /// `help`; each of `others` (`limit`, `default`, `primary`, `range`, `filter`) is
+    /// `key-conflict`. Its value is a path (`'…'`) of a table file.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the keys of one parameter table, each its own entry; a struct would only rename them"
+    )]
+    fn table_param(
+        &mut self,
+        table: &TreeTable,
+        name: Option<Name>,
+        others: [Option<&TreeEntry>; 5],
+        span: Option<&TreeEntry>,
+        help: Option<&TreeEntry>,
+        columns: Option<&TreeEntry>,
+        owner: Owner<'_>,
+    ) -> ParamRead {
+        let mut written: Vec<&TreeEntry> = others.into_iter().flatten().collect();
+        written.sort_by_key(|entry| entry.key_range.start);
+        for entry in &written {
+            self.findings.conflict(entry, "type");
+        }
+        let span = self.span(span, owner, Some(&ValueType::Path));
         let help = self.optional(help, |decoder, value| decoder.string(value));
+        let columns = self
+            .findings
+            .required(table, columns, COLUMNS_PLACE, "columns")
+            .and_then(|entry| self.columns(&entry.value));
         let param = (|| {
-            let default = default?;
-            let filter = filter?;
+            if !written.is_empty() {
+                return None;
+            }
             Some(Param {
                 name: name?,
-                value_type: value_type.clone()?,
-                limit: limit?,
-                required: default.is_none() && filter.is_none(),
-                default,
-                primary: primary?,
-                range: range?,
-                filter,
+                value_type: ValueType::Path,
+                limit: None,
+                required: true,
+                default: None,
+                primary: false,
+                range: None,
+                filter: None,
                 help: help?,
             })
         })();
-        (param, value_type, primary_range, span)
+        ParamRead {
+            param,
+            value_type: Some(ValueType::Path),
+            primary: None,
+            span,
+            columns: columns.map(Some),
+        }
     }
 
     /// `span` (`hbs_catalog.md` 26.3): the fixed number of bytes a call writes from the
@@ -529,7 +719,7 @@ impl Decoder<'_, '_> {
         };
         let destructive = match owner {
             Owner::Verb { destructive } => destructive,
-            Owner::Plain | Owner::Reading { .. } => Some(false),
+            Owner::Plain | Owner::Session | Owner::Reading { .. } => Some(false),
         };
         let address = value_type.map(|value_type| *value_type == ValueType::Address);
         if destructive == Some(false) || address == Some(false) {
@@ -573,16 +763,40 @@ impl Decoder<'_, '_> {
         let Some(entry) = filter else {
             return Some(None);
         };
-        let (reading, class, shape) = match owner {
-            Owner::Plain | Owner::Verb { .. } => {
+        let (reading, class, shape, aggregate_of) = match owner {
+            Owner::Plain | Owner::Session | Owner::Verb { .. } => {
                 self.findings.unknown_keys(&[entry]);
                 return None;
             }
-            Owner::Reading { name, class, shape } => (name, class, shape),
+            Owner::Reading {
+                name,
+                class,
+                shape,
+                aggregate_of,
+            } => (name, class, shape, aggregate_of),
         };
         if class == Class::Level {
-            self.findings.unknown_keys(&[entry]);
-            return None;
+            // An aggregate level's parameter narrows the items of its `of` reading by a field of
+            // that reading (contract change P3-C1).
+            let Some(of) = aggregate_of else {
+                self.findings.unknown_keys(&[entry]);
+                return None;
+            };
+            let field = self.findings.value_name(&entry.value)?;
+            if let Some(of) = of
+                && self.declared.shape(of).field(of, field.as_str()) == Lookup::Undeclared
+            {
+                self.findings.report(
+                    CatalogKind::FieldUnknown,
+                    entry.value.range,
+                    wording!(
+                        "Unknown field of the aggregated reading {of}: {}",
+                        "`{}`는 모으는 읽기 `{of}`의 필드가 아니다",
+                        field.as_str()
+                    ),
+                );
+            }
+            return Some(Some(field));
         }
         let field = self.findings.value_name(&entry.value)?;
         if class == Class::Event && shape.field(reading, field.as_str()) == Lookup::Undeclared {
@@ -653,12 +867,16 @@ impl Decoder<'_, '_> {
             extract,
             title,
             help,
+            aggregate,
+            sensitive,
         ] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
         let class = self
             .findings
             .required(table, class, 0, "class")
             .and_then(|entry| self.reading_class(&entry.value));
+        let sensitive = self.optional(sensitive, |decoder, value| decoder.boolean(value));
+        let aggregated = self.aggregate(entry, class, aggregate);
         let origin = self
             .findings
             .required(table, origin, 1, "origin")
@@ -727,6 +945,7 @@ impl Decoder<'_, '_> {
             Some(ReadingClass::Event) => Class::Event,
             None => Class::Unknown,
         };
+        let aggregate_of = aggregate.map(|_| declared.aggregated(reading_name));
         let params = match param {
             None => Some(Vec::new()),
             Some(entry) => self
@@ -736,6 +955,7 @@ impl Decoder<'_, '_> {
                         name: reading_name,
                         class: owner_class,
                         shape,
+                        aggregate_of: aggregate_of.filter(|_| owner_class == Class::Level),
                     },
                 )
                 .map(|params| params.params),
@@ -746,6 +966,12 @@ impl Decoder<'_, '_> {
         let name = name?;
         let derived = derived?;
         let not_known = not_known?;
+        if sensitive?.unwrap_or(false) {
+            self.resources.sensitive.push(name.clone());
+        }
+        if let Some(aggregated) = aggregated? {
+            self.resources.aggregates.push((name.clone(), aggregated));
+        }
         let fields = if derived.is_some() {
             Vec::new()
         } else {
@@ -955,6 +1181,35 @@ impl Decoder<'_, '_> {
         let keys = slots(table, FIELD_KEYS);
         let [unit, values, type_word, limit, not_known] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
+        self.field_of(table, name, [unit, values, type_word, limit, not_known])
+    }
+
+    /// A session's field table (contract change P3-C1): a field's keys and `origin`, required, a
+    /// spelling of the product's origins of a device.
+    pub(crate) fn session_field(&mut self, entry: &TreeEntry) -> Option<SessionField> {
+        let name = self.findings.key_name(entry);
+        let table = self.findings.table(&entry.value)?;
+        let keys = slots(table, SESSION_FIELD_KEYS);
+        let [unit, values, type_word, limit, not_known, origin] = keys.found;
+        self.findings.unknown_keys(&keys.unknown);
+        let field = self.field_of(table, name, [unit, values, type_word, limit, not_known]);
+        let origin = self
+            .findings
+            .required(table, origin, 5, "origin")
+            .and_then(|entry| self.origin(&entry.value));
+        Some(SessionField {
+            field: field?,
+            origin: origin?,
+        })
+    }
+
+    /// The value of a field table from its five keys of [`FIELD_KEYS`].
+    fn field_of(
+        &mut self,
+        table: &TreeTable,
+        name: Option<Name>,
+        [unit, values, type_word, limit, not_known]: [Option<&TreeEntry>; 5],
+    ) -> Option<ReadingField> {
         let kept = self.kept(
             table,
             [unit, values, type_word],
@@ -1004,7 +1259,7 @@ impl Decoder<'_, '_> {
         let name = self.findings.key_name(entry);
         let table = self.findings.table(&entry.value)?;
         let keys = slots(table, STREAM_KEYS);
-        let [records, param, title, help] = keys.found;
+        let [records, param, title, help, max_rate] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
         let records = self.optional(records, |decoder, value| {
             let reading = decoder.findings.value_name(value)?;
@@ -1029,6 +1284,11 @@ impl Decoder<'_, '_> {
         };
         let title = self.optional(title, |decoder, value| decoder.string(value));
         let help = self.optional(help, |decoder, value| decoder.string(value));
+        let max_rate = self.optional(max_rate, |decoder, value| decoder.max_rate(value));
+        if let (Some(name), Some(Some(rate))) = (&name, &max_rate) {
+            self.resources.max_rates.push((name.clone(), rate.clone()));
+        }
+        max_rate?;
         Some(Stream {
             name: name?,
             group: group.cloned(),

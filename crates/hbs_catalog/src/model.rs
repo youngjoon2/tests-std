@@ -45,6 +45,11 @@ pub struct DeviceType {
     pub units: Vec<UnitDecl>,
     /// `None` only with an explicit `twin = "none"`.
     pub twin: Option<Twin>,
+    /// The stage-3 declarations (contract change P3-C1, ADR 0061 and ADR 0062): sessions,
+    /// aggregate readings, artifacts, sensitive readings, a stream's highest rate, and the
+    /// twin's sessions and aggregate primitives. A type file without them has
+    /// [`ResourceDecls::none`](crate::session::ResourceDecls::none).
+    pub resources: crate::session::ResourceDecls,
 }
 
 /// One capability group that declares what it protects (`protects`, `hbs_catalog.md` 16.5,
@@ -438,6 +443,11 @@ impl DeviceType {
     /// The stream with this name.
     pub fn stream(&self, name: &Name) -> Option<&Stream> {
         self.streams.iter().find(|stream| stream.name == *name)
+    }
+
+    /// The session with this name (contract change P3-C1).
+    pub fn session(&self, name: &Name) -> Option<&crate::session::Session> {
+        self.resources.session(name)
     }
 
     /// What the group `group` protects, as the type declares it. `None` for an ordinary group

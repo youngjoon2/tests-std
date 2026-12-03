@@ -225,8 +225,9 @@ fn bytes_value(written: &[u8]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// The reference after `$` (section 17.8): `dut` and one name or more, one name, or a name and
-/// a field. `None` for anything else.
+/// The reference after `$` (sections 17.8 and 33.2): `dut` and one name or more, `secret` and
+/// exactly one name, one name, or a name and a field. `None` for anything else (`$dut` and
+/// `$secret` alone among them).
 pub(crate) fn reference(path: &str, range: ByteRange) -> Option<Reference> {
     let mut names = dotted_names(path, range)?
         .into_iter()
@@ -235,6 +236,10 @@ pub(crate) fn reference(path: &str, range: ByteRange) -> Option<Reference> {
     if first.as_str() == "dut" {
         let path: Vec<Name> = names.collect();
         return (!path.is_empty()).then_some(Reference::Dut { path });
+    }
+    if first.as_str() == crate::session::SECRET {
+        let name = names.next()?;
+        return names.next().is_none().then_some(Reference::Secret { name });
     }
     let field = names.next();
     if names.next().is_some() {

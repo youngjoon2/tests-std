@@ -58,6 +58,10 @@
 //!   two maps the decoder refuses with their trees ([`TEXT_CSV_ABSENT_EXPECTED_MAP`],
 //!   [`tree_csv_absent_expected_map`], [`TEXT_CSV_ABSENT_V3_MAP`], [`tree_csv_absent_v3_map`]).
 //!
+//! - The stage-3 declarations (contract change P3-C1, package P3-N1): the hand type file
+//!   [`TEXT_RIG_BUS`] (`fixtures/s15/session/pack/types/bus.type.toml`), its declarations
+//!   [`rig_bus_resources`], its type [`rig_bus_v1`] and the registry of it [`registry_rig_bus`].
+//!
 //! Nothing here calls [`decode_type`](crate::decode_type), [`Registry::new`](crate::Registry::new),
 //! [`Registry::build`](crate::Registry::build), a TOML reader, `parse_condition`, or a parser of
 //! numbers and quantities. A helper that is given something it cannot build stops with a
@@ -73,6 +77,7 @@ mod demo;
 mod demo_v2;
 mod registry;
 mod rules;
+mod session;
 mod std_pack;
 mod supply;
 
@@ -109,6 +114,7 @@ pub use registry::{
     tree_beta_pump_rpm,
 };
 pub use rules::{SafeVerbCase, safe_verb_cases};
+pub use session::{TEXT_RIG_BUS, registry_rig_bus, rig_bus_resources, rig_bus_v1};
 pub use std_pack::{
     TEXT_DIGESTS_STD, TEXT_PRODUCT_SUPPLY, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER,
     TEXT_STD_MANIFEST, TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_product_supply,

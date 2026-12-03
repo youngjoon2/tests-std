@@ -17,8 +17,9 @@ use crate::model::{
 };
 
 /// The keys of the twin table.
-const TWIN_KEYS: [&str; 9] = [
+const TWIN_KEYS: [&str; 10] = [
     "state", "input", "verb", "reading", "table", "groups", "streams", "rating", "rule",
+    "session",
 ];
 
 /// The places of the keys of a twin reading table, in the order of the table of keys. The
@@ -58,6 +59,7 @@ impl Decoder<'_, '_> {
             streams,
             rating,
             rule,
+            session,
         ] = keys.found;
         if let (Some(state), Some(input)) = (table_of(state), table_of(input)) {
             self.apart(
@@ -116,6 +118,11 @@ impl Decoder<'_, '_> {
             None => Some(Vec::new()),
             Some(entry) => self.rules(&entry.value),
         };
+        let sessions = match session {
+            None => Some(()),
+            Some(entry) => self.twin_sessions(&entry.value),
+        };
+        sessions?;
         Some(Some(Twin {
             state: state?,
             inputs: inputs?,
@@ -259,7 +266,9 @@ impl Decoder<'_, '_> {
                     wording!("action", "동작이"),
                 ) =>
             {
-                declared.params(verb.as_str())
+                // A `secret` parameter is no name of an expression: the simulation does not know
+                // a secret's value (ADR 0062 decision 8).
+                declared.twin_params(verb.as_str())
             }
             _ => Written::broken(),
         };
@@ -294,7 +303,11 @@ impl Decoder<'_, '_> {
 
     /// A `set` table: a state variable per key and its expression. Inputs are driven by the
     /// DUT model; nothing of the twin sets them.
-    fn sets(&mut self, value: &TreeValue, params: Params<'_, '_>) -> Option<Vec<(Name, TwinExpr)>> {
+    pub(crate) fn sets(
+        &mut self,
+        value: &TreeValue,
+        params: Params<'_, '_>,
+    ) -> Option<Vec<(Name, TwinExpr)>> {
         let declared = self.declared;
         let table = self.findings.table(value)?;
         let targets = table
@@ -371,7 +384,11 @@ impl Decoder<'_, '_> {
 
     /// `emit`: an event reading of the type per key; a string is the expression of its
     /// default field (its one field when it has one), a table an expression per field.
-    fn emits(&mut self, value: &TreeValue, params: Params<'_, '_>) -> Option<Vec<TwinEmit>> {
+    pub(crate) fn emits(
+        &mut self,
+        value: &TreeValue,
+        params: Params<'_, '_>,
+    ) -> Option<Vec<TwinEmit>> {
         let declared = self.declared;
         let table = self.findings.table(value)?;
         let emits = table
@@ -525,14 +542,23 @@ impl Decoder<'_, '_> {
     }
 
     /// `twin.reading`: one entry per reading of the type.
+    /// The entry of an aggregate reading is its primitives (contract change P3-C1): it goes to the
+    /// declarations, not to the twin's readings.
     fn twin_readings(&mut self, value: &TreeValue) -> Option<Vec<TwinReading>> {
         let table = self.findings.table(value)?;
-        let readings = table
+        let declared = self.declared;
+        let readings: Vec<Option<Option<TwinReading>>> = table
             .entries
             .iter()
-            .map(|entry| self.twin_reading(entry))
+            .map(|entry| {
+                if crate::session_decl::is_aggregate(declared, entry) {
+                    self.twin_aggregate(entry).map(|()| None)
+                } else {
+                    self.twin_reading(entry).map(Some)
+                }
+            })
             .collect();
-        all(readings)
+        all(readings).map(|readings| readings.into_iter().flatten().collect())
     }
 
     fn twin_reading(&mut self, entry: &TreeEntry) -> Option<TwinReading> {
@@ -746,7 +772,7 @@ impl Decoder<'_, '_> {
 
     /// Whether a twin key names a declared member; `twin-name-unknown` on the key when it
     /// names none. `false` also when that is not known.
-    fn refer_key(
+    pub(crate) fn refer_key(
         &mut self,
         entry: &TreeEntry,
         lookup: Lookup,

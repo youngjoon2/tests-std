@@ -65,6 +65,11 @@ pub enum PlanNodeKind {
     /// `operator TEXT` (package FX-ASK1): a person's step, not a judging line. The run waits
     /// until the person confirms it, then goes on (design 6.6).
     Operator { text: PlanValue },
+    /// `start ROLE.SESSION ... as HANDLE`: a session of the role's type, with the windows under it
+    /// (contract change P3-C1, ADR 0061).
+    StartSession(crate::session::PlanSessionStart),
+    /// `update HANDLE ARGS`: the arguments a running session changes (ADR 0061).
+    Update(crate::session::PlanUpdate),
 }
 
 /// A `step` block.
@@ -236,6 +241,8 @@ pub enum ObservedSource {
     },
     /// A name a run fills in (`$idle`).
     Slot(SlotId),
+    /// A handle read `h.state` or `h.<field>` of a session (contract change P3-C1): a level.
+    Handle(crate::session::HandleRead),
 }
 
 /// A reading of a role, as its type declares it.
@@ -296,6 +303,9 @@ pub enum PlanValue {
     /// The default the type or group declares for a parameter the line does not write
     /// (S2-C decisions 23 item 7): what is sent, with where it came from.
     Default(Value),
+    /// The value of a `secret` argument (ADR 0062): where it comes from, never the value. The
+    /// host fills it in just before the call.
+    Secret(crate::session::SecretSource),
 }
 
 /// The name of a slot: its index in [`Plan::slots`](crate::Plan::slots).
@@ -314,6 +324,10 @@ pub struct PlanSlot {
     /// The step and source of the line that names it.
     pub step: StepRef,
     pub source: SourceMap,
+    /// A `let` that read a sensitive reading (ADR 0062): its value is a secret, which flows into
+    /// `secret` arguments only ([`SecretSource::Sensitive`](crate::session::SecretSource)) and
+    /// stands in a record as its mark.
+    pub sensitive: bool,
 }
 
 /// What kind of name a slot is.

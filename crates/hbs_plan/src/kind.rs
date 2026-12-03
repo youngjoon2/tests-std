@@ -236,6 +236,40 @@ kinds! {
         AskInSlot => "ask-in-slot",
         /// The same for an `operator` line.
         OperatorInSlot => "operator-in-slot",
+        /// ADR 0061: a handle name that is a role name of the file (in a group, a role parameter's
+        /// name). On the handle name; the line holds no handle.
+        HandleIsRole => "handle-is-role",
+        /// ADR 0061: an `update` or a read of a stream's handle. On the handle name.
+        HandleNotSession => "handle-not-session",
+        /// ADR 0061: an `update` argument the session does not declare in `update`, or an update
+        /// without an argument. On the argument name, else the handle name.
+        UpdateNotAllowed => "update-not-allowed",
+        /// ADR 0061: `h.state == finished` of a session that ends only by a stop. On the word.
+        SessionNeverFinishes => "session-never-finishes",
+        /// ADR 0061: a `start` that would hold more handles of one session declaration on one role
+        /// than its `max_live`. On the handle name; the line holds no handle.
+        SessionMaxLive => "session-max-live",
+        /// ADR 0061, warning: an `attach` of a session that declares no artifact. On the handle.
+        AttachNoArtifact => "attach-no-artifact",
+        /// ADR 0061, warning: the estimate of a capture's items (its stream's `max_rate` times the
+        /// sure time it is held) is above the line limit of an attachment. On the `start`'s handle.
+        CaptureLinesExceeded => "capture-lines-exceeded",
+        /// ADR 0062: a `secret` argument whose value is no secret. On the value.
+        SecretLiteral => "secret-literal",
+        /// ADR 0062: a secret or a sensitive value where a `secret` argument does not stand. On
+        /// the value.
+        SecretFlow => "secret-flow",
+        /// ADR 0061: the table file of a `table` argument is not among the run's inputs. On the
+        /// path value.
+        TableFileMissing => "table-file-missing",
+        /// ADR 0061: a table file whose header row, cells or row count do not fit the declared
+        /// columns. On the path value.
+        TableFileInvalid => "table-file-invalid",
+        /// Contract change P3-C1, the stage refusal: a line that binds a session's `start`, an
+        /// `update`, a handle read, an aggregate read, a secret or a table argument, which the
+        /// engine (P3-N2) and the hosts (P3-N4, P3-N6) do not run yet. On the line; no plan with
+        /// one starts. The package that runs it removes the kind.
+        NotInThisStage => "not-in-this-stage",
     }
 }
 
@@ -259,7 +293,9 @@ impl PlanKind {
             | PlanKind::DutProfileUnknown
             | PlanKind::DutProfileUnreadable
             | PlanKind::RecordLinesExceeded
-            | PlanKind::SuiteEntryEmpty => Severity::Warning,
+            | PlanKind::SuiteEntryEmpty
+            | PlanKind::AttachNoArtifact
+            | PlanKind::CaptureLinesExceeded => Severity::Warning,
             PlanKind::VendorAction => Severity::Hint,
             PlanKind::RoleUndeclared
             | PlanKind::RoleTypeMismatch
@@ -330,7 +366,17 @@ impl PlanKind {
             | PlanKind::ThenNeedsEvent
             | PlanKind::AtEndNeedsLevel
             | PlanKind::AskInSlot
-            | PlanKind::OperatorInSlot => Severity::Error,
+            | PlanKind::OperatorInSlot
+            | PlanKind::HandleIsRole
+            | PlanKind::HandleNotSession
+            | PlanKind::UpdateNotAllowed
+            | PlanKind::SessionNeverFinishes
+            | PlanKind::SessionMaxLive
+            | PlanKind::SecretLiteral
+            | PlanKind::SecretFlow
+            | PlanKind::TableFileMissing
+            | PlanKind::TableFileInvalid
+            | PlanKind::NotInThisStage => Severity::Error,
         }
     }
 
@@ -676,6 +722,54 @@ impl PlanKind {
             PlanKind::OperatorInSlot => Phrase::new(
                 "An operator step cannot run in a slot step: waiting for a person cannot keep the slot's time. Write it in another step.",
                 "슬롯 step에는 `operator`를 쓰지 않는다. 사람을 기다리면 슬롯의 시간을 지킬 수 없다. 다른 step에 써라",
+            ),
+            PlanKind::HandleIsRole => Phrase::new(
+                "A handle cannot have the name of a role. Choose another name.",
+                "핸들 이름이 역할 이름이다. 다른 이름을 써라",
+            ),
+            PlanKind::HandleNotSession => Phrase::new(
+                "This handle holds a stream, not a session: it has no state or field and takes no update.",
+                "이 핸들은 세션이 아니라 스트림을 잡는다. 상태와 필드가 없고 갱신하지 않는다",
+            ),
+            PlanKind::UpdateNotAllowed => Phrase::new(
+                "The session does not declare this argument in update, or the update gives no argument.",
+                "세션이 이 인자를 `update`에 선언하지 않았거나 갱신에 인자가 없다",
+            ),
+            PlanKind::SessionNeverFinishes => Phrase::new(
+                "This session ends only by a stop: it is never finished, so the condition is never true.",
+                "이 세션은 멈춰야만 끝난다. `finished`가 되지 않으므로 조건은 참이 될 수 없다",
+            ),
+            PlanKind::SessionMaxLive => Phrase::new(
+                "More sessions of this declaration would live at once on the role than its max_live.",
+                "이 역할에서 이 세션 선언이 `max_live`보다 많이 동시에 산다",
+            ),
+            PlanKind::AttachNoArtifact => Phrase::new(
+                "The session declares no artifact: there is nothing to attach.",
+                "이 세션은 아티팩트를 선언하지 않았다. 붙일 것이 없다",
+            ),
+            PlanKind::CaptureLinesExceeded => Phrase::new(
+                "The capture writes more items than an attachment holds, counted from its highest rate and the sure time it is held.",
+                "잡기가 첨부의 줄 상한보다 많은 항목을 쓴다(가장 높은 빈도와 확실히 잡는 시간으로 센 아래쪽 어림)",
+            ),
+            PlanKind::SecretLiteral => Phrase::new(
+                "A secret argument takes $secret.<name>, a sensitive name or a secret parameter, never a written value.",
+                "비밀 인자에는 `$secret.<이름>`, 민감한 이름, 비밀 인자만 쓴다. 글자 그대로의 값은 쓰지 않는다",
+            ),
+            PlanKind::SecretFlow => Phrase::new(
+                "A secret or a sensitive value may stand only in a secret argument.",
+                "비밀이나 민감한 값은 비밀 인자에만 쓸 수 있다",
+            ),
+            PlanKind::TableFileMissing => Phrase::new(
+                "The table file is not among the run's inputs.",
+                "표 파일이 실행 입력에 없다",
+            ),
+            PlanKind::TableFileInvalid => Phrase::new(
+                "The table file does not fit the declared columns: its header row, a cell or its row count.",
+                "표 파일이 선언한 열과 맞지 않는다(머리 행, 칸, 행 수)",
+            ),
+            PlanKind::NotInThisStage => Phrase::new(
+                "Unavailable (not in this stage): the engine does not run sessions, aggregates or secrets yet. The plan starts on no target.",
+                "쓸 수 없음(이 단계에 없음): 엔진이 세션, 집계, 비밀을 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다",
             ),
         }
     }

@@ -493,6 +493,7 @@ pub fn std_supply_v1() -> DeviceType {
                 }],
             }],
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 
@@ -583,6 +584,7 @@ pub fn std_relay_v1() -> DeviceType {
             readings: vec![twin_reading("state", vec![("state", from_var("state"))])],
             rules: Vec::new(),
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 
@@ -844,6 +846,7 @@ pub fn std_debugger_v1() -> DeviceType {
             ],
             rules: vec![reset_rule("halt", "halted"), reset_rule("run", "running")],
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 
@@ -950,6 +953,7 @@ pub fn std_console_v1() -> DeviceType {
             readings: vec![twin_reading("state", vec![("state", from_var("state"))])],
             rules: Vec::new(),
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 
@@ -1027,6 +1031,7 @@ pub fn std_can_v1() -> DeviceType {
             readings: vec![twin_reading("state", vec![("state", from_var("state"))])],
             rules: Vec::new(),
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 
@@ -1063,6 +1068,7 @@ pub fn std_raw_v1() -> DeviceType {
         streams: Vec::new(),
         units: Vec::new(),
         twin: None,
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 
@@ -1073,7 +1079,7 @@ pub(super) fn known(fixture: &str, text: &str) -> Digest {
     }
 }
 
-fn names(texts: &[&str]) -> Vec<Name> {
+pub(super) fn names(texts: &[&str]) -> Vec<Name> {
     texts.iter().map(|text| name(text)).collect()
 }
 
@@ -1120,7 +1126,7 @@ pub(super) fn verb(
 }
 
 /// A required parameter without a limit kind.
-fn param(param_name: &str, value_type: ValueType) -> Param {
+pub(super) fn param(param_name: &str, value_type: ValueType) -> Param {
     Param {
         name: name(param_name),
         value_type,
@@ -1191,7 +1197,7 @@ pub(super) fn event(group: Option<&str>, reading_name: &str, fields: Vec<Reading
 }
 
 /// A field that reports a quantity in `symbol`.
-fn quantity_field(
+pub(super) fn quantity_field(
     field_name: &str,
     dimension: Dimension,
     symbol: &str,
@@ -1207,7 +1213,7 @@ fn quantity_field(
 }
 
 /// A field of the enumeration `values` whose words `not_known` mean "not known".
-fn word_field(field_name: &str, values: &[&str], not_known: &[&str]) -> ReadingField {
+pub(super) fn word_field(field_name: &str, values: &[&str], not_known: &[&str]) -> ReadingField {
     ReadingField {
         not_known: names(not_known),
         ..typed_field(field_name, words(values))
@@ -1225,7 +1231,7 @@ pub(super) fn typed_field(field_name: &str, value_type: ValueType) -> ReadingFie
     }
 }
 
-fn stream(group: Option<&str>, stream_name: &str, records: Option<&str>) -> Stream {
+pub(super) fn stream(group: Option<&str>, stream_name: &str, records: Option<&str>) -> Stream {
     Stream {
         name: name(stream_name),
         group: group.map(name),

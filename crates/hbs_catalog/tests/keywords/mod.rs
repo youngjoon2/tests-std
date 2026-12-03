@@ -9,9 +9,9 @@ use hbs_script::Keyword;
 const DOCUMENT: &str = include_str!("../../../../docs/interfaces/hbs_catalog.md");
 const DESIGN: &str = include_str!("../../../../docs/design/06-script-format.md");
 
-/// The 33 keywords in the order of design 6.2, written here by hand: the 29, the two of the
-/// person lines (FX-ASK2) and the two of the slot forms (ADR 0067).
-const ORDER: [Keyword; 33] = [
+/// The 34 keywords in the order of design 6.2, written here by hand: the 29, the two of the
+/// person lines (FX-ASK2), the two of the slot forms (ADR 0067) and `update` (ADR 0061).
+const ORDER: [Keyword; 34] = [
     Keyword::Hbt,
     Keyword::Uses,
     Keyword::Import,
@@ -38,6 +38,7 @@ const ORDER: [Keyword; 33] = [
     Keyword::Let,
     Keyword::Call,
     Keyword::Start,
+    Keyword::Update,
     Keyword::Stop,
     Keyword::Attach,
     Keyword::Repeat,
@@ -97,11 +98,8 @@ fn the_keywords_are_those_of_design_6_2_in_its_order() {
     let Some((list, _)) = after.split_once('`') else {
         panic!("the list of design 6.2 ends with a back quote");
     };
-    // Contract change P3-C1 (ADR 0061) wrote `update` into the list of design 6.2: package P3-N1
-    // adds its `Keyword` with the authoring list of `hbs_workspace` and removes this filter.
-    let designed: Vec<&str> = list.split(' ').filter(|word| *word != "update").collect();
-    assert_eq!(designed.len(), 33);
-    assert!(list.split(' ').any(|word| word == "update"));
+    let designed: Vec<&str> = list.split(' ').collect();
+    assert_eq!(designed.len(), 34);
     let constant: Vec<&str> = KEYWORD_ENTRIES
         .iter()
         .map(|entry| entry.keyword.as_str())

@@ -91,6 +91,15 @@ pub enum CatalogKind {
     ComputedMixed,
     /// A code command with computed outputs that declares a role or an effect.
     ComputedReachesDevice,
+    // The kinds contract change P3-C1 adds (ADR 0061, `hbs_catalog.md`, "P3-C1"), of the binding
+    // layer.
+    /// A session that breaks the rule of its stopping verb: a device-resident session without
+    /// `stopped_by`, a `stopped_by` of an adapter-resident session, or a stopping verb of another
+    /// group, not `de_energize` for every role, or with a parameter.
+    SessionStopUnfit,
+    /// An aggregate reading that is not a level, whose `of` is not an event reading of the type
+    /// that is not derived, or whose `over` is not a duration parameter.
+    AggregateInvalid,
 }
 
 impl CatalogKind {
@@ -132,6 +141,8 @@ impl CatalogKind {
             CatalogKind::LikeUnknown => "like-unknown",
             CatalogKind::ComputedMixed => "computed-mixed",
             CatalogKind::ComputedReachesDevice => "computed-reaches-device",
+            CatalogKind::SessionStopUnfit => "session-stop-unfit",
+            CatalogKind::AggregateInvalid => "aggregate-invalid",
         }
     }
 
@@ -175,7 +186,9 @@ impl CatalogKind {
             | CatalogKind::SafeVerbInvalid
             | CatalogKind::LikeUnknown
             | CatalogKind::ComputedMixed
-            | CatalogKind::ComputedReachesDevice => Layer::Binding,
+            | CatalogKind::ComputedReachesDevice
+            | CatalogKind::SessionStopUnfit
+            | CatalogKind::AggregateInvalid => Layer::Binding,
         }
     }
 

@@ -103,6 +103,7 @@ fn every_keyword_is_spelled_as_design_6_2_writes_it() {
         (Keyword::Let, "let"),
         (Keyword::Call, "call"),
         (Keyword::Start, "start"),
+        (Keyword::Update, "update"),
         (Keyword::Stop, "stop"),
         (Keyword::Attach, "attach"),
         (Keyword::Repeat, "repeat"),

@@ -1614,7 +1614,7 @@ pub const KEYWORD_ENTRIES: [KeywordEntry; 31];                                  
 pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                   // 진짜
 ```
 
-- `KEYWORD_ENTRIES`는 줄 머리 키워드 33개(SLOT-N1 전에는 31개)마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`). 끝의 둘 `ask`, `operator`는 사람의 줄의 머리 키워드이고 FX-ASK2가 더했다(그 전에는 `hbs_script::PersonKeyword`로 따로 있었고, FX-ASK2가 그것을 지웠다). 영어 글(`words_in`)도 같은 차례로 있다.
+- `KEYWORD_ENTRIES`는 줄 머리 키워드 34개(SLOT-N1 전에는 31개, P3-N1 전에는 33개: P3-N1이 `start` 뒤에 `update`를 더했다)마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`). 끝의 둘 `ask`, `operator`는 사람의 줄의 머리 키워드이고 FX-ASK2가 더했다(그 전에는 `hbs_script::PersonKeyword`로 따로 있었고, FX-ASK2가 그것을 지웠다). 영어 글(`words_in`)도 같은 차례로 있다.
 - 제목과 도움말은 아래 표의 글 그대로다. 글은 설계의 문장에서 옮겼고 새 뜻을 짓지 않았다. 도움말에 든 다른 키워드의 철자(`call`, `for each`, `on fail stop` 같은 것)는 그 키워드 그대로다(O7).
 - 키워드는 레지스트리의 내용이 아니다(OD-D-39 (a)): `Registry::commands()`, `command`, `search`에 키워드는 없고, `build`와 `new`는 `CommandKind::Keyword`인 명령을 짓지 않는다. 2단계에 이 갈래로 짓는 `CommandDef`는 없다: 키워드에는 인자 표가 없고(문법은 계약 22) 효과와 출처를 설계가 적지 않았다. 표를 쓰는 곳은 완성의 키워드 후보다(`hbs_plan.md` 8절: 후보의 도움말).
 - 줄 안의 정해진 자리에 오는 낱말(`until`, `timeout`, `each`, `as`, `full`, `fail` 같은 것, 설계 6.2절)은 줄 머리 키워드가 아니고 이 표에 없다.
@@ -1647,6 +1647,7 @@ pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                
 | `let` | 값 이름 | 읽은 값에 이름을 붙이고 기록한다 | 6.4, 6.6 |
 | `call` | 부르기 | 그룹을 그 자리에 펼친다. 코드 명령이면 실행한다 | 6.6 |
 | `start` | 자원 시작 | 자원을 잡고 as 뒤의 핸들 이름을 붙인다 | 6.4, 6.6, 6.7 |
+| `update` | 갱신 | 도는 세션의 선언된 인자를 바꾼다. 멈췄다 다시 시작하지 않는다 | 6.4, 6.5, 6.6 |
 | `stop` | 자원 놓기 | start로 잡은 자원을 놓는다 | 6.6, 6.7 |
 | `attach` | 산출물 붙이기 | 핸들의 산출물을 결과에 붙인다 | 6.6, 6.7 |
 | `repeat` | 반복 | 본문을 정한 횟수만큼 반복한다 | 6.6, 6.8 |

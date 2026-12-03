@@ -45,6 +45,7 @@ pub fn device_type(
         streams: Vec::new(),
         units: Vec::new(),
         twin: Some(twin),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 

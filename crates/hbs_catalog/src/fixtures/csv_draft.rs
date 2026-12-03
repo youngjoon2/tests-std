@@ -327,6 +327,7 @@ pub fn bench_v1() -> DeviceType {
         streams: Vec::new(),
         units: Vec::new(),
         twin: None,
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 

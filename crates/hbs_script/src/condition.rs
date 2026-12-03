@@ -179,9 +179,10 @@ pub(crate) fn source(pieces: &Pieces, at: usize) -> Result<(Operand, usize, usiz
         return Ok((Operand::Call(call), end, next));
     }
     if let Some(path) = text.strip_prefix('$') {
-        // Only a name of the file, with its field, is a source: `$dut.` is not (section 21).
+        // Only a name of the file, with its field, is a source: `$dut.` is not (section 21). A
+        // secret reference stands there by its form; the plan refuses it (`secret-flow`, 33.3).
         return match value::reference(path, range) {
-            Some(reference @ Reference::Name { .. }) => {
+            Some(reference @ (Reference::Name { .. } | Reference::Secret { .. })) => {
                 let reference = Spanned {
                     value: reference,
                     range,

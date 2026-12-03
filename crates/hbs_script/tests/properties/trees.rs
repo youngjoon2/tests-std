@@ -117,6 +117,7 @@ const REFERENCES: &[(&str, &[&str], bool)] = &[
     ("$limit.max", &["limit", "max"], false),
     ("$dut.var.boot", &["var", "boot"], true),
     ("$dut.rail", &["rail"], true),
+    ("$secret.diag_key", &["secret", "diag_key"], false),
 ];
 
 #[derive(Clone, Debug)]
@@ -328,6 +329,13 @@ enum GLine {
         children: Vec<GLine>,
     },
     Handle(&'static str, &'static str),
+    /// `update HANDLE ARGS` (P3-N1, `hbs_script.md` 33): the lines under it as under a send.
+    Update {
+        handle: &'static str,
+        primary: Option<GValue>,
+        args: Vec<(&'static str, GValue, bool)>,
+        children: Vec<GLine>,
+    },
     Within {
         delay: Option<GValue>,
         length: GValue,
@@ -442,6 +450,12 @@ fn item(dice: &mut Dice) -> GLine {
             primary: maybe_value(dice),
             args: arguments(dice, 1),
             handle: dice.pick(HANDLES),
+            children: under_a_send(dice),
+        },
+        6 if dice.once_in(2) => GLine::Update {
+            handle: dice.pick(HANDLES),
+            primary: maybe_value(dice),
+            args: arguments(dice, 2),
             children: under_a_send(dice),
         },
         6 => GLine::Handle(dice.pick(&["stop", "attach"]), dice.pick(HANDLES)),
@@ -770,6 +784,11 @@ impl Printer {
                 let reference = if *dut {
                     Reference::Dut {
                         path: names.iter().map(|part| name(part)).collect(),
+                    }
+                } else if names[0] == "secret" {
+                    // `hbs_script.md` 33.2 (P3-N1): `$secret.<name>` is a secret reference.
+                    Reference::Secret {
+                        name: name(names[1]),
                     }
                 } else {
                     Reference::Name {
@@ -1234,6 +1253,23 @@ impl Printer {
                     primary,
                     args,
                     handle,
+                })
+            }
+            GLine::Update {
+                handle,
+                primary,
+                args,
+                children: lines,
+            } => {
+                self.token("update");
+                let handle = self.name(handle);
+                let primary = primary.as_ref().map(|value| self.argument_value(value));
+                let args = self.arguments(args);
+                children = lines;
+                NodeKind::Update(hbs_script::session::Update {
+                    handle,
+                    primary,
+                    args,
                 })
             }
             GLine::Handle(keyword, handle) => {
@@ -1789,6 +1825,7 @@ fn the_generator_writes_every_line_form_and_every_value_form() {
         "Action",
         "Call",
         "Start",
+        "Update",
         "Stop",
         "Attach",
         "Within",
@@ -1820,6 +1857,7 @@ fn the_generator_writes_every_line_form_and_every_value_form() {
         "'",
         "hex\"",
         "$dut.",
+        "$secret.",
         "+-",
         " in ",
         " .. ",
