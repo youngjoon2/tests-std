@@ -2,6 +2,7 @@
 mod external;
 mod hint;
 mod pkx;
+mod shipped;
 use super::support;
 use hbs_cli::{
     Install, PackEnableCode, PackEnableRequest, PackListCode, PackListRequest, pack_enable,
@@ -181,63 +182,6 @@ fn list_of_a_folder_that_is_not_there_is_refused_and_lists_nothing() {
     assert!(listed);
     assert!(out.contains("project demo"), "{out}");
     assert!(!store.as_path().exists());
-}
-
-#[test]
-fn shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator() {
-    hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
-    if support::supervised_alone(
-        "pack_commands::shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator",
-    ) {
-        return;
-    }
-    let root = support::case_folder();
-    let executable = support::install(&root.join("installed"), support::Simulator::Real);
-    fs::copy(
-        support::built("hbs-driver-std.exe"),
-        executable.with_file_name("hbs-driver-std.exe"),
-    )
-    .unwrap();
-    let install = Install::beside(&executable);
-    let store = StoreRoot::new(root.join("machine")).unwrap();
-    for source in [
-        "templates/scpi_supply",
-        "templates/modbus_relay",
-        "templates/ascii_relay",
-        "templates/hex_relay",
-        "templates/slcan_can",
-        "templates/scpi_serial_supply",
-        "templates/hid_relay",
-        "fixtures/s4/transport/asymmetric_hid",
-        "fixtures/s3/demo/.hbstudio/packs/demo",
-    ] {
-        let label = source.rsplit('/').next().unwrap();
-        let folder = root.join(label);
-        support::copy_tree(&support::in_repository(source), &folder);
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let result = hbs_cli::pack_test(
-            &hbs_cli::PackTestRequest { folder },
-            &install,
-            &store,
-            &mut out,
-            &mut err,
-        );
-        fs::write(root.join(format!("{label}.out.txt")), &out).unwrap();
-        fs::write(root.join(format!("{label}.err.txt")), &err).unwrap();
-        let output = String::from_utf8(out).unwrap();
-        let failures = output
-            .lines()
-            .filter(|line| line.contains("conformance_failed") || line.contains("선언됨"))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            result,
-            Ok(hbs_cli::PackTestCode::Passed),
-            "{source}: {failures:?}; {}",
-            String::from_utf8_lossy(&err)
-        );
-        assert!(output.contains("자기 시뮬레이션과 일치"));
-        assert!(!output.contains("실장비 검증"));
-    }
 }
 
 #[test]
