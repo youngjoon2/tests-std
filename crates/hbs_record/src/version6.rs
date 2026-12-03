@@ -2,11 +2,12 @@
 //! `hbs_record.md`, "기록 판 6"): the `slot` line of a step's slot, its anchor and its
 //! overrun, and the spellings version 6 adds to labels of earlier versions.
 //!
-//! The types are real. [`RECORD_VERSION`](crate::RECORD_VERSION) stays 5 in this package:
-//! package SLOT-N2 raises it to 6 with the reader, the writer (`hbs_wire`), the fold rules and
-//! the members and variants of existing types (`EventBody::Slot`, `VerdictEvent::ordinal` and
-//! `read_late`, `Mode::ExpectAtEnd`, `VerdictNote::SlotOverrun`), as package CALC-N1 did for
-//! version 5.
+//! Package SLOT-N2 raised [`RECORD_VERSION`](crate::RECORD_VERSION) to 6 with the members and
+//! variants of existing types ([`EventBody::Slot`](crate::EventBody::Slot),
+//! [`VerdictEvent::ordinal`](crate::VerdictEvent::ordinal) and
+//! [`read_late`](crate::VerdictEvent::read_late), [`Mode::ExpectAtEnd`](crate::Mode),
+//! [`VerdictNote::SlotOverrun`](crate::VerdictNote)), the fold rules (`fold.rs`) and the exports;
+//! the bytes are `hbs_wire`'s.
 
 use hbs_schema::{ClockName, Nanos, StepRef, TimeSpan};
 
@@ -107,23 +108,15 @@ impl OverrunCause {
     ];
 }
 
-/// The spelling of the judging mode of an end read (`expect C at end`), the variant
-/// `Mode::ExpectAtEnd` package SLOT-N2 adds.
-pub const EXPECT_AT_END: &str = "expect_at_end";
-
-/// The spelling of the verdict note of a line of an overran slot, the variant
-/// `VerdictNote::SlotOverrun` package SLOT-N2 adds after `stimulus_unconfirmed`.
-pub const SLOT_OVERRUN: &str = "slot_overrun";
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Mode, VerdictNote};
 
-    /// Each label reads back from its spelling and the spellings are the contract's; the two
-    /// spellings version 6 adds to older labels are free in them. Catches a spelling typed
-    /// otherwise than `hbs_record.md` ("기록 판 6"), two labels sharing one, and a new spelling
-    /// that an older label already reads (it would fold a version 6 line as an older one).
+    /// Each label reads back from its spelling and the spellings are the contract's, and the
+    /// two spellings version 6 adds to older labels read as the new variants. Catches a spelling
+    /// typed otherwise than `hbs_record.md` ("기록 판 6"), two labels sharing one, and a new
+    /// variant that reads as an older spelling.
     #[test]
     fn the_spellings_of_version_6_are_the_contracts() {
         let anchors: Vec<&str> = SlotAnchor::ALL.iter().map(SlotAnchor::as_str).collect();
@@ -145,7 +138,12 @@ mod tests {
         for cause in OverrunCause::ALL {
             assert_eq!(OverrunCause::parse(cause.as_str()), Some(cause));
         }
-        assert_eq!(Mode::parse(EXPECT_AT_END), None);
-        assert_eq!(VerdictNote::parse(SLOT_OVERRUN), None);
+        assert_eq!(Mode::parse("expect_at_end"), Some(Mode::ExpectAtEnd));
+        assert_eq!(Mode::ExpectAtEnd.as_str(), "expect_at_end");
+        assert_eq!(
+            VerdictNote::parse("slot_overrun"),
+            Some(VerdictNote::SlotOverrun)
+        );
+        assert_eq!(VerdictNote::SlotOverrun.as_str(), "slot_overrun");
     }
 }

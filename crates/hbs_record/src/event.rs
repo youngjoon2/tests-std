@@ -42,13 +42,19 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// [`VerdictEvent::computed_from`]). Package LB-N added the two layers of a bench run's bench to
 /// the header's inputs ([`InputKind::Bench`], [`InputKind::BenchLocal`]) and the layer of each
 /// value of its devices ([`DeviceIdentity::layer`]). A record of version 5 that uses none of them
-/// has the bytes of version 4 but the header's `record`.
-pub const RECORD_VERSION: u32 = 5;
+/// has the bytes of version 4 but the header's `record`. Version 6 (contract change SLOT-C,
+/// package SLOT-N2, ADR 0067; `hbs_record.md`, "기록 판 6") adds a step's slot: the line `slot`
+/// ([`EventBody::Slot`]), the place of an ordered expectation's line
+/// ([`VerdictEvent::ordinal`]), the lateness of an end read ([`VerdictEvent::read_late`]), the
+/// mode [`Mode::ExpectAtEnd`] and the note [`VerdictNote::SlotOverrun`]. None of them stands in a
+/// record of version 1 to 5; a record of version 6 without a slot has the bytes of version 5 but
+/// the header's `record`.
+pub const RECORD_VERSION: u32 = 6;
 
-/// The record versions the fold reads: versions 1 to 4 as before and this version. A line that
+/// The record versions the fold reads: versions 1 to 5 as before and this version. A line that
 /// only a later version has stands nowhere in a record of an earlier one (`hbs_record.md`,
 /// FX-STOP section); each version has every line of the one before.
-pub const RECORD_VERSIONS_READ: [u32; 5] = [1, 2, 3, 4, RECORD_VERSION];
+pub const RECORD_VERSIONS_READ: [u32; 6] = [1, 2, 3, 4, 5, RECORD_VERSION];
 
 /// The first line of a record. Members `tool.version`, `run`, `started_utc` and
 /// `inputs[].path` change from run to run; a reference record holds `*` there.
@@ -1058,6 +1064,9 @@ pub enum Mode {
     WaitUntil,
     /// An `ask` (record version 4, FX-ASK1): its `ask` line holds the question and the answer.
     Ask,
+    /// An end read `expect C at end` (record version 6, ADR 0067): one read at the slot's
+    /// nominal end.
+    ExpectAtEnd,
 }
 
 spellings!(Mode {
@@ -1069,6 +1078,7 @@ spellings!(Mode {
     Let => "let",
     WaitUntil => "wait_until",
     Ask => "ask",
+    ExpectAtEnd => "expect_at_end",
 });
 
 /// A note a verdict line carries beside its verdict.
@@ -1076,10 +1086,14 @@ spellings!(Mode {
 pub enum VerdictNote {
     /// The stimulus of the window was not confirmed (annex C E7).
     StimulusUnconfirmed,
+    /// The line's slot did not keep its time (record version 6, ADR 0067 decision 4): a
+    /// warning beside the verdict, which it does not change.
+    SlotOverrun,
 }
 
 spellings!(VerdictNote {
     StimulusUnconfirmed => "stimulus_unconfirmed",
+    SlotOverrun => "slot_overrun",
 });
 
 /// A verdict line: the result of one judging line.
@@ -1089,6 +1103,9 @@ pub struct VerdictEvent {
     /// A planned line inside a scope that was never entered. `step` names its open owner.
     pub unrun: Option<UnrunPlan>,
     pub mode: Mode,
+    /// Record version 6 (ADR 0067): the place of a line of an ordered expectation, from 1 (its
+    /// head line is 1). Only with the mode [`Mode::Expect`].
+    pub ordinal: Option<u32>,
     /// The judgment interval of the window. `None` outside a window.
     pub window: Option<TimeSpan>,
     pub evidence: Option<TimeInterval>,
@@ -1104,6 +1121,9 @@ pub struct VerdictEvent {
     /// The longest distance between samples, in ns. `None` when no sample exists and outside
     /// a window.
     pub gap: Option<u64>,
+    /// Record version 6 (ADR 0067): how far the request of an end read came after the slot's
+    /// nominal end, in ns (0 included). Only with the mode [`Mode::ExpectAtEnd`].
+    pub read_late: Option<u64>,
     pub verdict: Verdict,
     /// The `for` length of a held condition, in ns.
     pub hold: Option<u64>,
@@ -1407,6 +1427,9 @@ pub enum EventBody {
     /// Record version 5 (ADR 0058): a test whose verdict the run suite's stop policy names
     /// ended; the suite's selected tests after it are not run.
     SuiteStop(crate::version5::SuiteStopEvent),
+    /// Record version 6 (ADR 0067): a step's slot ended. It stands after the slot's verdict
+    /// lines and right before the step's `leave`.
+    Slot(crate::version6::SlotEvent),
 }
 
 /// A session request has no authored step. Each outcome appends a new line.

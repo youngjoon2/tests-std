@@ -86,7 +86,7 @@ fn a_deciding_line_in_a_file_the_header_does_not_list_has_no_text_and_the_report
     let asked = RefCell::new(Vec::new());
     let csv = export(&header, &run, ExportFormat::Csv, copies(&asked, true))
         .unwrap_or_else(|error| panic!("{error:?}"));
-    assert!(csv.ends_with(",10,,0.25 A,measured\r\n"), "{csv}");
+    assert!(csv.ends_with(",10,,0.25 A,measured,\r\n"), "{csv}");
     let xml = export(&header, &run, ExportFormat::Junit, copies(&asked, true))
         .unwrap_or_else(|error| panic!("{error:?}"));
     assert!(
@@ -165,7 +165,7 @@ fn a_deciding_line_in_a_file_the_header_lists_still_needs_its_copy() {
     let csv = export(&header, &run, ExportFormat::Csv, copies(&asked, true))
         .unwrap_or_else(|error| panic!("{error:?}"));
     assert!(
-        csv.ends_with(",10,expect meter.dcv in $lo .. $hi,0.25 A,measured\r\n"),
+        csv.ends_with(",10,expect meter.dcv in $lo .. $hi,0.25 A,measured,\r\n"),
         "{csv}"
     );
     run.tests[0]

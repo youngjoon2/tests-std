@@ -77,6 +77,11 @@ fn two_run_folders_export_as_one_report() {
     );
     let (a, b) = (no_verdict.into_os_string(), bench_end.into_os_string());
     for (format, expected) in [("junit", TWO_XML), ("csv", TWO_CSV)] {
+        // The hand reports are of export version 2: version 3 adds its warnings (SLOT-N2).
+        let expected = hbs_record::fixtures::export_v3_of_v2(
+            std::str::from_utf8(expected).unwrap_or_else(|e| panic!("{e}")),
+        )
+        .into_bytes();
         let format = word(format);
         let alone: Vec<Vec<u8>> = [&a, &b]
             .map(|folder| {
@@ -106,7 +111,7 @@ fn two_run_folders_export_as_one_report() {
             );
             assert_eq!(
                 String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(expected)
+                String::from_utf8_lossy(&expected)
             );
             assert_eq!(out.stdout, expected);
             if lang != Some("ko") {
@@ -135,7 +140,10 @@ fn two_run_folders_export_as_one_report() {
         .split_once("\r\n")
         .unwrap();
     assert!(hbs_record::fixtures::LINES_SIM_LOST_CUT.starts_with(&format!("{head}\r\n")));
-    let expected = format!("{}{rows}", hbs_record::fixtures::LINES_SIM_LOST_CUT);
+    let expected = hbs_record::fixtures::line_export_v2_of_v1(
+        &format!("{}{rows}", hbs_record::fixtures::LINES_SIM_LOST_CUT),
+        &[],
+    );
     let out = hbs(
         &cwd,
         None,

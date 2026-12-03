@@ -22,7 +22,23 @@ use std::collections::HashMap;
 /// that cut its test decides it when no verdict line before it has the test's verdict, with its
 /// answer and the same origin (judgment C2); the reasons `no_operator` and `operator_timeout`
 /// stand where any reason does.
-pub const EXPORT_VERSION: u32 = 2;
+///
+/// Version 3 (contract change SLOT-C, package SLOT-N2, ADR 0067; `hbs_record.md`, "기록 판 6"):
+/// the warnings of a test, each slot of it that did not keep its time ([`slot_warning`]), in
+/// record order: the CSV column `warnings` (joined by `;`) and, in JUnit, a `<properties>` first
+/// in the test case with one `<property name="warning">` each. A warning changes no verdict.
+pub const EXPORT_VERSION: u32 = 3;
+
+/// The text of one warning of a test in a report (export version 3): an overran slot as
+/// `slot_overrun:<slot line>:<overrun in ns>:<cause>` (`fixtures/s13/slot/export/headers.txt`).
+pub(crate) fn slot_warning(step: &StepRef, overrun: &crate::version6::Overrun) -> String {
+    format!(
+        "slot_overrun:{}:{}:{}",
+        step.line,
+        overrun.by,
+        overrun.cause.as_str()
+    )
+}
 
 /// The origin cell of an `ask` line in a report (record version 4, FX-ASK1): the person's answer
 /// (사람의 답). It is the line kind's, not a device origin's (`hbs_schema::Origin` has no such
@@ -165,6 +181,8 @@ struct Row<'a> {
     checks: Option<u32>,
     outcome: Outcome<'a>,
     evidence: Option<Evidence>,
+    /// The test's warnings (export version 3): its overran slots, in record order.
+    warnings: Vec<String>,
 }
 
 /// The deciding line of a test that failed, was inconclusive or erred ([`deciding_line`]).
@@ -513,6 +531,11 @@ pub fn export(
                 checks: Some(t.checks),
                 outcome: test_outcome(t),
                 evidence,
+                warnings: t
+                    .slot_overruns
+                    .iter()
+                    .map(|(step, overrun)| slot_warning(step, overrun))
+                    .collect(),
             })
         })
         .collect::<Result<_, ExportError>>()?;
@@ -537,8 +560,23 @@ pub fn export(
             checks: Some(0),
             outcome: not_run_outcome(t),
             evidence: None,
+            warnings: Vec::new(),
         });
     }
+    // The run's warnings (round 3 of package SLOT-N2): the overran slots of a run suite's and
+    // of each file's setup and teardown, the suite's first. In CSV they are the `[run]` row's,
+    // a row of its own when the run has no issue; in JUnit they are properties of the suite.
+    let run_warnings: Vec<String> = run
+        .suite_scope
+        .iter()
+        .chain(run.files.iter())
+        .flat_map(|file| file.slot_overruns.iter())
+        .map(|(step, overrun)| slot_warning(step, overrun))
+        .collect();
+    let csv_warnings = || match format {
+        ExportFormat::Csv => run_warnings.clone(),
+        ExportFormat::Junit => Vec::new(),
+    };
     if let Some((empty, reason)) = &issues {
         rows.push(Row {
             file: "",
@@ -547,6 +585,7 @@ pub fn export(
             line: None,
             checks: None,
             evidence: None,
+            warnings: csv_warnings(),
             outcome: if *empty {
                 Outcome {
                     kind: "skipped",
@@ -561,13 +600,33 @@ pub fn export(
                 }
             },
         });
+    } else if format == ExportFormat::Csv && !run_warnings.is_empty() {
+        rows.push(Row {
+            file: "",
+            title: "[run]",
+            id: None,
+            line: None,
+            checks: None,
+            evidence: None,
+            warnings: csv_warnings(),
+            outcome: Outcome {
+                kind: "",
+                word: "",
+                reason: "",
+            },
+        });
     }
     match format {
-        ExportFormat::Junit => junit(header, run.rehearsal, &rows),
+        ExportFormat::Junit => junit(header, run.rehearsal, &rows, &run_warnings),
         ExportFormat::Csv => Ok(csv(header, run.rehearsal, &rows)),
     }
 }
-fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, ExportError> {
+fn junit(
+    header: &Header,
+    rehearsal: bool,
+    rows: &[Row<'_>],
+    run_warnings: &[String],
+) -> Result<String, ExportError> {
     let count = |kind| rows.iter().filter(|r| r.outcome.kind == kind).count();
     let mut out = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"hbs [{}]{}\" tests=\"{}\" failures=\"{}\" errors=\"{}\" skipped=\"{}\">\n  <properties>\n",
@@ -602,6 +661,9 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
     for (key, level) in verification(header) {
         property(&format!("verification.{key}"), level)?;
     }
+    for warning in run_warnings {
+        property("warning", warning)?;
+    }
     out.push_str("  </properties>\n");
     for r in rows {
         if let Some(id) = r.id {
@@ -622,11 +684,27 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
         if let (Some(line), Some(checks)) = (r.line, r.checks) {
             out.push_str(&format!(" line=\"{line}\" checks=\"{checks}\""));
         }
-        if r.outcome.kind.is_empty() {
+        if r.outcome.kind.is_empty() && r.warnings.is_empty() {
             out.push_str("/>\n");
+            continue;
+        }
+        out.push_str(">\n");
+        // Export version 3: the warnings of the test first, each a property.
+        if !r.warnings.is_empty() {
+            out.push_str("    <properties>\n");
+            for warning in &r.warnings {
+                out.push_str(&format!(
+                    "      <property name=\"warning\" value=\"{}\"/>\n",
+                    xml_attr(warning)?
+                ));
+            }
+            out.push_str("    </properties>\n");
+        }
+        if r.outcome.kind.is_empty() {
+            out.push_str("  </testcase>\n");
         } else {
             out.push_str(&format!(
-                ">\n    <{} type=\"{}\"",
+                "    <{} type=\"{}\"",
                 r.outcome.kind, r.outcome.word
             ));
             if !r.outcome.reason.is_empty() {
@@ -652,7 +730,7 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
     Ok(out)
 }
 fn csv(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> String {
-    const HEADER: &str = "export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin\r\n";
+    const HEADER: &str = "export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin,warnings\r\n";
     let mut out = String::from(HEADER);
     let levels = verification(header)
         .iter()
@@ -668,6 +746,7 @@ fn csv(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> String {
             .as_ref()
             .map(|e| e.line.to_string())
             .unwrap_or_default();
+        let warnings = r.warnings.join(";");
         csv_row(
             &mut out,
             &[
@@ -693,6 +772,7 @@ fn csv(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> String {
                     .and_then(|e| e.observed.as_deref())
                     .unwrap_or(""),
                 r.evidence.as_ref().and_then(|e| e.origin).unwrap_or(""),
+                &warnings,
             ],
         );
     }

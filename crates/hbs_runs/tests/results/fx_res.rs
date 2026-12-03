@@ -231,11 +231,17 @@ fn a_records_export_is_the_hand_reference_and_a_missing_input_copy_is_its_failur
     let record = fixtures::read_record(&folder).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         record.export(ExportFormat::Csv),
-        Ok(include_str!("../../../../fixtures/s7/stop/first-stop.csv").to_owned())
+        Ok(hbs_record::fixtures::export_v3_of_v2(include_str!(
+            "../../../../fixtures/s7/stop/first-stop.csv"
+        ))
+        .to_owned())
     );
     assert_eq!(
         record.export(ExportFormat::Junit),
-        Ok(include_str!("../../../../fixtures/s7/stop/first-stop.xml").to_owned())
+        Ok(hbs_record::fixtures::export_v3_of_v2(include_str!(
+            "../../../../fixtures/s7/stop/first-stop.xml"
+        ))
+        .to_owned())
     );
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }
@@ -269,7 +275,10 @@ async fn an_export_is_written_new_never_over_a_file_and_never_in_the_run_folder(
             runs.export_record(folder.into(), record, ExportFormat::Csv, path, replace, cx)
         })
     };
-    let csv = include_bytes!("../../../../fixtures/s7/stop/first-stop.csv");
+    let csv = hbs_record::fixtures::export_v3_of_v2(include_str!(
+        "../../../../fixtures/s7/stop/first-stop.csv"
+    ))
+    .into_bytes();
     let target = root.join("내보낸 기록.csv");
     export(&target, None, cx)
         .await

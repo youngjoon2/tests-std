@@ -2,6 +2,7 @@
 //! order; a member this version does not know is reported by its path, never consumed.
 
 use hbs_record::version5::{ComputedInput, SuiteHeader};
+use hbs_record::version6::{Overrun, OverrunCause, SlotAnchor, SlotEvent};
 use hbs_record::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
     FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause, ImageRef,
@@ -75,6 +76,7 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         }),
         "let" => EventBody::Let(r.binding(f)?),
         "resource" => EventBody::Resource(resource(f)?),
+        "slot" => EventBody::Slot(slot(f)?),
         "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"
         | "node_error" | "stop" | "not_run" | "run_end" | "ask" | "operator" | "suite_stop" => {
             stage_three::body(&r, &kind, f)?
@@ -610,6 +612,45 @@ fn mark(fields: &mut Fields<'_, '_>) -> Result<MarkEvent, WireError> {
         clock,
         outcome,
         detail: detail(fields)?,
+    })
+}
+
+/// A `slot` line (record version 6, `hbs_wire.md` "SLOT-C"): `held_to` and `overrun` never
+/// stand together, and the overrun names its line only when the lines or the next slot's
+/// preparation were late.
+fn slot(fields: &mut Fields<'_, '_>) -> Result<SlotEvent, WireError> {
+    let step = step(fields)?;
+    let length = fields.u64("length")?;
+    let anchor = fields.parsed("anchor", SlotAnchor::parse)?;
+    let nominal = read_span(fields.req("nominal")?, "nominal")?;
+    let lines_done = Nanos(fields.u64("lines_done")?);
+    let held_to = fields
+        .opt("held_to")
+        .map(|node| node.u64("held_to").map(Nanos))
+        .transpose()?;
+    let overrun = stage_three::optional(fields, "overrun", |fields| {
+        let by = fields.u64("by")?;
+        let cause = fields.parsed("cause", OverrunCause::parse)?;
+        let step = opt_step(fields)?;
+        let named = matches!(cause, OverrunCause::Lines | OverrunCause::Prepare);
+        if named != step.is_some() {
+            return Err(WireError::WrongType { field: "overrun" });
+        }
+        Ok(Overrun { by, cause, step })
+    })?;
+    if held_to.is_some() && overrun.is_some() {
+        return Err(WireError::WrongType { field: "held_to" });
+    }
+    let clock = fields.parsed("clock", ClockName::parse)?;
+    Ok(SlotEvent {
+        step,
+        length,
+        anchor,
+        nominal,
+        lines_done,
+        held_to,
+        overrun,
+        clock,
     })
 }
 
@@ -1205,6 +1246,14 @@ impl Reader<'_> {
             })
         })?;
         let mode = fields.parsed("mode", Mode::parse)?;
+        // Record version 6: the place of a line of an ordered expectation, from 1.
+        let ordinal = fields
+            .opt("ordinal")
+            .map(|node| match node.u32("ordinal")? {
+                0 => Err(WireError::WrongType { field: "ordinal" }),
+                ordinal => Ok(ordinal),
+            })
+            .transpose()?;
         let window = span(fields, "window")?;
         let hold = fields
             .opt("hold")
@@ -1229,6 +1278,11 @@ impl Reader<'_> {
             .transpose()?;
         let samples = fields.u32("samples")?;
         let gap = fields.opt("gap").map(|node| node.u64("gap")).transpose()?;
+        // Record version 6: how late an end read's request came after the slot's end.
+        let read_late = fields
+            .opt("read_late")
+            .map(|node| node.u64("read_late"))
+            .transpose()?;
         let through = fields
             .opt("through")
             .map(|node| node.u64("through").map(Nanos))
@@ -1257,6 +1311,7 @@ impl Reader<'_> {
             unrun,
             step,
             mode,
+            ordinal,
             window,
             evidence,
             clock,
@@ -1265,6 +1320,7 @@ impl Reader<'_> {
             computed_from: computed_inputs(fields, "computed_from")?,
             samples,
             gap,
+            read_late,
             verdict,
             hold,
             through,

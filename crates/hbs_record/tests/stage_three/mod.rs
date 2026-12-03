@@ -64,7 +64,7 @@ fn streaming_fold_shares_results_and_file_scopes_preserve_their_roots() {
     assert_eq!(stream.finish(), fold(&events));
     let _: fn(&mut RecordFold, &Event) -> Result<(), FoldError> = RecordFold::push;
     let _: fn(RecordFold) -> Result<RunResult, FoldError> = RecordFold::finish;
-    assert_eq!(RECORD_VERSION, 5);
+    assert_eq!(RECORD_VERSION, 6);
     let events = fixtures::events_suite();
     let result = fold(&events).unwrap();
     assert!(!result.files.is_empty());

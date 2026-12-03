@@ -328,6 +328,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             unrun: None,
             step: at(5),
             mode: Mode::Always,
+            ordinal: None,
             window: None,
             evidence: None,
             clock: None,
@@ -336,6 +337,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             computed_from: None,
             samples: 12,
             gap: None,
+            read_late: None,
             verdict: Verdict::Fail,
             hold: None,
             through: None,
@@ -394,6 +396,7 @@ fn the_results_of_a_fold_hold_their_arguments() {
         line(),
         LineResult {
             evidence: None,
+            notes: Vec::new(),
             blocked_by: None,
             step: at(6),
             verdict: Verdict::Pass,
@@ -426,6 +429,7 @@ fn the_results_of_a_fold_hold_their_arguments() {
             stopped: None,
             cut_by: None,
             operator_cut: None,
+            slot_overruns: Vec::new(),
             suite_setup_failed: false,
         }
     );

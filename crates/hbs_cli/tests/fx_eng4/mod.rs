@@ -77,11 +77,15 @@ fn a_lost_port_of_hbs_run_leaves_the_next_test_unrun_shown_folded_and_exported()
     for (format, expected) in [
         (
             "csv",
-            include_str!("../../../../fixtures/s7/ends/port-lost.csv"),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/ends/port-lost.csv"
+            )),
         ),
         (
             "junit",
-            include_str!("../../../../fixtures/s7/ends/port-lost.xml"),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/ends/port-lost.xml"
+            )),
         ),
     ] {
         let args = [

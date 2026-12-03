@@ -1831,7 +1831,7 @@ pub fn time_header(csv: &TextDocument) -> Option<TimeHeader>;
 SLOT-C가 둔 것(`hbs_plan::step_slot`, 계약 25의 평범한 자료. 아래 「SLOT-N1」이 고친 곳이 있다):
 
 ```rust
-pub struct StepSlot { pub source: SourceMap, pub length: PlanValue, pub anchor: PlannedAnchor, pub entries: Vec<SlotEntry> }
+pub struct StepSlot { pub step: StepRef /* SLOT-N2 */, pub source: SourceMap, pub length: PlanValue, pub anchor: PlannedAnchor, pub entries: Vec<SlotEntry> }
 pub enum PlannedAnchor { Start, Grid }                                      // + Copy
 pub enum SlotEntry { Observer(Observer), Ordered(OrderedExpect), EndRead(EndRead), Let(PlanLet) }
 pub struct OrderedExpect { pub key: ObservedKey, pub lines: Vec<Observer> }  // 머리 줄이 먼저, 그다음 then 줄
@@ -1873,7 +1873,7 @@ SLOT-C 뒤의 단계(해석기가 새 줄을 읽지 않던 때)는 끝났다. �
 - **결합.** `PlanStep::slot`이 선다(`step_block`). 슬롯 아래 줄은 창의 줄과 같은 함수(`observe.rs`의 `entries`, 창이면 닻이 있고 슬롯이면 없다)로 묶는다. 그래서 `window-from-send`, `stimulus-unconfirmed`는 슬롯 아래에 서지 않고 `needs-hold`는 선다. 길이가 묶이지 않거나 `slot-length`이면 그 step에는 노드가 없다(줄의 지적이 까닭을 말한다). 일곱 종류가 위 표와 4.12절의 표대로 선다.
 - **기준점.** 목록(테스트 본문, step, 그룹 본문, 반복 본문)의 줄을 묶을 때 바로 앞의 계획 노드가 슬롯이 있는 step이면 `Grid`다(`Binder::listed_line`). 계획 노드가 없는 줄(묶이지 않은 줄)은 세지 않는다.
 - **`observed_key`.** 골격의 `StepSlotError`(갈래 `NotInThisStage` 하나)를 지웠고 `observed_key(reading: &ObservedReading) -> ObservedKey`다. 열쇠의 인자는 `ObservedReading::args` 전부(사건의 거르는 인자, 파생 읽기는 그 입력)이고, 값은 해석한 값(`PlanValue::Literal`; `$dut.` 값과 선언된 기본값도 그 값)이며, 차례는 이름의 차례다. `ObservedReading`은 쓴 차례와 기본값을 지닐 뿐 선언의 차례를 모르므로, 쓴 차례가 달라도 같은 열쇠가 되게 한 차례로 줄 세운다.
-- **계획 글.** `step` 노드 아래 첫 줄 `step_slot <값> (start | grid)`, 그 아래 슬롯의 줄(판정 줄, 순서 기대의 머리 줄과 그 아래 `then <관측> <자리>`, `expect <관측> at end <자리>`, `let`). `step_slot` 줄에는 자리가 없다: `StepSlot`은 그 줄의 원천 위치만 지니고 단계 참조를 지니지 않는다.
+- **계획 글.** `step` 노드 아래 첫 줄 `step_slot <값> (start | grid)`, 그 아래 슬롯의 줄(판정 줄, 순서 기대의 머리 줄과 그 아래 `then <관측> <자리>`, `expect <관측> at end <자리>`, `let`). `step_slot` 줄에는 자리가 없다: `StepSlot`은 그 줄의 원천 위치만 지니고 단계 참조를 지니지 않았다(SLOT-N2가 `step`을 더했고 계획 글은 그대로다).
 - **사전 점검.** 슬롯 아래 줄이 읽는 것(판정 줄, 순서 기대의 줄, 끝 읽기, `let`)도 줄이 쓰는 멤버다(6.2절의 쌍둥이 항목 점검). 시험: `tests/preflight`의 `a_reading_under_a_slot_without_an_entry_cannot_simulate`.
 - **완성.** `slot`은 step의 첫 줄 자리에서만, `then`은 창이나 슬롯 아래의 `for`·`at end` 없는 사건 `expect` 아래에서만 낸다(사건인지는 역할 타입의 읽기 선언으로 본다). 슬롯 아래 조건은 창 안의 조건처럼 사건도 낸다. 키워드 폼(`form/keyword.rs`)은 `slot`(길이)과 `then`(조건)의 폼을 준다.
 
@@ -1881,8 +1881,14 @@ SLOT-C 뒤의 단계(해석기가 새 줄을 읽지 않던 때)는 끝났다. �
 
 - **`WindowEntry::Ordered`.** `within` 아래의 순서 기대가 창의 항목이다. 계획 글은 창 아래에 머리 줄, 그 아래 `then` 줄이다. 사전 점검은 그 줄들이 읽는 것도 센다.
 - **투영의 슬롯.** `ProjectedKind::Step { title, slot: Option<ProjectedSlot>, parts }`이다. `ProjectedSlot { source, length: Length, anchor: PlannedAnchor, from: Length, marks: Vec<ProjectedMark> }`의 `from`은 사슬의 첫 슬롯의 시작에서 이 슬롯의 시작까지다: `Start`는 0, `Grid`는 같은 목록의 바로 앞 부분(슬롯 step)의 `from`과 길이의 합이고, 둘 가운데 모르는 것이 있으면 그 처음의 까닭으로 `Unknown`이다. `marks`는 슬롯 아래 줄 차례이고, 순서 기대는 줄마다 표식 하나다. `MarkMode`의 두 갈래: `Ordered { ordinal: u32 }`(순서 기대의 k번째 줄, 머리 줄이 1. 창의 순서 기대도 이 갈래다), `EndRead`(끝 읽기). 시험: `tests/slot_plan`의 `the_projection_of_the_slots_is_the_hand_timeline`(`slot.timeline`의 다섯 칸 모두).
-- **단계 거부 `not-in-this-stage`(이 단계에 없음).** SLOT-N2가 병합되기 전까지 엔진은 슬롯, 순서 기대, 끝 읽기를 돌리지 않는다. 그래서 결합이 묶인 `slot` 줄마다(그 노드 범위), 그리고 `within` 아래 순서 기대의 머리 `expect` 줄마다(그 노드 범위) 오류 `not-in-this-stage`(`PlanKind::NotInThisStage`, 층 `binding`)를 낸다. 끝 읽기는 슬롯 아래에만 서므로 그 슬롯의 지적이 덮는다. 글은 `쓸 수 없음(이 단계에 없음): 엔진이 슬롯 시간, 순서 기대, 끝 읽기를 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다`(고정 낱말 `쓸 수 없음(이유)`, 이유는 단계 표지의 낱말). 오류이므로 `into_runnable`이 거부하고, 돌 수 있는 계획을 받는 모든 길(시뮬레이션, 벤치, 디버그, 사전 점검)이 시작하지 않으며 `hbs run`은 그 진단으로 `refused` 줄을 쓴다(6.1절). 이름은 단계 골격의 표지 `NotInThisStage`(`tools/policy/names.json`의 `stageStubMarker`)이므로 단계 끝의 전체 gate가 그것이 남지 않았는지 본다. 엔진도 그런 계획을 받으면 시작하지 않는다(`hbs_engine.md`의 「SLOT-C」). **SLOT-N2가 슬롯을 돌리면서 이 종류와 그 거부를 없앤다.** 구조 편집(`hbs_workspace`의 삽입 검사)은 이 종류를 넣은 줄의 오류로 세지 않는다: 쓰는 것은 되고 문제 목록이 거부를 보인다. 시험: `tests/slot_plan`의 `a_plan_with_a_slot_or_an_ordered_expectation_is_not_in_this_stage`, `hbs_engine`의 `tests/fitting`의 `a_plan_with_a_slot_is_not_in_this_stage`. `plan-refused.diag`(SLOT-C의 손 기준)는 이 종류를 들지 않으므로 그 시험은 이 종류를 빼고 견준다.
+- **단계 거부 `not-in-this-stage`(이 단계에 없음). SLOT-N2가 없앴다(아래 「SLOT-N2」).** SLOT-N2가 병합되기 전까지 엔진은 슬롯, 순서 기대, 끝 읽기를 돌리지 않는다. 그래서 결합이 묶인 `slot` 줄마다(그 노드 범위), 그리고 `within` 아래 순서 기대의 머리 `expect` 줄마다(그 노드 범위) 오류 `not-in-this-stage`(`PlanKind::NotInThisStage`, 층 `binding`)를 낸다. 끝 읽기는 슬롯 아래에만 서므로 그 슬롯의 지적이 덮는다. 글은 `쓸 수 없음(이 단계에 없음): 엔진이 슬롯 시간, 순서 기대, 끝 읽기를 아직 돌리지 않는다. 이 계획은 어느 대상에서도 시작하지 않는다`(고정 낱말 `쓸 수 없음(이유)`, 이유는 단계 표지의 낱말). 오류이므로 `into_runnable`이 거부하고, 돌 수 있는 계획을 받는 모든 길(시뮬레이션, 벤치, 디버그, 사전 점검)이 시작하지 않으며 `hbs run`은 그 진단으로 `refused` 줄을 쓴다(6.1절). 이름은 단계 골격의 표지 `NotInThisStage`(`tools/policy/names.json`의 `stageStubMarker`)이므로 단계 끝의 전체 gate가 그것이 남지 않았는지 본다. 엔진도 그런 계획을 받으면 시작하지 않는다(`hbs_engine.md`의 「SLOT-C」). **SLOT-N2가 슬롯을 돌리면서 이 종류와 그 거부를 없앤다.** 구조 편집(`hbs_workspace`의 삽입 검사)은 이 종류를 넣은 줄의 오류로 세지 않는다: 쓰는 것은 되고 문제 목록이 거부를 보인다. 시험: `tests/slot_plan`의 `a_plan_with_a_slot_or_an_ordered_expectation_is_not_in_this_stage`, `hbs_engine`의 `tests/fitting`의 `a_plan_with_a_slot_is_not_in_this_stage`. `plan-refused.diag`(SLOT-C의 손 기준)는 이 종류를 들지 않으므로 그 시험은 이 종류를 빼고 견준다.
 
+### SLOT-N2 (엔진이 슬롯을 돌림)
+
+- **단계 거부를 없앰.** `PlanKind::NotInThisStage`(철자 `not-in-this-stage`)와 그 글을 없앴다. 슬롯, 순서 기대, 끝 읽기가 든 계획은 다른 지적이 없으면 돌 수 있다(`into_runnable`). 종류는 85개다. 구조 편집의 삽입 검사가 이 종류를 빼던 예외도 없앴다(`hbs_workspace`의 `form/author.rs`).
+- **`StepSlot::step`.** `slot` 줄 자체의 단계 참조(`StepRef`: 그 step의 경로와 `slot` 줄의 줄 번호)다. 엔진이 기록의 `slot` 줄과 넘김 `prepare`의 `overrun.step`에 그 값을 쓴다. 결합이 줄의 자리를 정하는 함수(`place`)가 원천 위치와 함께 준다.
+- **시험의 픽스처.** `fixtures::runnable_despite_findings`(지적이 있어도 돌 수 있는 계획을 만들던 도움, 엔진의 단계 거부 시험만 썼다)를 없앴다.
+- 시험: `tests/slot_plan`의 `a_plan_with_a_slot_or_an_ordered_expectation_is_runnable`(손 파일 `syntax/slot.hbt`가 `uses`의 타입으로 묶여 오류도 풀리지 않은 것도 없음. 손 파일 `csv/d_same_slot.hbt`가 프로필 `gw`로 지적 없이 묶여 돌 수 있음).
 ### 손 기준과 시험
 
 | 파일 | 판 | 무엇 |

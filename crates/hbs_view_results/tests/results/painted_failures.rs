@@ -22,6 +22,7 @@ fn result_tree_gives_failures_and_every_recorded_end_their_distinct_words(
         setup_failed: true,
         cleanup_failed: true,
         engine_released: true,
+        slot_overruns: Vec::new(),
         setup: None,
         teardown: None,
     });

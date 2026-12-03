@@ -65,7 +65,10 @@ fn the_line_report_of_hand_records_of_versions_1_and_3_is_the_hand_report() {
                 "fixtures/s2/example/tests/suite.hbt",
                 "c5df6e40b9c880d5b10bc9723c612221bae45086bdbd5caf806008a3f2b1f5c2",
             ),
-            hbs_record::fixtures::LINES_SUITE,
+            hbs_record::fixtures::line_export_v2_of_v1(
+                hbs_record::fixtures::LINES_SUITE,
+                &[(27, "stimulus_unconfirmed")],
+            ),
         ),
         (
             stored(
@@ -75,7 +78,10 @@ fn the_line_report_of_hand_records_of_versions_1_and_3_is_the_hand_report() {
                 "fixtures/s1/project/tests/pass.hbt",
                 "c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e",
             ),
-            hbs_record::fixtures::LINES_SIM_LOST_CUT,
+            hbs_record::fixtures::line_export_v2_of_v1(
+                hbs_record::fixtures::LINES_SIM_LOST_CUT,
+                &[],
+            ),
         ),
         (
             stored(
@@ -85,7 +91,7 @@ fn the_line_report_of_hand_records_of_versions_1_and_3_is_the_hand_report() {
                 "fixtures/s9/measurements/rails.hbt",
                 "e2f088cbd2776c5e3929951ea3876f1b7d37fe6f42d5a4b60690e20ec0d1bb26",
             ),
-            hbs_record::fixtures::LINES_RAILS,
+            hbs_record::fixtures::line_export_v2_of_v1(hbs_record::fixtures::LINES_RAILS, &[]),
         ),
     ];
     for (folder, expected) in cases {
@@ -162,7 +168,10 @@ fn a_real_run_of_the_rails_test_gives_the_hand_report_of_its_record() {
         &project,
     );
     assert_eq!(report.exit_code, Some(0), "{}", text(&report.stderr));
-    assert_eq!(text(&report.stdout), hbs_record::fixtures::LINES_RAILS);
+    assert_eq!(
+        text(&report.stdout),
+        hbs_record::fixtures::line_export_v2_of_v1(hbs_record::fixtures::LINES_RAILS, &[])
+    );
 }
 
 /// The report of export version 2 of the same record is still its own format beside the new

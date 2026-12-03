@@ -20,6 +20,7 @@ use hbs_script::CompareOp;
 
 use crate::judge::{self, Holds, Judgement, Span, Valued};
 use crate::port::StreamItem;
+use crate::slot::{KeyedEvent, Placement, place_ordered};
 use crate::value::{Test, Unfilled};
 
 // ----- subscriptions -----
@@ -90,7 +91,45 @@ pub(crate) enum EventKind {
     Never,
     /// `let` in a window (X2): the first item inside that passes the filter gives the value.
     Let,
+    /// An ordered expectation (ADR 0067, assumption A2): the k-th item of the key inside the
+    /// judging interval judges the k-th of its lines ([`OrderedPart`]).
+    Ordered,
 }
+
+/// One line of an ordered expectation: its step, its test and the origin of an operand on a
+/// weak ground (X3). The head line is the first.
+#[derive(Clone, Debug)]
+pub(crate) struct OrderedPart {
+    pub(crate) step: StepRef,
+    pub(crate) test: Test,
+    pub(crate) weak: Option<Origin>,
+}
+
+/// An item of an ordered expectation's key inside or across its judging interval: what the
+/// line of its place is judged on. `value` is `None` when the item lacks the chosen field.
+#[derive(Clone, Debug)]
+struct KeyedItem {
+    evidence: TimeInterval,
+    value: Option<Value>,
+    origin: Origin,
+}
+
+/// An item that came after a line's barrier and before its window opened, held until the window
+/// is known (a slot's line, whose start may be before the instant it opens; an ordered
+/// expectation, which counts every item of its window): its evidence and the item as the line
+/// takes it, and the watermark with it.
+#[derive(Clone, Debug)]
+struct HeldItem {
+    evidence: TimeInterval,
+    item: StreamItem,
+    watermark: Option<Nanos>,
+    at: Nanos,
+}
+
+/// The most items a line holds before its window opens (a code constant, section 16.16: the
+/// memory of a line is bounded). One more breaks its coverage: the line can no longer say what
+/// came, and it is inconclusive (observation gap), never judged on a part of the items.
+pub(crate) const MAX_HELD_ITEMS: usize = 4096;
 
 /// Where the arming of a line stands.
 #[derive(Clone, Copy, Debug)]
@@ -149,11 +188,13 @@ struct Early {
     weak: Option<Origin>,
 }
 
-/// What a line's judging gave: its verdict line, or the value a `let` got.
+/// What a line's judging gave: its verdict line, or the value a `let` got, or the verdict lines
+/// of the lines of an ordered expectation, in line order.
 #[derive(Clone, Debug)]
 pub(crate) enum Outcome {
     Judged(Judgement),
     Valued(Valued),
+    Ordered(Vec<(StepRef, Judgement)>),
 }
 
 /// How the line of a derived reading takes its items (section 3.1, `hbs_catalog::extract`):
@@ -260,6 +301,10 @@ pub(crate) struct EventLine {
     seen: bool,
     /// The coverage broke (E5): a gap of `seq`, or an item not understood, after the barrier.
     broken: bool,
+    /// The number of the key's items of an ordered expectation taken before the coverage broke:
+    /// the places they fill stand, the places after them are not observed (ADR 0067, "그
+    /// 자리부터"; round 3 of package SLOT-N2).
+    keyed_before_break: Option<usize>,
     decided: bool,
     early: Option<Early>,
     /// An `expect`: the origin of the last item inside or across its judging interval that was
@@ -270,6 +315,19 @@ pub(crate) struct EventLine {
     derive: Option<Derive>,
     /// The last item after the barrier whose value the extractor could not read.
     unread: Option<Unread>,
+    /// The lines of an ordered expectation, head first; empty for any other kind.
+    parts: Vec<OrderedPart>,
+    /// The key's items of an ordered expectation inside or across its judging interval, in
+    /// stream order, at most one per line (assumption A3).
+    keyed: Vec<KeyedItem>,
+    /// The items held until the window opens ([`HeldItem`]): `Some` for a line whose window start
+    /// is not known when it is armed, until the window opens.
+    held: Option<Vec<HeldItem>>,
+    /// A line of a step's slot (ADR 0067): what it decides is kept for the slot's end
+    /// ([`EventLine::kept`]), not written at once.
+    pub(crate) deferred: bool,
+    /// What a deferred line decided.
+    pub(crate) kept: Option<Outcome>,
 }
 
 /// The value of an item's field.
@@ -327,12 +385,48 @@ impl EventLine {
             samples: 0,
             seen: false,
             broken: false,
+            keyed_before_break: None,
             decided: false,
             early: None,
             weak_seen: None,
             derive: None,
             unread: None,
+            parts: Vec::new(),
+            keyed: Vec::new(),
+            held: None,
+            deferred: false,
+            kept: None,
         }
+    }
+
+    /// The line of an ordered expectation (ADR 0067): `parts` are its lines, head first; its
+    /// items are held until its window opens, as every one of them may count.
+    pub(crate) fn ordered(mut self, parts: Vec<OrderedPart>) -> EventLine {
+        self.parts = parts;
+        self.held = Some(Vec::new());
+        self
+    }
+
+    /// A line of a step's slot (ADR 0067): it may be armed before the slot's start is known (the
+    /// grid prepares the next slot before the hold), so its items are held until its window
+    /// opens, and what it decides is kept for the slot's end.
+    pub(crate) fn in_slot(mut self) -> EventLine {
+        self.deferred = true;
+        self.held.get_or_insert_with(Vec::new);
+        self
+    }
+
+    /// Every verdict line the line gives, with its mode, in line order: one, or one per line of
+    /// an ordered expectation.
+    pub(crate) fn verdict_lines(&self) -> Vec<(StepRef, Mode)> {
+        if self.kind == EventKind::Ordered {
+            return self
+                .parts
+                .iter()
+                .map(|part| (part.step.clone(), Mode::Expect))
+                .collect();
+        }
+        vec![(self.step.clone(), self.mode)]
     }
 
     /// The line of a derived reading: it subscribes `derive.from` and takes its items from that
@@ -387,17 +481,38 @@ impl EventLine {
         self.span.map(|span| span.start)
     }
 
-    pub(crate) fn pause(&mut self, now: Nanos) -> Option<Judgement> {
+    pub(crate) fn pause(&mut self, now: Nanos) -> Option<Outcome> {
         (!self.decided).then(|| {
-            self.judged(
+            self.every_line(
                 Verdict::Inconclusive(InconclusiveReason::PausedInWindow),
-                None,
-                None,
-                None,
                 None,
                 now,
             )
         })
+    }
+
+    /// The line judged now with `verdict` and nothing else: every line of an ordered
+    /// expectation alike.
+    fn every_line(&mut self, verdict: Verdict, through: Option<Nanos>, at: Nanos) -> Outcome {
+        let judged = self.judged(verdict, None, None, None, through, at);
+        if self.kind != EventKind::Ordered {
+            return Outcome::Judged(judged);
+        }
+        Outcome::Ordered(
+            self.parts
+                .iter()
+                .zip(1u32..)
+                .map(|(part, ordinal)| {
+                    (
+                        part.step.clone(),
+                        Judgement {
+                            ordinal: Some(ordinal),
+                            ..judged.clone()
+                        },
+                    )
+                })
+                .collect(),
+        )
     }
 
     /// The end of the judging interval, once the window is open.
@@ -439,6 +554,14 @@ impl EventLine {
         }
     }
 
+    /// The coverage of the line broke (E5): what it took before stays, nothing after is known.
+    fn break_coverage(&mut self) {
+        if !self.broken {
+            self.broken = true;
+            self.keyed_before_break = Some(self.keyed.len());
+        }
+    }
+
     /// A message of the line's stream came: a gap of `seq` (B12) or an item not understood
     /// after the barrier breaks the coverage (E5); a message numbered after the barrier is
     /// something seen (E6).
@@ -450,12 +573,12 @@ impl EventLine {
             return;
         };
         if gap {
-            self.broken = true;
+            self.break_coverage();
         }
         if seq > mark_seq {
             self.seen = true;
             if raw {
-                self.broken = true;
+                self.break_coverage();
             }
         }
     }
@@ -469,16 +592,26 @@ impl EventLine {
         match self.arm {
             // No stream, so no watermark (`hbs_record.md` 16.5, reading 4).
             Arm::NoStream => {
-                return Some(Outcome::Judged(
-                    self.judged(gap, None, None, None, None, span.start),
-                ));
+                self.held = None;
+                return Some(self.every_line(gap, None, span.start));
             }
             Arm::NoBarrier | Arm::Waiting => {
-                return Some(Outcome::Judged(
-                    self.judged(gap, None, None, None, watermark, span.start),
-                ));
+                self.held = None;
+                return Some(self.every_line(gap, watermark, span.start));
             }
             Arm::Armed { .. } => {}
+        }
+        // The items held while the window's start was not known count now, in order (a slot's
+        // line, an ordered expectation).
+        if let Some(held) = self.held.take() {
+            for item in held {
+                if let Some(outcome) =
+                    self.take(span, item.evidence, &item.item, item.watermark, item.at)
+                {
+                    return Some(outcome);
+                }
+            }
+            return None;
         }
         let early = self.early.take()?;
         if early.at != span.start {
@@ -574,52 +707,210 @@ impl EventLine {
             },
         };
         let watermark = self.above_barrier(watermark);
-        match self.span {
-            Some(span) => {
-                let mut samples = self.samples;
-                let found = self.found(span, evidence, item, &mut samples, watermark);
-                self.samples = samples;
-                self.outcome(found?, at)
-            }
-            None => {
-                // Held against a window that starts at the send instant of its action when that
-                // is known (D-2), else at the instant the item came, and that is not over before
-                // the answer.
-                let start = self.known_start.unwrap_or(at);
-                let early = self.early.get_or_insert(Early {
-                    at: start,
-                    samples: 0,
-                    found: None,
-                    weak: None,
+        if let Some(span) = self.span {
+            return self.take(span, evidence, item, watermark, at);
+        }
+        if let Some(held) = &mut self.held {
+            // Held until the window opens (a slot's line, an ordered expectation). One more than
+            // the bound breaks the coverage: the line cannot say what came.
+            if held.len() < MAX_HELD_ITEMS {
+                held.push(HeldItem {
+                    evidence,
+                    item: item.clone(),
+                    watermark,
+                    at,
                 });
-                if early.at < start {
-                    // The items of the earlier instant came before the window.
-                    *early = Early {
-                        at: start,
-                        samples: 0,
-                        found: None,
-                        weak: None,
-                    };
-                }
-                if early.found.is_some() {
-                    return None;
-                }
-                let mut samples = early.samples;
-                let span = Span {
-                    start,
-                    end: OPEN_END,
-                };
-                let found = self.found(span, evidence, item, &mut samples, watermark);
-                if let Some(early) = &mut self.early {
-                    early.samples = samples;
-                    match found {
-                        Some(Found::Weak(origin)) => early.weak = Some(origin),
-                        found => early.found = found,
-                    }
-                }
-                None
+            } else {
+                self.break_coverage();
+            }
+            return None;
+        }
+        // Held against a window that starts at the send instant of its action when that
+        // is known (D-2), else at the instant the item came, and that is not over before
+        // the answer.
+        let start = self.known_start.unwrap_or(at);
+        let early = self.early.get_or_insert(Early {
+            at: start,
+            samples: 0,
+            found: None,
+            weak: None,
+        });
+        if early.at < start {
+            // The items of the earlier instant came before the window.
+            *early = Early {
+                at: start,
+                samples: 0,
+                found: None,
+                weak: None,
+            };
+        }
+        if early.found.is_some() {
+            return None;
+        }
+        let mut samples = early.samples;
+        let span = Span {
+            start,
+            end: OPEN_END,
+        };
+        let found = self.found(span, evidence, item, &mut samples, watermark);
+        if let Some(early) = &mut self.early {
+            early.samples = samples;
+            match found {
+                Some(Found::Weak(origin)) => early.weak = Some(origin),
+                found => early.found = found,
             }
         }
+        None
+    }
+
+    /// What one item whose evidence is `evidence` does to the line once its judging interval
+    /// `span` is known: an ordered expectation keeps the item of its key in its place, any other
+    /// line judges it ([`EventLine::found`]).
+    fn take(
+        &mut self,
+        span: Span,
+        evidence: TimeInterval,
+        item: &StreamItem,
+        watermark: Option<Nanos>,
+        at: Nanos,
+    ) -> Option<Outcome> {
+        if self.kind == EventKind::Ordered {
+            return self.keyed_item(span, evidence, item, watermark, at);
+        }
+        let mut samples = self.samples;
+        let found = self.found(span, evidence, item, &mut samples, watermark);
+        self.samples = samples;
+        self.outcome(found?, at)
+    }
+
+    /// An item of an ordered expectation once its window is known (ADR 0067, A2, A3): an item
+    /// outside the window or of another key counts nothing; one inside or across an end takes
+    /// the next place, up to one per line. A field the filter or the line reads that the item
+    /// lacks, or a value the filter cannot compare, is an error of every line (E4). The lines are
+    /// decided once every place is taken or an item across an end cut the places after it.
+    fn keyed_item(
+        &mut self,
+        span: Span,
+        evidence: TimeInterval,
+        item: &StreamItem,
+        watermark: Option<Nanos>,
+        at: Nanos,
+    ) -> Option<Outcome> {
+        let earliest = evidence.earliest.unwrap_or(evidence.latest);
+        let inside = earliest >= span.start && evidence.latest <= span.end;
+        let across = !inside && earliest <= span.end && evidence.latest >= span.start;
+        if !inside && !across {
+            return None;
+        }
+        for (field, wanted) in &self.filters {
+            let Some(value) = field_of(item, field) else {
+                return Some(self.every_line(Verdict::Error, watermark, at));
+            };
+            let equal = Test::Compare {
+                op: CompareOp::Eq,
+                value: wanted.clone(),
+            };
+            match judge::holds(&equal, value) {
+                Holds::Yes => {}
+                Holds::No => return None,
+                Holds::Incomparable => return Some(self.every_line(Verdict::Error, watermark, at)),
+            }
+        }
+        if self.keyed.len() >= self.parts.len() {
+            return None;
+        }
+        self.keyed.push(KeyedItem {
+            evidence,
+            value: field_of(item, &self.field).cloned(),
+            origin: item.origin,
+        });
+        (self.keyed.len() == self.parts.len() || across).then(|| self.placed(span, true, watermark))
+    }
+
+    /// The lines of an ordered expectation judged on their places ([`place_ordered`]): `observed`
+    /// says the whole window was observed. The k-th line holds its place `k` (`ordinal`), and an
+    /// item's evidence, value and origin when its place has one.
+    fn placed(&mut self, span: Span, observed: bool, through: Option<Nanos>) -> Outcome {
+        // The items taken before the coverage broke keep their places; none after it.
+        let taken = match (self.broken, self.keyed_before_break) {
+            (true, Some(before)) => before,
+            (true, None) => 0,
+            (false, _) => self.keyed.len(),
+        };
+        let events: Vec<KeyedEvent> = {
+            self.keyed
+                .iter()
+                .take(taken)
+                .map(|keyed| KeyedEvent {
+                    evidence: keyed.evidence,
+                    weak: keyed.origin.is_weak()
+                        || keyed
+                            .value
+                            .as_ref()
+                            .is_some_and(|value| judge::not_known(value, &self.not_known)),
+                })
+                .collect()
+        };
+        let placements = place_ordered(
+            self.parts.len(),
+            (span.start, span.end),
+            &events,
+            observed && !self.broken,
+        );
+        self.decided = true;
+        let window = Some(span.span());
+        let base = Judgement {
+            window,
+            through,
+            ..Judgement::bare(Verdict::NoVerdict)
+        };
+        let mut lines = Vec::with_capacity(self.parts.len());
+        for ((part, placement), ordinal) in self.parts.iter().zip(placements).zip(1u32..) {
+            let keyed = self.keyed.get(ordinal as usize - 1);
+            let mut judged = Judgement {
+                ordinal: Some(ordinal),
+                ..base.clone()
+            };
+            match (placement, keyed) {
+                (Placement::Event(_), Some(keyed)) => {
+                    judged.evidence = Some(keyed.evidence);
+                    judged.samples = 1;
+                    match (&keyed.value, part.weak) {
+                        (None, _) => judged.verdict = Verdict::Error,
+                        (Some(_), Some(origin)) => {
+                            judged.verdict = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
+                            judged.origin = Some(origin);
+                        }
+                        (Some(value), None) => {
+                            let verdict = match judge::holds(&part.test, value) {
+                                Holds::Yes => Some(Verdict::Pass),
+                                Holds::No => Some(Verdict::Fail),
+                                Holds::Incomparable => None,
+                            };
+                            match verdict {
+                                Some(verdict) => {
+                                    judged.verdict = verdict;
+                                    judged.value = Some(value.clone());
+                                    judged.origin = Some(keyed.origin);
+                                }
+                                None => judged.verdict = Verdict::Error,
+                            }
+                        }
+                    }
+                }
+                (Placement::Missing, _) => judged.verdict = Verdict::Fail,
+                (Placement::Unplaced(InconclusiveReason::WeakOrigin), Some(keyed)) => {
+                    judged.verdict = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
+                    judged.origin = Some(keyed.origin);
+                }
+                (Placement::Unplaced(reason), _) => {
+                    judged.verdict = Verdict::Inconclusive(reason);
+                }
+                (Placement::Event(_), None) => judged.verdict = Verdict::Error,
+            }
+            lines.push((part.step.clone(), judged));
+        }
+        Outcome::Ordered(lines)
     }
 
     /// The watermark a verdict line shows (16.13): the stream's, when one above the barrier's
@@ -790,6 +1081,10 @@ impl EventLine {
             return None;
         };
         let covered = !self.broken && watermark.is_some_and(|held| held >= span.end);
+        if self.kind == EventKind::Ordered {
+            let shown = self.above_barrier(watermark);
+            return Some(self.placed(span, covered, shown));
+        }
         let risen = match (watermark, base) {
             (Some(held), Some(base)) => held > base,
             (Some(_), None) => true,
@@ -804,7 +1099,7 @@ impl EventLine {
                 EventKind::Expect if weak.is_some() => {
                     Verdict::Inconclusive(InconclusiveReason::WeakOrigin)
                 }
-                EventKind::Expect | EventKind::Let => Verdict::Fail,
+                EventKind::Expect | EventKind::Let | EventKind::Ordered => Verdict::Fail,
             }
         } else if !self.seen && !risen {
             Verdict::Inconclusive(InconclusiveReason::NoSample)
@@ -877,6 +1172,8 @@ impl EventLine {
             hold: None,
             through,
             notes,
+            ordinal: None,
+            read_late: None,
         }
     }
 }

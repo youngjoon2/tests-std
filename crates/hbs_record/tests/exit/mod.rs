@@ -22,6 +22,7 @@ fn test(verdict: Verdict) -> TestResult {
         stopped: None,
         cut_by: None,
         operator_cut: None,
+        slot_overruns: Vec::new(),
         suite_setup_failed: false,
     }
 }

@@ -143,7 +143,10 @@ fn the_palette_reaches_the_results_flow_with_the_buttons_reasons(cx: &mut TestAp
     h.settle();
     assert_eq!(
         std::fs::read(&target).unwrap_or_default(),
-        include_bytes!("../../../../fixtures/s7/stop/first-stop.csv")
+        hbs_runs::fixtures::export_v3_of_v2(include_str!(
+            "../../../../fixtures/s7/stop/first-stop.csv"
+        ))
+        .into_bytes()
     );
     drop(h);
     scratch.finish();

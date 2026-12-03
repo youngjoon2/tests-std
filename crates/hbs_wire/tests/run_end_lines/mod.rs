@@ -173,11 +173,11 @@ fn the_reference_record_of_a_make_safe_that_cut_the_last_test() {
     };
     assert_eq!(
         export(header, &result, ExportFormat::Csv, load).unwrap(),
-        MAKE_SAFE_CSV
+        hbs_record::fixtures::export_v3_of_v2(MAKE_SAFE_CSV)
     );
     assert_eq!(
         export(header, &result, ExportFormat::Junit, load).unwrap(),
-        MAKE_SAFE_XML
+        hbs_record::fixtures::export_v3_of_v2(MAKE_SAFE_XML)
     );
     let without: Vec<Event> = events
         .iter()

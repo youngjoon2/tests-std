@@ -272,25 +272,29 @@ fn a_record_without_its_tail_is_exported_with_a_note_that_it_is_incomplete() {
         "fixtures/s9/measurements/rails.hbt",
         "e2f088cbd2776c5e3929951ea3876f1b7d37fe6f42d5a4b60690e20ec0d1bb26",
     );
-    let cases: [(&str, u64, &str, &[u8]); 4] = [
+    // The hand references are of export version 2 and line report version 1: this version adds
+    // its columns (SLOT-N2: no warning and no note here).
+    let v3 = hbs_record::fixtures::export_v3_of_v2;
+    let lines_v2 = |v1| hbs_record::fixtures::line_export_v2_of_v1(v1, &[]);
+    let cases: [(&str, u64, &str, String); 4] = [
         (
             "no-tail",
             12,
             "csv",
-            include_bytes!("../../../../fixtures/s7/export/torn-tail.csv"),
+            v3(include_str!("../../../../fixtures/s7/export/torn-tail.csv")),
         ),
-        ("no-tail", 12, "junit", include_bytes!("no-tail.xml")),
+        ("no-tail", 12, "junit", v3(include_str!("no-tail.xml"))),
         (
             "no-tail",
             12,
             "csv-lines",
-            hbs_record::fixtures::LINES_NONE.as_bytes(),
+            lines_v2(hbs_record::fixtures::LINES_NONE),
         ),
         (
             "rails",
             31,
             "csv-lines",
-            hbs_record::fixtures::LINES_RAILS.as_bytes(),
+            lines_v2(hbs_record::fixtures::LINES_RAILS),
         ),
     ];
     for (folder, last, format, expected) in cases {
@@ -301,7 +305,7 @@ fn a_record_without_its_tail_is_exported_with_a_note_that_it_is_incomplete() {
             assert_eq!(output.exit_code, Some(0), "{context}: {stderr}");
             assert_eq!(
                 String::from_utf8(output.stdout).unwrap(),
-                String::from_utf8(expected.to_vec()).unwrap(),
+                expected,
                 "{context}"
             );
             assert_eq!(stderr, no_tail_note(folder, last, lang), "{context}");

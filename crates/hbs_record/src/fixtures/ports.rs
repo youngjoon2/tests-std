@@ -54,6 +54,7 @@ fn cut_line(step: StepRef, mode: Mode) -> EventBody {
         unrun: None,
         step,
         mode,
+        ordinal: None,
         window: None,
         evidence: None,
         clock: None,
@@ -62,6 +63,7 @@ fn cut_line(step: StepRef, mode: Mode) -> EventBody {
         computed_from: None,
         samples: 0,
         gap: None,
+        read_late: None,
         verdict: CUT,
         hold: None,
         through: None,
@@ -73,6 +75,7 @@ fn cut_line(step: StepRef, mode: Mode) -> EventBody {
 fn cut_result(step: StepRef) -> LineResult {
     LineResult {
         evidence: None,
+        notes: Vec::new(),
         blocked_by: None,
         step,
         verdict: CUT,

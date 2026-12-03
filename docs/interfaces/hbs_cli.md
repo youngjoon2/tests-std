@@ -327,6 +327,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | 2c | `[<단계>] 노드 오류: <위치> (<phase>: <원인>[ · <글>])` | 노드 오류마다(`RunResult::node_errors`), 기록 순서로, 정리 실패의 줄 뒤(FR-GAP-7의 콘솔 몫, FX-STOP) |
 | 2d | `[<단계>] 정지: <위치>`, `[<단계>] 두 번째 정지: <위치>` | 엔진이 받아들인 사람의 정지마다(`RunResult::stops`), 기록 순서로. 위치가 없으면 `위치 없음`(FX-STOP) |
 | 2e | `[<단계>] <끝>: <위치>` | 줄이 따로 없는 실행의 끝마다(`RunResult::ends`, 기록 판 3의 `run_end`), 기록 순서로, 정지의 줄 뒤. `<끝>`은 7.6절의 낱말, 위치가 없으면 `위치 없음`(FX-END, 7.7절) |
+| 2f | `[<단계>] 슬롯 시간 넘김: <위치> · <넘긴 양> · <늦은 것>` | 테스트의 넘긴 슬롯마다(`TestResult::slot_overruns`, 기록 차례), 그 테스트의 줄(2) 바로 뒤. 파일의 setup·teardown에 선 넘긴 슬롯(`FileResult::slot_overruns`)은 그 파일의 줄(2a) 자리 바로 뒤(2a 줄이 없어도), 실행 묶음의 것은 묶음의 줄(3a) 바로 뒤다(회차 3). 판정과 종료 코드를 바꾸지 않는 경고다(꾸러미 SLOT-N2, 아래 「SLOT-C」) |
 | 3 | `[<단계>] 끝 상태 <역할> 채널 <채널>: <끝 상태>` | 확인됨이 아닌 끝 상태마다, fold의 순서로 |
 | 3a | `[<단계>] 묶음 <이름> · 테스트 <n>[, <판정 낱말> <k>]…[ · 묶음 준비 실패][ · 묶음 중단: <위치>][ · 정리 실패]` | 실행 묶음의 기록(머리에 `suite`가 있다)일 때 한 번, 마지막 줄 앞(꾸러미 SUITE-N2, ADR 0058) |
 | 4 | `기록: <실행 폴더>` | 언제나, 마지막 줄 |
@@ -2966,6 +2967,8 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **결과 줄(7.1절)의 새 줄 2f.** 넘긴 슬롯마다(`TestResult::slot_overruns`, 기록 차례) 그 테스트의 줄(2) 바로 뒤에 `[<단계>] 슬롯 시간 넘김: <입력>:<줄> · <넘긴 양> · <늦은 것>` 한 줄이다. `<입력>:<줄>`은 `slot` 줄의 자리(정리 실패의 상세 줄과 같은 꼴), `<넘긴 양>`은 ns를 정확히 나타내는 가장 큰 시간 단위의 값(`2 ms`, `1500 us`), `<늦은 것>`은 `ux.md` 3절의 「슬롯 시간의 낱말」(`줄이 늦음`, `다음 슬롯 준비가 늦음`, `늦게 도착`, `일시 정지`)이다. 영어 출력은 `[<stage>] Slot time overrun: <input>:<line> · <amount> · <cause>`다. 판정 낱말과 종료 코드는 바뀌지 않는다: 넘김만 있는 통과 테스트는 `통과`이고 종료 0이다.
 - **`hbs convert`(23절).** 글은 그대로이고 거부의 세부가 `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」의 셋(`직접 대기가 슬롯의 창을 채움`, `CSV는 실패 뒤에도 다음 슬롯을 돎: on fail continue를 씀`, `블록 자리의 창은 CSV 슬롯이 아님: slot으로 씀`)으로 넓어진다. `Timeout` 머리의 알림 줄(REV-CSV1)은 그대로다. 구현(꾸러미 SLOT-N3): `convert.rs`는 바뀌지 않았다(글은 `scenario_csv`의 거부 그대로다). 시험은 `tests/convert`의 `external_csv_conventions_and_a_map_of_another_pack_s_type_convert`(사실 자료의 `a2`, `b`, `c`가 이제 엄격히 바뀌어 `fixtures/s13/slot/csv/restated/external/`과 같은 바이트, 초안도 같은 바이트이고 끝 코드 0)와 `the_slot_csv_files_convert_with_the_version_4_map`(프로젝트 팩의 판 4 대응표 파일로 짝 다섯, `wait_over_window`의 두 거부 줄, 대응표 파일 둘의 선언 오류)이다.
 - **내보내기(`hbs export`).** 판 3의 열과 속성은 `hbs_record.md`의 「기록 판 6」이다. 여러 기록의 내보내기는 폴더마다의 바이트 그대로다.
+- **구현(SLOT-N2).** 줄 2f는 `src/output.rs`의 `slot_overrun_line`이다. `<위치>`는 정리 실패의 상세 줄과 같은 꼴 `<입력>:<줄> [<범위>]`(같은 함수 `position`)이다. `<넘긴 양>`은 `overrun_amount`: 0이 아닌 ns를 나머지 없이 나누는 가장 큰 단위(`s`, `ms`, `us`)의 값이고, 그런 단위가 없으면 `<ns> ns`다. `<늦은 것>`은 `StatusWord`의 `LinesLate`, `NextSlotNotReady`, `ArrivedLate`, `Paused`(`일시 정지`)의 글이다. `hbs run`은 슬롯이 든 계획을 다른 계획처럼 돌린다(계획기와 엔진의 단계 거부가 없어졌다).
+- **시험(SLOT-N2).** `src/output.rs`의 단위 시험(넘긴 양의 단위, 줄의 꼴과 두 언어), `tests/slot_run`의 `a_test_with_a_slot_runs_to_its_end_in_the_simulator`(실제 `hbs.exe`와 시뮬레이터로 `fixtures/s13/slot/csv/d_same_slot.hbt`를 `gw`로는 통과·종료 0, `gw_late`로는 BUS_C 줄 실패·종료 1. 기록 판 6과 `slot` 줄, CSV 내보내기 판 3의 머리). 판 2의 손 기준을 견주던 내보내기 시험은 `hbs_record::fixtures::export_v3_of_v2`로 판 3의 바이트와 견준다.
 
 ## 꾸러미 REV-DBG-C: 디버거 팩의 적합성 상대 (계약 변경, ADR 0068)
 

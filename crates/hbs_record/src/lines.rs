@@ -17,8 +17,10 @@ use crate::{
     VerdictEvent,
 };
 
-/// Version 1 of the line report: its columns and their spelling (`hbs_record.md`).
-pub const LINE_EXPORT_VERSION: u32 = 1;
+/// The line report's version: its columns and their spelling (`hbs_record.md`). Version 2
+/// (contract change SLOT-C, package SLOT-N2, ADR 0067; `hbs_record.md`, "기록 판 6") adds the
+/// column `notes` (a verdict line's notes joined by `;`) and a row for each `slot` line.
+pub const LINE_EXPORT_VERSION: u32 = 2;
 
 /// The judging and measurement lines of a record, each with the test or the file scope it
 /// stands in, gathered line by line in record order. A reader that folds a record line by line
@@ -59,6 +61,8 @@ enum Body {
     Let(LetEvent),
     /// A judged `ask` (record version 4): its verdict line and its `ask` line.
     Ask(VerdictEvent, crate::PersonEvent),
+    /// A step's slot (record version 6, line report version 2).
+    Slot(crate::version6::SlotEvent),
 }
 
 impl RecordLines {
@@ -114,6 +118,11 @@ impl RecordLines {
                 n: event.n,
                 owner: self.open,
                 line: Body::Let(line.clone()),
+            }),
+            EventBody::Slot(line) => self.lines.push(Gathered {
+                n: event.n,
+                owner: self.open,
+                line: Body::Slot(line.clone()),
             }),
             _ => {}
         }
@@ -275,8 +284,8 @@ fn copy_of<'c>(
     }
 }
 
-/// The columns of the line report, version 1.
-const HEADER: &str = "export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns\r\n";
+/// The columns of the line report, version 2.
+const HEADER: &str = "export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns,notes\r\n";
 
 /// The line report of a record: the CSV of [`LINE_EXPORT_VERSION`] over the lines `lines`
 /// gathered from the record whose header is `header` and whose fold is `run`. `load` gives the
@@ -349,6 +358,7 @@ pub fn export_lines(
                 .map_or(&verdict.step, |unrun| &unrun.planned_step),
             Body::Let(line) => &line.step,
             Body::Ask(_, line) => &line.step,
+            Body::Slot(line) => &line.step,
         };
         let (text, ends) = if files.contains_key(&step.input) {
             let copy = copy_of(&mut copies, &step.input, &mut load)?;
@@ -363,6 +373,18 @@ pub fn export_lines(
         };
         let no_bound = || ("", Bound::default(), Bound::default());
         let measured = |value: Option<&LineValue>| value.map(value_and_unit).unwrap_or_default();
+        let notes = match &gathered.line {
+            Body::Verdict(line) | Body::Ask(line, _) => line
+                .notes
+                .iter()
+                .map(|note| note.as_str())
+                .collect::<Vec<_>>()
+                .join(";"),
+            Body::Slot(line) if line.overrun.is_some() => {
+                crate::VerdictNote::SlotOverrun.as_str().to_owned()
+            }
+            Body::Let(_) | Body::Slot(_) => String::new(),
+        };
         let (
             kind,
             mode,
@@ -421,6 +443,30 @@ pub fn export_lines(
                 }),
                 Some(asked.clock),
             ),
+            // A step's slot (line report version 2): its nominal interval, and for an overran
+            // slot what was late as the reason and the overrun in ns as the value.
+            Body::Slot(line) => (
+                "slot",
+                "",
+                "",
+                "",
+                line.overrun
+                    .as_ref()
+                    .map_or("", |overrun| overrun.cause.as_str()),
+                line.overrun
+                    .as_ref()
+                    .map_or_else(Default::default, |overrun| {
+                        (overrun.by.to_string(), "ns".to_owned())
+                    }),
+                "",
+                String::new(),
+                no_bound(),
+                Some(hbs_schema::TimeInterval {
+                    earliest: Some(line.nominal.start),
+                    latest: line.nominal.end,
+                }),
+                Some(line.clock),
+            ),
         };
         let (op, low, high) = written;
         let from = evidence
@@ -465,13 +511,14 @@ pub fn export_lines(
                 clock.map_or("", |clock| clock.as_str()),
                 &from,
                 &to,
+                &notes,
             ],
         );
     }
     Ok(out)
 }
 
-/// What a report of a record is (FX-MEAS2): a report of export version 2 in `format`
+/// What a report of a record is (FX-MEAS2): a report of export version 3 in `format`
 /// ([`crate::export`]), or the line report ([`export_lines`]). The command line's `--format`
 /// (`junit`, `csv`, `csv-lines`) and the results screen's export name one each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

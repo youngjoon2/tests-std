@@ -17,6 +17,7 @@ use crate::{
 fn line(test: &Digest, line: u32, path: &[ScopeSeg], verdict: Verdict) -> LineResult {
     LineResult {
         evidence: None,
+        notes: Vec::new(),
         blocked_by: None,
         step: at_line(test, line, path),
         verdict,
@@ -31,6 +32,7 @@ fn failed(test: &Digest, at: u32, path: &[ScopeSeg], value: Value, origin: Origi
             origin: Some(origin),
             answer: None,
         })),
+        notes: Vec::new(),
         ..line(test, at, path, Verdict::Fail)
     }
 }
@@ -91,6 +93,7 @@ fn test(
         stopped: None,
         cut_by: None,
         operator_cut: None,
+        slot_overruns: Vec::new(),
         suite_setup_failed: false,
     }
 }

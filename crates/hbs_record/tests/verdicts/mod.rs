@@ -230,24 +230,28 @@ fn the_lines_are_every_verdict_line_of_the_test_in_record_order() {
         vec![
             LineResult {
                 evidence: None,
+                notes: Vec::new(),
                 blocked_by: None,
                 step: in_setup(1, 1),
                 verdict: Verdict::Pass,
             },
             LineResult {
                 evidence: None,
+                notes: Vec::new(),
                 blocked_by: None,
                 step: in_body(1, 3),
                 verdict: Verdict::Fail,
             },
             LineResult {
                 evidence: None,
+                notes: Vec::new(),
                 blocked_by: None,
                 step: in_body(1, 4),
                 verdict: Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
             },
             LineResult {
                 evidence: None,
+                notes: Vec::new(),
                 blocked_by: None,
                 step: in_teardown(1, 5),
                 verdict: Verdict::Pass,

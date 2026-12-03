@@ -48,6 +48,9 @@ use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record, 
 use crate::stream::{Derive, EventKind, EventLine, Outcome, Subscribed, Subscription};
 use crate::value::{self, Filled, Slot, Test, Unfilled};
 
+mod slots;
+use slots::{Chain, SlotLine, SlotPhase, SlotRun};
+
 // ----- what the run holds -----
 
 /// Who holds a holding or a handle: the test, or the file scope (S5, H1).
@@ -368,8 +371,16 @@ struct Frame {
     next: usize,
     work: Work,
     scope: Option<Scope>,
-    /// The event lines of the current node's windows, armed before the window opens (E1).
+    /// The event lines of the current node's windows, armed before the window opens (E1); a
+    /// slot's lines being armed when it opens, and the next slot's while it is prepared (ADR
+    /// 0067).
     armed: Option<Box<Arming>>,
+    /// The slot of this frame's step (ADR 0067), from the step's `enter` until its `leave`.
+    slot: Option<Box<SlotRun>>,
+    /// How the slot of the step this frame ran last ended, and the event lines of the next slot
+    /// prepared before its hold (the grid): what a slot step right after it starts from. Any
+    /// other node that begins in the frame ends the chain.
+    chain: Option<Box<Chain>>,
 }
 
 /// What the current node of a frame is doing.
@@ -404,6 +415,8 @@ enum Work {
     /// A person line asks a person (FX-ASK1): its request is given, or given again after a
     /// pause or a stop withdrew it.
     Person(Box<PersonWork>),
+    /// The read of an end read of the frame's slot is outstanding (ADR 0067).
+    EndReading(Box<slots::EndReading>),
 }
 
 /// A person line that asks (FX-ASK1): what it asks, when it began to ask, and when the wait
@@ -429,6 +442,10 @@ enum Then {
     Call,
     /// The `start` goes on: its own subscription.
     Start,
+    /// The step's slot opens (ADR 0067): its observers are prepared.
+    Slot,
+    /// The next slot's observers are prepared before this slot's hold (the grid, ADR 0067).
+    Prepare,
 }
 
 /// The arming of event lines before their window opens (E1, T1, `hbs_record.md` 16.5 reading
@@ -472,8 +489,8 @@ impl Arming {
 /// A line that observes: polled (a level, section 5.3) or of an event reading (section 16.4).
 #[derive(Clone, Debug)]
 enum Watcher {
-    Polled(Polled),
-    Event(EventLine),
+    Polled(Box<Polled>),
+    Event(Box<EventLine>),
 }
 
 impl Watcher {
@@ -745,6 +762,10 @@ struct Polled {
     line: Line,
     /// The slot a `let` in a window fills.
     slot: Option<SlotId>,
+    /// A line of a step's slot (ADR 0067): what it decides is kept for the slot's end.
+    deferred: bool,
+    /// What a deferred line decided.
+    kept: Option<Box<Judgement>>,
 }
 
 /// A polled line by where it is.
@@ -753,6 +774,8 @@ pub(crate) enum Sampler {
     Watch(usize),
     Window(usize, usize),
     Until,
+    /// A line of the slot of the frame at this depth, at this index of its lines (ADR 0067).
+    Slot(usize, usize),
 }
 
 /// The releases at the end of a scope (H2), newest first.
@@ -845,6 +868,14 @@ fn section_observers(section: &Section, out: &mut Vec<crate::ObserverEntry>) {
             Work::Until(polled) => polled_entry(polled, out),
             _ => {}
         }
+        // The lines of a step's slot (ADR 0067), not judged yet.
+        if let Some(slot) = &frame.slot {
+            for line in &slot.lines {
+                if let SlotLine::Watcher(watcher) = line {
+                    watcher_entry(watcher, out);
+                }
+            }
+        }
     }
 }
 
@@ -893,6 +924,8 @@ impl Section {
                 work: Work::Start,
                 scope: None,
                 armed: None,
+                slot: None,
+                chain: None,
             }],
             stopping: None,
             debug_failure: None,
@@ -1069,11 +1102,18 @@ fn rewrite(step: &StepRef, iters: &[Iter]) -> StepRef {
 fn window_lines(windows: &[PlanWindow], iters: &[Iter], out: &mut Vec<(StepRef, Mode)>) {
     for window in windows {
         for entry in &window.entries {
-            if let WindowEntry::Observer(observer) = entry {
-                out.push((
+            match entry {
+                WindowEntry::Observer(observer) => out.push((
                     rewrite(&observer.step, iters),
                     judge::window_mode(observer.mode),
-                ));
+                )),
+                // Every line of an ordered expectation (ADR 0067).
+                WindowEntry::Ordered(ordered) => {
+                    for line in &ordered.lines {
+                        out.push((rewrite(&line.step, iters), Mode::Expect));
+                    }
+                }
+                WindowEntry::Let(_) => {}
             }
         }
     }
@@ -1097,9 +1137,16 @@ fn lines_of(node: &PlanNode, iters: &[Iter], out: &mut Vec<(StepRef, Mode)>) {
             }
             window_lines(&call.windows, iters, out);
         }
-        PlanNodeKind::Step(PlanStep { nodes, .. })
-        | PlanNodeKind::Repeat { nodes, .. }
-        | PlanNodeKind::ForEach { nodes, .. } => {
+        // A step's slot's lines come first: they stand right under its `slot` line (ADR 0067).
+        PlanNodeKind::Step(PlanStep { slot, nodes, .. }) => {
+            if let Some(slot) = slot {
+                slots::planned_lines(slot, iters, out);
+            }
+            for inner in nodes {
+                lines_of(inner, iters, out);
+            }
+        }
+        PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
             for inner in nodes {
                 lines_of(inner, iters, out);
             }
@@ -1384,6 +1431,15 @@ pub(crate) fn step(
         run.teardown_at = None;
         walk.sampling = None;
         return Ok(Stepped::On);
+    }
+    // A slot step whose last line is done notes the instant before any sample of it is read
+    // (ADR 0067: `lines_done`).
+    if let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx) {
+        slots::note_lines_done(cx, section, run.now)?;
+        // An error of a slot's line stops the part at once (J192 judgment 7).
+        if !run.control.paused {
+            slots::erred(section, ctx, run.now);
+        }
     }
     if serve(run, cx, walk, out)? {
         if section_of(&mut walk.at, walk.file, cx).is_some_and(|(s, _)| s.stopped.is_some()) {
@@ -2282,11 +2338,11 @@ fn arm(
                 end: Nanos(u64::MAX),
             };
             if let Some(outcome) = line.open(span, watermark)
-                && let Some(judged) = outcome_lines(run, cx, &line, outcome, out)?
+                && let Some(judged) = outcome_lines(run, cx, &mut line, outcome, out)?
             {
                 decided.push((judged, line.step.clone()));
             }
-            watches.push(Watcher::Event(line));
+            watches.push(Watcher::Event(Box::new(line)));
             continue;
         }
         let (test, weak) = value::resolve_test(&observer.observation.test, &run.slots)
@@ -2301,7 +2357,7 @@ fn arm(
             start: run.now,
             end: Nanos(u64::MAX),
         };
-        watches.push(Watcher::Polled(Polled {
+        watches.push(Watcher::Polled(Box::new(Polled {
             step: observer.step.clone(),
             mode,
             cause: ReadCause::Watch,
@@ -2314,7 +2370,9 @@ fn arm(
             not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
             line: Line::new(kind, period, cadence(cx), span, run.now),
             slot: None,
-        }));
+            deferred: false,
+            kept: None,
+        })));
     }
     Ok((watches, decided))
 }
@@ -2327,15 +2385,46 @@ fn watermark_of(run: &Run, stream: Option<usize>) -> Option<Nanos> {
 }
 
 /// What an event line's judging writes: its verdict line, and the slot of a `let` that got no
-/// value; or the `let` line and its slot (X2). Gives the verdict when it wrote one.
+/// value; or the `let` line and its slot (X2); or the verdict lines of an ordered expectation
+/// (ADR 0067). Gives the verdict that may stop the part when it wrote one: of an ordered
+/// expectation the first error, else the first fail, else the first other verdict. A line of a
+/// step's slot keeps its verdicts for the slot's end and gives none (a `let` still names its
+/// value at once).
 fn outcome_lines(
     run: &mut Run,
     cx: &Context,
-    line: &EventLine,
+    line: &mut EventLine,
     outcome: Outcome,
     out: &mut Vec<Effect>,
 ) -> Result<Option<Verdict>, EngineError> {
+    if line.deferred && !matches!(outcome, Outcome::Valued(_)) {
+        if let (Outcome::Judged(judged), Some(slot)) = (&outcome, line.slot) {
+            let why = if judged.verdict == Verdict::Error {
+                Unfilled::Errored
+            } else {
+                Unfilled::Failed
+            };
+            run.slots.set(slot, Slot::Missing(why));
+        }
+        line.kept = Some(outcome);
+        return Ok(None);
+    }
     match outcome {
+        Outcome::Ordered(lines) => {
+            let deciding = lines
+                .iter()
+                .map(|(_, judged)| judged.verdict)
+                .min_by_key(|verdict| match verdict {
+                    Verdict::Error => 0,
+                    Verdict::Fail => 1,
+                    Verdict::Pass => 3,
+                    _ => 2,
+                });
+            for (step, judged) in lines {
+                verdict(out, cx, step, Mode::Expect, judged);
+            }
+            Ok(deciding)
+        }
         Outcome::Judged(judged) => {
             let verdict_of = judged.verdict;
             verdict(out, cx, line.step.clone(), line.mode, judged);
@@ -2664,9 +2753,16 @@ fn event_lines(
                     };
                     (shape, reading, None)
                 }
-                // `Engine::new` refuses a plan with an ordered expectation in this stage (`fit`,
-                // judgment J177); package SLOT-N2 runs it.
-                WindowEntry::Ordered(_) => continue,
+                // An ordered expectation (ADR 0067): one event line for all its lines.
+                WindowEntry::Ordered(ordered) => {
+                    let line = slots::ordered_line(run, cx, ordered, (w, e), iters)?;
+                    lines.push(if window.delay.is_none() {
+                        line.counted_from_send()
+                    } else {
+                        line
+                    });
+                    continue;
+                }
             };
             let line = event_line(run, cx, shape, reading, test)?;
             // Without a delay the window counts from the send instant of its action (design
@@ -2885,6 +2981,23 @@ fn candidates(watches: &[Watcher], section: Option<&Section>) -> Vec<(Sampler, N
             Some((Sampler::Watch(index), next))
         })
         .collect();
+    // The polled lines of every open slot (ADR 0067): a slot's lines are judged while the
+    // step's lines run, in whatever frame they stand.
+    for (depth, frame) in section
+        .iter()
+        .flat_map(|section| section.frames.iter().enumerate())
+    {
+        let Some(slot) = frame.slot.as_deref().filter(|slot| slot.open()) else {
+            continue;
+        };
+        for (index, line) in slot.lines.iter().enumerate() {
+            if let SlotLine::Watcher(Watcher::Polled(polled)) = line
+                && let Some(next) = polled.line.next()
+            {
+                out.push((Sampler::Slot(depth, index), next));
+            }
+        }
+    }
     if let Some(frame) = section.and_then(|section| section.frames.last()) {
         match &frame.work {
             Work::Windows(windows) => {
@@ -2927,6 +3040,13 @@ fn polled_mut<'w>(
                 Work::Until(polled) => Some(polled),
                 _ => None,
             };
+        }
+        Sampler::Slot(depth, index) => {
+            let slot = section?.frames.get_mut(depth)?.slot.as_deref_mut()?;
+            match slot.lines.get_mut(index)? {
+                SlotLine::Watcher(watcher) => watcher,
+                SlotLine::EndRead(_) | SlotLine::Settled(_) => return None,
+            }
         }
     };
     match watcher {
@@ -3189,6 +3309,22 @@ fn sampled(
         Sampled::Judged(judged) => judged,
     };
     let verdict_of = judged.verdict;
+    // A line of a step's slot keeps its verdict for the slot's end, and stops nothing now (ADR
+    // 0067 decision 7).
+    if polled.deferred {
+        if let Some(slot) = polled.slot {
+            let why = if verdict_of == Verdict::Error {
+                Unfilled::Errored
+            } else {
+                Unfilled::Failed
+            };
+            run.slots.set(slot, Slot::Missing(why));
+        }
+        polled_mut(watches, section.as_deref_mut(), sampler)
+            .ok_or_else(lost_place)?
+            .kept = Some(Box::new(judged));
+        return Ok(());
+    }
     if sampler == Sampler::Until && verdict_of == Verdict::Pass {
         // A `wait until` that met its condition writes its `wait` line and is no check (X4).
         let end = at.map_or(run.now, |at| at.end);
@@ -3388,6 +3524,9 @@ fn run_stop(
         let Some(frame) = section.frames.pop() else {
             break;
         };
+        // A slot open in the frame (ADR 0067): its lines and its `slot` line before the leave.
+        slots::cut(&frame, cx, Some(reason), run.now, &iters, out)?;
+        slots::cut_lets(&frame, cx, &mut slots)?;
         if let Some(scope) = frame.scope {
             leave(out, scope.step, scope.kind, flow, run.now, cx.clock());
         }
@@ -3520,6 +3659,8 @@ fn cut_part(
             }
             None => not_evaluated(out, lines, reason),
         }
+        // A slot open in the frame (ADR 0067): its lines and its `slot` line before the leave.
+        slots::cut(frame, cx, Some(reason), now, &iters, out)?;
         if let Some(scope) = &frame.scope {
             leave(out, scope.step.clone(), scope.kind, flow, now, clock);
         }
@@ -3570,7 +3711,12 @@ fn frame_current(frame: &Frame, nodes: &[PlanNode], iters: &[Iter]) -> Vec<(Step
             for window in windows {
                 for line in &window.lines {
                     if !line.decided() && line.slot().is_none() {
-                        lines.push((line.step().clone(), line.mode()));
+                        match line {
+                            Watcher::Event(line) => lines.extend(line.verdict_lines()),
+                            Watcher::Polled(polled) => {
+                                lines.push((polled.step.clone(), polled.mode))
+                            }
+                        }
                     }
                 }
             }
@@ -3656,12 +3802,20 @@ pub(crate) fn leave_all(
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let clock = cx.clock();
-    let leave_frames = |section: &Section, out: &mut Vec<Effect>| {
-        for frame in section.frames.iter().rev() {
+    let leave_frames = |section: &Section, out: &mut Vec<Effect>| -> Result<(), EngineError> {
+        for depth in (0..section.frames.len()).rev() {
+            let frames = &section.frames[..=depth];
+            let Some(frame) = frames.last() else {
+                break;
+            };
+            // A slot open in the frame (ADR 0067): its decided lines and its `slot` line; the
+            // lines a skipped cleanup does not run are not written.
+            slots::cut(frame, cx, None, now, &iters(frames), out)?;
             if let Some(scope) = &frame.scope {
                 leave(out, scope.step.clone(), scope.kind, flow, now, clock);
             }
         }
+        Ok(())
     };
     let scope = cx.script()?.plan().scopes().get(walk.file);
     match &walk.at {
@@ -3676,7 +3830,7 @@ pub(crate) fn leave_all(
                     };
                     cut_part(cx, section, ctx, cut, flow, now, out)?;
                 }
-                None => leave_frames(section, out),
+                None => leave_frames(section, out)?,
             }
             if let Some(step) = scope.and_then(|scope| first_step(&scope.setup, ScopeSeg::Setup)) {
                 leave(out, step, ScopeKind::FileSetup, flow, now, clock);
@@ -3699,7 +3853,7 @@ pub(crate) fn leave_all(
             }
         }
         FileAt::Teardown(section) => {
-            leave_frames(section, out);
+            leave_frames(section, out)?;
             if let Some(step) =
                 scope.and_then(|scope| first_step(&scope.teardown, ScopeSeg::Teardown))
             {
@@ -3719,7 +3873,7 @@ pub(crate) fn leave_all(
                     };
                     cut_part(cx, section, ctx, cut, flow, now, out)?;
                 }
-                None => leave_frames(section, out),
+                None => leave_frames(section, out)?,
             }
             let suite = cx.script()?.plan().suite();
             if let Some(step) = suite.and_then(|suite| suite_step(suite, ScopeSeg::Setup)) {
@@ -3730,7 +3884,7 @@ pub(crate) fn leave_all(
             }
         }
         FileAt::SuiteTeardown(section) => {
-            leave_frames(section, out);
+            leave_frames(section, out)?;
             let suite = cx.script()?.plan().suite();
             if let Some(step) = suite.and_then(|suite| suite_step(suite, ScopeSeg::Teardown)) {
                 leave(out, step, ScopeKind::SuiteTeardown, flow, now, clock);
@@ -3786,7 +3940,7 @@ pub(crate) fn leave_all(
                     not_evaluated(out, test_lines(planned), cut_reason(cut)?);
                 }
                 (TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section), _) => {
-                    leave_frames(section, out);
+                    leave_frames(section, out)?;
                 }
                 _ => {}
             }
@@ -3861,7 +4015,9 @@ pub(crate) fn control_loss_step(walk: &Walk, cx: &Context) -> Result<Option<Step
         return Ok(None);
     };
     let Some(node) = block(cx, &frame.path)?.get(frame.next) else {
-        return Ok(None);
+        // A step whose lines are done while its slot holds, reads its end or stops at its end:
+        // the run stands at its `slot` line (ADR 0067, round 3 of package SLOT-N2).
+        return Ok(slots::standing(frame));
     };
     Ok(Some(rewrite(&node.step, &iters(&section.frames))))
 }
@@ -3941,8 +4097,34 @@ fn part_step(
         run.teardown_at = None;
         return Ok(false);
     };
+    // A step's slot (ADR 0067): it opens before the step's first line, and it ends after the
+    // step's last line.
+    match frame.slot.as_deref().map(|slot| slot.phase) {
+        Some(SlotPhase::Opening) => {
+            if !slots::opening(run, cx, section, out)? {
+                return Ok(false);
+            }
+            // A line of the slot that erred as it opened stops the part before the step's
+            // first line (J192 judgment 7).
+            if slots::top_erred(section)? {
+                return Ok(false);
+            }
+            // The step's first line begins now, before the first samples of its slot's lines.
+            return part_step(run, cx, section, ctx, watches, handles, out);
+        }
+        Some(SlotPhase::Ending) => {
+            slots::ending(run, cx, section, ctx, watches, out)?;
+            return Ok(false);
+        }
+        _ => {}
+    }
+    let frame = top(section)?;
     let nodes = block(cx, &frame.path)?;
     let Some(node) = nodes.get(frame.next) else {
+        if slots::lines_ended(section, run.now)? {
+            slots::ending(run, cx, section, ctx, watches, out)?;
+            return Ok(false);
+        }
         let Some(frame) = section.frames.pop() else {
             return Err(lost_place());
         };
@@ -3988,7 +4170,18 @@ fn part_step(
                     return Ok(false);
                 }
             }
+            slots::note_line(section, rewrite(&node.step, &iters), run.now)?;
             begin(run, cx, section, ctx, node, &iters, handles, out)?;
+            // A slot step's slot opens at once (ADR 0067): its step's first line begins before
+            // the first samples of its lines.
+            if section
+                .frames
+                .last()
+                .and_then(|frame| frame.slot.as_deref())
+                .is_some_and(|slot| slot.phase == SlotPhase::Opening)
+            {
+                return part_step(run, cx, section, ctx, watches, handles, out);
+            }
         }
         Work::Acting(mut action) => match action_step(run, cx, &mut action, ctx.owner, out)? {
             Progress::Waiting | Progress::Again => {
@@ -4128,6 +4321,9 @@ fn part_step(
                     open_node_windows(run, cx, section, ctx, &call.windows, (s, d), &iters, out)?;
                 }
                 Then::Start => start_node(run, cx, section, ctx, node, &iters, handles, out)?,
+                // A slot's arming is its own phase (ADR 0067, `slots::opening` and
+                // `slots::ending`): it never stands here.
+                Then::Slot | Then::Prepare => return Err(lost_place()),
             }
         }
         other => {
@@ -4268,6 +4464,8 @@ fn round(
             iter: Some(iter),
         }),
         armed: None,
+        slot: None,
+        chain: None,
     });
     Ok(())
 }
@@ -4288,6 +4486,8 @@ fn inside(section: &mut Section, kind: ScopeKind, step: StepRef) -> Result<(), E
             iter: None,
         }),
         armed: None,
+        slot: None,
+        chain: None,
     });
     Ok(())
 }
@@ -4315,8 +4515,7 @@ fn times_of_windows(windows: &[PlanWindow], slots: &value::Slots) -> Result<(), 
     for window in windows {
         let holds = window.entries.iter().filter_map(|entry| match entry {
             WindowEntry::Observer(observer) => observer.hold.as_ref(),
-            // An ordered expectation has no hold; `Engine::new` refuses a plan with one in this
-            // stage (`fit`, judgment J177).
+            // An ordered expectation has no hold (ADR 0067).
             WindowEntry::Let(_) | WindowEntry::Ordered(_) => None,
         });
         for time in std::iter::once(&window.length)
@@ -4478,9 +4677,15 @@ fn lets_of(node: &PlanNode, out: &mut Vec<SlotId>) {
             }
             windowed(&call.windows, out);
         }
-        PlanNodeKind::Step(PlanStep { nodes, .. })
-        | PlanNodeKind::Repeat { nodes, .. }
-        | PlanNodeKind::ForEach { nodes, .. } => {
+        PlanNodeKind::Step(PlanStep { slot, nodes, .. }) => {
+            if let Some(slot) = slot {
+                slots::planned_lets(slot, out);
+            }
+            for inner in nodes {
+                lets_of(inner, out);
+            }
+        }
+        PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
             for inner in nodes {
                 lets_of(inner, out);
             }
@@ -4567,6 +4772,9 @@ fn begin(
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let step = rewrite(&node.step, iters);
+    // How the slot before it in this list ended (ADR 0067): a slot step on the grid starts from
+    // it; any other node ends the chain.
+    let chain = top(section)?.chain.take();
     match &node.kind {
         PlanNodeKind::Invoke(invoke) => {
             let args = match value::resolve_args(&invoke.args, &run.slots) {
@@ -4734,6 +4942,15 @@ fn begin(
             }
         }
         PlanNodeKind::Step(planned) => {
+            // The length of its slot (ADR 0067), a time now: a name that holds none is the
+            // node's, as a `wait`'s is (X3).
+            let length = match &planned.slot {
+                Some(slot) => match duration_now(&slot.length, &run.slots) {
+                    Ok(length) => Some((slot, length)),
+                    Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+                },
+                None => None,
+            };
             enter(
                 out,
                 cx,
@@ -4744,6 +4961,9 @@ fn begin(
                 run.now,
             );
             inside(section, ScopeKind::Step, step)?;
+            if let Some((slot, length)) = length {
+                slots::begin(run, cx, section, slot, length, chain, iters)?;
+            }
         }
         PlanNodeKind::Call(call) => {
             if let Err(why) = times_of_windows(&call.windows, &run.slots) {
@@ -4826,6 +5046,8 @@ fn begin(
                 not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
                 line: Line::new(Kind::Until, period, cadence(cx), span, run.now),
                 slot: None,
+                deferred: false,
+                kept: None,
             };
             top(section)?.work = Work::Until(Box::new(polled));
         }
@@ -5285,20 +5507,25 @@ fn open_windows(
                 }
                 match line.unfilled {
                     Some(Unfilled::Failed) => {
-                        let lines = vec![(line.step.clone(), line.mode)];
-                        not_evaluated(out, lines, NotEvaluatedReason::EarlierFailure);
+                        not_evaluated(
+                            out,
+                            line.verdict_lines(),
+                            NotEvaluatedReason::EarlierFailure,
+                        );
                     }
                     Some(Unfilled::Errored) => {
-                        verdict(out, cx, line.step.clone(), line.mode, errored());
+                        for (step, mode) in line.verdict_lines() {
+                            verdict(out, cx, step, mode, errored());
+                        }
                     }
                     None => {
                         let watermark = watermark_of(run, line.stream);
                         if let Some(outcome) = line.open(span, watermark)
-                            && let Some(judged) = outcome_lines(run, cx, &line, outcome, out)?
+                            && let Some(judged) = outcome_lines(run, cx, &mut line, outcome, out)?
                         {
                             decided.push((judged, line.step.clone()));
                         }
-                        lines.push(Watcher::Event(line));
+                        lines.push(Watcher::Event(Box::new(line)));
                     }
                 }
                 continue;
@@ -5338,8 +5565,7 @@ fn open_windows(
                     Some(planned.slot),
                     Vec::new(),
                 ),
-                // `Engine::new` refuses a plan with an ordered expectation in this stage (`fit`,
-                // judgment J177); package SLOT-N2 runs it.
+                // An ordered expectation is an event line, armed above (ADR 0067).
                 WindowEntry::Ordered(_) => return Err(lost_place()),
             };
             let step = rewrite(step, iters);
@@ -5375,7 +5601,7 @@ fn open_windows(
                 }
             };
             let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
-            lines.push(Watcher::Polled(Polled {
+            lines.push(Watcher::Polled(Box::new(Polled {
                 step,
                 mode,
                 cause: ReadCause::Window,
@@ -5388,7 +5614,9 @@ fn open_windows(
                 not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
                 line: Line::new(kind, period, cadence(cx), span, first).with_notes(notes),
                 slot,
-            }));
+                deferred: false,
+                kept: None,
+            })));
         }
         open.push(OpenWindow {
             end,
@@ -5736,6 +5964,7 @@ fn person_finished(
                     step: person.step,
                     unrun: None,
                     mode: Mode::Ask,
+                    ordinal: None,
                     window: None,
                     evidence: None,
                     clock: None,
@@ -5744,6 +5973,7 @@ fn person_finished(
                     computed_from: None,
                     samples: 0,
                     gap: None,
+                    read_late: None,
                     verdict: judged,
                     hold: None,
                     through: None,
@@ -5867,6 +6097,13 @@ pub(crate) fn answered(
         return Ok(());
     }
     let (section, ctx) = section_of(place, *file, cx).ok_or_else(lost_place)?;
+    // The read of an end read of a slot (ADR 0067).
+    if matches!(
+        section.frames.last().map(|frame| &frame.work),
+        Some(Work::EndReading(_))
+    ) {
+        return slots::end_read_answered(section, reply, at);
+    }
     let iters = iters(&section.frames);
     let frame = top(section)?;
     let nodes = block(cx, &frame.path)?;
@@ -6170,26 +6407,42 @@ pub(crate) fn streamed(
         judge_message(run, cx, &mut lines, &message, out)?;
         return Ok(());
     };
-    if let Some(frame) = section.frames.last_mut() {
-        let Frame { work, armed, .. } = frame;
-        if let Work::Windows(windows) = work {
-            for watcher in windows
-                .iter_mut()
-                .flat_map(|window| window.lines.iter_mut())
-            {
-                if let Watcher::Event(line) = watcher
-                    && line.stream == Some(index)
+    let top_at = section.frames.len().saturating_sub(1);
+    for (depth, frame) in section.frames.iter_mut().enumerate() {
+        let Frame {
+            work,
+            armed,
+            slot,
+            chain,
+            ..
+        } = frame;
+        if depth == top_at {
+            if let Work::Windows(windows) = work {
+                for watcher in windows
+                    .iter_mut()
+                    .flat_map(|window| window.lines.iter_mut())
+                {
+                    if let Watcher::Event(line) = watcher
+                        && line.stream == Some(index)
+                    {
+                        lines.push((line, false));
+                    }
+                }
+            }
+            if let Some(arming) = armed {
+                for line in arming
+                    .lines
+                    .iter_mut()
+                    .filter(|line| line.stream == Some(index))
                 {
                     lines.push((line, false));
                 }
             }
         }
-        if let Some(arming) = armed {
-            for line in arming
-                .lines
-                .iter_mut()
-                .filter(|line| line.stream == Some(index))
-            {
+        // The lines of a step's slot and of the next slot prepared before its hold, in every
+        // frame (ADR 0067): what they decide is kept for their slot's end.
+        for line in slots::event_lines_mut(slot, chain) {
+            if line.stream == Some(index) {
                 lines.push((line, false));
             }
         }
@@ -6280,18 +6533,42 @@ pub(crate) fn pause_windows(
         if let Work::Windows(windows) = &mut frame.work {
             for window in windows {
                 for watcher in &mut window.lines {
-                    let outcome = match watcher {
-                        Watcher::Polled(polled) => polled.line.pause(),
-                        Watcher::Event(line) => line.pause(now),
+                    let judged = match watcher {
+                        Watcher::Polled(polled) => polled
+                            .line
+                            .pause()
+                            .map(|judged| vec![(polled.step.clone(), polled.mode, judged)]),
+                        Watcher::Event(line) => {
+                            let mode = line.mode;
+                            line.pause(now).map(|outcome| match outcome {
+                                Outcome::Judged(judged) => vec![(line.step.clone(), mode, judged)],
+                                Outcome::Ordered(lines) => lines
+                                    .into_iter()
+                                    .map(|(step, judged)| (step, Mode::Expect, judged))
+                                    .collect(),
+                                Outcome::Valued(_) => Vec::new(),
+                            })
+                        }
                     };
-                    if let Some(outcome) = outcome {
-                        verdict(out, cx, watcher.step().clone(), watcher.mode(), outcome);
+                    if let Some(judged) = judged {
+                        for (step, mode, judged) in judged {
+                            verdict(out, cx, step, mode, judged);
+                        }
                         if let Some(slot) = watcher.slot() {
                             slots.set(slot, Slot::Missing(Unfilled::Failed));
                         }
                     }
                 }
             }
+        }
+        // A step's slot open in the frame (ADR 0067): its lines not decided are paused, kept
+        // for its end.
+        if let Some(slot) = frame.slot.as_deref_mut() {
+            slots::pause(slot, slots, now);
+        }
+        // A pause between two slots of the grid: the next one starts after it (J192).
+        if let Some(chain) = frame.chain.as_deref_mut() {
+            slots::pause_chain(chain);
         }
     }
     Ok(())

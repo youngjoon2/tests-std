@@ -45,6 +45,7 @@ fn the_line_an_end_cut_reads_and_writes_as_its_hand_bytes() {
                 unrun: None,
                 step: step(&digest('7'), 12, &[ScopeSeg::File, ScopeSeg::Test(1)]),
                 mode: Mode::Expect,
+                ordinal: None,
                 window: None,
                 evidence: None,
                 clock: None,
@@ -53,6 +54,7 @@ fn the_line_an_end_cut_reads_and_writes_as_its_hand_bytes() {
                 computed_from: None,
                 samples: 0,
                 gap: None,
+                read_late: None,
                 verdict: Verdict::NotEvaluated(reason),
                 hold: None,
                 through: None,
@@ -74,6 +76,9 @@ fn the_line_an_end_cut_reads_and_writes_as_its_hand_bytes() {
         WireError::WrongType { field: "reason" }
     );
 }
+
+/// The hand reports of export version 2 as version 3 writes them (SLOT-N2: no warning here).
+use hbs_record::fixtures::export_v3_of_v2;
 
 const CUT_LINES: &str = include_str!("../../../../fixtures/s7/ends/cut-lines.run.jsonl");
 const CUT_LINES_CSV: &str = include_str!("../../../../fixtures/s7/ends/cut-lines.csv");
@@ -187,8 +192,8 @@ fn the_reference_record_of_a_make_safe_that_cut_a_check() {
     );
     assert_eq!(exit_code(&result), ExitCode::Errored);
     let (junit, csv) = reports(&events);
-    assert_eq!(junit, CUT_LINES_XML);
-    assert_eq!(csv, CUT_LINES_CSV);
+    assert_eq!(junit, export_v3_of_v2(CUT_LINES_XML));
+    assert_eq!(csv, export_v3_of_v2(CUT_LINES_CSV));
     let before = without(
         &events,
         |body| matches!(body, EventBody::Verdict(verdict) if verdict.verdict == cut),
@@ -243,8 +248,8 @@ fn the_reference_record_of_a_make_safe_in_the_cleanup_of_a_stop() {
     );
     assert_eq!(exit_code(&result), ExitCode::Errored);
     let (junit, csv) = reports(&events);
-    assert_eq!(junit, LATER_XML);
-    assert_eq!(csv, LATER_CSV);
+    assert_eq!(junit, export_v3_of_v2(LATER_XML));
+    assert_eq!(csv, export_v3_of_v2(LATER_CSV));
     let before = without(&events, |body| matches!(body, EventBody::RunEnd(_)));
     let folded = fold(&before).unwrap();
     assert!(!folded.tests[0].cleanup_failed);

@@ -693,13 +693,7 @@ impl<'a> Binder<'a> {
             match entry {
                 SlotEntry::Observer(observer) => entries.push(WindowEntry::Observer(observer)),
                 SlotEntry::Let(bound) => entries.push(WindowEntry::Let(bound)),
-                SlotEntry::Ordered(ordered) => {
-                    // Judgment J177: the engine does not run it in this stage (SLOT-N2).
-                    if let Some(head) = ordered.lines.first() {
-                        self.report(ctx, PlanKind::NotInThisStage, head.source.range);
-                    }
-                    entries.push(WindowEntry::Ordered(ordered));
-                }
+                SlotEntry::Ordered(ordered) => entries.push(WindowEntry::Ordered(ordered)),
                 // A window has no end read: the script refuses one there
                 // (`at-end-needs-slot`).
                 SlotEntry::EndRead(_) => {}

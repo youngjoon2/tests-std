@@ -38,11 +38,17 @@ fn export_uses_only_the_named_record_and_writes_exact_bytes_to_stdout() {
     for (format, expected) in [
         (
             "csv",
-            include_bytes!("../../../../fixtures/s7/export/no-verdict.csv").as_slice(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/export/no-verdict.csv"
+            ))
+            .into_bytes(),
         ),
         (
             "junit",
-            include_bytes!("../../../../fixtures/s7/export/no-verdict.xml").as_slice(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/export/no-verdict.xml"
+            ))
+            .into_bytes(),
         ),
     ] {
         for selection in [None, Some("en"), Some("ko")] {
@@ -116,11 +122,17 @@ fn bench_record_arm_and_unconfirmed_end_survive_export_to_both_formats() {
     for (format, expected) in [
         (
             "junit",
-            include_bytes!("../../../../fixtures/s7/export/bench-end.xml").as_slice(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/export/bench-end.xml"
+            ))
+            .into_bytes(),
         ),
         (
             "csv",
-            include_bytes!("../../../../fixtures/s7/export/bench-end.csv").as_slice(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/export/bench-end.csv"
+            ))
+            .into_bytes(),
         ),
     ] {
         let args = ["export", "bench-end", "--format", format].map(OsString::from);
@@ -133,7 +145,7 @@ fn bench_record_arm_and_unconfirmed_end_survive_export_to_both_formats() {
         );
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(expected)
+            String::from_utf8_lossy(&expected)
         );
         assert_eq!(output.stdout, expected);
     }
@@ -209,7 +221,10 @@ fn a_record_with_a_torn_last_line_exports_its_whole_lines_as_incomplete() {
         assert_eq!(output.exit_code, Some(0), "{lang:?}");
         assert_eq!(
             output.stdout,
-            include_bytes!("../../../../fixtures/s7/export/torn-tail.csv")
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/export/torn-tail.csv"
+            ))
+            .into_bytes()
         );
         assert_eq!(String::from_utf8(output.stderr).unwrap(), note, "{lang:?}");
     }

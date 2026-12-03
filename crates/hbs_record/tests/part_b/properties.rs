@@ -151,6 +151,7 @@ fn write(
                 lines.push(judged(step.clone(), *verdict));
                 let line = LineResult {
                     evidence: None,
+                    notes: Vec::new(),
                     blocked_by: None,
                     step,
                     verdict: *verdict,

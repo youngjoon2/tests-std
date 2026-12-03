@@ -22,7 +22,7 @@ use super::support::{Declarations, FileOf, every_node};
 /// Every kind of the crate, written out here. A spelling of the binding layer that is not here
 /// fails the test; `the_list_of_kinds_holds_every_kind_of_the_crate` holds the list to
 /// `PlanKind::ALL`.
-const KINDS: [PlanKind; 86] = [
+const KINDS: [PlanKind; 85] = [
     PlanKind::RoleUndeclared,
     PlanKind::RoleTypeMismatch,
     PlanKind::RoleDuplicate,
@@ -110,8 +110,6 @@ const KINDS: [PlanKind; 86] = [
     PlanKind::AtEndNeedsLevel,
     PlanKind::AskInSlot,
     PlanKind::OperatorInSlot,
-    // Judgment J177: the stage refusal until package SLOT-N2.
-    PlanKind::NotInThisStage,
 ];
 
 /// The kinds after which a line keeps its part: judgments of bound values (limits, a declared

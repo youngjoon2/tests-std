@@ -149,11 +149,17 @@ fn the_record_of_the_lost_port_exports_to_fx_eng4s_references() {
     let record = fixtures::read_record(&folder).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         record.export(ExportFormat::Csv),
-        Ok(include_str!("../../../../fixtures/s7/ends/port-lost.csv").to_owned())
+        Ok(hbs_record::fixtures::export_v3_of_v2(include_str!(
+            "../../../../fixtures/s7/ends/port-lost.csv"
+        ))
+        .to_owned())
     );
     assert_eq!(
         record.export(ExportFormat::Junit),
-        Ok(include_str!("../../../../fixtures/s7/ends/port-lost.xml").to_owned())
+        Ok(hbs_record::fixtures::export_v3_of_v2(include_str!(
+            "../../../../fixtures/s7/ends/port-lost.xml"
+        ))
+        .to_owned())
     );
     assert_eq!(
         hbs_record::exit_code(record.result()),

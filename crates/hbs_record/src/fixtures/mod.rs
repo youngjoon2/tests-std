@@ -37,6 +37,9 @@
 //! - FX-MEAS2: the report of export version 2 of a test whose deciding line is in a pack's group
 //!   file (`fixtures/s9/measurements/group_fail.run.jsonl`, [`TEXT_RUN_GROUP_FAIL`]), written by
 //!   hand ([`GROUP_FAIL_CSV`], [`GROUP_FAIL_JUNIT`]).
+//! - SLOT-N2: the reports of those hand references as export version 3 and line report version
+//!   2 write them ([`export_v3_of_v2`], [`line_export_v2_of_v1`]): the later version adds its
+//!   column to the hand bytes of the version before and changes nothing else.
 //!
 //! Nothing here calls [`fold`](crate::fold) or [`exit_code`](crate::exit_code), and nothing
 //! reads the embedded records: the typed and the byte forms were each written by hand, and
@@ -68,6 +71,7 @@ mod scenarios;
 mod stage2;
 mod stage3;
 mod variants;
+mod versions;
 
 pub use arming::{TEXT_ARMING_CHECKS, arming_checks};
 pub use builders::{
@@ -131,3 +135,4 @@ pub use stage3::{
     line_variants_c, result_s3_demo_fan_limit, result_s3_limit_static,
 };
 pub use variants::line_variants;
+pub use versions::{export_v3_of_v2, line_export_v2_of_v1};

@@ -94,15 +94,24 @@ pub const STOP_THEN_MAKE_SAFE_RECORD: &str =
 /// FX-MEAS's hand record of version 3, `fixtures/s9/measurements/rails.run.jsonl`, for the
 /// screens' line export (FX-MEAS2): `rails.hbt` on `board_a`, a judging line of the file's
 /// setup, a measurement, bounds through the rail a role feeds, a failed range and the line it
-/// left unrun. Its line report is [`RAILS_LINES`]. The run is `00000001`.
+/// left unrun. Its line report is [`rails_lines`]. The run is `00000001`.
 pub const RAILS_RECORD: &str = include_str!("../../../../fixtures/s9/measurements/rails.run.jsonl");
 /// The test file of [`RAILS_RECORD`], and the name of its copy in the record folder's `inputs`.
 pub const RAILS_INPUT: &[u8] = include_bytes!("../../../../fixtures/s9/measurements/rails.hbt");
 pub const RAILS_INPUT_NAME: &str =
     "e2f088cbd2776c5e3929951ea3876f1b7d37fe6f42d5a4b60690e20ec0d1bb26";
-/// The line report of [`RAILS_RECORD`] by hand (`hbs_record::fixtures::LINES_RAILS`), the bytes
-/// of `hbs export --format csv-lines` for it.
-pub const RAILS_LINES: &str = r::LINES_RAILS;
+/// The line report of [`RAILS_RECORD`], the bytes of `hbs export --format csv-lines` for it: the
+/// hand report of line report version 1 (`hbs_record::fixtures::LINES_RAILS`) as version 2
+/// writes it (SLOT-N2: its lines have no note).
+pub fn rails_lines() -> String {
+    r::line_export_v2_of_v1(r::LINES_RAILS, &[])
+}
+
+/// A hand report of export version 2 as version 3 writes it (SLOT-N2), for the tests of the
+/// screens whose crates read no record fixture themselves.
+pub fn export_v3_of_v2(v2: &str) -> String {
+    r::export_v3_of_v2(v2)
+}
 
 /// The record in `folder` read as `Runs::open_record` reads it, on this thread.
 pub fn read_record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {

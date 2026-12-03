@@ -327,6 +327,7 @@ pub(crate) fn verdict(step: StepRef, mode: Mode, verdict: Verdict, judge: Judge)
         unrun: None,
         step,
         mode,
+        ordinal: None,
         window: judge.window.map(|(start, end)| TimeSpan {
             start: Nanos(start),
             end: Nanos(end),
@@ -341,6 +342,7 @@ pub(crate) fn verdict(step: StepRef, mode: Mode, verdict: Verdict, judge: Judge)
         computed_from: None,
         samples: judge.samples,
         gap: judge.gap,
+        read_late: None,
         verdict,
         hold: judge.hold,
         through: judge.through.map(Nanos),
@@ -524,6 +526,7 @@ pub(crate) fn port_lost(detail: Option<Detail>, at: u64) -> EventBody {
 pub(crate) fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
     LineResult {
         evidence: None,
+        notes: Vec::new(),
         step,
         verdict,
         blocked_by: None,
@@ -575,6 +578,7 @@ pub(crate) fn test_result(
         stopped: None,
         cut_by: None,
         operator_cut: None,
+        slot_overruns: Vec::new(),
         suite_setup_failed: false,
     }
 }

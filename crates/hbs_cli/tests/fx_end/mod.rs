@@ -131,11 +131,15 @@ fn an_identity_mismatch_that_cut_the_last_test_is_shown_folded_and_exported() {
     for (format, expected) in [
         (
             "csv",
-            include_str!("../../../../fixtures/s7/ends/identity-mismatch.csv"),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/ends/identity-mismatch.csv"
+            )),
         ),
         (
             "junit",
-            include_str!("../../../../fixtures/s7/ends/identity-mismatch.xml"),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/ends/identity-mismatch.xml"
+            )),
         ),
     ] {
         let args = [

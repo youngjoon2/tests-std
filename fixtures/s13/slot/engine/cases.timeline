@@ -27,6 +27,14 @@ hbs-slot-timeline 1
 #   slot <slot line> anchor=<anchor> nominal=<S>..<E> lines_done=<ns> [held_to=<ns>]
 #        [overrun=<by>/<cause>/<line>]
 #   absent enter <step line>   no step scope of that line is entered
+#
+# Round 2 of package SLOT-N2 (judgment J189): seven cases listed a step whose slot line failed
+# as left `ran_to_end` and the test going on, in tests without an `on fail` line. A failure of
+# a slot's line stops at the slot's end (ADR 0067 decision 7, design O9, hbs_engine.md
+# "SLOT-C" 실패 뒤): under the default `on fail stop` the step is left `stopped_on_fail` and no
+# step after it runs. The five `ordered_*` cases, of one step, now leave it `stopped_on_fail`.
+# `overrun.hbt` and `endread.hbt` say `on fail continue`, so that the slot after the failing one
+# still shows its anchor (`after_overrun`, `after_end_read`); their lines moved down by one.
 
 case grid grid.hbt Grid
   wake +1000
@@ -45,19 +53,19 @@ case grid grid.hbt Grid
 end
 
 case overrun overrun.hbt Overrun
-  reply 10 +12000000
+  reply 11 +12000000
   event 2000000..2000000 BUS_B.frame id=0x100 data=01
-  enter 5 at=0
-  action 10 t=0..12000000
-  verdict 7 pass value=01 notes=slot_overrun
-  verdict 8 fail notes=slot_overrun
-  verdict 9 pass notes=slot_overrun
-  slot 6 anchor=start nominal=0..10000000 lines_done=12000000 overrun=2000000/lines/10
-  leave 5 flow=ran_to_end at=12000000
-  enter 11 at=12000000
-  action 13 t=12000000..12000000
-  slot 12 anchor=after_overrun nominal=12000000..22000000 lines_done=12000000 held_to=22000000
-  leave 11 flow=ran_to_end at=22000000
+  enter 6 at=0
+  action 11 t=0..12000000
+  verdict 8 pass value=01 notes=slot_overrun
+  verdict 9 fail notes=slot_overrun
+  verdict 10 pass notes=slot_overrun
+  slot 7 anchor=start nominal=0..10000000 lines_done=12000000 overrun=2000000/lines/11
+  leave 6 flow=stopped_on_fail at=12000000
+  enter 12 at=12000000
+  action 14 t=12000000..12000000
+  slot 13 anchor=after_overrun nominal=12000000..22000000 lines_done=12000000 held_to=22000000
+  leave 12 flow=ran_to_end at=22000000
 end
 
 case ordered_in_order ordered.hbt Ordered
@@ -69,7 +77,7 @@ case ordered_in_order ordered.hbt Ordered
   verdict 7 pass ordinal=2 value=02
   verdict 8 fail value=01
   slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
-  leave 4 flow=ran_to_end at=20000000
+  leave 4 flow=stopped_on_fail at=20000000
 end
 
 case ordered_swapped ordered.hbt Ordered
@@ -81,7 +89,7 @@ case ordered_swapped ordered.hbt Ordered
   verdict 7 fail ordinal=2 value=01
   verdict 8 fail value=02
   slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
-  leave 4 flow=ran_to_end at=20000000
+  leave 4 flow=stopped_on_fail at=20000000
 end
 
 case ordered_one ordered.hbt Ordered
@@ -92,7 +100,7 @@ case ordered_one ordered.hbt Ordered
   verdict 7 fail ordinal=2
   verdict 8 fail value=01
   slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
-  leave 4 flow=ran_to_end at=20000000
+  leave 4 flow=stopped_on_fail at=20000000
 end
 
 case ordered_between ordered.hbt Ordered
@@ -105,7 +113,7 @@ case ordered_between ordered.hbt Ordered
   verdict 7 fail ordinal=2 value=99
   verdict 8 fail value=01
   slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
-  leave 4 flow=ran_to_end at=20000000
+  leave 4 flow=stopped_on_fail at=20000000
 end
 
 case ordered_more ordered.hbt Ordered
@@ -118,7 +126,7 @@ case ordered_more ordered.hbt Ordered
   verdict 7 pass ordinal=2 value=02
   verdict 8 fail value=01
   slot 5 anchor=start nominal=0..20000000 lines_done=0 held_to=20000000
-  leave 4 flow=ran_to_end at=20000000
+  leave 4 flow=stopped_on_fail at=20000000
 end
 
 case ordered_straddle straddle.hbt Straddle
@@ -137,16 +145,16 @@ case end_read endread.hbt End read
   read +500000
   level 0 BUS_B.state = on
   level 8000000 BUS_B.state = off
-  enter 4 at=0
-  action 8 t=0..0
-  verdict 6 fail value=off read_late=0
-  verdict 7 pass value=on
-  slot 5 anchor=start nominal=0..10000000 lines_done=0 held_to=10000000
-  leave 4 flow=ran_to_end at=10500000
-  enter 9 at=10500000
-  action 11 t=10500000..10500000
-  slot 10 anchor=after_end_read nominal=10500000..20500000 lines_done=10500000 held_to=20500000
-  leave 9 flow=ran_to_end at=20500000
+  enter 5 at=0
+  action 9 t=0..0
+  verdict 7 fail value=off read_late=0
+  verdict 8 pass value=on
+  slot 6 anchor=start nominal=0..10000000 lines_done=0 held_to=10000000
+  leave 5 flow=stopped_on_fail at=10500000
+  enter 10 at=10500000
+  action 12 t=10500000..10500000
+  slot 11 anchor=after_end_read nominal=10500000..20500000 lines_done=10500000 held_to=20500000
+  leave 10 flow=ran_to_end at=20500000
 end
 
 case fail_stop failflow_stop.hbt Fail flow

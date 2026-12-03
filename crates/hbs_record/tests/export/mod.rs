@@ -1,6 +1,12 @@
 use hbs_record::ExportSource;
 use hbs_record::{ExportError, ExportFormat, Header, RunResult, export};
 use hbs_schema::{ClockName, Digest, Source, Verdict, VerdictKind};
+
+/// The report of export version 3 of a hand reference of version 2 (SLOT-N2: the warnings are
+/// version 3's, and none of these runs has one).
+fn v3(v2: &str) -> String {
+    hbs_record::fixtures::export_v3_of_v2(v2)
+}
 fn input(digest: &Digest, bytes: &[u8]) -> Result<ExportSource, ExportError> {
     let document =
         hbs_text::TextDocument::parse(bytes).map_err(|e| ExportError::InputUnavailable {
@@ -46,13 +52,19 @@ fn completed_simulation_without_judging_lines_is_skipped_and_preserves_zero_chec
         export(&header, &run, ExportFormat::Junit, sample)
             .unwrap()
             .as_bytes(),
-        include_bytes!("../../../../fixtures/s7/export/no-verdict.xml")
+        v3(include_str!(
+            "../../../../fixtures/s7/export/no-verdict.xml"
+        ))
+        .as_bytes()
     );
     assert_eq!(
         export(&header, &run, ExportFormat::Csv, sample)
             .unwrap()
             .as_bytes(),
-        include_bytes!("../../../../fixtures/s7/export/no-verdict.csv")
+        v3(include_str!(
+            "../../../../fixtures/s7/export/no-verdict.csv"
+        ))
+        .as_bytes()
     );
 }
 #[test]
@@ -94,11 +106,11 @@ fn every_bench_verdict_keeps_source_checks_reason_and_reported_capability() {
         export(&h, &r, ExportFormat::Junit, bench)
             .unwrap()
             .as_bytes(),
-        include_bytes!("../../../../fixtures/s7/export/bench.xml")
+        v3(include_str!("../../../../fixtures/s7/export/bench.xml")).as_bytes()
     );
     assert_eq!(
         export(&h, &r, ExportFormat::Csv, bench).unwrap().as_bytes(),
-        include_bytes!("../../../../fixtures/s7/export/bench.csv")
+        v3(include_str!("../../../../fixtures/s7/export/bench.csv")).as_bytes()
     );
 }
 #[test]
@@ -180,13 +192,13 @@ fn rehearsal_run_issue_and_ambiguous_path_match_the_hand_report() {
         export(&h, &r, ExportFormat::Junit, sample)
             .unwrap()
             .as_bytes(),
-        include_bytes!("../../../../fixtures/s7/export/run-edge.xml")
+        v3(include_str!("../../../../fixtures/s7/export/run-edge.xml")).as_bytes()
     );
     assert_eq!(
         export(&h, &r, ExportFormat::Csv, sample)
             .unwrap()
             .as_bytes(),
-        include_bytes!("../../../../fixtures/s7/export/run-edge.csv")
+        v3(include_str!("../../../../fixtures/s7/export/run-edge.csv")).as_bytes()
     );
 }
 
@@ -313,7 +325,7 @@ fn a_failed_test_exports_its_line_value_and_origin_in_both_formats() {
     let (header, run) = fail_current();
     let xml = export(&header, &run, ExportFormat::Junit, fail_current_source).unwrap();
     assert!(
-        xml.contains("<property name=\"export_version\" value=\"2\"/>"),
+        xml.contains("<property name=\"export_version\" value=\"3\"/>"),
         "{xml}"
     );
     assert!(
@@ -325,7 +337,7 @@ fn a_failed_test_exports_its_line_value_and_origin_in_both_formats() {
     let csv = export(&header, &run, ExportFormat::Csv, fail_current_source).unwrap();
     assert!(
         csv.contains(",fail,,2,,board_a,")
-            && csv.contains(",9,expect main.current in 0.4 A .. 0.5 A,0.25 A,measured\r\n"),
+            && csv.contains(",9,expect main.current in 0.4 A .. 0.5 A,0.25 A,measured,\r\n"),
         "{csv}"
     );
 }
@@ -358,7 +370,7 @@ fn the_dut_profile_and_a_missing_model_are_in_both_formats() {
     let csv = export(&other, &run, ExportFormat::Csv, sample).unwrap();
     assert!(
         csv.contains(&format!(
-            ",board_b,{},none,,,,\r\n",
+            ",board_b,{},none,,,,,\r\n",
             other.dut.input.as_str()
         )),
         "{csv}"

@@ -108,7 +108,7 @@ fn the_selected_record_is_exported_as_the_line_csv_of_hbs_export(cx: &mut TestAp
         draw(&mut v);
         assert_eq!(
             fs::read(&target).unwrap_or_default(),
-            fixtures::RAILS_LINES.as_bytes(),
+            fixtures::rails_lines().into_bytes(),
             "{lang:?}"
         );
         assert_eq!(
@@ -145,7 +145,7 @@ fn a_test_that_failed_in_a_packs_group_file_is_exported_as_csv(cx: &mut TestAppC
     draw(&mut v);
     assert_eq!(
         fs::read(&target).unwrap_or_default(),
-        hbs_record::fixtures::GROUP_FAIL_CSV.as_bytes()
+        hbs_record::fixtures::export_v3_of_v2(hbs_record::fixtures::GROUP_FAIL_CSV).into_bytes()
     );
     assert_eq!(
         message(&mut v, &view),

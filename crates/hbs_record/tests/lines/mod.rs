@@ -6,7 +6,7 @@
 
 use hbs_record::fixtures::{
     LINES_NONE, LINES_SIM_LOST_CUT, LINES_SUITE, enter, event, events_no_verdict,
-    events_sim_lost_cut, events_suite, leave, verdict_event,
+    events_sim_lost_cut, events_suite, export_v3_of_v2, leave, line_export_v2_of_v1, verdict_event,
 };
 use hbs_record::{
     Event, EventBody, ExportError, ExportFormat, ExportSource, Flow, Header, LetEvent, LetSource,
@@ -56,6 +56,10 @@ fn copy_of(
     }
 }
 
+/// The notes of the line report of `suite` (line report version 2): its `never` at line 23 of the
+/// test file, line 27 of the record, passed after a stimulus the declarations cannot confirm.
+const SUITE_NOTES: &[(u64, &str)] = &[(27, "stimulus_unconfirmed")];
+
 /// Record version 1: `suite`, with its windows, `let` lines, iterations, a `$name` bound, `wait
 /// until`, `watch never` and a line left unrun, is the hand report byte for byte. Catches: a
 /// `let` line left out (the gap of GEN-R-17), a column out of place, a bound read from a plan or
@@ -76,7 +80,7 @@ fn the_line_report_of_a_record_of_version_1_is_the_hand_report() {
         ),
     )
     .unwrap_or_else(|error| panic!("{error:?}"));
-    assert_eq!(report, LINES_SUITE);
+    assert_eq!(report, line_export_v2_of_v1(LINES_SUITE, SUITE_NOTES));
 }
 
 /// Record version 3: the lines a lost port cut have their bounds as the copy writes them and
@@ -97,7 +101,7 @@ fn the_line_report_of_a_record_of_version_3_is_the_hand_report() {
         ),
     )
     .unwrap_or_else(|error| panic!("{error:?}"));
-    assert_eq!(report, LINES_SIM_LOST_CUT);
+    assert_eq!(report, line_export_v2_of_v1(LINES_SIM_LOST_CUT, &[]));
 }
 
 /// A record without a judging or `let` line has the header row alone, and the reports of export
@@ -114,20 +118,20 @@ fn a_record_without_lines_is_the_header_row_and_version_2_keeps_its_bytes() {
         )
     };
     assert_eq!(
-        export_lines(&header, &run, &lines, copy()).as_deref(),
-        Ok(LINES_NONE)
+        export_lines(&header, &run, &lines, copy()),
+        Ok(line_export_v2_of_v1(LINES_NONE, &[]))
     );
     assert_eq!(
-        export(&header, &run, ExportFormat::Csv, copy()).as_deref(),
-        Ok(include_str!(
+        export(&header, &run, ExportFormat::Csv, copy()),
+        Ok(export_v3_of_v2(include_str!(
             "../../../../fixtures/s7/export/no-verdict.csv"
-        ))
+        )))
     );
     assert_eq!(
-        export(&header, &run, ExportFormat::Junit, copy()).as_deref(),
-        Ok(include_str!(
+        export(&header, &run, ExportFormat::Junit, copy()),
+        Ok(export_v3_of_v2(include_str!(
             "../../../../fixtures/s7/export/no-verdict.xml"
-        ))
+        )))
     );
 }
 
@@ -243,7 +247,7 @@ fn each_form_of_a_condition_gives_the_ends_it_writes() {
     // A cell with a comma or a quote is quoted, its quotes doubled: the line of `contains`.
     assert!(
         report.contains(
-            ",10,verdict,body,*,13,\"expect uart.line contains \"\"a,b\"\"\",expect,,pass,,,,,1,contains,,,,,,,,,\r\n"
+            ",10,verdict,body,*,13,\"expect uart.line contains \"\"a,b\"\"\",expect,,pass,,,,,1,contains,,,,,,,,,,\r\n"
         ),
         "{report}"
     );

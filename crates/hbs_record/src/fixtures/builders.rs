@@ -290,6 +290,7 @@ pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) 
         unrun: None,
         step,
         mode,
+        ordinal: None,
         window: None,
         evidence: None,
         clock: None,
@@ -298,6 +299,7 @@ pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) 
         computed_from: None,
         samples,
         gap: None,
+        read_late: None,
         verdict,
         hold: None,
         through: None,
@@ -347,6 +349,7 @@ pub fn event(n: u64, source: Source, body: EventBody) -> Event {
 pub fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
     LineResult {
         evidence: None,
+        notes: Vec::new(),
         step,
         verdict,
         blocked_by: None,
@@ -378,6 +381,7 @@ pub fn test_result(
         stopped: None,
         cut_by: None,
         operator_cut: None,
+        slot_overruns: Vec::new(),
         suite_setup_failed: false,
     }
 }

@@ -925,6 +925,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 origin,
                 computed_from: None,
                 gap,
+                read_late: None,
                 ..record::verdict_event(at_step, mode, samples, verdict)
             })
         }

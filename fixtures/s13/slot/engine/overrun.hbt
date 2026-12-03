@@ -2,6 +2,7 @@ uses can BUS_A
 uses can BUS_B
 uses can BUS_C
 test Overrun
+  on fail continue
   step 1
     slot 10 ms
       expect BUS_B.frame id=0x100

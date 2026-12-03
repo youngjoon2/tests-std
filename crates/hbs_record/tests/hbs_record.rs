@@ -60,6 +60,8 @@ mod results;
 #[cfg(feature = "fixtures")]
 mod run_end;
 #[cfg(feature = "fixtures")]
+mod slots;
+#[cfg(feature = "fixtures")]
 mod spelling;
 #[cfg(feature = "fixtures")]
 mod stage_three;

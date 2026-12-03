@@ -350,6 +350,7 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
 fn result_line(step: StepRef, verdict: Verdict) -> LineResult {
     LineResult {
         evidence: None,
+        notes: Vec::new(),
         step,
         verdict,
         blocked_by: None,
@@ -845,6 +846,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                     Verdict::Pass,
                     vec![LineResult {
                         evidence: None,
+                        notes: Vec::new(),
                         blocked_by: None,
                         step: line_in(&setup_a, 3),
                         verdict: Verdict::Pass
@@ -856,6 +858,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                     Verdict::Fail,
                     vec![LineResult {
                         evidence: None,
+                        notes: Vec::new(),
                         blocked_by: None,
                         step: line_in(&teardown_a, 7),
                         verdict: Verdict::Fail
@@ -866,6 +869,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                 setup_failed: false,
                 cleanup_failed: true,
                 engine_released: true,
+                slot_overruns: Vec::new(),
             },
             FileResult {
                 setup: file_root(
@@ -885,6 +889,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                 setup_failed: true,
                 cleanup_failed: true,
                 engine_released: true,
+                slot_overruns: Vec::new(),
             },
         ]
     );
@@ -921,6 +926,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                 Verdict::Fail,
                 vec![LineResult {
                     evidence: None,
+                    notes: Vec::new(),
                     blocked_by: None,
                     step: file_part(&c, 2, ScopeSeg::Setup),
                     verdict: Verdict::Fail
@@ -937,6 +943,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
             setup_failed: true,
             cleanup_failed: false,
             engine_released: false,
+            slot_overruns: Vec::new(),
         }]
     );
     // A file scope never left is still the file's result.
@@ -986,6 +993,7 @@ fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
                 setup_failed: false,
                 cleanup_failed: true,
                 engine_released: true,
+                slot_overruns: Vec::new(),
             },
             FileResult {
                 setup: file_root(
@@ -1000,6 +1008,7 @@ fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
                 setup_failed: false,
                 cleanup_failed: false,
                 engine_released: true,
+                slot_overruns: Vec::new(),
             },
         ]
     );

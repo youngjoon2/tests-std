@@ -270,14 +270,26 @@ fn the_selected_record_is_exported_to_the_chosen_file_with_the_bytes_of_hbs_expo
         (
             &stopped,
             "20260101T000000Z-00000001",
-            include_bytes!("../../../../fixtures/s7/stop/first-stop.csv").as_slice(),
-            include_bytes!("../../../../fixtures/s7/stop/first-stop.xml").as_slice(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/stop/first-stop.csv"
+            ))
+            .into_bytes(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/stop/first-stop.xml"
+            ))
+            .into_bytes(),
         ),
         (
             &no_verdict,
             "20260101T000000Z-00000002",
-            include_bytes!("../../../../fixtures/s7/export/no-verdict.csv").as_slice(),
-            include_bytes!("../../../../fixtures/s7/export/no-verdict.xml").as_slice(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/export/no-verdict.csv"
+            ))
+            .into_bytes(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/export/no-verdict.xml"
+            ))
+            .into_bytes(),
         ),
     ] {
         let (mut v, view, services) = crate::support::open(cx);
@@ -346,10 +358,13 @@ fn a_file_at_the_chosen_path_is_replaced_only_when_the_person_says_so(cx: &mut T
         draw(v);
     };
     for (choice, expected) in [
-        (0, b"old".as_slice()),
+        (0, b"old".to_vec()),
         (
             1,
-            include_bytes!("../../../../fixtures/s7/stop/first-stop.csv").as_slice(),
+            hbs_record::fixtures::export_v3_of_v2(include_str!(
+                "../../../../fixtures/s7/stop/first-stop.csv"
+            ))
+            .into_bytes(),
         ),
     ] {
         export_to(&mut v, target.clone());
