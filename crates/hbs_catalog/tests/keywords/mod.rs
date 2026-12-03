@@ -9,9 +9,9 @@ use hbs_script::Keyword;
 const DOCUMENT: &str = include_str!("../../../../docs/interfaces/hbs_catalog.md");
 const DESIGN: &str = include_str!("../../../../docs/design/06-script-format.md");
 
-/// The 31 keywords in the order of design 6.2, written here by hand: the 29 and the two of the
-/// person lines (FX-ASK2).
-const ORDER: [Keyword; 31] = [
+/// The 33 keywords in the order of design 6.2, written here by hand: the 29, the two of the
+/// person lines (FX-ASK2) and the two of the slot forms (ADR 0067).
+const ORDER: [Keyword; 33] = [
     Keyword::Hbt,
     Keyword::Uses,
     Keyword::Import,
@@ -28,8 +28,10 @@ const ORDER: [Keyword; 31] = [
     Keyword::Setup,
     Keyword::Teardown,
     Keyword::Step,
+    Keyword::Slot,
     Keyword::Within,
     Keyword::Expect,
+    Keyword::Then,
     Keyword::Always,
     Keyword::Never,
     Keyword::Wait,
@@ -73,13 +75,7 @@ fn document_rows() -> Vec<(String, String, String)> {
 
 #[test]
 fn the_table_is_the_one_of_the_description_document() {
-    // Contract change SLOT-C (ADR 0067): the table holds the rows of `slot` and `then`, which
-    // package SLOT-N1 adds to `KEYWORD_ENTRIES` with their `Keyword` variants.
-    let slot_words = [hbs_script::slot::SLOT, hbs_script::slot::THEN];
-    let rows: Vec<(String, String, String)> = document_rows()
-        .into_iter()
-        .filter(|(spelling, _, _)| !slot_words.contains(&spelling.as_str()))
-        .collect();
+    let rows = document_rows();
     let constant: Vec<(String, String, String)> = KEYWORD_ENTRIES
         .iter()
         .map(|entry| {
@@ -101,24 +97,8 @@ fn the_keywords_are_those_of_design_6_2_in_its_order() {
     let Some((list, _)) = after.split_once('`') else {
         panic!("the list of design 6.2 ends with a back quote");
     };
-    let listed: Vec<&str> = list.split(' ').collect();
-    // Contract change SLOT-C (ADR 0067): design 6.2 lists the 33 keywords, `slot` and `then`
-    // among them. Package SLOT-N1 adds the two to `Keyword`, to this table and to the
-    // authoring pair in one change; until then the two stand in the design's list only, at
-    // their places.
-    let slot_words = [hbs_script::slot::SLOT, hbs_script::slot::THEN];
-    assert_eq!(
-        listed
-            .iter()
-            .filter(|word| slot_words.contains(word))
-            .count(),
-        2,
-        "design 6.2 lists slot and then once each"
-    );
-    let designed: Vec<&str> = listed
-        .into_iter()
-        .filter(|word| !slot_words.contains(word))
-        .collect();
+    let designed: Vec<&str> = list.split(' ').collect();
+    assert_eq!(designed.len(), 33);
     let constant: Vec<&str> = KEYWORD_ENTRIES
         .iter()
         .map(|entry| entry.keyword.as_str())

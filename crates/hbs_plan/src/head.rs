@@ -74,12 +74,16 @@ fn dut_values<'n>(node: &'n Node, found: &mut Vec<(&'n [Name], ByteRange)>) {
             condition_values(condition, found);
             dut_value(timeout, found);
         }
-        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
+        NodeKind::Expect(judge)
+        | NodeKind::Always(judge)
+        | NodeKind::Never(judge)
+        | NodeKind::Then(judge) => {
             condition_values(&judge.condition, found);
             if let Some(hold) = &judge.hold {
                 dut_value(hold, found);
             }
         }
+        NodeKind::Slot(slot) => value(&slot.length),
         NodeKind::Within(within) => {
             within.delay.iter().for_each(&mut value);
             value(&within.length);
@@ -202,7 +206,10 @@ fn role_words<'n>(node: &'n Node, found: &mut Vec<&'n Name>) {
         NodeKind::WaitUntil { condition, .. } | NodeKind::Watch { condition, .. } => {
             operand(&condition.left, found);
         }
-        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
+        NodeKind::Expect(judge)
+        | NodeKind::Always(judge)
+        | NodeKind::Never(judge)
+        | NodeKind::Then(judge) => {
             operand(&judge.condition.left, found);
         }
         NodeKind::Let { source, .. } => operand(source, found),
@@ -474,6 +481,7 @@ impl<'a> Binder<'a> {
             check: check.to_vec(),
             in_step: false,
             watched: false,
+            in_slot: false,
             loops: 0,
             calls: Vec::new(),
             floor: 0,
@@ -543,6 +551,7 @@ impl<'a> Binder<'a> {
             check,
             in_step: false,
             watched: false,
+            in_slot: false,
             loops: 0,
             calls: Vec::new(),
             floor: 0,
@@ -615,7 +624,10 @@ impl<'a> Binder<'a> {
                     | NodeKind::Duts(_)
                     | NodeKind::Needs(_)
                     | NodeKind::OnFail(_) => {}
-                    _ => lines.extend(self.line(&body_ctx, child)),
+                    _ => {
+                        let bound = self.listed_line(&body_ctx, child, &lines);
+                        lines.extend(bound);
+                    }
                 }
             }
             // A `watch` is open beside whichever line runs: its own role's watches and the most

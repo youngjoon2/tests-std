@@ -275,12 +275,17 @@ fn parts_of_node(source: &str, kind: &NodeKind, into: &mut Vec<Token>) {
             parts_of_condition(source, condition, into);
             parts_of_value(source, timeout, into);
         }
-        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
+        // The words `at end` of an end read are fixed pieces (`Keyword`) like `for`.
+        NodeKind::Expect(judge)
+        | NodeKind::Always(judge)
+        | NodeKind::Never(judge)
+        | NodeKind::Then(judge) => {
             parts_of_condition(source, &judge.condition, into);
             if let Some(hold) = &judge.hold {
                 parts_of_value(source, hold, into);
             }
         }
+        NodeKind::Slot(slot) => parts_of_value(source, &slot.length, into),
         NodeKind::Let { name, source: from } => {
             part(into, name.range, TokenClass::Name);
             parts_of_operand(source, from, into);

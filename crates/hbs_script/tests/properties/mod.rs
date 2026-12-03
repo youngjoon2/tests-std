@@ -56,6 +56,8 @@ const WORDS: &[&str] = &[
     "..",
     "for",
     "then",
+    "at",
+    "end",
     "timeout",
     "until",
     "each",
@@ -130,11 +132,13 @@ const WORDS: &[&str] = &[
     "1.0000000000000000000000000000001",
 ];
 
-/// First words of a line: the 29 head keywords, the two person keywords, actions, vendor
-/// actions, argument lines and broken heads.
+/// First words of a line: the 29 head keywords, the two person keywords, the two of the slot
+/// forms (ADR 0067), actions, vendor actions, argument lines and broken heads.
 const HEADS: &[&str] = &[
     "ask",
     "operator",
+    "slot",
+    "then",
     "hbt",
     "uses",
     "import",
@@ -335,7 +339,10 @@ fn layer_and_severity(kind: &str) -> (Layer, Severity) {
         | "id-duplicate"
         | "depth-limit"
         | "ask-in-window"
-        | "operator-in-window" => (Layer::Structure, Severity::Error),
+        | "operator-in-window"
+        | "slot-not-first"
+        | "then-needs-expect"
+        | "at-end-needs-slot" => (Layer::Structure, Severity::Error),
         _ => (Layer::Syntax, Severity::Error),
     }
 }

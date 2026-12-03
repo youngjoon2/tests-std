@@ -89,7 +89,7 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 | `Script` | 문서 하나를 읽은 결과 | 바이트는 `TextDocument`에 남는다. 모든 범위는 그 스냅샷의 범위다. `nodes`는 파일 깊이의 줄이고 줄 순서다 |
 | `Node` | 빈 줄도 주석 줄도 아닌 물리 줄 하나 | `line`은 그 줄의 `LineId`. `range`는 3.3절. `children`은 이 줄 아래의 줄이고 줄 순서다 |
 | `NodeKind` | 줄이 무엇인가 | 계약 15의 타입 있는 갈래 11개, `Broken`, `Uninterpreted`, 그리고 계약 22의 갈래 21개(18절) |
-| `Keyword` | 줄 머리 키워드 31개(FX-ASK2부터 사람의 줄 `ask`, `operator`를 포함해) | 설계 6.2절의 순서 그대로다 |
+| `Keyword` | 줄 머리 키워드 33개(FX-ASK2부터 사람의 줄 `ask`, `operator`, SLOT-N1부터 슬롯의 꼴 `slot`, `then`을 포함해) | 설계 6.2절의 순서 그대로다 |
 | `ValueExpr` | 글이 준 값 하나 | 수는 쓴 그대로의 `Decimal`. 양의 단위는 쓴 낱말 그대로이고 찾아보지 않는다. 계약 22의 갈래는 17절 |
 | `Judge` | 판정 줄의 조건과 유지 `for D` | `hold`는 `for` 뒤의 값이고, `for`가 없으면 `None`이다(18.2절) |
 | `Condition` | 조건 하나 | `range`는 원천의 첫 바이트부터 시험의 마지막 바이트까지다(21절) |
@@ -679,14 +679,14 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 | (여기서 5.2절의 글자 검사를 한다) | |
 | 부모가 타입 있는 명령, `call`, `start` 줄이고, 첫 조각이 이름이고 둘째 조각이 `=`인 줄 | 인자 줄. 키워드보다 먼저 본다: `id=0x18FF50E5`와 `in = 3`도 인자 줄이다 |
 | 정확히 `unconverted`(꾸러미 CSVD, ADR 0056) | 변환 안 된 줄(31절). 키워드가 아니다 |
-| 머리 키워드 31개(사람의 줄 `ask`, `operator`를 포함해, 꾸러미 FX-ASK1·FX-ASK2) | 그 키워드의 꼴(18.2절) |
+| 머리 키워드 33개(사람의 줄 `ask`, `operator`를 포함해, 꾸러미 FX-ASK1·FX-ASK2. 슬롯의 꼴 `slot`, `then`은 32절, 꾸러미 SLOT-N1) | 그 키워드의 꼴(18.2절, 32.2절) |
 | 이름 둘을 점 하나로 이은 것 | 명령 |
 | 이름 셋을 점으로 이은 것 | 벤더 동작 |
 | 그 밖 | `Broken`, `unknown-keyword` |
 
 키워드와 이름은 대소문자를 가린다. 키워드는 줄 머리에서만 키워드다(`on.set`, `for.on`은 명령이다). 머리가 정해지면 자리(19절)를 보고, 그다음에 줄의 나머지를 읽는다.
 
-**사람의 줄의 머리(꾸러미 FX-ASK1, FX-ASK2).** 설계 6.2절의 줄 머리 키워드는 31개이고 공개 표면의 `Keyword`도 31개다: 끝의 둘이 `Keyword::Ask`, `Keyword::Operator`(FX-ASK2가 합쳤다). 키워드 항목(`hbs_catalog`), 작성 목록(`hbs_workspace`), 삽입 규칙(`InsertionRules::accepts`, 19.1절의 항목 줄), 완성과 키워드 값 폼(`hbs_plan`)이 두 낱말을 안다. 같은 두 낱말의 다른 이름은 없다: FX-ASK1의 `PersonKeyword`는 FX-ASK2 회차 1에서 지웠고, 계획(`hbs_plan`)도 사람의 줄을 `Keyword::Ask`, `Keyword::Operator`로 가른다. 줄 읽기의 머리는 하나(`Head::Keyword`)이고 FX-ASK1의 꼴과 자리 규칙(창 안의 거절 `ask-in-window`, `operator-in-window`)은 그대로다.
+**사람의 줄의 머리(꾸러미 FX-ASK1, FX-ASK2).** 설계 6.2절의 줄 머리 키워드는 31개였고 공개 표면의 `Keyword`도 31개였다(뒤에 바뀜: SLOT-N1이 `slot`, `then`을 더해 33개, 32절): 끝의 둘이 `Keyword::Ask`, `Keyword::Operator`(FX-ASK2가 합쳤다). 키워드 항목(`hbs_catalog`), 작성 목록(`hbs_workspace`), 삽입 규칙(`InsertionRules::accepts`, 19.1절의 항목 줄), 완성과 키워드 값 폼(`hbs_plan`)이 두 낱말을 안다. 같은 두 낱말의 다른 이름은 없다: FX-ASK1의 `PersonKeyword`는 FX-ASK2 회차 1에서 지웠고, 계획(`hbs_plan`)도 사람의 줄을 `Keyword::Ask`, `Keyword::Operator`로 가른다. 줄 읽기의 머리는 하나(`Head::Keyword`)이고 FX-ASK1의 꼴과 자리 규칙(창 안의 거절 `ask-in-window`, `operator-in-window`)은 그대로다.
 
 ### 18.2 꼴과 결과
 
@@ -826,6 +826,9 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 | `depth-limit` | `structure` | `error` | `Broken` | `Node::range` |
 | `ask-in-window` | `structure` | `error` | `Broken` | `Node::range`(19.1절, 꾸러미 FX-ASK1) |
 | `operator-in-window` | `structure` | `error` | `Broken` | `Node::range`(19.1절, 꾸러미 FX-ASK1) |
+| `slot-not-first` | `structure` | `error` | `Broken` | `Node::range`(32.3절, 꾸러미 SLOT-N1) |
+| `then-needs-expect` | `structure` | `error` | `Broken` | `Node::range`(32.3절, 꾸러미 SLOT-N1) |
+| `at-end-needs-slot` | `structure` | `error` | `Broken` | 낱말 `at end`의 범위(32.3절, 꾸러미 SLOT-N1) |
 
 두 종류의 말뭉치는 `fixtures/s9/operator/diag/`의 `ask_in_window`, `operator_in_window`다(27.3절의 말뭉치에 이어 붙는다).
 
@@ -1210,7 +1213,7 @@ impl UnconvertedReason {
 }
 ```
 
-- `UNCONVERTED`는 줄 머리 낱말이고 `Keyword`가 아니다. `Keyword`는 사람이 쓰는 31개 그대로다(2절, 18.1절). 작성 목록, 완성, 키워드 도움말(`hbs_catalog`의 `KEYWORD_ENTRIES`)은 `Keyword`로 만들어지므로 이 줄을 내지 않는다. 머리를 가르는 `Head::Unconverted`는 이 크레이트 안의 것이다.
+- `UNCONVERTED`는 줄 머리 낱말이고 `Keyword`가 아니다. `Keyword`는 사람이 쓰는 33개 그대로다(2절, 18.1절. SLOT-N1 전에는 31개). 작성 목록, 완성, 키워드 도움말(`hbs_catalog`의 `KEYWORD_ENTRIES`)은 `Keyword`로 만들어지므로 이 줄을 내지 않는다. 머리를 가르는 `Head::Unconverted`는 이 크레이트 안의 것이다.
 - `UnconvertedReason`의 철자는 `unresolved`, `param`, `conflict`, `structure`, `timing`, `declaration`, `slot`, `hold`이고 `ALL`의 차례가 그 차례다. `parse`는 철자 그대로만 받는다(대소문자를 가린다).
 - `original`의 값은 작은따옴표 구간의 글이고 `''`는 작은따옴표 하나다(17.7절의 원문 값). 범위는 따옴표를 포함한 조각이다. `Hold`이면 그 값은 CSV 행이 아니라 테스트가 닿지 않는 해제 명령(`main.off`)이다.
 
@@ -1247,12 +1250,13 @@ pub mod slot {                                   // hbs_script::slot
 }
 ```
 
-SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식과 짝짓는 `match`가 깨진다. 기록 판 5의 전례):
+SLOT-N1이 더한 것(SLOT-C 때 더하면 이 크레이트 밖의 구조체 식과 짝짓는 `match`가 깨졌다. 기록 판 5의 전례):
 
 - `Keyword::Slot`(`Step` 뒤), `Keyword::Then`(`Expect` 뒤): 설계 6.2의 차례이고 33개다. `hbs_catalog`의 `KEYWORD_ENTRIES`와 `hbs_workspace`의 작성 목록이 같은 변경에서 짝을 더한다([hbs_catalog.md](hbs_catalog.md)의 「SLOT-C」).
 - `NodeKind::Slot(slot::Slot)`, `NodeKind::Then(Judge)`.
 - `Judge::at_end: Option<ByteRange>`: 낱말 `at end`의 범위(`at`의 처음부터 `end`의 끝). `expect` 줄에만 선다.
 - `ScriptKind`의 세 갈래(32.4절)와 그 글.
+- `InsertionRules`가 `slot`과 `then`의 자리를 안다(32.5절).
 
 ### 32.2 꼴
 
@@ -1285,9 +1289,15 @@ SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식�
 - `outline`: `slot` 줄은 항목이 아니다(그 step의 항목에 속한다).
 - 편집(23·24절): 삽입 규칙은 `slot`을 `step`의 첫 자식 자리에만, `then`을 창의 사건 `expect` 아래에만 받는다. 검토 단위(설계 6.10)는 그대로 step이다.
 
-### 32.6 이 단계 (SLOT-C 뒤, SLOT-N1 전)
+### 32.6 구현 (꾸러미 SLOT-N1)
 
-해석기는 새 꼴을 아직 읽지 않는다. `slot` 줄과 `then` 줄은 `unknown-keyword`(머리 낱말의 범위)이고, `Broken`인 `slot` 줄 아래의 줄은 `Uninterpreted`다. `at end`가 든 줄은 지금의 꼴 규칙대로 읽힌다. 새 진단 셋과 `Keyword`의 두 갈래는 없다.
+해석기가 새 꼴을 읽는다. SLOT-C 뒤의 단계(`slot`·`then` 줄이 `unknown-keyword`이던 때)는 끝났다. 계약의 글자보다 더 정한 것:
+
+- **`at end`를 먼저 뗀다.** `expect` 줄의 마지막 두 토큰이 정확히 `at`, `end`이고 각각 조각 하나이면, 조건은 그 둘을 뗀 조각에서 읽는다. 그래서 `== 1 at at end`의 앞 `at`은 단위이고 `== 1 at end`는 수 1과 견준다. `BUS.frame id=0x100 at end`의 `0x100`도 `at`을 단위로 받지 않는다(그 줄은 계획의 `at-end-needs-level`이다).
+- **다른 줄의 `at end`.** `always`, `never`, `watch`, `wait until` 줄의 마지막 두 토큰이 `at end`이면 앞 값의 꼴과 상관없이 `line-invalid`다(`unit-on-radix`가 아니다). `then` 줄은 따로 보지 않는다: 조건 뒤에 남은 조각의 규칙(18절)대로다.
+- **자리의 차례.** 머리가 `slot`이면 부모를 보기 전에 32.3절의 자리를 본다(`slot-not-first`가 `child-not-allowed`보다 먼저다). 머리가 `then`이면 부모가 `then`일 때만 `child-not-allowed`이고, 그 밖의 맞지 않는 자리는 `then-needs-expect`다. 끝 읽기는 줄의 꼴을 다 읽은 뒤 부모를 본다(`line-invalid`가 `at-end-needs-slot`보다 먼저다).
+- **창의 규칙.** `slot` 줄 아래의 `expect … for D`, `always`, `never`는 창 안의 줄이다(`hold-needs-window`, `always-needs-window`, `never-needs-window`가 서지 않는다).
+- **편집.** `AddArgument`는 `then` 줄도 받는다(판정 줄과 같은 규칙). `InsertionRules`는 `slot`을 형제가 앞에 없고 `slot` 형제가 없는 `step`의 자리에서만, `then`을 부모 `expect`(`for`, `at end` 없음)의 부모가 `within`이나 `slot`인 자리에서만 받는다. 사건인지는 이 크레이트가 모른다(계획의 완성이 본다).
 
 ### 32.7 손 기준과 시험
 
@@ -1296,4 +1306,6 @@ SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식�
 | `fixtures/s13/slot/syntax/slot.hbt` | `hbt 1` | 모든 꼴: 슬롯 셋(사건 기대 둘과 동작, 유지만 하는 슬롯, 격자로 잇닿은 슬롯), 순서 기대 둘(`slot` 아래, `within` 아래, `0x100`과 `256`), 같은 열쇠의 `never`, `let`, 끝 읽기, `always`, `for`, 주석. SLOT-N1의 무손실 왕복과 노드의 기준 |
 | `fixtures/s13/slot/syntax/refused.hbt`, `refused.diag` | `hbt 1`, `hbs-diag 1` | 32.4절의 세 종류(`slot-not-first` 셋: 본문의 `slot`, 둘째 줄의 `slot`, 두 번째 `slot`)와 `slot` 아래 동작 줄의 `child-not-allowed`. `parse`의 진단 전부다 |
 
-- 이 꾸러미의 시험: `src/slot.rs`의 `the_slot_words_are_the_contracts`, `tests/slot_stage`의 `the_parser_of_this_stage_refuses_each_new_head_line_only`(32.6절: `slot.hbt`의 `slot`·`then` 줄마다 `unknown-keyword` 하나, 다른 진단 없음). SLOT-N1이 이 시험을 노드와 `refused.diag`의 시험으로 바꾼다.
+- SLOT-C의 시험: `src/slot.rs`의 `the_slot_words_are_the_contracts`. SLOT-C의 `tests/slot_stage`는 SLOT-N1이 `tests/slot_forms`로 바꾸었다.
+- SLOT-N1의 시험(`tests/slot_forms`): `the_slot_file_reads_back_without_a_finding_and_is_in_the_standard_form`(무손실, 줄마다 노드, `format`의 패치 없음), `the_nodes_of_the_slot_file_are_the_contracts`(줄마다 노드 종류와 부모, 길이·조건·`at end`의 범위), `the_refused_places_give_the_hand_findings`(`refused.diag`와 바이트로 같음), `the_at_before_the_end_read_is_a_unit`, `the_slot_forms_refuse_what_is_no_form`, `the_tokens_and_the_outline_know_the_slot_forms`, `the_insertion_rules_place_slot_and_then`. 속성 시험(`tests/properties/trees.rs`)의 생성기가 `slot` 줄(step의 첫 줄), 순서 기대(`within`과 `slot` 아래), 끝 읽기를 쓴다: 무손실 왕복, 표준 표기, 편집 국소성이 새 줄을 포함한다.
+- 키워드 표: `tests/surface`와 `tests/s2_surface`의 33개, `tests/kind`의 종류 34개. `tests/s2_diag`의 "종류마다 말뭉치 사례"는 슬롯의 세 종류를 `refused.hbt`에 맡긴다.

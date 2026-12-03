@@ -596,6 +596,23 @@ impl Declared<'_> {
                 rows.push(make(args.clone(), " · occurs"));
             }
         }
+        // An ordered expectation's line (ADR 0067): events only, as an `expect` of a window.
+        if reading.class == hbs_catalog::ReadingClass::Event {
+            let value = ty.map_or_else(
+                || field("Value", " ", AuthorValue::Quantity),
+                |ty| self.typed_field("Value", " ", ty),
+            );
+            let mut comparison = args.clone();
+            comparison.extend([words("Operator", operators), value]);
+            rows.push(recipe(
+                &format!("then {read}"),
+                Some(Keyword::Then),
+                comparison,
+            ));
+            let mut occurs = recipe(&format!("then {read}"), Some(Keyword::Then), args.clone());
+            occurs.label.push_str(" · occurs");
+            rows.push(occurs);
+        }
         let mut fields = vec![AuthorField {
             suffix: format!(" = {read}"),
             ..field("Name", " ", AuthorValue::Name)
@@ -874,7 +891,7 @@ impl Declared<'_> {
                     continue;
                 }
                 Setup | Teardown => vec![],
-                Wait | Within => vec![field("Duration", " ", duration())],
+                Wait | Within | Slot => vec![field("Duration", " ", duration())],
                 Repeat => vec![field("Count", " ", Typed(ValueType::Int))],
                 For => {
                     self.rows.push(recipe(
@@ -912,7 +929,7 @@ impl Declared<'_> {
                 // The person lines (FX-ASK2): a quoted question or instruction (design 6.6).
                 Ask => vec![field("Question", " ", Typed(ValueType::Text))],
                 Operator => vec![field("Instruction", " ", Typed(ValueType::Text))],
-                Expect | Always | Never | Watch | Let | Start | Call => {
+                Expect | Then | Always | Never | Watch | Let | Start | Call => {
                     if !self.rows.iter().any(|r| r.syntax == Some(k)) {
                         let mut row = recipe(root, Some(k), vec![]);
                         row.disabled = Some(issue("No matching declarations", "맞는 선언 없음"));

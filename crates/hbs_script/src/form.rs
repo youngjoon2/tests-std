@@ -20,7 +20,8 @@ use crate::value::{self, Fault, Place};
 /// What starts a line (section 18.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Head {
-    /// One of the 31 head keywords (`ask` and `operator` among them: the person lines).
+    /// One of the 33 head keywords (`ask` and `operator` among them: the person lines; `slot`
+    /// and `then`: the slot forms).
     Keyword(Keyword),
     /// `ROLE.VERB` or `ROLE.VENDOR.VERB`.
     Action,
@@ -66,6 +67,16 @@ pub(crate) struct Typed {
 }
 
 impl Typed {
+    /// The range of the words `at end` of an end read (`hbs_script.md` 32.2).
+    pub(crate) fn at_end(&self) -> Option<ByteRange> {
+        match &self.kind {
+            NodeKind::Expect(judge) => judge.at_end,
+            _ => None,
+        }
+    }
+}
+
+impl Typed {
     fn plain(kind: NodeKind) -> Typed {
         Typed { kind, hold: None }
     }
@@ -74,9 +85,9 @@ impl Typed {
 /// The one finding of a line that is not typed: its kind and its range.
 pub(crate) type Broken = (PlainKind, ByteRange);
 
-/// The 31 head keywords, in the order of design 6.2: the 29 and the two of the person lines
-/// (FX-ASK1, FX-ASK2).
-const KEYWORDS: [Keyword; 31] = [
+/// The 33 head keywords, in the order of design 6.2: the 29, the two of the person lines
+/// (FX-ASK1, FX-ASK2) and the two of the slot forms (ADR 0067).
+const KEYWORDS: [Keyword; 33] = [
     Keyword::Hbt,
     Keyword::Uses,
     Keyword::Import,
@@ -93,8 +104,10 @@ const KEYWORDS: [Keyword; 31] = [
     Keyword::Setup,
     Keyword::Teardown,
     Keyword::Step,
+    Keyword::Slot,
     Keyword::Within,
     Keyword::Expect,
+    Keyword::Then,
     Keyword::Always,
     Keyword::Never,
     Keyword::Wait,
@@ -213,6 +226,8 @@ impl LineForm<'_> {
                 Keyword::Expect | Keyword::Always | Keyword::Never => {
                     return self.judge(keyword).map_err(|fault| self.finding(fault));
                 }
+                Keyword::Slot => self.slot(),
+                Keyword::Then => self.then_line(),
                 Keyword::Wait => self.wait(),
                 Keyword::Let => self.let_line(),
                 Keyword::Call => self.call(),
@@ -389,6 +404,9 @@ impl LineForm<'_> {
 
     /// `watch always C` or `watch never C`. No hold.
     fn watch(&self) -> Read<NodeKind> {
+        if self.ends_at_end() {
+            return Err(Fault::Form);
+        }
         let mode = match self.pieces.text(1) {
             Some("always") => WatchMode::Always,
             Some("never") => WatchMode::Never,
@@ -413,14 +431,62 @@ impl LineForm<'_> {
         self.end(at)
     }
 
-    /// `expect C [for D]`, `always C [for D]`, `never C [for D]`.
+    /// Whether the line's last two tokens are exactly `at` and `end` (`hbs_script.md` 32.2):
+    /// the end read of an `expect` line, and no form of any other line.
+    fn ends_at_end(&self) -> bool {
+        self.at_end().is_some()
+    }
+
+    /// The range of the line's last two tokens when they are exactly `at` and `end`, each a
+    /// piece of its own: from the start of `at` to the end of `end`.
+    fn at_end(&self) -> Option<ByteRange> {
+        let tokens = &self.pieces.scan.tokens;
+        let [.., at, end] = tokens.as_slice() else {
+            return None;
+        };
+        let source = self.pieces.source;
+        let words = [&source[at.start..at.end], &source[end.start..end.end]];
+        let count = self.pieces.len();
+        let pieces = [
+            self.pieces.range(count.wrapping_sub(2)),
+            self.pieces.range(count.wrapping_sub(1)),
+        ];
+        (words == crate::slot::AT_END && pieces == [Some(*at), Some(*end)]).then_some(ByteRange {
+            start: at.start,
+            end: end.end,
+        })
+    }
+
+    /// `expect C [for D]`, `expect C at end`, `always C [for D]`, `never C [for D]`. The words
+    /// `at end` are read off the end of an `expect` line before its condition, so that the
+    /// `at` before them may be a unit (`== 1 at at end`); with a hold, or on another line,
+    /// they are no form.
     fn judge(&self, keyword: Keyword) -> Read<Typed> {
-        let (condition, mut at) = condition::read(&self.pieces, 1, &TEST_WORDS)?;
+        let at_end = self.at_end();
+        if at_end.is_some() && keyword != Keyword::Expect {
+            return Err(Fault::Form);
+        }
+        let shorter;
+        let pieces = match at_end {
+            Some(_) => {
+                shorter = Pieces {
+                    source: self.pieces.source,
+                    ranges: &self.pieces.ranges[..self.pieces.len() - 2],
+                    scan: self.pieces.scan,
+                };
+                &shorter
+            }
+            None => &self.pieces,
+        };
+        let (condition, mut at) = condition::read(pieces, 1, &TEST_WORDS)?;
         let mut hold = None;
         let mut hold_range = None;
-        if self.pieces.is(at, "for") {
-            let start = self.pieces.range(at).ok_or(Fault::Form)?.start;
-            let (value, next) = self.value(at + 1, HOLD)?;
+        if pieces.is(at, "for") {
+            if at_end.is_some() {
+                return Err(Fault::Form);
+            }
+            let start = pieces.range(at).ok_or(Fault::Form)?.start;
+            let (value, next) = value::read(pieces, at + 1, HOLD)?;
             hold_range = Some(ByteRange {
                 start,
                 end: value.range.end,
@@ -428,8 +494,18 @@ impl LineForm<'_> {
             hold = Some(value);
             at = next;
         }
-        self.then_or_end(at)?;
-        let judge = Judge { condition, hold };
+        if pieces.is(at, "then") {
+            let range = pieces.range(at).ok_or(Fault::Form)?;
+            return Err(Fault::At(PlainKind::ThenReserved, range));
+        }
+        if at != pieces.len() {
+            return Err(Fault::Form);
+        }
+        let judge = Judge {
+            condition,
+            hold,
+            at_end,
+        };
         let kind = match keyword {
             Keyword::Always => NodeKind::Always(judge),
             Keyword::Never => NodeKind::Never(judge),
@@ -439,6 +515,26 @@ impl LineForm<'_> {
             kind,
             hold: hold_range,
         })
+    }
+
+    /// `slot W`: one value and nothing else (`hbs_script.md` 32.2). Whether it is a duration
+    /// above zero is the plan's question.
+    fn slot(&self) -> Read<NodeKind> {
+        let (length, next) = self.value(1, Place::PLAIN)?;
+        self.end(next)?;
+        Ok(NodeKind::Slot(crate::slot::Slot { length }))
+    }
+
+    /// `then C`: a condition and nothing else. A hold after it is no form, and the word `then`
+    /// after it is reserved, as on a judging line.
+    fn then_line(&self) -> Read<NodeKind> {
+        let (condition, at) = condition::read(&self.pieces, 1, &TEST_WORDS)?;
+        self.then_or_end(at)?;
+        Ok(NodeKind::Then(Judge {
+            condition,
+            hold: None,
+            at_end: None,
+        }))
     }
 
     /// `within D`, `within D .. T`, each with `full` before the end.
@@ -468,6 +564,9 @@ impl LineForm<'_> {
     /// `wait D`, or `wait until C timeout D`.
     fn wait(&self) -> Read<NodeKind> {
         if self.pieces.is(1, "until") {
+            if self.ends_at_end() {
+                return Err(Fault::Form);
+            }
             let (condition, at) = condition::read(&self.pieces, 2, &UNTIL_WORDS)?;
             if !self.pieces.is(at, "timeout") {
                 return Err(Fault::Form);

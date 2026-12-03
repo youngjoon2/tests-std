@@ -383,7 +383,14 @@ fn every_reference_is_the_hand_table_at_the_right_positions() {
 /// Section 20: one case per kind of this crate, named after it.
 #[test]
 fn every_kind_of_contract_22_has_the_case_named_after_it() {
+    // The three kinds of the slot forms (contract change SLOT-C, `hbs_script.md` 32.4) have one
+    // hand file of their own, `fixtures/s13/slot/syntax/refused.hbt`, that `slot_forms` reads
+    // against its `.diag`.
+    let slot_forms = ["slot-not-first", "then-needs-expect", "at-end-needs-slot"];
     for (_, kind) in NAMES {
+        if slot_forms.contains(&kind) {
+            continue;
+        }
         let case = s2_diag_case(&kind.replace('-', "_"));
         assert!(
             entries(case.diag).iter().any(|entry| entry.kind == kind),

@@ -1,7 +1,7 @@
 //! The engine keywords as catalogue entries (contract 27 row b, package S2-CGb3; S2-C plan
 //! annex B OD-D-39 (a), S2-C decisions 23 item 14 and 37): one Korean title and one line of
-//! help for each of the 31 line-head keywords of `hbs_script` (design 6.2; the two of the person
-//! lines since FX-ASK2), keyed by the keyword.
+//! help for each of the 33 line-head keywords of `hbs_script` (design 6.2; the two of the person
+//! lines since FX-ASK2, `slot` and `then` since SLOT-N1), keyed by the keyword.
 //!
 //! The words are written from what design 6.2, 6.4, 6.6, 6.7 and 6.8 say each keyword does;
 //! no meaning is made up. The table is written again in `hbs_catalog.md` 25, and a test
@@ -84,6 +84,10 @@ impl KeywordEntry {
                 "Step",
                 "Group lines in the test body. A step cannot contain another step.",
             ),
+            Keyword::Slot => (
+                "Slot",
+                "Write it as the first line of a step. The judging lines under it are judged in the slot and the step lasts to the slot's end.",
+            ),
             Keyword::Within => (
                 "Window",
                 "Open an observation interval relative to the attached line.",
@@ -91,6 +95,10 @@ impl KeywordEntry {
             Keyword::Expect => (
                 "Expectation",
                 "Check a condition. Inside a window it must be true at least once.",
+            ),
+            Keyword::Then => (
+                "Ordered expectation",
+                "Write it under an event expect in a window. The next event of the same key must meet the condition.",
             ),
             Keyword::Always => (
                 "Always",
@@ -136,9 +144,10 @@ impl KeywordEntry {
     }
 }
 
-/// The 31 line-head keywords in the order of design 6.2 (the order of `hbs_script::Keyword`),
-/// each once: the 29 and the two of the person lines (FX-ASK2).
-pub const KEYWORD_ENTRIES: [KeywordEntry; 31] = [
+/// The 33 line-head keywords in the order of design 6.2 (the order of `hbs_script::Keyword`),
+/// each once: the 29, the two of the person lines (FX-ASK2) and the two of the slot forms
+/// (ADR 0067).
+pub const KEYWORD_ENTRIES: [KeywordEntry; 33] = [
     entry(
         Keyword::Hbt,
         "형식 판",
@@ -219,11 +228,21 @@ pub const KEYWORD_ENTRIES: [KeywordEntry; 31] = [
         "단계",
         "본문의 줄을 묶는다. step 안에 step은 쓰지 않는다",
     ),
+    entry(
+        Keyword::Slot,
+        "슬롯",
+        "step의 첫 줄에 쓴다. 아래 판정 줄은 슬롯 안에서 판정하고 step은 슬롯의 끝까지 간다",
+    ),
     entry(Keyword::Within, "창", "붙은 줄에서 세는 판정 구간을 연다"),
     entry(
         Keyword::Expect,
         "기대",
         "조건을 판정한다. 창 안에서는 구간 안에 한 번이라도 참이어야 한다",
+    ),
+    entry(
+        Keyword::Then,
+        "순서 기대",
+        "창 안 사건 expect 아래에 쓴다. 같은 열쇠의 다음 차례 사건이 조건에 맞아야 한다",
     ),
     entry(
         Keyword::Always,
@@ -309,21 +328,23 @@ const fn index(keyword: Keyword) -> usize {
         Keyword::Setup => 13,
         Keyword::Teardown => 14,
         Keyword::Step => 15,
-        Keyword::Within => 16,
-        Keyword::Expect => 17,
-        Keyword::Always => 18,
-        Keyword::Never => 19,
-        Keyword::Wait => 20,
-        Keyword::Let => 21,
-        Keyword::Call => 22,
-        Keyword::Start => 23,
-        Keyword::Stop => 24,
-        Keyword::Attach => 25,
-        Keyword::Repeat => 26,
-        Keyword::For => 27,
-        Keyword::In => 28,
-        Keyword::Ask => 29,
-        Keyword::Operator => 30,
+        Keyword::Slot => 16,
+        Keyword::Within => 17,
+        Keyword::Expect => 18,
+        Keyword::Then => 19,
+        Keyword::Always => 20,
+        Keyword::Never => 21,
+        Keyword::Wait => 22,
+        Keyword::Let => 23,
+        Keyword::Call => 24,
+        Keyword::Start => 25,
+        Keyword::Stop => 26,
+        Keyword::Attach => 27,
+        Keyword::Repeat => 28,
+        Keyword::For => 29,
+        Keyword::In => 30,
+        Keyword::Ask => 31,
+        Keyword::Operator => 32,
     }
 }
 

@@ -467,7 +467,12 @@ impl<'p> Lines<'p> {
                 self.starts.push((start, node.source));
                 self.windows(&start.windows);
             }
-            PlanNodeKind::Step(step) => self.nodes(&step.nodes),
+            PlanNodeKind::Step(step) => {
+                if let Some(slot) = &step.slot {
+                    self.slot(slot);
+                }
+                self.nodes(&step.nodes);
+            }
             PlanNodeKind::Call(call) => {
                 if let crate::CallOrigin::Code { id } = &call.origin {
                     self.codes.push((id, node.source));
@@ -495,6 +500,25 @@ impl<'p> Lines<'p> {
                     }
                     WindowEntry::Let(found) => self.observed(&found.reading, found.source),
                 }
+            }
+        }
+    }
+
+    /// The lines under a step's `slot` (ADR 0067): what they read, as a window's lines.
+    fn slot(&mut self, slot: &'p crate::step_slot::StepSlot) {
+        use crate::step_slot::SlotEntry;
+        for entry in &slot.entries {
+            match entry {
+                SlotEntry::Observer(observer) => {
+                    self.observed(&observer.observation.source, observer.source);
+                }
+                SlotEntry::Ordered(ordered) => {
+                    for line in &ordered.lines {
+                        self.observed(&line.observation.source, line.source);
+                    }
+                }
+                SlotEntry::EndRead(read) => self.observed(&read.observation.source, read.source),
+                SlotEntry::Let(found) => self.observed(&found.reading, found.source),
             }
         }
     }

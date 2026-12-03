@@ -16,6 +16,7 @@ use crate::node::{
     PlanTestExpr, PlanValue, PlanWindow, SlotId, SlotKind, WindowAnchor, WindowEntry,
 };
 use crate::plan::{Plan, PlanRole, PlanTest, RoleSafe, SuiteScope};
+use crate::step_slot::{PlannedAnchor, SlotEntry, StepSlot};
 
 /// The first line of every plan text.
 pub(crate) const HEADER: &str = "hbs-plan 1";
@@ -282,6 +283,9 @@ impl Writer<'_> {
                     None => format!("step{at}"),
                 };
                 self.line(depth, &text);
+                if let Some(slot) = &step.slot {
+                    self.step_slot(depth + 1, slot);
+                }
                 self.nodes(depth + 1, &step.nodes);
             }
             PlanNodeKind::Call(call) => {
@@ -350,6 +354,59 @@ impl Writer<'_> {
                 let text = format!("for each {} in {}{at}", self.slot(*slot), listed.join(", "));
                 self.line(depth, &text);
                 self.nodes(depth + 1, nodes);
+            }
+        }
+    }
+
+    /// `step_slot <length> (start | grid)` and the lines under the slot (`hbs_plan.md`
+    /// "SLOT-C"): a judging line, an ordered expectation's head line with its `then` lines under
+    /// it, an end read `expect … at end`, a `let`. The slot line has no place: a `StepSlot`
+    /// holds the line's source, not its step reference.
+    fn step_slot(&mut self, depth: usize, slot: &StepSlot) {
+        let anchor = match slot.anchor {
+            PlannedAnchor::Start => "start",
+            PlannedAnchor::Grid => "grid",
+        };
+        let text = format!("step_slot {} {anchor}", self.value(&slot.length));
+        self.line(depth, &text);
+        for entry in &slot.entries {
+            match entry {
+                SlotEntry::Observer(observer) => {
+                    let text = self.observer(observer);
+                    self.line(depth + 1, &text);
+                }
+                SlotEntry::Ordered(ordered) => {
+                    let mut lines = ordered.lines.iter();
+                    if let Some(head) = lines.next() {
+                        let text = self.observer(head);
+                        self.line(depth + 1, &text);
+                    }
+                    for then in lines {
+                        let text = format!(
+                            "then {}{}",
+                            self.observation(&then.observation),
+                            self.at(&then.step)
+                        );
+                        self.line(depth + 2, &text);
+                    }
+                }
+                SlotEntry::EndRead(read) => {
+                    let text = format!(
+                        "expect {} at end{}",
+                        self.observation(&read.observation),
+                        self.at(&read.step)
+                    );
+                    self.line(depth + 1, &text);
+                }
+                SlotEntry::Let(bound) => {
+                    let text = format!(
+                        "let {} = {}{}",
+                        self.slot(bound.slot),
+                        self.source(&bound.reading),
+                        self.at(&bound.step)
+                    );
+                    self.line(depth + 1, &text);
+                }
             }
         }
     }

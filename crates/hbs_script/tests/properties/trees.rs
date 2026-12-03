@@ -7,7 +7,10 @@
 //! "Valid" is the grammar of sections 17 to 19 with the rules of section 19.3 kept: windows
 //! only under an action, `call` or `start`, judging lines that need a window only inside one, a
 //! hold only on `expect` in a window, a body in every `step`, `repeat` and `for each`, no `step`
-//! inside a `step`, the sections in their order, distinct titles and ids.
+//! inside a `step`, the sections in their order, distinct titles and ids. The slot forms of
+//! section 32 (ADR 0067) are generated too: a `slot` line as the first line of a step with the
+//! lines a window takes under it, ordered expectations (`then` lines under an `expect` of a
+//! window) and end reads (`expect C at end` under a slot).
 //!
 //! The generator is plain recursive code driven by rolls that proptest draws: a strategy
 //! nested as deep as the tree would overflow the stack of a test thread.
@@ -23,7 +26,7 @@ use hbs_schema::{Decimal, Name, Spanned, TypeName};
 use hbs_script::{
     Action, Argument, Call, CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, OnFail,
     Operand, Param, ParamType, Radix, Reference, Script, Start, Uses, ValueExpr, WatchMode, Within,
-    format, parse,
+    format, parse, slot::Slot,
 };
 use hbs_text::fixtures::document_lf;
 use hbs_text::{ByteRange, TextDocument};
@@ -345,6 +348,14 @@ enum GLine {
     Ask(GValue),
     /// `operator VALUE` (package FX-ASK1).
     Operator(GValue),
+    /// `slot W` as the first line of a step, and the lines under it (ADR 0067).
+    Slot(GValue, Vec<GLine>),
+    /// An `expect` line of a window without a hold, and its `then` lines.
+    Ordered((GSource, GTest), Vec<GLine>),
+    /// `then C`.
+    Then((GSource, GTest)),
+    /// `expect C at end` under a `slot` line.
+    AtEnd((GSource, GTest)),
 }
 
 const TITLES: &[&str] = &["Boot", "Power on # 1", "전원 확인", "a  b"];
@@ -352,16 +363,36 @@ const HANDLES: &[&str] = &["trace", "log"];
 const VARIABLES: &[&str] = &["v", "level"];
 const GROUPS: &[&str] = &["soak", "power_cycle"];
 
-/// The judging lines and `let` lines of a window: one or more.
-fn window_lines(dice: &mut Dice) -> Vec<GLine> {
+/// The judging lines and `let` lines of a window (a `slot` with `slot`): one or more. An
+/// `expect` line may have `then` lines (an ordered expectation), and under a slot an `expect`
+/// may be an end read (ADR 0067).
+fn window_lines(dice: &mut Dice, slot: bool) -> Vec<GLine> {
     (0..dice.count(1, 2))
-        .map(|_| match dice.roll(6) {
+        .map(|_| match dice.roll(8) {
             0..=2 => GLine::Expect(condition(dice), maybe_value(dice)),
             3 => GLine::Always(condition(dice)),
             4 => GLine::Never(condition(dice)),
-            _ => GLine::Let(dice.pick(VARIABLES), source(dice)),
+            5 => GLine::Let(dice.pick(VARIABLES), source(dice)),
+            6 if slot => GLine::AtEnd(condition(dice)),
+            _ => {
+                let then = (0..dice.count(1, 2))
+                    .map(|_| GLine::Then(condition(dice)))
+                    .collect();
+                GLine::Ordered(condition(dice), then)
+            }
         })
         .collect()
+}
+
+/// `slot W` and none, one or two lines under it.
+fn slot(dice: &mut Dice) -> GLine {
+    let length = value(dice);
+    let lines = if dice.once_in(3) {
+        Vec::new()
+    } else {
+        window_lines(dice, true)
+    };
+    GLine::Slot(length, lines)
 }
 
 fn window(dice: &mut Dice) -> GLine {
@@ -369,7 +400,7 @@ fn window(dice: &mut Dice) -> GLine {
         delay: maybe_value(dice),
         length: value(dice),
         full: dice.once_in(2),
-        children: window_lines(dice),
+        children: window_lines(dice, false),
     }
 }
 
@@ -446,7 +477,12 @@ fn body(dice: &mut Dice, depth: u32, in_step: bool, least: usize) -> Vec<GLine> 
                 _ if in_step => item(dice),
                 _ => {
                     let title = dice.once_in(2).then(|| dice.pick(TITLES));
-                    GLine::Step(title, body(dice, depth - 1, true, 1))
+                    let mut lines = Vec::new();
+                    if dice.once_in(2) {
+                        lines.push(slot(dice));
+                    }
+                    lines.extend(body(dice, depth - 1, true, 1));
+                    GLine::Step(title, lines)
                 }
             }
         })
@@ -1259,13 +1295,18 @@ impl Printer {
                     self.token("for");
                     self.value(value)
                 });
-                NodeKind::Expect(Judge { condition, hold })
+                NodeKind::Expect(Judge {
+                    condition,
+                    hold,
+                    at_end: None,
+                })
             }
             GLine::Always(condition) => {
                 self.token("always");
                 NodeKind::Always(Judge {
                     condition: self.condition(condition),
                     hold: None,
+                    at_end: None,
                 })
             }
             GLine::Never(condition) => {
@@ -1273,6 +1314,7 @@ impl Printer {
                 NodeKind::Never(Judge {
                     condition: self.condition(condition),
                     hold: None,
+                    at_end: None,
                 })
             }
             GLine::Let(variable, source) => {
@@ -1307,6 +1349,45 @@ impl Printer {
                 NodeKind::In(self.values(values))
             }
             GLine::ArgumentLine(args) => NodeKind::ArgumentLine(self.arguments(args)),
+            GLine::Slot(length, lines) => {
+                self.token("slot");
+                children = lines;
+                NodeKind::Slot(Slot {
+                    length: self.value(length),
+                })
+            }
+            GLine::Ordered(condition, lines) => {
+                self.token("expect");
+                let condition = self.condition(condition);
+                children = lines;
+                NodeKind::Expect(Judge {
+                    condition,
+                    hold: None,
+                    at_end: None,
+                })
+            }
+            GLine::Then(condition) => {
+                self.token("then");
+                NodeKind::Then(Judge {
+                    condition: self.condition(condition),
+                    hold: None,
+                    at_end: None,
+                })
+            }
+            GLine::AtEnd(condition) => {
+                self.token("expect");
+                let condition = self.condition(condition);
+                let at = self.token("at");
+                let end = self.token("end");
+                NodeKind::Expect(Judge {
+                    condition,
+                    hold: None,
+                    at_end: Some(ByteRange {
+                        start: at.start,
+                        end: end.end,
+                    }),
+                })
+            }
         };
         let title_keyword = matches!(line, GLine::Test(..) | GLine::About(_) | GLine::Step(..));
         let range = self.close(title_line, title_keyword);
@@ -1723,6 +1804,8 @@ fn the_generator_writes_every_line_form_and_every_value_form() {
         "ArgumentLine",
         "Ask",
         "Operator",
+        "Slot",
+        "Then",
     ] {
         assert!(
             seen.iter().any(|head| head == kind),
@@ -1749,6 +1832,7 @@ fn the_generator_writes_every_line_form_and_every_value_form() {
         " as ",
         "acme.",
         "(",
+        " at end",
     ] {
         assert!(texts.contains(form), "no `{form}` was written");
     }

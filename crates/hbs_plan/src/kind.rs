@@ -219,6 +219,23 @@ kinds! {
         /// ADR 0058: an entry of a run suite whose selection chooses no test of its file. On the
         /// entry's `file` value in the suite file; the file's setup and teardown do not run.
         SuiteEntryEmpty => "suite-entry-empty",
+        /// ADR 0067: a `slot` whose known length is zero. On the length value.
+        SlotLength => "slot-length",
+        /// ADR 0067: the known durations of the `wait` lines at the top of a slot step add up to
+        /// its known length or more: on a real clock the slot always overruns. On the length.
+        SlotOverrun => "slot-overrun",
+        /// ADR 0067: a `then` line whose key (role, reading, filter values) is not the key of its
+        /// head line. On the `then` line's source.
+        ThenOtherSource => "then-other-source",
+        /// ADR 0067: an ordered expectation of a level reading. On the `then` line's source.
+        ThenNeedsEvent => "then-needs-event",
+        /// ADR 0067: an end read (`expect C at end`) of an event. On the line's source.
+        AtEndNeedsLevel => "at-end-needs-level",
+        /// ADR 0067: an `ask` line in a slot step, or a `call` there of a group whose first
+        /// person line is an `ask`: a person's answer cannot keep the slot's time.
+        AskInSlot => "ask-in-slot",
+        /// The same for an `operator` line.
+        OperatorInSlot => "operator-in-slot",
     }
 }
 
@@ -306,7 +323,14 @@ impl PlanKind {
             | PlanKind::PatternInvalid
             | PlanKind::AskWhileWatching
             | PlanKind::OperatorWhileWatching
-            | PlanKind::SuiteScopeTest => Severity::Error,
+            | PlanKind::SuiteScopeTest
+            | PlanKind::SlotLength
+            | PlanKind::SlotOverrun
+            | PlanKind::ThenOtherSource
+            | PlanKind::ThenNeedsEvent
+            | PlanKind::AtEndNeedsLevel
+            | PlanKind::AskInSlot
+            | PlanKind::OperatorInSlot => Severity::Error,
         }
     }
 
@@ -623,6 +647,34 @@ impl PlanKind {
             PlanKind::SuiteEntryEmpty => Phrase::new(
                 "The entry's selection chooses no test of its file: the file's setup and teardown do not run.",
                 "이 항목의 선택이 그 파일의 테스트를 하나도 고르지 않는다. 그 파일의 준비와 정리는 돌지 않는다",
+            ),
+            PlanKind::SlotLength => Phrase::new(
+                "A slot needs a length above zero.",
+                "슬롯의 길이는 0보다 커야 한다",
+            ),
+            PlanKind::SlotOverrun => Phrase::new(
+                "The waits at the top of this step add up to the slot's length or more: on a real clock the slot always overruns.",
+                "이 step 맨 위의 `wait`를 더하면 슬롯의 길이 이상이다. 실제 시계에서 슬롯은 반드시 넘긴다",
+            ),
+            PlanKind::ThenOtherSource => Phrase::new(
+                "A then line watches the key of its expect line: the same role, reading and filter values.",
+                "`then` 줄은 머리 `expect` 줄과 같은 열쇠(역할, 읽기, 거르는 인자의 값)를 본다",
+            ),
+            PlanKind::ThenNeedsEvent => Phrase::new(
+                "An ordered expectation counts events: this reading is a level.",
+                "순서 기대는 사건을 차례로 센다. 이 읽기는 레벨이다",
+            ),
+            PlanKind::AtEndNeedsLevel => Phrase::new(
+                "An end read reads a level once at the slot's end: this reading is an event.",
+                "끝 읽기는 슬롯의 끝에 레벨을 한 번 읽는다. 이 읽기는 사건이다",
+            ),
+            PlanKind::AskInSlot => Phrase::new(
+                "An ask cannot run in a slot step: waiting for a person cannot keep the slot's time. Write it in another step.",
+                "슬롯 step에는 `ask`를 쓰지 않는다. 사람을 기다리면 슬롯의 시간을 지킬 수 없다. 다른 step에 써라",
+            ),
+            PlanKind::OperatorInSlot => Phrase::new(
+                "An operator step cannot run in a slot step: waiting for a person cannot keep the slot's time. Write it in another step.",
+                "슬롯 step에는 `operator`를 쓰지 않는다. 사람을 기다리면 슬롯의 시간을 지킬 수 없다. 다른 step에 써라",
             ),
         }
     }

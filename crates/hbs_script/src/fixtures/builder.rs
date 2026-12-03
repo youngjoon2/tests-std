@@ -888,7 +888,14 @@ impl<'a> ScriptBuilder<'a> {
             cursor.take_alone("for");
             cursor.value(&hold)
         });
-        (cursor, Judge { condition, hold })
+        (
+            cursor,
+            Judge {
+                condition,
+                hold,
+                at_end: None,
+            },
+        )
     }
 
     /// `wait DURATION`.

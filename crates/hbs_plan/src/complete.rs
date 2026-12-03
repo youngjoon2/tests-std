@@ -149,9 +149,10 @@ impl<'a> Completer<'_, 'a> {
         };
         let rest = before.trim_start_matches(' ');
         let parents = parents_of(&self.file.script.nodes, line.id).unwrap_or_default();
+        // A slot is a window to the lines under it (ADR 0067).
         let in_window = parents
             .last()
-            .is_some_and(|parent| matches!(parent.kind, NodeKind::Within(_)));
+            .is_some_and(|parent| matches!(parent.kind, NodeKind::Within(_) | NodeKind::Slot(_)));
         let group = parents
             .iter()
             .find(|parent| matches!(parent.kind, NodeKind::Group(_)))
@@ -210,6 +211,8 @@ impl<'a> Completer<'_, 'a> {
                 _ => Vec::new(),
             },
             "expect" => self.condition(more, !in_window, !in_window, group),
+            // A line of an ordered expectation reads an event in a window (ADR 0067).
+            "then" => self.condition(more, false, false, group),
             "always" => self.condition(more, true, false, group),
             "never" => self.condition(more, false, false, group),
             member => match member.split_once('.') {
@@ -276,8 +279,31 @@ impl<'a> Completer<'_, 'a> {
         if chain.len() < depth {
             return None;
         }
+        let parent = chain.last().copied();
+        // `slot` stands as the first line of a step, `then` under an event `expect` of a window
+        // without a hold and an end read (ADR 0067, `hbs_script.md` 32.3).
+        let first = parent.is_none_or(|parent| {
+            parent
+                .children
+                .iter()
+                .all(|child| child.range.start >= start)
+        });
+        let in_window = chain.len() >= 2
+            && matches!(
+                chain[chain.len() - 2].kind,
+                NodeKind::Within(_) | NodeKind::Slot(_)
+            );
+        let ordered = in_window
+            && parent.is_some_and(|parent| match &parent.kind {
+                NodeKind::Expect(judge) if judge.hold.is_none() && judge.at_end.is_none() => {
+                    self.reads_an_event(&judge.condition, chain.iter().copied())
+                }
+                _ => false,
+            });
         Some(Place {
-            parent: chain.last().copied(),
+            first,
+            ordered,
+            parent,
             in_step: chain
                 .iter()
                 .any(|node| matches!(node.kind, NodeKind::Step(_))),
@@ -286,6 +312,22 @@ impl<'a> Completer<'_, 'a> {
                 .find(|node| matches!(node.kind, NodeKind::Group(_)))
                 .copied(),
         })
+    }
+
+    /// Whether a condition reads an event reading of its role's type (the role a `uses` line or
+    /// a role parameter of the enclosing group of `chain` names).
+    fn reads_an_event<'n>(
+        &self,
+        condition: &hbs_script::Condition,
+        mut chain: impl Iterator<Item = &'n Node>,
+    ) -> bool {
+        let hbs_script::Operand::Reading { role, reading, .. } = &condition.left else {
+            return false;
+        };
+        let group = chain.find(|node| matches!(node.kind, NodeKind::Group(_)));
+        self.role_type(role.value.as_str(), group)
+            .and_then(|kind| kind.reading(&reading.value))
+            .is_some_and(|declared| declared.class == ReadingClass::Event)
     }
 
     /// The type of the role a line names: a role parameter of the enclosing group, or a role
@@ -1180,6 +1222,11 @@ impl<'a> Completer<'_, 'a> {
 /// The place of a line head: the line it stands under (`None`: the file), whether a `step`
 /// holds it, and the group that holds it.
 struct Place<'n> {
+    /// No line of the parent stands before the caret's line.
+    first: bool,
+    /// The parent is an event `expect` of a window without a hold and an end read: an
+    /// ordered expectation's `then` line may stand here (ADR 0067).
+    ordered: bool,
     parent: Option<&'n Node>,
     in_step: bool,
     group: Option<&'n Node>,
@@ -1242,7 +1289,8 @@ impl Place<'_> {
                     || matches!(keyword, Keyword::Setup | Keyword::Teardown)
                     || body
             }
-            NodeKind::Step(_) | NodeKind::Repeat(_) => body,
+            NodeKind::Step(_) => body || (keyword == Keyword::Slot && self.first),
+            NodeKind::Repeat(_) => body,
             NodeKind::ForEach { .. } => keyword == Keyword::In || body,
             NodeKind::Setup | NodeKind::Teardown => {
                 ITEMS.contains(&keyword) && !matches!(keyword, Keyword::Repeat | Keyword::For)
@@ -1250,10 +1298,11 @@ impl Place<'_> {
             NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) => {
                 keyword == Keyword::Within
             }
-            NodeKind::Within(_) => matches!(
+            NodeKind::Within(_) | NodeKind::Slot(_) => matches!(
                 keyword,
                 Keyword::Expect | Keyword::Always | Keyword::Never | Keyword::Let
             ),
+            NodeKind::Expect(_) => keyword == Keyword::Then && self.ordered,
             _ => false,
         }
     }

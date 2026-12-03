@@ -206,6 +206,7 @@ pub(crate) fn step_block(
         &format!("step {title}"),
         PlanNodeKind::Step(PlanStep {
             title: Some(title.to_owned()),
+            slot: None,
             nodes,
         }),
     )

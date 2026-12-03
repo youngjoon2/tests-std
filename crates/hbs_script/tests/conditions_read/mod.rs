@@ -702,6 +702,7 @@ fn the_range_of_a_condition_on_a_line_is_the_condition() {
     let NodeKind::Expect(Judge {
         condition: held,
         hold: Some(hold),
+        at_end: None,
     }) = &line.kind
     else {
         panic!("not an expectation with a hold: {line:?}");

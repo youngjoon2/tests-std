@@ -28,6 +28,7 @@ use crate::plan::SourceMap;
 use crate::preflight::Selection;
 use crate::roles::{RoleSlot, SafeVerb};
 use crate::sequence::{LineWalk, Owner};
+use crate::step_slot::PlannedAnchor;
 use crate::value::{self, Known, Located};
 
 /// One file of the input: its source, its index in the plan's files, and its line numbers.
@@ -127,6 +128,30 @@ pub(crate) fn while_watching(person: Keyword) -> Option<PlanKind> {
     }
 }
 
+/// The same in a step with a `slot` (ADR 0067): a person's answer cannot keep the slot's time.
+pub(crate) fn in_slot(person: Keyword) -> Option<PlanKind> {
+    match person {
+        Keyword::Ask => Some(PlanKind::AskInSlot),
+        Keyword::Operator => Some(PlanKind::OperatorInSlot),
+        _ => None,
+    }
+}
+
+/// The finding of a person line, or of a call of a group whose first person line it is, at the
+/// place `ctx`: while a watch is armed, then in a slot step. `None` where a person line may
+/// stand.
+pub(crate) fn person_refused(ctx: &Ctx, person: Keyword) -> Option<PlanKind> {
+    if ctx.watched
+        && let Some(kind) = while_watching(person)
+    {
+        return Some(kind);
+    }
+    if ctx.in_slot {
+        return in_slot(person);
+    }
+    None
+}
+
 /// Where the lines being bound stand.
 #[derive(Clone, Debug)]
 pub(crate) struct Ctx {
@@ -144,6 +169,9 @@ pub(crate) struct Ctx {
     /// line, and the groups it calls (design 6.6). A person line there is refused (package
     /// FX-ASK1).
     pub(crate) watched: bool,
+    /// The lines are of a step with a `slot` (ADR 0067), and the groups they call: a person
+    /// line there is refused (`ask-in-slot`, `operator-in-slot`).
+    pub(crate) in_slot: bool,
     /// How many `repeat` and `for each` hold the lines, across calls.
     pub(crate) loops: usize,
     /// The groups being expanded, outermost first.
@@ -284,6 +312,9 @@ pub(crate) struct Binder<'a> {
     /// The member and the argument whose value is being bound, as `type.member` and the
     /// argument's name: for the words of `unit-missing`.
     pub(crate) arg_place: Option<(String, Name)>,
+    /// Whether the line about to be bound follows a step with a slot in its list: a `step`
+    /// line with a slot then starts on the grid (ADR 0067). Set by [`Binder::listed_line`].
+    pub(crate) grid: bool,
 }
 
 impl<'a> Binder<'a> {
@@ -358,6 +389,7 @@ impl<'a> Binder<'a> {
             line_polls: Vec::new(),
             holds: Vec::new(),
             arg_place: None,
+            grid: false,
         }
     }
 
@@ -578,10 +610,27 @@ impl<'a> Binder<'a> {
 
     /// The nodes of the lines `nodes`, in line order.
     pub(crate) fn lines(&mut self, ctx: &Ctx, nodes: &'a [Node]) -> Vec<PlanNode> {
-        nodes
-            .iter()
-            .filter_map(|node| self.line(ctx, node))
-            .collect()
+        let mut bound = Vec::new();
+        for node in nodes {
+            bound.extend(self.listed_line(ctx, node, &bound));
+        }
+        bound
+    }
+
+    /// The node of one line of a list of lines (a test body, a step, a group body, a loop
+    /// body) whose nodes so far are `before`: a step with a slot right after a step with a slot
+    /// starts on the grid (ADR 0067, `hbs_plan.md` "SLOT-C").
+    pub(crate) fn listed_line(
+        &mut self,
+        ctx: &Ctx,
+        node: &'a Node,
+        before: &[PlanNode],
+    ) -> Option<PlanNode> {
+        self.grid = matches!(
+            before.last().map(|last| &last.kind),
+            Some(PlanNodeKind::Step(PlanStep { slot: Some(_), .. }))
+        );
+        self.line(ctx, node)
     }
 
     /// The node of one executable line, when every part of it binds (section 4.7). A line the
@@ -630,6 +679,7 @@ impl<'a> Binder<'a> {
             NodeKind::Expect(Judge {
                 condition,
                 hold: None,
+                at_end: None,
             }) => {
                 let observation =
                     self.observation(ctx, condition, node.range, crate::observe::Site::Check)?;
@@ -674,9 +724,7 @@ impl<'a> Binder<'a> {
         text: &'a Spanned<ValueExpr>,
         kind: impl FnOnce(PlanValue) -> PlanNodeKind,
     ) -> Option<PlanNode> {
-        if ctx.watched
-            && let Some(finding) = while_watching(person)
-        {
+        if let Some(finding) = person_refused(ctx, person) {
             self.report(ctx, finding, node.range);
             return None;
         }
@@ -684,22 +732,45 @@ impl<'a> Binder<'a> {
         self.node(ctx, node, kind(bound.value))
     }
 
-    /// `step [TITLE]`: its own step reference has the path of the step (section 3.2).
+    /// `step [TITLE]`: its own step reference has the path of the step (section 3.2). A first
+    /// line `slot W` gives the step its slot (ADR 0067): its lines are bound in the step's
+    /// scope, and a slot that does not bind leaves the step without a node, its finding saying
+    /// why.
     fn step_block(
         &mut self,
         ctx: &Ctx,
         node: &'a Node,
         title: Option<&Spanned<String>>,
     ) -> Option<PlanNode> {
+        let anchor = if std::mem::take(&mut self.grid) {
+            PlannedAnchor::Grid
+        } else {
+            PlannedAnchor::Start
+        };
         let k = self.next_step(ctx)?;
         let mut inner = ctx.inside(ScopeSeg::Step(k));
         inner.in_step = true;
+        let written = node.children.first().and_then(|first| match &first.kind {
+            NodeKind::Slot(slot) => Some((first, slot)),
+            _ => None,
+        });
+        inner.in_slot = written.is_some();
+        let slot = written.map(|(line, slot)| self.step_slot(&inner, line, slot, anchor));
         let nodes = self.lines(&inner, &node.children);
+        let slot = match slot {
+            None => None,
+            Some(bound) => {
+                let (bound, length, range) = bound?;
+                self.slot_overrun(&inner, length, range, &nodes);
+                Some(bound)
+            }
+        };
         self.node(
             &inner,
             node,
             PlanNodeKind::Step(PlanStep {
                 title: title.map(|title| title.value.clone()),
+                slot,
                 nodes,
             }),
         )
@@ -833,10 +904,11 @@ impl<'a> Binder<'a> {
             .iter()
             .filter(|child| !matches!(child.kind, NodeKind::In(_)))
             .collect();
-        let nodes = body
-            .into_iter()
-            .filter_map(|child| self.line(&inner, child))
-            .collect();
+        let mut nodes = Vec::new();
+        for child in body {
+            let bound = self.listed_line(&inner, child, &nodes);
+            nodes.extend(bound);
+        }
         self.names.truncate(mark);
         self.node(
             ctx,

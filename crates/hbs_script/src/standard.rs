@@ -290,10 +290,14 @@ impl Writer<'_> {
                 self.word("timeout");
                 self.value(timeout, At::Spaced(PLAIN))?;
             }
-            NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
+            NodeKind::Expect(judge)
+            | NodeKind::Always(judge)
+            | NodeKind::Never(judge)
+            | NodeKind::Then(judge) => {
                 self.word(match kind {
                     NodeKind::Expect(_) => "expect",
                     NodeKind::Always(_) => "always",
+                    NodeKind::Then(_) => crate::slot::THEN,
                     _ => "never",
                 });
                 self.condition(&judge.condition, TEST)?;
@@ -301,6 +305,16 @@ impl Writer<'_> {
                     self.word("for");
                     self.value(hold, At::Spaced(HOLD))?;
                 }
+                // Section 32.5: `at end` after the condition, one space before each word.
+                if judge.at_end.is_some() {
+                    for word in crate::slot::AT_END {
+                        self.word(word);
+                    }
+                }
+            }
+            NodeKind::Slot(slot) => {
+                self.word(crate::slot::SLOT);
+                self.value(&slot.length, At::Spaced(PLAIN))?;
             }
             NodeKind::Let { name, source } => {
                 self.word("let");

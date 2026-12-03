@@ -1960,6 +1960,8 @@ ST-6의 기존 읽기·저장 경로가 뿌리 키 `language`를 처리한다. �
 
 **사람의 줄(꾸러미 FX-ASK2).** 작성 목록의 키워드 행(`hbs_catalog::KEYWORD_ENTRIES`의 차례)에 `ask`와 `operator`가 있다. 칸은 하나이고 따옴표 글이다(`AuthorValue::Typed(ValueType::Text)`): `ask`는 `Question`, `operator`는 `Instruction`이며 뷰가 화면 언어로 이름을 쓴다(`질문`, `지시`). 쓴 줄은 `ask "<글>"`, `operator "<글>"`이고 글 안의 따옴표와 역빗금은 이스케이프한다. 자리는 다른 항목 줄처럼 삽입 규칙(`hbs_script::insertion_rules`)이 정한다(파일의 깊이에는 없다). 넣기 전의 검사는 다른 줄과 같다(창 안, `watch`가 무장된 동안의 사람의 줄은 그 오류로 거절된다). 시험: `tests/derived/fx_ask2.rs`.
 
+**슬롯의 꼴(꾸러미 SLOT-N1, ADR 0067).** 작성 목록의 키워드 행에 `slot`과 `then`이 있다(`KEYWORD_ENTRIES`의 차례, `Keyword`와 빠짐없이 짝지음). `slot`은 칸 하나(`Duration`, 시간 양)이고 `slot <값>`을 쓴다. `then`은 `expect`처럼 선언에서 오는 줄이다: 역할의 사건 읽기마다 `then <역할>.<읽기>` 행(비교와 값, 그리고 `· occurs`)이 서고, 맞는 선언이 없으면 키워드 행 하나가 "맞는 선언 없음"으로 꺼진다. 자리는 삽입 규칙이 정한다: `slot`은 `step`의 첫 자식 자리에서만, `then`은 창이나 슬롯 아래의 `expect`(`for`, `at end` 없음) 아래에서만 받는다(`hbs_script.md` 32.5절).
+
 UI 상태 판 1에서 conversation_choices는 선택 멤버다. 생략한 기존 파일은 빈 선택으로 읽는다. claude·codex·copilot의 model·mode에는 사용자가 선택하고 상대가 확인한 선택지 id와 원래 값의 쌍을 둔다. 대화 원문과 인증값은 이 파일에 쓰지 않는다.
 
 ### 테스트 파일의 보기·가져오기·내보내기

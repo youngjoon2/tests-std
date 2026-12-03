@@ -540,6 +540,13 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 | `unconverted-line` | unresolved | 꾸러미 CSVD(ADR 0056): CSV 초안의 `unconverted` 줄. 테스트 파일의 모든 그런 줄이다: 실행이 건너뛰거나(`duts`, `needs`) 고르지 않은 테스트, 파일 `setup`·`teardown`의 줄도 든다(`build`가 파일의 나무 전체를 본다). 그 줄에는 노드가 없다. 글은 그 줄의 이유 낱말을 든다(`scenario_csv::unconverted_label`) | 그 줄의 노드 범위 |
 | `suite-scope-test` | error | 꾸러미 SUITE-N1(ADR 0058): 실행 묶음의 범위 파일에 있는 `test` 줄. 이 종류만 층이 `structure`다(`PlanKind::layer`). 계획의 테스트가 되지 않는다 | 그 줄의 머리 키워드 `test` |
 | `suite-entry-empty` | warning | 꾸러미 SUITE-N1(ADR 0058): 실행 묶음의 항목이 그 파일의 어느 테스트도 고르지 않는다. 그 파일의 준비와 정리는 돌지 않는다. 묶음 파일의 진단이라 `SuiteScope::diagnostics`에 든다 | 묶음 파일의 그 항목의 `file` 값 |
+| `slot-length` | error | 꾸러미 SLOT-N1(ADR 0067): `slot`의 알려진 길이가 0이다(「SLOT-C」) | 길이 값의 범위(수와 단위) |
+| `slot-overrun` | error | 꾸러미 SLOT-N1: step 맨 위(반복과 `call` 밖) `wait D` 줄들의 알려진 D 합이 알려진 W 이상이다. 실행이 채우는 값이 하나라도 있으면 보지 않는다 | `slot` 줄의 길이 값의 범위 |
+| `then-other-source` | error | 꾸러미 SLOT-N1: `then` 줄의 열쇠가 머리 줄의 열쇠와 다르다(`step_slot::observed_key`) | `then` 줄의 원천(`역할.읽기`와 인자들) |
+| `then-needs-event` | error | 꾸러미 SLOT-N1: 순서 기대의 읽기가 레벨이다(머리 줄이나 그 `then` 줄의 읽기) | `then` 줄의 원천 |
+| `at-end-needs-level` | error | 꾸러미 SLOT-N1: 끝 읽기의 읽기가 사건이다 | `expect` 줄의 원천 |
+| `ask-in-slot` | error | 꾸러미 SLOT-N1: `slot`이 있는 step의 `ask` 줄(반복 안 포함), 또는 그 step에서 부른 그룹이 줄 차례로 처음 가진 사람의 줄이 `ask`인 `call` 줄(`ask-while-watching`과 같은 규칙, 그것이 먼저다) | 그 줄의 노드 범위 |
+| `operator-in-slot` | error | 꾸러미 SLOT-N1: `ask-in-slot`과 같고 사람의 줄이 `operator`다 | 그 줄의 노드 범위 |
 
 **두 크레이트의 같은 철자.** 장소 규칙 가운데 글만 보면 되는 것은 `hbs_script`의 것이다(OD-18 (a), 층 `structure`): `always-needs-window`, `never-needs-window`, `hold-needs-window`, `hold-not-allowed`, `empty-window`, `step-in-step`(글로 겹친 `step`), `window-not-attached`. 이 크레이트의 같은 철자는 층으로 가린다.
 
@@ -1821,7 +1828,7 @@ pub fn time_header(csv: &TextDocument) -> Option<TimeHeader>;
 
 ### 표면
 
-이 꾸러미(SLOT-C)가 둔 것(`hbs_plan::step_slot`, 계약 25의 평범한 자료):
+SLOT-C가 둔 것(`hbs_plan::step_slot`, 계약 25의 평범한 자료. 아래 「SLOT-N1」이 고친 곳이 있다):
 
 ```rust
 pub struct StepSlot { pub source: SourceMap, pub length: PlanValue, pub anchor: PlannedAnchor, pub entries: Vec<SlotEntry> }
@@ -1834,7 +1841,7 @@ pub enum StepSlotError { NotInThisStage }                                   // S
 pub fn observed_key(reading: &ObservedReading) -> Result<ObservedKey, StepSlotError>;   // 골격
 ```
 
-SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨진다): `PlanStep::slot: Option<StepSlot>`, `WindowEntry::Ordered(OrderedExpect)`(`within` 아래의 순서 기대), `PlanKind`의 일곱 갈래(아래), 투영의 슬롯(아래), `observed_key`의 본문.
+SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨진다): `PlanStep::slot: Option<StepSlot>`, `WindowEntry::Ordered(OrderedExpect)`(`within` 아래의 순서 기대), `PlanKind`의 일곱 갈래(아래), 투영의 슬롯(아래), `observed_key`의 본문. 이 가운데 SLOT-N1이 한 것과 하지 못한 것은 아래 「SLOT-N1」이다.
 
 ### 결합
 
@@ -1859,9 +1866,21 @@ SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식�
 
 모두 결합 층(`binding`)이다. 그 줄에는 노드가 없다.
 
-### 이 단계 (SLOT-C 뒤, SLOT-N1 전)
+### SLOT-N1 (구현 꾸러미)
 
-해석기가 새 줄을 읽지 않으므로(`hbs_script.md` 32.6절) 계획에 슬롯은 없고 일곱 종류는 나지 않는다. `observed_key`는 `NotInThisStage`다.
+SLOT-C 뒤의 단계(해석기가 새 줄을 읽지 않던 때)는 끝났다. 한 것:
+
+- **결합.** `PlanStep::slot`이 선다(`step_block`). 슬롯 아래 줄은 창의 줄과 같은 함수(`observe.rs`의 `entries`, 창이면 닻이 있고 슬롯이면 없다)로 묶는다. 그래서 `window-from-send`, `stimulus-unconfirmed`는 슬롯 아래에 서지 않고 `needs-hold`는 선다. 길이가 묶이지 않거나 `slot-length`이면 그 step에는 노드가 없다(줄의 지적이 까닭을 말한다). 일곱 종류가 위 표와 4.12절의 표대로 선다.
+- **기준점.** 목록(테스트 본문, step, 그룹 본문, 반복 본문)의 줄을 묶을 때 바로 앞의 계획 노드가 슬롯이 있는 step이면 `Grid`다(`Binder::listed_line`). 계획 노드가 없는 줄(묶이지 않은 줄)은 세지 않는다.
+- **`observed_key`.** 골격의 `StepSlotError`(갈래 `NotInThisStage` 하나)를 지웠고 `observed_key(reading: &ObservedReading) -> ObservedKey`다. 열쇠의 인자는 `ObservedReading::args` 전부(사건의 거르는 인자, 파생 읽기는 그 입력)이고, 값은 해석한 값(`PlanValue::Literal`; `$dut.` 값과 선언된 기본값도 그 값)이며, 차례는 이름의 차례다. `ObservedReading`은 쓴 차례와 기본값을 지닐 뿐 선언의 차례를 모르므로, 쓴 차례가 달라도 같은 열쇠가 되게 한 차례로 줄 세운다.
+- **계획 글.** `step` 노드 아래 첫 줄 `step_slot <값> (start | grid)`, 그 아래 슬롯의 줄(판정 줄, 순서 기대의 머리 줄과 그 아래 `then <관측> <자리>`, `expect <관측> at end <자리>`, `let`). `step_slot` 줄에는 자리가 없다: `StepSlot`은 그 줄의 원천 위치만 지니고 단계 참조를 지니지 않는다.
+- **사전 점검.** 슬롯 아래 줄이 읽는 것(판정 줄, 순서 기대의 줄, 끝 읽기, `let`)도 줄이 쓰는 멤버다(6.2절의 쌍둥이 항목 점검). 시험: `tests/preflight`의 `a_reading_under_a_slot_without_an_entry_cannot_simulate`.
+- **완성.** `slot`은 step의 첫 줄 자리에서만, `then`은 창이나 슬롯 아래의 `for`·`at end` 없는 사건 `expect` 아래에서만 낸다(사건인지는 역할 타입의 읽기 선언으로 본다). 슬롯 아래 조건은 창 안의 조건처럼 사건도 낸다. 키워드 폼(`form/keyword.rs`)은 `slot`(길이)과 `then`(조건)의 폼을 준다.
+
+하지 못한 것(이 크레이트 밖의 소비자가 빠짐없이 짝지으므로 범위 밖을 고쳐야 한다. 꾸러미 SLOT-N1 보고의 「리드에게 요청」):
+
+- `WindowEntry::Ordered`: `within` 아래의 순서 기대는 묶이고 지적을 내지만 창의 항목이 없다. 그 머리 줄과 `then` 줄은 계획에 서지 않는다.
+- 투영의 슬롯(`ProjectedKind::Step`의 슬롯, `MarkMode`의 두 갈래)과 계획 시간선의 구간.
 
 ### 손 기준과 시험
 
@@ -1871,4 +1890,4 @@ SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식�
 | `fixtures/s13/slot/plan/slot.timeline` | `hbs-slot-plan 1` | `syntax/slot.hbt`의 슬롯 step마다: 테스트 줄, `slot` 줄, W, 기준점, 사슬 안의 구간 |
 | `fixtures/s13/slot/project/duts/gw.dut.toml` | `schema = 1` | 사실 자료 A.4의 DUT(역할 `BUS_A`·`BUS_B`·`BUS_C`, 타입 std `can`) |
 
-- 이 꾸러미의 시험: `tests/slot_skeleton`의 `the_key_rule_is_a_skeleton`(골격의 답), `the_hand_plan_timeline_is_the_hand_files`(손 시간선이 손 파일의 `slot` 줄과 길이를 가리키고 격자 구간이 앞 구간의 끝에서 시작함). SLOT-N1이 앞의 것을 열쇠의 사례로 바꾸고, 계획의 시간선을 `slot.timeline`과 견주는 시험과 일곱 종류의 시험을 쓴다.
+- SLOT-C의 시험 `tests/slot_skeleton`은 SLOT-N1이 `tests/slot_plan`으로 바꾸었다: `the_key_is_the_role_the_reading_and_the_values_of_the_arguments`(열쇠의 사례), `the_binding_findings_of_the_slot_forms_are_the_hand_table`(`gw`의 역할을 손으로 쓴 프로필과 std 레지스트리로 묶은 결합 진단이 `plan-refused.diag`와 바이트로 같음), `the_slots_of_the_plan_are_the_hand_timeline`(계획의 슬롯이 `slot.timeline`의 줄마다 테스트 줄, `slot` 줄, W, 기준점이고, 구간이 계획의 길이로 이어짐), `the_slot_of_the_hand_file_holds_its_lines`, `a_slot_after_a_slot_step_of_the_same_list_is_on_the_grid`, `an_overrun_is_said_only_of_known_waits_at_the_top`, `the_completion_offers_slot_and_then_at_their_places`, `the_plan_text_shows_the_slot_and_its_lines`. 결합의 속성 시험(`tests/scenarios/binding/properties`)의 `every_slot_form_keeps_the_properties_alone_and_in_a_slot_step`이 슬롯의 꼴을 홀로, 슬롯 step 안에서 견준다.

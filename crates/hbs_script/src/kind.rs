@@ -75,6 +75,13 @@ pub enum ScriptKind {
     AskInWindow,
     /// An `operator` line under a `within` line, as [`ScriptKind::AskInWindow`].
     OperatorInWindow,
+    /// A `slot` line that is not the first line of a `step` (ADR 0067, `hbs_script.md` 32.3).
+    SlotNotFirst,
+    /// A `then` line that is not under an `expect` line of a window without a hold and
+    /// without an end read.
+    ThenNeedsExpect,
+    /// `expect C at end` that is not a line of a `slot`.
+    AtEndNeedsSlot,
 }
 
 impl ScriptKind {
@@ -112,6 +119,9 @@ impl ScriptKind {
             ScriptKind::DepthLimit => "depth-limit",
             ScriptKind::AskInWindow => "ask-in-window",
             ScriptKind::OperatorInWindow => "operator-in-window",
+            ScriptKind::SlotNotFirst => "slot-not-first",
+            ScriptKind::ThenNeedsExpect => "then-needs-expect",
+            ScriptKind::AtEndNeedsSlot => "at-end-needs-slot",
         }
     }
 
@@ -136,7 +146,10 @@ impl ScriptKind {
             | ScriptKind::IdDuplicate
             | ScriptKind::DepthLimit
             | ScriptKind::AskInWindow
-            | ScriptKind::OperatorInWindow => Layer::Structure,
+            | ScriptKind::OperatorInWindow
+            | ScriptKind::SlotNotFirst
+            | ScriptKind::ThenNeedsExpect
+            | ScriptKind::AtEndNeedsSlot => Layer::Structure,
             ScriptKind::VersionUnknown
             | ScriptKind::UnknownKeyword
             | ScriptKind::NumberInvalid
@@ -216,6 +229,9 @@ pub(crate) enum PlainKind {
     DepthLimit,
     AskInWindow,
     OperatorInWindow,
+    SlotNotFirst,
+    ThenNeedsExpect,
+    AtEndNeedsSlot,
     /// `line-invalid` of `import "..."`: the path is a `"..."` text (design 6.3).
     ImportText,
 }
@@ -254,6 +270,9 @@ impl PlainKind {
             PlainKind::DepthLimit => ScriptKind::DepthLimit,
             PlainKind::AskInWindow => ScriptKind::AskInWindow,
             PlainKind::OperatorInWindow => ScriptKind::OperatorInWindow,
+            PlainKind::SlotNotFirst => ScriptKind::SlotNotFirst,
+            PlainKind::ThenNeedsExpect => ScriptKind::ThenNeedsExpect,
+            PlainKind::AtEndNeedsSlot => ScriptKind::AtEndNeedsSlot,
             PlainKind::ImportText => ScriptKind::LineInvalid,
         }
     }
@@ -378,6 +397,18 @@ impl PlainKind {
                 "An operator step cannot stand in a within window: the window's time runs while a person confirms. Write it outside the window.",
                 "`operator`는 `within` 창 안에 쓰지 않는다. 사람이 확인하는 동안에도 창의 시간이 흐른다. 창 밖에 써라",
             ),
+            PlainKind::SlotNotFirst => Phrase::new(
+                "A slot line must be the first line of a step (only comments may stand before it), once per step.",
+                "`slot` 줄은 `step`의 첫 줄에 한 번만 쓴다(앞에는 주석만 올 수 있다)",
+            ),
+            PlainKind::ThenNeedsExpect => Phrase::new(
+                "A then line stands under an expect line of a within or slot window that has no for and no at end.",
+                "`then` 줄은 `within`이나 `slot` 창 안의, `for`와 `at end`가 없는 `expect` 줄 아래에 쓴다",
+            ),
+            PlainKind::AtEndNeedsSlot => Phrase::new(
+                "An end read (expect ... at end) stands under a slot line only.",
+                "끝 읽기(`expect … at end`)는 `slot` 줄 아래에만 쓴다",
+            ),
             PlainKind::ImportText => Phrase::new(
                 "Write the import path in single quotes ('...'): in \"...\" a backslash is read as an escape.",
                 "import의 경로는 작은따옴표로 쓴다('...'). \"...\" 안의 `\\`는 탈출로 읽힌다",
@@ -436,7 +467,7 @@ mod tests {
     const ERROR: Severity = Severity::Error;
 
     /// The table of `hbs_script.md` 20, copied by hand in its order: name, layer, severity.
-    const TABLE: [(ScriptKind, &str, Layer, Severity); 31] = [
+    const TABLE: [(ScriptKind, &str, Layer, Severity); 34] = [
         (ScriptKind::VersionUnknown, "version-unknown", SYNTAX, ERROR),
         (
             ScriptKind::TitleDuplicate,
@@ -513,11 +544,24 @@ mod tests {
             STRUCTURE,
             ERROR,
         ),
+        (ScriptKind::SlotNotFirst, "slot-not-first", STRUCTURE, ERROR),
+        (
+            ScriptKind::ThenNeedsExpect,
+            "then-needs-expect",
+            STRUCTURE,
+            ERROR,
+        ),
+        (
+            ScriptKind::AtEndNeedsSlot,
+            "at-end-needs-slot",
+            STRUCTURE,
+            ERROR,
+        ),
     ];
 
     /// Every plain kind with the kind of the table it is, written by hand in the order of the
     /// table of `hbs_script.md` 20: every kind but `window-not-attached`.
-    const PLAIN: [(PlainKind, ScriptKind); 30] = [
+    const PLAIN: [(PlainKind, ScriptKind); 33] = [
         (PlainKind::VersionUnknown, ScriptKind::VersionUnknown),
         (PlainKind::TitleDuplicate, ScriptKind::TitleDuplicate),
         (PlainKind::SectionOrder, ScriptKind::SectionOrder),
@@ -548,6 +592,9 @@ mod tests {
         (PlainKind::DepthLimit, ScriptKind::DepthLimit),
         (PlainKind::AskInWindow, ScriptKind::AskInWindow),
         (PlainKind::OperatorInWindow, ScriptKind::OperatorInWindow),
+        (PlainKind::SlotNotFirst, ScriptKind::SlotNotFirst),
+        (PlainKind::ThenNeedsExpect, ScriptKind::ThenNeedsExpect),
+        (PlainKind::AtEndNeedsSlot, ScriptKind::AtEndNeedsSlot),
     ];
 
     /// The match has no wildcard arm: a plain kind added to the type stops the compilation
@@ -583,7 +630,10 @@ mod tests {
             | PlainKind::IdDuplicate
             | PlainKind::DepthLimit
             | PlainKind::AskInWindow
-            | PlainKind::OperatorInWindow => PLAIN.iter().any(|(listed, _)| *listed == plain),
+            | PlainKind::OperatorInWindow
+            | PlainKind::SlotNotFirst
+            | PlainKind::ThenNeedsExpect
+            | PlainKind::AtEndNeedsSlot => PLAIN.iter().any(|(listed, _)| *listed == plain),
             // The second sentence of `line-invalid` (`hbs_script.md` 20), not in `PLAIN`.
             PlainKind::ImportText => false,
         }
@@ -613,8 +663,8 @@ mod tests {
 
     #[test]
     fn every_kind_has_the_layer_and_severity_of_the_table_of_section_20() {
-        // Thirty-one distinct kinds: every kind, since `tests/kind` pins the enumeration to
-        // its thirty-one names with an exhaustive match.
+        // Thirty-four distinct kinds: every kind, since `tests/kind` pins the enumeration to
+        // its thirty-four names with an exhaustive match.
         let names: HashSet<&str> = TABLE.iter().map(|(kind, ..)| kind.as_str()).collect();
         assert_eq!(names.len(), TABLE.len());
         let range = ByteRange { start: 3, end: 9 };

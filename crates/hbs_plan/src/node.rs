@@ -72,6 +72,8 @@ pub enum PlanNodeKind {
 pub struct PlanStep {
     /// The title as written, to the end of the line. `None` for a `step` line without one.
     pub title: Option<String>,
+    /// The step's `slot W` and the lines under it, when its first line is one (ADR 0067).
+    pub slot: Option<crate::step_slot::StepSlot>,
     pub nodes: Vec<PlanNode>,
 }
 

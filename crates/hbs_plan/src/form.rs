@@ -355,6 +355,7 @@ fn declaration<'a>(
                 check: Vec::new(),
                 in_step: false,
                 watched: false,
+                in_slot: false,
                 loops: 0,
                 calls: Vec::new(),
                 floor: 0,
