@@ -1666,8 +1666,8 @@ mod stop {
     /// The hand report of export version 2 `v2` as export version 3 writes it for a run without
     /// a warning (package SLOT-N2, `hbs_record.md` "기록 판 6"): the JUnit property
     /// `export_version` is 3; each CSV row's cell `export_version` is 3 and the rows end in the
-    /// column `warnings`, empty below the header. (`hbs_record::fixtures::export_v3_of_v2` is the
-    /// same rule for the tests outside `src/`; fixture code does not reach a unit test here.)
+    /// column `warnings`, empty below the header. (The record crate's fixture of the same rule
+    /// serves the tests outside `src/`; fixture code does not reach a unit test here.)
     fn version_3(v2: &str) -> String {
         if v2.starts_with("<?xml") {
             return v2.replace(
