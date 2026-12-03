@@ -408,6 +408,20 @@ pub(crate) fn lines(result: &RunResult, header: &Header, folder: &Path) -> Vec<S
     if let Some(suite) = &header.suite {
         let at = lines.len() - 1;
         lines.insert(at, suite_line(result, &suite.name, &header.inputs));
+        // The slots of the suite's setup and teardown that did not keep their time, right after
+        // its line (row 2f; round 3 of package SLOT-N2).
+        let label = stage(result.source);
+        for (k, (step, overrun)) in result
+            .suite_scope
+            .iter()
+            .flat_map(|scope| scope.slot_overruns.iter())
+            .enumerate()
+        {
+            lines.insert(
+                at + 1 + k,
+                slot_overrun_line(label, step, overrun, &header.inputs),
+            );
+        }
     }
     lines
 }
@@ -525,12 +539,16 @@ pub(crate) fn result_lines(
             }
         }
     }
-    lines.extend(
-        result
-            .files
-            .iter()
-            .filter_map(|file| file_line(label, file, inputs)),
-    );
+    for file in &result.files {
+        lines.extend(file_line(label, file, inputs));
+        // The slots of its setup and teardown that did not keep their time, right after it
+        // (row 2f; round 3 of package SLOT-N2).
+        lines.extend(
+            file.slot_overruns
+                .iter()
+                .map(|(step, overrun)| slot_overrun_line(label, step, overrun, inputs)),
+        );
+    }
     for failure in &result.cleanup_failures {
         let location = failure.step.as_ref().map_or_else(
             || crate::console_format!("Record #{}", "기록 #{}", failure.n),
@@ -824,6 +842,47 @@ mod tests {
                 "기록: runs",
             ]
         );
+        // A slot of a file's setup (round 3 of package SLOT-N2, F5): its line comes right after
+        // the file's line, and there is one without a file line too.
+        let mut run = result(
+            Source::Simulated,
+            vec![test(Verdict::Pass, false, false)],
+            vec![],
+        );
+        run.files = vec![hbs_record::FileResult {
+            input: fake('a'),
+            setup_failed: false,
+            cleanup_failed: false,
+            engine_released: false,
+            slot_overruns: vec![(
+                StepRef {
+                    input: fake('a'),
+                    line: 9,
+                    path: vec![
+                        ScopeSeg::File,
+                        ScopeSeg::Setup,
+                        ScopeSeg::Call(4),
+                        ScopeSeg::Step(1),
+                    ],
+                },
+                Overrun {
+                    by: 2_000_000,
+                    cause: OverrunCause::Lines,
+                    step: None,
+                },
+            )],
+            setup: None,
+            teardown: None,
+        }];
+        let shown = result_lines(&run, true, &inputs, Path::new("runs"));
+        assert_eq!(
+            shown,
+            [
+                "[시뮬레이션 실행] 통과: 전원 켜기",
+                "[시뮬레이션 실행] 슬롯 시간 넘김: tests/gw.hbt:9 [file/setup/call:4/step:1] · 2 ms · 줄이 늦음",
+                "기록: runs",
+            ]
+        );
     }
 
     #[test]
@@ -968,6 +1027,7 @@ mod tests {
             setup_failed,
             cleanup_failed,
             engine_released,
+            slot_overruns: Vec::new(),
         };
         let input = |kind, path: &str, letter| InputRef {
             kind,
@@ -1423,6 +1483,7 @@ mod tests {
             setup_failed: true,
             cleanup_failed: true,
             engine_released: false,
+            slot_overruns: Vec::new(),
             setup: None,
             teardown: None,
         });

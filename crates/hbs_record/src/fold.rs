@@ -168,6 +168,10 @@ pub struct FileResult {
     pub setup: Option<Box<ScopeResult>>,
     /// File teardown root, with its verdict lines and nested scopes.
     pub teardown: Option<Box<ScopeResult>>,
+    /// Record version 6 (ADR 0067; round 3 of package SLOT-N2): each slot of a step of its
+    /// setup or teardown (a group's step it calls) that did not keep its time, as
+    /// [`TestResult::slot_overruns`]: the `slot` line's step and its overrun, in record order.
+    pub slot_overruns: Vec<(StepRef, Overrun)>,
 }
 
 /// The end state of one channel.
@@ -955,9 +959,11 @@ impl Folder {
                 let open = self.open()?;
                 // Record version 6 (ADR 0067): the barrier of the next slot of the grid stands
                 // in the scope of the slot before it and names a line of the next slot's step,
-                // not entered yet.
+                // not entered yet: the step right after the innermost open step in its list
+                // (round 3 of package SLOT-N2, J192).
                 if slots {
-                    open.position(&mark.step)?;
+                    open.place(&mark.step)
+                        .or_else(|_| open.next_sibling_step(&mark.step))?;
                 } else {
                     open.place(&mark.step)?;
                 }
@@ -1021,9 +1027,12 @@ impl Folder {
             .last()
             .map(|scope| scope.step.clone())
             .ok_or(Refusal::Misplaced)?;
-        if let (Some(overrun), Outer::Test(test)) = (&slot.overrun, &mut open.outer) {
-            test.slot_overruns
-                .push((slot.step.clone(), overrun.clone()));
+        if let Some(overrun) = &slot.overrun {
+            let warning = (slot.step.clone(), overrun.clone());
+            match &mut open.outer {
+                Outer::Test(test) => test.slot_overruns.push(warning),
+                Outer::File(file) => file.result.slot_overruns.push(warning),
+            }
         }
         let cut = slot.held_to.is_none() && slot.overrun.is_none();
         self.slot_taken = Some((scope_step, cut));
@@ -1519,6 +1528,29 @@ impl Open {
         Ok(Place {
             scope: None,
             context,
+        })
+    }
+
+    /// A line of the step right after the innermost open scope, a step, in the same list: its
+    /// path is that scope's path with the step's ordinal one higher, in the same file (record
+    /// version 6: the barrier of the next slot of the grid). It stands in that open step.
+    fn next_sibling_step(&self, step: &StepRef) -> Result<Place, Refusal> {
+        let index = self.inner.len().checked_sub(1).ok_or(Refusal::Misplaced)?;
+        let scope = self.inner.get(index).ok_or(Refusal::Misplaced)?;
+        if scope.kind != ScopeKind::Step || step.input != scope.step.input {
+            return Err(Refusal::Misplaced);
+        }
+        let (Some((ScopeSeg::Step(open), parent)), Some((ScopeSeg::Step(next), rest))) =
+            (scope.step.path.split_last(), step.path.split_last())
+        else {
+            return Err(Refusal::Misplaced);
+        };
+        if rest != parent || open.checked_add(1) != Some(*next) {
+            return Err(Refusal::Misplaced);
+        }
+        Ok(Place {
+            scope: Some(index),
+            context: scope.context,
         })
     }
 
@@ -2085,6 +2117,7 @@ impl OpenFile {
                 setup_failed: false,
                 cleanup_failed: false,
                 engine_released: false,
+                slot_overruns: Vec::new(),
             },
         }
     }

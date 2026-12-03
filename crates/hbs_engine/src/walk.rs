@@ -1434,8 +1434,12 @@ pub(crate) fn step(
     }
     // A slot step whose last line is done notes the instant before any sample of it is read
     // (ADR 0067: `lines_done`).
-    if let Some((section, _)) = section_of(&mut walk.at, walk.file, cx) {
+    if let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx) {
         slots::note_lines_done(cx, section, run.now)?;
+        // An error of a slot's line stops the part at once (J192 judgment 7).
+        if !run.control.paused {
+            slots::erred(section, ctx, run.now);
+        }
     }
     if serve(run, cx, walk, out)? {
         if section_of(&mut walk.at, walk.file, cx).is_some_and(|(s, _)| s.stopped.is_some()) {
@@ -4011,7 +4015,9 @@ pub(crate) fn control_loss_step(walk: &Walk, cx: &Context) -> Result<Option<Step
         return Ok(None);
     };
     let Some(node) = block(cx, &frame.path)?.get(frame.next) else {
-        return Ok(None);
+        // A step whose lines are done while its slot holds, reads its end or stops at its end:
+        // the run stands at its `slot` line (ADR 0067, round 3 of package SLOT-N2).
+        return Ok(slots::standing(frame));
     };
     Ok(Some(rewrite(&node.step, &iters(&section.frames))))
 }
@@ -4096,6 +4102,11 @@ fn part_step(
     match frame.slot.as_deref().map(|slot| slot.phase) {
         Some(SlotPhase::Opening) => {
             if !slots::opening(run, cx, section, out)? {
+                return Ok(false);
+            }
+            // A line of the slot that erred as it opened stops the part before the step's
+            // first line (J192 judgment 7).
+            if slots::top_erred(section)? {
                 return Ok(false);
             }
             // The step's first line begins now, before the first samples of its slot's lines.
@@ -6554,6 +6565,10 @@ pub(crate) fn pause_windows(
         // for its end.
         if let Some(slot) = frame.slot.as_deref_mut() {
             slots::pause(slot, slots, now);
+        }
+        // A pause between two slots of the grid: the next one starts after it (J192).
+        if let Some(chain) = frame.chain.as_deref_mut() {
+            slots::pause_chain(chain);
         }
     }
     Ok(())

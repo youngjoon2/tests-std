@@ -563,6 +563,20 @@ pub fn export(
             warnings: Vec::new(),
         });
     }
+    // The run's warnings (round 3 of package SLOT-N2): the overran slots of a run suite's and
+    // of each file's setup and teardown, the suite's first. In CSV they are the `[run]` row's,
+    // a row of its own when the run has no issue; in JUnit they are properties of the suite.
+    let run_warnings: Vec<String> = run
+        .suite_scope
+        .iter()
+        .chain(run.files.iter())
+        .flat_map(|file| file.slot_overruns.iter())
+        .map(|(step, overrun)| slot_warning(step, overrun))
+        .collect();
+    let csv_warnings = || match format {
+        ExportFormat::Csv => run_warnings.clone(),
+        ExportFormat::Junit => Vec::new(),
+    };
     if let Some((empty, reason)) = &issues {
         rows.push(Row {
             file: "",
@@ -571,7 +585,7 @@ pub fn export(
             line: None,
             checks: None,
             evidence: None,
-            warnings: Vec::new(),
+            warnings: csv_warnings(),
             outcome: if *empty {
                 Outcome {
                     kind: "skipped",
@@ -586,13 +600,33 @@ pub fn export(
                 }
             },
         });
+    } else if format == ExportFormat::Csv && !run_warnings.is_empty() {
+        rows.push(Row {
+            file: "",
+            title: "[run]",
+            id: None,
+            line: None,
+            checks: None,
+            evidence: None,
+            warnings: csv_warnings(),
+            outcome: Outcome {
+                kind: "",
+                word: "",
+                reason: "",
+            },
+        });
     }
     match format {
-        ExportFormat::Junit => junit(header, run.rehearsal, &rows),
+        ExportFormat::Junit => junit(header, run.rehearsal, &rows, &run_warnings),
         ExportFormat::Csv => Ok(csv(header, run.rehearsal, &rows)),
     }
 }
-fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, ExportError> {
+fn junit(
+    header: &Header,
+    rehearsal: bool,
+    rows: &[Row<'_>],
+    run_warnings: &[String],
+) -> Result<String, ExportError> {
     let count = |kind| rows.iter().filter(|r| r.outcome.kind == kind).count();
     let mut out = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"hbs [{}]{}\" tests=\"{}\" failures=\"{}\" errors=\"{}\" skipped=\"{}\">\n  <properties>\n",
@@ -626,6 +660,9 @@ fn junit(header: &Header, rehearsal: bool, rows: &[Row<'_>]) -> Result<String, E
     }
     for (key, level) in verification(header) {
         property(&format!("verification.{key}"), level)?;
+    }
+    for warning in run_warnings {
+        property("warning", warning)?;
     }
     out.push_str("  </properties>\n");
     for r in rows {

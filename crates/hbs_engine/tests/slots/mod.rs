@@ -111,6 +111,12 @@ struct Case {
     levels: Vec<Level>,
     expected: Vec<String>,
     absent: Vec<u32>,
+    /// Every read fails (the device answers that it failed); none when false.
+    fail_read: bool,
+    /// A subscription's answer comes this long after its request; at once when 0.
+    subscribe: u64,
+    /// The first message at or after this instant skips one number of its stream (a gap).
+    gap_after: Option<u64>,
 }
 
 fn number(text: &str) -> u64 {
@@ -201,6 +207,8 @@ struct Timeline {
     /// The safe plan stored for each role, and the roles made safe: their `state` is `off`.
     plans: Vec<(String, Vec<SafePlanLine>)>,
     safed: Vec<String>,
+    /// The gap of the case was made.
+    gapped: bool,
 }
 
 impl Timeline {
@@ -213,6 +221,7 @@ impl Timeline {
             sent,
             plans: Vec::new(),
             safed: Vec::new(),
+            gapped: false,
         }
     }
 
@@ -244,6 +253,10 @@ impl Timeline {
     fn message(&mut self, stream: StreamRef, items: Vec<ItemIn>, at: u64) -> Input {
         let seq = self.seq.entry(stream.0).or_insert(0);
         *seq += 1;
+        if !self.gapped && self.case.gap_after.is_some_and(|after| at >= after) {
+            self.gapped = true;
+            *seq += 1;
+        }
         Input::Stream {
             stream,
             batch: StreamBatch {
@@ -307,6 +320,21 @@ impl Timeline {
 impl Port for Timeline {
     fn call(&mut self, call: &CallParts, now: Nanos) -> Input {
         let end = self.answered_at(call, now);
+        if self.case.fail_read && call.kind == CallKind::Reading {
+            return Input::Reply {
+                serial: call.serial,
+                reply: CallReply::Failed {
+                    detail: hbs_schema::Detail {
+                        kind: "example_fault".to_owned(),
+                        text: None,
+                    },
+                },
+                at: TimeSpan {
+                    start: now,
+                    end: Nanos(end),
+                },
+            };
+        }
         let values = match call.kind {
             CallKind::Reading => vec![Observed {
                 name: call.member.clone(),
@@ -392,7 +420,22 @@ impl Port for Timeline {
                     *stream,
                     false,
                 ));
-                return Feed::default();
+                if self.case.subscribe == 0 {
+                    return Feed::default();
+                }
+                // The answer comes later: the other streams keep up until then.
+                let until = now.0 + self.case.subscribe;
+                return Feed {
+                    messages: self.due(until),
+                    answer: Some(Input::Subscribed {
+                        stream: *stream,
+                        outcome: ExchangeOutcome::Done,
+                        at: TimeSpan {
+                            start: now,
+                            end: Nanos(until),
+                        },
+                    }),
+                };
             }
             // Every wait reaches the engine `wake` after its due instant.
             Asked::Wait(at) => at.0 + self.case.wake,
@@ -855,3 +898,5 @@ fn a_pause_in_a_slot_leaves_its_lines_paused_and_the_next_slot_after_the_pause()
         ]
     );
 }
+
+mod round3;

@@ -53,6 +53,7 @@ fn file_scope(input: Digest, setup_line: u32, teardown_line: u32) -> FileResult 
         setup_failed: false,
         cleanup_failed: false,
         engine_released: false,
+        slot_overruns: Vec::new(),
     }
 }
 

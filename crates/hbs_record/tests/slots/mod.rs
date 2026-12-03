@@ -295,6 +295,51 @@ fn the_lines_of_version_6_stand_in_no_earlier_record() {
     }
 }
 
+/// A barrier at `step` (the next slot's preparation).
+fn barrier(step: StepRef) -> EventBody {
+    EventBody::Mark(MarkEvent {
+        stream: StreamRef(1),
+        step,
+        mark_seq: Some(0),
+        t: Some(TimeSpan {
+            start: Nanos(0),
+            end: Nanos(0),
+        }),
+        clock: Some(ClockName::Virtual),
+        outcome: LineOutcome::Done,
+        detail: None,
+    })
+}
+
+/// Round 3 of package SLOT-N2 (J192 judgment 9): in a record of version 6, a barrier inside an
+/// open step stands there when it names a line of that step, or a line of the step right after
+/// it in the same list (the next slot of the grid, not entered yet); a line of any other step
+/// not entered (two ahead, a step of another test, another file) is `Misplaced`. Catches the
+/// placement of the version widened to every unentered descendant of the open scopes.
+#[test]
+fn a_barrier_names_its_step_or_the_next_one_only() {
+    let folds = |step: StepRef| fold(&record(RECORD_VERSION, vec![barrier(step)], Flow::RanToEnd));
+    assert!(folds(in_step(1, 14)).is_ok());
+    assert!(folds(in_step(2, 20)).is_ok());
+    for refused in [
+        in_step(3, 22),
+        step(
+            &file(),
+            20,
+            &[ScopeSeg::File, ScopeSeg::Test(2), ScopeSeg::Step(2)],
+        ),
+        step(
+            &hbs_schema::fixtures::digest('2'),
+            20,
+            &[ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Step(2)],
+        ),
+    ] {
+        assert!(
+            matches!(folds(refused.clone()), Err(FoldError::Misplaced { .. })),
+            "{refused:?}"
+        );
+    }
+}
 /// The hand cases of the record versions (`fixtures/s13/slot/record6/record-version.cases`): the
 /// header of this version begins with the last case, and the versions of the cases before it
 /// are read. Catches a version raised without its case, and a case of a version the fold no
@@ -337,6 +382,40 @@ fn header_of_this_version() -> Header {
     header
 }
 
+/// Round 3 of package SLOT-N2 (F5): a slot of a file's setup (a group's step it calls) that did
+/// not keep its time is a warning of the run: in CSV the `[run]` row's cell `warnings`, a row of
+/// its own when the run has no issue (empty verdict); in JUnit a property `warning` of the
+/// suite. Catches a file scope's overrun folded nowhere and left out of both reports.
+#[test]
+fn an_overran_slot_of_a_file_scope_is_a_warning_of_the_run() {
+    let events = record(RECORD_VERSION, Vec::new(), Flow::RanToEnd);
+    let header = header_of_this_version();
+    let mut run = fold(&events).unwrap_or_else(|error| panic!("{error:?}"));
+    run.files.push(hbs_record::FileResult {
+        input: file(),
+        setup_failed: false,
+        cleanup_failed: false,
+        engine_released: false,
+        slot_overruns: vec![(in_step(1, 13), late_lines())],
+        setup: None,
+        teardown: None,
+    });
+    let warning = "slot_overrun:13:2000000:lines";
+    let csv = export(&header, &run, ExportFormat::Csv, copy).unwrap_or_else(|e| panic!("{e:?}"));
+    let rows: Vec<&str> = csv.split("\r\n").collect();
+    let run_row = rows
+        .iter()
+        .find(|row| row.starts_with("3,run,"))
+        .unwrap_or_else(|| panic!("{csv}"));
+    assert!(run_row.ends_with(&format!(",{warning}")), "{run_row}");
+    let cells: Vec<&str> = run_row.split(',').collect();
+    assert_eq!((cells[8], cells[9]), ("", ""), "{run_row}");
+    let xml = export(&header, &run, ExportFormat::Junit, copy).unwrap_or_else(|e| panic!("{e:?}"));
+    let property =
+        format!("    <property name=\"warning\" value=\"{warning}\"/>\n  </properties>\n");
+    assert!(xml.contains(&property), "{xml}");
+    assert!(!xml.contains("[run]"), "{xml}");
+}
 /// The heads of export version 3 and of line report version 2 are the hand heads of
 /// `export/headers.txt`, and an overran slot is the test's warning: the CSV cell `warnings`
 /// and, in JUnit, a property of the test case, both `slot_overrun:<slot line>:<ns>:<cause>`.

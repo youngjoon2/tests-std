@@ -1731,26 +1731,29 @@ pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent]
 | 차례 | 조건 | `cause` | `by` | `overrun.step` |
 |---|---|---|---|---|
 | 1 | 도착이 E보다 늦다 | `arrival` | 줄이 끝난 순간 − E | 없음 |
-| 2 | 슬롯 안에 일시 정지가 있었고 슬롯이 E 뒤에 끝났다 | `paused` | 끝난 순간 − E | 없음 |
+| 2 | 슬롯 안에 일시 정지가 있었고 슬롯이 E 뒤에 끝났다 | `paused` | 끝난 순간 − E. 끝난 순간은 줄, 다음 슬롯의 준비, 유지가 풀린 순간 가운데 늦은 것이다(회차 3, 판정 J192) | 없음 |
 | 3 | E에 줄이 끝나지 않았다 | `lines` | 줄이 끝난 순간 − E | E에 돌던 줄 |
 | 4 | E에 다음 슬롯의 준비가 끝나지 않았다 | `prepare` | 준비가 끝난 순간 − E | 다음 슬롯의 `slot` 줄 |
 
 - 넘긴 슬롯은 유지가 없고(`held_to` 없음) 끝난 순간은 줄과 준비가 모두 끝난 순간이다. 그 슬롯의 판정 줄마다 표지 `slot_overrun`이 붙는다(`stimulus_unconfirmed` 뒤). 판정은 증거의 규칙대로이고 넘김이 바꾸지 않는다: 판정 불가로 돌리지 않고, 실패나 통과로 바꾸지 않으며, 종료 코드도 그대로다(소유자 답 Q-1).
-- 깨우는 지터(유지가 E보다 늦게 풀림)는 넘김이 아니다. 문턱은 없다.
+- 깨우는 지터(유지가 E보다 늦게 풀림)는 넘김이 아니다. 문턱은 없다. 일시 정지가 든 슬롯은 다르다: 유지 중에 멈추고 E 뒤에 풀렸으면 넘김 `paused`이고 `by`는 풀린 순간 − E다(ADR 0067 결정 4, 판정 J192).
 - 시뮬레이션의 가상 시계는 늦게 깨우지 않는다. 줄의 가상 시간(대기, 창, 모델의 지연)이 E를 넘기면 넘김이다.
 
 ### 순서 기대(자리 대기, 가정 A2)
 
 - `place_ordered`: 판정 구간 안 그 열쇠의 사건을 스트림 차례로 i1, i2, …라 하면 k번째 줄은 ik다. 사건이 k개가 안 되고 창 전체를 관측했으면 `Missing`(실패, 값 없음), 관측하지 못했으면 지금의 판정 불가(`observation_gap`)다. 줄 수보다 많은 사건은 보지 않는다(A3).
-- 시작 가장자리에 걸친 사건(증거 구간이 S를 품음)이나 관측 공백이 있으면 그 자리부터 아직 결정 안 된 줄은 모두 `Unplaced`(`edge_straddle`, `observation_gap`)다. 출처가 약한 사건은 그 줄을 판정 불가(`weak_origin`)로 두고 자리는 쓴다.
+- 시작 가장자리에 걸친 사건(증거 구간이 S를 품음)이나 관측 공백이 있으면 그 자리부터 아직 결정 안 된 줄은 모두 `Unplaced`(`edge_straddle`, `observation_gap`)다. 관측 공백(차례 번호의 빈자리, 알아듣지 못한 항목, 잡아 둔 항목의 상한 넘김)의 「그 자리」는 공백 앞까지 받은 그 열쇠의 사건 수 다음 자리다: 공백 앞의 사건이 채운 자리는 그대로 판정한다(`stream.rs`의 `keyed_before_break`, 회차 3). 출처가 약한 사건은 그 줄을 판정 불가(`weak_origin`)로 두고 자리는 쓴다.
 - 판정 줄은 `ordinal` k(1부터)와 댄 사건의 증거 구간, 값을 싣는다. 머리 줄도 `ordinal` 1이다.
 - 순서 기대 밖의 줄(같은 열쇠의 맨 `expect`, `never`)은 자리와 상관없이 모든 사건을 본다. 같은 스트림에 장벽을 겹쳐 치지 않는다: 한 열쇠의 관측자는 한 구독을 나눈다.
-- 시각을 찍지 않는 어댑터의 사건은 이른 쪽 경계가 장벽뿐이다. 격자 슬롯에서는 다음 슬롯의 장벽이 앞 슬롯의 줄이 끝날 때 서므로, 그 장벽과 S 사이에 온 사건은 S를 품어 가장자리에 걸친다(그 사건을 댄 자리부터 판정 불가). `within` 창의 순서 기대도 같은 규칙이다(창은 결정되면 끝난다, 6.5절).
+- 시각을 찍지 않는 어댑터의 사건(보고 시각이 증거가 아닌 벤치, 16.4절의 예외)은 증거 구간이 [장벽의 끝, 받은 순간]이다. 격자 슬롯에서는 다음 슬롯의 장벽이 앞 슬롯의 줄이 끝날 때 서므로 장벽의 끝이 S보다 이르다: S 앞에 받은 사건은 구간 밖이라 세지 않고, S 뒤에 받은 사건은 모두 S를 품어 가장자리에 걸친다(`edge_straddle`, 그 사건을 댄 자리부터 판정 불가). 거짓 통과는 없다. `within` 창의 순서 기대도 같은 규칙이다(창은 결정되면 끝난다, 6.5절). (회차 3, 판정 J192: 앞 판의 글 「장벽과 S 사이에 온 사건이 S를 품는다」를 구현과 같게 고쳤다.)
+- **이름 붙은 한계(시각을 찍지 않는 사건과 격자, 판정 J192).** 위 규칙 때문에 시각을 찍지 않는 어댑터에서는 사슬의 둘째 이후 슬롯(격자)의 사건 기대가 판정 불가(`edge_straddle`)가 되기 쉽다. 사슬의 첫 슬롯은 장벽이 S에 서므로 그렇지 않다. CSV 변환은 기대를 격자 슬롯으로 내므로 그런 벤치에서 특히 그렇다. 판정은 정직하다(통과로 바꾸지 않는다).
 
 ### 실패 뒤, 일시 정지, 끝
 
 - **실패 뒤(설계 6.7절).** 슬롯 아래 판정 줄의 실패는 그 step의 줄을 끊지 않는다. 슬롯의 끝에 멈춤이 일어난다: `on fail stop`이면 step의 흐름은 `stopped_on_fail`이고 테스트의 남은 step은 미평가(`earlier_failure`), `continue`면 step의 흐름은 `stopped_on_fail`이고 다음 step을 돈다(지금의 `Stop::StepFailure`와 같은 흐름). step 맨 위의 줄(창 밖 `expect`, `within`의 판정)이 실패하면 지금처럼 거기서 끊긴다: 슬롯은 유지 없이 끝나고(`held_to`도 `overrun`도 없는 `slot` 줄) 결정 안 된 슬롯 줄은 미평가(`earlier_failure`)다. 판정 불가와 경고는 멈추게 하지 않는다(`stop_of`). 오류는 언제나 정리로 간다(A8).
-- **일시 정지(설계 8장).** 슬롯이 열린 동안의 일시 정지는 창과 같다: `pause_windows`가 슬롯의 결정 안 된 판정 줄에도 판정 불가(`paused_in_window`)를 준다. 지금 그 함수는 걷기 틀의 `Work::Windows`만 돈다: 슬롯의 관측자도 그 길에 든다. 다음 슬롯의 기준점은 `after_pause`(넘겼으면 `after_overrun`)다.
+- **슬롯 줄의 오류(회차 3, 판정 J192의 7).** 슬롯의 끝까지 미루는 것은 판정의 실패뿐이다. 슬롯 아래 줄의 **오류**(가드가 거부한 읽기, 장비가 실패한 읽기, 묶이지 않은 값의 오류처럼 `Stop::Error`가 되는 것)는 그 자리에서 슬롯을 끊고 지금의 오류 길(정리)로 간다: 다음 걷기 걸음이 그 오류를 보고 멈추며, step의 남은 동작 줄은 나가지 않는다. 기록은 끊긴 슬롯의 규칙(아래 「끝」)을 따른다: 결정된 슬롯 줄(그 오류 줄 포함)은 그 판정으로, 결정 안 된 줄은 미평가(`earlier_error`), `slot` 줄은 유지 없이(E가 지났으면 넘김), step은 `stopped_on_error`로 떠난다. 슬롯이 열리자마자 오류인 줄이면 step의 첫 줄도 시작하지 않는다. 끝 읽기의 오류도 같다: 남은 끝 읽기를 묻지 않는다.
+- **슬롯 끝의 멈춤과 `slot` 줄(회차 3, 판정 J192).** 슬롯 줄의 실패로 슬롯 끝에서 멈출 때, 판정 줄은 슬롯 끝에 쓰고 `slot` 줄은 그 step의 `leave` 바로 앞에 쓴다. 디버거의 「실패에서 일시 정지」가 그 사이에 선다(`pause` 줄, 멈춘 동안의 읽기와 스트림 줄): 사람이 이어 가거나 멈추면 `slot` 줄, `leave` 차례다. 그래서 접기 규칙 1(`slot` 줄은 그 범위의 `leave` 바로 앞)이 그대로 선다.
+- **일시 정지(설계 8장).** 슬롯이 열린 동안의 일시 정지는 창과 같다: `pause_windows`가 슬롯의 결정 안 된 판정 줄에도 판정 불가(`paused_in_window`)를 준다. 지금 그 함수는 걷기 틀의 `Work::Windows`만 돈다: 슬롯의 관측자도 그 길에 든다. 다음 슬롯의 기준점은 `after_pause`(넘겼으면 `after_overrun`)다. 회차 3(판정 J192): 슬롯 사이(앞 슬롯의 `leave` 뒤, 다음 슬롯의 `enter` 앞, 예를 들어 다음 step 줄의 중단점)나 다음 슬롯이 관측자를 준비하는 동안의 일시 정지도 다음 슬롯을 `after_pause`로 만든다: S는 일시 정지 뒤 걷기가 그 슬롯에 닿아 준비가 끝난 순간이다. 미리 준비된 사건 줄은 그대로 쓴다: 장벽부터 끊기지 않고 관측했으므로 새 구간 [S, E]를 판정할 수 있고, 일시 정지 동안 잡아 둔 항목이 상한을 넘으면 관측 공백이다. 유지 중의 일시 정지가 E 뒤에 풀리면 넘김 `paused`다(위 「넘김」).
 - **끝(정지, 안전 상태로, 제어 상실 등).** 슬롯이 열린 채 실행이 끊기면 결정된 판정 줄을 그 판정으로, 결정 안 된 줄을 지금의 끊긴 줄의 규칙(그 끝의 이유)으로 쓰고 `slot` 줄(유지 없음, E가 지났으면 넘김)을 쓴 뒤 지금처럼 범위를 떠난다.
 - **사람의 줄.** 슬롯 step에는 오지 않는다(계획의 `ask-in-slot`, `operator-in-slot`).
 
@@ -1758,13 +1761,16 @@ pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent]
 
 - **자리.** 규칙 셋은 `src/slot.rs`다. 걷기의 몫은 `src/walk/slots.rs`다: 슬롯의 상태(`SlotRun`)는 그 step의 걷기 틀에 있고 단계는 `Opening`(관측자 준비) → `Lines`(step의 줄) → `Ending`(다음 슬롯의 준비, 유지, 끝 읽기) → `Over`다. 순서 기대는 사건 줄 하나다(`src/stream.rs`의 `EventKind::Ordered`): 줄마다의 자리는 그 줄이 결정될 때 `place_ordered`가 정한다. 맞춤(`src/fit.rs`)은 슬롯 아래 줄의 역할 사용을 다른 줄처럼 센다.
 - **준비가 끝난 순간.** 기준점 표의 「준비가 끝난 순간」은 슬롯 아래 사건 줄의 `subscribe`·`mark` 응답이 다 온 순간이고, 사건 줄이 없으면 `enter`의 순간이다. 레벨 줄의 첫 표본은 S에 읽는다. step의 첫 줄은 그 첫 표본보다 먼저 시작한다(`endread.hbt`의 기대 줄의 차례).
-- **슬롯 줄의 판정과 오류.** 슬롯 아래 줄이 결정한 것은 슬롯의 끝까지 잡아 둔다(`SlotRun`). 그 줄의 오류(값을 못 읽음 같은 것)도 슬롯의 끝에 쓰고 거기서 `Stop::Error`로 정리로 간다.
+- **슬롯 줄의 판정과 오류.** 슬롯 아래 줄이 결정한 판정은 슬롯의 끝까지 잡아 둔다(`SlotRun`). 오류는 잡아 두지 않는다(회차 3): 걷기의 걸음마다 `slots::erred`가 열린 슬롯의 오류 줄을 찾아 멈춤(`Stop::Error`)을 정하고, 슬롯이 열리자마자 오류면 `slots::top_erred`가 step의 첫 줄을 막는다.
+- **멈춤의 자리.** 줄이 끝나 슬롯이 유지하거나 끝 읽기를 하거나 끝에서 멈추는 동안 사람의 정지와 제어 상실이 적는 자리(`stop`, `control_lost`의 `step`)는 그 `slot` 줄이다(`slots::standing`, 회차 3. 앞 판은 자리를 적지 않아 끊긴 슬롯 줄을 접기가 거부했다).
+- **유지 뒤에 풀린 값(회차 3, 판정 J192 F2).** 격자의 다음 슬롯의 사건 줄은 앞 슬롯의 줄이 끝날 때 준비한다. 그때 값이 비어 있던 줄(앞 슬롯의 `let`이 유지 중에 채우는 이름을 읽는 줄)은 다음 슬롯에 들어갈 때 그때의 값으로 다시 만들고 그때 무장한다(`begin`). 그 `let`이 끝내 값을 얻지 못했으면 그 줄은 미평가(`earlier_failure`)다. 값이 그때 알려진 다른 준비된 줄은 그대로 쓴다(`SlotRun::ready`).
 - **잡아 둔 사건.** 장벽이 서기 전 슬롯의 사건 줄이 받은 항목은 최대 `MAX_HELD_ITEMS`(4096)까지 잡아 두고 줄이 열릴 때 다시 본다. 넘으면 그 줄의 관측은 끊긴 것이다(판정 불가 `observation_gap`).
 - **끊긴 슬롯과 사슬.** step 맨 위의 실패, 정지, 실행의 끝으로 끊긴 슬롯은 사슬을 끊는다: 같은 목록의 다음 슬롯은 `start`다.
 - **끝 읽기의 원천.** 끝 읽기는 레벨 읽기만 받는다(계획의 `at-end-needs-level`). 맞춤은 사건 읽기의 끝 읽기와, 슬롯 아래 `always`·`for D` 사건 줄을 창과 같이 거부한다(`misplaced_in_slot`). `$name`이나 `call`을 읽는 슬롯 줄도 창과 같이 거부한다(`unsampled_in_slot`).
 - **격자의 준비.** 다음 슬롯의 `subscribe`·`mark` 줄의 `step`은 다음 슬롯에서 스트림이 필요한 첫 줄이다.
 - **계획기 몫.** `hbs_plan`은 단계 거부 `not-in-this-stage`를 없앴고(`hbs_plan.md`의 「SLOT-C」), `StepSlot`에 `slot` 줄 자체의 자리 `step: StepRef`를 더했다(기록의 `slot` 줄과 넘김의 `overrun.step`이 그 자리를 쓴다). 엔진 맞춤의 단계 거부(`NOT_IN_THIS_STAGE`)도 없앴다.
 - **손 기준의 고침(회차 2, 판정 J189).** `cases.timeline`의 일곱 사례(`overrun`, `ordered_in_order`, `ordered_swapped`, `ordered_one`, `ordered_between`, `ordered_more`, `end_read`)는 `on fail` 줄이 없는(그래서 `on fail stop`인) 테스트에서 슬롯 줄이 실패하는데도 그 step을 `ran_to_end`로 떠나고 다음 step을 돈다고 적었다. 위 「실패 뒤」와 ADR 0067 결정 7대로 고쳤다(계약 fixture의 고침, 주도 세션이 허락): 한 step뿐인 `ordered_*` 다섯은 step을 `stopped_on_fail`로 떠난다. `overrun.hbt`와 `endread.hbt`에는 `on fail continue`를 넣어, 실패한 슬롯 뒤의 슬롯이 그 기준점(`after_overrun`, `after_end_read`)을 계속 보이게 했다(그 두 파일의 줄 번호가 하나씩 내려갔다). 까닭은 그 파일 머리 주석에도 있다. 시험은 열두 사례를 손 줄과 그대로 견준다.
+
 ### 손 기준과 시험
 
 | 파일 | 판 | 무엇 |
@@ -1772,4 +1778,4 @@ pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent]
 | `fixtures/s13/slot/engine/cases.timeline` | `hbs-slot-timeline 1` | 주입한 시계의 사례 열둘과 그 기대 줄: 격자(깨움마다 1 µs 늦음), 넘김(응답이 E 뒤, 다음 슬롯 `after_overrun`), 순서 기대의 다섯 경우(`01,02`, `02,01`, `01`, `01,99,02`, `01,02,03`)와 같은 열쇠의 `never`, 시작 가장자리, 끝 읽기(E 앞에서만 참인 레벨, 같은 줄의 창 기대는 통과, 다음 슬롯 `after_end_read`), 실패 뒤(`on fail stop`, `continue`), step 맨 위의 실패 |
 | `fixtures/s13/slot/engine/*.hbt` | 판 없음(`hbt 1`) | 사례의 테스트 파일 |
 
-- 시험(SLOT-N2). `src/slot.rs`의 단위 시험 셋(기준점 표, 넘김의 차례, k번째 사건). `tests/slots`: `every_case_of_the_hand_timeline`(사례 열둘을 주입한 시계로 돌려 기대 줄과 그대로 견주고, 쓴 기록을 판 6으로 접어 같은 판정과 표지, 넘김 경고가 나오는지 봄), `an_overrun_alone_leaves_a_pass_and_exit_code_zero`(사례 `overrun`의 변형: 넘김만 있는 통과는 종료 0, 판정 J164), `a_slot_after_an_end_read_starts_at_the_reply`(사례 `end_read`의 변형: 끝 읽기가 통과하면 step은 `ran_to_end`), `the_grid_prepares_the_next_slot_before_the_hold`, `an_ordered_expectation_of_a_window_is_judged_in_place`, `a_pause_in_a_slot_leaves_its_lines_paused_and_the_next_slot_after_the_pause`. `tests/fitting`의 `a_plan_with_a_slot_fits`. 실제 `hbs.exe`와 시뮬레이터로 끝까지 도는 시험은 `hbs_cli`의 `tests/slot_run`이다.
+- 시험(SLOT-N2). `src/slot.rs`의 단위 시험 셋(기준점 표, 넘김의 차례, k번째 사건). `tests/slots`: `every_case_of_the_hand_timeline`(사례 열둘을 주입한 시계로 돌려 기대 줄과 그대로 견주고, 쓴 기록을 판 6으로 접어 같은 판정과 표지, 넘김 경고가 나오는지 봄), `an_overrun_alone_leaves_a_pass_and_exit_code_zero`(사례 `overrun`의 변형: 넘김만 있는 통과는 종료 0, 판정 J164), `a_slot_after_an_end_read_starts_at_the_reply`(사례 `end_read`의 변형: 끝 읽기가 통과하면 step은 `ran_to_end`), `the_grid_prepares_the_next_slot_before_the_hold`, `an_ordered_expectation_of_a_window_is_judged_in_place`, `a_pause_in_a_slot_leaves_its_lines_paused_and_the_next_slot_after_the_pause`. `tests/fitting`의 `a_plan_with_a_slot_fits`. 회차 3(판정 J192)의 `tests/slots/round3.rs`: 실패에서 일시 정지한 기록이 접힘, 슬롯 줄의 오류가 슬롯을 곧 끊음, 유지 중에 채운 값으로 다음 슬롯을 판정함과 끝내 비면 미평가, 유지 중 일시 정지가 E 뒤에 풀리면 `paused`, 슬롯 사이의 일시 정지 뒤 `after_pause`, 늦은 준비(`prepare`), 늦은 도착(`arrival`), 유지 중 사람의 정지와 E 뒤의 포트 상실로 끊긴 슬롯, 잡아 둔 항목의 상한 넘김, 스트림 공백이 순서 기대와 `never`에 주는 판정, 넘긴 슬롯의 끝 읽기(`read_late`와 표지), setup 안(그룹의 step)의 슬롯 실패가 준비 실패가 됨, 파일 setup 안 슬롯의 넘김이 파일의 경고가 됨. 실제 `hbs.exe`와 시뮬레이터로 끝까지 도는 시험은 `hbs_cli`의 `tests/slot_run`이다.

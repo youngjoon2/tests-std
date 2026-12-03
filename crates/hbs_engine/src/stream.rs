@@ -301,6 +301,10 @@ pub(crate) struct EventLine {
     seen: bool,
     /// The coverage broke (E5): a gap of `seq`, or an item not understood, after the barrier.
     broken: bool,
+    /// The number of the key's items of an ordered expectation taken before the coverage broke:
+    /// the places they fill stand, the places after them are not observed (ADR 0067, "그
+    /// 자리부터"; round 3 of package SLOT-N2).
+    keyed_before_break: Option<usize>,
     decided: bool,
     early: Option<Early>,
     /// An `expect`: the origin of the last item inside or across its judging interval that was
@@ -381,6 +385,7 @@ impl EventLine {
             samples: 0,
             seen: false,
             broken: false,
+            keyed_before_break: None,
             decided: false,
             early: None,
             weak_seen: None,
@@ -549,6 +554,14 @@ impl EventLine {
         }
     }
 
+    /// The coverage of the line broke (E5): what it took before stays, nothing after is known.
+    fn break_coverage(&mut self) {
+        if !self.broken {
+            self.broken = true;
+            self.keyed_before_break = Some(self.keyed.len());
+        }
+    }
+
     /// A message of the line's stream came: a gap of `seq` (B12) or an item not understood
     /// after the barrier breaks the coverage (E5); a message numbered after the barrier is
     /// something seen (E6).
@@ -560,12 +573,12 @@ impl EventLine {
             return;
         };
         if gap {
-            self.broken = true;
+            self.break_coverage();
         }
         if seq > mark_seq {
             self.seen = true;
             if raw {
-                self.broken = true;
+                self.break_coverage();
             }
         }
     }
@@ -708,7 +721,7 @@ impl EventLine {
                     at,
                 });
             } else {
-                self.broken = true;
+                self.break_coverage();
             }
             return None;
         }
@@ -818,11 +831,16 @@ impl EventLine {
     /// says the whole window was observed. The k-th line holds its place `k` (`ordinal`), and an
     /// item's evidence, value and origin when its place has one.
     fn placed(&mut self, span: Span, observed: bool, through: Option<Nanos>) -> Outcome {
-        let events: Vec<KeyedEvent> = if self.broken {
-            Vec::new()
-        } else {
+        // The items taken before the coverage broke keep their places; none after it.
+        let taken = match (self.broken, self.keyed_before_break) {
+            (true, Some(before)) => before,
+            (true, None) => 0,
+            (false, _) => self.keyed.len(),
+        };
+        let events: Vec<KeyedEvent> = {
             self.keyed
                 .iter()
+                .take(taken)
                 .map(|keyed| KeyedEvent {
                     evidence: keyed.evidence,
                     weak: keyed.origin.is_weak()

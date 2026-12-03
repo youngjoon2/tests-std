@@ -22,8 +22,8 @@ use hbs_schema::{
 use super::{
     Arming, Ctx, Frame, Iter, Polled, Section, Shape, Stop, Then, Watcher, Work, after_child,
     arming_step, block, cadence, candidates, event_line, iters, leave, lost_place, mismatch,
-    not_evaluated, not_known_of, outcome_lines, read_call, record, rewrite, stop_now, stop_of, top,
-    verdict, wait_for, watermark_of, weak_origin,
+    not_evaluated, not_known_of, note_stop, outcome_lines, read_call, record, rewrite, stop_now,
+    stop_of, top, verdict, wait_for, watermark_of, weak_origin,
 };
 use crate::call::CallCause;
 use crate::engine::EngineError;
@@ -75,6 +75,9 @@ pub(super) struct SlotRun {
     next: Option<Box<Arming>>,
     /// The reply to its last end read.
     end_read: Option<Nanos>,
+    /// The event lines the slot before it prepared on the grid whose values were known then:
+    /// armed already, they join its lines when it opens (round 3 of package SLOT-N2, J192).
+    ready: Vec<EventLine>,
 }
 
 /// Where a slot is.
@@ -87,6 +90,10 @@ pub(super) enum SlotPhase {
     /// The step's lines are done: the next slot's preparation, the hold, the last samples and
     /// the end reads, then its lines are written.
     Ending,
+    /// Its verdict lines are written and a line of it stops its step at its end: its `slot`
+    /// line is written right before the step's `leave` (round 3 of package SLOT-N2, J192: a
+    /// debugger's pause at that failure comes between them).
+    Judged,
     /// Its lines and its `slot` line are written.
     Over,
 }
@@ -145,6 +152,7 @@ impl SlotRun {
             lines_done: self.lines_done,
             next_ready: self.next_ready,
             paused: self.paused,
+            released: None,
         }
     }
 
@@ -228,6 +236,36 @@ impl SlotRun {
             }
         }
         (decided, undecided)
+    }
+
+    /// The first of its lines that erred, in line order: an error is not kept for the slot's end
+    /// (round 3 of package SLOT-N2, J192 judgment 7).
+    fn erred(&self) -> Option<StepRef> {
+        let error = |judged: &Judgement| judged.verdict == Verdict::Error;
+        self.lines.iter().find_map(|line| match line {
+            SlotLine::Watcher(Watcher::Polled(polled)) => polled
+                .kept
+                .as_deref()
+                .filter(|judged| error(judged))
+                .map(|_| polled.step.clone()),
+            SlotLine::Watcher(Watcher::Event(line)) => match &line.kept {
+                Some(Outcome::Judged(judged)) if error(judged) => Some(line.step.clone()),
+                Some(Outcome::Ordered(lines)) => lines
+                    .iter()
+                    .find(|(_, judged)| error(judged))
+                    .map(|(step, _)| step.clone()),
+                _ => None,
+            },
+            SlotLine::EndRead(read) => read
+                .judged
+                .as_ref()
+                .filter(|judged| error(judged))
+                .map(|_| read.step.clone()),
+            SlotLine::Settled(lines) => lines
+                .iter()
+                .find(|(_, _, judged)| error(judged))
+                .map(|(step, _, _)| step.clone()),
+        })
     }
 
     /// The names of its `let` lines that got no value.
@@ -410,15 +448,40 @@ pub(super) fn begin(
     chain: Option<Box<Chain>>,
     iters: &[Iter],
 ) -> Result<(), EngineError> {
-    let (previous, armed) = match chain {
+    let (previous, prepared) = match chain {
         Some(chain) if slot.anchor == PlannedAnchor::Grid => (Some(chain.previous), chain.armed),
         _ => (None, None),
     };
-    let armed = match armed {
-        Some(armed) => Some(armed),
+    // A line the slot before prepared with a value that held none then (a name a `let` of that
+    // slot fills in its hold, X3: a value is taken when the walk reaches its line) is made again
+    // now, with the values the slot is entered with, and armed now; the other prepared lines are
+    // armed already (round 3 of package SLOT-N2, J192).
+    let (ready, armed) = match prepared {
+        Some(prepared) if prepared.lines.iter().any(|line| line.unfilled.is_some()) => {
+            let stale: Vec<(usize, usize)> = prepared
+                .lines
+                .iter()
+                .filter(|line| line.unfilled.is_some())
+                .map(|line| line.place)
+                .collect();
+            let ready: Vec<EventLine> = prepared
+                .lines
+                .into_iter()
+                .filter(|line| line.unfilled.is_none())
+                .collect();
+            let again: Vec<EventLine> = event_lines(run, cx, slot, iters)?
+                .into_iter()
+                .filter(|line| stale.contains(&line.place))
+                .collect();
+            (ready, Some(Box::new(Arming::new(again))))
+        }
+        Some(prepared) => (Vec::new(), Some(prepared)),
         None => {
             let lines = event_lines(run, cx, slot, iters)?;
-            (!lines.is_empty()).then(|| Box::new(Arming::new(lines)))
+            (
+                Vec::new(),
+                (!lines.is_empty()).then(|| Box::new(Arming::new(lines))),
+            )
         }
     };
     let frame = top(section)?;
@@ -444,6 +507,7 @@ pub(super) fn begin(
         next_slot: None,
         next: None,
         end_read: None,
+        ready,
     }));
     Ok(())
 }
@@ -486,6 +550,7 @@ fn open(
         .unwrap_or_default();
     frame.work = Work::Start;
     let slot = frame.slot.as_deref_mut().ok_or_else(lost_place)?;
+    armed.append(&mut slot.ready);
     let SlotStart { anchor, start } = slot_start(slot.previous.as_ref(), run.now);
     let end = Nanos(start.0.saturating_add(slot.length));
     slot.anchor = anchor;
@@ -735,6 +800,13 @@ pub(super) fn ending(
             let found = candidates(watches, Some(section));
             return wait_for(run, &found, Some(end), out);
         }
+        // The hold is released now: a pause in it that took it past E is an overrun (J192).
+        let overrun = overrun.or_else(|| {
+            slot_overrun(&SlotFacts {
+                released: Some(run.now),
+                ..slot.facts()
+            })
+        });
         slot.overrun = overrun;
         slot.held_to = overrun.is_none().then_some(run.now);
         slot.held_done = true;
@@ -902,9 +974,15 @@ fn read_next(
                 }
             }
         };
+        let erred = judged.verdict == Verdict::Error;
         let slot = top(section)?.slot.as_deref_mut().ok_or_else(lost_place)?;
         if let Some(SlotLine::EndRead(read)) = slot.lines.get_mut(index) {
             read.judged = Some(judged);
+        }
+        if erred {
+            // An error stops the part at once (J192 judgment 7): no other read is asked; the
+            // walk's next step finds it ([`erred`]).
+            return Ok(true);
         }
     }
 }
@@ -986,8 +1064,14 @@ fn finish(
         }
         verdict(out, cx, step, mode, judged);
     }
-    record(out, EventBody::Slot(slot.line(cx, run.now)));
-    slot.phase = SlotPhase::Over;
+    // A stop at the slot's end writes its `slot` line right before its step's `leave` ([`cut`]):
+    // a debugger's pause at that failure comes between them (J192).
+    if stop.is_some() {
+        slot.phase = SlotPhase::Judged;
+    } else {
+        record(out, EventBody::Slot(slot.line(cx, run.now)));
+        slot.phase = SlotPhase::Over;
+    }
     let chain = Chain {
         previous: PreviousSlot {
             nominal_end: slot.end,
@@ -1013,6 +1097,10 @@ fn finish(
         if stop_now(run, cx, section, ctx, stop, Some(Vec::new()), out)? {
             return Ok(());
         }
+        // Nothing stopped: the `slot` line, then the step is left.
+        let slot = top(section)?.slot.as_deref_mut().ok_or_else(lost_place)?;
+        record(out, EventBody::Slot(slot.line(cx, run.now)));
+        slot.phase = SlotPhase::Over;
     }
     let frame = section.frames.pop().ok_or_else(lost_place)?;
     if let Some(scope) = frame.scope {
@@ -1047,6 +1135,8 @@ pub(super) fn cut(
     };
     match slot.phase {
         SlotPhase::Over => {}
+        // Its verdict lines are written; its `slot` line comes now, before the `leave`.
+        SlotPhase::Judged => record(out, EventBody::Slot(slot.line(cx, now))),
         SlotPhase::Opening => {
             if let Some(reason) = reason {
                 let mut lines = Vec::new();
@@ -1088,17 +1178,72 @@ pub(super) fn cut_lets(
         return Ok(());
     };
     match slot.phase {
-        SlotPhase::Over => {}
+        SlotPhase::Over | SlotPhase::Judged => {}
         SlotPhase::Opening => planned_lets(planned(cx, frame)?, out),
         SlotPhase::Lines | SlotPhase::Ending => out.extend(slot.unfilled_lets()),
     }
     Ok(())
 }
 
+/// An error of a line of an open slot stops the part at once (round 3 of package SLOT-N2, J192
+/// judgment 7): it is not kept for the slot's end as a failure is. The stop cuts the slot
+/// ([`cut`]): its decided lines with their verdicts, the others not evaluated, its `slot` line.
+pub(super) fn erred(section: &mut Section, ctx: Ctx, now: Nanos) {
+    if section.halt.is_some() {
+        return;
+    }
+    let found = section.frames.iter().find_map(|frame| {
+        frame
+            .slot
+            .as_deref()
+            .filter(|slot| slot.open())
+            .and_then(SlotRun::erred)
+    });
+    if let Some(step) = found {
+        note_stop(section, ctx, Verdict::Error, step, false, now);
+    }
+}
+
+/// Where the run stands in a frame whose step's lines are done and whose slot is not over (it
+/// holds, reads its end reads, or stops at its end): its `slot` line.
+pub(super) fn standing(frame: &Frame) -> Option<StepRef> {
+    frame
+        .slot
+        .as_deref()
+        .filter(|slot| {
+            matches!(
+                slot.phase,
+                SlotPhase::Lines | SlotPhase::Ending | SlotPhase::Judged
+            )
+        })
+        .map(|slot| slot.step.clone())
+}
+
+/// Whether a line of the top frame's open slot erred: its step's first line does not begin.
+pub(super) fn top_erred(section: &mut Section) -> Result<bool, EngineError> {
+    Ok(top(section)?
+        .slot
+        .as_deref()
+        .is_some_and(|slot| slot.open() && slot.erred().is_some()))
+}
+
+/// A pause between two slots of the grid (round 3 of package SLOT-N2, J192): the slot after it
+/// starts where the walk is after the pause (`after_pause`), not on the grid.
+pub(super) fn pause_chain(chain: &mut Chain) {
+    chain.previous.paused = true;
+}
+
 /// A pause while a slot is open (design 8, `hbs_engine.md` "SLOT-C"): its lines not decided are
 /// inconclusive (`paused_in_window`), kept for its end, and the slot after it starts where the
 /// walk reaches it (`after_pause`).
 pub(super) fn pause(slot: &mut SlotRun, slots: &mut value::Slots, now: Nanos) {
+    if slot.phase == SlotPhase::Opening {
+        // A pause before it opened: it starts where the walk is after the pause (J192).
+        if let Some(previous) = slot.previous.as_mut() {
+            previous.paused = true;
+        }
+        return;
+    }
     if !slot.open() {
         return;
     }
@@ -1144,14 +1289,22 @@ pub(super) fn event_lines_mut<'f>(
 ) -> Vec<&'f mut EventLine> {
     let mut lines = Vec::new();
     if let Some(slot) = slot.as_deref_mut() {
-        if slot.open() {
-            for line in &mut slot.lines {
+        let open = slot.open();
+        let SlotRun {
+            ready,
+            lines: own,
+            next,
+            ..
+        } = slot;
+        lines.extend(ready.iter_mut());
+        if open {
+            for line in own {
                 if let SlotLine::Watcher(Watcher::Event(line)) = line {
                     lines.push(&mut **line);
                 }
             }
         }
-        if let Some(next) = slot.next.as_deref_mut() {
+        if let Some(next) = next.as_deref_mut() {
             lines.extend(next.lines.iter_mut());
         }
     }

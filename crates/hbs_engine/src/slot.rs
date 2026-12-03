@@ -50,6 +50,10 @@ pub struct SlotFacts {
     pub next_ready: Option<Nanos>,
     /// A pause fell in the slot.
     pub paused: bool,
+    /// The instant the hold to E was released: `None` while it holds and for a slot that had
+    /// no hold (its lines or the next slot's preparation ran past E). Round 3 of package SLOT-N2
+    /// (judgment J192): a pause in the hold that takes the release past E is an overrun.
+    pub released: Option<Nanos>,
 }
 
 /// How far a slot ended past its nominal end, and what was late.
@@ -102,7 +106,8 @@ pub fn slot_start(previous: Option<&PreviousSlot>, ready: Nanos) -> SlotStart {
 
 /// Whether a slot overran, decided at its nominal end E = S + W with `facts` (`None`: it kept
 /// its time). The rows of the table in order (`hbs_engine.md` "SLOT-C"): the walk reached it
-/// after E (`arrival`, by the end of its lines), a pause took it past E (`paused`, by its end),
+/// after E (`arrival`, by the end of its lines), a pause took it past E (`paused`, by its end:
+/// its lines, the next slot's preparation and the release of its hold, J192),
 /// its lines were not done at E (`lines`, by the end of its lines), the next slot's preparation
 /// was not done at E (`prepare`, by the end of the preparation). A slot ends when its lines and
 /// the next slot's preparation are done; an instant still unknown is later than E and adds
@@ -115,13 +120,18 @@ pub fn slot_overrun(facts: &SlotFacts) -> Option<SlotOverrun> {
         (Some(lines), Some(ready)) => Some(lines.max(ready)),
         (lines, ready) => lines.or(ready),
     };
+    // A paused slot ends when its hold is released too.
+    let paused_end = match facts.released {
+        Some(released) => ended.map(|ended| ended.max(released)),
+        None => ended,
+    };
     let cause = if facts.arrived > end {
         return Some(SlotOverrun {
             by: by(facts.lines_done),
             cause: OverrunCause::Arrival,
         });
-    } else if facts.paused && past(ended) {
-        (OverrunCause::Paused, ended)
+    } else if facts.paused && past(paused_end) {
+        (OverrunCause::Paused, paused_end)
     } else if past(facts.lines_done) {
         (OverrunCause::Lines, facts.lines_done)
     } else if past(facts.next_ready) {
@@ -265,7 +275,8 @@ mod tests {
     /// The overrun table of `hbs_engine.md` "SLOT-C", each row and its order, and the hold that
     /// wakes late, which is no overrun. Catches an overrun measured from the hold's release (a
     /// late wake would warn), a late preparation reported as late lines, a pause that took the
-    /// slot past E reported as late lines, and the amounts measured from another instant.
+    /// slot past E reported as late lines, a pause in the hold released after E kept as held
+    /// (J192), and the amounts measured from another instant.
     #[test]
     fn an_overrun_is_what_was_late_at_the_nominal_end() {
         let facts = SlotFacts {
@@ -275,6 +286,7 @@ mod tests {
             lines_done: Some(Nanos(4 * MS)),
             next_ready: Some(Nanos(4 * MS)),
             paused: false,
+            released: None,
         };
         assert_eq!(slot_overrun(&facts), None);
         let exact = SlotFacts {
@@ -324,6 +336,25 @@ mod tests {
             ..facts
         };
         assert_eq!(slot_overrun(&paused_in_time), None);
+        // A pause in the hold whose release comes after E (J192): an overrun by the release.
+        let paused_in_hold = SlotFacts {
+            paused: true,
+            released: Some(Nanos(13 * MS)),
+            ..facts
+        };
+        assert_eq!(
+            slot_overrun(&paused_in_hold),
+            Some(SlotOverrun {
+                by: 3 * MS,
+                cause: OverrunCause::Paused
+            })
+        );
+        // A hold that wakes late without a pause is no overrun.
+        let late_wake = SlotFacts {
+            released: Some(Nanos(10 * MS + 1_000)),
+            ..facts
+        };
+        assert_eq!(slot_overrun(&late_wake), None);
         let late = SlotFacts {
             start: Nanos(10 * MS),
             arrived: Nanos(20 * MS + 500_000),
