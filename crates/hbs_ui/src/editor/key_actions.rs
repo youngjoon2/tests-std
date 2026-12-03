@@ -1,42 +1,60 @@
 //! The editor's actions by their ids (`hbs_keymap.md` 12.1; contract change KEY-C, `hbs_ui.md`
-//! KEY-C 3) and what package KEY-G1 registers of them.
+//! KEY-C 3) and the gpui bindings that run them (package KEY-G3).
 //!
 //! Every action of the two key tables, the completion menu, the language keys and the context
 //! menu has an id, the contexts its handler reaches (the names of `hbs_keymap.md` 4, written as
-//! text: the kit knows no other `hbs_*` crate) and a title. The defaults are the rows of the
-//! kit's own tables ([`EDITOR_KEYMAP`], [`FIND_BAR_KEYMAP`], [`COMPLETION_KEYMAP`],
-//! [`LANGUAGE_KEYMAP`], [`CONTEXT_MENU_KEYMAP`]) and the chord [`TOGGLE_COMMENT_CHORD`].
-//!
-//! Until package KEY-G3 the widget takes those rows through its own tables (`text_key_down`,
-//! `bar_key_down`), not through gpui bindings. So [`editor_key_binding`] builds, for a row of
-//! the tables, the `NoAction` binding in its context that hands the key to the widget (as the
-//! kit's protection does), and for the one action the widget also takes as a gpui action,
-//! `editor.toggle_comment`, the binding of [`ToggleComment`] for any keys: that is how the chord
-//! runs. Any other keys for an editor action cannot be built yet (`None`), and the assembly then
-//! refuses the table (`hbstudio.md` KEY-C 2.1).
+//! text: the kit knows no other `hbs_*` crate) and a title. The kit's own tables
+//! ([`EDITOR_KEYMAP`], [`FIND_BAR_KEYMAP`], [`COMPLETION_KEYMAP`], [`LANGUAGE_KEYMAP`],
+//! [`CONTEXT_MENU_KEYMAP`]) and the chord [`TOGGLE_COMMENT_CHORD`] are the declaration of the
+//! default bindings ([`editor_default_rows`]); the widget never reads them for a key. A key runs
+//! an editor action only through a registered gpui binding of [`RunEditorAction`], which
+//! [`editor_key_binding`] builds for any keys of the effective table: the assembly's apply
+//! function registers them (`hbstudio.md` KEY-C 2), the kit's shorthand
+//! [`crate::install_text_input_keymap`] registers the defaults for the kit's tests and gallery.
 use super::{
     COMPLETION_KEYMAP, CONTEXT_MENU_KEYMAP, EDITOR_KEYMAP, EditorAction, FIND_BAR_KEYMAP,
     FindField, LANGUAGE_KEYMAP, MenuAction, Motion,
 };
 use crate::UiPhrase;
-use gpui::{App, KeyBinding, KeyBindingContextPredicate, NoAction, actions};
+use gpui::{App, Global, KeyBinding, KeyBindingContextPredicate, SharedString};
+use std::collections::HashMap;
 
-actions!(hbs_editor, [ToggleComment]);
+/// The gpui action of a key bound to an editor action: the text element runs the actions of
+/// `Editor` and `EditorMenu`, the find bar those of its fields (`hbs_ui.md` KEY-C 3). One action
+/// type carries every editor action, so one listener on each element takes them all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, gpui::Action)]
+#[action(namespace = hbs_editor, no_json)]
+pub struct RunEditorAction {
+    pub action: EditorKey,
+}
 
 /// The second key of the comment toggle, a chord of the default table (`hbs_keymap.md` 12.4).
 pub const TOGGLE_COMMENT_CHORD: &str = "ctrl-k ctrl-c";
-/// The id of the comment toggle, the one editor action bound as a gpui action before KEY-G3.
-pub const TOGGLE_COMMENT_ID: &str = "editor.toggle_comment";
 
 /// The editor's key contexts: the name of `hbs_keymap.md` 4 and the gpui context predicate it
-/// becomes. `EditorMenu` and the three find contexts are set on the elements by KEY-G3; until
-/// then a binding in them is never active.
+/// becomes. The text element carries `HbsEditor`, and `menu` beside it while a menu is shown;
+/// each find field carries `HbsFindBar` and its own name beside `HbsTextInput`, on the field's
+/// own element, so that the bar's bindings rank above the field's edit-key protection at the
+/// same depth (`hbs_keymap.md` 16, 3).
 pub const EDITOR_KEY_CONTEXTS: [(&str, &str); 5] = [
     ("Editor", "HbsEditor"),
     ("EditorMenu", "HbsEditor && menu"),
     ("FindBar", "HbsFindBar"),
     ("FindQuery", "HbsFindQuery"),
     ("FindReplacement", "HbsFindReplacement"),
+];
+
+/// The key contexts of the query field and of the replacement field, beside `HbsTextInput`
+/// (`[plain, composing]`, as [`crate::TextInput`] writes its own).
+pub(crate) const FIND_FIELD_CONTEXTS: [[&str; 2]; 2] = [
+    [
+        "HbsTextInput HbsFindBar HbsFindQuery",
+        "HbsTextInput HbsFindBar HbsFindQuery composing",
+    ],
+    [
+        "HbsTextInput HbsFindBar HbsFindReplacement",
+        "HbsTextInput HbsFindBar HbsFindReplacement composing",
+    ],
 ];
 
 /// What an editor action does: a row of the editor's tables or of the menu's.
@@ -580,36 +598,72 @@ pub fn editor_default_rows() -> Vec<EditorDefault> {
             .chain(CONTEXT_MENU_KEYMAP.iter())
             .filter_map(|&(keys, action)| editor(keys, action, "Editor")),
     );
-    rows.push(EditorDefault {
-        keys: TOGGLE_COMMENT_CHORD,
-        id: TOGGLE_COMMENT_ID,
-        context: "Editor",
-    });
+    rows.extend(editor(
+        TOGGLE_COMMENT_CHORD,
+        EditorAction::ToggleComment,
+        "Editor",
+    ));
     rows
 }
 
 /// The gpui binding of the editor action `id` for `keys` where the gpui context `predicate` is
-/// active (`hbs_ui.md` KEY-C 3, KEY-G1's part). A row of the widget's own tables in its context
-/// is the `NoAction` binding that hands the key to the widget (it takes the key there whatever is
-/// registered, until KEY-G3); the comment toggle's other keys (the chord, a key file's keys) are
-/// the action [`ToggleComment`]; any other keys are `None`, as are keys or a predicate gpui does
-/// not read.
+/// active (`hbs_ui.md` KEY-C 3): the action [`RunEditorAction`] of `id`, for any keys gpui
+/// reads. `None` for an id no editor action has, a predicate that is not the one of a context the
+/// action declares (its handler would not reach there), and keys or a predicate gpui does not
+/// read.
 pub fn editor_key_binding(id: &str, keys: &str, predicate: &str, cx: &App) -> Option<KeyBinding> {
-    let context = KeyBindingContextPredicate::parse(predicate).ok()?;
-    let in_table = editor_default_rows().iter().any(|row| {
-        row.id == id
-            && row.keys == keys
-            && row.keys != TOGGLE_COMMENT_CHORD
-            && EDITOR_KEY_CONTEXTS
-                .iter()
-                .any(|(name, shown)| *name == row.context && *shown == predicate)
+    let decl = EDITOR_ACTIONS.iter().find(|decl| decl.id == id)?;
+    let declared = decl.contexts.iter().any(|name| {
+        EDITOR_KEY_CONTEXTS
+            .iter()
+            .any(|(context, shown)| context == name && *shown == predicate)
     });
-    let action: Box<dyn gpui::Action> = if in_table {
-        Box::new(NoAction {})
-    } else if id == TOGGLE_COMMENT_ID {
-        Box::new(ToggleComment)
-    } else {
+    if !declared {
         return None;
-    };
+    }
+    let context = KeyBindingContextPredicate::parse(predicate).ok()?;
+    let action = Box::new(RunEditorAction {
+        action: decl.action,
+    });
     KeyBinding::load(keys, action, Some(context.into()), false, None, cx).ok()
+}
+
+/// The gpui bindings of [`editor_default_rows`], in that order, each in its context's predicate:
+/// what the assembly registers for the editor when no key file changes it. The kit's shorthand
+/// [`crate::install_text_input_keymap`] binds them for the kit's tests and gallery.
+pub fn editor_default_bindings(cx: &App) -> Vec<KeyBinding> {
+    editor_default_rows()
+        .into_iter()
+        .filter_map(|row| {
+            let predicate = EDITOR_KEY_CONTEXTS
+                .iter()
+                .find(|(name, _)| *name == row.context)
+                .map(|(_, predicate)| *predicate)?;
+            editor_key_binding(row.id, row.keys, predicate, cx)
+        })
+        .collect()
+}
+
+/// The keys the menus of the editor show beside an action, as the assembly gives them from the
+/// registered table (`hbs_keymap.md` 9.3): by action id, the label of the key a menu row shows.
+struct ShownEditorKeys(HashMap<&'static str, SharedString>);
+
+impl Global for ShownEditorKeys {}
+
+/// Gives the kit the keys of the editor actions as the registered table shows them
+/// (`hbs_keymap.md` 9.3; package KEY-G3): `(id, label)`, the label as [`crate::key_label`]
+/// writes it. The assembly calls it each time a table is registered; it replaces what was given
+/// before, so an action left out shows no key. The context menu's clipboard items read it.
+pub fn set_shown_editor_keys(
+    cx: &mut App,
+    keys: impl IntoIterator<Item = (&'static str, SharedString)>,
+) {
+    cx.set_global(ShownEditorKeys(keys.into_iter().collect()));
+}
+
+/// The key a menu row shows beside the editor action `action`: what the assembly gave last. None
+/// when it gave none for it, or nothing yet (the kit then knows no registered key to show).
+pub(crate) fn shown_editor_key(action: EditorKey, cx: &App) -> Option<SharedString> {
+    let id = editor_action_id(action)?;
+    cx.try_global::<ShownEditorKeys>()?.0.get(id).cloned()
 }

@@ -39,17 +39,19 @@ fn action_of(id: &str) -> String {
         "conversation.reject_once" => "hbs_conversation::RejectOnce".into(),
         "settings.search.focus" => "hbs_view_settings::FocusSearch".into(),
         "settings.window.close" => "hbs_view_settings::Close".into(),
-        "editor.toggle_comment" => "hbs_editor::ToggleComment".into(),
+        editor if editor.starts_with("editor.") => format!("editor {editor}"),
         command => format!("run {command}"),
     }
 }
 
 /// ACC-7.19, `hbstudio.md` KEY-C 8: with no key file the app's bindings (all but the kit's
 /// `NoAction`) are the 39 lines of the keys before KEY-C (the locked key now the locked binding,
-/// a zoom key now one binding per window) and the three default chords: each default of the hand
-/// copy of 12.3 once in its context, then the locked binding in `Shell` and in `HbsSettings`,
-/// and nothing else. Catches a key lost or added by the registration, a binding in another
-/// context, an action built by another owner, and the locked binding missing in a window.
+/// a zoom key now one binding per window), the three default chords and, since package KEY-G3,
+/// every row of the editor's tables as its editor action: each default of the hand copy of 12.3
+/// and of the editor's tables once in its context, then the locked binding in `Shell` and in
+/// `HbsSettings`, and nothing else. Catches a key lost or added by the registration, a binding
+/// in another context, an action built by another owner, an editor row left to the widget's own
+/// tables, and the locked binding missing in a window.
 #[gpui::test]
 fn with_no_key_file_the_keys_are_those_before_and_the_three_chords(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("key-g1-no-file");
@@ -65,6 +67,15 @@ fn with_no_key_file_the_keys_are_those_before_and_the_three_chords(cx: &mut Test
             )
         })
         .collect();
+    for row in hbs_ui::editor::editor_default_rows() {
+        if !DEFAULTS.contains(&(row.keys, row.id, row.context, false)) {
+            expected.push((
+                strokes(row.keys),
+                action_of(row.id),
+                predicate(row.context).to_owned(),
+            ));
+        }
+    }
     for context in ["Shell", "HbsSettings"] {
         expected.push((
             strokes(hbs_keymap::LOCKED_KEYS),
@@ -75,8 +86,8 @@ fn with_no_key_file_the_keys_are_those_before_and_the_three_chords(cx: &mut Test
     let extra: Vec<_> = got.iter().filter(|b| !expected.contains(b)).collect();
     assert_eq!(
         got.len(),
-        47,
-        "44 app bindings, the editor's chord, the locked two: {extra:?}"
+        44 + 82 + 2,
+        "44 app bindings, the editor's 82 (its chord among them), the locked two: {extra:?}"
     );
     let key = |b: &(Vec<gpui::Keystroke>, String, String)| format!("{:?}", b);
     got.sort_by_key(key);
@@ -322,53 +333,6 @@ fn a_refusal_that_cannot_be_undone_ends_the_app(cx: &mut TestAppContext) {
         "{:?}",
         events.borrow()
     );
-    drop(h);
-    scratch.finish();
-}
-
-/// Judgment J149 on review KEY-G1 F3 and F6: until KEY-G3 a key file that binds an editor action
-/// (other than the comment toggle) is refused whole, its valid rows too: the default table stays
-/// registered, and the notice says that editor keys cannot be changed in this version with the
-/// row's id, keys and context. When the file builds the table in force again, the refusal is
-/// gone. Catches an editor row refused with a cause that hides why, a valid row of the refused
-/// file applied, and a refusal left standing after the file was put right.
-#[gpui::test]
-fn a_key_file_that_binds_an_editor_key_is_refused_whole_and_said(cx: &mut TestAppContext) {
-    let scratch = ScratchApp::new("key-g1-editor-key");
-    let file = b"version = 1\n\n[[bind]]\nkey = \"ctrl-alt-a\"\naction = \"editor.select_all\"\n\n[[bind]]\nkey = \"ctrl-k ctrl-r\"\naction = \"shell.run.start\"\n";
-    let mut h = launch_with(cx, &scratch, Some(file));
-    let refused = h.read(|a, _| a.key_refusal().cloned());
-    assert_eq!(
-        refused,
-        Some(KeysRefused::EditorKeyFixed {
-            id: "editor.select_all".into(),
-            keys: "ctrl-alt-a".into(),
-            context: "Editor",
-        })
-    );
-    assert_eq!(
-        refused.unwrap().text_in(hbs_ui::UiLanguage::Korean),
-        "이 판에서는 편집기 키를 바꿀 수 없음 · editor.select_all · ctrl-alt-a · Editor"
-    );
-    let said = notices(&h);
-    assert!(
-        said.iter().any(|(level, text)| *level == NoticeLevel::Error
-            && text == "Keys not applied: editor keys cannot be changed in this version · editor.select_all · ctrl-alt-a · Editor"),
-        "{said:?}"
-    );
-    let registered = h.read(|a, _| a.registered_keys().table.clone());
-    assert!(
-        *registered == *default_table(),
-        "the file's other rows are not applied either"
-    );
-    // The file put right: the table it builds is the one in force, and no refusal stands.
-    scratch.write(
-        &scratch.folders().roaming.join(hbs_keymap::KEYMAP_FILE),
-        b"version = 1\n",
-    );
-    h.update(|a, cx| a.models().keymap().update(cx, |k, cx| k.reload(cx)));
-    h.settle();
-    assert!(h.read(|a, _| a.key_refusal().is_none()));
     drop(h);
     scratch.finish();
 }
