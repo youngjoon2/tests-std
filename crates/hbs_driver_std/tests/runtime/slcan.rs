@@ -146,18 +146,24 @@ fn interleaved_can_frames_do_not_answer_the_safe_write_or_the_independent_readba
     layout.remove();
 }
 
-#[test]
-fn safe_only_skips_bus_on_and_open_refusal_preserves_the_controller_byte() {
-    if hbs_testkit::supervise(
-        "runtime::slcan::safe_only_skips_bus_on_and_open_refusal_preserves_the_controller_byte",
-        LIMITS,
-    ) == Role::Supervisor
-    {
-        return;
+/// The three opens of a safe-only open and of two refused normal opens, one supervised case each
+/// (package LOAD-9): they ran one after another in one case of 30 s before, which the load of
+/// other builds and tests brought near its limit.
+fn initialized(test: &str) -> Option<(Layout, Started)> {
+    if hbs_testkit::supervise(test, LIMITS) == Role::Supervisor {
+        return None;
     }
     let layout = Layout::new("slcan_can");
     let mut p = layout.start();
     assert!(initialize(&mut p, &layout.hash).contains(data("has_result")));
+    Some((layout, p))
+}
+
+#[test]
+fn a_safe_only_open_skips_bus_on() {
+    let Some((layout, mut p)) = initialized("runtime::slcan::a_safe_only_open_skips_bus_on") else {
+        return;
+    };
     let body = data("open")
         .replace("@DRIVER@", &layout.driver)
         .replace("@ADDRESS@", "tunnel:EXAMPLE0001")
@@ -166,8 +172,16 @@ fn safe_only_skips_bus_on_and_open_refusal_preserves_the_controller_byte() {
     send(&mut p, 2, Method::DeviceOpen.as_str(), &body);
     assert!(reply(&mut p, 2).contains(data("device_opened")));
     finish(p);
-    let mut p = layout.start();
-    assert!(initialize(&mut p, &layout.hash).contains(data("has_result")));
+    layout.remove();
+}
+
+#[test]
+fn a_bel_refusing_the_normal_open_preserves_the_controller_byte() {
+    let Some((layout, mut p)) =
+        initialized("runtime::slcan::a_bel_refusing_the_normal_open_preserves_the_controller_byte")
+    else {
+        return;
+    };
     open(&mut p, &layout, "tunnel:EXAMPLE0001", "");
     tunnel_write(&mut p, "4f0d");
     tunnel_input(&mut p, "07");
@@ -181,8 +195,16 @@ fn safe_only_skips_bus_on_and_open_refusal_preserves_the_controller_byte() {
     send(&mut p, 100, Method::Shutdown.as_str(), "{}");
     assert!(reply(&mut p, 100).contains(data("empty_result")));
     assert_eq!(p.finish().exit_code, Some(0));
-    let mut p = layout.start();
-    assert!(initialize(&mut p, &layout.hash).contains(data("has_result")));
+    layout.remove();
+}
+
+#[test]
+fn an_unconfirmed_bus_state_after_the_normal_open_keeps_the_controller_bytes() {
+    let Some((layout, mut p)) = initialized(
+        "runtime::slcan::an_unconfirmed_bus_state_after_the_normal_open_keeps_the_controller_bytes",
+    ) else {
+        return;
+    };
     open(&mut p, &layout, "tunnel:EXAMPLE0001", "");
     tunnel_write(&mut p, "4f0d");
     tunnel_input(&mut p, "3f0d");

@@ -2,7 +2,7 @@ use hbs_driver_t32::DebuggerState as State;
 /// The integer of a successful T32_GetState is its state in the words of contract 40; any
 /// other integer keeps its value. This is the mapping `operations.rs` reads the state with.
 /// A failed query never becomes a state: the driver's `state` answers with the DLL's status
-/// (`native::selected_dll_errors_preserve_the_status_and_no_operation_is_retried`).
+/// (`native::a_state_error_preserves_the_status_and_is_not_retried`).
 #[test]
 fn each_reported_state_integer_is_its_state_and_another_keeps_its_value() {
     // Mutation: bootstall reads as halted, two states trade places, or an unknown integer

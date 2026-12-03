@@ -132,3 +132,27 @@ HID·RTU 등 이진 프레이밍은 자발적 스트림 표본을 제공하지 �
 - **뒤에 바뀜(꾸러미 FU3-FIX-C, 독립 리뷰 C-F23).** `listed_files_and_syntax_faults_are_said_in_words`의 값은 모두 손으로 만든다(TS-5). 앞에는 TOML이 아닌 파일의 자리와 파서 원문을 `hbs_files::parse_toml`의 출력에서 가져와 기대 글도 그 출력으로 지었다. 그래서 파서가 빈 원문을 내도 통과했고, 자리 없이 답하면 대상 코드와 상관없는 곳에서 멈췄다.
   - 이제 손으로 만든 `TomlError::Syntax`(자리 없음, `EXAMPLE parser message`)와 `TomlError::InvalidUtf8`로 `not_toml`의 글을 본다. TOML이 아닌 나열 파일의 글은 `syntax`(`<파일>: TOML syntax[ <시작>..<끝>] · parser message: <원문>`, 자리는 파서가 준 때만)가 짓고, 그 글을 손 자리 `3..5`로 본다. `unlisted`가 자리 없는 `PartProblem::NotToml`을 그 꼴로 잇는지도 본다.
   - 자리 있는 `PartProblem::NotToml`은 이 크레이트에서 손으로 만들 수 없다. 그 자리의 타입 `hbs_text::ByteRange`가 이 크레이트의 의존성에 없다(`Cargo.toml`은 이 꾸러미의 범위 밖이다). 그래서 `unlisted`가 그 자리를 `syntax`에 넘기는 한 줄은 시험이 직접 보지 않는다.
+
+## 꾸러미 LOAD-9: 사례 한도가 짧은 프로세스 시험 (판정 J191, J193)
+
+`tests/runtime`의 `five_shipped_packs_initialize_with_exact_bytes_and_reject_wrong_digest`는 제품 팩 다섯(`ascii_relay`, `hex_relay`, `modbus_relay`, `scpi_supply`, 데모)을 한 감독된 사례(한도 `LIMITS`의 30 s) 안에서 잇달아 돌렸다. 팩마다 드라이버 실행 파일과 팩을 새 자리에 복사하고 드라이버를 두 번 띄운다. 쉬는 PC에서 약 3.6~5.4 s였고, 다른 worktree의 빌드·시험과 겹친 main의 전체 gate에서 `the case limit passed before the worker exited`로 떨어졌다(J191). 원인은 코드가 아니라 한 사례에 묶인 일의 양이다: 사례의 시간은 다섯 팩의 합이고, 부하는 그 합을 한꺼번에 늘린다.
+
+- **고침.** 한 사례에서 여러 팩 사본(또는 한 사본의 여러 드라이버 세션)을 잇달아 쓰던 시험을 사본이나 세션마다 한 사례로 나눴다. 보는 것과 손 바이트, 사례 한도(30 s, 45 s), 제품의 기한과 상수, 시험 환경은 그대로다. 혼자 돌리기(`supervise_alone`)는 쓰지 않았다: 걸린 것은 사례 안의 일의 합이지 제품 기한이 아니다.
+  - `runtime::shipped::<팩>_initializes_with_exact_bytes_and_rejects_a_wrong_digest`(다섯, `tests/runtime/shipped.rs`).
+  - `runtime::relay_eof::{ascii_relay,hex_relay}_eof_finishes_all_eight_channels_with_the_observer_paused_until_exit`: 손 파일 `relay-eof.cases`의 가족이 정확히 그 둘임을 사례마다 본다(가족이 늘거나 줄면 떨어진다).
+  - `runtime::modbus_tcp::{an_exception_reply_ends_by_its_mbap_length_and_is_a_refusal, an_mbap_length_of_1_loses_the_reply_and_the_association, an_mbap_length_of_255_loses_the_reply_and_the_association}`: 손 파일 `replies.lines`의 세션이 정확히 그 셋임을 사례마다 본다.
+  - `runtime::{a_mismatched_reply_preserves_failure_and_is_never_resent, an_absent_reply_preserves_failure_and_is_never_resent}`.
+  - `runtime::{scpi_requires_opc_after_the_action_and_the_safe_verb, hex_replies_validate_checksum_and_whole_length}`.
+  - `runtime::slcan::{a_safe_only_open_skips_bus_on, a_bel_refusing_the_normal_open_preserves_the_controller_byte, an_unconfirmed_bus_state_after_the_normal_open_keeps_the_controller_bytes}`.
+  - 같은 꼴의 디버거 드라이버 시험도 나눴다. 옛 이름의 설명서 자리(`hbs_driver_t32.md`, `safety-gate.md`, `hbs_driver_gdb.md`)는 이 꾸러미의 범위 밖이다.
+    - `hbs_driver_t32`의 `tests/native`: `dll_admission_fails_before_any_target_operation`가 DLL 결함 넷(`a_dll_of_another_digest_…`, `a_relative_dll_path_…`, `a_dll_without_the_exports_…`, `a_dll_of_another_machine_…` `fails_admission_before_any_target_operation`)으로, `selected_dll_errors_preserve_the_status_and_no_operation_is_retried`가 호출 넷(`an_attach_error_…`, `a_state_error_…`, `a_read_memory_error_…`, `a_halt_error_…` `preserves_the_status_and_is_not_retried`)으로, `the_native_driver_uses_the_test_dll_and_issues_the_saved_halt_once_on_eof`가 세션 셋(`…_after_idle_operations`, `the_native_driver_issues_the_saved_halt_once_on_eof_while_it_waits_for_a_halt`, `…_after_refused_operations`)으로, `native_symbols_and_halted_pc_use_the_selected_elf_and_named_register`가 ELF 셋(그 이름, `a_little_endian_elf_against_a_big_endian_target_reads_no_symbol`, `an_elf_of_another_machine_reads_no_symbol`)으로.
+    - `hbs_driver_t32`의 `tests/template`: `the_completed_template_opens_and_the_shipped_one_loads_no_library`가 셋(`the_completed_template_opens_with_its_digest`, `the_shipped_template_loads_no_library`, `the_driver_under_a_name_the_template_does_not_list_is_refused`)으로.
+    - `hbs_driver_gdb`의 `tests/native`: `refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_and_bytes`가 결함 넷(`a_refused_rsp_read_…`, `a_lost_rsp_read_…`, `a_cancelled_rsp_wait_…`, `a_disconnected_rsp_read_…` `preserves_its_outcome_and_bytes`)으로, `native_symbols_and_halted_pc_use_the_selected_elf_layout_and_negotiated_stop`가 ELF 셋(그 이름과 위의 두 이름)으로.
+- **고른 기준.** 한 사례에서 팩 사본을 여럿 쓰는 시험은 모두 나눴다. 사본 하나에서 세션 여럿을 도는 시험은 옛 코드가 부하 아래에서 한도의 45 %를 넘은 것만 나눴다. 그대로 둔 것 가운데 가장 가까운 것은 `hbs_driver_gdb`의 `adapter_uses_hand_rsp_for_state_and_runs_only_its_saved_halt_on_idle_or_pending_eof`(45 s 가운데 가장 길게 19.9 s)다.
+- **한도가 묶는 것.** 사례 한도는 이제 팩 사본 하나(드라이버 실행 한두 번)가 고장 났을 때를 묶는다.
+- **그대로 둔 것.** 사본 하나에 세션 하나인 시험. 부하 아래 그 시험들의 가장 긴 사례는 다른 시험과 같은 때에 함께 늘었다(PC 전체가 멈춘 구간). 사례를 나눠서 줄일 일이 없다.
+- **같은 꼴이 아닌 실패(고치지 않음).** 부하 아래에서 드물게 팩의 응답 기한(`reply_timeout`, 200~250 ms) 안에 시험이 터널 입력을 넣지 못해 `absolute exchange deadline`으로 떨어진 사례가 옛 코드와 새 코드에 하나씩 있었다(`scpi_…`, `slcan`의 BEL 사례, `actual_loopback_…`). 사례 한도가 아니라 팩의 기한이고, 시험이 기다리는 창이 그 사례의 뜻과 얽혀 있어 이 꾸러미에서 바꾸지 않았다.
+- **근거.** 시간은 감독기가 잰 사례의 시간이다(일시 계측, 커밋하지 않음). 부하는 공용 PC의 규칙대로 걸었다: 부하 스크립트, burner 8개, 시험 프로세스 트리를 모두 Idle로, 한 번 9분.
+  - 쉬는 때(다른 worktree의 gate가 돌던 때 한 번): 옛 `five_shipped_…` 5.4 s.
+  - 부하 아래 같은 때 옛 실행 파일과 새 실행 파일을 함께(두 번): 옛 `five_shipped_…`는 사례 한도로 8/31, 4/16 실패(평균 27.1 s, 25.8 s). 새 다섯은 0/245, 0/125(평균 6.0~6.8 s, 가장 길게 12.5 s). 나눈 다른 시험의 옛 평균 9~19 s가 새 사례마다 4~7 s가 되었고, 새 쪽 실패는 사례 한도로 떨어진 것이 없다.
+  - 기제: 사례의 시간은 사본과 드라이버 실행의 수에 비례한다(드라이버 실행 파일의 복사와 첫 실행). 쉬는 PC에서 다섯 팩이 3.6~5.4 s인데 부하에서 25~30 s였고, 새 사례 하나는 그 약 5분의 1이다.
