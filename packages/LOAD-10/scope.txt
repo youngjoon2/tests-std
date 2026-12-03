@@ -1,0 +1,11 @@
+# LOAD-10: remaining real-time failures (gdb cut reply, std tunnel reply timeouts, cli callback faults; J196)
+base db58e7d84dd98be119cc5d47ae13826d90e548e7
+path crates/hbs_driver_gdb/tests/**
+path crates/hbs_driver_gdb/src/**
+path crates/hbs_driver_std/tests/**
+path crates/hbs_cli/tests/**
+path crates/hbs_testkit/**
+path docs/interfaces/hbs_driver_gdb.md
+path docs/interfaces/hbs_driver_std.md
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_testkit.md
