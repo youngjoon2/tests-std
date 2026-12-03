@@ -6,17 +6,20 @@
 //! - `[gate] INCOMPLETE (not run here: <stages>)`, exit 2: every stage here passed, and these
 //!   stages of the mode have not moved here. Never PASS while one stage is left out (ADR 0069).
 //! - With `-Handoff <file>` (tools\gate.ps1 runs it so): every stage here passed, the values the
-//!   stages of tools\gate.ps1 read are in that file (`handoff.rs`), no last line, exit 0. That is
-//!   no verdict: tools\gate.ps1 runs the remaining stages and prints the last line.
+//!   stages of tools\gate.ps1 read are in that file (`handoff.rs`), and the last line is
+//!   `[gate] HANDED OVER to tools\gate.ps1 (not run here: <stages>)`, exit 4. That is no verdict
+//!   and never 0, the code of PASS: only tools\gate.ps1 goes on from it, runs the remaining stages
+//!   and prints the last line (it does not print that one).
 
 use std::path::Path;
 
 use crate::host::Host;
 use crate::{format, handoff, inputs, paths, stages, toolchain};
 
-pub const EXIT_HANDED_OVER: u8 = 0;
 pub const EXIT_FAIL: u8 = 1;
 pub const EXIT_INCOMPLETE: u8 = 2;
+/// Not 0, the code of PASS, and not 3, the code of a refusal of tools\gate.cmd and tools\gate.ps1.
+pub const EXIT_HANDED_OVER: u8 = 4;
 
 /// The line before INCOMPLETE: where the stages left out run.
 pub const NOTE: &str = "[gate] Stages that have not moved to hbs-gate.exe run in tools\\gate.ps1, on a PC where PowerShell runs scripts (ADR 0069)";
@@ -104,7 +107,10 @@ pub fn run(raw: &[std::ffi::OsString], cwd: &Path, repo: &Path, host: &dyn Host)
         Some(path) => {
             let bytes = handoff::bytes(&inputs, &files, &stages_run);
             match host.write(path, &bytes) {
-                Ok(()) => EXIT_HANDED_OVER,
+                Ok(()) => {
+                    host.line(&stages::handed_over_line(inputs.mode()));
+                    EXIT_HANDED_OVER
+                }
                 Err(error) => {
                     let reason = format!(
                         "the handoff file for tools\\gate.ps1 cannot be written ({}): {error}",
@@ -244,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn with_handoff_the_values_are_written_and_no_last_line() {
+    fn with_handoff_the_values_are_written_and_the_end_is_no_pass() {
         let host = passing(&format!("base {BASE}\npath crates/**\ncrate hbs_b\n"));
         let code = gate(
             &[
@@ -253,23 +259,29 @@ mod tests {
                 "-Scope",
                 "s.txt",
                 "-Handoff",
-                "target\\h.txt",
+                "X:\\repo\\target\\hbs-gate\\handoff-12.txt",
             ],
             &host,
         );
         assert_eq!(code, EXIT_HANDED_OVER);
+        assert_ne!(code, 0);
         assert_eq!(
             host.printed().last().map(String::as_str),
-            Some("> cargo fmt --all -- --check")
+            Some(
+                "[gate] HANDED OVER to tools\\gate.ps1 (not run here: links, vendor, layers, scans, dependencies, clippy, tests)"
+            )
         );
         let written = host.written.borrow();
         assert_eq!(written.len(), 1);
-        assert_eq!(written[0].0, PathBuf::from("X:\\tree\\target\\h.txt"));
+        assert_eq!(
+            written[0].0,
+            PathBuf::from("X:\\repo\\target\\hbs-gate\\handoff-12.txt")
+        );
         assert_eq!(
             String::from_utf8_lossy(&written[0].1),
             "handoff\t1\0tree\tX:\\tree\0crate\thbs_b\0changed\tcrates/a/src/lib.rs\0\
              file\tcrates/a/src/lib.rs\0vendor-file\tvendor/x/lib.rs\0stage\tinputs\0\
-             stage\ttoolchain\0stage\tpaths\0stage\tformat\0"
+             stage\ttoolchain\0stage\tpaths\0stage\tformat\0end\t10\0"
         );
     }
 

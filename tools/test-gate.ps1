@@ -2765,7 +2765,8 @@ function Test-GateCmd($Fixture) {
     Set-Reply $refuse 'powershell' "when *`nout $refusal`nexit 1`n"
     $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $psScope + '" 2>&1') $repo @{ PATH = $refuse + ';' + $script:CmdPath } 'gate-cmd-catch-refused.log'
     $calls = @(Get-Calls $refuse 'powershell')
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'crates\hbs_gate\catch-clauses.ps1'), 'tools/x.ps1')
+    # No -ExecutionPolicy: the PC's policy decides whether the script runs (J123).
+    $argv = @('-NoProfile', '-File', (Join-Path $repo 'crates\hbs_gate\catch-clauses.ps1'), 'tools/x.ps1')
     Record 'gate-cmd-catch-clauses-where-powershell-refuses' ($run.Code -eq 1 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $argv) -and
         [string]::Equals($calls[0].Cwd, $repo, [StringComparison]::OrdinalIgnoreCase) -and
         $run.Text.Contains("[gate]   tools/x.ps1: the catch clauses of 1 script(s) are not counted: powershell.exe ended with exit 1: $refusal") -and
@@ -5572,6 +5573,86 @@ workspace = true
         $after.Count -eq 1 -and [IO.File]::ReadAllText($readme).Contains($roots)) "exit $($run.Code): $($run.Last); listing $(Format-Items $after)"
 }
 
+function Edit-NativeGateSource([string]$Dir, [string]$File, [string]$From, [string]$To) {
+    # Changes one text of the fixture's copy of crates\hbs_gate (a faulty hbs-gate.exe for the
+    # cases of tools\gate.ps1 that must not go on with it); refuses when the text is not there.
+    $path = Join-Path $Dir "crates\hbs_gate\src\$File"
+    $text = [IO.File]::ReadAllText($path)
+    if (-not $text.Contains($From)) { throw "crates\hbs_gate\src\$File no longer holds the text a gate.ps1 entry case changes: $From" }
+    Write-Text $path $text.Replace($From, $To)
+}
+
+function Test-GatePs1Entry {
+    # tools\gate.ps1 as the entry that builds and runs hbs-gate.exe (tools\README.md, "Where each
+    # stage runs"): a refusal before the executable starts is [gate.ps1] REFUSED and exit 3, with
+    # what to do; it goes on only after exit 4 with a whole handoff file that names the stages of
+    # the mode; and it deletes a handoff file of its own name that is there before the run.
+    $dir = New-Case 'gate-ps1-entry'
+    $scope = Write-Scope $dir @() -Permissive
+    $arguments = @('-Mode', 'core', '-Scope', $scope)
+    $refused = { param($run) @($run.Text -split '\r?\n' | Where-Object { $_.Trim().Length -gt 0 })[-1] }
+
+    # A build of hbs-gate.exe that cannot start: CARGO_TARGET_DIR set, cargo not on PATH.
+    $saved = $env:CARGO_TARGET_DIR
+    try {
+        $env:CARGO_TARGET_DIR = Join-Path $script:Root 'elsewhere'
+        $run = Invoke-FixtureGate 'gate-ps1-refused-target-dir' $dir $arguments
+    } finally { $env:CARGO_TARGET_DIR = $saved }
+    $last = & $refused $run
+    Record 'gate-ps1-refused-target-dir' ($run.Code -eq 3 -and $run.Text -notmatch '\[gate\] (START|FAIL|PASS)' -and
+        $last -match '^\[gate\.ps1\] REFUSED: hbs-gate\.exe cannot be built: CARGO_TARGET_DIR is set .*run \.\\ops\\env\.ps1 in this shell first .*; the gate did not start\.$') "exit $($run.Code): $last"
+    $savedPath = $env:PATH
+    try {
+        $env:PATH = (@($savedPath -split ';' | Where-Object { $_.Trim().Length -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $_.Trim('"') 'cargo.exe')) }) -join ';')
+        $run = Invoke-FixtureGate 'gate-ps1-refused-no-cargo' $dir $arguments
+    } finally { $env:PATH = $savedPath }
+    $last = & $refused $run
+    Record 'gate-ps1-refused-no-cargo' ($run.Code -eq 3 -and $run.Text -notmatch '\[gate\] (START|FAIL|PASS)' -and
+        $last -match '^\[gate\.ps1\] REFUSED: cargo is not on PATH, so hbs-gate\.exe cannot be built; .*run \.\\ops\\env\.ps1 in this shell first') "exit $($run.Code): $last"
+
+    # A handoff file of this run's name that is there before the run is deleted first: the run
+    # passes (hbs-gate.exe writes only a new file). The run starts in the PowerShell process that
+    # made the file, so that its process id names it.
+    $stale = Join-Path $dir "target\hbs-gate\handoff-{0}.txt"
+    $command = "`$p = '$stale' -f `$PID; [void][IO.Directory]::CreateDirectory((Split-Path -Parent `$p)); [IO.File]::WriteAllText(`$p, 'stale'); " +
+        "& '$(Join-Path $dir 'tools\gate.ps1')' -Mode core -Scope '$scope' -Tree '$dir'"
+    $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $command) 'gate-ps1-stale-handoff.log'
+    $left = @(Get-ChildItem -LiteralPath (Join-Path $dir 'target\hbs-gate') -Filter 'handoff-*.txt' -ErrorAction SilentlyContinue)
+    Assert-GatePass 'gate-ps1-stale-handoff-deleted-first' $run @('\[gate\] START links')
+    Record 'gate-ps1-handoff-deleted-after' ($left.Count -eq 0) "left: $(@($left | ForEach-Object { $_.Name }) -join ', ')"
+
+    # A faulty hbs-gate.exe (the fixture's copy changed): exit 0 with the file, exit 4 without
+    # it, a file without its end record, a file without the stage records. None goes on.
+    $faults = @(
+        ,@('gate-ps1-native-exit-0', 'gate.rs', 'pub const EXIT_HANDED_OVER: u8 = 4;', 'pub const EXIT_HANDED_OVER: u8 = 0;', 'ended with exit 0 and no verdict')
+        ,@('gate-ps1-native-no-handoff-file', 'gate.rs', 'match host.write(path, &bytes) {', 'match Ok::<(), std::io::Error>(()) {', 'ended with exit 4 and no verdict')
+        ,@('gate-ps1-handoff-without-end', 'handoff.rs', 'records.record("end", &count);', 'let _ = count;', 'its last record is not end')
+        ,@('gate-ps1-handoff-without-stages', 'handoff.rs', 'records.record("stage", stage);', 'let _ = stage;', 'names the stages \[\]; hbs-gate\.exe runs \[inputs, toolchain, paths, format\]')
+    )
+    foreach ($fault in $faults) {
+        Edit-NativeGateSource $dir $fault[1] $fault[2] $fault[3]
+        try {
+            $run = Invoke-FixtureGate $fault[0] $dir $arguments
+        } finally { Edit-NativeGateSource $dir $fault[1] $fault[3] $fault[2] }
+        Assert-GateFail $fault[0] $run 'format' @($fault[4])
+        Record "$($fault[0])-no-later-stage" ($run.Text -notmatch '\[gate\] START links') 'the gate went on after hbs-gate.exe'
+    }
+
+    # Test-ClippyConfig holds a crate of the set tool to the copy without the spawn-ban block, as
+    # a crate of the set spawn (the fixture's hbs_gate is no member, so a member stands in).
+    $dir = New-Case 'clippy-tool'
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    $policy = [IO.File]::ReadAllText($policyFile)
+    if (-not $policy.Contains('"tool": []')) { throw 'the fixture layer policy has no empty tool set for the clippy-tool case' }
+    Write-Text $policyFile $policy.Replace('"tool": []', '"tool": ["hbs_wire"]')
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'clippy-config-tool-set' (Invoke-FixtureGate 'clippy-config-tool-set' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'hbs_wire may spawn processes, so crates/hbs_wire/clippy\.toml must exist: the root clippy\.toml without the spawn-ban block')
+    Write-Text (Join-Path $dir 'crates\hbs_wire\clippy.toml') (Get-FixtureClippy).Spawn
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GatePass 'clippy-config-tool-set-copy-passes' (Invoke-FixtureGate 'clippy-config-tool-set-copy-passes' $dir @('-Mode', 'core', '-Scope', $scope)) @('\[gate\] Layers: ')
+}
+
 function Test-GateCases {
     $names = $script:FixtureNames
 
@@ -5602,6 +5683,9 @@ function Test-GateCases {
     $result = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $dir 'tools\gate.ps1'), '-Mode', 'core', '-Scope', $scope,
         '-Tree', (Join-Path $dir 'crates')) 'inputs-tree-not-top-level.log'
     Assert-GateFail 'inputs-tree-not-top-level' $result 'inputs' @('-Tree must be the top-level folder of a git working tree')
+    Test-SameThroughCmd 'inputs-tree-not-top-level' $result (Join-Path $dir 'crates') @('-Mode', 'core', '-Scope', $scope)
+
+    Test-GatePs1Entry
 
     # toolchain: through tools\gate.ps1, which builds hbs-gate.exe with the GNU cargo first on
     # PATH, and through hbs-gate.exe of the cmd.exe fixture from cmd.exe with that PATH. Through

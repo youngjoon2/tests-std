@@ -9,6 +9,8 @@
 //!   outside `vendor/` and below it, in ordinal order.
 //! - `file <path>` and `vendor-file <path>`: the tree's files, outside `vendor/` and below it.
 //! - `stage <name>`: each stage that ran here, in order.
+//! - `end <number>`: the last record, with the number of records before it. A file without it,
+//!   or with another number, was not written whole.
 
 use crate::format::Files;
 use crate::inputs::Inputs;
@@ -16,20 +18,32 @@ use crate::paths::below_vendor;
 
 pub const VERSION: &str = "1";
 
-fn record(out: &mut String, kind: &str, value: &str) {
-    out.push_str(kind);
-    out.push('\t');
-    out.push_str(value);
-    out.push('\0');
+/// The records written so far.
+struct Records {
+    out: String,
+    count: usize,
+}
+
+impl Records {
+    fn record(&mut self, kind: &str, value: &str) {
+        self.out.push_str(kind);
+        self.out.push('\t');
+        self.out.push_str(value);
+        self.out.push('\0');
+        self.count += 1;
+    }
 }
 
 pub fn bytes(inputs: &Inputs, files: &Files, stages: &[&str]) -> Vec<u8> {
-    let mut out = String::new();
-    record(&mut out, "handoff", VERSION);
-    record(&mut out, "tree", &inputs.tree.display().to_string());
+    let mut records = Records {
+        out: String::new(),
+        count: 0,
+    };
+    records.record("handoff", VERSION);
+    records.record("tree", &inputs.tree.display().to_string());
     if let Some(scope) = &inputs.scope {
         for name in &scope.crates {
-            record(&mut out, "crate", name);
+            records.record("crate", name);
         }
     }
     for path in &inputs.changed {
@@ -38,18 +52,20 @@ pub fn bytes(inputs: &Inputs, files: &Files, stages: &[&str]) -> Vec<u8> {
         } else {
             "changed"
         };
-        record(&mut out, kind, path);
+        records.record(kind, path);
     }
     for path in &files.outside {
-        record(&mut out, "file", path);
+        records.record("file", path);
     }
     for path in &files.vendor {
-        record(&mut out, "vendor-file", path);
+        records.record("vendor-file", path);
     }
     for stage in stages {
-        record(&mut out, "stage", stage);
+        records.record("stage", stage);
     }
-    out.into_bytes()
+    let count = records.count.to_string();
+    records.record("end", &count);
+    records.out.into_bytes()
 }
 
 #[cfg(test)]
@@ -83,7 +99,7 @@ mod tests {
             String::from_utf8_lossy(&bytes(&inputs, &files, &["inputs", "format"])),
             "handoff\t1\0tree\tX:\\a b\\\u{D55C}\0crate\thbs_a\0crate\thbs_b\0\
              changed-vendor\tVendor/x/y.rs\0changed\tdocs/a\tb.md\0file\tdocs/a\tb.md\0\
-             vendor-file\tvendor/x/y.rs\0stage\tinputs\0stage\tformat\0"
+             vendor-file\tvendor/x/y.rs\0stage\tinputs\0stage\tformat\0end\t10\0"
         );
     }
 }

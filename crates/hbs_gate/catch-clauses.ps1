@@ -2,7 +2,7 @@
 # PowerShell catch clauses; ADR 0069, decision 7). hbs-gate.exe starts it by argv, in the tree it
 # checks, with the tree paths of the scripts to check:
 #
-#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File <gate tree>\crates\hbs_gate\catch-clauses.ps1 <path>...
+#   powershell.exe -NoProfile -File <gate tree>\crates\hbs_gate\catch-clauses.ps1 <path>...
 #
 # It lies beside the crate's sources, a part of the gate that starts it: the tree checked may be
 # another one (-Tree), and the rule is always this tree's copy.

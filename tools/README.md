@@ -151,31 +151,44 @@ two implementations.
   lines as they come (each stage's `[gate] START <stage>` line too), with banned terms in the
   failure details and the reason printed as `?` (below); a FAIL there ends the gate with exit 1.
   When those stages pass, the executable leaves the values the remaining stages read in the handoff
-  file (next item) and ends with exit 0 and no last line of its own; `gate.ps1` runs the rest and
-  prints the PASS line with every stage. A failure before the executable starts is
-  `[gate.ps1] REFUSED` and exit 3 (section "Commands").
+  file (next item), prints `[gate] HANDED OVER to tools\gate.ps1 (not run here: <stages>)` and ends
+  with exit 4: no verdict, and never 0, so a caller that runs `gate.cmd` or the executable with
+  `-Handoff` does not take it for PASS. Only `gate.ps1` goes on from exit 4 with a whole handoff file
+  (it does not print that line); any other end of the executable but 1 (FAIL) is a FAIL of the
+  stage it last started. `gate.ps1` then runs the rest and prints the PASS line with every stage. A
+  failure before the executable starts is `[gate.ps1] REFUSED` and exit 3 (section "Commands"); a
+  build that cannot start or fails says what the toolchain stage of the executable would have asked
+  for (run `.\ops\env.ps1` first, leave `CARGO_TARGET_DIR` and `RUSTUP_TOOLCHAIN` unset).
 - **Handoff file.** `gate.ps1` names it `target\hbs-gate\handoff-<process id>.txt` of its own
-  repository, deletes it before the run and after reading it. UTF-8 records, each ended by a NUL
+  repository, deletes it before the run and after reading it. `hbs-gate.exe` writes no other file:
+  `-Handoff` must name a file `handoff-<number>.txt` in the folder `target\hbs-gate\` of the tree it
+  was built from, one that is not there yet (otherwise `FAIL [inputs]`), and it creates it new. UTF-8 records, each ended by a NUL
   character (a path git prints never holds one): the record's kind, a tab, its value. The first
   record is `handoff` with the layout's version `1`; then `tree` (the checked tree, a full path), in
   core mode one `crate` per `crate` entry of the scope file and one `changed` per changed path since
   the base outside `vendor/` and `changed-vendor` per one below it (ordinal order), then one `file`
   per file of the tree outside `vendor/` and `vendor-file` per one below it (the tracked and
   untracked files not ignored by git that exist, in ordinal order), and one `stage` per stage that
-  ran there, in order. `gate.ps1` refuses another first record or an unknown kind. The writer is
+  ran there, in order; the last record is `end` with the number of records before it. `gate.ps1`
+  refuses another first record, an unknown kind, a missing or wrong `end` record (a file not written
+  whole) and stage records other than those of the mode that have moved (core: `inputs`,
+  `toolchain`, `paths`, `format`; full: without `paths`). The writer is
   `crates\hbs_gate\src\handoff.rs`, the reader `Read-Handoff` in `gate.ps1`.
 - **What hbs-gate.exe starts** (layer `tool`, section "Layer policy"), by argv, each in the tree:
   `git` (the inputs checks and the tree's files), `cargo --version` (that cargo is on PATH),
   `rustc -vV`, `cargo fmt --all -- --check` (with `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=0`; it
   needs no build slot), and for the catch clause rule
-  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <its tree>\crates\hbs_gate\catch-clauses.ps1 <paths>`.
-  Each is found as Windows finds a program without a path (PATH), as `gate.ps1` found them.
+  `powershell.exe -NoProfile -File <its tree>\crates\hbs_gate\catch-clauses.ps1 <paths>`, with no
+  `-ExecutionPolicy`: the PC's policy decides whether the script runs (J123: no way around the
+  policy). Each name is found as Rust's `std::process::Command` finds a program without a path on
+  Windows: the folder of `hbs-gate.exe` (`target\debug\`), the Windows system folders, then the
+  folders of PATH (`gate.ps1` looked in PATH alone; none of these programs lies in the first two).
 - **The PowerShell catch clause rule** needs PowerShell's parser (decision 7 of ADR 0069; J200). In
   core mode `hbs-gate.exe` gives the script the changed `.ps1` files under `tools/` and `ops/`; with
   none, PowerShell does not start and the line says that its parser was not needed. Full mode gives
   it every such file. The script prints one line per problem and a last line with the number of
   files it read, then exits with 0; any other end (PowerShell not on PATH, a script refused by the
-  execution policy as on a PC whose group policy is AllSigned, a file it cannot read) fails the
+  execution policy as on a PC whose policy is AllSigned or Restricted, a file it cannot read) fails the
   stage with the reason, `<paths>: the catch clauses of <n> script(s) are not counted: <why>` as a
   detail and `...; the catch clause rule needs PowerShell's parser: run the gate on a PC where
   PowerShell runs scripts (ADR 0069, decision 7)` at the end of the FAIL line. It is not imitated.
@@ -1507,8 +1520,8 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
   seven stages from `links` on and exit 2, an argument error and a scope file with errors with
   `[gate] FAIL [inputs]` (the details above it) and exit 1, a changed `.ps1` under `tools\` with
   `[gate] FAIL [format]` and exit 1 both where PowerShell refuses the script (a stand-in that answers
-  as on an AllSigned PC, found before the trap; it records the argv `-NoProfile -ExecutionPolicy
-  Bypass -File <tree>\crates\hbs_gate\catch-clauses.ps1 tools/x.ps1` and the tree as its folder) and
+  as on an AllSigned PC, found before the trap; it records the argv `-NoProfile -File
+  <tree>\crates\hbs_gate\catch-clauses.ps1 tools/x.ps1`, no `-ExecutionPolicy`, and the tree as its folder) and
   where the real PowerShell counts its clauses, a refusal of `ops\env.cmd` and a source that does
   not compile with `[gate.cmd] REFUSED` and exit 3, and then no `[gate]` line (the `hbs-gate.exe` of
   the earlier build does not start; the source is put back afterwards). The gate cases of the four
@@ -1519,6 +1532,13 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
   term compares the FAIL line only). The GNU host case runs this `hbs-gate.exe` from cmd.exe with the
   GNU toolchain first on PATH (through `gate.cmd`, `ops\env.cmd` puts the pinned toolchain first);
   those runs start no PowerShell but the catch clause case's, whose PATH finds the real one first.
+  `gate.ps1` as the entry (`gate-ps1-*`): with `CARGO_TARGET_DIR` set and without cargo on PATH it
+  ends with `[gate.ps1] REFUSED`, exit 3, the advice to run `.\ops\env.ps1`, and no `[gate]` line; a
+  handoff file of its own name that is there before the run is deleted first (the run passes and
+  leaves no handoff file); and a faulty copy of `hbs-gate.exe` (exit 0 with the file, exit 4
+  without it, a file without its `end` record, a file without the stage records) ends in
+  `FAIL [format]` without a later stage. A member in the policy's set `tool` must carry the
+  clippy copy without the spawn-ban block (`clippy-config-tool-set`), and passes with it.
   In the gate fixtures `gate.ps1` builds the copied `crates\hbs_gate` (sources and
   `catch-clauses.ps1` copied, `Cargo.toml` with its own `[workspace]` table and `Cargo.lock` by hand,
   so the fixture's workspace and policy stay those of the fixture crates). `hbs-gate.exe`'s own

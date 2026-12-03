@@ -130,15 +130,28 @@ function Invoke-GateCargo([string[]]$Arguments, [switch]$Capture) {
 # -Handoff <file>. It prints the lines of those stages, each START line and, when one fails, the
 # FAIL line with its details (they pass Hide-BannedTerms here, as every stage's do), and ends with
 # exit 1 then. When they pass, it writes the values the stages below read into the handoff file
-# (tools\README.md, "Handoff file") and ends with exit 0 and no verdict of its own.
+# (tools\README.md, "Handoff file"), prints "[gate] HANDED OVER to tools\gate.ps1 (...)" (not
+# shown here: this script goes on) and ends with exit 4, which only this script takes as going on.
+
+# What a run of hbs-gate.exe that handed over ran, by mode: the stages that have moved there.
+$script:NativeStages = @{ core = @('inputs', 'toolchain', 'paths', 'format'); full = @('inputs', 'toolchain', 'format') }
+$script:HandedOver = 4
 
 function Build-NativeGate {
-    # hbs-gate.exe built from this script's repository, as cargo reports the bin hbs-gate.
+    # hbs-gate.exe built from this script's repository, as cargo reports the bin hbs-gate. The
+    # toolchain stage is the executable's, so a build that cannot start or fails says what the
+    # stage would have asked for (and ops\env.ps1 checks first).
     $manifest = Join-Path $script:PolicyRepo 'crates\hbs_gate\Cargo.toml'
+    $advice = 'the toolchain stage runs in hbs-gate.exe, so it did not run: run .\ops\env.ps1 in this shell first (it puts the pinned toolchain on PATH and refuses another), and leave CARGO_TARGET_DIR and RUSTUP_TOOLCHAIN unset'
     Push-Location -LiteralPath $script:PolicyRepo
     try {
-        $lines = @(Invoke-HbsCargo -Arguments @('build', '--manifest-path', $manifest, '--locked', '--message-format=json') `
-            -LockDir $script:LockDir -Worktree $script:PolicyRepo -Capture -AllowFailure)
+        if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw "cargo is not on PATH, so hbs-gate.exe cannot be built; $advice" }
+        try {
+            $lines = @(Invoke-HbsCargo -Arguments @('build', '--manifest-path', $manifest, '--locked', '--message-format=json') `
+                -LockDir $script:LockDir -Worktree $script:PolicyRepo -Capture -AllowFailure)
+        } catch {
+            throw "hbs-gate.exe cannot be built: $($_.Exception.Message.TrimEnd('.')); $advice"
+        }
     } finally { Pop-Location }
     $code = $script:HbsCargoExitCode
     $exe = $null
@@ -152,15 +165,15 @@ function Build-NativeGate {
             $exe = [string]$message.executable
         }
     }
-    if ($code -ne 0) { throw "cargo build of hbs_gate failed (exit $code; its messages are above)" }
+    if ($code -ne 0) { throw "cargo build of hbs_gate failed (exit $code; its messages are above); if the toolchain is the cause, $advice" }
     if ($null -eq $exe) { throw 'cargo built hbs_gate and reported no executable hbs-gate' }
     return $exe
 }
 
 function Invoke-NativeGate([string]$Exe, [string]$Handoff) {
-    # Runs hbs-gate.exe with the arguments of this run and prints its lines as they come; the
-    # exit code. An empty argument is left out (PowerShell 5.1 passes none to a program); a
-    # separator at the end of -Tree is too, so that the quotes around it stay whole.
+    # Runs hbs-gate.exe with the arguments of this run and prints its lines as they come, but its
+    # HANDED OVER line; the exit code. An empty argument is left out (PowerShell 5.1 passes none
+    # to a program); a separator at the end of -Tree is too, so that the quotes around it stay whole.
     $arguments = @()
     if (-not [string]::IsNullOrEmpty($Mode)) { $arguments += @('-Mode', $Mode) }
     if (-not [string]::IsNullOrEmpty($Scope)) { $arguments += @('-Scope', $Scope) }
@@ -174,6 +187,7 @@ function Invoke-NativeGate([string]$Exe, [string]$Handoff) {
         $ErrorActionPreference = 'Continue'
         & $Exe @arguments 2>&1 | ForEach-Object {
             if ($_ -is [Management.Automation.ErrorRecord]) { $line = $_.Exception.Message } else { $line = [string]$_ }
+            if ($line.StartsWith('[gate] HANDED OVER ', $script:Ordinal)) { return }
             if ($line.StartsWith('[gate] START ', $script:Ordinal)) { $script:Stage = $line.Substring(13) }
             if ($line.StartsWith('[gate]   ', $script:Ordinal) -or $line.StartsWith('[gate] FAIL [', $script:Ordinal)) { $line = Hide-BannedTerms $line }
             Write-Host $line
@@ -183,18 +197,21 @@ function Invoke-NativeGate([string]$Exe, [string]$Handoff) {
     return $code
 }
 
-function Read-Handoff([string]$Path) {
+function Read-Handoff([string]$Path, [string[]]$Stages) {
     # The handoff file of hbs-gate.exe (tools\README.md, "Handoff file"): UTF-8 records, each
-    # ended by a NUL character, each its kind, a tab and its value.
+    # ended by a NUL character, each its kind, a tab and its value; the first "handoff 1", the
+    # last "end <number of records before it>". Read only when it is whole and names exactly the
+    # stages $Stages, in order.
     $text = [IO.File]::ReadAllText($Path, (New-Object Text.UTF8Encoding($false, $true)))
     $records = $text.Split([char]0)
-    if ($records.Count -lt 2 -or -not [string]::Equals($records[0], "handoff`t1", $script:Ordinal) -or $records[-1].Length -ne 0) {
-        throw "$Path is not a handoff file of the layout this script reads (tools\README.md, `"Handoff file`")"
-    }
+    $layout = "$Path is not a whole handoff file of the layout this script reads (tools\README.md, `"Handoff file`")"
+    if ($records.Count -lt 3 -or -not [string]::Equals($records[0], "handoff`t1", $script:Ordinal) -or $records[-1].Length -ne 0) { throw "$layout`: no first record handoff 1" }
+    $last = $records.Count - 2
+    if (-not [string]::Equals($records[$last], "end`t$last", $script:Ordinal)) { throw "$layout`: its last record is not end $last" }
     $lists = New-OrdinalTable
     foreach ($kind in @('crate', 'changed', 'changed-vendor', 'file', 'vendor-file', 'stage')) { $lists[$kind] = New-Object 'Collections.Generic.List[string]' }
     $tree = $null
-    for ($i = 1; $i -lt $records.Count - 1; $i++) {
+    for ($i = 1; $i -lt $last; $i++) {
         $tab = $records[$i].IndexOf([char]9)
         $kind = ''
         if ($tab -gt 0) { $kind = $records[$i].Substring(0, $tab) }
@@ -203,8 +220,10 @@ function Read-Handoff([string]$Path) {
         else { throw "$Path holds a record this script does not read (record $i, kind '$kind')" }
     }
     if ($null -eq $tree) { throw "$Path names no tree" }
+    $ran = $lists['stage'].ToArray()
+    if (-not [string]::Equals(($ran -join ','), ($Stages -join ','), $script:Ordinal)) { throw "$Path names the stages [$($ran -join ', ')]; hbs-gate.exe runs [$($Stages -join ', ')] in this mode" }
     return [pscustomobject]@{ Tree = $tree; Crates = $lists['crate'].ToArray(); Changed = $lists['changed'].ToArray()
-        ChangedVendor = $lists['changed-vendor'].ToArray(); Files = $lists['file'].ToArray(); VendorFiles = $lists['vendor-file'].ToArray(); Stages = $lists['stage'].ToArray() }
+        ChangedVendor = $lists['changed-vendor'].ToArray(); Files = $lists['file'].ToArray(); VendorFiles = $lists['vendor-file'].ToArray(); Stages = $ran }
 }
 
 # ---- globs ----------------------------------------------------------------------------------
@@ -2938,10 +2957,10 @@ try {
     # inputs, toolchain, paths (core mode), format: hbs-gate.exe.
     $nativeCode = Invoke-NativeGate $nativeGate $handoffPath
     if ($nativeCode -eq 1) { exit 1 }
-    if ($nativeCode -ne 0 -or -not [IO.File]::Exists($handoffPath)) {
-        throw "hbs-gate.exe ended with exit $nativeCode and no verdict of its own (its messages are above)"
+    if ($nativeCode -ne $script:HandedOver -or -not [IO.File]::Exists($handoffPath)) {
+        throw "hbs-gate.exe ended with exit $nativeCode and no verdict (its messages are above); only exit $($script:HandedOver) with its handoff file goes on"
     }
-    $handoff = Read-Handoff $handoffPath
+    $handoff = Read-Handoff $handoffPath $script:NativeStages[$Mode]
     foreach ($stage in $handoff.Stages) { $script:StagesRun.Add($stage) }
     $script:TreeRoot = $handoff.Tree
     Push-Location -LiteralPath $script:TreeRoot

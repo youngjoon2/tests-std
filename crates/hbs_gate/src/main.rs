@@ -104,7 +104,13 @@ impl Host for ThisPc {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        std::fs::write(path, bytes)
+        // A new file only: one that is there (another run's, or any other) is an error.
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        file.write_all(bytes)?;
+        file.flush()
     }
 
     fn line(&self, text: &str) {

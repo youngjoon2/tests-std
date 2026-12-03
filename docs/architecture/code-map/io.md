@@ -1104,7 +1104,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`, `s13/slot`과 `templates/`. 제�
 | 계층 | 도구(`layers.json`의 `tool`, 꾸러미 E-C) |
 | 실행 파일 | `hbs-gate.exe`, 진입점 `src/main.rs`(라이브러리 없음) |
 | 계약 | [ADR 0069](../../adr/0069-native-gate-for-allsigned-pcs.md), [tools/README.md](../../../tools/README.md)의 "Commands", "Gate stages"(「Where each stage runs」, handoff file), "cmd.exe entries" |
-| 책임(설계 11장) | 네이티브 gate: `tools\gate.ps1`의 단계가 꾸러미 E-1~E-4에서 하나씩 옮겨 온다. 꾸러미 E-1 뒤에는 `inputs`, `toolchain`, `paths`, `format`의 하나뿐인 구현이다. 옮기지 않은 단계가 남아 있으면 `[gate] INCOMPLETE (not run here: …)`와 끝 코드 2로 끝나고 PASS를 내지 않는다. `-Handoff <파일>`로 부르면(`gate.ps1`) 남은 단계가 읽을 값을 넘김 파일로 쓰고 끝 줄 없이 0으로 끝난다 |
+| 책임(설계 11장) | 네이티브 gate: `tools\gate.ps1`의 단계가 꾸러미 E-1~E-4에서 하나씩 옮겨 온다. 꾸러미 E-1 뒤에는 `inputs`, `toolchain`, `paths`, `format`의 하나뿐인 구현이다. 옮기지 않은 단계가 남아 있으면 `[gate] INCOMPLETE (not run here: …)`와 끝 코드 2로 끝나고 PASS를 내지 않는다. `-Handoff <파일>`로 부르면(`gate.ps1`) 남은 단계가 읽을 값을 넘김 파일(gate 트리의 `target\hbs-gate\handoff-<번호>.txt`, 새 파일만)로 쓰고 `[gate] HANDED OVER …`와 끝 코드 4로 끝난다. PASS의 0이 아니고, `gate.ps1`만 이어받는다 |
 | `src` | 12 파일(꾸러미 E-1의 트리). 그 곁에 `catch-clauses.ps1`(`format` 단계의 PowerShell 몫)과 `clippy.toml`(spawn-ban 없는 뿌리 사본) |
 
 **의존.** 없다(`hbs_*`도 외부 크레이트도 없다). 계층 규칙 10: 어느 크레이트도 그것에 닿지 않는다(`reach` 규칙), 앱 실행 폴더에 없다. api 규칙 `spawn`의 예외(`@tool`)이고, 꾸러미 E-1부터 git, cargo, rustc, PowerShell(catch 절 확인)을 argv로 띄운다. 그래서 `clippy.toml`을 갖고, gate의 `layers` 단계가 `@spawn`처럼 그 사본을 본다. 쓰는 쪽: `tools\gate.cmd`(짓고 인자 그대로 띄운다), `tools\gate.ps1`(자기 저장소에서 짓고 `-Handoff`로 띄운다), `tools\test-gate.ps1`의 gate 사례와 cmd.exe 사례.
@@ -1121,7 +1121,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`, `s13/slot`과 `templates/`. 제�
 |---|---|---|
 | `main.rs` | 이 PC의 host(파일, 환경 변수 셋, 프로그램 띄우기, 줄 찍기)로 `gate::run`을 부르고 그 끝 코드로 끝난다. 자기 트리는 `CARGO_MANIFEST_DIR`의 두 단계 위다. 줄을 쓰지 못하면 1 | `ThisPc`, `own_tree` |
 | `host.rs` | 바깥과 닿는 자리의 trait: 파일 읽기와 쓰기, 경로의 종류(링크 포함), 변수, argv로 띄우는 프로그램과 그 출력의 갈 곳, 줄 | `Host`, `Program`, `Output`, `Entry`, `Ran` |
-| `gate.rs` | 한 번의 실행: 단계마다 `[gate] START`, 실패는 `[gate]   <세부>` 줄(200줄까지)과 `[gate] FAIL [<단계>]: <이유>`. 끝은 INCOMPLETE(2) 또는 넘김 파일(0) | `run`, `report`, `Failure` |
+| `gate.rs` | 한 번의 실행: 단계마다 `[gate] START`, 실패는 `[gate]   <세부>` 줄(200줄까지)과 `[gate] FAIL [<단계>]: <이유>`. 끝은 INCOMPLETE(2) 또는 넘김 파일과 HANDED OVER(4) | `run`, `report`, `Failure` |
 | `args.rs` | 인자: 이름은 글자 크기를 가리지 않고 `-Name:value`도 받는다. 줄인 이름과 이름 없는 값은 모르는 인자다 | `parse`, `Arguments`, `Run`, `Mode` |
 | `scope.rs` | 범위 파일: UTF-8, BOM, 주석, 줄마다의 오류, 보호 집합의 glob(글자 크기 무시). `base`는 소문자 40자리만 | `parse`, `Scope`, `glob_matches`, `is_protected` |
 | `inputs.rs` | `inputs` 단계: 인자, git, `-Tree`가 작업 트리의 꼭대기인지, 범위 파일, base(커밋, HEAD의 조상), 바뀐 경로 넷의 합(UTF-16 서수 차례) | `run`, `Inputs`, `git_paths` |

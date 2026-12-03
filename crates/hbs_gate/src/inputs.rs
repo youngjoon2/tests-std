@@ -115,6 +115,38 @@ pub fn git_paths(tree: &Path, arguments: &[&str], host: &dyn Host) -> Result<Vec
         .collect())
 }
 
+/// The handoff file that `-Handoff` names, as tools\gate.ps1 names it: a file
+/// `target\hbs-gate\handoff-<number>.txt` of this gate's own tree that does not exist yet. The
+/// gate writes no other file, and never one that is there.
+fn handoff_path(cwd: &Path, repo: &Path, given: &str, host: &dyn Host) -> Result<PathBuf, Failure> {
+    let path =
+        full_path(cwd, given).map_err(|reason| Failure::new(format!("-Handoff {reason}")))?;
+    let folder = repo.join("target").join("hbs-gate");
+    let named = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("handoff-"))
+        .and_then(|name| name.strip_suffix(".txt"))
+        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()));
+    let placed = path
+        .parent()
+        .is_some_and(|parent| same_path(&trimmed(parent), &trimmed(&folder)));
+    if !named || !placed {
+        return Err(Failure::new(format!(
+            "-Handoff is tools\\gate.ps1's: a file {}\\handoff-<number>.txt; got {}",
+            folder.display(),
+            path.display()
+        )));
+    }
+    if host.entry(&path) != Entry::Missing {
+        return Err(Failure::new(format!(
+            "-Handoff names a file that is there already: {}; the gate writes only a new one",
+            path.display()
+        )));
+    }
+    Ok(path)
+}
+
 pub fn run(
     raw: &[std::ffi::OsString],
     cwd: &Path,
@@ -122,6 +154,10 @@ pub fn run(
     host: &dyn Host,
 ) -> Result<Inputs, Failure> {
     let arguments = args::parse(raw).map_err(Failure::new)?;
+    let handoff = match &arguments.handoff {
+        Some(given) => Some(handoff_path(cwd, repo, given, host)?),
+        None => None,
+    };
     match host.run(&Program::new("git", cwd, Output::Quiet).arg("--version")) {
         Ok(_) => {}
         Err(RunError::NotFound) => return Err(Failure::new("git is not on PATH.")),
@@ -150,12 +186,6 @@ pub fn run(
             "-Tree must be the top-level folder of a git working tree; got {shown_tree} (top level: {top})."
         )));
     }
-    let handoff = match &arguments.handoff {
-        Some(given) => Some(
-            full_path(cwd, given).map_err(|reason| Failure::new(format!("-Handoff {reason}")))?,
-        ),
-        None => None,
-    };
     let mut inputs = Inputs {
         run: arguments.run,
         tree,
@@ -504,12 +534,56 @@ mod tests {
     }
 
     #[test]
-    fn the_handoff_path_is_taken_from_the_current_folder() {
+    fn the_handoff_file_is_a_new_one_of_the_gates_own_place() {
         let host = host();
-        let result = inputs(&["-Mode", "full", "-Handoff", "target\\h"], &host);
-        match result {
-            Ok(inputs) => assert_eq!(inputs.handoff, Some(PathBuf::from("X:\\tree\\target\\h"))),
+        let given = "X:\\Repo\\target\\hbs-gate\\handoff-4711.txt";
+        match inputs(&["-Mode", "full", "-Handoff", given], &host) {
+            Ok(inputs) => assert_eq!(inputs.handoff, Some(PathBuf::from(given))),
             Err(failure) => panic!("{failure:?}"),
         }
+        let refused = |given: &str| {
+            format!(
+                "-Handoff is tools\\gate.ps1's: a file X:\\repo\\target\\hbs-gate\\handoff-<number>.txt; got {given}"
+            )
+        };
+        for given in [
+            "X:\\tree\\target\\hbs-gate\\handoff-1.txt",
+            "X:\\repo\\target\\hbs-gate\\handoff-.txt",
+            "X:\\repo\\target\\hbs-gate\\handoff-1x.txt",
+            "X:\\repo\\target\\hbs-gate\\sub\\handoff-1.txt",
+            "X:\\repo\\Cargo.toml",
+        ] {
+            assert_eq!(
+                reason(inputs(&["-Mode", "full", "-Handoff", given], &host)),
+                refused(given)
+            );
+        }
+        assert_eq!(
+            reason(inputs(
+                &[
+                    "-Mode",
+                    "full",
+                    "-Handoff",
+                    "target\\hbs-gate\\handoff-1.txt"
+                ],
+                &host
+            )),
+            refused("X:\\tree\\target\\hbs-gate\\handoff-1.txt")
+        );
+        // A file that is there is never written over; nothing else runs before the refusal.
+        let there = Scripted::default().file("X:\\repo\\target\\hbs-gate\\handoff-9.txt", b"x");
+        assert_eq!(
+            reason(inputs(
+                &[
+                    "-Mode",
+                    "full",
+                    "-Handoff",
+                    "X:\\repo\\target\\hbs-gate\\handoff-9.txt"
+                ],
+                &there
+            )),
+            "-Handoff names a file that is there already: X:\\repo\\target\\hbs-gate\\handoff-9.txt; the gate writes only a new one"
+        );
+        assert!(there.calls.borrow().is_empty());
     }
 }

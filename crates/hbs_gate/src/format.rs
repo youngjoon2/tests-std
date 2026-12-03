@@ -10,7 +10,7 @@
 //! - No file-system link among them.
 //! - No try with more than two catch clauses in a `.ps1` file under `tools/` or `ops/`, counted
 //!   in the syntax tree of PowerShell's own parser. That parser runs only in PowerShell, so the
-//!   rule runs there: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+//!   rule runs there: `powershell.exe -NoProfile -File
 //!   <this gate's tree>\crates\hbs_gate\catch-clauses.ps1 <paths>` in the tree (ADR 0069,
 //!   decision 7). The script asks PowerShell for English messages, so that the lines are the same
 //!   whatever console the gate runs in.
@@ -167,7 +167,7 @@ fn count_catch_clauses(tree: &Path, repo: &Path, scripts: &[&String], host: &dyn
         .iter()
         .fold(repo.to_path_buf(), |path, part| path.join(part));
     let program = Program::new("powershell", tree, Output::CaptureAll)
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .args(["-NoProfile", "-File"])
         .arg(script.as_os_str())
         .args(scripts.iter().map(|path| path.as_str()));
     let ran = match host.run(&program) {
@@ -337,7 +337,7 @@ mod tests {
 
     const LS: &str = "git -C X:\\tree ls-files -z --cached --others --exclude-standard";
     const FMT: &str = "cargo fmt --all -- --check";
-    const PS: &str = "powershell -NoProfile -ExecutionPolicy Bypass -File X:\\repo\\crates\\hbs_gate\\catch-clauses.ps1";
+    const PS: &str = "powershell -NoProfile -File X:\\repo\\crates\\hbs_gate\\catch-clauses.ps1";
 
     fn tree_inputs(changed: Option<&[&str]>) -> Inputs {
         let scope = changed.map(|_| crate::scope::Scope {

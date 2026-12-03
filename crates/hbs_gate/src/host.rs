@@ -121,7 +121,7 @@ pub trait Host {
     /// Whether the environment variable is set to a value that is not empty.
     fn is_set(&self, variable: &str) -> bool;
     fn run(&self, program: &Program) -> Result<Ran, RunError>;
-    /// Writes the file, with the folders above it.
+    /// Writes a new file, with the folders above it; a file that is there already is an error.
     fn write(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()>;
     /// Prints one line of the gate, before anything a program started after it prints.
     fn line(&self, text: &str);

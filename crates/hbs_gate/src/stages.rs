@@ -55,6 +55,15 @@ pub fn incomplete_line(mode: Mode) -> String {
     )
 }
 
+/// The last line of a run that hands its values to tools\gate.ps1 (`-Handoff`): the stages of
+/// its mode left out, which tools\gate.ps1 runs. No verdict.
+pub fn handed_over_line(mode: Mode) -> String {
+    format!(
+        "[gate] HANDED OVER to tools\\gate.ps1 (not run here: {})",
+        left_out(mode).join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,5 +85,14 @@ mod tests {
             .collect();
         assert_eq!(here, ["inputs", "toolchain", "paths", "format"]);
         assert!(STAGES.iter().skip(here.len()).all(|stage| !stage.here));
+    }
+
+    #[test]
+    fn the_handed_over_line_names_the_stages_left_to_gate_ps1() {
+        assert_eq!(
+            handed_over_line(Mode::Full),
+            "[gate] HANDED OVER to tools\\gate.ps1 (not run here: links, vendor, layers, scans, \
+             dependencies, clippy, tests)"
+        );
     }
 }
