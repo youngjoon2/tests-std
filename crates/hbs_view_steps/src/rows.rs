@@ -383,7 +383,13 @@ impl Built {
                 line: line.id,
                 range: line.content,
             };
-            let raw = builder.raw(&source);
+            // An `unconverted` line of a CSV draft (ADR 0056, package CSVD-G) shows its
+            // original row and its reason, not the `.hbt` spelling of the line.
+            let unconverted = analysis.unconverted.iter().find(|u| u.line == line.id);
+            let (raw, words) = match unconverted {
+                Some(u) => (u.original.to_string(), unconverted_words(lang, u.reason)),
+                None => (builder.raw(&source), unresolved_words(lang)),
+            };
             let mut ancestor = parents.get(&line.id).copied().flatten();
             let mut parent = None;
             let mut step = None;
@@ -439,7 +445,7 @@ impl Built {
                 });
             }
             if let Some(&index) = builder.lines.get(&line.id) {
-                builder.rows[index].detail = Some(unresolved_words(lang).into());
+                builder.rows[index].detail = Some(words.into());
                 builder.rows[index].icon = Some(hbs_ui::icons::Icon::Error);
                 continue;
             }
@@ -448,7 +454,7 @@ impl Built {
                 line: Some(line.id),
                 parent,
                 label: raw.into(),
-                detail: Some(unresolved_words(lang).into()),
+                detail: Some(words.into()),
                 details_only: false,
                 icon: Some(hbs_ui::icons::Icon::Error),
                 container: false,
@@ -907,6 +913,16 @@ impl Builder<'_> {
         );
         self.rows[index].details_only = true;
     }
+}
+
+/// The words of an `unconverted` line (ADR 0056, package CSVD-G): `변환 안 된 줄(<이유>)` /
+/// `Unconverted line (<reason>)`, one chunk.
+fn unconverted_words(lang: hbs_ui::UiLanguage, reason: hbs_workspace::UnconvertedReason) -> Words {
+    let model = lang.select(
+        hbs_schema::language::Language::English,
+        hbs_schema::language::Language::Korean,
+    );
+    Words::new().word(hbs_workspace::unconverted_reason_label(reason, model))
 }
 
 /// The `Unresolved` word of a line the plan has no node of, one chunk.

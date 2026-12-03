@@ -19,12 +19,21 @@ pub(super) const SWITCH: &str = "hbstudio.test.switch-format";
 pub(super) const IMPORT: &str = "hbstudio.test.import";
 pub(super) const EXPORT: &str = "hbstudio.test.export";
 const PICK: &str = "hbstudio.test.export-choice";
+/// The question of an import of a CSV file: the whole file, or a draft (package CSVD-G).
+const IMPORT_PICK: &str = "hbstudio.test.import-choice";
 
 #[derive(Clone)]
 enum Input {
     External(PathBuf),
+    /// A CSV file imported as a draft (ADR 0056 decision 1): the rows that do not convert stay
+    /// as `unconverted` lines.
+    Draft(PathBuf),
     Open(Arc<hbs_workspace::DocumentSnapshot>),
 }
+
+/// What a write of a converted test file makes: its bytes, whether they were converted (and so
+/// belong to the registry generation they were converted with), and, for a draft, what it made.
+type Prepared = (Vec<u8>, bool, Option<scenario_file::Draft>);
 impl Assembly {
     fn project_folder(&self, cx: &App) -> Option<PathBuf> {
         folder_root(&self.models.project.read(cx).state()).map(|root| root.to_path_buf())
@@ -102,6 +111,15 @@ impl Assembly {
         choice: usize,
         cx: &mut Context<Self>,
     ) -> bool {
+        if id == IMPORT_PICK {
+            // 1 imports the whole file, 2 a draft; any other answer is the cancel.
+            if let Some((path, root)) = self.import_source.take()
+                && (choice == 1 || choice == 2)
+            {
+                self.begin_file_path(PathPurpose::ImportDestination(path, root, choice == 2), cx)
+            }
+            return true;
+        }
         if id != PICK {
             return false;
         }
@@ -146,13 +164,15 @@ impl Assembly {
                     let _ = this.update(cx, |s, cx| match result {
                         Ok(Some(paths)) => {
                             if let Some(path) = paths.into_iter().next() {
-                                if let Err(error) = scenario_file::format_of(&path) {
-                                    s.file_error(&error, cx)
-                                } else if s.project_folder(cx) == root {
-                                    s.begin_file_path(
-                                        PathPurpose::ImportDestination(path, root),
+                                match scenario_file::format_of(&path) {
+                                    Err(error) => s.file_error(&error, cx),
+                                    Ok(_) if s.project_folder(cx) != root => {}
+                                    // A CSV file: the whole file or a draft (package CSVD-G).
+                                    Ok(Format::Csv) => s.ask_import_kind(path, root, cx),
+                                    Ok(Format::Hbt) => s.begin_file_path(
+                                        PathPurpose::ImportDestination(path, root, false),
                                         cx,
-                                    )
+                                    ),
                                 }
                             }
                         }
@@ -162,7 +182,7 @@ impl Assembly {
                 })
                 .detach();
             }
-            PathPurpose::ImportDestination(path, root) => {
+            PathPurpose::ImportDestination(path, root, draft) => {
                 if self.project_folder(cx) == root {
                     // An open CSV tab of the file shows what the import reads (FR-UXA-13).
                     let open = self.models.documents.read(cx).ids().into_iter().find(|id| {
@@ -175,7 +195,12 @@ impl Assembly {
                     if let Some(id) = open {
                         self.reload_csv(id, cx);
                     }
-                    self.destination(Input::External(path), Format::Hbt, cx)
+                    let input = if draft {
+                        Input::Draft(path)
+                    } else {
+                        Input::External(path)
+                    };
+                    self.destination(input, Format::Hbt, cx)
                 }
             }
             PathPurpose::Export(id, to) => {
@@ -189,7 +214,7 @@ impl Assembly {
     fn destination(&mut self, input: Input, to: Format, cx: &mut Context<Self>) {
         let root = self.project_folder(cx);
         let source = match &input {
-            Input::External(p) => p.as_path(),
+            Input::External(p) | Input::Draft(p) => p.as_path(),
             Input::Open(d) => d.path.as_ref(),
         };
         let suggested = source.with_extension(to.extension());
@@ -222,26 +247,34 @@ impl Assembly {
         let registry = self.format_registry(cx);
         let generation = registry.as_ref().map(|r| r.generation);
         let open = match &input {
-            Input::External(_) => None,
+            Input::External(_) | Input::Draft(_) => None,
             Input::Open(d) => Some((d.id, d.revision)),
         };
         let root = self.project_folder(cx);
         let work = cx.background_spawn(async move {
             let selected = registry.as_ref().map(|r| r.registry.as_ref());
-            match input {
-                Input::External(p) => scenario_file::read(&p, to, selected),
+            let prepared: Result<Prepared, scenario_file::FileError> = match input {
+                Input::External(p) => {
+                    scenario_file::read(&p, to, selected).map(|(b, c)| (b, c, None))
+                }
+                Input::Draft(p) => scenario_file::read_draft(&p, selected).map(|mut draft| {
+                    let bytes = std::mem::take(&mut draft.text).into_bytes();
+                    (bytes, true, Some(draft))
+                }),
                 Input::Open(d) => scenario_file::prepare(
                     scenario_file::format_of(&d.path)?,
                     &d.text,
                     to,
                     selected,
-                ),
-            }
+                )
+                .map(|(b, c)| (b, c, None)),
+            };
+            prepared
         });
         cx.spawn(async move |this, cx| {
             let answer = work.await;
             let _ = this.update(cx, |s, cx| {
-                let (bytes, converted) = match answer {
+                let (bytes, converted, draft) = match answer {
                     Ok(v) => v,
                     Err(e) => {
                         s.file_error(&e, cx);
@@ -277,6 +310,21 @@ impl Assembly {
                     let done = write.await;
                     let _ = this.update(cx, |s, cx| match done {
                         Ok(()) => {
+                            // What the draft made: the rows that converted and the lines that
+                            // did not, by reason (ADR 0056, package CSVD-G).
+                            if let Some(draft) = &draft {
+                                s.translated_notice(
+                                    NoticeLevel::Warning,
+                                    |lang| {
+                                        scenario_file::draft_summary(
+                                            draft,
+                                            &path,
+                                            crate::text::model_language(lang),
+                                        )
+                                    },
+                                    cx,
+                                );
+                            }
                             if open.is_none() && s.project_folder(cx) == root {
                                 s.open_document(&path, NavTarget::Start, cx);
                             }
@@ -294,6 +342,40 @@ impl Assembly {
             });
         })
         .detach();
+    }
+    /// Asks how to import the CSV file `path` (package CSVD-G, ADR 0056 decision 1): the whole
+    /// file as before (`가져오기`), or a draft that keeps the rows that do not convert as
+    /// `unconverted` lines (`초안으로 가져오기`). Cancel imports nothing.
+    fn ask_import_kind(&mut self, path: PathBuf, root: Option<PathBuf>, cx: &mut Context<Self>) {
+        let spec = ModalSpec::bilingual(
+            ["Import test file".into(), "테스트 파일 가져오기".into()],
+            [
+                "Import the whole CSV, or a draft that keeps each row that does not convert as an unconverted line. A draft does not run while it has one.".into(),
+                "CSV 전체를 가져오거나, 바뀌지 않는 행을 변환 안 된 줄로 남기는 초안으로 가져옵니다. 초안은 그 줄이 있는 동안 돌지 않습니다.".into(),
+            ],
+            None,
+            vec![
+                ["Cancel".into(), "취소".into()],
+                ["Import".into(), "가져오기".into()],
+                ["Import as draft".into(), "초안으로 가져오기".into()],
+            ],
+            0,
+            0,
+        );
+        let spec = match spec {
+            Ok(spec) => spec,
+            Err(e) => {
+                self.error_notice(NoticeLevel::Error, &e, cx);
+                return;
+            }
+        };
+        match self.in_main_window(cx, |shell, w, cx| {
+            shell.update(cx, |s, cx| s.open_prompt(IMPORT_PICK, spec, w, cx))
+        }) {
+            Some(Ok(_)) => self.import_source = Some((path, root)),
+            Some(Err(e)) => self.error_notice(NoticeLevel::Warning, &e, cx),
+            None => {}
+        }
     }
     fn file_error(&mut self, e: &scenario_file::FileError, cx: &mut Context<Self>) {
         self.translated_notice(

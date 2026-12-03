@@ -75,7 +75,7 @@ use KeyPolicy::{ConfirmationFollows as Confirm, Free, NoKey};
 /// palette rows show when it has none of its own. The policy is the contract's word for the
 /// command, never read from its name. A command registered without a row here, or a row whose
 /// command is not registered, is a defect the tests catch.
-pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 107] = [
+pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 108] = [
     // Confirmation follows: the command opens a person's window first.
     ("shell.run.start", Confirm, None),
     ("hbstudio.run.bench_setup", Confirm, None),
@@ -176,6 +176,7 @@ pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 107] = [
         Some("editor.find.open_replace"),
     ),
     ("hbstudio.editor.format_document", Free, None),
+    ("hbstudio.editor.convert_line_again", Free, None),
     (
         "hbstudio.editor.show_completions",
         Free,

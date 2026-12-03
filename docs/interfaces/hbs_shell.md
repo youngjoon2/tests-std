@@ -2060,3 +2060,9 @@ View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축�
 7. **예약 키와 전용 키.** `DEDICATED_KEYS`는 없어진다: 조합 중에도 도는 키는 유효 표에서 온다(`hbs_keymap.md` 9.6절). `RESERVED_KEYS`의 수식 없는 F5, F6, F9, F10, F11은 디버그 동작의 기본 키다. 사람은 그 묶음을 없애거나 다른 기능 키를 더할 수 있다.
 8. **4.4의 보장**(`interfaces.md`)에서 「고정 키맵·예약 키」의 줄은 「기본 표의 선언과 유효 표의 등록」이 된다. 셸이 특정 패널이나 도메인 타입을 모른다는 것은 그대로다.
 9. **시험**(KEY-G1): 사용자 파일이 없을 때 등록된 묶음이 지금의 묶음과 새 chord와 같다. `bind` 행의 키가 그 명령을 팔레트와 같은 길로 한 번 돌리고, 쓸 수 없을 때와 층이 떠 있을 때 아무 일도 없다. `unbind`한 기본 키는 돌지 않고 팔레트·메뉴의 칸이 빈다. 대기 표시(gpui의 `simulate_keystrokes`와 `advance_clock`, sleep 없음). 표시용 키 글자가 묶음과 따로 남지 않는다(`Command::key`가 없다).
+
+## 꾸러미 CSVD-G: 탭의 표시
+
+- `pub fn set_tab_mark(&mut self, id: &TabId, mark: Option<SharedString>, cx) -> Result<(), TabError>`는 문서 탭의 제목 뒤 표시를 정하거나(`<제목> · <표시>`) 없앤다(`None`). 등록자가 준다(조립: CSV 초안의 `초안(변환 안 된 줄 <n>)`). 제목, 툴팁 첫 줄, `tabs()`와 `TabInfo`는 제목 그대로다. 열리지 않은 id는 `UnknownTab`, 비었거나 공백뿐이거나 줄바꿈이 든 표시는 `InvalidTitle`이고 아무것도 바꾸지 않는다.
+- `pub fn tab_mark(&self, id: &TabId) -> Option<SharedString>`는 그 표시다.
+- 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`(수가 따라감, 언어가 바뀌면 다시 지음, 마지막 자리가 없어지면 사라짐).

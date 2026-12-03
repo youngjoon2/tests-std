@@ -51,7 +51,7 @@ impl Input {
                     severity: f.diagnostic.severity,
                     layer: f.layer,
                     kind: Arc::from(f.diagnostic.kind.0),
-                    message: placed.message,
+                    message: with_original(placed.message, analysis, f),
                     line: placed.line,
                     column: placed.column,
                     range: f.diagnostic.range,
@@ -162,6 +162,24 @@ pub(crate) fn place(
         },
     })
 }
+
+/// The message of the `unconverted-line` of a CSV draft's line (ADR 0056, package CSVD-G) with
+/// the line's original after it, `<message> · <원문>`: the row says what did not convert, not
+/// only why. Any other message as it is.
+fn with_original(message: Arc<str>, analysis: &DocumentAnalysis, finding: &Finding) -> Arc<str> {
+    let original = analysis
+        .unconverted
+        .iter()
+        .find(|line| line.range == finding.diagnostic.range)
+        .filter(|_| finding.diagnostic.kind.0 == UNCONVERTED_LINE);
+    match original {
+        Some(line) => format!("{message} · {}", line.original).into(),
+        None => message,
+    }
+}
+
+/// The kind of `hbs_plan`'s finding on an `unconverted` line (`hbs_plan.md` 4.12).
+const UNCONVERTED_LINE: &str = "unconverted-line";
 
 /// The language of the model's words for the window's language.
 pub(crate) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {

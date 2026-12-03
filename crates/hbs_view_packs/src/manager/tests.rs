@@ -1030,3 +1030,109 @@ fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
         assert!(w.debug_bounds(selector).is_some(), "{selector}");
     }
 }
+
+/// Package CSVD-G (the pack manager's part of `DRAFT-REV` R-07): a chosen pack with a CSV map
+/// says it in its detail, with the commands the map declares and a type an entry names that the
+/// pack does not give, with the pack that gives it. A pack without a map has no such line.
+/// Catches a map left unsaid, a count of the registry's index (an entry it leaves out is still
+/// one of the map) and an outer type without its pack.
+#[gpui::test]
+fn a_chosen_packs_csv_map_is_said_in_its_detail(cx: &mut TestAppContext) {
+    use hbs_workspace::{Documents, PackPlaceInputs, Project, ScanLimits};
+    let product = hbs_testkit::scratch_dir("packs-csv-map");
+    let pack = product.join("example");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(
+        pack.join("pack.toml"),
+        "id='example'
+version='1.0.0'
+host_api='^1'
+license='MIT'
+files=['pack.toml','marker.type.toml','csv-map.toml']
+[[type]]
+file='marker.type.toml'
+",
+    )
+    .unwrap();
+    std::fs::write(
+        pack.join("marker.type.toml"),
+        "type='example.marker@1'
+per_channel=false
+safe='none'
+[verb.mark]
+effect='stimulate'
+[twin]
+state={}
+[twin.verb.mark]
+set={}
+",
+    )
+    .unwrap();
+    std::fs::write(
+        pack.join("csv-map.toml"),
+        "version=1
+[[command]]
+names=['Mark']
+kind='action'
+type='example.marker@1'
+member='mark'
+role='fixed:main'
+params={}
+[[command]]
+names=['Other']
+kind='action'
+type='other.thing@2'
+member='go'
+role='fixed:main'
+params={}
+",
+    )
+    .unwrap();
+    let documents = cx.new(Documents::new);
+    let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
+    let places = PackPlaceInputs::new(Arc::from(product.as_path()));
+    let registries = cx.new(|cx| Registries::new(places, project, documents, cx));
+    let station = cx.new(|cx| Station::new(None, cx));
+    for (language, line) in [
+        (
+            hbs_ui::UiLanguage::Korean,
+            "대응표: 명령 2개 · 바깥 타입 other.thing@2(선택된 팩 없음)",
+        ),
+        (
+            hbs_ui::UiLanguage::English,
+            "CSV map: 2 commands · outer type other.thing@2 (no selected pack)",
+        ),
+    ] {
+        let (panel, w) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            look.update(cx, |a, cx| a.set_language(language, cx));
+            let mut p = PacksPanel::new(look, 0, cx);
+            p.bind(station.clone(), registries.clone(), w, cx);
+            p
+        });
+        w.run_until_parked();
+        let list = w.update(|_, cx| panel.read(cx).list.clone());
+        let index = w.update(|_, cx| {
+            panel
+                .read(cx)
+                .rows
+                .borrow()
+                .iter()
+                .position(|row| row.label.starts_with("example 1.0.0"))
+                .unwrap()
+        });
+        w.update(|_, cx| list.update(cx, |l, cx| l.select(index, cx).unwrap()));
+        w.run_until_parked();
+        let detail: Vec<String> = w.update(|_, cx| {
+            panel
+                .read(cx)
+                .detail
+                .borrow()
+                .iter()
+                .map(|r| r.text.to_string())
+                .collect()
+        });
+        assert!(detail.iter().any(|text| text == line), "{detail:?}");
+    }
+    std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
+}

@@ -30,8 +30,8 @@ pub mod fixtures;
 use hbs_ui::editor::LineBreak;
 
 pub use notice::{
-    CompletionUnavailable, ERROR_UNKNOWN_DOCUMENT, NOTICE_TARGET_GONE, SourceNotice,
-    SourceViewError, SourceViewEvent,
+    CompletionUnavailable, ConvertAgainFailure, ERROR_UNKNOWN_DOCUMENT, NOTICE_TARGET_GONE,
+    SourceNotice, SourceViewError, SourceViewEvent,
 };
 pub use outline::{
     OUTLINE_EMPTY, OUTLINE_NO_ANALYSIS, OUTLINE_NO_DOCUMENT, OUTLINE_PENDING, OUTLINE_STALE,

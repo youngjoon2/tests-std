@@ -50,8 +50,8 @@ use crate::tables::{
     quick_fix_menu_item_in,
 };
 use crate::{
-    CompletionUnavailable, SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK, SOURCE_INDENT_DEFAULT,
-    SourceNotice, SourceServices, SourceViewError, SourceViewEvent,
+    CompletionUnavailable, ConvertAgainFailure, SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK,
+    SOURCE_INDENT_DEFAULT, SourceNotice, SourceServices, SourceViewError, SourceViewEvent,
 };
 
 /// What the view showed in its last frame: the widget's record and the text it holds, and
@@ -1569,6 +1569,31 @@ impl SourceView {
                     Err(error) => self.notice(SourceNotice::Rejected(error), cx),
                 }
             }
+            FixState::ConvertAgain(line) => {
+                let menu = EditorMenu {
+                    purpose: MenuPurpose::QuickFix,
+                    anchor: finding.diagnostic.range.start,
+                    items: Arc::from([quick_fix_menu_item_in(lang, finding.diagnostic.kind.0)]),
+                    left_out: 0,
+                };
+                let line = *line;
+                let shown = self.editor.update(cx, |editor, cx| {
+                    editor.set_menu(generation, Some(menu), window, cx)
+                });
+                match shown {
+                    Ok(true) => {
+                        if let Some(language) = &mut self.language {
+                            language.menu = Some(MenuShown::ConvertAgain {
+                                generation,
+                                key,
+                                line,
+                            });
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(error) => self.notice(SourceNotice::Rejected(error), cx),
+                }
+            }
             FixState::Refused(refusal) => self.notice(SourceNotice::FixRefused(*refusal), cx),
             // The widget does not ask for these (`offers_fix` is false).
             FixState::NoFix | FixState::NoFixFunction => {}
@@ -1710,10 +1735,109 @@ impl SourceView {
                 }
                 patch_edits(&patches)
             }
+            (
+                MenuPurpose::QuickFix,
+                Some(MenuShown::ConvertAgain {
+                    generation: shown,
+                    key,
+                    line,
+                }),
+            ) if shown == generation => {
+                let now = language.service.read(cx).now(id);
+                if !text_current(&key, now.as_ref()) {
+                    self.notice(SourceNotice::FixStale, cx);
+                    return;
+                }
+                self.convert_again(line, cx);
+                return;
+            }
             // A menu the view did not give.
             _ => return,
         };
         self.edit_widget(generation, edits, EditKind::Program, window, cx);
+    }
+
+    /// `이 줄 다시 변환` / `Convert this line again` on the caret's line (ADR 0056 decision 9,
+    /// package CSVD-G): the palette command's way to the quick fix of an `unconverted` line.
+    /// The line is converted again with the packs' maps of the registry the document binds
+    /// against, on the background executor; what converts replaces the slot's lines as one undo
+    /// step, and what does not is a notice with its reasons, the text left as it is. A caret
+    /// that is not on an `unconverted` row line is that notice too. `UnknownDocument` when the
+    /// documents service no longer holds the view's document.
+    pub fn convert_line_again(&mut self, cx: &mut Context<Self>) -> Result<(), SourceViewError> {
+        if !self.in_service(cx) {
+            return Err(SourceViewError::UnknownDocument);
+        }
+        let head = self.editor.read(cx).selection().head;
+        let line = self
+            .held
+            .borrow()
+            .as_ref()
+            .and_then(|held| line_at(&held.text, head));
+        match line {
+            Some(line) => self.convert_again(line, cx),
+            None => self.notice(
+                SourceNotice::ConvertAgain(ConvertAgainFailure::Refused(
+                    hbs_workspace::ReconvertRefusal::NotUnconverted,
+                )),
+                cx,
+            ),
+        }
+        Ok(())
+    }
+
+    /// Asks the analysis service to convert `line` again and takes its answer.
+    fn convert_again(&mut self, line: LineId, cx: &mut Context<Self>) {
+        let Some(service) = self.services.analysis().cloned() else {
+            self.notice(
+                SourceNotice::ConvertAgain(ConvertAgainFailure::NoAnalysis),
+                cx,
+            );
+            return;
+        };
+        let asked = service.read(cx).reconvert(self.document, line, cx);
+        let task = match asked {
+            Ok(task) => task,
+            Err(error) => {
+                self.notice(
+                    SourceNotice::ConvertAgain(ConvertAgainFailure::Analysis(error)),
+                    cx,
+                );
+                return;
+            }
+        };
+        // The update answers `Err` only when the view was released: nobody is left to answer.
+        cx.spawn(async move |view, cx| {
+            let answer = task.await;
+            let _ = view.update(cx, |view, cx| view.converted_again(answer, cx));
+        })
+        .detach();
+    }
+
+    /// The answer of converting a line again: its patches as one undo step against the revision
+    /// it read (an edit made since refuses them), or its refusal as a notice.
+    fn converted_again(&mut self, answer: hbs_workspace::ReconvertAnswer, cx: &mut Context<Self>) {
+        let failure = match answer.answer {
+            Ok(reconverted) => {
+                let documents = self.services.documents().clone();
+                let id = self.document;
+                let edited = documents.update(cx, |documents, cx| {
+                    documents.edit(
+                        id,
+                        answer.revision,
+                        &reconverted.patches,
+                        hbs_workspace::EditMerge::NewStep,
+                        cx,
+                    )
+                });
+                match edited {
+                    Ok(_) => return,
+                    Err(failure) => ConvertAgainFailure::Edit(failure),
+                }
+            }
+            Err(refusal) => ConvertAgainFailure::Refused(refusal),
+        };
+        self.notice(SourceNotice::ConvertAgain(failure), cx);
     }
 
     /// Searches the text of the request's generation on the background executor and answers

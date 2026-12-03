@@ -79,6 +79,14 @@ fn import(h: &mut AppHarness, source: &Path, dest: &Path) {
         Some(vec![source.to_owned()])
     });
     h.settle();
+    // A CSV asks whether to import the whole file or a draft (package CSVD-G): the whole file.
+    if source.extension().is_some_and(|e| e == "csv") {
+        h.main_window().draw();
+        for key in ["right", "enter"] {
+            scenario::press(h, key);
+            h.settle();
+        }
+    }
     destination(h, dest);
 }
 fn export(h: &mut AppHarness, to_csv: bool, dest: &Path) {

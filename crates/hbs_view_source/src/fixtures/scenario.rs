@@ -429,5 +429,6 @@ pub fn expected_quick_fix_titles() -> Vec<(&'static str, &'static str)> {
         ("quote-not-ascii", "따옴표를 ASCII 따옴표로 바꾸기"),
         ("unit-not-ascii", "단위를 ASCII 글자로 쓰기"),
         ("window-not-attached", "창을 한 단계 들여 쓰기"),
+        ("unconverted-line", "이 줄 다시 변환"),
     ]
 }

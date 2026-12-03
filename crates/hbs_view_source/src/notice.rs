@@ -75,6 +75,46 @@ pub enum SourceNotice {
     /// An explicit request for completion was answered with no candidate: the key did work
     /// (FR-UXA-52).
     NoCompletions,
+    /// `이 줄 다시 변환` / `Convert this line again` (ADR 0056, package CSVD-G) changed nothing:
+    /// why. The text was left as it is.
+    ConvertAgain(ConvertAgainFailure),
+}
+
+/// Why converting an `unconverted` line again changed nothing (ADR 0056 decision 9, package
+/// CSVD-G).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ConvertAgainFailure {
+    /// The conversion refused: the slot's rows that still do not convert, each with its reason
+    /// and its original, or a line that is no `unconverted` row line (a `hold` line, another
+    /// line).
+    Refused(hbs_workspace::ReconvertRefusal),
+    /// The view was built without the analysis service.
+    NoAnalysis,
+    /// The analysis service could not convert: the document is no open test file, or no
+    /// registry can be used (`Analysis::reconvert`).
+    Analysis(AnalysisError),
+    /// The documents service refused the conversion's patches: the text changed while it was
+    /// converted (`StaleBase`), or another refusal.
+    Edit(hbs_workspace::EditFailure),
+}
+
+impl ConvertAgainFailure {
+    /// The failure in `lang`: the refusals of the conversion as `hbs_plan` words them, one per
+    /// line, or `쓸 수 없음(<이유>)`.
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        let model = crate::model_language(lang);
+        let unavailable = |reason: &str| hbs_schema::language::unavailable(model, reason);
+        match self {
+            Self::Refused(refusal) => hbs_workspace::reconvert_refusal_text(refusal, model),
+            // The reasons a completion request gives for the same causes.
+            Self::NoAnalysis => unavailable(&CompletionUnavailable::NoAnalysis.reason_in(lang)),
+            Self::Analysis(error) => {
+                unavailable(&CompletionUnavailable::Refused(error.clone()).reason_in(lang))
+            }
+            Self::Edit(failure) => unavailable(hbs_workspace::edit_failure_text_in(failure, model)),
+        }
+    }
 }
 
 /// The reason of [`SourceNotice::FixStale`] [출발점].
@@ -187,6 +227,11 @@ impl SourceNotice {
             Self::NoCompletions => lang
                 .label("Completion: No candidates", "완성: 후보 없음")
                 .into(),
+            Self::ConvertAgain(failure) => format!(
+                "{}: {}",
+                crate::tables::quick_fix_title_in(lang, "unconverted-line"),
+                failure.text_in(lang)
+            ),
             Self::EditRefused(failure) => hbs_ui::ui_format!(
                 lang,
                 "Edit: {}",

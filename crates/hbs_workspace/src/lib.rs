@@ -27,6 +27,7 @@
 mod analysis;
 mod bench_document;
 mod bench_pins;
+mod draft;
 pub use bench_pins::{
     BenchFilesError, SavedBenchFiles, saved_bench_declaration, saved_bench_devices,
     saved_bench_files, saved_bench_roles,
@@ -128,6 +129,11 @@ pub use display_words::{
     edit_failure_text_in, plan_skip_text_in, structural_edit_text_in, value_text_in,
 };
 pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
+/// The CSV draft of a test document in the app (ADR 0056, package CSVD-G).
+pub use draft::{
+    ReconvertAnswer, ReconvertRefusal, Reconverted, UnconvertedLine, draft_label,
+    reason_label as unconverted_reason_label, reconvert_refusal_text,
+};
 pub use errors::{
     CloseError, CreateError, CreateFailure, EditFailure, IoFailure, Leftover, OpenError,
     ReloadError, SaveError, SaveStep,
@@ -174,6 +180,7 @@ pub use hbs_plan::words as plan_words;
 /// them (contract 27 row b): the kind of a completion candidate and the one bound of a
 /// completion list, which is contract 25's (no second bound here).
 pub use hbs_plan::{COMPLETION_ITEMS_MAX, CandidateKind};
+pub use hbs_script::UnconvertedReason;
 
 /// The words of `error` in `lang` (FR-UXA-28): which group two supplied command files declare.
 pub fn reach_error_text_in(error: &ReachError, lang: Language) -> String {
@@ -230,8 +237,8 @@ pub use project_check::{
     ProjectCheckReport, ProjectCheckSnapshot,
 };
 pub use registry::{
-    FileFindings, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState, Registries,
-    RegistryEvent, RegistryReady, RegistryState,
+    FileFindings, PackCsvMap, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState,
+    Registries, RegistryEvent, RegistryReady, RegistryState,
 };
 pub use run_inputs::{
     InputCause, InputProblem, RunInputs, RunInputsReason, RunInputsState, run_folder,
