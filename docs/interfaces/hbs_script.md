@@ -1310,3 +1310,62 @@ SLOT-N1이 더한 것(SLOT-C 때 더하면 이 크레이트 밖의 구조체 식
 - SLOT-C의 시험: `src/slot.rs`의 `the_slot_words_are_the_contracts`. SLOT-C의 `tests/slot_stage`는 SLOT-N1이 `tests/slot_forms`로 바꾸었다.
 - SLOT-N1의 시험(`tests/slot_forms`): `the_slot_file_reads_back_without_a_finding_and_is_in_the_standard_form`(무손실, 줄마다 노드, `format`의 패치 없음), `the_nodes_of_the_slot_file_are_the_contracts`(줄마다 노드 종류와 부모, 길이·조건·`at end`의 범위), `the_refused_places_give_the_hand_findings`(`refused.diag`와 바이트로 같음), `the_at_before_the_end_read_is_a_unit`, `the_slot_forms_refuse_what_is_no_form`, `the_tokens_and_the_outline_know_the_slot_forms`, `the_insertion_rules_place_slot_and_then`. 속성 시험(`tests/properties/trees.rs`)의 생성기가 `slot` 줄(step의 첫 줄), 순서 기대(`within`과 `slot` 아래), 끝 읽기를 쓴다: 무손실 왕복, 표준 표기, 편집 국소성이 새 줄을 포함한다.
 - 키워드 표: `tests/surface`와 `tests/s2_surface`의 33개, `tests/kind`의 종류 34개. `tests/s2_diag`의 "종류마다 말뭉치 사례"는 슬롯의 세 종류를 `refused.hbt`에 맡긴다.
+
+## 33. 세션의 꼴과 비밀 참조 (계약 변경 P3-C1, ADR 0061, ADR 0062)
+
+줄 머리 `update HANDLE ARGS`, 핸들 읽기 `h.state`·`h.<필드>`, 참조 `$secret.<이름>`이다(설계 6.2·6.3·6.4·6.6절, [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md), [ADR 0062](../adr/0062-secrets-and-masking.md)). 뜻(세션, 상태, 흐름 검사)은 계획과 엔진의 것이다([hbs_plan.md](hbs_plan.md)의 「P3-C1」). 이 크레이트는 글로 보이는 꼴과 자리만 본다. 구현은 꾸러미 P3-N1(G 차선: `Keyword`의 짝이 `hbs_workspace`에 있다, 32절의 전례)이다.
+
+### 33.1 표면
+
+이 꾸러미(P3-C1)가 둔 것:
+
+```rust
+pub mod session {                                   // hbs_script::session
+    pub const UPDATE: &str = "update";
+    pub const SECRET: &str = "secret";              // 참조의 뿌리 이름($secret.<이름>)
+    pub struct Update { pub handle: Spanned<Name>, pub primary: Option<Spanned<ValueExpr>>, pub args: Vec<Argument> }
+}
+```
+
+P3-N1이 더할 것(P3-C1 때 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨진다):
+
+- `Keyword::Update`(`Start` 뒤): 설계 6.2의 차례이고 34개다. `hbs_catalog`의 `KEYWORD_ENTRIES`와 `hbs_workspace`의 작성 목록이 같은 변경에서 짝을 더한다([hbs_catalog.md](hbs_catalog.md)의 「P3-C1」).
+- `NodeKind::Update(session::Update)`.
+- `Reference::Secret { name: Name }`. `Reference`는 `#[non_exhaustive]`가 아니고 `hbs_bench`, `hbs_record`, `hbs_plan`이 그 갈래를 짝짓는다(글자 훑기로 본 곳, P3-N1이 확인한다). 그 크레이트가 같은 변경에서 바뀐다.
+
+### 33.2 꼴
+
+- **`update HANDLE ARGS`.** `update`, 이름 하나(핸들), 그 뒤는 동작 줄의 인자 꼴(18절: 이름 없는 주 값 하나까지와 `이름=값`들)이다. 핸들 자리가 이름이 아니거나(`5`, `hb.x`), 핸들이 없거나, 인자 꼴 밖의 조각(`for 1 s`)이 남으면 `Broken`, `line-invalid`다. 인자가 하나도 없는 `update hb`는 꼴로는 맞다(계획의 `update-not-allowed`).
+- **자식.** 동작 줄과 같다(19.1절): 인자 줄(`이름=값` 줄), 그다음 창(`within`). 창은 갱신을 보낸 순간부터 센다(설계 6.5절의 표).
+- **핸들 읽기.** 새 꼴이 없다. `h.state`, `h.sent`는 조건과 `let`의 원천 `ROLE.READING[.FIELD]`(21절) 그대로이고 `Operand::Reading { role: h, reading: state, .. }`이다. 첫 이름이 역할인지 핸들인지는 계획이 정한다.
+- **`$secret.<이름>`.** 17.8절에 갈래 하나를 더한다: 첫 이름이 `secret`이고 그 뒤에 이름이 정확히 하나 있으면 `Reference::Secret { name }`이다. `$secret` 혼자, `secret` 뒤에 이름이 둘 이상이면 값이 아니다(`line-invalid`, `$dut` 혼자와 같다). P3-C1 뒤의 해석기에서 `$secret.<이름>`은 이름과 필드의 참조(`Reference::Name`)이고, `$secret` 혼자는 이름의 참조다.
+
+### 33.3 자리
+
+- `update`는 동작 줄과 같은 자리의 줄이다(19.1절의 `item`): 본문, step, `setup`, `teardown`, 그룹, 반복의 본문. 창(`within`) 아래와 `slot` 아래(판정 줄의 자리)는 `child-not-allowed`다(32.3절의 `slot` 아래 동작 줄과 같다). 슬롯 step의 맨 위 줄로는 쓴다.
+- 핸들 읽기와 `$secret.` 참조는 원천과 값이 서는 모든 자리에 꼴로는 선다. 어디서 받는지는 계획의 물음이다.
+
+### 33.4 진단
+
+새 종류는 없다. 위의 꼴과 자리가 `line-invalid`, `child-not-allowed`를 준다(20절의 표 그대로).
+
+### 33.5 토큰, 표준 표기, 개요, 편집
+
+- `tokens`(26.1절): `update`는 `Keyword`, 그 뒤의 핸들은 `stop`·`attach` 뒤의 핸들과 같은 부류, 인자는 동작 줄과 같다. 핸들 읽기의 첫 이름은 원천의 역할과 같은 부류다(이 크레이트는 그것이 핸들인지 모른다).
+- `format`(25절): 동작 줄과 같다(`update hb data=hex"00 02"`, 인자는 붙여 쓴다).
+- `outline`(26.2절): `update` 줄은 `stop` 줄처럼 항목이 아니다.
+- 편집(23·24절): `AddArgument`는 `update` 줄도 받는다(동작 줄과 같은 규칙). 삽입 규칙은 `update`를 동작 줄이 서는 자리에서 받는다.
+
+### 33.6 구현 (꾸러미 P3-N1)
+
+해석기가 `update` 줄을 `NodeKind::Update`로, `$secret.<이름>`을 `Reference::Secret`으로 읽고, 이 절의 자리를 본다. 그 전(P3-C1 뒤)에는 `update` 줄이 `unknown-keyword`(머리 토큰)이고 그 아래 줄은 읽지 않는다.
+
+### 33.7 손 기준과 시험
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s15/session/syntax/session.hbt` | `hbt 1` | 모든 꼴: 세션의 `start`(인자 셋, 창), `update`(줄의 인자, 인자 줄과 창 `within … full`, 슬롯 step의 맨 위 줄), 핸들 읽기(`h.state`를 창 밖·창 안·`wait until`·끝 읽기에서, `h.sent`, `let`), 집계 읽기(`bus.rate.count`, `bus.rate.max_gap`), 스스로 끝나는 세션, 표 인자 `'profiles/ramp.csv'`(같은 폴더의 `profiles/ramp.csv`), `attach`, `param key secret`, `$secret.diag_key`, 민감한 `let`. P3-N1의 무손실 왕복과 노드의 기준 |
+| `fixtures/s15/session/syntax/refused.hbt`, `refused.diag` | `hbt 1`, `hbs-diag 1` | P3-N1의 해석기가 내는 진단 전부: `update`의 `line-invalid` 넷(핸들 없음, 수, 점 이름, 남은 조각), 창 아래와 `slot` 아래의 `child-not-allowed` 둘, `$secret` 혼자와 이름 둘의 `line-invalid` 둘 |
+
+- P3-C1의 시험(`tests/session_stage`): `the_parser_of_this_stage_refuses_each_update_line_only`(말뭉치의 `update` 줄 셋이 머리의 `unknown-keyword`이고 다른 진단이 없다: 핸들 읽기, 집계 읽기, 표 경로, `$secret.diag_key`는 이미 받는 줄), `the_refused_file_is_refused_at_this_stage_only_for_its_new_lines`(`update` 줄 여섯과 이름 셋의 참조 하나), `the_hand_table_of_the_refused_file_is_placed_on_it`(`refused.diag`의 줄:칸과 바이트 범위가 같은 자리), `src/session.rs`의 `the_session_words_are_the_contracts`.
+- P3-N1의 시험: `session.hbt`가 진단 없이 무손실로 읽히고 표준 꼴이며 줄마다 노드, `refused.hbt`의 진단이 `refused.diag`와 바이트로 같음, 키워드 표의 34개, 속성 시험의 생성기가 `update` 줄과 `$secret.` 참조를 쓴다. `tests/session_stage`는 그 시험으로 바뀐다.

@@ -1,0 +1,8 @@
+id = "rig"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "types/bus.type.toml"]
+
+[[type]]
+file = "types/bus.type.toml"

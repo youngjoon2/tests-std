@@ -1,0 +1,55 @@
+hbt 1
+uses rig.bus bus
+
+group unlock_with
+  about Unlocks the bus with a key held as a secret
+  param key secret
+  bus.unlock key=$key
+
+test Periodic frames while the payload changes
+  setup
+    start bus.periodic id=0x100 data=hex"00 01" period=10ms as hb
+    start bus.log as trace
+  step Change the payload
+    update hb data=hex"00 02"
+      within 100 ms
+        expect bus.frame id=0x100 == hex"00 02"
+    expect hb.state == running
+    expect hb.sent >= 1
+  step Change the period
+    update hb
+      period=20ms
+      within 1 s full
+        always hb.state == running
+        let sent = hb.sent
+  step Rate over one second
+    wait 1 s
+    expect bus.rate.count id=0x100 window=1s in 45 .. 55
+    expect bus.rate.max_gap id=0x100 window=1s < 25 ms
+  step A slot keeps the session
+    slot 100 ms
+      expect bus.frame id=0x100
+      expect hb.state == running at end
+    update hb data=hex"00 03"
+  teardown
+    stop trace
+    stop hb
+    attach trace
+
+test Sessions that end by themselves
+  start bus.burst id=0x200 period=5ms length=50ms as burst
+  wait until burst.state == finished timeout 1 s
+  stop burst
+  start bus.profile file='profiles/ramp.csv' as prof
+    within 1 s
+      expect prof.state == running
+  wait until prof.state == finished timeout 30 s
+  expect prof.row >= 2
+  stop prof
+  attach prof
+
+test Secrets flow only into secret arguments
+  bus.unlock key=$secret.diag_key
+  call unlock_with key=$secret.diag_key
+  let seed = bus.seed
+  bus.unlock key=$seed

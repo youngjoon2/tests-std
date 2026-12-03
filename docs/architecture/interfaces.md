@@ -233,6 +233,21 @@
 | MON-FIX, MON-FIX2 | 모니터의 행은 그것을 연 실행 모니터의 것이다(`MonitorSnapshot`의 `opened`·`finished`, `Runs::start`의 첫 인자, `RunFacts`·`RunView`의 `monitor_from`) | [hbs_station.md](../interfaces/hbs_station.md), [hbs_runs.md](../interfaces/hbs_runs.md), [hbs_view_run.md](../interfaces/hbs_view_run.md), [hbstudio.md](../interfaces/hbstudio.md) | 병합(MON-FIX `e1bda05`, MON-FIX2 `d7f6669`) |
 | LOAD, LOAD-2, LOAD-5 | 계약 47의 시험 표면: `start_unread_stdout`·`Unread`(`run_unread_stdout`을 대신함), 루프백 상대의 `close_later_connections`·`later_connections`, 재생 상대의 머리 지시 `! ready`(`DIRECTIVE_READY`, 일지 `JOURNAL_READY`). ENG-LATE가 `hold_later_connections`·`wait_later_connections`를 더했다 | [hbs_testkit.md](../interfaces/hbs_testkit.md) | 병합(LOAD `09a8b37`, LOAD-2 `ef97896`, LOAD-5 `916ccfc`) |
 
+### 3.13 3단계 계약 1: 세션 자원, 집계, 아티팩트, 비밀의 선언과 언어 ([ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md), [ADR 0062](../adr/0062-secrets-and-masking.md))
+
+새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 P3-C1이 썼고(골격과 손 기준 `fixtures/s15/session/`), 전송·기록·호스트의 몫은 P3-C2, 적합성은 P3-C3, 제어 통로·비밀 저장소·`ux.md`는 P3-C4가 쓴다. 구현은 P3-N1(G 차선)부터다.
+
+| 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
+|---|---|---|---|---|
+| 14 | 값 타입 `Secret`(낱말 `secret`) | `hbs_schema` | [hbs_schema.md](../interfaces/hbs_schema.md)의 「P3-C1」 | 골격(P3-C1: 갈래와 낱말) |
+| 15, 22 | 줄 머리 `update HANDLE ARGS`(키워드 34개), 핸들 읽기는 `역할.읽기` 꼴 그대로, 참조 `$secret.<이름>` | `hbs_script`(`session`), `hbs_catalog`(키워드 항목), `hbs_workspace`(작성 목록의 짝) | [hbs_script.md](../interfaces/hbs_script.md) 33절, [hbs_catalog.md](../interfaces/hbs_catalog.md)의 「P3-C1」 | 골격(P3-C1). 구현은 P3-N1 |
+| 17, 24, 26 | 세션(넷째 멤버), 집계 읽기, 아티팩트, 민감한 읽기, `secret`·`table` 인자, 스트림의 `max_rate`, 쌍둥이의 세션과 집계 원시, 진단 둘(`session-stop-unfit`, `aggregate-invalid`), `DeviceType::resources` | `hbs_catalog`(`session`) | [hbs_catalog.md](../interfaces/hbs_catalog.md)의 「P3-C1」 | 골격(P3-C1). 구현은 P3-N1 |
+| 25, 43 | 세션의 `start`, `update`, 핸들 읽기, 비밀의 흐름, 표 파일, 결합 진단 열하나, 차례의 검사, 잡기의 어림, 단계 거부 | `hbs_plan`(`session`) | [hbs_plan.md](../interfaces/hbs_plan.md)의 「P3-C1」 | 골격(P3-C1). 구현은 P3-N1 |
+| 24, 44 | 쌍둥이 세션(틱, 갱신, 스스로 끝남, `max_live`, 멈추는 동작)과 집계 원시(이력, 창, 거르기, 근거) | `hbs_sim`(`session`) | [hbs_sim.md](../interfaces/hbs_sim.md)의 「P3-C1」 | 골격(P3-C1). 구현은 P3-N2(별도 검토) |
+
+- `PROTOCOL`과 팩의 `host_api`는 이 꾸러미에서 오르지 않는다. 전송 묶음 E, `basis`, `artifact_dir`·`artifacts`, 기록 판 7, 비밀의 표지, 팩 프로세스의 시작(J199)은 P3-C2가 이 표에 줄을 더한다.
+- 새 고정 낱말(세션 상태, 집계, 아티팩트 결과, 가림)은 P3-C4가 `ux.md` 3절에 적는다.
+
 ## 4. 유지한 계약의 보장
 
 피벗 전 등록부의 4.3, 4.4, 4.10절을 옮겼다. 절 번호를 그대로 둔 것은 코드 주석과 접점 문서가 이 번호를 인용하기 때문이다. 4.1, 4.2, 4.5~4.9, 4.11~4.12는 없다. 그 크레이트들은 3단계 끝에 지웠다(원천은 태그 `pre-pivot`). 6단계가 가져온 셋은 3장의 새 계약으로 다시 썼다. 1단계의 계약 46은 4.3과 4.4를, 계약 20은 4.10을 넓혔다. 2단계의 계약 28(키트 몫)은 4.3을, 계약 48은 4.4를, 계약 29a는 4.10을 넓혔다. 넓힌 보장은 각 절의 끝에 그 계약의 이름으로 있고, 원문은 그 계약의 설명 문서다.

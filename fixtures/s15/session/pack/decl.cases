@@ -1,0 +1,197 @@
+hbs-session-decl 1
+# Hand findings of the stage-3 declarations of a type file (contract change P3-C1, ADR 0061 and
+# ADR 0062; hbs_catalog.md, "P3-C1"). Each case changes types/bus.type.toml by one replacement
+# (from occurs there exactly once; \n is one LF) and expects its findings, in order: the kind,
+# the layer the kind has, and where it stands, as a key path from the root of the file ([n] is
+# the n-th element of an array, from 0; a path that ends at a table is that table's key). A
+# case without from has the file as it is and no finding. The decoder of package P3-N1 gives
+# them; a finding leaves no type.
+# case|name
+# from|text
+# to|text
+# finding|kind|layer|at
+case|accepted
+case|resides-word
+from|resides = "adapter"\nends = "until_stop"
+to|resides = "host"\nends = "until_stop"
+finding|value-type|structure|group.cyclic.session.periodic.resides
+case|ends-word
+from|ends = "until_stop"
+to|ends = "forever"
+finding|value-type|structure|group.cyclic.session.periodic.ends
+case|max-live-zero
+from|max_live = 8
+to|max_live = 0
+finding|value-type|structure|group.cyclic.session.periodic.max_live
+case|max-live-over
+from|max_live = 8
+to|max_live = 17
+finding|value-type|structure|group.cyclic.session.periodic.max_live
+case|max-live-missing
+from|max_live = 8\n
+to|
+finding|key-missing|structure|group.cyclic.session.periodic
+case|effect-toward-safe
+from|effect = "stimulate"\nresides = "adapter"\nends = "until_stop"
+to|effect = "de_energize"\nresides = "adapter"\nends = "until_stop"
+finding|value-type|structure|group.cyclic.session.periodic.effect
+case|effect-by-side
+from|effect = "stimulate"\nresides = "adapter"\nends = "until_stop"
+to|effect = { toward_safe = "de_energize", otherwise = "stimulate" }\nresides = "adapter"\nends = "until_stop"
+finding|value-type|structure|group.cyclic.session.periodic.effect
+case|update-unknown
+from|update = ["data", "period"]
+to|update = ["data", "rate"]
+finding|param-unknown|binding|group.cyclic.session.periodic.update[1]
+case|fields-without-poll
+from|poll_period = "100 ms"\n[group.cyclic.session.periodic.param.id]
+to|[group.cyclic.session.periodic.param.id]
+finding|key-missing|structure|group.cyclic.session.periodic
+case|poll-without-fields
+from|max_live = 2
+to|max_live = 2\npoll_period = "100 ms"
+finding|key-unknown|structure|group.cyclic.session.burst.poll_period
+case|field-origin-missing
+from|type = "int"\norigin = "commanded"
+to|type = "int"
+finding|key-missing|structure|group.cyclic.session.periodic.field.sent
+case|stopped-by-missing
+from|stopped_by = "replay_abort"\n
+to|
+finding|session-stop-unfit|binding|group.replay.session.profile.resides
+case|stopped-by-adapter
+from|max_live = 2
+to|max_live = 2\nstopped_by = "bus_off"
+finding|session-stop-unfit|binding|group.cyclic.session.burst.stopped_by
+case|stopped-by-unknown
+from|stopped_by = "replay_abort"
+to|stopped_by = "abort"
+finding|member-unknown|binding|group.replay.session.profile.stopped_by
+case|stopped-by-unfit
+from|[group.replay.verb.replay_abort]\neffect = "de_energize"
+to|[group.replay.verb.replay_abort]\neffect = "stimulate"
+finding|session-stop-unfit|binding|group.replay.session.profile.stopped_by
+case|stopped-by-other-group
+from|stopped_by = "replay_abort"
+to|stopped_by = "bus_off"
+finding|session-stop-unfit|binding|group.replay.session.profile.stopped_by
+case|session-name-taken
+from|[group.stats.reading.rate]\n
+to|[group.cyclic.session.send]\neffect = "stimulate"\nresides = "adapter"\nends = "until_stop"\nmax_live = 1\n\n[group.stats.reading.rate]\n
+finding|member-duplicate|binding|group.cyclic.session.send
+case|table-columns-missing
+from|type = "table"\ncolumns = [{ name = "at", type = "duration" }, { name = "level", type = "int" }]
+to|type = "table"
+finding|key-missing|structure|group.replay.session.profile.param.file
+case|columns-without-table
+from|[group.cyclic.session.burst.param.length]\ntype = "duration"
+to|[group.cyclic.session.burst.param.length]\ntype = "duration"\ncolumns = [{ name = "at", type = "duration" }]
+finding|key-unknown|structure|group.cyclic.session.burst.param.length.columns
+case|table-on-verb
+from|[verb.send.param.data]\ntype = "bytes"
+to|[verb.send.param.data]\ntype = "table"\ncolumns = [{ name = "at", type = "duration" }]
+finding|value-type|structure|verb.send.param.data.type
+case|artifact-media
+from|media = "application/octet-stream"
+to|media = "octet-stream"
+finding|value-type|structure|verb.dump.artifacts[0].media
+case|artifact-bytes-zero
+from|max_bytes = 1048576
+to|max_bytes = 0
+finding|value-type|structure|verb.dump.artifacts[0].max_bytes
+case|artifact-name-twice
+from|artifacts = [{ name = "dump", media = "application/octet-stream", max_bytes = 1048576 }]
+to|artifacts = [{ name = "dump", media = "application/octet-stream", max_bytes = 1048576 }, { name = "dump", media = "text/plain", max_bytes = 1024 }]
+finding|member-duplicate|binding|verb.dump.artifacts[1].name
+case|artifact-on-reading
+from|values = ["on", "off"]\norigin = "setpoint_readback"
+to|values = ["on", "off"]\norigin = "setpoint_readback"\nartifacts = [{ name = "dump", media = "text/plain", max_bytes = 1024 }]
+finding|key-unknown|structure|reading.state.artifacts
+case|aggregate-of-level
+from|aggregate = { of = "frame", over = "window" }
+to|aggregate = { of = "state", over = "window" }
+finding|aggregate-invalid|binding|group.stats.reading.rate.aggregate.of
+case|aggregate-of-unknown
+from|aggregate = { of = "frame", over = "window" }
+to|aggregate = { of = "frames", over = "window" }
+finding|member-unknown|binding|group.stats.reading.rate.aggregate.of
+case|aggregate-over-not-duration
+from|aggregate = { of = "frame", over = "window" }
+to|aggregate = { of = "frame", over = "id" }
+finding|aggregate-invalid|binding|group.stats.reading.rate.aggregate.over
+case|aggregate-over-unknown
+from|aggregate = { of = "frame", over = "window" }
+to|aggregate = { of = "frame", over = "span" }
+finding|param-unknown|binding|group.stats.reading.rate.aggregate.over
+case|aggregate-filter-unknown
+from|[group.stats.reading.rate.param.id]\ntype = "int"\nfilter = "id"
+to|[group.stats.reading.rate.param.id]\ntype = "int"\nfilter = "ident"
+finding|field-unknown|binding|group.stats.reading.rate.param.id.filter
+case|aggregate-on-event
+from|class = "event"\norigin = "measured"\ndefault_field = "data"
+to|class = "event"\norigin = "measured"\ndefault_field = "data"\naggregate = { of = "frame", over = "id" }
+finding|aggregate-invalid|binding|reading.frame.aggregate
+case|secret-default
+from|[verb.unlock.param.key]\ntype = "secret"
+to|[verb.unlock.param.key]\ntype = "secret"\ndefault = "0000"
+finding|key-conflict|structure|verb.unlock.param.key.default
+case|secret-limit
+from|[verb.unlock.param.key]\ntype = "secret"
+to|[verb.unlock.param.key]\ntype = "secret"\nlimit = "period"
+finding|key-conflict|structure|verb.unlock.param.key.limit
+case|secret-field
+from|[reading.frame.field.dlc]\ntype = "int"
+to|[reading.frame.field.dlc]\ntype = "secret"
+finding|value-type|structure|reading.frame.field.dlc.type
+case|sensitive-not-bool
+from|sensitive = true
+to|sensitive = "yes"
+finding|value-type|structure|reading.seed.sensitive
+case|max-rate-zero
+from|max_rate = "1 kHz"
+to|max_rate = "0 kHz"
+finding|value-type|structure|stream.log.max_rate
+case|max-rate-dimension
+from|max_rate = "1 kHz"
+to|max_rate = "1 ms"
+finding|dimension-mismatch|structure|stream.log.max_rate
+case|twin-session-unknown
+from|[twin.session.periodic]
+to|[twin.session.repeat]
+finding|twin-name-unknown|binding|twin.session.repeat
+case|twin-lasts-until-stop
+from|every = "{period}"\nemit = { frame = { id = "{id}", data = "{data}" } }
+to|every = "{period}"\nlasts = "1 s"\nemit = { frame = { id = "{id}", data = "{data}" } }
+finding|key-unknown|structure|twin.session.periodic.lasts
+case|twin-lasts-missing
+from|lasts = "{length}"\n
+to|
+finding|key-missing|structure|twin.session.burst
+case|twin-every-param
+from|every = "{period}"\nlasts = "{length}"
+to|every = "{rate}"\nlasts = "{length}"
+finding|twin-name-unknown|binding|twin.session.burst.every
+case|twin-count-word
+from|fields = { sent = { count = "ticks" } }
+to|fields = { sent = { count = "frames" } }
+finding|value-type|structure|twin.session.periodic.fields.sent.count
+case|twin-aggregate-word
+from|{ aggregate = "count" }
+to|{ aggregate = "mean" }
+finding|value-type|structure|twin.reading.rate.fields.count.aggregate
+case|twin-aggregate-field
+from|{ aggregate = "max", field = "dlc" }
+to|{ aggregate = "max", field = "size" }
+finding|twin-name-unknown|binding|twin.reading.rate.fields.max_dlc.field
+case|twin-aggregate-not-aggregate
+from|[twin.reading.state]\nvalue = "state"
+to|[twin.reading.state]\nfields = { state = { aggregate = "count" } }
+finding|value-type|structure|twin.reading.state.fields.state
+case|twin-secret-param
+from|[twin.reading.state]
+to|[twin.verb.unlock]\nset = { state = "{key}" }\n[twin.reading.state]
+finding|twin-name-unknown|binding|twin.verb.unlock.set.state
+case|twin-device-session-without-stop
+from|[twin.session.burst]
+to|[twin.session.profile]\nlasts = "1 s"\n[twin.session.burst]
+finding|twin-incomplete|binding|twin

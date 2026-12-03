@@ -82,13 +82,21 @@ AI 에이전트가 앱을 조작한다(소유자의 요구와 세 답, 주도 �
 - **슬롯 줄의 오류(판정 J192, J194).** 슬롯 끝까지 미루는 것은 판정의 실패뿐이다. 슬롯 줄의 오류는 그 자리에서 슬롯을 끊고 정리로 가며, 남은 동작은 나가지 않는다([6.7절](06-script-format.md#67-판정과-실패-처리)).
 - **화면(SLOT-G, 판정 J198).** 계획 보기(단계 보기, 다이어그램)는 명목 구간만 그린다. 넘김 「슬롯 시간 넘김 · 양 · 늦은 것」은 기록을 보이는 결과 보기와 실행 패널에만 있다(계획과 기록을 섞지 않는다). 완성은 줄 끝 낱말 `at end`를 내지 않는다(`for`, `timeout`과 같다).
 
+3단계 계약 1: 세션 자원, 집계, 아티팩트, 비밀의 선언과 언어(소유자 답 J113의 3·4, 판정 J199, 리뷰 요청 R-08·R-09, 계약 변경 P3-C1, 2026-12-03, [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md), [ADR 0062](../adr/0062-secrets-and-masking.md)):
+
+- **세션.** 타입의 넷째 멤버 `[group.<g>.session.<s>]`(효과 등급, `resides`, `ends`, `max_live`, `update`, 필드, `stopped_by`, `artifacts`)다. 테스트는 `start … as h`로 시작하고 새 키워드 `update h`(34개)로 선언한 인자를 바꾸며, 핸들 읽기 `h.state`·`h.<필드>`(새 꼴 없이 `역할.읽기` 자리, 핸들 이름은 역할 이름과 같을 수 없다)로 상태를 기다리고 `stop h`로 멈춘다. 상태 낱말은 다섯이고 `unknown`은 모름이다. 엔진은 시작 전에 정지를 안전 계획에 싣고 안전 순서에서 세션을 먼저 멈춘다([2장](02-domain-model.md), [3장](03-device-types.md), [5장](05-command-model.md), [6장](06-script-format.md)).
+- **집계, 아티팩트, 잡기.** 레벨 읽기의 `aggregate = { of, over }`(근거 `basis`, 잃거나 덮지 못하면 판정 불가), 동작·세션·코드 명령의 `artifacts`(선언 밖은 받지 않음, 호스트가 다시 잼), 스트림의 `max_rate`와 줄 상한을 넘길 잡기의 경고, 쌍둥이의 세션과 집계 원시 넷. 세션의 표 파일 인자는 커밋된 표만 받는다(Q2). 13장의 「벤더 DLL이 필요한 CAN 인터페이스」는 제품이 싣는 지원의 제외다(Q6).
+- **비밀.** 인자 타입 `secret`, `$secret.<이름>`, 민감한 읽기 `sensitive`, 흐름 검사(`secret-literal`, `secret-flow`). 값은 이 PC의 사용자별 저장소에 사람만 넣고 전송 밖에서는 표지다. L-SECRET-DERIVED([13장](13-risks-and-exclusions.md)).
+- **팩 프로세스의 시작(J199).** 코드 명령 팩의 프로세스는 실행을 시작할 때 띄우고, 명령 호출의 기한은 `command.run`부터 센다([4장](04-packs.md)).
+- 계약 문서는 각 크레이트 문서의 「P3-C1」 절이고 손 기준은 `fixtures/s15/session/`이다. 전송 묶음 E, `basis`, 아티팩트, 기록 판 7, 팩 프로세스의 바이트는 P3-C2, 적합성은 P3-C3, 제어 통로·비밀 저장소·`ux.md`는 P3-C4다. 구현은 P3-N1(G 차선)부터다.
+
 리뷰 문서 둘의 반영(소유자 J157, J161, 주도 세션, 2026-12-02~03):
 
 - **외부 CSV의 관례.** 머리 `Timeout`은 `WindowTime`과 같은 열이고, `TC#`·`Sequence`는 0과 `0x`를 받는다. 대응표 판 3의 `[roles]`가 이름 규칙 밖의 채널 철자를 역할에 잇고, 대응표는 선택된 레지스트리의 어느 타입이든 가리킨다([ADR 0066](../adr/0066-external-csv-conventions.md)). 구현은 꾸러미 REV-CSV1이다.
 - **디버거 팩의 적합성 상대.** RSP 디버거 팩은 장비 없이 가상 타깃 상대로 `hbs pack test`를 지난다. TRACE32는 상대 없이 관찰만이다(소유자 답 Q4). gdb 드라이버는 정지를 확인한 세션이면 질의의 답을 잃은 뒤에도 `disconnect`를 쓴다([ADR 0068](../adr/0068-debugger-conformance-peer.md)). 계약은 꾸러미 REV-DBG-C, 구현은 REV-DBG-N(별도 검토)이다.
 - **정적 C 런타임(REV-CRT, 판정 J170).** MSVC 대상의 실행 파일은 C 런타임을 정적으로 링크한다(`.cargo/config.toml`). 앱 실행 폴더와 포터블 ZIP은 VC++ 재배포 패키지 없이 돌고, `ops\package-app`이 VC++ 런타임이나 UCRT의 DLL을 가져오는 실행 파일을 거부한다.
 - **팩 거부의 다음 할 일(REV-HINT, PKG-HINT-G, 판정 J172, J179).** 팩 설치·허용·개발 중·시험의 거부 글 뒤에 다음 할 일(실제 팩 자리와 칠 명령)이 붙는다. 글의 원천은 순수 `hbs_schema::next_step` 하나이고, 명령줄, 엔진의 `pack.manage`, 팩 관리자의 꺼진 단추 이유가 함께 쓴다.
-- R-08·R-09는 3단계에서 한다. PowerShell 실행 정책이 AllSigned인 PC에서도 서명 인증서 없이 도는 gate(E, 소유자 답 「cmd로 가능하게」, 온전한 gate)는 2단계 화면 꾸러미 뒤에 E-C와 E-1~E-4로 하나씩 한다(판정 J123, J161의 Q5).
+- R-08·R-09는 3단계에서 한다(계약 1은 위의 P3-C1). PowerShell 실행 정책이 AllSigned인 PC에서도 서명 인증서 없이 도는 gate(E, 소유자 답 「cmd로 가능하게」, 온전한 gate)는 2단계 화면 꾸러미 뒤에 E-C와 E-1~E-4로 하나씩 한다(판정 J123, J161의 Q5).
 
 ## 설계가 바뀌는 방식
 

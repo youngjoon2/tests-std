@@ -43,6 +43,9 @@ mod expr;
 mod fault;
 mod reply;
 mod run;
+// The twin's sessions and aggregate primitives (contract change P3-C1, ADR 0061): answers and
+// skeleton calls.
+pub mod session;
 mod setup;
 mod world;
 

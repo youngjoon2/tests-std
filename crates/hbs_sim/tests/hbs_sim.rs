@@ -48,6 +48,7 @@ mod reading_cases;
 mod refusals;
 mod s2_surface;
 mod scenarios;
+mod session_skeleton;
 mod settling;
 mod shipped_supply;
 mod start;

@@ -1,0 +1,9 @@
+hbs-diag 1
+6:3 error syntax line-invalid 130..136
+7:3 error syntax line-invalid 139..160
+8:3 error syntax line-invalid 163..187
+9:3 error syntax line-invalid 190..220
+13:7 error structure child-not-allowed 309..331
+16:7 error structure child-not-allowed 370..392
+17:3 error syntax line-invalid 395..417
+18:3 error syntax line-invalid 420..451

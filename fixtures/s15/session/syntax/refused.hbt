@@ -1,0 +1,19 @@
+hbt 1
+uses rig.bus bus
+
+test Script findings of update and secrets
+  start bus.periodic id=0x100 data=hex"01" period=10ms as hb
+  update
+  update 5 data=hex"02"
+  update hb.x data=hex"02"
+  update hb data=hex"02" for 1 s
+  bus.send id=0x100 data=hex"01"
+    within 10 ms
+      expect bus.frame id=0x100
+      update hb data=hex"03"
+  step In a slot
+    slot 10 ms
+      update hb data=hex"04"
+  bus.unlock key=$secret
+  bus.unlock key=$secret.diag.key
+  stop hb

@@ -926,3 +926,16 @@ Language::label(english, korean)은 정적 두 언어 문구를 선택한다. Lo
   - 거부마다의 글: `outside_places(reason, &Pack, user_folder, &Project, Verb)`(두 자리 밖. `user_folder`는 사용자 자리의 `<id>\<판>`이고 `Develop`에는 쓰지 않는다), `not_permitted(reason, &Pack, in_project)`, `development_needs_project(reason, &Pack, &Project)`, `interpreter(reason, &Pack, Verb)`, `confirmation(reason, id)`, `installed(reason, &Pack, folder)`. 글의 표는 `hbs_cli.md`의 「꾸러미 REV-HINT」다.
 - **손 기준.** `src/next_step/cases.txt`: 명령줄과 팩 관리자가 모두 만나는 거부의 사례 아홉과 그 다음 할 일(두 언어)을 손으로 쓴 표다. 사례마다의 상황(팩 id, 판, 사용자 자리, 프로젝트, 폴더)이 머리 주석에 있다. 이 크레이트, `hbs_cli`, `hbs_view_packs`의 시험이 이 한 표를 읽는다.
 - **시험.** `src/next_step/tests.rs`의 `each_case_of_the_shared_table_is_the_step_after_the_reason`(표의 사례마다 두 언어, 이유가 앞에 그대로), `the_command_line_s_own_steps_name_the_folder_as_one_argument`(명령줄만의 두 글: 허용 기록 없음과 같은 판 다시 설치, 빈칸 경로의 따옴표).
+## P3-C1 · 비밀의 값 타입 (계약 변경 P3-C1, ADR 0062)
+
+[ADR 0062](../adr/0062-secrets-and-masking.md)의 이 크레이트 몫이다. 6절의 값 타입에 갈래 하나를 더한다.
+
+```rust
+#[non_exhaustive] pub enum ValueType { /* 6절 그대로 */ Secret }   // P3-C1이 끝에 더했다
+impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // Secret은 "secret"
+```
+
+- **뜻.** 비밀로 다루는 값을 받는 인자의 타입이다. 타입 낱말은 `secret`이고(타입 파일의 인자, 그룹의 `param`, 코드 명령의 인자, 드라이버의 `settings` 스키마), 어디에 쓸 수 있는지는 [hbs_catalog.md](hbs_catalog.md)와 [hbs_plan.md](hbs_plan.md)의 「P3-C1」이다.
+- **값은 없다.** 이 크레이트의 `Value`에는 비밀의 갈래가 없다: 순수 계층(계획, 엔진, 기록)은 비밀의 값을 갖지 않고 이름만 갖는다(계획의 `SecretSource`). 값은 호스트가 호출 직전에 이 PC의 저장소에서 풀어 전송에만 싣는다(P3-C2, P3-C4). 기록과 전송의 표지(`{"secret":"<이름>"}`)는 P3-C2다.
+- **모양 바뀜.** `ValueType`은 `#[non_exhaustive]`라서 이 크레이트 밖의 `match`는 깨지지 않는다(그들은 이미 와일드카드 갈래를 가진다). 이 크레이트 안의 빠짐없는 `match`는 `declaration` 하나이고 함께 고쳤다. P3-C1 뒤 이 갈래를 짓는 곳은 아직 없다(복호기와 결합은 `secret`을 모른다): 와일드카드 갈래가 이 갈래를 받는 자리는 P3-N1이 훑어 정하고 보고한다.
+- **시험.** `src/value.rs`의 단위 시험 `a_secret_is_declared_with_its_word`(낱말 `secret`, `Text`와 다른 타입).

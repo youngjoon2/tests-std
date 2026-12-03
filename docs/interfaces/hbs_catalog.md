@@ -2106,3 +2106,160 @@ CALC-N1(구현함): 넓힌 선언의 표마다 행마다(`hbs_catalog`의 `tests
 - **대응표 판 4.** `version = 4`는 판 3의 모든 키를 받고 기대의 `observe`에 `"absent"`를 더한다(`scenario-csv.md`의 「대응표 판 4」). 표면은 SLOT-N3이 더한다: `CsvKind::Absent`(철자 `absent`), 선언 오류의 원인 `absent / expected`(`expected`, `expected_min`, `expected_max`를 이음)와 `absent / event`(읽기가 사건이 아님, 레지스트리로 본다), 최상위 오류의 글 `Expected version 1, 2, 3 or 4 and known root keys` / `판 1, 2, 3, 4와 선언된 최상위 키가 필요함`. 판 1~3의 `absent`는 원인 `kind / observe`다. SLOT-C 뒤 SLOT-N3 전의 복호기는 판 4를 모르는 판으로 거부했다. SLOT-N3이 표면을 더했다: `CsvKind::Absent`, 판 4(`version = 4`는 판 3처럼 `[roles]`도 받는다), 원인 `absent / expected`(진단 범위는 `params`의 값), 최상위 글의 넷째 판. `absent / event`는 레지스트리가 있는 변환이 그 항목의 행에 낸다(`hbs_plan::scenario_csv`, 세부 `<첫 별칭> · absent / event`).
 - **손 기준.** `fixtures/s13/slot/csv/slot-map.toml`(판 4, 받음), `absent-expected-map.toml`(판 4, `absent / expected`), `absent-v3-map.toml`(판 3의 `absent`, `kind / observe`). 시험은 SLOT-N3의 `tests/csv_map`의 `version_4_takes_an_absence_with_its_filters_only`다(손 나무가 손 명령으로 복호되고, 두 파일이 그 원인으로 거부되며, 판 1~3의 `absent`와 범위를 잇는 `absent`도 거부된다).
 - **고정물(SLOT-N3).** `fixtures`에 `TEXT_CSV_SLOT_MAP`, `tree_csv_slot_map`, `csv_slot_commands`, `registry_csv_slot`(std의 여섯 타입과 대응표만 가진 팩 `slots`의 판 4 대응표), `registry_csv_slot_with`(명령을 더함), `TEXT_CSV_ABSENT_EXPECTED_MAP`과 `tree_csv_absent_expected_map`, `TEXT_CSV_ABSENT_V3_MAP`과 `tree_csv_absent_v3_map`을 더했다. 모두 손으로 만든 값이고 TOML 읽기를 부르지 않는다.
+
+## P3-C1 · 세션, 집계 읽기, 아티팩트, 비밀 인자의 선언 (계약 변경 P3-C1, ADR 0061, ADR 0062)
+
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 이 크레이트 몫이다(설계 3장). 타입 파일이 넷째 멤버 종류 세션, 집계 읽기, 아티팩트, 민감한 읽기, `secret`·`table` 인자, 스트림의 `max_rate`, 쌍둥이의 세션과 집계 원시를 선언한다. 언어의 꼴은 [hbs_script.md](hbs_script.md) 33절, 결합과 정적 검사는 [hbs_plan.md](hbs_plan.md)의 「P3-C1」, 쌍둥이의 뜻은 [hbs_sim.md](hbs_sim.md)의 「P3-C1」이다. 전송(묶음 E), 집계의 근거 `basis`, 아티팩트의 결과와 기록(판 7), 매니페스트의 코드 명령 `artifacts`는 P3-C2다. 구현은 꾸러미 P3-N1이다.
+
+### 표면
+
+이 꾸러미(P3-C1)가 둔 것(`hbs_catalog::session`, 평범한 자료):
+
+```rust
+pub const MAX_LIVE_SESSIONS: u32 = 16;            // max_live의 위 끝
+pub const MAX_ARTIFACT_BYTES: u64 = 1 << 30;      // max_bytes의 위 끝(1 GiB)
+pub const MAX_TABLE_ROWS: u32 = 100_000;          // 표 파일의 행
+pub const STATE: &str = "state";                  // 핸들 읽기 h.state의 필드 이름
+pub enum SessionState { Running, Finished, Failed, Stopped, Unknown }   // + Copy, Hash. as_str, parse, ALL
+pub fn state_field() -> ReadingField;             // 진짜: 필드 state, 열거 다섯, not_known [unknown]
+pub enum Resides { Adapter, Device }              // + Copy. as_str
+pub enum Ends { UntilStop, ByItself }             // + Copy. as_str
+pub struct Session { pub name: Name, pub group: Option<Name>, pub effect: EffectClass, pub resides: Resides,
+    pub ends: Ends, pub max_live: u32, pub params: Vec<Param>, pub update: Vec<Name>, pub fields: Vec<SessionField>,
+    pub poll_period: Option<Nanos>, pub stopped_by: Option<Name>, pub tables: Vec<TableParam>,
+    pub artifacts: Vec<ArtifactDecl>, pub title: Option<String>, pub help: Option<String> }
+pub struct SessionField { pub field: ReadingField, pub origin: Origin }
+pub struct TableParam { pub param: Name, pub columns: Vec<TableColumn> }
+pub struct TableColumn { pub name: Name, pub value_type: ValueType }
+pub struct Aggregate { pub of: Name, pub over: Name }
+pub struct ArtifactDecl { pub name: Name, pub media: String, pub max_bytes: u64 }
+pub struct TwinSession { pub session: Name, pub every: Option<TwinExpr>, pub lasts: Option<TwinExpr>,
+    pub set: Vec<(Name, TwinExpr)>, pub emit: Vec<TwinEmit>, pub fields: Vec<(Name, TwinSessionValue)> }
+pub enum TwinSessionValue { Expr(TwinExpr), Ticks }
+pub enum TwinAggregate { Count, Min { field: Name }, Max { field: Name }, MaxGap }
+pub struct ResourceDecls { pub sessions: Vec<Session>, pub aggregates: Vec<(Name, Aggregate)>,
+    pub sensitive: Vec<Name>, pub verb_artifacts: Vec<(Name, Vec<ArtifactDecl>)>,
+    pub max_rates: Vec<(Name, Quantity)>, pub twin_sessions: Vec<TwinSession>,
+    pub twin_aggregates: Vec<(Name, Vec<(Name, TwinAggregate)>)> }      // + Default
+impl ResourceDecls { pub fn none() -> Self; pub fn session(&self, &Name) -> Option<&Session>;
+    pub fn aggregate(&self, &Name) -> Option<&Aggregate>; pub fn is_sensitive(&self, &Name) -> bool; }   // 진짜
+pub enum ResourceError { NotInThisStage }                                // P3-N1이 없앤다
+pub fn decode_resources(tree: &Tree, units: &UnitTable) -> Result<ResourceDecls, ResourceError>;   // 골격
+```
+
+- 파생 trait은 2절 그대로(`Clone, Debug, PartialEq, Eq`)이고 표시한 것은 더 있다.
+- P3-C1 뒤의 복호기는 새 키를 모른다: `session`, `aggregate`, `artifacts`, `sensitive`, `max_rate`, 쌍둥이의 `session`은 `key-unknown`, 낱말 `secret`·`table`과 쌍둥이 읽기의 집계 필드(`{ aggregate = … }`)는 `value-type`, 레벨 읽기의 인자의 `filter`는 `key-unknown`이다. 그런 파일은 값을 내지 않는다(5.4절).
+
+**P3-N1이 더하는 것.** 레지스트리 모델의 멤버 하나 `DeviceType::resources: ResourceDecls`(복호기가 채운다. 새 키가 없는 파일은 `ResourceDecls::none()`). 멤버를 하나로 둔 까닭은 W-3이다: `Reading`, `Verb`, `Param`, `Stream`, `Twin`의 구조체 글자가 여러 크레이트에 있어(16.1절, 26.3절의 `span`과 같은 까닭) 멤버마다 더하면 그 크레이트가 모두 깨진다. `DeviceType`의 글자가 있는 곳(글자 훑기로 본 크레이트: `hbs_cli`, `hbs_engine`, `hbs_knowledge_mcp`, `hbs_plan`, `hbs_sim`, `hbs_view_monitor`, `hbs_wire`)은 같은 변경에서 `ResourceDecls::none()`을 채운다. `CatalogKind`의 끝에 아래 「진단」의 두 종류. `decode_resources`의 본문(그 값이 `DeviceType::resources`다)과 `ResourceError`의 삭제. 빌더(`fixtures::device_type`)는 `none()`을 채운다.
+
+### 타입 파일의 키 (16.5절에 더함)
+
+**세션** `[session.<s>]`, `[group.<g>.session.<s>]`(뿌리와 그룹 표의 새 키 `session`):
+
+| 키 | TOML | 필수 | 내용 |
+|---|---|---|---|
+| `effect` | 문자열 | 예 | 효과 등급 철자 하나(`Always`). `de_energize`와 표 꼴(`{ toward_safe, otherwise }`)은 `value-type`: 세션은 어느 역할에서도 안전 쪽 동작이 아니다 |
+| `resides` | 문자열 | 예 | `adapter`, `device`. 다른 글은 `value-type` |
+| `ends` | 문자열 | 예 | `until_stop`, `self`. 다른 글은 `value-type` |
+| `max_live` | 정수 | 예 | 1~`MAX_LIVE_SESSIONS`(16). 밖이면 `value-type`. 끝점(채널마다의 타입이면 채널)마다 동시에 사는 이 선언의 세션 수다 |
+| `param` | 표 | 아니오 | 인자 이름마다 인자 표(16.5절). 세션의 인자만 `type = "table"`을 받는다(아래) |
+| `update` | 문자열 배열 | 아니오 | 도는 중에 바꿀 수 있는 인자: 이 세션의 인자(`param-unknown`), 겹치면 뒤의 것이 `member-duplicate` |
+| `field` | 표 | 아니오 | 필드 이름마다 필드 표: 16.5절의 필드 꼴(`unit`, `values`, `type` 가운데 하나, `limit`, `not_known`)에 `origin`(필수, 출처 철자, `origin-unknown`)을 더한다. 이름 `state`는 `member-duplicate`(핸들 읽기 `h.state`의 자리) |
+| `poll_period` | 문자열 | 필드가 있으면 예 | 4.3절의 시간. 필드가 없으면 `key-unknown`, 있는데 없으면 세션 표의 `key-missing` |
+| `stopped_by` | 문자열 | `resides = "device"`이면 예 | 이 타입의 동작(`member-unknown`). 아래 「멈추는 동작」 |
+| `artifacts` | 표 배열 | 아니오 | 아래 「아티팩트」 |
+| `title`, `help` | 문자열 | 아니오 | 없으면 제공 안 됨 |
+
+- 세션은 동작, 읽기, 스트림과 한 이름공간이다(16.1절의 불변식에 더함. 겹치면 `member-duplicate`, 범위는 뒤의 세션 표의 키).
+- **멈추는 동작**(`session-stop-unfit`). `resides = "device"`인 세션은 `stopped_by`를 가진다: 그 동작은 같은 그룹(둘 다 기본이거나 같은 그룹)이고, 모든 역할에서 `de_energize`(`Always(DeEnergize)`, 또는 `BySafeSide`의 두 쪽이 다 `DeEnergize`)이며, 매개변수가 없다. 없으면 `resides` 값에, 맞지 않으면 `stopped_by` 값에 `session-stop-unfit`이다. `resides = "adapter"`인 세션의 `stopped_by`도 그 값에 `session-stop-unfit`이다(어댑터와 함께 끝나는 세션에는 멈추는 동작이 따로 없다). 그 동작은 엔진이 안전 계획에 싣고 safe-only 재시작 뒤의 `device.safe`가 보낸다(P3-C2). 26.2절의 `released_by` 규칙과 따로다: 세션은 동작이 아니다.
+
+**표 인자** `type = "table"`(세션의 인자만, 그 밖의 인자는 `value-type`): 키 `columns`(필수, 없으면 인자 표의 `key-missing`)와 `help`만 받는다. 그 밖의 인자 키(`default`, `range`, `limit`, `filter`, `primary`)는 `key-conflict`다. `columns`는 하나 이상 열여섯 이하의 `{ name, type }` 표 배열이고, `name`은 이름(`name-invalid`, 겹치면 `member-duplicate`), `type`은 양의 차원 낱말, `duration`, `int`, `bool`, 열거(`(a|b)`)다(그 밖은 `value-type`). `columns`는 `table`이 아닌 인자에서 `key-unknown`이다.
+
+- 표 파일(ADR 0061 결정 7): 값은 `'경로'`(그 경로를 적은 파일의 폴더 기준, 구분자 `/`)이고 프로젝트에 커밋된 UTF-8 CSV다. 첫 행은 열 이름을 선언 차례 그대로 쉼표로 이은 것이고, 나머지 행은 칸마다 그 열 타입의 `.hbt` 값 꼴(따옴표 없는 꼴: 양 `100ms`, 수, `0x`, `true`/`false`, 열거 낱말)이며, 행은 `MAX_TABLE_ROWS`까지다. 파일의 바이트를 실행 입력과 다이제스트에 싣는 것은 P3-C2, 그 꼴을 보는 결합의 검사는 `hbs_plan.md`의 「P3-C1」(`table-file-invalid`)이다.
+
+**비밀 인자** `type = "secret"`(ADR 0062): 동작, 세션, 스트림의 인자에서 받는다. 읽기의 인자, 필드, 출력, 쌍둥이의 표와 상태 변수에서는 `value-type`이다. `default`, `range`, `limit`, `filter`와 함께면 뒤의 키가 `key-conflict`다(타입 파일에 비밀의 글자가 서지 않는다). `primary`는 받는다. 값 타입은 `ValueType::Secret`이다([hbs_schema.md](hbs_schema.md)의 「P3-C1」).
+
+**읽기**(16.5절의 읽기 표에 더함):
+
+| 키 | TOML | 필수 | 내용 |
+|---|---|---|---|
+| `aggregate` | 표 | 아니오 | `{ of, over }`, 둘 다 필수인 이름(`key-missing`, `name-invalid`, 그 밖의 키는 `key-unknown`). 아래 「집계」 |
+| `sensitive` | 참거짓 | 아니오 | 참이면 민감한 읽기(ADR 0062). 다른 꼴은 `value-type`. 없으면 거짓 |
+
+- **집계**(`aggregate-invalid`). 집계 읽기는 레벨이다(`class = "level"`, 아니면 `aggregate` 키에 `aggregate-invalid`이고 그 안을 더 보지 않는다). 파생 읽기의 `from`, `extract`와 함께면 `key-conflict`다. `of`는 이 타입의 읽기(`member-unknown`)이고 사건 읽기이며 파생이 아니다(아니면 `of` 값에 `aggregate-invalid`). `over`는 이 읽기의 인자(`param-unknown`)이고 그 타입이 `duration`이다(아니면 `over` 값에 `aggregate-invalid`). 집계 읽기의 인자에는 `filter`를 쓸 수 있고 그 값은 `of` 읽기의 필드다(`field-unknown`). 필드는 16.5절의 꼴 그대로다(`count`는 `int`, 틈은 시간, 최소와 최대는 사건 필드의 타입이라는 맞춤은 쌍둥이의 원시가 본다).
+- 집계 읽기의 답(전송의 `basis`)과 판정 규칙(잃은 표본, 덮지 못한 구간은 판정 불가)은 P3-C2와 엔진(P3-N2)의 것이다.
+
+**스트림**(16.5절의 스트림 표에 더함): `max_rate`(문자열, 선택). 4.3절의 시간과 같은 표로 읽는 양이고 차원은 진동수다(`dimension-mismatch`). 0이면 `value-type`. 계획의 `capture-lines-exceeded`가 쓴다.
+
+**아티팩트** `artifacts = [{ name, media, max_bytes }]`: 동작 표와 세션 표에서 받는다(읽기, 스트림, 그룹, 쌍둥이 표에서는 `key-unknown`). 표 배열이고 원소마다 셋 다 필수다(원소의 `key-missing`, 그 밖의 키는 `key-unknown`, 표가 아닌 원소는 `value-type`).
+
+- `name`: 이름(`name-invalid`). 한 멤버 안에서 겹치면 뒤의 것이 `member-duplicate`다.
+- `media`: `<type>/<subtype>` 꼴의 글, 두 조각 모두 `[A-Za-z0-9!#$&^_.+-]`의 글자 하나 이상(RFC 6838의 이름 글자). 아니면 `value-type`. 그 뜻을 읽지 않는다.
+- `max_bytes`: 정수 1~`MAX_ARTIFACT_BYTES`. 밖이면 `value-type`.
+- 코드 명령의 `artifacts`는 매니페스트(`hbs_bench`)의 키이고 P3-C2가 같은 꼴로 적는다.
+
+### 쌍둥이 (16.6절에 더함)
+
+**세션** `[twin.session.<s>]`(쌍둥이 표의 새 키 `session`): `<s>`는 이 타입의 세션(`twin-name-unknown`).
+
+| 키 | TOML | 내용 |
+|---|---|---|
+| `every` | 문자열 | 틱의 주기: 식 `{p}`(그 세션의 `duration` 인자, 아니면 `twin-name-unknown`) 또는 0보다 큰 시간 리터럴(아니면 `value-type`). 없으면 틱이 없다 |
+| `lasts` | 문자열 | `every`와 같은 꼴. `ends = "self"`인 세션에 필수(없으면 그 표의 `key-missing`), `until_stop`인 세션에서는 `key-unknown` |
+| `set` | 표 | 틱마다 상태 변수에 대입(16.6절의 식, `twin-name-unknown`) |
+| `emit` | 표 | 틱마다 내는 사건(16.6절의 `emit`) |
+| `fields` | 표 | 세션의 필드(`twin-name-unknown`)마다 식(16.6절) 또는 `{ count = "ticks" }`(시작 뒤의 틱 수. 다른 낱말은 `value-type`) |
+
+- 세션 식의 `{p}`는 그 세션의 인자다. `secret` 인자는 쌍둥이의 식에 쓸 수 없다(`twin-name-unknown`, 동작의 `{p}`도 같다: 시뮬레이션은 비밀의 값을 모른다, ADR 0062 결정 8).
+- 쌍둥이 선언이 없는 세션은 시뮬레이션할 수 없다(사전 점검, `hbs_plan.md`의 「P3-C1」).
+- **완전성**(16.9절에 더함). 쌍둥이가 `resides = "device"`인 세션을 선언하면 그 `stopped_by` 동작의 `[twin.verb.<동작>]`도 있어야 한다. 없으면 `twin-incomplete`(범위는 `twin` 키).
+
+**집계 원시**: 쌍둥이 읽기 표 `[twin.reading.<r>]`에서 `r`이 집계 읽기이면 `fields`만 받고(`when`, `value`, `case`, `otherwise`는 `key-conflict`) 필드마다 `{ aggregate = "<낱말>" }` 또는 `{ aggregate = "<낱말>", field = "<사건 필드>" }`를 쓴다.
+
+| 낱말 | `field` | 필드의 타입 | 값 |
+|---|---|---|---|
+| `count` | 없음(`key-unknown`) | `int` | 창 안의 항목 수 |
+| `min`, `max` | 필수(`of` 읽기의 필드, `twin-name-unknown`) | 그 사건 필드의 타입 | 그 필드를 가진 창 안 항목의 최소, 최대. 없으면 값이 없다 |
+| `max_gap` | 없음 | 시간 | 창의 시작, 항목들, 창의 끝 사이의 가장 긴 틈 |
+
+- 다른 낱말, 맞지 않는 타입은 `value-type`이다. 집계 읽기가 아닌 읽기의 `fields`에 이 꼴을 쓰면 `value-type`이다(지금처럼 식이 아니다).
+- 뜻(창, 거르기, 한도 있는 이력, 근거)은 [hbs_sim.md](hbs_sim.md)의 「P3-C1」이다.
+
+### 이름 참조 (16.10절에 더함)
+
+| 쓰인 곳 | 가리켜야 하는 것 | 아니면 |
+|---|---|---|
+| 세션의 `update` 원소 | 그 세션의 인자 | `param-unknown` |
+| 세션의 `stopped_by` | 이 타입의 동작, 그리고 「멈추는 동작」의 규칙 | `member-unknown`, `session-stop-unfit` |
+| 읽기의 `aggregate.of` | 이 타입의 파생이 아닌 사건 읽기 | `member-unknown`, `aggregate-invalid` |
+| 읽기의 `aggregate.over` | 그 읽기의 `duration` 인자 | `param-unknown`, `aggregate-invalid` |
+| 집계 읽기의 인자의 `filter` | `of` 읽기의 필드 | `field-unknown` |
+| 쌍둥이의 `session` 키 | 이 타입의 세션 | `twin-name-unknown` |
+| 쌍둥이 세션의 `{p}`, `fields`의 키 | 그 세션의 `secret`이 아닌 인자, 그 세션의 필드 | `twin-name-unknown` |
+| 쌍둥이 집계의 `field` | `of` 읽기의 필드 | `twin-name-unknown` |
+
+### 진단 (16.11절의 표에 P3-N1이 더함)
+
+| 이름 | 층 | 무엇 | 범위 |
+|---|---|---|---|
+| `session-stop-unfit` | `binding` | 「멈추는 동작」의 규칙을 어긴 세션 | `resides` 값(멈추는 동작이 없는 device 세션) 또는 `stopped_by` 값 |
+| `aggregate-invalid` | `binding` | 레벨이 아닌 집계 읽기, 사건이 아니거나 파생인 `of`, `duration`이 아닌 `over` | `aggregate` 키, 또는 `of`·`over` 값 |
+
+- 모두 심각도 `error`다. 그 밖의 지적은 1단계와 계약 24의 종류를 같은 뜻으로 쓴다(`key-unknown`, `key-missing`, `key-conflict`, `value-type`, `dimension-mismatch`, `member-duplicate`, `member-unknown`, `param-unknown`, `field-unknown`, `twin-name-unknown`, `twin-incomplete`).
+- 5.1절의 원칙 3(깨진 자리에 대어 보지 않는다)이 그대로다. 예: 레벨이 아닌 집계 읽기는 `aggregate` 키의 지적 하나이고 `of`, `over`를 보지 않는다.
+
+### 레지스트리와 키워드 표
+
+- **멤버 명령**(23.5절). 세션은 완성과 카탈로그가 `start <역할>.` 뒤에 내는 멤버다(스트림과 같은 자리). `CommandDef`에 갈래를 더할지, 스트림의 꼴(`CommandKind::Member`)로 낼지는 P3-N1이 정하고 보고한다. 검색(23.7절)은 세션의 이름, 제목, 도움말을 본다.
+- **제품이 정의하지 않은 세션.** 팩 타입의 세션은 무장에서 `energize` 이상으로 친다(설계 3장의 벤더 동작과 같은 규칙, 엔진 P3-N2). 레지스트리는 그 표지를 지어내지 않는다: 그 판단은 타입의 팩 자리(`PackPlace`)에서 온다.
+- **키워드 표**(25절). P3-N1이 25절의 표에 `update` 줄(`start` 뒤, 설계 6.2절의 차례)을 더한다: 제목 「갱신」, 도움말 「도는 세션의 선언된 인자를 바꾼다. 멈췄다 다시 시작하지 않는다」(영어 글은 P3-N1). P3-C1은 25절의 표를 바꾸지 않았다(`the_table_is_the_one_of_the_description_document`가 표와 상수를 견준다). `KEYWORD_ENTRIES`(34줄)와 `keyword_entry`의 갈래는 P3-N1이 `hbs_script::Keyword::Update`, `hbs_workspace`의 작성 목록 짝과 한 변경에서 더한다(`Keyword`는 이 크레이트와 `hbs_workspace`가 빠짐없이 짝짓는 열거다, 「SLOT-C」의 전례). P3-C1은 `Keyword`에 갈래를 더하지 않는다. 그동안 `tests/keywords`의 `the_keywords_are_those_of_design_6_2_in_its_order`는 설계 6.2의 목록에서 `update`를 빼고 견주고 그 낱말이 목록에 있는지 본다(P3-N1이 그 빼기를 지운다).
+
+### 손 기준과 시험
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s15/session/pack/pack.toml`, `pack/types/bus.type.toml` | 매니페스트 0.1.0, `type = "rig.bus@1"` | 모든 새 키: 세션 셋(`periodic`: adapter·until_stop·`update`·필드, `burst`: adapter·self, `profile`: device·self·`stopped_by`·표 인자·아티팩트), 집계 읽기 `rate`(`filter`, 필드 셋), 동작 `dump`의 아티팩트, `secret` 인자, 민감한 읽기 `seed`, 스트림의 `max_rate`, 쌍둥이 세션 둘과 집계 원시 셋. 시험의 `tree_of`가 읽는 좁은 꼴이다(19.1절) |
+| `fixtures/s15/session/pack/decl.cases` | 첫 줄 `hbs-session-decl 1` | 그 파일을 한 자리 바꾼 사례 마흔여섯과 받는 사례 하나: 종류, 층, 자리(키 경로). 꼴은 파일 머리의 주석이다 |
+
+- P3-C1의 시험(`tests/session_stage`): `the_decoder_of_this_stage_refuses_only_the_new_forms`(지금 복호기는 값을 내지 않고, 지적은 모두 새 꼴의 `key-unknown`·`value-type`이며 새 꼴마다 하나 이상), `the_hand_cases_edit_the_file_once_and_name_written_places`(사례의 바꿈이 한 자리, 종류와 층의 짝, 자리의 끝 키가 바뀐 글에 있음), `the_decoder_of_the_declarations_is_a_skeleton`, `the_words_and_bounds_are_the_contracts`.
+- P3-N1의 시험: `decl.cases`의 사례마다 그 지적(종류, 층, 범위가 가리키는 키)이 나오고 받는 사례는 `ResourceDecls`의 손 값과 같다. `tests/properties`의 키 목록과 값의 불변식에 이 절의 규칙이 든다. `tests/session_stage`는 그 시험으로 바뀐다.
