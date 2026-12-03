@@ -35,7 +35,7 @@ fn bel_is_a_framed_rejection_but_partial_or_unsolicited_bel_loses_association() 
     {
         return;
     }
-    let layout = Layout::new("slcan_can");
+    let layout = Layout::patient("slcan_can");
     let mut p = opened(&layout);
     invoke(&mut p, 4, "state", "ep1", "{}");
     tunnel_write(&mut p, "660d");
@@ -99,7 +99,7 @@ fn interleaved_can_frames_do_not_answer_the_safe_write_or_the_independent_readba
     {
         return;
     }
-    let layout = Layout::new("slcan_can");
+    let layout = Layout::patient("slcan_can");
     let mut p = opened(&layout);
     send(&mut p, 4, Method::DeviceSafe.as_str(), data("safe_request"));
     tunnel_write(&mut p, "430d");
@@ -155,7 +155,7 @@ fn safe_only_skips_bus_on_and_open_refusal_preserves_the_controller_byte() {
     {
         return;
     }
-    let layout = Layout::new("slcan_can");
+    let layout = Layout::patient("slcan_can");
     let mut p = layout.start();
     assert!(initialize(&mut p, &layout.hash).contains(data("has_result")));
     let body = data("open")

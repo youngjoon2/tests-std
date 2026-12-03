@@ -65,7 +65,25 @@ pub(super) fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathB
             .replace("@SPEED@", reported),
     )
     .unwrap();
-    hbs_testkit::peer::journal_path(&exe)
+    let journal = hbs_testkit::peer::journal_path(&exe);
+    warm(&exe, &journal);
+    journal
+}
+
+/// Runs the pack's freshly copied executable once with no input, before the run that launches
+/// it, and removes the journal of that run (package LOAD-10). The product starts the pack's
+/// process inside the deadline of the command's invocation (the call deadline, 5 s, from the
+/// launch: `hbs_link`'s `PackProcess::open`). On a loaded PC that start took most of the 5 s, and
+/// the first start of an executable file just written took longer than a later one. This start
+/// is that first one, outside the deadline; the run's own start stays inside it, so this narrows
+/// the exposure and does not remove it (`hbs_cli.md`, "꾸러미 LOAD-10"). The peer writes nothing
+/// and reads end of input at once: its exit is 0 and its journal is empty.
+fn warm(exe: &Path, journal: &Path) {
+    let started = hbs_testkit::run_bounded(exe, &[], exe.parent().unwrap(), b"", support::PROGRAM);
+    assert_eq!(started.exit_code, Some(0), "{started:?}");
+    assert!(started.stdout.is_empty(), "{started:?}");
+    assert_eq!(fs::read(journal).unwrap(), b"");
+    fs::remove_file(journal).unwrap();
 }
 fn compare(reported: &str, expected: ExitCode) {
     let case = Case::new(&support::case_folder());

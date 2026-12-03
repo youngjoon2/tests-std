@@ -132,3 +132,21 @@ HID·RTU 등 이진 프레이밍은 자발적 스트림 표본을 제공하지 �
 - **뒤에 바뀜(꾸러미 FU3-FIX-C, 독립 리뷰 C-F23).** `listed_files_and_syntax_faults_are_said_in_words`의 값은 모두 손으로 만든다(TS-5). 앞에는 TOML이 아닌 파일의 자리와 파서 원문을 `hbs_files::parse_toml`의 출력에서 가져와 기대 글도 그 출력으로 지었다. 그래서 파서가 빈 원문을 내도 통과했고, 자리 없이 답하면 대상 코드와 상관없는 곳에서 멈췄다.
   - 이제 손으로 만든 `TomlError::Syntax`(자리 없음, `EXAMPLE parser message`)와 `TomlError::InvalidUtf8`로 `not_toml`의 글을 본다. TOML이 아닌 나열 파일의 글은 `syntax`(`<파일>: TOML syntax[ <시작>..<끝>] · parser message: <원문>`, 자리는 파서가 준 때만)가 짓고, 그 글을 손 자리 `3..5`로 본다. `unlisted`가 자리 없는 `PartProblem::NotToml`을 그 꼴로 잇는지도 본다.
   - 자리 있는 `PartProblem::NotToml`은 이 크레이트에서 손으로 만들 수 없다. 그 자리의 타입 `hbs_text::ByteRange`가 이 크레이트의 의존성에 없다(`Cargo.toml`은 이 꾸러미의 범위 밖이다). 그래서 `unlisted`가 그 자리를 `syntax`에 넘기는 한 줄은 시험이 직접 보지 않는다.
+
+## 꾸러미 LOAD-10: 팩 응답 기한 안의 시험 입력 (판정 J196)
+
+부하 아래에서 드물게(옛 코드와 새 코드에서 25회에 한 번꼴, 꾸러미 LOAD-9의 「같은 꼴이 아닌 실패」) 시험이 팩의 응답 기한(`reply_timeout`, 템플릿과 데모의 200 ms·250 ms) 안에 장비의 바이트를 넣지 못해 교환이 `absolute exchange deadline`으로 끝났다. 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이다. 터널 사례에서는 시험이 `tunnel.write` 줄을 읽고 `tunnel.read` 줄을 쓰는 일, 루프백 사례에서는 시험 프로세스 안의 상대가 답을 쓰는 일이 그 200~250 ms 안에 있었다. Idle 우선순위의 시험 프로세스 트리는 부하 아래에서 그만큼 멈출 수 있다. 제품의 동작과 상수, 손 바이트와 단언, 사례 한도는 그대로다.
+
+- **고침.** `tests/runtime`의 `Layout::patient`: `Layout::new`의 사본에서 기술 파일의 `reply_timeout`(200 ms나 250 ms, 정확히 하나)을 `"30 s"`로 바꾸고, 그 사본의 팩 다이제스트를 손 값 `PATIENT`에서 쓴다(`hbs_cli`의 `Case::patient_driver`, 꾸러미 LOAD-2와 같은 방법). 그러면 교환마다 호출 기한(5 s, 열기와 호출의 `deadline_ms`)이 묶는다. 손 다이제스트는 두 도구로 계산했다: Git Bash의 `sed` 편집에 `sha256sum`, PowerShell의 .NET SHA-256. 둘 다 바꾸지 않은 팩의 기록된 다이제스트(`templates.digests`, `DEMO_HASH`)를 그대로 낸다. 데모의 값은 `Case::patient_driver`의 것과 같다.
+  - 다이제스트(파일 줄 `file <경로> sha256:<파일>`을 바이트 순으로 늘어놓은 것의 SHA-256): `demo` `9b0d8d478553ec46f6863804864e7f7217756222189dc31bdf0aed6705fd6b53`, `hex_relay` `cab7ab9d75c772ffaa0ebfe678233873d87013cd787d093f07537eab04dd75e0`, `modbus_relay` `261d112b948295161f6886385e63ef1ccf26cf618ef67b8a18b59d21c67aff56`, `scpi_supply` `0d4957704c504f2c312fa565faccdf5f0348d804d7b4458fb170aaa905692721`, `slcan_can` `7d63891856527a3ac97a9a1747cbffc3e3d4d7665b807090c6aa4b104bd05d1f`. `rejected_identification_…`의 사본(인내 사본에 그 시험의 `identify`를 더함)은 `39281ee39db97defe0a7893a536d6fcbf012a9547a59d9b0ff92ea671369379c`다.
+- **바꾼 시험(결과가 장비의 바이트에 달린 것).** `actual_loopback_identify_readings_and_safe_verbs_match_hand_bytes`(데모, 루프백), `stream_samples_mark_and_stop_use_declared_bytes_and_adapter_clock`(데모), `scpi_requires_opc_and_hex_replies_validate_checksum_and_whole_length`(`scpi_supply`와 `hex_relay` 둘 다), `rtu_requires_bench_unit_and_rejects_target_before_any_tunnel_write`(`modbus_relay`), `rejected_identification_retains_the_exact_exception_frame_in_the_open_error`(`modbus_relay`), `slcan`의 셋(`bel_is_a_framed_rejection_…`, `interleaved_can_frames_…`, `safe_only_skips_bus_on_…`). 각 시험이 보는 것은 그대로다. 그 바이트가 오면 드라이버는 기한을 기다리지 않고 판정한다(합계와 길이, BEL, `*OPC?`의 `0`, 예외 틀, 다른 거래).
+- **그대로 둔 것(응답 기한이 사례의 뜻이거나 결과가 그것에 달림).**
+  - `mismatched_and_absent_replies_…`: 없는 답은 응답 기한이 끝내는 것이 사례다. 어긋난 답 `nonsense
+`도 터미네이터(`
+`)가 없어 응답 기한이 끝낸다.
+  - `an_opc_step_that_fails_after_the_main_write_…`: 명령 간격 1000 ms가 응답 기한 250 ms를 넘는 것이 사례다.
+  - `full_safe_write_with_failed_opc_…`: EOF 뒤의 안전 항목은 `*OPC?`의 답이 올 수 없어 응답 기한으로 끝나는 것이 사례다(30 s면 EOF 기한 5 s와 어댑터의 기한 답이 경주한다).
+  - `eof_after_timeout_…`, `eof_during_a_proven_pending_read_…`, `health_…`, `failed_pre_action_…`, `modbus_tcp`의 시험: 응답 기한이 1 s인 손 팩(`health`, `drain`, `register`)이거나 응답 기한이 사례의 뜻이다.
+  - `relay_eof`, 제품 팩 다섯의 초기화: 시험이 넣는 장비 바이트가 없다.
+- **근거.** 부하 아래(부하 스크립트, burner 8개, 시험 프로세스 트리를 모두 Idle로, 한 번 7~8분) 옛 실행 파일과 새 실행 파일을 같은 때 함께 `runtime::`로 돌렸다. 가벼운 부하(34회씩)에서는 둘 다 0이었다. 무거운 부하(`hbs_cli`의 `bench_run::` 두 줄과 함께, 15회씩)에서 옛 `stream_samples_…`는 2회 열기의 신원 교환이 응답 기한으로 끝나 떨어졌고(`device_opened` 없음), 새 것은 0이었다. 두 쪽 다 떨어진 `five_shipped_…`(옛 3, 새 4, 사례 한도 30 s)는 꾸러미 LOAD-9가 나눈 시험이다.
+- **꾸러미 LOAD-9와 겹침.** LOAD-9는 `scpi_…`를 둘(`scpi_requires_opc_after_the_action_and_the_safe_verb`, `hex_replies_validate_checksum_and_whole_length`)로, `slcan`의 `safe_only_…`를 셋으로 나눴다. 합칠 때 나뉜 사례들에서도 `Layout::patient`를 쓴다.

@@ -896,3 +896,169 @@ fn perform(
         values,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// What the fake RSP channel was given: the bytes the device has sent and not yet read,
+    /// each write with its deadline, and the deadline of each read.
+    #[derive(Default)]
+    struct Seen {
+        input: VecDeque<u8>,
+        writes: Vec<(Vec<u8>, Instant)>,
+        reads: Vec<Instant>,
+    }
+    /// A channel with no clock: it holds the device's bytes from the start, takes every write,
+    /// and once its bytes are read answers each read at once with a timeout, whatever its
+    /// deadline, as a silent stub does when that deadline comes. So the session's exchange ends
+    /// at the first read after the deadline it was given, and the case does not race real time
+    /// (package LOAD-10).
+    struct Fake(Arc<Mutex<Seen>>);
+    fn silent() -> TransportError {
+        TransportError {
+            kind: TransportErrorKind::Timeout,
+            operation: "fake read",
+            transferred: 0,
+            header_sent: false,
+        }
+    }
+    impl Channel for Fake {
+        fn write_all(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), TransportError> {
+            self.0
+                .lock()
+                .unwrap()
+                .writes
+                .push((bytes.to_vec(), deadline));
+            Ok(())
+        }
+        fn read(&mut self, buffer: &mut [u8], deadline: Instant) -> Result<usize, TransportError> {
+            let count = self.read_available(buffer, deadline)?;
+            if count == 0 {
+                return Err(silent());
+            }
+            Ok(count)
+        }
+        fn read_exact(
+            &mut self,
+            buffer: &mut [u8],
+            deadline: Instant,
+        ) -> Result<(), TransportError> {
+            let mut seen = self.0.lock().unwrap();
+            seen.reads.push(deadline);
+            if seen.input.len() < buffer.len() {
+                return Err(silent());
+            }
+            for byte in buffer.iter_mut() {
+                *byte = seen.input.pop_front().unwrap();
+            }
+            Ok(())
+        }
+        fn read_available(
+            &mut self,
+            buffer: &mut [u8],
+            deadline: Instant,
+        ) -> Result<usize, TransportError> {
+            let mut seen = self.0.lock().unwrap();
+            seen.reads.push(deadline);
+            let count = buffer.len().min(seen.input.len());
+            for byte in &mut buffer[..count] {
+                *byte = seen.input.pop_front().unwrap();
+            }
+            Ok(count)
+        }
+        fn purge(&mut self, _: Instant) -> Result<(), TransportError> {
+            Ok(())
+        }
+        fn close(&mut self) -> Result<(), TransportError> {
+            Ok(())
+        }
+        fn control_lines(&mut self, _: Instant) -> Result<ControlLines, TransportError> {
+            Err(TransportError {
+                kind: TransportErrorKind::Unsupported,
+                operation: "fake control lines",
+                transferred: 0,
+                header_sent: false,
+            })
+        }
+    }
+
+    /// The contract of review F1 of REV-DBG-N (`hbs_driver_gdb.md`): a reply cut short ends the
+    /// call `outcome_unknown` with the bytes received, and the exchange ends 100 ms before the
+    /// call's deadline, so that this answer reaches the adapter before the adapter answers the
+    /// deadline without the bytes. Before package LOAD-10 only the process test
+    /// `native::a_cut_reply_on_tcp_…` saw it, as a race of the two answers in real time, which
+    /// a loaded machine lost now and then. Here the deadlines the session gets are compared
+    /// exactly. Catches an exchange that runs to the call's deadline (or any other end than 100
+    /// ms before it), a cut reply that loses its bytes or is reported as another outcome, and a
+    /// request written again.
+    #[test]
+    fn a_cut_reply_ends_the_exchange_100_ms_before_the_call_deadline_with_its_bytes() {
+        // The hand value of `ANSWER_MARGIN` in `hbs_driver_gdb.md`.
+        let margin = Duration::from_millis(100);
+        let scratch = hbs_testkit::scratch_dir("debugger-margin");
+        std::fs::write(
+            scratch.join("pack.toml"),
+            include_str!("../../../fixtures/s5/debugger/native-rsp/pack.toml"),
+        )
+        .unwrap();
+        std::fs::write(
+            scratch.join("target.toml"),
+            include_bytes!("../../../fixtures/s5/debugger/target-layout.toml"),
+        )
+        .unwrap();
+        // Listed by the pack, never run: the backend under test runs in this process.
+        std::fs::write(scratch.join("debugger.exe"), b"EXAMPLE").unwrap();
+        let files = Files::read(&scratch).unwrap();
+        let decl = files.manifest.drivers[0].clone();
+        let mut backend = Backend::new(files, decl).unwrap();
+        // The stop reply `$S05#b8` without its last checksum digit, after the ACK of `$?#3f`.
+        let seen = Arc::new(Mutex::new(Seen {
+            input: b"+$S05#b".iter().copied().collect(),
+            ..Seen::default()
+        }));
+        backend.devices.insert(
+            "d1".into(),
+            Opened {
+                session: Session::new(Box::new(Fake(Arc::clone(&seen)))),
+                config: Target {
+                    layout_file: None,
+                    big: None,
+                    symbols: None,
+                    machine: None,
+                },
+                layout: crate::layout::Layout::default(),
+                subscriptions: Vec::new(),
+                safe_only: false,
+                tunnel: None,
+            },
+        );
+        let call = device::Invoke {
+            device: "d1".into(),
+            endpoint: "ep1".into(),
+            call: "c4".into(),
+            verb: "connect".into(),
+            channel: Some("ep1".into()),
+            args: Vec::new(),
+            deadline_ms: 400,
+        };
+        let end = Instant::now() + margin;
+        let error = backend.invoke(&call, end).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::OutcomeUnknown, "{error:?}");
+        assert_eq!(error.received.as_deref(), Some(b"$S05#b".as_slice()));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.writes, [(b"$?#3f".to_vec(), end - margin)]);
+        assert!(!seen.reads.is_empty());
+        assert!(
+            seen.reads.iter().all(|read| *read <= end - margin),
+            "a read after the exchange's end: {:?} against {:?}",
+            seen.reads,
+            end - margin
+        );
+        assert!(seen.input.is_empty());
+        drop(seen);
+        drop(backend);
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
+}
