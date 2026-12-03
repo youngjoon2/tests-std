@@ -1,5 +1,5 @@
 # SLOT-N2: slot time, ordered expectations and end reads in the engine; record version 6, exports, run text, status words (SLOT-C contract, J164, J174, J177)
-base 9a3d3bd91260df0e9e7a92784e7e7f4b9bbbaff8
+base a5a8448a4263fc403494912ec3b7540445c9a155
 path crates/hbs_engine/**
 path crates/hbs_record/**
 path crates/hbs_wire/**

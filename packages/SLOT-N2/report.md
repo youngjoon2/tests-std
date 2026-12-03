@@ -1,56 +1,98 @@
-# SLOT-N2 회차 2 보고
-- rev: 24 | package: SLOT-N2 | status: blocked (회차 2의 고침은 끝났으나 gate 결과가 아직 없음)
-- branch: pkg/SLOT-N2 | commit: 350b58e0 (작업 트리 깨끗함) | gate: FAIL (PASS를 아직 확인하지 못함)
+# SLOT-N2 회차 3 보고 (판정 J192)
+- rev: 24 | package: SLOT-N2 | status: done
+- branch: pkg/SLOT-N2 | commit: 7020baeb (eecd8368 위에 커밋 하나, 작업 트리 깨끗함) | gate: 돌리지 않음(지시대로 주도 세션의 main 사본 gate가 정한다)
 
-fix.md는 PASS를 확인한 뒤에 보고하라고 했지만, 하네스가 지금 넘기라고 강제해서 gate가 끝나기 전에 보고한다. 350b58e0의 핵심 gate는 분리된 프로세스(pid 55484)로 돌고 있고, 넘길 때는 `[gate] START format` 단계였다. 출력 파일은 C:\Users\venbo\AppData\Local\Temp\claude\4f60777b415b3086\0f60ca64-036c-4957-8a4c-4893d077fc71\scratchpad\gate4.txt이고, 끝나면 마지막 줄이 `GATE-EXIT <코드>`다. 그 파일의 끝을 확인하거나 gate를 다시 돌려 주기 바란다.
+fix.md의 항목은 모두 고쳤고 바뀐 크레이트의 시험이 앞에서 모두 통과했다. 계약 문서가 바뀐 곳이 있다(F1, F3, F5, 판정 7·8·9): 아래 「계약 바뀜」에 모았다.
 
-## 변경 요약
-판정마다 한 일:
-1. **판정 1 (`cases.timeline`의 일곱 사례): 고쳤다.**
-   - 일곱 사례의 기대 줄을 계약 글에서 손으로 다시 썼다. 고친 까닭을 `cases.timeline` 머리 주석과 `hbs_engine.md`(「손 기준의 고침(회차 2, 판정 J189)」)에 적었다.
-   - `ordered_*` 다섯 사례: 테스트가 한 step뿐이라 멈춤이 가리는 것이 없다. `leave 4`의 흐름만 `stopped_on_fail`로 바꿨다.
-   - `overrun.hbt`와 `endread.hbt`: `on fail continue`를 넣었다. 실패한 슬롯 뒤의 슬롯이 기준점(`after_overrun`, `after_end_read`)을 계속 보이게 하려는 것이다. 첫 step은 `stopped_on_fail`로 떠나고, 줄 번호는 하나씩 내려갔다.
-   - 손으로 처음 쓸 때 `end_read`의 줄 번호를 +2로 잘못 밀었다(`endread.hbt`의 `uses` 줄은 둘이다). 시험이 그것을 잡았고, 파일에서 줄 번호를 다시 세어 +1로 고쳤다.
-   - `STOPPED_ON_A_FAILURE` 우회를 없앴다. `every_case_of_the_hand_timeline`은 이제 열두 사례를 손 줄과 그대로 견준다.
-   - 변형 시험 둘(`an_overrun_alone_leaves_a_pass_and_exit_code_zero`, `a_slot_after_an_end_read_starts_at_the_reply`)을 새 줄 번호로 고쳤다. 실패 줄이 통과하면 그 step이 `ran_to_end`로 떠나는지도 본다.
-2. **판정 2 (n=7/8 짝을 무관한 예시로 읽음): 받아들여졌으므로 바꾼 것 없음.**
-3. **판정 3 (계약 표면의 바뀜): 별도 검토의 몫이라 바꾼 것 없음.**
-4. **판정 4 (gate): 아직 확인 못 함.**
-   - fa8b66c9의 gate 결과는 `FAIL [scans]`였다. 크레이트 `hbs_wire` 밖의 문자열 리터럴에 wire 필드 이름이 13번 나왔다.
-   - 원인은 세 곳이었고 모두 고쳤다:
-     - `hbs_cli tests/slot_run`: JSON 문자열 대신 `hbs_run_store::read_run`으로 기록을 타입 있는 줄로 읽는다.
-     - `hbs_engine tests/slots`: 사례를 이름 대신 파일 `overrun.hbt`로 찾는다.
-     - `hbs_record tests/slots`: 판 사례의 머리 줄을 JSON 키 없이 읽는다.
-   - 350b58e0의 gate는 위에 적은 대로 아직 돌고 있다.
-- 이 회차의 시험 결과(모두 통과): `hbs_engine` 슬롯 시험 10, `hbs_record` 슬롯 시험 6, `hbs_cli` `slot_run`.
-- 문서: `hbs_engine.md`(구현 절과 시험 목록), `functional-spec.md` 4.8.
+## 변경 요약 (항목마다)
 
-## 수용 기준별 근거
-1. 이제 충족한다. `every_case_of_the_hand_timeline`이 열두 사례를 주입한 시계로 돌려 손 줄과 그대로 견주고, 쓴 기록을 판 6으로 다시 접는다.
-2~8. 회차 1 보고 그대로다. 이 회차에서 바뀐 것은 `slot_run`이 기록을 읽는 방식뿐이고, 같은 것(기록 판 6, `slot` 줄의 값, 판정)을 본다.
+**F1 [주요] 실패에서 일시 정지한 기록을 접지 못함 → 고침.**
+- 엔진 쪽을 고쳤고 접기 규칙 1은 그대로다.
+- 슬롯 줄의 실패로 슬롯 끝에서 멈출 때, 판정 줄은 슬롯 끝에 쓰고 `slot` 줄은 `leave` 바로 앞에 쓴다. 이를 위해 새 단계 `SlotPhase::Judged`를 두었고, `cut`이 그 단계의 `slot` 줄을 쓴다.
+- 디버거의 일시 정지(`pause` 줄)는 판정 줄과 `slot` 줄 사이에 선다.
+- 유지·끝 읽기 중의 정지와 제어 상실의 자리도 `slot` 줄로 적는다(`slots::standing`). 앞 판은 자리를 비워서, 끊긴 슬롯의 미평가 줄을 접기가 거부했다. 이것은 F6 시험을 쓰다가 찾은 결함이다.
+- 시험: `a_pause_at_a_failure_of_a_slot_keeps_the_record_foldable`.
 
-## 설계 결정과 이유
-- 순서 기대 다섯 사례에는 `on fail continue`를 넣지 않았다. 한 step뿐이라 멈춤이 가리는 줄이 없고, 결정 7의 기본 흐름(`stop`)을 그대로 보이는 사례로 남는다.
-- 넘김 사례의 실패 줄은 남겼다. 넘김이 판정을 바꾸지 않는다는 것을 보이는 줄이기 때문이다.
+**F2 [주요] 다음 격자 슬롯의 사건 줄이 너무 일찍 풀림 → 고침.**
+- 준비할 때 값이 비어 있던 줄은 슬롯에 들어갈 때(`begin`) 그때의 값으로 다시 만들고 그때 무장한다.
+- 값이 알려졌던 준비된 줄은 그대로 쓴다(`SlotRun::ready`).
+- 끝내 값을 얻지 못한 `let`을 읽는 줄은 미평가(`earlier_failure`)다.
+- 시험: `a_value_filled_in_the_hold_is_the_next_slots`. 값이 채워지면 통과(value=07), 비면 미평가를 본다.
 
-## gate 출력
-350b58e0: 아직 끝나지 않음(넘길 때 `[gate] START format`).
-fa8b66c9(회차 1 커밋)의 요약부:
-```
-[gate] FAIL [scans]: 13 wire field(s) outside hbs_wire (listed above)
-```
+**F3 [경미] 유지 중 일시 정지가 E 뒤에 풀려도 넘김이 아님 → 고침.**
+- `SlotFacts`에 `released`(유지가 풀린 순간)를 더했다. 공개 표면이 바뀐다.
+- 일시 정지가 든 슬롯의 「끝난 순간」은 줄이 끝난 순간, 다음 슬롯 준비가 끝난 순간, 유지가 풀린 순간 가운데 늦은 것이다. 일시 정지 없이 늦게 깨는 것은 지금처럼 넘김이 아니다.
+- 계약 표(차례 2)를 이 뜻으로 고쳤다.
+- 시험: 단위 시험 두 사례, `a_pause_in_the_hold_past_e_is_an_overrun`.
 
-## 계약과 다른 점, 남은 것
-없음. 손 fixture는 이제 계약을 따른다.
+**F4 [경미] 슬롯 사이의 일시 정지 → 고침.**
+- 일시 정지는 걷기 틀의 사슬에 `paused`를 세운다. 다음 슬롯이 관측자를 준비하는 동안의 일시 정지도 같다.
+- 그래서 다음 슬롯은 `after_pause`이고, S는 일시 정지 뒤 걷기가 닿아 준비가 끝난 순간이다.
+- 미리 준비된 사건 줄은 다시 준비하지 않고 그대로 쓴다. 장벽부터 끊기지 않고 관측했으므로 새 구간을 판정할 수 있고, 잡아 둔 항목이 상한을 넘으면 관측 공백이다. 판정 불가로 두는 대신 이 길을 고른 이유다.
+- 시험: `a_pause_between_slots_starts_the_next_after_it`(둘째 step 줄의 중단점, 5 ms 뒤 이어 감).
+
+**F5 [경미] 테스트 밖의 슬롯 → 쓸 수 있음을 확인하고 고침.**
+- 확인: 그룹에 step과 `slot`을 두고 파일 `setup`이나 테스트 `setup`에서 부르면 계획기가 받는다(지적 없음).
+- 접기: `FileResult::slot_overruns`를 더했다(공개 표면이 바뀐다).
+- 실행 글: 파일 범위의 넘김은 그 파일의 줄(2a) 자리 바로 뒤에, 실행 묶음의 것은 묶음의 줄(3a) 바로 뒤에 2f 줄로 나온다.
+- 내보내기: CSV는 `[run]` 행의 `warnings`에 싣는다. 실행에 다른 문제가 없어 `[run]` 행이 없던 실행이면 verdict와 reason이 빈 `[run]` 행 하나가 그 경고만 싣는다. JUnit은 묶음의 `<property name="warning">`이다.
+- 시험: 엔진 `an_overrun_in_a_file_setup_is_the_files_warning`, 기록 `an_overran_slot_of_a_file_scope_is_a_warning_of_the_run`, 명령줄 `output.rs` 단위 시험.
+
+**F6 [경미] 시험이 없던 길 → 시험을 더함(`crates/hbs_engine/tests/slots/round3.rs`).**
+- 늦은 준비(`prepare`): 구독 응답을 3 ms 늦춤.
+- 늦은 도착(`arrival`): 유지가 2 ms 늦게 깨고 다음 슬롯은 1 ms.
+- `paused` 넘김: F3 시험.
+- 유지 중 사람의 정지로 끊긴 슬롯.
+- E 뒤 포트 상실로 끊긴 슬롯: 줄의 넘김 2 ms와 `not_evaluated/port_lost`.
+- `MAX_HELD_ITEMS` 초과: `never`가 `observation_gap`.
+- 스트림 공백: 순서 기대와 `never`.
+- 넘긴 슬롯의 끝 읽기: `read_late=2000000`과 `slot_overrun` 표지.
+- setup 안(그룹의 step)의 슬롯 실패: 준비 실패, 테스트는 오류, 본문은 돌지 않음.
+- 시험이 찾은 엔진 쪽 고침 하나: 공백 시험에서 순서 기대가 공백 하나에 모든 자리를 판정 불가로 두는 것을 찾았다. 계약 글(「그 자리부터」)대로, 공백 앞에 받은 사건이 채운 자리는 판정하게 고쳤다(`EventLine::keyed_before_break`).
+- 시험이 닿지 않은 길: `cut`에 reason이 `None`인 길(건너뛴 정리)이다. 슬롯 step은 setup·teardown에 직접 서지 못하고 그룹 호출로만 선다. 그 길에 열린 슬롯이 남는 경우는 시험하지 않았다.
+
+**판정 7 (슬롯 줄의 오류는 미루지 않음) → 고침.**
+- 판정 실패만 슬롯 끝까지 미룬다.
+- 오류는 걷기의 다음 걸음에서 `slots::erred`가 찾아 멈춘다(`Stop::Error`). 끊긴 슬롯의 규칙대로 결정된 줄(그 오류 줄 포함), 미평가(`earlier_error`), `slot` 줄을 쓰고 `stopped_on_error`로 떠난다.
+- 남은 동작 줄은 나가지 않는다.
+- 슬롯이 열리자마자 오류인 줄이면 step의 첫 줄을 막는다(`top_erred`).
+- 끝 읽기의 오류 뒤에는 남은 끝 읽기를 묻지 않는다.
+- 시험: `an_error_under_a_slot_cuts_it_at_once`(읽기 실패 뒤 `wait`, 둘째 `send`, 다음 step이 없음).
+- 설계 6.7은 보호 경로(`docs/design/`)라 고치지 않았다.
+
+**판정 8 (시각을 찍지 않는 사건) → 문서만 고침.** 구현은 그대로다. 계약 문장을 구현과 같게 고쳤고, 「이름 붙은 한계」(사슬의 둘째 이후 슬롯의 사건 기대가 `edge_straddle`이 되기 쉬움, CSV 변환에서 특히)를 적었다.
+
+**판정 9 (판 6 `mark` 자리) → 고침.**
+- 접기는 열린 범위 안의 줄이거나, 가장 안쪽 열린 step의 바로 다음 형제 step의 줄만 받는다(`Open::next_sibling_step`).
+- 둘 뒤의 step, 다른 테스트, 다른 파일의 줄은 `Misplaced`다.
+- 시험: `a_barrier_names_its_step_or_the_next_one_only`.
+
+**10 (결과 패널):** 하지 않음(SLOT-G의 몫).
+
+## 계약 바뀜
+- `hbs_engine.md` 「SLOT-C」: 넘김 표, 오류, 일시 정지, 실패 뒤의 줄 차례, 구현 절, 시험 목록.
+- `hbs_record.md` 「기록 판 6」: 접기 규칙 3, `mark` 자리, 규칙 1의 엔진 쪽 설명, 내보내기 판 3의 실행 경고, 표면에 `FileResult::slot_overruns`.
+- `hbs_cli.md`: 행 2f.
+- 그 밖에 설명서(슬롯 절, 내보내기), `functional-spec.md` 4.8, 코드 지도 `pure.md`를 고쳤다.
+
+## 돌린 시험 (`tools\cargo.ps1`, `--all-features`)
+모두 통과했다.
+- `hbs_engine`: 458(round3 시험 14 포함)
+- `hbs_record`: 218
+- `hbs_view_results`: 56 + 12
+- `hbs_cli` lib: 214
+- `hbs_cli` 통합 가운데 `slot_run`, `export`, `fx_meas`: 22
+- `clippy -D warnings`: engine, record, cli, view_results에서 깨끗함.
+- `cargo check --workspace --tests`: 통과.
 
 ## 의존성과 lock 변경
 없음
 
 ## 리드에게 요청
-1. gate4.txt의 `GATE-EXIT` 줄을 확인하거나 핵심 gate를 다시 돌려 주기 바란다.
-2. FAIL이면 그 단계를 고치는 회차를 주기 바란다.
+- 7020baeb에 대해 핵심 gate를 돌려 주기 바란다.
+- 설계 6.7(보호 경로)에 「슬롯 줄의 오류는 미루지 않는다」를 적을지 판단해 주기 바란다.
 
-REPORT SLOT-N2 350b58e0 gate=FAIL
+REPORT SLOT-N2 7020baeb gate=FAIL
 
 ## main 합침 (주도 세션 기록)
-- main 9a3d3bd9를 합침(833fee3d, 충돌 없음)과 문서 고침(eecd83686fa6f2c116046afecca220c9dd0cd0af). 범위 파일 base를 9a3d3bd9로 옮김. 에이전트는 슬롯·CSV 시험을 돌려 통과, 핵심 gate는 주도 세션의 main 사본으로.
+- main a5a8448a를 합침(33a1ee314f714afbab70d537ee95a4f9c11ae558, 충돌은 code-map/pure.md 한 곳, 둘 다 남김). 범위 파일 base를 a5a8448a로 옮김.

@@ -1,0 +1,16 @@
+# SLOT-G: slot time, ordered expectations and end reads in the views; SLOT-N3 criterion 6; contract fixture fix (J164, J188, J192)
+base db58e7d84dd98be119cc5d47ae13826d90e548e7
+path crates/hbs_view_*/**
+path crates/hbs_workspace/**
+path crates/hbs_runs/**
+path crates/hbs_station/**
+path crates/hbs_ui/**
+path crates/hbstudio/**
+path crates/hbs_plan/src/fixtures/**
+path crates/hbs_plan/tests/**
+path crates/hbs_cli/tests/**
+path fixtures/s13/slot/csv/**
+path docs/interfaces/**
+path docs/spec/**
+path docs/manual/**
+path docs/architecture/code-map/**
