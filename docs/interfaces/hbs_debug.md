@@ -535,4 +535,4 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 
 ## SLOT-N1 · 창의 순서 기대 (판정 J177, ADR 0067)
 
-창의 항목 `WindowEntry::Ordered`(순서 기대)의 줄마다 창의 다른 줄처럼 중단점 자리를 둔다(`index.rs`). 슬롯이 든 계획은 계획기가 `not-in-this-stage`로 거부하므로 디버그 실행도 시작하지 않는다(`hbs_plan.md`의 「SLOT-C」).
+창의 항목 `WindowEntry::Ordered`(순서 기대)의 줄마다 창의 다른 줄처럼 중단점 자리를 둔다(`index.rs`). 슬롯이 든 계획은 SLOT-N1 때 계획기가 `not-in-this-stage`로 거부했고, SLOT-N2가 그 거부를 없앴다: 디버그 실행도 슬롯을 돌린다. 슬롯이 열린 동안의 멈춤은 창 안의 멈춤과 같다(`hbs_engine.md`의 「SLOT-C」의 「일시 정지」, 시험 `hbs_engine`의 `tests/slots`의 `a_pause_in_a_slot_leaves_its_lines_paused_and_the_next_slot_after_the_pause`).

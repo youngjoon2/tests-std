@@ -2202,10 +2202,10 @@ AI 도우미의 변경을 [변경 검토](#변경-검토)에서 수락한 뒤, �
 
 **두 형식의 꼴**
 
-내보내기의 판(`export_version`)은 2입니다.
+내보내기의 판(`export_version`)은 3입니다. 판 2에 슬롯 시간 넘김의 경고를 더했습니다.
 
-- **JUnit**: 테스트 묶음(testsuite) 하나이고, 이름은 `hbs [simulated]`나 `hbs [bench]`입니다(연습이면 ` [rehearsal]`이 붙습니다). 묶음의 properties에 `export_version`, `run`, `clock`, 역할과 능력별 검증 수준, 실행한 DUT 프로필의 `dut`(이름)와 `dut_digest`가 들어가고, 시뮬레이션 실행이면 `dut_model`(시뮬레이션 모델의 다이제스트, 모델이 없으면 `none`)이 더 들어갑니다. 테스트마다 testcase 하나가 나갑니다. `id`가 있는 테스트는 classname이 `hbs.id`이고 name이 그 id이며, 없는 테스트는 classname이 테스트 파일의 경로이고 name이 제목입니다. 실행 전체의 문제(미완, 제어 상실, 거부, 무장 거부, 고장, 확인되지 않은 끝 상태, 정지)는 classname `hbs.run`, 이름 `[run]`인 testcase의 error로 나가고, 이유는 `; `로 잇습니다. 줄끝은 LF입니다.
-- **CSV**: BOM 없는 UTF-8이고, 줄끝은 CRLF입니다. 첫 줄은 열 19개입니다: `export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin`. `kind`는 `test`나 `run`입니다. `dut`와 `dut_digest`는 모든 행에 같은 값이고, `dut_model`은 시뮬레이션 실행에만 있고 벤치 실행에서는 빈 칸입니다.
+- **JUnit**: 테스트 묶음(testsuite) 하나이고, 이름은 `hbs [simulated]`나 `hbs [bench]`입니다(연습이면 ` [rehearsal]`이 붙습니다). 묶음의 properties에 `export_version`, `run`, `clock`, 역할과 능력별 검증 수준, 실행한 DUT 프로필의 `dut`(이름)와 `dut_digest`가 들어가고, 시뮬레이션 실행이면 `dut_model`(시뮬레이션 모델의 다이제스트, 모델이 없으면 `none`)이 더 들어갑니다. 테스트마다 testcase 하나가 나갑니다. `id`가 있는 테스트는 classname이 `hbs.id`이고 name이 그 id이며, 없는 테스트는 classname이 테스트 파일의 경로이고 name이 제목입니다. 실행 전체의 문제(미완, 제어 상실, 거부, 무장 거부, 고장, 확인되지 않은 끝 상태, 정지)는 classname `hbs.run`, 이름 `[run]`인 testcase의 error로 나가고, 이유는 `; `로 잇습니다. 시간을 넘긴 슬롯이 있는 테스트의 testcase는 첫 자식으로 `<properties>`를 갖고, 넘긴 슬롯마다 `<property name="warning" value="slot_overrun:<줄>:<넘긴 ns>:<늦은 것>"/>`가 기록 차례로 듭니다([슬롯: step의 시간](#슬롯-step의-시간)). 줄끝은 LF입니다.
+- **CSV**: BOM 없는 UTF-8이고, 줄끝은 CRLF입니다. 첫 줄은 열 20개입니다: `export_version,kind,source,rehearsal,file,line,id,title,verdict,reason,checks,verification,dut,dut_digest,dut_model,evidence_line,expected,observed,origin,warnings`. `warnings`는 테스트의 넘긴 슬롯마다의 경고(JUnit과 같은 글)를 `;`로 이은 것이고, 없으면 빈 칸입니다. `kind`는 `test`나 `run`입니다. `dut`와 `dut_digest`는 모든 행에 같은 값이고, `dut_model`은 시뮬레이션 실행에만 있고 벤치 실행에서는 빈 칸입니다.
 - **실패의 근거**: 판정이 실패, 판정 불가, 오류인 테스트는 그 판정을 정한 판정 줄을 싣습니다. `evidence_line`(그 줄의 번호), `expected`(실행 폴더의 입력 사본에서 그 줄의 글), `observed`(그 줄이 기록한 값, 예: `0.25 A`), `origin`(기록된 출처의 철자)입니다. JUnit은 `failure`나 `error`의 속성으로, CSV는 그 열로 싣습니다. 그런 줄이 없으면(동작의 오류, 제어 상실 같은 것) 비어 있습니다.
   - 그 줄이 기록 머리의 입력에 없는 파일에 있으면(예: 팩의 그룹 명령 파일 안의 `expect`가 실패) 실행 폴더에 그 파일의 사본이 없으므로 `expected`만 빈 글입니다. CSV는 빈 칸, JUnit은 `expected=""`이고, `evidence_line`, `observed`, `origin`은 그대로 싣습니다. 내보내기는 이어 갑니다. 머리가 적은 입력의 사본이 없거나 다르면 지금처럼 실패합니다.
   - 테스트를 정한 줄이 사람에게 묻는 `ask`이면 `observed`는 그 답(`yes`, `no`, `none`, `timeout`)이고 `origin`은 `operator_answer`입니다. `operator`가 테스트를 끊었으면 그 `operator` 줄도 근거가 될 수 있습니다(기록 차례로 처음 테스트의 판정을 가진 줄). [사람에게 묻는 줄](#사람에게-묻는-줄)을 보세요.
@@ -2304,6 +2304,30 @@ test Heartbeat frame
     within 500 ms                    # main.on을 보낸 순간부터 센다
       expect bus.frame id=$dut.var.heartbeat_id
 ```
+
+### 슬롯: step의 시간
+
+step의 첫 줄을 `slot W`로 쓰면 그 step은 시간 W를 가집니다. 슬롯 아래 줄은 슬롯의 구간 [S, S + W]에서 판정하고, step의 동작 줄은 그동안 차례로 돕니다. 동작이 일찍 끝나도 step은 S + W까지 기다린 뒤 끝납니다.
+
+```
+test Routing in one slot
+  on fail continue
+  step 1
+    slot 10 ms
+      expect BUS_B.frame id=0x100 == hex"0102"
+      expect BUS_C.frame id=0x100 == hex"0102"
+    BUS_A.send id=0x100 data=hex"0102"
+```
+
+- **슬롯 아래 줄.** `expect`, `never`, `always`, `expect … for D`, `let`을 창 안처럼 씁니다. 사건 읽기의 `always`와 `for D`는 창에서처럼 쓸 수 없습니다. 사람에게 묻는 줄(`ask`, `operator`)은 슬롯 step에 오지 못합니다.
+- **순서 기대.** 사건 `expect` 아래에 `then` 줄을 두면 같은 열쇠(역할, 읽기, 인자의 값)의 사건을 차례로 봅니다. k번째 줄은 구간 안 그 열쇠의 k번째 사건으로 판정하고, 기록의 판정 줄에 그 자리 k가 남습니다. 사건이 줄보다 적고 구간 전체를 관측했으면 `실패`, 관측하지 못한 자리가 있으면 `판정 불가`입니다. 줄보다 많은 사건은 보지 않습니다. `within` 창 아래에서도 씁니다.
+- **끝 읽기.** `expect C at end`는 슬롯의 끝 S + W에 레벨을 한 번 읽어 판정합니다. 기록의 판정 줄에 요청이 끝보다 늦은 만큼이 남습니다. 사건 읽기에는 쓰지 못합니다(`at-end-needs-level`).
+- **슬롯의 기준점.** 같은 목록에서 슬롯 step이 잇달아 오면 다음 슬롯은 앞 슬롯의 끝에서 바로 시작합니다(「격자」). 엔진은 다음 슬롯의 관측을 앞 슬롯이 기다리기 전에 준비합니다. 첫 슬롯은 준비가 끝난 순간에 시작하고(「첫 슬롯」), 앞 슬롯이 시간을 넘겼거나 일시 정지가 있었거나 끝 읽기가 있었으면 「넘김 뒤」, 「일시 정지 뒤」, 「끝 읽기 뒤」입니다.
+- **슬롯 시간 넘김.** 동작이 끝까지 끝나지 않았거나, 늦게 도착했거나, 다음 슬롯의 준비가 늦었거나, 슬롯 안의 일시 정지로 끝이 밀렸으면 그 슬롯은 시간을 넘깁니다. 넘김은 경고입니다. 판정을 바꾸지 않고 종료 코드에도 들지 않습니다: 넘김만 있는 통과 테스트는 `통과`이고 종료 0입니다. 그 슬롯의 판정 행 곁과 `hbs run`의 결과 줄에 `슬롯 시간 넘김 · 2 ms · 줄이 늦음`처럼 넘긴 양과 늦은 것이 보입니다. 시뮬레이션은 가상 시계로 돌므로 늦게 깨우지 않습니다. 대기나 모델의 지연이 W를 넘기면 넘김입니다. 계획이 미리 아는 `wait`의 합이 W 이상이면 실행 전에 `slot-overrun` 오류가 납니다.
+- **실패 뒤.** 슬롯 아래 줄의 실패는 그 step을 끊지 않습니다. 슬롯의 판정은 슬롯의 끝에 정해지고, 거기서 `on fail`대로 멈추거나(`stop`, 기본) 다음 step으로 갑니다(`continue`). step 맨 위 줄(창 밖 `expect` 같은 것)이 실패하면 슬롯은 기다리지 않고 거기서 끊기고, 정해지지 않은 슬롯 줄은 `미평가`입니다.
+- **일시 정지.** 디버그로 슬롯 안에서 멈추면 정해지지 않은 슬롯 줄은 창의 줄처럼 `판정 불가`(창 안 일시 정지)입니다.
+- **기록과 내보내기.** 슬롯이 든 실행의 기록은 판 6입니다. CSV 내보내기의 마지막 열 `warnings`와 JUnit의 `<property name="warning">`에 넘긴 슬롯마다 `slot_overrun:<줄>:<넘긴 ns>:<늦은 것>`이 들고, 줄 단위 내보내기에는 슬롯마다 `slot` 행이 섭니다([실행 기록 내보내기](#실행-기록-내보내기)).
+- **지금의 한계.** 단계 보기와 다이어그램은 슬롯의 구간과 실측을 아직 그리지 않고, 결과 보기는 순서 기대의 자리와 끝 읽기의 늦음을 아직 따로 보이지 않습니다. CSV 형식의 변환은 슬롯 줄을 아직 쓰지 않습니다.
 
 ### 시뮬레이션과 벤치의 시각
 
@@ -5051,6 +5075,7 @@ hbs.exe run tests\negatives.hbt --dut duts\nova_a.dut.toml --simulated --out D:\
 | 2 | `[Bench run] Arming refused: {reason}` | `[벤치 실행] 무장 거부: {이유}` | 테스트 전에 무장이 거부된 벤치 실행 |
 | 3 | `[Simulation run] No DUT model` | `[시뮬레이션 실행] DUT 모델 없음` | 프로필에 시뮬레이션 모델이 없음 |
 | 4 | `[{stage}] {verdict}: {title}` | `[{단계}] {판정}: {제목}` | 들어간 테스트마다 |
+| 4a | `[{stage}] Slot time overrun: {position} · {amount} · {cause}` | `[{단계}] 슬롯 시간 넘김: {위치} · {넘긴 양} · {늦은 것}` | 시간을 넘긴 슬롯마다, 그 테스트 줄 바로 아래. 경고이고 판정과 종료 코드를 바꾸지 않습니다. {넘긴 양}은 `2 ms`, `1500 us`처럼 나머지 없이 나타내는 가장 큰 단위입니다([슬롯: step의 시간](#슬롯-step의-시간)) |
 | 5 | `[{stage}] {verdict}: planned {position}; cause {position}` | `[{단계}] {판정}: 계획 {위치}; 원인 {위치}` | 앞의 실패나 오류 때문에 돌지 않은 판정 줄마다. 그 테스트 줄 바로 아래 |
 | 6 | `[{stage}] Not evaluated ({end}): {title}` | `[{단계}] 미평가({끝}): {제목}` | 골랐지만 실행의 끝 때문에 돌지 않은 테스트마다. 사람의 정지는 `미평가(정지)`(Not evaluated (Stop))입니다 |
 | 7 | `[{stage}] File {path}: {words}` | `[{단계}] 파일 {경로}: {낱말}` | 파일 준비나 파일 정리가 잘못된 테스트 파일마다 |
@@ -5232,10 +5257,10 @@ hbs.exe export <실행 폴더> <실행 폴더> ... --format junit
 
 **내보낸 문서의 꼴.** JUnit과 CSV의 판은 2입니다. JUnit의 속성, CSV의 열 19개, 실패의 근거, 정지와 미완의 행, 판정마다 JUnit에서의 자리는 [실행 기록 내보내기](#실행-기록-내보내기)에 있습니다. 결과 패널의 내보내기와 같은 바이트입니다. 실패한 테스트의 근거 줄이 팩의 그룹 명령 파일에 있으면 그 줄의 `expected`가 비고(CSV 빈 칸, JUnit `expected=""`) 내보내기는 이어 갑니다.
 
-**줄 단위 CSV(`csv-lines`).** JUnit과 CSV는 테스트마다 한 행이라 잰 값이 없습니다. 줄 단위 CSV는 판정 줄(`expect`, `always`, `never`, `watch` 등)과 측정 줄(`let`)마다 한 행이고 기록 순서입니다. 생산 테스트나 추세 보기처럼 측정을 쓰는 도구가 `run.jsonl`을 직접 풀지 않고 읽게 하려는 꼴입니다. 판은 1입니다(`export_version` 열).
+**줄 단위 CSV(`csv-lines`).** JUnit과 CSV는 테스트마다 한 행이라 잰 값이 없습니다. 줄 단위 CSV는 판정 줄(`expect`, `always`, `never`, `watch` 등)과 측정 줄(`let`)마다 한 행이고 기록 순서입니다. 생산 테스트나 추세 보기처럼 측정을 쓰는 도구가 `run.jsonl`을 직접 풀지 않고 읽게 하려는 꼴입니다. 판은 2입니다(`export_version` 열). 판 1에 열 `notes`와 슬롯의 행을 더했습니다.
 
 - 바이트: UTF-8, BOM 없음, CRLF, 머리 행 하나. 쉼표, 큰따옴표, 줄바꿈이 든 칸은 큰따옴표로 감쌉니다(CSV와 같은 규칙). `--lang`은 바이트를 바꾸지 않습니다. 읽기, 입력 사본의 확인, 찢긴 마지막 줄, 꼬리 줄이 없는 기록의 알림, 실패의 글과 종료 코드는 `junit`·`csv`와 같습니다. 실행이 미완인지는 행에 없으므로 표준 오류의 알림으로 보세요. 앱에서 내보냈으면 「내보냄」 줄 끝의 「 · 기록 미완」으로 보세요.
-- 열(32개): `export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns`
+- 열(33개): `export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns,notes`
 
 | 열 | 싣는 것 |
 |---|---|
@@ -5248,6 +5273,7 @@ hbs.exe export <실행 폴더> <실행 폴더> ... --format junit
 | `value`, `unit`, `origin`, `samples` | 그 줄이 기록한 값(양은 수와 단위 기호로 나눔), 출처 철자, 판정 줄의 표본 수 |
 | `op`, `min`, `min_unit`, `min_from`, `max`, `max_unit`, `max_from` | 조건의 비교와 끝(아래 「경계」) |
 | `clock`, `from_ns`, `to_ns` | 시계 철자와 증거 구간의 두 끝(ns) |
+| `notes` | 판정 줄의 표지(`stimulus_unconfirmed`, `slot_overrun`)를 `;`로 이은 것 |
 
 - **빈 칸.** 기록에 없는 값은 빈 칸입니다. 0이나 기본값으로 채우지 않습니다. 예를 들어 미평가 줄은 값, 출처, 시각이 비고 표본 수는 `0`입니다.
 - **경계.** 판정 줄은 기록에 경계를 싣지 않습니다. 그래서 경계는 입력 사본에 쓴 조건에서 읽습니다. 계획이나 프로필에서 다시 계산하지 않습니다.
@@ -5255,14 +5281,15 @@ hbs.exe export <실행 폴더> <실행 폴더> ... --format junit
   - 끝이 쓴 수면 그 수와 단위가 들어갑니다. 끝이 `$dut.` 값이나 `$이름`이면 값은 기록에 없으므로 비고, `min_from`·`max_from`에 출처(`role.main.rail.min`, `$floor` 같은 것)만 들어갑니다.
   - `==`, `!=`(허용 오차 `+-`가 있어도), `contains`, `matches`는 끝을 쓰지 않습니다. 허용 오차의 끝은 계산해야 나오는 값이라 싣지 않습니다.
 - **팩 그룹 파일의 줄.** 팩의 그룹 명령 파일은 실행에 사본이 없습니다. 그 줄은 `line_file`이 다이제스트이고 `text`와 경계가 빈 칸입니다. 내보내기는 실패하지 않습니다.
+- **슬롯의 행.** 슬롯마다 `kind`가 `slot`인 행이 하나 섭니다. `from_ns`·`to_ns`는 계산한 슬롯 구간(명목), `clock`은 그 시계입니다. 시간을 넘겼으면 `reason`이 늦은 것(`lines`, `prepare`, `arrival`, `paused`), `value`가 넘긴 ns, `unit`이 `ns`, `notes`가 `slot_overrun`입니다. 원천, 테스트, 기록 줄 번호, `slot` 줄의 파일·번호·글(`source`부터 `text`까지)은 다른 행처럼 차고, 그 밖의 열은 비어 있습니다.
 - **사람에게 묻는 줄.** 판정한 `ask`는 `kind`가 `verdict`, `mode`가 `ask`인 한 행입니다. `value`는 답(`yes`, `no`, `none`, `timeout`), `origin`은 `operator_answer`, 증거 구간은 물은 때부터 답이 온 때까지입니다(`ask` 줄의 시계). 경계는 비어 있습니다([사람에게 묻는 줄](#사람에게-묻는-줄)).
 
-저장소의 손 기준(`fixtures\s9\measurements\rails.hbt`를 프로필 `board_a`로 돈 기록)의 머리 행과 두 행입니다. 줄 끝은 CRLF입니다.
+저장소의 손 기준(`fixtures\s9\measurements\rails.hbt`를 프로필 `board_a`로 돈 기록, 손 기준은 판 1이고 아래는 판 2로 쓴 것)의 머리 행과 두 행입니다. 줄 끝은 CRLF입니다.
 
 ```text
-export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns
-1,simulated,false,board_a,tests/rails.hbt,11,rails,Rail and measurements,12,measurement,body,tests/rails.hbt,14,let floor = main.current,,floor,,,0.25,A,measured,,,,,,,,,virtual,400000000,400000000
-1,simulated,false,board_a,tests/rails.hbt,11,rails,Rail and measurements,14,verdict,body,tests/rails.hbt,15,expect main.voltage in $dut.role.main.rail.min .. $dut.role.main.rail.max,expect,,pass,,12,V,measured,1,in,,,role.main.rail.min,,,role.main.rail.max,virtual,400000000,400000000
+export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns,notes
+2,simulated,false,board_a,tests/rails.hbt,11,rails,Rail and measurements,12,measurement,body,tests/rails.hbt,14,let floor = main.current,,floor,,,0.25,A,measured,,,,,,,,,virtual,400000000,400000000,
+2,simulated,false,board_a,tests/rails.hbt,11,rails,Rail and measurements,14,verdict,body,tests/rails.hbt,15,expect main.voltage in $dut.role.main.rail.min .. $dut.role.main.rail.max,expect,,pass,,12,V,measured,1,in,,,role.main.rail.min,,,role.main.rail.max,virtual,400000000,400000000,
 ```
 
 **실패할 때 보이는 글**
@@ -5916,7 +5943,9 @@ English 열은 영어 화면에서 쓰는 이름입니다. 이 판에서는 거�
 | `지령` `응답 확인` `지령(미확인)` `설정값 되읽기` `측정` | Commanded / Acknowledged / Commanded (unconfirmed) / Setpoint readback / Measurement | 출처. 보낸 값, 받았다고 답한 값, 확인 없는 값, 되읽은 설정값, 잰 값 |
 | `알 수 없음` | Unknown | 모름. 0이나 기본값으로 채우지 않음 |
 | `사람의 답` | Operator answer | 출처. 테스트의 `ask` 줄에 사람이 준 답. 장비가 주는 출처가 아니고, 내보내기의 철자는 `operator_answer` |
-| `동작 지령` `앞 줄 끝` `call 끝` `조건 성립` `창 시작` | Action command / End of previous line / End of call / Condition met / Window start | 계획 구간을 재는 기준점 |
+| `동작 지령` `앞 줄 끝` `call 끝` `조건 성립` `창 시작` `슬롯 시작` | Action command / End of previous line / End of call / Condition met / Window start / Slot start | 계획 구간을 재는 기준점 |
+| `슬롯 시간 넘김` | Slot time overrun | 시간을 지키지 못한 슬롯의 경고. 판정이 아님. 넘긴 양과 늦은 것(`줄이 늦음` `다음 슬롯 준비가 늦음` `늦게 도착` `일시 정지` / Lines late / Next slot not ready / Arrived late / Paused)이 뒤에 붙음([슬롯: step의 시간](#슬롯-step의-시간)) |
+| `첫 슬롯` `격자` `넘김 뒤` `끝 읽기 뒤` `일시 정지 뒤` | First slot / Grid / After overrun / After end read / After pause | 슬롯이 시작한 기준점 |
 | `모름(이유)` | Unknown duration or count | 계획이 길이나 반복 횟수를 모름. 0으로 대신하지 않음 |
 
 시각에는 시계 이름 `가상`, `엔진`, `어댑터`, `장비`, `UTC`, `상대` 가운데 하나가 붙습니다. `가상`은 시뮬레이션의 시계이고, `상대`는 계획의 기준점부터 잰 길이입니다.

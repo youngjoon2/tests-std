@@ -27,6 +27,7 @@ const PLAN_REFUSED_HBT: &str =
 const PLAN_REFUSED_DIAG: &str =
     include_str!("../../../../fixtures/s13/slot/syntax/plan-refused.diag");
 const SLOT_PLAN: &str = include_str!("../../../../fixtures/s13/slot/plan/slot.timeline");
+const SAME_SLOT_HBT: &str = include_str!("../../../../fixtures/s13/slot/csv/d_same_slot.hbt");
 
 /// The profile of `fixtures/s13/slot/project/duts/gw.dut.toml`, written here: the roles
 /// `BUS_A`, `BUS_B` and `BUS_C` of the std type `can`.
@@ -465,10 +466,12 @@ fn the_plan_text_shows_the_slot_and_its_lines() {
 }
 
 /// Package SLOT-N2 (judgment J177 lifted): a plan with slots, ordered expectations and end
-/// reads is refused by nothing: the hand file binds without an error and is runnable, so it
-/// starts on a target (the engine runs it, `hbs_engine` `tests/slots`). Catches the stage
-/// refusal `not-in-this-stage` left on a `slot` line or on the head line of an ordered
-/// expectation of a `within`.
+/// reads is refused by nothing. The hand file `syntax/slot.hbt` binds (its roles bound to the
+/// types its `uses` lines name) with no error and no unresolved name, and the slot file of the
+/// conversion fixtures, `csv/d_same_slot.hbt`, binds with the hand profile `gw` into a runnable
+/// plan, so it starts on a target (the engine runs it: `hbs_engine` `tests/slots`, `hbs_cli`
+/// `tests/slot_run`). Catches the stage refusal `not-in-this-stage` left on a `slot` line or on
+/// the head line of an ordered expectation of a `within`.
 #[test]
 fn a_plan_with_a_slot_or_an_ordered_expectation_is_runnable() {
     let built = built(SLOT_HBT, None);
@@ -487,8 +490,21 @@ fn a_plan_with_a_slot_or_an_ordered_expectation_is_runnable() {
         .map(|diagnostic| diagnostic.kind.0)
         .collect();
     assert_eq!(refused, Vec::<&str>::new());
-    assert!(built.plan.into_runnable().is_ok());
+    let profile = gw();
+    let same_slot = built_with_profile(SAME_SLOT_HBT, &profile);
+    assert!(
+        same_slot.diagnostics().is_empty(),
+        "{:?}",
+        same_slot.diagnostics()
+    );
+    assert!(same_slot.into_runnable().is_ok());
 }
+
+/// The plan of `text` with the std registry and the profile `dut`.
+fn built_with_profile(text: &str, dut: &DutProfile) -> Plan {
+    built(text, Some(dut)).plan
+}
+
 /// Acceptance 4 (`hbs_plan.md` "SLOT-C", the projection): the projection of the hand file has
 /// one slot per row of `plan/slot.timeline`: its test, its `slot` line, `W`, the anchor and the
 /// interval in its chain (`from` to `from + W`). Its marks are the slot's lines, an ordered

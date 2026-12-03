@@ -6,13 +6,21 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hbs_record::fixtures::{GROUP_FAIL_CSV, GROUP_FAIL_JUNIT, GROUP_FAIL_TEST_HEX};
+use hbs_record::fixtures::{
+    GROUP_FAIL_CSV, GROUP_FAIL_JUNIT, GROUP_FAIL_TEST_HEX, export_v3_of_v2,
+};
 
 use super::{hbs, text, word};
 use crate::support::{self, Simulator, case_folder, supervised};
 
-/// The two formats of export version 2 and the hand report of `group_fail` in each.
-const REPORTS: [(&str, &str); 2] = [("csv", GROUP_FAIL_CSV), ("junit", GROUP_FAIL_JUNIT)];
+/// The two formats and the hand report of `group_fail` in each, of export version 2 as written by
+/// hand and as export version 3 writes it (package SLOT-N2: the warnings, none here).
+fn reports() -> [(&'static str, String); 2] {
+    [
+        ("csv", export_v3_of_v2(GROUP_FAIL_CSV)),
+        ("junit", export_v3_of_v2(GROUP_FAIL_JUNIT)),
+    ]
+}
 
 /// The run folder `records/group_fail` with the hand record and the run's copy of its test file.
 fn stored(records: &Path) -> PathBuf {
@@ -51,7 +59,7 @@ fn the_report_of_a_test_that_failed_in_a_packs_group_file_is_the_hand_report() {
     let folder = stored(&root.join("records"));
     let cwd = root.join("caller");
     fs::create_dir_all(&cwd).unwrap();
-    for (format, expected) in REPORTS {
+    for (format, expected) in reports() {
         for language in [None, Some("en"), Some("ko")] {
             let mut args = Vec::new();
             if let Some(code) = language {
@@ -122,7 +130,7 @@ fn a_real_run_that_fails_in_a_packs_group_gives_the_hand_report() {
         .map(|entry| entry.unwrap().path())
         .find(|path| path.join("run.jsonl").is_file())
         .unwrap();
-    for (format, expected) in REPORTS {
+    for (format, expected) in reports() {
         let report = hbs(
             &exe,
             &[

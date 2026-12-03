@@ -240,8 +240,8 @@ flowchart LR
 | `command.rs` | 묶음 D(코드 명령, 계약 39)의 메서드와 몸. 계약 변경 P2-C가 계산 출력의 타입(시각 없음)과 계산 명령의 콜백 거부 철자를 더했고, 꾸러미 CALC-N1이 `Finished`의 계산 출력과 `detail`, 그 코덱(`bodies/command.rs`), 계산 출력을 타입에 대는 `device::computed_from_wire`를 더했다 | `Method`, `Run`, `Invoke`, `Finished`, `ComputedValue`, `CommandOutput`, `CALLBACK_REFUSED_COMPUTED` |
 | `bodies.rs`와 `bodies/` 아래 열(`bench_control.rs`, `bench_control/evidence.rs`, `bundle_c.rs`, `command.rs`, `control.rs`, `debug_control.rs`, `discovery.rs`, `monitor_control.rs`, `packs.rs`, `person_control.rs`) | 위 몸들의 코덱: 계약 표의 차례로 쓰고, 이 판이 모르는 멤버를 경로로 보고하며 읽는다 | 내부 trait `Shape` |
 | `record.rs` | 기록 줄(`run.jsonl`) 한 줄의 부호화와 복호, 기록의 단위 표, 머리 가림 | `encode_line`, `decode_line`, `unit_table`, `mask_header`, `MASKED_HEADER_FIELDS` |
-| `line_read.rs`, `line_read/stage_three.rs`, `line_read/started_by.rs` | 기록 줄 읽기(멤버 차례 자유, 모르는 멤버는 경로로 보고). 판 5의 계산 값의 근원(`from`, `computed_from`)은 `computed_inputs`(꾸러미 CALC-N1) | 내부 |
-| `line_write.rs`, `line_write/stage_three.rs`, `line_write/started_by.rs` | 기록 줄 쓰기(`k`, `n`, 그 종류의 멤버, 마지막 `source`). 판 5의 계산 값의 근원은 `origin` 바로 뒤(꾸러미 CALC-N1) | 내부 |
+| `line_read.rs`, `line_read/stage_three.rs`, `line_read/started_by.rs` | 기록 줄 읽기(멤버 차례 자유, 모르는 멤버는 경로로 보고). 판 5의 계산 값의 근원(`from`, `computed_from`)은 `computed_inputs`(꾸러미 CALC-N1). 판 6의 `slot` 줄과 `ordinal`·`read_late`(꾸러미 SLOT-N2) | 내부 |
+| `line_write.rs`, `line_write/stage_three.rs`, `line_write/started_by.rs` | 기록 줄 쓰기(`k`, `n`, 그 종류의 멤버, 마지막 `source`). 판 5의 계산 값의 근원은 `origin` 바로 뒤(꾸러미 CALC-N1). 판 6의 `slot` 줄, `ordinal`은 `mode` 뒤, `read_late`는 `gap` 뒤(꾸러미 SLOT-N2) | 내부 |
 | `knowledge.rs`, `knowledge/calculation.rs`, `knowledge/mcp.rs`, `knowledge/project.rs`, `knowledge/static_input.rs`, `knowledge/static_input/callable.rs`, `knowledge/static_input/device.rs`, `knowledge/static_input/profile.rs` | 대화 하나의 읽기 전용 지식 스냅샷 v2(계약 41), 공개 선언만 옮기는 투영, 정적 결합 입력, 지식 서버의 MCP 몸 | `Snapshot`, `SNAPSHOT_ARG`, `VERSION`, `SNAPSHOT_BYTES`, `project`, `StaticInput`, `bindings` |
 | `acp.rs`, `acp/config.rs`, `acp/names.rs` | Studio가 쓰는 ACP v1 메시지 몸(계약 42), 세션 설정, 이름 상수 | `initialize`, `prompt`, `StopReason`, `ConfigOption` |
 | `operate.rs`, `operate/arguments.rs`, `operate/channel.rs`, `operate/facts.rs`, `operate/fact_page.rs`(큰 단독 항목), `operate/test_list.rs`(목록의 줄 한도), `operate/mcp.rs`, `operate/ticket.rs` | AI 조작 통로(계약 59): 대화의 티켓 파일, 파이프의 줄 JSON-RPC 메시지 양쪽, 동작 표 서른다섯, 동작마다의 인자, 수행한 동작의 사실, 조작 서버의 MCP 몸 | `OPERATIONS`, `TOOL_COUNT`, `Grade`, `Operation`, `TICKET_ARG`, `PIPE_PREFIX`, `CHANNEL_LINE_BYTES`, `MCP_LINE_BYTES`, `decode_channel_line`, `encode_request`, `encode_outcome` |
@@ -265,6 +265,7 @@ flowchart LR
 | 묶음 B와 2단계 기준 | `bundle_b`, `stage_two_transcripts`, `stage_two_lines`, `received_events`, `widened`, `line_values`, `record_answers`, `reissues`, `generated` | 묶음 B의 몸, 2단계 기준, 다시 낸 `a_<id>`, 고정 씨앗 생성기로 하는 왕복 속성 |
 | 묶음 C, 제어, 기록 판 1 넓힘 | `bundle_c`, `codec_c`, `control`, `command`, `stage_three_lines`, `stage_three_record`, `stage_three_transcripts`, `arming_checks` | 묶음 C와 D, 제어 메시지의 손 기준, 계약 53의 줄 |
 | 기록 판 2~4 | `end_lines`, `stop_lines`, `cut_lines`, `run_end_lines`, `port_lines`, `path_kinds`, `person_lines`, `started_by` | 판마다 더한 줄과 멤버를 손 바이트와 왕복 |
+| 기록 판 6 | `slot_lines` | `fixtures/s13/slot/record6/v6.lines`의 줄마다 왕복, `slot` 줄의 값, 계약이 빼는 꼴의 거부(꾸러미 SLOT-N2) |
 | 지식과 조작 | `knowledge`, `operate` | 스냅샷, 조작 통로의 티켓·줄·도구·사실·상한 |
 
 fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_wire --all-features`, 그리고 바꾼 묶음의 쓰는 쪽(장비 몸이면 `hbs_link`, `hbs_adapter`, `hbs_simhost`, 드라이버, `hbs_cli`. 제어면 `hbs_engine_client`, `hbs_cli`. 기록이면 `hbs_run_store`, `hbs_cli`. 조작이면 `hbs_control_mcp`, `hbs_agent`).
@@ -776,7 +777,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `permits.rs` | `hbs permit list`(읽기만) | `permit_list`, `PermitListFormat` |
 | `probe_report.rs` | 나눠도 되는 탐침 사실(가린 장치) | `RedactedDevice`, `IdentityResult` |
 | `console.rs`, `console/tests/flow.rs` | 네이티브 콘솔과 전원 알림을 엔진 안전 입력으로. 시험은 같은 신호를 주입한다 | 내부 |
-| `output.rs` | stdout의 결과 줄: 다시 읽어 접은 기록의 투영, `ux.md` 3절의 고정 낱말. 실행 묶음의 기록은 마지막 줄 앞에 묶음의 줄(7.1절의 3a행, SUITE-N2) | 내부 |
+| `output.rs` | stdout의 결과 줄: 다시 읽어 접은 기록의 투영, `ux.md` 3절의 고정 낱말. 실행 묶음의 기록은 마지막 줄 앞에 묶음의 줄(7.1절의 3a행, SUITE-N2). 테스트 줄 바로 뒤에 넘긴 슬롯마다의 `슬롯 시간 넘김` 줄(7.1절의 2f행, SLOT-N2) | 내부 |
 | `text.rs` | `hbs run`과 `hbs fmt`가 stderr에 쓰는 메시지 표(바이트 계약) | 내부 |
 | `diagnostic.rs` | stderr의 진단 줄과 파일 바이트의 사람 위치 | 내부 |
 | `error.rs` | 결과 전에 멈춘 까닭과 종료 코드 | `CliError`, `exit_code` |
@@ -820,13 +821,13 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 - `Install::templates`는 `hbs.exe` 곁의 `templates` 폴더를 가리킨다. 기준 트리에서 이 함수를 부르는 것은 시험(`tests/surface/stage_three.rs`)뿐이다.
 - `testBins.map`: `hbs_simhost`, `hbs_testkit`, `hbs_driver_std`, `hbs_driver_t32`, `hbs_adapter`.
 
-**시험.** 대상 `tests/hbs_cli.rs`와 모듈 폴더 쉰(꾸러미 CSVD가 `convert`를 더했다). 무리:
+**시험.** 대상 `tests/hbs_cli.rs`와 모듈 폴더 쉰하나(꾸러미 CSVD가 `convert`를, SLOT-N2가 `slot_run`을 더했다). 무리:
 
 | 무리 | 폴더 | 보는 것 |
 |---|---|---|
 | 명령줄과 실행 파일 | `args`, `binary`, `exit`, `install`, `limits`, `surface`, `stage_options` | `parse_args`의 표, 사용법 오류, 종료 코드, 설치 배치 |
 | 적재, 검사, 계획, 정리, 변환 | `load`, `check`, `fmt`, `convert`, `headers`, `results` | 적재 오류, `check`·`plan`의 수용, `fmt`의 파일 일, `convert`의 인자와 엄격한 변환·초안(꾸러미 CSVD), 기록 머리 |
-| 시뮬레이션 실행 | `scenarios`(실제 `hbs-sim.exe`와 재생 상대), `streams`, `run_digests` | 1·2단계 시나리오의 결과 줄과 기록, 스트림 받기, 실행 입력 다이제스트 |
+| 시뮬레이션 실행 | `scenarios`(실제 `hbs-sim.exe`와 재생 상대), `streams`, `run_digests`, `slot_run` | 1·2단계 시나리오의 결과 줄과 기록, 스트림 받기, 실행 입력 다이제스트, 슬롯이 든 테스트를 실제 `hbs.exe`와 시뮬레이터로 끝까지(꾸러미 SLOT-N2: `fixtures/s13/slot/csv/d_same_slot.hbt`와 프로필 `gw`·`gw_late`) |
 | 링크와 관문 | `link`, `gate`, `machine_host` | 원시 호출 없음, 답 해석, 다시 열기, 고아와 충돌 |
 | 벤치와 엔진 모드 | `bench_run`, `control`, `demo_v2`, `pack_commands`, `pack_projection`, `conformance_data` | 루프백 상대와 실제 표준 드라이버로 하는 벤치 실행, 제어 통로, 팩 명령, 템플릿과 벡터의 다이제스트 |
 | 수정 꾸러미의 회귀 | `fx_*` 스물하나, `bb_fn`, `bb3_fn`, `aic_cli`, `export` | 판정마다의 고친 동작(이름이 그 꾸러미다). `bb3_fn`(꾸러미 BB3-FIX-FN)은 실제 `hbs.exe`로 마지막 답을 쓰지 못한 엔진(2), 폴더 전에 거부된 시작 뒤 입력의 끝(0), 잘린 마지막 줄(stderr 한 줄과 0), UTF-8이 아닌 제어 줄의 16진(` · ` 뒤), `hbs help extra`, 읽지 못한 `hbs export`의 준 철자 경로를 본다 |
@@ -836,7 +837,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 - 사건이 정하는 시험(꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 C-F5~C-F8, [hbs_cli.md](../../interfaces/hbs_cli.md)의 「꾸러미 FU3-FIX-C」). `tests/control`의 `lost_control`은 입력을 곧바로 닫는 사례 밖에서는 입력의 끝 사례도 심장박동 사례도 시뮬레이터의 준비 줄까지 심장박동을 제때 보내고, 심장박동 사례는 그 뒤에 보내지 않는다(앞에는 심장박동 사례가 처음부터 보내지 않았다). `an_unread_control_pipe_cannot_block_the_run_safety_worker`의 입력은 첫 요청이 엔진이 모르는 메서드(그 바이트 그대로의 답이 파이프보다 크다)이고 그 뒤는 실행을 쥔 동안 `busy`로 거부되는 `engine.shutdown`이며, 요청마다 심장박동이 따른다. 그래서 엔진이 받기 큐(사건 16개, `hbs_rpc::EVENT_CAPACITY`)를 따라가고 세션은 보내기 큐가 차서(`output_failed`) 끝난다. `tests/bench_run/interactive.rs`의 `Client::journal_line(path, awaited, matches)`는 기다리는 줄의 이름 `awaited`를 받고, `JOURNAL_WAIT`(= `support::PROGRAM.case`, 60 s) 안에 그 줄이 오지 않으면 일지 경로와 그 이름으로 실패한다.
 - 판정을 제품의 기한이 정하는 적합성 시험(`hbs pack test`의 `tests/pack_commands`, `tests/fx_conf`)은 `support::supervised_alone`(`hbs_testkit::supervise_alone`)으로 같은 시험 프로세스의 다른 감독된 사례 없이 혼자 돈다(꾸러미 FU3-CONF, main `baf777ae`, 판정 J82·J83).
 
-fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자리는 `hbs_files::fixtures::product_place()`로 받는다. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_cli --all-features`(먼저 `testBins.map`의 실행 파일을 짓는다), 그리고 `hbs_engine_client`, 앱의 `hbstudio` 시험.
+fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`, `s13/slot`과 `templates/`. 제품 팩 자리는 `hbs_files::fixtures::product_place()`로 받는다. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_cli --all-features`(먼저 `testBins.map`의 실행 파일을 짓는다), 그리고 `hbs_engine_client`, 앱의 `hbstudio` 시험.
 
 ## hbs_simhost
 

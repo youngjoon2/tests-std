@@ -279,4 +279,4 @@ Rows는 요약 명령을 내용 글꼴로 그리고 키워드·역할·멤버·�
 
 ## SLOT-N1 · 슬롯의 투영을 받는 데까지 (판정 J177, ADR 0067)
 
-투영의 `ProjectedKind::Step`에 `slot`이, `MarkMode`에 `Ordered { ordinal }`과 `EndRead`가 더해졌다(`hbs_plan.md`의 「SLOT-C」). 이 뷰는 그것을 받는 데까지만 고쳤고 슬롯을 그리지 않는다(명목 구간과 실측, 넘김 표시는 꾸러미 SLOT-G). 카드의 행은 지금처럼 step의 줄이다. 창 안 순서 기대의 줄은 행의 세부가 그 줄의 키워드 낱말이다: 머리 줄(`ordinal` 1)은 `expect`, 그 뒤는 `then`. 끝 읽기는 `expect`, `at end`다. 슬롯이 든 계획은 계획기가 `not-in-this-stage`로 거부하므로 실행되지 않는다.
+투영의 `ProjectedKind::Step`에 `slot`이, `MarkMode`에 `Ordered { ordinal }`과 `EndRead`가 더해졌다(`hbs_plan.md`의 「SLOT-C」). 이 뷰는 그것을 받는 데까지만 고쳤고 슬롯을 그리지 않는다(명목 구간과 실측, 넘김 표시는 꾸러미 SLOT-G). 카드의 행은 지금처럼 step의 줄이다. 창 안 순서 기대의 줄은 행의 세부가 그 줄의 키워드 낱말이다: 머리 줄(`ordinal` 1)은 `expect`, 그 뒤는 `then`. 끝 읽기는 `expect`, `at end`다. 슬롯이 든 계획은 SLOT-N1 때 계획기가 `not-in-this-stage`로 거부했고 SLOT-N2가 그 거부를 없앴다(이 뷰는 바뀌지 않았다).

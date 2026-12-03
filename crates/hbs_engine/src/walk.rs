@@ -489,8 +489,8 @@ impl Arming {
 /// A line that observes: polled (a level, section 5.3) or of an event reading (section 16.4).
 #[derive(Clone, Debug)]
 enum Watcher {
-    Polled(Polled),
-    Event(EventLine),
+    Polled(Box<Polled>),
+    Event(Box<EventLine>),
 }
 
 impl Watcher {
@@ -765,7 +765,7 @@ struct Polled {
     /// A line of a step's slot (ADR 0067): what it decides is kept for the slot's end.
     deferred: bool,
     /// What a deferred line decided.
-    kept: Option<Judgement>,
+    kept: Option<Box<Judgement>>,
 }
 
 /// A polled line by where it is.
@@ -2338,7 +2338,7 @@ fn arm(
             {
                 decided.push((judged, line.step.clone()));
             }
-            watches.push(Watcher::Event(line));
+            watches.push(Watcher::Event(Box::new(line)));
             continue;
         }
         let (test, weak) = value::resolve_test(&observer.observation.test, &run.slots)
@@ -2353,7 +2353,7 @@ fn arm(
             start: run.now,
             end: Nanos(u64::MAX),
         };
-        watches.push(Watcher::Polled(Polled {
+        watches.push(Watcher::Polled(Box::new(Polled {
             step: observer.step.clone(),
             mode,
             cause: ReadCause::Watch,
@@ -2368,7 +2368,7 @@ fn arm(
             slot: None,
             deferred: false,
             kept: None,
-        }));
+        })));
     }
     Ok((watches, decided))
 }
@@ -3318,7 +3318,7 @@ fn sampled(
         }
         polled_mut(watches, section.as_deref_mut(), sampler)
             .ok_or_else(lost_place)?
-            .kept = Some(judged);
+            .kept = Some(Box::new(judged));
         return Ok(());
     }
     if sampler == Sampler::Until && verdict_of == Verdict::Pass {
@@ -5514,7 +5514,7 @@ fn open_windows(
                         {
                             decided.push((judged, line.step.clone()));
                         }
-                        lines.push(Watcher::Event(line));
+                        lines.push(Watcher::Event(Box::new(line)));
                     }
                 }
                 continue;
@@ -5590,7 +5590,7 @@ fn open_windows(
                 }
             };
             let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
-            lines.push(Watcher::Polled(Polled {
+            lines.push(Watcher::Polled(Box::new(Polled {
                 step,
                 mode,
                 cause: ReadCause::Window,
@@ -5605,7 +5605,7 @@ fn open_windows(
                 slot,
                 deferred: false,
                 kept: None,
-            }));
+            })));
         }
         open.push(OpenWindow {
             end,

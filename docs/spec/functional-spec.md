@@ -1728,15 +1728,15 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 편집기·찾기 막대·완성의 키를 유효 표로 | `hbs_ui.md`의 KEY-C 절 3, `hbstudio.md`의 KEY-C 절, `hbs_keymap.md` 4·9.1·16절 | KEY-G3(구현함) | 편집기의 키는 등록된 묶음의 동작(`RunEditorAction`)이다: 글이 `Editor`·`EditorMenu`의, 찾기 막대가 세 찾기 문맥의 묶음을 받고 위젯은 상수 표를 훑지 않는다. 키 파일의 `bind`·`unbind`가 다른 동작처럼 적용되고(KEY-G1의 「편집기 키의 거절」은 없어졌다), 키 편집기의 편집기 행은 `기본`이며 녹화·없애기·기본값으로가 된다. 메뉴가 보이면 그 키가 글의 키보다 먼저다(파일의 행 차례와 상관없이). 문맥 메뉴의 클립보드 항목도 등록된 키를 보인다. 부품의 키는 고정이고 행이 없다. 조합 중에는 편집기의 키가 돌지 않는다 |
 | 키와 장비 안전: 잠긴 `Ctrl+Shift+F12`(어느 문맥이든), 동작마다의 키 정책, 적용 뒤의 사후 확인(키트의 보호 포함)과 적용 실패의 끝내기 | [ADR 0065](../adr/0065-keys-and-bench-safety.md), `hbs_keymap.md` 5·6·12절, `hbstudio.md`의 KEY-C 절 2 | KEY-N1(구현함), KEY-G1(별도 검토, 구현함) | 안전 키는 잠긴 묶음이다. 적용 함수가 등록 뒤 키트의 보호까지 읽어 그 키를 다른 묶음이 쓰지 않는지 확인하고, 아니면 앞의 표로 돌아간다(그것도 실패하면 앱이 끝난다). 지금 시작할 대상이 벤치인 마지막 실행 다시는 키, 단추, 팔레트 어느 길이든 벤치 다시 실행 확인을 열고 [시작] 전에는 시작 요청을 보내지 않는다. 준비 중에 대상이 벤치로 바뀌어도 같다(J149). 잠긴 키는 편집기의 글, 찾기 막대의 두 칸, 보이는 메뉴에서도 안전 동작에 닿고, 그 키를 편집기 동작에 주는 행은 `잠긴 키`로 적용되지 않는다(KEY-G3) |
 
-### 4.8 계약은 있고 구현은 아직인 것 (슬롯 시간, 계약 변경 SLOT-C)
+### 4.8 슬롯 시간 (계약 변경 SLOT-C, 일부 구현)
 
-4.6절과 같은 꼴이다. step의 머리 줄 `slot W`, 순서 기대 `then`, 끝 읽기 `expect … at end`([ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md))는 계약과 손 기준이 병합되었고 구현은 꾸러미 넷으로 나뉜다. 실행(엔진, 기록 판 6)이 들기 전까지 1절의 기능이 아니다.
+4.6절과 같은 꼴이다. step의 머리 줄 `slot W`, 순서 기대 `then`, 끝 읽기 `expect … at end`([ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md))는 계약과 손 기준이 병합되었고 구현은 꾸러미 넷으로 나뉜다. 문법, 계획, 실행(엔진, 기록 판 6)은 구현되었다(SLOT-N1, SLOT-N2). CSV 변환과 화면은 아직이다.
 
 | 기능 | 계약 | 구현 꾸러미 | 지금 판에서 |
 |---|---|---|---|
 | 문법: `slot W`, `then C`, `expect C at end`, 키워드 33개 | `hbs_script.md` 32절, `hbs_catalog.md`의 「SLOT-C」 | SLOT-N1 | 해석기가 세 꼴을 읽고 자리를 본다(`slot-not-first`, `then-needs-expect`, `at-end-needs-slot`). 표준 표기, 토큰, 삽입 규칙이 새 줄을 안다. 키워드 항목, 작성 목록, 완성이 `slot`과 `then`을 제자리에서 낸다 |
-| 계획: 슬롯, 기준점(격자), 순서 기대의 열쇠, 끝 읽기, 결합 진단 일곱 | `hbs_plan.md`의 「SLOT-C」 | SLOT-N1 | `PlanStep::slot`, 창의 순서 기대(`WindowEntry::Ordered`), 일곱 진단(`slot-length`, `slot-overrun`, `then-other-source`, `then-needs-event`, `at-end-needs-level`, `ask-in-slot`, `operator-in-slot`), 계획 글의 `step_slot` 줄, 투영의 슬롯(길이, 기준점, 사슬 안의 시작, 표식)이 선다. 엔진이 돌리기 전까지 그런 계획은 `not-in-this-stage`(`쓸 수 없음(이 단계에 없음)`)로 어느 대상에서도 시작하지 않는다(판정 J177). 화면은 슬롯을 아직 그리지 않는다 |
-| 실행: 기준점과 격자, E까지의 유지, 넘김의 경고, 자리 대기, 끝 읽기, 기록 판 6, 내보내기 판 3 | `hbs_engine.md`·`hbs_record.md`·`hbs_wire.md`의 「SLOT-C」 | SLOT-N2(별도 검토) | 엔진은 아직 슬롯을 돌리지 않는다. 계획기와 엔진의 맞춤이 그런 계획을 거부하고, SLOT-N2가 그 거부를 없앤다 |
+| 계획: 슬롯, 기준점(격자), 순서 기대의 열쇠, 끝 읽기, 결합 진단 일곱 | `hbs_plan.md`의 「SLOT-C」 | SLOT-N1 | `PlanStep::slot`, 창의 순서 기대(`WindowEntry::Ordered`), 일곱 진단(`slot-length`, `slot-overrun`, `then-other-source`, `then-needs-event`, `at-end-needs-level`, `ask-in-slot`, `operator-in-slot`), 계획 글의 `step_slot` 줄, 투영의 슬롯(길이, 기준점, 사슬 안의 시작, 표식)이 선다. SLOT-N1 때의 단계 거부 `not-in-this-stage`(판정 J177)는 SLOT-N2가 없앴다. 화면은 슬롯을 아직 그리지 않는다 |
+| 실행: 기준점과 격자, E까지의 유지, 넘김의 경고, 자리 대기, 끝 읽기, 기록 판 6, 내보내기 판 3 | `hbs_engine.md`·`hbs_record.md`·`hbs_wire.md`의 「SLOT-C」 | SLOT-N2(별도 검토, 구현함) | 엔진이 슬롯을 돌린다: 기준점(`start`, `grid`, 넘김·끝 읽기·일시 정지 뒤), 격자의 다음 슬롯 준비(유지 앞), E까지의 유지, 넘김의 경고(판정과 종료 코드를 바꾸지 않음, 판정 J164), 순서 기대의 자리 대기(`within` 아래 포함), 끝 읽기, 슬롯 끝의 판정 줄과 `slot` 줄, 슬롯 안 일시 정지의 `paused_in_window`. 기록 판 6(판 1~6을 읽음), 내보내기 판 3(열 `warnings`, JUnit 속성 `warning`), 줄 단위 내보내기 판 2(열 `notes`, `slot` 행), `hbs run`의 줄 `슬롯 시간 넘김`. 시뮬레이션은 가상 시계로 돈다(`hbs_cli`의 `tests/slot_run`). 벤치 실행은 다른 실행처럼 3단계 안전 관문 뒤다. 손 기준 `engine/cases.timeline`의 일곱 사례가 결정 7(실패 뒤 슬롯 끝에서 멈춤)과 어긋나 리드의 판단을 기다린다(`hbs_engine.md`의 「SLOT-C」) |
 | CSV 변환의 슬롯 꼴, 대응표 판 4 | `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」 | SLOT-N3 | 변환은 앞 판의 규칙 그대로다 |
 | 화면: 슬롯의 명목 구간과 실측, 넘김 표시 | 설계 6.10 | SLOT-G | 없음 |
 

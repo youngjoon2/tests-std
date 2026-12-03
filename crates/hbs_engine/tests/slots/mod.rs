@@ -225,8 +225,8 @@ impl Timeline {
         self.case
             .levels
             .iter()
-            .filter(|level| level.role == role && level.reading == reading && level.at <= at)
-            .last()
+            .rev()
+            .find(|level| level.role == role && level.reading == reading && level.at <= at)
             .map_or_else(|| "on".to_owned(), |level| level.word.clone())
     }
 
@@ -566,6 +566,7 @@ fn stopped_on_a_failure(expected: &[String]) -> Vec<String> {
     lines.push(leave.replace("flow=ran_to_end", "flow=stopped_on_fail"));
     lines
 }
+
 /// Acceptance 1: every case of `engine/cases.timeline` gives the lines it lists, in record
 /// order, and none it says is absent; the record folds as a record of version 6, each verdict
 /// line a line of its test with its notes, each overran slot the test's warning. Catches a grid

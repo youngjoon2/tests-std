@@ -196,7 +196,7 @@ impl SlotRun {
             match line {
                 SlotLine::Watcher(Watcher::Polled(polled)) => match &polled.kept {
                     Some(judged) => {
-                        decided.push((polled.step.clone(), polled.mode, judged.clone()))
+                        decided.push((polled.step.clone(), polled.mode, (**judged).clone()))
                     }
                     None if !polled.line.decided() && polled.slot.is_none() => {
                         undecided.push((polled.step.clone(), polled.mode));
@@ -573,7 +573,7 @@ fn open_event(
     if let Some(outcome) = line.open(span, watermark) {
         outcome_lines(run, cx, &mut line, outcome, out)?;
     }
-    Ok(SlotLine::Watcher(Watcher::Event(line)))
+    Ok(SlotLine::Watcher(Watcher::Event(Box::new(line))))
 }
 
 /// The verdict lines of a slot's line that reads a name holding no value (X3): not evaluated
@@ -632,7 +632,7 @@ fn polled(
         }
     };
     let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
-    Ok(SlotLine::Watcher(Watcher::Polled(Polled {
+    Ok(SlotLine::Watcher(Watcher::Polled(Box::new(Polled {
         step,
         mode,
         cause: ReadCause::Window,
@@ -647,7 +647,7 @@ fn polled(
         slot,
         deferred: true,
         kept: None,
-    })))
+    }))))
 }
 
 /// A line of the top frame's step begins: it is the line that runs at E while it began at or
@@ -1114,7 +1114,7 @@ pub(super) fn pause(slot: &mut SlotRun, slots: &mut value::Slots, now: Nanos) {
                     if let Some(slot) = polled.slot {
                         slots.set(slot, Slot::Missing(Unfilled::Failed));
                     }
-                    polled.kept = Some(judged);
+                    polled.kept = Some(Box::new(judged));
                 }
             }
             SlotLine::Watcher(Watcher::Event(line)) => {
@@ -1147,7 +1147,7 @@ pub(super) fn event_lines_mut<'f>(
         if slot.open() {
             for line in &mut slot.lines {
                 if let SlotLine::Watcher(Watcher::Event(line)) = line {
-                    lines.push(line);
+                    lines.push(&mut **line);
                 }
             }
         }

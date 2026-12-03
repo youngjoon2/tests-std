@@ -309,7 +309,7 @@ fn file_line(label: &str, file: &FileResult, inputs: &[InputRef]) -> Option<Stri
 /// (`hbs_cli.md` "SLOT-C", row 2f): `2 ms`, `1500 us`, `7 ns`.
 fn overrun_amount(nanos: u64) -> String {
     for (unit, symbol) in [(1_000_000_000, "s"), (1_000_000, "ms"), (1_000, "us")] {
-        if nanos != 0 && nanos % unit == 0 {
+        if nanos != 0 && nanos.is_multiple_of(unit) {
             return format!("{} {symbol}", nanos / unit);
         }
     }

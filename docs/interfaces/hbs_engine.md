@@ -1689,7 +1689,7 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 
 ### 표면
 
-이 꾸러미(SLOT-C)가 둔 것(`hbs_engine::slot`, 순수 규칙 셋의 골격):
+SLOT-C가 골격으로 두고 SLOT-N2가 채운 것(`hbs_engine::slot`, 순수 규칙 셋). SLOT-N2는 골격의 오류 `SlotError`를 없앴다: 세 함수는 실패하지 않으므로 값을 그대로 답한다.
 
 ```rust
 pub struct PreviousSlot { pub nominal_end: Nanos, pub overran: bool, pub paused: bool, pub end_read: Option<Nanos> }
@@ -1699,11 +1699,10 @@ pub struct SlotFacts { pub start: Nanos, pub length: u64, pub arrived: Nanos,
 pub struct SlotOverrun { pub by: u64, pub cause: OverrunCause }                   // OverrunCause: hbs_record::version6
 pub struct KeyedEvent { pub evidence: TimeInterval, pub weak: bool }
 pub enum Placement { Event(usize), Missing, Unplaced(InconclusiveReason) }
-pub enum SlotError { NotInThisStage }                                             // SLOT-N2가 없앤다
-pub fn slot_start(previous: Option<&PreviousSlot>, ready: Nanos) -> Result<SlotStart, SlotError>;          // 골격
-pub fn slot_overrun(facts: &SlotFacts) -> Result<Option<SlotOverrun>, SlotError>;                          // 골격
+pub fn slot_start(previous: Option<&PreviousSlot>, ready: Nanos) -> SlotStart;
+pub fn slot_overrun(facts: &SlotFacts) -> Option<SlotOverrun>;
 pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent], observed: bool)
-    -> Result<Vec<Placement>, SlotError>;                                                                  // 골격
+    -> Vec<Placement>;
 ```
 
 ### 걷기
@@ -1755,13 +1754,17 @@ pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent]
 - **끝(정지, 안전 상태로, 제어 상실 등).** 슬롯이 열린 채 실행이 끊기면 결정된 판정 줄을 그 판정으로, 결정 안 된 줄을 지금의 끊긴 줄의 규칙(그 끝의 이유)으로 쓰고 `slot` 줄(유지 없음, E가 지났으면 넘김)을 쓴 뒤 지금처럼 범위를 떠난다.
 - **사람의 줄.** 슬롯 step에는 오지 않는다(계획의 `ask-in-slot`, `operator-in-slot`).
 
-### SLOT-N1 뒤, SLOT-N2 전 (판정 J177)
+### 구현 (꾸러미 SLOT-N2)
 
-- 이 엔진은 슬롯, 순서 기대, 끝 읽기를 돌리지 않는다. 계획기가 그런 계획을 `not-in-this-stage`(「이 단계에 없음」)로 거부하므로 어느 대상으로도 시작하지 않는다(`hbs_plan.md`의 「SLOT-C」의 「SLOT-N1」).
-- 그래도 그런 `RunnablePlan`(슬롯이 있는 step, 창의 `WindowEntry::Ordered`)을 받으면 `Engine::new`의 맞춤이 다른 무엇보다 먼저 `EngineError::UnexpectedInput { detail }`로 거부한다. `detail`은 `not in this stage: slot time, ordered expectations and end reads (package SLOT-N2)`이고 엔진은 생기지 않는다. 새 오류 갈래는 없다. 걷기의 빠짐없는 `match`는 `WindowEntry::Ordered`를 받되 돌리지 않는다(맞춤이 먼저 거부한다).
-- SLOT-N2가 이 거부와 계획기의 `not-in-this-stage`를 없앤다.
-- 시험: `tests/fitting`의 `a_plan_with_a_slot_is_not_in_this_stage`(계획기의 거부, 그리고 `hbs_plan::fixtures::runnable_despite_findings`로 만든 돌 수 있는 계획을 엔진이 그 이유로 거부함).
-
+- **자리.** 규칙 셋은 `src/slot.rs`다. 걷기의 몫은 `src/walk/slots.rs`다: 슬롯의 상태(`SlotRun`)는 그 step의 걷기 틀에 있고 단계는 `Opening`(관측자 준비) → `Lines`(step의 줄) → `Ending`(다음 슬롯의 준비, 유지, 끝 읽기) → `Over`다. 순서 기대는 사건 줄 하나다(`src/stream.rs`의 `EventKind::Ordered`): 줄마다의 자리는 그 줄이 결정될 때 `place_ordered`가 정한다. 맞춤(`src/fit.rs`)은 슬롯 아래 줄의 역할 사용을 다른 줄처럼 센다.
+- **준비가 끝난 순간.** 기준점 표의 「준비가 끝난 순간」은 슬롯 아래 사건 줄의 `subscribe`·`mark` 응답이 다 온 순간이고, 사건 줄이 없으면 `enter`의 순간이다. 레벨 줄의 첫 표본은 S에 읽는다. step의 첫 줄은 그 첫 표본보다 먼저 시작한다(`endread.hbt`의 기대 줄의 차례).
+- **슬롯 줄의 판정과 오류.** 슬롯 아래 줄이 결정한 것은 슬롯의 끝까지 잡아 둔다(`SlotRun`). 그 줄의 오류(값을 못 읽음 같은 것)도 슬롯의 끝에 쓰고 거기서 `Stop::Error`로 정리로 간다.
+- **잡아 둔 사건.** 장벽이 서기 전 슬롯의 사건 줄이 받은 항목은 최대 `MAX_HELD_ITEMS`(4096)까지 잡아 두고 줄이 열릴 때 다시 본다. 넘으면 그 줄의 관측은 끊긴 것이다(판정 불가 `observation_gap`).
+- **끊긴 슬롯과 사슬.** step 맨 위의 실패, 정지, 실행의 끝으로 끊긴 슬롯은 사슬을 끊는다: 같은 목록의 다음 슬롯은 `start`다.
+- **끝 읽기의 원천.** 끝 읽기는 레벨 읽기만 받는다(계획의 `at-end-needs-level`). 맞춤은 사건 읽기의 끝 읽기와, 슬롯 아래 `always`·`for D` 사건 줄을 창과 같이 거부한다(`misplaced_in_slot`). `$name`이나 `call`을 읽는 슬롯 줄도 창과 같이 거부한다(`unsampled_in_slot`).
+- **격자의 준비.** 다음 슬롯의 `subscribe`·`mark` 줄의 `step`은 다음 슬롯에서 스트림이 필요한 첫 줄이다.
+- **계획기 몫.** `hbs_plan`은 단계 거부 `not-in-this-stage`를 없앴고(`hbs_plan.md`의 「SLOT-C」), `StepSlot`에 `slot` 줄 자체의 자리 `step: StepRef`를 더했다(기록의 `slot` 줄과 넘김의 `overrun.step`이 그 자리를 쓴다). 엔진 맞춤의 단계 거부(`NOT_IN_THIS_STAGE`)도 없앴다.
+- **손 기준과 다른 것(리드에게 보고).** `cases.timeline`의 일곱 사례(`overrun`, `ordered_in_order`, `ordered_swapped`, `ordered_one`, `ordered_between`, `ordered_more`, `end_read`)는 `on fail` 줄이 없는(그래서 `on fail stop`인) 테스트에서 슬롯 줄 하나가 실패하는데, 기대 줄은 그 step을 `ran_to_end`로 떠나고 다음 step을 돈다. 위 「실패 뒤」와 ADR 0067 결정 7, 같은 파일의 `fail_stop`은 슬롯의 끝에서 멈춘다고 한다. 엔진은 계약대로 멈춘다. 시험은 그 일곱 사례를 첫 `slot` 줄까지 손 줄과 견주고 그 뒤를 `stopped_on_fail`의 `leave`로 본다. 멈춤 뒤의 손 줄은 슬롯 줄이 모두 통과하는 변형(`an_overrun_alone_leaves_a_pass_and_exit_code_zero`, `a_slot_after_an_end_read_starts_at_the_reply`)이 본다.
 ### 손 기준과 시험
 
 | 파일 | 판 | 무엇 |
@@ -1769,4 +1772,4 @@ pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent]
 | `fixtures/s13/slot/engine/cases.timeline` | `hbs-slot-timeline 1` | 주입한 시계의 사례 열둘과 그 기대 줄: 격자(깨움마다 1 µs 늦음), 넘김(응답이 E 뒤, 다음 슬롯 `after_overrun`), 순서 기대의 다섯 경우(`01,02`, `02,01`, `01`, `01,99,02`, `01,02,03`)와 같은 열쇠의 `never`, 시작 가장자리, 끝 읽기(E 앞에서만 참인 레벨, 같은 줄의 창 기대는 통과, 다음 슬롯 `after_end_read`), 실패 뒤(`on fail stop`, `continue`), step 맨 위의 실패 |
 | `fixtures/s13/slot/engine/*.hbt` | 판 없음(`hbt 1`) | 사례의 테스트 파일 |
 
-- 이 꾸러미의 시험: `src/slot.rs`의 `the_slot_rules_are_skeletons`(세 규칙의 골격 답). SLOT-N2가 그것을 `cases.timeline`의 사례마다의 시험(주입한 시계, 기대 줄과 견줌)으로 바꾸고, 판 6 기록을 다시 읽어 같은 판정이 나오는지 본다.
+- 시험(SLOT-N2). `src/slot.rs`의 단위 시험 셋(기준점 표, 넘김의 차례, k번째 사건). `tests/slots`: `every_case_of_the_hand_timeline`(사례 열둘을 주입한 시계로 돌려 기대 줄과 견주고, 쓴 기록을 판 6으로 접어 같은 판정과 표지, 넘김 경고가 나오는지 봄. 위 「손 기준과 다른 것」), `an_overrun_alone_leaves_a_pass_and_exit_code_zero`(넘김만 있는 통과는 종료 0, 판정 J164), `a_slot_after_an_end_read_starts_at_the_reply`, `the_grid_prepares_the_next_slot_before_the_hold`, `an_ordered_expectation_of_a_window_is_judged_in_place`, `a_pause_in_a_slot_leaves_its_lines_paused_and_the_next_slot_after_the_pause`. `tests/fitting`의 `a_plan_with_a_slot_fits`. 실제 `hbs.exe`와 시뮬레이터로 끝까지 도는 시험은 `hbs_cli`의 `tests/slot_run`이다.

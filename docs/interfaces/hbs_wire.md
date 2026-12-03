@@ -1799,11 +1799,11 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 - **새 줄 `slot`.** 멤버의 차례: `k, n, step, length, anchor, nominal, lines_done, held_to?, overrun?, clock, source`. `length`와 넘긴 양은 ns 정수, `nominal`은 [시작, 끝] ns 배열, `lines_done`·`held_to`는 ns 정수다. `overrun`은 `{"by":<ns>,"cause":"<철자>","step"?:<단계>}`이고 `step`은 `cause`가 `lines`·`prepare`일 때만 있다. `held_to`와 `overrun`은 함께 서지 않는다. 시각 멤버가 있으므로 `clock`이 있다.
 - **`verdict`의 새 멤버.** `ordinal`(정수 1 이상)은 `mode` 바로 뒤, `read_late`(ns 정수, 0 포함)는 `gap` 뒤(`through` 앞)다. `mode`의 새 철자 `expect_at_end`, `notes`의 새 철자 `slot_overrun`(`stimulus_unconfirmed` 뒤).
 - **철자.** `anchor`: `start`, `grid`, `after_overrun`, `after_end_read`, `after_pause`. `cause`: `lines`, `prepare`, `arrival`, `paused`(`hbs_record::version6`의 표).
-- **판 5 앞의 읽는 쪽.** 이 단계의 코덱은 `slot` 줄을 `WrongType { field: "k" }`, 끝 읽기를 `WrongType { field: "mode" }`, 표지 `slot_overrun`을 `WrongType { field: "notes" }`로 거부하고, `ordinal`·`read_late`는 모르는 멤버(`unknown_fields`)다. SLOT-N2가 모두 읽고 쓴다.
+- **읽는 쪽(SLOT-N2).** 코덱은 판 6의 줄과 멤버를 모두 읽고 쓴다. 계약이 빼는 꼴은 그 멤버로 거부한다: `held_to`와 `overrun`이 함께 있으면 `WrongType { field: "held_to" }`, `overrun`의 `step`이 `lines`·`prepare`에 없거나 다른 `cause`에 있으면 `WrongType { field: "overrun" }`, `ordinal` 0은 `WrongType { field: "ordinal" }`, 철자 밖의 `anchor`·`cause`는 그 멤버의 `WrongType`이다. 판의 경계(판 1~5 기록 속 판 6 줄)는 접기가 본다(`hbs_record.md`의 「기록 판 6」).
 - **이름 목록.** 다른 단어와 겹치지 않는 멤버 이름 넷 `lines_done`, `held_to`, `ordinal`, `read_late`와 `overrun`을 `tools/policy/wire-fields.txt`에 더했다(이 크레이트 밖의 Rust 글자 값으로 쓰지 않는다). 흔한 낱말인 `length`, `anchor`, `nominal`, `by`, `cause`, `step`은 주도 세션이 `wire-keys.txt`에서 다룬다(`nominal`, `length`, `by`, `cause`, `step`은 이미 그 목록에 있다).
 
 | 파일 | 꼴 | 보는 것 |
 |---|---|---|
 | `fixtures/s13/slot/record6/v6.lines` | `hbs-lines 1 record` | 판 6의 머리와 줄 열여덟(`hbs_record.md`의 「기록 판 6」 손 기준) |
 
-- 이 꾸러미의 시험: `tests/slot_lines`의 `the_lines_of_version_6_are_not_read_in_this_stage`(위 「판 5 앞의 읽는 쪽」: `slot` 줄 열, 끝 읽기 둘, 표지 둘이 그 멤버로 거부됨). SLOT-N2가 그것을 줄마다의 읽기·쓰기 왕복으로 바꾼다.
+- 시험(SLOT-N2): `tests/slot_lines`의 `every_line_of_version_6_reads_and_writes_as_its_hand_bytes`(줄마다 모르는 멤버 없이 읽고 손 바이트로 씀: `slot` 줄 열, `ordinal` 줄 넷, 끝 읽기 둘, 넘김 표지 셋), `the_slot_lines_read_as_their_values`, `the_shapes_version_6_excludes_are_refused`(위 「읽는 쪽」의 거부).
