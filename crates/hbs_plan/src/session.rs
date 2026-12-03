@@ -130,7 +130,7 @@ pub fn table_rows(
     }
     let rows: Vec<&str> = lines.collect();
     let rows = match rows.split_last() {
-        Some((last, before)) if last.is_empty() => before,
+        Some((&"", before)) => before,
         _ => rows.as_slice(),
     };
     if rows.len() > usize::try_from(MAX_TABLE_ROWS).unwrap_or(usize::MAX) {
