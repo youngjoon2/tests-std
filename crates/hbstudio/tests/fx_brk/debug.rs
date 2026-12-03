@@ -61,25 +61,27 @@ impl<E: Clone + 'static> Events<E> {
     }
 }
 
-// gpui advances virtual timers while parked; the real child's heartbeat needs them.
-fn heartbeat(h: &mut AppHarness) {
-    h.cx.executor()
-        .advance_clock(Duration::from_millis(hbs_station::HEARTBEAT_INTERVAL_MS));
-    h.settle();
+/// The app over `inputs` as [`launch`] makes it, its real-time lease and the test clock's pulse
+/// taken before any session (package LOAD-8, as `run::real::launch` since LOAD-3): the engine
+/// holds the debug run on a lease of 3 s of real time, and the heartbeat goes each half second of
+/// real time whenever the foreground runs, also while the test thread draws, presses keys and
+/// lets the background work end. Before, the heartbeat went only when the test clock moved
+/// (`advance_clock` after each event of the run, or a park): under load the work between two
+/// events outlived the lease, the engine ended the run (`heartbeat_expired`) and the group
+/// file's gutter showed the rows of no run (`Unavailable`).
+fn launch_held(cx: &mut TestAppContext, scratch: &ScratchApp, inputs: AppInputs) -> AppHarness {
+    let mut h = launch(cx, scratch, inputs);
+    h.keep_lease();
+    h.pulse();
+    h
 }
 
 /// The next debug report in `state` after the token `after`. Fails on a stop at `never` (a
 /// line of the group file) and on a run that ends.
-async fn paused(
-    h: &mut AppHarness,
-    events: &Events<RunsEvent>,
-    state: DebugState,
-    after: u64,
-) -> Arc<DebugChanged> {
+async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Arc<DebugChanged> {
     loop {
         match events.next().await {
             RunsEvent::Changed(s) => {
-                heartbeat(h);
                 if let Some(run) = &s.current {
                     assert_ne!(run.phase, Phase::Ended, "ended early: {:?}", run.outcome);
                     if let Some(d) = &run.debug
@@ -115,7 +117,10 @@ fn group_row(rows: &[BreakpointListRow]) -> Option<(BreakpointTarget, Option<Str
 /// newer change replaces the older work).
 #[gpui::test]
 async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppContext) {
-    if hbs_testkit::supervise(
+    // Alone (package LOAD-8, as LOAD-3's four in `run::stage_five` and `fx_simmon`): the engine
+    // holds the run on its real-time lease while the test works, and the heartbeat goes from this
+    // test thread's foreground, which the other supervised cases of the test process can starve.
+    if hbs_testkit::supervise_alone(
         "fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run",
         hbs_testkit::Limits {
             case: Duration::from_secs(90),
@@ -133,7 +138,7 @@ async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppC
     );
     let inputs = crate::support::engine::install(&scratch);
     scratch.write(&scratch.project_path(hand::TEST_PATH), SCRIPT.as_bytes());
-    let mut h = launch(cx, &scratch, inputs);
+    let mut h = launch_held(cx, &scratch, inputs);
     let doc = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
     choose_dut(&mut h, &scratch);
     f9(&mut h, &scratch, GROUP, 7);
@@ -154,7 +159,7 @@ async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppC
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
     crate::run::choices::start_debug(&mut h, false);
-    let at = paused(&mut h, &run, DebugState::AtBreakpoint, 0).await;
+    let at = paused(&run, DebugState::AtBreakpoint, 0).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(6));
     h.settle();
     h.main_window().draw();
@@ -201,11 +206,11 @@ async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppC
     );
     assert_eq!(gutter(&mut h, &scratch, GROUP, 7), None);
     // Replacing the set publishes the same paused position at a new token.
-    let accepted = paused(&mut h, &run, DebugState::AtBreakpoint, at.token).await;
+    let accepted = paused(&run, DebugState::AtBreakpoint, at.token).await;
     assert_eq!(accepted.step, at.step);
     // Continue: it stops on line 7 of the group file and not on its line 8.
     editor::press(&mut h, "f5");
-    let inside = paused(&mut h, &run, DebugState::AtBreakpoint, accepted.token).await;
+    let inside = paused(&run, DebugState::AtBreakpoint, accepted.token).await;
     assert_eq!(inside.step.as_ref().map(|s| s.line), Some(7));
     editor::press(&mut h, "f5");
     loop {
@@ -221,7 +226,6 @@ async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppC
                 {
                     panic!("the run stopped on a removed breakpoint: {:?}", d.step);
                 }
-                heartbeat(&mut h);
             }
             RunsEvent::ControlError { detail, .. } => panic!("continue failed: {detail:?}"),
             _ => {}
@@ -282,7 +286,7 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut Tes
         .replace("@SIGNAL@", answer.name());
     std::fs::write(hbs_testkit::peer::script_path(&program), script).unwrap();
     scratch.write(&scratch.project_path(hand::TEST_PATH), SCRIPT.as_bytes());
-    let mut h = launch(cx, &scratch, inputs);
+    let mut h = launch_held(cx, &scratch, inputs);
     let doc = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
     choose_dut(&mut h, &scratch);
     f9(&mut h, &scratch, GROUP, 7);
@@ -297,7 +301,7 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut Tes
     let runs = h.read(|a, _| a.models().runs().unwrap().clone());
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     crate::run::choices::start_debug(&mut h, false);
-    let at = paused(&mut h, &run, DebugState::AtBreakpoint, 0).await;
+    let at = paused(&run, DebugState::AtBreakpoint, 0).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(6));
     h.settle();
     h.main_window().draw();
@@ -328,7 +332,7 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut Tes
     // The engine answers: the same paused position at a new token, and the row is the run's
     // again, in the list and the gutter.
     answer.set().unwrap();
-    let accepted = paused(&mut h, &run, DebugState::AtBreakpoint, at.token).await;
+    let accepted = paused(&run, DebugState::AtBreakpoint, at.token).await;
     assert_eq!(accepted.step, at.step);
     loop {
         if h.cx.read(|cx| {
@@ -341,7 +345,6 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut Tes
             break;
         }
         marks.next().await;
-        heartbeat(&mut h);
     }
     h.settle();
     h.main_window().draw();
@@ -363,7 +366,6 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut Tes
                 if s.current.as_ref().is_some_and(|r| r.phase == Phase::Ended) {
                     break;
                 }
-                heartbeat(&mut h);
             }
             RunsEvent::ControlError { detail, .. } => panic!("continue failed: {detail:?}"),
             _ => {}

@@ -772,9 +772,14 @@ impl Runs {
                     deadline,
                     answering: None,
                 });
+                // The timer starts here, at the receipt, so that it ends at `deadline` (package
+                // LOAD-8). Made inside the task it started when the task first ran, which can be
+                // after the clock moved: the `timeout` then came that much after the published
+                // limit (a test clock moved by hand before any task ran: a whole limit late).
                 let timer = deadline.map(|_| {
+                    let limit = cx.background_executor().timer(left);
                     cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(left).await;
+                        limit.await;
                         let _ = this.update(cx, |s, cx| s.person_timed_out(id, token, cx));
                     })
                 });

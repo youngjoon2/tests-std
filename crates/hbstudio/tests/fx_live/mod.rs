@@ -69,17 +69,18 @@ impl<E: Clone + 'static> Events<E> {
     }
 }
 
-// gpui advances virtual timers while parked; the real child's heartbeat needs them.
-fn heartbeat(h: &mut AppHarness) {
-    h.cx.executor()
-        .advance_clock(Duration::from_millis(hbs_station::HEARTBEAT_INTERVAL_MS));
-    h.settle();
-}
-
+/// The app over `inputs` with the scratch project open. The real engine holds the debug run on a
+/// lease of 3 s of real time: the lease and the test clock's pulse are taken before any session
+/// (package LOAD-8, as `run::real::launch` since LOAD-3), so the heartbeat goes each half second
+/// of real time whenever the foreground runs, also while the test draws the inspection between
+/// two events of the run. Before, it went only when the test clock moved (`advance_clock` after
+/// each event, or a park), and under load the work between two events could outlive the lease.
 fn launch(cx: &mut TestAppContext, scratch: &ScratchApp, inputs: AppInputs) -> AppHarness {
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs)
         .unwrap_or_else(|error| panic!("starting assembly: {error:?}"));
+    h.keep_lease();
+    h.pulse();
     h.settle();
     h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
         .unwrap_or_else(|error| panic!("opening scratch project: {error:?}"));
@@ -131,7 +132,10 @@ fn halted_now(h: &AppHarness, runs: &Entity<hbs_runs::Runs>) -> bool {
 /// while the run goes on or after it ended.
 #[gpui::test]
 async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &mut TestAppContext) {
-    if hbs_testkit::supervise(
+    // Alone (package LOAD-8, as LOAD-3's four in `run::stage_five` and `fx_simmon`): the engine
+    // holds the run on its real-time lease while the test works, and the heartbeat goes from this
+    // test thread's foreground, which the other supervised cases of the test process can starve.
+    if hbs_testkit::supervise_alone(
         "fx_live::the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values",
         hbs_testkit::Limits {
             case: Duration::from_secs(90),
@@ -161,7 +165,6 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
     let held = loop {
         match run.next().await {
             RunsEvent::Changed(s) => {
-                heartbeat(&mut h);
                 let Some(current) = &s.current else { continue };
                 assert_ne!(
                     current.phase,
@@ -208,7 +211,6 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
             break;
         }
         session.next().await;
-        heartbeat(&mut h);
     }
     let rows = inspection(&mut h);
     let lines = texts(&rows);
@@ -249,7 +251,6 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
     loop {
         match run.next().await {
             RunsEvent::Changed(s) => {
-                heartbeat(&mut h);
                 let Some(current) = &s.current else { continue };
                 if current.phase == Phase::Ended {
                     break;

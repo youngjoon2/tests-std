@@ -17,7 +17,7 @@
 
 use crate::support::AppHarness;
 use gpui::Subscription;
-use hbs_station::{HEARTBEAT_INTERVAL_MS, StationEvent};
+use hbs_station::{HEARTBEAT_INTERVAL_MS, SessionState, StationEvent};
 use std::{
     future::Future,
     pin::Pin,
@@ -40,7 +40,8 @@ pub struct Lease {
 
 impl Lease {
     /// The lease of the sessions `h`'s station opens from now on. Take it before the first
-    /// session starts.
+    /// session starts: a session that already started keeps the executor's timer, and this
+    /// panics (package LOAD-8).
     pub fn keep(h: &AppHarness) -> Lease {
         let station = h.read(|a, _| {
             a.models()
@@ -48,6 +49,14 @@ impl Lease {
                 .unwrap_or_else(|| panic!("station model is absent"))
                 .clone()
         });
+        let session = h.cx.read(|cx| station.read(cx).snapshot().session.clone());
+        assert!(
+            matches!(
+                session,
+                SessionState::Idle | SessionState::Ended(_) | SessionState::ControlEnded(_)
+            ),
+            "the lease is taken after a session started: {session:?}"
+        );
         let clock = RealTime::start();
         let ready = h.cx.update(|cx| {
             cx.subscribe(&station, move |station, event: &StationEvent, cx| {
