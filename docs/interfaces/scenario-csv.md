@@ -145,7 +145,7 @@ const = { width = "10ms" }
 
 ## 슬롯 시간과 순서 기대, 대응표 판 4 (계약 변경 SLOT-C, ADR 0067)
 
-[ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)이 `.hbt`에 슬롯(`slot W`), 순서 기대(`then`), 끝 읽기(`expect C at end`)를 더했다(설계 6.5절). 그래서 위 「슬롯과 관측 시간」의 시간 규칙이 `.hbt` 꼴을 갖고, 엄격한 변환의 「정확」은 격자와 실패 뒤 흐름까지 같은 뜻이다(ADR 0038 결정 3을 넓힘). 이 절이 위 절들의 다음 문장을 고친다: 「기대만 있는 공유 구간은 블록 위치의 within과 full로 끝까지 보존한다」, 「동작 또는 대기와 기대가 섞인 슬롯은 모두 거부한다」, 「한 슬롯의 복수 기대는 … 양방향으로 거부한다」, 「끝 부근의 수준 읽기 역시 … 거부한다」, 「level-end 선언은 읽을 수 있지만 … 변환을 거부한다」, 초안의 「시간이 꼴을 못 가지면(동작과 기대가 섞임, 기대가 창을 넘음, 끝의 수준 읽기, 사건 둘)」. 구현은 꾸러미 SLOT-N3이고 그 전까지는 위 절들의 규칙이 돈다.
+[ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)이 `.hbt`에 슬롯(`slot W`), 순서 기대(`then`), 끝 읽기(`expect C at end`)를 더했다(설계 6.5절). 그래서 위 「슬롯과 관측 시간」의 시간 규칙이 `.hbt` 꼴을 갖고, 엄격한 변환의 「정확」은 격자와 실패 뒤 흐름까지 같은 뜻이다(ADR 0038 결정 3을 넓힘). 이 절이 위 절들의 다음 문장을 고친다: 「기대만 있는 공유 구간은 블록 위치의 within과 full로 끝까지 보존한다」, 「동작 또는 대기와 기대가 섞인 슬롯은 모두 거부한다」, 「한 슬롯의 복수 기대는 … 양방향으로 거부한다」, 「끝 부근의 수준 읽기 역시 … 거부한다」, 「level-end 선언은 읽을 수 있지만 … 변환을 거부한다」, 초안의 「시간이 꼴을 못 가지면(동작과 기대가 섞임, 기대가 창을 넘음, 끝의 수준 읽기, 사건 둘)」. 구현은 꾸러미 SLOT-N3이다(아래 「SLOT-N3 (구현)」). 그 뒤로는 이 절의 규칙이 돈다.
 
 ### W와 실패 뒤 흐름
 
@@ -216,3 +216,15 @@ A2의 근거: 세 해석은 포함 관계다(자리 대기의 통과 ⊂ 차례 
 
 - 시뮬레이션: `fixtures/s13/slot/project/duts/gw.dut.toml`과 `gw.sim.toml`(사실 자료 A.4, 타입은 std `can`)에서 `d_same_slot.hbt`가 `통과: 1`이다. C의 지연을 창 밖(12 ms)으로 바꾼 `gw_late.dut.toml`·`gw_late.sim.toml`에서는 C의 줄이 실패다.
 - s7의 기준은 판 1~3 규칙의 얼린 기준으로 남는다. SLOT-N3은 시험이 읽는 기준을 이 폴더로 옮긴다(구현 꾸러미는 `fixtures/`를 고치지 않는다).
+
+### SLOT-N3 (구현)
+
+`hbs_plan::scenario_csv`(앞 `forward`, 거꾸로 `reverse`, 초안과 다시 변환 `draft`)와 `hbs_catalog`의 대응표 판 4가 이 절을 구현한다. 계약이 정하지 않아 이 꾸러미가 정한 것:
+
+- **`.hbt` → CSV에서 더 거부하는 것.** 계약의 「그 밖은 지금처럼 표현할 수 없는 구조」를 줄마다 원인으로 이름 지었다(FR-VER-8). 슬롯 아래의 끝 읽기가 아닌 레벨 `expect`는 `Structure` 「an expectation of a level in a slot is a CSV row only as an end read: write at end」 / 「슬롯 안의 레벨 기대는 끝 읽기일 때만 CSV 행이 됨: at end를 씀」, 앞 줄과 같은 열쇠의 두 번째 맨 `expect`(또는 순서 기대 머리)는 「a second expectation of the key of an expectation before it in the slot is a CSV row only as a then line」 / 「슬롯에서 앞 기대와 같은 열쇠의 기대는 then 줄일 때만 CSV 행이 됨」, 머리 줄과 열쇠가 다른 `then`은 「a then line is a CSV row only with the key of its expect line」 / 「then 줄은 그 expect 줄과 같은 열쇠일 때만 CSV 행이 됨」, 사건의 끝 읽기는 「an end read reads a level, not an event」 / 「끝 읽기는 사건이 아니라 레벨을 읽음」, 조건 있는 `never`와 레벨의 `never`는 「a CSV absence is a never line of an event without a condition」 / 「CSV의 부재 기대는 조건 없는 사건의 never 줄뿐임」이다. `for D`가 있는 판정 줄은 지금의 「이 종류의 줄에는 CSV 꼴이 없음」이다.
+- **시간.** `slot` step의 `wait` 줄 직접 대기 합이 W 이상이면 그 `slot` 줄이 `Timing`이고 세부는 앞 방향과 같은 「직접 대기가 슬롯의 창을 채움」이다(그 행들의 CSV는 앞 방향에서 맨 step이 되거나 거부된다). `slot 0`(계획의 `slot-length`)과 `slot` step 안의 `wait 0 ms`(시간 칸이 W이므로 `waitTime=0`을 쓸 수 없고, 앞 방향이 `waitTime` 없는 행을 W만큼의 대기로 읽는다)는 그 줄이 `Timing`이고 세부는 `0 ms`다.
+- **원천 줄.** `CsvRow::source`의 앞 줄은 `slot` step의 행이면 `slot` 줄이다(동작 행도). 맨 step의 행은 지금처럼 그 행의 줄이다.
+- **`absent / event`.** 변환 때 그 항목의 행이 `Declaration`이고 세부는 `<첫 별칭> · absent / event`다(두 언어가 같다).
+- **열쇠.** 앞 방향의 열쇠는 행이 준 인자(상수 포함)의 값과, 행이 주지 않은 읽기 인자의 선언된 기본값을 이름 차례로 둔다(`observed_key`와 같은 규칙). 값을 해석하지 못하면 열쇠가 없고 그 행은 다른 행과 묶이지 않는다.
+- **시험.** `hbs_plan`의 `tests/csv_slot`(짝 다섯, `wait_over_window`, `reverse.refusals`, `absent / event`, 슬롯 step의 거부, 두 방향의 계획 시간선), `tests/scenario_csv`(`restated/timing.txt`), `tests/csv_draft`(`restated/draft/**`, `draft/timing`), `hbs_catalog`의 `tests/csv_map`, `hbs_cli`의 `tests/convert`(`restated/external/**`, 판 4 대응표 파일). 시뮬레이션의 `통과: 1`은 엔진의 슬롯(SLOT-N2) 뒤에 확인한다.
+- **손 기준과 계약이 다른 곳 하나.** `reverse.refusals`는 `within_full.hbt`의 거부를 7행(`step 2` 줄)에 두지만 이 절의 글(「그 `within` 줄이 `Structure`」)과 FR-VER-8은 8행(`within` 줄)이다. 구현은 글을 따르고, 시험은 그 항목의 줄만 파일의 `within` 줄에서 읽는다. 손 기준은 계약 변경 꾸러미가 고친다.

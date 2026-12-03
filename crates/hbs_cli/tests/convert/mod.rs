@@ -190,7 +190,7 @@ fn convert_makes_the_strict_conversion_or_the_draft() {
     assert!(made.out.is_empty());
     assert_eq!(
         fs::read_to_string(case.path("프로젝트/tests/좋은 파일.hbt")).unwrap(),
-        "test 1\n  step 1\n    # 쉼\n    wait 5 ms\n  step 2\n    wait 7 ms\n"
+        "test 1\n  on fail continue\n  step 1\n    # 쉼\n    wait 5 ms\n  step 2\n    wait 7 ms\n"
     );
     let partial = format!("{HEADER}\n1,1,Pause,ms=5,0,\n1,2,PowerCycle,count=3,0,설명\n");
     let source = case.write("밖/일부.csv", &partial);
@@ -212,7 +212,7 @@ fn convert_makes_the_strict_conversion_or_the_draft() {
     let destination = case.path("프로젝트/tests/일부.hbt");
     assert_eq!(
         fs::read_to_string(&destination).unwrap(),
-        "test 1\n  step 1\n    wait 5 ms\n  step 2\n    unconverted unresolved '1,2,PowerCycle,count=3,0,설명'\n"
+        "test 1\n  on fail continue\n  step 1\n    wait 5 ms\n  step 2\n    unconverted unresolved '1,2,PowerCycle,count=3,0,설명'\n"
     );
     assert_eq!(
         drafted.out,
@@ -270,14 +270,15 @@ fn convert_writes_over_nothing_and_needs_a_csv_that_reads() {
 
 /// The hand CSVs of the review's conversion experiment (`fixtures/s7/csv/external/`, ADR 0066)
 /// with a pack that has a CSV map and no type: its map names `can@1` of the product's std pack
-/// (version 3 with `[roles]`). The header `Timeout` and the numbers 0 are read: the rows of
-/// `a2` and `b` go on to the slot rules, where an action's window of 10 ms is a different
-/// observation interval; the draft says so on the row, and the strict conversion refuses the
-/// row with that reason, not the header or the number. `c`'s spelling `BUS-A` is the role
-/// `BUS_A` of the table. `e` converts. The pack list names the type of the other pack and its
-/// pack. The slips these catch: `Timeout` or 0 still refused, the alias not said, the header
-/// line said for a `WindowTime` CSV, a map entry of another pack's type refused, the spelling
-/// not read through `[roles]`, and a map line without the pack that gives the type.
+/// (version 3 with `[roles]`). The header `Timeout` and the numbers 0 are read, and the rows of
+/// `a2`, `b` and `c` go on to the slot rules, where an action's window of 10 ms is its slot
+/// (ADR 0067): the strict conversion and the draft make the restated `.hbt`
+/// (`fixtures/s13/slot/csv/restated/external/`). `c`'s spelling `BUS-A` is the role `BUS_A` of
+/// the table. `e` converts. The pack list names the type of the other pack and its pack. The
+/// slips these catch: `Timeout` or 0 still refused, the alias not said, the header line said for
+/// a `WindowTime` CSV, an action's window refused as before ADR 0067, a map entry of another
+/// pack's type refused, the spelling not read through `[roles]`, and a map line without the pack
+/// that gives the type.
 #[test]
 fn external_csv_conventions_and_a_map_of_another_pack_s_type_convert() {
     korean();
@@ -295,63 +296,57 @@ fn external_csv_conventions_and_a_map_of_another_pack_s_type_convert() {
         (
             "a2_header_only",
             include_str!("../../../../fixtures/s7/csv/external/a2_header_only.csv"),
-            include_str!("../../../../fixtures/s7/csv/external/a2_header_only.draft.hbt"),
-            "슬롯 1 / 1 · 10 ms",
+            include_str!("../../../../fixtures/s13/slot/csv/restated/external/a2_header_only.hbt"),
         ),
         (
             "b_zero_number",
             include_str!("../../../../fixtures/s7/csv/external/b_zero_number.csv"),
-            include_str!("../../../../fixtures/s7/csv/external/b_zero_number.draft.hbt"),
-            "슬롯 0 / 0 · 10 ms",
+            include_str!("../../../../fixtures/s13/slot/csv/restated/external/b_zero_number.hbt"),
         ),
         (
             "c_hyphen_name",
             include_str!("../../../../fixtures/s7/csv/external/c_hyphen_name.csv"),
-            include_str!("../../../../fixtures/s7/csv/external/c_hyphen_name.draft.hbt"),
-            "슬롯 1 / 1 · 10 ms",
+            include_str!("../../../../fixtures/s13/slot/csv/restated/external/c_hyphen_name.hbt"),
         ),
     ];
-    for (name, csv, draft, slot) in sources {
+    for (name, csv, hbt) in sources {
         let source = case.write(&format!("밖/{name}.csv"), csv);
         let shown = source.display().to_string();
-        let row = csv.lines().nth(1).unwrap();
+        let alias = if name == "a2_header_only" {
+            format!("{shown} · 머리 Timeout을 WindowTime으로 읽음\n")
+        } else {
+            String::new()
+        };
         let strict = case.convert(
             &format!("밖/{name}.csv"),
             &format!("프로젝트/tests/{name}.hbt"),
             false,
         );
-        assert_eq!(strict.code, ConvertCode::Errored, "{name}");
         assert_eq!(
-            strict.err,
-            [
-                format!("{shown}:2 · 변환할 수 없음(관측 시각 불일치: {slot}) · {row}"),
-                format!("hbs: {shown}: 변환하지 않았다(위에 적은 1개). 아무것도 쓰지 않았다"),
-            ],
-            "{name}"
+            strict.code,
+            ConvertCode::Converted,
+            "{name}: {:?}",
+            strict.err
         );
+        assert_eq!(strict.out, alias, "{name}");
+        let destination = case.path(&format!("프로젝트/tests/{name}.hbt"));
+        assert_eq!(fs::read_to_string(&destination).unwrap(), hbt, "{name}");
         let made = case.convert(
             &format!("밖/{name}.csv"),
-            &format!("프로젝트/tests/{name}.hbt"),
+            &format!("프로젝트/tests/{name} 초안.hbt"),
             true,
         );
+        assert_eq!(made.code, ConvertCode::Converted, "{name}: {:?}", made.err);
+        let drafted = case.path(&format!("프로젝트/tests/{name} 초안.hbt"));
+        assert_eq!(fs::read_to_string(&drafted).unwrap(), hbt, "{name}");
         assert_eq!(
-            made.code,
-            ConvertCode::Unconverted,
-            "{name}: {:?}",
-            made.err
+            made.out,
+            format!(
+                "{alias}초안(변환 안 된 줄 0) · {} · 바뀐 행 1\n",
+                drafted.display()
+            ),
+            "{name}"
         );
-        let destination = case.path(&format!("프로젝트/tests/{name}.hbt"));
-        assert_eq!(fs::read_to_string(&destination).unwrap(), draft, "{name}");
-        let summary = format!(
-            "초안(변환 안 된 줄 1) · {} · 바뀐 행 0 · 관측 시각 불일치 1\n",
-            destination.display()
-        );
-        let said = if name == "a2_header_only" {
-            format!("{shown} · 머리 Timeout을 WindowTime으로 읽음\n{summary}")
-        } else {
-            summary
-        };
-        assert_eq!(made.out, said, "{name}");
     }
     case.write(
         "밖/e_split_slot.csv",
@@ -366,7 +361,7 @@ fn external_csv_conventions_and_a_map_of_another_pack_s_type_convert() {
     assert!(split.out.is_empty());
     assert_eq!(
         fs::read_to_string(case.path("프로젝트/tests/e_split_slot.hbt")).unwrap(),
-        include_str!("../../../../fixtures/s7/csv/external/e_split_slot.hbt")
+        include_str!("../../../../fixtures/s13/slot/csv/restated/external/e_split_slot.hbt")
     );
     let store = hbs_machine_store::read::StoreRoot::new(case.root.join("machine")).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -396,4 +391,119 @@ fn external_csv_conventions_and_a_map_of_another_pack_s_type_convert() {
         .position(|line| line.starts_with("project example 0.1.0 "))
         .unwrap_or_else(|| panic!("{listed}"));
     assert_eq!(lines[example + 1], "  대응표: 명령 1개", "{listed}");
+}
+
+/// The slot fixtures through the command (ADR 0067, `fixtures/s13/slot/csv/`): a project pack
+/// whose map file is `slot-map.toml` (version 4, std `can@1` and `supply@1`) converts each of the
+/// five hand CSVs to its hand `.hbt`, and refuses the one whose waits fill its window with the
+/// contract's detail. A map file of the absence that maps `expected`, and a version 3 map with an
+/// absence, refuse every conversion with the declaration error that names the cause. The slips
+/// these catch: version 4 not read from the file, `absent` not read as an observation, a map that
+/// does not read leaving conversions working.
+#[test]
+fn the_slot_csv_files_convert_with_the_version_4_map() {
+    korean();
+    let case = Case::new("cli-convert-slots");
+    case.write(
+        "프로젝트/hbstudio.toml",
+        "schema = 1\n\n[type]\ncan = 1\nsupply = 1\n",
+    );
+    case.write(
+        "프로젝트/.hbstudio/packs/slots/pack.toml",
+        "id = \"slots\"\nversion = \"0.1.0\"\nhost_api = \"^1\"\nlicense = \"MIT\"\nfiles = [\"pack.toml\", \"csv-map.toml\"]\n",
+    );
+    let map = "프로젝트/.hbstudio/packs/slots/csv-map.toml";
+    case.write(
+        map,
+        include_str!("../../../../fixtures/s13/slot/csv/slot-map.toml"),
+    );
+    let pairs = [
+        (
+            "d_same_slot",
+            include_str!("../../../../fixtures/s13/slot/csv/d_same_slot.csv"),
+            include_str!("../../../../fixtures/s13/slot/csv/d_same_slot.hbt"),
+        ),
+        (
+            "g_action_window",
+            include_str!("../../../../fixtures/s13/slot/csv/g_action_window.csv"),
+            include_str!("../../../../fixtures/s13/slot/csv/g_action_window.hbt"),
+        ),
+        (
+            "same_key",
+            include_str!("../../../../fixtures/s13/slot/csv/same_key.csv"),
+            include_str!("../../../../fixtures/s13/slot/csv/same_key.hbt"),
+        ),
+        (
+            "level_end",
+            include_str!("../../../../fixtures/s13/slot/csv/level_end.csv"),
+            include_str!("../../../../fixtures/s13/slot/csv/level_end.hbt"),
+        ),
+        (
+            "absent",
+            include_str!("../../../../fixtures/s13/slot/csv/absent.csv"),
+            include_str!("../../../../fixtures/s13/slot/csv/absent.hbt"),
+        ),
+    ];
+    for (name, csv, hbt) in pairs {
+        case.write(&format!("밖/{name}.csv"), csv);
+        let made = case.convert(
+            &format!("밖/{name}.csv"),
+            &format!("프로젝트/tests/{name}.hbt"),
+            false,
+        );
+        assert_eq!(made.code, ConvertCode::Converted, "{name}: {:?}", made.err);
+        assert_eq!(
+            fs::read_to_string(case.path(&format!("프로젝트/tests/{name}.hbt"))).unwrap(),
+            hbt,
+            "{name}"
+        );
+    }
+    let over = include_str!("../../../../fixtures/s13/slot/csv/wait_over_window.csv");
+    let source = case.write("밖/wait_over_window.csv", over);
+    let refused = case.convert(
+        "밖/wait_over_window.csv",
+        "프로젝트/tests/wait_over_window.hbt",
+        false,
+    );
+    assert_eq!(refused.code, ConvertCode::Errored);
+    let shown = source.display().to_string();
+    let rows: Vec<&str> = over.lines().skip(1).collect();
+    assert_eq!(
+        refused.err,
+        [
+            format!(
+                "{shown}:2 · 변환할 수 없음(관측 시각 불일치: 직접 대기가 슬롯의 창을 채움) · {}",
+                rows[0]
+            ),
+            format!(
+                "{shown}:3 · 변환할 수 없음(관측 시각 불일치: 직접 대기가 슬롯의 창을 채움) · {}",
+                rows[1]
+            ),
+            format!("hbs: {shown}: 변환하지 않았다(위에 적은 2개). 아무것도 쓰지 않았다"),
+        ]
+    );
+    for (file, cause) in [
+        (
+            include_str!("../../../../fixtures/s13/slot/csv/absent-expected-map.toml"),
+            "csv-map.toml · 명령 1의 잘못된 선언 · absent / expected",
+        ),
+        (
+            include_str!("../../../../fixtures/s13/slot/csv/absent-v3-map.toml"),
+            "csv-map.toml · 명령 1의 잘못된 선언 · kind / observe",
+        ),
+    ] {
+        fs::write(case.path(map), file).unwrap();
+        let destination = format!("프로젝트/tests/{}.hbt", cause.len());
+        let refused = case.convert("밖/absent.csv", &destination, false);
+        assert_eq!(refused.code, ConvertCode::Errored, "{cause}");
+        assert!(
+            refused
+                .err
+                .iter()
+                .any(|line| line.contains(&format!("변환할 수 없음(팩 선언 오류: {cause})"))),
+            "{cause}: {:?}",
+            refused.err
+        );
+        assert!(!case.path(&destination).exists());
+    }
 }
