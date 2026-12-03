@@ -77,3 +77,7 @@
 2. LOAD-9와 합칠 때 위 「겹침」대로 해 달라.
 
 REPORT LOAD-10 6f599af84875f821d3fa19cfcc1e15c2394d5ae9 gate=PASS
+
+## main 합침 (주도 세션 기록)
+- main e69884a4를 합침(59e63584, 충돌은 std runtime/mod.rs의 나뉜 scpi 사례와 hbs_driver_std.md, 나뉜 사례에도 patient). 범위 파일 base를 e69884a4로 옮김. 자기 gate PASS.
+- REPORT LOAD-10 59e635848bcccfc50d2d3a6da168b052e524e6e7 gate=PASS
