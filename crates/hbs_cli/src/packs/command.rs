@@ -198,7 +198,9 @@ pub(super) fn declared_argv(
             (Some(exe.to_owned()), Vec::new())
         }
         RunSpec::Interpreter { interpreter, args } => {
-            if interpreter.as_str() != "python" {
+            // The one interpreter a declaration may name; the pack manager's next step for a
+            // pack that needs an interpreter names it (`hbs_schema::next_step::INTERPRETER`).
+            if interpreter.as_str() != hbs_schema::next_step::INTERPRETER {
                 return Err(hbs_schema::human_text!(
                     "interpreter {} is not supported",
                     "지원하지 않는 인터프리터 {}",
