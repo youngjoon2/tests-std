@@ -2,7 +2,7 @@
 
 main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리도 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 남은 후속의 정리(FU3-UI `0a89496`부터 FU3-LIC `7edf2ef`까지)가 바꾼 자리는 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 개수는 다시 세지 않았다. 그 뒤의 병합(FU3-CONF `baf777ae`와 독립 리뷰 뒤의 고침 FU3-FIX-B `3495a78a`, FU3-FIX-C `c9fed135`, FU3-FIX-A `899fadf5`)이 바꾼 자리는 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄고, 이때도 개수는 다시 세지 않았다. 세 번째 블랙박스 검토 뒤의 고침(BB3-FIX-OP `9b07295a`부터 BB3-FIX-REST `6756685e`까지)이 바꾼 자리(`hbs_rpc`의 `said.rs`, `hbs_files`의 `held_path.rs`, `hbs_link`, `hbs_control_mcp`, `hbs_cli`, `hbs_testkit`)는 꾸러미 BB3-FIX-DOC가 main `6756685e`의 코드로 맞췄다. 개수는 다시 세지 않았다. 뒤에 바뀜(꾸러미 CLEAN-1): 크레이트마다의 `src` 행(`src` 아래 `.rs` 파일 수와 줄 수의 합)은 main `b5cd2fa`의 트리로 다시 셌다. 파일 표의 목록과 그 밖의 개수는 앞의 기준 그대로다.
 
-이 파일은 IO 계층 열둘, 창 없는 실행 파일 여섯, 개발 전용 `hbs_testkit`, 그리고 시험과 실행이 읽는 데이터 폴더 넷(`packs/`, `templates/`, `conformance/`, `fixtures/`)이 코드의 어느 파일에 있는지를 적는다. 실행 파일의 여섯째 `hbs_cmd_calc`와 `packs/calc`는 꾸러미 CALC-N2가 더했다(개수는 다시 세지 않았다. 그 크레이트의 행은 그 꾸러미의 트리에서 센 것이다). 지켜야 할 것(경로, 계층, DR-1~DR-8, I1~I15)은 [overview.md](../overview.md), 크레이트의 책임은 [설계 11장](../../design/11-modules.md), 계약 목록은 [interfaces.md](../interfaces.md)에 있다. 여기서는 되풀이하지 않고 가리킨다.
+이 파일은 IO 계층 열둘, 창 없는 실행 파일 여섯, 개발 전용 `hbs_testkit`, 그리고 시험과 실행이 읽는 데이터 폴더 넷(`packs/`, `templates/`, `conformance/`, `fixtures/`)이 코드의 어느 파일에 있는지를 적는다. 실행 파일의 여섯째 `hbs_cmd_calc`와 `packs/calc`는 꾸러미 CALC-N2가 더했다(개수는 다시 세지 않았다. 그 크레이트의 행은 그 꾸러미의 트리에서 센 것이다). 도구 계층의 네이티브 gate `hbs_gate`는 계약 꾸러미 E-C가 더했다([ADR 0069](../../adr/0069-native-gate-for-allsigned-pcs.md)). 지켜야 할 것(경로, 계층, DR-1~DR-8, I1~I15)은 [overview.md](../overview.md), 크레이트의 책임은 [설계 11장](../../design/11-modules.md), 계약 목록은 [interfaces.md](../interfaces.md)에 있다. 여기서는 되풀이하지 않고 가리킨다.
 
 | 지도 | 다루는 것 |
 |---|---|
@@ -20,6 +20,7 @@ main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 �
 | IO | [hbs_rpc](#hbs_rpc), [hbs_wire](#hbs_wire), [hbs_files](#hbs_files), [hbs_run_store](#hbs_run_store), [hbs_machine_store](#hbs_machine_store), [hbs_link](#hbs_link), [hbs_engine_client](#hbs_engine_client), [hbs_adapter](#hbs_adapter), [hbs_transport](#hbs_transport), [hbs_agent](#hbs_agent), [hbs_knowledge_mcp](#hbs_knowledge_mcp), [hbs_control_mcp](#hbs_control_mcp) |
 | 실행 파일(창 없음) | [hbs_cli](#hbs_cli), [hbs_simhost](#hbs_simhost), [hbs_driver_std](#hbs_driver_std), [hbs_driver_gdb](#hbs_driver_gdb), [hbs_driver_t32](#hbs_driver_t32), [hbs_cmd_calc](#hbs_cmd_calc) |
 | 개발 전용 | [hbs_testkit](#hbs_testkit) |
+| 도구 | [hbs_gate](#hbs_gate) |
 | 데이터 | [packs/std](#packsstd), [packs/calc](#packscalc), [templates](#templates), [conformance](#conformance), [fixtures](#fixtures) |
 
 ## 공통 사항
@@ -1092,6 +1093,41 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`, `s13/slot`과 `templates/`. 제�
 - 스레드: `bounded.rs`, `loopback.rs`, `started.rs`.
 
 **시험.** 대상 `tests/hbs_testkit.rs`와 `cases`(`supervise`, `run_bounded`, `started`, `scratch`, `peer`, `directives`, `loopback`, `breakaway`, `support`). fixture 폴더는 쓰지 않는다. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_testkit --all-features`, 그리고 이것으로 프로세스 시험을 하는 크레이트(특히 `hbs_rpc`, `hbs_cli`, `hbs_simhost`, `hbs_link`).
+
+## hbs_gate
+
+| 항목 | 내용 |
+|---|---|
+| 경로 | `crates/hbs_gate` |
+| 계층 | 도구(`layers.json`의 `tool`, 꾸러미 E-C) |
+| 실행 파일 | `hbs-gate.exe`, 진입점 `src/main.rs`(라이브러리 없음) |
+| 계약 | [ADR 0069](../../adr/0069-native-gate-for-allsigned-pcs.md), [tools/README.md](../../../tools/README.md)의 "Commands", "Gate stages", "cmd.exe entries" |
+| 책임(설계 11장) | 네이티브 gate: `tools\gate.ps1`의 단계가 꾸러미 E-1~E-4에서 하나씩 옮겨 온다. 옮기지 않은 단계가 남아 있으면 `[gate] INCOMPLETE (not run here: …)`와 끝 코드 2로 끝나고 PASS를 내지 않는다 |
+| `src` | 5 파일(꾸러미 E-C의 트리) |
+
+**의존.** 없다(`hbs_*`도 외부 크레이트도 없다). 계층 규칙 10: 어느 크레이트도 그것에 닿지 않는다(`reach` 규칙), 앱 실행 폴더에 없다. api 규칙 `spawn`의 예외(`@tool`)이지만 아직 프로그램을 띄우지 않고, 뿌리 `clippy.toml`의 금지가 그대로 걸린다. 쓰는 쪽: `tools\gate.cmd`(짓고 인자 그대로 띄운다), `tools\test-gate.ps1`의 cmd.exe 사례.
+
+**바이너리.**
+
+| 이름 | 진입점 | 인자 | 띄우는 쪽 |
+|---|---|---|---|
+| `hbs-gate` | `src/main.rs` | `gate.ps1`의 것: `-Mode core -Scope <범위 파일> [-Tree <경로>]`, `-Mode full [-StageEnd] [-Tree <경로>]` | `tools\gate.cmd`가 `ops\env.cmd`와 `tools\cargo.cmd build -p hbs_gate --locked` 뒤에 |
+
+**모듈.**
+
+| 파일 | 하는 일 | 대표 |
+|---|---|---|
+| `main.rs` | 인자와 현재 폴더로 `gate::run`을 부르고 줄을 찍고 그 끝 코드로 끝난다. 줄을 쓰지 못하면 1 | `RealDisk` |
+| `gate.rs` | 한 번의 실행: 인자, `-Tree`(폴더인지), 범위 파일(읽기와 해석), 그다음 머리 줄과 INCOMPLETE. 실패는 `[gate]   <세부>` 줄(200줄까지, 그 뒤는 남은 수 한 줄)과 `[gate] FAIL [<단계>]: <이유>`. 디스크는 trait로 받아 시험이 가짜를 준다 | `run`, `Outcome`, `Disk`, `EXIT_FAIL`, `EXIT_INCOMPLETE` |
+| `args.rs` | 인자: 이름은 글자 크기를 가리지 않고 `-Name:value`도 받는다. 줄인 이름과 이름 없는 값은 모르는 인자다. 확인과 글은 `gate.ps1`의 차례와 낱말 | `parse`, `Arguments`, `Run`, `Mode` |
+| `scope.rs` | 범위 파일: UTF-8, BOM, 주석, 줄마다의 오류(`gate.ps1`의 `Read-ScopeFile`과 같은 글), 보호 집합의 glob(글자 크기 무시). `base`는 소문자 40자리만 | `parse`, `Scope`, `ScopeError` |
+| `stages.rs` | 단계 열하나의 차례와 모드(full은 `paths`를 뺀다), INCOMPLETE 줄 | `incomplete_line` |
+
+**입구.** 단계를 옮기는 꾸러미는 `stages.rs`의 표에 옮긴 단계를 적고(그 단계는 INCOMPLETE 줄에서 빠진다) 단계의 구현을 모듈로 더하며, `gate.ps1`에서 그 단계를 지우고 `hbs-gate.exe`를 부르게 한다(ADR 0069 결정 5). 단계가 처음 프로그램을 띄우면 `crates/hbs_gate/clippy.toml`(spawn-ban 없는 사본)이 함께 든다.
+
+**주의.** 범위 파일의 해석은 E-1이 `inputs`를 옮기기 전까지 `gate.ps1`의 `Read-ScopeFile`과 두 곳에 있다. 실패 세부의 금지어 가리기(`?`)는 아직 없다(E-2).
+
+**시험.** 단위 시험 `src/args.rs`, `scope.rs`, `gate.rs`(가짜 디스크로 머리 줄, INCOMPLETE, 실패 줄과 세부), `stages.rs`. cmd.exe 쪽은 `tools\test-gate.ps1`의 `Test-GateCmd`(`gate-cmd-*` 사례). 고친 뒤: `.\tools\cargo.ps1 test -p hbs_gate --all-features`, 그리고 gate를 바꾸므로 `tools\test-gate.ps1`.
 
 ## 데이터 폴더
 

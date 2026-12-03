@@ -58,6 +58,9 @@ members = [
     "crates/hbs_cmd_calc",
     # The user keymap and the key editor (ADR 0064, 0065; contract change package KEY-C).
     "crates/hbs_keymap",
+    # The native gate tool hbs-gate.exe (ADR 0069; contract package E-C): layer "tool", no
+    # workspace dependency, not in the app folder.
+    "crates/hbs_gate",
 ]
 
 [workspace.package]
