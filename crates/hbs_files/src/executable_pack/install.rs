@@ -5,6 +5,39 @@ use std::{collections::BTreeSet, fs, io};
 pub const INSTALL_MEMBERS_MAX: usize = 4096;
 pub const INSTALL_BYTES_MAX: u64 = 256 * 1024 * 1024;
 
+/// Why [`Files::install_to`] published nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InstallRefusal {
+    /// Something is at the path of this version in the user place already (`<user>\<id>\<version>`,
+    /// `folder`): it is never replaced. The caller can name that folder (package REV-HINT).
+    Installed { folder: PathBuf },
+    /// Every other cause, in its words.
+    Other(String),
+}
+
+impl std::fmt::Display for InstallRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Installed { .. } => {
+                f.write_str("conflicts with an installed version of the pack")
+            }
+            Self::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl From<String> for InstallRefusal {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
+
+impl From<&str> for InstallRefusal {
+    fn from(why: &str) -> Self {
+        Self::Other(why.to_owned())
+    }
+}
+
 /// One name of an installed path: not empty, no trailing dot or space, no control character, no
 /// character Windows refuses in a name, no device name (`CON`, `COM1`, ...). The archive reader
 /// checks each name of an entry with the same rule ([`super::archive`]).
@@ -45,7 +78,7 @@ pub(super) fn validate_manifest(manifest: &PackManifest) -> Result<(), String> {
 pub(super) mod windows;
 impl Files {
     /// The caller may publish only a folder which was opened with the install bounds.
-    pub fn install_to(&self, user: &Path) -> Result<PathBuf, String> {
+    pub fn install_to(&self, user: &Path) -> Result<PathBuf, InstallRefusal> {
         validate_manifest(&self.manifest)?;
         self.members.iter().try_fold(0u64, |n, (_, f)| {
             n.checked_add(f.bytes.len() as u64)

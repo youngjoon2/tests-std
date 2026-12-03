@@ -65,8 +65,8 @@ pub use decorations::{
 };
 pub use key_actions::{
     EDITOR_ACTIONS, EDITOR_KEY_CONTEXTS, EditorActionDecl, EditorDefault, EditorKey,
-    TOGGLE_COMMENT_CHORD, TOGGLE_COMMENT_ID, ToggleComment, editor_action_id, editor_default_rows,
-    editor_key_binding,
+    RunEditorAction, TOGGLE_COMMENT_CHORD, editor_action_id, editor_default_bindings,
+    editor_default_rows, editor_key_binding, set_shown_editor_keys,
 };
 
 /// The key context of the text element, set beside [`crate::TEXT_INPUT_CONTEXT`].
@@ -1103,15 +1103,21 @@ impl DocumentEditor {
     ) -> Self {
         let focus = focus_handle(tab_index, cx);
         let language = appearance.read(cx).snapshot().language;
-        let find_inputs = FIND_PLACEHOLDERS.map(|placeholder| {
+        let fields = [
+            (FIND_PLACEHOLDERS[0], key_actions::FIND_FIELD_CONTEXTS[0]),
+            (FIND_PLACEHOLDERS[1], key_actions::FIND_FIELD_CONTEXTS[1]),
+        ];
+        let find_inputs = fields.map(|(placeholder, contexts)| {
             cx.new(|cx| {
+                // The field's element carries the bar's key contexts beside its own (KEY-G3).
                 let mut input = TextInput::new(
                     appearance.clone(),
                     InputTextStyle::Ui,
                     tab_index,
                     window,
                     cx,
-                );
+                )
+                .with_key_contexts(contexts);
                 // `set_placeholder` refuses only text with a line break, and reports that
                 // itself as `Rejected`; these are fixed one-line strings whose text the
                 // fixture copy test pins.
@@ -2425,53 +2431,29 @@ impl DocumentEditor {
         Some(action)
     }
 
-    /// Keys of key table 1 and of the language keys while the text has focus (46.6, 46.10,
-    /// 28.6).
-    fn text_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// The raw key of the text while it composes or a focus handover is pending (46.10): the
+    /// keys of a composition go the native way; only `tab` and `shift-tab` are taken, to commit
+    /// through the handover and stay. Every other key of the text is a registered binding's
+    /// ([`DocumentEditor::text_action`]; package KEY-G3).
+    fn text_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if self.composition.is_some() || self.pending.is_some() {
-            // The keys of a composition go the native way; only `tab` and `shift-tab` are
-            // taken, to commit through the handover and stay (46.10).
-            if keystroke_is("tab", keystroke) || keystroke_is("shift-tab", keystroke) {
-                self.request_handoff(Box::new(|_, _| {}), cx);
-                cx.stop_propagation();
-            }
-            return;
-        }
-        // Contract 28: while a menu is shown its keys come first (28.6).
-        if self.menu.is_some()
-            && let Some(&(_, action)) = COMPLETION_KEYMAP
-                .iter()
-                .find(|(key, _)| keystroke_is(key, keystroke))
+        if (self.composition.is_some() || self.pending.is_some())
+            && (keystroke_is("tab", keystroke) || keystroke_is("shift-tab", keystroke))
         {
-            self.menu_action(action, cx);
+            self.request_handoff(Box::new(|_, _| {}), cx);
             cx.stop_propagation();
-            return;
         }
-        let Some(&(_, action)) = EDITOR_KEYMAP
-            .iter()
-            .chain(LANGUAGE_KEYMAP.iter())
-            .chain(CONTEXT_MENU_KEYMAP.iter())
-            .find(|(key, _)| keystroke_is(key, keystroke))
-        else {
-            return;
-        };
-        if needs_bar(action) && !self.find.shown {
-            return;
-        }
-        if let Err(error) = self.act(action, false, window, cx) {
-            cx.emit(EditorEvent::Rejected(error));
-        }
-        cx.stop_propagation();
     }
 
-    /// The gpui action of the comment toggle (`hbs_ui.md` KEY-C 3, package KEY-G1): the keys
-    /// the effective table binds to `editor.toggle_comment`, the default chord
-    /// [`TOGGLE_COMMENT_CHORD`] among them. As a key of the tables: not while the text composes
-    /// or a focus handover is pending (then the action goes on to the next handler).
-    fn toggle_comment_key(
+    /// A registered key of `Editor` or `EditorMenu` while the text has focus (`hbs_ui.md`
+    /// KEY-C 3, 46.6, 28.6; package KEY-G3). The action goes on to the next binding, and then to
+    /// the raw key listeners, unchanged, when the widget does not take it: while the text
+    /// composes or a focus handover is pending, a menu action without a menu, and the four
+    /// actions that act only while the find bar is shown when it is hidden. The kit's protection
+    /// keeps an application binding of the same keys from running there (`replace_key_bindings`).
+    fn text_action(
         &mut self,
-        _: &ToggleComment,
+        action: &RunEditorAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2479,37 +2461,51 @@ impl DocumentEditor {
             cx.propagate();
             return;
         }
-        if let Err(error) = self.act(EditorAction::ToggleComment, false, window, cx) {
-            cx.emit(EditorEvent::Rejected(error));
+        match action.action {
+            EditorKey::Menu(menu) => {
+                if self.menu.is_some() {
+                    self.menu_action(menu, cx);
+                } else {
+                    cx.propagate();
+                }
+            }
+            EditorKey::Editor(action) => {
+                if needs_bar(action) && !self.find.shown {
+                    cx.propagate();
+                    return;
+                }
+                if let Err(error) = self.act(action, false, window, cx) {
+                    cx.emit(EditorEvent::Rejected(error));
+                }
+            }
         }
     }
 
-    /// Keys of key table 2 while a find field has focus, taken before the field (46.6).
-    fn bar_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// A registered key of `FindBar`, `FindQuery` or `FindReplacement` while a find field has
+    /// focus (`hbs_ui.md` KEY-C 3, 46.6; package KEY-G3). Its binding is on the field's own
+    /// element beside `HbsTextInput`, so it runs before the field's own keys; not while the field
+    /// composes or a focus handover is pending (the action then goes on unchanged).
+    fn bar_action(
+        &mut self,
+        action: &RunEditorAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let focused = self
             .find_inputs
             .iter()
             .position(|input| input.read(cx).focus_handle(cx).is_focused(window));
-        let Some(index) = focused else {
+        let (Some(index), EditorKey::Editor(action)) = (focused, action.action) else {
+            cx.propagate();
             return;
         };
         if self.find_inputs[index].read(cx).blocks_composite_keys() {
+            cx.propagate();
             return;
         }
-        let field = if index == 0 {
-            FindField::Query
-        } else {
-            FindField::Replacement
-        };
-        let Some(&(_, _, action)) = FIND_BAR_KEYMAP.iter().find(|(key, row_field, _)| {
-            keystroke_is(key, &event.keystroke) && row_field.is_none_or(|row| row == field)
-        }) else {
-            return;
-        };
         if let Err(error) = self.act(action, true, window, cx) {
             cx.emit(EditorEvent::Rejected(error));
         }
-        cx.stop_propagation();
     }
 
     /// The source offset under a window point, from the geometry of the last paint.

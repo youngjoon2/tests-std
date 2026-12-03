@@ -2847,6 +2847,29 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **`pack disable <팩 id>`.** 이 PC의 그 팩의 허용 기록을 모두 거둔다: 모든 판과 자리의 허용, 모든 폴더의 개발 중. 거둔 항목마다 stdout 한 줄이다: `허용 해제: <자리> <id> <판> <다이제스트>` 또는 `허용 해제: <id> <판> · 개발 중 · <폴더>`. 없으면 stderr `hbs: 팩 <id>: 이 PC에 허용 기록 없음` / `hbs: Pack <id>: no permission recorded on this PC`이고 1, 쓰기 없음.
 - **시험.** `src/packs/management/tests.rs`의 `a_folders_stated_digest_is_checked_before_anything_is_written`, `an_archive_is_inspected_and_installed_only_with_its_digest_and_leaves_no_staging`, `tests/pack_commands/pkx.rs`(실제 `hbs.exe`가 부르는 함수를 사례 폴더 아래 PC 저장 뿌리로: `the_stated_digest_binds_what_is_installed_and_a_mismatch_leaves_nothing`, `development_is_recorded_only_for_a_project_pack_on_its_exact_id`, `development_survives_an_edit_and_disable_takes_every_grant_away`), `tests/fx_simcmd`의 `a_pack_in_development_runs_its_host_only_command_after_an_edit`(`pack dev` 뒤 고친 팩의 `host_only` 명령이 실제 시뮬레이터와 명령 프로세스로 돌고, 같은 바이트의 보통 허용이면 `code-host-unavailable`로 거부), `tests/stage_options`의 `pkx_forms`(꼴과 사용법 오류), `tests/binary`와 `tests/fx_cli`의 사용법 줄. 무인 허가의 거부는 `hbs_engine`의 `a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it`이 본다.
 
+## 꾸러미 REV-HINT: 팩 거부의 다음 할 일 (리뷰 R-11)
+
+팩의 설치·허용·적합성 시험의 거부 가운데 사람이 고칠 수 있는 것은 이유 뒤에 다음 할 일을 붙인다: `<이유> · 다음 할 일: <할 일>` / `<reason> · Next step: <step>`. 명령줄은 앞처럼 `hbs: 팩 <경로>: 쓸 수 없음(<그 글>)` / `hbs: Pack <path>: Unavailable (<that text>)`이고, 엔진의 `pack.manage`는 같은 글을 거부의 까닭으로 낸다(팩 관리자의 「팩 작업 실패 · …」가 그것을 보인다). 글의 원천은 `src/packs/next_step.rs` 하나다. 거부 조건, 끝 코드, 이유의 낱말은 그대로다.
+
+- **자리.** 코드가 쓰는 자리만 적는다. 사용자 팩 자리는 `hbs.exe`가 받은 자리(`Install::user_packs`, 이 PC의 `%LOCALAPPDATA%\hbstudio\packs`의 실제 경로)의 `<id>\<판>`이고 설치가 게시하는 폴더다. 프로젝트 팩 자리는 그 폴더가 든 프로젝트(명령줄)나 고른 프로젝트(`pack.manage`의 `project`)의 `hbs_files::project_pack_place(<프로젝트>)\<id>`다. 프로젝트를 모르면 그 꼴 `<프로젝트 폴더>\.hbstudio\packs\<id>` / `<project folder>\.hbstudio\packs\<id>`로 적는다.
+- **명령.** 있는 명령과 인자만 쓴다: `hbs pack digest`, `hbs pack install <폴더> --expect <다이제스트>`, `hbs pack enable`, `hbs pack dev`, `hbs pack test`. 팩이 인터프리터를 선언하면 허용 명령에 ` --interpreter <인터프리터 python의 절대 경로>` / ` --interpreter <absolute path of interpreter python>`이 붙는다(이름은 매니페스트의 `run.interpreter`, 여럿이면 `, `로). 빈칸이 든 경로는 큰따옴표로 감싼다. 허용을 대신 해 주거나 폴더를 옮기는 길은 없다.
+
+| 거부(이유의 낱말) | 어디서 | 다음 할 일 |
+|---|---|---|
+| `사용자 또는 프로젝트 팩 자리에 설치된 폴더가 아님` / `Folder is outside the user and project pack locations` | `pack enable`, `pack dev`, `pack test`(실행 드라이버·코드 명령의 팩), `trust::place` | `enable`·`test`: `사용자 팩 자리에 설치(hbs pack digest <폴더>, 그 값으로 hbs pack install <폴더> --expect <다이제스트>)한 뒤 hbs pack enable <사용자 자리>\<id>\<판>, 또는 프로젝트 팩 자리 <프로젝트 자리>\<id>에 복사한 뒤 hbs pack enable <프로젝트 자리>\<id>`. `dev`: 프로젝트 쪽만(`… 복사한 뒤 hbs pack dev …`) |
+| `실행 드라이버·코드 명령 적합성에는 현재 팩의 허용 기록이 필요함` / `conformance of an executable driver or a code command needs the permission record of the current pack` | `pack test`(`command_test::pinned_for_test`) | `이 PC에 지금 파일의 허용을 기록(hbs pack enable <폴더>)한 뒤 다시 hbs pack test <폴더>`, 프로젝트 자리의 팩이면 `(파일을 고치는 동안에는 hbs pack dev <폴더>)`가 붙는다 |
+| `개발 중 지정에는 프로젝트의 팩 폴더 필요`, `개발 중 지정에는 현재 프로젝트의 팩 폴더 필요` | `pack dev`(사용자 자리의 팩), `pack.manage`의 `develop` | `이 폴더를 그대로 허용(hbs pack enable <폴더>)하거나, 프로젝트 팩 자리 <자리>\<id>에 복사한 뒤 hbs pack dev <자리>\<id>` |
+| `인터프리터 선언에는 명시한 절대 경로 하나가 필요하고 …`, `인터프리터 선언과 명시한 절대 경로가 일치해야 함` | `pack enable`, `pack dev`, `pack.manage`의 `enable`·`develop` | 선언이 있으면 `이 팩이 선언한 인터프리터: python. 그 절대 경로와 함께 hbs pack enable <폴더> --interpreter <…>`, 없으면 `이 팩은 인터프리터를 선언하지 않는다. --interpreter 없이 hbs pack enable <폴더>`(`develop`은 `dev`) |
+| `사용자 또는 프로젝트 팩 자리 필요` | `pack.manage`의 `enable`·`develop`(두 자리 밖의 폴더) | 첫 줄과 같은 글(고른 프로젝트가 없으면 프로젝트 자리는 꼴로) |
+| `허용할 팩 id를 그대로 입력해야 함` | `pack.manage`의 `enable`·`develop` | `팩 id를 그대로 입력: <id>` |
+| `conflicts with an installed version of the pack`(영어 한 글, `hbs_files`) | `pack install`, `pack.manage`의 `install`(폴더와 zip) | `설치된 판: <사용자 자리>\<id>\<판>. 그 폴더를 허용(hbs pack enable <그 폴더>)하거나, 바뀐 파일은 pack.toml의 version을 올려 설치` |
+
+다음 할 일을 붙이지 않은 거부와 까닭: 제품 자리의 팩(허용 절차가 없다. 이유가 그 말이다), `사용자 팩 자리 없음`(known-folder 실패, 사람이 고칠 자리가 없다), 다이제스트 불일치와 기대 다이제스트 없음(고정 어휘. 맞는 바이트를 받는 것 말고 할 일이 없다), 아카이브의 다른 작업(이유가 이미 할 일을 말한다), `pack.manage`의 `disable`에서 두 자리 밖이나 허용 기록 없음과 `pack disable`의 `이 PC에 허용 기록 없음`(거둘 것이 없다), `pack enable`·`dev`의 확인 줄이 다름(종료 1의 줄이 거부가 아니고, 앞 줄 `허용할 팩 id를 그대로 입력: <id>`가 id를 이미 보인다), 확인하는 동안 바이트가 바뀜·표시한 id·판·해시와 다름·검사한 허용 기록이 바뀜(다시 하는 것뿐이고 이유가 그 말이다), 레지스트리의 선택 모호(`hbs pack list`의 문제 줄이 자리를 말한다), `pack test`의 정적 검사와 `test_peer` 선언 없음(팩을 고치는 일이고 이유가 자리를 말한다).
+
+팩 관리자의 몫: 관리자는 엔진의 거부를 받아 보이므로 위의 `pack.manage` 글이 그대로 보인다. 관리자가 엔진에 보내기 전에 스스로 막는 꺼진 단추의 이유(`hbs_view_packs`의 `사용자 또는 프로젝트 팩 자리 필요`, `현재 프로젝트의 팩만 개발 중으로 지정할 수 있음`, `인터프리터 선언과 명시한 경로가 일치해야 함`, `표시한 팩 id 입력 필요`)는 gpui 크레이트의 글이고 이 꾸러미가 바꾸지 않았다.
+
+시험: `src/packs/next_step/tests.rs`(글의 꼴: 두 자리와 명령, 꼴로 적은 프로젝트 자리, `dev`에 사용자 자리 없음, 빈칸 경로의 따옴표, 인터프리터, 두 언어), `src/packs/management/tests.rs`의 `refusals_a_person_can_fix_name_the_next_step`(`pack.manage`: 두 자리 밖, `develop`, `disable`, 같은 판 다시 설치, 확인, 인터프리터), `tests/pack_commands/hint.rs`의 `a_code_driver_template_s_refusals_name_the_place_and_the_permission`(실제 `hbs.exe`의 stderr, 두 언어: 프로젝트 안의 템플릿 사본에 `pack test`, 프로젝트 팩 자리로 옮긴 사본에 `pack test`. 사용자 자리는 이 PC의 자리이고 비교는 그 경로를 가려 한다)와 `enable_and_dev_refusals_name_the_next_step`(`pack enable`·`dev`, 사례 폴더 아래 사용자 자리와 PC 저장 뿌리).
+
 ## SLOT-C · 슬롯 시간 넘김의 글과 변환의 글 (계약 변경 SLOT-C, ADR 0067)
 
 [ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 이 크레이트 몫이다. 넘김의 글은 꾸러미 SLOT-N2, 변환의 글은 SLOT-N3이 구현한다.

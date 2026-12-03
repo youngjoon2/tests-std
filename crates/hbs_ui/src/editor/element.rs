@@ -1231,10 +1231,12 @@ pub(super) fn render(
         div()
             .id("editor-text")
             .track_focus(&editor.focus)
-            .key_context(if composing {
-                "HbsTextInput HbsEditor composing"
-            } else {
-                "HbsTextInput HbsEditor"
+            // `menu` while a menu is shown: the context `EditorMenu` (`hbs_keymap.md` 4).
+            .key_context(match (composing, editor.menu.is_some()) {
+                (false, false) => "HbsTextInput HbsEditor",
+                (false, true) => "HbsTextInput HbsEditor menu",
+                (true, false) => "HbsTextInput HbsEditor composing",
+                (true, true) => "HbsTextInput HbsEditor menu composing",
             })
             .relative()
             .flex_1()
@@ -1243,7 +1245,7 @@ pub(super) fn render(
             .overflow_hidden()
             .cursor(CursorStyle::IBeam)
             .on_key_down(cx.listener(DocumentEditor::text_key_down))
-            .on_action(cx.listener(DocumentEditor::toggle_comment_key))
+            .on_action(cx.listener(DocumentEditor::text_action))
             .on_mouse_down(MouseButton::Left, cx.listener(DocumentEditor::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(DocumentEditor::line_menu))
             .child(
@@ -1372,7 +1374,7 @@ fn find_bar(
         .p(px(metrics.padding()))
         .bg(theme.color(Token::ToolbarBackground))
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        .capture_key_down(cx.listener(DocumentEditor::bar_key_down))
+        .on_action(cx.listener(DocumentEditor::bar_action))
         .child(
             canvas(
                 move |bounds, _, cx| {

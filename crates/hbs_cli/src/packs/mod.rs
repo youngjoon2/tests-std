@@ -15,6 +15,7 @@ mod command_test;
 mod command_vectors;
 mod install;
 pub(crate) mod management;
+mod next_step;
 mod projection;
 mod testing;
 mod trust;

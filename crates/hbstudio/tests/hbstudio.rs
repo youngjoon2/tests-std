@@ -81,6 +81,8 @@ mod fx_ui1b;
 mod key_g1;
 // Package KEY-G2: the key editor of the settings window.
 mod key_g2;
+// Package KEY-G3: the editor's, the find bar's and the menu's keys from the effective table.
+mod key_g3;
 
 mod fx_safe;
 mod fx_start;

@@ -8,7 +8,8 @@
 //! The four clipboard items are the kit's ([`DocumentEditor::clipboard_items`]): the widget
 //! owns the selection and reads the clipboard, so it says when they cannot be chosen.
 use super::{
-    DocumentEditor, EDITOR_KEYMAP, EditorAction, EditorError, EditorMenu, MenuItem, MenuPurpose,
+    DocumentEditor, EditorAction, EditorError, EditorKey, EditorMenu, MenuItem, MenuPurpose,
+    key_actions::shown_editor_key,
 };
 use crate::{UiLanguage, UiPhrase};
 use gpui::{App, Context, SharedString};
@@ -72,28 +73,6 @@ pub struct ContextItem {
     pub unavailable: Option<SharedString>,
 }
 
-/// `ctrl-x` as the row shows it: `Ctrl+X`.
-fn key_label(key: &str) -> String {
-    key.split('-')
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("+")
-}
-
-/// The first key of the editor's key table that does `action`, as a row shows it.
-fn key_of(action: EditorAction) -> Option<SharedString> {
-    EDITOR_KEYMAP
-        .iter()
-        .find(|(_, row)| *row == action)
-        .map(|(key, _)| SharedString::from(key_label(key)))
-}
-
 impl DocumentEditor {
     /// The reason a clipboard command cannot act on the current selection or clipboard. The
     /// clipboard's text is what the kit knows of it ([`crate::clipboard::holds_text`]): the
@@ -116,7 +95,9 @@ impl DocumentEditor {
     }
 
     /// The four clipboard items of a context menu in the window's language, in the order of
-    /// [`CONTEXT_CLIPBOARD_ACTIONS`] (28.18). Cut and copy cannot be chosen with an empty
+    /// [`CONTEXT_CLIPBOARD_ACTIONS`] (28.18). Each row's second text is the key the registered
+    /// table shows for its action (`set_shown_editor_keys`, package KEY-G3), none when the kit
+    /// was given none. Cut and copy cannot be chosen with an empty
     /// selection (they would do nothing, 46.7), paste cannot be chosen while the clipboard holds
     /// no text; select all can always be chosen.
     pub fn clipboard_items(&self, cx: &App) -> Vec<ContextItem> {
@@ -126,7 +107,7 @@ impl DocumentEditor {
             .zip(CONTEXT_CLIPBOARD_ACTIONS)
             .map(|(label, action)| ContextItem {
                 label: label.text(language).into(),
-                detail: key_of(action),
+                detail: shown_editor_key(EditorKey::Editor(action), cx),
                 unavailable: self
                     .clipboard_unavailable(action, cx)
                     .map(|why| SharedString::from(why.phrase().text(language))),
@@ -178,16 +159,4 @@ impl DocumentEditor {
 /// `Unavailable ({reason})` / `쓸 수 없음({reason})` (`ux.md` 3).
 fn unavailable_text(language: UiLanguage, reason: &str) -> String {
     crate::ui_format!(language, "Unavailable ({reason})", "쓸 수 없음({reason})")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::key_label;
-
-    #[test]
-    fn a_key_of_the_table_reads_as_the_row_shows_it() {
-        assert_eq!(key_label("ctrl-x"), "Ctrl+X");
-        assert_eq!(key_label("shift-insert"), "Shift+Insert");
-        assert_eq!(key_label("ctrl-a"), "Ctrl+A");
-    }
 }

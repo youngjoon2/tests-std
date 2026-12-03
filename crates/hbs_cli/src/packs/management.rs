@@ -1,10 +1,10 @@
 //! The resident engine owns pack publication and trust changes. The caller supplies
 //! its visible content pin, and the same pinned files survive through the mutation.
-use super::{bad, trust};
+use super::{bad, next_step, trust};
 use crate::{CliError, Install};
 use hbs_bench::{CommandEntry, DriverBody, RunSpec};
 use hbs_catalog::{PackPlace, PackState, Registry, RegistryProblem};
-use hbs_files::executable_pack::{Files, Interpreter, archive};
+use hbs_files::executable_pack::{Files, InstallRefusal, Interpreter, archive};
 use hbs_machine_store::{
     read::{PackCandidate, StoreRoot, TrustEntry, TrustReader, pack_states_in_project},
     write::{ConformanceKey, ConformanceLevel, MachineStore},
@@ -650,6 +650,10 @@ fn act(
             ),
         ));
     }
+    let subject = next_step::Subject::of(path, manifest);
+    let project_hint = project_place
+        .as_deref()
+        .map_or(next_step::Project::Unknown, next_step::Project::Place);
     if op == Op::Install {
         let dest = files
             .install_to(install.user_packs().ok_or_else(|| {
@@ -658,7 +662,15 @@ fn act(
                     hbs_schema::human_text!("no user pack location", "사용자 팩 자리 없음"),
                 )
             })?)
-            .map_err(|e| bad(path, e))?;
+            .map_err(|refusal| {
+                let reason = LocalizedText::same(refusal.to_string());
+                match &refusal {
+                    InstallRefusal::Installed { folder } => {
+                        bad(path, next_step::installed(reason, &subject, folder))
+                    }
+                    InstallRefusal::Other(_) => bad(path, reason),
+                }
+            })?;
         let mut inspected = action.clone();
         inspected.folder = path_text(&dest)?;
         inspected.operation = Known::Known(Op::Inspect);
@@ -687,13 +699,30 @@ fn act(
         return Ok(published);
     }
     let place = place.filter(|p| *p != PackPlace::Product).ok_or_else(|| {
-        bad(
-            path,
-            hbs_schema::human_text!(
-                "a user or project pack location is required",
-                "사용자 또는 프로젝트 팩 자리 필요"
+        let reason = hbs_schema::human_text!(
+            "a user or project pack location is required",
+            "사용자 또는 프로젝트 팩 자리 필요"
+        );
+        // A folder in no place can be installed or copied and then permitted (package
+        // REV-HINT); a product pack needs no permission, and a disable has nothing to revoke.
+        let verb = match op {
+            Op::Enable => Some(next_step::Verb::Enable),
+            Op::Develop => Some(next_step::Verb::Develop),
+            _ => None,
+        };
+        match verb.filter(|_| place.is_none()) {
+            Some(verb) => bad(
+                path,
+                next_step::outside_places(
+                    reason,
+                    &subject,
+                    install.user_packs(),
+                    &project_hint,
+                    verb,
+                ),
             ),
-        )
+            None => bad(path, reason),
+        }
     })?;
     if op == Op::Disable {
         let expected = admission.ok_or_else(|| {
@@ -720,18 +749,25 @@ fn act(
     if action.confirmation.as_deref() != Some(manifest.id.as_str()) {
         return Err(bad(
             path,
-            hbs_schema::human_text!(
-                "type the pack id exactly to permit it",
-                "허용할 팩 id를 그대로 입력해야 함"
+            next_step::confirmation(
+                hbs_schema::human_text!(
+                    "type the pack id exactly to permit it",
+                    "허용할 팩 id를 그대로 입력해야 함"
+                ),
+                manifest.id.as_str(),
             ),
         ));
     }
     if op == Op::Develop && place != PackPlace::Project {
         return Err(bad(
             path,
-            hbs_schema::human_text!(
-                "marking a pack in development needs a pack folder of the current project",
-                "개발 중 지정에는 현재 프로젝트의 팩 폴더 필요"
+            next_step::development_needs_project(
+                hbs_schema::human_text!(
+                    "marking a pack in development needs a pack folder of the current project",
+                    "개발 중 지정에는 현재 프로젝트의 팩 폴더 필요"
+                ),
+                &subject,
+                &project_hint,
             ),
         ));
     }
@@ -739,9 +775,17 @@ fn act(
     if needs_interpreter != explicit.is_some() {
         return Err(bad(
             path,
-            hbs_schema::human_text!(
-                "the interpreter declaration and the given absolute path must agree",
-                "인터프리터 선언과 명시한 절대 경로가 일치해야 함"
+            next_step::interpreter(
+                hbs_schema::human_text!(
+                    "the interpreter declaration and the given absolute path must agree",
+                    "인터프리터 선언과 명시한 절대 경로가 일치해야 함"
+                ),
+                &subject,
+                if op == Op::Develop {
+                    next_step::Verb::Develop
+                } else {
+                    next_step::Verb::Enable
+                },
             ),
         ));
     }

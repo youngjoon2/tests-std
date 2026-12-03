@@ -443,7 +443,7 @@ pub(super) fn pinned_for_test(
         }
         return Ok((pinned, None));
     }
-    let place = trust::place(pack, install)?;
+    let place = trust::place(pack, install, super::next_step::Verb::Enable)?;
     let record = TrustReader::open(root.clone())
         .and_then(|r| r.read_trust())
         .map_err(|e| CliError::Machine(Box::new(e)))?;
@@ -465,9 +465,13 @@ pub(super) fn pinned_for_test(
         .ok_or_else(|| {
             bad(
                 &pack.found.folder,
-                hbs_schema::human_text!(
-                    "conformance of an executable driver or a code command needs the permission record of the current pack",
-                    "실행 드라이버·코드 명령 적합성에는 현재 팩의 허용 기록이 필요함"
+                super::next_step::not_permitted(
+                    hbs_schema::human_text!(
+                        "conformance of an executable driver or a code command needs the permission record of the current pack",
+                        "실행 드라이버·코드 명령 적합성에는 현재 팩의 허용 기록이 필요함"
+                    ),
+                    &super::next_step::Subject::of(&pack.found.folder, &pack.manifest),
+                    place == hbs_catalog::PackPlace::Project,
                 ),
             )
         })?;
