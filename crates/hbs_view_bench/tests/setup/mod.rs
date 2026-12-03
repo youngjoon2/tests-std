@@ -940,6 +940,10 @@ fn debugger_rig(cx: &mut TestAppContext, name: &str) -> Rig {
             include_bytes!("../../../../templates/rsp_debugger/target.toml").as_slice(),
         ),
         (
+            ".hbstudio/packs/example.rsp_debugger/conformance-target.toml",
+            include_bytes!("../../../../templates/rsp_debugger/conformance-target.toml").as_slice(),
+        ),
+        (
             ".hbstudio/packs/example.rsp_debugger/hbs-driver-gdb.exe",
             b"stand-in for hbs-driver-gdb.exe".as_slice(),
         ),

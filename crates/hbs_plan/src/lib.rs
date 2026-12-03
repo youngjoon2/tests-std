@@ -72,8 +72,8 @@ pub use complete::{
     COMPLETION_ITEMS_MAX, Candidate, CandidateKind, Completion, CompletionInput, complete,
 };
 pub use descriptor::{
-    BoundVendor, DescriptorValidation, TypedPlaceholder, VendorBindingError, bind_vendor_call,
-    validate_descriptor,
+    BoundVendor, DescriptorValidation, GivenValue, RspBinding, TypedPlaceholder,
+    VendorBindingError, bind_vendor_call, validate_descriptor, validate_rsp_peer,
 };
 pub use form::{
     FieldLimit, Form, FormAnswer, FormCommand, FormError, FormField, WrittenArgument, form,

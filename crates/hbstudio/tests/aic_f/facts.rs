@@ -10,10 +10,17 @@ use gpui::TestAppContext;
 use hbs_assist::operate::Outcome;
 use hbs_workspace::NavTarget;
 use std::fs;
-use std::time::Duration;
 
 fn supervised(name: &str) -> bool {
     hbs_testkit::supervise(name, LIMITS) == hbs_testkit::Role::Supervisor
+}
+
+/// A case whose real engine holds the run on its real-time lease while the test works: it runs
+/// while no other supervised case of the test process runs (package LOAD-8, as LOAD-3's four in
+/// `run::stage_five` and `fx_simmon`), since the heartbeat goes from this test thread's foreground,
+/// which the other cases can starve.
+fn supervised_alone(name: &str) -> bool {
+    hbs_testkit::supervise_alone(name, LIMITS) == hbs_testkit::Role::Supervisor
 }
 
 /// The app of AIC-P's project with the files `extra` written into it.
@@ -354,12 +361,14 @@ async fn an_export_is_the_records_and_never_over_a_file(cx: &mut TestAppContext)
     o.leave();
 }
 
-// gpui advances virtual timers while parked; the real child's heartbeat needs them.
-fn heartbeat(o: &mut Operated) {
-    o.h.cx
-        .executor()
-        .advance_clock(Duration::from_millis(hbs_station::HEARTBEAT_INTERVAL_MS));
-    o.h.settle();
+/// The real engine holds the operation's run on a lease of 3 s of real time: the lease and the
+/// test clock's pulse are taken before the run's session (package LOAD-8, as `run::real::launch`
+/// since LOAD-3), so the heartbeat goes each half second of real time whenever the foreground
+/// runs, also while the test and the operation server talk over the held run. Before, it went
+/// only when the test clock moved (`advance_clock` at two points of the test, or a park).
+fn keep_lease(o: &mut Operated) {
+    o.h.keep_lease();
+    o.h.pulse();
 }
 
 /// Acceptance 1 and 5's halt, acceptance 2's verdict spelling and acceptance 4's `debug_control`:
@@ -371,10 +380,11 @@ fn heartbeat(o: &mut Operated) {
 /// continue that does not reach the run, and a verdict word without its spelling.
 #[gpui::test]
 async fn a_held_debug_run_gives_its_halt_and_its_verdicts_spelling(cx: &mut TestAppContext) {
-    if supervised("aic_f::facts::a_held_debug_run_gives_its_halt_and_its_verdicts_spelling") {
+    if supervised_alone("aic_f::facts::a_held_debug_run_gives_its_halt_and_its_verdicts_spelling") {
         return;
     }
     let mut o = operated(cx, "aic-f-halt", b"language = 'ko'\n", None).await;
+    keep_lease(&mut o);
     let welcome = o.project.join("welcome.hbt");
     let docs = o.h.read(|a, _| a.models().documents().clone());
     docs.update(&mut o.h.cx, |d, cx| {
@@ -403,7 +413,7 @@ async fn a_held_debug_run_gives_its_halt_and_its_verdicts_spelling(cx: &mut Test
         })
     })
     .await;
-    heartbeat(&mut o);
+    o.h.settle();
     let band = o.h.read(|a, cx| {
         let frame = a.run_panel().unwrap().read(cx).frame();
         let debug = frame.debug.expect("the run panel's debug band");
@@ -414,7 +424,7 @@ async fn a_held_debug_run_gives_its_halt_and_its_verdicts_spelling(cx: &mut Test
     let (outcome, _) = o.ended(2).await;
     let shown = facts(&outcome);
     assert!(shown.contains(&hand("f-halt", &[])), "{shown}");
-    heartbeat(&mut o);
+    o.h.settle();
     o.send(&hand("c-continue", &[]));
     let outcome = settled(&mut o, 3, true).await.unwrap();
     assert_eq!(facts(&outcome), hand("f-requested", &[]));
@@ -468,11 +478,12 @@ async fn a_held_debug_run_gives_its_halt_and_its_verdicts_spelling(cx: &mut Test
 /// the key's, or that answers before it went.
 #[gpui::test]
 async fn a_running_debug_run_is_paused_as_f6_pauses_it(cx: &mut TestAppContext) {
-    if supervised("aic_f::facts::a_running_debug_run_is_paused_as_f6_pauses_it") {
+    if supervised_alone("aic_f::facts::a_running_debug_run_is_paused_as_f6_pauses_it") {
         return;
     }
     let ask: &[u8] = b"test Ask\n  ask \"Ready?\"\n";
     let mut o = with_files(cx, "aic-f-pause", &[("ask.hbt", ask)]).await;
+    keep_lease(&mut o);
     o.send(&hand("c-start-ask", &[]));
     let outcome = settled(&mut o, 1, true).await;
     assert!(
@@ -487,7 +498,7 @@ async fn a_running_debug_run_is_paused_as_f6_pauses_it(cx: &mut TestAppContext) 
             .is_some_and(|run| run.person.is_some())
     })
     .await;
-    heartbeat(&mut o);
+    o.h.settle();
     o.send(&hand("c-pause", &[]));
     let outcome = settled(&mut o, 2, false).await.unwrap();
     assert!(

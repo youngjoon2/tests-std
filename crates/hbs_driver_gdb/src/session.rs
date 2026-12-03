@@ -64,6 +64,11 @@ pub struct Session {
     detaches: u64,
     stop_features: Option<StopFeatures>,
     last_stop: Option<Vec<u8>>,
+    /// The response association was lost on a query (`?`, `m`, `p`, `qSupported`) written
+    /// while the last confirmed state was halted (`hbs_driver_gdb.md`, "the disconnect after a
+    /// lost association"): the stub handles packets in order and the query changes no target
+    /// state, so a detach written after it is handled on a halted target.
+    lost_query_while_halted: bool,
 }
 #[derive(Default)]
 struct StopFeatures {
@@ -82,6 +87,7 @@ impl Session {
             detaches: 0,
             stop_features: None,
             last_stop: None,
+            lost_query_while_halted: false,
         }
     }
     pub fn state(&self) -> State {
@@ -255,6 +261,18 @@ impl Session {
         self.ack(body, end)?;
         self.response(end)
     }
+    /// A query that changes no target state (`?`, `m`, `p`, `qSupported`). When it loses the
+    /// response association, the session remembers whether the state confirmed before it was
+    /// halted (the only input of [`Session::safe_detach`] after a loss).
+    fn query(&mut self, body: &[u8], end: Instant) -> Result<Vec<u8>, Error> {
+        let halted = self.state == State::Halted;
+        let synchronized = !self.desynchronized;
+        let result = self.ask(body, end);
+        if synchronized && self.desynchronized {
+            self.lost_query_while_halted = halted;
+        }
+        result
+    }
     fn observe_stop(&mut self, body: Vec<u8>) -> Result<Stopped, Error> {
         let Some(result) = stop_reply(&body) else {
             self.desynchronized |= self.state == State::RunningUnconfirmed;
@@ -295,7 +313,7 @@ impl Session {
         if self.stop_features.is_some() {
             return Ok(());
         }
-        let features = match self.ask(b"qSupported:swbreak+;hwbreak+", end) {
+        let features = match self.query(b"qSupported:swbreak+;hwbreak+", end) {
             Ok(body) => {
                 let mut support = StopFeatures::default();
                 for feature in body.split(|b| *b == b';') {
@@ -328,7 +346,7 @@ impl Session {
             })
     }
     pub fn query_stop(&mut self, end: Instant) -> Result<Stopped, Error> {
-        let body = self.ask(b"?", end)?;
+        let body = self.query(b"?", end)?;
         self.observe_stop(body)
     }
     pub fn resume(&mut self, single_step: bool, end: Instant) -> Result<(), Error> {
@@ -411,6 +429,30 @@ impl Session {
         self.channel.close().map_err(Error::Transport)?;
         self.state = State::Disconnected;
         Ok(())
+    }
+    /// The `disconnect` safety item (`hbs_driver_gdb.md`, "the disconnect after a lost
+    /// association"). A session whose response association was lost on a query written while
+    /// the confirmed state was halted still writes `$D#44`: it waits for no answer, since none
+    /// can be associated, and the item is commanded with the reason `Unknown`. Any other lost
+    /// association writes nothing (a detach only after a confirmed stop); a synchronized
+    /// session detaches as the verb does.
+    pub fn safe_detach(&mut self, end: Instant) -> Result<(), Error> {
+        if !self.desynchronized {
+            return self.detach(end);
+        }
+        if self.peer_closed {
+            return Err(Error::Disconnected);
+        }
+        if !self.lost_query_while_halted {
+            return Err(Error::Unknown);
+        }
+        let frame = encode_packet(b"D").map_err(Error::Frame)?;
+        if let Err(error) = self.channel.write_all(&frame, end) {
+            return Err(self.transport(error));
+        }
+        self.detaches = self.detaches.saturating_add(1);
+        self.state = State::Unknown;
+        Err(Error::Unknown)
     }
     pub fn detach(&mut self, end: Instant) -> Result<(), Error> {
         if self.state == State::RunningUnconfirmed {
@@ -501,7 +543,7 @@ impl Session {
         if self.state != State::Halted {
             return Err(Error::State);
         }
-        let got = self.ask(format!("p{number:x}").as_bytes(), end)?;
+        let got = self.query(format!("p{number:x}").as_bytes(), end)?;
         integer(&got, usize::from(width), big).ok_or(Error::Received(got))
     }
     /// Only fixed target reset commands selected by an explicit driver declaration.
@@ -566,7 +608,7 @@ impl Session {
         if self.state != State::Halted {
             return Err(Error::State);
         }
-        let got = self.ask(format!("m{address:x},{width:x}").as_bytes(), end)?;
+        let got = self.query(format!("m{address:x},{width:x}").as_bytes(), end)?;
         let word = integer(&got, width, big).ok_or(Error::Received(got))?;
         Ok(word)
     }
@@ -838,6 +880,85 @@ mod tests {
             let n = peer.read_available(&mut journal, end).unwrap();
             assert_eq!(&journal[..n], [b"$?#3f+".as_slice(), request].concat());
         }
+    }
+    /// The disconnect safety item after a lost association (`hbs_driver_gdb.md`, contract change
+    /// REV-DBG-C): a query lost while halted still detaches, a lost write or a query lost on an
+    /// unconfirmed target does not. Catches a session that never detaches after a loss (the
+    /// blocked EOF of `disconnect` could not pass), detaches after any loss (a detach without a
+    /// confirmed stop), waits for an answer it cannot associate, or reports the detach as
+    /// confirmed.
+    #[test]
+    fn the_safe_detach_after_a_lost_query_runs_only_from_a_confirmed_halt() {
+        let target = crate::layout::Layout::read(include_bytes!(
+            "../../../fixtures/s5/debugger/target-layout.toml"
+        ))
+        .unwrap();
+        for case in ["query halted", "write halted", "query unconfirmed"] {
+            let (channel, mut peer) = hbs_transport::memory::pair();
+            let end = Instant::now() + Duration::from_secs(3);
+            let mut session = Session::new(Box::new(channel));
+            let lost = Instant::now() + Duration::from_millis(50);
+            let mut expected = Vec::new();
+            if case != "query unconfirmed" {
+                peer.write_all(b"+$S05#b8", end).unwrap();
+                session.query_stop(end).unwrap();
+                expected.extend_from_slice(b"$?#3f+");
+            }
+            // The stub acknowledges the request and its answer is lost.
+            peer.write_all(b"+", end).unwrap();
+            if case == "write halted" {
+                assert!(
+                    session
+                        .write_scalar(target.data_word(4096, 2, false).unwrap(), 0x1234, lost)
+                        .is_err()
+                );
+                expected.extend_from_slice(b"$M1000,2:3412#70");
+            } else {
+                assert!(session.query_stop(lost).is_err());
+                expected.extend_from_slice(b"$?#3f");
+            }
+            let detaches = session.issued_detaches();
+            assert!(
+                matches!(session.safe_detach(end), Err(Error::Unknown)),
+                "{case}"
+            );
+            if case == "query halted" {
+                expected.extend_from_slice(b"$D#44");
+                assert_eq!(session.issued_detaches(), detaches + 1, "{case}");
+            } else {
+                assert_eq!(session.issued_detaches(), detaches, "{case}");
+            }
+            let mut journal = [0; 64];
+            let n = peer.read_available(&mut journal, end).unwrap();
+            assert_eq!(&journal[..n], expected.as_slice(), "{case}");
+        }
+    }
+    /// The disconnect safety item after the association is lost while the target runs (review
+    /// F3 of REV-DBG-N): after `c`, a stop reply cut short loses the association with no
+    /// confirmed stop, so `safe_detach` writes nothing. Catches a session that detaches from a
+    /// target it never saw stop (the flag taken from the state before `c`, or set by any loss).
+    #[test]
+    fn the_safe_detach_after_a_loss_while_running_writes_nothing() {
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut session = Session::new(Box::new(channel));
+        peer.write_all(b"+$S05#b8+", end).unwrap();
+        session.query_stop(end).unwrap();
+        session.resume(false, end).unwrap();
+        assert_eq!(session.state(), State::RunningUnconfirmed);
+        // The stop reply `$T02#b6` cut before its checksum.
+        peer.write_all(b"$T02#b", end).unwrap();
+        let lost = Instant::now() + Duration::from_millis(50);
+        assert!(matches!(
+            session.wait_for_stop(lost),
+            Err(Error::Partial { .. })
+        ));
+        let detaches = session.issued_detaches();
+        assert!(matches!(session.safe_detach(end), Err(Error::Unknown)));
+        assert_eq!(session.issued_detaches(), detaches);
+        let mut journal = [0; 64];
+        let n = peer.read_available(&mut journal, end).unwrap();
+        assert_eq!(&journal[..n], b"$?#3f+$c#63");
     }
     #[test]
     fn a_reset_console_packet_is_diagnostic_and_the_result_does_not_confirm_target_state() {

@@ -1,0 +1,16 @@
+hbs-transcript 1 independent debugger@1 twin replayed with a state that differs from the virtual target's at its last reading (REV-DBG-N review F2)
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs-conformance","version":"@VERSION@"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"replay-twin","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"r0_0","driver":"sim","address":"sim:r0_0","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"independent","identity":null,"endpoints":[{"id":"twin","type":"debugger@1","groups":[],"channels":["twin"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c2","verb":"connect","channel":"twin","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c4","verb":"go","channel":"twin","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:4","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c7","verb":"halt","channel":"twin","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:5","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c8","verb":"state","channel":"twin","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:6","result":{"outcome":"done","values":{"state":{"value":"halted","origin":"measured","t":[0,0],"clock":"virtual"}}}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c9","verb":"state","channel":"twin","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:7","result":{"outcome":"done","values":{"state":{"value":"running","origin":"measured","t":[0,0],"clock":"virtual"}}}}
+! hold

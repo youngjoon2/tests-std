@@ -2972,11 +2972,16 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 ## 꾸러미 REV-DBG-C: 디버거 팩의 적합성 상대 (계약 변경, ADR 0068)
 
-[ADR 0068](../adr/0068-debugger-conformance-peer.md)의 이 크레이트 몫이다. 구현은 꾸러미 REV-DBG-N이다. 그 전의 `hbs pack test`는 22.6절 그대로다: `framing.kind = "rsp"`인 `test_peer`는 기술 파일로 읽혀 `적합성 상대: …`(`framing.kind`의 `word-unknown`)로 거부되고 아무것도 띄우지 않는다.
+[ADR 0068](../adr/0068-debugger-conformance-peer.md)의 이 크레이트 몫이다. 꾸러미 REV-DBG-N이 구현했다(절 끝의 「REV-DBG-N」). 그 전의 `hbs pack test`는 22.6절 그대로였다: `framing.kind = "rsp"`인 `test_peer`는 기술 파일로 읽혀 `적합성 상대: …`(`framing.kind`의 `word-unknown`)로 거부되고 아무것도 띄우지 않았다.
 
 - **상대 선언의 복호.** 실행 드라이버의 `test_peer` 트리에서 `framing.kind` 하나만 먼저 본다. 글 `rsp`이면 `hbs_bench::descriptor::rsp::decode_rsp_peer`와 `hbs_plan`의 binding 검사(`hbs_bench.md` 36.3), 그 밖은 지금처럼 `decode_descriptor`와 `validate_descriptor`다. 진단은 지금과 같은 꼴(`적합성 상대: …` / `Conformance peer: …`, `적합성 상대의 타입: …` / `Conformance peer type: …`)로 내고 아무것도 띄우지 않는다(종료 2). 드라이버와 상대의 `settings`·`target` 스키마가 같은지는 두 꼴 모두 지금처럼 본다.
 - **투영.** 타입 사례, 설정·target 스키마, 수치 1의 투영(22.9절)은 그대로다. RSP 상대에서는 그 위에 `[given]`의 글을 선언 타입으로 읽은 값을 열기 입력과 호출 인자로 요청에 싣는다(꼴은 REV-DBG-N이 `hbs_link.md`에 적는다). 독립 쌍둥이의 입력에 `Sim` 하나를 더한다: 가상 타깃의 메모리를 `debugger@1` 쌍둥이의 `memory` 표에 넣는 모델이다(`conformance.md`의 「독립 쌍둥이와의 견줌」). 작업 폴더의 규칙(22.9절)은 같다.
 - **글.** 실행·노트·실패 줄의 꼴은 22.6절 그대로다. 가상 타깃의 목록 밖 노트, `bad_checksum`과 `no_stop_reply`의 노트와 실패 글은 `conformance.md`의 글이다(고른 언어 하나).
 - **상대 없는 실행 드라이버의 거부 글(바뀜).** 지금의 글 뒤에 그 결과를 잇는다. 영어: `<driver>: no independent conformance peer declared for the executable driver; its capabilities stay Declared: arming it on a bench needs a person's approval of unverified safety for the device, and no unattended permit takes it (HB-27)`. 한국어: `<드라이버>: 실행 드라이버의 독립 적합성 상대 선언 없음. 능력 수준은 선언됨이고, 벤치에서 무장하려면 장비마다 확인하지 않은 안전을 사람이 승인해야 하며 무인 허가로는 무장되지 않는다(HB-27)`. 앞 글이 그대로 머리에 있으므로 `tests/pack_commands`의 기존 시험(포함 검사)은 그대로 통과한다. 글은 드라이버 이름에서 까닭(벤더 DLL 같은 것)을 짓지 않는다: TRACE32 팩이 왜 상대가 없는지는 템플릿의 머리 주석과 `hbs_driver_t32.md`가 적는다. 종료 2, 저장소 기록 없음, 아무것도 띄우지 않음은 그대로다.
 - **수용(REV-DBG-N).** 템플릿 폴더(`rsp_debugger`, 앱 폴더 꼴로 지은 `hbs-driver-gdb.exe`)에 대고 `hbs pack test`가 Base와 SafetyEof를 `자기 시뮬레이션과 일치`로 내고 실제 포트를 열지 않는다. 상대의 상태를 틀리게 선언한 사본은 쌍둥이 견줌에서 `failed`다. T32 템플릿과 상대 없는 실행 드라이버는 위 글로 거부되고 능력 수준은 `선언됨`이다.
-- **지금 있는 시험.** `src/packs/testing/tests.rs`(`packs::testing::tests`): 손 기준 `fixtures/s14/debugger/`가 지금의 매니페스트·배치·벡터 복호로 읽히고, RSP 상대 복호는 골격이며, 모든 RSP 프레임이 보낸 바이트의 합계를 지니는지(`hbs_bench.md` 36.4, `conformance.md`).
+- **지금 있는 시험.** `src/packs/testing/tests.rs`(`packs::testing::tests`): 손 기준 `fixtures/s14/debugger/`가 매니페스트·배치·벡터 복호로 읽히고, RSP 상대 복호와 binding 검사가 사례마다 그 진단을 내며(REV-DBG-N 뒤. REV-DBG-C 때는 골격이었다), 모든 RSP 프레임이 보낸 바이트의 합계를 지니는지(`hbs_bench.md` 36.4, `conformance.md`).
+- **REV-DBG-N.** 구현이 정한 것이다.
+  - `src/packs/testing.rs`: `rsp_framing`(`test_peer` 나무의 `framing.kind` 하나만 본다), `test_peer`(고른 복호기와 binding 검사, 진단은 `적합성 상대: …`와 `적합성 상대의 타입: …`), `peer_schemas`(두 꼴의 `settings`·`target` 스키마). RSP 상대의 채널 수는 1이다. 막힌 호출은 타입이 `timing = "blocks"`로 선언한 첫 제공 동작이다.
+  - 투영: `projection::rsp_model`이 가상 타깃 선언에서 쌍둥이의 모델을 따로 짓는다(`[initial.<역할>] state = "halted"`와 주소마다 `put` 규칙 하나, [conformance.md](conformance.md)의 「구현에서 정한 것」 4). `projection::profile(types, model)`이 지은 DUT 프로필에 `sim = "conformance.sim.toml"`을 적고, 그 모델이 쌍둥이 입력 `Sim`이다. 손 기준은 `fixtures/s14/debugger/twin-memory.sim.toml`이다.
+  - 상대 없는 실행 드라이버의 거부 글은 위의 새 글 그대로다.
+  - 시험: `src/packs/testing/tests.rs`(`packs::testing::tests`, 일곱: 손 팩의 복호와 binding, 배치, 손 바이트 벡터, 사례의 합계, `peer-decode.cases`의 사례마다의 진단, 안전 사례, 쌍둥이 모델), `tests/pack_commands/rsp.rs`(셋: 템플릿이 Base와 SafetyEof를 `자기 시뮬레이션과 일치`로 내는지, 쓰기 주소를 읽기와 겹치게 고친 사본이 쌍둥이 견줌에서 실패하는지, TRACE32 템플릿의 거부 글과 종료 2, 기록 없음).

@@ -1,5 +1,6 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
+mod rsp;
 use super::Run;
 use crate::{FieldDeclaration, ReadingDeclaration, conformance::*};
 use hbs_schema::{Digest, Name, Origin, TypeId, UnitTable, ValueType};
@@ -115,7 +116,7 @@ fn request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
         pack_dir: folder.to_path_buf(),
         program: super::super::DriverProgram::Descriptor("relay.driver.toml".into()),
         key,
-        descriptor,
+        peer: TestPeer::Descriptor(Box::new(descriptor)),
         vectors,
         declarations: Declarations {
             types: vec![kind],
@@ -139,6 +140,13 @@ fn request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
                 ],
             },
         },
+    }
+}
+/// The byte descriptor of a request of these tests.
+fn descriptor_of(request: &mut ConformanceRequest) -> &mut hbs_bench::descriptor::Descriptor {
+    match &mut request.peer {
+        TestPeer::Descriptor(descriptor) => descriptor,
+        TestPeer::Rsp(_) => panic!("a descriptor request"),
     }
 }
 fn journal(program: &Path, script: &str) {
@@ -287,7 +295,7 @@ fn without_debug_form(failure: &str) {
 fn wrong_state_failure() -> String {
     let folder = std::env::current_dir().unwrap();
     let mut request = request(&folder, DRIVER, TWIN);
-    request.descriptor.sim.as_mut().unwrap().rules[0].set[0]
+    descriptor_of(&mut request).sim.as_mut().unwrap().rules[0].set[0]
         .1
         .value = hbs_bench::descriptor::SettingAtom::Text("open".into());
     // The replayed driver's read is also wrong in the same direction. Only the independent
@@ -406,15 +414,16 @@ fn tcp_request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
         template::{TemplateContext, parse_template},
     };
     let mut request = request(folder, driver, twin);
-    let range = request.descriptor.range;
+    let range = descriptor_of(&mut request).range;
     let template = |text: &str, context| {
         parse_template(text, range, context, &UnitTable::product())
             .value
             .unwrap()
     };
-    request.descriptor.framing.kind = FramingKind::ModbusTcp;
-    request.descriptor.framing.terminator = None;
-    request.descriptor.sim.as_mut().unwrap().rules = vec![SimRule {
+    let descriptor = descriptor_of(&mut request);
+    descriptor.framing.kind = FramingKind::ModbusTcp;
+    descriptor.framing.terminator = None;
+    descriptor.sim.as_mut().unwrap().rules = vec![SimRule {
         request: template("01 00 00 00 01", TemplateContext::SimRequest),
         set: Vec::new(),
         captures: Vec::new(),

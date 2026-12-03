@@ -104,7 +104,17 @@ async fn the_model_answers_each_asking_and_times_out_at_the_limit(cx: &mut TestA
     let service = cx.new(Runs::new);
     let mut snapshots = cx.events(&service);
     let receiving = service.clone();
+    // The test's hand clock, which the pump moves once (below).
+    let clock = cx
+        .executor()
+        .dispatcher()
+        .as_test()
+        .unwrap_or_else(|| panic!("not the test dispatcher"))
+        .scheduler()
+        .clock();
+    let pump_clock = clock.clone();
     let pump = cx.spawn(move |mut app| async move {
+        let mut jumped = false;
         while let Some(event) = events
             .next_event()
             .await
@@ -113,6 +123,25 @@ async fn the_model_answers_each_asking_and_times_out_at_the_limit(cx: &mut TestA
             receiving
                 .update(&mut app, |s, cx| s.receive(GENERATION, &event, cx))
                 .unwrap_or_else(|error| panic!("{error:?}"));
+            // Package LOAD-8: in the very turn the model takes the last asking, before any task
+            // of the model ran, the clock moves to 1 ms before its limit. The model's limit runs
+            // from the receipt, not from when its work first runs.
+            let left = receiving.read_with(&app, |s, cx| {
+                s.snapshot()
+                    .current
+                    .as_ref()
+                    .and_then(|r| r.person.clone())
+                    .filter(|p| p.asked.token == 4)
+                    .and_then(|p| p.deadline)
+                    .map(|deadline| {
+                        deadline.saturating_duration_since(cx.background_executor().now())
+                    })
+            });
+            if let Some(left) = left.filter(|_| !jumped) {
+                jumped = true;
+                assert_eq!(left, Duration::from_secs(60));
+                pump_clock.advance(left - Duration::from_millis(1));
+            }
         }
     });
     let id = service
@@ -170,13 +199,17 @@ async fn the_model_answers_each_asking_and_times_out_at_the_limit(cx: &mut TestA
         .await;
     }
     // The last asking is not answered: the model's clock (the test's hand clock) reaches the
-    // limit, and only then the model answers `timeout`.
+    // limit, and only then the model answers `timeout`. The pump moved the clock to 1 ms before
+    // the limit as the model took the asking; the model's work runs only now.
     let run = observed(&mut snapshots, "the last asking", |run| asked(run, 4)).await;
     let wait = run.person.clone().unwrap_or_else(|| panic!("no question"));
     let deadline = wait.deadline.unwrap_or_else(|| panic!("no deadline"));
-    cx.executor()
-        .advance_clock(deadline - wait.received - Duration::from_millis(1));
+    assert_eq!(deadline - wait.received, Duration::from_secs(60));
     cx.run_until_parked();
+    assert_eq!(
+        deadline.saturating_duration_since(cx.executor().now()),
+        Duration::from_millis(1)
+    );
     let before = service.read_with(cx, |s, _| s.snapshot());
     let still = before
         .current
@@ -184,7 +217,20 @@ async fn the_model_answers_each_asking_and_times_out_at_the_limit(cx: &mut TestA
         .and_then(|r| r.person.clone())
         .unwrap_or_else(|| panic!("the question went before its limit"));
     assert_eq!((still.asked.token, still.answering), (4, None));
-    cx.executor().advance_clock(Duration::from_millis(1));
+    // The last millisecond, with no task run before it: at the limit the model answers
+    // `timeout` (before LOAD-8 its limit ran a whole minute from the work's first run).
+    clock.advance(Duration::from_millis(1));
+    cx.run_until_parked();
+    let at = service.read_with(cx, |s, _| s.snapshot());
+    let answering = at
+        .current
+        .as_ref()
+        .and_then(|r| r.person.as_ref())
+        .map(|p| (p.asked.token, p.answering));
+    assert!(
+        answering.is_none() || answering == Some((4, Some(PersonReply::Timeout))),
+        "no timeout at the limit: {answering:?}"
+    );
     let ended = observed(&mut snapshots, "the end of the run", |run| {
         run.outcome.is_some()
     })

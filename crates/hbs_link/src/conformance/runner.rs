@@ -1,7 +1,12 @@
 use super::{
-    Capability, ConformanceReport, ConformanceRequest, StepFailure, StepNote, TypeCase, Vector,
-    VectorResult, VectorStep, connection::Child, judge, observations as observe, peer::Peer,
+    Capability, ConformanceReport, ConformanceRequest, RspTarget, StepFailure, StepNote, TestPeer,
+    TypeCase, Vector, VectorResult, VectorStep,
+    connection::{BytePeer, Child},
+    judge, observations as observe,
+    peer::Peer,
+    peer_rsp::VirtualTarget,
 };
+use hbs_bench::descriptor::Descriptor;
 use hbs_engine::CallKind;
 use hbs_rpc::{Environment, LaunchSpec, Message, Termination};
 use hbs_schema::{Detail, Name, Value};
@@ -10,6 +15,7 @@ use std::time::Duration;
 
 mod calls;
 mod opening;
+mod rsp;
 mod safety;
 mod streams;
 #[cfg(all(test, feature = "fixtures"))]
@@ -110,7 +116,10 @@ pub(super) fn run(request: ConformanceRequest) -> Result<ConformanceReport, crat
                 execution.step = step;
                 let write_at = execution.driver.writes.len();
                 let read_at = execution.driver.reads.len();
-                if let Err(detail) = execution.step(action) {
+                let outcome = execution.step(action);
+                let notes = execution.peer_notes();
+                let outcome = outcome.and(notes);
+                if let Err(detail) = outcome {
                     result.completed_steps = step;
                     let (sent, received) = execution.failure_bytes(action, write_at, read_at);
                     result.failure = Some(failure(vector, step, detail, sent, received));
@@ -191,10 +200,24 @@ impl<'a> Run<'a> {
             environment: Environment::ExplicitOnly(Vec::new()),
             termination: Termination::SafeOnEof,
         };
-        let settings =
-            super::select_parameters(&request.declarations.settings, &request.declarations.units)?;
-        let reports = super::reports::Layouts::read(&request.descriptor, &settings)?;
-        let driver = Child::launch(spec, Some(Peer::new(&request.descriptor, reports)?))?;
+        let (reports, peer) = match &request.peer {
+            TestPeer::Descriptor(descriptor) => {
+                let settings = super::select_parameters(
+                    &request.declarations.settings,
+                    &request.declarations.units,
+                )?;
+                let reports = super::reports::Layouts::read(descriptor, &settings)?;
+                (
+                    reports,
+                    BytePeer::Descriptor(Box::new(Peer::new(descriptor, reports)?)),
+                )
+            }
+            TestPeer::Rsp(target) => (
+                super::reports::Layouts::default(),
+                BytePeer::Rsp(VirtualTarget::new(&target.peer.virtual_target)),
+            ),
+        };
+        let driver = Child::launch(spec, Some(peer))?;
         Ok(Self {
             reports,
             request,
@@ -218,6 +241,38 @@ impl<'a> Run<'a> {
             eof: false,
             safety_checked: false,
         })
+    }
+
+    /// The byte descriptor of the request; the RSP virtual target has none.
+    fn descriptor(&self) -> Result<&'a Descriptor, String> {
+        let request: &'a ConformanceRequest = self.request;
+        match &request.peer {
+            TestPeer::Descriptor(descriptor) => Ok(descriptor.as_ref()),
+            TestPeer::Rsp(_) => Err(human!(
+                "the RSP virtual target has no byte descriptor",
+                "RSP 가상 타깃에는 바이트 기술 파일이 없다"
+            )),
+        }
+    }
+
+    /// The RSP virtual target of the request, if it is one.
+    fn rsp(&self) -> Option<&'a RspTarget> {
+        let request: &'a ConformanceRequest = self.request;
+        match &request.peer {
+            TestPeer::Rsp(target) => Some(target.as_ref()),
+            TestPeer::Descriptor(_) => None,
+        }
+    }
+
+    /// The notes of the RSP virtual target (packets outside its list) as notes of this step.
+    fn peer_notes(&mut self) -> Result<(), String> {
+        if self.rsp().is_none() {
+            return Ok(());
+        }
+        for text in self.driver.rsp()?.take_notes() {
+            self.note(text);
+        }
+        Ok(())
     }
 
     /// A value of a vector as its wire text and unit, as the protocol sends it.

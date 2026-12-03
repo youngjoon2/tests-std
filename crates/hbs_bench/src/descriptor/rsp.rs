@@ -6,11 +6,13 @@
 //! conformance peer of `hbs_link` answers the GDB Remote Serial Protocol from and the
 //! independent twin is given too.
 //!
-//! The types are real. The decoder is a skeleton: it answers the one finding
-//! `not-in-this-stage` with the range of the given table and no value, until package
-//! REV-DBG-N fills it and removes the marker.
+//! The decoder reads the keys and forms of 36.2 and gives their structure findings. It knows no
+//! type and reads no file: the host's binding check (`hbs_plan`, 36.3) reads the `given` texts
+//! with the declared types and checks the names of `order` against the selected type.
 
-use hbs_schema::{Decoded, Name, Spanned, Tree, UnitTable};
+use hbs_schema::{
+    Decoded, Diagnostic, Name, Spanned, Tree, TreeEntry, TreeKind, TreeTable, TreeValue, UnitTable,
+};
 use hbs_text::ByteRange;
 
 use super::{DescriptorKind, diagnostic};
@@ -56,6 +58,7 @@ pub struct RspPeer {
 /// host's binding check; this crate keeps the text and its range.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Given {
+    /// The `given` table; the whole `test_peer` table when it has no `given`.
     pub range: ByteRange,
     /// `settings = { <key> = "<value>" }`: the values of declared settings the session opens
     /// the driver with, before the selection rule of `conformance.md` 7.
@@ -83,9 +86,14 @@ pub struct CallOrder {
     /// `declarations = [...]`: declared verbs of the selected type in the order `declarations`
     /// invokes them. A name may repeat; every verb of the capability appears at least once.
     pub declarations: Vec<Spanned<Name>>,
+    /// The array `declarations` itself (brackets included): where a finding about the whole
+    /// order stands (36.3, a verb of the capability missing from it).
+    pub declarations_range: ByteRange,
     /// `prime = { <safe position> = [...] }`: for each declared safe position with a verb,
     /// the verbs that bring the virtual target away from it before a safety vector, in order.
     pub prime: Vec<(Spanned<Name>, Vec<Spanned<Name>>)>,
+    /// The table `prime` itself: where a finding about a missing position stands (36.3).
+    pub prime_range: ByteRange,
 }
 
 /// `[driver.test_peer.virtual_target]`. The virtual target is little-endian and byte
@@ -156,44 +164,811 @@ pub enum ResetServer {
     JLink,
 }
 
-/// Decodes a `[driver.test_peer]` table whose `framing.kind` is [`RSP_FRAMING`]. No type
-/// lookup and no file read: the host's binding check reads the `given` texts with the declared
-/// types and checks the names of `order` against the selected type. Skeleton: the finding
-/// `not-in-this-stage` with the range of the table and no value.
+/// The keys of the `test_peer` table (36.2) and of its tables.
+const ROOT: &[&str] = &[
+    "framing",
+    "identify",
+    "order",
+    "virtual_target",
+    "settings",
+    "target",
+    "given",
+];
+const ROOT_REQUIRED: &[&str] = &["framing", "identify", "order", "virtual_target"];
+/// The keys of a byte descriptor (32): an RSP peer has no templates and no `[sim]`.
+const ROOT_CONFLICT: &[&str] = &[
+    "channels",
+    "transport",
+    "open_effects",
+    "open",
+    "verb",
+    "reading",
+    "safe",
+    "kick",
+    "health",
+    "stream",
+    "sim",
+    "template_status",
+];
+const FRAMING_CONFLICT: &[&str] = &[
+    "reply_timeout",
+    "terminator",
+    "command_interval",
+    "opc",
+    "error_drain",
+    "checksum",
+];
+
+/// Decodes a `[driver.test_peer]` table whose `framing.kind` is [`RSP_FRAMING`] (36.2). No
+/// type lookup and no file read. Findings are in the order of their ranges; with any finding
+/// there is no value.
 pub fn decode_rsp_peer(tree: &Tree, units: &UnitTable) -> Decoded<RspPeer> {
-    let _ = units;
+    let mut reader = Reader {
+        units,
+        diagnostics: Vec::new(),
+    };
+    let value = reader.peer(&tree.root);
+    reader.diagnostics.sort_by(|left, right| {
+        (left.range.start, left.range.end, left.kind.0).cmp(&(
+            right.range.start,
+            right.range.end,
+            right.kind.0,
+        ))
+    });
     Decoded {
-        value: None,
-        diagnostics: vec![diagnostic(
-            DescriptorKind::NotInThisStage,
-            tree.root.range,
-            "the RSP virtual target of a conformance peer is not read in this stage",
-        )],
+        value: if reader.diagnostics.is_empty() {
+            value
+        } else {
+            None
+        },
+        diagnostics: reader.diagnostics,
     }
+}
+
+/// The bytes of a `memory[n].bytes` text: two hexadecimal digits a byte (either case), one
+/// space between them, no space before or after (the form of a vector's `bytes`,
+/// `conformance.md` 4). `None` for any other form, the empty text included.
+pub fn block_bytes(text: &str) -> Option<Vec<u8>> {
+    if text.is_empty() {
+        return None;
+    }
+    text.split(' ')
+        .map(|pair| {
+            (pair.len() == 2 && pair.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                .then(|| u8::from_str_radix(pair, 16).ok())
+                .flatten()
+        })
+        .collect()
+}
+
+struct Reader<'a> {
+    units: &'a UnitTable,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Reader<'_> {
+    fn add(&mut self, kind: DescriptorKind, range: ByteRange, detail: &str) {
+        self.diagnostics.push(diagnostic(kind, range, detail));
+    }
+
+    /// `key-unknown` for a key outside `allowed` and `conflicting`, `key-conflict` for a key
+    /// in `conflicting` (both at the key), `key-missing` at the table for a missing required.
+    fn keys(
+        &mut self,
+        table: &TreeTable,
+        allowed: &[&str],
+        conflicting: &[&str],
+        required: &[&str],
+    ) {
+        for entry in &table.entries {
+            if conflicting.contains(&entry.key.as_str()) {
+                self.add(
+                    DescriptorKind::KeyConflict,
+                    entry.key_range,
+                    &format!("an RSP virtual target has no {}", entry.key),
+                );
+            } else if !allowed.contains(&entry.key.as_str()) {
+                self.add(
+                    DescriptorKind::KeyUnknown,
+                    entry.key_range,
+                    &format!("unknown key: {}", entry.key),
+                );
+            }
+        }
+        for key in required {
+            if table.get(key).is_none() {
+                self.add(
+                    DescriptorKind::KeyMissing,
+                    table.range,
+                    &format!("missing key: {key}"),
+                );
+            }
+        }
+    }
+
+    fn table<'t>(&mut self, value: &'t TreeValue) -> Option<&'t TreeTable> {
+        match &value.kind {
+            TreeKind::Table(table) => Some(table),
+            _ => {
+                self.add(DescriptorKind::ValueType, value.range, "expected table");
+                None
+            }
+        }
+    }
+
+    fn text<'t>(&mut self, value: &'t TreeValue) -> Option<&'t str> {
+        match &value.kind {
+            TreeKind::Text(text) => Some(text),
+            _ => {
+                self.add(DescriptorKind::ValueType, value.range, "expected text");
+                None
+            }
+        }
+    }
+
+    fn bool(&mut self, value: &TreeValue) -> Option<Spanned<bool>> {
+        match value.kind {
+            TreeKind::Bool(flag) => Some(Spanned {
+                value: flag,
+                range: value.range,
+            }),
+            _ => {
+                self.add(DescriptorKind::ValueType, value.range, "expected bool");
+                None
+            }
+        }
+    }
+
+    /// A TOML integer within `low..=high`: `value-type` for another kind, `value-out-of-range`
+    /// outside.
+    fn integer(&mut self, value: &TreeValue, low: i128, high: i128) -> Option<i128> {
+        let TreeKind::Integer(number) = value.kind else {
+            self.add(DescriptorKind::ValueType, value.range, "expected integer");
+            return None;
+        };
+        if !(low..=high).contains(&number) {
+            self.add(
+                DescriptorKind::ValueOutOfRange,
+                value.range,
+                &format!("integer outside {low}..={high}"),
+            );
+            return None;
+        }
+        Some(number)
+    }
+
+    /// An array of `low..=high` items: `value-type` for another kind, `value-out-of-range` for
+    /// another count (the items are still read).
+    fn array<'t>(
+        &mut self,
+        value: &'t TreeValue,
+        high: usize,
+        low: usize,
+    ) -> Option<&'t [TreeValue]> {
+        let TreeKind::Array(items) = &value.kind else {
+            self.add(DescriptorKind::ValueType, value.range, "expected array");
+            return None;
+        };
+        if !(low..=high).contains(&items.len()) {
+            self.add(
+                DescriptorKind::ValueOutOfRange,
+                value.range,
+                &format!("expected {low} to {high} items"),
+            );
+        }
+        Some(items)
+    }
+
+    fn name_value(&mut self, value: &TreeValue) -> Option<Spanned<Name>> {
+        let text = self.text(value)?;
+        match Name::new(text) {
+            Some(name) => Some(Spanned {
+                value: name,
+                range: value.range,
+            }),
+            None => {
+                self.add(DescriptorKind::ValueType, value.range, "expected one Name");
+                None
+            }
+        }
+    }
+
+    fn names(&mut self, value: &TreeValue, low: usize) -> (Vec<Spanned<Name>>, bool) {
+        let Some(items) = self.array(value, MAX_ORDER, low) else {
+            return (Vec::new(), false);
+        };
+        let mut whole = true;
+        let mut names = Vec::new();
+        for item in items {
+            match self.name_value(item) {
+                Some(name) => names.push(name),
+                None => whole = false,
+            }
+        }
+        (names, whole)
+    }
+
+    fn peer(&mut self, table: &TreeTable) -> Option<RspPeer> {
+        self.keys(table, ROOT, ROOT_CONFLICT, ROOT_REQUIRED);
+        let framing = table
+            .get("framing")
+            .and_then(|entry| self.framing(&entry.value));
+        let identify = table.get("identify").and_then(|entry| self.identify(entry));
+        let settings =
+            super::decode::param_schemas(table.get("settings"), self.units, &mut self.diagnostics);
+        let target =
+            super::decode::param_schemas(table.get("target"), self.units, &mut self.diagnostics);
+        let given = match table.get("given") {
+            Some(entry) => self.given(&entry.value, &settings, &target),
+            None => Some(Given {
+                range: table.range,
+                settings: Vec::new(),
+                target: Vec::new(),
+                inputs: Vec::new(),
+            }),
+        };
+        let order = table
+            .get("order")
+            .and_then(|entry| self.order(&entry.value));
+        let virtual_target = table
+            .get("virtual_target")
+            .and_then(|entry| self.virtual_target(&entry.value));
+        Some(RspPeer {
+            range: table.range,
+            framing: framing?,
+            identify: identify?,
+            settings,
+            target,
+            given: given?,
+            order: order?,
+            virtual_target: virtual_target?,
+        })
+    }
+
+    fn framing(&mut self, value: &TreeValue) -> Option<ByteRange> {
+        let table = self.table(value)?;
+        self.keys(table, &["kind"], FRAMING_CONFLICT, &["kind"]);
+        let kind = table.get("kind")?;
+        if self.text(&kind.value)? != RSP_FRAMING {
+            self.add(
+                DescriptorKind::WordUnknown,
+                kind.value.range,
+                "an RSP virtual target has framing kind rsp",
+            );
+            return None;
+        }
+        Some(table.range)
+    }
+
+    fn identify(&mut self, entry: &TreeEntry) -> Option<ByteRange> {
+        match &entry.value.kind {
+            TreeKind::Text(text) if text == "none" => Some(entry.value.range),
+            TreeKind::Text(_) => {
+                self.add(
+                    DescriptorKind::WordUnknown,
+                    entry.value.range,
+                    "an RSP virtual target takes identify none only",
+                );
+                None
+            }
+            TreeKind::Table(_) => {
+                self.add(
+                    DescriptorKind::KeyConflict,
+                    entry.key_range,
+                    "an RSP virtual target has no identification query",
+                );
+                None
+            }
+            _ => {
+                self.add(
+                    DescriptorKind::ValueType,
+                    entry.value.range,
+                    "expected text",
+                );
+                None
+            }
+        }
+    }
+
+    fn given(
+        &mut self,
+        value: &TreeValue,
+        settings: &[ParamSchema],
+        target: &[ParamSchema],
+    ) -> Option<Given> {
+        let table = self.table(value)?;
+        self.keys(table, &["settings", "target", "inputs"], &[], &[]);
+        let mut whole = true;
+        let mut given = Given {
+            range: table.range,
+            settings: Vec::new(),
+            target: Vec::new(),
+            inputs: Vec::new(),
+        };
+        for (key, schemas) in [("settings", settings), ("target", target)] {
+            let Some(entry) = table.get(key) else {
+                continue;
+            };
+            let Some(values) = self.table(&entry.value) else {
+                whole = false;
+                continue;
+            };
+            for item in &values.entries {
+                let Some(schema) = schemas
+                    .iter()
+                    .find(|schema| schema.name.as_str() == item.key)
+                else {
+                    self.add(
+                        DescriptorKind::KeyUnknown,
+                        item.key_range,
+                        &format!("{key}.{} is not declared in the peer's {key}", item.key),
+                    );
+                    whole = false;
+                    continue;
+                };
+                let Some(text) = self.text(&item.value) else {
+                    whole = false;
+                    continue;
+                };
+                let pair = (
+                    Spanned {
+                        value: schema.name.clone(),
+                        range: item.key_range,
+                    },
+                    Spanned {
+                        value: text.to_owned(),
+                        range: item.value.range,
+                    },
+                );
+                if key == "settings" {
+                    given.settings.push(pair);
+                } else {
+                    given.target.push(pair);
+                }
+            }
+        }
+        if let Some(entry) = table.get("inputs") {
+            match self.table(&entry.value) {
+                None => whole = false,
+                Some(inputs) => {
+                    if inputs.entries.len() > MAX_GIVEN_INPUTS {
+                        self.add(
+                            DescriptorKind::ValueOutOfRange,
+                            entry.value.range,
+                            "more than 256 given inputs",
+                        );
+                        whole = false;
+                    }
+                    for item in &inputs.entries {
+                        let parts = item.key.split('.').collect::<Vec<_>>();
+                        let names = match parts.as_slice() {
+                            [member, parameter] => Name::new(member).zip(Name::new(parameter)),
+                            _ => None,
+                        };
+                        let Some((member, parameter)) = names else {
+                            self.add(
+                                DescriptorKind::KeyUnknown,
+                                item.key_range,
+                                "a given input is \"<member>.<parameter>\"",
+                            );
+                            whole = false;
+                            continue;
+                        };
+                        let Some(text) = self.text(&item.value) else {
+                            whole = false;
+                            continue;
+                        };
+                        given.inputs.push(GivenInput {
+                            range: item.key_range,
+                            member,
+                            parameter,
+                            value: Spanned {
+                                value: text.to_owned(),
+                                range: item.value.range,
+                            },
+                        });
+                    }
+                }
+            }
+        }
+        whole.then_some(given)
+    }
+
+    fn order(&mut self, value: &TreeValue) -> Option<CallOrder> {
+        let table = self.table(value)?;
+        self.keys(
+            table,
+            &["declarations", "prime"],
+            &[],
+            &["declarations", "prime"],
+        );
+        let mut whole = true;
+        let declarations = table.get("declarations").map(|entry| {
+            let (names, complete) = self.names(&entry.value, 1);
+            whole &= complete;
+            (names, entry.value.range)
+        });
+        let prime = table.get("prime").and_then(|entry| {
+            let positions = self.table(&entry.value)?;
+            let mut prime = Vec::new();
+            for item in &positions.entries {
+                let Some(position) = Name::new(&item.key) else {
+                    self.add(
+                        DescriptorKind::ValueType,
+                        item.key_range,
+                        "expected one Name",
+                    );
+                    whole = false;
+                    continue;
+                };
+                let (names, complete) = self.names(&item.value, 0);
+                whole &= complete;
+                prime.push((
+                    Spanned {
+                        value: position,
+                        range: item.key_range,
+                    },
+                    names,
+                ));
+            }
+            Some((prime, entry.value.range))
+        });
+        let (declarations, declarations_range) = declarations?;
+        let (prime, prime_range) = prime?;
+        whole.then_some(CallOrder {
+            range: table.range,
+            declarations,
+            declarations_range,
+            prime,
+            prime_range,
+        })
+    }
+
+    fn virtual_target(&mut self, value: &TreeValue) -> Option<VirtualTarget> {
+        let table = self.table(value)?;
+        self.keys(
+            table,
+            &["memory", "registers", "breakpoint", "reset"],
+            &[],
+            &["memory", "registers"],
+        );
+        let memory = table
+            .get("memory")
+            .and_then(|entry| self.memory(&entry.value));
+        let registers = table
+            .get("registers")
+            .and_then(|entry| self.registers(&entry.value));
+        let breakpoint = match table.get("breakpoint") {
+            Some(entry) => Some(self.breakpoint(&entry.value)?),
+            None => None,
+        };
+        let reset = match table.get("reset") {
+            Some(entry) => {
+                let server = match self.text(&entry.value)? {
+                    "openocd" => ResetServer::OpenOcd,
+                    "pyocd" => ResetServer::PyOcd,
+                    "jlink" => ResetServer::JLink,
+                    _ => {
+                        self.add(
+                            DescriptorKind::WordUnknown,
+                            entry.value.range,
+                            "reset is openocd, pyocd or jlink",
+                        );
+                        return None;
+                    }
+                };
+                Some(Spanned {
+                    value: server,
+                    range: entry.value.range,
+                })
+            }
+            None => None,
+        };
+        Some(VirtualTarget {
+            range: table.range,
+            memory: memory?,
+            registers: registers?,
+            breakpoint,
+            reset,
+        })
+    }
+
+    fn memory(&mut self, value: &TreeValue) -> Option<Vec<MemoryBlock>> {
+        let items = self.array(value, MAX_MEMORY_BLOCKS, 0)?;
+        let mut whole = items.len() <= MAX_MEMORY_BLOCKS;
+        let mut blocks: Vec<MemoryBlock> = Vec::new();
+        for item in items {
+            let Some(table) = self.table(item) else {
+                whole = false;
+                continue;
+            };
+            self.keys(
+                table,
+                &["first", "bytes", "writable"],
+                &[],
+                &["first", "bytes", "writable"],
+            );
+            let first = table.get("first").and_then(|entry| {
+                self.integer(&entry.value, 0, i128::from(u64::MAX))
+                    .and_then(|number| u64::try_from(number).ok())
+                    .map(|number| Spanned {
+                        value: number,
+                        range: entry.value.range,
+                    })
+            });
+            let bytes = table.get("bytes").and_then(|entry| {
+                let text = self.text(&entry.value)?;
+                let Some(bytes) = block_bytes(text) else {
+                    self.add(
+                        DescriptorKind::ValueType,
+                        entry.value.range,
+                        "bytes are two hexadecimal digits a byte, one space between",
+                    );
+                    return None;
+                };
+                if bytes.len() > MAX_BLOCK_BYTES {
+                    self.add(
+                        DescriptorKind::ValueOutOfRange,
+                        entry.value.range,
+                        "a memory block has at most 4096 bytes",
+                    );
+                    return None;
+                }
+                Some(Spanned {
+                    value: bytes,
+                    range: entry.value.range,
+                })
+            });
+            let writable = table
+                .get("writable")
+                .and_then(|entry| self.bool(&entry.value));
+            let (Some(first), Some(bytes), Some(writable)) = (first, bytes, writable) else {
+                whole = false;
+                continue;
+            };
+            let Some(last) = last_address(first.value, bytes.value.len()) else {
+                self.add(
+                    DescriptorKind::ValueOutOfRange,
+                    first.range,
+                    "the block's last address does not fit u64",
+                );
+                whole = false;
+                continue;
+            };
+            if blocks.iter().any(|block| {
+                last_address(block.first.value, block.bytes.value.len())
+                    .is_some_and(|end| first.value <= end && block.first.value <= last)
+            }) {
+                self.add(
+                    DescriptorKind::KeyConflict,
+                    table.range,
+                    "the block overlaps an earlier block",
+                );
+                whole = false;
+                continue;
+            }
+            blocks.push(MemoryBlock {
+                range: table.range,
+                first,
+                bytes,
+                writable,
+            });
+        }
+        whole.then_some(blocks)
+    }
+
+    fn registers(&mut self, value: &TreeValue) -> Option<Vec<VirtualRegister>> {
+        let items = self.array(value, MAX_REGISTERS, 0)?;
+        let mut whole = items.len() <= MAX_REGISTERS;
+        let mut registers: Vec<VirtualRegister> = Vec::new();
+        for item in items {
+            let Some(table) = self.table(item) else {
+                whole = false;
+                continue;
+            };
+            let keys = ["number", "bytes", "value", "writable", "expedite"];
+            self.keys(table, &keys, &[], &keys);
+            let number = table.get("number").and_then(|entry| {
+                self.integer(&entry.value, 0, i128::from(u16::MAX))
+                    .and_then(|number| u16::try_from(number).ok())
+                    .map(|number| Spanned {
+                        value: number,
+                        range: entry.value.range,
+                    })
+            });
+            let bytes = table.get("bytes").and_then(|entry| {
+                let width = self.integer(&entry.value, 0, i128::MAX)?;
+                if !matches!(width, 1 | 2 | 4 | 8) {
+                    self.add(
+                        DescriptorKind::ValueOutOfRange,
+                        entry.value.range,
+                        "a register has 1, 2, 4 or 8 bytes",
+                    );
+                    return None;
+                }
+                u8::try_from(width).ok().map(|width| Spanned {
+                    value: width,
+                    range: entry.value.range,
+                })
+            });
+            let initial = table.get("value").and_then(|entry| {
+                let high = match &bytes {
+                    Some(width) => i128::from(u64::MAX >> (64 - u32::from(width.value) * 8)),
+                    None => i128::from(u64::MAX),
+                };
+                self.integer(&entry.value, 0, high)
+                    .and_then(|number| u64::try_from(number).ok())
+                    .map(|number| Spanned {
+                        value: number,
+                        range: entry.value.range,
+                    })
+            });
+            let writable = table
+                .get("writable")
+                .and_then(|entry| self.bool(&entry.value));
+            let expedite = table
+                .get("expedite")
+                .and_then(|entry| self.bool(&entry.value));
+            let (Some(number), Some(bytes), Some(initial), Some(writable), Some(expedite)) =
+                (number, bytes, initial, writable, expedite)
+            else {
+                whole = false;
+                continue;
+            };
+            if registers
+                .iter()
+                .any(|register| register.number.value == number.value)
+            {
+                self.add(
+                    DescriptorKind::KeyConflict,
+                    number.range,
+                    "an earlier register has this number",
+                );
+                whole = false;
+                continue;
+            }
+            registers.push(VirtualRegister {
+                range: table.range,
+                number,
+                bytes,
+                value: initial,
+                writable,
+                expedite,
+            });
+        }
+        whole.then_some(registers)
+    }
+
+    fn breakpoint(&mut self, value: &TreeValue) -> Option<VirtualBreakpoint> {
+        let table = self.table(value)?;
+        self.keys(table, &["kind", "size"], &[], &["kind", "size"]);
+        let kind = table.get("kind").and_then(|entry| {
+            let kind = match self.text(&entry.value)? {
+                "software" => BreakpointKind::Software,
+                "hardware" => BreakpointKind::Hardware,
+                _ => {
+                    self.add(
+                        DescriptorKind::WordUnknown,
+                        entry.value.range,
+                        "breakpoint kind is software or hardware",
+                    );
+                    return None;
+                }
+            };
+            Some(Spanned {
+                value: kind,
+                range: entry.value.range,
+            })
+        });
+        let size = table.get("size").and_then(|entry| {
+            self.integer(&entry.value, 1, 8)
+                .and_then(|size| u8::try_from(size).ok())
+                .map(|size| Spanned {
+                    value: size,
+                    range: entry.value.range,
+                })
+        });
+        Some(VirtualBreakpoint {
+            range: table.range,
+            kind: kind?,
+            size: size?,
+        })
+    }
+}
+
+/// The address of the last byte of `count` bytes from `first`; `None` past `u64` or for none.
+fn last_address(first: u64, count: usize) -> Option<u64> {
+    first.checked_add(u64::try_from(count.checked_sub(1)?).ok()?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hbs_schema::TreeTable;
 
-    /// The decoder is a skeleton: it answers `not-in-this-stage` at the table and no value.
-    /// Catches a skeleton that gives a peer nobody read (a made up virtual target would let a
-    /// conformance run pass on state the pack never declared); package REV-DBG-N replaces this
-    /// test with the cases of `fixtures/s14/debugger/peer-decode.cases`.
+    fn at(start: usize, end: usize) -> ByteRange {
+        ByteRange { start, end }
+    }
+
+    fn value(kind: TreeKind, range: ByteRange) -> TreeValue {
+        TreeValue { range, kind }
+    }
+
+    fn entry(key: &str, key_range: ByteRange, value: TreeValue) -> TreeEntry {
+        TreeEntry {
+            key: key.into(),
+            key_range,
+            value,
+        }
+    }
+
+    /// The `bytes` form of a memory block (36.2): two hex digits a byte, one space between, no
+    /// space at either end, either case. Catches a reader that takes a run of digits without
+    /// spaces, a double space, a trailing space or an odd digit count as bytes.
     #[test]
-    fn the_rsp_peer_decoder_is_a_skeleton() {
-        let range = ByteRange { start: 7, end: 42 };
+    fn block_bytes_take_only_spaced_pairs_of_hex_digits() {
+        assert_eq!(block_bytes("01 aB ff"), Some(vec![1, 0xab, 0xff]));
+        for wrong in ["", "0102", "01  02", " 01", "01 ", "1 02", "0g", "01 2"] {
+            assert_eq!(block_bytes(wrong), None, "{wrong:?}");
+        }
+    }
+
+    /// A peer table written by hand: the descriptor keys and an unknown key beside a missing
+    /// required table. Catches a decoder that takes a byte descriptor's `sim` as unknown rather
+    /// than a conflict, misses a required key, or answers a value with a finding.
+    #[test]
+    fn descriptor_keys_conflict_and_missing_tables_are_found_without_a_value() {
+        let framing = TreeTable {
+            range: at(10, 30),
+            entries: vec![entry(
+                "kind",
+                at(12, 16),
+                value(TreeKind::Text("rsp".into()), at(19, 24)),
+            )],
+        };
         let tree = Tree {
             root: TreeTable {
-                range,
-                entries: Vec::new(),
+                range: at(0, 100),
+                entries: vec![
+                    entry(
+                        "framing",
+                        at(2, 9),
+                        value(TreeKind::Table(framing), at(10, 30)),
+                    ),
+                    entry(
+                        "identify",
+                        at(31, 39),
+                        value(TreeKind::Text("none".into()), at(42, 48)),
+                    ),
+                    entry(
+                        "sim",
+                        at(50, 53),
+                        value(
+                            TreeKind::Table(TreeTable {
+                                range: at(54, 60),
+                                entries: Vec::new(),
+                            }),
+                            at(54, 60),
+                        ),
+                    ),
+                    entry("extra", at(61, 66), value(TreeKind::Bool(true), at(69, 73))),
+                ],
             },
         };
         let decoded = decode_rsp_peer(&tree, &UnitTable::product());
         assert_eq!(decoded.value, None);
-        assert_eq!(decoded.diagnostics.len(), 1);
-        assert_eq!(decoded.diagnostics[0].kind.0, "not-in-this-stage");
-        assert_eq!(decoded.diagnostics[0].range, range);
+        let found = decoded
+            .diagnostics
+            .iter()
+            .map(|finding| (finding.kind.0, finding.range))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            found,
+            [
+                ("key-missing", at(0, 100)),
+                ("key-missing", at(0, 100)),
+                ("key-conflict", at(50, 53)),
+                ("key-unknown", at(61, 66)),
+            ]
+        );
     }
 }

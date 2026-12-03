@@ -130,7 +130,10 @@ const STIMULUS: Phrase = Phrase::new(
 );
 /// The source of an argument a vector writes itself.
 pub(super) const LITERAL: Phrase = Phrase::new("vector literal", "벡터에 쓴 값");
-const SOURCES: [Phrase; 6] = [DEFAULT, RANGE, ENUM, BOOL, STIMULUS, LITERAL];
+/// The source of an open input or argument the pack's RSP virtual target gives (`[given]`,
+/// `conformance.md`, "RSP virtual target").
+pub(super) const GIVEN: Phrase = Phrase::new("pack conformance input", "팩이 선언한 적합성 입력");
+const SOURCES: [Phrase; 7] = [DEFAULT, RANGE, ENUM, BOOL, STIMULUS, LITERAL, GIVEN];
 
 /// The words of a selection source in the console language the host selected. A spelling
 /// that is not one of the sources above is shown as it is.

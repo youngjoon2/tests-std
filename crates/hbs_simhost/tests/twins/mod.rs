@@ -887,11 +887,13 @@ fn debugger_state_vector_checks_both_readings_and_closes_the_twin() {
         result(&simulator.send(Method::DeviceSafePlan, &plan_on("d1", 1, &["halt"], "twin")));
     assert_eq!(stored.stored, 1);
     let vector = include_str!("../../../../conformance/debugger@1.vectors");
-    let body = vector
-        .trim_end()
+    // The file's first vector, debugger_state; the file goes on with the RSP template's hand
+    // bytes (rsp_hand_bytes, contract change REV-DBG-C), which this case does not run.
+    let (first, _) = vector.split_once("\nend\n").unwrap();
+    let body = first
         .strip_prefix("hbs-vectors 1\nvector|debugger_state|debugger@1|base|*\nhandshake|1\nopen\ncheck-open\n")
         .unwrap()
-        .strip_suffix("\nclose\nend")
+        .strip_suffix("\nclose")
         .unwrap();
     for check in body.lines().collect::<Vec<_>>().chunks(3) {
         let [action, reading, "twin"] = check else {

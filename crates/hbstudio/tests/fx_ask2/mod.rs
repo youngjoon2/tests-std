@@ -77,13 +77,6 @@ impl<E: Clone + 'static> Events<E> {
     }
 }
 
-// gpui advances virtual timers while parked; the real child's heartbeat needs them.
-fn heartbeat(h: &mut AppHarness) {
-    h.cx.executor()
-        .advance_clock(Duration::from_millis(hbs_station::HEARTBEAT_INTERVAL_MS));
-    h.settle();
-}
-
 /// Chooses the profile `board_a` from the palette, as a person does.
 fn choose_dut(h: &mut AppHarness) {
     editor::run_title(h, "작업공간: DUT 프로필 고르기");
@@ -122,10 +115,10 @@ fn click(h: &mut AppHarness, id: &str) {
     h.settle();
 }
 
-/// The run once `ready` takes it, the engine kept alive by heartbeats meanwhile. No heartbeat
-/// after the event `ready` takes: a question's limit runs on the clock the heartbeats advance.
+/// The run once `ready` takes it. The engine's heartbeats go on real time (the lease the test
+/// keeps), and the test clock, on which a question's limit runs, moves only while the test
+/// thread parks and where the test moves it.
 async fn until(
-    h: &mut AppHarness,
     events: &Events<RunsEvent>,
     what: &str,
     ready: impl Fn(&RunView) -> bool,
@@ -143,7 +136,6 @@ async fn until(
                         run.outcome
                     );
                 }
-                heartbeat(h);
             }
             RunsEvent::ControlError { detail, .. } => panic!("before {what}: {detail:?}"),
             _ => {}
@@ -173,7 +165,10 @@ fn replay_place(h: &AppHarness) -> Option<String> {
 async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     cx: &mut TestAppContext,
 ) {
-    if hbs_testkit::supervise(
+    // Alone (package LOAD-8, as LOAD-3's four in `run::stage_five` and `fx_simmon`): the engine
+    // holds the run on its real-time lease while the test works, and the heartbeat goes from this
+    // test thread's foreground, which the other supervised cases of the test process can starve.
+    if hbs_testkit::supervise_alone(
         "fx_ask2::a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers",
         hbs_testkit::Limits {
             case: Duration::from_secs(90),
@@ -195,6 +190,14 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs)
         .unwrap_or_else(|error| panic!("starting assembly: {error:?}"));
+    // The real engine holds the run on a lease of 3 s of real time: the lease and the test
+    // clock's pulse are taken before any session (package LOAD-8, as `run::real::launch` since
+    // LOAD-3), so the heartbeat goes each half second of real time whenever the foreground runs,
+    // also while the test draws and clicks between two events of the run. Before, it went only
+    // when the test clock moved (`advance_clock` after each event of the run, or a park), which
+    // also moved the clock of the questions' limits.
+    h.keep_lease();
+    h.pulse();
     h.settle();
     h.update(|a, cx| a.open_folder(&project, cx))
         .unwrap_or_else(|error| panic!("opening the project: {error:?}"));
@@ -226,7 +229,7 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
         (2, "person-confirm", "확인"),
         (3, "person-no", "아니오"),
     ] {
-        let run = until(&mut h, &events, "a question", |r| asking(r, token)).await;
+        let run = until(&events, "a question", |r| asking(r, token)).await;
         h.main_window().draw();
         let frame =
             h.cx.read(|cx| panel.read(cx).person())
@@ -265,22 +268,21 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
                 .is_none_or(|p| p.asked.token != token || p.answering.is_some()),
             "{token}: the press sent nothing: {sent:?}"
         );
-        until(&mut h, &events, "the question's end", |r| !asking(r, token)).await;
+        until(&events, "the question's end", |r| !asking(r, token)).await;
     }
     // The last question is not answered: one millisecond before its limit on the test's clock
     // it is still asked and no answer went; at the limit the app answers `timeout`.
-    let run = until(&mut h, &events, "the last question", |r| asking(r, 4)).await;
+    let run = until(&events, "the last question", |r| asking(r, 4)).await;
     let wait = run.person.clone().unwrap_or_else(|| panic!("no question"));
     let deadline = wait.deadline.unwrap_or_else(|| panic!("no deadline"));
     assert_eq!(deadline - wait.received, Duration::from_secs(60));
-    // The heartbeats of the events before this one may have moved the clock since the question
-    // came: what is left is measured from now.
+    // The parks of the test thread since the question came moved the test clock: what is left
+    // is measured from now.
     let left = deadline.saturating_duration_since(h.cx.executor().now());
     assert!(left > Duration::from_millis(1), "{left:?} left");
-    // Jump to the observation instant before draining due work. Replaying each
-    // intermediate 500 ms heartbeat would send a minute of notifications down
-    // the real child's pipe in a burst. The deadline and heartbeat still run
-    // on the foreground, and neither can run before its own due instant.
+    // Jump to the observation instant before draining due work: the clock moves at once and
+    // each due timer of the test clock (the deadline, the pulse) runs once after it, on the
+    // foreground, never before its own due instant. The heartbeat is not on this clock.
     let clock =
         h.cx.executor()
             .dispatcher()
@@ -304,7 +306,7 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     assert_eq!((before.asked.token, before.answering), (4, None));
     clock.advance(Duration::from_millis(1));
     h.settle();
-    let ended = until(&mut h, &events, "the end", |r| r.phase == Phase::Ended).await;
+    let ended = until(&events, "the end", |r| r.phase == Phase::Ended).await;
     assert_eq!(ended.person, None);
     h.settle();
     assert_eq!(h.cx.read(|cx| panel.read(cx).person()), None);

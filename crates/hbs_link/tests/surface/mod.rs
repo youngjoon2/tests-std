@@ -101,7 +101,9 @@ fn empty_conformance_cannot_grant_a_level_and_empty_practice_has_no_peer() {
             },
         },
         key,
-        descriptor: hbs_bench::fixtures::descriptor_relay8(),
+        peer: hbs_link::conformance::TestPeer::Descriptor(Box::new(
+            hbs_bench::fixtures::descriptor_relay8(),
+        )),
         vectors: Vec::new(),
     };
     assert_eq!(

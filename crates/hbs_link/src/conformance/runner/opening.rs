@@ -104,14 +104,7 @@ impl Run<'_> {
                 "벡터가 이미 연 장비를 다시 연다"
             ));
         }
-        let settings = select_parameters(
-            &self.request.declarations.settings,
-            &self.request.declarations.units,
-        )?;
-        let target = select_parameters(
-            &self.request.declarations.target,
-            &self.request.declarations.units,
-        )?;
+        let (settings, target) = self.open_inputs()?;
         for value in settings.iter().chain(&target) {
             self.note(human!(
                 "open input {}: {} ({})",
@@ -127,11 +120,15 @@ impl Run<'_> {
             instance: "conformance".into(),
             driver: self.request.key.driver.as_str().into(),
             address: TUNNEL.into(),
-            unit: matches!(
-                self.request.descriptor.framing.kind,
-                FramingKind::ModbusRtu | FramingKind::ModbusTcp
-            )
-            .then(|| frame::MODBUS_UNIT.to_string()),
+            unit: self
+                .descriptor()
+                .is_ok_and(|descriptor| {
+                    matches!(
+                        descriptor.framing.kind,
+                        FramingKind::ModbusRtu | FramingKind::ModbusTcp
+                    )
+                })
+                .then(|| frame::MODBUS_UNIT.to_string()),
             settings: observe::settings(&settings)?,
             target: (!target.is_empty())
                 .then(|| observe::settings(&target))
@@ -170,7 +167,9 @@ impl Run<'_> {
                 .iter()
                 .find(|kind| kind.id.to_string() == endpoint.type_id)
                 .ok_or_else(|| human!("opened undeclared type", "선언하지 않은 타입을 열었다"))?;
-            let expected_channels = if let Some(channels) = &self.request.descriptor.channels {
+            let expected_channels = if let Ok(descriptor) = self.descriptor()
+                && let Some(channels) = &descriptor.channels
+            {
                 (0..channels.count.value)
                     .map(|offset| (channels.first.value + offset).to_string())
                     .collect::<Vec<_>>()
@@ -275,7 +274,27 @@ impl Run<'_> {
             .last
             .as_ref()
             .ok_or_else(|| human!("open observation absent", "열기의 관찰이 없다"))?;
-        let framing = &self.request.descriptor.framing;
+        if self.rsp().is_some() {
+            // The RSP virtual target declares identify none and no open exchange (36.2): the
+            // open writes and reads nothing and reports no identity.
+            if opened.identity.is_some()
+                || !opened.sent.is_empty()
+                || opened
+                    .received
+                    .as_ref()
+                    .is_some_and(|read| !read.is_empty())
+                || !last.sent.is_empty()
+                || !last.received.is_empty()
+            {
+                return Err(human!(
+                    "open evidence differs from observed transport bytes",
+                    "열기의 증거가 관찰한 전송 바이트와 다르다"
+                ));
+            }
+            return Ok(());
+        }
+        let descriptor = self.descriptor()?;
+        let framing = &descriptor.framing;
         let target = select_parameters(
             &self.request.declarations.target,
             &self.request.declarations.units,
@@ -287,7 +306,7 @@ impl Run<'_> {
         let mut read_bytes = Vec::new();
         let mut writes = opened.sent.iter();
         let mut reads = opened.received.as_deref().unwrap_or_default().iter();
-        let identify = match &self.request.descriptor.identify {
+        let identify = match &descriptor.identify {
             IdentifyDecl::None { .. } => None,
             IdentifyDecl::Query(exchange) => Some(exchange),
         };
@@ -299,13 +318,10 @@ impl Run<'_> {
         }
         // The open's requests are the first of the new connection: Modbus TCP numbers 1, 2.
         for (number, (exchange, identity)) in (1_u16..).zip(
-            identify.into_iter().map(|e| (e, true)).chain(
-                self.request
-                    .descriptor
-                    .normal_open
-                    .iter()
-                    .map(|e| (e, false)),
-            ),
+            identify
+                .into_iter()
+                .map(|e| (e, true))
+                .chain(descriptor.normal_open.iter().map(|e| (e, false))),
         ) {
             let query = observe::template(&exchange.query, &target, frame::binary(framing))?;
             let query = super::super::reports::envelope(

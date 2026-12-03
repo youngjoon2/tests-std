@@ -8,10 +8,12 @@ use hbs_text::ByteRange;
 
 mod check;
 mod parameters;
+mod rsp;
 mod simulation;
 mod templates;
 mod vendor;
 
+pub use rsp::{GivenValue, RspBinding, validate_rsp_peer};
 pub(crate) use vendor::providers;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -216,7 +216,7 @@
 | 52 | `pack test`의 상대 복호 고르기와 투영(`[given]`, 쌍둥이의 `Sim` 입력), 상대 없는 실행 드라이버의 거부 글 | `hbs_cli`(`packs`) | [hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 REV-DBG-C」 | 계약(REV-DBG-C) |
 
 - `PROTOCOL`과 팩의 `host_api`는 오르지 않는다. 적합성 결과의 저장 꼴(능력별 수준 둘)과 검증 수준의 낱말은 그대로다.
-- 손 바이트 벡터는 지금 `fixtures/s14/debugger/rsp-bytes.vectors`에 있고 REV-DBG-N이 `conformance/debugger@1.vectors`로 옮긴다: 그 파일을 벡터 하나로 통째로 읽는 `hbs_driver_t32`, `hbs_simhost`, `hbs_driver_gdb`의 시험이 함께 바뀌어야 하기 때문이다.
+- 손 바이트 벡터 `rsp_hand_bytes`는 `conformance/debugger@1.vectors`의 둘째 벡터다. REV-DBG-N이 `fixtures/s14/debugger/rsp-bytes.vectors`에서 옮겼고, 그 파일을 통째로 읽던 `hbs_driver_t32`, `hbs_simhost`, `hbs_driver_gdb`의 시험은 첫 벡터 `debugger_state`만 읽는다. 템플릿 다이제스트 기준(`fixtures/s4/transport/templates.digests`)은 그 해시만 바뀌었다.
 
 ## 4. 유지한 계약의 보장
 

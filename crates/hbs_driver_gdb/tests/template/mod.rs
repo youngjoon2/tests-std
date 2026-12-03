@@ -16,6 +16,8 @@ const LIMITS: Limits = Limits {
 };
 const MANIFEST: &str = include_str!("../../../../templates/rsp_debugger/pack.toml");
 const LAYOUT: &[u8] = include_bytes!("../../../../templates/rsp_debugger/target.toml");
+const CONFORMANCE_LAYOUT: &[u8] =
+    include_bytes!("../../../../templates/rsp_debugger/conformance-target.toml");
 const RPC: &str = include_str!("../../../../fixtures/s3/driver_std/runtime.lines");
 
 fn item<'a>(lines: &'a str, key: &str) -> &'a str {
@@ -49,7 +51,8 @@ fn built_name() -> String {
 
 /// The template is an unverified template of one driver of `debugger@1` on TCP with no identity
 /// query and no group, which this driver's start takes (`Backend::new`), and it lists and runs
-/// the built executable by its file name beside the manifest and the target layout. Catches a
+/// the built executable by its file name beside the manifest, the target layout and the
+/// conformance session's layout (contract change REV-DBG-C). Catches a
 /// template that names another file than the bin target builds (the driver would never start),
 /// another type or transport, a group the driver refuses, or a file it does not list.
 #[test]
@@ -69,7 +72,12 @@ fn the_template_lists_and_runs_this_driver_for_the_debugger_type() {
             .iter()
             .map(|f| f.value.as_str())
             .collect::<Vec<_>>(),
-        ["pack.toml", program.as_str(), "target.toml"]
+        [
+            "pack.toml",
+            program.as_str(),
+            "target.toml",
+            "conformance-target.toml"
+        ]
     );
     let [driver] = manifest.drivers.as_slice() else {
         panic!("the template declares {} drivers", manifest.drivers.len());
@@ -174,11 +182,16 @@ fn the_built_driver_starts_only_as_the_file_the_template_lists() {
     let listed = dir.join(built_name());
     fs::write(dir.join("pack.toml"), MANIFEST).unwrap();
     fs::write(dir.join("target.toml"), LAYOUT).unwrap();
+    fs::write(dir.join("conformance-target.toml"), CONFORMANCE_LAYOUT).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_hbs-driver-gdb"), &listed).unwrap();
     let hash = hbs_files::pack_digest(&[
         ("pack.toml".into(), hbs_files::digest(MANIFEST.as_bytes())),
         (built_name(), hbs_files::digest(&fs::read(&listed).unwrap())),
         ("target.toml".into(), hbs_files::digest(LAYOUT)),
+        (
+            "conformance-target.toml".into(),
+            hbs_files::digest(CONFORMANCE_LAYOUT),
+        ),
     ])
     .hex()
     .to_owned();

@@ -2,6 +2,7 @@
 mod external;
 mod hint;
 mod pkx;
+mod rsp;
 mod shipped;
 use super::support;
 use hbs_cli::{
