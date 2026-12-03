@@ -185,7 +185,7 @@ GDB Remote Serial Protocol(RSP) 디버거 팩의 실행 드라이버가 장비 �
 
 | 낱말 | 무엇 | 글 |
 |---|---|---|
-| `checksum` | 받은 패킷의 합계가 보낸(탈출한) 바이트의 합이 아니다. 탈출을 푼 본문의 합을 쓴 드라이버도 여기 걸린다 | `peer: RSP packet checksum <hh> is not <hh>, the sum of its transmitted bytes` / `상대: RSP 패킷의 합계 <hh>는 보낸 바이트의 합 <hh>가 아니다` |
+| `checksum` | 받은 패킷의 합계가 보낸(탈출한) 바이트의 합이 아니다. 탈출을 푼 본문의 합을 쓴 드라이버도 여기 걸린다. 날것의 `#`은 늘 본문의 끝이라 `}` 바로 뒤의 `#`은 탈출 안에서 끝난 패킷이고 이 낱말로 거부한다(`peer: RSP packet ends inside an escape`, 수정 회차 1의 검토 F5) | `peer: RSP packet checksum <hh> is not <hh>, the sum of its transmitted bytes` / `상대: RSP 패킷의 합계 <hh>는 보낸 바이트의 합 <hh>가 아니다` |
 | `run-length` | 요청 본문에 탈출하지 않은 `*` | `peer: RSP request with run-length encoding` / `상대: RSP 요청에 run-length 부호가 있다` |
 | `outside` | 패킷 밖의 바이트가 `+`, `-`, 0x03이 아니다 | `peer: byte <hh> outside an RSP packet` / `상대: RSP 패킷 밖의 바이트 <hh>` |
 | `running` | 타깃이 도는 동안 인터럽트 밖의 패킷(all-stop) | `peer: RSP packet while the target runs (all-stop)` / `상대: 타깃이 도는 동안의 RSP 패킷(all-stop)` |
@@ -245,8 +245,9 @@ GDB Remote Serial Protocol(RSP) 디버거 팩의 실행 드라이버가 장비 �
 - **L-CONF-RSP-PEER.** 상대와 드라이버는 같은 공개 규격 문서의 같은 읽기에서 나왔다. 같은 착오가 양쪽에 있으면 통과한다. 실제 GDB 서버의 방언, 비멈춤(non-stop) 방식, 확인 응답 없는 방식(`QStartNoAckMode`), 확장 패킷, 스레드는 보지 못한다. 손 바이트 벡터와 손 사례(`rsp-peer.cases`)가 그 읽기를 사람의 손으로 고정한다.
 - **L-CONF-RSP-RESET.** 선언한 서버 하나의 고정 reset 명령만 본다. 그 명령의 뜻(멈춤 또는 돎)도 같은 공개 문서의 같은 읽기다. 다른 서버의 명령과 실제 reset의 효과(주변 장치, 플래시)는 보지 못한다.
 - **L-CONF-RSP-RUN.** 가상 타깃은 코드를 실행하지 않는다. `s`는 곧바로 멈추고 PC가 움직이지 않으며, `c`는 인터럽트로만 멈춘다. 중단점에 닿은 정지(`swbreak`·`hwbreak` 이유), 프로그램이 바꾸는 메모리, 정지 사건의 `breakpoint` 이유는 보지 못한다.
+- **L-CONF-RSP-WRITE (수정 회차 1).** `debugger@1`의 쌍둥이에는 쓰기(`write8`~`write64`, `write_reg`), 중단점, `step`, `wait_halt`의 항목과 `reg` 읽기 항목이 없다. 그래서 이 동작들은 독립 쌍둥이와 견주지 않고 「형식만 본다」 노트를 남긴다. 쓰기 값의 바이트 차례와 패킷 꼴은 손 바이트 벡터 `rsp_hand_bytes`가 잡는데, 그 벡터는 템플릿 드라이버 id `example.rsp_debugger`에만 붙는다(4절의 템플릿 벡터 규칙). 그래서 드라이버 id가 다른 RSP 팩은 쓰기를 가상 타깃의 답(`OK`, `E01`)과 그 뒤의 읽기로만 시험받는다. 판정이 바뀌지 않는 까닭: 이 한계는 지금도 노트로 드러나고, 통과의 낱말은 그대로 `자기 시뮬레이션과 일치`이며 실장비 검증이 아니다. 쓰기와 읽기의 주소가 겹치는 선언은 뒤 읽기가 쌍둥이와 어긋나 실패한다(가리지 않는다).
+- **L-CONF-RSP-SAFEWAIT (수정 회차 1).** 터널 세션의 안전 항목은 가상 타깃의 답을 많아야 `TUNNEL_SAFE_REPLY`(2 s, `hbs_driver_gdb`) 기다린다. 터널의 입력은 호스트의 stdin뿐이라 EOF 뒤에는 답이 올 수 없고(L-CONF-EOF-REPLY), 항목은 EOF 차례인지 명시 안전화인지 모른다. 그래서 적합성의 안전 항목(명시 안전화 포함)은 벤치의 TCP 길(EOF 기한까지 기다림)과 다른 기한으로 돈다. 판정이 바뀌지 않는 까닭: 명시 안전화에서 가상 타깃은 받은 바이트에 곧바로 답하므로 2 s 안에 확인이 끝나고, EOF 뒤에는 어느 길에서도 확인할 수 없어 결과가 이유 있는 명령함이다. 기대 바이트와 끝 상태의 판정은 기다림의 길이와 상관없다.
 - 어느 한계도 필수 벡터를 생략하거나 통과로 바꾸지 않는다. 통과는 `자기 시뮬레이션과 일치`이고 실장비 검증이 아니다.
-
 ### TRACE32
 
 TRACE32 드라이버(`hbs_driver_t32`)는 벤더 DLL을 부르고 터널에 바이트를 내지 않으므로 바이트 상대가 설 수 없다. 상대를 두지 않는다(소유자 답 J161 Q4, ADR 0068 결정 7). `hbs pack test`는 그 팩을 지금처럼 아무것도 띄우지 않고 거부하고 능력별 수준은 `선언됨`이다. 거부 글은 [hbs_cli.md](hbs_cli.md)의 「REV-DBG-C」다.
@@ -255,6 +256,6 @@ TRACE32 드라이버(`hbs_driver_t32`)는 벤더 DLL을 부르고 터널에 바�
 
 - `fixtures/s14/debugger/`: `pack/`(RSP 팩의 손 매니페스트와 두 배치), `rsp-peer.cases`(가상 타깃의 교환·노트·거부·모델 관찰), `rsp-safety.cases`(위 표), `peer-decode.cases`(선언의 진단), `twin-memory.sim.toml`(쌍둥이 모델의 손 기준), 재생 드라이버 대화록 `rsp-*.transcript`(틀린 넷과 지키는 둘)와 재생 쌍둥이 `rsp-twin.transcript`. 템플릿 드라이버의 손 바이트는 `conformance/debugger@1.vectors`의 `rsp_hand_bytes`다. 꼴과 뜻은 `fixtures/README.md`의 「디버거 적합성 상대의 폴더」다.
 - `hbs_link`의 `conformance::peer_rsp::tests`(`tests/conformance_rsp/mod.rs`, 여섯): 상대가 `rsp-peer.cases`를 줄마다 그대로 내는지, 노트의 본문과 새 연결, 붙잡은 답과 정지 답을 보내지 않는 상태, `rsp-safety.cases`의 바이트와 끝 상태, 콘솔 출력 패킷, 프레임의 탈출과 합계.
-- `hbs_link`의 `conformance::runner::tests::rsp`(`tests/conformance_process/rsp.rs`, 넷, 재생 쌍둥이 `rsp-twin.transcript`): 합계가 틀린 패킷이 상대의 거부인지, 정지 답 없는 정지(틀린 것과 지키는 것), EOF에서 정지 지령이 빠지면 안전 바이트에서 실패하는지, 잘린 답(지키는 것과 다시 쓰는 것).
+- `hbs_link`의 `conformance::runner::tests::rsp`(`tests/conformance_process/rsp.rs`, 넷, 재생 쌍둥이 `rsp-twin.transcript`): 합계가 틀린 패킷이 상대의 거부인지, 정지 답 없는 정지(틀린 것과 지키는 것), EOF에서 정지 지령이 빠지면 안전 바이트에서 실패하는지, 잘린 답(지키는 것과 다시 쓰는 것). 수정 회차 1(검토 F2)이 셋을 더했다: `a_reply_with_a_wrong_checksum_must_be_neither_acknowledged_nor_taken`, `a_blocked_call_must_acknowledge_the_running_targets_console_output`, `a_run_state_that_differs_from_the_twin_fails_the_model_observation`(대화록 `rsp-bad-checksum-*`, `rsp-blocked-console-wrong`, `rsp-safe-explicit`, 쌍둥이 `rsp-twin-wrong-state`).
 - `hbs_cli`의 `packs::testing::tests`(일곱): 손 팩의 복호와 binding, 템플릿이 손 팩의 상대를 그대로 싣는지, 배치, 손 바이트 벡터, 사례의 합계, `peer-decode.cases`의 사례마다의 진단(종류, 층, 자리), 안전 사례, 쌍둥이 모델.
 - `hbs_cli`의 `tests/pack_commands/rsp.rs`(셋): 템플릿 폴더와 지은 `hbs-driver-gdb.exe`, 실제 `hbs-sim.exe`로 `hbs pack test`가 Base와 SafetyEof를 `자기 시뮬레이션과 일치`로 내는지(포트와 주소 없음), 쓰기 주소를 읽기와 겹치게 고친 사본이 쌍둥이 견줌에서 `read16`으로 실패하는지(`wrong_sim`과 같은 꼴: 가상 타깃의 메모리가 쌍둥이가 지닌 선언 값과 달라진다), TRACE32 템플릿이 아무것도 띄우지 않고 거부되는지.

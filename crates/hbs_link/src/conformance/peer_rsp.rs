@@ -76,8 +76,8 @@ struct Register {
 enum Framing {
     /// Between packets.
     Outside,
-    /// After `$`: the transmitted body so far and whether the last byte was the escape `}`.
-    Body { body: Vec<u8>, escaped: bool },
+    /// After `$`: the transmitted body so far.
+    Body { body: Vec<u8> },
     /// After `#`: the transmitted body and the checksum digits so far.
     Checksum { body: Vec<u8>, digits: Vec<u8> },
 }
@@ -207,10 +207,7 @@ impl VirtualTarget {
         match std::mem::replace(&mut self.framing, Framing::Outside) {
             Framing::Outside => match byte {
                 b'$' => {
-                    self.framing = Framing::Body {
-                        body: Vec::new(),
-                        escaped: false,
-                    };
+                    self.framing = Framing::Body { body: Vec::new() };
                 }
                 b'+' => self.unacknowledged = false,
                 b'-' => {
@@ -230,8 +227,11 @@ impl VirtualTarget {
                     ));
                 }
             },
-            Framing::Body { mut body, escaped } => {
-                if byte == b'#' && !escaped {
+            Framing::Body { mut body } => {
+                // `#` always ends the body (GDB manual, "Overview"): an escaped `#` is `}` and
+                // 0x03, so a raw `#` after `}` ends the packet inside its escape, which
+                // `packet` refuses.
+                if byte == b'#' {
                     self.framing = Framing::Checksum {
                         body,
                         digits: Vec::new(),
@@ -244,10 +244,7 @@ impl VirtualTarget {
                             "{MAX_BODY}바이트를 넘는 패킷 본문"
                         )));
                     }
-                    self.framing = Framing::Body {
-                        body,
-                        escaped: !escaped && byte == b'}',
-                    };
+                    self.framing = Framing::Body { body };
                 }
             }
             Framing::Checksum { body, mut digits } => {

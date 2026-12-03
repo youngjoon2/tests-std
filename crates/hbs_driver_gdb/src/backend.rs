@@ -31,11 +31,11 @@ use hbs_transport::{
 /// item's own deadline (`hbs_driver_gdb.md`, contract change REV-DBG-C).
 const TUNNEL_SAFE_REPLY: Duration = Duration::from_secs(2);
 
-/// A call's RSP exchange over the conformance tunnel ends this long before the call's deadline,
-/// so that the driver's own typed answer, with the bytes it received (a cut reply,
-/// `received_hex`), reaches the adapter before the adapter answers the deadline for it without
-/// them (`hbs_driver_gdb.md`, contract change REV-DBG-C; the error case `malformed` of
-/// `conformance.md`). The bench's TCP route keeps the call's own deadline.
+/// A call's RSP exchange ends this long before the call's deadline, on the bench's TCP route
+/// and on the conformance tunnel alike, so that the driver's own typed answer, with the bytes
+/// it received (a cut reply, `received_hex`), reaches the adapter before the adapter answers
+/// the deadline for it without them (`hbs_driver_gdb.md`; review F1 of REV-DBG-N: the property
+/// the error case `malformed` of `conformance.md` passes holds on the bench too).
 const ANSWER_MARGIN: Duration = Duration::from_millis(100);
 
 /// The RSP session's channel over the conformance tunnel: each write is one `tunnel.write`
@@ -377,11 +377,7 @@ impl Device for Backend {
         opened
             .session
             .cancellation(Some(self.control.start(&call.call)?));
-        let exchange_end = if opened.tunnel.is_some() {
-            end.checked_sub(ANSWER_MARGIN).unwrap_or(end)
-        } else {
-            end
-        };
+        let exchange_end = end.checked_sub(ANSWER_MARGIN).unwrap_or(end);
         let answer = perform(
             &self.files,
             opened,

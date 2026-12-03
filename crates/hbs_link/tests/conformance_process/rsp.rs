@@ -28,6 +28,16 @@ const TRUNCATED_RESEND: &str =
     include_str!("../../../../fixtures/s14/debugger/rsp-truncated-resend.transcript");
 const TRUNCATED_KEPT: &str =
     include_str!("../../../../fixtures/s14/debugger/rsp-truncated-kept.transcript");
+const BAD_CHECKSUM_ACKED: &str =
+    include_str!("../../../../fixtures/s14/debugger/rsp-bad-checksum-acked.transcript");
+const BAD_CHECKSUM_TAKEN: &str =
+    include_str!("../../../../fixtures/s14/debugger/rsp-bad-checksum-taken.transcript");
+const BLOCKED_CONSOLE_WRONG: &str =
+    include_str!("../../../../fixtures/s14/debugger/rsp-blocked-console-wrong.transcript");
+const SAFE_EXPLICIT: &str =
+    include_str!("../../../../fixtures/s14/debugger/rsp-safe-explicit.transcript");
+const TWIN_WRONG_STATE: &str =
+    include_str!("../../../../fixtures/s14/debugger/rsp-twin-wrong-state.transcript");
 
 /// A value at any range: the runner keeps no range of the declaration.
 fn spanned<T>(value: T) -> Spanned<T> {
@@ -167,6 +177,11 @@ fn debugger() -> TypeCase {
 /// A request for a replayed RSP driver `driver` and the replayed twin, in the case folder's
 /// subfolder `label` (each replay peer writes its own journal).
 fn rsp_request(label: &str, driver: &str) -> ConformanceRequest {
+    rsp_request_with(label, driver, TWIN)
+}
+
+/// [`rsp_request`] with the replayed twin `twin`.
+fn rsp_request_with(label: &str, driver: &str, twin: &str) -> ConformanceRequest {
     let folder = std::env::current_dir().unwrap().join(label);
     fs::create_dir_all(&folder).unwrap();
     let folder: &Path = &folder;
@@ -198,7 +213,7 @@ fn rsp_request(label: &str, driver: &str) -> ConformanceRequest {
             target: Vec::new(),
             units: UnitTable::product(),
             twin: TwinSource {
-                executable: program(folder, "twin.exe", TWIN),
+                executable: program(folder, "twin.exe", twin),
                 registry_digest: digest.clone(),
                 inputs: vec![
                     TwinInput {
@@ -360,6 +375,98 @@ fn a_truncated_reply_must_end_unknown_without_the_request_written_again() {
     assert_eq!(
         run.fault(&state, "malformed"),
         Err("malformed resent the byte request".to_owned())
+    );
+    ended(run);
+}
+
+#[test]
+fn a_reply_with_a_wrong_checksum_must_be_neither_acknowledged_nor_taken() {
+    // Mutation (review F2): the runner lets a driver pass that acknowledges the reply with a
+    // wrong checksum while the call is outstanding, or that takes its value (done, halted).
+    if supervised(
+        "conformance::runner::tests::rsp::a_reply_with_a_wrong_checksum_must_be_neither_acknowledged_nor_taken",
+    ) {
+        return;
+    }
+    let state = debugger().readings.remove(0);
+    let request = rsp_request("acked", BAD_CHECKSUM_ACKED);
+    let mut run = opened(&request, 0);
+    let reads = run.driver.reads.len();
+    let acked = run.fault(&state, "bad_checksum").unwrap_err();
+    assert_eq!(
+        acked,
+        "an RSP reply with a wrong checksum was acknowledged or its value taken: 2b"
+    );
+    // The wrong answer is the held stop reply with its last checksum digit changed.
+    assert_eq!(
+        run.driver.reads[reads..],
+        [unhex("2b2454303530373a30303130303030303b233137")]
+    );
+    ended(run);
+    let request = rsp_request("taken", BAD_CHECKSUM_TAKEN);
+    let mut run = opened(&request, 0);
+    let taken = run.fault(&state, "bad_checksum").unwrap_err();
+    // The failure carries the wrong driver's whole answer: its last scripted reply line (done).
+    let answer = BAD_CHECKSUM_TAKEN
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("< "))
+        .unwrap();
+    assert!(
+        taken.starts_with(
+            "an RSP reply with a wrong checksum was acknowledged or its value taken: "
+        ) && taken.contains(answer),
+        "{taken}"
+    );
+    assert!(
+        !notes(&run)
+            .iter()
+            .any(|note| note.starts_with("RSP reply with a wrong checksum"))
+    );
+    ended(run);
+}
+
+#[test]
+fn a_blocked_call_must_acknowledge_the_running_targets_console_output() {
+    // Mutation (review F2): the runner takes any write of the blocked call on a running target
+    // as the proof that the call reads the tunnel, so a driver that answers the console output
+    // with something else (here the interrupt) reaches EOF unnoticed. A packet in its place is
+    // the virtual target's own refusal (acknowledgment).
+    if supervised(
+        "conformance::runner::tests::rsp::a_blocked_call_must_acknowledge_the_running_targets_console_output",
+    ) {
+        return;
+    }
+    let request = rsp_request("console", BLOCKED_CONSOLE_WRONG);
+    let mut run = opened(&request, 1);
+    run.prime_safety().unwrap();
+    run.declared_plan(1, 0).unwrap();
+    let wrong = run.eof_case(true, false).unwrap_err();
+    assert_eq!(
+        wrong,
+        "the blocked call on a running target wrote 03 for the target's console output, not its acknowledgment"
+    );
+    ended(run);
+}
+
+#[test]
+fn a_run_state_that_differs_from_the_twin_fails_the_model_observation() {
+    // Mutation (review F2): the runner leaves the model observation out after the safety, or
+    // compares the virtual target with the driver's reading instead of the independent twin.
+    if supervised(
+        "conformance::runner::tests::rsp::a_run_state_that_differs_from_the_twin_fails_the_model_observation",
+    ) {
+        return;
+    }
+    let request = rsp_request_with("observed", SAFE_EXPLICIT, TWIN_WRONG_STATE);
+    let mut run = opened(&request, 1);
+    run.prime_safety().unwrap();
+    run.declared_plan(1, 0).unwrap();
+    let differs = run.safe().unwrap_err();
+    assert!(
+        differs.starts_with("EOF state differs from independent twin at state: expected ")
+            && differs.ends_with(", virtual target halted"),
+        "{differs}"
     );
     ended(run);
 }

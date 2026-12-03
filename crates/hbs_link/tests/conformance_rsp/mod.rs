@@ -276,6 +276,19 @@ fn a_running_target_sends_one_console_output_packet_that_waits_for_its_acknowled
 }
 
 #[test]
+fn a_raw_hash_after_the_escape_ends_the_packet_inside_its_escape() {
+    // Mutation (review F5): the target takes a raw `#` after `}` as an escaped body byte and
+    // reads on, so a driver that does not escape `#` passes whenever its checksum is right.
+    // `$X}#d5` carries the sum of `X}` (0xd5); the packet ends at that `#`, inside the escape.
+    let mut target = VirtualTarget::new(&declared());
+    let refused = target.receive(b"$X}#d5").unwrap_err();
+    assert_eq!(refused.word, "checksum", "{}", refused.text);
+    // The escaped form `}` 0x03 is a body byte `#`.
+    let mut target = VirtualTarget::new(&declared());
+    assert!(target.receive(b"$X}\x03#d8").unwrap().is_some());
+}
+
+#[test]
 fn frames_escape_and_sum_the_transmitted_bytes() {
     // Mutation: the checksum of the unescaped body, an escape left out, upper-case digits.
     assert_eq!(frame(b"?"), b"$?#3f");

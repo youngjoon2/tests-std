@@ -933,6 +933,33 @@ mod tests {
             assert_eq!(&journal[..n], expected.as_slice(), "{case}");
         }
     }
+    /// The disconnect safety item after the association is lost while the target runs (review
+    /// F3 of REV-DBG-N): after `c`, a stop reply cut short loses the association with no
+    /// confirmed stop, so `safe_detach` writes nothing. Catches a session that detaches from a
+    /// target it never saw stop (the flag taken from the state before `c`, or set by any loss).
+    #[test]
+    fn the_safe_detach_after_a_loss_while_running_writes_nothing() {
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut session = Session::new(Box::new(channel));
+        peer.write_all(b"+$S05#b8+", end).unwrap();
+        session.query_stop(end).unwrap();
+        session.resume(false, end).unwrap();
+        assert_eq!(session.state(), State::RunningUnconfirmed);
+        // The stop reply `$T02#b6` cut before its checksum.
+        peer.write_all(b"$T02#b", end).unwrap();
+        let lost = Instant::now() + Duration::from_millis(50);
+        assert!(matches!(
+            session.wait_for_stop(lost),
+            Err(Error::Partial { .. })
+        ));
+        let detaches = session.issued_detaches();
+        assert!(matches!(session.safe_detach(end), Err(Error::Unknown)));
+        assert_eq!(session.issued_detaches(), detaches);
+        let mut journal = [0; 64];
+        let n = peer.read_available(&mut journal, end).unwrap();
+        assert_eq!(&journal[..n], b"$?#3f+$c#63");
+    }
     #[test]
     fn a_reset_console_packet_is_diagnostic_and_the_result_does_not_confirm_target_state() {
         let (channel, mut peer) = hbs_transport::memory::pair();

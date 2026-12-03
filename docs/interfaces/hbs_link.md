@@ -175,4 +175,4 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
   - 명시 안전화 뒤에는 안전 동작의 `confirmed_by` 읽기만 확인하고, EOF 뒤에는 `state`의 모델 관찰만 한다. 쌍둥이 항목이 없는 동작은 노트 `형식만 본다: <동작>에는 독립 쌍둥이 항목이 없다. …`다.
   - 실행 준비의 RSP 거부는 `LinkErrorKind::NotAllowed`다.
   - 글과 그 밖의 결정은 [conformance.md](conformance.md)의 「구현에서 정한 것」이다.
-  - 시험: `conformance::peer_rsp::tests`(`tests/conformance_rsp/mod.rs`, 여섯, 손으로 적은 가상 타깃으로 `rsp-peer.cases`와 `rsp-safety.cases`), `conformance::runner::tests::rsp`(`tests/conformance_process/rsp.rs`, 넷, 재생 드라이버 대화록 여섯과 재생 쌍둥이 `fixtures/s14/debugger/rsp-twin.transcript`).
+  - 시험: `conformance::peer_rsp::tests`(`tests/conformance_rsp/mod.rs`, 여섯, 손으로 적은 가상 타깃으로 `rsp-peer.cases`와 `rsp-safety.cases`), `conformance::runner::tests::rsp`(`tests/conformance_process/rsp.rs`, 일곱, 재생 드라이버 대화록 열과 재생 쌍둥이 둘 `fixtures/s14/debugger/rsp-twin.transcript`, `rsp-twin-wrong-state.transcript`. 수정 회차 1이 셋을 더했다: 합계가 틀린 답의 확인 응답과 값 받아들임, 막힌 호출이 콘솔 출력에 확인 응답이 아닌 것을 씀, 모델 관찰에서 쌍둥이와 어긋남). `peer_rsp::tests`에는 `}` 뒤 날것의 `#`(검토 F5)이 더해져 일곱이다.
