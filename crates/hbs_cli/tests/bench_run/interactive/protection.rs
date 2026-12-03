@@ -1,6 +1,21 @@
 use super::*;
 
 pub(super) fn protected(case: &Case, port: u16) -> c::BenchFiles {
+    protected_pack(case, port, false)
+}
+
+/// [`protected`] with the pack's reply deadline raised from 1 s to 30 s, for a case whose peer
+/// answers every exchange with a whole frame: the call's deadline (5 s, the product's) then
+/// bounds each exchange, and the peer's bytes decide the case instead of how soon a loaded
+/// machine runs the driver. Before, a loaded machine ended the identity read of the connection
+/// at 1 s with one byte of its reply (`absolute exchange deadline; received_hex=44`, package
+/// LOAD-5). Not for a truncated reply: the 1 s is what ends it before the engine's own deadline
+/// of the arming call (`arming_deadline`, the same 5 s from an earlier instant) would.
+fn patient_protected(case: &Case, port: u16) -> c::BenchFiles {
+    protected_pack(case, port, true)
+}
+
+fn protected_pack(case: &Case, port: u16, patient: bool) -> c::BenchFiles {
     let project = case.project.join("hbstudio.toml");
     fs::write(
         &project,
@@ -14,6 +29,13 @@ pub(super) fn protected(case: &Case, port: u16) -> c::BenchFiles {
     fs::create_dir(&pack).unwrap();
     for f in ["pack.toml", "supply.driver.toml"] {
         fs::copy(parent.join(f), pack.join(f)).unwrap();
+    }
+    if patient {
+        let descriptor = pack.join("supply.driver.toml");
+        let text = fs::read_to_string(&descriptor).unwrap();
+        let fast = "reply_timeout = \"1 s\"";
+        assert_eq!(text.matches(fast).count(), 1, "{text}");
+        fs::write(&descriptor, text.replace(fast, "reply_timeout = \"30 s\"")).unwrap();
     }
     let found = hbs_files::FoundPack {
         folder: pack.clone(),
@@ -301,7 +323,8 @@ fn device_read_fault(label: &str, at: usize, reply: &[u8], restoration: bool) {
     steps[at].1 = reply;
     // A complete bad frame has an exchange boundary. Respond to each bounded
     // rollback and to the independent end-state check on that same connection.
-    // A truncated reply times out and only the saved EOF off is writable there.
+    // A truncated reply times out (the pack's 1 s, the stall the case is about) and only the
+    // saved EOF off is writable there.
     let framed = reply.ends_with(b"\n");
     if framed {
         if at == 6 {
@@ -320,7 +343,11 @@ fn device_read_fault(label: &str, at: usize, reply: &[u8], restoration: bool) {
         .map(|(request, reply)| (request.len(), *reply))
         .collect::<Vec<_>>();
     let peer = case.peer("device.bytes", &exchanges);
-    let files = protected(&case, peer.port());
+    let files = if framed {
+        patient_protected(&case, peer.port())
+    } else {
+        protected(&case, peer.port())
+    };
     let mut client = Client::open(&case.folder);
     let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
     let mut approval = approve(&open);

@@ -23,10 +23,12 @@ fn the_stage_3_directive_spellings_are_the_contract_s() {
         (peer::DIRECTIVE_GRIP_FILE, "! grip file"),
         (peer::DIRECTIVE_GRIP_PORT, "! grip port"),
         (peer::DIRECTIVE_CAPTURE, "! capture"),
+        (peer::DIRECTIVE_READY, "! ready"),
     ];
     for (constant, written) in spellings {
         assert_eq!(constant, written);
     }
+    assert_eq!(peer::JOURNAL_READY, "# ready");
     // Together with the two stage 1 directives no spelling starts another, so the words before
     // an operand name one directive.
     let mut all: Vec<&str> = spellings.iter().map(|(constant, _)| *constant).collect();
@@ -310,6 +312,9 @@ fn each_extended_grammar_error_names_its_line_before_reading_or_gripping() {
         ("! capture a b c d\n", 3),
         ("! capture name b c\n! capture am b c\n", 4),
         ("> x\n! capture a b c\n", 4),
+        ("> x\n! ready\n", 4),
+        ("! ready\n! ready\n", 4),
+        ("! ready extra\n", 3),
     ];
     for (tail, line) in cases {
         let script = format!("hbs-transcript 1\n! grip file held.port\n{tail}");
@@ -473,6 +478,41 @@ fn gripped_port_is_named_after_arguments_and_is_released_only_after_exit() {
     assert!(result.stdout.is_empty() && result.stderr.is_empty());
     let released = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
     drop(released);
+    layout.remove();
+}
+
+/// `! ready` (package LOAD-5): before any input the journal holds the argument lines and then
+/// `# ready`, by then the grip is held, and the received lines follow it. The wait is on the
+/// journal's change, the event a test waits for. The slips this catches: the line written after
+/// the first input line (the wait would not end before input), before the grip, without its
+/// flush (the change would not be seen), or not at all.
+#[test]
+fn ready_is_journaled_after_the_grip_and_before_the_first_input_line() {
+    if supervise(
+        "cases::directives::ready_is_journaled_after_the_grip_and_before_the_first_input_line",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let layout =
+        Layout::new(b"hbs-transcript 1\n! grip file held.lock\n! ready\n> r1\n< a1\n! hold\n");
+    let path = layout.folder.join("held.lock");
+    let mut child = layout.spawn();
+    hbs_testkit::wait_for_journal_line(
+        &peer::journal_path(&layout.program),
+        PROGRAM_LIMITS.case,
+        |line| line == peer::JOURNAL_READY,
+    )
+    .unwrap();
+    assert_eq!(layout.journal(), b"# arg --one\n# ready\n");
+    assert_eq!(fs::File::open(&path).unwrap_err().raw_os_error(), Some(32));
+    first_answer(&mut child);
+    child.stdin.take();
+    let result = child.wait_with_output().unwrap();
+    assert_eq!(result.status.code(), Some(0));
+    assert!(result.stdout.is_empty() && result.stderr.is_empty());
+    assert_eq!(layout.journal(), b"# arg --one\n# ready\nx\n");
     layout.remove();
 }
 

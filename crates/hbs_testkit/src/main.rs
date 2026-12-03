@@ -91,6 +91,11 @@ fn run() -> Result<u8, Failure> {
     }
     let script = load(&peer::script_path(&program))?;
     let _grip = grip(&script, &program, &mut journal)?;
+    if script.ready {
+        writeln!(journal, "{}", peer::JOURNAL_READY)
+            .and_then(|()| journal.sync_all())
+            .map_err(|error| io_failure("writing the ready journal", &error))?;
+    }
     serve(&script, &mut journal)
 }
 

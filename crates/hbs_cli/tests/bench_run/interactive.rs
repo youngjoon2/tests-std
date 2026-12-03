@@ -1127,13 +1127,11 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
         return;
     }
     let case = Case::new(&support::case_folder());
-    // The confirmation reads RUNNING within the call deadline, not the demo pack's 200 ms, and
-    // the ladder's safe-only restart (bounded by the engine's 5 s) meets the end of the stream at
-    // once instead of a refusal, which Windows reports after about 2 s of SYN retries. On a
-    // loaded machine the restart outlived the 5 s and the channel's cause was the readback's
-    // (`safe_unconfirmed`), not `restart_failed` (package LOAD-2).
+    // The confirmation reads RUNNING within the call deadline, not the demo pack's 200 ms
+    // (package LOAD-2).
     case.patient_driver();
     let peer = case.peer("close-loss.bytes", &[(12, b"RUNNING\n")]);
+    // Counts a reconnect, which this case must not see: the restart fails before it.
     peer.close_later_connections();
     let files = inputs(&case, case.bench(peer.port()));
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
@@ -1149,6 +1147,18 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
     );
     let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&opened));
     assert_eq!(armed.state, Known::Known(c::BenchPhase::Armed));
+    // The ladder's safe-only restart cannot launch the driver: its program is moved aside
+    // (Windows lets a running program be renamed; the connected driver keeps running). The
+    // restart then fails at its launch, an event, well within the engine's 5 s for it, however
+    // slowly a loaded machine starts processes. Before, it launched the driver, which met the
+    // end of the peer's stream (package LOAD-2); on a loaded machine that start alone outlived
+    // the 5 s and the channel's cause was the readback's (`safe_unconfirmed`), not
+    // `restart_failed` (package LOAD-5).
+    fs::rename(
+        case.install.driver_std(),
+        case.folder.join("moved-driver.exe"),
+    )
+    .unwrap();
     let result: c::BenchObservation = client.ok(
         c::Method::CloseBench,
         &c::BenchConnection {
@@ -1170,7 +1180,7 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
             .is_some_and(|v| v.contains("restart_failed")),
         "{ch:?}"
     );
-    assert_eq!(peer.later_connections(), 1);
+    assert_eq!(peer.later_connections(), 0);
     assert_eq!(
         hbs_cli::SystemProcesses.observe(original),
         m::ProcessLife::Gone

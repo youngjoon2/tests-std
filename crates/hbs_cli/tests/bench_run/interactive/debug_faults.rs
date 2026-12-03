@@ -38,14 +38,13 @@ fn exercise(scenario: &str) {
         .unwrap();
         None
     } else {
-        // The manual read is held at the peer while the debug controls are refused: the demo
-        // pack's 200 ms reply deadline ended it first on a loaded machine (package LOAD). With 30 s
-        // the call's deadline (5 s, the product's) bounds it.
-        if fault == "manual_overlap" {
-            case.patient_driver();
-        } else {
-            case.driver();
-        }
+        // No case here is about the demo pack's 200 ms reply deadline: the peer answers every
+        // request in full or holds it on purpose. With 30 s the call's deadline (5 s, the
+        // product's) bounds each exchange, and the peer's answers decide. The manual read held
+        // at the peer while the debug controls are refused met the 200 ms first on a loaded
+        // machine (package LOAD), and so did the identity read of the connection (`absolute
+        // exchange deadline`, package LOAD-5).
+        case.patient_driver();
         const END: &[(usize, &[u8])] = &[(12, b"STOPPED\n"), (12, b"STOPPED\n")];
         const FAILED_READ: &[(usize, &[u8])] =
             &[(7, b"BAD\n"), (12, b"STOPPED\n"), (12, b"STOPPED\n")];
@@ -87,7 +86,9 @@ fn exercise(scenario: &str) {
     let opened: c::BenchObservation =
         client.ok(c::Method::Connect, &inputs(&case, req.bench.clone()));
     let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&opened));
-    let registry = if fault == "manual_overlap" {
+    // The demo pack as `Case::patient_driver` left it, or as it is where the peer stands in for
+    // the driver.
+    let registry = if peer.is_some() {
         super::safety::PATIENT_REGISTRY
     } else {
         super::safety::REGISTRY

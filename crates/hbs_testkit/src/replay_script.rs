@@ -40,6 +40,8 @@ pub(crate) struct Script {
     pub(crate) aside: Vec<Vec<u8>>,
     pub(crate) grip: Option<Grip>,
     pub(crate) captures: Vec<Capture>,
+    /// A head `! ready`: journal `# ready` just before serving.
+    pub(crate) ready: bool,
 }
 
 impl Script {
@@ -154,6 +156,12 @@ impl Script {
         } else if line == peer::DIRECTIVE_GRIP_PORT.as_bytes() {
             self.head()?;
             self.set_grip(Grip::Port)?;
+        } else if line == peer::DIRECTIVE_READY.as_bytes() {
+            self.head()?;
+            if self.ready {
+                return Err("only one ready directive is allowed");
+            }
+            self.ready = true;
         } else if line == peer::DIRECTIVE_LATE.as_bytes() {
             let request = self
                 .requests

@@ -898,47 +898,10 @@ fn a_request_that_ends_the_session_and_gets_no_reply_is_said_and_nothing_follows
     assert_eq!(received, all[..all.len() - 1]);
 }
 
-#[test]
-fn an_open_that_gets_no_reply_is_open_failed_and_nothing_follows() {
-    if supervised("scenarios::peer::an_open_that_gets_no_reply_is_open_failed_and_nothing_follows")
-    {
-        return;
-    }
-    // The peer answers the greeting, reads `device.open` and holds.
-    let mut lines = script_lines(PASS);
-    lines.truncate(4);
-    lines.push("! hold\n".to_owned());
-    let Against {
-        result,
-        events,
-        shown,
-        said,
-        received,
-        ..
-    } = run_pass_with(&lines.concat(), &SHORT);
-    assert_eq!(result, Ok(ExitCode::Errored));
-    assert_eq!(
-        events,
-        [
-            EventBody::Fault(FaultEvent {
-                detail: Some(Detail {
-                    kind: "deadline".to_owned(),
-                    text: None,
-                }),
-                ..fault_event(FaultKind::OpenFailed)
-            }),
-            EventBody::Tail,
-        ]
-    );
-    assert!(shown.is_empty(), "{shown:?}");
-    assert_eq!(
-        host_lines(&said),
-        ["hbs: 역할 main의 장비를 열지 못했다: 2000 ms 안에 답이 없다"]
-    );
-    // The open stays outstanding and nothing more is written: no `shutdown` (the peer journals
-    // what it reads while it holds).
-    assert_eq!(received, requests(PASS)[..2]);
-}
+// An open that gets no reply is the unit test `session::aborted::an_open_that_gets_no_reply_is_
+// open_failed_and_nothing_follows` (package LOAD-5): there the launch and the greeting wait under
+// a limit they do not reach and the open under one that has passed. Here one limit of 2 s bound
+// all three, and a loaded machine started the peer past it (`launch_failed`).
 
 #[test]
 fn the_greeting_carries_the_version_run_was_given() {
