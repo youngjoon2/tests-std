@@ -3,7 +3,9 @@
 # tools\vendor.ps1, ops\env.cmd, ops\env.ps1, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd,
 # ops\package-app.ps1, ops\package-app.cmd, ops\hooks\pre-commit, ops\worktree.ps1, rust-toolchain.toml
 # and .cargo\config.toml, in the multi-worktree arrangement and outside it (a clone of any name, a tree
-# without .git).
+# without .git). The native gate hbs-gate.exe (crates\hbs_gate, ADR 0069) runs the stages inputs,
+# toolchain, paths and format in every gate case here, through tools\gate.ps1, and the faulty trees
+# of those stages also through tools\gate.cmd; its unit tests are its own (cargo test -p hbs_gate).
 # Run .\ops\env.ps1 first, then:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
@@ -40,19 +42,22 @@ Add-Type -Path (Join-Path $PSScriptRoot 'lib\RustScan.cs')
 # with the layout and the notices it reads from the code and the policy. So the rule is written
 # in one place. These functions take every input as an argument. The third-party check
 # (section "third-party licenses" of gate.ps1) is defined the same way, and Write-ThirdParty
-# from tools\third-party.ps1, the writer the gate's check accepts; so is the catch clause rule of
-# the format stage (section "PowerShell catch clauses" of gate.ps1).
+# from tools\third-party.ps1, the writer the gate's check accepts; so is Find-CrowdedTry, the
+# catch clause rule of the format stage, from crates\hbs_gate\catch-clauses.ps1, the script that
+# hbs-gate.exe starts for that rule (which files it covers is decided in hbs-gate.exe and tested
+# there: cargo test -p hbs_gate).
 $script:GateFunctions = @('Find-SourceName', 'Get-AppLayout', 'Read-AppScripts', 'Test-AppFolder', 'Test-NoticePlace', 'Get-AppNotices',
     'Resolve-RepoPath', 'Get-CompileReads', 'Read-ThirdPartySpec', 'Get-ThirdPartyRoots', 'Get-ThirdPartyCommand', 'Read-LinkedPackages',
     'Get-ThirdPartySource', 'Get-LicenseFiles', 'Get-LicenseIds', 'Get-ThirdParty', 'Format-ThirdPartyIndex', 'Read-ThirdPartyIndex', 'Test-ThirdParty',
     'Read-CargoLock', 'Get-VendorSource', 'Format-VendorConfig', 'Format-VendorJsonString', 'Format-VendorChecksum', 'Read-VendorChecksum',
-    'Get-VendorIgnore', 'Get-VendorTreeCommand', 'Get-VendorFileHash', 'Test-VendorFiles', 'Test-VendorShape',
-    'Test-CatchClauseScript', 'Find-CrowdedTry')
+    'Get-VendorIgnore', 'Get-VendorTreeCommand', 'Get-VendorFileHash', 'Test-VendorFiles', 'Test-VendorShape')
 # The vendored sources (section "vendored sources" of gate.ps1, tools\vendor.ps1): the gate's check
 # above, and the steps of the script that compose what it writes (its cargo calls aside).
+$script:CatchScript = '..\crates\hbs_gate\catch-clauses.ps1'
 $script:ScriptFunctions = @{ 'gate.ps1' = $script:GateFunctions; 'third-party.ps1' = @('Write-ThirdParty')
-    'vendor.ps1' = @('Invoke-SourceGit', 'Read-GitEntries', 'Get-GitBlobId', 'Get-CopiedFiles', 'Get-LinkedBytes', 'Get-VendorContent') }
-foreach ($scriptName in @('gate.ps1', 'third-party.ps1', 'vendor.ps1')) {
+    'vendor.ps1' = @('Invoke-SourceGit', 'Read-GitEntries', 'Get-GitBlobId', 'Get-CopiedFiles', 'Get-LinkedBytes', 'Get-VendorContent')
+    $script:CatchScript = @('Find-CrowdedTry') }
+foreach ($scriptName in @('gate.ps1', 'third-party.ps1', 'vendor.ps1', $script:CatchScript)) {
     $gateTokens = $null
     $gateErrors = $null
     $gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $scriptName), [ref]$gateTokens, [ref]$gateErrors)
@@ -96,6 +101,10 @@ function Copy-Tree([string]$From, [string]$To) {
 # Appended to every case's name, folder and log while the list cases run a second time
 # (Test-ListCases, on a template from a source with other policy lists).
 $script:RunTag = ''
+
+# The tree of tools\gate.cmd that Test-GateCmd builds (Repo, Exe, Trap); the gate cases run their
+# faulty trees through it as well (Test-SameThroughCmd). Empty until then.
+$script:GateCmd = $null
 
 function Record([string]$Name, [bool]$Ok, [string]$Detail = '') {
     $Name = $Name + $script:RunTag
@@ -156,8 +165,13 @@ function Invoke-FixtureCargo([string]$Dir, [string[]]$Arguments) {
 # and the clippy.toml files it must match. Copied from the repository: the code under test and the
 # configuration below. Test-ListCases runs a second time from a source whose lists differ from
 # the repository's, and must pass the same.
-$script:CopiedFiles = @('tools\gate.ps1', 'tools\cargo.ps1', 'tools\lib\RustScan.cs', 'tools\lib\tokens.ps1', 'tools\lib\TokenNative.cs',
-    'tools\lib\links.ps1', 'deny.toml', 'rustfmt.toml', '.gitattributes')
+# The native gate hbs-gate.exe, which tools\gate.ps1 builds from its tree and runs for the stages
+# inputs, toolchain, paths and format, is code under test too: its sources and its catch clause
+# script are copied; its Cargo.toml and Cargo.lock are hand-made (Write-NativeGateCrate).
+$script:NativeGateFiles = @(@(Get-ChildItem -LiteralPath (Join-Path $script:Repo 'crates\hbs_gate\src') -Filter '*.rs' | Sort-Object Name |
+    ForEach-Object { 'crates\hbs_gate\src\' + $_.Name }) + @('crates\hbs_gate\catch-clauses.ps1'))
+$script:CopiedFiles = @(@('tools\gate.ps1', 'tools\cargo.ps1', 'tools\lib\RustScan.cs', 'tools\lib\tokens.ps1', 'tools\lib\TokenNative.cs',
+    'tools\lib\links.ps1', 'deny.toml', 'rustfmt.toml', '.gitattributes') + $script:NativeGateFiles)
 
 # Layer policy for the fixture crates (format: tools\README.md, "Layer policy"). The API rules
 # carry the entries the scanner cases and the gate cases use.
@@ -168,7 +182,8 @@ $script:FixtureLayersJson = @'
   "sets": {
     "pure": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog"],
     "pure_data": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog"],
-    "spawn": ["hbs_rpc", "hbs_testkit"]
+    "spawn": ["hbs_rpc", "hbs_testkit"],
+    "tool": []
   },
   "pureOrder": [["hbs_text"], ["hbs_schema"], ["hbs_script", "hbs_catalog"]],
   "layers": {
@@ -521,6 +536,18 @@ todo = "deny"
 "@
 }
 
+function Write-NativeGateCrate([string]$Dir) {
+    # The manifest and the lock of the copied crates\hbs_gate, by hand: a workspace of its own
+    # inside the fixture's tree (its own [workspace] table), so that the fixture's workspace, its
+    # layer policy and its scans stay those of the fixture crates. tools\gate.ps1 builds it with
+    # --manifest-path, as it builds the repository's member hbs_gate, and CARGO_MANIFEST_DIR names
+    # the fixture's tree as the gate's own (its catch clause script). Its target\ is ignored.
+    Write-Text (Join-Path $Dir 'crates\hbs_gate\Cargo.toml') (@('[package]', 'name = "hbs_gate"', 'version = "0.1.0"', 'edition = "2024"',
+        'rust-version = "1.98.1"', 'publish = false', '', '[[bin]]', 'name = "hbs-gate"', 'path = "src/main.rs"', '', '[workspace]', '') -join "`n")
+    Write-Text (Join-Path $Dir 'crates\hbs_gate\Cargo.lock') (@('# This file is automatically @generated by Cargo.', '# It is not intended for manual editing.',
+        'version = 4', '', '[[package]]', 'name = "hbs_gate"', 'version = "0.1.0"', '') -join "`n")
+}
+
 function New-Template([string]$Name, [string]$Source) {
     # The code under test and the configuration from $Source (the repository, or a stand-in for
     # it); the policy is the fixture's own (Write-FixturePolicy).
@@ -530,6 +557,7 @@ function New-Template([string]$Name, [string]$Source) {
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
         [IO.File]::Copy((Join-Path $Source $relative), $target)
     }
+    Write-NativeGateCrate $dir
     Write-FixturePolicy $dir
     Write-Text (Join-Path $dir '.gitignore') "target/`n"
     # The fixture's lock names no external package: .cargo\config.toml is the text tools\vendor.ps1
@@ -631,6 +659,42 @@ function Assert-GateFail([string]$Name, $Result, [string]$Stage, [string[]]$Patt
     $ok = $Result.Code -ne 0 -and $last -match ('^\[gate\] FAIL \[' + [regex]::Escape($Stage) + '\]')
     foreach ($pattern in $Patterns) { if ($Result.Text -notmatch $pattern) { $ok = $false } }
     Record $Name $ok "expected FAIL [$Stage] matching '$($Patterns -join "' and '")'; exit=$($Result.Code); last line: $last (log: logs\$Name$($script:RunTag).log)"
+}
+
+function Get-FailLines([string]$Text) {
+    # The FAIL line of a gate run and the detail lines just above it.
+    $lines = @($Text -split '\r?\n' | Where-Object { $_.StartsWith('[gate]', [StringComparison]::Ordinal) })
+    $at = $lines.Count - 1
+    while ($at -gt 0 -and $lines[$at - 1].StartsWith('[gate]   ', [StringComparison]::Ordinal)) { $at-- }
+    if ($lines.Count -eq 0) { return ,@() }
+    return ,@($lines[$at..($lines.Count - 1)])
+}
+
+function Test-SameThroughCmd([string]$Name, $Result, [string]$Dir, [string[]]$GateArguments, [hashtable]$Environment = @{}, [switch]$Masked) {
+    # The faulty tree of a gate case through tools\gate.cmd of the cmd.exe fixture (Test-GateCmd),
+    # with -Tree: the same exit code 1 and the same FAIL line, with the same details above it
+    # (ADR 0069, decision 5). -Masked: tools\gate.ps1 printed a banned term in the details as '?'
+    # characters, which hbs-gate.exe does not do until the scans move (E-2); then only their number.
+    if ($null -eq $script:GateCmd) { Record "$Name-through-gate-cmd" $false 'the gate.cmd fixture of Test-GateCmd is missing'; return }
+    $line = 'tools\gate.cmd'
+    foreach ($argument in @($GateArguments) + @('-Tree', $Dir)) {
+        if ($argument.StartsWith('-', [StringComparison]::Ordinal)) { $line += ' ' + $argument } else { $line += ' "' + $argument + '"' }
+    }
+    $run = Invoke-CmdLine ($line + ' 2>&1') $script:GateCmd.Repo $Environment ($Name + '-through-gate-cmd' + $script:RunTag + '.log')
+    $ps = Get-FailLines $Result.Text
+    $cmd = Get-FailLines $run.Text
+    $ok = $Result.Code -eq 1 -and $run.Code -eq 1 -and $ps.Count -gt 0 -and $ps.Count -eq $cmd.Count -and $ps[-1].StartsWith('[gate] FAIL [', [StringComparison]::Ordinal)
+    if ($ok -and $Masked) { $ok = [string]::Equals($ps[-1], $cmd[-1], [StringComparison]::Ordinal) }
+    elseif ($ok) { $ok = Test-SameList $cmd $ps }
+    Record "$Name-through-gate-cmd" $ok "gate.ps1 (exit $($Result.Code)): $($ps -join ' | '); gate.cmd (exit $($run.Code)): $($cmd -join ' | ')"
+}
+
+function Assert-GateFailBoth([string]$Name, [string]$Dir, [string[]]$GateArguments, [string]$Stage, [string[]]$Patterns, [hashtable]$Environment = @{}, [switch]$Masked) {
+    # A gate case of a stage that runs in hbs-gate.exe: through tools\gate.ps1 as every case, then
+    # the same faulty tree through tools\gate.cmd.
+    $result = Invoke-FixtureGate $Name $Dir $GateArguments
+    Assert-GateFail $Name $result $Stage $Patterns
+    Test-SameThroughCmd $Name $result $Dir $GateArguments $Environment -Masked:$Masked
 }
 
 function Get-LineOf([string]$Path, [string]$Needle) {
@@ -1075,7 +1139,7 @@ function Get-CrowdedTryPattern([string]$Path, [int]$Line, [int]$Count) {
 }
 
 function Test-CatchClauseCases {
-    # Find-CrowdedTry (defined above from tools\gate.ps1) on each script: exactly the problems
+    # Find-CrowdedTry (defined above from crates\hbs_gate\catch-clauses.ps1) on each script: exactly the problems
     # listed, with path, line and count.
     $parsed = ', so the catch clauses of its try statements cannot be counted$'
     $cases = @(
@@ -1099,18 +1163,40 @@ function Test-CatchClauseCases {
     $found = @(Find-CrowdedTry 'ops/nested.ps1' (Get-CatchScript 'NestedRejected'))
     Record 'catch-clauses-in-text-order' ($found.Count -eq 2 -and $found[0] -match ':3: ' -and $found[1] -match ':5: ') ($found -join ' | ')
 
-    # Which files the rule covers: .ps1 files under tools/ and ops/ in any letter case, nothing else.
-    $covered = @('tools/gate.ps1', 'tools/lib/tokens.ps1', 'ops/env.ps1', 'ops/sub/deep.PS1', 'TOOLS/x.ps1', 'Ops/y.Ps1')
-    $other = @('crates/hbs_text/src/x.ps1', 'docs/tools/x.ps1', 'tools/x.psm1', 'tools/x.ps1.txt', 'tools.ps1', 'opsx/y.ps1', 'tools/x.cmd', 'xtools/y.ps1')
-    $wrong = @(@($covered | Where-Object { -not (Test-CatchClauseScript $_) }) + @($other | Where-Object { Test-CatchClauseScript $_ }))
-    Record 'catch-clauses-covered-paths' ($wrong.Count -eq 0) "wrongly judged: $($wrong -join ', ')"
+    # Which files the rule covers (.ps1 files under tools/ and ops/ in any letter case) is decided
+    # in hbs-gate.exe and tested there (cargo test -p hbs_gate, format::tests).
+
+    # The script as hbs-gate.exe starts it (powershell.exe -File, in the tree, with tree paths):
+    # one line per problem with the index of its path, in the order of the paths and the text,
+    # then the line with the number of paths read; exit code 0. A path it cannot read is no
+    # answer (exit code not 0), never "checked".
+    $dir = Join-Path $script:Root 'catch-script'
+    Write-Text (Join-Path $dir 'tools\fine.ps1') (Get-CatchScript 'NestedAccepted')
+    Write-Text (Join-Path $dir 'ops\lib\nested.ps1') (Get-CatchScript 'NestedRejected')
+    Write-Text (Join-Path $dir 'tools\three.ps1') (Get-CatchScript 'Three')
+    $script = Join-Path $script:Repo 'crates\hbs_gate\catch-clauses.ps1'
+    Push-Location -LiteralPath $dir
+    try {
+        $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, 'tools/fine.ps1', 'ops/lib/nested.ps1', 'tools/three.ps1') 'catch-script.log'
+        $missing = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, 'tools/fine.ps1', 'tools/absent.ps1') 'catch-script-missing.log'
+    } finally { Pop-Location }
+    $lines = @($run.Text -split "`n" | Where-Object { $_.Length -gt 0 })
+    $expected = @(("problem`t1`t" + (Get-CrowdedTryPattern 'ops/lib/nested.ps1' 3 4).Substring(1)), ("problem`t1`t" + (Get-CrowdedTryPattern 'ops/lib/nested.ps1' 5 3).Substring(1)),
+        ("problem`t2`t" + (Get-CrowdedTryPattern 'tools/three.ps1' 2 3).Substring(1)), "checked`t3")
+    $ok = $run.Code -eq 0 -and $lines.Count -eq $expected.Count
+    for ($k = 0; $ok -and $k -lt $lines.Count; $k++) {
+        if ($k -eq $lines.Count - 1) { $ok = [string]::Equals($lines[$k], $expected[$k], [StringComparison]::Ordinal) }
+        else { $ok = $lines[$k].StartsWith([regex]::Unescape($expected[$k]), [StringComparison]::Ordinal) }
+    }
+    Record 'catch-clauses-script-lines' $ok "exit $($run.Code): $($run.Text)"
+    Record 'catch-clauses-script-unreadable-is-no-answer' ($missing.Code -ne 0 -and $missing.Text -notmatch '(?m)^checked') "exit $($missing.Code): $($missing.Text)"
 
     # This repository's own scripts under tools\ and ops\ hold no such try and all parse (the
-    # gate's format stage checks the same on every run; TOK took out the one there was).
+    # gate's format stage checks the same on every full run; TOK took out the one there was).
     $scripts = @(foreach ($folder in @('tools', 'ops')) {
-        foreach ($file in [IO.Directory]::GetFiles((Join-Path $script:Repo $folder), '*', [IO.SearchOption]::AllDirectories)) {
-            $relative = $file.Substring($script:Repo.Length + 1).Replace('\', '/')
-            if (Test-CatchClauseScript $relative) { $relative }
+        foreach ($file in [IO.Directory]::GetFiles((Join-Path $script:Repo $folder), '*.ps1', [IO.SearchOption]::AllDirectories)) {
+            if ($file -notmatch '\.ps1$') { continue }
+            $file.Substring($script:Repo.Length + 1).Replace('\', '/')
         }
     })
     $problems = @(foreach ($relative in $scripts) { Find-CrowdedTry $relative ([IO.File]::ReadAllText((Join-Path $script:Repo $relative), $script:Utf8)) })
@@ -2609,15 +2695,20 @@ function Test-GateCmd($Fixture) {
     # this repository, in a workspace of that crate alone (hand-made Cargo.toml and Cargo.lock). The
     # real toolchain checks and the real cargo build hbs-gate.exe there, on the fixture's slots.
     # Every run ends with the gate's last line and exit code: INCOMPLETE and 2 for good arguments in
-    # both modes (no stage has moved), FAIL [inputs] and 1 for an argument error and for scope
-    # errors with their details, and REFUSED and 3 when ops\env.cmd refuses or the build fails (then
-    # the hbs-gate.exe of an earlier build is not started). None starts PowerShell: the trap is
-    # checked after all cmd.exe cases (cmd-scripts-start-no-powershell).
+    # both modes (inputs, toolchain, paths in core mode and format ran there; the seven stages from
+    # links on have not moved), FAIL [inputs] and 1 for an argument error and for scope errors with
+    # their details, FAIL [format] and 1 for a changed .ps1 under tools\ whose catch clauses
+    # PowerShell must count (where it refuses to run the script, and where it counts them), and
+    # REFUSED and 3 when ops\env.cmd refuses or the build fails (then the hbs-gate.exe of an earlier
+    # build is not started). Only the two catch clause cases start PowerShell, from a PATH that finds
+    # a refusing stand-in or the real one before the trap; the trap is checked after all cmd.exe
+    # cases (cmd-scripts-start-no-powershell). The tree stays for the gate cases, which run the same
+    # faulty trees through this gate.cmd (-Tree) as through tools\gate.ps1 (Test-SameThroughCmd).
     $base = Join-Path $Fixture.Base 'gate'
     $repo = Join-Path $base 'hbstudio'
     New-FixtureRepo $repo
     [void][IO.Directory]::CreateDirectory((Join-Path $base 'hbstudio-wt'))
-    foreach ($relative in @('ops\env.cmd', 'tools\cargo.cmd', 'tools\gate.cmd', 'tools\lib\TokenNative.cs', 'rust-toolchain.toml')) {
+    foreach ($relative in @('ops\env.cmd', 'tools\cargo.cmd', 'tools\gate.cmd', 'tools\lib\TokenNative.cs', 'rust-toolchain.toml', 'rustfmt.toml')) {
         $target = Join-Path $repo $relative
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
         [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
@@ -2637,33 +2728,68 @@ function Test-GateCmd($Fixture) {
     $bad = Join-Path $base 'scope bad.txt'
     Write-Text $bad "bass $head`n"
     $exe = Join-Path $repo 'target\debug\hbs-gate.exe'
-    $coreLine = '[gate] INCOMPLETE (not run here: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)'
-    $fullLine = '[gate] INCOMPLETE (not run here: inputs, toolchain, format, links, vendor, layers, scans, dependencies, clippy, tests)'
+    $seven = '[gate] INCOMPLETE (not run here: links, vendor, layers, scans, dependencies, clippy, tests)'
     $last = { param($run) @($run.Text -split "`n")[-1] }
+    $starts = { param($run) (@($run.Text -split "`n" | Where-Object { $_.StartsWith('[gate] START ', [StringComparison]::Ordinal) }) -join ',') }
 
     $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $scope + '" 2>&1') $repo @{} 'gate-cmd-core.log'
-    $header = "[gate] mode=core tree=$repo scope=$scope base=$head; 1 path, 1 protected and 0 crate entries"
-    Record 'gate-cmd-core-incomplete' ($run.Code -eq 2 -and (& $last $run) -ceq $coreLine -and $run.Text.Contains($header) -and
+    $header = "[gate] mode=core tree=$repo scope=$scope base=$head; 0 changed path(s)"
+    Record 'gate-cmd-core-incomplete' ($run.Code -eq 2 -and (& $last $run) -ceq $seven -and $run.Text.Contains($header) -and
+        (& $starts $run) -ceq '[gate] START inputs,[gate] START toolchain,[gate] START paths,[gate] START format' -and
+        $run.Text -match '(?m)^\[gate\] Rust 1\.98\.1 / x86_64-pc-windows-msvc$' -and $run.Text -match '(?m)^> cargo fmt --all -- --check$' -and
         $run.Text -match '(?m)^hbstudio env OK: ' -and (Test-Path -LiteralPath $exe)) "exit $($run.Code): $($run.Text)"
     $run = Invoke-CmdLine 'tools\gate.cmd -Mode full -StageEnd 2>&1' $repo @{} 'gate-cmd-full.log'
-    Record 'gate-cmd-full-incomplete' ($run.Code -eq 2 -and (& $last $run) -ceq $fullLine -and $run.Text.Contains("[gate] mode=full stage-end tree=$repo")) "exit $($run.Code): $($run.Text)"
+    Record 'gate-cmd-full-incomplete' ($run.Code -eq 2 -and (& $last $run) -ceq $seven -and $run.Text.Contains("[gate] mode=full stage-end tree=$repo") -and
+        (& $starts $run) -ceq '[gate] START inputs,[gate] START toolchain,[gate] START format') "exit $($run.Code): $($run.Text)"
     $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $scope + '" -StageEnd 2>&1') $repo @{} 'gate-cmd-argument.log'
     Record 'gate-cmd-argument-error-fails-inputs' ($run.Code -eq 1 -and (& $last $run) -ceq '[gate] FAIL [inputs]: -StageEnd is only valid with -Mode full.') "exit $($run.Code): $($run.Text)"
     $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $bad + '" 2>&1') $repo @{} 'gate-cmd-scope.log'
     $lines = @($run.Text -split "`n" | Where-Object { $_.StartsWith('[gate]', [StringComparison]::Ordinal) })
-    $expected = @("[gate]   scope line 1: unknown keyword 'bass'; expected base, path, protected or crate",
+    $expected = @('[gate] START inputs', "[gate]   scope line 1: unknown keyword 'bass'; expected base, path, protected or crate",
         '[gate]   scope has no base entry; exactly one "base <40-hex commit>" is required',
         '[gate]   scope authorizes no paths (no path or protected entry)',
         "[gate] FAIL [inputs]: Scope file has 3 error(s) (listed above): $bad")
     Record 'gate-cmd-scope-errors-fail-inputs' ($run.Code -eq 1 -and (Test-SameList $lines $expected) -and (& $last $run) -ceq $expected[-1]) "exit $($run.Code): $($run.Text)"
+
+    # A changed .ps1 under tools\: hbs-gate.exe starts PowerShell for its catch clauses, by argv, in
+    # the tree, with this tree's script. Where PowerShell refuses the script (as on a PC whose group
+    # policy is AllSigned; here a stand-in that answers so), the stage fails and says why; where it
+    # runs, it counts.
+    $script = Join-Path $repo 'tools\x.ps1'
+    $psScope = Join-Path $base 'scope ps1.txt'
+    Write-Text $psScope "base $head`nprotected tools/x.ps1`n"
+    Write-Text $script (Get-CatchScript 'Three')
+    $refuse = Join-Path $Fixture.Base 'refuse'
+    New-StandInFolder $refuse @('powershell')
+    $refusal = "File $repo\crates\hbs_gate\catch-clauses.ps1 cannot be loaded. The file is not digitally signed."
+    Set-Reply $refuse 'powershell' "when *`nout $refusal`nexit 1`n"
+    $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $psScope + '" 2>&1') $repo @{ PATH = $refuse + ';' + $script:CmdPath } 'gate-cmd-catch-refused.log'
+    $calls = @(Get-Calls $refuse 'powershell')
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'crates\hbs_gate\catch-clauses.ps1'), 'tools/x.ps1')
+    Record 'gate-cmd-catch-clauses-where-powershell-refuses' ($run.Code -eq 1 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $argv) -and
+        [string]::Equals($calls[0].Cwd, $repo, [StringComparison]::OrdinalIgnoreCase) -and
+        $run.Text.Contains("[gate]   tools/x.ps1: the catch clauses of 1 script(s) are not counted: powershell.exe ended with exit 1: $refusal") -and
+        (& $last $run) -ceq "[gate] FAIL [format]: 1 source format problem(s) (listed above); the catch clause rule needs PowerShell's parser: run the gate on a PC where PowerShell runs scripts (ADR 0069, decision 7)") (
+        "exit $($run.Code), calls $(@($calls | ForEach-Object { Format-Items $_.Arguments }) -join ' | '): $($run.Text)")
+    $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $psScope + '" 2>&1') $repo @{ PATH = $PSHOME + ';' + $script:CmdPath } 'gate-cmd-catch-counted.log'
+    Record 'gate-cmd-catch-clauses-counted-by-powershell' ($run.Code -eq 1 -and $run.Text -match ('(?m)^\[gate\]   ' + (Get-CrowdedTryPattern 'tools/x.ps1' 2 3).Substring(1)) -and
+        $run.Text -match '(?m)^\[gate\] Catch clauses: 1 changed script\(s\) under tools/ or ops/ parsed by PowerShell' -and
+        (& $last $run) -ceq '[gate] FAIL [format]: 1 source format problem(s) (listed above)') "exit $($run.Code): $($run.Text)"
+    [IO.File]::Delete($script)
+
     $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $scope + '" 2>&1') $repo @{ CARGO_TARGET_DIR = 'D:\elsewhere' } 'gate-cmd-env-refused.log'
     Record 'gate-cmd-env-refused' ($run.Code -eq 3 -and $run.Text -match '(?m)^\[env\.cmd\] REFUSED: CARGO_TARGET_DIR is set' -and
         (& $last $run) -ceq '[gate.cmd] REFUSED: ops\env.cmd refused (its line is above); the gate did not start.' -and $run.Text -notmatch '\[gate\] ') "exit $($run.Code): $($run.Text)"
-    # A source that does not compile: cargo fails, and the hbs-gate.exe of the first build is not started.
-    Add-Text (Join-Path $repo 'crates\hbs_gate\src\main.rs') "`nfn broken(`n"
+    # A source that does not compile: cargo fails, and the hbs-gate.exe of the first build is not
+    # started. The source is put back afterwards: the gate cases run this gate.cmd again.
+    $main = Join-Path $repo 'crates\hbs_gate\src\main.rs'
+    $mainBytes = [IO.File]::ReadAllBytes($main)
+    Add-Text $main "`nfn broken(`n"
     $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $scope + '" 2>&1') $repo @{} 'gate-cmd-build-failed.log'
+    [IO.File]::WriteAllBytes($main, $mainBytes)
     Record 'gate-cmd-build-failure-refused' ($run.Code -eq 3 -and (Test-Path -LiteralPath $exe) -and $run.Text -notmatch '\[gate\] ' -and
         (& $last $run) -match '^\[gate\.cmd\] REFUSED: tools\\cargo\.cmd build -p hbs_gate --locked failed \(exit [1-9][0-9]*; its messages are above\); the gate did not start\.$') "exit $($run.Code): $($run.Text)"
+    $script:GateCmd = [pscustomobject]@{ Repo = $repo; Exe = $exe; Trap = $Fixture.Trap }
 }
 
 function Test-TokenDirNonAscii($Fixture) {
@@ -4663,7 +4789,7 @@ function Test-VendorGateCases {
     Edit-FixtureText $config 'offline = false' 'offline = true'
 
     $wide = Write-Scope $dir @() -Permissive
-    Assert-GateFail 'paths-vendor-needs-its-own-entry' (Invoke-FixtureGate 'paths-vendor-needs-its-own-entry' $dir @('-Mode', 'core', '-Scope', $wide)) 'paths' @(
+    Assert-GateFailBoth 'paths-vendor-needs-its-own-entry' $dir @('-Mode', 'core', '-Scope', $wide) 'paths' @(
         "protected path not authorized: vendor/probe_mit-0\.0\.0/Cargo\.toml is below vendor/, which needs the scope entry 'path vendor/\*\*' itself")
 }
 
@@ -4687,6 +4813,7 @@ function Test-ListCases {
     [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'after base'))
     $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_text/src/**', 'path ops/**')
     $result = Invoke-FixtureGate 'paths-outside-and-protected' $dir @('-Mode', 'core', '-Scope', $scope)
+    Test-SameThroughCmd 'paths-outside-and-protected' $result $dir @('-Mode', 'core', '-Scope', $scope) -Masked
     Assert-GateFail 'paths-outside-and-protected' $result 'paths' @(
         'outside scope: notes\.txt', 'outside scope: docs/committed\.md',
         "protected path not authorized: crates/hbs_text/Cargo\.toml needs an exact 'protected crates/hbs_text/Cargo\.toml' entry",
@@ -5448,39 +5575,60 @@ workspace = true
 function Test-GateCases {
     $names = $script:FixtureNames
 
-    # inputs
+    # inputs (each case also through tools\gate.cmd: the same FAIL line, Assert-GateFailBoth)
     $dir = New-Case 'inputs'
     $scope = Write-Scope $dir @("base $script:Base", 'path crates/**')
-    Assert-GateFail 'inputs-no-mode' (Invoke-FixtureGate 'inputs-no-mode' $dir @('-Scope', $scope)) 'inputs' @('Supply -Mode core')
-    Assert-GateFail 'inputs-core-without-scope' (Invoke-FixtureGate 'inputs-core-without-scope' $dir @('-Mode', 'core')) 'inputs' @('Core mode needs -Scope')
-    Assert-GateFail 'inputs-full-with-scope' (Invoke-FixtureGate 'inputs-full-with-scope' $dir @('-Mode', 'full', '-Scope', $scope)) 'inputs' @('Full mode takes no -Scope')
-    Assert-GateFail 'inputs-stage-end-in-core' (Invoke-FixtureGate 'inputs-stage-end-in-core' $dir @('-Mode', 'core', '-Scope', $scope, '-StageEnd')) 'inputs' @('only valid with -Mode full')
+    Assert-GateFailBoth 'inputs-no-mode' $dir @('-Scope', $scope) 'inputs' @('Supply -Mode core')
+    Assert-GateFailBoth 'inputs-core-without-scope' $dir @('-Mode', 'core') 'inputs' @('Core mode needs -Scope')
+    Assert-GateFailBoth 'inputs-full-with-scope' $dir @('-Mode', 'full', '-Scope', $scope) 'inputs' @('Full mode takes no -Scope')
+    Assert-GateFailBoth 'inputs-stage-end-in-core' $dir @('-Mode', 'core', '-Scope', $scope, '-StageEnd') 'inputs' @('only valid with -Mode full')
     $scope = Write-Scope $dir @('path crates/**')
-    Assert-GateFail 'scope-no-base' (Invoke-FixtureGate 'scope-no-base' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('scope has no base entry')
+    Assert-GateFailBoth 'scope-no-base' $dir @('-Mode', 'core', '-Scope', $scope) 'inputs' @('scope has no base entry')
     $scope = Write-Scope $dir @("base $script:Base", ('base ' + ('1' * 40)), 'path crates/**')
-    Assert-GateFail 'scope-two-bases' (Invoke-FixtureGate 'scope-two-bases' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('more than one base')
+    Assert-GateFailBoth 'scope-two-bases' $dir @('-Mode', 'core', '-Scope', $scope) 'inputs' @('more than one base')
     $scope = Write-Scope $dir @("base $script:Base", 'paths crates/**', 'path crates/** extra')
-    Assert-GateFail 'scope-unknown-keyword' (Invoke-FixtureGate 'scope-unknown-keyword' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @("unknown keyword 'paths'", "expected '<keyword> <value>'")
+    Assert-GateFailBoth 'scope-unknown-keyword' $dir @('-Mode', 'core', '-Scope', $scope) 'inputs' @("unknown keyword 'paths'", "expected '<keyword> <value>'")
     $scope = Write-Scope $dir @("base $script:Base", 'path crates\hbs_text\**', 'path ../outside/**', 'path /crates/**', 'path C:/x')
-    Assert-GateFail 'scope-bad-globs' (Invoke-FixtureGate 'scope-bad-globs' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('use forward slashes', "'\.\.' segment", 'no leading slash', 'no drive')
+    Assert-GateFailBoth 'scope-bad-globs' $dir @('-Mode', 'core', '-Scope', $scope) 'inputs' @('use forward slashes', "'\.\.' segment", 'no leading slash', 'no drive')
     $scope = Write-Scope $dir @("base $script:Base", 'path crates/**', 'protected tools/*.ps1', 'protected crates/hbs_text/src/lib.rs')
-    Assert-GateFail 'scope-bad-protected' (Invoke-FixtureGate 'scope-bad-protected' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('must be an exact path, not a glob', 'is not in the protected set')
+    Assert-GateFailBoth 'scope-bad-protected' $dir @('-Mode', 'core', '-Scope', $scope) 'inputs' @('must be an exact path, not a glob', 'is not in the protected set')
     $scope = Write-Scope $dir @(('base ' + ('ab' * 20)), 'path crates/**')
-    Assert-GateFail 'scope-base-unknown' (Invoke-FixtureGate 'scope-base-unknown' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('is not a commit')
+    Assert-GateFailBoth 'scope-base-unknown' $dir @('-Mode', 'core', '-Scope', $scope) 'inputs' @('is not a commit')
+    # A base in upper case is refused, as the scope file's rules say (until E-1 gate.ps1 took it).
+    $scope = Write-Scope $dir @(('base ' + $script:Base.ToUpperInvariant()), 'path crates/**')
+    Assert-GateFailBoth 'scope-base-upper-case' $dir @('-Mode', 'core', '-Scope', $scope) 'inputs' @('base must be a full 40-digit lowercase commit id')
+    # -Tree names a folder inside the working tree, not its top level.
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/**')
+    $result = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $dir 'tools\gate.ps1'), '-Mode', 'core', '-Scope', $scope,
+        '-Tree', (Join-Path $dir 'crates')) 'inputs-tree-not-top-level.log'
+    Assert-GateFail 'inputs-tree-not-top-level' $result 'inputs' @('-Tree must be the top-level folder of a git working tree')
 
-    # toolchain
+    # toolchain: through tools\gate.ps1, which builds hbs-gate.exe with the GNU cargo first on
+    # PATH, and through hbs-gate.exe of the cmd.exe fixture from cmd.exe with that PATH. Through
+    # tools\gate.cmd the case does not arise: ops\env.cmd puts the cargo bin folder first on PATH,
+    # where rustup takes the tree's pinned toolchain (and refuses another itself).
     # Not logged: the path lies in the user's rustup home.
     $gnu = Invoke-Native 'rustup' @('which', '--toolchain', 'stable-x86_64-pc-windows-gnu', 'rustc') ''
     if ($gnu.Code -ne 0 -or -not (Test-Path -LiteralPath $gnu.Text.Trim())) {
         Record 'toolchain-gnu-host' $false 'the GNU toolchain this case needs is missing (rustup which failed)'
     } else {
+        $gnuBin = Split-Path -Parent $gnu.Text.Trim()
         $scope = Write-Scope $dir @("base $script:Base", 'path crates/**')
         $savedPath = $env:PATH
         try {
-            $env:PATH = (Split-Path -Parent $gnu.Text.Trim()) + ';' + $savedPath
+            $env:PATH = $gnuBin + ';' + $savedPath
             $result = Invoke-FixtureGate 'toolchain-gnu-host' $dir @('-Mode', 'core', '-Scope', $scope)
         } finally { $env:PATH = $savedPath }
         Assert-GateFail 'toolchain-gnu-host' $result 'toolchain' @('x86_64-pc-windows-gnu.*No build started')
+        if ($null -eq $script:GateCmd) { Record 'toolchain-gnu-host-through-hbs-gate-exe' $false 'the gate.cmd fixture of Test-GateCmd is missing' }
+        else {
+            $native = Invoke-CmdLine ('"' + $script:GateCmd.Exe + '" -Mode core -Scope "' + $scope + '" -Tree "' + $dir + '" 2>&1') $script:GateCmd.Repo @{ PATH = $gnuBin + ';' + $script:CmdPath }
+            $ps = Get-FailLines $result.Text
+            $exe = Get-FailLines $native.Text
+            Record 'toolchain-gnu-host-through-hbs-gate-exe' ($native.Code -eq 1 -and (Test-SameList $exe $ps) -and
+                $exe[-1] -ceq '[gate] FAIL [toolchain]: Wrong toolchain: release=1.98.1, host=x86_64-pc-windows-gnu; required Rust 1.98.1 / x86_64-pc-windows-msvc. No build started.') (
+                "gate.ps1: $($ps -join ' | '); hbs-gate.exe (exit $($native.Code)): $($exe -join ' | ')")
+        }
     }
 
     # paths: two changed paths that differ only in letter case are both checked
@@ -5491,7 +5639,7 @@ function Test-GateCases {
     [void](Invoke-FixtureGit $dir @('update-index', '--add', '--cacheinfo', "100644,$blob,docs/Case.md"))
     [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'two paths that differ only in case'))
     $scope = Write-Scope $dir @("base $script:Base", 'path crates/**')
-    Assert-GateFail 'paths-differ-only-in-case' (Invoke-FixtureGate 'paths-differ-only-in-case' $dir @('-Mode', 'core', '-Scope', $scope)) 'paths' @(
+    Assert-GateFailBoth 'paths-differ-only-in-case' $dir @('-Mode', 'core', '-Scope', $scope) 'paths' @(
         '(?-i)outside scope: docs/Case\.md', '(?-i)outside scope: docs/case\.md', '2 changed path\(s\) not authorized')
 
     # links: a broken relative link and a missing anchor fail core and full mode with the file,
@@ -6026,11 +6174,11 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     $lib = Join-Path $dir 'crates\hbs_text\src\lib.rs'
     [IO.File]::WriteAllBytes($lib, $script:Utf8.GetBytes(([IO.File]::ReadAllText($lib)).Replace("`n", "`r`n")))
     $scope = Write-Scope $dir @() -Permissive
-    Assert-GateFail 'format-crlf' (Invoke-FixtureGate 'format-crlf' $dir @('-Mode', 'core', '-Scope', $scope)) 'format' @('LF required; CR byte found: crates/hbs_text/src/lib\.rs')
+    Assert-GateFailBoth 'format-crlf' $dir @('-Mode', 'core', '-Scope', $scope) 'format' @('LF required; CR byte found: crates/hbs_text/src/lib\.rs')
     $dir = New-Case 'rustfmt'
     Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') "pub fn   badly_formatted( ) -> u8 {1}`n"
     $scope = Write-Scope $dir @() -Permissive
-    Assert-GateFail 'format-rustfmt' (Invoke-FixtureGate 'format-rustfmt' $dir @('-Mode', 'core', '-Scope', $scope)) 'format' @('cargo fmt failed')
+    Assert-GateFailBoth 'format-rustfmt' $dir @('-Mode', 'core', '-Scope', $scope) 'format' @('cargo fmt failed')
     # format: cmd.exe scripts are ASCII with CRLF line ends (in any letter case of .cmd, in any
     # folder); every other source keeps LF.
     $dir = New-Case 'format-cmd'
@@ -6044,6 +6192,7 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Write-Bytes (Join-Path $dir 'crates\hbs_text\src\crlf.ps1') $script:Utf8.GetBytes("# x`r`n")
     $scope = Write-Scope $dir @() -Permissive
     $result = Invoke-FixtureGate 'format-cmd' $dir @('-Mode', 'core', '-Scope', $scope)
+    Test-SameThroughCmd 'format-cmd-crlf-and-ascii' $result $dir @('-Mode', 'core', '-Scope', $scope)
     Assert-GateFail 'format-cmd-crlf-and-ascii' $result 'format' @(
         'CRLF required in cmd\.exe scripts; LF without CR found: tools/lf\.cmd', 'CRLF required in cmd\.exe scripts; CR without LF found: tools/cr\.cmd',
         'CRLF required in cmd\.exe scripts; LF without CR found: tools/mixed\.cmd', 'cmd\.exe scripts must be ASCII: ops/wide\.cmd',
@@ -6058,9 +6207,9 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     # format: no try with three or more catch clauses in a .ps1 file under tools/ or ops/ (in any
     # letter case and folder below them), each named with file, line and count, and a script there
     # that does not parse; the tries with two clauses or fewer (nested, and words in comments and
-    # strings) are not named, nor a script with three clauses outside tools/ and ops/. The copies
-    # of the gate's own scripts in the fixture (tools\gate.ps1, lib\tokens.ps1, ...) pass: four
-    # problems in all.
+    # strings) are not named, nor a script with three clauses outside tools/ and ops/. Core mode
+    # counts the changed scripts only: the copies of the gate's own scripts in the fixture
+    # (tools\gate.ps1, lib\tokens.ps1, ...) are not changed. Four problems in all.
     $dir = New-Case 'format-catch'
     Write-Text (Join-Path $dir 'tools\three.ps1') (Get-CatchScript 'Three')
     Write-Text (Join-Path $dir 'ops\lib\nested.PS1') (Get-CatchScript 'NestedRejected')
@@ -6069,6 +6218,8 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Write-Text (Join-Path $dir 'crates\hbs_text\src\three.ps1') (Get-CatchScript 'Three')
     $scope = Write-Scope $dir @() -Permissive
     $result = Invoke-FixtureGate 'format-catch' $dir @('-Mode', 'core', '-Scope', $scope)
+    # Through tools\gate.cmd too, from a PATH that finds PowerShell first: the rule needs it.
+    Test-SameThroughCmd 'format-catch-clauses' $result $dir @('-Mode', 'core', '-Scope', $scope) @{ PATH = $PSHOME + ';' + $script:CmdPath }
     $lines = @((Get-CrowdedTryPattern 'tools/three.ps1' 2 3), (Get-CrowdedTryPattern 'ops/lib/nested.PS1' 3 4), (Get-CrowdedTryPattern 'ops/lib/nested.PS1' 5 3),
         ('^' + [regex]::Escape('tools/broken.ps1:4: does not parse as PowerShell (The Try statement is missing its Catch or Finally block and 1 more parse error(s))')))
     Assert-GateFail 'format-catch-clauses' $result 'format' (@($lines | ForEach-Object { '(?m)^\[gate\]   ' + $_.Substring(1) }) + @('FAIL \[format\]: 4 source format problem\(s\)'))
@@ -6189,6 +6340,13 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
         'Executables to build with default features \(no --all-features\): probe \(hbs_link\)', 'cannot find function .sample_value. in crate .hbs_text.',
         'cargo build --workspace --bins --locked \(default features, no --all-features\) failed \(exit \d+\): the executables must build without the fixtures feature')
     Record 'full-default-features-build-not-claimed' ($result.Text -notmatch 'Executables built with default features') 'a failed build was reported as built'
+
+    # The runs through tools\gate.cmd above started no PowerShell but the one of the catch
+    # clause case, whose PATH found the real one before the trap (Test-CmdEntry has the rest).
+    if ($null -ne $script:GateCmd) {
+        $trapped = @(Get-ChildItem -LiteralPath (Join-Path $script:GateCmd.Trap 'calls') -ErrorAction SilentlyContinue)
+        Record 'gate-cmd-same-trees-start-no-powershell' ($trapped.Count -eq 0) "started: $(@($trapped | ForEach-Object { $_.Name }) -join ', ')"
+    }
 }
 
 # ---- main -----------------------------------------------------------------------------------

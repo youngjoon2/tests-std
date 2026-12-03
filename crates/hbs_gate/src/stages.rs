@@ -1,43 +1,57 @@
-//! The stages of the gate, in the order they run (tools\README.md, "Gate stages"), and the line
-//! that says which of them a run did not do.
+//! The stages of the gate, in the order they run (tools\README.md, "Gate stages"), which of them
+//! run here, and the line that says which of them a run did not do.
 //!
 //! The stages move from tools\gate.ps1 to this program one package at a time (ADR 0069). At every
 //! commit each stage has one implementation. A run of hbs-gate.exe that leaves out a stage of its
-//! mode never ends with PASS: it ends with the INCOMPLETE line and a nonzero exit code. No stage
-//! has moved yet, so every stage of the mode is in that line.
+//! mode never ends with PASS: it ends with the INCOMPLETE line and a nonzero exit code. E-1 moved
+//! inputs, toolchain, paths and format.
 
 use crate::args::Mode;
 
-/// The eleven stages of tools\gate.ps1, cheapest first, each with whether full mode runs it.
-/// Core mode runs all eleven; full mode all but `paths`.
-const STAGES: [(&str, bool); 11] = [
-    ("inputs", true),
-    ("toolchain", true),
-    ("paths", false),
-    ("format", true),
-    ("links", true),
-    ("vendor", true),
-    ("layers", true),
-    ("scans", true),
-    ("dependencies", true),
-    ("clippy", true),
-    ("tests", true),
+/// A stage: its name, whether full mode runs it (core mode runs all), whether it runs here.
+struct Stage {
+    name: &'static str,
+    in_full: bool,
+    here: bool,
+}
+
+const fn stage(name: &'static str, in_full: bool, here: bool) -> Stage {
+    Stage {
+        name,
+        in_full,
+        here,
+    }
+}
+
+/// The eleven stages of the gate, cheapest first.
+const STAGES: [Stage; 11] = [
+    stage("inputs", true, true),
+    stage("toolchain", true, true),
+    stage("paths", false, true),
+    stage("format", true, true),
+    stage("links", true, false),
+    stage("vendor", true, false),
+    stage("layers", true, false),
+    stage("scans", true, false),
+    stage("dependencies", true, false),
+    stage("clippy", true, false),
+    stage("tests", true, false),
 ];
 
-/// The names of the stages that `mode` runs, in order.
-fn stages_of(mode: Mode) -> Vec<&'static str> {
+/// The names of the stages that `mode` runs and this program does not, in order.
+fn left_out(mode: Mode) -> Vec<&'static str> {
     STAGES
         .iter()
-        .filter(|(_, in_full)| mode == Mode::Core || *in_full)
-        .map(|(name, _)| *name)
+        .filter(|stage| (mode == Mode::Core || stage.in_full) && !stage.here)
+        .map(|stage| stage.name)
         .collect()
 }
 
-/// The last line of a run that did not do every stage of its mode: here, all of them.
+/// The last line of a run that did every stage here: the stages of its mode left out.
 pub fn incomplete_line(mode: Mode) -> String {
     format!(
         "[gate] INCOMPLETE (not run here: {})",
-        stages_of(mode).join(", ")
+        left_out(mode).join(", ")
     )
 }
 
@@ -46,20 +60,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn core_lists_the_eleven_stages_in_the_order_of_gate_ps1() {
-        assert_eq!(
-            incomplete_line(Mode::Core),
-            "[gate] INCOMPLETE (not run here: inputs, toolchain, paths, format, links, vendor, \
-             layers, scans, dependencies, clippy, tests)"
-        );
+    fn both_modes_leave_out_the_seven_stages_from_links_on() {
+        let seven = "[gate] INCOMPLETE (not run here: links, vendor, layers, scans, dependencies, \
+                     clippy, tests)";
+        assert_eq!(incomplete_line(Mode::Core), seven);
+        assert_eq!(incomplete_line(Mode::Full), seven);
     }
 
     #[test]
-    fn full_leaves_out_paths_only() {
-        assert_eq!(
-            incomplete_line(Mode::Full),
-            "[gate] INCOMPLETE (not run here: inputs, toolchain, format, links, vendor, layers, \
-             scans, dependencies, clippy, tests)"
-        );
+    fn the_stages_here_come_first_in_the_order_of_the_gate() {
+        let here: Vec<&str> = STAGES
+            .iter()
+            .take_while(|stage| stage.here)
+            .map(|stage| stage.name)
+            .collect();
+        assert_eq!(here, ["inputs", "toolchain", "paths", "format"]);
+        assert!(STAGES.iter().skip(here.len()).all(|stage| !stage.here));
     }
 }
