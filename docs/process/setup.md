@@ -320,7 +320,7 @@ ops\setup.cmd apply
 
 ## 11. 명령 프롬프트(cmd.exe)만 있는 PC
 
-소유자 지시(2026-11-27)로 PowerShell을 못 쓰는 PC에서도 준비하고 빌드할 수 있게 했다. 예: 실행 정책이나 AppLocker가 스크립트를 막는 PC, 제한 언어 모드가 `Add-Type`을 막는 PC. 결정은 [ADR 0044](../adr/0044-build-from-cmd.md)다.
+소유자 지시(2026-11-27)로 PowerShell을 못 쓰는 PC에서도 준비하고 빌드할 수 있게 했다. 예: 실행 정책이나 AppLocker가 스크립트를 막는 PC, 제한 언어 모드가 `Add-Type`을 막는 PC. 결정은 [ADR 0044](../adr/0044-build-from-cmd.md)다. 실행 정책이 `AllSigned`인 PC(그룹 정책이 서명 없는 스크립트를 막고, 그 PC에서 cargo가 지은 서명 없는 실행 파일은 도는 PC)의 gate는 [ADR 0069](../adr/0069-native-gate-for-allsigned-pcs.md)다: gate의 단계가 Rust 네이티브 gate `hbs-gate.exe`로 꾸러미마다 옮겨 가고, `tools\gate.cmd`가 그것을 지어 돌린다. AppLocker나 WDAC가 서명 없는 실행 파일을 막는 PC는 그 대상이 아니다(그런 PC에서는 빌드와 시험도 안 된다).
 
 | 되는 것 | 길 |
 |---|---|
@@ -329,10 +329,11 @@ ops\setup.cmd apply
 | 빌드, 시험, 실행, 정리 | `tools\cargo.cmd build`, `test`, `run`, `clean` 등. 빌드 자리는 PowerShell 쪽과 같은 둘이다 |
 | 앱 실행 폴더 `target\app\` | `ops\build-app.cmd`(개발 빌드는 `ops\build-app.cmd dev`). `ops\build-app.ps1`과 같은 확인, 같은 빌드, 같은 배치다(6절). PowerShell을 부르지 않는다 |
 | 배포 ZIP `target\dist\hbstudio-<판>.zip` | `ops\package-app.cmd`. `ops\package-app.ps1`과 같은 차례, 같은 파일이다(6절). Windows의 `tar.exe`, `certutil.exe`, `fc.exe`, `findstr.exe`를 쓰고 PowerShell을 부르지 않는다. C 런타임의 확인은 PE 가져오기 표 대신 바이트 안의 DLL 이름을 찾는다(6절, 꾸러미 REV-CRT) |
+| gate의 진입점(옮긴 단계만) | `tools\gate.cmd -Mode core -Scope <범위 파일>`(`-Mode full`도). `ops\env.cmd`와 `tools\cargo.cmd build -p hbs_gate --locked` 뒤에 `hbs-gate.exe`를 `gate.ps1`의 인자로 돌린다. 옮긴 단계만 돌고, 옮기지 않은 단계가 남아 있으면 `[gate] INCOMPLETE (not run here: <단계들>)`와 끝 코드 2로 끝난다. PASS를 내지 않는다. 지금(꾸러미 E-C)은 옮긴 단계가 없다: 인자와 범위 파일의 잘못만 `[gate] FAIL [inputs]`로 알리고, 아니면 열한 단계 모두를 적은 INCOMPLETE다. `ops\env.cmd`가 거부하거나 gate가 지어지지 않으면 `[gate.cmd] REFUSED`와 끝 코드 3이다. PowerShell을 부르지 않는다 |
 
 | 안 되는 것 | 이유 |
 |---|---|
-| gate(`tools\gate.ps1`)와 자체 시험(`tools\test-gate.ps1`) | PowerShell에 남는다(ADR 0044 판단 2). 꾸러미의 인수와 병합 전의 확인은 이 PC에서 한다 |
+| gate의 단계 가운데 아직 옮기지 않은 것(꾸러미 E-C 뒤에는 열한 단계 모두)과 자체 시험(`tools\test-gate.ps1`) | 단계는 꾸러미 E-1~E-4가 `hbs-gate.exe`로 옮긴다(ADR 0069, [tools/README.md](../../tools/README.md)의 "Gate stages"). 그때까지 그 단계와 꾸러미의 인수, 병합 전의 확인은 이 PC의 `tools\gate.ps1`로 한다. 자체 시험은 옮긴 단계의 사례가 `cargo test -p hbs_gate`로 가고, 진입점의 사례는 PowerShell에 남는다. `format` 단계의 catch 절 확인은 PowerShell의 파서가 필요해, 범위 안에서 `tools\`·`ops\`의 `.ps1`이 바뀌면 PowerShell이 도는 PC에서 돌린다 |
 | 꾸러미 worktree 만들기와 지우기(`ops\worktree.ps1`) | 같다. 꾸러미 절차는 이 PC에서 PowerShell로 한다 |
 | cargo-deny 설치와 `dependencies` 단계 | gate에만 필요하다. `ops\setup.cmd`는 있는지만 알린다 |
 | git, rustup, Visual Studio(MSVC C++ 빌드 도구), Windows SDK의 설치 | 사람이 한다. `ops\setup.cmd`가 없는 것과 설치할 것을 적는다 |

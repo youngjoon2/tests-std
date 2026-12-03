@@ -39,6 +39,7 @@
 | UI | `hbs_view_source`, `_steps`, `_diagram`, `_explorer`, `_command`, `_problems`, `_settings`, `_bench`, `_dut`, `_packs`, `_monitor`, `_run`, `_results`, `_conversation`, `_review`, `_welcome` | 패널 하나에 하나 |
 | 실행 파일 | `hbstudio` | 조립만 |
 | 개발 전용 | `hbs_testkit` | 한도 있는 감독기, 원문 fixture로 답하는 결함 상대, 가짜 GDB 상대, 대역 디버거 DLL |
+| 도구 | `hbs_gate`(`hbs-gate.exe`) | 네이티브 gate: `tools\gate.ps1`의 단계가 꾸러미마다 옮겨 오고 `tools\gate.cmd`가 지어 돌린다. 옮기지 않은 단계가 남아 있는 동안은 `[gate] INCOMPLETE`로 끝나고 PASS를 내지 않는다. 제품이 아니다: 앱 실행 폴더에 없고, 다른 `hbs_*`에 의존하지 않으며, 어느 크레이트도 그것에 의존하지 않는다([ADR 0069](../adr/0069-native-gate-for-allsigned-pcs.md). 계약 꾸러미 E-C가 비계로 들였다) |
 
 계약 32(장비, 시계, 통신의 trait)는 세 크레이트에 단위로 나뉜다: 32a `hbs_engine`, 32b `hbs_link`, 32c `hbs_transport`([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). 적합성 세션의 `device.invoke`는 가드를 지나지 않고, 주소를 받지 않으며 터널로만 지어지는 둘째 타입으로 나간다. `device.invoke`를 짓는 타입은 `CheckedCall`과 그것 둘뿐이다(ADR 0032의 N, 품질 규칙 HB-11).
 
@@ -46,13 +47,14 @@
 
 1. 순수 크레이트에는 외부 크레이트, IO, 시계가 없다. 순서는 text → schema → script, catalog, bench, keymap → plan → record, engine, sim, debug다. `hbs_script`는 catalog와 plan에 의존하지 않는다. 크레이트별 clippy 금지 목록(`std::fs`, `std::net`, `std::process`, 시간 원천, 스레드)이 이것을 강제한다.
 2. gpui는 모델과 UI 크레이트에만 나온다(조립 `hbstudio`도 쓴다: 위 표의 실행 파일이지만 앱 창을 띄우므로 `tools/policy/layers.json`의 `layer: exe`, `gpui: all`이다. [AGENTS.md](../../AGENTS.md) 5절 규칙 2와 같다). 뷰는 `hbs_ui`, 모델 크레이트, 순수 크레이트에만 의존한다. 다른 뷰나 IO에는 의존하지 않는다.
-3. 프로세스를 띄우는 일은 `hbs_rpc`에만 있다. 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다. 이것은 옛 "프로세스와 네트워크는 `hbs_rpc`에만" 규칙을 고친 것이다.
+3. 프로세스를 띄우는 일은 `hbs_rpc`에만 있다(예외 하나: 도구 계층, 규칙 10). 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다. 이것은 옛 "프로세스와 네트워크는 `hbs_rpc`에만" 규칙을 고친 것이다.
 4. `hbs_link`는 `hbs_cli`만 링크한다. 모델 크레이트는 `hbs_engine_client`로 엔진에 닿는다.
 5. 전송 필드 이름은 `hbs_wire`에만 있다(gate가 훑는다). 기준 대화록은 명세에서 손으로 쓴다. 시험 대상 코덱이 뱉은 것을 쓰지 않는다. `hbs_testkit`의 상대 하나는 코덱 없이 원문 fixture 줄로 답한다.
 6. `hbs_sim`과 `hbs_simhost`는 `hbs_driver_std`에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(`hbs_bench`의 기술 파일·템플릿 파서 모듈에 닿지 않는다). 둘은 `hbs_bench`에 의존하므로 크레이트 간선이 아니라 `api` 규칙이 이것을 본다. 그 규칙은 기술 파일 계약(35)의 행이 병합될 때 들어온다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 O).
 7. `hbs_knowledge_mcp`는 규칙을 그대로 지킨다: 프로세스, 네트워크, 쓰기가 없다.
 8. `hbs_control_mcp`에는 프로세스 띄우기와 네트워크가 없다. 엔진, 장비, 에이전트, 모델, UI 크레이트에 닿지 않고, 앱에 닿는 길은 그 대화의 조작 통로(이름 있는 파이프)뿐이다. 앱 쪽에서 그것을 쓰는 것은 `hbs_assist`뿐이고, 조작을 하는 것은 사람의 명령과 같은 길의 조립이다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md)). gate의 `reach` 규칙과 `api` 규칙 `control-mcp`가 본다.
 9. `hbs_cmd_calc`는 `hbs_text`, `hbs_schema`, `hbs_rpc`, `hbs_wire`, `hbs_adapter`(제품 어댑터 런타임: EOF 감시)에만 의존하고 장비, 엔진, 링크, 저장소, 모델, UI 크레이트에 닿지 않는다(`reach` 규칙). 정규식 크레이트 `regex`는 이 크레이트만 쓴다(`api` 규칙 `regex-only-in-calc`, [ADR 0059](../adr/0059-calc-code-commands.md)).
+10. 도구 계층의 `hbs_gate`는 다른 `hbs_*`에 의존하지 않고, 어느 크레이트도 그것에 닿지 않는다(`reach` 규칙). gpui가 없고 장비 통신과 외부 함수 선언이 없다(`device`, `ffi` 규칙). 규칙 3의 명시 예외로 gate가 돌리는 프로그램(cargo, git, cargo-deny, 빌드 자리 도우미)을 argv로 띄운다: `api` 규칙 `spawn`이 `@tool`을 뺀다. `.cmd`를 띄우거나 셸 문자열을 짓지 않는다([ADR 0069](../adr/0069-native-gate-for-allsigned-pcs.md)).
 
 **Rust 방식(Zed를 따른다).** `AGENTS.md` 11절에 적는다. 별도 검토가 붙는 꾸러미(장비 안전과 프로토콜에 닿는 크레이트)에서는 검토 에이전트가 확인하고, 그 밖의 꾸러미는 단계 끝마다 두는 단계 전체의 검토가 본다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
 

@@ -1,7 +1,8 @@
 # tools: gate, build tokens, policy
 
-Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `ops\env.cmd`,
-`ops\setup.cmd`, `ops\build-app.cmd` and `ops\package-app.cmd` (section "cmd.exe entries"). PowerShell scripts are ASCII only (5.1
+Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `gate.cmd`, `ops\env.cmd`,
+`ops\setup.cmd`, `ops\build-app.cmd` and `ops\package-app.cmd` (section "cmd.exe entries") and the native gate
+`hbs-gate.exe` that `gate.cmd` builds from `crates\hbs_gate` (ADR 0069; section "Gate stages"). PowerShell scripts are ASCII only (5.1
 reads a UTF-8 file without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both. No try in a `.ps1`
 file here or under `ops\` has more than two catch clauses (5.1 runs a wrong one once it has compiled the function); the gate
 checks that too (section "Gate stages", PowerShell catch clauses).
@@ -25,6 +26,8 @@ The gate and the self-tests need git; they keep their slots and two jobs in any 
 | `third-party.ps1` | Write the folder `third-party\` anew from `Cargo.lock` and the package sources in `vendor\`, offline: the external packages the product executables link and their license texts (section "Third-party licenses") |
 | `vendor.ps1` | Write the folder `vendor\` and `.cargo\config.toml` anew from `Cargo.lock` and cargo's own copy of the package sources, offline: the sources every build reads, so a clone builds without network (section "Vendored sources") |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
+| `gate.cmd` | The gate from cmd.exe, for a PC whose execution policy refuses PowerShell scripts: `ops\env.cmd`, then `cargo.cmd build -p hbs_gate --locked`, then `hbs-gate.exe` with the arguments of `gate.ps1` (ADR 0069; sections "Gate stages" and "cmd.exe entries") |
+| `..\crates\hbs_gate` | The native gate `hbs-gate.exe`, layer `tool` of the layer policy: the stages of `gate.ps1` move into it one package at a time (E-1 to E-4); until all have, it ends with `[gate] INCOMPLETE (...)` (section "Gate stages") |
 | `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release (or, with the argument `dev`, in cargo's dev profile) through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the debugger drivers in their pack templates, the programs of product packs in their packs and the licenses and notices of what the executables carry (section "App folder") |
 | `..\ops\package-app.ps1`, `..\ops\package-app.cmd` | Lay out the app folder of a release build, pack it into `target\dist\hbstudio-<version>.zip` with its SHA-256, and check the ZIP unpacked (section "Portable ZIP") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
@@ -83,6 +86,7 @@ tools\cargo.cmd clippy -p hbs_text --all-targets --all-features -- -D warnings
 ops\build-app.cmd
 ops\build-app.cmd dev
 ops\package-app.cmd
+tools\gate.cmd -Mode core -Scope D:\hbstudio-wt\coord\packages\<id>\scope.txt
 ```
 
 Run tests and `clippy --all-targets` with `--all-features`, as the gate's `clippy` and `tests` stages
@@ -101,23 +105,50 @@ reason, every character of a banned term (`policy\names.json`) is printed as `?`
 holds one is shown as a glob that still finds it (`git ls-files 'docs/????????-notes.md'`). The
 self-tests end with `[test-gate] PASS (N passed, 0 failed)` or `[test-gate] FAIL (...)`.
 
+`gate.cmd` (the native gate `hbs-gate.exe`) takes the same arguments and ends with the same lines,
+and with a third one while stages of `gate.ps1` have not moved to it:
+`[gate] INCOMPLETE (not run here: <stages>)`, exit code 2, never PASS (section "Gate stages",
+"Where each stage runs"). When `ops\env.cmd` refuses or the gate does not build, the gate does not
+start: `[gate.cmd] REFUSED: <reason>` below the messages of that step, exit code 3.
+
 ## Gate stages
 
 Stages run cheapest first, so a path or layer problem shows in seconds, not after a build:
 
-| Stage | Core | Full | What |
-|---|---|---|---|
-| inputs | yes | yes | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
-| toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
-| paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths; a path below `vendor/` needs the scope entry `path vendor/**` itself |
-| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder but `vendor/`; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); no try with three or more catch clauses in a `.ps1` file under `tools/` or `ops/`, counted in PowerShell's syntax tree (below); `cargo fmt --all -- --check` |
-| links | changed documents and the links to changed paths | every Markdown file | the relative links of the Markdown files outside `vendor/`: each names a file or folder of the tree (not one below `vendor/`) in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
-| vendor | whole tree | whole tree | `vendor\` and `.cargo\config.toml` against `Cargo.lock`: the package folders, each `.cargo-checksum.json` and the bytes it lists, the configuration text; then, with `cargo metadata` and `cargo tree` reading `vendor\`, which packages keep their sources and which only their manifest (section "Vendored sources") |
-| layers | whole tree | whole tree | the `cargo metadata` of the `vendor` stage against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"), the folder `third-party\` against what `cargo tree` reports from `Cargo.lock` and the package sources (section "Third-party licenses"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
-| scans | whole tree but `vendor/` | whole tree but `vendor/` | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
-| dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
-| clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
-| tests | selection | workspace | first builds the executables the tests need (core mode: the bins and examples of the `testBins.map` packages; full mode: every bin, then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
+| Stage | Core | Full | Runs in | What |
+|---|---|---|---|---|
+| inputs | yes | yes | `gate.ps1` | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
+| toolchain | yes | yes | `gate.ps1` | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
+| paths | yes | no | `gate.ps1` | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths; a path below `vendor/` needs the scope entry `path vendor/**` itself |
+| format | yes | yes | `gate.ps1` | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder but `vendor/`; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); no try with three or more catch clauses in a `.ps1` file under `tools/` or `ops/`, counted in PowerShell's syntax tree (below); `cargo fmt --all -- --check` |
+| links | changed documents and the links to changed paths | every Markdown file | `gate.ps1` | the relative links of the Markdown files outside `vendor/`: each names a file or folder of the tree (not one below `vendor/`) in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
+| vendor | whole tree | whole tree | `gate.ps1` | `vendor\` and `.cargo\config.toml` against `Cargo.lock`: the package folders, each `.cargo-checksum.json` and the bytes it lists, the configuration text; then, with `cargo metadata` and `cargo tree` reading `vendor\`, which packages keep their sources and which only their manifest (section "Vendored sources") |
+| layers | whole tree | whole tree | `gate.ps1` | the `cargo metadata` of the `vendor` stage against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"), the folder `third-party\` against what `cargo tree` reports from `Cargo.lock` and the package sources (section "Third-party licenses"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
+| scans | whole tree but `vendor/` | whole tree but `vendor/` | `gate.ps1` | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
+| dependencies | whole tree | whole tree | `gate.ps1` | cargo-deny licenses and sources (as before, see below) |
+| clippy | selection | workspace | `gate.ps1` | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
+| tests | selection | workspace | `gate.ps1` | first builds the executables the tests need (core mode: the bins and examples of the `testBins.map` packages; full mode: every bin, then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
+
+**Where each stage runs** (ADR 0069). The column "Runs in" names the one implementation of each
+stage. The stages move from `gate.ps1` to the native gate `hbs-gate.exe` (`crates\hbs_gate`, built and
+run by `gate.cmd`) one package at a time: E-1 inputs, toolchain, paths and format; E-2 links and
+scans with the Rust token scanner; E-3 vendor, layers and dependencies; E-4 clippy and tests, then
+`gate.ps1` becomes a thin entry like `gate.cmd` or goes. A package that moves a stage deletes it
+from `gate.ps1`, calls `hbs-gate.exe` there instead, and first shows that the old and the new
+implementation give the same FAIL line (stage and reason) on the same faulty trees; at no commit has
+a stage two implementations. No stage has moved yet: `hbs-gate.exe` reads and checks the arguments
+and the scope file (an error in either is `[gate] FAIL [inputs]: <reason>`, the scope file's errors
+as detail lines above it, as `gate.ps1` words them), then prints
+`[gate] INCOMPLETE (not run here: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)`
+(full mode: without `paths`) and exits with 2. Until E-1 moves `inputs`, the scope file is parsed in
+both places (`Read-ScopeFile` and `crates\hbs_gate\src\scope.rs`): the scaffold's check of its input
+is not the stage, whose git checks still run in `gate.ps1` only. Differences of `hbs-gate.exe` from
+`gate.ps1` until then: parameter names without letter case as in PowerShell and `-Name:value`, but
+no abbreviated name and no value without its name (an unknown argument); `base` only in lowercase,
+as documented below (`gate.ps1` also takes uppercase digits); no `?` for banned terms in the
+details (that comes with the scans, E-2). The PowerShell catch clause rule of `format` needs
+PowerShell's parser: where it applies (a changed `.ps1` under `tools/` or `ops/`) and the PC cannot
+run PowerShell, that stage will fail with that reason (decision 7 of ADR 0069); it is not imitated.
 
 Clippy passes (both `--all-features --locked --message-format=json`; the gate prints every rendered
 diagnostic):
@@ -357,11 +388,13 @@ All scope errors are listed together; the gate stops in `inputs` before any buil
 ## Layer policy (`policy\layers.json`)
 
 Source: design chapter 11 (crate table and the eight dependency rules). Every planned crate is listed with
-its layer: `pure`, `io`, `model`, `ui`, `exe` or `dev`. A workspace crate missing from the file fails the
-gate; the gate prints how many crates it checked.
+its layer: `pure`, `io`, `model`, `ui`, `exe`, `dev` or `tool`. A workspace crate missing from the file fails the
+gate; the gate prints how many crates it checked. `tool` (ADR 0069) holds the native gate `hbs_gate`:
+no gpui, no workspace dependency (`deps` empty), linked by no crate (a `reach` rule), not a product
+executable (the app folder does not hold it), and excepted from the API rule `spawn`.
 
 - `sets`: named crate lists (`@pure`, `@pure_data` = pure without `hbs_engine` and `hbs_sim`, `@io`,
-  `@model`, `@views`, `@ui`, `@drivers`, `@spawn`). Sets may name sets.
+  `@model`, `@views`, `@ui`, `@drivers`, `@spawn`, `@tool`). Sets may name sets.
 - `pureOrder`: the pure tiers text → schema → script, catalog, bench → plan → record, engine, sim, debug.
   A pure crate may depend only on pure crates of strictly lower tiers (plus its optional `extraDeps`).
   So `hbs_script` cannot depend on `hbs_catalog` or `hbs_plan`.
@@ -391,7 +424,8 @@ gate; the gate prints how many crates it checked.
   `hbs_cmd_calc` (the calc command program, design rule 9, ADR 0059) never reaches the engine
   (`hbs_engine`, `hbs_engine_client`, `hbs_link`, `hbs_cli`), the simulator (`hbs_sim`, `hbs_simhost`),
   the device side (`hbs_transport`, `hbs_machine_store`, the drivers), the stores (`hbs_files`,
-  `hbs_run_store`), model or UI crates; `hbs_testkit` never reaches `hbs_wire`.
+  `hbs_run_store`), model or UI crates; `hbs_testkit` never reaches `hbs_wire`; no crate reaches the
+  gate tool `@tool` (`onlyFrom` empty, ADR 0069).
 - `integrationTests`: at most one integration test target per crate (design chapter 12 artifact policy);
   `exempt` lists none (`hbs_rpc`, the last pre-pivot exception, has one target `tests\hbs_rpc.rs`
   since FU-TOOL).
@@ -461,9 +495,13 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   module can exist, and every route to a forbidden item writes its full path somewhere. Globs from
   such modules (`use std::time::*;`) are refused. Pure crates cannot depend on external crates (so no
   proc macros).
-- **spawn** (every crate except `@spawn` = `hbs_rpc`, `hbs_testkit`): forbidden path
+- **spawn** (every crate except `@spawn` = `hbs_rpc`, `hbs_testkit`, and `@tool` = `hbs_gate`, the
+  explicit exception of ADR 0069 to design 11 rule 3: the gate starts cargo, git, cargo-deny and the
+  token helper by argv, never a `.cmd` file or a shell): forbidden path
   `std::process::Command` and the Win32 process-creation identifiers (`CreateProcessW`,
-  `ShellExecuteExW`, `WinExec`, ...). Mode `resolve`: root-based imports become crate-wide aliases;
+  `ShellExecuteExW`, `WinExec`, ...). The clippy ban below still holds in `hbs_gate` until the
+  package whose moved stage first starts a program (E-1) adds its copy `crates\hbs_gate\clippy.toml`
+  without the spawn-ban block. Mode `resolve`: root-based imports become crate-wide aliases;
   a path is resolved both from its first segment and from any later segment that is an alias. So
   `use std::process; process::Command::new(..)`,
   `crate::process::Command`, `use std::{process::{self as p}}` and
@@ -804,7 +842,8 @@ In the arrangement:
 ## cmd.exe entries (`cargo.cmd`, `ops\env.cmd`, `ops\setup.cmd`, `ops\build-app.cmd`)
 
 For a PC where PowerShell cannot run (execution policy, AppLocker, constrained language mode): preparing,
-building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, the self-tests,
+building, testing and running work from `cmd.exe` alone (ADR 0044). The gate moves to `gate.cmd` stage by
+stage (ADR 0069; until every stage has moved, it ends with INCOMPLETE). The self-tests,
 `ops\worktree.ps1` and the package procedure stay PowerShell (`docs\process\setup.md` section 11).
 
 | Entry | What it does |
@@ -814,6 +853,7 @@ building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, th
 | `tools\cargo.cmd` | The rules of `cargo.ps1` for the tree (section "Build tokens"): in the multi-worktree arrangement on the same slots, elsewhere cargo as given; `[cargo.cmd] REFUSED: <reason>` and exit 2 when it refuses, otherwise cargo's exit code |
 | `ops\build-app.cmd` | What `ops\build-app.ps1` does (section "App folder"), through `ops\env.cmd` and `tools\cargo.cmd`, with the same argument, the same layout and the same last lines and exit codes; the calling session keeps its folder and its environment |
 | `ops\package-app.cmd` | What `ops\package-app.ps1` does (section "Portable ZIP"), through `ops\build-app.cmd` and the programs of `%SystemRoot%\System32` (`tar.exe`, `certutil.exe`, `fc.exe`), with the same files and the same last lines and exit codes; the calling session keeps its folder and its environment |
+| `tools\gate.cmd` | The gate (ADR 0069): `ops\env.cmd`, `tools\cargo.cmd build -p hbs_gate --locked --manifest-path <tree>\Cargo.toml`, then `target\debug\hbs-gate.exe` of the tree with the arguments as given (those of `gate.ps1`). Its last line and exit code are the gate's (`PASS` 0, `FAIL` 1, `INCOMPLETE` 2; section "Gate stages"); when `ops\env.cmd` refuses or the build fails, `[gate.cmd] REFUSED: <reason>` below that step's messages and exit 3, and no `hbs-gate.exe` starts (not one an earlier build left) |
 
 - **`cargo.cmd` and its helper.** cmd.exe has no job object and no file held open with delete-on-close, so
   the slot rules run in a helper: `lib\TokenNative.cs` compiled with `HBS_CARGO_EXE` by the C# compiler of
@@ -869,6 +909,14 @@ building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, th
   another PC` (J112 E). The self-tests run a copy of the script whose one `reg.exe` line names a stand-in
   that answers each case's values, so no registry is written, and compare the real reading with
   `Get-ExecutionPolicy -Scope`.
+- **`gate.cmd` and `hbs-gate.exe`.** The gate is built before each run, in the tree that holds
+  `gate.cmd`, under that tree's build rules (in the multi-worktree arrangement it takes a build slot); a
+  run with nothing changed only checks that the build is current. The policy and the scanners are
+  those of that tree; `-Tree` says which working tree to check, as for `gate.ps1`. Run it with the
+  current folder inside the tree (`ops\env.cmd` refuses otherwise); a relative `-Scope` or `-Tree` is
+  taken from that folder. Quote an argument that holds a space, parentheses or a character cmd.exe
+  treats specially. `hbs-gate.exe` starts no program yet (no stage has moved); the stages that will
+  start cargo, git and cargo-deny name them by argv (layer `tool`, section "Layer policy").
 - **Bytes.** `.cmd` files are ASCII with CRLF line ends: cmd.exe finds labels wrongly in a batch file whose
   lines end in LF alone. Git changes no line ends here (`* -text`), so they are stored as CRLF. The format
   stage fails on a lone LF, a lone CR or a byte above 127 in any `.cmd` file.
@@ -1398,7 +1446,15 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
   scripts find stand-in files for every bin target in the fixture's `target\release\` and
   `target\debug\`, so nothing is compiled. The portable ZIP cases put the stand-in program in place of
   `target\release\hbs.exe` (and once a program that ends with exit 3), so that the check's `hbs.exe help`
-  starts a program of the fixture; the fixture's `Cargo.toml` names the version `7.8.9`.
+  starts a program of the fixture; the fixture's `Cargo.toml` names the version `7.8.9`. `gate.cmd`
+  runs in a second tree of the arrangement below the same folder, with copies of `gate.cmd`,
+  `ops\env.cmd`, `cargo.cmd`, the helper's source and `crates\hbs_gate` in a workspace of that crate
+  alone (hand-made `Cargo.toml` and `Cargo.lock`), where the real toolchain checks pass and the real
+  cargo builds `hbs-gate.exe` on the fixture's slots: core and full mode end with their INCOMPLETE line
+  and exit 2, an argument error and a scope file with errors with `[gate] FAIL [inputs]` (the details
+  above it) and exit 1, a refusal of `ops\env.cmd` and a source that does not compile with
+  `[gate.cmd] REFUSED` and exit 3, and then no `[gate]` line (the `hbs-gate.exe` of the earlier build
+  does not start). `hbs-gate.exe`'s own cases are its unit tests (`cargo test -p hbs_gate`).
 
 Git commands that commit or add worktrees run only inside those fixture repositories:
 `GIT_CEILING_DIRECTORIES` keeps git from reaching the enclosing repository and every call first checks

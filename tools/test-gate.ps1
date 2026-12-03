@@ -1,5 +1,5 @@
 # Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\links.ps1, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
-# (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, tools\third-party.ps1,
+# (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, tools\gate.cmd, tools\third-party.ps1,
 # tools\vendor.ps1, ops\env.cmd, ops\env.ps1, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd,
 # ops\package-app.ps1, ops\package-app.cmd, ops\hooks\pre-commit, ops\worktree.ps1, rust-toolchain.toml
 # and .cargo\config.toml, in the multi-worktree arrangement and outside it (a clone of any name, a tree
@@ -1722,7 +1722,7 @@ function Test-ThisRepository {
     $said = $run.Text -match '(?m)^\[cargo\.ps1\] not the multi-worktree arrangement '
     Record 'this-repository-arrangement-as-the-scripts-tell-it' ($run.Code -eq 0 -and $said -eq (-not $arranged) -and $run.Text -match '(?m)^cargo 1\.98\.1') "arrangement by git's common folder: $arranged; exit $($run.Code): $($run.Text)"
 }
-# ---- cmd.exe entry points (ops\env.cmd, ops\setup.cmd, tools\cargo.cmd) ---------------------
+# ---- cmd.exe entry points (ops\env.cmd, ops\setup.cmd, tools\cargo.cmd, tools\gate.cmd) -----
 # They run in cmd.exe (/d: no AutoRun) with a PATH that holds no folder with powershell.exe or
 # pwsh.exe and, first, a folder whose powershell.exe and pwsh.exe are stand-ins that record any
 # start: nothing the scripts start may start PowerShell. cargo, rustup and rustc, which the scripts
@@ -2042,7 +2042,7 @@ function Test-CmdStatic {
     $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'lib\TokenNative.cs'))
     $regions = [regex]::Matches($source, '(?s)#if HBS_CARGO_EXE(.*?)#endif')
     foreach ($region in $regions) { if ($region.Groups[1].Value -match '(?i)powershell|pwsh') { $hits += 'lib\TokenNative.cs (HBS_CARGO_EXE)' } }
-    Record 'cmd-scripts-name-no-powershell' ($names -ceq 'build-app.cmd,cargo.cmd,env.cmd,package-app.cmd,setup.cmd' -and $regions.Count -eq 2 -and $hits.Count -eq 0) "scripts: $names; helper regions: $($regions.Count); naming PowerShell: $($hits -join ', ')"
+    Record 'cmd-scripts-name-no-powershell' ($names -ceq 'build-app.cmd,cargo.cmd,env.cmd,gate.cmd,package-app.cmd,setup.cmd' -and $regions.Count -eq 2 -and $hits.Count -eq 0) "scripts: $names; helper regions: $($regions.Count); naming PowerShell: $($hits -join ', ')"
 }
 
 function Invoke-EnvScript([string]$Shell, [string]$Repo, [string]$Cwd, [hashtable]$Environment, [string]$LogName, [int]$Times = 1) {
@@ -2600,6 +2600,70 @@ function Test-CargoCmdReal($Fixture) {
     Record 'cargo-cmd-real-test' ($run.Code -eq 0 -and $run.Text -match 'test result: ok\. 1 passed') "exit $($run.Code): $($run.Text)"
     $run = Invoke-CmdLine 'tools\cargo.cmd clean' $repo @{} 'cargo-cmd-real-clean.log'
     Record 'cargo-cmd-real-clean-removes-target' ($run.Code -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $repo 'target'))) "exit $($run.Code): $($run.Text)"
+}
+
+function Test-GateCmd($Fixture) {
+    # tools\gate.cmd (ADR 0069) in a tree of the arrangement (named hbstudio, hbstudio-wt beside it,
+    # below the fixture's folder with a space and parentheses) that holds it, what it calls
+    # (ops\env.cmd, tools\cargo.cmd and the helper's source) and the crate hbs_gate, copied from
+    # this repository, in a workspace of that crate alone (hand-made Cargo.toml and Cargo.lock). The
+    # real toolchain checks and the real cargo build hbs-gate.exe there, on the fixture's slots.
+    # Every run ends with the gate's last line and exit code: INCOMPLETE and 2 for good arguments in
+    # both modes (no stage has moved), FAIL [inputs] and 1 for an argument error and for scope
+    # errors with their details, and REFUSED and 3 when ops\env.cmd refuses or the build fails (then
+    # the hbs-gate.exe of an earlier build is not started). None starts PowerShell: the trap is
+    # checked after all cmd.exe cases (cmd-scripts-start-no-powershell).
+    $base = Join-Path $Fixture.Base 'gate'
+    $repo = Join-Path $base 'hbstudio'
+    New-FixtureRepo $repo
+    [void][IO.Directory]::CreateDirectory((Join-Path $base 'hbstudio-wt'))
+    foreach ($relative in @('ops\env.cmd', 'tools\cargo.cmd', 'tools\gate.cmd', 'tools\lib\TokenNative.cs', 'rust-toolchain.toml')) {
+        $target = Join-Path $repo $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
+    }
+    Copy-Tree (Join-Path $script:Repo 'crates\hbs_gate') (Join-Path $repo 'crates\hbs_gate')
+    Write-Text (Join-Path $repo '.gitignore') "target/`n"
+    Write-Text (Join-Path $repo 'Cargo.toml') (@('[workspace]', 'resolver = "3"', 'members = ["crates/hbs_gate"]', '',
+        '[workspace.package]', 'version = "0.1.0"', 'edition = "2024"', 'rust-version = "1.98.1"', 'publish = false', '',
+        '[workspace.lints.clippy]', 'unwrap_used = "deny"', '') -join "`n")
+    Write-Text (Join-Path $repo 'Cargo.lock') (@('# This file is automatically @generated by Cargo.', '# It is not intended for manual editing.',
+        'version = 4', '', '[[package]]', 'name = "hbs_gate"', 'version = "0.1.0"', '') -join "`n")
+    [void](Invoke-FixtureGit $repo @('add', '-A'))
+    [void](Invoke-FixtureGit $repo @('commit', '-q', '-m', 'gate cmd fixture'))
+    $head = (Invoke-FixtureGit $repo @('rev-parse', 'HEAD')).Trim()
+    $scope = Join-Path $base 'scope (core).txt'
+    Write-Text $scope "base $head`npath crates/hbs_gate/**`nprotected Cargo.lock`n"
+    $bad = Join-Path $base 'scope bad.txt'
+    Write-Text $bad "bass $head`n"
+    $exe = Join-Path $repo 'target\debug\hbs-gate.exe'
+    $coreLine = '[gate] INCOMPLETE (not run here: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)'
+    $fullLine = '[gate] INCOMPLETE (not run here: inputs, toolchain, format, links, vendor, layers, scans, dependencies, clippy, tests)'
+    $last = { param($run) @($run.Text -split "`n")[-1] }
+
+    $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $scope + '" 2>&1') $repo @{} 'gate-cmd-core.log'
+    $header = "[gate] mode=core tree=$repo scope=$scope base=$head; 1 path, 1 protected and 0 crate entries"
+    Record 'gate-cmd-core-incomplete' ($run.Code -eq 2 -and (& $last $run) -ceq $coreLine -and $run.Text.Contains($header) -and
+        $run.Text -match '(?m)^hbstudio env OK: ' -and (Test-Path -LiteralPath $exe)) "exit $($run.Code): $($run.Text)"
+    $run = Invoke-CmdLine 'tools\gate.cmd -Mode full -StageEnd 2>&1' $repo @{} 'gate-cmd-full.log'
+    Record 'gate-cmd-full-incomplete' ($run.Code -eq 2 -and (& $last $run) -ceq $fullLine -and $run.Text.Contains("[gate] mode=full stage-end tree=$repo")) "exit $($run.Code): $($run.Text)"
+    $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $scope + '" -StageEnd 2>&1') $repo @{} 'gate-cmd-argument.log'
+    Record 'gate-cmd-argument-error-fails-inputs' ($run.Code -eq 1 -and (& $last $run) -ceq '[gate] FAIL [inputs]: -StageEnd is only valid with -Mode full.') "exit $($run.Code): $($run.Text)"
+    $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $bad + '" 2>&1') $repo @{} 'gate-cmd-scope.log'
+    $lines = @($run.Text -split "`n" | Where-Object { $_.StartsWith('[gate]', [StringComparison]::Ordinal) })
+    $expected = @("[gate]   scope line 1: unknown keyword 'bass'; expected base, path, protected or crate",
+        '[gate]   scope has no base entry; exactly one "base <40-hex commit>" is required',
+        '[gate]   scope authorizes no paths (no path or protected entry)',
+        "[gate] FAIL [inputs]: Scope file has 3 error(s) (listed above): $bad")
+    Record 'gate-cmd-scope-errors-fail-inputs' ($run.Code -eq 1 -and (Test-SameList $lines $expected) -and (& $last $run) -ceq $expected[-1]) "exit $($run.Code): $($run.Text)"
+    $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $scope + '" 2>&1') $repo @{ CARGO_TARGET_DIR = 'D:\elsewhere' } 'gate-cmd-env-refused.log'
+    Record 'gate-cmd-env-refused' ($run.Code -eq 3 -and $run.Text -match '(?m)^\[env\.cmd\] REFUSED: CARGO_TARGET_DIR is set' -and
+        (& $last $run) -ceq '[gate.cmd] REFUSED: ops\env.cmd refused (its line is above); the gate did not start.' -and $run.Text -notmatch '\[gate\] ') "exit $($run.Code): $($run.Text)"
+    # A source that does not compile: cargo fails, and the hbs-gate.exe of the first build is not started.
+    Add-Text (Join-Path $repo 'crates\hbs_gate\src\main.rs') "`nfn broken(`n"
+    $run = Invoke-CmdLine ('tools\gate.cmd -Mode core -Scope "' + $scope + '" 2>&1') $repo @{} 'gate-cmd-build-failed.log'
+    Record 'gate-cmd-build-failure-refused' ($run.Code -eq 3 -and (Test-Path -LiteralPath $exe) -and $run.Text -notmatch '\[gate\] ' -and
+        (& $last $run) -match '^\[gate\.cmd\] REFUSED: tools\\cargo\.cmd build -p hbs_gate --locked failed \(exit [1-9][0-9]*; its messages are above\); the gate did not start\.$') "exit $($run.Code): $($run.Text)"
 }
 
 function Test-TokenDirNonAscii($Fixture) {
@@ -4282,6 +4346,7 @@ function Test-CmdEntry {
         Test-CargoOtherTrees $fixture
         Test-BuildOtherTrees $fixture
         Test-CargoCmdReal $fixture
+        Test-GateCmd $fixture
         $trapped = @(Get-ChildItem -LiteralPath (Join-Path $fixture.Trap 'calls') -ErrorAction SilentlyContinue)
         Record 'cmd-scripts-start-no-powershell' ($trapped.Count -eq 0) "started: $(@($trapped | ForEach-Object { $_.Name }) -join ', ')"
     } finally {

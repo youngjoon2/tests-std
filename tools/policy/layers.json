@@ -6,7 +6,8 @@
     "An entry starting with '@' names a set from 'sets'. Pure crates get their 'deps' from 'pureOrder' (only strictly lower tiers) plus 'extraDeps'.",
     "'gpui': none | gpui (gpui family without gpui_platform) | all (gpui family including gpui_platform); default comes from the layer.",
     "'reach' rules check paths through the workspace graph: the first hop counts every dependency kind, later hops only normal and build.",
-    "Choices where the design is silent are listed in tools/README.md under 'Policy decisions to confirm'."
+    "Choices where the design is silent are listed in tools/README.md under 'Policy decisions to confirm'.",
+    "Layer 'tool' (ADR 0069): the native gate hbs_gate (hbs-gate.exe). It depends on no workspace crate, no crate depends on it, and the app folder does not hold it. The API rule 'spawn' excepts it (an explicit exception to design 11 rule 3: the gate starts cargo, git and the other programs it runs by argv)."
   ],
   "version": 1,
   "sets": {
@@ -17,7 +18,8 @@
     "views": ["hbs_view_source", "hbs_view_steps", "hbs_view_diagram", "hbs_view_explorer", "hbs_view_command", "hbs_view_problems", "hbs_view_settings", "hbs_view_bench", "hbs_view_dut", "hbs_view_packs", "hbs_view_monitor", "hbs_view_run", "hbs_view_results", "hbs_view_conversation", "hbs_view_review", "hbs_view_welcome"],
     "ui": ["hbs_ui", "hbs_shell", "@views"],
     "drivers": ["hbs_driver_std", "hbs_driver_gdb", "hbs_driver_t32"],
-    "spawn": ["hbs_rpc", "hbs_testkit"]
+    "spawn": ["hbs_rpc", "hbs_testkit"],
+    "tool": ["hbs_gate"]
   },
   "pureOrder": [
     ["hbs_text"],
@@ -32,7 +34,8 @@
     "model": { "gpui": "gpui" },
     "ui": { "gpui": "all" },
     "exe": { "gpui": "none" },
-    "dev": { "gpui": "none" }
+    "dev": { "gpui": "none" },
+    "tool": { "gpui": "none" }
   },
   "crates": {
     "hbs_text": { "layer": "pure" },
@@ -92,7 +95,9 @@
     "hbs_view_review": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
     "hbs_view_welcome": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
 
-    "hbs_testkit": { "layer": "dev", "deps": [] }
+    "hbs_testkit": { "layer": "dev", "deps": [] },
+
+    "hbs_gate": { "layer": "tool", "deps": [] }
   },
   "devOnly": ["hbs_testkit"],
   "pureDevExternal": ["proptest"],
@@ -109,7 +114,8 @@
     { "rule": "design 11 rule 7 (brief): hbs_knowledge_mcp does not depend on hbs_agent, model or UI crates", "from": ["hbs_knowledge_mcp"], "to": ["hbs_agent", "@model", "@ui"] },
     { "rule": "design 11 rule 8 (ADR 0045, contract 59): the operation server reaches no engine, device, agent, model or UI crate; its only way to the app is the conversation's pipe", "from": ["hbs_control_mcp"], "to": ["hbs_engine", "hbs_engine_client", "hbs_link", "hbs_transport", "hbs_machine_store", "hbs_files", "hbs_run_store", "hbs_adapter", "hbs_agent", "hbs_knowledge_mcp", "hbs_cli", "@drivers", "@model", "@ui"] },
     { "rule": "design 11 rule 5: the hbs_testkit peer answers with raw fixture lines, without the codec", "from": ["hbs_testkit"], "to": ["hbs_wire"] },
-    { "rule": "design 11 rule 9 (ADR 0059): the calc command program reaches no device, engine, link, store, model or UI crate; it computes from its arguments only", "from": ["hbs_cmd_calc"], "to": ["hbs_engine", "hbs_sim", "hbs_engine_client", "hbs_link", "hbs_transport", "hbs_machine_store", "hbs_files", "hbs_run_store", "hbs_cli", "hbs_simhost", "@drivers", "@model", "@ui"] }
+    { "rule": "design 11 rule 9 (ADR 0059): the calc command program reaches no device, engine, link, store, model or UI crate; it computes from its arguments only", "from": ["hbs_cmd_calc"], "to": ["hbs_engine", "hbs_sim", "hbs_engine_client", "hbs_link", "hbs_transport", "hbs_machine_store", "hbs_files", "hbs_run_store", "hbs_cli", "hbs_simhost", "@drivers", "@model", "@ui"] },
+    { "rule": "ADR 0069: the gate tool is linked by no crate (layer tool; it is no part of the product)", "to": ["@tool"], "onlyFrom": [] }
   ],
   "integrationTests": {
     "about": "Design 12 artifact policy: one integration test executable per crate. A listed crate would be an exception; none is listed since hbs_rpc, the last pre-pivot exception, gathered its three targets into tests/hbs_rpc.rs (FU-TOOL).",
@@ -139,9 +145,9 @@
     },
     {
       "name": "spawn",
-      "about": "Design 11 rule 3, first sentence: spawning processes happens only in hbs_rpc (and in the dev-only bounded supervisor of hbs_testkit). Clippy enforces the same rule through clippy.toml, with the lints forbidden (-F) so no attribute can switch them off.",
+      "about": "Design 11 rule 3, first sentence: spawning processes happens only in hbs_rpc (and in the dev-only bounded supervisor of hbs_testkit). Clippy enforces the same rule through clippy.toml, with the lints forbidden (-F) so no attribute can switch them off. The explicit exception of ADR 0069: the gate tool (set tool, hbs_gate) starts the programs the gate runs (cargo, git, cargo-deny, the token helper) by argv, never a .cmd file or a shell; it is excepted here. Its clippy copy without the spawn-ban block comes with the first package whose moved stage starts a program (E-1, which names crates/hbs_gate/clippy.toml in its scope); until then the root clippy.toml still bans Command there.",
       "appliesTo": ["*"],
-      "except": ["@spawn"],
+      "except": ["@spawn", "@tool"],
       "moduleImports": "resolve",
       "ffi": "allow",
       "paths": ["std::process::Command"],

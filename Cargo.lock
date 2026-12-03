@@ -2338,6 +2338,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_gate"
+version = "0.1.0"
+
+[[package]]
 name = "hbs_keymap"
 version = "0.1.0"
 dependencies = [

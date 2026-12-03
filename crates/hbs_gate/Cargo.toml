@@ -1,0 +1,17 @@
+[package]
+name = "hbs_gate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The native gate (ADR 0069): the stages of tools\gate.ps1 move here one package at a time, so that
+# tools\gate.cmd runs the gate from cmd.exe on a PC whose execution policy refuses PowerShell
+# scripts. A tool, not a product executable: no other crate depends on it and the app folder does
+# not hold it (tools/policy/layers.json, layer "tool").
+[[bin]]
+name = "hbs-gate"
+path = "src/main.rs"
+
+[lints]
+workspace = true
