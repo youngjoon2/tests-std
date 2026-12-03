@@ -1,0 +1,7 @@
+# LOAD-6: remaining hbs_cli tests that lean on real time (J175)
+base 916ccfcf9e3c45f76eb0dbbaa0c0133e5af15761
+path crates/hbs_cli/tests/**
+path crates/hbs_cli/src/**
+path crates/hbs_testkit/**
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_testkit.md
