@@ -6,7 +6,9 @@ use gpui::TestAppContext;
 use hbs_workspace::{DocumentId, EditFailure, NavTarget, SaveError};
 use std::{fs, path::Path};
 const CSV: &str = include_str!("../../../../fixtures/s7/csv/wait.csv");
-const HBT: &str = include_str!("../../../../fixtures/s7/csv/wait.hbt");
+/// `wait.hbt` under the slot rules (ADR 0067): the conversion of `wait.csv` writes
+/// `on fail continue` (`fixtures/s13/slot/csv/restated/`).
+const HBT: &str = include_str!("../../../../fixtures/s13/slot/csv/restated/wait.hbt");
 
 fn command(h: &mut AppHarness, id: &str) {
     let shell = scenario::shell(h);
@@ -199,8 +201,8 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     assert_eq!(
         cells,
         [
-            ["2", "1", "1", "Wait", "waitTime=18", "0", "대기", "line 4"],
-            ["3", "1", "2", "Wait", "waitTime=7", "0", "", "line 6"],
+            ["2", "1", "1", "Wait", "waitTime=18", "0", "대기", "line 5"],
+            ["3", "1", "2", "Wait", "waitTime=7", "0", "", "line 7"],
         ]
     );
     scenario::press(&mut h, "ctrl-s");

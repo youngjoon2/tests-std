@@ -42,11 +42,11 @@ fn a_test_case_must_release_each_role_before_its_boundary_in_both_formats() {
     let head = hbs_plan::scenario_csv::HEADER;
     let on = "1,1,Enable,device=main,0,";
     let off = "1,2,Disable,device=main,0,";
-    let script = "uses supply main\ntest 1\n  step 1\n    main.on\n";
+    let script = "uses supply main\ntest 1\n  on fail continue\n  step 1\n    main.on\n";
     let cross = format!("{head}\n{on}\n2,1,Disable,device=main,0,\n");
     let other_role = format!("{head}\n{on}\n1,2,Disable,device=other,0,\n");
     for (from, to, source, line, raw) in [
-        ("test.hbt", Format::Csv, script, 4, "    main.on"),
+        ("test.hbt", Format::Csv, script, 5, "    main.on"),
         ("test.csv", Format::Hbt, cross.as_str(), 2, on),
         ("test.csv", Format::Hbt, other_role.as_str(), 2, on),
     ] {

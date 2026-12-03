@@ -35,16 +35,21 @@ fn hand_grid(
     crate::csv_grid::Grid::converted(&table, doc, lang)
 }
 
-/// The converter's rows of `fixtures/s7/csv/action-event.hbt`, by hand (`action-event.csv`): each
-/// row's six cells and its slot's and its own HBT line (TS-5: not the converter's output).
+/// `fixtures/s7/csv/action-event.hbt` under the slot rules (ADR 0067): the `.hbt` the converter
+/// makes of `action-event.csv` now, restated in `fixtures/s13/slot/csv/restated/`.
+const ACTION_EVENT_HBT: &str =
+    include_str!("../../../../fixtures/s13/slot/csv/restated/action-event.hbt");
+
+/// The converter's rows of [`ACTION_EVENT_HBT`], by hand (`action-event.csv`): each row's six
+/// cells and its slot's and its own HBT line (TS-5: not the converter's output).
 const ACTION_EVENT_ROWS: [([&str; 6], (usize, usize)); 4] = [
-    (["1", "1", "Send", "", "0", ""], (4, 4)),
-    (["1", "2", "Wait", "waitTime=3", "0", ""], (6, 6)),
+    (["1", "1", "Send", "", "0", ""], (5, 5)),
+    (["1", "2", "Wait", "waitTime=3", "0", ""], (7, 7)),
     (
         ["1", "3", "Send", "text=;count=0;flag=false", "0", ""],
-        (8, 8),
+        (9, 9),
     ),
-    (["1", "4", "Receive", "text=pulse", "7", ""], (10, 11)),
+    (["1", "4", "Receive", "text=pulse", "7", ""], (11, 12)),
 ];
 
 /// Package FU3-PLAN (P2): the grid is the converter's rows. Its cells are the converter's
@@ -54,8 +59,7 @@ const ACTION_EVENT_ROWS: [([&str; 6], (usize, usize)); 4] = [
 /// hand values (C-F24 of the independent review of FU3: before, the converter made them).
 #[test]
 fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
-    use hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT;
-    let doc = hbs_text::TextDocument::parse(TEXT_CSV_ACTION_EVENT_HBT.as_bytes()).unwrap();
+    let doc = hbs_text::TextDocument::parse(ACTION_EVENT_HBT.as_bytes()).unwrap();
     let grid = hand_grid(&ACTION_EVENT_ROWS, &doc, hbs_ui::UiLanguage::English);
     assert_eq!(
         grid.rows
@@ -68,14 +72,14 @@ fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
             .collect::<Vec<_>>(),
         [
             (
-                vec!["2", "1", "1", "Send", "", "0", "", "line 4"],
+                vec!["2", "1", "1", "Send", "", "0", "", "line 5"],
                 "1,1,Send,,0,",
-                Some(4)
+                Some(5)
             ),
             (
-                vec!["3", "1", "2", "Wait", "waitTime=3", "0", "", "line 6"],
+                vec!["3", "1", "2", "Wait", "waitTime=3", "0", "", "line 7"],
                 "1,2,Wait,waitTime=3,0,",
-                Some(6)
+                Some(7)
             ),
             (
                 vec![
@@ -86,10 +90,10 @@ fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
                     "text=;count=0;flag=false",
                     "0",
                     "",
-                    "line 8"
+                    "line 9"
                 ],
                 "1,3,Send,text=;count=0;flag=false,0,",
-                Some(8)
+                Some(9)
             ),
             (
                 vec![
@@ -100,10 +104,10 @@ fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
                     "text=pulse",
                     "7",
                     "",
-                    "lines 10–11"
+                    "lines 11–12"
                 ],
                 "1,4,Receive,text=pulse,7,",
-                Some(11)
+                Some(12)
             ),
         ]
     );
@@ -113,15 +117,15 @@ fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
             .map(|r| (r.cells[7].as_str(), r.alternate))
             .collect::<Vec<_>>(),
         [
-            ("line 4", false),
-            ("line 6", true),
-            ("line 8", false),
-            ("lines 10–11", true)
+            ("line 5", false),
+            ("line 7", true),
+            ("line 9", false),
+            ("lines 11–12", true)
         ]
     );
     assert_eq!(
         grid.rows[3].source.as_str(),
-        "within 7 ms full\n  expect input.edge == \"pulse\""
+        "slot 7 ms\n  expect input.edge == \"pulse\""
     );
     assert_eq!(grid.rows[3].mapping.as_str(), "TC 1 · Sequence 4");
     assert_eq!(grid.count, 4);
@@ -345,9 +349,8 @@ fn csv_details_taller_than_their_place_show_the_kit_bar(cx: &mut gpui::TestAppCo
 /// table and the refusal are hand values (C-F24 of the independent review of FU3).
 #[gpui::test]
 fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::TestAppContext) {
-    use hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT;
     use hbs_workspace::scenario_file::{Reason, Refusal};
-    let doc = hbs_workspace::fixtures::snapshot_lf(TEXT_CSV_ACTION_EVENT_HBT);
+    let doc = hbs_workspace::fixtures::snapshot_lf(ACTION_EVENT_HBT);
     let (view, w) = cx.add_window_view(|window, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(window, cx));
         let docs = cx.new(Documents::new);
@@ -366,8 +369,8 @@ fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::Tes
     assert_eq!(
         painted,
         [
-            ["2", "1", "1", "Send", "", "0", "", "line 4"],
-            ["3", "1", "2", "Wait", "waitTime=3", "0", "", "line 6"],
+            ["2", "1", "1", "Send", "", "0", "", "line 5"],
+            ["3", "1", "2", "Wait", "waitTime=3", "0", "", "line 7"],
             [
                 "4",
                 "1",
@@ -376,7 +379,7 @@ fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::Tes
                 "text=;count=0;flag=false",
                 "0",
                 "",
-                "line 8"
+                "line 9"
             ],
             [
                 "5",
@@ -386,7 +389,7 @@ fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::Tes
                 "text=pulse",
                 "7",
                 "",
-                "lines 10–11"
+                "lines 11–12"
             ],
         ]
         .map(|row| row.map(String::from).to_vec())

@@ -2964,7 +2964,7 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 [ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 이 크레이트 몫이다. 넘김의 글은 꾸러미 SLOT-N2, 변환의 글은 SLOT-N3이 구현한다.
 
 - **결과 줄(7.1절)의 새 줄 2f.** 넘긴 슬롯마다(`TestResult::slot_overruns`, 기록 차례) 그 테스트의 줄(2) 바로 뒤에 `[<단계>] 슬롯 시간 넘김: <입력>:<줄> · <넘긴 양> · <늦은 것>` 한 줄이다. `<입력>:<줄>`은 `slot` 줄의 자리(정리 실패의 상세 줄과 같은 꼴), `<넘긴 양>`은 ns를 정확히 나타내는 가장 큰 시간 단위의 값(`2 ms`, `1500 us`), `<늦은 것>`은 `ux.md` 3절의 「슬롯 시간의 낱말」(`줄이 늦음`, `다음 슬롯 준비가 늦음`, `늦게 도착`, `일시 정지`)이다. 영어 출력은 `[<stage>] Slot time overrun: <input>:<line> · <amount> · <cause>`다. 판정 낱말과 종료 코드는 바뀌지 않는다: 넘김만 있는 통과 테스트는 `통과`이고 종료 0이다.
-- **`hbs convert`(23절).** 글은 그대로이고 거부의 세부가 `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」의 셋(`직접 대기가 슬롯의 창을 채움`, `CSV는 실패 뒤에도 다음 슬롯을 돎: on fail continue를 씀`, `블록 자리의 창은 CSV 슬롯이 아님: slot으로 씀`)으로 넓어진다. `Timeout` 머리의 알림 줄(REV-CSV1)은 그대로다.
+- **`hbs convert`(23절).** 글은 그대로이고 거부의 세부가 `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」의 셋(`직접 대기가 슬롯의 창을 채움`, `CSV는 실패 뒤에도 다음 슬롯을 돎: on fail continue를 씀`, `블록 자리의 창은 CSV 슬롯이 아님: slot으로 씀`)으로 넓어진다. `Timeout` 머리의 알림 줄(REV-CSV1)은 그대로다. 구현(꾸러미 SLOT-N3): `convert.rs`는 바뀌지 않았다(글은 `scenario_csv`의 거부 그대로다). 시험은 `tests/convert`의 `external_csv_conventions_and_a_map_of_another_pack_s_type_convert`(사실 자료의 `a2`, `b`, `c`가 이제 엄격히 바뀌어 `fixtures/s13/slot/csv/restated/external/`과 같은 바이트, 초안도 같은 바이트이고 끝 코드 0)와 `the_slot_csv_files_convert_with_the_version_4_map`(프로젝트 팩의 판 4 대응표 파일로 짝 다섯, `wait_over_window`의 두 거부 줄, 대응표 파일 둘의 선언 오류)이다.
 - **내보내기(`hbs export`).** 판 3의 열과 속성은 `hbs_record.md`의 「기록 판 6」이다. 여러 기록의 내보내기는 폴더마다의 바이트 그대로다.
 
 ## 꾸러미 REV-DBG-C: 디버거 팩의 적합성 상대 (계약 변경, ADR 0068)

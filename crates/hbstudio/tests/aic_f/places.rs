@@ -366,8 +366,9 @@ async fn an_exports_target_is_named_by_the_argument_it_was_given(cx: &mut TestAp
     if supervised("aic_f::places::an_exports_target_is_named_by_the_argument_it_was_given") {
         return;
     }
-    // A test the CSV form holds: its test and step titles are the TC# and Sequence numbers.
-    let num: &[u8] = b"test 1\n  step 1\n    wait 12 ms\n";
+    // A test the CSV form holds: its test and step titles are the TC# and Sequence numbers, and
+    // it goes on after a failure (ADR 0067).
+    let num: &[u8] = b"test 1\n  on fail continue\n  step 1\n    wait 12 ms\n";
     let mut o = below(cx, "aic-f-places-export", &[("num.hbt", num)], &[]).await;
     let outside = o.scratch.root().join("outside");
     std::fs::create_dir_all(&outside).unwrap();

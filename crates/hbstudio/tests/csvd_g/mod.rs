@@ -18,7 +18,8 @@ use crate::scenario::{
 use crate::support::{AppHarness, ScratchApp};
 
 const WAIT_CSV: &str = include_str!("../../../../fixtures/s7/csv/wait.csv");
-const WAIT_HBT: &str = include_str!("../../../../fixtures/s7/csv/wait.hbt");
+/// `wait.hbt` under the slot rules (ADR 0067), as `fixtures/s13/slot/csv/restated/` writes it.
+const WAIT_HBT: &str = include_str!("../../../../fixtures/s13/slot/csv/restated/wait.hbt");
 const PACK: &[u8] = include_bytes!("../../examples/uix/csv-pack.toml");
 const PULSE_TYPE: &[u8] = include_bytes!("../../../../fixtures/s7/csv/pulse.type.toml");
 
@@ -30,9 +31,9 @@ const MAP_PING: &str = "version = 1\n\n[[command]]\nnames = [\"Send\"]\nkind = \
 /// The old CSV: a wait the std pack's map converts, and two rows no pack names.
 const OLD_CSV: &str = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Wait,waitTime=5,0,\n1,2,Ping,,0,핑\n1,3,Mystery,a=1,0,\n";
 /// Its draft, by hand.
-const OLD_DRAFT: &str = "test 1\n  step 1\n    wait 5 ms\n  step 2\n    unconverted unresolved '1,2,Ping,,0,핑'\n  step 3\n    unconverted unresolved '1,3,Mystery,a=1,0,'\n";
+const OLD_DRAFT: &str = "test 1\n  on fail continue\n  step 1\n    wait 5 ms\n  step 2\n    unconverted unresolved '1,2,Ping,,0,핑'\n  step 3\n    unconverted unresolved '1,3,Mystery,a=1,0,'\n";
 /// The draft once `Ping` converted again: the slot's line and the `uses` line its role needs.
-const PING_CONVERTED: &str = "uses example.pulse input\ntest 1\n  step 1\n    wait 5 ms\n  step 2\n    # 핑\n    input.write\n  step 3\n    unconverted unresolved '1,3,Mystery,a=1,0,'\n";
+const PING_CONVERTED: &str = "uses example.pulse input\ntest 1\n  on fail continue\n  step 1\n    wait 5 ms\n  step 2\n    # 핑\n    input.write\n  step 3\n    unconverted unresolved '1,3,Mystery,a=1,0,'\n";
 
 /// The example project, the product place with the std pack and the pack `example` whose map is
 /// `map`, the window in English, the folder open.
@@ -222,7 +223,7 @@ fn a_draft_is_marked_shown_refused_to_run_and_converted_again(cx: &mut TestAppCo
     let mut main = h.main_window();
     main.update(|window, cx| {
         steps.update(cx, |v, cx| {
-            v.select_line(line_id(&source_text, 5), window, cx)
+            v.select_line(line_id(&source_text, 6), window, cx)
         })
     })
     .unwrap();
@@ -255,15 +256,15 @@ fn a_draft_is_marked_shown_refused_to_run_and_converted_again(cx: &mut TestAppCo
 
     // Converting `Ping` again while no map names it: the reasons, the text as it was.
     focus_view(&mut h, id);
-    caret_at(&mut h, id, line_start(&source_text, 5) + 4);
+    caret_at(&mut h, id, line_start(&source_text, 6) + 4);
     command(&mut h, "hbstudio.editor.convert_line_again");
     assert_eq!(
         last_notice(&h),
-        "Convert this line again: 5 · Cannot convert (Unresolved: Ping) · 1,2,Ping,,0,핑"
+        "Convert this line again: 6 · Cannot convert (Unresolved: Ping) · 1,2,Ping,,0,핑"
     );
     assert_eq!(text(&h, id).as_bytes(), OLD_DRAFT.as_bytes());
     // A line that is no `unconverted` line.
-    caret_at(&mut h, id, line_start(&source_text, 3));
+    caret_at(&mut h, id, line_start(&source_text, 4));
     command(&mut h, "hbstudio.editor.convert_line_again");
     assert_eq!(
         last_notice(&h),
@@ -279,7 +280,7 @@ fn a_draft_is_marked_shown_refused_to_run_and_converted_again(cx: &mut TestAppCo
             .update(cx, |r, cx| r.reload(cx))
     });
     h.settle();
-    caret_at(&mut h, id, line_start(&source_text, 5) + 4);
+    caret_at(&mut h, id, line_start(&source_text, 6) + 4);
     command(&mut h, "hbstudio.editor.quick_fix");
     assert_eq!(menu_labels(&h, id), ["Convert this line again"]);
     press(&mut h, "enter");
@@ -296,11 +297,11 @@ fn a_draft_is_marked_shown_refused_to_run_and_converted_again(cx: &mut TestAppCo
 
     // `Mystery` still does not convert: its reasons, the text as it was.
     let converted = text(&h, id);
-    caret_at(&mut h, id, line_start(&converted, 9) + 4);
+    caret_at(&mut h, id, line_start(&converted, 10) + 4);
     command(&mut h, "hbstudio.editor.convert_line_again");
     assert_eq!(
         last_notice(&h),
-        "Convert this line again: 9 · Cannot convert (Unresolved: Mystery) · 1,3,Mystery,a=1,0,"
+        "Convert this line again: 10 · Cannot convert (Unresolved: Mystery) · 1,3,Mystery,a=1,0,"
     );
     assert_eq!(text(&h, id).as_bytes(), PING_CONVERTED.as_bytes());
 
@@ -359,7 +360,7 @@ fn a_draft_is_marked_shown_refused_to_run_and_converted_again(cx: &mut TestAppCo
 
     // The last line written in `.hbt`: no mark.
     let converted = text(&h, id);
-    let line = converted.line(line_id(&converted, 9)).unwrap().content;
+    let line = converted.line(line_id(&converted, 10)).unwrap().content;
     let revision = crate::scenario::snapshot(&h, id).revision;
     h.read(|a, _| a.models().documents().clone())
         .update(&mut h.cx, |d, cx| {

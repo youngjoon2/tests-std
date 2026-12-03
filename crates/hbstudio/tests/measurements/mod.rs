@@ -419,7 +419,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
     // Source editing timings above use their original document and editor.
     use hbs_workspace::scenario_file::{Format, convert};
     let mut csv = String::from(hbs_plan::scenario_csv::HEADER);
-    let mut hbt = String::from("test 1\n");
+    let mut hbt = String::from("test 1\n  on fail continue\n");
     for i in 1..=4_999 {
         csv.push_str(&format!("\n1,{i},Wait,waitTime=1,0,"));
         hbt.push_str(&format!("  step {i}\n    wait 1 ms\n"));
