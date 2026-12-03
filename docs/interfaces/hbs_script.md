@@ -1229,3 +1229,71 @@ impl UnconvertedReason {
 ### 31.5 시험
 
 `tests/unconverted`: 이유 낱말의 철자와 차례, 머리가 키워드가 아님, 자리(받는 아홉 곳, 받지 않는 일곱 곳), 꼴의 거절(아홉), 원문의 따옴표·주석·`''`, 토큰, 표준 표기, 그리고 한 줄짜리 CSV 행이면 무엇이든(따옴표 두 종류, `,`, `#`, `=`, 양 끝 공백, 탭, ASCII 밖 글자) 원문 값이 그 행과 바이트로 같다는 속성 시험이다.
+
+## 32. 슬롯의 꼴 (계약 변경 SLOT-C, ADR 0067)
+
+step의 머리 줄 `slot W`, 순서 기대의 자식 줄 `then C`, 끝 읽기 `expect C at end`다(설계 6.2·6.4·6.5·6.6절, [ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)). 뜻(시간, 격자, 자리 대기, 넘김의 경고)은 계획과 엔진의 것이다([hbs_plan.md](hbs_plan.md), [hbs_engine.md](hbs_engine.md)의 「SLOT-C」). 이 크레이트는 글로 보이는 꼴과 자리만 본다. 구현은 꾸러미 SLOT-N1(G 차선: `Keyword`의 짝이 `hbs_workspace`에 있다, ADR 0056 결정 2)이다.
+
+### 32.1 표면
+
+이 꾸러미(SLOT-C)가 둔 것:
+
+```rust
+pub mod slot {                                   // hbs_script::slot
+    pub const SLOT: &str = "slot";
+    pub const THEN: &str = "then";
+    pub const AT_END: [&str; 2] = ["at", "end"];
+    pub struct Slot { pub length: Spanned<ValueExpr> }   // `slot W`의 값. 시간인지, 0보다 큰지는 계획의 물음(`slot-length`)
+}
+```
+
+SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식과 짝짓는 `match`가 깨진다. 기록 판 5의 전례):
+
+- `Keyword::Slot`(`Step` 뒤), `Keyword::Then`(`Expect` 뒤): 설계 6.2의 차례이고 33개다. `hbs_catalog`의 `KEYWORD_ENTRIES`와 `hbs_workspace`의 작성 목록이 같은 변경에서 짝을 더한다([hbs_catalog.md](hbs_catalog.md)의 「SLOT-C」).
+- `NodeKind::Slot(slot::Slot)`, `NodeKind::Then(Judge)`.
+- `Judge::at_end: Option<ByteRange>`: 낱말 `at end`의 범위(`at`의 처음부터 `end`의 끝). `expect` 줄에만 선다.
+- `ScriptKind`의 세 갈래(32.4절)와 그 글.
+
+### 32.2 꼴
+
+- `slot W`: `slot`과 값 하나(18.3절의 값: 양, 수, `$` 참조). 그 뒤에 조각이 남거나 값이 없으면 `Broken`, `line-invalid`다.
+- `then C`: `then`과 조건 하나(16절의 조건). 조건 뒤에 `for`가 오면 `line-invalid`다(순서 기대에 `for`는 없다). 조건 뒤의 낱말 `then`은 지금처럼 `then-reserved`다.
+- `expect C at end`: `expect` 줄의 조건 뒤에서 줄의 마지막 두 토큰(줄 끝 주석 앞)이 정확히 `at`, `end`이면 끝 읽기다. 그 밖의 자리의 `at`은 지금처럼 읽힌다(값 뒤의 단위 낱말일 수 있다: `== 1 at at end`의 앞 `at`은 단위다). `for D`와 함께 쓰면 `line-invalid`, `always`·`never`·`watch`·`wait until` 뒤의 `at end`도 `line-invalid`다.
+
+### 32.3 자리
+
+- `slot` 줄은 `step` 줄의 첫 자식이다(앞에 주석 줄만 올 수 있다). 다른 자리(`step`의 둘째 줄 이후, 두 번째 `slot`, `step` 밖)는 `Broken`, `slot-not-first`다.
+- `slot` 줄의 자식은 `expect`, `always`, `never`, `let`(19.1절의 창의 자식과 같다)과 그 아래의 `then` 줄이다. 다른 줄은 `child-not-allowed`다(`slot` 아래의 동작 줄). 사람의 줄은 이 크레이트가 보지 않는다(`ask-in-slot`, `operator-in-slot`은 그룹을 펼쳐야 알므로 계획의 종류다).
+- `then` 줄은 `within`이나 `slot` 아래의 `for` 없고 `at end` 없는 `expect` 줄의 자식이다. 그 밖은 `then-needs-expect`다. `then` 줄은 자식을 갖지 않는다(`child-not-allowed`). 사건인지 레벨인지는 계획이 본다(`then-needs-event`).
+- `expect … at end`는 `slot` 줄의 자식이다. `within` 아래나 창 밖이면 `at-end-needs-slot`이다.
+- `slot` 줄만 있는 `step`은 빈 블록(`empty-block`)이 아니다.
+
+### 32.4 진단 (20절의 표에 SLOT-N1이 더함)
+
+| 종류 | 층 | 심각도 | 줄 | 범위 |
+|---|---|---|---|---|
+| `slot-not-first` | `structure` | `error` | `Broken` | `Node::range` |
+| `then-needs-expect` | `structure` | `error` | `Broken` | `Node::range` |
+| `at-end-needs-slot` | `structure` | `error` | `Broken` | 낱말 `at end`의 범위 |
+
+`Broken`인 머리 줄 아래의 줄은 지금처럼 `Uninterpreted`다.
+
+### 32.5 토큰, 표준 표기, 개요, 편집
+
+- `tokens`(26.1절): `slot`, `then`은 `Keyword`, `at`과 `end`는 `for`처럼 줄 안의 낱말 클래스다.
+- `format`(25절): `slot 10 ms`(값은 띄움, 설계 6.3), `then` 줄은 조건의 표준 표기, `at end`는 조건 뒤에 공백 하나씩이다.
+- `outline`: `slot` 줄은 항목이 아니다(그 step의 항목에 속한다).
+- 편집(23·24절): 삽입 규칙은 `slot`을 `step`의 첫 자식 자리에만, `then`을 창의 사건 `expect` 아래에만 받는다. 검토 단위(설계 6.10)는 그대로 step이다.
+
+### 32.6 이 단계 (SLOT-C 뒤, SLOT-N1 전)
+
+해석기는 새 꼴을 아직 읽지 않는다. `slot` 줄과 `then` 줄은 `unknown-keyword`(머리 낱말의 범위)이고, `Broken`인 `slot` 줄 아래의 줄은 `Uninterpreted`다. `at end`가 든 줄은 지금의 꼴 규칙대로 읽힌다. 새 진단 셋과 `Keyword`의 두 갈래는 없다.
+
+### 32.7 손 기준과 시험
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s13/slot/syntax/slot.hbt` | `hbt 1` | 모든 꼴: 슬롯 셋(사건 기대 둘과 동작, 유지만 하는 슬롯, 격자로 잇닿은 슬롯), 순서 기대 둘(`slot` 아래, `within` 아래, `0x100`과 `256`), 같은 열쇠의 `never`, `let`, 끝 읽기, `always`, `for`, 주석. SLOT-N1의 무손실 왕복과 노드의 기준 |
+| `fixtures/s13/slot/syntax/refused.hbt`, `refused.diag` | `hbt 1`, `hbs-diag 1` | 32.4절의 세 종류(`slot-not-first` 셋: 본문의 `slot`, 둘째 줄의 `slot`, 두 번째 `slot`)와 `slot` 아래 동작 줄의 `child-not-allowed`. `parse`의 진단 전부다 |
+
+- 이 꾸러미의 시험: `src/slot.rs`의 `the_slot_words_are_the_contracts`, `tests/slot_stage`의 `the_parser_of_this_stage_refuses_each_new_head_line_only`(32.6절: `slot.hbt`의 `slot`·`then` 줄마다 `unknown-keyword` 하나, 다른 진단 없음). SLOT-N1이 이 시험을 노드와 `refused.diag`의 시험으로 바꾼다.

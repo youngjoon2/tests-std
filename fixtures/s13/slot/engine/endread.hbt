@@ -1,0 +1,11 @@
+uses can BUS_A
+uses can BUS_B
+test End read
+  step 1
+    slot 10 ms
+      expect BUS_B.state == on at end
+      expect BUS_B.state == on
+    BUS_A.send id=0x100 data=hex"01"
+  step 2
+    slot 10 ms
+    BUS_A.send id=0x101 data=hex"01"

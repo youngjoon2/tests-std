@@ -1,0 +1,9 @@
+uses can BUS_A
+uses can BUS_B
+test Ordered
+  step 1
+    slot 20 ms
+      expect BUS_B.frame id=0x100 == hex"01"
+        then BUS_B.frame id=0x100 == hex"02"
+      never BUS_B.frame id=0x100
+    BUS_A.send id=0x300 data=hex"00"

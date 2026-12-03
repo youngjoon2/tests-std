@@ -1814,3 +1814,61 @@ pub fn time_header(csv: &TextDocument) -> Option<TimeHeader>;
 
 - **구현.** `complete.rs`의 `commands`(코드 명령 후보), `call_arguments`, `call_source`(값의 `call`의 인자와 비교 값), `arguments_of`·`followed`·`written_type`(따르는 차원), `call_type`(`let`의 타입), `place_fits`(`quantity` 자리의 맞음). `form.rs`의 `called`(`call` 줄과 `let`의 `call`).
 - **시험.** `tests/scenarios/binding/calc_g/`(손 계산 선언 `lab.diff`·`lab.bits`·`lab.capture`, 출력이 둘인 `lab.split`: `calc/`의 레지스트리): `a_call_names_the_code_commands_and_a_value_those_of_one_output`, `a_calls_arguments_and_their_units_follow_the_declaration`, `the_value_an_expect_compares_a_call_with_has_its_outputs_type`, `a_let_of_a_call_has_its_outputs_type`, `the_form_of_a_let_of_a_call_is_the_calls`. 기준 표 `fixtures::completion_cases()`는 그대로다(데모와 std 레지스트리에는 코드 명령이 없어 그 표의 답이 바뀌지 않는다).
+
+## SLOT-C · 슬롯, 순서 기대, 끝 읽기의 계획 (계약 변경 SLOT-C, ADR 0067)
+
+[ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 계획 몫이다(설계 6.5·6.6절). 꼴은 [hbs_script.md](hbs_script.md) 32절, 시간의 규칙은 [hbs_engine.md](hbs_engine.md)의 「SLOT-C」, CSV는 [scenario-csv.md](scenario-csv.md)의 「슬롯 시간과 순서 기대, 대응표 판 4」다. 결합과 투영은 꾸러미 SLOT-N1, `scenario_csv`는 SLOT-N3이 구현한다.
+
+### 표면
+
+이 꾸러미(SLOT-C)가 둔 것(`hbs_plan::step_slot`, 계약 25의 평범한 자료):
+
+```rust
+pub struct StepSlot { pub source: SourceMap, pub length: PlanValue, pub anchor: PlannedAnchor, pub entries: Vec<SlotEntry> }
+pub enum PlannedAnchor { Start, Grid }                                      // + Copy
+pub enum SlotEntry { Observer(Observer), Ordered(OrderedExpect), EndRead(EndRead), Let(PlanLet) }
+pub struct OrderedExpect { pub key: ObservedKey, pub lines: Vec<Observer> }  // 머리 줄이 먼저, 그다음 then 줄
+pub struct EndRead { pub step: StepRef, pub source: SourceMap, pub observation: Observation }
+pub struct ObservedKey { pub role: Name, pub reading: Name, pub filters: Vec<(Name, PlanValue)> }
+pub enum StepSlotError { NotInThisStage }                                   // SLOT-N1이 없앤다
+pub fn observed_key(reading: &ObservedReading) -> Result<ObservedKey, StepSlotError>;   // 골격
+```
+
+SLOT-N1이 더하는 것(지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨진다): `PlanStep::slot: Option<StepSlot>`, `WindowEntry::Ordered(OrderedExpect)`(`within` 아래의 순서 기대), `PlanKind`의 일곱 갈래(아래), 투영의 슬롯(아래), `observed_key`의 본문.
+
+### 결합
+
+- **`slot` 줄.** `W`는 시간 값이다(값 자리의 시간과 같은 규칙: 리터럴, `$dut.` 값, 실행이 채우는 이름). 알려진 값이 0이면 `slot-length`다. 시간이 아니면 지금의 값 진단이다.
+- **기준점(`PlannedAnchor`).** 같은 노드 목록(테스트 본문, 그룹 본문, 반복의 본문)에서 바로 앞 노드가 `slot`이 있는 `step`이면 `Grid`, 아니면 `Start`다. 테스트의 첫 step, 반복의 본문의 첫 step(회차마다 다시 시작, 가정 A6)은 `Start`다. 실제 기준점(넘김 뒤, 끝 읽기 뒤, 일시 정지 뒤)은 엔진이 정한다.
+- **아래 줄.** 판정 줄과 `let`은 창의 줄과 같은 규칙으로 묶는다(`Observer`, `PlanLet`). `then` 줄들과 그 머리 줄은 `OrderedExpect` 하나가 되고 `key`는 머리 줄의 열쇠다. 끝 읽기는 `EndRead`이고 관측은 레벨이다.
+- **열쇠(`observed_key`).** 사건 읽기의 (역할, 읽기, 타입이 `filter`로 선언한 인자의 값). 인자는 읽기의 선언 차례다. 값은 해석한 값으로 견준다: `0x100`과 `256`은 같고, `$dut.` 값은 읽은 값으로 견주며, 실행이 채우는 이름은 같은 이름끼리만 같다.
+- **시간선(투영).** `ProjectedKind::Step`이 슬롯을 지닌다: 길이(`Length`), `PlannedAnchor`, 판정 표지(`ProjectedMark`: 순서 기대의 자리 k와 끝 읽기를 가르는 갈래를 `MarkMode`에 더함). 잇닿은 슬롯의 사슬에서 k번째 슬롯은 사슬의 첫 슬롯의 시작에서 앞 슬롯들의 W 합만큼 뒤다. 슬롯 step의 동작 눈금은 그 레인 안에 선다. 길이를 모르면(`$`의 값) `Length::Unknown(LengthUnknown::Slot(...))`이다.
+- **계획 글(5절).** `step` 노드 아래 첫 줄로 `step_slot ` 값 ` ` (`start` | `grid`) 자리, 그 아래 슬롯의 줄: 판정(5절의 꼴), 순서 기대는 머리 판정 줄 아래 `then ` 관측 자리, 끝 읽기는 `expect ` 관측 ` at end` 자리, `let`. `within` 아래의 순서 기대도 같은 `then` 줄이다. 판은 `hbs-plan 1` 그대로다(슬롯이 없는 계획의 바이트는 바뀌지 않는다).
+
+### 진단 (4.12절의 표에 SLOT-N1이 더함)
+
+| 종류 | 심각도 | 언제 | 범위 |
+|---|---|---|---|
+| `slot-length` | error | `slot`의 알려진 길이가 0이다 | 길이 값의 범위(수와 단위) |
+| `slot-overrun` | error | step 맨 위(반복과 `call` 밖) `wait D` 줄들의 알려진 D 합이 알려진 W 이상이다. 실제 시계에서 반드시 넘긴다. 실행이 채우는 값이 하나라도 있으면 보지 않는다 | `slot` 줄의 길이 값의 범위 |
+| `then-other-source` | error | `then` 줄의 열쇠가 머리 줄의 열쇠와 다르다 | `then` 줄의 원천(`역할.읽기`와 인자들) |
+| `then-needs-event` | error | 순서 기대의 읽기가 레벨이다 | `then` 줄의 원천 |
+| `at-end-needs-level` | error | 끝 읽기의 읽기가 사건이다 | `expect` 줄의 원천 |
+| `ask-in-slot` | error | `slot`이 있는 step의 줄(반복 안 포함), 또는 그 step에서 부른 그룹이 줄 차례로 처음 가진 사람의 줄이 `ask`인 `call` 줄(`ask-while-watching`과 같은 규칙) | 그 줄의 노드 범위 |
+| `operator-in-slot` | error | `ask-in-slot`과 같고 사람의 줄이 `operator`다 | 그 줄의 노드 범위 |
+
+모두 결합 층(`binding`)이다. 그 줄에는 노드가 없다.
+
+### 이 단계 (SLOT-C 뒤, SLOT-N1 전)
+
+해석기가 새 줄을 읽지 않으므로(`hbs_script.md` 32.6절) 계획에 슬롯은 없고 일곱 종류는 나지 않는다. `observed_key`는 `NotInThisStage`다.
+
+### 손 기준과 시험
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s13/slot/syntax/plan-refused.hbt`, `plan-refused.diag` | `hbt 1`, `hbs-diag 1` | 일곱 종류의 사례(역할은 `can` 둘). `plan-refused.diag`는 그 파일의 결합 진단 전부다 |
+| `fixtures/s13/slot/plan/slot.timeline` | `hbs-slot-plan 1` | `syntax/slot.hbt`의 슬롯 step마다: 테스트 줄, `slot` 줄, W, 기준점, 사슬 안의 구간 |
+| `fixtures/s13/slot/project/duts/gw.dut.toml` | `schema = 1` | 사실 자료 A.4의 DUT(역할 `BUS_A`·`BUS_B`·`BUS_C`, 타입 std `can`) |
+
+- 이 꾸러미의 시험: `tests/slot_skeleton`의 `the_key_rule_is_a_skeleton`(골격의 답), `the_hand_plan_timeline_is_the_hand_files`(손 시간선이 손 파일의 `slot` 줄과 길이를 가리키고 격자 구간이 앞 구간의 끝에서 시작함). SLOT-N1이 앞의 것을 열쇠의 사례로 바꾸고, 계획의 시간선을 `slot.timeline`과 견주는 시험과 일곱 종류의 시험을 쓴다.

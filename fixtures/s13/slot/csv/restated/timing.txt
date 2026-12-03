@@ -1,0 +1,4 @@
+hbs-csv-timeline 2
+1/2 start=0 slot=- waits=12,8 end=20
+2/1 start=20 slot=100 waits=50 end=120
+2/2 start=120 slot=- waits=9 end=129

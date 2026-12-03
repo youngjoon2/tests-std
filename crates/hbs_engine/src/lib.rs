@@ -40,6 +40,8 @@ mod safety;
 mod session;
 mod session_run;
 mod sim_safety;
+// The time rules of a step's slot (contract change SLOT-C, ADR 0067): skeletons.
+pub mod slot;
 mod stream;
 mod target;
 mod value;

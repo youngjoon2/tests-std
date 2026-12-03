@@ -1,0 +1,7 @@
+uses example.bench main
+test 1
+  on fail continue
+  step 1
+    main.pulse width=10ms
+  step 2
+    main.pulse width=100ms

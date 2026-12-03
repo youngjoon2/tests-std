@@ -11,7 +11,7 @@ main `20eff48` 기준. 개수는 이 커밋에서 `git ls-files`로 센 것이�
 | [io.md](io.md) | IO 계층, 창 없는 실행 파일, 개발 전용 [`hbs_testkit`](io.md#hbs_testkit), 데이터 폴더 |
 | [app.md](app.md) | 모델 계층, UI 계층, 조립 [`hbstudio`](app.md#hbstudio) |
 
-열 크레이트의 `src`는 합쳐서 238개 파일, 102,907줄이다(계약 변경 KEY-C가 들인 열한째 `hbs_keymap`은 따로 센다). 절의 차례는 의존의 층 차례다(`AGENTS.md` 5절 1번). 끝의 넷(`hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug`)은 같은 다섯째 층이다.
+열 크레이트의 `src`는 합쳐서 249개 파일, 110,450줄이다(계약 변경 SLOT-C가 main `d29a2b4e`에 새 파일 넷을 더한 트리로 다시 셌다. 계약 변경 KEY-C가 들인 열한째 `hbs_keymap`은 따로 센다). 크레이트 머리 표의 `src` 칸 가운데 `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_plan`, `hbs_engine`, `hbs_record`도 같은 트리로 다시 셌다. 절의 차례는 의존의 층 차례다(`AGENTS.md` 5절 1번). 끝의 넷(`hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug`)은 같은 다섯째 층이다.
 
 ## 순수 계층의 공통 사항
 
@@ -159,7 +159,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_schema` | 순수, 둘째 층 | 없음 | [hbs_schema.md](../../interfaces/hbs_schema.md)(계약 14) | 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 | 16개, 3,488줄 |
+| `crates/hbs_schema` | 순수, 둘째 층 | 없음 | [hbs_schema.md](../../interfaces/hbs_schema.md)(계약 14) | 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 | 16개, 3,493줄 |
 
 ### 의존
 
@@ -221,7 +221,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_script` | 순수, 셋째 층 | 없음 | [hbs_script.md](../../interfaces/hbs_script.md)(계약 15, 22) | `.hbt` 구문을 명령 지식 없이 깊이 상한 `MAX_DEPTH`까지 해석, 조건 문법, 구조 편집 | 18개, 10,050줄 |
+| `crates/hbs_script` | 순수, 셋째 층 | 없음 | [hbs_script.md](../../interfaces/hbs_script.md)(계약 15, 22) | `.hbt` 구문을 명령 지식 없이 깊이 상한 `MAX_DEPTH`까지 해석, 조건 문법, 구조 편집 | 19개, 10,096줄 |
 
 ### 의존
 
@@ -244,6 +244,7 @@ flowchart TD
 | `edit.rs` | 구조 편집: 노드와 함께 움직이는 줄, 끼워 넣기, 형제 옮기기, 편집 계획. 패치만 내고 적용하지 않는다. 나올 글을 다시 해석해 뜻이 달라지거나 새 지적이 생기면 거부한다 | `block_of`, `edit`, `EditOp`, `EditPlan`, `EditRefusal`, `insert_at`, `insertion_rules`, `move_sibling`, `review_blocks` | 22, 23, [루트 삽입과 복제](../../interfaces/hbs_script.md#루트-삽입과-복제-계약-2223-확장-adr-0037) |
 | `fix.rs` | 빠른 수정이 있는 지적의 수정. 지적 하나에 수정 하나, 패치로 | `quick_fix`, `FixRefusal` | 24 |
 | `standard.rs` | 표준 표기. 제목, 주석, 빈 줄, 따옴표 안, 수의 철자, BOM, 줄 끝은 그대로 둔다 | `format`, `FormatRefusal` | 25 |
+| `slot.rs` | 슬롯의 꼴의 낱말과 머리 줄의 값(계약 변경 SLOT-C, ADR 0067). 해석기는 아직 새 줄을 읽지 않는다: 노드, 키워드, 진단은 SLOT-N1이 더한다 | `slot::SLOT`, `slot::THEN`, `slot::AT_END`, `slot::Slot` | 32 |
 | `view.rs` | 레지스트리에 묻지 않고 편집기가 보이는 것: 토큰 부류와 개요 | `tokens`, `Token`, `TokenClass`, `outline`, `OutlineItem`, `OutlineKind` | 26 |
 | `fixtures/`: `mod.rs`, `builder.rs`, `corpus.rs`, `scenarios.rs`, `stage2.rs` | 손 fixture(기능 `fixtures`). 말뭉치 파일을 싣고, 손 빌더로 그 파일의 문서와 스크립트를 짓는다. 빌더는 해석기가 아니다: 선언한 토큰이 그 자리에 있는지만 본다 | `ScriptBuilder`, `token`, `line_id`, `condition`, `document_pass`, `DIAG_CASES`, `S2_DIAG_CASES`, `FIX_CASES` | 12.2, 27.2 |
 
@@ -269,6 +270,7 @@ flowchart TD
 | `test_files/`, `lossless/`, `s2_files/`, `s2_scenarios/` | 말뭉치 파일의 바이트 성질(TS-8)과 다이제스트, 설계 글과의 대조 |
 | `diag/`, `s2_diag/`, `reference/` | 진단 말뭉치(`.diag`)의 꼴과 `parse`가 내는 진단 |
 | `unconverted/` | CSV 초안의 줄(꾸러미 CSVD): 이유 낱말, 자리, 꼴의 거절, 토큰, 표준 표기, 원문이 CSV 행과 같다는 속성 시험 |
+| `slot_stage/` | 슬롯의 꼴(계약 변경 SLOT-C): 이 단계의 해석기가 손 기준 `slot.hbt`의 새 머리 줄마다 `unknown-keyword` 하나만 낸다. SLOT-N1이 노드의 시험으로 바꾼다 |
 | `condition/`, `conditions_read/` | 조건 fixture와 `parse_condition` |
 | `rules/` | 계약의 규칙 하나씩 |
 | `properties/`(파일 셋) | 아무 글에 대한 `parse`, `parse_condition`, `tokens`의 성질 |
@@ -284,7 +286,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_catalog` | 순수, 셋째 층 | 없음 | [hbs_catalog.md](../../interfaces/hbs_catalog.md)(계약 17, 24, 26의 몫) | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | 33개, 13,731줄 |
+| `crates/hbs_catalog` | 순수, 셋째 층 | 없음 | [hbs_catalog.md](../../interfaces/hbs_catalog.md)(계약 17, 24, 26의 몫) | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | 33개, 13,960줄 |
 
 ### 의존
 
@@ -485,7 +487,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_plan` | 순수, 넷째 층 | 없음 | [hbs_plan.md](../../interfaces/hbs_plan.md)(계약 43, 25) | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | 54개, 26,277줄 |
+| `crates/hbs_plan` | 순수, 넷째 층 | 없음 | [hbs_plan.md](../../interfaces/hbs_plan.md)(계약 43, 25) | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | 55개, 26,546줄 |
 
 ### 의존
 
@@ -523,6 +525,7 @@ flowchart TD
 | `projection.rs` | 테스트 파일 하나의 투영: 화면이 그리는 카드와 타임라인. 반복을 펼치지 않고, 계획이 모르는 길이를 만들지 않는다. 값은 계획의 값이고 측정이 아니다 | `project`, `Projection`, `TestProjection`, `Projected`, `Lane`, `Length`, `LengthUnknown`, `ProjectionError` | 18.4 |
 | `reach.rs` | 입력의 `call` 줄이 닿는 팩 그룹 파일. 명령줄과 앱이 이 함수 하나를 부른다 | `reached_pack_groups`, `ReachedGroups`, `OfferedGroup`, `ReachError` | 18.5 |
 | `settings.rs` | 벤치 장비의 `settings`와 DUT 역할의 `target`을 드라이버의 매개변수 스키마에 대는 검사. 고치거나 깎거나 버리지 않는다 | `check_device`, `check_target`, `check_table`, `DriverSchema`, `DeviceCheck`, `KeyState` | 18.6 |
+| `step_slot.rs` | step의 슬롯의 계획 자료(계약 변경 SLOT-C, ADR 0067): 길이와 계획의 기준점, 슬롯 아래 줄, 순서 기대와 그 보는 열쇠, 끝 읽기. 결합과 `observed_key`의 본문은 SLOT-N1(골격 `NotInThisStage`) | `step_slot::StepSlot`, `PlannedAnchor`, `SlotEntry`, `OrderedExpect`, `EndRead`, `ObservedKey`, `observed_key` | 「SLOT-C」 |
 | `descriptor.rs`와 `descriptor/`: `check.rs`, `parameters.rs`, `simulation.rs`, `templates.rs`, `vendor.rs` | 기술 파일 선언과 벤더 호출의 호스트 쪽 타입 검사. 드라이버 프로세스에는 레지스트리가 없다. `check.rs`가 본 검사, `parameters.rs`가 값과 타입의 맞음, `simulation.rs`가 `[sim]`, `templates.rs`가 템플릿의 자리 이름과 필드, `vendor.rs`가 벤더 제공자 | `validate_descriptor`, `DescriptorValidation`, `TypedPlaceholder`, `bind_vendor_call`, `BoundVendor`, `VendorBindingError` | 19 |
 | `impact.rs`, `impact/discharge.rs` | 따로 묶은 두 계획의 읽기 전용 비교(제안 검토). 반복은 횟수를 곱하고 펼치지 않는다. `discharge.rs`는 역할마다의 방전 대기 구간 | `impact::compare_plans`, `impact::PlanImpact`, `impact::Impact`, `impact::ImpactKind`, `impact::ImpactInput` | [제안에서 달라진 계획](../../interfaces/hbs_plan.md#제안에서-달라진-계획-6단계-계약-25) |
 | `scenario_csv/`: `mod.rs`, `cells.rs`, `draft.rs`, `forward.rs`, `reverse.rs`, `state.rs`, `values.rs` | `.hbt`와 여섯 칸 테스트 CSV 사이의 변환. `forward.rs`는 CSV → `.hbt`(엄격한 변환과 초안이 함께 쓰는 슬롯: `operations`, `shape`), `draft.rs`는 CSV 초안과 변환 안 된 줄의 다시 변환(꾸러미 CSVD: `draft`, `reconvert`, `unconverted_lines`), `reverse.rs`는 `.hbt` → CSV(변환 안 된 줄은 그 줄이 원인, 판 2의 `call`·상수·범위), `cells.rs`는 칸 읽기와 쓰기, `values.rs`는 값과 대응(판 2의 낱말·단위·상수), `state.rs`는 끝에 쥔 자원 견주기(`Effect`, 초안의 `hold` 줄). 꾸러미 REV-CSV1(ADR 0066): `cells.rs`가 머리 `Timeout`(`time_header`, `TimeHeader`)과 번호 0·`0x`를 읽고, `forward.rs`가 `[roles]`의 철자(`spelled_role`, `Spellings`)와 충돌 세부의 팩(`lookup_problem`)을, `values.rs`가 없는 타입의 `Declaration`을 맡는다. `Format::csv_table`은 `.hbt`의 CSV 꼴을 행(`CsvRow`: CSV 줄, 레코드, 인용 전의 셀 여섯, 슬롯 줄과 자기 줄)의 `CsvTable`로 주고, `convert`는 그 `text()`다. 거부 이유의 낱말은 `Reason::label` 한 표이고 세부는 `Refusal::detail_in`이다. `Reason::Unmapped`(대응 없음)는 줄이 풀리지만 팩이 CSV 꼴을 선언하지 않은 것이고, `Unresolved`는 이름이 선언되지 않은 것뿐이다(꾸러미 FU3-PLAN, main `fd9a222`, 판정 J47). 뒤에 바뀜(검토 BB3-FN의 F1, 꾸러미 BB3-FIX-FN): `.hbt` → CSV는 대응표를 보기 전에 줄이 풀리는지 본다. `values.rs`의 `declared`가 `reverse_map` 앞에서 역할 타입의 동작·읽기와 인자 이름을 보고, 선언 없는 동작은 `Unresolved`(세부 `역할.동작`), 선언 없는 인자는 `Unresolved`(세부 `역할.동작 · 인자`)다. 대응의 유무와 상관없다. `Unmapped`는 선언된 줄에만 남는다(시험 `tests/scenario_csv/mod.rs`의 `an_undeclared_member_or_argument_is_unresolved_whatever_the_map`) | `scenario_csv::convert`, `scenario_csv::Format`, `Format::csv_table`, `scenario_csv::CsvTable`, `scenario_csv::CsvRow`, `scenario_csv::Refusal`, `scenario_csv::Reason`, `scenario_csv::HEADER`, `scenario_csv::draft`, `scenario_csv::reconvert`, `scenario_csv::unconverted_lines`, `scenario_csv::unconverted_label` | [테스트 CSV 변환의 Rust 표면](../../interfaces/hbs_plan.md#테스트-csv-변환의-rust-표면) |
@@ -570,7 +573,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_engine` | 순수, 다섯째 층 | 없음(엔진 프로세스 `hbs.exe engine`은 [`hbs_cli`](io.md#hbs_cli)가 이 상태 기계를 몬다) | [hbs_engine.md](../../interfaces/hbs_engine.md)(계약 21의 엔진 몫, 29d, 32a), [safety-gate.md](../../interfaces/safety-gate.md)(32a의 관문 목록) | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | 28개, 22,216줄 |
+| `crates/hbs_engine` | 순수, 다섯째 층 | 없음(엔진 프로세스 `hbs.exe engine`은 [`hbs_cli`](io.md#hbs_cli)가 이 상태 기계를 몬다) | [hbs_engine.md](../../interfaces/hbs_engine.md)(계약 21의 엔진 몫, 29d, 32a), [safety-gate.md](../../interfaces/safety-gate.md)(32a의 관문 목록) | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | 29개, 22,593줄 |
 
 ### 의존
 
@@ -605,6 +608,7 @@ flowchart TD
 | `journal.rs` | 통전 기록부의 의도: 가드 호출보다 먼저 남긴다. 확인은 RPC id와 무관하다 | (내부) `Journal`, `Authorization` | 17.10 |
 | `ladder.rs` | 연결마다 한도 있는 안전 순서(사다리). 모든 전이가 호스트 사실 하나를 소비한다. 종료·재시작 걸음의 기한 뒤에 빚진 답(늦은 결과)을 기다려 받는다(`Phase::Late`, `Phase::Closing`). 어댑터를 끝내고 다시 열지 못한 접속점은 뒤 회차에 보내지 않고 닫는다(`close_gone_lanes`, 장비의 `adapter_gone`) | (내부) `Safety` | 17.9, 17.9.1 |
 | `sim_safety.rs` | 시뮬레이터 세션에서 동적 해제가 같은 저장 계획 경계를 쓴다 | (내부) `StoredPlan`, `Deferred` | 17.9 |
+| `slot.rs` | 슬롯의 시간 규칙(계약 변경 SLOT-C, ADR 0067): 기준점(격자), 넘김과 늦은 것, 순서 기대의 자리 대기. 순수 함수 셋의 골격(`NotInThisStage`)이고 걷기는 아직 부르지 않는다. 본문은 SLOT-N2 | `slot::slot_start`, `slot::slot_overrun`, `slot::place_ordered`, `slot::PreviousSlot`, `slot::SlotFacts`, `slot::Placement` | 「SLOT-C」 |
 | `safe_order.rs` | 연결마다 끝 교환 하나로 역할 순서가 서는지. 시뮬레이션 호스트는 첫 계획을 저장하기 전에 부른다 | `validate_safe_order`, `validate_session_order`, `SafeOrderBinding` | 17.9, [FX-ENG1](../../interfaces/hbs_engine.md#fx-eng1-정지제어-상실끝-안전화-fr-판정-96) |
 | `fixtures/`: `mod.rs`, `command_callbacks.rs`, `kick_lane.rs` | 개발 전용 연습 세션의 입구(기능 `fixtures`). `command_callbacks.rs`와 `kick_lane.rs`는 `#[cfg(test)]` 단위 시험이다 | `rehearsal_config` | 12, 17.1 |
 
@@ -649,7 +653,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_record` | 순수, 다섯째 층 | 없음 | [hbs_record.md](../../interfaces/hbs_record.md)(계약 19의 순수 몫, 29c, 53) | 사건 모델, 판정 접기, 내보내기 | 29개, 15,326줄 |
+| `crates/hbs_record` | 순수, 다섯째 층 | 없음 | [hbs_record.md](../../interfaces/hbs_record.md)(계약 19의 순수 몫, 29c, 53) | 사건 모델, 판정 접기, 내보내기 | 30개, 15,514줄 |
 
 ### 의존
 
@@ -668,6 +672,7 @@ flowchart TD
 | `person.rs` | 기록 판 4의 사람의 줄: `ask`가 묻고 `operator`가 알린 것과 답. 답은 장비 읽기가 아니라 `Origin`이 없다 | `PersonEvent`, `PersonCut`, `OperatorAnswer` | [기록 판 4: 사람의 줄](../../interfaces/hbs_record.md#기록-판-4-사람의-줄-fx-ask1-gen-r-21-adr-0043) |
 | `started_by.rs` | 실행을 시작한 쪽: `run.start`의 선택 멤버 `requested_by`와 머리의 선택 멤버 `started_by`. AI 조작이 시작한 실행에만 있다. 사람이 읽는 글(`text_in`)과 경고 여부(`warns`)도 여기 하나이고, 결과 보기, 실행 패널의 행, `hbs export`의 알림 줄이 부른다(꾸러미 FU-GB, main `af19d08`) | `started_by::StartedBy`, `started_by::StartedByRecord`, `started_by::AgentName`, `started_by::AgentApproval`, `StartedBy::text_in`, `StartedByRecord::text_in`, `StartedBy::warns` | [시작한 쪽](../../interfaces/hbs_record.md#시작한-쪽-계약-59-adr-0045) |
 | `version5.rs` | 기록 판 5의 새 값(계약 변경 P2-C, ADR 0057~0059): 머리 장비의 값마다의 층, 머리의 묶음, 묶음 중단의 줄, 계산 값의 근원 하나. 판은 한 번 올랐고 세 꾸러미의 멤버가 함께 판 5다. 계산 값의 근원을 담는 멤버(`CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`)는 CALC-N1이, 벤치 층의 멤버(`InputKind::Bench`·`BenchLocal`, `DeviceIdentity::layer`, 판 5 앞 머리의 `Misplaced`)는 LB-N이, 묶음의 멤버(`Header::suite`, `EventBody::SuiteStop`, 철자 `suite`·`suite_scope`·`suite_setup`·`suite_teardown`·`suite_setup_failed`·`suite_stopped`, `RunResult::suite_stop`·`suite_setup_failed`·`suite_scope`, `TestResult::suite_setup_failed`)는 SUITE-N1이 넣었다(`event.rs`, `stage_three.rs`, `fold.rs`, `streaming.rs`) | `version5::DeviceLayers`, `version5::SuiteHeader`, `version5::SuiteStopEvent`, `version5::ComputedInput` | [hbs_record.md](../../interfaces/hbs_record.md)의 「기록 판 5」 |
+| `version6.rs` | 기록 판 6의 새 줄과 라벨(계약 변경 SLOT-C, ADR 0067): `slot` 줄, 기준점, 넘김과 그 늦은 것, 앞 판 라벨에 더할 철자 둘. 판은 아직 5이고 줄의 읽기·쓰기·접기는 SLOT-N2 | `version6::SlotEvent`, `SlotAnchor`, `Overrun`, `OverrunCause`, `EXPECT_AT_END`, `SLOT_OVERRUN` | 「기록 판 6」 |
 | `fold.rs` | 기록을 판정과 종료 코드로 접는다. 결과는 기록에 저장하지 않고 늘 줄에서 다시 접는다. 판 5의 규칙 4(계산 값의 근원은 출처 `computed`의 줄에만)는 `computed_fits`다. 규칙 1~3(묶음 중단의 줄, 묶음 범위의 자리, 묶음 준비 실패)은 `suite_stopped`, `enter`, `suite_left`이고, 묶음 중단의 `not_run`은 종료 2를 주지 않는다 | `fold`, `exit_code`, `RunResult`, `TestResult`, `ScopeResult`, `LineResult`, `ExitCode`, `FoldError`, `MAX_SCOPE_DEPTH` | 6, 7 |
 | `streaming.rs` | 흐르며 읽는 쪽과 조각을 읽는 쪽이 함께 쓰는 한도 있는 접기. 열린 범위와 쌓인 결과만 쥐고 사건 목록을 쥐지 않는다. `TestFold`(SUITE-N1)는 테스트 하나씩의 접기로, 엔진의 중단 정책이 테스트의 판정을 기록의 접기 그대로 읽는다 | `RecordFold`, `TestFold` | 20.3, 「기록 판 5」 |
 | `export.rs` | 접은 실행의 보고서 투영(JUnit, CSV). 실행이 품은 테스트 파일 사본에서 테스트 id를 읽는다 | `export`, `ExportFormat`, `ExportSource`, `ExportError`, `test_ids`, `EXPORT_VERSION` | [내보내기 판 2](../../interfaces/hbs_record.md#내보내기-판-2-fx-eng1-fr-ver-13gen-x-08gen-r-18), [AI 조작: 테스트 id의 읽기](../../interfaces/hbs_record.md#ai-조작-테스트-id의-읽기-계약-59-꾸러미-aic-f-수정-회차-2) |

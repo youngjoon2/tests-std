@@ -1,0 +1,61 @@
+# The CSV map of the slot fixtures (SLOT-C, ADR 0067): version 4, std can@1 and supply@1.
+# Version 4 takes every key of version 3 and the observation "absent".
+version = 4
+
+[[command]]
+names = ["Wait", "WaitTime"]
+kind = "wait"
+member = "wait"
+role = "none"
+params = { waitTime = "duration_ms" }
+
+[[command]]
+names = ["SendCanMsgOnce"]
+kind = "action"
+type = "can@1"
+member = "send"
+role = "param:network"
+params = { id = "id", data = "data" }
+
+[[command]]
+names = ["ExpectCanRx"]
+kind = "expect"
+type = "can@1"
+member = "frame"
+role = "param:network"
+observe = "event"
+params = { id = "id", data = "expected" }
+
+[[command]]
+names = ["ExpectNotRxCan"]
+kind = "expect"
+type = "can@1"
+member = "frame"
+role = "param:network"
+observe = "absent"
+params = { id = "id" }
+
+[[command]]
+names = ["PsuOn"]
+kind = "action"
+type = "supply@1"
+member = "on"
+role = "fixed:main"
+params = {}
+
+[[command]]
+names = ["PsuOff"]
+kind = "action"
+type = "supply@1"
+member = "off"
+role = "fixed:main"
+params = {}
+
+[[command]]
+names = ["ExpectPsuOutput"]
+kind = "expect"
+type = "supply@1"
+member = "output"
+role = "fixed:main"
+observe = "level-end"
+params = { state = "expected" }

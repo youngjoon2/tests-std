@@ -2869,3 +2869,11 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 팩 관리자의 몫: 관리자는 엔진의 거부를 받아 보이므로 위의 `pack.manage` 글이 그대로 보인다. 관리자가 엔진에 보내기 전에 스스로 막는 꺼진 단추의 이유(`hbs_view_packs`의 `사용자 또는 프로젝트 팩 자리 필요`, `현재 프로젝트의 팩만 개발 중으로 지정할 수 있음`, `인터프리터 선언과 명시한 경로가 일치해야 함`, `표시한 팩 id 입력 필요`)는 gpui 크레이트의 글이고 이 꾸러미가 바꾸지 않았다.
 
 시험: `src/packs/next_step/tests.rs`(글의 꼴: 두 자리와 명령, 꼴로 적은 프로젝트 자리, `dev`에 사용자 자리 없음, 빈칸 경로의 따옴표, 인터프리터, 두 언어), `src/packs/management/tests.rs`의 `refusals_a_person_can_fix_name_the_next_step`(`pack.manage`: 두 자리 밖, `develop`, `disable`, 같은 판 다시 설치, 확인, 인터프리터), `tests/pack_commands/hint.rs`의 `a_code_driver_template_s_refusals_name_the_place_and_the_permission`(실제 `hbs.exe`의 stderr, 두 언어: 프로젝트 안의 템플릿 사본에 `pack test`, 프로젝트 팩 자리로 옮긴 사본에 `pack test`. 사용자 자리는 이 PC의 자리이고 비교는 그 경로를 가려 한다)와 `enable_and_dev_refusals_name_the_next_step`(`pack enable`·`dev`, 사례 폴더 아래 사용자 자리와 PC 저장 뿌리).
+
+## SLOT-C · 슬롯 시간 넘김의 글과 변환의 글 (계약 변경 SLOT-C, ADR 0067)
+
+[ADR 0067](../adr/0067-slot-time-and-ordered-expectations.md)의 이 크레이트 몫이다. 넘김의 글은 꾸러미 SLOT-N2, 변환의 글은 SLOT-N3이 구현한다.
+
+- **결과 줄(7.1절)의 새 줄 2f.** 넘긴 슬롯마다(`TestResult::slot_overruns`, 기록 차례) 그 테스트의 줄(2) 바로 뒤에 `[<단계>] 슬롯 시간 넘김: <입력>:<줄> · <넘긴 양> · <늦은 것>` 한 줄이다. `<입력>:<줄>`은 `slot` 줄의 자리(정리 실패의 상세 줄과 같은 꼴), `<넘긴 양>`은 ns를 정확히 나타내는 가장 큰 시간 단위의 값(`2 ms`, `1500 us`), `<늦은 것>`은 `ux.md` 3절의 「슬롯 시간의 낱말」(`줄이 늦음`, `다음 슬롯 준비가 늦음`, `늦게 도착`, `일시 정지`)이다. 영어 출력은 `[<stage>] Slot time overrun: <input>:<line> · <amount> · <cause>`다. 판정 낱말과 종료 코드는 바뀌지 않는다: 넘김만 있는 통과 테스트는 `통과`이고 종료 0이다.
+- **`hbs convert`(23절).** 글은 그대로이고 거부의 세부가 `scenario-csv.md`의 「슬롯 시간과 순서 기대, 대응표 판 4」의 셋(`직접 대기가 슬롯의 창을 채움`, `CSV는 실패 뒤에도 다음 슬롯을 돎: on fail continue를 씀`, `블록 자리의 창은 CSV 슬롯이 아님: slot으로 씀`)으로 넓어진다. `Timeout` 머리의 알림 줄(REV-CSV1)은 그대로다.
+- **내보내기(`hbs export`).** 판 3의 열과 속성은 `hbs_record.md`의 「기록 판 6」이다. 여러 기록의 내보내기는 폴더마다의 바이트 그대로다.

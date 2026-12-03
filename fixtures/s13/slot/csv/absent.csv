@@ -1,0 +1,3 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,SendCanMsgOnce,network=BUS_A;id=0x100;data=0102,0,tx
+1,2,ExpectNotRxCan,network=BUS_C;id=0x100,10,not on C

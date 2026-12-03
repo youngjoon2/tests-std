@@ -1,0 +1,12 @@
+uses supply main
+test 1
+  on fail continue
+  step 1
+    slot 500 ms
+      # on at end
+      expect main.output == on at end
+    # on and hold
+    main.on
+  step 2
+    # off
+    main.off
