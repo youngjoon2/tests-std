@@ -1,0 +1,107 @@
+hbs-rsp-peer-decode 1
+# Hand findings of an RSP conformance peer (contract change REV-DBG-C, ADR 0068;
+# hbs_bench.md 36.4). Each case changes pack/pack.toml by one replacement (from occurs there
+# exactly once; \n is one LF) and expects its findings, in order: the kind, the layer the kind
+# has, and where it stands, as a path under [driver.test_peer] (`.` is that table itself;
+# [n] is the n-th inline table of an array, from 0). Structure findings come from the decoder
+# (hbs_bench::descriptor::rsp::decode_rsp_peer), binding findings from the host's check with the
+# selected type (hbs_plan). A case without from has the pack as it is and no finding.
+# case|name
+# from|text
+# to|text
+# finding|kind|layer|at
+case|accepted
+case|framing-key
+from|framing = { kind = "rsp" }
+to|framing = { kind = "rsp", reply_timeout = "200 ms" }
+finding|key-conflict|structure|framing.reply_timeout
+case|identify-query
+from|framing = { kind = "rsp" }\nidentify = "none"
+to|framing = { kind = "rsp" }\nidentify = { query = "?", reply = "{state}" }
+finding|key-conflict|structure|identify
+case|sim-table
+from|[driver.test_peer.given]
+to|[driver.test_peer.sim]\nstate = { run = "halted" }\n\n[driver.test_peer.given]
+finding|key-conflict|structure|sim
+case|virtual-target-missing
+from|[driver.test_peer.virtual_target]
+to|[driver.test_peer.target_state]
+finding|key-missing|structure|.
+finding|key-unknown|structure|target_state
+case|given-unknown-setting
+from|settings = { byte_order = "little", target_layout = "'conformance-target.toml'" }
+to|settings = { byte_order = "little", target_layout = "'conformance-target.toml'", baud = "9600" }
+finding|key-unknown|structure|given.settings.baud
+case|given-input-form
+from|"read8.addr" = "0x1000",
+to|"read8" = "0x1000",
+finding|key-unknown|structure|given.inputs.read8
+case|order-empty
+from|declarations = ["connect", "disconnect", "connect", "reset", "halt", "write8", "write16", "write32", "write64", "write_reg", "break_set", "break_clear", "go", "halt", "step", "wait_halt"]
+to|declarations = []
+finding|value-out-of-range|structure|order.declarations
+case|memory-bytes-form
+from|bytes = "01 02 03 04 05 06 07 08 00
+to|bytes = "0102 03 04 05 06 07 08 00
+finding|value-type|structure|virtual_target.memory[0].bytes
+case|memory-writable-missing
+from|, writable = true },\n]
+to| },\n]
+finding|key-missing|structure|virtual_target.memory[0]
+case|memory-overlap
+from|writable = true },\n]
+to|writable = true },\n    { first = 0x1010, bytes = "00", writable = false },\n]
+finding|key-conflict|structure|virtual_target.memory[1]
+case|register-width
+from|{ number = 2, bytes = 2,
+to|{ number = 2, bytes = 3,
+finding|value-out-of-range|structure|virtual_target.registers[0].bytes
+case|register-value
+from|value = 0x0102
+to|value = 0x10000
+finding|value-out-of-range|structure|virtual_target.registers[0].value
+case|register-duplicate
+from|{ number = 7,
+to|{ number = 2,
+finding|key-conflict|structure|virtual_target.registers[1].number
+case|breakpoint-kind
+from|kind = "hardware", size = 2
+to|kind = "watch", size = 2
+finding|word-unknown|structure|virtual_target.breakpoint.kind
+case|reset-server
+from|reset = "pyocd"
+to|reset = "gdbserver"
+finding|word-unknown|structure|virtual_target.reset
+case|byte-order-key
+from|reset = "pyocd"
+to|reset = "pyocd"\nbyte_order = "big"
+finding|key-unknown|structure|virtual_target.byte_order
+case|order-unknown-verb
+from|declarations = ["connect", "disconnect", "connect", "reset"
+to|declarations = ["attach", "disconnect", "connect", "reset"
+finding|template-type|binding|order.declarations[0]
+case|order-missing-verb
+from|"go", "halt", "step", "wait_halt"]
+to|"go", "halt", "wait_halt"]
+finding|template-type|binding|order.declarations
+case|prime-position
+from|prime = { halt = ["connect", "go"], disconnect = ["connect"] }
+to|prime = { halt = ["connect", "go"], stop = ["connect"] }
+finding|template-type|binding|order.prime
+finding|template-type|binding|order.prime.stop
+case|input-member
+from|"reg.name" = '"counter"'
+to|"register.name" = '"counter"'
+finding|template-type|binding|given.inputs.register.name
+case|input-value
+from|"read8.addr" = "0x1000"
+to|"read8.addr" = '"high"'
+finding|template-type|binding|given.inputs.read8.addr
+case|setting-value
+from|settings = { byte_order = "little",
+to|settings = { byte_order = "middle",
+finding|template-type|binding|given.settings.byte_order
+case|not-a-debugger
+from|implements = ["debugger@1"]
+to|implements = ["relay@1"]
+finding|template-type|binding|framing

@@ -546,3 +546,6 @@ fn execute(
         .and_then(c::ConformanceSession::run)
         .map_err(CliError::Link)
 }
+
+#[cfg(test)]
+mod tests;

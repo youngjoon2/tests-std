@@ -11,6 +11,12 @@
 # target in target.toml, give the DLL's absolute path and the target's byte order in the bench
 # file (settings = { api_library = "...", byte_order = "big" }), then allow the pack in the pack
 # manager. A pack the PC has not allowed starts no driver.
+#
+# No conformance peer (ADR 0068, the owner's answer J161 Q4): the driver calls the vendor DLL
+# and writes no byte to a tunnel, so no in-memory peer can answer it, and hbstudio ships no
+# stand-in DLL. hbs pack test refuses this pack before it starts anything; its capabilities stay
+# Declared. On a bench, arming it needs a person's approval of unverified safety for the device,
+# and no unattended permit takes it (HB-27).
 id = "example.t32_debugger"
 version = "1.0.0"
 host_api = "^1"

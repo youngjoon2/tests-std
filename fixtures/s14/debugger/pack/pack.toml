@@ -1,0 +1,57 @@
+# hbs-rsp-peer 1 · invented values
+# Hand manifest of the RSP debugger pack with its conformance peer (contract change REV-DBG-C,
+# ADR 0068; hbs_bench.md 36): the form package REV-DBG-N gives templates/rsp_debugger. Every
+# address, register number, value and size below is invented for a test target; no device or
+# board has them. The driver file is not here: a test that runs this pack puts the built
+# hbs-driver-gdb.exe beside it, as the template folder holds it.
+id = "example.rsp_debugger"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT OR Apache-2.0"
+files = ["pack.toml", "hbs-driver-gdb.exe", "target.toml", "conformance-target.toml"]
+
+[[driver]]
+id = "example.rsp_debugger"
+implements = ["debugger@1"]
+groups = []
+transports = ["tcp"]
+identify = "none"
+run = { program = "hbs-driver-gdb.exe" }
+
+[driver.settings]
+byte_order = { type = "(little|big)" }
+target_layout = { type = "path", default = "'target.toml'" }
+
+# The independent conformance peer: the RSP virtual target. Not a byte descriptor: no templates
+# and no [sim]. hbs pack test opens the driver over the conformance tunnel only.
+[driver.test_peer]
+framing = { kind = "rsp" }
+identify = "none"
+
+[driver.test_peer.settings]
+byte_order = { type = "(little|big)" }
+target_layout = { type = "path", default = "'target.toml'" }
+
+# What the conformance session gives the driver: the open settings (before the selection rule)
+# and the call inputs that have no default, range or word to select from.
+[driver.test_peer.given]
+settings = { byte_order = "little", target_layout = "'conformance-target.toml'" }
+inputs = { "read8.addr" = "0x1000", "read16.addr" = "0x1000", "read32.addr" = "0x1000", "read64.addr" = "0x1000", "reg.name" = '"counter"', "write8.addr" = "0x1008", "write16.addr" = "0x100a", "write32.addr" = "0x100c", "write64.addr" = "0x1010", "write_reg.name" = '"counter"', "break_set.addr" = "0x1000", "break_clear.addr" = "0x1000" }
+
+# The order of the calls a stateful target needs: every verb of the type at least once, ending
+# halted so that the readings after it can read.
+[driver.test_peer.order]
+declarations = ["connect", "disconnect", "connect", "reset", "halt", "write8", "write16", "write32", "write64", "write_reg", "break_set", "break_clear", "go", "halt", "step", "wait_halt"]
+prime = { halt = ["connect", "go"], disconnect = ["connect"] }
+
+# The virtual target: little-endian, byte addressed. It runs no code.
+[driver.test_peer.virtual_target]
+memory = [
+    { first = 0x1000, bytes = "01 02 03 04 05 06 07 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00", writable = true },
+]
+registers = [
+    { number = 2, bytes = 2, value = 0x0102, writable = true, expedite = false },
+    { number = 7, bytes = 4, value = 0x1000, writable = false, expedite = true },
+]
+breakpoint = { kind = "hardware", size = 2 }
+reset = "pyocd"

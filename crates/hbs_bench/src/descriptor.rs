@@ -10,6 +10,7 @@ use hbs_text::ByteRange;
 use crate::{ParamSchema, template::Template};
 
 mod decode;
+pub mod rsp;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Descriptor {
@@ -210,6 +211,9 @@ pub enum DescriptorKind {
     TemplateType,
     SafeVerbMissing,
     SafeSendMismatch,
+    /// The stage skeleton of contract change REV-DBG-C: the RSP virtual target of a
+    /// conformance peer ([`rsp::decode_rsp_peer`]). Package REV-DBG-N removes it.
+    NotInThisStage,
 }
 
 impl DescriptorKind {
@@ -226,6 +230,7 @@ impl DescriptorKind {
             Self::TemplateType => "template-type",
             Self::SafeVerbMissing => "safe-verb-missing",
             Self::SafeSendMismatch => "safe-send-mismatch",
+            Self::NotInThisStage => "not-in-this-stage",
         }
     }
 

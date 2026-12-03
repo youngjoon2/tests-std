@@ -1,0 +1,4 @@
+# The target layout of example.rsp_debugger as the template ships it (version 1): it declares
+# nothing. A bench gives the layout of its real target; the conformance session gives
+# conformance-target.toml (pack.toml, [driver.test_peer.given]).
+version = 1

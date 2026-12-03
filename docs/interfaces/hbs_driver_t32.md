@@ -26,3 +26,10 @@ hbs-driver-t32는 사용자별로 지정한 절대 경로의 TRACE32 Remote API 
 - **앱 실행 폴더.** `ops\build-app.ps1`과 `ops\build-app.cmd`가 이 bin을 지어 `target\app\templates\t32_debugger\hbs-driver-t32.exe`에 둔다. 그 폴더가 그대로 이 드라이버의 팩이다. 벤더 DLL은 싣지 않는다([설명서 「디버거 팩」](../manual/README.md#디버거-팩)).
 - **검증 수준.** 템플릿은 미검증이고 능력별 수준은 `선언됨`이다. 실장비 검증은 없다.
 - 시험: `template::the_template_lists_and_runs_this_driver_for_the_debugger_type`, `template::the_template_declares_no_target_no_library_and_asks_the_bench_for_the_rest`(빈 배치, 자리 표시가 다이제스트가 아님, 기본값 없는 `api_library`·`byte_order`), `template::the_completed_template_opens_and_the_shipped_one_loads_no_library`(시험용 DLL의 다이제스트를 적은 템플릿은 악수와 장비 열기를 받고, 그대로의 템플릿은 열기에서 거부되며, 나열되지 않은 이름의 실행 파일은 악수에서 거부된다). 벤더 DLL과 포트는 쓰지 않는다.
+
+## 적합성 상대 없음 (계약 변경 REV-DBG-C, ADR 0068)
+
+- **관찰만 유지(소유자 답 J161 Q4).** 이 드라이버는 벤더 DLL의 함수를 부르고 터널에 바이트를 내지 않는다. 그래서 `hbs pack test`의 메모리 상대(바이트 상대, RSP 가상 타깃)가 설 자리가 없다. 템플릿 `t32_debugger`에는 `[driver.test_peer]`가 없고 그대로다. 제품은 벤더 API를 흉내 내는 대역 DLL을 싣지 않는다(위: 바이너리를 배포하지 않는다). 시험의 대역은 지금처럼 testkit이 짓고 제품에 실리지 않는다.
+- **`hbs pack test`.** 상대 없는 실행 드라이버이므로 아무것도 띄우지 않고 거부한다(종료 2, 저장소 기록 없음). 거부 글은 `hbs_cli.md`의 「REV-DBG-C」다: 상대가 없다는 사실과 그 결과(능력 수준 `선언됨`, 벤치에서 무장하려면 장비마다 확인하지 않은 안전의 사람 승인, 무인 허가로는 무장되지 않음). 글은 드라이버 이름에서 까닭을 짓지 않는다. 까닭은 템플릿의 머리 주석과 이 절이 적는다.
+- **벤치에서.** 엔진의 무장 검사(`Session::check_arm`)는 SafetyEof가 `자기 시뮬레이션과 일치`가 아닌 장비를 무장 요청의 `approve_unverified_safety`에 그 장비가 있을 때만 받고, 무인 허가(`check_unattended`)는 받지 않는다(HB-27). 그래서 이 팩의 `connect`, `halt`, `go`, `step`(효과 `stimulate`)은 사람의 장비별 승인 없이는 무장되지 않고, 무장 없이 되는 것은 관찰이다. 실장비 검증은 소유자 확인 몫이다.
+- 다른 길(대역 DLL을 싣기, HB-27에 벤더 DLL 드라이버의 다른 문을 열기)은 ADR 0068의 「다른 길」이다.
