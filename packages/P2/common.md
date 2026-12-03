@@ -18,6 +18,7 @@
   - `AGENTS.md` 8절 형식이다. 보고 본문은 마지막 메시지로 낸다.
   - 마지막 줄은 `REPORT <id> <커밋> gate=PASS|FAIL`이다.
 - **환경(J90).**
+  - **모든 PowerShell 호출의 첫 줄은 `Set-Location <자기 worktree>`다.** 도구가 여는 셸의 기본 폴더는 `D:\hbstudio`이고, 거기서 cargo를 돌리면 main의 `target\`에 쓴다(J174: 에이전트 셋이 그랬다).
   - 셸의 현재 폴더는 늘 자기 worktree다.
   - .NET 파일 함수에는 절대 경로만 준다.
   - `D:\hbstudio`에는 쓰지 않는다.

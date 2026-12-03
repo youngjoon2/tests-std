@@ -1,5 +1,5 @@
 # SLOT-C: slot-anchored time, ordered expectations, end reads; contract change with skeleton and hand fixtures (J164, ADR 0067)
-base a56b2e76240b104c6e38830bd7904810c797f26e
+base d29a2b4ea497106da845e4926403dc32971c8f24
 protected docs/design/00-conclusion-and-decisions.md
 protected docs/design/README.md
 protected docs/design/06-script-format.md

@@ -1,0 +1,14 @@
+# MON-FIX2: the next run of the same id in one engine session shows only its own values (J166)
+base d29a2b4ea497106da845e4926403dc32971c8f24
+path crates/hbstudio/**
+path crates/hbs_view_run/**
+path crates/hbs_view_monitor/**
+path crates/hbs_station/**
+path crates/hbs_runs/**
+path docs/interfaces/hbstudio.md
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbs_view_monitor.md
+path docs/interfaces/hbs_station.md
+path docs/interfaces/hbs_runs.md
+path docs/spec/functional-spec.md
+path docs/architecture/code-map/app.md

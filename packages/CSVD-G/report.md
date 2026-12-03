@@ -92,3 +92,7 @@
 - **D:\hbstudio에 빌드 산출물이 생겼다.** 첫 `cargo check` 한 번이 셸 현재 폴더 착오로 D:\hbstudio에서 돌아 `D:\hbstudio\target`에 산출물을 만들었다. 추적 파일은 바뀌지 않았다(git status 깨끗). 지우지는 않았다.
 
 REPORT CSVD-G b99fe91f67ca8b5f5cf2e0953e3ada4da2a30161 gate=PASS
+
+## main 합침 (주도 세션 기록)
+- main a63e1691을 합침(c118e437). 충돌은 functional-spec FS-EDT-15 하나. 팩 관리자 대응표 줄을 `Registry::csv_maps()` 요약으로 바꾸고 중복 구현을 지움. `Timeout` 머리 알림을 가져오기에 더함(`scenario_file::import`, `timeout_header_text`). 자기 gate PASS.
+- REPORT CSVD-G c118e437656db0ac86267a50e635c4e0e2779c35 gate=PASS
