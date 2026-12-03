@@ -30,7 +30,7 @@ GDB Remote Serial Protocol(RSP) 디버거 팩이 장비 없이 `hbs pack test`�
 5. **RSP의 안전·EOF.** 위치마다의 기대(쓰는 바이트, 가상 타깃의 끝 상태, 쌍둥이의 낱말)는 `conformance.md`의 표와 손 기준 `fixtures/s14/debugger/rsp-safety.cases`다. 막힌 호출은 타입이 `timing = "blocks"`로 선언한 첫 제공 동작(`wait_halt`)이다. gdb 드라이버는 질의의 답을 잃어 응답 대응이 없는 세션에서도, 그 질의 전에 확인한 상태가 정지였으면 `disconnect` 안전 항목의 `$D#44`를 쓴다(`hbs_driver_gdb.md`). 그 질의는 타깃 상태를 바꾸지 않고, 스텁은 패킷을 차례로 처리한다. 이것이 없으면 `disconnect` 위치의 막힌 EOF를 올바른 드라이버도 입증하지 못한다.
 6. **드라이버의 길.** gdb 드라이버는 적합성 세션의 터널 주소(`tunnel:conformance`)를 받으면 TCP 대신 어댑터의 터널 바이트 통로로 RSP 세션을 연다. 제품 실행 경로(TCP, `transports = ["tcp"]`)는 바뀌지 않는다. 터널 주소는 적합성 러너만 짓는다(공개 생성자 없음, `hbs_link.md` 1절).
 7. **TRACE32는 상대 없이 관찰만(소유자 답 Q4).** T32 템플릿에는 `test_peer`가 없고 그대로다. 대역 DLL을 제품에 싣지 않는다(`hbs_driver_t32.md`: 바이너리를 배포하지 않는다). HB-27의 다른 문도 열지 않는다. `hbs pack test`는 상대 없는 실행 드라이버를 지금처럼 아무것도 띄우지 않고 거부하고, 글이 그 결과를 말한다: 능력 수준은 `선언됨`이고 벤치에서 무장하려면 사람이 장비마다 확인하지 않은 안전을 승인해야 하며 무인 허가로는 무장되지 않는다(`hbs_cli.md`). 글은 드라이버 이름에서 까닭을 짓지 않는다. T32 템플릿의 머리 주석과 `hbs_driver_t32.md`가 까닭(벤더 DLL, 터널에 바이트 없음, 소유자 답)을 적는다.
-8. **손 기준.** `fixtures/s14/debugger/`: RSP 팩의 손 매니페스트(`pack/`: 템플릿이 가질 꼴, 시험용 배치 `conformance-target.toml`), 가상 타깃의 교환과 거부(`rsp-peer.cases`), 템플릿 드라이버의 손 바이트 벡터(`rsp-bytes.vectors`), 안전 기대(`rsp-safety.cases`), 틀린 드라이버를 잡는 재생 대화록(합계가 틀린 패킷, 정지 답 없이 정지 확인, EOF에서 정지 지령 빠짐, 잘린 답 뒤 재전송)과 규칙을 지키는 짝. 모두 지은 값이고 그렇게 표시한다.
+8. **손 기준.** `fixtures/s14/debugger/`: RSP 팩의 손 매니페스트(`pack/`: 템플릿이 가질 꼴, 시험용 배치 `conformance-target.toml`), 가상 타깃의 교환과 거부(`rsp-peer.cases`), 템플릿 드라이버의 손 바이트 벡터(계약 꾸러미의 `rsp-bytes.vectors`. REV-DBG-N이 `conformance/debugger@1.vectors`의 둘째 벡터 `rsp_hand_bytes`로 옮겼다), 안전 기대(`rsp-safety.cases`), 틀린 드라이버를 잡는 재생 대화록(합계가 틀린 패킷, 정지 답 없이 정지 확인, EOF에서 정지 지령 빠짐, 잘린 답 뒤 재전송)과 규칙을 지키는 짝. 모두 지은 값이고 그렇게 표시한다.
 9. **검증 수준.** 통과는 `자기 시뮬레이션과 일치`다. 실장비 검증 수준을 올리지 않는다. 템플릿은 여전히 `템플릿(미검증)`이다. 루프백 TCP를 `pack test`에 열지 않는다.
 
 ## 다른 길
@@ -44,7 +44,7 @@ GDB Remote Serial Protocol(RSP) 디버거 팩이 장비 없이 `hbs pack test`�
 
 ## 결과
 
-- 꾸러미 REV-DBG-N이 구현한다: `hbs_bench`의 RSP 상대 복호(`decode_rsp_peer`의 골격을 채우고 `not-in-this-stage`를 거둔다), `hbs_plan`의 binding 검사, `hbs_link`의 가상 타깃과 러너의 RSP 몫, `hbs_driver_gdb`의 터널 통로와 잃은 대응 뒤 `disconnect`, `hbs_cli`의 투영과 글, 템플릿 `rsp_debugger`의 `test_peer`와 시험용 배치, 손 바이트 벡터를 `conformance/debugger@1.vectors`로 옮기는 일(그 파일을 통째로 읽는 세 크레이트의 시험 포함), 템플릿 다이제스트 기준의 해시. 안전·프로토콜 크레이트이므로 별도 검토다(ADR 0026).
+- 꾸러미 REV-DBG-N이 구현한다: `hbs_bench`의 RSP 상대 복호(`decode_rsp_peer`의 골격을 채우고 `not-in-this-stage`를 거둔다), `hbs_plan`의 binding 검사, `hbs_link`의 가상 타깃과 러너의 RSP 몫, `hbs_driver_gdb`의 터널 통로와 잃은 대응 뒤 `disconnect`, `hbs_cli`의 투영과 글, 템플릿 `rsp_debugger`의 `test_peer`와 시험용 배치, 손 바이트 벡터를 `conformance/debugger@1.vectors`로 옮기는 일(그 파일을 통째로 읽는 세 크레이트의 시험 포함), 템플릿 다이제스트 기준의 해시. 뒤에 더함: REV-DBG-N이 구현했다. 손 바이트 벡터는 이제 `conformance/debugger@1.vectors`의 둘째 벡터 `rsp_hand_bytes`이고 세 크레이트의 시험은 첫 벡터 `debugger_state`만 읽는다. 안전·프로토콜 크레이트이므로 별도 검토다(ADR 0026).
 - 이 꾸러미는 계약, 골격, 손 기준만 둔다. 지금 `hbs pack test`의 동작은 바뀌지 않는다.
 - 벤치에서 RSP 디버거의 `connect`·`halt`·`go`·`step`이 사람의 장비별 승인 없이 무장되려면 그 팩의 현재 다이제스트로 SafetyEof가 `자기 시뮬레이션과 일치`여야 한다. 실장비 검증은 여전히 소유자 확인 몫이다.
 - TRACE32 팩은 벤치에서 사람의 장비별 승인 없이는 관찰을 넘지 못한다. 무인 허가로는 무장되지 않는다.
