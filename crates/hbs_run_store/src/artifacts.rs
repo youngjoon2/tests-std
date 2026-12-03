@@ -16,10 +16,18 @@ use std::path::{Path, PathBuf};
 /// The folder of a run folder that holds the artifacts, one folder per call.
 pub const ARTIFACTS_DIR: &str = "artifacts";
 
-/// The most bytes the stored artifacts of one run hold together, as the host measured them. An
-/// artifact that would take the run past it is [`ArtifactOutcome::TooLarge`]. A code constant
-/// (`MAX_ARTIFACT_BYTES` of `hbs_catalog::session` bounds one artifact).
+/// The most bytes the measured artifact files of one run hold together: every file the host
+/// measured, whatever its outcome (a `too_large` or `incomplete` file stays in the folder and
+/// counts). A call whose declarations' `max_bytes` would take the run past it is not sent; a file
+/// that does is [`ArtifactOutcome::TooLarge`]. A code constant (`MAX_ARTIFACT_BYTES` of
+/// `hbs_catalog::session` bounds one artifact). What a pack writes beyond its declarations the host
+/// cannot bound.
 pub const MAX_RUN_ARTIFACT_BYTES: u64 = 16 << 30;
+
+/// The free bytes the host leaves on the run folder's drive for the record and its attachments: a
+/// call with declared artifacts is sent only when the drive has the declarations' `max_bytes` and
+/// this much more free.
+pub const ARTIFACT_DISK_RESERVE_BYTES: u64 = 1 << 30;
 
 /// One declared artifact of a call, as the host holds it when the call has ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,8 +62,10 @@ pub fn create_artifact_dir(run: &Path, call: &str) -> Result<PathBuf, ArtifactEr
 }
 
 /// Measures one declared artifact in `dir` (the call's folder) after the call ended: only the
-/// declared name, only a regular file (no folder, link or reparse point), at most
-/// `max_bytes` + 1 bytes read; `run_left` is what the run may still store. Skeleton.
+/// declared name, only a regular file, and only when no segment of the path below the run folder
+/// (`artifacts`, the call's folder, the file) is a link or a reparse point (else the file is not in
+/// the run folder: detail `outside_run_folder`); at most `max_bytes` + 1 bytes read; `run_left` is
+/// what the run may still hold. Skeleton.
 pub fn measure_artifact(
     dir: &Path,
     declared: &Declared<'_>,

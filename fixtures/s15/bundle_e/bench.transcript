@@ -8,12 +8,12 @@ hbs-transcript 1 bundle E on a bench adapter: a session that lives in the device
 > {"id":"rpc:4","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"d1","revision":2,"plan":[{"endpoint":"e1","channel":"e1","target":"profile","delay_ms":0,"grace_ms":0,"session_id":"r1"},{"endpoint":"e1","channel":"e1","target":"replay_abort","delay_ms":0,"grace_ms":0},{"endpoint":"e1","channel":"e1","target":"bus_off","delay_ms":0,"grace_ms":0}]}}
 < {"id":"rpc:4","jsonrpc":"2.0","result":{"stored":2}}
 > {"id":"rpc:5","jsonrpc":"2.0","method":"device.session_start","params":{"device":"d1","endpoint":"e1","call":"c1","session":"profile","session_id":"r1","channel":"e1","args":{"file":{"value":"@TABLE@","as":"path"}},"deadline_ms":5000,"artifact_dir":"*"}}
-< {"id":"rpc:5","jsonrpc":"2.0","result":{"state":"running","values":{"row":{"value":"0","as":"int","origin":"acknowledged","t":[1000000,1200000],"clock":"adapter"}}}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"outcome":"done","state":"running","values":{"row":{"value":"0","as":"int","origin":"acknowledged","t":[1000000,1200000],"clock":"adapter"}}}}
 > {"id":"rpc:6","jsonrpc":"2.0","method":"device.session_read","params":{"device":"d1","call":"c2","session_id":"r1","deadline_ms":5000}}
-< {"id":"rpc:6","jsonrpc":"2.0","result":{"state":"running","values":{"row":{"value":"2","as":"int","origin":"acknowledged","t":[201000000,201300000],"clock":"adapter"}}}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"outcome":"done","state":"running","values":{"row":{"value":"2","as":"int","origin":"acknowledged","t":[201000000,201300000],"clock":"adapter"}}}}
 < {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r1","seq":1,"state":"finished","t":[null,402000000],"clock":"adapter"}}
 > {"id":"rpc:7","jsonrpc":"2.0","method":"device.session_stop","params":{"device":"d1","call":"c3","session_id":"r1","deadline_ms":5000}}
-< {"id":"rpc:7","jsonrpc":"2.0","result":{"state":"finished","artifacts":[{"name":"trace","bytes":24,"sha256":"98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d"}]}}
+< {"id":"rpc:7","jsonrpc":"2.0","result":{"outcome":"done","state":"finished","artifacts":[{"name":"trace","bytes":24,"sha256":"98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d"}]}}
 > {"id":"rpc:8","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"d1","revision":3,"plan":[{"endpoint":"e1","channel":"e1","target":"bus_off","delay_ms":0,"grace_ms":0}]}}
 < {"id":"rpc:8","jsonrpc":"2.0","result":{"stored":3}}
 > {"id":"rpc:9","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"e1","call":"c4","verb":"unlock","channel":"e1","args":{"key":{"value":"EXAMPLE-KEY-0001","as":"text"}},"deadline_ms":5000}}
@@ -23,7 +23,7 @@ hbs-transcript 1 bundle E on a bench adapter: a session that lives in the device
 > {"id":"rpc:11","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"d1","revision":4,"plan":[{"endpoint":"e1","channel":"e1","target":"profile","delay_ms":0,"grace_ms":0,"session_id":"r2"},{"endpoint":"e1","channel":"e1","target":"replay_abort","delay_ms":0,"grace_ms":0},{"endpoint":"e1","channel":"e1","target":"bus_off","delay_ms":0,"grace_ms":0}]}}
 < {"id":"rpc:11","jsonrpc":"2.0","result":{"stored":4}}
 > {"id":"rpc:12","jsonrpc":"2.0","method":"device.session_start","params":{"device":"d1","endpoint":"e1","call":"c6","session":"profile","session_id":"r2","channel":"e1","args":{"file":{"value":"@TABLE@","as":"path"}},"deadline_ms":5000,"artifact_dir":"*"}}
-< {"id":"rpc:12","jsonrpc":"2.0","result":{"state":"running","values":{"row":{"value":"0","as":"int","origin":"acknowledged","t":[503000000,503200000],"clock":"adapter"}}}}
+< {"id":"rpc:12","jsonrpc":"2.0","result":{"outcome":"done","state":"running","values":{"row":{"value":"0","as":"int","origin":"acknowledged","t":[503000000,503200000],"clock":"adapter"}}}}
 > {"id":"rpc:13","jsonrpc":"2.0","method":"device.safe","params":{"device":"d1","deadline_ms":5000}}
 < {"id":"rpc:13","jsonrpc":"2.0","result":{"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r2","commanded":true,"state":"stopped"}]}}
 > {"id":"rpc:14","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"e1","call":"c7","verb":"state","channel":"e1","args":{},"deadline_ms":5000}}

@@ -331,7 +331,8 @@ P3-C2가 둔 것(`hbs_run_store::artifacts`):
 
 ```rust
 pub const ARTIFACTS_DIR: &str = "artifacts";
-pub const MAX_RUN_ARTIFACT_BYTES: u64 = 16 << 30;               // 한 실행의 저장된 아티팩트의 합(16 GiB)
+pub const MAX_RUN_ARTIFACT_BYTES: u64 = 16 << 30;               // 한 실행이 잰 아티팩트 파일 모두의 합(16 GiB, 결과와 상관없이)
+pub const ARTIFACT_DISK_RESERVE_BYTES: u64 = 1 << 30;           // 드라이브에 남기는 기록의 몫(1 GiB, 수정 회차 1)
 pub struct Declared<'a> { pub name: &'a str, pub max_bytes: u64, pub reported: Option<&'a ArtifactReport> }
 pub struct Measured { pub outcome: ArtifactOutcome, pub bytes: Option<u64>, pub digest: Option<Digest> }
 pub enum ArtifactError { NotInThisStage }                       // P3-N4가 없앤다
@@ -353,7 +354,7 @@ pub fn measure_artifact(dir: &Path, declared: &Declared<'_>, run_left: u64) -> R
 
 | 차례 | 조건 | 결과 | 줄에 남는 것 |
 |---|---|---|---|
-| 1 | 그 이름에 보통 파일이 없다(없음, 또는 폴더·링크·재분석 지점·장치 이름) | 보고가 있으면 `missing`, 없으면 `not_produced` | 보고. 보통 파일이 아닌 것이 있으면 `detail` `not_a_file` |
+| 1 | 그 이름에 실행 폴더 안의 보통 파일이 없다: 없음, 폴더·링크·재분석 지점·장치 이름(`detail` `not_a_file`), 또는 실행 폴더 아래 경로의 마디(`artifacts`, 호출 폴더, 그 파일) 가운데 링크나 재분석 지점이 있음(`detail` `outside_run_folder`) | 보고가 있으면 `missing`, 없으면 `not_produced` | 보고와 위의 `detail` |
 | 2 | 크기가 선언의 `max_bytes`보다 크다 | `too_large` | 크기, 보고. `detail` `max_bytes`. 더 읽지 않는다 |
 | 3 | 크기가 실행에 남은 양(`MAX_RUN_ARTIFACT_BYTES` − 이 실행이 저장한 합)보다 크다 | `too_large` | 크기, 보고. `detail` `run_total` |
 | 4 | 끝까지 읽지 못했다(읽기 실패, 읽는 동안 크기가 바뀜) | `incomplete` | 크기, 보고. `detail` `read_failed`와 시스템의 글 |
@@ -361,10 +362,10 @@ pub fn measure_artifact(dir: &Path, declared: &Declared<'_>, run_left: u64) -> R
 | 6 | 잰 크기나 다이제스트가 보고와 다르다 | `mismatch` | 크기, 다이제스트, 보고 |
 | 7 | 그 밖 | `saved` | 크기, 다이제스트 |
 
-- **읽는 것.** 호스트는 그 자리 안의 선언한 이름만 연다(`<dir>\<name>` 하나, 하위 폴더나 `..`가 없다: 이름은 `Name`이다). 재분석 지점을 따라가지 않고 장치 이름(`CON`, `NUL`, `COM1` 같은 것)을 열지 않는다. 읽는 양은 `max_bytes` + 1바이트까지다. 다이제스트는 SHA-256(`hbs_files::digest`와 같은 꼴)이다.
+- **읽는 것.** 호스트는 그 자리 안의 선언한 이름만 연다(`<dir>\<name>` 하나, 하위 폴더나 `..`가 없다: 이름은 `Name`이다). 실행 폴더 아래의 마디마다(`artifacts`, 호출 폴더, 그 파일) 재분석 지점과 링크를 따라가지 않는다: 팩이 호출 폴더를 다른 곳을 가리키는 접합점으로 바꾸어도 실행 폴더 밖의 파일을 재지 않고 「저장됨」으로 적지 않는다(수정 회차 1, 판정 J206의 F6). 마디마다 연 핸들로 다음 마디를 열어, 확인과 열기 사이에 경로가 바뀌어도 밖으로 나가지 않는다(정리의 핸들 기반 확인과 같은 방식, 「5단계 · 기록 정리」). 장치 이름(`CON`, `NUL`, `COM1` 같은 것)을 열지 않는다. 읽는 양은 `max_bytes` + 1바이트까지다. 다이제스트는 SHA-256(`hbs_files::digest`와 같은 꼴)이다.
 - **선언 밖의 파일.** 그 자리에 선언 밖의 파일이 있어도 호스트는 읽지도 적지도 않는다. 팩은 사용자 권한의 코드라 다른 곳에도 쓸 수 있다: 호스트는 그것을 막지 못하고 화면은 막는다고 말하지 않는다(ADR 0061 결정 9).
-- **실행의 합.** `saved`인 아티팩트의 잰 크기만 합에 든다. `too_large`의 파일은 지우지 않고 그 자리에 남는다(기록 정리가 지운다).
-- **시작 전의 여유.** 벤치 실행의 사전 점검이 드라이브의 여유를 본다(`hbs_cli.md`의 「P3-C2」). 쓰는 중 디스크가 차면 어댑터의 일이고 호스트는 그 결과를 위 표로 잰다(대개 4나 5).
+- **실행의 합(수정 회차 1, 결정 13).** `MAX_RUN_ARTIFACT_BYTES`는 그 실행이 잰 모든 아티팩트 파일의 크기의 합을 묶는다: 결과와 상관없다(`too_large`, `incomplete`, `mismatch`의 파일도 남으므로 센다). 호스트는 선언 `max_bytes`의 합이 남은 양을 넘는 호출을 보내지 않고(`hbs_cli.md`의 「P3-C2」), 남은 양을 넘는 파일은 `too_large`(`run_total`)다. `too_large`의 파일은 지우지 않고 그 자리에 남는다(기록 정리가 지운다). 팩이 선언 밖의 이름이나 자리 밖에 쓰는 것은 호스트가 재지도 묶지도 못한다.
+- **여유.** 호스트는 아티팩트를 선언한 호출마다 드라이브의 여유가 그 선언 합 + `ARTIFACT_DISK_RESERVE_BYTES`(기록과 첨부의 몫) 이상일 때만 보낸다(`hbs_cli.md`의 「P3-C2」). 실행 전의 사전 점검(`artifact-space`)은 `hbs_plan`의 몫이다. 쓰는 중 디스크가 차면 어댑터의 일이고 호스트는 그 결과를 위 표로 잰다(대개 4나 5).
 - **세션.** 세션의 아티팩트는 시작의 자리에 있고 정지(엔진의 해제 포함)의 답 뒤에 잰다. 정지의 답이 없으면(안전 순서, 연결 상실) 실행의 끝 안전화 뒤에 잰다(그때 보고는 없다).
 
 ### 정리와 크기
@@ -376,8 +377,8 @@ pub fn measure_artifact(dir: &Path, declared: &Declared<'_>, run_left: u64) -> R
 
 | 파일 | 판 | 무엇 |
 |---|---|---|
-| `fixtures/s15/artifacts/outcomes.cases` | `hbs-artifact-outcomes 1` | 위 표의 사례 열: 저장됨, 없음(선언만), 파일 없음 둘(파일 없음, 폴더), 해시 불일치, 한도 초과 셋(선언, 실행의 합, 보고 없이 넘음), 미완 둘(보고 없음, 읽기 실패) |
+| `fixtures/s15/artifacts/outcomes.cases` | `hbs-artifact-outcomes 1` | 위 표의 사례 열하나: 저장됨, 없음(선언만), 파일 없음 셋(파일 없음, 폴더, 실행 폴더 밖, 수정 회차 1), 해시 불일치, 한도 초과 셋(선언, 실행의 합, 보고 없이 넘음), 미완 둘(보고 없음, 읽기 실패) |
 | `fixtures/s15/artifacts/trace.csv`, `dump.txt` | 없음(바이트) | 손 아티팩트의 내용. 다이제스트는 `fixtures/s15/record7/files.txt`이고 손 대화록과 판 7 손 기록이 그 값을 쓴다 |
 
-- 이 꾸러미(P3-C2)의 시험(`tests/artifacts`): `the_place_and_the_bound_are_the_contracts_and_the_calls_are_skeletons`, `the_hand_digests_are_the_files`(`files.txt`가 그 파일의 `hbs_files::digest`), `the_hand_cases_keep_the_rule`(사례가 위 표의 차례대로이고 결과 여섯에 사례가 있다).
+- 이 꾸러미(P3-C2)의 시험(`tests/artifacts`): `the_place_and_the_bound_are_the_contracts_and_the_calls_are_skeletons`, `the_hand_digests_are_the_files`(`files.txt`가 그 파일의 `hbs_files::digest`), `the_hand_cases_keep_the_rule`(사례가 위 표의 차례대로이고 결과 여섯에 사례가 있다), `the_digest_sample_is_its_text_and_the_record_cites_it`(수정 회차 1, 판정 J206의 F9: `digests.txt`의 견본이 그 해시한 글의 SHA-256이고 줄이 `test`, `dut`, `table`, `registry`이며 판 7 손 기록의 머리 둘이 그 값을 쓴다).
 - P3-N4의 시험: 스크래치 폴더(TS-12)에 사례마다 파일을 두고 `measure_artifact`가 사례의 결과·크기·다이제스트·까닭을 냄, 자리의 배타적 만들기, 재분석 지점과 장치 이름을 열지 않음. P3-N3의 시험: `artifacts\`가 있는 실행의 정리와 크기.

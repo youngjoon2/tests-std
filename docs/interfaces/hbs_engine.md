@@ -1790,6 +1790,7 @@ P3-C2가 둔 것(`hbs_engine::resources`):
 
 ```rust
 pub struct SessionSerial(pub u64);                    // + Copy, Hash, Ord. as_text: "r<n>" (진짜)
+pub const SAFE_PLAN_ENTRIES_MAX: usize = 128;         // 한 장치의 저장 안전 계획의 항목 상한(수정 회차 1)
 pub enum Cover { Judge, SamplesLost }                 // + Copy
 pub enum ResourceRuleError { NotInThisStage }         // P3-N2가 없앤다
 pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> Result<Cover, ResourceRuleError>;   // 골격
@@ -1806,11 +1807,28 @@ pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> R
 
 ### 시작의 차례: 안전 계획이 먼저 (ADR 0061 결정 6)
 
-1. 가드가 시작을 통과시키면 세션 일련(`SessionSerial`, 실행의 첫 시작이 `r1`)과 호출 일련을 준다.
+1. 가드가 시작을 통과시키면 세션 일련(`SessionSerial`)과 호출 일련을 준다. 세션 일련은 엔진의 세션 하나(시뮬레이션 실행과 명령줄 벤치 실행은 그 실행, 엔진 제어의 벤치 세션은 `bench.connect`부터 그 끝까지의 모든 실행과 수동 조작)에서 1부터 이어 세고 다시 쓰지 않는다(수정 회차 1, 판정 J206의 F1). 그래서 한 어댑터 연결의 수명 안에서 한 이름은 한 세션만 가리키고, 앞 실행이 `unknown`으로 남긴 세션과 새 세션이 기록에서 갈린다.
 2. 그 채널의 첫 `energize` 이상 호출이면 지금처럼 통전 기록부의 의도를 먼저 쓴다(17.10절).
 3. 그 장치의 안전 계획을 새 판으로 짓고 저장한다(`StoreSafePlan`): 그 세션의 세션 항목(`session_id` = 세션 일련의 글, `target` = 세션 이름)을 더하고, 세션이 `resides = "device"`이면 그 타입의 `stopped_by` 동작 항목도 더한다(이미 있으면 하나).
 4. 저장이 `done`으로 답한 뒤에만 `device.session_start`를 보낸다. 저장이 `done`이 아니면 시작을 보내지 않는다: `resource` 줄 `start`의 결과 `not_sent`와 원인이고, 그 뒤는 17.10절의 「무장 후 새 판 미저장은 해당 호출을 보내지 않고 안전화」 그대로다(시뮬레이션은 지금의 계획 저장 실패와 같다).
-5. 시작의 답이 `done`이면 핸들이 잡히고 엔진이 아는 상태는 답의 `state`다. 장비나 어댑터가 거절했으면(`device_rejected`, `adapter_rejected`) 핸들은 시작하지 않은 것이고 엔진은 그 항목을 뺀 새 판을 저장한다. 결과를 모르면(`unknown`: 기한, 답 잃음, 알아듣지 못함) 상태는 `unknown`이고 항목은 남는다: 세션이 돌 수 있다.
+5. 시작의 결과에 따라 핸들과 세션 항목을 아래 표대로 한다(수정 회차 1, 판정 J206의 F4). 답의 결과는 `hbs_cli.md`의 「P3-C2」의 「세션 메서드의 답」 표가 정한다.
+
+| 시작의 결과 | 엔진이 아는 상태 | 핸들 | 세션 항목 |
+|---|---|---|---|
+| `refused`(가드) | 없음 | 시작하지 않음(H3) | 없음(일련도 저장도 없다) |
+| `not_sent`, 저장 전(안전 계획의 상한, 아래) | 없음 | 시작하지 않음 | 없음(저장하지 않았다) |
+| `not_sent`, 저장이 `done`이 아님 | 없음 | 시작하지 않음 | 17.10절의 안전화(새 판을 저장하지 못한 채다) |
+| `not_sent`, 저장 뒤(자리를 만들지 못함, `artifact_space`, 어댑터의 오류 `not_sent`) | 없음 | 시작하지 않음 | 빼고 새 판을 저장한다 |
+| `adapter_rejected` | 없음 | 시작하지 않음 | 빼고 새 판을 저장한다 |
+| `device_rejected`, `failed`, 답의 상태 `failed` | `failed` | 시작하지 않음 | 빼고 새 판을 저장한다 |
+| `device_rejected`, `failed`, 답의 상태 `unknown` | `unknown` | 잡음(범위 끝에 놓기를 시도한다) | 남는다 |
+| `done`, `running` | `running` | 잡음 | 남는다 |
+| `done`, `finished` | `finished` | 잡음(범위 끝에 놓는다) | 빼고 새 판을 저장한다 |
+| `unknown`(기한, 답 잃음, 알아듣지 못함, 어댑터의 오류 `outcome_unknown`·`io`) | `unknown` | 잡음 | 남는다: 세션이 돌 수 있다 |
+
+- **일반 규칙.** 세션 항목은 엔진이 그 세션을 `running`이나 `unknown`으로 아는 동안 남고, 그 밖이 되면 뺀다. 핸들은 시작의 결과가 `done`이나 `unknown`(또는 장비가 답했지만 상태가 `unknown`)이면 잡힌다.
+- **안전 계획의 상한(결정 11).** 새 판이 그 장치의 안전 계획 상한(`hbs_engine::resources::SAFE_PLAN_ENTRIES_MAX`, 128, 어댑터의 상한과 같다)을 넘으면 엔진은 그 판을 저장하지 않고 그 시작을 보내지 않는다: 결과 `not_sent`, `detail.kind` `safe_plan_full`. 실행 전체를 안전화하지 않는다: 그 세션 없이도 안전 계획은 온전하다(지금의 판이 그대로 저장되어 있다). 실패하는 것은 그 시작 하나이고 문맥대로 이어진다.
+- **걸려 있는 시작과 안전화(결정 10).** 시작의 요청을 보낸 뒤 답 전에 안전화나 EOF가 오면, 저장된 계획에 그 세션 항목이 이미 있다. 어댑터는 시작을 받은 순간 그 id를 표에 넣으므로(`hbs_adapter.md`의 「P3-C2」) 진행 중인 시작이 끝난 뒤 그 항목으로 멈춘다. 엔진은 그 시작의 답을 기다리지 않고 지금의 안전 순서를 탄다.
 
 ### 저장 안전 계획의 꼴 (17.9절을 넓힌다)
 
@@ -1833,7 +1851,7 @@ pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> R
 | 세션 사건의 빈 번호 | 그 세션은 `unknown`(`detail.kind` `event_gap`) |
 
 - **`unknown`은 남는다.** 엔진은 `unknown`인 세션을 `stopped`나 `finished`로 바꾸지 않는다. 바꾸는 것은 그 세션에 대한 어댑터의 다음 답(정지, 안전의 `sessions`)뿐이다.
-- **끝 상태표.** 세션은 채널이 아니므로 끝 상태 줄(`end_state`)을 만들지 않는다. 안전화에서 세션의 끝은 `safe` 줄의 `sessions`가 말한다. 답이 없는 세션은 마지막으로 안 상태 그대로다.
+- **세션의 끝(수정 회차 1, 판정 J206의 F2).** 세션은 채널이 아니므로 `end_state` 줄을 만들지 않는다. 대신 접기가 기록의 세션 줄과 `safe` 줄의 `sessions`에서 실행의 「세션 끝」 행을 짓는다(`hbs_record.md`의 「기록 판 7」의 「세션 끝」): 실행이 보고 `done`으로 받은 정지로 끝나지 않은 세션마다 그 이름과 끝 상태(`commanded`, `failed`, `unknown`)이고, 채널의 끝 상태처럼 종료 코드에 든다. `confirmed`는 없다: 엔진에는 세션이 멈춘 것을 스스로 확인할 읽기가 없고 어댑터의 `stopped`는 어댑터의 말이다(HB-17). 그래서 엔진이 쓰는 줄은 그대로다: `safe` 줄의 `sessions`(받은 `reason`까지), 그리고 연결이 끝난 세션의 `ended` 줄이다.
 - **일시 정지(설계 8장).** 벤치에서는 세션이 계속 돈다. 시뮬레이션에서는 가상 시계가 서므로 쌍둥이의 세션도 선다. 멈춤의 들여다보기에 세션을 싣는 것(`held`의 `session`)은 P3-C4다.
 
 ### 핸들 읽기 (ADR 0061 결정 4)

@@ -17,13 +17,20 @@ pub fn sensitive_marker_text(role: &str, reading: &str) -> String {
     format!("[sensitive:{role}.{reading}]")
 }
 
+/// The fewest bytes a held value has for [`redact`] to look for it in a text. A shorter value (an
+/// empty one, a sensitive reading's `1`) would stand in every text: such a value is not looked for
+/// in text, only replaced where it stands as a typed value (the named limit L-SECRET-SHORT, ADR
+/// 0062). The store refuses shorter secrets (P3-C4), so the limit meets sensitive values only.
+pub const REDACT_MIN_BYTES: usize = 4;
+
 /// One value the run holds that no record, log or channel may hold: a secret it resolved from the
 /// store, or the value of a sensitive reading it received.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Held<'a> {
     /// A stored secret's name and its value's bytes (UTF-8 text).
     Secret { name: &'a str, value: &'a [u8] },
-    /// A sensitive reading's role, reading and the bytes of its value as the reply spelled it.
+    /// A sensitive reading's role, reading and the bytes of its value: the decoded bytes of a
+    /// `bytes` value, the UTF-8 text of a text value, the wire spelling of any other value.
     Sensitive {
         role: &'a str,
         reading: &'a str,
@@ -45,9 +52,13 @@ pub enum RedactError {
     NotInThisStage,
 }
 
-/// Replaces, in `text`, every place that holds a held value's bytes, their lowercase hex or their
-/// uppercase hex by that value's marker text, from the left, the longer value first where two
-/// begin at one place, and counts the places. Skeleton: [`RedactError::NotInThisStage`].
+/// Replaces, in `text` (one text member of a typed body, or one line of a log: never serialized
+/// JSON bytes), every place that holds a form of a held value of [`REDACT_MIN_BYTES`] or more by
+/// that value's marker text, and counts the places. The forms are the value's bytes as UTF-8
+/// text, that text escaped as this crate writes a JSON string, the bytes' lowercase hex and their
+/// uppercase hex. The scan goes from the left without overlaps; where forms of two values begin at
+/// one place the longer form wins; a marker text already in `text` is copied whole and not looked
+/// into. Skeleton: [`RedactError::NotInThisStage`].
 pub fn redact(text: &str, held: &[Held<'_>]) -> Result<Redacted, RedactError> {
     let _ = (text, held);
     Err(RedactError::NotInThisStage)

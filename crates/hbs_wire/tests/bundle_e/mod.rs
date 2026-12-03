@@ -153,6 +153,9 @@ fn the_transcripts_store_each_session_s_stop_before_its_start() {
                 };
                 let method = text(request, "method");
                 let result = message.get("result").and_then(Value::as_object);
+                if let (true, Some(result)) = (method.starts_with("device.session_"), result) {
+                    assert_eq!(keys(result)[..2], ["outcome", "state"], "{message:?}");
+                }
                 if method == "device.safe_plan" {
                     let Some(at) = plans.pending.iter().position(|(of, _)| of == id) else {
                         panic!("no pending plan for {id}");
@@ -244,9 +247,20 @@ fn the_events_and_the_places_keep_their_rules() {
     }
 }
 
+/// The members of a call to a device with a verb and its arguments, in the contract's order.
+const INVOKE: &[&str] = &[
+    "device",
+    "endpoint",
+    "call",
+    "verb",
+    "channel",
+    "args",
+    "deadline_ms",
+];
+
 /// The variants' bodies, by line (the first line is the file's head): what each is and the
 /// members of its first level in the contract's order.
-const SHAPES: [(&str, &[&str]); 24] = [
+const SHAPES: [(&str, &[&str]); 25] = [
     (
         "start, bench",
         &[
@@ -280,9 +294,16 @@ const SHAPES: [(&str, &[&str]); 24] = [
     ),
     ("read", &["device", "call", "session_id", "deadline_ms"]),
     ("stop", &["device", "call", "session_id", "deadline_ms"]),
-    ("reply with values", &["state", "values"]),
-    ("stop's reply with an artifact", &["state", "artifacts"]),
-    ("reply in a state this version does not know", &["state"]),
+    ("reply with values", &["outcome", "state", "values"]),
+    (
+        "stop's reply with an artifact",
+        &["outcome", "state", "artifacts"],
+    ),
+    (
+        "reply in a state this version does not know",
+        &["outcome", "state"],
+    ),
+    ("start the device refused", &["outcome", "state"]),
     ("session event", &["jsonrpc", "method", "params"]),
     ("safe plan with a session", &["device", "revision", "plan"]),
     ("safe with sessions", &["channels", "sessions"]),
@@ -303,43 +324,10 @@ const SHAPES: [(&str, &[&str]); 24] = [
         "invoked with an artifact",
         &["outcome", "values", "artifacts"],
     ),
-    (
-        "aggregate read",
-        &[
-            "device",
-            "endpoint",
-            "call",
-            "verb",
-            "channel",
-            "args",
-            "deadline_ms",
-        ],
-    ),
+    ("aggregate read", INVOKE),
     ("aggregate's answer", &["outcome", "values", "basis"]),
-    (
-        "secret to a bench adapter",
-        &[
-            "device",
-            "endpoint",
-            "call",
-            "verb",
-            "channel",
-            "args",
-            "deadline_ms",
-        ],
-    ),
-    (
-        "secret to the simulator",
-        &[
-            "device",
-            "endpoint",
-            "call",
-            "verb",
-            "channel",
-            "args",
-            "deadline_ms",
-        ],
-    ),
+    ("secret to a bench adapter", INVOKE),
+    ("secret to the simulator", INVOKE),
     (
         "command run",
         &["command", "args", "roles", "deadline_ms", "artifact_dir"],
@@ -350,23 +338,15 @@ const SHAPES: [(&str, &[&str]); 24] = [
         "refused: basis without clock",
         &["outcome", "values", "basis"],
     ),
-    ("refused: upper-case digest", &["state", "artifacts"]),
+    (
+        "refused: upper-case digest",
+        &["outcome", "state", "artifacts"],
+    ),
     (
         "refused: empty session id",
         &["device", "call", "session_id", "deadline_ms"],
     ),
-    (
-        "refused: a secret with a value",
-        &[
-            "device",
-            "endpoint",
-            "call",
-            "verb",
-            "channel",
-            "args",
-            "deadline_ms",
-        ],
-    ),
+    ("refused: a secret with a value", INVOKE),
 ];
 
 /// Every line of `variants.lines` is one JSON object whose first-level members are those of the
@@ -388,7 +368,16 @@ fn the_variants_have_the_members_of_the_contract_in_its_order() {
     for (body, (what, members)) in bodies.iter().zip(SHAPES) {
         assert_eq!(keys(body), members, "{what}");
     }
-    let plan = bodies[9]["plan"].as_array().cloned().unwrap_or_default();
+    let body = |what: &str| -> &Map<String, Value> {
+        let Some(at) = SHAPES.iter().position(|(of, _)| *of == what) else {
+            panic!("no variant `{what}`");
+        };
+        &bodies[at]
+    };
+    let plan = body("safe plan with a session")["plan"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let entry = |at: usize| plan[at].as_object().cloned().unwrap_or_default();
     assert_eq!(
         keys(&entry(0)),
@@ -405,7 +394,7 @@ fn the_variants_have_the_members_of_the_contract_in_its_order() {
         keys(&entry(1)),
         ["endpoint", "channel", "target", "delay_ms", "grace_ms"]
     );
-    let sessions = bodies[10]["sessions"]
+    let sessions = body("safe with sessions")["sessions"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -415,16 +404,16 @@ fn the_variants_have_the_members_of_the_contract_in_its_order() {
         keys(&answer(2)),
         ["session_id", "commanded", "state", "reason"]
     );
-    let artifact = bodies[6]["artifacts"][0]
+    let artifact = body("stop's reply with an artifact")["artifacts"][0]
         .as_object()
         .cloned()
         .unwrap_or_default();
     assert_eq!(keys(&artifact), ["name", "bytes", "sha256"]);
-    let basis = object(&bodies[14], "basis");
+    let basis = object(body("aggregate's answer"), "basis");
     assert_eq!(keys(basis), ["samples", "lost", "span", "clock"]);
-    let secret = object(object(&bodies[16], "args"), "key");
+    let secret = object(object(body("secret to the simulator"), "args"), "key");
     assert_eq!(keys(secret), ["secret"]);
-    let event = object(&bodies[8], "params");
+    let event = object(body("session event"), "params");
     assert_eq!(
         keys(event),
         [
@@ -437,20 +426,26 @@ fn the_variants_have_the_members_of_the_contract_in_its_order() {
             "detail"
         ]
     );
+    let refused = body("start the device refused");
+    assert_eq!(text(refused, "outcome"), "rejected");
+    assert_eq!(text(refused, "state"), "failed");
     // The refused lines: each breaks the one rule its name says.
-    assert_eq!(object(&bodies[19], "params")["seq"].as_u64(), Some(0));
-    assert!(!object(&bodies[20], "basis").contains_key("clock"));
-    let upper = text(
-        bodies[21]["artifacts"][0]
-            .as_object()
-            .unwrap_or(&Map::new()),
-        "sha256",
-    )
-    .to_owned();
-    assert!(upper.len() == 64 && upper.bytes().any(|b| b.is_ascii_uppercase()));
-    assert_eq!(text(&bodies[22], "session_id"), "");
     assert_eq!(
-        keys(object(object(&bodies[23], "args"), "key")),
+        object(body("refused: seq 0"), "params")["seq"].as_u64(),
+        Some(0)
+    );
+    assert!(!object(body("refused: basis without clock"), "basis").contains_key("clock"));
+    let upper = body("refused: upper-case digest")["artifacts"][0]["sha256"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(upper.len() == 64 && upper.bytes().any(|b| b.is_ascii_uppercase()));
+    assert_eq!(text(body("refused: empty session id"), "session_id"), "");
+    assert_eq!(
+        keys(object(
+            object(body("refused: a secret with a value"), "args"),
+            "key"
+        )),
         ["secret", "value"]
     );
 }

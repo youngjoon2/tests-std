@@ -4,9 +4,10 @@ hbs-lines 1 bundle E
 {"device":"d1","call":"c3","session_id":"r1","args":{"data":{"value":"02","as":"bytes"},"period":{"value":"20","unit":"ms"}},"deadline_ms":5000}
 {"device":"d1","call":"c2","session_id":"r1","deadline_ms":5000}
 {"device":"d1","call":"c6","session_id":"r1","deadline_ms":5000}
-{"state":"running","values":{"sent":{"value":"2","as":"int","origin":"commanded","t":[25000000,25000000],"clock":"virtual"}}}
-{"state":"finished","artifacts":[{"name":"trace","bytes":24,"sha256":"98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d"}]}
-{"state":"paused"}
+{"outcome":"done","state":"running","values":{"sent":{"value":"2","as":"int","origin":"commanded","t":[25000000,25000000],"clock":"virtual"}}}
+{"outcome":"done","state":"finished","artifacts":[{"name":"trace","bytes":24,"sha256":"98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d"}]}
+{"outcome":"done","state":"paused"}
+{"outcome":"rejected","state":"failed"}
 {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r2","seq":1,"state":"failed","t":[null,8000000000],"clock":"adapter","detail":"replay stopped by the device: EXAMPLE fault 7"}}
 {"device":"d1","revision":2,"plan":[{"endpoint":"e1","channel":"e1","target":"profile","delay_ms":0,"grace_ms":0,"session_id":"r1"},{"endpoint":"e1","channel":"e1","target":"replay_abort","delay_ms":0,"grace_ms":0},{"endpoint":"e1","channel":"e1","target":"bus_off","delay_ms":0,"grace_ms":0}]}
 {"channels":[{"endpoint":"e1","channel":"e1","commanded":true},{"endpoint":"e1","channel":"e1","commanded":true}],"sessions":[{"session_id":"r1","commanded":true,"state":"stopped"},{"session_id":"r2","commanded":false,"state":"unknown"},{"session_id":"r3","commanded":true,"state":"running","reason":{"kind":"device_rejected","detail":"EXAMPLE busy"}}]}
@@ -20,6 +21,6 @@ hbs-lines 1 bundle E
 {"outcome":"done","outputs":{},"artifacts":[{"name":"report","bytes":16,"sha256":"e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa"}]}
 {"jsonrpc":"2.0","method":"device.session_event","params":{"device":"d1","session_id":"r2","seq":0,"state":"finished","t":[1,1],"clock":"adapter"}}
 {"outcome":"done","values":{},"basis":{"samples":0,"lost":0,"span":[0,1000000000]}}
-{"state":"stopped","artifacts":[{"name":"trace","bytes":24,"sha256":"98AE92BA6D10F28F98963E051D699AD7ADAF0772112AB2F051E49B16136D296D"}]}
+{"outcome":"done","state":"stopped","artifacts":[{"name":"trace","bytes":24,"sha256":"98AE92BA6D10F28F98963E051D699AD7ADAF0772112AB2F051E49B16136D296D"}]}
 {"device":"d1","call":"c6","session_id":"","deadline_ms":5000}
 {"device":"d1","endpoint":"twin","call":"c4","verb":"unlock","channel":"twin","args":{"key":{"secret":"diag_key","value":"EXAMPLE-KEY-0001"}},"deadline_ms":5000}

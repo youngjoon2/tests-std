@@ -969,14 +969,15 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 |---|---|---|---|
 | `bundle_e/session.transcript` | `hbs-transcript 1 bundle E …` | `hbs_wire.md`의 「P3-C2」 | 시뮬레이션 연결의 묶음 E: 계획의 저장 뒤의 시작, 읽기, 갱신, 집계 읽기 둘, 정지, 스스로 끝나는 세션의 사건, 살아 있는 세션을 멈추는 안전. `@HASH@`는 매니페스트 다이제스트의 자리 표시, `version`은 가린 `*` |
 | `bundle_e/bench.transcript` | `hbs-transcript 1 bundle E …` | 같음 | 벤치 어댑터의 묶음 E: 장비에 사는 세션과 `stopped_by`, 표 인자(`@TABLE@`: 저장한 입력의 절대 경로 자리), 아티팩트 자리(가린 `*`), 비밀의 값(가짜 `EXAMPLE-KEY-0001`), 아티팩트의 보고 |
-| `bundle_e/variants.lines` | `hbs-lines 1 bundle E` | 같음 | 몸 스물넷(받는 꼴 열아홉, 거부하는 꼴 다섯). 경로는 가짜 `C:\EXAMPLE\…` |
+| `bundle_e/variants.lines` | `hbs-lines 1 bundle E` | 같음 | 몸 스물다섯(받는 꼴 스물, 거부하는 꼴 다섯). 경로는 가짜 `C:\EXAMPLE\…` |
 | `record7/v7.lines` | `hbs-lines 1 record` | `hbs_record.md`의 「기록 판 7」 | 판 7의 머리 둘과 줄 |
+| `record7/session-ends.cases` | `hbs-session-ends 1` | `hbs_record.md`의 「기록 판 7」 | 「세션 끝」의 사례 열넷(수정 회차 1) |
 | `record7/record-version.cases` | `hbs-record-version 2` | 같음 | `s13/slot/record6/record-version.cases`에 판 7의 머리 앞부분을 더함 |
 | `record7/digests.txt` | `hbs-digests 1` | `hbs_cli.md`의 「P3-C2」 | 표 줄이 든 실행 입력 다이제스트의 견본(블록 꼴, `s2/digests/registry.txt`와 같다) |
 | `record7/files.txt` | `hbs-digests 1` | `hbs_run_store.md`의 「P3-C2」 | `session/syntax/profiles/ramp.csv`, `artifacts/trace.csv`, `artifacts/dump.txt`의 다이제스트 |
 | `aggregate/basis.cases` | `hbs-basis 1` | `hbs_engine.md`의 「P3-C2」 | 집계의 근거와 그 결과의 사례 아홉 |
-| `artifacts/outcomes.cases` | `hbs-artifact-outcomes 1` | `hbs_run_store.md`의 「P3-C2」 | 호스트의 잼의 사례 열(결과 여섯) |
+| `artifacts/outcomes.cases` | `hbs-artifact-outcomes 1` | `hbs_run_store.md`의 「P3-C2」 | 호스트의 잼의 사례 열하나(결과 여섯, 실행 폴더 밖 포함) |
 | `artifacts/trace.csv`, `artifacts/dump.txt` | 없음(바이트) | 같음 | 손 아티팩트의 내용(24바이트, 16바이트). 선언 이름은 `trace`, `dump`이고 파일 이름의 확장자는 이 폴더의 것이다 |
-| `secret/redact.cases` | `hbs-redact 1` | `hbs_wire.md`의 「P3-C2」 | 가림의 사례 여덟 |
+| `secret/redact.cases` | `hbs-redact 2` | `hbs_wire.md`의 「P3-C2」 | 가림의 사례 열넷(수정 회차 1에서 판 2: 왼쪽 먼저, `bytes` 값, 이스케이프된 꼴, 표지 글 안, 빈 값, 짧은 값을 더함) |
 
 - 값: 비밀의 값은 가짜(`EXAMPLE-KEY-0001`)이고 손 기록에는 서지 않는다. 주소는 문서용(`192.0.2.10`), 시리얼은 `EXAMPLE0001`, 경로는 `C:\EXAMPLE\…`이거나 자리 표시다(규칙 6).

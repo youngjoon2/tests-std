@@ -8,9 +8,12 @@
 
 use hbs_record::version7::Basis;
 
-/// The identity of one session inside one run: the first session the run starts is
-/// `SessionSerial(1)`, every later start takes the next number, and a start the guard refused
-/// takes none. The engine gives it before it stores the safe plan that stops the session, so the
+/// The identity of one session inside one engine session (the engine's life with its connections:
+/// one simulation run or command-line bench run, or a bench session of the engine control from
+/// `bench.connect` to its end, with all its runs and manual operations): the first session started
+/// is `SessionSerial(1)`, every later start takes the next number, also across runs, and a start
+/// the guard refused takes none. So one name names one session for the life of an adapter
+/// connection. The engine gives it before it stores the safe plan that stops the session, so the
 /// stored plan can name a session the adapter has not started yet. The text form `r<n>` is the
 /// `session_id` of bundle E.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -23,6 +26,11 @@ impl SessionSerial {
         format!("r{}", self.0)
     }
 }
+
+/// The most entries of one device's stored safe plan: the adapter runtime's bound
+/// (`hbs_adapter.md` 3.3). A session's start that would take its device's plan past it is not sent
+/// (`not_sent`, detail `safe_plan_full`) and no plan is stored for it: the start fails, not the run.
+pub const SAFE_PLAN_ENTRIES_MAX: usize = 128;
 
 /// What an aggregate's basis allows its judging line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

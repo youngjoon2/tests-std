@@ -13,6 +13,8 @@
 
 use hbs_schema::{ClockName, Detail, Digest, Name, Nanos, StepRef};
 
+use crate::EndState;
+
 use crate::spelling::spellings;
 
 /// The record version of this contract: the version package P3-N3 writes.
@@ -117,7 +119,7 @@ impl ArtifactOutcome {
 }
 
 /// What the adapter (or the code command's pack) reported of a file it wrote: kept beside the
-/// host's measure when the two differ.
+/// host's measure whenever there was a report and the outcome is not [`ArtifactOutcome::Saved`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArtifactReport {
     pub bytes: u64,
@@ -127,7 +129,8 @@ pub struct ArtifactReport {
 /// The line `artifact`: one declared artifact of one call, after the line of that call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArtifactEvent {
-    /// The line whose call declared it. `None` when the engine released the session.
+    /// The line whose call declared it. `None` when no line's call ended the session: the engine
+    /// released it at a scope's end, or the safing stopped it.
     pub step: Option<StepRef>,
     /// The session's handle, for an artifact of a session.
     pub handle: Option<Name>,
@@ -144,7 +147,8 @@ pub struct ArtifactEvent {
     /// The digest the host measured. `None` when it did not read the file to its end within the
     /// bounds.
     pub digest: Option<Digest>,
-    /// What was reported, with [`ArtifactOutcome::Mismatch`] only.
+    /// What was reported, when there was a report and the outcome is not [`ArtifactOutcome::Saved`]
+    /// (`missing`, `mismatch`, `too_large`, `incomplete`).
     pub reported: Option<ArtifactReport>,
     pub outcome: ArtifactOutcome,
     pub detail: Option<Detail>,
@@ -160,6 +164,28 @@ pub struct Basis {
     pub from: Nanos,
     pub to: Nanos,
     pub clock: ClockName,
+}
+
+/// One element of the `safe` line's `sessions`: the answer of `device.safe` to one session entry of
+/// the stored plan, in the plan's order. `commanded` is `None` when the answer did not say; `state`
+/// is `Unknown` then. `reason` is the answer's reason as received (kind and detail), as for a
+/// channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SafeSessionLine {
+    pub session_id: String,
+    pub commanded: Option<bool>,
+    pub state: SessionWord,
+    pub reason: Option<Detail>,
+}
+
+/// One row of a run's session ends (the fold, `hbs_record.md` "기록 판 7"): a session the run
+/// started that did not end on a stop the run answered and saw done. No session end is
+/// `Confirmed`: the engine has no read of its own that confirms a session stopped (HB-17).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionEndRow {
+    pub session_id: String,
+    pub handle: Name,
+    pub end: EndState,
 }
 
 /// What stands in a record for a value no record holds (ADR 0062 decision 5).
@@ -264,5 +290,59 @@ mod tests {
             assert_eq!(ResourceOutcome::parse(spelling), None, "{spelling}");
         }
         assert_eq!(InputKind::parse(INPUT_TABLE), None);
+    }
+
+    /// The end row the rule of `hbs_record.md` ("기록 판 7", the session ends) gives a session's
+    /// facts: `None` for no row, else the end state's spelling.
+    fn session_end(facts: &[Vec<&str>]) -> Option<&'static str> {
+        let start = facts.first().unwrap_or_else(|| panic!("no start"));
+        assert_eq!(start[0], "start");
+        if !matches!(start[1], "done" | "unknown") {
+            return None;
+        }
+        let last = facts.last().unwrap_or(start);
+        let state = SessionWord::parse(last[last.len() - 1]);
+        let (kind, state) = match last[0] {
+            "safe" => ("safe", SessionWord::parse(last[2])),
+            other => (other, state),
+        };
+        let ended = matches!(
+            state,
+            Some(SessionWord::Stopped | SessionWord::Finished | SessionWord::Failed)
+        );
+        Some(match (kind, state) {
+            ("stop", _) if ended && last[1] == "done" => return None,
+            ("ended" | "safe", _) if ended => "commanded",
+            ("stop" | "safe", Some(SessionWord::Running)) => "failed",
+            _ => "unknown",
+        })
+    }
+
+    /// Every hand case of a run's session ends keeps the rule: a session ends without a row only on
+    /// a stop the run saw done, any other end the adapter reported is `commanded` (never
+    /// `confirmed`), a session still running after a stop or a safe is `failed`, and every other
+    /// last fact is `unknown`. All four answers have a case. Catches a hand case written against
+    /// another rule, which package P3-N3's fold would then follow.
+    #[test]
+    fn the_session_end_cases_keep_the_rule() {
+        let cases = include_str!("../../../fixtures/s15/record7/session-ends.cases");
+        let mut lines = cases.lines();
+        assert_eq!(lines.next(), Some("hbs-session-ends 1"));
+        let mut seen: Vec<&str> = Vec::new();
+        for line in lines.filter(|line| !line.starts_with('#')) {
+            let cells: Vec<&str> = line.split('|').collect();
+            let [kind, name, facts, end] = cells.as_slice() else {
+                panic!("not four cells: {line}");
+            };
+            assert_eq!(*kind, "case");
+            let facts: Vec<Vec<&str>> = facts.split(';').map(|f| f.split(':').collect()).collect();
+            let expected = session_end(&facts).unwrap_or("none");
+            assert_eq!(*end, expected, "{name}");
+            seen.push(end);
+        }
+        for end in ["none", "commanded", "failed", "unknown"] {
+            assert!(seen.contains(&end), "no case of {end}");
+        }
+        assert!(!seen.contains(&EndState::Confirmed.as_str()));
     }
 }

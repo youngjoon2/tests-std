@@ -5,14 +5,16 @@
 
 use hbs_record::version7::{ArtifactOutcome, ArtifactReport};
 use hbs_run_store::artifacts::{
-    ARTIFACTS_DIR, ArtifactError, Declared, MAX_RUN_ARTIFACT_BYTES, create_artifact_dir,
-    measure_artifact,
+    ARTIFACT_DISK_RESERVE_BYTES, ARTIFACTS_DIR, ArtifactError, Declared, MAX_RUN_ARTIFACT_BYTES,
+    create_artifact_dir, measure_artifact,
 };
 use hbs_schema::Digest;
 use std::path::Path;
 
 const CASES: &str = include_str!("../../../../fixtures/s15/artifacts/outcomes.cases");
 const FILES: &str = include_str!("../../../../fixtures/s15/record7/files.txt");
+const DIGESTS: &str = include_str!("../../../../fixtures/s15/record7/digests.txt");
+const V7: &str = include_str!("../../../../fixtures/s15/record7/v7.lines");
 const TRACE: &[u8] = include_bytes!("../../../../fixtures/s15/artifacts/trace.csv");
 const DUMP: &[u8] = include_bytes!("../../../../fixtures/s15/artifacts/dump.txt");
 const RAMP: &[u8] = include_bytes!("../../../../fixtures/s15/session/syntax/profiles/ramp.csv");
@@ -23,6 +25,7 @@ const RAMP: &[u8] = include_bytes!("../../../../fixtures/s15/session/syntax/prof
 fn the_place_and_the_bound_are_the_contracts_and_the_calls_are_skeletons() {
     assert_eq!(ARTIFACTS_DIR, "artifacts");
     assert_eq!(MAX_RUN_ARTIFACT_BYTES, 17_179_869_184);
+    assert_eq!(ARTIFACT_DISK_RESERVE_BYTES, 1_073_741_824);
     let unused = Path::new("unused");
     assert_eq!(
         create_artifact_dir(unused, "c1"),
@@ -60,6 +63,37 @@ fn the_hand_digests_are_the_files() {
         seen += 1;
     }
     assert_eq!(seen, 3);
+}
+
+/// The run input digest of the sample block of `digests.txt` (the file's only block) is the SHA-256
+/// of its hashed text, its lines are the words of `hbs_cli.md` ("P3-C2") in their order, and both
+/// headers of the hand record of version 7 cite it. Catches a digest of the sample that is not its text's and a
+/// hand header that cites another.
+#[test]
+fn the_digest_sample_is_its_text_and_the_record_cites_it() {
+    let mut lines = DIGESTS.lines();
+    assert_eq!(lines.next(), Some("hbs-digests 1"));
+    let head = lines.next().unwrap_or_default();
+    let (digest, label) = head
+        .split_once("  ")
+        .unwrap_or_else(|| panic!("no two spaces: {head}"));
+    assert_eq!(label, "run with a table");
+    let mut text = String::new();
+    for line in lines {
+        let hashed = line
+            .strip_prefix("  ")
+            .unwrap_or_else(|| panic!("not a hashed line: {line}"));
+        text.push_str(hashed);
+        text.push('\n');
+    }
+    assert_eq!(hbs_files::digest(text.as_bytes()).as_str(), digest);
+    let words: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.split(' ').next())
+        .collect();
+    assert_eq!(words, ["test", "dut", "table", "registry"]);
+    // The record's two headers (its only lines that cite a run input digest) cite this one.
+    assert_eq!(V7.matches(digest).count(), 2);
 }
 
 /// What `reported` says in a case: the size and the digest.
@@ -117,8 +151,12 @@ fn the_hand_cases_keep_the_rule() {
         let size = parts.next().map(number);
         let hex = parts.next();
         let expected: (&str, Option<u64>, Option<&str>, &str) = match (what, size) {
-            ("none" | "folder", _) => {
-                let detail = if what == "folder" { "not_a_file" } else { "-" };
+            ("none" | "folder" | "outside", _) => {
+                let detail = match what {
+                    "folder" => "not_a_file",
+                    "outside" => "outside_run_folder",
+                    _ => "-",
+                };
                 let outcome = if said.is_some() {
                     "missing"
                 } else {

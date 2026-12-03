@@ -3014,7 +3014,7 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 ### 아티팩트
 
 - 호스트는 아티팩트를 선언한 멤버(동작, 세션, 코드 명령)의 호출마다 그 요청 전에 자리를 만들고(`create_artifact_dir`), 호출이 끝나면 선언 차례로 잰다(`measure_artifact`). 잰 결과는 답과 함께 엔진에 가고 엔진이 `artifact` 줄을 쓴다. 시뮬레이터에 가는 호출에는 자리가 없고 엔진은 선언마다 `not_produced`를 쓴다.
-- **드라이브의 여유.** 호스트는 아티팩트를 선언한 호출의 요청 전에, 실행 폴더가 있는 드라이브의 여유가 그 호출의 선언 `max_bytes`의 합보다 작으면 그 호출을 보내지 않는다: 결과 `not_sent`, 원인 `{kind: "artifact_space", text: <여유와 필요한 양>}`. 실행 전에 그것을 거절하는 사전 점검(계획이 부르는 호출 하나의 선언 합 가운데 가장 큰 것과 드라이브의 여유를 견줌, 거절의 종류 `artifact-space`)은 `hbs_plan`의 사전 점검 종류이고 그 크레이트를 범위에 가진 꾸러미가 더한다(P3-N6이 `secret-not-set`과 함께).
+- **드라이브의 여유와 실행의 합(수정 회차 1, 판정 J206의 결정 13).** 호스트는 아티팩트를 선언한 호출의 요청 전에, 그 호출의 선언 `max_bytes`의 합(필요한 양)이 이 실행에 남은 양(`MAX_RUN_ARTIFACT_BYTES` − 이 실행이 잰 모든 아티팩트 파일의 합, 결과와 상관없이)보다 크거나, 실행 폴더가 있는 드라이브의 여유가 필요한 양 + `ARTIFACT_DISK_RESERVE_BYTES`(1 GiB, 기록과 첨부의 몫)보다 작으면 그 호출을 보내지 않는다: 결과 `not_sent`, 원인 `{kind: "artifact_space", text: <여유, 남은 양과 필요한 양>}`. 팩이 선언 밖에 쓰는 것은 호스트가 묶지 못한다(`hbs_run_store.md`의 「P3-C2」). 디스크가 그래도 차면 지금의 「기록을 쓸 수 없음」(HB-24)의 길이다. 실행 전에 그것을 거절하는 사전 점검(계획이 부르는 호출 하나의 선언 합 가운데 가장 큰 것과 드라이브의 여유를 견줌, 거절의 종류 `artifact-space`)은 `hbs_plan`의 사전 점검 종류이고 그 크레이트를 범위에 가진 꾸러미가 더한다(P3-N6이 `secret-not-set`과 함께).
 
 ### 비밀 (ADR 0062 결정 5·7·8)
 
@@ -3027,3 +3027,23 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 - `hbs_simhost`가 묶음 E를 받아 `hbs_sim::World`의 세션 호출(`hbs_sim.md`의 「P3-C1」)로 옮기고 그 답과 사건을 묶음 E의 몸으로 쓴다. 가상 시간의 넓힘 V7, V8은 `hbs_wire.md`의 「P3-C2」다. 구현은 P3-N2다.
 - 집계 읽기는 `device.invoke`(읽기)로 오고 `World::aggregate`의 답의 근거를 `basis`로 싣는다.
+
+### 세션 메서드의 답 (11.1절의 꼴, 수정 회차 1, 판정 J206의 F4)
+
+호스트가 묶음 E의 답을 엔진에 줄 결과로 옮기는 표다. 오류 답, 기한, 연결의 끝, 쓰지 못한 요청의 행은 11.1절 그대로다(`AdapterRejected`, `NotSent`, `Unknown(AdapterSaidUnknown | Io | Deadline | ReplyLost)`, `PortLost`). 결과의 철자는 기록의 `resource` 줄의 `outcome`이다(`hbs_record.md`의 「기록 판 7」).
+
+| 메서드 | 호스트가 본 것 | 결과 | 엔진이 아는 상태 |
+|---|---|---|---|
+| 넷 모두 | `outcome` `done`이고 아래 그 메서드의 `done` 조건 | `done` | 답의 `state` |
+| 넷 모두 | `outcome` `rejected`(장비의 거절), 모르는 멤버 없음, `values` 없음 | `device_rejected` | 답의 `state` |
+| 넷 모두 | `outcome` `failed`, 모르는 멤버 없음, `values` 없음 | `failed` | 답의 `state` |
+| 넷 모두 | 모르는 `outcome`·`state` 철자, 모르는 멤버, 선언에 없는 필드, 타입에 맞지 않는 값, 상한보다 높은 출처, 아래 조건에 맞지 않는 `state`나 `artifacts` | `unknown`(`not_understood`, 원문) | `unknown` |
+| `device.session_start` | `done` 조건: `state`가 `running`이나 `finished` | | |
+| `device.session_update` | `done` 조건: `state`가 `unknown`이 아님(그사이 끝난 세션의 `finished`, `failed`, `stopped`도 받는다) | | |
+| `device.session_read` | `done` 조건: `state`가 `unknown`이 아님, `running`이면 선언 필드, 그 밖이면 `values` 없음 | | |
+| `device.session_stop` | `done` 조건: `state`가 `stopped`, `finished`, `failed` 가운데 하나. `artifacts`는 선언한 이름만 | | |
+
+- 장비의 거절과 실패(`rejected`, `failed`)의 `state`는 `running`, `failed`, `unknown` 가운데 하나여야 한다(그 밖은 알아듣지 못함). 시작의 거절에 `running`이면 알아듣지 못함이다. `artifacts`는 정지의 답에만 있고, 다른 메서드의 답에 있으면 알아듣지 못함이다.
+- 시작의 모든 결과에서 핸들과 저장 계획의 세션 항목이 어떻게 되는지는 `hbs_engine.md`의 「P3-C2」의 「시작의 결과」 표다.
+- `device.session_event`: 모르는 상태 철자, 모르는 멤버, 이 연결이 시작하지 않은 `session_id`, 빈 `seq`는 알아듣지 못함이다. 그 세션은 `unknown`(기록의 `ended`, 결과 `unknown`, `detail.kind` `not_understood`나 `event_gap`)이다.
+- `device.safe`의 `sessions`가 계획과 어긋나는 답은 11.2절의 `device.safe` 행처럼 통째로 알아듣지 못함이다(`hbs_wire.md`의 「P3-C2」의 「`sessions`의 받는 쪽」).

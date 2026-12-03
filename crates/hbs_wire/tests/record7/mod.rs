@@ -111,11 +111,12 @@ fn order(kind: &str) -> &'static [&'static str] {
 
 /// Every line but the headers has its members in the contract's order (a subsequence of the
 /// table), the headers are of version 7 with `secrets` last before `source`, and every `state` is
-/// a session word. Catches a hand line written in another order, a version-7 member put elsewhere
-/// than its table says, and a state the record cannot read.
+/// a session word; a safe line's `sessions` elements are `session_id, commanded, state, reason?`.
+/// Catches a hand line written in another order, a version-7 member put elsewhere than its table
+/// says, a state the record cannot read, and a safe line that drops the answer's reason.
 #[test]
 fn the_lines_of_version_7_have_the_members_of_the_contract_in_its_order() {
-    let mut headers = 0;
+    let (mut headers, mut safe_sessions, mut reasons) = (0, 0, 0);
     for line in lines() {
         let kind = line["k"].as_str().unwrap_or_default().to_owned();
         let members: Vec<&str> = line.keys().map(String::as_str).collect();
@@ -158,8 +159,21 @@ fn the_lines_of_version_7_have_the_members_of_the_contract_in_its_order() {
             let state = state.as_str().unwrap_or_default();
             assert!(SessionWord::parse(state).is_some(), "{state}");
         }
+        for session in &sessions {
+            let keys: Vec<&str> = session
+                .as_object()
+                .map(|object| object.keys().map(String::as_str).collect())
+                .unwrap_or_default();
+            let full = ["session_id", "commanded", "state", "reason"];
+            assert!(keys == full[..3] || keys == full, "{keys:?}");
+            assert!(session["commanded"].is_boolean() || session["commanded"].is_null());
+            safe_sessions += 1;
+            reasons += usize::from(session.get("reason").is_some());
+        }
     }
     assert_eq!(headers, 2);
+    // A safe line keeps the answer's reason of a stop it could not finish, as received (F3).
+    assert!(safe_sessions >= 3 && reasons >= 1);
 }
 
 /// Each of the six outcomes has an `artifact` line, and each line holds what its outcome says the

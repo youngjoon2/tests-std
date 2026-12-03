@@ -14,7 +14,7 @@ use hbs_record::version7::SecretMarker;
 use hbs_schema::{ClockName, TimeInterval};
 
 use crate::Known;
-use crate::device::{ArgValue, SafeReason, ValueOut};
+use crate::device::{ArgValue, Outcome, SafeReason, ValueOut};
 
 /// The method names of bundle E, in the order of its table. Each is a request from the host to
 /// the adapter but [`SESSION_EVENT`], a notification from the adapter.
@@ -34,7 +34,9 @@ pub const METHODS: [&str; 5] = [
 ];
 
 /// The longest `session_id`, in bytes. The host names a session before its start, `r<n>` (the
-/// engine's session serial); the adapter holds it as opaque text and never makes one up.
+/// engine's session serial, counted over the engine's whole session with the bench, so one name
+/// names one session for the life of an adapter connection); the adapter holds it as opaque text
+/// and never makes one up.
 pub const SESSION_ID_MAX: usize = 64;
 
 /// One argument of a call: its value, or, in a simulation run only, the marker that stands in the
@@ -97,11 +99,14 @@ pub struct SessionStop {
     pub deadline_ms: u64,
 }
 
-/// The result of a start, an update, a read or a stop: the session's state as the adapter knows
-/// it after the call, the fields it gave (a read gives the declared fields it knows), and on a
-/// stop the artifacts the session wrote.
+/// The result of a start, an update, a read or a stop: how the device took the call (the outcome
+/// of `device.invoke`: `done`, or the device's own `rejected` or `failed`), the session's state as
+/// the adapter knows it after the call, the fields it gave (a read gives the declared fields it
+/// knows), and on a stop the artifacts the session wrote. The host's table of what each answer
+/// becomes is `hbs_cli.md`, "P3-C2".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionReply {
+    pub outcome: Known<Outcome>,
     pub state: Known<SessionState>,
     /// Absent when the reply gives no field.
     pub values: Option<Vec<(String, ValueOut)>>,
