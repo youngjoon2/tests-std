@@ -1663,8 +1663,27 @@ mod stop {
         String::from_utf8(out).unwrap()
     }
 
-    fn supervised(name: &str) -> bool {
-        hbs_testkit::supervise(
+    /// The hand report of export version 2 `v2` as export version 3 writes it for a run without
+    /// a warning (package SLOT-N2, `hbs_record.md` "기록 판 6"): the JUnit property
+    /// `export_version` is 3; each CSV row's cell `export_version` is 3 and the rows end in the
+    /// column `warnings`, empty below the header. (`hbs_record::fixtures::export_v3_of_v2` is the
+    /// same rule for the tests outside `src/`; fixture code does not reach a unit test here.)
+    fn version_3(v2: &str) -> String {
+        if v2.starts_with("<?xml") {
+            return v2.replace(
+                "<property name=\"export_version\" value=\"2\"/>",
+                "<property name=\"export_version\" value=\"3\"/>",
+            );
+        }
+        let rows: Vec<&str> = v2.strip_suffix("\r\n").unwrap().split("\r\n").collect();
+        let mut out = format!("{},warnings\r\n", rows[0]);
+        for row in &rows[1..] {
+            out.push_str(&format!("3,{},\r\n", row.strip_prefix("2,").unwrap()));
+        }
+        out
+    }
+
+    fn supervised(name: &str) -> bool {        hbs_testkit::supervise(
             name,
             hbs_testkit::Limits {
                 case: Duration::from_secs(90),
@@ -1697,13 +1716,13 @@ mod stop {
         );
         assert_eq!(
             exported(&folder, ExportFormat::Csv),
-            hbs_record::fixtures::export_v3_of_v2(include_str!(
+            version_3(include_str!(
                 "../../../fixtures/s7/stop/first-stop.csv"
             ))
         );
         assert_eq!(
             exported(&folder, ExportFormat::Junit),
-            hbs_record::fixtures::export_v3_of_v2(include_str!(
+            version_3(include_str!(
                 "../../../fixtures/s7/stop/first-stop.xml"
             ))
         );
@@ -1734,13 +1753,13 @@ mod stop {
         );
         assert_eq!(
             exported(&folder, ExportFormat::Csv),
-            hbs_record::fixtures::export_v3_of_v2(include_str!(
+            version_3(include_str!(
                 "../../../fixtures/s7/stop/second-stop.csv"
             ))
         );
         assert_eq!(
             exported(&folder, ExportFormat::Junit),
-            hbs_record::fixtures::export_v3_of_v2(include_str!(
+            version_3(include_str!(
                 "../../../fixtures/s7/stop/second-stop.xml"
             ))
         );
