@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-03 | main@9a3d3bd9(LOAD-7·SLOT-N3 병합, push 전. origin 404381cd) → 전체 gate | 도는 것: SLOT-N2 회차 2(g2, J189), REV-DBG-N 수정 회차 1(n4, J187), LOAD-8(g1). 다음: SLOT-N2 별도 검토, SLOT-G, 문서 정리, E-C, 3단계
+updated: 2026-12-03 | main@REV-DBG-N 병합(push 전. origin 404381cd. 9a3d3bd9 전체 gate는 부하로 FAIL, J191) | 도는 것: SLOT-N2 회차 3(g2, J192), LOAD-8(g1). 다음: 조용할 때 전체 gate와 push, SLOT-G, LOAD-9, 문서 정리, E-C, 3단계
 
 ## 일시 정지 (2026-12-02 밤, 소유자 지시) → 2026-12-03 다시 시작. 1·2는 했다. 아래 「남은 일 전체」가 차례다
 - 멈춘 것: 구현 에이전트 넷(REV-CSV1 n4, REV-CRT n5, KEY-G3 g1, MON-FIX g2)과 main 전체 gate 둘째 실행. 남은 빌드·gate 프로세스와 빌드 자리 파일은 없다.
@@ -185,14 +185,14 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | REV-CSV1 | 외부 CSV: Timeout 별칭, 0번·0x 번호, 채널 이름 표 `[roles]`(대응표 판 3), 다른 팩의 타입에 매핑, ADR 0066(R-01·02·03·07, J161·J164) | n4, Opus | merged(main a3393e99. 끝 195ef2df, J169) | — |
 | SLOT-C | 슬롯 기준 시간·순서 기대·끝 읽기의 계약 변경, ADR 0067(J164) | n4, Opus | merged(main 2619a051. 끝 9a921904, J174) | — |
 | SLOT-N1 | 슬롯·순서 기대·끝 읽기의 문법과 계획, 키워드 33, SLOT-N2 전 실행 거부 | g2, Opus | merged(main ff0cd7d9. 끝 58763e0e, 회차 2, J177·J178) | — |
-| SLOT-N2 | 엔진의 슬롯 실행, 기록 판 6, 내보내기, StatusWord, 거부 없앰 | g2, Opus | 보고(fa8b66c9, 막힘: 손 fixture 일곱 사례가 계약과 어긋남) → 회차 2(J189) | 별도 검토, SLOT-G |
+| SLOT-N2 | 엔진의 슬롯 실행, 기록 판 6, 내보내기, StatusWord, 거부 없앰 | g2, Opus | 회차 2(J189) → main 합침 → 별도 검토 수정 필요(주요 2) → 회차 3(J192, 슬롯 줄 오류는 즉시 멈춤) | SLOT-G |
 | REV-CRT | 배포본 VC++ 런타임: 정적 CRT(R-12) | n5, Opus | merged(main a56b2e76. 끝 9d37eb62, J170) | 문서 둘(문서 정리) |
 | REV-HINT | 팩 설치·허용 오류의 다음 할 일 안내(R-11) | n1, Opus | merged(main d29a2b4e. 끝 c21e6435, J172) | PKG-HINT-G(팩 관리자 단추 이유) |
 | LOAD-5 | hbs_cli의 부하에 흔들리는 시험(peer, bench rehearsal 셋, J165의 다섯) | n5, Opus | merged(main 916ccfcf. 끝 87aed1e0, J175) | — |
 | LOAD-6 | hbs_cli의 같은 꼴로 남은 실시간 시험(J175) | n5, Opus | merged(main 67295abc. 끝 fe6ae5e0, J182) | — |
 | LOAD-7 | 팩 적합성 통합 시험의 부하 민감성(J183) | n5, Opus | merged(끝 7f4bf982, J186) | — |
 | REV-DBG-C | 디버거 팩 적합성 상대의 계약(RSP 가상 타깃, TRACE32 관찰만), ADR 0068(R-10, J161) | n4, Opus | merged(main 8b624e56. 끝 fda6c839, J180) | — |
-| REV-DBG-N | RSP 가상 타깃 상대, gdb 터널과 잃은 대응 뒤 disconnect, pack test | n4, Opus | 보고(d77669b1) → 별도 검토 수정 필요(주요 1, 안전 결함 없음) → 수정 회차 1(J187) | 병합 |
+| REV-DBG-N | RSP 가상 타깃 상대, gdb 터널과 잃은 대응 뒤 disconnect, pack test | n4, Opus | merged(끝 5ae06318, 별도 검토 수정 회차 1, J187·J190) | — |
 | DRAFT-REV2 | 슬롯 시간(`slot W`, 격자)과 순서 기대(`then`), 끝 읽기, F-1·F-3(`DRAFT/DRAFT-REV2.md`). 소유자 답: 넘김은 경고와 로그, 격자 지킴(J164) | Fable | 끝 | SLOT-C → SLOT-N1 → SLOT-N2·N3 → SLOT-G |
 | DRAFT-REV | R-03~07, R-10, E 설계 초안(`DRAFT/DRAFT-REV.md`). 소유자 답 J161: WindowTime은 반드시 지킴(근사 안 버림), 순서 기대 추가, TRACE32는 관찰만, E는 온전한 gate(Rust) | Fable | 끝 | REV-DBG-C, E-C |
 | LB-N | 로컬 벤치 층 구현(ADR 0057) | n4, Opus | merged(main 41d2bc09. 끝 6460c538, 안전 검토 J131·J135) | LB-G |
