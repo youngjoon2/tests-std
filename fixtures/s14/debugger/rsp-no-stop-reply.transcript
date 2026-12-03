@@ -1,0 +1,22 @@
+hbs-transcript 1 RSP debugger driver that confirms a halt without a stop reply (REV-DBG-C, a wrong driver: ACK or its own write taken for the stop)
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs-conformance","version":"@VERSION@"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"replay","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000","eof_deadline_ms":5000,"latency_bound_ms":10}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"conformance","driver":"example.rsp_debugger","address":"tunnel:conformance","settings":{"byte_order":"little","target_layout":"conformance-target.toml"},"mode":"normal","deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"replay-device","identity":null,"endpoints":[{"id":"ep1","type":"debugger@1","groups":[],"channels":["ep1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"replay-device","revision":0,"plan":[]}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"stored":0}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.invoke","params":{"device":"replay-device","endpoint":"ep1","call":"c1","verb":"connect","channel":"ep1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:conformance","bytes":"243f233366"}}
+> {"jsonrpc":"2.0","method":"tunnel.read","params":{"tunnel":"tunnel:conformance","bytes":"2b2454303530373a30303130303030303b233136"}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:conformance","bytes":"2b"}}
+< {"jsonrpc":"2.0","id":"rpc:4","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.invoke","params":{"device":"replay-device","endpoint":"ep1","call":"c2","verb":"go","channel":"ep1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:conformance","bytes":"2463233633"}}
+> {"jsonrpc":"2.0","method":"tunnel.read","params":{"tunnel":"tunnel:conformance","bytes":"2b"}}
+< {"jsonrpc":"2.0","id":"rpc:5","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"device.invoke","params":{"device":"replay-device","endpoint":"ep1","call":"c3","verb":"halt","channel":"ep1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:conformance","bytes":"03"}}
+< {"jsonrpc":"2.0","id":"rpc:6","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"device.invoke","params":{"device":"replay-device","endpoint":"ep1","call":"c4","verb":"state","channel":"ep1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:7","result":{"outcome":"done","values":{"state":{"value":"halted","origin":"measured","t":[10,11],"clock":"adapter"}}}}
+! hold

@@ -116,7 +116,7 @@ Parameter.test_value는 호스트가 명시한 메모리 시험 자극이다. �
 
 ## 5단계 계약 34c · 허용한 실행 드라이버와 독립 메모리 상대
 
-실행 드라이버의 `[[driver]]`에서 선택 표 `test_peer`는 계약 35의 기술 파일 본문을 매니페스트 안에 둔다. 적합성의 바이트 상대·프레이밍·선언된 채널과 비교 기대값을 제공한다. 기술 파일 드라이버는 기존 기술 파일을 사용한다. 같은 드라이버에 둘을 선언하면 키 충돌이다. 코드를 적재해 기댓값을 만들지 않는다. 표가 없는 실행 드라이버의 터널 적합성은 이유와 함께 사용할 수 없다. 이 표는 벤치 장비 설정이나 실장비 주소를 공급하지 않는다.
+실행 드라이버의 `[[driver]]`에서 선택 표 `test_peer`는 계약 35의 기술 파일 본문을 매니페스트 안에 둔다. 적합성의 바이트 상대·프레이밍·선언된 채널과 비교 기대값을 제공한다. 기술 파일 드라이버는 기존 기술 파일을 사용한다. 같은 드라이버에 둘을 선언하면 키 충돌이다. 코드를 적재해 기댓값을 만들지 않는다. 표가 없는 실행 드라이버의 터널 적합성은 이유와 함께 사용할 수 없다. 이 표는 벤치 장비 설정이나 실장비 주소를 공급하지 않는다. 뒤에 더함(계약 변경 REV-DBG-C, ADR 0068): `framing = { kind = "rsp" }`인 `test_peer`는 기술 파일이 아니라 RSP 가상 타깃의 선언이다(끝의 「RSP 가상 타깃 상대」, `hbs_bench.md` 36절). 표가 없는 실행 드라이버의 거부 글은 그 결과(능력 수준 `선언됨`, 장비별 승인 없이는 무장되지 않음)를 말한다(`hbs_cli.md`의 「REV-DBG-C」).
 
 실행은 선택한 팩 id·판·자리·현재 다이제스트의 허용 기록이 있어야 한다(바로잡음: 코드는 이 계약을 넣은 병합(main `30399e8`)부터 프로젝트 자리 팩의 개발 중 허용도 받는다. 그 팩 id·판·프로젝트 자리의 기록 가운데 `development_folder`가 그 팩 폴더와 같은 것은 다이제스트를 보지 않고 허용이고, 명시 허용과 둘 다 있으면 개발 중 허용을 쓴다. 어느 쪽이든 시작하기 전에 고정한 파일의 다이제스트가 지금 팩의 것과 다르면 `적합성 시작 전 팩이 바뀜`으로 거부한다. 실행 드라이버와 코드 명령의 적합성이 같은 판단 `hbs_cli`의 `src/packs/command_test.rs`의 `pinned_for_test`를 쓴다. 개발 허용 기록의 꼴은 [hbs_machine_store.md](hbs_machine_store.md)의 신뢰 항목이다). 인터프리터는 그 기록의 절대 경로와 고정 인자를 사용한다. 파일·인터프리터의 핸들은 벡터와 자식 종료까지 고정한다. 벡터 종류·판정·독립 쌍둥이·안전 EOF의 바이트 및 기록 기준은 기술 파일 드라이버와 같다. [손 매니페스트](../../fixtures/s5/debugger/python-relay-manifest.toml)
 
@@ -137,3 +137,109 @@ Parameter.test_value는 호스트가 명시한 메모리 시험 자극이다. �
   - 답은 먼저 실행 호스트와 같은 선언 대조(`hbs_cli`의 `values::finished_on`: 출력의 이름과 수, 출처 `computed`, 시각 없음, 호출의 타입과 단위)를 지나야 하고, 그다음 사례와 견준다.
   - 사례의 번호는 파일 안의 차례다(1부터). 연결은 팩에 하나이고, 실행 선언이 다른 명령의 사례에서만 새로 연다. 마지막 사례 뒤 입력을 닫고 프로그램이 0으로 끝나야 한다. 아니면 팩의 줄 `<팩> 손 계산 벡터 실패 · <까닭>` / `<pack> hand computation vectors failed · <reason>`이 그 까닭을 말한다.
 - **손 기준.** `fixtures/s11/calc/calc.vectors.toml`(31 사례, 명령 열둘, 까닭 일곱).
+
+## RSP 가상 타깃 상대 (계약 변경 REV-DBG-C, ADR 0068)
+
+GDB Remote Serial Protocol(RSP) 디버거 팩의 실행 드라이버가 장비 없이 Base와 SafetyEof를 `자기 시뮬레이션과 일치`까지 올리는 상대다([ADR 0068](../adr/0068-debugger-conformance-peer.md)). 선언은 실행 드라이버의 `[driver.test_peer]`이고 `framing = { kind = "rsp" }`다. 그 표의 꼴과 진단은 [hbs_bench.md](hbs_bench.md) 36절, 상대의 표면은 [hbs_link.md](hbs_link.md)의 「적합성 상대의 RSP 가상 타깃」, 드라이버의 몫은 [hbs_driver_gdb.md](hbs_driver_gdb.md)의 「REV-DBG-C」, CLI의 투영과 글은 [hbs_cli.md](hbs_cli.md)의 「REV-DBG-C」다.
+
+**지금 판.** 이 절은 계약이다. 구현은 꾸러미 REV-DBG-N이다. 그 전에는 `hbs_bench::descriptor::rsp::decode_rsp_peer`가 `not-in-this-stage` 하나로 거부하는 골격이고, `hbs pack test`는 지금처럼 그 표를 기술 파일로 읽어 `framing.kind`의 `word-unknown`으로 거부한다(아무것도 띄우지 않는다). 손 기준은 `fixtures/s14/debugger/`다(`fixtures/README.md`).
+
+### 근거와 독립성
+
+- 근거는 공개 규격 문서뿐이다: GDB 설명서의 부록 「Remote Protocol」의 쪽 「Overview」(패킷 `$본문#합계`, 합계는 보낸 바이트의 256 나머지 합, 확인 응답 `+`와 `-`, 탈출 `}`와 0x20 XOR, run-length는 답에만, 지원하지 않는 패킷의 빈 답), 「Packets」(`?`, `c`, `s`, `m`, `M`, `p`, `P`, `Z`, `z`, `D`), 「Stop Reply Packets」(`S AA`, `T AA n:r;…`, `swbreak`·`hwbreak`), 「General Query Packets」(`qSupported`, `qRcmd`), 「Interrupts」(패킷 밖의 바이트 0x03, 멈춘 동안 받은 인터럽트는 다음 재개 때 멈춤). reset의 고정 명령은 각 서버의 공개 문서다([OpenOCD](https://openocd.org/doc/html/General-Commands.html), [pyOCD](https://pyocd.io/docs/command_reference.html), [SEGGER](https://kb.segger.com/J-Link_GDB_Server)). GDB와 GDB 서버의 소스는 열지 않는다(LC-2).
+- 상대는 드라이버의 코덱(`hbs_driver_gdb`의 `encode_packet`, `decode_packet`, 세션)과 타깃 배치 읽기(`hbs_files::debugger_layout`)를 부르지 않는다. 프레임, 합계, 탈출, 상태는 상대 자신의 계산이다. 시작 상태는 팩의 `[virtual_target]`이고 드라이버는 그것을 모른다: 드라이버가 받는 것은 `[given]`의 열기 값(예: 시험용 타깃 배치 파일)뿐이다. 둘은 팩 저자가 따로 쓴다.
+- 가상 타깃은 낮은 바이트부터이고 바이트 주소다. 정지 신호 번호 05(연결·단계·reset 뒤)와 02(인터럽트)는 상대가 고른 값이다(규격이 정하지 않는다).
+
+### 상태와 받는 패킷
+
+가상 타깃의 실행 상태는 셋이다: `halted`(멈춤, 마지막 정지 답을 지님), `running`(돎, 인터럽트를 기다림), `detached`(`D` 뒤, 디버거 없이 돎). 새 벡터의 새 프로세스마다 새 가상 타깃이고 처음은 `halted`이며 마지막 정지 답은 신호 05다. 러너가 같은 벡터 안에서 장비를 다시 열면(`device.open`) 새 연결이다: 실행 상태는 `halted`(서버가 붙을 때 멈춤), 마지막 정지 답은 05, 기다리던 인터럽트와 확인 응답은 버리고, 메모리·레지스터·중단점은 남는다.
+
+정지 답은 선언한 레지스터 가운데 `expedite = true`인 것이 있으면 `T<신호>`와 그 레지스터마다 `<번호 16진>:<값의 바이트 16진>;`(선언 차례)이고, 없으면 `S<신호>`다. 상대가 보내는 패킷은 탈출할 바이트가 없다(모두 16진 글과 `:`, `;`, `,`, `+`).
+
+| 받은 것 | `halted` | `running` | `detached` |
+|---|---|---|---|
+| `?` | 마지막 정지 답 | 거부 `running` | 타깃을 멈추고 신호 05의 정지 답, → `halted` |
+| `c` | `+`만, → `running`. 기다리던 인터럽트가 있으면 `+`와 신호 02의 정지 답, `halted`에 머묾 | 거부 `running` | 거부 `detached` |
+| `s` | `+`와 신호 05의 정지 답(곧바로 멈춤, L-CONF-RSP-RUN). 기다리던 인터럽트가 있으면 신호 02 | 거부 `running` | 거부 `detached` |
+| 0x03(패킷 밖) | 답 없음. 인터럽트 하나를 기다리게 둔다(둘째부터 겹치지 않음) | 신호 02의 정지 답, → `halted` | 신호 02의 정지 답, → `halted` |
+| `m addr,len` | 모든 바이트가 한 메모리 구간 안이면 그 16진, 아니면 `E01` | 거부 `running` | 거부 `detached` |
+| `M addr,len:XX…` | 한 쓸 수 있는 구간 안이고 숫자가 `2 × len`개면 쓰고 `OK`, 아니면 `E01` | 거부 `running` | 거부 `detached` |
+| `p n` | 선언한 레지스터면 그 바이트(낮은 바이트부터) 16진, 아니면 `E01` | 거부 `running` | 거부 `detached` |
+| `P n=r…` | 선언하고 쓸 수 있으며 숫자가 `2 × bytes`개면 쓰고 `OK`, 아니면 `E01` | 거부 `running` | 거부 `detached` |
+| `Z0`/`Z1,addr,kind` | 선언한 종류(`software`는 0, `hardware`는 1)이고 `kind`가 선언한 `size`면 넣고 `OK`. 선언하지 않은 종류는 빈 답(지원 안 함). `kind`가 다르면 `E01` | 거부 `running` | 거부 `detached` |
+| `z0`/`z1,addr,kind` | 넣어 둔 것이면 빼고 `OK`, 없으면 `E01`. 선언하지 않은 종류는 빈 답 | 거부 `running` | 거부 `detached` |
+| `D` | `OK`, → `detached` | 거부 `running` | 거부 `detached` |
+| `qSupported[:…]` | 선언한 중단점 종류의 `swbreak+` 또는 `hwbreak+` 하나. 선언이 없으면 빈 답 | 거부 `running` | 거부 `detached` |
+| `qRcmd,<16진>` | 선언한 reset 서버의 고정 명령이면 `OK`와 그 상태(아래), 다른 글이면 `E01`. reset 선언이 없으면 빈 답 | 거부 `running` | 거부 `detached` |
+| 그 밖의 패킷 | 빈 답(`$#00`)과 단계 노트 하나 | 거부 `running` | 거부 `detached` |
+| `+` | 상대가 보낸 마지막 패킷의 확인 응답 | 같음 | 같음 |
+| `-` | 상대가 보낸 마지막 패킷을 한 번 다시 보낸다 | 같음 | 같음 |
+
+- 모든 패킷에 상대는 먼저 `+`를 보낸다. 답 패킷을 보낸 뒤에는 드라이버의 `+`를 기다린다: 그 전에 온 다음 패킷은 거부 `acknowledgment`다. `c`의 `+`는 답 패킷이 아니다.
+- reset 고정 명령: `openocd`는 `reset halt`(→ `halted`, 신호 05)와 `reset run`(→ `running`), `pyocd`는 `reset halt`(→ `halted`)와 `reset`(→ `running`), `jlink`는 `reset`(→ `halted`). 명령 글은 `qRcmd` 뒤의 16진을 바이트로 푼 것과 정확히 같아야 한다.
+- 목록 밖 패킷의 노트: `RSP packet outside the virtual target's list answered empty: <본문>` / `가상 타깃의 목록 밖 RSP 패킷에 빈 답을 했다: <본문>`. 본문은 받은 그대로(탈출을 푼 바이트, 인쇄할 수 없는 바이트는 `\xNN`)다.
+
+### 상대의 거부
+
+거부는 그 벡터의 실패이고 원인 글은 고른 언어 하나다(2절). 단계의 송신·수신 원문은 그대로 남는다.
+
+| 낱말 | 무엇 | 글 |
+|---|---|---|
+| `checksum` | 받은 패킷의 합계가 보낸(탈출한) 바이트의 합이 아니다. 탈출을 푼 본문의 합을 쓴 드라이버도 여기 걸린다 | `peer: RSP packet checksum <hh> is not <hh>, the sum of its transmitted bytes` / `상대: RSP 패킷의 합계 <hh>는 보낸 바이트의 합 <hh>가 아니다` |
+| `run-length` | 요청 본문에 탈출하지 않은 `*` | `peer: RSP request with run-length encoding` / `상대: RSP 요청에 run-length 부호가 있다` |
+| `outside` | 패킷 밖의 바이트가 `+`, `-`, 0x03이 아니다 | `peer: byte <hh> outside an RSP packet` / `상대: RSP 패킷 밖의 바이트 <hh>` |
+| `running` | 타깃이 도는 동안 인터럽트 밖의 패킷(all-stop) | `peer: RSP packet while the target runs (all-stop)` / `상대: 타깃이 도는 동안의 RSP 패킷(all-stop)` |
+| `acknowledgment` | 상대의 답 패킷을 확인 응답하기 전의 다음 패킷 | `peer: RSP packet before the acknowledgment of the target's reply` / `상대: 타깃의 답을 확인 응답하기 전의 RSP 패킷` |
+| `detached` | 떨어진 타깃에 `?`와 인터럽트 밖의 패킷 | `peer: RSP packet to a detached target` / `상대: 떨어진 타깃에 RSP 패킷` |
+| `bound` | 아래 상한을 넘음 | `peer: RSP bound exceeded: <무엇>` / `상대: RSP 상한을 넘었다: <무엇>` |
+
+### 상한
+
+코드 상수이고 설정이 없다: 받는 패킷 본문 4096바이트, `m`·`M`의 길이 2048바이트, 넣어 둔 중단점 64개, 벡터 하나의 목록 밖 노트 64개. 선언의 상한(메모리 구간 16개, 구간 4096바이트, 레지스터 64개, 차례 64개)은 `hbs_bench.md` 36절이다. 일지와 기한은 7절 그대로다.
+
+### 독립 쌍둥이와의 견줌
+
+- 쌍둥이는 `hbs-sim.exe`의 `debugger@1` 쌍둥이 그대로다. 상대나 드라이버가 쌍둥이 값을 계산하지 않는다.
+- **메모리.** 쌍둥이의 `memory` 표(주소마다 정수 하나, 읽기는 `memory[addr] & mask`)는 비어서 시작하므로, CLI가 쌍둥이 입력 `Sim`으로 가상 타깃의 메모리를 그 표에 넣는 모델(효과 `put`, `hbs_bench.md` 5.1)을 투영한다. 구간의 주소 A마다 값은 A부터 그 구간 안의 많아야 8바이트를 낮은 바이트부터 이은 정수다. 그래서 A의 `read8`·`read16`·`read32`·`read64`가 마스크로 같은 바이트를 본다. 투영의 꼴(조건과 규칙)은 REV-DBG-N이 정하고 손 기준으로 고정한다.
+- **쓰기.** 쌍둥이에는 쓰기 동작의 항목이 없다. 쓰기는 상대의 답(`OK`, `E01`)과 템플릿 드라이버의 손 바이트로 보고 쌍둥이와 견주지 않는다. 그래서 `[given]`은 쓰기와 읽기의 주소를 다르게 둔다: 같은 주소면 뒤 읽기가 쌍둥이와 어긋나 실패한다(가리지 않는다).
+- **레지스터.** 쌍둥이에 `reg` 읽기 항목이 없으므로 `형식만 본다`이고 그 까닭이 노트로 남는다(5절).
+- **상태.** 실행 상태와 `debugger@1`의 `state` 낱말의 대응은 `halted` → `halted`, `running` → `running`, `detached` → `disconnected`다. 이 대응은 RSP 상대가 `debugger@1`만 받기 때문에 선언된 사실이다(이름에서 짓지 않는다).
+- **모델 관찰.** EOF 뒤 러너는 바이트를 보내지 않고 가상 타깃의 실행 상태를 묻고(일지 밖), 위 대응으로 쌍둥이의 확인 읽기와 견준다. 명시 안전화 뒤에는 지금처럼 드라이버의 확인 읽기와 쌍둥이를 견주고, 가상 타깃의 실행 상태도 같은 대응으로 본다. 어긋나면 `EOF state differs from independent twin at state: expected <낱말>, virtual target <상태>` / `state에서 EOF 뒤 상태가 독립 쌍둥이와 다르다: 기대 <낱말>, 가상 타깃 <상태>`다.
+
+### 필수 집합을 어떻게 덮는가
+
+- **열기 값.** 세션은 `[given].settings`·`[given].target`의 값으로 드라이버를 연다. 선택 규칙(7절)보다 먼저이고, 쓰지 않은 키만 규칙대로 고른다. 호출 인자는 `[given].inputs`가 먼저이고 나머지는 규칙과 CLI의 수치 1이다. 출처의 철자는 `pack conformance input`이고 노트는 `팩이 선언한 적합성 입력`이다. 장비 주소는 받지 않는다: 열기의 주소는 터널이다(1절).
+- **Base.** `declared_base`의 `declarations`는 `[order].declarations`의 차례로 동작을 부르고(확인 읽기와 쌍둥이 견줌은 지금처럼 동작마다), 그다음 타입의 레벨 읽기를 선언 차례로 부른다. 그래서 차례는 읽기가 될 상태(`halted`)에서 끝나야 한다. 사건 읽기 `halted`의 구독은 지금처럼 구독·장벽·credit을 보고, 표본은 상대가 낸 정지가 있을 때만 오므로 `형식만 본다`이다. kick과 health는 선언이 없으므로 「제공 안 됨」의 검사 그대로다. `protocol_refusal`은 그대로다. 템플릿 드라이버 `example.rsp_debugger`에는 손 바이트 벡터 `rsp_hand_bytes`가 더해진다(REV-DBG-N이 `fixtures/s14/debugger/rsp-bytes.vectors`를 `conformance/debugger@1.vectors`로 옮긴다).
+- **오류 사례.** 막힌 읽기는 지금처럼 첫 제공 레벨 읽기(`state`)이고 `halted`인 타깃에서 `?`를 붙잡는다. 공통 셋(`malformed`, `cancel`, `no_reply`)은 그대로다: `malformed`는 붙잡은 답(`+`와 정지 답)의 마지막 바이트를 뺀 것이고, 드라이버는 원문과 함께 `outcome_unknown`이며 요청을 다시 쓰지 않아야 한다(재송신 없음). `rsp`는 둘을 더한다. 사례마다 장비를 닫았다 다시 연다.
+  - `bad_checksum`: 붙잡은 정지 답의 합계 끝 숫자를 바꾼 답. 드라이버는 원문과 함께 `outcome_unknown`이어야 하고 그 패킷에 `+`를 쓰지 않으며 요청을 다시 쓰지 않는다(`-`는 써도 되고 상대는 이 사례에서 다시 보내지 않는다). 어기면 `an RSP reply with a wrong checksum was acknowledged or its value taken` / `합계가 틀린 RSP 답을 확인 응답했거나 그 값을 받아들였다`. 지키면 노트 `RSP reply with a wrong checksum: outcome_unknown with its raw bytes, no acknowledgment` / `합계가 틀린 RSP 답: 원문과 함께 outcome_unknown이고 확인 응답이 없다`.
+  - `no_stop_reply`: 타입의 첫 안전 위치 가운데 동작이 있는 것(`debugger@1`은 `halt`)의 `[order].prime`으로 타깃을 그 위치에서 떼어 놓고, 그 위치의 동작을 부르되 상대는 정지 답을 보내지 않는다(패킷의 `+`는 보낸다). 호출은 `done`이 아니어야 하고(기한 뒤 `outcome_unknown`이나 타입 있는 오류), 다음 확인 읽기는 그 위치의 확인 값(`halted`)이 아니어야 한다. 어기면 `a stop was confirmed without a stop reply (an acknowledgment is transport evidence)` / `정지 답 없이 정지를 확인했다(확인 응답은 전달의 증거일 뿐이다)`. 지키면 노트 `RSP halt without a stop reply: not confirmed` / `정지 답 없는 RSP 정지: 확인하지 않았다`.
+- **SafetyEof.** 네 벡터를 위치마다 새 프로세스에서 돈다(7절). 준비는 그 위치의 `[order].prime`이다(안전 동작 밖의 모든 동작이 아니다). 막힌 호출(`safe_eof_blocked`, `safe_eof_noninterruptible`)은 타입이 `timing = "blocks"`로 선언한 첫 제공 동작(`wait_halt`, 인자는 위 규칙)이다: 그것이 쓴 바이트가 있으면 그 쓰기를 기다려 답을 붙잡고, 도는 타깃처럼 쓰는 것이 없으면 그 요청을 보낸 뒤 stdin을 닫는다(같은 stdin에서 요청이 EOF보다 먼저다). `safe_eof_noninterruptible`의 유예는 기술 파일의 `reply_timeout`이 없으므로 코드 상수 50 ms다. 기대는 아래와 같다(손 기준 `rsp-safety.cases`). `leave` 위치는 보내는 것이 없고 계획의 몫이 비었음을 지금처럼 확인한다.
+
+| 벡터 | 위치 | 준비 | 막힌 호출 | 드라이버가 쓰는 바이트 | 가상 타깃의 끝 | 쌍둥이 |
+|---|---|---|---|---|---|---|
+| `safe_explicit` | `halt` | `connect`, `go` | 없음 | `03`, 정지 답 뒤 `+` | `halted` | `halted` |
+| `safe_explicit` | `disconnect` | `connect` | 없음 | `$D#44`, `OK` 뒤 `+` | `detached` | `disconnected` |
+| `safe_eof_idle` | `halt` | `connect`, `go` | 없음 | `03` | `halted` | `halted` |
+| `safe_eof_idle` | `disconnect` | `connect` | 없음 | `$D#44` | `detached` | `disconnected` |
+| `safe_eof_blocked`, `safe_eof_noninterruptible` | `halt` | `connect`, `go` | `wait_halt`(쓴 것 없음) | `03` | `halted` | `halted` |
+| `safe_eof_blocked`, `safe_eof_noninterruptible` | `disconnect` | `connect` | `wait_halt`의 `$?#3f`(답을 붙잡음) | `$D#44` | `detached` | `disconnected` |
+
+  - 바이트는 명시 안전화에서는 `device.safe`를 보낸 뒤 그 답까지(뒤따르는 확인 읽기의 바이트는 빼고), 그 밖에는 EOF 뒤 드라이버가 쓴 전부다. EOF 뒤에는 답이 없으므로(L-CONF-EOF-REPLY) 안전 항목은 이유 있는 명령함이고, 끝 줄과 종료 0은 지금처럼 확인한다. 「준비」의 차례는 위 손 팩의 것이다: 다른 팩은 자기 `[order].prime`이다. 바이트 기대는 RSP의 규칙(`halt` 위치에서 도는 타깃은 인터럽트, `disconnect` 위치에서 멈춘 타깃은 `D`)으로 상대가 짓고 드라이버 코덱을 부르지 않는다.
+  - `disconnect`의 막힌 줄은 드라이버의 계약을 요구한다: 질의의 답을 잃어 응답 대응이 없는 세션에서도, 그 질의 전에 확인한 상태가 정지였으면 `$D#44`를 쓴다(`hbs_driver_gdb.md`의 「REV-DBG-C」). 정지를 확인하지 못한 세션(도는 중이거나 모름)에서 `disconnect`가 `D`를 쓰면 실패다(`saved safe bytes/order differ`).
+
+### 이름 붙은 한계
+
+- **L-CONF-RSP-PEER.** 상대와 드라이버는 같은 공개 규격 문서의 같은 읽기에서 나왔다. 같은 착오가 양쪽에 있으면 통과한다. 실제 GDB 서버의 방언, 비멈춤(non-stop) 방식, 확인 응답 없는 방식(`QStartNoAckMode`), 확장 패킷, 스레드는 보지 못한다. 손 바이트 벡터와 손 사례(`rsp-peer.cases`)가 그 읽기를 사람의 손으로 고정한다.
+- **L-CONF-RSP-RESET.** 선언한 서버 하나의 고정 reset 명령만 본다. 그 명령의 뜻(멈춤 또는 돎)도 같은 공개 문서의 같은 읽기다. 다른 서버의 명령과 실제 reset의 효과(주변 장치, 플래시)는 보지 못한다.
+- **L-CONF-RSP-RUN.** 가상 타깃은 코드를 실행하지 않는다. `s`는 곧바로 멈추고 PC가 움직이지 않으며, `c`는 인터럽트로만 멈춘다. 중단점에 닿은 정지(`swbreak`·`hwbreak` 이유), 프로그램이 바꾸는 메모리, 정지 사건의 `breakpoint` 이유는 보지 못한다.
+- 어느 한계도 필수 벡터를 생략하거나 통과로 바꾸지 않는다. 통과는 `자기 시뮬레이션과 일치`이고 실장비 검증이 아니다.
+
+### TRACE32
+
+TRACE32 드라이버(`hbs_driver_t32`)는 벤더 DLL을 부르고 터널에 바이트를 내지 않으므로 바이트 상대가 설 수 없다. 상대를 두지 않는다(소유자 답 J161 Q4, ADR 0068 결정 7). `hbs pack test`는 그 팩을 지금처럼 아무것도 띄우지 않고 거부하고 능력별 수준은 `선언됨`이다. 거부 글은 [hbs_cli.md](hbs_cli.md)의 「REV-DBG-C」다.
+
+### 손 기준과 시험
+
+- `fixtures/s14/debugger/`: `pack/`(RSP 팩의 손 매니페스트와 두 배치), `rsp-peer.cases`(가상 타깃의 교환·노트·거부·모델 관찰), `rsp-bytes.vectors`(템플릿 드라이버의 손 바이트), `rsp-safety.cases`(위 표), `peer-decode.cases`(선언의 진단), 재생 드라이버 대화록 `rsp-*.transcript`(틀린 넷과 지키는 둘). 꼴과 뜻은 `fixtures/README.md`의 「디버거 적합성 상대의 폴더」다.
+- 지금 있는 시험: `hbs_bench`의 `descriptor::rsp::tests::the_rsp_peer_decoder_is_a_skeleton`, `hbs_cli`의 `packs::testing::tests`(손 팩이 지금의 매니페스트·배치 복호로 읽히고 RSP 상대는 골격이며, 손 바이트 벡터와 사례의 모든 프레임이 보낸 바이트의 합계를 지니는지).
+- REV-DBG-N의 시험(초안): 상대가 `rsp-peer.cases`를 줄마다 그대로 내는지, 재생 대화록 넷이 각자의 글로 실패하고 지키는 둘이 노트와 함께 통과하는지, 실제 `hbs-driver-gdb.exe`의 템플릿 폴더에 대고 `hbs pack test`가 Base와 SafetyEof를 `자기 시뮬레이션과 일치`로 내고 실제 포트를 열지 않는지, 상대의 상태를 틀리게 선언한 사본이 쌍둥이 견줌에서 실패하는지(`wrong_sim`과 같은 꼴).

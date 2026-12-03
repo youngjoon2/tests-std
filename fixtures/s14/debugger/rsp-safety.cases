@@ -1,0 +1,23 @@
+hbs-rsp-safety-cases 1
+# What the SafetyEof vectors expect of the RSP template driver against the virtual target of
+# pack/pack.toml (contract change REV-DBG-C, ADR 0068; conformance.md "RSP virtual target",
+# its table of safety). One line a vector and a safe position with a verb (leave has none: its
+# plan part is empty and nothing is written).
+# vector|position|prime|blocked|written|end state|twin word
+#   prime     the verbs of order.prime.<position>, in order
+#   blocked   what is pending at EOF: - (nothing), or the first provided verb declared
+#             timing = "blocks" and what it wrote before EOF (hex)
+#   written   hex of every byte the driver writes from the safe request to its answer
+#             (safe_explicit, the confirming reading after it left out) or after EOF (the
+#             others); for safe_explicit the target answers, after EOF it cannot
+#             (L-CONF-EOF-REPLY)
+#   end state the virtual target's run state seen by the model observation; twin word: the
+#             debugger@1 state the independent twin must read
+safe_explicit|halt|connect go|-|03 2b|halted|halted
+safe_explicit|disconnect|connect|-|24 44 23 34 34 2b|detached|disconnected
+safe_eof_idle|halt|connect go|-|03|halted|halted
+safe_eof_idle|disconnect|connect|-|24 44 23 34 34|detached|disconnected
+safe_eof_blocked|halt|connect go|wait_halt|03|halted|halted
+safe_eof_blocked|disconnect|connect|wait_halt 24 3f 23 33 66|24 44 23 34 34|detached|disconnected
+safe_eof_noninterruptible|halt|connect go|wait_halt|03|halted|halted
+safe_eof_noninterruptible|disconnect|connect|wait_halt 24 3f 23 33 66|24 44 23 34 34|detached|disconnected

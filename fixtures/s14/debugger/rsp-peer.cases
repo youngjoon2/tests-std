@@ -1,0 +1,122 @@
+hbs-rsp-peer-cases 1
+# Hand exchanges of the RSP virtual target of the conformance peer (contract change REV-DBG-C,
+# ADR 0068; conformance.md "RSP virtual target"; hbs_link.md "the RSP virtual target"). Bytes are
+# hex, two digits a byte. The virtual target is the one of pack/pack.toml (invented values):
+#   memory 0x1000..0x1017 writable: 01 02 03 04 05 06 07 08 then sixteen 00
+#   register 2: 2 bytes 0x0102 writable; register 7: 4 bytes 0x1000 read-only, expedited
+#   breakpoint hardware (Z1) size 2; reset server pyocd
+# Sources: the GDB manual, appendix "Remote Protocol", pages "Overview" (packet $..#cs, checksum
+# modulo 256 of the transmitted bytes, ack + and -, escape } with XOR 0x20, run-length only in
+# responses, the empty response for an unsupported packet), "Packets" (? c s m M p P Z z D),
+# "Stop Reply Packets" (T AA n:r;), "General Query Packets" (qSupported, qRcmd), "Interrupts"
+# (0x03 outside a packet). Signal numbers 05 and 02 are the virtual target's choice (Invented).
+# Lines:
+#   fresh                                  a new virtual target: halted, last stop reply T05
+#   exchange|received|sent|state|source    bytes the driver wrote; bytes the target answers
+#                                          (empty: none); the run state after
+#   note|received|sent|state|source        a packet outside the list: the empty reply and one
+#                                          journal note
+#   refused|received|cause                 the target refuses: the vector fails naming the
+#                                          cause word. The block ends with it
+#   observe|state|word                     the model observation after EOF: the run state and
+#                                          the debugger@1 state word it is compared as
+# 1. a halted target: queries, memory, registers, breakpoints
+fresh
+exchange|24 3f 23 33 66|2b 24 54 30 35 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 36|halted|Packets ?; Stop Reply Packets T AA n:r; (register 7 little-endian)
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 6d 31 30 30 30 2c 38 23 39 32|2b 24 30 31 30 32 30 33 30 34 30 35 30 36 30 37 30 38 23 32 34|halted|Packets m addr,length
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 6d 31 30 30 30 2c 34 23 38 65|2b 24 30 31 30 32 30 33 30 34 23 38 61|halted|Packets m; the bytes in address order
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 6d 31 30 31 38 2c 31 23 39 34|2b 24 45 30 31 23 61 36|halted|Packets m: E NN; 0x1018 is past the block
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 70 32 23 61 32|2b 24 30 32 30 31 23 63 33|halted|Packets p n: the register bytes in target order (0x0102 little-endian)
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 50 32 3d 30 33 30 30 23 38 32|2b 24 4f 4b 23 39 61|halted|Packets P n=r
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 70 32 23 61 32|2b 24 30 33 30 30 23 63 33|halted|Packets p: the written value
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 50 37 3d 30 30 32 30 30 30 30 30 23 34 36|2b 24 45 30 31 23 61 36|halted|Packets P: E NN; register 7 is not writable
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 70 39 23 61 39|2b 24 45 30 31 23 61 36|halted|Packets p: E NN; register 9 is not declared
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 4d 31 30 30 38 2c 31 3a 61 61 23 36 66|2b 24 4f 4b 23 39 61|halted|Packets M addr,length:XX
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 6d 31 30 30 38 2c 31 23 39 33|2b 24 61 61 23 63 32|halted|Packets m: the written byte
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 4d 31 31 30 30 2c 31 3a 30 30 23 30 36|2b 24 45 30 31 23 61 36|halted|Packets M: E NN; 0x1100 is in no block
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 5a 31 2c 31 30 30 30 2c 32 23 64 36|2b 24 4f 4b 23 39 61|halted|Packets Z1 addr,kind (hardware, kind = the declared size)
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 5a 30 2c 31 30 30 30 2c 32 23 64 35|2b 24 23 30 30|halted|Packets Z0: the empty response, software breakpoints are not declared
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 5a 31 2c 31 30 30 30 2c 34 23 64 38|2b 24 45 30 31 23 61 36|halted|Packets Z1: E NN; kind 4 is not the declared size
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 7a 31 2c 31 30 30 30 2c 32 23 66 36|2b 24 4f 4b 23 39 61|halted|Packets z1
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 7a 31 2c 31 30 30 30 2c 32 23 66 36|2b 24 45 30 31 23 61 36|halted|Packets z1: E NN; no breakpoint there
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 71 53 75 70 70 6f 72 74 65 64 3a 73 77 62 72 65 61 6b 2b 3b 68 77 62 72 65 61 6b 2b 23 64 35|2b 24 68 77 62 72 65 61 6b 2b 23 30 66|halted|General Query Packets qSupported; the declared kind alone
+exchange|2b||halted|Overview: the host acknowledges the reply
+note|24 58 31 30 30 30 2c 31 3a 7d 03 23 33 30|2b 24 23 30 30|halted|Overview: escape } then 0x23 XOR 0x20, the checksum over the transmitted bytes; X is outside the list
+exchange|2b||halted|Overview: the host acknowledges the reply
+note|24 71 43 23 62 34|2b 24 23 30 30|halted|Overview: the empty response; qC is outside the list
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 3f 23 33 66|2b 24 54 30 35 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 36|halted|Packets ?
+exchange|2d|24 54 30 35 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 36|halted|Overview: - asks for the last packet again
+exchange|2b||halted|Overview: the host acknowledges the reply
+# 2. run control, the interrupt, reset and detach
+fresh
+exchange|24 63 23 36 33|2b|running|Packets c: acknowledged; no reply until the target stops
+exchange|03|24 54 30 32 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 33|halted|Interrupts: 0x03 outside a packet; the stop reply (signal 02 Invented)
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 73 23 37 33|2b 24 54 30 35 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 36|halted|Packets s: the step stops at once (L-CONF-RSP-RUN)
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|03||halted|Interrupts: an interrupt while the target is stopped waits for the next resume
+exchange|24 63 23 36 33|2b 24 54 30 32 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 33|halted|Interrupts: the waiting interrupt stops the resumed target at once
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 71 52 63 6d 64 2c 37 32 36 35 37 33 36 35 37 34 23 33 37|2b 24 4f 4b 23 39 61|running|General Query Packets qRcmd; pyOCD "reset" runs the target (L-CONF-RSP-RESET)
+exchange|2b||running|Overview: the host acknowledges the reply
+exchange|03|24 54 30 32 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 33|halted|Interrupts
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 71 52 63 6d 64 2c 37 32 36 35 37 33 36 35 37 34 32 30 36 38 36 31 36 63 37 34 23 37 32|2b 24 4f 4b 23 39 61|halted|qRcmd; pyOCD "reset halt" halts the target, last stop reply T05
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 3f 23 33 66|2b 24 54 30 35 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 36|halted|Packets ?: the stop after the reset
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 71 52 63 6d 64 2c 37 32 36 35 37 33 36 35 37 34 32 30 37 32 37 35 36 65 23 30 39|2b 24 45 30 31 23 61 36|halted|qRcmd: E NN; "reset run" is not a pyOCD command
+exchange|2b||halted|Overview: the host acknowledges the reply
+exchange|24 44 23 34 34|2b 24 4f 4b 23 39 61|detached|Packets D: the target runs free
+exchange|2b||detached|Overview: the host acknowledges the reply
+observe|detached|disconnected
+exchange|24 3f 23 33 66|2b 24 54 30 35 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 36|halted|Packets ?: a new attach halts the target
+exchange|2b||halted|Overview: the host acknowledges the reply
+observe|halted|halted
+# 3. a detached target and the interrupt
+fresh
+exchange|24 44 23 34 34|2b 24 4f 4b 23 39 61|detached|Packets D
+exchange|2b||detached|Overview: the host acknowledges the reply
+exchange|03|24 54 30 32 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 33|halted|Interrupts: the interrupt halts a detached target
+exchange|2b||halted|Overview: the host acknowledges the reply
+# 4. a running target and the model observation
+fresh
+exchange|24 63 23 36 33|2b|running|Packets c
+observe|running|running
+# 5. refusals: each starts a new target
+fresh
+refused|24 3f 23 33 65|checksum
+fresh
+refused|24 58 31 30 30 30 2c 31 3a 7d 03 23 64 33|checksum
+fresh
+refused|24 6d 31 2a 21 2c 34 23 34 39|run-length
+fresh
+refused|78|outside
+fresh
+exchange|24 63 23 36 33|2b|running|Packets c
+refused|24 3f 23 33 66|running
+fresh
+exchange|24 3f 23 33 66|2b 24 54 30 35 30 37 3a 30 30 31 30 30 30 30 30 3b 23 31 36|halted|Packets ?
+refused|24 6d 31 30 30 30 2c 34 23 38 65|acknowledgment
+fresh
+exchange|24 44 23 34 34|2b 24 4f 4b 23 39 61|detached|Packets D
+exchange|2b||detached|Overview: the host acknowledges the reply
+refused|24 6d 31 30 30 30 2c 34 23 38 65|detached

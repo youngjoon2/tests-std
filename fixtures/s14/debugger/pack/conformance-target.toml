@@ -1,0 +1,26 @@
+# The target layout of example.rsp_debugger for its conformance session (version 1,
+# docs/interfaces/hbs_driver_gdb.md). It describes the invented test target of the pack's
+# [driver.test_peer.virtual_target] for the driver; the virtual target declares the same target
+# for the peer, written apart (contract change REV-DBG-C, ADR 0068). No device has these values.
+version = 1
+data = [{ first = 4096, last = 4119 }]
+
+[register.counter]
+number = 2
+bytes = 2
+writable = true
+pc = false
+
+[register.position]
+number = 7
+bytes = 4
+writable = false
+pc = true
+
+[breakpoint]
+kind = "hardware"
+size = 2
+
+[reset]
+server = "pyocd"
+dedicated_target = true

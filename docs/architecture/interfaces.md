@@ -204,6 +204,20 @@
 - `PROTOCOL`과 팩의 `host_api`는 오르지 않는다. 엔진이 호스트에 내는 대기는 그대로 `WaitUntil`이다.
 - 새 고정 낱말(「슬롯 시간 넘김」과 기준점·늦은 것의 낱말)은 `ux.md` 3절의 「슬롯 시간의 낱말」이고, `StatusWord`와 3절의 표에 옮기는 것은 SLOT-N2다.
 
+### 3.11 디버거 팩의 적합성 상대 ([ADR 0068](../adr/0068-debugger-conformance-peer.md))
+
+새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 REV-DBG-C가 썼고(골격과 손 기준 `fixtures/s14/debugger/`), 구현은 REV-DBG-N(별도 검토)이다.
+
+| 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
+|---|---|---|---|---|
+| 35 | 실행 드라이버 `test_peer`의 RSP 가상 타깃 꼴(`framing = { kind = "rsp" }`, `[given]`, `[order]`, `[virtual_target]`), 구조·binding 진단 | `hbs_bench`(`descriptor::rsp`), `hbs_plan`(binding) | [hbs_bench.md](../interfaces/hbs_bench.md) 36절 | 골격(REV-DBG-C) |
+| 34c | RSP 가상 타깃 상대(닫힌 패킷 목록, 거부, 노트, 상한), 쌍둥이 견줌, `rsp`의 오류 사례 둘과 안전 기대, 한계 L-CONF-RSP-PEER·RESET·RUN | `hbs_link`(`conformance`) | [conformance.md](../interfaces/conformance.md)의 「RSP 가상 타깃 상대」, [hbs_link.md](../interfaces/hbs_link.md)의 「적합성 상대의 RSP 가상 타깃」 | 계약(REV-DBG-C) |
+| 40 | gdb 드라이버의 적합성 터널 통로, 잃은 대응 뒤의 `disconnect`. TRACE32는 상대 없이 관찰만 | `hbs_driver_gdb`, `hbs_driver_t32`(문서만) | [hbs_driver_gdb.md](../interfaces/hbs_driver_gdb.md), [hbs_driver_t32.md](../interfaces/hbs_driver_t32.md)의 「REV-DBG-C」 | 계약(REV-DBG-C) |
+| 52 | `pack test`의 상대 복호 고르기와 투영(`[given]`, 쌍둥이의 `Sim` 입력), 상대 없는 실행 드라이버의 거부 글 | `hbs_cli`(`packs`) | [hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 REV-DBG-C」 | 계약(REV-DBG-C) |
+
+- `PROTOCOL`과 팩의 `host_api`는 오르지 않는다. 적합성 결과의 저장 꼴(능력별 수준 둘)과 검증 수준의 낱말은 그대로다.
+- 손 바이트 벡터는 지금 `fixtures/s14/debugger/rsp-bytes.vectors`에 있고 REV-DBG-N이 `conformance/debugger@1.vectors`로 옮긴다: 그 파일을 벡터 하나로 통째로 읽는 `hbs_driver_t32`, `hbs_simhost`, `hbs_driver_gdb`의 시험이 함께 바뀌어야 하기 때문이다.
+
 ## 4. 유지한 계약의 보장
 
 피벗 전 등록부의 4.3, 4.4, 4.10절을 옮겼다. 절 번호를 그대로 둔 것은 코드 주석과 접점 문서가 이 번호를 인용하기 때문이다. 4.1, 4.2, 4.5~4.9, 4.11~4.12는 없다. 그 크레이트들은 3단계 끝에 지웠다(원천은 태그 `pre-pivot`). 6단계가 가져온 셋은 3장의 새 계약으로 다시 썼다. 1단계의 계약 46은 4.3과 4.4를, 계약 20은 4.10을 넓혔다. 2단계의 계약 28(키트 몫)은 4.3을, 계약 48은 4.4를, 계약 29a는 4.10을 넓혔다. 넓힌 보장은 각 절의 끝에 그 계약의 이름으로 있고, 원문은 그 계약의 설명 문서다.

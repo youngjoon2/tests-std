@@ -1,0 +1,47 @@
+hbs-vectors 1
+# Hand bytes of the RSP template driver example.rsp_debugger against the virtual target of
+# pack/pack.toml (contract change REV-DBG-C, ADR 0068). Each bytes line is everything the driver
+# writes for the call before it: its packets and its acknowledgments (+) of the target's
+# replies. Package REV-DBG-N moves this vector into conformance/debugger@1.vectors. Addresses,
+# register numbers and values are invented; the framing is the GDB manual, "Remote Protocol".
+vector|rsp_hand_bytes|debugger@1|base|example.rsp_debugger
+handshake|1
+open
+check-open
+invoke|verb|connect
+bytes|24 3f 23 33 66 2b|RSP Overview (packet, checksum 0x3f, ack); Packets ?; ack of the stop reply
+invoke|reading|state
+bytes|24 3f 23 33 66 2b|RSP Packets ? (a halted target is asked again); ack of the stop reply
+twin
+invoke|reading|read32
+arg|addr|address|4096
+bytes|24 6d 31 30 30 30 2c 34 23 38 65 2b|RSP Packets m addr,length (hex, no prefix); checksum 0x8e; ack of the reply
+twin
+invoke|reading|reg
+arg|name|text|counter
+bytes|24 70 32 23 61 32 2b|RSP Packets p n (register 2 of the layout); ack of the reply
+invoke|verb|write32
+arg|addr|address|4108
+arg|value|int|1
+bytes|24 4d 31 30 30 63 2c 34 3a 30 31 30 30 30 30 30 30 23 35 63 2b|RSP Packets M addr,length:XX (value 1 little-endian); ack of OK
+invoke|verb|break_set
+arg|addr|address|4096
+bytes|24 5a 31 2c 31 30 30 30 2c 32 23 64 36 2b|RSP Packets Z1 addr,kind (hardware, size 2 of the layout); ack of OK
+invoke|verb|go
+bytes|24 63 23 36 33|RSP Packets c; the acknowledgment is the target's, no reply follows
+invoke|reading|state
+twin
+invoke|verb|halt
+bytes|03 2b|RSP Interrupts (0x03 outside a packet); ack of the stop reply
+invoke|reading|state
+bytes|24 3f 23 33 66 2b|RSP Packets ?; ack of the stop reply
+twin
+invoke|verb|step
+bytes|24 73 23 37 33|RSP Packets s; the stop reply is read by the next call
+invoke|verb|wait_halt
+arg|timeout|quantity|1 s
+bytes|2b|RSP Overview: the ack of the step's stop reply alone
+invoke|verb|disconnect
+bytes|24 44 23 34 34 2b|RSP Packets D (the target is halted); ack of OK
+close
+end
