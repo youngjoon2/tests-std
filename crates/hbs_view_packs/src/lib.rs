@@ -146,6 +146,9 @@ pub struct PacksPanel {
     station: Option<Entity<Station>>,
     registries: Option<Entity<Registries>>,
     project: Option<PathBuf>,
+    /// The user pack place the assembly gave ([`PacksPanel::set_user_pack_place`]): the place
+    /// an off button's next step names for an install (package PKG-HINT-G).
+    user_packs: Option<Arc<Path>>,
     subscriptions: Vec<Subscription>,
     report: Option<Arc<PackReport>>,
     details: Entity<VirtualList>,
@@ -386,6 +389,7 @@ impl PacksPanel {
             station: None,
             registries: None,
             project: None,
+            user_packs: None,
             subscriptions: vec![],
             report: None,
             details,
@@ -401,6 +405,15 @@ impl PacksPanel {
             pending_read: None,
             confirmation: None,
         }
+    }
+    /// The user pack place of this PC (`hbs_workspace::PackPlaceInputs::user`), the one the
+    /// engine beside the app installs into: an off button's next step names its `<id>\<version>`
+    /// folder for an install (package PKG-HINT-G). `None` leaves that step out, as the engine
+    /// does when it has no user pack place.
+    pub fn set_user_pack_place(&mut self, place: Option<Arc<Path>>, cx: &mut Context<Self>) {
+        self.user_packs = place;
+        self.refresh_buttons(cx);
+        cx.notify();
     }
     pub fn bind(
         &mut self,

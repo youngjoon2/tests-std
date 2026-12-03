@@ -1365,3 +1365,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **실행.** 초안은 `RunInputsReason::Draft`로 어떤 대상에도 돌지 않는다([hbs_view_run.md](hbs_view_run.md)의 「CSV 초안의 실행」).
 - 시험: `tests/csvd_g/mod.rs`의 `a_csv_that_converts_imports_as_a_draft_with_the_strict_bytes`(엄격 바이트, `Timeout` 머리의 알림, `.hbt`는 묻지 않음, 취소), `a_draft_is_marked_shown_refused_to_run_and_converted_again`. 엄격한 가져오기의 시험(`test_formats`)은 물음에 [가져오기]로 답한다.
 
+
+## 꾸러미 PKG-HINT-G: 팩 관리자에 사용자 팩 자리를 넘김
+
+팩 관리자를 지을 때(`assembly_register.rs`의 팩 관리자 패널) 입력의 사용자 팩 자리(`AppInputs::with_pack_places`의 `PackPlaceInputs::user`)를 `PacksPanel::set_user_pack_place`로 넘긴다. 관리자는 두 자리 밖의 폴더를 [허용]할 수 없을 때 그 자리의 `<id>\<판>`을 다음 할 일로 적는다(`hbs_view_packs.md`의 「꾸러미 PKG-HINT-G」). `Models::user_packs()`가 그 자리이고, 입력이 팩 자리나 사용자 자리를 주지 않으면 `None`이다. `main.rs`는 그대로다(known-folder 호출이 성공한 때만 사용자 자리를 준다). 시험: `tests/run/stage_five.rs`의 `pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confirmed_grant` 앞머리(관리자가 쥔 자리가 시험 입력의 `user-packs`다).

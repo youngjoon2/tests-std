@@ -1,15 +1,16 @@
 //! The project a test file belongs to: the nearest folder above it that holds `hbstudio.toml`
 //! (design 2), and the place of the project's packs (design 4).
 
+// The folders below a project folder that hold its packs: the ones the next step of a pack
+// refusal names (`hbs_schema::next_step`, package PKG-HINT-G), so the place formed here and the
+// place those words write are one.
+use hbs_schema::next_step::PROJECT_PACKS;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 /// The file name of a project file.
 pub const PROJECT_FILE: &str = "hbstudio.toml";
-
-/// The folders below a project folder that hold its packs.
-const PROJECT_PACKS: [&str; 2] = [".hbstudio", "packs"];
 
 /// Why the project of a path could not be looked for.
 #[derive(Clone, Debug, PartialEq, Eq)]

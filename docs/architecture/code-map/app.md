@@ -1160,14 +1160,14 @@ flowchart TD
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 팩 관리자: 팩 목록과 상세 목록(키트의 가상 목록 둘), 레지스트리 사건, 고른 팩의 Pack·Drivers 구역, 능력별 검증이 있는 폴더 검사로 가는 안내, 상태 낱말과 아이콘, 허용 기록을 읽지 못한 줄 | `PacksPanel`, `PacksPanel::bind`, `entry_lines`, `state`(공개 이름 `pack_state_text_in`), `state_icon` |
-| `manager.rs` | 설치 대화상자([팩 설치…])의 폴더 또는 zip·인터프리터 입력과 [찾아보기…]·[zip 찾아보기…](시스템 경로 창 `prompt_for_paths`, `browse`·`chosen`), 기대 다이제스트 칸(`stated_digest`, zip은 필수)과 일치의 줄과 뜻(`digest_match_line`, `digest_meaning`, ADR 0060), 검사·설치, 상세 머리의 허용할 팩 id와 허용·철회, 더 보기, 폴더 검사 답의 Pack·Drivers·Files 구역과 능력별 검증 수준, 확인 글과 그 한도, 요청 짓기와 보내기, 세션 사건 | `Controls`, `report_rows`, `confirmation_text`, `PackConfirmation`, `CONFIRM_FILES_MAX`, `CONFIRM_LINES_MAX` |
-| `manager/tests.rs` | `manager.rs`의 단위 시험. 꺼진 [허용]·[허용 해제]가 저마다 자기 이유를 지니고 같은 이유는 줄 하나인지(`each_off_permission_button_says_its_own_reason`), 제목과 키 없는 상세 줄의 열(`the_title_and_the_key_less_detail_lines_keep_the_mocks_columns`, 꾸러미 FU3-UI) | |
+| `manager.rs` | 설치 대화상자([팩 설치…])의 폴더 또는 zip·인터프리터 입력과 [찾아보기…]·[zip 찾아보기…](시스템 경로 창 `prompt_for_paths`, `browse`·`chosen`), 기대 다이제스트 칸(`stated_digest`, zip은 필수)과 일치의 줄과 뜻(`digest_match_line`, `digest_meaning`, ADR 0060), 검사·설치, 상세 머리의 허용할 팩 id와 허용·철회, 더 보기, 폴더 검사 답의 Pack·Drivers·Files 구역과 능력별 검증 수준, 확인 글과 그 한도, 요청 짓기와 보내기(`action`: 꺼진 단추의 이유. 고칠 수 있는 넷에는 `hbs_schema::next_step`의 다음 할 일, `hint_pack`, `user_folder`, `project_folder`, 꾸러미 PKG-HINT-G), 세션 사건 | `Controls`, `report_rows`, `confirmation_text`, `PackConfirmation`, `CONFIRM_FILES_MAX`, `CONFIRM_LINES_MAX` |
+| `manager/tests.rs` | `manager.rs`의 단위 시험. 꺼진 [허용]·[허용 해제]가 저마다 자기 이유를 지니고 같은 이유는 줄 하나인지(`each_off_permission_button_says_its_own_reason`), 제목과 키 없는 상세 줄의 열(`the_title_and_the_key_less_detail_lines_keep_the_mocks_columns`, 꾸러미 FU3-UI), 꺼진 이유의 다음 할 일이 `hbs_schema/src/next_step/cases.txt`의 표와 같은지(`each_off_reason_a_person_can_fix_names_the_command_line_s_next_step`, `an_off_reason_with_nothing_to_do_next_has_no_step`, 꾸러미 PKG-HINT-G) | |
 | `problems.rs` | 레지스트리 문제의 글(`레지스트리 · ` 뒤) | `label`(공개 이름 `registry_problem_text_in`) |
-| `fixtures/mod.rs` | `fixtures` 기능의 시험 진입점: 그린 단추와 같은 입력과 동작, 알림 줄, 목록 행의 글. `hbstudio`의 시험이 쓴다 | `report`, `choose`, `activate`, `message`, `rows` |
+| `fixtures/mod.rs` | `fixtures` 기능의 시험 진입점: 그린 단추와 같은 입력과 동작, 알림 줄, 목록 행의 글, 조립이 준 사용자 팩 자리. `hbstudio`의 시험이 쓴다 | `report`, `choose`, `activate`, `message`, `rows`, `user_pack_place` |
 
 **입구.**
 
-- `PacksPanel::new`, `PacksPanel::bind`: `assembly_register.rs`의 패널 등록.
+- `PacksPanel::new`, `PacksPanel::bind`, `PacksPanel::set_user_pack_place`(입력의 사용자 팩 자리, `Models::user_packs`, 꾸러미 PKG-HINT-G): `assembly_register.rs`의 패널 등록.
 - `PackConfirmation`, `PackConfirmation::id`, `PacksPanel::answer_prompt`, `PacksPanel::resolve_confirmation`: 조립의 확인 창.
 - `pack_state_text_in`, `registry_problem_fact_in`: AI 조작 `list_packs`(`crates/hbstudio/src/assembly_operate_look.rs`).
 

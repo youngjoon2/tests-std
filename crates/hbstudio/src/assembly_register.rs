@@ -764,6 +764,8 @@ pub(super) fn registry(
     )?;
     if let Some(registries) = models.registries().cloned() {
         let station = models.station.clone();
+        // The place an off button's next step names for an install (package PKG-HINT-G).
+        let user_packs = models.user_packs().cloned();
         let panel = parts.clone();
         registry.add_panel(Panel::localized(
             super::stage5::PACKS,
@@ -775,6 +777,7 @@ pub(super) fn registry(
                 let view = cx.new(|cx| {
                     let mut p = hbs_view_packs::PacksPanel::new(look, 0, cx);
                     p.bind(station, registries, w, cx);
+                    p.set_user_pack_place(user_packs, cx);
                     p
                 });
                 *panel.packs.borrow_mut() = Some(view.clone());

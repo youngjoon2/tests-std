@@ -503,7 +503,9 @@ fn each_button_that_is_off_says_its_own_reason(cx: &mut TestAppContext) {
     w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
     w.run_until_parked();
     let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
-    let typed_id = Some("쓸 수 없음(표시한 팩 id 입력 필요)".into());
+    let typed_id = Some(
+        "쓸 수 없음(표시한 팩 id 입력 필요 · 다음 할 일: 팩 id를 그대로 입력: example)".into(),
+    );
     assert_eq!(
         reasons,
         [None, None, typed_id.clone(), None, typed_id],
@@ -1020,9 +1022,9 @@ fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
     w.run_until_parked();
     w.update(|w, cx| w.draw(cx).clear(cx));
     for selector in [
-        "pack-enable-unavailable:쓸 수 없음(표시한 팩 id 입력 필요)",
+        "pack-enable-unavailable:쓸 수 없음(표시한 팩 id 입력 필요 · 다음 할 일: 팩 id를 그대로 입력: example)",
         "pack-disable-unavailable:쓸 수 없음(선택한 폴더의 허용 기록 없음)",
-        "text:쓸 수 없음(표시한 팩 id 입력 필요)",
+        "text:쓸 수 없음(표시한 팩 id 입력 필요 · 다음 할 일: 팩 id를 그대로 입력: example)",
         "text:쓸 수 없음(선택한 폴더의 허용 기록 없음)",
         "pack-permission-reason-0",
         "pack-permission-reason-1",
@@ -1135,4 +1137,251 @@ params={}
         assert!(detail.iter().any(|text| text == line), "{detail:?}");
     }
     std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
+}
+
+/// The hand-written table of `hbs_schema` (package PKG-HINT-G) that the command line's tests
+/// read too: `(name, english step, korean step)`.
+fn next_step_table() -> Vec<(&'static str, &'static str, &'static str)> {
+    let mut lines = include_str!("../../../hbs_schema/src/next_step/cases.txt")
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let mut cases = Vec::new();
+    while let Some(name) = lines.next() {
+        let name = name.strip_prefix('[').unwrap().strip_suffix(']').unwrap();
+        let english = lines.next().unwrap().strip_prefix("en: ").unwrap();
+        let korean = lines.next().unwrap().strip_prefix("ko: ").unwrap();
+        cases.push((name, english, korean));
+    }
+    cases
+}
+
+/// One situation of the table as the pack manager meets it: the operation, the reported place
+/// and folder, whether the pack declares an interpreter, the project the requests carry, the
+/// user pack place the assembly gave, the typed id and interpreter path, and the reason of the
+/// off button in English and Korean.
+struct Situation {
+    op: Op,
+    place: ReportPlace,
+    folder: &'static str,
+    python: bool,
+    project: bool,
+    user: bool,
+    id: &'static str,
+    interpreter: &'static str,
+    reason: (&'static str, &'static str),
+}
+
+fn situation(name: &str) -> Situation {
+    const SOURCE: &str = r"C:\EXAMPLE\source\relay";
+    const USER_FOLDER: &str = r"C:\EXAMPLE\user\example.relay\1.2.3";
+    const PLACE: (&str, &str) = (
+        "user or project pack location required",
+        "사용자 또는 프로젝트 팩 자리 필요",
+    );
+    const DEVELOP: (&str, &str) = (
+        "only packs in the current project can be marked as in development",
+        "현재 프로젝트의 팩만 개발 중으로 지정할 수 있음",
+    );
+    const INTERPRETER: (&str, &str) = (
+        "explicit path must match the declared interpreter",
+        "인터프리터 선언과 명시한 경로가 일치해야 함",
+    );
+    let base = Situation {
+        op: Op::Enable,
+        place: ReportPlace::Input,
+        folder: SOURCE,
+        python: true,
+        project: true,
+        user: true,
+        id: "example.relay",
+        interpreter: "",
+        reason: PLACE,
+    };
+    match name {
+        "outside-enable" => base,
+        "outside-enable-unknown-project" => Situation {
+            folder: r"C:\EXAMPLE dir\relay",
+            python: false,
+            project: false,
+            ..base
+        },
+        "outside-enable-no-user-place" => Situation {
+            user: false,
+            ..base
+        },
+        "outside-develop" => Situation {
+            op: Op::Develop,
+            project: false,
+            ..base
+        },
+        "develop-user" => Situation {
+            op: Op::Develop,
+            place: ReportPlace::User,
+            folder: USER_FOLDER,
+            reason: DEVELOP,
+            ..base
+        },
+        "develop-user-unknown-project" => Situation {
+            op: Op::Develop,
+            place: ReportPlace::User,
+            folder: USER_FOLDER,
+            python: false,
+            project: false,
+            reason: DEVELOP,
+            ..base
+        },
+        "interpreter-missing" => Situation {
+            place: ReportPlace::User,
+            folder: USER_FOLDER,
+            reason: INTERPRETER,
+            ..base
+        },
+        "interpreter-extra" => Situation {
+            op: Op::Develop,
+            place: ReportPlace::Project,
+            folder: r"C:\EXAMPLE\project\.hbstudio\packs\example.relay",
+            python: false,
+            interpreter: r"C:\EXAMPLE\python.exe",
+            reason: INTERPRETER,
+            ..base
+        },
+        "confirmation" => Situation {
+            place: ReportPlace::User,
+            folder: USER_FOLDER,
+            python: false,
+            id: "other",
+            reason: ("enter the displayed pack ID", "표시한 팩 id 입력 필요"),
+            ..base
+        },
+        other => panic!("no situation for the case {other}"),
+    }
+}
+
+/// The off reason the panel gives for `s`, in `lang`, after the person typed what `s` says and
+/// the engine reported `s`'s pack.
+fn off_reason(
+    panel: &Entity<PacksPanel>,
+    w: &mut gpui::VisualTestContext,
+    s: &Situation,
+    lang: hbs_ui::UiLanguage,
+) -> String {
+    w.update(|_, cx| {
+        let look = panel.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(lang, cx));
+    });
+    w.run_until_parked();
+    // The folder and the interpreter first: a change of either drops the report and the id.
+    type_in(panel, w, folder_of, s.folder);
+    type_in(panel, w, interpreter_of, s.interpreter);
+    let mut r = report();
+    r.pin.id = "example.relay".into();
+    r.pin.version = "1.2.3".into();
+    r.folder = s.folder.into();
+    r.place = Known::Known(s.place);
+    r.state = Known::Known(ReportState::NotEnabled);
+    r.grant = None;
+    r.inspection.as_mut().unwrap().needs_interpreter = s.python;
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.project = s.project.then(|| PathBuf::from(r"C:\EXAMPLE\project"));
+            p.set_user_pack_place(
+                s.user
+                    .then(|| Arc::from(std::path::Path::new(r"C:\EXAMPLE\user"))),
+                cx,
+            );
+            p.show_report(r, cx);
+        })
+    });
+    w.run_until_parked();
+    type_in(panel, w, id_of, s.id);
+    w.update(|_, cx| panel.read(cx).action(s.op, cx).unwrap_err())
+}
+
+fn id_of(c: &Controls) -> &Entity<TextInput> {
+    &c.id
+}
+
+/// Package PKG-HINT-G (R-11, J172): each off reason the person can fix carries the next step,
+/// and that step is the one the command line and the engine name for the same refusal: the
+/// table `hbs_cli`'s test holds the command line's words to, in both languages. The cases cover
+/// a folder in no place (with and without a project, without a user place, for development),
+/// development of a user-place pack (with and without a project), both interpreter mismatches and
+/// a wrong id; the reason before the step is the panel's own and stays. Catches a step the panel
+/// words itself, another project place or version folder than the engine's, the user place
+/// offered to `dev`, the declared interpreter left out, and a reason replaced by its step.
+#[gpui::test]
+fn each_off_reason_a_person_can_fix_names_the_command_line_s_next_step(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    let cases = next_step_table();
+    assert_eq!(cases.len(), 9, "the table's cases");
+    for (name, english, korean) in cases {
+        let s = situation(name);
+        for (lang, mark, reason, step) in [
+            (
+                hbs_ui::UiLanguage::English,
+                " · Next step: ",
+                s.reason.0,
+                english,
+            ),
+            (
+                hbs_ui::UiLanguage::Korean,
+                " · 다음 할 일: ",
+                s.reason.1,
+                korean,
+            ),
+        ] {
+            let text = off_reason(&panel, w, &s, lang);
+            assert_eq!(
+                text.split_once(mark),
+                Some((reason, step)),
+                "{name} {lang:?}"
+            );
+        }
+    }
+    // The button carries it as its unavailable reason (the button and the line under it).
+    let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
+    assert_eq!(
+        reasons[2].as_deref(),
+        Some("쓸 수 없음(표시한 팩 id 입력 필요 · 다음 할 일: 팩 id를 그대로 입력: example.relay)")
+    );
+}
+
+/// Package PKG-HINT-G: an off reason nothing in a next step can fix stands alone, as the
+/// engine's refusal does: a disable in no place (nothing to revoke there), an archive (installed
+/// before it is permitted), a product pack, and a report without an inspection (what the pack
+/// declares is not known). Catches a step invented for them.
+#[gpui::test]
+fn an_off_reason_with_nothing_to_do_next_has_no_step(cx: &mut TestAppContext) {
+    let (panel, w) = panel_in(cx);
+    let place = "사용자 또는 프로젝트 팩 자리 필요";
+    let mut disable = situation("outside-enable");
+    disable.op = Op::Disable;
+    assert_eq!(
+        off_reason(&panel, w, &disable, hbs_ui::UiLanguage::Korean),
+        place
+    );
+    let mut archive = situation("outside-enable");
+    archive.folder = r"C:\EXAMPLE\relay.zip";
+    assert_eq!(
+        off_reason(&panel, w, &archive, hbs_ui::UiLanguage::Korean),
+        place
+    );
+    let mut product = situation("outside-enable");
+    product.place = ReportPlace::Product;
+    assert_eq!(
+        off_reason(&panel, w, &product, hbs_ui::UiLanguage::Korean),
+        place
+    );
+    // Without an inspection: the same place refusal, from the report the panel shows.
+    type_in(&panel, w, folder_of, r"C:\EXAMPLE\source\relay");
+    let mut unread = report();
+    unread.folder = r"C:\EXAMPLE\source\relay".into();
+    unread.place = Known::Known(ReportPlace::Input);
+    unread.inspection = None;
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(unread, cx)));
+    w.run_until_parked();
+    assert_eq!(
+        w.update(|_, cx| panel.read(cx).action(Op::Enable, cx).unwrap_err()),
+        place
+    );
 }

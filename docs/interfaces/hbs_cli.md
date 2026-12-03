@@ -2912,7 +2912,7 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 ## 꾸러미 REV-HINT: 팩 거부의 다음 할 일 (리뷰 R-11)
 
-팩의 설치·허용·적합성 시험의 거부 가운데 사람이 고칠 수 있는 것은 이유 뒤에 다음 할 일을 붙인다: `<이유> · 다음 할 일: <할 일>` / `<reason> · Next step: <step>`. 명령줄은 앞처럼 `hbs: 팩 <경로>: 쓸 수 없음(<그 글>)` / `hbs: Pack <path>: Unavailable (<that text>)`이고, 엔진의 `pack.manage`는 같은 글을 거부의 까닭으로 낸다(팩 관리자의 「팩 작업 실패 · …」가 그것을 보인다). 글의 원천은 `src/packs/next_step.rs` 하나다. 거부 조건, 끝 코드, 이유의 낱말은 그대로다.
+팩의 설치·허용·적합성 시험의 거부 가운데 사람이 고칠 수 있는 것은 이유 뒤에 다음 할 일을 붙인다: `<이유> · 다음 할 일: <할 일>` / `<reason> · Next step: <step>`. 명령줄은 앞처럼 `hbs: 팩 <경로>: 쓸 수 없음(<그 글>)` / `hbs: Pack <path>: Unavailable (<that text>)`이고, 엔진의 `pack.manage`는 같은 글을 거부의 까닭으로 낸다(팩 관리자의 「팩 작업 실패 · …」가 그것을 보인다). 글의 원천은 `src/packs/next_step.rs` 하나다(꾸러미 PKG-HINT-G가 글을 `hbs_schema::next_step`으로 옮겼다. 이 모듈은 코드가 쓰는 자리를 경로의 글로, 매니페스트의 인터프리터를 이름으로 넘긴다. 아래 「꾸러미 PKG-HINT-G」). 거부 조건, 끝 코드, 이유의 낱말은 그대로다.
 
 - **자리.** 코드가 쓰는 자리만 적는다. 사용자 팩 자리는 `hbs.exe`가 받은 자리(`Install::user_packs`, 이 PC의 `%LOCALAPPDATA%\hbstudio\packs`의 실제 경로)의 `<id>\<판>`이고 설치가 게시하는 폴더다. 프로젝트 팩 자리는 그 폴더가 든 프로젝트(명령줄)나 고른 프로젝트(`pack.manage`의 `project`)의 `hbs_files::project_pack_place(<프로젝트>)\<id>`다. 프로젝트를 모르면 그 꼴 `<프로젝트 폴더>\.hbstudio\packs\<id>` / `<project folder>\.hbstudio\packs\<id>`로 적는다.
 - **명령.** 있는 명령과 인자만 쓴다: `hbs pack digest`, `hbs pack install <폴더> --expect <다이제스트>`, `hbs pack enable`, `hbs pack dev`, `hbs pack test`. 팩이 인터프리터를 선언하면 허용 명령에 ` --interpreter <인터프리터 python의 절대 경로>` / ` --interpreter <absolute path of interpreter python>`이 붙는다(이름은 매니페스트의 `run.interpreter`, 여럿이면 `, `로). 빈칸이 든 경로는 큰따옴표로 감싼다. 허용을 대신 해 주거나 폴더를 옮기는 길은 없다.
@@ -2929,9 +2929,16 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 
 다음 할 일을 붙이지 않은 거부와 까닭: 제품 자리의 팩(허용 절차가 없다. 이유가 그 말이다), `사용자 팩 자리 없음`(known-folder 실패, 사람이 고칠 자리가 없다), 다이제스트 불일치와 기대 다이제스트 없음(고정 어휘. 맞는 바이트를 받는 것 말고 할 일이 없다), 아카이브의 다른 작업(이유가 이미 할 일을 말한다), `pack.manage`의 `disable`에서 두 자리 밖이나 허용 기록 없음과 `pack disable`의 `이 PC에 허용 기록 없음`(거둘 것이 없다), `pack enable`·`dev`의 확인 줄이 다름(종료 1의 줄이 거부가 아니고, 앞 줄 `허용할 팩 id를 그대로 입력: <id>`가 id를 이미 보인다), 확인하는 동안 바이트가 바뀜·표시한 id·판·해시와 다름·검사한 허용 기록이 바뀜(다시 하는 것뿐이고 이유가 그 말이다), 레지스트리의 선택 모호(`hbs pack list`의 문제 줄이 자리를 말한다), `pack test`의 정적 검사와 `test_peer` 선언 없음(팩을 고치는 일이고 이유가 자리를 말한다).
 
-팩 관리자의 몫: 관리자는 엔진의 거부를 받아 보이므로 위의 `pack.manage` 글이 그대로 보인다. 관리자가 엔진에 보내기 전에 스스로 막는 꺼진 단추의 이유(`hbs_view_packs`의 `사용자 또는 프로젝트 팩 자리 필요`, `현재 프로젝트의 팩만 개발 중으로 지정할 수 있음`, `인터프리터 선언과 명시한 경로가 일치해야 함`, `표시한 팩 id 입력 필요`)는 gpui 크레이트의 글이고 이 꾸러미가 바꾸지 않았다.
+팩 관리자의 몫: 관리자는 엔진의 거부를 받아 보이므로 위의 `pack.manage` 글이 그대로 보인다. 관리자가 엔진에 보내기 전에 스스로 막는 꺼진 단추의 이유(`hbs_view_packs`의 `사용자 또는 프로젝트 팩 자리 필요`, `현재 프로젝트의 팩만 개발 중으로 지정할 수 있음`, `인터프리터 선언과 명시한 경로가 일치해야 함`, `표시한 팩 id 입력 필요`)는 이 꾸러미가 바꾸지 않았다. 꾸러미 PKG-HINT-G가 같은 다음 할 일을 붙였다(아래).
 
 시험: `src/packs/next_step/tests.rs`(글의 꼴: 두 자리와 명령, 꼴로 적은 프로젝트 자리, `dev`에 사용자 자리 없음, 빈칸 경로의 따옴표, 인터프리터, 두 언어), `src/packs/management/tests.rs`의 `refusals_a_person_can_fix_name_the_next_step`(`pack.manage`: 두 자리 밖, `develop`, `disable`, 같은 판 다시 설치, 확인, 인터프리터), `tests/pack_commands/hint.rs`의 `a_code_driver_template_s_refusals_name_the_place_and_the_permission`(실제 `hbs.exe`의 stderr, 두 언어: 프로젝트 안의 템플릿 사본에 `pack test`, 프로젝트 팩 자리로 옮긴 사본에 `pack test`. 사용자 자리는 이 PC의 자리이고 비교는 그 경로를 가려 한다)와 `enable_and_dev_refusals_name_the_next_step`(`pack enable`·`dev`, 사례 폴더 아래 사용자 자리와 PC 저장 뿌리).
+
+## 꾸러미 PKG-HINT-G: 다음 할 일의 글을 팩 관리자와 함께 씀 (R-11, 판정 J172)
+
+- **원천.** 다음 할 일의 글은 `hbs_schema::next_step`(순수 크레이트)에 있다. 명령줄, 엔진의 `pack.manage`, 팩 관리자의 꺼진 단추가 이 한 원천을 쓴다(`hbs_schema.md`의 「꾸러미 PKG-HINT-G」, `hbs_view_packs.md`의 「꾸러미 PKG-HINT-G」). `src/packs/next_step.rs`는 그 글에 이 크레이트가 아는 것을 넘기는 곳이다: 팩 폴더, `Install::user_packs`의 `<id>\<판>`, `hbs_files::project_pack_place(<프로젝트>)\<id>`를 경로의 글(`Path::display`)로, 매니페스트가 선언한 인터프리터 이름을 그대로. 함수와 부르는 곳(`trust.rs`, `command_test.rs`, `management.rs`)은 그대로다.
+- **바이트.** 명령줄과 `pack.manage`의 글은 한 바이트도 바뀌지 않았다. REV-HINT의 시험(`src/packs/next_step/tests.rs`의 넷, `refusals_a_person_can_fix_name_the_next_step`, `tests/pack_commands/hint.rs`)이 고치지 않고 통과한다.
+- **인터프리터 이름.** `src/packs/command.rs`의 `declared_argv`가 받는 하나의 인터프리터는 `hbs_schema::next_step::INTERPRETER`(`python`)다. 글은 앞과 같다(`지원하지 않는 인터프리터 <이름>`). 팩 관리자는 검사 답의 `needs_interpreter`만 알므로 그 이름을 이 상수에서 읽는다. 엔진이 다른 인터프리터를 받게 되면 답에 선언한 이름이 실려야 한다(`hbs_wire`의 `PackInspection`).
+- **시험.** `src/packs/next_step/tests.rs`의 `the_command_line_names_the_steps_of_the_table_the_pack_manager_shows`: 손으로 쓴 표 `crates/hbs_schema/src/next_step/cases.txt`의 사례 아홉(두 자리 밖의 `enable` 셋과 `dev`, 사용자 자리 팩의 `dev` 둘, 인터프리터 둘, 확인 id)을 명령줄이 넘기는 꼴(경로, `project_pack_place`, 사용자 자리의 `<id>\<판>`)로 이 크레이트의 함수에 넣고, 이유 뒤의 다음 할 일이 표의 두 언어 글과 같은지 본다. 팩 관리자의 시험이 같은 표를 읽는다.
 
 ## SLOT-C · 슬롯 시간 넘김의 글과 변환의 글 (계약 변경 SLOT-C, ADR 0067)
 

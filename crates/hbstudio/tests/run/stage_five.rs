@@ -508,6 +508,13 @@ async fn pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confi
     let (mut h, _) = launch(cx, &scratch, inputs);
     let shell = editor::shell(&h);
     let panel = h.read(|a, _| a.packs_panel().unwrap());
+    // Package PKG-HINT-G: the pack manager has the inputs' user pack place, the place its off
+    // buttons' next step names for an install. Catches an assembly that leaves it out, so that
+    // the manager would offer only the copy into the project where the engine offers the install.
+    assert_eq!(
+        h.read(|_, cx| form::user_pack_place(panel.read(cx))),
+        Some(std::sync::Arc::from(scratch.root().join("user-packs")))
+    );
     let station = h.read(|a, _| a.models().station().unwrap().clone());
     let (_, states) = events(&mut h);
     let inspected = Events::collect(&mut h, |cx, ready| {

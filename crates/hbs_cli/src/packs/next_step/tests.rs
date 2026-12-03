@@ -126,3 +126,89 @@ fn the_reference_adapter_declares_python_once() {
     let manifest = hbs_bench::decode_manifest(&tree, None).value.unwrap();
     assert!(interpreters(&manifest).is_empty());
 }
+
+/// The hand-written table of `hbs_schema` (package PKG-HINT-G) that the pack manager's tests
+/// read too: `(name, english step, korean step)`.
+fn table() -> Vec<(&'static str, &'static str, &'static str)> {
+    let mut lines = include_str!("../../../../hbs_schema/src/next_step/cases.txt")
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let mut cases = Vec::new();
+    while let Some(name) = lines.next() {
+        let name = name.strip_prefix('[').unwrap().strip_suffix(']').unwrap();
+        let english = lines.next().unwrap().strip_prefix("en: ").unwrap();
+        let korean = lines.next().unwrap().strip_prefix("ko: ").unwrap();
+        cases.push((name, english, korean));
+    }
+    cases
+}
+
+/// Package PKG-HINT-G: each case of the table the pack manager is held to, given to the
+/// command line's words as the command line and the engine give it (paths, the project place of
+/// `hbs_files::project_pack_place`, the user place's `<id>\<version>`). The step after the reason
+/// is the table's, in both languages, so a refusal names the same next step here and on the pack
+/// manager's disabled button. Catches a place the command line forms otherwise than the manager
+/// (another project place, another version folder) and a table the command line no longer meets.
+#[test]
+fn the_command_line_names_the_steps_of_the_table_the_pack_manager_shows() {
+    let source = Path::new(r"C:\EXAMPLE\source\relay");
+    let user = Path::new(r"C:\EXAMPLE\user");
+    let installed = Path::new(r"C:\EXAMPLE\user\example.relay\1.2.3");
+    let place = hbs_files::project_pack_place(Path::new(r"C:\EXAMPLE\project"));
+    let in_project = place.join("example.relay");
+    let known = Project::Place(&place);
+    let python: &[&str] = &["python"];
+    let cases = table();
+    assert_eq!(cases.len(), 9, "the table's cases");
+    for (name, english, korean) in cases {
+        let text = match name {
+            "outside-enable" => outside_places(
+                reason(),
+                &subject(source, python),
+                Some(user),
+                &known,
+                Verb::Enable,
+            ),
+            "outside-enable-unknown-project" => outside_places(
+                reason(),
+                &subject(Path::new(r"C:\EXAMPLE dir\relay"), &[]),
+                Some(user),
+                &Project::Unknown,
+                Verb::Enable,
+            ),
+            "outside-enable-no-user-place" => outside_places(
+                reason(),
+                &subject(source, python),
+                None,
+                &known,
+                Verb::Enable,
+            ),
+            "outside-develop" => outside_places(
+                reason(),
+                &subject(source, python),
+                Some(user),
+                &Project::Unknown,
+                Verb::Develop,
+            ),
+            "develop-user" => {
+                development_needs_project(reason(), &subject(installed, python), &known)
+            }
+            "develop-user-unknown-project" => {
+                development_needs_project(reason(), &subject(installed, &[]), &Project::Unknown)
+            }
+            "interpreter-missing" => {
+                interpreter(reason(), &subject(installed, python), Verb::Enable)
+            }
+            "interpreter-extra" => interpreter(reason(), &subject(&in_project, &[]), Verb::Develop),
+            "confirmation" => confirmation(reason(), "example.relay"),
+            other => panic!("no situation for the case {other}"),
+        };
+        let english_step = text.english.split_once(" · Next step: ").unwrap();
+        let korean_step = text.korean.split_once(" · 다음 할 일: ").unwrap();
+        assert_eq!(
+            (english_step, korean_step),
+            (("EXAMPLE reason", english), ("EXAMPLE 이유", korean)),
+            "{name}"
+        );
+    }
+}

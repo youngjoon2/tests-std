@@ -184,6 +184,7 @@ flowchart TD
 | `diagnostic.rs` | 지적의 꼴과 모든 복호기가 쓰는 두 운반 타입. 다른 언어의 문장은 `translation`에 둔다 | `Diagnostic`(`message_in`), `DiagnosticKind`, `DiagnosticData`, `Severity`, `Layer`, `Decoded`, `Spanned` | 9.2, 9.3, [진단의 두 언어](../../interfaces/hbs_schema.md#진단의-두-언어-adr-0037) |
 | `tree.rs` | 범위 있는 TOML 트리. IO 계층이 짓고 순수 크레이트가 복호한다 | `Tree`, `TreeTable`, `TreeEntry`, `TreeValue`, `TreeKind` | 10 |
 | `language.rs` | 화면과 명령줄의 표시 언어, 상태 낱말 표, 두 언어 문구. 출처 축의 낱말 `Origin::word`(꾸러미 CALC-G) | `Language`, `Phrase`, `StatusWord`, `LocalizedText`, `unavailable`, 매크로 `human_text!`, `human_format!` | [화면과 명령줄의 언어](../../interfaces/hbs_schema.md#화면과-명령줄의-언어) |
+| `next_step.rs`, `next_step/tests.rs`, `next_step/cases.txt` | 팩 거부의 다음 할 일의 글(꾸러미 PKG-HINT-G, R-11): `<이유> · 다음 할 일: <할 일>`. 명령줄과 엔진(`hbs_cli`의 `packs/next_step.rs`)과 팩 관리자의 꺼진 단추(`hbs_view_packs`의 `manager.rs`)가 쓰는 한 원천. 경로는 부르는 쪽이 지은 글로 받는다. `cases.txt`는 세 크레이트의 시험이 함께 읽는 손 기준 표 | `next_step::{then, Verb, Pack, Project, outside_places, not_permitted, development_needs_project, interpreter, confirmation, installed, PROJECT_PACKS, INTERPRETER}` | [꾸러미 PKG-HINT-G](../../interfaces/hbs_schema.md#꾸러미-pkg-hint-g-팩-거부의-다음-할-일-next_step-r-11-판정-j172) |
 | `fixtures/`: `mod.rs`, `tree.rs` | 손 fixture(기능 `fixtures`). 값 도우미(가수와 자릿수로 준다)와 손 트리 빌더 | `decimal`, `volts`, `name`, `type_id`, `digest`, `step`, `TreeBuilder`, `TreeItem` | 13.1, 13.2 |
 
 ### 입구
