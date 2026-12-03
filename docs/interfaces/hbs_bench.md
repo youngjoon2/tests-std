@@ -1475,7 +1475,6 @@ C3b e의 작은 계약 보완: SCPI 전원의 `[sim]`이 요청 값을 기억하
 | TemplateType / template-type | binding | 맞지 않는 템플릿 토큰 또는 미제공 동작/필드 이름 |
 | SafeVerbMissing / safe-verb-missing | binding | 기술 파일 전체; 설명에 빠진 타입/동작 |
 | SafeSendMismatch / safe-send-mismatch | binding | safe.send 토큰 전체 |
-| NotInThisStage / not-in-this-stage | structure | 받은 `test_peer` 표 전체. RSP 상대 복호의 골격 표지이고 기술 파일 복호는 내지 않는다(36.1, REV-DBG-N이 거둔다) |
 
 TOML의 겹친 키는 기존 TomlError::Syntax다. `.diag`에는 `toml-syntax`로 옮기되 parser가 준 범위를 보존한다(이 말뭉치에서는 두 번째 키의 첫 바이트). 템플릿 자체의 원문은 Template.text, 파일의 인용/탈출 원문은 range가 가리킨 입력 바이트다. 타입에 맞지 않는 값도 원문 없이 버리지 않는다.
 
@@ -1709,19 +1708,20 @@ SUITE-N1의 시험: `tests/suites`(손 파일의 나무는 `TreeBuilder`로 토�
 |---|---|
 | `RSP_FRAMING` | `"rsp"`: 이 꼴을 고르는 `framing.kind`의 낱말 |
 | `RspPeer` | `range`, `framing`(표의 범위), `identify`(범위), `settings`·`target`(`Vec<ParamSchema>`, 32.2와 같은 스키마), `given: Given`, `order: CallOrder`, `virtual_target: VirtualTarget` |
-| `Given` | `range`, `settings`·`target`(`Vec<(Spanned<Name>, Spanned<String>)>`: 키와 값의 글), `inputs: Vec<GivenInput>` |
+| `Given` | `range`(`[given]`이 없으면 `test_peer` 표의 범위), `settings`·`target`(`Vec<(Spanned<Name>, Spanned<String>)>`: 키와 값의 글), `inputs: Vec<GivenInput>` |
 | `GivenInput` | `range`(키 전체), `member: Name`, `parameter: Name`, `value: Spanned<String>` |
-| `CallOrder` | `range`, `declarations: Vec<Spanned<Name>>`, `prime: Vec<(Spanned<Name>, Vec<Spanned<Name>>)>`(안전 위치 → 동작들, 파일 차례) |
+| `CallOrder` | `range`, `declarations: Vec<Spanned<Name>>`, `declarations_range`(배열 `declarations` 자체, 괄호 포함), `prime: Vec<(Spanned<Name>, Vec<Spanned<Name>>)>`(안전 위치 → 동작들, 파일 차례), `prime_range`(표 `prime` 자체). 두 범위는 REV-DBG-N이 더했다: 배열 전체와 빠진 위치의 binding 진단이 서는 자리다(36.3) |
 | `VirtualTarget` | `range`, `memory: Vec<MemoryBlock>`, `registers: Vec<VirtualRegister>`, 선택 `breakpoint: VirtualBreakpoint`, 선택 `reset: Spanned<ResetServer>` |
 | `MemoryBlock` | `range`, `first: Spanned<u64>`, `bytes: Spanned<Vec<u8>>`, `writable: Spanned<bool>` |
 | `VirtualRegister` | `range`, `number: Spanned<u16>`, `bytes: Spanned<u8>`, `value: Spanned<u64>`, `writable: Spanned<bool>`, `expedite: Spanned<bool>` |
 | `VirtualBreakpoint` | `range`, `kind: Spanned<BreakpointKind>`(`Software`, `Hardware`), `size: Spanned<u8>` |
 | `ResetServer` | `OpenOcd`, `PyOcd`, `JLink`: 드라이버 타깃 배치의 닫힌 목록과 같다(`hbs_driver_gdb.md`) |
 | 상수 | `MAX_MEMORY_BLOCKS = 16`, `MAX_BLOCK_BYTES = 4096`, `MAX_REGISTERS = 64`, `MAX_ORDER = 64`(차례 배열 하나의 이름 수), `MAX_GIVEN_INPUTS = 256` |
-| `decode_rsp_peer(&Tree, &UnitTable) -> Decoded<RspPeer>` | 아래 키와 구조 진단. 하나라도 있으면 값이 없다 |
-| `DescriptorKind::NotInThisStage` | 철자 `not-in-this-stage`, 층 structure. 이 꾸러미의 골격 표지다 |
+| `decode_rsp_peer(&Tree, &UnitTable) -> Decoded<RspPeer>` | 아래 키와 구조 진단. 진단은 범위 차례이고 하나라도 있으면 값이 없다 |
+| `block_bytes(&str) -> Option<Vec<u8>>` | `memory[n].bytes` 글의 바이트. 꼴이 아니면(빈 글 포함) `None` |
 
-- **지금 판(REV-DBG-C).** 타입은 진짜다. `decode_rsp_peer`는 골격이다: 받은 표의 범위에 `not-in-this-stage` 하나를 내고 값이 없다. 꾸러미 REV-DBG-N이 본문을 채우고 `DescriptorKind::NotInThisStage`를 거둔다. 시험 `descriptor::rsp::tests::the_rsp_peer_decoder_is_a_skeleton`(REV-DBG-N이 `fixtures/s14/debugger/peer-decode.cases`의 사례로 바꾼다).
+- **지금 판(REV-DBG-N 뒤).** `decode_rsp_peer`는 진짜 본문이다. REV-DBG-C 판의 골격 답(`not-in-this-stage`)과 `DescriptorKind::NotInThisStage`는 없앴다(32.6절의 표에서도 그 행을 지웠다). 설정·target 스키마는 32.2절의 기술 파일과 같은 읽기(`decode::param_schemas`)다.
+- **진단의 자리.** `key-unknown`과 `key-conflict`는 그 키에, `key-missing`은 그 표에, `value-type`·`value-out-of-range`·`word-unknown`은 그 값에 선다. 앞 구간과 겹친 메모리 구간의 `key-conflict`는 뒤 구간의 표에, 같은 번호의 레지스터는 그 `number` 값에, 끝 주소가 u64를 넘는 구간의 `value-out-of-range`는 그 `first` 값에 선다.
 - **기술 파일과의 경계.** `FramingKind`에 갈래를 더하지 않는다. `decode_descriptor`는 `framing.kind = "rsp"`를 지금처럼 `word-unknown`으로 거부한다(기술 파일 드라이버는 RSP를 실행하지 못한다). 어느 복호기를 부를지는 호스트(`hbs_cli`)가 `test_peer` 표의 `framing.kind` 하나만 보고 고른다: 글 `rsp`이면 `decode_rsp_peer`, 그 밖은 지금처럼 `decode_descriptor`다. 기술 파일 드라이버의 `test_peer`는 지금처럼 `key-conflict`다(24절).
 
 ### 36.2 키 표
@@ -1748,7 +1748,7 @@ TOML 1.0이고 `[driver.test_peer]` 아래다. 모르는 키는 `key-unknown`, 3
 
 ### 36.3 binding 검사 (호스트)
 
-선택한 타입과 드라이버를 아는 `hbs_plan`이 한다(32.4의 `validate_descriptor`와 같은 자리, 이름은 REV-DBG-N이 정한다). 진단은 모두 `template-type`(binding)이고 받은 토큰이나 표의 범위에 선다.
+선택한 타입과 드라이버를 아는 `hbs_plan`이 한다(32.4의 `validate_descriptor`와 같은 자리). 함수는 `hbs_plan::validate_rsp_peer`다(`hbs_plan.md`의 「RSP 가상 타깃의 binding 검사」). 진단은 모두 `template-type`(binding)이고 받은 토큰이나 표의 범위에 선다.
 
 - 드라이버의 `implements`가 정확히 `debugger@1` 하나가 아니면 `framing`에: RSP 가상 타깃은 `debugger@1`의 상태(`state` 낱말, 안전 위치)에만 답한다(conformance.md).
 - `given.settings`·`given.target`의 글을 그 스키마의 타입으로 읽지 못하면 그 값에.
@@ -1760,4 +1760,4 @@ TOML 1.0이고 `[driver.test_peer]` 아래다. 모르는 키는 `key-unknown`, 3
 
 - `fixtures/s14/debugger/pack/pack.toml`: 받는 선언 하나(템플릿 `rsp_debugger`가 가질 꼴, 지은 값). `conformance-target.toml`은 같은 가상 타깃을 드라이버 쪽에서 적은 타깃 배치 1판이다(`hbs_driver_gdb.md`).
 - `fixtures/s14/debugger/peer-decode.cases`(첫 줄 `hbs-rsp-peer-decode 1`): 손 팩을 한 자리 바꾼 사례와 기대(종류, 층, 자리). 받는 사례 하나, 구조 사례 열여섯(`key-conflict` 다섯, `key-unknown` 넷, `key-missing` 둘, `value-out-of-range` 셋, `value-type` 하나, `word-unknown` 둘: 한 사례가 둘을 낸다), binding 사례 일곱(`template-type` 여덟: 한 사례가 둘을 낸다)이다.
-- 지금 있는 시험: `hbs_cli`의 `packs::testing::tests`(손 팩이 매니페스트 복호로 실행 드라이버와 `test_peer`로 읽히고 `decode_rsp_peer`는 골격이며 `decode_descriptor`는 `word-unknown`으로 거부하는지, 사례마다 바꿀 글이 손 팩에 정확히 한 번 있고 바꾼 팩이 여전히 TOML과 매니페스트로 읽히며 기대 종류가 닫힌 어휘와 그 층인지). REV-DBG-N이 `decode_rsp_peer`와 binding 검사를 사례마다 견주는 시험을 더한다.
+- 시험: `descriptor::rsp::tests`의 `block_bytes_take_only_spaced_pairs_of_hex_digits`(바이트 글의 꼴)와 `descriptor_keys_conflict_and_missing_tables_are_found_without_a_value`(손으로 지은 나무의 `key-conflict`, `key-unknown`, `key-missing`과 값 없음). `hbs_cli`의 `packs::testing::tests::each_decode_case_has_exactly_its_hand_findings_in_order`가 `peer-decode.cases`의 사례마다 `decode_rsp_peer`와 binding 검사의 진단을 종류, 층, 자리까지 견주고(구조 진단 열일곱, binding 진단 여덟), `the_rsp_peer_pack_decodes_and_binds_to_debugger_and_the_template_carries_it`가 손 팩의 값과 `decode_descriptor`의 `word-unknown`을 본다.

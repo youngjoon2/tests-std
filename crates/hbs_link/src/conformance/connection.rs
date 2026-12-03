@@ -1,7 +1,7 @@
 //! Lossless, deadline-bounded process exchanges for the isolated conformance session.
 //! A fault of the transport is said by `hbs_rpc`'s own words of it (`Error::said` and the others),
 //! never its `Debug` form.
-use super::{TunnelCall, peer::Peer};
+use super::{TunnelCall, peer::Peer, peer_rsp::VirtualTarget};
 use crate::text::language;
 use futures::{Stream, future::poll_fn};
 use hbs_rpc::{
@@ -32,10 +32,32 @@ pub(super) struct Frame {
     pub bytes: Vec<u8>,
 }
 
+/// The independent peer behind the conformance tunnel: a byte descriptor's `[sim]` table or the
+/// RSP virtual target (`conformance.md`). The twin has none.
+pub(super) enum BytePeer {
+    Descriptor(Box<Peer>),
+    Rsp(VirtualTarget),
+}
+
+impl BytePeer {
+    fn receive(&mut self, bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        match self {
+            Self::Descriptor(peer) => peer.receive(bytes),
+            Self::Rsp(target) => target.receive(bytes).map_err(|refused| refused.text),
+        }
+    }
+
+    fn kept(&mut self) {
+        if let Self::Rsp(target) = self {
+            target.kept();
+        }
+    }
+}
+
 pub(super) struct Child {
     connection: Connection,
     events: Events,
-    peer: Option<Peer>,
+    peer: Option<BytePeer>,
     pub writes: Vec<Frame>,
     pub reads: Vec<Vec<u8>>,
     pub notifications: Vec<Message>,
@@ -78,7 +100,7 @@ fn no_byte_peer() -> String {
 }
 
 impl Child {
-    pub(super) fn launch(spec: LaunchSpec, peer: Option<Peer>) -> Result<Self, String> {
+    pub(super) fn launch(spec: LaunchSpec, peer: Option<BytePeer>) -> Result<Self, String> {
         if spec.termination != Termination::SafeOnEof {
             return Err(human!(
                 "conformance requires SafeOnEof",
@@ -229,6 +251,7 @@ impl Child {
                         if reply && !self.closed {
                             self.input(answer)?;
                         } else {
+                            peer.kept();
                             self.account(answer.len())?;
                             self.held.push(answer);
                         }
@@ -310,20 +333,43 @@ impl Child {
         Ok(())
     }
 
-    /// The driver opens the device anew: the byte peer numbers Modbus TCP requests from 1.
+    /// The driver opens the device anew: the byte peer numbers Modbus TCP requests from 1, the
+    /// RSP virtual target takes a new connection.
     pub(super) fn peer_opened(&mut self) -> Result<(), String> {
-        self.peer.as_mut().ok_or_else(no_byte_peer)?.opened();
+        match self.peer.as_mut().ok_or_else(no_byte_peer)? {
+            BytePeer::Descriptor(peer) => peer.opened(),
+            BytePeer::Rsp(target) => target.opened(),
+        }
         Ok(())
     }
 
-    /// The last Modbus TCP transaction number the byte peer accepted since the open.
+    /// The last Modbus TCP transaction number the byte peer accepted since the open; 0 for the
+    /// RSP virtual target, which numbers nothing.
     pub(super) fn peer_transaction(&self) -> Result<u16, String> {
-        Ok(self.peer.as_ref().ok_or_else(no_byte_peer)?.transaction())
+        Ok(match self.peer.as_ref().ok_or_else(no_byte_peer)? {
+            BytePeer::Descriptor(peer) => peer.transaction(),
+            BytePeer::Rsp(_) => 0,
+        })
     }
 
     /// A model observation after EOF, deliberately outside the actual IO journal.
     pub(super) fn inspect_peer(&mut self, query: &[u8]) -> Result<Option<Vec<u8>>, String> {
-        self.peer.as_mut().ok_or_else(no_byte_peer)?.receive(query)
+        match self.peer.as_mut().ok_or_else(no_byte_peer)? {
+            BytePeer::Descriptor(peer) => peer.receive(query),
+            BytePeer::Rsp(_) => Err(no_byte_peer()),
+        }
+    }
+
+    /// The RSP virtual target behind the tunnel, for its model observations (outside the IO
+    /// journal), its notes and its error case.
+    pub(super) fn rsp(&mut self) -> Result<&mut VirtualTarget, String> {
+        match self.peer.as_mut() {
+            Some(BytePeer::Rsp(target)) => Ok(target),
+            _ => Err(human!(
+                "the RSP virtual target is absent",
+                "RSP 가상 타깃이 없다"
+            )),
+        }
     }
 
     pub(super) fn until_activity(
@@ -400,6 +446,40 @@ impl Child {
             }
         }
         Ok(())
+    }
+
+    /// Wait for the answer of `pending` or for a byte write after the first `baseline` writes,
+    /// whichever the driver gives first: `Some` is the answer, `None` a new write (the request
+    /// stays outstanding). Every answer of the byte peer is held, as in [`Child::until_write`].
+    pub(super) fn until_answer_or_write(
+        &mut self,
+        pending: &mut Pending,
+        baseline: usize,
+    ) -> Result<Option<Message>, String> {
+        while self.writes.len() == baseline {
+            let left = LIMIT.saturating_sub(pending.started.elapsed());
+            if left.is_zero() {
+                return Err(request_deadline());
+            }
+            let mut next = poll_fn(|cx| {
+                if let Poll::Ready(Some(event)) = Pin::new(&mut self.events).poll_next(cx) {
+                    return Poll::Ready(Ok(event));
+                }
+                match Pin::new(&mut pending.response).poll(cx) {
+                    Poll::Ready(answer) => Poll::Ready(Err(answer)),
+                    Poll::Pending => Poll::Pending,
+                }
+            });
+            match wait_until(&mut next, left).map_err(|_| request_deadline())? {
+                Ok(event) => self.event(event, false)?,
+                Err(answer) => {
+                    return answer
+                        .map(Some)
+                        .map_err(|error| error.said(language().labels()));
+                }
+            }
+        }
+        Ok(None)
     }
 
     pub(super) fn eof(&mut self, limit: Duration) -> Result<(Instant, i64), String> {

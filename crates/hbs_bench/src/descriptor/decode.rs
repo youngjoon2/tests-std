@@ -44,6 +44,23 @@ pub(super) fn decode(tree: &Tree, units: &UnitTable) -> Decoded<Descriptor> {
     }
 }
 
+/// The `settings` or `target` schemas of a table (32.2), read as a descriptor reads them, with
+/// their findings: the RSP virtual target's schemas are the same schemas (36.2).
+pub(super) fn param_schemas(
+    entry: Option<&TreeEntry>,
+    units: &UnitTable,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<ParamSchema> {
+    let mut reader = Reader {
+        units,
+        framing_kind: None,
+        diagnostics: Vec::new(),
+    };
+    let schemas = reader.schemas(entry);
+    diagnostics.append(&mut reader.diagnostics);
+    schemas
+}
+
 struct Reader<'a> {
     units: &'a UnitTable,
     /// The framing kind once `framing` is read; the tables after it are read under it.

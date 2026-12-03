@@ -33,3 +33,4 @@ hbs-driver-t32는 사용자별로 지정한 절대 경로의 TRACE32 Remote API 
 - **`hbs pack test`.** 상대 없는 실행 드라이버이므로 아무것도 띄우지 않고 거부한다(종료 2, 저장소 기록 없음). 거부 글은 `hbs_cli.md`의 「REV-DBG-C」다: 상대가 없다는 사실과 그 결과(능력 수준 `선언됨`, 벤치에서 무장하려면 장비마다 확인하지 않은 안전의 사람 승인, 무인 허가로는 무장되지 않음). 글은 드라이버 이름에서 까닭을 짓지 않는다. 까닭은 템플릿의 머리 주석과 이 절이 적는다.
 - **벤치에서.** 엔진의 무장 검사(`Session::check_arm`)는 SafetyEof가 `자기 시뮬레이션과 일치`가 아닌 장비를 무장 요청의 `approve_unverified_safety`에 그 장비가 있을 때만 받고, 무인 허가(`check_unattended`)는 받지 않는다(HB-27). 그래서 이 팩의 `connect`, `halt`, `go`, `step`(효과 `stimulate`)은 사람의 장비별 승인 없이는 무장되지 않고, 무장 없이 되는 것은 관찰이다. 실장비 검증은 소유자 확인 몫이다.
 - 다른 길(대역 DLL을 싣기, HB-27에 벤더 DLL 드라이버의 다른 문을 열기)은 ADR 0068의 「다른 길」이다.
+- **REV-DBG-N.** 거부 글은 구현되었다(`hbs_cli`의 `tests/pack_commands/rsp.rs`의 `the_trace32_template_is_refused_with_the_result_of_having_no_peer`). `native` 시험은 `conformance/debugger@1.vectors`의 첫 벡터 `debugger_state`만 읽는다(둘째 벡터 `rsp_hand_bytes`는 RSP 템플릿의 것이다).

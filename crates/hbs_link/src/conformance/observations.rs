@@ -167,6 +167,9 @@ pub(super) fn settings(values: &[Selection]) -> Result<RawJson, String> {
                 Value::Int(value) => TreeKind::Integer(*value),
                 Value::Bool(value) => TreeKind::Bool(*value),
                 Value::Text(value) => TreeKind::Text(value.clone()),
+                // A path in its written form `'…'` (`hbs_catalog::read_setting_value`), as a
+                // schema's default writes it: the debugger pack's target layout file (ADR 0068).
+                Value::Path(value) => TreeKind::Text(format!("'{value}'")),
                 Value::Word(value) => TreeKind::Text(value.as_str().into()),
                 Value::Quantity(value) => TreeKind::Text(value.to_string()),
                 Value::Address(value) => TreeKind::Integer(i128::from(*value)),

@@ -228,11 +228,13 @@ fn debugger_state_vector_checks_both_readings_and_closes_rsp() {
     );
     let mut peer = start(&pack, remote.port());
     let vector = include_str!("../../../../conformance/debugger@1.vectors");
-    let body = vector
-        .trim_end()
+    // The file's first vector, debugger_state; the file goes on with the RSP template's hand
+    // bytes (rsp_hand_bytes, contract change REV-DBG-C), which this case does not run.
+    let (first, _) = vector.split_once("\nend\n").unwrap();
+    let body = first
         .strip_prefix("hbs-vectors 1\nvector|debugger_state|debugger@1|base|*\nhandshake|1\nopen\ncheck-open\n")
         .unwrap()
-        .strip_suffix("\nclose\nend")
+        .strip_suffix("\nclose")
         .unwrap();
     for (index, check) in body.lines().collect::<Vec<_>>().chunks(3).enumerate() {
         let [action, reading, "twin"] = check else {
@@ -352,6 +354,53 @@ fn refused_lost_cancelled_and_disconnected_rsp_exchanges_preserve_their_outcome_
             "{fault}: {trace}"
         );
     }
+}
+
+/// A reply cut short on the bench's TCP route ends the call with `outcome_unknown` and the
+/// bytes received, as on the conformance tunnel (review F1 of REV-DBG-N): the exchange ends
+/// `ANSWER_MARGIN` before the call's deadline, so the driver's own answer reaches the host
+/// before the adapter answers the deadline without the bytes. Catches an exchange that waits
+/// out the whole deadline on TCP (the adapter's answer, with no `received_hex`, wins) and a
+/// driver that writes the read again.
+#[test]
+fn a_cut_reply_on_tcp_ends_unknown_with_its_bytes_before_the_deadline() {
+    if hbs_testkit::supervise(
+        "native::a_cut_reply_on_tcp_ends_unknown_with_its_bytes_before_the_deadline",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("cut.bytes");
+    let remote = hbs_testkit::loopback_peer(
+        vec![
+            exchange(b"$?#3f", b"+$S05#b8"),
+            // The answer `$01#61` without its last checksum digit.
+            exchange(b"+$m1000,1#8b", b"+$01#6"),
+        ],
+        &journal,
+        LIMITS.case,
+    );
+    let mut p = start(&pack, remote.port());
+    invoke(&mut p, 4, "connect", "{}");
+    reply(&mut p, 4, item(RPC, "invoke_done"));
+    let body = item(RPC, "invoke")
+        .replace("@CHANNEL@", "ep1")
+        .replace("@VERB@", "read8")
+        .replace("@ARGS@", item(RSP, "addr"))
+        .replace("@ID@", "20")
+        .replace("5000", "400");
+    send(&mut p, 20, "device.invoke", &body);
+    let line = String::from_utf8(p.read_line()).unwrap();
+    assert!(
+        line.contains("outcome_unknown") && line.contains("received_hex=2430312336"),
+        "{line}"
+    );
+    let ended = p.finish();
+    remote.finish();
+    assert_eq!(ended.exit_code, Some(0));
+    check_peer(&journal, b"$?#3f+$m1000,1#8b\x03");
 }
 
 #[test]

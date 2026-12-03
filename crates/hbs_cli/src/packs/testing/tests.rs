@@ -1,25 +1,30 @@
 //! The hand data of contract change REV-DBG-C (ADR 0068; `fixtures/s14/debugger/`, `fixtures/
-//! README.md`) read by the readers the product has today: the manifest decoder, the debugger
-//! target layout, the vector decoder. The RSP virtual target itself is a skeleton until package
-//! REV-DBG-N (`hbs_bench::descriptor::rsp`); these tests pin that the hand data is in the forms
-//! the contract names and that every RSP frame in it carries the checksum of its transmitted
-//! bytes, computed here apart from any product codec.
+//! README.md`) and the RSP template's hand byte vector (`conformance/debugger@1.vectors`), read
+//! by the product's readers: the manifest decoder, the RSP peer decoder and the host's binding
+//! check of `hbs pack test`, the debugger target layout, the vector decoder and the projection
+//! of the virtual target into the independent twin. Every RSP frame in the hand data carries
+//! the checksum of its transmitted bytes, computed here apart from any product codec.
 
 use hbs_bench::{
     DriverBody, decode_manifest,
     descriptor::{decode_descriptor, rsp::decode_rsp_peer},
 };
 use hbs_link::conformance::{Capability, VectorStep, decode_vectors};
-use hbs_schema::UnitTable;
+use hbs_schema::{Diagnostic, Tree, TreeKind, TreeTable, UnitTable};
+use hbs_text::ByteRange;
 
 const PACK: &[u8] = include_bytes!("../../../../../fixtures/s14/debugger/pack/pack.toml");
+const TEMPLATE: &[u8] = include_bytes!("../../../../../templates/rsp_debugger/pack.toml");
 const LAYOUT: &[u8] =
     include_bytes!("../../../../../fixtures/s14/debugger/pack/conformance-target.toml");
 const EMPTY_LAYOUT: &[u8] = include_bytes!("../../../../../fixtures/s14/debugger/pack/target.toml");
-const BYTES: &str = include_str!("../../../../../fixtures/s14/debugger/rsp-bytes.vectors");
+const VECTORS: &str = include_str!("../../../../../conformance/debugger@1.vectors");
 const PEER: &str = include_str!("../../../../../fixtures/s14/debugger/rsp-peer.cases");
 const SAFETY: &str = include_str!("../../../../../fixtures/s14/debugger/rsp-safety.cases");
 const DECODE: &str = include_str!("../../../../../fixtures/s14/debugger/peer-decode.cases");
+const TWIN_MODEL: &str = include_str!("../../../../../fixtures/s14/debugger/twin-memory.sim.toml");
+const DEBUGGER_TYPE: &[u8] = include_bytes!("../../../../../packs/std/types/debugger.type.toml");
+const RELAY_TYPE: &[u8] = include_bytes!("../../../../../packs/std/types/relay.type.toml");
 
 fn unhex(field: &str) -> Vec<u8> {
     if field.is_empty() {
@@ -68,44 +73,150 @@ fn frames_valid(bytes: &[u8]) -> bool {
     true
 }
 
-#[test]
-fn the_rsp_peer_pack_is_a_run_driver_whose_virtual_target_waits_for_its_decoder() {
-    // Mutation: the hand manifest stops being a run driver with a test_peer table (the form
-    // REV-DBG-N gives the template), the RSP decoder answers a value nobody read, or the
-    // descriptor decoder starts taking `framing.kind = "rsp"` as a byte framing.
-    let tree = hbs_files::parse_toml(PACK).unwrap();
+fn peer_tree(pack: &[u8]) -> (hbs_bench::PackManifest, Tree) {
+    let tree = hbs_files::parse_toml(pack).unwrap();
     let decoded = decode_manifest(&tree, Some("example.rsp_debugger"));
     assert!(decoded.diagnostics.is_empty(), "{:?}", decoded.diagnostics);
     let manifest = decoded.value.unwrap();
+    let peer = manifest.drivers[0].test_peer.clone().unwrap();
+    (manifest, peer)
+}
+
+fn std_type(bytes: &[u8]) -> hbs_catalog::DeviceType {
+    let tree = hbs_files::parse_toml(bytes).unwrap();
+    hbs_catalog::decode_type(&tree, &UnitTable::product())
+        .value
+        .unwrap()
+}
+
+#[test]
+fn the_rsp_peer_pack_decodes_and_binds_to_debugger_and_the_template_carries_it() {
+    // Mutation: the decoder drops or reorders a given input, an order name or a block, reads
+    // the bytes or a register wrongly, keeps the descriptor reading of `framing.kind = "rsp"`,
+    // or the binding check reads the given texts with other types (a quoted text kept with its
+    // quotes, an address read as an integer); the template's peer drifts from the hand pack.
+    let (manifest, tree) = peer_tree(PACK);
     let [driver] = manifest.drivers.as_slice() else {
         panic!("one driver")
     };
     assert!(matches!(driver.body, DriverBody::Run(_)));
-    assert_eq!(driver.implements[0].to_string(), "debugger@1");
-    let peer = driver.test_peer.as_ref().unwrap();
     let units = UnitTable::product();
-    let rsp = decode_rsp_peer(peer, &units);
-    assert_eq!(rsp.value, None);
-    assert_eq!(rsp.diagnostics.len(), 1);
-    assert_eq!(rsp.diagnostics[0].kind.0, "not-in-this-stage");
-    assert_eq!(rsp.diagnostics[0].range, peer.root.range);
-    let descriptor = decode_descriptor(peer, &units);
-    assert_eq!(descriptor.value, None);
+    let decoded = decode_rsp_peer(&tree, &units);
+    assert!(decoded.diagnostics.is_empty(), "{:?}", decoded.diagnostics);
+    let peer = decoded.value.unwrap();
+    assert_eq!(
+        peer.order
+            .declarations
+            .iter()
+            .map(|name| name.value.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "connect",
+            "disconnect",
+            "connect",
+            "reset",
+            "halt",
+            "write8",
+            "write16",
+            "write32",
+            "write64",
+            "write_reg",
+            "break_set",
+            "break_clear",
+            "go",
+            "halt",
+            "step",
+            "wait_halt"
+        ]
+    );
+    let prime = peer
+        .order
+        .prime
+        .iter()
+        .map(|(position, names)| {
+            (
+                position.value.as_str(),
+                names
+                    .iter()
+                    .map(|name| name.value.as_str())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        prime,
+        [
+            ("halt", vec!["connect", "go"]),
+            ("disconnect", vec!["connect"])
+        ]
+    );
+    let [block] = peer.virtual_target.memory.as_slice() else {
+        panic!("one block")
+    };
+    assert_eq!(block.first.value, 0x1000);
+    let mut bytes = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    bytes.resize(24, 0);
+    assert_eq!(block.bytes.value, bytes);
+    let registers = peer
+        .virtual_target
+        .registers
+        .iter()
+        .map(|r| {
+            (
+                r.number.value,
+                r.bytes.value,
+                r.value.value,
+                r.writable.value,
+                r.expedite.value,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        registers,
+        [(2, 2, 0x0102, true, false), (7, 4, 0x1000, false, true)]
+    );
+    let binding =
+        hbs_plan::validate_rsp_peer(&peer, &[std_type(DEBUGGER_TYPE)], &driver.groups, &units);
+    assert!(binding.diagnostics.is_empty(), "{:?}", binding.diagnostics);
+    let binding = binding.value.unwrap();
+    use hbs_schema::Value;
+    assert_eq!(
+        binding.settings,
+        [
+            (
+                hbs_schema::Name::new("byte_order").unwrap(),
+                Value::Word(hbs_schema::Name::new("little").unwrap())
+            ),
+            (
+                hbs_schema::Name::new("target_layout").unwrap(),
+                Value::Path("conformance-target.toml".into())
+            ),
+        ]
+    );
+    assert_eq!(binding.inputs.len(), 12);
+    assert_eq!(binding.inputs[0].value, Value::Address(0x1000));
+    assert_eq!(binding.inputs[4].value, Value::Text("counter".into()));
+    // The descriptor decoder still refuses the RSP framing (36.1).
     assert!(
-        descriptor
+        decode_descriptor(&tree, &units)
             .diagnostics
             .iter()
-            .any(|finding| finding.kind.0 == "word-unknown"),
-        "{:?}",
-        descriptor.diagnostics
+            .any(|finding| finding.kind.0 == "word-unknown")
     );
+    // The template carries the hand pack's peer as it is.
+    let tail = |bytes: &[u8]| {
+        let text = std::str::from_utf8(bytes).unwrap();
+        text[text.find("\n[driver.test_peer]\n").unwrap()..].to_owned()
+    };
+    assert_eq!(tail(TEMPLATE), tail(PACK));
 }
 
 #[test]
 fn the_conformance_layout_describes_the_virtual_target_for_the_driver() {
     // Mutation: the driver's conformance layout stops being a readable layout of version 1, or
     // it drifts from the virtual target of the hand pack (register 2 writable data, register 7
-    // the PC, writable data exactly 0x1000..0x1017, a hardware breakpoint of size 2, pyOCD).
+    // the PC, writable data exactly 0x1000..0x1017, a hardware breakpoint of size 2, pyOCD), or
+    // the template's copy drifts from the hand one.
     let layout = hbs_files::debugger_layout::Layout::read(LAYOUT).unwrap();
     let registers = layout
         .registers()
@@ -130,6 +241,16 @@ fn the_conformance_layout_describes_the_virtual_target_for_the_driver() {
     );
     let empty = hbs_files::debugger_layout::Layout::read(EMPTY_LAYOUT).unwrap();
     assert!(empty.registers().is_empty() && empty.breakpoint.is_none() && empty.reset.is_none());
+    let body = |bytes: &[u8]| {
+        let text = std::str::from_utf8(bytes).unwrap();
+        text[text.find("version = 1").unwrap()..].to_owned()
+    };
+    assert_eq!(
+        body(include_bytes!(
+            "../../../../../templates/rsp_debugger/conformance-target.toml"
+        )),
+        body(LAYOUT)
+    );
 }
 
 #[test]
@@ -137,11 +258,13 @@ fn the_rsp_hand_byte_vector_belongs_to_the_rsp_template_and_its_frames_carry_che
     // Mutation: a hand frame whose checksum is not the sum of its transmitted bytes (or is
     // the sum of the unescaped payload), a byte outside a frame that is neither an ack nor the
     // interrupt, an empty or unsourced byte line, or a vector that is not Base of the RSP
-    // template driver alone.
-    let vectors = decode_vectors(BYTES).unwrap();
-    let [vector] = vectors.as_slice() else {
-        panic!("one vector")
+    // template driver alone; the vector file loses debugger_state.
+    let vectors = decode_vectors(VECTORS).unwrap();
+    let [state, vector] = vectors.as_slice() else {
+        panic!("two vectors")
     };
+    assert_eq!(state.id.as_str(), "debugger_state");
+    assert_eq!(state.template, None);
     assert_eq!(vector.id.as_str(), "rsp_hand_bytes");
     assert_eq!(vector.kind.to_string(), "debugger@1");
     assert_eq!(vector.capability, Capability::Base);
@@ -226,12 +349,81 @@ fn the_virtual_target_cases_carry_checksums_except_their_checksum_refusals() {
     assert_eq!((exchanges, notes, refusals), (72, 2, 7));
 }
 
+/// The ranges a path of `peer-decode.cases` names under the `test_peer` table: `.` is the
+/// table, `[n]` an element of an array, and a key its key range or its value range. A key with
+/// a dot in it (a given input) is one key.
+fn ranges_at(table: &TreeTable, path: &str) -> Vec<ByteRange> {
+    if path == "." {
+        return vec![table.range];
+    }
+    let tokens = path.split('.').collect::<Vec<_>>();
+    let mut table = table;
+    let mut at = 0;
+    loop {
+        let (entry, used) = (1..=tokens.len() - at)
+            .find_map(|count| {
+                let key = tokens[at..at + count].join(".");
+                let bare = key.split('[').next().unwrap().to_owned();
+                table.get(&bare).map(|entry| (entry, count))
+            })
+            .unwrap_or_else(|| panic!("{path}"));
+        at += used;
+        let last = tokens[at - 1];
+        let mut value = &entry.value;
+        let mut element = false;
+        if let Some(index) = last.split_once('[') {
+            let index = index.1.trim_end_matches(']').parse::<usize>().unwrap();
+            let TreeKind::Array(items) = &value.kind else {
+                panic!("{path}")
+            };
+            value = &items[index];
+            element = true;
+        }
+        if at == tokens.len() {
+            return if element {
+                vec![value.range]
+            } else {
+                vec![entry.key_range, value.range]
+            };
+        }
+        let TreeKind::Table(next) = &value.kind else {
+            panic!("{path}")
+        };
+        table = next;
+    }
+}
+
+/// The findings of `hbs pack test` for the hand pack changed by one case: the RSP peer
+/// decoder's, or when it reads a value, the binding check's with the types the driver names.
+fn findings(text: &str) -> (Vec<Diagnostic>, Tree) {
+    let (manifest, tree) = peer_tree(text.as_bytes());
+    let units = UnitTable::product();
+    let decoded = decode_rsp_peer(&tree, &units);
+    let Some(peer) = decoded.value else {
+        return (decoded.diagnostics, tree);
+    };
+    let driver = &manifest.drivers[0];
+    let types = driver
+        .implements
+        .iter()
+        .map(|id| match id.to_string().as_str() {
+            "debugger@1" => std_type(DEBUGGER_TYPE),
+            "relay@1" => std_type(RELAY_TYPE),
+            other => panic!("{other}"),
+        })
+        .collect::<Vec<_>>();
+    let checked = hbs_plan::validate_rsp_peer(&peer, &types, &driver.groups, &units);
+    assert_eq!(checked.value.is_some(), checked.diagnostics.is_empty());
+    (checked.diagnostics, tree)
+}
+
 #[test]
-fn each_decode_case_changes_the_hand_pack_once_and_stays_a_run_driver_with_a_peer() {
-    // Mutation: a case whose replaced text is not in the hand pack or is there twice (it would
-    // test another key than it names), a change that breaks the TOML or the manifest so that a
-    // decoder of the peer never sees it, a finding kind outside the closed vocabulary or with
-    // another layer than its kind has.
+fn each_decode_case_has_exactly_its_hand_findings_in_order() {
+    // Mutation: a structure finding of another kind, layer or place (a key conflict reported
+    // as unknown, a missing writable at the bytes, an overlap at the first block), a finding
+    // missing or extra, the binding check accepting a verb outside the type, an order that
+    // leaves out step, a prime position the type has not, an input of an undeclared member,
+    // a given value its type does not read, or a type other than debugger@1.
     use hbs_bench::descriptor::DescriptorKind as K;
     let kinds = [
         K::KeyUnknown,
@@ -272,37 +464,43 @@ fn each_decode_case_changes_the_hand_pack_once_and_stays_a_run_driver_with_a_pee
         }
     }
     assert_eq!(cases.len(), 24);
+    let (mut structure, mut binding) = (0, 0);
     for Case {
         name,
         change,
-        findings,
+        findings: expected,
     } in &cases
     {
         let text = match change {
-            None => {
-                assert!(findings.is_empty(), "{name}");
-                pack.to_owned()
-            }
+            None => pack.to_owned(),
             Some((from, to)) => {
                 assert_eq!(pack.matches(from.as_str()).count(), 1, "{name}");
-                assert!(!findings.is_empty(), "{name}");
                 pack.replacen(from.as_str(), to, 1)
             }
         };
-        let tree = hbs_files::parse_toml(text.as_bytes()).unwrap();
-        let manifest = decode_manifest(&tree, Some("example.rsp_debugger"));
-        assert!(manifest.diagnostics.is_empty(), "{name}");
-        let manifest = manifest.value.unwrap();
-        assert!(manifest.drivers[0].test_peer.is_some(), "{name}");
-        for finding in findings {
-            let [kind, layer, at] = finding.split('|').collect::<Vec<_>>()[..] else {
-                panic!("{name}: {finding}")
+        let (actual, tree) = findings(&text);
+        assert_eq!(actual.len(), expected.len(), "{name}: {actual:?}");
+        for (finding, expected) in actual.iter().zip(expected) {
+            let [kind, layer, at] = expected.split('|').collect::<Vec<_>>()[..] else {
+                panic!("{name}: {expected}")
             };
-            let kind = kinds.iter().find(|k| k.as_str() == kind).unwrap();
-            assert_eq!(kind.layer().as_str(), layer, "{name}");
-            assert!(!at.is_empty(), "{name}");
+            let declared = kinds.iter().find(|k| k.as_str() == kind).unwrap();
+            assert_eq!(declared.layer().as_str(), layer, "{name}");
+            assert_eq!(finding.kind.0, kind, "{name}: {finding:?}");
+            assert_eq!(finding.layer.as_str(), layer, "{name}");
+            assert!(
+                ranges_at(&tree.root, at).contains(&finding.range),
+                "{name}: {at} {:?}",
+                finding.range
+            );
+            if layer == "binding" {
+                binding += 1;
+            } else {
+                structure += 1;
+            }
         }
     }
+    assert_eq!((structure, binding), (17, 8));
 }
 
 #[test]
@@ -339,4 +537,28 @@ fn the_safety_cases_name_each_safety_vector_for_both_positions_with_a_verb() {
         }
     }
     assert_eq!(seen, expected);
+}
+
+#[test]
+fn the_twin_model_of_the_virtual_target_is_the_hand_one() {
+    // Mutation: the projection reads the bytes highest first, crosses the end of a block, puts
+    // fewer or more addresses, leaves the twin's start state out (the twin would start
+    // disconnected while the virtual target is halted) or names another role.
+    let (_, tree) = peer_tree(PACK);
+    let peer = decode_rsp_peer(&tree, &UnitTable::product()).value.unwrap();
+    let units = UnitTable::product();
+    let debugger = std_type(DEBUGGER_TYPE);
+    let kind = super::projection::kind(&debugger, &[], 1, 0, &units).unwrap();
+    let model = super::projection::rsp_model(&peer.virtual_target, &[kind]).unwrap();
+    let hand = TWIN_MODEL
+        .lines()
+        .skip_while(|line| line.starts_with('#'))
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+    assert_eq!(String::from_utf8(model).unwrap(), hand);
+    // The model is one the simulation model decoder takes.
+    let tree = hbs_files::parse_toml(TWIN_MODEL.as_bytes()).unwrap();
+    let decoded = hbs_bench::decode_sim_model(&tree, &units);
+    assert!(decoded.diagnostics.is_empty(), "{:?}", decoded.diagnostics);
+    assert_eq!(decoded.value.unwrap().rules.len(), 24);
 }

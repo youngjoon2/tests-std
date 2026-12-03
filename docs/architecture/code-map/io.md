@@ -434,9 +434,10 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `error.rs` | 오류 값 | `LinkError`, `LinkErrorKind` |
 | `command.rs`, `command/bind.rs`, `command/process.rs` | 코드 명령 팩의 연결(계약 39): 받기, 콜백 묶기, 팩마다 감독되는 stdio 연결. 연결의 고장은 `Fault`로 두 몫을 지닌다: 기록과 엔진에 가는 바이트 `detail`(앞과 같다)과 사람이 읽는 두 언어 `words`(꾸러미 FU3-ENG). `command/process.rs`는 고장마다 이름 있는 도움 함수로 짓는다. 코덱이 인코딩을 거부한 값의 고장은 `Fault::unencodable` 하나가 짓는다: 코드 명령 연결과 `hbs_cli`의 실행 호스트(`packs/command/values.rs`)가 함께 부른다(꾸러미 BB3-FIX-FN. 앞에는 두 곳에 같은 몸의 사본이 있었다, 검토 BB3-FN의 「그 밖」) | `PackProcess`, `PackProgram`, `bind_callback`, `MemoryCallbacks`, `Fault`, `Fault::said`, `Fault::kept`, `Fault::unencodable` |
 | `fixtures.rs` | 주소 없는 개발 호스팅(`fixtures` 기능. 제품 의존은 켜지 않는다) | `PracticeEndpoint`, `practice` |
-| `conformance.rs`, `conformance/preparation.rs`, `conformance/connection.rs` | 적합성 세션의 표면, 요청 검증, 기한 있는 무손실 프로세스 교환. 가드를 지나지 않는 호출 권한은 비공개이고 터널로만 지어진다 | `ConformanceSession`, `ConformanceRequest`, `ConformanceReport`, `Verdict` |
+| `conformance.rs`, `conformance/preparation.rs`, `conformance/connection.rs` | 적합성 세션의 표면, 요청 검증, 기한 있는 무손실 프로세스 교환. 가드를 지나지 않는 호출 권한은 비공개이고 터널로만 지어진다 | `ConformanceSession`, `ConformanceRequest`(상대는 `peer: TestPeer`), `TestPeer`, `RspTarget`, `GivenArgument`, `ConformanceReport`, `Verdict`. `connection.rs`의 `BytePeer`가 기술 파일 상대와 RSP 가상 타깃 가운데 하나를 터널 뒤에 둔다 |
 | `conformance/vectors.rs`, `conformance/declarations.rs`, `conformance/judgment.rs`, `conformance/observations.rs` | 벡터 해석과 내장 벡터(`conformance/*.vectors`를 `include_str!`), 선언의 투영, 필수 집합과 판정, 관찰 비교(출력과 스트림 항목의 출처 상한·시계·구간은 `observations::as_declared` 하나) | `builtin_vectors`, `decode_vectors`, `required_vectors`, `judge`, `MAX_VECTORS`, `MAX_VECTOR_STEPS`, `MAX_VECTOR_BYTES` |
-| `conformance/runner.rs`, `conformance/runner/opening.rs`, `conformance/runner/calls.rs`, `conformance/runner/safety.rs`, `conformance/runner/streams.rs` | 실행기: 악수와 열기, 호출, 안전 계획과 EOF 흔적, 스트림 | 내부 |
+| `conformance/runner.rs`, `conformance/runner/opening.rs`, `conformance/runner/calls.rs`, `conformance/runner/safety.rs`, `conformance/runner/streams.rs`, `conformance/runner/rsp.rs` | 실행기: 악수와 열기, 호출, 안전 계획과 EOF 흔적, 스트림. `rsp.rs`는 RSP 가상 타깃의 몫(`[given]`을 먼저 쓰는 열기 값과 인자, 선언한 차례와 준비, 오류 사례 `bad_checksum`·`no_stop_reply`, RSP 규칙의 안전 바이트, 실행 상태의 모델 관찰, 막힌 호출의 콘솔 출력 장벽, 꾸러미 REV-DBG-N) | 내부 |
+| `conformance/peer_rsp.rs` | RSP 가상 타깃(`VirtualTarget`): 닫힌 패킷 목록, 합계·탈출·확인 응답, 실행 상태, 거부 낱말, 목록 밖 노트. 드라이버 코덱과 `hbs_files::debugger_layout`을 부르지 않고 공개 규격에서 따로 썼다(ADR 0068) | 내부 |
 | `conformance/peer.rs`, `conformance/peer_text.rs`, `conformance/peer_frame.rs`, `conformance/peer_register.rs`, `conformance/reports.rs` | 메모리 안의 `[sim]` 바이트 상대: 요청 템플릿 맞추기, 프레임과 CRC·MBAP, 레지스터 철자, HID 보고서. 드라이버 코덱을 링크하지 않고 계약의 글에서 따로 썼다 | 내부 |
 
 **입구.** `hbs_cli`가 `EndpointHost`를 짓고 `EndpointLaunch`로 끝점을 띄운 뒤, 엔진이 준 효과를 호출로 보낸다. 시뮬레이션 실행은 `session::Link`. 적합성은 `ConformanceSession`(`hbs pack test`). 코드 명령은 `PackProcess`.
@@ -450,7 +451,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 - 스레드: `host.rs`, `worker.rs`. 한 끝점의 기다림이 다른 끝점을 막지 않는다.
 - `testBins.map`: `hbs_simhost`, `hbs_testkit`, `hbs_driver_std`.
 
-**시험.** 대상 `tests/hbs_link.rs`와 `hosting`, `gate`, `eof_trace`, `vectors`, `conformance_judgment`, `conformance_peer`(Modbus TCP 포함), `conformance_process`, `surface`. fixture 폴더: `fixtures/s3`, `s9`(시험), `s2`, `s5`(단위 시험)와 `conformance/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_link --all-features`, 그리고 `hbs_cli`.
+**시험.** 대상 `tests/hbs_link.rs`와 `hosting`, `gate`, `eof_trace`, `vectors`, `conformance_judgment`, `conformance_peer`(Modbus TCP 포함), `conformance_rsp`(RSP 가상 타깃), `conformance_process`(RSP 러너의 `rsp.rs` 포함), `surface`. fixture 폴더: `fixtures/s3`, `s9`, `s14`(`s14/debugger/`)(시험), `s2`, `s5`(단위 시험)와 `conformance/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_link --all-features`, 그리고 `hbs_cli`.
 
 ## hbs_engine_client
 
@@ -798,7 +799,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `bench/observation.rs` | 디스크에서 읽은 선언과 이 세션이 관찰한 것을 가르기, 보호의 되읽기 | 내부 |
 | `bench/recovery.rs` | `hbs safe --bench`와 `bench.recover`: 끊긴 실행이 기록한 계획만 다시 실행 | `safe` |
 | `packs/mod.rs` | 호스트의 팩 명령(저장 뿌리와 설치 경로는 명시 입력) | 내부 |
-| `packs/testing.rs`, `packs/projection.rs`, `packs/command_test.rs`, `packs/command_vectors.rs` | `hbs pack test`: 선언한 스키마만 적합성 사례로, 코드 명령 팩의 프로토콜 적합성. 메모리 벡터의 까닭은 콘솔 언어이고 연결 고장은 `hbs_link::command::Fault`의 `words`다(꾸러미 FU3-ENG). 카탈로그의 고장은 그 철자(`projection.rs`). 꾸러미 CALC-N2: 손 계산 벡터(`command_vectors.rs`가 파일을 사례로 읽고, 사례의 인자를 선언의 타입으로 읽고, 답을 철자로 견준다. `command_test.rs`가 형식 벡터 뒤에 한 연결에서 돌린다), 계산 명령의 형식 벡터는 그 명령의 첫 `outputs` 사례의 인자, 확인된 제품 자리의 팩은 허용 기록 없이(`pinned_for_test`) | 내부 |
+| `packs/testing.rs`, `packs/testing/tests.rs`, `packs/projection.rs`, `packs/command_test.rs`, `packs/command_vectors.rs` | `hbs pack test`: 선언한 스키마만 적합성 사례로, 코드 명령 팩의 프로토콜 적합성. 실행 드라이버의 `test_peer`는 `framing.kind`로 복호기를 고르고(`rsp_framing`, `test_peer`), RSP 가상 타깃이면 `hbs_plan::validate_rsp_peer`와 쌍둥이 모델 `projection::rsp_model`을 쓴다(꾸러미 REV-DBG-N). `testing/tests.rs`는 손 기준 `fixtures/s14/debugger/`의 시험이다. 메모리 벡터의 까닭은 콘솔 언어이고 연결 고장은 `hbs_link::command::Fault`의 `words`다(꾸러미 FU3-ENG). 카탈로그의 고장은 그 철자(`projection.rs`). 꾸러미 CALC-N2: 손 계산 벡터(`command_vectors.rs`가 파일을 사례로 읽고, 사례의 인자를 선언의 타입으로 읽고, 답을 철자로 견준다. `command_test.rs`가 형식 벡터 뒤에 한 연결에서 돌린다), 계산 명령의 형식 벡터는 그 명령의 첫 `outputs` 사례의 인자, 확인된 제품 자리의 팩은 허용 기록 없이(`pinned_for_test`) | 내부 |
 | `packs/trust.rs` | `hbs pack enable`, `hbs pack dev`(같은 확인에 개발 중 기록, 프로젝트 자리만), `hbs pack disable`(그 팩의 허용을 모두 거둠)과 `hbs pack list`: 사람의 확인, 신뢰 기록. `pack list`는 대응표가 있는 선택된 팩의 줄 아래에 대응표 줄(명령 수, 바깥 타입과 그것을 주는 팩, `map_line`, 꾸러미 REV-CSV1)을 쓴다. `pack list <폴더>`는 위의 프로젝트를 찾기 전에 `given_folder`가 그 경로가 폴더인지 보고, 아니면(없는 경로, 파일) `쓸 수 없음(폴더 없음)` / `Unavailable (No such folder)`로 아무것도 쓰지 않고 2다(검토 BB3-FN의 F8, 꾸러미 BB3-FIX-FN. 앞에는 프로젝트 안의 없는 폴더가 부모 프로젝트의 팩을 0으로 보였다) | 내부 `given_folder` |
 | `packs/management.rs`, `packs/management/tests.rs` | 엔진 모드의 팩 관리자: 게시와 신뢰 변경. 기대 다이제스트(`expected_digest`)를 견주고(`stated`, `mismatch`), zip은 `from_archive`가 준비 폴더로 풀어 같은 길(`act`)로 검사·설치한 뒤 준비 폴더를 지운다(ADR 0060) | 내부 |
 | `packs/install.rs` | `hbs pack digest`와 `hbs pack install --expect`: 폴더의 팩 다이제스트나 zip의 SHA-256을 짓고 견준 뒤 `management::apply`로 검사와 설치 | 내부 |
@@ -958,16 +959,16 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 한도 있는 RSP 프레임(검사합은 이스케이프를 포함한 보낸 바이트) | `encode_packet`, `decode_packet`, `FrameError`, `MAX_PACKET_BYTES`, `layout` |
-| `session.rs` | all-stop RSP 세션: ACK는 전송의 증거, 확인한 정지 패킷만 대상 상태를 바꾼다, 잃은 답에 재시도 없음 | `Session`, `State`, `Stopped`, `Reset` |
-| `backend.rs` | 열린 디버거마다 RSP 세션 하나. 제어가 IO 일꾼의 세션을 잡지 않고 읽기를 취소한다 | `Backend` |
-| `target.rs` | 대상의 표현은 선언한 열기 인자에서만 | `Target`, `open` |
+| `session.rs` | all-stop RSP 세션: ACK는 전송의 증거, 확인한 정지 패킷만 대상 상태를 바꾼다, 잃은 답에 재시도 없음. 정지에서 잃은 질의 뒤의 안전 detach(`safe_detach`, 꾸러미 REV-DBG-N) | `Session`, `State`, `Stopped`, `Reset` |
+| `backend.rs` | 열린 디버거마다 RSP 세션 하나. 제어가 IO 일꾼의 세션을 잡지 않고 읽기를 취소한다. 적합성 터널의 채널 `TunnelChannel`과 `tunnel.read`(REV-DBG-N) | `Backend` |
+| `target.rs` | 대상의 표현은 선언한 열기 인자에서만. 길은 TCP 또는 적합성 터널(`Route`) | `Target`, `Route`, `open` |
 | `main.rs` | 팩 파일 읽기, 신원, `hbs_adapter::serve` | |
 
 **입구.** 실행 파일이 첫째다. 라이브러리의 `encode_packet`, `decode_packet`, `session::Session`은 시험(`tests/framing.rs`)과 `backend.rs`가 쓴다.
 
 **주의.** 스레드: `session.rs`. 시험의 GDB 상대는 `hbs_testkit`의 루프백 상대다(실제 GDB 서버나 대상 없음). 전송과 적합성의 범위는 [hbs_driver_gdb.md](../../interfaces/hbs_driver_gdb.md)다.
 
-**시험.** 대상 `tests/framing.rs`와 `native`, `template`(디버거 팩 템플릿 `templates/rsp_debugger/`의 매니페스트와 빈 배치, 그 폴더에서 나열된 이름으로만 시작하는 것, 꾸러미 ONB-2). fixture 폴더: `fixtures/s3`, `s5`(`s5/debugger/`), `conformance/debugger@1.vectors`, `templates/rsp_debugger/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_gdb --all-features`.
+**시험.** 대상 `tests/framing.rs`와 `native`(`conformance/debugger@1.vectors`의 첫 벡터만 읽는다), `template`(디버거 팩 템플릿 `templates/rsp_debugger/`의 매니페스트와 빈 배치, 파일 넷, 그 폴더에서 나열된 이름으로만 시작하는 것, 꾸러미 ONB-2·REV-DBG-N). 템플릿에 대고 도는 적합성은 `hbs_cli`의 `tests/pack_commands/rsp.rs`다. fixture 폴더: `fixtures/s3`, `s5`(`s5/debugger/`), `conformance/debugger@1.vectors`, `templates/rsp_debugger/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_gdb --all-features`.
 
 ## hbs_driver_t32
 
@@ -1144,7 +1145,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | `modbus_relay` | `pack.toml`, `relay.driver.toml`: `relay@1`, 시리얼, Modbus | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`. `hbs_driver_std`의 `tests/runtime` |
 | `modbus_tcp_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, Modbus TCP, 지은 레지스터 지도 | `hbs_cli`의 `tests/conformance_data`, `tests/fx_conf` |
 | `python_relay` | `pack.toml`, `adapter.py`: `relay@1`, TCP, 코드 드라이버(인터프리터 `python`)와 메모리 터널용 `[driver.test_peer]` | `hbs_cli`의 `tests/pack_commands/external.rs` |
-| `rsp_debugger` | `pack.toml`, `target.toml`: `debugger@1`, TCP, 실행 드라이버 `hbs-driver-gdb.exe`(앱 실행 폴더에서 함께 든다), 아무것도 선언하지 않은 타깃 배치 | `hbs_driver_gdb`의 `tests/template`. `hbs_view_bench`의 `tests/setup`(안내의 표, 프로젝트 팩 자리에 복사한 팩) |
+| `rsp_debugger` | `pack.toml`, `target.toml`, `conformance-target.toml`: `debugger@1`, TCP, 실행 드라이버 `hbs-driver-gdb.exe`(앱 실행 폴더에서 함께 든다), 아무것도 선언하지 않은 타깃 배치, RSP 가상 타깃 `[driver.test_peer]`와 그 시험용 배치(꾸러미 REV-DBG-N) | `hbs_driver_gdb`의 `tests/template`. `hbs_cli`의 `packs::testing::tests`, `tests/pack_commands/rsp.rs`. `hbs_view_bench`의 `tests/setup`(안내의 표, 프로젝트 팩 자리에 복사한 팩) |
 | `scpi_serial_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, 시리얼, SCPI | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands` |
 | `scpi_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, TCP, SCPI | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`. `hbs_driver_std`의 `tests/runtime` |
 | `slcan_can` | `pack.toml`, `can.driver.toml`: `can@1`, 시리얼, SLCAN | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`, `tests/bench_run/commands.rs`. `hbs_driver_std`의 `tests/codecs`, `tests/runtime` |
@@ -1165,9 +1166,9 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | `relay@1.vectors` | 셋 | `relay@1` | |
 | `relay-hid@1.vectors` | 하나(HID 보고서) | `relay@1` | |
 | `can@1.vectors` | 둘 | `can@1` | |
-| `debugger@1.vectors` | 하나 | `debugger@1` | `hbs_simhost`의 `tests/twins`, `hbs_driver_gdb`와 `hbs_driver_t32`의 `tests/native` |
+| `debugger@1.vectors` | 둘(`debugger_state`, RSP 템플릿의 손 바이트 `rsp_hand_bytes`) | `debugger@1` | `hbs_simhost`의 `tests/twins`, `hbs_driver_gdb`와 `hbs_driver_t32`의 `tests/native`(첫 벡터만), `hbs_cli`의 `packs::testing::tests`(둘째 벡터의 합계) |
 
-일곱 모두의 다이제스트가 `fixtures/s4/transport/templates.digests`의 `file|` 줄에 든다(판 4. 판 3에는 `debugger@1.vectors`가 빠져 여섯이었다, 꾸러미 FU-ENG, main `6ca81d7`). `hbs_cli`의 `tests/conformance_data`가 판과 줄 수, 그리고 저장소 `conformance/`의 파일마다 줄이 있는지(그 반대도)를 본다. 고칠 때의 규칙은 templates와 같다. 벡터의 값은 고른 시험 자극이지 장비 정격이 아니다(`supply@1.vectors`의 머리 줄).
+일곱 모두의 다이제스트가 `fixtures/s4/transport/templates.digests`의 `file|` 줄에 든다(판 4. 판 3에는 `debugger@1.vectors`가 빠져 여섯이었다, 꾸러미 FU-ENG, main `6ca81d7`. REV-DBG-N이 `rsp_hand_bytes`를 옮겨 오며 그 줄의 해시만 바꿨다). `hbs_cli`의 `tests/conformance_data`가 판과 줄 수, 그리고 저장소 `conformance/`의 파일마다 줄이 있는지(그 반대도)를 본다. 고칠 때의 규칙은 templates와 같다. 벡터의 값은 고른 시험 자극이지 장비 정격이 아니다(`supply@1.vectors`의 머리 줄).
 
 ### fixtures
 

@@ -1,5 +1,106 @@
-use super::{ConformanceRequest, TwinInputKind, peer::Peer, required_vectors, select_parameters};
+use super::{
+    ConformanceRequest, RspTarget, TestPeer, TwinInputKind, TypeCase, peer::Peer, required_vectors,
+    select_parameters,
+};
 use crate::{LinkError, LinkErrorKind};
+
+/// The RSP virtual target answers `debugger@1` alone (`conformance.md`).
+const DEBUGGER: &str = "debugger@1";
+
+/// The host's binding rules of an RSP virtual target checked again before anything runs
+/// (`hbs_bench.md` 36.3, `hbs_link.md`): one `debugger@1` type case, an order of its provided
+/// verbs that names each of them, a prime for each safe position with a verb and no other,
+/// given open inputs of declared keys. A refusal of the run's preparation, not of a vector.
+fn rsp(target: &RspTarget, request: &ConformanceRequest) -> Result<(), String> {
+    let [kind] = request.declarations.types.as_slice() else {
+        return Err(human!(
+            "an RSP virtual target answers one debugger@1 type case",
+            "RSP 가상 타깃은 debugger@1 타입 사례 하나에 답한다"
+        ));
+    };
+    if kind.id.to_string() != DEBUGGER || kind.per_channel {
+        return Err(human!(
+            "an RSP virtual target answers debugger@1 alone, not {}",
+            "RSP 가상 타깃은 debugger@1에만 답한다. {}가 아니다",
+            kind.id
+        ));
+    }
+    let provided = |kind: &TypeCase| {
+        kind.verbs
+            .iter()
+            .filter(|verb| {
+                verb.group
+                    .as_ref()
+                    .is_none_or(|group| kind.groups.contains(group))
+            })
+            .map(|verb| verb.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let verbs = provided(kind);
+    let order = &target.peer.order;
+    let names = order
+        .declarations
+        .iter()
+        .chain(order.prime.iter().flat_map(|(_, names)| names));
+    for name in names {
+        if !verbs.contains(&name.value) {
+            return Err(human!(
+                "the RSP order names {}, which is not a provided verb",
+                "RSP 차례가 제공 동작이 아닌 {}를 부른다",
+                name.value.as_str()
+            ));
+        }
+    }
+    if let Some(verb) = verbs
+        .iter()
+        .find(|verb| !order.declarations.iter().any(|name| &name.value == *verb))
+    {
+        return Err(human!(
+            "the RSP order leaves out the provided verb {}",
+            "RSP 차례에 제공 동작 {}가 빠졌다",
+            verb.as_str()
+        ));
+    }
+    let positions = kind
+        .safe
+        .iter()
+        .filter(|safe| safe.verb.is_some())
+        .map(|safe| safe.position.clone())
+        .collect::<Vec<_>>();
+    if positions.len() != order.prime.len()
+        || positions.iter().any(|position| {
+            !order
+                .prime
+                .iter()
+                .any(|(key, _)| Some(&key.value) == position.as_ref())
+        })
+    {
+        return Err(human!(
+            "the RSP prime does not name each safe position with a verb exactly",
+            "RSP prime이 동작 있는 안전 위치를 정확히 하나씩 부르지 않는다"
+        ));
+    }
+    for (name, params) in target
+        .settings
+        .iter()
+        .map(|(name, _)| (name, &request.declarations.settings))
+        .chain(
+            target
+                .target
+                .iter()
+                .map(|(name, _)| (name, &request.declarations.target)),
+        )
+    {
+        if !params.iter().any(|param| &param.name == name) {
+            return Err(human!(
+                "the given open input {} is not declared",
+                "적합성 열기 입력 {}가 선언되지 않았다",
+                name.as_str()
+            ));
+        }
+    }
+    Ok(())
+}
 
 pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
     super::judgment::validate_required(&request.key, &request.vectors)?;
@@ -47,10 +148,24 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
             "기술 파일은 매니페스트에서 본 상대 경로여야 한다"
         )));
     }
-    let settings = select_parameters(&request.declarations.settings, &request.declarations.units)
-        .map_err(bad)?;
-    let reports = super::reports::Layouts::read(&request.descriptor, &settings).map_err(bad)?;
-    Peer::new(&request.descriptor, reports).map_err(bad)?;
+    let channels = match &request.peer {
+        TestPeer::Descriptor(descriptor) => {
+            let settings =
+                select_parameters(&request.declarations.settings, &request.declarations.units)
+                    .map_err(bad)?;
+            let reports = super::reports::Layouts::read(descriptor, &settings).map_err(bad)?;
+            Peer::new(descriptor, reports).map_err(bad)?;
+            descriptor.channels.as_ref()
+        }
+        TestPeer::Rsp(target) => {
+            rsp(target, request).map_err(|detail| LinkError {
+                kind: LinkErrorKind::NotAllowed,
+                loss: None,
+                detail,
+            })?;
+            None
+        }
+    };
     let inputs = &request.declarations.twin.inputs;
     if inputs.is_empty()
         || !inputs.iter().any(|input| input.kind == TwinInputKind::Type)
@@ -62,17 +177,22 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
             "독립 쌍둥이에는 해시를 붙여 명시한 타입·프로필 입력이 필요하다"
         )));
     }
-    select_parameters(&request.declarations.settings, &request.declarations.units).map_err(bad)?;
-    select_parameters(&request.declarations.target, &request.declarations.units).map_err(bad)?;
-    let channels = request
-        .descriptor
-        .channels
-        .as_ref()
-        .map_or(1, |channels| channels.count.value as usize);
+    let given = match &request.peer {
+        TestPeer::Rsp(target) => Some(target),
+        TestPeer::Descriptor(_) => None,
+    };
+    // The RSP virtual target's given values come first; the runner checks them at the open
+    // (`runner::rsp::given_first`) and selects the rest.
+    if given.is_none() {
+        select_parameters(&request.declarations.settings, &request.declarations.units)
+            .map_err(bad)?;
+        select_parameters(&request.declarations.target, &request.declarations.units)
+            .map_err(bad)?;
+    }
+    let declared_channels = channels.is_some();
+    let channels = channels.map_or(1, |channels| channels.count.value as usize);
     for kind in &request.declarations.types {
-        if kind.per_channel != request.descriptor.channels.is_some()
-            || kind.twin_roles.len() != channels
-        {
+        if kind.per_channel != declared_channels || kind.twin_roles.len() != channels {
             return Err(bad(human!(
                 "{}: channel declarations or independent twin roles differ",
                 "{}: 채널 선언이나 독립 쌍둥이의 역할이 다르다",
@@ -104,7 +224,7 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
                 )));
             }
         }
-        for params in kind
+        for (member, params) in kind
             .verbs
             .iter()
             .filter(|member| {
@@ -113,7 +233,7 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
                     .as_ref()
                     .is_none_or(|group| kind.groups.contains(group))
             })
-            .map(|member| &member.params)
+            .map(|member| (&member.name, &member.params))
             .chain(
                 kind.readings
                     .iter()
@@ -123,7 +243,7 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
                             .as_ref()
                             .is_none_or(|group| kind.groups.contains(group))
                     })
-                    .map(|member| &member.params),
+                    .map(|member| (&member.name, &member.params)),
             )
             .chain(
                 kind.streams
@@ -134,10 +254,23 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
                             .as_ref()
                             .is_none_or(|group| kind.groups.contains(group))
                     })
-                    .map(|member| &member.params),
+                    .map(|member| (&member.name, &member.params)),
             )
         {
-            select_parameters(params, &request.declarations.units).map_err(bad)?;
+            // A parameter the RSP virtual target gives needs no selection.
+            let left = params
+                .iter()
+                .filter(|param| {
+                    given.is_none_or(|target| {
+                        !target
+                            .inputs
+                            .iter()
+                            .any(|input| &input.member == member && input.parameter == param.name)
+                    })
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            select_parameters(&left, &request.declarations.units).map_err(bad)?;
         }
     }
     Ok(())
