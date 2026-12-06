@@ -3,8 +3,9 @@ uses rig.bus bus
 
 group unlock_with
   about Unlocks the bus with a key held as a secret
+  param port rig.bus
   param key secret
-  bus.unlock key=$key
+  port.unlock key=$key
 
 test Periodic frames while the payload changes
   setup
@@ -19,7 +20,7 @@ test Periodic frames while the payload changes
   step Change the period
     update hb
       period=20ms
-      within 1 s full
+      within 100 ms .. 1 s full
         always hb.state == running
         let sent = hb.sent
   step Rate over one second
@@ -50,6 +51,6 @@ test Sessions that end by themselves
 
 test Secrets flow only into secret arguments
   bus.unlock key=$secret.diag_key
-  call unlock_with key=$secret.diag_key
+  call unlock_with port=bus key=$secret.diag_key
   let seed = bus.seed
   bus.unlock key=$seed

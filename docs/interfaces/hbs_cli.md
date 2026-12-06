@@ -3004,3 +3004,57 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **시험 `tests/lang_ko/`(ACC-7.23의 명령 줄 몫).** 명령마다 거부의 길 하나를 cargo가 지은 `hbs.exe --lang ko`로 돌리고 출력에 제품이 쓴 영어 문장이 없는지 본다. `원문:` 뒤, 역따옴표·따옴표·꺾쇠 안, 발췌 줄, 경로·파일 이름·옵션과 명령 줄의 철자(`SPELLINGS`)는 문장이 아니다. 장비, 포트, 네트워크, AI 에이전트, 이 PC의 저장소에 닿기 전의 거부만 쓴다. `the_detector_finds_english_prose_and_passes_spellings_paths_and_raw_text`, `every_run_and_file_command_refuses_in_korean`, `every_pack_command_refuses_in_korean`, `the_bench_permit_engine_and_top_level_commands_refuse_in_korean`.
 - **시험 `tests/language_sources/`.** 꾸러미의 열아홉 크레이트(`PAIRED`)의 제품 코드 원본에서 글 리터럴을 읽는다. `the_one_text_doors_are_the_listed_places`(ACC-7.24: 모든 크레이트의 제품 코드에서 한 글을 두 언어에 주는 문 `::same(`, `LocalizedText::from`, `translation: None`의 자리와 수가 손 목록 `DOORS`와 같다. 이 꾸러미의 크레이트에는 없다), `the_korean_texts_hold_no_english_sentence_and_follow_the_grammar`(한국어 글에 영어 문장, 합쇼체, 값 뒤의 고정 조사, 두 꼴 조사가 없다. 손 기준이 고정한 글은 `PINNED`), `no_banned_variant_stands_in_these_crates`(ACC-7.26: 용어집 7.2·7.3의 금지 꼴과 옛 원문 표지가 없다. `hbs_engine_client`의 `Engine detail` / `엔진 세부 원문`만 `BANNED_PINNED`), `each_check_finds_its_fault_in_a_hand_made_line`.
 - **시험 `src/presentation.rs`.** `each_source_has_the_one_raw_marker_in_each_language`, `only_an_operating_system_error_is_shown_as_the_system_s_words`.
+
+## P3-C2 · 호스트의 세션, 아티팩트, 비밀, 표 파일, 팩 프로세스 (계약 변경 P3-C2, ADR 0061·0062)
+
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 호스트(`hbs.exe`) 몫이다. 몸은 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 링크는 [hbs_link.md](hbs_link.md)의 「P3-C2」, 저장은 [hbs_run_store.md](hbs_run_store.md)의 「P3-C2」, 기록은 [hbs_record.md](hbs_record.md)의 「기록 판 7」이다. 구현은 꾸러미 P3-N4(별도 검토), 비밀 저장소와 그 사전 점검은 P3-N6(저장소의 꼴과 명령줄은 계약 P3-C4)이다.
+
+### 팩 프로세스의 시작 (J199, 「꾸러미 LOAD-10」의 남은 것을 닫는다)
+
+- 실행의 계획이 부르는 코드 명령 팩마다 그 프로세스를 실행을 시작할 때 띄운다: 벤치 실행은 장비 어댑터를 띄우고 장비를 연 뒤 첫 줄 전에, 대화형 벤치 세션은 실행(`run.start`)마다 그 첫 줄 전에, 시뮬레이션 실행은 시뮬레이터를 띄운 뒤 첫 줄 전에. 시작과 인사의 기한은 `hbs_link::PACK_START_DEADLINE_MS`다(`hbs_link.md`의 「P3-C2」).
+- 명령 호출의 기한(`CALL_DEADLINE_MS`)은 `command.run`부터 센다. 그래서 LOAD-10의 실패(팩 프로세스의 시작이 호출 기한 안에 있었다)가 제품에서 없어진다. 시험의 `warm` 완화(`tests/bench_run/commands.rs`의 `install_pack`)를 거둘지는 P3-N4가 정하고 보고한다.
+- 시작하지 못한 팩의 명령을 부르는 줄은 보내지 않는다: 그 호출은 결과 `not_sent`이고 원인은 `{kind: "pack_unavailable", text: <이유>}`다(이유는 띄우기 실패의 시스템 글, 기한, 인사의 거부). 실행은 문맥대로 이어진다(오류). 다시 띄우지 않는다.
+
+### 표 파일의 입력 (ADR 0061 결정 7)
+
+- **읽기.** 적재(계약 50)가 실행 입력의 파일을 모을 때 계획의 `table` 인자의 값(`'경로'`)마다 그 파일을 읽는다. 경로는 그 값을 쓴 파일의 폴더 기준이고 구분자는 `/`다(`import`의 경로 규칙과 같은 꼴, `hbs_files`의 읽기). 같은 경로는 한 번 읽는다.
+- **계획의 입력.** `hbs_plan::PlanInput`에 표 파일의 목록을 더한다: 원소마다 쓴 경로, 그 경로를 쓴 파일(입력의 `files` 색인), 읽은 결과(바이트, 없음, 대소문자가 다름, UTF-8이 아님, 읽을 수 없음과 시스템 글). 결합의 `table-file-missing`, `table-file-invalid`(`hbs_plan.md`의 「P3-C1」)가 그 결과를 본다. 그 멤버의 Rust 꼴은 `hbs_plan`을 범위에 가진 꾸러미(P3-N1 또는 P3-N4)가 이 목록 안에서 정하고 보고한다.
+- **기록과 다이제스트.** 머리의 `inputs`에 `table`(입력 목록에서 `listed_dut` 뒤, `type` 앞, 계획이 처음 부른 차례로 경로마다 하나), 실행 입력 다이제스트(`hbs_files.md` 29.3절)에 줄 `table <다이제스트>`(`listed_dut` 줄 뒤, `registry` 줄 앞, 같은 차례)를 더한다. 견본은 `fixtures/s15/record7/digests.txt`의 `run with a table`이다(줄 `test`, `dut`, `table`, `registry`의 다이제스트 `853a64cc…5723`. 해시한 글을 임시 파일에 써서 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 세어 같았다). 표 파일이 없는 실행의 다이제스트 글은 바이트 그대로다.
+- **전송.** 표 파일은 실행 입력으로 저장되고(`store_input`, `<out>\inputs\<64 hex>`), 어댑터에는 그 저장한 파일의 절대 경로가 간다(`hbs_wire.md`의 「P3-C2」의 「표 인자」).
+
+### 아티팩트
+
+- 호스트는 아티팩트를 선언한 멤버(동작, 세션, 코드 명령)의 호출마다 그 요청 전에 자리를 만들고(`create_artifact_dir`), 호출이 끝나면 선언 차례로 잰다(`measure_artifact`). 잰 결과는 답과 함께 엔진에 가고 엔진이 `artifact` 줄을 쓴다. 시뮬레이터에 가는 호출에는 자리가 없고 엔진은 선언마다 `not_produced`를 쓴다.
+- **드라이브의 여유와 실행의 합(수정 회차 1, 판정 J206의 결정 13).** 호스트는 아티팩트를 선언한 호출의 요청 전에, 그 호출의 선언 `max_bytes`의 합(필요한 양)이 이 실행에 남은 양(`MAX_RUN_ARTIFACT_BYTES` − 이 실행이 잰 모든 아티팩트 파일의 합, 결과와 상관없이)보다 크거나, 실행 폴더가 있는 드라이브의 여유가 필요한 양 + `ARTIFACT_DISK_RESERVE_BYTES`(1 GiB, 기록과 첨부의 몫)보다 작으면 그 호출을 보내지 않는다: 결과 `not_sent`, 원인 `{kind: "artifact_space", text: <여유, 남은 양과 필요한 양>}`. 팩이 선언 밖에 쓰는 것은 호스트가 묶지 못한다(`hbs_run_store.md`의 「P3-C2」). 디스크가 그래도 차면 지금의 「기록을 쓸 수 없음」(HB-24)의 길이다. 실행 전에 그것을 거절하는 사전 점검(계획이 부르는 호출 하나의 선언 합 가운데 가장 큰 것과 드라이브의 여유를 견줌, 거절의 종류 `artifact-space`)은 `hbs_plan`의 사전 점검 종류이고 그 크레이트를 범위에 가진 꾸러미가 더한다(P3-N6이 `secret-not-set`과 함께).
+
+### 비밀 (ADR 0062 결정 5·7·8)
+
+- **벤치.** 호스트는 호출 직전에 이 PC의 저장소에서 그 이름의 값을 풀어 그 호출의 인자로만 싣는다(P3-N6). 계획이 부르는 비밀 가운데 저장소에 없는 것은 사전 점검의 거절 `secret-not-set`(그 이름)이다. 머리의 `secrets`는 `{store: "read", names}`다.
+- **시뮬레이션.** 저장소를 읽지 않는다. 비밀 인자는 표지로 간다. 머리의 `secrets`는 `{store: "not_read", names}`다.
+- **가림.** 호스트는 실행이 지닌 값(푼 비밀, 받은 민감한 읽기의 값)을 기록 줄, 첨부 파일, 어댑터의 일지와 stderr를 옮긴 줄, 제어 통로의 몸(진행, 결과, 모니터 배치, 들여다보기), AI 스냅샷과 MCP 답에 쓰기 전에 가린다(`hbs_wire::secret::redact`). 기록 줄에서는 바꾼 수가 그 줄의 `redacted`다. 실행이 끝나면 값을 지니지 않는다(메모리에서 지우는 것까지 약속하지 않는다: 같은 프로세스의 수명 안에서만 지닌다).
+- **검증.** 적합성과 호스트의 시험이 가짜 비밀 값(`EXAMPLE-…`)을 주고 기록, 일지, 결과 보고, 제어 통로의 바이트에 그 값과 그 16진 꼴이 없음을 본다(P3-N4. 적합성의 몫은 P3-C3).
+
+### 시뮬레이터 호스트
+
+- `hbs_simhost`가 묶음 E를 받아 `hbs_sim::World`의 세션 호출(`hbs_sim.md`의 「P3-C1」)로 옮기고 그 답과 사건을 묶음 E의 몸으로 쓴다. 가상 시간의 넓힘 V7, V8은 `hbs_wire.md`의 「P3-C2」다. 구현은 P3-N2다.
+- 집계 읽기는 `device.invoke`(읽기)로 오고 `World::aggregate`의 답의 근거를 `basis`로 싣는다.
+
+### 세션 메서드의 답 (11.1절의 꼴, 수정 회차 1, 판정 J206의 F4)
+
+호스트가 묶음 E의 답을 엔진에 줄 결과로 옮기는 표다. 오류 답, 기한, 연결의 끝, 쓰지 못한 요청의 행은 11.1절 그대로다(`AdapterRejected`, `NotSent`, `Unknown(AdapterSaidUnknown | Io | Deadline | ReplyLost)`, `PortLost`). 결과의 철자는 기록의 `resource` 줄의 `outcome`이다(`hbs_record.md`의 「기록 판 7」).
+
+| 메서드 | 호스트가 본 것 | 결과 | 엔진이 아는 상태 |
+|---|---|---|---|
+| 넷 모두 | `outcome` `done`이고 아래 그 메서드의 `done` 조건 | `done` | 답의 `state` |
+| 넷 모두 | `outcome` `rejected`(장비의 거절), 모르는 멤버 없음, `values` 없음 | `device_rejected` | 답의 `state` |
+| 넷 모두 | `outcome` `failed`, 모르는 멤버 없음, `values` 없음 | `failed` | 답의 `state` |
+| 넷 모두 | 모르는 `outcome`·`state` 철자, 모르는 멤버, 선언에 없는 필드, 타입에 맞지 않는 값, 상한보다 높은 출처, 아래 조건에 맞지 않는 `state`나 `artifacts` | `unknown`(`not_understood`, 원문) | `unknown` |
+| `device.session_start` | `done` 조건: `state`가 `running`이나 `finished` | | |
+| `device.session_update` | `done` 조건: `state`가 `unknown`이 아님(그사이 끝난 세션의 `finished`, `failed`, `stopped`도 받는다) | | |
+| `device.session_read` | `done` 조건: `state`가 `unknown`이 아님, `running`이면 선언 필드, 그 밖이면 `values` 없음 | | |
+| `device.session_stop` | `done` 조건: `state`가 `stopped`, `finished`, `failed` 가운데 하나. `artifacts`는 선언한 이름만 | | |
+
+- 장비의 거절과 실패(`rejected`, `failed`)의 `state`는 `running`, `failed`, `unknown` 가운데 하나여야 한다(그 밖은 알아듣지 못함). 시작의 거절에 `running`이면 알아듣지 못함이다. `artifacts`는 정지의 답에만 있고, 다른 메서드의 답에 있으면 알아듣지 못함이다.
+- 시작의 모든 결과에서 핸들과 저장 계획의 세션 항목이 어떻게 되는지는 `hbs_engine.md`의 「P3-C2」의 「시작의 결과」 표다.
+- `device.session_event`: 모르는 상태 철자, 모르는 멤버, 이 연결이 시작하지 않은 `session_id`, 빈 `seq`는 알아듣지 못함이다. 그 세션은 `unknown`(기록의 `ended`, 결과 `unknown`, `detail.kind` `not_understood`나 `event_gap`)이다.
+- `device.safe`의 `sessions`가 계획과 어긋나는 답은 11.2절의 `device.safe` 행처럼 통째로 알아듣지 못함이다(`hbs_wire.md`의 「P3-C2」의 「`sessions`의 받는 쪽」).

@@ -1,0 +1,22 @@
+hbs-artifact-outcomes 1
+# Hand cases of the host's measure of one declared artifact after its call ended (contract change
+# P3-C2, ADR 0061 decision 9; hbs_run_store.md, "P3-C2"). Lines:
+# case|name|reported|file|max_bytes|run_left|outcome|bytes|digest|detail
+# reported: what the call's understood reply said under the declared name, bytes:hex, or none.
+# file: what is at <call folder>\<name>: none, folder (not a regular file), outside (a segment of
+#       artifacts\<call>\<name> below the run folder is a link or a reparse point), regular:bytes:hex,
+#       regular:bytes (larger than the bounds: the host reads no further), unreadable:bytes (the
+#       host could not read it to its end).
+# outcome, bytes, digest (hex, or -), detail (the line's detail kind, or -): the artifact line.
+# The digests are those of trace.csv (24 bytes) and dump.txt (16 bytes) beside this file.
+case|saved|24:98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d|regular:24:98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d|4194304|17179869184|saved|24|98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d|-
+case|outside-the-run-folder|16:e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|outside|1048576|17179869184|missing|-|-|outside_run_folder
+case|not-produced|none|none|1048576|17179869184|not_produced|-|-|-
+case|missing|16:e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|none|1048576|17179869184|missing|-|-|-
+case|missing-a-folder|16:e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|folder|1048576|17179869184|missing|-|-|not_a_file
+case|mismatch|24:98ae92ba6d10f28f98963e051d699ad7adaf0772112ab2f051e49b16136d296d|regular:16:e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|1048576|17179869184|mismatch|16|e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|-
+case|over-its-declaration|2097152:e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|regular:2097152|1048576|17179869184|too_large|2097152|-|max_bytes
+case|over-the-run|16:e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|regular:16|1048576|8|too_large|16|-|run_total
+case|unreported-and-over|none|regular:2097152|1048576|17179869184|too_large|2097152|-|max_bytes
+case|not-reported|none|regular:16:e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|1048576|17179869184|incomplete|16|e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|not_reported
+case|unreadable|16:e8bc2e6c682584be43495baa294a9bb7b23fb57fe04d7404ef0464c138595efa|unreadable:16|1048576|17179869184|incomplete|16|-|read_failed

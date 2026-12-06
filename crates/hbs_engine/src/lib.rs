@@ -35,6 +35,8 @@ mod ladder;
 pub mod manual;
 mod port;
 mod run;
+// Sessions and aggregate readings (contract change P3-C2, ADR 0061): skeletons.
+pub mod resources;
 mod safe_order;
 mod safety;
 mod session;

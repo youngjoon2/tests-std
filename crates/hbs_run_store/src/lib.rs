@@ -20,6 +20,8 @@
 //! removes a run and its attachments. The caller chooses the run id and start time. A record's
 //! export goes to a file the person chose, written by [`write_export`] (FX-RES).
 
+// The artifacts of a run and the host's measure of them (contract change P3-C2, ADR 0061).
+pub mod artifacts;
 mod cleanup;
 #[cfg(windows)]
 pub use cleanup::delete_selected;

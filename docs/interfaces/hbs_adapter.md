@@ -201,3 +201,40 @@ IO 작업자가 OutputSender에 성공적으로 넘긴 바이트 알림은 그 I
 초기화된 세션이 [장비 탐색 계약](hbs_wire.md)을 받으면 일반 IO 작업으로 선택한 드라이버에 질의한다. 이 호출은 후보를 열지 않고 열린 장비, 안전 계획과 채널 상태도 만들지 않는다. 드라이버가 이 전송에 열거를 제공하지 않으면 명시적인 미지원 오류를 반환한다. 진행 중인 탐색과 EOF 안전화에 같은 장비 핸들을 넘기지 않는다.
 
 GDB가 독립 상태 질의로 이미 정지한 대상을 확인하면 저장한 정지 바이트를 보내지 않는다. 이때 로컬 안전 항목은 `AlreadyAtTarget`, EOF 일지는 `not commanded (already_at_target)`이고 안전 라운드를 끝낼 수 있다. 호스트의 채널 끝 상태는 별도 확인 읽기로 정한다.
+
+## P3-C2 · 묶음 E의 어댑터 몫 (계약 변경 P3-C2, ADR 0061 결정 6)
+
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)의 어댑터 런타임 몫이다. 몸과 철자는 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 엔진이 계획을 짓는 규칙은 [hbs_engine.md](hbs_engine.md)의 「P3-C2」다. 구현은 꾸러미 P3-N4이고 별도 검토를 받는다(안전). 이 꾸러미는 코드를 두지 않았다: `Method`에 갈래를 더하는 P3-N3과 한 차례로 이 크레이트의 표(`intake`, `priority`)와 `Device`의 콜백이 바뀐다.
+
+- **받는 칸과 처리 차례(2절에 더함).**
+
+| Method | 받는 칸 | 처리 칸 | 제품 런타임의 소비 |
+|---|---|---|---|
+| DeviceSessionStart | Normal | Normal | 선언한 세션의 시작. 같은 id의 두 번째 시작과 `max_live`를 넘는 시작은 장비 IO 전에 `rejected` |
+| DeviceSessionUpdate | Normal | Normal | 선언의 `update`에 든 인자의 갱신 |
+| DeviceSessionRead | Normal | Normal | 상태와 선언 필드 |
+| DeviceSessionStop | Normal | SessionStop | 세션의 정지 |
+| DeviceSessionEvent | Normal | Normal | 반대 방향 메시지이므로 장치에 넘기지 않음 |
+
+  처리 차례는 Safe < Kick < Flow < **SessionStop** < Normal < Log이다: 세션의 정지는 안전 다음, 일반 호출보다 앞이다(DRAFT-3 A3의 「정지는 `safe` 다음, `invoke`보다 앞」). 받는 칸을 새로 만들지 않는다. 이 차례는 `quality-rules.md` HB-18에도 적었다(수정 회차 1, 결정 14).
+- **세션 표(수정 회차 1, 판정 J206의 F1과 결정 10).** 런타임은 장치마다 그 프로세스가 받은 세션을 `session_id`로 지닌다(그 선언 이름, 끝점, 채널, 마지막 상태, 사건의 `seq`).
+  - **넣는 때.** `device.session_start`를 받은 순간, 장비 IO 전에 넣는다(상태 「시작 중」). 그래서 시작이 진행 중일 때 온 `device.safe`나 EOF도 그 세션 항목을 비켜 가지 않는다: 진행 중인 IO를 겹치지 않는 지금 규칙(3.1절: 유예, 취소)대로 시작이 끝나거나 취소된 뒤 그 세션을 멈춘다. 시작이 취소되어 드라이버가 세션이 섰는지 모르면 상태는 `unknown`이고 정지를 시도한다.
+  - **빼는 때.** 정지의 답을 쓴 뒤(그 세션이 끝난 상태로), 또는 장치를 닫을 때(그 장치의 세션을 먼저 멈추고)다. 스스로 끝난 세션은 정지가 올 때까지 남는다(엔진이 범위 끝에 놓는다). 뺀 id를 다시 받으면 모르는 id다.
+  - **이름의 유일함.** 같은 id가 표에 있는 동안 그 id의 시작은 `rejected`다. 한 연결의 수명 안에서 이름을 다시 쓰지 않는 것은 호스트의 몫이다(엔진의 세션 일련은 엔진의 세션 전체에서 이어 센다, `hbs_engine.md`의 「P3-C2」).
+  - **상한.** 장치마다 `SESSIONS_MAX` = 64(코드 상수, P3-N4가 3.3절의 상한 목록에 더한다. 구독 8, 안전 항목 128과 같은 결의 수이고 측정 근거는 없다). 세는 것은 표에 든 세션(시작 중, 도는 것, 끝났지만 정지를 아직 받지 않은 것)이다. 넘는 시작은 `rejected`다. 엔진의 안전 계획 상한(`SAFE_PLAN_ENTRIES_MAX` 128)이 먼저 걸리면 그 시작은 엔진이 보내지 않는다.
+- **사건.** 드라이버가 세션의 상태 변화를 런타임에 알리고(출력 큐의 손실 없는 항목, `DriverOutput`의 갈래), 런타임이 `seq`를 매겨 `device.session_event`로 쓴다. 손실 없는 항목이므로 넘치면 지금처럼 연결 실패이고 저장 계획을 실행한다(1절).
+- **안전 계획의 세션 항목(3.1절에 더함).** `validate_safe_plan`은 `session_id`가 있는 항목의 `target`이 그 끝점 타입이 선언한 세션인지 본다(장비 IO 없음). 아직 시작하지 않은 id도 받는다: 엔진은 시작 전에 저장한다. 실행할 때 세션 항목은 그 id의 세션을 멈추고, 그 프로세스에 그 id가 없으면 아무것도 보내지 않는다. 실행 차례(시작 지연, 연 차례, 항목 차례)는 그대로이고 엔진이 세션 항목을 먼저 쓴다.
+- **`device.safe`의 답.** 동작 항목은 지금처럼 `channels`, 세션 항목은 `sessions`(`commanded`, 그 뒤의 `state`, 시도한 정지가 끝나지 않았을 때만 `reason`)다. 이미 끝난 세션은 `commanded: false`와 그 끝 상태, 모르는 id는 `commanded: false`와 `unknown`이다.
+- **EOF와 전송 실패(3.2절에 더함).** 같은 저장 계획을 같은 실행기로 실행하므로 세션 항목이 먼저 멈춘다. 일지의 줄을 더한다:
+
+```text
+hbs-adapter: eof-safe <장치> <차례> session <session_id> stopped
+hbs-adapter: eof-safe <장치> <차례> session <session_id> not commanded (<이유>): <상세>
+hbs-adapter: eof-safe <장치> <차례> session <session_id> not live <상태>
+```
+
+  `not live`는 이미 끝났거나(그 끝 상태) 이 프로세스가 모르는(`unknown`) id다. 장비에 사는 세션은 그 다음의 `stopped_by` 동작 항목이 핸들 없이 멈춘다. 어댑터에 사는 세션은 프로세스가 끝나면 함께 끝난다.
+- **safe_only(4절에 더함).** 안전 전용 연결은 세션 항목이 든 계획을 저장하고 실행한다(다시 연 프로세스는 그 id를 모르므로 `not live unknown`이고, `stopped_by` 동작이 장비의 세션을 멈춘다). `device.session_start`, `update`, `read`는 장비 IO 전에 `rejected`다. `device.session_stop`은 모르는 id라 `rejected`다.
+- **아티팩트.** 런타임은 `artifact_dir`을 드라이버에 넘기고 그 안을 읽지 않는다. 드라이버가 낸 보고(이름, 크기, 다이제스트)를 답에 싣는다. 선언 밖의 이름은 드라이버의 잘못이고 런타임은 그 보고를 고치지 않는다(호스트가 알아듣지 못함으로 받는다).
+- **비밀.** 런타임과 드라이버는 받은 비밀의 값을 stderr와 `log`에 쓰지 않는다. 쓰더라도 호스트가 그 줄을 가린다(`hbs_wire.md`의 「P3-C2」의 가림). 팩 프로세스로부터의 보호는 하지 않는다(ADR 0062 결정 6).
+- **시험(P3-N4).** `hbs-adapter-rig`에 세션 사례(시작, 사건, EOF에서 세션 먼저, 모르는 id의 `not live`, safe_only의 거부)를 더하고 일지의 손 기준에 위 줄을 더한다(`fixtures/s3/adapter/rig-journal.cases`의 판을 올리는 것은 그 꾸러미의 지시가 허락할 때). 세션이 사는 중의 EOF와 safe-only 재시작 뒤의 정지는 적합성의 필수 벡터이고 P3-C3이 쓴다.

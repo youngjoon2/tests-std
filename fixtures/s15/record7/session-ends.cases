@@ -1,0 +1,24 @@
+hbs-session-ends 1
+# Hand cases of a run's session ends, folded from record version 7 (contract change P3-C2 fix
+# round 1, judgment J206; hbs_record.md, "기록 판 7", the session ends). One session per line:
+# case|name|facts|end
+# facts: what the record says of the session, in line order, separated by ';':
+#   start:<outcome>:<state>, update:<outcome>:<state>, stop:<outcome>:<state> (the resource lines;
+#   state - when the line has none), ended:<state> (the resource line `ended`),
+#   safe:<commanded true|false|null>:<state>[:reason] (an element of a safe line's `sessions`).
+# end: none (the session has no row) or the row's end state: commanded, failed, unknown. No row is
+#   confirmed: the engine has no read of its own that confirms a session stopped.
+case|released|start:done:running;stop:done:stopped|none
+case|finished-then-released|start:done:running;ended:finished;stop:done:finished|none
+case|never-started|start:device_rejected:failed|none
+case|refused-by-the-guard|start:refused:-|none
+case|safed-stopped|start:done:running;safe:true:stopped|commanded
+case|safed-after-it-ended|start:done:running;ended:finished;safe:false:finished|commanded
+case|ended-and-never-stopped|start:done:running;ended:failed|commanded
+case|safe-could-not-stop|start:done:running;safe:true:running:reason|failed
+case|stop-refused|start:done:running;stop:device_rejected:running|failed
+case|safe-did-not-say|start:done:running;safe:null:unknown|unknown
+case|port-lost|start:done:running;ended:unknown|unknown
+case|left-running|start:done:running;update:done:running|unknown
+case|start-unknown|start:unknown:unknown|unknown
+case|stop-unknown|start:done:running;stop:unknown:unknown|unknown

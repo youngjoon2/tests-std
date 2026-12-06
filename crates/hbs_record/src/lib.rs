@@ -29,6 +29,8 @@ mod value;
 pub mod version5;
 // The new line and labels of record version 6 (contract change SLOT-C, ADR 0067).
 pub mod version6;
+// The new line, members and labels of record version 7 (contract change P3-C2, ADR 0061, 0062).
+pub mod version7;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

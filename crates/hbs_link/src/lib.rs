@@ -26,6 +26,11 @@ pub mod words;
 
 /// Protocol deadline used by the simulation session.
 pub const CALL_DEADLINE_MS: u64 = 5000;
+/// The bound on starting a code command pack's process and its `initialize` exchange, at the
+/// start of a run (contract change P3-C2, ADR 0061 decision 13, judgment J199): from the spawn to
+/// the understood `initialize` result. A command's call deadline ([`CALL_DEADLINE_MS`]) counts
+/// from its `command.run` only. Package P3-N4 starts the packs with it.
+pub const PACK_START_DEADLINE_MS: u64 = 30_000;
 /// Bounded diagnostic lines per connection.
 pub const LOG_LINES_MAX: usize = 100;
 

@@ -1779,3 +1779,102 @@ pub fn place_ordered(lines: usize, window: (Nanos, Nanos), events: &[KeyedEvent]
 | `fixtures/s13/slot/engine/*.hbt` | 판 없음(`hbt 1`) | 사례의 테스트 파일 |
 
 - 시험(SLOT-N2). `src/slot.rs`의 단위 시험 셋(기준점 표, 넘김의 차례, k번째 사건). `tests/slots`: `every_case_of_the_hand_timeline`(사례 열둘을 주입한 시계로 돌려 기대 줄과 그대로 견주고, 쓴 기록을 판 6으로 접어 같은 판정과 표지, 넘김 경고가 나오는지 봄), `an_overrun_alone_leaves_a_pass_and_exit_code_zero`(사례 `overrun`의 변형: 넘김만 있는 통과는 종료 0, 판정 J164), `a_slot_after_an_end_read_starts_at_the_reply`(사례 `end_read`의 변형: 끝 읽기가 통과하면 step은 `ran_to_end`), `the_grid_prepares_the_next_slot_before_the_hold`, `an_ordered_expectation_of_a_window_is_judged_in_place`, `a_pause_in_a_slot_leaves_its_lines_paused_and_the_next_slot_after_the_pause`. `tests/fitting`의 `a_plan_with_a_slot_fits`. 회차 3(판정 J192)의 `tests/slots/round3.rs`: 실패에서 일시 정지한 기록이 접힘, 슬롯 줄의 오류가 슬롯을 곧 끊음, 유지 중에 채운 값으로 다음 슬롯을 판정함과 끝내 비면 미평가, 유지 중 일시 정지가 E 뒤에 풀리면 `paused`, 슬롯 사이의 일시 정지 뒤 `after_pause`, 늦은 준비(`prepare`), 늦은 도착(`arrival`), 유지 중 사람의 정지와 E 뒤의 포트 상실로 끊긴 슬롯, 잡아 둔 항목의 상한 넘김, 스트림 공백이 순서 기대와 `never`에 주는 판정, 넘긴 슬롯의 끝 읽기(`read_late`와 표지), setup 안(그룹의 step)의 슬롯 실패가 준비 실패가 됨, 파일 setup 안 슬롯의 넘김이 파일의 경고가 됨. 실제 `hbs.exe`와 시뮬레이터로 끝까지 도는 시험은 `hbs_cli`의 `tests/slot_run`이다.
+
+## P3-C2 · 세션의 가드와 안전, 핸들 읽기, 집계의 판정 (계약 변경 P3-C2, ADR 0061 결정 2·4·6·8)
+
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)의 엔진 몫이다(설계 7장). 선언은 [hbs_catalog.md](hbs_catalog.md)의 「P3-C1」, 계획의 노드와 결합은 [hbs_plan.md](hbs_plan.md)의 「P3-C1」, 전송은 [hbs_wire.md](hbs_wire.md)의 「P3-C2」(묶음 E), 기록은 [hbs_record.md](hbs_record.md)의 「기록 판 7」이다. 모두 순수 핵의 일이고 시계를 읽지 않는다. 구현은 꾸러미 P3-N2이고 별도 검토를 받는다(안전, 엔진).
+
+### 표면
+
+P3-C2가 둔 것(`hbs_engine::resources`):
+
+```rust
+pub struct SessionSerial(pub u64);                    // + Copy, Hash, Ord. as_text: "r<n>" (진짜)
+pub const SAFE_PLAN_ENTRIES_MAX: usize = 128;         // 한 장치의 저장 안전 계획의 항목 상한(수정 회차 1)
+pub enum Cover { Judge, SamplesLost }                 // + Copy
+pub enum ResourceRuleError { NotInThisStage }         // P3-N2가 없앤다
+pub fn aggregate_cover(basis: &hbs_record::version7::Basis, window_ns: u64) -> Result<Cover, ResourceRuleError>;   // 골격
+```
+
+**P3-N2가 더하는 것.** 세션의 호출도 가드가 만든 `CheckedCall`이다: `CallKind`에 갈래 넷(`SessionStart`, `SessionUpdate`, `SessionRead`, `SessionStop`)과 그 호출이 지니는 세션 일련·세션 이름. 호스트의 입구는 지금처럼 `CheckedCall` 하나다(AGENTS 3절: 장비 링크는 가드가 만든 `CheckedCall`만 받는다). 답과 사건의 입력(`CallReply`의 세션 답과 근거, 세션 사건 `Input`), 저장 안전 계획 항목의 세션 갈래(`SafePlanLine`), 걷기의 세션 노드(`hbs_plan`의 `PlanNodeKind::StartSession`, `Update`, `ObservedSource::Handle`, P3-N1), 기록 판 7의 줄. 꼴은 P3-N2가 이 절의 규칙 안에서 정하고 보고한다.
+
+### 가드 (6절, 16.11절을 넓힌다)
+
+- **시작과 갱신.** 세션의 선언된 효과 등급(`Session::effect`)을 가진 동작과 같은 점검을 지난다(16.11절의 1~7: 효과 등급과 대상, 그룹, 묶음, 인자의 선언된 값과 실제 한계, 영역과 신원은 그 등급이 `destructive`일 때). 갱신의 등급은 그 세션의 시작과 같다. 넘는 호출은 거부이고 깎지 않는다. 거부는 결과 `refused`의 `resource` 줄이다(`error`, `refusal`, `detail`은 동작 줄의 규칙, 기록 판 7). 거부된 시작은 세션 일련도 호출 일련도 받지 않고 핸들을 잡지 않는다(H3: 그 뒤의 `update`, `stop`, `attach`는 `not_started`).
+- **무장(17.4절).** 제품이 정의하지 않은 세션(타입의 팩 자리가 제품이 아닌 것, `PackPlace`)은 무장 검사와 지문에서 등급을 `energize`와 그 세션의 등급 가운데 높은 것으로 친다(ADR 0061 결정 6). 무장 대화상자는 그 세션을 「가드가 모델하지 않는 것」으로 적는다: 가드는 시작과 갱신의 인자만 보고, 세션이 그 뒤에 내보내는 하나하나는 보지 않는다(P3-C4의 화면).
+- **정지.** 정지는 안전 쪽이다: 놓는 동작(H2의 해제)처럼 효과 등급의 거부 없이 지난다. 그룹은 시작 때 본 것이다.
+- **읽기.** `h.<필드>`의 `device.session_read`는 등급 `observe`의 읽기다(16.11절의 「읽기 호출」).
+
+### 시작의 차례: 안전 계획이 먼저 (ADR 0061 결정 6)
+
+1. 가드가 시작을 통과시키면 세션 일련(`SessionSerial`)과 호출 일련을 준다. 세션 일련은 엔진의 세션 하나(시뮬레이션 실행과 명령줄 벤치 실행은 그 실행, 엔진 제어의 벤치 세션은 `bench.connect`부터 그 끝까지의 모든 실행과 수동 조작)에서 1부터 이어 세고 다시 쓰지 않는다(수정 회차 1, 판정 J206의 F1). 그래서 한 어댑터 연결의 수명 안에서 한 이름은 한 세션만 가리키고, 앞 실행이 `unknown`으로 남긴 세션과 새 세션이 기록에서 갈린다.
+2. 그 채널의 첫 `energize` 이상 호출이면 지금처럼 통전 기록부의 의도를 먼저 쓴다(17.10절).
+3. 그 장치의 안전 계획을 새 판으로 짓고 저장한다(`StoreSafePlan`): 그 세션의 세션 항목(`session_id` = 세션 일련의 글, `target` = 세션 이름)을 더하고, 세션이 `resides = "device"`이면 그 타입의 `stopped_by` 동작 항목도 더한다(이미 있으면 하나).
+4. 저장이 `done`으로 답한 뒤에만 `device.session_start`를 보낸다. 저장이 `done`이 아니면 시작을 보내지 않는다: `resource` 줄 `start`의 결과 `not_sent`와 원인이고, 그 뒤는 17.10절의 「무장 후 새 판 미저장은 해당 호출을 보내지 않고 안전화」 그대로다(시뮬레이션은 지금의 계획 저장 실패와 같다).
+5. 시작의 결과에 따라 핸들과 세션 항목을 아래 표대로 한다(수정 회차 1, 판정 J206의 F4). 답의 결과는 `hbs_cli.md`의 「P3-C2」의 「세션 메서드의 답」 표가 정한다.
+
+| 시작의 결과 | 엔진이 아는 상태 | 핸들 | 세션 항목 |
+|---|---|---|---|
+| `refused`(가드) | 없음 | 시작하지 않음(H3) | 없음(일련도 저장도 없다) |
+| `not_sent`, 저장 전(안전 계획의 상한, 아래) | 없음 | 시작하지 않음 | 없음(저장하지 않았다) |
+| `not_sent`, 저장이 `done`이 아님 | 없음 | 시작하지 않음 | 17.10절의 안전화(새 판을 저장하지 못한 채다) |
+| `not_sent`, 저장 뒤(자리를 만들지 못함, `artifact_space`, 어댑터의 오류 `not_sent`) | 없음 | 시작하지 않음 | 빼고 새 판을 저장한다 |
+| `adapter_rejected` | 없음 | 시작하지 않음 | 빼고 새 판을 저장한다 |
+| `device_rejected`, `failed`, 답의 상태 `failed` | `failed` | 시작하지 않음 | 빼고 새 판을 저장한다 |
+| `device_rejected`, `failed`, 답의 상태 `unknown` | `unknown` | 잡음(범위 끝에 놓기를 시도한다) | 남는다 |
+| `done`, `running` | `running` | 잡음 | 남는다 |
+| `done`, `finished` | `finished` | 잡음(범위 끝에 놓는다) | 빼고 새 판을 저장한다 |
+| `unknown`(기한, 답 잃음, 알아듣지 못함, 어댑터의 오류 `outcome_unknown`·`io`) | `unknown` | 잡음 | 남는다: 세션이 돌 수 있다 |
+
+- **일반 규칙.** 세션 항목은 엔진이 그 세션을 `running`이나 `unknown`으로 아는 동안 남고, 그 밖이 되면 뺀다. 핸들은 시작의 결과가 `done`이나 `unknown`(또는 장비가 답했지만 상태가 `unknown`)이면 잡힌다.
+- **안전 계획의 상한(결정 11).** 새 판이 그 장치의 안전 계획 상한(`hbs_engine::resources::SAFE_PLAN_ENTRIES_MAX`, 128, 어댑터의 상한과 같다)을 넘으면 엔진은 그 판을 저장하지 않고 그 시작을 보내지 않는다: 결과 `not_sent`, `detail.kind` `safe_plan_full`. 실행 전체를 안전화하지 않는다: 그 세션 없이도 안전 계획은 온전하다(지금의 판이 그대로 저장되어 있다). 실패하는 것은 그 시작 하나이고 문맥대로 이어진다.
+- **걸려 있는 시작과 안전화(결정 10).** 시작의 요청을 보낸 뒤 답 전에 안전화나 EOF가 오면, 저장된 계획에 그 세션 항목이 이미 있다. 어댑터는 시작을 받은 순간 그 id를 표에 넣으므로(`hbs_adapter.md`의 「P3-C2」) 진행 중인 시작이 끝난 뒤 그 항목으로 멈춘다. 엔진은 그 시작의 답을 기다리지 않고 지금의 안전 순서를 탄다.
+
+### 저장 안전 계획의 꼴 (17.9절을 넓힌다)
+
+- **한 장치의 계획.** 세션 항목(엔진이 `running`이나 `unknown`으로 아는 세션마다, 새것부터), 그다음 `stopped_by` 동작 항목(그 동작으로 멈출, 장비에 사는 세션이 `running`이나 `unknown`인 동안), 그다음 지금의 채널 항목이다. `delay_ms`와 `grace_ms`는 그 장치의 것 그대로다(한 장치의 항목은 시작 지연 하나를 쓰고 항목 차례로 실행한다). 그래서 `device.safe`와 stdin EOF는 세션을 먼저 멈추고 채널의 안전 위치로 간다.
+- **빼는 때.** 세션의 정지가 `done`으로 답했고 그 상태가 `stopped`, `finished`, `failed`이면, 또는 세션 사건이 `finished`나 `failed`를 알렸으면 그 항목을 뺀 새 판을 저장한다(보유가 바뀔 때 판을 올리는 지금 규칙). `unknown`인 세션의 항목은 남는다.
+- **판의 차례.** 같은 접속점에 저장과 일반 호출을 겹치지 않는 지금 규칙(17.10절) 그대로다. 세션의 시작은 그 판의 저장 답 뒤에만 나간다.
+
+### 해제와 모든 종료 경로 (16.10절의 H1·H2, 17.12절을 넓힌다)
+
+- **보유.** 세션 핸들은 그것을 잡은 범위의 보유다(H1). 범위의 끝에 엔진은 그 범위가 쥔 것을 지금처럼 새것부터 놓는다: 세션은 `device.session_stop`(`release` = `engine`, 단계 없는 `resource` 줄), 그리고 「엔진이 해제」 경고다. 스스로 끝난 세션도 놓는다(그 정지의 답은 `finished`와 그 아티팩트다). `done`으로 끝나지 않은 놓기는 정리 실패다(H2 그대로).
+- **종료 경로.**
+
+| 계기 | 세션에 일어나는 것 |
+|---|---|
+| 정상 종료, 첫 Stop | 정리, 그다음 범위의 해제가 세션을 멈춘다 |
+| 「안전 상태로」, 두 번째 Stop, 제어 EOF, 심장박동 만료, 유휴·정지 한계 | 안전 순서: `device.safe`가 저장 계획대로 세션 항목을 먼저 멈춘다. 답의 `sessions`가 그 뒤의 상태다(기록의 `safe` 줄) |
+| 엔진 충돌, 호스트 프로세스의 끝 | 어댑터가 stdin EOF로 저장 계획을 실행한다: 세션 항목이 먼저다(`hbs_adapter.md`의 「P3-C2」) |
+| 어댑터 멈춤·죽음, 연결 상실 | 그 연결의 `running`인 세션은 모두 `unknown`이다(`resource` 줄 `ended`, 결과 `unknown`, `detail.kind` `port_lost`). `resides = "adapter"`인 세션은 어댑터와 함께 끝났지만 엔진은 그것을 보지 못했으므로 `stopped`로 적지 않는다. 사다리가 탄다(17.9절): 안전 전용 재시작에 저장 계획이 다시 가고 `device.safe`가 `stopped_by` 동작을 보낸다 |
+| 장치를 다시 잡음(USB) | 그 장치의 세션은 `unknown`(`detail.kind` `adapter_restarted`) |
+| 세션 사건의 빈 번호 | 그 세션은 `unknown`(`detail.kind` `event_gap`) |
+
+- **`unknown`은 남는다.** 엔진은 `unknown`인 세션을 `stopped`나 `finished`로 바꾸지 않는다. 바꾸는 것은 그 세션에 대한 어댑터의 다음 답(정지, 안전의 `sessions`)뿐이다.
+- **세션의 끝(수정 회차 1, 판정 J206의 F2).** 세션은 채널이 아니므로 `end_state` 줄을 만들지 않는다. 대신 접기가 기록의 세션 줄과 `safe` 줄의 `sessions`에서 실행의 「세션 끝」 행을 짓는다(`hbs_record.md`의 「기록 판 7」의 「세션 끝」): 실행이 보고 `done`으로 받은 정지로 끝나지 않은 세션마다 그 이름과 끝 상태(`commanded`, `failed`, `unknown`)이고, 채널의 끝 상태처럼 종료 코드에 든다. `confirmed`는 없다: 엔진에는 세션이 멈춘 것을 스스로 확인할 읽기가 없고 어댑터의 `stopped`는 어댑터의 말이다(HB-17). 그래서 엔진이 쓰는 줄은 그대로다: `safe` 줄의 `sessions`(받은 `reason`까지), 그리고 연결이 끝난 세션의 `ended` 줄이다.
+- **일시 정지(설계 8장).** 벤치에서는 세션이 계속 돈다. 시뮬레이션에서는 가상 시계가 서므로 쌍둥이의 세션도 선다. 멈춤의 들여다보기에 세션을 싣는 것(`held`의 `session`)은 P3-C4다.
+
+### 핸들 읽기 (ADR 0061 결정 4)
+
+- **`h.state`.** 엔진이 아는 값이고 읽기를 보내지 않는다: 마지막 답의 `state`, 세션 사건, 위 표의 `unknown`. 값의 출처는 `acknowledged`(어댑터가 답이나 사건으로 알렸다), 근거 구간은 엔진이 그것을 안 순간 [안 순간, 안 순간](엔진 시계)이다. `unknown`은 상태 필드의 「모름」 낱말이라(`state_field()`의 `not_known`) 그 조건은 참도 거짓도 아니다: 약한 표본의 지금 규칙(5.3.1절, L5)이다. 엔진은 상태를 알게 된 순간마다 그 핸들을 읽는 관측자(창, `wait until`, `watch`)를 그 값으로 평가한다: 폴링하지 않는다. `h.state`는 멈춘 뒤에도 마지막 앎을 읽는다.
+- **`h.<필드>`.** 세션의 `poll_period`로 `device.session_read`를 낸다(레벨 읽기의 폴링 규칙 그대로). 기록은 `handle`이 든 `read` 줄이다.
+
+### 집계의 판정 (ADR 0061 결정 8)
+
+- **규칙.** 집계 읽기의 답마다 `aggregate_cover(basis, W)`다. W는 그 읽기의 `over` 인자의 값(ns)이다. `lost` > 0이거나 `to − from` < W이면 `SamplesLost`, 아니면 `Judge`다. 구간의 길이만 견준다: 그 시각은 어댑터 시계이고 엔진의 시간 논리와 잇지 않는다. `basis`가 없거나 구간이 뒤집힌 답은 호스트가 알아듣지 못함으로 넘기므로(결과 `unknown`) 엔진에 그 근거가 오지 않는다.
+- **표본.** `SamplesLost`인 표본은 약한 표본과 같은 규칙으로 다룬다(5.3.1절): 참도 거짓도 아니고, 그 줄이 그 표본으로 끝나면 판정 불가이며 이유는 `samples_lost`(「표본 잃음」)다. 창 밖 `expect`는 그 한 번의 읽기가 `SamplesLost`이면 판정 불가다.
+- **기록.** 집계 읽기의 `read` 줄은 답의 근거를 `basis`로 싣고, 그 줄을 판정한 `verdict` 줄은 판정을 정한 표본의 근거를 싣는다(기록 판 7).
+
+### 단계 거부
+
+P3-N1의 결합이 세션, 갱신, 핸들 읽기, 집계 읽기, 비밀, 표 인자의 줄에 `not-in-this-stage`를 내는 동안 엔진의 맞춤도 그런 노드를 받지 않는다(`ContextMismatch`의 지금 갈래). P3-N2가 그 거부를 엔진 쪽 몫만큼 없앤다(비밀과 표 인자의 호스트 몫은 P3-N4, P3-N6).
+
+### 손 기준과 시험
+
+| 파일 | 판 | 무엇 |
+|---|---|---|
+| `fixtures/s15/aggregate/basis.cases` | `hbs-basis 1` | 답 하나마다 근거와 그 결과: 판정 셋(덮음, 창보다 긴 구간, 표본 없이 덮음), `samples_lost` 넷(잃음 하나, 짧은 구간, 세계가 늦게 시작함, 잃음과 짧음), 알아듣지 못함 둘(뒤집힌 구간, 근거 없음) |
+| `fixtures/s15/bundle_e/session.transcript`, `bench.transcript` | `hbs-transcript 1 bundle E …` | 계획의 저장이 시작보다 먼저인 차례, 세션 항목이 먼저인 계획, 안전의 `sessions`(`hbs_wire.md`의 「P3-C2」) |
+
+- 이 꾸러미(P3-C2)의 시험(`tests/resources`): `a_session_s_name_is_its_serial`, `the_record_s_session_words_are_the_registry_s`(기록의 `SessionWord`와 레지스트리의 `SessionState`가 같은 낱말, 같은 차례), `the_aggregate_rule_is_a_skeleton`, `the_hand_cases_keep_the_rule`(`basis.cases`가 위 규칙대로이고 세 결과에 사례가 있다).
+- P3-N2의 시험(주입 시계): 시작 전에 안전 계획의 저장이 답하고 그 뒤에만 시작이 나감(저장 실패면 시작 없음), 한 장치의 계획에서 세션 항목이 먼저이고 장비에 사는 세션이면 `stopped_by` 항목이 있음, 정지·끝남 뒤 항목이 빠진 새 판, 범위 끝의 해제가 새것부터이고 「엔진이 해제」, 위 표의 모든 종료 경로에서 세션이 멈추거나 `unknown`으로 남음, 잃은 세션은 `unknown`이고 `stopped`로 적지 않음, `h.state`가 사건으로 깨고 폴링하지 않음, `basis.cases`의 사례마다 `aggregate_cover`의 답, 근거를 잃은 집계의 판정 불가 `samples_lost`, 제품이 정의하지 않은 세션의 무장 등급. `hbs_sim`의 시험은 `hbs_sim.md`의 「P3-C1」이다(쌍둥이가 시간선의 호출마다 그 답과 사건을 냄).

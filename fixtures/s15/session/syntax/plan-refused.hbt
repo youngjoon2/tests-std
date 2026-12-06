@@ -31,6 +31,6 @@ test Binding findings of sessions and secrets
         then tick.state == stopped
   stop tick
   start bus.log as big
+  stop log
   wait 20 min
   stop big
-  stop log
