@@ -382,10 +382,9 @@ impl Assembly {
             return;
         };
         // The bench rerun confirmation shows the same line above the names (package UXR-RUN2).
-        let said = hbs_schema::language::LocalizedText {
-            english: plan.line_in(Language::English),
-            korean: plan.line_in(Language::Korean),
-        };
+        let [english, korean] =
+            [Language::English, Language::Korean].map(|lang| plan.line_in(lang));
+        let said = hbs_schema::language::LocalizedText { english, korean };
         if let Err(error) = panel.update(cx, |panel, cx| panel.rerun_failed(plan.names, said, cx)) {
             self.translated_notice(
                 NoticeLevel::Warning,
