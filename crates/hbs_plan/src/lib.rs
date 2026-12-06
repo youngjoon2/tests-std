@@ -27,6 +27,8 @@ mod bind;
 mod build;
 mod closure;
 mod complete;
+// Go to declaration and find uses (contract change UXR-C2, ADR 0071 decision 3; package UXR-NAV).
+mod declare;
 mod descriptor;
 mod expand;
 mod form;
@@ -74,6 +76,9 @@ pub use closure::{
 };
 pub use complete::{
     COMPLETION_ITEMS_MAX, Candidate, CandidateKind, Completion, CompletionInput, complete,
+};
+pub use declare::{
+    Declared, DeclaredName, NameKind, NameUse, ProfilePlace, declared_names, name_uses,
 };
 pub use descriptor::{
     BoundVendor, DescriptorValidation, GivenValue, RspBinding, TypedPlaceholder,
