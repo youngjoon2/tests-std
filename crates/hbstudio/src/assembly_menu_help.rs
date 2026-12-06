@@ -36,7 +36,7 @@ impl Render for KeyList {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .gap_2()
+                            .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                             .border_b_1()
                             .border_color(style.theme.color(Token::BorderVariant))
                             .child(hbs_ui::painted_text(name))

@@ -35,7 +35,7 @@ impl Root {
                 TextInput::new(
                     appearance.clone(),
                     if i == 1 {
-                        InputTextStyle::Content
+                        InputTextStyle::Ui
                     } else {
                         InputTextStyle::Ui
                     },

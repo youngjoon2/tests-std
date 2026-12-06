@@ -105,7 +105,7 @@ fn note_badge(
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap_1()
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
             .text_size(gpui::px(style.metrics.secondary_size()))
             .child(hbs_ui::icons::Icon::Warning.draw(
                 style.theme,
@@ -194,7 +194,7 @@ fn stale_line(style: hbs_ui::UiStyle, words: impl IntoElement) -> gpui::Div {
         .debug_selector(move || format!("status:{}:{word}", icon.file_name()))
         .flex()
         .items_center()
-        .gap_1()
+        .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
         .child(icon.draw(style.theme, hbs_ui::theme::Token::Warning, style.metrics))
         .child(words)
 }
@@ -274,7 +274,7 @@ fn diff_lines(
                     };
                     div()
                         .w_full()
-                        .px(style.metrics.scaled_px(12.))
+                        .px(style.metrics.start_line())
                         .bg(style.theme.color(token))
                         .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
                         .text_size(gpui::px(style.metrics.content_font_size()))
@@ -702,7 +702,7 @@ impl Render for ReviewPanel {
             .and_then(|i| i.checked_sub(frame.rows.len()))
             .and_then(|j| frame.new_files.get(j));
         let accepted = selected.and_then(|i| acceptance(&frame, i));
-        let inset = style.metrics.scaled_px(12.);
+        let inset = style.metrics.start_line();
         // The detail scrolls down with the kit's bar when its parts are taller than it; its
         // lines scroll in their own place with their own bars (BB3-UI F1).
         let detail = |notes| {
@@ -800,7 +800,7 @@ impl Render for ReviewPanel {
             .flex()
             .items_center()
             .gap(gpui::px(style.metrics.space()))
-            .px(style.metrics.scaled_px(12.))
+            .px(style.metrics.start_line())
             .border_b_1()
             .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
             .child(hbs_ui::painted_text(
@@ -885,9 +885,9 @@ impl Render for ReviewPanel {
                 .flex()
                 .justify_between()
                 .items_center()
-                .pl(style.metrics.scaled_px(30.))
-                .pr(style.metrics.scaled_px(12.))
-                .py(style.metrics.scaled_px(4.))
+                .pl(style.metrics.start_line() + style.metrics.gap(hbs_ui::metrics::Space::Wide))
+                .pr(style.metrics.start_line())
+                .py(style.metrics.gap(hbs_ui::metrics::Space::Tight))
                 .children(fragment.map(|place| {
                     div()
                         .debug_selector(|| "review-fragment-place".into())
@@ -903,3 +903,16 @@ impl Render for ReviewPanel {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_review_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(env!("CARGO_MANIFEST_DIR"), &[]);
+        assert_eq!(checked, Ok(()));
+    }
+}

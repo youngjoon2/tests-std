@@ -291,7 +291,7 @@ pub fn create_steps(
         let now = services.analysis.read(cx).now(document);
         // Measure two cards beyond the viewport so a wheel can reveal unmeasured rows.
         let metrics = appearance.read(cx).snapshot().metrics;
-        let overdraw = px(metrics.rem_pixels(2. * CARD_HEIGHT_REM));
+        let overdraw = px(metrics.rem() * 2. * CARD_HEIGHT_REM);
         let slot_scroll = gpui::ListState::new(0, gpui::ListAlignment::Top, overdraw);
         let detail_scroll = gpui::ScrollHandle::new();
         let mut view = StepsView {
@@ -1446,7 +1446,7 @@ impl Render for StepsView {
                             .overflow_hidden()
                             .font_weight(gpui::FontWeight::SEMIBOLD).child(hbs_ui::painted_text(words))
                     })).when_some(self.slot(), |d,s| d.children(s.kind_counts.iter().map(|(icon, count)| {
-                        div().flex().items_center().gap(style.metrics.scaled_px(3.)).text_size(px(style.metrics.secondary_size()))
+                        div().flex().items_center().gap(style.metrics.gap(hbs_ui::metrics::Space::Tight)).text_size(px(style.metrics.secondary_size()))
                             .child(icon.draw(style.theme, crate::slots::kind_color(*icon), style.metrics)).child(count.clone())
                     })))
                     // The chosen step's slot length chip (package SLOT-G).
@@ -1456,7 +1456,7 @@ impl Render for StepsView {
                     .child(div().flex_1())
                     .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(px(style.metrics.space())).child(hbs_ui::painted_text(hbs_plan::words::POSITION.text(crate::model_language(lang))))),
             )
-            .child(div().flex().items_center().gap(px(style.metrics.space())).px(style.metrics.scaled_px(10.)).child(author).child(up).child(down)
+            .child(div().flex().items_center().gap(px(style.metrics.space())).px(style.metrics.start_line()).child(author).child(up).child(down)
             )
                             .child(
                                 style
@@ -1567,10 +1567,10 @@ impl Render for StepsView {
                             .w_full()
                             .when_some(self.built.as_ref().and_then(|b| b.short.get(&self.frame.highlighted?)), |section, row| {
                                 section.child(
-                                    div().absolute().right(style.metrics.scaled_px(8.)).top(style.metrics.scaled_px(2.))
+                                    div().absolute().right(style.section_text_inset()).top_0()
                                         .max_w(relative(0.5)).min_w_0().overflow_hidden()
-                                        .h(px(style.metrics.rem_pixels(1.6))).flex().items_center()
-                                        .gap(style.metrics.scaled_px(4.))
+                                        .h(px(style.metrics.header_height())).flex().items_center()
+                                        .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
                                         .child(row.icon.draw(style.theme, hbs_ui::theme::Token::TextMuted, style.metrics))
                                         .child(hbs_ui::TruncatedLabel::new("slot-detail-kind", row.kind.clone(), self.appearance.clone()).secondary()),
                                 )
@@ -1604,9 +1604,9 @@ impl Render for StepsView {
                                     if let Some((number, raw)) = original {
                                         detail = detail.child(style.code_box(raw.trim().to_owned())).child(
                                             div().flex().flex_wrap().items_center()
-                                                .px(style.metrics.scaled_px(10.)).py(style.metrics.scaled_px(4.))
+                                                .px(style.section_text_inset()).py(style.metrics.gap(hbs_ui::metrics::Space::Tight))
                                                 .gap(px(style.metrics.space()))
-                                                .min_h(px(style.metrics.rem_pixels(2.3)))
+                                                .min_h(px(style.metrics.section_row_height()))
                                                 .border_t_1().border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                                                 .child(hbs_ui::painted_text(hbs_ui::ui_format!(lang, "line {number}", "{number}줄"))
                                                     .text_size(px(style.metrics.secondary_size()))
@@ -1633,11 +1633,11 @@ impl Render for StepsView {
                                             style.section_row_with_label_width(
                                                 lang.label("Where", "위치"),
                                                 hbs_ui::painted_text(slot.location.clone().or_else(|| slot.group.as_ref().map(|g| g.tooltip.clone()))
-                                                    .unwrap_or_else(|| slot.title.clone())), gpui::px(64.)),
+                                                    .unwrap_or_else(|| slot.title.clone())), hbs_ui::metrics::KeyWidth::Short),
                                         )
                                         .child(style.section_row_with_label_width(
                                             lang.label("Rows", "행"),
-                                            hbs_ui::painted_text(slot.row_count.to_string()), gpui::px(64.))),
+                                            hbs_ui::painted_text(slot.row_count.to_string()), hbs_ui::metrics::KeyWidth::Short)),
                                 )
                             }))).child(self.detail_bar.element(style)),
                     ),
@@ -1685,21 +1685,21 @@ fn detail_phrase(
         .flex_wrap()
         .items_center()
         .w_full()
-        .px(style.metrics.scaled_px(10.))
-        .py(style.metrics.scaled_px(4.))
-        .gap_x(style.metrics.scaled_px(10.))
+        .px(style.section_text_inset())
+        .py(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+        .gap_x(style.metrics.gap(hbs_ui::metrics::Space::Gap))
         .border_t_1()
         .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
         .child(
             hbs_ui::painted_text(key)
-                .w(style.metrics.scaled_px(64.))
+                .w(style.metrics.key_width(hbs_ui::metrics::KeyWidth::Short))
                 .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)),
         )
         .child(
             value
                 .debug_selector(move || hbs_ui::text_selector(&text))
                 .flex_grow(1.)
-                .flex_basis(style.metrics.scaled_px(115.))
+                .flex_basis(style.metrics.scaled_px(VALUE_BASIS))
                 .min_w_0()
                 .when(reading, |v| {
                     v.text_size(px(style.metrics.secondary_size()))
@@ -1765,7 +1765,7 @@ fn role_row(
                     // The mock's `.tl-lane .rn`: the code font at the label size `--lbl`
                     // (judgment J80 2).
                     hbs_ui::TruncatedLabel::new(("slot-role", i), role.name.clone(), look.clone())
-                        .code_label()
+                        .code()
                         .stacked()
                         .color(hbs_ui::theme::Token::SyntaxFunction),
                 )
@@ -1795,8 +1795,8 @@ fn role_row(
                                 .w(relative(
                                     f32::from(end - start) / f32::from(hbs_ui::lane::TRACK),
                                 ))
-                                .bottom(style.metrics.scaled_px(5.))
-                                .h(style.metrics.scaled_px(4.))
+                                .bottom(style.metrics.scaled_px(WATCH_RISE))
+                                .h(style.metrics.scaled_px(WATCH_BAR))
                                 .bg(style.theme.color(hbs_ui::theme::Token::Success))
                         },
                     ),
@@ -1846,7 +1846,7 @@ fn role_row(
                                 .w(relative(
                                     f32::from(end - start) / f32::from(hbs_ui::lane::TRACK),
                                 ))
-                                .h(style.metrics.scaled_px(3.))
+                                .h(style.metrics.scaled_px(INSIDE_BAR))
                                 .bg(ink)
                                 .id(("role-hold", n))
                                 .debug_selector(move || format!("role-hold:{i}-{n}"))
@@ -1867,7 +1867,7 @@ fn role_row(
                         div()
                             .absolute()
                             .left_0()
-                            .bottom(style.metrics.scaled_px(4.))
+                            .bottom(style.metrics.scaled_px(TICK_RISE))
                             .h(px(2. * unit))
                             .w(px(line))
                             .bg(accent)
@@ -1946,9 +1946,12 @@ fn lane_row(
                         div()
                             .absolute()
                             .left(relative(from))
-                            .top(px(metrics.row_height() * 0.71) - metrics.scaled_px(2.5))
+                            .top(
+                                px(metrics.row_height() * 0.71)
+                                    - metrics.scaled_px(CURSOR_BAR) * 0.5,
+                            )
                             .w(relative((end - from).max(0.)))
-                            .h(metrics.scaled_px(5.))
+                            .h(metrics.scaled_px(CURSOR_BAR))
                             .bg(theme.color(hbs_ui::theme::Token::TextAccent))
                     })
                     .child(
@@ -2018,7 +2021,7 @@ fn slot_lane_row(
         .flex_col()
         .child(
             hbs_ui::TruncatedLabel::new("slot-lane-label", slot.label.clone(), appearance.clone())
-                .code_label()
+                .code()
                 .stacked()
                 .with_tooltip(slot.label.clone()),
         )
@@ -2049,7 +2052,7 @@ fn slot_lane_row(
                         .left(relative(start))
                         .w(relative((end - start).max(0.)))
                         .top(px(metrics.row_height() * 0.62))
-                        .h(metrics.scaled_px(7.))
+                        .h(metrics.scaled_px(LIMIT_BOX))
                         .border_1()
                         .border_color(accent),
                 )
@@ -2060,7 +2063,7 @@ fn slot_lane_row(
                             .absolute()
                             .left(relative(start))
                             .top(px(metrics.row_height() * 0.45))
-                            .h(metrics.scaled_px(13.))
+                            .h(metrics.scaled_px(END_MARK))
                             .w(px(2. * metrics.line()))
                             .bg(accent),
                     )
@@ -2071,8 +2074,8 @@ fn slot_lane_row(
                         .absolute()
                         .right(relative(1. - end))
                         .top(px(metrics.row_height() * 0.45))
-                        .h(metrics.scaled_px(13.))
-                        .w(metrics.scaled_px(3.))
+                        .h(metrics.scaled_px(END_MARK))
+                        .w(metrics.scaled_px(END_READ_WIDTH))
                         .bg(end_read)
                 }))
                 .child(
@@ -2145,3 +2148,17 @@ mod track_tests {
         assert_eq!(visible.last(), Some(&hbs_ui::lane::TRACK));
     }
 }
+
+/// Marks of the Timeline lanes at the default UI size (the mock's `.mk`): a watch's rise and bar,
+/// a mark inside a window, an action tick's rise, the cursor's bar, a limit's box, the end marks
+/// and an end reading's width. Mark geometry, not spacing steps.
+const WATCH_RISE: f32 = 5.;
+const WATCH_BAR: f32 = 4.;
+const INSIDE_BAR: f32 = 3.;
+const TICK_RISE: f32 = 4.;
+const CURSOR_BAR: f32 = 5.;
+const LIMIT_BOX: f32 = 7.;
+const END_MARK: f32 = 13.;
+const END_READ_WIDTH: f32 = 3.;
+/// A slot detail value's flex basis at the default UI size: a width, not a spacing step.
+const VALUE_BASIS: f32 = 115.;

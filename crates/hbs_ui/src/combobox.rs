@@ -648,7 +648,7 @@ impl Render for ComboBox {
                     .right_0()
                     .top_0()
                     .h_full()
-                    .w(px(m.rem_pixels(1.75)))
+                    .w(px(m.button_height()))
                     .flex()
                     .items_center()
                     .justify_center()

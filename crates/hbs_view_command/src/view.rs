@@ -856,8 +856,8 @@ impl Render for CommandView {
             .flex()
             .flex_col()
             .min_h_0()
-            .px(metrics.scaled_px(14.))
-            .py(metrics.scaled_px(12.))
+            .px(metrics.start_line())
+            .py(metrics.gap(hbs_ui::metrics::Space::Inset))
             .children(badge)
             .children(notice)
             .children(layer)
@@ -891,12 +891,13 @@ impl Render for CommandView {
             .child(
                 div()
                     .self_stretch()
-                    .mx(-self.appearance.read(cx).snapshot().metrics.scaled_px(10.))
+                    .mx(self.appearance.read(cx).snapshot().section_margin() - metrics.start_line())
                     .h(gpui::px(
-                        2. + self.appearance.read(cx).snapshot().metrics.row_height()
-                            * (self.rows.len() - self.summary_prefix()) as f32,
+                        2. * metrics.line()
+                            + self.appearance.read(cx).snapshot().metrics.row_height()
+                                * (self.rows.len() - self.summary_prefix()) as f32,
                     ))
-                    .mb(self.appearance.read(cx).snapshot().metrics.scaled_px(8.))
+                    .mb(metrics.gap(hbs_ui::metrics::Space::Gap))
                     .min_h_0()
                     .child(self.list.clone()),
             )

@@ -785,7 +785,7 @@ impl Render for Picker {
                     .flex()
                     .items_center()
                     .px(px(metrics.padding()))
-                    .h(px(metrics.rem_pixels(2.4)))
+                    .h(px(metrics.height(crate::metrics::Height::Wide)))
                     .flex_shrink_0()
                     .border_b_1()
                     .border_color(theme.color(Token::BorderVariant))

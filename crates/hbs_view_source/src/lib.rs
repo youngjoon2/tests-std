@@ -69,3 +69,29 @@ fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
         hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
     }
 }
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_source_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // the refusal note's width
+                "NOTE_BASIS_REM",
+                // text measures of the tool bar (J86)
+                "PATH_LEAST_REM",
+                "SCOPE_LEAST_REM",
+                "INITIAL_REM",
+                "PACK_NAME_MOST_REM",
+                "INDICATOR_MOST_REM",
+                "PATH_LINE_REM",
+            ],
+        );
+        assert_eq!(checked, Ok(()));
+    }
+}

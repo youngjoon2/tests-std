@@ -137,10 +137,7 @@ impl VirtualList {
 
     fn row_height(&self, style: UiStyle) -> Pixels {
         match self.rows {
-            RowSize::Compact => style
-                .metrics
-                .scaled_px(25.)
-                .max(px(style.metrics.content_font_size() + 1.)),
+            RowSize::Compact => px(style.metrics.height(crate::metrics::Height::Control)),
             RowSize::Regular => px(style.metrics.row_height()),
             RowSize::Lane => px(style.metrics.lane_row_height()),
         }
@@ -330,15 +327,7 @@ impl Render for VirtualList {
             if let Some(bar) = &self.scrollbar {
                 bar.clear();
             }
-            return root.child(
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(style.theme.color(Token::TextMuted))
-                    .child(self.empty_label.clone()),
-            );
+            return root.child(style.empty_state(self.empty_label.clone()));
         }
 
         let frame = self.frame.clone();
@@ -350,6 +339,7 @@ impl Render for VirtualList {
                 self.count,
                 cx.processor(move |this, range: Range<usize>, window, cx| {
                     frame.borrow_mut().constructed += range.len();
+                    let focused = this.focus.contains_focused(window, cx);
                     range
                         .map(|index| {
                             let painted = frame.clone();
@@ -363,7 +353,7 @@ impl Render for VirtualList {
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
-                                .px(metrics.scaled_px(10.))
+                                .px(metrics.start_line())
                                 .bg(if selected {
                                     style.selected_row_color()
                                 } else {
@@ -384,7 +374,9 @@ impl Render for VirtualList {
                                         |_, _, _| {},
                                         move |bounds, _, window, _| {
                                             if selected {
-                                                style.paint_selected_row_outline(bounds, window);
+                                                style.paint_selected_row_outline(
+                                                    bounds, focused, window,
+                                                );
                                             }
                                             painted.borrow_mut().painted.push((index, bounds));
                                         },

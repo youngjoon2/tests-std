@@ -528,7 +528,7 @@ impl BenchSetupWizard {
     ) -> Input {
         if field.picks() {
             let combo =
-                cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Content, tab, window, cx));
+                cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Ui, tab, window, cx));
             let input = combo.read(cx).input();
             let sub = cx.subscribe_in(&combo, window, move |w, combo, event, window, cx| {
                 w.pick_event(field, combo, event, window, cx)
@@ -544,7 +544,7 @@ impl BenchSetupWizard {
             }
         } else {
             let input =
-                cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab, window, cx));
+                cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, tab, window, cx));
             let sub = cx.subscribe(&input, |w, _, event: &TextInputEvent, cx| match event {
                 TextInputEvent::Cancelled => cx.emit(SetupWizardEvent::Cancel),
                 TextInputEvent::Rejected(error) => w.input_rejected(*error, cx),
@@ -1900,9 +1900,10 @@ impl Render for BenchSetupWizard {
             .relative()
             .w(style
                 .metrics
-                .scaled_px(560.)
+                .scaled_px(SETUP_WIDTH)
                 .min(window.viewport_size().width * 0.85))
-            .h((window.viewport_size().height * 0.55).min(gpui::px(style.metrics.rem_pixels(32.))))
+            .h((window.viewport_size().height * 0.55)
+                .min(gpui::px(style.metrics.rem_pixels(SETUP_HEIGHT_REM))))
             .child(root)
             .child(self.body_bar.element(style));
         let view = cx.weak_entity();
@@ -1933,3 +1934,8 @@ impl Render for BenchSetupWizard {
 #[cfg(feature = "fixtures")]
 #[path = "../tests/setup/mod.rs"]
 mod tests;
+
+/// The setup dialog's width at the default UI size: a dialog width, not a spacing step.
+const SETUP_WIDTH: f32 = 560.;
+/// The setup dialog's greatest height in rem: a dialog height, not a spacing step.
+const SETUP_HEIGHT_REM: f32 = 32.;

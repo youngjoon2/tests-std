@@ -22,6 +22,7 @@ use hbs_station::{BenchObservation, BenchPhase, BenchSnapshot, Known, Station, S
 use hbs_ui::{
     StatusTone, UiAppearance,
     icons::Icon,
+    metrics::KeyWidth,
     tree::{Tree, TreeEvent, TreeFrame},
 };
 use rows::Rows;
@@ -794,7 +795,7 @@ impl Render for BenchPanel {
         // The mock's bench panel (package FU3-UI, owner check 3): the Bench section, the
         // buttons and the safety lines in `padding: 10px 12px` with gaps of 10, a key column of
         // 84; the device list below them runs to the panel's edges under its rule.
-        let gap = style.metrics.scaled_px(10.);
+        let gap = style.metrics.gap(hbs_ui::metrics::Space::Gap);
         let mut controls = div()
             .flex()
             .flex_wrap()
@@ -863,41 +864,22 @@ impl Render for BenchPanel {
                 look.clone(),
             ));
         let summary = style
-            .section(lang.label("Bench", "벤치"))
-            .debug_selector(|| "bench-summary".into())
-            .relative()
-            .child(
-                div()
-                    .absolute()
-                    .right(style.metrics.scaled_px(10.))
-                    .top(style.metrics.scaled_px(5.))
-                    .id("bench-summary-info")
-                    .child(Icon::Info.draw(
-                        style.theme,
-                        hbs_ui::theme::Token::IconMuted,
-                        style.metrics,
-                    ))
-                    .tooltip({
-                        let look = look.clone();
-                        move |_, cx| {
-                            cx.new(|cx| {
-                                hbs_ui::Tooltip::new(
-                                    lang.label(
-                                        "The bench file maps DUT roles to devices and channels.",
-                                        "벤치 파일은 DUT 역할을 장치와 채널에 연결합니다.",
-                                    ),
-                                    look.clone(),
-                                    cx,
-                                )
-                            })
-                            .into()
-                        }
-                    }),
+            .section_with_info(
+                lang.label("Bench", "벤치"),
+                style.info_mark(
+                    "bench-summary-info",
+                    lang.label(
+                        "The bench file maps DUT roles to devices and channels.",
+                        "벤치 파일은 DUT 역할을 장치와 채널에 연결합니다.",
+                    ),
+                    look.clone(),
+                ),
             )
+            .debug_selector(|| "bench-summary".into())
             .child(style.section_row_with_label_width(
                 lang.label("Bench file", "벤치 파일"),
                 hbs_ui::TruncatedLabel::new("bench-file-value", file, look.clone()),
-                gpui::px(BENCH_KEY_WIDTH),
+                KeyWidth::Narrow,
             ))
             .child(style.section_row_with_label_width(
                 lang.label("State", "상태"),
@@ -906,12 +888,12 @@ impl Render for BenchPanel {
                     severity_style(self.status_severity),
                     look,
                 )),
-                gpui::px(BENCH_KEY_WIDTH),
+                KeyWidth::Narrow,
             ))
             .child(style.section_row_with_label_width(
                 lang.label("Ledger", "통전 기록부"),
                 ledger,
-                gpui::px(BENCH_KEY_WIDTH),
+                KeyWidth::Narrow,
             ));
         let top = div()
             .debug_selector(|| "bench-panel-top".into())
@@ -919,10 +901,16 @@ impl Render for BenchPanel {
             .flex_col()
             .flex_shrink_0()
             .min_w_0()
-            .px(style.metrics.scaled_px(12.))
+            // The section stands at the section margin, so its words are on the start line
+            // with the buttons and lines under it (review L2).
+            .px(style.metrics.start_line())
             .py(gap)
             .gap(gap)
-            .child(summary)
+            .child(
+                div()
+                    .mx(style.section_margin() - style.metrics.start_line())
+                    .child(summary),
+            )
             .child(controls)
             .children(safe)
             .when(safety_disabled, |d| {
@@ -997,10 +985,6 @@ impl Render for BenchPanel {
     }
 }
 
-/// The key column of the Bench section's rows at UI 14: the mock's bench panel
-/// (`grid-template-columns: 84px 1fr`).
-const BENCH_KEY_WIDTH: f32 = 84.;
-
 #[cfg(test)]
 #[path = "../tests/panel/mod.rs"]
 mod tests;
@@ -1035,5 +1019,30 @@ fn bench_labels(lang: hbs_ui::UiLanguage) -> hbs_station::BenchLabels {
     match lang {
         hbs_ui::UiLanguage::English => |en, _| en,
         hbs_ui::UiLanguage::Korean => |_, ko| ko,
+    }
+}
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_bench_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // the approval dialog's list height
+                "APPROVAL_LIST_HEIGHT",
+                // the connection review's list height
+                "CONNECTION_LIST_HEIGHT_REM",
+                // the setup dialog's width
+                "SETUP_WIDTH",
+                // the setup dialog's greatest height
+                "SETUP_HEIGHT_REM",
+            ],
+        );
+        assert_eq!(checked, Ok(()));
     }
 }

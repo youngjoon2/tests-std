@@ -292,7 +292,7 @@ impl Gallery {
                 TextInput::new(
                     appearance.clone(),
                     if i == 1 {
-                        InputTextStyle::Content
+                        InputTextStyle::Ui
                     } else {
                         InputTextStyle::Ui
                     },
@@ -408,7 +408,7 @@ impl Gallery {
                     if i == 0 {
                         InputTextStyle::Ui
                     } else {
-                        InputTextStyle::Content
+                        InputTextStyle::Ui
                     },
                     55 + i as isize,
                     window,

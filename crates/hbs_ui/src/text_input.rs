@@ -24,10 +24,12 @@ use gpui::{
 };
 use std::{ops::Range, rc::Rc};
 
+/// The words of a field. Every field is body size, also one that holds a value or code: chrome
+/// text is not the source editor's content size (package UXR-VIS, review L1), and a field is a
+/// control as tall as the buttons beside it (review L6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputTextStyle {
     Ui,
-    Content,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -458,7 +460,6 @@ impl TextInput {
         let font_size = px(match self.role {
             InputTextStyle::Ui if self.picker_query => style.metrics.title_size(),
             InputTextStyle::Ui => style.metrics.ui_font_size(),
-            InputTextStyle::Content => style.metrics.content_font_size(),
         });
         let placeholder = self.buffer.text().is_empty();
         let text = if placeholder {
@@ -915,13 +916,20 @@ impl Render for TextInput {
                         Token::BorderTransparent
                     }))
             })
+            .when(!self.picker_query, |field| {
+                // A field is a control: the height of the buttons beside it (review L6).
+                field
+                    .h(px(style.metrics.button_height()))
+                    .flex()
+                    .items_center()
+            })
             .px(if self.inline_number {
-                px(1.)
+                px(style.metrics.line())
             } else {
-                self.font_size * 0.5
+                style.metrics.gap(crate::metrics::Space::Gap)
             })
             .when_some(self.leading_icon, |field, icon| {
-                field.pl(px(style.metrics.rem_pixels(1.75))).child(
+                field.pl(px(style.metrics.button_height())).child(
                     div()
                         .absolute()
                         .left(px(style.metrics.padding()))
@@ -933,9 +941,9 @@ impl Render for TextInput {
                 )
             })
             .when(self.trailing_icon, |input| {
-                input.pr(px(style.metrics.rem_pixels(1.75)))
+                input.pr(px(style.metrics.button_height()))
             })
-            .py(self.font_size * 0.25)
+            .when(self.picker_query, |query| query.py(self.font_size * 0.25))
             .overflow_hidden()
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))

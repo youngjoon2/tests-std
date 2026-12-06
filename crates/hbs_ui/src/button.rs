@@ -25,6 +25,7 @@ pub struct Button {
     shortcut: Option<SharedString>,
     compact_padding: bool,
     flush_start: bool,
+    shrink_label: bool,
     tooltip_label: Option<SharedString>,
     icon_color: Option<Token>,
     disabled: bool,
@@ -54,6 +55,7 @@ impl Button {
             shortcut: None,
             compact_padding: false,
             flush_start: false,
+            shrink_label: false,
             tooltip_label: None,
             icon_color: None,
             disabled: false,
@@ -123,6 +125,12 @@ impl Button {
     /// Uses the small horizontal inset in a crowded group without reducing the control height.
     pub fn compact_padding(mut self) -> Self {
         self.compact_padding = true;
+        self
+    }
+    /// Lets a crowded row shorten the button: its words end in an ellipsis before the row has to
+    /// scroll, the whole label staying in the tooltip (the status bar's names, review L11).
+    pub fn shrink_label(mut self) -> Self {
+        self.shrink_label = true;
         self
     }
     /// Aligns the leading content with the surrounding column; the end inset and hit height remain.
@@ -197,7 +205,7 @@ impl RenderOnce for Button {
         // ring outside that border, which already has the focus colour at rest.
         let ring_outset = px(metrics.line())
             + if style.depth == crate::ButtonDepth::Flat && kind == crate::ButtonKind::Primary {
-                metrics.scaled_px(2.)
+                metrics.gap(crate::metrics::Space::Hair)
             } else {
                 px(0.)
             };
@@ -210,34 +218,35 @@ impl RenderOnce for Button {
             .items_center()
             .justify_center()
             .when(self.shortcut.is_some(), |row| row.w_full().justify_start())
-            .flex_shrink_0()
+            .when(!self.shrink_label, |button| button.flex_shrink_0())
+            .when(self.shrink_label, |button| {
+                button.flex_shrink(1.).overflow_hidden()
+            })
             .min_w_0()
             .h(px(if status {
-                metrics.rem_pixels(1.35)
+                metrics.status_item_height()
             } else if kind == crate::ButtonKind::PanelTab {
-                metrics.rem_pixels(1.9) - metrics.line()
+                // A panel tab fills its strip above the strip's rule.
+                metrics.header_height() - metrics.line()
             } else if kind == crate::ButtonKind::Segment {
                 metrics.segment_height()
             } else {
                 metrics.button_height()
             }))
             .px(px(if status {
-                metrics.rem_pixels(0.5)
+                metrics.space()
             } else if self.hide_label {
                 0.
             } else if kind == crate::ButtonKind::PanelTab {
-                f32::from(metrics.scaled_px(10.))
+                // The first tab's words stand on the region's start line.
+                f32::from(metrics.start_line())
             } else if self.compact_padding {
                 metrics.space()
             } else {
-                metrics.padding()
+                metrics.button_padding()
             }))
             .when(self.flush_start, |button| button.pl_0())
-            .gap(px(if status {
-                metrics.rem_pixels(5. / 14.)
-            } else {
-                metrics.space()
-            }))
+            .gap(px(metrics.space()))
             .font_family(FONT_FAMILY)
             .text_size(px(if status {
                 metrics.secondary_size()
@@ -345,11 +354,7 @@ impl RenderOnce for Button {
             );
         }
         if self.hide_label || kind == crate::ButtonKind::Icon {
-            button.w(px(if status {
-                metrics.rem_pixels(1.85) + 2. * metrics.line()
-            } else {
-                metrics.button_height()
-            }))
+            button.w(px(metrics.button_height()))
         } else {
             let words = self.label.clone();
             button
@@ -361,6 +366,9 @@ impl RenderOnce for Button {
                         .min_w_0()
                         .flex()
                         .whitespace_nowrap()
+                        .when(self.shrink_label, |words| {
+                            words.overflow_hidden().text_ellipsis()
+                        })
                         .child(self.label),
                 )
                 .when_some(self.shortcut, |button, keys| {
@@ -442,6 +450,10 @@ pub enum StatusTone {
     Success,
     Info,
     Hint,
+    /// A state at rest or of absence (「진행 중인 실행 없음」 and the like): the muted text
+    /// colour, not the accent, which is for what is chosen and the focus (review L16, ADR 0052
+    /// decision 5). Its words and icon say what it is.
+    Neutral,
 }
 
 impl StatusTone {
@@ -452,6 +464,7 @@ impl StatusTone {
             Self::Success => Token::Success,
             Self::Info => Token::Info,
             Self::Hint => Token::Hint,
+            Self::Neutral => Token::TextMuted,
         }
     }
 }
@@ -535,6 +548,8 @@ impl RenderOnce for StatusLabel {
         let metrics = style.metrics;
         let plain_value = self.presentation == StatusPresentation::Value;
         let line_height = metrics.rem_pixels(1.2);
+        // A glyph beside body or secondary words is the small icon step (review L15).
+        let glyph = metrics.row_icon_size();
         let size = if plain_value {
             metrics.body_size()
         } else {
@@ -577,9 +592,9 @@ impl RenderOnce for StatusLabel {
                 div()
                     .debug_selector(|| "status-label-icon".into())
                     .flex_none()
-                    .size(px(size))
-                    .mt(px((line_height - size) / 2.))
-                    .child(icon.draw(style.theme, foreground, metrics).size(px(size))),
+                    .size(px(glyph))
+                    .mt(px((line_height - glyph) / 2.))
+                    .child(icon.draw(style.theme, foreground, metrics).size(px(glyph))),
             )
             .child(words_element);
         if let Some((id, name, full)) = self.context {

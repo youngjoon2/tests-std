@@ -164,16 +164,10 @@ impl TruncatedLabel {
         self
     }
 
+    /// The code font at the body size: code among a panel's, a section's or a table's labels
+    /// is not the source editor's content size (package UXR-VIS, review L1).
     pub fn code(self) -> Self {
         self.content_style(true)
-    }
-
-    /// The code font at the label size (the mock's `--lbl`, the body size) rather than at the
-    /// content font size: a code name among a panel's labels, as the steps view's Timeline role
-    /// names (`.tl-lane .rn`; judgment J80 2).
-    pub fn code_label(mut self) -> Self {
-        self.role = crate::label_text::LabelRole::CodeLabel;
-        self
     }
 
     /// Token ranges refer to the original label, in ascending UTF-8 byte order.

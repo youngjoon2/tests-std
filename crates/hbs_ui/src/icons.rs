@@ -254,10 +254,11 @@ impl Icon {
         }
     }
 
-    /// Status and diagnostic glyphs use a smaller size and still supply the SVG paint color.
+    /// A glyph beside body or secondary words (a status item, a diagnostic count, a tree row):
+    /// the small icon step ([`crate::metrics::IconSize::Small`]).
     pub fn draw_status(self, theme: Theme, token: Token, metrics: UiMetrics) -> Svg {
         self.draw(theme, token, metrics)
-            .size(px(metrics.rem_pixels(0.85)))
+            .size(px(metrics.row_icon_size()))
     }
 
     /// Color is selected by semantic token, size by validated UI metrics.

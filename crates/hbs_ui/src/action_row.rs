@@ -30,7 +30,7 @@ pub fn action_row(
         .min_w_0()
         .min_h(px(style.metrics.row_height()))
         .px(px(style.metrics.padding()))
-        .gap(px(style.metrics.rem_pixels(0.7)))
+        .gap(style.metrics.gap(crate::metrics::Space::Gap))
         .relative()
         .border_1()
         .border_color(theme.color(Token::BorderTransparent))

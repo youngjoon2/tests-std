@@ -411,7 +411,7 @@ impl NewProjectWizard {
     ) -> Input {
         if field.picks() {
             let combo =
-                cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Content, tab, window, cx));
+                cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Ui, tab, window, cx));
             let input = combo.read(cx).input();
             let sub = cx.subscribe_in(&combo, window, move |w, combo, event, window, cx| {
                 w.pick_event(field, combo, event, window, cx)
@@ -427,7 +427,7 @@ impl NewProjectWizard {
             }
         } else {
             let input =
-                cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab, window, cx));
+                cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, tab, window, cx));
             let sub = cx.subscribe(&input, |w, _, event: &TextInputEvent, cx| match event {
                 TextInputEvent::Cancelled => w.cancel(cx),
                 TextInputEvent::Rejected(error) => w.input_rejected(*error, cx),

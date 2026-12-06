@@ -12,9 +12,12 @@ use gpui::{
 use std::{cell::RefCell, rc::Rc};
 
 // T071 decision 5, ST-3: UI-font-relative targets, readable content beneath an
-// overlay, and a grabbable minimum even for 50,000 rows. Borders remain 1 DIP.
-const HIT_REM: f32 = 0.5;
-const THICKNESS_REM: f32 = 0.375;
+// overlay, and a grabbable minimum even for 50,000 rows. Borders remain 1 DIP. The target and
+// the thumb are spacing steps (review L22, package UXR-VIS): a 12-DIP target as wide as the
+// start line, an 8-DIP thumb centred in it, so the thumb keeps two DIP from the edge and a
+// region's border line under that edge stays visible beside it.
+const HIT: crate::metrics::Space = crate::metrics::Space::Inset;
+const THICKNESS: crate::metrics::Space = crate::metrics::Space::Gap;
 const MIN_THUMB_REM: f32 = 2.;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -213,8 +216,9 @@ impl Geometry {
         if cross_length <= 0. || !cross_length.is_finite() {
             return None;
         }
-        let hit = (rem * HIT_REM).min(cross_length);
-        let thickness = (rem * THICKNESS_REM).min(hit);
+        let hit = HIT.at(rem).min(cross_length);
+        let thickness = THICKNESS.at(rem).min(hit);
+        let margin = (hit - thickness) / 2.;
         let length = (viewport * (viewport / (viewport + maximum)))
             .max(rem * MIN_THUMB_REM)
             .min(viewport);
@@ -225,7 +229,12 @@ impl Geometry {
         Some(Self {
             track: axis.rect(start, cross_end - hit, viewport, hit),
             thumb_hit: axis.rect(thumb_start, cross_end - hit, length, hit),
-            thumb: axis.rect(thumb_start, cross_end - thickness, length, thickness),
+            thumb: axis.rect(
+                thumb_start,
+                cross_end - margin - thickness,
+                length,
+                thickness,
+            ),
             viewport,
             maximum,
             offset,

@@ -74,8 +74,8 @@ impl RenderOnce for DialogFrame {
         } else {
             style.language.label("Close  Esc", "닫기  Esc")
         };
-        let side = px(metrics.rem_pixels(1.15));
-        let gutter = px(metrics.rem_pixels(0.5));
+        let side = metrics.gap(crate::metrics::Space::Wide);
+        let gutter = metrics.gap(crate::metrics::Space::Gap);
         div()
             .id("dialog-frame")
             .flex()
@@ -106,7 +106,7 @@ impl RenderOnce for DialogFrame {
                     .justify_between()
                     .gap(gutter)
                     .px(side)
-                    .h(px(metrics.rem_pixels(2.3)))
+                    .h(px(metrics.height(crate::metrics::Height::Wide)))
                     .border_b_1()
                     .border_color(theme.color(Token::BorderVariant))
                     .child(crate::painted_text(self.title).font_weight(FontWeight::SEMIBOLD))
@@ -138,9 +138,7 @@ impl RenderOnce for DialogFrame {
                     .min_h_0()
                     .flex_shrink(1.)
                     .when(self.standalone, |body| body.flex_1().flex().flex_col())
-                    .when(!self.standalone, |body| {
-                        body.px(side).py(px(metrics.rem_pixels(1.)))
-                    })
+                    .when(!self.standalone, |body| body.px(side).py(side))
                     .child(self.body),
             )
             .child(

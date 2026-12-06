@@ -136,7 +136,6 @@ pub struct RunPanel {
     docked_tools: bool,
     /// The inspection of the run's halt (FX-LIVE), made in `show`; empty unless halted.
     inspection: crate::inspection::InspectionView,
-    inspect_widths: Option<(hbs_ui::UiLanguage, hbs_ui::metrics::UiMetrics, [f32; 5])>,
     summary_scroll: gpui::ScrollHandle,
     summary_bar: hbs_ui::scrollbar::Scrollbar,
     inspect_vertical_scroll: gpui::ScrollHandle,
@@ -295,7 +294,6 @@ pub fn create_run_panel(
             }),
             docked_tools: false,
             inspection: Default::default(),
-            inspect_widths: None,
             inspection_bar: hbs_ui::scrollbar::Scrollbar::new(
                 hbs_ui::scrollbar::ScrollAxis::Horizontal,
                 inspection_scroll.clone(),
@@ -699,9 +697,7 @@ impl RunPanel {
         });
         if self.inspection.readings != inspection.readings
             || self.inspection.unknown_targets != inspection.unknown_targets
-        {
-            self.inspect_widths = None;
-        }
+        {}
         self.inspection = inspection;
         // The person line asked now (FX-ASK2), its time left on the model's clock; or, while
         // none is asked, how the last line ended without the person's answer (FX-ASK3).
@@ -1063,20 +1059,24 @@ impl RunPanel {
     fn toolbar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let lang = self.appearance.read(cx).snapshot().language;
         let d = self.frame.debug.as_ref();
-        let mut bar = div().flex().items_center();
+        // The state the header shows comes first and the actions after it (review L11): a
+        // narrow header hides whole actions from the end, never the state, and every action is
+        // also in the panel's More menu (the Debug menu's commands, Stop and Rerun last).
+        let style = self.appearance.read(cx).snapshot();
+        let separator = || {
+            div()
+                .w(gpui::px(style.metrics.line()))
+                .h(gpui::px(style.metrics.icon_size()))
+                .mx(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+                .bg(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+        };
+        let mut bar = style.header_tools();
+        bar = bar.children(self.toolbar_state(cx)).child(separator());
         if self.replay_frame.is_some() {
             bar = bar.children(self.replay_toolbar(cx));
         } else {
             bar = bar.children(self.debug_toolbar(cx));
         }
-        let style = self.appearance.read(cx).snapshot();
-        let separator = || {
-            div()
-                .w(gpui::px(1.))
-                .h(style.metrics.scaled_px(16.))
-                .mx(style.metrics.scaled_px(4.))
-                .bg(style.theme.color(hbs_ui::theme::Token::BorderVariant))
-        };
         bar = bar.child(separator());
         let drawn = d
             .filter(|_| self.run_in_progress())
@@ -1128,9 +1128,15 @@ impl RunPanel {
                 }),
             );
         }
-        bar = bar.child(separator());
+        bar.into_any_element()
+    }
+    /// The run's state in the header: the walk's or the debug position, or the run's state word.
+    fn toolbar_state(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let lang = self.appearance.read(cx).snapshot().language;
+        let d = self.frame.debug.as_ref();
+        let mut bar: Vec<gpui::AnyElement> = Vec::new();
         if let Some(replay) = &self.replay_frame {
-            bar = bar.child(crate::status_label(
+            bar.push(crate::status_label(
                 lang,
                 replay.position.clone(),
                 if replay.stale {
@@ -1142,7 +1148,7 @@ impl RunPanel {
                 true,
             ));
         } else if let Some(debug) = d {
-            bar = bar.child(crate::status_label(
+            bar.push(crate::status_label(
                 lang,
                 debug.position.clone(),
                 if self.clock.is_some()
@@ -1155,7 +1161,7 @@ impl RunPanel {
                 &self.appearance,
                 true,
             ));
-            bar = bar.children(
+            bar.extend(
                 debug
                     .bench_power
                     .iter()
@@ -1168,15 +1174,16 @@ impl RunPanel {
                 self.frame.status.as_deref().unwrap_or(
                     hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()),
                 );
-            bar = bar.child(crate::status_label(
+            // A run's state at rest, 「진행 중인 실행 없음」 and the like, is neutral, not the
+            // accent (review L16, ADR 0052 decision 5); the words and the icon stay.
+            bar.push(crate::rest_chip(
                 lang,
                 state.to_owned(),
                 Icon::Info,
                 &self.appearance,
-                true,
             ));
         }
-        bar.into_any_element()
+        bar
     }
 }
 impl Render for RunPanel {
@@ -1241,7 +1248,7 @@ impl Render for RunPanel {
             .and_then(|r| r.request.profile_chain.first())
             .and_then(|p| p.path.file_name())
             .and_then(|n| n.to_str());
-        let key_width = gpui::px(58.);
+        let key_width = hbs_ui::metrics::KeyWidth::Short;
         let run = style
             .section(lang.label("Run", "실행"))
             .child(
@@ -1259,14 +1266,17 @@ impl Render for RunPanel {
                             }),
                         )
                         .children(active_profile.map(|p| {
-                            div().min_w(style.metrics.scaled_px(48.)).flex_1().child(
-                                hbs_ui::TruncatedLabel::new(
-                                    "run-profile-name",
-                                    format!(" · {}", p.strip_suffix(".dut.toml").unwrap_or(p)),
-                                    self.appearance.clone(),
+                            div()
+                                .min_w(style.metrics.scaled_px(PROFILE_NAME_MIN_WIDTH))
+                                .flex_1()
+                                .child(
+                                    hbs_ui::TruncatedLabel::new(
+                                        "run-profile-name",
+                                        format!(" · {}", p.strip_suffix(".dut.toml").unwrap_or(p)),
+                                        self.appearance.clone(),
+                                    )
+                                    .with_tooltip(p.to_owned()),
                                 )
-                                .with_tooltip(p.to_owned()),
-                            )
                         })),
                     key_width,
                 ),
@@ -1311,20 +1321,39 @@ impl Render for RunPanel {
                         .debug_selector(move || format!("run-plan-row:{key} · {clock}")),
                 )
             });
-        let run = run.children(self.positions.iter().enumerate().map(|(i, row)| {
-            let position = row.full.clone();
-            style
-                .section_row_with_label_width(
-                    row.axis.clone(),
-                    hbs_ui::TruncatedLabel::new(
-                        ("run-position", i),
-                        row.place.clone(),
-                        self.appearance.clone(),
-                    )
-                    .with_tooltip(row.full.clone()),
-                    key_width,
-                )
-                .debug_selector(move || format!("run-position:{position}"))
+        // Places on one axis share one key with a line each (review L9); every place keeps its
+        // words and its selector.
+        let mut groups: Vec<(SharedString, Vec<(usize, &PositionRow)>)> = Vec::new();
+        for (i, row) in self.positions.iter().enumerate() {
+            match groups.last_mut() {
+                Some((axis, rows)) if *axis == row.axis => rows.push((i, row)),
+                _ => groups.push((row.axis.clone(), vec![(i, row)])),
+            }
+        }
+        let run = run.children(groups.into_iter().map(|(axis, rows)| {
+            style.section_row_with_label_width(
+                axis,
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .children(rows.into_iter().map(|(i, row)| {
+                        let position = row.full.clone();
+                        div()
+                            .debug_selector(move || format!("run-position:{position}"))
+                            .min_w_0()
+                            .flex()
+                            .child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("run-position", i),
+                                    row.place.clone(),
+                                    self.appearance.clone(),
+                                )
+                                .with_tooltip(row.full.clone()),
+                            )
+                    })),
+                key_width,
+            )
         }));
         let profile_row = |index, file: &str, state: SharedString, icon, width| {
             let name = file.strip_suffix(".dut.toml").unwrap_or(file).to_owned();
@@ -1355,8 +1384,8 @@ impl Render for RunPanel {
                 } else {
                     d.child(
                         div()
-                            .min_h(gpui::px(style.metrics.rem_pixels(2.3)))
-                            .px(style.metrics.scaled_px(10.))
+                            .min_h(gpui::px(style.metrics.section_row_height()))
+                            .px(style.section_text_inset())
                             .flex()
                             .items_center()
                             .child(
@@ -1376,9 +1405,9 @@ impl Render for RunPanel {
         let summary = div()
             .relative()
             .debug_selector(|| "run-summary-column".into())
-            .w(gpui::relative(0.33))
-            .min_w(style.metrics.scaled_px(257.))
-            .max_w(gpui::px(style.metrics.rem_pixels(32.)))
+            .w(gpui::relative(SUMMARY_SHARE))
+            .min_w(style.metrics.scaled_px(SUMMARY_MIN_WIDTH))
+            .max_w(gpui::px(style.metrics.rem_pixels(SUMMARY_MAX_WIDTH_REM)))
             .min_h_0()
             .child(
                 div()
@@ -1386,19 +1415,20 @@ impl Render for RunPanel {
                     .size_full()
                     .track_scroll(&self.summary_scroll)
                     .overflow_y_scroll()
-                    .child(run)
-                    .child(profiles)
-                    .children(self.started_by.iter().map(|(text, icon)| {
-                        crate::label(lang, text.clone(), *icon, &self.appearance)
-                    }))
-                    .children(self.end_summary.iter().map(|(text, icon)| {
-                        crate::label(lang, text.clone(), *icon, &self.appearance)
-                    }))
+                    // The mock's inset and gaps around the sections (review L9), then the
+                    // status lines under them in the one form of the kit (review L10).
+                    .child(style.section_stack().child(run).child(profiles))
                     .children(
-                        self.frame
-                            .message
-                            .clone()
-                            .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
+                        self.started_by
+                            .iter()
+                            .chain(self.end_summary.iter())
+                            .map(|(text, icon)| {
+                                crate::label(lang, text.clone(), *icon, &self.appearance)
+                            })
+                            .chain(self.frame.message.clone().map(|text| {
+                                crate::label(lang, text, Icon::Warning, &self.appearance)
+                            }))
+                            .map(|line| style.status_line().child(line)),
                     ),
             )
             .child(self.summary_bar.element(style));
@@ -1495,8 +1525,8 @@ impl Render for RunPanel {
                             .track_scroll(&self.inspect_vertical_scroll)
                             .flex()
                             .flex_col()
-                            .gap(style.metrics.scaled_px(5.))
-                            .pb(style.metrics.scaled_px(8.))
+                            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+                            .pb(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
@@ -1565,3 +1595,11 @@ impl Render for RunPanel {
             .into_any_element()
     }
 }
+
+/// The summary column's share of the panel, the mock's (39 %), its least width at the default UI
+/// size and its greatest in rem: column widths, not spacing steps.
+const SUMMARY_SHARE: f32 = 0.39;
+const SUMMARY_MIN_WIDTH: f32 = 257.;
+const SUMMARY_MAX_WIDTH_REM: f32 = 32.;
+/// The least width of the profile's name in the Kind row before it wraps, at the default UI size.
+const PROFILE_NAME_MIN_WIDTH: f32 = 48.;

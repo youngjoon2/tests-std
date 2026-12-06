@@ -140,9 +140,12 @@ impl Shell {
             .min_w_0()
             .flex_shrink_0()
             .items_center()
-            .px(px(metrics.padding()))
-            .gap(px(metrics.space()))
-            .h(px(metrics.tab_height()))
+            // The path stands on the start line of the center region, under the tab labels
+            // (review L2).
+            .pl(metrics.start_line())
+            .pr(metrics.gap(hbs_ui::metrics::Space::Gap))
+            .gap(metrics.gap(hbs_ui::metrics::Space::Gap))
+            .h(px(metrics.header_height()))
             .overflow_hidden()
             .bg(style.theme.color(Token::ToolbarBackground));
         let mut choices = style.segment_group().flex_shrink_0();

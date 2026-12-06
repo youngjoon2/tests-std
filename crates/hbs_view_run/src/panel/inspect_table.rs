@@ -1,40 +1,20 @@
 use super::RunPanel;
-use gpui::{Div, Pixels, SharedString, Window, div, prelude::*, px, relative};
-use hbs_ui::{
-    TruncatedLabel, UiStyle,
-    metrics::{CODE_FONT_FAMILY, FONT_FAMILY},
-    theme::Token,
-};
+use gpui::{Div, SharedString, Window, div, prelude::*, px};
+use hbs_ui::{TruncatedLabel, UiStyle, theme::Token};
 
-/// Only the bounded halt sample is shown here. An arbitrary user value may elide at the
-/// cap; its full reading stays in the tooltip. Shorter fields keep their natural widths.
-fn text_width(
-    text: &SharedString,
-    family: &'static str,
-    size: Pixels,
-    cap: Pixels,
-    window: &Window,
-) -> Pixels {
-    if text.chars().nth(128).is_some() {
-        return cap;
-    }
-    let run = gpui::TextRun {
-        len: text.len(),
-        font: gpui::font(family),
-        ..Default::default()
-    };
-    px(f32::from(
-        window
-            .text_system()
-            .shape_line(text.clone(), size, &[run], None)
-            .width,
-    )
-    .ceil())
-    .min(cap)
-}
+/// The fixed columns of the readings table at the default UI size (review L13): reading,
+/// origin, source and clock keep their width whatever the values are, and the value column takes
+/// the rest, so a stop with a longer value moves no column. A longer word in a fixed column ends
+/// in an ellipsis with the whole reading in the tooltip. Column widths, not spacing steps.
+const READING_WIDTH: f32 = 160.;
+const ORIGIN_WIDTH: f32 = 96.;
+const SOURCE_WIDTH: f32 = 112.;
+const CLOCK_WIDTH: f32 = 96.;
+/// The value column's least width before the table scrolls sideways.
+const VALUE_MIN_WIDTH: f32 = 96.;
 
 impl RunPanel {
-    pub(super) fn inspect_table(&mut self, style: UiStyle, window: &Window) -> Div {
+    pub(super) fn inspect_table(&mut self, style: UiStyle, _window: &Window) -> Div {
         let lang = style.language;
         let headers = [
             lang.label("Reading", "읽기"),
@@ -44,63 +24,35 @@ impl RunPanel {
             lang.label("Clock", "시계"),
         ];
         let metrics = style.metrics;
-        let gap = metrics.scaled_px(9.);
+        let gap = metrics.gap(hbs_ui::metrics::Space::Gap);
         let unknown: SharedString = lang.label("Unknown", "알 수 없음").into();
-        let widths = if let Some((_, _, widths)) = self
-            .inspect_widths
-            .filter(|(l, m, _)| *l == lang && *m == metrics)
-        {
-            widths
-        } else {
-            let cap = px(metrics.rem_pixels(28.));
-            let body = px(metrics.body_size());
-            let mut widths = headers.map(|h| {
-                text_width(
-                    &h.into(),
-                    FONT_FAMILY,
-                    px(metrics.secondary_size()),
-                    cap,
-                    window,
-                )
-            });
-            for reading in &self.inspection.readings {
-                for (j, text) in reading.iter().enumerate() {
-                    let (family, size) = if j == 1 {
-                        (CODE_FONT_FAMILY, px(metrics.content_font_size()))
-                    } else {
-                        (FONT_FAMILY, body)
-                    };
-                    widths[j] = widths[j].max(text_width(text, family, size, cap, window));
-                }
+        let fixed = [
+            metrics.scaled_px(READING_WIDTH),
+            metrics.scaled_px(VALUE_MIN_WIDTH),
+            metrics.scaled_px(ORIGIN_WIDTH),
+            metrics.scaled_px(SOURCE_WIDTH),
+            metrics.scaled_px(CLOCK_WIDTH),
+        ];
+        let total = fixed.iter().map(|w| f32::from(*w)).sum::<f32>();
+        let cell = |j: usize| {
+            let cell = div()
+                .debug_selector(move || format!("inspect-column-{j}"))
+                .min_w_0()
+                .pr(gap);
+            if j == 1 {
+                cell.flex_1()
+            } else {
+                cell.flex_none().w(fixed[j])
             }
-            if !self.inspection.unknown_targets.is_empty() {
-                for j in [1, 2, 3, 4] {
-                    let text = if j == 3 {
-                        &self.inspection.target_source
-                    } else {
-                        &unknown
-                    };
-                    widths[j] = widths[j].max(text_width(text, FONT_FAMILY, body, cap, window));
-                }
-            }
-            for (_, key) in &self.inspection.unknown_targets {
-                widths[0] = widths[0].max(text_width(key, FONT_FAMILY, body, cap, window));
-            }
-            // A gutter between each pair plus one DIP for independent layout/painter rounding.
-            let widths = widths.map(|width| f32::from(width + gap + px(1.)));
-            self.inspect_widths = Some((lang, metrics, widths));
-            widths
         };
-        let total = widths.iter().sum::<f32>();
-        let cell = |j: usize| div().min_w_0().w(relative(widths[j] / total)).pr(gap);
+        // The rows carry no rules of their own, so the rules of the summary column beside the
+        // table are the only horizontal lines of the panel (review L9).
         let row = || {
             div()
                 .flex()
                 .items_center()
                 .w_full()
                 .h(px(metrics.row_height()))
-                .border_b_1()
-                .border_color(style.theme.color(Token::BorderVariant))
         };
         let table = div()
             .w_full()
@@ -170,7 +122,7 @@ impl RunPanel {
                     .w_full()
                     .overflow_x_scroll()
                     .track_scroll(&self.inspection_scroll)
-                    .pb(px(metrics.rem_pixels(0.5)))
+                    .pb(metrics.gap(hbs_ui::metrics::Space::Gap))
                     .child(table),
             )
             .child(self.inspection_bar.element(style))

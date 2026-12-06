@@ -906,9 +906,10 @@ impl Tree {
     fn render_rows(
         &mut self,
         range: Range<usize>,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let focused = self.focus.contains_focused(window, cx);
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
@@ -972,16 +973,12 @@ impl Tree {
                         | TreeDetailStyle::Accent
                         | TreeDetailStyle::Status { .. }
                 );
-            let mut row_height = if section {
-                metrics.rem_pixels(1.85)
+            // Code labels are body size (review L1), so every row is its declared step.
+            let row_height = if section {
+                metrics.header_height()
             } else {
                 source.row_height().pixels(metrics)
             };
-            if matches!(label_style, TreeLabelStyle::Code(_)) {
-                // A large content font grows the row to its label's line box.
-                row_height =
-                    row_height.max(metrics.content_font_size() * crate::label_text::LINE_HEIGHT);
-            }
             let is_selected = selected == Some(index);
             let is_marked = marks
                 .as_ref()
@@ -1001,7 +998,8 @@ impl Tree {
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .size(px(metrics.icon_size()));
+                .w(px(metrics.chevron_slot()))
+                .h(px(metrics.row_icon_slot()));
             if let Some(open) = expanded {
                 // The shape tells the state: down when expanded, right when collapsed. The
                 // glyph is the mock's muted 0.85 rem chevron, centred in the row's icon slot.
@@ -1039,9 +1037,15 @@ impl Tree {
                 .flex()
                 .items_center()
                 .gap(px(metrics.space()))
-                .pl(px(
-                    metrics.padding() + metrics.rem_pixels(f32::from(visual_depth))
-                ))
+                // Depth 0 puts the icon or words on the region's start line: after the chevron
+                // slot and the row gap, or at the start line itself in a row without that slot
+                // (review L2, L25). Each level adds one indent (review L23).
+                .pl(px(metrics.tree_indent() * f32::from(visual_depth)
+                    + if chevron_slot {
+                        0.
+                    } else {
+                        f32::from(metrics.start_line())
+                    }))
                 .pr(px(metrics.padding()))
                 .bg(if is_selected || is_marked {
                     style.selected_row_color()
@@ -1072,7 +1076,7 @@ impl Tree {
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(px(metrics.icon_size()))
+                            .size(px(metrics.row_icon_slot()))
                             .children(row.icon.map(|icon| {
                                 row_glyph(icon, icon_color.unwrap_or(Token::Icon), theme, metrics)
                                     .debug_selector(move || format!("tree-icon-{index}"))
@@ -1229,7 +1233,7 @@ impl Tree {
                         // The shared row gap also separates chevrons and icons. Only a note
                         // receives the extra space between its text and the name.
                         part.flex_1()
-                            .ml(metrics.scaled_px(11.) - px(metrics.space()))
+                            .ml(metrics.gap(crate::metrics::Space::Gap) - px(metrics.space()))
                     })
                     .min_w_0()
                     .flex()
@@ -1266,6 +1270,23 @@ impl Tree {
                     ),
                 );
             }
+            // Indent guides (review L23): a line under each ancestor's chevron, so a deep row
+            // reads its depth. Section bands have none.
+            if !section {
+                for level in 0..visual_depth {
+                    element = element.child(
+                        div()
+                            .debug_selector(move || format!("tree-guide-{index}-{level}"))
+                            .absolute()
+                            .top_0()
+                            .h_full()
+                            .left(px(metrics.tree_indent() * f32::from(level)
+                                + metrics.chevron_slot() / 2.))
+                            .w(px(metrics.line()))
+                            .bg(theme.color(Token::BorderVariant)),
+                    );
+                }
+            }
             let label = row.as_ref().map(|r| r.label.clone());
             let detail = row.as_ref().and_then(|r| r.detail.clone());
             let icon = row.as_ref().and_then(|r| r.icon);
@@ -1289,8 +1310,10 @@ impl Tree {
                             rules.border_widths.right = px(0.);
                             window.paint_quad(rules);
                         }
+                        // The focus line marks the selection of the focused tree only; another
+                        // tree's selection keeps its background (review L14).
                         if is_selected || is_marked {
-                            style.paint_selected_row_outline(bounds, window);
+                            style.paint_selected_row_outline(bounds, focused, window);
                         }
                         painted.borrow_mut().rows.push(TreeRowFrame {
                             index,
@@ -1314,7 +1337,7 @@ impl Tree {
             elements.push(if section && index > 0 {
                 div()
                     .w_full()
-                    .pt(px(metrics.rem_pixels(6. / 14.)))
+                    .pt(metrics.gap(crate::metrics::Space::Gap))
                     .child(element)
                     .into_any_element()
             } else {
@@ -1354,14 +1377,6 @@ impl Render for Tree {
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.body_size()))
             .line_height(px(metrics.body_size()))
-            .border(px(metrics.line()))
-            .border_color(theme.color(
-                if self.focus.is_focused(window) && window.last_input_was_keyboard() {
-                    Token::BorderFocused
-                } else {
-                    Token::BorderTransparent
-                },
-            ))
             .on_key_down(cx.listener(Self::on_key))
             .child(
                 canvas(
@@ -1375,15 +1390,7 @@ impl Render for Tree {
             );
         root = if count == 0 {
             self.scrollbar.clear();
-            root.child(
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(theme.color(Token::TextMuted))
-                    .child(self.empty_label.clone()),
-            )
+            root.child(style.empty_state(self.empty_label.clone()))
         } else {
             let list = if let Some(state) = &self.sections {
                 gpui::list(
@@ -1408,7 +1415,21 @@ impl Render for Tree {
             };
             root.child(list).child(self.scrollbar.element(style))
         };
-        root
+        // The keyboard focus of the tree's region, drawn over the rows so it takes no layout
+        // space: the rows keep the region's start line.
+        let keyboard_focus = self.focus.is_focused(window) && window.last_input_was_keyboard();
+        root.when(keyboard_focus, |root| {
+            root.child(
+                div()
+                    .debug_selector(|| "tree-focus-ring".into())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .border(px(metrics.line()))
+                    .border_color(theme.color(Token::BorderFocused)),
+            )
+        })
     }
 }
 

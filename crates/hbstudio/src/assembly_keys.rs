@@ -779,6 +779,26 @@ impl Assembly {
             titles: self.keys.titles.clone(),
         };
         shell.update(cx, |shell, cx| shell.set_key_table(keys, cx));
+        // The welcome page's action rows end in their keys from the same table (review L28):
+        // the user's key file applied, nothing for the action without a command.
+        if let Some(welcome) = self.welcome_view() {
+            let shown = |id: &str| {
+                let id = ActionId::new(id)?;
+                self.registered
+                    .table
+                    .shown_key(&self.keys.catalog, &id, KeyContext::Shell)
+                    .map(|keys| SharedString::from(hbs_ui::key_label(&keys.canonical())))
+            };
+            let keys = hbs_view_welcome::WelcomeAction::ALL.map(|action| match action {
+                hbs_view_welcome::WelcomeAction::OpenFolder => shown(crate::COMMAND_OPEN_FOLDER),
+                hbs_view_welcome::WelcomeAction::NewProject => {
+                    shown(super::commands::newprj::COMMAND_NEW_PROJECT)
+                }
+                hbs_view_welcome::WelcomeAction::SetUpBench => shown(crate::COMMAND_BENCH_SETUP),
+                hbs_view_welcome::WelcomeAction::OpenExample => None,
+            });
+            welcome.update(cx, |welcome, cx| welcome.set_keys(keys, cx));
+        }
         // The run panel's stop and rerun buttons show their keys from the same table (judgment
         // J153).
         if let Some(panel) = self.run_panel() {

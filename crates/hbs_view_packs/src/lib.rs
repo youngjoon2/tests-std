@@ -69,7 +69,7 @@ fn icon_row(
         .flex_1()
         .min_w_0()
         .items_center()
-        .gap_1()
+        .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
         .when_some(icon, |row, icon| {
             let token = match icon {
                 Icon::Warning => hbs_ui::theme::Token::Warning,
@@ -93,7 +93,7 @@ fn key_column(i: usize, style: hbs_ui::UiStyle, content: gpui::AnyElement) -> gp
         .flex_1()
         .min_w_0()
         .items_center()
-        .px(style.metrics.scaled_px(10.))
+        .px(style.section_text_inset())
         .child(
             div()
                 .debug_selector(move || format!("pack-detail-line-{i}"))
@@ -294,7 +294,7 @@ impl PacksPanel {
                                 .with_tooltip(text.clone())
                                 .into_any_element()
                             },
-                            gpui::px(90.),
+                            hbs_ui::metrics::KeyWidth::Narrow,
                         )
                         .into_any_element(),
                     // A line without a key stands at the key column of the rows above, the
@@ -305,7 +305,7 @@ impl PacksPanel {
                         div()
                             .flex()
                             .items_center()
-                            .gap(style.metrics.scaled_px(5.))
+                            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
                             .child(Icon::Info.draw(
                                 style.theme,
                                 hbs_ui::theme::Token::TextMuted,
@@ -913,8 +913,8 @@ impl Render for PacksPanel {
                         div()
                             .px(gpui::px(style.metrics.space()))
                             .flex_grow(1.)
-                            .flex_basis(style.metrics.scaled_px(265.))
-                            .min_h(style.metrics.scaled_px(70.))
+                            .flex_basis(style.metrics.scaled_px(LIST_BASIS))
+                            .min_h(style.metrics.scaled_px(LIST_MIN_HEIGHT))
                             .min_w_0()
                             .flex()
                             .flex_col()
@@ -924,8 +924,8 @@ impl Render for PacksPanel {
                         style
                             .section(heading)
                             .flex_grow(1.)
-                            .flex_basis(style.metrics.scaled_px(375.))
-                            .min_h(style.metrics.scaled_px(155.))
+                            .flex_basis(style.metrics.scaled_px(DETAILS_BASIS))
+                            .min_h(style.metrics.scaled_px(DETAILS_MIN_HEIGHT))
                             .min_w_0()
                             .border_l_1()
                             .border_color(style.theme.color(hbs_ui::theme::Token::Border))
@@ -935,5 +935,41 @@ impl Render for PacksPanel {
                             .child(div().min_h_0().flex_1().child(self.details.clone())),
                     ),
             )
+    }
+}
+
+/// The pack list's and the details' flex bases and least heights at the default UI size: the
+/// widths at which the two wrap and the heights under which they scroll, not spacing steps.
+const LIST_BASIS: f32 = 265.;
+const LIST_MIN_HEIGHT: f32 = 70.;
+const DETAILS_BASIS: f32 = 375.;
+const DETAILS_MIN_HEIGHT: f32 = 155.;
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_packs_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // the pack list's wrapping width
+                "LIST_BASIS",
+                // the pack list's least height
+                "LIST_MIN_HEIGHT",
+                // the details' wrapping width
+                "DETAILS_BASIS",
+                // the details' least height
+                "DETAILS_MIN_HEIGHT",
+                // the id field's width
+                "ID_FIELD_BASIS",
+                // the id field's least width
+                "ID_FIELD_MIN_WIDTH",
+            ],
+        );
+        assert_eq!(checked, Ok(()));
     }
 }

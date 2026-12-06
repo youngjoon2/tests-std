@@ -367,9 +367,8 @@ impl ApprovalDialog {
             )
         });
         let expiration =
-            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, 1, window, cx));
-        let bundle =
-            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, 2, window, cx));
+            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, 1, window, cx));
+        let bundle = cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, 2, window, cx));
         for input in [&expiration, &bundle] {
             cx.subscribe(input, |_, _, event: &hbs_ui::TextInputEvent, cx| {
                 if matches!(event, hbs_ui::TextInputEvent::Cancelled) {
@@ -689,7 +688,7 @@ impl Render for ApprovalDialog {
                 [lang.label("Software cannot provide an emergency stop.",SAFETY_NOTICE),lang.label("If the host stops or the process tree is terminated, only the instrument watchdog and OVP/OCP remain active.",HARDWARE_NOTICE)]
                     .map(|notice| div().debug_selector(move || notice.into()).child(notice)),
             )
-            .child(div().h(style.metrics.scaled_px(250.)).child(self.tree.clone()));
+            .child(div().h(style.metrics.scaled_px(APPROVAL_LIST_HEIGHT)).child(self.tree.clone()));
         if self.purpose == ApprovalPurpose::Permit {
             // The kit's toggle (package AIC-TGL): the name stays, the switch shows the state.
             let label = lang.label(
@@ -927,7 +926,12 @@ impl ConnectionReview {
 impl Render for ConnectionReview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .h(px(self.look.read(cx).snapshot().metrics.rem_pixels(20.)))
+            .h(px(self
+                .look
+                .read(cx)
+                .snapshot()
+                .metrics
+                .rem_pixels(CONNECTION_LIST_HEIGHT_REM)))
             .child(self.tree.clone())
     }
 }
@@ -935,3 +939,9 @@ impl Render for ConnectionReview {
 #[cfg(all(test, feature = "fixtures"))]
 #[path = "../tests/approval/mod.rs"]
 mod tests;
+
+/// The device list's height in the approval dialog at the default UI size: a list height, not
+/// a spacing step.
+const APPROVAL_LIST_HEIGHT: f32 = 250.;
+/// The connection review's list height in rem: a list height, not a spacing step.
+const CONNECTION_LIST_HEIGHT_REM: f32 = 20.;

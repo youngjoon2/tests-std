@@ -228,14 +228,17 @@ pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElemen
             for tick in ticks.iter() {
                 let x = bounds.left() + bounds.size.width * (f32::from(*tick) / f32::from(TRACK));
                 window.paint_quad(fill(
-                    Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)),
+                    Bounds::new(
+                        point(x, bounds.top()),
+                        size(px(style.metrics.line()), bounds.size.height),
+                    ),
                     color,
                 ));
             }
             window.paint_quad(fill(
                 Bounds::new(
-                    point(end, bounds.bottom() - px(1.)),
-                    size(bounds.right() - end, px(1.)),
+                    point(end, bounds.bottom() - px(style.metrics.line())),
+                    size(bounds.right() - end, px(style.metrics.line())),
                 ),
                 color,
             ));
@@ -306,22 +309,25 @@ fn timeout_limit(origin: u16, end: u16, style: UiStyle) -> AnyElement {
         |_, _, _| {},
         move |bounds, _, window, _| {
             let start = bounds.left() + bounds.size.width * (f32::from(origin) / f32::from(TRACK));
-            let stop =
-                bounds.left() + bounds.size.width * (f32::from(end) / f32::from(TRACK)) - px(1.);
+            let stop = bounds.left() + bounds.size.width * (f32::from(end) / f32::from(TRACK))
+                - px(style.metrics.line());
             let middle = bounds.top() + bounds.size.height * 0.5;
             let color = style.theme.color(Token::SyntaxNumber);
             let mut x = start;
-            while x + style.metrics.scaled_px(2.) <= stop {
+            while x + style.metrics.scaled_px(DASH) <= stop {
                 window.paint_quad(fill(
-                    Bounds::new(point(x, middle), size(style.metrics.scaled_px(2.), px(1.))),
+                    Bounds::new(
+                        point(x, middle),
+                        size(style.metrics.scaled_px(DASH), px(style.metrics.line())),
+                    ),
                     color,
                 ));
-                x += style.metrics.scaled_px(5.);
+                x += style.metrics.scaled_px(DASH_PITCH);
             }
             window.paint_quad(fill(
                 Bounds::new(
-                    point(stop, middle - style.metrics.scaled_px(4.)),
-                    size(px(1.), style.metrics.scaled_px(8.)),
+                    point(stop, middle - style.metrics.scaled_px(END_TICK) * 0.5),
+                    size(px(style.metrics.line()), style.metrics.scaled_px(END_TICK)),
                 ),
                 color,
             ));
@@ -372,14 +378,14 @@ pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
         .debug_selector(|| "diagram-legend".into())
         .min_w_0()
         .flex_grow(1.)
-        .flex_basis(style.metrics.scaled_px(385.))
+        .flex_basis(style.metrics.scaled_px(LEGEND_BASIS))
         .max_w_full()
         .overflow_y_scroll()
         .flex()
         .flex_wrap()
         .justify_end()
-        .gap_x(style.metrics.scaled_px(14.))
-        .gap_y(style.metrics.scaled_px(6.))
+        .gap_x(style.metrics.gap(hbs_ui::metrics::Space::Inset))
+        .gap_y(style.metrics.gap(hbs_ui::metrics::Space::Tight))
         .text_size(px(style.metrics.secondary_size()))
         .text_color(style.theme.color(Token::TextMuted))
         .children(
@@ -421,13 +427,13 @@ pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
                 div()
                     .flex()
                     .items_center()
-                    .gap(style.metrics.scaled_px(6.))
+                    .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                     .child(
                         div()
                             .flex_none()
                             .relative()
-                            .w(style.metrics.scaled_px(18.))
-                            .h(style.metrics.scaled_px(9.))
+                            .w(style.metrics.scaled_px(SAMPLE_WIDTH))
+                            .h(style.metrics.scaled_px(SAMPLE_HEIGHT))
                             .child(sample),
                     )
                     .child(hbs_ui::painted_text(words))
@@ -469,7 +475,7 @@ fn glyph(
                 && s.lead
             {
                 let place = |n| bounds.size.width * (f32::from(n) / f32::from(TRACK));
-                let h = style.metrics.scaled_px(11.);
+                let h = style.metrics.scaled_px(WINDOW_BAR);
                 hbs_ui::lane::LeadHatch::Window.paint(
                     Bounds::new(
                         point(x + place(s.start), bounds.center().y - h * 0.5),
@@ -710,3 +716,15 @@ mod tests {
         assert_eq!(super::axis_words(UiLanguage::Korean, &plain).1, None);
     }
 }
+
+/// Marks of the diagram at the default UI size: the dash and its pitch of an unknown length, the
+/// tick at its end, a legend sample's box and a window bar's height. Mark geometry, not spacing
+/// steps.
+const DASH: f32 = 2.;
+const DASH_PITCH: f32 = 5.;
+const END_TICK: f32 = 8.;
+const SAMPLE_WIDTH: f32 = 18.;
+const SAMPLE_HEIGHT: f32 = 9.;
+const WINDOW_BAR: f32 = 11.;
+/// The legend's flex basis, the width at which it wraps under the chain.
+const LEGEND_BASIS: f32 = 385.;

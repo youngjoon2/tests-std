@@ -365,7 +365,7 @@ impl CommandView {
                         self.appearance.clone(),
                     )
                     .code(),
-                    gpui::px(84.),
+                    hbs_ui::metrics::KeyWidth::Narrow,
                 )
                 .h_full()
                 .min_h_0()
@@ -431,7 +431,7 @@ impl CommandView {
                     let appearance = self.appearance.clone();
                     let tab_index = self.tab_index + 2 + field as isize * 2;
                     let input = cx.new(|cx| {
-                        TextInput::new(appearance, InputTextStyle::Content, tab_index, window, cx)
+                        TextInput::new(appearance, InputTextStyle::Ui, tab_index, window, cx)
                     });
                     let subscription =
                         cx.subscribe_in(&input, window, move |view, input, event, window, cx| {

@@ -114,7 +114,7 @@ fn keys_and_type_text_send_each_key_and_run_the_pending_work(cx: &mut TestAppCon
 #[gpui::test]
 fn typed_and_pressed_text_reaches_the_focused_input_handler(cx: &mut TestAppContext) {
     let mut harness = Harness::new(cx, |appearance, window, cx| {
-        cx.new(|cx| TextInput::new(appearance, InputTextStyle::Content, 0, window, cx))
+        cx.new(|cx| TextInput::new(appearance, InputTextStyle::Ui, 0, window, cx))
     });
     harness.focus_part();
     harness.type_text("가a 😀");

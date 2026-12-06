@@ -52,7 +52,7 @@ impl Root {
                     if i == 0 {
                         InputTextStyle::Ui
                     } else {
-                        InputTextStyle::Content
+                        InputTextStyle::Ui
                     },
                     (i * 2) as isize,
                     window,

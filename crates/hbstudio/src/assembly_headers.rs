@@ -22,7 +22,21 @@ pub(super) fn run(parts: &WindowParts, cx: &mut App) -> PanelHeader {
     };
     header.more(move |cx| {
         let frame = panel.read(cx).frame();
-        let mut items = Vec::new();
+        // The header's Stop and Rerun last, as the Run menu runs them (review L11).
+        let mut items: Vec<PanelMenuItem> = [
+            (UiPhrase::new("Stop", "정지"), hbs_shell::RUN_STOP),
+            (
+                UiPhrase::new("Rerun last", "마지막 실행 다시"),
+                hbs_shell::RUN_RERUN,
+            ),
+        ]
+        .into_iter()
+        .map(|(label, id)| {
+            PanelMenuItem::new(item(label), move |_, window, cx| {
+                window.dispatch_action(Box::new(hbs_shell::RunCommand { id: id.into() }), cx)
+            })
+        })
+        .collect();
         let reason = (frame.phase != Some(hbs_runs::Phase::Ended))
             .then_some(UiPhrase::new("no finished run", "끝난 실행 없음"));
         if let Some(entry) = available(item(UiPhrase::new("Show results", "결과 보기")), reason)

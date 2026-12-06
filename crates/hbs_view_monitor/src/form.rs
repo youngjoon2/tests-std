@@ -87,7 +87,7 @@ impl Field {
         w: &mut Window,
         cx: &mut Context<MonitorPanel>,
     ) -> Self {
-        let edit = cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab, w, cx));
+        let edit = cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, tab, w, cx));
         let sub = cx.subscribe_in(
             &edit,
             w,
@@ -162,8 +162,8 @@ impl Field {
         div()
             .flex()
             .flex_col()
-            .min_w(metrics.scaled_px(100.))
-            .max_w(metrics.scaled_px(240.))
+            .min_w(metrics.scaled_px(FIELD_MIN_WIDTH))
+            .max_w(metrics.scaled_px(FIELD_MAX_WIDTH))
             .child(self.title(lang).clone())
             .child(match &self.pick {
                 Some(pick) => pick.combo.clone().into_any_element(),
@@ -180,8 +180,8 @@ impl Field {
             .flex()
             .items_center()
             .gap(gpui::px(style.metrics.space()))
-            .min_w(style.metrics.scaled_px(100.))
-            .max_w(style.metrics.scaled_px(240.))
+            .min_w(style.metrics.scaled_px(FIELD_MIN_WIDTH))
+            .max_w(style.metrics.scaled_px(FIELD_MAX_WIDTH))
             .when(self.pick.is_none(), |field| field.child(title))
             .child(match &self.pick {
                 Some(pick) => pick.combo.clone().into_any_element(),
@@ -909,7 +909,7 @@ impl MonitorPanel {
         // The lines under the table start at the table's text column: the header's 10 DIP and
         // a cell's inset, as in the mock the manual row and the cells share the 10 px column
         // (package FU3-UI, owner check 3: `Manual` stood 3 to 4 px left of the table's words).
-        let column = style.metrics.scaled_px(10.) + gpui::px(style.metrics.space());
+        let column = style.metrics.start_line() + gpui::px(style.metrics.padding());
         let mut body = div()
             .px(column)
             .flex()
@@ -972,3 +972,8 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/form/pickers.rs"]
 mod picker_tests;
+
+/// The narrowest and widest field of the manual form at the default UI size: field widths, not
+/// spacing steps.
+const FIELD_MIN_WIDTH: f32 = 100.;
+const FIELD_MAX_WIDTH: f32 = 240.;

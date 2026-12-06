@@ -21,7 +21,9 @@ use std::{cell::Cell, collections::HashMap, ops::Range, rc::Rc};
 // not an upstream measurement or a limit on the number of supplied entries.
 const VISIBLE_MENU_ROWS: usize = 8;
 /// Height shared by the grouped menu bar and its host title strip.
-pub const GROUP_MENU_HEIGHT_REM: f32 = 2.15;
+/// The inset at each side of a menu bar head at the default UI size: `ux.md` 9 [요구] (9 DIP),
+/// scaled with the UI font. It is a requirement, not a spacing step.
+const MENU_BAR_HEAD_INSET: f32 = 9.;
 /// What an open menu without entries shows.
 pub const MENU_EMPTY: crate::UiPhrase = crate::UiPhrase::new("No items", "항목 없음");
 
@@ -373,7 +375,7 @@ impl Menu {
     }
     fn reset_sections(&mut self) {
         let metrics = self.widths.metrics;
-        let divider = 2. * metrics.rem_pixels(4. / 14.) + metrics.line();
+        let divider = 2. * metrics.space() + metrics.line();
         let heights = self.slice().iter().map(|entry| {
             px(metrics.tree_row_height() + if entry.separator_after { divider } else { 0. })
         });
@@ -676,7 +678,7 @@ impl Menu {
                 .child(item)
                 .child(
                     div()
-                        .py(px(metrics.rem_pixels(4. / 14.)))
+                        .py(px(metrics.space()))
                         .px(px(metrics.padding()))
                         .child(
                             div()
@@ -716,7 +718,7 @@ impl Render for Menu {
             // The first paint measures the trigger and schedules one corrected frame.
             (f32::from(viewport.height) - metrics.button_height() - metrics.space() * 2.).max(0.)
         };
-        let popup_padding = metrics.rem_pixels(4. / 14.);
+        let popup_padding = metrics.space();
         let section_height = (2. * popup_padding + metrics.line()) * self.separators as f32;
         let breadcrumb_height = if self.submenu.is_some() {
             metrics.tree_row_height()
@@ -805,10 +807,10 @@ impl Render for Menu {
                 .debug_selector(|| "menu".into())
                 .relative()
                 .flex()
-                .gap(metrics.scaled_px(2.))
+                .gap(metrics.gap(crate::metrics::Space::Hair))
                 .items_center()
                 .flex_shrink_0()
-                .h(px(metrics.rem_pixels(GROUP_MENU_HEIGHT_REM)));
+                .h(px(metrics.button_height()));
             for (index, (label, _)) in self.groups.iter().enumerate() {
                 let bounds = self.group_bounds[index].clone();
                 let changed = cx.weak_entity();
@@ -825,7 +827,7 @@ impl Render for Menu {
                         .h_full()
                         .flex_shrink_0()
                         .whitespace_nowrap()
-                        .px(metrics.scaled_px(9.))
+                        .px(metrics.scaled_px(MENU_BAR_HEAD_INSET))
                         .border_1()
                         .border_color(theme.color(Token::BorderTransparent))
                         .when(active, |d| {
@@ -1418,9 +1420,7 @@ mod tests {
             if sectioned {
                 let expected = menu.read_with(cx, |m, cx| {
                     let metrics = m.appearance.read(cx).snapshot().metrics;
-                    32. * metrics.tree_row_height()
-                        + 2. * metrics.rem_pixels(4. / 14.)
-                        + metrics.line()
+                    32. * metrics.tree_row_height() + 2. * metrics.space() + metrics.line()
                 });
                 assert!(
                     (before.content - expected).abs() <= 1.,

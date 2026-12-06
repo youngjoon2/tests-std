@@ -59,3 +59,30 @@ pub use text::{
     too_large_text_in, unavailable_in, unknown_row_text, unreadable_text_in,
 };
 pub use view::{SettingsServices, SettingsView, SettingsViewEvent};
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_settings_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // field widths of the settings rows
+                "LANGUAGE_CODE_INSET_REM",
+                "FONT_SIZE_FIELD_REM",
+                "LANGUAGE_FIELD_WIDTH",
+                "PATH_FIELD_MIN_REM",
+                "PATH_ACTIONS_MIN_REM",
+                // the category column's width
+                "LEFT_COLUMN_WIDTH",
+                // the key recorder's width
+                "RECORDER_WIDTH_REM",
+            ],
+        );
+        assert_eq!(checked, Ok(()));
+    }
+}
