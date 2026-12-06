@@ -1,0 +1,10 @@
+# UXR-C1: contract change: UI language rule (product text in two languages, raw only for outside bytes) and the owner's answers of 2026-12-06 (ADR 0070)
+base c95f981204cef87bee47e9c84d3ac346727d95c2
+protected docs/adr/0070-ui-review-owner-answers-and-language-rule.md
+protected docs/adr/README.md
+protected docs/design/README.md
+protected docs/design/10-ui.md
+path docs/spec/ux.md
+path docs/spec/glossary.md
+path docs/spec/requirements.md
+path docs/interfaces/hbs_schema.md
