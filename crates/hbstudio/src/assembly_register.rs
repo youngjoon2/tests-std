@@ -133,6 +133,12 @@ pub(super) struct WindowParts {
     pub(super) outline: RefCell<Option<Entity<OutlineView>>>,
     pub(super) command: RefCell<Option<Entity<hbs_view_command::CommandView>>>,
     pub(super) problems: RefCell<Option<Entity<hbs_view_problems::ProblemsView>>>,
+    /// The 「찾기」 panel's view (package UXR-NAV); made only when the panel is registered.
+    pub(super) search: RefCell<Option<Entity<hbs_view_explorer::SearchView>>>,
+    /// How many places the location history holds back and forward (package UXR-NAV): what
+    /// the availability of `보기: 뒤로` and `보기: 앞으로` reads.
+    pub(super) history_back: Cell<usize>,
+    pub(super) history_forward: Cell<usize>,
     /// Live document editors and their optional named subviews, used by command availability.
     pub(super) documents: RefCell<HashMap<hbs_shell::TabId, DocumentViews>>,
     pub(super) items: RefCell<Vec<(Item, Entity<StatusItemView>)>>,
@@ -167,6 +173,9 @@ impl WindowParts {
             outline: RefCell::new(None),
             command: RefCell::default(),
             problems: RefCell::default(),
+            search: RefCell::default(),
+            history_back: Cell::new(0),
+            history_forward: Cell::new(0),
             documents: RefCell::default(),
             items: RefCell::new(Vec::new()),
             recent: Cell::new(0),
@@ -619,6 +628,30 @@ pub(super) fn registry(
                     cx,
                 )
             }),
+        )?;
+        // The 「찾기」 panel (package UXR-NAV, `ux.md` 1, 4.9): in the bottom region, shown by
+        // `찾기: 찾기 보기` and its icon in the status bar.
+        let search_analysis = analysis.clone();
+        let panel = Rc::clone(parts);
+        registry.add_panel(
+            Panel::localized(
+                super::nav::PANEL_SEARCH,
+                "Search",
+                "찾기",
+                Region::Bottom,
+                move |window, cx| {
+                    let search = search_analysis.read(cx).project_search();
+                    let view = super::nav::create_search_view(
+                        search,
+                        panel.appearance(window, cx),
+                        window,
+                        cx,
+                    );
+                    *panel.search.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .dock_icon(Icon::Search, Some(super::nav::SHOW_SEARCH)),
         )?;
     }
     let parts_bench = Rc::clone(parts);
@@ -1175,6 +1208,9 @@ pub(super) fn availability(
         return available;
     }
     if let Some(available) = super::rerun_failed::availability(id, models, fixed, parts, cx) {
+        return available;
+    }
+    if let Some(available) = super::nav::availability(id, context, models, fixed, parts, cx) {
         return available;
     }
     if let Some(available) = super::direct::availability(id, context, models, fixed, parts, cx) {

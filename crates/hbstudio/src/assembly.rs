@@ -39,6 +39,9 @@ mod marks;
 pub(crate) mod menu;
 #[path = "assembly_menu_help.rs"]
 mod menu_help;
+// The navigation of package UXR-NAV (`ux.md` 4.9).
+#[path = "assembly_nav.rs"]
+pub(crate) mod nav;
 #[path = "assembly_nav_line.rs"]
 mod nav_line;
 #[path = "assembly_operate.rs"]
@@ -309,6 +312,9 @@ pub struct Assembly {
     opens: HashMap<OpenRequest, Opening>,
     live_line: live_line::LiveLine,
     line_navigation: nav_line::LineNavigation,
+    /// The navigation of package UXR-NAV: requests waiting for answers and the location
+    /// history.
+    nav: nav::NavState,
     /// Documents that opened before the main window, shown when it opens.
     early: Vec<(DocumentId, NavTarget)>,
     /// The session being restored (49.10).
@@ -505,7 +511,9 @@ impl Assembly {
                 this.refresh_welcome(cx)
             }),
             cx.subscribe(&models.navigator, |this, _, event, cx| match event {
+                // A jump: the place before it goes to the location history (package UXR-NAV).
                 NavigatorEvent::Requested(request) => {
+                    this.remember_place(cx);
                     this.open_document(&request.path, request.target.clone(), cx)
                 }
                 NavigatorEvent::SelectionChanged(_) => {}
@@ -520,6 +528,7 @@ impl Assembly {
                         line,
                     } = event
                     {
+                        this.remember_place(cx);
                         this.open_recorded_line(*number, path, recorded.clone(), *line, cx);
                     }
                 },
@@ -572,6 +581,10 @@ impl Assembly {
                     // A CSV draft's tab says how many lines did not convert (package CSVD-G).
                     this.mark_draft(*id, cx);
                 }
+                // 선언으로 가기 (package UXR-NAV).
+                if let hbs_workspace::AnalysisEvent::Declaration(answer) = event {
+                    this.declaration_answered(answer, cx);
+                }
             }));
         }
         let mut assembly = Assembly {
@@ -598,6 +611,7 @@ impl Assembly {
             opens: HashMap::new(),
             live_line: Default::default(),
             line_navigation: nav_line::LineNavigation::default(),
+            nav: nav::NavState::default(),
             early: Vec::new(),
             restore: None,
             settings_document: None,

@@ -153,22 +153,15 @@ pub const FREE: [&str; 118] = [
     "hbstudio.file.reload",
 ];
 
-/// The commands of 12.5 that the wave's later packages register (groups B, C, E: `ux.md` 7.1
+/// The commands of 12.5 that the wave's later packages register (group E: `ux.md` 7.1
 /// 「물결 2의 기본 묶음」): the catalog declares them and their keys are bound, and until their
-/// package registers them the palette has no row of them and their keys run nothing.
-pub const NOT_YET_REGISTERED: [&str; 17] = [
+/// package registers them the palette has no row of them and their keys run nothing. Package
+/// UXR-NAV registered the eight of group C.
+pub const NOT_YET_REGISTERED: [&str; 9] = [
     "hbstudio.area.maximize",
     "hbstudio.panel.move_left",
     "hbstudio.panel.move_right",
     "hbstudio.panel.move_bottom",
-    "hbstudio.show.search",
-    "hbstudio.editor.go_to_declaration",
-    "hbstudio.editor.find_references",
-    "hbstudio.project.find",
-    "hbstudio.editor.go_to_line",
-    "hbstudio.project.go_to_test",
-    "hbstudio.view.back",
-    "hbstudio.view.forward",
     "shell.tab.switcher",
     "shell.tab.switcher_back",
     "hbstudio.tab.reopen_closed",

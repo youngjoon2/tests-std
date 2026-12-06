@@ -597,6 +597,33 @@ fn is_caret_place(text: &TextDocument, offset: usize) -> bool {
     offset >= first_offset(text) && text.as_str().is_char_boundary(offset) && !inside_crlf
 }
 
+/// The text of line `line` (from 1) of `text`, without its ending.
+fn line_text(text: &TextDocument, line: u32) -> Option<&str> {
+    let index = usize::try_from(line).ok()?.checked_sub(1)?;
+    let found = text.lines().get(index)?;
+    text.as_str().get(found.content.start..found.content.end)
+}
+
+/// The offset of line `line` (from 1) and column `column` (from 1, in Unicode scalars; the
+/// line's start without one) of `text`: `None` when the text has no such line or the line no
+/// such column (one past its last scalar is a caret place). Nothing is cut to a nearer place
+/// (package UXR-NAV, `ux.md` 4.9).
+pub(crate) fn position_place(text: &TextDocument, line: u32, column: Option<u32>) -> Option<usize> {
+    let index = usize::try_from(line).ok()?.checked_sub(1)?;
+    let found = text.lines().get(index)?;
+    let content = text.as_str().get(found.content.start..found.content.end)?;
+    let Some(column) = column else {
+        return Some(found.content.start);
+    };
+    let skip = usize::try_from(column).ok()?.checked_sub(1)?;
+    let at = if skip == content.chars().count() {
+        content.len()
+    } else {
+        content.char_indices().nth(skip)?.0
+    };
+    Some(found.content.start + at)
+}
+
 fn byte_range(range: ByteRange) -> Range<usize> {
     range.start..range.end
 }
@@ -866,6 +893,21 @@ impl SourceView {
             }
             NavTarget::Test(_) if no_test => Place::At(start..start),
             NavTarget::Test(key) => self.test_place(key, &held, cx),
+            NavTarget::Position { line, column, .. } => {
+                position_place(text, *line, *column).map_or(Place::Gone, |at| Place::At(at..at))
+            }
+        };
+        // A line of the 「찾기」 panel whose text is not the one found (package UXR-NAV).
+        let changed = match (target, &place) {
+            (
+                NavTarget::Position {
+                    line,
+                    expect: Some(expect),
+                    ..
+                },
+                Place::At(_),
+            ) => line_text(text, *line).is_some_and(|now| now != &**expect),
+            _ => false,
         };
         match place {
             Place::Wait => {
@@ -885,6 +927,9 @@ impl SourceView {
                 self.forget_pending();
                 if no_test {
                     self.notice(SourceNotice::TargetGone, cx);
+                }
+                if changed {
+                    self.notice(SourceNotice::LineChanged, cx);
                 }
                 Ok(())
             }

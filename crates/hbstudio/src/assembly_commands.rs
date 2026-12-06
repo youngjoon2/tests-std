@@ -157,6 +157,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(super::direct::COMMANDS)
         // Package UXR-TEST: the failed tests of the last run again.
         .chain(super::rerun_failed::COMMANDS)
+        // Package UXR-NAV: the navigation of `ux.md` 4.9.
+        .chain(super::nav::COMMANDS)
         .chain(brk::COMMANDS_BRK)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)
@@ -201,6 +203,9 @@ impl Assembly {
             return;
         }
         if self.wave2_command(id, context, window, cx) {
+            return;
+        }
+        if self.nav_command(id, context, window, cx) {
             return;
         }
         if self.breakpoint_command(id, window, cx) {
