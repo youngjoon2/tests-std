@@ -16,6 +16,8 @@
 
 mod marks;
 mod rows;
+// The 「찾기」 panel (package UXR-NAV; judgment UXR-C2 4).
+mod search;
 mod source;
 mod strings;
 mod view;
@@ -23,6 +25,10 @@ mod view;
 pub use marks::{RowAction, RowTarget, StartJudge, StartReason, TestMark, TestMarks};
 pub use rows::{
     ExpandedSet, ExplorerRow, ExplorerRowKind, Section, TagFilter, script_rows, visible_rows,
+};
+pub use search::{
+    SEARCH_LINE_LABEL_MAX, SearchFrame, SearchServices, SearchTarget, SearchView, SearchViewEvent,
+    create_search,
 };
 pub use source::ExplorerSource;
 pub use strings::{

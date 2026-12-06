@@ -176,6 +176,13 @@ impl TruncatedLabel {
         self.code()
     }
 
+    /// The matches of a search in the code font: `ranges` of the label, ascending, in
+    /// `text.accent` (package UXR-NAV, the 「찾기」 panel's line rows).
+    pub(crate) fn matched(mut self, ranges: std::sync::Arc<[std::ops::Range<usize>]>) -> Self {
+        self.ink = crate::label_text::LabelInk::Matched(ranges);
+        self.code()
+    }
+
     pub(crate) fn muted_prefix(mut self, bytes: usize) -> Self {
         self.ink = crate::label_text::LabelInk::MutedPrefix(bytes);
         self

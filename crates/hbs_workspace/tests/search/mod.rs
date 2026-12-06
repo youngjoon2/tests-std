@@ -115,6 +115,11 @@ fn append(services: &Services, id: DocumentId, text: &str, cx: &mut TestAppConte
     cx.run_until_parked();
 }
 
+/// A list of one range.
+fn one(range: std::ops::Range<usize>) -> Vec<std::ops::Range<usize>> {
+    std::iter::once(range).collect()
+}
+
 /// The literal rule: `.*` is two scalars to find, case folds scalar by scalar only when asked,
 /// matches do not overlap, and the search starts where it is told. Catches a query read as a
 /// pattern, a fold applied while case matters, overlapping matches.
@@ -123,14 +128,14 @@ fn the_query_is_matched_as_written() {
     let found = |text: &str, query: &str, case: bool| -> Vec<std::ops::Range<usize>> {
         literal_matches(text, 0, query, case).collect()
     };
-    assert_eq!(found("a.*b ab aXXb", ".*", true), [1..3]);
+    assert_eq!(found("a.*b ab aXXb", ".*", true), one(1..3));
     assert_eq!(found("A.B a.b aXb", "a.b", false), [0..3, 4..7]);
-    assert_eq!(found("A.B a.b aXb", "a.b", true), [4..7]);
+    assert_eq!(found("A.B a.b aXb", "a.b", true), one(4..7));
     assert_eq!(found("aaaa", "aa", true), [0..2, 2..4]);
     assert_eq!(found("abc", "", true), Vec::<std::ops::Range<usize>>::new());
     assert_eq!(
         literal_matches("ab ab", 1, "ab", true).collect::<Vec<_>>(),
-        [3..5]
+        one(3..5)
     );
 }
 

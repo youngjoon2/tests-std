@@ -25,6 +25,8 @@ pub(crate) enum LabelInk {
     Plain,
     Syntax(Arc<[crate::editor::TokenSpan]>),
     MutedPrefix(usize),
+    /// The matches of a search in the label, in `text.accent` (package UXR-NAV).
+    Matched(Arc<[std::ops::Range<usize>]>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -185,6 +187,13 @@ impl ElidedText {
                     self.text.floor_char_boundary((*bytes).min(prefix)),
                     Token::TextMuted,
                 );
+            }
+            LabelInk::Matched(ranges) => {
+                for range in ranges.iter().take_while(|range| range.start < prefix) {
+                    if self.text.get(range.clone()).is_some() {
+                        add(range.start, range.end.min(prefix), Token::TextAccent);
+                    }
+                }
             }
             LabelInk::Syntax(spans) => {
                 for span in spans.iter().take_while(|span| span.range.start < prefix) {

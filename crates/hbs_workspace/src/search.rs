@@ -329,6 +329,9 @@ pub struct ProjectSearch {
     watched: HashSet<PathBuf>,
     unsaved: HashSet<DocumentId>,
     edited: bool,
+    /// What the last result looked for, for [`ProjectSearch::again`]: the text query, or the
+    /// declaration whose uses were found.
+    last: Option<Work>,
 }
 
 impl EventEmitter<SearchEvent> for ProjectSearch {}
@@ -374,6 +377,19 @@ impl ProjectSearch {
             watched: HashSet::new(),
             unsaved: HashSet::new(),
             edited: false,
+            last: None,
+        }
+    }
+
+    /// Runs the search of the last result again (`ux.md` 4.9 [다시 찾기]): the same query, or
+    /// the uses of the same declaration. Without a result it is `NoName`.
+    pub fn again(&mut self, cx: &mut Context<Self>) -> Result<(), SearchRefusal> {
+        match self.last.clone() {
+            Some(work) => self.start(work, cx),
+            None => {
+                self.stop_running();
+                self.refuse(SearchRefusal::NoName, cx)
+            }
         }
     }
 
@@ -489,6 +505,10 @@ impl ProjectSearch {
                 kind: NameKind::Group,
                 name: Arc::from(""),
             },
+            Work::Target { kind, name, .. } => SearchQuery::References {
+                kind: *kind,
+                name: Arc::clone(name),
+            },
         };
         let number = self.next;
         self.next += 1;
@@ -538,12 +558,14 @@ impl ProjectSearch {
                 report,
                 watched,
                 unsaved,
+                again,
             }) => {
+                self.last = Some(again);
                 self.edited = running.changed.iter().any(|file| watched.contains(file))
                     || running.closed.iter().any(|id| unsaved.contains(id));
                 self.watched = watched;
                 self.unsaved = unsaved;
-                self.set(SearchPhase::Idle, Some(Some(Arc::new(report))), cx);
+                self.set(SearchPhase::Idle, Some(Some(Arc::from(report))), cx);
             }
         }
     }
@@ -587,6 +609,7 @@ impl ProjectSearch {
         }
         self.root = root;
         self.stop_running();
+        self.last = None;
         self.watched.clear();
         self.unsaved.clear();
         self.edited = false;
@@ -649,6 +672,7 @@ impl ProjectSearch {
 }
 
 /// What one search does.
+#[derive(Clone)]
 enum Work {
     Text {
         query: Arc<str>,
@@ -659,14 +683,22 @@ enum Work {
         text: Arc<TextDocument>,
         offset: usize,
     },
+    /// The uses of a declaration already found (again).
+    Target {
+        kind: NameKind,
+        name: Arc<str>,
+        target: Target,
+    },
 }
 
 /// What one search made.
 enum Made {
     Report {
-        report: SearchReport,
+        report: Box<SearchReport>,
         watched: HashSet<PathBuf>,
         unsaved: HashSet<DocumentId>,
+        /// What a search again does.
+        again: Work,
     },
     Refused(SearchRefusal),
 }
@@ -795,14 +827,36 @@ impl Job {
             } => self.text(Arc::clone(query), *case_sensitive),
             Work::References { path, text, offset } => {
                 let (path, text, offset) = (Arc::clone(path), Arc::clone(text), *offset);
-                self.references(&path, &text, offset)
+                let ready = match &self.registry {
+                    Ok(ready) => ready.clone(),
+                    Err(reason) => {
+                        return Some(Made::Refused(SearchRefusal::Unavailable(reason.clone())));
+                    }
+                };
+                let mut reader = self.beside.reader();
+                match self.target(&ready, &path, &text, offset, &mut reader) {
+                    Ok((kind, name, target)) => {
+                        self.references(&ready, kind, Arc::from(name.as_str()), target)
+                    }
+                    Err(refusal) => Some(Made::Refused(refusal)),
+                }
+            }
+            Work::Target { kind, name, target } => {
+                let ready = match &self.registry {
+                    Ok(ready) => ready.clone(),
+                    Err(reason) => {
+                        return Some(Made::Refused(SearchRefusal::Unavailable(reason.clone())));
+                    }
+                };
+                self.references(&ready, *kind, Arc::clone(name), target.clone())
             }
         }
     }
 
-    fn report(&self, query: SearchQuery, found: Found, left: usize) -> Made {
+    fn report(&self, query: SearchQuery, found: Found, left: usize, again: Work) -> Made {
         Made::Report {
-            report: SearchReport {
+            again,
+            report: Box::new(SearchReport {
                 query,
                 root: Arc::clone(self.scanned.root()),
                 key: self.key,
@@ -812,7 +866,7 @@ impl Job {
                 skipped: found.skipped.into(),
                 left,
                 scan: self.scanned.scan(),
-            },
+            }),
             watched: found.watched,
             unsaved: found.unsaved,
         }
@@ -844,27 +898,27 @@ impl Job {
         }
         Some(self.report(
             SearchQuery::Text {
-                query,
+                query: Arc::clone(&query),
                 case_sensitive,
             },
             found,
             0,
+            Work::Text {
+                query,
+                case_sensitive,
+            },
         ))
     }
 
-    fn references(&self, path: &Arc<Path>, text: &Arc<TextDocument>, offset: usize) -> Option<Made> {
-        let ready = match &self.registry {
-            Ok(ready) => ready.clone(),
-            Err(reason) => {
-                return Some(Made::Refused(SearchRefusal::Unavailable(reason.clone())));
-            }
-        };
+    fn references(
+        &self,
+        ready: &RegistryReady,
+        kind: NameKind,
+        name: Arc<str>,
+        target: Target,
+    ) -> Option<Made> {
+        let ready = ready.clone();
         let mut reader = self.beside.reader();
-        let target = match self.target(&ready, path, text, offset, &mut reader) {
-            Ok(target) => target,
-            Err(refusal) => return Some(Made::Refused(refusal)),
-        };
-        let (kind, name, target) = target;
         // The test files the project check checks.
         let declared = declared_of_folder(
             &self.scanned,
@@ -940,10 +994,11 @@ impl Job {
         Some(self.report(
             SearchQuery::References {
                 kind,
-                name: Arc::from(name.as_str()),
+                name: Arc::clone(&name),
             },
             found,
             left,
+            Work::Target { kind, name, target },
         ))
     }
 
