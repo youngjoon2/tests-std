@@ -86,7 +86,9 @@ impl FileError {
             ) => lang
                 .label("Destination already exists", "대상 파일이 이미 있음")
                 .into(),
-            Self::Write(e) => crate::document_words::save_cause_system_text_with_paths(lang, e, show),
+            Self::Write(e) => {
+                crate::document_words::save_cause_system_text_with_paths(lang, e, show)
+            }
         }
     }
 }

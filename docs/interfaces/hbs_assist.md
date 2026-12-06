@@ -269,3 +269,10 @@ impl Assist {
 - **크기.** 바이트 수는 `hbs_schema::byte_size`의 꼴이다(`{n}바이트` / `{n} bytes`, 1이면 `1 byte`). 전에는 홀로 쓴 `{n} B`였다. 대화 작업 폴더의 남은 항목(`peer::extra_messages`: `<경로> · <크기>`), 사본이 UTF-8이 아님과 사본이 한도를 넘음이다. 뒤의 둘은 거절의 새 갈래다: `ReviewRefusal::CopyNotUtf8 { size, excerpt }`(`UTF-8 오류` / `Invalid UTF-8`, `<크기> · <앞 바이트의 16진>`), `ReviewRefusal::CopyTooLarge { size, limit }`(`사본 크기가 한도를 넘음` / `Copy exceeds size limit`, `<크기> · 한도 <크기>` / `<size> · limit <size>`). 전에는 `Explained(머리, "<n> B …")` 한 글이었다. `Explained`의 글은 이제 경로, 이름, 대상처럼 두 언어에서 같은 값뿐이다.
 - **영향의 대상.** 검토 행의 위험 메모는 `hbs_plan::Impact.subject`(`LocalizedText`, `hbs_plan.md`의 「UXR-L3」)의 두 언어를 읽는다. 전에는 한 글을 `.into()`로 두 언어에 냈다.
 - 시험: `src/display.rs`의 `the_transport_s_facts_are_said_in_the_words_of_the_engine_and_the_conformance`, `src/lib.rs`의 `a_host_row_and_a_transport_fault_read_in_each_language`, `src/peer.rs`의 `a_workspace_failure_says_the_systems_text_or_no_system_text`, `src/unopened.rs`의 `a_file_not_read_says_the_systems_text_or_no_system_text`. 언어 원본 시험(`hbs_cli`의 `tests/language_sources/`)은 이제 이 크레이트도 읽는다: 문법, 영어의 단수, 금지 이형, 다시 친 표지(손 목록의 면제 줄 둘을 지웠다).
+
+## 꾸러미 UXR-FIN: 통로 오류의 글
+
+- **`operate::link::channel_error_in(lang, error)`**(크레이트 안). `ChannelError`를 화면의 언어로 말한다: `Io(글)`은 `운영체제 원문: {글}`, `Ended(끝)`은 대화 패널의 낱말(`통로가 닫힘`, `통로 인증 실패`, `통로 규약 오류 {이름}`, 끝의 `Io`는 `통로가 닫힘: 운영체제 원문: {글}`), `Unwritable(원인)`은 코덱(`hbs_wire`, 엔진 쪽의 이름 붙은 한계)의 영어 글을 `엔진 원문: ` / `Engine raw text: ` 뒤에. 전에는 운영체제의 글과 값의 `{:?}` 철자를 한 글로 두 언어에 실었다.
+- **쓰는 곳.** AI 조작의 답을 보내지 못한 알림(`카드 {n} · {원인}`), 통로를 만들지 못한 이유(`통로를 만들지 못함: …`), 통로의 표를 코덱이 쓰지 않은 이유(`엔진 원문: …`).
+- **통로의 끝.** 닫기가 실패하면 그 끝은 만난 끝 그대로이고(`Io`는 시스템의 글, `Ended`는 그 끝), 통로 스레드를 만들지 못하면 `ChannelEnd::Io(시스템의 글)`이다(전에는 `Debug` 철자).
+- **시험.** `src/operate/link/tests.rs`의 `a_channel_error_is_said_in_each_language_with_its_raw_marker`, `src/operate/tests.rs`의 답을 보내지 못한 알림(두 언어의 표지).

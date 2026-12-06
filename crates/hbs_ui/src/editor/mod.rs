@@ -1648,6 +1648,25 @@ impl DocumentEditor {
         let (row, words) = self.hovered_run_mark.as_ref()?;
         Some((*row, words.clone()?))
     }
+    /// Asks the owner again for the words of the run marker the pointer is over, when it is over
+    /// one (review UXR-RUN2 F2, package UXR-FIN): the owner calls it when what its words say may
+    /// have changed (a run started or ended, a choice made), so that an open tooltip says the
+    /// judgment of now and not the one of when the pointer came. Nothing is asked while the
+    /// pointer is over no marker; nothing changes when the words are the same.
+    pub fn refresh_run_mark_tooltip(&mut self, cx: &mut Context<Self>) {
+        let Some((row, shown)) = &self.hovered_run_mark else {
+            return;
+        };
+        let row = *row;
+        let words = self
+            .run_mark_tooltip
+            .as_ref()
+            .and_then(|words| words(row, cx));
+        if words != *shown {
+            self.hovered_run_mark = Some((row, words));
+            cx.notify();
+        }
+    }
     /// The pointer moved to `position`: the run marker under it, with the owner's words, when it
     /// is another than the one it was over.
     fn hover_run_mark(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {

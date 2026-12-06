@@ -141,6 +141,16 @@ impl SourceViewFrame {
 pub struct AuthorLine(pub Option<LineId>);
 impl gpui::EventEmitter<AuthorLine> for SourceView {}
 impl gpui::EventEmitter<crate::marker::RunMarkerAction> for SourceView {}
+/// The person chose the quick fix `선언된 이름에서 고르기…` of an unresolved name (`ux.md` 4.9
+/// 「빠른 수정」, package UXR-FIN): the name's bytes `range` in the text of `revision`. The host
+/// lists the declared names of its kind for the person and, with the one chosen, calls
+/// [`SourceView::replace_declared_name`]. Nothing is chosen for the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChooseDeclaredName {
+    pub revision: hbs_text::Revision,
+    pub range: hbs_text::ByteRange,
+}
+impl gpui::EventEmitter<ChooseDeclaredName> for SourceView {}
 pub struct SourceView {
     docked_toolbar: bool,
     gutter_work: Option<Arc<()>>,
@@ -1815,6 +1825,36 @@ impl SourceView {
                     Err(error) => self.notice(SourceNotice::Rejected(error), cx),
                 }
             }
+            FixState::ChooseDeclared(range) => {
+                let menu = EditorMenu {
+                    purpose: MenuPurpose::QuickFix,
+                    anchor: finding.diagnostic.range.start,
+                    items: Arc::from([hbs_ui::editor::MenuItem {
+                        label: crate::tables::CHOOSE_DECLARED.text(lang).into(),
+                        detail: None,
+                        help: None,
+                        note: None,
+                    }]),
+                    left_out: 0,
+                };
+                let range = *range;
+                let shown = self.editor.update(cx, |editor, cx| {
+                    editor.set_menu(generation, Some(menu), window, cx)
+                });
+                match shown {
+                    Ok(true) => {
+                        if let Some(language) = &mut self.language {
+                            language.menu = Some(MenuShown::ChooseDeclared {
+                                generation,
+                                key,
+                                range,
+                            });
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(error) => self.notice(SourceNotice::Rejected(error), cx),
+                }
+            }
             FixState::Refused(refusal) => self.notice(SourceNotice::FixRefused(*refusal), cx),
             // The widget does not ask for these (`offers_fix` is false).
             FixState::NoFix | FixState::NoFixFunction => {}
@@ -1972,6 +2012,25 @@ impl SourceView {
                 self.convert_again(line, cx);
                 return;
             }
+            (
+                MenuPurpose::QuickFix,
+                Some(MenuShown::ChooseDeclared {
+                    generation: shown,
+                    key,
+                    range,
+                }),
+            ) if shown == generation => {
+                let now = language.service.read(cx).now(id);
+                if !text_current(&key, now.as_ref()) {
+                    self.notice(SourceNotice::FixStale, cx);
+                    return;
+                }
+                cx.emit(ChooseDeclaredName {
+                    revision: key.revision,
+                    range,
+                });
+                return;
+            }
             // A menu the view did not give.
             _ => return,
         };
@@ -2100,6 +2159,35 @@ impl SourceView {
             .ok()
         })
         .detach();
+    }
+
+    /// The person's choice of the quick fix `선언된 이름에서 고르기…` ([`ChooseDeclaredName`]):
+    /// the bytes `range` of the text of `revision` become `name`, as one edit (one undo step).
+    /// A text that changed since is the fix's staleness notice and nothing is edited
+    /// (`ux.md` 4.8: a fix belongs to the revision of its analysis).
+    pub fn replace_declared_name(
+        &mut self,
+        revision: hbs_text::Revision,
+        range: hbs_text::ByteRange,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self
+            .held
+            .borrow()
+            .as_ref()
+            .is_some_and(|held| held.revision == revision);
+        if !current {
+            self.notice(SourceNotice::FixStale, cx);
+            return;
+        }
+        let generation = self.editor.read(cx).generation();
+        let edit = TextEdit {
+            range: range.start..range.end,
+            text: name.to_owned().into(),
+        };
+        self.edit_widget(generation, vec![edit], EditKind::Program, window, cx);
     }
 
     /// One edit for the request's generation (3.4 item 3).

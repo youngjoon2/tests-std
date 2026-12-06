@@ -24,7 +24,10 @@ fn a_file_another_handle_locked_is_not_usable(cx: &mut TestAppContext) {
         h.frame().banners,
         [banner(
             BannerKind::FileNotUsable,
-            &format!("설정 파일을 읽지 못함: 운영체제 원문: {}", failure.message.trim()),
+            &format!(
+                "설정 파일을 읽지 못함: 운영체제 원문: {}",
+                failure.message.trim()
+            ),
             Some(BannerButton::OpenFile),
         )]
     );

@@ -666,6 +666,7 @@ pub(crate) fn script_layers(
         CheckLayer::Registry,
     )
     .collect();
+    choose_declared(&mut findings, &unbound_input);
     // The bench layer: the context's profile, read as the command line reads it.
     let read = match dut {
         Some(leaf) => read_bench(script, leaf, registry.units(), reader, &mut inputs)
@@ -683,14 +684,17 @@ pub(crate) fn script_layers(
             document,
             script,
         );
-        Ok((plan, forms))
+        let mut found_here: Vec<Finding> = found(
+            difference(plan.diagnostics(), unbound.diagnostics()),
+            CheckLayer::Bench,
+        )
+        .collect();
+        choose_declared(&mut found_here, &assembly);
+        Ok((plan, forms, found_here))
     });
     let (bench, plan, projection, forms) = match bench {
-        Ok((plan, forms)) => {
-            findings.extend(found(
-                difference(plan.diagnostics(), unbound.diagnostics()),
-                CheckLayer::Bench,
-            ));
+        Ok((plan, forms, found_here)) => {
+            findings.extend(found_here);
             let projection = hbs_plan::project(&plan, 0);
             (LayerState::Done, Some(plan), Some(projection), Some(forms))
         }
@@ -717,6 +721,43 @@ pub(crate) fn script_layers(
         inputs: inputs.read,
         pack_notes: pack_notes(script, registry),
         plan,
+    }
+}
+
+/// The fix `선언된 이름에서 고르기…` of each unresolved finding of `findings` (`ux.md` 4.9
+/// 「빠른 수정」, package UXR-FIN): a finding of severity `unresolved` whose range holds a name of
+/// the document that `assembly` binds to no declaration, when names of its kind are declared
+/// (`hbs_plan::declared_names`). Without a declared name the finding keeps its state: there is
+/// no fix to offer, and none is made up.
+fn choose_declared(findings: &mut [Finding], assembly: &hbs_plan::Assembly<'_>) {
+    if !findings
+        .iter()
+        .any(|finding| finding.diagnostic.severity == hbs_schema::Severity::Unresolved)
+    {
+        return;
+    }
+    let choices: Vec<ByteRange> = assembly.with_input(|input, layers| {
+        hbs_plan::name_uses(input, layers, 0)
+            .iter()
+            .filter(|found| {
+                !found.declaration
+                    && matches!(found.declared, hbs_plan::Declared::Unknown)
+                    && !hbs_plan::declared_names(input, layers, 0, found).is_empty()
+            })
+            .map(|found| found.range)
+            .collect()
+    });
+    for finding in findings.iter_mut() {
+        if finding.diagnostic.severity != hbs_schema::Severity::Unresolved {
+            continue;
+        }
+        let at = finding.diagnostic.range;
+        if let Some(range) = choices
+            .iter()
+            .find(|range| range.start < at.end.max(at.start + 1) && at.start < range.end)
+        {
+            finding.fix = FixState::ChooseDeclared(*range);
+        }
     }
 }
 

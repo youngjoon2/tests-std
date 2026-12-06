@@ -572,7 +572,10 @@ impl DutView {
             .map(|_| ())
             .map_err(|e| {
                 said(|lang| {
-                    hbs_workspace::document_words::save_cause_system_text_in(model_language(lang), &e)
+                    hbs_workspace::document_words::save_cause_system_text_in(
+                        model_language(lang),
+                        &e,
+                    )
                 })
             })
     }

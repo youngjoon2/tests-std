@@ -139,7 +139,10 @@ impl Reach {
     fn restore(&self) -> Result<cat::SafeState> {
         Ok(cat::SafeState {
             verb: name(&self.verb)?,
-            confirm: hbs_script::parse_condition(&self.condition).map_err(|d| d.message_in(hbs_schema::language::Language::English).to_owned())?,
+            confirm: hbs_script::parse_condition(&self.condition).map_err(|d| {
+                d.message_in(hbs_schema::language::Language::English)
+                    .to_owned()
+            })?,
         })
     }
 }

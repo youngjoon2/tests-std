@@ -3405,3 +3405,9 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 - `DocumentEditor::top_row() -> usize`: 보이는 곳의 첫 행(0부터). 기다리는 `scroll_to_row`가 있으면 그 행이고, 아니면 마지막 그림이 처음 그린 행이며, 첫 그림 전에는 0이다.
 - `split::column_extent(width, min) -> SplitExtent`, `split::column_width_of(first_rem) -> u32`, `split::COLUMN_WIDTH_MAX`(65536): 패널 안의 열 뒤의 분할선(결과의 이력 열, 실행 패널의 요약 열). 폭은 기본 UI 크기의 DIP 정수이고, 분할선은 그 폭에서 `COLUMN_WIDTH_MAX`까지 끈다(`min` 아래로는 가지 않는다). 패널은 자리가 모자라면 열을 더 좁게 놓는다. 분할선은 지금의 `Splitter`(끌기와 방향 키)다.
 - 시험: 조립의 `tests/uxr_work`(열을 키로 옮긴 뒤 다시 띄움, 캐럿과 첫 줄의 왕복).
+
+## 꾸러미 UXR-FIN: 실행 표지 툴팁의 새로 고침
+
+- **`DocumentEditor::refresh_run_mark_tooltip(cx)`.** 포인터가 실행 표지 위에 있으면 그 행의 글을 주인에게 다시 묻고, 글이 바뀌었으면 바꾸고 다시 그린다. 포인터가 표지 위에 없으면 묻지 않는다. 열린 툴팁은 편집기의 지금 글을 따른다: 툴팁 뷰가 편집기를 지켜보다 글이 바뀌면 새 글을 보인다(검토 UXR-RUN2 F2: 처음 한 번만 물어 옛 판단을 보이던 것).
+- **견본.** `examples/gallery/table.rs`의 크기 칸은 `{n}바이트`다(`{n} B`가 아니다).
+- **시험.** `tests/editor/frame.rs`의 `a_run_markers_tooltip_follows_the_owners_refreshed_words`.

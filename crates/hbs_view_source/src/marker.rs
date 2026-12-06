@@ -103,6 +103,14 @@ impl SourceView {
         }
     }
 
+    /// Asks the words of the open run marker tooltip again (review UXR-RUN2 F2, package
+    /// UXR-FIN): the host calls it when what the marker judgment reads changed, so that the
+    /// tooltip says the judgment of now.
+    pub fn refresh_marker_tooltip(&mut self, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |editor, cx| editor.refresh_run_mark_tooltip(cx));
+    }
+
     /// The words of the tooltip of the run marker of `row` in the window's language (package
     /// UXR-RUN2, `ux.md` 4.8: the action's name and why it is off): `실행` while a press runs its
     /// test, `실행 · 쓸 수 없음({이유})` while it cannot. `None` for a row without a marker.

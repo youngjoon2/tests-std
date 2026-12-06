@@ -175,11 +175,14 @@ async fn open_operating(
         .and_then(|(channel, ticket)| {
             // The channel's own ticket is of the form the codec writes; its refusal is told
             // by the codec's words.
-            ticket.encode().map(|bytes| (channel, bytes)).map_err(|cause| {
-                vec![HostMessage::render(|lang| {
-                    crate::operate::link::codec_text_in(lang, &cause)
-                })]
-            })
+            ticket
+                .encode()
+                .map(|bytes| (channel, bytes))
+                .map_err(|cause| {
+                    vec![HostMessage::render(|lang| {
+                        crate::operate::link::codec_text_in(lang, &cause)
+                    })]
+                })
         });
     let (channel, bytes) = match made {
         Ok(made) => made,

@@ -1015,3 +1015,9 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
 ## UXR-TEST · 새 상태 낱말 `기록 없음` (계약 변경 UXR-C2, ADR 0071)
 
 - `StatusWord::NoRecord` = `기록 없음` / `No record`. `ux.md` 3절 둘째 표의 같은 줄과 한 시험이 견준다. 탐색의 테스트 행에서 그 문맥의 기록이 없다는 것이고 판정이 아니다. 가용성의 이유로도 쓴다(`쓸 수 없음(기록 없음)`).
+
+## 꾸러미 UXR-FIN: 지적의 글 필드를 닫는 일의 남은 자리
+
+- **바뀐 것.** 지적을 필드로 짓던 범위 안의 시험과 fixture를 `Diagnostic::paired`와 `Diagnostic::reword`로 옮겼다: `hbs_view_command`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_problems`, `hbs_files`, `hbs_workspace`(시험과 `fixtures/analysis.rs`의 한국어만 든 손 지적 둘, 이제 두 언어), `hbstudio`. `hbs_wire`의 제품 코드 한 자리(`knowledge/static_input/device.rs`)는 `message` 대신 `message_in(Language::English)`를 읽는다(같은 글, 바이트는 그대로).
+- **필드는 아직 공개다.** 범위 밖 크레이트의 시험(`hbs_bench`, `hbs_catalog`, `hbs_plan`, `hbs_script`. `hbs_plan`은 `src/plan.rs`·`src/render.rs`의 `#[cfg(test)]` 모듈도)이 `message:`와 `translation: None`의 구조체 리터럴로 손 지적을 짓는다. 필드를 비공개로 하면 그 크레이트들이 컴파일되지 않으므로 필드와 9.2절의 모양은 그대로다. 그 크레이트들을 함께 고치는 꾸러미가 필드를 닫고(접근자 `message_in`과 글의 타입 `LocalizedText`만 남김) 이 절과 9.2절을 고친다.
+- **시험.** `hbs_cli`의 `tests/language_sources/`의 `only_the_listed_crates_make_findings_by_their_fields`: `hbs_schema` 밖의 모든 크레이트의 모든 `.rs`(시험, fixture, 예제 포함)에서 지적을 필드로 짓거나 `translation`을 이름 부르는 크레이트가 손 목록 `FIELD_BOUND_TESTS`(위의 넷)와 같다. 목록 밖에서 다시 생기면 실패하고, 목록의 크레이트가 옮겨지면 목록을 줄이라고 실패한다.

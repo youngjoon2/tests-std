@@ -280,7 +280,10 @@ fn an_unreadable_file_says_the_systems_text_or_no_system_text() {
     assert_eq!(
         [English, Korean].map(|lang| unreadable_text_in(lang, &given)),
         [
-            format!("Could not read settings file: OS raw text: {}", system.trim()),
+            format!(
+                "Could not read settings file: OS raw text: {}",
+                system.trim()
+            ),
             format!("설정 파일을 읽지 못함: 운영체제 원문: {}", system.trim()),
         ]
     );

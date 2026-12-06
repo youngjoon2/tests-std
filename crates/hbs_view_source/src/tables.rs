@@ -169,9 +169,17 @@ pub fn quick_fix_title_in(lang: hbs_ui::UiLanguage, kind: &str) -> &str {
 pub fn offers_fix(finding: &Finding) -> bool {
     matches!(
         finding.fix,
-        FixState::Fix(_) | FixState::ConvertAgain(_) | FixState::Refused(_)
+        FixState::Fix(_)
+            | FixState::ConvertAgain(_)
+            | FixState::Refused(_)
+            | FixState::ChooseDeclared(_)
     )
 }
+
+/// The title of the quick fix of an unresolved name whose kind has declared names (`ux.md` 4.9
+/// 「빠른 수정」, package UXR-FIN).
+pub const CHOOSE_DECLARED: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("Choose from declared names…", "선언된 이름에서 고르기…");
 
 /// The mark of `finding` (`hbs_view_source.md` 9.3): over the diagnostic's range, in the style
 /// and with the word of its severity ([`mark_style`], [`severity_label_in`]), with the

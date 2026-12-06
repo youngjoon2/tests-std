@@ -1490,3 +1490,11 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **`탭: 닫은 탭 다시 열기`.** 문서 탭이 닫힐 때 파일이 있는 문서이면 그 경로와 캐럿의 자리를 이번 실행의 목록에 둔다(`CLOSED_TABS_MAX` 32개, [출발점]). 명령은 가장 나중에 닫은 것부터, 이미 열린 파일은 건너뛰고, 디스크의 파일을 연 뒤 그 자리(글에 없으면 처음)에 캐럿을 놓는다. 닫을 때 버린 글은 되살리지 않는다. 목록이 비면 `쓸 수 없음(닫은 탭 없음)`이고, 남은 것이 모두 열려 있었으면 같은 글의 알림이다. 열지 못하면 「문서를 열지 못함」 알림이다.
 - **남은 것.** 탭 전환기(`shell.tab.switcher`, `shell.tab.switcher_back`)와 다른 탭 닫기(`shell.tab.close_others`)는 이 꾸러미에서 만들지 않았다(보고의 `status: blocked`). 등록되지 않은 명령이라 그 키는 아무 일도 하지 않고 Help 키 목록에 `아직 없음`으로 남는다.
 - 시험: `tests/uxr_work`(다시 띄운 앱의 패널 자리·열 폭·캐럿·스크롤·펼침과 최대화 없음, 짧아진 파일의 처음, 판 1 파일, 창 활성의 견줌과 되돌리기, 다시 읽기, 닫은 탭 다시 열기), `tests/scenario/commands.rs`(명령 수), `tests/key_g1/catalog.rs`(등록된 줄).
+
+## 꾸러미 UXR-FIN: 언어의 후속과 물결 2의 경미 후속
+
+- **빠른 수정 `선언된 이름에서 고르기…`.** 원문 뷰의 `ChooseDeclaredName`을 받아 그 이름의 첫 바이트에서 `Analysis::declaration`을 묻고, 답이 후보 있는 `Unknown`이면 선언으로 가기의 후보 목록과 같은 줄(선언의 차례, 검색 칸 빔, 머리 `알 수 없음 · {이름}`)을 고르기 목록 `hbstudio.finder.declared_fix`로 띄운다. 사람이 고른 이름으로 `SourceView::replace_declared_name`을 부른다. 후보가 없으면 알림 `선언된 이름에서 고르기…: 쓸 수 없음(고를 선언된 이름 없음)`이다.
+- **실행 표지의 툴팁.** 원문 탭마다 작업공간의 고름(`WorkspaceContext`)과 실행 패널을 지켜보다 바뀌면 `SourceView::refresh_marker_tooltip`을 부른다(검토 UXR-RUN2 F2).
+- **탐색 판정의 `찾는 중`.** 저장된 바이트를 아직 견주지 못한 판정의 아이콘은 `Search`, 색은 흐린 글이다(`ux.md` 3절 표). 읽지 못한 바이트는 그대로 `Warning`이다.
+- **표지 붙은 시스템의 글.** 디스크와 견주지 못한 알림(`파일을 견주지 못함: {경로}: 운영체제 원문: …`)도 표지 붙은 꼴이다.
+- **시험.** `uxr_nav::the_quick_fix_of_an_unresolved_call_lets_the_person_choose_a_declared_name`, `uxr_nav::a_press_on_the_caret_item_goes_to_a_line`, `key_g1::rerun::a_bench_rerun_of_the_failed_tests_shows_its_line_and_names`(검토 UXR-RUN2 F1: 조립을 거친 벤치 다시 실행 확인 창의 줄과 이름), `assembly_marks`의 `a_verdict_is_current_stale_or_not_compared_with_its_phase_word`(`찾는 중`의 `Search`).

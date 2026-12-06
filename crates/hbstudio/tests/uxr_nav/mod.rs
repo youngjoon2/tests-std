@@ -313,3 +313,97 @@ fn the_search_panel_finds_text_and_references_and_go_to_test(cx: &mut TestAppCon
     drop(h);
     scratch.finish();
 }
+
+/// UXR-NAV's last item (package UXR-FIN, `ux.md` 4.9 「줄로 가기」): a press on the status bar's
+/// line and column item opens the line finder as `Ctrl+G` does, and choosing a line goes there.
+/// Catches an item that is only words (nothing opens), or one that runs another command.
+#[gpui::test]
+fn a_press_on_the_caret_item_goes_to_a_line(cx: &mut TestAppContext) {
+    let (scratch, mut h, id) = launch(cx, "uxr-nav-caret-item");
+    caret_at(&mut h, id, 0);
+    let mut main = h.main_window();
+    main.draw();
+    let item = main
+        .cx
+        .debug_bounds("shell-status-caret")
+        .unwrap_or_else(|| panic!("no caret item"));
+    main.cx
+        .simulate_click(item.center(), gpui::Modifiers::none());
+    main.draw();
+    h.settle();
+    h.main_window().draw();
+    type_in_finder(&mut h, "11");
+    assert_eq!(finder_rows(&h), [("11줄".to_owned(), false)]);
+    editor::press(&mut h, "enter");
+    h.settle();
+    assert_eq!(where_now(&h), ("nav.hbt".to_owned(), 11));
+    drop(h);
+    scratch.finish();
+}
+
+/// UXR-NAV's quick fix (package UXR-FIN, `ux.md` 4.9 「빠른 수정」): the unresolved `call powr_up`
+/// offers `선언된 이름에서 고르기…`; it lists the declared groups in their order, none chosen for
+/// the person; the chosen `power_up` replaces only the name, in one edit that one undo takes back.
+/// Catches a fix that fills a name by likeness without asking, a list in another order, an edit
+/// of more than the name's bytes, and a choice that takes two undo steps.
+#[gpui::test]
+fn the_quick_fix_of_an_unresolved_call_lets_the_person_choose_a_declared_name(
+    cx: &mut TestAppContext,
+) {
+    let (scratch, mut h, id) = launch(cx, "uxr-nav-choose-declared");
+    let before = editor::text(&h, id);
+    let name = at(&h, id, "powr_up", 0, 0);
+    let fix = editor::analysis(&h, id)
+        .unwrap_or_else(|| panic!("nothing published"))
+        .findings
+        .iter()
+        .find(|finding| {
+            finding.diagnostic.range.start <= name && name < finding.diagnostic.range.end
+        })
+        .map(|finding| finding.fix.clone());
+    assert_eq!(
+        fix,
+        Some(hbs_workspace::FixState::ChooseDeclared(
+            hbs_text::ByteRange {
+                start: name,
+                end: name + "powr_up".len(),
+            }
+        ))
+    );
+    caret_at(&mut h, id, name);
+    editor::run_title(&mut h, "편집기: 빠른 수정");
+    let shown = editor::menu(&h, id).unwrap_or_else(|| panic!("no quick-fix menu"));
+    let titles: Vec<&str> = shown.items.iter().map(|item| item.label.as_ref()).collect();
+    assert_eq!(titles, ["선언된 이름에서 고르기…"]);
+    assert_eq!(
+        editor::text(&h, id).as_str(),
+        before.as_str(),
+        "nothing chosen yet"
+    );
+    editor::press(&mut h, "enter");
+    h.settle();
+    h.main_window().draw();
+    let rows: Vec<String> = finder_rows(&h)
+        .into_iter()
+        .map(|(label, _)| label)
+        .collect();
+    assert_eq!(rows, ["zeta", "power_up", "lib_group"]);
+    assert_eq!(
+        editor::text(&h, id).as_str(),
+        before.as_str(),
+        "nothing chosen yet"
+    );
+    type_in_finder(&mut h, "power_up");
+    editor::press(&mut h, "enter");
+    h.settle();
+    let fixed = editor::text(&h, id);
+    assert_eq!(
+        fixed.as_str(),
+        before.as_str().replacen("call powr_up", "call power_up", 1)
+    );
+    editor::focus_view(&mut h, id);
+    editor::press(&mut h, "ctrl-z");
+    assert_eq!(editor::text(&h, id).as_str(), before.as_str(), "one undo");
+    drop(h);
+    scratch.finish();
+}

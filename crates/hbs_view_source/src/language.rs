@@ -149,6 +149,13 @@ pub(crate) enum MenuShown {
         key: AnalysisKey,
         line: LineId,
     },
+    /// The fix `선언된 이름에서 고르기…` of an unresolved name of the analysis `key`: the name's
+    /// bytes `range` (package UXR-FIN).
+    ChooseDeclared {
+        generation: u64,
+        key: AnalysisKey,
+        range: hbs_text::ByteRange,
+    },
 }
 
 /// The decorations of `analysis` over `text`, the text of its revision: a token span for each

@@ -125,7 +125,8 @@ pub fn create_failed_text_in(
     path: &Path,
     failure: &CreateFailure,
 ) -> String {
-    let cause = hbs_workspace::document_words::create_failed_system_cause_in(model_language(lang), failure);
+    let cause =
+        hbs_workspace::document_words::create_failed_system_cause_in(model_language(lang), failure);
     hbs_ui::ui_format!(
         lang,
         "Could not create {}: {cause}",

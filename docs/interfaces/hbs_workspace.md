@@ -98,7 +98,7 @@ impl Documents {
 | `DocumentId` | `Documents` 하나 안의 열린 문서 하나 | 서비스가 고른다. 한 `Documents`에서 다시 쓰이지 않는다(닫은 뒤에도). 같음과 해시만 있고 순서가 없다 |
 | `OpenRequest` | `open` 한 번의 번호 | 한 `Documents`에서 다시 쓰이지 않는다. 같음과 해시만 있다 |
 | `DOCUMENT_MAX_BYTES` | 여는 파일의 가장 큰 크기(바이트) | 2 MiB = 2 097 152. 설정이 아니다 |
-| `IoFailure` | 실패한 파일 조작에 대해 시스템이 말한 것 | `kind`는 `std::io::Error::kind()`, `os_code`는 `raw_os_error()`, `message`는 그 오류의 글이다. 글은 계약이 아니다. 화면의 원인(`document_words::io_text_in`)은 `os_code`가 있을 때만 그 글이고, 없으면 `시스템의 글 없음`이다(판정 J85, 끝의 「꾸러미 BB3-FIX-TAIL」) |
+| `IoFailure` | 실패한 파일 조작에 대해 시스템이 말한 것 | `kind`는 `std::io::Error::kind()`, `os_code`는 `raw_os_error()`, `message`는 그 오류의 글이다. 글은 계약이 아니다. 화면의 원인(`document_words::system_text_in`)은 `os_code`가 있을 때만 운영체제의 표지 뒤의 그 글이고, 없으면 `시스템의 글 없음`이다(판정 J85, 끝의 「꾸러미 BB3-FIX-TAIL」) |
 | `OpenError` | 열지 못한 까닭 | 3.1절 |
 | `EditFailure` | 편집, 되돌리기, 다시 하기가 아무것도 바꾸지 않은 까닭 | 3.3절, 3.4절 |
 | `SaveStep` | 저장이 실패한 걸음 | 3.7절 |
@@ -2217,7 +2217,7 @@ pub mod scenario_file {
 pub fn layer_reason_with_paths(reason: &LayerReason, language: Language, show: &dyn Fn(&Path) -> String) -> String;
 pub mod document_words {
     pub fn save_cause_text_with_paths(lang: Language, error: &SaveError, show: &dyn Fn(&Path) -> String) -> String;
-    pub fn step_cause_text_with_paths(lang: Language, step: SaveStep, failure: &IoFailure, leftover: Option<&Leftover>, show: &dyn Fn(&Path) -> String) -> String;
+    pub fn step_cause_system_text_with_paths(lang: Language, step: SaveStep, failure: &IoFailure, leftover: Option<&Leftover>, show: &dyn Fn(&Path) -> String) -> String;
 }
 pub enum BenchFilesError { Bench(InputError), Chain(ChainError) }   // LB-G: Bench(BenchLayerError) (끝의 「LB-G」)
 impl BenchFilesError { pub fn message_in(&self, lang: Language) -> String; pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
@@ -2234,13 +2234,13 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
   - 새 문서는 확인한 부모에 묶는다. 부모가 없는 선택은 `CreateFailure::ParentMissing`이다.
   - `selected_document`는 그 최종 위치의 열린 문서다(조립이 탭을 찾는다).
 - **변환.** `read_held`는 `read`와 같고 그 핸들을 한도 있게 읽는다(`hbs_files::read_limited_file`).
-- **자리의 글.** `*_with_paths`는 같은 이름의 글에 각 자리를 `show`가 고른 이름으로 싣는다. 이름 없는 쪽(`message`, `message_in`, `save_cause_text_in`, `step_cause_text_in`, `layer_reason_with_cause_in`)은 `show`가 경로 그대로인 것이다. 층 이유의 모든 갈래가 `show`를 지난다(절차 파일의 경로가 유니코드가 아닌 갈래도. 리뷰 FU3 A-F4).
+- **자리의 글.** `*_with_paths`는 같은 이름의 글에 각 자리를 `show`가 고른 이름으로 싣는다. 이름 없는 쪽(`message`, `message_in`, `save_cause_system_text_in`, `layer_reason_with_cause_in`)은 `show`가 경로 그대로인 것이다. 층 이유의 모든 갈래가 `show`를 지난다(절차 파일의 경로가 유니코드가 아닌 갈래도. 리뷰 FU3 A-F4).
 - **값으로 주는 실패.** `saved_bench_files`의 실패(`BenchFilesError`)와 실행 입력의 문제(`InputProblem`)는 이제 미리 지은 글이 아니라 값이다. 그 글은 `{파일} · {원인}`이고 원인이 말하는 자리도 `show`를 지난다. import의 갈래는 쓴 이름과 읽기의 글이다(호스트 자리를 싣지 않는다). 사람의 화면은 경로로, AI 조작의 글은 자리로 보인다.
 - **시험.** `analysis.rs`의 `every_location_of_a_layer_reason_is_the_callers_to_name`, `run_inputs.rs`의 `a_run_input_problem_names_its_files_by_the_callers_words`, `document_words.rs`의 `a_failed_save_and_a_file_error_name_their_files_by_the_callers_words`, `tests/documents/open.rs`의 `selected_document_reads_the_handle_after_the_link_changes`(검사한 위치에 묶임, 리뷰 FU3 C-F18), `a_new_document_whose_checked_parent_is_missing_is_not_made`, `a_save_with_the_selection_of_another_file_writes_nothing`(리뷰 FU3 C-F21).
 
 ## 꾸러미 BB3-FIX-TAIL: 시스템의 글이 없는 실패 (판정 J85, J105)
 
-- **원인의 글.** `document_words::io_text_in(lang, failure)`은 실패의 원인 글이다. 열기, 다시 읽기, 만들기, 저장의 걸음과 남은 임시 파일, 폴더 훑기, 설정과 화면 상태 파일, 프로젝트 파일, 예제와 새 프로젝트 만들기가 이 글을 쓴다.
+- **원인의 글.** `document_words::system_text_in(lang, failure)`은 실패의 원인 글이다(꾸러미 UXR-FIN부터 표지 없는 꼴은 없다). 열기, 다시 읽기, 만들기, 저장의 걸음과 남은 임시 파일, 폴더 훑기, 설정과 화면 상태 파일, 프로젝트 파일, 예제와 새 프로젝트 만들기가 이 글을 쓴다.
   - 운영체제의 오류 코드(`os_code`)가 있으면 시스템의 글이다: `message`에서 앞뒤 공백을 지운 것이고, 비었으면 `시스템 오류 {code}` / `System error {code}`다. 두 언어에서 같고 뜻을 읽지 않는다(ER-2).
   - 코드가 없으면 시스템이 준 오류가 아니다(표준 라이브러리나 앱이 지은 영어 글). 원인은 `시스템의 글 없음` / `No system text`이고, 그 영어 글도 `ErrorKind`의 철자도 그 자리에 싣지 않는다(`ux.md` 3의 「경로를 확인하지 못한 까닭」과 같은 규칙).
   - 앞 판: 글이 있으면 코드와 상관없이 그 글이었다. 글도 코드도 없으면 `ErrorKind`의 `Debug` 철자(`NotFound` 같은 것)였다.
@@ -2393,8 +2393,7 @@ CSV 초안 가져오기(ADR 0056)의 앱 몫이다. 변환 자체는 `hbs_plan::
 [`ux.md`](../spec/ux.md) 1절의 「시스템의 글은 원문이다」와 13.1절의 이 크레이트 몫이다(판정 UXR-W의 「UXR-L2」 2).
 
 - **`document_words::system_text_in(lang, failure)`.** 제품의 글 안에 서는 시스템의 글이다: 운영체제의 오류 코드와 글이 있으면 `운영체제 원문: {앞뒤 공백을 지운 글}` / `OS raw text: {text}`(표지는 `hbs_schema::language::RawSource::Os`의 선언), 그 밖은 `io_text_in`과 같다(`시스템 오류 {code}`, `시스템의 글 없음`. 제품의 낱말이라 표지가 없다).
-- **`SystemWords`와 `…_with`.** `pub type SystemWords = fn(Language, &IoFailure) -> String`. 짜인 원인의 함수가 시스템의 글을 무엇으로 말할지 받는다: `open_error_text_with`, `save_cause_text_with(lang, error, show, system)`, `step_cause_text_with(lang, step, failure, leftover, show, system)`, `create_failed_cause_with`. `save_cause_system_text_in(lang, error)`은 `save_cause_text_with(…, system_text_in)`이다.
-- **표지 없는 꼴.** `io_text_in`, `open_error_text_in`, `save_cause_text_in`, `save_cause_text_with_paths`, `step_cause_text_in`, `step_cause_text_with_paths`, `create_failed_cause_in`은 그대로이고 `io_text_in`을 준 `…_with`다. 이 꾸러미의 범위 밖인 뷰(`hbs_view_bench` `editor.rs`, `hbs_view_dut` `lib.rs`, `hbs_view_problems` `project_labels.rs`, `hbs_view_run` `breakpoints.rs`·`launch.rs`·`settings.rs`, `hbs_view_settings` `text.rs`)와 그 시험이 표지 없는 글에 묶여 있어서다. 이 크레이트의 `analysis.rs`(층 이유 뒤의 프로젝트 파일 고장)도 표지 없는 꼴로 남았다: `hbs_view_problems`와 `hbs_view_source`의 시험이 그 글을 견준다. 그 뷰를 고치는 꾸러미가 `…_with(…, system_text_in)`으로 옮기고 이 꼴을 지운다. 그때까지 `hbs_cli`의 `tests/language_sources/`의 `the_systems_text_is_bare_only_in_the_listed_views`가 그 자리를 손 목록과 견준다(늘면 실패).
+- **`SystemWords`와 `…_with`, 표지 없는 꼴.** 꾸러미 UXR-FIN이 지웠다(아래 「꾸러미 UXR-FIN」).
 - **이 크레이트가 짓는 글.** 표지 붙은 꼴로 바꿨다: 예제 만들기(`example.rs`), 만든 파일(`made.rs`), 새 프로젝트 자리(`new_project/place.rs`), 실행 묶음(`suite.rs`), 벤치 로컬 층 저장(`bench_local.rs`), 시나리오 파일 쓰기(`scenario_file.rs`), 설정 항목 쓰기(`setup_write.rs`).
 - 시험: `src/document_words.rs`의 `the_systems_text_is_marked_inside_a_product_text`(두 언어의 표지, 제품 낱말에는 표지 없음, 짜인 원인의 `…_with`와 옛 이름).
 
@@ -2441,3 +2440,13 @@ ADR 0071 「결과」의 「안고 가는 것」의 UI 상태 파일의 꼴이 �
 - **읽기(판 2).** 27.8의 3에 더해: `places`, `expansions`, `columns`(와 그 두 멤버)가 없으면, 줄·칸·첫 줄이 0이면, 한 경로의 자리나 한 폴더의 펼침이 두 번이면, 상한을 넘으면, 열 폭이 0이거나 상한을 넘거나 정수가 아니면 `Malformed`다. 첫 단계의 `version` 읽기는 이제 JSON 객체만 받는다: 배열(`[2]`)은 판이 아니라 `Malformed`다(판 2에서 그 글이 `Version`으로 읽히던 빈틈을 막았다).
 - 왕복 속성(위 「보장」)은 판 2의 값에도 그대로다.
 - 시험: `tests/surface/contract27/ui_state.rs`와 그 자료 파일(판 2의 글, 다른 판 다섯 가운데 판 1, 새 멤버의 거절 다섯), `tests/ui_state/mod.rs`(`version_1.json`의 파일이 옆으로 옮겨짐), `tests/fx_auth`(판 2의 `choices`).
+
+## 꾸러미 UXR-FIN: 표지 없는 시스템의 글을 지움, 선언된 이름에서 고르기
+
+- **`document_words`의 꼴은 하나다.** 시스템의 글은 늘 운영체제의 표지 뒤에 선다. 남은 공개 함수:
+  - `system_text_in(lang, failure)`: 운영체제의 코드와 글이 있으면 `운영체제 원문: {앞뒤 공백을 지운 글}` / `OS raw text: {text}`, 글이 비면 `시스템 오류 {code}`, 코드가 없으면 `시스템의 글 없음` / `No system text`(판정 J85. 제품의 낱말에는 표지가 없다).
+  - `open_error_system_text_in(lang, error)`, `save_cause_system_text_in(lang, error)`, `save_cause_system_text_with_paths(lang, error, show)`, `step_cause_system_text_with_paths(lang, step, failure, leftover, show)`, `create_failed_system_cause_in(lang, failure)`: 짜인 원인. 시스템의 글은 모두 `system_text_in`으로 말한다(남은 임시 파일의 글도).
+  - 지운 것: `io_text_in`, `open_error_text_in`, `open_error_text_with`, `save_cause_text_in`, `save_cause_text_with_paths`, `save_cause_text_with`, `step_cause_text_in`, `step_cause_text_with_paths`, `step_cause_text_with`, `create_failed_cause_in`, `create_failed_cause_with`, `SystemWords`.
+- **옮긴 자리.** `analysis.rs`의 프로젝트 파일 고장(`ProjectFileProblem::Unreadable`)도 표지 붙은 꼴이다: `{경로}: 운영체제 원문: {글}`. 뷰(`hbs_view_bench`, `hbs_view_dut`, `hbs_view_problems`, `hbs_view_run`, `hbs_view_settings`)와 조립(`hbstudio`의 `assembly_work.rs`)도 표지 붙은 꼴만 쓴다.
+- **`FixState::ChooseDeclared(ByteRange)`.** 풀리지 않은 이름의 빠른 수정 `선언된 이름에서 고르기…`(`ux.md` 4.9 「빠른 수정」): 심각도 `unresolved`인 지적의 범위에, 결합이 선언에 잇지 못한 이 문서의 이름(`hbs_plan::name_uses`의 `Declared::Unknown`)이 있고 그 종류의 선언된 이름이 하나라도 있으면(`hbs_plan::declared_names`) 그 지적의 수정이다. 값은 그 이름의 바이트다. 레지스트리 층의 지적은 프로필 없는 결합으로, 벤치 층의 지적은 프로필과 묶인 결합으로 본다. 선언된 이름이 없으면 지적의 상태는 그대로다(수정이 없다). 후보와 그 자리는 고를 때 `Analysis::declaration`(그 이름의 첫 바이트)이 준다. 앱은 이름을 고르지 않는다.
+- **시험.** `src/document_words.rs`의 `a_cause_is_the_marked_systems_text_or_the_products_words`, `a_composed_cause_marks_each_systems_text`. `tests/derived/layers.rs`의 프로젝트 파일 고장(두 언어의 표지). 빠른 수정은 `hbstudio`의 `uxr_nav::the_quick_fix_of_an_unresolved_call_lets_the_person_choose_a_declared_name`. `hbs_cli`의 `tests/language_sources/`의 `the_systems_text_is_never_bare`(지운 이름을 어느 크레이트가 부르거나 `document_words.rs`가 다시 정의하면 실패, 손 목록 없음).

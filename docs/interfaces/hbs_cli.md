@@ -3082,3 +3082,7 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **표지를 선언에서 읽는 크레이트.** `reads_markers`는 원본 시험이 읽는 모든 크레이트(`grammar::checked_crates`)에서 `hbs_schema`와 `WRITES_MARKERS`(`hbs_transport`: `hbs_schema`에 의존하지 않는다)를 뺀 것이다. `the_markers_written_out_are_the_declared_words`가 `hbs_transport`의 리터럴이 선언의 표지 낱말로 시작하는지 본다.
 - **새 시험.** `product_code_makes_findings_only_in_both_languages`(제품 코드의 `Diagnostic` 리터럴과 `translation` 필드 이름, `hbs_schema.md`의 「UXR-L3」), `the_systems_text_is_bare_only_in_the_listed_views`(표지 없는 시스템의 글의 자리 `BARE_SYSTEM_TEXT_PLACES`, `hbs_workspace.md`의 「UXR-L3」), `vocabulary::each_word_of_one_form_has_it_in_every_crate`(`ONE_FORM`: `Selected` / `선택됨`, `Next steps` / `다음 단계`).
 - **한 글 문.** 손 목록 `DOORS`는 그대로 `hbs_link` `command/process.rs`의 `same` 둘이다. 같은 경계를 gate의 API 규칙 `one-text-doors`도 본다(`tools/README.md`).
+
+## 꾸러미 UXR-FIN: 언어 원본 시험의 손 목록
+
+- `tests/language_sources/`: `BARE_SYSTEM_TEXT_PLACES`를 지우고 `the_systems_text_is_never_bare`로 바꿨다(지운 표지 없는 이름을 어느 크레이트도 `document_words::`로 부르지 않고, `document_words.rs`가 그 이름이나 `SystemWords`를 정의하지 않는다). `WRITES_MARKERS`와 `the_markers_written_out_are_the_declared_words`를 지웠다(`hbs_transport`가 선언을 읽는다). `only_the_listed_crates_make_findings_by_their_fields`와 손 목록 `FIELD_BOUND_TESTS`(`hbs_bench`, `hbs_catalog`, `hbs_plan`, `hbs_script`)를 더했다.
