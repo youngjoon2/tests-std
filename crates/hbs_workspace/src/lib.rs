@@ -60,6 +60,10 @@ pub use bench_document::{BenchDriverFields, BenchField, BenchFieldState, BenchFo
 mod breakpoints;
 mod change;
 mod completion;
+// Go to declaration (package UXR-NAV, 27.50).
+mod declaration;
+// The project search (package UXR-NAV, 27.51).
+mod search;
 mod context;
 mod derived;
 mod disk;
@@ -119,6 +123,16 @@ pub use analysis::{
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
+pub use declaration::{
+    Declaration, DeclarationAnswer, DeclarationPlace, DeclarationRequest, DeclaredCandidate,
+    PlaceMissing,
+};
+pub use hbs_plan::NameKind;
+pub use search::{
+    LiteralMatches, ProjectSearch, SEARCH_FILES_MAX, SEARCH_LINES_MAX, SearchEvent, SearchFile,
+    SearchLine, SearchPhase, SearchQuery, SearchRefusal, SearchReport, SearchSnapshot, SearchText,
+    SkipReason, SkippedFile, literal_matches,
+};
 pub use context::{
     ContextEvent, ContextSnapshot, NotRestored, PROJECT_CHOICES_MAX, ProjectChoices,
     RememberedFile, RestoreCheck, RestoreFault, RestoreRequest, Restored, Target, WorkspaceContext,

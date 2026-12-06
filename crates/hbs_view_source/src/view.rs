@@ -37,7 +37,6 @@ use hbs_workspace::{
     NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, TestKey, ViewTag,
 };
 
-use crate::find::matches;
 use crate::host::{DocumentHost, Held, HeldCell};
 use crate::language::{
     Asked, Decorated, Language, MenuShown, decorations_of, line_at, line_place, patch_edits,
@@ -1103,7 +1102,8 @@ impl SourceView {
             AnalysisEvent::Updated { .. }
             | AnalysisEvent::Stale { .. }
             | AnalysisEvent::UnsavedInputs { .. }
-            | AnalysisEvent::Form(_) => {}
+            | AnalysisEvent::Form(_)
+            | AnalysisEvent::Declaration(_) => {}
         }
     }
 
@@ -2074,3 +2074,23 @@ const INDICATOR_MOST_REM: f32 = 11.;
 /// The line box of the tool bar's path and scope: one line within the toolbar's 2 rem whatever
 /// the host's path view inherits.
 const PATH_LINE_REM: f32 = 0.98;
+
+/// The matches of the find bar's query in `text` (`hbs_view_source.md` 3.4 item 2): the
+/// workspace's literal rule (`hbs_workspace::literal_matches`), which the project search shares
+/// (package UXR-NAV), from after the byte order mark: it is not a caret place (46.5). `None` for
+/// `text` is a view that shows no text of its document: there is nothing to search.
+fn matches<'a>(
+    text: Option<&'a TextDocument>,
+    query: &str,
+    case_sensitive: bool,
+) -> hbs_workspace::LiteralMatches<'a> {
+    match text {
+        Some(text) => hbs_workspace::literal_matches(
+            text.as_str(),
+            text.bom().map_or(0, |bom| bom.end),
+            query,
+            case_sensitive,
+        ),
+        None => hbs_workspace::literal_matches("", 0, query, case_sensitive),
+    }
+}

@@ -542,7 +542,7 @@ impl ProjectCheck {
 }
 
 /// The scan a project check of the folder in `state` checks, or why it does not start.
-fn scanned_of(state: &ProjectState) -> Result<Arc<ProjectSnapshot>, ProjectCheckRefusal> {
+pub(crate) fn scanned_of(state: &ProjectState) -> Result<Arc<ProjectSnapshot>, ProjectCheckRefusal> {
     match state {
         ProjectState::NoFolder => Err(ProjectCheckRefusal::NoFolder),
         ProjectState::Scanning { .. } => Err(ProjectCheckRefusal::Scanning),
@@ -554,7 +554,7 @@ fn scanned_of(state: &ProjectState) -> Result<Arc<ProjectSnapshot>, ProjectCheck
 }
 
 /// The root of the folder `state` is of; `None` without one.
-fn root_of(state: &ProjectState) -> Option<Arc<Path>> {
+pub(crate) fn root_of(state: &ProjectState) -> Option<Arc<Path>> {
     match state {
         ProjectState::NoFolder => None,
         ProjectState::Scanning { root, .. } | ProjectState::Failed { root, .. } => {
@@ -567,7 +567,7 @@ fn root_of(state: &ProjectState) -> Option<Arc<Path>> {
 /// The project folder of the open folder `root`: the folder of the project file the registry
 /// found (`hbs_files::find_project`: the root or an ancestor), or `root` when there is none or
 /// the registry is of another folder still.
-fn project_folder(root: &Path, registry: &RegistryState) -> Arc<Path> {
+pub(crate) fn project_folder(root: &Path, registry: &RegistryState) -> Arc<Path> {
     let ready: Option<&RegistryReady> = match registry {
         RegistryState::Ready(ready)
         | RegistryState::Loading {
@@ -627,30 +627,7 @@ impl Job {
     /// registry the packs declare nothing known here, and a profile is decoded with the
     /// product's unit table.
     fn declared(&self, reader: &mut crate::beside::Reader<'_>) -> HashMap<PathBuf, NotOnItsOwn> {
-        let mut declared = HashMap::new();
-        if let Ok(ready) = &self.registry {
-            for file in ready.group_command_files() {
-                if let Ok(file) = std::fs::canonicalize(file) {
-                    declared.entry(file).or_insert(NotOnItsOwn::PackGroupFile);
-                }
-            }
-        }
-        let product = hbs_schema::UnitTable::product();
-        let units = match &self.registry {
-            Ok(ready) => ready.snapshot().registry.units(),
-            Err(_) => &product,
-        };
-        for (kind, profile) in self.files_of_the_folder() {
-            if kind != FileKind::DutProfile {
-                continue;
-            }
-            let procedures = crate::derived::declared_procedures(&profile, units, reader)
-                .and_then(|file| std::fs::canonicalize(file).ok());
-            if let Some(file) = procedures {
-                declared.entry(file).or_insert(NotOnItsOwn::ProcedureFile);
-            }
-        }
-        declared
+        declared_of_folder(&self.scanned, &self.folder, &self.registry, reader)
     }
 
     /// The test files under the project folder in the scan's order, the first `limit` checked
@@ -748,4 +725,48 @@ impl Job {
             unsaved,
         })
     }
+}
+
+/// The files of the scan `scanned` under `folder` that a declaration says are no test files of
+/// their own (FX-UI3), by their canonical paths: the project check's rule, which the project
+/// search's references share (package UXR-NAV). See `Job::declared`.
+pub(crate) fn declared_of_folder(
+    scanned: &ProjectSnapshot,
+    folder: &Path,
+    registry: &Result<RegistryReady, LayerReason>,
+    reader: &mut crate::beside::Reader<'_>,
+) -> HashMap<PathBuf, NotOnItsOwn> {
+    let mut declared = HashMap::new();
+    if let Ok(ready) = registry {
+        for file in ready.group_command_files() {
+            if let Ok(file) = std::fs::canonicalize(file) {
+                declared.entry(file).or_insert(NotOnItsOwn::PackGroupFile);
+            }
+        }
+    }
+    let product = hbs_schema::UnitTable::product();
+    let units = match registry {
+        Ok(ready) => ready.snapshot().registry.units(),
+        Err(_) => &product,
+    };
+    let root = scanned.root();
+    let profiles = scanned.files().iter().filter_map(|item| {
+        let kind = scanned.kind(item.entry)?;
+        let entry = usize::try_from(item.entry)
+            .ok()
+            .and_then(|at| scanned.entries().get(at))?;
+        let path = root.join(&entry.path);
+        path.starts_with(folder).then_some((kind, path))
+    });
+    for (kind, profile) in profiles {
+        if kind != FileKind::DutProfile {
+            continue;
+        }
+        let procedures = crate::derived::declared_procedures(&profile, units, reader)
+            .and_then(|file| std::fs::canonicalize(file).ok());
+        if let Some(file) = procedures {
+            declared.entry(file).or_insert(NotOnItsOwn::ProcedureFile);
+        }
+    }
+    declared
 }

@@ -11,7 +11,6 @@
 //! (`tables`), the diagnostics strip and its words (`strip`), the outline panel
 //! [`OutlineView`] (`outline`), and the part-2 records of the frame.
 mod csv_grid;
-mod find;
 mod host;
 mod language;
 mod marker;
