@@ -1,312 +1,347 @@
-//! One run of the gate: the arguments, the tree, the scope file, then the stages. The lines and
-//! the exit code follow tools\gate.ps1 (tools\README.md, "Commands" and "Gate stages"):
+//! One run of the gate: the stages that have moved here, in the order of tools\gate.ps1
+//! (tools\README.md, "Commands" and "Gate stages"). Each stage prints `[gate] START <stage>`
+//! first. A run ends with one of:
 //!
-//! - `[gate] PASS (<mode>: <stages>)`, exit 0: every stage of the mode ran here and passed. No run
-//!   ends so until every stage has moved here (ADR 0069).
 //! - `[gate] FAIL [<stage>]: <reason>`, exit 1, after the details as `[gate]   <detail>` lines.
-//! - `[gate] INCOMPLETE (not run here: <stages>)`, exit 2: the stages of the mode that have not
-//!   moved here; nothing failed in what ran. Never PASS while one stage is left out.
+//! - `[gate] INCOMPLETE (not run here: <stages>)`, exit 2: every stage here passed, and these
+//!   stages of the mode have not moved here. Never PASS while one stage is left out (ADR 0069).
+//! - With `-Handoff <file>` (tools\gate.ps1 runs it so): every stage here passed, the values the
+//!   stages of tools\gate.ps1 read are in that file (`handoff.rs`), and the last line is
+//!   `[gate] HANDED OVER to tools\gate.ps1 (not run here: <stages>)`, exit 4. That is no verdict
+//!   and never 0, the code of PASS: only tools\gate.ps1 goes on from it, runs the remaining stages
+//!   and prints the last line (it does not print that one).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use crate::args::{self, Run};
-use crate::scope::{self, ScopeError};
-use crate::stages;
+use crate::host::Host;
+use crate::{format, handoff, inputs, paths, stages, toolchain};
 
 pub const EXIT_FAIL: u8 = 1;
 pub const EXIT_INCOMPLETE: u8 = 2;
+/// Not 0, the code of PASS, and not 3, the code of a refusal of tools\gate.cmd and tools\gate.ps1.
+pub const EXIT_HANDED_OVER: u8 = 4;
 
 /// The line before INCOMPLETE: where the stages left out run.
-const NOTE: &str = "[gate] Stages that have not moved to hbs-gate.exe run in tools\\gate.ps1, on a PC where PowerShell runs scripts (ADR 0069)";
+pub const NOTE: &str = "[gate] Stages that have not moved to hbs-gate.exe run in tools\\gate.ps1, on a PC where PowerShell runs scripts (ADR 0069)";
 
 /// At most this many detail lines before a failure, then one line with the number left out
 /// (as tools\gate.ps1 does).
 const DETAILS_SHOWN: usize = 200;
 
-/// What a run reads from the disk.
-pub trait Disk {
-    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>>;
-    fn is_dir(&self, path: &Path) -> bool;
-}
-
-/// The lines a run prints, in order, and its exit code.
+/// Why a stage failed: the details (each a `[gate]   ` line) and the reason of the last line.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Outcome {
-    pub lines: Vec<String>,
-    pub code: u8,
+pub struct Failure {
+    pub details: Vec<String>,
+    pub reason: String,
 }
 
-impl Outcome {
-    /// A failure of `stage`: the details, then the last line with the reason on one line.
-    pub fn fail(stage: &str, details: &[String], reason: &str) -> Outcome {
-        let mut lines = Vec::new();
-        for (shown, detail) in details.iter().enumerate() {
-            if shown == DETAILS_SHOWN {
-                lines.push(format!("[gate]   ... and {} more", details.len() - shown));
-                break;
-            }
-            lines.push(format!("[gate]   {detail}"));
+impl Failure {
+    pub fn new(reason: impl Into<String>) -> Failure {
+        Failure {
+            details: Vec::new(),
+            reason: reason.into(),
         }
-        let reason: Vec<&str> = reason
-            .lines()
-            .map(str::trim)
-            .filter(|part| !part.is_empty())
-            .collect();
-        lines.push(format!("[gate] FAIL [{stage}]: {}", reason.join(" ")));
-        Outcome {
-            lines,
-            code: EXIT_FAIL,
+    }
+
+    pub fn listed(details: Vec<String>, reason: impl Into<String>) -> Failure {
+        Failure {
+            details,
+            reason: reason.into(),
         }
     }
 }
 
-/// A path given on the command line, taken from `cwd` when relative, as an absolute path.
-fn full_path(cwd: &Path, given: &str) -> Result<PathBuf, String> {
-    std::path::absolute(cwd.join(given))
-        .map_err(|error| format!("'{given}' is not a path of this PC: {error}"))
+/// Prints the failure of `stage` and gives the exit code.
+pub fn report(host: &dyn Host, stage: &str, failure: &Failure) -> u8 {
+    for (shown, detail) in failure.details.iter().enumerate() {
+        if shown == DETAILS_SHOWN {
+            host.line(&format!(
+                "[gate]   ... and {} more",
+                failure.details.len() - shown
+            ));
+            break;
+        }
+        host.line(&format!("[gate]   {detail}"));
+    }
+    let reason: Vec<&str> = failure
+        .reason
+        .lines()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    host.line(&format!("[gate] FAIL [{stage}]: {}", reason.join(" ")));
+    EXIT_FAIL
+}
+
+fn start(host: &dyn Host, stage: &'static str, run: &mut Vec<&'static str>) {
+    run.push(stage);
+    host.line(&format!("[gate] START {stage}"));
 }
 
 /// Runs the gate with the arguments `raw` (without the program's name) from the folder `cwd`.
-pub fn run(raw: &[std::ffi::OsString], cwd: &Path, disk: &dyn Disk) -> Outcome {
-    let arguments = match args::parse(raw) {
-        Ok(arguments) => arguments,
-        Err(reason) => return Outcome::fail("inputs", &[], &reason),
+/// `repo` is the tree this gate was built from: its tools\ hold the scripts the gate starts.
+pub fn run(raw: &[std::ffi::OsString], cwd: &Path, repo: &Path, host: &dyn Host) -> u8 {
+    let mut stages_run = Vec::new();
+    start(host, "inputs", &mut stages_run);
+    let inputs = match inputs::run(raw, cwd, repo, host) {
+        Ok(inputs) => inputs,
+        Err(failure) => return report(host, "inputs", &failure),
     };
-    let tree = match full_path(cwd, arguments.tree.as_deref().unwrap_or(".")) {
-        Ok(tree) => tree,
-        Err(reason) => return Outcome::fail("inputs", &[], &format!("-Tree {reason}")),
-    };
-    if !disk.is_dir(&tree) {
-        let reason = format!("-Tree names no folder: {}", tree.display());
-        return Outcome::fail("inputs", &[], &reason);
+    start(host, "toolchain", &mut stages_run);
+    if let Err(failure) = toolchain::run(&inputs.tree, host) {
+        return report(host, "toolchain", &failure);
     }
-    let shown_tree = tree.display().to_string();
-    let shown_tree = shown_tree.trim_end_matches(['\\', '/']);
-    let first = match &arguments.run {
-        Run::Core { scope } => {
-            let path = match full_path(cwd, scope) {
-                Ok(path) => path,
-                Err(reason) => return Outcome::fail("inputs", &[], &format!("-Scope {reason}")),
-            };
-            let bytes = match disk.read(&path) {
-                Ok(bytes) => bytes,
+    // Core mode has its scope file; full mode has no paths stage.
+    if let Some(scope) = &inputs.scope {
+        start(host, "paths", &mut stages_run);
+        if let Err(failure) = paths::run(scope, &inputs.changed, host) {
+            return report(host, "paths", &failure);
+        }
+    }
+    start(host, "format", &mut stages_run);
+    let files = match format::run(&inputs, repo, host) {
+        Ok(files) => files,
+        Err(failure) => return report(host, "format", &failure),
+    };
+    match &inputs.handoff {
+        Some(path) => {
+            let bytes = handoff::bytes(&inputs, &files, &stages_run);
+            match host.write(path, &bytes) {
+                Ok(()) => {
+                    host.line(&stages::handed_over_line(inputs.mode()));
+                    EXIT_HANDED_OVER
+                }
                 Err(error) => {
-                    let reason = format!("Cannot read the scope file {}: {error}", path.display());
-                    return Outcome::fail("inputs", &[], &reason);
-                }
-            };
-            let scope = match scope::parse(&bytes) {
-                Ok(scope) => scope,
-                Err(ScopeError::NotUtf8) => {
-                    let reason = format!("Scope file is not valid UTF-8: {}", path.display());
-                    return Outcome::fail("inputs", &[], &reason);
-                }
-                Err(ScopeError::Entries(errors)) => {
                     let reason = format!(
-                        "Scope file has {} error(s) (listed above): {}",
-                        errors.len(),
+                        "the handoff file for tools\\gate.ps1 cannot be written ({}): {error}",
                         path.display()
                     );
-                    return Outcome::fail("inputs", &errors, &reason);
+                    report(host, "format", &Failure::new(reason))
                 }
-            };
-            format!(
-                "[gate] mode=core tree={shown_tree} scope={} base={}; {} path, {} protected and {} crate entries",
-                path.display(),
-                scope.base,
-                scope.paths.len(),
-                scope.protected.len(),
-                scope.crates.len()
-            )
+            }
         }
-        Run::Full { stage_end } => {
-            let shown = if *stage_end { " stage-end" } else { "" };
-            format!("[gate] mode=full{shown} tree={shown_tree}")
+        None => {
+            host.line(NOTE);
+            host.line(&stages::incomplete_line(inputs.mode()));
+            EXIT_INCOMPLETE
         }
-    };
-    Outcome {
-        lines: vec![
-            first,
-            NOTE.to_string(),
-            stages::incomplete_line(arguments.run.mode()),
-        ],
-        code: EXIT_INCOMPLETE,
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use crate::scripted::Scripted;
     use std::ffi::OsString;
+    use std::path::PathBuf;
 
     const BASE: &str = "0123456789abcdef0123456789abcdef01234567";
-    const CORE_INCOMPLETE: &str = "[gate] INCOMPLETE (not run here: inputs, toolchain, paths, \
-        format, links, vendor, layers, scans, dependencies, clippy, tests)";
 
-    /// Folders and files by their full path; nothing else exists.
-    struct Fake {
-        folders: Vec<PathBuf>,
-        files: HashMap<PathBuf, Vec<u8>>,
+    /// A tree X:\tree whose checks all pass, with one changed Rust file and one other file.
+    fn passing(scope: &str) -> Scripted {
+        Scripted::default()
+            .folder("X:\\tree")
+            .file("X:\\tree\\s.txt", scope.as_bytes())
+            .file("X:\\tree\\crates/a/src/lib.rs", b"pub fn a() {}\n")
+            .file("X:\\tree\\vendor/x/lib.rs", b"crlf\r\n")
+            .answer("git --version", 0, "git version 2.50.0\n")
+            .answer("git -C X:\\tree rev-parse --show-toplevel", 0, "X:/tree\n")
+            .answer(
+                &format!("git -C X:\\tree cat-file -e {BASE}^{{commit}}"),
+                0,
+                "",
+            )
+            .answer(
+                &format!("git -C X:\\tree merge-base --is-ancestor {BASE} HEAD"),
+                0,
+                "",
+            )
+            .answer(
+                &format!("git -C X:\\tree diff --name-only --no-renames -z {BASE} HEAD --"),
+                0,
+                "crates/a/src/lib.rs\0",
+            )
+            .answer(
+                "git -C X:\\tree diff --name-only --no-renames -z --cached --",
+                0,
+                "",
+            )
+            .answer("git -C X:\\tree diff --name-only --no-renames -z --", 0, "")
+            .answer(
+                "git -C X:\\tree ls-files --others --exclude-standard -z",
+                0,
+                "",
+            )
+            .answer(
+                "git -C X:\\tree ls-files -z --cached --others --exclude-standard",
+                0,
+                "crates/a/src/lib.rs\0vendor/x/lib.rs\0",
+            )
+            .answer("cargo --version", 0, "cargo 1.98.1\n")
+            .answer(
+                "rustc -vV",
+                0,
+                "rustc 1.98.1\nhost: x86_64-pc-windows-msvc\nrelease: 1.98.1\n",
+            )
+            .answer("cargo fmt --all -- --check", 0, "")
     }
 
-    impl Disk for Fake {
-        fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
-            self.files.get(path).cloned().ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::NotFound, "no such file in the fixture")
-            })
-        }
-
-        fn is_dir(&self, path: &Path) -> bool {
-            self.folders.iter().any(|folder| folder == path)
-        }
-    }
-
-    fn fake(files: &[(&str, &str)]) -> Fake {
-        Fake {
-            folders: vec![PathBuf::from("X:\\tree"), PathBuf::from("X:\\other")],
-            files: files
-                .iter()
-                .map(|(path, text)| (PathBuf::from(path), text.as_bytes().to_vec()))
-                .collect(),
-        }
-    }
-
-    fn gate(arguments: &[&str], disk: &Fake) -> Outcome {
+    fn gate(arguments: &[&str], host: &Scripted) -> u8 {
         let raw: Vec<OsString> = arguments.iter().map(OsString::from).collect();
-        run(&raw, Path::new("X:\\tree"), disk)
+        run(&raw, Path::new("X:\\tree"), Path::new("X:\\repo"), host)
     }
 
     #[test]
-    fn core_with_a_good_scope_is_incomplete_with_every_stage() {
-        let scope = format!("base {BASE}\npath crates/hbs_gate/**\nprotected Cargo.lock\n");
-        let disk = fake(&[("X:\\tree\\scope.txt", &scope)]);
+    fn core_runs_four_stages_and_is_incomplete_with_the_seven_others() {
+        let host = passing(&format!("base {BASE}\npath crates/**\n"));
         assert_eq!(
-            gate(&["-Mode", "core", "-Scope", "scope.txt"], &disk),
-            Outcome {
-                lines: vec![
-                    format!(
-                        "[gate] mode=core tree=X:\\tree scope=X:\\tree\\scope.txt base={BASE}; \
-                         1 path, 1 protected and 0 crate entries"
-                    ),
-                    NOTE.to_string(),
-                    CORE_INCOMPLETE.to_string(),
-                ],
-                code: EXIT_INCOMPLETE,
-            }
-        );
-    }
-
-    #[test]
-    fn full_with_stage_end_and_another_tree_is_incomplete_without_paths() {
-        let outcome = gate(
-            &["-Mode", "full", "-StageEnd", "-Tree", "..\\other\\"],
-            &fake(&[]),
+            gate(&["-Mode", "core", "-Scope", "s.txt"], &host),
+            EXIT_INCOMPLETE
         );
         assert_eq!(
-            outcome,
-            Outcome {
-                lines: vec![
-                    "[gate] mode=full stage-end tree=X:\\other".to_string(),
-                    NOTE.to_string(),
-                    "[gate] INCOMPLETE (not run here: inputs, toolchain, format, links, vendor, \
-                     layers, scans, dependencies, clippy, tests)"
-                        .to_string(),
-                ],
-                code: EXIT_INCOMPLETE,
-            }
-        );
-    }
-
-    #[test]
-    fn an_argument_error_fails_inputs() {
-        assert_eq!(
-            gate(&["-Mode", "bogus"], &fake(&[])),
-            Outcome {
-                lines: vec![
-                    "[gate] FAIL [inputs]: Supply -Mode core (with -Scope <scope.txt>) or -Mode \
-                     full; got 'bogus'."
-                        .to_string()
-                ],
-                code: EXIT_FAIL,
-            }
-        );
-    }
-
-    #[test]
-    fn a_tree_that_is_no_folder() {
-        assert_eq!(
-            gate(&["-Mode", "full", "-Tree", "absent"], &fake(&[])).lines,
-            ["[gate] FAIL [inputs]: -Tree names no folder: X:\\tree\\absent"]
-        );
-    }
-
-    #[test]
-    fn a_scope_file_that_cannot_be_read() {
-        let outcome = gate(&["-Mode", "core", "-Scope", "X:\\absent.txt"], &fake(&[]));
-        assert_eq!(
-            outcome.lines,
+            host.printed(),
             [
-                "[gate] FAIL [inputs]: Cannot read the scope file X:\\absent.txt: no such file in the fixture"
+                "[gate] START inputs".to_string(),
+                format!(
+                    "[gate] mode=core tree=X:\\tree scope=X:\\tree\\s.txt base={BASE}; 1 changed path(s)"
+                ),
+                "[gate] policy from X:\\repo\\tools".to_string(),
+                "[gate] START toolchain".to_string(),
+                "> rustc -vV".to_string(),
+                "[gate] Rust 1.98.1 / x86_64-pc-windows-msvc".to_string(),
+                "[gate] START paths".to_string(),
+                "[gate] Paths: 1 changed path(s) authorized (committed since base, index, working tree, untracked)".to_string(),
+                "[gate] START format".to_string(),
+                "[gate] Catch clauses: no changed .ps1 file under tools/ or ops/; PowerShell's parser is not needed".to_string(),
+                "> cargo fmt --all -- --check".to_string(),
+                NOTE.to_string(),
+                "[gate] INCOMPLETE (not run here: links, vendor, layers, scans, dependencies, clippy, tests)".to_string(),
             ]
         );
-        assert_eq!(outcome.code, EXIT_FAIL);
     }
 
     #[test]
-    fn a_scope_file_that_is_not_utf8() {
-        let disk = Fake {
-            files: HashMap::from([(PathBuf::from("X:\\tree\\s.txt"), vec![0x62, 0xFF])]),
-            ..fake(&[])
-        };
+    fn full_runs_three_stages() {
+        let host = passing("");
         assert_eq!(
-            gate(&["-Mode", "core", "-Scope", "s.txt"], &disk).lines,
-            ["[gate] FAIL [inputs]: Scope file is not valid UTF-8: X:\\tree\\s.txt"]
+            gate(&["-Mode", "full", "-StageEnd"], &host),
+            EXIT_INCOMPLETE
+        );
+        let printed = host.printed();
+        let starts: Vec<&String> = printed
+            .iter()
+            .filter(|line| line.starts_with("[gate] START "))
+            .collect();
+        assert_eq!(
+            starts,
+            [
+                "[gate] START inputs",
+                "[gate] START toolchain",
+                "[gate] START format"
+            ]
+        );
+        assert_eq!(printed[1], "[gate] mode=full stage-end tree=X:\\tree");
+        assert_eq!(
+            printed.last().map(String::as_str),
+            Some(
+                "[gate] INCOMPLETE (not run here: links, vendor, layers, scans, dependencies, clippy, tests)"
+            )
         );
     }
 
     #[test]
-    fn scope_errors_are_details_above_the_failure() {
-        let disk = fake(&[("X:\\tree\\s.txt", "bass x\n")]);
-        assert_eq!(
-            gate(&["-Mode", "core", "-Scope", "s.txt"], &disk),
-            Outcome {
-                lines: vec![
-                    "[gate]   scope line 1: unknown keyword 'bass'; expected base, path, \
-                     protected or crate"
-                        .to_string(),
-                    "[gate]   scope has no base entry; exactly one \"base <40-hex commit>\" is \
-                     required"
-                        .to_string(),
-                    "[gate]   scope authorizes no paths (no path or protected entry)".to_string(),
-                    "[gate] FAIL [inputs]: Scope file has 3 error(s) (listed above): \
-                     X:\\tree\\s.txt"
-                        .to_string(),
-                ],
-                code: EXIT_FAIL,
-            }
+    fn with_handoff_the_values_are_written_and_the_end_is_no_pass() {
+        let host = passing(&format!("base {BASE}\npath crates/**\ncrate hbs_b\n"));
+        let code = gate(
+            &[
+                "-Mode",
+                "core",
+                "-Scope",
+                "s.txt",
+                "-Handoff",
+                "X:\\repo\\target\\hbs-gate\\handoff-12.txt",
+            ],
+            &host,
         );
+        assert_eq!(code, EXIT_HANDED_OVER);
+        assert_ne!(code, 0);
+        assert_eq!(
+            host.printed().last().map(String::as_str),
+            Some(
+                "[gate] HANDED OVER to tools\\gate.ps1 (not run here: links, vendor, layers, scans, dependencies, clippy, tests)"
+            )
+        );
+        let written = host.written.borrow();
+        assert_eq!(written.len(), 1);
+        assert_eq!(
+            written[0].0,
+            PathBuf::from("X:\\repo\\target\\hbs-gate\\handoff-12.txt")
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&written[0].1),
+            "handoff\t1\0tree\tX:\\tree\0crate\thbs_b\0changed\tcrates/a/src/lib.rs\0\
+             file\tcrates/a/src/lib.rs\0vendor-file\tvendor/x/lib.rs\0stage\tinputs\0\
+             stage\ttoolchain\0stage\tpaths\0stage\tformat\0end\t10\0"
+        );
+    }
+
+    #[test]
+    fn a_failure_ends_the_run_in_its_stage() {
+        let host = passing(&format!("base {BASE}\npath docs/**\n"));
+        assert_eq!(
+            gate(&["-Mode", "core", "-Scope", "s.txt"], &host),
+            EXIT_FAIL
+        );
+        let printed = host.printed();
+        assert_eq!(
+            printed[printed.len() - 2..],
+            [
+                "[gate]   outside scope: crates/a/src/lib.rs",
+                "[gate] FAIL [paths]: 1 changed path(s) not authorized by the scope (listed above)"
+            ]
+        );
+        assert!(
+            !host
+                .shown_calls()
+                .iter()
+                .any(|call| call.starts_with("cargo fmt"))
+        );
+    }
+
+    #[test]
+    fn an_argument_error_fails_inputs_before_any_program() {
+        let host = Scripted::default();
+        assert_eq!(gate(&["-Mode", "bogus"], &host), EXIT_FAIL);
+        assert_eq!(
+            host.printed(),
+            [
+                "[gate] START inputs",
+                "[gate] FAIL [inputs]: Supply -Mode core (with -Scope <scope.txt>) or -Mode full; got 'bogus'."
+            ]
+        );
+        assert!(host.calls.borrow().is_empty());
     }
 
     #[test]
     fn at_most_two_hundred_details() {
-        let text: String = (0..205).map(|n| format!("bass{n} x\n")).collect();
-        let disk = fake(&[("X:\\tree\\s.txt", &text)]);
-        let lines = gate(&["-Mode", "core", "-Scope", "s.txt"], &disk).lines;
-        assert_eq!(lines.len(), 202);
-        assert_eq!(
-            lines[199],
-            "[gate]   scope line 200: unknown keyword 'bass199'; expected base, path, protected or crate"
-        );
-        assert_eq!(lines[200], "[gate]   ... and 7 more");
-        assert_eq!(
-            lines[201],
-            "[gate] FAIL [inputs]: Scope file has 207 error(s) (listed above): X:\\tree\\s.txt"
-        );
+        let host = Scripted::default();
+        let details: Vec<String> = (0..205).map(|n| format!("problem {n}")).collect();
+        report(&host, "format", &Failure::listed(details, "205 problems"));
+        let printed = host.printed();
+        assert_eq!(printed.len(), 202);
+        assert_eq!(printed[199], "[gate]   problem 199");
+        assert_eq!(printed[200], "[gate]   ... and 5 more");
+        assert_eq!(printed[201], "[gate] FAIL [format]: 205 problems");
     }
 
     #[test]
     fn a_reason_on_several_lines_is_one_line() {
-        let outcome = Outcome::fail("inputs", &[], "first\r\n  second\n\nthird ");
-        assert_eq!(outcome.lines, ["[gate] FAIL [inputs]: first second third"]);
+        let host = Scripted::default();
+        report(
+            &host,
+            "inputs",
+            &Failure::new("first\r\n  second\n\nthird "),
+        );
+        assert_eq!(host.printed(), ["[gate] FAIL [inputs]: first second third"]);
     }
 }

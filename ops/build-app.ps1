@@ -18,8 +18,8 @@
 #      given.
 #   3. Checks that the build left each executable, each debugger driver and each pack program in
 #      target\release\ (dev: target\debug\), and that the tree has each folder and each notice
-#      below, the folder third-party\, the pack.toml of each debugger pack template and the
-#      pack.toml of each product pack with a program.
+#      below, the folder third-party\, the pack.toml of each debugger pack template, the
+#      pack.toml of each product pack with a program and the manual docs\manual\README.md.
 #   4. Removes target\app\ when it is there (that folder only) and lays it out anew:
 #        hbstudio.exe            the app
 #        hbs.exe                 beside hbstudio.exe (hbs_files::engine_path)
@@ -43,7 +43,11 @@
 #                                is a whole debugger pack that a person copies into a project's
 #                                pack place, completes for the target and allows (the manual,
 #                                "Debugger packs").
-#        notices\                the licenses of the repository and the notices of the
+#        manual\                 a copy of docs\manual\ of this tree: the manual README.md and the
+#                                pictures it shows (images\); the app opens manual\README.md
+#                                beside the engine (Help: Manual, hbstudio MANUAL_IN_APP_FOLDER;
+#                                policy appFolder.manual)
+#        notices\               the licenses of the repository and the notices of the
 #                                third-party code, values and files the executables carry, each
 #                                at its path in the tree, and a copy of third-party\: the license
 #                                texts of the packages the executables link (policy
@@ -54,7 +58,8 @@
 # Not laid out: the test executables (hbs-sim-faults.exe, hbs-adapter-rig.exe, hbs-peer.exe).
 # The gate (layers stage, policy appFolder) checks that this layout is the one the code forms,
 # that the notices are those of the policy, that third-party\ holds what tools\third-party.ps1
-# writes and that ops\build-app.cmd names the same, the pack programs among them;
+# writes, that the manual's folder holds every picture it shows and that ops\build-app.cmd names
+# the same, the pack programs and the manual among them;
 # tools\test-gate.ps1 runs both and checks that they lay out the same files, the debugger drivers
 # in their templates' folders and the pack programs in their packs' folders among them.
 #
@@ -112,6 +117,13 @@ $notices = @(
 # name, copied whole to target\app\<noticeFolder>\<thirdParty>\ (policy
 # appFolder.notices.thirdParty; tools\third-party.ps1 writes the folder, the gate checks it).
 $thirdParty = 'third-party'
+# The manual: the tree's folder that holds it (paths with '/'), copied whole to
+# target\app\<manualFolder>\, where the app opens <manualFolder>\<manualFile> beside the engine
+# (hbstudio MANUAL_IN_APP_FOLDER; the policy entry appFolder.manual names the tree's folder; the
+# gate compares).
+$manualFrom = 'docs/manual'
+$manualFolder = 'manual'
+$manualFile = 'README.md'
 # The file a dev build's app folder holds, and its lines (ops\build-app.cmd writes the same bytes).
 $devMarker = 'DEV-BUILD.txt'
 $devLines = @(
@@ -225,6 +237,11 @@ try {
             throw "[build-app] FAILED: this tree has no file $relative; target\app\ was not changed."
         }
     }
+    $manualSource = $manualFrom.Replace('/', '\')
+    $relative = "$manualSource\$manualFile"
+    if (-not (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) {
+        throw "[build-app] FAILED: this tree has no file $relative; target\app\ was not changed."
+    }
 
     if (Test-Path -LiteralPath $app -PathType Leaf) {
         throw '[build-app] FAILED: target\app is a file, not a folder; remove it, then run again.'
@@ -276,6 +293,12 @@ try {
         }
         Write-Host "[build-app] target\app\$to (the program of the product pack $($program.Pack))"
     }
+    try {
+        Copy-Folder (Join-Path $root $manualSource) (Join-Path $app $manualFolder)
+    } catch {
+        throw "[build-app] FAILED: copying $manualSource\ into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
+    }
+    Write-Host "[build-app] target\app\$manualFolder\ (a copy of $manualSource\: the manual $manualFile and its pictures)"
     foreach ($notice in $notices) {
         $relative = $notice.Replace('/', '\')
         $to = Join-Path $app (Join-Path $noticeFolder $relative)

@@ -1,0 +1,18 @@
+hbs-basis 1
+# Hand cases of the rule that says whether an aggregate's basis lets its line be judged (contract
+# change P3-C2, ADR 0061 decision 8; hbs_engine.md, "P3-C2"). One reply per line:
+# case|name|window_ns|basis|cover
+# window_ns: the value of the reading's `over` argument, in ns.
+# basis: samples,lost,from_ns,to_ns of the reply's `basis`, or `none` when the reply has none.
+# cover: judge (the value is judged), samples_lost (the line is inconclusive, reason
+#        samples_lost) or not_understood (the host takes the reply as not understood: the read
+#        ends `unknown` and its line is inconclusive as any unknown read).
+case|covered|1000000000|2,0,0,1000000000|judge
+case|longer-than-the-window|1000000000|5,0,0,1500000000|judge
+case|empty-and-covered|1000000000|0,0,0,1000000000|judge
+case|one-lost|1000000000|9,1,0,1000000000|samples_lost
+case|short-span|1000000000|2,0,0,25000000|samples_lost
+case|the-world-started-late|1000000000|1,0,0,500000000|samples_lost
+case|lost-and-short|25000000|2,3,0,10000000|samples_lost
+case|span-backwards|1000000000|2,0,1000000000,0|not_understood
+case|no-basis|1000000000|none|not_understood

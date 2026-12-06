@@ -776,3 +776,7 @@ Server의 역방향 요청은 Connection과 동일한 유한 pending 표와 쓰�
 - `Display`(`<operation>: <ErrorKind>: <detail> (<path>) [excerpt: …]`)는 그대로다. 그것을 바이트로 지니는 곳(`hbs_link`의 명령 연결이 기록에 주는 `Fault::detail`)이 있어서다.
 - **글의 자리(꾸러미 FU3-FIX-A 2회차, 판정 J89의 N3).** 오류의 경로는 띄운 프로그램이나 띄우기 검증이 본 작업 폴더다(`LaunchSpec::command`가 없는 작업 폴더를 `validate cwd · existing absolute directory required · <폴더>`로 거부한다). AI 조작의 글은 그 경로를 열린 프로젝트 밖의 절대 경로로 싣지 않는다(계약 59 7절). 그 글을 짓는 쪽이 `said_with_paths`에 자리의 이름을 준다(`hbs_station.md`의 `message_with_paths`, `hbs_view_run.md`의 `engine_place`). 이 크레이트는 자리를 고르지 않는다.
 - 시험: `said::tests::the_values_of_the_transport_are_said_in_words`(손으로 쓴 글: 두 언어, 발췌의 두 꼴과 UTF-8이 아닌 발췌 앞의 ` · `, 아래 한계, `show`가 준 경로의 이름. 엔진의 줄은 `hbs_cli`의 `tests/bb3_fn`의 `a_control_line_that_is_not_utf8_is_said_in_hex_after_its_separator`). `process::tests::a_missing_working_folder_is_the_path_of_its_refusal`(없는 작업 폴더의 거부가 그 폴더를 경로로 쥐고, `said_with_paths`가 그 이름만 바꾼다).
+
+## P3-C2 · 묶음 E (계약 변경 P3-C2, ADR 0061)
+
+이 크레이트의 표면과 한도는 바뀌지 않는다. 묶음 E의 메서드([hbs_wire.md](hbs_wire.md)의 「P3-C2」)는 모두 일반 칸(`Lane::Normal`)으로 보내고 받는다. `device.session_event`는 손실 없는 알림이라 받는 쪽이 Normal로 분류한다(Lossy가 아니다, `hbs_link.md`의 「P3-C2」). 세션 정지를 일반 호출보다 먼저 처리하는 것은 어댑터 런타임의 처리 차례이고 칸이 아니다(`hbs_adapter.md`의 「P3-C2」). 표 파일은 한 줄(`MAX_LINE_BYTES`)에 싣지 않고 저장한 입력의 경로로 간다. 아티팩트도 파이프로 싣지 않는다(ADR 0061 결정 9).

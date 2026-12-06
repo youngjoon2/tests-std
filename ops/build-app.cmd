@@ -16,8 +16,8 @@ rem      other tree (a clone, or a source bundle without .git, which needs no gi
 rem      given.
 rem   3. Checks that the build left each executable, each debugger driver and each pack program in
 rem      target\release\ (dev: target\debug\), and that the tree has each folder and each notice
-rem      below, the folder third-party\, the pack.toml of each debugger pack template and the
-rem      pack.toml of each product pack with a program.
+rem      below, the folder third-party\, the pack.toml of each debugger pack template, the
+rem      pack.toml of each product pack with a program and the manual docs\manual\README.md.
 rem   4. Removes target\app\ when it is there (that folder only; rd does not follow a link) and
 rem      lays it out anew:
 rem        hbstudio.exe            the app
@@ -37,6 +37,10 @@ rem                                driver that template lists: templates\rsp_deb
 rem                                hbs-driver-gdb.exe and templates\t32_debugger\hbs-driver-t32.exe
 rem                                (a debugger driver runs only as a file its pack lists, from
 rem                                that pack's folder; the manual, "Debugger packs")
+rem        manual\                 a copy of docs\manual\ of this tree: the manual README.md and the
+rem                                pictures it shows (images\); the app opens manual\README.md
+rem                                beside the engine (Help: Manual, hbstudio MANUAL_IN_APP_FOLDER;
+rem                                policy appFolder.manual)
 rem        notices\                the licenses of the repository and the notices of the
 rem                                third-party code, values and files the executables carry, each
 rem                                at its path in the tree, and a copy of third-party\: the license
@@ -48,7 +52,8 @@ rem                                distribution (the same bytes as ops\build-app
 rem Not laid out: the test executables (hbs-sim-faults.exe, hbs-adapter-rig.exe, hbs-peer.exe).
 rem The gate (layers stage, policy appFolder) checks that this layout is the one the code forms,
 rem that the notices are those of the policy, that third-party\ holds what tools\third-party.ps1
-rem writes and that ops\build-app.ps1 names the same, the pack programs among them;
+rem writes, that the manual's folder holds every picture it shows and that ops\build-app.ps1 names
+rem the same, the pack programs and the manual among them;
 rem tools\test-gate.ps1 runs both and checks that they lay out the same files, the debugger drivers
 rem in their templates' folders and the pack programs in their packs' folders among them.
 rem
@@ -102,6 +107,13 @@ rem The license texts of the third-party packages the executables link: the tree
 rem name, copied whole to target\app\notices\third-party\ (policy appFolder.notices.thirdParty;
 rem tools\third-party.ps1 writes the folder, the gate checks it).
 set "_hbs_third_party=third-party"
+rem The manual: the tree's folder that holds it (paths with '\'), copied whole to
+rem target\app\<folder>\, where the app opens <folder>\<file> beside the engine (hbstudio
+rem MANUAL_IN_APP_FOLDER; the policy entry appFolder.manual names the tree's folder; the gate
+rem compares).
+set "_hbs_manual_from=docs\manual"
+set "_hbs_manual_folder=manual"
+set "_hbs_manual_file=README.md"
 rem The file a dev build's app folder holds (its lines are in :write_dev_marker).
 set "_hbs_dev_marker=DEV-BUILD.txt"
 
@@ -134,6 +146,8 @@ for %%d in (%_hbs_debuggers%) do call :check_template %%d
 if defined _hbs_missing goto :no_notice
 for %%d in (%_hbs_pack_programs%) do call :check_pack %%d
 if defined _hbs_missing goto :no_notice
+call :check_notice %_hbs_manual_from%\%_hbs_manual_file%
+if defined _hbs_missing goto :no_notice
 
 if exist "%_hbs_app%\" goto :remove
 if exist "%_hbs_app%" goto :app_is_file
@@ -152,6 +166,8 @@ if defined _hbs_failed goto :copy_failed
 for %%d in (%_hbs_debuggers%) do if not defined _hbs_failed call :copy_debugger %%d
 if defined _hbs_failed goto :copy_failed
 for %%d in (%_hbs_pack_programs%) do if not defined _hbs_failed call :copy_program %%d
+if defined _hbs_failed goto :copy_failed
+call :copy_manual
 if defined _hbs_failed goto :copy_failed
 for %%n in (%_hbs_notices%) do if not defined _hbs_failed call :copy_notice %%n
 if defined _hbs_failed goto :copy_failed
@@ -308,6 +324,14 @@ rem target\app\; sets _hbs_failed when that fails.
 "%SystemRoot%\System32\xcopy.exe" "%_hbs_root%\%~1" "%_hbs_app%\%~1\" /e /i /h /k /q /y >nul
 if errorlevel 1 (set "_hbs_failed=%~1\" & exit /b 0)
 echo [build-app] target\app\%~1\ (a copy of %~1\)
+exit /b 0
+
+:copy_manual
+rem Copies the tree's folder of the manual, with every file and folder in it (hidden ones too), to
+rem target\app\%_hbs_manual_folder%\; sets _hbs_failed when that fails.
+"%SystemRoot%\System32\xcopy.exe" "%_hbs_root%\%_hbs_manual_from%" "%_hbs_app%\%_hbs_manual_folder%\" /e /i /h /k /q /y >nul
+if errorlevel 1 (set "_hbs_failed=%_hbs_manual_from%\" & exit /b 0)
+echo [build-app] target\app\%_hbs_manual_folder%\ (a copy of %_hbs_manual_from%\: the manual %_hbs_manual_file% and its pictures)
 exit /b 0
 
 :copy_notice

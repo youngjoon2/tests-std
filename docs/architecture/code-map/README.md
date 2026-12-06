@@ -105,7 +105,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `hbs_view_review` | UI | 변경 조각별 원본·제안 줄 비교와 확인 | | [app.md](app.md#hbs_view_review) | [hbs_view_review.md](../../interfaces/hbs_view_review.md) |
 | `hbs_view_welcome` | UI | 가운데의 `환영` 쪽 | | [app.md](app.md#hbs_view_welcome) | [hbs_view_welcome.md](../../interfaces/hbs_view_welcome.md) |
 | `hbs_testkit` | 개발 전용(dev 의존으로만) | 한도 있는 감독기, 원문 fixture로 답하는 결함 상대, 가짜 GDB 상대, 대역 디버거 DLL | `hbs-peer.exe`(시험), `hbs_testkit.dll`(시험) | [io.md](io.md#hbs_testkit) | [hbs_testkit.md](../../interfaces/hbs_testkit.md) |
-| `hbs_gate` | 도구(제품 아님) | 네이티브 gate: `tools\gate.ps1`의 단계가 하나씩 옮겨 오고, 옮기지 않은 단계가 남으면 `[gate] INCOMPLETE`로 끝난다. `tools\gate.cmd`가 지어 돌린다 | `hbs-gate.exe` | [io.md](io.md#hbs_gate) | [ADR 0069](../../adr/0069-native-gate-for-allsigned-pcs.md), [tools/README.md](../../../tools/README.md)의 "Gate stages" |
+| `hbs_gate` | 도구(제품 아님) | 네이티브 gate: `tools\gate.ps1`의 단계가 하나씩 옮겨 온다(꾸러미 E-1 뒤 `inputs`, `toolchain`, `paths`, `format`). 옮기지 않은 단계가 남으면 `[gate] INCOMPLETE`로 끝난다. `tools\gate.cmd`가 지어 돌리고, `tools\gate.ps1`도 지어 앞 단계를 맡긴다 | `hbs-gate.exe` | [io.md](io.md#hbs_gate) | [ADR 0069](../../adr/0069-native-gate-for-allsigned-pcs.md), [tools/README.md](../../../tools/README.md)의 "Gate stages" |
 
 - 실행 파일은 모두 서로를 PATH가 아니라 자리로 찾는다. 설치 배치와 찾는 규칙은 [runtime.md](../runtime.md#62-설치-배치와-찾는-규칙) 6.2절이다.
 - 계약 번호와 그 상태(골격 병합, 동결)는 [접점 등록부](../interfaces.md)에 있다. 지도의 크레이트 절 머리에도 계약 번호가 있다.

@@ -57,6 +57,12 @@
 
 이 PC는 소유자의 다른 프로그램과 함께 쓴다. 메모리 여유가 적고 빌드가 병목이다.
 
+**CPU 부하 시험(판정 J122, 2026-12-02).** 이 PC에서는 다른 일이 돌고 있다. 일반 우선순위로 burner 16개를 40분 돌린 부하 시험이 그 일에 장애를 냈다.
+
+- 부하 시험은 처음부터 트리 전체(부하 스크립트, burner, 시험 프로세스)를 Idle 우선순위로 띄운다.
+- burner는 8개 이하, 한 번 실행은 10분 이하다.
+- 일반 우선순위로 CPU를 다 쓰는 부하는 만들지 않는다.
+
 ## 2. 배치
 
 | 경로 | 가지 | 무엇 | 누가 커밋하는가 |
@@ -215,13 +221,13 @@ tools\cargo.cmd clean
 .\ops\package-app.ps1
 ```
 
-- 스크립트가 놓인 worktree를 짓는다. 그 뿌리에서 `env.ps1`의 확인을 거친 뒤 `tools\cargo.ps1 build --release --locked`로 제품 실행 파일 여섯, 디버거 드라이버 둘, 제품 팩 calc의 프로그램을 짓고(운영 배치에서는 빌드 자리 하나를 위의 규칙대로 잡는다. git이 없는 압축 묶음에서도 된다), worktree의 `target\app\`에 `hbstudio.exe`, `hbs.exe`, `hbs-sim.exe`, `hbs-driver-std.exe`, `hbs_knowledge_mcp.exe`, `hbs_control_mcp.exe`, `packs\`, `templates\`, `notices\`를 꾸린다. 디버거 드라이버는 `templates\`의 디버거 팩 템플릿 폴더에 든다(`templates\rsp_debugger\hbs-driver-gdb.exe`, `templates\t32_debugger\hbs-driver-t32.exe`, 꾸러미 ONB-2). calc의 프로그램은 그 팩 폴더에 든다(`packs\calc\bin\hbs-cmd-calc.exe`, 꾸러미 CALC-N2). 그다음 `target\app\hbstudio.exe`를 띄운다.
+- 스크립트가 놓인 worktree를 짓는다. 그 뿌리에서 `env.ps1`의 확인을 거친 뒤 `tools\cargo.ps1 build --release --locked`로 제품 실행 파일 여섯, 디버거 드라이버 둘, 제품 팩 calc의 프로그램을 짓고(운영 배치에서는 빌드 자리 하나를 위의 규칙대로 잡는다. git이 없는 압축 묶음에서도 된다), worktree의 `target\app\`에 `hbstudio.exe`, `hbs.exe`, `hbs-sim.exe`, `hbs-driver-std.exe`, `hbs_knowledge_mcp.exe`, `hbs_control_mcp.exe`, `packs\`, `templates\`, `manual\`, `notices\`를 꾸린다. 디버거 드라이버는 `templates\`의 디버거 팩 템플릿 폴더에 든다(`templates\rsp_debugger\hbs-driver-gdb.exe`, `templates\t32_debugger\hbs-driver-t32.exe`, 꾸러미 ONB-2). calc의 프로그램은 그 팩 폴더에 든다(`packs\calc\bin\hbs-cmd-calc.exe`, 꾸러미 CALC-N2). `manual\`은 저장소 `docs\manual\`의 사본(설명서 `README.md`와 그 그림 `images\`)이고, 앱의 도움말 메뉴 「설명서」가 엔진 곁의 `manual\README.md`를 탭으로 연다(꾸러미 UXR-FLOW, UXR-MAN, 정책 `appFolder.manual`). 그다음 `target\app\hbstudio.exe`를 띄운다.
 - **개발 빌드(꾸러미 ONB-2).** 인자 `dev`는 cargo의 dev 프로필로 짓고(`target\debug\`) 같은 배치를 꾸린다. release보다 빨리 끝나 고친 것을 띄워 볼 때 쓴다. 그 폴더에는 `DEV-BUILD.txt`가 있어 개발 빌드이고 배포용이 아님을 밝힌다. 다른 인자는 종료 코드 2로 거부한다.
 - **배포 ZIP(꾸러미 ONB-2, 소유자 결정 C).** `.\ops\package-app.ps1`(cmd.exe에서는 `ops\package-app.cmd`)은 release로 `target\app\`을 새로 꾸린 뒤 `target\dist\hbstudio-<판>.zip`과 `.zip.sha256`을 쓰고, 빈 폴더 `target\dist\check\`에 풀어 파일과 바이트가 같은지, 어느 `.exe`·`.dll`도 VC++ 런타임이나 UCRT의 DLL(`VCRUNTIME140.dll`, `api-ms-win-crt-*.dll` 같은 것)을 가져오지 않는지, `hbs.exe help`가 돌고 0으로 끝나는지 확인한다. 판은 뿌리 `Cargo.toml`의 `[workspace.package]` `version`이고 git이 없어도 정해진다. 설치 프로그램과 서명은 없다([tools/README.md](../../tools/README.md) "Portable ZIP").
 - **C 런타임(꾸러미 REV-CRT).** `.cargo\config.toml`이 MSVC 대상의 C 런타임을 정적으로 링크한다(`target-feature=+crt-static`). 그래서 실행 파일마다 쓰는 VC++ 런타임과 UCRT의 몫을 품고 그 DLL을 가져오지 않는다. 받는 PC에 VC++ 재배포 패키지가 없어도 앱 실행 폴더와 배포 ZIP이 돈다. `cc` 크레이트가 짓는 C 코드도 그 플래그를 따른다(`/MT`). 환경 변수 `RUSTFLAGS`나 `CARGO_ENCODED_RUSTFLAGS`가 있으면 cargo는 설정의 플래그 대신 그것을 쓴다. 그때는 `package-app`의 확인이 실패한다. gate는 실행 파일을 보지 않고 `vendor` 단계가 설정 글로 그 플래그를 지킨다([tools/README.md](../../tools/README.md) "Vendored sources").
 - `notices\`에는 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(트리의 경로 그대로, 목록은 정책 `tools\policy\layers.json`의 `appFolder.notices`), 그리고 트리의 `third-party\`를 옮긴 `notices\third-party\`(링크되는 외부 패키지의 목록과 라이선스 본문)가 든다(꾸러미 FU3-TOOL, FU3-LIC).
-- 돌릴 때마다 `target\app\`을 지우고 새로 꾸린다. 지우는 것은 그 폴더 안뿐이다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더를 건드리지 않는다. 마지막 줄이 `[build-app] OK: …`, `[build-app] REFUSED: …`, `[build-app] FAILED: …` 가운데 하나이고, 종료 코드는 0, 1(인자를 주면 2)이다.
-- 배치와 넣지 않는 것(시험 전용 실행 파일), 디버거 팩 템플릿은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치와 고지문이 코드와 정책과 같은지는 gate의 `layers` 단계(정책 `appFolder`)가 보고, 두 스크립트를 실제로 돌려 꾸린 폴더(디버거 드라이버, 팩의 프로그램, 개발 빌드 포함)는 `tools\test-gate.ps1`의 `build-app-*`가, 배포 ZIP은 `package-app-*`가 본다.
+- 돌릴 때마다 `target\app\`을 지우고 새로 꾸린다. 지우는 것은 그 폴더 안뿐이다. 빌드가 실패하거나 트리에 고지문, `third-party\`, 설명서 `docs\manual\README.md`가 없으면 폴더를 건드리지 않는다. 마지막 줄이 `[build-app] OK: …`, `[build-app] REFUSED: …`, `[build-app] FAILED: …` 가운데 하나이고, 종료 코드는 0, 1(인자를 주면 2)이다.
+- 배치와 넣지 않는 것(시험 전용 실행 파일), 디버거 팩 템플릿은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치와 설명서(보이는 그림이 `docs\manual\` 안에 있는지 포함), 고지문이 코드와 정책과 같은지는 gate의 `layers` 단계(정책 `appFolder`)가 보고, 두 스크립트를 실제로 돌려 꾸린 폴더(디버거 드라이버, 팩의 프로그램, 개발 빌드 포함)는 `tools\test-gate.ps1`의 `build-app-*`가, 배포 ZIP은 `package-app-*`가 본다.
 - `Cargo.lock`이 링크되는 외부 패키지나 그 판을 바꾸면 `.\tools\vendor.ps1`로 `vendor\`를 다시 지은 뒤 `.\tools\third-party.ps1`(인자 없음, 네트워크 없이 `vendor\`의 소스를 읽는다)을 돌려 `third-party\`를 다시 쓴다. 그러지 않으면 gate의 `vendor` 단계나 `layers` 단계가 실패한다([tools/README.md](../../tools/README.md) "Vendored sources", "Third-party licenses").
 
 **외부 패키지의 소스.** 빌드가 쓰는 외부 패키지의 소스는 저장소의 `vendor\`에 있다(소유자 지시 2026-12-01, 판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). GitHub이나 crates.io에 닿지 못하는 PC도 받은 트리만으로 빌드한다.
@@ -329,11 +335,11 @@ ops\setup.cmd apply
 | 빌드, 시험, 실행, 정리 | `tools\cargo.cmd build`, `test`, `run`, `clean` 등. 빌드 자리는 PowerShell 쪽과 같은 둘이다 |
 | 앱 실행 폴더 `target\app\` | `ops\build-app.cmd`(개발 빌드는 `ops\build-app.cmd dev`). `ops\build-app.ps1`과 같은 확인, 같은 빌드, 같은 배치다(6절). PowerShell을 부르지 않는다 |
 | 배포 ZIP `target\dist\hbstudio-<판>.zip` | `ops\package-app.cmd`. `ops\package-app.ps1`과 같은 차례, 같은 파일이다(6절). Windows의 `tar.exe`, `certutil.exe`, `fc.exe`, `findstr.exe`를 쓰고 PowerShell을 부르지 않는다. C 런타임의 확인은 PE 가져오기 표 대신 바이트 안의 DLL 이름을 찾는다(6절, 꾸러미 REV-CRT) |
-| gate의 진입점(옮긴 단계만) | `tools\gate.cmd -Mode core -Scope <범위 파일>`(`-Mode full`도). `ops\env.cmd`와 `tools\cargo.cmd build -p hbs_gate --locked` 뒤에 `hbs-gate.exe`를 `gate.ps1`의 인자로 돌린다. 옮긴 단계만 돌고, 옮기지 않은 단계가 남아 있으면 `[gate] INCOMPLETE (not run here: <단계들>)`와 끝 코드 2로 끝난다. PASS를 내지 않는다. 지금(꾸러미 E-C)은 옮긴 단계가 없다: 인자와 범위 파일의 잘못만 `[gate] FAIL [inputs]`로 알리고, 아니면 열한 단계 모두를 적은 INCOMPLETE다. `ops\env.cmd`가 거부하거나 gate가 지어지지 않으면 `[gate.cmd] REFUSED`와 끝 코드 3이다. PowerShell을 부르지 않는다 |
+| gate의 진입점(옮긴 단계만) | `tools\gate.cmd -Mode core -Scope <범위 파일>`(`-Mode full`도). `ops\env.cmd`와 `tools\cargo.cmd build -p hbs_gate --locked` 뒤에 `hbs-gate.exe`를 `gate.ps1`의 인자로 돌린다. 옮긴 단계만 돌고, 옮기지 않은 단계가 남아 있으면 `[gate] INCOMPLETE (not run here: <단계들>)`와 끝 코드 2로 끝난다. PASS를 내지 않는다. 꾸러미 E-1 뒤에는 `inputs`, `toolchain`, `paths`, `format`이 돌고, 실패하면 `[gate] FAIL [<단계>]`와 끝 코드 1이다. 모두 지나면 `links` 이후 일곱 단계를 적은 INCOMPLETE다. `ops\env.cmd`가 거부하거나 gate가 지어지지 않으면 `[gate.cmd] REFUSED`와 끝 코드 3이다. PowerShell은 `format` 단계의 catch 절 확인에만 부른다: 범위 안에서 `tools\`·`ops\`의 `.ps1`이 바뀌었을 때다(전체 모드는 모든 `.ps1`). PowerShell은 `-NoProfile -File`로만 띄우고 실행 정책을 넘기지 않는다(J123). 정책이 서명 없는 스크립트를 막는 PC에서는 그때 `format`이 까닭과 함께 실패한다 |
 
 | 안 되는 것 | 이유 |
 |---|---|
-| gate의 단계 가운데 아직 옮기지 않은 것(꾸러미 E-C 뒤에는 열한 단계 모두)과 자체 시험(`tools\test-gate.ps1`) | 단계는 꾸러미 E-1~E-4가 `hbs-gate.exe`로 옮긴다(ADR 0069, [tools/README.md](../../tools/README.md)의 "Gate stages"). 그때까지 그 단계와 꾸러미의 인수, 병합 전의 확인은 이 PC의 `tools\gate.ps1`로 한다. 자체 시험은 옮긴 단계의 사례가 `cargo test -p hbs_gate`로 가고, 진입점의 사례는 PowerShell에 남는다. `format` 단계의 catch 절 확인은 PowerShell의 파서가 필요해, 범위 안에서 `tools\`·`ops\`의 `.ps1`이 바뀌면 PowerShell이 도는 PC에서 돌린다 |
+| gate의 단계 가운데 아직 옮기지 않은 것(꾸러미 E-1 뒤에는 `links` 이후 일곱 단계)과 자체 시험(`tools\test-gate.ps1`) | 단계는 꾸러미 E-1~E-4가 `hbs-gate.exe`로 옮긴다(ADR 0069, [tools/README.md](../../tools/README.md)의 "Gate stages"). 그때까지 그 단계와 꾸러미의 인수, 병합 전의 확인은 이 PC의 `tools\gate.ps1`로 한다(`gate.ps1`도 옮긴 단계는 `hbs-gate.exe`를 지어 돌린다). 자체 시험은 옮긴 단계의 사례가 `cargo test -p hbs_gate`로 가고, 진입점의 사례는 PowerShell에 남는다. `format` 단계의 catch 절 확인은 PowerShell의 파서가 필요해, 범위 안에서 `tools\`·`ops\`의 `.ps1`이 바뀌면 PowerShell이 도는 PC에서 돌린다 |
 | 꾸러미 worktree 만들기와 지우기(`ops\worktree.ps1`) | 같다. 꾸러미 절차는 이 PC에서 PowerShell로 한다 |
 | cargo-deny 설치와 `dependencies` 단계 | gate에만 필요하다. `ops\setup.cmd`는 있는지만 알린다 |
 | git, rustup, Visual Studio(MSVC C++ 빌드 도구), Windows SDK의 설치 | 사람이 한다. `ops\setup.cmd`가 없는 것과 설치할 것을 적는다 |

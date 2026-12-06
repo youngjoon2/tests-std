@@ -960,3 +960,28 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `session.timeline` | 첫 줄 `hbs-session-twin 1` | 쌍둥이의 세션과 집계의 사례 여섯: 호출, 답, 사건(가상 시각). 꼴은 파일 머리의 주석 |
 
 - 값: 역할 이름, CAN 꼴의 id와 바이트, 비밀의 이름(`diag_key`)뿐이고 비밀의 값과 private 값이 없다(규칙 6).
+
+### s15/bundle_e, record7, aggregate, artifacts, secret (계약 변경 P3-C2)
+
+계약 변경 꾸러미 P3-C2가 손으로 썼다. 같은 규칙(UTF-8, LF, BOM 없음, 규칙 2)이다. 다이제스트는 손 파일의 바이트를 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 세어 같은 값이다(실행 입력 다이제스트의 견본은 해시한 글을 임시 파일에 써서 셌다). 파일마다의 뜻과 시험은 주인 계약의 절에 있다.
+
+| 파일 | 판, 꼴 | 주인 | 무엇 |
+|---|---|---|---|
+| `bundle_e/session.transcript` | `hbs-transcript 1 bundle E …` | `hbs_wire.md`의 「P3-C2」 | 시뮬레이션 연결의 묶음 E: 계획의 저장 뒤의 시작, 읽기, 갱신, 집계 읽기 둘, 정지, 스스로 끝나는 세션의 사건, 살아 있는 세션을 멈추는 안전. `@HASH@`는 매니페스트 다이제스트의 자리 표시, `version`은 가린 `*` |
+| `bundle_e/bench.transcript` | `hbs-transcript 1 bundle E …` | 같음 | 벤치 어댑터의 묶음 E: 장비에 사는 세션과 `stopped_by`, 표 인자(`@TABLE@`: 저장한 입력의 절대 경로 자리), 아티팩트 자리(가린 `*`), 비밀의 값(가짜 `EXAMPLE-KEY-0001`), 아티팩트의 보고 |
+| `bundle_e/variants.lines` | `hbs-lines 1 bundle E` | 같음 | 몸 스물다섯(받는 꼴 스물, 거부하는 꼴 다섯). 경로는 가짜 `C:\EXAMPLE\…` |
+| `record7/v7.lines` | `hbs-lines 1 record` | `hbs_record.md`의 「기록 판 7」 | 판 7의 머리 둘과 줄 |
+| `record7/session-ends.cases` | `hbs-session-ends 1` | `hbs_record.md`의 「기록 판 7」 | 「세션 끝」의 사례 열넷(수정 회차 1) |
+| `record7/record-version.cases` | `hbs-record-version 2` | 같음 | `s13/slot/record6/record-version.cases`에 판 7의 머리 앞부분을 더함 |
+| `record7/digests.txt` | `hbs-digests 1` | `hbs_cli.md`의 「P3-C2」 | 표 줄이 든 실행 입력 다이제스트의 견본(블록 꼴, `s2/digests/registry.txt`와 같다) |
+| `record7/files.txt` | `hbs-digests 1` | `hbs_run_store.md`의 「P3-C2」 | `session/syntax/profiles/ramp.csv`, `artifacts/trace.csv`, `artifacts/dump.txt`의 다이제스트 |
+| `aggregate/basis.cases` | `hbs-basis 1` | `hbs_engine.md`의 「P3-C2」 | 집계의 근거와 그 결과의 사례 아홉 |
+| `artifacts/outcomes.cases` | `hbs-artifact-outcomes 1` | `hbs_run_store.md`의 「P3-C2」 | 호스트의 잼의 사례 열하나(결과 여섯, 실행 폴더 밖 포함) |
+| `artifacts/trace.csv`, `artifacts/dump.txt` | 없음(바이트) | 같음 | 손 아티팩트의 내용(24바이트, 16바이트). 선언 이름은 `trace`, `dump`이고 파일 이름의 확장자는 이 폴더의 것이다 |
+| `secret/redact.cases` | `hbs-redact 2` | `hbs_wire.md`의 「P3-C2」 | 가림의 사례 열넷(수정 회차 1에서 판 2: 왼쪽 먼저, `bytes` 값, 이스케이프된 꼴, 표지 글 안, 빈 값, 짧은 값을 더함) |
+
+- 값: 비밀의 값은 가짜(`EXAMPLE-KEY-0001`)이고 손 기록에는 서지 않는다. 주소는 문서용(`192.0.2.10`), 시리얼은 `EXAMPLE0001`, 경로는 `C:\EXAMPLE\…`이거나 자리 표시다(규칙 6).
+- **바로잡음(계약 변경 P3-C2 수정 회차, 판정 J207).** 꾸러미 P3-N1이 `session/syntax/`의 손 기준 셋이 계약의 규칙과 어긋남을 찾았다(규칙이 맞다). 판 필드는 그대로다.
+  - `plan-refused.hbt`: 5행의 `start bus.log as log`가 `wait 20 min`을 넘어 열려 있어 규칙대로면 `capture-lines-exceeded`가 하나 더 섰다. `stop log`를 `wait 20 min` 앞(34행)으로 옮겼다. 33행까지의 바이트와 `plan-refused.diag`는 그대로다.
+  - `session.hbt`: 그룹 `unlock_with`가 역할 인자 없이 `bus`를 불러 `role-unknown`(7행)과 `call-has-errors`(53행)가 섰다. 역할 인자 `param port rig.bus`를 더하고 몸을 `port.unlock`, 부름을 `call unlock_with port=bus key=…`로 고쳤다(7행부터 한 줄씩 밀렸다).
+  - `session.hbt`: `update hb` 아래 `within 1 s full`의 `always`가 지연 없이 동작에 붙어 `window-from-send`가 섰다. 창을 `within 100 ms .. 1 s full`로 고쳤다.

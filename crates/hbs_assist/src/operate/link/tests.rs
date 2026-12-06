@@ -10,7 +10,8 @@
 //! A read that waits for the app runs on a thread of its own and the test awaits it, as it
 //! awaits the task: what does not come fails the test at the scheduler's limit for a parked
 //! test instead of holding the test's thread. The one test whose reads hold the test's thread
-//! (so that the task gets no turn meanwhile) runs in the bounded supervisor of `hbs_testkit`.
+//! (so that the task gets no turn meanwhile) polls the task itself, without an executor, and
+//! runs in the bounded supervisor of `hbs_testkit`.
 
 use super::*;
 use gpui::TestAppContext;
@@ -339,14 +340,18 @@ fn a_panic_is_told_by_its_message_or_by_the_spelling_of_what_it_gave() {
 }
 
 /// Answers the task has taken are written by the channel's thread without another turn of the
-/// task: the two answers of `busy.operate` handed over in one turn reach the guest in their
-/// order while the test's thread runs no task (its reads wait on this thread). Catches answers
-/// that wait for the task to take the channel back between them: the second would wait for a
-/// turn the test does not give, so the worker would not end, and the supervisor fails the test
-/// at its case limit with the worker's output (the reads hold the test's thread, so the
-/// scheduler's limit for a parked test does not come).
-#[gpui::test]
-async fn answers_taken_are_written_without_the_tasks_next_turn(cx: &mut TestAppContext) {
+/// task: the two answers of `busy.operate`, sent before one turn of the task, reach the guest in
+/// their order while the task is not polled again. The test polls the task itself (no
+/// executor): until it has handed over the greeting's event, then once after the two answers,
+/// and not again until both lines are read. A turn of an executor would not do: the test could
+/// not know that the turn it ran took the answers (LOAD-11: the channel's thread may have woken
+/// the task in that turn and so absorbed the test's wake, the task's run then coming after the
+/// turn). Catches answers that wait for the task to take the channel back between them: the
+/// second would wait for a poll the test does not give, so the worker would not end, and the
+/// supervisor fails the test at its case limit with the worker's output (the reads hold the
+/// test's thread).
+#[test]
+fn answers_taken_are_written_without_the_tasks_next_turn() {
     if supervise(
         "operate::link::tests::answers_taken_are_written_without_the_tasks_next_turn",
         LIMITS,
@@ -354,19 +359,56 @@ async fn answers_taken_are_written_without_the_tasks_next_turn(cx: &mut TestAppC
     {
         return;
     }
-    let mut started = Started::new(cx).await;
+    let (channel, ticket) = Channel::open().unwrap_or_else(|error| panic!("{error}"));
+    let mut guest = Guest::greeted(&ticket);
+    let (commands, orders) = mpsc::unbounded();
+    let (deliveries, mut delivered) = mpsc::channel(DELIVERIES);
+    let mut task = std::pin::pin!(drive_with(channel, orders, deliveries, serve));
+    let waker = std::task::Waker::from(Arc::new(Unpark(thread::current())));
+    let mut turn = std::task::Context::from_waker(&waker);
+    // The task's turns until it has handed over the greeting's event, parked between wakes.
+    let greeting = loop {
+        assert!(task.as_mut().poll(&mut turn).is_pending(), "the task ended");
+        if let Ok(delivery) = delivered.try_recv() {
+            break delivery;
+        }
+        thread::park();
+    };
+    assert!(
+        matches!(greeting, Delivery::Event(ChannelEvent::Connected { .. })),
+        "{greeting:?}"
+    );
     let answered = lines(BUSY, "p< ");
     for (line, card) in [(answered[1], 2), (answered[2], 1)] {
         let (id, outcome) = answer_of(line);
-        started.send(Command::Reply { card, id, outcome });
+        commands
+            .unbounded_send(Command::Reply { card, id, outcome })
+            .unwrap_or_else(|error| panic!("{error}"));
     }
-    cx.run_until_parked();
-    assert_eq!(started.guest.line().as_deref(), Some(answered[1]));
-    assert_eq!(started.guest.line().as_deref(), Some(answered[2]));
-    drop(started.commands.take());
-    (&mut started.task).await;
-    assert_eq!(started.guest.line(), None);
-    started.delivered_the_greeting_only();
+    // One turn: the task takes both answers in it (a command comes before the events' futures).
+    assert!(task.as_mut().poll(&mut turn).is_pending(), "the task ended");
+    assert_eq!(guest.line().as_deref(), Some(answered[1]));
+    assert_eq!(guest.line().as_deref(), Some(answered[2]));
+    // The model drops the link; the task's turns until it ends.
+    drop(commands);
+    while task.as_mut().poll(&mut turn).is_pending() {
+        thread::park();
+    }
+    assert_eq!(guest.line(), None);
+    let mut after = Vec::new();
+    while let Ok(delivery) = delivered.try_recv() {
+        after.push(delivery);
+    }
+    assert!(after.is_empty(), "{after:?}");
+}
+
+/// Wakes the test's thread, which polls a task itself and parks between its turns.
+struct Unpark(thread::Thread);
+
+impl std::task::Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
 }
 
 /// The conversation's close with its last answer while no answer is being written (contract

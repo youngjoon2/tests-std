@@ -113,3 +113,13 @@ fn empty_conformance_cannot_grant_a_level_and_empty_practice_has_no_peer() {
     let mut host = hbs_link::fixtures::practice(Vec::new()).unwrap();
     assert!(host.next(Duration::ZERO).unwrap().is_none());
 }
+
+/// The pack process starts under its own bound, longer than a command's call deadline, which no
+/// longer holds the start (contract change P3-C2, judgment J199). Catches a bound typed otherwise
+/// than `hbs_link.md` ("P3-C2") and a start bound that would again fit inside the call deadline.
+#[test]
+fn a_pack_process_starts_under_its_own_bound() {
+    assert_eq!(hbs_link::PACK_START_DEADLINE_MS, 30_000);
+    assert_eq!(hbs_link::CALL_DEADLINE_MS, 5_000);
+    const _: () = assert!(hbs_link::PACK_START_DEADLINE_MS > hbs_link::CALL_DEADLINE_MS);
+}

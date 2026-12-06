@@ -58,7 +58,15 @@ impl Client {
         let mut bytes = Vec::with_capacity(line.len() + 1);
         bytes.extend_from_slice(line.as_bytes());
         bytes.push(b'\n');
-        match pipe::write_all(handle(&self.shared), &bytes, &self.done, &self.shared.stop)? {
+        // The server's writes begin at once: only its stop ends them.
+        let begin = |call: pipe::BeginWrite<'_>| Some(call());
+        match pipe::write_all(
+            handle(&self.shared),
+            &bytes,
+            &self.done,
+            &self.shared.stop,
+            begin,
+        )? {
             Done::Completed(()) => Ok(()),
             Done::Stopped => Err(io::Error::other("the server stopped its end of the pipe")),
         }

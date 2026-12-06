@@ -7,13 +7,19 @@
 # is 0 or 1 accordingly. Stages run cheapest first:
 #   inputs, toolchain, paths (core only), format, links, vendor, layers, scans, dependencies,
 #   clippy, tests.
+# The first four run in the native gate hbs-gate.exe (crates\hbs_gate, ADR 0069), their one
+# implementation: this script builds it from this repository (as tools\gate.cmd does) and runs it
+# first (section "the native gate"); its lines are this run's. When this script cannot prepare
+# that run (the build slots, the policy, the build of hbs-gate.exe), the gate does not start:
+# "[gate.ps1] REFUSED: <reason>; the gate did not start." and exit 3.
 # links checks the relative links of the Markdown files (tools\lib\links.ps1): every one in full
 # mode; in core mode every link of a changed Markdown file and the links of other Markdown files
 # to a changed path. vendor checks that the folder vendor\ and .cargo\config.toml are what
 # tools\vendor.ps1 writes from Cargo.lock (section "vendored sources"); every cargo command reads
 # the external packages from there, offline. layers also checks that the app folder of
 # ops\build-app.ps1 and ops\build-app.cmd is the one the product source forms, with the licenses
-# and notices of what the executables carry, and that the folder third-party\ holds the license
+# and notices of what the executables carry and the manual the app opens with its pictures, and
+# that the folder third-party\ holds the license
 # texts of the packages the executables link, as tools\third-party.ps1 writes them (policy entry
 # appFolder).
 # Core mode lints and tests only the workspace crates that own changed files, the crates whose
@@ -33,7 +39,7 @@
 # no default feature, normal or build dependency or bin turns it on (layers), and full mode also
 # builds the executables with default features, judged by cargo's report of what it built (tests).
 # Paths and policy text are compared ordinally, never by culture (see "text comparison" below).
-# Policy, deny.toml and the scanner come from the repository that holds this script.
+# Policy, deny.toml, the scanner and hbs-gate.exe come from the repository that holds this script.
 # Every cargo step runs through tools\lib\tokens.ps1 (two shared build slots, two jobs, disk check,
 # CARGO_INCREMENTAL=0). Details: tools\README.md.
 #
@@ -56,16 +62,9 @@ $script:Utf8 = New-Object Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot 'lib\tokens.ps1')
 . (Join-Path $PSScriptRoot 'lib\links.ps1')
 
-# Protected set (fixed by the lead). Matched case-insensitively.
-$script:ProtectedPatterns = @('**/Cargo.toml', 'Cargo.lock', 'deny.toml', 'rust-toolchain.toml',
-    'rustfmt.toml', '**/clippy.toml', '.cargo/**', 'tools/**', 'ops/**', 'AGENTS.md', 'CLAUDE.md',
-    '.gitattributes', 'docs/process/**', 'docs/design/**', 'docs/adr/**')
-# The folder of the vendored sources (section "vendored sources"). It is protected too, but as one
-# folder: tools\vendor.ps1 writes thousands of files there at once, so a scope authorizes a change
-# below it with the entry "path vendor/**" itself (no wider glob), not with exact paths.
+# The folder of the vendored sources (section "vendored sources"). The stages of hbs-gate.exe
+# keep it apart (paths, format); the handoff file names its files and changes on their own.
 $script:VendorFolder = 'vendor'
-
-function Test-VendorPath([string]$Path) { return $Path.StartsWith($script:VendorFolder + '/', $script:OrdinalIgnoreCase) }
 
 # ---- text comparison ------------------------------------------------------------------------
 # Paths and policy text are compared ordinally (character by character). The culture-aware
@@ -113,30 +112,6 @@ function Stop-Gate([string[]]$Details, [string]$Summary) {
     throw $Summary
 }
 
-function Read-Git([string[]]$Arguments) {
-    $lines = @(& git -C $script:TreeRoot @Arguments)
-    if ($LASTEXITCODE -ne 0) { throw "git $($Arguments -join ' ') failed (exit $LASTEXITCODE)" }
-    return ($lines -join "`n")
-}
-
-function Test-GitSucceeds([string[]]$Arguments) {
-    # Exit status only. PowerShell 5.1 turns redirected native stderr into error records, which
-    # would stop the script under ErrorActionPreference=Stop; relax it for this call.
-    $previous = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = 'Continue'
-        & git -C $script:TreeRoot @Arguments 2>&1 | Out-Null
-        return ($LASTEXITCODE -eq 0)
-    } finally {
-        $ErrorActionPreference = $previous
-    }
-}
-
-function Get-GitPaths([string[]]$Arguments) {
-    $output = Read-Git $Arguments
-    return @($output.Split([char]0) | Where-Object { $_.Length -gt 0 })
-}
-
 function Get-UniquePaths([string[]]$Paths) {
     # Sorted, without repeats, compared ordinally: two paths that differ only in letter case are
     # two paths (git can track both), and each must be checked.
@@ -149,7 +124,110 @@ function Invoke-GateCargo([string[]]$Arguments, [switch]$Capture) {
     return Invoke-HbsCargo -Arguments $Arguments -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture:$Capture
 }
 
-# ---- globs and scope ------------------------------------------------------------------------
+# ---- the native gate ------------------------------------------------------------------------
+# The stages inputs, toolchain, paths (core mode) and format run in the native gate hbs-gate.exe
+# (crates\hbs_gate, ADR 0069), their one implementation. This script builds it from the repository
+# that holds this script, as tools\gate.cmd does, and runs it with this run's arguments and
+# -Handoff <file>. It prints the lines of those stages, each START line and, when one fails, the
+# FAIL line with its details (they pass Hide-BannedTerms here, as every stage's do), and ends with
+# exit 1 then. When they pass, it writes the values the stages below read into the handoff file
+# (tools\README.md, "Handoff file"), prints "[gate] HANDED OVER to tools\gate.ps1 (...)" (not
+# shown here: this script goes on) and ends with exit 4, which only this script takes as going on.
+
+# What a run of hbs-gate.exe that handed over ran, by mode: the stages that have moved there.
+$script:NativeStages = @{ core = @('inputs', 'toolchain', 'paths', 'format'); full = @('inputs', 'toolchain', 'format') }
+$script:HandedOver = 4
+
+function Build-NativeGate {
+    # hbs-gate.exe built from this script's repository, as cargo reports the bin hbs-gate. The
+    # toolchain stage is the executable's, so a build that cannot start or fails says what the
+    # stage would have asked for (and ops\env.ps1 checks first).
+    $manifest = Join-Path $script:PolicyRepo 'crates\hbs_gate\Cargo.toml'
+    $advice = 'the toolchain stage runs in hbs-gate.exe, so it did not run: run .\ops\env.ps1 in this shell first (it puts the pinned toolchain on PATH and refuses another), and leave CARGO_TARGET_DIR and RUSTUP_TOOLCHAIN unset'
+    Push-Location -LiteralPath $script:PolicyRepo
+    try {
+        if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw "cargo is not on PATH, so hbs-gate.exe cannot be built; $advice" }
+        try {
+            $lines = @(Invoke-HbsCargo -Arguments @('build', '--manifest-path', $manifest, '--locked', '--message-format=json') `
+                -LockDir $script:LockDir -Worktree $script:PolicyRepo -Capture -AllowFailure)
+        } catch {
+            throw "hbs-gate.exe cannot be built: $($_.Exception.Message.TrimEnd('.')); $advice"
+        }
+    } finally { Pop-Location }
+    $code = $script:HbsCargoExitCode
+    $exe = $null
+    foreach ($line in $lines) {
+        if (-not $line.StartsWith('{', $script:Ordinal)) { if ($line.Trim().Length -gt 0) { Write-Host $line }; continue }
+        $message = $line | ConvertFrom-Json
+        if ($message.reason -eq 'compiler-message') {
+            $rendered = [string]$message.message.rendered
+            if ($rendered) { Write-Host $rendered.TrimEnd() }
+        } elseif ($message.reason -eq 'compiler-artifact' -and [string]$message.target.name -ceq 'hbs-gate' -and $message.executable) {
+            $exe = [string]$message.executable
+        }
+    }
+    if ($code -ne 0) { throw "cargo build of hbs_gate failed (exit $code; its messages are above); if the toolchain is the cause, $advice" }
+    if ($null -eq $exe) { throw 'cargo built hbs_gate and reported no executable hbs-gate' }
+    return $exe
+}
+
+function Invoke-NativeGate([string]$Exe, [string]$Handoff) {
+    # Runs hbs-gate.exe with the arguments of this run and prints its lines as they come, but its
+    # HANDED OVER line; the exit code. An empty argument is left out (PowerShell 5.1 passes none
+    # to a program); a separator at the end of -Tree is too, so that the quotes around it stay whole.
+    $arguments = @()
+    if (-not [string]::IsNullOrEmpty($Mode)) { $arguments += @('-Mode', $Mode) }
+    if (-not [string]::IsNullOrEmpty($Scope)) { $arguments += @('-Scope', $Scope) }
+    $treeArgument = $Tree
+    if ($treeArgument -match '[^:\\/][\\/]+$') { $treeArgument = $treeArgument.TrimEnd('\', '/') }
+    if (-not [string]::IsNullOrEmpty($treeArgument)) { $arguments += @('-Tree', $treeArgument) }
+    if ($StageEnd) { $arguments += '-StageEnd' }
+    $arguments += @('-Handoff', $Handoff)
+    $previous = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $Exe @arguments 2>&1 | ForEach-Object {
+            if ($_ -is [Management.Automation.ErrorRecord]) { $line = $_.Exception.Message } else { $line = [string]$_ }
+            if ($line.StartsWith('[gate] HANDED OVER ', $script:Ordinal)) { return }
+            if ($line.StartsWith('[gate] START ', $script:Ordinal)) { $script:Stage = $line.Substring(13) }
+            if ($line.StartsWith('[gate]   ', $script:Ordinal) -or $line.StartsWith('[gate] FAIL [', $script:Ordinal)) { $line = Hide-BannedTerms $line }
+            Write-Host $line
+        }
+        $code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previous }
+    return $code
+}
+
+function Read-Handoff([string]$Path, [string[]]$Stages) {
+    # The handoff file of hbs-gate.exe (tools\README.md, "Handoff file"): UTF-8 records, each
+    # ended by a NUL character, each its kind, a tab and its value; the first "handoff 1", the
+    # last "end <number of records before it>". Read only when it is whole and names exactly the
+    # stages $Stages, in order.
+    $text = [IO.File]::ReadAllText($Path, (New-Object Text.UTF8Encoding($false, $true)))
+    $records = $text.Split([char]0)
+    $layout = "$Path is not a whole handoff file of the layout this script reads (tools\README.md, `"Handoff file`")"
+    if ($records.Count -lt 3 -or -not [string]::Equals($records[0], "handoff`t1", $script:Ordinal) -or $records[-1].Length -ne 0) { throw "$layout`: no first record handoff 1" }
+    $last = $records.Count - 2
+    if (-not [string]::Equals($records[$last], "end`t$last", $script:Ordinal)) { throw "$layout`: its last record is not end $last" }
+    $lists = New-OrdinalTable
+    foreach ($kind in @('crate', 'changed', 'changed-vendor', 'file', 'vendor-file', 'stage')) { $lists[$kind] = New-Object 'Collections.Generic.List[string]' }
+    $tree = $null
+    for ($i = 1; $i -lt $last; $i++) {
+        $tab = $records[$i].IndexOf([char]9)
+        $kind = ''
+        if ($tab -gt 0) { $kind = $records[$i].Substring(0, $tab) }
+        if ([string]::Equals($kind, 'tree', $script:Ordinal) -and $null -eq $tree) { $tree = $records[$i].Substring($tab + 1) }
+        elseif ($lists.ContainsKey($kind)) { $lists[$kind].Add($records[$i].Substring($tab + 1)) }
+        else { throw "$Path holds a record this script does not read (record $i, kind '$kind')" }
+    }
+    if ($null -eq $tree) { throw "$Path names no tree" }
+    $ran = $lists['stage'].ToArray()
+    if (-not [string]::Equals(($ran -join ','), ($Stages -join ','), $script:Ordinal)) { throw "$Path names the stages [$($ran -join ', ')]; hbs-gate.exe runs [$($Stages -join ', ')] in this mode" }
+    return [pscustomobject]@{ Tree = $tree; Crates = $lists['crate'].ToArray(); Changed = $lists['changed'].ToArray()
+        ChangedVendor = $lists['changed-vendor'].ToArray(); Files = $lists['file'].ToArray(); VendorFiles = $lists['vendor-file'].ToArray(); Stages = $ran }
+}
+
+# ---- globs ----------------------------------------------------------------------------------
 
 $script:GlobCache = New-OrdinalTable
 function Get-GlobRegex([string]$Pattern) {
@@ -171,78 +249,10 @@ function Get-GlobRegex([string]$Pattern) {
     return $regex
 }
 
-function Test-Glob([string]$Path, [string[]]$Patterns, [bool]$IgnoreCase) {
-    $options = [Text.RegularExpressions.RegexOptions]::CultureInvariant
-    if ($IgnoreCase) { $options = $options -bor [Text.RegularExpressions.RegexOptions]::IgnoreCase }
-    foreach ($pattern in $Patterns) {
-        if ([regex]::IsMatch($Path, (Get-GlobRegex $pattern), $options)) { return $true }
-    }
-    return $false
-}
-
-function Test-Protected([string]$Path) { return (Test-Glob $Path $script:ProtectedPatterns $true) }
-
-function Read-ScopeFile([string]$Path) {
-    $bytes = [IO.File]::ReadAllBytes($Path)
-    try {
-        $text = (New-Object Text.UTF8Encoding($false, $true)).GetString($bytes)
-    } catch {
-        throw "Scope file is not valid UTF-8: $Path"
-    }
-    if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
-    $result = [pscustomobject]@{ Base = $null; Paths = @(); Protected = @(); Crates = @() }
-    $errors = @()
-    $seen = New-OrdinalTable
-    $lineNo = 0
-    foreach ($raw in ($text -split "`n")) {
-        $lineNo++
-        $line = $raw.TrimEnd("`r")
-        $hash = $line.IndexOf([char]'#')
-        if ($hash -ge 0) { $line = $line.Substring(0, $hash) }
-        $line = $line.Trim()
-        if ($line.Length -eq 0) { continue }
-        $where = "scope line ${lineNo}"
-        $parts = @($line -split '\s+')
-        if ($parts.Count -ne 2) { $errors += "${where}: expected '<keyword> <value>', got '$line'"; continue }
-        $keyword = $parts[0]; $value = $parts[1]
-        $key = "$keyword $value"
-        if ($seen.ContainsKey($key)) { $errors += "${where}: duplicate entry '$key'"; continue }
-        $seen[$key] = $true
-        # Regular expressions compare characters ordinally (a switch on strings would not).
-        switch -Regex -CaseSensitive ($keyword) {
-            '^base$' {
-                if ($value -notmatch '^[0-9a-f]{40}$') { $errors += "${where}: base must be a full 40-digit lowercase commit id, got '$value'"; break }
-                if ($null -ne $result.Base) { $errors += "${where}: more than one base entry"; break }
-                $result.Base = $value
-            }
-            '^path$' {
-                $problem = Test-ScopeGlob $value
-                if ($problem) { $errors += "${where}: path '$value': $problem"; break }
-                if ($value.EndsWith('/', $script:Ordinal)) { $value += '**' }
-                $result.Paths += $value
-            }
-            '^protected$' {
-                if ($value.IndexOfAny([char[]]@('*', '?')) -ge 0) { $errors += "${where}: protected '$value' must be an exact path, not a glob"; break }
-                $problem = Test-ScopeGlob $value
-                if ($problem) { $errors += "${where}: protected '$value': $problem"; break }
-                if ($value.EndsWith('/', $script:Ordinal)) { $errors += "${where}: protected '$value' must name a file"; break }
-                if (-not (Test-Protected $value)) { $errors += "${where}: '$value' is not in the protected set; use a 'path' entry"; break }
-                $result.Protected += $value
-            }
-            '^crate$' {
-                if ($value -notmatch '^[A-Za-z0-9_-]+$') { $errors += "${where}: invalid crate name '$value'"; break }
-                $result.Crates += $value
-            }
-            default { $errors += "${where}: unknown keyword '$keyword'; expected base, path, protected or crate" }
-        }
-    }
-    if ($null -eq $result.Base -and -not ($errors -match 'more than one base')) { $errors += 'scope has no base entry; exactly one "base <40-hex commit>" is required' }
-    if ($result.Paths.Count -eq 0 -and $result.Protected.Count -eq 0) { $errors += 'scope authorizes no paths (no path or protected entry)' }
-    if ($errors.Count -gt 0) { Stop-Gate $errors "Scope file has $($errors.Count) error(s) (listed above): $Path" }
-    return $result
-}
-
 function Test-ScopeGlob([string]$Value) {
+    # What is wrong with a glob of the proof pack's places (scans), by the rules of a scope file's
+    # globs (tools\README.md, "Scope file"; the scope file itself is read in hbs-gate.exe, and this
+    # goes there with the scans, E-2).
     if ($Value.Contains('\')) { return 'use forward slashes' }
     if ($Value.StartsWith('/', $script:Ordinal)) { return 'must be repository-relative (no leading slash)' }
     if ($Value -match ':') { return 'must be repository-relative (no drive or colon)' }
@@ -254,14 +264,16 @@ function Test-ScopeGlob([string]$Value) {
     return $null
 }
 
-# ---- tree files -----------------------------------------------------------------------------
-
-function Get-TreeFiles {
-    # Tracked and untracked non-ignored files that exist on disk, in every folder of the tree: the
-    # files that format, layers and scans cover (those below vendor\ go to the vendor stage).
-    $paths = @(Get-UniquePaths @(Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard')))
-    return @($paths | Where-Object { [IO.File]::Exists((Join-Path $script:TreeRoot $_)) })
+function Test-Glob([string]$Path, [string[]]$Patterns, [bool]$IgnoreCase) {
+    $options = [Text.RegularExpressions.RegexOptions]::CultureInvariant
+    if ($IgnoreCase) { $options = $options -bor [Text.RegularExpressions.RegexOptions]::IgnoreCase }
+    foreach ($pattern in $Patterns) {
+        if ([regex]::IsMatch($Path, (Get-GlobRegex $pattern), $options)) { return $true }
+    }
+    return $false
 }
+
+# ---- tree files -----------------------------------------------------------------------------
 
 # Text files the scans read (policy decision 27). A file that starts with one of these byte order
 # marks is text in that encoding. A file without one that holds a NUL byte anywhere is binary and
@@ -337,84 +349,6 @@ function Get-LineNumber([string]$Text, [int]$Index) {
     $at = $Text.IndexOf([char]10)
     while ($at -ge 0 -and $at -lt $Index) { $line++; $at = $Text.IndexOf([char]10, $at + 1) }
     return $line
-}
-
-# ---- PowerShell catch clauses ---------------------------------------------------------------
-# Windows PowerShell 5.1 interprets a function for its first 32 calls and then runs a compiled
-# form of it, built on another thread. That form runs a wrong clause of a try with three or more
-# catch clauses: an earlier one, for an exception that the third or a later clause matches (TOK,
-# J117). Two clauses choose rightly, also when one names several types. So no try in a .ps1
-# file under tools\ or ops\ has more than two catch clauses: one clause sorts the exception by
-# its type with -is and throws again what it does not know. The format stage counts the clauses
-# of each try in the syntax tree PowerShell parses, never in the text: a try inside another, in
-# a catch block, a function or a script block is a try of its own, and the words in comments and
-# strings are no try. A script that does not parse fails, since its clauses cannot be counted.
-# tools\test-gate.ps1 defines these two functions from their text here; they take every input as
-# an argument.
-
-function Test-CatchClauseScript([string]$Path) {
-    # Whether the rule covers the tree path $Path: a .ps1 file under tools/ or ops/, in any
-    # letter case (Windows opens Tools\X.PS1 for tools\x.ps1).
-    $options = [Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [Text.RegularExpressions.RegexOptions]::CultureInvariant
-    return [regex]::IsMatch($Path, '^(?:tools|ops)/.+\.ps1$', $options)
-}
-
-function Find-CrowdedTry([string]$Path, [string]$Text) {
-    # The problems of the PowerShell script $Text, the file $Path: each try with more than two
-    # catch clauses, with its first line and its count, in the order of the text; or the first
-    # parse error, with the number of the others.
-    $tokens = $null
-    $parseErrors = $null
-    $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$parseErrors)
-    $parseErrors = @($parseErrors)
-    if ($parseErrors.Count -gt 0) {
-        $more = ''
-        if ($parseErrors.Count -gt 1) { $more = " and $($parseErrors.Count - 1) more parse error(s)" }
-        $first = $parseErrors[0]
-        return @("${Path}:$($first.Extent.StartLineNumber): does not parse as PowerShell ($($first.Message.TrimEnd('.'))$more), so the catch clauses of its try statements cannot be counted")
-    }
-    $problems = @()
-    foreach ($try in @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.TryStatementAst] }, $true))) {
-        $count = $try.CatchClauses.Count
-        if ($count -gt 2) {
-            $problems += "${Path}:$($try.Extent.StartLineNumber): try with $count catch clauses, more than two: Windows PowerShell 5.1 runs a wrong one once it has compiled the function (catch once and sort the exception with -is)"
-        }
-    }
-    return $problems
-}
-
-# ---- format ---------------------------------------------------------------------------------
-
-function Test-SourceFormat([string[]]$Files) {
-    $errors = @()
-    foreach ($path in $Files) {
-        # cmd.exe scripts are the one exception to LF: ASCII with CRLF line ends, because cmd.exe
-        # finds labels wrongly in a batch file whose lines end in LF alone (ADR 0044).
-        $crlf = $path -match '\.cmd$'
-        $lf = -not $crlf -and ($path -match '\.(rs|toml|ps1|psm1|psd1|cs)$' -or $path -match '^tools/policy/' -or $path -match '^ops/hooks/')
-        if (-not $lf -and -not $crlf) { continue }
-        $full = Join-Path $script:TreeRoot $path
-        if ((Get-Item -LiteralPath $full).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-            $errors += "source must not be a filesystem link: $path"
-            continue
-        }
-        $bytes = [IO.File]::ReadAllBytes($full)
-        if ($crlf) {
-            for ($i = 0; $i -lt $bytes.Length; $i++) {
-                if ($bytes[$i] -eq 10 -and ($i -eq 0 -or $bytes[$i - 1] -ne 13)) { $errors += "CRLF required in cmd.exe scripts; LF without CR found: $path"; break }
-                if ($bytes[$i] -eq 13 -and ($i + 1 -ge $bytes.Length -or $bytes[$i + 1] -ne 10)) { $errors += "CRLF required in cmd.exe scripts; CR without LF found: $path"; break }
-            }
-            if (@($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) { $errors += "cmd.exe scripts must be ASCII: $path" }
-            continue
-        }
-        if ($bytes -contains [byte]13) { $errors += "LF required; CR byte found: $path" }
-        if ($path -match '\.(ps1|psm1|psd1|cs)$' -and @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
-            $errors += "PowerShell 5.1 sources (and C# loaded by them) must be ASCII: $path"
-        }
-        # No try with three or more catch clauses (section "PowerShell catch clauses").
-        if (Test-CatchClauseScript $path) { $errors += @(Find-CrowdedTry $path ($script:Utf8.GetString($bytes))) }
-    }
-    if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) source format problem(s) (listed above)" }
 }
 
 # ---- policy ---------------------------------------------------------------------------------
@@ -868,7 +802,8 @@ function Test-ClippyConfig($Policy, $Model, [string[]]$Files) {
         }
     }
 
-    $spawn = @(Expand-Names $Policy '@spawn')
+    # The crates that may spawn processes: set spawn, and the gate tool (set tool, ADR 0069).
+    $spawn = @(Expand-Names $Policy @('@spawn', '@tool'))
     $pure = @(Expand-Names $Policy '@pure')
     $allowed = @('clippy.toml')
     foreach ($member in $Model.Members) {
@@ -1126,11 +1061,15 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
 # list holds exactly those files; every file that product source reads at compile time is a
 # third-party file with its notices or a file of the repository's own places; every crate's
 # NOTICE.md is among them; the folder of the license texts of the linked packages
-# (appFolder.notices.thirdParty, next section) is the one both scripts copy whole. The layers
+# (appFolder.notices.thirdParty, next section) is the one both scripts copy whole. The manual the
+# app opens beside the engine (hbstudio MANUAL_IN_APP_FOLDER) is a copy of the tree's folder the
+# policy entry appFolder.manual names, which holds every picture the manual shows; both scripts
+# name that folder and the code's folder and file (Test-AppManual). The layers
 # stage runs it in every mode when the policy has an appFolder entry. tools\test-gate.ps1
 # defines these functions (and Resolve-RepoPath and Get-CompileReads) from their text here (they
-# take every input as an argument and use nothing else of this script), checks them on fixtures
-# and uses the layout for its runs of the two scripts with stand-ins.
+# take every input as an argument and use nothing else of this script but the Markdown parser of
+# tools\lib\links.ps1, which both dot-source), checks them on fixtures and uses the layout for its
+# runs of the two scripts with stand-ins.
 
 function Find-SourceName([string]$Root, [string]$Relative, [string]$Pattern, [string]$What, $Problems) {
     # The group 'name' of the one match of $Pattern in the repository file $Relative ('' when the
@@ -1157,8 +1096,9 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
     # programs of product packs that this build makes, hbs_files::PRODUCT_PROGRAM_PACKS: each
     # Pack, the pack's id; Path, the file the pack lists, bin/<Bin>.exe; Bin, the bin target that
     # builds it; Package, the package of that bin target), Swept (the executable names product
-    # source forms with with_file_name, from the .rs files of $Files under crates\*\src\) and
-    # Problems.
+    # source forms with with_file_name, from the .rs files of $Files under crates\*\src\), Manual
+    # (the manual the app opens in the folder of its engine: Folder, File, What; $null when it is
+    # not read) and Problems.
     $ordinal = [StringComparison]::Ordinal
     $problems = New-Object 'Collections.Generic.List[string]'
     $entries = New-Object 'Collections.Generic.List[object]'
@@ -1209,6 +1149,20 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
         ,@('crates/hbs_driver_std/src/load.rs', 'install\s*\.join\(hbs_files::PRODUCT_PACKS\)\s*\.join\(expected\.id\)', 'the product packs hbs-driver-std.exe reads beside itself')
     )
     foreach ($anchor in $formed) { [void](Find-SourceName $Root $anchor[0] $anchor[1] $anchor[2] $problems) }
+    # The manual: the app opens <folder>\<file> in the folder of its engine (hbstudio
+    # MANUAL_IN_APP_FOLDER, manual_in). The tree's folder the scripts copy there is named by the
+    # policy entry appFolder.manual (Test-AppFolder).
+    $flow = 'crates/hbstudio/src/assembly_flow.rs'
+    $manualWhat = 'the manual the app opens beside the engine (hbstudio MANUAL_IN_APP_FOLDER)'
+    $manualFolder = Find-SourceName $Root $flow 'pub const MANUAL_IN_APP_FOLDER: \[&str; 2\] = \["(?<name>[^"]*)", "[^"]*"\];' "the folder of $manualWhat" $problems
+    $manualFile = Find-SourceName $Root $flow 'pub const MANUAL_IN_APP_FOLDER: \[&str; 2\] = \["[^"]*", "(?<name>[^"]*)"\];' "the file of $manualWhat" $problems
+    [void](Find-SourceName $Root $flow '(?s)fn manual_in\(.*?\.and_then\(std::path::Path::parent\).*?MANUAL_IN_APP_FOLDER\s*\.iter\(\)' 'the manual in the folder of the engine (hbstudio manual_in)' $problems)
+    $manual = $null
+    if ($null -ne $manualFolder -and $null -ne $manualFile) {
+        $oneName = '^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+        if ($manualFolder -cnotmatch $oneName -or $manualFile -cnotmatch $oneName) { $problems.Add("$flow names the manual $manualFolder\$manualFile (MANUAL_IN_APP_FOLDER), not one folder and one file name") }
+        else { $manual = [pscustomobject]@{ Folder = $manualFolder; File = $manualFile; What = $manualWhat } }
+    }
     $table = Find-SourceName $Root 'crates/hbs_files/src/product.rs' '(?s)pub const PRODUCT_PACK_TABLE: &\[ExpectedPack\] = &\[(?<name>.*?)\];' 'the product pack table (hbs_files::PRODUCT_PACK_TABLE)' $problems
     $ids = @()
     if ($null -ne $table) { $ids = @([regex]::Matches($table, 'id: "(?<id>[^"]+)"') | ForEach-Object { $_.Groups['id'].Value }) }
@@ -1262,7 +1216,7 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
         }
     }
     if ($swept.Count -eq 0) { $problems.Add('the sweep found no executable name formed with with_file_name') }
-    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Programs = $programs.ToArray(); Swept = $swept.ToArray(); Problems = $problems }
+    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Programs = $programs.ToArray(); Swept = $swept.ToArray(); Manual = $manual; Problems = $problems }
 }
 
 function Test-NoticePlace([string]$Path, [string]$Place) {
@@ -1381,8 +1335,10 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
     # package and the bin target that builds <Bin>.exe), Folders (copied from the tree's
     # folders of the same name), NoticeFolder and Notices (the tree's files copied below that
     # folder at their paths, written with '/'), ThirdParty (the tree's folder copied whole
-    # below it) and Programs (Package, Bin, Pack: the programs of product packs, each <Bin>.exe
-    # put into <pack place>\<Pack>\bin\); $null for a script that is not there or not read.
+    # below it), Programs (Package, Bin, Pack: the programs of product packs, each <Bin>.exe
+    # put into <pack place>\<Pack>\bin\) and Manual (From, the tree's folder copied whole, written
+    # with '/'; Folder, the folder of the app folder it becomes; File, the manual in it that the
+    # script checks the tree for); $null for a script that is not there or not read.
     $ordinal = [StringComparison]::Ordinal
     $result = [pscustomobject]@{ Ps1 = $null; Cmd = $null }
     $path = Join-Path $Root $Ps1
@@ -1395,13 +1351,19 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
         $noticeBlocks = [regex]::Matches($text, '(?ms)^\$notices = @\(\r?\n(?<body>.*?)^\)')
         $thirdParties = [regex]::Matches($text, "(?m)^\`$thirdParty = '(?<f>[^'\r\n]*)'\r?$")
         $programBlocks = [regex]::Matches($text, '(?ms)^\$packPrograms = @\(\r?\n(?<body>.*?)^\)')
+        $manualRead = @{}
+        foreach ($key in @('manualFrom', 'manualFolder', 'manualFile')) {
+            $found = [regex]::Matches($text, "(?m)^\`$$key = '(?<f>[^'\r\n]*)'\r?$")
+            if ($found.Count -ne 1) { $Problems.Add("$Ps1 names the manual (`$$key = '...') $($found.Count) time(s) in the form the gate reads, not once"); continue }
+            $manualRead[$key] = $found[0].Groups['f'].Value
+        }
         if ($blocks.Count -ne 1) { $Problems.Add("$Ps1 lists its executables (`$executables = @( ... )) $($blocks.Count) time(s) in the form the gate reads, not once") }
         if ($lists.Count -ne 1) { $Problems.Add("$Ps1 lists its folders (`$folders = @( ... )) $($lists.Count) time(s) in the form the gate reads, not once") }
         if ($noticeFolders.Count -ne 1) { $Problems.Add("$Ps1 names its notices folder (`$noticeFolder = '...') $($noticeFolders.Count) time(s) in the form the gate reads, not once") }
         if ($noticeBlocks.Count -ne 1) { $Problems.Add("$Ps1 lists its notices (`$notices = @( ... )) $($noticeBlocks.Count) time(s) in the form the gate reads, not once") }
         if ($thirdParties.Count -ne 1) { $Problems.Add("$Ps1 names the folder of the license texts of the linked packages (`$thirdParty = '...') $($thirdParties.Count) time(s) in the form the gate reads, not once") }
         if ($programBlocks.Count -ne 1) { $Problems.Add("$Ps1 lists the programs of product packs (`$packPrograms = @( ... )) $($programBlocks.Count) time(s) in the form the gate reads, not once") }
-        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1 -and $thirdParties.Count -eq 1 -and $programBlocks.Count -eq 1) {
+        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1 -and $thirdParties.Count -eq 1 -and $programBlocks.Count -eq 1 -and $manualRead.Count -eq 3) {
             $entry = New-Object Text.RegularExpressions.Regex("^\s*\[pscustomobject\]@\{\s*Package\s*=\s*'(?<p>[^']+)'\s*;\s*Bin\s*=\s*'(?<b>[^']+)'\s*\}\s*$")
             $executables = @()
             foreach ($line in ($blocks[0].Groups['body'].Value -split '\r?\n')) {
@@ -1427,7 +1389,9 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
                 if ($m.Success) { $programs += [pscustomobject]@{ Package = $m.Groups['p'].Value; Bin = $m.Groups['b'].Value; Pack = $m.Groups['k'].Value } }
                 else { $Problems.Add("$Ps1 has a line in its list of the programs of product packs that the gate does not read: $($line.Trim())") }
             }
-            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices; ThirdParty = $thirdParties[0].Groups['f'].Value; Programs = $programs }
+            if ($manualRead['manualFrom'].IndexOf([char]'\') -ge 0) { $Problems.Add("$Ps1 names the folder of the manual $($manualRead['manualFrom']) with '\'; its paths are written with '/'") }
+            $manualDeclared = [pscustomobject]@{ From = $manualRead['manualFrom'].Replace('\', '/'); Folder = $manualRead['manualFolder']; File = $manualRead['manualFile'] }
+            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices; ThirdParty = $thirdParties[0].Groups['f'].Value; Programs = $programs; Manual = $manualDeclared }
         }
     }
     $path = Join-Path $Root $Cmd
@@ -1442,12 +1406,13 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
         }
         # The notices: their folder, their paths with '\' (the gate compares them with '/'), and
         # the folder of the license texts of the linked packages.
-        foreach ($key in @('_hbs_notice_folder', '_hbs_notices', '_hbs_third_party', '_hbs_pack_programs')) {
+        # The manual: the tree's folder (with '\'), the folder of the app folder and the file.
+        foreach ($key in @('_hbs_notice_folder', '_hbs_notices', '_hbs_third_party', '_hbs_pack_programs', '_hbs_manual_from', '_hbs_manual_folder', '_hbs_manual_file')) {
             $found = [regex]::Matches($text, '(?m)^set "' + $key + '=(?<v>[^"\r\n]*)"\r?$')
             if ($found.Count -ne 1) { $Problems.Add("$Cmd sets $key $($found.Count) time(s) in the form the gate reads (set `"$key=...`"), not once"); continue }
             $values[$key] = @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))
         }
-        if ($values.Count -eq 7) {
+        if ($values.Count -eq 10) {
             $binList = @($values['_hbs_bins']); $packageList = @($values['_hbs_packages'])
             $folderList = @($values['_hbs_notice_folder']); $thirdList = @($values['_hbs_third_party'])
             $notices = @()
@@ -1465,18 +1430,24 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
             if ($binList.Count -ne $packageList.Count) { $Problems.Add("$Cmd names $($binList.Count) bin(s) in _hbs_bins and $($packageList.Count) package(s) in _hbs_packages, which pair by position") }
             elseif ($folderList.Count -ne 1) { $Problems.Add("$Cmd names $($folderList.Count) folder(s) in _hbs_notice_folder, not one") }
             elseif ($thirdList.Count -ne 1) { $Problems.Add("$Cmd names $($thirdList.Count) folder(s) in _hbs_third_party, not one") }
-            else {
+            elseif (@($values['_hbs_manual_from']).Count -ne 1 -or @($values['_hbs_manual_folder']).Count -ne 1 -or @($values['_hbs_manual_file']).Count -ne 1) {
+                $Problems.Add("$Cmd names the manual with $(@($values['_hbs_manual_from']).Count), $(@($values['_hbs_manual_folder']).Count) and $(@($values['_hbs_manual_file']).Count) word(s) in _hbs_manual_from, _hbs_manual_folder and _hbs_manual_file, not one each")
+            } else {
+                $manualFrom = [string]@($values['_hbs_manual_from'])[0]
+                if ($manualFrom.IndexOf([char]'/') -ge 0) { $Problems.Add("$Cmd names the folder of the manual $manualFrom with '/'; its paths are written with '\'") }
+                $manualDeclared = [pscustomobject]@{ From = $manualFrom.Replace('\', '/'); Folder = [string]@($values['_hbs_manual_folder'])[0]; File = [string]@($values['_hbs_manual_file'])[0] }
                 $executables = @(for ($k = 0; $k -lt $binList.Count; $k++) { [pscustomobject]@{ Package = [string]$packageList[$k]; Bin = [string]$binList[$k] } })
-                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices; ThirdParty = [string]$thirdList[0]; Programs = $programs }
+                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices; ThirdParty = [string]$thirdList[0]; Programs = $programs; Manual = $manualDeclared }
             }
         }
     }
     return $result
 }
 
-function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1, [string]$Cmd, $Notices) {
+function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1, [string]$Cmd, $Notices, $Manual) {
     # Problems (each a sentence), Layout (Get-AppLayout), Notices (Get-AppNotices, from the
-    # policy entry appFolder.notices $Notices) and Scripts (Read-AppScripts).
+    # policy entry appFolder.notices $Notices), Scripts (Read-AppScripts) and Manual
+    # (Test-AppManual, from the policy entry appFolder.manual $Manual).
     $ordinal = [StringComparison]::Ordinal
     $layout = Get-AppLayout $Root $Packages $Files
     $problems = New-Object 'Collections.Generic.List[string]'
@@ -1574,7 +1545,77 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
             if (-not $distinct.Contains("$($program.Pack):$($program.Bin)")) { $problems.Add("$($script.Name) does not put $($program.Bin).exe into $($layout.Packs)\$($program.Pack)\bin\, the program $($program.Path) of the product pack $($program.Pack) (hbs_files::PRODUCT_PROGRAM_PACKS)") }
         }
     }
-    return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Notices = $noticed; Scripts = $scripts }
+    $manualChecked = Test-AppManual $Root $layout $noticed $Manual $scripts $Ps1 $Cmd $fileSet $problems
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Notices = $noticed; Scripts = $scripts; Manual = $manualChecked }
+}
+
+function Test-AppManual([string]$Root, $Layout, $Noticed, $Spec, $Scripts, [string]$Ps1, [string]$Cmd, $FileSet, $Problems) {
+    # The manual of the app folder (UXR-FLOW judgment 2): the code names the folder of the app
+    # folder and the file in it the app opens (Layout.Manual, MANUAL_IN_APP_FOLDER); the policy
+    # entry appFolder.manual ($Spec) names the tree's folder (from) that both scripts copy whole
+    # there. The manual is in the tree; every picture it shows (an image link, or a link to a
+    # picture file) lies in that folder and is in the tree, so the copy holds it; each script
+    # names the same folder, file and tree's folder. Returns Folder, File, From, Pictures (the
+    # repository paths of the pictures, in ordinal order) and Outside (how many of its links
+    # lead out of the tree's folder, which the copy does not hold); $null when the code, the
+    # entry or the manual cannot be read. Each problem is added to $Problems. The links are read
+    # with the parser of tools\lib\links.ps1 (Initialize-MarkdownLinks, Resolve-LinkPath).
+    $ordinal = [StringComparison]::Ordinal
+    $code = $Layout.Manual
+    if ($null -eq $code) { return $null }
+    $where = "$($code.Folder)\$($code.File)"
+    if ($null -eq $Spec) {
+        $Problems.Add("the policy entry appFolder has no manual entry, so nothing names the tree's folder that the scripts copy to $($code.Folder)\, where the app opens $where (MANUAL_IN_APP_FOLDER)")
+        return $null
+    }
+    $from = ''
+    if ($Spec.PSObject.Properties['from'] -and $Spec.from -is [string]) { $from = [string]$Spec.from }
+    if ($from -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*$') {
+        $Problems.Add("the policy entry appFolder.manual.from must be a folder of the tree written with '/', not '$from'")
+        return $null
+    }
+    $taken = @(@($Layout.Entries | ForEach-Object { [string]$_.Name }) + @([string]$Noticed.Folder) + @('DEV-BUILD.txt'))
+    if (@($taken | Where-Object { [string]::Equals($_, [string]$code.Folder, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
+        $Problems.Add("the manual's folder $($code.Folder)\ (MANUAL_IN_APP_FOLDER) has the name of another entry of the app folder")
+    }
+    foreach ($script in @([pscustomobject]@{ Name = $Ps1; Declared = $Scripts.Ps1 }, [pscustomobject]@{ Name = $Cmd; Declared = $Scripts.Cmd })) {
+        if ($null -eq $script.Declared) { continue }
+        $declared = $script.Declared.Manual
+        if (-not [string]::Equals([string]$declared.From, $from, $ordinal)) { $Problems.Add("$($script.Name) copies the manual from $($declared.From)/, not from $from/ (policy appFolder.manual.from)") }
+        if (-not [string]::Equals([string]$declared.Folder, [string]$code.Folder, $ordinal)) { $Problems.Add("$($script.Name) lays out the manual in $($declared.Folder)\, not in $($code.Folder)\, where the app opens $where (MANUAL_IN_APP_FOLDER)") }
+        if (-not [string]::Equals([string]$declared.File, [string]$code.File, $ordinal)) { $Problems.Add("$($script.Name) checks the tree for the manual $($declared.File), not $($code.File), which the app opens (MANUAL_IN_APP_FOLDER)") }
+    }
+    $document = "$from/$($code.File)"
+    if (-not $FileSet.Contains($document)) {
+        $Problems.Add("$document, the manual the app opens as $where, is not in the tree")
+        return $null
+    }
+    # The links of the manual, taken from the folder it lies in, as the links stage takes them.
+    Initialize-MarkdownLinks
+    $pictures = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    $outside = 0
+    foreach ($link in [HbsGate.Markdown]::Parse([IO.File]::ReadAllText((Join-Path $Root $document))).Links) {
+        $destination = [string]$link.Destination
+        if ($destination -match '^(?:[A-Za-z][A-Za-z0-9+.\-]*:|//)') { continue }
+        $pathPart = $destination
+        $hash = $pathPart.IndexOf([char]'#')
+        if ($hash -ge 0) { $pathPart = $pathPart.Substring(0, $hash) }
+        $query = $pathPart.IndexOf([char]'?')
+        if ($query -ge 0) { $pathPart = $pathPart.Substring(0, $query) }
+        $pathPart = [Uri]::UnescapeDataString($pathPart)
+        if ($pathPart.Length -eq 0) { continue }
+        $path = Resolve-LinkPath $from $pathPart
+        $inside = $null -ne $path -and $path.StartsWith("$from/", $ordinal)
+        $picture = [string]::Equals([string]$link.Kind, 'image', $ordinal) -or $pathPart -match '(?i)\.(?:png|jpe?g|gif|svg|webp|bmp)$'
+        if (-not $picture) {
+            if (-not $inside) { $outside++ }
+            continue
+        }
+        if (-not $inside) { $Problems.Add("${document}:$($link.Line) shows the picture $path, which lies outside $from/, so the app folder's $($code.Folder)\ would lack it"); continue }
+        if (-not $FileSet.Contains($path)) { $Problems.Add("${document}:$($link.Line) shows the picture $path, which is not in the tree"); continue }
+        [void]$pictures.Add($path)
+    }
+    return [pscustomobject]@{ Folder = [string]$code.Folder; File = [string]$code.File; From = $from; Pictures = [string[]]@($pictures); Outside = $outside }
 }
 
 # ---- vendored sources -----------------------------------------------------------------------
@@ -3001,92 +3042,41 @@ function Invoke-DefaultFeatureBuild($Model) {
 
 $pushed = $false
 $previousConsoleEncoding = [Console]::OutputEncoding
+# Until hbs-gate.exe starts, what fails is this script's preparation, not a stage: the gate did
+# not start (as tools\gate.cmd says when ops\env.cmd or the build of the gate fails).
+$preparing = $true
+$handoffPath = Join-Path $script:PolicyRepo "target\hbs-gate\handoff-$PID.txt"
 try {
-    # Git -z paths and cargo JSON use UTF-8, including Korean paths.
+    # Git -z paths, cargo JSON and the lines of hbs-gate.exe use UTF-8, including Korean paths.
     [Console]::OutputEncoding = $script:Utf8
-    Start-Stage 'inputs'
-    if ($Mode -cne 'core' -and $Mode -cne 'full') { throw "Supply -Mode core (with -Scope <scope.txt>) or -Mode full; got '$Mode'." }
-    if ($Mode -eq 'core' -and [string]::IsNullOrWhiteSpace($Scope)) { throw 'Core mode needs -Scope <scope.txt>; the gate never guesses what a package may change.' }
-    if ($Mode -eq 'full' -and -not [string]::IsNullOrWhiteSpace($Scope)) { throw 'Full mode takes no -Scope; it checks the whole workspace and no path scope.' }
-    if ($StageEnd -and $Mode -ne 'full') { throw '-StageEnd is only valid with -Mode full.' }
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on PATH.' }
-    $script:TreeRoot = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $Tree).ProviderPath).TrimEnd('\', '/')
-    Push-Location -LiteralPath $script:TreeRoot
-    $pushed = $true
-    $top = Read-Git @('rev-parse', '--show-toplevel')
-    if (-not [string]::Equals([IO.Path]::GetFullPath($top).TrimEnd('\', '/'), $script:TreeRoot, $script:OrdinalIgnoreCase)) { throw "-Tree must be the top-level folder of a git working tree; got $script:TreeRoot (top level: $top)." }
+    # What the stages here read: the build slots, the scanner and the policy. The names are read
+    # before any stage: every stage's failure details hide banned terms in file names.
     $script:LockDir = Get-HbsTokenDir $script:PolicyRepo
     Add-Type -Path (Join-Path $script:ToolsRoot 'lib\RustScan.cs')
     $policy = Read-Json (Join-Path $script:ToolsRoot 'policy\layers.json')
-    # Read here, not in scans: every stage's failure details hide banned terms in file names.
     $script:NamesPolicy = Read-Json (Join-Path $script:ToolsRoot 'policy\names.json')
     $script:NameMatchers = @(Get-NameMatchers $script:NamesPolicy.terms)
-    $scopeInfo = $null
-    $changed = @()
-    if ($Mode -eq 'core') {
-        $scopePath = (Resolve-Path -LiteralPath $Scope).ProviderPath
-        $scopeInfo = Read-ScopeFile $scopePath
-        if (-not (Test-GitSucceeds @('cat-file', '-e', ($scopeInfo.Base + '^{commit}')))) { throw "Scope base $($scopeInfo.Base) is not a commit in this repository." }
-        if (-not (Test-GitSucceeds @('merge-base', '--is-ancestor', $scopeInfo.Base, 'HEAD'))) { throw "Scope base $($scopeInfo.Base) is not an ancestor of HEAD." }
-        $changed = @(Get-UniquePaths @(
-            Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', $scopeInfo.Base, 'HEAD', '--')
-            Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', '--cached', '--')
-            Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', '--')
-            Get-GitPaths @('ls-files', '--others', '--exclude-standard', '-z')
-        ))
-        Write-Host "[gate] mode=core tree=$script:TreeRoot scope=$scopePath base=$($scopeInfo.Base); $(@($changed).Count) changed path(s)"
-    } else {
-        Write-Host "[gate] mode=full$(if ($StageEnd) { ' stage-end' }) tree=$script:TreeRoot"
-    }
     Write-Host "[gate] policy from $script:ToolsRoot; build slots in $script:LockDir"
+    $nativeGate = Build-NativeGate
+    if ([IO.File]::Exists($handoffPath)) { [IO.File]::Delete($handoffPath) }
+    $preparing = $false
 
-    Start-Stage 'toolchain'
-    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'cargo is not on PATH; run .\ops\env.ps1 in this shell first. No build started.' }
-    foreach ($variable in @('CARGO_TARGET_DIR', 'RUSTUP_TOOLCHAIN', 'CLIPPY_CONF_DIR')) {
-        if ([Environment]::GetEnvironmentVariable($variable)) { throw "$variable is set; unset it (tools\README.md). No build started." }
+    # inputs, toolchain, paths (core mode), format: hbs-gate.exe.
+    $nativeCode = Invoke-NativeGate $nativeGate $handoffPath
+    if ($nativeCode -eq 1) { exit 1 }
+    if ($nativeCode -ne $script:HandedOver -or -not [IO.File]::Exists($handoffPath)) {
+        throw "hbs-gate.exe ended with exit $nativeCode and no verdict (its messages are above); only exit $($script:HandedOver) with its handoff file goes on"
     }
-    Write-Host '> rustc -vV'
-    $info = (@(& rustc -vV) -join "`n")
-    if ($LASTEXITCODE -ne 0) { throw "rustc -vV failed (exit $LASTEXITCODE). No build started." }
-    $release = [regex]::Match($info, '(?m)^release: (.+)$').Groups[1].Value
-    $hostTriple = [regex]::Match($info, '(?m)^host: (.+)$').Groups[1].Value
-    if ($release -ne '1.98.1' -or $hostTriple -ne 'x86_64-pc-windows-msvc') {
-        throw "Wrong toolchain: release=$release, host=$hostTriple; required Rust 1.98.1 / x86_64-pc-windows-msvc. No build started."
-    }
-    Write-Host "[gate] Rust $release / $hostTriple"
-
-    if ($Mode -eq 'core') {
-        Start-Stage 'paths'
-        $errors = @()
-        $vendorScoped = Test-In ($script:VendorFolder + '/**') $scopeInfo.Paths
-        foreach ($path in $changed) {
-            if (Test-VendorPath $path) {
-                if (-not $vendorScoped) { $errors += "protected path not authorized: $path is below $($script:VendorFolder)/, which needs the scope entry 'path $($script:VendorFolder)/**' itself (a wider glob does not cover it)" }
-                continue
-            }
-            $protected = Test-Protected $path
-            if ($protected) {
-                if (-not (Test-In $path $scopeInfo.Protected)) {
-                    $hint = ''
-                    if (Test-Glob $path $scopeInfo.Paths $false) { $hint = ' (a path glob matches it, but globs never cover protected paths)' }
-                    $errors += "protected path not authorized: $path needs an exact 'protected $path' entry$hint"
-                }
-            } elseif (-not (Test-Glob $path $scopeInfo.Paths $false)) {
-                $errors += "outside scope: $path"
-            }
-        }
-        if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) changed path(s) not authorized by the scope (listed above)" }
-        Write-Host "[gate] Paths: $(@($changed).Count) changed path(s) authorized (committed since base, index, working tree, untracked)"
-    }
-
-    Start-Stage 'format'
+    $handoff = Read-Handoff $handoffPath $script:NativeStages[$Mode]
+    foreach ($stage in $handoff.Stages) { $script:StagesRun.Add($stage) }
+    $script:TreeRoot = $handoff.Tree
+    Push-Location -LiteralPath $script:TreeRoot
+    $pushed = $true
     # The files below vendor\ go to the vendor stage only; every other stage reads the rest.
-    $treeFiles = @(Get-TreeFiles)
-    $vendorFiles = @($treeFiles | Where-Object { Test-VendorPath $_ })
-    $files = @($treeFiles | Where-Object { -not (Test-VendorPath $_) })
-    $changedOutside = @($changed | Where-Object { -not (Test-VendorPath $_) })
-    Test-SourceFormat $files
-    [void](Invoke-GateCargo @('fmt', '--all', '--', '--check'))
+    $files = @($handoff.Files)
+    $vendorFiles = @($handoff.VendorFiles)
+    $changedOutside = @($handoff.Changed)
+    $scopeCrates = @($handoff.Crates)
 
     Start-Stage 'links'
     if ($Mode -eq 'full') { $links = Test-MarkdownLinks -Root $script:TreeRoot -Files $files -All }
@@ -3129,7 +3119,7 @@ try {
     $memberNames = @($model.Members | ForEach-Object { $_.Name })
     $errors = @()
     if ($Mode -eq 'core') {
-        foreach ($crate in $scopeInfo.Crates) {
+        foreach ($crate in $scopeCrates) {
             if ($memberNames -cnotcontains $crate) { $errors += "scope: crate entry '$crate' is not a workspace member" }
         }
     }
@@ -3150,11 +3140,15 @@ try {
         } else {
             $noticeSpec = $null
             if ($appSpec.PSObject.Properties['notices']) { $noticeSpec = $appSpec.notices }
-            $app = Test-AppFolder $script:TreeRoot @($model.Members | ForEach-Object { $_.Package }) $files ([string]$appSpec.ps1) ([string]$appSpec.cmd) $noticeSpec
+            $manualSpec = $null
+            if ($appSpec.PSObject.Properties['manual']) { $manualSpec = $appSpec.manual }
+            $app = Test-AppFolder $script:TreeRoot @($model.Members | ForEach-Object { $_.Package }) $files ([string]$appSpec.ps1) ([string]$appSpec.cmd) $noticeSpec $manualSpec
             $errors += @($app.Problems | ForEach-Object { "app folder: $_" })
             $shown = @($app.Layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
             $notices = $app.Notices
-            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them, and $($notices.Folder)\ with the $(@($notices.Files).Count) license and notice file(s) of the policy entry appFolder.notices; product packs [$(@($app.Layout.PackIds) -join ', ')]; programs of product packs [$(@($app.Layout.Programs | ForEach-Object { "$($app.Layout.Packs)\$($_.Pack)\$($_.Path.Replace('/', '\'))" }) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout; $($notices.Reads) compile-time read(s) under crates/*/src/: $($notices.Own) of files in the repository's own places, the others of $(@($notices.Assets).Count) third-party file(s), each with its notices"
+            $manualShown = 'the manual not read'
+            if ($null -ne $app.Manual) { $manualShown = "the manual $($app.Manual.Folder)\, a copy of $($app.Manual.From)/ (policy appFolder.manual): $($app.Manual.File), which the app opens, and the $(@($app.Manual.Pictures).Count) picture(s) it shows; $($app.Manual.Outside) of its links lead out of $($app.Manual.From)/ and do not resolve in the app folder" }
+            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them, and $($notices.Folder)\ with the $(@($notices.Files).Count) license and notice file(s) of the policy entry appFolder.notices; product packs [$(@($app.Layout.PackIds) -join ', ')]; programs of product packs [$(@($app.Layout.Programs | ForEach-Object { "$($app.Layout.Packs)\$($_.Pack)\$($_.Path.Replace('/', '\'))" }) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout; $($notices.Reads) compile-time read(s) under crates/*/src/: $($notices.Own) of files in the repository's own places, the others of $(@($notices.Assets).Count) third-party file(s), each with its notices; $manualShown"
             # The license texts of the linked packages (policy appFolder.notices.thirdParty): the
             # tree's folder is what tools\third-party.ps1 writes from Cargo.lock and the sources.
             $third = $notices.ThirdParty
@@ -3222,12 +3216,12 @@ try {
         $notRust = @($changedOutside | Where-Object { -not (Test-RustFile $_) })
         $unresolvedSelected = @()
         if ($notRust.Count -gt 0) { $unresolvedSelected = $unresolved }
-        $selected = @(Select-Distinct (@($owners) + @($scopeInfo.Crates) + $readerNames + $unresolvedSelected))
+        $selected = @(Select-Distinct (@($owners) + $scopeCrates + $readerNames + $unresolvedSelected))
         $workspaceWide = @($changedOutside | Where-Object { Test-WorkspaceWide $_ })
-        $vendorChanged = @($changed).Count - @($changedOutside).Count
+        $vendorChanged = @($handoff.ChangedVendor).Count
         if ($vendorChanged -gt 0) { $workspaceWide += "$vendorChanged file(s) below $($script:VendorFolder)/" }
         $readerText = @(foreach ($name in $readerNames) { "$name ($(@($readers[$name]) -join ', '))" }) -join ', '
-        Write-Host (Hide-BannedTerms ("[gate] Selection: owners of changed files [$($owners -join ', ')]; crate entries [$($scopeInfo.Crates -join ', ')]; " +
+        Write-Host (Hide-BannedTerms ("[gate] Selection: owners of changed files [$($owners -join ', ')]; crate entries [$($scopeCrates -join ', ')]; " +
             "readers of changed files [$readerText]; unresolved readers [$($unresolvedSelected -join ', ')]"))
         if ($unresolved.Count -gt 0) {
             if ($unresolvedSelected.Count -gt 0) {
@@ -3301,9 +3295,14 @@ try {
     exit 0
 } catch {
     $reason = Hide-BannedTerms ($_.Exception.Message -replace '\s*[\r\n]+\s*', ' ')
+    if ($preparing) {
+        Write-Host "[gate.ps1] REFUSED: $reason; the gate did not start."
+        exit 3
+    }
     Write-Host "[gate] FAIL [$script:Stage]: $reason"
     exit 1
 } finally {
     if ($pushed) { Pop-Location }
+    if ([IO.File]::Exists($handoffPath)) { [IO.File]::Delete($handoffPath) }
     [Console]::OutputEncoding = $previousConsoleEncoding
 }

@@ -41,6 +41,8 @@ mod replay;
 #[cfg(feature = "fixtures")]
 mod replies;
 #[cfg(feature = "fixtures")]
+mod resources;
+#[cfg(feature = "fixtures")]
 mod safing;
 #[cfg(feature = "fixtures")]
 mod scenarios;

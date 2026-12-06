@@ -112,13 +112,9 @@ fn nodes(plan: &Plan) -> Vec<&PlanNode> {
 }
 
 /// Acceptance: the binding findings of `plan-refused.hbt` with the registry of
-/// `pack/types/bus.type.toml`, the stage refusal left out, are `plan-refused.diag` byte for byte,
-/// with one line more: the capture of `log` (line 5), which stays held to `stop log` past the
-/// `wait 20 min` of line 34, so the rule of `hbs_plan.md` "P3-C1" (the sure time from the
-/// `start` to the first `stop` of its handle) gives it too. The hand table names only the capture
-/// of `big` (reported to the lead). The script has no finding. Catches each kind left out, a
-/// finding on another range (the source with its arguments, the line), and a second finding of
-/// one fault.
+/// `pack/types/bus.type.toml`, the stage refusal left out, are `plan-refused.diag` byte for byte.
+/// The script has no finding. Catches each kind left out, a finding on another range (the source
+/// with its arguments, the line), and a second finding of one fault.
 #[test]
 fn the_binding_findings_of_the_session_forms_are_the_hand_table() {
     let built = built(PLAN_REFUSED_HBT);
@@ -129,34 +125,16 @@ fn the_binding_findings_of_the_session_forms_are_the_hand_table() {
         .filter(|diagnostic| diagnostic.layer != Layer::Binding)
         .collect();
     assert_eq!(script, Vec::<&Diagnostic>::new());
-    let log = PLAN_REFUSED_HBT
-        .find("as log")
-        .map(|at| at + "as ".len())
-        .unwrap_or_else(|| panic!("no `as log`"));
-    let line = format!(
-        "5:20 warning binding capture-lines-exceeded {log}..{}\n",
-        log + 3
-    );
-    let mut expected = String::new();
-    for (index, row) in PLAN_REFUSED_DIAG.split_inclusive('\n').enumerate() {
-        expected.push_str(row);
-        if index == 0 {
-            expected.push_str(&line);
-        }
-    }
-    assert_eq!(binding_diag(&built), expected);
+    assert_eq!(binding_diag(&built), PLAN_REFUSED_DIAG);
     assert!(built.plan.into_runnable().is_err());
 }
 
 /// Acceptance: `session.hbt` binds with the stage refusal on each line that binds a session's
 /// `start`, an `update`, a handle read, an aggregate read, a secret or a sensitive reading, and
-/// with three findings of rules older than contract change P3-C1, which the hand file does not
-/// keep (reported to the lead): the group `unlock_with` names the role `bus`, which a group
-/// reaches through a role parameter only (design 6.8: `role-unknown`, and `call-has-errors` on
-/// its call), and the `always` of the window of `update hb` (an update's window counts from the
-/// send, `hbs_plan.md` "P3-C1") has no delay (`window-from-send`). Catches a form the binder
-/// refuses (a handle read taken for a role, a table path, a group's `secret` parameter), and a
-/// refused line that would run: the engine does not run these yet.
+/// no other finding but the one the refusal brings: the call of `unlock_with` (line 54), whose
+/// expanded line `port.unlock key=$key` passes a secret, is `call-has-errors`. Catches a form the
+/// binder refuses (a handle read taken for a role, a table path, a group's role or `secret`
+/// parameter), and a refused line that would run: the engine does not run these yet.
 #[test]
 fn the_session_file_has_the_stage_refusal_only() {
     let built = built(SESSION_HBT);
@@ -169,14 +147,8 @@ fn the_session_file_has_the_stage_refusal_only() {
         .collect();
     assert_eq!(
         others,
-        [
-            "7:3 error binding role-unknown 115..118
-",
-            "23:9 warning binding window-from-send 550..556
-",
-            "53:3 error binding call-has-errors 1404..1441
-",
-        ]
+        ["54:3 error binding call-has-errors 1436..1482
+"]
     );
     let refused: Vec<usize> = built
         .plan
@@ -194,7 +166,7 @@ fn the_session_file_has_the_stage_refusal_only() {
     assert_eq!(
         refused,
         [
-            11, 14, 17, 18, 20, 23, 24, 27, 28, 32, 33, 40, 41, 43, 45, 46, 47, 52, 53, 54, 55
+            8, 12, 15, 18, 19, 21, 24, 25, 28, 29, 33, 34, 41, 42, 44, 46, 47, 48, 53, 54, 55, 56
         ]
     );
     let Err(plan) = built.plan.into_runnable() else {
