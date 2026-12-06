@@ -304,9 +304,12 @@ impl Assembly {
         }
         // A line the 「찾기」 panel chose (package UXR-NAV).
         if let Some(search) = self.search_view() {
-            subscriptions.push(cx.subscribe(&search, |this, _, event: &hbs_view_explorer::SearchViewEvent, cx| {
-                this.search_event(event, cx)
-            }));
+            subscriptions.push(cx.subscribe(
+                &search,
+                |this, _, event: &hbs_view_explorer::SearchViewEvent, cx| {
+                    this.search_event(event, cx)
+                },
+            ));
         }
         // The outline's activation goes to the navigator, whose request the assembly handles
         // as any other (49.22 item 2); the panel's own event is a notice.

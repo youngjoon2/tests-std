@@ -53,7 +53,10 @@ pub const LOCATION_HISTORY_MAX: usize = 100;
 
 /// The commands of this file as `(id, title in both languages)` (`hbs_keymap.md` 12.5).
 pub(super) const COMMANDS: [(&str, UiPhrase); 8] = [
-    (SHOW_SEARCH, UiPhrase::new("Search: Show search", "찾기: 찾기 보기")),
+    (
+        SHOW_SEARCH,
+        UiPhrase::new("Search: Show search", "찾기: 찾기 보기"),
+    ),
     (
         GO_TO_DECLARATION,
         UiPhrase::new("Editor: Go to declaration", "편집기: 선언으로 가기"),
@@ -66,13 +69,19 @@ pub(super) const COMMANDS: [(&str, UiPhrase); 8] = [
         PROJECT_FIND,
         UiPhrase::new("Project: Find in project", "프로젝트: 프로젝트에서 찾기"),
     ),
-    (GO_TO_LINE, UiPhrase::new("Editor: Go to line", "편집기: 줄로 가기")),
+    (
+        GO_TO_LINE,
+        UiPhrase::new("Editor: Go to line", "편집기: 줄로 가기"),
+    ),
     (
         GO_TO_TEST,
         UiPhrase::new("Project: Go to test", "프로젝트: 테스트로 가기"),
     ),
     (VIEW_BACK, UiPhrase::new("View: Go back", "보기: 뒤로")),
-    (VIEW_FORWARD, UiPhrase::new("View: Go forward", "보기: 앞으로")),
+    (
+        VIEW_FORWARD,
+        UiPhrase::new("View: Go forward", "보기: 앞으로"),
+    ),
 ];
 
 /// The finders of this file (their ids are no command's).
@@ -122,7 +131,9 @@ pub(super) struct NavState {
 
 /// The reason of a refusal of this file, `쓸 수 없음(…)` around it, as a one-line text.
 fn refused(english: &'static str, korean: &'static str, fixed: &Fixed) -> Availability {
-    Availability::Unavailable(OneLine::bilingual(english, korean).unwrap_or_else(|| fixed.pending.clone()))
+    Availability::Unavailable(
+        OneLine::bilingual(english, korean).unwrap_or_else(|| fixed.pending.clone()),
+    )
 }
 
 /// The active tab's source view document when it is a `.hbt` test file's source.
@@ -136,7 +147,13 @@ fn active_script(
     if !matches!(parts.tab_kind(tab), Some(TabViews::Script)) {
         return None;
     }
-    let id = parts.documents.borrow().get(tab)?.source.read(cx).document();
+    let id = parts
+        .documents
+        .borrow()
+        .get(tab)?
+        .source
+        .read(cx)
+        .document();
     let path = models.documents.read(cx).snapshot(id)?.path.clone();
     (hbs_workspace::kind_of(&path) == FileKind::Test).then_some((id, path))
 }
@@ -148,7 +165,15 @@ fn active_source(context: &CommandContext, parts: &WindowParts, cx: &App) -> Opt
         Some(TabViews::Script | TabViews::Toml) => {}
         _ => return None,
     }
-    Some(parts.documents.borrow().get(tab)?.source.read(cx).document())
+    Some(
+        parts
+            .documents
+            .borrow()
+            .get(tab)?
+            .source
+            .read(cx)
+            .document(),
+    )
 }
 
 /// Whether a command of this file can run now; `None` for another id.
@@ -171,11 +196,17 @@ pub(super) fn availability(
         } else {
             active_source(context, parts, cx).is_some()
         };
-        if found { Availability::Available } else { no_view() }
+        if found {
+            Availability::Available
+        } else {
+            no_view()
+        }
     };
     let folder = || match &*models.project.read(cx).state() {
         ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
-        ProjectState::Scanning { .. } => refused("folder is being scanned", "폴더를 훑는 중", fixed),
+        ProjectState::Scanning { .. } => {
+            refused("folder is being scanned", "폴더를 훑는 중", fixed)
+        }
         ProjectState::Failed { .. } => Availability::Unavailable(fixed.unreadable.clone()),
         ProjectState::Ready(_) => Availability::Available,
     };
@@ -255,7 +286,9 @@ fn line_scalars(text: &TextDocument) -> Arc<[u32]> {
         .map(|line| {
             whole
                 .get(line.content.start..line.content.end)
-                .map_or(0, |content| u32::try_from(content.chars().count()).unwrap_or(u32::MAX))
+                .map_or(0, |content| {
+                    u32::try_from(content.chars().count()).unwrap_or(u32::MAX)
+                })
         })
         .collect()
 }
@@ -343,7 +376,12 @@ impl Assembly {
         if let Err(error) = shown {
             self.translated_notice(
                 NoticeLevel::Warning,
-                |lang| crate::text::command_failed_text(title_in(SHOW_SEARCH, lang), &error.text_in(lang)),
+                |lang| {
+                    crate::text::command_failed_text(
+                        title_in(SHOW_SEARCH, lang),
+                        &error.text_in(lang),
+                    )
+                },
                 cx,
             );
         }
@@ -354,11 +392,7 @@ impl Assembly {
     }
 
     /// The caret of the active test file: its document, revision, text and offset.
-    fn caret_of_script(
-        &self,
-        context: &CommandContext,
-        cx: &App,
-    ) -> Option<ScriptCaret> {
+    fn caret_of_script(&self, context: &CommandContext, cx: &App) -> Option<ScriptCaret> {
         let (id, path) = active_script(context, &self.models, &self.parts, cx)?;
         let view = self.tabs.get(&id)?.view.read(cx).frame(cx);
         let revision = view.revision()?;
@@ -375,13 +409,18 @@ impl Assembly {
         let Some(analysis) = self.models.analysis().cloned() else {
             return;
         };
-        match analysis.update(cx, |analysis, cx| analysis.declaration(id, revision, offset, cx)) {
+        match analysis.update(cx, |analysis, cx| {
+            analysis.declaration(id, revision, offset, cx)
+        }) {
             Ok(request) => self.nav.declaration = Some((request, id, revision, offset)),
             Err(error) => {
                 self.nav.declaration = None;
                 let reason = |lang: UiLanguage| match &error {
                     hbs_workspace::AnalysisError::Unavailable(reason) => {
-                        hbs_workspace::layer_reason_text_in(reason, crate::text::model_language(lang))
+                        hbs_workspace::layer_reason_text_in(
+                            reason,
+                            crate::text::model_language(lang),
+                        )
                     }
                     _ => lang.label("text changed", "글이 바뀜").to_owned(),
                 };
@@ -397,7 +436,11 @@ impl Assembly {
     /// The analysis answered a declaration request (`ux.md` 4.9): the answer of the last
     /// request, for a caret that did not move, goes to its place, shows the candidates of an
     /// unknown name, or says why there is nowhere to go.
-    pub(super) fn declaration_answered(&mut self, answer: &DeclarationAnswer, cx: &mut Context<Self>) {
+    pub(super) fn declaration_answered(
+        &mut self,
+        answer: &DeclarationAnswer,
+        cx: &mut Context<Self>,
+    ) {
         let Some((request, id, revision, offset)) = self.nav.declaration else {
             return;
         };
@@ -527,9 +570,8 @@ impl Assembly {
                 })
             })
             .collect();
-        let head = |lang: UiLanguage| {
-            hbs_ui::ui_format!(lang, "Unknown · {name}", "알 수 없음 · {name}")
-        };
+        let head =
+            |lang: UiLanguage| hbs_ui::ui_format!(lang, "Unknown · {name}", "알 수 없음 · {name}");
         let (Some(id), Some(placeholder), Some(empty)) = (
             finder_id(DECLARED_FINDER),
             both(head),
@@ -602,13 +644,20 @@ impl Assembly {
             return;
         };
         // A refusal is the search's phase: the panel shows it.
-        let _ = search.update(cx, |search, cx| search.find_references(path, text, offset, cx));
+        let _ = search.update(cx, |search, cx| {
+            search.find_references(path, text, offset, cx)
+        });
         self.show_search(false, window, cx);
     }
 
     /// `프로젝트: 프로젝트에서 찾기` (`ux.md` 4.9): the panel with the focus in its query field;
     /// a selection of one line in the editor goes into the field.
-    fn project_find(&mut self, context: &CommandContext, window: &mut Window, cx: &mut Context<Self>) {
+    fn project_find(
+        &mut self,
+        context: &CommandContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let selected = active_source(context, &self.parts, cx).and_then(|id| {
             let frame = self.tabs.get(&id)?.view.read(cx).frame(cx);
             let range = frame.selection().range();
@@ -701,7 +750,10 @@ impl Assembly {
         let (Some(finder), Some(placeholder), Some(empty)) = (
             finder_id(LINE_FINDER),
             both(placeholder),
-            OneLine::bilingual("Type {line} or {line}:{column}", "{줄}이나 {줄}:{칸}을 적음"),
+            OneLine::bilingual(
+                "Type {line} or {line}:{column}",
+                "{줄}이나 {줄}:{칸}을 적음",
+            ),
         ) else {
             return;
         };
@@ -791,7 +843,11 @@ impl Assembly {
                             self.translated_notice(
                                 NoticeLevel::Warning,
                                 |lang| {
-                                    unavailable_in(GO_TO_DECLARATION, lang, missing_reason(&why, lang))
+                                    unavailable_in(
+                                        GO_TO_DECLARATION,
+                                        lang,
+                                        missing_reason(&why, lang),
+                                    )
                                 },
                                 cx,
                             );
@@ -951,7 +1007,11 @@ impl Assembly {
                     None => NavTarget::Line(line_id),
                 };
                 if let Err(error) = self.try_show_document(id, &target, true, cx) {
-                    self.translated_notice(NoticeLevel::Warning, |lang| error.notice_text(lang), cx);
+                    self.translated_notice(
+                        NoticeLevel::Warning,
+                        |lang| error.notice_text(lang),
+                        cx,
+                    );
                 }
             }
             None => self.open_document(
@@ -1054,4 +1114,3 @@ pub(super) fn create_search_view(
         cx,
     )
 }
-

@@ -31,9 +31,8 @@ use hbs_ui::{
     },
 };
 use hbs_workspace::{
-    Freshness, ProjectCheckRefusal, ProjectSearch, SEARCH_FILES_MAX, SEARCH_LINES_MAX,
-    SearchEvent, SearchPhase, SearchQuery, SearchRefusal, SearchReport, SearchSnapshot,
-    SearchText, SkipReason,
+    Freshness, ProjectCheckRefusal, ProjectSearch, SEARCH_FILES_MAX, SEARCH_LINES_MAX, SearchEvent,
+    SearchPhase, SearchQuery, SearchRefusal, SearchReport, SearchSnapshot, SearchText, SkipReason,
 };
 
 /// The most Unicode scalars of a line row's text; a longer line is cut around its first match
@@ -153,7 +152,9 @@ impl TreeSource for SearchSource {
         if row.depth == 0 {
             return None;
         }
-        self.rows[..index].iter().rposition(|found| found.depth == 0)
+        self.rows[..index]
+            .iter()
+            .rposition(|found| found.depth == 0)
     }
 }
 
@@ -285,7 +286,9 @@ fn head_of(report: &SearchReport, freshness: Option<Freshness>, language: UiLang
 /// The lines under the head: what was not searched, a cut list, a cut scan.
 fn notes_of(report: &SearchReport, language: UiLanguage) -> Vec<String> {
     let mut notes = Vec::new();
-    let count = |want: fn(&SkipReason) -> bool| report.skipped.iter().filter(|skip| want(&skip.why)).count();
+    let count = |want: fn(&SkipReason) -> bool| {
+        report.skipped.iter().filter(|skip| want(&skip.why)).count()
+    };
     let not_read = count(|why| matches!(why, SkipReason::NotRead(_)));
     let not_bound = count(|why| matches!(why, SkipReason::NotBound(_)));
     let unresolved = count(|why| matches!(why, SkipReason::Unresolved));
@@ -342,12 +345,12 @@ fn notes_of(report: &SearchReport, language: UiLanguage) -> Vec<String> {
 /// The reason of a refusal, without `쓸 수 없음(…)` around it.
 pub(crate) fn refusal_reason(refusal: &SearchRefusal, language: UiLanguage) -> String {
     match refusal {
-        SearchRefusal::Folder(ProjectCheckRefusal::NoFolder) => {
-            language.label("no folder open", "열린 폴더 없음").to_owned()
-        }
-        SearchRefusal::Folder(ProjectCheckRefusal::Scanning) => {
-            language.label("folder is being scanned", "폴더를 훑는 중").to_owned()
-        }
+        SearchRefusal::Folder(ProjectCheckRefusal::NoFolder) => language
+            .label("no folder open", "열린 폴더 없음")
+            .to_owned(),
+        SearchRefusal::Folder(ProjectCheckRefusal::Scanning) => language
+            .label("folder is being scanned", "폴더를 훑는 중")
+            .to_owned(),
         SearchRefusal::Folder(_) => language
             .label("the folder could not be read", "폴더를 읽지 못함")
             .to_owned(),
@@ -428,43 +431,53 @@ impl SearchView {
             )
         });
         let subscriptions = [
-            cx.observe_in(&appearance, window, |view: &mut Self, appearance, window, cx| {
-                let lang = appearance.read(cx).snapshot().language;
-                if view.lang != lang {
-                    view.lang = lang;
-                    if let Err(error) = view.query.update(cx, |input, cx| {
-                        input.set_placeholder(placeholder(lang), window, cx)
-                    }) {
-                        cx.emit(SearchViewEvent::QueryRejected(error));
+            cx.observe_in(
+                &appearance,
+                window,
+                |view: &mut Self, appearance, window, cx| {
+                    let lang = appearance.read(cx).snapshot().language;
+                    if view.lang != lang {
+                        view.lang = lang;
+                        if let Err(error) = view.query.update(cx, |input, cx| {
+                            input.set_placeholder(placeholder(lang), window, cx)
+                        }) {
+                            cx.emit(SearchViewEvent::QueryRejected(error));
+                        }
+                        view.rebuild(cx);
+                        cx.notify();
                     }
-                    view.rebuild(cx);
+                },
+            ),
+            cx.subscribe(
+                &services.search,
+                |view: &mut Self, _, event: &SearchEvent, cx| {
+                    let SearchEvent::Changed(snapshot) = event;
+                    let rebuild = match (&snapshot.report, &view.snapshot.report) {
+                        (Some(new), Some(old)) => !Arc::ptr_eq(new, old),
+                        (None, None) => false,
+                        _ => true,
+                    };
+                    view.snapshot = Arc::clone(snapshot);
+                    if rebuild {
+                        view.collapsed.clear();
+                        view.rebuild(cx);
+                    }
                     cx.notify();
-                }
-            }),
-            cx.subscribe(&services.search, |view: &mut Self, _, event: &SearchEvent, cx| {
-                let SearchEvent::Changed(snapshot) = event;
-                let rebuild = match (&snapshot.report, &view.snapshot.report) {
-                    (Some(new), Some(old)) => !Arc::ptr_eq(new, old),
-                    (None, None) => false,
-                    _ => true,
-                };
-                view.snapshot = Arc::clone(snapshot);
-                if rebuild {
-                    view.collapsed.clear();
-                    view.rebuild(cx);
-                }
-                cx.notify();
-            }),
-            cx.subscribe(&query, |view: &mut Self, _, event: &TextInputEvent, cx| match event {
-                TextInputEvent::Confirmed(_) => view.find(cx),
-                TextInputEvent::Rejected(error) => {
-                    cx.emit(SearchViewEvent::QueryRejected(*error));
-                }
-                TextInputEvent::RenderFailed(text) => {
-                    cx.emit(SearchViewEvent::RenderFailed(text.clone()));
-                }
-                TextInputEvent::Changed(_) | TextInputEvent::Cancelled => {}
-            }),
+                },
+            ),
+            cx.subscribe(
+                &query,
+                |view: &mut Self, _, event: &TextInputEvent, cx| match event {
+                    TextInputEvent::Confirmed(_) => view.find(cx),
+                    TextInputEvent::Rejected(error) => {
+                        cx.emit(SearchViewEvent::QueryRejected(*error));
+                    }
+                    TextInputEvent::RenderFailed(text) => {
+                        cx.emit(SearchViewEvent::RenderFailed(text.clone()));
+                    }
+                    TextInputEvent::Changed(_) | TextInputEvent::Cancelled => {}
+                },
+            ),
             cx.subscribe(&tree, |view: &mut Self, _, event: &TreeEvent, cx| {
                 view.tree_event(event, cx);
             }),
@@ -514,10 +527,9 @@ impl SearchView {
         let query = self.query.read(cx).value().to_owned();
         let case_sensitive = self.case_sensitive;
         // A refusal is the search's phase; the panel shows it.
-        let _ = self
-            .services
-            .search
-            .update(cx, |search, cx| search.find_text(&query, case_sensitive, cx));
+        let _ = self.services.search.update(cx, |search, cx| {
+            search.find_text(&query, case_sensitive, cx)
+        });
     }
 
     /// The case button: case matters or not for the next search.
@@ -528,12 +540,17 @@ impl SearchView {
 
     /// [멈춤]: ends the search that runs.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        self.services.search.update(cx, |search, cx| search.stop(cx));
+        self.services
+            .search
+            .update(cx, |search, cx| search.stop(cx));
     }
 
     /// [다시 찾기]: the last result's search again.
     pub fn again(&mut self, cx: &mut Context<Self>) {
-        let _ = self.services.search.update(cx, |search, cx| search.again(cx));
+        let _ = self
+            .services
+            .search
+            .update(cx, |search, cx| search.again(cx));
     }
 
     /// Chooses the row `id` as `enter` does (the tree's activation).
@@ -749,26 +766,31 @@ impl Render for SearchView {
                         ),
                 )
             })
-            .when(!query_tools && !running && self.snapshot.report.is_some(), |panel| {
-                panel.child(
-                    style.panel_inset().flex().items_center().child(
-                        hbs_ui::Button::new(
-                            "search-again",
-                            lang.label("Find again", "다시 찾기"),
-                            &self.find_focus,
-                            self.appearance.clone(),
-                        )
-                        .on_activate(move |_, cx| {
-                            let _ = again_view.update(cx, |v, cx| v.again(cx));
-                        }),
-                    ),
-                )
-            })
+            .when(
+                !query_tools && !running && self.snapshot.report.is_some(),
+                |panel| {
+                    panel.child(
+                        style.panel_inset().flex().items_center().child(
+                            hbs_ui::Button::new(
+                                "search-again",
+                                lang.label("Find again", "다시 찾기"),
+                                &self.find_focus,
+                                self.appearance.clone(),
+                            )
+                            .on_activate(move |_, cx| {
+                                let _ = again_view.update(cx, |v, cx| v.again(cx));
+                            }),
+                        ),
+                    )
+                },
+            )
             .when_some(head, |panel, head| {
                 panel.child(
                     style
                         .status_line()
-                        .when(fresh_stale, |line| line.text_color(theme.color(Token::Warning)))
+                        .when(fresh_stale, |line| {
+                            line.text_color(theme.color(Token::Warning))
+                        })
                         .child(hbs_ui::painted_text(head)),
                 )
             })

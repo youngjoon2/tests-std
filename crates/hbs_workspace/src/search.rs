@@ -40,7 +40,7 @@ use crate::project_check::{
     PROJECT_CHECK_FILES_MAX, ProjectCheckKey, ProjectCheckRefusal, declared_of_folder,
     project_folder, root_of, scanned_of,
 };
-use crate::registry::{RegistryEvent, RegistryReady, Registries};
+use crate::registry::{Registries, RegistryEvent, RegistryReady};
 use crate::{
     ContextEvent, DocumentEvent, DocumentId, Documents, OpenError, Project, ProjectEvent,
     ProjectSnapshot, ScanState, WorkspaceContext,
@@ -348,10 +348,13 @@ impl ProjectSearch {
             cx.subscribe(&documents, |search, _, event: &DocumentEvent, cx| {
                 search.document_event(event, cx);
             }),
-            cx.subscribe(&project, |search, _, event: &ProjectEvent, cx| match event {
-                ProjectEvent::Changed(state) => search.folder_changed(state, cx),
-                ProjectEvent::InputsChanged(_) => search.publish(cx),
-            }),
+            cx.subscribe(
+                &project,
+                |search, _, event: &ProjectEvent, cx| match event {
+                    ProjectEvent::Changed(state) => search.folder_changed(state, cx),
+                    ProjectEvent::InputsChanged(_) => search.publish(cx),
+                },
+            ),
             cx.subscribe(&registries, |search, _, _: &RegistryEvent, cx| {
                 search.publish(cx);
             }),
@@ -542,7 +545,11 @@ impl ProjectSearch {
         Ok(())
     }
 
-    fn refuse(&mut self, refusal: SearchRefusal, cx: &mut Context<Self>) -> Result<(), SearchRefusal> {
+    fn refuse(
+        &mut self,
+        refusal: SearchRefusal,
+        cx: &mut Context<Self>,
+    ) -> Result<(), SearchRefusal> {
         self.set(SearchPhase::Refused(refusal.clone()), None, cx);
         Err(refusal)
     }
@@ -920,12 +927,7 @@ impl Job {
         let ready = ready.clone();
         let mut reader = self.beside.reader();
         // The test files the project check checks.
-        let declared = declared_of_folder(
-            &self.scanned,
-            &self.folder,
-            &self.registry,
-            &mut reader,
-        );
+        let declared = declared_of_folder(&self.scanned, &self.folder, &self.registry, &mut reader);
         let mut paths = Vec::new();
         let mut left = 0usize;
         for (kind, file) in self.files() {
@@ -1111,25 +1113,26 @@ fn text_lines(text: &TextDocument, query: &str, case_sensitive: bool) -> Vec<Sea
     let mut found: Vec<SearchLine> = Vec::new();
     let mut ranges: Vec<Range<usize>> = Vec::new();
     let mut current: Option<usize> = None;
-    let flush = |current: Option<usize>, ranges: &mut Vec<Range<usize>>, found: &mut Vec<SearchLine>| {
-        let Some(index) = current else {
-            return;
+    let flush =
+        |current: Option<usize>, ranges: &mut Vec<Range<usize>>, found: &mut Vec<SearchLine>| {
+            let Some(index) = current else {
+                return;
+            };
+            let Some(line) = lines.get(index) else {
+                return;
+            };
+            let Some(content) = whole.get(line.content.start..line.content.end) else {
+                return;
+            };
+            let Ok(number) = u32::try_from(index + 1) else {
+                return;
+            };
+            found.push(SearchLine {
+                number,
+                text: Arc::from(content),
+                ranges: std::mem::take(ranges).into(),
+            });
         };
-        let Some(line) = lines.get(index) else {
-            return;
-        };
-        let Some(content) = whole.get(line.content.start..line.content.end) else {
-            return;
-        };
-        let Ok(number) = u32::try_from(index + 1) else {
-            return;
-        };
-        found.push(SearchLine {
-            number,
-            text: Arc::from(content),
-            ranges: std::mem::take(ranges).into(),
-        });
-    };
     for range in literal_matches(whole, from, query, case_sensitive) {
         let index = lines
             .partition_point(|line| line.content.start <= range.start)

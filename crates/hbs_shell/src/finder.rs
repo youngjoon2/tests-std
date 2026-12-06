@@ -175,7 +175,8 @@ pub fn position_in(lines: &[u32], at: FinderPosition) -> bool {
     else {
         return false;
     };
-    at.column.is_none_or(|column| column <= scalars.saturating_add(1))
+    at.column
+        .is_none_or(|column| column <= scalars.saturating_add(1))
 }
 
 /// What a finder reports. Both come after the finder closed and focus went back.

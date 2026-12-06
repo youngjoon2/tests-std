@@ -150,7 +150,9 @@ fn find_in_project_reads_the_query_as_written(cx: &mut TestAppContext) {
     scratch.write(&["project", "a.hbt"], b"test A\n  wait 1 s  # x .* y\n");
     scratch.write(&["project", "notes", "b.txt"], b"A.B a.b aXb\nnothing\n");
     scratch.write(&["project", "c.bin"], &[0xff, 0xfe, 0x00, 0x2e, 0x2a]);
-    let many: String = (0..SEARCH_LINES_MAX + 3).map(|i| format!("hit {i}\n")).collect();
+    let many: String = (0..SEARCH_LINES_MAX + 3)
+        .map(|i| format!("hit {i}\n"))
+        .collect();
     scratch.write(&["project", "many.txt"], many.as_bytes());
     let services = services(&scratch, &root, cx);
     let search = search_of(&services, cx);
@@ -171,11 +173,19 @@ fn find_in_project_reads_the_query_as_written(cx: &mut TestAppContext) {
     let skipped: Vec<_> = found
         .skipped
         .iter()
-        .map(|skip| (skip.path.file_name().map(|name| name.to_os_string()), &skip.why))
+        .map(|skip| {
+            (
+                skip.path.file_name().map(|name| name.to_os_string()),
+                &skip.why,
+            )
+        })
         .collect();
     assert_eq!(skipped.len(), 1, "{skipped:?}");
     assert_eq!(skipped[0].0.as_deref(), Some(std::ffi::OsStr::new("c.bin")));
-    assert!(matches!(skipped[0].1, SkipReason::NotRead(OpenError::InvalidUtf8 { .. })));
+    assert!(matches!(
+        skipped[0].1,
+        SkipReason::NotRead(OpenError::InvalidUtf8 { .. })
+    ));
     assert_eq!(
         found.query,
         SearchQuery::Text {
@@ -229,7 +239,12 @@ fn an_edit_makes_the_result_stale_and_nothing_runs_again(cx: &mut TestAppContext
     append(&services, id, "# more\n", cx);
     let after = search.read_with(cx, |search, _| search.snapshot());
     assert_eq!(after.freshness, Some(Freshness::Stale));
-    assert!(after.report.as_ref().is_some_and(|report| Arc::ptr_eq(report, &first)));
+    assert!(
+        after
+            .report
+            .as_ref()
+            .is_some_and(|report| Arc::ptr_eq(report, &first))
+    );
     assert_eq!(after.phase, SearchPhase::Idle);
     drop(services);
     scratch.finish();
@@ -303,7 +318,10 @@ fn find_references_lists_the_lines_the_binding_joins(cx: &mut TestAppContext) {
     let found_lines = lines(&found);
     assert!(!found_lines.is_empty());
     for (file, _, line, ranges) in &found_lines {
-        assert!(line.trim_start().starts_with("call shutdown"), "{file}: {line}");
+        assert!(
+            line.trim_start().starts_with("call shutdown"),
+            "{file}: {line}"
+        );
         assert_eq!(ranges, &["shutdown".to_owned()]);
         assert_ne!(file, "tests/own.hbt");
         assert!(file.starts_with("tests/"), "{file}");
@@ -315,11 +333,21 @@ fn find_references_lists_the_lines_the_binding_joins(cx: &mut TestAppContext) {
     // An edit of a file the search read makes the result `낡음`; nothing runs again.
     let nova_can = open(&services, &project.join("tests").join("nova_can.hbt"), cx);
     let before = report(&search, cx);
-    append(&services, nova_can, "# edited
-", cx);
+    append(
+        &services,
+        nova_can,
+        "# edited
+",
+        cx,
+    );
     let after = search.read_with(cx, |search, _| search.snapshot());
     assert_eq!(after.freshness, Some(Freshness::Stale));
-    assert!(after.report.as_ref().is_some_and(|report| Arc::ptr_eq(report, &before)));
+    assert!(
+        after
+            .report
+            .as_ref()
+            .is_some_and(|report| Arc::ptr_eq(report, &before))
+    );
     assert_eq!(after.phase, SearchPhase::Idle);
 
     // From the file with its own `shutdown`: only its own call.
@@ -440,12 +468,20 @@ fn go_to_declaration_follows_the_binding_and_the_profile_chain(cx: &mut TestAppC
     assert_eq!(written, "group boot");
 
     let (path, _, written) = found(&declaration(&services, id, role, cx));
-    assert!(path.ends_with("duts/nova_base.dut.toml"), "{}", path.display());
+    assert!(
+        path.ends_with("duts/nova_base.dut.toml"),
+        "{}",
+        path.display()
+    );
     assert_eq!(written, "[role.main]");
 
     let value = offset_of(&text, "$dut.var.idle_lo", 0) + "$dut.var.".len();
     let (path, _, written) = found(&declaration(&services, id, value, cx));
-    assert!(path.ends_with("duts/nova_base.dut.toml"), "{}", path.display());
+    assert!(
+        path.ends_with("duts/nova_base.dut.toml"),
+        "{}",
+        path.display()
+    );
     assert!(written.starts_with("idle_lo"), "{written}");
 
     let keyword = offset_of(&text, "wait 300 ms", 0) + 1;

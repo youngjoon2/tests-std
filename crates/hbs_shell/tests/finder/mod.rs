@@ -967,7 +967,10 @@ fn a_place_is_a_decimal_number_from_one_after_the_last_colon() {
     use hbs_shell::{FinderPosition, line_query, split_position};
     let at = |line, column| Some(FinderPosition { line, column });
     assert_eq!(split_position("boot.hbt:12"), ("boot.hbt", at(12, None)));
-    assert_eq!(split_position("boot.hbt:12:3"), ("boot.hbt", at(12, Some(3))));
+    assert_eq!(
+        split_position("boot.hbt:12:3"),
+        ("boot.hbt", at(12, Some(3)))
+    );
     assert_eq!(split_position("a:b:12"), ("a:b", at(12, None)));
     assert_eq!(split_position("boot.hbt:0"), ("boot.hbt:0", None));
     assert_eq!(split_position("boot.hbt:x"), ("boot.hbt:x", None));
@@ -990,7 +993,10 @@ fn a_name_and_line_query_matches_the_name_and_reports_the_place(cx: &mut TestApp
     let mut h = ShellHarness::new(cx, None, |_, _| {});
     let a: Doc = open(&mut h, "doc-a", "가.hbt", false);
     let seen = Seen::<FinderEvent>::new(&mut h, &a.focus);
-    let items = vec![item("a", "alpha.hbt", None), item("b", "boot.hbt", Some("tests"))];
+    let items = vec![
+        item("a", "alpha.hbt", None),
+        item("b", "boot.hbt", Some("tests")),
+    ];
     let open_with = |h: &mut ShellHarness| {
         assert_eq!(
             h.update(|shell, window, cx| shell.open_finder_with(

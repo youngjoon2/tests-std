@@ -1570,9 +1570,10 @@ impl Analysis {
         let beside = self.beside.clone();
         let generation = beside.generation();
         if asked.what == Ask::Declare {
-            let working = cx.background_spawn(async move {
-                crate::declaration::answer(&asked, script, &beside)
-            });
+            let working =
+                cx.background_spawn(
+                    async move { crate::declaration::answer(&asked, script, &beside) },
+                );
             cx.spawn(async move |this, cx| -> Option<()> {
                 let (answer, read) = working.await;
                 this.update(cx, |this, cx| {

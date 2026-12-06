@@ -13,11 +13,10 @@
 use super::{
     DecorationsFrame, DocumentEditor, EDITOR_GUTTER_MIN_DIGITS, EDITOR_HSCROLL_MARGIN_COLUMNS,
     EDITOR_SCROLL_MARGIN_ROWS, EditorAction, EditorFrame, EditorGuideFrame, EditorMarkFrame,
-    EditorMatchFrame,
-    EditorRowFrame, FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH,
-    FIND_PREVIOUS_TOOLTIP, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
-    FIND_UNAVAILABLE_SEARCHING, FindStatus, REPLACE_ALL_BUTTON, REPLACE_BUTTON, Reveal,
-    find_count_text, layout::RowLayout, menu_view, strip, text,
+    EditorMatchFrame, EditorRowFrame, FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP,
+    FIND_NO_MATCH, FIND_PREVIOUS_TOOLTIP, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH,
+    FIND_UNAVAILABLE_NO_QUERY, FIND_UNAVAILABLE_SEARCHING, FindStatus, REPLACE_ALL_BUTTON,
+    REPLACE_BUTTON, Reveal, find_count_text, layout::RowLayout, menu_view, strip, text,
 };
 use crate::debug_display::GutterMark;
 use crate::{
@@ -442,13 +441,12 @@ impl DocumentEditor {
                 let top = origin.y + rh * row as f32;
                 for column in super::guides::guide_columns(*indent, width) {
                     let left = origin.x + metrics.space * column as f32;
-                    let Some(bounds) = clip(Bounds::new(point(left, top), size(px(1.), rh)))
-                    else {
+                    let Some(bounds) = clip(Bounds::new(point(left, top), size(px(1.), rh))) else {
                         continue;
                     };
-                    let on = active.as_ref().is_some_and(|(at, block)| {
-                        *at == column && block.contains(&row)
-                    });
+                    let on = active
+                        .as_ref()
+                        .is_some_and(|(at, block)| *at == column && block.contains(&row));
                     guides.push((bounds, on));
                     guide_frames.push(EditorGuideFrame {
                         row,

@@ -49,12 +49,9 @@ pub(super) fn line_rows(query: &str, lines: &[u32], language: UiLanguage) -> Vec
     match line_query(query).filter(|at| position_in(lines, *at)) {
         Some(at) => {
             let label = match at.column {
-                Some(column) => hbs_ui::ui_format!(
-                    language,
-                    "Ln {}, Col {column}",
-                    "{}줄, {column}칸",
-                    at.line
-                ),
+                Some(column) => {
+                    hbs_ui::ui_format!(language, "Ln {}, Col {column}", "{}줄, {column}칸", at.line)
+                }
                 None => hbs_ui::ui_format!(language, "Ln {}", "{}줄", at.line),
             };
             vec![PickerItem::new(SharedString::new_static(LINE_ROW), label)]

@@ -181,7 +181,10 @@ pub fn name_uses<'a>(
         };
         // The line whose content holds the token: the last that starts at or before it.
         let at = lines.partition_point(|line| line.content.start <= token.range.start);
-        let Some(line) = at.checked_sub(1).and_then(|at| lines.get(at)).map(|line| line.id)
+        let Some(line) = at
+            .checked_sub(1)
+            .and_then(|at| lines.get(at))
+            .map(|line| line.id)
         else {
             continue;
         };
@@ -284,8 +287,10 @@ pub fn declared_names(
                     .into_iter()
                     .filter_map(|(path, _)| {
                         let declared = dut_declared(input, &path);
-                        matches!(declared, Declared::Profile(_))
-                            .then_some(DeclaredName { name: path, declared })
+                        matches!(declared, Declared::Profile(_)).then_some(DeclaredName {
+                            name: path,
+                            declared,
+                        })
                     })
                     .collect()
             })
@@ -467,7 +472,11 @@ fn dut_declared(input: &PlanInput<'_>, path: &str) -> Declared {
     let keys = |item: &[&str], more: &[&str]| -> Declared {
         Declared::Profile(ProfilePlace {
             item: item.join("."),
-            keys: item.iter().chain(more).map(|key| (*key).to_owned()).collect(),
+            keys: item
+                .iter()
+                .chain(more)
+                .map(|key| (*key).to_owned())
+                .collect(),
         })
     };
     match segments.as_slice() {
@@ -557,10 +566,14 @@ fn groups_of(input: &PlanInput<'_>, layers: ProcedureLayers<'_>, file: usize) ->
             continue;
         };
         let line = input.files.get(*index).and_then(|source| {
-            source.script.nodes.iter().find_map(|node| match &node.kind {
-                NodeKind::Group(name) if name.value.as_str() == last => Some(node.line),
-                _ => None,
-            })
+            source
+                .script
+                .nodes
+                .iter()
+                .find_map(|node| match &node.kind {
+                    NodeKind::Group(name) if name.value.as_str() == last => Some(node.line),
+                    _ => None,
+                })
         });
         if let Some(line) = line {
             found.push(DeclaredName {

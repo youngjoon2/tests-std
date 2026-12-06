@@ -977,7 +977,10 @@ fn indent_guides_follow_the_indent_and_the_caret_block(cx: &mut TestAppContext) 
     let at = editor
         .harness
         .read(|widget, _| widget.source().line(2).unwrap().start + 8);
-    editor.select(Selection { anchor: at, head: at });
+    editor.select(Selection {
+        anchor: at,
+        head: at,
+    });
     editor.harness.draw();
     let shown = frame(&mut editor);
     let guides: Vec<(usize, usize, bool)> = shown
@@ -1009,7 +1012,10 @@ fn indent_guides_follow_the_indent_and_the_caret_block(cx: &mut TestAppContext) 
         assert_eq!(guide.bounds.size.width, px(1.));
         assert_eq!(guide.bounds.size.height, px(ROW));
         let x = left + px(ADVANCE * guide.column as f32);
-        assert!((f32::from(guide.bounds.left()) - f32::from(x)).abs() < 0.01, "{guide:?}");
+        assert!(
+            (f32::from(guide.bounds.left()) - f32::from(x)).abs() < 0.01,
+            "{guide:?}"
+        );
         let color = if guide.active { dark } else { light };
         let painted_here = editor
             .harness
@@ -1018,7 +1024,11 @@ fn indent_guides_follow_the_indent_and_the_caret_block(cx: &mut TestAppContext) 
         assert!(painted_here, "{guide:?}");
     }
     // A press on the guide of row 4 at column 4 puts the caret between the glyphs there.
-    let guide = shown.guides.iter().find(|guide| guide.row == 4 && guide.column == 4).unwrap();
+    let guide = shown
+        .guides
+        .iter()
+        .find(|guide| guide.row == 4 && guide.column == 4)
+        .unwrap();
     editor
         .harness
         .cx
@@ -1027,7 +1037,10 @@ fn indent_guides_follow_the_indent_and_the_caret_block(cx: &mut TestAppContext) 
     assert_eq!(head_row(&mut editor), 4);
     // The caret on `b` (indent 0): no guide is active.
     let end = editor.harness.read(|widget, _| widget.source().len());
-    editor.select(Selection { anchor: end, head: end });
+    editor.select(Selection {
+        anchor: end,
+        head: end,
+    });
     editor.harness.draw();
     assert!(frame(&mut editor).guides.iter().all(|guide| !guide.active));
 }

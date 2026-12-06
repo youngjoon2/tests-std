@@ -305,7 +305,10 @@ impl Placing<'_, '_> {
             FileOrigin::Run { layer, file } => {
                 let read = self.read?;
                 let layer = read.run.procedures.get(*layer)?;
-                layer.files().nth(*file).map(|found| Arc::from(found.path()))
+                layer
+                    .files()
+                    .nth(*file)
+                    .map(|found| Arc::from(found.path()))
             }
             FileOrigin::Listed { entry, layer, file } => {
                 let read = self.read?;
@@ -315,7 +318,10 @@ impl Placing<'_, '_> {
                     _ => None,
                 })?;
                 let layer = profile.procedures.get(*layer)?;
-                layer.files().nth(*file).map(|found| Arc::from(found.path()))
+                layer
+                    .files()
+                    .nth(*file)
+                    .map(|found| Arc::from(found.path()))
             }
             FileOrigin::Group(offer) => {
                 let first = self.ready.offers().get(*offer)?.first;
@@ -336,7 +342,10 @@ impl Placing<'_, '_> {
         let loaded = &read.run.loaded;
         let layer = loaded.layer_of(loaded.profile.source_of(&place.item));
         let chain = reader.chain(leaf);
-        let chain = chain.as_ref().as_ref().map_err(|_| PlaceMissing::NotInProfile)?;
+        let chain = chain
+            .as_ref()
+            .as_ref()
+            .map_err(|_| PlaceMissing::NotInProfile)?;
         let file = chain
             .files
             .iter()

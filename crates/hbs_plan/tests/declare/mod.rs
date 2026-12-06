@@ -145,7 +145,10 @@ fn a_call_goes_to_the_group_line_the_binding_resolves() {
     let files = Files::new();
     let (uses, _) = files.uses(true);
     let (_, own) = find(&files, &uses, "power_up", 10);
-    assert_eq!(line_of(&files, &own.declared), (0, 5, "power_up".to_owned()));
+    assert_eq!(
+        line_of(&files, &own.declared),
+        (0, 5, "power_up".to_owned())
+    );
     assert_eq!(own.kind, NameKind::Group);
     assert!(!own.declaration);
     let (_, imported) = find(&files, &uses, "lib_group", 11);
@@ -228,10 +231,7 @@ fn a_dut_value_goes_to_its_item_in_the_profile() {
     let (uses, candidates) = files.uses(true);
     let (_, rail) = find(&files, &uses, "rail.vbat.max", 14);
     assert_eq!(rail.kind, NameKind::DutValue);
-    assert_eq!(
-        rail.declared,
-        place("rail.vbat", &["rail", "vbat", "max"])
-    );
+    assert_eq!(rail.declared, place("rail.vbat", &["rail", "vbat", "max"]));
     assert_eq!(files.documents[0].text(rail.range), Some("rail.vbat.max"));
     let (_, fed) = find(&files, &uses, "role.main.rail.max", 15);
     assert_eq!(fed.declared, place("rail.vbat", &["rail", "vbat", "max"]));
@@ -242,7 +242,11 @@ fn a_dut_value_goes_to_its_item_in_the_profile() {
         Some("rail.vbat.nominal")
     );
     assert!(candidates[index].iter().any(|name| name == "var.alive_id"));
-    assert!(!candidates[index].iter().any(|name| name == "rail.vbatt.max"));
+    assert!(
+        !candidates[index]
+            .iter()
+            .any(|name| name == "rail.vbatt.max")
+    );
 }
 
 /// An `import` line goes to the file it reaches. Catches an import listed with no file.

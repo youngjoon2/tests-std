@@ -337,8 +337,7 @@ mod tests {
                 | "panel.focused_border, pane.focused_border"
                 | "version_control.conflict_marker.ours / theirs"
                 | "editor.indent_guide(_active), pane_group.border, debugger.accent, editor.debugger_active_line.background"
-                | "pane_group.border, debugger.accent, editor.debugger_active_line.background" =>
-                {
+                | "pane_group.border, debugger.accent, editor.debugger_active_line.background" => {
                     continue;
                 }
                 "players[0] cursor / background / selection" => {
@@ -454,14 +453,20 @@ mod tests {
         let mut expected = decode(reference_table());
         assert_eq!(expected.len() + NOT_IN_ONE.len(), Token::ALL.len());
         assert_eq!(
-            [Theme::Dark.color(NOT_IN_ONE[0]), Theme::Dark.color(NOT_IN_ONE[1])],
+            [
+                Theme::Dark.color(NOT_IN_ONE[0]),
+                Theme::Dark.color(NOT_IN_ONE[1])
+            ],
             [
                 Theme::Dark.color(Token::BorderVariant),
                 Theme::Dark.color(Token::Border)
             ]
         );
         assert_eq!(
-            [Theme::Light.color(NOT_IN_ONE[0]), Theme::Light.color(NOT_IN_ONE[1])],
+            [
+                Theme::Light.color(NOT_IN_ONE[0]),
+                Theme::Light.color(NOT_IN_ONE[1])
+            ],
             [
                 Theme::Light.color(Token::BorderVariant),
                 Theme::Light.color(Token::Border)

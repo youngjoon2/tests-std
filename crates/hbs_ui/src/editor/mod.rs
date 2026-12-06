@@ -64,11 +64,11 @@ pub use context_menu::{
     CONTEXT_NO_CLIPBOARD_TEXT, CONTEXT_NO_SELECTION, CONTEXT_PASTE, CONTEXT_SELECT_ALL,
     ClipboardRefusal, ContextItem,
 };
-pub use guides::GUIDE_SCAN_ROWS;
 pub use decorations::{
     DECORATION_PENDING_EDITS_MAX, DECORATION_SPANS_MAX, Decorations, MARK_MESSAGE_LINES_MAX, Mark,
     MarkSegment, MarkStyle, TokenKind, TokenSpan,
 };
+pub use guides::GUIDE_SCAN_ROWS;
 pub use key_actions::{
     EDITOR_ACTIONS, EDITOR_KEY_CONTEXTS, EditorActionDecl, EditorDefault, EditorKey,
     RunEditorAction, TOGGLE_COMMENT_CHORD, editor_action_id, editor_default_bindings,

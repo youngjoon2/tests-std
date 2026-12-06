@@ -735,7 +735,9 @@ fn build(
         .filter(|(identity, _)| selected_keys.contains(identity))
         .flat_map(|((pack, _, _), (parts, folder))| {
             parts.into_iter().map(move |part| {
-                let path = folder.as_ref().map(|folder| Arc::from(folder.join(&part.file)));
+                let path = folder
+                    .as_ref()
+                    .map(|folder| Arc::from(folder.join(&part.file)));
                 ((pack.clone(), part.id.clone()), (part, path))
             })
         })

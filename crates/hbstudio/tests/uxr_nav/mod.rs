@@ -55,18 +55,19 @@ fn at(h: &AppHarness, id: DocumentId, needle: &str, n: usize, inside: usize) -> 
 
 /// The active document and the line (from 1) of its caret.
 fn where_now(h: &AppHarness) -> (String, usize) {
-    let (id, path) = h.read(|assembly, cx| {
-        let shell = assembly.shell()?;
-        let tab = shell.read(cx).active_tab()?;
-        let documents = assembly.models().documents().read(cx);
-        let id = documents
-            .ids()
-            .into_iter()
-            .find(|id| assembly.tab_of(*id) == Some(tab.clone()))?;
-        let path = documents.snapshot(id)?.path.clone();
-        Some((id, path))
-    })
-    .unwrap_or_else(|| panic!("no active document"));
+    let (id, path) = h
+        .read(|assembly, cx| {
+            let shell = assembly.shell()?;
+            let tab = shell.read(cx).active_tab()?;
+            let documents = assembly.models().documents().read(cx);
+            let id = documents
+                .ids()
+                .into_iter()
+                .find(|id| assembly.tab_of(*id) == Some(tab.clone()))?;
+            let path = documents.snapshot(id)?.path.clone();
+            Some((id, path))
+        })
+        .unwrap_or_else(|| panic!("no active document"));
     let name = Path::new(&*path)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -94,7 +95,12 @@ fn finder_rows(h: &AppHarness) -> Vec<(String, bool)> {
 
 fn type_in_finder(h: &mut AppHarness, text: &str) {
     let shell = editor::shell(h);
-    let picker = h.cx.read(|cx| shell.read(cx).finder().unwrap_or_else(|| panic!("no finder")));
+    let picker = h.cx.read(|cx| {
+        shell
+            .read(cx)
+            .finder()
+            .unwrap_or_else(|| panic!("no finder"))
+    });
     crate::start::type_query(&mut h.main_window(), &picker, text);
 }
 
@@ -120,7 +126,9 @@ fn go_to_declaration_follows_the_binding_and_offers_the_declared_names(cx: &mut 
     assert_eq!(where_now(&h), ("lib.hbt".to_owned(), 1));
 
     let nav = document_at(&h, &scratch.project_path("tests/nav.hbt"));
-    h.update(|assembly, cx| assembly.open_document(&scratch.project_path("tests/nav.hbt"), NavTarget::Start, cx));
+    h.update(|assembly, cx| {
+        assembly.open_document(&scratch.project_path("tests/nav.hbt"), NavTarget::Start, cx)
+    });
     h.settle();
     editor::focus_view(&mut h, nav);
     let unknown = at(&h, nav, "call powr_up", 0, 6);
@@ -131,7 +139,9 @@ fn go_to_declaration_follows_the_binding_and_offers_the_declared_names(cx: &mut 
     assert_eq!(caret(&h, nav), unknown, "nothing moved");
     let rows = finder_rows(&h);
     assert_eq!(
-        rows.iter().map(|(label, _)| label.as_str()).collect::<Vec<_>>()[..3],
+        rows.iter()
+            .map(|(label, _)| label.as_str())
+            .collect::<Vec<_>>()[..3],
         ["zeta", "power_up", "lib_group"]
     );
     assert_ne!(rows[0].0, "power_up");
@@ -146,8 +156,8 @@ fn go_to_declaration_follows_the_binding_and_offers_the_declared_names(cx: &mut 
     h.settle();
     let said = notices(&h);
     assert!(
-        said.iter().any(|(_, text)| text
-            == "편집기: 선언으로 가기: 쓸 수 없음(DUT 프로필을 고르지 않음)"),
+        said.iter()
+            .any(|(_, text)| text == "편집기: 선언으로 가기: 쓸 수 없음(DUT 프로필을 고르지 않음)"),
         "{said:?}"
     );
     drop(h);
@@ -169,14 +179,23 @@ fn go_to_line_name_and_line_and_the_location_history(cx: &mut TestAppContext) {
     assert_eq!(finder_rows(&h), [("99".to_owned(), true)]);
     editor::press(&mut h, "enter");
     h.settle();
-    assert_eq!(where_now(&h), ("nav.hbt".to_owned(), 1), "a refused place goes nowhere");
+    assert_eq!(
+        where_now(&h),
+        ("nav.hbt".to_owned(), 1),
+        "a refused place goes nowhere"
+    );
     type_in_finder(&mut h, "");
     let shell = editor::shell(&h);
-    let picker = h.cx.read(|cx| shell.read(cx).finder().unwrap_or_else(|| panic!("no finder")));
+    let picker = h.cx.read(|cx| {
+        shell
+            .read(cx)
+            .finder()
+            .unwrap_or_else(|| panic!("no finder"))
+    });
     let input = h.cx.read(|cx| picker.read(cx).input());
-    h.main_window().update(|window, cx| {
-        input.update(cx, |input, cx| input.set_value("11:3", window, cx))
-    }).unwrap_or_else(|error| panic!("{error:?}"));
+    h.main_window()
+        .update(|window, cx| input.update(cx, |input, cx| input.set_value("11:3", window, cx)))
+        .unwrap_or_else(|error| panic!("{error:?}"));
     h.main_window().draw();
     assert_eq!(finder_rows(&h), [("11줄, 3칸".to_owned(), false)]);
     editor::press(&mut h, "enter");
@@ -195,7 +214,12 @@ fn go_to_line_name_and_line_and_the_location_history(cx: &mut TestAppContext) {
 
     editor::press(&mut h, "alt-left");
     h.settle();
-    assert_eq!(where_now(&h), ("nav.hbt".to_owned(), 11), "{:?}", notices(&h));
+    assert_eq!(
+        where_now(&h),
+        ("nav.hbt".to_owned(), 11),
+        "{:?}",
+        notices(&h)
+    );
     editor::press(&mut h, "alt-left");
     h.settle();
     assert_eq!(where_now(&h), ("nav.hbt".to_owned(), 1));
@@ -231,9 +255,9 @@ fn the_search_panel_finds_text_and_references_and_go_to_test(cx: &mut TestAppCon
     let panel = h
         .read(|assembly, _| assembly.search_panel())
         .unwrap_or_else(|| panic!("no search panel"));
-    let focused = h.main_window().update(|window, cx| {
-        panel.read(cx).query_focus(cx).is_focused(window)
-    });
+    let focused = h
+        .main_window()
+        .update(|window, cx| panel.read(cx).query_focus(cx).is_focused(window));
     assert!(focused, "the field has the focus");
     h.main_window().update(|window, cx| {
         panel.update(cx, |panel, cx| {
@@ -243,7 +267,11 @@ fn the_search_panel_finds_text_and_references_and_go_to_test(cx: &mut TestAppCon
     });
     h.settle();
     let found = h.cx.read(|cx| panel.read(cx).frame(cx));
-    let lines: Vec<_> = found.rows.iter().filter(|(depth, ..)| *depth == 1).collect();
+    let lines: Vec<_> = found
+        .rows
+        .iter()
+        .filter(|(depth, ..)| *depth == 1)
+        .collect();
     assert_eq!(lines.len(), 1, "{found:?}");
     assert_eq!(lines[0].1.as_ref(), "# find .* as written");
     let ids = h.cx.read(|cx| panel.read(cx).row_ids());
@@ -258,7 +286,10 @@ fn the_search_panel_finds_text_and_references_and_go_to_test(cx: &mut TestAppCon
     h.settle();
     let found = h.cx.read(|cx| panel.read(cx).frame(cx));
     assert_eq!(
-        found.head.as_deref().map(|head| head.starts_with("쓰는 곳 · lib_group")),
+        found
+            .head
+            .as_deref()
+            .map(|head| head.starts_with("쓰는 곳 · lib_group")),
         Some(true),
         "{found:?}"
     );

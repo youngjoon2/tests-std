@@ -63,7 +63,13 @@ impl Harness {
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
             appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
             cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
-            let view = create_search(SearchServices { search }, appearance.clone(), 10, window, cx);
+            let view = create_search(
+                SearchServices { search },
+                appearance.clone(),
+                10,
+                window,
+                cx,
+            );
             Host {
                 appearance,
                 focus: cx.focus_handle(),

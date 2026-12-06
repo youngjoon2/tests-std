@@ -732,9 +732,8 @@ impl Assembly {
     fn bench_finder_event(&mut self, event: &FinderEvent, cx: &mut Context<Self>) {
         let (finder, item) = match event {
             // The bench's finders name no place: an item with one is the item (package UXR-NAV).
-            FinderEvent::Confirmed { finder, item } | FinderEvent::ConfirmedAt { finder, item, .. } => {
-                (finder, Some(item))
-            }
+            FinderEvent::Confirmed { finder, item }
+            | FinderEvent::ConfirmedAt { finder, item, .. } => (finder, Some(item)),
             FinderEvent::Dismissed { finder } => (finder, None),
         };
         if finder.as_str() == DISCOVERY_FINDER {

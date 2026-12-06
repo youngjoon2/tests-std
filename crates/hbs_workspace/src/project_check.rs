@@ -542,7 +542,9 @@ impl ProjectCheck {
 }
 
 /// The scan a project check of the folder in `state` checks, or why it does not start.
-pub(crate) fn scanned_of(state: &ProjectState) -> Result<Arc<ProjectSnapshot>, ProjectCheckRefusal> {
+pub(crate) fn scanned_of(
+    state: &ProjectState,
+) -> Result<Arc<ProjectSnapshot>, ProjectCheckRefusal> {
     match state {
         ProjectState::NoFolder => Err(ProjectCheckRefusal::NoFolder),
         ProjectState::Scanning { .. } => Err(ProjectCheckRefusal::Scanning),

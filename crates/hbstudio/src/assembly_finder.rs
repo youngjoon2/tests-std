@@ -321,7 +321,9 @@ impl Assembly {
             FinderKind::File => FinderQuery::NamesAt,
             FinderKind::Dut | FinderKind::Bench => FinderQuery::Names,
         };
-        match shell.update(cx, |shell, cx| shell.open_finder_with(spec, query, window, cx)) {
+        match shell.update(cx, |shell, cx| {
+            shell.open_finder_with(spec, query, window, cx)
+        }) {
             Ok(()) => self.finder.shown = Some(kind),
             Err(error) => self.translated_notice(
                 NoticeLevel::Warning,

@@ -63,13 +63,13 @@ mod completion;
 // Go to declaration (package UXR-NAV, 27.50).
 mod declaration;
 // The project search (package UXR-NAV, 27.51).
-mod search;
 mod context;
 mod derived;
 mod disk;
 mod display_words;
 pub mod document_words;
 mod documents;
+mod search;
 pub use breakpoints::{
     BreakpointBasis, BreakpointChange, BreakpointError, BreakpointRow, BreakpointTarget,
     LiveLineChanged, MarkedSource, RunBreakpoints, SourceBreakpoints, live_source_row,
@@ -123,19 +123,13 @@ pub use analysis::{
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
-pub use declaration::{
-    Declaration, DeclarationAnswer, DeclarationPlace, DeclarationRequest, DeclaredCandidate,
-    PlaceMissing,
-};
-pub use hbs_plan::NameKind;
-pub use search::{
-    LiteralMatches, ProjectSearch, SEARCH_FILES_MAX, SEARCH_LINES_MAX, SearchEvent, SearchFile,
-    SearchLine, SearchPhase, SearchQuery, SearchRefusal, SearchReport, SearchSnapshot, SearchText,
-    SkipReason, SkippedFile, literal_matches,
-};
 pub use context::{
     ContextEvent, ContextSnapshot, NotRestored, PROJECT_CHOICES_MAX, ProjectChoices,
     RememberedFile, RestoreCheck, RestoreFault, RestoreRequest, Restored, Target, WorkspaceContext,
+};
+pub use declaration::{
+    Declaration, DeclarationAnswer, DeclarationPlace, DeclarationRequest, DeclaredCandidate,
+    PlaceMissing,
 };
 /// The finding of a profile document whose chain cannot be resolved (FX-UI3).
 pub use derived::PROFILE_CHAIN_UNRESOLVED;
@@ -184,6 +178,7 @@ pub use hbs_files::{HeldPath, HeldPathError, relative_in};
 /// read gives them (package AIC-F fix round 1, G2: `list_profiles`' `extends`).
 pub use hbs_files::{ProfileChain, read_profile_chain};
 pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels};
+pub use hbs_plan::NameKind;
 /// Why a completion list has no candidates (`CompletionList::problem`), so that a view can say
 /// it (`reach_error_text_in`).
 pub use hbs_plan::ReachError;
@@ -195,6 +190,11 @@ pub use hbs_plan::words as plan_words;
 /// completion list, which is contract 25's (no second bound here).
 pub use hbs_plan::{COMPLETION_ITEMS_MAX, CandidateKind};
 pub use hbs_script::UnconvertedReason;
+pub use search::{
+    LiteralMatches, ProjectSearch, SEARCH_FILES_MAX, SEARCH_LINES_MAX, SearchEvent, SearchFile,
+    SearchLine, SearchPhase, SearchQuery, SearchRefusal, SearchReport, SearchSnapshot, SearchText,
+    SkipReason, SkippedFile, literal_matches,
+};
 
 /// The words of `error` in `lang` (FR-UXA-28): which group two supplied command files declare.
 pub fn reach_error_text_in(error: &ReachError, lang: Language) -> String {
