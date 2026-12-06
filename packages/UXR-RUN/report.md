@@ -28,3 +28,7 @@
 기능 사양서(실행 입구, 결과, 실패 키, 이력 행), 설명서(F5의 뜻, Ctrl+F5, 계획 재생 메뉴, 새 키), 코드 지도(`assembly_direct.rs`, `Registry::add_key_route`, `ShellNotice::KeyRefused`, `PanelHeader::more_commands`), 이어받기 안내(B·C·E 키가 이미 묶임).
 
 REPORT UXR-RUN 3fda2277485dc6043570f41dca72a66305729f08 gate=PASS
+
+## 수정 회차 2 (주도 세션이 옮김)
+
+- 끝 0891e450. F1: `review_for_rerun = operation.is_some() || choice.direct`, 직행 시작의 확인이 패널에(처음 포커스 [취소]), 시험 `uxr_run::fix2::a_direct_starts_review_is_on_the_panel_and_answered_there`. F2: `Launch::direct_moved`(대상이 시뮬레이션이 아니거나 벤치 요청, 프로필 바뀜, 벤치 연결·대기·낡음, 실행 입력 바뀜)를 중단점 풀이 앞·확인 앞·세션이 열린 때·`start_now` 앞에서 봄, 알림 `직행 시작이 시작 요청 없이 끝남 · {까닭}`, 시험 `fix2::a_direct_start_whose_target_or_profile_moved_ends_with_no_request`. F3: 벤치 거절과 시뮬레이션 판단을 `Launch::start_direct` 안으로, 시험 `fix2::the_panels_direct_start_refuses_the_bench_and_saves_nothing`. F4~F6 고침. 남은 요청: 준비 중 꺼진 이유 `다른 실행이 진행 중임`을 가를지(fixture `fixtures/s10/control/unavailable.operate`와 `aic_p` 시험이 걸림).
