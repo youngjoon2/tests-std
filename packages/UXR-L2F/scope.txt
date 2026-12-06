@@ -1,0 +1,11 @@
+# UXR-L2F: tests that still expect the old raw markers after UXR-L2 (hbs_driver_std and others outside UXR-L2's scope)
+base fb782d0a2c12ee0a78330dd3f3cbcf3e7d8bf6df
+path crates/hbs_driver_std/**
+path crates/hbs_driver_gdb/**
+path crates/hbs_driver_t32/**
+path crates/hbs_simhost/**
+path crates/hbs_cmd_calc/**
+path crates/hbs_transport/**
+path crates/hbs_machine_store/**
+path crates/hbs_bench/**
+path crates/hbs_plan/**
