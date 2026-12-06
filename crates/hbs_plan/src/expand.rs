@@ -232,11 +232,22 @@ impl<'a> Binder<'a> {
                 };
                 if let Some(kind) = kind {
                     if let Some(ImportTarget::Unreadable { detail }) = target {
-                        let mut diagnostic =
-                            crate::kind::finding(kind, path.range, DiagnosticData::None);
-                        diagnostic
-                            .message
-                            .push_str(&format!(": {}: {detail}", path.value));
+                        // The reader's detail is the system's words (or the closure's bound), as
+                        // given: the raw marker in both languages (`ux.md` 13.1).
+                        let phrase = kind.phrase();
+                        let written = &path.value;
+                        let diagnostic = hbs_schema::Diagnostic::paired(
+                            kind.severity(),
+                            kind.layer(),
+                            hbs_schema::DiagnosticKind(kind.as_str()),
+                            path.range,
+                            hbs_schema::human_text!(
+                                |lang| "{0}: {written}: raw text: {detail}",
+                                "{0}: {written}: 원문: {detail}",
+                                lang.text(phrase)
+                            ),
+                            DiagnosticData::None,
+                        );
                         self.findings.push(file, diagnostic);
                     } else {
                         self.findings.report(file, kind, path.range);

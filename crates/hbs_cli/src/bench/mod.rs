@@ -36,10 +36,10 @@ pub(super) fn localized(error: &CliError) -> hbs_schema::language::LocalizedText
     hbs_schema::language::LocalizedText::render(|lang| crate::text::bench_error_in(lang, error))
 }
 
-pub(super) fn error(detail: impl Into<hbs_schema::language::LocalizedText>) -> CliError {
+pub(super) fn error(detail: hbs_schema::language::LocalizedText) -> CliError {
     CliError::MachineHost {
         control: None,
-        detail: detail.into(),
+        detail,
     }
 }
 
@@ -47,19 +47,46 @@ pub(super) fn error(detail: impl Into<hbs_schema::language::LocalizedText>) -> C
 pub(super) fn reported(
     kind: hbs_wire::control::ErrorKind,
     raw: impl Into<String>,
-    display: impl Into<hbs_schema::language::LocalizedText>,
+    display: hbs_schema::language::LocalizedText,
 ) -> CliError {
     CliError::MachineHost {
-        detail: display.into(),
+        detail: display,
         control: Some((kind, raw.into())),
     }
 }
 
 pub(super) fn invalid(
     token: &'static str,
-    display: impl Into<hbs_schema::language::LocalizedText>,
+    display: hbs_schema::language::LocalizedText,
 ) -> CliError {
     reported(hbs_wire::control::ErrorKind::InvalidRequest, token, display)
+}
+
+/// A write to the console or the diagnostics output failed: the system's words after their
+/// marker (`ux.md` 13.1).
+pub(super) fn not_written(e: &std::io::Error) -> CliError {
+    error(hbs_schema::human_text!(
+        |lang| "Could not write output · {}",
+        "출력에 쓰지 못함 · {}",
+        crate::presentation::os_error_in(lang, e)
+    ))
+}
+
+/// A worker thread could not be started: the system's words after their marker.
+pub(super) fn no_worker(e: &std::io::Error) -> CliError {
+    error(hbs_schema::human_text!(
+        |lang| "Could not start a worker · {}",
+        "작업자를 시작하지 못함 · {}",
+        crate::presentation::os_error_in(lang, e)
+    ))
+}
+
+/// The system clock reads a time before the Unix epoch: an approval's time cannot be stamped.
+pub(super) fn clock_before_epoch() -> CliError {
+    error(hbs_schema::human_text!(
+        "The system clock is before 1970-01-01 00:00:00 UTC",
+        "시스템 시계가 1970-01-01 00:00:00 UTC보다 앞섬"
+    ))
 }
 
 fn line(out: &mut dyn Write, text: impl std::fmt::Display) -> Result<(), CliError> {
@@ -164,7 +191,7 @@ fn distinct_ports<'a>(
             // several instances on one port.
             return Err(hbs_schema::human_text!(
                 "devices {} and {} are on the same port {}; this version opens one device per port",
-                "장비 {}와 {}가 같은 포트 {}에 있다. 이 판은 포트 하나에 장비 하나만 연다",
+                "장비 {}, {}: 같은 포트 {}에 있다. 이 판은 포트 하나에 장비 하나만 연다",
                 other,
                 device.name.as_str(),
                 key.as_str()
@@ -201,10 +228,10 @@ fn show_probe(
                     .step_by(2)
                     .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|e| {
+                    .map_err(|_| {
                         error(hbs_schema::human_text!(
-                            "Received bytes: {e}",
-                            "받은 바이트: {e}"
+                            "Received bytes are not hexadecimal: {hex}",
+                            "받은 바이트가 16진수가 아님: {hex}"
                         ))
                     })?;
                 line(
@@ -550,7 +577,7 @@ mod language_tests {
         );
         assert_eq!(
             crate::text::value_fault_in(Korean, &unit),
-            "단위 furlong이 등록되지 않았거나 선언한 차원이 아님"
+            "등록되지 않았거나 선언한 차원이 아닌 단위: furlong"
         );
         assert_eq!(
             crate::text::value_fault_in(English, &F::UnitMissing),

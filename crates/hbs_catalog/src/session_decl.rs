@@ -141,7 +141,7 @@ impl Decoder<'_, '_> {
                         entry.value.range,
                         wording!(
                             "of names no reading of this type: {}",
-                            "`of`의 `{}`는 이 타입의 읽기가 아니다",
+                            "`of`의 값이 이 타입의 읽기가 아니다: `{}`",
                             of.as_str()
                         ),
                     ),
@@ -154,7 +154,7 @@ impl Decoder<'_, '_> {
                                 entry.value.range,
                                 wording!(
                                     "of must name an event reading that is not derived: {}",
-                                    "`of`의 `{}`는 파생이 아닌 사건 읽기여야 한다",
+                                    "`of`의 값은 파생이 아닌 사건 읽기여야 한다: `{}`",
                                     of.as_str()
                                 ),
                             );
@@ -176,7 +176,7 @@ impl Decoder<'_, '_> {
                         written.value.range,
                         wording!(
                             "over names no parameter of this reading: {}",
-                            "`over`의 `{}`는 이 읽기의 인자가 아니다",
+                            "`over`의 값이 이 읽기의 인자가 아니다: `{}`",
                             over.as_str()
                         ),
                     ),
@@ -189,7 +189,7 @@ impl Decoder<'_, '_> {
                                 written.value.range,
                                 wording!(
                                     "over must name a duration parameter: {}",
-                                    "`over`의 `{}`는 시간 인자여야 한다",
+                                    "`over`의 값은 시간 인자여야 한다: `{}`",
                                     over.as_str()
                                 ),
                             );
@@ -253,7 +253,7 @@ impl Decoder<'_, '_> {
                             entry.value.range,
                             wording!(
                                 "Duplicate artifact name: {}",
-                                "아티팩트 이름 `{}`가 두 번 나온다",
+                                "아티팩트 이름이 두 번 나온다: `{}`",
                                 name.as_str()
                             ),
                         );
@@ -365,7 +365,7 @@ impl Decoder<'_, '_> {
                             entry.value.range,
                             wording!(
                                 "Duplicate column name: {}",
-                                "열 이름 `{}`가 두 번 나온다",
+                                "열 이름이 두 번 나온다: `{}`",
                                 name.as_str()
                             ),
                         );
@@ -473,7 +473,7 @@ impl Decoder<'_, '_> {
                         CatalogKind::ParamUnknown,
                         wording!(
                             "{name} is not a parameter of this session.",
-                            "`{name}`는 이 세션의 인자가 아니다"
+                            "이 세션의 인자가 아니다: `{name}`"
                         ),
                     )
                 })
@@ -689,7 +689,7 @@ impl Decoder<'_, '_> {
                         entry.value.range,
                         wording!(
                             "stopped_by names an action outside this type: {}",
-                            "`stopped_by`의 `{}`는 이 타입의 동작이 아니다",
+                            "`stopped_by`의 값이 이 타입의 동작이 아니다: `{}`",
                             verb.as_str()
                         ),
                     );
@@ -731,7 +731,7 @@ impl Decoder<'_, '_> {
                 check.range,
                 wording!(
                     "The stopping verb {} must be of the session's group, de_energize on every role and without parameters.",
-                    "멈추는 동작 `{}`는 세션과 같은 그룹이고, 모든 역할에서 `de_energize`이며, 매개변수가 없어야 한다",
+                    "멈추는 동작은 세션과 같은 그룹이고, 모든 역할에서 `de_energize`이며, 매개변수가 없어야 한다: `{}`",
                     check.verb.as_str()
                 ),
             );
@@ -833,7 +833,7 @@ impl Decoder<'_, '_> {
                     value.range,
                     wording!(
                         "{{{inside}}} is not a duration parameter of this session.",
-                        "`{{{inside}}}`는 이 세션의 시간 인자가 아니다"
+                        "이 세션의 시간 인자가 아니다: `{{{inside}}}`"
                     ),
                 );
                 return None;
@@ -850,7 +850,7 @@ impl Decoder<'_, '_> {
                     CatalogKind::ValueType,
                     wording!(
                         "Expected a duration above zero or {{parameter}}: {text}",
-                        "0보다 큰 시간이나 `{{인자}}`가 아니다: `{text}`"
+                        "0보다 큰 시간도, `{{인자}}` 꼴도 아니다: `{text}`"
                     ),
                 ))
             }
@@ -878,7 +878,7 @@ impl Decoder<'_, '_> {
                         field.key_range,
                         wording!(
                             "Unknown field of this session: {}",
-                            "`{}`는 이 세션의 필드가 아니다",
+                            "이 세션의 필드가 아니다: `{}`",
                             field.key
                         ),
                     );
@@ -945,7 +945,7 @@ impl Decoder<'_, '_> {
                     field.key_range,
                     wording!(
                         "Unknown field of this reading: {}",
-                        "`{}`는 이 읽기의 필드가 아니다",
+                        "이 읽기의 필드가 아니다: `{}`",
                         field.key
                     ),
                 );
@@ -996,7 +996,7 @@ impl Decoder<'_, '_> {
                     field.value.range,
                     wording!(
                         "{} is not a field of the aggregated reading {of}.",
-                        "`{}`는 모으는 읽기 `{of}`의 필드가 아니다",
+                        "모으는 읽기 `{of}`의 필드가 아니다: `{}`",
                         name.as_str()
                     ),
                 );

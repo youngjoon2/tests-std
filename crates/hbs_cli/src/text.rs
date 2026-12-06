@@ -69,9 +69,6 @@ pub(crate) fn not_unicode_in(lang: hbs_schema::language::Language, path: &Path) 
     )
 }
 
-pub(crate) fn out_path(path: &Path, detail: &str) -> String {
-    out_path_in(crate::presentation::language(), path, detail)
-}
 pub(crate) fn out_path_in(
     lang: hbs_schema::language::Language,
     path: &Path,
@@ -79,9 +76,10 @@ pub(crate) fn out_path_in(
 ) -> String {
     hbs_schema::human_format!(
         lang,
-        "hbs: --out {}: could not form an absolute path: {detail}",
-        "hbs: --out {}: 절대 경로로 만들지 못했다: {detail}",
-        path.display()
+        "hbs: --out {}: could not form an absolute path: {}",
+        "hbs: --out {}: 절대 경로로 만들지 못했다: {}",
+        path.display(),
+        crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
     )
 }
 
@@ -96,9 +94,10 @@ pub(crate) fn input_in(lang: hbs_schema::language::Language, error: &InputError)
         InputError::Read { path, detail } => {
             hbs_schema::human_format!(
                 lang,
-                "hbs: {}: could not read file: {detail}",
-                "hbs: {}: 파일을 읽지 못했다: {detail}",
-                path.display()
+                "hbs: {}: could not read file: {}",
+                "hbs: {}: 파일을 읽지 못했다: {}",
+                path.display(),
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
             )
         }
         // The row of `Read` with the limit's words in `lang` in the place of the system's
@@ -134,10 +133,16 @@ pub(crate) fn input_in(lang: hbs_schema::language::Language, error: &InputError)
 
 /// The model path `text` of a DUT profile is not a relative path the rule takes; `at` is the
 /// place of the value of `sim` in the profile.
-pub(crate) fn model_path(profile: &Path, at: &Position, text: &str) -> String {
-    crate::console_format!(
+pub(crate) fn model_path_in(
+    lang: hbs_schema::language::Language,
+    profile: &Path,
+    at: &Position,
+    text: &str,
+) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: {}:{}:{}: invalid model path {text}: expected a path relative to this file with / separators",
-        "hbs: {}:{}:{}: 모델 경로 {text}를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
+        "hbs: {}:{}:{}: 쓸 수 없는 모델 경로 {text}: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
         profile.display(),
         at.line,
         at.column
@@ -180,15 +185,14 @@ pub(crate) fn bytes_shown(bytes: &[u8], start: usize, length: Option<usize>) -> 
 
 /// A file is not TOML. With the place of the fault, the message is two lines: the message and
 /// the excerpt of that line (`line` is its content without its line end).
-pub(crate) fn toml_syntax(path: &Path, at: Option<(&Position, &str)>, detail: &str) -> String {
-    toml_syntax_in(crate::presentation::language(), path, at, detail)
-}
 pub(crate) fn toml_syntax_in(
     lang: hbs_schema::language::Language,
     path: &Path,
     at: Option<(&Position, &str)>,
     detail: &str,
 ) -> String {
+    // The parser's message after its marker (`ux.md` 13.1); the excerpt is the file's line.
+    let detail = crate::presentation::raw_in(lang, crate::presentation::Raw::Parser, detail);
     match at {
         Some((position, line)) => hbs_schema::human_format!(
             lang,
@@ -221,8 +225,17 @@ fn excerpt(line: &str) -> String {
 /// The message of a TOML file that is not TOML (`hbs_cli.md` 8.2): the file at `path` whose
 /// bytes are `bytes`. Also the words of a pack file that is not TOML or not UTF-8 (20.9).
 pub(crate) fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> String {
+    toml_message_in(crate::presentation::language(), path, bytes, error)
+}
+pub(crate) fn toml_message_in(
+    lang: hbs_schema::language::Language,
+    path: &Path,
+    bytes: &[u8],
+    error: &TomlError,
+) -> String {
     match error {
-        TomlError::InvalidUtf8 { valid_up_to } => not_utf8(
+        TomlError::InvalidUtf8 { valid_up_to } => not_utf8_in(
+            lang,
             path,
             &utf8_place(bytes, *valid_up_to),
             &bytes_shown(bytes, *valid_up_to, None),
@@ -241,7 +254,8 @@ pub(crate) fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> Stri
                     .unwrap_or_default();
                 Some((position, line))
             });
-            toml_syntax(
+            toml_syntax_in(
+                lang,
                 path,
                 at.as_ref().map(|(position, line)| (position, *line)),
                 detail,
@@ -251,12 +265,8 @@ pub(crate) fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> Stri
 }
 
 /// A DUT profile, a model or a type file has error diagnostics (`errors` of them); they were
-/// written above the message.
-pub(crate) fn decode(path: &Path, errors: usize) -> String {
-    decode_in(crate::presentation::language(), path, errors)
-}
-
-/// [`decode`] in `lang` (FX-GEN2: the reason of a listed profile in both languages).
+/// written above the message. In `lang` (FX-GEN2: the reason of a listed profile in both
+/// languages).
 pub(crate) fn decode_in(
     lang: hbs_schema::language::Language,
     path: &Path,
@@ -291,10 +301,17 @@ pub(crate) fn machine_error_in(
             operation,
             detail,
             ..
-        } => format!("{}: {operation}: {detail}", file.display()),
-        E::Format { file, detail, .. }
+        } => format!(
+            "{}: {operation}: {}",
+            file.display(),
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
+        ),
+        // The store's own words in `lang` (`StoreDetail`).
+        E::Malformed { file, detail, .. }
         | E::WriteBusy { file, detail }
-        | E::Conflict { file, detail } => format!("{}: {detail}", file.display()),
+        | E::Conflict { file, detail } => format!("{}: {}", file.display(), detail.text_in(lang)),
+        // Values as a file or a pack wrote them: shown as written.
+        E::Format { file, detail, .. } => format!("{}: {detail}", file.display()),
         E::VersionUnknown { file, found, .. } => {
             hbs_schema::human_format!(
                 lang,
@@ -321,8 +338,9 @@ pub(crate) fn machine_error_in(
         E::AppFolders(hbs_files::AppFolderError::Call { detail, code, .. }) => {
             hbs_schema::human_format!(
                 lang,
-                "Could not read save folder ({code}): {detail}",
-                "저장 폴더를 읽지 못함 ({code}): {detail}"
+                "Could not read save folder ({code}): {}",
+                "저장 폴더를 읽지 못함 ({code}): {}",
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
             )
         }
         E::AppFolders(hbs_files::AppFolderError::NoCall { .. }) => lang
@@ -348,9 +366,14 @@ pub(crate) fn bench_error_in(
             None => kind.as_str().into(),
         },
         E::MachineHost { detail, .. } => detail.text(lang).to_owned(),
-        E::Control { detail } | E::GroupReach { detail } | E::Output { detail, .. } => {
-            detail.clone()
-        }
+        E::Control { words } => words.text(lang).to_owned(),
+        E::GroupReach { detail } => detail.text(lang).to_owned(),
+        E::Output { detail, .. } => hbs_schema::human_format!(
+            lang,
+            "hbs: Output: Unavailable ({})",
+            "hbs: 출력: 쓸 수 없음({})",
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
+        ),
         E::ExpectedChain { detail } => detail.text(lang).to_owned(),
         E::Suite { words, .. } => words.text(lang).to_owned(),
         E::Link(e) => e.detail.clone(),
@@ -362,7 +385,7 @@ pub(crate) fn bench_error_in(
         E::Fold(e) => fold_in(lang, e, Path::new(RECORD_FILE)),
         E::OutPath { path, detail } => out_path_in(lang, path, detail),
         E::AbsolutePath { path, detail } => crate::load_text::absolute_path_in(lang, path, detail),
-        E::RunOption { option, detail } => format!("{option}: {detail}"),
+        E::RunOption { option, detail } => format!("{option}: {}", detail.text(lang)),
         E::RealTime { detail } => detail.text(lang).to_owned(),
         E::Pack { path, detail } => format!("{}: {}", path.display(), detail.text(lang)),
         E::InputDigest { expected, actual } => hbs_schema::human_format!(
@@ -407,9 +430,11 @@ pub(crate) fn bench_error_in(
             crate::load_text::projects_differ_in(lang, first, other)
         }
         E::Chain(hbs_files::ChainError::LengthMismatch { expected, read }) => {
+            let digests = plural(*expected, "digest", "digests");
+            let files = plural(*read, "file", "files");
             hbs_schema::human_format!(
                 lang,
-                "Received {expected} digests for {read} files in the chain",
+                "Received {expected} {digests} for {read} {files} in the chain",
                 "다이제스트 {expected}개를 받았는데 사슬의 파일은 {read}개다"
             )
         }
@@ -434,7 +459,7 @@ pub(crate) fn suite_declares_duts_in(lang: hbs_schema::language::Language, path:
     hbs_schema::human_format!(
         lang,
         "hbs: suite {} declares its DUT profiles; do not also give --dut",
-        "hbs: 묶음 {}이 DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다",
+        "hbs: 묶음 {}: DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다",
         path.display()
     )
 }
@@ -450,7 +475,7 @@ pub(crate) fn suite_profiles_in(
     hbs_schema::human_format!(
         lang,
         "hbs: suite {} declares {count} DUT profiles; this command takes one profile",
-        "hbs: 묶음 {}이 DUT 프로필 {count}개를 선언했다. 이 명령은 프로필 하나를 받는다",
+        "hbs: 묶음 {}: DUT 프로필 {count}개를 선언했다. 이 명령은 프로필 하나를 받는다",
         path.display()
     )
 }
@@ -474,8 +499,9 @@ pub(crate) fn bench_layer_in(
             let reason = match error {
                 InputError::Read { detail, .. } => hbs_schema::human_format!(
                     lang,
-                    "could not read file: {detail}",
-                    "파일을 읽지 못했다: {detail}"
+                    "could not read file: {}",
+                    "파일을 읽지 못했다: {}",
+                    crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
                 ),
                 InputError::Limit { exceeded, .. } => hbs_schema::human_format!(
                     lang,
@@ -512,9 +538,19 @@ pub(crate) fn bench_layer_in(
     }
 }
 
-pub(crate) fn detail_text(detail: &hbs_schema::Detail) -> String {
+/// A detail of the engine side: its kind's spelling, then its text, which the engine, the link
+/// or an adapter wrote in one language, after the engine's raw marker (`ux.md` 13.1, the named
+/// limit).
+pub(crate) fn detail_text_in(
+    lang: hbs_schema::language::Language,
+    detail: &hbs_schema::Detail,
+) -> String {
     match &detail.text {
-        Some(text) => format!("{} · {text}", detail.kind),
+        Some(text) => format!(
+            "{} · {}",
+            detail.kind,
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, text)
+        ),
         None => detail.kind.clone(),
     }
 }
@@ -609,7 +645,7 @@ pub(crate) fn wiring_error_in(
             return hbs_schema::human_format!(
                 lang,
                 "{} · {target}: same channel as {}",
-                "{} · {target}: {}와 같은 채널",
+                "{} · {target}: {} 역할과 같은 채널",
                 role.as_str(),
                 with.as_str()
             );
@@ -660,32 +696,46 @@ pub(crate) fn value_fault_in(
         F::UnitUnknown { symbol } => hbs_schema::human_format!(
             lang,
             "unit {symbol} is not registered or not of the declared dimension",
-            "단위 {symbol}이 등록되지 않았거나 선언한 차원이 아님"
+            "등록되지 않았거나 선언한 차원이 아닌 단위: {symbol}"
         ),
         F::UnitMissing => lang
             .label("a quantity without a unit", "단위 없는 수량")
             .to_owned(),
     }
 }
-pub(crate) fn exchange_error(outcome: &hbs_engine::ExchangeOutcome) -> String {
+pub(crate) fn exchange_error_in(
+    lang: hbs_schema::language::Language,
+    outcome: &hbs_engine::ExchangeOutcome,
+) -> String {
     use hbs_engine::ExchangeOutcome::*;
     match outcome {
-        Done => crate::presentation::label("Complete", "완료").into(),
-        AdapterRejected { detail } => {
-            crate::console_format!("Refused · {}", "거부 · {}", detail_text(detail))
-        }
-        NotSent { detail } => {
-            crate::console_format!("Not sent · {}", "보내지 않음 · {}", detail_text(detail))
-        }
-        Unknown { cause, detail } => {
-            crate::console_format!(
-                "Unknown · {} · {}",
-                "알 수 없음 · {} · {}",
-                cause.as_str(),
-                detail_text(detail)
-            )
-        }
+        Done => lang.label("Complete", "완료").into(),
+        AdapterRejected { detail } => hbs_schema::human_format!(
+            lang,
+            "Refused · {}",
+            "거부 · {}",
+            detail_text_in(lang, detail)
+        ),
+        NotSent { detail } => hbs_schema::human_format!(
+            lang,
+            "Not sent · {}",
+            "보내지 않음 · {}",
+            detail_text_in(lang, detail)
+        ),
+        Unknown { cause, detail } => hbs_schema::human_format!(
+            lang,
+            "Unknown · {} · {}",
+            "알 수 없음 · {} · {}",
+            cause.as_str(),
+            detail_text_in(lang, detail)
+        ),
     }
+}
+/// [`exchange_error_in`] in both languages.
+pub(crate) fn exchange_error_text(
+    outcome: &hbs_engine::ExchangeOutcome,
+) -> hbs_schema::language::LocalizedText {
+    hbs_schema::language::LocalizedText::render(|lang| exchange_error_in(lang, outcome))
 }
 
 pub(crate) fn identity_gaps(gaps: &[hbs_bench::IdentityGap]) -> String {
@@ -762,9 +812,10 @@ pub(crate) fn store_in(
         StoreError::Create { path, detail } => {
             hbs_schema::human_format!(
                 lang,
-                "hbs: {}: could not create: {detail}",
-                "hbs: {}: 만들지 못했다: {detail}",
-                path.display()
+                "hbs: {}: could not create: {}",
+                "hbs: {}: 만들지 못했다: {}",
+                path.display(),
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, detail)
             )
         }
         StoreError::Exists { path } => {
@@ -778,17 +829,19 @@ pub(crate) fn store_in(
         StoreError::Write { path, detail } => {
             hbs_schema::human_format!(
                 lang,
-                "hbs: {}: could not write: {detail}",
-                "hbs: {}: 쓰지 못했다: {detail}",
-                path.display()
+                "hbs: {}: could not write: {}",
+                "hbs: {}: 쓰지 못했다: {}",
+                path.display(),
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, detail)
             )
         }
         StoreError::Read { path, detail } => {
             hbs_schema::human_format!(
                 lang,
-                "hbs: {}: could not read: {detail}",
-                "hbs: {}: 읽지 못했다: {detail}",
-                path.display()
+                "hbs: {}: could not read: {}",
+                "hbs: {}: 읽지 못했다: {}",
+                path.display(),
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, detail)
             )
         }
         StoreError::Line { number, error } => hbs_schema::human_format!(
@@ -868,7 +921,7 @@ pub(crate) fn engine_in(lang: hbs_schema::language::Language, error: &EngineErro
         EngineError::ContextMismatch { role } => hbs_schema::human_format!(
             lang,
             "hbs: internal error: planned role {} does not match the declaration",
-            "hbs: 내부 결함: 계획의 역할 {}이 선언과 맞지 않는다",
+            "hbs: 내부 결함: 계획의 {} 역할이 선언과 맞지 않는다",
             role.as_str()
         ),
         EngineError::Unsupported {
@@ -903,16 +956,19 @@ pub(crate) fn engine_in(lang: hbs_schema::language::Language, error: &EngineErro
         EngineError::SafeOrderRefused(refusal) => {
             crate::load_text::refusal_spelling_in(lang, &refusal.kind, &refusal.subject, None)
         }
+        // The engine's words after their marker (`ux.md` 13.1, the named limit).
         EngineError::DebugRejected { detail } => hbs_schema::human_format!(
             lang,
-            "hbs: Debug · Unavailable ({detail})",
-            "hbs: 디버그 · 쓸 수 없음({detail})"
+            "hbs: Debug · Unavailable ({})",
+            "hbs: 디버그 · 쓸 수 없음({})",
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, detail)
         ),
         EngineError::UnexpectedInput { detail } => {
             hbs_schema::human_format!(
                 lang,
-                "hbs: internal error: engine refused host input: {detail}",
-                "hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: {detail}"
+                "hbs: internal error: engine refused host input: {}",
+                "hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: {}",
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, detail)
             )
         }
         EngineError::AlreadyFinished => lang
@@ -1081,12 +1137,21 @@ pub(crate) fn nothing_selected() -> &'static str {
 
 /// An error reply to `device.close` or `shutdown`: the spelling of its kind and its `detail`.
 pub(crate) fn closing_error(kind: &str, detail: Option<&str>) -> String {
+    closing_error_in(crate::presentation::language(), kind, detail)
+}
+pub(crate) fn closing_error_in(
+    lang: hbs_schema::language::Language,
+    kind: &str,
+    detail: Option<&str>,
+) -> String {
     match detail {
-        Some(detail) => crate::console_format!(
+        Some(detail) => hbs_schema::human_format!(
+            lang,
             "hbs: shutdown error: {kind} {detail}",
             "hbs: 끝내는 요청에 오류 답: {kind} {detail}"
         ),
-        None => crate::console_format!(
+        None => hbs_schema::human_format!(
+            lang,
             "hbs: shutdown error: {kind}",
             "hbs: 끝내는 요청에 오류 답: {kind}"
         ),
@@ -1095,7 +1160,11 @@ pub(crate) fn closing_error(kind: &str, detail: Option<&str>) -> String {
 
 /// A reply to `device.close` or `shutdown` that is not understood: the received text.
 pub(crate) fn closing_not_understood(raw: &str) -> String {
-    crate::console_format!(
+    closing_not_understood_in(crate::presentation::language(), raw)
+}
+pub(crate) fn closing_not_understood_in(lang: hbs_schema::language::Language, raw: &str) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: unrecognized shutdown response: {raw}",
         "hbs: 끝내는 요청에 알아듣지 못한 답: {raw}"
     )
@@ -1246,8 +1315,8 @@ pub(crate) fn attachment_name(handle: &str) -> String {
 
 pub(crate) fn output(detail: &str) -> String {
     crate::console_format!(
-        "hbs: could not write results: {detail}",
-        "hbs: 결과를 쓰지 못했다: {detail}"
+        "hbs: could not write results: OS raw text: {detail}",
+        "hbs: 결과를 쓰지 못했다: 운영체제 원문: {detail}"
     )
 }
 
@@ -1294,9 +1363,10 @@ pub(crate) fn save_failed_in(
     };
     hbs_schema::human_format!(
         lang,
-        "hbs: {}: could not save ({step}): {detail}",
-        "hbs: {}: 저장하지 못했다({step}): {detail}",
-        path.display()
+        "hbs: {}: could not save ({step}): {}",
+        "hbs: {}: 저장하지 못했다({step}): {}",
+        path.display(),
+        crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
     )
 }
 
@@ -1311,9 +1381,10 @@ pub(crate) fn leftover_in(
 ) -> String {
     hbs_schema::human_format!(
         lang,
-        "hbs: {}: temporary file remains: {detail}",
-        "hbs: {}: 임시 파일을 지우지 못해 남았다: {detail}",
-        temporary.display()
+        "hbs: {}: temporary file remains: {}",
+        "hbs: {}: 임시 파일을 지우지 못해 남았다: {}",
+        temporary.display(),
+        crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
     )
 }
 
@@ -1359,15 +1430,19 @@ mod tests {
             r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 경로가 유니코드가 아니다"
         );
         assert_eq!(
-            out_path(Path::new(""), "cannot make an empty path absolute"),
-            "hbs: --out : 절대 경로로 만들지 못했다: cannot make an empty path absolute"
+            out_path_in(
+                hbs_schema::language::Language::Korean,
+                Path::new(""),
+                "cannot make an empty path absolute"
+            ),
+            "hbs: --out : 절대 경로로 만들지 못했다: 운영체제 원문: cannot make an empty path absolute"
         );
         assert_eq!(
             input(&InputError::Read {
                 path: path.to_path_buf(),
                 detail: "not found".to_owned()
             }),
-            r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 파일을 읽지 못했다: not found"
+            r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 파일을 읽지 못했다: 운영체제 원문: not found"
         );
         // Package FU-LIM: the limit is a value said in the language asked for, the console's
         // or the other one; no system's words. Slips: the limit in one language whatever was
@@ -1408,12 +1483,13 @@ mod tests {
             r"hbs: duts\board.toml: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다"
         );
         assert_eq!(
-            model_path(
+            model_path_in(
+                hbs_schema::language::Language::Korean,
                 Path::new(r"duts\board_a.dut.toml"),
                 &at(3, 7),
                 r"sub\a.sim.toml"
             ),
-            r"hbs: duts\board_a.dut.toml:3:7: 모델 경로 sub\a.sim.toml를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다"
+            r"hbs: duts\board_a.dut.toml:3:7: 쓸 수 없는 모델 경로 sub\a.sim.toml: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다"
         );
         assert_eq!(
             input(&InputError::DigestMismatch {
@@ -1432,19 +1508,29 @@ mod tests {
             r"hbs: C:\프로젝트 폴더\tests\pass.hbt:2:1: UTF-8이 아니다: \xC3"
         );
         assert_eq!(
-            toml_syntax(
+            toml_syntax_in(
+                hbs_schema::language::Language::Korean,
                 Path::new("a.dut.toml"),
                 Some((&at(3, 1), "a = 3")),
                 "duplicate key"
             ),
-            "hbs: a.dut.toml:3:1: TOML이 아니다: duplicate key\n  3 | a = 3"
+            "hbs: a.dut.toml:3:1: TOML이 아니다: 해석기 원문: duplicate key\n  3 | a = 3"
         );
         assert_eq!(
-            toml_syntax(Path::new("a.dut.toml"), None, "unexpected end"),
-            "hbs: a.dut.toml: TOML이 아니다: unexpected end"
+            toml_syntax_in(
+                hbs_schema::language::Language::Korean,
+                Path::new("a.dut.toml"),
+                None,
+                "unexpected end"
+            ),
+            "hbs: a.dut.toml: TOML이 아니다: 해석기 원문: unexpected end"
         );
         assert_eq!(
-            decode(Path::new(r"duts\board_a.dut.toml"), 2),
+            decode_in(
+                hbs_schema::language::Language::Korean,
+                Path::new(r"duts\board_a.dut.toml"),
+                2
+            ),
             r"hbs: duts\board_a.dut.toml: 내용을 쓸 수 없다(문제 진단 2개, 위에 적었다)"
         );
     }
@@ -1466,11 +1552,21 @@ mod tests {
     fn a_long_line_of_a_toml_excerpt_is_cut_after_160_scalars() {
         crate::presentation::korean_transcript();
         let long = "가".repeat(161);
-        let shown = toml_syntax(Path::new("a.toml"), Some((&at(1, 1), &long)), "x");
+        let shown = toml_syntax_in(
+            hbs_schema::language::Language::Korean,
+            Path::new("a.toml"),
+            Some((&at(1, 1), &long)),
+            "x",
+        );
         let excerpt = shown.lines().nth(1).unwrap();
         assert_eq!(excerpt, format!("  1 | {}…", "가".repeat(160)));
         let exact = "가".repeat(160);
-        let shown = toml_syntax(Path::new("a.toml"), Some((&at(1, 1), &exact)), "x");
+        let shown = toml_syntax_in(
+            hbs_schema::language::Language::Korean,
+            Path::new("a.toml"),
+            Some((&at(1, 1), &exact)),
+            "x",
+        );
         assert_eq!(shown.lines().nth(1).unwrap(), format!("  1 | {exact}"));
     }
 
@@ -1498,7 +1594,7 @@ mod tests {
                     path: folder.clone(),
                     detail: "access denied".to_owned(),
                 },
-                r"hbs: C:\기록 폴더\20261120T010203Z-00000001: 만들지 못했다: access denied"
+                r"hbs: C:\기록 폴더\20261120T010203Z-00000001: 만들지 못했다: 엔진 원문: access denied"
                     .to_owned(),
             ),
             (
@@ -1512,14 +1608,14 @@ mod tests {
                     path: record.to_path_buf(),
                     detail: "disk full".to_owned(),
                 },
-                format!("hbs: {RECORD}: 쓰지 못했다: disk full"),
+                format!("hbs: {RECORD}: 쓰지 못했다: 엔진 원문: disk full"),
             ),
             (
                 StoreError::Read {
                     path: record.to_path_buf(),
                     detail: "denied".to_owned(),
                 },
-                format!("hbs: {RECORD}: 읽지 못했다: denied"),
+                format!("hbs: {RECORD}: 읽지 못했다: 엔진 원문: denied"),
             ),
             (
                 StoreError::SourceMismatch,
@@ -1603,7 +1699,7 @@ mod tests {
             engine(&EngineError::ContextMismatch {
                 role: Name::new("main").unwrap()
             }),
-            "hbs: 내부 결함: 계획의 역할 main이 선언과 맞지 않는다"
+            "hbs: 내부 결함: 계획의 main 역할이 선언과 맞지 않는다"
         );
         assert_eq!(
             engine(&EngineError::Unsupported {
@@ -1633,7 +1729,7 @@ mod tests {
             engine(&EngineError::UnexpectedInput {
                 detail: "a reply to c3".to_owned()
             }),
-            "hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: a reply to c3"
+            "hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: 엔진 원문: a reply to c3"
         );
         assert_eq!(
             engine(&EngineError::AlreadyFinished),
@@ -1755,7 +1851,7 @@ mod tests {
         };
         assert_eq!(
             attachment_store(&write, &file, "trace"),
-            format!("hbs: {}: 쓰지 못했다: locked", file.display())
+            format!("hbs: {}: 쓰지 못했다: 엔진 원문: locked", file.display())
         );
     }
 
@@ -1833,7 +1929,7 @@ mod tests {
         );
         assert_eq!(
             output("The pipe is being closed. (os error 232)"),
-            "hbs: 결과를 쓰지 못했다: The pipe is being closed. (os error 232)"
+            "hbs: 결과를 쓰지 못했다: 운영체제 원문: The pipe is being closed. (os error 232)"
         );
     }
 
@@ -1900,22 +1996,22 @@ mod tests {
         );
         assert_eq!(
             save_failed(path, SaveStep::Compare, "in use"),
-            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(비교): in use"
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(비교): 운영체제 원문: in use"
         );
         assert_eq!(
             save_failed(path, SaveStep::WriteTemporary, "access denied"),
-            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(임시 파일 쓰기): access denied"
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(임시 파일 쓰기): 운영체제 원문: access denied"
         );
         assert_eq!(
             save_failed(path, SaveStep::Replace, "in use"),
-            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(바꾸기): in use"
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(바꾸기): 운영체제 원문: in use"
         );
         assert_eq!(
             leftover(
                 Path::new(r"C:\프로젝트 폴더\tests\.hbs-save-7-2.tmp"),
                 "in use"
             ),
-            r"hbs: C:\프로젝트 폴더\tests\.hbs-save-7-2.tmp: 임시 파일을 지우지 못해 남았다: in use"
+            r"hbs: C:\프로젝트 폴더\tests\.hbs-save-7-2.tmp: 임시 파일을 지우지 못해 남았다: 운영체제 원문: in use"
         );
     }
 
@@ -1951,8 +2047,8 @@ mod tests {
             },
         };
         assert_eq!(
-            exchange_error(&refusal),
-            "보내지 않음 · example · missing target"
+            exchange_error_in(hbs_schema::language::Language::Korean, &refusal),
+            "보내지 않음 · example · 엔진 원문: missing target"
         );
     }
 }

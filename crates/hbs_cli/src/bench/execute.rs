@@ -115,7 +115,7 @@ pub(crate) fn execute(
             "pack-not-allowed",
             hbs_schema::human_text!(
                 "Unattended permits cannot be used with a development pack",
-                "개발 중 팩으로 무인 허가 사용 불가"
+                "개발 중 팩으로 무인 실행 허가 사용 불가"
             ),
         );
     }
@@ -140,7 +140,13 @@ pub(crate) fn execute(
     let mut routing = Vec::new();
     for role in &fitted {
         let Some(wire) = wires.iter().find(|wire| wire.role == *role) else {
-            return refused(host, header, "role-not-wired", role.as_str().into());
+            // The role's name as the test file wrote it.
+            return refused(
+                host,
+                header,
+                "role-not-wired",
+                hbs_schema::language::LocalizedText::raw(role.as_str().to_owned()),
+            );
         };
         let device = wire.target.value.device.as_str();
         routing.push(hbs_engine::SafeOrderBinding {
@@ -155,7 +161,13 @@ pub(crate) fn execute(
     ) {
         Ok(()) => {}
         Err(hbs_engine::EngineError::SafeOrderRefused(item)) => {
-            return refused(host, header, &item.kind, item.subject.into());
+            // The engine's subject of the refusal: its words, the named limit (`ux.md` 13.1).
+            return refused(
+                host,
+                header,
+                &item.kind,
+                hbs_schema::language::LocalizedText::raw(item.subject),
+            );
         }
         Err(error) => return Err(CliError::Engine(error)),
     }

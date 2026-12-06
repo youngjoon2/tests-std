@@ -7,13 +7,16 @@
 //! refused with an error answer that says why ([`Refusal`]). The host's plan binds the arguments
 //! to the declarations, so a refusal says that the two sides disagree.
 
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{
     Decimal, DecimalError, Dimension, Quantity, QuantityError, Unit, UnitTable, Value, ValueType,
+    human_text,
 };
 use hbs_wire::device::{ArgValue, ErrorKind, ValueFault, arg_from_wire};
 
 use crate::number::{self, Base};
 use crate::pattern;
+use crate::text::{dimension_korean, value_korean};
 
 /// Why a calculation has no value: the closed table of reasons (`hbs_catalog.md`, 실패와 그
 /// 까닭). The word goes into the result's `detail`; no zero, empty text or false stands in for
@@ -69,15 +72,16 @@ impl Failure {
     }
 }
 
-/// A call this program does not take: the kind and the text of its error answer.
+/// A call this program does not take: the kind and the text of its error answer. The text is a
+/// pair; the error answer carries its English half ([`crate::text::on_wire`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub kind: ErrorKind,
-    pub detail: String,
+    pub detail: LocalizedText,
 }
 
 impl Refusal {
-    fn rejected(detail: String) -> Refusal {
+    fn rejected(detail: LocalizedText) -> Refusal {
         Refusal {
             kind: ErrorKind::Rejected,
             detail,
@@ -254,7 +258,10 @@ pub fn run(command: &str, args: &[(String, ArgValue)]) -> Result<Value, Stop> {
         }
         other => Err(Refusal {
             kind: ErrorKind::Unsupported,
-            detail: format!("{other} is not a command of the calc pack"),
+            detail: human_text!(
+                "{other} is not a command of the calc pack",
+                "calc 팩의 명령이 아님: {other}"
+            ),
         }
         .into()),
     }
@@ -277,12 +284,21 @@ fn reason(error: QuantityError) -> Stop {
             Failure::Temperature.into()
         }
         QuantityError::Number(error) => conversion(error).into(),
-        QuantityError::DimensionMismatch { left, right } => {
-            Refusal::rejected(format!("the dimensions {left:?} and {right:?} do not meet")).into()
-        }
-        QuantityError::ToleranceBelowZero => {
-            Refusal::rejected("a tolerance below zero is no argument of calc".to_owned()).into()
-        }
+        // The English keeps the `Debug` text of the two dimensions it had; the Korean names them.
+        QuantityError::DimensionMismatch { left, right } => Refusal::rejected(LocalizedText {
+            english: format!("the dimensions {left:?} and {right:?} do not meet"),
+            korean: format!(
+                "서로 맞지 않는 차원: {}, {}",
+                dimension_korean(&left),
+                dimension_korean(&right)
+            ),
+        })
+        .into(),
+        QuantityError::ToleranceBelowZero => Refusal::rejected(human_text!(
+            "a tolerance below zero is no argument of calc",
+            "0보다 작은 허용 오차는 calc의 인자가 아님"
+        ))
+        .into(),
     }
 }
 
@@ -312,7 +328,10 @@ fn number(error: DecimalError) -> Stop {
 
 /// A unit of the product table that is not in it: the table changed under this program.
 fn missing_unit(symbol: &str) -> Refusal {
-    Refusal::rejected(format!("the product unit table holds no {symbol}"))
+    Refusal::rejected(human_text!(
+        "the product unit table holds no {symbol}",
+        "제품 단위 표에 없는 단위: {symbol}"
+    ))
 }
 
 /// The arguments of one call, read against the declaration of the command.
@@ -326,12 +345,16 @@ impl Args<'_> {
     fn only(&self, declared: &[&str]) -> Result<(), Refusal> {
         for (index, (name, _)) in self.given.iter().enumerate() {
             if !declared.contains(&name.as_str()) {
-                return Err(Refusal::rejected(format!(
-                    "argument {name}: not a parameter of the command"
+                return Err(Refusal::rejected(human_text!(
+                    "argument {name}: not a parameter of the command",
+                    "인자 {name}: 명령이 선언하지 않은 인자"
                 )));
             }
             if self.given[..index].iter().any(|(other, _)| other == name) {
-                return Err(Refusal::rejected(format!("argument {name}: given twice")));
+                return Err(Refusal::rejected(human_text!(
+                    "argument {name}: given twice",
+                    "인자 {name}: 두 번 줌"
+                )));
             }
         }
         Ok(())
@@ -343,23 +366,35 @@ impl Args<'_> {
             .iter()
             .find(|(given, _)| given == name)
             .map(|(_, value)| value)
-            .ok_or_else(|| Refusal::rejected(format!("argument {name}: missing")))
+            .ok_or_else(|| {
+                Refusal::rejected(human_text!("argument {name}: missing", "인자 {name}: 없음"))
+            })
     }
 
     /// The argument `name` read as `expected`.
     fn read(&self, name: &str, expected: &ValueType) -> Result<Value, Refusal> {
-        arg_from_wire(self.arg(name)?, expected, self.units)
-            .map_err(|fault| Refusal::rejected(format!("argument {name}: {}", said(&fault))))
+        arg_from_wire(self.arg(name)?, expected, self.units).map_err(|fault| {
+            Refusal::rejected(human_text!(
+                |lang| "argument {}: {}",
+                "인자 {}: {}",
+                name,
+                said(&fault).text(lang)
+            ))
+        })
     }
 
     /// A quantity of any dimension (`quantity`): its unit must be one of the product table.
     fn quantity(&self, name: &str) -> Result<Quantity, Refusal> {
         let symbol = self.arg(name)?.unit.clone().ok_or_else(|| {
-            Refusal::rejected(format!("argument {name}: a quantity without its unit"))
+            Refusal::rejected(human_text!(
+                "argument {name}: a quantity without its unit",
+                "인자 {name}: 단위 없는 양"
+            ))
         })?;
         let unit = self.units.lookup(&symbol).ok_or_else(|| {
-            Refusal::rejected(format!(
-                "argument {name}: the unit {symbol} is not in the product unit table this program calculates with"
+            Refusal::rejected(human_text!(
+                "argument {name}: the unit {symbol} is not in the product unit table this program calculates with",
+                "인자 {name}: 이 프로그램이 계산에 쓰는 제품 단위 표에 없는 단위 {symbol}"
             ))
         })?;
         self.quantity_of(name, &unit.dimension)
@@ -369,9 +404,7 @@ impl Args<'_> {
     fn quantity_of(&self, name: &str, dimension: &Dimension) -> Result<Quantity, Refusal> {
         match self.read(name, &ValueType::Quantity(dimension.clone()))? {
             Value::Quantity(quantity) => Ok(quantity),
-            other => Err(Refusal::rejected(format!(
-                "argument {name}: {other:?} is not a quantity"
-            ))),
+            other => Err(not_of(name, &other, "a quantity", "양이 아닌 값")),
         }
     }
 
@@ -385,18 +418,14 @@ impl Args<'_> {
     fn int(&self, name: &str) -> Result<i128, Refusal> {
         match self.read(name, &ValueType::Int)? {
             Value::Int(value) => Ok(value),
-            other => Err(Refusal::rejected(format!(
-                "argument {name}: {other:?} is not an integer"
-            ))),
+            other => Err(not_of(name, &other, "an integer", "정수가 아닌 값")),
         }
     }
 
     fn text(&self, name: &str) -> Result<String, Refusal> {
         match self.read(name, &ValueType::Text)? {
             Value::Text(value) => Ok(value),
-            other => Err(Refusal::rejected(format!(
-                "argument {name}: {other:?} is not a text"
-            ))),
+            other => Err(not_of(name, &other, "a text", "글이 아닌 값")),
         }
     }
 
@@ -404,9 +433,7 @@ impl Args<'_> {
     fn unit(&self, name: &str) -> Result<Unit, Refusal> {
         match self.read(name, &ValueType::Unit)? {
             Value::Unit(unit) => Ok(unit),
-            other => Err(Refusal::rejected(format!(
-                "argument {name}: {other:?} is not a unit"
-            ))),
+            other => Err(not_of(name, &other, "a unit", "단위가 아닌 값")),
         }
     }
 
@@ -415,29 +442,42 @@ impl Args<'_> {
         let words = words
             .iter()
             .map(|word| {
-                hbs_schema::Name::new(word)
-                    .ok_or_else(|| Refusal::rejected(format!("the word {word} is not a name")))
+                hbs_schema::Name::new(word).ok_or_else(|| {
+                    Refusal::rejected(human_text!(
+                        "the word {word} is not a name",
+                        "이름이 아닌 낱말: {word}"
+                    ))
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         match self.read(name, &ValueType::Enum(words))? {
             Value::Word(word) => Ok(word.as_str().to_owned()),
-            other => Err(Refusal::rejected(format!(
-                "argument {name}: {other:?} is not a word"
-            ))),
+            other => Err(not_of(name, &other, "a word", "낱말이 아닌 값")),
         }
     }
 }
 
+/// The refusal of an argument read as another kind of value than its type's. The English keeps
+/// the `Debug` text of the value it had; the Korean names the value in words.
+fn not_of(name: &str, other: &Value, english: &str, korean: &str) -> Refusal {
+    Refusal::rejected(LocalizedText {
+        english: format!("argument {name}: {other:?} is not {english}"),
+        korean: format!("인자 {name}: {korean}: {}", value_korean(other)),
+    })
+}
+
 /// Why an argument is not of its type, in words.
-fn said(fault: &ValueFault) -> String {
+fn said(fault: &ValueFault) -> LocalizedText {
     match fault {
-        ValueFault::NotOfType { raw } => format!("{raw} is not of the declared type"),
-        ValueFault::UnitUnknown { symbol } => {
-            format!(
-                "the unit {symbol} is not a unit of the declared dimension in the product unit table"
-            )
-        }
-        ValueFault::UnitMissing => "a quantity without its unit".to_owned(),
+        ValueFault::NotOfType { raw } => human_text!(
+            "{raw} is not of the declared type",
+            "선언된 타입이 아닌 값: {raw}"
+        ),
+        ValueFault::UnitUnknown { symbol } => human_text!(
+            "the unit {symbol} is not a unit of the declared dimension in the product unit table",
+            "제품 단위 표에서 선언된 차원의 단위가 아님: {symbol}"
+        ),
+        ValueFault::UnitMissing => human_text!("a quantity without its unit", "단위 없는 양"),
     }
 }
 
@@ -839,7 +879,7 @@ mod tests {
         };
         let missing = refused("calc.diff@1", vec![amount("a", "1", "V")]);
         assert_eq!(
-            (missing.kind, missing.detail.as_str()),
+            (missing.kind, missing.detail.english.as_str()),
             (ErrorKind::Rejected, "argument b: missing")
         );
         let unknown = refused(
@@ -850,25 +890,28 @@ mod tests {
                 amount("c", "1", "V"),
             ],
         );
-        assert_eq!(unknown.detail, "argument c: not a parameter of the command");
+        assert_eq!(
+            unknown.detail.english,
+            "argument c: not a parameter of the command"
+        );
         let twice = refused(
             "calc.diff@1",
             vec![amount("a", "1", "V"), amount("a", "1", "V")],
         );
-        assert_eq!(twice.detail, "argument a: given twice");
+        assert_eq!(twice.detail.english, "argument a: given twice");
         let other = refused(
             "calc.diff@1",
             vec![amount("a", "1", "V"), amount("b", "1", "A")],
         );
         assert!(
-            other.detail.starts_with("argument b: the unit A"),
+            other.detail.english.starts_with("argument b: the unit A"),
             "{other:?}"
         );
         let foreign = refused(
             "calc.sum@1",
             vec![amount("a", "1", "rpm"), amount("b", "1", "rpm")],
         );
-        assert!(foreign.detail.contains("rpm"), "{foreign:?}");
+        assert!(foreign.detail.english.contains("rpm"), "{foreign:?}");
         let command = refused("calc.mean@1", Vec::new());
         assert_eq!(command.kind, ErrorKind::Unsupported);
         let base = refused(
@@ -879,6 +922,85 @@ mod tests {
                 word("base", "oct"),
             ],
         );
-        assert!(base.detail.starts_with("argument base"), "{base:?}");
+        assert!(base.detail.english.starts_with("argument base"), "{base:?}");
+    }
+
+    /// Every refusal of the calculation says why in both languages: the Korean has no English
+    /// prose outside its spellings, and the English is the `detail` the hand transcript and the
+    /// host saw before (`fixtures/s11/calc/program.transcript`). The slips: a Korean template
+    /// left as the English sentence, the Korean half sent as the English, an English text
+    /// changed on its way to the pair (the transcript compares it byte for byte).
+    #[test]
+    fn each_refusal_says_why_in_both_languages_with_the_english_as_before() {
+        let refused = |command: &str, args: Vec<(String, ArgValue)>| match run(command, &args) {
+            Err(Stop::Refused(refusal)) => refusal.detail,
+            other => panic!("{command} not refused: {other:?}"),
+        };
+        let cases = [
+            (
+                refused("calc.mean@1", Vec::new()),
+                "calc.mean@1 is not a command of the calc pack",
+            ),
+            (
+                refused(
+                    "calc.diff@1",
+                    vec![amount("a", "1", "V"), amount("b", "1", "A")],
+                ),
+                "argument b: the unit A is not a unit of the declared dimension in the product \
+                 unit table",
+            ),
+            (
+                refused("calc.diff@1", vec![amount("a", "1", "V")]),
+                "argument b: missing",
+            ),
+            (
+                refused(
+                    "calc.diff@1",
+                    vec![amount("a", "1", "V"), amount("a", "1", "V")],
+                ),
+                "argument a: given twice",
+            ),
+            (
+                refused(
+                    "calc.diff@1",
+                    vec![
+                        amount("a", "1", "V"),
+                        amount("b", "1", "V"),
+                        amount("c", "1", "V"),
+                    ],
+                ),
+                "argument c: not a parameter of the command",
+            ),
+            (
+                refused(
+                    "calc.sum@1",
+                    vec![amount("a", "1", "rpm"), amount("b", "1", "rpm")],
+                ),
+                "argument a: the unit rpm is not in the product unit table this program \
+                 calculates with",
+            ),
+        ];
+        for (text, english) in cases {
+            assert_eq!(text.english, english);
+            crate::text::check::no_english_prose(&text.korean);
+        }
+        let mismatch = reason(QuantityError::DimensionMismatch {
+            left: Dimension::Voltage,
+            right: Dimension::Current,
+        });
+        let Stop::Refused(mismatch) = mismatch else {
+            panic!("a dimension mismatch is no refusal");
+        };
+        assert_eq!(
+            mismatch.detail.english,
+            "the dimensions Voltage and Current do not meet"
+        );
+        assert_eq!(mismatch.detail.korean, "서로 맞지 않는 차원: 전압, 전류");
+        let not_int = not_of("count", &Value::Bool(true), "an integer", "정수가 아닌 값");
+        assert_eq!(
+            not_int.detail.english,
+            "argument count: Bool(true) is not an integer"
+        );
+        crate::text::check::no_english_prose(&not_int.detail.korean);
     }
 }

@@ -89,7 +89,7 @@ impl Decoder<'_, '_> {
                     value.range,
                     wording!(
                         "Unknown safe state of this type: {}",
-                        "`{}`는 이 타입의 안전 위치가 아니다",
+                        "이 타입의 안전 위치가 아니다: `{}`",
                         word.as_str()
                     ),
                 );
@@ -178,7 +178,7 @@ impl Decoder<'_, '_> {
                 value.range,
                 wording!(
                     "Unknown safe action of this type: {}",
-                    "안전 동작 `{}`는 이 타입의 동작이 아니다",
+                    "안전 동작이 이 타입의 동작이 아니다: `{}`",
                     verb.as_str()
                 ),
             );

@@ -25,7 +25,10 @@ fn unchanged(
 /// A refusal with a detail for people; its words are not part of the contract.
 fn assert_rejected(answer: Result<TwinReply, SimError>) {
     match answer {
-        Ok(TwinReply::Rejected { detail }) => assert!(!detail.is_empty(), "an empty detail"),
+        Ok(TwinReply::Rejected { detail }) => assert!(
+            !detail.english.is_empty() && !detail.korean.is_empty(),
+            "an empty detail"
+        ),
         other => panic!("expected a refusal, found {other:?}"),
     }
 }

@@ -31,10 +31,10 @@ pub(super) struct Pack {
     digest: Digest,
 }
 
-fn bad(path: &Path, detail: impl Into<LocalizedText>) -> CliError {
+fn bad(path: &Path, detail: LocalizedText) -> CliError {
     CliError::Pack {
         path: path.to_path_buf(),
-        detail: detail.into(),
+        detail,
     }
 }
 
@@ -44,12 +44,43 @@ fn limit_words(exceeded: &hbs_files::InputLimitExceeded) -> LocalizedText {
     LocalizedText::render(|lang| exceeded.message_in(lang))
 }
 
+/// The system's words of a failed call after their marker (`ux.md` 13.1), behind `what` in
+/// both languages.
+fn os_words(what: LocalizedText, error: &std::io::Error) -> LocalizedText {
+    LocalizedText::render(|lang| {
+        format!(
+            "{}: {}",
+            what.text(lang),
+            crate::presentation::os_error_in(lang, error)
+        )
+    })
+}
+
 fn absolute(path: &Path) -> Result<PathBuf, CliError> {
-    std::path::absolute(path).map_err(|error| bad(path, error.to_string()))
+    std::path::absolute(path).map_err(|error| {
+        bad(
+            path,
+            os_words(
+                hbs_schema::human_text!(
+                    "Could not form an absolute path",
+                    "절대 경로로 만들지 못함"
+                ),
+                &error,
+            ),
+        )
+    })
 }
 
 fn unlinked(path: &Path) -> Result<(), CliError> {
-    let metadata = fs::symlink_metadata(path).map_err(|error| bad(path, error.to_string()))?;
+    let metadata = fs::symlink_metadata(path).map_err(|error| {
+        bad(
+            path,
+            os_words(
+                hbs_schema::human_text!("Could not read the path", "경로를 읽지 못함"),
+                &error,
+            ),
+        )
+    })?;
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -79,14 +110,18 @@ fn place_of(bytes: &[u8], offset: usize) -> Option<(usize, usize)> {
 fn not_toml(bytes: &[u8], error: &hbs_files::TomlError) -> LocalizedText {
     match error {
         hbs_files::TomlError::Syntax { range, detail, .. } => {
+            use crate::presentation::{Raw, raw_in};
             match range.and_then(|range| place_of(bytes, range.start)) {
                 Some((line, column)) => hbs_schema::human_text!(
-                    "{line}:{column}: invalid TOML: {detail}",
-                    "{line}:{column}: TOML이 아니다: {detail}"
+                    |lang| "{line}:{column}: invalid TOML: {}",
+                    "{line}:{column}: TOML이 아니다: {}",
+                    raw_in(lang, Raw::Parser, detail)
                 ),
-                None => {
-                    hbs_schema::human_text!("invalid TOML: {detail}", "TOML이 아니다: {detail}")
-                }
+                None => hbs_schema::human_text!(
+                    |lang| "invalid TOML: {}",
+                    "TOML이 아니다: {}",
+                    raw_in(lang, Raw::Parser, detail)
+                ),
             }
         }
         hbs_files::TomlError::InvalidUtf8 { valid_up_to } => hbs_schema::human_text!(
@@ -167,8 +202,9 @@ fn part_problems(problems: &[hbs_catalog::PartProblem]) -> LocalizedText {
                 ),
                 P::Unreadable { file, detail } => hbs_schema::human_format!(
                     lang,
-                    "{file}: could not read file: {detail}",
-                    "{file}: 파일을 읽지 못했다: {detail}"
+                    "{file}: could not read file: {}",
+                    "{file}: 파일을 읽지 못했다: {}",
+                    crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
                 ),
                 P::Linked { file } => hbs_schema::human_format!(
                     lang,
@@ -193,7 +229,14 @@ fn read_manifest(folder: &Path) -> Result<(FoundPack, PackManifest), CliError> {
     unlinked(&path)?;
     let input = hbs_files::read_input_limited(&path, None, InputClass::Manifest.limits()).map_err(
         |error| match error {
-            hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
+            hbs_files::InputError::Read { detail, .. } => bad(
+                &path,
+                hbs_schema::human_text!(
+                    |lang| "could not read file: {}",
+                    "파일을 읽지 못했다: {}",
+                    crate::presentation::raw_in(lang, crate::presentation::Raw::Os, &detail)
+                ),
+            ),
             hbs_files::InputError::Limit { exceeded, .. } => bad(&path, limit_words(&exceeded)),
             other => CliError::Input(other),
         },
@@ -256,12 +299,13 @@ fn report(error: &CliError, err: &mut dyn Write) {
             lang,
             "hbs: Device connection: Unavailable ({})",
             "hbs: 장비 연결: 쓸 수 없음({})",
-            error.detail
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, &error.detail)
         ),
         CliError::Output { detail, .. } => hbs_schema::human_format!(
             lang,
-            "hbs: Output: Unavailable ({detail})",
-            "hbs: 출력: 쓸 수 없음({detail})"
+            "hbs: Output: Unavailable ({})",
+            "hbs: 출력: 쓸 수 없음({})",
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
         ),
         other => crate::engine_control::error_message_in(lang, other),
     };

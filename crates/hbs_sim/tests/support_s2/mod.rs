@@ -100,7 +100,7 @@ pub fn outside_rating(world: &mut World, role: &str, member: &str, args: &[(&str
     let before = world.clone();
     let answer = call(world, role, member, args);
     assert!(
-        matches!(&answer, Ok(TwinReply::OutsideRating { detail }) if !detail.is_empty()),
+        matches!(&answer, Ok(TwinReply::OutsideRating { detail }) if !detail.english.is_empty()),
         "{role}.{member} {args:?} answered {answer:?}"
     );
     assert_eq!(*world, before, "{role}.{member} {args:?} changed the world");

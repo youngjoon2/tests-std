@@ -475,7 +475,7 @@ fn the_listed_profiles_are_read_beside_the_run_s_profile() {
     assert_eq!(
         load.lines_at(&format!("{}:4:22 ", case.shown(TEST))),
         [format!(
-            "{}:4:22 warning[dut-profile-unknown] DUT 프로필 `board_c`이 없다(이 이름의 프로필이 없다). 이 테스트는 이 줄의 다른 프로필로 돈다.",
+            "{}:4:22 warning[dut-profile-unknown] DUT 프로필 없음: `board_c`(이 이름의 프로필이 없다). 이 테스트는 이 줄의 다른 프로필로 돈다.",
             case.shown(TEST)
         )]
     );
@@ -642,7 +642,7 @@ fn the_model_an_ancestor_names_is_its_and_its_path_is_told_in_its_file() {
     assert_eq!(
         load.err.last(),
         Some(&format!(
-            "hbs: {}:3:7: 모델 경로 모델\\a.sim.toml를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
+            "hbs: {}:3:7: 쓸 수 없는 모델 경로 모델\\a.sim.toml: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
             case.shown(ancestor)
         ))
     );
@@ -688,7 +688,7 @@ fn the_procedure_file_is_read_and_given_to_the_plan() {
     assert_eq!(
         load.err.last(),
         Some(&format!(
-            "hbs: {}:3:14: 절차 파일 경로 절차\\a.hbt를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
+            "hbs: {}:3:14: 쓸 수 없는 절차 파일 경로 절차\\a.hbt: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
             case.shown(DUT)
         ))
     );
@@ -854,7 +854,7 @@ fn each_image_of_the_profile_has_its_fact() {
         fact(
             "form",
             ImageState::Unreadable {
-                detail: "경로 이미지\\a.bin를 쓸 수 없다".to_owned()
+                detail: "쓸 수 없는 경로 이미지\\a.bin".to_owned()
             }
         )
     );
@@ -1137,7 +1137,7 @@ fn each_registry_problem_row_shows_its_line() {
                     "schema = 1\n\n[type]\n\"acme.y\" = 1\n",
                 );
                 vec![Want::Is(
-                    "hbs: 타입 acme.y: 고정한 major 1를 낸 팩이 없다".to_owned(),
+                    "hbs: 타입 acme.y: 고정한 major를 낸 팩이 없다: 1".to_owned(),
                 )]
             }),
         ),
@@ -1202,7 +1202,7 @@ fn each_registry_problem_row_shows_its_line() {
                     &unit_type("u", "\n[unit.V]\ndimension = \"voltage\"\nfactor = \"1\"\n"),
                 );
                 vec![Want::Is(
-                    "hbs: 단위 V: 이미 있거나 팩 u가 함께 선언했다. 어느 쪽도 쓰지 않는다"
+                    "hbs: 단위 V: 이미 있거나 여러 팩이 함께 선언했다(u). 어느 쪽도 쓰지 않는다"
                         .to_owned(),
                 )]
             }),
@@ -1247,7 +1247,7 @@ fn each_registry_problem_row_shows_its_line() {
                 typed_pack(case, PRODUCT, "dup", fan);
                 typed_pack(case, PRODUCT, "dup.two", fan);
                 vec![Want::Is(
-                    "hbs: 타입 dup.t@1: 팩 dup, dup.two가 함께 선언했다. 어느 쪽도 쓰지 않는다"
+                    "hbs: 타입 dup.t@1: 여러 팩이 함께 선언했다(dup, dup.two). 어느 쪽도 쓰지 않는다"
                         .to_owned(),
                 )]
             }),
@@ -1279,7 +1279,7 @@ fn each_registry_problem_row_shows_its_line() {
                     )],
                 );
                 vec![Want::Is(
-                    "hbs: 명령 acme.x.off@1: 팩 acme, acme.x가 함께 선언했다. 어느 쪽도 쓰지 않는다"
+                    "hbs: 명령 acme.x.off@1: 여러 팩이 함께 선언했다(acme, acme.x). 어느 쪽도 쓰지 않는다"
                         .to_owned(),
                 )]
             }),
@@ -1654,7 +1654,7 @@ fn a0_of_run_checks_its_out_after_the_product_place_and_makes_it_absolute() {
     assert_eq!(
         err,
         format!(
-            "hbs: --out : 절대 경로로 만들지 못했다: {detail}
+            "hbs: --out : 절대 경로로 만들지 못했다: 운영체제 원문: {detail}
 "
         )
     );

@@ -19,11 +19,27 @@ struct Workspace {
 impl Workspace {
     fn new(root: &StoreRoot) -> Result<Self, CliError> {
         let parent = root.as_path().join("conformance-work");
-        fs::create_dir_all(&parent).map_err(|error| bad(&parent, error.to_string()))?;
+        fs::create_dir_all(&parent).map_err(|error| {
+            bad(
+                &parent,
+                super::os_words(
+                    hbs_schema::human_text!("Could not create the folder", "폴더를 만들지 못함"),
+                    &error,
+                ),
+            )
+        })?;
         super::unlinked(&parent)?;
         let serial = NEXT_WORK.fetch_add(1, Ordering::Relaxed);
         let folder = parent.join(format!("{}-{serial}", std::process::id()));
-        fs::create_dir(&folder).map_err(|error| bad(&folder, error.to_string()))?;
+        fs::create_dir(&folder).map_err(|error| {
+            bad(
+                &folder,
+                super::os_words(
+                    hbs_schema::human_text!("Could not create the folder", "폴더를 만들지 못함"),
+                    &error,
+                ),
+            )
+        })?;
         Ok(Self {
             folder,
             files: Vec::new(),
@@ -40,10 +56,25 @@ impl Workspace {
             .write(true)
             .create_new(true)
             .open(&path)
-            .map_err(|error| bad(&path, error.to_string()))?;
+            .map_err(|error| {
+                bad(
+                    &path,
+                    super::os_words(
+                        hbs_schema::human_text!("Could not create the file", "파일을 만들지 못함"),
+                        &error,
+                    ),
+                )
+            })?;
         self.files.push(path.clone());
-        file.write_all(bytes)
-            .map_err(|error| bad(&path, error.to_string()))?;
+        file.write_all(bytes).map_err(|error| {
+            bad(
+                &path,
+                super::os_words(
+                    hbs_schema::human_text!("Could not write the file", "파일에 쓰지 못함"),
+                    &error,
+                ),
+            )
+        })?;
         Ok(c::TwinInput {
             kind,
             digest: hbs_files::digest(bytes),
@@ -52,9 +83,25 @@ impl Workspace {
     }
     fn close(self) -> Result<(), CliError> {
         for path in &self.files {
-            fs::remove_file(path).map_err(|error| bad(path, error.to_string()))?;
+            fs::remove_file(path).map_err(|error| {
+                bad(
+                    path,
+                    super::os_words(
+                        hbs_schema::human_text!("Could not remove the file", "파일을 지우지 못함"),
+                        &error,
+                    ),
+                )
+            })?;
         }
-        fs::remove_dir(&self.folder).map_err(|error| bad(&self.folder, error.to_string()))
+        fs::remove_dir(&self.folder).map_err(|error| {
+            bad(
+                &self.folder,
+                super::os_words(
+                    hbs_schema::human_text!("Could not remove the folder", "폴더를 지우지 못함"),
+                    &error,
+                ),
+            )
+        })
     }
 }
 
@@ -90,7 +137,7 @@ fn run(
             // driver's name: why a pack has no peer is its template's and its contract's.
             hbs_schema::human_text!(
                 "{}: no independent conformance peer declared for the executable driver; its capabilities stay Declared: arming it on a bench needs a person's approval of unverified safety for the device, and no unattended permit takes it (HB-27)",
-                "{}: 실행 드라이버의 독립 적합성 상대 선언 없음. 능력 수준은 선언됨이고, 벤치에서 무장하려면 장비마다 확인하지 않은 안전을 사람이 승인해야 하며 무인 허가로는 무장되지 않는다(HB-27)",
+                "{}: 실행 드라이버의 독립 적합성 상대 선언 없음. 능력 수준은 선언됨이고, 벤치에서 무장하려면 장비마다 확인하지 않은 안전을 사람이 승인해야 하며 무인 실행 허가로는 무장되지 않는다(HB-27)",
                 driver.id.as_str()
             ),
         ));

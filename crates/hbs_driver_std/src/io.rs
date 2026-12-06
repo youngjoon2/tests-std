@@ -5,14 +5,14 @@ use crate::{
     config,
     load::Loaded,
 };
-use hbs_adapter::{DeviceError, DriverOutput, OutputSender};
-use hbs_schema::{Name, Value};
+use hbs_adapter::{AdapterError, DeviceError, DriverOutput, OutputSender};
+use hbs_schema::{Name, Value, human_text, language::LocalizedText};
 use hbs_transport::{Channel, TransportError, TransportErrorKind, memory::MemoryChannel};
 use hbs_wire::device::{self, ErrorKind, Outcome};
 use std::{
     sync::{
         Arc, Mutex,
-        mpsc::{self, Receiver, SyncSender},
+        mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError},
     },
     thread,
     time::{Duration, Instant},
@@ -20,17 +20,129 @@ use std::{
 
 pub const DEVICE_QUEUE_MAX: usize = 8;
 pub const SLICE: Duration = Duration::from_millis(10);
-pub fn error(kind: ErrorKind, detail: impl Into<String>) -> DeviceError {
-    DeviceError {
+
+/// A failure inside the driver: the closed kind, its words in both languages and the bytes
+/// received. It becomes the adapter's `DeviceError` only at the trait boundary ([`wire_text`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fault {
+    pub kind: ErrorKind,
+    pub detail: Option<LocalizedText>,
+    pub received: Option<Vec<u8>>,
+}
+
+/// The one place where the driver's words leave the process (UXR-L1). `hbs_adapter::DeviceError`,
+/// the wire's error detail, a health or safe reason, a log line and stderr carry one free text,
+/// so only the English half crosses, byte for byte as before the pairs. The Korean half stays
+/// here until the wire carries both; then this is the line that changes.
+pub fn wire_text(text: LocalizedText) -> String {
+    text.english
+}
+
+impl From<Fault> for DeviceError {
+    fn from(fault: Fault) -> Self {
+        DeviceError {
+            kind: fault.kind,
+            detail: fault.detail.map(wire_text),
+            received: fault.received,
+        }
+    }
+}
+
+/// A `DeviceError` the adapter runtime gave the driver (a refused output handoff). Its detail is
+/// the adapter's prose, one text of the named limit (`ux.md` 13.1): the English half keeps it as
+/// it is, the Korean half shows it behind the engine raw marker.
+impl From<DeviceError> for Fault {
+    fn from(error: DeviceError) -> Self {
+        Fault {
+            kind: error.kind,
+            detail: error
+                .detail
+                .map(|detail| human_text!("{detail}", "엔진 원문: {detail}")),
+            received: error.received,
+        }
+    }
+}
+
+impl Fault {
+    /// The failure as the adapter takes it.
+    pub fn wire(&self) -> DeviceError {
+        self.clone().into()
+    }
+
+    /// The whole failure in words, where the English half has always been the `Debug` form of
+    /// the adapter's `DeviceError` (records keep those bytes): the kind's spelling, the detail
+    /// and the received bytes.
+    pub fn summary(&self) -> LocalizedText {
+        let detail = self
+            .detail
+            .as_ref()
+            .map_or("세부 없음", |detail| detail.korean.as_str());
+        let mut korean = format!("`{}` 오류: {detail}", self.kind.as_str());
+        if let Some(received) = &self.received {
+            korean.push_str(&format!(" · 받은 바이트 {}", crate::format::hex(received)));
+        }
+        LocalizedText {
+            english: format!("{:?}", self.wire()),
+            korean,
+        }
+    }
+
+    /// The detail's words, or the words of no detail (`no detail` / `세부 없음`).
+    pub fn words(&self) -> LocalizedText {
+        self.detail
+            .clone()
+            .unwrap_or_else(|| human_text!("no detail", "세부 없음"))
+    }
+}
+
+/// The adapter runtime's own failure (its clock, its startup reply): the English half is the
+/// `Debug` form the driver has always written, the Korean half names the failure and shows the
+/// adapter's prose behind the engine raw marker and the system's behind the OS raw marker.
+pub fn adapter_words(error: &AdapterError) -> LocalizedText {
+    let korean = match error {
+        AdapterError::Clock { code, detail } => match code {
+            Some(code) => format!("어댑터 시계 실패: 코드 {code} · 운영체제 원문: {detail}"),
+            None => format!("어댑터 시계 실패 · 엔진 원문: {detail}"),
+        },
+        AdapterError::InvalidLimits => "어댑터 한도가 맞지 않음".to_owned(),
+        AdapterError::Protocol { detail } => {
+            format!("어댑터 프로토콜 실패 · 엔진 원문: {detail}")
+        }
+        AdapterError::Io { detail } => format!("어댑터 입출력 실패 · 엔진 원문: {detail}"),
+        AdapterError::Device(device) => format!(
+            "어댑터의 장비 오류 `{}` · 엔진 원문: {}",
+            device.kind.as_str(),
+            device.detail.as_deref().unwrap_or_default()
+        ),
+    };
+    LocalizedText {
+        english: format!("{error:?}"),
+        korean,
+    }
+}
+
+/// A value the wire codec refused: the English half keeps the `Debug` form records hold.
+pub fn wire_words(english: &str, korean: &str, fault: &hbs_wire::WireError) -> LocalizedText {
+    LocalizedText {
+        english: format!("{english}: {fault:?}"),
+        korean: format!(
+            "{korean}: {}",
+            fault.message_in(hbs_schema::language::Language::Korean)
+        ),
+    }
+}
+
+pub fn error(kind: ErrorKind, detail: LocalizedText) -> Fault {
+    Fault {
         kind,
-        detail: Some(detail.into()),
+        detail: Some(detail),
         received: None,
     }
 }
-pub fn rejected(detail: impl Into<String>) -> DeviceError {
+pub fn rejected(detail: LocalizedText) -> Fault {
     error(ErrorKind::Rejected, detail)
 }
-pub fn transport(error_value: TransportError, sent: bool, mut received: Vec<u8>) -> DeviceError {
+pub fn transport(error_value: TransportError, sent: bool, mut received: Vec<u8>) -> Fault {
     let report_received = if let TransportErrorKind::InvalidReport { bytes, .. }
     | TransportErrorKind::InterruptedReport { bytes, .. } =
         &error_value.kind
@@ -40,19 +152,19 @@ pub fn transport(error_value: TransportError, sent: bool, mut received: Vec<u8>)
     } else {
         false
     };
-    DeviceError {
+    // The English half is the transport error's `Debug` form, as records keep it.
+    let english = format!(
+        "{}: {:?}; transferred={}, header_sent={}",
+        error_value.operation, error_value.kind, error_value.transferred, error_value.header_sent
+    );
+    let korean = format!("통신 실패 · {}", error_value.description_in(true));
+    Fault {
         kind: if sent || error_value.transferred != 0 || error_value.header_sent {
             ErrorKind::OutcomeUnknown
         } else {
             ErrorKind::NotSent
         },
-        detail: Some(format!(
-            "{}: {:?}; transferred={}, header_sent={}",
-            error_value.operation,
-            error_value.kind,
-            error_value.transferred,
-            error_value.header_sent
-        )),
+        detail: Some(LocalizedText { english, korean }),
         received: (report_received || !received.is_empty()).then_some(received),
     }
 }
@@ -81,18 +193,20 @@ enum WriteState {
     Written,
 }
 impl SafeWrite {
-    fn transfer(
-        &self,
-        operation: impl FnOnce() -> Result<(), DeviceError>,
-    ) -> Result<(), DeviceError> {
-        let mut state = self
-            .0
-            .lock()
-            .map_err(|_| error(ErrorKind::Io, "safe transfer lock poisoned"))?;
+    fn transfer(&self, operation: impl FnOnce() -> Result<(), Fault>) -> Result<(), Fault> {
+        let mut state = self.0.lock().map_err(|_| {
+            error(
+                ErrorKind::Io,
+                human_text!("safe transfer lock poisoned", "안전 전송의 잠금이 훼손됨"),
+            )
+        })?;
         if !matches!(*state, WriteState::Pending) {
             return Err(error(
                 ErrorKind::NotSent,
-                "safe transfer is already settled",
+                human_text!(
+                    "safe transfer is already settled",
+                    "안전 전송이 이미 정해짐"
+                ),
             ));
         }
         let result = operation();
@@ -130,7 +244,7 @@ pub struct Job {
     pub work: Work,
     pub deadline: Instant,
     pub safety: bool,
-    pub reply: SyncSender<Result<Answer, DeviceError>>,
+    pub reply: SyncSender<Result<Answer, Fault>>,
 }
 pub struct Cancellation {
     pub call: Option<String>,
@@ -164,15 +278,10 @@ pub struct Handle {
     pub tunnel: Option<(device::TunnelAddress, Arc<Mutex<TunnelPeer>>)>,
 }
 impl Handle {
-    pub fn run(&self, work: Work, deadline: Instant, safety: bool) -> Result<Answer, DeviceError> {
+    pub fn run(&self, work: Work, deadline: Instant, safety: bool) -> Result<Answer, Fault> {
         self.submit(work, deadline, safety, None)
     }
-    pub fn run_call(
-        &self,
-        call: &str,
-        action: Action,
-        deadline: Instant,
-    ) -> Result<Answer, DeviceError> {
+    pub fn run_call(&self, call: &str, action: Action, deadline: Instant) -> Result<Answer, Fault> {
         self.begin(call)?;
         self.submit(Work::Exchange(action), deadline, false, Some(call.into()))
     }
@@ -182,7 +291,7 @@ impl Handle {
         deadline: Instant,
         safety: bool,
         call: Option<String>,
-    ) -> Result<Answer, DeviceError> {
+    ) -> Result<Answer, Fault> {
         let (reply, result) = mpsc::sync_channel(1);
         self.sender
             .try_send(Job {
@@ -192,30 +301,55 @@ impl Handle {
                 safety,
                 reply,
             })
-            .map_err(|e| error(ErrorKind::Io, format!("device queue: {e}")))?;
+            .map_err(|e| {
+                let korean = match &e {
+                    TrySendError::Full(_) => "장비 작업 큐가 가득 참",
+                    TrySendError::Disconnected(_) => "장비 작업 큐가 닫힘",
+                };
+                error(
+                    ErrorKind::Io,
+                    LocalizedText {
+                        english: format!("device queue: {e}"),
+                        korean: korean.to_owned(),
+                    },
+                )
+            })?;
         result
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .map_err(|e| {
+                let korean = match e {
+                    RecvTimeoutError::Timeout => "기한 안에 장비 작업의 완료를 받지 못함",
+                    RecvTimeoutError::Disconnected => "장비 작업이 완료를 알리지 않고 끝남",
+                };
                 error(
                     ErrorKind::OutcomeUnknown,
-                    format!("device worker completion: {e}"),
+                    LocalizedText {
+                        english: format!("device worker completion: {e}"),
+                        korean: korean.to_owned(),
+                    },
                 )
             })?
     }
-    fn begin(&self, call: &str) -> Result<(), DeviceError> {
+    fn cancellation_poisoned() -> Fault {
+        error(
+            ErrorKind::Io,
+            human_text!("cancellation lock poisoned", "취소 상태의 잠금이 훼손됨"),
+        )
+    }
+    fn begin(&self, call: &str) -> Result<(), Fault> {
         let mut state = self
             .cancellation
             .lock()
-            .map_err(|_| error(ErrorKind::Io, "cancellation lock poisoned"))?;
+            .map_err(|_| Self::cancellation_poisoned())?;
         state.call = Some(call.into());
         state.cancelled = false;
         Ok(())
     }
-    pub fn cancel(&self, call: &str) -> Result<(), DeviceError> {
+    pub fn cancel(&self, call: &str) -> Result<(), Fault> {
         let mut state = self
             .cancellation
             .lock()
-            .map_err(|_| error(ErrorKind::Io, "cancellation lock poisoned"))?;
+            .map_err(|_| Self::cancellation_poisoned())?;
         if state.call.as_deref() == Some(call) {
             state.cancelled = true;
         }
@@ -225,9 +359,9 @@ impl Handle {
 
 fn write_then_report(
     progress: Option<&SafeWrite>,
-    write: impl FnOnce() -> Result<(), DeviceError>,
-    report: impl FnOnce() -> Result<(), DeviceError>,
-) -> Result<(), DeviceError> {
+    write: impl FnOnce() -> Result<(), Fault>,
+    report: impl FnOnce() -> Result<(), Fault>,
+) -> Result<(), Fault> {
     match progress {
         Some(progress) => progress.transfer(write),
         None => write(),
@@ -241,7 +375,7 @@ pub struct Port {
     pub output: OutputSender,
 }
 impl Port {
-    pub fn write(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), DeviceError> {
+    pub fn write(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), Fault> {
         self.write_marked(bytes, deadline, None)
     }
     pub fn write_marked(
@@ -249,7 +383,7 @@ impl Port {
         bytes: &[u8],
         deadline: Instant,
         progress: Option<&SafeWrite>,
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), Fault> {
         let write = || {
             self.channel
                 .write_all(bytes, deadline)
@@ -260,7 +394,7 @@ impl Port {
                 // Drain exactly the successful write from the memory peer before publishing it.
                 let actual = peer
                     .lock()
-                    .map_err(|_| error(ErrorKind::Io, "tunnel lock poisoned"))?
+                    .map_err(|_| tunnel_poisoned())?
                     .output(bytes.len(), deadline)
                     .map_err(|e| transport(e, true, Vec::new()))?;
                 self.output
@@ -274,6 +408,13 @@ impl Port {
     }
 }
 
+pub fn tunnel_poisoned() -> Fault {
+    error(
+        ErrorKind::Io,
+        human_text!("tunnel lock poisoned", "터널의 잠금이 훼손됨"),
+    )
+}
+
 pub fn start(
     config: config::Address,
     loaded: Arc<Loaded>,
@@ -281,7 +422,7 @@ pub fn start(
     target: Vec<(Name, Value)>,
     output: OutputSender,
     deadline: Instant,
-) -> Result<(Arc<Handle>, Option<device::ControlLines>), DeviceError> {
+) -> Result<(Arc<Handle>, Option<device::ControlLines>), Fault> {
     let (mut channel, tunnel): (Box<dyn Channel>, _) = match config {
         config::Address::Physical(address, settings) => (
             hbs_transport::open(address, settings, deadline)
@@ -340,7 +481,15 @@ pub fn start(
         .spawn(move || {
             crate::worker::Worker::new(port, loaded, unit, target, cancellation, receiver).serve();
         })
-        .map_err(|e| error(ErrorKind::Io, format!("device worker: {e}")))?;
+        .map_err(|e| {
+            error(
+                ErrorKind::Io,
+                human_text!(
+                    "device worker: {e}",
+                    "장비 작업 스레드를 띄우지 못함 · 운영체제 원문: {e}"
+                ),
+            )
+        })?;
     Ok((handle, lines))
 }
 
@@ -385,7 +534,10 @@ mod safe_write_tests {
                             if full {
                                 Ok(())
                             } else {
-                                Err(error(ErrorKind::OutcomeUnknown, "partial write"))
+                                Err(error(
+                                    ErrorKind::OutcomeUnknown,
+                                    human_text!("partial write", "일부만 씀"),
+                                ))
                             }
                         },
                         || Ok(()),
@@ -428,11 +580,17 @@ mod safe_write_tests {
                 let mut actual = [0; 3];
                 peer.read_exact(&mut actual, deadline).unwrap();
                 assert_eq!(&actual, b"OFF");
-                Err(error(ErrorKind::Io, "tunnel output disconnected"))
+                Err(error(
+                    ErrorKind::Io,
+                    human_text!("tunnel output disconnected", "터널 출력이 끊김"),
+                ))
             },
         )
         .unwrap_err();
-        assert_eq!(failed.detail.as_deref(), Some("tunnel output disconnected"));
+        assert_eq!(
+            failed.wire().detail.as_deref(),
+            Some("tunnel output disconnected")
+        );
         assert!(progress.settle());
     }
 }

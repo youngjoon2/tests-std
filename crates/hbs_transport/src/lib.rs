@@ -8,6 +8,7 @@ mod platform;
 mod serial;
 #[cfg(windows)]
 pub mod t32;
+pub mod words;
 
 use std::time::Instant;
 

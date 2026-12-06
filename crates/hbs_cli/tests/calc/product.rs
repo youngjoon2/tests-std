@@ -196,11 +196,11 @@ fn a_hand_case_the_program_does_not_answer_fails_with_the_reason() {
     assert_eq!(hand.len(), 31, "{lines:#?}");
     assert_eq!(
         hand[0],
-        "calc.diff@1 사례 1 실패 · 출력 value: \"101\" mV을 기대했으나 명령은 \"100\" mV로 답했다"
+        "calc.diff@1 사례 1 실패 · 출력 value: 기대 \"101\" mV, 명령의 답: \"100\" mV"
     );
     assert_eq!(
         hand[10],
-        "calc.ratio@1 사례 11 실패 · failed · overflow을 기대했으나 명령은 failed · division_by_zero로 답했다"
+        "calc.ratio@1 사례 11 실패 · 기대: failed · overflow, 명령의 답: failed · division_by_zero"
     );
     let passed = hand.iter().filter(|line| line.ends_with(" 통과")).count();
     assert_eq!(passed, 29, "{lines:#?}");

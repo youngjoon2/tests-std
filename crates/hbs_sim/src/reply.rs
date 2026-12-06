@@ -1,6 +1,6 @@
 //! What a twin answers to one call.
 
-use hbs_schema::{Name, Origin, Value};
+use hbs_schema::{Name, Origin, Value, language::LocalizedText};
 
 /// One value a twin gives for one field of a reading.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,15 +36,16 @@ pub enum TwinReply {
     Unsupported,
     /// The twin refused the call: its arguments do not fit what the member declares, or a
     /// delay of a `later` block is not a duration above zero in whole nanoseconds. Nothing
-    /// changed. `detail` is a text for people; its wording is not part of the contract.
-    Rejected { detail: String },
+    /// changed. `detail` is a text for people in both languages (product text, `ux.md` 13.1);
+    /// its wording is not part of the contract.
+    Rejected { detail: LocalizedText },
     /// The twin, as the device, refused the call: a rated argument is outside the twin's own
     /// rating (`twin.rating`, description document 5.5, item 2). Nothing changed. Unlike
     /// `Rejected` the arguments fit what the member declares: this is the device's refusal,
     /// which a host carries as one (contract 29e: `outcome` `rejected`, the record's
-    /// `device_rejected`). `detail` is a text for people; its wording is not part of the
-    /// contract.
-    OutsideRating { detail: String },
+    /// `device_rejected`). `detail` is a text for people in both languages; its wording is not
+    /// part of the contract.
+    OutsideRating { detail: LocalizedText },
     /// The twin, as the device, refused the call because a fault of the world's fault plan is
     /// at it ([`FaultKind::Reject`](crate::FaultKind::Reject), description document 28.4): the
     /// call was not carried out. A host carries it as the device's refusal, as it carries

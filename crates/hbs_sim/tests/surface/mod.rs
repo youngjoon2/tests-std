@@ -74,14 +74,14 @@ fn the_fields_of_a_role_and_of_a_value_are_public() {
 fn the_answers_are_told_apart() {
     let done = TwinReply::Done { values: Vec::new() };
     let rejected = TwinReply::Rejected {
-        detail: String::from("limit"),
+        detail: hbs_schema::human_text!("limit", "한계"),
     };
     assert_ne!(done, TwinReply::Unsupported);
     assert_ne!(rejected, TwinReply::Unsupported);
     assert_ne!(
         rejected,
         TwinReply::Rejected {
-            detail: String::from("voltage"),
+            detail: hbs_schema::human_text!("voltage", "전압"),
         }
     );
 }

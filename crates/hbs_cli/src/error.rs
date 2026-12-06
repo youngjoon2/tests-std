@@ -19,8 +19,9 @@ use hbs_wire::WireError;
 /// There is no `Display`: the text a user sees is the table of the description document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CliError {
+    /// Two pack files offer one command group (`hbs_plan::ReachError`): why, in both languages.
     GroupReach {
-        detail: String,
+        detail: hbs_schema::language::LocalizedText,
     },
     BenchRequest(hbs_wire::control::ErrorKind, Option<String>),
     MachineHost {
@@ -29,8 +30,10 @@ pub enum CliError {
     },
     Machine(Box<hbs_machine_store::read::StoreError>),
     Link(hbs_link::LinkError),
+    /// A fault of the engine's control channel or of its own workers: why, in both languages.
+    /// A `usage` refusal on the wire carries the English words as its detail.
     Control {
-        detail: String,
+        words: hbs_schema::language::LocalizedText,
     },
     /// A run suite's start that is not the suite's run (ADR 0058, `hbs_cli.md` 「엔진 제어의
     /// 묶음 시작」): `detail` is the spelling of the refusal `usage` (`suite_selection`,
@@ -67,9 +70,11 @@ pub enum CliError {
         expected: hbs_schema::Digest,
         actual: hbs_schema::Digest,
     },
+    /// An option of the command line the run cannot take: its spelling and why, in both
+    /// languages.
     RunOption {
         option: &'static str,
-        detail: String,
+        detail: hbs_schema::language::LocalizedText,
     },
     /// A start at real speed of a run whose record would not be the one at virtual speed
     /// (FX-START, `hbs_cli.md` "엔진 제어의 시작"): why, in both languages. No run folder.

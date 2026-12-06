@@ -105,7 +105,7 @@ impl Report {
 /// A channel `prepare` could not plan, with the line that says so and its cause.
 struct Skipped {
     key: m::ChannelKey,
-    line: String,
+    line: LocalizedText,
     cause: LocalizedText,
 }
 
@@ -174,7 +174,7 @@ impl Ready<'_> {
             }
             match self.host.link.next(remain).map_err(CliError::Link)? {
                 Some(LinkEvent::Diagnostic { bytes, .. }) => {
-                    err.write_all(&bytes).map_err(|e| error(e.to_string()))?
+                    err.write_all(&bytes).map_err(|e| super::not_written(&e))?
                 }
                 Some(LinkEvent::Device {
                     input: Input::Safety(input),
@@ -186,7 +186,7 @@ impl Ready<'_> {
                         ..
                     } => break channels,
                     SafetyInput::Safed { outcome, .. } => {
-                        return Err(error(crate::text::exchange_error(&outcome)));
+                        return Err(error(crate::text::exchange_error_text(&outcome)));
                     }
                     _ => {
                         return Err(error(hbs_schema::human_text!(
@@ -576,7 +576,7 @@ pub(crate) fn recover(
             Ok(device) => {
                 for skip in &skipped {
                     confirmed = false;
-                    line(out, &skip.line)?;
+                    line(out, skip.line.text(crate::presentation::language()))?;
                     report.channel(&skip.key, None, false, None, Some(skip.cause.clone()));
                 }
                 ready.push(device);
@@ -891,13 +891,13 @@ fn prepare<'a>(
                 Err(e) => {
                     skipped.push(Skipped {
                         key: key.clone(),
-                        line: crate::console_format!(
-                            "{} {} {}: Unavailable ({})",
+                        line: hbs_schema::human_text!(
+                            |lang| "{} {} {}: Unavailable ({})",
                             "{} {} {}: 쓸 수 없음({})",
                             device.name.as_str(),
                             key.endpoint.as_str(),
                             key.channel,
-                            crate::text::bench_error(&e)
+                            crate::text::bench_error_in(lang, &e)
                         ),
                         cause: localized(&e),
                     });
@@ -938,13 +938,13 @@ fn prepare<'a>(
             }
         }
         if actions.is_empty() {
-            return Err(error(
+            return Err(error(LocalizedText::render(|lang| {
                 skipped
                     .iter()
-                    .map(|skip| skip.line.as_str())
+                    .map(|skip| skip.line.text(lang))
                     .collect::<Vec<_>>()
-                    .join("\n"),
-            ));
+                    .join("\n")
+            })));
         }
         actions.sort_by_key(|(order, _)| *order);
         if actions.windows(2).any(|pair| pair[0].0 == pair[1].0) {
@@ -980,9 +980,9 @@ fn prepare<'a>(
         let stored = reply::stored(&message, plan.revision);
         if stored != ExchangeOutcome::Done {
             return Err(error(hbs_schema::human_text!(
-                "Store safety plan: {}",
+                |lang| "Store safety plan: {}",
                 "안전 계획 저장: {}",
-                crate::text::exchange_error(&stored)
+                crate::text::exchange_error_in(lang, &stored)
             )));
         }
         host.link

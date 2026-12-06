@@ -333,12 +333,12 @@ fn a_suite_that_declares_its_profiles_runs_each_and_takes_no_other() {
                 "--out",
                 "refused-runs",
             ],
-            "hbs: 묶음 suites/both.suite.toml이 DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다",
+            "hbs: 묶음 suites/both.suite.toml: DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다",
             "hbs: suite suites/both.suite.toml declares its DUT profiles; do not also give --dut",
         ),
         (
             &["plan", "--suite", "suites/both.suite.toml"],
-            "hbs: 묶음 suites/both.suite.toml이 DUT 프로필 2개를 선언했다. 이 명령은 프로필 하나를 받는다",
+            "hbs: 묶음 suites/both.suite.toml: DUT 프로필 2개를 선언했다. 이 명령은 프로필 하나를 받는다",
             "hbs: suite suites/both.suite.toml declares 2 DUT profiles; this command takes one profile",
         ),
         (
@@ -353,7 +353,7 @@ fn a_suite_that_declares_its_profiles_runs_each_and_takes_no_other() {
                 "--out",
                 "refused-runs",
             ],
-            "hbs: 묶음 suites/both.suite.toml이 DUT 프로필 2개를 선언했다. 이 명령은 프로필 하나를 받는다",
+            "hbs: 묶음 suites/both.suite.toml: DUT 프로필 2개를 선언했다. 이 명령은 프로필 하나를 받는다",
             "hbs: suite suites/both.suite.toml declares 2 DUT profiles; this command takes one profile",
         ),
     ];

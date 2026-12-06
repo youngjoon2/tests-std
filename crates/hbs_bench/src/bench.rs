@@ -148,7 +148,7 @@ fn schema(found: &mut Findings, value: &TreeValue, place: &str) {
             BenchKind::SchemaUnknown,
             value.range,
             format!("{place}: Unknown schema version. Supported versions: 1, 2."),
-            format!("{place}: 이 판이 모르는 스키마 번호다. 아는 번호는 1, 2이다"),
+            format!("{place}: 이 판이 모르는 스키마 번호다. 아는 번호: 1, 2"),
         ),
         _ => found.add(BenchKind::ValueType, value.range, place),
     }

@@ -107,7 +107,8 @@ fn lexical_detail(token: &str) -> hbs_schema::language::LocalizedText {
         ),
         "multiline cell" => hbs_schema::human_text!("multiline cell", "여러 줄 셀"),
         "surrounding whitespace" => hbs_schema::human_text!("surrounding whitespace", "둘레 공백"),
-        field => field.into(),
+        // A column name of the header (`Command`): a spelling, one form in both languages.
+        field => hbs_schema::human_text!("{0}", "{0}", field),
     }
 }
 
@@ -127,8 +128,13 @@ fn header_of(cells: &[String]) -> Result<TimeHeader, hbs_schema::language::Local
     } else if both_times(cells.iter().map(String::as_str)) {
         Err(both())
     } else {
-        Err(HEADER.into())
+        Err(header_detail())
     }
+}
+/// The header the conversion takes, as the detail of a refused header: a spelling, one form in
+/// both languages.
+fn header_detail() -> hbs_schema::language::LocalizedText {
+    hbs_schema::human_text!("{0}", "{0}", HEADER)
 }
 fn both_times<'a>(cells: impl Iterator<Item = &'a str> + Clone) -> bool {
     cells.clone().any(|c| c == "WindowTime") && cells.into_iter().any(|c| c == "Timeout")
@@ -202,7 +208,7 @@ pub(super) fn read(text: &str) -> (Vec<Row<'_>>, Vec<Refusal>) {
         }
     }
     if !header {
-        errors.push(Refusal::new(1, "", Reason::Syntax, HEADER))
+        errors.push(Refusal::new(1, "", Reason::Syntax, header_detail()))
     }
     (rows, errors)
 }

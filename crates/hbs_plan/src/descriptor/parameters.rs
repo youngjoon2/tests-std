@@ -23,7 +23,10 @@ impl Check {
             let value_type = match read_type_word(&schema.type_word.value, units) {
                 Ok(value) => value,
                 Err(kind) => {
-                    self.bad(schema.type_word.range, kind.as_str().into());
+                    self.bad(
+                        schema.type_word.range,
+                        hbs_schema::human_text!("{0}", "{0}", kind.as_str()),
+                    );
                     continue;
                 }
             };
@@ -36,7 +39,10 @@ impl Check {
                 Ok(value) => value,
                 Err(kind) => {
                     if let Some(value) = &schema.range {
-                        self.bad(value.range, kind.as_str().into());
+                        self.bad(
+                            value.range,
+                            hbs_schema::human_text!("{0}", "{0}", kind.as_str()),
+                        );
                     }
                     continue;
                 }
@@ -55,7 +61,10 @@ impl Check {
                 Ok(value) => value,
                 Err(kind) => {
                     if let Some(value) = &schema.default {
-                        self.bad(value.range, kind.as_str().into());
+                        self.bad(
+                            value.range,
+                            hbs_schema::human_text!("{0}", "{0}", kind.as_str()),
+                        );
                     }
                     continue;
                 }

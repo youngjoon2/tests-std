@@ -383,7 +383,10 @@ fn a_greeting_that_does_not_come_and_whose_fault_cannot_be_stored_sends_nothing_
     assert_eq!(
         said[1..],
         [
-            format!("hbs: {}: 쓰지 못했다: {detail}", record.display()),
+            format!(
+                "hbs: {}: 쓰지 못했다: 엔진 원문: {detail}",
+                record.display()
+            ),
             format!("hbs: 기록이 미완이다: {}", ran.folder().display()),
         ]
     );

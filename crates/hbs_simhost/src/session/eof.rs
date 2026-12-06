@@ -1,8 +1,13 @@
 //! Stored safety plans after either stdin EOF or any transport failure (29.1).
+//!
+//! The words of a line are the contract's (29.2) and stay as they are; only the reason text in
+//! it is a pair, whose English half the line carries ([`text::on_console`]).
 
 use super::Session;
 use crate::safety::{self, Journal};
-use hbs_schema::Name;
+use crate::text;
+use hbs_schema::language::LocalizedText;
+use hbs_schema::{Name, human_text};
 use hbs_sim::{SimError, TwinReply};
 
 impl Session {
@@ -40,13 +45,18 @@ impl Session {
                 .and_then(|verb| verb.confirmed_by.clone());
             let reply = self.eof_invoke(&role_name, &target);
             let result = match safety::reason(&reply) {
-                Some((kind, detail)) => format!("not commanded ({}): {detail}", kind.as_str()),
+                Some((kind, detail)) => format!(
+                    "not commanded ({}): {}",
+                    kind.as_str(),
+                    text::on_console(&detail)
+                ),
                 None => {
                     let mut result = "commanded".to_owned();
                     if let Some(reading) = confirmation {
                         let reply = self.eof_invoke(&role_name, &reading);
-                        let read = read_text(reply)
-                            .unwrap_or_else(|detail| format!("not read ({detail})"));
+                        let read = read_text(reply).unwrap_or_else(|detail| {
+                            format!("not read ({})", text::on_console(&detail))
+                        });
                         result.push_str(&format!("; {}: {read}", reading.as_str()));
                     }
                     result
@@ -69,7 +79,7 @@ impl Session {
     }
 }
 
-fn read_text(reply: Result<TwinReply, SimError>) -> Result<String, String> {
+fn read_text(reply: Result<TwinReply, SimError>) -> Result<String, LocalizedText> {
     match reply {
         Ok(TwinReply::Done { values }) => values
             .iter()
@@ -80,7 +90,7 @@ fn read_text(reply: Result<TwinReply, SimError>) -> Result<String, String> {
             .map(|fields| fields.join(", ")),
         other => match safety::reason(&other) {
             Some((_, detail)) => Err(detail),
-            None => Err("the read has no answer".to_owned()),
+            None => Err(human_text!("the read has no answer", "읽기에 답이 없음")),
         },
     }
 }

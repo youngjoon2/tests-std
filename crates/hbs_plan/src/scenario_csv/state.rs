@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use hbs_catalog::{Registry, SafeDecl};
-use hbs_schema::{Name, TypeId, language::Language};
+use hbs_schema::{Name, TypeId};
 
 use super::{Problem, Reason, Refusal};
 
@@ -25,12 +25,18 @@ impl Effect {
         member: &Name,
         role: &Name,
     ) -> Result<Effect, Problem> {
-        let device = registry
-            .type_by_id(device)
-            .ok_or_else(|| (Reason::Unresolved, member.as_str().into()))?;
-        let verb = device
-            .verb(member)
-            .ok_or_else(|| (Reason::Unresolved, member.as_str().into()))?;
+        let device = registry.type_by_id(device).ok_or_else(|| {
+            (
+                Reason::Unresolved,
+                hbs_schema::language::LocalizedText::raw(member.as_str().to_owned()),
+            )
+        })?;
+        let verb = device.verb(member).ok_or_else(|| {
+            (
+                Reason::Unresolved,
+                hbs_schema::language::LocalizedText::raw(member.as_str().to_owned()),
+            )
+        })?;
         let holds = if let Some(release) = &verb.released_by {
             Some(release.clone())
         } else if verb.pair.is_some() {
@@ -39,7 +45,12 @@ impl Effect {
                 SafeDecl::ByRole { .. } => {
                     return Err((
                         Reason::Unresolved,
-                        format!("{}.{}", role.as_str(), verb.name.as_str()).into(),
+                        hbs_schema::human_text!(
+                            "{0}.{1}",
+                            "{0}.{1}",
+                            role.as_str(),
+                            verb.name.as_str()
+                        ),
                     ));
                 }
                 _ => None,
@@ -71,13 +82,12 @@ impl Holdings {
             return;
         };
         let command = format!("{}.{}", effect.role.as_str(), release.as_str());
-        let mut refusal = Refusal::new(
+        let refusal = Refusal::new(
             line,
             original,
             Reason::Structure,
-            format!("scope ends before {command}"),
+            hbs_schema::human_text!("scope ends before {command}", "{command} 전에 범위가 끝남"),
         );
-        refusal.translated = Some((Language::Korean, format!("{command} 전에 범위가 끝남")));
         self.by_release
             .entry((effect.role, release))
             .or_default()

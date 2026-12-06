@@ -860,10 +860,16 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
                     path: Some("tests/없는 테스트.hbt".into()),
                     detail: gone.clone(),
                 },
-                message: format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: {gone}"),
+                message: format!(
+                    "hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: 운영체제 원문: {gone}"
+                ),
                 words: Some(Box::new(c::ErrorReason {
-                    english: format!("hbs: tests/없는 테스트.hbt: could not read file: {gone}"),
-                    korean: format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: {gone}"),
+                    english: format!(
+                        "hbs: tests/없는 테스트.hbt: could not read file: OS raw text: {gone}"
+                    ),
+                    korean: format!(
+                        "hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: 운영체제 원문: {gone}"
+                    ),
                 })),
             }),
             "{language:?}"
@@ -967,14 +973,14 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
         // rejection (`run_bridge.rs`, FX-CLI3 request 2, FX-GEN2).
         let (load_line, credit_line) = if language == Some("ko") {
             (
-                format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: {gone}\n"),
+                format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: 운영체제 원문: {gone}\n"),
                 format!(
                     "hbs: 엔진 제어: 쓸 수 없음(params가 이 메서드의 몸이 아니다: 멤버의 꼴이 다르다: run: {credit})\n"
                 ),
             )
         } else {
             (
-                format!("hbs: tests/없는 테스트.hbt: could not read file: {gone}\n"),
+                format!("hbs: tests/없는 테스트.hbt: could not read file: OS raw text: {gone}\n"),
                 format!(
                     "hbs: Engine control: Unavailable (the params are not the body of this method: Invalid member type: run: {credit})\n"
                 ),

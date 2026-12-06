@@ -75,8 +75,9 @@ fn register_quantities_spell_and_read_exactly_the_hand_bytes_and_refuse_the_rest
                 counts[1] += 1;
             }
             ["refuse", _, value, cause] => {
-                let refused =
-                    format::spell(&Value::Quantity(quantity(value)), &format).unwrap_err();
+                let refused = format::spell(&Value::Quantity(quantity(value)), &format)
+                    .unwrap_err()
+                    .english;
                 let expected = match cause {
                     "range" => "outside the register range",
                     "step" => "no whole number of register steps",
@@ -87,8 +88,9 @@ fn register_quantities_spell_and_read_exactly_the_hand_bytes_and_refuse_the_rest
                 counts[2] += 1;
             }
             ["width", _, wire] => {
-                let refused =
-                    format::parse(&digits(wire), &format, &kind, &[], &units).unwrap_err();
+                let refused = format::parse(&digits(wire), &format, &kind, &[], &units)
+                    .unwrap_err()
+                    .english;
                 assert!(refused.contains("register width"), "{line}: {refused}");
                 counts[3] += 1;
             }
@@ -140,6 +142,7 @@ fn a_register_format_carries_only_a_quantity_and_only_a_consistent_declaration()
         assert!(
             format::spell(&value, &format)
                 .unwrap_err()
+                .english
                 .contains("inconsistent register declaration")
         );
         assert!(format::parse("04d2", &format, &value_type(&value), &[], &units).is_err());
@@ -178,8 +181,9 @@ fn integer_registers_spell_and_read_exactly_the_hand_bytes_and_refuse_the_rest()
                 counts[0] += 1;
             }
             ["refuse", _, value] => {
-                let refused =
-                    format::spell(&Value::Int(value.parse().unwrap()), &format).unwrap_err();
+                let refused = format::spell(&Value::Int(value.parse().unwrap()), &format)
+                    .unwrap_err()
+                    .english;
                 assert!(
                     refused.contains("outside the register range"),
                     "{line}: {refused}"
@@ -188,7 +192,8 @@ fn integer_registers_spell_and_read_exactly_the_hand_bytes_and_refuse_the_rest()
             }
             ["width", _, wire] => {
                 let refused = format::parse(&digits(wire), &format, &ValueType::Int, &[], &units)
-                    .unwrap_err();
+                    .unwrap_err()
+                    .english;
                 assert!(refused.contains("register width"), "{line}: {refused}");
                 counts[2] += 1;
             }
@@ -222,6 +227,7 @@ fn integer_registers_spell_and_read_exactly_the_hand_bytes_and_refuse_the_rest()
     assert!(
         format::spell(&Value::Int(1), &wrong)
             .unwrap_err()
+            .english
             .contains("inconsistent register declaration")
     );
     assert!(format::parse("0001", &wrong, &ValueType::Int, &[], &units).is_err());
@@ -246,6 +252,7 @@ fn an_integer_register_sits_at_its_fixed_width_in_a_whole_binary_template_only()
     assert!(
         template::send(&exchange.query, &values, false)
             .unwrap_err()
+            .english
             .contains("binary framing")
     );
     let fields = [(name("n"), ValueType::Int), (name("m"), ValueType::Int)];
@@ -292,6 +299,7 @@ fn whole_binary_templates_place_each_register_at_its_fixed_width() {
     assert!(
         template::send(set, &values, false)
             .unwrap_err()
+            .english
             .contains("binary framing")
     );
     let setpoint = &desc
@@ -323,6 +331,7 @@ fn whole_binary_templates_place_each_register_at_its_fixed_width() {
     assert!(
         template::reply(setpoint, &reply, &fields, &[], &units, false)
             .unwrap_err()
+            .english
             .contains("binary framing")
     );
 }

@@ -1,12 +1,17 @@
 use super::*;
 use crate::template::TemplatePart;
+use hbs_schema::human_text;
 
 impl Reader<'_> {
     pub(super) fn simulation(&mut self, value: &TreeValue) -> Option<SimTable> {
         let table = self.table(value)?;
         // Other keys here are request templates, not an open-ended extension dictionary.
         if table.get("state").is_none() {
-            self.add(DescriptorKind::KeyMissing, table.range, "sim needs state");
+            self.add(
+                DescriptorKind::KeyMissing,
+                table.range,
+                human_text!("sim needs state", "`sim` 표에는 `state` 키가 필요함"),
+            );
         }
         let per_channel = table
             .get("per_channel")
@@ -49,7 +54,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyMissing,
                     table.range,
-                    "sim rule needs set or reply",
+                    human_text!(
+                        "sim rule needs set or reply",
+                        "`sim` 규칙에는 `set`, `reply` 가운데 하나가 필요함"
+                    ),
                 );
             }
             let mut set = Vec::new();
@@ -75,7 +83,10 @@ impl Reader<'_> {
                                 self.add(
                                     DescriptorKind::ValueType,
                                     source.value.range,
-                                    "capture needs a name",
+                                    human_text!(
+                                        "capture needs a name",
+                                        "`capture` 값은 이름이어야 함"
+                                    ),
                                 );
                             }
                         }
@@ -89,11 +100,21 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::KeyUnknown,
                         key.range,
-                        "capture sets undeclared sim state",
+                        human_text!(
+                            "capture sets undeclared sim state",
+                            "캡처가 선언되지 않은 `sim` 상태를 정함"
+                        ),
                     );
                 }
                 if request.as_ref().is_some_and(|request| !request.parts.iter().any(|part| matches!(&part.value, TemplatePart::Placeholder { name, .. } if name == &capture.value))) {
-                    self.add(DescriptorKind::TemplateType, capture.range, "capture is absent from this request");
+                    self.add(
+                        DescriptorKind::TemplateType,
+                        capture.range,
+                        human_text!(
+                            "capture is absent from this request",
+                            "이 요청에 없는 캡처"
+                        ),
+                    );
                 }
             }
             for (key, value) in &set {
@@ -101,7 +122,10 @@ impl Reader<'_> {
                     None => self.add(
                         DescriptorKind::KeyUnknown,
                         key.range,
-                        "set names an undeclared sim state",
+                        human_text!(
+                            "set names an undeclared sim state",
+                            "`set` 키가 선언되지 않은 `sim` 상태를 가리킴"
+                        ),
                     ),
                     Some((_, held))
                         if std::mem::discriminant(&held.value)
@@ -110,7 +134,10 @@ impl Reader<'_> {
                         self.add(
                             DescriptorKind::ValueType,
                             value.range,
-                            "set changes the declared state value kind",
+                            human_text!(
+                                "set changes the declared state value kind",
+                                "`set` 키가 선언된 상태 값의 종류를 바꿈"
+                            ),
                         )
                     }
                     _ => {}
@@ -126,7 +153,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     table.range,
-                    "reply_cases excludes reply and map",
+                    human_text!(
+                        "reply_cases excludes reply and map",
+                        "`reply_cases` 키는 `reply`, `map` 키와 함께 쓸 수 없음"
+                    ),
                 );
             }
             let map = self.map(
@@ -151,13 +181,19 @@ impl Reader<'_> {
                             self.add(
                                 DescriptorKind::TemplateType,
                                 reply.range,
-                                "sim reply needs a declared state or request capture",
+                                human_text!(
+                                    "sim reply needs a declared state or request capture",
+                                    "`sim` 답에는 선언된 상태나 요청의 캡처가 필요함"
+                                ),
                             );
                         } else if in_state && in_request {
                             self.add(
                                 DescriptorKind::TemplateType,
                                 reply.range,
-                                "sim reply name has two sources",
+                                human_text!(
+                                    "sim reply name has two sources",
+                                    "`sim` 답의 이름이 두 곳에서 옴"
+                                ),
                             );
                         }
                     }
@@ -195,7 +231,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::ValueType,
                 entry.value.range,
-                "reply_cases state needs a name",
+                human_text!(
+                    "reply_cases state needs a name",
+                    "`reply_cases`의 `state` 값은 이름이어야 함"
+                ),
             );
             return None;
         };
@@ -206,7 +245,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::TemplateType,
                 entry.value.range,
-                "reply_cases selects declared text state",
+                human_text!(
+                    "reply_cases selects declared text state",
+                    "`reply_cases` 키는 선언된 글 상태를 골라야 함"
+                ),
             );
         }
         let values = self.table(&table.get("values")?.value)?;
@@ -214,7 +256,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::KeyMissing,
                 values.range,
-                "reply_cases needs branches",
+                human_text!(
+                    "reply_cases needs branches",
+                    "`reply_cases` 키에는 갈래가 필요함"
+                ),
             );
         }
         let mut cases = Vec::new();

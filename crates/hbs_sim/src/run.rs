@@ -680,8 +680,9 @@ impl Setup {
             let after = self.required(standing, twin, &later.after, args, &entry.verb)?;
             let Some(after) = delay(&after) else {
                 return Ok(TwinReply::Rejected {
-                    detail: format!(
-                        "the delay of `{}` must be above zero and a whole number of ns",
+                    detail: hbs_schema::human_text!(
+                        "the delay of `{0}` must be above zero and a whole number of ns",
+                        "`{0}`의 지연은 0보다 크고 ns의 정수배여야 한다",
                         entry.verb.as_str()
                     ),
                 });

@@ -209,3 +209,30 @@ pub fn toml(bytes: &[u8]) -> Tree {
         ),
     }
 }
+
+/// English prose left in a Korean text (`ux.md` 13.1, package UXR-L1): the first two words in a
+/// row, each of two or more ASCII letters only, separated by a space, in the part before the raw
+/// marker (`원문:`, after which the words are the outside's own) and outside backticked and
+/// quoted spans. Paths and other values a caller knows are removed by the caller (`values`).
+pub fn english_prose(korean: &str, values: &[&str]) -> Option<String> {
+    let mut text = korean.split("원문:").next().unwrap_or(korean).to_owned();
+    for value in values {
+        text = text.replace(value, " ");
+    }
+    let mut kept = String::new();
+    let mut open: Option<char> = None;
+    for c in text.chars() {
+        match open {
+            Some(close) if c == close => open = None,
+            Some(_) => {}
+            None if matches!(c, '`' | '"' | '\'') => open = Some(c),
+            None => kept.push(c),
+        }
+    }
+    let word = |token: &str| token.len() >= 2 && token.chars().all(|c| c.is_ascii_alphabetic());
+    let tokens: Vec<&str> = kept.split(' ').collect();
+    tokens
+        .windows(2)
+        .find(|pair| word(pair[0]) && word(pair[1]))
+        .map(|pair| format!("{} {}", pair[0], pair[1]))
+}

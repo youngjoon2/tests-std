@@ -1653,7 +1653,7 @@ pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                
 | `repeat` | 반복 | 본문을 정한 횟수만큼 반복한다 | 6.6, 6.8 |
 | `for` | 값마다 반복 | for each로 나열한 값마다 본문을 반복한다 | 6.6, 6.8 |
 | `in` | 값 줄 | for each의 값을 나눠 쓰는 줄이다 | 6.8 |
-| `ask` | 사람에게 묻기 | 사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다 | 6.6, 6.7 |
+| `ask` | 사람에게 묻기 | 사람에게 묻고 답을 기다린다. 예이면 통과, 아니요이면 실패다 | 6.6, 6.7 |
 | `operator` | 사람의 단계 | 사람에게 지시를 보이고 확인할 때까지 기다린 뒤 다음 줄로 간다 | 6.6 |
 
 **시험**(`tests/keywords`). 근거 시험: 위 표의 줄을 이 문서에서 `include_str!`로 읽어 상수와 줄마다 견주고(철자, 제목, 도움말, 차례), 키워드의 철자와 차례를 설계 6.2절의 "줄 머리 키워드" 줄과 견준다. 사본 시험: 시험에 손으로 쓴 키워드의 차례와 `keyword_entry`가 그 키워드의 줄을 주는 것. 글의 꼴: 제목과 도움말이 비지 않고 한 줄이며 표의 칸 구분자(`|`)가 없고, 제목이 겹치지 않는다. `CommandKind::Keyword`의 같음. 크레이트 안의 단위 시험은 상수의 자리와 `match`가 맞는지 본다.
@@ -1960,7 +1960,7 @@ pub fn csv_unprovided(command: &CsvCommand, id: &TypeId) -> LocalizedText;
 ```
 
 - `CsvCommand`와 `CsvMapFile`의 필드, `CsvMap`의 꼴은 그대로다. 표는 그 파일의 `param:` 명령마다 `CsvRole::Spelled`로 실린다(같은 `Arc`). 표가 없거나 비면 지금처럼 `Parameter`다. `fixed:`, `none`은 표를 받지 않는다. `params`가 역할 키를 쓰면 안 되는 규칙(`params / role`)과 상수의 규칙은 `parameter()`의 키로 본다.
-- **`from_maps`.** 제공자 확인이 바뀌었다: 항목의 `device`는 그 팩이 준 타입이 아니라 레지스트리의 타입(선택된 팩들이 준 타입 전체)에서 찾는다. 없으면 그 팩에 발견 `csv_unprovided`(`csv-map.toml · <첫 이름> · No selected pack gives the type <id>` / `… · 타입 <id>을 주는 선택된 팩 없음`, 범위는 그 `[[command]]`)가 서고, 항목은 색인에 남으며 `errors`에 들지 않는다. 변환이 그 항목의 행만 거부한다(`hbs_plan`). 앞의 `Missing provider or spelling` / `제공자 또는 철자 없음`은 없다(빈 `names`는 해석기가 이미 거부한다).
+- **`from_maps`.** 제공자 확인이 바뀌었다: 항목의 `device`는 그 팩이 준 타입이 아니라 레지스트리의 타입(선택된 팩들이 준 타입 전체)에서 찾는다. 없으면 그 팩에 발견 `csv_unprovided`(`csv-map.toml · <첫 이름> · No selected pack gives the type <id>` / `… · 타입을 주는 선택된 팩 없음: <id>`, 범위는 그 `[[command]]`)가 서고, 항목은 색인에 남으며 `errors`에 들지 않는다. 변환이 그 항목의 행만 거부한다(`hbs_plan`). 앞의 `Missing provider or spelling` / `제공자 또는 철자 없음`은 없다(빈 `names`는 해석기가 이미 거부한다).
 - **팩.** 색인이 항목마다 그 대응표의 팩(`CsvOrigin`: id, 판, 자리)을 지닌다. `origins_named`는 한 별칭을 선언한 항목들의 팩이다(둘 이상이면 충돌이고 변환의 세부가 든다). `Registry::csv_maps`는 대응표가 있는 선택된 팩마다 명령 수와 바깥 타입(그 팩이 주지 않는 타입, 타입 id 차례)을 그 타입을 주는 선택된 팩과 함께 준다(없으면 `None`). `hbs pack list`가 그것을 쓴다.
 - **fixture.** `CsvCommands::from_entries(origin, entries)`는 팩 `example 0.1.0`(프로젝트 자리)의 대응표로 짓는다(`registry_csv_draft`).
 - **시험.** `tests/csv_map`의 `version_3_takes_a_roles_table_for_its_param_roles`(판 3의 표, `param:`에만, 판 1·2의 거부, 원인 낱말마다). 다른 팩의 타입과 요약은 `hbs_plan`의 `tests/csv_external`이 손 레지스트리로 본다.

@@ -17,10 +17,13 @@ struct Port {
     fail: bool,
 }
 impl PowerPort for Port {
-    fn prevent_sleep(&mut self, armed: bool) -> Result<(), String> {
+    fn prevent_sleep(&mut self, armed: bool) -> Result<(), hbs_schema::language::LocalizedText> {
         self.journal.push(armed);
         if self.fail {
-            Err("EXAMPLE_POWER_FAILURE".into())
+            Err(hbs_schema::human_text!(
+                "EXAMPLE_POWER_FAILURE",
+                "EXAMPLE_전원_실패"
+            ))
         } else {
             Ok(())
         }
@@ -195,7 +198,7 @@ fn a_failed_power_request_is_not_remembered_as_success() {
         armed: false,
     };
     assert!(
-        matches!(power.changed(true), Err(CliError::Control { detail }) if detail == "EXAMPLE_POWER_FAILURE")
+        matches!(power.changed(true), Err(CliError::Control { words }) if words.english == "EXAMPLE_POWER_FAILURE")
     );
     assert!(!power.armed);
     power.port.fail = false;

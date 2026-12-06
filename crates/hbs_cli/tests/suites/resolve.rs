@@ -163,7 +163,7 @@ fn a_suites_profiles_are_its_own_and_one_for_a_plan_or_a_bench() {
     assert_eq!(
         err,
         format!(
-            "hbs: 묶음 {}이 DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다\n",
+            "hbs: 묶음 {}: DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다\n",
             file.display()
         )
     );
@@ -179,7 +179,7 @@ fn a_suites_profiles_are_its_own_and_one_for_a_plan_or_a_bench() {
         assert_eq!(
             err,
             format!(
-                "hbs: 묶음 {}이 DUT 프로필 2개를 선언했다. 이 명령은 프로필 하나를 받는다\n",
+                "hbs: 묶음 {}: DUT 프로필 2개를 선언했다. 이 명령은 프로필 하나를 받는다\n",
                 file.display()
             )
         );

@@ -77,7 +77,11 @@ macro_rules! shape {
 pub(super) fn decode(bytes: &[u8]) -> Result<Vec<Case>, LocalizedText> {
     let tree = hbs_files::parse_toml(bytes).map_err(|error| match error {
         hbs_files::TomlError::Syntax { detail, .. } => {
-            shape!("invalid TOML: {}", "TOML이 아니다: {}", detail)
+            hbs_schema::human_text!(
+                |lang| "invalid TOML: {}",
+                "TOML이 아니다: {}",
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Parser, &detail)
+            )
         }
         hbs_files::TomlError::InvalidUtf8 { valid_up_to } => shape!(
             "invalid UTF-8 (from byte {})",
@@ -186,7 +190,7 @@ fn case(item: &TreeValue) -> Result<Case, LocalizedText> {
 /// `{ value = true, as = "bool" }` or `{ value = "…" }` (a word).
 fn spelling(item: &TreeValue, name: &str) -> Result<Spelling, LocalizedText> {
     let TreeKind::Table(table) = &item.kind else {
-        return Err(shape!("{} must be a table", "{}는 표여야 한다", name));
+        return Err(shape!("{} must be a table", "{}: 표여야 한다", name));
     };
     only(table, &["value", "unit", "as"], name)?;
     let value = match table.get("value").map(|entry| &entry.value.kind) {
@@ -205,7 +209,7 @@ fn spelling(item: &TreeValue, name: &str) -> Result<Spelling, LocalizedText> {
         Some(TreeKind::Text(text)) => Ok(Some(text.clone())),
         Some(_) => Err(shape!(
             "{}: {} must be a text",
-            "{}: {}는 글이어야 한다",
+            "{}: {}: 글이어야 한다",
             name,
             key
         )),
@@ -223,7 +227,7 @@ fn spelling(item: &TreeValue, name: &str) -> Result<Spelling, LocalizedText> {
     {
         return Err(shape!(
             "{}: as {} is no value kind",
-            "{}: as {}는 값의 종류가 아니다",
+            "{}: 값의 종류가 아닌 as {}",
             name,
             kind
         ));
@@ -316,7 +320,7 @@ pub(super) fn typed(
         let Some(param) = def.params.iter().find(|param| param.name.as_str() == name) else {
             return Err(shape!(
                 "argument {} is no parameter of {}",
-                "인자 {}는 {}의 매개변수가 아니다",
+                "인자 {}: {}의 매개변수가 아니다",
                 name,
                 case.command
             ));
@@ -333,7 +337,7 @@ pub(super) fn typed(
                 let unit = units.lookup(symbol).ok_or_else(|| {
                     shape!(
                         "argument {}: no unit {} in the unit table",
-                        "인자 {}: 단위표에 단위 {}가 없다",
+                        "인자 {}: 단위표에 없는 단위 {}",
                         name,
                         symbol
                     )
@@ -349,7 +353,7 @@ pub(super) fn typed(
                     _ => {
                         return Err(shape!(
                             "argument {}: the case gives {} no quantity to follow",
-                            "인자 {}: 사례가 따를 양 {}을 주지 않는다",
+                            "인자 {}: 사례가 따를 양을 주지 않는다: {}",
                             name,
                             target.as_str()
                         ));
@@ -394,7 +398,7 @@ pub(super) fn check(expected: &Expected, done: &Finished) -> Result<(), Localize
             }
             Err(shape!(
                 "expected failed · {}, the command answered {}",
-                "failed · {}을 기대했으나 명령은 {}로 답했다",
+                "기대: failed · {}, 명령의 답: {}",
                 word,
                 answered()
             ))
@@ -403,7 +407,7 @@ pub(super) fn check(expected: &Expected, done: &Finished) -> Result<(), Localize
             if done.outcome != Known::Known(Outcome::Done) {
                 return Err(shape!(
                     "expected done, the command answered {}",
-                    "done을 기대했으나 명령은 {}로 답했다",
+                    "기대: done, 명령의 답: {}",
                     answered()
                 ));
             }
@@ -417,7 +421,7 @@ pub(super) fn check(expected: &Expected, done: &Finished) -> Result<(), Localize
             if wanted != given {
                 return Err(shape!(
                     "expected the outputs {}, the command answered {}",
-                    "출력 {}를 기대했으나 명령은 {}로 답했다",
+                    "기대한 출력: {}, 명령의 답: {}",
                     wanted.join(", "),
                     given.join(", ")
                 ));
@@ -444,7 +448,7 @@ pub(super) fn check(expected: &Expected, done: &Finished) -> Result<(), Localize
                 if &got != want {
                     return Err(shape!(
                         "output {}: expected {}, the command answered {}",
-                        "출력 {}: {}을 기대했으나 명령은 {}로 답했다",
+                        "출력 {}: 기대 {}, 명령의 답: {}",
                         name,
                         want.shown(),
                         got.shown()

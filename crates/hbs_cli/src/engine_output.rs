@@ -44,7 +44,12 @@ impl EngineDiagnostics {
                 let _owner_ended = complete.send(result);
             })
             .map_err(|error| {
-                crate::engine_control::failure(format!("diagnostic writer: {error}"))
+                let text = error.to_string();
+                crate::engine_control::failure(hbs_schema::human_text!(
+                    |lang| "diagnostic writer: {}",
+                    "진단 기록자: {}",
+                    crate::presentation::raw_in(lang, crate::presentation::Raw::Os, &text)
+                ))
             })?;
         Ok(Self {
             send: Some(send),
@@ -59,9 +64,25 @@ impl EngineDiagnostics {
         self.done
             .recv_timeout(FINISH_LIMIT)
             .map_err(|error| {
-                crate::engine_control::failure(format!("diagnostic writer completion: {error}"))
+                crate::engine_control::failure(match error {
+                    mpsc::RecvTimeoutError::Timeout => hbs_schema::human_text!(
+                        "diagnostic writer completion: the writer did not end in time",
+                        "진단 기록자 완료: 기록자가 제때 끝나지 않음"
+                    ),
+                    mpsc::RecvTimeoutError::Disconnected => hbs_schema::human_text!(
+                        "diagnostic writer completion: the writer ended without an answer",
+                        "진단 기록자 완료: 기록자가 답 없이 끝남"
+                    ),
+                })
             })?
-            .map_err(|error| crate::engine_control::failure(format!("diagnostic writer: {error}")))
+            .map_err(|error| {
+                let text = error.to_string();
+                crate::engine_control::failure(hbs_schema::human_text!(
+                    |lang| "diagnostic writer: {}",
+                    "진단 기록자: {}",
+                    crate::presentation::raw_in(lang, crate::presentation::Raw::Os, &text)
+                ))
+            })
     }
 }
 

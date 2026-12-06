@@ -805,7 +805,7 @@ pub fn csv_unprovided(command: &CsvCommand, id: &TypeId) -> LocalizedText {
     let name = command.names.first().map_or("", String::as_str);
     hbs_schema::human_text!(
         "csv-map.toml · {} · No selected pack gives the type {}",
-        "csv-map.toml · {} · 타입 {}을 주는 선택된 팩 없음",
+        "csv-map.toml · {} · 타입을 주는 선택된 팩 없음: {}",
         name,
         id
     )

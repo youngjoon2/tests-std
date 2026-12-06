@@ -243,7 +243,7 @@ impl BenchKind {
             ),
             BenchKind::RailOrder => Phrase::new(
                 "Rail voltage must satisfy min <= nominal <= max.",
-                "레일의 전압이 `min <= nominal <= max`가 아니다",
+                "레일의 전압이 `min <= nominal <= max` 꼴이 아니다",
             ),
             BenchKind::ConditionInvalid => {
                 Phrase::new("Invalid condition syntax.", "조건 문법에 맞지 않는다")
@@ -255,7 +255,7 @@ impl BenchKind {
             BenchKind::EffectMissing => Phrase::new("Missing effect.", "효과가 없다"),
             BenchKind::SimModelMissing => Phrase::new(
                 "DUT model missing. The profile does not declare sim.",
-                "DUT 모델 없음: 프로필에 `sim`이 없다",
+                "DUT 모델 없음: 프로필에 `sim` 키가 없다",
             ),
             BenchKind::MemberDuplicate => Phrase::new(
                 "This name must occur only once.",
@@ -267,7 +267,7 @@ impl BenchKind {
             ),
             BenchKind::SafeOrderEmpty => Phrase::new(
                 "The safe_order list is empty. Omit the key for an unspecified order.",
-                "`safe_order`가 비어 있다. 순서를 정하지 않으려면 키를 쓰지 않는다",
+                "`safe_order` 목록이 비어 있다. 순서를 정하지 않으려면 키를 쓰지 않는다",
             ),
             BenchKind::LimitUnknown => Phrase::new(
                 "The profile does not declare this limit.",
@@ -279,7 +279,7 @@ impl BenchKind {
             ),
             BenchKind::LimitOrder => Phrase::new(
                 "The minimum exceeds the maximum.",
-                "한계의 `min`이 `max`보다 크다",
+                "한계의 `min` 값이 `max` 값보다 크다",
             ),
             BenchKind::ExtendsInvalid => Phrase::new(
                 "An inherited profile key is incompatible with this profile.",
@@ -287,7 +287,7 @@ impl BenchKind {
             ),
             BenchKind::ExtendsNeedsChain => Phrase::new(
                 "Read a profile with extends together with its inheritance chain.",
-                "`extends`가 있는 프로필은 물려받는 사슬과 함께 읽어야 한다",
+                "`extends` 키가 있는 프로필은 물려받는 사슬과 함께 읽어야 한다",
             ),
             BenchKind::ChainEmpty => Phrase::new(
                 "The profile chain contains no layers.",
@@ -299,7 +299,7 @@ impl BenchKind {
             ),
             BenchKind::DigestInvalid => Phrase::new(
                 "Expected sha256: followed by 64 lowercase hexadecimal digits.",
-                "다이제스트의 꼴(`sha256:`과 소문자 16진수 64자)이 아니다",
+                "다이제스트의 꼴(`sha256:` 뒤에 소문자 16진수 64자)이 아니다",
             ),
             BenchKind::AddressRangeInvalid => Phrase::new(
                 "Expected an address range of the form 0x<hex> .. 0x<hex>.",
@@ -319,7 +319,7 @@ impl BenchKind {
             ),
             BenchKind::PathForm => Phrase::new(
                 "Expected a relative path inside the pack using forward slashes.",
-                "팩 폴더 안에서 `/`로 나눈 상대 경로가 아니다",
+                "팩 폴더 안에서 `/` 문자로 나눈 상대 경로가 아니다",
             ),
             BenchKind::FileNotListed => Phrase::new(
                 "The file is absent from files.",
@@ -331,7 +331,7 @@ impl BenchKind {
             ),
             BenchKind::FeaturesDropped => Phrase::new(
                 "This layer's features leave out inherited features.",
-                "이 층의 features가 물려받은 기능을 뺀다",
+                "이 층의 `features` 목록이 물려받은 기능을 뺀다",
             ),
             BenchKind::VersionInvalid => Phrase::new(
                 "Unsupported version or version range syntax.",
@@ -343,7 +343,7 @@ impl BenchKind {
             ),
             BenchKind::UnitInManifest => Phrase::new(
                 "Declare pack units in the type file. The manifest does not accept [[unit]].",
-                "2단계에는 팩 단위를 타입 파일에 선언한다. 매니페스트의 `[[unit]]`은 받지 않는다",
+                "2단계에는 팩 단위를 타입 파일에 선언한다. 매니페스트의 `[[unit]]` 표는 받지 않는다",
             ),
             BenchKind::WordUnknown => Phrase::new(
                 "This value is not a recognized word for the key.",

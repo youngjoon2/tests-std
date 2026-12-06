@@ -69,13 +69,11 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<CsvTable, Ve
     let script = hbs_script::parse(doc);
     for d in &script.diagnostics {
         let line = w.line(d.range.start);
-        w.fail(line, Reason::Syntax, d.message.as_str());
-        if let Some(finding) = w.errors.last_mut() {
-            finding.translated = d
-                .translation
-                .as_ref()
-                .map(|(lang, s)| (*lang, s.to_string()));
-        }
+        w.fail(
+            line,
+            Reason::Syntax,
+            hbs_schema::language::LocalizedText::render(|lang| d.message_in(lang).to_owned()),
+        );
     }
     // FR-VER-8: a refusal names its cause and stands on the line that is the cause; the lines
     // under it are still looked at, so a line that would convert is not shown as refused.
@@ -90,7 +88,13 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<CsvTable, Ve
             NodeKind::Version(v) if v.value == 1 => (),
             NodeKind::Uses(u) if u.needs.is_empty() => {
                 let TypeLookup::Found(kind) = reg.lookup(&u.type_name.value) else {
-                    w.refuse(n, Reason::Unresolved, u.type_name.value.as_str().into());
+                    w.refuse(
+                        n,
+                        Reason::Unresolved,
+                        hbs_schema::language::LocalizedText::raw(
+                            u.type_name.value.as_str().to_owned(),
+                        ),
+                    );
                     continue;
                 };
                 if w.roles
@@ -186,12 +190,7 @@ impl Writer<'_> {
             .partition_point(|l| l.range.start <= start)
             .max(1)
     }
-    fn fail(
-        &mut self,
-        line: usize,
-        why: Reason,
-        msg: impl Into<hbs_schema::language::LocalizedText>,
-    ) {
+    fn fail(&mut self, line: usize, why: Reason, msg: hbs_schema::language::LocalizedText) {
         let original = self
             .doc
             .lines()
@@ -246,7 +245,7 @@ impl Writer<'_> {
         }
         let ms = match values::duration(&written.length, self.reg) {
             // `slot 0` is no slot (the plan's `slot-length`); a CSV time of 0 is none either.
-            Ok(0) => Err((Reason::Timing, "0 ms".into())),
+            Ok(0) => Err((Reason::Timing, hbs_schema::human_text!("0 ms", "0 ms"))),
             other => other,
         };
         let ms = match ms {
@@ -414,7 +413,10 @@ impl Writer<'_> {
         }
         let description = lines.join("\n");
         if description == "-" || description.contains(['\n', '\r']) {
-            return Err((Reason::Structure, description.into()));
+            return Err((
+                Reason::Structure,
+                hbs_schema::language::LocalizedText::raw(description),
+            ));
         }
         Ok(description)
     }
@@ -431,7 +433,10 @@ impl Writer<'_> {
         let cells = self.description(n).and_then(|description| {
             let (cmd, params) = fields(self)?;
             if params.contains(['\n', '\r']) {
-                return Err((Reason::Structure, params.into()));
+                return Err((
+                    Reason::Structure,
+                    hbs_schema::language::LocalizedText::raw(params),
+                ));
             }
             Ok([
                 tc.to_string(),
@@ -486,7 +491,7 @@ impl Writer<'_> {
                 let ms = values::duration(v, self.reg)?;
                 // In a slot the row's time is W: the direct wait is its parameter, never 0.
                 if in_slot && ms == 0 {
-                    return Err((Reason::Timing, "0 ms".into()));
+                    return Err((Reason::Timing, hbs_schema::human_text!("0 ms", "0 ms")));
                 }
                 let map =
                     values::reverse_map(self.reg, &CsvKind::Wait, None, "", "wait", |_| true)?;
@@ -515,10 +520,12 @@ impl Writer<'_> {
                     .doc
                     .text(self.doc.lines()[line - 1].content)
                     .unwrap_or("");
-                let device = map
-                    .device
-                    .as_ref()
-                    .ok_or_else(|| (Reason::Unresolved, map.member.as_str().into()))?;
+                let device = map.device.as_ref().ok_or_else(|| {
+                    (
+                        Reason::Unresolved,
+                        hbs_schema::language::LocalizedText::raw(map.member.as_str().to_owned()),
+                    )
+                })?;
                 let effect = Effect::of(self.reg, device, &map.member, &a.role.value)?;
                 self.holdings.apply(effect, line, original);
                 Ok(row)
@@ -567,18 +574,25 @@ impl Writer<'_> {
         else {
             return Err((Reason::Structure, cause::expect_source()));
         };
-        let (id, _) = self
-            .roles
-            .get(&role.value)
-            .ok_or_else(|| (Reason::Unresolved, role.value.as_str().into()))?;
+        let (id, _) = self.roles.get(&role.value).ok_or_else(|| {
+            (
+                Reason::Unresolved,
+                hbs_schema::language::LocalizedText::raw(role.value.as_str().to_owned()),
+            )
+        })?;
         let id = id.clone();
-        let device = self
-            .reg
-            .type_by_id(&id)
-            .ok_or_else(|| (Reason::Unresolved, id.to_string().into()))?;
-        let decl = device
-            .reading(&reading.value)
-            .ok_or_else(|| (Reason::Unresolved, reading.value.as_str().into()))?;
+        let device = self.reg.type_by_id(&id).ok_or_else(|| {
+            (
+                Reason::Unresolved,
+                hbs_schema::human_text!("{0}", "{0}", id),
+            )
+        })?;
+        let decl = device.reading(&reading.value).ok_or_else(|| {
+            (
+                Reason::Unresolved,
+                hbs_schema::language::LocalizedText::raw(reading.value.as_str().to_owned()),
+            )
+        })?;
         let event = decl.class == hbs_catalog::ReadingClass::Event;
         let kind = match want {
             Want::Event if event => CsvKind::Event,
@@ -639,10 +653,12 @@ impl Writer<'_> {
         primary: Option<&Spanned<ValueExpr>>,
         expected: Option<Expected<'_>>,
     ) -> Result<(String, String), Problem> {
-        let (id, _) = self
-            .roles
-            .get(role)
-            .ok_or_else(|| (Reason::Unresolved, role.as_str().into()))?;
+        let (id, _) = self.roles.get(role).ok_or_else(|| {
+            (
+                Reason::Unresolved,
+                hbs_schema::language::LocalizedText::raw(role.as_str().to_owned()),
+            )
+        })?;
         // The line resolves before its CSV form is looked for (`hbs_plan.md` 1680, J47; BB3
         // FN-F1): a member or an argument the type does not declare is unresolved whatever the
         // packs map, and only a line that resolves can have no mapping.
@@ -677,8 +693,18 @@ impl Writer<'_> {
         let name = call.name.value.as_str();
         let def = match self.reg.command(&call.name.value) {
             CommandLookup::Found(def) => def,
-            CommandLookup::Missing => return Err((Reason::Unresolved, name.into())),
-            CommandLookup::Ambiguous(_) => return Err((Reason::Conflict, name.into())),
+            CommandLookup::Missing => {
+                return Err((
+                    Reason::Unresolved,
+                    hbs_schema::language::LocalizedText::raw(name.to_owned()),
+                ));
+            }
+            CommandLookup::Ambiguous(_) => {
+                return Err((
+                    Reason::Conflict,
+                    hbs_schema::language::LocalizedText::raw(name.to_owned()),
+                ));
+            }
         };
         let kind = CsvKind::Call(def.id.clone());
         let map = values::reverse_map(self.reg, &kind, None, "", name, |m| {
@@ -725,8 +751,12 @@ impl Writer<'_> {
             kv.push(format!("{}={}", n.as_str(), cells::parameter(spelling)))
         }
         // An argument the map gives no CSV key for has no CSV form: the line resolves.
-        let unmapped =
-            |name: &str| -> Problem { (Reason::Unmapped, format!("{label} · {name}").into()) };
+        let unmapped = |name: &str| -> Problem {
+            (
+                Reason::Unmapped,
+                hbs_schema::human_text!("{label} · {name}", "{label} · {name}"),
+            )
+        };
         let constant = |name: &Name| map.constants().any(|(c, _)| c == name);
         let mut add = |name: &Name, val: &Spanned<ValueExpr>| -> Result<(), Problem> {
             let key = match map.key_for(name.as_str()) {
@@ -736,24 +766,32 @@ impl Writer<'_> {
                 None => return Err(unmapped(name.as_str())),
             };
             if !names.insert(name.clone()) {
-                return Err((Reason::Params, name.as_str().into()));
+                return Err((
+                    Reason::Params,
+                    hbs_schema::language::LocalizedText::raw(name.as_str().to_owned()),
+                ));
             }
             let Some(key) = key else {
                 return Ok(());
             };
-            let ty = values::expected_type(decl, name)
-                .ok_or_else(|| (Reason::Declaration, name.as_str().into()))?;
+            let ty = values::expected_type(decl, name).ok_or_else(|| {
+                (
+                    Reason::Declaration,
+                    hbs_schema::language::LocalizedText::raw(name.as_str().to_owned()),
+                )
+            })?;
             let cell = values::key_cell(self.doc, val, key, ty, self.reg)?
                 .ok_or_else(|| unmapped(name.as_str()))?;
             kv.push(format!("{}={}", key.key, cells::parameter(&cell)));
             Ok(())
         };
         if let Some(p) = primary {
-            let param = decl
-                .params
-                .iter()
-                .find(|p| p.primary)
-                .ok_or_else(|| (Reason::Params, "primary".into()))?;
+            let param = decl.params.iter().find(|p| p.primary).ok_or_else(|| {
+                (
+                    Reason::Params,
+                    hbs_schema::human_text!("primary", "primary"),
+                )
+            })?;
             add(&param.name, p)?
         }
         for a in args {
@@ -777,7 +815,10 @@ impl Writer<'_> {
             .iter()
             .find(|p| p.required && !names.contains(&p.name))
         {
-            return Err((Reason::Params, missing.name.as_str().into()));
+            return Err((
+                Reason::Params,
+                hbs_schema::language::LocalizedText::raw(missing.name.as_str().to_owned()),
+            ));
         }
         values::omissions(map, |name| names.contains(name))?;
         Ok(kv.join(";"))

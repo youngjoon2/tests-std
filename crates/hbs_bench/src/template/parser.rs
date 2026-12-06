@@ -3,10 +3,14 @@ use super::{
     TemplateContext, TemplatePart, ValueFormat,
 };
 use crate::descriptor::{DescriptorKind as K, diagnostic};
-use hbs_schema::{Decoded, Name, Quantity, QuantityParseError, Spanned, UnitTable};
+use hbs_schema::{
+    Decoded, Name, Quantity, QuantityParseError, Spanned, UnitTable, human_text,
+    language::LocalizedText,
+};
 use hbs_text::ByteRange;
 
-type Failure = (K, &'static str);
+/// The kind of a template's one finding and its words in both languages.
+type Failure = (K, LocalizedText);
 
 pub(super) fn parse(
     text: &str,
@@ -24,16 +28,22 @@ pub(super) fn parse(
             }),
             diagnostics: Vec::new(),
         },
-        Err((kind, message)) => Decoded {
+        Err((kind, text)) => Decoded {
             value: None,
-            diagnostics: vec![diagnostic(kind, range, message)],
+            diagnostics: vec![diagnostic(kind, range, text)],
         },
     }
 }
 
 fn limits(text: &str) -> Result<(), Failure> {
     if text.len() > MAX_TEMPLATE_BYTES {
-        return Err((K::TemplateLimit, "template exceeds 4096 UTF-8 bytes"));
+        return Err((
+            K::TemplateLimit,
+            human_text!(
+                "template exceeds 4096 UTF-8 bytes",
+                "템플릿이 UTF-8 4096바이트를 넘음"
+            ),
+        ));
     }
     let mut openings = 0;
     let mut chars = text.chars().peekable();
@@ -47,7 +57,13 @@ fn limits(text: &str) -> Result<(), Failure> {
         }
     }
     if openings > MAX_PLACEHOLDERS {
-        return Err((K::TemplateLimit, "template exceeds 64 placeholders"));
+        return Err((
+            K::TemplateLimit,
+            human_text!(
+                "template exceeds 64 placeholders",
+                "템플릿의 자리표시가 64개를 넘음"
+            ),
+        ));
     }
     Ok(())
 }
@@ -76,16 +92,29 @@ fn parts(
                     },
                 });
             }
-            let close = rest
-                .find('}')
-                .ok_or((K::TemplateSyntax, "placeholder has no closing brace"))?;
+            let close = rest.find('}').ok_or_else(|| {
+                (
+                    K::TemplateSyntax,
+                    human_text!(
+                        "placeholder has no closing brace",
+                        "닫는 중괄호가 없는 자리표시"
+                    ),
+                )
+            })?;
             let inside = &rest[1..close];
             let (name, format) = match inside.split_once(':') {
                 Some((name, format)) => (name, format_value(format, units)?),
                 None => (inside, ValueFormat::Natural),
             };
-            let name =
-                Name::new(name).ok_or((K::TemplateSyntax, "placeholder name is not one Name"))?;
+            let name = Name::new(name).ok_or_else(|| {
+                (
+                    K::TemplateSyntax,
+                    human_text!(
+                        "placeholder name is not one Name",
+                        "자리표시의 이름이 이름 하나의 꼴이 아님"
+                    ),
+                )
+            })?;
             let end = cursor + close + 1;
             result.push(Spanned {
                 value: TemplatePart::Placeholder { name, format },
@@ -94,7 +123,10 @@ fn parts(
             cursor = end;
             literal_start = cursor;
         } else if rest.starts_with('}') {
-            return Err((K::TemplateSyntax, "unpaired closing brace"));
+            return Err((
+                K::TemplateSyntax,
+                human_text!("unpaired closing brace", "짝이 없는 닫는 중괄호"),
+            ));
         } else {
             // cursor is always a UTF-8 boundary; advancing by the next character preserves it.
             let Some(character) = rest.chars().next() else {
@@ -121,7 +153,10 @@ fn parts(
             if variable(&pair[0].value) && variable(&pair[1].value) {
                 return Err((
                     K::TemplateSyntax,
-                    "variable captures need a nonempty literal separator",
+                    human_text!(
+                        "variable captures need a nonempty literal separator",
+                        "가변 캡처 사이에는 비지 않은 고정 글의 구분이 필요함"
+                    ),
                 ));
             }
         }
@@ -156,16 +191,28 @@ fn format_value(text: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
         .strip_prefix("dec(")
         .and_then(|body| body.strip_suffix(')'))
     {
-        let (precision, symbol) = body
-            .split_once(',')
-            .ok_or((K::TemplateSyntax, "dec needs precision and unit"))?;
+        let (precision, symbol) = body.split_once(',').ok_or_else(|| {
+            (
+                K::TemplateSyntax,
+                human_text!(
+                    "dec needs precision and unit",
+                    "`dec` 형식에는 자릿수와 단위가 필요함"
+                ),
+            )
+        })?;
         let precision = number(precision)?;
         if precision > 9 {
-            return Err((K::ValueOutOfRange, "decimal precision must be 0..9"));
+            return Err((
+                K::ValueOutOfRange,
+                human_text!("decimal precision must be 0..9", "십진 자릿수의 범위: 0..9"),
+            ));
         }
-        let unit = units
-            .lookup(symbol)
-            .ok_or((K::WordUnknown, "unknown decimal unit"))?;
+        let unit = units.lookup(symbol).ok_or_else(|| {
+            (
+                K::WordUnknown,
+                human_text!("unknown decimal unit", "모르는 십진 단위"),
+            )
+        })?;
         return Ok(ValueFormat::Decimal {
             precision: precision as u8,
             unit: unit.clone(),
@@ -178,11 +225,20 @@ fn format_value(text: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
     {
         let width = number(body)?;
         if !(2..=16).contains(&width) || width % 2 != 0 {
-            return Err((K::ValueOutOfRange, "hex width must be even and 2..16"));
+            return Err((
+                K::ValueOutOfRange,
+                human_text!(
+                    "hex width must be even and 2..16",
+                    "`hex` 폭은 2..16 사이의 짝수여야 함"
+                ),
+            ));
         }
         return Ok(ValueFormat::Hex { width: width as u8 });
     }
-    Err((K::WordUnknown, "unknown template format"))
+    Err((
+        K::WordUnknown,
+        human_text!("unknown template format", "모르는 템플릿 형식"),
+    ))
 }
 
 /// `reg(type,[byte order,][word order,]step)` (32.3.1). Every order the width needs is
@@ -193,7 +249,10 @@ fn register(body: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
     if body.split(',').any(str::is_empty) {
         return Err((
             K::TemplateSyntax,
-            "register arguments are comma-separated and not empty",
+            human_text!(
+                "register arguments are comma-separated and not empty",
+                "레지스터 인자는 쉼표로 나누고 비어 있지 않아야 함"
+            ),
         ));
     }
     let mut arguments = body.split(',');
@@ -206,7 +265,12 @@ fn register(body: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
         Some("s32") => (true, RegisterWidth::Bits32),
         Some("u64") => (false, RegisterWidth::Bits64),
         Some("s64") => (true, RegisterWidth::Bits64),
-        _ => return Err((K::WordUnknown, "unknown register type")),
+        _ => {
+            return Err((
+                K::WordUnknown,
+                human_text!("unknown register type", "모르는 레지스터 타입"),
+            ));
+        }
     };
     let (mut byte_order, mut word_order, mut step) = (None, None, None);
     // Places after the type: 1 byte order, 2 word order, 3 step; each once, in this order.
@@ -220,12 +284,20 @@ fn register(body: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
             {
                 3
             }
-            _ => return Err((K::WordUnknown, "unknown register argument")),
+            _ => {
+                return Err((
+                    K::WordUnknown,
+                    human_text!("unknown register argument", "모르는 레지스터 인자"),
+                ));
+            }
         };
         if at <= place {
             return Err((
                 K::TemplateSyntax,
-                "register arguments are the type, then byte order, word order and step, each once",
+                human_text!(
+                    "register arguments are the type, then byte order, word order and step, each once",
+                    "레지스터 인자는 타입, 바이트 차례, 워드 차례, 배율의 순서로 각각 한 번만 쓴다"
+                ),
             ));
         }
         place = at;
@@ -239,21 +311,39 @@ fn register(body: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
     }
     let words = matches!(width, RegisterWidth::Bits32 | RegisterWidth::Bits64);
     if width == RegisterWidth::Bits8 && byte_order.is_some() {
-        return Err((K::KeyConflict, "an 8-bit register has no byte order"));
+        return Err((
+            K::KeyConflict,
+            human_text!(
+                "an 8-bit register has no byte order",
+                "8비트 레지스터에는 바이트 차례가 없음"
+            ),
+        ));
     }
     if !words && word_order.is_some() {
-        return Err((K::KeyConflict, "a register of one word has no word order"));
+        return Err((
+            K::KeyConflict,
+            human_text!(
+                "a register of one word has no word order",
+                "워드 하나인 레지스터에는 워드 차례가 없음"
+            ),
+        ));
     }
     if width != RegisterWidth::Bits8 && byte_order.is_none() {
         return Err((
             K::KeyMissing,
-            "a register of 16 bits or more needs a byte order",
+            human_text!(
+                "a register of 16 bits or more needs a byte order",
+                "16비트 이상인 레지스터에는 바이트 차례가 필요함"
+            ),
         ));
     }
     if words && word_order.is_none() {
         return Err((
             K::KeyMissing,
-            "a register of two or four words needs a word order",
+            human_text!(
+                "a register of two or four words needs a word order",
+                "워드 둘이나 넷인 레지스터에는 워드 차례가 필요함"
+            ),
         ));
     }
     let layout = RegisterLayout {
@@ -278,14 +368,26 @@ fn register(body: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
 /// The quantity of one count: a decimal and a unit of the table, above zero.
 fn register_step(text: &str, units: &UnitTable) -> Result<Quantity, Failure> {
     let step = Quantity::parse(text, units).map_err(|error| match error {
-        QuantityParseError::UnitUnknown { .. } => (K::WordUnknown, "unknown register step unit"),
+        QuantityParseError::UnitUnknown { .. } => (
+            K::WordUnknown,
+            human_text!("unknown register step unit", "모르는 레지스터 배율 단위"),
+        ),
         _ => (
             K::TemplateSyntax,
-            "register step needs a decimal number and a declared unit",
+            human_text!(
+                "register step needs a decimal number and a declared unit",
+                "레지스터 배율에는 십진수와 선언된 단위가 필요함"
+            ),
         ),
     })?;
     if step.value.mantissa() <= 0 {
-        return Err((K::ValueOutOfRange, "register step must be above zero"));
+        return Err((
+            K::ValueOutOfRange,
+            human_text!(
+                "register step must be above zero",
+                "레지스터 배율은 0보다 커야 함"
+            ),
+        ));
     }
     Ok(step)
 }
@@ -297,9 +399,16 @@ fn number(text: &str) -> Result<u64, Failure> {
     {
         return Err((
             K::TemplateSyntax,
-            "format number needs decimal digits without a sign or leading zero",
+            human_text!(
+                "format number needs decimal digits without a sign or leading zero",
+                "형식의 수는 부호와 앞의 0이 없는 십진 숫자여야 함"
+            ),
         ));
     }
-    text.parse()
-        .map_err(|_| (K::ValueOutOfRange, "format number is out of range"))
+    text.parse().map_err(|_| {
+        (
+            K::ValueOutOfRange,
+            human_text!("format number is out of range", "형식의 수가 범위 밖임"),
+        )
+    })
 }

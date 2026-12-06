@@ -71,7 +71,7 @@ pub(crate) fn selected(
             "같은 팩의 실행 위치가 둘 이상"
         ));
     }
-    let files = Arc::new(Files::read(&place.folder).map_err(LocalizedText::from)?);
+    let files = Arc::new(Files::read_paired(&place.folder)?);
     if def.id != *id || files.manifest.id != *name || files.digest != pack.digest {
         return Err(hbs_schema::human_text!(
             "the identity or the digest of the pack to run changed",
@@ -142,7 +142,7 @@ pub(crate) fn launch_trust(
     if place.state != PackState::Product && entry.is_none() {
         return Err(hbs_schema::human_text!(
             "no permission record of the current digest, which running needs",
-            "실행에 필요한 현재 해시의 허용 기록 없음"
+            "실행에 필요한 현재 다이제스트의 허용 기록 없음"
         ));
     }
     Ok(entry)
@@ -161,7 +161,7 @@ pub(crate) fn launch(
     })?;
     let pin = match run {
         RunSpec::Program { .. } => None,
-        RunSpec::Interpreter { .. } => Some(Interpreter::pin(&exe).map_err(LocalizedText::from)?),
+        RunSpec::Interpreter { .. } => Some(Interpreter::pin_paired(&exe)?),
     };
     Ok((
         hbs_link::command::PackProgram {
@@ -184,7 +184,7 @@ pub(super) fn declared_argv(
 ) -> Result<(Option<std::path::PathBuf>, Vec<OsString>), LocalizedText> {
     Ok(match run {
         RunSpec::Program { program } => {
-            let exe = &files.member(program).map_err(LocalizedText::from)?.path;
+            let exe = &files.member_paired(program)?.path;
             if !exe
                 .extension()
                 .and_then(|s| s.to_str())
@@ -224,7 +224,7 @@ pub(super) fn declared_argv(
                     "Python 파일 인자가 필요함"
                 ));
             }
-            let listed = files.member(script).map_err(LocalizedText::from)?;
+            let listed = files.member_paired(script)?;
             let mut argv: Vec<OsString> = ["-X", "utf8", "-u", "-B"].map(OsString::from).into();
             argv.push(listed.path.as_os_str().to_owned());
             argv.extend(tail.iter().map(OsString::from));

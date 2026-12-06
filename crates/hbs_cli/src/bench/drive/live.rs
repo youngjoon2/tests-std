@@ -253,7 +253,7 @@ impl Drive<'_, '_, '_> {
                         Err(e) => {
                             crate::engine_control::finish_run(
                                 &bridge,
-                                Err(error(crate::text::bench_error(&e))),
+                                Err(error(crate::bench::localized(&e))),
                                 &mut live.diagnostics,
                             );
                             return self.storage_failed(e);

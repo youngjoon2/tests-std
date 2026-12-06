@@ -46,7 +46,7 @@ impl Check {
                     template.range,
                     hbs_schema::human_text!(
                         "required argument {} is not sent",
-                        "필수 인자 {}를 보내지 않음",
+                        "보내지 않은 필수 인자: {}",
                         param.name.as_str()
                     ),
                 );
@@ -265,7 +265,7 @@ impl Check {
                     (ValueFormat::Integer { .. }, ValueType::Quantity(_)) => {
                         hbs_schema::human_text!(
                             "register without a step does not accept the quantity {}",
-                            "배율 없는 레지스터가 양 {}를 받지 않음",
+                            "배율 없는 레지스터가 받지 않는 양: {}",
                             name.as_str()
                         )
                     }
@@ -276,7 +276,7 @@ impl Check {
                         kind,
                     ) if !matches!(kind, ValueType::Quantity(_)) => hbs_schema::human_text!(
                         "register with a step carries a quantity, not {}",
-                        "배율 있는 레지스터는 양만 싣고 {}를 받지 않음",
+                        "배율 있는 레지스터는 양만 실음. 받지 않는 값: {}",
                         name.as_str()
                     ),
                     _ => hbs_schema::human_text!(

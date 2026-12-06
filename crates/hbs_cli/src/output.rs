@@ -144,7 +144,7 @@ fn end_word_in(lang: Language, reason: NotRunReason) -> Option<&'static str> {
         NotRunReason::IdleExpired => lang.label("Idle limit expired", "유휴 한계 만료"),
         NotRunReason::PauseExpired => lang.label("Pause limit expired", "일시 정지 한계 만료"),
         NotRunReason::SafePlanUnstored => {
-            lang.label("Safe plan not stored", "안전 계획 저장 안 됨")
+            lang.label("Safety plan not stored", "안전 계획 저장 안 됨")
         }
         NotRunReason::Suspended => lang.label("Suspend", "절전"),
         NotRunReason::IdentityMismatch => lang.label("Identity mismatch", "신원 불일치"),
@@ -1198,7 +1198,7 @@ mod tests {
             ),
             (
                 End::SafePlanUnstored,
-                "Safe plan not stored",
+                "Safety plan not stored",
                 "안전 계획 저장 안 됨",
             ),
             (End::Suspended, "Suspend", "절전"),
@@ -1240,7 +1240,7 @@ mod tests {
             ),
             (
                 NotEvaluatedReason::SafePlanUnstored,
-                "Safe plan not stored",
+                "Safety plan not stored",
                 "안전 계획 저장 안 됨",
             ),
             (NotEvaluatedReason::Suspended, "Suspend", "절전"),

@@ -12,6 +12,7 @@
 
 use hbs_schema::{
     Decoded, Diagnostic, Name, Spanned, Tree, TreeEntry, TreeKind, TreeTable, TreeValue, UnitTable,
+    human_text, language::LocalizedText,
 };
 use hbs_text::ByteRange;
 
@@ -247,8 +248,8 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn add(&mut self, kind: DescriptorKind, range: ByteRange, detail: &str) {
-        self.diagnostics.push(diagnostic(kind, range, detail));
+    fn add(&mut self, kind: DescriptorKind, range: ByteRange, text: LocalizedText) {
+        self.diagnostics.push(diagnostic(kind, range, text));
     }
 
     /// `key-unknown` for a key outside `allowed` and `conflicting`, `key-conflict` for a key
@@ -265,13 +266,17 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     entry.key_range,
-                    &format!("an RSP virtual target has no {}", entry.key),
+                    human_text!(
+                        "an RSP virtual target has no {}",
+                        "RSP 가상 타깃에는 없는 키: `{}`",
+                        entry.key
+                    ),
                 );
             } else if !allowed.contains(&entry.key.as_str()) {
                 self.add(
                     DescriptorKind::KeyUnknown,
                     entry.key_range,
-                    &format!("unknown key: {}", entry.key),
+                    human_text!("unknown key: {}", "모르는 키: `{}`", entry.key),
                 );
             }
         }
@@ -280,7 +285,7 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyMissing,
                     table.range,
-                    &format!("missing key: {key}"),
+                    human_text!("missing key: {key}", "키 없음: `{key}`"),
                 );
             }
         }
@@ -290,7 +295,11 @@ impl Reader<'_> {
         match &value.kind {
             TreeKind::Table(table) => Some(table),
             _ => {
-                self.add(DescriptorKind::ValueType, value.range, "expected table");
+                self.add(
+                    DescriptorKind::ValueType,
+                    value.range,
+                    human_text!("expected table", "표 필요"),
+                );
                 None
             }
         }
@@ -300,7 +309,11 @@ impl Reader<'_> {
         match &value.kind {
             TreeKind::Text(text) => Some(text),
             _ => {
-                self.add(DescriptorKind::ValueType, value.range, "expected text");
+                self.add(
+                    DescriptorKind::ValueType,
+                    value.range,
+                    human_text!("expected text", "글 필요"),
+                );
                 None
             }
         }
@@ -313,7 +326,11 @@ impl Reader<'_> {
                 range: value.range,
             }),
             _ => {
-                self.add(DescriptorKind::ValueType, value.range, "expected bool");
+                self.add(
+                    DescriptorKind::ValueType,
+                    value.range,
+                    human_text!("expected bool", "참·거짓 값 필요"),
+                );
                 None
             }
         }
@@ -323,14 +340,21 @@ impl Reader<'_> {
     /// outside.
     fn integer(&mut self, value: &TreeValue, low: i128, high: i128) -> Option<i128> {
         let TreeKind::Integer(number) = value.kind else {
-            self.add(DescriptorKind::ValueType, value.range, "expected integer");
+            self.add(
+                DescriptorKind::ValueType,
+                value.range,
+                human_text!("expected integer", "정수 필요"),
+            );
             return None;
         };
         if !(low..=high).contains(&number) {
             self.add(
                 DescriptorKind::ValueOutOfRange,
                 value.range,
-                &format!("integer outside {low}..={high}"),
+                human_text!(
+                    "integer outside {low}..={high}",
+                    "정수가 {low}..={high} 범위 밖임"
+                ),
             );
             return None;
         }
@@ -346,14 +370,21 @@ impl Reader<'_> {
         low: usize,
     ) -> Option<&'t [TreeValue]> {
         let TreeKind::Array(items) = &value.kind else {
-            self.add(DescriptorKind::ValueType, value.range, "expected array");
+            self.add(
+                DescriptorKind::ValueType,
+                value.range,
+                human_text!("expected array", "배열 필요"),
+            );
             return None;
         };
         if !(low..=high).contains(&items.len()) {
             self.add(
                 DescriptorKind::ValueOutOfRange,
                 value.range,
-                &format!("expected {low} to {high} items"),
+                human_text!(
+                    "expected {low} to {high} items",
+                    "항목 {low}..{high}개 필요"
+                ),
             );
         }
         Some(items)
@@ -367,7 +398,11 @@ impl Reader<'_> {
                 range: value.range,
             }),
             None => {
-                self.add(DescriptorKind::ValueType, value.range, "expected one Name");
+                self.add(
+                    DescriptorKind::ValueType,
+                    value.range,
+                    human_text!("expected one Name", "이름 하나의 꼴 필요"),
+                );
                 None
             }
         }
@@ -433,7 +468,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::WordUnknown,
                 kind.value.range,
-                "an RSP virtual target has framing kind rsp",
+                human_text!(
+                    "an RSP virtual target has framing kind rsp",
+                    "RSP 가상 타깃의 프레이밍 종류는 `rsp` 하나뿐임"
+                ),
             );
             return None;
         }
@@ -447,7 +485,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::WordUnknown,
                     entry.value.range,
-                    "an RSP virtual target takes identify none only",
+                    human_text!(
+                        "an RSP virtual target takes identify none only",
+                        "RSP 가상 타깃의 `identify` 키는 `none`만 받음"
+                    ),
                 );
                 None
             }
@@ -455,7 +496,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     entry.key_range,
-                    "an RSP virtual target has no identification query",
+                    human_text!(
+                        "an RSP virtual target has no identification query",
+                        "RSP 가상 타깃에는 신원 질의가 없음"
+                    ),
                 );
                 None
             }
@@ -463,7 +507,7 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::ValueType,
                     entry.value.range,
-                    "expected text",
+                    human_text!("expected text", "글 필요"),
                 );
                 None
             }
@@ -501,7 +545,11 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::KeyUnknown,
                         item.key_range,
-                        &format!("{key}.{} is not declared in the peer's {key}", item.key),
+                        human_text!(
+                            "{key}.{} is not declared in the peer's {key}",
+                            "적합성 상대의 `{key}` 표에 선언되지 않은 키: `{key}.{}`",
+                            item.key
+                        ),
                     );
                     whole = false;
                     continue;
@@ -535,7 +583,7 @@ impl Reader<'_> {
                         self.add(
                             DescriptorKind::ValueOutOfRange,
                             entry.value.range,
-                            "more than 256 given inputs",
+                            human_text!("more than 256 given inputs", "주어진 입력이 256개를 넘음"),
                         );
                         whole = false;
                     }
@@ -549,7 +597,10 @@ impl Reader<'_> {
                             self.add(
                                 DescriptorKind::KeyUnknown,
                                 item.key_range,
-                                "a given input is \"<member>.<parameter>\"",
+                                human_text!(
+                                    "a given input is \"<member>.<parameter>\"",
+                                    "주어진 입력의 키는 `<member>.<parameter>` 꼴이어야 함"
+                                ),
                             );
                             whole = false;
                             continue;
@@ -596,7 +647,7 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::ValueType,
                         item.key_range,
-                        "expected one Name",
+                        human_text!("expected one Name", "이름 하나의 꼴 필요"),
                     );
                     whole = false;
                     continue;
@@ -652,7 +703,10 @@ impl Reader<'_> {
                         self.add(
                             DescriptorKind::WordUnknown,
                             entry.value.range,
-                            "reset is openocd, pyocd or jlink",
+                            human_text!(
+                                "reset is openocd, pyocd or jlink",
+                                "`reset` 값은 `openocd`, `pyocd`, `jlink` 가운데 하나여야 함"
+                            ),
                         );
                         return None;
                     }
@@ -702,7 +756,10 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::ValueType,
                         entry.value.range,
-                        "bytes are two hexadecimal digits a byte, one space between",
+                        human_text!(
+                            "bytes are two hexadecimal digits a byte, one space between",
+                            "`bytes` 값은 바이트마다 16진수 두 자리이고 그 사이에 빈칸이 하나여야 함"
+                        ),
                     );
                     return None;
                 };
@@ -710,7 +767,10 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::ValueOutOfRange,
                         entry.value.range,
-                        "a memory block has at most 4096 bytes",
+                        human_text!(
+                            "a memory block has at most 4096 bytes",
+                            "메모리 블록 하나의 상한: 4096바이트"
+                        ),
                     );
                     return None;
                 }
@@ -730,7 +790,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::ValueOutOfRange,
                     first.range,
-                    "the block's last address does not fit u64",
+                    human_text!(
+                        "the block's last address does not fit u64",
+                        "블록의 마지막 주소가 `u64` 범위를 넘음"
+                    ),
                 );
                 whole = false;
                 continue;
@@ -742,7 +805,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     table.range,
-                    "the block overlaps an earlier block",
+                    human_text!(
+                        "the block overlaps an earlier block",
+                        "앞의 블록과 겹치는 블록"
+                    ),
                 );
                 whole = false;
                 continue;
@@ -782,7 +848,10 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::ValueOutOfRange,
                         entry.value.range,
-                        "a register has 1, 2, 4 or 8 bytes",
+                        human_text!(
+                            "a register has 1, 2, 4 or 8 bytes",
+                            "레지스터의 바이트 수는 1, 2, 4, 8 가운데 하나여야 함"
+                        ),
                     );
                     return None;
                 }
@@ -822,7 +891,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     number.range,
-                    "an earlier register has this number",
+                    human_text!(
+                        "an earlier register has this number",
+                        "앞의 레지스터가 같은 번호를 씀"
+                    ),
                 );
                 whole = false;
                 continue;
@@ -850,7 +922,10 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::WordUnknown,
                         entry.value.range,
-                        "breakpoint kind is software or hardware",
+                        human_text!(
+                            "breakpoint kind is software or hardware",
+                            "중단점 종류는 `software`, `hardware` 가운데 하나여야 함"
+                        ),
                     );
                     return None;
                 }

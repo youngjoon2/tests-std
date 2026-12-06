@@ -403,7 +403,7 @@ fn an_image_override_replaces_only_a_declared_image_and_is_checked_where_the_pla
         Err(hbs_cli::CliError::RunOption {
             option: "--image",
             detail,
-        }) => assert!(detail.contains("nosuch"), "{detail}"),
+        }) => assert!(detail.english.contains("nosuch"), "{detail:?}"),
         other => panic!("{other:?}"),
     }
     assert!(!out.exists());

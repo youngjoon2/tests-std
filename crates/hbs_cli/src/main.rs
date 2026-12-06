@@ -178,8 +178,8 @@ fn usage_line(args: &[OsString]) -> &'static str {
 fn no_executable(language: hbs_schema::language::Language, text: &str) -> String {
     hbs_schema::human_format!(
         language,
-        "hbs: executable path unknown: {text}",
-        "hbs: 실행 파일의 경로를 알 수 없다: {text}"
+        "hbs: executable path unknown: OS raw text: {text}",
+        "hbs: 실행 파일의 경로를 알 수 없다: 운영체제 원문: {text}"
     )
 }
 
@@ -198,8 +198,8 @@ fn no_user_place(language: hbs_schema::language::Language, error: &AppFolderErro
             detail,
         } => hbs_schema::human_format!(
             language,
-            "hbs: user pack location unknown: could not obtain {} folder ({code:#010x}): {detail}",
-            "hbs: 사용자 팩 자리를 알 수 없다: {} 폴더를 얻지 못했다({code:#010x}): {detail}",
+            "hbs: user pack location unknown: could not obtain {} folder ({code:#010x}): OS raw text: {detail}",
+            "hbs: 사용자 팩 자리를 알 수 없다: {} 폴더를 얻지 못했다({code:#010x}): 운영체제 원문: {detail}",
             name(folder)
         ),
         AppFolderError::NoCall { folder } => hbs_schema::human_format!(
@@ -221,12 +221,22 @@ fn export(folders: &[std::path::PathBuf], format: hbs_cli::ExportKind) -> ExitCo
     let said = match folders {
         [folder] => hbs_cli::export_record(folder, format, &mut out)
             .map(|exported| vec![exported])
-            .map_err(|error| format!("hbs export · {} · {error}", folder.display())),
+            .map_err(|error| {
+                format!(
+                    "hbs export · {} · {}",
+                    folder.display(),
+                    hbs_cli::export_failure(&error)
+                )
+            }),
         _ => hbs_cli::export_records(folders, format, &mut out).map_err(|error| match error {
-            hbs_cli::ExportsError::Folder { folder, error } => {
-                format!("hbs export · {} · {error}", folder.display())
+            hbs_cli::ExportsError::Folder { folder, error } => format!(
+                "hbs export · {} · {}",
+                folder.display(),
+                hbs_cli::export_failure(&error)
+            ),
+            hbs_cli::ExportsError::Output(error) => {
+                format!("hbs export · {}", hbs_cli::export_failure(&error))
             }
-            hbs_cli::ExportsError::Output(error) => format!("hbs export · {error}"),
         }),
     };
     match said {
@@ -547,7 +557,7 @@ mod tests {
         hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
         assert_eq!(
             no_executable(hbs_schema::language::Language::Korean, "access denied"),
-            "hbs: 실행 파일의 경로를 알 수 없다: access denied"
+            "hbs: 실행 파일의 경로를 알 수 없다: 운영체제 원문: access denied"
         );
     }
 
@@ -566,7 +576,7 @@ mod tests {
                     detail: "EXAMPLE 실패".to_owned(),
                 }
             ),
-            "hbs: 사용자 팩 자리를 알 수 없다: LocalAppData 폴더를 얻지 못했다(0x80004005): EXAMPLE 실패"
+            "hbs: 사용자 팩 자리를 알 수 없다: LocalAppData 폴더를 얻지 못했다(0x80004005): 운영체제 원문: EXAMPLE 실패"
         );
         assert_eq!(
             no_user_place(

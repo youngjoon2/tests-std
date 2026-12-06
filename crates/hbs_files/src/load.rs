@@ -360,7 +360,7 @@ fn pack_part(
             }
         };
     }
-    let listed = read_listed(found, &manifest, &mut part.problems, lang);
+    let listed = read_listed(found, &manifest, &mut part.problems, lang, &mut Vec::new());
     let lines: Option<Vec<(String, Digest)>> = (listed.len() == manifest.files.len()).then(|| {
         listed
             .iter()
@@ -428,8 +428,8 @@ fn pack_part(
             Err(TomlError::Syntax { range, detail, .. }) => Err(hbs_catalog::csv_diagnostic(
                 range.unwrap_or(hbs_text::ByteRange { start: 0, end: 0 }),
                 hbs_schema::human_text!(
-                    "TOML parser message · {detail}",
-                    "TOML 해석기 원문 · {detail}"
+                    "TOML syntax · Parser raw text: {detail}",
+                    "TOML 문법 오류 · 해석기 원문: {detail}"
                 ),
             )),
         };
@@ -500,12 +500,14 @@ fn text_of(bytes: &[u8]) -> String {
 }
 
 /// The listed files that read, in the manifest's order, each with its path as listed; a file
-/// that did not read is a problem instead.
+/// that did not read is a problem instead. `unreadable` gets the detail of each
+/// [`PartProblem::Unreadable`] pushed, in their order, in both languages (package UXR-L1).
 fn read_listed<'m>(
     found: &FoundPack,
     manifest: &'m PackManifest,
     problems: &mut Vec<PartProblem>,
     lang: hbs_schema::language::Language,
+    unreadable: &mut Vec<hbs_schema::language::LocalizedText>,
 ) -> Vec<(&'m str, InputFile)> {
     let mut listed = Vec::new();
     for path in &manifest.files {
@@ -550,10 +552,13 @@ fn read_listed<'m>(
                     file: written.to_owned(),
                 });
             }
-            Err(error) => problems.push(PartProblem::Unreadable {
-                file: written.to_owned(),
-                detail: crate::limits::read_detail(&error, lang),
-            }),
+            Err(error) => {
+                unreadable.push(crate::limits::read_detail_paired(&error));
+                problems.push(PartProblem::Unreadable {
+                    file: written.to_owned(),
+                    detail: crate::limits::read_detail(&error, lang),
+                });
+            }
         }
     }
     listed
@@ -575,15 +580,31 @@ pub fn read_pack_files_in(
     manifest: &PackManifest,
     lang: hbs_schema::language::Language,
 ) -> Result<Vec<(String, InputFile)>, Vec<PartProblem>> {
+    read_pack_files_paired(found, manifest, lang).map_err(|(problems, _)| problems)
+}
+
+/// The problems of a pack's listed files, and the detail of each unreadable one in both
+/// languages ([`read_pack_files_paired`]).
+pub(crate) type UnreadFiles = (Vec<PartProblem>, Vec<hbs_schema::language::LocalizedText>);
+
+/// [`read_pack_files_in`] whose failure also has the detail of each unreadable file
+/// ([`PartProblem::Unreadable`], in their order) in both languages: the words of an exceeded
+/// limit, or the system's words after the raw marker (package UXR-L1).
+pub(crate) fn read_pack_files_paired(
+    found: &FoundPack,
+    manifest: &PackManifest,
+    lang: hbs_schema::language::Language,
+) -> Result<Vec<(String, InputFile)>, UnreadFiles> {
     let mut problems = Vec::new();
-    let files = read_listed(found, manifest, &mut problems, lang);
+    let mut unreadable = Vec::new();
+    let files = read_listed(found, manifest, &mut problems, lang, &mut unreadable);
     if problems.is_empty() {
         Ok(files
             .into_iter()
             .map(|(name, file)| (name.to_owned(), file))
             .collect())
     } else {
-        Err(problems)
+        Err((problems, unreadable))
     }
 }
 

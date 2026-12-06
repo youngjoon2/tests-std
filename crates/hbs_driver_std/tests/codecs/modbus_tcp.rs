@@ -81,6 +81,7 @@ fn mbap_frames_match_the_hand_bytes_and_every_mismatched_header_field_is_refused
                     "short" => "short Modbus TCP reply",
                     _ => panic!("{line}: hand cause"),
                 };
+                let refused = refused.english;
                 assert!(refused.contains(expected), "{line}: {refused}");
                 counts[3] += 1;
             }

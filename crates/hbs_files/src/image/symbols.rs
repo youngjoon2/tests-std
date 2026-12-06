@@ -1,6 +1,76 @@
 //! ELF gABI sections 2, 3 and 5. Resolve defined object symbols of a fixed-address
 //! executable. A relocatable or shared object's value needs a separate load bias.
 use super::{ELF_MAGIC, ElfBytes, IMAGE_BYTES_MAX, ImageError, elf_fault};
+use hbs_schema::language::Phrase;
+
+const TRUNCATED: Phrase = Phrase::new("truncated numeric field", "수 필드가 잘렸다");
+const HOST_INDEX: Phrase = Phrase::new(
+    "offset exceeds the host index",
+    "오프셋이 호스트의 인덱스 범위를 넘는다",
+);
+const SECTION_OUTSIDE: Phrase = Phrase::new("section exceeds the file", "섹션이 파일을 넘는다");
+const CLASS: Phrase = Phrase::new("unsupported ELF class", "지원하지 않는 ELF 클래스");
+const ORDER: Phrase = Phrase::new("unsupported byte order", "지원하지 않는 바이트 순서");
+const IDENTIFICATION: Phrase = Phrase::new(
+    "unsupported ELF identification or short header",
+    "지원하지 않는 ELF 식별 정보이거나 헤더가 짧다",
+);
+const FIXED_ADDRESS: Phrase = Phrase::new(
+    "symbol address requires a fixed-address executable of version one",
+    "심볼 주소에는 버전 1의 고정 주소 실행 파일이 필요하다",
+);
+const SYMBOL_NAME: Phrase = Phrase::new("invalid symbol name", "잘못된 심볼 이름");
+const EXTENDED_COUNT: Phrase = Phrase::new(
+    "extended section count unsupported",
+    "확장 섹션 개수는 지원하지 않는다",
+);
+const HEADERS_OUTSIDE: Phrase =
+    Phrase::new("section headers outside file", "섹션 헤더가 파일 밖에 있다");
+const NO_STRING_TABLE: Phrase = Phrase::new(
+    "symbol table has no valid string table",
+    "심볼 표에 올바른 문자열 표가 없다",
+);
+const ENTRY_WIDTH: Phrase = Phrase::new(
+    "invalid symbol entry width or trailing data",
+    "심볼 항목의 너비가 잘못되었거나 뒤에 남는 데이터가 있다",
+);
+const COUNT_OVERFLOW: Phrase = Phrase::new("symbol count overflow", "심볼 개수가 넘쳤다");
+const COUNT_LIMIT: Phrase = Phrase::new("symbol count exceeds limit", "심볼 개수가 한도를 넘는다");
+const NAME_OUTSIDE: Phrase = Phrase::new(
+    "symbol name offset outside string table",
+    "심볼 이름의 오프셋이 문자열 표 밖에 있다",
+);
+const OBJECT_SECTION: Phrase = Phrase::new(
+    "object section is absent or uses extended indexing",
+    "객체의 섹션이 없거나 확장 인덱스를 쓴다",
+);
+const OUTSIDE_SECTION: Phrase = Phrase::new(
+    "symbol falls outside its allocated section",
+    "심볼이 할당된 섹션 밖에 있다",
+);
+const CONFLICT: Phrase = Phrase::new("conflicting object definitions", "객체 정의가 서로 다르다");
+
+/// The details of this reader's refusals, for [`ImageError::detail_in`].
+pub(super) const WORDS: &[Phrase] = &[
+    TRUNCATED,
+    HOST_INDEX,
+    SECTION_OUTSIDE,
+    CLASS,
+    ORDER,
+    IDENTIFICATION,
+    FIXED_ADDRESS,
+    SYMBOL_NAME,
+    EXTENDED_COUNT,
+    HEADERS_OUTSIDE,
+    NO_STRING_TABLE,
+    ENTRY_WIDTH,
+    COUNT_OVERFLOW,
+    COUNT_LIMIT,
+    NAME_OUTSIDE,
+    OBJECT_SECTION,
+    OUTSIDE_SECTION,
+    CONFLICT,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ElfObject {
@@ -56,11 +126,10 @@ const ELF64: Layout = Layout {
 impl ElfBytes<'_> {
     fn get(&self, at: usize, width: usize) -> Result<u64, ImageError> {
         self.number(at, width)
-            .ok_or_else(|| elf_fault(at, "truncated numeric field"))
+            .ok_or_else(|| elf_fault(at, TRUNCATED))
     }
     fn index(&self, at: usize, width: usize) -> Result<usize, ImageError> {
-        usize::try_from(self.get(at, width)?)
-            .map_err(|_| elf_fault(at, "offset exceeds the host index"))
+        usize::try_from(self.get(at, width)?).map_err(|_| elf_fault(at, HOST_INDEX))
     }
     fn section(&self, at: usize, layout: Layout) -> Result<&[u8], ImageError> {
         let begin = self.index(at + layout.section_data, layout.width)?;
@@ -68,7 +137,7 @@ impl ElfBytes<'_> {
         begin
             .checked_add(size)
             .and_then(|end| self.bytes.get(begin..end))
-            .ok_or_else(|| elf_fault(at, "section exceeds the file"))
+            .ok_or_else(|| elf_fault(at, SECTION_OUTSIDE))
     }
 }
 /// A single statically addressed, allocated STT_OBJECT of this exact name. A missing symbol
@@ -86,28 +155,22 @@ pub fn elf_object(bytes: &[u8], wanted: &str) -> Result<Option<ElfObject>, Image
     let layout = match bytes.get(4) {
         Some(1) => ELF32,
         Some(2) => ELF64,
-        _ => return Err(elf_fault(4, "unsupported ELF class")),
+        _ => return Err(elf_fault(4, CLASS)),
     };
     let big = match bytes.get(5) {
         Some(1) => false,
         Some(2) => true,
-        _ => return Err(elf_fault(5, "unsupported byte order")),
+        _ => return Err(elf_fault(5, ORDER)),
     };
     if bytes.get(6) != Some(&1) || bytes.len() < layout.header {
-        return Err(elf_fault(
-            6,
-            "unsupported ELF identification or short header",
-        ));
+        return Err(elf_fault(6, IDENTIFICATION));
     }
     let file = ElfBytes { bytes, big };
     if file.get(16, 2)? != 2 || file.get(20, 4)? != 1 {
-        return Err(elf_fault(
-            16,
-            "symbol address requires a fixed-address executable of version one",
-        ));
+        return Err(elf_fault(16, FIXED_ADDRESS));
     }
     if wanted.is_empty() || wanted.contains(char::from(0)) {
-        return Err(elf_fault(0, "invalid symbol name"));
+        return Err(elf_fault(0, SYMBOL_NAME));
     }
     let machine = file.get(18, 2)? as u16;
     let base = file.index(layout.shoff, layout.width)?;
@@ -116,10 +179,7 @@ pub fn elf_object(bytes: &[u8], wanted: &str) -> Result<Option<ElfObject>, Image
         return if base == 0 {
             Ok(None)
         } else {
-            Err(elf_fault(
-                layout.count_at,
-                "extended section count unsupported",
-            ))
+            Err(elf_fault(layout.count_at, EXTENDED_COUNT))
         };
     }
     let stride = file.index(layout.entsize_at, 2)?;
@@ -130,7 +190,7 @@ pub fn elf_object(bytes: &[u8], wanted: &str) -> Result<Option<ElfObject>, Image
             .and_then(|size| base.checked_add(size))
             .is_none_or(|end| end > bytes.len())
     {
-        return Err(elf_fault(layout.shoff, "section headers outside file"));
+        return Err(elf_fault(layout.shoff, HEADERS_OUTSIDE));
     }
     let mut found = None;
     let mut scanned = 0usize;
@@ -141,22 +201,19 @@ pub fn elf_object(bytes: &[u8], wanted: &str) -> Result<Option<ElfObject>, Image
         }
         let link = file.index(sh + layout.section_link, 4)?;
         if link >= count || file.get(base + link * stride + 4, 4)? != 3 {
-            return Err(elf_fault(
-                sh + layout.section_link,
-                "symbol table has no valid string table",
-            ));
+            return Err(elf_fault(sh + layout.section_link, NO_STRING_TABLE));
         }
         let names = file.section(base + link * stride, layout)?;
         let body = file.section(sh, layout)?;
         let entry = file.index(sh + layout.section_size - layout.width, layout.width)?;
         if entry < layout.sym_size || body.len() % entry != 0 {
-            return Err(elf_fault(sh, "invalid symbol entry width or trailing data"));
+            return Err(elf_fault(sh, ENTRY_WIDTH));
         }
         scanned = scanned
             .checked_add(body.len() / entry)
-            .ok_or_else(|| elf_fault(sh, "symbol count overflow"))?;
+            .ok_or_else(|| elf_fault(sh, COUNT_OVERFLOW))?;
         if scanned > 1_000_000 {
-            return Err(elf_fault(sh, "symbol count exceeds limit"));
+            return Err(elf_fault(sh, COUNT_LIMIT));
         }
         let symbols = ElfBytes { bytes: body, big };
         for k in (0..body.len()).step_by(entry) {
@@ -171,7 +228,7 @@ pub fn elf_object(bytes: &[u8], wanted: &str) -> Result<Option<ElfObject>, Image
             let name = symbols.index(k, 4)?;
             let tail = names
                 .get(name..)
-                .ok_or_else(|| elf_fault(sh, "symbol name offset outside string table"))?;
+                .ok_or_else(|| elf_fault(sh, NAME_OUTSIDE))?;
             if tail
                 .strip_prefix(wanted.as_bytes())
                 .and_then(|rest| rest.first())
@@ -180,10 +237,7 @@ pub fn elf_object(bytes: &[u8], wanted: &str) -> Result<Option<ElfObject>, Image
                 continue;
             }
             if owner >= count {
-                return Err(elf_fault(
-                    sh,
-                    "object section is absent or uses extended indexing",
-                ));
+                return Err(elf_fault(sh, OBJECT_SECTION));
             }
             let section = base + owner * stride;
             if file.get(section + 8, layout.width)? & 2 == 0 {
@@ -198,7 +252,7 @@ pub fn elf_object(bytes: &[u8], wanted: &str) -> Result<Option<ElfObject>, Image
                 .is_none_or(|off| off > length || size > length - off)
                 || address.checked_add(size.saturating_sub(1)).is_none()
             {
-                return Err(elf_fault(sh, "symbol falls outside its allocated section"));
+                return Err(elf_fault(sh, OUTSIDE_SECTION));
             }
             let object = ElfObject {
                 address,
@@ -207,7 +261,7 @@ pub fn elf_object(bytes: &[u8], wanted: &str) -> Result<Option<ElfObject>, Image
                 machine,
             };
             if found.replace(object).is_some_and(|prior| prior != object) {
-                return Err(elf_fault(sh, "conflicting object definitions"));
+                return Err(elf_fault(sh, CONFLICT));
             }
         }
     }

@@ -8,7 +8,7 @@ mod simulation;
 
 use super::*;
 use crate::template::{TemplateContext, parse_template};
-use hbs_schema::{TreeEntry, TreeKind, TreeTable, TreeValue};
+use hbs_schema::{TreeEntry, TreeKind, TreeTable, TreeValue, human_text};
 
 pub(super) fn decode(tree: &Tree, units: &UnitTable) -> Decoded<Descriptor> {
     if let Some(range) = limits::excess(&tree.root) {
@@ -17,7 +17,10 @@ pub(super) fn decode(tree: &Tree, units: &UnitTable) -> Decoded<Descriptor> {
             diagnostics: vec![diagnostic(
                 DescriptorKind::TemplateLimit,
                 range,
-                "descriptor exceeds 256 templates",
+                human_text!(
+                    "descriptor exceeds 256 templates",
+                    "기술 파일의 템플릿이 256개를 넘음"
+                ),
             )],
         };
     }
@@ -118,12 +121,18 @@ impl Reader<'_> {
                 Some(FramingKind::ModbusRtu) => self.add(
                     DescriptorKind::KeyConflict,
                     unit.type_word.range,
-                    "RTU forbids target.unit; declare unit on the device in the bench file",
+                    human_text!(
+                        "RTU forbids target.unit; declare unit on the device in the bench file",
+                        "RTU에서는 `target.unit` 키를 쓸 수 없다. `unit` 키는 벤치 파일의 장비에 선언한다"
+                    ),
                 ),
                 Some(FramingKind::ModbusTcp) => self.add(
                     DescriptorKind::KeyConflict,
                     unit.type_word.range,
-                    "Modbus TCP forbids target.unit; declare unit on the device in the bench file",
+                    human_text!(
+                        "Modbus TCP forbids target.unit; declare unit on the device in the bench file",
+                        "Modbus TCP에서는 `target.unit` 키를 쓸 수 없다. `unit` 키는 벤치 파일의 장비에 선언한다"
+                    ),
                 ),
                 _ => {}
             }
@@ -135,7 +144,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     declared.kind.range,
-                    "Modbus TCP framing runs over the tcp transport only",
+                    human_text!(
+                        "Modbus TCP framing runs over the tcp transport only",
+                        "Modbus TCP 프레이밍은 `tcp` 전송에서만 쓴다"
+                    ),
                 );
             }
             // Every Modbus TCP request is answered: a write-only kick leaves a reply unread.
@@ -143,7 +155,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     kick.key_range,
-                    "Modbus TCP answers every request; a write-only kick would leave its reply unread",
+                    human_text!(
+                        "Modbus TCP answers every request; a write-only kick would leave its reply unread",
+                        "Modbus TCP 장비는 모든 요청에 답한다. 쓰기만 하는 `kick` 키는 그 답을 읽지 않은 채 남긴다"
+                    ),
                 );
             }
         }
@@ -157,7 +172,7 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::WordUnknown,
                     entry.value.range,
-                    "unknown template status",
+                    human_text!("unknown template status", "모르는 템플릿 상태"),
                 );
             }
         }
@@ -174,7 +189,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::ValueOutOfRange,
                 open.query.range,
-                "normal open requires a nonempty request",
+                human_text!(
+                    "normal open requires a nonempty request",
+                    "일반 열기에는 비지 않은 요청이 필요함"
+                ),
             );
         }
         let bus_on = open_effects
@@ -192,7 +210,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::KeyConflict,
                 table.range,
-                "SLCAN normal open requires open, bytes and bus_on together",
+                human_text!(
+                    "SLCAN normal open requires open, bytes and bus_on together",
+                    "SLCAN 일반 열기에는 `open`, `bytes`, `bus_on` 셋이 함께 필요함"
+                ),
             );
         }
         let (verbs, vendor) = self.verbs(table.get("verb"));
@@ -224,7 +245,10 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::KeyConflict,
                         setting.key_range,
-                        "setting duplicates a transport constant",
+                        human_text!(
+                            "setting duplicates a transport constant",
+                            "전송 상수와 겹치는 설정"
+                        ),
                     );
                 }
             }
@@ -239,7 +263,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::KeyConflict,
                 streams.key_range,
-                "stream requires line framing",
+                human_text!(
+                    "stream requires line framing",
+                    "`stream` 키에는 줄 프레이밍이 필요함"
+                ),
             );
         }
         let descriptor = Descriptor {
@@ -266,8 +293,8 @@ impl Reader<'_> {
         Some(descriptor)
     }
 
-    fn add(&mut self, kind: DescriptorKind, range: ByteRange, detail: &str) {
-        self.diagnostics.push(diagnostic(kind, range, detail));
+    fn add(&mut self, kind: DescriptorKind, range: ByteRange, text: LocalizedText) {
+        self.diagnostics.push(diagnostic(kind, range, text));
     }
     fn keys(&mut self, table: &TreeTable, allowed: &[&str], required: &[&str]) {
         for entry in &table.entries {
@@ -275,7 +302,7 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyUnknown,
                     entry.key_range,
-                    &format!("unknown key: {}", entry.key),
+                    human_text!("unknown key: {}", "모르는 키: `{}`", entry.key),
                 );
             }
         }
@@ -284,7 +311,7 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyMissing,
                     table.range,
-                    &format!("missing key: {key}"),
+                    human_text!("missing key: {key}", "키 없음: `{key}`"),
                 );
             }
         }
@@ -293,7 +320,11 @@ impl Reader<'_> {
         match &value.kind {
             TreeKind::Table(table) => Some(table),
             _ => {
-                self.add(DescriptorKind::ValueType, value.range, "expected table");
+                self.add(
+                    DescriptorKind::ValueType,
+                    value.range,
+                    human_text!("expected table", "표 필요"),
+                );
                 None
             }
         }
@@ -302,7 +333,11 @@ impl Reader<'_> {
         match &value.kind {
             TreeKind::Text(text) => Some(text),
             _ => {
-                self.add(DescriptorKind::ValueType, value.range, "expected text");
+                self.add(
+                    DescriptorKind::ValueType,
+                    value.range,
+                    human_text!("expected text", "글 필요"),
+                );
                 None
             }
         }
@@ -311,14 +346,22 @@ impl Reader<'_> {
         match value.kind {
             TreeKind::Bool(value) => Some(value),
             _ => {
-                self.add(DescriptorKind::ValueType, value.range, "expected bool");
+                self.add(
+                    DescriptorKind::ValueType,
+                    value.range,
+                    human_text!("expected bool", "참·거짓 값 필요"),
+                );
                 None
             }
         }
     }
     fn number(&mut self, value: &TreeValue) -> Option<u32> {
         let TreeKind::Integer(number) = value.kind else {
-            self.add(DescriptorKind::ValueType, value.range, "expected integer");
+            self.add(
+                DescriptorKind::ValueType,
+                value.range,
+                human_text!("expected integer", "정수 필요"),
+            );
             return None;
         };
         match u32::try_from(number) {
@@ -327,7 +370,7 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::ValueOutOfRange,
                     value.range,
-                    "integer does not fit u32",
+                    human_text!("integer does not fit u32", "정수가 `u32` 범위를 넘음"),
                 );
                 None
             }
@@ -343,7 +386,7 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::WordUnknown,
                     entry.key_range,
-                    "key is not one Name",
+                    human_text!("key is not one Name", "키가 이름 하나의 꼴이 아님"),
                 );
                 None
             }
@@ -358,7 +401,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::ValueType,
                     value.range,
-                    "expected text, integer or bool",
+                    human_text!(
+                        "expected text, integer or bool",
+                        "글, 정수, 참·거짓 값 가운데 하나 필요"
+                    ),
                 );
                 return None;
             }

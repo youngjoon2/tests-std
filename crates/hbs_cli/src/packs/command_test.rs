@@ -405,7 +405,7 @@ pub(super) fn pinned_for_test(
     ),
     CliError,
 > {
-    let pinned = hbs_files::executable_pack::Files::read(&pack.found.folder)
+    let pinned = hbs_files::executable_pack::Files::read_paired(&pack.found.folder)
         .map_err(|e| bad(&pack.found.folder, e))?;
     if pinned.digest != pack.digest {
         return Err(bad(
@@ -435,7 +435,7 @@ pub(super) fn pinned_for_test(
             return Err(bad(
                 &pack.found.folder,
                 hbs_schema::human_text!(
-                    "a pack of the product place runs only as the product's verified pack · {}",
+                    "a pack of the product location runs only as the product's verified pack · {}",
                     "제품 자리의 팩은 확인된 제품 팩으로만 실행한다 · {}",
                     state.as_str()
                 ),
@@ -524,7 +524,7 @@ impl<'a> Vector<'a> {
                     .collect::<Vec<_>>();
                 // Both answer in the console's language already.
                 hbs_link::conformance::select_parameters(
-                    &projection::params(&regular, reg.units())?,
+                    &projection::params(&regular, reg.units()).map_err(console)?,
                     reg.units(),
                 )?
                 .into_iter()

@@ -1,5 +1,6 @@
 //! The debugger adapter accepts only the listed native driver in its pack directory.
 mod backend;
+mod fault;
 use hbs_driver_gdb::layout;
 mod target;
 use hbs_wire::{
@@ -14,7 +15,10 @@ use std::{
 fn main() -> ExitCode {
     let result = (|| {
         if std::env::args_os().nth(1).is_some() {
-            return Err("the native GDB adapter accepts no launch arguments".into());
+            return Err(fault::wire_text(hbs_schema::human_text!(
+                "the native GDB adapter accepts no launch arguments",
+                "네이티브 GDB 어댑터는 실행 인자를 받지 않는다"
+            )));
         }
         let folder = std::env::current_dir().map_err(|e| e.to_string())?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -27,7 +31,8 @@ fn main() -> ExitCode {
             },
             manifest_digest: files.digest.hex().into(),
         };
-        Ok((backend::Backend::new(files, driver)?, identity))
+        let backend = backend::Backend::new(files, driver).map_err(fault::wire_text)?;
+        Ok((backend, identity))
     })();
     match result {
         Ok((backend, identity)) => {
