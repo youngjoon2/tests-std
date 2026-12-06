@@ -1,5 +1,5 @@
 # UXR-WORK: wave 2 implementation 5 (ADR 0071 group E): panel moves and area maximize, tab switcher, reopen closed tab, close others, restore of caret, scroll, tree expansion and column widths, outside change check on window activation, UI state version
-base PENDING
+base 9ec63bfd6457daa93124a40ac035e7354edc583d
 path docs/architecture/quality-rules.md
 path crates/hbs_shell/**
 path crates/hbs_ui/**
