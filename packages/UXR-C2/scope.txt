@@ -1,5 +1,5 @@
 # UXR-C2: contract change for wave 2: F5 starts debugging, run entries, test-centred run, navigation, workbench (panel moves, tabs, restore, outside change on activation, column widths), results, keys, context menus, palette in both languages, toolbar facts to the status bar, style steps (ADR 0071)
-base fb782d0a2c12ee0a78330dd3f3cbcf3e7d8bf6df
+base f7c753bdcf96f54793d55cbc70e2e89ff2221de3
 protected docs/adr/0071-ui-review-wave-2.md
 protected docs/adr/README.md
 protected docs/design/README.md

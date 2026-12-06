@@ -1,5 +1,5 @@
 # UXR-L3: language leftovers: raw diagnostics by type, OS raw marker on system text, hbs_assist markers and sizes, particles in boot.messages (contract fixture), words, API rule against one-text doors outside hbs_link
-base fb782d0a2c12ee0a78330dd3f3cbcf3e7d8bf6df
+base f7c753bdcf96f54793d55cbc70e2e89ff2221de3
 protected docs/design/06-script-format.md
 protected tools/policy/layers.json
 protected tools/test-gate.ps1
