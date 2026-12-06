@@ -26,3 +26,5 @@ path docs/interfaces/hbs_cli.md
 path docs/interfaces/device-protocol.md
 path docs/architecture/interfaces.md
 path docs/architecture/quality-rules.md
+path crates/hbs_plan/tests/session_plan/**
+path crates/hbs_script/tests/session_forms/**
