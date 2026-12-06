@@ -266,8 +266,8 @@ impl Assembly {
         }
         for (item, view) in &self.items {
             let item = *item;
-            subscriptions.push(cx.subscribe(view, move |this, _, _: &ItemActivated, cx| {
-                this.item_activated(item, cx)
+            subscriptions.push(cx.subscribe(view, move |this, _, event: &ItemActivated, cx| {
+                this.item_activated(item, event.line, cx)
             }));
         }
 
@@ -339,6 +339,7 @@ impl Assembly {
         for item in Item::ALL {
             self.show_item(item, cx);
         }
+        self.watch_signals(cx);
         self.refresh_document_status(cx);
         self.refresh_title(cx);
         self.refresh_welcome(cx);
@@ -466,11 +467,12 @@ impl Assembly {
 
     /// An item was activated (49.7, 49.8): the settings item opens the settings window, the
     /// message item opens the notice list, which marks every notice seen (package UXR-FLOW).
-    fn item_activated(&mut self, item: Item, cx: &mut Context<Self>) {
+    fn item_activated(&mut self, item: Item, line: usize, cx: &mut Context<Self>) {
         match item {
             Item::Document => {}
             Item::Settings => self.open_settings_window(cx),
             Item::Message => self.open_notice_list(cx),
+            Item::Signals => self.signal_activated(line, cx),
         }
     }
 

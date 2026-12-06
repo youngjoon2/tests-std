@@ -18,6 +18,8 @@ pub enum NextAction {
     Setting(SettingKey),
     /// The tab of a file, opened when it is not open.
     OpenFile(Arc<Path>),
+    /// The bench panel, where the person keeps the arming (no key: ADR 0065).
+    ShowBenchPanel,
 }
 
 impl NextAction {
@@ -34,6 +36,9 @@ impl NextAction {
             NextAction::OpenFile(path) => {
                 let name = file_name(path);
                 hbs_ui::ui_format!(lang, "Open {name}", "{name} 열기")
+            }
+            NextAction::ShowBenchPanel => {
+                lang.label("Go to bench panel", "벤치 패널로 가기").to_owned()
             }
         }
     }

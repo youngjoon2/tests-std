@@ -811,7 +811,8 @@ pub(super) fn registry(
         .header(move |_, cx| headers::monitor(&monitor_header, cx))
         .dock_icon(Icon::Monitor, None),
     )?;
-    for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {
+    let signals = [(Item::Signals, crate::status::STATUS_SIGNALS)];
+    for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS).chain(signals) {
         let parts = Rc::clone(parts);
         registry.add_status(StatusItem::new(id, move |window, cx| {
             let appearance = parts.appearance(window, cx);

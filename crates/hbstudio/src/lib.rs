@@ -51,6 +51,7 @@ pub use assembly::keys::{
     source_word,
 };
 pub use assembly::menu::{MENU, MenuSection, MenuTarget};
+pub use assembly::flow::{IDLE_LIMIT_WARNING, waiting_text_in, waits_in};
 pub use assembly::{Assembly, AssemblyEvent, Models, StartError};
 pub use commands::{
     COMMAND_CLOSE_WINDOW, COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_NEW_DOCUMENT,

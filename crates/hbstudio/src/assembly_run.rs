@@ -514,6 +514,11 @@ impl Assembly {
         if current.phase == Phase::Ended {
             self.sync_history(true, cx);
             self.show_ended_record(current, cx);
+            // A run seen before its end ended: the taskbar of an inactive window flashes
+            // (ADR 0070 A.3, package UXR-FLOW).
+            if previous.is_some_and(|(id, _)| id == current.id) {
+                self.flash_if_inactive(cx);
+            }
         }
     }
     /// Reopen the finished run after the user has browsed another history record.

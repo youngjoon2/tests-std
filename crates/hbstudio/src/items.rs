@@ -19,10 +19,12 @@ pub(crate) enum Item {
     Document,
     Settings,
     Message,
+    /// The waiting and time signals (package UXR-FLOW), registered after the three.
+    Signals,
 }
 
 impl Item {
-    /// The three, in the order of `STATUS_ITEMS`.
+    /// The three of `STATUS_ITEMS`, in that order.
     pub(crate) const ALL: [Item; 3] = [Item::Document, Item::Settings, Item::Message];
 
     /// The item's element id.
@@ -31,13 +33,17 @@ impl Item {
             Item::Document => "hbstudio-status-document",
             Item::Settings => "hbstudio-status-settings",
             Item::Message => "hbstudio-status-message",
+            Item::Signals => "hbstudio-status-signals",
         }
     }
 }
 
-/// The item was pressed, or activated with a key while it had focus.
+/// The item was pressed, or activated with a key while it had focus: the line pressed, the
+/// first for a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ItemActivated;
+pub(crate) struct ItemActivated {
+    pub line: usize,
+}
 
 /// One status item of the main window: the lines it shows, nothing when it has none.
 pub(crate) struct StatusItemView {
@@ -100,7 +106,7 @@ impl Render for StatusItemView {
                 window.focus(&focus, cx);
             })
             .on_click(cx.listener(|_, _, _, cx| {
-                cx.emit(ItemActivated);
+                cx.emit(ItemActivated { line: 0 });
                 cx.stop_propagation();
             }))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
@@ -113,7 +119,7 @@ impl Render for StatusItemView {
                     && !event.is_held
                     && matches!(event.keystroke.key.as_str(), "enter" | "space")
                 {
-                    cx.emit(ItemActivated);
+                    cx.emit(ItemActivated { line: 0 });
                     cx.stop_propagation();
                 }
             }));
@@ -122,6 +128,11 @@ impl Render for StatusItemView {
             let appearance = self.appearance.clone();
             let mut cell = div()
                 .id(index)
+                .debug_selector(move || format!("{id}-line-{index}"))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(ItemActivated { line: index });
+                    cx.stop_propagation();
+                }))
                 .flex_shrink_0()
                 .max_w(px(metrics.tooltip_max_width()))
                 .overflow_hidden()

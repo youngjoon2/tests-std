@@ -26,7 +26,7 @@ mod commands;
 #[path = "assembly_finder.rs"]
 mod finder;
 #[path = "assembly_flow.rs"]
-mod flow;
+pub(crate) mod flow;
 #[path = "assembly_keys.rs"]
 pub(crate) mod keys;
 #[path = "assembly_live_line.rs"]
@@ -1040,6 +1040,7 @@ impl Assembly {
             Item::Document => self.status.document.clone(),
             Item::Settings => self.status.settings.iter().cloned().collect(),
             Item::Message => self.status.message.iter().cloned().collect(),
+            Item::Signals => self.status.signals.clone(),
         };
         if let Some((_, view)) = self.items.iter().find(|(shown, _)| *shown == item) {
             view.update(cx, |view, cx| view.set_lines(lines, cx));

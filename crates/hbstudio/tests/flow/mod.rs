@@ -3,3 +3,4 @@
 
 mod actions;
 mod notices;
+mod signals;
