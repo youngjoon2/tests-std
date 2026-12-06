@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-07 | **UXR 물결 2 구현 진행(소유자 「모두 권장대로」)** | main@88b2455d(UXR-TEST까지, 전체 gate PASS, push) | 도는 것: UXR-RUN2 g2(Opus, 별도 검토 안전 렌즈)
+updated: 2026-12-07 | **UXR 물결 2 구현 진행(소유자 「모두 권장대로」)** | main@400fa42e(UXR-RUN2까지, 전체 gate PASS, push) | 도는 것: UXR-NAV g1(Opus)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
@@ -16,7 +16,8 @@ updated: 2026-12-07 | **UXR 물결 2 구현 진행(소유자 「모두 권장대
 | UXR-C2 | 물결 2 계약(F5 디버그 시작, 테스트 중심, 탐색, 작업대, 결과, 키·팔레트, 도구 줄 사실을 상태 표시줄로, 9절 단계), ADR 0071 | n2, Fable | merged(main edacd8f1. 끝 0a3fdb28, ADR 0071, 전체 gate PASS) | UXR-RUN(A·D·G) → UXR-TEST(B·F) → UXR-NAV(C) → UXR-WORK(E), 사이에 UXR-L4 |
 | UXR-RUN | 물결 2 구현 1: 실행 입구와 F5, 결과, 편집기 도구 줄(ADR 0071 묶음 A·D·G) | g2, Opus | merged(main ad336cc1. 수정 회차 1(더 보기의 꺼진 이유), 별도 검토 수정 필요(차단 2: 직행 시작 검토가 안 그려짐, 준비 중 대상 바뀜으로 벤치 요청) → 수정 회차 2 0891e450, 차이 읽음, 전체 gate PASS) | UXR-RUN2(G, D 나머지, 준비 중 낱말) |
 | UXR-TEST | 물결 2 구현 2: 테스트 행의 판정·행과 표지의 실행·실패만 다시(B), 문맥 메뉴·팔레트 두 언어(F) | g1, Opus | merged(main 88b2455d. 끝 b20e938b, 보고는 주도 세션이 옮김, 전체 gate PASS) | — |
-| UXR-RUN2 | 물결 2 구현 3: 도구 줄 사실을 상태 표시줄로(G), 판정 뜻·기대/관측·좁은 이력 행(D 나머지), 준비 중 낱말과 조작 fixture, 벤치 다시 실행 창의 줄, 낡음 아이콘, 표지 툴팁, 검증 수준 | g2, Opus | running | 별도 검토(안전 렌즈) → 병합 → UXR-NAV(C) → UXR-WORK(E) → UXR-L4 |
+| UXR-RUN2 | 물결 2 구현 3: 도구 줄 사실을 상태 표시줄로(G), 판정 뜻·기대/관측·좁은 이력 행(D 나머지), 준비 중 낱말과 조작 fixture, 벤치 다시 실행 창의 줄, 낡음 아이콘, 표지 툴팁, 검증 수준 | g2, Opus | merged(main 400fa42e. 끝 08b88d21, 별도 검토 PASS(경미 둘은 UXR-FIN), 전체 gate PASS) | — |
+| UXR-NAV | 물결 2 구현 4: 선언으로 가기·쓰는 곳·프로젝트 찾기와 「찾기」 패널·줄로 가기·위치 이력·안내선(C) | g1, Opus | running | UXR-WORK(E) → UXR-L4·UXR-FIN → UXR-C3(물결 2 계약 정리) → 물결 3 |
 | UXR-L4 | 언어 후속: 지적 필드 닫기, 표지 없는 시스템 글 여덟 파일, hbs_transport의 hbs_schema 의존, hbs_assist 통로 오류 짝, 문서 줄 | G | 대기 | — |
 | LOAD-11 | hbs_assist `tests/operate.rs` 네 시험 중 하나가 다섯 번에 한 번쯤 끝없이 기다림(혼자는 0.05 s). 원인과 결정적 시험 | g2, Opus | merged(main 966aaf50. 별도 검토 수정 필요(F1 같은 꼴 link 시험, F2 닫기 규칙 시험) → 수정 회차 1 88d6b6f6, 차이 읽음, main 사본 핵심 gate PASS, 전체 gate PASS. 낡은 서술: code-map/app.md 405·407, handover.md 232·272) | 문서 정리 |
 | UXR-MAN | 설명서를 앱 폴더 `manual\`에 싣기(build-app, 포터블 ZIP, gate 배치 정책) | n1, Opus | merged(main ee49ecb2. 끝 ff3df6b9, 보고는 주도 세션이 옮김, 전체 gate PASS, 자체 시험 692 PASS) | — |
