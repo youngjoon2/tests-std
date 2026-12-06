@@ -12,6 +12,8 @@
 //! - `status`: the three status items, their words and the lines they show.
 //! - `items`: the three status items as `Render` entities.
 //! - `notices`: the notice log of the message item.
+//! - `notice_list`: the list of the notices the log keeps (package UXR-FLOW).
+//! - `next_action`: the next action of a reason a person can fix (package UXR-FLOW).
 //! - `text`: the changed-on-disk question and the words of failures.
 //! - `app_window`: the one place where a window opens, which asks Windows 11 not to round its
 //!   outer corners (ADR 0049).
@@ -33,6 +35,8 @@ mod commands_part3;
 mod commands_part4;
 mod inputs;
 mod items;
+mod next_action;
+mod notice_list;
 mod notices;
 mod status;
 mod text;
@@ -40,6 +44,7 @@ mod text;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
+pub use assembly::flow::{IDLE_LIMIT_WARNING, waiting_text_in, waits_in};
 pub use assembly::keys::{
     ASSEMBLY_CHORDS, COMMAND_KEY_POLICIES, KEYMAP_COMMANDS, KEYMAP_OPEN, KEYMAP_OPEN_FILE,
     KEYMAP_RELOAD, KeyCatalog, KeyListRow, KeyRegistration, KeysApplied, KeysRefused,
@@ -73,6 +78,8 @@ pub use commands_part4::{
 };
 pub use hbs_station::EnginePlace;
 pub use inputs::{AppInputs, ConversationPlaceError, ConversationPlaces};
+pub use next_action::NextAction;
+pub use notice_list::{NOTICE_LIST_DIALOG, NoticeList, NoticeListEvent, NoticeRow};
 pub use notices::{NOTICES_MAX, Notice, NoticeLevel, NoticeLog};
 pub use status::{
     STATUS_DOCUMENT, STATUS_ITEMS, STATUS_MESSAGE, STATUS_SAVE_FAILED, STATUS_SAVING,
@@ -90,3 +97,16 @@ pub use text::{
     save_cause_text_in, save_error_text_in, ui_state_fault_text_in, ui_state_load_text_in,
     ui_state_save_failed_text_in, unknown_text_in,
 };
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_assembly_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(env!("CARGO_MANIFEST_DIR"), &[]);
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
+    }
+}

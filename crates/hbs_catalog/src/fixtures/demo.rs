@@ -206,6 +206,7 @@ pub fn demo_fan_v1() -> DeviceType {
             ],
             rules: Vec::new(),
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 

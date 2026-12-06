@@ -33,8 +33,11 @@ pub enum TwinSessionReply {
     Unsupported,
     /// The twin refused the call: its arguments do not fit, an update names an argument the
     /// session does not update, or the session's `max_live` is reached. Nothing changed.
-    /// `detail` is a text for people; its wording is not part of the contract.
-    Rejected { detail: String },
+    /// `detail` is a text for people in both languages; its wording is not part of the
+    /// contract.
+    Rejected {
+        detail: hbs_schema::language::LocalizedText,
+    },
 }
 
 /// What an aggregate's answer stands on (the wire's `basis`, contract change P3-C2): the items
@@ -62,8 +65,10 @@ pub enum TwinAggregateReply {
     },
     /// The type has no such aggregate reading, or the twin does not serve it.
     Unsupported,
-    /// The arguments do not fit what the reading declares.
-    Rejected { detail: String },
+    /// The arguments do not fit what the reading declares. `detail` is in both languages.
+    Rejected {
+        detail: hbs_schema::language::LocalizedText,
+    },
 }
 
 /// Why a session or aggregate call of a world has no answer.

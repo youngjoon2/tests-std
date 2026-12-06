@@ -272,8 +272,9 @@ impl TestFormatView {
                         .min_w_0()
                         .truncate()
                         .when(code, |d| {
+                            // The CSV table is chrome: its code is body size (review L1).
                             d.font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
-                                .text_size(gpui::px(style.metrics.content_font_size()))
+                                .text_size(gpui::px(style.metrics.body_size()))
                         })
                         .when(right, |d| d.text_right())
                         .when(small, |d| {
@@ -513,7 +514,7 @@ impl Render for TestFormatView {
                     // The refusal's note stands at the strip's right end (견본 6판 `csvRefusals`);
                     // the conversion's counts follow its title.
                     .when(grid.refused, |d| {
-                        d.flex_basis(gpui::px(style.metrics.rem_pixels(12.)))
+                        d.flex_basis(gpui::px(style.metrics.rem_pixels(NOTE_BASIS_REM)))
                             .flex()
                             .justify_end()
                     })
@@ -555,7 +556,7 @@ impl Render for TestFormatView {
                     body.child(
                         div()
                             .px(gap)
-                            .py(style.metrics.scaled_px(6.))
+                            .py(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                             .min_w_0()
                             .text_size(gpui::px(style.metrics.secondary_size()))
                             .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
@@ -588,43 +589,31 @@ impl Render for TestFormatView {
                     .flex_shrink_0()
                     .max_h(gpui::relative(0.35))
                     .child(
+                        // The slot stands at the header's end, the kit's place of a section's
+                        // hint, centred on its line (review L21).
                         style
-                            .section(lang.label("Details", "상세"))
+                            .section_with_hint(
+                                lang.label("Details", "상세"),
+                                Some(
+                                    hbs_ui::ui_format!(lang, "Slot {}", "슬롯 {}", row.mapping)
+                                        .into(),
+                                ),
+                            )
                             .id("csv-details")
                             .debug_selector(|| "csv-details".into())
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&self.details_scroll)
                             .relative()
-                            .child(
-                                div()
-                                    .absolute()
-                                    .right(style.metrics.scaled_px(10.))
-                                    .top(style.metrics.scaled_px(4.))
-                                    .max_w(gpui::relative(0.65))
-                                    .child(
-                                        hbs_ui::TruncatedLabel::new(
-                                            "csv-slot",
-                                            hbs_ui::ui_format!(
-                                                lang,
-                                                "Slot {}",
-                                                "슬롯 {}",
-                                                row.mapping
-                                            ),
-                                            self.appearance.clone(),
-                                        )
-                                        .secondary(),
-                                    ),
-                            )
                             .child(style.section_row_with_label_width(
                                 hbs_ui::ui_format!(lang, "CSV row {}", "CSV {}행", row.cells[0]),
                                 style.code_box(row.raw.clone()),
-                                gpui::px(90.),
+                                hbs_ui::metrics::KeyWidth::Narrow,
                             ))
                             .child(style.section_row_with_label_width(
                                 row.cells[7].clone(),
                                 style.code_box(row.source.clone()),
-                                gpui::px(90.),
+                                hbs_ui::metrics::KeyWidth::Narrow,
                             )),
                     )
                     .child(details_bar),
@@ -632,6 +621,9 @@ impl Render for TestFormatView {
         })
     }
 }
+
+/// The refusal note's flex basis in rem: a text width, not a spacing step.
+const NOTE_BASIS_REM: f32 = 12.;
 
 #[cfg(test)]
 #[cfg(feature = "fixtures")]

@@ -284,7 +284,7 @@ impl Drive<'_, '_, '_> {
                 }
                 let seconds = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
-                    .map_err(|e| error(e.to_string()))?
+                    .map_err(|_| super::clock_before_epoch())?
                     .as_secs();
                 let request = ArmRequest {
                     human_requested: false,
@@ -825,7 +825,9 @@ impl Drive<'_, '_, '_> {
                     Output::Cli(h) => h.err,
                     Output::Live(l) => &mut l.diagnostics,
                 };
-                writer.write_all(&bytes).map_err(|e| error(e.to_string()))?;
+                writer
+                    .write_all(&bytes)
+                    .map_err(|e| super::not_written(&e))?;
             }
             LinkEvent::Engine(input) => {
                 self.input(input)?;

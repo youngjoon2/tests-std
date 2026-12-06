@@ -800,7 +800,7 @@ fn long_projected_chain_materializes_only_visible_rows(cx: &mut TestAppContext) 
     assert!(
         f.painted
             .iter()
-            .all(|r| r.bounds.size.height == gpui::px(25.))
+            .all(|r| r.bounds.size.height == gpui::px(24.))
     );
 }
 

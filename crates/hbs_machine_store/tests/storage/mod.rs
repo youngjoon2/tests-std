@@ -3,6 +3,7 @@
 mod concurrency;
 mod malformed;
 mod properties;
+mod words;
 
 use std::fs;
 use std::path::PathBuf;
@@ -199,7 +200,7 @@ fn the_permits_are_read_from_their_file_alone_and_nothing_is_written() {
     assert_eq!(fs::read(&permits).unwrap(), before);
     assert!(matches!(
         MachineStore::open_writer(root.clone()),
-        Err(StoreError::Format { .. })
+        Err(StoreError::Malformed { .. })
     ));
     fs::write(&permits, br#"{"store_revision":2,"grants":[]}"#).unwrap();
     assert!(matches!(
@@ -272,7 +273,7 @@ fn trust_is_bound_to_all_listed_bytes_version_and_place() {
     duplicate.entries.extend(record.entries);
     assert!(matches!(
         pack_states(&duplicate, &[]),
-        Err(StoreError::Format { .. })
+        Err(StoreError::Malformed { .. })
     ));
     fs::remove_dir_all(folder).unwrap();
 }
@@ -539,7 +540,10 @@ fn incomplete_energize_records_are_format_errors_and_cannot_be_overwritten() {
     assert_ne!(missing_target, valid);
     for broken in [missing_plan, missing_target.as_str()] {
         fs::write(&file, broken).unwrap();
-        assert!(matches!(store.survivors(), Err(StoreError::Format { .. })));
+        assert!(matches!(
+            store.survivors(),
+            Err(StoreError::Malformed { .. })
+        ));
         assert!(matches!(
             store.record_intent(
                 fixtures::channel(),
@@ -547,7 +551,7 @@ fn incomplete_energize_records_are_format_errors_and_cannot_be_overwritten() {
                 IntentKind::Energize,
                 Some(fixtures::recovery_plan())
             ),
-            Err(StoreError::Format { .. })
+            Err(StoreError::Malformed { .. })
         ));
         assert_eq!(fs::read(&file).unwrap(), broken.as_bytes());
     }
@@ -789,6 +793,9 @@ fn a_hand_bus_open_pins_every_member_omits_the_empty_array_and_rejects_duplicate
             bad["bus_opens"][0]["open_digest"] = json!("invalid");
         }
         fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
-        assert!(matches!(store.bus_opens(), Err(StoreError::Format { .. })));
+        assert!(matches!(
+            store.bus_opens(),
+            Err(StoreError::Malformed { .. })
+        ));
     }
 }

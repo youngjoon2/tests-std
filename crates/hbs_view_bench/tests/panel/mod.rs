@@ -969,24 +969,30 @@ fn the_bench_panel_keeps_the_mocks_padding_and_its_device_list_runs_to_the_edges
         let mut v = gpui::VisualTestContext::from_window(window.into(), cx);
         v.run_until_parked();
         v.update(|w, cx| w.draw(cx).clear(cx));
-        let scale = base as f32 / 14.;
+        // The kit's steps (package UXR-VIS): the section at the section margin so its words
+        // stand on the start line, a gap step above it, the narrow key column.
+        let step = |at_14: f32| (at_14 * base as f32 / 14.).round();
         let near = |a: gpui::Pixels, b: f32| (a - px(b)).abs() <= px(0.5);
         let panel = v.debug_bounds("bench-panel").unwrap();
         let summary = v.debug_bounds("bench-summary").unwrap();
+        assert!(near(summary.left() - panel.left(), step(4.)), "{summary:?}");
         assert!(
-            near(summary.left() - panel.left(), 12. * scale),
+            near(panel.right() - summary.right(), step(4.)),
             "{summary:?}"
         );
-        assert!(
-            near(panel.right() - summary.right(), 12. * scale),
-            "{summary:?}"
-        );
-        assert!(
-            near(summary.top() - panel.top(), 10. * scale),
-            "{summary:?}"
-        );
+        assert!(near(summary.top() - panel.top(), step(8.)), "{summary:?}");
         let key = v.debug_bounds("text:Bench file").unwrap();
-        assert!(near(key.size.width, 84. * scale), "{key:?}");
+        assert!(near(key.left() - panel.left(), step(12.)), "{key:?}");
+        // The section's (i) is the kit's one place: after the heading, centred on its line
+        // (review L21).
+        let info = v.debug_bounds("section-info").unwrap();
+        let heading = v.debug_bounds("text:Bench").unwrap();
+        assert!(info.left() > heading.right(), "{info:?} after {heading:?}");
+        assert!(
+            (info.center().y - heading.center().y).abs() <= px(1.),
+            "{info:?}"
+        );
+        assert!(near(key.size.width, step(88.)), "{key:?}");
         let list = v.debug_bounds("bench-device-list").unwrap();
         assert!(near(list.left() - panel.left(), 0.) && near(panel.right() - list.right(), 0.));
     }

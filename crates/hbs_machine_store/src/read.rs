@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use hbs_files::{AppFolderError, AppFolders, SaveFailure};
+use hbs_schema::language::{Language, LocalizedText};
 
 pub use crate::records::{ChannelKey, PackCandidate, PackTrustState, TrustEntry, TrustRecord};
 
@@ -47,6 +48,33 @@ pub fn product_root(
     StoreRoot::new(folders.local.join("station"))
 }
 
+/// The store's own words of a fault in both languages (`ux.md` 13.1, package UXR-L1): the
+/// `detail` of [`StoreError::Malformed`], [`StoreError::Conflict`] and [`StoreError::WriteBusy`].
+/// The JSON parser's message stands after the raw marker inside it. Its `Display` is the English
+/// words, as the `String` it replaced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreDetail(Box<LocalizedText>);
+
+impl StoreDetail {
+    /// Words the product wrote, in both languages.
+    pub fn new(text: LocalizedText) -> Self {
+        Self(Box::new(text))
+    }
+    pub fn text(&self) -> &LocalizedText {
+        &self.0
+    }
+    pub fn text_in(&self, lang: Language) -> &str {
+        self.0.text(lang)
+    }
+}
+
+/// The English words, as the `String` detail of before.
+impl std::fmt::Display for StoreDetail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.english)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
     AppFolders(AppFolderError),
@@ -59,6 +87,16 @@ pub enum StoreError {
         detail: String,
         os_code: Option<i32>,
     },
+    /// A file of the store holds what the store does not read: `detail` is the store's own
+    /// words, in both languages (package UXR-L1).
+    Malformed {
+        file: PathBuf,
+        detail: StoreDetail,
+        excerpt: Option<hbs_files::Excerpt>,
+    },
+    /// What a file or a pack wrote does not fit the store (a crate that reads a pack's values
+    /// against the store, `hbs_workspace`): `detail` is those values as written, outside text
+    /// shown as it is in both languages.
     Format {
         file: PathBuf,
         detail: String,
@@ -75,27 +113,28 @@ pub enum StoreError {
     },
     Conflict {
         file: PathBuf,
-        detail: String,
+        detail: StoreDetail,
     },
     /// Another writer holds the file transaction; not a device lock and not retried here.
     WriteBusy {
         file: PathBuf,
-        detail: String,
+        detail: StoreDetail,
     },
 }
 
 impl StoreError {
-    /// The error in `lang` for a person to read: the file, then the cause. Paths, the
-    /// system's text and the store's own detail are shown as given (ADR 0037 A.5). There is
-    /// no `Display`: a store error reaches the screen and the console only through the
-    /// language its reader passes (S7-LANG4).
-    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+    /// The error in `lang` for a person to read: the file, then the cause. Paths and the
+    /// system's text are shown as given (ADR 0037 A.5), the system's text after the raw marker
+    /// (`ux.md` 13.1); the store's own detail is in `lang`. There is no `Display`: a store error
+    /// reaches the screen and the console only through the language its reader passes
+    /// (S7-LANG4).
+    pub fn message_in(&self, lang: Language) -> String {
         match self {
             Self::AppFolders(AppFolderError::Call { code, detail, .. }) => {
                 hbs_schema::human_format!(
                     lang,
-                    "App folder · {code} · {detail}",
-                    "응용 프로그램 폴더 · {code} · {detail}"
+                    "App folder · {code} · OS raw text: {detail}",
+                    "응용 프로그램 폴더 · {code} · 운영체제 원문: {detail}"
                 )
             }
             Self::AppFolders(AppFolderError::NoCall { .. }) => lang
@@ -110,10 +149,18 @@ impl StoreError {
                 "절대 경로가 아님 · {}",
                 path.display()
             ),
-            Self::Io { file, detail, .. }
-            | Self::Format { file, detail, .. }
+            Self::Io { file, detail, .. } => hbs_schema::human_format!(
+                lang,
+                "{} · OS raw text: {detail}",
+                "{} · 운영체제 원문: {detail}",
+                file.display()
+            ),
+            Self::Format { file, detail, .. } => format!("{} · {detail}", file.display()),
+            Self::Malformed { file, detail, .. }
             | Self::Conflict { file, detail }
-            | Self::WriteBusy { file, detail } => format!("{} · {detail}", file.display()),
+            | Self::WriteBusy { file, detail } => {
+                format!("{} · {}", file.display(), detail.text_in(lang))
+            }
             Self::VersionUnknown { file, found, .. } => hbs_schema::human_format!(
                 lang,
                 "{} · Value unknown to this version {found}",
@@ -130,10 +177,18 @@ impl StoreError {
                 SaveFailure::Step {
                     failure, leftover, ..
                 } => {
-                    let mut text = format!("{} · {}", file.display(), failure.detail);
+                    let mut text = hbs_schema::human_format!(
+                        lang,
+                        "{} · OS raw text: {}",
+                        "{} · 운영체제 원문: {}",
+                        file.display(),
+                        failure.detail
+                    );
                     if let Some(rest) = leftover {
-                        text.push_str(&format!(
-                            " · {} · {}",
+                        text.push_str(&hbs_schema::human_format!(
+                            lang,
+                            " · {} · OS raw text: {}",
+                            " · {} · 운영체제 원문: {}",
                             rest.path.display(),
                             rest.failure.detail
                         ));
@@ -203,9 +258,12 @@ pub fn pack_states_in_project(
             entry.development_folder.as_deref(),
         );
         if entries.insert(key, entry).is_some() {
-            return Err(StoreError::Format {
+            return Err(StoreError::Malformed {
                 file: PathBuf::from(crate::format::FileKind::Trust.filename()),
-                detail: "repeated trust key".to_owned(),
+                detail: StoreDetail::new(hbs_schema::human_text!(
+                    "repeated trust key",
+                    "중복된 허용 키"
+                )),
                 excerpt: None,
             });
         }

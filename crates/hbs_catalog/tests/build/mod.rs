@@ -1520,7 +1520,7 @@ fn a_symbol_declared_twice_with_one_meaning_is_ambiguous_in_true_words() {
     assert_eq!(
         words,
         [(
-            "단위 `kPa`는 모호하다: 팩 lab에서 두 번 이상 선언되어 어느 선언도 받지 않았다"
+            "`kPa` 단위는 모호하다: 팩 lab에서 두 번 이상 선언되어 어느 선언도 받지 않았다"
                 .to_owned(),
             "Unit kPa is ambiguous: it is declared more than once (packs lab), so no \
              declaration of it was taken"

@@ -5,8 +5,8 @@ use hbs_bench::{
     template::{Template, TemplatePart},
 };
 use hbs_catalog::{DeviceType, Param, ReadingClass, SafeDecl};
-use hbs_schema::{Name, Origin, UnitTable, Value, ValueType};
-use hbs_wire::device::{ArgValue, Invoke, SafePlanEntry};
+use hbs_schema::{Name, Origin, UnitTable, Value, ValueType, human_text, language::LocalizedText};
+use hbs_wire::device::{ArgValue, Invoke, SafePlanEntry, ValueFault};
 
 #[derive(Clone)]
 pub struct Reply {
@@ -27,37 +27,61 @@ pub fn common(
     loaded: &Loaded,
     target: &[(Name, Value)],
     channel: Option<&str>,
-) -> Result<Vec<(Name, Value)>, String> {
+) -> Result<Vec<(Name, Value)>, LocalizedText> {
     let mut values = target.to_vec();
     if let Some(channels) = &loaded.descriptor.channels {
         let value = channel
-            .ok_or("channel is required")?
+            .ok_or_else(|| human_text!("channel is required", "채널이 필요함"))?
             .parse::<u32>()
-            .map_err(|_| "channel is not an integer")?;
+            .map_err(|_| human_text!("channel is not an integer", "채널이 정수가 아님"))?;
         if value < channels.first.value || value - channels.first.value >= channels.count.value {
-            return Err("channel is outside the declaration".into());
+            return Err(human_text!(
+                "channel is outside the declaration",
+                "채널이 선언한 범위 밖"
+            ));
         }
         values.push((name("channel")?, Value::Int(i128::from(value))));
     } else if channel.is_some_and(|channel| !channel.starts_with("ep")) {
-        return Err("no numbered channel is declared".into());
+        return Err(human_text!(
+            "no numbered channel is declared",
+            "번호 있는 채널을 선언하지 않음"
+        ));
     }
     Ok(values)
 }
 
-pub fn name(text: &str) -> Result<Name, String> {
-    Name::new(text).ok_or_else(|| format!("invalid declared name: {text}"))
+pub fn name(text: &str) -> Result<Name, LocalizedText> {
+    Name::new(text).ok_or_else(|| {
+        human_text!(
+            "invalid declared name: {text}",
+            "이름 형식이 아닌 선언: {text}"
+        )
+    })
+}
+
+/// Why an argument value does not fit its declared type, in Korean; the English half keeps
+/// the fault's `Debug` form that records hold.
+fn value_fault_korean(fault: &ValueFault) -> String {
+    match fault {
+        ValueFault::NotOfType { raw } => format!("선언한 타입의 값이 아님: {raw}"),
+        ValueFault::UnitUnknown { symbol } => format!("모르거나 차원이 다른 단위: {symbol}"),
+        ValueFault::UnitMissing => "단위가 없는 양".to_owned(),
+    }
 }
 
 fn arguments(
     raw: &[(String, ArgValue)],
     params: &[Param],
     units: &UnitTable,
-) -> Result<Vec<(Name, Value)>, String> {
+) -> Result<Vec<(Name, Value)>, LocalizedText> {
     if raw.iter().enumerate().any(|(index, (key, _))| {
         raw[..index].iter().any(|(prior, _)| prior == key)
             || !params.iter().any(|param| param.name.as_str() == key)
     }) {
-        return Err("duplicate or undeclared argument".into());
+        return Err(human_text!(
+            "duplicate or undeclared argument",
+            "겹치거나 선언하지 않은 인자"
+        ));
     }
     params
         .iter()
@@ -66,35 +90,53 @@ fn arguments(
                 Some((_, raw)) => Some(
                     hbs_wire::device::arg_from_wire(raw, &param.value_type, units)
                         .map(|value| (param.name.clone(), value))
-                        .map_err(|e| format!("argument {}: {e:?}", param.name.as_str())),
+                        .map_err(|e| LocalizedText {
+                            english: format!("argument {}: {e:?}", param.name.as_str()),
+                            korean: format!(
+                                "인자 {}: {}",
+                                param.name.as_str(),
+                                value_fault_korean(&e)
+                            ),
+                        }),
                 ),
                 None => param
                     .default
                     .clone()
                     .map(|value| Ok((param.name.clone(), value)))
                     .or_else(|| {
-                        param
-                            .required
-                            .then(|| Err(format!("missing argument {}", param.name.as_str())))
+                        param.required.then(|| {
+                            let missing = param.name.as_str();
+                            Err(human_text!(
+                                "missing argument {missing}",
+                                "인자 없음: {missing}"
+                            ))
+                        })
                     }),
             },
         )
         .collect()
 }
 
-pub fn endpoint<'a>(loaded: &'a Loaded, id: &str) -> Result<&'a DeviceType, String> {
+pub fn endpoint<'a>(loaded: &'a Loaded, id: &str) -> Result<&'a DeviceType, LocalizedText> {
     loaded
         .types
         .iter()
         .enumerate()
         .find(|(index, _)| id == format!("ep{}", index + 1))
         .map(|(_, kind)| kind)
-        .ok_or_else(|| "unknown endpoint".into())
+        .ok_or_else(|| human_text!("unknown endpoint", "모르는 끝점"))
 }
 
-pub fn channel(loaded: &Loaded, endpoint: &str, channel: Option<&str>) -> Result<(), String> {
+pub fn channel(
+    loaded: &Loaded,
+    endpoint: &str,
+    channel: Option<&str>,
+) -> Result<(), LocalizedText> {
     if loaded.descriptor.channels.is_none() && channel.is_some_and(|channel| channel != endpoint) {
-        return Err("channel does not belong to the endpoint".into());
+        return Err(human_text!(
+            "channel does not belong to the endpoint",
+            "끝점에 속하지 않는 채널"
+        ));
     }
     Ok(())
 }
@@ -104,7 +146,7 @@ pub fn prepare(
     call: &Invoke,
     target: &[(Name, Value)],
     unit: Option<u8>,
-) -> Result<Action, String> {
+) -> Result<Action, LocalizedText> {
     let kind = endpoint(loaded, &call.endpoint)?;
     channel(loaded, &call.endpoint, call.channel.as_deref())?;
     let mut values = common(loaded, target, call.channel.as_deref())?;
@@ -117,7 +159,7 @@ pub fn prepare(
                 .verbs
                 .iter()
                 .find(|verb| verb.name.value == member)
-                .ok_or("verb has no template")?;
+                .ok_or_else(|| human_text!("verb has no template", "템플릿이 없는 동작"))?;
             (
                 &declared.send,
                 declared.reply.as_ref(),
@@ -130,14 +172,17 @@ pub fn prepare(
         } else if let Some(reading) = kind.reading(&member) {
             provided(loaded, reading.group.as_ref())?;
             if reading.class != ReadingClass::Level {
-                return Err("event reading requires subscribe".into());
+                return Err(human_text!(
+                    "event reading requires subscribe",
+                    "사건 읽기는 구독으로만 읽음"
+                ));
             }
             let declared = loaded
                 .descriptor
                 .readings
                 .iter()
                 .find(|reading| reading.name.value == member)
-                .ok_or("reading has no template")?;
+                .ok_or_else(|| human_text!("reading has no template", "템플릿이 없는 읽기"))?;
             (
                 &declared.exchange.query,
                 Some(&declared.exchange.reply),
@@ -148,7 +193,10 @@ pub fn prepare(
                 false,
             )
         } else {
-            return Err("member is not declared on this endpoint".into());
+            return Err(human_text!(
+                "member is not declared on this endpoint",
+                "이 끝점에 선언하지 않은 멤버"
+            ));
         };
     values.extend(arguments(&call.args, params, &loaded.units)?);
     let reply = reply.map(|template| Reply {
@@ -172,7 +220,7 @@ pub fn bytes(
     send: &Template,
     values: &[(Name, Value)],
     unit: Option<u8>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, LocalizedText> {
     frame::wrap(
         template::send(send, values, frame::binary(&loaded.descriptor.framing))?,
         &loaded.descriptor.framing,
@@ -187,7 +235,7 @@ pub fn exchange(
     fields: Vec<(Name, ValueType)>,
     unit: Option<u8>,
     origin: Origin,
-) -> Result<Action, String> {
+) -> Result<Action, LocalizedText> {
     Ok(Action {
         bytes: bytes(loaded, &exchange.query, values, unit)?,
         reply: Some(Reply {
@@ -205,7 +253,7 @@ pub fn identify(
     exchange_decl: &Exchange,
     target: &[(Name, Value)],
     unit: Option<u8>,
-) -> Result<Action, String> {
+) -> Result<Action, LocalizedText> {
     let mut fields = Vec::new();
     for part in &exchange_decl.reply.parts {
         if let TemplatePart::Placeholder { name, .. } = &part.value
@@ -230,7 +278,7 @@ pub fn safe(
     device: &str,
     target: &[(Name, Value)],
     unit: Option<u8>,
-) -> Result<Action, String> {
+) -> Result<Action, LocalizedText> {
     let kind = endpoint(loaded, &item.endpoint)?;
     let allowed = match &kind.safe {
         SafeDecl::Fixed(state) => state.verb.as_str() == item.target,
@@ -243,7 +291,10 @@ pub fn safe(
         SafeDecl::None => false,
     };
     if !allowed {
-        return Err("safe target is not a declared safety verb".into());
+        return Err(human_text!(
+            "safe target is not a declared safety verb",
+            "안전 목표가 선언한 안전 동작이 아님"
+        ));
     }
     prepare(
         loaded,
@@ -261,9 +312,12 @@ pub fn safe(
     )
 }
 
-pub fn provided(loaded: &Loaded, group: Option<&Name>) -> Result<(), String> {
+pub fn provided(loaded: &Loaded, group: Option<&Name>) -> Result<(), LocalizedText> {
     if group.is_some_and(|group| !loaded.driver.groups.contains(group)) {
-        Err("capability group is not provided".into())
+        Err(human_text!(
+            "capability group is not provided",
+            "드라이버가 제공하지 않는 능력 그룹"
+        ))
     } else {
         Ok(())
     }

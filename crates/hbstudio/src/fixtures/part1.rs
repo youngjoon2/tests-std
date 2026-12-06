@@ -151,6 +151,7 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
         (
             "도움말",
             &[
+                ("설명서", Command("hbstudio.help.manual")),
                 ("키 목록", Command("hbstudio.help.shortcuts")),
                 ("hbstudio 정보", Command("hbstudio.help.about")),
             ],

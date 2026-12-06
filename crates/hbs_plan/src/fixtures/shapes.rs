@@ -392,6 +392,7 @@ pub(crate) fn slot(
         value_type,
         step: file.step(line, path),
         source: file.source(line as usize, written),
+        sensitive: false,
     }
 }
 
@@ -482,6 +483,7 @@ pub(crate) fn plan_of(
         diagnostics,
         foreign: Vec::new(),
         suite: None,
+        captures: Vec::new(),
     })
 }
 

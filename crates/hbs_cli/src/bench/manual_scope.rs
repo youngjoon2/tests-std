@@ -138,8 +138,9 @@ pub(super) fn bind(
     }
     let raw = manual.encode().map_err(|e| {
         error(hbs_schema::human_text!(
-            "Invalid manual session input · {e}",
-            "수동 세션 입력 오류 · {e}"
+            |lang| "Invalid manual session input · {}",
+            "수동 세션 입력 오류 · {}",
+            crate::text::line_fault_in(lang, &e)
         ))
     })?;
     let range = hbs_text::ByteRange {
@@ -248,8 +249,9 @@ pub(super) fn scope_file(scope: &c::ManualBinding) -> Result<hbs_files::InputFil
         .encode()
         .map_err(|e| {
             error(hbs_schema::human_text!(
-                "Cannot record the manual session input · {e}",
-                "수동 세션 입력을 기록할 수 없음 · {e}"
+                |lang| "Cannot record the manual session input · {}",
+                "수동 세션 입력을 기록할 수 없음 · {}",
+                crate::text::line_fault_in(lang, &e)
             ))
         })?
         .get()

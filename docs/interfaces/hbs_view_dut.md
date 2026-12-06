@@ -85,3 +85,8 @@ pub struct NewProjectOffer { pub name: String, pub detail: Option<String>, pub r
 ## 꾸러미 BB3-FIX-UI: 새 프로젝트 마법사의 막대 (BB3-UI F1)
 
 - 마법사의 단계가 그 창보다 높으면 폼이 세로로 넘기고 키트의 막대가 폼 위에 보인다(`ux.md` 4절, J57). `NewProjectWizard::scrollbar_frame()`이 마지막 paint의 막대다(단계가 들면 `None`). 시험: `hbstudio`의 `tests/fx_newprj/steps.rs`의 `a_step_taller_than_its_window_shows_the_kit_bar`.
+
+## 꾸러미 UXR-VIS: 치수
+
+- 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
+- 프로필 항목 행의 글은 구역 안쪽(`section_text_inset`)에서 시작하고 키 칸의 최소 폭은 `KeyWidth::Wide`(128)다.

@@ -149,3 +149,8 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 - **`set_run(None)`.** 조립은 시뮬레이션 실행이 시작을 청했고 아직 엔진의 id가 없는 동안 `None`을 준다(`hbstudio.md`의 「MON-FIX2」 절). 패널은 보이던 실행의 사실을 위의 자리에 남긴다.
 - 화면 글과 다른 공개 표면은 그대로다.
 - 시험: `tests/session/mod.rs`의 `the_next_run_of_the_id_in_the_same_engine_session_heads_only_its_own_values`(번호 2로 청한 다음 실행의 사실이 와도, 그 갱신과 작업이 끝난 뒤에도 머리·행·띠가 끝난 실행의 것, 첫 배치가 머리를 다음 실행의 것으로 하고 끝난 실행의 행을 지움, 다음 실행의 계획에 따라 띠 없음), `the_ended_runs_facts_stay_with_its_own_run_monitor`(사실 없이 온 다음 실행의 첫 배치에 끝난 실행의 끝 낱말과 띠가 붙지 않음, 사실이 오면 그 상태).
+
+## 꾸러미 UXR-VIS: 치수
+
+- 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
+- 수동 조작 줄은 표의 글 열(시작선 더하기 칸의 Tight)에서 시작한다.

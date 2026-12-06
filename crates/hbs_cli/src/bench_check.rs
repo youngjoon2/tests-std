@@ -15,7 +15,7 @@ use std::path::Path;
 
 use hbs_bench::{Bench, Role, Wire, wires_for};
 use hbs_catalog::{DriverSummary, Protects, Registry, TypeLookup};
-use hbs_schema::language::{Language, LocalizedText};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{
     Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity, Tree, TreeEntry, TreeKind,
     TreeValue,
@@ -67,15 +67,14 @@ fn finding(
     range: ByteRange,
     words: LocalizedText,
 ) -> Diagnostic {
-    Diagnostic {
+    Diagnostic::paired(
         severity,
-        layer: Layer::Binding,
+        Layer::Binding,
         kind,
         range,
-        message: words.korean,
-        translation: Some((Language::English, words.english.into())),
-        data: DiagnosticData::None,
-    }
+        words,
+        DiagnosticData::None,
+    )
 }
 
 /// The name a bench file's name gives: `<name>.bench.toml`, the name not empty.
@@ -145,7 +144,7 @@ fn bench_findings(bench: &Bench, registry: &Registry) -> Vec<Diagnostic> {
                     .join(", ");
                 hbs_schema::human_text!(
                     "Device {name}: driver {driver}: declared by multiple packs ({packs}). No declaration selected.",
-                    "장비 `{name}`의 드라이버 `{driver}`: 팩 {packs}가 함께 선언했다. 어느 쪽도 쓰지 않는다."
+                    "장비 `{name}`의 드라이버 `{driver}`: 여러 팩이 함께 선언했다({packs}). 어느 쪽도 쓰지 않는다."
                 )
             }
         };
@@ -173,7 +172,7 @@ fn bench_findings(bench: &Bench, registry: &Registry) -> Vec<Diagnostic> {
             wire.target.range,
             hbs_schema::human_text!(
                 "Wire {target}: device {device} is not in this bench file.",
-                "배선 `{target}`의 장비 `{device}`가 이 벤치 파일에 없다."
+                "배선 `{target}`의 `{device}` 장비가 이 벤치 파일에 없다."
             ),
         ));
     }
@@ -231,7 +230,7 @@ fn profile_findings(
                         wire.target.range,
                         hbs_schema::human_text!(
                             "DUT profile {p}: role {r} is wired more than once: {targets}. No wire selected.",
-                            "DUT 프로필 `{p}`의 역할 `{r}`이 두 번 이상 배선되었다: {targets}. 어느 쪽도 쓰지 않는다."
+                            "DUT 프로필 `{p}`의 `{r}` 역할이 두 번 이상 배선되었다: {targets}. 어느 쪽도 쓰지 않는다."
                         ),
                     ));
                 }
@@ -254,7 +253,7 @@ fn profile_findings(
             wire.target.range,
             hbs_schema::human_text!(
                 "DUT profile {p} has no role {r}. This wire is not used.",
-                "DUT 프로필 `{p}`에 역할 `{r}`이 없다. 이 배선은 쓰이지 않는다."
+                "DUT 프로필 `{p}`에 `{r}` 역할이 없다. 이 배선은 쓰이지 않는다."
             ),
         ));
     }
@@ -300,7 +299,7 @@ fn wire_findings(
                 range,
                 hbs_schema::human_text!(
                     "DUT profile {p}: role {r}: the registry gives no single type {t}, so the type of its wire was not checked.",
-                    "DUT 프로필 `{p}`의 역할 `{r}`: 레지스트리가 타입 `{t}`를 하나로 주지 않아 그 배선의 타입을 보지 않았다."
+                    "DUT 프로필 `{p}`의 역할 `{r}`: 레지스트리가 `{t}` 타입을 하나로 주지 않아 그 배선의 타입을 보지 않았다."
                 ),
             )];
         }
@@ -323,7 +322,7 @@ fn wire_findings(
             range,
             hbs_schema::human_text!(
                 "DUT profile {p}: role {r} (type {id}): driver {drv} of device {d} does not implement it (implements: {implements}).",
-                "DUT 프로필 `{p}`의 역할 `{r}`(타입 {id}): 장비 `{d}`의 드라이버 `{drv}`가 이 타입을 구현하지 않는다(구현: {implements})."
+                "DUT 프로필 `{p}`의 역할 `{r}`(타입 {id}): 장비 `{d}`의 `{drv}` 드라이버가 이 타입을 구현하지 않는다(구현: {implements})."
             ),
         )];
     }
@@ -339,7 +338,7 @@ fn wire_findings(
             range,
             hbs_schema::human_text!(
                 "DUT profile {p}: role {r} needs group {g}; driver {drv} of device {d} does not declare it.",
-                "DUT 프로필 `{p}`의 역할 `{r}`이 쓰는 그룹 `{g}`: 장비 `{d}`의 드라이버 `{drv}`가 선언하지 않는다."
+                "DUT 프로필 `{p}`의 `{r}` 역할이 쓰는 그룹 `{g}`: 장비 `{d}`의 `{drv}` 드라이버가 선언하지 않는다."
             ),
         ));
     }
@@ -355,7 +354,7 @@ fn wire_findings(
             range,
             hbs_schema::human_text!(
                 "DUT profile {p}: role {r}: Software limit only. Driver {drv} of device {d} declares no group that type {id} declares as hardware protection (protects = \"hardware\").",
-                "DUT 프로필 `{p}`의 역할 `{r}`: 소프트웨어 한계뿐. 장비 `{d}`의 드라이버 `{drv}`가 선언한 그룹 가운데 타입 {id}이 하드웨어 보호(protects = \"hardware\")로 선언한 것이 없다."
+                "DUT 프로필 `{p}`의 역할 `{r}`: 소프트웨어 한계뿐. 장비 `{d}`의 `{drv}` 드라이버가 선언한 그룹 가운데 {id} 타입이 하드웨어 보호(protects = \"hardware\")로 선언한 것이 없다."
             ),
         ));
     }
@@ -511,7 +510,7 @@ pub fn check_bench(
                             reason.english
                         ),
                         korean: format!(
-                            "DUT 프로필 `{profile_name}`({shown_path})을 읽지 못했다: {}. 이 프로필의 배선을 보지 않았다.",
+                            "DUT 프로필 `{profile_name}` 파일({shown_path})을 읽지 못했다: {}. 이 프로필의 배선을 보지 않았다.",
                             reason.korean
                         ),
                     };

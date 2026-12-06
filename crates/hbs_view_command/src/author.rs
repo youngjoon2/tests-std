@@ -437,7 +437,7 @@ impl AuthorDialog {
             self.show_picker(rows, chosen, w, cx);
         } else {
             let look = self.look.clone();
-            let input = cx.new(|cx| TextInput::new(look, InputTextStyle::Content, 0, w, cx));
+            let input = cx.new(|cx| TextInput::new(look, InputTextStyle::Ui, 0, w, cx));
             if let Err(error) = input.update(cx, |i, cx| {
                 i.set_value(&self.values[self.field_index], w, cx)
             }) {
@@ -631,13 +631,14 @@ impl AuthorDialog {
 impl Render for AuthorDialog {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.lang(cx);
+        let style = self.look.read(cx).snapshot();
         let mut ui = div()
             .id("author-dialog")
             .flex()
             .flex_col()
             .min_h_0()
-            .p_3()
-            .gap_2()
+            .p(style.metrics.gap(hbs_ui::metrics::Space::Inset))
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
             .child(lang.label("Edit scenario structure", "시나리오 구조 편집"));
         if let Some(c) = self.selected.and_then(|i| self.choices.get(i)) {
             ui = ui.child(c.label.clone());
@@ -707,7 +708,9 @@ impl Render for AuthorDialog {
         if let Some(e) = &self.error {
             ui = ui.child(e.clone());
         }
-        let mut buttons = div().flex().gap_2();
+        let mut buttons = div()
+            .flex()
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap));
         if self.screen == Screen::Preview || self.screen == Screen::Field {
             let weak = cx.weak_entity();
             let label = if self.screen == Screen::Preview {

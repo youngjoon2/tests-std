@@ -293,3 +293,8 @@ Rows는 요약 명령을 내용 글꼴로 그리고 키워드·역할·멤버·�
 - **정한 것.** 동작 눈금의 슬롯 안 자리는 그리지 않는다: 동작의 길이를 계획이 모르므로 첫 동작 뒤의 자리는 모름이고, 자리를 지어내지 않는다. 동작은 Timeline의 역할 행(동작 눈금)과 Rows에 있다. 넘김(「슬롯 시간 넘김」)은 기록의 사실이라 이 뷰에 없다.
 - 새 화면 라벨: `격자 · {길이}` 뒤의 `첫 슬롯 시작 뒤 {길이}` / `{length} after the first slot's start`. 상태 낱말은 `ux.md` 3절의 `명목`, `슬롯 시작`, `첫 슬롯`, `격자`, `{k}번째 사건`, `끝 읽기`만 쓴다.
 - 시험: `tests/steps/slot_g.rs`(두 슬롯 step의 칩, 레인, 격자 표식, 끝 읽기 표식, 행의 두 언어 낱말), `src/lanes.rs`의 `a_slot_is_its_nominal_span_on_the_cards_axis`(축, 칩, 시작의 낱말, 모르는 길이).
+
+## 꾸러미 UXR-VIS: 치수
+
+- 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
+- 행(Rows)의 코드 라벨과 Timeline의 역할 이름은 본문 크기의 코드 글꼴이다(`TruncatedLabel::code`, 리뷰 L1). 슬롯 행은 `Height::Bar`, 레인 행은 `Height::Wide`, 키 칸은 `KeyWidth::Short`.

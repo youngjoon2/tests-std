@@ -53,6 +53,14 @@ fn on_line(h: &mut AppHarness, id: hbs_workspace::DocumentId, number: usize) {
     caret_at(h, id, at);
     h.settle();
     let mut main = h.main_window();
+    // The first screen keeps the right region closed (review L12): show the command panel.
+    let shell = h.read(|a, _| a.shell()).expect("the shell");
+    main.update(|window, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel(hbstudio::PANEL_COMMAND, false, window, cx)
+        })
+    })
+    .expect("the command panel opens");
     main.draw();
     let language = h.read(|a, cx| a.models().settings().read(cx).snapshot().language());
     let open = language.labels()("Open argument form", "인자 폼 열기");

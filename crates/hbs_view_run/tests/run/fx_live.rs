@@ -755,3 +755,44 @@ fn only_a_halt_is_inspected_and_a_long_list_is_counted(cx: &mut TestAppContext) 
     assert_eq!(held_rows.len(), hbs_view_run::INSPECTION_ROWS_MAX + 1);
     assert_eq!(held_rows.last(), Some(&"잡고 있는 자원 · 그 밖에 7개"));
 }
+
+/// Review L13 (package UXR-VIS): the readings table's reading, origin, source and clock columns
+/// keep their place when a stop brings a longer value; only the value column takes the rest.
+/// Catches the columns measured from the values of each stop, which moved at every stop.
+#[gpui::test]
+fn the_readings_columns_stay_put_when_a_value_grows(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+    let (mut v, _, s) = crate::support::open(cx, |_, s, a, w, c| {
+        a.update(c, |a, c| a.set_language(English, c));
+        create_run_panel(s, a, 0, w, c)
+    });
+    v.simulate_resize(size(px(840.), px(500.)));
+    v.update(|_, cx| {
+        s.station().update(cx, |st, cx| {
+            hbs_station::fixtures::publish(st, station(Source::Simulated), cx)
+        });
+    });
+    let columns = |v: &mut VisualTestContext, value: &str| {
+        let mut halt = inspection(Source::Simulated);
+        halt.targets[2].state = Some(reading("swd", "state", "state", value, Source::Simulated));
+        v.update(|_, cx| {
+            s.runs().update(cx, |r, cx| {
+                fixtures::publish(r, halted(false, DebugState::AtBreakpoint, Some(halt)), cx)
+            })
+        });
+        draw(v);
+        [0, 2, 3, 4].map(|j| {
+            v.debug_bounds(Box::leak(format!("inspect-column-{j}").into_boxed_str()))
+                .unwrap_or_else(|| panic!("column {j}"))
+        })
+    };
+    let short = columns(&mut v, "halted");
+    let long = columns(
+        &mut v,
+        "halted after a long run with a value that is far wider than its column",
+    );
+    for (before, after) in short.iter().zip(&long) {
+        assert_eq!(before.left(), after.left());
+        assert_eq!(before.size.width, after.size.width);
+    }
+}

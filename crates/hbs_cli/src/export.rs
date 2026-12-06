@@ -23,7 +23,7 @@ fn explain(error: ExportError) -> String {
             format!("입력 {} · {detail}", digest.as_str())
         }
         ExportError::DigestMismatch { expected, actual } => format!(
-            "입력 해시 불일치 · 기대 {} · 읽음 {}",
+            "입력 다이제스트 불일치 · 기대 {} · 읽음 {}",
             expected.as_str(),
             actual.as_str()
         ),
@@ -33,7 +33,19 @@ fn explain(error: ExportError) -> String {
         ExportError::AmbiguousId { digest, line } => {
             format!("{}의 {line}행에 테스트 ID가 여러 개임", digest.as_str())
         }
-        ExportError::InvalidXmlCharacter(c) => format!("XML 1.0 · U+{:04X}", u32::from(c)),
+        ExportError::InvalidXmlCharacter(c) => {
+            format!("XML 1.0에 쓸 수 없는 문자 · U+{:04X}", u32::from(c))
+        }
+    }
+}
+
+/// The cause of a failed export as its line says it (`hbs export · <folder> · <cause>`): the
+/// product's words as [`export_record`] made them, or the system's words of a call that failed
+/// (an absolute path, a write to the output) after their marker (`ux.md` 13.1).
+pub fn export_failure(error: &io::Error) -> String {
+    match error.get_ref() {
+        Some(made) => made.to_string(),
+        None => crate::presentation::os_error_in(crate::presentation::language(), error),
     }
 }
 
@@ -276,8 +288,9 @@ fn started_by_note_in(lang: Language, folder: &Path, by: &StartedByRecord) -> St
 /// The note after an export whose record ends in a torn line (judgment D-11): the record file,
 /// the line's number and its byte count; the export holds the whole lines before it.
 pub fn torn_note(folder: &Path, torn: &TornLine) -> String {
+    let bytes = crate::text::plural(torn.raw.len(), "byte", "bytes");
     crate::console_format!(
-        "hbs export · {} · {}:{}: incomplete record: the last line ends without its line feed ({} bytes, not exported); the whole lines before it are exported",
+        "hbs export · {} · {}:{}: incomplete record: the last line ends without its line feed ({} {bytes}, not exported); the whole lines before it are exported",
         "hbs export · {} · {}:{}: 기록 미완: 마지막 줄이 줄바꿈 없이 끝났다({}바이트, 내보내지 않음). 그 앞의 온전한 줄까지 내보냈다",
         folder.display(),
         folder.join("run.jsonl").display(),

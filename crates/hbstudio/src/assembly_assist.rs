@@ -422,6 +422,14 @@ impl Assembly {
                 }
                 (_, use_state) => {
                     use hbs_workspace::PathReason;
+                    // An empty, missing or wrong path is fixed in its setting: the next action
+                    // of the reason opens it (package UXR-FLOW).
+                    let fixable = matches!(
+                        use_state,
+                        PathUse::Unavailable(
+                            PathReason::Empty | PathReason::Missing | PathReason::NotAFile
+                        )
+                    );
                     let why = match use_state {
                         PathUse::Unavailable(PathReason::Empty) => {
                             Caption::new("agent path is empty", "에이전트 경로가 비어 있음")
@@ -444,7 +452,12 @@ impl Assembly {
                         ),
                         _ => Caption::new("invalid agent path setting", "에이전트 경로 설정 오류"),
                     };
-                    Err(HostMessage::new(why))
+                    let message = HostMessage::new(why);
+                    // A setting's index is a row of eleven: it fits a byte.
+                    Err(match u8::try_from(key.index()) {
+                        Ok(index) if fixable => message.with_setting(index),
+                        _ => message,
+                    })
                 }
             }
         };
@@ -620,6 +633,20 @@ impl Assembly {
             ConversationAction::RevokeAllowed(operation) => model
                 .update(cx, |m, cx| m.revoke_allowed(operation, cx))
                 .map_err(operate_refusal)?,
+            // The next action of a reason a setting fixes (package UXR-FLOW): the settings
+            // window at that item; the person changes it.
+            ConversationAction::OpenSetting(index) => {
+                if let Some(item) = hbs_view_settings::SETTINGS_ITEMS
+                    .iter()
+                    .find(|item| item.key.index() == usize::from(*index))
+                {
+                    self.next_action(&crate::NextAction::Setting(item.key), cx);
+                }
+            }
+            ConversationAction::OpenApprovalSetting => self.next_action(
+                &crate::NextAction::Setting(SettingKey::AgentOperationsWithoutApproval),
+                cx,
+            ),
         }
         Ok(())
     }

@@ -286,11 +286,10 @@ fn run_target(
     if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
         return Err(CliError::RunOption {
             option: "--bench",
-            detail: crate::presentation::label(
+            detail: hbs_schema::human_text!(
                 "a bench run needs a bench file and the PC store",
-                "벤치 파일과 PC 저장소가 필요한 실행",
-            )
-            .into(),
+                "벤치 파일과 PC 저장소가 필요한 실행"
+            ),
         });
     }
     // The bench first: a command's first line names its local layer before any other line
@@ -326,6 +325,7 @@ fn run_target(
     if !equipment.has_bench() {
         run_folder_fits(&parent).inspect_err(|error| {
             if let CliError::RunOption { option, detail } = error {
+                let detail = detail.text(crate::presentation::language());
                 say(
                     err,
                     &crate::console_format!(
@@ -338,6 +338,7 @@ fn run_target(
     }
     apply_images(request, &mut inputs).inspect_err(|error| {
         if let CliError::RunOption { option, detail } = error {
+            let detail = detail.text(crate::presentation::language());
             say(
                 err,
                 &crate::console_format!(
@@ -711,7 +712,7 @@ fn run_folder_fits(parent: &std::path::Path) -> Result<(), CliError> {
     }
     Err(CliError::RunOption {
         option: "--out",
-        detail: crate::console_format!(
+        detail: hbs_schema::human_text!(
             "the run folder would be {units} characters long; the simulator cannot start in a folder longer than {RUN_FOLDER_UNITS_MAX}",
             "실행 폴더가 {units}자가 된다. 시뮬레이터는 {RUN_FOLDER_UNITS_MAX}자보다 긴 폴더에서 시작하지 못한다"
         ),
@@ -743,7 +744,7 @@ fn real_speed_fits(
         Some(id) => Err(CliError::RealTime {
             detail: hbs_schema::human_text!(
                 "the run calls the code command {}, whose process has a limit of real time",
-                "실행이 코드 명령 {}을 부르고, 그 프로세스의 한도는 실제 시간이다",
+                "실행이 {} 코드 명령을 부르고, 그 프로세스의 한도는 실제 시간이다",
                 id.as_text()
             ),
         }),
@@ -758,7 +759,7 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
         {
             return Err(CliError::RunOption {
                 option: "--image",
-                detail: crate::console_format!(
+                detail: hbs_schema::human_text!(
                     "image specified twice: {}",
                     "두 번 쓴 이미지: {}",
                     image.name.as_str()
@@ -772,7 +773,7 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
             .find(|declared| declared.name == image.name)
             .ok_or_else(|| CliError::RunOption {
                 option: "--image",
-                detail: crate::console_format!(
+                detail: hbs_schema::human_text!(
                     "the profile declares no image {}",
                     "프로필에 없는 이미지: {}",
                     image.name.as_str()
@@ -784,7 +785,7 @@ fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliErro
             .find(|fact| fact.name == image.name)
             .ok_or_else(|| CliError::RunOption {
                 option: "--image",
-                detail: crate::console_format!(
+                detail: hbs_schema::human_text!(
                     "no read state of image {}",
                     "이미지 읽기 상태 없음: {}",
                     image.name.as_str()
@@ -809,12 +810,15 @@ fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Re
     }
     if expected.profile_chain.len() != inputs.dut.len() {
         return Err(CliError::ExpectedChain {
-            detail: hbs_schema::human_text!(
-                "expected {} files, read {}",
-                "기대 {}개, 읽은 {}개",
-                expected.profile_chain.len(),
-                inputs.dut.len()
-            ),
+            detail: {
+                let count = expected.profile_chain.len();
+                let files = crate::text::plural(count, "file", "files");
+                let read = inputs.dut.len();
+                hbs_schema::human_text!(
+                    "expected {count} {files}, read {read}",
+                    "기대 {count}개, 읽은 {read}개"
+                )
+            },
         });
     }
     for (expected, actual) in expected.profile_chain.iter().zip(&inputs.dut) {
@@ -1346,7 +1350,7 @@ mod tests {
                 0 => assert_eq!(
                     error,
                     chain(
-                        "expected 1 files, read 2".into(),
+                        "expected 1 file, read 2".into(),
                         "기대 1개, 읽은 2개".into()
                     )
                 ),
@@ -1391,14 +1395,15 @@ mod tests {
         // Line 2 starts at byte 17; `20V` starts at byte 34, its column 18.
         let document = TextDocument::parse(b"uses supply main\nmain.set voltage=20V\n").unwrap();
         let input = Digest::new(&format!("sha256:{}", "c".repeat(64))).unwrap();
-        let finding = |data: DiagnosticData| Diagnostic {
-            translation: None,
-            severity: Severity::Error,
-            layer: Layer::Binding,
-            kind: DiagnosticKind("limit-exceeded"),
-            range: ByteRange { start: 34, end: 37 },
-            message: "the message".to_owned(),
-            data,
+        let finding = |data: DiagnosticData| {
+            Diagnostic::raw(
+                Severity::Error,
+                Layer::Binding,
+                DiagnosticKind("limit-exceeded"),
+                ByteRange { start: 34, end: 37 },
+                "the message".to_owned(),
+                data,
+            )
         };
         let ecu_b = Name::new("ecu_b").unwrap();
         let listed = refused(

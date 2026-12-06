@@ -62,3 +62,12 @@ REV-DBG-N의 시험 `native::a_cut_reply_on_tcp_ends_unknown_with_its_bytes_befo
   - 기한의 여유: `src/backend.rs`의 단위 시험 `backend::tests::a_cut_reply_ends_the_exchange_100_ms_before_the_call_deadline_with_its_bytes`. `Backend::invoke`를 이 프로세스 안에서 가짜 RSP 채널(시계 없음: 장비의 바이트를 처음부터 쥐고, 다 읽히면 어떤 기한의 읽기에도 곧 시간 초과로 답한다) 위에서 부른다. 호출 기한 `end`를 지금보다 100 ms 뒤로 주므로 교환의 끝(`end - 100 ms`)은 이미 지났고, 세션은 기다림 없이 끝난다. 본다: 결과가 `outcome_unknown`이고 받은 바이트가 `$S05#b`(잘린 정지 답)다, 쓴 것은 `$?#3f` 한 번이고 그 쓰기의 기한이 정확히 `end - 100 ms`다, 모든 읽기의 기한이 그보다 늦지 않다. 100 ms는 이 설명서의 손 값이다(상수를 읽지 않는다). 잡는 변이: 교환이 호출 기한까지 감(여유 없음이나 다른 여유. 쓰기의 기한이 다르다), 잘린 답의 바이트를 잃거나 다른 결과로 냄, 요청을 다시 씀.
   - TCP 길의 원문: `tests/native`의 `native::a_cut_reply_on_tcp_ends_unknown_with_its_bytes`(이름에서 `_before_the_deadline`을 뺐다). 루프백 상대가 잘린 답 뒤에 연결을 닫는다(`loopback_disconnect`). 드라이버의 답은 그 끝과 함께 오고 기한과 경주하지 않는다. 호출 기한은 손 요청의 5000 ms다. 본다: 답이 `outcome_unknown`과 `received_hex=2430312336`, 상대의 일지가 `$?#3f+$m1000,1#8b`(읽기를 다시 쓰지 않고, 상대가 닫혀 EOF의 안전 항목은 쓰지 못한다). 잡는 변이: TCP 길에서 받은 바이트를 잃음, 읽기를 다시 씀.
 - **근거.** 부하 아래(부하 스크립트, burner 8개, 시험 프로세스 트리를 모두 Idle로, 한 번 7~8분) 옛 실행 파일과 새 실행 파일을 같은 때 함께 돌렸다. 옛 시험은 6/109회, 36/145회 떨어졌고(모두 `device callback returned after its deadline`), 새 프로세스 시험은 0/120회, 0/132회였다. 단위 시험은 기다림이 없다(0.01 s). 교환의 끝을 여유 없이 바꾼 변이에서 단위 시험은 쓰기의 기한이 100 ms 어긋났다고 떨어진다.
+
+## UXR-L1 · 두 언어의 글 (꾸러미 UXR-L1, ADR 0070)
+
+- **안의 짝(`src/fault.rs`).** `Fault`는 `Driver { kind, text: LocalizedText, received }`(이 드라이버가 짓는 실패)와 `Passed(DeviceError)`(다른 크레이트가 짓고 말한 실패: 디버거 공통 검사와 `hbs_adapter`의 출력 송신. 그 글은 그 크레이트의 몫이다)다. `failure`, `unsupported`, `described()`(전체 글. 영어는 늘 쓰던 그 전송 오류의 `Debug` 꼴, 한국어는 낱말), `kept_debug(english, korean)`(영어가 `Debug` 꼴인 글을 짓는 한 자리), `session_korean`, `transport_korean`, `stopped_korean`, `image_korean`, `clock_korean`.
+- **경계 둘.** `Fault::wire()`가 `DeviceError`의 `detail`에, `fault::wire_text`가 글 하나만 싣는 자리(일지 줄, 안전의 이유, 거부된 `initialize`)에 영어 글을 쓴다. 바이트는 짝 앞과 같다(기록과 다른 크레이트의 시험이 견준다).
+- **한국어 글은 아직 나가지 않는다.** 전송(`hbs_wire`)과 어댑터(`hbs_adapter`)는 이름 붙은 한계의 크레이트이고 글 하나를 싣는다(`ux.md` 13.1). 두 글을 싣게 되면 바뀌는 것은 위 두 경계뿐이다.
+- **원문 표지.** 한국어 글에서 넘겨받은 `DeviceError`의 세부는 `엔진 원문: ` 뒤에, 전송 오류의 세부는 `원문: ` 뒤에 선다(TCP 길의 시스템 글과 터널의 어댑터 글을 가르지 않는다).
+- **팩 파일.** 팩과 타깃 배치, 설정은 `hbs_files`의 `Files::member_paired`, `Layout::read_paired`, `debugger_layout::settings_paired`로 읽는다.
+- **시험.** `src/backend.rs`: `the_backend_failures_are_paired_and_send_their_english_unchanged`, `a_safety_reason_keeps_its_english_and_is_worded_in_korean`.

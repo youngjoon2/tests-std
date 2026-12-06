@@ -202,6 +202,7 @@ struct Built {
     diagnostics: Vec<Diagnostic>,
     foreign: Vec<(u32, Diagnostic)>,
     suite: Option<ScopeParts>,
+    captures: Vec<crate::plan::Capture>,
 }
 
 impl Built {
@@ -216,6 +217,7 @@ impl Built {
             diagnostics: self.diagnostics,
             foreign: self.foreign,
             suite,
+            captures: self.captures,
         }
     }
 }
@@ -261,6 +263,7 @@ fn build_units(units: &[Unit<'_, '_>], scope: Option<&Unit<'_, '_>>) -> Built {
     let mut scopes = Vec::new();
     let mut tests: Vec<PlanTest> = Vec::new();
     let mut slots = Vec::new();
+    let mut captures: Vec<crate::plan::Capture> = Vec::new();
     let mut suite = None;
     // Every diagnostic, by the plan file whose document its range is of.
     let mut found = Found::default();
@@ -358,6 +361,15 @@ fn build_units(units: &[Unit<'_, '_>], scope: Option<&Unit<'_, '_>>) -> Built {
             }
         }
         slots.append(&mut binder.slots);
+        // The capture estimate's starts, with the plan's file index (as the findings below).
+        for capture in std::mem::take(&mut binder.captures) {
+            if let Some(&index) = map.get(capture.file) {
+                captures.push(crate::plan::Capture {
+                    file: usize::try_from(index).unwrap_or(usize::MAX),
+                    ..capture
+                });
+            }
+        }
         // The script's diagnostics of the test file and of every file a group was expanded
         // from, then the binding's.
         let mut made: Vec<(u32, Diagnostic)> = Vec::new();
@@ -391,6 +403,7 @@ fn build_units(units: &[Unit<'_, '_>], scope: Option<&Unit<'_, '_>>) -> Built {
         diagnostics,
         foreign,
         suite,
+        captures,
     }
 }
 

@@ -9,7 +9,10 @@ use hbs_catalog::{
     RegistryParts, TypeFilePart,
 };
 use hbs_files::{FoundPack, InputClass, InputError, InputFile};
-use hbs_schema::{Digest, UnitTable, language::Language};
+use hbs_schema::{
+    Digest, UnitTable, human_text,
+    language::{Language, LocalizedText, Phrase},
+};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -21,7 +24,7 @@ pub struct Arguments {
     pub manifest: String,
 }
 
-pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, String> {
+pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, LocalizedText> {
     let mut args = args.into_iter();
     let mut descriptor = None;
     let mut manifest = None;
@@ -29,31 +32,43 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
         let slot = match option.to_str() {
             Some("--descriptor") => &mut descriptor,
             Some("--manifest") => &mut manifest,
-            _ => return Err("expected --descriptor and --manifest exactly once".into()),
+            _ => {
+                return Err(human_text!(
+                    "expected --descriptor and --manifest exactly once",
+                    "`--descriptor`, `--manifest` 옵션이 한 번씩 필요함"
+                ));
+            }
         };
         if slot.is_some() {
-            return Err("repeated option".into());
+            return Err(human_text!("repeated option", "같은 옵션이 두 번 나옴"));
         }
         let value = args
             .next()
-            .ok_or("option needs a relative path")?
+            .ok_or_else(|| {
+                human_text!("option needs a relative path", "옵션에 상대 경로가 필요함")
+            })?
             .into_string()
-            .map_err(|_| "path is not Unicode")?;
+            .map_err(|_| human_text!("path is not Unicode", "유니코드가 아닌 경로"))?;
         relative(&value)?;
         *slot = Some(value);
     }
     Ok(Arguments {
-        descriptor: descriptor.ok_or("missing --descriptor")?,
-        manifest: manifest.ok_or("missing --manifest")?,
+        descriptor: descriptor
+            .ok_or_else(|| human_text!("missing --descriptor", "`--descriptor` 옵션 없음"))?,
+        manifest: manifest
+            .ok_or_else(|| human_text!("missing --manifest", "`--manifest` 옵션 없음"))?,
     })
 }
 
-fn relative(value: &str) -> Result<(), String> {
+fn relative(value: &str) -> Result<(), LocalizedText> {
     if value.is_empty()
         || value.contains(['\\', ':'])
         || value.split('/').any(|part| matches!(part, "" | "." | ".."))
     {
-        return Err("expected a confined slash-separated relative file path".into());
+        return Err(human_text!(
+            "expected a confined slash-separated relative file path",
+            "팩 안에 머무는, 빗금으로 나눈 상대 파일 경로가 필요함"
+        ));
     }
     Ok(())
 }
@@ -72,35 +87,45 @@ struct Pack {
     files: Vec<(String, InputFile)>,
 }
 
-fn no_links(root: &Path, relative: &str) -> Result<PathBuf, String> {
+fn no_links(root: &Path, relative: &str) -> Result<PathBuf, LocalizedText> {
     let mut path = root.to_path_buf();
     for part in std::iter::once("").chain(relative.split('/')) {
         if !part.is_empty() {
             path.push(part);
         }
-        let metadata =
-            std::fs::symlink_metadata(&path).map_err(|e| format!("pack metadata: {e}"))?;
+        let metadata = std::fs::symlink_metadata(&path).map_err(|e| {
+            human_text!(
+                "pack metadata: {e}",
+                "팩 경로의 메타데이터를 읽지 못함 · 운영체제 원문: {e}"
+            )
+        })?;
         if metadata.file_type().is_symlink() {
-            return Err("linked pack path is not allowed".into());
+            return Err(human_text!(
+                "linked pack path is not allowed",
+                "링크인 팩 경로는 받지 않음"
+            ));
         }
     }
     Ok(path)
 }
 
-/// The driver's one language: it selects none, and its words reach the host as the refusal of
-/// `initialize` and as its stderr, which a host keeps as a fault's detail.
-const WORDS: Language = Language::English;
+/// The driver selects no language: its words reach the host as the refusal of `initialize`
+/// and as its stderr, which a host keeps as a fault's detail. It makes both and the boundary
+/// (`io::wire_text`) sends the English.
+fn both(make: impl Fn(Language) -> String) -> LocalizedText {
+    LocalizedText::render(make)
+}
 
 /// A file that could not be read, in words (package FU3-ENG E6): a file over its input limit
 /// says the size and the limit (`InputLimitExceeded::message_in`), any other failure the
 /// system's message as written, both after the path. Before, the error's `Debug` form.
-fn unread(what: &str, error: &InputError) -> String {
-    format!("{what}: {}", error.message_in(WORDS))
+fn unread(what: Phrase, error: &InputError) -> LocalizedText {
+    both(|lang| format!("{}: {}", lang.text(what), error.message_in(lang)))
 }
 
 /// A file that is not TOML: the parser's place and its message (`TomlError::message_in`).
-fn not_toml(what: &str, error: &hbs_files::TomlError) -> String {
-    format!("{what}: {}", error.message_in(WORDS))
+fn not_toml(what: Phrase, error: &hbs_files::TomlError) -> LocalizedText {
+    both(|lang| format!("{}: {}", lang.text(what), error.message_in(lang)))
 }
 
 /// A byte range as the words of a parse error give it (`TomlError::message_in`): ` <start>..<end>`.
@@ -110,67 +135,105 @@ fn place(start: usize, end: usize) -> String {
 
 /// A listed file the TOML parser refused, in the words of a parse error
 /// (`TomlError::message_in`): the parser's byte range `at` when it gave one (no place when it
-/// gave none), and its message as written.
-fn syntax(file: &str, at: Option<(usize, usize)>, detail: &str) -> String {
+/// gave none), and its message as written behind the parser's raw marker.
+fn syntax(file: &str, at: Option<(usize, usize)>, detail: &str) -> LocalizedText {
     let at = at.map(|(start, end)| place(start, end)).unwrap_or_default();
-    format!("{file}: TOML syntax{at} · parser message: {detail}")
+    human_text!(
+        "{file}: TOML syntax{at} · Parser raw text: {detail}",
+        "{file}: TOML 문법 오류{at} · 해석기 원문: {detail}"
+    )
 }
 
 /// The decoder's findings in their order, each by its kind's spelling, its byte range and its
 /// message (FU3-ENG F5: a person reads them, and the facts of the finding stay).
-fn findings(what: &str, diagnostics: &[hbs_schema::Diagnostic]) -> String {
-    let messages = diagnostics
+fn finding_list(lang: Language, diagnostics: &[hbs_schema::Diagnostic]) -> String {
+    diagnostics
         .iter()
         .map(|diagnostic| {
             format!(
                 "{}{}: {}",
                 diagnostic.kind.0,
                 place(diagnostic.range.start, diagnostic.range.end),
-                diagnostic.message_in(WORDS)
+                diagnostic.message_in(lang)
             )
         })
-        .collect::<Vec<_>>();
-    format!("{what}: {}", messages.join("; "))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
+/// The findings of a file named in words.
+fn findings(what: Phrase, diagnostics: &[hbs_schema::Diagnostic]) -> LocalizedText {
+    both(|lang| format!("{}: {}", lang.text(what), finding_list(lang, diagnostics)))
+}
+
+/// The findings of a listed file, named by its path (a spelling in both languages).
+fn file_findings(file: &str, diagnostics: &[hbs_schema::Diagnostic]) -> LocalizedText {
+    both(|lang| format!("{file}: {}", finding_list(lang, diagnostics)))
+}
+
+const MANIFEST: Phrase = Phrase::new("manifest", "매니페스트");
+const DESCRIPTOR: Phrase = Phrase::new("descriptor", "기술 파일");
+
 /// The listed files the pack read could not take, each by its name and why.
-fn unlisted(problems: &[PartProblem]) -> String {
+fn unlisted(problems: &[PartProblem]) -> LocalizedText {
     let words = problems
         .iter()
         .map(|problem| match problem {
-            PartProblem::Missing { file } => format!("{file}: missing"),
-            PartProblem::Unreadable { file, detail } => format!("{file}: {detail}"),
-            PartProblem::Linked { file } => format!("{file}: a link, not followed"),
+            PartProblem::Missing { file } => human_text!("{file}: missing", "{file}: 없음"),
+            // The detail is the system's message, or the words of an exceeded input limit
+            // that `hbs_files` gives this reader in English only.
+            PartProblem::Unreadable { file, detail } => {
+                human_text!("{file}: {detail}", "{file}: 읽지 못함 · 원문: {detail}")
+            }
+            PartProblem::Linked { file } => human_text!(
+                "{file}: a link, not followed",
+                "{file}: 링크라서 따라가지 않음"
+            ),
             PartProblem::NotText {
                 file, valid_up_to, ..
-            } => {
-                format!("{file}: not UTF-8 after byte {valid_up_to}")
-            }
+            } => human_text!(
+                "{file}: not UTF-8 after byte {valid_up_to}",
+                "{file}: {valid_up_to}바이트 뒤부터 UTF-8이 아님"
+            ),
             PartProblem::NotToml {
                 file,
                 range,
                 detail,
                 ..
             } => syntax(file, range.map(|range| (range.start, range.end)), detail),
-            PartProblem::Manifest { diagnostics, .. } => findings("pack.toml", diagnostics),
+            PartProblem::Manifest { diagnostics, .. } => file_findings("pack.toml", diagnostics),
             PartProblem::Findings {
                 file, diagnostics, ..
-            } => findings(file, diagnostics),
+            } => file_findings(file, diagnostics),
         })
         .collect::<Vec<_>>();
-    format!("listed pack files: {}", words.join("; "))
+    let english = words
+        .iter()
+        .map(|words| words.english.as_str())
+        .collect::<Vec<_>>()
+        .join("; ");
+    let korean = words
+        .iter()
+        .map(|words| words.korean.as_str())
+        .collect::<Vec<_>>()
+        .join("; ");
+    LocalizedText {
+        english: format!("listed pack files: {english}"),
+        korean: format!("팩에 적힌 파일: {korean}"),
+    }
 }
 
-fn pack(root: &Path, manifest_path: &str) -> Result<Pack, String> {
+fn pack(root: &Path, manifest_path: &str) -> Result<Pack, LocalizedText> {
     relative(manifest_path)?;
     let path = no_links(root, manifest_path)?;
     let source = hbs_files::read_input_limited(&path, None, InputClass::Manifest.limits())
-        .map_err(|e| unread("manifest read", &e))?;
-    let tree = hbs_files::parse_toml(&source.bytes).map_err(|e| not_toml("manifest syntax", &e))?;
+        .map_err(|e| unread(Phrase::new("manifest read", "매니페스트를 읽지 못함"), &e))?;
+    let tree = hbs_files::parse_toml(&source.bytes)
+        .map_err(|e| not_toml(Phrase::new("manifest syntax", "매니페스트 문법"), &e))?;
     let decoded = hbs_bench::decode_manifest(&tree, None);
     let manifest = decoded
         .value
-        .ok_or_else(|| findings("manifest", &decoded.diagnostics))?;
+        .ok_or_else(|| findings(MANIFEST, &decoded.diagnostics))?;
     if manifest
         .drivers
         .iter()
@@ -180,14 +243,23 @@ fn pack(root: &Path, manifest_path: &str) -> Result<Pack, String> {
             .iter()
             .any(|command| matches!(command, hbs_bench::CommandEntry::Code(_)))
     {
-        return Err("code packs are not supported by the descriptor driver".into());
+        return Err(human_text!(
+            "code packs are not supported by the descriptor driver",
+            "기술 파일 드라이버는 코드 팩을 받지 않음"
+        ));
     }
     // The manifest's files are relative to the pack folder; its own canonical listed name
     // is pack.toml. A different filename cannot impersonate that hashed entry.
     if path.file_name().and_then(|name| name.to_str()) != Some("pack.toml") {
-        return Err("manifest must name pack.toml".into());
+        return Err(human_text!(
+            "manifest must name pack.toml",
+            "매니페스트의 이름은 `pack.toml`이어야 함"
+        ));
     }
-    let folder = path.parent().ok_or("manifest has no folder")?.to_path_buf();
+    let folder = path
+        .parent()
+        .ok_or_else(|| human_text!("manifest has no folder", "매니페스트의 폴더 없음"))?
+        .to_path_buf();
     let files = hbs_files::read_pack_files(
         &FoundPack {
             folder,
@@ -209,20 +281,27 @@ fn pack(root: &Path, manifest_path: &str) -> Result<Pack, String> {
     })
 }
 
-fn part(pack: &Pack, place: PackPlace) -> Result<PackPart, String> {
+fn part(pack: &Pack, place: PackPlace) -> Result<PackPart, LocalizedText> {
     let mut types = Vec::new();
     for declared in &pack.manifest.types {
         let file = pack
             .files
             .iter()
             .find(|(name, _)| name == &declared.value)
-            .ok_or("listed type is absent")?;
-        let tree = hbs_files::parse_toml(&file.1.bytes).map_err(|e| not_toml("type syntax", &e))?;
+            .ok_or_else(|| human_text!("listed type is absent", "적힌 타입 파일이 없음"))?;
+        let tree = hbs_files::parse_toml(&file.1.bytes)
+            .map_err(|e| not_toml(Phrase::new("type syntax", "타입 파일 문법"), &e))?;
         types.push(TypeFilePart {
             file: declared.value.clone(),
             digest: file.1.digest.clone(),
             tree,
-            text: String::from_utf8(file.1.bytes.clone()).map_err(|e| format!("type text: {e}"))?,
+            text: String::from_utf8(file.1.bytes.clone()).map_err(|e| LocalizedText {
+                english: format!("type text: {e}"),
+                korean: format!(
+                    "타입 파일이 {}바이트 뒤부터 UTF-8이 아님",
+                    e.utf8_error().valid_up_to()
+                ),
+            })?,
         });
     }
     let version = pack.manifest.version;
@@ -251,16 +330,24 @@ fn part(pack: &Pack, place: PackPlace) -> Result<PackPart, String> {
     })
 }
 
-pub fn load(args: Arguments, root: &Path, executable: &Path) -> Result<Arc<Loaded>, String> {
+pub fn load(args: Arguments, root: &Path, executable: &Path) -> Result<Arc<Loaded>, LocalizedText> {
     let own = pack(root, &args.manifest)?;
-    let pack_root = Path::new(&args.manifest)
-        .parent()
-        .ok_or("manifest has no relative parent")?;
+    let pack_root = Path::new(&args.manifest).parent().ok_or_else(|| {
+        human_text!(
+            "manifest has no relative parent",
+            "매니페스트의 상대 경로에 부모 폴더가 없음"
+        )
+    })?;
     let descriptor_relative = Path::new(&args.descriptor)
         .strip_prefix(pack_root)
-        .map_err(|_| "descriptor is outside its pack")?
+        .map_err(|_| human_text!("descriptor is outside its pack", "기술 파일이 팩 밖에 있음"))?
         .to_str()
-        .ok_or("descriptor path is not Unicode")?;
+        .ok_or_else(|| {
+            human_text!(
+                "descriptor path is not Unicode",
+                "기술 파일의 경로가 유니코드가 아님"
+            )
+        })?;
     let candidates = own
         .manifest
         .drivers
@@ -271,17 +358,26 @@ pub fn load(args: Arguments, root: &Path, executable: &Path) -> Result<Arc<Loade
         })
         .collect::<Vec<_>>();
     let [driver] = candidates.as_slice() else {
-        return Err("descriptor must identify exactly one declared driver".into());
+        return Err(human_text!(
+            "descriptor must identify exactly one declared driver",
+            "기술 파일이 선언한 드라이버 하나만 가리켜야 함"
+        ));
     };
-    let install = executable
-        .parent()
-        .ok_or("executable has no install directory")?;
+    let install = executable.parent().ok_or_else(|| {
+        human_text!(
+            "executable has no install directory",
+            "실행 파일의 설치 폴더 없음"
+        )
+    })?;
     let mut parts = Vec::new();
     // The installed product pack table is the explicit second declaration source, never
     // a search path, a user place, or a replacement for a missing pack file.
     for expected in hbs_files::PRODUCT_PACK_TABLE {
         if own.manifest.id.as_str() == expected.id {
-            return Err("descriptor pack shadows a product pack".into());
+            return Err(human_text!(
+                "descriptor pack shadows a product pack",
+                "기술 파일의 팩이 제품 팩과 같은 id를 씀"
+            ));
         }
         let product = pack(
             &install.join(hbs_files::PRODUCT_PACKS).join(expected.id),
@@ -294,7 +390,10 @@ pub fn load(args: Arguments, root: &Path, executable: &Path) -> Result<Arc<Loade
             Some(&product.digest),
         ) != PackState::Product
         {
-            return Err("installed product pack digest differs".into());
+            return Err(human_text!(
+                "installed product pack digest differs",
+                "설치된 제품 팩의 다이제스트가 다름"
+            ));
         }
         parts.push(part(&product, PackPlace::Product)?);
     }
@@ -311,14 +410,22 @@ pub fn load(args: Arguments, root: &Path, executable: &Path) -> Result<Arc<Loade
         UnitTable::product(),
     );
     if !registry.problems().is_empty() {
-        return Err(format!("type declarations: {:?}", registry.problems()));
+        let count = registry.problems().len();
+        return Err(LocalizedText {
+            english: format!("type declarations: {:?}", registry.problems()),
+            korean: format!("타입 선언의 문제 {count}개"),
+        });
     }
     let types = driver
         .implements
         .iter()
         .map(|id| {
             registry.type_by_id(id).cloned().ok_or_else(|| {
-                format!("implemented type absent: {}@{}", id.name.as_str(), id.major)
+                let (name, major) = (id.name.as_str(), id.major);
+                human_text!(
+                    "implemented type absent: {name}@{major}",
+                    "구현한다는 타입이 없음: {name}@{major}"
+                )
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -326,13 +433,13 @@ pub fn load(args: Arguments, root: &Path, executable: &Path) -> Result<Arc<Loade
         .files
         .iter()
         .find(|(name, _)| name == descriptor_relative)
-        .ok_or("listed descriptor absent")?;
+        .ok_or_else(|| human_text!("listed descriptor absent", "적힌 기술 파일이 없음"))?;
     let tree = hbs_files::parse_toml(&descriptor_file.1.bytes)
-        .map_err(|e| not_toml("descriptor syntax", &e))?;
+        .map_err(|e| not_toml(Phrase::new("descriptor syntax", "기술 파일 문법"), &e))?;
     let decoded = decode_descriptor(&tree, registry.units());
     let descriptor = decoded
         .value
-        .ok_or_else(|| findings("descriptor", &decoded.diagnostics))?;
+        .ok_or_else(|| findings(DESCRIPTOR, &decoded.diagnostics))?;
     Ok(Arc::new(Loaded {
         digest: own.digest,
         driver: (*driver).clone(),
@@ -366,6 +473,7 @@ mod tests {
         let Err(said) = pack(&over, "pack.toml") else {
             panic!("a manifest over its limit was read");
         };
+        let said = said.english;
         assert_eq!(
             said,
             format!(
@@ -379,6 +487,7 @@ mod tests {
         let Err(said) = pack(&folder, "pack.toml") else {
             panic!("a folder was read as a manifest");
         };
+        let said = said.english;
         let start = format!(
             "manifest read: {} · OS message: ",
             folder.join("pack.toml").display()
@@ -400,7 +509,7 @@ mod tests {
     /// gave none.
     #[test]
     fn listed_files_and_syntax_faults_are_said_in_words() {
-        let said = unlisted(&[
+        let paired = unlisted(&[
             PartProblem::Missing {
                 file: "types/a.type.toml".into(),
             },
@@ -412,6 +521,13 @@ mod tests {
                 file: "fan.driver.toml".into(),
             },
         ]);
+        // UXR-L1: the Korean half lists the same files in Korean words, the system's message
+        // behind the raw marker. The slip: a Korean half reverted to the English listing.
+        assert_eq!(
+            paired.korean,
+            "팩에 적힌 파일: types/a.type.toml: 없음; types/b.type.toml: 읽지 못함 · 원문: EXAMPLE system message; fan.driver.toml: 링크라서 따라가지 않음"
+        );
+        let said = paired.english;
         assert_eq!(
             said,
             "listed pack files: types/a.type.toml: missing; types/b.type.toml: EXAMPLE system message; fan.driver.toml: a link, not followed"
@@ -421,32 +537,40 @@ mod tests {
             detail: "EXAMPLE parser message".into(),
             excerpt: None,
         };
+        let manifest_syntax = Phrase::new("manifest syntax", "매니페스트 문법");
         assert_eq!(
-            not_toml("manifest syntax", &error),
-            "manifest syntax: TOML syntax · parser message: EXAMPLE parser message"
+            not_toml(manifest_syntax, &error).english,
+            "manifest syntax: TOML syntax · Parser raw text: EXAMPLE parser message"
         );
         assert_eq!(
             not_toml(
-                "manifest syntax",
+                manifest_syntax,
                 &hbs_files::TomlError::InvalidUtf8 { valid_up_to: 7 }
-            ),
+            )
+            .english,
             "manifest syntax: Invalid UTF-8 at byte 7"
         );
         // A listed file that is no TOML keeps the parser's byte range and its message, in the
         // words of a parse error (FU3-ENG F5); with no range from the parser, no place.
+        let paired = syntax("types/c.type.toml", Some((3, 5)), "EXAMPLE parser message");
         assert_eq!(
-            syntax("types/c.type.toml", Some((3, 5)), "EXAMPLE parser message"),
-            "types/c.type.toml: TOML syntax 3..5 · parser message: EXAMPLE parser message"
+            paired.english,
+            "types/c.type.toml: TOML syntax 3..5 · Parser raw text: EXAMPLE parser message"
+        );
+        assert_eq!(
+            paired.korean,
+            "types/c.type.toml: TOML 문법 오류 3..5 · 해석기 원문: EXAMPLE parser message"
         );
         let said = unlisted(&[PartProblem::NotToml {
             file: "types/c.type.toml".into(),
             range: None,
             detail: "EXAMPLE parser message".into(),
             text: "id = ".into(),
-        }]);
+        }])
+        .english;
         assert_eq!(
             said,
-            "listed pack files: types/c.type.toml: TOML syntax · parser message: EXAMPLE parser message"
+            "listed pack files: types/c.type.toml: TOML syntax · Parser raw text: EXAMPLE parser message"
         );
     }
 
@@ -462,6 +586,7 @@ mod tests {
         let Err(said) = pack(&folder, "pack.toml") else {
             panic!("a manifest with an unknown key was taken");
         };
+        let said = said.english;
         // The unknown key is bytes 0..11 (`EXAMPLE_KEY`); the missing keys are found at the
         // whole table, the file's 16 bytes.
         let missing = ["id", "version", "host_api", "license", "files"]

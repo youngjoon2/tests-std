@@ -61,6 +61,51 @@ pub(crate) fn activate(window: &mut Window, _cx: &App) {
     window.activate_window();
 }
 
+/// Asks Windows to flash `window`'s taskbar button until the window comes to the foreground
+/// (ADR 0070 A.3, package UXR-FLOW): `FlashWindowEx` with `FLASHW_TRAY | FLASHW_TIMERNOFG`, so
+/// the flash stops by itself when the person activates the window. The caption is not flashed,
+/// no sound is made and no toast is shown. A window without a Win32 handle (gpui's test platform)
+/// is left alone, as [`corners::square`] leaves it; elsewhere than Windows there is nothing to ask.
+pub(crate) fn flash_taskbar(window: &Window) {
+    #[cfg(windows)]
+    flash::taskbar(window);
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// The taskbar flash of one window (Windows only).
+#[cfg(windows)]
+mod flash {
+    use gpui::Window;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx,
+    };
+
+    pub(super) fn taskbar(window: &Window) {
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return;
+        };
+        let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+            return;
+        };
+        let info = FLASHWINFO {
+            cbSize: size_of::<FLASHWINFO>() as u32,
+            hwnd: HWND(win32.hwnd.get() as *mut core::ffi::c_void),
+            dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+            uCount: 0,
+            dwTimeout: 0,
+        };
+        // SAFETY: `info.hwnd` is the handle of `window`, borrowed from it for this call (`handle`
+        // lives as long as the borrow of `window`), so the window exists, on the thread that
+        // created it. `info` is a local that outlives the call and `cbSize` is its size; Windows
+        // only reads it. The answer is the window's previous caption state, not an error: the
+        // flash is a signal the person sees, so nothing reads it (ADR 0070 A.3).
+        let _ = unsafe { FlashWindowEx(&raw const info) };
+    }
+}
+
 /// The DWM corner preference of one window (Windows only: elsewhere there is no Win32 handle
 /// and nothing to ask).
 #[cfg(windows)]

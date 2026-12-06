@@ -34,3 +34,12 @@ hbs-driver-t32는 사용자별로 지정한 절대 경로의 TRACE32 Remote API 
 - **벤치에서.** 엔진의 무장 검사(`Session::check_arm`)는 SafetyEof가 `자기 시뮬레이션과 일치`가 아닌 장비를 무장 요청의 `approve_unverified_safety`에 그 장비가 있을 때만 받고, 무인 허가(`check_unattended`)는 받지 않는다(HB-27). 그래서 이 팩의 `connect`, `halt`, `go`, `step`(효과 `stimulate`)은 사람의 장비별 승인 없이는 무장되지 않고, 무장 없이 되는 것은 관찰이다. 실장비 검증은 소유자 확인 몫이다.
 - 다른 길(대역 DLL을 싣기, HB-27에 벤더 DLL 드라이버의 다른 문을 열기)은 ADR 0068의 「다른 길」이다.
 - **REV-DBG-N.** 거부 글은 구현되었다(`hbs_cli`의 `tests/pack_commands/rsp.rs`의 `the_trace32_template_is_refused_with_the_result_of_having_no_peer`). `native` 시험은 `conformance/debugger@1.vectors`의 첫 벡터 `debugger_state`만 읽는다(둘째 벡터 `rsp_hand_bytes`는 RSP 템플릿의 것이다).
+
+## UXR-L1 · 두 언어의 글 (꾸러미 UXR-L1, ADR 0070)
+
+- **안의 짝(`src/fault.rs`).** `Fault`는 `Driver { kind, text: LocalizedText }`(이 드라이버가 짓는 실패)와 `Passed(DeviceError)`(다른 크레이트가 짓고 말한 실패: 디버거 공통 검사와 `hbs_adapter`의 출력 송신, `hbs_files`의 팩·배치·벤더 DLL 읽기)다. `failure`, `unsupported`, `described()`(전체 글. 영어는 안전의 이유와 열기·닫기·초기화의 글이 늘 지닌 전송 오류의 `Debug` 꼴, 한국어는 낱말), `kept_debug(english, korean)`, `api_korean`, `image_korean`, `clock_korean`.
+- **경계 둘.** `Fault::wire()`가 `DeviceError`의 `detail`에, `fault::wire_text`가 글 하나만 싣는 자리(일지 줄, 안전의 이유, 거부된 `initialize`)에 영어 글을 쓴다. 바이트는 짝 앞과 같다.
+- **한국어 글은 아직 나가지 않는다.** 전송(`hbs_wire`)과 어댑터(`hbs_adapter`)는 이름 붙은 한계의 크레이트이고 글 하나를 싣는다(`ux.md` 13.1). 두 글을 싣게 되면 바뀌는 것은 위 두 경계뿐이다.
+- **원문 표지.** 한국어 글에서 넘겨받은 `DeviceError`의 세부는 `엔진 원문: ` 뒤에 선다.
+- **팩 파일.** 팩과 설정은 `hbs_files`의 `Files::member_paired`, `debugger_layout::settings_paired`로 읽는다.
+- **시험.** `src/backend.rs`: `the_backend_failures_are_paired_and_send_their_english_unchanged`, `safety_reasons_and_composed_failures_keep_their_english_and_are_worded_in_korean`. `src/operations.rs`: `the_argument_refusals_are_paired_and_send_their_english_unchanged`.

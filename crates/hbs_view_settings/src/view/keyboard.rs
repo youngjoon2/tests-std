@@ -1115,8 +1115,8 @@ impl SettingsView {
             .size_full()
             .min_h_0()
             .gap(px(metrics.space()))
-            .px(metrics.scaled_px(18.))
-            .py(metrics.scaled_px(14.))
+            .px(metrics.gap(hbs_ui::metrics::Space::Wide))
+            .py(metrics.gap(hbs_ui::metrics::Space::Inset))
             .child(
                 div()
                     .flex()
@@ -1185,7 +1185,7 @@ impl SettingsView {
         let mut heads = div()
             .flex()
             .w_full()
-            .px(metrics.scaled_px(10.))
+            .px(metrics.start_line())
             .text_size(px(metrics.secondary_size()))
             .text_color(theme.color(Token::TextMuted));
         for (head, share) in COLUMNS.iter().zip(COLUMN_SHARES) {
@@ -1312,7 +1312,7 @@ impl SettingsView {
         let close = Self::on_press(cx, |this, window, cx| this.close_recorder(window, cx));
         let dialog = div()
             .debug_selector(|| "settings-key-recorder".into())
-            .w(px(metrics.rem_pixels(26.)))
+            .w(px(metrics.rem_pixels(RECORDER_WIDTH_REM)))
             .max_w_full()
             .child(
                 hbs_ui::modal::DialogFrame::new(style, RECORD_TITLE.text(language), body, close)
@@ -1332,3 +1332,6 @@ fn row_changed() -> Words {
         .into()
     })
 }
+
+/// The key recorder dialog's width in rem: a dialog width, not a spacing step.
+const RECORDER_WIDTH_REM: f32 = 26.;

@@ -133,10 +133,20 @@ pub(crate) fn unit_missing(
     let location = place
         .map(|(owner, param)| format!("{owner}.{param}"))
         .unwrap_or_else(|| "This value".into());
-    let dimension_name = units
-        .dimension_name(dimension)
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("{dimension:?}"));
+    let dimension_name = units.dimension_name(dimension).map_or_else(
+        || match dimension {
+            // The two product dimensions without a word in the table (`UnitTable::
+            // dimension_name`): their English words, not their code names.
+            Dimension::Data => "data".to_owned(),
+            Dimension::DataRate => "data rate".to_owned(),
+            other => format!(
+                "{} {other:?}",
+                hbs_schema::language::StatusWord::ValueUnknownToThisVersion
+                    .text(hbs_schema::language::Language::English)
+            ),
+        },
+        str::to_owned,
+    );
     let mut english =
         format!("{location} requires a {dimension_name} quantity. {written} has no unit.");
     let mut text = match place {
@@ -181,7 +191,7 @@ pub(crate) fn unit_unknown_of(
                 "Unit {word} is ambiguous: it is declared more than once (packs {packs}), so no declaration of it was taken."
             ),
             korean: format!(
-                "단위 `{word}`는 모호하다: 팩 {packs}에서 두 번 이상 선언되어 어느 선언도 받지 않았다. {NOTHING_ASSUMED}"
+                "`{word}` 단위는 모호하다: 팩 {packs}에서 두 번 이상 선언되어 어느 선언도 받지 않았다. {NOTHING_ASSUMED}"
             ),
         };
     }
@@ -280,9 +290,9 @@ pub(crate) fn path_needs_raw(written: &str) -> Wording {
             continue;
         }
         match chars.next() {
-            Some('r') => found = Some(("\\r", "은", "줄바꿈")),
-            Some('n') => found = Some(("\\n", "은", "줄바꿈")),
-            Some('t') => found = Some(("\\t", "는", "탭")),
+            Some('r') => found = Some(("\\r", "은", "줄바꿈으로")),
+            Some('n') => found = Some(("\\n", "은", "줄바꿈으로")),
+            Some('t') => found = Some(("\\t", "는", "탭으로")),
             _ => continue,
         }
         break;
@@ -295,7 +305,7 @@ pub(crate) fn path_needs_raw(written: &str) -> Wording {
         };
         english.push_str(&format!(" {escape} in {written} represents {value}."));
         text.push_str(&format!(
-            " {written}의 `{escape}`{particle} {meaning}으로 읽힌다."
+            " {written}의 `{escape}`{particle} {meaning} 읽힌다."
         ));
     }
     Wording {
@@ -322,7 +332,7 @@ pub(crate) fn procedure_missing(profile: &str, group: &str, has_file: bool) -> W
     if has_file {
         Wording {
             english: format!("DUT profile {profile}: its procedure file has no group {group}."),
-            korean: format!("DUT 프로필 `{profile}`의 절차 파일에 그룹 `{group}`이 없다."),
+            korean: format!("DUT 프로필 `{profile}`의 절차 파일에 없는 그룹: `{group}`."),
         }
     } else {
         Wording {
@@ -343,7 +353,7 @@ pub(crate) fn dut_value_missing(
     duts: Option<(usize, u32)>,
 ) -> Wording {
     let mut english = format!("DUT profile {profile} has no {path}.");
-    let mut text = format!("DUT 프로필 `{profile}`에 `{path}`가 없다");
+    let mut text = format!("DUT 프로필 `{profile}`에 없는 항목: `{path}`");
     if !holders.is_empty() {
         english.push_str(&format!(" Present in {}.", holders.join(", ")));
         let named: Vec<String> = holders.iter().map(|holder| format!("`{holder}`")).collect();

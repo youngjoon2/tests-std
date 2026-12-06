@@ -423,6 +423,8 @@ pub(crate) struct HeadLine {
     pub text: SharedString,
     pub icon: Icon,
     pub revoke: Option<&'static str>,
+    /// The line has [설정 열기]: the line of setting 11 (package UXR-FLOW).
+    pub opens_setting: bool,
 }
 
 /// The lines under the panel's head (`ux.md` 8.1, 3): the channel when it cannot be used
@@ -448,6 +450,7 @@ pub(crate) fn head_lines(language: UiLanguage, snapshot: &OperateSnapshot) -> Ve
             text: with_reason(language, StatusWord::AiOperationsUnavailable, &reason).into(),
             icon: Icon::Warning,
             revoke: None,
+            opens_setting: false,
         });
     }
     if snapshot.without_approval {
@@ -455,6 +458,7 @@ pub(crate) fn head_lines(language: UiLanguage, snapshot: &OperateSnapshot) -> Ve
             text: word(language, StatusWord::AiOperationsProceedingWithoutApproval).into(),
             icon: Icon::Warning,
             revoke: None,
+            opens_setting: true,
         });
     }
     for name in snapshot.allowed.iter() {
@@ -467,6 +471,7 @@ pub(crate) fn head_lines(language: UiLanguage, snapshot: &OperateSnapshot) -> Ve
             .into(),
             icon: Icon::Info,
             revoke: Some(name),
+            opens_setting: false,
         });
     }
     lines

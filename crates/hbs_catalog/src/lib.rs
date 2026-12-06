@@ -65,6 +65,7 @@ mod search;
 // The stage-3 declarations of a type file (contract change P3-C1, ADR 0061 and 0062): sessions,
 // aggregate readings, artifacts, sensitive readings, table parameters, the twin's sessions.
 pub mod session;
+mod session_decl;
 mod snapshot;
 mod twin;
 mod vendor;

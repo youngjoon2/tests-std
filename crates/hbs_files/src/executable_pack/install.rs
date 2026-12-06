@@ -1,6 +1,7 @@
 //! Prepare the selected version from the pinned, bounded input. Only a complete
 //! staging directory is published and an existing destination is never replaced.
 use super::{Files, PackManifest, Path, PathBuf};
+use hbs_schema::{human_text, language::LocalizedText};
 use std::{collections::BTreeSet, fs, io};
 pub const INSTALL_MEMBERS_MAX: usize = 4096;
 pub const INSTALL_BYTES_MAX: u64 = 256 * 1024 * 1024;
@@ -11,31 +12,42 @@ pub enum InstallRefusal {
     /// Something is at the path of this version in the user place already (`<user>\<id>\<version>`,
     /// `folder`): it is never replaced. The caller can name that folder (package REV-HINT).
     Installed { folder: PathBuf },
-    /// Every other cause, in its words.
-    Other(String),
+    /// Every other cause, in its words in both languages (package UXR-L1).
+    Other(LocalizedText),
 }
 
-impl std::fmt::Display for InstallRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl InstallRefusal {
+    /// The refusal in both languages (`ux.md` 13.1). Its English is the `Display`.
+    pub fn text(&self) -> LocalizedText {
         match self {
-            Self::Installed { .. } => {
-                f.write_str("conflicts with an installed version of the pack")
-            }
-            Self::Other(why) => f.write_str(why),
+            Self::Installed { .. } => human_text!(
+                "conflicts with an installed version of the pack",
+                "설치된 팩 판과 충돌함"
+            ),
+            Self::Other(why) => why.clone(),
         }
     }
 }
 
-impl From<String> for InstallRefusal {
-    fn from(why: String) -> Self {
+/// The English words of the refusal, as before.
+impl std::fmt::Display for InstallRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text().english)
+    }
+}
+
+impl From<LocalizedText> for InstallRefusal {
+    fn from(why: LocalizedText) -> Self {
         Self::Other(why)
     }
 }
 
-impl From<&str> for InstallRefusal {
-    fn from(why: &str) -> Self {
-        Self::Other(why.to_owned())
-    }
+/// The refusal of an install over [`INSTALL_BYTES_MAX`] in all.
+pub(super) fn over_total() -> LocalizedText {
+    human_text!(
+        "the pack install exceeds its total byte limit",
+        "팩 설치가 바이트 합계 한도를 넘는다"
+    )
 }
 
 /// One name of an installed path: not empty, no trailing dot or space, no control character, no
@@ -61,15 +73,21 @@ pub(super) fn component(name: &str) -> bool {
             })
         }))
 }
-pub(super) fn validate_manifest(manifest: &PackManifest) -> Result<(), String> {
+pub(super) fn validate_manifest(manifest: &PackManifest) -> Result<(), LocalizedText> {
     if manifest.files.len() > INSTALL_MEMBERS_MAX || !component(manifest.id.as_str()) {
-        return Err("the pack install list exceeds its limit or has an invalid id".into());
+        return Err(human_text!(
+            "the pack install list exceeds its limit or has an invalid id",
+            "팩 설치 목록이 한도를 넘거나 팩 id 값이 잘못되었다"
+        ));
     }
     let mut names = BTreeSet::new();
     for entry in &manifest.files {
         let name = &entry.value;
         if !name.split('/').all(component) || !names.insert(name.to_lowercase()) {
-            return Err(format!("file path that cannot be installed · {name}"));
+            return Err(human_text!(
+                "file path that cannot be installed · {name}",
+                "설치할 수 없는 파일 경로 · {name}"
+            ));
         }
     }
     Ok(())
@@ -83,7 +101,7 @@ impl Files {
         self.members.iter().try_fold(0u64, |n, (_, f)| {
             n.checked_add(f.bytes.len() as u64)
                 .filter(|n| *n <= INSTALL_BYTES_MAX)
-                .ok_or("the pack install exceeds its total byte limit")
+                .ok_or_else(over_total)
         })?;
         #[cfg(windows)]
         {
@@ -92,7 +110,10 @@ impl Files {
         #[cfg(not(windows))]
         {
             let _ = user;
-            Err("installing a pack needs Windows handles".into())
+            Err(InstallRefusal::Other(human_text!(
+                "installing a pack needs Windows handles",
+                "팩 설치에는 Windows의 핸들이 필요하다"
+            )))
         }
     }
 }

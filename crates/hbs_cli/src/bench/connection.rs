@@ -175,7 +175,7 @@ impl<'a> DriverPackage<'a> {
                 (executable.clone(), args, None)
             }
             DriverCode::Program(run) => {
-                let files = Files::read(&self.place.folder).map_err(error)?;
+                let files = Files::read_paired(&self.place.folder).map_err(error)?;
                 if files.manifest.id != key.pack
                     || files.digest != key.pack_digest
                     || files.manifest.version != key.version
@@ -376,10 +376,11 @@ impl DriverHost {
             )?;
             let info =
                 reply::initialization(&message, &d.initialize.manifest_sha256).map_err(|e| {
-                    error(format!(
+                    error(hbs_schema::human_text!(
+                        |lang| "{}: {}",
                         "{}: {}",
                         name.as_str(),
-                        e.reason(HostLimits::PRODUCT.sim_reply)
+                        e.reason_in(HostLimits::PRODUCT.sim_reply, lang)
                     ))
                 })?;
             let stamp = link.process_stamp(name).map_err(CliError::Link)?;
@@ -420,7 +421,7 @@ impl DriverHost {
                 d.open_effects()
             ),
         )?;
-        err.flush().map_err(|e| error(e.to_string()))?;
+        err.flush().map_err(|e| super::not_written(&e))?;
         let message = exchange(
             &mut self.link,
             &d.device.name,
@@ -516,7 +517,7 @@ pub(super) fn answer(
         }
         match link.next(remaining).map_err(CliError::Link)? {
             Some(LinkEvent::Diagnostic { bytes, .. }) => {
-                err.write_all(&bytes).map_err(|e| error(e.to_string()))?
+                err.write_all(&bytes).map_err(|e| super::not_written(&e))?
             }
             Some(LinkEvent::Answer {
                 ticket: got,
@@ -536,7 +537,9 @@ pub(super) fn answer(
                 return Err(super::reported(
                     hbs_wire::control::ErrorKind::Io,
                     detail.kind.clone(),
-                    crate::text::detail_text(&detail),
+                    hbs_schema::language::LocalizedText::render(|lang| {
+                        crate::text::detail_text_in(lang, &detail)
+                    }),
                 ));
             }
             other => {
@@ -565,15 +568,17 @@ pub(super) fn close(
     )?;
     match reply::closed(&message) {
         reply::Closing::Done => Ok(()),
-        reply::Closing::Answered { kind, detail } => Err(error(format!(
+        reply::Closing::Answered { kind, detail } => Err(error(hbs_schema::human_text!(
+            |lang| "{}: {}",
             "{}: {}",
             connection.as_str(),
-            crate::text::closing_error(kind, detail.as_deref())
+            crate::text::closing_error_in(lang, kind, detail.as_deref())
         ))),
-        reply::Closing::NotUnderstood(raw) => Err(error(format!(
+        reply::Closing::NotUnderstood(raw) => Err(error(hbs_schema::human_text!(
+            |lang| "{}: {}",
             "{}: {}",
             connection.as_str(),
-            crate::text::closing_not_understood(&raw)
+            crate::text::closing_not_understood_in(lang, &raw)
         ))),
     }
 }
@@ -593,53 +598,64 @@ pub(super) fn exchange_failure(name: &Name, why: &hbs_link::why::Why) -> CliErro
     super::reported(
         kind,
         raw,
-        format!(
+        hbs_schema::human_text!(
+            |lang| "{}: {}",
             "{}: {}",
             name.as_str(),
-            why.reason(HostLimits::PRODUCT.sim_reply)
+            why.reason_in(HostLimits::PRODUCT.sim_reply, lang)
         ),
     )
 }
-pub(super) fn event_error(event: Option<LinkEvent>) -> String {
+pub(super) fn event_error(event: Option<LinkEvent>) -> hbs_schema::language::LocalizedText {
+    use crate::presentation::{Raw, raw_in};
     match event {
-        None => crate::presentation::label("reply deadline passed", "응답 기한이 지남").into(),
+        None => hbs_schema::human_text!("reply deadline passed", "응답 기한이 지남"),
         Some(LinkEvent::Lost {
             endpoint, detail, ..
-        }) => crate::console_format!(
-            "{} connection lost · {}",
+        }) => hbs_schema::human_text!(
+            |lang| "{} connection lost · {}",
             "{} 연결 상실 · {}",
             endpoint.as_str(),
-            crate::text::detail_text(&detail)
+            crate::text::detail_text_in(lang, &detail)
         ),
         Some(LinkEvent::Answer { answer, .. }) => match answer {
-            Answer::Reply(message) => crate::console_format!(
-                "reply of another request · {}",
+            // The reply's line as received: the adapter's words.
+            Answer::Reply(message) => hbs_schema::human_text!(
+                |lang| "reply of another request · {}",
                 "다른 요청의 답 · {}",
-                message.raw()
+                raw_in(lang, Raw::Device, message.raw())
             ),
             Answer::Lost(reason) | Answer::NotWritten(reason) => {
-                reason.reason(HostLimits::PRODUCT.sim_reply)
+                hbs_schema::language::LocalizedText::render(|lang| {
+                    reason.reason_in(HostLimits::PRODUCT.sim_reply, lang)
+                })
             }
-            Answer::Elapsed => {
-                crate::presentation::label("reply deadline passed", "응답 기한이 지남").into()
-            }
+            Answer::Elapsed => hbs_schema::human_text!("reply deadline passed", "응답 기한이 지남"),
         },
-        Some(LinkEvent::Stream { endpoint, message }) => {
-            format!("{} · {}", endpoint.as_str(), message.raw())
-        }
-        Some(LinkEvent::Diagnostic { bytes, .. }) => String::from_utf8_lossy(&bytes).into_owned(),
-        Some(LinkEvent::Device { endpoint, .. }) => {
-            crate::console_format!(
-                "device event of {} · the reply asked for did not come",
-                "{}의 장비 사건 · 요청한 답을 받지 못함",
-                endpoint.as_str()
+        Some(LinkEvent::Stream { endpoint, message }) => hbs_schema::human_text!(
+            |lang| "stream message of {} · {}",
+            "{}의 스트림 메시지 · {}",
+            endpoint.as_str(),
+            raw_in(lang, Raw::Device, message.raw())
+        ),
+        // What the adapter wrote to its diagnostic output, as written.
+        Some(LinkEvent::Diagnostic { bytes, .. }) => {
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            hbs_schema::human_text!(
+                |lang| "diagnostic output · {}",
+                "진단 출력 · {}",
+                raw_in(lang, Raw::Device, &text)
             )
         }
-        Some(LinkEvent::Host(_) | LinkEvent::Engine(_)) => crate::presentation::label(
+        Some(LinkEvent::Device { endpoint, .. }) => hbs_schema::human_text!(
+            "device event of {} · the reply asked for did not come",
+            "{}의 장비 사건 · 요청한 답을 받지 못함",
+            endpoint.as_str()
+        ),
+        Some(LinkEvent::Host(_) | LinkEvent::Engine(_)) => hbs_schema::human_text!(
             "host event · the reply asked for did not come",
-            "호스트 사건 · 요청한 답을 받지 못함",
-        )
-        .into(),
+            "호스트 사건 · 요청한 답을 받지 못함"
+        ),
     }
 }
 

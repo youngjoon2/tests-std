@@ -42,6 +42,9 @@ struct Holding {
 struct Handle {
     slot: SlotId,
     held: bool,
+    /// The role and the session declaration of a session's handle (contract change P3-C1):
+    /// what `max_live` counts. `None` for a stream's.
+    session: Option<(Name, Name)>,
     /// The input file and the handle name of the `start` line.
     file: usize,
     range: ByteRange,
@@ -122,10 +125,46 @@ impl LineWalk {
         self.handles.push(Handle {
             slot,
             held: true,
+            session: None,
             file,
             range,
             owner: self.starter,
         });
+    }
+
+    /// A session's `start` named the handle `slot` at `range` of file `file`: a session of the
+    /// declaration `session` on the role `role`.
+    pub(crate) fn start_session(
+        &mut self,
+        slot: SlotId,
+        file: usize,
+        range: ByteRange,
+        role: Name,
+        session: Name,
+    ) {
+        self.handles.push(Handle {
+            slot,
+            held: true,
+            session: Some((role, session)),
+            file,
+            range,
+            owner: self.starter,
+        });
+    }
+
+    /// How many handles of the session declaration `session` on the role `role` are held: what
+    /// `session-max-live` holds against the declaration's `max_live`.
+    pub(crate) fn live(&self, role: &Name, session: &Name) -> usize {
+        self.handles
+            .iter()
+            .filter(|handle| {
+                handle.held
+                    && handle
+                        .session
+                        .as_ref()
+                        .is_some_and(|(of, name)| of == role && name == session)
+            })
+            .count()
     }
 
     /// Whether the handle `slot` is held: started and not stopped.

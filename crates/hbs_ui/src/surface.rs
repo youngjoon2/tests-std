@@ -1,7 +1,7 @@
 //! Kit surfaces shared by controls, menus and information panels (ADR 0053).
 use crate::{
     UiStyle,
-    metrics::{CODE_FONT_FAMILY, FONT_FAMILY},
+    metrics::{CODE_FONT_FAMILY, FONT_FAMILY, Space},
     theme::Token,
 };
 use gpui::{
@@ -273,40 +273,127 @@ impl UiStyle {
     pub fn breadcrumb_separator(self) -> gpui::Svg {
         crate::icons::Icon::Next
             .draw(self.theme, Token::TextMuted, self.metrics)
-            .size(self.metrics.scaled_px(10.))
+            .size(px(self.metrics.row_icon_size()))
             .flex_shrink_0()
     }
 
-    /// Hosts panel-local text tabs. Use ButtonKind::PanelTab on each focusable choice.
+    /// Hosts panel-local text tabs. Use ButtonKind::PanelTab on each focusable choice: the
+    /// first tab's words stand on the region's start line.
     pub fn panel_tabs(self) -> Div {
         div()
             .flex()
-            .items_center()
+            .items_end()
             .min_w_0()
-            .h(px(self.metrics.rem_pixels(1.9)))
-            .gap(self.metrics.scaled_px(2.))
-            .px(self.metrics.scaled_px(8.))
+            .h(px(self.metrics.header_height()))
+            .gap(self.metrics.gap(Space::Hair))
             .border_b_1()
             .border_color(self.theme.color(Token::BorderVariant))
     }
 
-    /// Insets an empty-state message or filter control on all sides, leaving adjacent tree
-    /// rows and section rules free to span the dock.
+    /// The row of a panel header's tools (review L11). It is one control tall and wraps, so a
+    /// control that does not fit moves to a second line that the row hides: whole controls
+    /// leave the header, never half of one, and the header has no scroll bar. The owner puts
+    /// the state it shows first and every action it holds also in the panel's More menu, so
+    /// what the header hides is still there.
+    pub fn header_tools(self) -> Div {
+        div()
+            .debug_selector(|| "header-tools".into())
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(self.metrics.gap(Space::Tight))
+            .h(px(self.metrics.button_height()))
+            .overflow_hidden()
+    }
+
+    /// Insets a filter control on all sides, its start on the region's start line, leaving
+    /// adjacent tree rows and section rules free to span the dock.
     pub fn panel_inset(self) -> Div {
         div()
             .w_full()
             .min_w_0()
             .flex_shrink_0()
-            .p(self.metrics.scaled_px(8.))
+            .px(self.metrics.start_line())
+            .py(self.metrics.gap(Space::Gap))
     }
 
-    /// Standard inset for free-standing information lines inside a panel.
+    /// Standard inset for free-standing information lines inside a panel: the words start on
+    /// the region's start line.
     pub fn panel_line(self) -> Div {
         div()
             .min_w_0()
-            .px(self.metrics.scaled_px(10.))
+            .px(self.metrics.start_line())
             .font_family(FONT_FAMILY)
             .text_size(px(self.metrics.body_size()))
+    }
+
+    /// The one empty state of the studio (review L4): the owner's words, muted body text with
+    /// no icon, at the top of the panel on the region's start line. An owner whose state has a
+    /// next action appends that one button with `.child(..)`; it stands under the words at the
+    /// same start. The words are the owner's, unchanged.
+    pub fn empty_state(self, words: impl Into<SharedString>) -> Div {
+        let words = words.into();
+        let selector = format!("empty-state:{words}");
+        div()
+            .debug_selector(move || selector.clone())
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(self.metrics.gap(Space::Gap))
+            .px(self.metrics.start_line())
+            .py(self.metrics.gap(Space::Gap))
+            .font_family(FONT_FAMILY)
+            .text_size(px(self.metrics.body_size()))
+            .text_color(self.theme.color(Token::TextMuted))
+            .child(crate::painted_text(words).max_w_full())
+    }
+
+    /// The one status line under a panel header or under a group of sections (review L9,
+    /// L10): secondary words on the region's start line, a tight space above and below, at
+    /// least a compact row tall. The owner gives the words and their colour; lines of one
+    /// place are stacked in one column of these.
+    pub fn status_line(self) -> Div {
+        div()
+            .debug_selector(|| "status-line".into())
+            .w_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(self.metrics.gap(Space::Tight))
+            .min_h(px(self.metrics.status_item_height()))
+            .px(self.metrics.start_line())
+            .py(self.metrics.gap(Space::Tight))
+            .font_family(FONT_FAMILY)
+            .text_size(px(self.metrics.secondary_size()))
+            .text_color(self.theme.color(Token::TextMuted))
+    }
+
+    /// The column that holds a panel's sections: a gap at each side and between the sections,
+    /// so a section's words stand on the region's start line (see [`Self::section_text_inset`]).
+    pub fn section_stack(self) -> Div {
+        div()
+            .debug_selector(|| "section-stack".into())
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .w_full()
+            .gap(self.metrics.gap(Space::Gap))
+            .px(self.section_margin())
+            .py(self.metrics.gap(Space::Gap))
+    }
+
+    /// From the region's edge to a section's border.
+    pub fn section_margin(self) -> gpui::Pixels {
+        self.metrics.gap(Space::Tight)
+    }
+
+    /// The inset inside a section's border: the start line less the section's margin and its
+    /// border, so the heading, keys and code stand on the region's start line (review L2).
+    pub fn section_text_inset(self) -> gpui::Pixels {
+        self.metrics.start_line() - self.section_margin() - px(self.metrics.line())
     }
 
     /// Bordered information group. Append section rows and code boxes in display order.
@@ -321,6 +408,28 @@ impl UiStyle {
         hint: Option<SharedString>,
     ) -> Div {
         div()
+            .debug_selector(|| "section".into())
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .border_1()
+            .border_color(self.theme.color(Token::BorderVariant))
+            .bg(self.theme.color(Token::PanelBackground))
+            .font_family(FONT_FAMILY)
+            .text_size(px(self.metrics.body_size()))
+            .child(self.section_header(heading, hint))
+    }
+
+    /// A section whose heading carries the information mark (review L21): the one place of a
+    /// section's (i) is after its heading, [`crate::metrics::UiMetrics::section_info_gap`] away,
+    /// centred on the header line, as a tree section's (i) is.
+    pub fn section_with_info(
+        self,
+        heading: impl Into<SharedString>,
+        info: impl IntoElement,
+    ) -> Div {
+        div()
+            .debug_selector(|| "section".into())
             .flex()
             .flex_col()
             .min_w_0()
@@ -330,48 +439,112 @@ impl UiStyle {
             .font_family(FONT_FAMILY)
             .text_size(px(self.metrics.body_size()))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .min_h(px(self.metrics.rem_pixels(1.9)))
-                    .px(self.metrics.scaled_px(10.))
-                    .bg(self.theme.color(Token::TabBarBackground))
-                    .border_b_1()
-                    .mb(px(-1.))
-                    .border_color(self.theme.color(Token::BorderVariant))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(crate::painted_text(heading))
-                    .when_some(hint, |header, hint| {
-                        let words = hint.clone();
-                        header.child(div().flex_1()).child(
-                            div()
-                                .debug_selector(move || format!("section-hint-{words}"))
-                                .text_size(px(self.metrics.secondary_size()))
-                                .text_color(self.theme.color(Token::TextMuted))
-                                .font_weight(FontWeight::NORMAL)
-                                .child(crate::painted_text(hint)),
-                        )
-                    }),
+                self.section_header(heading, None).child(
+                    div()
+                        .debug_selector(|| "section-info".into())
+                        .flex()
+                        .items_center()
+                        .ml(self.metrics.section_info_gap())
+                        .child(info),
+                ),
             )
     }
 
-    /// A key/value row with a label column scaled from 130 DIP.
-    pub fn section_row(self, label: impl Into<SharedString>, value: impl IntoElement) -> Div {
-        self.section_row_with_label_width(label, value, px(130.))
+    /// The information mark (i): the small muted glyph whose tooltip holds `words`.
+    pub fn info_mark(
+        self,
+        id: impl Into<gpui::ElementId>,
+        words: impl Into<SharedString>,
+        appearance: gpui::Entity<crate::UiAppearance>,
+    ) -> gpui::Stateful<Div> {
+        let words = words.into();
+        div()
+            .id(id)
+            .flex()
+            .child(
+                crate::icons::Icon::Info
+                    .draw(self.theme, Token::IconPlaceholder, self.metrics)
+                    .size(px(self.metrics.section_info_size())),
+            )
+            .tooltip(move |_, cx| {
+                cx.new(|cx| crate::Tooltip::new(words.clone(), appearance.clone(), cx))
+                    .into()
+            })
     }
 
-    /// Specify the label width at the 14-DIP UI size. It scales with the window and caps at 45% of the available
-    /// content width so the value keeps a place on a narrow panel.
+    /// The header of a section: on its own inside [`Self::section_with_hint`], or as the first
+    /// row of a section in a virtual list ([`Self::section_list_row`]).
+    pub fn section_header(
+        self,
+        heading: impl Into<SharedString>,
+        hint: Option<SharedString>,
+    ) -> Div {
+        div()
+            .debug_selector(|| "section-header".into())
+            .flex()
+            .items_center()
+            .min_h(px(self.metrics.header_height()))
+            .px(self.section_text_inset())
+            .bg(self.theme.color(Token::TabBarBackground))
+            .border_b_1()
+            .mb(px(-self.metrics.line()))
+            .border_color(self.theme.color(Token::BorderVariant))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(crate::painted_text(heading))
+            .when_some(hint, |header, hint| {
+                let words = hint.clone();
+                header.child(div().flex_1()).child(
+                    div()
+                        .debug_selector(move || format!("section-hint-{words}"))
+                        .text_size(px(self.metrics.secondary_size()))
+                        .text_color(self.theme.color(Token::TextMuted))
+                        .font_weight(FontWeight::NORMAL)
+                        .child(crate::painted_text(hint)),
+                )
+            })
+    }
+
+    /// One row of a section drawn as rows of a virtual list (review L5): the row carries the
+    /// section's two side lines, its first row the top line and its last row the bottom line,
+    /// so the group is closed as a [`Self::section`] is. `content` is the header
+    /// ([`Self::section_header`]) or a section row; it fills the list's row.
+    pub fn section_list_row(self, content: impl IntoElement, first: bool, last: bool) -> Div {
+        let edge = self.theme.color(Token::BorderVariant);
+        div().size_full().px(self.section_margin()).child(
+            div()
+                .debug_selector(move || format!("section-list-row:{first}:{last}"))
+                .size_full()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .overflow_hidden()
+                .border_l_1()
+                .border_r_1()
+                .when(first, |row| row.border_t_1())
+                .when(last, |row| row.border_b_1())
+                .border_color(edge)
+                .bg(self.theme.color(Token::PanelBackground))
+                .child(content),
+        )
+    }
+
+    /// A key/value row with the wide key column.
+    pub fn section_row(self, label: impl Into<SharedString>, value: impl IntoElement) -> Div {
+        self.section_row_with_label_width(label, value, crate::metrics::KeyWidth::Wide)
+    }
+
+    /// A key/value row with one of the named key columns. The column caps at 45% of the
+    /// available content width so the value keeps a place on a narrow panel.
     pub fn section_row_with_label_width(
         self,
         label: impl Into<SharedString>,
         value: impl IntoElement,
-        label_width: gpui::Pixels,
+        label_width: crate::metrics::KeyWidth,
     ) -> Div {
         self.section_frame()
             .child(
                 crate::painted_text(label)
-                    .w(self.metrics.scaled_px(f32::from(label_width).max(0.)))
+                    .w(self.metrics.key_width(label_width))
                     .max_w(gpui::relative(0.45))
                     .flex_shrink_0()
                     .text_color(self.theme.color(Token::TextMuted)),
@@ -393,24 +566,29 @@ impl UiStyle {
             .items_center()
             .min_w_0()
             .w_full()
-            .gap(self.metrics.scaled_px(10.))
-            .min_h(px(self.metrics.rem_pixels(2.3)))
+            .gap(self.metrics.gap(Space::Gap))
+            .min_h(px(self.metrics.section_row_height()))
             .font_family(FONT_FAMILY)
             .text_size(px(self.metrics.body_size()))
-            .px(self.metrics.scaled_px(10.))
-            .py(self.metrics.scaled_px(4.))
+            .px(self.section_text_inset())
+            .py(self.metrics.gap(Space::Tight))
             .border_t_1()
             .border_color(self.theme.color(Token::BorderVariant))
     }
 
+    /// Code in a box of its own inside a section or a panel. Chrome code is body size (review
+    /// L1): the content font size is the source editor's and the large surfaces' only.
     pub fn code_box(self, text: impl Into<SharedString>) -> Div {
         div()
+            .debug_selector(|| "code-box".into())
             .min_w_0()
-            .px(self.metrics.scaled_px(10.))
-            .py(self.metrics.scaled_px(8.))
+            .px(self.section_text_inset())
+            .py(self.metrics.gap(Space::Gap))
             .font_family(CODE_FONT_FAMILY)
-            .line_height(px(self.metrics.content_font_size() * 1.4))
-            .text_size(px(self.metrics.content_font_size()))
+            .line_height(px(
+                self.metrics.body_size() * crate::metrics::LABEL_LINE_HEIGHT
+            ))
+            .text_size(px(self.metrics.body_size()))
             .bg(self.theme.color(Token::EditorBackground))
             .child(crate::painted_text(text))
     }
@@ -429,16 +607,29 @@ mod tests {
         }
     }
 
+    /// Catches a filter, a line, an empty state or a status line that leaves the region's
+    /// start line, or a section whose words do not land on it (review L2).
     #[test]
-    fn panel_insets_wrap_only_the_filter_or_message_and_scale_on_each_edge() {
+    fn panel_parts_start_on_the_start_line_at_every_size() {
         use crate::metrics::FontSize;
         for base in [12, 14, 18, 24] {
             let mut style = appearance(Theme::Dark, ButtonDepth::Bevel);
             style.metrics = UiMetrics::new(FontSize::new(base).unwrap(), FontSize::CONTENT_DEFAULT);
-            let mut inset = style.panel_inset();
+            let start = style.metrics.start_line();
+            for mut part in [
+                style.panel_inset(),
+                style.panel_line(),
+                style.empty_state("words"),
+                style.status_line(),
+            ] {
+                assert_eq!(
+                    part.style().padding.left,
+                    div().pl(start).style().padding.left
+                );
+            }
             assert_eq!(
-                inset.style().padding,
-                div().p(px(8. * base as f32 / 14.)).style().padding
+                style.section_margin() + px(style.metrics.line()) + style.section_text_inset(),
+                start
             );
         }
     }
@@ -724,12 +915,12 @@ mod tests {
                     .child(style.section_row_with_label_width(
                         "CSV",
                         crate::painted_text("CSV value"),
-                        px(90.),
+                        crate::metrics::KeyWidth::Narrow,
                     ))
                     .child(style.section_row_with_label_width(
                         "Slot",
                         crate::painted_text("Slot value"),
-                        px(64.),
+                        crate::metrics::KeyWidth::Short,
                     ))
             }
         }
@@ -745,19 +936,21 @@ mod tests {
                 cx.simulate_resize(gpui::size(px(width), px(200.)));
                 cx.run_until_parked();
                 for (label, value, desired) in [
-                    ("text:General", "text:General value", 130.0_f32),
-                    ("text:CSV", "text:CSV value", 90.),
+                    ("text:General", "text:General value", 128.0_f32),
+                    ("text:CSV", "text:CSV value", 88.),
                     ("text:Slot", "text:Slot value", 64.),
                 ] {
                     let label = cx.debug_bounds(label).expect("painted key");
                     let value = cx.debug_bounds(value).expect("painted value");
-                    let inset = 10. * scale;
+                    let inset = (12. * scale).round() - (4. * scale).round() - 1.;
+                    let gap = (8. * scale).round();
                     let available = width - 2. * inset;
                     assert!(
-                        (label.size.width - px((desired * scale).min(available * 0.45))).abs()
+                        (label.size.width - px((desired * scale).round().min(available * 0.45)))
+                            .abs()
                             <= px(1.)
                     );
-                    assert!((value.left() - label.right() - px(inset)).abs() <= px(1.));
+                    assert!((value.left() - label.right() - px(gap)).abs() <= px(1.));
                     assert!(value.size.width > px(0.) && value.right() <= px(width - inset + 1.));
                 }
             }
@@ -806,6 +999,142 @@ mod tests {
                     assert_ne!(selected.style().background, down.style().background);
                 }
             }
+        }
+    }
+
+    /// Review L6 and L1 (package UXR-VIS): a field and the button beside it are one height at
+    /// every UI size, and a code box in chrome is body size. Catches the 26.5 DIP field beside a
+    /// 23.8 DIP button and the content-size code of before.
+    #[gpui::test]
+    fn a_field_and_its_button_share_a_height_and_chrome_code_is_body_size(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::metrics::FontSize;
+        struct Row {
+            input: gpui::Entity<crate::TextInput>,
+            focus: gpui::FocusHandle,
+            appearance: gpui::Entity<crate::UiAppearance>,
+        }
+        impl gpui::Render for Row {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                let style = self.appearance.read(cx).snapshot();
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .child(
+                        div()
+                            .debug_selector(|| "row-field".into())
+                            .flex_1()
+                            .child(self.input.clone()),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "row-button".into())
+                            .child(crate::Button::new(
+                                "row-apply",
+                                "Apply",
+                                &self.focus,
+                                self.appearance.clone(),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "row-code".into())
+                            .child(style.code_box("let x")),
+                    )
+            }
+        }
+        let (row, cx) = cx.add_window_view(|window, cx| {
+            let appearance = cx.new(|cx| crate::UiAppearance::defaults(window, cx));
+            let input = cx.new(|cx| {
+                crate::TextInput::new(appearance.clone(), crate::InputTextStyle::Ui, 0, window, cx)
+            });
+            Row {
+                input,
+                focus: cx.focus_handle(),
+                appearance,
+            }
+        });
+        cx.simulate_resize(gpui::size(px(480.), px(120.)));
+        for ui in [12, 14, 18, 24] {
+            row.update(cx, |row, cx| {
+                row.appearance.update(cx, |a, cx| {
+                    a.set_fonts(FontSize::new(ui).unwrap(), FontSize::MAX, cx)
+                })
+            });
+            cx.run_until_parked();
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let field = cx.debug_bounds("row-field").unwrap();
+            let button = cx.debug_bounds("row-button").unwrap();
+            let control = px((24. * ui as f32 / 14.).round());
+            assert_eq!(field.size.height, control, "field at UI {ui}");
+            assert_eq!(button.size.height, control, "button at UI {ui}");
+        }
+        let style = row.read_with(cx, |row, cx| row.appearance.read(cx).snapshot());
+        let mut code = style.code_box("let x");
+        assert_eq!(
+            code.text_style().font_size,
+            Some(px(style.metrics.body_size()).into())
+        );
+    }
+
+    /// Review L5 (package UXR-VIS): rows of a section in a virtual list close the group: its
+    /// first row draws the top line, every row the two side lines and its last row the bottom
+    /// line. Catches a group whose rows stood outside a box that held only the heading.
+    #[gpui::test]
+    fn a_section_in_a_list_closes_its_sides_and_its_ends(cx: &mut gpui::TestAppContext) {
+        struct Group(gpui::Entity<crate::UiAppearance>);
+        impl gpui::Render for Group {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                let style = self.0.read(cx).snapshot();
+                div().flex().flex_col().w_full().children(
+                    [(true, false), (false, false), (false, true)].map(|(first, last)| {
+                        div().h(px(28.)).child(style.section_list_row(
+                            style.section_line(crate::painted_text("row")),
+                            first,
+                            last,
+                        ))
+                    }),
+                )
+            }
+        }
+        let (group, cx) = cx.add_window_view(|window, cx| {
+            Group(cx.new(|cx| crate::UiAppearance::defaults(window, cx)))
+        });
+        cx.simulate_resize(gpui::size(px(300.), px(120.)));
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let style = group.read_with(cx, |group, cx| group.0.read(cx).snapshot());
+        for (first, last) in [(true, false), (false, false), (false, true)] {
+            let bounds = cx
+                .debug_bounds(Box::leak(
+                    format!("section-list-row:{first}:{last}").into_boxed_str(),
+                ))
+                .expect("a painted row of the group");
+            assert_eq!(bounds.left(), style.section_margin());
+            cx.update(|w, _| {
+                let scale = w.scale_factor();
+                let one = px(1.).scale(scale);
+                let none = px(0.).scale(scale);
+                assert!(
+                    w.painted_quads()
+                        .iter()
+                        .any(|q| q.bounds == bounds.scale(scale)
+                            && q.border_widths.left == one
+                            && q.border_widths.right == one
+                            && q.border_widths.top == if first { one } else { none }
+                            && q.border_widths.bottom == if last { one } else { none }),
+                    "row first {first} last {last}"
+                );
+            });
         }
     }
 }

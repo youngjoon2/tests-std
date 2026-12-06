@@ -280,6 +280,7 @@ pub(crate) fn single(
         diagnostics,
         foreign: Vec::new(),
         suite: None,
+        captures: Vec::new(),
     })
 }
 

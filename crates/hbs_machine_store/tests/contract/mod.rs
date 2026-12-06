@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use hbs_bench::{Address, AddressProblem};
 use hbs_files::{AppFolderError, AppFolders, KnownFolder};
 use hbs_machine_store::format::{FORMAT_REVISION, FileKind, VERSION_MEMBER};
-use hbs_machine_store::read::{StoreError, StoreRoot, product_root};
+use hbs_machine_store::read::{StoreDetail, StoreError, StoreRoot, product_root};
 use hbs_machine_store::write::{ConformanceLevel, DeviceKey};
 use hbs_schema::fixtures::name;
 
@@ -239,8 +239,8 @@ fn store_errors_are_worded_in_the_language_asked_for() {
                 code: -1,
                 detail: "example failure".into(),
             }),
-            "App folder · -1 · example failure",
-            "응용 프로그램 폴더 · -1 · example failure",
+            "App folder · -1 · OS raw text: example failure",
+            "응용 프로그램 폴더 · -1 · 운영체제 원문: example failure",
         ),
         (
             StoreError::VersionUnknown {
@@ -254,10 +254,10 @@ fn store_errors_are_worded_in_the_language_asked_for() {
         (
             StoreError::Conflict {
                 file,
-                detail: "EXAMPLE detail".into(),
+                detail: StoreDetail::new(hbs_schema::human_text!("EXAMPLE detail", "EXAMPLE 세부")),
             },
             r"C:\EXAMPLE\local\hbstudio\station\trust.json · EXAMPLE detail",
-            r"C:\EXAMPLE\local\hbstudio\station\trust.json · EXAMPLE detail",
+            r"C:\EXAMPLE\local\hbstudio\station\trust.json · EXAMPLE 세부",
         ),
     ];
     for (error, english, korean) in cases {

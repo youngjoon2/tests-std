@@ -48,25 +48,44 @@ pub(super) fn bind(
     let Some(first) = found.first() else {
         return Err(VendorBindingError::Missing);
     };
-    let error = |key: &Name, detail: &str| VendorBindingError::Arguments {
-        key: key.clone(),
-        detail: detail.into(),
-    };
+    let error =
+        |key: &Name, detail: hbs_schema::language::LocalizedText| VendorBindingError::Arguments {
+            key: key.clone(),
+            detail,
+        };
     let mut bound = Vec::new();
     for (key, value) in arguments {
         if bound.iter().any(|(name, _)| name == key) {
-            return Err(error(key, "duplicate argument"));
+            return Err(error(
+                key,
+                hbs_schema::human_text!("duplicate argument", "같은 인자가 두 번 있음"),
+            ));
         }
         let Some(param) = first.params.iter().find(|param| param.name == *key) else {
-            return Err(error(key, "unknown argument"));
+            return Err(error(
+                key,
+                hbs_schema::human_text!("unknown argument", "모르는 인자"),
+            ));
         };
         if !parameters::fits(value, &param.value_type) {
-            return Err(error(key, "value type does not match declaration"));
+            return Err(error(
+                key,
+                hbs_schema::human_text!(
+                    "value type does not match declaration",
+                    "값의 타입이 선언과 다름"
+                ),
+            ));
         }
         if let Some((low, high)) = &param.range
             && crate::value::range_fault(value, low, high).is_some()
         {
-            return Err(error(key, "value is outside declared range"));
+            return Err(error(
+                key,
+                hbs_schema::human_text!(
+                    "value is outside declared range",
+                    "값이 선언된 범위 밖에 있음"
+                ),
+            ));
         }
         bound.push((key.clone(), value.clone()));
     }
@@ -75,7 +94,10 @@ pub(super) fn bind(
             continue;
         }
         if param.required {
-            return Err(error(&param.name, "required argument is missing"));
+            return Err(error(
+                &param.name,
+                hbs_schema::human_text!("required argument is missing", "필수 인자 없음"),
+            ));
         }
         if let Some(value) = &param.default {
             if !parameters::fits(value, &param.value_type)
@@ -83,7 +105,13 @@ pub(super) fn bind(
                     crate::value::range_fault(value, low, high).is_some()
                 })
             {
-                return Err(error(&param.name, "declared default is invalid"));
+                return Err(error(
+                    &param.name,
+                    hbs_schema::human_text!(
+                        "declared default is invalid",
+                        "선언된 기본값이 맞지 않음"
+                    ),
+                ));
             }
             bound.push((param.name.clone(), value.clone()));
         }

@@ -95,6 +95,10 @@ pub(crate) enum Use<'p> {
     /// A form this version does not know (a later variant of a `#[non_exhaustive]` enum of
     /// contract 25: a node, a source, a test, a value). It names no role (plan 9, S1-11 F5).
     Unknown,
+    /// A form of contract change P3-C1 this stage does not run (package P3-N1): a session's
+    /// `start`, an `update`, a handle read, a secret value. The planner refuses them
+    /// (`not-in-this-stage`); a runnable plan that holds one anyway is not started.
+    NotInThisStage,
 }
 
 impl Use<'_> {
@@ -104,9 +108,31 @@ impl Use<'_> {
             Use::Observe(reading) => Some(&reading.role),
             Use::Start(start) => Some(&start.role),
             Use::Bound(role) => Some(role),
-            Use::Code(..) | Use::Unknown => None,
+            Use::Code(..) | Use::Unknown | Use::NotInThisStage => None,
         }
     }
+}
+
+/// The answer to a plan with a form of contract change P3-C1 (package P3-N1): the engine does not
+/// run sessions, aggregate readings, sensitive readings or secrets yet (P3-N2, P3-N4, P3-N6).
+const NOT_IN_THIS_STAGE: &str = "not in this stage: the engine does not run sessions, aggregate readings, sensitive readings or secrets yet";
+
+/// Whether a line of the plan reads an aggregate reading or a sensitive reading of its role's type
+/// (contract change P3-C1): forms this stage does not run.
+fn reads_resources(uses: &[Use<'_>], plan: &Plan, registry: &Registry) -> bool {
+    uses.iter().any(|used| {
+        let Use::Observe(reading) = used else {
+            return false;
+        };
+        plan.roles()
+            .iter()
+            .find(|role| role.role == reading.role)
+            .and_then(|role| registry.type_by_id(&role.type_id))
+            .is_some_and(|kind| {
+                kind.resources.aggregate(&reading.reading).is_some()
+                    || kind.resources.is_sensitive(&reading.reading)
+            })
+    })
 }
 
 /// The fit of `plan`, over the parts the run applies ([`applied`]). First the forms:
@@ -128,6 +154,16 @@ pub(crate) fn fit(
     let plan = runnable.plan();
     let parts = applied(runnable);
     let uses = part_uses(&parts);
+    // Contract change P3-C1 (package P3-N1): the planner refuses these forms
+    // (`not-in-this-stage`); a runnable plan that holds one anyway is not started. Package P3-N2
+    // removes this answer.
+    if uses.iter().any(|used| matches!(used, Use::NotInThisStage))
+        || reads_resources(&uses, plan, registry)
+    {
+        return Err(EngineError::UnexpectedInput {
+            detail: NOT_IN_THIS_STAGE.to_owned(),
+        });
+    }
     if uses.iter().any(|used| matches!(used, Use::Unknown)) {
         return Err(EngineError::UnexpectedInput {
             detail: "the plan holds a form of contract 25 this engine does not know".to_owned(),
@@ -295,7 +331,7 @@ fn role_fit(
             Use::Start(start) => kind
                 .stream(&start.stream)
                 .is_some_and(|stream| args_fit(&start.args, &stream.params)),
-            Use::Code(..) | Use::Bound(_) | Use::Unknown => true,
+            Use::Code(..) | Use::Bound(_) | Use::Unknown | Use::NotInThisStage => true,
         });
     fits.then_some(RoleFit {
         role: role.role.clone(),
@@ -745,6 +781,9 @@ fn node_uses<'p>(nodes: &'p [PlanNode], out: &mut Vec<Use<'p>>) {
             // A person line uses no role (FX-ASK1): its text only.
             PlanNodeKind::Ask { text } | PlanNodeKind::Operator { text } => value_uses(text, out),
             PlanNodeKind::Stop { .. } | PlanNodeKind::Attach { .. } => {}
+            PlanNodeKind::StartSession(_) | PlanNodeKind::Update(_) => {
+                out.push(Use::NotInThisStage);
+            }
             _ => out.push(Use::Unknown),
         }
     }
@@ -757,6 +796,7 @@ fn value_uses(value: &PlanValue, out: &mut Vec<Use<'_>>) {
         | PlanValue::Dut { .. }
         | PlanValue::Slot(_)
         | PlanValue::Default(_) => {}
+        PlanValue::Secret(_) => out.push(Use::NotInThisStage),
         _ => out.push(Use::Unknown),
     }
 }
@@ -847,6 +887,7 @@ fn source_uses<'p>(source: &'p ObservedSource, out: &mut Vec<Use<'p>>) {
             out.extend(roles.iter().map(|(_, role)| Use::Bound(role)));
         }
         ObservedSource::Slot(_) => {}
+        ObservedSource::Handle(_) => out.push(Use::NotInThisStage),
         _ => out.push(Use::Unknown),
     }
 }
@@ -1004,4 +1045,42 @@ fn open_roles(
         .filter(|role| run.contains(&role.role) || !every.contains(&role.role))
         .map(|role| role.role.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Use, source_uses, value_uses};
+    use hbs_plan::session::{HandleField, HandleRead, SecretSource};
+    use hbs_plan::{ObservedSource, PlanValue, SlotId};
+    use hbs_schema::Name;
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap_or_else(|| panic!("`{text}` is a name"))
+    }
+
+    /// Package P3-N1, the double defense: a secret value and a handle read are forms this stage
+    /// does not run, told apart from a form this version does not know, and they name no role.
+    /// Catches a session's form taken as an unknown form (its words would not say the stage) or
+    /// as nothing (the plan would start).
+    #[test]
+    fn a_secret_and_a_handle_read_are_not_in_this_stage() {
+        let mut uses = Vec::new();
+        value_uses(
+            &PlanValue::Secret(SecretSource::Stored(name("diag_key"))),
+            &mut uses,
+        );
+        let handle = ObservedSource::Handle(HandleRead {
+            slot: SlotId(0),
+            role: name("bus"),
+            session: name("periodic"),
+            field: HandleField::State,
+            poll_period: None,
+        });
+        source_uses(&handle, &mut uses);
+        assert_eq!(uses.len(), 2);
+        for used in &uses {
+            assert!(matches!(used, Use::NotInThisStage));
+            assert_eq!(used.role(), None);
+        }
+    }
 }

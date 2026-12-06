@@ -1,5 +1,6 @@
 use super::*;
 use crate::template::{TemplatePart, ValueFormat};
+use hbs_schema::human_text;
 
 impl Reader<'_> {
     pub(super) fn encoding(&mut self, descriptor: &Descriptor) {
@@ -12,7 +13,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     descriptor.framing.range,
-                    "HID reports require fixed-width hex framing",
+                    human_text!(
+                        "HID reports require fixed-width hex framing",
+                        "HID 보고에는 고정 폭 16진 프레이밍이 필요함"
+                    ),
                 );
             }
             for (key, min, max) in [
@@ -33,18 +37,24 @@ impl Reader<'_> {
                     (None, None) => self.add(
                         DescriptorKind::KeyMissing,
                         transport.kind.range,
-                        &format!("HID is missing {key}"),
+                        human_text!("HID is missing {key}", "HID에 없는 키: `{key}`"),
                     ),
                     (None, Some(setting)) if setting.type_word.value != "int" => self.add(
                         DescriptorKind::ValueType,
                         setting.type_word.range,
-                        "HID report settings require int",
+                        human_text!(
+                            "HID report settings require int",
+                            "HID 보고 설정에 필요한 타입: `int`"
+                        ),
                     ),
                     (Some((_, value)), _) if !matches!(&value.value,SettingAtom::Integer(n) if (min..=max).contains(n)) => {
                         self.add(
                             DescriptorKind::ValueOutOfRange,
                             value.range,
-                            &format!("HID {key} is outside {min}..{max}"),
+                            human_text!(
+                                "HID {key} is outside {min}..{max}",
+                                "HID `{key}` 값이 {min}..{max} 범위 밖임"
+                            ),
                         )
                     }
                     _ => {}
@@ -64,7 +74,14 @@ impl Reader<'_> {
         device_templates.extend(descriptor.kick.iter());
         for template in device_templates {
             if template.parts.iter().any(|part| matches!(&part.value, TemplatePart::Placeholder { name, .. } if name.as_str() == "channel")) {
-                self.add(DescriptorKind::TemplateType, template.range, "device-wide identify, health and kick cannot select a channel");
+                self.add(
+                    DescriptorKind::TemplateType,
+                    template.range,
+                    human_text!(
+                        "device-wide identify, health and kick cannot select a channel",
+                        "장비 전체에 걸치는 `identify`, `health`, `kick` 키는 채널을 고를 수 없다"
+                    ),
+                );
             }
         }
         if descriptor.framing.kind != FramingKind::Slcan {
@@ -85,7 +102,10 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::TemplateType,
                         template.range,
-                        "SLCAN value format needs SLCAN framing",
+                        human_text!(
+                            "SLCAN value format needs SLCAN framing",
+                            "SLCAN 값 형식에는 SLCAN 프레이밍이 필요함"
+                        ),
                     );
                 }
             }
@@ -111,7 +131,14 @@ impl Reader<'_> {
                         ),
                     };
                     if !valid {
-                        self.add(DescriptorKind::TemplateSyntax, template.range, "hex framing needs two-digit byte literals and fixed-width hex or register placeholders");
+                        self.add(
+                            DescriptorKind::TemplateSyntax,
+                            template.range,
+                            human_text!(
+                                "hex framing needs two-digit byte literals and fixed-width hex or register placeholders",
+                                "16진 프레이밍에는 두 자리 바이트 글자와 고정 폭 16진이나 레지스터 자리표시만 쓴다"
+                            ),
+                        );
                         break;
                     }
                 }
@@ -133,7 +160,10 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::TemplateType,
                         template.range,
-                        "register format needs hex, modbus_rtu or modbus_tcp framing",
+                        human_text!(
+                            "register format needs hex, modbus_rtu or modbus_tcp framing",
+                            "레지스터 형식에는 `hex`, `modbus_rtu`, `modbus_tcp` 가운데 하나의 프레이밍이 필요함"
+                        ),
                     );
                 }
             }
@@ -148,7 +178,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::TemplateType,
                     health.exchange.reply.range,
-                    "health requires a nonempty map with at least one healthy response",
+                    human_text!(
+                        "health requires a nonempty map with at least one healthy response",
+                        "`health` 표에는 `healthy` 답이 하나 이상인 비지 않은 `map` 표가 필요함"
+                    ),
                 );
             }
             let placeholders: Vec<_> = health
@@ -166,7 +199,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::TemplateType,
                     health.exchange.reply.range,
-                    "health reply requires one status word",
+                    human_text!(
+                        "health reply requires one status word",
+                        "`health`의 답에는 `status` 낱말 하나가 필요함"
+                    ),
                 );
             }
             for item in &health.exchange.map {
@@ -174,7 +210,7 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::WordUnknown,
                         item.value.range,
-                        "unknown health status word",
+                        human_text!("unknown health status word", "모르는 `health` 상태 낱말"),
                     );
                 }
             }

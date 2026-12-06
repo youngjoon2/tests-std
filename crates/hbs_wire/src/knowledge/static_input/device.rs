@@ -488,6 +488,7 @@ impl Device {
             twin: None,
             title: None,
             help: None,
+            resources: hbs_catalog::session::ResourceDecls::none(),
         })
     }
 }

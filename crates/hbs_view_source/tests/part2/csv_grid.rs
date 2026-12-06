@@ -505,7 +505,8 @@ fn zoomed_params_keeps_the_longest_value_inside_its_code_cell(cx: &mut gpui::Tes
         win.text_system()
             .layout_line(
                 params,
-                gpui::px(19.),
+                // The body size of UI 18: the CSV table's code is chrome text (review L1).
+                gpui::px(18. * 0.875),
                 &[gpui::TextRun {
                     len: params.len(),
                     font: gpui::font(hbs_ui::metrics::CODE_FONT_FAMILY),
@@ -516,7 +517,7 @@ fn zoomed_params_keeps_the_longest_value_inside_its_code_cell(cx: &mut gpui::Tes
             .width
     });
     assert!(
-        cell.size.width >= required && cell.size.height >= gpui::px(19.),
+        cell.size.width >= required && cell.size.height + gpui::px(0.5) >= gpui::px(18. * 0.875),
         "{cell:?}, needs {required:?}"
     );
 }

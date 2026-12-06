@@ -30,6 +30,7 @@ pub mod metrics;
 pub mod modal;
 pub mod picker;
 pub mod scrollbar;
+pub mod source_check;
 pub mod split;
 pub mod table;
 pub mod tabs;

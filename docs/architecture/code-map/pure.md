@@ -11,7 +11,7 @@ main `20eff48` 기준. 개수는 이 커밋에서 `git ls-files`로 센 것이�
 | [io.md](io.md) | IO 계층, 창 없는 실행 파일, 개발 전용 [`hbs_testkit`](io.md#hbs_testkit), 데이터 폴더 |
 | [app.md](app.md) | 모델 계층, UI 계층, 조립 [`hbstudio`](app.md#hbstudio) |
 
-열 크레이트의 `src`는 합쳐서 261개 파일, 117,169줄이다(계약 변경 P3-C1이 그 꾸러미의 트리로 다시 셌다. 그 앞의 수는 꾸러미 SLOT-N1 회차 2의 249개 파일, 111,499줄이었다. 계약 변경 KEY-C가 들인 열한째 `hbs_keymap`은 따로 센다). 크레이트 머리 표의 `src` 칸 가운데 `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_plan`, `hbs_sim`은 계약 변경 P3-C1의 트리로 다시 셌고(칸에 적었다), `hbs_record`는 계약 변경 SLOT-C가 main `d29a2b4e`에 새 파일 넷을 더한 트리로, `hbs_engine`, `hbs_debug`는 꾸러미 SLOT-N1의 트리로 다시 셌다(그 밖의 칸은 칸에 적은 꾸러미의 수다). 총계는 열 크레이트의 `src` 아래 모든 파일을 센 것이다. 절의 차례는 의존의 층 차례다(`AGENTS.md` 5절 1번). 끝의 넷(`hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug`)은 같은 다섯째 층이다.
+열 크레이트의 `src`는 합쳐서 263개 파일, 120,560줄이다(꾸러미 P3-N1이 그 꾸러미의 트리로 다시 셌다. 그 앞의 수는 계약 변경 P3-C1의 261개 파일, 117,169줄, 꾸러미 SLOT-N1 회차 2의 249개 파일, 111,499줄이었다. 계약 변경 KEY-C가 들인 열한째 `hbs_keymap`은 따로 센다). 크레이트 머리 표의 `src` 칸 가운데 `hbs_script`, `hbs_catalog`, `hbs_plan`, `hbs_engine`, `hbs_record`는 꾸러미 P3-N1의 트리로, `hbs_schema`, `hbs_sim`은 계약 변경 P3-C1의 트리로 다시 셌고(칸에 적었다), `hbs_debug`는 꾸러미 SLOT-N1의 트리로 다시 셌다(그 밖의 칸은 칸에 적은 꾸러미의 수다). 총계는 열 크레이트의 `src` 아래 모든 파일을 센 것이다. 절의 차례는 의존의 층 차례다(`AGENTS.md` 5절 1번). 끝의 넷(`hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug`)은 같은 다섯째 층이다.
 
 ## 순수 계층의 공통 사항
 
@@ -222,7 +222,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_script` | 순수, 셋째 층 | 없음 | [hbs_script.md](../../interfaces/hbs_script.md)(계약 15, 22) | `.hbt` 구문을 명령 지식 없이 깊이 상한 `MAX_DEPTH`까지 해석, 조건 문법, 구조 편집 | 20개, 10,404줄(계약 변경 P3-C1에서 다시 셈) |
+| `crates/hbs_script` | 순수, 셋째 층 | 없음 | [hbs_script.md](../../interfaces/hbs_script.md)(계약 15, 22) | `.hbt` 구문을 명령 지식 없이 깊이 상한 `MAX_DEPTH`까지 해석, 조건 문법, 구조 편집 | 20개, 10,457줄(꾸러미 P3-N1에서 다시 셈) |
 
 ### 의존
 
@@ -245,7 +245,7 @@ flowchart TD
 | `edit.rs` | 구조 편집: 노드와 함께 움직이는 줄, 끼워 넣기, 형제 옮기기, 편집 계획. 패치만 내고 적용하지 않는다. 나올 글을 다시 해석해 뜻이 달라지거나 새 지적이 생기면 거부한다 | `block_of`, `edit`, `EditOp`, `EditPlan`, `EditRefusal`, `insert_at`, `insertion_rules`, `move_sibling`, `review_blocks` | 22, 23, [루트 삽입과 복제](../../interfaces/hbs_script.md#루트-삽입과-복제-계약-2223-확장-adr-0037) |
 | `fix.rs` | 빠른 수정이 있는 지적의 수정. 지적 하나에 수정 하나, 패치로 | `quick_fix`, `FixRefusal` | 24 |
 | `standard.rs` | 표준 표기. 제목, 주석, 빈 줄, 따옴표 안, 수의 철자, BOM, 줄 끝은 그대로 둔다 | `format`, `FormatRefusal` | 25 |
-| `session.rs` | 세션의 꼴과 비밀 참조의 낱말, `update` 줄의 값(계약 변경 P3-C1, ADR 0061·0062). 해석기는 아직 그 꼴을 읽지 않는다: `update` 줄은 `unknown-keyword`이고 `Keyword::Update`, `NodeKind::Update`, `Reference::Secret`은 P3-N1이 더한다 | `session::UPDATE`, `SECRET`, `Update` | 33 |
+| `session.rs` | 세션의 꼴과 비밀 참조의 낱말, `update` 줄의 값(계약 변경 P3-C1, ADR 0061·0062). 해석기가 `update` 줄을 `NodeKind::Update`(`Keyword::Update`)로, `$secret.<이름>`을 `Reference::Secret`으로 읽는다(꾸러미 P3-N1) | `session::UPDATE`, `SECRET`, `Update` | 33 |
 | `slot.rs` | 슬롯의 꼴의 낱말과 머리 줄의 값(계약 변경 SLOT-C, ADR 0067). 해석기가 그 꼴을 읽는 곳은 `form.rs`(`slot`, `then_line`, `judge`의 `at end`)와 `parse.rs`(32.3절의 자리)이고, 노드는 `NodeKind::Slot`, `NodeKind::Then`, `Judge::at_end`, 지적은 `ScriptKind`의 `slot-not-first`, `then-needs-expect`, `at-end-needs-slot`이다(꾸러미 SLOT-N1) | `slot::SLOT`, `slot::THEN`, `slot::AT_END`, `slot::Slot` | 32 |
 | `view.rs` | 레지스트리에 묻지 않고 편집기가 보이는 것: 토큰 부류와 개요 | `tokens`, `Token`, `TokenClass`, `outline`, `OutlineItem`, `OutlineKind` | 26 |
 | `fixtures/`: `mod.rs`, `builder.rs`, `corpus.rs`, `scenarios.rs`, `stage2.rs` | 손 fixture(기능 `fixtures`). 말뭉치 파일을 싣고, 손 빌더로 그 파일의 문서와 스크립트를 짓는다. 빌더는 해석기가 아니다: 선언한 토큰이 그 자리에 있는지만 본다 | `ScriptBuilder`, `token`, `line_id`, `condition`, `document_pass`, `DIAG_CASES`, `S2_DIAG_CASES`, `FIX_CASES` | 12.2, 27.2 |
@@ -273,7 +273,7 @@ flowchart TD
 | `diag/`, `s2_diag/`, `reference/` | 진단 말뭉치(`.diag`)의 꼴과 `parse`가 내는 진단 |
 | `unconverted/` | CSV 초안의 줄(꾸러미 CSVD): 이유 낱말, 자리, 꼴의 거절, 토큰, 표준 표기, 원문이 CSV 행과 같다는 속성 시험 |
 | `slot_forms/` | 슬롯의 꼴(꾸러미 SLOT-N1): 손 기준 `fixtures/s13/slot/syntax/slot.hbt`의 무손실과 노드, `refused.diag`, 단위로 읽히는 `at`, 꼴이 아닌 것, 토큰과 개요, 삽입 규칙. 속성 시험(`properties/trees.rs`)의 생성기도 슬롯의 꼴을 쓴다 |
-| `session_stage/` | 세션의 꼴(계약 변경 P3-C1): 손 기준 `fixtures/s15/session/syntax/`의 `update` 줄이 이 단계에 `unknown-keyword`뿐이라는 것, `refused.diag`의 자리. P3-N1이 꼴의 시험으로 바꾼다 |
+| `session_forms/` | 세션의 꼴(꾸러미 P3-N1): 말뭉치 `fixtures/s15/session/syntax/session.hbt`의 무손실·표준 꼴·줄마다 노드, `refused.diag`와 바이트로 같음, 비밀 참조, 토큰과 개요, 삽입 규칙과 `AddArgument` |
 | `condition/`, `conditions_read/` | 조건 fixture와 `parse_condition` |
 | `rules/` | 계약의 규칙 하나씩 |
 | `properties/`(파일 셋) | 아무 글에 대한 `parse`, `parse_condition`, `tokens`의 성질 |
@@ -289,7 +289,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_catalog` | 순수, 셋째 층 | 없음 | [hbs_catalog.md](../../interfaces/hbs_catalog.md)(계약 17, 24, 26의 몫) | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | 35개, 14,653줄(계약 변경 P3-C1에서 다시 셈) |
+| `crates/hbs_catalog` | 순수, 셋째 층 | 없음 | [hbs_catalog.md](../../interfaces/hbs_catalog.md)(계약 17, 24, 26의 몫) | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색, 세대 id | 37개, 16,654줄(꾸러미 P3-N1에서 다시 셈) |
 
 ### 의존
 
@@ -309,6 +309,7 @@ flowchart TD
 | `members.rs` | `[verb.<v>]`, `[reading.<r>]`, `[stream.<s>]`의 복호. 뿌리와 그룹 안 | (내부) | 4.2, 16.5, 26.3 |
 | `safe.rs` | `safe` 키의 세 꼴(`{ verb, confirm }`, `"none"`, 역할이 고르는 위치) | (내부) | 4.2, 16.5 |
 | `twin.rs` | 데이터 쌍둥이의 복호. 여기서는 기술만 하고 실행은 `hbs_sim`이 한다 | (내부) | 4.2, 4.4, 16.5, 16.6 |
+| `session_decl.rs` | 3단계 선언의 복호(꾸러미 P3-N1): 세션 표, 집계 `aggregate`, `artifacts`, 표 인자의 `columns`, `max_rate`, 쌍둥이의 세션과 집계 원시, 그리고 파일 전체를 보는 규칙(멈추는 동작, 집계 필드의 타입, 쌍둥이 완전성의 멈추는 동작) | (내부) | 「P3-C1」 |
 | `forms.rs` | 타입 파일의 낱말과 값의 꼴. 매개변수 타입 낱말, 선언된 타입으로 읽는 값, 범위의 문법을 공개한다 | `read_type_word`, `read_typed_value`, `read_setting_value`, `read_typed_range`, `hbt_value` | 4.3, 16.4, 27 |
 | `extract.rs` | 파생 읽기의 추출기 `number`. 계획기는 패턴을 검사하고 엔진은 값을 뽑는다. 규칙은 이 함수 하나다 | `extract::NumberPattern`(`parse`, `extract`), `extract::number_source`, `extract::number_value` | 16.4.1 |
 | `rules.rs` | 3단계 안전 관문이 타입에 거는 규칙 둘. 그 규칙을 지키는 자리가 모두 이 함수를 부른다 | `safe_verb_faults`, `release_faults`, `SafeVerbFault`, `ReleaseFault` | 26.1, 26.2 |
@@ -323,9 +324,9 @@ flowchart TD
 | `keyword.rs` | 엔진 키워드의 카탈로그 항목. `hbs_script`의 줄 머리 키워드마다 한국어 제목과 도움말 한 줄 | `KEYWORD_ENTRIES`, `keyword_entry`, `KeywordEntry` | 25 |
 | `search.rs` | 명령 검색. 어디에 어떻게 맞는지로만 순위를 매기고 뜻이나 쓰임으로 매기지 않는다 | `Hit`, `HitField` | 23.7 |
 | `snapshot.rs` | 주고받는 값: 레지스트리 하나와 세대, 내용 다이제스트. 복제는 포인터 복사다 | `RegistrySnapshot`, `Generation` | 23.8 |
-| `session.rs` | 3단계의 타입 파일 선언(계약 변경 P3-C1, ADR 0061·0062): 세션과 그 상태 낱말·`resides`·`ends`, 필드, 표 인자, 집계, 아티팩트, 쌍둥이 세션과 집계 원시, 선언 묶음 `ResourceDecls`, 상한 셋. `decode_resources`는 골격(`NotInThisStage`)이고 본문과 `DeviceType::resources`는 P3-N1 | `session::Session`, `SessionState`, `state_field`, `Resides`, `Ends`, `Aggregate`, `ArtifactDecl`, `TableParam`, `TwinSession`, `TwinAggregate`, `ResourceDecls`, `decode_resources` | 「P3-C1」 |
+| `session.rs` | 3단계의 타입 파일 선언(계약 변경 P3-C1, ADR 0061·0062): 세션과 그 상태 낱말·`resides`·`ends`, 필드, 표 인자, 집계, 아티팩트, 쌍둥이 세션과 집계 원시, 선언 묶음 `ResourceDecls`(값은 `DeviceType::resources`), 상한 셋. `decode_resources`는 복호한 타입의 그 멤버다(꾸러미 P3-N1) | `session::Session`, `SessionState`, `state_field`, `Resides`, `Ends`, `Aggregate`, `ArtifactDecl`, `TableParam`, `TwinSession`, `TwinAggregate`, `ResourceDecls`, `decode_resources` | 「P3-C1」 |
 | `vendor.rs` | 고른 팩의 벤더 확장. 바탕 타입을 바꾸지 않고 이름으로 쌍둥이를 얻지 않는다 | `VendorDeclaration`, `VendorSet`, `VendorConflict`, `bind_vendor` | 28 |
-| `fixtures/`: `mod.rs`, `builders.rs`, `csv_draft.rs`, `csv_slot.rs`, `demo.rs`, `demo_v2.rs`, `registry.rs`, `rules.rs`, `std_pack.rs`, `supply.rs` | 손 fixture(기능 `fixtures`). 1단계와 얼린 std 팩의 타입 파일, `demo` 팩, 부품으로 조립한 레지스트리, 안전 동작 규칙의 사례 표, 2단계에 넓힌 구조체의 빌더, CSV 초안의 판 2 대응표와 그 레지스트리(`csv_draft.rs`, 꾸러미 CSVD: `fixtures/s7/csv/draft/bench-map.toml`, 타입 `example.bench@1`, 그룹 `example.cycle@1`), 슬롯의 판 4 대응표와 std 레지스트리(`csv_slot.rs`, 꾸러미 SLOT-N3: `fixtures/s13/slot/csv/slot-map.toml`과 거부되는 대응표 둘의 손 나무) | `registry_std`, `std_registry`, `registry_demo`, `std_snapshot`, `supply_v1`, `safe_verb_cases`, `device_type`, `TEXT_PRODUCT_SUPPLY`, `registry_csv_draft`, `csv_draft_commands`, `tree_csv_draft_map`, `registry_csv_slot`, `csv_slot_commands`, `tree_csv_slot_map` | 12.2, 19.2, 23.10 |
+| `fixtures/`: `mod.rs`, `builders.rs`, `csv_draft.rs`, `csv_slot.rs`, `demo.rs`, `demo_v2.rs`, `registry.rs`, `rules.rs`, `std_pack.rs`, `supply.rs` | 손 fixture(기능 `fixtures`). 1단계와 얼린 std 팩의 타입 파일, `demo` 팩, 부품으로 조립한 레지스트리, 안전 동작 규칙의 사례 표, 2단계에 넓힌 구조체의 빌더, CSV 초안의 판 2 대응표와 그 레지스트리(`csv_draft.rs`, 꾸러미 CSVD: `fixtures/s7/csv/draft/bench-map.toml`, 타입 `example.bench@1`, 그룹 `example.cycle@1`), 슬롯의 판 4 대응표와 std 레지스트리(`csv_slot.rs`, 꾸러미 SLOT-N3: `fixtures/s13/slot/csv/slot-map.toml`과 거부되는 대응표 둘의 손 나무) | `registry_std`, `std_registry`, `registry_demo`, `std_snapshot`, `supply_v1`, `safe_verb_cases`, `device_type`, `TEXT_PRODUCT_SUPPLY`, `registry_csv_draft`, `csv_draft_commands`, `tree_csv_draft_map`, `registry_csv_slot`, `csv_slot_commands`, `tree_csv_slot_map`, 3단계 선언의 손 타입 `rig.bus@1`(`session.rs`, 꾸러미 P3-N1: `TEXT_RIG_BUS`, `rig_bus_resources`, `rig_bus_v1`, `registry_rig_bus`) | 12.2, 19.2, 23.10 |
 
 ### 입구
 
@@ -351,7 +352,7 @@ flowchart TD
 | `std_files/`, `std_types/`, `std_decode/`, `std_limit/`, `safe_lookup/`, `protects/`, `twin_cases/`, `twin_complete/`, `extract/`, `grammar/`, `gate_rules/`, `device_type/` | std 팩의 바이트와 타입, 안전 상태 고르기, 그룹의 보호, 쌍둥이 읽기의 갈래, 추출기 `number`, 공개 문법, 안전 관문 규칙, 멤버 찾기 |
 | `registry/`, `build/`, `packs/`, `commands/`, `search/`, `search_rules/`, `keywords/`, `pack_fixtures/`, `demo_pack/`, `vendor_contract/` | 레지스트리의 짓기, 팩과 고정, 멤버 명령과 그룹 명령, 검색, 키워드 항목, 계약 26의 손 값, `demo` 팩, 벤더 색인 |
 | `csv_map/` | CSV 대응표 판 1과 판 2의 해석과 거부(꾸러미 CSVD), 판 3의 `[roles]`(꾸러미 REV-CSV1) |
-| `session_stage/` | 3단계의 타입 파일 선언(계약 변경 P3-C1): 손 타입 파일 `fixtures/s15/session/pack/types/bus.type.toml`이 지금 복호기에서 새 꼴만 거부된다는 것, `decl.cases`의 꼴, 골격과 낱말. P3-N1이 사례의 시험으로 바꾼다 |
+| `session_decl/` | 3단계의 타입 파일 선언(꾸러미 P3-N1): `decl.cases`의 사례마다 지적의 종류, 층, 자리, 받는 사례가 손 타입과 손 선언, 세션의 멤버 명령, 낱말과 상한 |
 | `builders/`, `support/` | 빌더와 도우미 |
 
 - fixture 폴더: `fixtures/s1/types/`, `fixtures/s1/digests/`, `fixtures/s2/demo/`, `fixtures/s2/digests/`, `fixtures/s3/catalog/`, `fixtures/s3/digests/`, `fixtures/s4/frozen-product/`, `fixtures/s7/csv/`, `fixtures/s9/twin/`, `fixtures/s13/slot/csv/`, 제품 팩 `packs/std/`.
@@ -493,7 +494,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_plan` | 순수, 넷째 층 | 없음 | [hbs_plan.md](../../interfaces/hbs_plan.md)(계약 43, 25) | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | 57개, 27,970줄(계약 변경 P3-C1에서 다시 셈) |
+| `crates/hbs_plan` | 순수, 넷째 층 | 없음 | [hbs_plan.md](../../interfaces/hbs_plan.md)(계약 43, 25) | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 | 58개, 29,271줄(꾸러미 P3-N1에서 다시 셈) |
 
 ### 의존
 
@@ -532,7 +533,8 @@ flowchart TD
 | `reach.rs` | 입력의 `call` 줄이 닿는 팩 그룹 파일. 명령줄과 앱이 이 함수 하나를 부른다 | `reached_pack_groups`, `ReachedGroups`, `OfferedGroup`, `ReachError` | 18.5 |
 | `settings.rs` | 벤치 장비의 `settings`와 DUT 역할의 `target`을 드라이버의 매개변수 스키마에 대는 검사. 고치거나 깎거나 버리지 않는다 | `check_device`, `check_target`, `check_table`, `DriverSchema`, `DeviceCheck`, `KeyState` | 18.6 |
 | `step_slot.rs` | step의 슬롯의 계획 자료(계약 변경 SLOT-C, ADR 0067)와 그 결합(꾸러미 SLOT-N1): 길이와 계획의 기준점, 슬롯 아래 줄, 순서 기대와 그 보는 열쇠, 끝 읽기, 지적 `slot-length`, `slot-overrun`, `then-other-source`, `then-needs-event`, `at-end-needs-level`. 슬롯 아래 줄은 창의 줄과 같은 `observe.rs`의 `entries`가 묶고, 기준점은 `bind.rs`의 `listed_line`이, 사람의 줄의 `ask-in-slot`·`operator-in-slot`은 `bind.rs`의 `person_refused`가 정한다. 판정 J177의 단계 거부 `not-in-this-stage`는 SLOT-N2가 없앴다. `StepSlot::step`은 `slot` 줄의 단계 참조이고 엔진의 `slot` 줄이 쓴다(SLOT-N2). 투영의 슬롯(`ProjectedSlot`, `MarkMode::Ordered`·`EndRead`)은 `projection.rs`다 | `step_slot::StepSlot`, `PlannedAnchor`, `SlotEntry`, `OrderedExpect`, `EndRead`, `ObservedKey`, `observed_key` | 「SLOT-C」 |
-| `session.rs` | 세션, 핸들 읽기, 비밀의 계획 자료(계약 변경 P3-C1, ADR 0061·0062): 세션의 `start`, `update`, 핸들 읽기와 그 필드, 비밀 값의 출처. 결합과 `capture_items`의 본문은 P3-N1(골격 `NotInThisStage`) | `session::PlanSessionStart`, `PlanUpdate`, `HandleRead`, `HandleField`, `SecretSource`, `capture_items` | 「P3-C1」 |
+| `session.rs` | 세션, 핸들 읽기, 비밀의 계획 자료(계약 변경 P3-C1, ADR 0061·0062): 세션의 `start`, `update`, 핸들 읽기와 그 필드, 비밀 값의 출처, 잡기의 어림, 표 파일의 꼴 검사 | `session::PlanSessionStart`, `PlanUpdate`, `HandleRead`, `HandleField`, `SecretSource`, `capture_items`, `table_rows`, `TableFileFault` | 「P3-C1」 |
+| `session_bind.rs` | 세션의 꼴의 결합(꾸러미 P3-N1): 세션의 `start`(`session-max-live`), `update`(`update-not-allowed`, `handle-not-session`), 핸들 읽기(원천의 첫 이름), `attach-no-artifact`. 묶인 줄의 단계 거부 `not-in-this-stage` | (내부) | 「P3-C1」 |
 | `descriptor.rs`와 `descriptor/`: `check.rs`, `parameters.rs`, `rsp.rs`, `simulation.rs`, `templates.rs`, `vendor.rs` | 기술 파일 선언과 벤더 호출의 호스트 쪽 타입 검사. `rsp.rs`는 RSP 가상 타깃의 binding 검사(`validate_rsp_peer`, 꾸러미 REV-DBG-N)다. 드라이버 프로세스에는 레지스트리가 없다. `check.rs`가 본 검사, `parameters.rs`가 값과 타입의 맞음, `simulation.rs`가 `[sim]`, `templates.rs`가 템플릿의 자리 이름과 필드, `vendor.rs`가 벤더 제공자 | `validate_descriptor`, `DescriptorValidation`, `TypedPlaceholder`, `bind_vendor_call`, `BoundVendor`, `VendorBindingError` | 19 |
 | `impact.rs`, `impact/discharge.rs` | 따로 묶은 두 계획의 읽기 전용 비교(제안 검토). 반복은 횟수를 곱하고 펼치지 않는다. `discharge.rs`는 역할마다의 방전 대기 구간 | `impact::compare_plans`, `impact::PlanImpact`, `impact::Impact`, `impact::ImpactKind`, `impact::ImpactInput` | [제안에서 달라진 계획](../../interfaces/hbs_plan.md#제안에서-달라진-계획-6단계-계약-25) |
 | `scenario_csv/`: `mod.rs`, `cells.rs`, `draft.rs`, `forward.rs`, `reverse.rs`, `state.rs`, `values.rs` | `.hbt`와 여섯 칸 테스트 CSV 사이의 변환. `forward.rs`는 CSV → `.hbt`(엄격한 변환과 초안이 함께 쓰는 슬롯: `operations`, `shape`), `draft.rs`는 CSV 초안과 변환 안 된 줄의 다시 변환(꾸러미 CSVD: `draft`, `reconvert`, `unconverted_lines`), `reverse.rs`는 `.hbt` → CSV(변환 안 된 줄은 그 줄이 원인, 판 2의 `call`·상수·범위), `cells.rs`는 칸 읽기와 쓰기, `values.rs`는 값과 대응(판 2의 낱말·단위·상수), `state.rs`는 끝에 쥔 자원 견주기(`Effect`, 초안의 `hold` 줄). 꾸러미 REV-CSV1(ADR 0066): `cells.rs`가 머리 `Timeout`(`time_header`, `TimeHeader`)과 번호 0·`0x`를 읽고, `forward.rs`가 `[roles]`의 철자(`spelled_role`, `Spellings`)와 충돌 세부의 팩(`lookup_problem`)을, `values.rs`가 없는 타입의 `Declaration`을 맡는다. `Format::csv_table`은 `.hbt`의 CSV 꼴을 행(`CsvRow`: CSV 줄, 레코드, 인용 전의 셀 여섯, 슬롯 줄과 자기 줄)의 `CsvTable`로 주고, `convert`는 그 `text()`다. 거부 이유의 낱말은 `Reason::label` 한 표이고 세부는 `Refusal::detail_in`이다. `Reason::Unmapped`(대응 없음)는 줄이 풀리지만 팩이 CSV 꼴을 선언하지 않은 것이고, `Unresolved`는 이름이 선언되지 않은 것뿐이다(꾸러미 FU3-PLAN, main `fd9a222`, 판정 J47). 뒤에 바뀜(검토 BB3-FN의 F1, 꾸러미 BB3-FIX-FN): `.hbt` → CSV는 대응표를 보기 전에 줄이 풀리는지 본다. `values.rs`의 `declared`가 `reverse_map` 앞에서 역할 타입의 동작·읽기와 인자 이름을 보고, 선언 없는 동작은 `Unresolved`(세부 `역할.동작`), 선언 없는 인자는 `Unresolved`(세부 `역할.동작 · 인자`)다. 대응의 유무와 상관없다. `Unmapped`는 선언된 줄에만 남는다(시험 `tests/scenario_csv/mod.rs`의 `an_undeclared_member_or_argument_is_unresolved_whatever_the_map`). 꾸러미 SLOT-N3(ADR 0067): `forward.rs`의 `test_head`가 테스트마다 `on fail continue`를 쓰고, `shape`가 슬롯을 `slot W ms`와 그 아래 기대(같은 열쇠는 `then`, `level-end`는 `at end`, `absent`는 `never`)로, 기대 없이 W가 직접 대기 이하인 슬롯은 맨 step으로 쓰며, 기대의 대기가 W를 채우면 `waits_fill_the_slot`이다. `reverse.rs`의 `slot_step`과 `expectation`이 `slot` step을 행(동작 먼저, 기대 뒤)으로 쓰고 `on fail continue`가 없는 테스트와 블록 자리의 `within`을 거부한다. `values.rs`의 `Key`가 사건 기대의 열쇠(해석한 값, 선언된 기본값, 이름 차례)이고 `member`가 `absent`의 읽기를 사건으로 본다(`absent / event`) | `scenario_csv::convert`, `scenario_csv::Format`, `Format::csv_table`, `scenario_csv::CsvTable`, `scenario_csv::CsvRow`, `scenario_csv::Refusal`, `scenario_csv::Reason`, `scenario_csv::HEADER`, `scenario_csv::draft`, `scenario_csv::reconvert`, `scenario_csv::unconverted_lines`, `scenario_csv::unconverted_label` | [테스트 CSV 변환의 Rust 표면](../../interfaces/hbs_plan.md#테스트-csv-변환의-rust-표면) |
@@ -569,7 +571,7 @@ flowchart TD
 | `impact/`, `scenario_csv/`, `csv_draft/`, `csv_external/`, `csv_slot/` | 계획 비교, CSV 변환, CSV 초안과 다시 변환과 대응표 판 2의 두 방향(꾸러미 CSVD), 외부 CSV의 관례·`[roles]`·다른 팩의 타입(꾸러미 REV-CSV1), 슬롯·순서 기대·끝 읽기·부재 기대의 두 방향과 `fixtures/s13/slot/csv/`의 손 기준(꾸러미 SLOT-N3). s7의 기대 `.hbt`는 `fixtures/s13/slot/csv/restated/`를 읽는다 |
 | `properties/` | 생성한 파일에 대한 `build`의 성질 |
 | `slot_plan/` | 슬롯의 계획(꾸러미 SLOT-N1): 열쇠의 사례, `fixtures/s13/slot/syntax/plan-refused.diag`의 결합 지적 일곱, `plan/slot.timeline`과 계획의 슬롯, 기준점, `slot-overrun`의 알려진 대기, 완성의 `slot`·`then`, 계획 글의 `step_slot`, 손 파일의 계획이 돌 수 있음(SLOT-N2) |
-| `session_skeleton/` | 세션과 비밀의 계획(계약 변경 P3-C1): 잡기 어림의 골격, `fixtures/s15/session/syntax/plan-refused.diag`의 자리와 종류. P3-N1이 결합의 시험으로 바꾼다 |
+| `session_plan/` | 세션과 비밀의 계획(꾸러미 P3-N1): `plan-refused.diag`와 결합 진단, `session.hbt`의 단계 거부, 원천의 첫 이름, 계획 글, 잡기 어림, 표 파일 셋, 완성 |
 | `support/` | 도우미 |
 
 - fixture 폴더: `fixtures/s2/checks/`, `fixtures/s2/plans/`, `fixtures/s2/errors/`, `fixtures/s6/review/`, `fixtures/s7/csv/`, `fixtures/s13/slot/`.
@@ -582,7 +584,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_engine` | 순수, 다섯째 층 | 없음(엔진 프로세스 `hbs.exe engine`은 [`hbs_cli`](io.md#hbs_cli)가 이 상태 기계를 몬다) | [hbs_engine.md](../../interfaces/hbs_engine.md)(계약 21의 엔진 몫, 29d, 32a), [safety-gate.md](../../interfaces/safety-gate.md)(32a의 관문 목록) | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | 29개, 22,652줄 |
+| `crates/hbs_engine` | 순수, 다섯째 층 | 없음(엔진 프로세스 `hbs.exe engine`은 [`hbs_cli`](io.md#hbs_cli)가 이 상태 기계를 몬다) | [hbs_engine.md](../../interfaces/hbs_engine.md)(계약 21의 엔진 몫, 29d, 32a), [safety-gate.md](../../interfaces/safety-gate.md)(32a의 관문 목록) | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 | 30개, 24,934줄(꾸러미 P3-N1에서 다시 셈) |
 
 ### 의존
 
@@ -664,7 +666,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_record` | 순수, 다섯째 층 | 없음 | [hbs_record.md](../../interfaces/hbs_record.md)(계약 19의 순수 몫, 29c, 53) | 사건 모델, 판정 접기, 내보내기 | 30개, 15,514줄 |
+| `crates/hbs_record` | 순수, 다섯째 층 | 없음 | [hbs_record.md](../../interfaces/hbs_record.md)(계약 19의 순수 몫, 29c, 53) | 사건 모델, 판정 접기, 내보내기 | 31개, 15,964줄(꾸러미 P3-N1에서 다시 셈) |
 
 ### 의존
 

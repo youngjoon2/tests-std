@@ -47,8 +47,8 @@ pub enum SimError { UnknownRole(Name), DuplicateRole(Name), UnknownName { role: 
     Mismatch { role: Name, name: Name }, TimeBackwards { now: Nanos, to: Nanos }, Unsettled { at: Nanos },
     TooManyActivations { at: Nanos }, Value(QuantityError) }
 pub struct TwinValue { pub name: Name, pub value: Value, pub origin: Origin }
-#[non_exhaustive] pub enum TwinReply { Done { values: Vec<TwinValue> }, Unsupported, Rejected { detail: String },
-    OutsideRating { detail: String } }                                                  // 행 j0(2.2절)
+#[non_exhaustive] pub enum TwinReply { Done { values: Vec<TwinValue> }, Unsupported, Rejected { detail: LocalizedText },
+    OutsideRating { detail: LocalizedText } }                                           // 행 j0(2.2절). detail의 타입: 꾸러미 UXR-L1
 pub struct World { /* 비공개 */ }
 impl World {
     pub fn new(roles: &[SimRole<'_>], model: Option<&SimModel>, units: &UnitTable) -> Result<World, SimError>;
@@ -1157,7 +1157,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 |---|---|
 | `Ok(Done { values })` | `result`: `outcome` = `done`, `values` = 세계가 준 순서로 값마다 {필드 이름: `hbs_wire::device::value_out_to_wire(값, TwinValue::origin, [지금, 지금], virtual)`}(`hbs_wire.md` 4절 "답할 값": `value`와 `unit`은 "보낼 때"의 철자, `unit`은 양에만. `t`와 `clock`은 계획 3.12절 규칙 4). `value_out_to_wire`가 `Err`이면 오류 `rejected`이고 `detail`이 그것을 적는다. 동작의 답은 `values` = `{}` |
 | `Ok(Unsupported)` | 오류 `unsupported` |
-| `Ok(Rejected { detail })` | 오류 `rejected`. `detail`이 쌍둥이의 글을 적는다(그 글과 `detail`의 모양은 계약이 아니다, 22절) |
+| `Ok(Rejected { detail })` | 오류 `rejected`. `detail`이 쌍둥이의 글을 적는다(그 글과 `detail`의 모양은 계약이 아니다, 22절). 꾸러미 UXR-L1 뒤 쌍둥이의 글은 영어·한국어 짝(`LocalizedText`)이고, 전송의 `detail`은 한 글이라 호스트는 영어 글을 싣는다 |
 | `Err(e)` | 오류 `rejected`. `detail`이 `e`를 적는다. 세계는 그대로다(8절) |
 
 - 응답 `outcome`의 `rejected`와 `failed`는 이 시뮬레이터가 내지 않는다. 쌍둥이는 장비의 거절과 실패를 모형으로 갖지 않는다(계약 24). 쌍둥이가 인자를 받지 않는 것은 장비에 닿기 전의 거절이므로 오류 `rejected`다(`hbs_wire.md` 3절의 두 `rejected`). 계약 29e(S2-N15 뒤): 정격의 거부는 장비의 거부이고 `outcome` `rejected`다(21.2절).
@@ -1923,3 +1923,11 @@ impl World {
 
 - P3-C1의 시험(`tests/session_skeleton`): `the_session_calls_are_skeletons`, `the_hand_timeline_keeps_its_rules`(줄의 시각이 줄지 않고, `sent`가 그 앞의 틱 수이며, 집계의 근거와 `count`, `max_gap`이 위의 창과 거르기의 규칙으로 센 값이다).
 - P3-N2의 시험: 그 타입 파일로 지은 세계가 시간선의 호출마다 그 답과 사건을 낸다(가상 시계를 호출의 시각으로 옮긴 뒤). `tests/session_skeleton`은 그 시험으로 바뀐다.
+
+## UXR-L1 · 쌍둥이의 거부 글은 짝이다 (꾸러미 UXR-L1, ADR 0070)
+
+- **바뀐 것.** `TwinReply::Rejected`와 `OutsideRating`, 세션의 `TwinSessionReply::Rejected`와 `TwinAggregateReply::Rejected`의 `detail`은 `hbs_schema::language::LocalizedText`다. 인자의 거부(`src/arguments.rs`의 `refusal`, `rating_refusal`)와 `later`의 지연 거부(`src/run.rs`)가 영어와 한국어를 함께 짓는다(`ux.md` 13.1절). 영어 글의 바이트는 그대로다.
+- **그대로인 것.** `TwinReply::Refused`의 `detail`과 `FaultKind::Reject`의 `detail`은 고장 계획이 쓴 글이라 `String` 그대로다(밖에서 온 글).
+- **경계.** 전송(`hbs_wire`)의 `detail`은 한 글이다. 호스트 `hbs-sim.exe`는 영어 글을 싣는다. 두 글을 싣는 것은 전송의 계약 변경이다(이름 붙은 한계의 크레이트).
+- **시험.** `src/arguments.rs`의 `the_refusals_of_the_arguments_are_english`: 영어 글은 ASCII이고 한국어 글은 역따옴표 밖에 라틴 글자가 없다.
+

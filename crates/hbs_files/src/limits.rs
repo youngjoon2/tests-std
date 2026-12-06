@@ -140,6 +140,17 @@ pub(crate) fn read_detail(error: &io::Error, lang: hbs_schema::language::Languag
     }
 }
 
+/// [`read_detail`] in both languages (package UXR-L1): the words of an exceeded limit, or the
+/// system's words after the raw marker (`ux.md` 13.1).
+pub(crate) fn read_detail_paired(error: &io::Error) -> hbs_schema::language::LocalizedText {
+    match exceeded_of(error) {
+        Some(exceeded) => {
+            hbs_schema::language::LocalizedText::render(|lang| exceeded.message_in(lang))
+        }
+        None => hbs_schema::human_text!("OS raw text: {error}", "운영체제 원문: {error}"),
+    }
+}
+
 impl std::error::Error for InputLimitExceeded {}
 
 /// Checks size first. Invalid UTF-8 is left to the existing decoder so it retains its

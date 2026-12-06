@@ -118,6 +118,7 @@ fn compared(value: &PlanValue) -> PlanValue {
             PlanValue::Literal(value.clone())
         }
         PlanValue::Slot(slot) => PlanValue::Slot(*slot),
+        PlanValue::Secret(source) => PlanValue::Secret(source.clone()),
     }
 }
 
@@ -312,7 +313,10 @@ impl<'a> Binder<'a> {
         node: &'a Node,
         condition: &'a Condition,
     ) -> Option<EndRead> {
-        let source = self.source(ctx, &condition.left, node.range)?;
+        let outer = self.current.replace(node.range);
+        let source = self.source(ctx, &condition.left, node.range);
+        self.current = outer;
+        let source = source?;
         if source.event {
             self.report(ctx, PlanKind::AtEndNeedsLevel, source_span(condition));
             return None;

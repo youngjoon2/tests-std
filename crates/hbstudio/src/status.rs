@@ -21,6 +21,9 @@ pub const STATUS_MESSAGE: &str = "hbstudio.status.message";
 /// The three items in the order the assembly registers them, after the shell's own buttons
 /// (`ux.md` 1, [출발점]).
 pub const STATUS_ITEMS: [&str; 3] = [STATUS_DOCUMENT, STATUS_SETTINGS, STATUS_MESSAGE];
+/// The status item of the waiting and time signals (package UXR-FLOW): registered after the
+/// three, so it is not one of `STATUS_ITEMS`.
+pub const STATUS_SIGNALS: &str = "hbstudio.status.signals";
 
 /// The document word of `ux.md` 3: the document has edits that are not saved.
 pub const STATUS_UNSAVED: &str = "저장 안 됨";
@@ -61,6 +64,12 @@ pub enum StatusKind {
     NoticeError,
     /// A notice of the notice log, a refusal the user can correct.
     NoticeWarning,
+    /// The armed bench's idle limit (package UXR-FLOW): the bench panel's countdown.
+    IdleLimit,
+    /// A bench run held with the equipment powered and its pause limit (package UXR-FLOW).
+    PauseLimit,
+    /// The app waits for a person's answer (package UXR-FLOW).
+    Waiting,
 }
 
 impl StatusKind {
@@ -77,7 +86,10 @@ impl StatusKind {
             | StatusKind::NoticeError => Icon::Error,
             StatusKind::SettingsInvalid
             | StatusKind::SettingsChangedOnDisk
-            | StatusKind::NoticeWarning => Icon::Warning,
+            | StatusKind::NoticeWarning
+            | StatusKind::IdleLimit
+            | StatusKind::PauseLimit
+            | StatusKind::Waiting => Icon::Warning,
         }
     }
 
@@ -92,7 +104,10 @@ impl StatusKind {
             | StatusKind::NoticeError => StatusTone::Error,
             StatusKind::SettingsInvalid
             | StatusKind::SettingsChangedOnDisk
-            | StatusKind::NoticeWarning => StatusTone::Warning,
+            | StatusKind::NoticeWarning
+            | StatusKind::IdleLimit
+            | StatusKind::PauseLimit
+            | StatusKind::Waiting => StatusTone::Warning,
         }
     }
 }
@@ -148,6 +163,9 @@ pub struct StatusFrame {
     pub settings: Option<StatusLine>,
     /// `STATUS_MESSAGE`: the line of `NoticeLog::line`.
     pub message: Option<StatusLine>,
+    /// `STATUS_SIGNALS` (package UXR-FLOW): the idle limit, the pause limit and the waits for a
+    /// person, each a line while it holds.
+    pub signals: Vec<StatusLine>,
 }
 
 /// The lines of `STATUS_DOCUMENT` for the active document tab's snapshot, `None` when no

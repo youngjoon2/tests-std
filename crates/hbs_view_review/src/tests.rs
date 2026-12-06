@@ -758,7 +758,10 @@ fn the_fragment_head_is_secondary_and_its_lines_run_across_the_detail() {
         );
         let place = cx.debug_bounds("review-fragment-place").unwrap();
         assert!(
-            (place.left() - detail.left() - px(30. * scale)).abs() <= px(0.5),
+            // One wide step inside the start line (package UXR-VIS).
+            (place.left() - detail.left() - px((12. * scale).round() + (16. * scale).round()))
+                .abs()
+                <= px(0.5),
             "{place:?}"
         );
         let secondary = cx.update(|w, _| {

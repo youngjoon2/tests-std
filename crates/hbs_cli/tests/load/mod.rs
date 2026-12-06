@@ -205,7 +205,7 @@ fn an_out_that_cannot_be_made_absolute_is_a_usage_error() {
     assert!(out.is_empty());
     assert_eq!(
         err,
-        format!("hbs: --out : 절대 경로로 만들지 못했다: {detail}\n")
+        format!("hbs: --out : 절대 경로로 만들지 못했다: 운영체제 원문: {detail}\n")
     );
     case.remove();
 }
@@ -221,7 +221,10 @@ fn an_input_that_cannot_be_read_or_has_another_digest_stops_the_run() {
     assert_eq!(path, &missing);
     assert_eq!(
         err,
-        format!("hbs: {}: 파일을 읽지 못했다: {detail}\n", missing.display())
+        format!(
+            "hbs: {}: 파일을 읽지 못했다: 운영체제 원문: {detail}\n",
+            missing.display()
+        )
     );
     assert!(!case.out.exists());
 
@@ -317,7 +320,7 @@ fn a_model_path_that_leaves_the_rule_names_its_place_in_the_profile() {
         // After the registry's lines, none here (A3 before A5, 20.17 item 9; not on the
         // handover list).
         &[format!(
-            "hbs: {}:3:7: 모델 경로 {value}를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
+            "hbs: {}:3:7: 쓸 수 없는 모델 경로 {value}: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
             dut.display()
         )],
     );
@@ -380,7 +383,7 @@ fn a_file_that_is_not_toml_names_the_place_and_shows_the_line() {
     assert_eq!(
         err,
         format!(
-            "hbs: {}:3:1: TOML이 아니다: {detail}\n  3 | a = 3\n",
+            "hbs: {}:3:1: TOML이 아니다: 해석기 원문: {detail}\n  3 | a = 3\n",
             dut.display()
         )
     );

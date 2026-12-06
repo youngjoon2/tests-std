@@ -76,7 +76,7 @@ fn an_output_that_fails_keeps_the_exit_code_of_the_fold() {
     assert_eq!(result.unwrap_err().exit_code(), ExitCode::NothingRan);
     let said = lines_of(&err);
     assert!(
-        said.contains(&format!("hbs: 결과를 쓰지 못했다: {detail}")),
+        said.contains(&format!("hbs: 결과를 쓰지 못했다: 운영체제 원문: {detail}")),
         "{said:?}"
     );
     // The record is whole: the truth does not depend on the output.
@@ -145,7 +145,10 @@ fn an_out_the_store_cannot_make_is_a_store_error_without_a_run_folder() {
     let said = lines_of(err.as_bytes());
     assert_eq!(
         said.last().unwrap(),
-        &format!("hbs: {}: 만들지 못했다: {detail}", path.display())
+        &format!(
+            "hbs: {}: 만들지 못했다: 엔진 원문: {detail}",
+            path.display()
+        )
     );
     assert!(
         !said

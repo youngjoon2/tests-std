@@ -88,3 +88,7 @@ AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 �
 - **줄의 수.** 두 자리 밖의 폴더에서 [허용]의 이유에는 다음 할 일이 붙고 [허용 해제]의 이유에는 붙지 않으므로, 두 이유가 달라 「허용할 팩 id」 줄 아래의 이유 줄이 둘이다(FU3-UI의 규칙 그대로). 이유 줄과 툴팁의 길이, 잘림은 소유자 확인 필요다.
 - **조립.** `hbstudio`가 팩 관리자를 지을 때 입력의 사용자 팩 자리를 넘긴다(`hbstudio.md`의 「꾸러미 PKG-HINT-G」). 시험 진입점 `fixtures::user_pack_place(panel)`.
 - **시험.** `src/manager/tests.rs`의 `each_off_reason_a_person_can_fix_names_the_command_line_s_next_step`: 손으로 쓴 표 `crates/hbs_schema/src/next_step/cases.txt`의 사례 아홉(두 자리 밖의 [허용] 셋 — 프로젝트와 사용자 자리가 있을 때, 프로젝트가 없을 때, 사용자 자리가 없을 때 — 과 [개발 중으로 지정], 사용자 자리 팩의 개발 중 둘, 인터프리터 둘, 다른 id)을 패널이 만나는 꼴(검사 답, 친 칸, 프로젝트, 사용자 자리)로 만들고, 두 언어의 꺼진 이유가 패널의 이유 뒤에 표의 다음 할 일을 그대로 싣는지 본다. `hbs_cli`의 `the_command_line_names_the_steps_of_the_table_the_pack_manager_shows`가 같은 표를 명령줄의 함수와 견주므로, 두 시험이 함께 같은 거부의 다음 할 일이 같음을 본다. `an_off_reason_with_nothing_to_do_next_has_no_step`: [허용 해제], zip, 제품 자리, 검사 없는 답은 이유만이다. 고친 기대: `each_button_that_is_off_says_its_own_reason`과 `each_off_permission_button_says_its_own_reason`의 `표시한 팩 id 입력 필요` 줄에 다음 할 일이 붙었다.
+
+## 꾸러미 UXR-VIS: 상세의 닫힌 묶음
+
+- 상세 열의 머리는 팩 이름의 구역 머리 띠이고, 그 아래 가상 목록의 머리 줄마다 닫힌 묶음이 시작한다: 행마다 옆선, 머리 줄의 윗선, 묶음의 마지막 행의 아랫선(키트의 `section_list_row`). 키 없는 줄도 묶음 안의 키 칸 자리에 선다. 키 칸은 `KeyWidth::Narrow`.

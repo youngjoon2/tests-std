@@ -26,11 +26,24 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
         let text = id.as_text();
         let def = match reg.command(&id.name) {
             CommandLookup::Found(def) => def,
-            CommandLookup::Missing => return Err((Reason::Unresolved, text.into())),
-            CommandLookup::Ambiguous(_) => return Err((Reason::Conflict, text.into())),
+            CommandLookup::Missing => {
+                return Err((
+                    Reason::Unresolved,
+                    hbs_schema::language::LocalizedText::raw(text),
+                ));
+            }
+            CommandLookup::Ambiguous(_) => {
+                return Err((
+                    Reason::Conflict,
+                    hbs_schema::language::LocalizedText::raw(text),
+                ));
+            }
         };
         if def.id != *id {
-            return Err((Reason::Conflict, text.into()));
+            return Err((
+                Reason::Conflict,
+                hbs_schema::language::LocalizedText::raw(text),
+            ));
         }
         // A call with `role = "none"` passes no role: a code command with roles, a group with
         // a role parameter, and a member of a type are no target of it.
@@ -44,7 +57,10 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
             .iter()
             .any(|p| matches!(p.value_type, ValueType::Role(_)));
         if !roleless || role_param {
-            return Err((Reason::Declaration, text.into()));
+            return Err((
+                Reason::Declaration,
+                hbs_schema::language::LocalizedText::raw(text),
+            ));
         }
         let m = Member {
             params: &def.params,
@@ -53,10 +69,12 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
         declared_names(map, &m)?;
         return Ok(m);
     }
-    let id = map
-        .device
-        .as_ref()
-        .ok_or_else(|| (Reason::Declaration, map.member.as_str().into()))?;
+    let id = map.device.as_ref().ok_or_else(|| {
+        (
+            Reason::Declaration,
+            hbs_schema::language::LocalizedText::raw(map.member.as_str().to_owned()),
+        )
+    })?;
     // The type of any selected pack (ADR 0066). One no selected pack gives (not installed, or
     // pinned to another major) refuses the rows of this entry alone: a pack declaration error.
     let device = reg
@@ -65,7 +83,7 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
     let unavailable = || {
         (
             Reason::Unresolved,
-            format!("{}.{}", id, map.member.as_str()).into(),
+            hbs_schema::human_text!("{0}.{1}", "{0}.{1}", id, map.member.as_str()),
         )
     };
     let m = match map.kind {
@@ -96,7 +114,7 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
                 let name = map.names.first().map_or("", String::as_str);
                 return Err((
                     Reason::Declaration,
-                    format!("{name} · absent / event").into(),
+                    hbs_schema::human_text!("{name} · absent / event", "{name} · absent / event"),
                 ));
             }
             Member {
@@ -113,7 +131,10 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
                 ));
             }
             if (map.kind == CsvKind::Event) != (r.class == ReadingClass::Event) {
-                return Err((Reason::Declaration, map.member.as_str().into()));
+                return Err((
+                    Reason::Declaration,
+                    hbs_schema::language::LocalizedText::raw(map.member.as_str().to_owned()),
+                ));
             }
             let expected = match (&r.default_field, r.fields.as_slice()) {
                 (Some(name), fields) => Some(
@@ -125,7 +146,12 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
                 ),
                 (None, [field]) => Some(&field.value_type),
                 (None, []) if r.derived.is_some() => None,
-                _ => return Err((Reason::Declaration, map.member.as_str().into())),
+                _ => {
+                    return Err((
+                        Reason::Declaration,
+                        hbs_schema::language::LocalizedText::raw(map.member.as_str().to_owned()),
+                    ));
+                }
             };
             Member {
                 params: &r.params,
@@ -145,12 +171,18 @@ fn declared_names(map: &CsvCommand, m: &Member<'_>) -> Result<(), Problem> {
     for key in map.keys() {
         let special = expects && expected_name(key.name.as_str()) && m.expected.is_some();
         if !m.params.iter().any(|p| p.name == *key.name) && !special {
-            return Err((Reason::Declaration, key.name.as_str().into()));
+            return Err((
+                Reason::Declaration,
+                hbs_schema::language::LocalizedText::raw(key.name.as_str().to_owned()),
+            ));
         }
     }
     for (name, _) in map.constants() {
         if !m.params.iter().any(|p| p.name == *name) {
-            return Err((Reason::Declaration, name.as_str().into()));
+            return Err((
+                Reason::Declaration,
+                hbs_schema::language::LocalizedText::raw(name.as_str().to_owned()),
+            ));
         }
     }
     Ok(())
@@ -180,7 +212,12 @@ pub(super) fn from_cell(raw: &str, ty: &ValueType, reg: &Registry) -> Result<Str
         ValueType::Bytes => format!("hex\"{raw}\""),
         _ => raw.to_owned(),
     };
-    let invalid = || (Reason::Params, raw.into());
+    let invalid = || {
+        (
+            Reason::Params,
+            hbs_schema::language::LocalizedText::raw(raw.to_owned()),
+        )
+    };
     if token.contains(['\n', '\r']) {
         return Err(invalid());
     }
@@ -213,7 +250,12 @@ pub(super) fn from_key(
     ty: &ValueType,
     reg: &Registry,
 ) -> Result<String, Problem> {
-    let invalid = || (Reason::Params, raw.into());
+    let invalid = || {
+        (
+            Reason::Params,
+            hbs_schema::language::LocalizedText::raw(raw.to_owned()),
+        )
+    };
     if !key.words.is_empty() {
         let (_, word) = key
             .words
@@ -239,7 +281,12 @@ pub(super) fn constant(
     ty: &ValueType,
     reg: &Registry,
 ) -> Result<String, Problem> {
-    let bad = || (Reason::Declaration, name.as_str().into());
+    let bad = || {
+        (
+            Reason::Declaration,
+            hbs_schema::language::LocalizedText::raw(name.as_str().to_owned()),
+        )
+    };
     let expr = hbs_catalog::hbt_value(value).ok_or_else(bad)?;
     crate::value::literal(
         &Spanned {
@@ -293,7 +340,12 @@ pub(super) fn to_cell(
     reg: &Registry,
 ) -> Result<String, Problem> {
     let raw = doc.text(expr.range).unwrap_or("");
-    let invalid = || (Reason::Params, raw.into());
+    let invalid = || {
+        (
+            Reason::Params,
+            hbs_schema::language::LocalizedText::raw(raw.to_owned()),
+        )
+    };
     let value = crate::value::literal(expr, ty, reg.units()).map_err(|_| invalid())?;
     match value {
         Value::Text(s) | Value::Path(s) => Ok(s),
@@ -321,8 +373,12 @@ pub(super) fn key_cell(
         let ValueExpr::Word(word) = &expr.value else {
             return Ok(None);
         };
-        crate::value::literal(expr, ty, reg.units())
-            .map_err(|_| (Reason::Params, word.as_str().into()))?;
+        crate::value::literal(expr, ty, reg.units()).map_err(|_| {
+            (
+                Reason::Params,
+                hbs_schema::language::LocalizedText::raw(word.as_str().to_owned()),
+            )
+        })?;
         let mut spellings = key.words.iter().filter(|(_, hbt)| hbt == word);
         return Ok(match (spellings.next(), spellings.next()) {
             (Some((spelling, _)), None) => Some(spelling.clone()),
@@ -331,8 +387,13 @@ pub(super) fn key_cell(
     }
     if let Some(unit) = key.unit {
         let raw = doc.text(expr.range).unwrap_or("");
-        let Value::Quantity(quantity) = crate::value::literal(expr, ty, reg.units())
-            .map_err(|_| (Reason::Params, raw.into()))?
+        let Value::Quantity(quantity) =
+            crate::value::literal(expr, ty, reg.units()).map_err(|_| {
+                (
+                    Reason::Params,
+                    hbs_schema::language::LocalizedText::raw(raw.to_owned()),
+                )
+            })?
         else {
             return Ok(None);
         };
@@ -408,7 +469,7 @@ impl Key {
 }
 
 pub(super) fn duration(expr: &Spanned<ValueExpr>, reg: &Registry) -> Result<u64, Problem> {
-    let bad = || (Reason::Timing, "ms".into());
+    let bad = || (Reason::Timing, hbs_schema::human_text!("ms", "ms"));
     let Value::Quantity(q) =
         crate::value::literal(expr, &ValueType::Quantity(Dimension::Duration), reg.units())
             .map_err(|_| bad())?
@@ -435,7 +496,13 @@ pub(super) fn declared(
     member: &Name,
     args: &[Argument],
 ) -> Result<(), Problem> {
-    let unresolved = |text: String| -> Problem { (Reason::Unresolved, text.into()) };
+    // The type id of the map, written by the map file: a spelling, one form in both languages.
+    let unresolved = |text: String| -> Problem {
+        (
+            Reason::Unresolved,
+            hbs_schema::human_text!("{text}", "{text}"),
+        )
+    };
     let device = reg
         .type_by_id(id)
         .ok_or_else(|| unresolved(id.to_string()))?;
@@ -489,16 +556,18 @@ pub(super) fn reverse_map<'a>(
         .collect();
     // No CSV command for the member: the line resolves, the packs map it to no CSV form
     // (package FU3-PLAN, J47). The detail names the role and the member, as the line does.
-    let (map, _) = candidates
-        .first()
-        .copied()
-        .ok_or_else(|| (Reason::Unmapped, mapped(role, member).into()))?;
+    let (map, _) = candidates.first().copied().ok_or_else(|| {
+        (
+            Reason::Unmapped,
+            hbs_schema::language::LocalizedText::raw(mapped(role, member)),
+        )
+    })?;
     if candidates.len() > 1 {
         // The entries may be of several packs' maps (ADR 0066): the detail names each one's pack.
         let packs: Vec<String> = candidates.iter().map(|(_, o)| o.label()).collect();
         return Err((
             Reason::Conflict,
-            format!("{member} · {}", packs.join(", ")).into(),
+            hbs_schema::human_text!("{0} · {1}", "{0} · {1}", member, packs.join(", ")),
         ));
     }
     reg.csv_commands()

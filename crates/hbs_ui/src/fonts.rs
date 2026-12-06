@@ -129,10 +129,7 @@ mod tests {
             for (layout, expected) in [(ui, "IBM Plex Sans KR"), (code, "D2Coding")] {
                 for line in layout.line_layouts() {
                     let line = &line.unwrapped_layout;
-                    assert_eq!(
-                        line.font_size,
-                        px(if expected == "D2Coding" { 15. } else { 12.25 })
-                    );
+                    assert_eq!(line.font_size, px(12.25));
                     assert!(!line.runs.is_empty());
                     for run in &line.runs {
                         assert_eq!(

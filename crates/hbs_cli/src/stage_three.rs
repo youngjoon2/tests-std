@@ -202,7 +202,13 @@ pub fn engine_stdio() -> Result<(Server, Events), CliError> {
         classify: crate::engine_control::classify,
         reserve: 1,
     })
-    .map_err(|error| crate::engine_control::failure(error.to_string()))
+    .map_err(|error| {
+        crate::engine_control::failure(hbs_schema::human_text!(
+            |lang| "could not open the control channel on stdio: {}",
+            "표준 입출력에 제어 통로를 열지 못함: {}",
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, &error.said())
+        ))
+    })
 }
 
 pub fn engine(
@@ -367,18 +373,18 @@ pub fn probe(
         return match result {
             Ok(code) => Ok(code),
             Err(_) => {
-                let detail = crate::presentation::label(
+                let detail = hbs_schema::human_text!(
                     "Probe: Unavailable (connection or input check failed)",
-                    "탐침: 쓸 수 없음(연결 또는 입력 확인 실패)",
+                    "탐침: 쓸 수 없음(연결 또는 입력 확인 실패)"
                 );
-                crate::text::say(err, detail);
+                crate::text::say(err, detail.text(crate::presentation::language()));
                 crate::text::say(
                     out,
                     crate::presentation::label("Probe exit code 2", "탐침 종료 코드 2"),
                 );
                 Err(CliError::MachineHost {
                     control: None,
-                    detail: detail.into(),
+                    detail,
                 })
             }
         };

@@ -29,7 +29,18 @@ pub(super) fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Projec
         let input =
             hbs_files::read_input_limited(&path, None, hbs_files::InputClass::Project.limits())
                 .map_err(|error| match error {
-                    hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
+                    hbs_files::InputError::Read { detail, .. } => bad(
+                        &path,
+                        hbs_schema::human_text!(
+                            |lang| "could not read file: {}",
+                            "파일을 읽지 못했다: {}",
+                            crate::presentation::raw_in(
+                                lang,
+                                crate::presentation::Raw::Os,
+                                &detail
+                            )
+                        ),
+                    ),
                     hbs_files::InputError::Limit { exceeded, .. } => {
                         bad(&path, super::limit_words(&exceeded))
                     }
@@ -333,17 +344,20 @@ fn enable_inner(
         )?;
     }
     for (name, file) in &pack.files {
-        line(out, format!("file {name} {}", file.digest.as_str()))?;
+        line(
+            out,
+            crate::console_format!("file {name} {}", "파일 {name} {}", file.digest.as_str()),
+        )?;
     }
     line(
         out,
-        crate::console_format!("Pack digest: {}", "팩 해시: {}", pack.digest.as_str()),
+        crate::console_format!("Pack digest: {}", "팩 다이제스트: {}", pack.digest.as_str()),
     )?;
     line(
         out,
         crate::presentation::label(
             "The digest excludes external code, the interpreter and physical equipment. No sandbox",
-            "해시 범위 밖: 외부 코드, 인터프리터, 실제 장비. 샌드박스 없음",
+            "다이제스트 범위 밖: 외부 코드, 인터프리터, 실제 장비. 샌드박스 없음",
         ),
     )?;
     if development {
@@ -351,7 +365,7 @@ fn enable_inner(
             out,
             crate::console_format!(
                 "{}: {} · the permission follows this folder's files as they change; it holds in this project only, and an unattended permit cannot use it",
-                "{}: {} · 이 폴더의 파일이 바뀌어도 허용이 이어진다. 이 프로젝트 안에서만 유효하고 무인 허가에는 쓸 수 없다",
+                "{}: {} · 이 폴더의 파일이 바뀌어도 허용이 이어진다. 이 프로젝트 안에서만 유효하고 무인 실행 허가에는 쓸 수 없다",
                 hbs_schema::language::StatusWord::InDevelopment
                     .text(crate::presentation::language()),
                 pack.found.folder.display()
@@ -369,7 +383,7 @@ fn enable_inner(
     out.flush().map_err(|error| {
         bad(
             &request.folder,
-            hbs_schema::human_text!("Output: {error}", "출력: {error}"),
+            super::os_words(hbs_schema::human_text!("Output", "출력"), &error),
         )
     })?;
     let mut confirmation = Vec::new();
@@ -379,7 +393,10 @@ fn enable_inner(
         .map_err(|error| {
             bad(
                 &request.folder,
-                hbs_schema::human_text!("Confirmation input: {error}", "확인 입력: {error}"),
+                super::os_words(
+                    hbs_schema::human_text!("Confirmation input", "확인 입력"),
+                    &error,
+                ),
             )
         })?;
     if confirmation.len() > 4096 || confirmation.last() != Some(&b'\n') {
@@ -464,7 +481,13 @@ fn given_folder(folder: &Path) -> Result<(), CliError> {
         Ok(metadata) if metadata.is_dir() => Ok(()),
         Ok(_) => Err(no_folder()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(no_folder()),
-        Err(error) => Err(bad(folder, error.to_string())),
+        Err(error) => Err(bad(
+            folder,
+            super::os_words(
+                hbs_schema::human_text!("Could not read the folder", "폴더를 읽지 못함"),
+                &error,
+            ),
+        )),
     }
 }
 
@@ -603,8 +626,9 @@ fn map_line(map: &hbs_catalog::CsvMapSummary) -> String {
         })
         .collect();
     let commands = map.commands;
+    let noun = crate::text::plural(commands, "command", "commands");
     let head = crate::console_format!(
-        "  CSV map: {commands} commands",
+        "  CSV map: {commands} {noun}",
         "  대응표: 명령 {commands}개"
     );
     if outside.is_empty() {

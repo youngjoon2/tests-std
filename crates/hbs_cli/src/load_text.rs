@@ -25,9 +25,6 @@ use crate::text;
 
 /// The request holds no test file (`TestCount { count: 0 }`, A0). A request of the command line
 /// always holds one (`parse_args` says `Missing` first).
-pub(crate) fn no_test_files() -> &'static str {
-    no_test_files_in(crate::presentation::language())
-}
 pub(crate) fn no_test_files_in(lang: hbs_schema::language::Language) -> &'static str {
     lang.label("hbs: no test files", "hbs: 테스트 파일이 없다")
 }
@@ -108,9 +105,10 @@ pub(crate) fn absolute_path_in(
 ) -> String {
     hbs_schema::human_format!(
         lang,
-        "hbs: {}: could not form an absolute path: {detail}",
-        "hbs: {}: 절대 경로로 만들지 못했다: {detail}",
-        path.display()
+        "hbs: {}: could not form an absolute path: {}",
+        "hbs: {}: 절대 경로로 만들지 못했다: {}",
+        path.display(),
+        crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
     )
 }
 
@@ -139,18 +137,16 @@ pub(crate) fn project_in(
         ),
         FindProjectError::Read { path, detail } => hbs_schema::human_format!(
             lang,
-            "hbs: {}: could not inspect project file: {detail}",
-            "hbs: {}: 프로젝트 파일인지 보지 못했다: {detail}",
-            path.display()
+            "hbs: {}: could not inspect project file: {}",
+            "hbs: {}: 프로젝트 파일인지 보지 못했다: {}",
+            path.display(),
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Os, detail)
         ),
     }
 }
 
 /// The test file at `other` is in another project than the first test file `first`, or one of
 /// the two is in none (`ProjectsDiffer`).
-pub(crate) fn projects_differ(first: &Path, other: &Path) -> String {
-    projects_differ_in(crate::presentation::language(), first, other)
-}
 pub(crate) fn projects_differ_in(
     lang: hbs_schema::language::Language,
     first: &Path,
@@ -183,7 +179,12 @@ pub(crate) fn chain_in(
         } => placed(
             path,
             excerpt.as_deref(),
-            &hbs_schema::human_format!(lang, "invalid TOML: {detail}", "TOML이 아니다: {detail}"),
+            &hbs_schema::human_format!(
+                lang,
+                "invalid TOML: {}",
+                "TOML이 아니다: {}",
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Parser, detail)
+            ),
         ),
         // `read_profile_chain` gives a file that is not UTF-8 as `NotText`, so the error of
         // `Toml` is always `Syntax` (`hbs_files.md` 17). Were it not, these are the words of a
@@ -248,12 +249,16 @@ pub(crate) fn chain_in(
                 "extends의 값이 프로필 이름이 아니다",
             ),
         ),
-        ChainError::LengthMismatch { expected, read } => hbs_schema::human_format!(
-            lang,
-            "hbs: {}: received {expected} digests for {read} files in the chain",
-            "hbs: {}: 다이제스트 {expected}개를 받았는데 사슬의 파일은 {read}개다",
-            dut.display()
-        ),
+        ChainError::LengthMismatch { expected, read } => {
+            let digests = text::plural(*expected, "digest", "digests");
+            let files = text::plural(*read, "file", "files");
+            hbs_schema::human_format!(
+                lang,
+                "hbs: {}: received {expected} {digests} for {read} {files} in the chain",
+                "hbs: {}: 다이제스트 {expected}개를 받았는데 사슬의 파일은 {read}개다",
+                dut.display()
+            )
+        }
     }
 }
 
@@ -271,7 +276,7 @@ pub(crate) fn procedure_path_in(
     hbs_schema::human_format!(
         lang,
         "hbs: {}:{}:{}: invalid procedure path {text}: expected a path relative to this file with / separators",
-        "hbs: {}:{}:{}: 절차 파일 경로 {text}를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
+        "hbs: {}:{}:{}: 쓸 수 없는 절차 파일 경로 {text}: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
         layer.display(),
         at.line,
         at.column
@@ -311,7 +316,7 @@ pub(crate) fn image_unread(detail: &str) -> String {
 
 /// The image path `text` of the profile is not a relative path the rule takes.
 pub(crate) fn image_path(text: &str) -> String {
-    crate::console_format!("Invalid path {text}", "경로 {text}를 쓸 수 없다")
+    crate::console_format!("Invalid path {text}", "쓸 수 없는 경로 {text}")
 }
 
 /// `image_segments` refused the bytes of the image.
@@ -502,7 +507,7 @@ pub(crate) fn registry_problem<'a>(
         ),
         RegistryProblem::TypePinUnsatisfied { name, major } => crate::console_format!(
             "hbs: type {}: no pack provides pinned major {major}",
-            "hbs: 타입 {}: 고정한 major {major}를 낸 팩이 없다",
+            "hbs: 타입 {}: 고정한 major를 낸 팩이 없다: {major}",
             name.as_str()
         ),
         RegistryProblem::Unit(problem) => unit_problem(problem),
@@ -521,16 +526,16 @@ pub(crate) fn registry_problem<'a>(
             let why = match &fault.cause {
                 ReleaseCause::Undeclared => crate::console_format!(
                     "Unpaired energize action {verb} is missing released_by",
-                    "동작 {verb}는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다"
+                    "{verb} 동작은 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다"
                 ),
                 ReleaseCause::NotTaken { release } => crate::console_format!(
                     "Action {verb} is not an unpaired energize action and cannot declare release action {}",
-                    "동작 {verb}는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 {}를 선언하지 않는다",
+                    "{verb} 동작은 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작을 선언하지 않는다: {}",
                     release.as_str()
                 ),
                 ReleaseCause::Unfit { release } => crate::console_format!(
                     "Release action {} for {verb} must be a parameterless de_energize action in the same group",
-                    "동작 {verb}의 놓는 동작 {}는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
+                    "{verb} 동작의 놓는 동작 {}: 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
                     release.as_str()
                 ),
             };
@@ -542,7 +547,7 @@ pub(crate) fn registry_problem<'a>(
         }
         RegistryProblem::DuplicateType { id, packs } => crate::console_format!(
             "hbs: type {id}: declared by multiple packs ({}). No declaration selected",
-            "hbs: 타입 {id}: 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
+            "hbs: 타입 {id}: 여러 팩이 함께 선언했다({}). 어느 쪽도 쓰지 않는다",
             names(packs)
         ),
         RegistryProblem::GroupNotDefinedOnce {
@@ -566,7 +571,7 @@ pub(crate) fn registry_problem<'a>(
         }
         RegistryProblem::DuplicateCommand { id, packs } => crate::console_format!(
             "hbs: command {}: declared by multiple packs ({}). No declaration selected",
-            "hbs: 명령 {}: 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
+            "hbs: 명령 {}: 여러 팩이 함께 선언했다({}). 어느 쪽도 쓰지 않는다",
             id.as_text(),
             names(packs)
         ),
@@ -599,8 +604,8 @@ fn place_problem(problem: &PlaceProblem) -> String {
             path,
             detail,
         } => crate::console_format!(
-            "hbs: pack location {}: {path}: could not read: {detail}",
-            "hbs: 팩 자리 {}: {path}: 읽지 못했다: {detail}",
+            "hbs: pack location {}: {path}: could not read: OS raw text: {detail}",
+            "hbs: 팩 자리 {}: {path}: 읽지 못했다: 운영체제 원문: {detail}",
             place.as_str()
         ),
         PlaceProblem::ManifestMissing { place, folder } => {
@@ -708,6 +713,8 @@ fn pack_problem<'a>(folder: &Path, problem: &'a PartProblem) -> ProblemLines<'a>
             "hbs: {}: 팩이 나열한 파일이 없다",
             pack_file(folder, file).display()
         ),
+        // The detail is the system's words or `hbs_files`' words of the input limit (in the
+        // console's language): which one, the problem does not say, so it stands unmarked.
         PartProblem::Unreadable { file, detail } => crate::console_format!(
             "hbs: {}: could not read file: {detail}",
             "hbs: {}: 파일을 읽지 못했다: {detail}",
@@ -755,12 +762,12 @@ fn unit_problem(problem: &UnitProblem) -> String {
         ),
         UnitProblem::SymbolTaken { symbol, packs } => crate::console_format!(
             "hbs: unit {symbol}: already exists or was declared by multiple packs ({}). No declaration selected",
-            "hbs: 단위 {symbol}: 이미 있거나 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
+            "hbs: 단위 {symbol}: 이미 있거나 여러 팩이 함께 선언했다({}). 어느 쪽도 쓰지 않는다",
             names(packs)
         ),
         UnitProblem::DimensionTaken { dimension, packs } => crate::console_format!(
             "hbs: dimension {}: already exists or was declared by multiple packs ({}). No declaration selected",
-            "hbs: 차원 {}: 이미 있거나 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
+            "hbs: 차원 {}: 이미 있거나 여러 팩이 함께 선언했다({}). 어느 쪽도 쓰지 않는다",
             dimension.as_str(),
             names(packs)
         ),
@@ -819,7 +826,7 @@ mod tests {
 
     use super::{
         ProblemLines, absolute_path, chain_in, excerpt_line, image, image_path, image_unread,
-        no_test_files, pack_file, procedure_path_in, project, projects_differ, refusal,
+        no_test_files_in, pack_file, procedure_path_in, project, projects_differ_in, refusal,
         refusal_spelling, registry_problem, role_type_ambiguous, role_type_missing, too_many_types,
         units, unknown_problem,
     };
@@ -872,7 +879,10 @@ mod tests {
     fn the_load_errors_have_the_words_of_20_9() {
         crate::presentation::korean_transcript();
         let test = Path::new(TEST);
-        assert_eq!(no_test_files(), "hbs: 테스트 파일이 없다");
+        assert_eq!(
+            no_test_files_in(hbs_schema::language::Language::Korean),
+            "hbs: 테스트 파일이 없다"
+        );
         assert_eq!(
             too_many_types(33),
             "hbs: 프로필의 역할이 쓰는 타입이 33개다. 시뮬레이터에 주는 것은 32개까지다"
@@ -894,7 +904,7 @@ mod tests {
         );
         assert_eq!(
             absolute_path(Path::new(""), "cannot make an empty path absolute"),
-            "hbs: : 절대 경로로 만들지 못했다: cannot make an empty path absolute"
+            "hbs: : 절대 경로로 만들지 못했다: 운영체제 원문: cannot make an empty path absolute"
         );
         assert_eq!(
             project(test, &FindProjectError::NotAbsolute),
@@ -913,10 +923,14 @@ mod tests {
                     detail: "access denied".to_owned(),
                 }
             ),
-            r"hbs: C:\프로젝트 폴더\hbstudio.toml: 프로젝트 파일인지 보지 못했다: access denied"
+            r"hbs: C:\프로젝트 폴더\hbstudio.toml: 프로젝트 파일인지 보지 못했다: 운영체제 원문: access denied"
         );
         assert_eq!(
-            projects_differ(test, Path::new(r"C:\다른 곳\b.hbt")),
+            projects_differ_in(
+                hbs_schema::language::Language::Korean,
+                test,
+                Path::new(r"C:\다른 곳\b.hbt")
+            ),
             format!(
                 r"hbs: C:\다른 곳\b.hbt: 테스트 파일의 프로젝트가 첫 테스트 파일 {TEST}의 것과 다르다"
             )
@@ -931,7 +945,7 @@ mod tests {
                 r"a\b.hbt"
             ),
             format!(
-                r"hbs: {ANCESTOR}:4:14: 절차 파일 경로 a\b.hbt를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다"
+                r"hbs: {ANCESTOR}:4:14: 쓸 수 없는 절차 파일 경로 a\b.hbt: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다"
             )
         );
     }
@@ -1159,7 +1173,9 @@ mod tests {
                 },
                 dut
             ),
-            format!("hbs: {ANCESTOR}:3:11: TOML이 아니다: expected `=`\n  3 | name \"ecu_a\"")
+            format!(
+                "hbs: {ANCESTOR}:3:11: TOML이 아니다: 해석기 원문: expected `=`\n  3 | name \"ecu_a\""
+            )
         );
         assert_eq!(
             chain(
@@ -1173,7 +1189,7 @@ mod tests {
                 },
                 dut
             ),
-            format!("hbs: {ANCESTOR}: TOML이 아니다: unexpected end")
+            format!("hbs: {ANCESTOR}: TOML이 아니다: 해석기 원문: unexpected end")
         );
         assert_eq!(
             chain(
@@ -1281,7 +1297,7 @@ mod tests {
                 }),
                 dut
             ),
-            format!("hbs: {ANCESTOR}: 파일을 읽지 못했다: not found")
+            format!("hbs: {ANCESTOR}: 파일을 읽지 못했다: 운영체제 원문: not found")
         );
     }
 
@@ -1303,7 +1319,7 @@ mod tests {
     fn the_facts_of_an_image_have_the_words_of_20_9() {
         crate::presentation::korean_transcript();
         assert_eq!(image_unread("access denied"), "읽지 못했다: access denied");
-        assert_eq!(image_path(r"..\a.elf"), r"경로 ..\a.elf를 쓸 수 없다");
+        assert_eq!(image_path(r"..\a.elf"), r"쓸 수 없는 경로 ..\a.elf");
         assert_eq!(image(&ImageError::Empty), "빈 파일");
         for (format, words) in [
             (ImageFormat::Elf, "ELF"),
@@ -1393,7 +1409,7 @@ mod tests {
                 path: r"C:\설치 폴더\packs".to_owned(),
                 detail: "not found".to_owned(),
             })),
-            r"hbs: 팩 자리 product: C:\설치 폴더\packs: 읽지 못했다: not found"
+            r"hbs: 팩 자리 product: C:\설치 폴더\packs: 읽지 못했다: 운영체제 원문: not found"
         );
         assert_eq!(
             line_of(RegistryProblem::Place(PlaceProblem::ManifestMissing {
@@ -1476,15 +1492,14 @@ mod tests {
     #[test]
     fn the_problems_of_a_pack_s_files_name_the_file_in_its_folder() {
         crate::presentation::korean_transcript();
-        let finding = Diagnostic {
-            translation: None,
-            severity: Severity::Error,
-            layer: Layer::Structure,
-            kind: DiagnosticKind("key-unknown"),
-            range: ByteRange { start: 0, end: 2 },
-            message: "the message".to_owned(),
-            data: DiagnosticData::None,
-        };
+        let finding = Diagnostic::raw(
+            Severity::Error,
+            Layer::Structure,
+            DiagnosticKind("key-unknown"),
+            ByteRange { start: 0, end: 2 },
+            "the message".to_owned(),
+            DiagnosticData::None,
+        );
         let manifest = pack(PartProblem::Manifest {
             diagnostics: vec![finding.clone()],
             text: "id = 3\n".to_owned(),
@@ -1520,7 +1535,9 @@ mod tests {
                 detail: "invalid key".to_owned(),
                 text: "a = 1\n가 = \n".to_owned(),
             })),
-            format!("hbs: {PACK}\\types\\x.type.toml:2:1: TOML이 아니다: invalid key\n  2 | 가 = ")
+            format!(
+                "hbs: {PACK}\\types\\x.type.toml:2:1: TOML이 아니다: 해석기 원문: invalid key\n  2 | 가 = "
+            )
         );
         assert_eq!(
             line_of(pack(PartProblem::NotToml {
@@ -1529,7 +1546,7 @@ mod tests {
                 detail: "invalid key".to_owned(),
                 text: "a\n".to_owned(),
             })),
-            format!("hbs: {PACK}\\types\\x.type.toml: TOML이 아니다: invalid key")
+            format!("hbs: {PACK}\\types\\x.type.toml: TOML이 아니다: 해석기 원문: invalid key")
         );
         assert_eq!(
             line_of(pack(PartProblem::NotText {
@@ -1593,7 +1610,7 @@ mod tests {
                     name: type_name("supply"),
                     major: 2,
                 },
-                "hbs: 타입 supply: 고정한 major 2를 낸 팩이 없다",
+                "hbs: 타입 supply: 고정한 major를 낸 팩이 없다: 2",
             ),
             (
                 RegistryProblem::TwinNoneOutsideProduct {
@@ -1608,7 +1625,7 @@ mod tests {
                     id: fan,
                     packs: vec![acme.clone(), other.clone()],
                 },
-                "hbs: 타입 acme.fan@1: 팩 acme, acme2가 함께 선언했다. 어느 쪽도 쓰지 않는다",
+                "hbs: 타입 acme.fan@1: 여러 팩이 함께 선언했다(acme, acme2). 어느 쪽도 쓰지 않는다",
             ),
             (
                 RegistryProblem::GroupNotDefinedOnce {
@@ -1633,7 +1650,7 @@ mod tests {
                     id: command("acme.warned"),
                     packs: vec![acme.clone(), other],
                 },
-                "hbs: 명령 acme.warned@1: 팩 acme, acme2가 함께 선언했다. 어느 쪽도 쓰지 않는다",
+                "hbs: 명령 acme.warned@1: 여러 팩이 함께 선언했다(acme, acme2). 어느 쪽도 쓰지 않는다",
             ),
             (
                 RegistryProblem::GroupRecursion {
@@ -1671,19 +1688,19 @@ mod tests {
         for (cause, words) in [
             (
                 ReleaseCause::Undeclared,
-                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다",
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: spin 동작은 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다",
             ),
             (
                 ReleaseCause::NotTaken {
                     release: name("stop"),
                 },
-                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 stop를 선언하지 않는다",
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: spin 동작은 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작을 선언하지 않는다: stop",
             ),
             (
                 ReleaseCause::Unfit {
                     release: name("stop"),
                 },
-                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin의 놓는 동작 stop는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: spin 동작의 놓는 동작 stop: 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
             ),
         ] {
             assert_eq!(line_of(release(cause)), words);
@@ -1722,14 +1739,14 @@ mod tests {
                     symbol: "rpm".to_owned(),
                     packs: vec![acme.clone(), type_name("beta")],
                 },
-                "hbs: 단위 rpm: 이미 있거나 팩 acme, beta가 함께 선언했다. 어느 쪽도 쓰지 않는다",
+                "hbs: 단위 rpm: 이미 있거나 여러 팩이 함께 선언했다(acme, beta). 어느 쪽도 쓰지 않는다",
             ),
             (
                 UnitProblem::DimensionTaken {
                     dimension: type_name("acme.speed"),
                     packs: vec![acme.clone()],
                 },
-                "hbs: 차원 acme.speed: 이미 있거나 팩 acme가 함께 선언했다. 어느 쪽도 쓰지 않는다",
+                "hbs: 차원 acme.speed: 이미 있거나 여러 팩이 함께 선언했다(acme). 어느 쪽도 쓰지 않는다",
             ),
             (
                 UnitProblem::BaseMissing {

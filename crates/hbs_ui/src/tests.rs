@@ -193,12 +193,14 @@ fn tab_order_shift_tab_focus_border_and_hidden_subtree_recovery() {
 fn actual_bounds_scale_at_12_16_24_while_border_stays_one_dip() {
     let mut f = Fixture::new();
     f.key("tab");
+    // The control height step, the mock's 0.75 rem text-button inset (review L26), the tight
+    // spacing step and the regular icon step.
     for (font, height, padding, gap, icon) in [
-        (12, 20.4, 6., 3., 12.),
-        (14, 23.8, 7., 3.5, 14.),
-        (16, 27.2, 8., 4., 16.),
-        (18, 30.6, 9., 4.5, 18.),
-        (24, 40.8, 12., 6., 24.),
+        (12, 21., 9., 3., 12.),
+        (14, 24., 10.5, 4., 14.),
+        (16, 27., 12., 5., 16.),
+        (18, 31., 13.5, 5., 18.),
+        (24, 41., 18., 7., 24.),
     ] {
         let appearance = f.appearance();
         f.cx.update(|_, cx| {

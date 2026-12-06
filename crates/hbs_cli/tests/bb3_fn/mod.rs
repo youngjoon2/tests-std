@@ -95,8 +95,8 @@ fn the_last_answer_the_engine_cannot_write_ends_it_with_2() {
         assert_eq!(ended.exit_code, Some(2), "{lang:?}: {stderr}");
         let cause = pick(
             lang,
-            "hbs: Engine control: Unavailable (Transport message: stdout · ".into(),
-            "hbs: 엔진 제어: 쓸 수 없음(통신 원문: stdout · ".into(),
+            "hbs: Engine control: Unavailable (Engine raw text: stdout · ".into(),
+            "hbs: 엔진 제어: 쓸 수 없음(엔진 원문: stdout · ".into(),
         );
         assert!(stderr.starts_with(&cause), "{lang:?}: {stderr}");
         // One fault, said once: the write's. Its excerpt is the answer it could not write, the
@@ -159,8 +159,8 @@ fn a_start_refused_before_its_folder_holds_nothing_at_the_end_of_the_input() {
             stderr,
             pick(
                 lang,
-                format!("hbs: tests/없는 테스트.hbt: could not read file: {gone}\n"),
-                format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: {gone}\n"),
+                format!("hbs: tests/없는 테스트.hbt: could not read file: OS raw text: {gone}\n"),
+                format!("hbs: tests/없는 테스트.hbt: 파일을 읽지 못했다: 운영체제 원문: {gone}\n"),
             ),
             "{lang:?}"
         );
@@ -218,9 +218,9 @@ fn a_last_line_cut_by_the_end_of_the_input_is_said_and_ends_with_0() {
             pick(
                 lang,
                 format!(
-                    "hbs: Engine control: Unavailable (Transport message: stdin · EOF before LF · {cut})\n"
+                    "hbs: Engine control: Unavailable (Engine raw text: stdin · EOF before LF · {cut})\n"
                 ),
-                format!("hbs: 엔진 제어: 쓸 수 없음(통신 원문: stdin · EOF before LF · {cut})\n"),
+                format!("hbs: 엔진 제어: 쓸 수 없음(엔진 원문: stdin · EOF before LF · {cut})\n"),
             ),
             "{lang:?}"
         );
@@ -243,8 +243,8 @@ fn a_control_line_that_is_not_utf8_is_said_in_hex_after_its_separator() {
         assert_eq!(ended.exit_code, Some(2), "{lang:?}: {stderr}");
         let head = pick(
             lang,
-            "hbs: Engine control: Unavailable (Transport message: decode JSON-RPC · ".into(),
-            "hbs: 엔진 제어: 쓸 수 없음(통신 원문: decode JSON-RPC · ".into(),
+            "hbs: Engine control: Unavailable (Engine raw text: decode JSON-RPC · ".into(),
+            "hbs: 엔진 제어: 쓸 수 없음(엔진 원문: decode JSON-RPC · ".into(),
         );
         assert!(stderr.starts_with(&head), "{lang:?}: {stderr}");
         assert!(stderr.ends_with(" · ff fe 41)\n"), "{lang:?}: {stderr}");
@@ -343,10 +343,10 @@ fn an_export_that_cannot_read_names_its_paths_as_given() {
             pick(
                 lang,
                 format!(
-                    "hbs export · runs\\nothere · runs\\nothere\\run.jsonl: could not read: {missing}\n"
+                    "hbs export · runs\\nothere · runs\\nothere\\run.jsonl: could not read: Engine raw text: {missing}\n"
                 ),
                 format!(
-                    "hbs export · runs\\nothere · runs\\nothere\\run.jsonl: 읽지 못했다: {missing}\n"
+                    "hbs export · runs\\nothere · runs\\nothere\\run.jsonl: 읽지 못했다: 엔진 원문: {missing}\n"
                 ),
             ),
             "{lang:?}"
@@ -358,10 +358,10 @@ fn an_export_that_cannot_read_names_its_paths_as_given() {
             pick(
                 lang,
                 format!(
-                    "hbs export · runs\\r · Input sha256:{hex}: runs\\inputs\\{hex}: could not read: {no_copy}\n"
+                    "hbs export · runs\\r · Input sha256:{hex}: runs\\inputs\\{hex}: could not read: Engine raw text: {no_copy}\n"
                 ),
                 format!(
-                    "hbs export · runs\\r · 입력 sha256:{hex} · runs\\inputs\\{hex}: 읽지 못했다: {no_copy}\n"
+                    "hbs export · runs\\r · 입력 sha256:{hex} · runs\\inputs\\{hex}: 읽지 못했다: 엔진 원문: {no_copy}\n"
                 ),
             ),
             "{lang:?}"

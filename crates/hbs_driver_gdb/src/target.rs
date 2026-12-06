@@ -1,8 +1,7 @@
 //! Target representation comes only from the declared opening parameters.
-use crate::backend::{failure, unsupported};
-use hbs_adapter::DeviceError;
+use crate::fault::{Fault, failure, kept_debug, unsupported};
 use hbs_bench::{DriverDecl, ParamSchema, TransportAddress};
-use hbs_schema::{Name, Value};
+use hbs_schema::{Name, Value, human_text, language::Language};
 use hbs_wire::{
     RawJson,
     device::{self, ErrorKind},
@@ -20,33 +19,50 @@ pub struct Target {
     pub symbols: Option<String>,
     pub machine: Option<u16>,
 }
-pub fn open(
-    request: &device::DeviceOpen,
-    driver: &DriverDecl,
-) -> Result<(Route, Target), DeviceError> {
+pub fn open(request: &device::DeviceOpen, driver: &DriverDecl) -> Result<(Route, Target), Fault> {
     if request.driver != driver.id.as_str() || request.unit.is_some() {
         return Err(failure(
             ErrorKind::Rejected,
-            "invalid debugger instance or unit",
+            human_text!(
+                "invalid debugger instance or unit",
+                "디버거 인스턴스나 유닛이 올바르지 않음"
+            ),
         ));
     }
     let route = if let Some(tunnel) = device::TunnelAddress::parse(&request.address) {
         Route::Tunnel(tunnel)
     } else {
-        let (scheme, rest) = request
-            .address
-            .split_once(':')
-            .ok_or_else(|| failure(ErrorKind::Rejected, "address has no transport"))?;
+        let (scheme, rest) = request.address.split_once(':').ok_or_else(|| {
+            failure(
+                ErrorKind::Rejected,
+                human_text!("address has no transport", "주소에 전송 없음"),
+            )
+        })?;
         if scheme != "tcp" {
-            return Err(unsupported("RSP requires the declared TCP transport"));
+            return Err(unsupported(human_text!(
+                "RSP requires the declared TCP transport",
+                "RSP에는 선언된 TCP 전송이 필요하다"
+            )));
         }
         Route::Tcp(
             TransportAddress::read(&hbs_bench::Address {
-                transport: Name::new(scheme)
-                    .ok_or_else(|| failure(ErrorKind::Rejected, "transport name"))?,
+                transport: Name::new(scheme).ok_or_else(|| {
+                    failure(
+                        ErrorKind::Rejected,
+                        human_text!("transport name", "전송 이름"),
+                    )
+                })?,
                 rest: rest.into(),
             })
-            .map_err(|e| failure(ErrorKind::Rejected, format!("address: {e:?}")))?,
+            .map_err(|e| {
+                failure(
+                    ErrorKind::Rejected,
+                    kept_debug(
+                        format!("address: {e:?}"),
+                        format!("주소: {}", e.description_in(Language::Korean)),
+                    ),
+                )
+            })?,
         )
     };
     let settings = values(Some(&request.settings), &driver.settings)?;
@@ -66,18 +82,27 @@ pub fn open(
                 config.big = Some(match n.as_str() {
                     "little" => false,
                     "big" => true,
-                    _ => return Err(unsupported("target byte order")),
+                    _ => {
+                        return Err(unsupported(human_text!(
+                            "target byte order",
+                            "타깃 바이트 순서"
+                        )));
+                    }
                 })
             }
             ("symbol_file", Value::Path(p)) if config.symbols.is_none() => config.symbols = Some(p),
             ("elf_machine", Value::Int(n)) if config.machine.is_none() => {
-                config.machine = Some(
-                    u16::try_from(n).map_err(|_| failure(ErrorKind::OutOfRange, "ELF machine"))?,
-                )
+                config.machine = Some(u16::try_from(n).map_err(|_| {
+                    failure(
+                        ErrorKind::OutOfRange,
+                        human_text!("ELF machine", "ELF 기계 번호"),
+                    )
+                })?)
             }
             _ => {
-                return Err(unsupported(format!(
-                    "unsupported or duplicate debugger setting {key}"
+                return Err(unsupported(human_text!(
+                    "unsupported or duplicate debugger setting {key}",
+                    "지원하지 않거나 겹친 디버거 설정: {key}"
                 )));
             }
         }
@@ -85,21 +110,32 @@ pub fn open(
     if config.symbols.is_some() && (config.big.is_none() || config.machine.is_none()) {
         return Err(failure(
             ErrorKind::Rejected,
-            "ELF symbols require the target's declared byte order and machine",
+            human_text!(
+                "ELF symbols require the target's declared byte order and machine",
+                "ELF 심벌에는 타깃의 선언된 바이트 순서와 기계 번호가 필요하다"
+            ),
         ));
     }
     Ok((route, config))
 }
-fn values(
-    raw: Option<&RawJson>,
-    schema: &[ParamSchema],
-) -> Result<Vec<(String, Value)>, DeviceError> {
+fn values(raw: Option<&RawJson>, schema: &[ParamSchema]) -> Result<Vec<(String, Value)>, Fault> {
     let pairs = raw
         .map(device::settings_from_wire)
         .transpose()
-        .map_err(|e| failure(ErrorKind::Rejected, format!("debugger settings: {e:?}")))?
+        .map_err(|e| {
+            failure(
+                ErrorKind::Rejected,
+                kept_debug(
+                    format!("debugger settings: {e:?}"),
+                    format!(
+                        "디버거 설정을 읽지 못함: {}",
+                        e.message_in(Language::Korean)
+                    ),
+                ),
+            )
+        })?
         .unwrap_or_default();
-    hbs_files::debugger_layout::settings(&pairs, schema)
+    hbs_files::debugger_layout::settings_paired(&pairs, schema)
         .map_err(|e| failure(ErrorKind::Rejected, e))
 }
 pub use hbs_adapter::debugger::{arg, names};

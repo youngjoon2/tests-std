@@ -77,6 +77,7 @@ fn design_word(keyword: Keyword) -> &'static str {
         Keyword::Let => "let",
         Keyword::Call => "call",
         Keyword::Start => "start",
+        Keyword::Update => "update",
         Keyword::Stop => "stop",
         Keyword::Attach => "attach",
         Keyword::Repeat => "repeat",
@@ -91,8 +92,8 @@ fn design_word(keyword: Keyword) -> &'static str {
 fn the_keywords_are_the_head_keywords_of_the_design_in_its_order() {
     // Design 6.2, the list of the keywords that start a line, word for word.
     let design = "hbt uses import group param test about id tags duts needs on watch setup \
-                  teardown step slot within expect then always never wait let call start stop \
-                  attach repeat for in ask operator";
+                  teardown step slot within expect then always never wait let call start \
+                  update stop attach repeat for in ask operator";
     let declared = [
         Keyword::Hbt,
         Keyword::Uses,
@@ -121,6 +122,8 @@ fn the_keywords_are_the_head_keywords_of_the_design_in_its_order() {
         Keyword::Let,
         Keyword::Call,
         Keyword::Start,
+        // ADR 0061 (P3-N1): a session's update after `start`.
+        Keyword::Update,
         Keyword::Stop,
         Keyword::Attach,
         Keyword::Repeat,
@@ -135,7 +138,7 @@ fn the_keywords_are_the_head_keywords_of_the_design_in_its_order() {
         .map(|keyword| design_word(*keyword))
         .collect();
     assert_eq!(words, design.split_whitespace().collect::<Vec<_>>());
-    assert_eq!(declared.len(), 33);
+    assert_eq!(declared.len(), 34);
 }
 
 #[test]

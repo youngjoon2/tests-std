@@ -195,7 +195,7 @@ fn the_trace32_template_is_refused_with_the_result_of_having_no_peer() {
         &mut Vec::new(),
     );
     let english = "example.t32_debugger: no independent conformance peer declared for the executable driver; its capabilities stay Declared: arming it on a bench needs a person's approval of unverified safety for the device, and no unattended permit takes it (HB-27)";
-    let korean = "example.t32_debugger: 실행 드라이버의 독립 적합성 상대 선언 없음. 능력 수준은 선언됨이고, 벤치에서 무장하려면 장비마다 확인하지 않은 안전을 사람이 승인해야 하며 무인 허가로는 무장되지 않는다(HB-27)";
+    let korean = "example.t32_debugger: 실행 드라이버의 독립 적합성 상대 선언 없음. 능력 수준은 선언됨이고, 벤치에서 무장하려면 장비마다 확인하지 않은 안전을 사람이 승인해야 하며 무인 실행 허가로는 무장되지 않는다(HB-27)";
     assert!(
         matches!(&result, Err(hbs_cli::CliError::Pack { detail, .. }) if detail.english == english && detail.korean == korean),
         "{result:?}"

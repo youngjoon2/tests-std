@@ -1756,6 +1756,29 @@ impl RunSettingsView {
         self.refresh(cx);
         Ok(())
     }
+    /// Turns the debug run on or off, as the row `디버그` does (package UXR-FLOW: the welcome
+    /// guide's step 디버그 opens the run settings with it on). Off also turns the pause on failure
+    /// off. The person still confirms the run.
+    pub fn set_debug(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.frame.debug == on || self.launch.read(cx).work.is_some() {
+            return;
+        }
+        let lang = self.appearance.read(cx).snapshot().language;
+        self.frame.debug = on;
+        if !on {
+            self.frame.pause_on_failure = false;
+        }
+        self.publish(
+            Choices {
+                lang,
+                debug: self.frame.debug,
+                pause_on_failure: self.frame.pause_on_failure,
+                ..(*self.choices).clone()
+            },
+            cx,
+        );
+        self.set_confirm(cx);
+    }
     pub fn select_target(
         &mut self,
         target: Target,
@@ -1943,7 +1966,7 @@ impl RunSettingsView {
                 .flex()
                 .size_full()
                 .items_center()
-                .gap(style.metrics.scaled_px(8.));
+                .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap));
             if start == 0 {
                 group = group.child(hbs_ui::painted_text(
                     lang.label("DUT profiles", "DUT 프로필"),
@@ -2485,9 +2508,9 @@ impl Render for RunSettingsView {
             .h((window
                 .viewport_size()
                 .height
-                .min(gpui::px(style.metrics.rem_pixels(44.)))
+                .min(gpui::px(style.metrics.rem_pixels(DIALOG_HEIGHT_REM)))
                 * 0.85
-                - gpui::px(style.metrics.rem_pixels(8.)))
+                - gpui::px(style.metrics.rem_pixels(DIALOG_CHROME_REM)))
             .max(gpui::px(style.metrics.row_height())))
             .min_h_0()
             .flex()
@@ -2578,16 +2601,22 @@ impl Render for RunSettingsView {
             .w(window
                 .viewport_size()
                 .width
-                .min(gpui::px(style.metrics.rem_pixels(48.))))
+                .min(gpui::px(style.metrics.rem_pixels(DIALOG_WIDTH_REM))))
             .max_w_full()
             .h(window
                 .viewport_size()
                 .height
-                .min(gpui::px(style.metrics.rem_pixels(44.)))
+                .min(gpui::px(style.metrics.rem_pixels(DIALOG_HEIGHT_REM)))
                 * 0.85)
             .into_any_element()
     }
 }
+
+/// The run settings dialog's greatest width and height in rem, and the room its header and
+/// footer take from the height: dialog sizes, not spacing steps.
+const DIALOG_WIDTH_REM: f32 = 48.;
+const DIALOG_HEIGHT_REM: f32 = 44.;
+const DIALOG_CHROME_REM: f32 = 8.;
 
 #[cfg(test)]
 mod confirm_words {

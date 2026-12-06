@@ -366,6 +366,7 @@ impl Table {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
+        let focused = self.focus.contains_focused(window, cx);
         self.frame.borrow_mut().constructed_rows += range.len();
         range
             .map(|row| {
@@ -406,7 +407,7 @@ impl Table {
                             |_, _, _| {},
                             move |bounds, _, window, _| {
                                 if selected {
-                                    style.paint_selected_row_outline(bounds, window);
+                                    style.paint_selected_row_outline(bounds, focused, window);
                                 }
                                 painted.borrow_mut().rows.push((row, bounds));
                             },
@@ -552,11 +553,7 @@ impl Render for Table {
                 .size_full(),
             );
         let body = if self.row_count == 0 {
-            body.flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.color(Token::TextMuted))
-                .child(self.empty_label.clone())
+            body.child(style.empty_state(self.empty_label.clone()))
         } else {
             body.child(
                 uniform_list("table-rows", self.row_count, cx.processor(Self::rows))

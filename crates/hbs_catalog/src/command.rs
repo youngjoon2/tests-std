@@ -151,14 +151,54 @@ pub enum GroupCommandError {
 }
 
 /// The member commands of a type: one per verb, in `verbs` order, then one per reading, in
-/// `readings` order (`hbs_catalog.md` 23.5). Pure and total.
+/// `readings` order (`hbs_catalog.md` 23.5), then one per session, in `resources.sessions` order
+/// (contract change P3-C1: a session is a member `start <role>.` names, of
+/// [`CommandKind::Member`] with `reading` false, and the search looks at its name, title and
+/// help). Pure and total.
 pub fn member_commands(kind: &DeviceType) -> Vec<CommandDef> {
     let verbs = kind.verbs.iter().map(|verb| verb_command(kind, verb));
     let readings = kind
         .readings
         .iter()
         .map(|reading| reading_command(kind, reading));
-    verbs.chain(readings).collect()
+    let sessions = kind
+        .resources
+        .sessions
+        .iter()
+        .map(|session| session_command(kind, session));
+    verbs.chain(readings).chain(sessions).collect()
+}
+
+fn session_command(kind: &DeviceType, session: &crate::session::Session) -> CommandDef {
+    CommandDef {
+        id: member_id(kind, &session.name),
+        kind: CommandKind::Member {
+            type_id: kind.id.clone(),
+            member: session.name.clone(),
+            reading: false,
+        },
+        origin: CommandOrigin::Type(kind.id.clone()),
+        title: session.title.clone(),
+        help: session.help.clone(),
+        params: session.params.clone(),
+        needs_groups: session.group.iter().cloned().collect(),
+        timing: None,
+        typical: None,
+        poll_period: session.poll_period,
+        effects: Effects::Declared(vec![session.effect]),
+        pair: None,
+        outputs: session
+            .fields
+            .iter()
+            .map(|field| Output {
+                name: field.field.name.clone(),
+                value_type: field.field.value_type.clone(),
+                unit: field.field.unit.clone(),
+                origin: Some(field.origin),
+                class: Some(ReadingClass::Level),
+            })
+            .collect(),
+    }
 }
 
 /// The definition of a group of a project command file or of a DUT procedure file, with the

@@ -19,6 +19,8 @@ use hbs_rpc::{
     DevicePolicy, EVENT_CAPACITY, EndReason, Event, Events, Id, Intake, Message, MessageKind,
     Outcome, RawValue, Server,
 };
+use hbs_schema::human_text;
+use hbs_schema::language::LocalizedText;
 use hbs_wire::device::{MessageClass, Method};
 use std::collections::VecDeque;
 use std::io::Write;
@@ -37,9 +39,10 @@ use crate::text;
 /// `hbs.exe` keeps one exchange outstanding, so it writes no request while it waits.
 const HELD_MAX: usize = EVENT_CAPACITY;
 
-/// Why serving ended other than cleanly (`hbs_sim.md` section 23, exit code 1).
+/// Why serving ended other than cleanly (`hbs_sim.md` section 23, exit code 1), in both
+/// languages; the stderr line carries the English ([`text::on_console`]).
 #[derive(Debug)]
-pub struct TransportFailure(pub String);
+pub struct TransportFailure(pub LocalizedText);
 
 /// The intake class of a received message (`hbs_sim.md` 20, 20.1): the request `device.safe`
 /// is urgent and every other request is normal (also a method outside bundles A and B, which
@@ -144,10 +147,17 @@ pub fn serve(
         let reply = session
             .answer(&request.method, request.params.as_deref())
             .map_err(|Broken(detail)| {
-                TransportFailure(format!(
-                    "no answer to request {:?} can be written: {detail}",
-                    request.id
-                ))
+                TransportFailure(LocalizedText {
+                    english: format!(
+                        "no answer to request {:?} can be written: {}",
+                        request.id, detail.english
+                    ),
+                    korean: format!(
+                        "요청 id {}에 쓸 수 있는 답 없음: {}",
+                        id_spelling(&request.id),
+                        detail.korean
+                    ),
+                })
             })?;
         journal.fault(&request.id, &request.method, reply.fault);
         match reply.fault {
@@ -197,21 +207,34 @@ fn send_reply(
         let receipt = server
             .notify(Method::DeviceEvent.as_str(), Some(&message.params))
             .map_err(|error| {
-                TransportFailure(format!("a stream message cannot be queued: {error}"))
+                TransportFailure(human_text!(
+                    "a stream message cannot be queued: {error}",
+                    "스트림 메시지를 큐에 넣을 수 없음 · 엔진 원문: {error}"
+                ))
             })?;
         block_on(receipt).map_err(|error| {
-            TransportFailure(format!("a stream message cannot be written: {error}"))
+            TransportFailure(human_text!(
+                "a stream message cannot be written: {error}",
+                "스트림 메시지를 쓸 수 없음 · 엔진 원문: {error}"
+            ))
         })?;
     }
     let outcome = match &reply.answer {
         Answer::Result(body) => Outcome::Result(body),
         Answer::Error(body) => Outcome::Error(body),
     };
-    let receipt = server
-        .respond(id, outcome)
-        .map_err(|error| TransportFailure(format!("the answer cannot be queued: {error}")))?;
-    block_on(receipt)
-        .map_err(|error| TransportFailure(format!("the answer cannot be written: {error}")))?;
+    let receipt = server.respond(id, outcome).map_err(|error| {
+        TransportFailure(human_text!(
+            "the answer cannot be queued: {error}",
+            "답을 큐에 넣을 수 없음 · 엔진 원문: {error}"
+        ))
+    })?;
+    block_on(receipt).map_err(|error| {
+        TransportFailure(human_text!(
+            "the answer cannot be written: {error}",
+            "답을 쓸 수 없음 · 엔진 원문: {error}"
+        ))
+    })?;
     Ok(if reply.ends_session {
         After::Shutdown
     } else {
@@ -234,11 +257,18 @@ fn wait_for_credit(
         match take(events, session, journal)? {
             Taken::Request(request) => {
                 if held.len() == HELD_MAX {
-                    return Err(TransportFailure(format!(
-                        "more than {HELD_MAX} requests came while a stream message waited for \
-                         credit; request {:?} is not taken",
-                        request.id
-                    )));
+                    return Err(TransportFailure(LocalizedText {
+                        english: format!(
+                            "more than {HELD_MAX} requests came while a stream message waited \
+                             for credit; request {:?} is not taken",
+                            request.id
+                        ),
+                        korean: format!(
+                            "스트림 메시지가 credit 대기 중에 요청이 {HELD_MAX}개를 넘게 옴. \
+                             받지 않은 요청 id {}",
+                            id_spelling(&request.id)
+                        ),
+                    }));
                 }
                 held.push_back(request);
             }
@@ -258,10 +288,10 @@ fn take(
     journal: &mut Journal,
 ) -> Result<Taken, TransportFailure> {
     let Some(event) = block_on(events.next()) else {
-        return Err(TransportFailure(
-            "the event stream ended without an end reason (the receive queue overflowed)"
-                .to_owned(),
-        ));
+        return Err(TransportFailure(human_text!(
+            "the event stream ended without an end reason (the receive queue overflowed)",
+            "사건 스트림이 끝난 까닭 없이 끝남(받는 큐가 넘침)"
+        )));
     };
     match event {
         Event::Message(message) => match &message.kind {
@@ -276,54 +306,110 @@ fn take(
             MessageKind::Notification { method } => match Method::parse(method) {
                 Some(Method::DeviceCredit) => {
                     if let Err(why) = session.credit(message.field("params")) {
-                        note(&format!("a device.credit is not taken: {why}"));
+                        say(&human_text!(
+                            |lang| "a device.credit is not taken: {}",
+                            "받지 않은 device.credit: {}",
+                            why.text(lang)
+                        ));
                     }
                 }
                 Some(Method::DeviceCancel) => {
                     if let Err(why) = session.cancel(message.field("params")) {
-                        note(&format!("a device.cancel is not taken: {why}"));
+                        say(&human_text!(
+                            |lang| "a device.cancel is not taken: {}",
+                            "받지 않은 device.cancel: {}",
+                            why.text(lang)
+                        ));
                     }
                 }
                 // JSON-RPC answers no notification.
-                _ => note(&format!("a notification {method} is not answered")),
+                _ => say(&human_text!(
+                    "a notification {method} is not answered",
+                    "답하지 않는 알림: {method}"
+                )),
             },
             MessageKind::Response { id, .. } => {
-                note(&format!(
-                    "a response {id:?} pairs with no request of this host"
-                ));
+                say(&LocalizedText {
+                    english: format!("a response {id:?} pairs with no request of this host"),
+                    korean: format!("이 호스트의 요청과 짝이 없는 응답: id {}", id_spelling(id)),
+                });
             }
         },
-        Event::Fault(error) => note(&format!("a line is not taken: {error}")),
-        Event::Dropped(count) => note(&format!(
-            "dropped {} notifications and {} malformed lines{}",
-            count.messages,
-            count.faults,
-            if count.overflowed {
-                " (lower bounds)"
-            } else {
-                ""
-            }
+        Event::Fault(error) => say(&human_text!(
+            "a line is not taken: {error}",
+            "받지 않은 줄 · 엔진 원문: {error}"
         )),
+        Event::Dropped(count) => say(&dropped(count.messages, count.faults, count.overflowed)),
         // A launched child's stderr; the served side has none.
         Event::Stderr(_) | Event::StderrDropped(_) => {
-            note("an event of a launched child's stderr is not expected here");
+            say(&human_text!(
+                "an event of a launched child's stderr is not expected here",
+                "띄운 자식의 stderr 사건은 여기서 기대하지 않음"
+            ));
         }
         Event::Ended(EndReason::InputClosed) => return Ok(Taken::InputEnd),
         Event::Ended(reason) => {
-            return Err(TransportFailure(format!(
-                "the connection ended: {}",
-                end_reason(&reason)
+            return Err(TransportFailure(human_text!(
+                |lang| "the connection ended: {}",
+                "연결이 끝남: {}",
+                end_reason(&reason).text(lang)
             )));
         }
     }
     Ok(Taken::Handled)
 }
 
-fn end_reason(reason: &EndReason) -> String {
-    match reason {
+/// The line of the lines `hbs_rpc` dropped: one notification, two malformed lines (singular at
+/// 1, `ux.md` 13.3), and whether the counts are lower bounds.
+fn dropped(messages: u64, faults: u64, overflowed: bool) -> LocalizedText {
+    let notifications = if messages == 1 {
+        "notification"
+    } else {
+        "notifications"
+    };
+    let lines = if faults == 1 { "line" } else { "lines" };
+    let (lower, lower_korean) = if overflowed {
+        (" (lower bounds)", " (하한)")
+    } else {
+        ("", "")
+    };
+    human_text!(
+        "dropped {messages} {notifications} and {faults} malformed {lines}{lower}",
+        "알림 {messages}개와 잘못된 줄 {faults}개를 버림{lower_korean}"
+    )
+}
+
+/// Why the connection ended. The English is the text it had before the texts were paired
+/// (the fault's own text, or the reason's `Debug` text); the Korean says the reason in words
+/// and gives the fault's text of `hbs_rpc` after its raw marker.
+fn end_reason(reason: &EndReason) -> LocalizedText {
+    let korean = match reason {
+        EndReason::Fault(error) => format!("엔진 원문: {error}"),
+        EndReason::StdoutClosed => "표준 출력이 닫힘".to_owned(),
+        EndReason::OwnerDropped => "연결을 가진 쪽이 사라짐".to_owned(),
+        EndReason::InputClosed => "표준 입력이 끝남".to_owned(),
+    };
+    let english = match reason {
         EndReason::Fault(error) => error.to_string(),
         other => format!("{other:?}"),
+    };
+    LocalizedText { english, korean }
+}
+
+/// A request id as its JSON spelling (a text in quotes, a number, `null`), for the Korean of a
+/// line that names it; the English keeps the `Debug` text it had.
+fn id_spelling(id: &Id) -> String {
+    match id {
+        Id::String(text) => format!("\"{text}\""),
+        Id::Number(number) => number.clone(),
+        Id::Null => "null".to_owned(),
     }
+}
+
+/// [`note`] of a paired text: its English half ([`text::on_console`]), since the host reads no
+/// language setting (section 24).
+pub fn say(text: &LocalizedText) {
+    note(text::on_console(text));
 }
 
 /// One line on stderr. The texts come from elsewhere and may hold line breaks; each is written
@@ -335,4 +421,41 @@ pub fn note(text: &str) {
         "hbs-sim: {}",
         text::one_line(text)
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use hbs_rpc::{EndReason, Id};
+
+    use super::{dropped, end_reason, id_spelling};
+    use crate::text::check::no_english_prose;
+
+    /// The count line says one in the singular and the Korean counts in its own words; the end
+    /// reasons this host names are said in Korean words, not as their `Debug` text, and their
+    /// English is the `Debug` text it was. The slips: `1 notifications`, the English count line
+    /// in the Korean, `StdoutClosed` in the Korean, the English end reason changed.
+    #[test]
+    fn the_count_line_and_the_end_reasons_are_said_in_both_languages() {
+        let one = dropped(1, 1, false);
+        assert_eq!(one.english, "dropped 1 notification and 1 malformed line");
+        let more = dropped(2, 0, true);
+        assert_eq!(
+            more.english,
+            "dropped 2 notifications and 0 malformed lines (lower bounds)"
+        );
+        assert_eq!(more.korean, "알림 2개와 잘못된 줄 0개를 버림 (하한)");
+        for reason in [
+            EndReason::StdoutClosed,
+            EndReason::OwnerDropped,
+            EndReason::InputClosed,
+        ] {
+            let text = end_reason(&reason);
+            assert_eq!(text.english, format!("{reason:?}"));
+            no_english_prose(&text.korean);
+        }
+        no_english_prose(&one.korean);
+        assert_eq!(id_spelling(&Id::String("a".to_owned())), "\"a\"");
+        assert_eq!(id_spelling(&Id::Number("7".to_owned())), "7");
+        assert_eq!(id_spelling(&Id::Null), "null");
+    }
 }

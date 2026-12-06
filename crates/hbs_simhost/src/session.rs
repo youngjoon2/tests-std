@@ -38,7 +38,8 @@ mod eof;
 
 use hbs_catalog::{DeviceType, ReadingClass};
 use hbs_rpc::RawValue;
-use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable};
+use hbs_schema::language::LocalizedText;
+use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable, human_text};
 use hbs_sim::{FaultKind, FaultPlan, SimError, TwinReply, TwinValue, World};
 use hbs_wire::device::{
     Body, Cancel, Close, Credit, DeviceOpen, DeviceOpened, Direction, Empty, Endpoint, ErrorData,
@@ -145,16 +146,16 @@ enum Refusal {
     Unsupported,
     /// `unsupported` with the reason: the subscription of a derived event reading, which no
     /// twin produces (S2-C decisions 48 item 4, H50). The text is not part of the contract and
-    /// it is never empty.
-    UnsupportedBecause(String),
+    /// it is never empty. A pair; the answer carries its English ([`text::on_wire`]).
+    UnsupportedBecause(LocalizedText),
     OutOfRange,
     /// Every other refusal. The text says what was not taken; it is not part of the contract
-    /// and it is never empty.
-    Rejected(String),
+    /// and it is never empty. A pair; the answer carries its English ([`text::on_wire`]).
+    Rejected(LocalizedText),
     /// The session cannot go on after the world has changed: an item or a message has no wire
     /// form (H32), or the answer cannot be written (H51). No answer is written; serving ends as
     /// a broken transport.
-    Broken(String),
+    Broken(LocalizedText),
 }
 
 /// The answer to one request.
@@ -178,7 +179,7 @@ pub struct Reply {
 }
 
 /// The session cannot go on: no answer can be written (section 23, exit code 1).
-pub struct Broken(pub String);
+pub struct Broken(pub LocalizedText);
 
 /// The state of one session (`hbs_sim.md` sections 21 and 21.2).
 pub struct Session {
@@ -257,10 +258,13 @@ impl Session {
             // A refused call leaves the world as it was (`hbs_sim.md` 9, guarantee 5), so it
             // produced no item; one would have to go before the answer (V2), which an error
             // answer may not have. The session does not hide it.
-            Err(_) if self.streams.has_pending() => Err(Broken(format!(
-                "a refused {} produced events",
-                method.as_str()
-            ))),
+            Err(_) if self.streams.has_pending() => {
+                let method = method.as_str();
+                Err(Broken(human_text!(
+                    "a refused {method} produced events",
+                    "거부한 요청 {method}에서 사건이 나옴"
+                )))
+            }
             Err(refusal) => {
                 let mut reply = error_reply(refusal)?;
                 reply.fault = self.fault;
@@ -274,7 +278,7 @@ impl Session {
         Ok(self)
     }
 
-    pub fn cancel(&mut self, params: Option<&RawValue>) -> Result<(), String> {
+    pub fn cancel(&mut self, params: Option<&RawValue>) -> Result<(), LocalizedText> {
         let _: Cancel = read_body(params)?;
         Ok(())
     }
@@ -288,7 +292,7 @@ impl Session {
     /// The notification `device.credit` (21.2): adds its credit to its live subscription. `Err`
     /// says why it was not taken (params that do not read, a member this version does not
     /// know, a subscription that is not live, a sum above `u64`); then nothing changed (H25).
-    pub fn credit(&mut self, params: Option<&RawValue>) -> Result<(), String> {
+    pub fn credit(&mut self, params: Option<&RawValue>) -> Result<(), LocalizedText> {
         let request: Credit = read_body(params)?;
         self.streams
             .add_credit(&request.subscription, request.credit)
@@ -330,15 +334,17 @@ impl Session {
     /// at. Nothing changes.
     fn initialize(&self, request: Initialize) -> Result<Box<RawValue>, Refusal> {
         if request.protocol != PROTOCOL {
-            return Err(rejected(format!(
-                "protocol {} is not protocol {PROTOCOL}",
-                request.protocol
+            let given = request.protocol;
+            return Err(rejected(human_text!(
+                "protocol {given} is not protocol {PROTOCOL}",
+                "받지 않는 프로토콜 {given}: 이 호스트의 프로토콜은 {PROTOCOL}"
             )));
         }
         if request.manifest_sha256 != self.manifest {
-            return Err(rejected(format!(
-                "the registry digest {} is not the digest of this session's type files, {}",
-                request.manifest_sha256, self.manifest
+            let (given, own) = (&request.manifest_sha256, &self.manifest);
+            return Err(rejected(human_text!(
+                "the registry digest {given} is not the digest of this session's type files, {own}",
+                "이 세션의 타입 파일과 다른 레지스트리 다이제스트 {given}, 이 세션의 다이제스트 {own}"
             )));
         }
         encode(&Initialized {
@@ -362,63 +368,84 @@ impl Session {
             .iter()
             .position(|role| role.name.as_str() == request.instance)
         else {
-            return Err(rejected(format!(
-                "instance {} is not a role of the DUT profile",
-                request.instance
+            let instance = &request.instance;
+            return Err(rejected(human_text!(
+                "instance {instance} is not a role of the DUT profile",
+                "DUT 프로필의 역할이 아닌 인스턴스: {instance}"
             )));
         };
         if self.opened[role] {
-            return Err(rejected(format!(
-                "role {} was already opened in this session",
-                request.instance
+            let instance = &request.instance;
+            return Err(rejected(human_text!(
+                "role {instance} was already opened in this session",
+                "이 세션에서 이미 연 역할: {instance}"
             )));
         }
         if request.driver != DRIVER {
-            return Err(rejected(format!(
-                "driver {} is not the simulator's driver {DRIVER}",
-                request.driver
+            let driver = &request.driver;
+            return Err(rejected(human_text!(
+                "driver {driver} is not the simulator's driver {DRIVER}",
+                "받지 않는 드라이버 {driver}: 시뮬레이터의 드라이버는 {DRIVER}"
             )));
         }
         let address = format!("{DRIVER}:{}", request.instance);
         if request.address != address {
-            return Err(rejected(format!(
-                "address {} is not {address}",
-                request.address
+            let given = &request.address;
+            return Err(rejected(human_text!(
+                "address {given} is not {address}",
+                "받지 않는 주소 {given}: 기대한 주소는 {address}"
             )));
         }
         if !is_empty_object(&request.settings) {
-            return Err(rejected("settings are not the empty object"));
+            return Err(rejected(human_text!(
+                "settings are not the empty object",
+                "`settings` 값이 빈 객체가 아님"
+            )));
         }
         if request.mode != Known::Known(OpenMode::Normal) {
-            return Err(rejected(format!(
-                "mode {} is not {}",
+            let (given, normal) = (
                 spelling(&request.mode, OpenMode::as_str),
-                OpenMode::Normal.as_str()
+                OpenMode::Normal.as_str(),
+            );
+            return Err(rejected(human_text!(
+                "mode {given} is not {normal}",
+                "받지 않는 모드 {given}: 기대한 모드는 {normal}"
             )));
         }
         if request.unit.is_some() {
-            return Err(rejected("a unit is given; a simulated role has none"));
+            return Err(rejected(human_text!(
+                "a unit is given; a simulated role has none",
+                "`unit` 값이 있음(시뮬레이션하는 역할에는 없음)"
+            )));
         }
         if request.target.is_some() {
-            return Err(rejected("a target is given; a simulated role has none"));
+            return Err(rejected(human_text!(
+                "a target is given; a simulated role has none",
+                "`target` 값이 있음(시뮬레이션하는 역할에는 없음)"
+            )));
         }
         let Some(after) = self.next_device.checked_add(1) else {
-            return Err(rejected("no device number is left"));
+            return Err(rejected(human_text!(
+                "no device number is left",
+                "남은 장치 번호 없음"
+            )));
         };
         let device = format!("d{}", self.next_device);
         let session_role = &self.roles[role];
         let declared = self.world.opened(&session_role.name).map_err(|error| {
-            rejected(format!(
-                "the world has no open answer for role {}: {}",
+            rejected(human_text!(
+                |lang| "the world has no open answer for role {}: {}",
+                "세계에 역할 {}의 열기 답 없음: {}",
                 session_role.name.as_str(),
-                text::sim_error(&error)
+                text::sim_error(&error).text(lang)
             ))
         })?;
         let ratings = ratings_to_wire(&declared.rating).map_err(|error| {
-            rejected(format!(
-                "the ratings the twin of role {} declares cannot be written: {}",
+            rejected(human_text!(
+                |lang| "the ratings the twin of role {} declares cannot be written: {}",
+                "역할 {}의 쌍둥이가 선언한 정격을 쓸 수 없음: {}",
                 session_role.name.as_str(),
-                text::wire_error(&error)
+                text::wire_error(&error).text(lang)
             ))
         })?;
         // The one channel of a type without channels is named by the endpoint id (H39); the
@@ -429,10 +456,10 @@ impl Session {
             vec![ENDPOINT.to_owned()]
         };
         let [channel] = channels.as_slice() else {
-            return Err(rejected(format!(
-                "the twin of role {} names {} channels; a simulated device has one",
-                session_role.name.as_str(),
-                channels.len()
+            let (role, count) = (session_role.name.as_str(), channels.len());
+            return Err(rejected(human_text!(
+                "the twin of role {role} names {count} channels; a simulated device has one",
+                "역할 {role}의 쌍둥이가 채널 {count}개를 적음(시뮬레이션 장치의 채널은 하나)"
             )));
         };
         let channel = channel.clone();
@@ -481,23 +508,26 @@ impl Session {
         for (index, entry) in request.plan.iter().enumerate() {
             let place = index + 1;
             if entry.endpoint != ENDPOINT {
-                return Err(rejected(format!(
-                    "plan entry {place}: endpoint {} is not {ENDPOINT}",
-                    entry.endpoint
+                let given = &entry.endpoint;
+                return Err(rejected(human_text!(
+                    "plan entry {place}: endpoint {given} is not {ENDPOINT}",
+                    "계획 항목 {place}: 받지 않는 끝점 {given}, 기대한 끝점은 {ENDPOINT}"
                 )));
             }
             if entry.channel != device.channel {
-                return Err(rejected(format!(
-                    "plan entry {place}: channel {} is not {}, the channel of device {}",
-                    entry.channel, device.channel, request.device
+                let (given, own, id) = (&entry.channel, &device.channel, &request.device);
+                return Err(rejected(human_text!(
+                    "plan entry {place}: channel {given} is not {own}, the channel of device {id}",
+                    "계획 항목 {place}: 받지 않는 채널 {given}, 장치 {id}의 채널은 {own}"
                 )));
             }
             let Some(target) =
                 Name::new(&entry.target).filter(|target| device_type.verb(target).is_some())
             else {
-                return Err(rejected(format!(
-                    "plan entry {place}: {} is not a verb of {}",
-                    entry.target, device_type.id
+                let (target, type_id) = (&entry.target, &device_type.id);
+                return Err(rejected(human_text!(
+                    "plan entry {place}: {target} is not a verb of {type_id}",
+                    "계획 항목 {place}: {type_id}의 동작이 아닌 이름 {target}"
                 )));
             };
             entries.push(StoredEntry {
@@ -526,37 +556,44 @@ impl Session {
     fn invoke(&mut self, request: Invoke) -> Result<Box<RawValue>, Refusal> {
         let device = open_device(&self.devices, &request.device)?;
         if request.endpoint != ENDPOINT {
-            return Err(rejected(format!(
-                "endpoint {} is not {ENDPOINT}",
-                request.endpoint
-            )));
+            return Err(wrong_endpoint(&request.endpoint));
         }
         check_channel(request.channel.as_deref(), device, &request.device)?;
         let Some(member) = Name::new(&request.verb) else {
-            return Err(rejected(format!("{} is not a name", request.verb)));
+            let verb = &request.verb;
+            return Err(rejected(human_text!(
+                "{verb} is not a name",
+                "이름이 아님: {verb}"
+            )));
         };
         let role = &self.roles[device.role];
         let device_type = &role.device_type;
         // A verb's arguments and a reading's query arguments are read by one rule (`hbs_sim.md`
         // 5.5 item 1, contract 24): each is a parameter of the member, read against its type.
         // A stage-1 reading has no parameter, so an argument to it is refused as before.
-        let (kind, params) = if let Some(verb) = device_type.verb(&member) {
-            ("verb", &verb.params)
+        let (kind, kind_korean, params) = if let Some(verb) = device_type.verb(&member) {
+            ("verb", "동작", &verb.params)
         } else if let Some(reading) = device_type.reading(&member) {
-            ("reading", &reading.params)
+            ("reading", "읽기", &reading.params)
         } else {
             return Err(Refusal::Unsupported);
         };
         let mut args = Vec::with_capacity(request.args.len());
         for (name, raw) in &request.args {
             let Some(param) = params.iter().find(|param| param.name.as_str() == name) else {
-                return Err(rejected(format!(
-                    "{name} is not a parameter of {kind} {}",
-                    member.as_str()
+                let member = member.as_str();
+                return Err(rejected(human_text!(
+                    "{name} is not a parameter of {kind} {member}",
+                    "{kind_korean} {member}에 선언되지 않은 인자: {name}"
                 )));
             };
             let value = arg_from_wire(raw, &param.value_type, &self.units).map_err(|fault| {
-                rejected(format!("argument {name}: {}", text::value_fault(&fault)))
+                rejected(human_text!(
+                    |lang| "argument {}: {}",
+                    "인자 {}: {}",
+                    name,
+                    text::value_fault(&fault).text(lang)
+                ))
             })?;
             args.push((param.name.clone(), value));
         }
@@ -599,16 +636,20 @@ impl Session {
                 values: Vec::new(),
             }),
             Ok(TwinReply::Unsupported) => Err(Refusal::Unsupported),
-            Ok(TwinReply::Rejected { detail }) => {
-                Err(rejected(format!("the twin refuses the call: {detail}")))
-            }
+            Ok(TwinReply::Rejected { detail }) => Err(rejected(human_text!(
+                |lang| "the twin refuses the call: {}",
+                "쌍둥이가 호출을 거부함: {}",
+                detail.text(lang)
+            ))),
             // An answer a later contract adds (`TwinReply` is `#[non_exhaustive]`).
-            Ok(_) => Err(rejected(
+            Ok(_) => Err(rejected(human_text!(
                 "the twin gave an answer this version of the simulator host cannot carry",
-            )),
-            Err(error) => Err(rejected(format!(
-                "the world has no answer: {}",
-                text::sim_error(&error)
+                "이 버전의 시뮬레이터 호스트가 실을 수 없는 쌍둥이의 답"
+            ))),
+            Err(error) => Err(rejected(human_text!(
+                |lang| "the world has no answer: {}",
+                "세계에 답이 없음: {}",
+                text::sim_error(&error).text(lang)
             ))),
         }
     }
@@ -626,9 +667,10 @@ impl Session {
     fn safe(&mut self, request: Safe) -> Result<Box<RawValue>, Refusal> {
         let device = open_device(&self.devices, &request.device)?;
         let Some(plan) = &device.plan else {
-            return Err(rejected(format!(
-                "device {} has no stored safe plan",
-                request.device
+            let id = &request.device;
+            return Err(rejected(human_text!(
+                "device {id} has no stored safe plan",
+                "저장된 안전 계획이 없는 장치: {id}"
             )));
         };
         let role = self.roles[device.role].name.clone();
@@ -653,7 +695,7 @@ impl Session {
                     commanded: reason.is_none(),
                     reason: reason.map(|(kind, detail)| hbs_wire::device::SafeReason {
                         kind: Known::Known(kind),
-                        detail: Some(detail),
+                        detail: Some(text::on_wire(detail)),
                     }),
                     endpoint: ENDPOINT.to_owned(),
                     channel: channel.clone(),
@@ -709,10 +751,12 @@ impl Session {
         let mut passed = 0;
         while let Some(at) = self.world.next_event_time(to) {
             if passed == MAX_ADVANCE_STEPS {
-                return Err(rejected(format!(
-                    "more than {MAX_ADVANCE_STEPS} change instants come before {} ns; the first \
-                     beyond the bound is at {} ns, and an advance to a time before it is taken",
-                    to.0, at.0
+                let (to, at) = (to.0, at.0);
+                return Err(rejected(human_text!(
+                    "more than {MAX_ADVANCE_STEPS} change instants come before {to} ns; the first \
+                     beyond the bound is at {at} ns, and an advance to a time before it is taken",
+                    "끝 시각 {to} ns 전에 바뀜 시각이 {MAX_ADVANCE_STEPS}개를 넘게 온다. 상한을 \
+                     넘는 첫 바뀜 시각은 {at} ns에 있고, 그보다 앞선 시각까지의 진행은 받는다"
                 )));
             }
             passed += 1;
@@ -740,10 +784,7 @@ impl Session {
     fn subscribe(&mut self, request: Subscribe) -> Result<Box<RawValue>, Refusal> {
         let device = open_device(&self.devices, &request.device)?;
         if request.endpoint != ENDPOINT {
-            return Err(rejected(format!(
-                "endpoint {} is not {ENDPOINT}",
-                request.endpoint
-            )));
+            return Err(wrong_endpoint(&request.endpoint));
         }
         check_channel(request.channel.as_deref(), device, &request.device)?;
         let role = &self.roles[device.role];
@@ -752,14 +793,17 @@ impl Session {
         };
         let got = receives(&role.device_type, &stream)?;
         if let Some(existing) = self.streams.live_on(&request.device, &stream) {
-            return Err(rejected(format!(
-                "stream {} of {} already has subscription {existing}",
-                stream.as_str(),
-                request.device
+            let (stream, device) = (stream.as_str(), &request.device);
+            return Err(rejected(human_text!(
+                "stream {stream} of {device} already has subscription {existing}",
+                "장치 {device}의 스트림 {stream}에 이미 있는 구독: {existing}"
             )));
         }
         let Some(id) = self.streams.next_id() else {
-            return Err(rejected("no subscription number is left"));
+            return Err(rejected(human_text!(
+                "no subscription number is left",
+                "남은 구독 번호 없음"
+            )));
         };
         let body = encode(&Subscribed {
             subscription: id.clone(),
@@ -783,9 +827,10 @@ impl Session {
     /// (0 when none was) and [now, now] on clock `virtual` (B11, B14).
     fn mark(&mut self, request: Mark) -> Result<Box<RawValue>, Refusal> {
         let Some(mark_seq) = self.streams.last_seq(&request.subscription) else {
-            return Err(rejected(format!(
-                "subscription {} is not live",
-                request.subscription
+            let id = &request.subscription;
+            return Err(rejected(human_text!(
+                "subscription {id} is not live",
+                "살아 있지 않은 구독: {id}"
             )));
         };
         let now = self.world.now();
@@ -811,17 +856,26 @@ impl Session {
 /// (`1`, or `twin` for a type without channels); a missing or another channel is refused (21.2,
 /// H23).
 fn check_channel(channel: Option<&str>, device: &OpenDevice, id: &str) -> Result<(), Refusal> {
+    let own = &device.channel;
     match channel {
-        Some(channel) if channel == device.channel => Ok(()),
-        Some(channel) => Err(rejected(format!(
-            "channel {channel} is not {}, the channel of device {id}",
-            device.channel
+        Some(channel) if channel == own => Ok(()),
+        Some(channel) => Err(rejected(human_text!(
+            "channel {channel} is not {own}, the channel of device {id}",
+            "받지 않는 채널 {channel}: 장치 {id}의 채널은 {own}"
         ))),
-        None => Err(rejected(format!(
-            "no channel is given; it is {}",
-            device.channel
+        None => Err(rejected(human_text!(
+            "no channel is given; it is {own}",
+            "채널 없음(장치의 채널은 {own})"
         ))),
     }
+}
+
+/// The refusal of an endpoint that is not the one endpoint of every opened device.
+fn wrong_endpoint(endpoint: &str) -> Refusal {
+    rejected(human_text!(
+        "endpoint {endpoint} is not {ENDPOINT}",
+        "받지 않는 끝점 {endpoint}: 기대한 끝점은 {ENDPOINT}"
+    ))
 }
 
 /// What a subscription of `stream` on a device of `device_type` receives: an event reading
@@ -836,12 +890,12 @@ fn receives(device_type: &DeviceType, stream: &Name) -> Result<Option<(Name, Ori
             return Err(Refusal::Unsupported);
         }
         if let Some(derived) = &reading.derived {
-            return Err(Refusal::UnsupportedBecause(format!(
-                "{} is a derived event reading of {}, computed from {} by the engine; no twin \
-                 produces it, so it cannot be simulated in this stage",
-                stream.as_str(),
-                device_type.id,
-                derived.from.as_str()
+            let (stream, type_id, from) = (stream.as_str(), &device_type.id, derived.from.as_str());
+            return Err(Refusal::UnsupportedBecause(human_text!(
+                "{stream} is a derived event reading of {type_id}, computed from {from} by the \
+                 engine; no twin produces it, so it cannot be simulated in this stage",
+                "{type_id}의 파생 사건 읽기 {stream}: 엔진이 {from}에서 계산하고 쌍둥이는 내지 \
+                 않아 이 단계에서 시뮬레이션할 수 없다"
             )));
         }
         return Ok(Some((reading.name.clone(), reading.origin)));
@@ -865,10 +919,11 @@ fn receives(device_type: &DeviceType, stream: &Name) -> Result<Option<(Name, Ori
 
 /// The refusal of a `sim.advance` the world did not take.
 fn advance_refused(to: Nanos, error: &SimError) -> Refusal {
-    rejected(format!(
-        "the world cannot advance to {} ns: {}",
+    rejected(human_text!(
+        |lang| "the world cannot advance to {} ns: {}",
+        "세계가 {} ns까지 나아갈 수 없음: {}",
         to.0,
-        text::sim_error(error)
+        text::sim_error(error).text(lang)
     ))
 }
 
@@ -881,7 +936,10 @@ fn open_device<'a>(
 }
 
 fn not_open(id: &str) -> Refusal {
-    rejected(format!("device {id} is not open"))
+    rejected(human_text!(
+        "device {id} is not open",
+        "열리지 않은 장치: {id}"
+    ))
 }
 
 /// Reads `params` as the body of the method. A request without `params`, a body that does not
@@ -892,16 +950,25 @@ fn read<T: Body>(params: Option<&RawValue>) -> Result<T, Refusal> {
 }
 
 /// [`read`], with the text of what was not taken.
-fn read_body<T: Body>(params: Option<&RawValue>) -> Result<T, String> {
+fn read_body<T: Body>(params: Option<&RawValue>) -> Result<T, LocalizedText> {
     let Some(params) = params else {
-        return Err("the message has no params".to_owned());
+        return Err(human_text!(
+            "the message has no params",
+            "메시지에 `params` 없음"
+        ));
     };
-    let received = T::decode(params)
-        .map_err(|error| format!("the params cannot be read: {}", text::wire_error(&error)))?;
+    let received = T::decode(params).map_err(|error| {
+        human_text!(
+            |lang| "the params cannot be read: {}",
+            "`params` 읽지 못함: {}",
+            text::wire_error(&error).text(lang)
+        )
+    })?;
     if !received.unknown_fields.is_empty() {
-        return Err(format!(
-            "the params hold members this version does not know: {}",
-            received.unknown_fields.join(", ")
+        let unknown = received.unknown_fields.join(", ");
+        return Err(human_text!(
+            "the params hold members this version does not know: {unknown}",
+            "`params` 안의 이 버전이 모르는 멤버: {unknown}"
         ));
     }
     Ok(received.value)
@@ -912,9 +979,10 @@ fn read_body<T: Body>(params: Option<&RawValue>) -> Result<T, String> {
 /// changes nothing).
 fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
     body.encode().map_err(|error| {
-        rejected(format!(
-            "the answer cannot be written: {}",
-            text::wire_error(&error)
+        rejected(human_text!(
+            |lang| "the answer cannot be written: {}",
+            "답을 쓸 수 없음: {}",
+            text::wire_error(&error).text(lang)
         ))
     })
 }
@@ -924,9 +992,10 @@ fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
 /// (H51): an error answer would say that nothing changed, and the change is not undone.
 fn encode_after_change<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
     body.encode().map_err(|error| {
-        Refusal::Broken(format!(
-            "the answer cannot be written after the world changed: {}",
-            text::wire_error(&error)
+        Refusal::Broken(human_text!(
+            |lang| "the answer cannot be written after the world changed: {}",
+            "세계가 바뀐 뒤 답을 쓸 수 없음: {}",
+            text::wire_error(&error).text(lang)
         ))
     })
 }
@@ -934,7 +1003,10 @@ fn encode_after_change<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
 /// The values of a `Done` answer in their wire form (`hbs_wire.md` 4 "답할 값"): each at
 /// [now, now] on clock `virtual`, in the order the world gave them. `Err` says which value has
 /// no wire form.
-fn out_values(values: Vec<TwinValue>, now: Nanos) -> Result<Vec<(String, ValueOut)>, String> {
+fn out_values(
+    values: Vec<TwinValue>,
+    now: Nanos,
+) -> Result<Vec<(String, ValueOut)>, LocalizedText> {
     let at = TimeInterval {
         earliest: Some(now),
         latest: now,
@@ -943,10 +1015,11 @@ fn out_values(values: Vec<TwinValue>, now: Nanos) -> Result<Vec<(String, ValueOu
     for value in values {
         let wire = value_out_to_wire(&value.value, value.origin, at, ClockName::Virtual).map_err(
             |error| {
-                format!(
-                    "the value of field {} cannot be written: {}",
+                human_text!(
+                    |lang| "the value of field {} cannot be written: {}",
+                    "필드 {}의 값을 쓸 수 없음: {}",
                     value.name.as_str(),
-                    text::wire_error(&error)
+                    text::wire_error(&error).text(lang)
                 )
             },
         )?;
@@ -958,16 +1031,21 @@ fn out_values(values: Vec<TwinValue>, now: Nanos) -> Result<Vec<(String, ValueOu
 /// The error answer for a refusal: the code and the message of its kind, and a `detail`
 /// only for `rejected` (`hbs_sim.md` section 22). The detail is bounded
 /// ([`text::bounded_detail`]): it may repeat a request text as long as a line, and the answer
-/// must still fit the line limit so that the request gets it (section 25, guarantee 2). No
-/// message comes before an error answer.
+/// must still fit the line limit so that the request gets it (section 25, guarantee 2). The
+/// detail is the English half of the refusal's words ([`text::on_wire`]). No message comes
+/// before an error answer.
 fn error_reply(refusal: Refusal) -> Result<Reply, Broken> {
     let (kind, detail) = match refusal {
         Refusal::Unsupported => (ErrorKind::Unsupported, None),
-        Refusal::UnsupportedBecause(detail) => {
-            (ErrorKind::Unsupported, Some(text::bounded_detail(detail)))
-        }
+        Refusal::UnsupportedBecause(detail) => (
+            ErrorKind::Unsupported,
+            Some(text::bounded_detail(text::on_wire(detail))),
+        ),
         Refusal::OutOfRange => (ErrorKind::OutOfRange, None),
-        Refusal::Rejected(detail) => (ErrorKind::Rejected, Some(text::bounded_detail(detail))),
+        Refusal::Rejected(detail) => (
+            ErrorKind::Rejected,
+            Some(text::bounded_detail(text::on_wire(detail))),
+        ),
         Refusal::Broken(detail) => return Err(Broken(detail)),
     };
     let body = ErrorObject {
@@ -980,9 +1058,10 @@ fn error_reply(refusal: Refusal) -> Result<Reply, Broken> {
     }
     .encode()
     .map_err(|error| {
-        Broken(format!(
-            "the error object cannot be written: {}",
-            text::wire_error(&error)
+        Broken(human_text!(
+            |lang| "the error object cannot be written: {}",
+            "오류 객체를 쓸 수 없음: {}",
+            text::wire_error(&error).text(lang)
         ))
     })?;
     Ok(Reply {
@@ -993,8 +1072,8 @@ fn error_reply(refusal: Refusal) -> Result<Reply, Broken> {
     })
 }
 
-fn rejected(detail: impl Into<String>) -> Refusal {
-    Refusal::Rejected(detail.into())
+fn rejected(detail: LocalizedText) -> Refusal {
+    Refusal::Rejected(detail)
 }
 
 /// Whether an opaque member is the empty JSON object (white space between the braces taken).
@@ -1014,5 +1093,59 @@ fn spelling<T>(known: &Known<T>, as_str: impl Fn(&T) -> &'static str) -> String 
     match known {
         Known::Known(value) => as_str(value).to_owned(),
         Known::Unrecognized(text) => text.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hbs_rpc::RawValue;
+    use hbs_schema::language::LocalizedText;
+    use hbs_wire::device::{Body, Credit, ErrorObject};
+
+    use super::{Answer, Refusal, error_reply, not_open, read_body, wrong_endpoint};
+    use crate::text::check::no_english_prose;
+
+    fn words(refusal: Refusal) -> LocalizedText {
+        match refusal {
+            Refusal::Rejected(text) | Refusal::UnsupportedBecause(text) | Refusal::Broken(text) => {
+                text
+            }
+            Refusal::Unsupported | Refusal::OutOfRange => panic!("a refusal without words"),
+        }
+    }
+
+    /// The refusals of a request in both languages, from the real reads and checks: params that
+    /// are absent or not an object, a device that is not open, another endpoint. The Korean has
+    /// no English prose outside its spellings; the English is the `detail` the wire carried
+    /// before, and the error answer carries exactly the English half. The slips: a Korean
+    /// template left as the English sentence, the Korean half sent on the wire, an English text
+    /// changed on its way to the pair.
+    #[test]
+    fn a_refusal_says_why_in_both_languages_and_the_wire_carries_the_english() {
+        let not_object = RawValue::from_string("[]".to_owned()).unwrap();
+        let cases = [
+            (
+                read_body::<Credit>(None).err().unwrap(),
+                "the message has no params",
+            ),
+            (
+                read_body::<Credit>(Some(&not_object)).err().unwrap(),
+                "the params cannot be read: not one JSON object",
+            ),
+            (words(not_open("d9")), "device d9 is not open"),
+            (words(wrong_endpoint("raw")), "endpoint raw is not twin"),
+        ];
+        for (text, english) in cases {
+            assert_eq!(text.english, english);
+            no_english_prose(&text.korean);
+            let Ok(reply) = error_reply(Refusal::Rejected(text)) else {
+                panic!("no error answer");
+            };
+            let Answer::Error(body) = reply.answer else {
+                panic!("a result for a refusal");
+            };
+            let error = ErrorObject::decode(&body).unwrap().value;
+            assert_eq!(error.data.detail.as_deref(), Some(english));
+        }
     }
 }

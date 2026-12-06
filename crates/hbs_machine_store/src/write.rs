@@ -3,7 +3,7 @@
 
 use hbs_bench::Version;
 use hbs_catalog::PackPlace;
-use hbs_schema::{Name, TypeName};
+use hbs_schema::{Name, TypeName, language::Phrase};
 
 use crate::codec::Data;
 use crate::format::FileKind;
@@ -92,7 +92,7 @@ impl MachineStore {
                 return Err(conflict(
                     &self.root,
                     FileKind::Trust,
-                    "pack admission changed",
+                    Phrase::new("pack admission changed", "팩 허용이 바뀌었다"),
                 ));
             };
             record.entries.remove(i);
@@ -195,7 +195,7 @@ impl MachineStore {
                 return Err(conflict(
                     &self.root,
                     FileKind::Permits,
-                    "permit id already exists",
+                    Phrase::new("permit id already exists", "같은 id의 허가가 이미 있다"),
                 ));
             }
             entries.push(permit);
@@ -271,7 +271,10 @@ impl MachineStore {
                 return Err(conflict(
                     &self.root,
                     FileKind::Energize,
-                    "unconfirmed bus open at this address",
+                    Phrase::new(
+                        "unconfirmed bus open at this address",
+                        "이 주소에 확인되지 않은 버스 열기가 있다",
+                    ),
                 ));
             }
             opens.push(intent);
@@ -288,7 +291,10 @@ impl MachineStore {
                 conflict(
                     &self.root,
                     FileKind::Energize,
-                    "unconfirmed bus open changed before settlement",
+                    Phrase::new(
+                        "unconfirmed bus open changed before settlement",
+                        "확인되지 않은 버스 열기가 정리 전에 바뀌었다",
+                    ),
                 )
             })?;
             opens.remove(index);
@@ -307,7 +313,10 @@ impl MachineStore {
             return Err(conflict(
                 &self.root,
                 FileKind::Energize,
-                "an energize intention requires its current safety plan",
+                Phrase::new(
+                    "an energize intention requires its current safety plan",
+                    "통전 의도에는 지금의 안전 계획이 필요하다",
+                ),
             ));
         }
         transaction(&self.root, FileKind::Energize, |data| {
@@ -322,7 +331,10 @@ impl MachineStore {
                     return Err(conflict(
                         &self.root,
                         FileKind::Energize,
-                        "another owner has an unresolved intention",
+                        Phrase::new(
+                            "another owner has an unresolved intention",
+                            "다른 소유자에게 풀리지 않은 의도가 있다",
+                        ),
                     ));
                 }
                 if let (Some(previous), Some(next)) = (&existing.recovery, &recovery)
@@ -340,7 +352,10 @@ impl MachineStore {
                     return Err(conflict(
                         &self.root,
                         FileKind::Energize,
-                        "conflicting safety plan for an unresolved channel",
+                        Phrase::new(
+                            "conflicting safety plan for an unresolved channel",
+                            "풀리지 않은 채널의 안전 계획이 서로 다르다",
+                        ),
                     ));
                 }
                 existing.recovery = recovery;
@@ -395,7 +410,10 @@ impl MachineStore {
                 return Err(conflict(
                     &self.root,
                     FileKind::Energize,
-                    "settlement does not match the intention owner",
+                    Phrase::new(
+                        "settlement does not match the intention owner",
+                        "정리가 의도의 소유자와 맞지 않는다",
+                    ),
                 ));
             }
             entries.retain(|entry| entry.channel != *channel || entry.intent != intent);

@@ -1,4 +1,5 @@
 use super::*;
+use hbs_schema::human_text;
 use hbs_schema::{Dimension, Quantity, QuantityParseError};
 
 impl Reader<'_> {
@@ -30,7 +31,7 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::WordUnknown,
                         entry.value.range,
-                        "unknown framing kind",
+                        human_text!("unknown framing kind", "모르는 프레이밍 종류"),
                     );
                     return None;
                 }
@@ -43,7 +44,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::ValueOutOfRange,
                     entry.value.range,
-                    "terminator needs 1..8 ASCII bytes",
+                    human_text!(
+                        "terminator needs 1..8 ASCII bytes",
+                        "`terminator` 값에는 ASCII 1..8바이트가 필요함"
+                    ),
                 );
                 return None;
             }
@@ -73,7 +77,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::TemplateType,
                 exchange.reply.range,
-                "error-drain reply must be fixed text",
+                human_text!(
+                    "error-drain reply must be fixed text",
+                    "`error_drain`의 답은 고정 글이어야 함"
+                ),
             );
         }
         let checksum = table
@@ -86,7 +93,7 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::WordUnknown,
                         entry.value.range,
-                        "unknown checksum",
+                        human_text!("unknown checksum", "모르는 체크섬"),
                     );
                     None
                 }
@@ -107,7 +114,10 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::KeyConflict,
                         entry.key_range,
-                        "key is not allowed for this framing",
+                        human_text!(
+                            "key is not allowed for this framing",
+                            "이 프레이밍에서 쓸 수 없는 키"
+                        ),
                     );
                 }
             }
@@ -119,7 +129,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyMissing,
                     table.range,
-                    "line framing needs terminator",
+                    human_text!(
+                        "line framing needs terminator",
+                        "줄 프레이밍에는 `terminator` 키가 필요함"
+                    ),
                 );
             }
             if kind == FramingKind::Slcan
@@ -129,7 +142,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     end.range,
-                    "SLCAN requires a single CR terminator",
+                    human_text!(
+                        "SLCAN requires a single CR terminator",
+                        "SLCAN의 `terminator` 값은 CR 하나여야 함"
+                    ),
                 );
             }
             if kind == FramingKind::ModbusRtu
@@ -139,7 +155,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     entry.key_range,
-                    "Modbus RTU uses CRC16 Modbus",
+                    human_text!(
+                        "Modbus RTU uses CRC16 Modbus",
+                        "Modbus RTU에서 쓰는 체크섬: `crc16_modbus`"
+                    ),
                 );
             }
         }
@@ -165,7 +184,14 @@ impl Reader<'_> {
                 } else {
                     DescriptorKind::ValueType
                 };
-                self.add(kind, value.range, "expected a declared duration quantity");
+                self.add(
+                    kind,
+                    value.range,
+                    human_text!(
+                        "expected a declared duration quantity",
+                        "선언된 단위로 적은 시간의 양 필요"
+                    ),
+                );
                 return None;
             }
         };
@@ -173,7 +199,7 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::ValueType,
                 value.range,
-                "expected duration dimension",
+                human_text!("expected duration dimension", "시간 차원의 양 필요"),
             );
             return None;
         }
@@ -183,7 +209,14 @@ impl Reader<'_> {
                 range: value.range,
             }),
             _ => {
-                self.add(DescriptorKind::ValueOutOfRange, value.range, "duration must fit whole nonnegative nanoseconds; reply timeout must be positive");
+                self.add(
+                    DescriptorKind::ValueOutOfRange,
+                    value.range,
+                    human_text!(
+                        "duration must fit whole nonnegative nanoseconds; reply timeout must be positive",
+                        "시간은 0 이상의 정수 나노초로 나타낼 수 있어야 한다. `reply_timeout` 값은 0보다 커야 한다"
+                    ),
+                );
                 None
             }
         }
@@ -212,7 +245,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::ValueOutOfRange,
                 channels.count.range,
-                "channel count must be within the device limit and first + count must fit u32",
+                human_text!(
+                    "channel count must be within the device limit and first + count must fit u32",
+                    "채널 수는 장비당 한도 안이어야 하고 `first + count` 값은 `u32` 범위 안이어야 한다"
+                ),
             );
         }
         Some(channels)
@@ -244,7 +280,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::WordUnknown,
                     entry.value.range,
-                    "transport must be tcp, serial or hid",
+                    human_text!(
+                        "transport must be tcp, serial or hid",
+                        "전송은 `tcp`, `serial`, `hid` 가운데 하나여야 함"
+                    ),
                 );
                 return None;
             }
@@ -275,14 +314,20 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     entry.key_range,
-                    "setting does not belong to the declared transport",
+                    human_text!(
+                        "setting does not belong to the declared transport",
+                        "선언한 전송에 속하지 않는 설정"
+                    ),
                 );
             }
             if !correct {
                 self.add(
                     DescriptorKind::ValueType,
                     entry.value.range,
-                    "transport constant has the wrong value type",
+                    human_text!(
+                        "transport constant has the wrong value type",
+                        "전송 상수의 값 종류가 맞지 않음"
+                    ),
                 );
                 continue;
             }
@@ -345,7 +390,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::ValueType,
                 entry.value.range,
-                "open effects needs an array",
+                human_text!(
+                    "open effects needs an array",
+                    "`open_effects` 키에는 배열이 필요함"
+                ),
             );
             return Vec::new();
         };
@@ -363,7 +411,7 @@ impl Reader<'_> {
                     self.add(
                         DescriptorKind::WordUnknown,
                         value.range,
-                        "unknown open effect",
+                        human_text!("unknown open effect", "모르는 열기 효과"),
                     );
                     continue;
                 }
@@ -372,7 +420,7 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     value.range,
-                    "repeated open effect",
+                    human_text!("repeated open effect", "두 번 적은 열기 효과"),
                 );
             }
             result.push(Spanned {

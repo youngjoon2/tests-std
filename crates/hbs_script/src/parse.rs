@@ -376,7 +376,9 @@ impl<'d> Reader<'d> {
     fn takes_arguments(&self, parent: Option<usize>) -> bool {
         matches!(
             parent.map(|node| &self.pending[node].kind),
-            Some(NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_))
+            Some(
+                NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) | NodeKind::Update(_)
+            )
         )
     }
 
@@ -558,7 +560,12 @@ impl<'d> Reader<'d> {
             NodeKind::Within(_) => {
                 let attached = matches!(
                     parent_kind,
-                    Some(NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_))
+                    Some(
+                        NodeKind::Action(_)
+                            | NodeKind::Call(_)
+                            | NodeKind::Start(_)
+                            | NodeKind::Update(_)
+                    )
                 );
                 let before = match parent {
                     Some(node) => self.pending[node].children.last(),
@@ -572,6 +579,7 @@ impl<'d> Reader<'d> {
                         NodeKind::Action(action) => action.verb.range.end,
                         NodeKind::Call(call) => call.name.range.end,
                         NodeKind::Start(start) => start.member.range.end,
+                        NodeKind::Update(update) => update.handle.range.end,
                         _ => return None,
                     };
                     Some(&source[line.range.start..end])
@@ -721,6 +729,7 @@ fn is_item(head: Head) -> bool {
                     | Keyword::Operator
                     | Keyword::Call
                     | Keyword::Start
+                    | Keyword::Update
                     | Keyword::Within
                     | Keyword::Wait
                     | Keyword::Expect
@@ -777,7 +786,7 @@ pub(crate) fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
         NodeKind::Setup | NodeKind::Teardown => {
             is_item(head) && !keyword(&[Keyword::Repeat, Keyword::For])
         }
-        NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) => {
+        NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) | NodeKind::Update(_) => {
             head == Head::ArgumentLine || keyword(&[Keyword::Within])
         }
         // Section 32.3: a slot takes the lines a window takes. Only the first line of a step
@@ -832,6 +841,7 @@ pub(crate) fn typed_head(kind: &NodeKind) -> Option<Head> {
         Let { .. } => Keyword::Let,
         Call(_) => Keyword::Call,
         Start(_) => Keyword::Start,
+        Update(_) => Keyword::Update,
         Stop(_) => Keyword::Stop,
         Attach(_) => Keyword::Attach,
         Repeat(_) => Keyword::Repeat,
@@ -867,7 +877,9 @@ pub(crate) fn section_number(parent: Option<&NodeKind>, head: Head) -> Option<u8
             K(In) => Some(0),
             _ => body.then_some(1),
         },
-        Some(NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_)) => match head {
+        Some(
+            NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) | NodeKind::Update(_),
+        ) => match head {
             Head::ArgumentLine => Some(0),
             K(Within) => Some(1),
             _ => None,

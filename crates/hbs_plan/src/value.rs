@@ -19,6 +19,7 @@ use crate::input::Listed;
 use crate::kind::{PlanKind, finding};
 use crate::message;
 use crate::node::PlanValue;
+use crate::session::SecretSource;
 
 /// The words that are the two values of a `bool` (design 6.3).
 const TRUE: &str = "true";
@@ -354,9 +355,28 @@ impl Binder<'_> {
         place: &ValueType,
     ) -> Option<Bound> {
         let range = written.range;
+        let secret = *place == ValueType::Secret;
         match &written.value {
+            // ADR 0062: a secret reference stands in a `secret` argument only, and a `secret`
+            // argument takes a secret only (`secret-flow`, `secret-literal` on the value).
+            ValueExpr::Reference(Reference::Secret { name }) => {
+                if !secret {
+                    self.report(ctx, PlanKind::SecretFlow, range);
+                    return None;
+                }
+                self.stage_refuse(ctx);
+                Some(Bound {
+                    value: PlanValue::Secret(SecretSource::Stored(name.clone())),
+                    known: Known::Unknown,
+                    range,
+                })
+            }
             ValueExpr::Reference(Reference::Name { name, field }) => {
                 self.named(ctx, name, field.as_ref(), range, place)
+            }
+            _ if secret => {
+                self.report(ctx, PlanKind::SecretLiteral, range);
+                None
             }
             ValueExpr::Reference(Reference::Dut { path }) => self.dut(ctx, path, range, place),
             _ => match literal(written, place, self.registry.units()) {
@@ -444,8 +464,38 @@ impl Binder<'_> {
         range: ByteRange,
         place: &ValueType,
     ) -> Option<Bound> {
+        let secret = *place == ValueType::Secret;
         let answer = match self.lookup(ctx, name) {
             None => Err(PlanKind::RefUnknown),
+            // ADR 0062: a sensitive name and a group's `secret` parameter stand in a `secret`
+            // argument only; a `secret` argument takes no other name.
+            Some(Named::Slot { id, .. }) if field.is_none() && self.is_sensitive(*id) => {
+                if secret {
+                    Ok(Bound {
+                        value: PlanValue::Secret(SecretSource::Sensitive(*id)),
+                        known: Known::Unknown,
+                        range,
+                    })
+                } else {
+                    Err(PlanKind::SecretFlow)
+                }
+            }
+            Some(Named::Value {
+                value,
+                known,
+                value_type: ValueType::Secret,
+            }) if field.is_none() => {
+                if secret {
+                    Ok(Bound {
+                        value: value.clone(),
+                        known: known.clone(),
+                        range,
+                    })
+                } else {
+                    Err(PlanKind::SecretFlow)
+                }
+            }
+            Some(_) if secret => Err(PlanKind::SecretLiteral),
             Some(_) if field.is_some() => Err(PlanKind::RefType),
             Some(Named::Value {
                 value,
@@ -469,7 +519,12 @@ impl Binder<'_> {
             Some(_) => Err(PlanKind::RefType),
         };
         match answer {
-            Ok(bound) => Some(bound),
+            Ok(bound) => {
+                if matches!(bound.value, PlanValue::Secret(_)) {
+                    self.stage_refuse(ctx);
+                }
+                Some(bound)
+            }
             Err(kind) => {
                 self.report(ctx, kind, range);
                 None
@@ -585,10 +640,29 @@ impl Binder<'_> {
     ) -> Option<(Bound, ValueType)> {
         let range = written.range;
         match &written.value {
+            // ADR 0062: no secret is a value a loop goes over.
+            ValueExpr::Reference(Reference::Secret { .. }) => {
+                self.report(ctx, PlanKind::SecretFlow, range);
+                None
+            }
             ValueExpr::Reference(Reference::Name { name, field }) => {
                 let found = match (self.lookup(ctx, name), field) {
                     (None, _) => {
                         self.report(ctx, PlanKind::RefUnknown, range);
+                        return None;
+                    }
+                    (Some(Named::Slot { id, .. }), None) if self.is_sensitive(*id) => {
+                        self.report(ctx, PlanKind::SecretFlow, range);
+                        return None;
+                    }
+                    (
+                        Some(Named::Value {
+                            value_type: ValueType::Secret,
+                            ..
+                        }),
+                        None,
+                    ) => {
+                        self.report(ctx, PlanKind::SecretFlow, range);
                         return None;
                     }
                     (Some(Named::Value { value_type, .. }), None) => Some(value_type.clone()),

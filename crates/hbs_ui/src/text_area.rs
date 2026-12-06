@@ -510,7 +510,6 @@ impl TextArea {
         let style = self.appearance.read(cx).snapshot();
         self.font_size = px(match self.role {
             InputTextStyle::Ui => style.metrics.ui_font_size(),
-            InputTextStyle::Content => style.metrics.content_font_size(),
         });
         let placeholder = self.buffer.text().is_empty();
         let text = if placeholder {

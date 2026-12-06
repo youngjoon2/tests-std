@@ -563,7 +563,7 @@ mod tests {
                 assert_eq!(frame.hit, Some(hit_bounds));
                 assert_eq!(
                     frame.hit.expect("hit area painted").size.width,
-                    px(font as f32 / 2.)
+                    px((8. * font as f32 / 14.).round())
                 );
                 assert_eq!(frame.line.expect("line painted").size.width, px(1.));
                 let metrics = UiMetrics::new(

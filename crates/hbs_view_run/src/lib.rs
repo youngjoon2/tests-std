@@ -361,14 +361,41 @@ fn status_label(
     appearance: &Entity<hbs_ui::UiAppearance>,
     chip: bool,
 ) -> gpui::AnyElement {
-    use gpui::{IntoElement, ParentElement};
-    use hbs_ui::{StatusLabel, StatusTone, icons::Icon};
+    use hbs_ui::{StatusTone, icons::Icon};
     let tone = match icon {
         Icon::Warning => StatusTone::Warning,
         Icon::Error => StatusTone::Error,
         Icon::Success => StatusTone::Success,
         _ => StatusTone::Info,
     };
+    toned_label(lang, text, icon, tone, appearance, chip)
+}
+/// A run's state at rest as a neutral chip (review L16): its words and icon, the muted colour.
+fn rest_chip(
+    lang: hbs_ui::UiLanguage,
+    text: impl Into<SharedString>,
+    icon: hbs_ui::icons::Icon,
+    appearance: &Entity<hbs_ui::UiAppearance>,
+) -> gpui::AnyElement {
+    toned_label(
+        lang,
+        text,
+        icon,
+        hbs_ui::StatusTone::Neutral,
+        appearance,
+        true,
+    )
+}
+fn toned_label(
+    lang: hbs_ui::UiLanguage,
+    text: impl Into<SharedString>,
+    icon: hbs_ui::icons::Icon,
+    tone: hbs_ui::StatusTone,
+    appearance: &Entity<hbs_ui::UiAppearance>,
+    chip: bool,
+) -> gpui::AnyElement {
+    use gpui::{IntoElement, ParentElement};
+    use hbs_ui::StatusLabel;
     match StatusLabel::new(text, icon, tone, appearance.clone()) {
         Ok(label) => if chip { label.chip() } else { label }.into_any_element(),
         Err(reason) => gpui::div()
@@ -400,7 +427,9 @@ pub use replay::{PLAN_REPLAY, ReplayChanged, ReplayFrame, ReplayStart};
 mod review;
 mod series;
 mod settings;
-pub use panel::{PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, create_run_panel};
+pub use panel::{
+    PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, action_reason, create_run_panel,
+};
 pub use settings::{RunSettingsView, create_run_settings};
 /// Why a document has no run inputs, in the words of the run settings: the bench approval
 /// dialog says why it cannot offer a test bundle with them (FR-UXB-8).
@@ -642,5 +671,42 @@ mod operation_words {
             words.contains(r"tests\a.hbt") && words.contains("Run input"),
             "{words}"
         );
+    }
+}
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_run_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // a profile name's least width
+                "PROFILE_NAME_MIN_WIDTH",
+                // the summary column's least width
+                "SUMMARY_MIN_WIDTH",
+                // the summary column's greatest width
+                "SUMMARY_MAX_WIDTH_REM",
+                // the reviewed run's list height
+                "LIST_HEIGHT",
+                // the settings dialog's greatest height
+                "DIALOG_HEIGHT_REM",
+                // the room of its header and footer
+                "DIALOG_CHROME_REM",
+                // its greatest width
+                "DIALOG_WIDTH_REM",
+                // the readings table's fixed columns
+                "READING_WIDTH",
+                "VALUE_MIN_WIDTH",
+                "ORIGIN_WIDTH",
+                "SOURCE_WIDTH",
+                "CLOCK_WIDTH",
+            ],
+        );
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
     }
 }

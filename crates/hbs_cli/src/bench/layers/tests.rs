@@ -70,11 +70,11 @@ fn the_errors_of_the_bench_layers_are_the_contract_lines() {
     };
     assert_eq!(
         crate::text::bench_layer_in(Korean, &unreadable),
-        "hbs: 벤치 로컬 층 C:\\EXAMPLE\\desk3.bench.local.toml: 쓸 수 없음(파일을 읽지 못했다: EXAMPLE denied)"
+        "hbs: 벤치 로컬 층 C:\\EXAMPLE\\desk3.bench.local.toml: 쓸 수 없음(파일을 읽지 못했다: 운영체제 원문: EXAMPLE denied)"
     );
     assert_eq!(
         crate::text::bench_layer_in(English, &unreadable),
-        "hbs: bench local layer C:\\EXAMPLE\\desk3.bench.local.toml: unavailable (could not read file: EXAMPLE denied)"
+        "hbs: bench local layer C:\\EXAMPLE\\desk3.bench.local.toml: unavailable (could not read file: OS raw text: EXAMPLE denied)"
     );
     let problems = crate::BenchLayerFault::Problems {
         path: path.clone(),

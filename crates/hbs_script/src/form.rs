@@ -20,8 +20,8 @@ use crate::value::{self, Fault, Place};
 /// What starts a line (section 18.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Head {
-    /// One of the 33 head keywords (`ask` and `operator` among them: the person lines; `slot`
-    /// and `then`: the slot forms).
+    /// One of the 34 head keywords (`ask` and `operator` among them: the person lines; `slot`
+    /// and `then`: the slot forms; `update`: a session's update).
     Keyword(Keyword),
     /// `ROLE.VERB` or `ROLE.VENDOR.VERB`.
     Action,
@@ -85,9 +85,9 @@ impl Typed {
 /// The one finding of a line that is not typed: its kind and its range.
 pub(crate) type Broken = (PlainKind, ByteRange);
 
-/// The 33 head keywords, in the order of design 6.2: the 29, the two of the person lines
-/// (FX-ASK1, FX-ASK2) and the two of the slot forms (ADR 0067).
-const KEYWORDS: [Keyword; 33] = [
+/// The 34 head keywords, in the order of design 6.2: the 29, the two of the person lines
+/// (FX-ASK1, FX-ASK2), the two of the slot forms (ADR 0067) and `update` (ADR 0061).
+const KEYWORDS: [Keyword; 34] = [
     Keyword::Hbt,
     Keyword::Uses,
     Keyword::Import,
@@ -114,6 +114,7 @@ const KEYWORDS: [Keyword; 33] = [
     Keyword::Let,
     Keyword::Call,
     Keyword::Start,
+    Keyword::Update,
     Keyword::Stop,
     Keyword::Attach,
     Keyword::Repeat,
@@ -232,6 +233,7 @@ impl LineForm<'_> {
                 Keyword::Let => self.let_line(),
                 Keyword::Call => self.call(),
                 Keyword::Start => self.start(),
+                Keyword::Update => self.update(),
                 Keyword::Stop => self.one_name().map(NodeKind::Stop),
                 Keyword::Attach => self.one_name().map(NodeKind::Attach),
                 Keyword::Repeat => self.repeat(),
@@ -711,6 +713,19 @@ impl LineForm<'_> {
             primary,
             args,
             handle,
+        }))
+    }
+
+    /// `update HANDLE`, then an argument list (`hbs_script.md` 33.2): the handle is one name, and
+    /// nothing is left after the arguments. A line without an argument has the form.
+    fn update(&self) -> Read<NodeKind> {
+        let handle = self.name(1)?;
+        let (primary, args, at) = self.arguments(2, None, ARGUMENTS)?;
+        self.end(at)?;
+        Ok(NodeKind::Update(crate::session::Update {
+            handle,
+            primary,
+            args,
         }))
     }
 

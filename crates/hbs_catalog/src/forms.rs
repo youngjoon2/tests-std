@@ -159,7 +159,7 @@ impl Decoder<'_, '_> {
     }
 
     /// A quantity, held against the file's own declarations.
-    fn quantity_here(&self, text: &str) -> Result<Quantity, Fail> {
+    pub(crate) fn quantity_here(&self, text: &str) -> Result<Quantity, Fail> {
         let quantity = quantity_text(text, self.units, self.ambiguous)?;
         self.foreign(&quantity.unit)?;
         Ok(quantity)
@@ -180,7 +180,7 @@ impl Decoder<'_, '_> {
                 CatalogKind::UnitForeign,
                 wording!(
                     "Unit {} is outside the product units and the units declared by this pack.",
-                    "단위 `{}`는 제품 단위도 이 팩의 타입 파일이 선언한 단위도 아니다",
+                    "`{}` 단위는 제품 단위도 이 팩의 타입 파일이 선언한 단위도 아니다",
                     unit.symbol
                 ),
             ));
@@ -322,7 +322,7 @@ impl Decoder<'_, '_> {
                     CatalogKind::TwinNameUnknown,
                     wording!(
                         "{} does not name a twin table.",
-                        "`{}`는 쌍둥이의 표가 아니다",
+                        "쌍둥이의 표가 아니다: `{}`",
                         name.as_str()
                     ),
                 ))
@@ -355,7 +355,7 @@ impl Decoder<'_, '_> {
                     CatalogKind::TwinNameUnknown,
                     wording!(
                         "{{{inside}}} is not a parameter of this entry.",
-                        "`{{{inside}}}`는 이 항목의 인자가 아니다"
+                        "이 항목의 인자가 아니다: `{{{inside}}}`"
                     ),
                 ));
             }
@@ -430,7 +430,7 @@ impl Decoder<'_, '_> {
                         CatalogKind::MemberUnknown,
                         wording!(
                             "{left} is not a single-value level reading of this type.",
-                            "`{left}`는 이 타입의 값 하나짜리 레벨 읽기가 아니다"
+                            "이 타입의 값 하나짜리 레벨 읽기가 아니다: `{left}`"
                         ),
                     ));
                 }
@@ -442,7 +442,7 @@ impl Decoder<'_, '_> {
                             CatalogKind::TwinNameUnknown,
                             wording!(
                                 "{name} is not a twin state variable or input.",
-                                "`{name}`는 쌍둥이의 상태 변수나 입력이 아니다"
+                                "쌍둥이의 상태 변수나 입력이 아니다: `{name}`"
                             ),
                         ));
                     }
@@ -520,7 +520,11 @@ pub fn read_typed_range(
 }
 
 /// A type word at `place` with `units`.
-fn type_word_text(text: &str, place: TypePlace, units: &UnitTable) -> Result<ValueType, Fail> {
+pub(crate) fn type_word_text(
+    text: &str,
+    place: TypePlace,
+    units: &UnitTable,
+) -> Result<ValueType, Fail> {
     let other_only = || {
         Fail::new(
             CatalogKind::ValueType,
@@ -581,7 +585,7 @@ pub(crate) fn unit_unknown(symbol: &str, ambiguous: &[RegistryProblem]) -> Fail 
                 CatalogKind::UnitUnknown,
                 wording!(
                     "Unit {symbol} is ambiguous: it is declared more than once (packs {packs}), so no declaration of it was taken",
-                    "단위 `{symbol}`는 모호하다: 팩 {packs}에서 두 번 이상 선언되어 어느 선언도 받지 않았다"
+                    "`{symbol}` 단위는 모호하다: 팩 {packs}에서 두 번 이상 선언되어 어느 선언도 받지 않았다"
                 ),
             )
         }
@@ -793,7 +797,7 @@ fn enumeration(inner: &str) -> Result<Vec<Name>, Fail> {
             CatalogKind::MemberDuplicate,
             wording!(
                 "Duplicate enumeration word: {word}",
-                "열거 낱말 `{word}`가 두 번 나온다"
+                "열거 낱말이 두 번 나온다: `{word}`"
             ),
         )),
         None => Ok(words),

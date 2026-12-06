@@ -137,10 +137,12 @@ impl VirtualList {
 
     fn row_height(&self, style: UiStyle) -> Pixels {
         match self.rows {
-            RowSize::Compact => style
+            // The control step, grown to one content line where a large surface draws its code
+            // at the content size (the diagram's chain): the code is never cut.
+            RowSize::Compact => px(style
                 .metrics
-                .scaled_px(25.)
-                .max(px(style.metrics.content_font_size() + 1.)),
+                .height(crate::metrics::Height::Control)
+                .max(style.metrics.content_font_size() + style.metrics.line())),
             RowSize::Regular => px(style.metrics.row_height()),
             RowSize::Lane => px(style.metrics.lane_row_height()),
         }
@@ -330,15 +332,7 @@ impl Render for VirtualList {
             if let Some(bar) = &self.scrollbar {
                 bar.clear();
             }
-            return root.child(
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(style.theme.color(Token::TextMuted))
-                    .child(self.empty_label.clone()),
-            );
+            return root.child(style.empty_state(self.empty_label.clone()));
         }
 
         let frame = self.frame.clone();
@@ -350,6 +344,7 @@ impl Render for VirtualList {
                 self.count,
                 cx.processor(move |this, range: Range<usize>, window, cx| {
                     frame.borrow_mut().constructed += range.len();
+                    let focused = this.focus.contains_focused(window, cx);
                     range
                         .map(|index| {
                             let painted = frame.clone();
@@ -363,7 +358,7 @@ impl Render for VirtualList {
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
-                                .px(metrics.scaled_px(10.))
+                                .px(metrics.start_line())
                                 .bg(if selected {
                                     style.selected_row_color()
                                 } else {
@@ -384,7 +379,9 @@ impl Render for VirtualList {
                                         |_, _, _| {},
                                         move |bounds, _, window, _| {
                                             if selected {
-                                                style.paint_selected_row_outline(bounds, window);
+                                                style.paint_selected_row_outline(
+                                                    bounds, focused, window,
+                                                );
                                             }
                                             painted.borrow_mut().painted.push((index, bounds));
                                         },
@@ -559,7 +556,8 @@ mod tests {
         });
         visual.simulate_resize(size(px(400.), px(234.)));
         let look = view.read_with(visual, |list, _| list.appearance.clone());
-        for (ui, content, wanted) in [(14, 15, 25.), (21, 16, 37.5), (12, 24, 25.)] {
+        // Compact rows are the control step, or one content line where that is taller.
+        for (ui, content, wanted) in [(14, 15, 24.), (21, 16, 36.), (12, 24, 25.)] {
             look.update(visual, |look, cx| {
                 look.set_fonts(
                     FontSize::new(ui).expect("UI"),

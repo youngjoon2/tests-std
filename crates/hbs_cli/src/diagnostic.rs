@@ -162,19 +162,20 @@ mod tests {
         }
     }
 
+    /// A finding whose words are one text in both languages, so that the line's form is what
+    /// the tests below hold.
     fn finding(severity: Severity, kind: &'static str, start: usize) -> Diagnostic {
-        Diagnostic {
-            translation: None,
+        Diagnostic::raw(
             severity,
-            layer: Layer::Binding,
-            kind: DiagnosticKind(kind),
-            range: ByteRange {
+            Layer::Binding,
+            DiagnosticKind(kind),
+            ByteRange {
                 start,
                 end: start + 1,
             },
-            message: "the message".to_owned(),
-            data: DiagnosticData::None,
-        }
+            "the message".to_owned(),
+            DiagnosticData::None,
+        )
     }
 
     #[test]

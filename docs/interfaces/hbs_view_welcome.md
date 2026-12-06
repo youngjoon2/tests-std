@@ -26,3 +26,15 @@
 ## 꾸러미 BB3-FIX-UI: 쪽의 막대 (BB3-UI F1)
 
 - 창이 환영 쪽보다 낮으면 쪽이 세로로 넘기고 키트의 막대가 쪽 위에 보인다(`ux.md` 4절, J57). 선택자 `welcome-page`. 시험: `src/lib.rs`의 `a_page_taller_than_the_window_shows_the_kit_bar`.
+
+## 꾸러미 UXR-VIS: 가운데 정렬과 키
+
+- 열은 페이지의 가운데(위아래와 좌우)에 서고, 창이 낮으면 위에서부터 스크롤한다. 최대 폭 520 DIP(UI 14), 바깥 여백은 `Space::Wide`.
+- `WelcomeView::set_keys([Option<SharedString>; 4])`와 `keys()`: `WelcomeAction::ALL` 순서의 키. 동작 행의 끝에 보조 크기의 흐린 글로 보이고, 키가 없으면 비어 있다(선택자 `welcome-key-{행}:{키}`). 조립이 유효 키 표에서 준다(`hbstudio.md`).
+- 시험: `src/lib.rs`의 `the_welcome_column_and_its_actions_follow_the_ui_size_and_fit_a_narrow_window`.
+
+## 꾸러미 UXR-FLOW: 화면 언어와 다음 걸음
+
+- **화면 언어.** 제목 아래 `화면 언어` / `Display language` 줄에 `LANGUAGES`의 차례로 나뉜 고르기 단추 둘이 있다. 단추의 글은 언어의 자기 이름이다(`language_name`: `English`, `한국어`, ADR 0070 B.5). 창의 언어인 단추가 눌려 있다. 누름은 `WelcomeLanguage(UiLanguage)`를 낸다. 뷰는 언어를 고르거나 저장하지 않는다: 조립이 설정 10을 쓴다.
+- **다음 걸음.** `set_guide(Some(파일 이름))`이면 제목 아래에 머리 `다음 걸음` / `NEXT STEPS`와 안내가 선다: `예제를 열었다 · {파일}`, 걸음 셋(`GuideStep::Run`, `Results`, `Debug`, 글은 `GuideStep::text`, 단추는 `button`: [실행…], [결과 보기], [디버그…]), [안내 닫기]. 단추는 `WelcomeGuide::Step(걸음)`과 `WelcomeGuide::Dismiss`를 낸다. 뷰는 실행을 시작하지 않는다. `guide()`가 보이는 안내의 파일이다.
+- 시험: `hbstudio`의 `tests/flow/welcome.rs`.

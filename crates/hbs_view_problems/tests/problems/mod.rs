@@ -1,3 +1,4 @@
+mod flow;
 mod fu3;
 mod fx_gen_w2;
 mod fx_prj;
@@ -139,7 +140,14 @@ fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestA
         })
     });
     h.update(|view, window, cx| view.focus_handle(cx).focus(window, cx));
-    h.cx.simulate_keystrokes("home down down down down enter");
+    // The first finding stands under its own layer's summary (review L8): after the header,
+    // each earlier layer's summary and findings, then its layer's summary.
+    let layer = row.layer.index();
+    let before: usize = (0..layer)
+        .map(|l| 1 + first.rows.iter().filter(|r| r.layer.index() == l).count())
+        .sum();
+    let downs = vec!["down"; 1 + before + 1].join(" ");
+    h.cx.simulate_keystrokes(&format!("home {downs} enter"));
     h.draw();
     assert_eq!(events.borrow().len(), 1);
     assert_eq!(events.borrow()[0].path, first.path);

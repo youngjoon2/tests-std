@@ -9,7 +9,7 @@ use hbs_schema::Layer;
 /// Every kind with its fixed name and its layer. A failure that the DUT decoder or the planner
 /// also reports has their name. The subset marker `not-supported-yet` is gone: the decoder
 /// reads the whole type file (`hbs_catalog.md` 16.11, plan C-7).
-pub const NAMES: [(CatalogKind, &str, Layer); 35] = [
+pub const NAMES: [(CatalogKind, &str, Layer); 37] = [
     (CatalogKind::KeyUnknown, "key-unknown", Layer::Structure),
     (CatalogKind::KeyMissing, "key-missing", Layer::Structure),
     (CatalogKind::KeyConflict, "key-conflict", Layer::Structure),
@@ -108,6 +108,17 @@ pub const NAMES: [(CatalogKind, &str, Layer); 35] = [
         "computed-reaches-device",
         Layer::Binding,
     ),
+    // Contract change P3-C1 (`hbs_catalog.md`, "P3-C1", the table of findings).
+    (
+        CatalogKind::SessionStopUnfit,
+        "session-stop-unfit",
+        Layer::Binding,
+    ),
+    (
+        CatalogKind::AggregateInvalid,
+        "aggregate-invalid",
+        Layer::Binding,
+    ),
 ];
 
 /// The layer section 5.2 gives `kind`.
@@ -156,7 +167,9 @@ fn listed(kind: CatalogKind) -> bool {
         | CatalogKind::SafeVerbInvalid
         | CatalogKind::LikeUnknown
         | CatalogKind::ComputedMixed
-        | CatalogKind::ComputedReachesDevice => NAMES.iter().any(|(named, _, _)| *named == kind),
+        | CatalogKind::ComputedReachesDevice
+        | CatalogKind::SessionStopUnfit
+        | CatalogKind::AggregateInvalid => NAMES.iter().any(|(named, _, _)| *named == kind),
     }
 }
 

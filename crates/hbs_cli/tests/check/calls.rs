@@ -283,7 +283,7 @@ fn the_listed_profiles_count_as_the_plan_finds_them() {
     assert_eq!(called.code(), CheckCode::Clean, "{:?}", called.err);
     assert_eq!(called.out, skipped("해당 없음", "Loop only"));
     let gone = called.holding(&format!(
-        "{}:4:14 warning[dut-profile-unknown] DUT 프로필 `gone`이 없다",
+        "{}:4:14 warning[dut-profile-unknown] DUT 프로필 없음: `gone`",
         case.shown(TEST)
     ));
     let looped = called.holding(&format!(
@@ -500,7 +500,7 @@ fn an_output_that_fails_is_said_once_and_the_code_stays() {
         let said = called(Ok(CheckCode::Clean), Vec::new(), err);
         assert_eq!(
             said.holding("hbs: 결과를 쓰지 못했다"),
-            [format!("hbs: 결과를 쓰지 못했다: {detail}")],
+            [format!("hbs: 결과를 쓰지 못했다: 운영체제 원문: {detail}")],
             "{:?}",
             said.err
         );

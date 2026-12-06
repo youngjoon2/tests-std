@@ -142,7 +142,9 @@ pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) 
         CliError::Machine(e) => match e.as_ref() {
             Machine::Io { detail, .. } => (K::Io, detail.clone()),
             Machine::WriteBusy { .. } => (K::Busy, "store_busy".into()),
-            Machine::Format { .. } => (K::InvalidRequest, "store_format".into()),
+            Machine::Format { .. } | Machine::Malformed { .. } => {
+                (K::InvalidRequest, "store_format".into())
+            }
             Machine::VersionUnknown { found, .. } => (K::Unsupported, found.clone()),
             _ => (K::Io, "machine_store_failed".into()),
         },
@@ -168,7 +170,7 @@ pub(crate) enum Update {
     Reply(Id, Box<Response>),
     Changed(Arc<c::BenchObservation>),
     Monitor(Arc<c::MonitorUpdate>),
-    Ended(Result<(), String>),
+    Ended(Result<(), hbs_schema::language::LocalizedText>),
 }
 pub(crate) struct Request {
     pub id: Id,
@@ -189,7 +191,7 @@ struct State {
     replies: VecDeque<(Id, Box<Response>)>,
     changed: Option<Arc<c::BenchObservation>>,
     monitor: crate::monitor::MonitorQueue,
-    ended: Option<Result<(), String>>,
+    ended: Option<Result<(), hbs_schema::language::LocalizedText>>,
     connected: bool,
     normal_busy: Option<Id>,
     urgent_busy: Option<Id>,
@@ -375,13 +377,12 @@ impl Service {
                 }));
                 let result = match outcome {
                     Ok(Ok(())) => Ok(()),
-                    Ok(Err(e)) => Err(crate::text::bench_error(&e)),
+                    Ok(Err(e)) => Err(super::localized(&e)),
                     // The worker's end is said on the engine's console, in its language.
-                    Err(_) => Err(crate::presentation::label(
+                    Err(_) => Err(hbs_schema::human_text!(
                         "The bench worker ended",
-                        "벤치 작업자 종료",
-                    )
-                    .into()),
+                        "벤치 작업자 종료"
+                    )),
                 };
                 let mut s = port.state();
                 s.stopped = true;
@@ -390,7 +391,7 @@ impl Service {
                 drop(s);
                 port.owner.wake();
             })
-            .map_err(|e| super::error(e.to_string()))?;
+            .map_err(|e| super::no_worker(&e))?;
         Ok(Self {
             mail,
             worker: Some(worker),

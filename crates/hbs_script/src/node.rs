@@ -104,6 +104,9 @@ pub enum NodeKind {
     },
     Call(Call),
     Start(Start),
+    /// `update HANDLE ARGS`: the arguments a running session changes (ADR 0061,
+    /// `hbs_script.md` 33). Argument lines and windows under it are children, as under an action.
+    Update(crate::session::Update),
     /// `stop NAME`.
     Stop(Spanned<Name>),
     /// `attach NAME`.
@@ -214,8 +217,8 @@ impl UnconvertedReason {
 }
 
 /// The keywords that can start a line (design 6.2), in its order: the 29 of the first stages, the
-/// two of the person lines (FX-ASK2) and the two of the slot forms (`slot`, `then`, ADR 0067):
-/// 33.
+/// two of the person lines (FX-ASK2), the two of the slot forms (`slot`, `then`, ADR 0067) and
+/// the update of a session (`update`, ADR 0061): 34.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keyword {
     Hbt,
@@ -246,6 +249,8 @@ pub enum Keyword {
     Let,
     Call,
     Start,
+    /// `update HANDLE ARGS`: the arguments a running session changes (ADR 0061).
+    Update,
     Stop,
     Attach,
     Repeat,
@@ -287,6 +292,7 @@ impl Keyword {
             Keyword::Let => "let",
             Keyword::Call => "call",
             Keyword::Start => "start",
+            Keyword::Update => crate::session::UPDATE,
             Keyword::Stop => "stop",
             Keyword::Attach => "attach",
             Keyword::Repeat => "repeat",
@@ -439,6 +445,9 @@ pub enum Reference {
     Name { name: Name, field: Option<Name> },
     /// `$dut.<path>`: the names of the path after `dut`, as written.
     Dut { path: Vec<Name> },
+    /// `$secret.<name>`: a secret of the PC's store, by its name (ADR 0062, `hbs_script.md`
+    /// 33.2). The value never stands in the file.
+    Secret { name: Name },
 }
 
 /// `within D [.. D] [full]`.

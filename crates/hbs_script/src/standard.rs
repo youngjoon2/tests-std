@@ -260,6 +260,11 @@ impl Writer<'_> {
                 self.word("as");
                 self.written(start.handle.range)?;
             }
+            NodeKind::Update(update) => {
+                self.word(crate::session::UPDATE);
+                self.written(update.handle.range)?;
+                self.arguments(update.primary.as_ref(), &update.args, ARGUMENTS)?;
+            }
             NodeKind::Stop(name) => {
                 self.word("stop");
                 self.written(name.range)?;

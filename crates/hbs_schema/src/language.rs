@@ -405,11 +405,23 @@ pub struct LocalizedText {
     pub korean: String,
 }
 impl LocalizedText {
-    pub fn same(text: String) -> Self {
+    /// The one door that gives one text to both languages, for text from outside the product
+    /// only (`ux.md` 13.1): the system's words, a device's reply, what a user or a pack wrote,
+    /// a third-party parser's message, what an AI agent sent, and, while the named limit lasts,
+    /// the prose of the engine side. Never a literal of product code, a `format!` of one, a
+    /// `Display` or `Debug` of a product type, or one half of a pair. The text is kept as given;
+    /// the raw marker is the showing crate's.
+    pub fn raw(text: String) -> Self {
         Self {
             english: text.clone(),
             korean: text,
         }
+    }
+    /// A one-text door that goes away (`hbs_schema.md` 「UXR-C1」): a crate of the named limit
+    /// or of the screen side still uses it, at the places the test of ACC-7.24 lists. New code
+    /// uses [`LocalizedText::raw`] for outside text or writes both languages.
+    pub fn same(text: String) -> Self {
+        Self::raw(text)
     }
     pub fn text(&self, lang: Language) -> &str {
         match lang {
@@ -434,14 +446,16 @@ macro_rules! human_text {
     };
 }
 
+/// A one-text door that goes away, like [`LocalizedText::same`].
 impl From<String> for LocalizedText {
     fn from(value: String) -> Self {
-        Self::same(value)
+        Self::raw(value)
     }
 }
+/// A one-text door that goes away, like [`LocalizedText::same`].
 impl From<&str> for LocalizedText {
     fn from(value: &str) -> Self {
-        Self::same(value.to_owned())
+        Self::raw(value.to_owned())
     }
 }
 impl LocalizedText {

@@ -303,7 +303,7 @@ fn a_wrong_control_line_is_recorded_as_a_protocol_fault() {
     let said = String::from_utf8_lossy(&stderr);
     // The transport's words of the fault (`hbs_rpc`'s `Error::said`, FU3-ENG F4) end with the
     // line the engine could not take, its excerpt: the reply to `rpc:999` written above.
-    let prefix = "hbs: Engine control: Unavailable (Transport message: match response · response has no outstanding request · ";
+    let prefix = "hbs: Engine control: Unavailable (Engine raw text: match response · response has no outstanding request · ";
     let excerpt = said
         .lines()
         .find_map(|line| line.strip_prefix(prefix))

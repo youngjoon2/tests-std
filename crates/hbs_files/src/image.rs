@@ -10,6 +10,7 @@
 
 use hbs_bench::ImageFormat as DeclaredFormat;
 use hbs_schema::AddressRange;
+use hbs_schema::language::{Language, Phrase};
 use hbs_text::ByteRange;
 
 use crate::excerpt::{Excerpt, excerpt};
@@ -64,6 +65,139 @@ pub enum ImageError {
 
 mod symbols;
 pub use symbols::{ElfObject, elf_object};
+
+impl ImageError {
+    /// The `detail` of a malformed image in `lang` (`ux.md` 13.1, package UXR-L1): each detail
+    /// the readers of this crate write is one of a fixed set of pairs, and `detail` holds its
+    /// English words, as before. `None` for the other refusals, whose words the showing crate
+    /// writes from the value. A detail that is none of these pairs (a value a test made) is said
+    /// as it was made.
+    pub fn detail_in(&self, lang: Language) -> Option<&str> {
+        let Self::Malformed { detail, .. } = self else {
+            return None;
+        };
+        Some(
+            words::ALL
+                .iter()
+                .chain(symbols::WORDS)
+                .find(|pair| pair.english == detail.as_str())
+                .map_or(detail.as_str(), |pair| lang.text(*pair)),
+        )
+    }
+}
+
+/// The details of a malformed image (`ImageError::Malformed`), in both languages.
+mod words {
+    use hbs_schema::language::Phrase;
+
+    pub(super) const BASE_PAST_END: Phrase = Phrase::new(
+        "the image at this base ends past the last address",
+        "이 base에서 이미지가 마지막 주소를 넘어 끝난다",
+    );
+    pub(super) const ELF_SHORT: Phrase = Phrase::new("the ELF header is short", "ELF 헤더가 짧다");
+    pub(super) const ELF_CLASS: Phrase = Phrase::new(
+        "the class is neither 32 nor 64 bits",
+        "클래스가 32비트도 64비트도 아니다",
+    );
+    pub(super) const ELF_ORDER: Phrase = Phrase::new(
+        "the byte order is neither little nor big endian",
+        "바이트 순서가 리틀 엔디언도 빅 엔디언도 아니다",
+    );
+    pub(super) const PN_XNUM: Phrase = Phrase::new(
+        "the program header count is kept in a section header (PN_XNUM), which is not read",
+        "프로그램 헤더의 개수가 섹션 헤더에 있다(PN_XNUM). 그 개수는 읽지 않는다",
+    );
+    pub(super) const ENTRY_SHORT: Phrase = Phrase::new(
+        "a program header entry is shorter than a program header",
+        "프로그램 헤더 항목이 프로그램 헤더보다 짧다",
+    );
+    pub(super) const TABLE_OUTSIDE: Phrase = Phrase::new(
+        "the program header table lies outside the file",
+        "프로그램 헤더 표가 파일 밖에 있다",
+    );
+    pub(super) const DATA_OUTSIDE: Phrase = Phrase::new(
+        "the data of a load segment lies outside the file",
+        "적재 세그먼트의 데이터가 파일 밖에 있다",
+    );
+    pub(super) const SEGMENT_PAST_END: Phrase = Phrase::new(
+        "a load segment ends past the last address",
+        "적재 세그먼트가 마지막 주소를 넘어 끝난다",
+    );
+    pub(super) const SEGMENTS_OVERLAP: Phrase = Phrase::new(
+        "two load segments overlap; this program header declares the later one",
+        "적재 세그먼트 둘이 겹친다. 이 프로그램 헤더가 뒤의 것을 선언한다",
+    );
+    pub(super) const NOT_HEX_DIGIT: Phrase =
+        Phrase::new("not a hexadecimal digit", "16진 숫자가 아니다");
+    pub(super) const RECORD_ENDS_EARLY: Phrase = Phrase::new(
+        "the record ends before the length its byte count gives",
+        "레코드가 바이트 수가 정한 길이보다 먼저 끝난다",
+    );
+    pub(super) const RECORD_GOES_ON: Phrase = Phrase::new(
+        "the record goes on past the length its byte count gives",
+        "레코드가 바이트 수가 정한 길이를 넘어 이어진다",
+    );
+    pub(super) const CHECKSUM: Phrase =
+        Phrase::new("the checksum does not match", "체크섬이 맞지 않는다");
+    pub(super) const NO_END_RECORD: Phrase = Phrase::new(
+        "the end-of-file record (type 01) is missing",
+        "파일 끝 레코드(타입 01)가 없다",
+    );
+    pub(super) const NO_COLON: Phrase = Phrase::new(
+        "a record does not start with ':'",
+        "레코드의 첫 글자가 ':' 문자가 아니다",
+    );
+    pub(super) const AFTER_END: Phrase = Phrase::new(
+        "something follows the end-of-file record",
+        "파일 끝 레코드 뒤에 다른 것이 있다",
+    );
+    pub(super) const COUNT_NONE: Phrase = Phrase::new(
+        "a record of this type has no data bytes",
+        "이 타입의 레코드에는 데이터 바이트가 없다",
+    );
+    pub(super) const COUNT_TWO: Phrase = Phrase::new(
+        "a record of this type has two data bytes",
+        "이 타입의 레코드에는 데이터 바이트가 2개다",
+    );
+    pub(super) const COUNT_FOUR: Phrase = Phrase::new(
+        "a record of this type has four data bytes",
+        "이 타입의 레코드에는 데이터 바이트가 4개다",
+    );
+    pub(super) const RECORD_TYPE: Phrase = Phrase::new(
+        "a record type other than 00 to 05 is not read",
+        "00부터 05까지가 아닌 레코드 타입은 읽지 않는다",
+    );
+    pub(super) const HEX_OVERLAP: Phrase = Phrase::new(
+        "this data record writes addresses another record writes",
+        "이 데이터 레코드가 다른 레코드가 쓰는 주소를 쓴다",
+    );
+
+    /// Every detail above, for [`super::ImageError::detail_in`].
+    pub(super) const ALL: &[Phrase] = &[
+        BASE_PAST_END,
+        ELF_SHORT,
+        ELF_CLASS,
+        ELF_ORDER,
+        PN_XNUM,
+        ENTRY_SHORT,
+        TABLE_OUTSIDE,
+        DATA_OUTSIDE,
+        SEGMENT_PAST_END,
+        SEGMENTS_OVERLAP,
+        NOT_HEX_DIGIT,
+        RECORD_ENDS_EARLY,
+        RECORD_GOES_ON,
+        CHECKSUM,
+        NO_END_RECORD,
+        NO_COLON,
+        AFTER_END,
+        COUNT_NONE,
+        COUNT_TWO,
+        COUNT_FOUR,
+        RECORD_TYPE,
+        HEX_OVERLAP,
+    ];
+}
 
 /// The first four bytes of an ELF file.
 const ELF_MAGIC: &[u8] = b"\x7FELF";
@@ -149,7 +283,7 @@ fn binary(length: u64, base: Option<u64>) -> Result<ImageSegments, ImageError> {
             format: ImageFormat::Binary,
             // The first byte that would lie past the last address.
             at: (u64::MAX - base) + 1,
-            detail: "the image at this base ends past the last address".to_owned(),
+            detail: words::BASE_PAST_END.english.to_owned(),
             excerpt: None,
         }),
     }
@@ -161,11 +295,11 @@ fn offset(at: usize) -> u64 {
 }
 
 /// A refusal of an ELF file at byte `at`: an ELF file is not a text and has no excerpt.
-fn elf_fault(at: usize, detail: &str) -> ImageError {
+fn elf_fault(at: usize, detail: Phrase) -> ImageError {
     ImageError::Malformed {
         format: ImageFormat::Elf,
         at: offset(at),
-        detail: detail.to_owned(),
+        detail: detail.english.to_owned(),
         excerpt: None,
     }
 }
@@ -225,21 +359,18 @@ const ELF64: ElfLayout = ElfLayout {
 };
 
 fn elf(bytes: &[u8]) -> Result<ImageSegments, ImageError> {
-    let short = || elf_fault(bytes.len(), "the ELF header is short");
+    let short = || elf_fault(bytes.len(), words::ELF_SHORT);
     let layout = match bytes.get(4) {
         Some(1) => &ELF32,
         Some(2) => &ELF64,
-        Some(_) => return Err(elf_fault(4, "the class is neither 32 nor 64 bits")),
+        Some(_) => return Err(elf_fault(4, words::ELF_CLASS)),
         None => return Err(short()),
     };
     let big = match bytes.get(5) {
         Some(1) => false,
         Some(2) => true,
         Some(_) => {
-            return Err(elf_fault(
-                5,
-                "the byte order is neither little nor big endian",
-            ));
+            return Err(elf_fault(5, words::ELF_ORDER));
         }
         None => return Err(short()),
     };
@@ -252,23 +383,12 @@ fn elf(bytes: &[u8]) -> Result<ImageSegments, ImageError> {
     let entry_size = read((layout.phentsize, 2))?;
     let count = read((layout.phnum, 2))?;
     if count == PN_XNUM {
-        return Err(elf_fault(
-            layout.phnum,
-            "the program header count is kept in a section header (PN_XNUM), which is not read",
-        ));
+        return Err(elf_fault(layout.phnum, words::PN_XNUM));
     }
     if count > 0 && entry_size < offset(layout.program_header) {
-        return Err(elf_fault(
-            layout.phentsize,
-            "a program header entry is shorter than a program header",
-        ));
+        return Err(elf_fault(layout.phentsize, words::ENTRY_SHORT));
     }
-    let outside = || {
-        elf_fault(
-            layout.phoff.0,
-            "the program header table lies outside the file",
-        )
-    };
+    let outside = || elf_fault(layout.phoff.0, words::TABLE_OUTSIDE);
     let table_end = entry_size
         .checked_mul(count)
         .and_then(|size| phoff.checked_add(size));
@@ -292,26 +412,18 @@ fn elf(bytes: &[u8]) -> Result<ImageSegments, ImageError> {
             .checked_add(size)
             .is_none_or(|end| end > offset(bytes.len()))
         {
-            return Err(elf_fault(
-                within(layout.p_offset).0,
-                "the data of a load segment lies outside the file",
-            ));
+            return Err(elf_fault(within(layout.p_offset).0, words::DATA_OUTSIDE));
         }
         let first = read(within(layout.p_paddr))?;
         let Some(last) = first.checked_add(size - 1) else {
             return Err(elf_fault(
                 within(layout.p_filesz).0,
-                "a load segment ends past the last address",
+                words::SEGMENT_PAST_END,
             ));
         };
         segments.push((AddressRange { first, last }, at));
     }
-    let segments = sorted(segments).map_err(|at| {
-        elf_fault(
-            at,
-            "two load segments overlap; this program header declares the later one",
-        )
-    })?;
+    let segments = sorted(segments).map_err(|at| elf_fault(at, words::SEGMENTS_OVERLAP))?;
     Ok(ImageSegments {
         format: ImageFormat::Elf,
         segments,
@@ -333,11 +445,11 @@ fn sorted(mut segments: Vec<(AddressRange, usize)>) -> Result<Vec<AddressRange>,
 }
 
 /// A refusal of an Intel HEX file at byte `at`, with the excerpt there: the file is a text.
-fn hex_fault(bytes: &[u8], at: usize, detail: &str) -> ImageError {
+fn hex_fault(bytes: &[u8], at: usize, detail: Phrase) -> ImageError {
     ImageError::Malformed {
         format: ImageFormat::IntelHex,
         at: offset(at),
-        detail: detail.to_owned(),
+        detail: detail.english.to_owned(),
         excerpt: excerpt(bytes, ByteRange { start: at, end: at }).map(Box::new),
     }
 }
@@ -361,8 +473,8 @@ fn hex_byte(bytes: &[u8], at: usize) -> Result<u8, usize> {
 fn record(bytes: &[u8], start: usize) -> Result<Vec<u8>, ImageError> {
     let fault = |at: usize| {
         let detail = match bytes.get(at) {
-            Some(byte) if !byte.is_ascii_whitespace() => "not a hexadecimal digit",
-            _ => "the record ends before the length its byte count gives",
+            Some(byte) if !byte.is_ascii_whitespace() => words::NOT_HEX_DIGIT,
+            _ => words::RECORD_ENDS_EARLY,
         };
         hex_fault(bytes, at, detail)
     };
@@ -377,18 +489,14 @@ fn record(bytes: &[u8], start: usize) -> Result<Vec<u8>, ImageError> {
         .get(end)
         .is_some_and(|byte| !byte.is_ascii_whitespace())
     {
-        return Err(hex_fault(
-            bytes,
-            end,
-            "the record goes on past the length its byte count gives",
-        ));
+        return Err(hex_fault(bytes, end, words::RECORD_GOES_ON));
     }
     if values
         .iter()
         .fold(0u8, |sum, value| sum.wrapping_add(*value))
         != 0
     {
-        return Err(hex_fault(bytes, end - 2, "the checksum does not match"));
+        return Err(hex_fault(bytes, end - 2, words::CHECKSUM));
     }
     Ok(values)
 }
@@ -407,14 +515,10 @@ fn intel_hex(bytes: &[u8]) -> Result<ImageSegments, ImageError> {
     loop {
         at = skip_blanks(at);
         let Some(&first_byte) = bytes.get(at) else {
-            return Err(hex_fault(
-                bytes,
-                at,
-                "the end-of-file record (type 01) is missing",
-            ));
+            return Err(hex_fault(bytes, at, words::NO_END_RECORD));
         };
         if first_byte != b':' {
-            return Err(hex_fault(bytes, at, "a record does not start with ':'"));
+            return Err(hex_fault(bytes, at, words::NO_COLON));
         }
         let start = at;
         let values = record(bytes, start)?;
@@ -422,13 +526,7 @@ fn intel_hex(bytes: &[u8]) -> Result<ImageSegments, ImageError> {
         let count = values.len() - 5;
         let address = (u64::from(values[1]) << 8) | u64::from(values[2]);
         let payload = &values[4..4 + count];
-        let wrong_count = |wanted: &str| {
-            hex_fault(
-                bytes,
-                start + 1,
-                &format!("a record of this type has {wanted} data bytes"),
-            )
-        };
+        let wrong_count = |wanted: Phrase| hex_fault(bytes, start + 1, wanted);
         match (values[3], payload) {
             (0x00, []) => {}
             (0x00, _) => {
@@ -439,37 +537,23 @@ fn intel_hex(bytes: &[u8]) -> Result<ImageSegments, ImageError> {
             (0x01, []) => {
                 let after = skip_blanks(at);
                 if after < bytes.len() {
-                    return Err(hex_fault(
-                        bytes,
-                        after,
-                        "something follows the end-of-file record",
-                    ));
+                    return Err(hex_fault(bytes, after, words::AFTER_END));
                 }
                 break;
             }
-            (0x01, _) => return Err(wrong_count("no")),
+            (0x01, _) => return Err(wrong_count(words::COUNT_NONE)),
             (0x02, [high, low]) => base = ((u64::from(*high) << 8) | u64::from(*low)) << 4,
             (0x04, [high, low]) => base = ((u64::from(*high) << 8) | u64::from(*low)) << 16,
-            (0x02 | 0x04, _) => return Err(wrong_count("two")),
+            (0x02 | 0x04, _) => return Err(wrong_count(words::COUNT_TWO)),
             // A start address: read and dropped.
             (0x03 | 0x05, [_, _, _, _]) => {}
-            (0x03 | 0x05, _) => return Err(wrong_count("four")),
+            (0x03 | 0x05, _) => return Err(wrong_count(words::COUNT_FOUR)),
             _ => {
-                return Err(hex_fault(
-                    bytes,
-                    start + 7,
-                    "a record type other than 00 to 05 is not read",
-                ));
+                return Err(hex_fault(bytes, start + 7, words::RECORD_TYPE));
             }
         }
     }
-    let segments = joined(data).map_err(|at| {
-        hex_fault(
-            bytes,
-            at,
-            "this data record writes addresses another record writes",
-        )
-    })?;
+    let segments = joined(data).map_err(|at| hex_fault(bytes, at, words::HEX_OVERLAP))?;
     Ok(ImageSegments {
         format: ImageFormat::IntelHex,
         segments,

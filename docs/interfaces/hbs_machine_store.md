@@ -58,11 +58,11 @@ S3-N3이 저장 본문을 채웠다. `codec`는 엄격한 판별 JSON 읽기와 
 
 ## 4. 파일 형식, 오류와 쓰기의 보장
 
-UTF-8 JSON 객체이며 store_revision 정수 1과 파일 종류의 배열을 갖는다. 공백/키 순서는 의미가 없고 쓰기는 사람이 읽을 수 있는 들여쓰기 JSON과 마지막 LF를 쓴다. 읽기는 2 MiB/줄 64 KiB의 공통 InputClass::MachineStore 한도를 적용한다. JSON의 반복 키, 미지의 멤버/갈래, 잘못된 이름/버전/digest/절대 인터프리터 경로, 의미상 중복 키는 Format이다. 모르는 revision은 VersionUnknown이며 발견한 원문 값과 발췌를 보존한다. 파일이 없으면 그 파일 종류의 항목이 없다는 값이다. 읽기 오류·깨진 파일·모르는 판을 빈 파일로 바꾸거나 덮어쓰지 않는다. 기존 파일을 자동 이동/삭제/재생성하지 않는다.
+UTF-8 JSON 객체이며 store_revision 정수 1과 파일 종류의 배열을 갖는다. 공백/키 순서는 의미가 없고 쓰기는 사람이 읽을 수 있는 들여쓰기 JSON과 마지막 LF를 쓴다. 읽기는 2 MiB/줄 64 KiB의 공통 InputClass::MachineStore 한도를 적용한다. JSON의 반복 키, 미지의 멤버/갈래, 잘못된 이름/버전/digest/절대 인터프리터 경로, 의미상 중복 키는 Format이다(꾸러미 UXR-L1 뒤 `Malformed`, 끝의 「UXR-L1」). 모르는 revision은 VersionUnknown이며 발견한 원문 값과 발췌를 보존한다. 파일이 없으면 그 파일 종류의 항목이 없다는 값이다. 읽기 오류·깨진 파일·모르는 판을 빈 파일로 바꾸거나 덮어쓰지 않는다. 기존 파일을 자동 이동/삭제/재생성하지 않는다.
 
-`StoreError`는 AppFolders, RootNotAbsolute, Io(파일·작업·OS 코드·글), Format(파일·이유·Excerpt), VersionUnknown(파일·발견한 값·Excerpt), Save(파일·공통 SaveFailure), Conflict(파일·현재 기록과 요청이 충돌한 이유), WriteBusy(파일·이유)다. 알 수 없는 시스템 원인은 원문 그대로다. SaveFailure의 원인·실패 걸음·남은 임시 파일 및 cleanup 실패를 잃지 않는다.
+`StoreError`는 AppFolders, RootNotAbsolute, Io(파일·작업·OS 코드·글), Malformed(파일·저장소의 이유 `StoreDetail`·Excerpt), Format(파일·이유·Excerpt), VersionUnknown(파일·발견한 값·Excerpt), Save(파일·공통 SaveFailure), Conflict(파일·현재 기록과 요청이 충돌한 이유 `StoreDetail`), WriteBusy(파일·이유 `StoreDetail`)다(Malformed와 `StoreDetail`은 꾸러미 UXR-L1). 알 수 없는 시스템 원인은 원문 그대로다. SaveFailure의 원인·실패 걸음·남은 임시 파일 및 cleanup 실패를 잃지 않는다.
 
-`StoreError::message_in(hbs_schema::language::Language) -> String`이 사람이 읽는 글이다(S7-LANG4, ACC-7.5). 한국어만 내던 `Display`를 지웠다. 파일, 그다음 원인을 ` · `로 잇는다: 상대 뿌리 `Path is not absolute · {경로}`/`절대 경로가 아님 · {경로}`, 폴더 조회 없음 `No app folder lookup`/`응용 프로그램 폴더 조회를 쓸 수 없음`, 조회 실패 `App folder · {코드} · {글}`/`응용 프로그램 폴더 · {코드} · {글}`, 모르는 판 `{파일} · Value unknown to this version {값}`/`{파일} · 이 버전이 모르는 값 {값}`(ux 3절의 꼴), 디스크에서 바뀜 `{파일} · Changed on disk`/`{파일} · 디스크에서 바뀜`. 경로, 시스템의 글, 저장소의 세부는 언어와 상관없이 그대로다. 팩 관리자의 `허용 기록을 읽지 못함 · {이유}`와 벤치 패널의 통전 기록부 줄이 창의 언어로 이것을 부른다. 시험: `tests/contract/mod.rs`의 `store_errors_are_worded_in_the_language_asked_for`. CLI는 자기 꼴의 글(`hbs_cli`의 `machine_error_in`)을 쓴다.
+`StoreError::message_in(hbs_schema::language::Language) -> String`이 사람이 읽는 글이다(S7-LANG4, ACC-7.5). 한국어만 내던 `Display`를 지웠다. 파일, 그다음 원인을 ` · `로 잇는다: 상대 뿌리 `Path is not absolute · {경로}`/`절대 경로가 아님 · {경로}`, 폴더 조회 없음 `No app folder lookup`/`응용 프로그램 폴더 조회를 쓸 수 없음`, 조회 실패 `App folder · {코드} · OS raw text: {글}`/`응용 프로그램 폴더 · {코드} · 운영체제 원문: {글}`, 모르는 판 `{파일} · Value unknown to this version {값}`/`{파일} · 이 버전이 모르는 값 {값}`(ux 3절의 꼴), 디스크에서 바뀜 `{파일} · Changed on disk`/`{파일} · 디스크에서 바뀜`. 경로, 시스템의 글, 저장소의 세부는 언어와 상관없이 그대로다(꾸러미 UXR-L1 뒤: 시스템의 글은 `OS raw text: ` / `운영체제 원문: ` 뒤에 그대로 서고, `Io`와 `Save`도 그렇다. 저장소의 세부(`StoreDetail`)는 고른 언어의 글이다. `Format`의 세부만 그대로다). 팩 관리자의 `허용 기록을 읽지 못함 · {이유}`와 벤치 패널의 통전 기록부 줄이 창의 언어로 이것을 부른다. 시험: `tests/contract/mod.rs`의 `store_errors_are_worded_in_the_language_asked_for`. CLI는 자기 꼴의 글(`hbs_cli`의 `machine_error_in`)을 쓴다.
 
 S3-N3의 모든 파일 내용 쓰기는 `hbs_files::prepare_save` → `save_file` 한 구현을 부른다. 제품이 별도 temp/rename 몸을 두지 않는다. 부모 폴더 생성은 writer의 일이며 reader는 뿌리/파일을 만들지 않는다. 먼저 읽기·판·모양 검사를 끝내고, 같은 파일의 read/modify/replace 전체 동안 파일 쓰기 차례를 배타화한다. 여러 프로세스/스레드의 쓰기가 서로의 갱신을 잃지 않아야 한다. 얻지 못한 배타 쓰기 차례는 WriteBusy/Io로 즉시 보이며 유휴 폴링·sleep·묵시적 재시도는 없다. 장비 소유의 수명은 이 짧은 파일 쓰기 차례와 별개이며 7절의 호스트 생존 값으로 정한다. 크레이트가 OS 프로세스 잠금으로 장비 소유를 대신하지 않는다.
 
@@ -72,7 +72,7 @@ N3의 배타화 읽기: 파일마다 `<이름>.write-lock`(예: `trust.json.writ
 
 ## 5. 신뢰 기록과 적합성
 
-신뢰 항목의 키는 (pack id, version, place)다. 같은 키가 둘이면 Format이고, enable_pack은 그 키 한 항목을 명시적으로 교체하며 disable_pack은 그 키만 지운다. pack_states는 같은 키의 기록이 없으면 NotEnabled, 있되 현재 pack_digest와 다르면 Changed, 같으면 Enabled다. `pack_digest`는 매니페스트가 나열한 파일 전체의 hbs_files::pack_digest이고 타입 한 파일의 해시나 매니페스트 해시로 대신하지 않는다. 인터프리터 경로는 기록의 팩별 명시 값이고 PATH 탐색/환경 변수로 채우지 않는다. 제품 팩의 검증은 별도 product_state이며 신뢰 기록이 Product를 만들어 내지 않는다. 5단계의 프로젝트 개발 허용 항목은 선택한 프로젝트의 실제 팩 폴더 절대 경로를 `development_folder`에 적는다. 이 선택 항목이 빠진 기존 기록은 같은 해시 규칙을 따른다. 개발 허용은 그 폴더·팩 id·판에서만 파일 변경 뒤에도 유효하다. 다른 프로젝트와 사용자 자리에서는 이 항목으로 허용되지 않는다. [손 기준](../../fixtures/s5/store/development.json)
+신뢰 항목의 키는 (pack id, version, place)다. 같은 키가 둘이면 Format이고(꾸러미 UXR-L1 뒤 Malformed), enable_pack은 그 키 한 항목을 명시적으로 교체하며 disable_pack은 그 키만 지운다. pack_states는 같은 키의 기록이 없으면 NotEnabled, 있되 현재 pack_digest와 다르면 Changed, 같으면 Enabled다. `pack_digest`는 매니페스트가 나열한 파일 전체의 hbs_files::pack_digest이고 타입 한 파일의 해시나 매니페스트 해시로 대신하지 않는다. 인터프리터 경로는 기록의 팩별 명시 값이고 PATH 탐색/환경 변수로 채우지 않는다. 제품 팩의 검증은 별도 product_state이며 신뢰 기록이 Product를 만들어 내지 않는다. 5단계의 프로젝트 개발 허용 항목은 선택한 프로젝트의 실제 팩 폴더 절대 경로를 `development_folder`에 적는다. 이 선택 항목이 빠진 기존 기록은 같은 해시 규칙을 따른다. 개발 허용은 그 폴더·팩 id·판에서만 파일 변경 뒤에도 유효하다. 다른 프로젝트와 사용자 자리에서는 이 항목으로 허용되지 않는다. [손 기준](../../fixtures/s5/store/development.json)
 
 현재 load_registry의 상태 입력은 id만 구분한다. N3/N6의 채택은 이 계약의 후보 판·자리·digest를 잃지 않아야 한다. id만 뽑아 옛 입력에 넣어 다른 바이트/판/자리까지 Enabled로 만드는 것은 금지다. 필요한 적재기 계약 변경은 S3-X의 작은 계약 변경으로 별도 기록한다.
 
@@ -96,7 +96,7 @@ release_device는 DeviceLock에 든 정확한 키·소유자가 현재와 같을
 
 ## 8. 통전 의도와 지움
 
-ChannelKey는 벤치·장비·끝점·역할 Name과 channel String(장비가 말한 채널 이름)이다. Survivor는 channel, Owner, IntentKind(Energize 또는 ImageChange), recovery다. Energize에는 복구 계획이 필수이고 ImageChange에는 없다. 같은 (ChannelKey, IntentKind)의 항목이 중복되면 Format이다. record_intent는 해당 소유자의 의도를 먼저 영속 저장한다. 실패하면 호스트는 지령을 보내지 않는다(HB-24). 다른 소유자의 미해결 의도를 조용히 교체하지 않는다.
+ChannelKey는 벤치·장비·끝점·역할 Name과 channel String(장비가 말한 채널 이름)이다. Survivor는 channel, Owner, IntentKind(Energize 또는 ImageChange), recovery다. Energize에는 복구 계획이 필수이고 ImageChange에는 없다. 같은 (ChannelKey, IntentKind)의 항목이 중복되면 Format이다(꾸러미 UXR-L1 뒤 Malformed). record_intent는 해당 소유자의 의도를 먼저 영속 저장한다. 실패하면 호스트는 지령을 보내지 않는다(HB-24). 다른 소유자의 미해결 의도를 조용히 교체하지 않는다.
 
 settle_channel은 호스트가 가장 좋은 수준의 Settled::Confirmed 또는 Commanded를 얻었을 때 Energize 의도만 지운다. Unknown/Failed라는 지움 수준은 없다. 정확한 소유자와 맞지 않으면 오류이고 기록을 지우지 않는다. 이미지 변경 의도는 안전 지령으로 지워지지 않는다. 성공한 해당 이미지 동작의 완료를 받은 호스트만 finish_image로 지운다. 끊긴 굽기의 기록은 남아 다음 시작에 `이미지 상태 알 수 없음`으로 보인다.
 
@@ -198,3 +198,11 @@ ux.md 3절에 세 행을 더했다. 장비 잠금은 `세션 X가 사용 중`, �
 ## FR 수정 FX-CLI2 (판정 96)
 
 - **허가 나열(FR-GAP-1).** `write::read_permits(&StoreRoot)`가 허가 파일 하나만 읽어 모든 허가를 파일의 차례로 준다. writer를 열지 않으므로 다른 파일의 결함(예: 깨진 `locks.json`)이 나열을 막지 않는다. 폴더와 파일을 만들지 않고 바이트를 바꾸지 않는다. 모르는 판은 `VersionUnknown`이다. `hbs permit list`가 쓴다(`hbs_cli.md`의 FX-CLI2 절). 시험: `storage::the_permits_are_read_from_their_file_alone_and_nothing_is_written`.
+
+## UXR-L1 · 두 언어의 글 (꾸러미 UXR-L1, ADR 0070)
+
+- **새 갈래 `StoreError::Malformed { file, detail: StoreDetail, excerpt }`.** 저장소의 파일이 저장소가 읽지 않는 것을 지닌 때다: 깨진 JSON, 모르는 멤버와 갈래, 의미상 중복, 크기와 입력 한도, 쓰기 전 부호화의 실패, `pack_states_in_project`의 겹친 허용 키. 앞에는 `Format`이었다. `detail`은 저장소가 지은 두 언어의 글이다.
+- **`StoreError::Format { detail: String }`의 뜻.** 이제 파일이나 팩이 쓴 값 그대로다(팩의 값을 저장소에 맞춰 보는 크레이트, `hbs_workspace`가 짓는다). 두 언어에서 그대로 보인다.
+- **`StoreDetail`.** `LocalizedText`를 감싼 값이다: `new`, `text`, `text_in(lang)`. `Display`는 영어 글이고 앞의 `String`과 같은 바이트다. `Conflict`와 `WriteBusy`의 `detail`도 `StoreDetail`이다. JSON 해석기의 글은 그 안에서 `Parser raw text: ` / `해석기 원문: ` 뒤에 서고, 부호화 실패의 글은 `JSON could not be written · raw text: <글>` / `JSON 글을 쓰지 못함 · 원문: <글>`이다.
+- **`message_in`.** 시스템의 글은 `OS raw text: ` / `운영체제 원문: ` 뒤에 그대로 선다: `Io`(`<파일> · OS raw text: <글>`), `Save`의 실패 걸음과 남은 임시 파일, 응용 프로그램 폴더 조회(`App folder · <코드> · OS raw text: <글>`). `Malformed`, `Conflict`, `WriteBusy`는 `<파일> · <StoreDetail의 그 언어 글>`이고 `Format`은 `<파일> · <detail>`이다. `hbs_cli`는 같은 갈래를 자기 꼴(`machine_error_in`)로 보인다.
+- **시험.** `tests/storage/words.rs`: `format_errors_of_a_broken_store_file_are_said_in_each_language`, `lock_conflict_and_system_errors_are_said_in_each_language`. `tests/contract`의 `store_errors_are_worded_in_the_language_asked_for`는 새 표지를, `tests/storage`와 `tests/storage/malformed`의 깨진 파일 시험은 `Malformed`를 본다.

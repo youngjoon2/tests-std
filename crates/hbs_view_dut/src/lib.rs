@@ -96,8 +96,8 @@ impl DutView {
                         .size_full()
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .px(gpui::px(style.metrics.padding()))
+                        .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                        .px(style.section_text_inset())
                         .border_b_1()
                         .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                         .on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
@@ -110,7 +110,9 @@ impl DutView {
                             div()
                                 .debug_selector(move || format!("profile-key-{index}"))
                                 .flex_none()
-                                .w(key_column.get().max(style.metrics.scaled_px(130.)))
+                                .w(key_column
+                                    .get()
+                                    .max(style.metrics.key_width(hbs_ui::metrics::KeyWidth::Wide)))
                                 .max_w(gpui::relative(0.45))
                                 .min_w_0()
                                 .child(
@@ -145,7 +147,7 @@ impl DutView {
             list
         });
         let input =
-            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + 1, window, cx));
+            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, tab + 1, window, cx));
         cx.subscribe(&input, |this, _, e: &TextInputEvent, cx| {
             if let TextInputEvent::Confirmed(value) = e {
                 this.apply(value.as_str(), cx);
@@ -326,7 +328,7 @@ impl DutView {
     fn replace_rows(&mut self, rows: Comparison, key: gpui::Pixels, cx: &mut Context<Self>) {
         let count = rows.len();
         *self.rows.borrow_mut() = rows;
-        self.key_width.set(key.ceil() + gpui::px(1.));
+        self.key_width.set(key.ceil() + gpui::px(MEASURE_SLACK));
         self.revision += 1;
         self.list.update(cx, |list, cx| list.set_count(count, cx));
     }
@@ -731,7 +733,30 @@ fn registry_not_ready(lang: hbs_ui::UiLanguage) -> &'static str {
     )
 }
 
+/// What a measured key column adds to its text's width so that rounding never cuts a glyph: a
+/// tolerance, not a spacing step.
+const MEASURE_SLACK: f32 = 1.;
+
 #[cfg(test)]
 #[cfg(feature = "fixtures")]
 #[path = "../tests/fields/layout.rs"]
 mod layout_tests;
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_dut_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // a measured column's rounding slack
+                "MEASURE_SLACK",
+            ],
+        );
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
+    }
+}

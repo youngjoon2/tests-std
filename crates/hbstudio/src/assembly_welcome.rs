@@ -158,6 +158,7 @@ impl Assembly {
             c.set(Some(profile.into()), None, Some(Target::Simulation), cx)
         });
         self.open_document(&p.document, NavTarget::Start, cx);
+        self.start_guide(&p.document, cx);
         Ok(())
     }
     /// The new project wizard (FX-NEWPRJ, FR-GAP-3) with `folder` in its folder field. Nothing is

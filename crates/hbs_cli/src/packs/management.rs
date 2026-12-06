@@ -222,7 +222,7 @@ fn unreadable(
     action: &PackAction,
     install: &Install,
     root: &StoreRoot,
-    why: String,
+    why: LocalizedText,
 ) -> Result<PackReport, CliError> {
     let path = Path::new(&action.folder);
     if !matches!(action.operation, Known::Known(Op::Inspect | Op::Disable)) {
@@ -352,7 +352,7 @@ pub(crate) fn apply(
     if archive::is_archive(path) {
         return from_archive(action, op, stated.as_ref(), install, root);
     }
-    let files = match Files::for_install(path) {
+    let files = match Files::for_install_paired(path) {
         Ok(files) => files,
         Err(why) => return unreadable(action, install, root, why),
     };
@@ -411,7 +411,7 @@ fn from_archive(
     })?;
     let staged_text = staged.folder().to_str().map(str::to_owned);
     let staged_folder = staged.folder().to_path_buf();
-    let result = Files::for_install(staged.folder())
+    let result = Files::for_install_paired(staged.folder())
         .map_err(|why| bad(path, why))
         .and_then(|files| {
             let mut shown = action.clone();
@@ -493,7 +493,7 @@ fn act(
             path,
             hbs_schema::human_text!(
                 "the current files differ from the shown pack id, version and digest",
-                "표시한 팩 id·판·해시와 현재 파일이 다름"
+                "표시한 팩 id·판·다이제스트와 현재 파일이 다름"
             ),
         ));
     }
@@ -663,10 +663,11 @@ fn act(
                 )
             })?)
             .map_err(|refusal| {
-                let reason = LocalizedText::same(refusal.to_string());
-                match &refusal {
+                // The refusal's words in both languages (`InstallRefusal::text`).
+                let reason = refusal.text();
+                match refusal {
                     InstallRefusal::Installed { folder } => {
-                        bad(path, next_step::installed(reason, &subject, folder))
+                        bad(path, next_step::installed(reason, &subject, &folder))
                     }
                     InstallRefusal::Other(_) => bad(path, reason),
                 }
@@ -790,7 +791,7 @@ fn act(
         ));
     }
     let _hold = explicit
-        .map(Interpreter::pin)
+        .map(Interpreter::pin_paired)
         .transpose()
         .map_err(|e| bad(path, e))?;
     store

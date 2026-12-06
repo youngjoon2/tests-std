@@ -1,7 +1,8 @@
 //! The engine keywords as catalogue entries (contract 27 row b, package S2-CGb3; S2-C plan
 //! annex B OD-D-39 (a), S2-C decisions 23 item 14 and 37): one Korean title and one line of
-//! help for each of the 33 line-head keywords of `hbs_script` (design 6.2; the two of the person
-//! lines since FX-ASK2, `slot` and `then` since SLOT-N1), keyed by the keyword.
+//! help for each of the 34 line-head keywords of `hbs_script` (design 6.2; the two of the person
+//! lines since FX-ASK2, `slot` and `then` since SLOT-N1, `update` since P3-N1), keyed by the
+//! keyword.
 //!
 //! The words are written from what design 6.2, 6.4, 6.6, 6.7 and 6.8 say each keyword does;
 //! no meaning is made up. The table is written again in `hbs_catalog.md` 25, and a test
@@ -121,6 +122,10 @@ impl KeywordEntry {
                 "Start resource",
                 "Acquire a resource and name its handle after as.",
             ),
+            Keyword::Update => (
+                "Update",
+                "Change the declared arguments of a running session. It is not stopped and started again.",
+            ),
             Keyword::Stop => (
                 "Release resource",
                 "Release the resource acquired by start.",
@@ -144,10 +149,10 @@ impl KeywordEntry {
     }
 }
 
-/// The 33 line-head keywords in the order of design 6.2 (the order of `hbs_script::Keyword`),
-/// each once: the 29, the two of the person lines (FX-ASK2) and the two of the slot forms
-/// (ADR 0067).
-pub const KEYWORD_ENTRIES: [KeywordEntry; 33] = [
+/// The 34 line-head keywords in the order of design 6.2 (the order of `hbs_script::Keyword`),
+/// each once: the 29, the two of the person lines (FX-ASK2), the two of the slot forms
+/// (ADR 0067) and `update` (ADR 0061).
+pub const KEYWORD_ENTRIES: [KeywordEntry; 34] = [
     entry(
         Keyword::Hbt,
         "형식 판",
@@ -270,6 +275,11 @@ pub const KEYWORD_ENTRIES: [KeywordEntry; 33] = [
         "자원 시작",
         "자원을 잡고 as 뒤의 핸들 이름을 붙인다",
     ),
+    entry(
+        Keyword::Update,
+        "갱신",
+        "도는 세션의 선언된 인자를 바꾼다. 멈췄다 다시 시작하지 않는다",
+    ),
     entry(Keyword::Stop, "자원 놓기", "start로 잡은 자원을 놓는다"),
     entry(
         Keyword::Attach,
@@ -286,7 +296,7 @@ pub const KEYWORD_ENTRIES: [KeywordEntry; 33] = [
     entry(
         Keyword::Ask,
         "사람에게 묻기",
-        "사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다",
+        "사람에게 묻고 답을 기다린다. 예이면 통과, 아니요이면 실패다",
     ),
     entry(
         Keyword::Operator,
@@ -338,13 +348,14 @@ const fn index(keyword: Keyword) -> usize {
         Keyword::Let => 23,
         Keyword::Call => 24,
         Keyword::Start => 25,
-        Keyword::Stop => 26,
-        Keyword::Attach => 27,
-        Keyword::Repeat => 28,
-        Keyword::For => 29,
-        Keyword::In => 30,
-        Keyword::Ask => 31,
-        Keyword::Operator => 32,
+        Keyword::Update => 26,
+        Keyword::Stop => 27,
+        Keyword::Attach => 28,
+        Keyword::Repeat => 29,
+        Keyword::For => 30,
+        Keyword::In => 31,
+        Keyword::Ask => 32,
+        Keyword::Operator => 33,
     }
 }
 

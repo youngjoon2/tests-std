@@ -340,7 +340,7 @@ impl BenchEditor {
             )
         });
         let input =
-            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + 1, window, cx));
+            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, tab + 1, window, cx));
         cx.subscribe_in(&tree, window, |this, _, e: &TreeEvent, w, cx| {
             if let TreeEvent::Activated { id } = e {
                 // A row of the 「이 PC」 section, or a field of the bench file.

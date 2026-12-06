@@ -3,7 +3,7 @@
 
 use hbs_schema::{
     Decoded, Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Nanos, Severity, Spanned,
-    Tree, UnitTable,
+    Tree, UnitTable, language::LocalizedText,
 };
 use hbs_text::ByteRange;
 
@@ -244,14 +244,19 @@ pub fn decode_descriptor(tree: &Tree, units: &UnitTable) -> Decoded<Descriptor> 
     decode::decode(tree, units)
 }
 
-pub(crate) fn diagnostic(kind: DescriptorKind, range: ByteRange, message: &str) -> Diagnostic {
-    Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: kind.layer(),
-        kind: DiagnosticKind(kind.as_str()),
+/// One error finding of the descriptor decoder or the template parser, in both languages
+/// (`ux.md` 13.1). The English is `message`, as before.
+pub(crate) fn diagnostic(
+    kind: DescriptorKind,
+    range: ByteRange,
+    text: LocalizedText,
+) -> Diagnostic {
+    Diagnostic::paired(
+        Severity::Error,
+        kind.layer(),
+        DiagnosticKind(kind.as_str()),
         range,
-        message: message.into(),
-        data: DiagnosticData::None,
-    }
+        text,
+        DiagnosticData::None,
+    )
 }

@@ -171,10 +171,83 @@ pub(crate) struct ReadingDeclared<'t> {
     pub(crate) class: Class,
     pub(crate) shape: Shape<'t>,
     pub(crate) params: Written<'t>,
+    /// Each parameter with the text of its `type`, when that is a string.
+    param_types: Vec<(&'t str, Option<&'t str>)>,
     /// `default_field` when it is a string.
     pub(crate) default_field: Option<&'t str>,
     /// Each field with the words of its enumeration (`values`), when it declares one.
     words: Vec<(&'t str, Written<'t>)>,
+    /// Whether the table writes `aggregate` (contract change P3-C1), and its `of` when that is a
+    /// string.
+    pub(crate) aggregate: bool,
+    pub(crate) aggregate_of: Option<&'t str>,
+}
+
+/// One session as written (`hbs_catalog.md`, "P3-C1").
+#[derive(Clone, Debug)]
+pub(crate) struct SessionDeclared<'t> {
+    pub(crate) name: &'t str,
+    /// The keys of its `param` table.
+    pub(crate) params: Written<'t>,
+    /// Each parameter with the text of its `type`, when that is a string.
+    param_types: Vec<(&'t str, Option<&'t str>)>,
+    /// The keys of its `field` table.
+    pub(crate) fields: Written<'t>,
+    /// `ends` when it is a string.
+    pub(crate) ends: Option<&'t str>,
+    /// `resides` when it is a string.
+    pub(crate) resides: Option<&'t str>,
+    /// `stopped_by` when it is a string.
+    pub(crate) stopped_by: Option<&'t str>,
+}
+
+impl<'t> SessionDeclared<'t> {
+    /// The parameters a twin expression may name (`{p}`): every parameter but those of the type
+    /// word `secret` (ADR 0062 decision 8: the simulation does not know a secret's value).
+    /// Unknown where the `param` table is broken.
+    pub(crate) fn twin_params(&self) -> Written<'t> {
+        without_secrets(&self.params, &self.param_types)
+    }
+
+    /// Whether `param` is a duration parameter of the session.
+    pub(crate) fn duration_param(&self, param: &str) -> Lookup {
+        typed_param(&self.params, &self.param_types, param, "duration")
+    }
+}
+
+/// `params` without the names whose type text is `secret`.
+fn without_secrets<'t>(params: &Written<'t>, types: &[(&'t str, Option<&'t str>)]) -> Written<'t> {
+    Written {
+        names: params
+            .names
+            .iter()
+            .copied()
+            .filter(|name| {
+                !types
+                    .iter()
+                    .any(|(param, written)| param == name && *written == Some("secret"))
+            })
+            .collect(),
+        complete: params.complete,
+    }
+}
+
+/// Whether `param` is a parameter of `params` whose type text is `word`.
+fn typed_param(
+    params: &Written<'_>,
+    types: &[(&str, Option<&str>)],
+    param: &str,
+    word: &str,
+) -> Lookup {
+    match params.lookup(param) {
+        Lookup::Declared => {}
+        other => return other,
+    }
+    match types.iter().find(|(name, _)| *name == param) {
+        Some((_, Some(written))) if *written == word => Lookup::Declared,
+        Some((_, Some(_))) => Lookup::Undeclared,
+        _ => Lookup::Unknown,
+    }
 }
 
 /// The safe state as written, for the rules that look at the safe verbs (16.3, 16.9).
@@ -201,6 +274,8 @@ pub(crate) struct Declared<'t> {
     pub(crate) verbs: Written<'t>,
     pub(crate) readings: Written<'t>,
     pub(crate) streams: Written<'t>,
+    /// The session names of the root and of every group (`hbs_catalog.md`, "P3-C1").
+    pub(crate) sessions: Written<'t>,
     pub(crate) groups: Written<'t>,
     /// The unit symbols of the root's `unit` table.
     pub(crate) units: Written<'t>,
@@ -210,6 +285,7 @@ pub(crate) struct Declared<'t> {
     pub(crate) safe: SafeForm<'t>,
     verb_list: Vec<VerbDeclared<'t>>,
     reading_list: Vec<ReadingDeclared<'t>>,
+    session_list: Vec<SessionDeclared<'t>>,
 }
 
 /// The member entries of one kind (`verb`, `reading`, `stream`) at the root and in every
@@ -277,10 +353,15 @@ impl<'t> Declared<'t> {
         let (verb_entries, verbs_complete) = members(root, "verb");
         let (reading_entries, readings_complete) = members(root, "reading");
         let (stream_entries, streams_complete) = members(root, "stream");
+        let (session_entries, sessions_complete) = members(root, "session");
         let verb_list = verb_entries.iter().map(|entry| verb_of(entry)).collect();
         let reading_list = reading_entries
             .iter()
             .map(|entry| reading_of(entry))
+            .collect();
+        let session_list = session_entries
+            .iter()
+            .map(|entry| session_of(entry))
             .collect();
         let twin = match root.get("twin").map(|entry| &entry.value.kind) {
             Some(TreeKind::Table(twin)) => Some(twin),
@@ -295,6 +376,7 @@ impl<'t> Declared<'t> {
             verbs: names_of(&verb_entries, verbs_complete),
             readings: names_of(&reading_entries, readings_complete),
             streams: names_of(&stream_entries, streams_complete),
+            sessions: names_of(&session_entries, sessions_complete),
             groups: Written::keys(root.get("group")),
             units: Written::keys(root.get("unit")),
             state: twin_keys("state"),
@@ -303,6 +385,50 @@ impl<'t> Declared<'t> {
             safe: safe_of(root.get("safe")),
             verb_list,
             reading_list,
+            session_list,
+        }
+    }
+
+    /// The session with this name, as written.
+    pub(crate) fn session(&self, name: &str) -> Option<&SessionDeclared<'t>> {
+        self.session_list
+            .iter()
+            .find(|session| session.name == name)
+    }
+
+    /// Every session as written, root first.
+    pub(crate) fn session_list(&self) -> &[SessionDeclared<'t>] {
+        &self.session_list
+    }
+
+    /// The parameters of a verb a twin expression may name: those of its `param` table but the
+    /// ones of the type word `secret` (ADR 0062 decision 8). Unknown when the verb is not
+    /// declared or its table or `param` is broken.
+    pub(crate) fn twin_params(&self, verb: &str) -> Written<'t> {
+        match self.verb(verb) {
+            Some(verb) => without_secrets(&verb.params, &verb.param_types),
+            None => Written::broken(),
+        }
+    }
+
+    /// The event reading the aggregate level `reading` summarizes, when the reading is a level
+    /// whose `aggregate.of` names an event reading of the type that is not derived: the place a
+    /// parameter's `filter` and a twin primitive's `field` are held against. `None` otherwise, so
+    /// that a broken `of` is not leaned on (principle 3).
+    pub(crate) fn aggregated(&self, reading: &str) -> Option<&'t str> {
+        let declared = self.reading(reading)?;
+        let of = declared.aggregate_of?;
+        let fits = declared.class == Class::Level
+            && self.reading_of_class(of, Class::Event) == Lookup::Declared
+            && !matches!(self.shape(of), Shape::Derived);
+        fits.then_some(of)
+    }
+
+    /// Whether `param` is a duration parameter of the reading `reading` (`aggregate.over`).
+    pub(crate) fn reading_duration_param(&self, reading: &str, param: &str) -> Lookup {
+        match self.reading(reading) {
+            Some(reading) => typed_param(&reading.params, &reading.param_types, param, "duration"),
+            None => Lookup::Unknown,
         }
     }
 
@@ -319,15 +445,6 @@ impl<'t> Declared<'t> {
         self.reading_list
             .iter()
             .find(|reading| reading.name == name)
-    }
-
-    /// The parameters of a verb as its `param` table declares them. Unknown when the verb is
-    /// not declared or its table or `param` is broken.
-    pub(crate) fn params(&self, verb: &str) -> Written<'t> {
-        match self.verb(verb) {
-            Some(verb) => verb.params.clone(),
-            None => Written::broken(),
-        }
     }
 
     /// Whether `text` is a word of the enumeration a field of a reading declares (`values`).
@@ -432,20 +549,7 @@ fn verb_of(entry: &TreeEntry) -> VerbDeclared<'_> {
             confirmed_by: Written::broken(),
         };
     };
-    let param_types = match table.get("param").map(|entry| &entry.value.kind) {
-        Some(TreeKind::Table(params)) => params
-            .entries
-            .iter()
-            .map(|param| {
-                let written = match &param.value.kind {
-                    TreeKind::Table(param) => text_of(param, "type"),
-                    _ => None,
-                };
-                (param.key.as_str(), written)
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
+    let param_types = param_types_of(table);
     VerbDeclared {
         name: &entry.key,
         params: Written::keys(table.get("param")),
@@ -464,8 +568,11 @@ fn reading_of(entry: &TreeEntry) -> ReadingDeclared<'_> {
             class: Class::Unknown,
             shape: Shape::Unknown,
             params: Written::broken(),
+            param_types: Vec::new(),
             default_field: None,
             words: Vec::new(),
+            aggregate: false,
+            aggregate_of: None,
         };
     };
     let class = match text_of(table, "class") {
@@ -501,8 +608,55 @@ fn reading_of(entry: &TreeEntry) -> ReadingDeclared<'_> {
             shape(table)
         },
         params: Written::keys(table.get("param")),
+        param_types: param_types_of(table),
         default_field: text_of(table, "default_field"),
         words,
+        aggregate: table.get("aggregate").is_some(),
+        aggregate_of: match table.get("aggregate").map(|entry| &entry.value.kind) {
+            Some(TreeKind::Table(aggregate)) => text_of(aggregate, "of"),
+            _ => None,
+        },
+    }
+}
+
+/// Each parameter of a member's `param` table with the text of its `type`, when that is a string.
+fn param_types_of(table: &TreeTable) -> Vec<(&str, Option<&str>)> {
+    match table.get("param").map(|entry| &entry.value.kind) {
+        Some(TreeKind::Table(params)) => params
+            .entries
+            .iter()
+            .map(|param| {
+                let written = match &param.value.kind {
+                    TreeKind::Table(param) => text_of(param, "type"),
+                    _ => None,
+                };
+                (param.key.as_str(), written)
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn session_of(entry: &TreeEntry) -> SessionDeclared<'_> {
+    let TreeKind::Table(table) = &entry.value.kind else {
+        return SessionDeclared {
+            name: &entry.key,
+            params: Written::broken(),
+            param_types: Vec::new(),
+            fields: Written::broken(),
+            ends: None,
+            resides: None,
+            stopped_by: None,
+        };
+    };
+    SessionDeclared {
+        name: &entry.key,
+        params: Written::keys(table.get("param")),
+        param_types: param_types_of(table),
+        fields: Written::keys(table.get("field")),
+        ends: text_of(table, "ends"),
+        resides: text_of(table, "resides"),
+        stopped_by: text_of(table, "stopped_by"),
     }
 }
 

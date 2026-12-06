@@ -258,6 +258,13 @@ fn parts_of_node(source: &str, kind: &NodeKind, into: &mut Vec<Token>) {
             parts_of_arguments(source, &start.args, into);
             part(into, start.handle.range, TokenClass::Name);
         }
+        NodeKind::Update(update) => {
+            part(into, update.handle.range, TokenClass::Name);
+            if let Some(primary) = &update.primary {
+                parts_of_value(source, primary, into);
+            }
+            parts_of_arguments(source, &update.args, into);
+        }
         NodeKind::Within(within) => {
             if let Some(delay) = &within.delay {
                 parts_of_value(source, delay, into);

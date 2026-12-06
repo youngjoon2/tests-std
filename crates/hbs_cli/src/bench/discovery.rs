@@ -82,21 +82,37 @@ pub(crate) fn discover(
             super::reported(
                 control::ErrorKind::InvalidRequest,
                 message.raw(),
-                message.raw(),
+                hbs_schema::human_text!(
+                    |lang| "Could not interpret discovery response · {}",
+                    "탐색 응답을 해석할 수 없음 · {}",
+                    crate::presentation::raw_in(
+                        lang,
+                        crate::presentation::Raw::Device,
+                        message.raw()
+                    )
+                ),
             )
         })?;
         let body = device::DiscoveryResult::decode(raw).map_err(|_| {
             super::reported(
                 control::ErrorKind::InvalidRequest,
                 message.raw(),
-                message.raw(),
+                hbs_schema::human_text!(
+                    |lang| "Could not interpret discovery response · {}",
+                    "탐색 응답을 해석할 수 없음 · {}",
+                    crate::presentation::raw_in(
+                        lang,
+                        crate::presentation::Raw::Device,
+                        message.raw()
+                    )
+                ),
             )
         })?;
         if !body.unknown_fields.is_empty() {
             return Err(error(hbs_schema::human_text!(
-                "Could not interpret discovery response: {}",
-                "탐색 응답을 해석할 수 없음: {}",
-                message.raw()
+                |lang| "Could not interpret discovery response · {}",
+                "탐색 응답을 해석할 수 없음 · {}",
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Device, message.raw())
             )));
         }
         let mut found = body.value;

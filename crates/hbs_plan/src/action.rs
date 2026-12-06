@@ -226,7 +226,16 @@ impl<'a> Binder<'a> {
         node: &'a Node,
         start: &'a Start,
     ) -> Option<PlanNode> {
+        // A handle named as a role would make `h.state` mean two things (contract change P3-C1):
+        // the line holds no handle and has no node.
+        if self.is_role_name(ctx, &start.handle.value) {
+            self.report(ctx, PlanKind::HandleIsRole, start.handle.range);
+            return None;
+        }
         let role = self.bound_role(ctx, &start.role)?;
+        if let Some(session) = role.kind.session(&start.member.value) {
+            return self.session_start(ctx, node, start, role, session);
+        }
         let Some(stream) = role.kind.stream(&start.member.value) else {
             self.report(ctx, PlanKind::Unresolved, start.member.range);
             return None;
@@ -267,6 +276,21 @@ impl<'a> Binder<'a> {
         }
         let slot = self.new_slot(ctx, node, &start.handle.value, SlotKind::Handle, None)?;
         self.seq.start(slot, ctx.file, start.handle.range);
+        self.handles.push((slot, crate::bind::HandleOf::Stream));
+        if let Some((_, rate)) = role
+            .kind
+            .resources
+            .max_rates
+            .iter()
+            .find(|(name, _)| *name == stream.name)
+        {
+            self.captures.push(crate::plan::Capture {
+                slot,
+                max_rate: rate.clone(),
+                file: ctx.file,
+                handle: ctx.at.unwrap_or(start.handle.range),
+            });
+        }
         self.declare(
             &start.handle.value,
             Named::Slot {
@@ -479,7 +503,7 @@ impl<'a> Binder<'a> {
     ///
     /// `false` only when a value cannot be held against the binding (a finding on the value):
     /// then the line has no node. Without a profile no limit is looked at.
-    fn judge(
+    pub(crate) fn judge(
         &mut self,
         ctx: &Ctx,
         role: &Name,

@@ -246,7 +246,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 1. 기록은 오래된 것부터 `NOTICES_MAX`개까지 알림과 그것을 보았는지를 쥔다.
 2. 항목은 아직 보지 않은 가장 새 알림을 보인다(`shown`). 보지 않은 것이 더 있으면 ` 외 {n}건`, 기록이 버린 것이 있으면 ` · 버린 알림 {d}건`이 붙는다. 툴팁은 그 알림의 전체 글이다.
-3. 항목을 활성으로 하면 보인 알림이 본 것이 되고(`mark_shown_seen`) 남은 것 가운데 가장 새 것이 보인다. 보지 않은 것이 없으면 항목은 비었다.
+3. 항목을 활성으로 하면 알림 목록이 열리고(꾸러미 UXR-FLOW, 아래 「꾸러미 UXR-FLOW」) 기록의 모든 알림이 본 것이 된다(`mark_all_seen`). 보지 않은 것이 없으면 항목은 비었다. 목록은 팔레트 명령 `보기: 알림 목록`으로도 열린다. `mark_shown_seen`(보인 알림 하나만 본 것으로)은 기록의 함수로 남는다.
 4. 기록이 차면 새 알림이 가장 오래된 알림을 (보았든 아니든) 밀어내고 버린 수가 오른다.
 5. 그래서 세션 복원에서 실패한 파일 셋은 알림 셋이고, 알림은 기록에만 남지 않는다(ER-4).
 
@@ -1382,3 +1382,32 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 ## 꾸러미 PKG-HINT-G: 팩 관리자에 사용자 팩 자리를 넘김
 
 팩 관리자를 지을 때(`assembly_register.rs`의 팩 관리자 패널) 입력의 사용자 팩 자리(`AppInputs::with_pack_places`의 `PackPlaceInputs::user`)를 `PacksPanel::set_user_pack_place`로 넘긴다. 관리자는 두 자리 밖의 폴더를 [허용]할 수 없을 때 그 자리의 `<id>\<판>`을 다음 할 일로 적는다(`hbs_view_packs.md`의 「꾸러미 PKG-HINT-G」). `Models::user_packs()`가 그 자리이고, 입력이 팩 자리나 사용자 자리를 주지 않으면 `None`이다. `main.rs`는 그대로다(known-folder 호출이 성공한 때만 사용자 자리를 준다). 시험: `tests/run/stage_five.rs`의 `pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confirmed_grant` 앞머리(관리자가 쥔 자리가 시험 입력의 `user-packs`다).
+
+## 꾸러미 UXR-VIS: 처음 화면, 환영의 키, 탐색의 빈 상태
+
+원천은 조율 가지 `packages/UXR/A-layout.md`의 L4, L11, L12, L28과 소유자의 답 4(2026-12-06)다.
+
+- **처음 화면(L12).** 저장한 배치가 없으면 왼쪽(프로젝트)만 열리고 오른쪽, 아래, 보조는 닫힌다. 활성 패널(명령, 실행·디버그)과 처음 크기는 그대로 기억되어 상태 표시줄의 아이콘이나 명령으로 열면 그 패널이다. 실행이 시작되면 아래가 실행·디버그로 열린다(앞의 동작 그대로). 저장한 배치는 그대로 되살린다. DUT·벤치·대상의 상태는 상태 표시줄에 남는다. 시험: `tests/start/launch.rs`의 `a_first_window_opens_the_left_only_and_a_saved_layout_comes_back_whole`, `tests/fx_newprj/mod.rs`의 실행 전후 아래 영역.
+- **환영의 키(L28).** 조립은 키 표를 셸에 줄 때(`show_keys`) 환영 행의 키도 준다: 폴더 열기, 새 프로젝트, 내 벤치 설정의 명령이 유효 표(사용자 키 파일을 반영)에서 갖는 키이고, 예제 열기는 명령이 없어 빈다. 시험: `tests/key_g1/welcome.rs`.
+- **탐색의 빈 상태(L4).** `ExplorerEvent::OpenFolderRequested`를 받으면 파일 메뉴의 폴더 열기와 같은 폴더 고르기를 연다.
+- **실행 패널의 더 보기(L11).** 실행 패널은 디버그 메뉴의 명령을 더 보기에 들이고(`header_menu`), 머리의 정지와 마지막 실행 다시를 더 보기 항목으로도 둔다. 머리가 좁아 숨긴 동작이 거기에 있다. 두 항목은 머리 단추와 같은 가용성이고, 쓸 수 없는 동안 단추와 같은 글(`hbs_view_run::action_reason`)로 꺼져 있다(수정 회차 1). 패널 더 보기의 꺼진 항목은 모두 제목 메뉴의 꼴 `쓸 수 없음(이유)`로 이유를 보인다. 시험: `tests/lang/commands.rs`의 `the_run_more_menu_gives_stop_and_rerun_the_buttons_reasons`.
+- **리터럴 검사.** `lib.rs`의 단위 시험 `dimension_literals`. 설정 창의 첫 크기는 이름 붙은 상수 `SETTINGS_WINDOW_SIZE`다.
+
+## 꾸러미 UXR-FLOW: 알림 목록, 이유의 다음 동작, 기다림의 신호, 작업 표시줄 깜박임, 첫 걸음
+
+리뷰 UXR의 P2, P3, P6(U3, U4, U5, U11, U28, U29, G13, G14), ADR 0070 A.3, 판정 UXR-W의 3과 8.
+
+- **알림 목록**(`notice_list.rs`, `NoticeList`, 대화 상자 id `NOTICE_LIST_DIALOG` = `hbstudio.notices`). 메시지 항목의 누름과 팔레트 명령 `보기: 알림 목록` / `View: Notices`(`hbstudio.view.notices`)가 연다. 다른 겹침이 떠 있으면 셸의 거절이 알림이다. 연 때의 기록 전부를 새것부터 보인다(`NoticeList::rows`, `notices`). 머리 줄은 `알림 {n}건 · 기록 상한 {NOTICES_MAX}건`에 버린 것이 있으면 ` · 버린 알림 {d}건`이다(`head_in`). 여러 줄인 알림은 줄마다 한 행이고, 첫 행에 수준의 아이콘, [복사](`copy`: 알림의 전체 글, 모든 줄), 다음 동작이 있으면 그 단추(`act`)가 있다. 행은 높이가 고정이고 가상 목록이다. 열면 모든 알림이 본 것이 된다. [닫기]와 Escape가 닫는다. 다음 동작의 단추는 목록을 닫고 그 동작을 한다.
+- **다음 동작**(`next_action.rs`, `NextAction`). 사람이 고쳐서 풀 수 있는 이유에서 고치는 자리로 가는 한 걸음이다: `PickDutProfile`(상태 표시줄의 DUT 프로필 찾기), `Setting(SettingKey)`(설정 창의 그 항목: 범주를 고르고 찾기 칸에 항목 이름, `hbs_view_settings::SettingsView::show_item`), `OpenFile(path)`(그 파일의 탭), `ShowBenchPanel`(벤치 패널). 앱은 값을 고르거나 허용하거나 답하지 않는다. `Notice::with_action`이 알림에 붙이고 `Assembly::next_action`이 한다. 붙인 자리는 보고 UXR-FLOW의 표다.
+  - 사전 점검과 연결이 저장 안 된 벤치·DUT 프로필 때문에 끝나면 알림은 `저장 안 됨 · {파일 이름들}` / `Unsaved · {names}`이고(전에는 `저장 안 됨 · 벤치 또는 DUT 프로필`) 다음 동작은 첫 파일의 탭이다. 그 조작을 기다리는 AI 조작도 같은 글로 끝난다.
+  - 문제 패널의 `DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)` 행의 Enter(`hbs_view_problems::ProblemsEvent::PickDutProfile`)가 DUT 프로필 찾기를 연다.
+  - 대화 패널의 에이전트 경로 이유(비었음, 파일이 없음, 파일이 아님)와 `AI 조작 · 승인 없이 진행(설정 11)` 줄의 [설정 열기](`ConversationAction::OpenSetting`, `OpenApprovalSetting`)가 그 설정 항목을 연다. 이유의 설정은 `HostMessage::setting`이다.
+- **기다림과 시간의 신호**(상태 항목 `STATUS_SIGNALS` = `hbstudio.status.signals`, 세 항목 뒤에 등록되고 `STATUS_ITEMS`에 들지 않는다). 줄은 셋까지다. 각 줄의 누름이 그 패널을 보이고 포커스한다. 신호는 답하지 않는다: 무장 유지, 정지 유지, 답은 그 패널의 단추를 사람이 누른다(ADR 0065).
+  - `StatusKind::IdleLimit`: 벤치 패널의 유휴 한계 줄 그대로(`BenchPanel::countdown`). 남은 시간은 패널이 엔진의 시계 표본으로 세는 것과 같다(`BenchPanel::idle_left`). 남은 시간이 `IDLE_LIMIT_WARNING`(60초) 아래로 내려오면 그 줄의 글이 알림 하나가 되고 다음 동작은 벤치 패널이다. 같은 카운트다운에서 다시 알리지 않고, 무장 유지로 다시 늘면 다시 알릴 수 있다.
+  - `StatusKind::PauseLimit`: 실행 패널의 디버그 띠의 `벤치 일시 정지 중 · 장비 전원 공급 중`과 일시 정지 한계의 줄을 ` · `로 이은 것(`DebugFrame::bench_power`, `remaining`). 누르면 실행·디버그 패널이다.
+  - `StatusKind::Waiting`: `사람의 답을 기다림 · {n}건` / `Awaiting operator answer · {n}`(`waiting_text_in`). 툴팁에 기다림마다 한 줄(`waits_in`): 실행의 물음(그 머리, 실행 패널), AI 조작 카드의 `허용 기다림`·`무장 확인 기다림`·`벤치 실행 확인 기다림`·`실행 전 확인 기다림`·`마법사 기다림`(`조작 {n} · {상태}`, 대화 패널), 에이전트의 권한 카드(`권한 요청 · {제목}`, 대화 패널). 누르면 첫 기다림의 패널이다.
+- **작업 표시줄 깜박임**(`app_window::flash_taskbar`, Windows의 `FlashWindowEx`, `FLASHW_TRAY | FLASHW_TIMERNOFG`). 주 창이 활성이 아닐 때만 묻는다. 때는 둘이다: 앱이 끝나기 전부터 본 실행이 끝났을 때, 그리고 기다림의 수가 오를 때(위 `waits_in`의 모든 기다림). 창이 활성이 되면 Windows가 멈춘다. 소리, 설정, 시스템 토스트는 없다. Win32 핸들이 없는 창(gpui의 시험 플랫폼)은 건드리지 않는다. 시험은 부르는 자리를 센다(`Assembly::taskbar_flashes`).
+- **첫 걸음.** 환영 쪽의 `화면 언어` 줄(`hbs_view_welcome::WelcomeLanguage`)이 설정 10을 사람이 고른 값으로 쓰고 창은 곧 그 언어다. 기본 영어는 그대로이고 OS 언어를 읽지 않는다. 예제를 열면(`open_example_project`) 환영 쪽에 안내(`WelcomeView::set_guide`)가 선다. 예제의 탭은 앞에 남는다: `실행: 실행 시작`이 예제를 돌리는 길이 그대로다. 걸음 [실행…]은 예제의 탭으로 실행 설정을 열고, [디버그…]는 같은 창을 디버그를 켜고 연다(`RunSettingsView::set_debug`). 사람이 [시작]을 누르기 전에는 아무것도 돌지 않는다. [결과 보기]는 결과 패널이다. [안내 닫기]가 안내를 거둔다.
+- **설명서**(`도움말: 설명서` / `Help: Manual`, `hbstudio.help.manual`, 도움말 메뉴의 첫 행). 앱 폴더(엔진의 폴더)의 `manual\README.md`를 문서 탭으로 연다. 시작할 때 한 번 찾는다. 없으면 `쓸 수 없음(앱 폴더에 설명서 없음)` / `Unavailable (no manual in the app folder)`, 엔진 자리를 모르면 `쓸 수 없음(앱 폴더를 모름)` / `Unavailable (app folder unknown)`이다. 다른 자리(소스 트리의 `docs\manual`)를 대신 열지 않는다.
+- **키 정책.** 새 명령 둘(`hbstudio.view.notices`, `hbstudio.help.manual`)은 `자유`이고 기본 키가 없다(`COMMAND_KEY_POLICIES`). `hbs_keymap.md` 12.2의 표에는 아직 없다(보고 UXR-FLOW의 「리드에게 요청」).
+- 시험: `tests/flow/`(`notices.rs`, `actions.rs`, `signals.rs`, `welcome.rs`), `tests/start/status.rs`의 `pressing_the_message_item_opens_the_notice_list_and_marks_all_seen`.

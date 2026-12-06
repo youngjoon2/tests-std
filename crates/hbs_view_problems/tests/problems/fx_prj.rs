@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 /// The example project with `tests/suite.hbt` open and its text replaced, unsaved, by the
 /// analysis fixture's text (a `window-not-attached` warning on line 5).
-fn open_suite(cx: &mut TestAppContext) -> Harness<ProblemsView> {
+pub(super) fn open_suite(cx: &mut TestAppContext) -> Harness<ProblemsView> {
     let mut h = Harness::open(cx, &["tests/suite.hbt"], |_, s, a, w, c| {
         create_problems(
             ProblemsServices::new(s.documents, s.navigator, s.analysis),

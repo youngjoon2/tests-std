@@ -275,6 +275,7 @@ pub fn supply_v1() -> DeviceType {
             ],
             rules: Vec::new(),
         }),
+        resources: crate::session::ResourceDecls::none(),
     }
 }
 

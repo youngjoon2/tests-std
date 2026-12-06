@@ -4,18 +4,16 @@
 //!
 //! A handle read needs no new form: `h.state` is the source `ROLE.READING` of every condition,
 //! and whether the first name is a role or a handle is the plan's question (`hbs_plan.md`,
-//! "P3-C1"). The words and the line's value are real. The parser does not read the new forms
-//! yet: an `update` line is `unknown-keyword`, and `$secret.<name>` is the reference
-//! `Reference::Name { name: secret, field: Some(<name>) }`, which the plan does not bind,
-//! until package P3-N1 adds `Keyword::Update` (after `Start`), `NodeKind::Update`,
-//! `Reference::Secret` and their findings (`hbs_script.md` 33.3).
+//! "P3-C1"). Package P3-N1 reads the forms: an `update` line is
+//! [`NodeKind::Update`](crate::NodeKind::Update) (`Keyword::Update`, after `start`), and
+//! `$secret.<name>` is [`Reference::Secret`](crate::Reference::Secret) (`hbs_script.md` 33).
 
 use hbs_schema::{Name, Spanned};
 
 use crate::node::{Argument, ValueExpr};
 
-/// The head word of a session's update line (design 6.2). A keyword a person writes; package
-/// P3-N1 adds it to [`Keyword`](crate::Keyword) after `start`: 34 keywords.
+/// The head word of a session's update line (design 6.2): [`Keyword::Update`](crate::Keyword),
+/// after `start`, the 34th keyword.
 pub const UPDATE: &str = "update";
 
 /// The first name of a secret reference `$secret.<name>` (design 6.3). Like `dut`, it is a root

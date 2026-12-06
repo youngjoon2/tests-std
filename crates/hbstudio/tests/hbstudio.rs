@@ -46,6 +46,7 @@ mod fx_ask2;
 
 mod finder;
 mod fixture;
+mod flow;
 mod fx_res;
 mod fx_ui2;
 mod fx_ui2b;

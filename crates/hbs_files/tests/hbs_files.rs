@@ -44,6 +44,7 @@ mod images;
 mod imports;
 mod input_files;
 mod input_limits;
+mod language;
 #[cfg(feature = "fixtures")]
 mod load_cases;
 mod locality;

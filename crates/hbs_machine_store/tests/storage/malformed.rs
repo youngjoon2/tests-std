@@ -188,7 +188,7 @@ fn malformed_and_ambiguous_storage_is_preserved_with_a_visible_error() {
             assert!(
                 matches!(
                     error,
-                    Err(StoreError::Format {
+                    Err(StoreError::Malformed {
                         excerpt: Some(_),
                         ..
                     })
@@ -238,7 +238,7 @@ fn common_input_budgets_and_invalid_utf8_fail_without_replacement() {
         fs::write(&path, &bytes).unwrap();
         assert!(matches!(
             overwrite(&store, &root, FileKind::Trust),
-            Err(StoreError::Format { .. })
+            Err(StoreError::Malformed { .. })
         ));
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
@@ -288,7 +288,7 @@ fn invalid_incoming_values_cannot_replace_valid_records() {
     ];
     for result in results {
         assert!(
-            matches!(result, Err(StoreError::Format { .. })),
+            matches!(result, Err(StoreError::Malformed { .. })),
             "{result:?}"
         );
     }

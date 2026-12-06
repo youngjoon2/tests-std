@@ -3,6 +3,9 @@
 //!   -Mode core -Scope <scope.txt> [-Tree <path>]
 //!   -Mode full [-StageEnd] [-Tree <path>]
 //!
+//! and `-Handoff <file>`, which tools\gate.ps1 adds when it runs this gate for the stages that
+//! have moved here (gate.rs, handoff.rs).
+//!
 //! Parameter names are matched without letter case, as PowerShell matches them; a value follows
 //! its name as the next argument or after a colon (`-Mode:core`). Unlike PowerShell this takes no
 //! abbreviated name and no value without its name: each is an unknown argument.
@@ -33,11 +36,12 @@ impl Run {
     }
 }
 
-/// The arguments after their checks: the run and the `-Tree` value as given.
+/// The arguments after their checks: the run, and the `-Tree` and `-Handoff` values as given.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Arguments {
     pub run: Run,
     pub tree: Option<String>,
+    pub handoff: Option<String>,
 }
 
 /// The parameters, as the messages write them.
@@ -45,6 +49,7 @@ const MODE: &str = "-Mode";
 const SCOPE: &str = "-Scope";
 const TREE: &str = "-Tree";
 const STAGE_END: &str = "-StageEnd";
+const HANDOFF: &str = "-Handoff";
 
 /// The parameter an argument names (`-mode`, `-Mode:core`), with the value after a colon.
 fn parameter(argument: &str) -> Option<(&'static str, Option<&str>)> {
@@ -53,7 +58,7 @@ fn parameter(argument: &str) -> Option<(&'static str, Option<&str>)> {
         Some((name, value)) => (name, Some(value)),
         None => (rest, None),
     };
-    [MODE, SCOPE, TREE, STAGE_END]
+    [MODE, SCOPE, TREE, STAGE_END, HANDOFF]
         .into_iter()
         .find(|known| known[1..].eq_ignore_ascii_case(name))
         .map(|known| (known, value))
@@ -78,6 +83,7 @@ pub fn parse(raw: &[OsString]) -> Result<Arguments, String> {
     let mut mode: Option<&str> = None;
     let mut scope: Option<&str> = None;
     let mut tree: Option<&str> = None;
+    let mut handoff: Option<&str> = None;
     let mut stage_end = false;
     let mut at = 0;
     while at < texts.len() {
@@ -85,8 +91,8 @@ pub fn parse(raw: &[OsString]) -> Result<Arguments, String> {
         at += 1;
         let Some((name, inline)) = parameter(argument) else {
             return Err(format!(
-                "unknown argument '{argument}': the gate takes -Mode, -Scope, -Tree and -StageEnd \
-                 (tools\\README.md, \"Commands\")"
+                "unknown argument '{argument}': the gate takes -Mode, -Scope, -Tree and -StageEnd, \
+                 and -Handoff from tools\\gate.ps1 (tools\\README.md, \"Commands\")"
             ));
         };
         if name == STAGE_END {
@@ -112,7 +118,8 @@ pub fn parse(raw: &[OsString]) -> Result<Arguments, String> {
         let slot = match name {
             MODE => &mut mode,
             SCOPE => &mut scope,
-            _ => &mut tree,
+            TREE => &mut tree,
+            _ => &mut handoff,
         };
         if slot.is_some() {
             return Err(format!("{name} is given more than once"));
@@ -155,6 +162,7 @@ pub fn parse(raw: &[OsString]) -> Result<Arguments, String> {
     Ok(Arguments {
         run,
         tree: tree.map(str::to_string),
+        handoff: handoff.map(str::to_string),
     })
 }
 
@@ -176,6 +184,7 @@ mod tests {
                     scope: "s.txt".to_string()
                 },
                 tree: Some("x".to_string()),
+                handoff: None,
             })
         );
     }
@@ -187,6 +196,7 @@ mod tests {
             Ok(Arguments {
                 run: Run::Full { stage_end: true },
                 tree: Some("C:\\x".to_string()),
+                handoff: None,
             })
         );
     }
@@ -282,10 +292,22 @@ mod tests {
                 run(&[argument]),
                 Err(format!(
                     "unknown argument '{argument}': the gate takes -Mode, -Scope, -Tree and \
-                     -StageEnd (tools\\README.md, \"Commands\")"
+                     -StageEnd, and -Handoff from tools\\gate.ps1 (tools\\README.md, \"Commands\")"
                 ))
             );
         }
+    }
+
+    #[test]
+    fn the_handoff_file_of_gate_ps1() {
+        assert_eq!(
+            run(&["-Mode", "full", "-handoff", "h.txt"]).map(|arguments| arguments.handoff),
+            Ok(Some("h.txt".to_string()))
+        );
+        assert_eq!(
+            run(&["-Mode", "full", "-Handoff"]),
+            Err("-Handoff has no value; give it as -Handoff <value>".to_string())
+        );
     }
 
     #[test]

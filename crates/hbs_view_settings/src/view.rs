@@ -1121,6 +1121,26 @@ impl SettingsView {
         }
     }
 
+    /// Shows the item of `key` (package UXR-FLOW: the next action of a reason that names a
+    /// setting): its category is chosen and the search field holds the item's name in the
+    /// window's language, so the item is shown; focus goes to the search field. Nothing is
+    /// changed: the person changes the value.
+    pub fn show_item(
+        &mut self,
+        key: hbs_workspace::SettingKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let item = crate::settings_item(key);
+        let label = item.label_in(self.appearance.read(cx).snapshot().language);
+        self.choose(item.category, window, cx);
+        // A composition in the field refuses the value; the kit's `Rejected` is a notice.
+        let _ = self
+            .search
+            .update(cx, |input, cx| input.set_value(label, window, cx));
+        self.focus_search(window, cx);
+    }
+
     fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let search = self.search.read(cx).focus_handle(cx);
         window.focus(&search, cx);
@@ -1255,7 +1275,7 @@ impl SettingsView {
                         field.child(
                             div()
                                 .absolute()
-                                .left(px(metrics.rem_pixels(2.5)))
+                                .left(px(metrics.rem_pixels(LANGUAGE_CODE_INSET_REM)))
                                 .top_0()
                                 .h_full()
                                 .flex()
@@ -1330,17 +1350,18 @@ impl SettingsView {
         };
         // The four depth choices need the most room. Let the description wrap beside them;
         // if even two ems of text cannot fit, the whole control group moves to the next line.
-        let label_min_rem = if control.item.control == SettingsControl::Depth {
-            2.
-        } else {
-            4.
-        };
+        let label_min_width = px(metrics.rem()
+            * if control.item.control == SettingsControl::Depth {
+                LABEL_MIN_DEPTH_REM
+            } else {
+                LABEL_MIN_REM
+            });
         let label = div()
             .debug_selector(move || format!("settings-info-{index}"))
             .flex()
             .flex_col()
             .flex_1()
-            .min_w(px(metrics.rem_pixels(label_min_rem)))
+            .min_w(label_min_width)
             .text_size(px(metrics.body_size()))
             .child(hbs_ui::painted_text(control.item.label_in(style.language)))
             .child(
@@ -1352,15 +1373,15 @@ impl SettingsView {
         let field = div()
             .min_w_0()
             .when(control.item.control == SettingsControl::FontSize, |s| {
-                s.w(px(metrics.rem_pixels(2.)))
+                s.w(px(metrics.rem_pixels(FONT_SIZE_FIELD_REM)))
             })
             .when(control.item.control == SettingsControl::Language, |s| {
-                s.w(metrics.scaled_px(170.))
+                s.w(metrics.scaled_px(LANGUAGE_FIELD_WIDTH))
                     .max_w_full()
                     .debug_selector(|| "settings-language-field".into())
             })
             .when(control.item.control == SettingsControl::Path, |s| {
-                s.flex_1().min_w(px(metrics.rem_pixels(8.)))
+                s.flex_1().min_w(px(metrics.rem_pixels(PATH_FIELD_MIN_REM)))
             })
             .child(field);
         let mut field = Some(field);
@@ -1372,7 +1393,9 @@ impl SettingsView {
             .items_center()
             .gap(px(metrics.space()))
             .when(control.item.control == SettingsControl::Path, |group| {
-                group.flex_1().min_w(px(metrics.rem_pixels(12.)))
+                group
+                    .flex_1()
+                    .min_w(px(metrics.rem_pixels(PATH_ACTIONS_MIN_REM)))
             });
         for button in &frame.buttons {
             let (label, focus, id) = match button.button {
@@ -1503,8 +1526,8 @@ impl Render for SettingsView {
             .w(metrics.scaled_px(LEFT_COLUMN_WIDTH))
             .max_w(gpui::relative(0.38))
             .bg(theme.color(Token::PanelBackground))
-            .gap(metrics.scaled_px(4.))
-            .p(metrics.scaled_px(10.))
+            .gap(metrics.gap(hbs_ui::metrics::Space::Tight))
+            .p(metrics.start_line())
             .border_r(px(metrics.line()))
             .border_color(theme.color(Token::Border))
             .child(
@@ -1546,9 +1569,9 @@ impl Render for SettingsView {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.items_scroll)
-            .gap(metrics.scaled_px(14.))
-            .px(metrics.scaled_px(18.))
-            .py(metrics.scaled_px(14.));
+            .gap(metrics.gap(hbs_ui::metrics::Space::Wide))
+            .px(metrics.start_line())
+            .py(metrics.gap(hbs_ui::metrics::Space::Inset));
         for (category, heading) in SETTINGS_CATEGORIES {
             let mut rows = self
                 .prepared
@@ -1707,6 +1730,19 @@ impl Render for SettingsView {
         root.relative().child(frame).children(overlay)
     }
 }
+
+/// Field widths of the settings rows in rem or at the default UI size: the language code's place
+/// in its field, the font size's field, the language field, a path's least width and its
+/// buttons' least width. Widths, not spacing steps.
+const LANGUAGE_CODE_INSET_REM: f32 = 2.5;
+const FONT_SIZE_FIELD_REM: f32 = 2.;
+const LANGUAGE_FIELD_WIDTH: f32 = 170.;
+const PATH_FIELD_MIN_REM: f32 = 8.;
+const PATH_ACTIONS_MIN_REM: f32 = 12.;
+/// A setting's description's least width in rem beside the depth choices and beside any other
+/// control: text widths, not spacing steps.
+const LABEL_MIN_DEPTH_REM: f32 = 2.;
+const LABEL_MIN_REM: f32 = 4.;
 
 #[cfg(test)]
 mod language_candidate_tests {

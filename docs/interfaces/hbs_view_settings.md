@@ -552,3 +552,12 @@ pub struct RecorderFrame { pub action, pub shown, pub accept, pub refused: Optio
 3. **곧바로 거절된 쓰기(F5).** 조립은 모델이 곧바로 거절한 쓰기의 이유를 알림과 함께 `key_write_refused`로 편집기에 준다. 편집기는 그것을 배너 `저장하지 못함: {원인}`으로 다음 쓰기를 청할 때까지 보인다.
 4. **쓰기 실패의 세부(F6).** 파일 조작의 실패는 설정 파일과 같은 꼴이다: `저장하지 못함: {걸음}: {시스템의 글}`과 남은 임시 파일(`write_failure_text_in`). 행 패치의 거절은 고정 낱말이다: `NotAScalar`·`NotATable`은 `여기서는 고칠 수 없음`, `NoSuchPath`는 `행을 찾지 못함`, `KeyExists`는 `항목이 이미 있음`, `StaleTree`는 `읽은 내용과 맞지 않음`. 한도를 넘는 결과는 `키 파일이 너무 큼: …`과 `행이 너무 많음: …`이다 [출발점].
 5. **문맥 없는 행의 [키 없애기].** 사용자 행에 `context`가 없고 그 동작의 문맥이 둘 이상이면, 그 행을 고른 동안 단추 아래에 `행 전체가 지워짐: 모든 문맥({문맥들})의 키`를 보인다. [키 없애기]는 그 행 하나를 지우므로 모든 문맥의 그 키가 함께 없어진다 [출발점]. 시험: `refusals_failures_and_a_whole_row_are_said`.
+
+## 꾸러미 UXR-VIS: 치수
+
+- 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
+- 분류 열은 시작선으로 감싸고, 항목 열의 좌우는 시작선, 위아래는 Inset이다.
+
+## 꾸러미 UXR-FLOW: 항목 보이기
+
+- `SettingsView::show_item(key, window, cx)`는 그 항목의 범주를 고르고 찾기 칸에 창의 언어로 된 항목 이름을 넣어 그 항목을 보이며, 포커스를 찾기 칸에 준다. 값을 바꾸지 않는다. 조립의 다음 동작 `NextAction::Setting`(에이전트 경로의 이유, 설정 11의 줄)이 부른다. 시험: `hbstudio`의 `tests/flow/actions.rs`.

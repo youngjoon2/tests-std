@@ -46,6 +46,10 @@ pub(crate) struct Source {
     pub(crate) event: bool,
     /// `ROLE.READING[.FIELD]`, or the `$` token.
     pub(crate) range: ByteRange,
+    /// A reading the type declares sensitive (ADR 0062): a `let` of it names a secret.
+    pub(crate) sensitive: bool,
+    /// `h.state` of a session that ends only by a stop (`session-never-finishes`).
+    pub(crate) never_finishes: bool,
 }
 
 /// The words of the two judging lines a window takes besides `expect`.
@@ -75,11 +79,23 @@ impl<'a> Binder<'a> {
                 field,
                 args,
             } => {
+                // The first name of a source is a handle when one is in scope (`hbs_plan.md`,
+                // "P3-C1"): a handle's name is never a role's (`handle-is-role`).
+                if let Some(found) = self.handle_source(ctx, role, reading, field.as_ref(), args) {
+                    return found;
+                }
                 let bound = self.bound_role(ctx, role)?;
                 let last = field.as_ref().map_or(reading.range, |field| field.range);
                 let token = span(role.range, last);
                 let written: Vec<&'a Argument> = args.iter().collect();
-                self.reading_source(ctx, bound, reading, field.as_ref(), written, token)
+                let found =
+                    self.reading_source(ctx, bound, reading, field.as_ref(), written, token)?;
+                // An aggregate reading and a sensitive one are not run yet (P3-N2, P3-N4).
+                let aggregate = bound.kind.resources.aggregate(&reading.value).is_some();
+                if aggregate || found.sensitive {
+                    self.stage_refuse(ctx);
+                }
+                Some(found)
             }
             Operand::Bare(name) => {
                 self.report(ctx, PlanKind::OperandNotAllowed, name.range);
@@ -115,6 +131,8 @@ impl<'a> Binder<'a> {
                     value_type: Some(value_type),
                     event: output.class == Some(ReadingClass::Event),
                     range: call.name.range,
+                    sensitive: false,
+                    never_finishes: false,
                 })
             }
             Operand::Reference(reference) => self.slot_source(ctx, reference),
@@ -125,12 +143,19 @@ impl<'a> Binder<'a> {
         }
     }
 
-    /// `$name` as a source: the slot of a `let` or a loop variable.
+    /// `$name` as a source: the slot of a `let` or a loop variable. A secret (`$secret.<name>`,
+    /// a sensitive name, a group's `secret` parameter) is no source: `secret-flow` (ADR 0062).
     fn slot_source(&mut self, ctx: &Ctx, reference: &Spanned<Reference>) -> Option<Source> {
         let range = reference.range;
         let found = match &reference.value {
+            Reference::Secret { .. } => Err(PlanKind::SecretFlow),
             Reference::Name { name, field: None } => match self.lookup(ctx, name) {
                 None => Err(PlanKind::RefUnknown),
+                Some(Named::Slot { id, .. }) if self.is_sensitive(*id) => Err(PlanKind::SecretFlow),
+                Some(Named::Value {
+                    value_type: hbs_schema::ValueType::Secret,
+                    ..
+                }) => Err(PlanKind::SecretFlow),
                 Some(Named::Slot {
                     id,
                     value_type: Some(value_type),
@@ -146,6 +171,8 @@ impl<'a> Binder<'a> {
                 value_type: Some(value_type),
                 event: false,
                 range,
+                sensitive: false,
+                never_finishes: false,
             }),
             Err(kind) => {
                 self.report(ctx, kind, range);
@@ -232,6 +259,7 @@ impl<'a> Binder<'a> {
         );
         args.extend(filled);
         let event = declared.class == ReadingClass::Event;
+        let sensitive = role.kind.resources.is_sensitive(&declared.name);
         Some(Source {
             source: ObservedSource::Reading(ObservedReading {
                 role: role.name.clone(),
@@ -247,6 +275,8 @@ impl<'a> Binder<'a> {
             value_type,
             event,
             range: token,
+            sensitive,
+            never_finishes: false,
         })
     }
 
@@ -277,7 +307,8 @@ impl<'a> Binder<'a> {
     /// their token (FR judgment D-4: design 6.4 to 6.6 give such a line no meaning).
     pub(crate) fn sampled(&mut self, ctx: &Ctx, source: &Source) -> bool {
         match source.source {
-            ObservedSource::Reading(_) => true,
+            // A handle read is a level of the session (contract change P3-C1).
+            ObservedSource::Reading(_) | ObservedSource::Handle(_) => true,
             _ => {
                 self.report(ctx, PlanKind::SourceNotSampled, source.range);
                 false
@@ -290,6 +321,19 @@ impl<'a> Binder<'a> {
     /// then the test. A `wait until` and a `watch` read their source over time
     /// ([`Binder::sampled`]).
     pub(crate) fn observation(
+        &mut self,
+        ctx: &Ctx,
+        condition: &'a Condition,
+        line: ByteRange,
+        site: Site,
+    ) -> Option<Observation> {
+        let outer = self.current.replace(line);
+        let found = self.observation_here(ctx, condition, line, site);
+        self.current = outer;
+        found
+    }
+
+    fn observation_here(
         &mut self,
         ctx: &Ctx,
         condition: &'a Condition,
@@ -377,6 +421,12 @@ impl<'a> Binder<'a> {
                         return None;
                     }
                     return self.near(ctx, op.value, center, tolerance, &declared);
+                }
+                // `h.state == finished` of a session that ends only by a stop can never hold.
+                let finished = matches!(&value.value, ValueExpr::Word(word) if word.as_str() == hbs_catalog::session::SessionState::Finished.as_str());
+                if source.never_finishes && op.value == CompareOp::Eq && finished {
+                    self.report(ctx, PlanKind::SessionNeverFinishes, value.range);
+                    return None;
                 }
                 let mut fits = true;
                 if equality && quantity {
@@ -651,6 +701,8 @@ impl<'a> Binder<'a> {
             | PlanValue::Dut { value, .. } => {
                 vec![value.clone()]
             }
+            // A secret is no time.
+            PlanValue::Secret(_) => Vec::new(),
             PlanValue::Slot(slot) => self
                 .names
                 .iter()
@@ -822,10 +874,13 @@ impl<'a> Binder<'a> {
         if observer.mode != ObserveMode::Expect || observer.hold.is_some() {
             return;
         }
-        let ObservedSource::Reading(reading) = &observer.observation.source else {
-            return;
+        // A handle's field is a polled level too (contract change P3-C1); its state is not polled.
+        let (role, poll) = match &observer.observation.source {
+            ObservedSource::Reading(reading) => (&reading.role, reading.poll_period),
+            ObservedSource::Handle(read) => (&read.role, read.poll_period),
+            _ => return,
         };
-        let Some(poll) = reading.poll_period else {
+        let Some(poll) = poll else {
             return;
         };
         let by_range = match &observer.observation.test {
@@ -846,13 +901,13 @@ impl<'a> Binder<'a> {
         let mark = self.findings.mark();
         self.report(ctx, PlanKind::NeedsHold, node.range);
         if let Some(written) = written {
-            let count = 1 + self.watch_count(&reading.role);
+            let count = 1 + self.watch_count(role);
             self.findings.reword(
                 mark,
                 message::needs_hold(written, Nanos(poll.0.saturating_mul(count))),
             );
             self.holds
-                .push((mark, reading.role.clone(), poll, written.to_owned()));
+                .push((mark, role.clone(), poll, written.to_owned()));
         }
     }
 
@@ -861,6 +916,20 @@ impl<'a> Binder<'a> {
     /// an event it is `always-on-event` on the source token, before its test (design 6.6, the
     /// class rule first as at the other places).
     pub(crate) fn observer(
+        &mut self,
+        ctx: &Ctx,
+        node: &'a Node,
+        mode: ObserveMode,
+        condition: &'a Condition,
+        hold: Option<&'a Spanned<ValueExpr>>,
+    ) -> Option<(Observer, ByteRange)> {
+        let outer = self.current.replace(node.range);
+        let found = self.observer_here(ctx, node, mode, condition, hold);
+        self.current = outer;
+        found
+    }
+
+    fn observer_here(
         &mut self,
         ctx: &Ctx,
         node: &'a Node,

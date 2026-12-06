@@ -27,7 +27,7 @@ use hbs_ui::{
     Button, FocusRegion, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
     icons::Icon,
     menu::{Menu, MenuOpened, MenuSelected},
-    metrics::UiMetrics,
+    metrics::{Space, UiMetrics},
     modal::{Modal, overlay_layer, picker_layer},
     picker::Picker,
     restore_hidden_focus,
@@ -36,6 +36,10 @@ use hbs_ui::{
     theme::{Theme, Token},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+
+/// A window button's width at the default UI size: the mock's `.wctl span` (2.9 rem, about 40
+/// DIP). A width, not a spacing step.
+const WINDOW_BUTTON_WIDTH: f32 = 40.;
 
 #[path = "shell_status.rs"]
 mod status;
@@ -473,7 +477,7 @@ impl Shell {
         let layout = Layout::calculate(
             viewport.width.into(),
             viewport.height.into(),
-            appearance.read(cx).snapshot().metrics.rem_pixels(1.),
+            appearance.read(cx).snapshot().metrics.rem(),
             &prepared.state,
         );
         let status_scroll = ScrollHandle::new();
@@ -748,7 +752,7 @@ impl Shell {
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>, keep_split: Option<usize>) {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
-        let rem = metrics.rem_pixels(1.);
+        let rem = metrics.rem();
         window.set_rem_size(px(rem));
         let size = window.viewport_size();
         let next = Layout::calculate(size.width.into(), size.height.into(), rem, &self.state);
@@ -851,7 +855,7 @@ impl Shell {
             .when(!self.menu.read(cx).groups().is_empty(), |row| {
                 row.child(
                     div()
-                        .px(px(style.metrics.padding()))
+                        .px(style.metrics.gap(Space::Gap))
                         .flex_shrink_0()
                         .text_color(style.theme.color(Token::TextAccent))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -894,18 +898,40 @@ impl Shell {
         .into_iter()
         .enumerate()
         {
+            // Close takes the error colour under the pointer, as a Windows close button turns
+            // red (review L17); the glyphs are the small icon step, a thinner stroke.
+            let close = area == WindowControlArea::Close;
+            let group = SharedString::from(format!("window-control-{i}"));
             row = row.child(
                 div()
+                    .id(("window-control", i))
+                    .debug_selector(move || format!("shell-window-control-{i}"))
+                    .group(group.clone())
                     .relative()
-                    .w(px(style.metrics.rem_pixels(2.9)))
+                    .w(style.metrics.scaled_px(WINDOW_BUTTON_WIDTH))
                     .h_full()
                     .flex_shrink_0()
                     .flex()
                     .items_center()
                     .justify_center()
                     .window_control_area(area)
-                    .hover(move |s| s.bg(style.theme.color(Token::ElementHover)))
-                    .child(icon.draw(style.theme, Token::TextMuted, style.metrics))
+                    .hover(move |s| {
+                        s.bg(style.theme.color(if close {
+                            Token::Error
+                        } else {
+                            Token::ElementHover
+                        }))
+                    })
+                    .child(
+                        icon.draw_status(style.theme, Token::TextMuted, style.metrics)
+                            .when(close, |glyph| {
+                                glyph.group_hover(group, move |s| {
+                                    s.text_color(
+                                        style.theme.color(Token::ElevatedSurfaceBackground),
+                                    )
+                                })
+                            }),
+                    )
                     .child(probe(self.frame.clone(), Probe::Control(i))),
             );
         }
@@ -1034,7 +1060,7 @@ impl Shell {
     fn overlay_element(&self, layer: &Layer, style: UiStyle, cx: &mut Context<Self>) -> Div {
         let picker_box = |picker: &Entity<Picker>| {
             div()
-                .w(px(style.metrics.rem_pixels(PICKER_BOX_WIDTH_REM)))
+                .w(px(style.metrics.rem() * PICKER_BOX_WIDTH_REM))
                 .max_w_full()
                 .child(picker.clone())
                 .into_any_element()

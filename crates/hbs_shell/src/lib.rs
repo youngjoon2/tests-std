@@ -66,3 +66,23 @@ pub use window_close::{
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height the shell writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restore `.px(px(metrics.rem_pixels(10. / 14.)))` in the panel header
+    /// and this fails. The exceptions are widths and tolerances, not spacing.
+    #[test]
+    fn the_shell_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // A window button's width (the mock's `.wctl span`).
+                "WINDOW_BUTTON_WIDTH",
+                // A rounding tolerance of the status bar's scroll, not a dimension.
+                "CLIP_TOLERANCE",
+            ],
+        );
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
+    }
+}

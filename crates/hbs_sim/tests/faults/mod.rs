@@ -644,7 +644,7 @@ fn a_fault_plan_is_a_value_and_the_kinds_are_told_apart() {
             detail: "refused".to_owned()
         },
         TwinReply::OutsideRating {
-            detail: "refused".to_owned()
+            detail: hbs_schema::human_text!("refused", "거부됨")
         }
     );
     assert_ne!(
@@ -652,7 +652,7 @@ fn a_fault_plan_is_a_value_and_the_kinds_are_told_apart() {
             detail: "refused".to_owned()
         },
         TwinReply::Rejected {
-            detail: "refused".to_owned()
+            detail: hbs_schema::human_text!("refused", "거부됨")
         }
     );
     fn shared<T: Send + Sync + Clone + std::fmt::Debug + PartialEq + Eq>() {}

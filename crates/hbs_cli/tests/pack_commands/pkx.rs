@@ -348,10 +348,7 @@ fn a_failed_archive_install_leaves_no_staging_and_says_a_name_safely() {
     assert_eq!(code, PackInstallCode::Installed, "{err}");
     let (code, _, err) = case.install(&archive, &hbs_files::digest(&bytes));
     assert_eq!(code, PackInstallCode::Errored, "{err}");
-    assert!(
-        err.contains("conflicts with an installed version of the pack"),
-        "{err}"
-    );
+    assert!(err.contains("설치된 팩 판과 충돌함"), "{err}");
     assert_eq!(case.made(), ["user"]);
     let name = format!("\u{1b}[2J{}", "a".repeat(60_000));
     let bytes = zip(&[

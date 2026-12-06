@@ -150,7 +150,10 @@ pub(super) fn operations(
 /// name, or a conflict with the name and the pack of each entry that declares it (ADR 0066).
 pub(super) fn lookup_problem(reg: &Registry, name: &str, lookup: CsvLookup) -> Problem {
     match lookup {
-        CsvLookup::Unresolved => (Reason::Unresolved, name.into()),
+        CsvLookup::Unresolved => (
+            Reason::Unresolved,
+            hbs_schema::language::LocalizedText::raw(name.to_owned()),
+        ),
         CsvLookup::Conflict => {
             let packs: Vec<String> = reg
                 .csv_commands()
@@ -160,7 +163,7 @@ pub(super) fn lookup_problem(reg: &Registry, name: &str, lookup: CsvLookup) -> P
                 .collect();
             (
                 Reason::Conflict,
-                format!("{name} · {}", packs.join(", ")).into(),
+                hbs_schema::human_text!("{0} · {1}", "{0} · {1}", name, packs.join(", ")),
             )
         }
     }
@@ -295,7 +298,12 @@ fn operation(
     roles: &mut Roles,
     spellings: &mut Spellings,
 ) -> Result<Operation, Problem> {
-    let invalid = |s: &str| (Reason::Params, s.into());
+    let invalid = |s: &str| {
+        (
+            Reason::Params,
+            hbs_schema::language::LocalizedText::raw(s.to_owned()),
+        )
+    };
     if map.kind == CsvKind::Wait {
         let duration = match row.params.as_slice() {
             [] => row.window,
@@ -342,7 +350,11 @@ fn operation(
                     Some(before) if before != spelling => {
                         return Err((
                             Reason::Conflict,
-                            format!("{} · {before} / {spelling}", role.as_str()).into(),
+                            hbs_schema::human_text!(
+                                "{0} · {before} / {spelling}",
+                                "{0} · {before} / {spelling}",
+                                role.as_str()
+                            ),
                         ));
                     }
                     Some(_) => {}
@@ -352,17 +364,27 @@ fn operation(
                 }
                 role
             }
-            CsvRole::None => return Err((Reason::Declaration, row.command.clone().into())),
+            CsvRole::None => {
+                return Err((
+                    Reason::Declaration,
+                    hbs_schema::language::LocalizedText::raw(row.command.clone()),
+                ));
+            }
         };
-        let device = map
-            .device
-            .as_ref()
-            .ok_or_else(|| (Reason::Declaration, row.command.clone().into()))?;
+        let device = map.device.as_ref().ok_or_else(|| {
+            (
+                Reason::Declaration,
+                hbs_schema::language::LocalizedText::raw(row.command.clone()),
+            )
+        })?;
         if roles
             .insert(role.as_str().into(), device.name.as_str().into())
             .is_some_and(|prev| prev != device.name.as_str())
         {
-            return Err((Reason::Conflict, role.as_str().into()));
+            return Err((
+                Reason::Conflict,
+                hbs_schema::language::LocalizedText::raw(role.as_str().to_owned()),
+            ));
         }
         Some(role)
     };
@@ -387,8 +409,12 @@ fn operation(
     }
     // Version 2 constants: the arguments the map gives one value, after the row's own.
     for (name, value) in map.constants() {
-        let ty = values::expected_type(&member, name)
-            .ok_or_else(|| (Reason::Declaration, name.as_str().into()))?;
+        let ty = values::expected_type(&member, name).ok_or_else(|| {
+            (
+                Reason::Declaration,
+                hbs_schema::language::LocalizedText::raw(name.as_str().to_owned()),
+            )
+        })?;
         args.push((name, values::constant(name, value, ty, reg)?));
     }
     for p in member.params.iter().filter(|p| p.required) {
@@ -405,7 +431,12 @@ fn operation(
     let mut code = match (&map.kind, &role) {
         (CsvKind::Call(id), _) => format!("call {}", id.name.as_str()),
         (_, Some(role)) => format!("{}.{}", role.as_str(), map.member.as_str()),
-        (_, None) => return Err((Reason::Declaration, row.command.clone().into())),
+        (_, None) => {
+            return Err((
+                Reason::Declaration,
+                hbs_schema::language::LocalizedText::raw(row.command.clone()),
+            ));
+        }
     };
     // What an event watches (`hbs_plan.md` 「SLOT-C」): its role, its reading and the value of
     // each argument, written or declared.

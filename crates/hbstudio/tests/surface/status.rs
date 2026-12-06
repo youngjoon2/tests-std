@@ -217,6 +217,7 @@ fn each_kind_has_its_icon_and_tone() {
             StatusTone::Success => "Success",
             StatusTone::Info => "Info",
             StatusTone::Hint => "Hint",
+            StatusTone::Neutral => "Neutral",
         };
         assert_eq!(tone_name, tone, "{kind:?}");
     }

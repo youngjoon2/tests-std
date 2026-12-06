@@ -1103,33 +1103,40 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`, `s13/slot`과 `templates/`. 제�
 | 경로 | `crates/hbs_gate` |
 | 계층 | 도구(`layers.json`의 `tool`, 꾸러미 E-C) |
 | 실행 파일 | `hbs-gate.exe`, 진입점 `src/main.rs`(라이브러리 없음) |
-| 계약 | [ADR 0069](../../adr/0069-native-gate-for-allsigned-pcs.md), [tools/README.md](../../../tools/README.md)의 "Commands", "Gate stages", "cmd.exe entries" |
-| 책임(설계 11장) | 네이티브 gate: `tools\gate.ps1`의 단계가 꾸러미 E-1~E-4에서 하나씩 옮겨 온다. 옮기지 않은 단계가 남아 있으면 `[gate] INCOMPLETE (not run here: …)`와 끝 코드 2로 끝나고 PASS를 내지 않는다 |
-| `src` | 5 파일(꾸러미 E-C의 트리) |
+| 계약 | [ADR 0069](../../adr/0069-native-gate-for-allsigned-pcs.md), [tools/README.md](../../../tools/README.md)의 "Commands", "Gate stages"(「Where each stage runs」, handoff file), "cmd.exe entries" |
+| 책임(설계 11장) | 네이티브 gate: `tools\gate.ps1`의 단계가 꾸러미 E-1~E-4에서 하나씩 옮겨 온다. 꾸러미 E-1 뒤에는 `inputs`, `toolchain`, `paths`, `format`의 하나뿐인 구현이다. 옮기지 않은 단계가 남아 있으면 `[gate] INCOMPLETE (not run here: …)`와 끝 코드 2로 끝나고 PASS를 내지 않는다. `-Handoff <파일>`로 부르면(`gate.ps1`) 남은 단계가 읽을 값을 넘김 파일(gate 트리의 `target\hbs-gate\handoff-<번호>.txt`, 새 파일만)로 쓰고 `[gate] HANDED OVER …`와 끝 코드 4로 끝난다. PASS의 0이 아니고, `gate.ps1`만 이어받는다 |
+| `src` | 12 파일(꾸러미 E-1의 트리). 그 곁에 `catch-clauses.ps1`(`format` 단계의 PowerShell 몫)과 `clippy.toml`(spawn-ban 없는 뿌리 사본) |
 
-**의존.** 없다(`hbs_*`도 외부 크레이트도 없다). 계층 규칙 10: 어느 크레이트도 그것에 닿지 않는다(`reach` 규칙), 앱 실행 폴더에 없다. api 규칙 `spawn`의 예외(`@tool`)이지만 아직 프로그램을 띄우지 않고, 뿌리 `clippy.toml`의 금지가 그대로 걸린다. 쓰는 쪽: `tools\gate.cmd`(짓고 인자 그대로 띄운다), `tools\test-gate.ps1`의 cmd.exe 사례.
+**의존.** 없다(`hbs_*`도 외부 크레이트도 없다). 계층 규칙 10: 어느 크레이트도 그것에 닿지 않는다(`reach` 규칙), 앱 실행 폴더에 없다. api 규칙 `spawn`의 예외(`@tool`)이고, 꾸러미 E-1부터 git, cargo, rustc, PowerShell(catch 절 확인)을 argv로 띄운다. 그래서 `clippy.toml`을 갖고, gate의 `layers` 단계가 `@spawn`처럼 그 사본을 본다. 쓰는 쪽: `tools\gate.cmd`(짓고 인자 그대로 띄운다), `tools\gate.ps1`(자기 저장소에서 짓고 `-Handoff`로 띄운다), `tools\test-gate.ps1`의 gate 사례와 cmd.exe 사례.
 
 **바이너리.**
 
 | 이름 | 진입점 | 인자 | 띄우는 쪽 |
 |---|---|---|---|
-| `hbs-gate` | `src/main.rs` | `gate.ps1`의 것: `-Mode core -Scope <범위 파일> [-Tree <경로>]`, `-Mode full [-StageEnd] [-Tree <경로>]` | `tools\gate.cmd`가 `ops\env.cmd`와 `tools\cargo.cmd build -p hbs_gate --locked` 뒤에 |
+| `hbs-gate` | `src/main.rs` | `gate.ps1`의 것: `-Mode core -Scope <범위 파일> [-Tree <경로>]`, `-Mode full [-StageEnd] [-Tree <경로>]`, 그리고 `gate.ps1`이 붙이는 `-Handoff <파일>` | `tools\gate.cmd`가 `ops\env.cmd`와 `tools\cargo.cmd build -p hbs_gate --locked` 뒤에. `tools\gate.ps1`이 `cargo build --manifest-path crates\hbs_gate\Cargo.toml --locked` 뒤에 |
 
 **모듈.**
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `main.rs` | 인자와 현재 폴더로 `gate::run`을 부르고 줄을 찍고 그 끝 코드로 끝난다. 줄을 쓰지 못하면 1 | `RealDisk` |
-| `gate.rs` | 한 번의 실행: 인자, `-Tree`(폴더인지), 범위 파일(읽기와 해석), 그다음 머리 줄과 INCOMPLETE. 실패는 `[gate]   <세부>` 줄(200줄까지, 그 뒤는 남은 수 한 줄)과 `[gate] FAIL [<단계>]: <이유>`. 디스크는 trait로 받아 시험이 가짜를 준다 | `run`, `Outcome`, `Disk`, `EXIT_FAIL`, `EXIT_INCOMPLETE` |
-| `args.rs` | 인자: 이름은 글자 크기를 가리지 않고 `-Name:value`도 받는다. 줄인 이름과 이름 없는 값은 모르는 인자다. 확인과 글은 `gate.ps1`의 차례와 낱말 | `parse`, `Arguments`, `Run`, `Mode` |
-| `scope.rs` | 범위 파일: UTF-8, BOM, 주석, 줄마다의 오류(`gate.ps1`의 `Read-ScopeFile`과 같은 글), 보호 집합의 glob(글자 크기 무시). `base`는 소문자 40자리만 | `parse`, `Scope`, `ScopeError` |
-| `stages.rs` | 단계 열하나의 차례와 모드(full은 `paths`를 뺀다), INCOMPLETE 줄 | `incomplete_line` |
+| `main.rs` | 이 PC의 host(파일, 환경 변수 셋, 프로그램 띄우기, 줄 찍기)로 `gate::run`을 부르고 그 끝 코드로 끝난다. 자기 트리는 `CARGO_MANIFEST_DIR`의 두 단계 위다. 줄을 쓰지 못하면 1 | `ThisPc`, `own_tree` |
+| `host.rs` | 바깥과 닿는 자리의 trait: 파일 읽기와 쓰기, 경로의 종류(링크 포함), 변수, argv로 띄우는 프로그램과 그 출력의 갈 곳, 줄 | `Host`, `Program`, `Output`, `Entry`, `Ran` |
+| `gate.rs` | 한 번의 실행: 단계마다 `[gate] START`, 실패는 `[gate]   <세부>` 줄(200줄까지)과 `[gate] FAIL [<단계>]: <이유>`. 끝은 INCOMPLETE(2) 또는 넘김 파일과 HANDED OVER(4) | `run`, `report`, `Failure` |
+| `args.rs` | 인자: 이름은 글자 크기를 가리지 않고 `-Name:value`도 받는다. 줄인 이름과 이름 없는 값은 모르는 인자다 | `parse`, `Arguments`, `Run`, `Mode` |
+| `scope.rs` | 범위 파일: UTF-8, BOM, 주석, 줄마다의 오류, 보호 집합의 glob(글자 크기 무시). `base`는 소문자 40자리만 | `parse`, `Scope`, `glob_matches`, `is_protected` |
+| `inputs.rs` | `inputs` 단계: 인자, git, `-Tree`가 작업 트리의 꼭대기인지, 범위 파일, base(커밋, HEAD의 조상), 바뀐 경로 넷의 합(UTF-16 서수 차례) | `run`, `Inputs`, `git_paths` |
+| `toolchain.rs` | `toolchain` 단계: cargo가 PATH에, 변수 셋이 비었는지, 트리에서 `rustc -vV`가 1.98.1 / msvc인지 | `run` |
+| `paths.rs` | `paths` 단계: 바뀐 경로마다 범위 파일이 허락하는지(보호 경로는 정확한 `protected`, `vendor/` 아래는 `path vendor/**` 자체) | `run`, `below_vendor` |
+| `format.rs` | `format` 단계: 트리의 파일(git ls-files, 있는 것), `.cmd`의 ASCII와 CRLF, LF와 ASCII, 링크, catch 절(PowerShell로 `catch-clauses.ps1`를 띄워 받는다), `cargo fmt --all -- --check` | `run`, `Files`, `is_catch_script` |
+| `handoff.rs` | 넘김 파일의 바이트: NUL로 끝나는 `<종류>\t<값>` 레코드 | `bytes` |
+| `stages.rs` | 단계 열하나의 차례, 모드, 여기서 도는지. INCOMPLETE 줄 | `incomplete_line` |
+| `scripted.rs` | 시험만: 각본대로 답하는 host(파일, 프로그램의 답, 부른 것과 찍은 줄의 기록) | `Scripted` |
 
-**입구.** 단계를 옮기는 꾸러미는 `stages.rs`의 표에 옮긴 단계를 적고(그 단계는 INCOMPLETE 줄에서 빠진다) 단계의 구현을 모듈로 더하며, `gate.ps1`에서 그 단계를 지우고 `hbs-gate.exe`를 부르게 한다(ADR 0069 결정 5). 단계가 처음 프로그램을 띄우면 `crates/hbs_gate/clippy.toml`(spawn-ban 없는 사본)이 함께 든다.
+**입구.** 단계를 옮기는 꾸러미는 `stages.rs`의 표에 옮긴 단계를 적고 그 단계의 모듈을 더하며, `gate.ps1`에서 그 단계를 지우고 그 단계가 읽던 값은 넘김 파일에 더한다(`handoff.rs`와 `gate.ps1`의 `Read-Handoff`, README의 꼴). 같은 결함 트리가 `gate.ps1`과 `gate.cmd`에서 같은 FAIL 줄을 내는지 자체 시험(`Assert-GateFailBoth`)으로 본다(ADR 0069 결정 5).
 
-**주의.** 범위 파일의 해석은 E-1이 `inputs`를 옮기기 전까지 `gate.ps1`의 `Read-ScopeFile`과 두 곳에 있다. 실패 세부의 금지어 가리기(`?`)는 아직 없다(E-2).
+**주의.** 실패 세부의 금지어 가리기(`?`)는 `gate.ps1`이 `hbs-gate.exe`의 줄에 한다. `gate.cmd`로는 그대로 찍힌다(E-2에서 훑기와 함께 옮긴다). `catch-clauses.ps1`은 보호 경로 `tools\` 밖, 이 크레이트 곁에 있다. 고칠 때 ASCII와 LF를 지킨다.
 
-**시험.** 단위 시험 `src/args.rs`, `scope.rs`, `gate.rs`(가짜 디스크로 머리 줄, INCOMPLETE, 실패 줄과 세부), `stages.rs`. cmd.exe 쪽은 `tools\test-gate.ps1`의 `Test-GateCmd`(`gate-cmd-*` 사례). 고친 뒤: `.\tools\cargo.ps1 test -p hbs_gate --all-features`, 그리고 gate를 바꾸므로 `tools\test-gate.ps1`.
+**시험.** 단위 시험은 모듈마다(`scripted.rs`의 host로 프로그램 없이). 진입점과 실제 PowerShell은 `tools\test-gate.ps1`: gate 사례(`gate.ps1` 경유와 `<사례>-through-gate-cmd`), `Test-GateCmd`(`gate-cmd-*`), catch 절 스크립트(`catch-clauses-script-*`). 고친 뒤: `.\tools\cargo.ps1 test -p hbs_gate --all-features`, 그리고 gate를 바꾸므로 `tools\test-gate.ps1`.
 
 ## 데이터 폴더
 

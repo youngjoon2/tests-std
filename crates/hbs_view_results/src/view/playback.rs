@@ -102,16 +102,45 @@ fn marks(
 
 impl ResultsView {
     /// Commands shown in the panel's More menu. The selected records and the window language
-    /// can both change between openings.
-    pub fn more_actions(&self) -> [(RecordAction, gpui::SharedString); 2] {
+    /// can both change between openings. The header's actions are here too (the filter, the
+    /// failure navigation and the three exports), so what a narrow header hides is still there
+    /// (review L11).
+    pub fn more_actions(&self) -> Vec<(RecordAction, gpui::SharedString)> {
         let lang = self.language;
         [
             (
-                RecordAction::SourceLine,
-                lang.label("Source line", "원본 줄").into(),
+                RecordAction::FailuresOnly,
+                lang.label("Failures only", "실패만 보기"),
             ),
-            (RecordAction::Remove, self.removal_label()),
+            (
+                RecordAction::PreviousFailure,
+                lang.label("Previous failure row", "이전 실패"),
+            ),
+            (
+                RecordAction::NextFailure,
+                lang.label("Next failure row", "다음 실패"),
+            ),
+            (
+                RecordAction::ExportJunit,
+                lang.label("Export JUnit XML", "JUnit XML로 내보내기"),
+            ),
+            (
+                RecordAction::ExportCsv,
+                lang.label("Export CSV", "CSV로 내보내기"),
+            ),
+            (
+                RecordAction::ExportLines,
+                lang.label("Export line CSV", "줄 단위 CSV로 내보내기"),
+            ),
+            (
+                RecordAction::SourceLine,
+                lang.label("Source line", "원본 줄"),
+            ),
         ]
+        .into_iter()
+        .map(|(action, label)| (action, gpui::SharedString::from(label)))
+        .chain([(RecordAction::Remove, self.removal_label())])
+        .collect()
     }
 
     pub(super) fn update_position(&mut self) {

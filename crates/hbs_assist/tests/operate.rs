@@ -7,12 +7,15 @@
 //! server does not read (AIC-CLOSE).
 //!
 //! Each test runs under the bounded supervisor (`hbs_testkit::supervise`, package FU3-UI). The
-//! guest's reads are events: a line's LF or the pipe's end. A read on the test's thread waits for
-//! bytes the channel's own thread writes (its greeting answers and refusals, and answers the
-//! model's task has already handed over in a turn the test ran to its end), so it needs no turn
-//! of the foreground. No read and no wait of these tests is bounded by a clock of the test: a
-//! read that never ends holds the worker, and the supervisor fails the test at its case limit
-//! with the worker's output.
+//! guest's reads are events: a line's LF or the pipe's end. No read is made on the test's
+//! thread: that thread is the test scheduler's only one, and the model's task that hands an
+//! answer to the channel's thread runs on it. Each read runs on a thread of its own that the
+//! test awaits ([`off_thread`]), so the scheduler runs whatever the read waits for meanwhile,
+//! whenever its wake comes (LOAD-11: a read on the test's thread after `run_until_parked` waited
+//! forever when the channel's thread had woken the model's task in that turn, and so absorbed
+//! the test's own wake, but queued the task only after the turn had ended). No read and no
+//! wait of these tests is bounded by a clock of the test: an await that nothing wakes fails at
+//! the scheduler's limit for a parked test, and the supervisor bounds the worker in any case.
 
 // Assertions and harness setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -83,9 +86,12 @@ fn preview() -> Line {
         .unwrap()
 }
 
-/// The pipe's client: the test in the server's place.
+/// The pipe's client: the test in the server's place. Its handle is a synchronous one, whose
+/// calls the system serializes (a write would wait for a read in progress), so the test writes
+/// only when no read is in progress: every read is awaited before the next write.
 struct Guest {
-    reader: BufReader<File>,
+    /// Away while a read holds it on its thread.
+    reader: Option<BufReader<File>>,
     writer: File,
 }
 
@@ -98,7 +104,7 @@ impl Guest {
             .unwrap();
         Guest {
             writer: file.try_clone().unwrap(),
-            reader: BufReader::new(file),
+            reader: Some(BufReader::new(file)),
         }
     }
 
@@ -107,13 +113,34 @@ impl Guest {
         self.writer.write_all(b"\n").unwrap();
     }
 
-    /// One line the app wrote, without its LF: the event of its LF, on the test's thread.
-    fn read(&mut self) -> String {
-        let mut line = String::new();
-        self.reader.read_line(&mut line).unwrap();
+    /// One line the app wrote, without its LF: the event of its LF, read off the scheduler's
+    /// thread ([`off_thread`]).
+    async fn read(&mut self) -> String {
+        let mut reader = self.reader.take().expect("one read at a time");
+        let (reader, mut line) = off_thread(move || {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            (reader, line)
+        })
+        .await;
+        self.reader = Some(reader);
         assert!(line.ends_with('\n'), "{line:?}");
         line.pop();
         line
+    }
+
+    /// What the app wrote until the pipe's end (the event of the end), read as [`Guest::read`]
+    /// reads.
+    async fn rest(&mut self) -> Vec<u8> {
+        let mut reader = self.reader.take().expect("one read at a time");
+        let (reader, rest) = off_thread(move || {
+            let mut rest = Vec::new();
+            reader.read_to_end(&mut rest).unwrap();
+            (reader, rest)
+        })
+        .await;
+        self.reader = Some(reader);
+        rest
     }
 }
 
@@ -146,7 +173,7 @@ async fn greeted(cx: &mut TestAppContext, model: &Entity<Assist>, ticket: &Ticke
     let mut guest = Guest::connect(ticket);
     guest.send(&greeting("look", ticket));
     // The channel's thread answers the greeting: the read waits for that line.
-    assert_eq!(guest.read(), lines("look", "p< ")[0]);
+    assert_eq!(guest.read().await, lines("look", "p< ")[0]);
     model
         .condition::<AssistEvent>(cx, |m, _| {
             matches!(m.operations().channel, ChannelState::Open { .. })
@@ -194,8 +221,7 @@ async fn a_look_operation_goes_from_the_pipe_to_its_card_and_back(cx: &mut TestA
         m.finish_operation(1, outcome(answer), cx).unwrap();
     });
     // The model's task hands the answer to the channel's thread; the read waits for its line.
-    cx.run_until_parked();
-    assert_eq!(guest.read(), answer);
+    assert_eq!(guest.read().await, answer);
 }
 
 /// AC 3 (`ticket-refused`, `protocol-unsupported`, `hello-required`): a first message that is
@@ -229,9 +255,8 @@ async fn a_refused_first_message_ends_the_models_channel(cx: &mut TestAppContext
         };
         guest.send(&first);
         // The channel's thread refuses and closes the pipe: the refusal's line, then the end.
-        assert_eq!(guest.read(), lines(name, "p< ")[0], "{name}");
-        let mut rest = Vec::new();
-        guest.reader.read_to_end(&mut rest).ok();
+        assert_eq!(guest.read().await, lines(name, "p< ")[0], "{name}");
+        let rest = guest.rest().await;
         assert!(
             rest.is_empty(),
             "{name}: the pipe is closed after the refusal"
@@ -263,15 +288,57 @@ async fn a_second_request_while_one_waits_is_busy_on_the_pipe(cx: &mut TestAppCo
     model.update(cx, |m, cx| m.card_available(1, cx).unwrap());
     guest.send(sent[2]);
     cards(cx, &model, 2).await;
-    // The busy answer and then the refusal: each handed to the channel's thread in a turn the
-    // test runs to its end, each read as its line.
-    cx.run_until_parked();
-    assert_eq!(guest.read(), answers[1]);
+    // The busy answer and then the refusal: each handed to the channel's thread by the model's
+    // task, each read as its line.
+    assert_eq!(guest.read().await, answers[1]);
     model.update(cx, |m, cx| {
         m.answer_card(1, CardAnswer::Refuse, cx).unwrap()
     });
+    assert_eq!(guest.read().await, answers[2]);
+}
+
+/// The order of the hang LOAD-11 found, made certain: the wake that lets the model hand an
+/// answer over reaches the scheduler from another thread after the test's turn has ended, while
+/// the guest waits for that answer. Here the other thread is the test's own: it wakes a
+/// foreground task that gives the look's outcome to the model. In the hang it was the channel's
+/// thread, whose wake of the model's task (the next event's future) had marked the task
+/// scheduled before the test's command could, so the test's wake queued nothing and the task's
+/// runnable came after `run_until_parked` had returned. The guest's read waits off the
+/// scheduler's thread, so the scheduler runs what the late wake queued and the answer comes as
+/// the reference's bytes. Catches a guest read that blocks the scheduler's only thread: the
+/// answer is then never handed over, the worker waits for ever and the supervisor fails the
+/// case at its limit.
+#[gpui::test]
+async fn an_answer_whose_wake_comes_after_the_turn_reaches_the_waiting_guest(
+    cx: &mut TestAppContext,
+) {
+    if supervised("an_answer_whose_wake_comes_after_the_turn_reaches_the_waiting_guest") {
+        return;
+    }
+    let (model, _launched, ticket) = opened(cx).await;
+    let mut guest = greeted(cx, &model, &ticket).await;
+    model.update(cx, |m, cx| m.begin_prompt("look".into(), cx).unwrap());
+    guest.send(lines("look", "p> ")[1]);
+    cards(cx, &model, 1).await;
+    model.update(cx, |m, cx| m.card_available(1, cx).unwrap());
+    let answer = lines("look", "p< ")[1];
+    let (wake, woken) = futures::channel::oneshot::channel::<()>();
+    let finishing = model.clone();
+    cx.spawn(move |mut cx| async move {
+        woken.await.unwrap();
+        finishing.update(&mut cx, |m, cx| {
+            m.finish_operation(1, outcome(answer), cx).unwrap();
+        });
+    })
+    .detach();
+    // The turn ends with the task waiting for the wake: the card performs, nothing is answered.
     cx.run_until_parked();
-    assert_eq!(guest.read(), answers[2]);
+    assert!(matches!(
+        model.read_with(cx, |m, _| m.operations().cards[0].state.clone()),
+        CardState::Performing(_)
+    ));
+    std::thread::spawn(move || wake.send(()).unwrap());
+    assert_eq!(guest.read().await, answer);
 }
 
 /// AC 4 of AIC-CLOSE (contract 59, 5 and 10): the conversation's close does not wait for the
@@ -291,6 +358,7 @@ async fn a_long_answer_the_server_does_not_read_ends_with_the_close(cx: &mut Tes
     let (model, _launched, ticket) = opened(cx).await;
     let guest = greeted(cx, &model, &ticket).await;
     let Guest { reader, writer } = guest;
+    let reader = reader.expect("no read in progress");
     let mut writer = writer;
     model.update(cx, |m, cx| m.begin_prompt("long".into(), cx).unwrap());
     writer
@@ -328,6 +396,12 @@ async fn a_long_answer_the_server_does_not_read_ends_with_the_close(cx: &mut Tes
         model.read_with(cx, |m, _| m.operations().channel.clone()),
         ChannelState::Ended(ChannelEnd::Closed)
     ));
+    // The guest reads on only after the channel's task has closed the channel: the close's
+    // turn runs it. No other thread wakes the task now (the channel's thread is in the answer's
+    // write, the reader waits for a line), so the turn ends with the close made, and the close
+    // has ended the waiting write before it returned (LOAD-11). Read on before it, the guest
+    // would take the whole line from a write that still waits.
+    cx.run_until_parked();
     let rest = off_thread(move || {
         let mut rest = Vec::new();
         file.read_to_end(&mut rest).unwrap();

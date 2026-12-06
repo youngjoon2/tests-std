@@ -181,7 +181,7 @@ impl Findings {
         key: &str,
     ) -> Option<&'t TreeEntry> {
         if entry.is_none() {
-            self.missing(table, place, Wording::same(format!("`{key}`")));
+            self.missing(table, place, wording!("`{0}`", "`{0}`", key));
         }
         entry
     }
@@ -193,7 +193,7 @@ impl Findings {
             entry.key_range,
             wording!(
                 "{} conflicts with the earlier key {kept} in this table.",
-                "`{}`는 앞에 쓰인 `{kept}`와 한 표에 함께 쓸 수 없다",
+                "앞에 쓰인 `{kept}` 키와 한 표에 함께 쓸 수 없다: `{}`",
                 entry.key
             ),
         );

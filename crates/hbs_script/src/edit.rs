@@ -1156,8 +1156,8 @@ impl<'a> View<'a> {
     }
 }
 
-/// The arguments an `AddArgument` adds to: those of an action, `call`, `start` or argument
-/// line, or those of the source of a condition line or `let` line that reads with arguments.
+/// The arguments an `AddArgument` adds to: those of an action, `call`, `start`, `update` or
+/// argument line, or those of the source of a condition line or `let` line that reads with arguments.
 fn arguments_of(kind: &NodeKind) -> Option<&[Argument]> {
     fn of_source(operand: &Operand) -> Option<&[Argument]> {
         match operand {
@@ -1170,6 +1170,7 @@ fn arguments_of(kind: &NodeKind) -> Option<&[Argument]> {
         NodeKind::Action(action) => Some(&action.args),
         NodeKind::Call(call) => Some(&call.args),
         NodeKind::Start(start) => Some(&start.args),
+        NodeKind::Update(update) => Some(&update.args),
         NodeKind::ArgumentLine(args) => Some(args),
         NodeKind::Expect(judge)
         | NodeKind::Always(judge)

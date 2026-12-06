@@ -397,20 +397,16 @@ pub(crate) fn removed_profiles(tree: &hbs_schema::Tree, found: &ProjectFiles) ->
         let profile = &entry.key;
         let words = hbs_schema::human_text!(
             "DUT profile {profile}: missing (there is no profile of this name in the project).",
-            "DUT 프로필 `{profile}`이 없다(프로젝트에 이 이름의 프로필이 없다)."
+            "`{profile}` DUT 프로필이 없다(프로젝트에 이 이름의 프로필이 없다)."
         );
-        warnings.push(Diagnostic {
-            severity: Severity::Warning,
-            layer: Layer::Binding,
-            kind: DUT_PROFILE_UNKNOWN,
-            range: entry.key_range,
-            message: words.korean,
-            translation: Some((
-                hbs_schema::language::Language::English,
-                words.english.into(),
-            )),
-            data: DiagnosticData::None,
-        });
+        warnings.push(Diagnostic::paired(
+            Severity::Warning,
+            Layer::Binding,
+            DUT_PROFILE_UNKNOWN,
+            entry.key_range,
+            words,
+            DiagnosticData::None,
+        ));
     }
     warnings
 }
