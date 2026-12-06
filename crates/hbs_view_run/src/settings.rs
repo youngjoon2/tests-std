@@ -9,6 +9,7 @@ use gpui::{
 };
 use hbs_runs::{RunImage, RunScope};
 use hbs_schema::Name;
+use hbs_schema::language::LocalizedText;
 use hbs_ui::{Button, FocusRegion, UiAppearance, focus_handle, icons::Icon, list::VirtualList};
 use hbs_workspace::{
     AnalysisEvent, ContextEvent, DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot,
@@ -267,7 +268,8 @@ impl Choices {
                     }
                     ProjectSuite::Ready(facts) => {
                         let n = facts.entries.len();
-                        hbs_ui::ui_format!(lang, "{n} entries", "항목 {n}")
+                        let noun = hbs_ui::english_noun(n, "entry", "entries");
+                        hbs_ui::ui_format!(lang, "{n} {noun}", "항목 {n}")
                     }
                 };
                 (
@@ -823,9 +825,13 @@ pub struct RunSettingsView {
     frame: RunSettingsFrame,
     choices: Rc<Choices>,
     generation: u64,
-    /// The declared images of the first chosen profile as last read, with that profile and the
-    /// project's state they were read in (`fix.md` F5).
-    images: Option<(Arc<Path>, Arc<ProjectState>, ImageNames)>,
+    /// The declared images of the first chosen profile as last read, with that profile, the
+    /// project's state and the window's language they were read in (`fix.md` F5; the reason
+    /// why they are not known is in that language, review I9).
+    images: Option<(Arc<Path>, Arc<ProjectState>, hbs_ui::UiLanguage, ImageNames)>,
+    /// The message line in both languages; `frame.message` is its half of the window's
+    /// language (review I9).
+    message: Option<LocalizedText>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_run_settings(
@@ -922,14 +928,7 @@ pub fn create_run_settings(
                         }
                         LaunchEvent::Started => cx.emit(RunSettingsEvent::Close),
                         LaunchEvent::Failed(reason) => {
-                            this.frame.message = Some(
-                                reason
-                                    .text(crate::model_language(
-                                        this.appearance.read(cx).snapshot().language,
-                                    ))
-                                    .to_owned()
-                                    .into(),
-                            );
+                            this.say(Some(reason.clone()));
                             this.refresh(cx);
                         }
                         LaunchEvent::Idle => this.refresh(cx),
@@ -989,6 +988,7 @@ pub fn create_run_settings(
             choices: Rc::default(),
             generation: 0,
             images: None,
+            message: None,
             _subscriptions: subs,
         };
         view.refresh(cx);
@@ -1017,9 +1017,21 @@ impl RunSettingsView {
     pub fn document(&self) -> Option<DocumentId> {
         self.document
     }
+    /// The message line, `None` for none, in the window's language of the moment.
+    fn say(&mut self, message: Option<LocalizedText>) {
+        self.message = message;
+        self.frame.message = self.message.as_ref().map(|message| {
+            message
+                .text(crate::model_language(self.frame.language))
+                .to_owned()
+                .into()
+        });
+    }
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let lang = self.appearance.read(cx).snapshot().language;
         self.frame.language = lang;
+        // The message line said at an event is said again in the window's language.
+        self.say(self.message.clone());
         self.generation += 1;
         let generation = self.generation;
         let p = self.services.project.read(cx).state();
@@ -1082,8 +1094,8 @@ impl RunSettingsView {
         // The declared images are read again only for another profile or another scan of the
         // project (its files may have changed), not at every analysis.
         let cached = match (&self.images, &first) {
-            (Some((path, project, names)), Some(first))
-                if path == first && Arc::ptr_eq(project, &p) =>
+            (Some((path, project, read_in, names)), Some(first))
+                if path == first && Arc::ptr_eq(project, &p) && *read_in == lang =>
             {
                 Some(names.clone())
             }
@@ -1132,7 +1144,7 @@ impl RunSettingsView {
                 this.frame.suites = Some(suites.clone());
                 this.images = first
                     .clone()
-                    .map(|first| (first, project.clone(), images.clone()));
+                    .map(|first| (first, project.clone(), lang, images.clone()));
                 // An override of an image the profile does not declare is not the run's.
                 if let Ok(names) = &images {
                     this.frame.image_overrides = this
@@ -1840,7 +1852,7 @@ impl RunSettingsView {
                 lang.label("No scope selected", "고른 범위 없음")
             }))
         })?;
-        self.frame.message = None;
+        self.say(None);
         let bench = self.services.context.read(cx).snapshot().target == Some(Target::Bench);
         let suite = match &self.frame.chosen_suite {
             Some(path) => {
@@ -1916,7 +1928,7 @@ impl RunSettingsView {
     }
     fn choose_target(&mut self, target: Target, cx: &mut Context<Self>) {
         if let Err(error) = self.select_target(target, cx) {
-            self.frame.message = Some(error.text(self.choices.lang).into());
+            self.say(Some(crate::words(|lang| error.text(lang))));
             cx.notify();
         }
     }
@@ -1942,9 +1954,10 @@ impl RunSettingsView {
             if i == 0 {
                 let n = self.choices.chosen_files.len();
                 let total = self.choices.files.len();
+                let noun = hbs_ui::english_noun(total, "file", "files");
                 let count = hbs_ui::ui_format!(
                     lang,
-                    "{n} of {total} files chosen",
+                    "{n} of {total} {noun} chosen",
                     "{total}개 파일 중 {n}개 선택"
                 );
                 heading = heading.child(
@@ -2088,7 +2101,7 @@ impl RunSettingsView {
                 self.choices.real_time,
                 lang.label(
                     "Use real elapsed time in simulation",
-                    "시뮬레이션에서 실제 경과 시간을 사용합니다",
+                    "시뮬레이션에서 실제 경과 시간을 사용한다",
                 ),
             )),
             Row::Debug => Some((
@@ -2096,7 +2109,7 @@ impl RunSettingsView {
                 self.choices.debug,
                 lang.label(
                     "Inspect a single test file and DUT profile",
-                    "테스트 파일 하나와 DUT 프로필 하나를 디버깅합니다",
+                    "테스트 파일 하나와 DUT 프로필 하나를 디버깅한다",
                 ),
             )),
             Row::PauseOnFailure => Some((
@@ -2104,7 +2117,7 @@ impl RunSettingsView {
                 self.choices.pause_on_failure,
                 lang.label(
                     "Inspect the failure before cleanup runs",
-                    "정리를 실행하기 전에 실패 상태를 확인합니다",
+                    "정리를 실행하기 전에 실패 상태를 확인한다",
                 ),
             )),
             _ => None,
@@ -2361,8 +2374,7 @@ impl RunSettingsView {
             }
         };
         if let Err(e) = result {
-            let lang = self.appearance.read(cx).snapshot().language;
-            self.frame.message = Some(e.text(lang).into());
+            self.say(Some(crate::words(|lang| e.text(lang))));
             cx.notify();
         }
     }
@@ -2486,8 +2498,7 @@ impl Render for RunSettingsView {
         .on_activate(move |w, cx| {
             let _ = weak.update(cx, |v, cx| {
                 if let Err(e) = v.confirm(w, cx) {
-                    let lang = v.appearance.read(cx).snapshot().language;
-                    v.frame.message = Some(e.text(lang).into());
+                    v.say(Some(crate::words(|lang| e.text(lang))));
                     cx.notify();
                 }
             });

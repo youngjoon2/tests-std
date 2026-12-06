@@ -859,7 +859,7 @@ fn the_stale_and_refused_edits_are_said_in_plain_words() {
     use hbs_ui::editor::EditorError;
     assert_eq!(
         EditorError::Stale.message_in(Korean),
-        "글이 그사이 바뀌어 아무것도 바꾸지 않았습니다"
+        "글이 그사이 바뀌어 아무것도 바꾸지 않음"
     );
     assert_eq!(
         EditorError::Stale.message_in(English),
@@ -867,7 +867,7 @@ fn the_stale_and_refused_edits_are_said_in_plain_words() {
     );
     assert_eq!(
         EditorError::Refused.message_in(Korean),
-        "문서가 이 편집을 받지 않았습니다"
+        "문서가 이 편집을 받지 않음"
     );
     assert_eq!(
         EditorError::Refused.message_in(English),

@@ -1,7 +1,7 @@
 //! First-launch actions and the setup page use the same workspace and engine as the editor.
 use super::Assembly;
 use crate::NoticeLevel;
-use gpui::{AppContext, Context, Entity, PathPromptOptions};
+use gpui::{AppContext, Context, Entity};
 use hbs_view_bench::{BenchEditorServices, BenchSetupWizard, SetupWizardEvent};
 use hbs_view_dut::{NewProjectEvent, NewProjectWizard};
 use hbs_view_welcome::{WelcomeAction, WelcomeView};
@@ -35,29 +35,13 @@ impl Assembly {
         if !self.workspace_available(cx) {
             return;
         }
-        // The OS window shows the prompt as given, so it is chosen in the window's language
-        // when the window opens.
-        let prompt = match action {
-            WelcomeAction::OpenExample => hbs_ui::UiPhrase::new(
-                "Choose a folder for the new example project",
-                "새 예제 프로젝트를 만들 폴더 선택",
-            ),
-            WelcomeAction::NewProject => hbs_ui::UiPhrase::new(
-                "Choose the folder to make the new project in",
-                "새 프로젝트를 만들 폴더 선택",
-            ),
-            _ => hbs_ui::UiPhrase::new(
-                "Choose a folder for the bench settings file",
-                "벤치 설정 파일을 만들 폴더 선택",
-            ),
-        }
-        .text(self.parts.look().language);
-        let response = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(prompt.into()),
-        });
+        // The OS window shows the words as its confirm button's label, so they are the short
+        // words of a folder choice in the window's language when the window opens (ADR 0070
+        // B.5).
+        let response = cx.prompt_for_paths(hbs_ui::path_window::open_one(
+            self.parts.look().language,
+            hbs_ui::path_window::PathChoice::Folder,
+        ));
         cx.spawn(async move |this, cx| {
             let response = match response.await {
                 Ok(s) => s.map_err(|e| e.to_string()),

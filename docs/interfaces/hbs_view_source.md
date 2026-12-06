@@ -183,8 +183,8 @@ impl SourceView {
 |---|---|---|
 | `SourceNotice::Rejected(e)` | 같은 언어의 `e.message_in`(키트의 글, `hbs_ui.md` 46.3, 28.8) | 위젯이 입력을 거부했거나 주인(서비스)이 요청을 거부했다 |
 | `SourceNotice::RenderFailed(글)` | 받은 글 그대로 | 위젯이 글을 그리지 못했다 |
-| `SourceNotice::TargetGone`, `NOTICE_TARGET_GONE` | `가려는 자리가 글에 없습니다` | 드러내기가 가리킨 줄이나 범위가 뷰가 보이는 글에 없다(3.7의 5). [출발점] |
-| `SourceViewError::UnknownDocument`, `ERROR_UNKNOWN_DOCUMENT` | `문서가 열려 있지 않습니다` | 서비스가 뷰의 문서를 갖지 않는다(3.1의 2, 3.3의 5). [출발점] |
+| `SourceNotice::TargetGone`, `NOTICE_TARGET_GONE` | `가려는 자리가 글에 없음` | 드러내기가 가리킨 줄이나 범위가 뷰가 보이는 글에 없다(3.7의 5). [출발점] |
+| `SourceViewError::UnknownDocument`, `ERROR_UNKNOWN_DOCUMENT` | `문서가 열려 있지 않음` | 서비스가 뷰의 문서를 갖지 않는다(3.1의 2, 3.3의 5). [출발점] |
 | `SourceViewError::Editor(e)` | 같은 언어의 `e.message_in` | 위젯이 호출을 거부했다 |
 
 - `[출발점]`의 두 글은 계획, 결정, `ux.md`가 정하지 않아 행 c1이 정했다(11절의 요청 1). 바꾸는 일은 상수, fixture의 사본, 이 표를 함께 고치는 계약 변경이다.
@@ -336,7 +336,7 @@ pub struct OutlineRow { pub entry: usize, pub depth: u32, pub label: SharedStrin
 pub fn outline_rows_in(lang: UiLanguage, outline: &[OutlineEntry]) -> Vec<OutlineRow>;     // 진짜
 pub struct OutlineFrame { pub state: OutlineState, pub document: Option<DocumentId>, pub message: Option<SharedString>,
     pub stale: bool, pub rows: Arc<[OutlineRow]>, pub caret_row: Option<usize>, pub tree: Option<TreeFrame> }
-pub enum OutlineEvent { Refused(SharedString) }
+pub enum OutlineEvent { Refused(hbs_ui::tree::TreeError) }  // 키트의 거절 값. 조립이 알림의 글을 두 언어로 짓는다(UXR-L2, 리뷰 I9)
 pub struct OutlineView { /* 비공개 */ }                                  // Render, Focusable, EventEmitter<OutlineEvent>
 impl OutlineView {
     pub fn new(services: SourceServices, appearance: Entity<UiAppearance>, tab_index: isize, window: &mut Window, cx: &mut Context<Self>) -> Self;
@@ -722,7 +722,7 @@ impl OutlineView {
 
 **주도 세션에 묻는 것.**
 
-1. **문구 둘.** `가려는 자리가 글에 없습니다`(`TargetGone`)와 `문서가 열려 있지 않습니다`(`UnknownDocument`)는 계획, 결정, `ux.md`에 없어 행 c1이 정한 [출발점]이다. `ux.md` 3절의 메시지 목록에 더할지와 소유자 화면 확인표 1차에 올릴지.
+1. **문구 둘.** `가려는 자리가 글에 없음`(`TargetGone`)와 `문서가 열려 있지 않음`(`UnknownDocument`)는 계획, 결정, `ux.md`에 없어 행 c1이 정한 [출발점]이다. `ux.md` 3절의 메시지 목록에 더할지와 소유자 화면 확인표 1차에 올릴지.
 2. **`ux.md`에 적을 차이.** 10절의 "우리가 정한 것"(찾기의 맞춤 규칙과 모두 바꾸기의 범위)을 `ux.md` 4.4에 적는 일.
 
 ## 12. 3부의 공유 선택과 진단 띠
@@ -808,7 +808,7 @@ CSV 표의 첫 열은 머리글을 포함한 CSV 원문 행 번호(#)이며 Wind
 
 원문 진단 줄과 도구 줄의 풀리지 않음은 같은 심각도 아이콘을 쓴다. 팩은 팩 아이콘으로 구분하고 설치 상태 전문은 툴팁에도 둔다. 변환된 CSV의 상세 코드에서는 대응하는 원문 줄들의 공통 들여쓰기만 덜어낸다.
 
-CSV 표는 확대하면 가로 막대로 모든 열에 닿는다. Params에는 양의 너비를 두고, 거부 표에서 가장 넓은 열은 Original이다. Original 칸은 앞 공백과 탭을 덜어 왼쪽을 맞춘다. 그 칸의 툴팁과 선택 행의 아래 코드에는 들여쓰기를 포함한 원문을 그대로 둔다. 세부 열은 변환기가 낸 번역 또는 원래 사유 글을 그대로 쓴다. 팩과 진단 수 사이에는 상태 표시줄의 항목 간격을 쓴다. 원문 도구 줄은 좁아지면 팩 이름을 먼저 줄인다. 폴더와 파일 마디에는 앞 글자와 말줄임표, 그 뒤에는 현재 범위를 위한 자리가 남고 팩의 설치 상태는 끝까지 보인다.
+CSV 표는 확대하면 가로 막대로 모든 열에 닿는다. Params에는 양의 너비를 두고, 거부 표에서 가장 넓은 열은 원문(Source text)이다. 원문 칸은 앞 공백과 탭을 덜어 왼쪽을 맞춘다. 그 칸의 툴팁과 선택 행의 아래 코드에는 들여쓰기를 포함한 원문을 그대로 둔다. 세부 열은 변환기가 낸 번역 또는 원래 사유 글을 그대로 쓴다. 팩과 진단 수 사이에는 상태 표시줄의 항목 간격을 쓴다. 원문 도구 줄은 좁아지면 팩 이름을 먼저 줄인다. 폴더와 파일 마디에는 앞 글자와 말줄임표, 그 뒤에는 현재 범위를 위한 자리가 남고 팩의 설치 상태는 끝까지 보인다.
 
 CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 보인다. 변환 표를 준비할 때 현재 글꼴로 Params 값을 재어 가장 긴 값과 양쪽 여백이 들어갈 표 너비를 정한다. 도구 줄의 진단 아이콘과 수, 진단 항목 사이는 상태 표시줄과 같은 간격이다. 경로와 진단 수가 한 줄에 들어가지 않으면 진단 수가 경로 아래에 놓이고, 팩 이름과 상태를 계속 읽을 수 있다.
 
@@ -816,7 +816,7 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 
 - `.hbt`를 CSV로 보는 표는 변환기의 행(`hbs_workspace::scenario_file::Format::csv_table`, 곧 `hbs_plan::scenario_csv`의 `CsvTable`)으로 짓는다. 뷰는 그 표를 `hbs_workspace::scenario_file`이 다시 내보낸 `CsvTable`, `CsvRow`로 이름 지어 받는다(`csv_grid::Grid::converted(&CsvTable, …)`, 꾸러미 FU3-KIT K2. 앞에는 타입을 추론으로만 쓰고 뷰의 `Converted`로 옮겨 담았다). 행마다 CSV 원문의 줄(`#`), 레코드(Details의 `CSV n행`), 인용을 풀기 전의 여섯 셀, 그 행의 슬롯 줄과 자기 줄(`.hbt` 열과 Details의 원문)이 변환기의 값이다. 뷰는 CSV 글을 다시 읽거나 인용을 풀지 않고, 원문을 변환기의 차례로 다시 걸어 줄을 짝짓지 않는다. 슬롯 띠와 슬롯 수는 셀의 TC#·Sequence로 정한다.
 - 거부 표의 이유 낱말은 변환기의 한 표(`Reason::label`), 세부는 그 언어의 세부(`Refusal::detail_in`)다. 뷰에 이유 낱말의 표가 없다. 팩이 CSV 꼴을 선언하지 않은 줄은 `대응 없음` / `No mapping`이고 세부에 `역할.동작`이 있다(`ux.md` 3절 `변환할 수 없음`).
-- 거부 화면의 안내 문장(`모든 줄을 변환할 수 있을 때만 CSV 파일을 만듭니다`)은 띠의 오른쪽 끝에 선다(견본 6판 `csvRefusals`). 변환 화면의 행·슬롯 수는 제목 뒤에 그대로 붙는다.
+- 거부 화면의 안내 문장(`모든 줄을 변환할 수 있을 때만 CSV 파일을 만든다`)은 띠의 오른쪽 끝에 선다(견본 6판 `csvRefusals`). 변환 화면의 행·슬롯 수는 제목 뒤에 그대로 붙는다.
 - 시험: `src/csv_grid.rs`의 `the_cells_are_the_converter_s_and_not_the_record_read_back`, `tests/part2/csv_grid.rs`의 `the_grid_draws_the_converter_s_rows_and_their_source_lines`, `a_refusal_row_shows_the_converter_s_reason_and_detail`, `the_painted_csv_view_is_the_converter_s_table_and_refusals`, `the_refusal_note_stands_at_the_right_end_of_the_strip`.
 - **Details의 막대(꾸러미 BB3-FIX-UI, BB3-UI F1).** 고른 행의 Details는 보기 높이의 35 %까지이고, 그보다 높으면 Details가 세로로 넘기며 키트의 막대가 Details 위에 보인다(`ux.md` 4절, J57). 고른 행이 없거나 거부 표면 막대도 없다. `TestFormatView::details_scrollbar()`(기능 `fixtures`)가 마지막 paint의 막대다. 시험: `tests/part2/csv_grid.rs`의 `csv_details_taller_than_their_place_show_the_kit_bar`.
 
@@ -852,3 +852,7 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 
 - 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
 - CSV 표의 코드 칸과 그 폭을 재는 글은 본문 크기다(리뷰 L1). CSV 상세의 슬롯은 구역 머리 끝의 힌트 자리(`section_with_hint`)다. 원문 편집기는 내용 크기 그대로다.
+
+## UXR-L2 · 거부 표의 원문 열 (꾸러미 UXR-L2, 용어집 7.3)
+
+- **열 이름.** CSV 거부 표의 넷째 열(거부된 줄의 사용자 글 그대로)은 `원문` / `Source text`다(앞에는 영어가 `Original`). 용어집 7.3절이 문서의 글에 `Original`을 쓰지 않는다.

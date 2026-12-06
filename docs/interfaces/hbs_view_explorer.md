@@ -68,7 +68,7 @@ pub enum ExplorerState { NoFolder, Scanning, Ready, Failed }   // + Copy
 impl ExplorerState { pub fn of(state: &ProjectState) -> Self; }
 pub struct ExplorerFrame { pub state: ExplorerState, pub message: Option<SharedString>, pub filter: SharedString,
     pub generation: Option<u64>, pub rows: Arc<[ExplorerRow]>, pub builds: u64, pub dropped: u64, pub tree: Option<TreeFrame> }
-pub enum ExplorerEvent { FilterRejected(SharedString), RenderFailed(SharedString) }
+pub enum ExplorerEvent { OpenFolderRequested, FilterRejected(InputError), RenderFailed(SharedString) }
 pub struct ExplorerView { /* 비공개 */ }                        // EventEmitter<ExplorerEvent>, Focusable, Render
 impl ExplorerView {
     pub fn new(services: ExplorerServices, appearance: Entity<UiAppearance>, tab_index: isize, window: &mut Window, cx: &mut Context<Self>) -> Self;
@@ -112,7 +112,7 @@ pub fn create_explorer(services: ExplorerServices, appearance: Entity<UiAppearan
 | `EXPLORER_TITLE` | `탐색` | 패널 제목. 조립이 왼쪽 영역에 등록한다 | `ux.md` 2.1.3 |
 | `EXPLORER_NO_FOLDER` | `열린 폴더 없음` | 상태 줄: 연 폴더가 없다 | `ux.md` 2.1.3 |
 | `EXPLORER_SCANNING` | `찾는 중` | 상태 줄: 훑는 중. 아직 목록을 만들지 않은 테스트 파일의 메모 | `ux.md` 2.1.3, 3 |
-| `EXPLORER_TRUNCATED` | `항목이 너무 많아 일부만 보입니다` | 잘린 스냅샷의 첫 행 | 계획 7.2의 2(`ux.md` 2.1.3은 뜻을 적는다) |
+| `EXPLORER_TRUNCATED` | `항목이 너무 많아 일부만 보임` | 잘린 스냅샷의 첫 행 | 계획 7.2의 2(`ux.md` 2.1.3은 뜻을 적는다) |
 | `EXPLORER_FILTER_PLACEHOLDER` | `태그로 거르기` | 거르기 칸의 자리 문구 | `ux.md` 2.1.3 |
 | `EXPLORER_TAGS_UNKNOWN` | `태그를 읽지 못함` | 태그를 모르는 테스트 행의 메모 | `ux.md` 2.1.3, 3 |
 | `EXPLORER_SAVED_BYTES` | `저장된 내용 기준` | 저장 안 된 테스트 파일의 테스트 행의 메모 | `ux.md` 2.1.3, 3 |
@@ -215,7 +215,7 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 4. **기록(`frame`).** 뷰가 지금 쥔 것과 트리가 마지막으로 그린 것이다. 화면을 읽은 것이 아니다.
    - `state`, `message`, `filter`(준 글 그대로), `generation`, `rows`(트리의 지금 원천의 행), `builds`, `dropped`(49.6의 5).
    - `tree`: 뷰의 마지막 그리기가 트리를 그렸으면 키트 트리의 `frame()`, 아니면 `None`.
-5. **사건.** `ExplorerEvent`는 둘이다: 거르기 칸이 입력을 거절함(`FilterRejected`, 키트 `InputError`의 글), 칸이 글을 그리지 못함(`RenderFailed`, 키트의 글). 조립이 받아 알림으로 보인다(계약 49 `hbstudio.md`의 알림 기록). 그 밖은 사건이 아니다: 활성은 `Navigator`에 가고, 상태는 기록에 있다.
+5. **사건.** `ExplorerEvent`는 둘이다: 거르기 칸이 입력을 거절함(`FilterRejected`, 키트의 `InputError` 값. 조립이 알림의 글을 두 언어로 지어 언어 전환을 따른다, UXR-L2 리뷰 I9), 칸이 글을 그리지 못함(`RenderFailed`, 키트의 글). 조립이 받아 알림으로 보인다(계약 49 `hbstudio.md`의 알림 기록). 그 밖은 사건이 아니다: 활성은 `Navigator`에 가고, 상태는 기록에 있다.
 
 ## 49.8 누르기, 키, 활성
 
@@ -362,7 +362,7 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 
 ## 꾸러미 FX-UI1b (물결 2)
 
-- **잘린 훑기의 영어**(FR-UXA-26). 영어 글을 조립의 것과 같은 `Too many entries; only some are shown`으로 맞췄다. 한국어는 그대로 `항목이 너무 많아 일부만 보입니다`다. 시험: `tests/explorer/rows.rs`.
+- **잘린 훑기의 영어**(FR-UXA-26). 영어 글을 조립의 것과 같은 `Too many entries; only some are shown`으로 맞췄다. 한국어는 그대로 `항목이 너무 많아 일부만 보임`다. 시험: `tests/explorer/rows.rs`.
 
 ## 프로젝트 탐색기의 선언 목록 (UIX-B)
 

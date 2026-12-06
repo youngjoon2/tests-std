@@ -2,6 +2,7 @@
 use gpui::{Entity, SharedString};
 use hbs_record::{EndState, IterInfo, RefusalStage};
 use hbs_runs::{HistoryState, RecordedVerdict, Runs};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{Detail, StepRef, Verdict};
 use hbs_text::{CompareError, LineId};
 use hbs_ui::icons::Icon;
@@ -128,11 +129,17 @@ pub struct ResultsFrame {
     /// The line that counts the marked records and their size; `None` without marks.
     pub marks: Option<SharedString>,
 }
+/// Why the view could not do something. The reason of `Unavailable` is in both languages
+/// (review I9): the view keeps the value and words it in the window's language of the moment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultsViewError {
-    Unavailable(Arc<str>),
+    Unavailable(LocalizedText),
     Run(hbs_runs::RunError),
     Record(hbs_runs::ResultsError),
+}
+/// A size in bytes in `lang` (`ux.md` 13.2): `{n}바이트`, `{n} bytes`, `1 byte`.
+pub(crate) fn bytes_text(lang: hbs_ui::UiLanguage, n: u64) -> String {
+    hbs_schema::byte_size(model_language(lang), n)
 }
 /// The language of the models' words for the view's language.
 pub(crate) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {
@@ -141,19 +148,40 @@ pub(crate) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Languag
         hbs_workspace::Language::Korean,
     )
 }
+/// A text in both languages, `make` in each (review I9): kept as a pair and shown in the
+/// window's language of the moment.
+pub(crate) fn said(make: impl Fn(hbs_ui::UiLanguage) -> String) -> LocalizedText {
+    LocalizedText::render(|language| {
+        make(match language {
+            hbs_schema::language::Language::English => hbs_ui::UiLanguage::English,
+            hbs_schema::language::Language::Korean => hbs_ui::UiLanguage::Korean,
+        })
+    })
+}
 impl ResultsViewError {
+    /// `Unavailable` with a reason of the kit's words.
+    pub(crate) fn unavailable(english: &str, korean: &str) -> Self {
+        Self::Unavailable(LocalizedText {
+            english: english.to_owned(),
+            korean: korean.to_owned(),
+        })
+    }
     pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
         let model = model_language(lang);
         match self {
-            Self::Unavailable(reason) => hbs_schema::language::unavailable(model, reason),
+            Self::Unavailable(reason) => {
+                hbs_schema::language::unavailable(model, reason.text(model))
+            }
             Self::Run(e) => e.message_in(model),
             Self::Record(e) => e.message_in(model),
         }
     }
 }
+/// What the view tells the assembly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultsEvent {
-    Notice(SharedString),
+    /// A warning in both languages (review I9): the notice follows the window's language.
+    Notice(LocalizedText),
 }
 /// Whether a system path window would leave the make-safe key without effect now, as the host
 /// knows it (a bench is connected): the view then asks first, as the host does before its own

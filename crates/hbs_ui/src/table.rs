@@ -129,27 +129,27 @@ impl TableError {
     pub fn message_in(&self, lang: crate::UiLanguage) -> String {
         match self {
             Self::NoColumns => lang
-                .label("The table has no columns", "표에 열이 없습니다")
+                .label("The table has no columns", "표에 열이 없음")
                 .into(),
             Self::EmptyTitle { index } => crate::ui_format!(
                 lang,
                 "The title of column {index} is empty",
-                "열 {index}의 제목이 비어 있습니다"
+                "열 {index}의 제목이 비어 있음"
             ),
             Self::DuplicateColumn { index } => crate::ui_format!(
                 lang,
                 "Column {index} has the id of an earlier column",
-                "열 {index}의 식별이 앞의 열과 같습니다"
+                "열 {index}의 식별이 앞의 열과 같음"
             ),
             Self::Width { index } => crate::ui_format!(
                 lang,
                 "The width of column {index} is not a positive finite rem value",
-                "열 {index}의 너비가 양의 유한한 rem 값이 아닙니다"
+                "열 {index}의 너비가 양의 유한한 rem 값이 아님"
             ),
             Self::RowOutOfRange { row, count } => crate::ui_format!(
                 lang,
-                "Row {row} is outside the {count} rows",
-                "행 번호 {row}는 행 {count}개의 밖에 있습니다"
+                "Row {row} is outside the row count {count}",
+                "행 번호 {row}: 행 {count}개의 밖에 있음"
             ),
         }
     }

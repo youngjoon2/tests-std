@@ -484,17 +484,47 @@ impl Render for WelcomeView {
             .guide
             .clone()
             .map(|file| self.guide_rows(&file, style, cx));
-        let inner = div().debug_selector(|| "welcome-content".into()).w_full().max_w(style.metrics.scaled_px(WELCOME_WIDTH))
-            .min_w_0().flex().flex_col().gap(style.metrics.gap(hbs_ui::metrics::Space::Wide))
-            .child(div().flex().flex_col().child(painted_text("hbstudio")
-                .font_weight(FontWeight::SEMIBOLD).text_size(px(style.metrics.rem_pixels(WELCOME_TITLE_REM))))
-                .child(painted_text(lang.label("Write, check, run and debug bench tests for embedded boards",
-                    "임베디드 보드의 벤치 테스트를 작성하고 검사하고 실행하고 디버깅합니다."))
-                    .text_color(muted)))
+        let inner = div()
+            .debug_selector(|| "welcome-content".into())
+            .w_full()
+            .max_w(style.metrics.scaled_px(WELCOME_WIDTH))
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Wide))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        painted_text("hbstudio")
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(style.metrics.rem_pixels(WELCOME_TITLE_REM))),
+                    )
+                    .child(
+                        painted_text(lang.label(
+                            "Write, check, run and debug bench tests for embedded boards",
+                            "임베디드 보드의 벤치 테스트 작성, 검사, 실행, 디버깅",
+                        ))
+                        .text_color(muted),
+                    ),
+            )
             .child(language)
-            .when_some(guide, |inner, guide| inner.child(heading("welcome-guide-heading", GUIDE_HEADING.text(lang))).child(guide))
-            .child(heading("welcome-start-heading", lang.label("START", "시작"))).child(start)
-            .when(!self.recent.is_empty(), |inner| inner.child(heading("welcome-recent-heading", RECENT_HEADING.text(lang))).child(list));
+            .when_some(guide, |inner, guide| {
+                inner
+                    .child(heading("welcome-guide-heading", GUIDE_HEADING.text(lang)))
+                    .child(guide)
+            })
+            .child(heading(
+                "welcome-start-heading",
+                lang.label("START", "시작"),
+            ))
+            .child(start)
+            .when(!self.recent.is_empty(), |inner| {
+                inner
+                    .child(heading("welcome-recent-heading", RECENT_HEADING.text(lang)))
+                    .child(list)
+            });
         // A page taller than the window scrolls with the kit's bar (BB3-UI F1).
         div()
             .relative()

@@ -70,12 +70,12 @@ fn create_example(
         });
     }
     let root = parent.join(EXAMPLE_FOLDER);
-    fs::create_dir(&root).map_err(|e| format!("{} · {e}", root.display()))?;
+    fs::create_dir(&root).map_err(|e| system_cause(&root, &e))?;
     let mut made = Made::new();
     for (name, bytes) in files {
         let path = root.join(name);
         if let Err(error) = made.create(&path, |handle| fill(&path, handle, bytes)) {
-            let cause = LocalizedText::same(format!("{} · {error}", path.display()));
+            let cause = system_cause(&path, &error);
             let left = made.remove();
             // The folder is removed only when it is empty, so nothing another program put
             // there goes with it.
@@ -91,6 +91,19 @@ fn create_example(
         document: root.join("welcome.hbt"),
         profile: root.join("board.dut.toml"),
         root,
+    })
+}
+
+/// `{path} · {cause}` in both languages: the cause is the system's text, or `시스템의 글 없음`
+/// for an error no system gave (`ux.md` 1, judgment J85).
+fn system_cause(path: &Path, error: &std::io::Error) -> LocalizedText {
+    let failure = crate::disk::io_failure(error);
+    LocalizedText::render(|lang| {
+        format!(
+            "{} · {}",
+            path.display(),
+            crate::document_words::io_text_in(lang, &failure)
+        )
     })
 }
 

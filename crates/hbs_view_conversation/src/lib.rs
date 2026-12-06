@@ -1148,11 +1148,11 @@ impl Render for ConversationPanel {
                 for arg in preview.arguments.iter() {
                     ui = ui.child(arg.clone());
                 }
-                ui = ui.child(style.language.label("The agent may launch MCP servers from its own settings. Studio cannot control those tools.","에이전트가 사용자 설정의 MCP 서버를 함께 띄울 수 있습니다. Studio는 그 도구를 제어할 수 없습니다."));
+                ui = ui.child(style.language.label("The agent may launch MCP servers from its own settings. Studio cannot control those tools.","에이전트가 사용자 설정의 MCP 서버를 함께 띄울 수 있다. Studio는 그 도구를 제어할 수 없다."));
                 if preview.agent() == hbs_assist::Agent::Claude {
                     ui = ui.child(style.language.label(
                         "The adapter chooses its CLI using CLAUDE_CODE_EXECUTABLE or the adjacent claude.exe.",
-                        "어댑터는 CLAUDE_CODE_EXECUTABLE 또는 같은 폴더의 claude.exe로 CLI를 정합니다."));
+                        "어댑터는 CLAUDE_CODE_EXECUTABLE 또는 같은 폴더의 claude.exe로 CLI를 정한다."));
                 }
                 if preview.options.is_empty() {
                     ui = ui.child(style.language.label(
@@ -1165,7 +1165,7 @@ impl Render for ConversationPanel {
                 }
                 ui = ui.child(style.language.label(
                     "The behavior of these isolation options is unverified.",
-                    "격리 옵션의 실제 동작은 미확인입니다.",
+                    "격리 옵션의 실제 동작은 미확인이다.",
                 ));
                 for (index, (label, action)) in [
                     (
@@ -1591,7 +1591,7 @@ mod refusal_words {
             (
                 hbs_ui::UiLanguage::Korean,
                 "줄바꿈은 넣을 수 없음",
-                "항목 3: 일치 범위가 제목 밖에 있습니다",
+                "항목 3: 일치 범위가 제목 밖에 있음",
             ),
         ] {
             assert_eq!(ConversationRefusal::Input(input).text_in(lang), why);

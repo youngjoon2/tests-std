@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{Context, EventEmitter};
+use hbs_schema::language::LocalizedText;
 use hbs_text::{ByteRange, LineId, Revision, TextDocument};
 
 use crate::{DocumentId, TestKey};
@@ -82,7 +83,9 @@ pub enum NavLineEvent {
     },
     Answered {
         number: NavRequestId,
-        result: Result<(DocumentId, LineId), Arc<str>>,
+        /// The line reached, or why it was not, in both languages: the panel that asked keeps
+        /// the pair and shows the half of the window's language of the moment (review I9).
+        result: Result<(DocumentId, LineId), LocalizedText>,
     },
 }
 
@@ -150,7 +153,7 @@ impl Navigator {
     pub fn answer_line(
         &mut self,
         number: NavRequestId,
-        result: Result<(DocumentId, LineId), Arc<str>>,
+        result: Result<(DocumentId, LineId), LocalizedText>,
         cx: &mut Context<Self>,
     ) {
         cx.emit(NavLineEvent::Answered { number, result });

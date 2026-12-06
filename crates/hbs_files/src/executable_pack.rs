@@ -279,7 +279,7 @@ fn english(text: LocalizedText) -> String {
 /// The system's words of a failed call, after the raw marker (`ux.md` 13.1): `OS raw text: …` /
 /// `운영체제 원문: …`. The words themselves are as the system gave them.
 pub(crate) fn os(error: impl std::fmt::Display) -> LocalizedText {
-    human_text!("OS raw text: {error}", "운영체제 원문: {error}")
+    LocalizedText::raw_marked(hbs_schema::language::RawSource::Os, &error.to_string())
 }
 /// The form a failed read has in these English words (`pack manifest: …`, `vendor DLL
 /// identity: …`): the error's `Debug` form as it was before package FU-LIM made an exceeded
@@ -309,13 +309,21 @@ fn listed_problems_korean(problems: &[PartProblem], unreadable: &[LocalizedText]
             PartProblem::Unreadable { file, detail } => match details.next() {
                 Some(paired) => format!("{file}: 읽지 못함 · {}", paired.korean),
                 // Each unreadable problem has its pair; this is never taken.
-                None => format!("{file}: 읽지 못함 · 운영체제 원문: {detail}"),
+                None => format!(
+                    "{file}: 읽지 못함 · {}",
+                    hbs_schema::language::RawSource::Os
+                        .marked_in(hbs_schema::language::Language::Korean, detail)
+                ),
             },
             PartProblem::NotText {
                 file, valid_up_to, ..
             } => format!("{file}: {valid_up_to}바이트 뒤가 UTF-8이 아님"),
             PartProblem::NotToml { file, detail, .. } => {
-                format!("{file}: TOML 문법 오류 · 해석기 원문: {detail}")
+                format!(
+                    "{file}: TOML 문법 오류 · {}",
+                    hbs_schema::language::RawSource::Parser
+                        .marked_in(hbs_schema::language::Language::Korean, detail)
+                )
             }
             PartProblem::Manifest { diagnostics, .. } => {
                 format!("pack.toml: 진단 {}개", diagnostics.len())
@@ -369,8 +377,9 @@ fn pin(path: &Path, directory: bool) -> Result<File, LocalizedText> {
         .open(path)
         .map_err(|e| {
             human_text!(
-                "pin pack path · OS raw text: {e}",
-                "팩 경로를 고정하지 못함 · 운영체제 원문: {e}"
+                |lang| "pin pack path · {}",
+                "팩 경로를 고정하지 못함 · {}",
+                hbs_schema::language::RawSource::Os.marked_in(lang, &e.to_string())
             )
         })?;
     let meta = file.metadata().map_err(os)?;

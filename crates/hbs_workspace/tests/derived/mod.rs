@@ -352,7 +352,7 @@ fn structural_authoring_checks_selected_dut_limits_group_ranges_and_reading_type
     // The preview names its places by line and column (FR-UXA-55: before FX-UI1b they were
     // byte ranges such as `[0..0]`): the `uses` line at 1:1 and the new action at the end of
     // the text, line 4 column 1.
-    let preview = author.preview(&change).unwrap();
+    let preview = author.preview(&change).unwrap().english;
     let places: Vec<&str> = preview
         .lines()
         .filter(|line| line.starts_with('['))

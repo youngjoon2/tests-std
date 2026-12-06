@@ -35,7 +35,7 @@ fn a_file_changed_on_disk_is_not_written_until_it_is_read_again(cx: &mut TestApp
         h.frame().banners,
         [banner(
             BannerKind::ChangedOnDisk,
-            "디스크의 설정 파일이 바뀌었습니다",
+            "디스크의 설정 파일이 바뀜",
             Some(BannerButton::Reload)
         )]
     );

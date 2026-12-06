@@ -361,6 +361,54 @@ vocabulary! {
     EventOrdinal => ("Event {k}", "{k}번째 사건"),
     EndRead => ("End read", "끝 읽기"),
     Nominal => ("Nominal", "명목"),
+    // The raw marker (`ux.md` 13.1, ADR 0070, package UXR-L2): before a text from outside the
+    // product that a product text shows unchanged, with its sender's name when it is known
+    // ([`RawSource`]). It is followed by `: ` and the text, or heads a column of such texts.
+    RawText => ("Raw text", "원문"),
+    OsRawText => ("OS raw text", "운영체제 원문"),
+    DeviceRawText => ("Device raw text", "장비 원문"),
+    ParserRawText => ("Parser raw text", "해석기 원문"),
+    PackRawText => ("Pack raw text", "팩 원문"),
+    AgentRawText => ("Agent raw text", "에이전트 원문"),
+    EngineRawText => ("Engine raw text", "엔진 원문"),
+}
+
+/// Who sent a text from outside the product that a product text shows unchanged (`ux.md` 13.1,
+/// the raw marker's senders). [`RawSource::Unnamed`] is a text whose sender the showing crate
+/// does not know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RawSource {
+    Unnamed,
+    /// The operating system: the text of a failed system call.
+    Os,
+    /// A device's reply.
+    Device,
+    /// A third-party parser (the TOML parser's message, for one).
+    Parser,
+    /// A pack's process or a pack's text.
+    Pack,
+    /// An AI agent.
+    Agent,
+    /// The engine side of the named limit (`ux.md` 13.1): its prose is still one English text.
+    Engine,
+}
+impl RawSource {
+    /// The marker of this sender in the fixed vocabulary.
+    pub const fn word(self) -> StatusWord {
+        match self {
+            Self::Unnamed => StatusWord::RawText,
+            Self::Os => StatusWord::OsRawText,
+            Self::Device => StatusWord::DeviceRawText,
+            Self::Parser => StatusWord::ParserRawText,
+            Self::Pack => StatusWord::PackRawText,
+            Self::Agent => StatusWord::AgentRawText,
+            Self::Engine => StatusWord::EngineRawText,
+        }
+    }
+    /// `{marker}: {text}` in `language`: the text unchanged after its marker.
+    pub fn marked_in(self, language: Language, text: &str) -> String {
+        format!("{}: {text}", self.word().text(language))
+    }
 }
 
 impl crate::Origin {
@@ -416,6 +464,11 @@ impl LocalizedText {
             english: text.clone(),
             korean: text,
         }
+    }
+    /// A text from outside the product after the raw marker of its sender, in both languages
+    /// (`{marker}: {text}`, [`RawSource::marked_in`]). The text is kept as given.
+    pub fn raw_marked(source: RawSource, text: &str) -> Self {
+        Self::render(|language| source.marked_in(language, text))
     }
     /// A one-text door that goes away (`hbs_schema.md` 「UXR-C1」): a crate of the named limit
     /// or of the screen side still uses it, at the places the test of ACC-7.24 lists. New code

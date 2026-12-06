@@ -239,7 +239,7 @@ async fn an_arguments_own_reason_is_said_before_any_approval(cx: &mut TestAppCon
         unasked(&mut o, 5, "p-export-upper").await,
         [
             "Not a test file: the extension .CSV is not lowercase .hbt or .csv",
-            "테스트 파일이 아님: 확장자 .CSV는 소문자 .hbt나 .csv가 아님",
+            "테스트 파일이 아님: 소문자 .hbt나 .csv가 아닌 확장자 .CSV",
         ]
     );
     assert!(!o.project.join("upper.CSV").exists());
@@ -460,8 +460,8 @@ async fn an_engines_load_refusal_names_its_host_locations_by_their_places(cx: &m
     let mut o = below_engine(cx, "aic-f-places-load", &engine, Some(trust)).await;
     let refused = reason(&call(&mut o, 1, "c-start-welcome").await);
     let expected = [
-        "Engine detail · Run record: EXAMPLE system text · Engine text · hbs: Run record: could not create: EXAMPLE system text · welcome.hbt".to_owned(),
-        "엔진 세부 원문 · 실행 기록: EXAMPLE system text · 엔진 원문 · hbs: 실행 기록: 만들지 못했다: EXAMPLE system text · welcome.hbt".to_owned(),
+        "Engine raw text: Run record: EXAMPLE system text · Engine raw text: hbs: Run record: could not create: EXAMPLE system text · welcome.hbt".to_owned(),
+        "엔진 원문: 실행 기록: EXAMPLE system text · 엔진 원문: hbs: 실행 기록: 만들지 못했다: EXAMPLE system text · welcome.hbt".to_owned(),
     ];
     assert_eq!(refused, expected);
     placed(&o, &refused, &["welcome.hbt", "welcome.hbt"]);
@@ -490,7 +490,7 @@ async fn an_engines_digest_refusal_names_the_file_by_its_project_path(cx: &mut T
     let words = [
         format!("Input digest mismatch · welcome.hbt · {expected} / {actual}"),
         format!(
-            "입력 해시 불일치 · welcome.hbt · {expected} / {actual} · 엔진 원문 · hbs: welcome.hbt: 다이제스트가 다르다: 기대 {expected}, 읽은 바이트 {actual}"
+            "입력 다이제스트 불일치 · welcome.hbt · {expected} / {actual} · 엔진 원문: hbs: welcome.hbt: 다이제스트가 다르다: 기대 {expected}, 읽은 바이트 {actual}"
         ),
     ];
     assert_eq!(refused, words);

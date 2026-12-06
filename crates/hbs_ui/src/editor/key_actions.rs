@@ -394,14 +394,14 @@ pub const EDITOR_ACTIONS: [EditorActionDecl; 65] = [
         E,
         A::Undo,
         "Editor: Undo",
-        "편집기: 실행 취소",
+        "편집기: 되돌리기",
     ),
     decl(
         "editor.redo",
         E,
         A::Redo,
         "Editor: Redo",
-        "편집기: 다시 실행",
+        "편집기: 다시 하기",
     ),
     decl(
         "editor.find.open",

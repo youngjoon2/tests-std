@@ -112,7 +112,8 @@ impl Assembly {
         choices: &[[&'static str; 2]],
         cx: &mut Context<Self>,
     ) -> bool {
-        let lang = self.parts.look().language;
+        // A refusal in both languages: the notice follows a language change (review I9).
+        let both = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
         let result = ModalSpec::bilingual(
             title.map(Into::into),
             body.map(Into::into),
@@ -121,16 +122,20 @@ impl Assembly {
             0,
             0,
         )
-        .map_err(|e| e.text_in(lang).to_owned())
+        .map_err(|e| both.map(|lang| e.text_in(lang).to_owned()))
         .and_then(|spec| {
             self.in_main_window(cx, |shell, w, cx| {
                 shell.update(cx, |s, cx| s.open_prompt(id, spec, w, cx))
             })
-            .ok_or_else(|| lang.label("No window", "창 없음").to_owned())?
-            .map_err(|e| e.text_in(lang))
+            .ok_or_else(|| both.map(|lang| lang.label("No window", "창 없음").to_owned()))?
+            .map_err(|e| both.map(|lang| e.text_in(lang)))
         });
-        if let Err(e) = result {
-            self.notice(NoticeLevel::Warning, e, cx);
+        if let Err([english, korean]) = result {
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| lang.select(&english, &korean).clone(),
+                cx,
+            );
             false
         } else {
             true
@@ -177,7 +182,7 @@ impl Assembly {
         if self.choice_prompt(
             "hbstudio.leave-wiring",
             ["Change wiring","배선 변경"],
-            ["Some channels on the outgoing wiring are not confirmed safe. Their devices remain connected.","나가는 배선의 모든 채널을 안전 확인하지 못했습니다. 해당 장비는 현재 연결에 남습니다."],
+            ["Some channels on the outgoing wiring are not confirmed safe. Their devices remain connected.","나가는 배선의 모든 채널을 안전 확인하지 못했다. 해당 장비는 현재 연결에 남는다."],
             &[["Cancel","취소"],["Leave on","켜진 채 둠"]],
             cx,
         ) {

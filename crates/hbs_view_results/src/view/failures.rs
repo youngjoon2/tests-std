@@ -44,10 +44,9 @@ impl ResultsView {
         forward: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), ResultsViewError> {
-        let lang = self.language;
-        let target = self
-            .failure_target(forward)
-            .map_err(|reason| ResultsViewError::Unavailable(reason.text(lang).into()))?;
+        let target = self.failure_target(forward).map_err(|reason| {
+            ResultsViewError::Unavailable(crate::said(|lang| reason.text(lang).to_owned()))
+        })?;
         let id = self.rows_data.id_of(target);
         if self.rows_data.position(&id).is_none() {
             let mut items = (*self.rows_data).clone();
@@ -63,7 +62,7 @@ impl ResultsView {
         }
         self.rows
             .update(cx, |tree, cx| tree.select(&id, cx))
-            .map_err(|e| ResultsViewError::Unavailable(e.message_in(lang).into()))?;
+            .map_err(|e| ResultsViewError::Unavailable(crate::said(|lang| e.message_in(lang))))?;
         // The tree's `Selected` comes later; the next move starts here now.
         self.row_selected = Some(target);
         cx.notify();
@@ -172,9 +171,10 @@ impl ResultsView {
             return None;
         }
         let (kept, total) = (items.kept.len(), items.items.len());
+        let rows = hbs_ui::english_noun(total, "row", "rows");
         let text = hbs_ui::ui_format!(
             lang,
-            "Failures only · {kept} of {total} rows",
+            "Failures only · {kept} of {total} {rows}",
             "실패만 보기 · 전체 {total}행 중 {kept}행"
         );
         hbs_ui::StatusLabel::new(

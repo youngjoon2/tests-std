@@ -45,12 +45,11 @@ fn actions(lang: hbs_ui::UiLanguage) -> [(RecordAction, &'static str, &'static s
 }
 
 fn marks(
-    lang: hbs_ui::UiLanguage,
     walk: &RecordedWalk,
     record: &RunResults,
     documents: &[(Arc<DocumentSnapshot>, Arc<Breakpoints>)],
     aliases: &HashMap<Arc<Path>, DocumentId>,
-) -> Result<HashSet<StepRef>, String> {
+) -> Result<HashSet<StepRef>, LocalizedText> {
     let mut steps = HashSet::new();
     for (doc, marks) in documents {
         if marks.entries().is_empty() {
@@ -65,14 +64,14 @@ fn marks(
             }
             let old = record
                 .input_text(&input.digest)
-                .map_err(|e| e.message_in(crate::model_language(lang)))?
-                .ok_or(lang.label("Recorded input bytes unavailable", "기록 입력 바이트 없음"))?;
-            let links = compare_lines(&old, &doc.text).map_err(|_| {
-                lang.label(
-                    "Unavailable (comparison limit exceeded)",
-                    "쓸 수 없음(비교 한도를 넘음)",
-                )
-                .to_owned()
+                .map_err(|e| crate::said(|lang| e.message_in(crate::model_language(lang))))?
+                .ok_or_else(|| LocalizedText {
+                    english: "Recorded input bytes unavailable".to_owned(),
+                    korean: "기록 입력 바이트 없음".to_owned(),
+                })?;
+            let links = compare_lines(&old, &doc.text).map_err(|_| LocalizedText {
+                english: "Unavailable (comparison limit exceeded)".to_owned(),
+                korean: "쓸 수 없음(비교 한도를 넘음)".to_owned(),
             })?;
             for p in walk.points() {
                 let Some(step) = p
@@ -224,20 +223,21 @@ impl ResultsView {
         step: Walk,
         cx: &mut Context<Self>,
     ) -> Result<(), ResultsViewError> {
-        let lang = self.language;
-        let unavailable = |s: &str| ResultsViewError::Unavailable(s.into());
+        let unavailable = ResultsViewError::unavailable;
         if self.moving {
             return Err(unavailable(
-                lang.label("locating record position", "기록 위치를 찾는 중"),
+                "locating record position",
+                "기록 위치를 찾는 중",
             ));
         }
-        let mut walk = self.cursor.clone().ok_or_else(|| {
-            unavailable(lang.label("no record position selected", "고른 기록 위치 없음"))
-        })?;
+        let mut walk = self
+            .cursor
+            .clone()
+            .ok_or_else(|| unavailable("no record position selected", "고른 기록 위치 없음"))?;
         let record = self
             .record
             .clone()
-            .ok_or_else(|| unavailable(lang.label("no record selected", "고른 기록 없음")))?;
+            .ok_or_else(|| unavailable("no record selected", "고른 기록 없음"))?;
         let docs = self.services.documents.read(cx);
         let documents = docs
             .ids()
@@ -252,7 +252,7 @@ impl ResultsView {
                     let marks = if cmd == DebugCommand::Stop {
                         HashSet::new()
                     } else {
-                        marks(lang, &walk, &record, &documents, &aliases)?
+                        marks(&walk, &record, &documents, &aliases)?
                     };
                     walk.advance(cmd, &marks).map(|_| ())
                 }
@@ -260,19 +260,21 @@ impl ResultsView {
                 Walk::Start => walk.to_start().map(|_| ()),
             };
             moved.map_err(|e| {
-                match e {
-                    RecordedLimit::Incomplete => {
-                        lang.label("Incomplete record", crate::RECORD_INCOMPLETE)
+                crate::said(|lang| {
+                    match e {
+                        RecordedLimit::Incomplete => {
+                            lang.label("Incomplete record", crate::RECORD_INCOMPLETE)
+                        }
+                        RecordedLimit::NothingRunning => {
+                            lang.label("No running target", "실행 중인 대상 없음")
+                        }
+                        RecordedLimit::End => lang.label("End of record", "기록 끝"),
+                        RecordedLimit::Start => super::actions::AT_START.text(lang),
                     }
-                    RecordedLimit::NothingRunning => {
-                        lang.label("No running target", "실행 중인 대상 없음")
-                    }
-                    RecordedLimit::End => lang.label("End of record", "기록 끝"),
-                    RecordedLimit::Start => super::actions::AT_START.text(lang),
-                }
-                .to_owned()
+                    .to_owned()
+                })
             })?;
-            Ok::<_, String>(walk)
+            Ok::<_, LocalizedText>(walk)
         });
         self.moving = true;
         cx.spawn(async move |this, cx| {
@@ -286,9 +288,9 @@ impl ResultsView {
                     Ok(cursor) => {
                         this.cursor = Some(cursor);
                         this.update_position();
-                        this.frame.message = None;
+                        this.message = None;
                     }
-                    Err(e) => this.notice(e, cx),
+                    Err(e) => this.notice_said(e, cx),
                 }
                 cx.notify();
             });
@@ -298,31 +300,30 @@ impl ResultsView {
         Ok(())
     }
     pub fn follow_position(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
-        let lang = self.language;
-        let reason = |s: &str| ResultsViewError::Unavailable(s.into());
+        let reason = ResultsViewError::unavailable;
         let step = self
             .frame
             .position
             .as_ref()
             .and_then(|p| p.step.as_ref())
             .ok_or_else(|| {
-                reason(lang.label(
+                reason(
                     "no source line at the selected record position",
                     "고른 기록 위치에 원본 줄 없음",
-                ))
+                )
             })?;
         let record = self
             .record
             .as_ref()
-            .ok_or_else(|| reason(lang.label("no record selected", "고른 기록 없음")))?;
+            .ok_or_else(|| reason("no record selected", "고른 기록 없음"))?;
         let path: Arc<Path> = record
             .input_path(&step.input)
             .filter(|p| p.is_absolute())
             .ok_or_else(|| {
-                reason(lang.label(
+                reason(
                     "original path unavailable in record",
                     "기록의 원본 경로 없음",
-                ))
+                )
             })?
             .as_ref()
             .into();
@@ -330,10 +331,10 @@ impl ResultsView {
             .input_text(&step.input)
             .map_err(ResultsViewError::Record)?
             .ok_or_else(|| {
-                reason(lang.label(
+                reason(
                     "original bytes unavailable in record",
                     "기록의 원본 바이트 없음",
-                ))
+                )
             })?;
         let number = self.services.navigator.update(cx, |nav, cx| {
             nav.request_line(path.clone(), bytes, step.line, cx)

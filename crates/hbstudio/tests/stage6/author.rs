@@ -204,7 +204,9 @@ async fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(
     menu(&mut h, doc, 5);
     select(&mut h, "Duplicate");
     let view = h.read(|a, _| a.author_dialog().unwrap());
-    assert!(view.read_with(&h.cx, |d, _| d.preview().unwrap().contains("main.set")));
+    assert!(view.read_with(&h.cx, |d, _| {
+        d.preview().unwrap().english.contains("main.set")
+    }));
     key(&mut h, "escape");
     assert_eq!(bytes(&h), expected);
     menu(&mut h, doc, 6);

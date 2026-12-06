@@ -188,7 +188,7 @@ pub fn reach_error_text_in(error: &ReachError, lang: Language) -> String {
         ReachError::OfferedTwice { id } => hbs_schema::human_format!(
             lang,
             "Two command files declare {}",
-            "명령 파일 두 개가 {}를 선언함",
+            "명령 파일 두 개가 선언한 이름: {}",
             id.name.as_str()
         ),
     }

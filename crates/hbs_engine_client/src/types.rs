@@ -319,19 +319,19 @@ fn remote_detail(
         }
         _ => hbs_schema::human_format!(
             lang,
-            "Code {} · {kind} · Engine text · {}",
-            "코드 {} · {kind} · 엔진 원문 · {}",
+            "Code {} · {kind} · {}",
+            "코드 {} · {kind} · {}",
             error.code,
-            places.engine(&error.message)
+            hbs_schema::language::RawSource::Engine.marked_in(lang, &places.engine(&error.message))
         ),
     };
+    // The engine's text and detail are the engine side's prose (`ux.md` 13.1, the named
+    // limit): each after the engine's raw marker.
     if let Some(detail) = &error.data.detail {
-        let detail = places.engine(detail);
-        text.push_str(&hbs_schema::human_format!(
-            lang,
-            " · Engine detail · {detail}",
-            " · 엔진 세부 원문 · {detail}"
-        ));
+        text.push_str(" · ");
+        text.push_str(
+            &hbs_schema::language::RawSource::Engine.marked_in(lang, &places.engine(detail)),
+        );
     }
     // The host's reason in this language (FR-FNB-3).
     if let Some(reason) = &error.data.reason {

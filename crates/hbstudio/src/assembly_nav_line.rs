@@ -1,6 +1,7 @@
 //! Numbered navigation from an immutable record through the document service (49.4).
 use super::Assembly;
 use gpui::{AppContext, Context};
+use hbs_schema::language::LocalizedText;
 use hbs_text::{ByteRange, LineId, LineLink, Revision, TextDocument, compare_lines};
 use hbs_workspace::{DocumentId, NavRequestId, NavTarget, OpenRequest};
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -15,8 +16,9 @@ pub(super) struct RecordedLine {
     recorded: Arc<TextDocument>,
     line: u32,
 }
-/// Why a numbered navigation did not reach its line. The navigator keeps one text per answer,
-/// so the text is made in the language of the window when the answer is made. The fixed words
+/// Why a numbered navigation did not reach its line. The answer carries the text in both
+/// languages (review I9): the panel that asked shows the half of the window's language of the
+/// moment, also after the language changed. The fixed words
 /// are the declared pairs of `ux.md` 3 (the axis of the record's line, `쓸 수 없음(이유)`).
 #[derive(Clone, Copy, Debug)]
 enum LineMiss {
@@ -102,14 +104,28 @@ impl From<LineMiss> for Missed {
 }
 
 impl Missed {
-    fn into_text(self, lang: hbs_ui::UiLanguage) -> Arc<str> {
+    fn into_text(self) -> LocalizedText {
         use crate::notices::NoticeError;
         match self {
-            Missed::Line(miss) => miss.text(lang),
-            Missed::Shown(failed) => failed.notice_text(lang),
+            Missed::Line(miss) => both(|lang| miss.text(lang)),
+            Missed::Shown(failed) => both(|lang| failed.notice_text(lang)),
         }
-        .into()
     }
+}
+
+/// A text of the answer in both languages, `make` in each.
+fn both(make: impl Fn(hbs_ui::UiLanguage) -> String) -> LocalizedText {
+    LocalizedText::render(|language| {
+        make(match language {
+            hbs_schema::language::Language::English => hbs_ui::UiLanguage::English,
+            hbs_schema::language::Language::Korean => hbs_ui::UiLanguage::Korean,
+        })
+    })
+}
+
+/// Why opening `path` for a numbered navigation failed, in both languages.
+pub(super) fn open_failed(path: &Path, error: &hbs_workspace::OpenError) -> LocalizedText {
+    both(|lang| crate::text::open_failed_text_in(lang, path, error))
 }
 
 fn resolve(
@@ -162,11 +178,7 @@ impl Assembly {
                     },
                 );
             }
-            Err(e) => self.answer_line(
-                number,
-                Err(crate::text::open_failed_text_in(self.parts.look().language, path, &e).into()),
-                cx,
-            ),
+            Err(e) => self.answer_line(number, Err(open_failed(path, &e)), cx),
         }
     }
     pub(super) fn match_recorded_line(
@@ -176,13 +188,14 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         let number = request.number;
-        let lang = self.parts.look().language;
         if self.line_navigation.latest != Some(number) {
-            self.answer_line(number, Err(LineMiss::Superseded.text(lang).into()), cx);
+            let miss = Missed::Line(LineMiss::Superseded).into_text();
+            self.answer_line(number, Err(miss), cx);
             return;
         }
         let Some(snapshot) = self.models.documents.read(cx).snapshot(id) else {
-            self.answer_line(number, Err(LineMiss::DocumentClosed.text(lang).into()), cx);
+            let miss = Missed::Line(LineMiss::DocumentClosed).into_text();
+            self.answer_line(number, Err(miss), cx);
             return;
         };
         let revision = snapshot.revision;
@@ -194,10 +207,9 @@ impl Assembly {
             let result = work.await;
             // Once the assembly is dropped there is no navigator left to answer.
             let _ = this.update(cx, |this, cx| {
-                let lang = this.parts.look().language;
                 let result = this
                     .reveal_recorded_line(number, id, revision, result, cx)
-                    .map_err(|missed| missed.into_text(lang));
+                    .map_err(Missed::into_text);
                 this.answer_line(number, result, cx);
             });
         })
@@ -238,7 +250,7 @@ impl Assembly {
     pub(super) fn answer_line(
         &mut self,
         number: NavRequestId,
-        result: Result<(DocumentId, LineId), Arc<str>>,
+        result: Result<(DocumentId, LineId), LocalizedText>,
         cx: &mut Context<Self>,
     ) {
         if self.line_navigation.latest == Some(number) {

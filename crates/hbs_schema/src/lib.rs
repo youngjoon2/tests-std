@@ -17,6 +17,7 @@ mod name;
 pub mod next_step;
 mod note;
 mod rating;
+mod size_words;
 mod step;
 mod time;
 mod tolerance;
@@ -38,6 +39,7 @@ pub use label::{
 pub use name::{Name, TypeId, TypeName};
 pub use note::{Detail, LimitNote};
 pub use rating::{AddressRange, Rating};
+pub use size_words::byte_size;
 pub use step::{Digest, ScopeSeg, StepRef};
 pub use time::{Nanos, TimeInterval, TimeSpan};
 pub use tolerance::Tolerance;

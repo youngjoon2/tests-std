@@ -328,7 +328,7 @@ impl Assembly {
         if let Some(line) = self.line_navigation.opening.remove(&request) {
             self.answer_line(
                 line.number,
-                Err(open_failed_text_in(self.parts.look().language, path, error).into()),
+                Err(super::nav_line::open_failed(path, error)),
                 cx,
             );
             return;
@@ -755,8 +755,12 @@ impl Assembly {
                         },
                     ));
                     subscriptions.push(cx.subscribe(view, |this, _, event, cx| {
-                        let hbs_view_steps::StepsEvent::Notice(message) = event;
-                        this.notice(NoticeLevel::Warning, message.clone(), cx);
+                        let hbs_view_steps::StepsEvent::Notice(msg) = event;
+                        this.translated_notice(
+                            NoticeLevel::Warning,
+                            |lang| lang.select(msg.english.clone(), msg.korean.clone()),
+                            cx,
+                        );
                     }));
                     // A [Go to line] of a move's report shows that line in the source subview
                     // (FX-UI2e, FX-LANE request 3). The line is the shared selection already,
@@ -1088,13 +1092,15 @@ impl Assembly {
         if self.close_after_save.remove(&id) {
             // `Closed` is the last event of a document, so it is still open here and its path is
             // known; were it not, the cause is shown without one.
-            let text = match self.models.documents.read(cx).snapshot(id) {
-                Some(snapshot) => {
-                    closed_save_failed_text_in(self.parts.look().language, &snapshot.path, error)
-                }
-                None => save_error_text_in(self.parts.look().language, error),
-            };
-            self.notice(NoticeLevel::Error, text, cx);
+            let snapshot = self.models.documents.read(cx).snapshot(id);
+            self.translated_notice(
+                NoticeLevel::Error,
+                |lang| match &snapshot {
+                    Some(snapshot) => closed_save_failed_text_in(lang, &snapshot.path, error),
+                    None => save_error_text_in(lang, error),
+                },
+                cx,
+            );
             self.close_document(id, cx);
             return;
         }
@@ -1197,9 +1203,11 @@ impl Assembly {
                     .documents
                     .update(cx, |documents, cx| documents.reload(document, cx));
                 if let Err(error) = reloading {
-                    let text =
-                        reload_refused_text_in(self.parts.look().language, &question.path, &error);
-                    self.notice(NoticeLevel::Error, text, cx);
+                    self.translated_notice(
+                        NoticeLevel::Error,
+                        |lang| reload_refused_text_in(lang, &question.path, &error),
+                        cx,
+                    );
                 }
             }
             CHANGED_ON_DISK_OVERWRITE => {

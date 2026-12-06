@@ -72,10 +72,7 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
     assert_eq!(
         drawn(&mut h),
         [
-            SettingKey::Language,
             SettingKey::ButtonDepth,
-            SettingKey::UiFontSize,
-            SettingKey::ContentFontSize,
             SettingKey::CodexNodePath,
             SettingKey::CodexEntryPath,
             SettingKey::CodexCliPath,
@@ -157,7 +154,11 @@ fn a_hangul_composition_does_not_filter_until_it_is_committed(cx: &mut TestAppCo
     assert_eq!(h.frame().query.as_ref(), "글");
     assert_eq!(
         drawn(&mut h),
-        [SettingKey::UiFontSize, SettingKey::ContentFontSize]
+        [
+            SettingKey::Language,
+            SettingKey::UiFontSize,
+            SettingKey::ContentFontSize
+        ]
     );
     h.finish();
 }

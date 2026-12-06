@@ -1054,7 +1054,7 @@ fn a_menu_title_needs_english_on_its_own_menu() {
 /// place that was neither (`hbs_workspace/src/registry.rs`, the English `Display` of the project
 /// file's exceeded input limit, held by package FU-GB) is gone: package FU-LANG keeps the limit
 /// as its value and words it in the window's language.
-const SYSTEM_TEXT: [(&str, &str, &str); 28] = [
+const SYSTEM_TEXT: [(&str, &str, &str); 26] = [
     (
         "hbs_ui/src/editor/element.rs",
         "error.to_string()",
@@ -1111,13 +1111,13 @@ const SYSTEM_TEXT: [(&str, &str, &str); 28] = [
         "the operating system's I/O error of the record of accepted changes",
     ),
     (
-        "hbs_runs/src/reviewed_input.rs",
-        "e.to_string()",
-        "the operating system's I/O error of the record of accepted changes",
-    ),
-    (
         "hbs_view_command/src/author.rs",
         "e.to_string()",
+        "the kit's render failure, made in the window's language",
+    ),
+    (
+        "hbs_view_command/src/interaction.rs",
+        "error.to_string()",
         "the kit's render failure, made in the window's language",
     ),
     (
@@ -1158,16 +1158,6 @@ const SYSTEM_TEXT: [(&str, &str, &str); 28] = [
     (
         "hbs_workspace/src/disk.rs",
         "error.to_string()",
-        "the operating system's I/O error",
-    ),
-    (
-        "hbs_workspace/src/example.rs",
-        "\"{} · {e}\"",
-        "the operating system's I/O error",
-    ),
-    (
-        "hbs_workspace/src/example.rs",
-        "\"{} · {error}\"",
         "the operating system's I/O error",
     ),
     (
@@ -1324,7 +1314,7 @@ fn the_detector_reads_halves_and_displays() {
 const REVERTED: [(&str, &str, &str); 23] = [
     (
         "hbstudio/src/assembly_register.rs",
-        r#"bilingual("Source", "원문")?"#,
+        r#"bilingual("Source text", "원문")?"#,
         r#"line("원문")?"#,
     ),
     (
@@ -1359,11 +1349,11 @@ const REVERTED: [(&str, &str, &str); 23] = [
     ),
     (
         "hbstudio/src/assembly_welcome.rs",
-        r#"hbs_ui::UiPhrase::new(
-                "Choose a folder for the new example project",
-                "새 예제 프로젝트를 만들 폴더 선택",
-            )"#,
-        r#""새 예제 프로젝트를 만들 폴더 선택""#,
+        r#"lang.label(
+                        "Unavailable (bench connected or run in progress)",
+                        "쓸 수 없음(벤치 연결 또는 실행 중)",
+                    )"#,
+        r#""쓸 수 없음(벤치 연결 또는 실행 중)""#,
     ),
     (
         "hbs_shell/src/shell.rs",
@@ -1437,7 +1427,7 @@ const REVERTED: [(&str, &str, &str); 23] = [
     ),
     (
         "hbs_view_steps/src/move_card.rs",
-        r#"lang.label("No neighboring card to move", "옮길 이웃 카드가 없음")"#,
+        r#"crate::pair("No neighboring card to move", "옮길 이웃 카드가 없음")"#,
         r#""옮길 이웃 카드가 없음""#,
     ),
 ];
@@ -1735,15 +1725,12 @@ pub fn stage_text_in(",
     ),
     (
         "hbs_view_explorer/src/view.rs",
-        "error.message_in(self.lang).into(),",
-        "error.message_in(hbs_ui::UiLanguage::Korean).into(),",
+        "message: state_message(self.lang, &self.state),",
+        "message: state_message(hbs_ui::UiLanguage::Korean, &self.state),",
     ),
     (
         "hbs_view_packs/src/lib.rs",
-        "let reason = problem.message_in(lang.select(
-                        hbs_schema::language::Language::English,
-                        hbs_schema::language::Language::Korean,
-                    ));",
+        "let reason = problem.message_in(model_language(lang));",
         "let reason = problem.message_in(hbs_schema::language::Language::Korean);",
     ),
     (
@@ -1763,8 +1750,8 @@ pub fn stage_text_in(",
     ),
     (
         "hbs_view_steps/src/view.rs",
-        "StepsError::Unavailable(error.message_in(lang).into())",
-        "StepsError::Unavailable(error.message_in(hbs_ui::UiLanguage::Korean).into())",
+        "StepsError::Unavailable(crate::said(|lang| error.message_in(lang)))",
+        "StepsError::Unavailable(crate::said(|_| error.message_in(hbs_ui::UiLanguage::Korean)))",
     ),
 ];
 

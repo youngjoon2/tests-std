@@ -21,7 +21,7 @@ pub const SETTINGS_OPEN_FILE: &str = "설정 파일 열기";
 /// The button of the changed-on-disk banner (`ux.md` 11).
 pub const SETTINGS_RELOAD: &str = "다시 읽기";
 /// The changed-on-disk banner (`ux.md` 11).
-pub const SETTINGS_CHANGED_ON_DISK: &str = "디스크의 설정 파일이 바뀌었습니다";
+pub const SETTINGS_CHANGED_ON_DISK: &str = "디스크의 설정 파일이 바뀜";
 /// The heading of the list of keys this version does not know (`ux.md` 11).
 pub const SETTINGS_UNKNOWN_HEADING: &str = "이 버전이 모르는 설정";
 /// The note of every path item (`ux.md` 11; `quality-rules.md` 2, column "적용").

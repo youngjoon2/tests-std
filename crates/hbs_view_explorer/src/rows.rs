@@ -65,19 +65,19 @@ impl Section {
         match self {
             Self::Tests => lang.label(
                 "Each file contains tests. Expand a file to choose a test and open its source.",
-                "파일마다 테스트가 있습니다. 파일을 펼쳐 테스트를 고르면 원문으로 이동합니다.",
+                "파일마다 테스트가 있다. 파일을 펼쳐 테스트를 고르면 원문으로 이동한다.",
             ),
             Self::Commands => lang.label(
                 "Tests use call to run these groups. Select a group to open its declaration.",
-                "테스트는 call로 이 그룹을 부릅니다. 그룹을 고르면 선언으로 이동합니다.",
+                "테스트는 call로 이 그룹을 부른다. 그룹을 고르면 선언으로 이동한다.",
             ),
             Self::Profiles => lang.label(
                 "A profile declares the role names tests use, their device types and limits, and the simulation model.",
-                "프로필은 테스트가 쓰는 역할 이름, 장비 타입과 한계, 시뮬레이션 모델을 정합니다.",
+                "프로필은 테스트가 쓰는 역할 이름, 장비 타입과 한계, 시뮬레이션 모델을 정한다.",
             ),
             Self::Suites => lang.label(
                 "A run suite runs several test files in one run. Select one to open its file.",
-                "실행 묶음은 테스트 파일 여럿을 한 실행으로 돌립니다. 고르면 그 파일을 엽니다.",
+                "실행 묶음은 테스트 파일 여럿을 한 실행으로 돌린다. 고르면 그 파일을 연다.",
             ),
         }
     }
@@ -751,9 +751,10 @@ fn suite_row(
     let (label, note, icon) = match snapshot.suite(number) {
         Some(hbs_workspace::ProjectSuite::Ready(facts)) => {
             let n = facts.entries.len();
+            let noun = hbs_ui::english_noun(n, "entry", "entries");
             (
                 SharedString::from(facts.name.to_string()),
-                SharedString::from(hbs_ui::ui_format!(lang, "{n} entries", "항목 {n}")),
+                SharedString::from(hbs_ui::ui_format!(lang, "{n} {noun}", "항목 {n}")),
                 Icon::Outline,
             )
         }

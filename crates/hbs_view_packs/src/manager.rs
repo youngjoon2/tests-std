@@ -48,8 +48,7 @@ impl Controls {
                         && !c.id.read(cx).value().is_empty()
                         && let Err(e) = c.id.update(cx, |f, cx| f.set_value("", w, cx))
                     {
-                        let lang = p.look.read(cx).snapshot().language;
-                        p.message = Some(e.message_in(lang).into());
+                        p.message = Some(said(|lang| e.message_in(lang)));
                         cx.notify();
                     }
                 }
@@ -343,7 +342,7 @@ fn report_rows(
             hbs_ui::ui_format!(
                 lang,
                 "Included in digest · {} · {}",
-                "해시 범위 · {} · {}",
+                "다이제스트 범위 · {} · {}",
                 f.path,
                 f.digest
             ),
@@ -355,7 +354,7 @@ fn report_rows(
             hbs_ui::ui_format!(
                 lang,
                 "Excluded from digest · {}",
-                "해시 범위 밖 · {}",
+                "다이제스트 범위 밖 · {}",
                 word(lang, x, |v| match v {
                     DigestExclusion::ExternalCode => lang.label("External code", "외부 코드"),
                     DigestExclusion::SitePackages => "Python site-packages",
@@ -407,7 +406,7 @@ fn confirmation_text(
     let mut first = Vec::new();
     let mut files = Vec::new();
     for (line, _) in report_rows(lang, r, None) {
-        if line.starts_with(lang.label("Included in digest · ", "해시 범위 · ")) {
+        if line.starts_with(lang.label("Included in digest · ", "다이제스트 범위 · ")) {
             files.push(line);
         } else {
             first.push(line);
@@ -432,18 +431,20 @@ fn confirmation_text(
     let more_files = files.len() - listed;
     first.extend(files.into_iter().take(listed));
     if more_files > 0 {
+        let noun = hbs_ui::english_noun(more_files, "file", "files");
         first.push(hbs_ui::ui_format!(
             lang,
-            "Included in digest · {more_files} more files (in the detail list)",
-            "해시 범위 · 외 {more_files}개 파일(상세 목록에 있음)"
+            "Included in digest · {more_files} more {noun} (in the detail list)",
+            "다이제스트 범위 · 외 {more_files}개 파일(상세 목록에 있음)"
         ));
     }
     if first.len() > CONFIRM_LINES_MAX {
         let more = first.len() - (CONFIRM_LINES_MAX - 1);
         first.truncate(CONFIRM_LINES_MAX - 1);
+        let noun = hbs_ui::english_noun(more, "line", "lines");
         first.push(hbs_ui::ui_format!(
             lang,
-            "{more} more lines (in the detail list)",
+            "{more} more {noun} (in the detail list)",
             "외 {more}줄(상세 목록에 있음)"
         ));
     }
@@ -479,12 +480,22 @@ pub struct PackConfirmation {
     serial: u64,
     revision: u64,
     action: PackAction,
-    pub title: SharedString,
-    pub text: SharedString,
+    /// The title in English and in Korean: the prompt follows a language change while open.
+    pub title: [SharedString; 2],
+    /// The details in English and in Korean.
+    pub text: [SharedString; 2],
 }
 impl PackConfirmation {
     pub fn id(&self) -> SharedString {
         format!("hbstudio.pack.{}", self.serial).into()
+    }
+    /// The title in `lang`.
+    pub fn title_in(&self, lang: hbs_ui::UiLanguage) -> &SharedString {
+        lang.select(&self.title[0], &self.title[1])
+    }
+    /// The details in `lang`.
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> &SharedString {
+        lang.select(&self.text[0], &self.text[1])
     }
 }
 impl EventEmitter<PackConfirmation> for PacksPanel {}
@@ -504,7 +515,7 @@ impl PacksPanel {
     /// before, one line said only the reason of [Inspect folder] or [Allow].
     pub(super) fn refresh_buttons(&mut self, cx: &App) {
         let lang = self.look.read(cx).snapshot().language;
-        let actions = operations(lang).map(|(op, _, _)| self.action(op, cx).err());
+        let actions = operations(lang).map(|(op, _, _)| self.action(op, lang, cx).err());
         self.disabled = actions.each_ref().map(Option::is_some);
         self.reasons = actions.map(|e| {
             e.map(|r| hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into())
@@ -537,8 +548,9 @@ impl PacksPanel {
             None => next_step::Project::Unknown,
         }
     }
-    fn action(&self, op: Op, cx: &App) -> Result<PackAction, String> {
-        let lang = self.look.read(cx).snapshot().language;
+    /// The action of `op` from the fields and the last report, or why it cannot be asked, in
+    /// `lang`.
+    fn action(&self, op: Op, lang: hbs_ui::UiLanguage, cx: &App) -> Result<PackAction, String> {
         if self.busy {
             return Err(lang
                 .label("waiting for request response", "요청 응답 대기 중")
@@ -718,18 +730,23 @@ impl PacksPanel {
         if approve
             && self.revision == c.revision
             && let Known::Known(op) = c.action.operation
-            && self.action(op, cx).ok().as_ref() == Some(&c.action)
+            && self
+                .action(op, self.look.read(cx).snapshot().language, cx)
+                .ok()
+                .as_ref()
+                == Some(&c.action)
         {
             self.dispatch(c.action.clone(), cx);
         }
         cx.notify();
     }
     pub(super) fn request(&mut self, op: Op, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
-        let action = match self.action(op, cx) {
-            Ok(a) => a,
-            Err(e) => {
-                self.message = Some(e.into());
+        // The refusal in both languages (review I9): the same fields and report give it in each.
+        let both = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
+        let action = match both.map(|lang| self.action(op, lang, cx)) {
+            [Ok(a), _] | [_, Ok(a)] => a,
+            [Err(english), Err(korean)] => {
+                self.message = Some(LocalizedText { english, korean });
                 cx.notify();
                 return;
             }
@@ -738,22 +755,33 @@ impl PacksPanel {
             self.dispatch(action, cx);
             return;
         }
-        let ops = operations(lang);
-        let Some((_, _, title)) = ops.iter().find(|(candidate, _, _)| *candidate == op) else {
+        let [Some(english), Some(korean)] = both.map(|lang| {
+            operations(lang)
+                .into_iter()
+                .find(|(candidate, _, _)| *candidate == op)
+                .map(|(_, _, title)| SharedString::new_static(title))
+        }) else {
             return;
         };
+        let title = [english, korean];
         let Some(report) = &self.report else {
             return;
         };
-        let details = confirmation_text(lang, report, action.interpreter.as_deref());
+        let details = both.map(|lang| {
+            SharedString::from(confirmation_text(
+                lang,
+                report,
+                action.interpreter.as_deref(),
+            ))
+        });
         let Some(next) = self.next_prompt.checked_add(1) else {
-            self.message = Some(
+            self.message = Some(said(|lang| {
                 lang.label(
                     "Pack confirmation IDs exhausted",
                     "팩 확인 번호를 모두 사용함",
                 )
-                .into(),
-            );
+                .into()
+            }));
             cx.notify();
             return;
         };
@@ -761,15 +789,14 @@ impl PacksPanel {
         let prompt = PackConfirmation {
             serial: self.next_prompt,
             revision: self.revision,
-            title: (*title).into(),
-            text: details.into(),
+            title,
+            text: details,
             action,
         };
         self.confirmation = Some(prompt.clone());
         cx.emit(prompt);
     }
     pub(super) fn station_event(&mut self, e: &StationEvent, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         match e {
             StationEvent::SessionReady { .. } => {
                 if let Some((stamp, a)) = self.pending_read.take()
@@ -785,20 +812,19 @@ impl PacksPanel {
                 ) =>
             {
                 self.invalidate(cx);
-                self.message = Some(
+                self.message = Some(said(|lang| {
                     lang.label(
                         "No engine connection to handle this pack request",
                         "팩 요청을 처리할 엔진 연결 없음",
                     )
-                    .into(),
-                );
+                    .into()
+                }));
                 cx.notify();
             }
             _ => {}
         }
     }
     fn dispatch(&mut self, a: PackAction, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         let Some(s) = self.station.clone() else {
             return;
         };
@@ -810,27 +836,25 @@ impl PacksPanel {
                 )
             {
                 self.pending_read = Some((self.revision, a));
-                self.message = Some(lang.label("Starting session", "세션 시작 중").into());
+                self.message = Some(said(|lang| {
+                    hbs_schema::language::StatusWord::OpeningSession
+                        .label_with(lang.labels())
+                        .into()
+                }));
                 if s.read(cx).snapshot().session != SessionState::Starting
                     && let Err(e) = s.update(cx, |s, cx| s.start_session(cx))
                 {
                     self.pending_read = None;
-                    self.message = Some(
-                        e.message_in(lang.select(
-                            hbs_schema::language::Language::English,
-                            hbs_schema::language::Language::Korean,
-                        ))
-                        .into(),
-                    );
+                    self.message = Some(said(|lang| e.message_in(model_language(lang))));
                 }
             } else {
-                self.message = Some(
+                self.message = Some(said(|lang| {
                     lang.label(
                         "Unavailable (no engine session connection)",
                         "쓸 수 없음(엔진 세션 연결 없음)",
                     )
-                    .into(),
-                );
+                    .into()
+                }));
             }
             cx.notify();
             return;
@@ -841,7 +865,9 @@ impl PacksPanel {
         self.busy = true;
         self.refresh_buttons(cx);
         let revision = self.revision;
-        self.message = Some(lang.label("Waiting for response", "응답 대기 중").into());
+        self.message = Some(said(|lang| {
+            lang.label("Waiting for response", "응답 대기 중").into()
+        }));
         cx.notify();
         let reply = control.borrow().manage_pack(&a);
         let changed = a.operation != Known::Known(Op::Inspect);
@@ -863,7 +889,7 @@ impl PacksPanel {
                     if let Some(reg) = &v.registries {
                         reg.update(cx, |r, cx| r.reload(cx));
                     }
-                    v.message = Some(
+                    v.message = Some(said(|lang| {
                         hbs_ui::ui_format!(
                             lang,
                             "Pack state · {} {} · {}",
@@ -872,25 +898,20 @@ impl PacksPanel {
                             r.pin.version,
                             reported_state(lang, &r.state)
                         )
-                        .into(),
-                    );
+                    }));
                 }
                 if current {
                     match result {
                         Err(e) => {
                             v.invalidate(cx);
-                            v.message = Some(
+                            v.message = Some(said(|lang| {
                                 hbs_ui::ui_format!(
                                     lang,
                                     "Pack operation failed · {}",
                                     "팩 작업 실패 · {}",
-                                    e.detail_in(lang.select(
-                                        hbs_schema::language::Language::English,
-                                        hbs_schema::language::Language::Korean,
-                                    ))
+                                    e.detail_in(model_language(lang))
                                 )
-                                .into(),
-                            );
+                            }));
                         }
                         Ok(r) => {
                             v.show_report(r, cx);
@@ -1070,12 +1091,13 @@ impl PacksPanel {
     /// for the pack, a file for a zip or the interpreter. The choice goes into its field as if
     /// typed; a closed window changes nothing.
     pub(super) fn browse(&mut self, what: Browse, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: what != Browse::Folder,
-            directories: what == Browse::Folder,
-            multiple: false,
-            prompt: None,
-        });
+        let choice = if what == Browse::Folder {
+            hbs_ui::path_window::PathChoice::Folder
+        } else {
+            hbs_ui::path_window::PathChoice::File
+        };
+        let lang = self.look.read(cx).snapshot().language;
+        let answer = cx.prompt_for_paths(hbs_ui::path_window::open_one(lang, choice));
         cx.spawn_in(window, async move |panel, cx| {
             let chosen = match answer.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next().map(Ok),
@@ -1095,40 +1117,39 @@ impl PacksPanel {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let lang = self.look.read(cx).snapshot().language;
         let Some(c) = &self.controls else {
             return;
         };
         let path = match chosen {
             None => return,
             Some(Err(error)) => {
-                self.message = Some(
+                self.message = Some(said(|lang| {
                     hbs_ui::ui_format!(
                         lang,
                         "System path dialog · {error}",
                         "시스템 경로 창 · {error}"
                     )
-                    .into(),
-                );
+                }));
                 cx.notify();
                 return;
             }
             Some(Ok(path)) => path,
         };
         let Some(text) = path.to_str() else {
-            self.message = Some(lang.label("UTF-8 path required", "UTF-8 경로 필요").into());
+            self.message = Some(said(|lang| {
+                lang.label("UTF-8 path required", "UTF-8 경로 필요").into()
+            }));
             cx.notify();
             return;
         };
         if what == Browse::Archive && !zip_path(text) {
-            self.message = Some(
+            self.message = Some(said(|lang| {
                 hbs_ui::ui_format!(
                     lang,
                     "Not a .zip file · {text}",
                     ".zip 파일이 아님 · {text}"
                 )
-                .into(),
-            );
+            }));
             cx.notify();
             return;
         }
@@ -1137,7 +1158,7 @@ impl PacksPanel {
             Browse::Interpreter => c.interpreter.clone(),
         };
         if let Err(e) = field.update(cx, |f, cx| f.set_value(text, w, cx)) {
-            self.message = Some(e.message_in(lang).into());
+            self.message = Some(said(|lang| e.message_in(lang)));
         }
         cx.notify();
     }
@@ -1231,7 +1252,10 @@ impl PacksPanel {
                         "보내는 쪽이 hbs pack digest로 준다. 일치는 바이트가 그 값의 바이트라는 뜻이고 서명이 아니다",
                     ))),
             )
-            .children(self.message.clone())
+            .children(
+                self.message_in(lang)
+                    .map(|text| hbs_ui::painted_text(SharedString::from(text.to_owned()))),
+            )
             .when(self.report.is_some(), |d| {
                 d.child(
                     div()

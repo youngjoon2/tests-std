@@ -202,11 +202,11 @@ async fn a_refused_close_names_the_engines_host_locations_by_their_places(cx: &m
     };
     assert_eq!(
         reason.ko,
-        "코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · bench_request_refused · 이유 · hbs: desk1.bench.toml: EXAMPLE 시스템 글"
+        "코드 106 · 요청이 올바르지 않음 · 엔진 원문: bench_request_refused · 이유 · hbs: desk1.bench.toml: EXAMPLE 시스템 글"
     );
     assert_eq!(
         reason.en,
-        "Code 106 · Invalid request · Engine detail · bench_request_refused · Reason · hbs: desk1.bench.toml: EXAMPLE system text"
+        "Code 106 · Invalid request · Engine raw text: bench_request_refused · Reason · hbs: desk1.bench.toml: EXAMPLE system text"
     );
     let bench = o.project.join("desk1.bench.toml").display().to_string();
     let fault = o.h.read(|a, cx| {
@@ -219,7 +219,7 @@ async fn a_refused_close_names_the_engines_host_locations_by_their_places(cx: &m
     assert_eq!(
         fault,
         Some(format!(
-            "코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · bench_request_refused · 이유 · hbs: {bench}: EXAMPLE 시스템 글"
+            "코드 106 · 요청이 올바르지 않음 · 엔진 원문: bench_request_refused · 이유 · hbs: {bench}: EXAMPLE 시스템 글"
         ))
     );
     o.leave();

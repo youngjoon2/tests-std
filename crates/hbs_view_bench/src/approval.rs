@@ -1,8 +1,10 @@
 //! The person reviews the engine's observation. This view only sends a request.
+use crate::editor::{said, said_in};
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
     Window, div, prelude::*, px,
 };
+use hbs_schema::language::LocalizedText;
 use hbs_station::{
     BenchApproval, BenchEvidence, BenchObservation, BenchPermitRequest, BenchPhase, BenchRequest,
     Known, Station, status_text_in,
@@ -227,12 +229,9 @@ pub(crate) fn utc_text(seconds: i64) -> String {
         rest % 60
     )
 }
-/// The expiry `hours` (as typed) after `now` (UTC seconds), or why there is none.
-pub(crate) fn permit_expiry(
-    lang: hbs_ui::UiLanguage,
-    now: i64,
-    hours: &str,
-) -> Result<i64, SharedString> {
+/// The expiry `hours` (as typed) after `now` (UTC seconds), or why there is none in both
+/// languages (review I9: the dialog keeps it and draws it in the language of the moment).
+pub(crate) fn permit_expiry(now: i64, hours: &str) -> Result<i64, LocalizedText> {
     let wanted = hours
         .trim()
         .parse::<i64>()
@@ -240,12 +239,13 @@ pub(crate) fn permit_expiry(
         .filter(|h| (1..=PERMIT_HOURS_MAX).contains(h));
     match wanted.and_then(|h| now.checked_add(h * 3_600)) {
         Some(at) => Ok(at),
-        None => Err(hbs_ui::ui_format!(
-            lang,
-            "Expiry · Unavailable (a whole number of hours from 1 to {PERMIT_HOURS_MAX})",
-            "만료 · 쓸 수 없음(1부터 {PERMIT_HOURS_MAX}까지의 정수 시간)"
-        )
-        .into()),
+        None => Err(said(|lang| {
+            hbs_ui::ui_format!(
+                lang,
+                "Expiry · Unavailable (a whole number of hours from 1 to {PERMIT_HOURS_MAX})",
+                "만료 · 쓸 수 없음(1부터 {PERMIT_HOURS_MAX}까지의 정수 시간)"
+            )
+        })),
     }
 }
 /// The bench panel's line of an issued permit: its id as the command line takes it, its expiry
@@ -278,7 +278,7 @@ fn system_utc() -> i64 {
 }
 const SAFETY_NOTICE: &str = "소프트웨어는 비상 정지가 아니다.";
 const HARDWARE_NOTICE: &str =
-    "호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다.";
+    "호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작한다.";
 pub struct ApprovalDialog {
     station: Entity<Station>,
     purpose: ApprovalPurpose,
@@ -293,24 +293,29 @@ pub struct ApprovalDialog {
     toggle: FocusHandle,
     cancel: FocusHandle,
     confirm: FocusHandle,
-    message: Option<SharedString>,
+    /// Why the last press did not act, in both languages: drawn in the window's language of
+    /// the moment (review I9, ACC-7.25).
+    message: Option<LocalizedText>,
     unverified_device: Option<SharedString>,
     look: Entity<UiAppearance>,
     /// The UTC clock in seconds; tests set a fixed one.
     clock: fn() -> i64,
     /// The expiry the typed hours give, computed when they were typed, with the text it was
-    /// computed from: the time shown is the time sent.
-    expiry: Option<(SharedString, Result<i64, SharedString>)>,
-    /// The current test's run input digest, offered as the test bundle, or why there is none.
-    offered_bundle: Option<Result<(Arc<std::path::Path>, String), String>>,
+    /// computed from: the time shown is the time sent. Why there is none is kept in both
+    /// languages.
+    expiry: Option<(SharedString, Result<i64, LocalizedText>)>,
+    /// The current test's run input digest, offered as the test bundle, or why there is none
+    /// in both languages.
+    offered_bundle: Option<Result<(Arc<std::path::Path>, String), LocalizedText>>,
     use_bundle: FocusHandle,
 }
 impl ApprovalDialog {
     /// Offers the run input digest of the current test as the permit's test bundle (the bundle
-    /// a run of that test presents, design 7), or says why there is none (FR-UXB-8).
+    /// a run of that test presents, design 7), or says why there is none (FR-UXB-8), in both
+    /// languages: the dialog draws the half of the window's language of the moment.
     pub fn offer_test_bundle(
         &mut self,
-        offer: Result<(Arc<std::path::Path>, hbs_schema::Digest), String>,
+        offer: Result<(Arc<std::path::Path>, hbs_schema::Digest), LocalizedText>,
         cx: &mut Context<Self>,
     ) {
         self.offered_bundle = Some(offer.map(|(path, digest)| (path, digest.hex().to_owned())));
@@ -325,8 +330,7 @@ impl ApprovalDialog {
         }
     }
     fn typed_expiry(&mut self, text: SharedString, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
-        let value = permit_expiry(lang, (self.clock)(), &text);
+        let value = permit_expiry((self.clock)(), &text);
         self.expiry = Some((text, value));
         cx.notify();
     }
@@ -336,17 +340,21 @@ impl ApprovalDialog {
         look: Entity<UiAppearance>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Result<Entity<Self>, String> {
-        let lang = look.read(cx).snapshot().language;
+    ) -> Result<Entity<Self>, LocalizedText> {
         let bench = station.read(cx).snapshot().bench.clone();
         let report = bench
             .current_observation()
             .filter(|r| r.fingerprint.is_some() && purpose.valid(&r.state))
             .cloned()
-            .ok_or(lang.label(
-                "Current connection requires an arming observation",
-                "현재 연결의 무장 관찰이 필요함",
-            ))?;
+            .ok_or_else(|| {
+                said(|lang| {
+                    lang.label(
+                        "Current connection requires an arming observation",
+                        "현재 연결의 무장 관찰이 필요함",
+                    )
+                    .to_owned()
+                })
+            })?;
         Ok(cx.new(|cx| Self::new(station, purpose, report, look, window, cx)))
     }
     fn new(
@@ -458,7 +466,9 @@ impl ApprovalDialog {
         dialog
     }
     fn permit_reason(&self, lang: hbs_ui::UiLanguage) -> Option<SharedString> {
-        self.unverified_device.as_ref().map(|device|hbs_ui::ui_format!(lang,"{} · Unavailable (unattended permits require safety and EOF verification and confirmed protection readback)","{} · 쓸 수 없음(무인 실행 허가에는 안전·EOF 검증과 보호 되읽기 확인이 필요함)",device).into())
+        self.unverified_device
+            .as_ref()
+            .map(|device| permit_refusal(lang, device).into())
     }
     fn project(&mut self, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
@@ -488,7 +498,7 @@ impl ApprovalDialog {
         match self.answer(choice, cx) {
             Ok(()) => cx.emit(ApprovalClosed),
             Err(reason) => {
-                self.message = Some(reason.into());
+                self.message = Some(reason);
                 cx.notify();
             }
         }
@@ -536,16 +546,17 @@ impl ApprovalDialog {
         window.focus(&order[next], cx);
         cx.stop_propagation();
     }
-    /// Validate the exact observation and selected device exceptions at activation.
-    pub fn answer(&mut self, choice: usize, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.look.read(cx).snapshot().language;
+    /// Validate the exact observation and selected device exceptions at activation. Why it
+    /// refused is in both languages.
+    pub fn answer(&mut self, choice: usize, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         if choice == 0 {
             return Ok(());
         }
         if choice != 1 {
-            return Err(lang
-                .label("Unknown arming option", "알 수 없는 무장 선택")
-                .into());
+            return Err(said(|lang| {
+                lang.label("Unknown arming option", "알 수 없는 무장 선택")
+                    .to_owned()
+            }));
         }
         let bench = self.station.read(cx).snapshot().bench.clone();
         let r = &self.report;
@@ -555,22 +566,25 @@ impl ApprovalDialog {
             || !self.purpose.valid(&r.state)
             || self.rows.is_none()
         {
-            return Err(lang
-                .label(
+            return Err(said(|lang| {
+                lang.label(
                     "Arming observation is stale. Check again.",
                     "무장 관찰이 낡아 새로 확인해야 함",
                 )
-                .into());
+                .to_owned()
+            }));
         }
-        if let Some(reason) = self.permit_reason(lang) {
-            return Err(reason.to_string());
+        if let Some(device) = &self.unverified_device {
+            return Err(said(|lang| permit_refusal(lang, device)));
         }
         let mut approval = BenchApproval {
             session: r.session,
-            fingerprint: r
-                .fingerprint
-                .clone()
-                .ok_or(lang.label("No safety fingerprint", "안전 지문 없음"))?,
+            fingerprint: r.fingerprint.clone().ok_or_else(|| {
+                said(|lang| {
+                    lang.label("No safety fingerprint", "안전 지문 없음")
+                        .to_owned()
+                })
+            })?,
             unreadable_protection: vec![],
             unverified_safety: vec![],
         };
@@ -596,20 +610,24 @@ impl ApprovalDialog {
             ] {
                 match needed {
                     None => {
-                        return Err(hbs_ui::ui_format!(
-                            lang,
-                            "{} · Device-specific approval requirement unknown",
-                            "{} · 장비별 승인 요건 알 수 없음",
-                            d.device
-                        ));
+                        return Err(said(|lang| {
+                            hbs_ui::ui_format!(
+                                lang,
+                                "{} · Device-specific approval requirement unknown",
+                                "{} · 장비별 승인 요건 알 수 없음",
+                                d.device
+                            )
+                        }));
                     }
                     Some(true) if !self.checks.contains(&(kind, d.device.clone())) => {
-                        return Err(hbs_ui::ui_format!(
-                            lang,
-                            "{} · Device-specific approval required",
-                            "{} · 장비별 승인 필요",
-                            d.device
-                        ));
+                        return Err(said(|lang| {
+                            hbs_ui::ui_format!(
+                                lang,
+                                "{} · Device-specific approval required",
+                                "{} · 장비별 승인 필요",
+                                d.device
+                            )
+                        }));
                     }
                     Some(true) => approved.push(d.device.clone()),
                     Some(false) => {}
@@ -626,36 +644,43 @@ impl ApprovalDialog {
                 }
                 let expires_utc = match self.expiry.as_ref().map(|(_, value)| value.clone()) {
                     Some(Ok(at)) => at,
-                    Some(Err(reason)) => return Err(reason.to_string()),
+                    Some(Err(reason)) => return Err(reason),
                     None => {
-                        return Err(lang
-                            .label("Expiry hours required", "만료까지의 시간 필요")
-                            .into());
+                        return Err(said(|lang| {
+                            lang.label("Expiry hours required", "만료까지의 시간 필요")
+                                .to_owned()
+                        }));
                     }
                 };
                 if (self.clock)() >= expires_utc {
-                    return Err(hbs_ui::ui_format!(
-                        lang,
-                        "Expiry {} has passed · Type the hours again",
-                        "만료 시각 {}이 지남 · 시간을 다시 적을 것",
-                        utc_text(expires_utc)
-                    ));
+                    return Err(said(|lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Expiry {} has passed · Type the hours again",
+                            "지난 만료 시각: {} · 시간을 다시 적을 것",
+                            utc_text(expires_utc)
+                        )
+                    }));
                 }
                 let value = self.bundle.read(cx).value().trim();
-                let test_bundle =
-                    if value.is_empty() {
-                        None
-                    } else {
-                        Some(
-                            hbs_schema::Digest::new(&format!("sha256:{value}"))
-                                .ok_or(lang.label(
-                                    "Invalid test bundle SHA-256",
-                                    "테스트 묶음 SHA-256 형식",
-                                ))?
-                                .hex()
-                                .into(),
-                        )
-                    };
+                let test_bundle = if value.is_empty() {
+                    None
+                } else {
+                    Some(
+                        hbs_schema::Digest::new(&format!("sha256:{value}"))
+                            .ok_or_else(|| {
+                                said(|lang| {
+                                    lang.label(
+                                        "Invalid test bundle SHA-256",
+                                        "테스트 묶음 SHA-256 형식",
+                                    )
+                                    .to_owned()
+                                })
+                            })?
+                            .hex()
+                            .into(),
+                    )
+                };
                 BenchRequest::IssuePermit(BenchPermitRequest {
                     approval,
                     expires_utc,
@@ -666,8 +691,18 @@ impl ApprovalDialog {
         };
         self.station
             .update(cx, |s, cx| s.request_bench(req, cx))
-            .map_err(|e| e.message_in(crate::model_language(lang)))
+            .map_err(|e| LocalizedText::render(|language| e.message_in(language)))
     }
+}
+/// Why no unattended permit is issued while `device`, wired to a role, lacks the verification
+/// it needs.
+fn permit_refusal(lang: hbs_ui::UiLanguage, device: &str) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "{} · Unavailable (unattended permits require safety and EOF verification and confirmed protection readback)",
+        "{} · 쓸 수 없음(무인 실행 허가에는 안전·EOF 검증과 보호 되읽기 확인이 필요함)",
+        device
+    )
 }
 impl EventEmitter<ApprovalClosed> for ApprovalDialog {}
 impl Focusable for ApprovalDialog {
@@ -704,7 +739,7 @@ impl Render for ApprovalDialog {
                     utc_text(*at)
                 )
                 .into(),
-                Some((_, Err(reason))) => reason.clone(),
+                Some((_, Err(reason))) => said_in(reason, lang).to_owned().into(),
                 None => lang
                     .label("Expires · Unset", "만료 시각 · 설정 안 함")
                     .into(),
@@ -730,14 +765,15 @@ impl Render for ApprovalDialog {
                         .into_any_element(),
                     )
                 }
-                Some(Err(reason)) => Some(
+                Some(Err(reason)) => Some({
+                    let reason = said_in(reason, lang);
                     hbs_ui::painted_text(hbs_ui::ui_format!(
                         lang,
                         "Current test's inputs · Unavailable ({reason})",
                         "지금 테스트의 입력 · 쓸 수 없음({reason})"
                     ))
-                    .into_any_element(),
-                ),
+                    .into_any_element()
+                }),
                 None => None,
             };
             view = view
@@ -766,8 +802,13 @@ impl Render for ApprovalDialog {
                     }),
                 );
         }
-        if let Some(reason) = self.message.clone().or_else(|| self.permit_reason(lang)) {
-            view = view.child(reason.clone());
+        if let Some(reason) = self
+            .message
+            .as_ref()
+            .map(|message| SharedString::from(said_in(message, lang).to_owned()))
+            .or_else(|| self.permit_reason(lang))
+        {
+            view = view.child(hbs_ui::painted_text(reason));
         }
         let mut buttons = div().flex();
         for (choice, id, label, focus) in [
@@ -887,8 +928,8 @@ impl ConnectionReview {
         })
         .detach();
     }
-    pub fn answer(&mut self, choice: usize, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.look.read(cx).snapshot().language;
+    /// Asks the station to connect after [Connect]; why it refused, in both languages.
+    pub fn answer(&mut self, choice: usize, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         if choice == 0 {
             return Ok(());
         }
@@ -906,18 +947,19 @@ impl ConnectionReview {
                 .as_ref()
                 .is_some_and(|r| Arc::ptr_eq(r, &self.report))
         {
-            return Err(lang
-                .label(
+            return Err(said(|lang| {
+                lang.label(
                     "Preflight is stale. Check again.",
                     "사전 점검이 낡아 새로 확인해야 함",
                 )
-                .into());
+                .to_owned()
+            }));
         }
         self.station
             .update(cx, |s, cx| {
                 s.request_bench(BenchRequest::Connect(self.files.clone()), cx)
             })
-            .map_err(|e| e.message_in(crate::model_language(lang)))
+            .map_err(|e| LocalizedText::render(|language| e.message_in(language)))
     }
     pub fn frame(&self, cx: &App) -> TreeFrame {
         self.tree.read(cx).frame()

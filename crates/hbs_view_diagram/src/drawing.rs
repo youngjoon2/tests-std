@@ -96,7 +96,7 @@ pub(crate) fn mark_label(
                     .word(hbs_ui::ui_format!(lang, "File {}", "파일 {}", at.file))
                     .then();
                 match stop_line {
-                    Some(line) => stop.word(hbs_ui::ui_format!(lang, "line {line}", "줄 {line}")),
+                    Some(line) => stop.word(hbs_ui::ui_format!(lang, "line {line}", "{line}줄")),
                     None => stop.word(hbs_ui::ui_format!(
                         lang,
                         "Bytes {}..{}",

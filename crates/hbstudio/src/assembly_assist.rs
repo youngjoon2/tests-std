@@ -1332,8 +1332,8 @@ impl Assembly {
                         HostMessage::render(|lang| {
                             hbs_schema::human_format!(
                                 lang,
-                                "{detached} proposed parts are not accepted yet. Their files are not attached to this request, so a new request discards them. Review them first, or send the same request again to discard them.",
-                                "아직 수락하지 않은 제안 조각 {detached}개가 있습니다. 그 파일이 이번 요청에 붙지 않아 새 요청이 이 제안을 버립니다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요."
+                                "Proposed parts not accepted yet: {detached}. Their files are not attached to this request, so a new request discards them. Review them first, or send the same request again to discard them.",
+                                "아직 수락하지 않은 제안 조각이 {detached}개 있다. 그 파일이 이번 요청에 붙지 않아 새 요청이 이 제안을 버린다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요."
                             )
                         }),
                         cx,
@@ -1440,10 +1440,9 @@ impl Assembly {
         if !m.read(cx).owns_session(t) {
             if let PeerEvent::Closed(errors) = event {
                 for e in errors {
-                    self.notice(
+                    self.translated_notice(
                         NoticeLevel::Warning,
-                        e.text(self.models.settings.read(cx).snapshot().language())
-                            .to_owned(),
+                        |lang| e.text(crate::text::model_language(lang)).to_owned(),
                         cx,
                     );
                 }
@@ -1496,9 +1495,9 @@ impl Assembly {
                     let reason = HostMessage::joined(&errors).unwrap_or_else(|| {
                         HostMessage::new(Caption::new("agent output ended", "에이전트 출력이 끝남"))
                     });
-                    self.notice(
+                    self.translated_notice(
                         NoticeLevel::Warning,
-                        reason.unavailable(self.models.settings.read(cx).snapshot().language()),
+                        |lang| reason.unavailable(crate::text::model_language(lang)),
                         cx,
                     );
                     m.update(cx, |m, cx| m.unavailable(reason, cx));
@@ -1634,8 +1633,8 @@ fn stale_message(stale: &[StaleCopy], parts: usize) -> HostMessage {
             .join(", ");
         hbs_schema::human_format!(
             lang,
-            "{names} · The document changed between turns. A new request makes the copy again from the document and discards {parts} proposed parts not yet reviewed. To send it so, send the same request again.",
-            "{names} · 턴 사이에 문서가 바뀌었습니다. 새 요청은 사본을 지금 문서에서 다시 만들고 검토하지 않은 제안 조각 {parts}개를 버립니다. 그렇게 보내려면 같은 요청을 한 번 더 보내세요."
+            "{names} · The document changed between turns. A new request makes the copy again from the document and discards the proposed parts not yet reviewed ({parts}). To send it so, send the same request again.",
+            "{names} · 턴 사이에 문서가 바뀌었다. 새 요청은 사본을 지금 문서에서 다시 만들고 검토하지 않은 제안 조각 {parts}개를 버린다. 그렇게 보내려면 같은 요청을 한 번 더 보내세요."
         )
     })
 }
@@ -1812,7 +1811,7 @@ pub(super) fn operate_refusal(error: hbs_assist::operate::OperateError) -> HostM
             hbs_schema::human_format!(
                 lang,
                 "Operation card {card} does not wait for this answer",
-                "조작 카드 {card}는 이 답을 기다리지 않음"
+                "조작 카드 {card}: 이 답을 기다리지 않음"
             )
         }),
         OperateError::NotAllowed(operation) => HostMessage::render(|lang| {

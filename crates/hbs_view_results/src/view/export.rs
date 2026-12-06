@@ -92,11 +92,10 @@ impl ResultsView {
         cx: &mut Context<Self>,
     ) -> Result<(), ResultsViewError> {
         let format = format.into();
-        let lang = self.language;
         let (Some(folder), Some(record)) = (self.wanted.clone(), self.record.clone()) else {
-            return Err(ResultsViewError::Unavailable(
-                super::actions::NO_RECORD.text(lang).into(),
-            ));
+            return Err(ResultsViewError::Unavailable(crate::said(|lang| {
+                super::actions::NO_RECORD.text(lang).to_owned()
+            })));
         };
         self.export = Some(Export {
             folder,
@@ -112,7 +111,7 @@ impl ResultsView {
             ["System path dialog".into(), "시스템 경로 창".into()],
             [
                 "The make-safe shortcut (Ctrl+Shift+F12) is unavailable while the system path dialog is open.".into(),
-                "시스템 경로 창이 열린 동안에는 안전 상태로 키(Ctrl+Shift+F12)를 쓸 수 없습니다.".into(),
+                "시스템 경로 창이 열린 동안에는 안전 상태로 키(Ctrl+Shift+F12)를 쓸 수 없다.".into(),
             ],
             None,
             vec![
@@ -133,20 +132,21 @@ impl ResultsView {
         step: impl FnOnce(gpui::SharedString) -> Step,
         cx: &mut Context<Self>,
     ) {
-        let lang = self.language;
         let spec = match spec {
             Ok(spec) => spec,
             Err(e) => {
                 self.export = None;
-                self.notice(e.text_in(lang).to_owned(), cx);
+                self.notice(|lang| e.text_in(lang).to_owned(), cx);
                 return;
             }
         };
         let Some(id) = self.next_prompt_id(prefix) else {
             self.export = None;
             self.notice(
-                lang.label("Confirmation IDs exhausted", "확인 번호를 모두 사용함")
-                    .into(),
+                |lang| {
+                    lang.label("Confirmation IDs exhausted", "확인 번호를 모두 사용함")
+                        .to_owned()
+                },
                 cx,
             );
             return;
@@ -191,7 +191,6 @@ impl ResultsView {
         chosen: Result<Option<std::path::PathBuf>, String>,
         cx: &mut Context<Self>,
     ) {
-        let lang = self.language;
         match chosen {
             Ok(Some(path)) => self.write_export(path.into(), None, cx),
             // The window was closed without a choice: nothing happens.
@@ -202,11 +201,13 @@ impl ResultsView {
             Err(error) => {
                 self.export = None;
                 self.notice(
-                    hbs_ui::ui_format!(
-                        lang,
-                        "Export failed · system path dialog · {error}",
-                        "내보내기 실패 · 시스템 경로 창 · {error}"
-                    ),
+                    |lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Export failed · system path dialog · {error}",
+                            "내보내기 실패 · 시스템 경로 창 · {error}"
+                        )
+                    },
                     cx,
                 );
             }
@@ -243,24 +244,26 @@ impl ResultsView {
         answer: Result<(), ExportFailure>,
         cx: &mut Context<Self>,
     ) {
-        let lang = self.language;
         let Some(format) = self.export.as_ref().map(|export| export.format) else {
             return;
         };
         match answer {
             Ok(()) => {
                 // The record exported is the one asked for, whatever is chosen now.
-                let incomplete = self
-                    .export
-                    .take()
-                    .map(|export| incomplete_words(lang, &export.record))
-                    .unwrap_or_default();
-                self.message_icon = if incomplete.is_empty() {
+                let record = self.export.take().map(|export| export.record);
+                let incomplete = |lang: hbs_ui::UiLanguage| {
+                    record
+                        .as_ref()
+                        .map(|record| incomplete_words(lang, record))
+                        .unwrap_or_default()
+                };
+                let icon = if incomplete(hbs_ui::UiLanguage::English).is_empty() {
                     Icon::Info
                 } else {
                     Icon::Warning
                 };
-                self.frame.message = Some(
+                self.say(icon, |lang| {
+                    let incomplete = incomplete(lang);
                     hbs_ui::ui_format!(
                         lang,
                         "Exported · {} · {}{incomplete}",
@@ -268,8 +271,7 @@ impl ResultsView {
                         format_name(lang, format),
                         path.display()
                     )
-                    .into(),
-                );
+                });
                 cx.notify();
             }
             // A file is there: the person is asked, and only that file is replaced.
@@ -279,7 +281,7 @@ impl ResultsView {
                     ["Replace file".into(), "파일 바꾸기".into()],
                     [
                         "A file is already at this path. Replace it with the export?".into(),
-                        "이 경로에 이미 파일이 있습니다. 내보낸 내용으로 바꿀까요?".into(),
+                        "이 경로에 이미 파일이 있다. 내보낸 내용으로 바꿀까요?".into(),
                     ],
                     Some([shown.clone(), shown]),
                     vec![
@@ -298,7 +300,7 @@ impl ResultsView {
             }
             Err(failure) => {
                 self.export = None;
-                self.notice(failure.message_in(crate::model_language(lang)), cx);
+                self.notice(|lang| failure.message_in(crate::model_language(lang)), cx);
             }
         }
     }

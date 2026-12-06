@@ -57,7 +57,7 @@ const ROWS: [(&str, BenchAction, Control); 9] = [
     (
         "벤치: 무인 실행 허가",
         BenchAction::IssuePermit,
-        Control::More("무인 허가"),
+        Control::More("무인 실행 허가"),
     ),
     (
         "벤치: 연결 닫기",

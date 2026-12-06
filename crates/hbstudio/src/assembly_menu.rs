@@ -95,12 +95,9 @@ pub const MENU: [MenuSection; 7] = [
     (
         UiPhrase::new("Edit", "편집"),
         &[
+            (UiPhrase::new("Undo", "되돌리기"), MenuTarget::Command(UNDO)),
             (
-                UiPhrase::new("Undo", "실행 취소"),
-                MenuTarget::Command(UNDO),
-            ),
-            (
-                UiPhrase::new("Redo", "다시 실행"),
+                UiPhrase::new("Redo", "다시 하기"),
                 MenuTarget::Command(REDO),
             ),
             (UiPhrase::new("Cut", "잘라내기"), MenuTarget::Command(CUT)),
@@ -143,12 +140,12 @@ pub const MENU: [MenuSection; 7] = [
                 MenuTarget::Command(PALETTE),
             ),
             (
-                UiPhrase::new("File finder", "파일 찾기"),
+                UiPhrase::new("Find file", "파일 찾기"),
                 MenuTarget::Command(hbs_shell::FILE_FINDER),
             ),
             (
-                // The palette's `View: Source`: the tab's own source, `.hbt` or TOML (J102).
-                UiPhrase::new("Source", "원문"),
+                // The palette's `View: Source text`: the tab's own source, `.hbt` or TOML (J102).
+                UiPhrase::new("Source text", "원문"),
                 MenuTarget::Command(crate::COMMAND_VIEW_SOURCE),
             ),
             (
@@ -351,7 +348,7 @@ pub const MENU: [MenuSection; 7] = [
                 MenuTarget::Command(crate::COMMAND_BENCH_KEEP),
             ),
             (
-                UiPhrase::new("Unattended permit", "무인 허가"),
+                UiPhrase::new("Unattended permit", "무인 실행 허가"),
                 MenuTarget::Command(crate::COMMAND_BENCH_PERMIT),
             ),
             (
@@ -413,8 +410,8 @@ pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
             UiPhrase::new("File: Open file", "파일: 파일 열기"),
         ),
         (test_file::SHOW_CSV, UiPhrase::new("View: CSV", "보기: CSV")),
-        (UNDO, UiPhrase::new("Edit: Undo", "편집: 실행 취소")),
-        (REDO, UiPhrase::new("Edit: Redo", "편집: 다시 실행")),
+        (UNDO, UiPhrase::new("Edit: Undo", "편집: 되돌리기")),
+        (REDO, UiPhrase::new("Edit: Redo", "편집: 다시 하기")),
         (CUT, UiPhrase::new("Edit: Cut", "편집: 잘라내기")),
         (COPY, UiPhrase::new("Edit: Copy", "편집: 복사")),
         (PASTE, UiPhrase::new("Edit: Paste", "편집: 붙여넣기")),

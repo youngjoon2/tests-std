@@ -2,7 +2,7 @@
 //! run outside the window update.
 use super::{Assembly, bench::PathPurpose, folder_root};
 use crate::NoticeLevel;
-use gpui::{App, AppContext, Context, PathPromptOptions, Window};
+use gpui::{App, AppContext, Context, Window};
 use hbs_shell::CommandContext;
 use hbs_ui::modal::ModalSpec;
 use hbs_workspace::{
@@ -140,18 +140,10 @@ impl Assembly {
     pub(super) fn file_path(&mut self, p: PathPurpose, cx: &mut Context<Self>) {
         match p {
             PathPurpose::Import => {
-                let answer = cx.prompt_for_paths(PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple: false,
-                    prompt: Some(
-                        self.parts
-                            .look()
-                            .language
-                            .label("Import test file", "테스트 파일 가져오기")
-                            .into(),
-                    ),
-                });
+                let answer = cx.prompt_for_paths(hbs_ui::path_window::open_one(
+                    self.parts.look().language,
+                    hbs_ui::path_window::PathChoice::File,
+                ));
                 let root = self.project_folder(cx);
                 cx.spawn(async move |this, cx| {
                     let result = answer
@@ -374,7 +366,7 @@ impl Assembly {
             ["Import test file".into(), "테스트 파일 가져오기".into()],
             [
                 "Import the whole CSV, or a draft that keeps each row that does not convert as an unconverted line. A draft does not run while it has one.".into(),
-                "CSV 전체를 가져오거나, 바뀌지 않는 행을 변환 안 된 줄로 남기는 초안으로 가져옵니다. 초안은 그 줄이 있는 동안 돌지 않습니다.".into(),
+                "CSV 전체를 가져오거나, 바뀌지 않는 행을 변환 안 된 줄로 남기는 초안으로 가져온다. 초안은 그 줄이 있는 동안 돌지 않는다.".into(),
             ],
             None,
             vec![

@@ -202,12 +202,9 @@ impl Seen {
             lang.label("No discovered addresses", "탐색된 주소 없음")
                 .to_owned()
         } else {
-            hbs_ui::ui_format!(
-                lang,
-                "{} addresses discovered",
-                "탐색된 주소 {}개",
-                found.len()
-            )
+            let count = found.len();
+            let noun = hbs_ui::english_noun(count, "address", "addresses");
+            hbs_ui::ui_format!(lang, "{count} {noun} discovered", "탐색된 주소 {count}개")
         };
         for i in self.issues.iter() {
             text.push_str(" · ");

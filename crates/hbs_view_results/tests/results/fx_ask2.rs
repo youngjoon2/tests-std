@@ -38,7 +38,7 @@ fn the_answers_of_a_person_read_with_their_origin_in_both_languages(cx: &mut Tes
             [
                 "시뮬레이션 실행 · 판정 불가(운영자 응답 시간 넘김) · Not answered in time",
                 "사건 7 · 시뮬레이션 · 값 예 · 출처 사람의 답",
-                "사건 14 · 시뮬레이션 · 값 아니오 · 출처 사람의 답",
+                "사건 14 · 시뮬레이션 · 값 아니요 · 출처 사람의 답",
                 "사건 18 · 시뮬레이션 · 값 운영자 응답 시간 넘김 · 출처 사람의 답",
             ],
             "이 버전이 모르는 값",

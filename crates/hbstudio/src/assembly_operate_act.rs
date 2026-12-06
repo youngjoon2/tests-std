@@ -520,10 +520,14 @@ impl Assembly {
             hbs_text::TextDocument::parse(&bytes).map(Arc::new).map_err(
                 |hbs_text::TextError::InvalidUtf8 { valid_up_to, .. }| {
                     render(|lang| {
+                        let valid = hbs_schema::byte_size(
+                            crate::text::model_language(lang),
+                            valid_up_to as u64,
+                        );
                         hbs_ui::ui_format!(
                             lang,
-                            "The converted text is not UTF-8 (valid up to {valid_up_to} bytes)",
-                            "변환한 글이 UTF-8이 아님 ({valid_up_to}바이트까지 유효)"
+                            "The converted text is not UTF-8 (valid up to {valid})",
+                            "변환한 글이 UTF-8이 아님 ({valid}까지 유효)"
                         )
                     })
                 },

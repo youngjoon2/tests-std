@@ -196,8 +196,9 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
     if let Err(reason) = prepared.and_then(|()| {
         crate::rename_handle_no_replace(&stage, &target).map_err(|e| {
             human_text!(
-                "publishing the pack version folder · OS raw text: {e}",
-                "팩 판 폴더를 게시하지 못함 · 운영체제 원문: {e}"
+                |lang| "publishing the pack version folder · {}",
+                "팩 판 폴더를 게시하지 못함 · {}",
+                hbs_schema::language::RawSource::Os.marked_in(lang, &e.to_string())
             )
         })
     }) {

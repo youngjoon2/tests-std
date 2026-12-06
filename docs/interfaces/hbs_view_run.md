@@ -44,7 +44,7 @@ RunFrame은 단계, 프로필, 실행 상태, 테스트 → 그룹 → step의 �
 
 실행 설정의 디버그 선택이 실행의 종류를 정한다. 중단점의 존재만으로 기록에 디버그 플래그를 붙이지 않는다. 벤치가 중단점·실패·일시 정지에 머무르면 엔진 시계로 정한 한계와 전원 공급 상태를 함께 보인다. 화면의 남은 시간이 0이 되어도 다음 엔진 관찰 전에는 기존 상태와 조작을 유지한다.
 
-RunPanelError::Unavailable와 RunPanelEvent::Notice는 원인을 LocalizedText로 보관한다. 패널은 프레임을 만들 때 화면 언어로 표시한다. 조립의 알림에는 두 글을 전달하므로 이미 기록된 알림도 언어 전환 뒤에 같은 원인을 읽을 수 있다. `RunPanelError`의 글은 `text(UiLanguage)`뿐이다: 한국어를 고르던 `Display`를 지웠고(S7-LANG4) 실행 설정 대화상자의 확인·대상 거절 줄도 그 창의 언어로 쓴다.
+RunPanelError::Unavailable와 RunPanelEvent::Notice는 원인을 LocalizedText로 보관한다. 패널은 프레임을 만들 때 화면 언어로 표시한다. 조립의 알림에는 두 글을 전달하므로 이미 기록된 알림도 언어 전환 뒤에 같은 원인을 읽을 수 있다. `RunPanelError`의 글은 `text(UiLanguage)`뿐이다: 한국어를 고르던 `Display`를 지웠고(S7-LANG4) 실행 설정 대화상자의 확인·대상 거절 줄도 그 창의 언어로 쓴다. 그 줄(`RunSettingsFrame::message`)은 두 언어의 짝으로 지니고 화면 언어가 바뀌면 새 언어로 다시 쓴다. DUT 프로필의 이미지를 알 수 없는 까닭도 읽은 언어와 함께 기억해, 언어가 바뀌면 다시 읽는다(UXR-L2, 검토 I9).
 
 ### FX-LIVE · 멈춘 자리의 들여다보기 (FR-GAP-5, FR-UXB-1; 설계 8장 "실시간 들여다보기", UC-5.4 흐름 2)
 
@@ -380,3 +380,7 @@ impl RunPanel {
 ## 꾸러미 UXR-FLOW: 디버그 켜기
 
 - `RunSettingsView::set_debug(on, cx)`는 실행 설정의 `디버그` 행을 누른 것과 같다(끄면 실패에서 멈춤도 꺼진다). 준비 중에는 아무것도 바꾸지 않는다. 실행은 사람이 [시작]을 눌러야 돈다. 환영 쪽 안내의 [디버그…]가 부른다.
+
+## UXR-L2 · 꺼진 이유의 두 언어 (꾸러미 UXR-L2, ADR 0070, ACC-7.24)
+
+- **한 글 문 없음.** [정지]와 [마지막 실행 다시]의 키와 명령이 꺼진 단추에 답하는 거부는 그 이유의 두 언어다: `show`가 틀을 지을 때 두 언어의 판단으로 이유를 함께 짓고(`RunPanel`의 `off_reasons`) 거부가 그것을 싣는다(앞에는 틀의 한 언어 이유를 `LocalizedText::same`으로 두 언어에 실었다. 언어를 바꾼 뒤 키를 누르면 앞 언어의 이유가 보였다). 사람 물음의 답이 꺼진 거부는 `엔진 응답 대기` / `awaiting engine response` 하나다(`person.rs`의 `ANSWER_OFF`, 틀이 쓰는 유일한 이유). `ActionState`의 모양은 그대로다. `stop_reason`도 같은 두 언어 짓기(`off_reason`)를 쓴다.

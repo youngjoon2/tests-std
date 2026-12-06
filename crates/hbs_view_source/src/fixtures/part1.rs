@@ -60,8 +60,8 @@ pub fn expected_part1_values() -> Part1Values {
         indent_default: 2,
         comment_prefix: "#",
         line_break: LineBreak::Lf,
-        notice_target_gone: "가려는 자리가 글에 없습니다",
-        error_unknown_document: "문서가 열려 있지 않습니다",
+        notice_target_gone: "가려는 자리가 글에 없음",
+        error_unknown_document: "문서가 열려 있지 않음",
     }
 }
 
@@ -110,7 +110,7 @@ pub fn part1_quotes() -> Vec<Quote> {
 /// constant's name and its text.
 pub fn expected_message_rows() -> [(&'static str, &'static str); 2] {
     [
-        ("NOTICE_TARGET_GONE", "가려는 자리가 글에 없습니다"),
-        ("ERROR_UNKNOWN_DOCUMENT", "문서가 열려 있지 않습니다"),
+        ("NOTICE_TARGET_GONE", "가려는 자리가 글에 없음"),
+        ("ERROR_UNKNOWN_DOCUMENT", "문서가 열려 있지 않음"),
     ]
 }

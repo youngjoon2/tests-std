@@ -92,7 +92,7 @@ fn words(frame: &PersonFrame) -> Vec<(String, ActionState)> {
 
 /// Goals 1 and 2, the panel's share: while the run asks, the panel shows that it awaits a
 /// person's answer, the question as the run shows it, its file and line, the time left in real
-/// time, and the answers the line takes (`예`, `아니오` to an `ask`, `확인` to an `operator`); an
+/// time, and the answers the line takes (`예`, `아니요` to an `ask`, `확인` to an `operator`); an
 /// answer on its way turns the answers off until the engine replies; the time left goes down on
 /// the model's clock. The same in English. The slips: an `operator` offered yes and no, the time
 /// left on the virtual clock (the run's 0 ns) or not refreshed, a second answer pressable while
@@ -138,7 +138,7 @@ fn the_question_shows_its_text_place_time_left_and_answers_in_both_languages(
         assert_eq!(ask.remaining.as_ref(), expected[2]);
         assert_eq!(ask.token, 3);
         let (yes, no, confirm) = match lang {
-            Korean => ("예", "아니오", "확인"),
+            Korean => ("예", "아니요", "확인"),
             English => ("Yes", "No", "Confirm"),
         };
         assert_eq!(

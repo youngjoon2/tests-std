@@ -15,7 +15,7 @@ pub const UNSAVED_CONFIRM_TITLE: UiPhrase = UiPhrase::new("Unsaved changes", "�
 /// The detail line of the unsaved-changes confirmation.
 pub const UNSAVED_CONFIRM_DETAIL: UiPhrase = UiPhrase::new(
     "Your changes will be lost if you discard them.",
-    "저장하지 않으면 변경 내용이 사라집니다.",
+    "저장하지 않으면 변경 내용이 사라진다.",
 );
 /// The answers of the unsaved-changes confirmation, in this order.
 pub const UNSAVED_CONFIRM_CHOICES: [UiPhrase; 3] = [
@@ -197,11 +197,11 @@ impl TabError {
             Self::InvalidTitle => lang
                 .label(
                     "Tab title or tooltip is empty or contains a line break",
-                    "탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있습니다",
+                    "탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있음",
                 )
                 .into(),
             Self::OverlayOpen => lang
-                .label("Another overlay is open", "겹침 층이 떠 있습니다")
+                .label("Another overlay is open", "겹침 층이 떠 있음")
                 .into(),
             Self::UnknownSubview { tab, subview } => hbs_ui::ui_format!(
                 lang,
@@ -212,7 +212,7 @@ impl TabError {
             Self::DuplicateSubview(id) => hbs_ui::ui_format!(
                 lang,
                 "Duplicate subview ID: {id}",
-                "하위 보기 id가 겹칩니다: {id}"
+                "겹치는 하위 보기 id: {id}"
             ),
         }
     }

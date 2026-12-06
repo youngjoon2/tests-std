@@ -29,15 +29,14 @@ impl BenchDriverFields {
         )
     }
     pub fn pack_status(&self, lang: crate::Language) -> &'static str {
+        use hbs_schema::language::StatusWord as W;
         match self.state {
-            PackState::Product => lang.label("Product place (verified)", "제품 자리(확인됨)"),
-            PackState::ProductUnverified => {
-                lang.label("Product place (unverified)", "제품 자리(미검증)")
-            }
-            PackState::NotEnabled => lang.label("Not enabled", "허용 안 됨"),
-            PackState::Development => hbs_schema::language::StatusWord::InDevelopment.text(lang),
-            PackState::Changed => hbs_schema::language::StatusWord::ChangedSinceApproval.text(lang),
-            PackState::Enabled => lang.label("Explicitly enabled", "명시 허용"),
+            PackState::Product => W::ProductLocationVerified.text(lang),
+            PackState::ProductUnverified => W::ProductLocationUnverified.text(lang),
+            PackState::NotEnabled => W::NotPermitted.text(lang),
+            PackState::Development => W::InDevelopment.text(lang),
+            PackState::Changed => W::ChangedSinceApproval.text(lang),
+            PackState::Enabled => W::ExplicitlyPermitted.text(lang),
         }
     }
     pub fn identity_label(&self, lang: crate::Language) -> String {

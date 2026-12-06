@@ -27,7 +27,7 @@ const ENDS: [(NotRunReason, &str, &str); 10] = [
     ),
     (
         NotRunReason::SafePlanUnstored,
-        "Safe plan not stored",
+        "Safety plan not stored",
         "안전 계획 저장 안 됨",
     ),
     (NotRunReason::Suspended, "Suspend", "절전"),
@@ -155,7 +155,7 @@ fn every_verdict_has_its_words_and_its_reason() {
     use hbs_record::OperatorAnswer as A;
     for (answer, english, korean) in [
         (A::Yes, "Yes", "예"),
-        (A::No, "No", "아니오"),
+        (A::No, "No", "아니요"),
         (A::Confirmed, "Confirm", "확인"),
         (A::NoOperator, "No operator", "운영자 없음"),
         (
@@ -194,7 +194,7 @@ const CUT_LINES: [(hbs_schema::NotEvaluatedReason, &str, &str); 10] = {
         ),
         (
             N::SafePlanUnstored,
-            "Safe plan not stored",
+            "Safety plan not stored",
             "안전 계획 저장 안 됨",
         ),
         (N::Suspended, "Suspend", "절전"),

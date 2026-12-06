@@ -1,4 +1,5 @@
 use gpui::{Entity, Subscription, VisualTestContext};
+use hbs_schema::language::LocalizedText;
 use hbs_text::{LineId, TextDocument};
 use hbs_workspace::{DocumentId, NavLineEvent, NavRequestId, Navigator, NavigatorEvent};
 use std::{
@@ -65,12 +66,20 @@ impl Probe {
     pub fn answer(
         &self,
         number: NavRequestId,
-        result: Result<(DocumentId, LineId), Arc<str>>,
+        result: Result<(DocumentId, LineId), LocalizedText>,
         v: &mut VisualTestContext,
     ) {
         v.update(|_, cx| {
             self.navigator
                 .update(cx, |n, cx| n.answer_line(number, result, cx))
         });
+    }
+}
+
+/// A refused line answer, `english` and `korean`.
+pub(super) fn refused(english: &str, korean: &str) -> LocalizedText {
+    LocalizedText {
+        english: english.to_owned(),
+        korean: korean.to_owned(),
     }
 }

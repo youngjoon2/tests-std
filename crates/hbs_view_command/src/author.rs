@@ -33,7 +33,8 @@ pub struct AuthorDialog {
     rows: Vec<Row>,
     visible: Vec<usize>,
     plan: Option<EditPlan>,
-    preview: String,
+    /// The preview in both languages: drawn in the dialog's language.
+    preview: Option<hbs_schema::language::LocalizedText>,
     /// What went wrong last in the dialog's language, as `error()` hands it out.
     error: Option<String>,
     /// The cause of `error`, so that a language change writes it again (FR-UXA-10).
@@ -99,8 +100,10 @@ impl AuthorDialog {
     pub fn picker(&self) -> Option<Entity<Picker>> {
         self.picker.clone()
     }
-    pub fn preview(&self) -> Option<&str> {
-        (self.screen == Screen::Preview).then_some(&self.preview)
+    pub fn preview(&self) -> Option<&hbs_schema::language::LocalizedText> {
+        self.preview
+            .as_ref()
+            .filter(|_| self.screen == Screen::Preview)
     }
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
@@ -148,7 +151,7 @@ impl AuthorDialog {
             rows: vec![],
             visible: vec![],
             plan: None,
-            preview: String::new(),
+            preview: None,
             error: None,
             cause: None,
             op_row: None,
@@ -521,7 +524,7 @@ impl AuthorDialog {
             let _ = this.update_in(cx, |s, w, cx| {
                 match answer {
                     Ok((plan, preview)) => {
-                        s.preview = preview;
+                        s.preview = Some(preview);
                         s.plan = Some(plan);
                         s.screen = Screen::Preview;
                         s.focus[0].focus(w, cx);
@@ -558,7 +561,7 @@ impl AuthorDialog {
         {
             self.set_error(
                 Some(DialogError::Words(
-                    "Source changed. Reopen the editor.",
+                    "Source text or context changed. Reopen the editor.",
                     "원문 또는 문맥이 바뀜. 다시 열어 주세요.",
                 )),
                 cx,
@@ -702,8 +705,8 @@ impl Render for AuthorDialog {
         if self.screen == Screen::Preparing {
             ui = ui.child(lang.label("Checking", "검사 중"));
         }
-        if self.screen == Screen::Preview {
-            ui = ui.child(self.preview.clone());
+        if let Some(preview) = self.preview().map(|p| p.text(model_language(lang))) {
+            ui = ui.child(preview.to_owned());
         }
         if let Some(e) = &self.error {
             ui = ui.child(e.clone());
@@ -844,11 +847,14 @@ fn input_reason(lang: UiLanguage, e: &hbs_ui::InputError) -> String {
     }
     .into()
 }
-fn author_reason(issue: &AuthorIssue, lang: UiLanguage) -> String {
-    issue.text(match lang {
+fn model_language(lang: UiLanguage) -> hbs_workspace::Language {
+    match lang {
         UiLanguage::English => hbs_workspace::Language::English,
         UiLanguage::Korean => hbs_workspace::Language::Korean,
-    })
+    }
+}
+fn author_reason(issue: &AuthorIssue, lang: UiLanguage) -> String {
+    issue.text(model_language(lang))
 }
 fn field_name(raw: &str, lang: UiLanguage) -> String {
     match raw {

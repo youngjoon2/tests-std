@@ -69,20 +69,42 @@ pub enum ComboBoxCandidateErrorKind {
     RangeOrder,
 }
 impl ComboBoxCandidateErrorKind {
-    pub fn message(self) -> &'static str {
+    /// The refusal in the window's language (`ux.md` 13.1: the kit's words are a pair, also when
+    /// a panel puts them in its own message).
+    pub fn message_in(self, lang: crate::UiLanguage) -> &'static str {
         match self {
-            Self::Multiline => "display text must be a single line",
-            Self::MissingDisabledReason => "disabled candidate requires an explanation",
-            Self::ReversedRange => "match range is reversed",
-            Self::OutsideLabel => "match range is outside the label",
-            Self::CharacterBoundary => "match range splits a UTF-8 character",
-            Self::RangeOrder => "match ranges overlap or are out of order",
+            Self::Multiline => lang.label(
+                "Display text must be a single line",
+                "표시 글에 줄바꿈이 있음",
+            ),
+            Self::MissingDisabledReason => lang.label(
+                "Disabled candidate requires an explanation",
+                "꺼 둔 후보에 이유가 없음",
+            ),
+            Self::ReversedRange => lang.label("Match range is reversed", "일치 범위가 뒤집힘"),
+            Self::OutsideLabel => lang.label(
+                "Match range is outside the label",
+                "일치 범위가 이름 밖에 있음",
+            ),
+            Self::CharacterBoundary => lang.label(
+                "Match range splits a UTF-8 character",
+                "일치 범위가 UTF-8 문자를 나눔",
+            ),
+            Self::RangeOrder => lang.label(
+                "Match ranges overlap or are out of order",
+                "일치 범위가 겹치거나 순서가 어긋남",
+            ),
         }
     }
 }
 impl fmt::Display for ComboBoxCandidateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "candidate {}: {}", self.index, self.kind.message())
+        write!(
+            f,
+            "candidate {}: {}",
+            self.index,
+            self.kind.message_in(crate::UiLanguage::English)
+        )
     }
 }
 impl std::error::Error for ComboBoxCandidateError {}

@@ -117,7 +117,7 @@ fn the_view_items_say_why_without_a_tab_and_on_a_csv_tab(cx: &mut TestAppContext
 }
 
 /// J102 (BB3-FIX-REST): the view menu's source item has the name of the palette's command
-/// `View: Source` / `보기: 원문` after its group, `Source` / `원문`, in both languages, and it picks
+/// `View: Source text` / `보기: 원문` after its group, `Source text` / `원문`, in both languages, and it picks
 /// the source of the tab in front: the `.hbt` text of a test tab (from its steps), the TOML text
 /// of a DUT profile's tab (from its form, FR-UXA-17); on a `.csv` tab it is off with
 /// `이 탭에 해당 보기가 없음` (J96 8) and leaves the tab's view. Catches the name `원문 (.hbt)`,
@@ -161,7 +161,7 @@ fn the_view_menu_s_source_has_the_palette_s_name_and_picks_the_tab_s_source(
     let entry =
         |h: &crate::support::AppHarness| h.read(|_, cx| menu.read(cx).entries()[index].clone());
     for (lang, name, command) in [
-        (English, "Source", "View: Source"),
+        (English, "Source text", "View: Source text"),
         (Korean, "원문", "보기: 원문"),
     ] {
         let label = entry(&h).label_in(lang).to_string();

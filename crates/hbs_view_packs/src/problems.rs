@@ -32,9 +32,14 @@ fn part(lang: hbs_ui::UiLanguage, problem: &PartProblem) -> String {
         PartProblem::Linked { file } => {
             hbs_ui::ui_format!(lang, "Linked path · {file}", "연결된 경로 · {file}")
         }
-        PartProblem::Unreadable { file, detail } | PartProblem::NotToml { file, detail, .. } => {
-            format!("{file} · {detail}")
-        }
+        // The system's words, or `hbs_files`' words of the input limit in one language: which
+        // one, the problem does not say (as `hbs` says it), so the detail stands unmarked.
+        PartProblem::Unreadable { file, detail } => format!("{file} · {detail}"),
+        // The TOML parser's message, after the parser's raw marker (`ux.md` 13.1; review I10).
+        PartProblem::NotToml { file, detail, .. } => format!(
+            "{file} · {}",
+            hbs_schema::language::RawSource::Parser.marked_in(super::model_language(lang), detail)
+        ),
         PartProblem::NotText {
             file, valid_up_to, ..
         } => hbs_ui::ui_format!(
@@ -47,7 +52,11 @@ fn part(lang: hbs_ui::UiLanguage, problem: &PartProblem) -> String {
 fn place(lang: hbs_ui::UiLanguage, p: &PlaceProblem) -> String {
     use PlaceProblem::*;
     match p {
-        Unreadable { path, detail, .. } => format!("{path} · {detail}"),
+        // The system's words of the failed listing or read, after the OS raw marker.
+        Unreadable { path, detail, .. } => format!(
+            "{path} · {}",
+            hbs_schema::language::RawSource::Os.marked_in(super::model_language(lang), detail)
+        ),
         ManifestMissing { folder, .. } => {
             hbs_ui::ui_format!(lang, "{folder} · No pack.toml", "{folder} · pack.toml 없음")
         }
@@ -254,13 +263,15 @@ pub fn label(lang: hbs_ui::UiLanguage, p: &P) -> String {
         ),
         P::GroupNotDefinedOnce {
             id, file, lines, ..
-        } => hbs_ui::ui_format!(
-            lang,
-            "{file} · Group {} · {} definitions",
-            "{file} · 그룹 {} · 정의 {}개",
-            id.as_text(),
-            lines.len()
-        ),
+        } => {
+            let (group, count) = (id.as_text(), lines.len());
+            let noun = hbs_ui::english_noun(count, "definition", "definitions");
+            hbs_ui::ui_format!(
+                lang,
+                "{file} · Group {group} · {count} {noun}",
+                "{file} · 그룹 {group} · 정의 {count}개"
+            )
+        }
         P::DuplicateCommand { id, packs } => hbs_ui::ui_format!(
             lang,
             "Duplicate command · {} · {}",
@@ -331,5 +342,46 @@ mod fact_tests {
                 assert!(label(lang, &issue).contains(path), "{lang:?}");
             }
         }
+    }
+
+    /// Review I10 (package UXR-L2, `ux.md` 13.1): the pack manager shows the TOML parser's
+    /// message after the parser's raw marker, and the system's words of a place it could not
+    /// read after the OS raw marker, in each language; the texts themselves are as given.
+    /// Catches the parser's English bare after the file name (`{file} · {detail}`, before
+    /// UXR-L2), a marker in one language only, and the OS marker on the parser's text.
+    #[test]
+    fn the_parser_message_and_the_system_words_carry_their_raw_markers() {
+        use hbs_ui::UiLanguage::{English, Korean};
+        let not_toml = P::Pack {
+            place: hbs_catalog::PackPlace::Project,
+            folder: "example_pack".into(),
+            problem: PartProblem::NotToml {
+                file: "pack.toml".into(),
+                range: None,
+                detail: "expected `=`, found newline".into(),
+                text: "name\n".into(),
+            },
+        };
+        assert_eq!(
+            label(English, &not_toml),
+            "Project · example_pack · pack.toml · Parser raw text: expected `=`, found newline"
+        );
+        assert_eq!(
+            label(Korean, &not_toml),
+            "프로젝트 · example_pack · pack.toml · 해석기 원문: expected `=`, found newline"
+        );
+        let unreadable = P::Place(PlaceProblem::Unreadable {
+            place: hbs_catalog::PackPlace::User,
+            path: r"C:\EXAMPLE\packs".into(),
+            detail: "EXAMPLE access is denied. (os error 5)".into(),
+        });
+        assert_eq!(
+            label(English, &unreadable),
+            r"C:\EXAMPLE\packs · OS raw text: EXAMPLE access is denied. (os error 5)"
+        );
+        assert_eq!(
+            label(Korean, &unreadable),
+            r"C:\EXAMPLE\packs · 운영체제 원문: EXAMPLE access is denied. (os error 5)"
+        );
     }
 }

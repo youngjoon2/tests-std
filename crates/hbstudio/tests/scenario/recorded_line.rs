@@ -6,7 +6,7 @@ use hbs_text::{LineId, TextDocument};
 use hbs_workspace::{DocumentId, NavLineEvent, NavRequestId, NavTarget, OpenError};
 use std::{path::Path, sync::Arc};
 
-type Answer = Result<(DocumentId, LineId), Arc<str>>;
+type Answer = Result<(DocumentId, LineId), hbs_schema::language::LocalizedText>;
 fn recorded(text: &str) -> Arc<TextDocument> {
     Arc::new(TextDocument::parse(text.as_bytes()).unwrap())
 }
@@ -85,7 +85,7 @@ fn simultaneous_line_requests_keep_their_numbers_and_the_latest_caret(cx: &mut T
     assert_ne!(a, b);
     // The window's language is the default, English (ADR 0037 A.2).
     assert_eq!(
-        answer(&answers, a).unwrap_err().as_ref(),
+        answer(&answers, a).unwrap_err().english,
         "A newer navigation request exists"
     );
     assert_eq!(
@@ -149,7 +149,7 @@ fn recorded_navigation_answers_with_the_open_gone_and_comparison_causes(cx: &mut
     assert_eq!(
         request(&mut h, relative, recorded("x"), 1)
             .unwrap_err()
-            .as_ref(),
+            .korean,
         crate::support::korean::open_failed_text(relative, &OpenError::NotAbsolute)
     );
     let missing = scratch.project_path("missing.hbt");
@@ -166,24 +166,27 @@ fn recorded_navigation_answers_with_the_open_gone_and_comparison_causes(cx: &mut
             _ => None,
         })
         .unwrap();
-    assert_eq!(failed.as_ref(), source);
+    assert_eq!(failed.korean, source);
     let path = scratch.project_path("changed.hbt");
     scratch.write(&path, b"kept\n");
     assert_eq!(
         request(&mut h, &path, recorded("gone\nkept\n"), 1)
             .unwrap_err()
-            .as_ref(),
+            .korean,
         "사라짐"
     );
     assert_eq!(
         request(&mut h, &path, recorded("kept\n"), 0)
             .unwrap_err()
-            .as_ref(),
+            .korean,
         "기록에 해당 줄이 없음"
     );
     let limit_path = scratch.project_path("large.hbt");
     scratch.write(&limit_path, "a\n".repeat(2049).as_bytes());
     let limit = request(&mut h, &limit_path, recorded(&"b\n".repeat(2049)), 1).unwrap_err();
-    assert!(limit.starts_with("쓸 수 없음(비교 한도)"), "{limit}");
+    assert!(
+        limit.korean.starts_with("쓸 수 없음(비교 한도)"),
+        "{limit:?}"
+    );
     scratch.finish();
 }

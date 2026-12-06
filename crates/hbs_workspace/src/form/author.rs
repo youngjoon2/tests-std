@@ -384,8 +384,12 @@ impl AuthorSource {
         }
         Ok(declared.rows)
     }
-    /// Bounded before/after excerpts from the exact snapshot used to plan the edit.
-    pub fn preview(&self, plan: &EditPlan) -> Result<String, AuthorIssue> {
+    /// Bounded before/after excerpts from the exact snapshot used to plan the edit, in both
+    /// languages: a cut excerpt names the bytes it leaves out (`ux.md` 13.2).
+    pub fn preview(
+        &self,
+        plan: &EditPlan,
+    ) -> Result<hbs_schema::language::LocalizedText, AuthorIssue> {
         let file = self
             .sources
             .files
@@ -407,13 +411,21 @@ impl AuthorSource {
             } else {
                 format!("{}–{}", at(patch.range.start), at(patch.range.end))
             };
-            rows.push(format!(
-                "[{place}]\n− {}\n+ {}",
-                excerpt(original),
-                excerpt(&patch.text)
-            ));
+            rows.push((place, original, patch.text.as_str()));
         }
-        Ok(rows.join("\n"))
+        let [english, korean] = [Language::English, Language::Korean].map(|language| {
+            rows.iter()
+                .map(|(place, original, new)| {
+                    format!(
+                        "[{place}]\n− {}\n+ {}",
+                        excerpt(original, language),
+                        excerpt(new, language)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        Ok(hbs_schema::language::LocalizedText { english, korean })
     }
     pub fn prepare(
         &self,
@@ -429,7 +441,8 @@ impl AuthorSource {
         let (text, script) = (&*file.text, &*file.script);
         let plan = match op {
             AuthorOp::Insert(place) => {
-                let c = choice.ok_or_else(|| issue("No selection", "작성할 선언을 고르세요"))?;
+                let c =
+                    choice.ok_or_else(|| AuthorIssue::at(StatusWord::NoSelection.phrase(), ""))?;
                 if let Some(why) = &c.disabled {
                     return Err(why.clone());
                 }
@@ -491,12 +504,13 @@ impl AuthorSource {
     }
 }
 
-fn excerpt(raw: &str) -> String {
+fn excerpt(raw: &str, language: Language) -> String {
     let end = raw.char_indices().nth(256).map_or(raw.len(), |(i, _)| i);
     if end == raw.len() {
         raw.to_owned()
     } else {
-        format!("{} … (+{} B)", &raw[..end], raw.len() - end)
+        let left = hbs_schema::byte_size(language, (raw.len() - end) as u64);
+        format!("{} … (+{left})", &raw[..end])
     }
 }
 
@@ -1039,7 +1053,7 @@ impl FormSources {
         let mut buffer = hbs_text::TextBuffer::new((*file.text).clone());
         buffer
             .apply(&edit.patches)
-            .map_err(|_| issue("Source ranges changed", "원문 범위가 바뀜"))?;
+            .map_err(|_| issue("Source text ranges changed", "원문 범위가 바뀜"))?;
         let doc = buffer.snapshot();
         let script = hbs_script::parse(&doc);
         let digest = hbs_files::digest(doc.as_bytes());

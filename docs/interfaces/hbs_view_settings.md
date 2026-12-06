@@ -141,7 +141,7 @@ impl SettingsView {
 | `SETTINGS_RESET` | `기본값으로` | 항목마다의 단추 | `ux.md` 11 |
 | `SETTINGS_OPEN_FILE` | `설정 파일 열기` | 쓸 수 없는 파일의 배너 단추 | `ux.md` 11 |
 | `SETTINGS_RELOAD` | `다시 읽기` | 디스크에서 바뀐 파일의 배너 단추 | `ux.md` 11 |
-| `SETTINGS_CHANGED_ON_DISK` | `디스크의 설정 파일이 바뀌었습니다` | 그 배너 | `ux.md` 11 |
+| `SETTINGS_CHANGED_ON_DISK` | `디스크의 설정 파일이 바뀜` | 그 배너 | `ux.md` 11 |
 | `SETTINGS_UNKNOWN_HEADING` | `이 버전이 모르는 설정` | 모르는 키 목록의 머리 | `ux.md` 11 |
 | `SETTINGS_NEXT_AGENT` | `다음에 띄우는 에이전트부터 적용` | 경로 항목의 메모 | `ux.md` 11, ST 표의 "적용" |
 | `SETTINGS_PENDING` | `찾는 중` | 아직 읽지 않은 파일, 아직 확인하지 않은 경로 | `ux.md` 3, 11 |
@@ -161,11 +161,11 @@ impl SettingsView {
 
 | 항목(창의 차례) | 범주 | 컨트롤 | 이름(`label`) | 설명(`note`) [출발점: 글] |
 |---|---|---|---|---|
-| `Language` | 모양 | `Language` | 언어 | 화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다. |
-| `ThemeMode` | 모양 | `Mode` | 테마 | One Dark, One Light 또는 시스템 테마를 고릅니다. |
-| `ButtonDepth` | 모양 | `Depth` | 단추 입체감 | 단추와 떠 있는 면의 입체감을 정합니다. |
-| `UiFontSize` | 모양 | `FontSize` | UI 글꼴 크기 | 12~24 사이의 정수(px)입니다. 간격도 이 크기에 비례합니다. |
-| `ContentFontSize` | 모양 | `FontSize` | 내용 글꼴 크기 | 12~24 사이의 정수(px)입니다. |
+| `Language` | 모양 | `Language` | 언어 | 화면 글의 언어. 명령줄은 --lang을 따른다. |
+| `ThemeMode` | 모양 | `Mode` | 테마 | One Dark, One Light 또는 시스템 테마를 고른다. |
+| `ButtonDepth` | 모양 | `Depth` | 단추 입체감 | 단추와 떠 있는 면의 입체감을 정한다. |
+| `UiFontSize` | 모양 | `FontSize` | UI 글꼴 크기 | 12~24 사이의 정수(px). 간격도 이 크기에 비례한다. |
+| `ContentFontSize` | 모양 | `FontSize` | 내용 글꼴 크기 | 12~24 사이의 정수(px). |
 | `ClaudePath` | 에이전트 | `Path` | Claude의 실행 파일 경로 | 비었으면 Claude를 쓸 수 없다. PATH를 탐색하지 않는다. |
 | `CodexNodePath`, `CodexEntryPath`, `CodexCliPath` | 에이전트 | `Path` | Codex의 node.exe 경로, Codex의 진입 파일(.js) 경로, Codex의 CLI 실행 파일 경로 | Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다. |
 | `CopilotPath` | 에이전트 | `Path` | Copilot의 실행 파일 경로 | 비었으면 Copilot을 쓸 수 없다. PATH를 탐색하지 않는다. |
@@ -273,7 +273,7 @@ impl SettingsView {
 | `Unreadable(f)` | `FileNotUsable` | `unreadable_text_in(lang, f)` | 없음 | `OpenFile` |
 | `TooLarge { size, limit }` | `FileNotUsable` | `too_large_text_in(lang, size, limit)` | 없음 | `OpenFile` |
 | `NoFolder(e)` | `FileNotUsable` | `no_folder_text_in(lang, e)` | `Unavailable`이면 `detail`이 `{폴더}: {시스템의 글}`(폴더는 `quality-rules.md` 2의 이름 `Roaming AppData`, `Local AppData`, 결정 22절, S2-G6), 그 밖은 없음 | 없음(열 파일을 모른다) |
-| `changed_on_disk` | `ChangedOnDisk` | `디스크의 설정 파일이 바뀌었습니다` | 없음 | `Reload` |
+| `changed_on_disk` | `ChangedOnDisk` | `디스크의 설정 파일이 바뀜` | 없음 | `Reload` |
 | `Invalid`인 값이 있다 | `InvalidValues` | `invalid_banner_text_in`(그 키를 `SETTINGS_ITEMS`의 차례로) | 없음 | 없음 |
 
 - `Missing`과 `Read`에는 파일의 배너가 없다. `Missing`은 "폴더를 보았고 그런 파일이 없다"일 뿐이다(값은 모두 `Unset`).
@@ -407,7 +407,7 @@ impl SettingsView {
 3. **`NoCall`의 글**은 `설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`이다. 결정 22절의 글 앞에 `ux.md` 11의 낱말을 둔 것은 다른 갈래와 같은 꼴(조립의 `쓸 수 없음(설정 폴더를 알 수 없음: …)`, `hbstudio.md` 3)을 지키려는 것이다.
 4. **`Patch`의 까닭.** `NotAScalar`와 `NotATable`은 `hbs_files.md` 21의 낱말 `여기서는 고칠 수 없음`이다. 설정 쓰기가 만나지 않는 `NoSuchPath`, `KeyExists`, `StaleTree`는 이 판이 줄을 두지 않아 FB-2의 꼴이다.
 5. **저장하지 못한 키의 둘째 원인**은 `ux.md` 1의 실패한 저장의 꼴로 같은 줄(`NotStored`)에 든다(49.5의 줄 5). 줄의 종류는 늘리지 않았다.
-6. **칸이 받지 못하는 값.** 경로의 값에 줄바꿈이 있으면(TOML의 탈출로 쓸 수 있고 작업공간은 절대 경로로 받는다) 키트의 한 줄 글 칸은 그 값을 거절한다. 뷰는 칸을 비우고 컨트롤을 `쓸 수 없음({키트의 글})`로 끈다. 칸의 기록은 칸이 실제로 쥔 것이다(`Empty`). 계약과 `ux.md`가 정하지 않은 경우다.
+6. **칸이 받지 못하는 값.** 경로의 값에 줄바꿈이 있으면(TOML의 탈출로 쓸 수 있고 작업공간은 절대 경로로 받는다) 키트의 한 줄 글 칸은 그 값을 거절한다. 뷰는 칸을 비우고 컨트롤을 `쓸 수 없음({키트의 글})`로 끈다. 뷰는 키트의 거절 값(`InputError`)을 지니고 그 글을 그릴 때의 화면 언어로 지으므로, 언어가 바뀌면 까닭도 새 언어다(UXR-L2, 검토 I9). 칸의 기록은 칸이 실제로 쥔 것이다(`Empty`). 계약과 `ux.md`가 정하지 않은 경우다.
 7. **발췌의 잘림**은 잘린 쪽에 `…`를 붙인다(`hbs_cli.md` 8.2의 발췌 줄의 표시를 따름) [출발점]. 해석기의 글이 빈 글이면 `detail`이 없다.
 8. **칸의 기록**(`FieldFrame`)은 칸이 쥔 글이다: 글이 있으면 `Text`(보내지 않은 사용자의 글도), 값이 `Unknown`이고 칸이 비었으면 `Hidden`, 그 밖은 `Empty`.
 9. **사용자의 글을 지킴.** 칸은 포커스가 있는 동안 사용자가 바꾼 글(조합 중인 글 포함)과, 거부된 글을 새 스냅샷에 맞서 지킨다. 거부는 칸의 글이 바뀌거나, `기본값으로`나 `-`, `+`를 누르거나, 그 키의 값이 새 스냅샷에서 바뀌면 끝난다(`-`, `+`는 49.5가 적지 않은 것을 더했다: 칸을 다시 바꾸는 일이다). 거부된 글이 남은 칸에서 포커스가 나가면 그 글을 다시 보낸다(49.5의 "포커스가 나갈 때, 글이 보이던 값과 다르면").
@@ -453,7 +453,7 @@ S3-G5a의 렌더는 같은 스타일 스냅샷에서 꺼낸 테마와 치수를 
 
 시험은 `tests/settings/search.rs`, `src/view.rs`와 `src/prepare.rs`의 단위 시험이다.
 
-- **언어 후보의 이름**(FR-UXA-51). 화면 언어의 후보는 코드(`en`, `ko`) 옆에 이름(`영어`/`English`, `한국어`/`Korean`)을 보조 글로 단다. 창의 언어가 바뀌면 후보를 다시 짓는다.
+- **언어 후보의 이름**(FR-UXA-51, `ux.md` 13.2, ADR 0070 B.5). 화면 언어의 후보는 언어마다 자기 언어의 이름 `English`, `한국어`이고 창의 언어와 상관없이 같다. 후보의 id는 파일의 코드(`en`, `ko`)이고 고르면 그 코드를 쓴다. 칸 옆의 이름도 같은 낱말이다(`language_name`). 꾸러미 UXR-L2가 바꿨다: 전에는 코드 옆에 창 언어의 이름(`영어`/`English`, `한국어`/`Korean`)을 보조 글로 달고 창의 언어가 바뀌면 후보를 다시 지었다. 시험: `src/view.rs`의 `each_language_candidate_has_its_own_name_in_both_window_languages`, `hbstudio`의 `tests/lang/windows.rs`의 `the_language_candidates_are_their_own_names_in_both_window_languages`.
 - **두 언어의 검색**(FR-UXA-51). 설정 검색은 항목의 영어와 한국어 이름과 설명 어느 쪽에 맞아도 그 항목을 보인다(`visible_items(category, query)`, 언어 인자가 없다).
 - **벤치 상태의 라벨**(FR-UXA-24). 벤치 줄은 아이콘과 색조가 있는 `StatusLabel`이다(`set_bench_status_style(icon, tone)`). [안전 상태로]는 보낼 수 없으면 꺼진 모양과 이유다(`set_safety_unavailable`, FX-UI2 요청 4).
 
@@ -537,7 +537,7 @@ pub struct RecorderFrame { pub action, pub shown, pub accept, pub refused: Optio
 6. **녹화의 판정**(`verdict`). 누른 키를 이 문법의 글로 옮겨(`ctrl`, `shift`, `alt` 차례, Windows 키는 `win-`, `fn-`: 문법이 거절해 이유가 보인다) `KeySequence::parse`로 읽고, 그 편집을 키 파일의 행에 적용한 행 목록(`hbs_workspace::edited_rows`)에서 지은 표로 그 행을 판정한다: 적용하지 않으면 그 이유, 적용하면 그 행의 묶음이 드는 충돌의 상대 행(`{충돌의 낱말} · {동작} · {키} · {문맥} · {출처}`). 뒤에 쓰는 바이트와 같은 자리에서 판정하므로(작업공간의 시험 `the_previewed_rows_are_the_rows_written`) 제자리 바꾸기와 파일 끝 더하기의 승자가 그대로 보인다. 쓰는 쪽(`Keymap::write`)은 `check_candidate`로 다시 판정한다. 셋째 키는 받지 않고 `키가 둘보다 많음`이 정보 줄로 보인다. 조합 중에도 도는 동작의 chord는 `조합 중에는 이 키가 돌지 않음`, `Shell`의 글 칸 편집 키(키트의 `EDIT_KEYS`, `AREA_EDIT_KEYS`, 이 꾸러미가 공개했다)는 `글 칸 안에서는 그 칸의 키가 앞선다`.
 7. **녹화와 안전 키**(ACC-7.20 (마), 16절의 4). 녹화 창은 뷰의 뿌리(`HbsSettings`) 안의 겹침 층이고 포커스는 그 안의 녹화 칸, [받기], [취소] 셋을 돈다. 뷰는 만들 때 앱의 키 가로채기(`App::intercept_keystrokes`) 하나를 걸고, 그 창의 키만 본다. 녹화 창이 떠 있는 동안(그리고 [키로 찾기]가 검색 칸에 키를 받는 동안) 모든 키를 묶음보다 먼저 멈추고 녹화(또는 찾기)에 준다. 예외는 `ctrl-shift-f12` 하나다: 멈추지 않고 녹화하지 않는다. 그 키는 gpui의 묶음 찾기로 가서 `Settings`의 잠긴 묶음(`MakeSafe`)을 한 번 돌리고, 녹화 칸은 `잠긴 키`를 보이고 [받기]는 꺼진다. 수식키만 누른 것은 녹화하지 않는다. 녹화 칸의 `Escape`는 취소, `Enter`는 받기, `Backspace`는 지우기, `Tab`·`Shift+Tab`은 자리 이동, 단추에서 `Enter`·`Space`는 그 단추다. 녹화 칸은 글을 받지 않는다(입력 처리기가 없어 조합이 시작되지 않는다).
 8. **창의 닫기 키와 대화 상자.** 녹화 창이나 물음이 떠 있는 동안 창의 `Close`(`escape`, `ctrl-w`)는 그 대화 상자만 닫는다. 녹화 중에는 가로채기가 키를 먼저 받으므로 `ctrl-w`도 녹화의 키다.
-9. **[모두 기본값으로]의 물음.** 키트의 모달 상자(셸의 물음과 같은 부품, `ModalSpec`)를 **설정 창의** 대화 상자 층에 띄운다: 단추를 누른 창이다. 제목 `모든 키를 기본값으로` / `Reset all keys`, 글 `키 파일의 모든 [[bind]]·[[unbind]] 행을 지웁니다. 판, 주석, 다른 항목은 그대로입니다.`, 답 [모두 기본값으로] [취소], 처음 포커스와 Escape는 [취소] [출발점]. 파일에 행이 없으면 단추가 `쓸 수 없음(기본값임)`이다.
+9. **[모두 기본값으로]의 물음.** 키트의 모달 상자(셸의 물음과 같은 부품, `ModalSpec`)를 **설정 창의** 대화 상자 층에 띄운다: 단추를 누른 창이다. 제목 `모든 키를 기본값으로` / `Reset all keys`, 글 `키 파일의 모든 [[bind]]·[[unbind]] 행을 지운다. 판, 주석, 다른 항목은 그대로다.`, 답 [모두 기본값으로] [취소], 처음 포커스와 Escape는 [취소] [출발점]. 파일에 행이 없으면 단추가 `쓸 수 없음(기본값임)`이다.
 10. **배너**(범주 「키보드」 안). 첫 읽기 전 `찾는 중`, 사용자 층을 적용하지 않는 파일 `쓸 수 없음(키 파일 오류) · {이유}`(폴더를 모르면 `쓸 수 없음(설정 폴더를 알 수 없음: …)`), 디스크에서 바뀐 파일 `디스크의 키 파일이 바뀜`과 [다시 읽기], 거절된 표 `키를 적용하지 못함: {원인}`, 쓰는 동안 `저장 중`, 쓰지 못한 쓰기 `저장하지 못함: {원인}`(행 패치가 받지 않는 행은 `여기서는 고칠 수 없음`). 그동안 고침의 이유는 같은 상태의 `쓸 수 없음(…)`이다.
 11. **지울 수 없는 행(J144 F3).** 뒤 머리 아래에 부분이 있는 행은 행 패치가 `NotATable`로 지우지 않는다. 그 이유는 쓰기를 시도한 뒤 배너 `저장하지 못함: 여기서는 고칠 수 없음`으로 보인다. 행마다 미리 보이지 않는 까닭: 판정하려면 행마다 파일 전체를 다시 해석하는 패치를 불러야 하고(행 2048개에 1 MiB), 한 번에 판정하는 함수는 `hbs_files`의 새 공개 표면이라 정책(`knowledge-files-digest`)과 계약을 바꿔야 한다.
 12. **읽는 때.** 범주 「키보드」를 고르면(다른 범주에서 올 때 한 번) `KeysReloadRequested`를 낸다(`hbs_keymap.md` 7.1의 「키 편집기를 열 때」). 조립의 `키: 키 편집기 열기`도 읽는다.

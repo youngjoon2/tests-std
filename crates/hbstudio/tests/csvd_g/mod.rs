@@ -251,7 +251,7 @@ fn a_draft_is_marked_shown_refused_to_run_and_converted_again(cx: &mut TestAppCo
         )),
         "{rows:?}"
     );
-    run_title(&mut h, "View: Source");
+    run_title(&mut h, "View: Source text");
     h.settle();
 
     // Converting `Ping` again while no map names it: the reasons, the text as it was.

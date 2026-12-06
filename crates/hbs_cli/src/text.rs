@@ -529,12 +529,15 @@ pub(crate) fn bench_layer_in(
                 path.display()
             )
         }
-        F::Problems { path, count, .. } => hbs_schema::human_format!(
-            lang,
-            "hbs: bench local layer {}: unavailable ({count} problems)",
-            "hbs: 벤치 로컬 층 {}: 쓸 수 없음(문제 {count}개)",
-            path.display()
-        ),
+        F::Problems { path, count, .. } => {
+            let noun = plural(*count, "problem", "problems");
+            hbs_schema::human_format!(
+                lang,
+                "hbs: bench local layer {}: unavailable ({count} {noun})",
+                "hbs: 벤치 로컬 층 {}: 쓸 수 없음(문제 {count}개)",
+                path.display()
+            )
+        }
     }
 }
 
@@ -1315,8 +1318,13 @@ pub(crate) fn attachment_name(handle: &str) -> String {
 
 pub(crate) fn output(detail: &str) -> String {
     crate::console_format!(
-        "hbs: could not write results: OS raw text: {detail}",
-        "hbs: 결과를 쓰지 못했다: 운영체제 원문: {detail}"
+        "hbs: could not write results: {}",
+        "hbs: 결과를 쓰지 못했다: {}",
+        crate::presentation::raw_in(
+            crate::presentation::language(),
+            crate::presentation::Raw::Os,
+            detail
+        )
     )
 }
 

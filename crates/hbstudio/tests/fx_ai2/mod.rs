@@ -460,13 +460,13 @@ async fn the_next_request_works_on_the_copy_the_earlier_turn_left(cx: &mut TestA
     assert_eq!(
         bodies(&h, &model, "Copy · Stale", Language::Korean),
         [format!(
-            "example.hbt(기준 판 {opened}, 지금 판 {now}) · 턴 사이에 문서가 바뀌었습니다. 새 요청은 사본을 지금 문서에서 다시 만들고 검토하지 않은 제안 조각 1개를 버립니다. 그렇게 보내려면 같은 요청을 한 번 더 보내세요."
+            "example.hbt(기준 판 {opened}, 지금 판 {now}) · 턴 사이에 문서가 바뀌었다. 새 요청은 사본을 지금 문서에서 다시 만들고 검토하지 않은 제안 조각 1개를 버린다. 그렇게 보내려면 같은 요청을 한 번 더 보내세요."
         )]
     );
     assert_eq!(
         bodies(&h, &model, "Copy · Stale", Language::English),
         [format!(
-            "example.hbt (base revision {opened}, now {now}) · The document changed between turns. A new request makes the copy again from the document and discards 1 proposed parts not yet reviewed. To send it so, send the same request again."
+            "example.hbt (base revision {opened}, now {now}) · The document changed between turns. A new request makes the copy again from the document and discards the proposed parts not yet reviewed (1). To send it so, send the same request again."
         )]
     );
     assert_eq!(count(&h, &model, "You"), users, "nothing was sent");

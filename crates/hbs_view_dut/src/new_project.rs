@@ -11,13 +11,15 @@
 //! - Nothing is written before [Create] on the last step: the place is checked without writing,
 //!   the files are composed by `NewProject::compose` and written by
 //!   `hbs_workspace::create_new_project` into an absent or empty folder only.
+use crate::{Said, said};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Render, SharedString,
     Subscription, Window, div, prelude::*,
 };
-use hbs_schema::{Name, TypeId};
+use hbs_schema::{Name, TypeId, language::LocalizedText};
 use hbs_ui::{
     Button, InputError, InputTextStyle, TextInput, TextInputEvent, UiAppearance, UiLanguage,
+    UiPhrase,
     combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent},
     focus_handle,
 };
@@ -168,6 +170,48 @@ fn refused(lang: UiLanguage, field: NewProjectField, reason: &str) -> String {
     )
 }
 
+/// [`refused`] in both languages, `reason` in each.
+fn refused_said(field: NewProjectField, reason: impl Fn(UiLanguage) -> String) -> LocalizedText {
+    said(|lang| refused(lang, field, &reason(lang)))
+}
+/// The refusal of a name `field` does not take, in both languages.
+fn invalid_name(field: NewProjectField) -> LocalizedText {
+    refused_said(field, |lang| {
+        lang.label(
+            "Invalid name: letters, digits and _, not starting with a digit",
+            "이름 형식: 글자, 숫자, _이고 숫자로 시작하지 않음",
+        )
+        .to_owned()
+    })
+}
+/// `쓸 수 없음(앞 단계를 먼저 마쳐야 함)` in both languages.
+fn finish_first() -> LocalizedText {
+    said(|lang| {
+        lang.label(
+            "Unavailable (finish the steps before it first)",
+            "쓸 수 없음(앞 단계를 먼저 마쳐야 함)",
+        )
+        .to_owned()
+    })
+}
+/// `Stale registry` in both languages.
+fn stale_registry() -> Said {
+    Said::Both(said(|lang| {
+        lang.label("Stale registry", "레지스트리가 낡음").to_owned()
+    }))
+}
+/// The registry's `쓸 수 없음(레지스트리 준비 중)` in both languages.
+fn registry_not_ready() -> LocalizedText {
+    said(|lang| crate::registry_not_ready(lang).to_owned())
+}
+/// `입력 오류 · <why>` of a field that refused a text, in both languages.
+fn input_said(error: InputError) -> Said {
+    Said::Both(said(|lang| {
+        let reason = error.message_in(lang);
+        hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}")
+    }))
+}
+
 fn model(lang: UiLanguage) -> hbs_workspace::Language {
     lang.select(
         hbs_workspace::Language::English,
@@ -269,7 +313,9 @@ pub struct NewProjectWizard {
     /// The roles and limits added, one line each, in the window's language: made when they
     /// change, not in render.
     summary: Vec<SharedString>,
-    status: SharedString,
+    /// What the last step, check, press or write said, kept as said and drawn in the window's
+    /// language of the moment (review I9, ACC-7.25); `None` while nothing is said.
+    status: Option<Said>,
     /// A [Create] is writing.
     writing: bool,
     /// The project was written: the wizard does nothing more.
@@ -314,12 +360,8 @@ impl NewProjectWizard {
             .update(cx, |i, cx| {
                 i.set_value(&folder.display().to_string(), window, cx)
             }) {
-            Ok(()) => SharedString::default(),
-            Err(error) => {
-                let lang = look.read(cx).snapshot().language;
-                let reason = error.message_in(lang);
-                hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}").into()
-            }
+            Ok(()) => None,
+            Err(error) => Some(input_said(error)),
         };
         cx.subscribe(&registries, |this, _, _: &RegistryEvent, cx| {
             // What the registry declares may have changed: the steps are checked again from the
@@ -393,11 +435,7 @@ impl NewProjectWizard {
                 .input
                 .update(cx, |i, cx| i.set_value(text, window, cx));
             if let Err(error) = filled {
-                let lang = self.lang(cx);
-                let reason = error.message_in(lang);
-                self.status =
-                    hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}")
-                        .into();
+                self.status = Some(input_said(error));
             }
         }
         cx.notify();
@@ -431,8 +469,9 @@ impl NewProjectWizard {
             let sub = cx.subscribe(&input, |w, _, event: &TextInputEvent, cx| match event {
                 TextInputEvent::Cancelled => w.cancel(cx),
                 TextInputEvent::Rejected(error) => w.input_rejected(*error, cx),
+                // The kit's words, in one language: kept as made.
                 TextInputEvent::RenderFailed(reason) => {
-                    w.status = reason.clone();
+                    w.status = Some(Said::Once(reason.clone()));
                     cx.notify();
                 }
                 TextInputEvent::Changed(_) | TextInputEvent::Confirmed(_) => {}
@@ -451,8 +490,7 @@ impl NewProjectWizard {
     /// still to be reported).
     fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.writing {
-            let lang = self.lang(cx);
-            self.status = unavailable(lang, saving_reason(lang)).into();
+            self.status = Some(unavailable_said(SAVING_REASON));
             cx.notify();
             return;
         }
@@ -488,9 +526,13 @@ impl NewProjectWizard {
             .as_ref()
             .map(|p| p.combo.clone())
     }
-    /// The status line: what the last step, check or write said.
-    pub fn message(&self) -> &str {
-        &self.status
+    /// The status line in the window's language: what the last step, check or write said.
+    pub fn message(&self, cx: &App) -> &str {
+        self.status_in(self.lang(cx))
+    }
+    /// The status line in `lang`; empty while nothing is said.
+    fn status_in(&self, lang: UiLanguage) -> &str {
+        self.status.as_ref().map_or("", |said| said.text(lang))
     }
     /// The roles added, in order.
     pub fn roles(&self) -> &[NewProjectRole] {
@@ -569,7 +611,6 @@ impl NewProjectWizard {
     /// Gives `field`'s picker the offers that hold its text, unless it has them already.
     fn offer(&mut self, field: NewProjectField, cx: &mut Context<Self>) {
         let offers = self.offers(field, cx);
-        let lang = self.lang(cx);
         let Some(pick) = self.inputs[field as usize].pick.as_mut() else {
             return;
         };
@@ -589,14 +630,15 @@ impl NewProjectWizard {
             Ok(taken) => pick.offered = taken.then_some((text, list)),
             Err(error) => {
                 pick.offered = None;
-                self.status = hbs_ui::ui_format!(
-                    lang,
-                    "List of names not shown · Candidate {} · {}",
-                    "이름 목록을 보일 수 없음 · 후보 {} · {}",
-                    error.index,
-                    error.kind.message()
-                )
-                .into();
+                self.status = Some(Said::Both(said(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "List of names not shown · Candidate {} · {}",
+                        "이름 목록을 보일 수 없음 · 후보 {} · {}",
+                        error.index,
+                        error.kind.message_in(lang)
+                    )
+                })));
             }
         }
     }
@@ -606,10 +648,7 @@ impl NewProjectWizard {
         }
     }
     fn input_rejected(&mut self, error: InputError, cx: &mut Context<Self>) {
-        let lang = self.lang(cx);
-        let reason = error.message_in(lang);
-        self.status =
-            hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}").into();
+        self.status = Some(input_said(error));
         cx.notify();
     }
     fn pick_event(
@@ -658,8 +697,9 @@ impl NewProjectWizard {
             // Escape on a closed list: the field gives the key up, as a plain field does.
             ComboBoxEvent::Cancelled => self.cancel(cx),
             ComboBoxEvent::Rejected(error) => self.input_rejected(*error, cx),
+            // The kit's words, in one language: kept as made.
             ComboBoxEvent::RenderFailed(reason) => {
-                self.status = reason.clone();
+                self.status = Some(Said::Once(reason.clone()));
                 cx.notify();
             }
             ComboBoxEvent::Confirmed(_) | ComboBoxEvent::OpenChanged(_) => {}
@@ -676,19 +716,13 @@ impl NewProjectWizard {
     }
     /// Goes back to an earlier step; what was typed and added stays.
     pub fn back_to(&mut self, step: NewProjectStep, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang(cx);
-        if let Some(reason) = self.busy(cx) {
-            self.status = unavailable(lang, reason).into();
+        if let Some(reason) = self.busy() {
+            self.status = Some(unavailable_said(reason));
             cx.notify();
             return;
         }
         if step > self.step {
-            self.status = lang
-                .label(
-                    "Unavailable (finish the steps before it first)",
-                    "쓸 수 없음(앞 단계를 먼저 마쳐야 함)",
-                )
-                .into();
+            self.status = Some(Said::Both(finish_first()));
             cx.notify();
             return;
         }
@@ -699,9 +733,8 @@ impl NewProjectWizard {
     /// goes on, or says why not and stays. The place is checked on the background executor
     /// without writing; the roles and the limits by the writer's own composition.
     pub fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang(cx);
-        if let Some(reason) = self.busy(cx) {
-            self.status = unavailable(lang, reason).into();
+        if let Some(reason) = self.busy() {
+            self.status = Some(unavailable_said(reason));
             cx.notify();
             return;
         }
@@ -709,38 +742,33 @@ impl NewProjectWizard {
             NewProjectStep::Place => self.check_place(window, cx),
             NewProjectStep::Profile => self.check_profile(window, cx),
             NewProjectStep::Roles | NewProjectStep::Limits => self.compose_then(window, cx),
-            NewProjectStep::Confirm => Err(lang
-                .label(
+            NewProjectStep::Confirm => Err(said(|lang| {
+                lang.label(
                     "Create the project or close",
                     "프로젝트를 만들거나 닫으세요",
                 )
-                .to_owned()),
+                .to_owned()
+            })),
         };
         if let Err(message) = checked {
-            self.status = message.into();
+            self.status = Some(Said::Both(message));
             cx.notify();
         }
     }
-    fn check_place(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
+    fn check_place(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), LocalizedText> {
         let folder = self.value(NewProjectField::Folder, cx).to_owned();
         if folder.is_empty() {
-            return Err(refused(
-                lang,
-                NewProjectField::Folder,
-                lang.label("Folder required", "폴더 필요"),
-            ));
+            return Err(refused_said(NewProjectField::Folder, |lang| {
+                lang.label("Folder required", "폴더 필요").to_owned()
+            }));
         }
         let name = self.value(NewProjectField::Project, cx).to_owned();
         if Name::new(&name).is_none() {
-            return Err(refused(
-                lang,
-                NewProjectField::Project,
-                lang.label(
-                    "Invalid name: letters, digits and _, not starting with a digit",
-                    "이름 형식: 글자, 숫자, _이고 숫자로 시작하지 않음",
-                ),
-            ));
+            return Err(invalid_name(NewProjectField::Project));
         }
         let folder = PathBuf::from(folder);
         let at = folder.clone();
@@ -748,23 +776,24 @@ impl NewProjectWizard {
         let job = cx.background_spawn(async move { hbs_workspace::new_project_place(&at, &named) });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
-        self.status = "".into();
+        self.status = None;
         cx.spawn_in(window, async move |this, cx| {
             let result = job.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if !Rc::ptr_eq(&this.draft, &epoch) || this.step != NewProjectStep::Place {
                     return;
                 }
-                let lang = this.lang(cx);
                 match result {
                     Ok(root) => {
                         this.chosen.place = Some((folder, name, root));
-                        this.status = "".into();
+                        this.status = None;
                         this.show(NewProjectStep::Profile, window, cx);
                     }
                     Err(reason) => {
                         this.status =
-                            refused(lang, NewProjectField::Folder, reason.text(model(lang))).into();
+                            Some(Said::Both(refused_said(NewProjectField::Folder, |lang| {
+                                reason.text(model(lang)).to_owned()
+                            })));
                         cx.notify();
                     }
                 }
@@ -773,33 +802,21 @@ impl NewProjectWizard {
         .detach();
         Ok(())
     }
-    fn check_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
-        let dut = Name::new(self.value(NewProjectField::Dut, cx)).ok_or_else(|| {
-            refused(
-                lang,
-                NewProjectField::Dut,
-                lang.label(
-                    "Invalid name: letters, digits and _, not starting with a digit",
-                    "이름 형식: 글자, 숫자, _이고 숫자로 시작하지 않음",
-                ),
-            )
-        })?;
+    fn check_profile(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), LocalizedText> {
+        let dut = Name::new(self.value(NewProjectField::Dut, cx))
+            .ok_or_else(|| invalid_name(NewProjectField::Dut))?;
         self.chosen.dut = Some(dut);
-        self.status = "".into();
+        self.status = None;
         self.show(NewProjectStep::Roles, window, cx);
         Ok(())
     }
     /// The draft of the steps so far.
-    fn draft_of(&self, limits: Vec<NewProjectLimit>, cx: &App) -> Result<NewProject, String> {
-        let lang = self.lang(cx);
-        let dut = self.chosen.dut.clone().ok_or_else(|| {
-            lang.label(
-                "Unavailable (finish the steps before it first)",
-                "쓸 수 없음(앞 단계를 먼저 마쳐야 함)",
-            )
-            .to_owned()
-        })?;
+    fn draft_of(&self, limits: Vec<NewProjectLimit>) -> Result<NewProject, LocalizedText> {
+        let dut = self.chosen.dut.clone().ok_or_else(finish_first)?;
         Ok(NewProject {
             dut,
             roles: self.roles.clone(),
@@ -809,42 +826,42 @@ impl NewProjectWizard {
     /// [Next] on the roles or the limits: the writer composes the draft on the background
     /// executor (nothing is written); a refusal stays on the step, and leaving the limits keeps
     /// the files for the last step.
-    fn compose_then(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
-        let ready = self
-            .ready(cx)
-            .ok_or_else(|| crate::registry_not_ready(lang).to_owned())?;
-        let draft = self.draft_of(self.limits.clone(), cx)?;
+    fn compose_then(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), LocalizedText> {
+        let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
+        let draft = self.draft_of(self.limits.clone())?;
         let generation = ready.snapshot().generation;
         let from = self.step;
         let job = cx.background_spawn(async move { draft.compose(&ready) });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
-        self.status = "".into();
+        self.status = None;
         cx.spawn_in(window, async move |this, cx| {
             let result = job.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if !Rc::ptr_eq(&this.draft, &epoch) || this.step != from {
                     return;
                 }
-                let lang = this.lang(cx);
                 if this
                     .ready(cx)
                     .is_none_or(|r| r.snapshot().generation != generation)
                 {
-                    this.status = lang.label("Stale registry", "레지스트리가 낡음").into();
+                    this.status = Some(stale_registry());
                     cx.notify();
                     return;
                 }
                 match (result, from.after()) {
                     (Ok(files), Some(step)) => {
                         this.chosen.files = (step == NewProjectStep::Confirm).then_some(files);
-                        this.status = "".into();
+                        this.status = None;
                         this.show(step, window, cx);
                     }
                     (Ok(_), None) => {}
                     (Err(reason), _) => {
-                        this.status = reason.text(model(lang)).to_owned().into();
+                        this.status = Some(Said::Both(reason));
                         cx.notify();
                     }
                 }
@@ -856,66 +873,55 @@ impl NewProjectWizard {
     /// [Add role]: the role's name, a type the registry declares that a new project can use, and
     /// a safe position that type declares (needed when it has no default); a role of the same
     /// name is replaced. Nothing is written.
-    pub fn add_role(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
+    pub fn add_role(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), LocalizedText> {
         if self.ready(cx).is_none() {
-            return Err(crate::registry_not_ready(lang).to_owned());
+            return Err(registry_not_ready());
         }
-        let role = Name::new(self.value(NewProjectField::Role, cx)).ok_or_else(|| {
-            refused(
-                lang,
-                NewProjectField::Role,
-                lang.label(
-                    "Invalid name: letters, digits and _, not starting with a digit",
-                    "이름 형식: 글자, 숫자, _이고 숫자로 시작하지 않음",
-                ),
-            )
-        })?;
+        let role = Name::new(self.value(NewProjectField::Role, cx))
+            .ok_or_else(|| invalid_name(NewProjectField::Role))?;
         let text = self.value(NewProjectField::Type, cx);
         let kind = TypeId::parse(text)
             .and_then(|id| self.types(cx).into_iter().find(|t| t.id == id))
             .ok_or_else(|| {
-                refused(
-                    lang,
-                    NewProjectField::Type,
+                refused_said(NewProjectField::Type, |lang| {
                     lang.label(
                         "Not a type the registry declares",
                         "레지스트리가 선언한 타입이 아님",
-                    ),
-                )
+                    )
+                    .to_owned()
+                })
             })?;
         if let Some(reason) = &kind.refused {
-            return Err(refused(
-                lang,
-                NewProjectField::Type,
-                reason.text(model(lang)),
-            ));
+            return Err(refused_said(NewProjectField::Type, |lang| {
+                reason.text(model(lang)).to_owned()
+            }));
         }
         let word = self.value(NewProjectField::Safe, cx);
         let safe = if word.is_empty() {
             if kind.needs_safe_position() {
-                return Err(refused(
-                    lang,
-                    NewProjectField::Safe,
+                return Err(refused_said(NewProjectField::Safe, |lang| {
                     lang.label(
                         "A safe position is required: the type has no default",
                         "안전 위치 필요: 타입에 기본 위치가 없음",
-                    ),
-                ));
+                    )
+                    .to_owned()
+                }));
             }
             None
         } else {
             let found = Name::new(word).filter(|w| kind.safe_positions.contains(w));
             if found.is_none() {
-                return Err(refused(
-                    lang,
-                    NewProjectField::Safe,
-                    &hbs_ui::ui_format!(
+                return Err(refused_said(NewProjectField::Safe, |lang| {
+                    hbs_ui::ui_format!(
                         lang,
                         "Safe position {word} is not declared by the type",
                         "타입이 선언하지 않은 안전 위치 {word}"
-                    ),
-                ));
+                    )
+                }));
             }
             found
         };
@@ -936,8 +942,9 @@ impl NewProjectWizard {
         }
         self.chosen.files = None;
         self.summarize(cx);
-        self.status =
-            hbs_ui::ui_format!(lang, "Role {} added", "역할 {} 추가함", role.as_str()).into();
+        self.status = Some(Said::Both(said(|lang| {
+            hbs_ui::ui_format!(lang, "Role {} added", "역할 {} 추가함", role.as_str())
+        })));
         // The next role is named afresh; the type and its position stay for one of the same.
         let input = self.input(NewProjectField::Role);
         if let Err(error) = input.update(cx, |i, cx| i.set_value("", window, cx)) {
@@ -947,43 +954,39 @@ impl NewProjectWizard {
         Ok(())
     }
     /// [Remove role]: the role named in the role's field, with its limits.
-    pub fn remove_role(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
+    pub fn remove_role(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         let name = self.value(NewProjectField::Role, cx).to_owned();
         let at = self
             .roles
             .iter()
             .position(|r| r.name.as_str() == name)
             .ok_or_else(|| {
-                refused(
-                    lang,
-                    NewProjectField::Role,
-                    lang.label("Not a role added", "추가한 역할이 아님"),
-                )
+                refused_said(NewProjectField::Role, |lang| {
+                    lang.label("Not a role added", "추가한 역할이 아님")
+                        .to_owned()
+                })
             })?;
         self.roles.remove(at);
         self.limits.retain(|l| l.role.as_str() != name);
         self.chosen.files = None;
         self.summarize(cx);
         self.offer(NewProjectField::LimitRole, cx);
-        self.status = "".into();
+        self.status = None;
         Ok(())
     }
     /// The limit the limits step's fields name: a role added, a limit kind its type declares
     /// and a maximum.
-    fn limit_of(&self, cx: &App) -> Result<NewProjectLimit, String> {
-        let lang = self.lang(cx);
+    fn limit_of(&self, cx: &App) -> Result<NewProjectLimit, LocalizedText> {
         let text = self.value(NewProjectField::LimitRole, cx);
         let role = self
             .roles
             .iter()
             .find(|r| r.name.as_str() == text)
             .ok_or_else(|| {
-                refused(
-                    lang,
-                    NewProjectField::LimitRole,
-                    lang.label("Not a role added", "추가한 역할이 아님"),
-                )
+                refused_said(NewProjectField::LimitRole, |lang| {
+                    lang.label("Not a role added", "추가한 역할이 아님")
+                        .to_owned()
+                })
             })?;
         let text = self.value(NewProjectField::LimitKind, cx);
         let declared = self
@@ -995,15 +998,13 @@ impl NewProjectWizard {
         let kind = Name::new(text)
             .filter(|k| declared.contains(k))
             .ok_or_else(|| {
-                refused(
-                    lang,
-                    NewProjectField::LimitKind,
-                    &hbs_ui::ui_format!(
+                refused_said(NewProjectField::LimitKind, |lang| {
+                    hbs_ui::ui_format!(
                         lang,
                         "Limit kind {text} is not declared by the type",
                         "타입이 선언하지 않은 한계 종류 {text}"
-                    ),
-                )
+                    )
+                })
             })?;
         Ok(NewProjectLimit {
             role: role.name.clone(),
@@ -1016,18 +1017,14 @@ impl NewProjectWizard {
     /// type; then the writer composes the draft with it on the background executor, so a value
     /// and unit its decoder does not read is refused here. A limit of the same role and kind is
     /// replaced. Nothing is written.
-    pub fn apply_limit(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
-        let ready = self
-            .ready(cx)
-            .ok_or_else(|| crate::registry_not_ready(lang).to_owned())?;
+    pub fn apply_limit(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
+        let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
         let limit = self.limit_of(cx)?;
         if limit.max.is_empty() {
-            return Err(refused(
-                lang,
-                NewProjectField::Max,
-                lang.label("A value and unit is required", "값과 단위 필요"),
-            ));
+            return Err(refused_said(NewProjectField::Max, |lang| {
+                lang.label("A value and unit is required", "값과 단위 필요")
+                    .to_owned()
+            }));
         }
         let mut limits = self.limits.clone();
         match limits
@@ -1037,24 +1034,23 @@ impl NewProjectWizard {
             Some(previous) => *previous = limit,
             None => limits.push(limit),
         }
-        let draft = self.draft_of(limits.clone(), cx)?;
+        let draft = self.draft_of(limits.clone())?;
         let generation = ready.snapshot().generation;
         let job = cx.background_spawn(async move { draft.compose(&ready) });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
-        self.status = "".into();
+        self.status = None;
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
                 if !Rc::ptr_eq(&this.draft, &epoch) || this.step != NewProjectStep::Limits {
                     return;
                 }
-                let lang = this.lang(cx);
                 if this
                     .ready(cx)
                     .is_none_or(|r| r.snapshot().generation != generation)
                 {
-                    this.status = lang.label("Stale registry", "레지스트리가 낡음").into();
+                    this.status = Some(stale_registry());
                     cx.notify();
                     return;
                 }
@@ -1063,9 +1059,11 @@ impl NewProjectWizard {
                         this.limits = limits;
                         this.chosen.files = None;
                         this.summarize(cx);
-                        this.status = lang.label("Limit applied", "한계 적용함").into();
+                        this.status = Some(Said::Both(said(|lang| {
+                            lang.label("Limit applied", "한계 적용함").to_owned()
+                        })));
                     }
-                    Err(reason) => this.status = reason.text(model(lang)).to_owned().into(),
+                    Err(reason) => this.status = Some(Said::Both(reason)),
                 }
                 cx.notify();
             });
@@ -1074,8 +1072,7 @@ impl NewProjectWizard {
         Ok(())
     }
     /// [Remove limit]: the limit of the role and kind the fields name.
-    pub fn remove_limit(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
+    pub fn remove_limit(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         let role = self.value(NewProjectField::LimitRole, cx).to_owned();
         let kind = self.value(NewProjectField::LimitKind, cx).to_owned();
         let at = self
@@ -1083,62 +1080,56 @@ impl NewProjectWizard {
             .iter()
             .position(|l| l.role.as_str() == role && l.kind.as_str() == kind)
             .ok_or_else(|| {
-                refused(
-                    lang,
-                    NewProjectField::LimitKind,
-                    lang.label("Not a limit applied", "적용한 한계가 아님"),
-                )
+                refused_said(NewProjectField::LimitKind, |lang| {
+                    lang.label("Not a limit applied", "적용한 한계가 아님")
+                        .to_owned()
+                })
             })?;
         self.limits.remove(at);
         self.chosen.files = None;
         self.summarize(cx);
-        self.status = "".into();
+        self.status = None;
         Ok(())
     }
     /// [Create]: writes the files the last step showed into the place the first step checked,
     /// on the background executor (`hbs_workspace::create_new_project`, which checks the place
     /// again and replaces nothing). The result is the status; a project made is reported.
-    pub fn create(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
+    pub fn create(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         let (Some((folder, name, _)), Some(files)) =
             (self.chosen.place.clone(), self.chosen.files.clone())
         else {
-            return Err(lang
-                .label(
-                    "Unavailable (finish the steps before it first)",
-                    "쓸 수 없음(앞 단계를 먼저 마쳐야 함)",
-                )
-                .to_owned());
+            return Err(finish_first());
         };
         self.writing = true;
         let job = cx.background_spawn(async move {
             hbs_workspace::create_new_project(&folder, &name, &files)
         });
-        self.status = saving(lang).into();
+        self.status = Some(Said::Both(said(|lang| saving(lang).to_owned())));
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
                 this.writing = false;
-                let lang = this.lang(cx);
                 match result {
                     Ok(created) => {
                         this.created = true;
-                        this.status = format!(
-                            "{} · {}",
-                            hbs_schema::language::StatusWord::Saved.text(model(lang)),
-                            created.root.display()
-                        )
-                        .into();
+                        this.status = Some(Said::Both(said(|lang| {
+                            format!(
+                                "{} · {}",
+                                hbs_schema::language::StatusWord::Saved.text(model(lang)),
+                                created.root.display()
+                            )
+                        })));
                         cx.emit(NewProjectEvent::Created(created));
                     }
                     Err(reason) => {
-                        this.status = hbs_ui::ui_format!(
-                            lang,
-                            "Save failed · {}",
-                            "저장 실패 · {}",
-                            reason.text(model(lang))
-                        )
-                        .into();
+                        this.status = Some(Said::Both(said(|lang| {
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Could not save · {}",
+                                "저장하지 못함 · {}",
+                                reason.text(model(lang))
+                            )
+                        })));
                     }
                 }
                 cx.notify();
@@ -1148,13 +1139,12 @@ impl NewProjectWizard {
         cx.notify();
         Ok(())
     }
-    /// Why nothing can be asked now: a write is going on or done.
-    fn busy(&self, cx: &App) -> Option<&'static str> {
-        let lang = self.lang(cx);
+    /// Why nothing can be asked now, in both languages: a write is going on or done.
+    fn busy(&self) -> Option<UiPhrase> {
         if self.writing {
-            Some(saving_reason(lang))
+            Some(SAVING_REASON)
         } else if self.created {
-            Some(lang.label("saved", "저장됨"))
+            Some(UiPhrase::new("saved", "저장됨"))
         } else {
             None
         }
@@ -1204,9 +1194,8 @@ impl NewProjectWizard {
     }
     /// Runs the button `act`, or says why it cannot.
     pub fn act(&mut self, act: NewProjectAct, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang(cx);
-        if let Some(reason) = self.act_reason(act, cx) {
-            self.status = unavailable(lang, reason).into();
+        if let Some(reason) = self.act_phrase(act) {
+            self.status = Some(unavailable_said(reason));
             cx.notify();
             return;
         }
@@ -1232,27 +1221,32 @@ impl NewProjectWizard {
             }
         };
         if let Err(message) = result {
-            self.status = message.into();
+            self.status = Some(Said::Both(message));
         }
         cx.notify();
     }
-    /// Why `act` cannot act on the step on screen; `None` while it can.
+    /// Why `act` cannot act on the step on screen, in the window's language; `None` while it
+    /// can.
     pub fn act_reason(&self, act: NewProjectAct, cx: &App) -> Option<&'static str> {
         let lang = self.lang(cx);
+        self.act_phrase(act).map(|reason| reason.text(lang))
+    }
+    /// Why `act` cannot act on the step on screen, in both languages; `None` while it can.
+    fn act_phrase(&self, act: NewProjectAct) -> Option<UiPhrase> {
         if act == NewProjectAct::Close {
-            return self.writing.then(|| saving_reason(lang));
+            return self.writing.then_some(SAVING_REASON);
         }
-        if let Some(reason) = self.busy(cx) {
+        if let Some(reason) = self.busy() {
             return Some(reason);
         }
         match act {
             NewProjectAct::Back if self.step == NewProjectStep::Place => {
-                Some(lang.label("no step before", "앞 단계 없음"))
+                Some(UiPhrase::new("no step before", "앞 단계 없음"))
             }
             NewProjectAct::Next if self.step == NewProjectStep::Confirm => {
-                Some(lang.label("no step after", "다음 단계 없음"))
+                Some(UiPhrase::new("no step after", "다음 단계 없음"))
             }
-            NewProjectAct::Create if self.chosen.files.is_none() => Some(lang.label(
+            NewProjectAct::Create if self.chosen.files.is_none() => Some(UiPhrase::new(
                 "finish the steps before it first",
                 "앞 단계를 먼저 마쳐야 함",
             )),
@@ -1273,13 +1267,17 @@ fn saving(lang: UiLanguage) -> &'static str {
     hbs_schema::language::StatusWord::Saving.text(model(lang))
 }
 
-fn saving_reason(lang: UiLanguage) -> &'static str {
-    lang.label("saving", "저장 중")
-}
+/// The reason of `쓸 수 없음(저장 중)`: the files of the project are being written.
+const SAVING_REASON: UiPhrase = UiPhrase::new("saving", "저장 중");
 
 /// `쓸 수 없음({reason})`.
 fn unavailable(lang: UiLanguage, reason: &str) -> String {
     hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+}
+
+/// `쓸 수 없음({reason})` in both languages.
+fn unavailable_said(reason: UiPhrase) -> Said {
+    Said::Both(said(|lang| unavailable(lang, reason.text(lang))))
 }
 
 impl Render for NewProjectWizard {
@@ -1385,7 +1383,9 @@ impl Render for NewProjectWizard {
             .size_full()
             .child(
                 root.child(buttons)
-                    .child(hbs_ui::painted_text(self.status.clone())),
+                    .child(hbs_ui::painted_text(SharedString::from(
+                        self.status_in(lang).to_owned(),
+                    ))),
             )
             .child(self.bar.element(style))
     }

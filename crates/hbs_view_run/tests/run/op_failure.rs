@@ -245,17 +245,17 @@ async fn an_engines_error_is_told_with_its_places_and_shown_as_written(cx: &mut 
     let (told, shown) = case.fails().await;
     assert_eq!(
         told.english,
-        "Code 106 · Invalid request · Engine detail · hbs: Run input: EXAMPLE system text · selected.hbt"
+        "Code 106 · Invalid request · Engine raw text: hbs: Run input: EXAMPLE system text · selected.hbt"
     );
     assert_eq!(
         told.korean,
-        "코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · hbs: 실행 입력: EXAMPLE system text · selected.hbt"
+        "코드 106 · 요청이 올바르지 않음 · 엔진 원문: hbs: 실행 입력: EXAMPLE system text · selected.hbt"
     );
     no_host_path(&told, &[&scratch, &case.root]);
     assert_eq!(
         shown,
         format!(
-            "코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · hbs: {}: EXAMPLE system text · {}",
+            "코드 106 · 요청이 올바르지 않음 · 엔진 원문: hbs: {}: EXAMPLE system text · {}",
             outside.display(),
             case.test.display()
         )

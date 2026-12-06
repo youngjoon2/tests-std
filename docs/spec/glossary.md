@@ -23,6 +23,9 @@
 | 한계 종류 | `limit_kinds` | 타입이 선언하고 역할이 DUT 프로필의 한계에 묶는 이름 | 2장, 14장 [14](../design/14-example.md) |
 | 드라이버 | `[[driver]]` | 한 모델군에 대한 타입 구현. 기술 파일이거나 프로그램이다 | 2장, 4장 |
 | 기술 파일 | `descriptor` | 코드 없이 장비의 바이트를 적는 드라이버 파일 | 4장 |
+| 자리표시 | placeholder | 기술 파일의 템플릿에서 값이 설 자리를 적은 `{이름}`. 계획을 지을 때나 교환 때 값으로 바뀐다. 화면의 글 칸이 비었을 때 보이는 글은 「자리 문구」다 | 4장, [hbs_bench.md](../interfaces/hbs_bench.md) |
+| 체크섬 | checksum | 프레임이나 이미지 레코드의 바이트에서 계산해 덧붙이는 검사 값(`crc16_modbus`, RSP 패킷, 16진 이미지 레코드). 내용의 지문인 다이제스트와 다른 것이다 | [hbs_bench.md](../interfaces/hbs_bench.md), [hbs_files.md](../interfaces/hbs_files.md) |
+| 타깃 배치 | target layout | 디버거 팩이 타깃을 드라이버 쪽에서 적은 TOML 파일(판 번호와 표). 디버거 드라이버가 읽는다 | [hbs_files.md](../interfaces/hbs_files.md), [hbs_driver_gdb.md](../interfaces/hbs_driver_gdb.md) |
 | 접속점 | connection point, `transports` | 바이트가 오가는 물리 통로 하나. 접속점마다 어댑터 프로세스가 하나다 | 2장 |
 | 어댑터 | adapter | 접속점을 맡는 드라이버 프로세스. 장비 프로토콜을 말한다 | 4장 |
 | 장비 인스턴스 | `[device.<이름>]`, `instance` | 사용자가 가진 장비 하나: 이름, 드라이버, 주소, 설정, 기대 신원 | 2장 |
@@ -115,6 +118,7 @@
 | 종료 정책 | `Cooperative`, `OwnedTree`, `SafeOnEof` | 자식 프로세스를 띄울 때 정하는 종료 방식 | 7장, [hbs_rpc.md](../interfaces/hbs_rpc.md) |
 | 장비 잠금 | device lock | PC 단위로 장비 하나를 한 엔진이 소유하게 하는 잠금 | 7장 |
 | 통전 기록부 | energization ledger | 전원을 넣기 전에 의도를 적고 안전이 확인되면 지우는 PC 단위 기록 | 7장 |
+| 통전 의도 | energize intention, `IntentKind::Energize` | 통전 기록부의 항목 하나. 전원을 넣기 전에 채널마다 복구 계획과 함께 적고, 안전이 확인되면 지운다 | 7장, [hbs_machine_store.md](../interfaces/hbs_machine_store.md) |
 | 끝 상태표 | end-state table | 실행마다 남는 채널별 끝 상태 | 7장 |
 | 사전 점검 | preflight | 역할, 단위, 한계, 이미지, 그룹을 풀고 통신은 열지 않는 검사 | 7장 |
 | 정적 검사 | static check, `hbs check` | 텍스트, 레지스트리, DUT 프로필과 벤치의 세 층 검사 | 5장, 6.10절 |
@@ -125,6 +129,8 @@
 | 탐침 | `hbs probe` | 실장비에서 드라이버의 가정을 확인하는 실행. 읽기 전용 탐침과 동작 탐침이 있다 | 4장, 12장 |
 | 적합성 시험 | conformance, `hbs pack test` | 장비 없이 드라이버와 팩을 시험하는 벡터 묶음 | 4장 |
 | 팩 허용 | `hbs pack enable` | 사람이 이 PC에서 팩을 돌려도 된다고 확인하는 일. 내용 해시에 고정된다 | 4장 |
+| 허용 키 | trust key | PC 저장소의 팩 허용 기록 하나의 키(팩 id, 판, 자리). 한 키에 기록은 하나다 | [hbs_machine_store.md](../interfaces/hbs_machine_store.md) |
+| 준비 폴더 | staging folder | 팩 아카이브를 설치할 때 풀어 놓는 임시 폴더. 설치가 끝나거나 실패하면 지운다 | 4장, [hbs_files.md](../interfaces/hbs_files.md) |
 | 안전 관문 | safety gate | 통과 전에는 실장비 연결과 무장이 꺼져 있는 시험 묶음 | 12장 |
 | AI 조작 | operation, `hbs_wire::operate::Operation` | AI 에이전트가 시키는 앱의 동작 하나. 사람의 명령과 같은 길, 같은 가용성 검사, 같은 가드를 지난다 | 9장, [ADR 0045](../adr/0045-ai-agent-operates-the-app.md) |
 | 조작 등급 | `Grade`: look, change, run, bench, safe_side | 조회, 바꿈, 실행, 벤치, 안전 쪽. 바꿈·실행·벤치는 승인을 받는다. 사람만의 동작에는 조작이 없다 | 9장, 계약 59 |
@@ -319,6 +325,7 @@
 | 무인 실행 허가 | 무인 허가 | 팔레트 명령 `벤치: 무인 실행 허가`, 벤치 패널, `hbs permit list`의 글, `ux.md`와 설명서가 이 꼴이다(제품의 글에서 약 9 대 5). 무엇을 허가하는지가 이름에 있다. 개념의 이름 「허가」(2장)는 그대로다 |
 | PC 저장소, PC 저장소 폴더 | 장비 저장 폴더 | 2장의 낱말이 PC 저장소다. 이 제품에서 「장비」는 계측 장비라서 다른 것으로 읽힌다 |
 | 해석기 | 파서 | `ux.md`와 설계의 낱말이 해석기다. 원문 표지의 낸 쪽 이름도 이것이다(`해석기 원문`) |
+| 자리표시 | 자리표시자 | 기술 파일 템플릿의 `{이름}`을 부르는 낱말이 자리표시다(1장). 제품의 글에서 다섯 대 하나다. 화면의 글 칸이 비었을 때 보이는 글은 다른 것이라 「자리 문구」다 |
 
 ### 7.3 금지 이형: 영어
 

@@ -617,95 +617,95 @@ impl EditorError {
             Self::Overlap => lang
                 .label(
                     "Edits overlap or are out of order",
-                    "편집 범위가 겹치거나 차례대로 있지 않습니다",
+                    "편집 범위가 겹치거나 차례대로 있지 않음",
                 )
                 .into(),
             Self::InvalidMatch { index } => crate::ui_format!(
                 lang,
                 "Invalid match range {index}",
-                "일치 범위 {index}: 비었거나 글 밖에 있거나 문자를 나눕니다"
+                "일치 범위 {index}: 비었거나 글 밖에 있거나 문자를 나눔"
             ),
             Self::PositionOutOfRange => lang
                 .label(
                     "Position is outside the text or splits a character",
-                    "위치가 글의 캐럿 자리가 아닙니다",
+                    "위치가 글의 캐럿 자리가 아님",
                 )
                 .into(),
             // Words for the reader, not the kit's own (FR-UXA-34).
             Self::Stale => lang
                 .label(
                     "The text changed before this was done; nothing changed",
-                    "글이 그사이 바뀌어 아무것도 바꾸지 않았습니다",
+                    "글이 그사이 바뀌어 아무것도 바꾸지 않음",
                 )
                 .into(),
             Self::Options => lang
                 .label(
                     "Invalid indentation or comment prefix",
-                    "들여쓰기 폭이나 주석 글머리가 올바르지 않습니다",
+                    "들여쓰기 폭이나 주석 글머리가 올바르지 않음",
                 )
                 .into(),
             Self::NoCommentPrefix => lang
                 .label(
                     "No comment prefix is set",
-                    "주석 글머리가 없어 주석을 켜고 끌 수 없습니다",
+                    "주석 글머리가 없어 주석을 켜고 끌 수 없음",
                 )
                 .into(),
             Self::Refused => lang
                 .label(
                     "The document did not take the edit",
-                    "문서가 이 편집을 받지 않았습니다",
+                    "문서가 이 편집을 받지 않음",
                 )
                 .into(),
             Self::SourceChanged => lang
                 .label(
                     "Composition ended because the document changed",
-                    "글이 바뀌어 조합 중인 글자를 버렸습니다",
+                    "글이 바뀌어 조합 중인 글자를 버림",
                 )
                 .into(),
             Self::TooManyMatches => crate::ui_format!(
                 lang,
                 "More than {FIND_MATCHES_MAX} matches",
-                "일치 범위가 {FIND_MATCHES_MAX}개를 넘습니다"
+                "일치 범위가 {FIND_MATCHES_MAX}개를 넘음"
             ),
             Self::ClipboardNul => lang
                 .label(
                     "The Windows clipboard cannot store U+0000",
-                    "U+0000이 든 글은 클립보드에 넣을 수 없습니다",
+                    "U+0000이 든 글은 클립보드에 넣을 수 없음",
                 )
                 .into(),
             Self::InvalidSpan { index } => crate::ui_format!(
                 lang,
                 "Invalid token range {index}",
-                "토큰 범위 {index}: 비었거나 글 밖에 있거나 문자를 나누거나 앞 범위와 겹칩니다"
+                "토큰 범위 {index}: 비었거나 글 밖에 있거나 문자를 나누거나 앞 범위와 겹침"
             ),
             Self::InvalidMark { index } => crate::ui_format!(
                 lang,
                 "Invalid mark range {index}",
-                "표시 {index}: 뒤집혔거나 글 밖에 있거나 문자를 나누거나 차례대로 있지 않습니다"
+                "표시 {index}: 뒤집혔거나 글 밖에 있거나 문자를 나누거나 차례대로 있지 않음"
             ),
             Self::TooManySpans => crate::ui_format!(
                 lang,
                 "More than {DECORATION_SPANS_MAX} decorations",
-                "장식이 {DECORATION_SPANS_MAX}개를 넘습니다"
+                "장식이 {DECORATION_SPANS_MAX}개를 넘음"
             ),
             Self::TooManyItems => crate::ui_format!(
                 lang,
                 "More than {MENU_ITEMS_MAX} menu items",
-                "메뉴 항목이 {MENU_ITEMS_MAX}개를 넘습니다"
+                "메뉴 항목이 {MENU_ITEMS_MAX}개를 넘음"
             ),
             Self::EmptyMenu => lang
-                .label("The menu has no items", "메뉴에 항목이 없습니다")
+                .label("The menu has no items", "메뉴에 항목이 없음")
                 .into(),
             Self::MenuAnchor => lang
                 .label(
                     "The menu anchor is outside the text or splits a character",
-                    "메뉴의 자리가 글의 캐럿 자리가 아닙니다",
+                    "메뉴의 자리가 글의 캐럿 자리가 아님",
                 )
                 .into(),
             Self::NoFixUnderCaret => lang
                 .label(
                     "No fix is available at the caret",
-                    "캐럿 아래에 고칠 수 있는 진단이 없습니다",
+                    "캐럿 아래에 고칠 수 있는 진단이 없음",
                 )
                 .into(),
         }

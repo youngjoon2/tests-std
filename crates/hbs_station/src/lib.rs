@@ -456,11 +456,11 @@ mod engine_words {
         };
         assert_eq!(
             fault.description_with(Language::English, Places::Shown(&placed)),
-            "Code 106 · Invalid request · Engine detail · STORE: EXAMPLE system text · Reason · hbs: BENCH: invalid TOML: EXAMPLE"
+            "Code 106 · Invalid request · Engine raw text: STORE: EXAMPLE system text · Reason · hbs: BENCH: invalid TOML: EXAMPLE"
         );
         assert_eq!(
             started.message_with_paths(Language::Korean, &placed),
-            "엔진을 띄울 수 없음: PROGRAM: 코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · STORE: EXAMPLE system text · 이유 · hbs: BENCH: TOML이 아니다: EXAMPLE"
+            "엔진을 띄울 수 없음: PROGRAM: 코드 106 · 요청이 올바르지 않음 · 엔진 원문: STORE: EXAMPLE system text · 이유 · hbs: BENCH: TOML이 아니다: EXAMPLE"
         );
         for lang in Language::ALL {
             for screen in [fault.description_in(lang), started.message_in(lang)] {

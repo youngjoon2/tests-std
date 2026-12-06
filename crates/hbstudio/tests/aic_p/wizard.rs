@@ -103,7 +103,7 @@ async fn the_wizard_opens_with_its_first_fields_and_its_close_does_not_perform(
             super::click(&mut o, "new-project-apply-limit");
         }
         super::click(&mut o, "new-project-next");
-        let message = wizard.read_with(&o.h.cx, |w, _| w.message().to_owned());
+        let message = wizard.read_with(&o.h.cx, |w, cx| w.message(cx).to_owned());
         assert_eq!(
             wizard.read_with(&o.h.cx, |w, _| w.step()),
             next,

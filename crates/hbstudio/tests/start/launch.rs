@@ -198,7 +198,7 @@ fn a_rejected_ui_state_file_opens_the_default_layout_and_is_one_notice(cx: &mut 
     assert_eq!(*level, NoticeLevel::Error);
     assert!(text.starts_with("화면 상태 파일을 쓰지 않음: "), "{text}");
     assert!(
-        text.ends_with(&format!(": {}(으)로 옮김", kept.display())),
+        text.ends_with(&format!(": 옮긴 자리 {}", kept.display())),
         "{text}"
     );
     assert_eq!(

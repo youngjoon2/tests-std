@@ -138,7 +138,7 @@ pub(crate) fn effects(lang: hbs_ui::UiLanguage, effects: &hbs_catalog::Effects) 
         Effects::NotDerivable { lines } => hbs_ui::ui_format!(
             lang,
             "Unresolved · Line {}",
-            "풀리지 않음 · 줄 {}",
+            "풀리지 않음 · {}줄",
             lines
                 .iter()
                 .map(ToString::to_string)

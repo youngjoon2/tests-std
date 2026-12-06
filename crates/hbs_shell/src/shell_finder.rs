@@ -707,7 +707,7 @@ mod tests {
 
     #[test]
     fn a_cut_list_has_its_last_row_whatever_matched_and_after_the_count() {
-        let cut = OneLine::new("폴더의 항목이 너무 많아 일부만 훑었습니다").unwrap();
+        let cut = OneLine::new("폴더의 항목이 너무 많아 일부만 훑음").unwrap();
         let items = many(FINDER_RESULTS_MAX + 1);
         // Nothing matches: the row is there, so the list never says that nothing matches.
         let rows = finder_rows(&items, "xyz", Some(&cut), UiLanguage::Korean);

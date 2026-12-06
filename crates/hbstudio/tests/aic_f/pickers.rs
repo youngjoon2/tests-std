@@ -59,7 +59,7 @@ async fn the_pickers_files_are_read_as_the_engine_reads_them(cx: &mut TestAppCon
     // by its path from the project, the system's text of its open as the system writes it.
     let system = std::io::Error::from_raw_os_error(2).to_string();
     let [en, ko] = [
-        format!("missing.dut.toml · OS message: {system}"),
+        format!("missing.dut.toml · OS raw text: {system}"),
         format!("missing.dut.toml · 운영체제 원문: {system}"),
     ];
     let expected = hand_raw(

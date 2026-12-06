@@ -20,6 +20,18 @@ fn word<T>(
         Known::Unrecognized(raw) => Cow::Owned(unknown(lang, raw)),
     }
 }
+/// The raw marker the value of an evidence kind stands under (`ux.md` 13.1: a table's column
+/// head is the marker): the device's reply at open and its identity text are the device's
+/// words; what the driver sent at open is shown as sent, its sender not named. `None` for a
+/// value the product made or a named place.
+fn raw_source(k: &K) -> Option<hbs_schema::language::RawSource> {
+    use hbs_schema::language::RawSource;
+    match k {
+        K::OpenSent => Some(RawSource::Unnamed),
+        K::OpenReceived | K::IdentityRaw => Some(RawSource::Device),
+        _ => None,
+    }
+}
 fn kind(lang: hbs_ui::UiLanguage, k: &K) -> &'static str {
     match k {
         K::BenchName => lang.label("Bench", "벤치"),
@@ -43,11 +55,11 @@ fn kind(lang: hbs_ui::UiLanguage, k: &K) -> &'static str {
         K::Address => lang.label("Address", "주소"),
         K::IdentityField => lang.label("Device identity", "장비 신원"),
         K::Wiring => lang.label("Wiring", "배선"),
-        K::OpenSent => lang.label("Raw output sent at open", "열 때 보낸 원문"),
-        K::OpenReceived => lang.label("Raw input received at open", "열 때 받은 원문"),
+        K::OpenSent => lang.label("Sent at open", "열 때 보낸 글"),
+        K::OpenReceived => lang.label("Received at open", "열 때 받은 글"),
         K::ControlLine => lang.label("Serial control lines", "시리얼 제어선"),
         K::Groups => lang.label("Capability group", "능력 그룹"),
-        K::IdentityRaw => lang.label("Raw identity", "신원 원문"),
+        K::IdentityRaw => lang.label("Identity reply", "신원 응답"),
         K::ProtectionReadback => lang.label("Protection readback", "보호 되읽기"),
         K::RatingMin => lang.label("Rated minimum", "정격 하한"),
         K::RatingMax => lang.label("Rated maximum", "정격 상한"),
@@ -79,7 +91,7 @@ fn kind(lang: hbs_ui::UiLanguage, k: &K) -> &'static str {
         K::SafeTarget => lang.label("Safety target", "안전 목표"),
         K::DelayMs => lang.label("Safety delay", "안전 지연"),
         K::GraceMs => lang.label("Safety confirmation deadline", "안전 확인 기한"),
-        K::ConnectionFact => lang.label("Endpoint", "접속점"),
+        K::ConnectionFact => lang.label("Connection point", "접속점"),
         K::DeviceFact => lang.label("Device", "장비"),
         K::ChannelFact => lang.label("Channel", "채널"),
         K::FirstExchangeFailure => lang.label("First exchange failed", "첫 교환 실패"),
@@ -253,6 +265,11 @@ pub(super) fn describe(
         title.push(v.clone());
     }
     title.push(word(lang, &e.kind, |v| kind(lang, v)).into_owned());
+    if let Known::Known(k) = &e.kind
+        && let Some(raw) = raw_source(k)
+    {
+        title.push(raw.word().label_with(lang.labels()).to_owned());
+    }
     if let Some(name) = &e.subject.name {
         title.push(name.clone());
     }

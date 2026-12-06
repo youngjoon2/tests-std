@@ -187,10 +187,19 @@ pub(crate) fn clock(lang: hbs_ui::UiLanguage, c: ClockName) -> &'static str {
         ClockName::Adapter => lang.label("Adapter", "어댑터"),
     }
 }
-pub(crate) fn detail(d: &Detail) -> String {
-    d.text
-        .as_ref()
-        .map_or_else(|| d.kind.clone(), |t| format!("{} · {t}", d.kind))
+/// A record's detail: its spelling, then its text, the engine side's words as the record holds
+/// them, after the engine's raw marker (`ux.md` 13.1, the named limit; review I4).
+pub(crate) fn detail(lang: hbs_ui::UiLanguage, d: &Detail) -> String {
+    d.text.as_ref().map_or_else(
+        || d.kind.clone(),
+        |t| {
+            format!(
+                "{} · {}",
+                d.kind,
+                hbs_schema::language::RawSource::Engine.marked_in(crate::model_language(lang), t)
+            )
+        },
+    )
 }
 pub(crate) fn capability(c: &Capability) -> &str {
     match c {
@@ -444,14 +453,16 @@ pub(crate) fn manual(
         .collect::<Vec<_>>()
         .join(", ");
     let outcome = match &m.outcome {
-        ManualOutcome::Requested => lang.label("Requested", "요청").into(),
+        ManualOutcome::Requested => hbs_schema::language::StatusWord::Requested
+            .label_with(lang.labels())
+            .into(),
         ManualOutcome::Issued { outcome, detail: d } => d.as_ref().map_or_else(
             || hbs_ui::debug_display::manual_outcome_in(lang, outcome.as_str()),
             |d| {
                 format!(
                     "{} · {}",
                     hbs_ui::debug_display::manual_outcome_in(lang, outcome.as_str()),
-                    detail(d)
+                    detail(lang, d)
                 )
             },
         ),
@@ -711,7 +722,7 @@ pub(crate) fn run_context(
                 )
             }
             hbs_record::PackItem::NotRead { place } => HeaderFact::new(
-                lang.label("Pack place", "팩 자리"),
+                lang.label("Pack location", "팩 자리"),
                 hbs_ui::ui_format!(lang, "{} · Not read", "{} · 읽지 않음", place.as_str()),
                 Icon::Info,
             ),
@@ -854,7 +865,13 @@ pub(crate) fn refusal(lang: hbs_ui::UiLanguage, e: &hbs_record::RefusalError) ->
             "끝점이 알리지 않은 그룹 · {}",
             group.as_str()
         ),
-        other => format!("{} · {other:?}", other.as_str()),
+        // A refusal this version does not know: its recorded spelling and the one form of
+        // `ux.md` 3 (`이 버전이 모르는 값 {Debug}`, the `Debug` exception of `ux.md` 13.2).
+        other => format!(
+            "{} · {} {other:?}",
+            other.as_str(),
+            hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
+        ),
     }
 }
 /// How many bytes of a torn record line its row shows. The line can be as long as a record line
@@ -878,22 +895,18 @@ pub(crate) fn torn_line(lang: hbs_ui::UiLanguage, line: &hbs_runs::TornRecordLin
             .join(" "),
     };
     let bytes = if shown.len() < line.raw.len() {
-        hbs_ui::ui_format!(
-            lang,
-            "first {} bytes · {text}",
-            "처음 {}바이트 · {text}",
-            shown.len()
-        )
+        let first = crate::bytes_text(lang, shown.len() as u64);
+        hbs_ui::ui_format!(lang, "first {first} · {text}", "처음 {first} · {text}")
     } else {
         text
     };
     hbs_ui::ui_format!(
         lang,
-        "Torn last line · {} · line {} · {} bytes · {bytes}",
-        "찢긴 마지막 줄 · {} · {}행 · {}바이트 · {bytes}",
+        "Torn last line · {} · line {} · {} · {bytes}",
+        "찢긴 마지막 줄 · {} · {}행 · {} · {bytes}",
         line.path.display(),
         line.number,
-        line.raw.len()
+        crate::bytes_text(lang, line.raw.len() as u64)
     )
 }
 /// `text` with its control characters written as `\u{…}`, so a row stays one line.
@@ -987,7 +1000,7 @@ pub(crate) fn problem(lang: hbs_ui::UiLanguage, p: &hbs_runs::RecordedProblem) -
                 "노드 오류 · {}줄 · {} · {} · 기록 · 사건 {number} · {}",
                 event.step.line,
                 event.phase.as_str(),
-                detail(&event.cause),
+                detail(lang, &event.cause),
                 source(lang, *s)
             );
             if let Some(v) = &event.value {

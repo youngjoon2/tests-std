@@ -79,7 +79,7 @@ impl<E: Clone + 'static> Seen<E> {
 /// `escape` chooses.
 pub(crate) fn question(initial: usize, cancel: usize) -> ModalSpec {
     ModalSpec::new(
-        "디스크의 파일이 바뀌었습니다".into(),
+        "디스크의 파일이 바뀜".into(),
         "'가.hbt'이(가) 다른 프로그램에서 바뀌었습니다.".into(),
         None,
         ["다시 읽기", "덮어쓰기", "취소"]
@@ -357,7 +357,7 @@ fn no_match_shows_the_empty_text_and_a_cut_list_shows_its_last_row_instead(
     // The registrant's list is cut: whatever matched, the last row says so, and the list
     // never says that nothing matches.
     let mut cut = spec("test.finder", many(3));
-    cut.incomplete = Some(line("폴더의 항목이 너무 많아 일부만 훑었습니다"));
+    cut.incomplete = Some(line("폴더의 항목이 너무 많아 일부만 훑음"));
     let shell = h.shell.clone();
     let events = h.record::<Shell, FinderEvent>(&shell);
     let picker = show(&mut h, cut);
@@ -384,7 +384,7 @@ fn a_cut_list_draws_its_last_row_in_the_window_language(cx: &mut TestAppContext)
     let mut h = ShellHarness::new(cx, None, |_, _| {});
     let reason = [
         "Too many entries; only some are shown",
-        "항목이 너무 많아 일부만 보입니다",
+        "항목이 너무 많아 일부만 보임",
     ];
     let mut cut = spec("test.finder", many(3));
     cut.incomplete = Some(OneLine::bilingual(reason[0], reason[1]).unwrap());
@@ -437,7 +437,7 @@ fn more_matches_than_the_bound_give_two_hundred_rows_then_the_last_row(cx: &mut 
     }
     // With a cut list as well: the count row, then the cut row.
     let mut cut = spec("test.finder", many(FINDER_RESULTS_MAX + 1));
-    cut.incomplete = Some(line("일부만 훑었습니다"));
+    cut.incomplete = Some(line("일부만 훑음"));
     let picker = show(&mut h, cut);
     scroll_to_end(&mut h, &picker);
     let rows = listed(&mut h, &picker);
@@ -543,7 +543,7 @@ fn a_pending_list_says_searching_whatever_the_query_until_the_list_comes(cx: &mu
     let mut h = ShellHarness::new(cx, None, |_, _| {});
     let mut pending = spec("test.finder", Vec::new());
     pending.pending = true;
-    pending.incomplete = Some(line("일부만 훑었습니다"));
+    pending.incomplete = Some(line("일부만 훑음"));
     let picker = show(&mut h, pending);
     assert_eq!(content(&mut h, &picker), PickerContent::Searching);
     // A query: still searching, neither the empty text nor a last row.

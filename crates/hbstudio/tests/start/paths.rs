@@ -139,8 +139,7 @@ fn both_system_path_windows_require_the_connected_bench_warning_and_default_to_c
                     .clone()
             });
             assert!(
-                spec.message().contains("Ctrl+Shift+F12")
-                    && spec.message().contains("쓸 수 없습니다")
+                spec.message().contains("Ctrl+Shift+F12") && spec.message().contains("쓸 수 없다")
             );
             assert_eq!(spec.choices()[spec.initial()].as_ref(), "취소");
             assert_eq!(spec.initial(), spec.cancel());

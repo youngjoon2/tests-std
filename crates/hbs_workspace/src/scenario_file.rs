@@ -57,7 +57,7 @@ impl FileError {
             Self::LetterCase { found } => hbs_schema::human_format!(
                 lang,
                 "Not a test file: the extension {found} is not lowercase .hbt or .csv",
-                "테스트 파일이 아님: 확장자 {found}는 소문자 .hbt나 .csv가 아님"
+                "테스트 파일이 아님: 소문자 .hbt나 .csv가 아닌 확장자 {found}"
             ),
             Self::Read(e) => e.message_with_paths(lang, show),
             Self::Text(hbs_text::TextError::InvalidUtf8 { valid_up_to, .. }) => {

@@ -21,9 +21,9 @@ pub(super) fn store_reason_with_paths(
     match error {
         hbs_run_store::StoreError::MissingLf { number, raw } => {
             hbs_schema::human_text!(
-                "Line {number} · missing final LF · {} bytes",
-                "{number}행 · 끝 LF 없음 · {}바이트",
-                raw.len()
+                |lang| "Line {number} · missing final LF · {}",
+                "{number}행 · 끝 LF 없음 · {}",
+                hbs_schema::byte_size(lang, raw.len() as u64)
             )
         }
         hbs_run_store::StoreError::LineTooLong { number, limit } => {
@@ -64,11 +64,17 @@ pub(super) fn store_reason_with_paths(
                 ),
             }
         }
+        // The store's detail is the system's text (`hbs_run_store::StoreError`): after its
+        // place, the OS raw marker (`ux.md` 13.1).
         hbs_run_store::StoreError::Create { path, detail }
         | hbs_run_store::StoreError::Read { path, detail }
         | hbs_run_store::StoreError::Write { path, detail } => {
             hbs_schema::language::LocalizedText::render(|lang| {
-                format!("{} · {detail}", show(path, lang))
+                format!(
+                    "{} · {}",
+                    show(path, lang),
+                    hbs_schema::language::RawSource::Os.marked_in(lang, detail)
+                )
             })
         }
         hbs_run_store::StoreError::TooManyLines { path, limit } => {
@@ -112,7 +118,7 @@ pub(super) fn store_reason_with_paths(
         ),
         hbs_run_store::StoreError::DigestMismatch { expected, actual } => hbs_schema::human_text!(
             "Input digest mismatch · {} · {}",
-            "입력 해시가 다름 · {} · {}",
+            "입력 다이제스트가 다름 · {} · {}",
             expected.as_str(),
             actual.as_str()
         ),
@@ -174,7 +180,7 @@ fn attachment(folder: &Path, n: u64, source: Source, resource: &ResourceEvent) -
     } else if path != Some(expected_path.as_str()) {
         issues.push(hbs_schema::human_text!(
             "Recorded attachment path differs from handle path {expected_path}",
-            "기록의 첨부 경로가 핸들의 경로 {expected_path}와 다름"
+            "기록의 첨부 경로가 핸들의 경로 {expected_path}에 맞지 않음"
         ));
     } else {
         match hbs_run_store::read_attachment_lines(folder, &resource.handle) {
@@ -529,7 +535,10 @@ fn history_reason(
 ) -> hbs_schema::language::LocalizedText {
     match error {
         hbs_run_store::StoreError::Read { path, detail } if path.as_path() == out => {
-            hbs_schema::language::LocalizedText::same(detail.clone())
+            hbs_schema::language::LocalizedText::raw_marked(
+                hbs_schema::language::RawSource::Os,
+                detail,
+            )
         }
         other => store_reason_with_paths(other, &|p, lang| record_member(out, p, lang)),
     }
@@ -673,16 +682,16 @@ mod history_failure {
         let EntryState::Unreadable(ResultsError::Read { detail, .. }) = &row.state else {
             panic!("{:?}", row.state);
         };
-        assert_eq!(detail.english, "record · EXAMPLE system");
-        assert_eq!(detail.korean, "기록 · EXAMPLE system");
+        assert_eq!(detail.english, "record · OS raw text: EXAMPLE system");
+        assert_eq!(detail.korean, "기록 · 운영체제 원문: EXAMPLE system");
         let below = store_reason_with_paths(&read(&folder.join("run.jsonl")), &|p, lang| {
             record_member(folder, p, lang)
         });
-        assert_eq!(below.english, "run.jsonl · EXAMPLE system");
-        assert_eq!(below.korean, "run.jsonl · EXAMPLE system");
+        assert_eq!(below.english, "run.jsonl · OS raw text: EXAMPLE system");
+        assert_eq!(below.korean, "run.jsonl · 운영체제 원문: EXAMPLE system");
         let outside = store_reason_with_paths(&read(Path::new(r"C:\EXAMPLE\other")), &|p, lang| {
             record_member(folder, p, lang)
         });
-        assert_eq!(outside.korean, "기록 · EXAMPLE system");
+        assert_eq!(outside.korean, "기록 · 운영체제 원문: EXAMPLE system");
     }
 }

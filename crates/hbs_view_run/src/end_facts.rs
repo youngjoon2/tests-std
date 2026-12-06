@@ -216,7 +216,7 @@ fn bounded(
     }
 }
 
-/// The file of a recorded line, by the record's inputs, and its line: `two.hbt · 줄 12`. A file
+/// The file of a recorded line, by the record's inputs, and its line: `two.hbt · 12줄`. A file
 /// the record does not settle is `파일 알 수 없음`.
 fn place(lang: hbs_ui::UiLanguage, record: &RunResults, step: &StepRef) -> String {
     let file = record.input_path(&step.input).map(|path| {

@@ -36,7 +36,7 @@ fn without_a_chosen_card_the_move_buttons_say_why(cx: &mut TestAppContext) {
     let _subscription = h.cx.update(|_, cx| {
         cx.subscribe(&h.view, move |_, event: &StepsEvent, _| {
             let StepsEvent::Notice(text) = event;
-            sink.borrow_mut().push(text.to_string());
+            sink.borrow_mut().push(text.korean.clone());
         })
     });
     let Some(bounds) = h.cx.debug_bounds("move-up-icon") else {
@@ -77,5 +77,50 @@ fn a_row_inside_a_step_chooses_the_step(cx: &mut TestAppContext) {
     h.draw();
     assert_eq!(h.frame(|view, cx| view.frame(cx).card), Some(lines[1].id));
     assert!(h.cx.debug_bounds("steps-chosen-card").is_some());
+    h.finish();
+}
+
+/// The notice of a move button pressed without a chosen card stays the panel's message line
+/// after the window's language changes, and is then said in the new language (review I9,
+/// ACC-7.25). Catches the notice kept as the text of the language of the moment it came, and
+/// the language observer's remaking of the cards wiping it with the analysis state.
+#[gpui::test]
+fn the_notice_of_a_move_without_a_card_is_said_again_in_the_new_language(cx: &mut TestAppContext) {
+    let mut h = open(cx, b"test Keys\n  wait 1 s\n  wait 2 s\n");
+    let before = h.snapshot();
+    publish(
+        &mut h,
+        only(vec![
+            wait(&before.text.lines()[1], 1_000_000_000),
+            wait(&before.text.lines()[2], 2_000_000_000),
+        ]),
+    );
+    let Some(bounds) = h.cx.debug_bounds("move-up-icon") else {
+        panic!("no move-up button");
+    };
+    h.cx.simulate_click(bounds.center(), Modifiers::none());
+    h.draw();
+    let message = |h: &mut crate::support::Harness<hbs_view_steps::StepsView>| {
+        h.frame(|view, cx| view.frame(cx).message.map(|m| m.to_string()))
+    };
+    assert_eq!(
+        message(&mut h).as_deref(),
+        Some("쓸 수 없음(고른 카드 없음)")
+    );
+    let appearance = h.appearance.clone();
+    h.cx.update(|_, cx| {
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx))
+    });
+    h.draw();
+    assert_eq!(
+        message(&mut h).as_deref(),
+        Some("Unavailable (no card chosen)")
+    );
+    let painted = |h: &mut crate::support::Harness<hbs_view_steps::StepsView>, text: &str| {
+        h.cx.debug_bounds(Box::leak(hbs_ui::text_selector(text).into_boxed_str()))
+            .is_some()
+    };
+    assert!(painted(&mut h, "Unavailable (no card chosen)"));
+    assert!(!painted(&mut h, "쓸 수 없음(고른 카드 없음)"));
     h.finish();
 }

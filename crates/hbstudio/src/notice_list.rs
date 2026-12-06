@@ -4,8 +4,8 @@
 //! a next action offers it. The head says how many notices the log keeps, its bound
 //! [`NOTICES_MAX`] and how many it dropped, so the list never looks whole when it is not.
 //!
-//! A dialog on the shell's overlay layer. Its rows are made once when it opens (not in
-//! `render`) and drawn as a virtual list of fixed-height rows.
+//! A dialog on the shell's overlay layer. Its rows are made when it opens and again when the
+//! language changes (not in `render`), and drawn as a virtual list of fixed-height rows.
 
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
@@ -41,6 +41,8 @@ pub enum NoticeListEvent {
 /// The notice list's view.
 pub struct NoticeList {
     look: Entity<UiAppearance>,
+    /// The language of the rows.
+    lang: hbs_ui::UiLanguage,
     notices: Vec<Notice>,
     rows: Vec<NoticeRow>,
     kept: usize,
@@ -62,30 +64,21 @@ impl Focusable for NoticeList {
 impl NoticeList {
     /// The list of what `log` keeps now, newest first.
     pub fn new(log: &NoticeLog, look: Entity<UiAppearance>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&look, |_, _, cx| cx.notify()).detach();
+        // A language change words the rows again (review I9): a notice made in both languages
+        // reads in the new one; none of the language before stays.
+        cx.observe(&look, |list, look, cx| {
+            let lang = look.read(cx).snapshot().language;
+            if lang != list.lang {
+                list.lang = lang;
+                list.rows = rows_in(&list.notices, lang);
+            }
+            cx.notify()
+        })
+        .detach();
+        let lang = look.read(cx).snapshot().language;
         let mut notices: Vec<Notice> = log.notices().map(|(n, _)| n.clone()).collect();
         notices.reverse();
-        let mut rows = Vec::new();
-        for (index, notice) in notices.iter().enumerate() {
-            let mut lines = notice.lines().peekable();
-            // An empty text is still one row: the notice is not dropped from the list.
-            if lines.peek().is_none() {
-                rows.push(NoticeRow {
-                    notice: index,
-                    line: 0,
-                    text: SharedString::default(),
-                    level: notice.level,
-                });
-            }
-            for (line, text) in lines.enumerate() {
-                rows.push(NoticeRow {
-                    notice: index,
-                    line,
-                    text: text.to_owned().into(),
-                    level: notice.level,
-                });
-            }
-        }
+        let rows = rows_in(&notices, lang);
         let handles = |cx: &mut Context<Self>| {
             (0..notices.len())
                 .map(|_| hbs_ui::focus_handle(0, cx))
@@ -93,6 +86,7 @@ impl NoticeList {
         };
         Self {
             look,
+            lang,
             kept: notices.len(),
             dropped: log.dropped(),
             copy: handles(cx),
@@ -133,10 +127,11 @@ impl NoticeList {
         head
     }
 
-    /// Writes the whole text of the notice at `notice` (every line) to the clipboard.
+    /// Writes the whole text of the notice at `notice` (every line), in the language of the
+    /// rows, to the clipboard.
     pub fn copy(&self, notice: usize, cx: &mut App) {
         if let Some(notice) = self.notices.get(notice) {
-            hbs_ui::clipboard::write_text(notice.text.to_string(), cx);
+            hbs_ui::clipboard::write_text(notice.text_in(self.lang).to_string(), cx);
         }
     }
 
@@ -160,6 +155,32 @@ impl NoticeList {
             cx.stop_propagation();
         }
     }
+}
+
+/// One row per line of each notice of `notices` (newest first), in `lang`.
+fn rows_in(notices: &[Notice], lang: hbs_ui::UiLanguage) -> Vec<NoticeRow> {
+    let mut rows = Vec::new();
+    for (index, notice) in notices.iter().enumerate() {
+        let mut lines = notice.text_in(lang).lines().peekable();
+        // An empty text is still one row: the notice is not dropped from the list.
+        if lines.peek().is_none() {
+            rows.push(NoticeRow {
+                notice: index,
+                line: 0,
+                text: SharedString::default(),
+                level: notice.level,
+            });
+        }
+        for (line, text) in lines.enumerate() {
+            rows.push(NoticeRow {
+                notice: index,
+                line,
+                text: text.to_owned().into(),
+                level: notice.level,
+            });
+        }
+    }
+    rows
 }
 
 impl Render for NoticeList {

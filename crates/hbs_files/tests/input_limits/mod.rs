@@ -105,7 +105,7 @@ fn every_byte_boundary_reads_exact_bytes_and_one_more_refuses_before_decoding() 
 /// limit's words in the language asked for, after the file, and does not call them the system's
 /// message; the error of a read the system refused still names its words so. The words are
 /// written by hand. Catches the limit said in one language whatever the language asked for (the
-/// `Display`), its words named `운영체제 원문` / `OS message` (the error of before FU-LIM), the
+/// `Display`), its words named `운영체제 원문` / `OS raw text` (the error of before FU-LIM), the
 /// path left out, the two limits' words swapped, and the system's words no longer named.
 #[test]
 fn an_exceeded_limit_is_said_in_each_language_and_only_the_systems_words_are_named_so() {
@@ -152,7 +152,7 @@ fn an_exceeded_limit_is_said_in_each_language_and_only_the_systems_words_are_nam
     );
     assert_eq!(
         system.message_in(English),
-        r"C:\hbs-fixture\프로필\base.dut.toml · OS message: EXAMPLE system words"
+        r"C:\hbs-fixture\프로필\base.dut.toml · OS raw text: EXAMPLE system words"
     );
     // The chain carries the same words of its file.
     assert_eq!(

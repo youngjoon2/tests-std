@@ -23,7 +23,10 @@ pub const CHECKED_DISK: (&str, &str) = ("File on disk", "디스크의 파일");
 /// without one.
 pub fn project_header_in(lang: hbs_ui::UiLanguage, files: Option<usize>) -> String {
     match files {
-        Some(n) => hbs_ui::ui_format!(lang, "Project · {n} files", "프로젝트 · 파일 {n}개"),
+        Some(n) => {
+            let noun = hbs_ui::english_noun(n, "file", "files");
+            hbs_ui::ui_format!(lang, "Project · {n} {noun}", "프로젝트 · 파일 {n}개")
+        }
         None => lang.label(PROJECT.0, PROJECT.1).to_owned(),
     }
 }
@@ -98,9 +101,10 @@ pub fn checked_text_in(lang: hbs_ui::UiLanguage, source: CheckedText) -> &'stati
 
 /// The note of the files past the count bound: the bound and how many were not checked.
 pub fn over_limit_text_in(lang: hbs_ui::UiLanguage, limit: usize, left: usize) -> String {
+    let noun = hbs_ui::english_noun(left, "file", "files");
     hbs_ui::ui_format!(
         lang,
-        "More test files than the limit of {limit}: {left} files not checked",
+        "More test files than the limit of {limit}: {left} {noun} not checked",
         "테스트 파일이 상한 {limit}개를 넘음: 검사하지 않은 파일 {left}개"
     )
 }

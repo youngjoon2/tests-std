@@ -336,7 +336,7 @@ fn a_local_layer_is_named_first_and_a_refused_one_stops_the_check() {
     );
     assert_eq!(
         lines.last().copied(),
-        Some("hbs: bench local layer benches/desk.bench.local.toml: unavailable (1 problems)"),
+        Some("hbs: bench local layer benches/desk.bench.local.toml: unavailable (1 problem)"),
         "{err}"
     );
 

@@ -104,7 +104,7 @@ fn show(
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
         look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         let dialog = ApprovalDialog::open(station.clone(), mode, look.clone(), w, cx)
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|e| panic!("{e:?}"));
         // A fixed UTC clock: 2025-11-24 16:00:00 UTC.
         dialog.update(cx, |d, _| d.clock = || NOW);
         w.focus(&dialog.focus_handle(cx), cx);
@@ -206,7 +206,7 @@ fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_s
                     .unwrap();
                 assert!(
                     s.answer(1, cx)
-                        .is_err_and(|e| e.contains("만료 · 쓸 수 없음")),
+                        .is_err_and(|e| e.korean.contains("만료 · 쓸 수 없음")),
                     "{typed:?}"
                 );
             })
@@ -366,7 +366,7 @@ fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut 
     let (mut v, dialog, station, peer) = show(cx, ApprovalPurpose::Arm);
     for expected in [
         "소프트웨어는 비상 정지가 아니다.",
-        "호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다.",
+        "호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작한다.",
     ] {
         assert!(v.debug_bounds(expected).is_some(), "missing {expected}");
     }
@@ -412,7 +412,7 @@ fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut 
                 .read(cx)
                 .message
                 .as_ref()
-                .is_some_and(|m| m.contains("만료 · 쓸 수 없음"))
+                .is_some_and(|m| m.korean.contains("만료 · 쓸 수 없음"))
         )
     });
     v.simulate_keystrokes("tab");
@@ -479,7 +479,13 @@ fn the_current_tests_bundle_is_offered_and_fills_the_field_or_says_why_not(
     v.update(|_, cx| assert_eq!(d.read(cx).bundle.read(cx).value(), "c".repeat(64)));
     v.update(|_, cx| {
         d.update(cx, |s, cx| {
-            s.offer_test_bundle(Err("테스트 파일이 아님".into()), cx)
+            s.offer_test_bundle(
+                Err(LocalizedText {
+                    english: "Not a test file".into(),
+                    korean: "테스트 파일이 아님".into(),
+                }),
+                cx,
+            )
         })
     });
     v.run_until_parked();
@@ -604,4 +610,64 @@ fn the_arming_dialogs_address_and_identity_rows_say_their_layer() {
             "{label}: {shown:?}"
         );
     }
+}
+
+/// Review I9 (ACC-7.25): the permit dialog's refusal of a press, the reason of the expiry typed
+/// and the reason no current test's inputs are offered stay after the window's language changes
+/// and are drawn in the new language, the old words gone. Catches the dialog keeping any of the
+/// three as a string of the event's language again.
+#[gpui::test]
+fn the_permit_dialog_keeps_its_reasons_across_a_change_of_language(cx: &mut TestAppContext) {
+    let (mut v, d, _, peer) = show(cx, ApprovalPurpose::Permit);
+    v.update(|w, cx| {
+        d.update(cx, |s, cx| {
+            s.expiration
+                .update(cx, |i, cx| i.set_value("48", w, cx))
+                .unwrap();
+            s.bundle
+                .update(cx, |i, cx| i.set_value("zz", w, cx))
+                .unwrap();
+            s.choose(1, cx);
+            s.expiration
+                .update(cx, |i, cx| i.set_value("0", w, cx))
+                .unwrap();
+            s.offer_test_bundle(
+                Err(LocalizedText {
+                    english: "Not a test file".into(),
+                    korean: "테스트 파일이 아님".into(),
+                }),
+                cx,
+            );
+        })
+    });
+    redraw(&mut v);
+    let korean = [
+        "테스트 묶음 SHA-256 형식".to_owned(),
+        format!("만료 · 쓸 수 없음(1부터 {PERMIT_HOURS_MAX}까지의 정수 시간)"),
+        "지금 테스트의 입력 · 쓸 수 없음(테스트 파일이 아님)".to_owned(),
+    ];
+    let english = [
+        "Invalid test bundle SHA-256".to_owned(),
+        format!("Expiry · Unavailable (a whole number of hours from 1 to {PERMIT_HOURS_MAX})"),
+        "Current test's inputs · Unavailable (Not a test file)".to_owned(),
+    ];
+    let painted = |v: &mut VisualTestContext, text: &str| {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        v.debug_bounds(selector).is_some()
+    };
+    for text in &korean {
+        assert!(painted(&mut v, text), "{text}");
+    }
+    v.update(|_, cx| {
+        let look = d.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx));
+    });
+    redraw(&mut v);
+    for text in &english {
+        assert!(painted(&mut v, text), "{text}");
+    }
+    for text in &korean {
+        assert!(!painted(&mut v, text), "{text}");
+    }
+    assert!(peer.next_call().is_none());
 }

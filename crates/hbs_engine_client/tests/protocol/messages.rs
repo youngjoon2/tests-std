@@ -19,7 +19,7 @@ fn an_unobserved_end_and_a_remote_unknown_start_keep_different_causes() {
             reason: None,
         },
     };
-    let expected = "코드 102 · 결과 불명 · 엔진 원문 · 시작 뒤 응답을 잃음 · 엔진 세부 원문 · EXAMPLE session acknowledgement";
+    let expected = "코드 102 · 결과 불명 · 엔진 원문: 시작 뒤 응답을 잃음 · 엔진 원문: EXAMPLE session acknowledgement";
     assert_eq!(
         EngineEnd::Remote(remote.clone()).detail_in(Korean),
         expected
@@ -57,8 +57,8 @@ fn the_client_error_details_are_in_the_language_asked_for() {
         ),
         (
             ClientError::Remote(remote),
-            "Code 102 · Outcome unknown · Engine text · EXAMPLE engine text",
-            "코드 102 · 결과 불명 · 엔진 원문 · EXAMPLE engine text",
+            "Code 102 · Outcome unknown · Engine raw text: EXAMPLE engine text",
+            "코드 102 · 결과 불명 · 엔진 원문: EXAMPLE engine text",
         ),
         (
             ClientError::Ended(EngineEnd::Transport(hbs_rpc::EndReason::StdoutClosed)),
@@ -152,11 +152,11 @@ fn a_remote_refusal_shows_the_hosts_reason_in_the_language_asked_for() {
     let error = ClientError::Remote(remote);
     assert_eq!(
         error.detail_in(English),
-        "Code 106 · Invalid request · Engine detail · bench_request_refused · Reason · EXAMPLE pack: installed version conflicts"
+        "Code 106 · Invalid request · Engine raw text: bench_request_refused · Reason · EXAMPLE pack: installed version conflicts"
     );
     assert_eq!(
         error.detail_in(Korean),
-        "코드 106 · 요청이 올바르지 않음 · 엔진 세부 원문 · bench_request_refused · 이유 · EXAMPLE pack: 설치된 판과 충돌"
+        "코드 106 · 요청이 올바르지 않음 · 엔진 원문: bench_request_refused · 이유 · EXAMPLE pack: 설치된 판과 충돌"
     );
 }
 
@@ -285,7 +285,7 @@ fn the_host_locations_in_an_end_or_an_error_are_named_by_their_places() {
     let ends = [
         (
             EngineEnd::Remote(remote.clone()),
-            "Code 106 · Invalid request · Engine text · hbs: STORE: read: EXAMPLE system text · Engine detail · Machine(Io { file: \"STORE\" }) · Reason · hbs: STORE: read: EXAMPLE system text",
+            "Code 106 · Invalid request · Engine raw text: hbs: STORE: read: EXAMPLE system text · Engine raw text: Machine(Io { file: \"STORE\" }) · Reason · hbs: STORE: read: EXAMPLE system text",
         ),
         (
             EngineEnd::Protocol(ProtocolFault::Unexpected { raw: raw.clone() }),
@@ -324,7 +324,7 @@ fn the_host_locations_in_an_end_or_an_error_are_named_by_their_places() {
     }
     assert_eq!(
         ClientError::Remote(remote).detail_with(Korean, places),
-        "코드 106 · 요청이 올바르지 않음 · 엔진 원문 · hbs: STORE: read: EXAMPLE system text · 엔진 세부 원문 · Machine(Io { file: \"STORE\" }) · 이유 · hbs: STORE: 읽기: EXAMPLE system text"
+        "코드 106 · 요청이 올바르지 않음 · 엔진 원문: hbs: STORE: read: EXAMPLE system text · 엔진 원문: Machine(Io { file: \"STORE\" }) · 이유 · hbs: STORE: 읽기: EXAMPLE system text"
     );
     assert_eq!(
         ClientError::Launch(fault.clone()).detail_with(Korean, places),

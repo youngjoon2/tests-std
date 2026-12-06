@@ -88,14 +88,14 @@ pub fn verdict_text_in(lang: Language, verdict: Verdict) -> String {
 }
 
 /// The answer of a person line (FX-ASK2, record version 4) as a value the screens show: what the
-/// person answered (`예`, `아니오`, `확인`), or why no answer came, in ux 3's fixed words
+/// person answered (`예`, `아니요`, `확인`), or why no answer came, in ux 3's fixed words
 /// (`운영자 없음`, `운영자 응답 시간 넘김`). The answers are labels (the names of the buttons the
 /// person pressed), not state words.
 pub fn person_answer_text_in(lang: Language, answer: hbs_record::OperatorAnswer) -> &'static str {
     use hbs_record::OperatorAnswer as A;
     match answer {
         A::Yes => lang.label("Yes", "예"),
-        A::No => lang.label("No", "아니오"),
+        A::No => lang.label("No", "아니요"),
         A::Confirmed => lang.label("Confirm", "확인"),
         A::NoOperator => W::NoOperator.text(lang),
         A::Timeout => W::OperatorDidNotAnswerInTime.text(lang),
@@ -127,7 +127,7 @@ pub fn not_run_text_in(lang: Language, reason: NotRunReason) -> String {
         NotRunReason::IdleExpired => lang.label("Idle limit expired", "유휴 한계 만료"),
         NotRunReason::PauseExpired => lang.label("Pause limit expired", "일시 정지 한계 만료"),
         NotRunReason::SafePlanUnstored => {
-            lang.label("Safe plan not stored", "안전 계획 저장 안 됨")
+            lang.label("Safety plan not stored", "안전 계획 저장 안 됨")
         }
         NotRunReason::Suspended => lang.label("Suspend", "절전"),
         NotRunReason::IdentityMismatch => W::IdentityMismatch.text(lang),

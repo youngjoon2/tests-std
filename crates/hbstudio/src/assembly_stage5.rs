@@ -627,17 +627,16 @@ impl Assembly {
             subs.push(
                 cx.subscribe(&panel, |v, p, e: &hbs_view_packs::PackConfirmation, cx| {
                     let pair = |words: UiPhrase| [words.english.into(), words.korean.into()];
+                    // Both languages of the panel's title and details: the open prompt follows
+                    // a language change (review I9).
                     let spec = hbs_ui::modal::ModalSpec::bilingual(
-                        [e.title.clone(), e.title.clone()],
+                        e.title.clone(),
                         pair(UiPhrase::new(
                             "Apply this change to the pack?",
                             "이 팩에 적용할까요?",
                         )),
-                        Some([e.text.clone(), e.text.clone()]),
-                        vec![
-                            pair(UiPhrase::new("Cancel", "취소")),
-                            [e.title.clone(), e.title.clone()],
-                        ],
+                        Some(e.text.clone()),
+                        vec![pair(UiPhrase::new("Cancel", "취소")), e.title.clone()],
                         0,
                         0,
                     );

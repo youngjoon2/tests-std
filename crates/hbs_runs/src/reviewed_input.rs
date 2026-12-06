@@ -370,24 +370,23 @@ fn read_record(path: &Path) -> Result<Record, LocalizedText> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(Record::default());
         }
-        Err(error) => return Err(LocalizedText::same(error.to_string())),
+        Err(error) => return Err(system_text(&error)),
     };
     let mut bytes = Vec::new();
     file.take(RECORD_BYTES_MAX + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| LocalizedText::same(e.to_string()))?;
+        .map_err(|e| system_text(&e))?;
     if bytes.len() as u64 > RECORD_BYTES_MAX {
         return Err(hbs_schema::human_text!(
-            "Larger than {} bytes",
-            "{}바이트보다 큼",
-            RECORD_BYTES_MAX
+            "Larger than {RECORD_BYTES_MAX} bytes",
+            "{RECORD_BYTES_MAX}바이트보다 큼"
         ));
     }
     decode(&bytes)
 }
 /// Writes the record beside itself and moves it into place, so a reader never sees half a
 /// record.
-fn write_record(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn write_record(path: &Path, bytes: &[u8]) -> Result<(), LocalizedText> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".new");
     let temporary = std::path::PathBuf::from(temporary);
@@ -399,7 +398,19 @@ fn write_record(path: &Path, bytes: &[u8]) -> Result<(), String> {
         drop(file);
         std::fs::rename(&temporary, path)
     })();
-    written.map_err(|error| error.to_string())
+    written.map_err(|error| system_text(&error))
+}
+/// The system's text of a failed read or write after the OS raw marker (`ux.md` 1 and 13.1); a
+/// failure without an operating system error code is not the system's, and no standard-library
+/// English stands in for it: its place is `No system text`.
+fn system_text(error: &std::io::Error) -> LocalizedText {
+    match error.raw_os_error() {
+        Some(_) => LocalizedText::raw_marked(
+            hbs_schema::language::RawSource::Os,
+            error.to_string().trim(),
+        ),
+        None => hbs_schema::human_text!("No system text", "시스템의 글 없음"),
+    }
 }
 fn not_saved(path: &Path, cause: &LocalizedText) -> LocalizedText {
     LocalizedText::render(|lang| {
@@ -489,7 +500,7 @@ impl crate::Runs {
             store.writing = true;
         }
         let work = cx.background_spawn(async move {
-            write_record(&path, &bytes).map_err(|e| not_saved(&path, &LocalizedText::same(e)))
+            write_record(&path, &bytes).map_err(|e| not_saved(&path, &e))
         });
         cx.spawn(async move |this, cx| {
             let written = work.await;

@@ -81,7 +81,7 @@ fn rig(scratch: &Scratch) -> Rig {
 /// Acceptance 1 and 3: the bench layer's reason of each, against the words written by hand. The
 /// limits are the values, with the file over them. Catches the limit in English in a Korean
 /// window (the read's English words of before FU-LIM), the limit called `운영체제 원문` /
-/// `OS message`, the file left out, the chain's and the procedure file's words swapped, and a
+/// `OS raw text`, the file left out, the chain's and the procedure file's words swapped, and a
 /// system's refusal no longer named the system's words.
 #[gpui::test]
 fn a_profile_chain_or_procedure_file_over_its_limit_is_said_in_the_windows_language(
@@ -165,7 +165,7 @@ fn a_profile_chain_or_procedure_file_over_its_limit_is_said_in_the_windows_langu
     assert_eq!(
         said(&unread),
         [
-            format!("could not read the DUT profile · {shown} · OS message: {detail}"),
+            format!("could not read the DUT profile · {shown} · OS raw text: {detail}"),
             format!("DUT 프로필을 읽지 못함 · {shown} · 운영체제 원문: {detail}"),
         ]
     );

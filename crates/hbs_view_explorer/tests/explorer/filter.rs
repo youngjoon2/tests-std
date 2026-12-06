@@ -76,12 +76,7 @@ fn a_pasted_line_break_is_refused_and_reported(cx: &mut TestAppContext) {
     h.keys("ctrl-v");
     assert_eq!(
         events.take(),
-        [ExplorerEvent::FilterRejected(
-            // The harness draws in Korean: the field's refusal is in its window's language.
-            InputError::Multiline
-                .message_in(hbs_ui::UiLanguage::Korean)
-                .into()
-        )]
+        [ExplorerEvent::FilterRejected(InputError::Multiline)]
     );
     let frame = h.frame();
     assert_eq!(frame.filter.as_ref(), "");

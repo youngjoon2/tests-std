@@ -8,6 +8,7 @@ use gpui::{
     Window, canvas, div, prelude::*,
 };
 use hbs_runs::{EntryState, HistoryState, RunEntry, RunResults, Runs, RunsEvent};
+use hbs_schema::language::LocalizedText;
 use hbs_ui::{
     UiAppearance, focus_scope,
     icons::Icon,
@@ -72,6 +73,9 @@ pub struct ResultsView {
     comparison: u64,
     history_generation: u64,
     frame: ResultsFrame,
+    /// The message line in both languages; `frame.message` is its half of the window's
+    /// language (review I9).
+    message: Option<LocalizedText>,
     message_icon: Icon,
     painted: Rc<RefCell<Painted>>,
     _subscriptions: Vec<Subscription>,
@@ -189,7 +193,7 @@ pub fn create_results(
                     if let Some(&action) = actions.get(selected.index)
                         && let Err(e) = view.perform(action, cx)
                     {
-                        view.notice(e.text_in(view.language), cx);
+                        view.notice(|lang| e.text_in(lang), cx);
                     }
                 },
             ),
@@ -211,7 +215,7 @@ pub fn create_results(
                 v.update_marks(cx);
                 v.update_position();
                 if let (Some(folder), Some(record)) = (v.wanted.clone(), v.record.clone()) {
-                    v.project_record(folder, record, cx);
+                    v.project_record(folder, record, true, cx);
                 }
                 cx.notify();
             }),
@@ -259,6 +263,7 @@ pub fn create_results(
             generation: 0,
             comparison: 0,
             history_generation: 0,
+            message: None,
             message_icon: Icon::Info,
             frame: ResultsFrame {
                 position: None,
@@ -292,7 +297,26 @@ impl ResultsView {
         f.history_rows = painted.history.clone();
         f.visible_rows = painted.rows.clone();
         f.detail_rows = painted.details.clone();
+        f.message = self.message_text();
         f
+    }
+    /// The message line in the window's language.
+    fn message_text(&self) -> Option<gpui::SharedString> {
+        let lang = crate::model_language(self.language);
+        self.message
+            .as_ref()
+            .map(|message| message.text(lang).to_owned().into())
+    }
+    /// The message line `make` in each language, with `icon`.
+    pub(super) fn say(&mut self, icon: Icon, make: impl Fn(hbs_ui::UiLanguage) -> String) {
+        self.message_icon = icon;
+        self.message = Some(crate::said(make));
+    }
+    /// `찾는 중` while a record is read.
+    fn searching(&mut self) {
+        self.say(Icon::Search, |lang| {
+            lang.label("Searching", "찾는 중").to_owned()
+        });
     }
     pub fn detail_focus_handle(&self, cx: &App) -> FocusHandle {
         self.details.focus_handle(cx)
@@ -338,19 +362,24 @@ impl ResultsView {
         self.aliases = Arc::default();
         self.replace_record(Some(record.clone()), cx);
         self.set_rows(Items::default(), cx);
-        self.project_record(folder, record, cx);
+        self.project_record(folder, record, false, cx);
         Ok(())
     }
+    /// Makes the record's rows. With `relabel` (only the window's language changed), a message
+    /// line other than `찾는 중` stays (review I9).
     fn project_record(
         &mut self,
         folder: Arc<Path>,
         record: Arc<RunResults>,
+        relabel: bool,
         cx: &mut Context<Self>,
     ) {
         let lang = self.language;
         self.comparison += 1;
-        self.message_icon = Icon::Search;
-        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
+        let kept = relabel && self.message.is_some() && self.message_icon != Icon::Search;
+        if !kept {
+            self.searching();
+        }
         let g = self.generation;
         let task = cx.background_spawn(async move { record::read(lang, folder, &record, g) });
         cx.spawn(async move |this, cx| {
@@ -362,7 +391,9 @@ impl ResultsView {
                 }
                 this.base = Some(base.clone());
                 this.set_rows(base, cx);
-                this.frame.message = None;
+                if !kept {
+                    this.message = None;
+                }
                 this.compare(cx);
             })
             .ok();
@@ -370,10 +401,10 @@ impl ResultsView {
         .detach();
     }
     /// A current run without a record replaces the previous result, leaving history navigable.
-    pub fn show_unavailable(&mut self, reason: gpui::SharedString, cx: &mut Context<Self>) {
+    pub fn show_unavailable(&mut self, reason: LocalizedText, cx: &mut Context<Self>) {
         self.clear_record(cx);
         self.message_icon = Icon::Warning;
-        self.frame.message = Some(reason);
+        self.message = Some(reason);
     }
     /// Closes the record this view shows (its rows, its walk, its line requests); the history
     /// stays.
@@ -492,7 +523,6 @@ impl ResultsView {
         self.follow(RowRef::Unrun(unrun), cx)
     }
     fn follow(&mut self, n: RowRef, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
-        let lang = self.language;
         let previous = self.pending.take();
         let shown = self.frame.shown.as_ref();
         let (step, link) = match n {
@@ -506,53 +536,43 @@ impl ResultsView {
                 .and_then(|r| r.unrun.get(i))
                 .map(|row| (row.step.clone(), row.link.clone())),
         }
-        .ok_or_else(|| {
-            ResultsViewError::Unavailable(lang.label("No result rows", "결과 행 없음").into())
-        })?;
+        .ok_or_else(|| ResultsViewError::unavailable("No result rows", "결과 행 없음"))?;
         if !matches!(
             link,
             LinkState::Same(_) | LinkState::Moved(_) | LinkState::Searching | LinkState::NotOpen
         ) {
-            self.notice(words::link(lang, &link), cx);
+            self.notice(|lang| words::link(lang, &link), cx);
             return Ok(());
         }
         if previous.as_ref().is_some_and(|p| p.row == Some(n)) {
             self.pending = previous;
             return Ok(());
         }
-        let record = self.record.as_ref().ok_or_else(|| {
-            ResultsViewError::Unavailable(lang.label("No record selected", "고른 기록 없음").into())
-        })?;
+        let record = self
+            .record
+            .as_ref()
+            .ok_or_else(|| ResultsViewError::unavailable("No record selected", "고른 기록 없음"))?;
         let path: Arc<Path> = record
             .input_path(&step.input)
             .ok_or_else(|| {
-                ResultsViewError::Unavailable(
-                    lang.label(
-                        "Recorded input path is undetermined",
-                        "기록의 입력 경로를 정할 수 없음",
-                    )
-                    .into(),
+                ResultsViewError::unavailable(
+                    "Recorded input path is undetermined",
+                    "기록의 입력 경로를 정할 수 없음",
                 )
             })?
             .as_ref()
             .into();
         if !path.is_absolute() {
-            return Err(ResultsViewError::Unavailable(
-                lang.label(
-                    "The recorded input path is relative",
-                    "기록의 입력 경로가 절대 경로가 아님",
-                )
-                .into(),
+            return Err(ResultsViewError::unavailable(
+                "The recorded input path is relative",
+                "기록의 입력 경로가 절대 경로가 아님",
             ));
         }
         let recorded = record
             .input_text(&step.input)
             .map_err(ResultsViewError::Record)?
             .ok_or_else(|| {
-                ResultsViewError::Unavailable(
-                    lang.label("Executed bytes unavailable", "실행한 바이트 없음")
-                        .into(),
-                )
+                ResultsViewError::unavailable("Executed bytes unavailable", "실행한 바이트 없음")
             })?;
         let number = self.services.navigator.update(cx, |nav, cx| {
             nav.request_line(path.clone(), recorded, step.line, cx)
@@ -562,13 +582,12 @@ impl ResultsView {
             row: Some(n),
             path,
         });
-        self.frame.message = None;
+        self.message = None;
         self.compare(cx);
         cx.notify();
         Ok(())
     }
     fn line_event(&mut self, _: Entity<Navigator>, e: &NavLineEvent, cx: &mut Context<Self>) {
-        let lang = self.language;
         let NavLineEvent::Answered { number, result } = e else {
             return;
         };
@@ -579,8 +598,10 @@ impl ResultsView {
             Ok((id, _line)) => {
                 if self.services.documents.read(cx).snapshot(*id).is_none() {
                     self.notice(
-                        lang.label("Unavailable (document closed)", "쓸 수 없음(문서가 닫힘)")
-                            .into(),
+                        |lang| {
+                            lang.label("Unavailable (document closed)", "쓸 수 없음(문서가 닫힘)")
+                                .to_owned()
+                        },
                         cx,
                     );
                     return;
@@ -590,14 +611,18 @@ impl ResultsView {
             }
             Err(reason) => {
                 self.compare(cx);
-                self.notice(reason.to_string(), cx);
+                self.notice_said(reason.clone(), cx);
             }
         }
     }
-    fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+    /// A warning `make` in each language: the message line, and the assembly's notice.
+    fn notice(&mut self, make: impl Fn(hbs_ui::UiLanguage) -> String, cx: &mut Context<Self>) {
+        self.notice_said(crate::said(make), cx)
+    }
+    fn notice_said(&mut self, text: LocalizedText, cx: &mut Context<Self>) {
         self.message_icon = Icon::Warning;
-        self.frame.message = Some(text.clone().into());
-        cx.emit(ResultsEvent::Notice(text.into()));
+        self.message = Some(text.clone());
+        cx.emit(ResultsEvent::Notice(text));
         cx.notify();
     }
     fn set_history(&mut self, state: HistoryState, cx: &mut Context<Self>) {
@@ -685,7 +710,7 @@ impl ResultsView {
                             ),
                         };
                         let size = match &entry.owned_bytes {
-                            Ok(n) => format!("{n} B"),
+                            Ok(n) => crate::bytes_text(lang, *n),
                             Err(reason) => hbs_ui::ui_format!(
                                 lang,
                                 "Unknown size ({})",
@@ -785,7 +810,6 @@ impl ResultsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let lang = self.language;
         let TreeEvent::Selected { id } = e else {
             return;
         };
@@ -797,10 +821,9 @@ impl ResultsView {
         };
         let folder = entry.folder.clone();
         let unreadable = match &entry.state {
-            EntryState::Unreadable(e) => Some(e.message_in(lang.select(
-                hbs_workspace::Language::English,
-                hbs_workspace::Language::Korean,
-            ))),
+            EntryState::Unreadable(e) => Some(crate::said(|lang| {
+                e.message_in(crate::model_language(lang))
+            })),
             EntryState::Recorded { .. } => None,
         };
         self.generation += 1;
@@ -811,25 +834,18 @@ impl ResultsView {
         self.set_rows(Items::default(), cx);
         if let Some(reason) = unreadable {
             self.wanted = Some(folder);
-            self.notice(reason, cx);
+            self.notice_said(reason, cx);
             return;
         }
         self.wanted = Some(folder.clone());
-        self.message_icon = Icon::Search;
-        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
+        self.searching();
         if let Err(e) = self
             .services
             .runs
             .update(cx, |r, cx| r.open_record(&folder, cx))
         {
             self.wanted = None;
-            self.notice(
-                e.message_in(lang.select(
-                    hbs_workspace::Language::English,
-                    hbs_workspace::Language::Korean,
-                )),
-                cx,
-            );
+            self.notice(|lang| e.message_in(crate::model_language(lang)), cx);
         }
         cx.notify();
     }
@@ -917,7 +933,7 @@ impl ResultsView {
             (None, None, None) => return,
         };
         if let Err(e) = result {
-            self.notice(e.text_in(self.language), cx);
+            self.notice(|lang| e.text_in(lang), cx);
         }
     }
     fn run_event(
@@ -927,7 +943,6 @@ impl ResultsView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let lang = self.language;
         match e {
             RunsEvent::Changed(s) => {
                 let unchanged = match (self.frame.history.as_ref(), &s.history) {
@@ -945,12 +960,14 @@ impl ResultsView {
                 match result {
                     Ok(()) => {
                         self.show_unavailable(
-                            lang.label("Selected record deleted", "선택한 기록 삭제됨")
-                                .into(),
+                            LocalizedText {
+                                english: "Selected record deleted".to_owned(),
+                                korean: "선택한 기록 삭제됨".to_owned(),
+                            },
                             cx,
                         );
                     }
-                    Err(e) => self.notice(e.message_in(crate::model_language(lang)), cx),
+                    Err(e) => self.notice(|lang| e.message_in(crate::model_language(lang)), cx),
                 }
             }
             RunsEvent::RemovalsFinished { results } => self.removals_finished(results, cx),
@@ -961,13 +978,7 @@ impl ResultsView {
                     Ok(r) => {
                         let _ = self.show(folder.clone(), r.clone(), w, cx);
                     }
-                    Err(e) => self.notice(
-                        e.message_in(lang.select(
-                            hbs_workspace::Language::English,
-                            hbs_workspace::Language::Korean,
-                        )),
-                        cx,
-                    ),
+                    Err(e) => self.notice(|lang| e.message_in(crate::model_language(lang)), cx),
                 }
             }
             _ => {}
@@ -1049,7 +1060,7 @@ impl Render for ResultsView {
             [
                 self.marks_line(),
                 self.failures_line(),
-                self.frame.message.clone().and_then(|msg| {
+                self.message_text().and_then(|msg| {
                     let tone = if self.message_icon == Icon::Warning {
                         hbs_ui::StatusTone::Warning
                     } else {

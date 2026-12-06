@@ -383,7 +383,7 @@ mod edit_words {
         });
         assert_eq!(
             edit_failure_in(crate::Language::English, &cause),
-            "Source edits overlap · 2..6 / 4..7"
+            "Source text edits overlap · 2..6 / 4..7"
         );
         assert_eq!(
             edit_failure_in(crate::Language::Korean, &cause),

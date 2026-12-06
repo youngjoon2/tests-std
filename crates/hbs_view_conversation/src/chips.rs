@@ -46,7 +46,7 @@ pub struct StepLabel {
     pub last: u32,
 }
 impl AttachmentChoice {
-    /// The step range in words (FR-GAP-18): `step 범위 · test <T> · step <S> · 줄 <a>–<b>`.
+    /// The step range in words (FR-GAP-18): `step 범위 · test <T> · step <S> · <a>–<b>줄`.
     /// The keywords `test` and `step` stay as written in the script (ux 0, O7). `None` for a
     /// whole file.
     pub fn step_text(&self, lang: hbs_ui::UiLanguage) -> Option<String> {

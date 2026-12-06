@@ -428,8 +428,9 @@ fn pack_part(
             Err(TomlError::Syntax { range, detail, .. }) => Err(hbs_catalog::csv_diagnostic(
                 range.unwrap_or(hbs_text::ByteRange { start: 0, end: 0 }),
                 hbs_schema::human_text!(
-                    "TOML syntax · Parser raw text: {detail}",
-                    "TOML 문법 오류 · 해석기 원문: {detail}"
+                    |lang| "TOML syntax · {}",
+                    "TOML 문법 오류 · {}",
+                    hbs_schema::language::RawSource::Parser.marked_in(lang, &detail)
                 ),
             )),
         };

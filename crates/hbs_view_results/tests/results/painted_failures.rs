@@ -94,7 +94,7 @@ fn a_recorded_arm_refusal_keeps_the_reason_time_and_clock(cx: &mut gpui::TestApp
                 kind: "confirmation".into(),
                 text: Some("승인하지 않음".into()),
             }),
-            "무장 거부 · confirmation · 승인하지 않음 · 기록 · 42 ns · 엔진",
+            "무장 거부 · confirmation · 엔진 원문: 승인하지 않음 · 기록 · 42 ns · 엔진",
         ),
         (None, "무장 거부 · 알 수 없음 · 기록 · 42 ns · 엔진"),
     ] {

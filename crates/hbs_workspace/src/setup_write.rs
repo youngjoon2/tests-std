@@ -143,8 +143,8 @@ impl SetupWrite {
                     FileState::Saved => StatusWord::Saved.text(lang).into(),
                     FileState::Failed(why, _) => hbs_schema::human_format!(
                         lang,
-                        "Save failed · {}",
-                        "저장 실패 · {}",
+                        "Could not save · {}",
+                        "저장하지 못함 · {}",
                         why.text(lang)
                     ),
                 },
@@ -194,7 +194,7 @@ impl SetupWrite {
                     Some((*p, *r)),
                 ),
                 (FileState::Draft(p), DocumentEvent::Closed { id }) if p == id => {
-                    FileState::Failed(reason("The document was closed", "문서가 닫힘"), None)
+                    FileState::Failed(reason("Document closed", "문서가 닫힘"), None)
                 }
                 _ => continue,
             };

@@ -151,8 +151,9 @@ pub struct OutlineFrame {
 /// navigator, not here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OutlineEvent {
-    /// The kit tree refused the panel's rows or could not draw them: the kit's text.
-    Refused(SharedString),
+    /// The kit tree refused the panel's rows: the kit's refusal as a value, worded by the owner
+    /// in the language of the moment (review I9).
+    Refused(hbs_ui::tree::TreeError),
 }
 
 /// The rows of one analysis as the kit tree's source (`hbs_ui.md` 46.18): every row a leaf,
@@ -730,8 +731,7 @@ impl OutlineView {
         };
         let selected = self.tree.update(cx, |tree, cx| tree.select(&id, cx));
         if let Err(error) = selected {
-            let lang = self.appearance.read(cx).snapshot().language;
-            cx.emit(OutlineEvent::Refused(error.message_in(lang).into()));
+            cx.emit(OutlineEvent::Refused(error));
         }
     }
 

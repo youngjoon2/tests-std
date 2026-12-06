@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext, Context, Focusable, PathPromptOptions, Window};
+use gpui::{AppContext, Context, Focusable, Window};
 use hbs_shell::{CommandContext, FILE_FINDER, SETTINGS_OPEN, ShellError};
 use hbs_ui::editor::EditorAction;
 use hbs_view_source::SourceViewError;
@@ -620,12 +620,15 @@ impl Assembly {
         self.system_open_path(true, cx);
     }
     fn system_open_path(&mut self, file: bool, cx: &mut Context<Self>) {
-        let answer = cx.prompt_for_paths(PathPromptOptions {
-            files: file,
-            directories: !file,
-            multiple: false,
-            prompt: None,
-        });
+        let choice = if file {
+            hbs_ui::path_window::PathChoice::File
+        } else {
+            hbs_ui::path_window::PathChoice::Folder
+        };
+        let answer = cx.prompt_for_paths(hbs_ui::path_window::open_one(
+            self.parts.look().language,
+            choice,
+        ));
         cx.spawn(async move |this, cx| {
             let chosen = match answer.await {
                 Ok(Ok(Some(paths))) => match paths.into_iter().next() {
@@ -732,7 +735,7 @@ impl Assembly {
                 |lang| {
                     let reason = lang.label(
                         "Unavailable (bench connected; File: New document asks first)",
-                        "쓸 수 없음(벤치 연결 중. 파일: 새 문서는 먼저 묻습니다)",
+                        "쓸 수 없음(벤치 연결 중. 파일: 새 문서는 먼저 물음)",
                     );
                     let title = command_title_in(crate::commands_part4::COMMAND_NEW_TEST, lang);
                     command_failed_text(title, &reason)
@@ -758,7 +761,7 @@ impl Assembly {
         connected.then(|| {
             super::operate::phrase(
                 "bench connected; File: New document asks first",
-                "벤치 연결 중. 파일: 새 문서는 먼저 묻습니다",
+                "벤치 연결 중. 파일: 새 문서는 먼저 물음",
             )
         })
     }

@@ -9,12 +9,16 @@
 //!
 //! - The one-text doors (`hbs_schema.md` 「UXR-C1」): each place in product code that still
 //!   gives one text to both languages by a door that goes away is in the hand list below; the
-//!   crates of this package have none.
+//!   crates of this package and of the screen side (package UXR-L2) have none.
 //! - A Korean literal of these crates holds no English sentence, no 합쇼체, no particle that
 //!   depends on the last sound right after a value, and no two-form particle.
-//! - The banned variants of glossary 7.2 and 7.3 and the old raw markers are absent.
+//! - The banned variants of glossary 7.2 and 7.3 are absent, and the old raw markers are absent
+//!   from every crate (package UXR-L2: one marker form, read from the declaration).
 
 use std::path::{Path, PathBuf};
+
+mod grammar;
+mod vocabulary;
 
 /// The crates of package UXR-L1: the non-screen crates whose product text it pairs.
 const PAIRED: [&str; 19] = [
@@ -40,23 +44,16 @@ const PAIRED: [&str; 19] = [
 ];
 
 /// The places in product code that still use a one-text door, by crate, file (from the crate's
-/// `src`) and door, with how many times: the crates of the named limit (`hbs_engine`,
-/// `hbs_wire`, `hbs_rpc`, `hbs_link`, `hbs_adapter`, `hbs_record`, `hbs_run_store`) and of the
-/// screen side, which later language packages change (`ux.md` 13.4). The doors are written as
-/// the text that opens them: `::same(` (`LocalizedText::same`), `LocalizedText::from`
-/// (`From<String>`, `From<&str>` named) and `translation: None`. An implicit `.into()` to a
-/// `LocalizedText` is not seen here (its type is not in the text). UXR-L1 compiled the workspace
-/// without the doors to find those: the one in product code is a `?` in
-/// `hbs_workspace/src/example.rs` that turns a `String` into a `LocalizedText`.
-const DOORS: &[(&str, &str, &str, usize)] = &[
-    ("hbs_link", "command/process.rs", "::same(", 2),
-    ("hbs_runs", "load.rs", "::same(", 1),
-    ("hbs_runs", "reviewed_input.rs", "::same(", 3),
-    ("hbs_view_run", "panel.rs", "::same(", 1),
-    ("hbs_view_run", "person.rs", "::same(", 1),
-    ("hbs_workspace", "example.rs", "::same(", 1),
-    ("hbs_workspace", "new_project.rs", "::same(", 1),
-];
+/// `src`) and door, with how many times: only the crates of the named limit (`hbs_engine`,
+/// `hbs_wire`, `hbs_rpc`, `hbs_link`, `hbs_adapter`, `hbs_record`, `hbs_run_store`), which a
+/// later language package changes (`ux.md` 13.4); the screen side has none since package
+/// UXR-L2. The doors are written as the text that opens them: `::same(`
+/// (`LocalizedText::same`), `LocalizedText::from` (`From<String>`, `From<&str>` named) and
+/// `translation: None`. An implicit `.into()` to a `LocalizedText` is not seen here (its type is
+/// not in the text). UXR-L1 and UXR-L2 compiled the crates without the doors to find those: the
+/// screen side has none left (UXR-L2 took away the `?` in `hbs_workspace/src/example.rs`);
+/// `hbs_assist`, outside UXR-L2, still turns a `String` into one by `.into()`.
+const DOORS: &[(&str, &str, &str, usize)] = &[("hbs_link", "command/process.rs", "::same(", 2)];
 
 /// The doors, as they are written.
 const DOOR_TEXTS: [&str; 3] = ["::same(", "LocalizedText::from", "translation: None"];
@@ -330,7 +327,7 @@ fn code_only(source: &str) -> String {
 }
 
 /// ACC-7.24: the places of the one-text doors in product code are the hand list, and none is in
-/// a crate of this package.
+/// a crate of package UXR-L1 or on the screen side (package UXR-L2).
 /// Catches: a door used again in any crate (`LocalizedText::same`, a named `From`, a finding
 /// made with `translation: None`), or one taken away without the list (a later package then
 /// shortens the list).
@@ -344,10 +341,26 @@ fn the_one_text_doors_are_the_listed_places() {
     assert_eq!(found, listed);
     for (name, file, door, _) in &found {
         assert!(
-            !PAIRED.contains(&name.as_str()),
+            !PAIRED.contains(&name.as_str()) && !screen_side(name),
             "{name}/src/{file} still opens the door {door}"
         );
     }
+}
+
+/// The crates of the screen side (`ux.md` 13.4, package UXR-L2): the models, the views, the
+/// kit, the shell and the app.
+fn screen_side(name: &str) -> bool {
+    name.starts_with("hbs_view_")
+        || [
+            "hbs_ui",
+            "hbs_shell",
+            "hbstudio",
+            "hbs_runs",
+            "hbs_station",
+            "hbs_workspace",
+            "hbs_assist",
+        ]
+        .contains(&name)
 }
 
 /// The English sentence in a Korean text: two ASCII words of two letters or more with one space
@@ -383,9 +396,15 @@ fn english_sentence(korean: &str) -> Option<String> {
 
 /// The proper names and spellings of two words that a Korean text may hold as they are
 /// (`ux.md` 13.1: proper names, keywords and the command line's commands are one form in both
-/// languages): the protocol name, the script's `on fail` line, and `hbs <command>`.
+/// languages): the protocol name, the script's `on fail` line, `hbs <command>`, the debugger's
+/// steps that `ux.md` 3 writes alike in both languages, and the themes' names.
 const ENGLISH_NAMES: &[&str] = &[
     "Modbus TCP",
+    "Step Over",
+    "Step In",
+    "Step Out",
+    "One Dark",
+    "One Light",
     "on fail",
     "fail stop",
     "fail continue",
@@ -434,16 +453,19 @@ const PINNED: &[(&str, &str)] = &[
     ("hbs_plan/src/head.rs", "`{profile}`을 읽지 못했다"),
 ];
 
-/// ACC-7.23 (the source side) and ACC-7.27: a Korean literal of these crates holds no English
-/// sentence, and is written by the rules of `ux.md` 13.3.
+/// ACC-7.23 (the source side) and ACC-7.27: a Korean literal of product code holds no English
+/// sentence, and is written by the rules of `ux.md` 13.3. Every crate is read but the ones
+/// `grammar::EXEMPT` names with its reason (package UXR-L2 widened it from the crates of UXR-L1
+/// to the screen side and the rest).
 /// Catches: a Korean template that took the English sentence back (or kept an English clause, as
-/// `ELF 형식이 아니다(바이트 52): the program header table …` did), a 합쇼체 ending, a particle
-/// fixed after a value (`{name}이`, `` `{key}`를 ``), and a two-form particle (`이(가)`).
+/// `ELF 형식이 아니다(바이트 52): the program header table …` did), a 합쇼체 ending (`…없습니다`,
+/// `…디버깅합니다`), a particle fixed after a value (`{name}이`, `` `{key}`를 ``), and a
+/// two-form particle (`이(가)`).
 #[test]
 fn the_korean_texts_hold_no_english_sentence_and_follow_the_grammar() {
     let mut faults = Vec::new();
-    for name in PAIRED {
-        for (file, source) in sources(name) {
+    for name in grammar::checked_crates() {
+        for (file, source) in sources(&name) {
             for literal in literals(&source) {
                 if !hangul(&literal.text) {
                     continue;
@@ -455,10 +477,8 @@ fn the_korean_texts_hold_no_english_sentence_and_follow_the_grammar() {
                 if let Some(words) = english_sentence(&literal.text).filter(|_| !both) {
                     faults.push(format!("{at}: English `{words}` in {}", literal.text));
                 }
-                for ending in ["습니다", "입니다", "습니까", "십시오"] {
-                    if literal.text.contains(ending) {
-                        faults.push(format!("{at}: 합쇼체 `{ending}` in {}", literal.text));
-                    }
+                if let Some(ending) = grammar::formal_ending(&literal.text) {
+                    faults.push(format!("{at}: 합쇼체 `{ending}` in {}", literal.text));
                 }
                 for two in ["이(가)", "을(를)", "은(는)", "과(와)", "(으)로", "(이)"] {
                     if literal.text.contains(two) {
@@ -527,8 +547,8 @@ fn particle_after_value(text: &str) -> Option<String> {
     None
 }
 
-/// The banned variants of glossary 7.2 (Korean) and 7.3 (English) and the old raw markers
-/// (`ux.md` 13.1), as they would stand in a literal.
+/// The banned variants of glossary 7.2 (Korean) and 7.3 (English), as they would stand in a
+/// literal.
 const BANNED: &[&str] = &[
     "해시",
     "아니오",
@@ -542,34 +562,11 @@ const BANNED: &[&str] = &[
     "Safe plan",
     "machine store",
     "Machine store",
-    "parser message",
-    "Parser message",
-    "OS message",
-    "Engine detail",
-    "Reader message",
-    "Transport message",
-    "엔진 세부 원문",
-    "TOML 해석기 원문",
-    "읽기 원문",
-    "통신 원문",
-];
-
-/// Old markers that stay because tests outside this package compare them letter by letter (the
-/// screen side's language package changes the marker and those tests together): the engine
-/// client's error words, which `hbstudio`'s `tests/aic_f/` and `tests/fx_ui2c/` hold.
-const BANNED_PINNED: &[(&str, &str)] = &[
-    ("hbs_engine_client/src/types.rs", "Engine detail"),
-    ("hbs_engine_client/src/types.rs", "엔진 세부 원문"),
-    // The English of an input that could not be read, which `hbs_workspace`'s
-    // `tests/derived/fu_lim.rs`, `hbs_view_problems`' `tests/surface/tables.rs` and
-    // `hbstudio`'s `tests/aic_f/pickers.rs` hold.
-    ("hbs_files/src/input.rs", "OS message"),
 ];
 
 /// ACC-7.26 on the side of these crates: no literal of their product code holds a banned
-/// variant or an old raw marker.
-/// Catches: `해시` written again for a digest, `Safe plan` for the safety plan, `parser message`
-/// as a marker.
+/// variant.
+/// Catches: `해시` written again for a digest, `Safe plan` for the safety plan.
 #[test]
 fn no_banned_variant_stands_in_these_crates() {
     let mut faults = Vec::new();
@@ -577,12 +574,77 @@ fn no_banned_variant_stands_in_these_crates() {
         for (file, source) in sources(name) {
             for literal in literals(&source) {
                 for banned in BANNED {
-                    let pinned = BANNED_PINNED.iter().any(|(pinned_file, word)| {
-                        format!("{name}/src/{file}") == *pinned_file && word == banned
-                    });
-                    if literal.text.contains(banned) && !pinned {
+                    if literal.text.contains(banned) {
                         faults.push(format!(
                             "{name}/src/{file}:{}: `{banned}` in {}",
+                            literal.line, literal.text
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// The raw markers of before the one form (`ux.md` 13.1: every form gathers into the marker of
+/// the fixed vocabulary, `hbs_schema::language::RawSource`), as they would stand in a literal.
+const OLD_MARKERS: &[&str] = &[
+    "parser message",
+    "Parser message",
+    "OS message",
+    "Engine detail",
+    "Engine text",
+    "Reader message",
+    "Transport message",
+    "Raw identity",
+    "엔진 세부 원문",
+    "TOML 해석기 원문",
+    "파서 원문",
+    "읽기 원문",
+    "통신 원문",
+    "신원 원문",
+];
+
+/// A marker word typed into a literal before its text, as a template would hold it: the marker
+/// is then not read from the declaration (`RawSource::marked_in`, `LocalizedText::raw_marked`).
+const TYPED_MARKERS: &[&str] = &["raw text:", "Raw text:", "원문:"];
+
+/// Crates whose product code still holds an old raw marker: outside package UXR-L2
+/// (`hbs_assist` is package LOAD-11's: its `통신 원문` / `Transport message`).
+const OLD_MARKER_OUTSIDE: &[&str] = &["hbs_assist"];
+
+/// The crates that read every marker from the declaration (package UXR-L2): the screen side but
+/// `hbs_assist`, and the crates of the command line and of the files it shows the words of.
+fn reads_markers(name: &str) -> bool {
+    (screen_side(name) && name != "hbs_assist")
+        || ["hbs_cli", "hbs_files", "hbs_engine_client"].contains(&name)
+}
+
+/// ACC-7.26 and `ux.md` 13.1: on the screen and the command line the raw marker has one form,
+/// read from the declaration. No literal of the product code of any crate (but the listed ones)
+/// holds an old marker form, and no literal of the crates that read the markers types a marker
+/// word before its text.
+/// Catches: `OS message` or `Engine detail` written again, a marker typed into a template
+/// (`"… · 운영체제 원문: {detail}"`) instead of `RawSource::marked_in`.
+#[test]
+fn no_old_raw_marker_stands_in_product_code() {
+    let mut faults = Vec::new();
+    for name in every_crate() {
+        if OLD_MARKER_OUTSIDE.contains(&name.as_str()) {
+            continue;
+        }
+        let typed: &[&str] = if reads_markers(&name) {
+            TYPED_MARKERS
+        } else {
+            &[]
+        };
+        for (file, source) in sources(&name) {
+            for literal in literals(&source) {
+                for old in OLD_MARKERS.iter().chain(typed) {
+                    if literal.text.contains(old) {
+                        faults.push(format!(
+                            "{name}/src/{file}:{}: `{old}` in {}",
                             literal.line, literal.text
                         ));
                     }

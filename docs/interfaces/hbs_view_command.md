@@ -26,7 +26,7 @@ now, window, cx)`는 서비스 사건과 손 답이 함께 쓰는 수신 경로�
 `set_field(index, text, window, cx)`는 입력과 미리보기만 바꾼다. `apply_field(index,
 window, cx)`가 원문 편집을 요청한다. `input(index)`는 보이는 칸의 키트 `TextInput`
 엔티티다. 아직 만들지 않은/보이지 않는 칸은 `None`이다. 포커스·IME 경로도 같은 입력이다.
-실패는 `CommandError::Unavailable(이유)`이고 편집 거절은 `CommandEvent::Notice` 한 번이다. 알림은 화면 언어의 `쓸 수 없음(이유)`(선언된 짝)이고, 한국어만 내던 `Display`는 없다(S7-LANG3). 도움말을 읽지 못한 행은 `Help: {쓸 수 없음(원인)}`/`도움말: …`이고 원인은 `FormAnswer::help_error`의 그 언어 글이다.
+실패는 `CommandError::Unavailable(이유)`이고 편집 거절은 `CommandEvent::Notice` 한 번이다. 알림은 화면 언어의 `쓸 수 없음(이유)`(선언된 짝)이고, 한국어만 내던 `Display`는 없다(S7-LANG3). 이유와 알림은 두 언어의 짝(`LocalizedText`)이다. 뷰는 짝을 지니고 메시지 줄과 DUT 프로필·벤치 층의 줄을 그 순간의 화면 언어로 그리며, 언어가 바뀌어도 알림은 남아 새 언어로 보인다(UXR-L2, 검토 I9). 도움말을 읽지 못한 행은 `Help: {쓸 수 없음(원인)}`/`도움말: …`이고 원인은 `FormAnswer::help_error`의 그 언어 글이다.
 
 `CommandFrame`의 필드는 `target`, `state`, `key`, `request`, `help`, `fields`,
 `vendor_specific`, `rows_built`, `rows`, `layer`, `message`다. 큰 목록과 도움말은 `Arc`라서 싼 복제다.

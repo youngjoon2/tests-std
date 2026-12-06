@@ -2104,7 +2104,7 @@ impl ReviewIssue {
                 actual,
             } => Self::new(
                 "Input digest mismatch",
-                "입력 해시가 다름",
+                "입력 다이제스트가 다름",
                 format!("{} · {} / {}", path.display(), expected.hex(), actual.hex()),
             ),
         }

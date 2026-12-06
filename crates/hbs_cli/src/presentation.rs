@@ -39,41 +39,22 @@ pub(crate) fn korean_transcript() {
 }
 
 /// Who sent a text from outside the product that a product sentence shows unchanged (`ux.md`
-/// 13.1, the raw marker's sources).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Raw {
-    /// The operating system: an `std::io::Error`'s text and a system call's.
-    Os,
-    /// The engine side of the named limit (`hbs_engine`, `hbs_rpc`, `hbs_link`, `hbs_wire`,
-    /// `hbs_record`, `hbs_run_store`, `hbs_adapter`): its prose is still one English text.
-    Engine,
-    /// A device's reply.
-    Device,
-    /// A third-party parser.
-    Parser,
-}
-impl Raw {
-    /// The marker in `lang`, as it stands before `: <text>`.
-    pub(crate) fn marker(self, lang: Language) -> &'static str {
-        match self {
-            Raw::Os => lang.label("OS raw text", "운영체제 원문"),
-            Raw::Engine => lang.label("Engine raw text", "엔진 원문"),
-            Raw::Device => lang.label("Device raw text", "장비 원문"),
-            Raw::Parser => lang.label("Parser raw text", "해석기 원문"),
-        }
-    }
-}
+/// 13.1, the raw marker's sources): the declaration of `hbs_schema::language`, whose markers are
+/// words of the fixed vocabulary. The engine side of the named limit (`hbs_engine`, `hbs_rpc`,
+/// `hbs_link`, `hbs_wire`, `hbs_record`, `hbs_run_store`, `hbs_adapter`) is
+/// [`RawSource::Engine`](hbs_schema::language::RawSource::Engine): its prose is still one
+/// English text.
+pub(crate) use hbs_schema::language::RawSource as Raw;
 /// `<marker>: <text>` in `lang`: the text from outside unchanged after its marker.
 pub(crate) fn raw_in(lang: Language, source: Raw, text: &str) -> String {
-    format!("{}: {text}", source.marker(lang))
+    source.marked_in(lang, text)
 }
 /// `<marker>: <text>` in both languages (`raw_in`).
 pub(crate) fn raw(
     source: Raw,
     text: impl std::fmt::Display,
 ) -> hbs_schema::language::LocalizedText {
-    let text = text.to_string();
-    hbs_schema::language::LocalizedText::render(|lang| raw_in(lang, source, &text))
+    hbs_schema::language::LocalizedText::raw_marked(source, &text.to_string())
 }
 /// The system's words of a failed call in `lang` (`ux.md` 1 and 13.1): its text after the OS raw
 /// marker; a failure without an operating system error code is not the system's, and no

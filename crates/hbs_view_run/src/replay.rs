@@ -49,7 +49,7 @@ pub struct ReplayFrame {
     pub file: Option<Arc<Path>>,
     /// The replay is stale (`hbs_debug.md` 4.3): its place is no current place.
     pub stale: bool,
-    /// `계획 재생 · 계획 · <파일> · 줄 <n>`, with `낡음` after `계획` when stale.
+    /// `계획 재생 · 계획 · <파일> · <n>줄`, with `낡음` after `계획` when stale.
     pub position: SharedString,
     /// `계획 시간 · 상대 시계`: the place is in plan time, measured by no running clock.
     pub clock: SharedString,
