@@ -416,8 +416,10 @@ fn choosing_language_updates_both_open_windows_without_translating_the_query(
         )
     );
     let model = h.read(|assembly, _| assembly.models().settings().clone());
+    // Since package UXR-TEST (`ux.md` 2.1.2 「두 언어의 제목」) the Korean window finds the
+    // English query by the command's English title: the query is kept, the list has its row.
     for (language, category, content) in [
-        (Language::Korean, "모양", PickerContent::Empty),
+        (Language::Korean, "모양", PickerContent::Items),
         (Language::English, "Appearance", PickerContent::Items),
     ] {
         h.cx.update(|cx| {

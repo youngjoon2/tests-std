@@ -274,6 +274,17 @@ impl ProjectSnapshot {
         lines.get(test).copied().flatten()
     }
 
+    /// The digest of the saved bytes the test index read entry `entry`'s tests from (package
+    /// UXR-TEST, `ux.md` 2.1.3 「테스트 행의 마지막 판정」: the freshness of a test row's last
+    /// verdict holds it against the record's input digest). `None` when the entry's index holds
+    /// no tests yet, or could not read them: then the two cannot be compared.
+    pub fn saved_digest(&self, entry: u32) -> Option<&hbs_schema::Digest> {
+        self.index
+            .slot(usize::try_from(entry).ok()?)?
+            .digest
+            .as_ref()
+    }
+
     /// Group declarations in the saved script, in source order. The index state
     /// distinguishes an unreadable or pending file from an indexed empty file.
     pub fn groups(&self, entry: u32) -> &[(Arc<str>, hbs_text::LineId)] {

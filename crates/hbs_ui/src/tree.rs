@@ -14,6 +14,7 @@
 use crate::{
     TruncatedLabel, UiAppearance,
     icons::Icon,
+    menu::{Menu, MenuEntry, MenuSelected},
     metrics::{FONT_FAMILY, UiMetrics},
     scrollbar::{ScrollAxis, Scrollbar, ScrollbarFrame},
     table::{list_key_target, page_rows},
@@ -21,8 +22,9 @@ use crate::{
 };
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
-    canvas, div, prelude::*, px, relative, uniform_list,
+    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, Render, ScrollStrategy, SharedString,
+    Subscription, UniformListScrollHandle, Window, canvas, div, prelude::*, px, relative,
+    uniform_list,
 };
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc, sync::Arc};
 
@@ -96,6 +98,67 @@ impl TreeRowHeight {
             Self::Slot => metrics.slot_row_height(),
         }
     }
+}
+
+/// A status at the far end of a row (package UXR-TEST: the explorer's last verdict of a test,
+/// `ux.md` 2.1.3 「테스트 행의 마지막 판정」): an icon and a short secondary text in one colour.
+/// It is never cut: the label shrinks first. The whole words are its tooltip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeRowStatus {
+    pub icon: Icon,
+    /// The colour of the icon and the text.
+    pub token: Token,
+    pub text: SharedString,
+    pub tooltip: Option<SharedString>,
+}
+
+/// An icon button at the end of the rows whose source says so ([`TreeSource::row_buttons`]),
+/// drawn while the pointer is over the row or the row is selected (package UXR-TEST, `ux.md`
+/// 2.1.3 「행의 동작과 문맥 메뉴」: [실행] and [디버그]). The owner gives the buttons to the tree
+/// ([`Tree::set_row_buttons`]); an unavailable one is drawn off, does nothing when pressed and
+/// says why in its tooltip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeRowButton {
+    pub icon: Icon,
+    /// The button's name, its tooltip while it is available.
+    pub label: SharedString,
+    /// The tooltip of an unavailable button, with its reason; `None` while it is available.
+    pub unavailable: Option<SharedString>,
+}
+
+/// A press on an available row button ([`Tree::set_row_buttons`]): the row's id and the
+/// button's place among the buttons. Its own event, so that the owners that match every
+/// [`TreeEvent`] are not touched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeRowButtonPressed {
+    pub id: SharedString,
+    pub button: usize,
+}
+
+/// A person asked for a row's context menu in a tree that allows one ([`Tree::allow_menu`]):
+/// the right button on a row (which selects it first), `Shift+F10` or the menu key on the
+/// selected row (`ux.md` 2.1.3 「행의 동작과 문맥 메뉴」). The owner answers with
+/// [`Tree::open_menu`] and the row's entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeMenuRequested {
+    pub id: SharedString,
+}
+
+/// An available entry of the context menu [`Tree::open_menu`] opened was chosen: the row the
+/// menu is of and the entry's place among the entries given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeMenuChosen {
+    pub id: SharedString,
+    pub index: usize,
+}
+
+/// What the last paint drew at the end of one row besides [`TreeRowFrame`]: its status text and
+/// its buttons, each `true` when available. Not a reading of the screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeRowExtras {
+    pub index: usize,
+    pub status: Option<SharedString>,
+    pub buttons: Vec<bool>,
 }
 
 /// The visible rows of a tree, in order, as their owner keeps them (`hbs_ui.md` 46.18).
@@ -177,6 +240,18 @@ pub trait TreeSource {
     /// does not give this, draws no switch; a faulty row draws none either.
     fn toggle(&self, _index: usize) -> Option<bool> {
         None
+    }
+    /// The status the row at `index` shows at its far end ([`TreeRowStatus`], package UXR-TEST).
+    /// `None`, the answer of every source that does not give this, draws none; a faulty row draws
+    /// none either.
+    fn row_status(&self, _index: usize) -> Option<TreeRowStatus> {
+        None
+    }
+    /// Whether the row at `index` carries the tree's row buttons ([`Tree::set_row_buttons`],
+    /// package UXR-TEST). `false`, the answer of every source that does not give this, draws
+    /// none; a faulty row draws none either.
+    fn row_buttons(&self, _index: usize) -> bool {
+        false
     }
 }
 
@@ -324,6 +399,23 @@ pub struct Tree {
     frame: Rc<RefCell<TreeFrame>>,
     /// `Some` once marks are allowed ([`Tree::allow_marks`]).
     marks: Option<Marks>,
+    /// The row the pointer is over, by its number in the current source.
+    hovered: Option<usize>,
+    /// The buttons of the rows that carry them ([`Tree::set_row_buttons`]).
+    row_buttons: Arc<[TreeRowButton]>,
+    /// The rows' context menu once allowed ([`Tree::allow_menu`]).
+    menu: Option<RowMenu>,
+    /// What the last paint drew at the rows' ends.
+    extras: Rc<RefCell<Vec<TreeRowExtras>>>,
+}
+
+/// The context menu of a tree's rows: the menu once opened, the row it was asked for and the
+/// place it opens at.
+#[derive(Default)]
+struct RowMenu {
+    menu: Option<(Entity<Menu>, Subscription)>,
+    row: Option<SharedString>,
+    at: Option<Point<Pixels>>,
 }
 
 /// The widest share of a row the label takes while the row has a detail: the label comes
@@ -356,6 +448,9 @@ pub fn row_text(row: &TreeRow) -> String {
 
 impl EventEmitter<TreeEvent> for Tree {}
 impl EventEmitter<TreeMarked> for Tree {}
+impl EventEmitter<TreeRowButtonPressed> for Tree {}
+impl EventEmitter<TreeMenuRequested> for Tree {}
+impl EventEmitter<TreeMenuChosen> for Tree {}
 
 impl Focusable for Tree {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -494,7 +589,126 @@ impl Tree {
             metrics,
             frame: Rc::new(RefCell::new(TreeFrame::default())),
             marks: None,
+            hovered: None,
+            row_buttons: Arc::from([]),
+            menu: None,
+            extras: Rc::new(RefCell::new(Vec::new())),
         }
+    }
+
+    /// Gives the buttons the rows that carry them draw ([`TreeSource::row_buttons`], package
+    /// UXR-TEST): the same buttons for each such row, in order, with their availability now. The
+    /// owner gives them again when their availability changes.
+    pub fn set_row_buttons(&mut self, buttons: Vec<TreeRowButton>, cx: &mut Context<Self>) {
+        if *self.row_buttons != *buttons {
+            self.row_buttons = buttons.into();
+            cx.notify();
+        }
+    }
+
+    /// The buttons [`Tree::set_row_buttons`] gave.
+    pub fn row_buttons(&self) -> &[TreeRowButton] {
+        &self.row_buttons
+    }
+
+    /// Lets a person ask for a row's context menu (package UXR-TEST, `ux.md` 2.1.3 「행의 동작과
+    /// 문맥 메뉴」): the right button on a row selects it and asks, `Shift+F10` and the menu key ask
+    /// for the selected row. Each ask sends [`TreeMenuRequested`]; nothing opens until the owner
+    /// answers with [`Tree::open_menu`].
+    pub fn allow_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menu.is_none() {
+            self.menu = Some(RowMenu::default());
+            cx.notify();
+        }
+    }
+
+    /// Opens the context menu of the row the last [`TreeMenuRequested`] named with `entries`,
+    /// below the pressed point or, from a key, below the row as last painted. An unavailable
+    /// entry says why and cannot be chosen; choosing one sends [`TreeMenuChosen`]. Nothing opens
+    /// in a tree that allows no menu, without a row asked for, or with no entries.
+    pub fn open_menu(
+        &mut self,
+        entries: Vec<MenuEntry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.menu.as_mut() else {
+            return;
+        };
+        if state.row.is_none() || entries.is_empty() {
+            return;
+        }
+        let at = state
+            .at
+            .or_else(|| self.frame.borrow().viewport.map(|v| v.origin))
+            .unwrap_or_default();
+        let menu = match &state.menu {
+            Some((menu, _)) => menu.clone(),
+            None => {
+                let appearance = self.appearance.clone();
+                let owner = self.focus.clone();
+                let menu = cx.new(|cx| Menu::context(appearance, owner, cx));
+                let subscription =
+                    cx.subscribe(&menu, |this: &mut Self, _, chosen: &MenuSelected, cx| {
+                        if let Some(id) = this.menu.as_ref().and_then(|m| m.row.clone()) {
+                            cx.emit(TreeMenuChosen {
+                                id,
+                                index: chosen.index,
+                            });
+                        }
+                    });
+                state.menu = Some((menu.clone(), subscription));
+                menu
+            }
+        };
+        menu.update(cx, |menu, cx| menu.open_at(at, entries, window, cx));
+        cx.notify();
+    }
+
+    /// Whether the rows' context menu is open.
+    pub fn menu_open(&self, cx: &App) -> bool {
+        self.menu
+            .as_ref()
+            .and_then(|state| state.menu.as_ref())
+            .is_some_and(|(menu, _)| menu.read(cx).is_open())
+    }
+
+    /// The entries of the rows' context menu as last opened; empty before.
+    pub fn menu_entries(&self, cx: &App) -> Vec<MenuEntry> {
+        self.menu
+            .as_ref()
+            .and_then(|state| state.menu.as_ref())
+            .map(|(menu, _)| menu.read(cx).entries().to_vec())
+            .unwrap_or_default()
+    }
+
+    /// What the last paint drew at the rows' ends: statuses and buttons.
+    pub fn row_extras(&self) -> Vec<TreeRowExtras> {
+        self.extras.borrow().clone()
+    }
+
+    /// Asks for the context menu of the row at `index` (selecting it), opening at `at` or below
+    /// the row as last painted.
+    fn ask_menu(&mut self, index: usize, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+        if self.menu.is_none() {
+            return;
+        }
+        let Ok(row) = self.checked(index) else {
+            return;
+        };
+        let at = at.or_else(|| {
+            self.frame
+                .borrow()
+                .rows
+                .iter()
+                .find(|painted| painted.index == index)
+                .map(|painted| painted.bounds.bottom_left())
+        });
+        if let Some(state) = self.menu.as_mut() {
+            state.row = Some(row.id.clone());
+            state.at = at;
+        }
+        cx.emit(TreeMenuRequested { id: row.id });
     }
 
     /// Lets a person mark several rows besides the selection (FX-RES, judgment 97 4; Zed's
@@ -650,6 +864,8 @@ impl Tree {
         }
         self.source = source;
         self.generation += 1;
+        // The pointer's row is a number of the source it was over.
+        self.hovered = None;
         let kept = self
             .selected
             .take()
@@ -795,6 +1011,20 @@ impl Tree {
             }
             return;
         }
+        // The selected row's context menu (`ux.md` 2.1.3 「행의 동작과 문맥 메뉴」): `Shift+F10`
+        // and the menu key, the kit's fixed keys, in a tree that allows one.
+        let menu_key = match event.keystroke.key.as_str() {
+            "f10" => m.shift && !(m.control || m.alt || m.platform || m.function),
+            "menu" => !(m.shift || m.control || m.alt || m.platform || m.function),
+            _ => false,
+        };
+        if menu_key && self.menu.is_some() {
+            if let Some(index) = self.selected.as_ref().map(|selection| selection.index) {
+                self.ask_menu(index, None, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         if self.marks.is_some() && !(m.alt || m.platform || m.function) && m.control != m.shift {
             // Marks: Ctrl+Space marks or unmarks the selected row, Shift with a list key marks
             // a range to the row it moves to, Ctrl with a list key moves without marking.
@@ -917,6 +1147,10 @@ impl Tree {
         let generation = self.generation;
         let selected = self.selected.as_ref().map(|selection| selection.index);
         let marks = self.marks.as_ref().map(|marks| &marks.rows);
+        let menu_allowed = self.menu.is_some();
+        let buttons = self.row_buttons.clone();
+        let with_buttons = !buttons.is_empty();
+        let hovered = self.hovered;
         let range = range.start..range.end.min(source.len());
         self.frame.borrow_mut().constructed += range.len();
         // The row before the first one and its parent are asked for once, to check the first
@@ -1067,6 +1301,33 @@ impl Tree {
                         cx,
                     );
                 }))
+                .when(menu_allowed, |element| {
+                    // The right button selects the row and asks for its context menu.
+                    element.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus, cx);
+                            if this.generation == generation {
+                                let checked = this.checked(index);
+                                if checked.is_ok() {
+                                    this.set_selected(index, checked, cx);
+                                    this.ask_menu(index, Some(event.position), cx);
+                                }
+                            }
+                            cx.stop_propagation();
+                        }),
+                    )
+                })
+                .when(with_buttons, |element| {
+                    element.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        if *hovered {
+                            this.hovered = Some(index);
+                        } else if this.hovered == Some(index) {
+                            this.hovered = None;
+                        }
+                        cx.notify();
+                    }))
+                })
                 .when(chevron_slot, |element| element.child(chevron));
             if let Some(row) = &row {
                 if reserve_icon || (!icon_after_name && row.icon.is_some()) {
@@ -1270,6 +1531,119 @@ impl Tree {
                     ),
                 );
             }
+            // The row's status and buttons at its far end (package UXR-TEST): the status is
+            // never cut, the buttons show on the row under the pointer and the selected row.
+            let status = if sound {
+                source.row_status(index)
+            } else {
+                None
+            };
+            let shown_buttons = sound
+                && with_buttons
+                && source.row_buttons(index)
+                && (is_selected || hovered == Some(index));
+            if let Some(status) = &status {
+                let appearance = self.appearance.clone();
+                element = element.child(
+                    div()
+                        .id(("tree-status", index))
+                        .debug_selector(move || format!("tree-status-{index}"))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(metrics.space()))
+                        .child(
+                            div().flex_none().flex().child(
+                                status
+                                    .icon
+                                    .draw(theme, status.token, metrics)
+                                    .size(px(metrics.secondary_size())),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .whitespace_nowrap()
+                                .text_size(px(metrics.secondary_size()))
+                                .text_color(theme.color(status.token))
+                                .child(status.text.clone()),
+                        )
+                        .when_some(status.tooltip.clone(), |part, words| {
+                            part.tooltip(move |_, cx| {
+                                cx.new(|cx| {
+                                    crate::Tooltip::new(words.clone(), appearance.clone(), cx)
+                                })
+                                .into()
+                            })
+                        }),
+                );
+            }
+            if shown_buttons && let Some(row) = &row {
+                for (place, button) in buttons.iter().enumerate() {
+                    let id = row.id.clone();
+                    let available = button.unavailable.is_none();
+                    let words = button
+                        .unavailable
+                        .clone()
+                        .unwrap_or_else(|| button.label.clone());
+                    let appearance = self.appearance.clone();
+                    element = element.child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "tree-row-button-{index}-{place}"
+                            )))
+                            .debug_selector(move || format!("tree-row-button-{index}-{place}"))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(metrics.row_icon_slot()))
+                            .when(available, |part| {
+                                part.cursor_pointer()
+                                    .hover(move |part| part.bg(theme.color(Token::GhostHover)))
+                            })
+                            .child(
+                                button
+                                    .icon
+                                    .draw(
+                                        theme,
+                                        if available {
+                                            Token::Icon
+                                        } else {
+                                            Token::IconDisabled
+                                        },
+                                        metrics,
+                                    )
+                                    .size(px(metrics.row_icon_size())),
+                            )
+                            .tooltip(move |_, cx| {
+                                cx.new(|cx| {
+                                    crate::Tooltip::new(words.clone(), appearance.clone(), cx)
+                                })
+                                .into()
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                window.focus(&this.focus, cx);
+                                if available && this.generation == generation {
+                                    cx.emit(TreeRowButtonPressed {
+                                        id: id.clone(),
+                                        button: place,
+                                    });
+                                }
+                                cx.stop_propagation();
+                            })),
+                    );
+                }
+            }
+            let extras = (status.is_some() || shown_buttons).then(|| TreeRowExtras {
+                index,
+                status: status.as_ref().map(|status| status.text.clone()),
+                buttons: if shown_buttons {
+                    buttons.iter().map(|b| b.unavailable.is_none()).collect()
+                } else {
+                    Vec::new()
+                },
+            });
+            let painted_extras = self.extras.clone();
             // Indent guides (review L23): a line under each ancestor's chevron, so a deep row
             // reads its depth. Section bands have none.
             if !section {
@@ -1314,6 +1688,9 @@ impl Tree {
                         // tree's selection keeps its background (review L14).
                         if is_selected || is_marked {
                             style.paint_selected_row_outline(bounds, focused, window);
+                        }
+                        if let Some(extras) = &extras {
+                            painted_extras.borrow_mut().push(extras.clone());
                         }
                         painted.borrow_mut().rows.push(TreeRowFrame {
                             index,
@@ -1363,6 +1740,12 @@ impl Render for Tree {
             empty: count == 0,
             ..TreeFrame::default()
         };
+        self.extras.borrow_mut().clear();
+        let context_menu = self
+            .menu
+            .as_ref()
+            .and_then(|state| state.menu.as_ref())
+            .map(|(menu, _)| menu.clone());
         let viewport = self.frame.clone();
         let mut root = div()
             .id("tree")
@@ -1415,6 +1798,7 @@ impl Render for Tree {
             };
             root.child(list).child(self.scrollbar.element(style))
         };
+        let root = root.when_some(context_menu, |root, menu| root.child(menu));
         // The keyboard focus of the tree's region, drawn over the rows so it takes no layout
         // space: the rows keep the region's start line.
         let keyboard_focus = self.focus.is_focused(window) && window.last_input_was_keyboard();

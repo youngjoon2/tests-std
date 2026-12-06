@@ -47,7 +47,10 @@ use gpui::{
 use held::{Held, Shift};
 use layout::RowLayout;
 use rules::Plan;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use std::{ops::Range, rc::Rc};
 
 pub use completion::{
@@ -892,6 +895,11 @@ pub struct DocumentEditor {
     debug_position: Option<usize>,
     gutter_clicks: bool,
     painted_gutter: Option<u64>,
+    /// The rows of the `test` lines' run markers (package UXR-TEST, `ux.md` 4.8 「실행 표지」),
+    /// as the owner gave them ([`DocumentEditor::set_run_marks`]) and moved with the edits since.
+    run_marks: Arc<BTreeSet<usize>>,
+    /// The run marker column of the gutter as last painted, from its left to its right edge.
+    run_column: Option<(Pixels, Pixels)>,
     selection: Selection,
     /// The composition, held in the kit's row buffer (46.10).
     composition: Option<Composing>,
@@ -1029,6 +1037,19 @@ pub struct LineMenuRequest {
     pub offset: usize,
 }
 impl EventEmitter<LineMenuRequest> for DocumentEditor {}
+impl EventEmitter<RunMarkerPressed> for DocumentEditor {}
+
+/// A press on the run marker of a `test` line (package UXR-TEST, `ux.md` 4.8 「실행 표지」): the
+/// left button asks the owner to run the line's test, the right button for the marker's menu.
+/// `generation` is the one the row was painted for; the owner checks it as it checks a
+/// breakpoint toggle's. Its own event, so that the owners that match every [`EditorEvent`] are
+/// not touched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunMarkerPressed {
+    pub generation: u64,
+    pub row: usize,
+    pub menu: bool,
+}
 impl EventEmitter<EditorEvent> for DocumentEditor {}
 
 impl Focusable for DocumentEditor {
@@ -1193,6 +1214,8 @@ impl DocumentEditor {
             debug_position: None,
             gutter_clicks: false,
             painted_gutter: None,
+            run_marks: Arc::default(),
+            run_column: None,
             selection: Selection::caret(start),
             composition: None,
             run: None,
@@ -1527,6 +1550,73 @@ impl DocumentEditor {
         cx.emit(EditorEvent::ToggleBreakpoint { generation, row });
         true
     }
+    /// The rows of the `test` lines' run markers for this exact generation (package UXR-TEST,
+    /// `ux.md` 4.8 「실행 표지」): the owner finds them in its analysis; the widget does not look
+    /// for them in the text. The markers take their own column of the gutter, apart from the
+    /// line numbers and the breakpoint column. Until the owner gives the rows of a newer text,
+    /// they move with the edits as the breakpoints do. `Ok(false)`: another generation.
+    pub fn set_run_marks(
+        &mut self,
+        generation: u64,
+        rows: Arc<BTreeSet<usize>>,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, GutterError> {
+        if generation != self.generation {
+            return Ok(false);
+        }
+        if rows
+            .last()
+            .is_some_and(|&row| row >= self.source.line_count())
+        {
+            return Err(GutterError::RowOutsideDocument);
+        }
+        if self.run_marks != rows {
+            self.run_marks = rows;
+            cx.notify();
+        }
+        Ok(true)
+    }
+    /// The rows of the run markers held.
+    pub fn run_marks(&self) -> &BTreeSet<usize> {
+        &self.run_marks
+    }
+    /// The row of the run marker under `position` in the last painted gutter, when there is one.
+    fn run_marker_at(&self, position: Point<Pixels>) -> Option<usize> {
+        let (left, right) = self.run_column?;
+        if !self.frame.gutter.is_some_and(|g| g.contains(&position))
+            || position.x < left
+            || position.x >= right
+        {
+            return None;
+        }
+        let row = self
+            .frame
+            .rows
+            .iter()
+            .find(|r| r.bounds.contains(&position))?
+            .row;
+        self.run_marks.contains(&row).then_some(row)
+    }
+    /// A press on the run marker of `row` as painted for `generation`, the left button's
+    /// (`menu` false) or the right one's: [`RunMarkerPressed`] when `row` has a marker of this
+    /// generation's text; `false` otherwise.
+    pub fn press_run_marker(
+        &self,
+        generation: u64,
+        row: usize,
+        menu: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if generation != self.generation || !self.run_marks.contains(&row) {
+            return false;
+        }
+        cx.emit(RunMarkerPressed {
+            generation,
+            row,
+            menu,
+        });
+        true
+    }
     pub fn set_debug_gutter(
         &mut self,
         generation: u64,
@@ -1809,6 +1899,12 @@ impl DocumentEditor {
                 .collect(),
         );
         self.debug_position = self.debug_position.and_then(moved);
+        self.run_marks = Arc::new(
+            self.run_marks
+                .iter()
+                .filter_map(|&row| moved(row))
+                .collect(),
+        );
         self.source = source;
         self.generation += 1;
         self.view.rows.clear();
@@ -2564,6 +2660,13 @@ impl DocumentEditor {
     fn line_menu(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // Defeat track_focus's immediate focus, as a press of the left button does (T004 G10).
         window.prevent_default();
+        // The right button on a run marker asks for the marker's menu, not the text's.
+        if let (Some(row), Some(generation)) =
+            (self.run_marker_at(event.position), self.painted_gutter)
+        {
+            self.press_run_marker(generation, row, true, cx);
+            return;
+        }
         if self.composition.is_some() || self.pending.is_some() {
             return;
         }
@@ -2593,6 +2696,14 @@ impl DocumentEditor {
         // first (T004 G10).
         window.prevent_default();
         let position = event.position;
+        // A press on a run marker runs its test (package UXR-TEST), before the breakpoint
+        // column's press.
+        if let (Some(row), Some(generation)) = (self.run_marker_at(position), self.painted_gutter) {
+            if event.click_count == 1 {
+                self.press_run_marker(generation, row, false, cx);
+            }
+            return;
+        }
         if self.gutter_clicks && self.frame.gutter.is_some_and(|g| g.contains(&position)) {
             if event.click_count == 1
                 && let Some(generation) = self.painted_gutter

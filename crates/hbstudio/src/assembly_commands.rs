@@ -155,6 +155,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(super::stage5::commands())
         // Package UXR-RUN: the direct start and the plan replay by its own name.
         .chain(super::direct::COMMANDS)
+        // Package UXR-TEST: the failed tests of the last run again.
+        .chain(super::rerun_failed::COMMANDS)
         .chain(brk::COMMANDS_BRK)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)
@@ -226,6 +228,10 @@ impl Assembly {
             return;
         }
         if self.direct_command(id, context, window, cx) {
+            return;
+        }
+        if id == super::rerun_failed::RERUN_FAILED {
+            self.rerun_failed(cx);
             return;
         }
         if self.stage5_command(id, context, window, cx) {

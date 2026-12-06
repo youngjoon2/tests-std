@@ -16,15 +16,22 @@ use gpui::{
     SharedString, Subscription, Window, div, prelude::*, px,
 };
 use hbs_ui::{
-    InputTextStyle, TextInput, TextInputEvent, UiAppearance,
+    InputTextStyle, TextInput, TextInputEvent, UiAppearance, UiLanguage,
+    icons::Icon,
+    menu::MenuEntry,
     metrics::FONT_FAMILY,
     theme::Token,
-    tree::{Tree, TreeEvent, TreeFrame, TreeSource},
+    tree::{
+        Tree, TreeEvent, TreeFrame, TreeMenuChosen, TreeMenuRequested, TreeRowButton,
+        TreeRowButtonPressed, TreeSource,
+    },
 };
 use hbs_workspace::{
-    FileIndex, NavRequest, NavTarget, Navigator, Project, ProjectEvent, ProjectSnapshot,
+    FileIndex, FileKind, NavRequest, NavTarget, Navigator, Project, ProjectEvent, ProjectSnapshot,
     ProjectState, TestKey,
 };
+
+use crate::marks::{RowAction, RowTarget, StartJudge, StartReason, TestMarks, pick};
 
 use crate::rows::{
     ExpandedSet, ExplorerRow, ExplorerRowKind, TagFilter, issue_row, last_segment, visible_rows,
@@ -101,6 +108,13 @@ pub enum ExplorerEvent {
     FilterRejected(hbs_ui::InputError),
     /// The filter field could not shape its text; the kit's text.
     RenderFailed(SharedString),
+    /// The person chose an action of a test or test file row: its button, its context menu
+    /// (package UXR-TEST, `ux.md` 2.1.3 「행의 동작과 문맥 메뉴」). The assembly runs it; the
+    /// view starts nothing.
+    RowAction {
+        action: RowAction,
+        target: RowTarget,
+    },
 }
 
 /// The source the tree has, and the snapshot its rows were built from (`None` for the rows of
@@ -120,6 +134,7 @@ struct Inputs {
     snapshot: Arc<ProjectSnapshot>,
     expanded: Arc<ExpandedSet>,
     tags: TagFilter,
+    marks: Option<Arc<TestMarks>>,
 }
 
 /// A finished build: its inputs and the source it made.
@@ -164,7 +179,18 @@ pub struct ExplorerView {
     dropped: u64,
     /// Whether the last `render` drew the tree.
     tree_drawn: bool,
+    /// The last verdicts of the test rows the assembly gave (package UXR-TEST).
+    marks: Option<Arc<TestMarks>>,
+    /// Why the rows' direct start cannot start now; `None` while it can (package UXR-TEST).
+    start_reason: StartReason,
+    /// Whether the assembly runs the rows' actions: then the test rows carry the buttons and
+    /// the rows have a context menu ([`ExplorerView::enable_row_actions`]).
+    actions: bool,
+    /// The assembly's judgment of the rows' direct start, asked when a row's action or menu is
+    /// used and at each frame for the buttons ([`ExplorerView::set_start_judge`]).
+    start_judge: Option<StartJudge>,
     _subscriptions: [Subscription; 4],
+    _row_subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<ExplorerEvent> for ExplorerView {}
@@ -233,6 +259,7 @@ impl ExplorerView {
                             )
                         });
                         v.show_state(true, cx);
+                        v.give_row_buttons(cx);
                         cx.notify();
                     }
                 },
@@ -241,6 +268,30 @@ impl ExplorerView {
             cx.subscribe(&filter_input, Self::filter_event),
             cx.subscribe(&tree, Self::tree_event),
         ];
+        let row_subscriptions = [
+            cx.subscribe(
+                &tree,
+                |v: &mut Self, _, pressed: &TreeRowButtonPressed, cx| {
+                    let action = if pressed.button == 0 {
+                        RowAction::Run
+                    } else {
+                        RowAction::Debug
+                    };
+                    v.row_action(&pressed.id, action, cx);
+                },
+            ),
+            cx.subscribe_in(
+                &tree,
+                window,
+                |v: &mut Self, _, asked: &TreeMenuRequested, w, cx| {
+                    v.open_row_menu(&asked.id, w, cx);
+                },
+            ),
+        ];
+        cx.subscribe(&tree, |v: &mut Self, _, chosen: &TreeMenuChosen, cx| {
+            v.menu_chosen(&chosen.id, chosen.index, cx);
+        })
+        .detach();
         let state = services.project.read(cx).state();
         let mut view = ExplorerView {
             chosen: None,
@@ -276,7 +327,12 @@ impl ExplorerView {
             builds: 0,
             dropped: 0,
             tree_drawn: false,
+            marks: None,
+            start_reason: None,
+            actions: false,
+            start_judge: None,
             _subscriptions: subscriptions,
+            _row_subscriptions: row_subscriptions,
         };
         view.show_state(true, cx);
         view
@@ -338,6 +394,314 @@ impl ExplorerView {
         release(previous, cx);
         self.select_caret(cx);
         cx.notify();
+    }
+
+    /// Gives the last verdicts of the test rows (package UXR-TEST, `ux.md` 2.1.3 「테스트 행의
+    /// 마지막 판정」): the assembly judges them off the foreground and gives them again when the
+    /// records, the status bar's choices or the project change. The rows are built again.
+    pub fn set_test_marks(&mut self, marks: Option<Arc<TestMarks>>, cx: &mut Context<Self>) {
+        if self.marks != marks {
+            self.marks = marks;
+            self.start_build(cx);
+        }
+    }
+
+    /// The last verdicts given.
+    pub fn test_marks(&self) -> Option<&Arc<TestMarks>> {
+        self.marks.as_ref()
+    }
+
+    /// Lets the test and test file rows carry their actions (package UXR-TEST, `ux.md` 2.1.3
+    /// 「행의 동작과 문맥 메뉴」): [실행] and [디버그] at the end of the row under the pointer and of
+    /// the selected row, and the context menu of every row. The assembly calls it once; the view
+    /// reports the actions as [`ExplorerEvent::RowAction`].
+    pub fn enable_row_actions(&mut self, cx: &mut Context<Self>) {
+        self.actions = true;
+        self.tree.update(cx, |tree, cx| tree.allow_menu(cx));
+        self.give_row_buttons(cx);
+    }
+
+    /// Gives the judgment of the rows' direct start (`ux.md` 7 「직행 시작」: the reasons that are
+    /// not of a row's scope, the same as every entry's): the view asks it when a row's action or
+    /// menu is used, and at each frame for the rows' buttons. It must be cheap.
+    pub fn set_start_judge(&mut self, judge: StartJudge, cx: &mut Context<Self>) {
+        self.start_judge = Some(judge);
+        self.refresh_start_reason(cx);
+    }
+
+    /// Asks the judgment given, when there is one, and gives the buttons its answer.
+    fn refresh_start_reason(&mut self, cx: &mut Context<Self>) {
+        if let Some(judge) = self.start_judge.clone() {
+            let reason = judge(cx);
+            self.set_start_reason(reason, cx);
+        }
+    }
+
+    /// Why the rows' direct start cannot start now, both languages, or `None` while it can
+    /// (`ux.md` 7 「직행 시작」: every entry is off with the same reason). The buttons and the menu
+    /// items say it.
+    pub fn set_start_reason(&mut self, reason: StartReason, cx: &mut Context<Self>) {
+        if self.start_reason != reason {
+            self.start_reason = reason;
+            self.give_row_buttons(cx);
+        }
+    }
+
+    fn give_row_buttons(&mut self, cx: &mut Context<Self>) {
+        if !self.actions {
+            return;
+        }
+        let lang = self.lang;
+        let reason = self.start_reason.as_ref().map(|reason| pick(lang, reason));
+        let buttons = [
+            (Icon::Run, lang.label("Run", "실행")),
+            (Icon::StepInto, lang.label("Debug", "디버그")),
+        ]
+        .into_iter()
+        .map(|(icon, label)| TreeRowButton {
+            icon,
+            label: label.into(),
+            unavailable: reason.as_ref().map(|reason| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "{}: Unavailable ({})",
+                    "{}: 쓸 수 없음({})",
+                    label,
+                    reason
+                )
+                .into()
+            }),
+        })
+        .collect();
+        self.tree
+            .update(cx, |tree, cx| tree.set_row_buttons(buttons, cx));
+    }
+
+    /// The tree id of the row at `index` of the rows shown ([`ExplorerFrame::rows`]).
+    pub fn row_id(&self, index: usize) -> Option<SharedString> {
+        self.shown.source.row(index).map(|row| row.id)
+    }
+
+    /// Selects the row whose tree id is `id`, as a press on it does.
+    pub fn select_row(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        self.tree.update(cx, |tree, cx| tree.select(id, cx)).is_ok()
+    }
+
+    /// What the tree's last paint drew at the rows' ends: the last verdicts and the buttons.
+    pub fn row_extras(&self, cx: &App) -> Vec<hbs_ui::tree::TreeRowExtras> {
+        self.tree.read(cx).row_extras()
+    }
+
+    /// Whether the rows' context menu is open, and its entries as last opened.
+    pub fn row_menu(&self, cx: &App) -> (bool, Vec<MenuEntry>) {
+        let tree = self.tree.read(cx);
+        (tree.menu_open(cx), tree.menu_entries(cx))
+    }
+
+    /// The test or test file of the selected row, when the selected row is one (`ux.md` 7
+    /// 「직행 시작」: with the focus on the tree, F5 and Ctrl+F5 start it).
+    pub fn selected_target(&self, cx: &App) -> Option<RowTarget> {
+        let id = self.tree.read(cx).selected()?;
+        self.row_target(&id)
+    }
+
+    /// The test or test file of the row whose tree id is `id`; `None` for any other row.
+    pub fn row_target(&self, id: &str) -> Option<RowTarget> {
+        let row = self.shown.source.explorer_row(id)?;
+        let snapshot = self.shown.snapshot.as_ref()?;
+        let (root, path) = self.entry(row)?;
+        let (test, title) = match row.kind {
+            ExplorerRowKind::Test => {
+                let Some(FileIndex::Tests(tests)) = snapshot.index(row.entry?) else {
+                    return None;
+                };
+                let test = tests.get(usize::try_from(row.test?).ok()?)?;
+                (Some(test.key.clone()), Some(test.title.clone()))
+            }
+            ExplorerRowKind::File { .. } if snapshot.kind(row.entry?) == Some(FileKind::Test) => {
+                (None, None)
+            }
+            _ => return None,
+        };
+        let record = self.marks.as_ref().and_then(|marks| match &title {
+            Some(title) => marks.mark(&path, title).record.clone(),
+            None => marks.files.get(&path).cloned(),
+        });
+        Some(RowTarget {
+            path: Arc::from(root.join(&*path)),
+            test,
+            title,
+            record,
+        })
+    }
+
+    /// Runs `action` of the row whose tree id is `id` as its button or its menu item does: off
+    /// with its reason does nothing (the button and the item cannot be pressed then).
+    pub fn row_action(&mut self, id: &str, action: RowAction, cx: &mut Context<Self>) {
+        self.refresh_start_reason(cx);
+        let Some(target) = self.row_target(id) else {
+            return;
+        };
+        let off = match action {
+            RowAction::Run | RowAction::Debug => self.start_reason.is_some(),
+            RowAction::GoToResults => target.record.is_none(),
+        };
+        if !off {
+            cx.emit(ExplorerEvent::RowAction { action, target });
+        }
+    }
+
+    /// The entries of the context menu of `row` (`ux.md` 2.1.3, the starting items): the row's
+    /// main action and the actions it already has, each off with its reason. A row without
+    /// actions has none.
+    fn menu_entries(&self, id: &str, row: &ExplorerRow) -> Vec<(MenuEntry, MenuItem)> {
+        let entry = |english: &'static str, korean: &'static str| {
+            MenuEntry::new(korean).with_english(Some(english.into()))
+        };
+        let off = |entry: MenuEntry, reason: Option<[SharedString; 2]>| match reason {
+            None => entry,
+            Some(reason) => {
+                let [english, korean] = [UiLanguage::English, UiLanguage::Korean].map(|l| {
+                    SharedString::from(hbs_ui::ui_format!(
+                        l,
+                        "Unavailable ({})",
+                        "쓸 수 없음({})",
+                        pick(l, &reason)
+                    ))
+                });
+                entry.clone().disabled_in(english, korean).unwrap_or(entry)
+            }
+        };
+        let actions = |items: &mut Vec<(MenuEntry, MenuItem)>| {
+            let target = self.row_target(id);
+            let start = self.start_reason.clone();
+            items.push((off(entry("Run", "실행"), start.clone()), MenuItem::Run));
+            items.push((off(entry("Debug", "디버그"), start), MenuItem::Debug));
+            let no_record = target
+                .as_ref()
+                .is_none_or(|t| t.record.is_none())
+                .then(|| match &self.marks {
+                    Some(marks) => marks.no_record.clone(),
+                    None => {
+                        let searching = hbs_ui::UiPhrase::new("Searching", EXPLORER_SCANNING);
+                        [UiLanguage::English, UiLanguage::Korean]
+                            .map(|l| SharedString::new_static(searching.text(l)))
+                    }
+                });
+            items.push((
+                off(entry("Go to results", "결과로 가기"), no_record),
+                MenuItem::GoToResults,
+            ));
+        };
+        let mut items = Vec::new();
+        match row.kind {
+            ExplorerRowKind::Folder { expanded } | ExplorerRowKind::Section { expanded, .. } => {
+                items.push(if expanded {
+                    (entry("Collapse", "접기"), MenuItem::Toggle)
+                } else {
+                    (entry("Expand", "펼치기"), MenuItem::Toggle)
+                });
+            }
+            ExplorerRowKind::File { .. } => {
+                items.push((entry("Open", "열기"), MenuItem::Activate));
+                if self
+                    .shown
+                    .source
+                    .is_action_row(self.shown.source.position(id).unwrap_or(usize::MAX))
+                {
+                    actions(&mut items);
+                }
+            }
+            ExplorerRowKind::Test => {
+                items.push((entry("Go to test", "테스트로 가기"), MenuItem::Activate));
+                actions(&mut items);
+            }
+            ExplorerRowKind::Group { .. } => {
+                items.push((
+                    entry("Go to declaration", "선언으로 가기"),
+                    MenuItem::Activate,
+                ));
+            }
+            ExplorerRowKind::ProfileDetail { .. } | ExplorerRowKind::Link => {
+                items.push((entry("Open", "열기"), MenuItem::Activate));
+            }
+            ExplorerRowKind::Issue => {}
+        }
+        items
+    }
+
+    /// Opens the context menu of the row whose tree id is `id` (the tree asked for it).
+    fn open_row_menu(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.actions {
+            return;
+        }
+        self.refresh_start_reason(cx);
+        let Some(row) = self.shown.source.explorer_row(id).cloned() else {
+            return;
+        };
+        let entries: Vec<MenuEntry> = self
+            .menu_entries(id, &row)
+            .into_iter()
+            .map(|(entry, _)| entry)
+            .collect();
+        self.tree
+            .update(cx, |tree, cx| tree.open_menu(entries, window, cx));
+    }
+
+    /// Runs the entry `index` of the context menu of the row whose tree id is `id`.
+    fn menu_chosen(&mut self, id: &str, index: usize, cx: &mut Context<Self>) {
+        self.refresh_start_reason(cx);
+        let Some(row) = self.shown.source.explorer_row(id).cloned() else {
+            return;
+        };
+        let Some((entry, item)) = self.menu_entries(id, &row).into_iter().nth(index) else {
+            return;
+        };
+        if !entry.is_enabled() {
+            return;
+        }
+        match item {
+            MenuItem::Toggle | MenuItem::Activate => self.activate(&row, cx),
+            MenuItem::Run => self.row_action(id, RowAction::Run, cx),
+            MenuItem::Debug => self.row_action(id, RowAction::Debug, cx),
+            MenuItem::GoToResults => self.row_action(id, RowAction::GoToResults, cx),
+        }
+    }
+
+    /// The labels of the context menu of the row whose tree id is `id`, with the reason of each
+    /// item that is off, in the window's language: what the menu opened there lists.
+    pub fn menu_labels(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<(SharedString, Option<SharedString>)> {
+        self.refresh_start_reason(cx);
+        let Some(row) = self.shown.source.explorer_row(id) else {
+            return Vec::new();
+        };
+        self.menu_entries(id, row)
+            .into_iter()
+            .map(|(entry, _)| {
+                (
+                    entry.label_in(self.lang).clone(),
+                    entry.reason_in(self.lang).cloned(),
+                )
+            })
+            .collect()
+    }
+
+    /// Chooses the item labelled `label` (in the window's language) of the context menu of the
+    /// row whose tree id is `id`, as a press on it does: an item that is off does nothing.
+    pub fn choose_menu_item(&mut self, id: &str, label: &str, cx: &mut Context<Self>) -> bool {
+        let Some(index) = self
+            .menu_labels(id, cx)
+            .iter()
+            .position(|(item, _)| item.as_ref() == label)
+        else {
+            return false;
+        };
+        self.menu_chosen(id, index, cx);
+        true
     }
 
     /// What the view holds now and what its tree last painted (49.7).
@@ -420,6 +784,7 @@ impl ExplorerView {
             snapshot: Arc::clone(snapshot),
             expanded: Arc::clone(&self.expanded),
             tags: self.tags.clone(),
+            marks: self.marks.clone(),
         };
         self.builds += 1;
         let building = cx.background_spawn(async move {
@@ -441,7 +806,8 @@ impl ExplorerView {
                 )
             };
             let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into())
-                .with_language(inputs.lang);
+                .with_language(inputs.lang)
+                .with_marks(inputs.marks.as_deref(), &inputs.snapshot);
             Built { inputs, source }
         });
         cx.spawn(async move |view, cx| {
@@ -473,6 +839,7 @@ impl ExplorerView {
                 && (Arc::ptr_eq(&self.expanded, &inputs.expanded)
                     || *self.expanded == *inputs.expanded)
                 && self.tags == inputs.tags
+                && self.marks == inputs.marks
         });
         if current {
             self.show(source, Some(Arc::clone(&inputs.snapshot)), cx);
@@ -776,6 +1143,18 @@ impl ExplorerView {
     }
 }
 
+/// What an item of a row's context menu does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuItem {
+    /// `펼치기` / `접기`.
+    Toggle,
+    /// `열기`, `테스트로 가기`, `선언으로 가기`: the row's activation.
+    Activate,
+    Run,
+    Debug,
+    GoToResults,
+}
+
 /// The snapshot whose rows a state shows: the ready one, or the previous one of a rescan.
 fn shown_snapshot(state: &ProjectState) -> Option<&Arc<ProjectSnapshot>> {
     match state {
@@ -905,10 +1284,19 @@ impl ExplorerView {
 impl Render for ExplorerView {
     /// The filter field on top, the state line under it when there is one, and the tree in
     /// the rest of the height (49.7 item 3). Reads what the view holds; builds nothing.
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
+        // The rows' buttons say the direct start's reason of the moment (package UXR-TEST): a
+        // change is given to the tree after this frame.
+        if let Some(judge) = self.start_judge.clone() {
+            let reason = judge(cx);
+            if reason != self.start_reason {
+                self.start_reason = reason;
+                cx.defer_in(window, |view, _, cx| view.give_row_buttons(cx));
+            }
+        }
         self.tree_drawn =
             draws_tree(&self.state) && (!self.folders || self.root_open || !self.tags.is_empty());
         let project = shown_snapshot(&self.state)

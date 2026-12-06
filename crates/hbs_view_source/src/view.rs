@@ -141,6 +141,7 @@ impl SourceViewFrame {
 /// service. `Render`, `Focusable`, `EventEmitter<SourceViewEvent>`.
 pub struct AuthorLine(pub Option<LineId>);
 impl gpui::EventEmitter<AuthorLine> for SourceView {}
+impl gpui::EventEmitter<crate::marker::RunMarkerAction> for SourceView {}
 pub struct SourceView {
     docked_toolbar: bool,
     gutter_work: Option<Arc<()>>,
@@ -151,10 +152,10 @@ pub struct SourceView {
     plan_line: Option<LineId>,
     plan_words: Option<hbs_schema::language::LocalizedText>,
     plan_note: Option<gpui::SharedString>,
-    services: SourceServices,
-    document: DocumentId,
-    appearance: Entity<UiAppearance>,
-    editor: Entity<DocumentEditor>,
+    pub(crate) services: SourceServices,
+    pub(crate) document: DocumentId,
+    pub(crate) appearance: Entity<UiAppearance>,
+    pub(crate) editor: Entity<DocumentEditor>,
     /// The revision and text the widget holds, shared with its host (3.2 item 4).
     held: HeldCell,
     /// The service's refusal of the widget's last request, shared with its host.
@@ -165,10 +166,14 @@ pub struct SourceView {
     /// The line of the caret the view reported last to the shared selection.
     reported: Option<LineId>,
     /// Part 2: what the view holds of the analysis service; `None` without it.
-    language: Option<Language>,
+    pub(crate) language: Option<Language>,
     /// The context menu shown (`hbs_view_source.md`, "원문의 문맥 메뉴"): the generation it
     /// was shown for and the offset it was asked at, whose line the structure item opens.
-    context: Option<(u64, usize)>,
+    pub(crate) context: Option<(u64, usize)>,
+    /// The run marker menu shown: its generation and the test of its line (package UXR-TEST).
+    pub(crate) marker_menu: Option<(u64, hbs_workspace::TestKey)>,
+    /// The assembly's judgment of the run markers' actions (package UXR-TEST).
+    pub(crate) marker_judge: Option<crate::marker::MarkerJudge>,
     _events: Vec<Subscription>,
 }
 
@@ -648,7 +653,14 @@ impl SourceView {
             cx.subscribe(
                 &editor,
                 |view: &mut Self, _, menu: &hbs_ui::editor::LineMenuRequest, cx| {
+                    view.marker_menu = None;
                     view.context_menu(menu.generation, menu.offset, cx);
+                },
+            ),
+            cx.subscribe(
+                &editor,
+                |view: &mut Self, _, pressed: &hbs_ui::editor::RunMarkerPressed, cx| {
+                    view.marker_pressed(pressed, cx);
                 },
             ),
             cx.subscribe_in(&documents, window, Self::on_document_event),
@@ -691,6 +703,8 @@ impl SourceView {
             reported,
             language,
             context: None,
+            marker_menu: None,
+            marker_judge: None,
             _events: events,
         };
         view.start_language(window, cx);
@@ -922,7 +936,7 @@ impl SourceView {
     /// the host whose reason the user can act on (a DUT profile or bench file that is read-only
     /// while the bench is armed) is `EditRefused` with that reason, not the kit's
     /// `Rejected(Refused)` (FR-UXA-2).
-    fn notice(&mut self, notice: SourceNotice, cx: &mut Context<Self>) {
+    pub(crate) fn notice(&mut self, notice: SourceNotice, cx: &mut Context<Self>) {
         let refusal = self.refusal.borrow_mut().take();
         // The service's reason goes with every refusal it made, not only the safety lock: the
         // kit only knows that the edit was refused (FR-UXA-34).
@@ -970,7 +984,11 @@ impl SourceView {
                 generation,
                 purpose: MenuPurpose::Context,
                 index,
-            } => self.context_accepted(*generation, *index, window, cx),
+            } => {
+                if !self.marker_accepted(*generation, *index, cx) {
+                    self.context_accepted(*generation, *index, window, cx)
+                }
+            }
             EditorEvent::MenuAccepted {
                 generation,
                 purpose,
@@ -978,6 +996,7 @@ impl SourceView {
             } => self.accept(*generation, *purpose, *index, window, cx),
             EditorEvent::MenuDismissed => {
                 self.context = None;
+                self.marker_menu = None;
                 if let Some(language) = &mut self.language {
                     language.menu = None;
                 }
@@ -1262,6 +1281,12 @@ impl SourceView {
         let stale = !text_current(&analysis.key, language.now.as_ref());
         language.builds += 1;
         let build = language.builds;
+        let test_file = self
+            .services
+            .documents()
+            .read(cx)
+            .snapshot(self.document)
+            .is_some_and(|doc| hbs_workspace::kind_of(&doc.path) == hbs_workspace::FileKind::Test);
         let made = {
             let analysis = Arc::clone(&analysis);
             cx.background_spawn(async move {
@@ -1272,12 +1297,33 @@ impl SourceView {
                     .enumerate()
                     .filter_map(|(i, e)| (e.depth == 0).then_some(i))
                     .collect();
+                // The run markers: the rows of the top-level `test` lines in the held text.
+                let runs = if test_file {
+                    analysis
+                        .outline
+                        .iter()
+                        .filter(|e| {
+                            e.depth == 0
+                                && e.kind
+                                    == hbs_workspace::OutlineKind::Script(
+                                        hbs_script::OutlineKind::Test,
+                                    )
+                        })
+                        .filter_map(|e| {
+                            let row = held.text.line(e.line)?.number.checked_sub(1)?;
+                            Some((row, e.test.clone()?))
+                        })
+                        .collect()
+                } else {
+                    std::collections::BTreeMap::new()
+                };
                 Ok((
                     decorations,
                     Decorated {
                         analysis,
                         findings,
                         roots,
+                        runs: Arc::new(runs),
                     },
                 ))
             })
@@ -1314,17 +1360,33 @@ impl SourceView {
                 return;
             }
         };
+        let runs: std::collections::BTreeSet<usize> = prepared.runs.keys().copied().collect();
         let given = self.editor.update(cx, |editor, cx| {
-            editor.set_decorations(generation, decorations, cx)
+            let given = editor.set_decorations(generation, decorations, cx)?;
+            // The run markers of the same text (package UXR-TEST).
+            let marked = if given {
+                editor
+                    .set_run_marks(generation, Arc::new(runs), cx)
+                    .map(|_| ())
+            } else {
+                Ok(())
+            };
+            Ok::<_, EditorError>((given, marked))
         });
         match given {
-            Ok(true) => {
+            Ok((true, marked)) => {
                 if let Some(language) = &mut self.language {
                     language.decorated = Some(prepared);
                 }
+                if marked.is_err() {
+                    self.notice(
+                        SourceNotice::Breakpoint(hbs_workspace::BreakpointError::NoLine),
+                        cx,
+                    );
+                }
                 cx.notify();
             }
-            Ok(false) => {}
+            Ok((false, _)) => {}
             Err(error) => self.notice(SourceNotice::Rejected(error), cx),
         }
     }

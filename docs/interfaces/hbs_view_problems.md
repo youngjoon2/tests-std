@@ -109,3 +109,7 @@
 - **공개 면.** `ProblemFilter`(`text`, `shows`, `is_on`), `filter_line_in(lang, n)`, `FILTER_PLACEHOLDER`, `ProblemsView::filter`, `set_filter_text`, `set_severity_shown`. `ProblemsFrame::filter`와 `hidden`, `ProjectFrame::hidden`(거름이 꺼져 있으면 `None`).
 - **다음 동작.** 층 요약 `DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)`의 Enter와 두 번 누르기(두 범위)는 `ProblemsEvent::PickDutProfile`을 낸다. 조립이 DUT 프로필 찾기를 연다. 패널은 프로필을 고르지 않는다. 그 행의 툴팁 끝에 `DUT_NEXT_STEP`(` · 다음 할 일: DUT 프로필 고르기(Enter)`)이 붙는다.
 - 시험: `tests/problems/flow.rs`(프로젝트 행의 깊이와 자기 층, 0건 층과 쓸 수 없는 층, 두 범위의 거름 결과와 숨은 수, 대소문자, 다음 동작의 사건), `src/filter.rs`와 `src/fixtures/mod.rs`의 단위 시험.
+
+## 꾸러미 UXR-TEST: 행의 문맥 메뉴 (계약 변경 UXR-C2, ADR 0071의 결정 6)
+
+- 두 트리(열린 문서, 프로젝트)가 메뉴를 허락한다. `ProblemsView::row_menu(id, project)`: 진단 행은 `그 줄로 가기`, 다음 동작이 있는 층 요약 행은 `DUT 프로필 고르기`. 고르면 그 행의 활성(Enter)과 같다. 다른 행에는 메뉴가 없다.

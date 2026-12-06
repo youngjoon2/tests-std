@@ -12,7 +12,7 @@ use hbs_schema::language::LocalizedText;
 use hbs_ui::{
     UiAppearance, focus_scope,
     icons::Icon,
-    tree::{Tree, TreeEvent, TreeMarked, TreeSource},
+    tree::{Tree, TreeEvent, TreeMarked, TreeMenuChosen, TreeMenuRequested, TreeSource},
 };
 use hbs_workspace::{DocumentEvent, DocumentId, Documents, NavLineEvent, NavRequestId, Navigator};
 use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
@@ -65,6 +65,9 @@ pub struct ResultsView {
     /// Whether a system path window would leave the make-safe key without effect now.
     path_guard: Option<crate::PathGuard>,
     record: Option<Arc<RunResults>>,
+    /// The test whose row is selected once the record shown next has its rows (package
+    /// UXR-TEST, [`ResultsView::reveal`]).
+    reveal_test: Option<(Arc<Path>, Arc<str>)>,
     wanted: Option<Arc<Path>>,
     cleared: bool,
     pending: Option<LineRequest>,
@@ -98,6 +101,8 @@ pub fn create_results(
             );
             // Several records can be marked to be deleted at once (FX-RES, judgment 97 4).
             tree.allow_marks(cx);
+            // A history row's context menu (package UXR-TEST, `ux.md` 2.1.3).
+            tree.allow_menu(cx);
             tree
         });
         let detail_items = Rc::new(RefCell::new(Arc::<[HeaderFact]>::default()));
@@ -223,6 +228,19 @@ pub fn create_results(
             cx.subscribe(&history, |v: &mut ResultsView, _, _: &TreeMarked, cx| {
                 v.update_marks(cx)
             }),
+            cx.subscribe_in(
+                &history,
+                window,
+                |v: &mut ResultsView, _, _: &TreeMenuRequested, window, cx| {
+                    v.open_history_menu(window, cx)
+                },
+            ),
+            cx.subscribe(
+                &history,
+                |v: &mut ResultsView, _, chosen: &TreeMenuChosen, cx| {
+                    v.history_menu_chosen(chosen.index, cx)
+                },
+            ),
             cx.subscribe_in(&rows, window, ResultsView::row_event),
             cx.subscribe_in(&services.runs, window, ResultsView::run_event),
             cx.subscribe_in(&services.documents, window, ResultsView::document_event),
@@ -256,6 +274,7 @@ pub fn create_results(
             export: None,
             path_guard: None,
             record: None,
+            reveal_test: None,
             wanted: None,
             cleared: false,
             pending: None,
@@ -341,6 +360,98 @@ impl ResultsView {
         self.history.update(cx, |tree, cx| tree.select(&id, cx))
     }
 
+    /// Shows the record in `folder` with the row of the test titled `test` selected and in
+    /// view (package UXR-TEST: `결과로 가기` of an explorer row or a run marker, `ux.md` 2.1.3):
+    /// the history's row of the record is selected, as a press on it does, and once the record's
+    /// rows are made the test's row is. A record the history does not list is read all the same.
+    /// The focus is the caller's.
+    pub fn reveal(
+        &mut self,
+        folder: Arc<Path>,
+        test: Option<Arc<str>>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ResultsViewError> {
+        self.reveal_test = test.map(|title| (folder.clone(), title));
+        let shown = self.frame.shown.as_ref().map(|shown| shown.folder.clone());
+        if shown.as_deref() == Some(folder.as_ref()) && self.base.is_some() {
+            self.select_revealed(cx);
+            return Ok(());
+        }
+        let index = self.displayed_history.as_deref().and_then(|entries| {
+            entries
+                .iter()
+                .position(|entry| entry.folder.as_ref() == folder.as_ref())
+        });
+        if let Some(index) = index {
+            let id = self.history_rows.id_of(index);
+            if self
+                .history
+                .update(cx, |tree, cx| tree.select(&id, cx))
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        self.generation += 1;
+        self.comparison += 1;
+        self.pending = None;
+        self.replace_record(None, cx);
+        self.set_rows(Items::default(), cx);
+        self.wanted = Some(folder.clone());
+        self.searching();
+        self.services
+            .runs
+            .update(cx, |runs, cx| runs.open_record(&folder, cx))
+            .map_err(ResultsViewError::Run)
+    }
+
+    /// Selects the row of the test [`ResultsView::reveal`] asked for, when the rows shown are of
+    /// its record: the first test row of that title, its parents unfolded.
+    fn select_revealed(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = self.frame.shown.clone() else {
+            return;
+        };
+        let Some((folder, title)) = self.reveal_test.take() else {
+            return;
+        };
+        if shown.folder != folder {
+            self.reveal_test = Some((folder, title));
+            return;
+        }
+        let target = self.rows_data.items.iter().position(|item| {
+            item.result
+                .and_then(|i| shown.rows.get(i))
+                .is_some_and(|row| {
+                    row.title == title
+                        && matches!(row.step.path.last(), Some(hbs_schema::ScopeSeg::Test(_)))
+                })
+        });
+        let Some(target) = target else {
+            return;
+        };
+        let id = self.rows_data.id_of(target);
+        if self.rows_data.position(&id).is_none() {
+            let mut items = (*self.rows_data).clone();
+            let mut at = items.items[target].parent;
+            while let Some(i) = at {
+                items.folded.remove(&i);
+                at = items.items[i].parent;
+            }
+            items.filter(self.failures_only);
+            self.rows_data = Rc::new(items);
+            self.rows
+                .update(cx, |tree, cx| tree.set_source(self.rows_data.clone(), cx));
+        }
+        if self
+            .rows
+            .update(cx, |tree, cx| tree.select(&id, cx))
+            .is_ok()
+        {
+            self.row_selected = Some(target);
+        }
+        cx.notify();
+    }
+
     pub fn history_tooltip(&self, index: usize) -> Option<gpui::SharedString> {
         self.history_rows.row_tooltip(index)
     }
@@ -394,6 +505,7 @@ impl ResultsView {
                 if !kept {
                     this.message = None;
                 }
+                this.select_revealed(cx);
                 this.compare(cx);
             })
             .ok();

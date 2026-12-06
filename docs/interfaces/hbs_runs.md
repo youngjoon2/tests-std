@@ -394,3 +394,11 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
 - **저장소 이유의 표지.** 기록 저장소의 만들기·읽기·쓰기 실패(`hbs_run_store::StoreError`의 `Create`, `Read`, `Write`, 그 `detail`은 시스템의 글)는 `<자리> · 운영체제 원문: <글>` / `<place> · OS raw text: <text>`다(앞에는 `<자리> · <글>`, 실행 기록 폴더 자신이면 표지 없는 글 하나).
 - **엔진의 글.** 시작 거부의 `usage`·`load` 세부와 엔진의 글은 `RawSource::Engine`의 표지 뒤다(위 FX-MRG3의 줄). 표지는 `hbs_schema::language::RawSource`에서 읽는다.
 - **시험.** `src/load.rs`의 `a_record_folders_reason_names_it_in_the_words_language`(표지와 두 언어), `tests/runs/refusal_words.rs`, `tests/runs/state_words.rs`가 새 꼴이다.
+
+## 꾸러미 UXR-TEST: 기록의 테스트, 마지막 기록, 여러 테스트의 범위 (계약 변경 UXR-C2, ADR 0071의 결정 2)
+
+- `RunEntry::tests: Arc<[RecordedTest]>`: 이력이 접은 기록의 테스트마다 그 파일(머리의 입력 번호, `test` 줄의 다이제스트로 잇는다), 제목, `RecordedOutcome`(`Folded { kind, words }`: 판정 낱말과 두 언어의 판정 글, 결과 행의 글과 같다. `Unfolded`: 끝나지 않은 기록). 들어간 테스트 다음에 남겨진 테스트(`미평가(<끝>)`)다. 머리를 읽지 못한 기록은 비어 있다.
+- `last_records(entries, root, dut, target, indexed)`: 그 DUT 프로필(뿌리에서의 경로)과 대상의 기록 가운데 테스트마다 가장 새 기록(`LastRecord`: 폴더, 시작, 대상, DUT 이름, 결과, 그 파일의 다이제스트). 끝나지 않은 기록은 그 선택이 고른 파일의 테스트(색인이 주는 `IndexedTest`)도 `Unfolded`로 든다: 앞 기록으로 채우지 않는다. 다른 프로필이나 대상의 기록은 들지 않는다.
+- `input_from_root`, `dut_from_root`, `tests_of(RunResults)`: 머리 경로의 풀이와 열린 기록의 테스트.
+- `RunScope::Tests(Arc<[Arc<str>]>)`: 이름마다 한 테스트를 고르는 여러 테스트(실패한 것만 다시 실행). 시작 줄의 `tests`에 그 이름들이 간다. 디버그 선택도 같다.
+- fixture: `fixtures::MIXED_RECORD`(손 기록: 통과, 실패, 판정 불가, 오류, 중단, 미평가), `MIXED_FILE_DIGEST`, `MIXED_TITLES`. 시험: `tests/results/uxr_test.rs`.

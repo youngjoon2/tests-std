@@ -471,11 +471,25 @@ pub(super) fn registry(
             move |window, cx| {
                 let appearance = explorer_parts.appearance(window, cx);
                 let view = create_explorer(explorer_services, appearance, 0, window, cx);
+                // The rows' actions and their judgment (package UXR-TEST, `ux.md` 2.1.3 「행의
+                // 동작과 문맥 메뉴」): the reasons of every direct start that are not a row's scope.
+                let judge_parts = Rc::clone(&explorer_parts);
+                let judge_context = explorer_context.clone();
+                let judge: hbs_view_explorer::StartJudge = Rc::new(move |cx| {
+                    super::direct::judge_given(&judge_context, &judge_parts, cx)
+                        .err()
+                        .map(|refusal| {
+                            [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                                .map(|lang| refusal.reason_in(lang).into())
+                        })
+                });
                 view.update(cx, |view, cx| {
                     view.bind_context(&explorer_context, cx);
                     if let Some(analysis) = explorer_analysis {
                         view.bind_documents(explorer_documents, analysis, cx);
                     }
+                    view.enable_row_actions(cx);
+                    view.set_start_judge(judge, cx);
                 });
                 *explorer_parts.explorer.borrow_mut() = Some(view.clone());
                 view
@@ -1158,6 +1172,9 @@ pub(super) fn availability(
         return new_project_availability(models, fixed, cx);
     }
     if let Some(available) = list_availability(id, models, fixed, parts, cx) {
+        return available;
+    }
+    if let Some(available) = super::rerun_failed::availability(id, models, fixed, parts, cx) {
         return available;
     }
     if let Some(available) = super::direct::availability(id, context, models, fixed, parts, cx) {

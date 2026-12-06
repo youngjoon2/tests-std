@@ -28,6 +28,10 @@ pub(crate) struct Indexed {
     /// What a suite file declares (ADR 0058); `None` for any other entry.
     pub(crate) suite: Option<Arc<crate::ProjectSuite>>,
     pub(crate) lines: Arc<[Option<NonZeroU32>]>,
+    /// The digest of the saved bytes a `FileIndex::Tests` value was read from (package UXR-TEST:
+    /// the explorer holds it against the input digest a record names, `현재` or `낡음`). `None`
+    /// for any other value.
+    pub(crate) digest: Option<hbs_schema::Digest>,
 }
 
 impl Indexed {
@@ -39,6 +43,7 @@ impl Indexed {
             profile: None,
             suite: None,
             lines: Arc::from([]),
+            digest: None,
         }
     }
 }
@@ -152,6 +157,7 @@ pub(crate) fn index_file(path: &Path) -> Indexed {
                 groups,
                 profile: None,
                 suite: None,
+                digest: Some(hbs_files::digest(document.as_bytes())),
             }
         }
         Err(error) => Indexed::of(FileIndex::Unreadable(error)),

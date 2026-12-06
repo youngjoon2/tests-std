@@ -56,6 +56,10 @@ fn message(
         RunScope::File => (Vec::new(), Vec::new()),
         RunScope::Test(title) => (vec![title.to_string()], Vec::new()),
         RunScope::Tag(name) => (Vec::new(), vec![name.as_str().into()]),
+        RunScope::Tests(names) => (
+            names.iter().map(|name| name.to_string()).collect(),
+            Vec::new(),
+        ),
     };
     // A simulated run of a model that shows run monitors subscribes its monitor (FX-SIMMON). A
     // bench run's evidence is its connection's monitor (`bench.observe`). Real speed is a

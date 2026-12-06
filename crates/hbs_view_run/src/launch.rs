@@ -381,10 +381,30 @@ impl Launch {
     pub(super) fn start_direct(
         &mut self,
         file: Arc<Path>,
+        test: Option<hbs_workspace::TestKey>,
         debug: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
+        // The one test of a test row, a run marker or the cursor (package UXR-TEST): the name
+        // that selects exactly it in the file's saved tests, or why there is none.
+        let scope = match &test {
+            None => RunScope::File,
+            Some(key) => {
+                let project = self.project.read(cx).state();
+                match crate::settings::test_scope(hbs_ui::UiLanguage::English, &project, &file, key)
+                {
+                    Ok(scope) => scope,
+                    Err(_) => {
+                        return Err(error(crate::words(|lang| {
+                            crate::settings::test_scope(lang, &project, &file, key)
+                                .err()
+                                .unwrap_or_default()
+                        })));
+                    }
+                }
+            }
+        };
         let context = self.context.read(cx).snapshot();
         // The second defence after the host's judgment: a direct start never is a bench run.
         if context.target != Some(Target::Simulation) {
@@ -406,7 +426,7 @@ impl Launch {
             LaunchChoice {
                 suite: None,
                 files: vec![file],
-                scope: RunScope::File,
+                scope,
                 profiles: vec![profile],
                 images: Arc::from([]),
                 real_time: false,
@@ -2141,6 +2161,10 @@ pub(super) fn debug_selection(scope: &RunScope) -> hbs_workspace::DebugSelection
         RunScope::Tag(tag) => hbs_workspace::DebugSelection {
             tests: vec![],
             tags: vec![tag.clone()],
+        },
+        RunScope::Tests(names) => hbs_workspace::DebugSelection {
+            tests: names.iter().map(|name| name.to_string()).collect(),
+            tags: vec![],
         },
     }
 }

@@ -1434,3 +1434,60 @@ fn an_off_reason_with_nothing_to_do_next_has_no_step(cx: &mut TestAppContext) {
         place
     );
 }
+
+/// Package UXR-TEST (`ux.md` 2.1.3 「행의 동작과 문맥 메뉴」, ACC-7.38): a pack row's context menu
+/// holds the detail's [허용] and [허용 해제] and the More menu's two, each off with its button's own
+/// reason; choosing an item that is off does nothing, and [허용 해제] on asks the same
+/// confirmation as its button. Catches a menu item on while its button is off, a reason other
+/// than the button's, and an item that skips the confirmation.
+#[gpui::test]
+fn a_pack_rows_menu_holds_the_detail_and_more_actions_with_their_reasons(cx: &mut TestAppContext) {
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        let mut p = PacksPanel::new(look.clone(), 0, cx);
+        p.controls = Some(Controls::new(&look, 2, w, cx));
+        p
+    });
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            let c = p.controls.as_ref().unwrap();
+            c.folder
+                .update(cx, |v, cx| v.set_value(FOLDER, w, cx))
+                .unwrap();
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(report(), cx)));
+    w.run_until_parked();
+    let labels = w.update(|_, cx| panel.read(cx).row_menu_labels(cx));
+    let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
+    let typed_id = reasons[2].clone();
+    assert!(typed_id.is_some());
+    assert_eq!(
+        labels,
+        [
+            ("허용".into(), typed_id.clone()),
+            ("허용 해제".into(), None),
+            ("개발 중으로 지정".into(), typed_id),
+            ("새로 고침".into(), None),
+        ]
+    );
+    let confirmations: Rc<RefCell<Vec<PackConfirmation>>> = Rc::default();
+    let sink = confirmations.clone();
+    w.update(|_, cx| {
+        cx.subscribe(&panel, move |_, c: &PackConfirmation, _| {
+            sink.borrow_mut().push(c.clone())
+        })
+        .detach()
+    });
+    w.update(|_, cx| panel.update(cx, |p, cx| p.row_menu_chosen(0, cx)));
+    w.run_until_parked();
+    assert!(
+        confirmations.borrow().is_empty(),
+        "an off item does nothing"
+    );
+    w.update(|_, cx| panel.update(cx, |p, cx| p.row_menu_chosen(1, cx)));
+    w.run_until_parked();
+    assert_eq!(confirmations.borrow().len(), 1, "[허용 해제] asks first");
+}

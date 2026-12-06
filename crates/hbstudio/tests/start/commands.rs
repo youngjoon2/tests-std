@@ -241,9 +241,10 @@ fn the_open_menu_rows_fit_both_languages_and_hover_switches_sections(cx: &mut Te
         &[1, 4, 6],
         &[1, 5, 9, 14, 16],
         // Package UXR-RUN: `디버그 없이 실행` first in Run; `디버그 시작` and `계획 재생`, then a
-        // divider, first in Debug.
-        &[5],
-        &[1, 6],
+        // divider, first in Debug. Package UXR-TEST: `커서의 테스트 실행` second and `실패한 것만
+        // 다시 실행` after `마지막 실행 다시` in Run, `커서의 테스트 디버그` second in Debug.
+        &[7],
+        &[2, 7],
         &[3, 8],
         &[],
     ];

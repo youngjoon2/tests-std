@@ -31,6 +31,9 @@ pub(super) struct PaletteRow {
     language: UiLanguage,
     pub(super) id: SharedString,
     pub(super) title: SharedString,
+    /// The title in the other language than the window's, when the command has both (contract
+    /// change UXR-C2, `ux.md` 2.1.2 「두 언어의 제목」): the query is matched against it too.
+    pub(super) other_title: Option<SharedString>,
     pub(super) description: Option<OneLine>,
     /// Shortcut in the context from which the user opened this palette.
     pub(super) hint: Option<SharedString>,
@@ -73,34 +76,91 @@ enum Target {
     Shell(ShellCommand),
 }
 
-/// Contiguous command-title matches retain their registration order. When there is no
-/// contiguous match, the palette offers the ordered-character matches instead (ADR 0054).
+/// The separator between the window's title and the other language's on a row that matched
+/// only the other one.
+const OTHER_TITLE_SEPARATOR: &str = " · ";
+
+/// The palette's rows for `query` in the order of `ux.md` 2.1.2 「팔레트 순서」 (contract change
+/// UXR-C2, ADR 0071 decision 6): the query is matched against both titles of a command; a
+/// command's grade is the better of the two (head, word head, part, scattered), and the rows
+/// are ordered by grade, then a row whose window-language title gave that grade, then where its
+/// first match starts (in scalars), then the registration order. A contiguous match anywhere
+/// leaves out the scattered ones (ADR 0054). A row the window's title matched marks its match
+/// there; a row only the other title matched shows that title after the window's, with the
+/// match marked in it: why the row matched.
 pub(super) fn palette_items(rows: &[PaletteRow], query: &str) -> Vec<PickerItem> {
+    use hbs_ui::picker::MatchRank;
     if query.is_empty() {
-        return rows.iter().map(|row| item(row, Vec::new())).collect();
+        return rows.iter().map(|row| item(row, Vec::new(), None)).collect();
     }
-    let mut contiguous = Vec::new();
-    let mut scattered = Vec::new();
-    for row in rows {
-        if let Some(found) = match_label(query, &row.title) {
-            if found.rank != hbs_ui::picker::MatchRank::Scattered {
-                contiguous.push(item(row, found.ranges));
-            } else if contiguous.is_empty() {
-                scattered.push(item(row, found.ranges));
-            }
-        }
+    let mut found = Vec::new();
+    for (order, row) in rows.iter().enumerate() {
+        let own = match_label(query, &row.title);
+        let other = row
+            .other_title
+            .as_ref()
+            .and_then(|title| Some((title, match_label(query, title)?)));
+        let best = match (&own, &other) {
+            (Some(own), Some((_, other))) => own.rank.min(other.rank),
+            (Some(own), None) => own.rank,
+            (None, Some((_, other))) => other.rank,
+            (None, None) => continue,
+        };
+        // The title that gave the grade: the window's on a tie.
+        let (by_own, start) = match (&own, &other) {
+            (Some(own), _) if own.rank == best => (true, scalars_before(&row.title, &own.ranges)),
+            (_, Some((title, other))) => (false, scalars_before(title, &other.ranges)),
+            (Some(own), None) => (true, scalars_before(&row.title, &own.ranges)),
+            (None, None) => continue,
+        };
+        found.push(((best, !by_own, start, order), row, own, other));
     }
-    if contiguous.is_empty() {
-        scattered
-    } else {
-        contiguous
-    }
+    let contiguous = found
+        .iter()
+        .any(|((rank, ..), ..)| *rank != MatchRank::Scattered);
+    found.retain(|((rank, ..), ..)| !contiguous || *rank != MatchRank::Scattered);
+    found.sort_by_key(|a| a.0);
+    found
+        .into_iter()
+        .map(|(_, row, own, other)| match (own, other) {
+            (Some(own), _) => item(row, own.ranges, None),
+            (None, Some((title, other))) => item(row, other.ranges, Some(title.clone())),
+            (None, None) => item(row, Vec::new(), None),
+        })
+        .collect()
 }
 
-fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
+/// How many scalars of `title` come before the first of `ranges` (byte ranges of it).
+fn scalars_before(title: &str, ranges: &[std::ops::Range<usize>]) -> usize {
+    ranges
+        .first()
+        .and_then(|range| title.get(..range.start))
+        .map_or(0, |before| before.chars().count())
+}
+
+/// The item of `row`: its window-language title with `matches`, or, when `other` is given, that
+/// title followed by the other language's title, `matches` being ranges of `other`.
+fn item(
+    row: &PaletteRow,
+    matches: Vec<std::ops::Range<usize>>,
+    other: Option<SharedString>,
+) -> PickerItem {
+    let (label, matches) = match other {
+        None => (row.title.clone(), matches),
+        Some(other) => {
+            let offset = row.title.len() + OTHER_TITLE_SEPARATOR.len();
+            (
+                format!("{}{OTHER_TITLE_SEPARATOR}{other}", row.title).into(),
+                matches
+                    .into_iter()
+                    .map(|range| range.start + offset..range.end + offset)
+                    .collect(),
+            )
+        }
+    };
     PickerItem {
         id: row.id.clone(),
-        label: row.title.clone(),
+        label,
         detail: row
             .description
             .as_ref()
@@ -367,6 +427,9 @@ impl Shell {
                     || command.title.clone(),
                     |(en, ko)| language.label(en, ko).into(),
                 ),
+                other_title: command
+                    .titles
+                    .map(|(en, ko)| SharedString::new_static(language.select(ko, en))),
                 description: command.description.clone(),
                 hint,
                 reason,
@@ -379,6 +442,9 @@ impl Shell {
                 language,
                 id: SharedString::new_static(id),
                 title: SharedString::new_static(title.text(language)),
+                other_title: Some(SharedString::new_static(
+                    language.select(title.korean, title.english),
+                )),
                 description: None,
                 hint: self.shown_keys.get(id).cloned(),
                 reason: unavailable(self.availability(Target::Shell(command), cx)),
@@ -680,6 +746,7 @@ mod tests {
             language: UiLanguage::Korean,
             id: id.into(),
             title: title.into(),
+            other_title: None,
             description: None,
             hint: None,
             reason: None,
@@ -743,8 +810,11 @@ mod tests {
         assert_eq!(ids(&palette_items(&[close, save], "탭")), ["c", "s"]);
     }
 
+    /// Contract change UXR-C2 (`ux.md` 2.1.2 「팔레트 순서」): the head matches before the part
+    /// matches, each in registration order at an equal start. Catches the order of before (the
+    /// registration order of every contiguous match, a part match before a later head match).
     #[test]
-    fn contiguous_matches_keep_registration_order_and_scattered_matches_fill_an_empty_search() {
+    fn contiguous_matches_are_ordered_by_grade_and_scattered_matches_fill_an_empty_search() {
         let rows = [
             row("scattered", "R e s u l t n"),
             row("long", "Run: Start simulation run"),
@@ -752,14 +822,56 @@ mod tests {
             row("short", "Run: Stop"),
         ];
         let items = palette_items(&rows, "run");
-        assert_eq!(ids(&items), ["long", "inner", "short"]);
+        assert_eq!(ids(&items), ["long", "short", "inner"]);
         assert_eq!(only_range(&items[0]), 0..3);
-        assert_eq!(only_range(&items[1]), 2..5);
-        assert_eq!(only_range(&items[2]), 0..3);
+        assert_eq!(only_range(&items[1]), 0..3);
+        assert_eq!(only_range(&items[2]), 2..5);
         let scattered = palette_items(&rows, "rsutn");
         assert_eq!(ids(&scattered), ["scattered", "long"]);
         assert!(scattered[0].matches.len() > 1);
         assert!(palette_items(&rows, "xyz").is_empty());
+    }
+
+    /// Contract change UXR-C2 (`ux.md` 2.1.2 「두 언어의 제목」, ACC-7.38): in a Korean window an
+    /// English query finds the command by its English title, shown after the Korean one with the
+    /// match marked there; the grade is the better title's, and at an equal grade the row the
+    /// window's title matched comes first; a word-head match comes before a part match and an
+    /// earlier first match before a later one. Catches matching the window's title only, a row of
+    /// the other title with no title shown or marked, the other title's row taking a tie, and the
+    /// start of the first match left out of the order.
+    #[test]
+    fn a_query_finds_a_command_by_either_languages_title_in_the_contracts_order() {
+        let mut rerun = row("rerun", "실행: 마지막 실행 다시");
+        rerun.other_title = Some("Run: Rerun last".into());
+        let mut start = row("start", "실행: 실행 시작");
+        start.other_title = Some("Run: Start run".into());
+        let mut korean = row("korean", "Run 표");
+        korean.other_title = Some("Grid".into());
+        let mut late = row("late", "보기: 결과 보기");
+        late.other_title = Some("View: Show results".into());
+        let items = palette_items(&[rerun, start, korean, late.clone()], "run");
+        // `Run 표` heads with the window's title; the two English heads tie, in registration
+        // order after it.
+        assert_eq!(ids(&items), ["korean", "rerun", "start"]);
+        assert_eq!(items[0].label.as_ref(), "Run 표");
+        assert_eq!(only_range(&items[0]), 0..3);
+        assert_eq!(
+            items[1].label.as_ref(),
+            "실행: 마지막 실행 다시 · Run: Rerun last"
+        );
+        let range = only_range(&items[1]);
+        assert_eq!(&items[1].label[range], "Run");
+        // A word head (`Show` after a blank) before a part, an earlier start before a later.
+        let mut shown = row("shown", "보기: 표시");
+        shown.other_title = Some("View: Shows".into());
+        let items = palette_items(&[late, shown], "show");
+        assert_eq!(ids(&items), ["late", "shown"]);
+        let mut early = row("early", "가: 나");
+        early.other_title = Some("Ab show".into());
+        let mut later = row("later", "다: 라");
+        later.other_title = Some("Abcdef show".into());
+        let items = palette_items(&[later, early], "show");
+        assert_eq!(ids(&items), ["early", "later"]);
     }
 
     use super::super::CenterItem;

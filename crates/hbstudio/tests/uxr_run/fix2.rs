@@ -136,7 +136,7 @@ async fn a_direct_start_whose_target_or_profile_moved_ends_with_no_request(
         // The start and the change in one update: the start waits for its session (or its
         // breakpoints) when the change comes.
         let started_now = h.cx.update(|cx| {
-            let started = panel.update(cx, |p, cx| p.start_direct(file.clone(), debug, cx));
+            let started = panel.update(cx, |p, cx| p.start_direct(file.clone(), None, debug, cx));
             context.update(cx, |c, cx| {
                 let now = c.snapshot();
                 match change {
@@ -190,7 +190,7 @@ async fn the_panels_direct_start_refuses_the_bench_and_saves_nothing(cx: &mut Te
     let file = boot_file(&h, doc);
     set_target(&mut h, Target::Bench);
     let refused =
-        h.cx.update(|cx| panel.update(cx, |p, cx| p.start_direct(file.clone(), false, cx)));
+        h.cx.update(|cx| panel.update(cx, |p, cx| p.start_direct(file.clone(), None, false, cx)));
     assert_eq!(
         refused.map_err(|e| e.text(hbs_ui::UiLanguage::Korean)),
         Err("쓸 수 없음(벤치 실행은 실행 설정 창에서 시작함)".to_owned())
@@ -204,7 +204,7 @@ async fn the_panels_direct_start_refuses_the_bench_and_saves_nothing(cx: &mut Te
     assert!(editor::snapshot(&h, doc).dirty);
     let notices = Events::<RunPanelEvent>::watch(&mut h, &panel);
     let started_now =
-        h.cx.update(|cx| panel.update(cx, |p, cx| p.start_direct(file.clone(), false, cx)));
+        h.cx.update(|cx| panel.update(cx, |p, cx| p.start_direct(file.clone(), None, false, cx)));
     h.settle();
     let said = match started_now {
         Err(e) => e.text(hbs_ui::UiLanguage::Korean),

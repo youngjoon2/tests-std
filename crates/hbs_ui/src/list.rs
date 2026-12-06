@@ -22,6 +22,32 @@ pub struct ListSelection {
     pub index: usize,
 }
 
+/// A person asked for a row's context menu in a list that allows one
+/// ([`VirtualList::allow_menu`], package UXR-TEST, `ux.md` 2.1.3 「행의 동작과 문맥 메뉴」): the
+/// right button on a row (which selects it first), `Shift+F10` or the menu key on the selected
+/// row. The owner answers with [`VirtualList::open_menu`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ListMenuRequested {
+    pub index: usize,
+}
+
+/// An available entry of the context menu [`VirtualList::open_menu`] opened was chosen: the row
+/// the menu is of and the entry's place among the entries given.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ListMenuChosen {
+    pub index: usize,
+    pub entry: usize,
+}
+
+/// The context menu of a list's rows: the menu once opened, the row it was asked for and the
+/// place it opens at.
+#[derive(Default)]
+struct RowMenu {
+    menu: Option<(Entity<crate::menu::Menu>, gpui::Subscription)>,
+    row: Option<usize>,
+    at: Option<gpui::Point<Pixels>>,
+}
+
 /// A row index which does not exist in this list.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ListIndexError {
@@ -79,9 +105,13 @@ pub struct VirtualList {
     /// The text Ctrl+C copies for a row; `None` when the owner gives none (FR-UXB-13).
     copy: Option<Rc<RowText>>,
     frame: Rc<RefCell<ListFrame>>,
+    /// The rows' context menu once allowed ([`VirtualList::allow_menu`]).
+    menu: Option<RowMenu>,
 }
 
 impl EventEmitter<ListSelection> for VirtualList {}
+impl EventEmitter<ListMenuRequested> for VirtualList {}
+impl EventEmitter<ListMenuChosen> for VirtualList {}
 
 impl Focusable for VirtualList {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
@@ -119,7 +149,96 @@ impl VirtualList {
             renderer: Rc::new(renderer),
             copy: None,
             frame: Rc::new(RefCell::new(ListFrame::default())),
+            menu: None,
         }
+    }
+
+    /// Lets a person ask for a row's context menu (package UXR-TEST): the right button on a row
+    /// selects it and asks, `Shift+F10` and the menu key ask for the selected row. Each ask
+    /// sends [`ListMenuRequested`]; nothing opens until the owner answers with
+    /// [`VirtualList::open_menu`].
+    pub fn allow_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menu.is_none() {
+            self.menu = Some(RowMenu::default());
+            cx.notify();
+        }
+    }
+
+    /// Opens the context menu of the row the last [`ListMenuRequested`] named with `entries`,
+    /// below the pressed point or, from a key, below the row as last painted. Choosing an
+    /// available entry sends [`ListMenuChosen`]. Nothing opens without a row asked for or
+    /// without entries.
+    pub fn open_menu(
+        &mut self,
+        entries: Vec<crate::menu::MenuEntry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.menu.as_mut() else {
+            return;
+        };
+        if state.row.is_none() || entries.is_empty() {
+            return;
+        }
+        let at = state
+            .at
+            .or_else(|| self.frame.borrow().viewport.map(|v| v.origin))
+            .unwrap_or_default();
+        let menu = match &state.menu {
+            Some((menu, _)) => menu.clone(),
+            None => {
+                let appearance = self.appearance.clone();
+                let owner = self.focus.clone();
+                let menu = cx.new(|cx| crate::menu::Menu::context(appearance, owner, cx));
+                let subscription = cx.subscribe(
+                    &menu,
+                    |this: &mut Self, _, chosen: &crate::menu::MenuSelected, cx| {
+                        if let Some(index) = this.menu.as_ref().and_then(|m| m.row) {
+                            cx.emit(ListMenuChosen {
+                                index,
+                                entry: chosen.index,
+                            });
+                        }
+                    },
+                );
+                state.menu = Some((menu.clone(), subscription));
+                menu
+            }
+        };
+        menu.update(cx, |menu, cx| menu.open_at(at, entries, window, cx));
+        cx.notify();
+    }
+
+    /// Whether the rows' context menu is open, and its entries as last opened.
+    pub fn menu(&self, cx: &App) -> (bool, Vec<crate::menu::MenuEntry>) {
+        match self.menu.as_ref().and_then(|state| state.menu.as_ref()) {
+            Some((menu, _)) => {
+                let menu = menu.read(cx);
+                (menu.is_open(), menu.entries().to_vec())
+            }
+            None => (false, Vec::new()),
+        }
+    }
+
+    /// Asks for the context menu of the row `index`, opening at `at` or below the row.
+    fn ask_menu(&mut self, index: usize, at: Option<gpui::Point<Pixels>>, cx: &mut Context<Self>) {
+        if index >= self.count {
+            return;
+        }
+        let at = at.or_else(|| {
+            self.frame
+                .borrow()
+                .painted
+                .iter()
+                .find(|(painted, _)| *painted == index)
+                .map(|(_, bounds)| bounds.bottom_left())
+        });
+        let Some(state) = self.menu.as_mut() else {
+            return;
+        };
+        state.row = Some(index);
+        state.at = at;
+        cx.emit(ListMenuRequested { index });
     }
 
     /// Compact code rows use 25 DIP at UI size 14, with room for one code line and its rule.
@@ -239,6 +358,20 @@ impl VirtualList {
             }
             return;
         }
+        // The selected row's context menu: `Shift+F10` and the menu key, the kit's fixed keys.
+        let others = modifiers.control || modifiers.alt || modifiers.platform || modifiers.function;
+        let menu_key = match event.keystroke.key.as_str() {
+            "f10" => modifiers.shift && !others,
+            "menu" => !modifiers.shift && !others,
+            _ => false,
+        };
+        if menu_key && self.menu.is_some() {
+            if let Some(index) = self.selected {
+                self.ask_menu(index, None, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         if modifiers.control
             || modifiers.alt
             || modifiers.platform
@@ -338,6 +471,10 @@ impl Render for VirtualList {
         let frame = self.frame.clone();
         let renderer = self.renderer.clone();
         let row_height = self.row_height(style);
+        let menu_allowed = self.menu.is_some();
+        if let Some((menu, _)) = self.menu.as_ref().and_then(|state| state.menu.as_ref()) {
+            root = root.child(menu.clone());
+        }
         root = root.child(
             uniform_list(
                 "rows",
@@ -373,6 +510,24 @@ impl Render for VirtualList {
                                     // length may change before the click; retain the explicit check.
                                     let _ = this.select(index, cx);
                                 }))
+                                .when(menu_allowed, |row| {
+                                    // The right button selects the row and asks for its menu.
+                                    row.on_mouse_down(
+                                        gpui::MouseButton::Right,
+                                        cx.listener(
+                                            move |this,
+                                                  event: &gpui::MouseDownEvent,
+                                                  window,
+                                                  cx| {
+                                                window.focus(&this.focus, cx);
+                                                if this.select(index, cx).is_ok() {
+                                                    this.ask_menu(index, Some(event.position), cx);
+                                                }
+                                                cx.stop_propagation();
+                                            },
+                                        ),
+                                    )
+                                })
                                 .child(content)
                                 .child(
                                     canvas(

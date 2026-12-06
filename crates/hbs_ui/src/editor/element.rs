@@ -104,6 +104,10 @@ impl View {
     }
 }
 
+/// The run marker of a `test` line (package UXR-TEST, `ux.md` 4.8 「실행 표지」): an outlined
+/// triangle, apart from the filled `▶` of the position.
+const RUN_MARKER_GLYPH: &str = "\u{25B7}";
+
 /// The digits the gutter reserves (46.12).
 fn gutter_digits(rows: usize) -> usize {
     (rows.max(1).ilog10() as usize + 1).max(EDITOR_GUTTER_MIN_DIGITS)
@@ -133,6 +137,8 @@ struct PaintRow {
     active: bool,
     number: ShapedLine,
     marks: [Option<(Pixels, ShapedLine)>; 2],
+    /// The run marker of a `test` line (package UXR-TEST), in the gutter's first column.
+    run: Option<(Pixels, ShapedLine)>,
     segments: Vec<(Pixels, ShapedLine)>,
 }
 
@@ -148,7 +154,7 @@ impl DocumentEditor {
             0
         } else {
             1
-        };
+        } + usize::from(!self.run_marks.is_empty());
         let numbered_marks = measures.padding
             + measures.ui.scaled_px(9.) * marks as f32
             + measures.digit * (rows.max(1).ilog10() + 1) as f32
@@ -312,6 +318,12 @@ impl DocumentEditor {
         let mut frame_rows = Vec::with_capacity(self.view.rows.len());
         let mut glyphs: [Option<ShapedLine>; GutterMark::Position as usize + 1] =
             Default::default();
+        // The run markers take the gutter's first column; the debug columns follow it.
+        let run_columns = usize::from(!self.run_marks.is_empty());
+        let mark_width = metrics.ui.scaled_px(9.);
+        self.run_column = (run_columns == 1)
+            .then(|| (gutter.left(), gutter.left() + metrics.padding + mark_width));
+        let mut run_glyph: Option<ShapedLine> = None;
         for cached in &mut self.view.rows {
             let row = cached.row;
             let debug_marks = [
@@ -335,10 +347,28 @@ impl DocumentEditor {
                         )
                     });
                     (
-                        gutter.left() + metrics.padding + metrics.ui.scaled_px(9.) * column as f32,
+                        gutter.left()
+                            + metrics.padding
+                            + mark_width * (column + run_columns) as f32,
                         glyph.clone(),
                     )
                 })
+            });
+            let run = self.run_marks.contains(&row).then(|| {
+                let glyph = run_glyph.get_or_insert_with(|| {
+                    window.text_system().shape_line(
+                        RUN_MARKER_GLYPH.into(),
+                        mark_width,
+                        &[TextRun {
+                            len: RUN_MARKER_GLYPH.len(),
+                            font: font(CODE_FONT_FAMILY),
+                            color: theme.color(Token::Success),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                });
+                (gutter.left() + metrics.padding, glyph.clone())
             });
             let active = row == active_row;
             let token = if active {
@@ -381,6 +411,7 @@ impl DocumentEditor {
                 active,
                 number,
                 marks,
+                run,
                 segments: cached
                     .layout
                     .segments
@@ -947,7 +978,7 @@ impl Element for EditorElement {
             }),
             |window| {
                 for row in &painting.rows {
-                    for (x, mark) in row.marks.iter().flatten() {
+                    for (x, mark) in row.marks.iter().chain(std::iter::once(&row.run)).flatten() {
                         if let Err(error) =
                             mark.paint(point(*x, row.top), rh, TextAlign::Left, None, window, cx)
                         {

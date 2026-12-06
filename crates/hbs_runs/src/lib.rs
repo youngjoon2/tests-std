@@ -10,6 +10,11 @@ pub mod time_text;
 pub use export::{ExportFailure, ExportFormat, ExportKind, ExportStep, ExportVersion};
 pub use removal::{SelectedRemoval, SelectedRemovals};
 pub use summary::{HistoryVerdicts, VerdictCount, verdict_counts_in};
+mod recorded;
+pub use recorded::{
+    IndexedTest, LastRecord, RecordedOutcome, RecordedTest, dut_from_root, input_from_root,
+    last_records, tests_of,
+};
 mod result;
 pub use result::*;
 mod words;
@@ -108,6 +113,9 @@ pub enum RunScope {
     /// has as its title or `id` (decision D-16: exactly that test runs).
     Test(Arc<str>),
     Tag(Name),
+    /// Several tests, each by the name that selects it alone among the tests of the run's files
+    /// (package UXR-TEST, `실행: 실패한 것만 다시 실행`; decision D-16 for each name).
+    Tests(Arc<[Arc<str>]>),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunInputFile {
@@ -573,6 +581,10 @@ pub struct RunEntry {
     pub header: Option<Arc<hbs_record::Header>>,
     /// Verdict counts and accepted stops from a complete record. Missing for unreadable or incomplete records.
     pub verdicts: Option<HistoryVerdicts>,
+    /// The tests the record holds, each joined to its file of [`RunEntry::header`] (package
+    /// UXR-TEST): the explorer's last verdict of a test and the rerun of failed tests read them.
+    /// Empty for a record that could not be read.
+    pub tests: Arc<[RecordedTest]>,
     pub state: EntryState,
 }
 impl RunEntry {

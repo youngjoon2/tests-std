@@ -371,6 +371,10 @@ vocabulary! {
     PackRawText => ("Pack raw text", "팩 원문"),
     AgentRawText => ("Agent raw text", "에이전트 원문"),
     EngineRawText => ("Engine raw text", "엔진 원문"),
+    // A test row of the explorer whose test no record of the chosen DUT profile and target
+    // holds (contract change UXR-C2, ADR 0071; `ux.md` 2.1.3, package UXR-TEST). No verdict and
+    // no pass: it stands alone in the verdict's place. Also a reason: `쓸 수 없음(기록 없음)`.
+    NoRecord => ("No record", "기록 없음"),
 }
 
 /// Who sent a text from outside the product that a product text shows unchanged (`ux.md` 13.1,

@@ -485,21 +485,30 @@ fn history(out: Arc<Path>) -> HistoryState {
                             refusal = Some(r.stage);
                         }
                     });
-                    let (state, verdicts) = match folded {
+                    let (state, verdicts, tests) = match folded {
                         Ok(mut folded) => {
                             folded.result.complete &= folded.torn.is_none();
                             let complete = folded.result.complete;
                             let verdicts =
                                 complete.then(|| HistoryVerdicts::from_result(&folded.result));
+                            let tests = head.as_deref().map_or_else(
+                                || Arc::from([]),
+                                |header| super::recorded::recorded_tests(header, &folded.result),
+                            );
                             (
                                 EntryState::Recorded {
                                     complete,
                                     exit: hbs_record::exit_code(&folded.result),
                                 },
                                 verdicts,
+                                tests,
                             )
                         }
-                        Err(error) => (EntryState::Unreadable(failure(&entry.folder, error)), None),
+                        Err(error) => (
+                            EntryState::Unreadable(failure(&entry.folder, error)),
+                            None,
+                            Arc::from([]),
+                        ),
                     };
                     let owned_bytes = hbs_run_store::select_run(&out, &entry)
                         .and_then(|s| s.owned_bytes())
@@ -518,6 +527,7 @@ fn history(out: Arc<Path>) -> HistoryState {
                         source,
                         header: head,
                         verdicts,
+                        tests,
                         state,
                     }
                 })
@@ -559,6 +569,7 @@ fn unlisted(folder: std::path::PathBuf, error: &hbs_run_store::StoreError) -> Ru
         source: None,
         header: None,
         verdicts: None,
+        tests: Arc::from([]),
         state: EntryState::Unreadable(ResultsError::Read {
             path: folder.into(),
             detail,

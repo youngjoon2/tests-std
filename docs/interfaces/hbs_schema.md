@@ -1011,3 +1011,7 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
   - `hbs_simhost`의 지적 목록(`text::findings`)은 `translation`이 없는 지적에 한국어 표지를 따로 붙이던 갈래를 지웠다: 표지는 이제 지적의 글에 있다.
 - **시험.** `tests/diagnostic/`의 `a_finding_holds_its_words_in_both_languages`(영어가 `message`, 한국어가 `translation`, `reword`가 둘을 함께 바꿈, 해석기 글의 표지가 언어마다). `hbs_cli`의 `tests/language_sources/`의 `product_code_makes_findings_only_in_both_languages`(제품 코드의 `Diagnostic` 리터럴과 `translation` 필드 이름. 변이: `hbs_plan` `kind.rs`의 `finding`을 리터럴로 되돌리면 실패).
 - **한 글 문의 API 규칙.** 제품 코드에서 한 글 문(`LocalizedText::same`, 이름 부른 `From`)을 쓰는 자리는 `hbs_link` `command/process.rs`의 `same` 둘뿐이다. gate 정책 `tools/policy/layers.json`의 API 규칙 `one-text-doors`가 `hbs_schema`(정의)와 `hbs_link`(이름 붙은 한계) 밖에서 그 경로를 막는다(`tools/README.md`, 자체 시험 `api-one-text-doors`). 암묵 `.into()`는 경로가 아니라 규칙이 보지 못한다: `From` 둘은 남은 문이고 3단계 엔진 꾸러미 뒤의 언어 꾸러미가 `hbs_link`와 함께 지운다.
+
+## UXR-TEST · 새 상태 낱말 `기록 없음` (계약 변경 UXR-C2, ADR 0071)
+
+- `StatusWord::NoRecord` = `기록 없음` / `No record`. `ux.md` 3절 둘째 표의 같은 줄과 한 시험이 견준다. 탐색의 테스트 행에서 그 문맥의 기록이 없다는 것이고 판정이 아니다. 가용성의 이유로도 쓴다(`쓸 수 없음(기록 없음)`).

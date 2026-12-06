@@ -15,6 +15,8 @@ mod fx_ui2e;
 #[cfg(feature = "fixtures")]
 mod fx_ui3;
 mod started_by;
+#[cfg(feature = "fixtures")]
+mod uxr_test;
 
 async fn open_result(
     service: &Entity<Runs>,

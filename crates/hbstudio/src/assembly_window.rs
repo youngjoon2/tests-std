@@ -191,7 +191,9 @@ impl Assembly {
         };
         self.main_window = Some(handle.into());
         self.main_appearance = self.parts.made_appearance();
-        self.explorer = self.parts.explorer.borrow_mut().take();
+        // The parts keep the explorer too: the direct start's judgment and the run markers'
+        // read its selected row and its marks (package UXR-TEST).
+        self.explorer = self.parts.explorer.borrow().clone();
         self.outline = self.parts.outline.borrow_mut().take();
         self.items = std::mem::take(&mut *self.parts.items.borrow_mut());
         let mut subscriptions = vec![
@@ -278,8 +280,27 @@ impl Assembly {
                     ExplorerEvent::RenderFailed(text) => {
                         this.notice(NoticeLevel::Error, text.clone(), cx)
                     }
+                    ExplorerEvent::RowAction { action, target } => {
+                        this.explorer_row_action(*action, target.clone(), cx)
+                    }
                 }
             }));
+            // The last verdicts of the test rows follow the history, the project, the run in
+            // progress and the status bar's choices (package UXR-TEST).
+            subscriptions.push(
+                cx.subscribe(&self.models.runs, |this, _, _: &hbs_runs::RunsEvent, cx| {
+                    this.refresh_test_marks(cx)
+                }),
+            );
+            subscriptions.push(cx.subscribe(
+                &self.models.project,
+                |this, _, _: &hbs_workspace::ProjectEvent, cx| this.refresh_test_marks(cx),
+            ));
+            subscriptions.push(cx.subscribe(
+                &self.models.context,
+                |this, _, _: &hbs_workspace::ContextEvent, cx| this.refresh_test_marks(cx),
+            ));
+            self.refresh_test_marks(cx);
         }
         // The outline's activation goes to the navigator, whose request the assembly handles
         // as any other (49.22 item 2); the panel's own event is a notice.

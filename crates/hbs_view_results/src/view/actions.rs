@@ -187,3 +187,69 @@ impl ResultsView {
         })
     }
 }
+
+/// The items of a history row's context menu (package UXR-TEST, `ux.md` 2.1.3 [출발점]): the
+/// record's selection, then the actions the panel already has for the selected record, the
+/// three exports and the deletion (its confirmation as ever).
+const HISTORY_MENU: [Option<RecordAction>; 5] = [
+    None,
+    Some(RecordAction::ExportJunit),
+    Some(RecordAction::ExportCsv),
+    Some(RecordAction::ExportLines),
+    Some(RecordAction::Remove),
+];
+
+impl ResultsView {
+    /// The labels of a history row's context menu in the window's language, with the reason of
+    /// each item that is off now: the reasons of the panel's own buttons.
+    pub fn history_menu_labels(&self) -> Vec<(gpui::SharedString, Option<gpui::SharedString>)> {
+        let lang = self.language;
+        HISTORY_MENU
+            .iter()
+            .map(|action| match action {
+                None => (lang.label("Select record", "기록 고르기").into(), None),
+                Some(RecordAction::Remove) => (
+                    self.removal_label(),
+                    self.button_reason(RecordAction::Remove),
+                ),
+                Some(action) => {
+                    let label = self
+                        .more_actions()
+                        .into_iter()
+                        .find(|(a, _)| a == action)
+                        .map(|(_, label)| label)
+                        .unwrap_or_default();
+                    (label, self.button_reason(*action))
+                }
+            })
+            .collect()
+    }
+
+    /// Opens the context menu of the history row a person asked it for (the tree selected it,
+    /// which opens its record as a press does).
+    pub(super) fn open_history_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entries = self
+            .history_menu_labels()
+            .into_iter()
+            .map(|(label, off)| {
+                let entry = hbs_ui::menu::MenuEntry::new(label);
+                match off {
+                    Some(reason) => entry.clone().disabled(reason).unwrap_or(entry),
+                    None => entry,
+                }
+            })
+            .collect();
+        self.history
+            .update(cx, |tree, cx| tree.open_menu(entries, window, cx));
+    }
+
+    /// The item `index` of a history row's menu: what its button does, when it can now.
+    pub fn history_menu_chosen(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(Some(action)) = HISTORY_MENU.get(index).copied() else {
+            return;
+        };
+        if let Err(error) = self.perform(action, cx) {
+            self.notice(|lang| error.text_in(lang), cx);
+        }
+    }
+}
