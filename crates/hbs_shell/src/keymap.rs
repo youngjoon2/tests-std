@@ -115,6 +115,12 @@ pub const REGION_PREVIOUS: &str = "shell.region.previous";
 pub const MENU_TOGGLE: &str = "shell.menu.toggle";
 /// The id of the action that opens the palette or closes it when it is shown.
 pub const PALETTE_TOGGLE: &str = "shell.palette.toggle";
+/// The id of the action of `f5` (contract change UXR-C2, `hbs_keymap.md` 12.1 and 12.5): debug
+/// start or continue. It is no command: its key runs the command the registrant's route names
+/// at that moment (`Registry::add_key_route`), `디버그: 계속` while there is something to walk
+/// and `디버그: 디버그 시작` else. It starts nothing itself; its policy is the start's,
+/// `confirmation-follows`.
+pub const DEBUG_START_OR_CONTINUE: &str = "hbstudio.debug.start_or_continue";
 
 /// Whole-window zoom commands and their primary and alternate bindings (ADR 0054).
 pub const ZOOM_IN: &str = "shell.zoom.in";
@@ -131,7 +137,8 @@ pub const ZOOM_KEYS: [(&str, &str); 4] = [
 pub const TEST_FORMAT_KEY: &str = "ctrl-alt-v";
 /// The debugger's commands as `(key, id, title in both languages)`. The titles name the
 /// operations (`ux.md` 7.1: Continue, Pause; `Step Over`, `Step In`, `Step Out` are not
-/// translated).
+/// translated). The key of the first, `f5`, is the default of [`DEBUG_START_OR_CONTINUE`] since
+/// contract change UXR-C2, which runs Continue while there is something to walk.
 pub const DEBUG_COMMANDS: [(&str, &str, hbs_ui::UiPhrase); 6] = [
     (
         "f5",
@@ -167,7 +174,7 @@ pub const DEBUG_COMMANDS: [(&str, &str, hbs_ui::UiPhrase); 6] = [
 
 /// The titles of the shell's actions that are no command (`hbs_keymap.md` 12.1), for the
 /// places that list actions with their keys (the pending-key tooltip, the key list).
-pub const SHELL_ACTION_TITLES: [(&str, hbs_ui::UiPhrase); 5] = [
+pub const SHELL_ACTION_TITLES: [(&str, hbs_ui::UiPhrase); 6] = [
     (REGION_NEXT, hbs_ui::UiPhrase::new("Next area", "다음 영역")),
     (
         REGION_PREVIOUS,
@@ -181,6 +188,10 @@ pub const SHELL_ACTION_TITLES: [(&str, hbs_ui::UiPhrase); 5] = [
     (
         LOCKED_ACTION,
         hbs_ui::UiPhrase::new("Make safe", "안전 상태로"),
+    ),
+    (
+        DEBUG_START_OR_CONTINUE,
+        hbs_ui::UiPhrase::new("Start or continue debugging", "디버그 시작 또는 계속"),
     ),
 ];
 
@@ -245,9 +256,10 @@ pub fn active_contexts(stack: &[gpui::KeyContext]) -> Vec<KeyContext> {
 }
 
 /// The shell's actions that are no command (`hbs_keymap.md` 12.1): the two region moves, the
-/// menu, the palette, all free, and the make-safe action, `no-key` and passing a composing
-/// field: its one key is the locked binding. An id of the table that is no action id is the
-/// error, with the id (the app's start error, `StartError::Keymap`).
+/// menu, the palette, all free, the make-safe action, `no-key` and passing a composing field
+/// (its one key is the locked binding), and the action of `f5`, `confirmation-follows`
+/// (contract change UXR-C2). An id of the table that is no action id is the error, with the id
+/// (the app's start error, `StartError::Keymap`).
 pub fn action_decls() -> Result<Vec<ActionDecl>, String> {
     let shell = |id: &str| -> Result<ActionDecl, String> {
         Ok(ActionDecl {
@@ -270,6 +282,13 @@ pub fn action_decls() -> Result<Vec<ActionDecl>, String> {
             passes_composition: true,
             shows_key_of: None,
         },
+        ActionDecl {
+            id: action_id(DEBUG_START_OR_CONTINUE)?,
+            contexts: vec![KeyContext::Shell],
+            policy: KeyPolicy::ConfirmationFollows,
+            passes_composition: false,
+            shows_key_of: None,
+        },
     ])
 }
 
@@ -277,8 +296,10 @@ pub fn action_decls() -> Result<Vec<ActionDecl>, String> {
 /// [`KEYMAP`] but the locked one, each in `Shell` (`ctrl-shift-r` runs `open_review`, the
 /// registrant's command), the rows of [`ZOOM_KEYS`] each in `Shell` and then `Settings`,
 /// [`TEST_FORMAT_KEY`] in `Shell` for `switch_test_format`, the registrant's command, and the
-/// rows of [`DEBUG_COMMANDS`] in `Shell`. None is fixed. An id of the tables that is no action
-/// id is the error, with the id.
+/// rows of [`DEBUG_COMMANDS`] in `Shell`, the key of its first row (`f5`) bound to
+/// [`DEBUG_START_OR_CONTINUE`] (contract change UXR-C2: `디버그: 계속` has no key of its own and
+/// shows that one). None is fixed. An id of the tables that is no action id is the error, with
+/// the id.
 pub fn default_decls(
     open_review: &ActionId,
     switch_test_format: &ActionId,
@@ -311,6 +332,11 @@ pub fn default_decls(
         KeyContext::Shell,
     ));
     for (keys, id, _) in DEBUG_COMMANDS {
+        let id = if id == DEBUG_COMMANDS[0].1 {
+            DEBUG_START_OR_CONTINUE
+        } else {
+            id
+        };
         decls.push(default(keys, action_id(id)?, KeyContext::Shell));
     }
     Ok(decls)

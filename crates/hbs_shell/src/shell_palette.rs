@@ -182,17 +182,61 @@ impl Shell {
 
     /// A key that runs the registrant's command `id` as `run_command` does (contract 48:
     /// `ctrl-p` with no overlay, `ctrl-,`; `hbs_shell.md` 48.5, 48.10). While an overlay is
-    /// shown the key does nothing (46.6). A command that is not registered or cannot run now
-    /// runs nothing and the key does nothing, as a tab key without a document tab (46.5);
-    /// the palette lists such a command with its reason.
+    /// shown the key does nothing (46.6). A command that is not registered runs nothing and the
+    /// key does nothing. A key action that is no command (`Registry::add_key_route`) runs the
+    /// command its route names now. A command that cannot run now runs nothing and the key says
+    /// why (contract change UXR-C2, `ux.md` 2.1.2: [`ShellNotice::KeyRefused`]); the palette
+    /// lists such a command with the same reason.
     pub(super) fn command_key(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.layer.is_some() {
             return;
         }
+        let context = self.context();
+        let routed = self
+            .key_routes
+            .iter()
+            .find(|(route, _)| route.as_ref() == id)
+            .map(|(_, route)| route(&context, cx));
+        let id = routed.as_ref().map_or(id, |routed| routed.as_ref());
         match self.run_command(id, window, cx) {
-            Ok(()) | Err(ShellError::UnknownCommand(_) | ShellError::Unavailable { .. }) => {}
+            Ok(()) | Err(ShellError::UnknownCommand(_)) => {}
+            Err(error @ ShellError::Unavailable { .. }) => {
+                let titles = self.command_titles(id);
+                cx.emit(crate::ShellNotice::KeyRefused { titles, error });
+            }
             Err(other) => panic!("run_command has no other refusal: {other:?}"),
         }
+    }
+
+    /// The title of the command `id` in English and in Korean, as the palette shows it; the id
+    /// itself for an id that is no command (shown as its value, never dropped).
+    fn command_titles(&self, id: &str) -> [SharedString; 2] {
+        match self.find_command(id) {
+            Some(Target::Registered(index)) => {
+                let command = &self.commands[index];
+                command.titles.map_or_else(
+                    || [command.title.clone(), command.title.clone()],
+                    |(en, ko)| [en.into(), ko.into()],
+                )
+            }
+            Some(Target::Shell(command)) => crate::SHELL_COMMANDS
+                .iter()
+                .find(|(known, _)| *known == command.id())
+                .map_or_else(
+                    || [command.id().into(), command.id().into()],
+                    |(_, title)| [title.english.into(), title.korean.into()],
+                ),
+            None => [
+                SharedString::from(id.to_owned()),
+                SharedString::from(id.to_owned()),
+            ],
+        }
+    }
+
+    /// What the shell knows when a command is listed or run now: the context a command's
+    /// availability is asked in (package UXR-RUN: the registrant words a key's refusal with it).
+    pub fn command_context(&self) -> CommandContext {
+        self.context()
     }
 
     /// What the shell knows when a command is listed or run.
@@ -214,7 +258,9 @@ impl Shell {
         }
     }
 
-    pub(super) fn command_refusal(
+    /// Why the command `id` cannot run now, in `lang`, as the palette's row says it (without
+    /// `쓸 수 없음(…)` around it); `None` while it can. An id that is no command says so.
+    pub fn command_refusal(
         &self,
         id: &str,
         lang: hbs_ui::UiLanguage,

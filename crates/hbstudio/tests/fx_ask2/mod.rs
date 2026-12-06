@@ -206,10 +206,13 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     h.settle();
     let doc = editor::document_at(&h, &test);
     choose_dut(&mut h);
-    // The plan replay stands on each person line and walks past it (acceptance 3).
+    // The plan replay stands on each person line and walks past it (acceptance 3). Its own
+    // command opens it (contract change UXR-C2, package UXR-RUN), and F10 walks it.
     editor::focus_view(&mut h, doc);
-    let mut walked = Vec::new();
-    for _ in 0..5 {
+    crate::fx_replay::open_replay(&mut h);
+    editor::focus_view(&mut h, doc);
+    let mut walked = vec![replay_place(&h).unwrap_or_else(|| panic!("no replay"))];
+    for _ in 0..4 {
         editor::press(&mut h, "f10");
         h.settle();
         walked.push(replay_place(&h).unwrap_or_else(|| panic!("no replay")));

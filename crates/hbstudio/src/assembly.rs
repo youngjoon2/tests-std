@@ -23,6 +23,8 @@ mod author;
 mod bench;
 #[path = "assembly_commands.rs"]
 mod commands;
+#[path = "assembly_direct.rs"]
+mod direct;
 #[path = "assembly_finder.rs"]
 mod finder;
 #[path = "assembly_flow.rs"]
@@ -969,6 +971,26 @@ impl Assembly {
             None => notice,
         });
         self.refresh_message(cx);
+    }
+
+    /// A key's refusal (contract change UXR-C2, `ux.md` 2.1.2): as [`Self::acting_notice`], but
+    /// not kept again while the newest unseen notice is the same.
+    fn key_notice<T: Into<SharedString>>(
+        &mut self,
+        render: impl Fn(hbs_ui::UiLanguage) -> T,
+        action: Option<crate::NextAction>,
+        cx: &mut App,
+    ) {
+        let strings = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+            .map(|lang| render(lang).into());
+        let notice = Notice::localized(NoticeLevel::Warning, self.parts.look().language, strings);
+        let notice = match action {
+            Some(action) => notice.with_action(action),
+            None => notice,
+        };
+        if self.notices.push_unless_newest(notice) {
+            self.refresh_message(cx);
+        }
     }
 
     /// The message item's line from the log.

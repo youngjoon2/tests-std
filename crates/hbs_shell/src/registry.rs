@@ -5,6 +5,10 @@ use std::{fmt, rc::Rc};
 pub(crate) type Factory = Box<dyn FnOnce(&mut Window, &mut App) -> AnyView>;
 pub(crate) type MenuCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 type ChooseMenuItem = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+/// The command a key action that is no command runs now (contract change UXR-C2,
+/// `hbs_keymap.md` 12.1: `hbstudio.debug.start_or_continue`): the registrant's choice between
+/// its commands, made with the shell's context of the moment the key is pressed.
+pub(crate) type KeyRoute = Rc<dyn Fn(&crate::CommandContext, &App) -> SharedString>;
 
 /// A row supplied by the panel each time its More menu opens. A submenu reports the
 /// chosen child index to the same callback as its parent.
@@ -257,6 +261,7 @@ pub struct Registry {
     pub(crate) menu: Vec<MenuItem>,
     pub(crate) menu_groups: Vec<(hbs_ui::UiPhrase, usize)>,
     pub(crate) commands: Vec<Command>,
+    pub(crate) key_routes: Vec<(SharedString, KeyRoute)>,
 }
 impl Registry {
     pub fn add_panel(&mut self, panel: Panel) -> Result<(), RegistrationError> {
@@ -403,6 +408,32 @@ impl Registry {
             return Err(RegistrationError::DuplicateId(command.id));
         }
         self.commands.push(command);
+        Ok(())
+    }
+
+    /// The key action `id`, which is no command, runs the command `route` names at the moment
+    /// its key is pressed (contract change UXR-C2, `hbs_shell.md` 「꾸러미 UXR-RUN」): the key
+    /// then goes the command's way, its availability asked right before, a refusal said as any
+    /// command key's. The action is in no palette and no menu. An empty id is `EmptyName`, a
+    /// second route of one id or the id of a command is `DuplicateId`.
+    pub fn add_key_route(
+        &mut self,
+        id: impl Into<SharedString>,
+        route: impl Fn(&crate::CommandContext, &App) -> SharedString + 'static,
+    ) -> Result<(), RegistrationError> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err(RegistrationError::EmptyName);
+        }
+        if self.key_routes.iter().any(|(known, _)| *known == id)
+            || self.commands.iter().any(|c| c.id == id)
+            || SHELL_COMMANDS
+                .iter()
+                .any(|(known, _)| *known == id.as_ref())
+        {
+            return Err(RegistrationError::DuplicateId(id));
+        }
+        self.key_routes.push((id, Rc::new(route)));
         Ok(())
     }
 }

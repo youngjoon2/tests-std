@@ -170,6 +170,9 @@ pub(super) struct LaunchChoice {
     pub images: Arc<[RunImage]>,
     pub real_time: bool,
     pub mode: Option<bool>,
+    /// The start is a direct start (contract change UXR-C2, `ux.md` 7 「직행 시작」): it saves
+    /// nothing. An input with unsaved edits leaves it unavailable, as an AI operation's.
+    pub direct: bool,
 }
 /// The run suite a launch runs (ADR 0058, `hbs_view_run.md` "P2-C"): the suite file, its
 /// entries' test files in entry order as the run settings knew them, and its scope file. The
@@ -193,6 +196,8 @@ struct Extras {
     rerun: bool,
     /// The run suite of each run of the launch.
     suite: Option<Arc<SuiteLaunch>>,
+    /// A direct start: it saves nothing for the person ([`LaunchChoice::direct`]).
+    direct: bool,
 }
 struct Pending {
     mode: Option<bool>,
@@ -348,6 +353,7 @@ impl Launch {
             images: Arc::from([]),
             real_time: false,
             mode: start.debug.then_some(false),
+            direct: false,
         };
         self.operation = Some(start);
         if let Err(RunPanelError::Unavailable(why)) = self.confirm(choice, cx)
@@ -359,6 +365,48 @@ impl Launch {
         // `Started`), also when it ends at once: its operation answers as that step says (an
         // unavailable input is no failure, judgment J89). The call answers the refusals before.
         Ok(())
+    }
+    /// A direct start of the person (contract change UXR-C2, `ux.md` 7 「직행 시작」): the whole
+    /// test file `file` with the workspace's DUT profile, debug or not, on the run settings' own
+    /// path (the inputs, the review of accepted lines shown on the panel, the session,
+    /// `Runs::start_with`), with none of their options. It saves nothing: an input with unsaved
+    /// edits leaves it unavailable. It starts no bench run: the bench's direct start is the run
+    /// settings' window, whose [시작] the person presses.
+    pub(super) fn start_direct(
+        &mut self,
+        file: Arc<Path>,
+        debug: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        self.available(cx)?;
+        let context = self.context.read(cx).snapshot();
+        if context.target != Some(Target::Simulation) {
+            return Err(error(crate::words(|lang| {
+                lang.label(
+                    "a bench run starts in the run settings",
+                    "벤치 실행은 실행 설정 창에서 시작함",
+                )
+            })));
+        }
+        let Some(profile) = context.dut.clone() else {
+            return Err(error(crate::words(|lang| {
+                lang.label("no DUT profile selected", "DUT 프로필을 고르지 않음")
+            })));
+        };
+        self.review_for_rerun = true;
+        self.confirm(
+            LaunchChoice {
+                suite: None,
+                files: vec![file],
+                scope: RunScope::File,
+                profiles: vec![profile],
+                images: Arc::from([]),
+                real_time: false,
+                mode: debug.then_some(false),
+                direct: true,
+            },
+            cx,
+        )
     }
     /// Why the operation's start cannot run on `target`: another target than its own.
     fn wrong_target(
@@ -614,6 +662,7 @@ impl Launch {
             real_time: choice.real_time,
             rerun: false,
             suite: choice.suite.map(Arc::new),
+            direct: choice.direct,
         };
         if choice.profiles.len() > 1 {
             let profiles: Arc<[Arc<Path>]> = choice.profiles.iter().cloned().collect();
@@ -846,6 +895,7 @@ impl Launch {
             real_time: choices.real_time,
             rerun: true,
             suite,
+            direct: false,
         };
         self.prepare(
             files,
@@ -929,6 +979,27 @@ impl Launch {
             // Judgment C4 (contract 59, 4.4; J89): a run an AI operation starts saves nothing for
             // the person. Any input of the run with unsaved edits leaves it unavailable, each
             // input named by its place in the open project; a person's start saves them first.
+            // A direct start (contract change UXR-C2) saves nothing either: no key saves in
+            // silence. Its judgment opened the run settings for unsaved inputs; inputs that
+            // became unsaved since leave it unavailable, each named by its path.
+            false if extras.direct && self.operation.is_none() => {
+                let words = |show: &Placed<'_>| {
+                    crate::words(|lang| {
+                        let model = crate::model_language(lang);
+                        let places = unsaved
+                            .iter()
+                            .map(|path| show(path, model))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Unsaved edits {places}",
+                            "저장 안 된 편집 {places}"
+                        )
+                    })
+                };
+                Err(error(self.fail_placed(words, cx)))
+            }
             false if self.operation.is_some() => {
                 let words = |show: &Placed<'_>| {
                     crate::words(|lang| {

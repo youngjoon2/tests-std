@@ -536,3 +536,8 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 ## SLOT-N1 · 창의 순서 기대 (판정 J177, ADR 0067)
 
 창의 항목 `WindowEntry::Ordered`(순서 기대)의 줄마다 창의 다른 줄처럼 중단점 자리를 둔다(`index.rs`). 슬롯이 든 계획은 SLOT-N1 때 계획기가 `not-in-this-stage`로 거부했고, SLOT-N2가 그 거부를 없앴다: 디버그 실행도 슬롯을 돌린다. 슬롯이 열린 동안의 멈춤은 창 안의 멈춤과 같다(`hbs_engine.md`의 「SLOT-C」의 「일시 정지」, 시험 `hbs_engine`의 `tests/slots`의 `a_pause_in_a_slot_leaves_its_lines_paused_and_the_next_slot_after_the_pause`).
+
+## 꾸러미 UXR-RUN · 계획 재생의 입구 (계약 변경 UXR-C2, ADR 0071의 결정 1)
+
+- 디버그 키(F5, F6, F10, F11, Shift-F11)는 새 계획 재생을 열지 않는다. 재생을 여는 것은 명령 `디버그: 계획 재생` / `Debug: Plan replay`(`hbstudio.debug.plan_replay`, 메뉴 Debug와 팔레트)뿐이고, 활성 `.hbt` 탭의 재생을 첫 자리에 연다(4.2절의 재생 그대로). 열린 재생은 지금처럼 디버그 키로 걷는다(차례: 진행 중인 실행 → 결과 패널 포커스의 기록 → 패널의 재생). 걸을 것이 없으면 디버그 키는 `쓸 수 없음(현재 디버그 위치에서 할 수 없는 동작)`을 알린다.
+- F5는 걸을 것이 없으면 계속이 아니라 `디버그: 디버그 시작`이다(`hbstudio.md`의 「꾸러미 UXR-RUN」). AI 조작 `replay_plan`의 판단은 `디버그: 계획 재생`의 판단이다.

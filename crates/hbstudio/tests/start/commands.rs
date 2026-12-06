@@ -240,8 +240,10 @@ fn the_open_menu_rows_fit_both_languages_and_hover_switches_sections(cx: &mut Te
         &[2, 5, 8, 10],
         &[1, 4, 6],
         &[1, 5, 9, 14, 16],
-        &[4],
-        &[4],
+        // Package UXR-RUN: `디버그 없이 실행` first in Run; `디버그 시작` and `계획 재생`, then a
+        // divider, first in Debug.
+        &[5],
+        &[1, 6],
         &[3, 8],
         &[],
     ];

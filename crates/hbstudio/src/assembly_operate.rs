@@ -857,15 +857,12 @@ impl Assembly {
                 }
                 _ => Ok(()),
             },
-            // The debug key's judgment with the file's tab active (G8): a plan replay where the
-            // key opens one; then the run's inputs as a run's (4.4).
+            // The judgment of `디버그: 계획 재생` with the file's tab active (G8; contract change
+            // UXR-C2: the command is the replay's one entry); then the run's inputs as a run's
+            // (4.4).
             O::ReplayPlan { file, profile } => {
                 let context = self.document_context(selected, cx);
-                reason_of(self.command_availability_in(
-                    hbs_shell::DEBUG_COMMANDS[0].1,
-                    &context,
-                    cx,
-                ))?;
+                reason_of(self.command_availability_in(super::direct::PLAN_REPLAY, &context, cx))?;
                 self.run_file_state(file, checked, cx)?;
                 self.chosen_profile(profile.as_deref(), cx)?;
                 match self.selected_document(selected, cx) {

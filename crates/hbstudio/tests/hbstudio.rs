@@ -103,3 +103,6 @@ mod uix;
 // Package WIN-CORNER: every window opens through the one place that squares its outer corners
 // (ADR 0049).
 mod win_corner;
+
+// Package UXR-RUN: the run entries, the results after a run, the toolbar facts (ADR 0071).
+mod uxr_run;

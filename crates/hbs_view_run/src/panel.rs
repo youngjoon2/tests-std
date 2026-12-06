@@ -175,8 +175,20 @@ pub struct RunPanel {
     /// command answer with this reason, so it reads in the window's language at any later time
     /// (`ux.md` 13.1: no one text for both languages).
     off_reasons: [Option<hbs_schema::language::LocalizedText>; 2],
+    /// The direct start's entries in the head, [실행] and [디버그] (contract change UXR-C2,
+    /// `ux.md` 7): their focus, the keys the host's table shows for their commands, and the
+    /// host's judgment of why each is off (`None` while it can start), asked when the head is
+    /// drawn. The panel does not judge a direct start: the active tab and the shell are the
+    /// host's.
+    start_focus: [FocusHandle; 2],
+    start_keys: [Option<SharedString>; 2],
+    start_reason: Option<StartReason>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// Why the direct start's entry cannot start now, as the host judges it (contract change UXR-C2):
+/// for `debug` or not, in the window's language, `쓸 수 없음(이유)`; `None` while it can.
+pub type StartReason = std::rc::Rc<dyn Fn(bool, hbs_ui::UiLanguage, &App) -> Option<SharedString>>;
 
 /// The panel's places in the Tab order, after its own `tab_index` (FX-ASK3 F2): no two handles
 /// share one. The panel's own nine, [결과 보기], the breakpoint list and its three buttons, then
@@ -333,6 +345,11 @@ pub fn create_run_panel(
             registry: None,
             shown_keys: [None, None],
             off_reasons: [None, None],
+            start_focus: std::array::from_fn(|i| {
+                focus_handle(tab_index + PERSON_TAB + 5 + i as isize, cx)
+            }),
+            start_keys: [None, None],
+            start_reason: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -410,6 +427,11 @@ impl RunPanel {
     pub fn output_scrollbar(&self) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
         self.output_bar.frame()
     }
+    /// The summary column's vertical bar as last painted (package UXR-RUN: the end facts stand
+    /// there): `None` while its lines fit it.
+    pub fn summary_scrollbar(&self) -> Option<hbs_ui::scrollbar::ScrollbarFrame> {
+        self.summary_bar.frame()
+    }
     /// The vertical bar of the list of accepted lines to confirm before a run, as last painted
     /// where the confirmation is shown (this panel or the run settings, BB3-FIX-REST): `None`
     /// without a confirmation or while its lines fit their box.
@@ -442,6 +464,55 @@ impl RunPanel {
             self.shown_keys = keys;
             cx.notify();
         }
+    }
+    /// The keys of the direct start's entries, `[run, debug]`, as the host's registered table
+    /// shows them for `실행: 디버그 없이 실행` and `디버그: 디버그 시작` (contract change UXR-C2).
+    pub fn set_start_keys(&mut self, keys: [Option<SharedString>; 2], cx: &mut Context<Self>) {
+        if self.start_keys != keys {
+            self.start_keys = keys;
+            cx.notify();
+        }
+    }
+    /// The host's judgment of the direct start's entries ([`StartReason`]).
+    pub fn set_start_reason(&mut self, reason: StartReason, cx: &mut Context<Self>) {
+        self.start_reason = Some(reason);
+        cx.notify();
+    }
+    /// Why the entry [실행] (`debug` false) or [디버그] (`debug` true) is off now, in `lang`, as
+    /// the head draws it; `None` while it is on. Without the host's judgment the entry is off
+    /// with `찾는 중`: the panel does not judge a start itself.
+    pub fn start_entry_reason(
+        &self,
+        debug: bool,
+        lang: hbs_ui::UiLanguage,
+        cx: &App,
+    ) -> Option<SharedString> {
+        match &self.start_reason {
+            Some(reason) => reason(debug, lang, cx),
+            None => Some(lang.label("Searching", "찾는 중").into()),
+        }
+    }
+    /// The direct start of the person (contract change UXR-C2, `ux.md` 7 「직행 시작」): the whole
+    /// test file `file` with the workspace's DUT profile, debug or not, on a simulation. The
+    /// button's judgment ([`Self::start_block`]) and the simulation's target check come first;
+    /// the start then goes the run settings' own path with none of their options, its review of
+    /// accepted lines shown on the panel. It saves nothing and starts no bench run: the host
+    /// opens the run settings for those. `Err` is a refusal before the start began.
+    pub fn start_direct(
+        &mut self,
+        file: Arc<std::path::Path>,
+        debug: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        if let Some(cause) = self.start_block(cx) {
+            return Err(RunPanelError::Unavailable(crate::words(|lang| {
+                cause.answer_in(lang)
+            })));
+        }
+        let context = self.services.context.read(cx).snapshot();
+        crate::launch::authorized_target(self.services.station.read(cx), &context)?;
+        self.launch
+            .update(cx, |l, cx| l.start_direct(file, debug, cx))
     }
     /// The keys [`Self::set_shown_keys`] gave: `[stop, rerun]`.
     pub fn shown_keys(&self) -> &[Option<SharedString>; 2] {
@@ -1017,6 +1088,14 @@ impl EventEmitter<crate::OperationStep> for RunPanel {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RevealReview;
 impl EventEmitter<RevealReview> for RunPanel {}
+/// [실행] or [디버그] of the panel's head was pressed (contract change UXR-C2, `ux.md` 7): the
+/// host runs the direct start's command (`실행: 디버그 없이 실행`, `디버그: 디버그 시작`) the way
+/// its key does, through the same judgment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartEntry {
+    pub debug: bool,
+}
+impl EventEmitter<StartEntry> for RunPanel {}
 /// [결과 보기] of a finished run was pressed: the host brings the results panel forward with
 /// the focus in it (FX-RES, FR-UXB-33). The results view shows the finished run's record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1039,7 +1118,12 @@ struct RunTools {
 }
 impl Render for RunTools {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.panel.update(cx, |v, cx| v.toolbar(cx))
+        // The host's judgment of the direct start's entries is asked here, while the panel is
+        // not being updated: it reads the panel's own start judgment.
+        let lang = self.panel.read(cx).appearance.read(cx).snapshot().language;
+        let reasons =
+            [false, true].map(|debug| self.panel.read(cx).start_entry_reason(debug, lang, cx));
+        self.panel.update(cx, |v, cx| v.toolbar(reasons, cx))
     }
 }
 /// Why an action of the panel (its stop, its rerun, a debug control) cannot run now, as its
@@ -1089,7 +1173,12 @@ impl RunPanel {
             cx.emit(ShowResults);
         }
     }
-    fn toolbar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    /// The head's state and actions; `start` is why [실행] and [디버그] are off (`None`: on).
+    fn toolbar(
+        &self,
+        start: [Option<SharedString>; 2],
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let lang = self.appearance.read(cx).snapshot().language;
         let d = self.frame.debug.as_ref();
         // The state the header shows comes first and the actions after it (review L11): a
@@ -1158,6 +1247,45 @@ impl RunPanel {
                             v.notice(crate::words(|lang| e.text(lang)), cx);
                         }
                     });
+                }),
+            );
+        }
+        // The direct start's entries last (contract change UXR-C2): [실행] and [디버그], off
+        // with the host's reason, the same as their commands' and keys'. A narrow header hides
+        // them before Stop; they are in the panel's More menu too.
+        bar = bar.child(separator());
+        for (i, debug, id, label, icon) in [
+            (
+                0,
+                false,
+                "run-start-direct",
+                lang.label("Run", "실행"),
+                Icon::Run,
+            ),
+            (
+                1,
+                true,
+                "run-debug-direct",
+                lang.label("Debug", "디버그"),
+                Icon::StepInto,
+            ),
+        ] {
+            let v = cx.weak_entity();
+            let key = self.start_keys[i].clone();
+            bar = bar.child(
+                Button::new(
+                    id,
+                    match &key {
+                        Some(key) => format!("{label}  {key}"),
+                        None => label.to_owned(),
+                    },
+                    &self.start_focus[i],
+                    self.appearance.clone(),
+                )
+                .icon_only(icon)
+                .disabled_reason(start[i].clone())
+                .on_activate(move |_, cx| {
+                    let _ = v.update(cx, |_, cx| cx.emit(StartEntry { debug }));
                 }),
             );
         }
@@ -1451,10 +1579,13 @@ impl Render for RunPanel {
                     // The mock's inset and gaps around the sections (review L9), then the
                     // status lines under them in the one form of the kit (review L10).
                     .child(style.section_stack().child(run).child(profiles))
+                    // The end facts stand under the verdicts' summary, in whatever tab the right
+                    // side shows (contract change UXR-C2, `ux.md` 7; before, in Output only).
                     .children(
                         self.started_by
                             .iter()
                             .chain(self.end_summary.iter())
+                            .chain(self.end_facts.iter())
                             .map(|(text, icon)| {
                                 crate::label(lang, text.clone(), *icon, &self.appearance)
                             })
@@ -1530,9 +1661,6 @@ impl Render for RunPanel {
                             .size_full()
                             .track_scroll(&self.output_scroll)
                             .overflow_y_scroll()
-                            .children(self.end_facts.iter().map(|(text, icon)| {
-                                crate::label(lang, text.clone(), *icon, &self.appearance)
-                            }))
                             .children(self.output.iter().cloned().enumerate().map(|(i, line)| {
                                 hbs_ui::TruncatedLabel::new(
                                     ("run-output-line", i),
@@ -1541,7 +1669,7 @@ impl Render for RunPanel {
                                 )
                                 .code()
                             }))
-                            .when(self.output.is_empty() && self.end_facts.is_empty(), |d| {
+                            .when(self.output.is_empty(), |d| {
                                 // The kit's one empty state (review L4).
                                 d.child(style.empty_state(
                                     lang.label("No recorded output", "기록된 출력 없음"),
@@ -1619,7 +1747,12 @@ impl Render for RunPanel {
             .min_h_0()
             .flex()
             .flex_col()
-            .when(!self.docked_tools, |body| body.child(self.toolbar(cx)))
+            // Undocked, the head cannot ask the host while the panel draws itself: the entries
+            // are off with `찾는 중` (the app docks the head, `header_tools`).
+            .when(!self.docked_tools, |body| {
+                let searching = || Some(SharedString::from(lang.label("Searching", "찾는 중")));
+                body.child(self.toolbar([searching(), searching()], cx))
+            })
             .children(self.person_area(cx))
             .child(
                 div()

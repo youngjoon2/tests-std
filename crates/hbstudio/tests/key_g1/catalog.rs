@@ -65,11 +65,22 @@ fn every_registered_command_has_a_policy_row_and_every_row_a_command(cx: &mut Te
             .map(|item| item.id.to_string())
             .collect()
     });
+    // Package UXR-RUN: the commands of 12.5 that the wave's later packages register are rows
+    // without a command until then, and no other row is.
     let rows: BTreeSet<String> = hbstudio::COMMAND_KEY_POLICIES
         .iter()
         .map(|(id, _, _)| (*id).to_owned())
+        .filter(|id| !hbstudio::fixtures::keys::NOT_YET_REGISTERED.contains(&id.as_str()))
         .collect();
     assert_eq!(registered, rows);
+    for id in hbstudio::fixtures::keys::NOT_YET_REGISTERED {
+        assert!(
+            hbstudio::COMMAND_KEY_POLICIES
+                .iter()
+                .any(|(row, _, _)| *row == id),
+            "{id}"
+        );
+    }
     drop(main);
     drop(h);
     scratch.finish();

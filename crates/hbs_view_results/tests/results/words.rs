@@ -131,3 +131,46 @@ fn a_rows_engine_detail_carries_the_engine_marker_in_each_language() {
     assert_eq!(detail(English, &bare), "arming_checks");
     assert_eq!(detail(Korean, &bare), "arming_checks");
 }
+
+/// Package UXR-RUN (contract change UXR-C2, `ux.md` 7): the history row's date and minute come
+/// from the header's `YYYYMMDDThhmmssZ`, a time of another form is shown as written; its test
+/// file is the first test file's name with the count of the others, or a suite's file name.
+/// Catches a row without its date, a time made up for an unreadable one, the second file of a
+/// run dropped without a count, and a suite run named by its first entry.
+#[test]
+fn the_history_rows_time_and_test_file() {
+    use hbs_record::InputKind as K;
+    assert_eq!(history_time("20260102T160500Z"), "2026-01-02 16:05");
+    assert_eq!(history_time("2026-01-02"), "2026-01-02");
+    assert_eq!(history_time("2026010XT160500Z"), "2026010XT160500Z");
+    let one = [(K::Dut, "duts/a.dut.toml"), (K::Test, "tests/boot.hbt")];
+    assert_eq!(
+        history_file_of(Korean, one.iter().copied()).as_deref(),
+        Some("boot.hbt")
+    );
+    let two = [
+        (K::Test, "tests/pair_a.hbt"),
+        (K::Test, "tests/pair_b.hbt"),
+        (K::Test, "tests/pair_c.hbt"),
+    ];
+    assert_eq!(
+        history_file_of(Korean, two.iter().copied()).as_deref(),
+        Some("pair_a.hbt 외 2개")
+    );
+    assert_eq!(
+        history_file_of(English, two.iter().copied()).as_deref(),
+        Some("pair_a.hbt and 2 more")
+    );
+    let suite = [
+        (K::Suite, "suites/night.suite.toml"),
+        (K::Test, "tests/a.hbt"),
+    ];
+    assert_eq!(
+        history_file_of(English, suite.iter().copied()).as_deref(),
+        Some("night.suite.toml")
+    );
+    assert_eq!(
+        history_file_of(English, [(K::Dut, "a")].iter().copied()),
+        None
+    );
+}

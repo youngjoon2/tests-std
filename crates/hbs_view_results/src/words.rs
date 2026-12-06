@@ -739,6 +739,62 @@ pub(crate) fn run_context(
 /// The history row's short form of the same context: DUT, test file names, selection, the
 /// flags when there are any and each pack that was not permitted as it was used. At its end,
 /// who started the run when an AI operation did (contract 59, 8).
+/// The date and the minute of a record's start time as the history row shows them (contract
+/// change UXR-C2, `ux.md` 7): `YYYY-MM-DD hh:mm` from the header's `YYYYMMDDThhmmssZ`. A time of
+/// another form is shown as written: never another time in its place.
+pub(crate) fn history_time(utc: &str) -> String {
+    let digits = |range: std::ops::Range<usize>| {
+        utc.get(range)
+            .filter(|part| part.bytes().all(|b| b.is_ascii_digit()))
+    };
+    match (
+        digits(0..4),
+        digits(4..6),
+        digits(6..8),
+        utc.as_bytes().get(8),
+        digits(9..11),
+        digits(11..13),
+    ) {
+        (Some(year), Some(month), Some(day), Some(b'T'), Some(hour), Some(minute)) => {
+            format!("{year}-{month}-{day} {hour}:{minute}")
+        }
+        _ => utc.to_owned(),
+    }
+}
+
+/// The test file of a record's history row (contract change UXR-C2, `ux.md` 7): a run suite's
+/// suite file name; else the first test file's name, with `외 {n}개` / `and {n} more` for the
+/// other test files. `None` when the header names no test file.
+pub(crate) fn history_file(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> Option<String> {
+    history_file_of(lang, h.inputs.iter().map(|i| (i.kind, i.path.as_str())))
+}
+
+/// [`history_file`] of the header's inputs as `(kind, path)`, in their order.
+pub(crate) fn history_file_of<'a>(
+    lang: hbs_ui::UiLanguage,
+    inputs: impl Iterator<Item = (hbs_record::InputKind, &'a str)> + Clone,
+) -> Option<String> {
+    let name = |path: &str| {
+        std::path::Path::new(path)
+            .file_name()
+            .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
+    };
+    if let Some((_, suite)) = inputs
+        .clone()
+        .find(|(kind, _)| *kind == hbs_record::InputKind::Suite)
+    {
+        return Some(name(suite));
+    }
+    let mut tests = inputs.filter(|(kind, _)| *kind == hbs_record::InputKind::Test);
+    let first = name(tests.next()?.1);
+    let more = tests.count();
+    Some(if more == 0 {
+        first
+    } else {
+        hbs_ui::ui_format!(lang, "{first} and {more} more", "{first} 외 {more}개")
+    })
+}
+
 pub(crate) fn run_summary(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> String {
     let mut parts = vec![format!("DUT {}", h.dut.name.as_str())];
     for input in h

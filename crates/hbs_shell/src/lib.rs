@@ -40,10 +40,10 @@ pub use finder::{
 };
 pub use key_table::{KeyTable, KeyWait, gpui_sequence};
 pub use keymap::{
-    DEBUG_COMMANDS, KEYMAP, MENU_TOGGLE, MakeSafe, PALETTE_TOGGLE, REGION_NEXT, REGION_PREVIOUS,
-    RESERVED_KEYS, RESET_ZOOM, ResetZoom, RunCommand, SHELL_ACTION_TITLES, ShellAction,
-    TEST_FORMAT_KEY, ZOOM_IN, ZOOM_KEYS, ZOOM_OUT, ZoomIn, ZoomOut, action_decls, active_contexts,
-    context_predicate, default_decls, key_binding,
+    DEBUG_COMMANDS, DEBUG_START_OR_CONTINUE, KEYMAP, MENU_TOGGLE, MakeSafe, PALETTE_TOGGLE,
+    REGION_NEXT, REGION_PREVIOUS, RESERVED_KEYS, RESET_ZOOM, ResetZoom, RunCommand,
+    SHELL_ACTION_TITLES, ShellAction, TEST_FORMAT_KEY, ZOOM_IN, ZOOM_KEYS, ZOOM_OUT, ZoomIn,
+    ZoomOut, action_decls, active_contexts, context_predicate, default_decls, key_binding,
 };
 pub use layout::{Layout, Visibility};
 pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text, layout_to_text};

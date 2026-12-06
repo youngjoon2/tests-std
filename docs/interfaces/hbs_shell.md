@@ -2078,3 +2078,10 @@ View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축�
 - **창 단추(L17).** 폭 40 DIP(UI 14), 그림은 작은 아이콘 단계다. 닫기는 포인터가 올라가면 `error` 색 바탕과 대비 색 그림이다. 선택자 `shell-window-control-{0..2}`. 시험: `src/shell_tests.rs`의 `the_close_button_shows_the_pointer_in_the_error_colour`.
 - **리터럴 검사.** `lib.rs`의 단위 시험 `dimension_literals`가 셸의 소스에 키트의 `source_check`를 돌린다. 예외는 창 단추 폭과 상태 표시줄 스크롤의 반올림 허용치다.
 - 시험: `src/shell_tests.rs`의 `panel_headers_and_status_switches_keep_their_mock_spacing_at_each_zoom`(제목 12, 부제 4, 무리 사이 11), `zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock`(UI 18에서 동작이 숨은 둘째 줄로 가고 상태는 머리 시작에 남음, 숨은 동작은 눌리지 않음).
+
+## 꾸러미 UXR-RUN: F5의 동작, 키의 길, 꺼진 명령의 키 알림 (계약 변경 UXR-C2)
+
+- **F5의 동작.** `DEBUG_START_OR_CONTINUE`(`hbstudio.debug.start_or_continue`)는 명령이 아닌 동작이다(`hbs_keymap.md` 12.1). `action_decls`가 `Shell` 문맥, 정책 `확인이 뒤따름`으로 선언하고, `default_decls`는 `DEBUG_COMMANDS` 첫 줄의 키 `f5`를 이 동작에 묶는다(`디버그: 계속`은 자기 키가 없고 F5를 보인다). 제목은 `디버그 시작 또는 계속` / `Start or continue debugging`(`SHELL_ACTION_TITLES`).
+- **키의 길.** `Registry::add_key_route(id, route)`: 명령이 아닌 키 동작 `id`의 키가 눌린 때, 셸은 `route(그때의 문맥, cx)`가 고른 등록한 쪽의 명령을 명령의 길로 돌린다(그 직전의 가용성, 겹침 층이 떠 있으면 아무 일도 없음). 그 동작은 팔레트와 메뉴에 줄이 없다. 빈 id는 `EmptyName`, 같은 id의 두 번째 길이나 명령의 id는 `DuplicateId`다. 길이 없는 동작 id는 등록되지 않은 명령처럼 아무 일도 하지 않는다.
+- **꺼진 명령의 키.** 명령의 키(`RunCommand`)가 지금 쓸 수 없는 명령에 닿으면 명령을 돌리지 않고 `ShellNotice::KeyRefused { titles, error }`를 낸다(`ux.md` 2.1.2절 「쓸 수 없는 명령의 키는 이유를 알린다」): 명령의 두 언어 제목과 이유를 실은 거부다. 조립이 `{명령의 제목}: 쓸 수 없음({이유})`로 알린다. 등록되지 않은 명령의 키는 그대로 아무 일도 하지 않는다. 탭 키(`SaveTab` 같은 셸의 동작)는 이 꾸러미에서 바꾸지 않았다.
+- **읽기.** `Shell::command_context()`는 명령의 가용성을 묻는 그때의 문맥이고, `Shell::command_refusal(id, lang, cx)`는 팔레트의 그 줄과 같은 이유(쓸 수 있으면 `None`)다. 조립이 키 알림의 다음 동작과 실행 패널 머리의 시작 입구의 꺼진 이유에 쓴다.

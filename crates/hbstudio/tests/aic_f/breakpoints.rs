@@ -85,8 +85,8 @@ async fn a_breakpoint_stops_where_the_list_says(cx: &mut TestAppContext) {
 
 /// G8: with welcome.hbt's tab showing its steps view, F9 has no source test tab and
 /// `set_breakpoint` of that file gives F9's reason; while a run that is no debug run is in
-/// progress, the debug key's continue on welcome.hbt's tab cannot act and `replay_plan` of it gives
-/// the key's reason. Catches an operation judged without the tab the command is judged with.
+/// progress, `디버그: 계획 재생` on welcome.hbt's tab cannot open a replay and `replay_plan` of it
+/// gives that command's reason. Catches an operation judged without the tab the command is judged with.
 #[gpui::test]
 async fn breakpoints_and_replays_are_judged_as_their_keys(cx: &mut TestAppContext) {
     if supervised("aic_f::breakpoints::breakpoints_and_replays_are_judged_as_their_keys") {
@@ -116,7 +116,8 @@ async fn breakpoints_and_replays_are_judged_as_their_keys(cx: &mut TestAppContex
         &mut o,
         3,
         &hand("s-replay", &[("N", "11")]),
-        hbs_shell::DEBUG_COMMANDS[0].1,
+        // Package UXR-RUN (contract change UXR-C2): the replay's judgment is its own command's.
+        "hbstudio.debug.plan_replay",
     )
     .await;
     o.send(&hand("c-stop", &[]));

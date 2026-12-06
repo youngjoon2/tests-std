@@ -417,7 +417,7 @@ pub use debug_controls::DebugFrame;
 mod person;
 pub use person::{PersonEndFrame, PersonFrame};
 mod end_facts;
-pub use end_facts::END_FACTS_MAX;
+pub use end_facts::{END_FACTS_MAX, ended_unclean};
 mod inspection;
 pub use inspection::INSPECTION_ROWS_MAX;
 mod launch;
@@ -428,7 +428,8 @@ mod review;
 mod series;
 mod settings;
 pub use panel::{
-    PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, action_reason, create_run_panel,
+    PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, StartEntry, StartReason,
+    action_reason, create_run_panel,
 };
 pub use settings::{RunSettingsView, create_run_settings};
 /// Why a document has no run inputs, in the words of the run settings: the bench approval

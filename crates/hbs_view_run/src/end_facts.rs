@@ -140,6 +140,26 @@ fn end_row(
 /// indeterminate or aborted test or an incomplete record, `Success` when every test passed,
 /// else `Info`. A run without a record has no counts made up: the line is `결과 · <why>`. A
 /// record without tests has no line: its end and the facts above say what happened.
+/// Whether the run `outcome` ended not cleanly (contract change UXR-C2, `ux.md` 7 「실행이 끝난
+/// 뒤」): an end other than finishing, a record that cannot be read or is incomplete, a verdict
+/// `실패`, `판정 불가`, `오류` or `중단`, or an end fact the panel shows. The host then brings the
+/// results forward; after a clean end it changes no panel.
+pub fn ended_unclean(outcome: &RunOutcome) -> bool {
+    use hbs_schema::VerdictKind as K;
+    let Ok(record) = &outcome.results else {
+        return true;
+    };
+    if !matches!(outcome.cause, hbs_runs::EndCause::Finished) || !record.result().complete {
+        return true;
+    }
+    let counts =
+        hbs_runs::verdict_counts_in(hbs_schema::language::Language::English, record.result());
+    counts
+        .iter()
+        .any(|c| matches!(c.kind, K::Fail | K::Inconclusive | K::Error | K::Aborted))
+        || !lines(hbs_ui::UiLanguage::English, outcome).is_empty()
+}
+
 pub(crate) fn summary(
     lang: hbs_ui::UiLanguage,
     outcome: &RunOutcome,

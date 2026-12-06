@@ -1,6 +1,6 @@
-//! Package FX-REPLAY (FR-GAP-4, FR-UXB-2, FR-ALL-09) through the assembly: without a run or a
-//! record walk, the debug keys on a test file open a replay of its current plan and walk it by
-//! the replay table of `hbs_debug.md` 5.4. No engine and no device run here, except in
+//! Package FX-REPLAY (FR-GAP-4, FR-UXB-2, FR-ALL-09) through the assembly: `디버그: 계획 재생`
+//! opens a replay of the test file's current plan (contract change UXR-C2: the debug keys open
+//! none, package UXR-RUN), and the debug keys walk it by the replay table of `hbs_debug.md` 5.4. No engine and no device run here, except in
 //! `run.rs`, where a simulation run takes the debug keys from a replay.
 //!
 //! The example project's `tests/boot.hbt` is replayed. Its plan, in the order the engine runs it
@@ -78,6 +78,19 @@ fn document_of(h: &AppHarness, scratch: &ScratchApp, path: &str) -> DocumentId {
         })
     });
     found.unwrap_or_else(|| panic!("{path} is not open"))
+}
+
+/// `디버그: 계획 재생` from the palette, in the window's language (contract change UXR-C2: the
+/// replay's own entry), and everything it set off.
+pub(crate) fn open_replay(h: &mut AppHarness) {
+    let title = h.read(
+        |a, cx| match a.models().settings().read(cx).snapshot().language() {
+            hbs_workspace::Language::English => "Debug: Plan replay",
+            hbs_workspace::Language::Korean => "디버그: 계획 재생",
+        },
+    );
+    editor::run_title(h, title);
+    h.settle();
 }
 
 /// One key, and everything it set off.
@@ -244,7 +257,7 @@ fn key_of(operation: &str) -> &'static str {
 }
 
 /// Acceptance 1 (FR-GAP-4, FR-UXB-2, FR-ALL-09; `hbs_debug.md` 5.4). With no run and no record,
-/// F10 on the example's test file opens a replay of its plan at its first place, and the keys
+/// `디버그: 계획 재생` on the example's test file opens a replay of its plan at its first place, and the keys
 /// walk it cell by cell of the replay table, into the group file and out of it, to the end of
 /// the plan; there the steps are off with `계획 끝` and Pause with `진행 중인 실행 없음`, and
 /// Shift+F5 ends the replay. The panel says `계획 재생 · 계획 · <파일> · <n>줄` with the clock
@@ -265,8 +278,9 @@ fn the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table(cx: &m
     let boot = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
     editor::focus_view(&mut h, boot);
     assert_eq!(replay(&h), None);
-    // The first key opens the replay at the first place of the plan: the call of the file setup.
-    press(&mut h, "f10");
+    // The replay's command opens it at the first place of the plan: the call of the file setup.
+    open_replay(&mut h);
+    editor::focus_view(&mut h, boot);
     assert_eq!(place(&h), Some(("boot.hbt".into(), 8)));
     let frame = replay(&h).unwrap_or_else(|| panic!("no replay"));
     assert_eq!(frame.position.as_ref(), "계획 재생 · 계획 · boot.hbt · 8줄");
@@ -397,7 +411,7 @@ fn the_replay_stops_at_the_breakpoints_of_the_test_and_group_files(cx: &mut Test
     f9(&mut h, &scratch, hand::TEST_PATH, 31);
     let boot = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
     editor::focus_view(&mut h, boot);
-    press(&mut h, "f5");
+    open_replay(&mut h);
     assert_eq!(place(&h), Some(("boot.hbt".into(), 8)));
     let walk: [(Cell, &str, u32); 4] = [
         // The call's Step Over passes line 7 of the group file, which has a breakpoint.
@@ -433,7 +447,7 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
     choose_dut(&mut h, &scratch);
     let boot = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
     editor::focus_view(&mut h, boot);
-    press(&mut h, "f10");
+    open_replay(&mut h);
     press(&mut h, "f10");
     assert_eq!(place(&h), Some(("boot.hbt".into(), 9)));
     let frame = replay(&h).unwrap_or_else(|| panic!("no replay"));
@@ -525,7 +539,7 @@ fn a_move_of_the_record_walk_ends_the_replay(cx: &mut TestAppContext) {
     choose_dut(&mut h, &scratch);
     let boot = editor::open(&mut h, &scratch, hand::TEST_PATH, NavTarget::Start);
     editor::focus_view(&mut h, boot);
-    press(&mut h, "f10");
+    open_replay(&mut h);
     assert_eq!(place(&h), Some(("boot.hbt".into(), 8)));
     // The stopped run's hand record (FX-STOP), opened in the results view.
     let runs = scratch.project_root().join(".hbstudio").join("runs");

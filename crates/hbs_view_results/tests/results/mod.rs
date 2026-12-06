@@ -110,7 +110,9 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
     let history = frame.history_rows.first().expect("history row was painted");
     assert_eq!(
         history.label.as_deref(),
-        Some("00:00 UTC · 시뮬레이션 · board_a")
+        // Package UXR-RUN (contract change UXR-C2, `ux.md` 7): the date, and the test file the
+        // hand record's header names as written (`*`).
+        Some("2026-01-01 00:00 UTC · * · 시뮬레이션 · board_a")
     );
     assert!(
         visual

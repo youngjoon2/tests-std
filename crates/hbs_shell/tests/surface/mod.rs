@@ -93,7 +93,15 @@ fn the_default_keys_bind_each_key_once_in_its_window_contexts(cx: &mut TestAppCo
             .map(|decl| (decl.keys.as_str(), decl.action.as_str()))
             .collect();
         let mut wanted = vec![(hbs_shell::TEST_FORMAT_KEY, "test.switch")];
-        wanted.extend(hbs_shell::DEBUG_COMMANDS.map(|(key, command, _)| (key, command)));
+        // Package UXR-RUN (contract change UXR-C2): `f5` is the key of F5's action, not of
+        // `디버그: 계속`.
+        wanted.extend(hbs_shell::DEBUG_COMMANDS.map(|(key, command, _)| {
+            if command == hbs_shell::DEBUG_COMMANDS[0].1 {
+                (key, hbs_shell::DEBUG_START_OR_CONTINUE)
+            } else {
+                (key, command)
+            }
+        }));
         assert_eq!(tail, wanted);
         assert!(decls.iter().all(|decl| !decl.fixed));
         assert!(

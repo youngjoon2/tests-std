@@ -79,7 +79,7 @@ use KeyPolicy::{ConfirmationFollows as Confirm, Free, NoKey};
 /// palette rows show when it has none of its own. The policy is the contract's word for the
 /// command, never read from its name. A command registered without a row here, or a row whose
 /// command is not registered, is a defect the tests catch.
-pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 110] = [
+pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 133] = [
     // Confirmation follows: the command opens a person's window first.
     ("shell.run.start", Confirm, None),
     ("hbstudio.run.bench_setup", Confirm, None),
@@ -88,6 +88,17 @@ pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 110] = [
     ("hbstudio.bench.arm", Confirm, None),
     ("hbstudio.results.remove", Confirm, None),
     ("hbstudio.breakpoints.remove_all", Confirm, None),
+    // Confirmation follows (contract change UXR-C2, `hbs_keymap.md` 12.5): the starts. A bench
+    // target opens the person's window first; a simulation touches no device.
+    (
+        super::direct::DEBUG_START,
+        Confirm,
+        Some(hbs_shell::DEBUG_START_OR_CONTINUE),
+    ),
+    (super::direct::RUN_WITHOUT_DEBUGGING, Confirm, None),
+    ("hbstudio.run.test_at_cursor", Confirm, None),
+    ("hbstudio.debug.test_at_cursor", Confirm, None),
+    ("hbstudio.run.rerun_failed", Confirm, None),
     // No key: extending arming, issuing a permit, and the make-safe command whose key is the
     // locked binding.
     ("hbstudio.bench.keep", NoKey, None),
@@ -214,7 +225,11 @@ pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 110] = [
     ("hbstudio.workspace.pick_target", Free, None),
     ("hbstudio.run.simulation_setup", Free, None),
     ("shell.run.stop", Free, None),
-    ("shell.debug.continue", Free, None),
+    (
+        "shell.debug.continue",
+        Free,
+        Some(hbs_shell::DEBUG_START_OR_CONTINUE),
+    ),
     ("shell.debug.over", Free, None),
     ("shell.debug.in", Free, None),
     ("shell.debug.out", Free, None),
@@ -230,6 +245,61 @@ pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 110] = [
     (KEYMAP_OPEN, Free, None),
     (KEYMAP_OPEN_FILE, Free, None),
     (KEYMAP_RELOAD, Free, None),
+    // Free (contract change UXR-C2, `hbs_keymap.md` 12.5): the plan replay by its own name, and
+    // the commands of the wave's other packages, whose keys do nothing until they register
+    // them (an id no command has runs nothing, `hbs_shell.md` 55.3).
+    (super::direct::PLAN_REPLAY, Free, None),
+    ("hbstudio.area.maximize", Free, None),
+    ("hbstudio.panel.move_left", Free, None),
+    ("hbstudio.panel.move_right", Free, None),
+    ("hbstudio.panel.move_bottom", Free, None),
+    ("hbstudio.show.search", Free, None),
+    ("hbstudio.editor.go_to_declaration", Free, None),
+    ("hbstudio.editor.find_references", Free, None),
+    ("hbstudio.project.find", Free, None),
+    ("hbstudio.editor.go_to_line", Free, None),
+    ("hbstudio.project.go_to_test", Free, None),
+    ("hbstudio.view.back", Free, None),
+    ("hbstudio.view.forward", Free, None),
+    ("shell.tab.switcher", Free, None),
+    ("shell.tab.switcher_back", Free, None),
+    ("hbstudio.tab.reopen_closed", Free, None),
+    ("shell.tab.close_others", Free, None),
+    ("hbstudio.file.reload", Free, None),
+];
+
+/// The default bindings of contract change UXR-C2 (`hbs_keymap.md` 12.5) besides `f5`, which
+/// the shell's table gives its action: `(keys, command)`, all in `Shell`, in the order of 12.5.
+pub const WAVE2_DEFAULTS: [(&str, &str); 23] = [
+    ("ctrl-f5", super::direct::RUN_WITHOUT_DEBUGGING),
+    ("ctrl-b", super::menu::LEFT),
+    ("ctrl-j", super::menu::BOTTOM),
+    ("ctrl-alt-b", super::menu::RIGHT),
+    ("shift-escape", "hbstudio.area.maximize"),
+    ("ctrl-shift-e", crate::COMMAND_SHOW_EXPLORER),
+    ("ctrl-shift-b", crate::COMMAND_SHOW_OUTLINE),
+    ("ctrl-shift-d", crate::COMMAND_SHOW_RUN),
+    ("ctrl-shift-x", super::stage5::PACKS),
+    ("ctrl-shift-/", super::assist::CONVERSATION),
+    ("f12", "hbstudio.editor.go_to_declaration"),
+    ("shift-alt-f12", "hbstudio.editor.find_references"),
+    ("ctrl-shift-f", "hbstudio.project.find"),
+    ("ctrl-g", "hbstudio.editor.go_to_line"),
+    ("ctrl-t", "hbstudio.project.go_to_test"),
+    ("alt-left", "hbstudio.view.back"),
+    ("alt-right", "hbstudio.view.forward"),
+    ("ctrl-tab", "shell.tab.switcher"),
+    ("ctrl-shift-tab", "shell.tab.switcher_back"),
+    ("ctrl-shift-t", "hbstudio.tab.reopen_closed"),
+    ("ctrl-shift-alt-t", "shell.tab.close_others"),
+    (
+        "alt-f8",
+        super::commands::wave3::COMMAND_RESULTS_NEXT_FAILURE,
+    ),
+    (
+        "shift-alt-f8",
+        super::commands::wave3::COMMAND_RESULTS_PREVIOUS_FAILURE,
+    ),
 ];
 
 /// Who builds the gpui binding of an action (`hbstudio.md` KEY-C 2.1).
@@ -395,6 +465,9 @@ pub fn key_catalog() -> Result<KeyCatalog, String> {
             context_named(row.context)?,
             false,
         ));
+    }
+    for (keys, id) in WAVE2_DEFAULTS {
+        defaults.push(default(keys, action_id(id)?, KeyContext::Shell, false));
     }
     Ok(KeyCatalog {
         catalog: Arc::new(Catalog::new(decls, defaults).map_err(|error| format!("{error:?}"))?),
@@ -812,7 +885,14 @@ impl Assembly {
                     .map(|keys| SharedString::from(hbs_ui::key_label(&keys.canonical())))
             };
             let (stop, rerun) = (shown(hbs_shell::RUN_STOP), shown(hbs_shell::RUN_RERUN));
-            panel.update(cx, |panel, cx| panel.set_shown_keys(stop, rerun, cx));
+            let start = [
+                shown(super::direct::RUN_WITHOUT_DEBUGGING),
+                shown(super::direct::DEBUG_START),
+            ];
+            panel.update(cx, |panel, cx| {
+                panel.set_shown_keys(stop, rerun, cx);
+                panel.set_start_keys(start, cx);
+            });
         }
     }
 

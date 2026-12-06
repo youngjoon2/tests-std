@@ -14,4 +14,12 @@ pub enum ShellNotice {
     QueryRejected(hbs_ui::InputError),
     /// The query field of the palette or of a finder could not draw its text.
     RenderFailed(SharedString),
+    /// A key ran no command because its command cannot run now (contract change UXR-C2,
+    /// `ux.md` 2.1.2 「쓸 수 없는 명령의 키는 이유를 알린다」): the command's titles in English and
+    /// Korean, and the refusal with its reason. The registrant says
+    /// `{명령의 제목}: 쓸 수 없음({이유})`, the form of a menu's refusal.
+    KeyRefused {
+        titles: [SharedString; 2],
+        error: crate::ShellError,
+    },
 }

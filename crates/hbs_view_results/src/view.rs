@@ -739,18 +739,13 @@ impl ResultsView {
                             ),
                             entry.folder.display()
                         );
+                        // Contract change UXR-C2 (`ux.md` 7): `{날짜} {시:분} UTC · {시험 파일} ·
+                        // {원천} · {DUT}`, the run told apart by its row alone.
                         let utc = entry
                             .started_utc
                             .as_deref()
                             .unwrap_or(lang.label("Unknown time", "시각 알 수 없음"));
-                        let short = utc
-                            .get(9..13)
-                            .filter(|s| {
-                                utc.as_bytes().get(8) == Some(&b'T')
-                                    && s.bytes().all(|b| b.is_ascii_digit())
-                            })
-                            .map(|s| format!("{}:{}", &s[..2], &s[2..]))
-                            .unwrap_or_else(|| utc.to_owned());
+                        let short = words::history_time(utc);
                         let source = entry
                             .source
                             .map(|s| words::source(lang, s))
@@ -760,7 +755,16 @@ impl ResultsView {
                             .as_ref()
                             .map(|h| h.dut.name.as_str())
                             .unwrap_or(lang.label("Unknown DUT", "DUT 알 수 없음"));
-                        let mut row = Item::new(format!("{short} UTC · {source} · {dut}"), icon);
+                        let file = entry
+                            .header
+                            .as_ref()
+                            .and_then(|h| words::history_file(lang, h))
+                            .unwrap_or_else(|| {
+                                lang.label("Unknown test file", "테스트 파일 알 수 없음")
+                                    .to_owned()
+                            });
+                        let mut row =
+                            Item::new(format!("{short} UTC · {file} · {source} · {dut}"), icon);
                         let full =
                             if matches!(entry.state, EntryState::Recorded { complete: true, .. }) {
                                 format!("{full} · {}", chip.facts)

@@ -841,6 +841,13 @@ pub(super) fn registry(
         // shows the key that runs it, or the key of the action it borrows (FR-UXA-27).
         registry.add_command(command)?;
     }
+    // F5's action (contract change UXR-C2, `hbs_keymap.md` 12.1): `디버그: 계속` while there is
+    // something to walk, else `디버그: 디버그 시작`, each the command's own way.
+    let route_models = models.clone();
+    let route_parts = Rc::clone(parts);
+    registry.add_key_route(hbs_shell::DEBUG_START_OR_CONTINUE, move |context, cx| {
+        super::stage5::start_or_continue(context, &route_models, &route_parts, cx)
+    })?;
     super::menu::register(&mut registry, &assembly, parts)?;
     Ok(registry)
 }
@@ -1151,6 +1158,9 @@ pub(super) fn availability(
         return new_project_availability(models, fixed, cx);
     }
     if let Some(available) = list_availability(id, models, fixed, parts, cx) {
+        return available;
+    }
+    if let Some(available) = super::direct::availability(id, context, models, fixed, parts, cx) {
         return available;
     }
     if let Some(available) = super::stage5::availability(id, context, models, parts, fixed, cx) {

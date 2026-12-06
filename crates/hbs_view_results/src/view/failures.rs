@@ -37,8 +37,10 @@ impl ResultsView {
             .copied()
             .ok_or(if forward { NO_NEXT } else { NO_PREVIOUS })
     }
-    /// Selects the next or the previous failure in the record's rows and brings it into view;
-    /// Enter on it then goes to its line, as on any result row.
+    /// Selects the next or the previous failure in the record's rows, brings it into view and
+    /// goes to its line as Enter on it does (contract change UXR-C2, `ux.md` 7 「판정 행과 실패
+    /// 훑기」): the source's line when the record's line is `같음` or `옮겨짐` in the document now,
+    /// else the row stays selected and the notice says why. It stops at the ends.
     pub(super) fn go_to_failure(
         &mut self,
         forward: bool,
@@ -65,6 +67,18 @@ impl ResultsView {
             .map_err(|e| ResultsViewError::Unavailable(crate::said(|lang| e.message_in(lang))))?;
         // The tree's `Selected` comes later; the next move starts here now.
         self.row_selected = Some(target);
+        let item = &self.rows_data.items[target];
+        let row = match (item.result, item.cause, item.unrun) {
+            (Some(i), _, _) => Some(crate::record::RowRef::Result(i)),
+            (None, Some(i), _) => Some(crate::record::RowRef::Cause(i)),
+            (None, None, Some(i)) => Some(crate::record::RowRef::Unrun(i)),
+            (None, None, None) => None,
+        };
+        if let Some(row) = row
+            && let Err(e) = self.follow(row, cx)
+        {
+            self.notice(|lang| e.text_in(lang), cx);
+        }
         cx.notify();
         Ok(())
     }

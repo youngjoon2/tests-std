@@ -68,6 +68,24 @@ pub(super) fn run(parts: &WindowParts, cx: &mut App) -> PanelHeader {
             }))
         })
         .collect();
+        // The direct start's entries (package UXR-RUN): a narrow head hides its buttons first.
+        // The menu is built inside the shell's update, where the shell's check cannot be asked:
+        // the entry runs the command through that check, and a refusal is the key's notice with
+        // the same reason.
+        for (label, id) in [
+            (
+                UiPhrase::new("Run without debugging", "디버그 없이 실행"),
+                super::super::direct::RUN_WITHOUT_DEBUGGING,
+            ),
+            (
+                UiPhrase::new("Start debugging", "디버그 시작"),
+                super::super::direct::DEBUG_START,
+            ),
+        ] {
+            items.push(PanelMenuItem::new(item(label), move |_, window, cx| {
+                window.dispatch_action(Box::new(hbs_shell::RunCommand { id: id.into() }), cx)
+            }));
+        }
         let reason = (frame.phase != Some(hbs_runs::Phase::Ended))
             .then_some(UiPhrase::new("no finished run", "끝난 실행 없음"));
         if let Some(entry) = available(item(UiPhrase::new("Show results", "결과 보기")), reason)
