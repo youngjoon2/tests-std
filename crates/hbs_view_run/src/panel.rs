@@ -212,6 +212,10 @@ pub struct RunPanel {
 /// reads it and asks nobody while it draws (package UXR-FIN2).
 pub type StartReasons = [Option<[SharedString; 2]>; 2];
 
+/// The DUT profiles of a run of several again, in their order, each with the names of its tests
+/// to run again ([`RunPanel::rerun_failed_series`], package UXR-FIN2).
+pub type ProfileTests = Vec<(Arc<std::path::Path>, Arc<[Arc<str>]>)>;
+
 /// The panel's places in the Tab order, after its own `tab_index` (FX-ASK3 F2): no two handles
 /// share one. The panel's own nine, [결과 보기], the breakpoint list and its three buttons, then
 /// the answers of a person line.
@@ -1020,7 +1024,7 @@ impl RunPanel {
     /// [마지막 실행 다시] wants it; the target must be the simulation.
     pub fn rerun_failed_series(
         &mut self,
-        runs: Vec<(Arc<std::path::Path>, Arc<[Arc<str>]>)>,
+        runs: ProfileTests,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         if let Some(cause) = self.start_block(cx) {

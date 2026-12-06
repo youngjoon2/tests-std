@@ -176,7 +176,7 @@ async fn the_failed_tests_of_several_profiles_run_again_each_with_its_profile(
                 .clone()
         })
         .unwrap_or_else(|| panic!("no series"));
-    assert_eq!(&*series.profiles, [ecu_b.clone()]);
+    assert_eq!(&*series.profiles, std::slice::from_ref(&ecu_b));
     assert!(
         notices(&h)
             .iter()
