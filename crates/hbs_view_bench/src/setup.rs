@@ -1930,12 +1930,13 @@ impl Render for BenchSetupWizard {
 
 // Two attributes rather than `cfg(all(..))`: clippy's `allow-unwrap-in-tests` knows a test module
 // by `cfg(test)` itself, and the module's helpers unwrap as its tests do.
-#[cfg(test)]
-#[cfg(feature = "fixtures")]
-#[path = "../tests/setup/mod.rs"]
-mod tests;
 
 /// The setup dialog's width at the default UI size: a dialog width, not a spacing step.
 const SETUP_WIDTH: f32 = 560.;
 /// The setup dialog's greatest height in rem: a dialog height, not a spacing step.
 const SETUP_HEIGHT_REM: f32 = 32.;
+
+#[cfg(test)]
+#[cfg(feature = "fixtures")]
+#[path = "../tests/setup/mod.rs"]
+mod tests;

@@ -936,12 +936,12 @@ impl Render for ConnectionReview {
     }
 }
 
-#[cfg(all(test, feature = "fixtures"))]
-#[path = "../tests/approval/mod.rs"]
-mod tests;
-
 /// The device list's height in the approval dialog at the default UI size: a list height, not
 /// a spacing step.
 const APPROVAL_LIST_HEIGHT: f32 = 250.;
 /// The connection review's list height in rem: a list height, not a spacing step.
 const CONNECTION_LIST_HEIGHT_REM: f32 = 20.;
+
+#[cfg(all(test, feature = "fixtures"))]
+#[path = "../tests/approval/mod.rs"]
+mod tests;

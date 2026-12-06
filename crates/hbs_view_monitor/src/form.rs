@@ -965,6 +965,11 @@ impl MonitorPanel {
     }
 }
 
+/// The narrowest and widest field of the manual form at the default UI size: field widths, not
+/// spacing steps.
+const FIELD_MIN_WIDTH: f32 = 100.;
+const FIELD_MAX_WIDTH: f32 = 240.;
+
 #[cfg(test)]
 #[path = "../tests/form/controls.rs"]
 mod tests;
@@ -972,8 +977,3 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/form/pickers.rs"]
 mod picker_tests;
-
-/// The narrowest and widest field of the manual form at the default UI size: field widths, not
-/// spacing steps.
-const FIELD_MIN_WIDTH: f32 = 100.;
-const FIELD_MAX_WIDTH: f32 = 240.;

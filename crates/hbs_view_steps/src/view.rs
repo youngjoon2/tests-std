@@ -2133,6 +2133,20 @@ fn line_list(lang: hbs_ui::UiLanguage, numbers: &[usize], count: usize) -> Strin
     }
 }
 
+/// Marks of the Timeline lanes at the default UI size (the mock's `.mk`): a watch's rise and bar,
+/// a mark inside a window, an action tick's rise, the cursor's bar, a limit's box, the end marks
+/// and an end reading's width. Mark geometry, not spacing steps.
+const WATCH_RISE: f32 = 5.;
+const WATCH_BAR: f32 = 4.;
+const INSIDE_BAR: f32 = 3.;
+const TICK_RISE: f32 = 4.;
+const CURSOR_BAR: f32 = 5.;
+const LIMIT_BOX: f32 = 7.;
+const END_MARK: f32 = 13.;
+const END_READ_WIDTH: f32 = 3.;
+/// A slot detail value's flex basis at the default UI size: a width, not a spacing step.
+const VALUE_BASIS: f32 = 115.;
+
 #[cfg(test)]
 mod track_tests {
     use super::visible_columns;
@@ -2148,17 +2162,3 @@ mod track_tests {
         assert_eq!(visible.last(), Some(&hbs_ui::lane::TRACK));
     }
 }
-
-/// Marks of the Timeline lanes at the default UI size (the mock's `.mk`): a watch's rise and bar,
-/// a mark inside a window, an action tick's rise, the cursor's bar, a limit's box, the end marks
-/// and an end reading's width. Mark geometry, not spacing steps.
-const WATCH_RISE: f32 = 5.;
-const WATCH_BAR: f32 = 4.;
-const INSIDE_BAR: f32 = 3.;
-const TICK_RISE: f32 = 4.;
-const CURSOR_BAR: f32 = 5.;
-const LIMIT_BOX: f32 = 7.;
-const END_MARK: f32 = 13.;
-const END_READ_WIDTH: f32 = 3.;
-/// A slot detail value's flex basis at the default UI size: a width, not a spacing step.
-const VALUE_BASIS: f32 = 115.;

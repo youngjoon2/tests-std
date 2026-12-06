@@ -1711,6 +1711,19 @@ impl Render for SettingsView {
     }
 }
 
+/// Field widths of the settings rows in rem or at the default UI size: the language code's place
+/// in its field, the font size's field, the language field, a path's least width and its
+/// buttons' least width. Widths, not spacing steps.
+const LANGUAGE_CODE_INSET_REM: f32 = 2.5;
+const FONT_SIZE_FIELD_REM: f32 = 2.;
+const LANGUAGE_FIELD_WIDTH: f32 = 170.;
+const PATH_FIELD_MIN_REM: f32 = 8.;
+const PATH_ACTIONS_MIN_REM: f32 = 12.;
+/// A setting's description's least width in rem beside the depth choices and beside any other
+/// control: text widths, not spacing steps.
+const LABEL_MIN_DEPTH_REM: f32 = 2.;
+const LABEL_MIN_REM: f32 = 4.;
+
 #[cfg(test)]
 mod language_candidate_tests {
     use super::*;
@@ -1742,16 +1755,3 @@ mod language_candidate_tests {
         );
     }
 }
-
-/// Field widths of the settings rows in rem or at the default UI size: the language code's place
-/// in its field, the font size's field, the language field, a path's least width and its
-/// buttons' least width. Widths, not spacing steps.
-const LANGUAGE_CODE_INSET_REM: f32 = 2.5;
-const FONT_SIZE_FIELD_REM: f32 = 2.;
-const LANGUAGE_FIELD_WIDTH: f32 = 170.;
-const PATH_FIELD_MIN_REM: f32 = 8.;
-const PATH_ACTIONS_MIN_REM: f32 = 12.;
-/// A setting's description's least width in rem beside the depth choices and beside any other
-/// control: text widths, not spacing steps.
-const LABEL_MIN_DEPTH_REM: f32 = 2.;
-const LABEL_MIN_REM: f32 = 4.;

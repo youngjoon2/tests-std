@@ -776,6 +776,10 @@ fn head<'a>(
     }
 }
 
+/// The readings table's narrowest width in rem, under which it scrolls: a table width, not a
+/// spacing step.
+const TABLE_MIN_WIDTH_REM: f32 = 44.;
+
 #[cfg(test)]
 #[path = "../tests/levels/verification.rs"]
 mod verification_tests;
@@ -791,10 +795,6 @@ pub(crate) fn schema_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language:
         hbs_schema::language::Language::Korean,
     )
 }
-
-/// The readings table's narrowest width in rem, under which it scrolls: a table width, not a
-/// spacing step.
-const TABLE_MIN_WIDTH_REM: f32 = 44.;
 
 #[cfg(test)]
 mod dimension_literals {

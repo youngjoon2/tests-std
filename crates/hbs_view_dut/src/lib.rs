@@ -733,14 +733,14 @@ fn registry_not_ready(lang: hbs_ui::UiLanguage) -> &'static str {
     )
 }
 
+/// What a measured key column adds to its text's width so that rounding never cuts a glyph: a
+/// tolerance, not a spacing step.
+const MEASURE_SLACK: f32 = 1.;
+
 #[cfg(test)]
 #[cfg(feature = "fixtures")]
 #[path = "../tests/fields/layout.rs"]
 mod layout_tests;
-
-/// What a measured key column adds to its text's width so that rounding never cuts a glyph: a
-/// tolerance, not a spacing step.
-const MEASURE_SLACK: f32 = 1.;
 
 #[cfg(test)]
 mod dimension_literals {

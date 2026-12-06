@@ -622,10 +622,10 @@ impl Render for TestFormatView {
     }
 }
 
+/// The refusal note's flex basis in rem: a text width, not a spacing step.
+const NOTE_BASIS_REM: f32 = 12.;
+
 #[cfg(test)]
 #[cfg(feature = "fixtures")]
 #[path = "../tests/part2/csv_grid.rs"]
 mod grid_tests;
-
-/// The refusal note's flex basis in rem: a text width, not a spacing step.
-const NOTE_BASIS_REM: f32 = 12.;

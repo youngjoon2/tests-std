@@ -34,11 +34,7 @@ impl Root {
             cx.new(|cx| {
                 TextInput::new(
                     appearance.clone(),
-                    if i == 1 {
-                        InputTextStyle::Ui
-                    } else {
-                        InputTextStyle::Ui
-                    },
+                    InputTextStyle::Ui,
                     i as isize,
                     window,
                     cx,

@@ -377,6 +377,16 @@ fn report_rows(
     }
     lines
 }
+
+/// How many files of the digest the confirmation lists one by one; the rest are counted.
+pub const CONFIRM_FILES_MAX: usize = 8;
+/// How many lines the confirmation's text has at most; the rest are counted.
+pub const CONFIRM_LINES_MAX: usize = 32;
+/// The id field's flex basis and least width in the permit row at the default UI size: field
+/// widths, not spacing steps.
+const ID_FIELD_BASIS: f32 = 100.;
+const ID_FIELD_MIN_WIDTH: f32 = 86.;
+
 #[cfg(test)]
 fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
     report_rows(lang, r, None)
@@ -384,10 +394,6 @@ fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
         .map(|(line, _)| line)
         .collect()
 }
-/// How many files of the digest the confirmation lists one by one; the rest are counted.
-pub const CONFIRM_FILES_MAX: usize = 8;
-/// How many lines the confirmation's text has at most; the rest are counted.
-pub const CONFIRM_LINES_MAX: usize = 32;
 /// The confirmation's text (FR-UXB-23): what the person approves first and always (the pack and
 /// its state, `샌드박스 없음`, the run lines and interpreter, the transports, the license, what
 /// the digest leaves out), then the files of the digest, at most [`CONFIRM_FILES_MAX`] of them
@@ -1255,8 +1261,3 @@ impl PacksPanel {
 
 #[cfg(test)]
 mod tests;
-
-/// The id field's flex basis and least width in the permit row at the default UI size: field
-/// widths, not spacing steps.
-const ID_FIELD_BASIS: f32 = 100.;
-const ID_FIELD_MIN_WIDTH: f32 = 86.;

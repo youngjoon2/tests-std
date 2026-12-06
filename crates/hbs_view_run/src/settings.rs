@@ -2589,6 +2589,12 @@ impl Render for RunSettingsView {
     }
 }
 
+/// The run settings dialog's greatest width and height in rem, and the room its header and
+/// footer take from the height: dialog sizes, not spacing steps.
+const DIALOG_WIDTH_REM: f32 = 48.;
+const DIALOG_HEIGHT_REM: f32 = 44.;
+const DIALOG_CHROME_REM: f32 = 8.;
+
 #[cfg(test)]
 mod confirm_words {
     //! The confirm button's words while it works (S7-LANG2, ux.md 3 and 7.1): the button names
@@ -2653,9 +2659,3 @@ mod confirm_words {
         }
     }
 }
-
-/// The run settings dialog's greatest width and height in rem, and the room its header and
-/// footer take from the height: dialog sizes, not spacing steps.
-const DIALOG_WIDTH_REM: f32 = 48.;
-const DIALOG_HEIGHT_REM: f32 = 44.;
-const DIALOG_CHROME_REM: f32 = 8.;

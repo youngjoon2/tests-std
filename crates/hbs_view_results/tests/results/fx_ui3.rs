@@ -222,7 +222,8 @@ fn the_failure_buttons_are_not_the_words_of_a_reason(cx: &mut TestAppContext) {
             "{lang:?}: the walk in its band"
         );
         assert!(v.debug_bounds("results-before-playback").is_none());
-        for (selector, left, right) in [("results-before-export", next, export)] {
+        {
+            let (selector, left, right) = ("results-before-export", next, export);
             let rule = v.debug_bounds(selector).expect("visible toolbar separator");
             assert_eq!(rule.size.width, gpui::px(1.));
             assert!(

@@ -49,11 +49,7 @@ impl Root {
             cx.new(|cx| {
                 TextArea::new(
                     appearance.clone(),
-                    if i == 0 {
-                        InputTextStyle::Ui
-                    } else {
-                        InputTextStyle::Ui
-                    },
+                    InputTextStyle::Ui,
                     (i * 2) as isize,
                     window,
                     cx,

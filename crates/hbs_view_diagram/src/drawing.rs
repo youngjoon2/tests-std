@@ -606,6 +606,18 @@ fn glyph(
         .into_any_element()
 }
 
+/// Marks of the diagram at the default UI size: the dash and its pitch of an unknown length, the
+/// tick at its end, a legend sample's box and a window bar's height. Mark geometry, not spacing
+/// steps.
+const DASH: f32 = 2.;
+const DASH_PITCH: f32 = 5.;
+const END_TICK: f32 = 8.;
+const SAMPLE_WIDTH: f32 = 18.;
+const SAMPLE_HEIGHT: f32 = 9.;
+const WINDOW_BAR: f32 = 11.;
+/// The legend's flex basis, the width at which it wraps under the chain.
+const LEGEND_BASIS: f32 = 385.;
+
 #[cfg(test)]
 mod tests {
     use super::{axis_caption, interior_labels};
@@ -716,15 +728,3 @@ mod tests {
         assert_eq!(super::axis_words(UiLanguage::Korean, &plain).1, None);
     }
 }
-
-/// Marks of the diagram at the default UI size: the dash and its pitch of an unknown length, the
-/// tick at its end, a legend sample's box and a window bar's height. Mark geometry, not spacing
-/// steps.
-const DASH: f32 = 2.;
-const DASH_PITCH: f32 = 5.;
-const END_TICK: f32 = 8.;
-const SAMPLE_WIDTH: f32 = 18.;
-const SAMPLE_HEIGHT: f32 = 9.;
-const WINDOW_BAR: f32 = 11.;
-/// The legend's flex basis, the width at which it wraps under the chain.
-const LEGEND_BASIS: f32 = 385.;
