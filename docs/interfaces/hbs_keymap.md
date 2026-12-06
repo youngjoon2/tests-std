@@ -3,6 +3,7 @@
 키보드 키를 데이터로 다루는 계약이다: 키 차례의 글자와 정규형, 키 문맥의 닫힌 목록, 동작과 그 키 정책, 카탈로그와 잠긴 묶음, 사용자 키 파일 `keymap.toml`의 행, 행의 판정, 유효 표와 충돌. 결정은 [ADR 0064](../adr/0064-user-keymap-and-key-editor.md)(사용자 키맵과 키 편집기)와 [ADR 0065](../adr/0065-keys-and-bench-safety.md)(키와 장비 안전)다.
 
 - **상태.** 구현됨(KEY-N1). 타입, 상수, 철자, 단순한 생성자는 KEY-C가, 규칙이 필요한 함수(`KeySequence::parse`, `Catalog::new`, `decode_keymap`, `effective`, `check_candidate`, `continuations`)와 표의 읽기 둘(`EffectiveTable::shown_key`, `EffectiveTable::composition_bindings`)은 KEY-N1이 넣었다. 「이 단계에 없음」은 남지 않았다(11.2절). 계약이 정하지 않아 KEY-N1이 정한 것은 11.3절이다. 이 크레이트를 쓰는 쪽은 작업공간, 셸, 조립이다(KEY-G1). KEY-G1은 KEY-N1 검토의 F1·F2(J144)를 `properties`의 `a_candidate_is_judged_as_a_bind_row`, `the_rules_hold_with_fixed_keys_that_are_no_component_keys`로 더했고, 바이트부터 잇는 시험(J140)은 `hbs_workspace`의 `tests/keymap`에 있다. KEY-G3이 편집기·찾기 막대·완성의 키를 유효 표로 옮겼다: 그 기본 묶음은 고정이 아니고(12.3), 문맥 넷이 요소에 달렸고(4절), 등록 차례가 같은 요소의 두 문맥을 가른다(9.1), 16절의 3이 답해졌다.
+- **계약 변경 UXR-C2**([ADR 0071](../adr/0071-ui-review-wave-2.md)). 기본 표와 명령의 키 정책 표가 바뀐다: `f5`의 동작, 새 기본 묶음 스물셋, 새 명령 스물셋과 명령이 아닌 동작 하나, 꾸러미 UXR-FLOW가 더한 명령 둘의 줄. 바뀐 것은 12절이고 12.5절이 모아 적는다. 문법, 문맥의 닫힌 목록, 카탈로그의 규칙, 잠긴 묶음, 키 파일, 행의 판정, 유효 표, 충돌(3~10절)은 그대로다. 이 꾸러미는 문서만 고쳤다: 코드의 기본 표와 그 손 사본(`hbstudio`의 `src/fixtures/keys.rs`)은 구현 꾸러미가 12절대로 바꾸고, 그때까지 등록되는 표는 앞의 표다.
 - **구현 꾸러미.** KEY-N1(이 크레이트의 몸, 별도 검토: 입력 검증), KEY-N2(`hbs_files`의 행 패치, [hbs_files.md](hbs_files.md) 42절), KEY-G1(작업공간의 `Keymap`, 셸의 등록과 대기 표시, 키트의 보호 다시 만들기, 조립의 적용 함수, 기본 chord, 키를 보이는 모든 자리. 별도 검토: 안전 렌즈), KEY-G2(설정 창의 키보드 범주: 키 편집기와 녹화. 별도 검토: 안전 렌즈), KEY-G3(편집기·찾기 막대·완성의 키를 유효 표로). 차례는 KEY-N1·KEY-N2(나란히) → KEY-G1 → KEY-G2, KEY-G3이다.
 - **계층.** 순수 크레이트, 셋째 층(`hbs_text`, `hbs_schema`에만 의존한다). IO, 시계, 스레드, gpui가 없다. 파일을 읽고 쓰는 것은 `hbs_files`와 `hbs_workspace`, 묶음을 gpui에 등록하는 것은 `hbs_shell`, `hbs_ui`, `hbstudio`다.
 
@@ -104,6 +105,7 @@
 - 확인 창 안의 답(무장 대화상자의 [무장], 연결 확인 창의 [연결], 벤치 실행 확인의 [시작], 실행 전 확인)은 동작이 아니다: 그 창의 단추와 고정된 부품 키(포커스와 Enter·Space, Escape는 취소)로만 답한다. 그래서 어떤 키 파일도 그 답에 키를 줄 수 없다.
 - "무장 늘리기"의 읽기: 무장을 새로 만들거나 그 기한을 늘리는 일(무장 유지, 무인 실행 허가)이다. 사람이 시작한 실행 안의 일(디버그의 계속과 한 걸음)은 무장을 늘리지 않고 무장 유휴 기한에 닿지 않는다(ADR 0065의 결정 3).
 - **벤치의 새 실행은 언제나 사람의 창을 지난다**(판정 J133, J126의 1). 실행 시작은 실행 설정 대화상자를 연다. 마지막 실행 다시는 대상이 벤치이면 언제나 벤치 다시 실행 확인(대상과 무장 상태를 보이는 사람의 창, [hbs_view_run.md](hbs_view_run.md)의 「계약 변경 KEY-C」)을 열고, 사람이 그 창의 [시작]을 누르기 전에는 엔진에 시작 요청이 가지 않는다. 그래서 둘 다 `확인이 뒤따름`이다. 실행이 끝날 때마다 엔진이 무장 유휴 기한을 새로 주므로, 확인 없이 키로 되풀이하는 다시 실행은 무장 늘리기와 같은 효과를 낸다: 그 길을 닫는다. 시뮬레이션의 다시 실행은 장비에 닿지 않아 지금처럼 곧바로 돈다.
+- **직행 시작도 같다**(계약 변경 UXR-C2, [ADR 0071](../adr/0071-ui-review-wave-2.md)의 결정 1). 실행 설정 창을 거치지 않고 시작하는 동작(F5의 동작 `hbstudio.debug.start_or_continue`, `hbstudio.debug.start`, `hbstudio.run.start_without_debugging`, 커서의 테스트 둘, `hbstudio.run.rerun_failed`)은 대상이 벤치이면 언제나 사람의 창을 먼저 연다: 그 선택과 대상 벤치를 채운 실행 설정 대화상자이고, 실패한 것만 다시 실행은 벤치 다시 실행 확인이다. 사람이 그 창의 [시작]을 누르기 전에는 엔진에 시작 요청이 가지 않고 연결과 무장의 요건은 그대로다. 시뮬레이션의 시작은 장비에 닿지 않아 창 없이 돈다. 그래서 모두 `확인이 뒤따름`이다([ux.md](../spec/ux.md) 7절의 「직행 시작」). `shell.debug.continue`는 `자유` 그대로다: F5가 시작을 겸하게 된 뒤에도 그 명령 자신은 새 실행을 시작하지 않는다.
 
 ### 5.3 카탈로그의 규칙 (`Catalog::new`, `CatalogError`)
 
@@ -417,6 +419,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | `shell.menu.toggle` | `Shell` | 자유 | 앱 메뉴 열기·닫기(같은 절) | `ShellAction::OpenMenu` |
 | `shell.palette.toggle` | `Shell` | 자유 | 명령 팔레트를 열고, 떠 있으면 닫는다(46.8) | `ShellAction::TogglePalette` |
 | `shell.safety.make_safe` | `Shell`, `Settings` | 키 없음. 잠긴 묶음(6절) | 안전 상태로. 조합 중에도 돈다 | `ShellAction::MakeSafe` |
+| `hbstudio.debug.start_or_continue` | `Shell` | 확인이 뒤따름 | 디버그 시작 또는 계속(계약 변경 UXR-C2, 12.5절). `shell.debug.continue`가 걸을 것(진행 중인 실행, 결과 패널 포커스의 기록, 패널이 지닌 계획 재생)이 있으면 그 명령을, 없으면 `hbstudio.debug.start`를 명령의 길(5.1절)로 돌린다. 스스로는 아무것도 시작하지 않는다. 시작할 수 있는 동작이라 정책은 `hbstudio.debug.start`의 것이다(5.2절) | 새 동작(구현 꾸러미) |
 | `settings.search.focus` | `Settings` | 자유 | 설정 창의 검색 칸으로 포커스([hbs_view_settings.md](hbs_view_settings.md) 49.9) | `SettingsAction::FocusSearch` |
 | `settings.window.close` | `Settings` | 자유 | 설정 창을 닫는다(같은 절). 창을 닫는 일이고 장비에 닿지 않는다 | `SettingsAction::Close` |
 | `review.accept_current` | `Review` | 자유 | 지금 조각을 수락한다. 수락은 프로젝트 파일만 바꾸고, 전원을 넣거나 설정값을 올리는 줄은 다음 실행 전에 실행 전 확인을 거친다(`quality-rules.md` ST-2의 수락 기록, [hbs_runs.md](hbs_runs.md)의 `keep_reviews_in`, ADR 0021) | `hbs_review::AcceptCurrent` |
@@ -471,7 +474,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 
 ### 12.2 명령의 키 정책 표
 
-등록된 명령 105개(`hbstudio`의 `command_titles()`의 차례와 셸의 명령 넷. 105째 `hbstudio.editor.convert_line_again`은 꾸러미 CSVD-G가 더했다)와 KEY-G1·G2가 더하는 명령 셋이다. 근거는 그 명령의 계약 글이다. 묶음으로 적은 줄의 근거는 그 줄의 모든 id에 맞는 글이고, 한 id에만 맞는 근거는 그 id의 줄로 따로 적는다. 표에 없는 명령을 등록하면 카탈로그가 거절한다(조립의 시험이 이 표의 손 사본과 견준다).
+등록된 명령 105개(`hbstudio`의 `command_titles()`의 차례와 셸의 명령 넷. 105째 `hbstudio.editor.convert_line_again`은 꾸러미 CSVD-G가 더했다)와 KEY-G1·G2가 더하는 명령 셋, 꾸러미 UXR-FLOW가 더한 명령 둘(`hbstudio.view.notices`, `hbstudio.help.manual`)이다. 계약 변경 UXR-C2가 더하는 명령 스물셋은 12.5절에 따로 있다. 근거는 그 명령의 계약 글이다. 묶음으로 적은 줄의 근거는 그 줄의 모든 id에 맞는 글이고, 한 id에만 맞는 근거는 그 id의 줄로 따로 적는다. 표에 없는 명령을 등록하면 카탈로그가 거절한다(조립의 시험이 이 표의 손 사본과 견준다).
 
 **확인이 뒤따름**
 
@@ -497,7 +500,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 
 | 묶음 | id | 근거 |
 |---|---|---|
-| 보기와 이동 | `hbstudio.show.explorer`, `hbstudio.show.outline`, `hbstudio.show.command`, `hbstudio.show.bench`, `hbstudio.show.run`, `hbstudio.show.results`, `hbstudio.panel.monitor`, `hbstudio.panel.packs`, `hbstudio.panel.conversation`, `hbstudio.panel.review`, `hbstudio.area.left`, `hbstudio.area.right`, `hbstudio.area.bottom`, `hbstudio.area.auxiliary`, `hbstudio.area.center`, `hbstudio.editor.view_source`, `hbstudio.editor.view_steps`, `hbstudio.editor.view_diagram`, `hbstudio.view.csv`, `hbstudio.test.switch-format`, `hbstudio.show.palette`, `hbstudio.help.shortcuts`, `hbstudio.help.about`, `hbstudio.bench.page`, `shell.problems.show`, `shell.tab.next`, `shell.tab.previous`, `shell.settings.open`, `hbstudio.breakpoints.show`, `hbstudio.breakpoints.go_to` | 패널, 하위 보기, 영역, 탭, 창, 포커스만 바꾼다(`hbstudio.md` 49.11, 49.21, 49.31, 49.11.3, [hbs_shell.md](hbs_shell.md) 46.5, 55.3, 55.6). 패널 안의 상태를 바꾸는 조작은 그 패널의 단추와 확인을 따로 지난다 |
+| 보기와 이동 | `hbstudio.show.explorer`, `hbstudio.show.outline`, `hbstudio.show.command`, `hbstudio.show.bench`, `hbstudio.show.run`, `hbstudio.show.results`, `hbstudio.panel.monitor`, `hbstudio.panel.packs`, `hbstudio.panel.conversation`, `hbstudio.panel.review`, `hbstudio.area.left`, `hbstudio.area.right`, `hbstudio.area.bottom`, `hbstudio.area.auxiliary`, `hbstudio.area.center`, `hbstudio.editor.view_source`, `hbstudio.editor.view_steps`, `hbstudio.editor.view_diagram`, `hbstudio.view.csv`, `hbstudio.test.switch-format`, `hbstudio.show.palette`, `hbstudio.help.shortcuts`, `hbstudio.help.about`, `hbstudio.view.notices`, `hbstudio.help.manual`, `hbstudio.bench.page`, `shell.problems.show`, `shell.tab.next`, `shell.tab.previous`, `shell.settings.open`, `hbstudio.breakpoints.show`, `hbstudio.breakpoints.go_to` | 패널, 하위 보기, 영역, 탭, 창, 포커스만 바꾼다(`hbstudio.md` 49.11, 49.21, 49.31, 49.11.3, [hbs_shell.md](hbs_shell.md) 46.5, 55.3, 55.6). 패널 안의 상태를 바꾸는 조작은 그 패널의 단추와 확인을 따로 지난다. `hbstudio.view.notices`(`보기: 알림 목록`)는 알림 목록을 대화 상자 층에 띄우고 모든 알림을 본 것으로 할 뿐이다. `hbstudio.help.manual`(`도움말: 설명서`)은 앱 폴더의 설명서를 문서 탭으로 연다. 둘 다 꾸러미 UXR-FLOW가 더했고 기본 키가 없다([ux.md](../spec/ux.md) 1절, `hbstudio.md`의 「꾸러미 UXR-FLOW」) |
 | 확대 | `shell.zoom.in`, `shell.zoom.out`, `shell.zoom.reset` | 설정 7·8을 함께 바꾼다(ADR 0054). 문맥은 `Shell`, `Settings` |
 | 기록 걷기와 결과 | `hbstudio.results.continue`, `hbstudio.results.step_over`, `hbstudio.results.step_in`, `hbstudio.results.step_out`, `hbstudio.results.end`, `hbstudio.results.source_line`, `hbstudio.results.start`, `hbstudio.results.step_back`, `hbstudio.results.failures_only`, `hbstudio.results.previous_failure`, `hbstudio.results.next_failure` | 저장된 기록의 커서와 보기만 움직인다(`hbstudio.md` 49.11.1, 49.11.1.1, 계약 58) |
 | 파일, 문서, 프로젝트 | `hbstudio.project.open_folder`, `hbstudio.project.rescan`, `shell.finder.file`, `hbstudio.file.new_document`, `hbstudio.settings.open_file`, `hbstudio.file.open`, `hbstudio.file.new_test`, `hbstudio.project.open_recent`, `hbstudio.project.new_project`, `hbstudio.test.import`, `hbstudio.test.export`, `hbstudio.results.export_junit`, `hbstudio.results.export_csv`, `hbstudio.results.export_lines`, `hbstudio.problems.check_project`, `shell.tab.save`, `shell.tab.close`, `hbstudio.window.close` | 문서와 프로젝트의 파일을 열고, 짓고, 쓰고, 검사한다. 새 경로는 사람의 경로 창이나 마법사에서 온다. 장비에 닿지 않는다(`hbstudio.md` 49.11, 49.11.2, 49.22.1, 49.31.2). 창 닫기는 벤치가 연결되어 있으면 "안전 상태로 만들고 닫기 / 취소"를 먼저 묻는다(안전 쪽, [hbs_shell.md](hbs_shell.md) 「4단계 안전 제어」). `shell.tab.save`는 조합 중에도 돈다(9.6절) |
@@ -514,12 +517,12 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | 벤치(장비를 여는 확인이 없는 것) | `hbstudio.bench.setup`, `hbstudio.bench.discover`, `hbstudio.bench.preflight`, `hbstudio.bench.close`, `hbstudio.bench.read_ledger` | 마법사는 사람이 확인한 뒤 프로젝트 파일만 쓴다(38.2). 탐색은 장비를 열지 않는다(38.1의 FX-WIZ). 사전 점검의 신원은 사전 점검 단계의 것이고 장비에서 읽은 신원은 연결에서 온다(`ux.md` 2.1의 벤치 쪽). 연결 닫기는 채널을 안전 쪽에서 끝낸다(`hbs_wire.md`의 `bench.close`, 설계 7장의 종료 경로). 통전 기록부 다시 읽기는 이 PC의 기록부만 읽는다 |
 | 키(KEY-G1·G2가 더함) | `hbstudio.keymap.open`(`키: 키 편집기 열기`), `hbstudio.keymap.open_file`(`키: 키 파일 열기`), `hbstudio.keymap.reload`(`키: 키 파일 다시 읽기`) | 설정 창의 키보드 범주를 열거나, 키 파일을 문서로 열거나, 다시 읽는다 |
 
-- 위 표의 id는 105 + 3이다: 확인이 뒤따름 7, 키 없음 3, 자유 98(보기와 이동 30, 확대 3, 기록 걷기 11, 파일 18, 시나리오 1, 대화 2, 중단점 1, 편집기 13, 고름 3, 실행 1, 정지 1, 디버그 6, 벤치 5, 키 3).
+- 위 표의 id는 105 + 3 + 2 = 110이다: 확인이 뒤따름 7, 키 없음 3, 자유 100(보기와 이동 32, 확대 3, 기록 걷기 11, 파일 18, 시나리오 1, 대화 2, 중단점 1, 편집기 13, 고름 3, 실행 1, 정지 1, 디버그 6, 벤치 5, 키 3). 12.5절의 스물셋을 더하면 133이다(확인이 뒤따름 12, 키 없음 3, 자유 118).
 - 명령의 문맥은 `Shell`이다. 확대만 `Shell`, `Settings`다.
 
 ### 12.3 기본 표
 
-지금의 키 그대로다(동작을 바꾸지 않는다) 그리고 12.4절의 chord 셋. "지금"은 그 묶음이 KEY-C에 사는 상수다. 정규형으로 적는다.
+지금의 키 그대로다(동작을 바꾸지 않는다) 그리고 12.4절의 chord 셋. "지금"은 그 묶음이 KEY-C에 사는 상수다. 정규형으로 적는다. 계약 변경 UXR-C2가 `f5`의 줄을 바꾸고 스물세 줄을 더했다(12.5절의 묶음 표가 그 줄들이고 이 표의 일부다).
 
 | 키 | 동작 | 문맥 | 지금 |
 |---|---|---|---|
@@ -545,7 +548,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | `ctrl--` | `shell.zoom.out` | `Shell`, `Settings` | `ZOOM_KEYS` |
 | `ctrl-0` | `shell.zoom.reset` | `Shell`, `Settings` | `ZOOM_KEYS` |
 | `ctrl-alt-v` | `hbstudio.test.switch-format` | `Shell` | `TEST_FORMAT_KEY`(`CommandKey::SwitchTestFormat`) |
-| `f5` | `shell.debug.continue` | `Shell` | `DEBUG_COMMANDS` |
+| `f5` | `hbstudio.debug.start_or_continue` | `Shell` | 계약 변경 UXR-C2(12.5절). 그 전에는 `shell.debug.continue`(`DEBUG_COMMANDS`) |
 | `f6` | `shell.debug.pause` | `Shell` | `DEBUG_COMMANDS` |
 | `f9` | `shell.debug.breakpoint` | `Shell` | `DEBUG_COMMANDS` |
 | `f10` | `shell.debug.over` | `Shell` | `DEBUG_COMMANDS` |
@@ -569,10 +572,11 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | 언어 도움의 4줄 | `editor.completions.show`, `editor.quick_fixes.show`, `editor.diagnostic.next`, `editor.diagnostic.previous` | `Editor` | `LANGUAGE_KEYMAP`(28.6 표 2) |
 | `shift-f10`, `menu` | `editor.context_menu.open` | `Editor` | `CONTEXT_MENU_KEYMAP`(28.18) |
 | `ctrl-k ctrl-c` | `editor.toggle_comment` | `Editor` | 새 chord(12.4절) |
+| 12.5절의 스물세 줄 | 12.5절의 id | `Shell` | 계약 변경 UXR-C2의 새 묶음 |
 
-- 앱 묶음의 줄(편집기 밖)은 지금 39줄이다. 잠긴 `ctrl-shift-f12`를 빼고 chord 둘을 더하면 40줄이고, 확대의 넷이 두 문맥이라 묶음은 44개다. 편집기 쪽은 81줄에 chord 하나다.
+- 앱 묶음의 줄(편집기 밖)은 KEY-C 때 39줄이었다. 잠긴 `ctrl-shift-f12`를 빼고 chord 둘을 더하면 40줄이고, 확대의 넷이 두 문맥이라 묶음은 44개다. 편집기 쪽은 81줄에 chord 하나다. 계약 변경 UXR-C2의 스물세 줄을 더하면 앱 묶음은 63줄, 묶음 67개다. 편집기 쪽은 그대로다.
 - 편집기 표의 줄과 동작 id의 짝은 12.1절의 "지금" 칸이다(`EDITOR_KEYMAP`의 `("left", A::Move(M::Left))`는 `left` → `editor.move.left`). 한 동작에 키가 여럿인 줄(`backspace`과 `shift-backspace` → `editor.delete.backward`)은 묶음 여럿이다.
-- 예약 키(`RESERVED_KEYS`의 수식 없는 `f5 f6 f9 f10 f11`)는 디버그 동작의 기본 키로 남는다. 사용자는 그 묶음을 없애거나 다른 기능 키를 더할 수 있다(8절의 규칙 안).
+- 예약 키(`RESERVED_KEYS`의 수식 없는 `f5 f6 f9 f10 f11`)는 디버그 동작의 기본 키로 남는다(`f5`는 계약 변경 UXR-C2부터 디버그 시작 또는 계속의 동작이다). 사용자는 그 묶음을 없애거나 다른 기능 키를 더할 수 있다(8절의 규칙 안).
 
 ### 12.4 기본 chord
 
@@ -586,6 +590,78 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 
 - 고르지 않은 chord와 까닭: `ctrl-k ctrl-t`(테마 고르기: 테마 선택이 없다), `ctrl-k ctrl-shift-t`(밝기 모드 전환: 그 명령이 없다. 설정 6은 설정 창에서 바꾼다), `ctrl-k ctrl-p`(닫은 고르기 다시 열기: 없다), `ctrl-k s`(모두 저장: 없다), `ctrl-k ctrl-shift-s`(정리하지 않고 저장: 저장이 정리하지 않으므로 `shell.tab.save`와 같고, chord 저장은 조합 중에 막힌다), `ctrl-k ctrl-w`·`ctrl-k w`·`ctrl-k u`·`ctrl-k e`·`ctrl-k t`(여러 탭 닫기: 없다), `ctrl-k ctrl-f`(선택 정리: hbstudio의 정리는 문서 전체라 뜻이 다르다), `ctrl-k ctrl-d`, `ctrl-k ctrl-/`, `ctrl-k ctrl-z`, `ctrl-k z`, `ctrl-k shift-enter`, pane의 `ctrl-k` 차례(여러 커서, 블록 주석, soft wrap, 탭 고정, pane 분할: 없다), `ctrl-k v`(옆에 미리보기: 하위 보기는 같은 탭이라 뜻이 다르다).
 - 세 chord의 접두부 `ctrl-k`에는 묶음이 없다. 그래서 대기에 시한이 없다(9.4절).
+
+### 12.5 물결 2의 동작과 묶음 (계약 변경 UXR-C2)
+
+결정은 [ADR 0071](../adr/0071-ui-review-wave-2.md), 화면의 규칙은 [ux.md](../spec/ux.md) 1절, 2.1.1절, 4.7~4.9절, 7절, 7.1절이다. 근거의 "참고서"는 [zed-reference.md](../spec/zed-reference.md)이고 28절이 이 표의 Zed 쪽 줄을 모았다. 명령의 문맥은 모두 `Shell`이다.
+
+**새 명령과 키 정책.** 12.2절의 표에 더해지는 줄이다. 표에 없는 명령을 등록하면 카탈로그가 거절하는 것은 그대로다.
+
+| id | 제목 | 정책 | 근거(그 명령의 계약) |
+|---|---|---|---|
+| `hbstudio.debug.start` | `디버그: 디버그 시작` / `Debug: Start debugging` | 확인이 뒤따름 | 직행 시작. 대상이 벤치이면 언제나 그 선택을 채운 실행 설정 대화상자를 열고 사람의 [시작] 전에는 엔진에 시작 요청이 가지 않는다. 시뮬레이션은 장비에 닿지 않고 곧 돈다(`ux.md` 7절의 「직행 시작」, 5.2절). 보이는 키: `hbstudio.debug.start_or_continue` |
+| `hbstudio.run.start_without_debugging` | `실행: 디버그 없이 실행` / `Run: Run without debugging` | 확인이 뒤따름 | 위와 같다(디버그 플래그 없이) |
+| `hbstudio.run.test_at_cursor` | `실행: 커서의 테스트 실행` / `Run: Run test at cursor` | 확인이 뒤따름 | 위와 같다. 범위는 캐럿이 든 테스트 하나다(`ux.md` 4.8절의 「실행 표지」) |
+| `hbstudio.debug.test_at_cursor` | `디버그: 커서의 테스트 디버그` / `Debug: Debug test at cursor` | 확인이 뒤따름 | 위와 같다 |
+| `hbstudio.run.rerun_failed` | `실행: 실패한 것만 다시 실행` / `Run: Rerun failed tests` | 확인이 뒤따름 | 마지막 실행의 기록에서 다시 돌릴 것만 다시 돈다. 대상이 벤치이면 언제나 벤치 다시 실행 확인을 연다(`shell.run.rerun`과 같은 창과 같은 규칙, `ux.md` 7절) |
+| `hbstudio.debug.plan_replay` | `디버그: 계획 재생` / `Debug: Plan replay` | 자유 | 장비 없이 계획을 걷는 재생을 연다. 엔진에 실행을 시작하지 않고 장비에 닿지 않는다(`ux.md` 7절, `hbs_debug.md`) |
+| `hbstudio.area.maximize` | `보기: 영역 최대화 켜고 끄기` / `View: Toggle maximized area` | 자유 | 영역의 그림만 바꾼다(`ux.md` 1절) |
+| `hbstudio.panel.move_left`, `hbstudio.panel.move_right`, `hbstudio.panel.move_bottom` | `보기: 패널을 왼쪽으로 옮기기` / `View: Move panel to the left`, `보기: 패널을 오른쪽으로 옮기기` / `View: Move panel to the right`, `보기: 패널을 아래로 옮기기` / `View: Move panel to the bottom` | 자유 | 포커스가 있는 패널의 자리만 바꾼다(`ux.md` 1절) |
+| `hbstudio.show.search` | `찾기: 찾기 보기` / `Search: Show search` | 자유 | 「찾기」 패널을 보인다(`ux.md` 4.9절) |
+| `hbstudio.editor.go_to_declaration` | `편집기: 선언으로 가기` / `Editor: Go to declaration` | 자유 | 캐럿과 탭만 옮긴다. 글을 바꾸지 않는다(`ux.md` 4.9절) |
+| `hbstudio.editor.find_references` | `편집기: 쓰는 곳 찾기` / `Editor: Find references` | 자유 | 프로젝트의 파일을 읽어 목록을 낸다. 쓰지 않는다(같은 절) |
+| `hbstudio.project.find` | `프로젝트: 프로젝트에서 찾기` / `Project: Find in project` | 자유 | 위와 같다 |
+| `hbstudio.editor.go_to_line` | `편집기: 줄로 가기` / `Editor: Go to line` | 자유 | 캐럿만 옮긴다 |
+| `hbstudio.project.go_to_test` | `프로젝트: 테스트로 가기` / `Project: Go to test` | 자유 | 고르기 목록을 열고 고른 테스트의 파일을 연다 |
+| `hbstudio.view.back`, `hbstudio.view.forward` | `보기: 뒤로` / `View: Go back`, `보기: 앞으로` / `View: Go forward` | 자유 | 위치 이력의 자리로 간다 |
+| `shell.tab.switcher`, `shell.tab.switcher_back` | `탭: 탭 전환기` / `Tab: Tab switcher`, `탭: 탭 전환기(거꾸로)` / `Tab: Tab switcher (backward)` | 자유 | 활성 탭만 바꾼다(`ux.md` 2.1.1절) |
+| `hbstudio.tab.reopen_closed` | `탭: 닫은 탭 다시 열기` / `Tab: Reopen closed tab` | 자유 | 디스크의 파일을 다시 연다 |
+| `shell.tab.close_others` | `탭: 다른 탭 닫기` / `Tab: Close other tabs` | 자유 | 탭을 닫는다. 저장 안 된 탭이 있으면 앱이 그리는 확인이 먼저 뜬다(`shell.tab.close`와 같은 쪽). 장비에 닿지 않는다 |
+| `hbstudio.file.reload` | `파일: 디스크에서 다시 읽기` / `File: Reload from disk` | 자유 | 활성 문서에 디스크에서 바뀐 파일의 물음을 띄운다. 다시 읽기와 덮어쓰기는 그 물음의 답이다(`ux.md` 4.7절) |
+
+- 새 명령은 스물셋이다: 확인이 뒤따름 5, 자유 18. 명령이 아닌 새 동작은 12.1절의 `hbstudio.debug.start_or_continue` 하나다.
+- id의 `shell.`과 `hbstudio.`은 이름일 뿐이고 정책을 정하지 않는다(5.2절). 어느 크레이트가 그 명령을 등록하는지는 구현 꾸러미가 정한다.
+- 문맥 메뉴의 항목(탐색 행의 `실행`, `디버그`, `결과로 가기` 같은 것)은 명령이 아니다. 그 행에 붙은 동작이고 키 편집기에 줄이 없다. 여는 키 `shift-f10`과 `menu`는 트리·목록·표에서 부품의 키다(고정, 8.1절의 뜻. `Editor` 문맥의 `editor.context_menu.open`은 지금처럼 기본 표의 묶음이다).
+
+**새 기본 묶음.** 12.3절의 표에 더해지는 줄이다. 줄마다 동작 id, 키, 문맥, 키 정책, 근거가 있다.
+
+| 키 | 동작 id | 문맥 | 정책 | 근거 |
+|---|---|---|---|---|
+| `f5` | `hbstudio.debug.start_or_continue` | `Shell` | 확인이 뒤따름 | 소유자의 답(ADR 0070의 A.2), ADR 0071의 결정 1. 줄을 바꿨다: 앞의 동작은 `shell.debug.continue`다. Zed는 `Workspace`의 `f5`가 `debugger::Rerun`이고 `Workspace && debugger_stopped`에서 `debugger::Continue`다(참고서 2.11절, 28.4절). 우리가 정함 |
+| `ctrl-f5` | `hbstudio.run.start_without_debugging` | `Shell` | 확인이 뒤따름 | 우리가 정함(ADR 0071의 결정 1, VS Code의 키). 고정 커밋의 Windows 키맵에 `ctrl-f5` 묶음이 없다(참고서 28.4절) |
+| `ctrl-b` | `hbstudio.area.left` | `Shell` | 자유 | 참고서 28.3절의 `workspace::ToggleLeftDock`(`Workspace`, 키맵 673행) |
+| `ctrl-j` | `hbstudio.area.bottom` | `Shell` | 자유 | 참고서 28.3절의 `workspace::ToggleBottomDock`(`Workspace`, 키맵 674행) |
+| `ctrl-alt-b` | `hbstudio.area.right` | `Shell` | 자유 | 참고서 28.3절의 `workspace::ToggleRightDock`(`Workspace`, 키맵 672행) |
+| `shift-escape` | `hbstudio.area.maximize` | `Shell` | 자유 | 참고서 9.9절과 28.3절의 `workspace::ToggleZoom`(문맥 없음, 키맵 26행) |
+| `ctrl-shift-e` | `hbstudio.show.explorer` | `Shell` | 자유 | 참고서 28.3절의 `project_panel::ToggleFocus`(`Workspace`, 키맵 699행) |
+| `ctrl-shift-b` | `hbstudio.show.outline` | `Shell` | 자유 | 참고서 28.3절의 `outline_panel::ToggleFocus`(`Workspace`, 키맵 700행) |
+| `ctrl-shift-d` | `hbstudio.show.run` | `Shell` | 자유 | 참고서 20.6절과 28.3절의 `debug_panel::ToggleFocus`(`Workspace`, 키맵 702행) |
+| `ctrl-shift-x` | `hbstudio.panel.packs` | `Shell` | 자유 | 참고서 28.3절의 `zed::Extensions`(`Workspace`, 키맵 717행). 팩 관리자의 본보기가 Extensions 쪽이다(`ux.md` 2.1절) |
+| `ctrl-shift-/` | `hbstudio.panel.conversation` | `Shell` | 자유 | 참고서 28.3절의 `agent::ToggleFocus`(`Workspace`, 키맵 703행) |
+| `f12` | `hbstudio.editor.go_to_declaration` | `Shell` | 자유 | 참고서 28.3절의 `editor::GoToDefinition`(`Editor`, 키맵 569행) |
+| `shift-alt-f12` | `hbstudio.editor.find_references` | `Shell` | 자유 | 참고서 28.3절의 `editor::FindAllReferences`(`Editor`, 키맵 572행) |
+| `ctrl-shift-f` | `hbstudio.project.find` | `Shell` | 자유 | 참고서 8.7절과 28.3절의 `pane::DeploySearch`(`Workspace`, 키맵 683행) |
+| `ctrl-g` | `hbstudio.editor.go_to_line` | `Shell` | 자유 | 참고서 28.3절의 `go_to_line::Toggle`(`Editor && mode == full`, 키맵 630행) |
+| `ctrl-t` | `hbstudio.project.go_to_test` | `Shell` | 자유 | 참고서 28.3절의 `project_symbols::Toggle`(`Workspace`, 키맵 691행) |
+| `alt-left` | `hbstudio.view.back` | `Shell` | 자유 | 참고서 9.9절의 `pane::GoBack`(`Pane`, 키맵 518행) |
+| `alt-right` | `hbstudio.view.forward` | `Shell` | 자유 | 참고서 9.9절의 `pane::GoForward`(`Pane`, 키맵 521행) |
+| `ctrl-tab` | `shell.tab.switcher` | `Shell` | 자유 | 참고서 9.9절의 `tab_switcher::Toggle`(`Workspace`, 키맵 694행) |
+| `ctrl-shift-tab` | `shell.tab.switcher_back` | `Shell` | 자유 | 참고서 9.9절의 `tab_switcher::Toggle`, 인자 `select_last: true`(`Workspace`, 키맵 693행). 인자 있는 동작이 없어 동작 id가 둘이다(ADR 0064) |
+| `ctrl-shift-t` | `hbstudio.tab.reopen_closed` | `Shell` | 자유 | 참고서 9.9절의 `pane::ReopenClosedItem`(`Workspace`, 키맵 685행) |
+| `ctrl-shift-alt-t` | `shell.tab.close_others` | `Shell` | 자유 | 참고서 9.9절의 `pane::CloseOtherItems`(`Pane`, 키맵 509행) |
+| `alt-f8` | `hbstudio.results.next_failure` | `Shell` | 자유 | 우리가 정함(ADR 0071의 결정 4). 고정 커밋의 키맵에 그 묶음이 없다(참고서 28.4절). `f8`은 `Editor`의 `editor.diagnostic.next`다 |
+| `shift-alt-f8` | `hbstudio.results.previous_failure` | `Shell` | 자유 | 위와 같다 |
+
+- 스물네 줄이다: `f5`의 바뀐 줄 하나와 새 줄 스물셋. 스무 줄이 고정 커밋의 Windows 키맵의 줄이고 넷(`f5`, `ctrl-f5`, `alt-f8`, `shift-alt-f8`)은 우리가 정했다.
+- **문맥이 Zed와 다른 줄.** Zed가 `Editor`, `Editor && mode == full`, `Pane`에 묶은 줄도 여기서는 `Shell`이다. 명령의 문맥은 `Shell`이고(12.2절) 술어 식이 없다(4절). 그래서 편집기 밖에 포커스가 있어도 돌고, 활성 탭이 원문 보기가 아니면 그 명령의 가용성이 `쓸 수 없음(이유)`로 답한다.
+- **겹침.** 새 키 가운데 기본 표의 다른 묶음과 같은 문맥·같은 키인 것은 없다(5.3절의 `DuplicateDefault`). `Editor`, `EditorMenu`, `FindBar`, `Review`, `Conversation`, `Settings`의 기본 묶음과 같은 키도 없어서 아래 문맥에 가려지는(`shadowed`) 줄이 없다. 키 하나짜리 새 묶음 가운데 chord `ctrl-k …`의 접두부인 것도 없다.
+- **잠긴 키.** 새 묶음 어느 것도 차례의 어느 자리에도 `ctrl-shift-f12`를 쓰지 않는다(5.3절의 `DefaultLockedKey`). `f12`와 `shift-alt-f12`는 수식키가 다른 다른 키다.
+- **부품의 키와 시스템 키.** 8.1절의 10은 사용자 행의 규칙이고 기본 표는 지키지 않아도 된다. 새 묶음은 `SYSTEM_KEYS`의 키를 쓰지 않는다(`alt-tab`이 아니라 `ctrl-tab`, `alt-escape`가 아니라 `shift-escape`). `shift-escape`는 수식 없는 `escape`(부품과 확인 창의 키)와 다른 키이고, 겹침 층이 떠 있으면 명령의 키는 아무 일도 하지 않는다(5.1절).
+- **조합 중.** 새 묶음은 조합 중에 돌지 않는다(`passes_composition`이 아니다, 9.6절).
+- **기본 키를 비워 둔 새 명령.** `hbstudio.run.test_at_cursor`, `hbstudio.debug.test_at_cursor`, `hbstudio.run.rerun_failed`, `hbstudio.debug.plan_replay`, 패널을 옮기는 셋, `hbstudio.show.search`, `hbstudio.file.reload`. 참고서에서 그 동작의 Windows 키를 확인하지 못했거나 Zed에 그 동작이 없다(참고서 28.4절). 정책이 `키 없음`인 것이 아니다: 사람이 키 파일로 줄 수 있다. `hbstudio.debug.start`는 자기 묶음이 없고 `f5`의 동작의 키를 보인다.
+- **보이는 키**(9.3절). `hbstudio.debug.start`와 `shell.debug.continue`는 자기 키가 없으면 `hbstudio.debug.start_or_continue`의 키를 보인다. 사람이 둘 가운데 하나에 자기 키를 주면 그 줄은 그 키를 보인다.
+- **키 파일.** `shell.debug.continue`의 `f5`를 `unbind`하던 행은 `no-default`(`없앨 기본 키 없음`)가 된다. 옛 id의 행을 조용히 옮기지 않는다(5.1절). `f5`를 없애려면 `action = "hbstudio.debug.start_or_continue"`의 `unbind`다.
+- **fixture.** `fixtures/s12/keymap/`의 작은 카탈로그는 제품의 표가 아니라서 바뀌지 않는다(13.1절).
 
 ## 13. fixture (`fixtures/s12/keymap/`)
 
