@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-07 | **UXR 물결 2 마무리(소유자 「모두 권장대로」)** | main@df27b1cb(UXR-WORK까지 병합. 전체 gate FAIL: assembly_work.rs의 표지 없는 시스템 글 → UXR-FIN이 먼저 고침. push는 9ec63bfd까지) | 도는 것: UXR-FIN g1(Opus), UXR-C3 n2(Fable)
+updated: 2026-12-07 | **UXR 물결 2 마무리와 물결 3 계약(소유자 「모두 권장대로」)** | main@0d5890bb(UXR-C3까지 병합. 전체 gate는 UXR-FIN 뒤. push는 9ec63bfd까지) | 도는 것: UXR-FIN g1(Opus), UXR-C4 n2(Fable)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
@@ -20,7 +20,8 @@ updated: 2026-12-07 | **UXR 물결 2 마무리(소유자 「모두 권장대로�
 | UXR-NAV | 물결 2 구현 4: 선언으로 가기·쓰는 곳·프로젝트 찾기와 「찾기」 패널·줄로 가기·위치 이력·안내선(C) | g1, Opus | merged(main 9ec63bfd. 끝 c36ffda5, 남은 둘(빠른 수정, 상태 표시줄 누르기)은 UXR-FIN, 전체 gate PASS) | — |
 | UXR-WORK | 물결 2 구현 5: 패널 옮기기·영역 최대화, 탭 전환기·닫은 탭 다시 열기·다른 탭 닫기, 캐럿·스크롤·펼침·열 폭 복원, 창 활성 때 견줌, UI 상태 판(E) | g2, Opus | merged(main df27b1cb. 끝 12f81756, 남은 셋(탭 전환기 둘, 다른 탭 닫기)과 재진입 패닉은 UXR-FIN. 병합 뒤 전체 gate FAIL: 범위 밖 언어 원본 시험) | — |
 | UXR-FIN | 언어 후속(지적 필드 닫기, 표지 없는 시스템 글, transport 표지, assist 통로 오류)과 물결 2 경미(실패만 다시 줄 시험, 표지 툴팁, 찾는 중 아이콘, 빠른 수정, 상태 표시줄 줄·열 누르기, 탭 전환기·다른 탭 닫기, 재진입 패닉). 먼저 main gate 실패 | g1, Opus | running | — |
-| UXR-C3 | 물결 2 계약 정리(문서만): 직행 시작 규칙, 문서 묶음, 미평가 뜻, 한계·소유자 확인, 찾기 낱말, L3 줄, ACC 상태 | n2, Fable | running | 물결 2 끝 → 문서 정리 → 물결 3 |
+| UXR-C3 | 물결 2 계약 정리(문서만): 직행 시작 규칙, 문서 묶음, 미평가 뜻, 한계·소유자 확인, 찾기 낱말, L3 줄, ACC 상태 | n2, Fable | merged(main 0d5890bb. 끝 204972fe) | UXR-FIN2(C3·FIN의 코드 몫), UXR-DOC2(물결 2 문서 정리) |
+| UXR-C4 | 물결 3 계약(ADR 0072): 첫 벤치 한 흐름과 로컬 층, 멈춘 자리의 값·걷기와 원문·콘솔·수동 읽기·중단점 유지, 검토 조각·닫은 대화, 팩 검사→허용·앱 안 적합성 시험. 승인 단위와 허용 두 확인은 그대로 | n2, Fable | running | 물결 3 구현 |
 
 | LOAD-11 | hbs_assist `tests/operate.rs` 네 시험 중 하나가 다섯 번에 한 번쯤 끝없이 기다림(혼자는 0.05 s). 원인과 결정적 시험 | g2, Opus | merged(main 966aaf50. 별도 검토 수정 필요(F1 같은 꼴 link 시험, F2 닫기 규칙 시험) → 수정 회차 1 88d6b6f6, 차이 읽음, main 사본 핵심 gate PASS, 전체 gate PASS. 낡은 서술: code-map/app.md 405·407, handover.md 232·272) | 문서 정리 |
 | UXR-MAN | 설명서를 앱 폴더 `manual\`에 싣기(build-app, 포터블 ZIP, gate 배치 정책) | n1, Opus | merged(main ee49ecb2. 끝 ff3df6b9, 보고는 주도 세션이 옮김, 전체 gate PASS, 자체 시험 692 PASS) | — |
