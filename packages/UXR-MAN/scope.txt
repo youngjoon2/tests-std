@@ -1,0 +1,15 @@
+# UXR-MAN: ship the manual in the app folder and the portable ZIP (manual\), guarded by the app folder policy (UXR-FLOW judgment 2)
+base 3145b770f8ddc23c4b2de24f02904ca314f71ad7
+protected ops/build-app.ps1
+protected ops/build-app.cmd
+protected ops/package-app.ps1
+protected ops/package-app.cmd
+protected tools/policy/layers.json
+protected tools/gate.ps1
+protected tools/test-gate.ps1
+protected tools/README.md
+protected tools/third-party.ps1
+protected docs/process/setup.md
+path tools/lib/**
+path crates/hbs_gate/**
+path docs/manual/**
