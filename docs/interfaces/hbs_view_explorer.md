@@ -430,3 +430,7 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 - **고른 행.** `ExplorerView::selected_target(cx) -> Option<RowTarget>`: 고른 행이 테스트 행이나 테스트 파일 행이면 그 파일(뿌리와 이은 경로), 테스트의 `TestKey`와 제목. 조립의 직행 시작이 포커스가 탐색에 있을 때 범위로 쓴다(`ux.md` 7 「직행 시작」의 범위).
 - 시험을 위한 표면: `row_id(index)`, `select_row(id)`, `row_extras(cx)`(행 끝의 상태 글과 단추), `row_menu(cx)`, `menu_labels(id, cx)`, `choose_menu_item(id, label, cx)`, `row_action(id, action, cx)`.
 - 시험: `crates/hbstudio/tests/uxr_test/mod.rs`(조립을 거친 표지, 행의 동작, 메뉴, `F5`).
+
+## 꾸러미 UXR-RUN2: 판정의 아이콘과 툴팁 (`ux.md` 3 「탐색의 테스트 행의 마지막 판정」)
+
+- 탐색은 그대로 조립이 지은 `TestMark`를 놓는다. 조립이 짓는 것이 바뀌었다(`hbstudio.md`의 「꾸러미 UXR-RUN2」): `낡음`인 판정은 아이콘 `Refresh`, 저장된 바이트와 견주지 못한 판정(`쓸 수 없음(이유)`)은 `Warning`과 경고 토큰이다. 벤치 실행의 판정 툴팁은 벤치 드라이버의 검증 수준을 든다.

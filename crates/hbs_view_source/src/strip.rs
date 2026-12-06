@@ -98,9 +98,10 @@ impl StripItem {
 /// The compact toolbar label, prepared from the same facts as the full tooltip.
 pub(crate) enum StripLabel {
     Full,
+    /// A count (the status bar's document group draws it, package UXR-RUN2): its value only
+    /// sets the tone of a 0.
     Count {
         value: usize,
-        text: SharedString,
     },
     Pack {
         name: SharedString,
@@ -173,10 +174,7 @@ pub(crate) fn strip_rows_in(
                     StripKind::Count(severity),
                     count_text_in(lang, severity, count),
                 ),
-                StripLabel::Count {
-                    value: count,
-                    text: count.to_string().into(),
-                },
+                StripLabel::Count { value: count },
             ));
         }
     }

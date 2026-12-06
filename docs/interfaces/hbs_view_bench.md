@@ -241,3 +241,9 @@ Bench 구역은 벤치 파일, 아이콘을 붙인 상태, 통전 기록부 순�
 ## UXR-L2 · 근거 행의 원문 표지 (꾸러미 UXR-L2, ADR 0070)
 
 - **낱말.** 근거의 종류 셋을 원문 표지 한 꼴로 바꿨다. 표지는 행 제목에서 종류 낱말 뒤에 오고 `hbs_schema::language::RawSource`에서 읽는다: 장비가 보낸 신원(`identity_raw`) `신원 응답 · 장비 원문` / `Identity reply · Device raw text`(앞에는 `신원 원문` / `Raw identity`), 열 때 받은 것(`open_received`) `열 때 받은 글 · 장비 원문` / `Received at open · Device raw text`(앞에는 `열 때 받은 원문` / `Raw input received at open`), 열 때 보낸 것(`open_sent`) `열 때 보낸 글 · 원문` / `Sent at open · Raw text`(앞에는 `열 때 보낸 원문` / `Raw output sent at open`. 드라이버가 보낸 바이트라 낸 쪽을 이름 붙이지 않았다). 값은 그대로다.
+
+## 꾸러미 UXR-RUN2: 벤치 다시 실행 확인의 「다시 돌릴 테스트」 줄 (`ux.md` 7 「실패한 것만 다시 실행」, 7.1 「벤치 다시 실행의 확인」)
+
+- `BenchRunRequest::rerun_line: Option<LocalizedText>`: 실패한 것만 다시 실행이 시작 앞에 말한 줄. `BenchRunSelection::Tests(names)`: 그 다시 실행이 고른 테스트의 이름들(테스트 파일 줄의 선택은 `테스트 {n}개` / `{n} tests`).
+- 줄의 차례: `벤치 · …`, `DUT 프로필 · …`, `테스트 파일 · {파일} · 테스트 {n}개`, 그 줄(창의 언어), 이름마다 `테스트 · {이름}` / `Test · {name}`(처음 `RERUN_NAMES_SHOWN`개, 나머지는 `외 {n}개` / `{n} more` 한 줄), `디버그 · …`. 새 줄은 글일 뿐이다: [시작]은 그대로 무장된 벤치에서만 켜지고, 창은 사람의 [시작]·[취소](Escape) 말고는 답하지 않는다.
+- 시험: `run_confirm.rs`의 `a_rerun_of_the_failed_tests_shows_its_line_and_names_and_still_waits`.

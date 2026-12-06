@@ -24,6 +24,7 @@ use std::rc::Rc;
 mod fx_res;
 mod fx_ui1b;
 mod switches;
+mod uxr_run2;
 mod uxr_test;
 
 struct Fixture {

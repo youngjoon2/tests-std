@@ -214,6 +214,74 @@ async fn a_persons_start_meanwhile_makes_the_allowed_start_unavailable(cx: &mut 
     o.leave();
 }
 
+/// Judgment on UXR-RUN's request 2 (package UXR-RUN2): while the person's direct start is being
+/// prepared (its review of an accepted energizing line waits on the run panel; no run is in
+/// progress), the panel's [시작], the palette's start commands and an AI operation's start all say
+/// the one fact `실행 시작을 준비하는 중` / `Preparing to start the run`, never `다른 실행이 진행
+/// 중임`, and no start goes to the engine. Catches a start being prepared told as another run in
+/// progress, and one of the three places saying other words than the others.
+#[gpui::test]
+async fn a_start_being_prepared_says_so_on_the_panel_the_palette_and_to_the_agent(
+    cx: &mut TestAppContext,
+) {
+    if hbs_testkit::supervise(
+        "aic_p::runs::a_start_being_prepared_says_so_on_the_panel_the_palette_and_to_the_agent",
+        super::LIMITS,
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let engine = script("allowed.script");
+    let mut o = operated(cx, "aic-p-preparing", b"language = 'ko'\n", Some(&engine)).await;
+    accept_energizing(&mut o);
+    let panel = o.h.read(|a, _| a.run_panel().unwrap());
+    let file: std::sync::Arc<Path> = std::sync::Arc::from(o.project.join("welcome.hbt").as_path());
+    let started =
+        o.h.cx
+            .update(|cx| panel.update(cx, |p, cx| p.start_direct(file, None, false, cx)));
+    assert!(started.is_ok(), "{started:?}");
+    o.h.settle();
+    assert!(
+        o.h.read(|a, cx| a
+            .models()
+            .runs()
+            .unwrap()
+            .read(cx)
+            .snapshot()
+            .current
+            .is_none()),
+        "no run is in progress: the start waits for its review"
+    );
+    // The panel's judgment, in both languages.
+    let reason =
+        o.h.read(|_, cx| panel.read(cx).start_reason(cx))
+            .unwrap_or_else(|| panic!("the panel's start is on while a start is prepared"));
+    assert_eq!(reason.korean, "실행 시작을 준비하는 중");
+    assert_eq!(reason.english, "Preparing to start the run");
+    // The palette's start commands, as the person runs them.
+    for id in ["hbstudio.debug.start", hbs_shell::RUN_START] {
+        let Err(hbs_shell::ShellError::Unavailable { reason, .. }) = person_runs(&mut o, id) else {
+            panic!("{id} ran while a start is prepared");
+        };
+        assert_eq!(
+            reason.text_in(hbs_ui::UiLanguage::Korean),
+            "실행 시작을 준비하는 중",
+            "{id}"
+        );
+    }
+    // An AI operation's start: its card ends with the same words, asking no approval.
+    o.send(&hand("c-start-preparing", &[]));
+    let (outcome, answered) = o.ended(1).await;
+    assert_eq!(super::unavailable_ko(&outcome), "실행 시작을 준비하는 중");
+    assert!(
+        masked_eq(&hand("r-start-preparing", &[]), &answered),
+        "{answered}"
+    );
+    o.h.settle();
+    assert!(journal(&o.engine).len() < 2, "no start went to the engine");
+    o.leave();
+}
+
 /// The person accepted the welcome test's third line as energizing (the review's record, as
 /// `Runs::note_reviewed` keeps it after the review's acceptance).
 pub(crate) fn accept_energizing(o: &mut super::Operated) {

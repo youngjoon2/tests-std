@@ -270,6 +270,10 @@ fn the_windows_are_named(cx: &mut TestAppContext) {
     );
 }
 
+/// The tool bar keeps room for the scope; the diagnostic counts are the status bar's document
+/// group, not the tool bar's (contract change UXR-C2, `ux.md` 1 「문서 묶음」, 4.8; package
+/// UXR-RUN2: before, the counts stood right of the scope in the tool bar). Catches a count drawn
+/// in the tool bar again and a tool bar that gives the scope no room.
 #[gpui::test]
 fn the_editor_toolbar_reserves_space_for_scope_and_diagnostic_counts(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("toolbar-breadcrumb-and-counts");
@@ -299,16 +303,29 @@ fn the_editor_toolbar_reserves_space_for_scope_and_diagnostic_counts(cx: &mut Te
         scope.size.width > gpui::px(65.),
         "no space for the current step: {scope:?}"
     );
-    let number = window.cx.debug_bounds("source-indicator-count-0").unwrap();
+    assert!(window.cx.debug_bounds("source-indicator-count-0").is_none());
     let strip = window.cx.debug_bounds("shell-editor-toolbar").unwrap();
-    assert!(
-        number.left() >= scope.right()
-            && number.size.width >= gpui::px(5.)
-            && strip.contains(&number.center())
-    );
+    let status = window.cx.debug_bounds("shell-status-scroll").unwrap();
+    let counts: Vec<_> = ["Error", "Warning", "Unresolved", "Hint"]
+        .into_iter()
+        .filter_map(|kind| {
+            let selector: &'static str =
+                Box::leak(format!("shell-status-diagnostic-{kind}").into_boxed_str());
+            window.cx.debug_bounds(selector)
+        })
+        .collect();
+    assert!(!counts.is_empty(), "no count in the status bar");
+    for count in counts {
+        assert!(
+            status.contains(&count.center()) && !strip.contains(&count.center()),
+            "{count:?} is not in the status bar {status:?}"
+        );
+    }
 }
 
-/// At +4 the converter's real product-pack notice must fit before the subview buttons.
+/// At +4 the converter's real product-pack notice is whole in the status bar's document group
+/// (package UXR-RUN2: it left the tool bar), and the tool bar keeps the path's and the scope's
+/// readable starts before the subview buttons.
 #[gpui::test]
 fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut TestAppContext) {
     use gpui::{TextRun, font, px, size};
@@ -416,7 +433,11 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
         let name = main
             .cx
             .debug_bounds("text:example")
-            .expect("pack name in toolbar");
+            .expect("pack name in the document group");
+        let group = main
+            .cx
+            .debug_bounds("shell-status-document-facts")
+            .expect("the document group");
         let viewport = main
             .cx
             .debug_bounds("shell-editor-toolbar-content")
@@ -466,7 +487,7 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
             ("tests", folder, path_clip, folder_min),
             ("action-event.hbt", file, path_clip, file_min),
             ("scope 1", scope, trail_clip, scope_min),
-            (words, pack_state, viewport, word_width),
+            (words, pack_state, group, word_width),
         ] {
             let shown = bounds.intersect(&parent_clip);
             assert!(
@@ -479,18 +500,17 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
         assert!(
             folder.right() <= file.left()
                 && file.intersect(&path_clip).right() <= scope.left()
-                && scope.right() <= name.left()
                 && name.right() <= pack_state.left(),
             "window {width}: folder {folder:?}, file {file:?}, scope {scope:?}, pack {name:?}, state {pack_state:?}"
         );
         assert!(
-            viewport.contains(&name.center()),
-            "window {width}: pack name {name:?}, viewport {viewport:?}"
+            group.contains(&name.center()) && !viewport.contains(&name.center()),
+            "window {width}: pack name {name:?}, group {group:?}, tool bar {viewport:?}"
         );
         if let Some(wider) = previous_path {
             assert!(
-                scope.size.width < wider,
-                "the breadcrumb should yield space at {width}"
+                scope.size.width <= wider,
+                "the breadcrumb should not grow at {width}"
             );
         }
         previous_path = Some(scope.size.width);

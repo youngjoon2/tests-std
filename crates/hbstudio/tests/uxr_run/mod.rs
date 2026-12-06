@@ -14,6 +14,7 @@ use hbstudio::{AppInputs, NextAction, fixtures::part4 as hand};
 
 mod fix2;
 mod keys;
+mod run2;
 mod sim;
 
 /// The assembly over `inputs` with the scratch project open.

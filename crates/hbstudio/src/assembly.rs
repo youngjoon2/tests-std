@@ -1025,9 +1025,14 @@ impl Assembly {
         let Some(shell) = &self.shell else { return };
         let mut diagnostics: [Option<hbs_shell::DiagnosticCount>; 4] = Default::default();
         let mut caret = None;
+        let mut facts = None;
         if let Some(tab) = shell.read(cx).active_tab()
             && let Some(source) = self.source_view(&tab)
         {
+            // The rest of the document group: the check state, the packs, the breakpoints'
+            // note, moved from the tool bar (contract change UXR-C2, `ux.md` 1 「문서 묶음」;
+            // package UXR-RUN2).
+            facts = Some(source.update(cx, |source, cx| source.status_facts(cx)));
             let frame = source.read(cx).frame(cx);
             let stale = frame
                 .strip()
@@ -1066,7 +1071,8 @@ impl Assembly {
             }
         }
         shell.update(cx, |shell, cx| {
-            shell.set_document_indicators(diagnostics, caret, cx)
+            shell.set_document_indicators(diagnostics, caret, cx);
+            shell.set_document_facts(facts, cx);
         });
     }
 

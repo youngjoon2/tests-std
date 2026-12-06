@@ -553,6 +553,7 @@ fn the_renumbered_lines_are_the_references() {
         ("c-start-old", tool_calls(&proposal)[1]),
         ("c-start-welcome", tool_calls(&unavailable)[0]),
         ("c-start-again", tool_calls(&unavailable)[0]),
+        ("c-start-preparing", tool_calls(&unavailable)[0]),
         ("r-start-again", tool_results(&unavailable)[0]),
         ("c-save-3", tool_calls(&kinds)[0]),
         ("r-save-3", tool_results(&kinds)[0]),

@@ -48,15 +48,25 @@ pub struct BenchRunRequest {
     pub debug: bool,
     /// Who asks for the run.
     pub origin: BenchRunOrigin,
+    /// The line `실행: 실패한 것만 다시 실행` said before the run (`ux.md` 7 「실패한 것만 다시
+    /// 실행」: `다시 돌릴 테스트 {n}개 · 실패 {a} · …`), in both languages, when that command asks
+    /// for this rerun. The window shows it above the tests' names; it starts nothing.
+    pub rerun_line: Option<hbs_schema::language::LocalizedText>,
 }
 
 /// What a bench run is chosen by, besides its file: a test or a tag, by the name the operation
-/// gave (the row says which in the window's language: `test …` / `테스트 …`).
+/// gave (the row says which in the window's language: `test …` / `테스트 …`), or the tests a
+/// rerun of the failed tests runs again, by their names (package UXR-RUN2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BenchRunSelection {
     Test(SharedString),
     Tag(SharedString),
+    Tests(Arc<[SharedString]>),
 }
+
+/// How many names of [`BenchRunSelection::Tests`] the window lists, one row each; the rest are
+/// counted on one more row (`외 {n}개`).
+pub const RERUN_NAMES_SHOWN: usize = 20;
 
 /// The person's press (the window's only answers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +199,11 @@ fn rows_in(lang: UiLanguage, request: &BenchRunRequest, state: &str) -> Arc<[Sha
             hbs_ui::ui_format!(lang, "test {name}", "테스트 {name}")
         }
         Some(BenchRunSelection::Tag(name)) => hbs_ui::ui_format!(lang, "tag {name}", "태그 {name}"),
+        Some(BenchRunSelection::Tests(names)) => {
+            let n = names.len();
+            let tests = hbs_ui::english_noun(n, "test", "tests");
+            hbs_ui::ui_format!(lang, "{n} {tests}", "테스트 {n}개")
+        }
     };
     let debug = if request.debug {
         lang.label("Debug · On", "디버그 · 켬")
@@ -209,8 +224,28 @@ fn rows_in(lang: UiLanguage, request: &BenchRunRequest, state: &str) -> Arc<[Sha
             "테스트 파일 · {} · {selection}",
             request.file
         ),
-        debug.to_owned(),
     ];
+    // A rerun of the failed tests (package UXR-RUN2, `ux.md` 7): its line, then the tests it runs
+    // again, one row each. Words only: the window still waits for the person's [시작].
+    if let Some(line) = &request.rerun_line {
+        rows.push(
+            line.text(lang.select(
+                hbs_schema::language::Language::English,
+                hbs_schema::language::Language::Korean,
+            ))
+            .to_owned(),
+        );
+    }
+    if let Some(BenchRunSelection::Tests(names)) = &request.selection {
+        for name in names.iter().take(RERUN_NAMES_SHOWN) {
+            rows.push(hbs_ui::ui_format!(lang, "Test · {name}", "테스트 · {name}"));
+        }
+        let more = names.len().saturating_sub(RERUN_NAMES_SHOWN);
+        if more > 0 {
+            rows.push(hbs_ui::ui_format!(lang, "{more} more", "외 {more}개"));
+        }
+    }
+    rows.push(debug.to_owned());
     if let BenchRunOrigin::Operation { agent, card } = &request.origin {
         rows.push(hbs_ui::ui_format!(
             lang,
@@ -298,6 +333,7 @@ mod tests {
                 agent: "Claude".into(),
                 card: 2,
             },
+            rerun_line: None,
         }
     }
 
@@ -392,5 +428,112 @@ mod tests {
             BENCH_RERUN_TITLE.text(UiLanguage::Korean),
             "벤치에서 다시 실행"
         );
+    }
+
+    /// Package UXR-RUN2 (`ux.md` 7 「실패한 것만 다시 실행」, 7.1): the bench rerun of the failed
+    /// tests shows the line the command said, in the window's language, and the names of the
+    /// tests it runs again, one row each, the ones past [`RERUN_NAMES_SHOWN`] counted on one row;
+    /// a rerun of tests without the command's line lists the names alone. The new rows start
+    /// nothing: with a bench that is not armed [시작] is off as before, a press of it gives no
+    /// answer, and only the person's [취소] (Escape) does. Catches a line or a name left out, a
+    /// list cut without its count, the line in the other language, and a window whose new rows
+    /// answer [시작] on their own.
+    #[gpui::test]
+    fn a_rerun_of_the_failed_tests_shows_its_line_and_names_and_still_waits(
+        cx: &mut TestAppContext,
+    ) {
+        let names: Arc<[SharedString]> = ["Fails", "Undecided", "Errs"]
+            .into_iter()
+            .map(SharedString::from)
+            .collect();
+        let line = hbs_schema::language::LocalizedText {
+            english: "3 tests to run again · Failed 1 · Indeterminate 1 · Error 1".into(),
+            korean: "다시 돌릴 테스트 3개 · 실패 1 · 판정 불가 1 · 오류 1".into(),
+        };
+        let failed = BenchRunRequest {
+            selection: Some(BenchRunSelection::Tests(names.clone())),
+            origin: BenchRunOrigin::Rerun,
+            rerun_line: Some(line.clone()),
+            ..request()
+        };
+        let rows = |lang, request: &BenchRunRequest| -> Vec<String> {
+            rows_in(lang, request, "무장됨")
+                .iter()
+                .map(|row| row.to_string())
+                .collect()
+        };
+        assert_eq!(
+            rows(UiLanguage::Korean, &failed),
+            [
+                "벤치 · desk1 · 무장됨",
+                "DUT 프로필 · board",
+                "테스트 파일 · welcome.hbt · 테스트 3개",
+                "다시 돌릴 테스트 3개 · 실패 1 · 판정 불가 1 · 오류 1",
+                "테스트 · Fails",
+                "테스트 · Undecided",
+                "테스트 · Errs",
+                "디버그 · 끔",
+            ]
+        );
+        let english = rows(UiLanguage::English, &failed);
+        assert_eq!(english[2], "Test file · welcome.hbt · 3 tests");
+        assert_eq!(english[3], line.english);
+        assert_eq!(english[4], "Test · Fails");
+        // Many names: the first ones and the count of the rest.
+        let many: Arc<[SharedString]> = (1..=RERUN_NAMES_SHOWN + 3)
+            .map(|i| SharedString::from(format!("t{i}")))
+            .collect();
+        let long = BenchRunRequest {
+            selection: Some(BenchRunSelection::Tests(many)),
+            rerun_line: None,
+            ..failed.clone()
+        };
+        let long = rows(UiLanguage::Korean, &long);
+        assert_eq!(long[3], "테스트 · t1");
+        assert_eq!(
+            long[2 + RERUN_NAMES_SHOWN],
+            format!("테스트 · t{RERUN_NAMES_SHOWN}")
+        );
+        assert_eq!(long[3 + RERUN_NAMES_SHOWN], "외 3개");
+        assert_eq!(long.len(), 3 + RERUN_NAMES_SHOWN + 2);
+        // The window over a bench that is not armed: [시작] off, nothing but [취소] answers.
+        let station = cx.new(|cx| Station::new(None, cx));
+        let (view, visual) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            look.update(cx, |a, cx| a.set_language(UiLanguage::Korean, cx));
+            BenchRunConfirmation::new(station.clone(), failed.clone(), look, cx)
+        });
+        let answers: std::rc::Rc<std::cell::RefCell<Vec<BenchRunAnswer>>> = Default::default();
+        let sink = answers.clone();
+        visual.update(|_, cx| {
+            cx.subscribe(&view, move |_, answer: &BenchRunAnswer, _| {
+                sink.borrow_mut().push(*answer)
+            })
+            .detach()
+        });
+        visual.run_until_parked();
+        visual.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let v = view.read(cx);
+            assert_eq!(v.rows()[3].as_ref(), line.korean);
+            assert_eq!(v.start_reason(), Some("연결 안 됨"));
+        });
+        assert!(
+            answers.borrow().is_empty(),
+            "the window answers nothing by itself"
+        );
+        visual.update(|_, cx| view.update(cx, |v, cx| v.answer(BenchRunAnswer::Start, cx)));
+        visual.run_until_parked();
+        assert!(
+            answers.borrow().is_empty(),
+            "no start from a bench that is not armed"
+        );
+        visual.update(|w, cx| {
+            let focus = view.read(cx).cancel.clone();
+            w.focus(&focus, cx);
+        });
+        visual.simulate_keystrokes("escape");
+        visual.run_until_parked();
+        assert_eq!(*answers.borrow(), [BenchRunAnswer::Cancel]);
     }
 }

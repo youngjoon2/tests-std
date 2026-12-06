@@ -25,9 +25,18 @@ mod inspect_table;
 /// One refused start, rendered as an independent operation answer or a screen clause.
 pub enum RunStartBlock {
     RunInProgress,
+    /// A start is being prepared and no run of it is in progress yet (judgment on UXR-RUN's
+    /// request 2): its inputs, its review of accepted lines, its session. Said as it is, not as
+    /// another run in progress.
+    Preparing,
     Engine(hbs_station::EngineUnavailable),
     SessionOpen,
 }
+
+/// The words of [`RunStartBlock::Preparing`], as the run settings' choices say them while a start
+/// is being prepared.
+pub(crate) const PREPARING: hbs_ui::UiPhrase =
+    hbs_ui::UiPhrase::new("Preparing to start the run", "실행 시작을 준비하는 중");
 
 impl RunStartBlock {
     pub fn answer_in(&self, lang: hbs_ui::UiLanguage) -> String {
@@ -35,6 +44,7 @@ impl RunStartBlock {
             Self::RunInProgress => lang
                 .label("Another run is in progress", "다른 실행이 진행 중임")
                 .into(),
+            Self::Preparing => PREPARING.text(lang).into(),
             Self::Engine(cause) => cause.message_in(crate::model_language(lang)),
             Self::SessionOpen => lang
                 .label("Engine session open", "엔진 세션이 열려 있음")
@@ -46,6 +56,9 @@ impl RunStartBlock {
         match self {
             Self::RunInProgress => lang
                 .label("another run is in progress", "다른 실행이 진행 중임")
+                .into(),
+            Self::Preparing => lang
+                .label("preparing to start the run", "실행 시작을 준비하는 중")
                 .into(),
             Self::Engine(cause) => hbs_station::StationError::Unavailable(cause.clone())
                 .reason_in(crate::model_language(lang)),
@@ -267,6 +280,9 @@ pub fn create_run_panel(
                     {
                         this.focus[1].focus(window, cx);
                         cx.emit(RevealReview);
+                        // The entries are off while the review waits, as every other step of a
+                        // start being prepared makes them (package UXR-RUN2).
+                        let _ = this.show(this.snapshot.clone(), cx);
                         cx.notify();
                     }
                     LaunchEvent::Failed(msg) => this.notice(msg.clone(), cx),
@@ -858,8 +874,10 @@ impl RunPanel {
         let phase = snapshot.current.as_deref().map(|r| r.phase);
         let station = self.services.station.read(cx);
         let st = station.snapshot();
-        if phase.is_some_and(|p| p != Phase::Ended) || self.launch.read(cx).work.is_some() {
+        if phase.is_some_and(|p| p != Phase::Ended) {
             Some(RunStartBlock::RunInProgress)
+        } else if self.launch.read(cx).work.is_some() {
+            Some(self.launch.read(cx).busy_block())
         } else if !station.can_attempt_launch()
             && let Err(cause) = &st.engine
         {
@@ -927,7 +945,8 @@ impl RunPanel {
             }))
         })?;
         let choices = self.snapshot.last_choices.clone();
-        self.launch.update(cx, |l, cx| l.rerun(last, &choices, cx))
+        self.launch
+            .update(cx, |l, cx| l.rerun(last, &choices, None, cx))
     }
     /// Why [마지막 실행 다시] cannot run now, in both languages, as its button says it; `None`
     /// while it can (package UXR-TEST: `실행: 실패한 것만 다시 실행` gives the same reason).
@@ -940,10 +959,12 @@ impl RunPanel {
     /// `실행: 실패한 것만 다시 실행` (package UXR-TEST, `ux.md` 7): the last run again, its files,
     /// DUT profile, target and choices, with only the tests `names` select (the host found them
     /// in the last run's record). The rerun's own path: the same judgment as [마지막 실행 다시]
-    /// and, on the bench, the same confirmation before any start request.
+    /// and, on the bench, the same confirmation before any start request, which shows `line`
+    /// (the line the host said: `다시 돌릴 테스트 {n}개 · …`, package UXR-RUN2) and the names.
     pub fn rerun_failed(
         &mut self,
         names: Arc<[Arc<str>]>,
+        line: hbs_schema::language::LocalizedText,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         available(self.frame.rerun.as_ref(), self.off_reasons[1].as_ref())?;
@@ -954,7 +975,8 @@ impl RunPanel {
         })?;
         last.scope = RunScope::Tests(names);
         let choices = self.snapshot.last_choices.clone();
-        self.launch.update(cx, |l, cx| l.rerun(&last, &choices, cx))
+        self.launch
+            .update(cx, |l, cx| l.rerun(&last, &choices, Some(line), cx))
     }
     /// The person's answer to the bench rerun confirmation the panel asked for
     /// ([`RunPanelEvent::BenchRerun`]; judgment J133, `hbs_view_run.md` KEY-C 2): `start` false

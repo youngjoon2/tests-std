@@ -60,6 +60,9 @@ impl ScenarioServices {
 struct Opened {
     id: DocumentId,
     view: Entity<SourceView>,
+    /// The view's facts as the status bar's document group shows them, under the view (package
+    /// UXR-RUN2: the check state, the packs and the breakpoints' note left the tool bar).
+    facts: gpui::AnyView,
     /// The view's frame right after it was built and the target revealed.
     frame_at_open: SourceViewFrame,
     /// What `reveal` answered then.
@@ -91,7 +94,15 @@ impl Render for ScenarioRoot {
                 .child(self.outline.clone()),
         );
         if let Some(opened) = &self.opened {
-            row = row.child(div().flex_1().h_full().child(opened.view.clone()));
+            row = row.child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h_0().child(opened.view.clone()))
+                    .child(div().flex().child(opened.facts.clone())),
+            );
         }
         focus_scope("scenario", &self.focus, style)
             .size_full()
@@ -150,9 +161,11 @@ impl ScenarioRoot {
             }));
         let reveal = view.update(cx, |view, cx| view.reveal(&target, window, cx));
         let frame_at_open = view.read(cx).frame(cx);
+        let facts = view.update(cx, |view, cx| view.status_facts(cx));
         self.opened = Some(Opened {
             id,
             view,
+            facts,
             frame_at_open,
             reveal,
         });

@@ -1100,6 +1100,7 @@ impl Assembly {
                 agent: agent.into(),
                 card,
             },
+            rerun_line: None,
         };
         let station = self.models.station.clone();
         let opened = self.in_main_window(cx, |shell, w, cx| {

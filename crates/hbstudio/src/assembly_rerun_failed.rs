@@ -381,7 +381,12 @@ impl Assembly {
         let Some(panel) = self.run_panel() else {
             return;
         };
-        if let Err(error) = panel.update(cx, |panel, cx| panel.rerun_failed(plan.names, cx)) {
+        // The bench rerun confirmation shows the same line above the names (package UXR-RUN2).
+        let said = hbs_schema::language::LocalizedText {
+            english: plan.line_in(Language::English),
+            korean: plan.line_in(Language::Korean),
+        };
+        if let Err(error) = panel.update(cx, |panel, cx| panel.rerun_failed(plan.names, said, cx)) {
             self.translated_notice(
                 NoticeLevel::Warning,
                 |lang| crate::text::command_failed_text(title.text(lang), &error.text(lang)),

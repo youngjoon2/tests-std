@@ -788,6 +788,83 @@ d"
     assert_eq!(shown[4], [None, Some(Position)]);
 }
 
+/// Package UXR-RUN2 (`ux.md` 4.8 「실행 표지」: the marker's tooltip is the action's name and why it
+/// is off): the pointer over a run marker asks the owner for that row's words once and puts a
+/// place with them as its tooltip over the marker in the gutter; over another marker it asks for
+/// that one, and the owner's `None` shows no place; over the text of a marker's row, nothing.
+/// Catches a marker without its tooltip, the words of another row, the owner asked again while
+/// the pointer stays, and a tooltip's place left over the gutter after the pointer moved off.
+#[gpui::test]
+fn a_run_markers_tooltip_is_the_owners_words_over_the_marker(cx: &mut TestAppContext) {
+    use gpui::SharedString;
+    use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
+    let mut editor = Editor::new(cx, lines(&["a", "test t", "b", "test u"]), &[]);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let log = asked.clone();
+    editor.harness.update(|widget, _, cx| {
+        let generation = widget.generation();
+        assert_eq!(
+            widget.set_run_marks(generation, Arc::new(BTreeSet::from([1, 3])), cx),
+            Ok(true)
+        );
+        widget.set_run_mark_tooltip(Rc::new(move |row, _| {
+            log.borrow_mut().push(row);
+            (row == 1).then(|| SharedString::from("실행 · 쓸 수 없음(기록 없음)"))
+        }));
+    });
+    editor.settle();
+    let shown = frame(&mut editor);
+    let gutter = shown.gutter.unwrap();
+    let marker = |row: usize| {
+        let bounds = shown.rows.iter().find(|r| r.row == row).unwrap().bounds;
+        point(
+            gutter.left() + px(PADDING / 2.),
+            bounds.top() + bounds.size.height / 2.,
+        )
+    };
+    let tip = |editor: &mut Editor| {
+        editor.harness.draw();
+        editor.harness.cx.debug_bounds("editor-run-marker-tip")
+    };
+    let hovered = |editor: &mut Editor| editor.harness.read(|widget, _| widget.hovered_run_mark());
+    let move_to = |editor: &mut Editor, at| {
+        editor
+            .harness
+            .cx
+            .simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+        editor.settle();
+    };
+    move_to(&mut editor, marker(1));
+    assert_eq!(
+        hovered(&mut editor),
+        Some((1, SharedString::from("실행 · 쓸 수 없음(기록 없음)")))
+    );
+    let place = tip(&mut editor).unwrap_or_else(|| panic!("no tooltip place over the marker"));
+    let row = shown.rows.iter().find(|r| r.row == 1).unwrap().bounds;
+    assert_eq!(
+        (place.top(), place.size.height),
+        (row.top(), row.size.height)
+    );
+    assert!(within(place, gutter), "{place:?} in {gutter:?}");
+    // The pointer stays on the marker: the owner is not asked again.
+    move_to(&mut editor, marker(1) + point(px(1.), px(1.)));
+    assert_eq!(*asked.borrow(), [1]);
+    // Another marker whose owner gives no words: no place, and not asked again while there.
+    move_to(&mut editor, marker(3));
+    move_to(&mut editor, marker(3) + point(px(1.), px(1.)));
+    assert_eq!(*asked.borrow(), [1, 3]);
+    assert_eq!(hovered(&mut editor), None);
+    assert!(tip(&mut editor).is_none());
+    // The text of the marker's row: no marker under the pointer, no place.
+    move_to(&mut editor, marker(1));
+    move_to(
+        &mut editor,
+        point(gutter.right() + px(4. * ADVANCE), marker(1).y),
+    );
+    assert_eq!(hovered(&mut editor), None);
+    assert!(tip(&mut editor).is_none());
+}
+
 #[gpui::test]
 fn strip_paints_only_neighbors_and_keeps_an_isolated_measurement(cx: &mut TestAppContext) {
     use gpui::{AppContext, Context, Entity, IntoElement, Render};

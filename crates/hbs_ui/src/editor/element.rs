@@ -1300,6 +1300,37 @@ pub(super) fn render(
     )
     .children(strip)
     .children(menu)
+    .children(run_mark_tip(editor))
+}
+
+/// The place of the run marker the pointer is over, with the owner's words as its tooltip
+/// (package UXR-RUN2, `ux.md` 4.8 「실행 표지」): a box over the marker in the gutter, laid out
+/// from the last paint. Its words were asked when the pointer came onto the marker; nothing is
+/// asked here. It takes no press: the marker's own press is the widget's.
+fn run_mark_tip(editor: &DocumentEditor) -> Option<gpui::AnyElement> {
+    let (row, words) = editor.hovered_run_mark()?;
+    if !editor.run_marks.contains(&row) {
+        return None;
+    }
+    let root = editor.view.root?;
+    let (left, right) = editor.run_column?;
+    let bounds = editor.frame.rows.iter().find(|r| r.row == row)?.bounds;
+    let appearance = editor.appearance.clone();
+    Some(
+        div()
+            .id("editor-run-marker-tip")
+            .debug_selector(|| "editor-run-marker-tip".to_owned())
+            .absolute()
+            .left(left - root.left())
+            .top(bounds.top() - root.top())
+            .w(right - left)
+            .h(bounds.size.height)
+            .tooltip(move |_, cx| {
+                cx.new(|cx| Tooltip::new(words.clone(), appearance.clone(), cx))
+                    .into()
+            })
+            .into_any_element(),
+    )
 }
 
 /// The find bar: two rows when replacing (46.11; the layout is ours).

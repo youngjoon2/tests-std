@@ -174,6 +174,8 @@ pub struct SourceView {
     pub(crate) marker_menu: Option<(u64, hbs_workspace::TestKey)>,
     /// The assembly's judgment of the run markers' actions (package UXR-TEST).
     pub(crate) marker_judge: Option<crate::marker::MarkerJudge>,
+    /// The status bar's view of the document's facts, made once ([`SourceView::status_facts`]).
+    facts_view: Option<gpui::AnyView>,
     _events: Vec<Subscription>,
 }
 
@@ -220,7 +222,8 @@ impl gpui::Render for SourceToolbar {
     }
 }
 impl SourceView {
-    /// Combines the host's project-relative path with the current scope and diagnostic strip.
+    /// Combines the host's project-relative path with the current scope (the tool bar is the
+    /// path, the scope, the view's choice and [실행]: contract change UXR-C2, `ux.md` 4.8).
     pub fn editor_toolbar(
         &mut self,
         path: impl Into<gpui::AnyView>,
@@ -239,8 +242,7 @@ impl SourceView {
     fn toolbar(&self, path: Option<gpui::AnyView>, cx: &App) -> gpui::Div {
         let style = self.appearance.read(cx).snapshot();
         let gap = px(style.metrics.space());
-        let item_gap = style.metrics.status_item_gap();
-        let mut strip = div()
+        let strip = div()
             .debug_selector(|| "source-toolbar".into())
             .flex()
             .w_full()
@@ -258,6 +260,7 @@ impl SourceView {
             .min_w_0()
             .flex_auto()
             .items_center()
+            .line_height(px(style.metrics.rem_pixels(PATH_LINE_REM)))
             .gap(px(style.metrics.line()));
         let Some(language) = &self.language else {
             return strip.child(trail.children(path));
@@ -320,28 +323,41 @@ impl SourceView {
                     .flex_auto()
                     .min_w(px(style.metrics.rem_pixels(SCOPE_LEAST_REM)))
                     .debug_selector(|| "source-toolbar-scope".into())
-                    // The stacked line box: with the counts' line under it the two lines
-                    // keep within the toolbar's height (J86).
-                    .child(
-                        hbs_ui::TruncatedLabel::new(
-                            "source-scope",
-                            title.to_string(),
-                            self.appearance.clone(),
-                        )
-                        .stacked(),
-                    ),
+                    .child(hbs_ui::TruncatedLabel::new(
+                        "source-scope",
+                        title.to_string(),
+                        self.appearance.clone(),
+                    )),
             )
         });
-        // The counts' line is as high as their icons: under the path's line, the two take
-        // 1.25 × 0.875 + 0.85 = 1.94 rem of the toolbar's 2 rem (J86).
-        let mut counts = div()
+        // The tool bar is the path and the scope only (contract change UXR-C2, `ux.md` 4.8;
+        // package UXR-RUN2): the counts, the check state, the packs and the breakpoints' note are
+        // the status bar's document group ([`SourceView::status_facts`]).
+        strip.child(trail)
+    }
+
+    /// The facts of the document the status bar's document group shows after its diagnostic
+    /// counts (contract change UXR-C2, `ux.md` 1 「문서 묶음」, 4.8; package UXR-RUN2), in this
+    /// order: the check state (the strip's items that are no count: `찾는 중`, each layer that did
+    /// not run with its reason, each stale layer, the files read from their saved bytes), the
+    /// packs the document uses, the breakpoints' note, the plan replay's place. Moved from the
+    /// tool bar as they were: nothing is left out. A name gives its room first; the state icons
+    /// and fixed words stay whole, the whole words in the tooltip.
+    fn facts(&self, cx: &App) -> gpui::Div {
+        let style = self.appearance.read(cx).snapshot();
+        let gap = px(style.metrics.space());
+        let item_gap = style.metrics.status_item_gap();
+        // No `min_w_0`: the group shrinks to its names' least widths, never under its states.
+        let group = div()
+            .debug_selector(|| "source-facts".into())
             .flex()
-            .flex_none()
             .items_center()
-            .gap(item_gap)
-            .line_height(px(style.metrics.row_icon_size()));
-        let mut others = Vec::new();
-        let mut has_counts = false;
+            .gap(item_gap);
+        let Some(language) = &self.language else {
+            return group;
+        };
+        let mut checks = Vec::new();
+        let mut packs = Vec::new();
         for (i, (item, (icon, tone, label))) in language
             .strip
             .iter()
@@ -349,6 +365,9 @@ impl SourceView {
             .enumerate()
         {
             use crate::strip::StripKind;
+            if matches!(item.kind, StripKind::Count(_)) {
+                continue;
+            }
             let color = match tone {
                 hbs_ui::StatusTone::Error => Token::Error,
                 hbs_ui::StatusTone::Warning => Token::Warning,
@@ -359,16 +378,12 @@ impl SourceView {
             let full = item.text.clone();
             let look = self.appearance.clone();
             if let StripLabel::Pack { name, state } = label {
-                // Separate flex items keep the actual admission state visible as the path
-                // and pack name surrender space to the fixed toolbar controls. The pack name
-                // gives its room first (`hbs_view_source.md`: the toolbar narrows the pack name
-                // before the path): its group shrinks far faster than the path and the counts.
+                // The pack name gives its room first; the state word stays whole.
                 let pack = yielding(div())
                     .debug_selector(move || format!("source-pack-{i}"))
                     .flex()
                     .items_center()
                     .gap(gap)
-                    .ml(item_gap - gap)
                     .child(
                         div()
                             .id(("strip-pack-icon", i))
@@ -400,23 +415,28 @@ impl SourceView {
                             ),
                     )
                     .child(
-                        hbs_ui::painted_text(*state)
-                            .id(("strip-pack-state", i))
+                        div()
+                            .debug_selector(move || format!("source-pack-state-{i}"))
                             .flex_none()
-                            .whitespace_nowrap()
-                            .text_size(px(style.metrics.secondary_size()))
-                            .tooltip(move |_, cx| {
-                                cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))
-                                    .into()
-                            }),
+                            .child(
+                                hbs_ui::painted_text(*state)
+                                    .id(("strip-pack-state", i))
+                                    .whitespace_nowrap()
+                                    .text_size(px(style.metrics.secondary_size()))
+                                    .tooltip(move |_, cx| {
+                                        cx.new(|cx| {
+                                            hbs_ui::Tooltip::new(full.clone(), look.clone(), cx)
+                                        })
+                                        .into()
+                                    }),
+                            ),
                     );
-                others.push(pack.into_any_element());
+                packs.push(pack.into_any_element());
                 continue;
             }
             let short = match label {
-                StripLabel::Count { text, .. } => Some(text.clone()),
                 StripLabel::Full => Some(full.clone()),
-                StripLabel::IconOnly | StripLabel::Pack { .. } => None,
+                StripLabel::Count { .. } | StripLabel::IconOnly | StripLabel::Pack { .. } => None,
             };
             // An icon keeps its size (R2 of package FU3-PLAN): an item of an icon alone does not
             // shrink, and the icon of an item with words gives no room to them.
@@ -424,9 +444,6 @@ impl SourceView {
             let indicator = div()
                 .id(("source-indicator", i))
                 .debug_selector(move || format!("source-indicator-{i}"))
-                .when(item.kind == StripKind::VerifiedPack, |d| {
-                    d.ml(item_gap - gap)
-                })
                 .flex()
                 .min_w_0()
                 .when(icon_only, |d| d.flex_none())
@@ -437,65 +454,34 @@ impl SourceView {
                         .flex_none(),
                 )
                 .when_some(short, |indicator, text| {
-                    if matches!(item.kind, StripKind::Count(_)) {
-                        indicator.flex_shrink_0().child(
-                            hbs_ui::painted_text(text)
-                                .debug_selector(move || format!("source-indicator-count-{i}"))
-                                .text_size(px(style.metrics.secondary_size()))
-                                .text_color(style.theme.color(Token::TextMuted)),
+                    // Its words give their room first, down to their first letter and an
+                    // ellipsis beside the icon; the full words stay in the tooltip.
+                    yielding(indicator)
+                        .min_w(
+                            px(style.metrics.row_icon_size()
+                                + style.metrics.rem_pixels(INITIAL_REM))
+                                + style.metrics.gap(hbs_ui::metrics::Space::Tight),
                         )
-                    } else {
-                        // Its words give their room first, down to their first letter and an
-                        // ellipsis beside the icon; the full words stay in the tooltip.
-                        yielding(indicator)
-                            .min_w(
-                                px(style.metrics.row_icon_size()
-                                    + style.metrics.rem_pixels(INITIAL_REM))
-                                    + style.metrics.gap(hbs_ui::metrics::Space::Tight),
+                        .max_w(px(style.metrics.rem_pixels(INDICATOR_MOST_REM)))
+                        .child(
+                            hbs_ui::TruncatedLabel::new(
+                                ("source-strip-item", i),
+                                text,
+                                self.appearance.clone(),
                             )
-                            .max_w(px(style.metrics.rem_pixels(INDICATOR_MOST_REM)))
-                            .child(
-                                hbs_ui::TruncatedLabel::new(
-                                    ("source-strip-item", i),
-                                    text,
-                                    self.appearance.clone(),
-                                )
-                                .secondary()
-                                .with_tooltip(item.text.clone()),
-                            )
-                    }
+                            .secondary()
+                            .with_tooltip(item.text.clone()),
+                        )
                 })
                 .tooltip(move |_, cx| {
                     cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))
                         .into()
                 });
-            if matches!(item.kind, StripKind::Count(_)) {
-                has_counts = true;
-                counts = counts.child(indicator);
-            } else {
-                others.push(indicator.into_any_element());
-            }
+            checks.push(indicator.into_any_element());
         }
-        // The path, the scope and the counts take their own width and grow into the spare
-        // room, which stands in the scope's place before the counts; they do not claim room the
-        // pack name needs, and the other items give theirs first (R1 of package FU3-PLAN).
-        // The counts stay on the path's line, right of it, while the path and the scope at
-        // their least width and the counts fit there; else the counts go under the path, at
-        // the right (J86). Both lines fit the shell's toolbar height (above). The group is never
-        // narrower than the counts or the least path (its automatic minimum: the trail's flex
-        // basis is its least width), so the counts are never cut and never under the pack's
-        // items; when even that leaves no room, the toolbar hides the path from its start.
-        let path_counts = div()
-            .flex()
-            .flex_auto()
-            .items_center()
-            .flex_wrap()
-            .gap_x(gap)
-            .line_height(px(style.metrics.rem_pixels(PATH_LINE_REM)))
-            .child(trail)
-            .when(has_counts, |row| row.child(counts.ml_auto()));
-        strip = strip.child(path_counts).children(others);
-        strip
+        group
+            .children(checks)
+            .children(packs)
             // The breakpoints' words are state words (`ux.md` 3): a label with its icon
             // (FR-UXA-24).
             .children(self.debug_note.clone().and_then(|note| {
@@ -506,6 +492,12 @@ impl SourceView {
                     self.appearance.clone(),
                 )
                 .ok()
+                .map(|label| {
+                    div()
+                        .debug_selector(|| "source-breakpoint-note".into())
+                        .flex_none()
+                        .child(label)
+                })
             }))
             // The plan replay's place: the position word `계획` with its line, or `낡음` without
             // one (FX-REPLAY, `ux.md` 3).
@@ -515,8 +507,48 @@ impl SourceView {
                 } else {
                     (hbs_ui::icons::Icon::Refresh, hbs_ui::StatusTone::Hint)
                 };
-                StatusLabel::new(note, icon, tone, self.appearance.clone()).ok()
+                StatusLabel::new(note, icon, tone, self.appearance.clone())
+                    .ok()
+                    .map(|label| {
+                        div()
+                            .debug_selector(|| "source-plan-note".into())
+                            .flex_none()
+                            .child(label)
+                    })
             }))
+    }
+
+    /// The status bar's view of this document's facts ([`SourceView::facts`], the document
+    /// group after the diagnostic counts: contract change UXR-C2, `ux.md` 1 「문서 묶음」; package
+    /// UXR-RUN2). One view for the life of the source view; it follows the view and holds it
+    /// weakly, so the status bar keeps no closed document alive.
+    pub fn status_facts(&mut self, cx: &mut Context<Self>) -> gpui::AnyView {
+        if let Some(view) = &self.facts_view {
+            return view.clone();
+        }
+        let source = cx.entity();
+        let view: gpui::AnyView = cx
+            .new(|cx| SourceFacts {
+                _updated: cx.observe(&source, |_, _, cx| cx.notify()),
+                source: source.downgrade(),
+            })
+            .into();
+        self.facts_view = Some(view.clone());
+        view
+    }
+}
+
+/// The status bar's view of a source view's facts ([`SourceView::status_facts`]).
+struct SourceFacts {
+    source: gpui::WeakEntity<SourceView>,
+    _updated: Subscription,
+}
+impl gpui::Render for SourceFacts {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.source.upgrade() {
+            Some(source) => source.read(cx).facts(cx),
+            None => div(),
+        }
     }
 }
 impl Render for SourceView {
@@ -705,8 +737,17 @@ impl SourceView {
             context: None,
             marker_menu: None,
             marker_judge: None,
+            facts_view: None,
             _events: events,
         };
+        // The run markers' tooltip (package UXR-RUN2, `ux.md` 4.8): the view's words for the
+        // widget's place in the gutter.
+        let weak = cx.weak_entity();
+        view.editor.update(cx, |editor, _| {
+            editor.set_run_mark_tooltip(Rc::new(move |row, cx| {
+                weak.upgrade()?.read(cx).marker_tooltip(row, cx)
+            }))
+        });
         view.start_language(window, cx);
         view.refresh_debug_gutter(cx);
         view
@@ -2019,10 +2060,10 @@ fn profile_item(item: &hbs_workspace::CompletionItem) -> bool {
     item.kind == hbs_workspace::CandidateKind::DutValue || item.label.starts_with("dut.")
 }
 
-/// Text widths and the path's line box of the editor tool bar in rem (J86, package FU3-PLAN):
-/// the path's least width (two initials, their ellipses and the separator), the scope's first
-/// letter, one initial with its ellipsis, the pack name's and an indicator's greatest width, and
-/// the path line's box. Text measures, not spacing steps.
+/// Text widths of the editor tool bar and of the status bar's document group in rem (J86,
+/// package FU3-PLAN; package UXR-RUN2): the path's least width (two initials, their ellipses and
+/// the separator), the scope's first letter, one initial with its ellipsis, the pack name's and
+/// an indicator's greatest width. Text measures, not spacing steps.
 const PATH_LEAST_REM: f32 = 3.6;
 /// The scope's first letter and its separator after the path's least width (5.1 rem in all).
 const SCOPE_AFTER_PATH_REM: f32 = 1.5;
@@ -2030,4 +2071,6 @@ const SCOPE_LEAST_REM: f32 = 0.65;
 const INITIAL_REM: f32 = 1.05;
 const PACK_NAME_MOST_REM: f32 = 8.;
 const INDICATOR_MOST_REM: f32 = 11.;
+/// The line box of the tool bar's path and scope: one line within the toolbar's 2 rem whatever
+/// the host's path view inherits.
 const PATH_LINE_REM: f32 = 0.98;

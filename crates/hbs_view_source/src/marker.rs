@@ -103,6 +103,28 @@ impl SourceView {
         }
     }
 
+    /// The words of the tooltip of the run marker of `row` in the window's language (package
+    /// UXR-RUN2, `ux.md` 4.8: the action's name and why it is off): `실행` while a press runs its
+    /// test, `실행 · 쓸 수 없음({이유})` while it cannot. `None` for a row without a marker.
+    pub fn marker_tooltip(&self, row: usize, cx: &App) -> Option<SharedString> {
+        let test = self.marker_test(row)?;
+        let language = self.appearance.read(cx).snapshot().language;
+        let (english, korean) = (ITEMS[0].1, ITEMS[0].2);
+        let name = language.label(english, korean);
+        Some(match self.judged(&test, cx).start {
+            None => name.into(),
+            Some(reason) => {
+                let reason = &reason[usize::from(language == hbs_ui::UiLanguage::Korean)];
+                hbs_ui::ui_format!(
+                    language,
+                    "{name} · Unavailable ({reason})",
+                    "{name} · 쓸 수 없음({reason})"
+                )
+                .into()
+            }
+        })
+    }
+
     /// The labels of the menu of the marker of `test` in the window's language, with the reason
     /// of each item that is off: what the menu opened there lists.
     pub fn marker_menu_labels(

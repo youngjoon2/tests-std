@@ -402,3 +402,9 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
 - `input_from_root`, `dut_from_root`, `tests_of(RunResults)`: 머리 경로의 풀이와 열린 기록의 테스트.
 - `RunScope::Tests(Arc<[Arc<str>]>)`: 이름마다 한 테스트를 고르는 여러 테스트(실패한 것만 다시 실행). 시작 줄의 `tests`에 그 이름들이 간다. 디버그 선택도 같다.
 - fixture: `fixtures::MIXED_RECORD`(손 기록: 통과, 실패, 판정 불가, 오류, 중단, 미평가), `MIXED_FILE_DIGEST`, `MIXED_TITLES`. 시험: `tests/results/uxr_test.rs`.
+
+## 꾸러미 UXR-RUN2: 판정의 한 줄 뜻, 마지막 기록의 역할 (계약 변경 UXR-C2, ADR 0071의 결정 2·4)
+
+- `verdict_meaning_in(lang, verdict) -> Option<&str>`: 판정 낱말의 한 줄 뜻. 한국어는 용어집 3장의 한 줄 뜻 그대로이고 영어는 그 짝이다. `미평가`는 앞의 실패나 오류가 남긴 줄(`earlier_failure`, `earlier_error`)에만 뜻이 있고, 실행의 끝이 끊은 줄에는 `None`이다. `suite_stopped_meaning_in`, `suite_setup_failed_meaning_in`: 이유 `묶음 중단`, `묶음 준비 실패`의 한 줄 뜻(용어집의 글에서 `…의 이유:`와 코드 표시를 뺀 것).
+- `LastRecord::roles: Arc<[RoleRef]>`: 그 기록의 역할과 드라이버, 능력마다의 검증 수준. 탐색의 판정 툴팁이 벤치 실행의 검증 수준을 말한다(`hbstudio.md`의 「꾸러미 UXR-RUN2」). `RoleRef`, `CapabilityVerification`, `Capability`, `VerificationLevel`을 다시 내보낸다.
+- 시험: `tests/results/words.rs`의 `the_meanings_of_the_verdict_words_are_the_glossarys_in_both_languages`(용어집을 읽어 견준다).

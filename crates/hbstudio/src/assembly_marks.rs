@@ -300,6 +300,13 @@ fn record_mark(
             [Language::English, Language::Korean].map(|l| W::IncompleteRecord.text(l).to_owned()),
         ),
     };
+    // A verdict that is not current wears the icon of its freshness (`ux.md` 3 「탐색의 테스트
+    // 행의 마지막 판정」, package UXR-RUN2): `낡음` `Refresh`, bytes not compared `Warning`.
+    let (icon, token) = match saved {
+        Some((Some(digest), _)) if *digest == record.file_digest => (icon, token),
+        Some((Some(_), _)) => (Icon::Refresh, token),
+        _ => (Icon::Warning, Token::Warning),
+    };
     let text = both(|lang| {
         let i = usize::from(lang == Language::Korean);
         let mut text = format!("{} · {}", verdict[i], phase.text(lang));
@@ -311,7 +318,7 @@ fn record_mark(
     });
     let tooltip = both(|lang| {
         let i = usize::from(lang == Language::Korean);
-        format!(
+        let mut tooltip = format!(
             "{} · {} · {} · {} · {} · {}",
             verdict[i],
             phase.text(lang),
@@ -319,7 +326,14 @@ fn record_mark(
             started_text(&record.started_utc),
             fresh(lang).1,
             W::Record.text(lang)
-        )
+        );
+        if record.target == Source::Bench {
+            for line in verification_lines(lang, &record.roles) {
+                tooltip.push_str(" · ");
+                tooltip.push_str(&line);
+            }
+        }
+        tooltip
     });
     TestMark {
         icon,
@@ -328,6 +342,36 @@ fn record_mark(
         tooltip,
         record: Some(record.folder.clone()),
     }
+}
+
+/// The verification levels of a bench run's drivers, a line each, as the results view's details
+/// say them (package UXR-RUN2, `ux.md` 2.1.3): `{역할} · {능력} · {검증 수준}` for each capability
+/// a bench role's driver reported, `{역할} · 검증 수준 알 수 없음` for a bench role that reported
+/// none. Roles of the simulation say nothing here.
+fn verification_lines(lang: Language, roles: &[hbs_runs::RoleRef]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for role in roles.iter().filter(|role| role.source == Source::Bench) {
+        let name = role.role.as_str();
+        if role.verification.is_empty() {
+            lines.push(format!(
+                "{name} · {}",
+                lang.label("Unknown verification level", "검증 수준 알 수 없음")
+            ));
+        }
+        for capability in &role.verification {
+            let spelled = match &capability.capability {
+                hbs_runs::Capability::Base => "base",
+                hbs_runs::Capability::SafetyEof => "safety_eof",
+                hbs_runs::Capability::Group(group) => group.as_str(),
+            };
+            let level = match capability.level {
+                hbs_runs::VerificationLevel::Declared => W::Declared,
+                hbs_runs::VerificationLevel::SelfSimulated => W::MatchesOwnSimulation,
+            };
+            lines.push(format!("{name} · {spelled} · {}", level.text(lang)));
+        }
+    }
+    lines
 }
 
 /// `실행 중` on the tests the run in progress chose, when it runs in the chosen DUT profile and
@@ -401,6 +445,7 @@ mod tests {
                 },
             },
             file_digest: digest('a'),
+            roles: Arc::from([]),
         }
     }
 
@@ -424,11 +469,17 @@ mod tests {
         assert_eq!(current.icon, Icon::Success);
         let stale = record_mark(&record, Some((Some(&other), None)));
         assert_eq!(stale.text[1].as_ref(), "통과 · 시뮬레이션 실행 · 낡음");
+        // Package UXR-RUN2: `낡음` wears `Refresh`, bytes not compared `Warning` (`ux.md` 3).
+        assert_eq!(stale.icon, Icon::Refresh);
         let unreadable = FileIndex::Unreadable(hbs_workspace::OpenError::NotAbsolute);
         let unknown = record_mark(&record, Some((None, Some(&unreadable))));
         assert_eq!(
             unknown.text[1].as_ref(),
             "통과 · 시뮬레이션 실행 · 쓸 수 없음(저장된 바이트를 읽지 못함)"
+        );
+        assert_eq!(
+            (unknown.icon, unknown.token),
+            (Icon::Warning, Token::Warning)
         );
         let searching = record_mark(&record, None);
         assert_eq!(
@@ -447,5 +498,62 @@ mod tests {
         let mark = record_mark(&record, Some((Some(&digest('a')), None)));
         assert_eq!(mark.text[1].as_ref(), "기록 미완 · 시뮬레이션 실행");
         assert_eq!(mark.icon, Icon::Warning);
+    }
+
+    /// Package UXR-RUN2 (`ux.md` 2.1.3): the tooltip of a bench run's verdict says the
+    /// verification level of each capability its bench drivers reported, and `검증 수준 알 수 없음`
+    /// for a bench role that reported none; the row's words stay the verdict's, and a simulation's
+    /// verdict says no level. Catches a bench pass shown without what its drivers are verified
+    /// for, a level made up for a role that reported none, and a simulated role given a level.
+    #[test]
+    fn a_bench_verdicts_tooltip_says_its_drivers_verification_levels() {
+        let role = |name: &str, source, verification| hbs_runs::RoleRef {
+            role: hbs_schema::Name::new(name).unwrap_or_else(|| panic!("hand name")),
+            type_id: hbs_schema::TypeId::parse("example.psu@1")
+                .unwrap_or_else(|| panic!("hand id")),
+            source,
+            driver: (source == Source::Bench).then(|| "demo.psu".to_owned()),
+            verification,
+        };
+        let mut record = passed();
+        record.target = Source::Bench;
+        record.roles = Arc::from([
+            role(
+                "psu",
+                Source::Bench,
+                vec![
+                    hbs_runs::CapabilityVerification {
+                        capability: hbs_runs::Capability::Base,
+                        level: hbs_runs::VerificationLevel::Declared,
+                    },
+                    hbs_runs::CapabilityVerification {
+                        capability: hbs_runs::Capability::SafetyEof,
+                        level: hbs_runs::VerificationLevel::SelfSimulated,
+                    },
+                ],
+            ),
+            role("dmm", Source::Bench, Vec::new()),
+        ]);
+        let mark = record_mark(&record, Some((Some(&digest('a')), None)));
+        assert_eq!(mark.text[1].as_ref(), "통과 · 벤치 실행");
+        assert_eq!(
+            mark.tooltip[1].as_ref(),
+            format!(
+                "통과 · 벤치 실행 · ecu_a · 2026-01-01 00:00:00 UTC · 현재 · 기록 · psu · base · {} · psu · safety_eof · {} · dmm · 검증 수준 알 수 없음",
+                W::Declared.text(Language::Korean),
+                W::MatchesOwnSimulation.text(Language::Korean)
+            )
+        );
+        assert!(
+            mark.tooltip[0]
+                .as_ref()
+                .ends_with("dmm · Unknown verification level"),
+            "{}",
+            mark.tooltip[0]
+        );
+        let mut simulated = passed();
+        simulated.roles = Arc::from([role("psu", Source::Simulated, Vec::new())]);
+        let mark = record_mark(&simulated, Some((Some(&digest('a')), None)));
+        assert!(mark.tooltip[1].ends_with(" · 기록"), "{}", mark.tooltip[1]);
     }
 }

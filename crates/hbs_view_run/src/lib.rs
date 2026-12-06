@@ -196,9 +196,17 @@ pub struct BenchRerun {
     /// What of the file runs.
     pub scope: hbs_runs::RunScope,
     pub debug: bool,
+    /// The line `실행: 실패한 것만 다시 실행` said before this rerun (`다시 돌릴 테스트 {n}개 ·
+    /// …`, package UXR-RUN2), as its host gave it to [`RunPanel::rerun_failed`]; `None` for
+    /// any other rerun.
+    pub tests_line: Option<hbs_schema::language::LocalizedText>,
 }
 impl BenchRerun {
-    pub(crate) fn of(request: &hbs_runs::RunRequest, debug: bool) -> Self {
+    pub(crate) fn of(
+        request: &hbs_runs::RunRequest,
+        debug: bool,
+        tests_line: Option<hbs_schema::language::LocalizedText>,
+    ) -> Self {
         BenchRerun {
             profile: request
                 .profile_chain
@@ -207,6 +215,7 @@ impl BenchRerun {
             file: request.file.path.clone(),
             scope: request.scope.clone(),
             debug,
+            tests_line,
         }
     }
 }

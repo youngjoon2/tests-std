@@ -2093,3 +2093,9 @@ View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축�
 - 차례: 등급(머리, 낱말 머리, 부분, 흩어짐), 그 등급을 준 제목이 창 언어의 것인 줄 먼저, 첫 일치가 시작하는 자리(스칼라 수), 등록 순서. 연속해서 맞는 줄이 있으면 흩어져 맞는 줄은 빠진다(그대로). 전에는 연속해서 맞는 줄을 등록 순서로 보였다.
 - 창 언어의 제목이 맞으면 그 제목에 일치를 표시한다. 다른 언어의 제목에만 맞은 줄은 `{창 언어의 제목} · {다른 제목}`을 이름으로 보이고 일치는 다른 제목 쪽에 표시한다. 키트의 고르기 항목(`PickerItem`)에 보조 글의 일치 자리가 없어 이름 한 줄에 잇는다(보조 글의 꼴은 소유자 확인).
 - 시험: `shell_palette.rs`의 `a_query_finds_a_command_by_either_languages_title_in_the_contracts_order`, `contiguous_matches_are_ordered_by_grade_and_scattered_matches_fill_an_empty_search`, `fixtures/palette.rs`의 고친 사례, `tests/fixture`의 독립 계산.
+
+## 꾸러미 UXR-RUN2: 상태 표시줄의 문서 묶음 (계약 변경 UXR-C2, ADR 0071의 결정 7, `ux.md` 1 「문서 묶음」)
+
+- 상태 표시줄의 칸 차례에 `Slot::DocumentFacts`가 진단 수 넷 뒤, 가변 빈칸 앞에 선다: 진단 수와 함께 한 무리(`ux.md` 1절: 진단 수가 그 묶음의 첫 칸, 그 뒤 가변 빈칸 앞에 검사 상태, 팩 상태, 중단점 알림).
+- `Shell::set_document_facts(Option<AnyView>, cx)`: 조립이 활성 문서의 사실 뷰(`hbs_view_source.md`의 「꾸러미 UXR-RUN2」의 `status_facts`)를 준다. 셸은 놓기만 하고, 문서 탭이 활성일 때만 그린다. 같은 뷰를 다시 주면 아무것도 바뀌지 않는다. 칸은 줄어들 수 있으나 그 내용의 최소 너비(이름의 첫 글자와 말줄임표, 상태 낱말과 아이콘의 온전한 너비) 아래로 줄지 않는다: 더 좁으면 상태 표시줄이 가로로 넘긴다(지금처럼).
+- 시험: `shell_tests.rs`의 `the_document_facts_stand_after_the_counts_before_the_gap`.

@@ -85,7 +85,7 @@ mod dimension_literals {
             &[
                 // the refusal note's width
                 "NOTE_BASIS_REM",
-                // text measures of the tool bar (J86)
+                // text measures of the tool bar and the document group (J86, UXR-RUN2)
                 "PATH_LEAST_REM",
                 "SCOPE_LEAST_REM",
                 "INITIAL_REM",

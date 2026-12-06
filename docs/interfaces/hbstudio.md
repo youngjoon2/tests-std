@@ -1457,3 +1457,11 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **Help 키 목록.** 12.5절의 명령 가운데 뒤 꾸러미가 등록하는 열일곱(`DECLARED_LATER`, 묶음 C·E)은 id가 아니라 계약의 제목과 `· 아직 없음` / `· not available yet`으로 보인다. 그 키는 등록될 때까지 아무 일도 하지 않는다.
 - **문맥 메뉴.** 탐색, 결과 이력, 문제, 팩 목록의 행에 메뉴가 있다(각 뷰의 계약 문서). 조립은 탐색의 동작만 받는다.
 - 탐색의 뷰는 창이 열린 뒤에도 `WindowParts::explorer`에 남는다(직행 시작의 판단과 표지의 판단이 읽는다).
+
+## 꾸러미 UXR-RUN2: 문서 묶음, 준비 중의 이유, 벤치 다시 실행 확인의 줄, 판정의 아이콘과 검증 수준, 표지의 툴팁 (계약 변경 UXR-C2, ADR 0071의 결정 2·4·7)
+
+- **문서 묶음**(`ux.md` 1 「문서 묶음」, 4.8). 진단 수를 셸에 줄 때(`refresh_document_indicators`) 활성 탭의 원문 뷰가 있으면 그 뷰의 사실 뷰(`SourceView::status_facts`)를 `Shell::set_document_facts`로 함께 준다(없으면 `None`). 편집기 도구 줄은 경로와 범위, 보기 고르기, [실행]만이고, 검사 상태, 팩 상태, 중단점 알림, 계획 재생의 자리는 상태 표시줄의 진단 수 뒤에 선다. 시험: `tests/uxr_run/run2.rs`, `tests/fx_ui1b/chrome.rs`의 두 시험(새 배치로 고침).
+- **준비 중의 이유.** 직행 시작, 실행 설정, 다시 실행, AI 조작의 시작이 준비되는 동안(진행 중인 실행 없음) 시작 입구, 팔레트의 시작 명령(`디버그: 디버그 시작`, `실행: 디버그 없이 실행`, `shell.run.start` 같은 것), AI 조작의 시작 응답은 `실행 시작을 준비하는 중` / `Preparing to start the run`이다(`hbs_view_run.md`의 「꾸러미 UXR-RUN2」). 손 기준 `fixtures/s10/control/unavailable.operate`의 장면은 사람의 실행이 도는 동안이라 `다른 실행이 진행 중임`이 그대로 맞다: 그 파일은 바꾸지 않았다. 준비 중의 응답은 `tests/aic_p/lines.txt`의 손 줄 `c-start-preparing`·`r-start-preparing`이고 시험은 `aic_p::runs::a_start_being_prepared_says_so_on_the_panel_the_palette_and_to_the_agent`다.
+- **벤치 다시 실행 확인의 줄.** `실행: 실패한 것만 다시 실행`이 말한 줄을 실행 패널에 넘기고(`rerun_failed(names, line)`), 벤치 다시 실행 확인 창(`confirm_bench_rerun`)이 그 줄과 다시 돌릴 테스트의 이름을 한 줄씩 보인다(`BenchRunSelection::Tests`, `BenchRunRequest::rerun_line`. 전에는 이름을 쉼표로 이은 `테스트 a, b`였다). 창의 [시작]과 무장·연결의 요건, 처음 포커스 [취소]는 그대로다.
+- **판정의 아이콘과 검증 수준**(`assembly_marks.rs`, `ux.md` 3 「탐색의 테스트 행의 마지막 판정」). `낡음`인 판정은 아이콘 `Refresh`(색은 판정의 것), 저장된 바이트와 견주지 못한 판정은 `Warning`과 경고 토큰이다. 벤치 실행의 판정 툴팁 끝에 벤치 역할마다 `{역할} · {능력} · {검증 수준}`(`선언됨`, `자기 시뮬레이션과 일치`), 능력을 보고하지 않은 벤치 역할은 `{역할} · 검증 수준 알 수 없음`이 붙는다(`LastRecord::roles`). 시뮬레이션의 판정에는 없다.
+- **표지의 툴팁.** 원문 뷰가 위젯에 준다(`hbs_view_source.md`의 「꾸러미 UXR-RUN2」): 조립의 표지 판단(`set_marker_judge`)의 이유가 그대로 툴팁의 이유다.

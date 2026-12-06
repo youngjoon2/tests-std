@@ -10,6 +10,10 @@ const CLIP_TOLERANCE: f32 = 0.01;
 pub(super) enum Slot {
     Panel(Region, usize),
     Diagnostic(usize),
+    /// The rest of the document group after the counts: the check state, the packs and the
+    /// breakpoints' note of the active document (contract change UXR-C2, `ux.md` 1 「문서 묶음」;
+    /// package UXR-RUN2), the view the assembly gives.
+    DocumentFacts,
     Spacer,
     /// The pending-key item (contract change KEY-C, `hbs_shell.md` KEY-C 6).
     Keys,
@@ -30,7 +34,7 @@ impl StatusCell {
         let buttons = |r: Region| (0..panels[r.index()].len()).map(move |i| Slot::Panel(r, i));
         kinds.extend(buttons(Region::Left));
         kinds.extend((0..hbs_ui::icons::DiagnosticKind::ALL.len()).map(Slot::Diagnostic));
-        kinds.extend([Slot::Spacer, Slot::Keys]);
+        kinds.extend([Slot::DocumentFacts, Slot::Spacer, Slot::Keys]);
         kinds.extend((0..items).map(Slot::Item));
         kinds.extend([Slot::Caret, Slot::Bench]);
         kinds.extend((0..3).map(Slot::Choice));
@@ -55,6 +59,22 @@ impl StatusCell {
 }
 
 impl Shell {
+    /// The view of the active document's facts the document group shows after its counts (the
+    /// check state, the packs, the breakpoints' note: contract change UXR-C2, `ux.md` 1 「문서
+    /// 묶음」; package UXR-RUN2), or `None` when the active tab has none. The shell only places
+    /// it, and only while a document tab is active.
+    pub fn set_document_facts(&mut self, facts: Option<gpui::AnyView>, cx: &mut Context<Self>) {
+        let same = match (&self.document_facts, &facts) {
+            (Some(a), Some(b)) => a.entity_id() == b.entity_id(),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.document_facts = facts;
+            cx.notify();
+        }
+    }
+
     /// Current source-view values prepared by the assembly. Missing diagnostics or a
     /// missing caret occupy no space. A zero can only come from a completed check.
     pub fn set_document_indicators(
@@ -183,6 +203,19 @@ impl Shell {
                 })
                 .into_any_element()
             }
+            // A name of the group gives its room first, down to its least width; its state icons
+            // and words stay whole: the group shrinks no further than that, and the bar scrolls
+            // (`ux.md` 1 「문서 묶음」).
+            Slot::DocumentFacts => wrap
+                .flex_shrink(1.)
+                .debug_selector(|| "shell-status-document-facts".into())
+                .children(
+                    self.active_tab
+                        .as_ref()
+                        .and(self.document_facts.clone())
+                        .map(|facts| div().ml(button_gap).flex().child(facts)),
+                )
+                .into_any_element(),
             Slot::Spacer => div()
                 .flex_1()
                 .min_w(px(style.metrics.space()))
@@ -304,12 +337,14 @@ impl Shell {
                 Slot::Diagnostic(0) | Slot::Choice(0) | Slot::Panel(Region::Bottom, 0)
             ) || cell.kind == Slot::Panel(right_first, 0);
             let choice = matches!(cell.kind, Slot::Choice(_));
+            let facts = cell.kind == Slot::DocumentFacts;
             row = row.child(
                 div()
                     .flex()
                     .items_center()
-                    .when(!choice, |cell| cell.flex_shrink_0())
+                    .when(!choice && !facts, |cell| cell.flex_shrink_0())
                     .when(choice, |cell| cell.flex_shrink(1.).min_w_0())
+                    .when(facts, |cell| cell.flex_shrink(1.))
                     .when(cell.kind == Slot::Spacer, |spacer| spacer.flex_1())
                     .when(start_group, |group| {
                         group.child(

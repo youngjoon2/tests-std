@@ -22,8 +22,9 @@ pub use words::{
     PREFLIGHT_SPELLINGS_WITHOUT_A_WORD, aborted_by_end_in, aborted_by_stop_in,
     computed_input_text_in, end_read_late_text_in, event_ordinal_text_in, left_by_suite_stop,
     let_source_text_in, not_run_text_in, not_run_verdict_in, origin_text_in, person_answer_text_in,
-    preflight_refusal_text_in, slot_overrun_text_in, stop_text_in, suite_setup_failed_verdict_in,
-    suite_stop_text_in, suite_stopped_text_in, test_verdict_reason_in, verdict_text_in,
+    preflight_refusal_text_in, slot_overrun_text_in, stop_text_in, suite_setup_failed_meaning_in,
+    suite_setup_failed_verdict_in, suite_stop_text_in, suite_stopped_meaning_in,
+    suite_stopped_text_in, test_verdict_reason_in, verdict_meaning_in, verdict_text_in,
     verdict_word_in,
 };
 #[cfg(feature = "fixtures")]
@@ -42,6 +43,9 @@ pub use hbs_engine_client::{PersonAsked, PersonLine, PersonReply};
 /// Contract 59, 8 (package AIC-P round 3): who started a run as a record value, the value
 /// [`RunEntry::started_by`] gives, so a model's reader can make one of [`RunView::started_by`].
 pub use hbs_record::started_by::StartedByRecord;
+/// Package UXR-RUN2: the roles of a record and their drivers' verification levels, as
+/// [`LastRecord::roles`] holds them for the explorer's tooltip of a bench run's verdict.
+pub use hbs_record::{Capability, CapabilityVerification, RoleRef, VerificationLevel};
 
 /// A person line the engine of the current run asks its person (FX-ASK2, ADR 0043): the engine's
 /// asking, when it reached the model and when its wait ends in real time, both on the model's

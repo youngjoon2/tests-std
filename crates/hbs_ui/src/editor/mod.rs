@@ -900,6 +900,12 @@ pub struct DocumentEditor {
     run_marks: Arc<BTreeSet<usize>>,
     /// The run marker column of the gutter as last painted, from its left to its right edge.
     run_column: Option<(Pixels, Pixels)>,
+    /// The owner's words for the tooltip of the run marker of a row (package UXR-RUN2, `ux.md`
+    /// 4.8: the action's name and why it is off), [`DocumentEditor::set_run_mark_tooltip`].
+    run_mark_tooltip: Option<RunMarkTooltip>,
+    /// The run marker the pointer is over, with its tooltip's words (`None` when the owner gave
+    /// none), asked of the owner when the pointer came onto it (not while drawing).
+    hovered_run_mark: Option<(usize, Option<SharedString>)>,
     selection: Selection,
     /// The composition, held in the kit's row buffer (46.10).
     composition: Option<Composing>,
@@ -1050,6 +1056,10 @@ pub struct RunMarkerPressed {
     pub row: usize,
     pub menu: bool,
 }
+
+/// The owner's words for the tooltip of the run marker of a row ([`DocumentEditor::
+/// set_run_mark_tooltip`]); `None` shows none.
+pub type RunMarkTooltip = Rc<dyn Fn(usize, &App) -> Option<SharedString>>;
 impl EventEmitter<EditorEvent> for DocumentEditor {}
 
 impl Focusable for DocumentEditor {
@@ -1216,6 +1226,8 @@ impl DocumentEditor {
             painted_gutter: None,
             run_marks: Arc::default(),
             run_column: None,
+            run_mark_tooltip: None,
+            hovered_run_mark: None,
             selection: Selection::caret(start),
             composition: None,
             run: None,
@@ -1579,6 +1591,35 @@ impl DocumentEditor {
     /// The rows of the run markers held.
     pub fn run_marks(&self) -> &BTreeSet<usize> {
         &self.run_marks
+    }
+    /// Gives the words of the run markers' tooltip (package UXR-RUN2, `ux.md` 4.8 「실행
+    /// 표지」: the action's name and why it is off): asked with the row once, when the pointer
+    /// comes onto a marker, and shown over the marker's place in the gutter. `None` from it shows
+    /// no tooltip. The widget knows nothing of what the marker does.
+    pub fn set_run_mark_tooltip(&mut self, words: RunMarkTooltip) {
+        self.run_mark_tooltip = Some(words);
+    }
+    /// The run marker the pointer is over and its tooltip's words, as the owner gave them when
+    /// the pointer came onto it.
+    pub fn hovered_run_mark(&self) -> Option<(usize, SharedString)> {
+        let (row, words) = self.hovered_run_mark.as_ref()?;
+        Some((*row, words.clone()?))
+    }
+    /// The pointer moved to `position`: the run marker under it, with the owner's words, when it
+    /// is another than the one it was over.
+    fn hover_run_mark(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let row = self.run_marker_at(position);
+        if row == self.hovered_run_mark.as_ref().map(|(row, _)| *row) {
+            return;
+        }
+        self.hovered_run_mark = row.map(|row| {
+            let words = self
+                .run_mark_tooltip
+                .as_ref()
+                .and_then(|words| words(row, cx));
+            (row, words)
+        });
+        cx.notify();
     }
     /// The row of the run marker under `position` in the last painted gutter, when there is one.
     fn run_marker_at(&self, position: Point<Pixels>) -> Option<usize> {
@@ -2744,6 +2785,7 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.hover_run_mark(event.position, cx);
         if self.dragging
             && event.pressed_button == Some(MouseButton::Left)
             && self.composition.is_none()

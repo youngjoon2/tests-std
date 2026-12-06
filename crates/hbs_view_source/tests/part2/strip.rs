@@ -15,115 +15,11 @@ use super::given::{
 };
 use crate::support::ScenarioHarness;
 
-#[gpui::test]
-fn a_zoomed_toolbar_yields_path_space_before_the_pack_state(cx: &mut TestAppContext) {
-    use gpui::{AnyView, Context, IntoElement, Render, Window, div, prelude::*, px, size};
-    use hbs_ui::metrics::FontSize;
-
-    struct Path;
-    impl Render for Path {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .min_w_0()
-                .text_ellipsis()
-                .child("tests/scenarios/scenario-with-a-long-file-name.hbt")
-        }
-    }
-    struct Host(AnyView);
-    impl Render for Host {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .size_full()
-                .font_family(hbs_ui::metrics::FONT_FAMILY)
-                .child(self.0.clone())
-        }
-    }
-
-    let mut harness = ScenarioHarness::new(cx, "source-toolbar-pack-width");
-    let id = open_example(&mut harness);
-    harness.set_language(hbs_ui::UiLanguage::English);
-    let look = harness.ui.appearance.clone();
-    harness.ui.cx.update(|_, cx| {
-        look.update(cx, |a, cx| {
-            a.set_fonts(FontSize::new(18).unwrap(), FontSize::new(19).unwrap(), cx)
-        })
-    });
-    let example = example();
-    let analysis = rebased(&mut harness, id, &example, &example.pack_note);
-    publish(&mut harness, id, &analysis);
-    let source = harness.view();
-    let (_, win) = cx.add_window_view(|_, cx| {
-        let path = cx.new(|_| Path);
-        Host(source.update(cx, |view, cx| view.editor_toolbar(path, cx)))
-    });
-    let mut prior = None;
-    for width in [337., 400., 500.] {
-        win.simulate_resize(size(px(width), px(48.)));
-        win.run_until_parked();
-        win.update(|w, cx| w.draw(cx).clear(cx));
-        let state = win
-            .debug_bounds("text:Product location (unverified)")
-            .expect("pack admission state");
-        let metrics = look.read_with(win, |a, _| a.snapshot().metrics);
-        let first = win.debug_bounds("source-indicator-0").unwrap();
-        let first_number = win.debug_bounds("source-indicator-count-0").unwrap();
-        let next = win.debug_bounds("source-indicator-1").unwrap();
-        // The small icon step, then the tight step (package UXR-VIS).
-        let icon_end = first.left() + px(metrics.row_icon_size());
-        assert!((first_number.left() - icon_end - px(metrics.space())).abs() < px(1.));
-        assert!((next.left() - first_number.right() - metrics.status_item_gap()).abs() < px(1.));
-        let path_box = win.debug_bounds("source-toolbar-breadcrumb");
-        let name_box = win
-            .debug_bounds("text:std")
-            .expect("pack name or its ellipsis");
-        let visible = name_box.intersect(&gpui::Bounds::new(
-            gpui::point(px(0.), px(0.)),
-            size(px(width), px(48.)),
-        ));
-        assert!(
-            visible.size.width >= px(10.) && visible.right() <= state.left(),
-            "{width}: {visible:?}"
-        );
-        assert!(
-            state.left() >= px(0.) && state.right() <= px(width + 1.),
-            "{width}: {state:?}, path {path_box:?}, pack name {name_box:?}"
-        );
-        let path = win
-            .debug_bounds("source-toolbar-breadcrumb")
-            .expect("path and scope");
-        if let Some(before) = prior {
-            assert!(
-                path.size.width > before,
-                "breadcrumb did not grow at {width}"
-            );
-        }
-        prior = Some(path.size.width);
-    }
-    harness.finish();
-}
-
-/// The source toolbar of the example document beside a path view of `PATH`, with the pack note
-/// of `variant` and the caret in the test (so the toolbar names its scope), in a window of
-/// `fonts` (UI, content) at each of `widths`, in English: the bounds of the path, the scope, the
-/// pack name (when the pack has one) and the strip item of the verified pack (when it has one).
-fn toolbar_at(
-    cx: &mut TestAppContext,
-    name: &str,
-    fonts: Option<(i32, i32)>,
-    verified: bool,
-    widths: &[f32],
-) -> Vec<ToolbarBounds> {
-    toolbar_in(
-        cx,
-        name,
-        fonts,
-        hbs_ui::UiLanguage::English,
-        verified,
-        widths,
-    )
-}
-
-/// [`toolbar_at`] in `lang`.
+/// The source tool bar of the example document beside a path view of `PATH`, and under it the
+/// status bar's document group of the same view ([`hbs_view_source::SourceView::status_facts`])
+/// in a row of the window's width, with the pack note of the example (made a verified product
+/// pack with `verified`) and the caret in the test (so the tool bar names its scope), in a
+/// window of `fonts` (UI, content) in `lang` at each of `widths`.
 fn toolbar_in(
     cx: &mut TestAppContext,
     name: &str,
@@ -146,13 +42,29 @@ fn toolbar_in(
                 .child("tests › analysis.hbt")
         }
     }
-    struct Host(AnyView);
+    struct Host(AnyView, AnyView);
     impl Render for Host {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div()
                 .size_full()
+                .flex()
+                .flex_col()
                 .font_family(hbs_ui::metrics::FONT_FAMILY)
-                .child(self.0.clone())
+                .child(
+                    div()
+                        .debug_selector(|| "toolbar-row".into())
+                        .w_full()
+                        .flex()
+                        .child(self.0.clone()),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "facts-row".into())
+                        .w_full()
+                        .flex()
+                        .overflow_hidden()
+                        .child(self.1.clone()),
+                )
         }
     }
 
@@ -192,7 +104,9 @@ fn toolbar_in(
     let source = harness.view();
     let (_, win) = cx.add_window_view(|_, cx| {
         let path = cx.new(|_| Path);
-        Host(source.update(cx, |view, cx| view.editor_toolbar(path, cx)))
+        let toolbar = source.update(cx, |view, cx| view.editor_toolbar(path, cx));
+        let facts = source.update(cx, |view, cx| view.status_facts(cx));
+        Host(toolbar, facts)
     });
     // `debug_bounds` takes a selector that lives as long as the test.
     let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
@@ -205,20 +119,30 @@ fn toolbar_in(
         .iter()
         .position(|item| item.kind == StripKind::Pack)
         .map(|i| leak(format!("source-pack-{i}")));
-    let count_items: Vec<(&'static str, &'static str)> = strip
+    let pack_state: Option<&'static str> = strip
+        .iter()
+        .position(|item| item.kind == StripKind::Pack)
+        .map(|i| leak(format!("source-pack-state-{i}")));
+    let count_items: Vec<&'static str> = strip
         .iter()
         .enumerate()
         .filter(|(_, item)| matches!(item.kind, StripKind::Count(_)))
-        .map(|(i, _)| {
-            (
-                leak(format!("source-indicator-{i}")),
-                leak(format!("source-indicator-count-{i}")),
+        .map(|(i, _)| leak(format!("source-indicator-{i}")))
+        .collect();
+    let check_items: Vec<&'static str> = strip
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            !matches!(
+                item.kind,
+                StripKind::Count(_) | StripKind::Pack | StripKind::VerifiedPack
             )
         })
+        .map(|(i, _)| leak(format!("source-indicator-{i}")))
         .collect();
     let mut found = Vec::new();
     for &width in widths {
-        win.simulate_resize(size(px(width), px(48.)));
+        win.simulate_resize(size(px(width), px(96.)));
         win.run_until_parked();
         win.update(|w, cx| w.draw(cx).clear(cx));
         let mut place = |selector: &'static str| {
@@ -227,25 +151,28 @@ fn toolbar_in(
         };
         let strip = place("source-toolbar");
         let trail = place("source-toolbar-breadcrumb");
-        let counts = count_items
-            .iter()
-            .map(|&(item, number)| (place(item), place(number)))
-            .collect();
+        let facts = place("facts-row");
         let pack = pack_item.map(&mut place);
+        let pack_state = pack_state.map(&mut place);
+        let checks = check_items.iter().map(|&item| place(item)).collect();
+        let counts_drawn = count_items
+            .iter()
+            .filter(|item| win.debug_bounds(item).is_some())
+            .count();
         let toolbar_height = look.read_with(win, |a, _| a.snapshot().metrics.tab_height());
         found.push(ToolbarBounds {
             width: px(width),
             strip,
             trail,
-            counts,
+            facts,
             pack,
+            pack_state,
+            checks,
+            counts_drawn,
             toolbar_height,
             path: win
                 .debug_bounds("toolbar-path")
                 .unwrap_or_else(|| panic!("the path at {width}")),
-            scope: win
-                .debug_bounds("source-toolbar-scope")
-                .unwrap_or_else(|| panic!("the scope at {width}")),
             pack_name: win.debug_bounds("text:std"),
             verified: verified_item.and_then(|selector| win.debug_bounds(selector)),
             icon: look.read_with(win, |a, _| a.snapshot().metrics.rem_pixels(0.85)),
@@ -277,18 +204,23 @@ fn toolbar_in(
 
 struct ToolbarBounds {
     width: gpui::Pixels,
-    /// The whole toolbar, which clips what it cannot hold.
+    /// The whole tool bar, which clips what it cannot hold.
     strip: gpui::Bounds<gpui::Pixels>,
     /// The path and the scope.
     trail: gpui::Bounds<gpui::Pixels>,
-    /// Each count's item (its icon and number) and its number.
-    counts: Vec<(gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>)>,
-    /// The group of the pack that needs admission (its icon, name and state), when there is one.
+    /// The row of the document group under the tool bar.
+    facts: gpui::Bounds<gpui::Pixels>,
+    /// The group of the pack that needs admission (its icon, name and state), when there is one,
+    /// and its state's words.
     pack: Option<gpui::Bounds<gpui::Pixels>>,
+    pack_state: Option<gpui::Bounds<gpui::Pixels>>,
+    /// Each item of the check state (a layer's reason, a stale layer, the unsaved inputs).
+    checks: Vec<gpui::Bounds<gpui::Pixels>>,
+    /// How many of the strip's counts the source view drew (the status bar draws them).
+    counts_drawn: usize,
     /// The shell's toolbar height at the window's size.
     toolbar_height: f32,
     path: gpui::Bounds<gpui::Pixels>,
-    scope: gpui::Bounds<gpui::Pixels>,
     pack_name: Option<gpui::Bounds<gpui::Pixels>>,
     verified: Option<gpui::Bounds<gpui::Pixels>>,
     /// The width of a strip icon at the window's size.
@@ -298,16 +230,21 @@ struct ToolbarBounds {
     scope_natural: gpui::Pixels,
 }
 
-/// R1 of package FU3-PLAN (UIX owner check 2): while the toolbar has room, the path, the scope
-/// and the pack name are as wide as in a toolbar with plenty of room: nothing is cut beside
-/// spare room. Before, the path was held to 40 % of its group and the group claimed 32 rem, so
-/// at the default size the path read `tests › action-event.h… › 1` and the pack name `ex…`
-/// beside 184 px of nothing.
+/// R1 of package FU3-PLAN (UIX owner check 2), in the new places (package UXR-RUN2): while
+/// there is room, the path and the scope in the tool bar and the pack name in the document
+/// group are as wide as with plenty of room: nothing is cut beside spare room.
 #[gpui::test]
 fn the_toolbar_cuts_no_path_scope_or_pack_name_while_it_has_room(cx: &mut TestAppContext) {
-    let [wide, room] = toolbar_at(cx, "source-toolbar-room", None, false, &[1400., 620.])
-        .try_into()
-        .unwrap_or_else(|_| panic!("two widths"));
+    let [wide, room] = toolbar_in(
+        cx,
+        "source-toolbar-room",
+        None,
+        hbs_ui::UiLanguage::English,
+        false,
+        &[1400., 620.],
+    )
+    .try_into()
+    .unwrap_or_else(|_| panic!("two widths"));
     let name = |b: &ToolbarBounds| b.pack_name.expect("the pack name").size.width;
     for (what, full, here) in [
         ("path", wide.path.size.width, room.path.size.width),
@@ -319,18 +256,18 @@ fn the_toolbar_cuts_no_path_scope_or_pack_name_while_it_has_room(cx: &mut TestAp
             "the {what} is cut to {here:?} of {full:?} with room left"
         );
     }
-    assert!(room.scope.right() < room.pack_name.unwrap().left());
 }
 
-/// R2 of package FU3-PLAN: at the largest zoom the strip icon of a verified pack keeps the size
-/// of the other strip icons at every width of the toolbar (the zoomed test above), while the
-/// path gives its room. Before, the icon's item shrank and the cube was 9 px beside 15 px icons.
+/// R2 of package FU3-PLAN, in the document group (package UXR-RUN2): at the largest zoom the
+/// item of a verified pack keeps the size of a strip icon at every width of the group. Catches
+/// the verified pack's icon shrunk with the group.
 #[gpui::test]
-fn a_zoomed_toolbar_keeps_the_size_of_the_verified_pack_icon(cx: &mut TestAppContext) {
-    for bounds in toolbar_at(
+fn a_zoomed_group_keeps_the_size_of_the_verified_pack_icon(cx: &mut TestAppContext) {
+    for bounds in toolbar_in(
         cx,
         "source-toolbar-verified",
         Some((18, 19)),
+        hbs_ui::UiLanguage::English,
         true,
         &[337., 400., 500.],
     ) {
@@ -340,87 +277,86 @@ fn a_zoomed_toolbar_keeps_the_size_of_the_verified_pack_icon(cx: &mut TestAppCon
             "{verified:?} is narrower than an icon of {}",
             bounds.icon
         );
+        assert!(
+            verified.top() >= bounds.facts.top() - gpui::px(0.5),
+            "{verified:?} is not in the document group {:?}",
+            bounds.facts
+        );
     }
 }
 
-/// J86 (B-F1 of the independent review of FU3): with a scope and the unverified pack `std`, at
-/// the largest zoom, the default size and the least size, in both languages, each count's icon
-/// and number are drawn whole inside the toolbar, left of the pack's icon, name and state and
-/// apart from the path and the scope, and the toolbar keeps within the shell's toolbar height:
-/// the counts go under the path when the least path, the scope and the counts do not fit on
-/// one line beside the pack. Before, the group of the path and the counts could be narrower
-/// than the counts, and at +4 in English the pack's cube and name were drawn over the warning
-/// count (`uc04-csv-table-en-dark-zoom+4.png`).
+/// J86 and J88 in the new places (contract change UXR-C2, `ux.md` 1 「문서 묶음」, 4.8; package
+/// UXR-RUN2; before, the counts and the pack stood in the tool bar, under the path when it was
+/// narrow): at the largest zoom, the default size and the least size, in both languages, the tool
+/// bar is one line within the shell's toolbar height with the path and the scope, and none of the
+/// document's facts; the source view draws no count (the status bar's counts are the group's
+/// first cells); every item of the check state (none in this variant, whose layers all ran: the
+/// assembly's test has a layer that did not run) and the pack's items stand in the document group,
+/// where the pack's state words are whole and right of its name, the name giving its room first.
+/// Catches a count, a check item or the pack left in the tool bar, a fact dropped on the way (a
+/// layer's reason or the pack missing from the group), a tool bar of two lines, and a pack state
+/// cut while its name still has room.
 #[gpui::test]
-fn the_counts_stay_whole_and_apart_from_the_pack_beside_a_scope(cx: &mut TestAppContext) {
+fn the_toolbar_is_the_path_and_scope_and_the_facts_are_the_groups(cx: &mut TestAppContext) {
     use hbs_ui::UiLanguage::{English, Korean};
     /// The fonts (UI, content; `None` the defaults), the language and the widths of a case.
     type Case = (Option<(i32, i32)>, hbs_ui::UiLanguage, &'static [f32]);
     let cases: [Case; 4] = [
-        // From the least width that holds the counts and the pack's least items (the least
-        // path, the scope and the pack's items: 404 px at +4 in English), on two lines and then
-        // on one.
-        (Some((18, 19)), English, &[405., 420., 450., 500., 620.]),
-        (Some((18, 19)), Korean, &[245., 260., 300., 340., 400.]),
-        (None, English, &[315., 340., 360., 420.]),
-        (Some((12, 12)), Korean, &[165., 180., 220., 260., 320.]),
+        (Some((18, 19)), English, &[405., 500., 620.]),
+        (Some((18, 19)), Korean, &[245., 300., 400.]),
+        (None, English, &[315., 360., 420.]),
+        (Some((12, 12)), Korean, &[165., 220., 320.]),
     ];
     for (n, (fonts, lang, widths)) in cases.into_iter().enumerate() {
-        // Whether the counts stood under the path at each width.
-        let mut under = Vec::new();
         for bounds in toolbar_in(
             cx,
-            &format!("source-toolbar-counts-{n}"),
+            &format!("source-toolbar-facts-{n}"),
             fonts,
             lang,
             false,
             widths,
         ) {
             let at = format!("{lang:?} {fonts:?} at {:?}", bounds.width);
+            let near = gpui::px(0.5);
             let strip = bounds.strip;
-            let pack = bounds
-                .pack
-                .unwrap_or_else(|| panic!("the pack's items, {at}"));
-            assert!(!bounds.counts.is_empty(), "{at}");
             assert!(
                 strip.size.height <= gpui::px(bounds.toolbar_height + 0.5),
                 "{at}: {strip:?} is taller than the toolbar"
             );
-            let near = gpui::px(0.5);
-            for (item, number) in &bounds.counts {
+            assert!(
+                bounds.trail.left() >= strip.left() - near
+                    && bounds.trail.bottom() <= strip.bottom() + near,
+                "{at}: the path and the scope {:?} are out of the tool bar",
+                bounds.trail
+            );
+            assert_eq!(bounds.counts_drawn, 0, "{at}: a count in the source view");
+            let pack = bounds
+                .pack
+                .unwrap_or_else(|| panic!("{at}: the pack is not in the document group"));
+
+            for item in bounds.checks.iter().chain([&pack]) {
                 assert!(
-                    item.left() >= strip.left() - near
-                        && item.right() <= strip.right() + near
-                        && item.top() >= strip.top() - near
-                        && item.bottom() <= strip.bottom() + near,
-                    "{at}: the count {item:?} is cut by the toolbar {strip:?}"
+                    item.top() >= bounds.facts.top() - near && item.top() >= strip.bottom() - near,
+                    "{at}: {item:?} is not in the document group {:?}",
+                    bounds.facts
                 );
-                assert!(
-                    number.left() >= item.left() - near && number.right() <= item.right() + near,
-                    "{at}: the number {number:?} is out of its item {item:?}"
-                );
-                assert!(
-                    item.right() <= pack.left() + near,
-                    "{at}: the count {item:?} is under the pack's items {pack:?}"
-                );
-                assert!(
-                    item.left() >= bounds.trail.right() - near
-                        || item.top() >= bounds.trail.bottom() - near,
-                    "{at}: the count {item:?} is under the path {:?}",
-                    bounds.trail
-                );
-                assert_eq!(item.top(), bounds.counts[0].0.top(), "{at}: one line");
             }
-            under.push(bounds.counts[0].0.top() >= bounds.trail.bottom() - near);
+            let state = bounds
+                .pack_state
+                .unwrap_or_else(|| panic!("{at}: the state"));
+            assert!(
+                state.right() <= pack.right() + near && state.left() >= pack.left() - near,
+                "{at}: the state {state:?} is out of its pack {pack:?}"
+            );
+            if let Some(name) = bounds.pack_name {
+                assert!(
+                    name.right() <= state.left() + near,
+                    "{at}: {name:?} over {state:?}"
+                );
+            }
         }
-        // Each case has widths of both shapes: the counts beside the scope, and under it.
-        assert!(
-            under.contains(&true) && under.contains(&false),
-            "{lang:?} {fonts:?}: {under:?}"
-        );
     }
 }
-
 /// The four counts of an analysis whose three layers ran, with the example's two findings.
 const COUNTS: [&str; 2] = ["문제 1", "경고 1"];
 

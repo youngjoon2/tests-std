@@ -1532,7 +1532,7 @@ impl RunSettingsView {
         let lang = self.appearance.read(cx).snapshot().language;
         if self.launch.read(cx).work.is_some() {
             return Err(error(crate::words(|lang| {
-                lang.label("Preparing to start the run", "실행 시작을 준비하는 중")
+                crate::panel::PREPARING.text(lang)
             })));
         }
         if self.generation != self.choices.generation {
@@ -1596,7 +1596,7 @@ impl RunSettingsView {
     ) -> Result<(), RunPanelError> {
         if self.launch.read(cx).work.is_some() {
             return Err(error(crate::words(|lang| {
-                lang.label("Preparing to start the run", "실행 시작을 준비하는 중")
+                crate::panel::PREPARING.text(lang)
             })));
         }
         if self.generation != self.choices.generation {
@@ -1657,7 +1657,7 @@ impl RunSettingsView {
     fn choosable(&self, cx: &Context<Self>) -> Result<(), RunPanelError> {
         if self.launch.read(cx).work.is_some() {
             return Err(error(crate::words(|lang| {
-                lang.label("Preparing to start the run", "실행 시작을 준비하는 중")
+                crate::panel::PREPARING.text(lang)
             })));
         }
         if self.generation != self.choices.generation {
