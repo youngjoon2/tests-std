@@ -26,3 +26,8 @@
 ## 보고
 
 `common.md`의 「보고」대로다(worktree의 `target\uxr\report.md`, 쓰지 못하면 마지막 메시지). 마지막 줄 `REPORT UXR-W3K <커밋> gate=PASS|FAIL`.
+
+## 덧붙임 (먼저 할 것, UXR-FIN2 요청 3)
+
+0. 탐색 행의 `StartJudge`와 실행 표지의 `marker_judge`가 그릴 때 조립의 클로저로 실행 패널과 작업공간 문맥을 읽는다. 그 모델이 고쳐지는 동안 그 뷰가 그려지면 UXR-FIN2가 고친 것과 같은 재진입 패닉이 난다. UXR-FIN2의 `StartReasons`처럼 판단을 값으로 바꿔 render 밖에서 주고, 그 차례를 결정적으로 보는 시험을 둔다. 범위에 `hbs_view_explorer`가 있다.
+

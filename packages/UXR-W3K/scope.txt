@@ -7,6 +7,8 @@ path crates/hbs_runs/**
 path crates/hbs_view_results/**
 path crates/hbs_view_source/**
 path crates/hbstudio/**
+path crates/hbs_view_explorer/**
+path docs/interfaces/hbs_view_explorer.md
 path docs/interfaces/hbs_debug.md
 path docs/interfaces/hbs_keymap.md
 path docs/interfaces/hbs_shell.md
