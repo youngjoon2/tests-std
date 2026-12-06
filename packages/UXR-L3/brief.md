@@ -43,3 +43,9 @@ UXR-L1과 UXR-L2가 남긴 것이다(조율 가지의 `packages/UXR-L1/report.md
 ## 보고
 
 `common.md`의 「보고」대로다(쓰는 곳 `D:\hbstudio-wt\g1\target\uxr\report.md`. 쓰지 못하면 마지막 메시지에 본문을 낸다). 마지막 줄은 `REPORT UXR-L3 <커밋> gate=PASS|FAIL`.
+
+## 덧붙임 (UXR-L2F에서)
+
+- `hbs_assist/src/display.rs`의 `Caption::new("Transport message", "통신 원문")`과 그 시험(목표 3에 든다).
+- `hbs_driver_std` `load.rs`의 `syntax()`가 표지 `Parser raw text`/`해석기 원문`을 템플릿에 글자로 친다: 선언(`RawSource::Parser`)에서 읽고, `hbs_cli` 언어 원본 시험의 `reads_markers`에 이 크레이트를 넣는다. 범위 파일에 `crates/hbs_driver_std/**`가 있다.
+
