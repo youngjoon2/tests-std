@@ -900,9 +900,9 @@ TreeBuilder::new("tree_example", TEXT)
 
 ### 진단의 두 언어 (ADR 0037)
 
-지적을 만든 계층은 기존 `message`와 같은 원인·범위·자료를 쓰는 다른 언어의 문장을 `translation`에 제공할 수 있다. 화면과 CLI는 `message_in(language)`으로 문장을 선택한다. 번역은 지적의 동등성이나 전송·기록 필드에 들어가지 않는다. 외부 원문은 원래 철자를 사용한다. 구문·계획의 기본 문장, 동적 단위·프로필·제안, 벤치 설정 키의 진단은 발생한 곳에서 인자를 보존해 두 문장을 만든다. 영어와 한국어의 손 기준은 `fixtures/s7/diagnostics/boot.en.messages`와 `fixtures/s2/errors/boot.messages`다.
+지적을 만든 계층은 기존 `message`와 같은 원인·범위·자료를 쓰는 다른 언어의 문장을 `translation`에 제공할 수 있다. 화면과 CLI는 `message_in(language)`으로 문장을 선택한다. 번역은 지적의 동등성이나 전송·기록 필드에 들어가지 않는다. 외부 원문은 원래 철자를 사용한다. 구문·계획의 기본 문장, 동적 단위·프로필·제안, 벤치 설정 키의 진단은 발생한 곳에서 인자를 보존해 두 문장을 만든다. 영어와 한국어의 손 기준은 `fixtures/s7/diagnostics/boot.en.messages`와 `fixtures/s2/errors/boot.messages`다. 계약 변경 UXR-C1 뒤: 제품이 지은 지적은 다른 언어의 문장을 늘 제공한다. 번역 없는 꼴은 외부 원문의 지적에만 남고 그 구분은 타입이 지닌다(아래 「UXR-C1」).
 
-Language::label(english, korean)은 정적 두 언어 문구를 선택한다. LocalizedText는 english와 korean을 보관하고 text(Language)로 빌린다. render는 양 언어로 만들고 same은 원문 하나를 보존한다. human_format!은 주어진 Language로 치환하고 human_text!은 두 글을 함께 만든다. StatusWord의 phrase와 text(Language), label_with는 상태 낱말 표의 같은 한 쌍을 읽는다.
+Language::label(english, korean)은 정적 두 언어 문구를 선택한다. LocalizedText는 english와 korean을 보관하고 text(Language)로 빌린다. render는 양 언어로 만들고 same은 원문 하나를 보존한다. human_format!은 주어진 Language로 치환하고 human_text!은 두 글을 함께 만든다. StatusWord의 phrase와 text(Language), label_with는 상태 낱말 표의 같은 한 쌍을 읽는다. 계약 변경 UXR-C1 뒤: `same`과 두 `From`은 없어지고 원문 전용 문 `raw`가 원문 하나를 나른다(아래 「UXR-C1」).
 
 - **AI 조작의 낱말(꾸러미 AIC-V, 계약 59).** `StatusWord`에 `ux.md` 3의 AI 조작 행의 짝을 두 표의 차례대로 더했다. 첫 표(축): "AI 조작" 축 열하나(`CheckingAvailability`, `AwaitingApproval`, `Performing`, `AwaitingArmingConfirmation`, `AwaitingBenchRunConfirmation`, `AwaitingPreRunConfirmation`, `AwaitingTheWizard`, `Performed`, `CouldNotPerform`, `Refused`, `Withdrawn`)와 "AI 조작 승인" 축 셋(`Allowed`, `AlwaysAllowedInThisConversation`, `ProceededWithoutApproval`). 둘째 표(문구): 인자 이유 다섯(`PathInsideAConversationFolder`, `NotARecentFolder`, `PathOutsideTheProject`, `CouldNotCheckThePath`, `NoSuchFileInTheProject`), `AiOperationsUnavailable`, `AiOperationsProceedingWithoutApproval`, `AiOperationsAlwaysAllowed`, `StartedByAnAiAgent`, 그리고 수정 회차 1의 `ChannelClosed`(`통로가 닫힘`, 판정 AIC-V의 R6). 뒤에 값이 붙는 문구(인자 이유의 경로, 늘 허용의 제목, 시작한 쪽의 이름과 승인, 파이프가 실패한 `통로가 닫힘`의 시스템의 글)는 낱말만이 짝이고 그 꼴은 `ux.md` 3의 "쓰는 곳"에 있다(`ValueUnknownToThisVersion`과 같다): 두 언어의 치환 이름이 다른 꼴(`{경로}` / `{path}`)은 `Phrase`가 받지 않는다. 시험: `tests/language/`의 `each_word_in_both_ux_tables_has_its_declared_translation`(그대로)과 `no_table_of_words_stands_outside_the_two_compared_tables`.
 - **CSV 초안의 낱말(꾸러미 CSVD 수정 회차 1, 판정 J114, ADR 0056).** `StatusWord`의 `CannotConvert` 다음에 `ux.md` 3 둘째 표(문구)의 한 행 넷을 그 차례로 더했다: `UnconvertedLine`(`변환 안 된 줄` / `Unconverted line`), `DraftUnconvertedLines`(`초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)`, `<n>`은 쓰는 쪽이 수로 바꾼다: `hbs_plan::scenario_csv::draft_label`), `AnotherRowOfTheSlot`(`슬롯의 다른 행` / `Another row of the slot`), `HoldingNotReleased`(`놓지 않은 보유` / `Holding not released`). 쓰는 곳은 `hbs_plan::scenario_csv::unconverted_label`, `draft_label`, 진단 `unconverted-line`의 글, `hbs convert --draft`의 요약 줄이다. 시험: `tests/language/`의 `each_word_in_both_ux_tables_has_its_declared_translation`(그대로).
@@ -940,3 +940,33 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
 - **모양 바뀜.** `ValueType`은 `#[non_exhaustive]`라서 이 크레이트 밖의 `match`는 깨지지 않는다(그들은 이미 와일드카드 갈래를 가진다). 이 크레이트 안의 빠짐없는 `match`는 `declaration` 하나이고 함께 고쳤다. P3-C1 뒤 이 갈래를 짓는 곳은 아직 없다(복호기와 결합은 `secret`을 모른다): 와일드카드 갈래가 이 갈래를 받는 자리는 P3-N1이 훑어 정하고 보고한다.
 - **시험.** `src/value.rs`의 단위 시험 `a_secret_is_declared_with_its_word`(낱말 `secret`, `Text`와 다른 타입).
 - **P3-N1(구현함).** 이 갈래를 짓는 곳: `hbs_catalog`의 복호기(동작, 세션, 스트림의 인자 `type = "secret"`)와 그룹 줄의 `param NAME secret`. 와일드카드 갈래가 이 갈래를 받는 자리를 훑은 결과: `hbs_catalog`의 공개 문법 `read_type_word`는 `secret`을 낱말로 받지 않는다(코드 명령과 드라이버 설정의 비밀은 P3-C2·C4). `hbs_plan`의 값 묶음은 `secret` 자리를 따로 본다(`$secret.` 참조, 민감한 이름, 그룹의 `secret` 인자만 받고 그 밖은 `secret-literal`), 완성은 그 자리에 `$secret.`만 낸다. `hbs_workspace`의 작성 칸, `hbs_view_command`의 값 편집은 다른 글 칸처럼 받는다: 그 줄이 든 계획은 단계 거부로 돌지 않는다.
+
+## UXR-C1 · 두 언어의 글과 원문 전용 문 (계약 변경 UXR-C1, ADR 0070)
+
+[ADR 0070](../adr/0070-ui-review-owner-answers-and-language-rule.md)의 이 크레이트 몫이다. 규칙의 원문은 [`ux.md`](../spec/ux.md) 13.1절이다. 「화면과 명령줄의 언어」가 적은 표면 가운데 한 글을 두 언어에 내는 문을 좁힌다. 문서만 고친 계약 변경이라 코드는 아직 앞 절의 표면이다. 표면을 바꾸는 꾸러미는 아래 「언제까지」에 있다.
+
+- **규칙.** 제품 코드가 지은 사람용 글은 영어 글과 한국어 글을 따로 지어 이 크레이트의 타입에 넣는다(`human_text!`, `human_format!`, `LocalizedText::render`, `Language::label`, `Phrase`, `StatusWord`). 한 글을 받아 두 언어에 그대로 내는 문은 원문 전용 문 하나다.
+- **원문 전용 문.**
+
+  ```rust
+  impl LocalizedText { pub fn raw(text: String) -> Self; }   // 두 언어의 글이 받은 글 그대로다. 이름은 UXR-C1이 정했다
+  ```
+
+  - **받는 것.** 제품 코드가 짓지 않고 밖에서 온 글이다: 운영체제의 글, 장비의 응답, 사용자와 팩이 쓴 글(프로젝트 파일의 이름과 값, 팩의 글, 팩의 프로세스가 낸 글), 제3자 해석기의 글, AI 에이전트가 보낸 글.
+  - **받지 않는 것.** 제품 코드의 글 리터럴과 `format!`으로 지은 글, 제품 타입의 `Display`와 `Debug` 글, 짝의 한쪽(영어 글이나 한국어 글 하나), 표준 라이브러리가 지은 글.
+  - **한계 동안 받는 것.** 이름 붙은 한계의 글이다: 엔진(`hbs_engine`)과 전송·rpc·링크의 크레이트가 지은, 아직 짝이 아닌 산문(`ux.md` 13.1절). 3단계 엔진 꾸러미 뒤의 언어 꾸러미가 그 글을 짝으로 바꾸면 이 줄은 없어진다. 그동안 그 글을 `raw`로 넘기는 자리는 이 절에 크레이트와 자리로 적는다. 처음 적는 것은 그 자리를 처음 만드는 물결 1의 언어 꾸러미다.
+  - **글을 고치지 않는다.** 다듬기(앞뒤 공백, 한 줄로 줄이기, 발췌)는 부르는 쪽이 그 글의 계약대로 먼저 한다.
+  - **표지는 보이는 쪽의 몫이다.** `raw`는 글만 나른다. 원문 표지(`원문` / `raw text`)는 그 글을 보이는 크레이트가 붙인다.
+- **같은 뜻의 다른 길도 쓰지 않는다.** 같은 글을 `english`와 `korean` 필드에 손으로 넣는 것, 언어를 읽지 않는 닫힘을 `render`에 주는 것, 두 틀에 같은 문장을 적는 것은 한 글 문과 같다. 원문이면 `raw`를 쓰고 제품의 글이면 두 언어로 짓는다. 두 언어에서 본래 같은 글은 이 줄이 막지 않는다: 철자, 수와 단위, 고유 이름, 키워드만으로 된 글(`ux.md` 0절).
+- **없어지는 문.** `LocalizedText::same`, `impl From<String> for LocalizedText`, `impl From<&str> for LocalizedText`, 진단의 `translation: None`.
+- **진단.** 제품이 지은 지적은 두 언어의 글을 늘 지닌다. 한 글만 지닌 지적은 그 글이 원문일 때뿐이다(제3자 해석기의 메시지를 그대로 실은 지적 같은 것). 그 구분은 타입이 지닌다: `translation`이 없다는 것으로 원문을 뜻하지 않는다. 그대로인 것은 셋이다: `Diagnostic::message_in(language)`이 그 언어의 글을 준다, 같음이 글을 견주지 않는다(9.2절), 번역은 전송과 기록의 필드에 들지 않는다. 글을 담는 필드의 모양은 이 문을 없애는 꾸러미가 정하고 2절과 9.2절에 적는다.
+- **다른 크레이트의 글 타입.** 셸의 한 줄 글 같은 다른 크레이트의 타입도 `ux.md` 13.1절의 같은 규칙을 따른다. 그 계약 문서는 물결 1의 화면 쪽 언어 꾸러미가 고친다.
+- **언제까지.** 없어지는 문은 그것을 쓰는 마지막 자리가 없어질 때 지운다. 이 계약이 병합된 뒤로 새 자리는 쓰지 않는다.
+
+  | 무엇 | 누가 |
+  |---|---|
+  | `raw`를 더한다. 화면 밖 N 크레이트에서 없어지는 문을 쓰는 자리를 짝이나 `raw`로 바꾼다: 드라이버 기술 파일과 템플릿의 진단, 팩 설치와 팩 명령, PC 저장소, 이미지와 디버거 배치, 명령줄 | 물결 1의 언어 꾸러미(N 쪽) |
+  | 화면 쪽(모델과 뷰)에 남은 자리를 바꾼다 | 물결 1의 언어 꾸러미(화면 쪽) |
+  | 3단계 엔진 꾸러미와 범위가 겹치는 크레이트(엔진, 전송, rpc, 링크)에 남은 자리를 바꾸고 문을 지운다. 그 크레이트에 자리가 남지 않았으면 물결 1의 꾸러미가 지운다 | 3단계 엔진 꾸러미 뒤의 언어 꾸러미 |
+
+- **시험(뒤 꾸러미의 몫).** 없어지는 문을 쓰는 자리를 세는 시험을 두고, 그 수가 손으로 적은 목록과 같게 한다(늘면 실패). 수용 항목 ACC-7.24다.
