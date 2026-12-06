@@ -1892,3 +1892,13 @@ pub mod version7 {                                 // hbs_record::version7
 | `fixtures/s15/record7/files.txt` | `hbs-digests 1` | 표 파일 `ramp.csv`와 아티팩트 손 파일 둘(`fixtures/s15/artifacts/trace.csv`, `dump.txt`)의 다이제스트 |
 
 **시험(이 판).** `src/version7.rs`의 `the_spellings_of_version_7_are_the_contracts`, `the_added_spellings_are_not_read_by_the_earlier_labels`(P3-N3이 철자를 옮기면 바뀐다), `the_record_version_cases_end_with_version_7`, `the_session_end_cases_keep_the_rule`(수정 회차 1: 「세션 끝」의 규칙을 시험 안에서 다시 지어 사례마다 견줌). 바이트의 틀은 `hbs_wire`의 `tests/record7`이 본다(멤버 차례, 결과마다 지니는 멤버, 값이 서지 않음). P3-N3의 시험: `v7.lines`의 줄마다의 왕복과 값, 판 1~6 기록 속 판 7 줄의 `Misplaced`, 위 접기 규칙 1~6, 머리의 판.
+
+## 계약 변경 UXR-C4: 기록은 바뀌지 않는다 (ADR 0072)
+
+UI/UX 리뷰 물결 3은 기록의 줄과 멤버를 더하지 않는다. `RECORD_VERSION`과 읽는 판의 목록, 기준 기록의 바이트는 그대로다. 새 화면이 기대는 기록의 사실만 적는다.
+
+- **수동 읽기의 값.** 원천은 지금의 `read` 사건이다: `step` 없는 `read`의 `cause` `manual`과 그 `values`(「수동 조작 기록」). 전송의 수동 결과가 싣는 `readings`(`hbs_wire.md`의 「UXR-C4」)는 엔진이 그 사건에 쓴 값의 사본이다. 둘이 다르면 기록이 맞다. 모니터의 수동 결과 줄은 그 사건 번호를 함께 보인다.
+- **멈춘 까닭.** 멈춤의 들여다보기가 싣는 `stopped_by.verdicts`는 엔진이 기록에 쓴 `verdict` 줄의 멤버(`step`, `mode`, `verdict`, `reason`, `value`, `origin`, `evidence`, `clock`)의 사본이다. 5.2절의 표가 그 값의 뜻이다.
+- **이름의 값.** 멈춤의 `bindings`는 엔진의 슬롯 상태이고 기록의 줄이 아니다. 그 이름의 증거(읽기, 구간, 시계, 원천 멤버 `reading`·`command`·`from`)는 지금처럼 `let` 줄에 있다.
+- **기록 걷기.** 걷기를 판정 행에서 여는 자리는 그 `verdict` 줄의 `step`이다. 걷기는 기록이 가진 위치만 따른다(지금과 같다).
+- **기록에 쓰지 않는 것.** 중단점의 켬·끔과 저장, 닫은 대화, 검토의 선택, 기록 걷기의 열림과 닫힘은 화면의 상태다. 허가를 거둔 것과 적합성 시험의 수준은 PC 저장소의 것이고 실행 기록에 줄이 없다(무장한 실행의 머리가 쓴 허가를 적는 것은 지금 그대로다).

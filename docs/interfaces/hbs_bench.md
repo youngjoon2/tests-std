@@ -1771,3 +1771,47 @@ TOML 1.0이고 `[driver.test_peer]` 아래다. 모르는 키는 `key-unknown`, 3
 ## 꾸러미 UXR-L3: 지적의 두 언어
 
 벤치와 DUT 프로필 복호의 지적(`read.rs`의 `Findings::add`, `add_words`)은 `Diagnostic::paired`로 짓는다(`hbs_schema.md`의 「UXR-L3」): `message`가 영어, `translation`이 한국어다. 앞에는 `message`에 한국어, `translation`에 영어를 두었다(UXR-L1 보고의 「`Findings`는 한국어를 `message`에 둔다」). 글은 같다.
+
+## 계약 변경 UXR-C4: 벤치 설정 마법사가 쓰는 두 층 (ADR 0072의 결정 1)
+
+벤치 설정 마법사가 벤치를 공용 층(`schema = 2`)과 로컬 층으로 쓴다([ADR 0072](../adr/0072-ui-review-wave-3.md), [ADR 0057](../adr/0057-local-bench-layer.md)). 이 크레이트의 표면과 복호의 규칙(19절, 33절)은 바뀌지 않는다. 글을 짓는 것은 `hbs_workspace`의 쓰기 함수(`BenchSetup::compose`)이고, 이 절은 그 글이 이 크레이트의 복호에 대해 지킬 성질과 손 기준의 내용을 적는다.
+
+- **상태.** 계약만이다. 구현은 ADR 0072의 묶음 H다. 그때까지 마법사는 앞처럼 `schema = 1`의 한 파일을 쓴다(`fixtures/s9/bench_wizard/`).
+
+### 층마다 쓰는 키
+
+| 키 | 공용 층 `<이름>.bench.toml` | 로컬 층 `<이름>.bench.local.toml` |
+|---|---|---|
+| `schema` | `2` | `1` |
+| 이름 | `name = "<이름>"` | `bench = "<이름>"` |
+| `[device.<장비>]`의 `driver` | 쓴다 | 쓰지 않는다(33.2절: `local-key-not-allowed`) |
+| `[device.<장비>]`의 `address` | 쓰지 않는다 | 쓴다 |
+| `[device.<장비>]`의 `expect` | 쓰지 않는다 | 사람이 기대 신원을 적은 장비에만 쓴다. 적지 않았으면 키가 없다(빈 표 `{}`를 쓰지 않는다: 33.2절에서 그것은 공용 층의 기대를 지운다는 선언이다) |
+| `[wiring]` | 쓴다 | 쓰지 않는다 |
+| `unit`, `settings` | 마법사가 쓰지 않는다(지금과 같다). 사람은 벤치 쪽의 폼과 「이 PC」 구역에서 적는다 | |
+
+### 쓴 글이 지킬 성질
+
+1. 공용 층의 글은 `decode_bench`가 판 2로 진단 없이 읽고, 어느 장비에도 `address`와 `expect`가 없다(`Device::address`가 `None`).
+2. 로컬 층의 글은 `decode_bench_local`이 진단 없이 읽고 `bench`가 공용 층의 `name`과 같다. 장비는 공용 층이 선언한 것뿐이다.
+3. `layer_bench`로 합친 값에서 마법사가 쓴 주소와 기대 신원의 층이 모두 `Local`이다.
+4. 두 글은 화면 언어와 상관없다(ADR 0037의 A.5). 같은 입력은 같은 바이트다.
+5. 마법사의 미리 보기가 보인 글과 저장한 바이트가 같다(`ux.md` 2.3절).
+
+### 있는 벤치에 더하기
+
+- 편집안은 건드린 줄만 바꾼다(무손실 편집): 공용 층에 `[device.<새 장비>]`와 그 `driver` 줄, `[wiring]`에 새 역할의 줄. 로컬 층에 `[device.<새 장비>]`와 `address`(그리고 적었으면 `expect`). 로컬 층 파일이 없으면 `schema = 1`과 `bench`로 시작하는 새 파일이다. 있는 장비, 있는 배선, 주석, 줄의 차례는 바이트가 그대로다.
+- 공용 층이 판 1이면 편집안에 `schema` 값을 `2`로 바꾸는 한 줄이 든다. 판 1의 있는 장비의 `address`는 공용 층에 그대로 남는다: 판 2에서 그 키는 선택이라 유효하고, 로컬 층이 그 키를 쓰면 로컬 층이 이긴다(33.3절).
+- 이미 있는 장비 이름과 이미 배선된 역할은 편집안을 짓기 전에 거부한다(20절: 배선에는 덮어쓰기가 없다). 고친 두 글은 위 성질 1~3 가운데 새 장비에 대한 것을 지킨다.
+
+### 손 기준 (구현 꾸러미가 쓴다)
+
+이 꾸러미는 fixture를 두지 않는다. 구현 꾸러미가 아래 내용을 손으로 쓴다(`fixtures/s16/bench_wizard/`). 값은 지금 손 기준(`fixtures/s9/bench_wizard/`)의 가짜 값이다.
+
+- `new/desk.bench.toml`: `schema = 2`, `name = "desk"`, `[device.fan]`의 `driver = "demo.fan_ascii"`, `[wiring]`의 `cooler = "fan"`. 주소와 기대 신원이 없다.
+- `new/desk.bench.local.toml`: `schema = 1`, `bench = "desk"`, `[device.fan]`의 `address = "serial:usb=FFFF:0001:EXAMPLE0001"`과 `expect = { serial = "EXAMPLE_APPROVED" }`.
+- `new/board.dut.toml`: 지금 손 기준과 같은 바이트다(DUT 프로필의 글은 바뀌지 않는다).
+- `new/no-expect/`: 기대 신원을 적지 않은 같은 입력의 두 글. 로컬 층에 `expect` 키가 없다.
+- `add/before/`와 `add/after/`: 판 1의 벤치(주석과 있는 장비 하나)와 그 로컬 층 없음에서, 장비 하나를 더한 뒤의 공용 층(`schema = 2`, 있는 장비의 줄과 주석은 그대로, 새 장비와 배선 줄)과 새 로컬 층. 그리고 판 2와 로컬 층이 있는 벤치에 더한 한 벌.
+- `layered.cases`: 위 글들을 합친 값과 층의 기대(`fixtures/s11/bench_layers/layered.cases`와 같은 줄 꼴).
+- 시험: 이 크레이트의 `tests/local_layers`가 손 글을 복호해 성질 1~3을 보고, 쓰는 쪽(`hbs_workspace`, `hbs_view_bench`)의 시험이 쓴 바이트를 손 글과 견준다. 옛 손 기준 `fixtures/s9/bench_wizard/desk.bench.toml`은 그 변경에서 없어지거나 판 1 벤치의 입력으로 남는다(구현 꾸러미가 정하고 보고한다).
