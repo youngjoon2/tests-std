@@ -450,8 +450,10 @@ pub(crate) fn channel_error_in(lang: Language, error: &ChannelError) -> String {
     }
 }
 
-/// The words of a channel's end in `lang`, as the conversation's panel says them.
-fn channel_end_in(lang: Language, end: &ChannelEnd) -> String {
+/// The words of a channel's end in `lang`, as the conversation's panel says them (package
+/// UXR-FIN2: the panel's line under its head reads these, the system's text of a failed pipe
+/// after the operating system's raw marker).
+pub fn channel_end_in(lang: Language, end: &ChannelEnd) -> String {
     let closed = lang.label("channel closed", "통로가 닫힘");
     match end {
         ChannelEnd::Closed => closed.to_owned(),

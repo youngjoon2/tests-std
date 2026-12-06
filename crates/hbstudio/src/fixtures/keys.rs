@@ -153,17 +153,6 @@ pub const FREE: [&str; 118] = [
     "hbstudio.file.reload",
 ];
 
-/// The commands of 12.5 that the wave's later packages register (group E: `ux.md` 7.1
-/// 「물결 2의 기본 묶음」): the catalog declares them and their keys are bound, and until their
-/// package registers them the palette has no row of them and their keys run nothing. Package
-/// UXR-NAV registered the eight of group C, package UXR-WORK the maximize, the three moves, the
-/// reopen and the reload; the tab switcher and the close of the other tabs are not yet.
-pub const NOT_YET_REGISTERED: [&str; 3] = [
-    "shell.tab.switcher",
-    "shell.tab.switcher_back",
-    "shell.tab.close_others",
-];
-
 /// The commands of 12.2 that show another action's key, with that action ("보이는 키").
 pub const SHOWS_KEY_OF: [(&str, &str); 15] = [
     ("hbstudio.bench.safe", "shell.safety.make_safe"),

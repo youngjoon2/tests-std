@@ -620,7 +620,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | 6.1절의 안전화가 지령되었다고 확인하지 못한 연 채널 | `hbs: 끝 상태 <역할> 채널 <채널>: 알 수 없음` (ux.md 3절의 채널의 끝 상태. 기록에 들지 않는다) | `hbs: end state of {role} channel {channel}: Unknown` |
 | 받은 `Message`(묶음 A 밖) | `hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: <원문의 앞 512바이트를 UTF-8로 읽은 글>` | `hbs: unrecognized simulator message: <excerpt>` |
 | 엔진이 돌지 않는 동안(시작 전, `Finished(Completed)` 뒤의 닫기) 받은 `device.event` 가운데 21.3절의 1~3을 지나지 못한 것이 있음. 세션의 끝(6.6절의 4 뒤) | `hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: <까닭마다 "<까닭> <n>개">`. `<까닭>`은 검사의 차례로 `읽히지 않는 메시지`(1), `모르는 구독의 메시지`(2), `credit 없이 보낸 메시지`(3)이고 `, `로 잇는다. 0개인 까닭은 쓰지 않는다. 기록에 들지 않는다(21.9절의 5, S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C7) | `hbs: discarded device.event received while the engine was idle: <counts>` |
-| 어댑터의 요청에 답하는 `unsupported`가 연결이 살아 있는데 쓰기 전에 거절됨(`Closed`가 아닌 거절). 세션의 끝(6.6절의 4 뒤) | `hbs: 어댑터의 요청 <n>개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다` (21.9절의 6, S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C12) | `hbs: could not send unsupported responses to {count} adapter requests: refused before write` |
+| 어댑터의 요청에 답하는 `unsupported`가 연결이 살아 있는데 쓰기 전에 거절됨(`Closed`가 아닌 거절). 세션의 끝(6.6절의 4 뒤) | `hbs: 어댑터의 요청 <n>개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다` (21.9절의 6, S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C12) | `hbs: could not send unsupported responses to {count} adapter {noun}: refused before write`(`{noun}`은 1이면 `request`, 아니면 `requests`. 꾸러미 UXR-FIN2) |
 | `Event::Fault(오류)` | `hbs: 시뮬레이터의 줄을 읽지 못했다: <오류의 글>` | `hbs: could not read simulator line: <detail>` |
 | `Event::Dropped(count)` | `hbs: 시뮬레이터의 메시지 <messages>개와 형식 위반 <faults>개를 버렸다` | `hbs: discarded <messages> simulator messages and <faults> protocol faults` |
 | `Event::StderrDropped(loss)` | `hbs: 시뮬레이터의 stderr <bytes>바이트를 버렸다` | `hbs: discarded <bytes> simulator stderr bytes` |
@@ -3086,3 +3086,8 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 ## 꾸러미 UXR-FIN: 언어 원본 시험의 손 목록
 
 - `tests/language_sources/`: `BARE_SYSTEM_TEXT_PLACES`를 지우고 `the_systems_text_is_never_bare`로 바꿨다(지운 표지 없는 이름을 어느 크레이트도 `document_words::`로 부르지 않고, `document_words.rs`가 그 이름이나 `SystemWords`를 정의하지 않는다). `WRITES_MARKERS`와 `the_markers_written_out_are_the_declared_words`를 지웠다(`hbs_transport`가 선언을 읽는다). `only_the_listed_crates_make_findings_by_their_fields`와 손 목록 `FIELD_BOUND_TESTS`(`hbs_bench`, `hbs_catalog`, `hbs_plan`, `hbs_script`)를 더했다.
+
+## 꾸러미 UXR-FIN2: 언어 원본 시험
+
+- `tests/language_sources/`에서 지적을 필드로 짓는 크레이트의 손 목록 `FIELD_BOUND_TESTS`와 그 시험 둘(`only_the_listed_crates_make_findings_by_their_fields`, `product_code_makes_findings_only_in_both_languages`), 검사 함수 `findings_by_fields`, 한 글 문의 글 `translation: None`을 지웠다: 지적의 글이 비공개라 컴파일이 막는다(`hbs_schema.md`의 「꾸러미 UXR-FIN2」).
+- 단수 검사(`the_english_templates_say_one_in_the_singular`, ACC-7.27)는 수 뒤의 첫 낱말만 보았기에 `{left} test files`(1에서 `1 test files`)를 놓쳤다: `test`는 복수가 아니었다. 이제 수 뒤의 낱말이 문법 낱말(`FUNCTION_WORDS`)도 동사(`NOT_PLURAL`)도 복수도 아니고 그 다음 낱말이 복수면 그 둘을 수의 명사로 본다(`1 test files`). 새로 잡힌 자리: 「찾기」 패널(고침), `hbs_cli` `text.rs`의 `unanswered`(`{count} adapter {noun}`, 1이면 `request`), `hbs_runs` `load.rs`(`Record declares attachment lines: {count}, read {}`), `hbstudio`의 알림 두 자리(고침), 1이 아닌 넷(`PLURAL_KEPT`: `hbs_cli` `bench/mod.rs` 둘, `hbs_plan` `record_lines.rs`, `hbs_simhost` `session.rs`)과 범위 밖의 결함 하나(`hbs_transport` `words.rs`의 `{stop} stop bits`, 1이면 `1 stop bits`, 주도 세션에 알림)를 `PLURAL_KEPT`에 이유와 함께 둔다.

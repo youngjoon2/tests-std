@@ -845,14 +845,17 @@ impl Assembly {
         let placeholder = |lang: UiLanguage| {
             hbs_ui::ui_format!(
                 lang,
-                "Ln {line}, Col {column} · Lines: {total}",
+                "Line {line}, column {column} · Lines: {total}",
                 "{line}줄, {column}칸 · 전체 {total}줄"
             )
         };
         let (Some(finder), Some(placeholder), Some(empty)) = (
             finder_id(LINE_FINDER),
             both(placeholder),
-            OneLine::bilingual("Type a line, or line:column", "줄 번호, 또는 줄:칸을 적음"),
+            OneLine::bilingual(
+                "Type a line, or line:column",
+                "줄 번호, 또는 줄:칸을 적으세요",
+            ),
         ) else {
             return;
         };
@@ -1186,7 +1189,12 @@ fn test_items(
                 let tags = match &test.tags {
                     hbs_workspace::Tags::Known(tags) => tags.join(" "),
                     hbs_workspace::Tags::Unknown => {
-                        lang.label("tags unknown", "태그 알 수 없음").to_owned()
+                        // The explorer's words (`ux.md` 2.1.3, package UXR-FIN2: one form).
+                        lang.label(
+                            "Could not read tags",
+                            hbs_view_explorer::EXPLORER_TAGS_UNKNOWN,
+                        )
+                        .to_owned()
                     }
                 };
                 let head = if tags.is_empty() {

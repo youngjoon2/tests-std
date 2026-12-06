@@ -7,6 +7,7 @@
 //! frozen stage-1 reference, and the module `diag` keeps checking it as data
 //! (`fixtures/README.md` addendum 5, S2-C decisions 52).
 
+use hbs_schema::language::Language;
 use hbs_schema::{Diagnostic, DiagnosticData};
 use hbs_script::fixtures::{
     ERRORS_BOOT_SCRIPT_DIAG, ERRORS_CYCLE_SCRIPT_DIAG, S2_DIAG_CASES, TEXT_ERRORS_BOOT,
@@ -70,7 +71,11 @@ fn the_error_corpus_gives_the_lines_of_the_syntax_and_structure_layers() {
 fn every_finding_of_the_corpus_has_a_message_and_no_data() {
     for case in S2_DIAG_CASES {
         for finding in parse(&document_lf(case.text)).diagnostics {
-            assert!(!finding.message.is_empty(), "{}: {finding:?}", case.name);
+            assert!(
+                !finding.message_in(Language::English).is_empty(),
+                "{}: {finding:?}",
+                case.name
+            );
             assert_eq!(finding.data, DiagnosticData::None, "{}", case.name);
         }
     }

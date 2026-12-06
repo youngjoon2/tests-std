@@ -633,6 +633,73 @@ mod tests {
         );
     }
 
+    /// Package UXR-FIN2 (contract tidy UXR-C3 6, the right button's path of a list that allows a
+    /// menu, `ux.md` 2.1.3 「행의 동작과 문맥 메뉴」): the right button on a row selects it and asks
+    /// for its menu; the owner's entries open, an off entry cannot be chosen and Enter on the
+    /// active one sends its choice with the row; Shift+F10 asks for the selected row's menu.
+    /// Catches a right press that leaves the selection where it was or asks for another row, a
+    /// choice sent without its row, and a list that asks nothing from the key.
+    #[gpui::test]
+    fn the_right_button_selects_the_row_and_asks_for_its_menu(cx: &mut TestAppContext) {
+        let (view, cx) = add_list(4, cx);
+        view.update(cx, |list, cx| list.allow_menu(cx));
+        cx.run_until_parked();
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let chosen = Rc::new(RefCell::new(Vec::new()));
+        let (into_asked, into_chosen) = (asked.clone(), chosen.clone());
+        let _watch = cx.update(|_, cx| {
+            [
+                cx.subscribe(&view, move |_, e: &ListMenuRequested, _| {
+                    into_asked.borrow_mut().push(*e)
+                }),
+                cx.subscribe(&view, move |_, e: &ListMenuChosen, _| {
+                    into_chosen.borrow_mut().push(*e)
+                }),
+            ]
+        });
+        let row = view.read_with(cx, |list, _| {
+            list.frame()
+                .painted
+                .iter()
+                .find(|(index, _)| *index == 2)
+                .expect("row 2 is painted")
+                .1
+        });
+        cx.simulate_event(gpui::MouseDownEvent {
+            position: row.center(),
+            modifiers: gpui::Modifiers::none(),
+            button: gpui::MouseButton::Right,
+            click_count: 1,
+            first_mouse: false,
+        });
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |list, _| list.selected()), Some(2));
+        assert_eq!(*asked.borrow(), [ListMenuRequested { index: 2 }]);
+        let entries = vec![
+            crate::menu::MenuEntry::new("꺼진 항목")
+                .disabled("쓸 수 없음(이유)")
+                .expect("one line"),
+            crate::menu::MenuEntry::new("열기"),
+        ];
+        cx.update(|window, cx| view.update(cx, |list, cx| list.open_menu(entries, window, cx)));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        assert_eq!(*chosen.borrow(), [ListMenuChosen { index: 2, entry: 1 }]);
+        view.update(cx, |list, cx| list.select(0, cx).expect("valid row"));
+        cx.update(|window, cx| {
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx)
+        });
+        cx.simulate_keystrokes("shift-f10");
+        assert_eq!(
+            *asked.borrow(),
+            [
+                ListMenuRequested { index: 2 },
+                ListMenuRequested { index: 0 }
+            ]
+        );
+    }
+
     #[gpui::test]
     fn one_and_fifty_thousand_rows_construct_only_viewport_plus_measurements(
         cx: &mut TestAppContext,

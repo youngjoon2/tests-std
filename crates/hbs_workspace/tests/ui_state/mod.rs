@@ -134,9 +134,10 @@ fn names(folder: &Path) -> Vec<String> {
         .collect()
 }
 
-/// A version-1 file loads as the state it holds and stays where it is, as it was.
+/// A file of the current version (2, package UXR-WORK) loads as the state it holds and stays
+/// where it is, as it was. (Named for version 1 before; package UXR-FIN2 gave it its version.)
 #[gpui::test]
-fn a_version_1_file_is_loaded(cx: &mut TestAppContext) {
+fn a_version_2_file_is_loaded(cx: &mut TestAppContext) {
     let scratch = Scratch::new("ws2-ui-v1");
     let folders = app_folders(&scratch);
     fs::write(file(&folders), V2).unwrap();

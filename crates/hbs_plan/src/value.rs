@@ -728,7 +728,7 @@ impl Binder<'_> {
             PlanKind::ValueType
         };
         let mut diagnostic = finding(kind, found.range, DiagnosticData::None);
-        diagnostic.message.clone_from(&found.message);
+        diagnostic.reword(found.words().clone());
         self.findings.push(file, diagnostic);
     }
 }

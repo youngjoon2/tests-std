@@ -116,6 +116,16 @@ const PLURAL_KEPT: &[(&str, &str, &str)] = &[
         "the value is the transfer's label (`sent`, a name), no count",
     ),
     (
+        "hbs_cli/src/bench/mod.rs",
+        "{label} identity differences",
+        "the value is the transfer's label, no count",
+    ),
+    (
+        "hbs_cli/src/bench/mod.rs",
+        "{label} control lines",
+        "the value is the transfer's label, no count",
+    ),
+    (
         "hbs_cli/src/diagnostic.rs",
         "the {valid_up_to} bytes before the first invalid one",
         "the message of an `unreachable!` defect, never shown",
@@ -136,6 +146,11 @@ const PLURAL_KEPT: &[(&str, &str, &str)] = &[
         "said only when the count is above the attachment's line limit",
     ),
     (
+        "hbs_plan/src/record_lines.rs",
+        "writes at least {lines} record lines",
+        "said only when the count is above the record's line limit",
+    ),
+    (
         "hbs_plan/src/message.rs",
         "This test lists {count} profiles on line {line}.",
         "said only of a test line that lists several profiles",
@@ -144,6 +159,18 @@ const PLURAL_KEPT: &[(&str, &str, &str)] = &[
         "hbs_simhost/src/session.rs",
         "names {count} channels; a simulated device has one",
         "said only when the count is not one",
+    ),
+    (
+        "hbs_simhost/src/session.rs",
+        "a refused {method} produced events",
+        "the value is a method's name and `produced` its verb, no count",
+    ),
+    (
+        "hbs_transport/src/words.rs",
+        "{data_bits} data bits cannot take {stop} stop bits",
+        "data bits are 5 to 8, never 1; `{stop} stop bits` says `1 stop bits` at 1, a fault this \
+         check found when it learned the noun before the counted one (package UXR-FIN2) in a crate \
+         outside that package's paths: reported to the lead",
     ),
     (
         "hbstudio/src/assembly_operate.rs",
@@ -219,10 +246,32 @@ fn noun_after(template: &str, end: usize) -> Option<(Option<&str>, &str)> {
         let after = rest[first.len()..].strip_prefix(' ')?;
         let noun = &after[..word(after)];
         (!noun.is_empty()).then_some((Some(first), noun))
+    } else if first.is_empty() {
+        None
     } else {
-        (!first.is_empty()).then_some((None, first))
+        // A noun before the counted noun (`{left} test files`, package UXR-FIN2: the check took
+        // only the first word, `test`, and so let `1 test files` pass): the counted noun is the
+        // plural after it. A word of grammar before a plural is no such noun.
+        let compound = (!plural(first)
+            && !NOT_PLURAL.contains(&first)
+            && !FUNCTION_WORDS.contains(&first))
+        .then(|| rest[first.len()..].strip_prefix(' '))
+        .flatten()
+        .map(|after| (&after[..word(after)], after))
+        .filter(|(second, after)| plural(second) && !after[second.len()..].starts_with('='));
+        Some(match compound {
+            Some((second, _)) => (Some(first), second),
+            None => (None, first),
+        })
     }
 }
+
+/// Words of grammar that can follow a value before a plural noun and are no noun of it
+/// (`{n} of entries`, `{path} and files`).
+const FUNCTION_WORDS: &[&str] = &[
+    "a", "an", "and", "are", "as", "at", "be", "been", "by", "for", "from", "had", "have", "in",
+    "into", "is", "no", "not", "of", "on", "or", "per", "than", "the", "to", "was", "were", "with",
+];
 
 /// A plural noun: an `s` at its end that is not `ss`, and not a listed verb or unit. A key
 /// written before `=` (`needs={}`) is a word of the text, not a noun after a count (see
@@ -290,7 +339,8 @@ fn singular_written(texts: &[String], one_plural: &str) -> bool {
 /// noun pair of `hbs_ui::english_noun`) chooses by the count; the rest are in `PLURAL_KEPT` with
 /// why.
 /// Catches: `{n} entries` put back in the explorer's suite row (`1 entries`), `{} types ·
-/// {} drivers` in the pack manager, `{n} records marked` in the results history.
+/// {} drivers` in the pack manager, `{n} records marked` in the results history, and a noun
+/// before the counted one, `{left} test files not searched` put back in the 「찾기」 panel.
 #[test]
 fn the_english_templates_say_one_in_the_singular() {
     let mut faults = Vec::new();
@@ -374,6 +424,16 @@ fn the_grammar_checks_find_their_faults_in_hand_made_lines() {
         ["1 more files"]
     );
     assert_eq!(plural_after_one("{n} {noun}"), Vec::<String>::new());
+    // A noun before the counted one (package UXR-FIN2), and a word of grammar that is none.
+    assert_eq!(
+        plural_after_one("{left} test files not searched"),
+        ["1 test files"]
+    );
+    assert_eq!(plural_after_one("{n} of entries"), Vec::<String>::new());
+    assert!(singular_written(
+        &["1 test file".to_owned()],
+        "1 test files"
+    ));
     assert_eq!(
         plural_after_one("Too large: {size} bytes, limit {limit} bytes"),
         Vec::<String>::new()

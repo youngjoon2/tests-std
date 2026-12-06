@@ -295,19 +295,23 @@ fn every_later_form_the_parser_types_is_bound_and_only_a_code_command_is_not_sup
     });
     let expected: Vec<Diagnostic> = FOUND
         .iter()
-        .map(|(line, text, kind)| Diagnostic {
-            // A kind of section 6 has the severity of its table; `energize-unset` its own.
-            severity: if *kind == PlanKind::EnergizeUnset {
-                kind.severity()
-            } else {
-                severity(*kind)
-            },
-            layer: Layer::Binding,
-            kind: DiagnosticKind(kind.as_str()),
-            range: token("handover", &document, *line, text, 1),
-            message: String::new(),
-            translation: None,
-            data: DiagnosticData::None,
+        .map(|(line, text, kind)| {
+            Diagnostic::paired(
+                // A kind of section 6 has the severity of its table; `energize-unset` its own.
+                if *kind == PlanKind::EnergizeUnset {
+                    kind.severity()
+                } else {
+                    severity(*kind)
+                },
+                Layer::Binding,
+                DiagnosticKind(kind.as_str()),
+                token("handover", &document, *line, text, 1),
+                hbs_schema::language::LocalizedText {
+                    english: String::new(),
+                    korean: String::new(),
+                },
+                DiagnosticData::None,
+            )
         })
         .collect();
     assert_eq!(plan.diagnostics(), expected.as_slice());

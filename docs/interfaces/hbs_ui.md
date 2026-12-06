@@ -3411,3 +3411,7 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 - **`DocumentEditor::refresh_run_mark_tooltip(cx)`.** 포인터가 실행 표지 위에 있으면 그 행의 글을 주인에게 다시 묻고, 글이 바뀌었으면 바꾸고 다시 그린다. 포인터가 표지 위에 없으면 묻지 않는다. 열린 툴팁은 편집기의 지금 글을 따른다: 툴팁 뷰가 편집기를 지켜보다 글이 바뀌면 새 글을 보인다(검토 UXR-RUN2 F2: 처음 한 번만 물어 옛 판단을 보이던 것).
 - **견본.** `examples/gallery/table.rs`의 크기 칸은 `{n}바이트`다(`{n} B`가 아니다).
 - **시험.** `tests/editor/frame.rs`의 `a_run_markers_tooltip_follows_the_owners_refreshed_words`.
+
+## 꾸러미 UXR-FIN2: 목록의 오른쪽 단추 시험
+
+- 시험 없던 갈래(계약 정리 UXR-C3의 6): `src/list.rs`의 `the_right_button_selects_the_row_and_asks_for_its_menu`(메뉴를 허락한 `VirtualList`에서 오른쪽 단추가 행을 고르고 그 행의 메뉴를 청함, 꺼진 항목은 고를 수 없고 `Enter`가 행과 함께 고름을 보냄, `Shift+F10`이 고른 행의 메뉴를 청함). 동작은 그대로다.

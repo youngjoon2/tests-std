@@ -525,6 +525,55 @@ fn the_banned_list_has_one_entry_per_glossary_row() {
     }
 }
 
+/// Glossary 7.4 (contract tidy UXR-C3, package UXR-FIN2): `ONE_FORM` is the table 「한 꼴인
+/// 낱말」 row by row, in its order: the Korean word, its English (without the code marks), the
+/// Korean forms it does not take. Catches a row added to or changed in the glossary without
+/// `ONE_FORM`, and an entry of `ONE_FORM` whose row went away.
+#[test]
+fn the_one_form_list_is_the_glossarys_table() {
+    let glossary =
+        std::fs::read_to_string(crates_folder().join("..").join("docs/spec/glossary.md")).unwrap();
+    let start = glossary
+        .find("### 7.4 ")
+        .unwrap_or_else(|| panic!("glossary has no table 7.4"));
+    let rest = &glossary[start..];
+    let end = rest[4..]
+        .find(
+            "
+#",
+        )
+        .map_or(rest.len(), |end| end + 4);
+    let rows: Vec<(String, String, Vec<String>)> = rest[..end]
+        .lines()
+        .filter(|line| line.starts_with("| "))
+        .skip(1)
+        .map(|line| {
+            let cells: Vec<&str> = line
+                .trim_start_matches("| ")
+                .split(" | ")
+                .map(str::trim)
+                .collect();
+            (
+                cells[1].trim_matches('`').to_owned(),
+                cells[0].to_owned(),
+                cells[2].split(", ").map(str::to_owned).collect(),
+            )
+        })
+        .collect();
+    let listed: Vec<(String, String, Vec<String>)> = ONE_FORM
+        .iter()
+        .map(|(english, korean, other)| {
+            (
+                (*english).to_owned(),
+                (*korean).to_owned(),
+                other.iter().map(|form| (*form).to_owned()).collect(),
+            )
+        })
+        .collect();
+    assert!(!rows.is_empty(), "the table has rows");
+    assert_eq!(rows, listed);
+}
+
 /// The checks above see what they claim to see: each finds its fault in a hand-made source.
 /// Catches: a check that passes because it reads no pair, or that bans a kept form.
 #[test]

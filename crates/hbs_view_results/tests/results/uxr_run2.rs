@@ -147,6 +147,57 @@ fn a_verdict_row_says_its_meaning_and_what_it_compared(cx: &mut TestAppContext) 
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Contract tidy UXR-C3 (package UXR-FIN2, glossary chapter 3 「미평가(끝의 낱말)」): a line a
+/// person's stop cut says the meaning of the end's row under its words, in the window's
+/// language, never the earlier failure's. Catches a cut line with no meaning line, and one told
+/// it did not run because of a failure.
+#[gpui::test]
+fn a_line_an_end_cut_says_the_meaning_of_the_end_word(cx: &mut TestAppContext) {
+    let root = hbs_testkit::scratch_dir("results-uxr-fin2-cut");
+    let path = root.join("boot.hbt");
+    let text = numbered(40);
+    fs::write(&path, &text).unwrap();
+    let cut = Verdict::NotEvaluated(hbs_schema::NotEvaluatedReason::Stopped);
+    for lang in [KO, hbs_ui::UiLanguage::English] {
+        let model = match lang {
+            hbs_ui::UiLanguage::English => hbs_schema::language::Language::English,
+            hbs_ui::UiLanguage::Korean => hbs_schema::language::Language::Korean,
+        };
+        let meaning = format!(
+            "{}: {}",
+            hbs_runs::verdict_word_in(model, cut.kind()),
+            hbs_runs::verdict_meaning_in(model, cut).unwrap_or_else(|| panic!("no meaning"))
+        );
+        let (mut v, view, _) = crate::support::open_in(cx, lang);
+        show_quietly(&mut v, &view, record(&path, &text, cut));
+        let rows = drawn(&mut v, &view);
+        let line = fixtures::pass_results().result().tests[0].lines[0]
+            .step
+            .line;
+        let (index, _) = rows
+            .iter()
+            .find(|(_, label)| label.ends_with(&source_line(line)))
+            .unwrap_or_else(|| panic!("no row of line {line}: {rows:#?}"))
+            .clone();
+        let tooltip = v
+            .update(|_, cx| view.read(cx).record_tooltip(index))
+            .unwrap_or_else(|| panic!("no tooltip"));
+        assert!(
+            tooltip.ends_with(&format!(
+                "
+{meaning}"
+            )),
+            "{tooltip}"
+        );
+        assert!(
+            !tooltip.contains("앞의 실패 때문에") && !tooltip.contains("did not run because of"),
+            "{tooltip}"
+        );
+        drop(v);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// `ux.md` 7 「판정 행과 실패 훑기」 (ACC-7.36): with a failing line whose line is `사라짐` in the
 /// open document, the next failure selects the row, goes to no line and says `사라짐`; a line that
 /// is `같음` goes there. Catches a failure key that moves the caret to another line when the

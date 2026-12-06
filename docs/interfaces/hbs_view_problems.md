@@ -113,3 +113,7 @@
 ## 꾸러미 UXR-TEST: 행의 문맥 메뉴 (계약 변경 UXR-C2, ADR 0071의 결정 6)
 
 - 두 트리(열린 문서, 프로젝트)가 메뉴를 허락한다. `ProblemsView::row_menu(id, project)`: 진단 행은 `그 줄로 가기`, 다음 동작이 있는 층 요약 행은 `DUT 프로필 고르기`. 고르면 그 행의 활성(Enter)과 같다. 다른 행에는 메뉴가 없다.
+
+## 꾸러미 UXR-FIN2: 행의 문맥 메뉴 시험
+
+- 시험 없던 갈래(계약 정리 UXR-C3의 6): `tests/problems/uxr_fin2.rs`의 `a_finding_rows_menu_goes_to_its_line`(지적 행의 `Shift+F10`이 `그 줄로 가기`를 든 메뉴를 열고 고르면 행의 `Enter`처럼 그 범위로 감, 동작이 없는 파일 머리 행에는 메뉴가 없음). 동작은 그대로다.

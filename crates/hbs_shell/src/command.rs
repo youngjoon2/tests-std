@@ -74,6 +74,37 @@ pub const WORKBENCH_COMMANDS: [(&str, UiPhrase); 4] = [
         ),
     ),
 ];
+/// The id of the command that shows the tab switcher with the entry active before the active
+/// one first (`ctrl-tab`; package UXR-FIN2, ADR 0071 decision 5, `ux.md` 2.1.1 「탭 전환기와 탭
+/// 묶음 동작」).
+pub const COMMAND_TAB_SWITCHER: &str = "shell.tab.switcher";
+/// The id of the command that shows the tab switcher with the oldest entry first
+/// (`ctrl-shift-tab`).
+pub const COMMAND_TAB_SWITCHER_BACK: &str = "shell.tab.switcher_back";
+/// The id of the command that asks to close every document tab but the active one
+/// (`ctrl-shift-alt-t`).
+pub const COMMAND_TAB_CLOSE_OTHERS: &str = "shell.tab.close_others";
+/// The shell's commands of the tab switcher and the close of the other tabs (package UXR-FIN2)
+/// as `(id, title in both languages)`, in registration order. As the workbench's commands, the
+/// registrant registers them, each with [`crate::tab_availability`] as its check and
+/// `Shell::run_tab_command` as what it does; the shell owns what they do.
+pub const TAB_COMMANDS: [(&str, UiPhrase); 3] = [
+    (
+        COMMAND_TAB_SWITCHER,
+        UiPhrase::new("Tab: Tab switcher", "탭: 탭 전환기"),
+    ),
+    (
+        COMMAND_TAB_SWITCHER_BACK,
+        UiPhrase::new("Tab: Tab switcher (backward)", "탭: 탭 전환기(거꾸로)"),
+    ),
+    (
+        COMMAND_TAB_CLOSE_OTHERS,
+        UiPhrase::new("Tab: Close other tabs", "탭: 다른 탭 닫기"),
+    ),
+];
+/// The reason of the close of the other tabs while no document tab is active or no other one
+/// is open.
+pub const UNAVAILABLE_NO_TAB_TO_CLOSE: &str = "닫을 다른 탭 없음";
 /// The reason of a move to the region the panel is in.
 pub const UNAVAILABLE_SAME_REGION: &str = "이미 이 영역에 있음";
 /// The reason of a move while no movable panel has the focus.
@@ -123,6 +154,12 @@ pub struct CommandContext {
     pub movable_panel: Option<(SharedString, crate::Region)>,
     /// The maximized area (package UXR-WORK).
     pub maximized_area: Option<crate::Region>,
+    /// The entries of the center strip: the registered center panels and the document tabs
+    /// (package UXR-FIN2: the tab switcher needs two).
+    pub strip_entries: usize,
+    /// The open document tabs (package UXR-FIN2: the close of the other tabs needs one besides
+    /// the active one).
+    pub document_tabs: usize,
 }
 
 /// One line of text the palette can show: not empty, not only white space, and without a
@@ -185,6 +222,9 @@ impl OneLine {
     }
     pub(crate) fn no_other_tab() -> Self {
         Self::pair("no other tab", UNAVAILABLE_NO_OTHER_TAB)
+    }
+    pub(crate) fn no_tab_to_close() -> Self {
+        Self::pair("no other tab to close", UNAVAILABLE_NO_TAB_TO_CLOSE)
     }
     pub(crate) fn same_region() -> Self {
         Self::pair("already in this area", UNAVAILABLE_SAME_REGION)

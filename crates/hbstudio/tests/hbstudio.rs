@@ -111,3 +111,6 @@ mod uxr_run;
 mod uxr_test;
 // Package UXR-NAV: the navigation of `ux.md` 4.9 (ADR 0071 decision 3).
 mod uxr_nav;
+// Package UXR-FIN2: the run head drawn during the shell's update, the tab switcher, the rest of
+// wave 2.
+mod uxr_fin2;

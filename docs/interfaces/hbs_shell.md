@@ -656,9 +656,9 @@ impl Shell {
 | 닫을 때의 확인은 기본으로 시스템 대화상자다(§9.4) | 앱이 그린다(46.7) |
 | 앱을 닫을 때 묻지 않고 저장 안 된 버퍼를 다시 시작할 때 복원한다(§9.4) | 저장 안 된 글을 재시작 너머로 두지 않는다. 저장 안 된 탭이 있는 창을 닫을 때는 묻는다(2단계의 조립 계약) |
 | preview 탭(§9.5) | 없다 |
-| 탭 전환기(`ctrl-tab`), 번호로 고르기(`alt-1`~`alt-9`, `alt-0`), 위치 이력의 앞뒤(§9.3) | 없다 |
-| 탭 순서 바꾸기, 고정, 닫은 탭 다시 열기(§9.6) | 없다 |
-| 여러 탭을 한꺼번에 닫는 동작들(§9.2) | 없다. 탭은 하나씩 닫는다 |
+| 탭 전환기(`ctrl-tab`), 번호로 고르기(`alt-1`~`alt-9`, `alt-0`), 위치 이력의 앞뒤(§9.3) | 탭 전환기는 있다(꾸러미 UXR-FIN2, 아래 「꾸러미 UXR-FIN2」). 위치 이력은 조립이 한다(꾸러미 UXR-NAV). 번호로 고르기는 없다 |
+| 탭 순서 바꾸기, 고정, 닫은 탭 다시 열기(§9.6) | 닫은 탭 다시 열기는 조립이 한다(꾸러미 UXR-WORK). 순서 바꾸기와 고정은 없다 |
+| 여러 탭을 한꺼번에 닫는 동작들(§9.2) | 다른 탭 닫기 하나만 있다(꾸러미 UXR-FIN2). 그 밖은 없다 |
 | 다른 이름으로 저장(`ctrl-shift-s`), 모두 저장(`ctrl-k s`), 정리하지 않고 저장(`ctrl-k ctrl-shift-s`)(§9.4, §9.9) | 가져오지 않는다(계약 48이 정했다, 48.12) |
 | 창 닫기(`ctrl-shift-w`), 끝내기(`ctrl-q`)(§9.2, §9.9) | 키를 가져오지 않는다(48.12). 창 닫기는 팔레트의 명령, 끝내기는 앱 메뉴의 `종료`다(조립) |
 | 파일 찾기의 둘째 키 `ctrl-e`(§9.9) | 가져오지 않는다(48.12) |
@@ -2129,3 +2129,13 @@ ADR 0071 「결과」의 「안고 가는 것」의 배치 상태의 꼴이 이 
 ## 꾸러미 UXR-FIN: 상태 표시줄의 줄·열 항목
 
 - **`EDITOR_GO_TO_LINE`**(`hbstudio.editor.go_to_line`). 상태 표시줄의 줄·열 항목(`{줄}줄, {칸}칸` / `Ln {line}, Col {column}`)은 상태 표시줄 단추이고, 누르면 등록자의 이 명령을 그 키처럼 돌린다(`ux.md` 4.9 「줄로 가기」). 툴팁은 `줄로 가기` / `Go to line`이다. 디버그 선택자 `shell-status-caret`.
+
+## 꾸러미 UXR-FIN2: 탭 전환기와 다른 탭 닫기 (ADR 0071의 결정 5, `ux.md` 2.1.1 「탭 전환기와 탭 묶음 동작」)
+
+- **명령.** `TAB_COMMANDS`(`COMMAND_TAB_SWITCHER` `shell.tab.switcher` `탭: 탭 전환기`, `COMMAND_TAB_SWITCHER_BACK` `shell.tab.switcher_back` `탭: 탭 전환기(거꾸로)`, `COMMAND_TAB_CLOSE_OTHERS` `shell.tab.close_others` `탭: 다른 탭 닫기`)는 작업대 명령처럼 등록한 쪽이 등록한다(셸의 명령 넷 `SHELL_COMMANDS`와 팔레트 사례는 그대로). 가용성은 `tab_availability(id, &CommandContext) -> Option<Availability>`(다른 id는 `None`): 전환기 둘은 가운데 띠의 항목이 둘보다 적으면 `옮겨 갈 탭 없음`, 다른 탭 닫기는 활성 문서 탭이 없거나 다른 문서 탭이 없으면 `닫을 다른 탭 없음`(`UNAVAILABLE_NO_TAB_TO_CLOSE`). 실행은 `Shell::run_tab_command(id, window, cx) -> Result<(), ShellError>`(그때 다시 묻고 쓸 수 없으면 `Unavailable`, 겹침 층이 떠 있으면 `OverlayOpen`, 모르는 id는 `UnknownCommand`).
+- **`CommandContext`의 새 필드.** `strip_entries`(가운데 띠의 항목 수: 등록 가운데 패널과 문서 탭), `document_tabs`(열린 문서 탭 수). `Default`는 둘 다 0이다.
+- **탭 전환기.** 겹침 층의 키트 고르기 목록이다(`ShellOverlay::TabSwitcher`, `Shell::tab_switcher() -> Option<Entity<Picker>>`). 줄은 띠의 항목을 최근에 활성이던 차례로(활성이던 적이 없는 항목은 그 뒤에 띠의 차례로) 든다: 글은 띠의 글(문서 탭은 제목과 표지), 저장 안 된 탭은 오른쪽에 `저장 안 됨`(`hbs_ui::tabs::TAB_DIRTY_TOOLTIP`). 처음 활성 행은 바로 전에 활성이던 항목(거꾸로는 가장 오래된 항목)이다. 검색 칸의 자리 문구는 `탭 전환기` / `Tab switcher`, 일치가 없으면 `일치하는 탭 없음` / `No matching tabs`이고 글자로 거른다(`match_label`, 차례는 그대로). 떠 있는 동안 두 명령의 키(`Ctrl+Tab`, `Ctrl+Shift+Tab`)는 활성 행을 다음·이전으로 옮기고 끝에서 돈다(`command_key`가 먼저 본다). 위·아래, `Enter`, 누르기, `Escape`, 바깥 누르기는 고르기 목록의 것이다. 고른 항목은 층이 닫힌 뒤 활성이 되고 포커스를 받는다. 그동안 가운데는 바뀌지 않는다. `Ctrl`을 누른 채 연 전환기는 `Ctrl`을 뗄 때(뿌리의 `on_modifiers_changed`) 활성 행을 고른다. 팔레트로 연 전환기는 떼기로 고르지 않는다. 창 없는 시험이 `ModifiersChangedEvent`로 본다(`tests/switcher`).
+- **다른 탭 닫기.** 활성 문서 탭 밖의 문서 탭 전부. 저장 안 된 탭이 없으면 곧 닫는다. 있으면 창 닫기의 확인과 같은 글과 답(`CLOSE_WINDOW_TITLE`, `close_window_message_in`(저장 안 된 탭의 제목), `CLOSE_WINDOW_CHOICES`, 처음 포커스와 `Escape`는 `취소`)을 한 번 묻는다(`ShellOverlay::CloseOthersConfirm`, `confirmation()`이 그 확인을 준다). `취소`는 아무것도 바꾸지 않는다. `저장 안 함`은 그 탭들을 닫는다. `모두 저장`은 저장된 탭을 곧 닫고 저장 안 된 탭마다 `SaveRequested { then_close: false }`를 낸다: `report_saved`가 오고 그 탭이 깨끗하면 이 고침 뒤에 닫히고, `report_save_failed`가 오거나 그 사이에 다시 고쳐져 더러우면 열린 채 남는다(다시 묻지 않는다). 창은 닫히지 않는다.
+- **재진입(목표 1).** `Shell::command_refusals(id, cx) -> Option<[SharedString; 2]>`: `command_refusal`을 두 언어로, 한 번의 판단에서. 조립이 실행 패널 머리의 판단을 그릴 때가 아니라 바뀔 때 짓는 데 쓴다. 포커스가 영역에 들어와 `CommandContext`(포커스가 있는 패널, 영역)가 바뀌면 셸이 알린다(`cx.notify`).
+- **줄로 가기의 줄.** 찾기 줄의 영어는 `ux.md` 13.3의 꼴이다: `Line {n}, column {c}`, `Line {n}`(한국어 `{n}줄, {c}칸`, `{n}줄` 그대로). 상태 표시줄의 `Ln, Col`은 그대로다.
+- 시험: `tests/switcher/mod.rs`(가용성, 최근 차례와 두 키와 돌기와 `Ctrl` 떼기, 거꾸로와 위·아래와 `Enter`와 저장 안 된 표시, 팔레트로 연 전환기, 거절과 이유, 다른 탭 닫기의 세 답과 보고), `tests/palette`의 맥락에 새 필드. 조립의 `tests/uxr_fin2`(키와 Help 키 목록, 모두 저장이 디스크에 쓴 뒤 닫음).

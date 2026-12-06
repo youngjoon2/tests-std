@@ -8,6 +8,7 @@ use hbs_catalog::CatalogKind::{
     TwinNameUnknown, ValueType,
 };
 use hbs_schema::fixtures::TreeItem;
+use hbs_schema::language::Language;
 
 use crate::cases::{assert_found, found, header, inline, pair, supply, text, texts};
 use crate::diagnostics::{INPUT, LIMIT_KINDS, PER_CHANNEL, POLL, SETPOINT_FIELDS, STATE};
@@ -456,10 +457,10 @@ fn the_message_of_an_unknown_spelling_carries_the_text_as_written() {
     assert_eq!(decoded.diagnostics.len(), written.len());
     for (diagnostic, text) in decoded.diagnostics.iter().zip(written) {
         assert!(
-            diagnostic.message.contains(text),
+            diagnostic.message_in(Language::English).contains(text),
             "{}: {}",
             diagnostic.kind.0,
-            diagnostic.message
+            diagnostic.message_in(Language::English)
         );
     }
 }

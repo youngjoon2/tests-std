@@ -124,10 +124,14 @@ pub(super) enum Refused {
     Incomplete,
     /// The record holds no test to run again: `쓸 수 없음(다시 돌릴 테스트 없음)`.
     Nothing,
-    /// The last run was of several DUT profiles: this version runs again no series.
-    Series,
     /// The last run was a run suite's, whose entries select its tests.
     Suite,
+    /// The last run was of several DUT profiles and the workspace's target is the bench now: a
+    /// bench run takes one DUT profile (package UXR-FIN2), and nothing starts.
+    BenchSeries,
+    /// The last run was of several DUT profiles and the workspace has no target: none is
+    /// chosen for the person.
+    NoTarget,
     /// A name of a test to run again also selects a test that does not run again.
     Selects(Arc<str>),
     /// [마지막 실행 다시]'s own reason (another DUT profile or target, a run in progress).
@@ -144,15 +148,18 @@ impl Refused {
             Refused::Nothing => lang
                 .label("no test to run again", "다시 돌릴 테스트 없음")
                 .to_owned(),
-            Refused::Series => lang
+            Refused::BenchSeries => lang
                 .label(
-                    "a run of several DUT profiles is not run again here",
-                    "여러 DUT 프로필의 실행은 여기서 다시 돌리지 않음",
+                    "a bench run takes one DUT profile",
+                    "벤치 실행은 DUT 프로필 하나로 돈다",
                 )
+                .to_owned(),
+            Refused::NoTarget => lang
+                .label("no target selected", "대상을 고르지 않음")
                 .to_owned(),
             Refused::Suite => lang
                 .label(
-                    "A run suite's entries select its tests",
+                    "a run suite's entries select its tests",
                     "실행 묶음의 항목이 테스트를 고름",
                 )
                 .to_owned(),
@@ -187,8 +194,18 @@ fn indexed_tests(project: &ProjectState, path: &Path) -> Option<Vec<(Arc<str>, T
     )
 }
 
+/// What runs again: the failed tests of the last run, or of each DUT profile's run of a run of
+/// several profiles (package UXR-FIN2, contract change UXR-C2's [요구]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Rerun {
+    One(RerunPlan),
+    /// Each profile with what runs again of its own record, in the order the profiles ran; a
+    /// profile whose record holds nothing to run again is left out and does not run.
+    Profiles(Vec<(Arc<Path>, RerunPlan)>),
+}
+
 /// What runs again now, or why nothing can (`ux.md` 7 「꺼지는 이유」).
-pub(super) fn judge(models: &Models, parts: &WindowParts, cx: &App) -> Result<RerunPlan, Refused> {
+pub(super) fn judge(models: &Models, parts: &WindowParts, cx: &App) -> Result<Rerun, Refused> {
     if let Some(panel) = parts.run.borrow().clone()
         && let Some(words) = panel.read(cx).start_reason(cx)
     {
@@ -201,13 +218,62 @@ pub(super) fn judge(models: &Models, parts: &WindowParts, cx: &App) -> Result<Re
         .clone()
         .filter(|run| *run.request == *last)
         .ok_or(Refused::NoRecord)?;
-    if runs.series.as_ref().is_some_and(|s| s.profiles.len() > 1) && current.in_series {
-        return Err(Refused::Series);
-    }
     if runs.last_choices.suite.is_some() {
         return Err(Refused::Suite);
     }
-    let results = current
+    let project = models.project.read(cx).state();
+    let series = runs
+        .series
+        .as_ref()
+        .filter(|series| series.profiles.len() > 1 && current.in_series);
+    let rerun = match series {
+        // Each profile's record says what runs again of it (contract change UXR-C2): a profile
+        // whose record holds nothing to run again does not run; a record missing or cut says
+        // why nothing runs, as the run of one profile does.
+        Some(series) => {
+            // A run of several profiles is a simulation's only: never on the bench. Its profiles
+            // are its runs' (each run chooses its own), so the workspace's profile is not
+            // compared as [마지막 실행 다시] compares it; its target is.
+            match models.context.read(cx).snapshot().target {
+                Some(hbs_workspace::Target::Simulation) => {}
+                Some(hbs_workspace::Target::Bench) => return Err(Refused::BenchSeries),
+                None => return Err(Refused::NoTarget),
+            }
+            let mut plans = Vec::new();
+            for run in series.ended.iter() {
+                let profile = run
+                    .request
+                    .profile_chain
+                    .first()
+                    .map(|profile| profile.path.clone())
+                    .ok_or(Refused::NoRecord)?;
+                match plan_of_run(run, &project) {
+                    Ok(plan) => plans.push((profile, plan)),
+                    Err(Refused::Nothing) => {}
+                    Err(refused) => return Err(refused),
+                }
+            }
+            if plans.is_empty() {
+                return Err(Refused::Nothing);
+            }
+            Rerun::Profiles(plans)
+        }
+        None => {
+            let plan = plan_of_run(&current, &project)?;
+            if let Some(panel) = parts.run.borrow().clone()
+                && let Some(reason) = panel.read(cx).rerun_reason()
+            {
+                return Err(Refused::Rerun(reason.clone()));
+            }
+            Rerun::One(plan)
+        }
+    };
+    Ok(rerun)
+}
+
+/// What runs again of the record of `run` with the project's index now.
+fn plan_of_run(run: &hbs_runs::RunView, project: &ProjectState) -> Result<RerunPlan, Refused> {
+    let results = run
         .outcome
         .as_ref()
         .and_then(|outcome| outcome.results.as_ref().ok())
@@ -215,11 +281,10 @@ pub(super) fn judge(models: &Models, parts: &WindowParts, cx: &App) -> Result<Re
     if !results.result().complete {
         return Err(Refused::Incomplete);
     }
-    // The files of the last run, by the digest of the bytes it read.
-    let files: Vec<&hbs_runs::RunInputFile> = std::iter::once(&last.file)
-        .chain(runs.last_choices.more.iter().map(|more| &more.file))
+    // The files of the run, by the digest of the bytes it read.
+    let files: Vec<&hbs_runs::RunInputFile> = std::iter::once(&run.request.file)
+        .chain(run.choices.more.iter().map(|more| &more.file))
         .collect();
-    let project = models.project.read(cx).state();
     let header = results.header();
     // Each test of the record: its verdict and the file of the run that holds it.
     let recorded: Vec<Recorded> = hbs_runs::tests_of(results)
@@ -242,17 +307,11 @@ pub(super) fn judge(models: &Models, parts: &WindowParts, cx: &App) -> Result<Re
         .map(|file| {
             (
                 file.path.clone(),
-                indexed_tests(&project, &file.path).unwrap_or_default(),
+                indexed_tests(project, &file.path).unwrap_or_default(),
             )
         })
         .collect();
-    let plan = plan_of(&recorded, &now)?;
-    if let Some(panel) = parts.run.borrow().clone()
-        && let Some(reason) = panel.read(cx).rerun_reason()
-    {
-        return Err(Refused::Rerun(reason.clone()));
-    }
-    Ok(plan)
+    plan_of(&recorded, &now)
 }
 
 /// What runs again of the tests of a record (`recorded`: each one's verdict, the file of the run
@@ -372,20 +431,52 @@ impl Assembly {
                 return;
             }
         };
-        let line = plan.clone();
-        self.translated_notice(
-            NoticeLevel::Warning,
-            move |lang| line.line_in(crate::text::model_language(lang)),
-            cx,
-        );
         let Some(panel) = self.run_panel() else {
             return;
         };
-        // The bench rerun confirmation shows the same line above the names (package UXR-RUN2).
-        let [english, korean] =
-            [Language::English, Language::Korean].map(|lang| plan.line_in(lang));
-        let said = hbs_schema::language::LocalizedText { english, korean };
-        if let Err(error) = panel.update(cx, |panel, cx| panel.rerun_failed(plan.names, said, cx)) {
+        let started = match plan {
+            Rerun::One(plan) => {
+                let line = plan.clone();
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    move |lang| line.line_in(crate::text::model_language(lang)),
+                    cx,
+                );
+                // The bench rerun confirmation shows the same line above the names (package
+                // UXR-RUN2).
+                let [english, korean] =
+                    [Language::English, Language::Korean].map(|lang| plan.line_in(lang));
+                let said = hbs_schema::language::LocalizedText { english, korean };
+                panel.update(cx, |panel, cx| panel.rerun_failed(plan.names, said, cx))
+            }
+            // Each profile's line, then one series of the profiles with something to run again
+            // (package UXR-FIN2): a simulation's only, as every run of several profiles.
+            Rerun::Profiles(plans) => {
+                for (profile, plan) in &plans {
+                    let (profile, plan) = (profile.clone(), plan.clone());
+                    self.translated_notice(
+                        NoticeLevel::Warning,
+                        move |lang| {
+                            let name = profile.file_name().map_or_else(
+                                || profile.display().to_string(),
+                                |name| name.to_string_lossy().into_owned(),
+                            );
+                            format!(
+                                "{name} · {}",
+                                plan.line_in(crate::text::model_language(lang))
+                            )
+                        },
+                        cx,
+                    );
+                }
+                let runs = plans
+                    .into_iter()
+                    .map(|(profile, plan)| (profile, plan.names))
+                    .collect();
+                panel.update(cx, |panel, cx| panel.rerun_failed_series(runs, cx))
+            }
+        };
+        if let Err(error) = started {
             self.translated_notice(
                 NoticeLevel::Warning,
                 |lang| crate::text::command_failed_text(title.text(lang), &error.text(lang)),

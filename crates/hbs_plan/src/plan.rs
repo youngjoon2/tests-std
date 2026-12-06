@@ -456,15 +456,17 @@ mod tests {
     use super::{Plan, PlanParts};
 
     fn diagnostic(severity: Severity) -> Diagnostic {
-        Diagnostic {
-            translation: None,
+        Diagnostic::paired(
             severity,
-            layer: Layer::Binding,
-            kind: DiagnosticKind("unresolved"),
-            range: ByteRange { start: 0, end: 4 },
-            message: String::new(),
-            data: DiagnosticData::None,
-        }
+            Layer::Binding,
+            DiagnosticKind("unresolved"),
+            ByteRange { start: 0, end: 4 },
+            hbs_schema::language::LocalizedText {
+                english: String::new(),
+                korean: String::new(),
+            },
+            DiagnosticData::None,
+        )
     }
 
     fn plan(severity: Severity, foreign: bool, profile: bool) -> Plan {

@@ -119,21 +119,23 @@ fn limit_static_has_its_note_on_20v_keeps_the_set_and_does_not_run() {
     // Contract 15: the token `20V` is bytes 95..98 of line 5.
     let range = ByteRange { start: 95, end: 98 };
     assert_eq!(document.text(range), Some("20V"));
-    let expected = Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: Layer::Binding,
-        kind: DiagnosticKind("limit-exceeded"),
+    let expected = Diagnostic::paired(
+        Severity::Error,
+        Layer::Binding,
+        DiagnosticKind("limit-exceeded"),
         range,
-        message: String::new(),
-        data: DiagnosticData::Limit(limit_note(
+        hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        },
+        DiagnosticData::Limit(limit_note(
             "rail.vbat.max",
             "voltage",
             volts(16, 0),
             volts(20, 0),
             "arg:voltage",
         )),
-    };
+    );
     assert_eq!(plan.diagnostics(), [expected]);
     // The `set` keeps its node (section 4.7): a refused plan still shows what it meant.
     assert_eq!(plan.tests()[0].setup.len(), 1);
@@ -166,15 +168,17 @@ fn token(document: &TextDocument, line: usize, text: &str) -> ByteRange {
 }
 
 fn binding(kind: PlanKind, severity: Severity, range: ByteRange) -> Diagnostic {
-    Diagnostic {
-        translation: None,
+    Diagnostic::paired(
         severity,
-        layer: Layer::Binding,
-        kind: DiagnosticKind(kind.as_str()),
+        Layer::Binding,
+        DiagnosticKind(kind.as_str()),
         range,
-        message: String::new(),
-        data: DiagnosticData::None,
-    }
+        hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        },
+        DiagnosticData::None,
+    )
 }
 
 #[test]

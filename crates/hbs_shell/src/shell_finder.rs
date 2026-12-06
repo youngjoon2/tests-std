@@ -49,10 +49,15 @@ pub(super) fn line_rows(query: &str, lines: &[u32], language: UiLanguage) -> Vec
     match line_query(query).filter(|at| position_in(lines, *at)) {
         Some(at) => {
             let label = match at.column {
-                Some(column) => {
-                    hbs_ui::ui_format!(language, "Ln {}, Col {column}", "{}줄, {column}칸", at.line)
-                }
-                None => hbs_ui::ui_format!(language, "Ln {}", "{}줄", at.line),
+                // The place in the form of `ux.md` 13.3 (package UXR-FIN2); the status bar's
+                // item keeps its short `Ln, Col`.
+                Some(column) => hbs_ui::ui_format!(
+                    language,
+                    "Line {}, column {column}",
+                    "{}줄, {column}칸",
+                    at.line
+                ),
+                None => hbs_ui::ui_format!(language, "Line {}", "{}줄", at.line),
             };
             vec![PickerItem::new(SharedString::new_static(LINE_ROW), label)]
         }

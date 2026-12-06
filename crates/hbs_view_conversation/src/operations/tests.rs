@@ -9,7 +9,7 @@ use crate::tests::{
 use crate::{ConversationAction, ConversationPanel, HistoryLine};
 use gpui::{Entity, VisualTestContext};
 use hbs_assist::operate::{
-    BenchStart, CardAnswer, DebugAction, LookSetting, RecordFormat, RunTargetChoice,
+    BenchStart, CardAnswer, ChannelEnd, DebugAction, LookSetting, RecordFormat, RunTargetChoice,
     SimulationStart,
 };
 use std::cell::RefCell;
@@ -982,7 +982,7 @@ fn the_lines_under_the_head_say_the_channel_and_setting_11() {
         ),
         (
             ChannelState::Ended(ChannelEnd::Io("EXAMPLE pipe fault".into())),
-            "AI 조작 · 쓸 수 없음(통로가 닫힘: EXAMPLE pipe fault)".to_owned(),
+            "AI 조작 · 쓸 수 없음(통로가 닫힘: 운영체제 원문: EXAMPLE pipe fault)".to_owned(),
         ),
         (
             ChannelState::Unavailable(hbs_assist::HostMessage::render(|language| {

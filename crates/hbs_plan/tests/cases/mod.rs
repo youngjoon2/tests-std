@@ -635,22 +635,24 @@ fn part_lines(plan: &Plan) -> Vec<u32> {
 /// by `tests/skeleton`).
 fn expected(built: &Built, finding: &Finding) -> Diagnostic {
     let stage_one = KINDS.iter().any(|(kind, _)| *kind == finding.kind);
-    Diagnostic {
-        translation: None,
-        severity: if stage_one {
+    Diagnostic::paired(
+        if stage_one {
             severity(finding.kind)
         } else {
             finding.kind.severity()
         },
-        layer: Layer::Binding,
-        kind: DiagnosticKind(finding.kind.as_str()),
-        range: built.at(finding.line, finding.text, finding.occurrence),
-        message: String::new(),
-        data: match &finding.note {
+        Layer::Binding,
+        DiagnosticKind(finding.kind.as_str()),
+        built.at(finding.line, finding.text, finding.occurrence),
+        hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        },
+        match &finding.note {
             Some(note) => DiagnosticData::Limit(note.clone()),
             None => DiagnosticData::None,
         },
-    }
+    )
 }
 
 #[test]

@@ -67,6 +67,8 @@ impl Shell {
             LayerKind::CloseWindow { .. } => ShellOverlay::CloseWindowConfirm,
             LayerKind::Prompt { id, .. } => ShellOverlay::Prompt { id: id.clone() },
             LayerKind::Dialog { id, .. } => ShellOverlay::Dialog { id: id.clone() },
+            LayerKind::Switcher(_) => ShellOverlay::TabSwitcher,
+            LayerKind::CloseOthers { .. } => ShellOverlay::CloseOthersConfirm,
         })
     }
 
@@ -87,7 +89,8 @@ impl Shell {
     }
 
     /// The box of the question layer that is shown: the unsaved-changes confirmation, the
-    /// window-close confirmation or a registrant's question (48.3); `overlay()` says which.
+    /// window-close confirmation, the confirmation of the close of the other tabs or a
+    /// registrant's question (48.3); `overlay()` says which.
     pub fn confirmation(&self) -> Option<Entity<Modal>> {
         match &self.layer {
             Some(Layer {
@@ -95,6 +98,7 @@ impl Shell {
                     LayerKind::Confirm { modal, .. }
                     | LayerKind::BenchClose { modal, .. }
                     | LayerKind::CloseWindow { modal }
+                    | LayerKind::CloseOthers { modal, .. }
                     | LayerKind::Prompt { modal, .. },
                 ..
             }) => Some(modal.clone()),
@@ -551,7 +555,7 @@ impl Shell {
     /// entry active before it becomes active, and focus goes there unless the overlay is
     /// shown; a confirmation that asks about it closes with it. A document tab that becomes
     /// active emits `Activated` after `Closed`.
-    fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let closed = self.documents.remove(index);
         let id = closed.info.id.clone();
         let entry = CenterItem::Tab(id.clone());

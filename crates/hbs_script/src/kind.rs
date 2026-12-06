@@ -652,7 +652,10 @@ mod tests {
             (plain.layer, plain.severity, "line-invalid", range)
         );
         use hbs_schema::language::Language;
-        assert_ne!(found.message, plain.message);
+        assert_ne!(
+            found.message_in(Language::English),
+            plain.message_in(Language::English)
+        );
         let korean = found.message_in(Language::Korean);
         assert!(korean.contains("작은따옴표"), "{korean}");
         let english = found.message_in(Language::English);

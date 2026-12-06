@@ -10,6 +10,7 @@ use hbs_bench::local::{
 };
 use hbs_bench::{Address, Bench, Device, decode_bench};
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, name};
+use hbs_schema::language::Language;
 use hbs_schema::{BenchLayer, Diagnostic, Layer, Spanned, Tree, TreeKind, TreeTable};
 use proptest::prelude::*;
 
@@ -387,7 +388,12 @@ fn each_refused_local_layer_gives_its_hand_diagnostics() {
             found.extend(layered.diagnostics.iter().cloned());
         }
         assert_eq!(diag_text(file, &found), expected, "{case}");
-        assert!(found.iter().all(|f| !f.message.is_empty()), "{case}");
+        assert!(
+            found
+                .iter()
+                .all(|f| !f.message_in(Language::English).is_empty()),
+            "{case}"
+        );
     }
 }
 

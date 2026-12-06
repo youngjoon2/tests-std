@@ -24,8 +24,8 @@
 # appFolder).
 # Core mode lints and tests only the workspace crates that own changed files, the crates whose
 # source reads a changed file at compile time (include_str!/include_bytes!; a crate whose reads
-# the scan cannot resolve whenever a file other than a .rs file changed) and the scope's "crate"
-# entries; layers and scans always cover the whole tree. One folder is excepted: vendor\ holds the
+# the scan cannot resolve whenever a file other than a .rs file changed), the crates whose tests
+# read a changed file when they run (policy entry runReads) and the scope's "crate" entries; layers and scans always cover the whole tree. One folder is excepted: vendor\ holds the
 # sources of external packages as their authors wrote them, and only the vendor stage reads it (and
 # cargo-deny, through cargo); every other stage reads every other file of the tree by the same
 # rules. Changes below vendor\ need the scope entry "path vendor/**" itself (vendor\ is
@@ -857,6 +857,9 @@ function New-ApiRule($Spec) {
 $script:ScannedFiles = @{}
 # Compile-time reads per workspace crate (Get-CompileReads), filled in the layers stage.
 $script:CompileReads = New-OrdinalTable
+# Run-time reads per workspace crate (policy entry runReads, Read-RunReads): the tree files its
+# tests read when they run, filled in the layers stage.
+$script:RunReads = New-OrdinalTable
 # Test code per scanned .rs file (Code = HbsGate.TestCode, Text = the text it was found in),
 # filled in the layers stage; the proof-pack scan searches that text and allows the pack's names
 # in that code.
@@ -969,6 +972,39 @@ function Show-CompileReads($Model) {
     }
     Write-Host "[gate] Compile-time reads: $count include_str!/include_bytes! call(s) in $crates crate(s); $($unresolved.Count) unresolved (the source does not name the file)"
     foreach ($line in $unresolved) { Write-Host "[gate] Unresolved read: $(Hide-BannedTerms $line)" }
+}
+
+function Read-RunReads($Policy, $Model, [string[]]$Files) {
+    # The policy entry runReads ({ "map": { "crate": ["tree path"] } }, tools\README.md, "Run-time
+    # reads"): the files a crate's tests read when they run, which the compile-time scan cannot
+    # see. Each crate must be a workspace crate, each path a file of the tree, and one of the
+    # crate's scanned .rs files must write the path (the read the entry declares names it). Fills
+    # $script:RunReads with the entries that hold; returns the errors. No entry: no run-time reads.
+    $errors = @()
+    $entry = $Policy.PSObject.Properties['runReads']
+    if ($null -eq $entry -or $null -eq $entry.Value) { return $errors }
+    $map = $entry.Value.PSObject.Properties['map']
+    if ($null -eq $map -or $null -eq $map.Value) { return @('runReads: no map (an object { "crate": ["tree path"] })') }
+    $memberNames = @($Model.Members | ForEach-Object { [string]$_.Name })
+    foreach ($crate in @($map.Value.PSObject.Properties)) {
+        $name = [string]$crate.Name
+        if (-not (Test-In $name $memberNames)) { $errors += "runReads: '$name' is no workspace crate"; continue }
+        $paths = @()
+        foreach ($item in @($crate.Value)) {
+            $path = [string]$item
+            if (-not (Test-In $path $Files)) { $errors += "runReads: $name reads '$path', which is no file of the tree"; continue }
+            $named = $false
+            if ($script:ScannedFiles.ContainsKey($name)) {
+                foreach ($full in @($script:ScannedFiles[$name])) {
+                    if ([IO.File]::ReadAllText($full).IndexOf($path, $script:Ordinal) -ge 0) { $named = $true; break }
+                }
+            }
+            if (-not $named) { $errors += "runReads: no .rs file of $name names '$path', the read the entry declares"; continue }
+            $paths += $path
+        }
+        if ($paths.Count -gt 0) { $script:RunReads[$name] = $paths }
+    }
+    return $errors
 }
 
 function Test-Api($Policy, $Model, [string[]]$Files) {
@@ -3129,6 +3165,8 @@ try {
     $errors += @(Test-ClippyConfig $policy $model $files)
     $apiResult = Test-Api $policy $model $files
     $errors += $apiResult.Errors
+    # After Test-Api, which scans each crate's .rs files.
+    $errors += @(Read-RunReads $policy $model $files)
     # The app folder (policy entry appFolder): the layout of the two scripts is the one the code forms.
     $appLine = '[gate] App folder: not checked (no appFolder entry in the policy)'
     $thirdLine = $null
@@ -3172,6 +3210,9 @@ try {
     Write-Host $appLine
     if ($null -ne $thirdLine) { Write-Host $thirdLine }
     Show-CompileReads $model
+    $runReadCount = 0
+    foreach ($name in @($script:RunReads.Keys)) { $runReadCount += @($script:RunReads[$name]).Count }
+    Write-Host "[gate] Run-time reads: $runReadCount file(s) that the tests of $($script:RunReads.Count) crate(s) read when they run (policy entry runReads)"
 
     Start-Stage 'scans'
     Test-Scans $files ([bool]$StageEnd) $model
@@ -3194,8 +3235,9 @@ try {
             if ($owner) { $owners += $owner }
         }
         $owners = @(Select-Distinct $owners)
-        # Readers: crates whose source reads a changed file at compile time, unless the file is
-        # their own (then they own a changed file). Without letter case, as Windows opens files.
+        # Readers: crates whose source reads a changed file at compile time, or whose tests read
+        # it when they run (policy entry runReads), unless the file is their own (then they own a
+        # changed file). Without letter case, as Windows opens files.
         $readers = New-OrdinalTable
         foreach ($member in $model.Members) {
             $hits = @()
@@ -3204,6 +3246,15 @@ try {
                 foreach ($path in $changedOutside) {
                     if ([string]::Equals($read.Target, $path, $script:OrdinalIgnoreCase) -and
                         -not [string]::Equals($pathOwner[$path], $member.Name, $script:Ordinal)) { $hits += $path }
+                }
+            }
+            # The files its tests read when they run (policy entry runReads) count the same.
+            if ($script:RunReads.ContainsKey($member.Name)) {
+                foreach ($read in @($script:RunReads[$member.Name])) {
+                    foreach ($path in $changedOutside) {
+                        if ([string]::Equals($read, $path, $script:OrdinalIgnoreCase) -and
+                            -not [string]::Equals($pathOwner[$path], $member.Name, $script:Ordinal)) { $hits += $path }
+                    }
                 }
             }
             if ($hits.Count -gt 0) { $readers[$member.Name] = @(Get-UniquePaths $hits) }

@@ -59,6 +59,9 @@ mod panel;
 mod prompt;
 #[path = "shell_subview.rs"]
 mod subview;
+#[path = "shell_switcher.rs"]
+mod switcher;
+pub use switcher::tab_availability;
 #[path = "shell_tabs.rs"]
 mod tabs;
 #[path = "shell_window.rs"]
@@ -206,6 +209,11 @@ pub enum ShellOverlay {
     Dialog {
         id: DialogId,
     },
+    /// The tab switcher (package UXR-FIN2, `ux.md` 2.1.1).
+    TabSwitcher,
+    /// The confirmation of the close of the other tabs while some of them are unsaved (package
+    /// UXR-FIN2): the window-close confirmation's words and answers.
+    CloseOthersConfirm,
 }
 
 struct OpenToolbar {
@@ -300,6 +308,13 @@ enum LayerKind {
     },
     /// The registrant's dialog `id` with its view (contract 55).
     Dialog { id: DialogId, view: AnyView },
+    /// The tab switcher (package UXR-FIN2).
+    Switcher(switcher::SwitcherLayer),
+    /// The confirmation of the close of the other tabs: the tabs to close, in strip order.
+    CloseOthers {
+        modal: Entity<Modal>,
+        tabs: Vec<TabId>,
+    },
 }
 
 pub struct Shell {
@@ -397,6 +412,10 @@ pub struct Shell {
     /// The focus watches of the status bar's cells, made anew with the cells when a panel
     /// moves.
     cell_watch: Vec<Subscription>,
+    /// The tabs of a close of the other tabs whose `모두 저장` asked them to save (package
+    /// UXR-FIN2): each closes when its save is reported written and it is not dirty, and stays
+    /// when its save failed or it was edited meanwhile.
+    pending_others: Vec<TabId>,
 }
 
 /// A published diagnostic count and its full localized description, including freshness.
@@ -574,6 +593,7 @@ impl Shell {
             shown_before: std::array::from_fn(|_| None),
             maximize_focus: focus_handle(0, cx),
             cell_watch: Vec::new(),
+            pending_others: Vec::new(),
         };
         // The places of panels this run does not have are not kept (`ux.md` 1: a panel without
         // a place is in its own region).
@@ -632,9 +652,14 @@ impl Shell {
             cx.on_focus_in(
                 &this.regions[region.index()].focus_handle(),
                 window,
-                move |shell, _, _| {
-                    shell.focused_region = Some(region);
-                    shell.area_focus = Some(region);
+                move |shell, _, cx| {
+                    // The command context changed: those who judge commands by it are told
+                    // (package UXR-FIN2: the run panel's head is given its judgment then).
+                    if shell.focused_region != Some(region) || shell.area_focus != Some(region) {
+                        shell.focused_region = Some(region);
+                        shell.area_focus = Some(region);
+                        cx.notify();
+                    }
                 },
             )
             .detach();
@@ -645,8 +670,12 @@ impl Shell {
             this.title_focus.focus_handle(),
             this.status_focus.focus_handle(),
         ] {
-            cx.on_focus_in(&chrome, window, |shell, _, _| shell.area_focus = None)
-                .detach();
+            cx.on_focus_in(&chrome, window, |shell, _, cx| {
+                if shell.area_focus.take().is_some() {
+                    cx.notify();
+                }
+            })
+            .detach();
         }
         let mut last_language = appearance.read(cx).snapshot().language;
         cx.observe_in(&appearance, window, move |this, appearance, window, cx| {
@@ -1141,9 +1170,11 @@ impl Shell {
         let content: AnyElement = match &layer.kind {
             LayerKind::Palette { picker, .. } => picker_box(picker),
             LayerKind::Finder(finder) => picker_box(&finder.picker),
+            LayerKind::Switcher(switcher) => picker_box(&switcher.picker),
             LayerKind::Confirm { modal, .. }
             | LayerKind::BenchClose { modal, .. }
             | LayerKind::CloseWindow { modal }
+            | LayerKind::CloseOthers { modal, .. }
             | LayerKind::Prompt { modal, .. } => modal.clone().into_any_element(),
             // The registrant's view as it is: its own size, no width from the shell (55.5).
             LayerKind::Dialog { view, .. } => view.clone().into_any_element(),
@@ -1156,20 +1187,21 @@ impl Shell {
             .left_0()
             .size_full()
             .child(match &layer.kind {
-                LayerKind::Palette { .. } | LayerKind::Finder(_) => {
+                LayerKind::Palette { .. } | LayerKind::Finder(_) | LayerKind::Switcher(_) => {
                     picker_layer(style, content, outside).into_any_element()
                 }
                 _ => overlay_layer(style, content, outside).into_any_element(),
             })
             .child(probe(self.frame.clone(), Probe::Overlay))
     }
-    /// A press outside the box of the overlay layer: a choosing layer closes (the palette;
-    /// a finder with `Dismissed`), a question layer and the registrant's dialog do nothing
-    /// (46.6, 48.3, 55.5). Either way the press reaches nothing below the layer.
+    /// A press outside the box of the overlay layer: a choosing layer closes (the palette,
+    /// the tab switcher; a finder with `Dismissed`), a question layer and the registrant's
+    /// dialog do nothing (46.6, 48.3, 55.5). Either way the press reaches nothing below the
+    /// layer.
     fn outside_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.layer {
             Some(Layer {
-                kind: LayerKind::Palette { .. },
+                kind: LayerKind::Palette { .. } | LayerKind::Switcher(_),
                 ..
             }) => self.close_layer(window, cx),
             Some(Layer {
@@ -1235,6 +1267,13 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|this, _: &NextRegion, window, cx| this.move_region(false, window, cx)),
             )
+            // The tab switcher opened with `Ctrl` held confirms its active row when `Ctrl` is
+            // let go (package UXR-FIN2, `ux.md` 2.1.1).
+            .on_modifiers_changed(cx.listener(
+                |this, event: &gpui::ModifiersChangedEvent, window, cx| {
+                    this.switcher_modifiers(event.modifiers, window, cx)
+                },
+            ))
             .on_action(cx.listener(|this, _: &PreviousRegion, window, cx| {
                 this.move_region(true, window, cx)
             }))

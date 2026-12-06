@@ -253,7 +253,7 @@ fn every_answer_of_an_import_line_has_its_kind() {
             .message_in(hbs_schema::language::Language::English)
             .ends_with(": locked.hbt: Raw text: denied"),
         "{}",
-        unreadable.message
+        unreadable.message_in(hbs_schema::language::Language::English)
     );
     assert_eq!(
         binding_of(&plan, &root.document),

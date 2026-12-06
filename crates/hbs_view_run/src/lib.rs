@@ -437,7 +437,7 @@ mod review;
 mod series;
 mod settings;
 pub use panel::{
-    PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, StartEntry, StartReason,
+    PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, StartEntry, StartReasons,
     action_reason, create_run_panel,
 };
 pub use settings::{RunSettingsView, create_run_settings};

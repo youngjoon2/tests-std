@@ -494,6 +494,12 @@
       }
     }
   },
+  "runReads": {
+    "about": "Files of the tree that a crate's tests read when they run, not at compile time, so the compile-time read scan does not see them: { \"crate\": [\"tree path\"] }. Core mode selects the crate when one of them changes, as a reader of a changed file. The layers stage checks each entry: a workspace crate, a file of the tree, a path one of the crate's .rs files writes (tools/README.md, Run-time reads). hbs_cli: the language sources test reads the glossary's tables 7.2, 7.3 and 7.4 (package UXR-FIN2, contract tidy UXR-C3 request 4).",
+    "map": {
+      "hbs_cli": ["docs/spec/glossary.md"]
+    }
+  },
   "testBins": {
     "about": "Crates whose integration tests need executables, mostly of other workspace crates: { \"crate\": [\"package with the bin or example\"] }. A crate may name its own package for a test-only executable that its tests run (hbs_adapter: hbs-adapter-rig, N plan OD-44 (a)); cargo builds a package's own bins for its integration tests anyway, so such an entry only builds them earlier. Core mode builds the bins and examples of the listed packages before the tests (hbs_view_bench runs the example approval_session of hbs_cli).",
     "map": {

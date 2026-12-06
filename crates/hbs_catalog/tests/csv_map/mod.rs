@@ -9,6 +9,7 @@ use hbs_catalog::fixtures::{
 use hbs_catalog::{CsvKind, CsvRole, CsvRoles, CsvSource, decode_csv_map};
 use hbs_schema::Tree;
 use hbs_schema::fixtures::{TreeBuilder, TreeItem};
+use hbs_schema::language::Language;
 
 /// The version 2 hand map decodes to the hand commands: the call with its command id, the words
 /// and units of the keys, the constants after the keys, the ends of a range, and each table's
@@ -56,7 +57,7 @@ fn refusal(tree: &Tree) -> Option<String> {
         Ok(_) => None,
         Err(diagnostic) => Some(
             diagnostic
-                .message
+                .message_in(Language::English)
                 .rsplit(" · ")
                 .next()
                 .unwrap_or_default()
@@ -428,7 +429,7 @@ fn version_3_takes_a_roles_table_for_its_param_roles() {
             panic!("case {case} read")
         };
         assert_eq!(
-            diagnostic.message,
+            diagnostic.message_in(Language::English),
             format!("Invalid [roles] · {word}"),
             "case {case}"
         );
@@ -440,7 +441,7 @@ fn version_3_takes_a_roles_table_for_its_param_roles() {
         .pair("roles", text_item("BUS_A"))
         .finish();
     assert_eq!(
-        decode_csv_map(&tree).map_err(|d| d.message),
+        decode_csv_map(&tree).map_err(|d| d.message_in(Language::English).to_owned()),
         Err("Invalid [roles] · roles".to_owned())
     );
 }
@@ -469,7 +470,8 @@ fn version_4_takes_an_absence_with_its_filters_only() {
             .collect::<Vec<_>>(),
         [("id", "id")]
     );
-    let refused = |tree: &Tree| decode_csv_map(tree).map_err(|d| d.message);
+    let refused =
+        |tree: &Tree| decode_csv_map(tree).map_err(|d| d.message_in(Language::English).to_owned());
     assert_eq!(
         refused(&tree_csv_absent_expected_map()),
         Err("Invalid command 1 · absent / expected".to_owned())

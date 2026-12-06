@@ -59,8 +59,14 @@ fn finding() -> Diagnostic {
     )
 }
 
-/// UXR-L3: a finding holds its words in both languages, the English in `message` and the
-/// Korean in `translation`, and `message_in` gives each; `reword` puts both in place of both;
+/// [`finding`] changed by `change`: the words are private, so a test changes a copy.
+fn with(change: impl FnOnce(&mut Diagnostic)) -> Diagnostic {
+    let mut found = finding();
+    change(&mut found);
+    found
+}
+
+/// UXR-L3: a finding holds its words in both languages, and `message_in` gives each; `reword` puts both in place of both;
 /// a text from outside the product is carried by its words' type, after its sender's raw
 /// marker in each language. Catches: a constructor that puts the Korean in `message` (the
 /// English screen would show Korean), a `reword` that leaves one language behind, and a raw
@@ -69,7 +75,6 @@ fn finding() -> Diagnostic {
 fn a_finding_holds_its_words_in_both_languages() {
     use hbs_schema::language::{Language, LocalizedText, RawSource};
     let mut found = finding();
-    assert_eq!(found.message, "20 V is above rail.vbat.max (16 V)");
     assert_eq!(
         found.message_in(Language::English),
         "20 V is above rail.vbat.max (16 V)"
@@ -100,55 +105,46 @@ fn a_finding_holds_its_words_in_both_languages() {
 
 #[test]
 fn presentation_words_in_either_language_are_outside_diagnostic_identity() {
-    let reworded = Diagnostic {
-        message: "another wording".to_owned(),
-        translation: Some((hbs_schema::language::Language::Korean, "다른 문구".into())),
-        ..finding()
-    };
+    let reworded = with(|d| d.reword(hbs_schema::human_text!("another wording", "다른 문구")));
     assert_eq!(finding(), reworded);
-    let silent = Diagnostic {
-        message: String::new(),
-        ..finding()
-    };
+    let silent = with(|d| {
+        d.reword(hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        })
+    });
     assert_eq!(finding(), silent);
 }
 
 #[test]
 fn every_other_field_is_part_of_the_equality() {
-    let warning = Diagnostic {
-        severity: Severity::Warning,
-        ..finding()
-    };
-    let syntax = Diagnostic {
-        layer: Layer::Syntax,
-        ..finding()
-    };
-    let other_kind = Diagnostic {
-        kind: DiagnosticKind("limit-negative"),
-        ..finding()
-    };
-    let one_byte_later = Diagnostic {
-        range: ByteRange { start: 31, end: 34 },
-        ..finding()
-    };
-    let longer = Diagnostic {
-        range: ByteRange { start: 30, end: 34 },
-        ..finding()
-    };
-    let without_data = Diagnostic {
-        data: DiagnosticData::None,
-        ..finding()
-    };
-    let other_bound = Diagnostic {
-        data: DiagnosticData::Limit(limit_note(
+    let warning = with(|d| {
+        d.severity = Severity::Warning;
+    });
+    let syntax = with(|d| {
+        d.layer = Layer::Syntax;
+    });
+    let other_kind = with(|d| {
+        d.kind = DiagnosticKind("limit-negative");
+    });
+    let one_byte_later = with(|d| {
+        d.range = ByteRange { start: 31, end: 34 };
+    });
+    let longer = with(|d| {
+        d.range = ByteRange { start: 30, end: 34 };
+    });
+    let without_data = with(|d| {
+        d.data = DiagnosticData::None;
+    });
+    let other_bound = with(|d| {
+        d.data = DiagnosticData::Limit(limit_note(
             "rail.vbat.max",
             "voltage",
             volts(17, 0),
             volts(20, 0),
             "arg:voltage",
-        )),
-        ..finding()
-    };
+        ));
+    });
     for (name, different) in [
         ("severity", warning),
         ("layer", syntax),
@@ -199,11 +195,7 @@ fn a_decoded_result_compares_its_value_and_its_findings() {
         }
     );
     // The findings compare as findings do: without their wording.
-    let reworded = Diagnostic {
-        message: "another wording".to_owned(),
-        translation: Some((hbs_schema::language::Language::Korean, "다른 문구".into())),
-        ..finding()
-    };
+    let reworded = with(|d| d.reword(hbs_schema::human_text!("another wording", "다른 문구")));
     assert_eq!(
         decoded,
         Decoded {
@@ -247,10 +239,9 @@ fn a_hint_has_its_spelling_and_is_a_severity_of_its_own() {
         assert_ne!(Severity::Hint, other);
         assert_ne!(Severity::Hint.as_str(), other.as_str());
     }
-    let hint = Diagnostic {
-        severity: Severity::Hint,
-        ..finding()
-    };
+    let hint = with(|d| {
+        d.severity = Severity::Hint;
+    });
     assert_ne!(finding(), hint);
 }
 
@@ -265,12 +256,13 @@ fn the_profile_a_finding_was_found_in_is_part_of_the_equality() {
             "arg:voltage",
         )
     };
-    let in_profile = |profile: &str, limit: Option<LimitNote>| Diagnostic {
-        data: DiagnosticData::Profile {
-            profile: name(profile),
-            limit,
-        },
-        ..finding()
+    let in_profile = |profile: &str, limit: Option<LimitNote>| {
+        with(|d| {
+            d.data = DiagnosticData::Profile {
+                profile: name(profile),
+                limit,
+            };
+        })
     };
     let found = in_profile("ecu_a", Some(note()));
     assert_eq!(found, in_profile("ecu_a", Some(note())));
@@ -280,21 +272,21 @@ fn the_profile_a_finding_was_found_in_is_part_of_the_equality() {
     assert_ne!(found, finding());
     assert_ne!(
         in_profile("ecu_a", None),
-        Diagnostic {
-            data: DiagnosticData::None,
-            ..finding()
-        }
+        with(|d| {
+            d.data = DiagnosticData::None;
+        })
     );
 }
 
 #[test]
 fn the_role_of_a_safe_order_and_an_earlier_file_are_part_of_the_equality() {
-    let order = |profile: &str, role: &str| Diagnostic {
-        data: DiagnosticData::SafeOrder {
-            profile: name(profile),
-            role: name(role),
-        },
-        ..finding()
+    let order = |profile: &str, role: &str| {
+        with(|d| {
+            d.data = DiagnosticData::SafeOrder {
+                profile: name(profile),
+                role: name(role),
+            };
+        })
     };
     let found = order("check_order", "fan");
     assert_eq!(found, order("check_order", "fan"));
@@ -304,27 +296,26 @@ fn the_role_of_a_safe_order_and_an_earlier_file_are_part_of_the_equality() {
     // A role of an order is not a profile alone.
     assert_ne!(
         found,
-        Diagnostic {
-            data: DiagnosticData::Profile {
+        with(|d| {
+            d.data = DiagnosticData::Profile {
                 profile: name("check_order"),
                 limit: None,
-            },
-            ..finding()
-        }
+            };
+        })
     );
-    let earlier = |fill: char| Diagnostic {
-        data: DiagnosticData::File {
-            input: digest(fill),
-        },
-        ..finding()
+    let earlier = |fill: char| {
+        with(|d| {
+            d.data = DiagnosticData::File {
+                input: digest(fill),
+            };
+        })
     };
     assert_eq!(earlier('a'), earlier('a'));
     assert_ne!(earlier('a'), earlier('b'));
     assert_ne!(
         earlier('a'),
-        Diagnostic {
-            data: DiagnosticData::None,
-            ..finding()
-        }
+        with(|d| {
+            d.data = DiagnosticData::None;
+        })
     );
 }

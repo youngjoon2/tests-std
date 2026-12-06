@@ -225,7 +225,8 @@ fn build_rows(
                 format!(
                     "{} · {}",
                     read_words(language, file.source),
-                    hbs_ui::ui_format!(language, "Lines: {count}", "{count}줄")
+                    // A count of lines, not a line number (contract tidy UXR-C3 (4)).
+                    hbs_ui::ui_format!(language, "Lines: {count}", "줄 {count}개")
                 )
                 .into(),
             ),
@@ -243,7 +244,8 @@ fn build_rows(
                 id: format!("f{file_index}.{line_index}").into(),
                 depth: 1,
                 label: label.into(),
-                detail: Some(hbs_ui::ui_format!(language, "Ln {number}", "{number}줄").into()),
+                // The line number in the form of `ux.md` 13.3 (package UXR-FIN2).
+                detail: Some(hbs_ui::ui_format!(language, "Line {number}", "{number}줄").into()),
                 expanded: None,
                 matched: Some(ranges.into()),
                 target: Some(SearchTarget {
@@ -274,7 +276,7 @@ fn head_of(report: &SearchReport, freshness: Option<Freshness>, language: UiLang
     let counts = hbs_ui::ui_format!(
         language,
         "Lines: {lines} · Files: {files}",
-        "{lines}줄 · 파일 {files}개"
+        "줄 {lines}개 · 파일 {files}개"
     );
     let fresh = match freshness {
         Some(Freshness::Stale) => language.label("Stale", "낡음"),
@@ -325,7 +327,7 @@ fn notes_of(report: &SearchReport, language: UiLanguage) -> Vec<String> {
         let left = report.left;
         notes.push(hbs_ui::ui_format!(
             language,
-            "{left} test files not searched: past the limit",
+            "Test files not searched: {left}, past the limit",
             "찾지 않은 테스트 파일 {left}개: 상한을 넘음"
         ));
     }
@@ -616,7 +618,7 @@ impl SearchView {
             (_, None) => Some(
                 lang.label(
                     "Nothing found yet · type in the field and press Enter, or find the references of a name in the editor",
-                    "찾은 것 없음 · 칸에 적고 Enter를 누르거나, 편집기의 이름에서 쓰는 곳을 찾음",
+                    "찾은 것 없음 · 칸에 적고 Enter를 누르거나, 편집기의 이름에서 쓰는 곳을 찾으세요",
                 )
                 .to_owned(),
             ),

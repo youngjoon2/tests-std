@@ -837,14 +837,18 @@ mod tests {
 
     #[test]
     fn an_earlier_file_the_plan_does_not_list_is_written_by_its_digest() {
-        let conflict = |input: Digest| Diagnostic {
-            translation: None,
-            severity: Severity::Error,
-            layer: Layer::Binding,
-            kind: DiagnosticKind("role-conflict"),
-            range: ByteRange { start: 4, end: 8 },
-            message: String::new(),
-            data: DiagnosticData::File { input },
+        let conflict = |input: Digest| {
+            Diagnostic::paired(
+                Severity::Error,
+                Layer::Binding,
+                DiagnosticKind("role-conflict"),
+                ByteRange { start: 4, end: 8 },
+                hbs_schema::language::LocalizedText {
+                    english: String::new(),
+                    korean: String::new(),
+                },
+                DiagnosticData::File { input },
+            )
         };
         let listed = render(&plan_of(Vec::new(), vec![conflict(digest('a'))]));
         assert!(listed.ends_with("diagnostic 0 4..8 error binding role-conflict file 0\n"));

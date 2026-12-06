@@ -39,9 +39,10 @@ pub fn verdict_word_in(lang: Language, kind: VerdictKind) -> &'static str {
 
 /// The one-line meaning of a verdict word, the glossary's (chapter 3, 「한 줄 뜻」) in Korean and
 /// its English pair (`ux.md` 7 「판정 행과 실패 훑기」, package UXR-RUN2). Words that explain, not
-/// state words: they never stand for the verdict's word. `미평가` means what the glossary says only
-/// for a line an earlier failure or error left unrun; a line an end of the run cut (a stop, make
-/// safe, a lost port, …) gets no meaning of the word, which would say a failure that was not.
+/// state words: they never stand for the verdict's word. `미평가` has two rows (contract tidy
+/// UXR-C3, package UXR-FIN2): a line an earlier failure or error left unrun has the row
+/// 「미평가(이유)」; a line an end of the run or an `operator` line without an answer cut has the
+/// row 「미평가(끝의 낱말)」, which says no failure. A reason this version does not know has none.
 pub fn verdict_meaning_in(lang: Language, verdict: Verdict) -> Option<&'static str> {
     Some(match verdict {
         Verdict::Pass => lang.label(
@@ -59,6 +60,13 @@ pub fn verdict_meaning_in(lang: Language, verdict: Verdict) -> Option<&'static s
         Verdict::NotEvaluated(N::EarlierFailure | N::EarlierError) => lang.label(
             "It did not run because of an earlier failure",
             "앞의 실패 때문에 돌지 않았다",
+        ),
+        Verdict::NotEvaluated(reason) if cut_by_an_end(reason) => lang.label(
+            "An end of the run or an operator line that got no answer cut it off. The end's word \
+             stands as its reason. It is not because of an earlier failure",
+            "실행의 끝이나 답을 받지 못한 operator 줄이 끊어 돌지 않았다. 이유 자리에 그 끝의 \
+             낱말이 선다(미평가(정지), 미평가(안전 상태로), 미평가(포트 상실), \
+             미평가(운영자 없음)). 앞의 실패 때문이 아니다",
         ),
         Verdict::NotEvaluated(_) => return None,
         Verdict::Error => lang.label(
@@ -78,6 +86,13 @@ pub fn verdict_meaning_in(lang: Language, verdict: Verdict) -> Option<&'static s
             "끝까지 돌았지만 판정 줄이 하나도 없다. 통과가 아니다",
         ),
     })
+}
+
+/// Whether `reason` is the word of an end that cut the line (glossary chapter 3, 「미평가(끝의
+/// 낱말)」): an end of the run, or an `operator` line without an answer.
+fn cut_by_an_end(reason: N) -> bool {
+    matches!(reason, N::NoOperator | N::OperatorTimeout)
+        || NotRunReason::of_cut_line(reason).is_some()
 }
 
 /// The one-line meaning of the reason `묶음 중단` (glossary chapter 3, without its code marks): a

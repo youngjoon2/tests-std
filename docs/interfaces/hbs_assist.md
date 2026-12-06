@@ -276,3 +276,7 @@ impl Assist {
 - **쓰는 곳.** AI 조작의 답을 보내지 못한 알림(`카드 {n} · {원인}`), 통로를 만들지 못한 이유(`통로를 만들지 못함: …`), 통로의 표를 코덱이 쓰지 않은 이유(`엔진 원문: …`).
 - **통로의 끝.** 닫기가 실패하면 그 끝은 만난 끝 그대로이고(`Io`는 시스템의 글, `Ended`는 그 끝), 통로 스레드를 만들지 못하면 `ChannelEnd::Io(시스템의 글)`이다(전에는 `Debug` 철자).
 - **시험.** `src/operate/link/tests.rs`의 `a_channel_error_is_said_in_each_language_with_its_raw_marker`, `src/operate/tests.rs`의 답을 보내지 못한 알림(두 언어의 표지).
+
+## 꾸러미 UXR-FIN2: 통로 끝의 글
+
+- `operate::channel_end_in(language, &ChannelEnd) -> String`이 공개다: 대화 패널의 머리 아래 줄이 이 글을 쓴다. 깨진 통로(`ChannelEnd::Io`)의 시스템 글은 운영체제 원문 표지 뒤에 선다(`통로가 닫힘: 운영체제 원문: {글}`). 패널이 같은 글을 따로 짓던 자리는 없어졌다(`hbs_view_conversation`의 `operations.rs`).

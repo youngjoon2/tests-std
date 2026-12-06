@@ -2450,3 +2450,9 @@ ADR 0071 「결과」의 「안고 가는 것」의 UI 상태 파일의 꼴이 �
 - **옮긴 자리.** `analysis.rs`의 프로젝트 파일 고장(`ProjectFileProblem::Unreadable`)도 표지 붙은 꼴이다: `{경로}: 운영체제 원문: {글}`. 뷰(`hbs_view_bench`, `hbs_view_dut`, `hbs_view_problems`, `hbs_view_run`, `hbs_view_settings`)와 조립(`hbstudio`의 `assembly_work.rs`)도 표지 붙은 꼴만 쓴다.
 - **`FixState::ChooseDeclared(ByteRange)`.** 풀리지 않은 이름의 빠른 수정 `선언된 이름에서 고르기…`(`ux.md` 4.9 「빠른 수정」): 심각도 `unresolved`인 지적의 범위에, 결합이 선언에 잇지 못한 이 문서의 이름(`hbs_plan::name_uses`의 `Declared::Unknown`)이 있고 그 종류의 선언된 이름이 하나라도 있으면(`hbs_plan::declared_names`) 그 지적의 수정이다. 값은 그 이름의 바이트다. 레지스트리 층의 지적은 프로필 없는 결합으로, 벤치 층의 지적은 프로필과 묶인 결합으로 본다. 선언된 이름이 없으면 지적의 상태는 그대로다(수정이 없다). 후보와 그 자리는 고를 때 `Analysis::declaration`(그 이름의 첫 바이트)이 준다. 앱은 이름을 고르지 않는다.
 - **시험.** `src/document_words.rs`의 `a_cause_is_the_marked_systems_text_or_the_products_words`, `a_composed_cause_marks_each_systems_text`. `tests/derived/layers.rs`의 프로젝트 파일 고장(두 언어의 표지). 빠른 수정은 `hbstudio`의 `uxr_nav::the_quick_fix_of_an_unresolved_call_lets_the_person_choose_a_declared_name`. `hbs_cli`의 `tests/language_sources/`의 `the_systems_text_is_never_bare`(지운 이름을 어느 크레이트가 부르거나 `document_words.rs`가 다시 정의하면 실패, 손 목록 없음).
+
+## 꾸러미 UXR-FIN2: 프로젝트 찾기의 읽기 실패 표지, 지적의 글
+
+- 열린 폴더 위로 프로젝트 파일을 찾다가 읽지 못한 이유(`FindProjectError::Read { path, detail }`, 층의 이유 「프로젝트 파일」)는 운영체제 원문 표지 뒤에 선다: `{경로}: 운영체제 원문: {글}` / `{path}: OS raw text: {text}`(`ux.md` 13.1. 전에는 표지가 없었다).
+- 검토의 바뀐 지적과 분석의 새 지적을 견줄 때(`analysis.rs`, `analysis/review_delta.rs`) 지적의 두 언어 글을 견준다(`Diagnostic::words`. 지적의 글은 이제 비공개다, `hbs_schema.md`의 「꾸러미 UXR-FIN2」).
+- 시험: `tests/derived/layers.rs`의 표지 붙은 두 언어.
