@@ -8,7 +8,7 @@
 
 계약 UXR-C1(ADR 0070, `docs/spec/ux.md` 3·13절, 용어집 7장, `hbs_schema.md`의 「UXR-C1」)이 정한 규칙을 화면 쪽(모델과 뷰, 조립)이 아직 다 따르지 않는다. 원천은 리뷰 `packages/UXR/D-language.md`, `packages/UXR-C1/report.md`의 「계약과 다른 점, 남은 것」 표, L1 보고의 「리드에게 요청」 1·4·5, FLOW 보고의 「리드에게 요청」 4, 판정 파일의 UXR-C1 요청 4·7·10이다.
 
-- **한 글 문(Q1, ACC-7.24).** L1의 시험 `hbs_cli` `tests/language_sources/`의 손 목록 `DOORS`에 남은 화면 쪽 자리: `hbs_runs` `load.rs`, `reviewed_input.rs`, `hbs_view_run` `panel.rs`, `person.rs`, `hbs_workspace` `example.rs`, `new_project.rs`, 그리고 `hbs_workspace` `example.rs`의 암묵 `?`. 원문 지적이 아직 `translation: None` 꼴이다(L1 요청 1). `hbs_assist` `review_state.rs`의 `Impact.subject` `.into()`, `hbs_workspace` `run_inputs.rs`의 `ImportTarget::Unreadable` 세부(L1 요청 5).
+- **한 글 문(Q1, ACC-7.24).** L1의 시험 `hbs_cli` `tests/language_sources/`의 손 목록 `DOORS`에 남은 화면 쪽 자리: `hbs_runs` `load.rs`, `reviewed_input.rs`, `hbs_view_run` `panel.rs`, `person.rs`, `hbs_workspace` `example.rs`, `new_project.rs`, 그리고 `hbs_workspace` `example.rs`의 암묵 `?`. 원문 지적이 아직 `translation: None` 꼴이다(L1 요청 1). `hbs_workspace` `run_inputs.rs`의 `ImportTarget::Unreadable` 세부(L1 요청 5).
 - **원문 표지.** 옛 꼴 `OS message`(`hbs_files` `input.rs`), `Engine detail`/`엔진 세부 원문`(`hbs_engine_client` `types.rs`), `읽기 원문`/`Reader message`, `신원 원문`/`Raw identity` 등이 남았다. 결과 행의 엔진 세부(I4)와 팩 관리자의 TOML 해석기 글(I10)에는 표지가 없다. 판정 4: 표지를 고정 어휘에 넣는다.
 - **화면 밖에서 오는 한 글(I7, I8).** 콤보 상자의 오류, 키 등록 실패 글, 모니터의 `{:?}`(`Multiline`).
 - **전환 뒤 남는 글(Q2, I9).** 팩 관리자의 일회성 메시지, FLOW의 무장 유휴 한계 알림이 사건 때의 언어로 남는다. 다른 패널의 같은 무리도 찾는다.
@@ -35,6 +35,8 @@
 - 있는 언어 시험: `crates/hbstudio/tests/surface/one_language.rs`, `crates/hbstudio/tests/lang/`, `crates/hbs_schema/tests/language/`, `crates/hbs_cli/tests/language_sources/`
 
 ## 범위 밖
+
+- `hbs_assist`: 같은 때 도는 LOAD-11의 범위다. `review_state.rs`의 `Impact.subject` `.into()`(L1 요청 5)는 이번에 하지 않는다. L1 시험의 `DOORS`에 그 자리가 없으면 그대로 둔다.
 
 - 이름 붙은 한계의 크레이트(`hbs_engine`, `hbs_wire`, `hbs_rpc`, `hbs_link`, `hbs_adapter`, `hbs_record`, `hbs_run_store`)와 전송이 두 언어를 나르는 일(판정의 L1 요청 2).
 - 기준 파일 `fixtures/s2/errors/boot.messages`, 설계 6.9절, `hbs_knowledge_mcp` 시험의 글(물결 2의 UXR-C2).

@@ -1,0 +1,9 @@
+# LOAD-11: hbs_assist operate tests hang one run in a few (case limit 60s)
+base 276e20c8487153fefe8ba2d4aadb54d275a8a636
+path crates/hbs_assist/**
+path crates/hbs_control_mcp/**
+path crates/hbs_testkit/**
+path docs/interfaces/hbs_assist.md
+path docs/interfaces/hbs_control_mcp.md
+path docs/interfaces/hbs_testkit.md
+crate hbstudio
