@@ -693,6 +693,12 @@ impl Assembly {
         self.explorer.clone()
     }
 
+    /// The 「찾기」 panel's view (package UXR-NAV); `None` until the main window opened, and
+    /// always `None` when the models hold no analysis: then the panel is not registered.
+    pub fn search_panel(&self) -> Option<Entity<hbs_view_explorer::SearchView>> {
+        self.search_view()
+    }
+
     /// The outline panel's view; `None` until the main window opened, and always `None` when
     /// the models hold no analysis: then the panel is not registered (49.22).
     pub fn outline(&self) -> Option<Entity<OutlineView>> {

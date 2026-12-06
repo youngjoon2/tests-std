@@ -107,3 +107,5 @@ mod win_corner;
 // Package UXR-RUN: the run entries, the results after a run, the toolbar facts (ADR 0071).
 mod uxr_run;
 mod uxr_test;
+// Package UXR-NAV: the navigation of `ux.md` 4.9 (ADR 0071 decision 3).
+mod uxr_nav;

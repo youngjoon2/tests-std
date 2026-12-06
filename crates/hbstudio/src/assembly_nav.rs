@@ -291,6 +291,12 @@ fn relative_of(root: Option<&Path>, path: &Path) -> String {
     }
 }
 
+/// The one-line text `make` writes in each language.
+fn both(make: impl Fn(UiLanguage) -> String) -> Option<OneLine> {
+    let [english, korean] = [UiLanguage::English, UiLanguage::Korean].map(make);
+    OneLine::bilingual_shared(english.into(), korean.into())
+}
+
 fn line_of(text: String) -> Option<OneLine> {
     OneLine::new(text.clone()).or_else(|| OneLine::new(crate::status::one_line(&text)))
 }
@@ -312,8 +318,15 @@ impl Assembly {
             PROJECT_FIND => self.project_find(context, window, cx),
             GO_TO_LINE => self.go_to_line(context, window, cx),
             GO_TO_TEST => self.go_to_test(window, cx),
-            VIEW_BACK => self.step_history(false, cx),
-            VIEW_FORWARD => self.step_history(true, cx),
+            // After the window's update: the place is shown in the main window.
+            VIEW_BACK | VIEW_FORWARD => {
+                let forward = id == VIEW_FORWARD;
+                let weak = cx.weak_entity();
+                cx.defer(move |cx| {
+                    // The assembly was released: there is nowhere to go.
+                    let _ = weak.update(cx, |this, cx| this.step_history(forward, cx));
+                });
+            }
             _ => return false,
         }
         true
@@ -501,10 +514,11 @@ impl Assembly {
             .filter_map(|(index, candidate)| {
                 let detail = match &candidate.place {
                     Ok(place) => line_of(relative_of(root.as_deref(), &place.path)),
-                    Err(why) => OneLine::bilingual(
-                        missing_reason(why, UiLanguage::English),
-                        missing_reason(why, UiLanguage::Korean),
-                    ),
+                    Err(why) => {
+                        let [english, korean] = [UiLanguage::English, UiLanguage::Korean]
+                            .map(|lang| missing_reason(why, lang));
+                        OneLine::bilingual(english, korean)
+                    }
                 };
                 Some(FinderItem {
                     id: index.to_string().into(),
@@ -518,10 +532,7 @@ impl Assembly {
         };
         let (Some(id), Some(placeholder), Some(empty)) = (
             finder_id(DECLARED_FINDER),
-            OneLine::bilingual_shared(
-                head(UiLanguage::English).into(),
-                head(UiLanguage::Korean).into(),
-            ),
+            both(head),
             OneLine::bilingual("No matching name", "일치하는 이름 없음"),
         ) else {
             return;
@@ -689,10 +700,7 @@ impl Assembly {
         };
         let (Some(finder), Some(placeholder), Some(empty)) = (
             finder_id(LINE_FINDER),
-            OneLine::bilingual_shared(
-                placeholder(UiLanguage::English).into(),
-                placeholder(UiLanguage::Korean).into(),
-            ),
+            both(placeholder),
             OneLine::bilingual("Type {line} or {line}:{column}", "{줄}이나 {줄}:{칸}을 적음"),
         ) else {
             return;

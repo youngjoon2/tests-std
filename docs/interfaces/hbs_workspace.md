@@ -2401,3 +2401,28 @@ CSV 초안 가져오기(ADR 0056)의 앱 몫이다. 변환 자체는 `hbs_plan::
 ## 꾸러미 UXR-TEST: 색인한 바이트의 다이제스트
 
 - `ProjectSnapshot::saved_digest(entry) -> Option<&Digest>`: 테스트 색인이 그 파일의 테스트를 읽은 저장된 바이트의 SHA-256(`hbs_files::digest`). 테스트를 아직 읽지 않았거나 읽지 못했으면 `None`이다. 탐색의 마지막 판정이 기록의 입력 다이제스트와 견준다(`현재` / `낡음`).
+
+## 꾸러미 UXR-NAV: 선언으로 가기, 프로젝트 찾기, 자리로 가기 (계약 변경 UXR-C2, ADR 0071의 결정 3, `ux.md` 4.9)
+
+### 27.50 선언으로 가기
+
+- `Analysis::declaration(id, base, offset, cx) -> Result<DeclarationRequest, AnalysisError>`: 완성(27.33)과 같은 길이다. 그 판의 분석이 돌면 그 답에 붙어 기다리고, 아니면 곧 배경에서 답한다. 답은 `AnalysisEvent::Declaration(Arc<DeclarationAnswer>)` 하나다(`request`, `document`, `revision`, `offset`, `context`, `declaration`). 거절은 완성과 같다(`UnknownDocument`, `StaleBase`, `.hbt`가 아니면 `Unavailable(NotThisKind)`, 레지스트리를 쓸 수 없으면 그 이유).
+- 답은 그 판의 글을 분석과 같은 입력(들여온 파일의 저장된 바이트, 문맥의 DUT 프로필과 절차 파일, 팩 그룹: `hbs_plan::assemble`)으로 결합하고 `hbs_plan::name_uses`의 캐럿 아래 이름을 본다. 캐럿이 이름 안이나 바로 뒤에 있으면 그 이름이다.
+- `Declaration`: `Found { kind, name, place }`(`DeclarationPlace { path, text, line }`: 읽은 파일, 그때의 글, 1부터의 줄. 조립이 `Navigator::request_line`으로 열린 문서의 그 줄을 찾는다), `Missing { kind, name, why: PlaceMissing }`(선언은 찾았고 자리를 모름: `NoPath`, `NotInProfile`), `NoDeclaration`, `NeedsProfile { kind, name }`, `Unknown { kind, name, range, candidates }`(`DeclaredCandidate { name, place }`, `hbs_plan::declared_names`의 차례 그대로), `Unavailable(LayerReason)`(들여올 경로가 유니코드가 아님, 팩 그룹, 고른 프로필을 읽지 못함).
+- 프로필의 자리는 항목을 쓴 층의 파일(`LoadedProfile::layer_of(DutProfile::source_of(item))`)을 사슬의 바이트에서 다시 TOML로 읽고 키를 따라간 키의 줄이다. 조상이 쓴 값은 조상의 파일이다.
+- `PackGroupFile.path: Option<Arc<Path>>`: 팩의 자리와 폴더에 매니페스트의 `file`을 이은 경로(선언으로 가기가 연다). 자리를 모르는 팩은 `None`이고 답은 `Missing(NoPath)`다.
+
+### 27.51 프로젝트 찾기
+
+- `ProjectSearch`(`Analysis::project_search()`, 프로젝트 검사와 같은 서비스 위의 엔티티): 사람이 부를 때만 하나가 배경에서 돈다. 새 요청과 `stop()`이 도는 것을 끝낸다. `snapshot() -> Arc<SearchSnapshot { phase, report, freshness }>`, 사건 `SearchEvent::Changed`.
+  - `find_text(query, case_sensitive)`: 스캔이 나열하는 모든 파일(탐색의 규칙). 열린 문서는 편집기의 글(`SearchText::Editor`), 그 밖은 저장된 바이트를 문서를 여는 규칙으로 읽는다(`Disk`). 읽지 못한 파일은 이유와 함께 `skipped`(`SkipReason::NotRead`)이고 "일치 없음"으로 세지 않는다. 빈 검색어와 줄바꿈이 든 검색어는 `SearchRefusal::Query`.
+  - `find_references(path, text, offset)`: 캐럿 아래 이름을 위처럼 결합하고(`NoName`, `NeedsProfile`, `Unknown(name)`, `Unavailable`이면 거절), 프로젝트 검사가 검사하는 테스트 파일(같은 목록, 같은 상한 `PROJECT_CHECK_FILES_MAX`, 따로 검사하지 않는 파일 제외)을 문맥의 프로필로 결합해 같은 선언(파일의 정규 경로와 선언한 이름, 또는 프로필의 자리)으로 풀리는 이름만 든다. `group` 줄은 들지 않는다. 결합하지 못한 파일(`NotBound`)과 풀리지 않은 이름이 있는 파일(`Unresolved`)은 그 수와 이유다.
+  - `again()`: 마지막 결과의 찾기를 다시(같은 검색어, 같은 선언).
+- `literal_matches(text, from, query, case_sensitive)`: 검색어를 글자 그대로 유니코드 스칼라마다 견주는 규칙(겹치지 않음, 대소문자는 한 스칼라의 소문자로 접음). 찾기 막대(`hbs_view_source`)와 프로젝트 찾기가 함께 쓴다. 정규식을 읽지 않는다.
+- `SearchReport`: `query`, `root`, `key`(`ProjectCheckKey`), 파일 행(`SearchFile { path, relative, source, lines }`, 줄 `SearchLine { number, text, ranges }`), `lines`, `cut`, `skipped`, `left`(참조 찾기에서 상한을 넘은 테스트 파일 수), `scan`. 상한은 코드 상수 `SEARCH_LINES_MAX` 2000과 `SEARCH_FILES_MAX` 500이고 넘으면 `cut`이다.
+- 신선도: 찾은 뒤 읽은 파일의 글이 바뀌거나 저장된 파일이 바뀌면 `낡음`(참조 찾기는 프로필과 레지스트리도). 몰래 다시 돌지 않는다. 다른 폴더는 결과를 버린다.
+
+### `NavTarget::Position`
+
+- `NavTarget::Position { line, column, expect }`: 1부터의 줄과 칸(유니코드 스칼라). 글에 없는 자리는 `TargetGone`이고 가까운 자리로 깎지 않는다. `expect`가 있으면 그 줄의 글이 그것이 아닐 때 그 줄로 가고 `찾은 뒤에 바뀐 줄`을 알린다(`hbs_view_source.md`의 「꾸러미 UXR-NAV」).
+- 시험: `tests/search/mod.rs`(손 폴더와 일반성 회귀 프로젝트), `tests/registry/places.rs`(팩 그룹 파일의 경로).

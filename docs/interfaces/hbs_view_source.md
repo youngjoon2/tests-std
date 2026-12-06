@@ -876,3 +876,9 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
   - 띠(`frame().strip()`)와 그 항목의 차례·글은 바뀌지 않았다.
 - **표지의 툴팁.** 뷰를 만들 때 위젯에 `set_run_mark_tooltip`으로 `marker_tooltip(row, cx)`를 준다: 표지가 있는 줄에서 `실행` / `Run`, 직행 시작이 꺼졌으면 `실행 · 쓸 수 없음({이유})` / `Run · Unavailable ({reason})`(조립의 판단 `MarkerJudge`의 이유). 위젯은 포인터가 표지에 올 때 한 번 묻고 그 자리에 툴팁을 둔다(`hbs_ui.md`의 「꾸러미 UXR-RUN2」).
 - 시험: `tests/part2/strip.rs`의 세 시험(위 「도구 줄의 자리」), `tests/part2/fx_ui1b.rs`의 `the_breakpoints_note_is_a_label_in_the_windows_language`(시험의 창이 뷰 아래에 문서 묶음을 그린다), 조립의 `uxr_run::run2::the_toolbars_facts_stand_in_the_status_bars_document_group`, `fx_ui1b::chrome`의 두 시험.
+
+## 꾸러미 UXR-NAV: 자리로 가기와 찾기의 규칙 (계약 변경 UXR-C2, `ux.md` 4.9)
+
+- `reveal(NavTarget::Position { line, column, expect })`: 그 줄(과 칸)에 캐럿을 놓는다. 글에 없는 줄·칸은 알림 `TargetGone`(`가려는 자리가 글에 없음`)이고 캐럿은 움직이지 않는다. `expect`가 있고 그 줄의 글이 다르면 그 줄로 가고 알림 `SourceNotice::LineChanged`(`찾은 뒤에 바뀐 줄` / `Line changed since the search`)를 낸다.
+- 찾기 막대의 맞추기 규칙은 `hbs_workspace::literal_matches`로 옮겼다(프로젝트 찾기와 한 규칙). 이 크레이트의 `find.rs`는 없다. 동작은 그대로다.
+- 들여쓰기 안내선은 키트가 그린다(`hbs_ui.md`의 「꾸러미 UXR-NAV」). 원문 뷰는 들여쓰기 폭을 지금처럼 위젯의 옵션으로 준다.

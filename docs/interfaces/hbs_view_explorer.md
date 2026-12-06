@@ -434,3 +434,16 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 ## 꾸러미 UXR-RUN2: 판정의 아이콘과 툴팁 (`ux.md` 3 「탐색의 테스트 행의 마지막 판정」)
 
 - 탐색은 그대로 조립이 지은 `TestMark`를 놓는다. 조립이 짓는 것이 바뀌었다(`hbstudio.md`의 「꾸러미 UXR-RUN2」): `낡음`인 판정은 아이콘 `Refresh`, 저장된 바이트와 견주지 못한 판정(`쓸 수 없음(이유)`)은 `Warning`과 경고 토큰이다. 벤치 실행의 판정 툴팁은 벤치 드라이버의 검증 수준을 든다.
+
+## 꾸러미 UXR-NAV: 「찾기」 패널 (계약 변경 UXR-C2, 판정 UXR-C2의 4, `ux.md` 4.9)
+
+### 49.20 「찾기」 패널
+
+이 크레이트가 그린다(설계 11장의 크레이트 표는 그대로다). `hbs_workspace::ProjectSearch`의 결과 하나를 보인다.
+
+- `create_search(SearchServices { search }, appearance, tab_index, window, cx) -> Entity<SearchView>`. 검색 칸이 `tab_index`, [대소문자 구분]·[찾기]·[멈춤]이 다음, 트리가 `tab_index + 4`.
+- 머리: 프로젝트 찾기일 때(또는 결과가 없을 때) 검색 칸, [대소문자 구분](고른 상태), [찾기]. `Enter`와 [찾기]가 돌린다(`find`). 쓰는 곳 찾기의 결과에는 [다시 찾기](`again`). 결과의 머리 줄은 `프로젝트 찾기 · "{검색어}"` / `Project search · "{query}"` 또는 `쓰는 곳 · {이름}` / `References · {name}`, `{n}줄 · 파일 {m}개`, `현재`/`낡음`(낡으면 경고 색)이다. 그 아래 줄: 읽지 못한 파일 수(일치 없음으로 세지 않음), 결합하지 못한 파일 수, 풀리지 않은 이름이 있는 파일 수, `더 있음 · 줄 2000개, 파일 500개까지 보임`, 상한을 넘어 찾지 않은 테스트 파일 수, 잘린 훑기(`항목이 너무 많아 일부만 보임`). 도는 동안 [멈춤].
+- 빈 상태(키트의 한 꼴): 아직 찾지 않음 `찾은 것 없음 · 칸에 적고 Enter를 누르거나, 편집기의 이름에서 쓰는 곳을 찾음`, 도는 동안 `찾는 중`, 일치가 없으면 `일치 없음`, 거절 `쓸 수 없음({이유})`(`열린 폴더 없음`, `폴더를 훑는 중`, `폴더를 읽지 못함`, `검색어 없음`, `이 이름에는 쓰는 곳 찾기가 없음`, `DUT 프로필을 고르지 않음`, `알 수 없음 · {이름}`, 층의 이유).
+- 행(키트 트리, 가상화, 배경에서 지음): 파일 행(상대 경로, `편집기의 글`/`디스크의 파일` · `{n}줄`, 접고 펼침) 아래 줄 행(앞에 `{n}줄`, 글은 머리 공백을 덜고 찾은 범위를 `TreeLabelStyle::Matched`로 칠함. `SEARCH_LINE_LABEL_MAX` 160 스칼라보다 길면 첫 일치의 40 스칼라 앞부터 자르고 `…`). 줄 행의 활성(`Enter`, 두 번 누르기)은 `SearchViewEvent::Go(SearchTarget { path, line, text })`. 패널은 아무것도 열지 않는다.
+- 사건: `Go`, `QueryRejected(InputError)`, `RenderFailed`. 표면: `query_focus`, `set_query`, `find`, `toggle_case`, `stop`, `again`, `activate(id)`, `row_ids`, `frame(cx) -> SearchFrame`.
+- 시험: `tests/search/mod.rs`, `search::tests`(줄 행의 자르기).

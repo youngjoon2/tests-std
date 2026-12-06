@@ -2099,3 +2099,12 @@ View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축�
 - 상태 표시줄의 칸 차례에 `Slot::DocumentFacts`가 진단 수 넷 뒤, 가변 빈칸 앞에 선다: 진단 수와 함께 한 무리(`ux.md` 1절: 진단 수가 그 묶음의 첫 칸, 그 뒤 가변 빈칸 앞에 검사 상태, 팩 상태, 중단점 알림).
 - `Shell::set_document_facts(Option<AnyView>, cx)`: 조립이 활성 문서의 사실 뷰(`hbs_view_source.md`의 「꾸러미 UXR-RUN2」의 `status_facts`)를 준다. 셸은 놓기만 하고, 문서 탭이 활성일 때만 그린다. 같은 뷰를 다시 주면 아무것도 바뀌지 않는다. 칸은 줄어들 수 있으나 그 내용의 최소 너비(이름의 첫 글자와 말줄임표, 상태 낱말과 아이콘의 온전한 너비) 아래로 줄지 않는다: 더 좁으면 상태 표시줄이 가로로 넘긴다(지금처럼).
 - 시험: `shell_tests.rs`의 `the_document_facts_stand_after_the_counts_before_the_gap`.
+
+## 꾸러미 UXR-NAV: 찾기의 자리 (계약 변경 UXR-C2, `ux.md` 2.1.2 「`이름:줄`」, 4.9 「줄로 가기」)
+
+- `Shell::open_finder_with(spec, query: FinderQuery, window, cx)`. `open_finder`는 `FinderQuery::Names`다.
+  - `Names`: 지금까지의 찾기(48.4).
+  - `NamesAt`: 검색어가 `이름:줄`이나 `이름:줄:칸`(끝의 `:` 뒤가 1 이상의 십진수, ASCII 숫자만, `u32`에 듦)이면 앞부분만으로 거르고 줄과 칸을 고른 항목과 함께 낸다. 그 밖이면 검색어 전체가 이름이다(`split_position`). 조립의 파일 찾기가 쓴다.
+  - `Lines(Arc<[u32]>)`: 줄로 가기. 줄마다의 스칼라 수를 받는다. 검색어가 `{줄}`이나 `{줄}:{칸}`이고(`line_query`) 글에 그 자리가 있으면(`position_in`: 그 줄이 있고 칸이 줄의 스칼라 수 + 1 이하) 고를 수 있는 한 줄(`{n}줄, {c}칸` / `Ln {n}, Col {c}`, 칸이 없으면 `{n}줄`), 아니면 고를 수 없는 한 줄(검색어, 이유 `가려는 자리가 글에 없음` / `Navigation target missing from the document`). 빈 검색어는 줄이 없다(빈 문구). 가까운 자리로 깎지 않는다. 사양의 항목은 읽지 않는다.
+- 사건 `FinderEvent::ConfirmedAt { finder, item, at: FinderPosition { line, column } }`: 자리가 있는 고르기. 자리가 없으면 지금처럼 `Confirmed`다.
+- 시험: `tests/finder/mod.rs`의 「package UXR-NAV」 세 시험.
