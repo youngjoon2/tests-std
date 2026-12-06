@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-06 | **UXR 물결 1 병합 끝, 물결 2 계약 시작(소유자 「모두 권장대로」)** | main@f7c753bd(UXR-L2F까지, 전체 gate PASS, push) | 도는 것: UXR-C2 n2(Fable), UXR-L3 g1(Opus)
+updated: 2026-12-06 | **UXR 물결 2 구현 시작(소유자 「모두 권장대로」)** | main@8d49e6bd(UXR-L3까지, 전체 gate PASS, 자체 시험 696 PASS, push) | 도는 것: UXR-RUN g2(Opus, 별도 검토 안전 렌즈)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
@@ -12,8 +12,10 @@ updated: 2026-12-06 | **UXR 물결 1 병합 끝, 물결 2 계약 시작(소유�
 | UXR-FLOW | 이유→다음 동작, 알림 목록, 기다림·시간 신호와 작업 표시줄 깜박임, 환영의 언어 고르기·예제 뒤 세 걸음·도움말의 설명서, 문제 패널 프로젝트 행과 거르기(P2, P3, P6, P12) | g1, Opus | merged(main 9d047098. 끝 07757784, main 사본 핵심 gate PASS, 전체 gate PASS. 실제 깜박임·배치는 소유자 확인) | — |
 | UXR-L2 | 화면 쪽 글: 남은 한 글 문, 원문 표지를 고정 어휘에, 전환 뒤 남는 글, 다시 친 어휘, 금지 이형, 문법·문체, 꼴, 화면 전수 시험(ACC-7.24~7.28) | g1, Opus | merged(main fb782d0a. 끝 42d1dabe + main 합치기 20decde6, main 사본 핵심 gate PASS. 병합 뒤 전체 gate FAIL: 범위 밖 hbs_driver_std 시험이 옛 표지 → UXR-L2F) | UXR-L3 |
 | UXR-L2F | 옛 원문 표지를 기대하는 범위 밖 시험(hbs_driver_std 등) | n1, Opus | merged(main f7c753bd. 끝 8a7e6f21, 전체 gate PASS) | — |
-| UXR-L3 | 언어의 남은 것: 원문 지적의 타입, io_text_in 운영체제 표지, hbs_assist, boot.messages 조사(계약 fixture), 다음 단계·고름/선택됨, 한 글 문 API 규칙 | g1, Opus | running | — |
-| UXR-C2 | 물결 2 계약(F5 디버그 시작, 테스트 중심, 탐색, 작업대, 결과, 키·팔레트, 도구 줄 사실을 상태 표시줄로, 9절 단계), ADR 0071 | n2, Fable | running | 물결 2 구현(P1, P7, P9, P11, P15) |
+| UXR-L3 | 언어의 남은 것: 원문 지적의 타입, io_text_in 운영체제 표지, hbs_assist, boot.messages 조사(계약 fixture), 다음 단계·고름/선택됨, 한 글 문 API 규칙 | g1, Opus | merged(main 8d49e6bd. 끝 789ebd61, 보고는 주도 세션이 옮김, 전체 gate PASS, 자체 시험 696 PASS. 남은 것은 UXR-L4) | — |
+| UXR-C2 | 물결 2 계약(F5 디버그 시작, 테스트 중심, 탐색, 작업대, 결과, 키·팔레트, 도구 줄 사실을 상태 표시줄로, 9절 단계), ADR 0071 | n2, Fable | merged(main edacd8f1. 끝 0a3fdb28, ADR 0071, 전체 gate PASS) | UXR-RUN(A·D·G) → UXR-TEST(B·F) → UXR-NAV(C) → UXR-WORK(E), 사이에 UXR-L4 |
+| UXR-RUN | 물결 2 구현 1: 실행 입구와 F5, 결과, 편집기 도구 줄(ADR 0071 묶음 A·D·G) | g2, Opus | running | 별도 검토(안전 렌즈) → 병합 |
+| UXR-L4 | 언어 후속: 지적 필드 닫기, 표지 없는 시스템 글 여덟 파일, hbs_transport의 hbs_schema 의존, hbs_assist 통로 오류 짝, 문서 줄 | G | 대기 | — |
 | LOAD-11 | hbs_assist `tests/operate.rs` 네 시험 중 하나가 다섯 번에 한 번쯤 끝없이 기다림(혼자는 0.05 s). 원인과 결정적 시험 | g2, Opus | merged(main 966aaf50. 별도 검토 수정 필요(F1 같은 꼴 link 시험, F2 닫기 규칙 시험) → 수정 회차 1 88d6b6f6, 차이 읽음, main 사본 핵심 gate PASS, 전체 gate PASS. 낡은 서술: code-map/app.md 405·407, handover.md 232·272) | 문서 정리 |
 | UXR-MAN | 설명서를 앱 폴더 `manual\`에 싣기(build-app, 포터블 ZIP, gate 배치 정책) | n1, Opus | merged(main ee49ecb2. 끝 ff3df6b9, 보고는 주도 세션이 옮김, 전체 gate PASS, 자체 시험 692 PASS) | — |
 
