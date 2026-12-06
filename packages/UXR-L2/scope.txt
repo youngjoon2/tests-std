@@ -1,5 +1,5 @@
 # UXR-L2: UI-side text: last one-text doors, one raw marker in the fixed vocabulary, no text left after a language switch, fixed words from the declaration, forbidden variants, grammar and style, formats, full-screen language sweep (ADR 0070, ACC-7.24 to 7.28)
-base 276e20c8487153fefe8ba2d4aadb54d275a8a636
+base ee49ecb257d8344559c430c860529d77c1c47bbd
 path crates/hbs_ui/**
 path crates/hbs_shell/**
 path crates/hbstudio/**
