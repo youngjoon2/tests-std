@@ -750,10 +750,7 @@ impl Assembly {
         let (Some(finder), Some(placeholder), Some(empty)) = (
             finder_id(LINE_FINDER),
             both(placeholder),
-            OneLine::bilingual(
-                "Type a line, or line:column",
-                "줄 번호, 또는 줄:칸을 적음",
-            ),
+            OneLine::bilingual("Type a line, or line:column", "줄 번호, 또는 줄:칸을 적음"),
         ) else {
             return;
         };
