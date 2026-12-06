@@ -202,7 +202,7 @@ fn not_known(scan: ScanState) -> Arc<ProjectSnapshot> {
     )
 }
 
-const DENIED: &str = "쓸 수 없음(읽지 못함: Access is denied. (os error 5))";
+const DENIED: &str = "쓸 수 없음(읽지 못함: 운영체제 원문: Access is denied. (os error 5))";
 const TOO_DEEP: &str = "쓸 수 없음(깊이 한도를 넘음: 1)";
 
 fn unreadable_folder(expanded: bool) -> ExplorerRow {
@@ -394,7 +394,7 @@ fn unreadable(cx: &mut TestAppContext) -> (ExplorerHarness, Scratch, Arc<Project
     let note = match snapshot.index(0) {
         Some(FileIndex::Unreadable(OpenError::Io(failure))) => match failure.message.trim() {
             "" => "쓸 수 없음(읽지 못함)".to_owned(),
-            text => format!("쓸 수 없음(읽지 못함: {text})"),
+            text => format!("쓸 수 없음(읽지 못함: 운영체제 원문: {text})"),
         },
         other => panic!("the locked file is {other:?}"),
     };
@@ -670,7 +670,7 @@ fn selected_profile_expands_declared_role_types_and_simulation(cx: &mut TestAppC
         [false, false, true, false],
         Some(&scratch.root().join("board.dut.toml")),
     );
-    assert_eq!(entries[3].note.as_deref(), Some("고름"));
+    assert_eq!(entries[3].note.as_deref(), Some("선택됨"));
     // C-F13 of the independent review of FU3: the chosen profile's note is the accent.
     assert_eq!(
         entries[3].detail_style,
@@ -726,7 +726,7 @@ fn bound_profile_follows_the_current_choice_and_later_changes(cx: &mut TestAppCo
         h.frame()
             .rows
             .iter()
-            .filter(|r| r.note.as_deref() == Some("고름"))
+            .filter(|r| r.note.as_deref() == Some("선택됨"))
             .map(|r| r.label.to_string())
             .collect::<Vec<_>>()
     };

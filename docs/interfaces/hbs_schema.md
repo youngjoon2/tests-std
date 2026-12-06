@@ -156,11 +156,10 @@ pub struct DiagnosticKind(pub &'static str);                                // +
     SafeOrder { profile: Name, role: Name }, File { input: Digest } }       // 뒤의 둘: 꾸러미 S2-C3의 수정 회차(14.3절)
 pub struct Diagnostic { pub severity: Severity, pub layer: Layer, pub kind: DiagnosticKind, pub range: ByteRange,
     pub message: String, pub translation: Option<(Language, Cow<'static, str>)>, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: message를 견주지 않는다
-impl Diagnostic {                                                            // 꾸러미 UXR-L1(9.2절)
+impl Diagnostic {                                                            // 꾸러미 UXR-L1, UXR-L3(9.2절)
     pub fn paired(severity: Severity, layer: Layer, kind: DiagnosticKind, range: ByteRange,
-        text: LocalizedText, data: DiagnosticData) -> Diagnostic;           // 제품이 지은 지적: message = 영어, translation = Some((Korean, 한국어))
-    pub fn raw(severity: Severity, layer: Layer, kind: DiagnosticKind, range: ByteRange,
-        text: String, data: DiagnosticData) -> Diagnostic;                  // 밖에서 온 글의 지적: message = 그 글, translation = None
+        text: LocalizedText, data: DiagnosticData) -> Diagnostic;           // 지적을 짓는 하나의 문: message = 영어, translation = Some((Korean, 한국어))
+    pub fn reword(&mut self, text: LocalizedText);                           // UXR-L3: 두 언어의 글을 함께 바꾼다
     pub fn message_in(&self, language: Language) -> &str;
 }                                                                            // 모양은 그대로다. 화면 쪽 제품 코드도 두 생성자로만 짓는다(꾸러미 UXR-L2, 9.2절)
 
@@ -661,6 +660,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `range`는 그것을 낸 문서 스냅샷에서만 뜻이 있다(`hbs_text.md`).
 - 파일 이름, 줄, 칸은 여기에 없다. 문서를 가진 쪽이 `range`에서 낸다.
 - **글의 두 생성자(꾸러미 UXR-L1, 「UXR-C1」).** 제품이 지은 지적은 `Diagnostic::paired`로 짓는다: 영어 글이 `message`, 한국어 글이 `translation`(`Some((Korean, …))`)이다. 밖에서 온 글(제3자 해석기의 메시지, 팩이 쓴 낱말 그대로)의 지적은 `Diagnostic::raw`로 짓는다: 그 글이 `message`이고 `translation`은 `None`이다. 두 생성자는 지적의 모양을 바꾸지 않는다: 필드는 그대로 공개이고, 화면 쪽 크레이트(`hbs_workspace`, 뷰의 시험)가 아직 필드로 지적을 짓고 읽는다. 그래서 `translation: None`과 원문은 아직 타입으로 갈리지 않는다. 화면 쪽이 생성자로 옮긴 뒤 원문의 표시를 타입에 넣는 일은 「UXR-C1」의 「언제까지」가 적은 꾸러미의 몫이다. 그때까지 제품 크레이트의 `translation: None`은 ACC-7.24의 시험(`hbs_cli`의 `tests/language_sources/`)이 세는 자리다.
+- **원문의 지적은 글의 타입이 든다(계약 변경 UXR-L3, 아래 「UXR-L3」).** 지적은 늘 두 언어다. 제품 코드는 지적을 `Diagnostic::paired`로만 짓고 글은 `Diagnostic::reword`로만 바꾼다: `message`가 영어, `translation`이 `Some((Korean, 한국어))`다. 밖에서 온 글(제3자 해석기의 메시지, 팩이 쓴 낱말)은 지적의 글의 타입이 나른다: 표지 없이 값으로 서면 `LocalizedText::raw`, 산문이면 낸 쪽의 표지 뒤에 `LocalizedText::raw_marked(RawSource, 글)`(`해석기 원문: …` / `Parser raw text: …`). 그래서 한 글을 두 언어에 내는 지적(`translation: None`)과 한국어를 `message`에 둔 지적은 제품이 짓지 않는다. `Diagnostic::raw`는 없어졌다(컴파일이 막는다). 필드는 공개로 남는다: 범위 밖 크레이트의 시험(`hbs_view_command`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_problems`, `hbs_files`)이 구조체 리터럴과 필드 대입으로 손 지적을 짓고, `hbs_wire`의 제품 코드 하나가 `message`를 읽는다. 제품 코드가 필드로 지적을 짓거나 `translation`을 이름 부르면 `hbs_cli`의 `tests/language_sources/`의 `product_code_makes_findings_only_in_both_languages`가 실패한다(`hbs_schema/src/diagnostic.rs` 밖의 모든 크레이트).
 - **모양의 결정(꾸러미 UXR-L2).** 화면 쪽 언어 꾸러미도 모양을 바꾸지 않았다. 원문의 지적을 타입으로 드러내는 모양(번역의 열거, 원문 표시 필드, 비공개 필드와 접근자)은 어느 것이나 공개 필드의 구조체 리터럴을 깬다: 범위 밖의 크레이트(`hbs_plan`, `hbs_catalog`, `hbs_bench`, `hbs_script`의 제품 코드와 fixture)가 `message:`, `translation: Some(…)`/`None`으로 지적을 짓는다. 그래서 지금의 규칙은 셋이다: 제품 코드는 지적을 `Diagnostic::paired`와 `Diagnostic::raw`로만 짓는다(화면 쪽의 마지막 구조체 리터럴 셋, `hbs_workspace` `derived.rs` 둘과 `text_layer.rs` 하나를 `paired`로 바꿨다), 제품 코드의 `translation: None`은 ACC-7.24의 시험이 세어 0이다, 원문의 지적은 `raw`라는 이름으로만 드러난다. 타입으로 가르는 일(이 절의 「글의 두 생성자」가 남긴 몫)은 구조체 리터럴을 쓰는 크레이트를 함께 고치는 계약 변경이 한다(「UXR-C1」의 「화면 쪽」).
 
 ### 9.3 `Decoded<T>`와 `Spanned<T>`
@@ -998,3 +998,16 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
   - **남은 한 글 문.** 화면 쪽 제품 코드의 자리는 0이다(`hbs_runs` `load.rs`, `reviewed_input.rs`, `hbs_view_run` `panel.rs`, `person.rs`, `hbs_workspace` `example.rs`의 `same`과 `?`, `new_project.rs`). 남은 것은 이름 붙은 한계의 `hbs_link` `command/process.rs`(`same` 둘)과, 이 꾸러미 밖인 `hbs_assist`의 암묵 `.into()`(`From<String>`)다. 그래서 `same`과 두 `From`은 그대로 둔다. 화면 쪽 크레이트를 두 `From` 없이 컴파일해 암묵 자리가 없음을 보았다(`hbs_assist`에 기대는 `hbstudio`, `hbs_view_conversation`, `hbs_view_review`는 그렇게 컴파일할 수 없어 글로만 보았다). 시험의 손 목록 `DOORS`는 `hbs_link`의 한 줄이다.
   - **진단의 모양.** 그대로다(9.2절의 「모양의 결정」).
   - **크기의 글(ADR 0070 B.5, `ux.md` 13.2).** `byte_size(language, n) -> String`(모듈 `size_words`, 크레이트 뿌리에서 공개): 한국어 `{n}바이트`, 영어 `{n} bytes`, 1이면 `1 byte`. 홀로 쓴 `B`나 `KiB`로 줄이지 않는다. 화면 쪽이 보이는 크기(결과 이력의 크기와 고른 기록의 합, 찢긴 마지막 줄, 기록의 끝 LF 없는 줄, 작성 미리보기의 잘린 바이트, 변환 글의 UTF-8 자리)가 이것으로 짓는다. 시험: `src/size_words.rs`의 `a_size_is_its_bytes_in_each_language`.
+
+## UXR-L3 · 원문 지적의 타입, 언어의 남은 것 (계약 변경 UXR-L3, ADR 0070)
+
+[ADR 0070](../adr/0070-ui-review-owner-answers-and-language-rule.md) B.3의 진단 몫이고, 「UXR-C1」의 「진단」이 "글을 담는 필드의 모양은 이 문을 없애는 꾸러미가 정하고 2절과 9.2절에 적는다"고 남긴 것이다.
+
+- **모양의 결정.** 지적의 필드는 그대로이고 문을 좁혔다(2절, 9.2절의 「원문의 지적은 글의 타입이 든다」).
+  - `Diagnostic::raw`(한 글을 `message`에, `translation: None`)를 지웠다. 그 자리는 `Diagnostic::paired(…, LocalizedText::raw(글) 또는 LocalizedText::raw_marked(낸 쪽, 글), …)`다. 원문은 지적의 글의 타입(`LocalizedText::raw`, `RawSource`)에서 드러난다: `translation`이 없다는 것으로 원문을 뜻하지 않는다(「UXR-C1」).
+  - `Diagnostic::reword(&mut self, LocalizedText)`를 더했다: 이미 지은 지적의 글을 두 언어 함께 바꾼다(`hbs_plan`의 프로필 이름 붙이기와 문장 바꾸기).
+  - 고른 까닭: 원문을 필드의 타입으로 나르는 모양(번역의 열거, 원문 표시 필드, 비공개 필드와 접근자)은 공개 필드의 구조체 리터럴을 깬다. 이 꾸러미의 범위 밖 크레이트의 시험 다섯(`hbs_view_command` `tests/form/editing.rs` 둘, `hbs_view_source` `tests/part2/fx_gen_w2.rs`, `hbs_view_steps` `tests/steps/mod.rs` 둘, `hbs_view_problems` `tests/problems/fx_ui1b.rs`의 필드 대입, `hbs_files` `tests/registry_load/mod.rs`)과 `hbs_wire` `src/knowledge/static_input/device.rs`의 `d.message` 읽기가 지금의 필드에 묶여 있다. 그 크레이트를 함께 고치는 꾸러미가 필드를 비공개로 하고 접근자로 바꿀 수 있다(UXR-L3의 보고).
+  - 생산자의 정리: 결합(`hbs_plan` `kind.rs`), 구문(`hbs_script` `kind.rs`), 벤치 복호(`hbs_bench` `read.rs`), 카탈로그(`hbs_catalog` `findings.rs`, `group.rs`, `csv.rs`, `code_command.rs`), 기술 파일 검사(`hbs_plan` `descriptor/`)의 지적이 모두 `message` = 영어, `translation` = 한국어다. 전에는 구문·결합·벤치·카탈로그의 지적이 `message`에 한국어, `translation`에 영어를 두었다. `message_in(language)`으로 읽는 쪽은 같은 글을 얻는다.
+  - `hbs_simhost`의 지적 목록(`text::findings`)은 `translation`이 없는 지적에 한국어 표지를 따로 붙이던 갈래를 지웠다: 표지는 이제 지적의 글에 있다.
+- **시험.** `tests/diagnostic/`의 `a_finding_holds_its_words_in_both_languages`(영어가 `message`, 한국어가 `translation`, `reword`가 둘을 함께 바꿈, 해석기 글의 표지가 언어마다). `hbs_cli`의 `tests/language_sources/`의 `product_code_makes_findings_only_in_both_languages`(제품 코드의 `Diagnostic` 리터럴과 `translation` 필드 이름. 변이: `hbs_plan` `kind.rs`의 `finding`을 리터럴로 되돌리면 실패).
+- **한 글 문의 API 규칙.** 제품 코드에서 한 글 문(`LocalizedText::same`, 이름 부른 `From`)을 쓰는 자리는 `hbs_link` `command/process.rs`의 `same` 둘뿐이다. gate 정책 `tools/policy/layers.json`의 API 규칙 `one-text-doors`가 `hbs_schema`(정의)와 `hbs_link`(이름 붙은 한계) 밖에서 그 경로를 막는다(`tools/README.md`, 자체 시험 `api-one-text-doors`). 암묵 `.into()`는 경로가 아니라 규칙이 보지 못한다: `From` 둘은 남은 문이고 3단계 엔진 꾸러미 뒤의 언어 꾸러미가 `hbs_link`와 함께 지운다.

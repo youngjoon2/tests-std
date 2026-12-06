@@ -59,7 +59,7 @@ fn a_hand_input_says_the_reason_of_an_unreadable_listed_profile_in_each_language
     );
     assert_eq!(
         found.message_in(Language::Korean),
-        "DUT 프로필 `ecu_b`을 읽지 못했다: 스냅샷에는 고른 프로필만 있다. 이 테스트는 이 줄의 다른 프로필로 돈다."
+        "DUT 프로필 `ecu_b` 파일을 읽지 못했다: 스냅샷에는 고른 프로필만 있다. 이 테스트는 이 줄의 다른 프로필로 돈다."
     );
     let assembled = assemble(
         &[file.source()],

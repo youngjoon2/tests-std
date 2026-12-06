@@ -21,7 +21,7 @@ use hbs_rpc::{
     DevicePolicy, EndReason, Event, Events, Intake, Message, MessageKind, Outcome, RawValue, Server,
 };
 use hbs_schema::human_text;
-use hbs_schema::language::LocalizedText;
+use hbs_schema::language::{LocalizedText, RawSource};
 use hbs_wire::command::{CommandOutput, ComputedValue, Finished, Method, Run};
 use hbs_wire::device::{
     self, Body, ErrorData, ErrorKind, ErrorObject, Initialize, Initialized, PeerInfo, value_to_wire,
@@ -58,9 +58,11 @@ pub fn run() -> ExitCode {
     let (server, events) = match hbs_rpc::serve_stdio(policy) {
         Ok(served) => served,
         Err(error) => {
-            say(&human_text!(
-                "stdin and stdout cannot be served: {error}",
-                "표준 입출력을 서빙할 수 없음 · 엔진 원문: {error}"
+            say(&crate::text::raw_after(
+                format!("stdin and stdout cannot be served: {error}"),
+                "표준 입출력을 서빙할 수 없음",
+                RawSource::Engine,
+                &error,
             ));
             return ExitCode::from(1);
         }
@@ -107,15 +109,19 @@ fn serve(server: &Server, mut events: Events) -> Result<(), LocalizedText> {
                         Err(error) => Outcome::Error(error),
                     };
                     let receipt = server.respond(id, outcome).map_err(|error| {
-                        human_text!(
-                            "the answer cannot be queued: {error}",
-                            "답을 큐에 넣을 수 없음 · 엔진 원문: {error}"
+                        crate::text::raw_after(
+                            format!("the answer cannot be queued: {error}"),
+                            "답을 큐에 넣을 수 없음",
+                            RawSource::Engine,
+                            &error,
                         )
                     })?;
                     block_on(receipt).map_err(|error| {
-                        human_text!(
-                            "the answer cannot be written: {error}",
-                            "답을 쓸 수 없음 · 엔진 원문: {error}"
+                        crate::text::raw_after(
+                            format!("the answer cannot be written: {error}"),
+                            "답을 쓸 수 없음",
+                            RawSource::Engine,
+                            &error,
                         )
                     })?;
                 }
@@ -135,9 +141,11 @@ fn serve(server: &Server, mut events: Events) -> Result<(), LocalizedText> {
                     });
                 }
             },
-            Event::Fault(error) => say(&human_text!(
-                "a line is not taken: {error}",
-                "받지 않은 줄 · 엔진 원문: {error}"
+            Event::Fault(error) => say(&crate::text::raw_after(
+                format!("a line is not taken: {error}"),
+                "받지 않은 줄",
+                RawSource::Engine,
+                &error,
             )),
             Event::Dropped(count) => say(&dropped(count.messages, count.faults)),
             Event::Stderr(_) | Event::StderrDropped(_) => {

@@ -1,6 +1,7 @@
 //! The app may use only this module (and test fixtures). No value here offers a writer,
 //! Deref to one, or a writing trait. Host mutation methods live in `write`.
 
+use hbs_schema::language::RawSource;
 use std::path::{Path, PathBuf};
 
 use hbs_files::{AppFolderError, AppFolders, SaveFailure};
@@ -133,8 +134,9 @@ impl StoreError {
             Self::AppFolders(AppFolderError::Call { code, detail, .. }) => {
                 hbs_schema::human_format!(
                     lang,
-                    "App folder · {code} · OS raw text: {detail}",
-                    "응용 프로그램 폴더 · {code} · 운영체제 원문: {detail}"
+                    "App folder · {code} · {}",
+                    "응용 프로그램 폴더 · {code} · {}",
+                    RawSource::Os.marked_in(lang, detail)
                 )
             }
             Self::AppFolders(AppFolderError::NoCall { .. }) => lang
@@ -149,11 +151,10 @@ impl StoreError {
                 "절대 경로가 아님 · {}",
                 path.display()
             ),
-            Self::Io { file, detail, .. } => hbs_schema::human_format!(
-                lang,
-                "{} · OS raw text: {detail}",
-                "{} · 운영체제 원문: {detail}",
-                file.display()
+            Self::Io { file, detail, .. } => format!(
+                "{} · {}",
+                file.display(),
+                RawSource::Os.marked_in(lang, detail)
             ),
             Self::Format { file, detail, .. } => format!("{} · {detail}", file.display()),
             Self::Malformed { file, detail, .. }
@@ -177,20 +178,16 @@ impl StoreError {
                 SaveFailure::Step {
                     failure, leftover, ..
                 } => {
-                    let mut text = hbs_schema::human_format!(
-                        lang,
-                        "{} · OS raw text: {}",
-                        "{} · 운영체제 원문: {}",
+                    let mut text = format!(
+                        "{} · {}",
                         file.display(),
-                        failure.detail
+                        RawSource::Os.marked_in(lang, &failure.detail)
                     );
                     if let Some(rest) = leftover {
-                        text.push_str(&hbs_schema::human_format!(
-                            lang,
-                            " · {} · OS raw text: {}",
-                            " · {} · 운영체제 원문: {}",
+                        text.push_str(&format!(
+                            " · {} · {}",
                             rest.path.display(),
-                            rest.failure.detail
+                            RawSource::Os.marked_in(lang, &rest.failure.detail)
                         ));
                     }
                     text

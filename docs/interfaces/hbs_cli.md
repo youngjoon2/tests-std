@@ -3073,3 +3073,12 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - 시작의 모든 결과에서 핸들과 저장 계획의 세션 항목이 어떻게 되는지는 `hbs_engine.md`의 「P3-C2」의 「시작의 결과」 표다.
 - `device.session_event`: 모르는 상태 철자, 모르는 멤버, 이 연결이 시작하지 않은 `session_id`, 빈 `seq`는 알아듣지 못함이다. 그 세션은 `unknown`(기록의 `ended`, 결과 `unknown`, `detail.kind` `not_understood`나 `event_gap`)이다.
 - `device.safe`의 `sessions`가 계획과 어긋나는 답은 11.2절의 `device.safe` 행처럼 통째로 알아듣지 못함이다(`hbs_wire.md`의 「P3-C2」의 「`sessions`의 받는 쪽」).
+
+## 꾸러미 UXR-L3: 언어 원본 시험의 넓힘
+
+`tests/language_sources/`(ACC-7.23, 7.24, 7.26, 7.27, ADR 0070)의 손 목록과 시험이 바뀌었다.
+
+- **면제를 지움.** `grammar::EXEMPT`에서 `hbs_assist`, `mod.rs`에서 옛 표지의 면제(`OLD_MARKER_OUTSIDE`)와 값 뒤 조사의 고정 목록(`PINNED`, `fixtures/s2/errors/boot.messages`의 판 2가 고침), `vocabulary::ELSEWHERE`에서 `hbs_machine_store`의 `pack place`와 `hbs_plan`의 `자리표시자`. 되살리면 그 시험이 실패한다.
+- **표지를 선언에서 읽는 크레이트.** `reads_markers`는 원본 시험이 읽는 모든 크레이트(`grammar::checked_crates`)에서 `hbs_schema`와 `WRITES_MARKERS`(`hbs_transport`: `hbs_schema`에 의존하지 않는다)를 뺀 것이다. `the_markers_written_out_are_the_declared_words`가 `hbs_transport`의 리터럴이 선언의 표지 낱말로 시작하는지 본다.
+- **새 시험.** `product_code_makes_findings_only_in_both_languages`(제품 코드의 `Diagnostic` 리터럴과 `translation` 필드 이름, `hbs_schema.md`의 「UXR-L3」), `the_systems_text_is_bare_only_in_the_listed_views`(표지 없는 시스템의 글의 자리 `BARE_SYSTEM_TEXT_PLACES`, `hbs_workspace.md`의 「UXR-L3」), `vocabulary::each_word_of_one_form_has_it_in_every_crate`(`ONE_FORM`: `Selected` / `선택됨`, `Next steps` / `다음 단계`).
+- **한 글 문.** 손 목록 `DOORS`는 그대로 `hbs_link` `command/process.rs`의 `same` 둘이다. 같은 경계를 gate의 API 규칙 `one-text-doors`도 본다(`tools/README.md`).

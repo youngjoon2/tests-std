@@ -44,10 +44,8 @@ fn dropped(decoded: Decoded<DutProfile>, named: &str) -> DutProfile {
     assert_eq!(finding.severity, Severity::Hint);
     assert_eq!(finding.layer, Layer::Binding);
     let english = finding
-        .translation
-        .as_ref()
-        .map(|(_, text)| text.to_string())
-        .unwrap_or_default();
+        .message_in(hbs_schema::language::Language::English)
+        .to_owned();
     assert!(
         english.contains(&format!("features: {named}.")),
         "{english}"

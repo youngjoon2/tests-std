@@ -71,3 +71,7 @@ REV-DBG-N의 시험 `native::a_cut_reply_on_tcp_ends_unknown_with_its_bytes_befo
 - **원문 표지.** 한국어 글에서 넘겨받은 `DeviceError`의 세부는 `엔진 원문: ` 뒤에, 전송 오류의 세부는 `원문: ` 뒤에 선다(TCP 길의 시스템 글과 터널의 어댑터 글을 가르지 않는다).
 - **팩 파일.** 팩과 타깃 배치, 설정은 `hbs_files`의 `Files::member_paired`, `Layout::read_paired`, `debugger_layout::settings_paired`로 읽는다.
 - **시험.** `src/backend.rs`: `the_backend_failures_are_paired_and_send_their_english_unchanged`, `a_safety_reason_keeps_its_english_and_is_worded_in_korean`.
+
+## 꾸러미 UXR-L3: 표지를 선언에서 읽는다
+
+한국어 반쪽의 원문 표지(`엔진 원문`, `운영체제 원문`, 이름 없는 `원문`)는 `fault.rs`의 `korean_raw`가 선언(`hbs_schema::language::RawSource`)에서 읽는다. 앞에는 글 리터럴에 쳤다. 글의 바이트는 같다. `hbs_cli`의 언어 원본 시험(`tests/language_sources/`의 `no_old_raw_marker_stands_in_product_code`)이 이 크레이트의 리터럴에서 다시 친 표지를 찾는다.

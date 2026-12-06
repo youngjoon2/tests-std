@@ -120,10 +120,8 @@ fn an_ask_counts_two_record_lines_and_an_operator_one() {
             .filter(|diagnostic| diagnostic.kind.0 == "record-lines-exceeded")
             .map(|diagnostic| {
                 diagnostic
-                    .translation
-                    .as_ref()
-                    .map(|(_, text)| text.to_string())
-                    .unwrap_or_default()
+                    .message_in(hbs_schema::language::Language::English)
+                    .to_owned()
             })
             .collect::<Vec<String>>()
     };

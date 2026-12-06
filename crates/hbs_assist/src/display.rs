@@ -51,8 +51,6 @@ const NEW_FILE: Caption = Caption::new("Agent report · New file", "에이전트
 const PERMISSION: Caption = Caption::new("Permission", "권한");
 const AGENT_STDERR: Caption = Caption::new("Agent stderr", "에이전트 표준 오류");
 const TRANSPORT_ERROR: Caption = Caption::new("Transport error", "통신 오류");
-/// The head of a transport fault's own text (`HostMessage::transport`).
-pub(super) const TRANSPORT_MESSAGE: Caption = Caption::new("Transport message", "통신 원문");
 
 pub(super) fn stop(reason: &acp::StopReason) -> Caption {
     match reason {
@@ -373,16 +371,13 @@ impl ConversationSnapshot {
                 acp::TransportEvent::Stderr(bytes) => {
                     self.row(AGENT_STDERR, String::from_utf8_lossy(bytes).into_owned())
                 }
-                acp::TransportEvent::Fault(fault) => self.host_row(
-                    TRANSPORT_ERROR,
-                    super::HostMessage::transport(TRANSPORT_MESSAGE, fault),
-                ),
+                acp::TransportEvent::Fault(fault) => {
+                    self.host_row(TRANSPORT_ERROR, super::HostMessage::transport_fault(fault))
+                }
                 acp::TransportEvent::Ended(reason) => self.host_row(
                     Caption::new("Connection closed", "연결 종료"),
                     match reason {
-                        acp::EndReason::Fault(fault) => {
-                            super::HostMessage::transport(TRANSPORT_MESSAGE, fault)
-                        }
+                        acp::EndReason::Fault(fault) => super::HostMessage::transport_fault(fault),
                         reason => super::HostMessage::render(|lang| reason.said(lang.labels())),
                     },
                 ),
@@ -531,14 +526,14 @@ mod transport_tests {
             (
                 ended(acp::EndReason::Fault(fault(b"{}"))),
                 closed,
-                "Transport message · stdin · EXAMPLE system text · EXAMPLE.exe · {}",
-                "통신 원문 · stdin · EXAMPLE system text · EXAMPLE.exe · {}",
+                "Engine raw text: stdin · EXAMPLE system text · EXAMPLE.exe · {}",
+                "엔진 원문: stdin · EXAMPLE system text · EXAMPLE.exe · {}",
             ),
             (
                 acp::TransportEvent::Fault(fault(&[0xff, 0x01])),
                 TRANSPORT_ERROR,
-                "Transport message · stdin · EXAMPLE system text · EXAMPLE.exe · ff 01",
-                "통신 원문 · stdin · EXAMPLE system text · EXAMPLE.exe · ff 01",
+                "Engine raw text: stdin · EXAMPLE system text · EXAMPLE.exe · ff 01",
+                "엔진 원문: stdin · EXAMPLE system text · EXAMPLE.exe · ff 01",
             ),
             (
                 dropped,
@@ -584,7 +579,7 @@ mod transport_tests {
             crate::peer::acp_message(&error(acp::ErrorKind::Transport(Box::new(fault(b"")))));
         assert_eq!(
             failed.text(Language::Korean),
-            "에이전트 통신 실패 · stdin · EXAMPLE system text · EXAMPLE.exe"
+            "에이전트 통신 실패 · 엔진 원문: stdin · EXAMPLE system text · EXAMPLE.exe"
         );
         let unanswered = crate::peer::acp_message(&error(acp::ErrorKind::NoResponse(Box::new(
             acp::EndReason::StdoutClosed,

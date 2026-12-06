@@ -746,9 +746,10 @@ fn not_restored_text_in(lang: hbs_ui::UiLanguage, fault: &NotRestored) -> String
     let reason = match &fault.fault {
         RestoreFault::Missing => lang.label("No file", "파일 없음").to_owned(),
         RestoreFault::NotAFile => lang.label("Not a file", "파일이 아님").to_owned(),
-        RestoreFault::Io(failure) => {
-            hbs_workspace::document_words::io_text_in(crate::text::model_language(lang), failure)
-        }
+        RestoreFault::Io(failure) => hbs_workspace::document_words::system_text_in(
+            crate::text::model_language(lang),
+            failure,
+        ),
     };
     let path = fault.path.display();
     hbs_ui::ui_format!(

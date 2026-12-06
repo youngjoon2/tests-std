@@ -287,7 +287,7 @@ fn the_listed_profiles_count_as_the_plan_finds_them() {
         case.shown(TEST)
     ));
     let looped = called.holding(&format!(
-        "{}:8:8 warning[dut-profile-unreadable] DUT 프로필 `loop`을 읽지 못했다: ",
+        "{}:8:8 warning[dut-profile-unreadable] DUT 프로필 `loop` 파일을 읽지 못했다: ",
         case.shown(TEST)
     ));
     assert_eq!(gone.len(), 1, "{:?}", called.err);

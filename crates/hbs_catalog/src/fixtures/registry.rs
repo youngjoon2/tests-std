@@ -449,15 +449,14 @@ pub fn registry_unit_conflict() -> Registry {
         folder: folder.to_owned(),
         problem: PartProblem::Findings {
             file: TYPE_FILE.to_owned(),
-            diagnostics: vec![Diagnostic {
-                translation: None,
-                severity: Severity::Error,
-                layer: Layer::Syntax,
-                kind: DiagnosticKind("unit-unknown"),
-                range: value_range(tree, &["reading", "speed", "unit"]),
-                message: String::new(),
-                data: DiagnosticData::None,
-            }],
+            diagnostics: vec![Diagnostic::paired(
+                Severity::Error,
+                Layer::Syntax,
+                DiagnosticKind("unit-unknown"),
+                value_range(tree, &["reading", "speed", "unit"]),
+                hbs_schema::language::LocalizedText::raw(String::new()),
+                DiagnosticData::None,
+            )],
             text: text.to_owned(),
         },
     };

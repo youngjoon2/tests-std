@@ -6,7 +6,7 @@
 //! folder that holds anything is refused, never written into, and nothing is replaced.
 
 use crate::disk::io_failure;
-use crate::document_words::io_text_in;
+use crate::document_words::system_text_in;
 use crate::made::{self, Made};
 use crate::new_project::NewProjectFiles;
 use hbs_schema::Name;
@@ -148,7 +148,7 @@ fn not_a_folder(path: &Path) -> LocalizedText {
 /// failure the system did not give says `시스템의 글 없음` in each language (judgment J85).
 fn system(path: &Path, failure: &io::Error) -> LocalizedText {
     let failure = io_failure(failure);
-    LocalizedText::render(|lang| format!("{} · {}", path.display(), io_text_in(lang, &failure)))
+    LocalizedText::render(|lang| format!("{} · {}", path.display(), system_text_in(lang, &failure)))
 }
 
 #[cfg(test)]
@@ -174,8 +174,14 @@ mod tests {
         let Err(failure) = create_new_project(&parent, "board", &files) else {
             panic!("the failed write was not reported");
         };
-        assert!(failure.english.contains("c.hbt · "), "{failure:?}");
-        assert_eq!(failure.english, failure.korean);
+        assert!(
+            failure.english.contains("c.hbt · OS raw text: "),
+            "{failure:?}"
+        );
+        assert!(
+            failure.korean.contains("c.hbt · 운영체제 원문: "),
+            "{failure:?}"
+        );
         assert!(!parent.join("board").exists());
         let files = NewProjectFiles::from_parts(
             vec![("a.toml".into(), "a".into()), ("b.toml".into(), "b".into())],
@@ -326,11 +332,11 @@ mod tests {
         };
         let b = root.join("b.toml");
         let full = io::Error::from_raw_os_error(112);
-        for (text, file) in [
-            (&failure.korean, "남은 파일"),
-            (&failure.english, "Remaining file"),
+        for (text, marker, file) in [
+            (&failure.korean, "운영체제 원문", "남은 파일"),
+            (&failure.english, "OS raw text", "Remaining file"),
         ] {
-            let said = format!("{0} · {full} · {file} {0}: ", b.display());
+            let said = format!("{0} · {marker}: {full} · {file} {0}: ", b.display());
             assert!(text.starts_with(&said), "{text}");
             assert!(!text.contains("남은 폴더") && !text.contains("Remaining folder"));
         }

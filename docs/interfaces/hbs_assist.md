@@ -210,7 +210,7 @@ impl Assist {
 
 - **호스트 행의 두 언어.** `ConversationRow`는 호스트가 쓴 행의 글을 두 언어의 짝(`HostMessage`)으로 쥔다. `body`는 그 영어다. `body_in(언어)`는 짝에서 그 언어를 읽는다. 사람과 에이전트의 글은 지금처럼 쓴 그대로다. 행의 바이트 한도는 두 언어를 센다(같은 글이면 한 번).
 - **통신 고장.** `HostMessage::transport(머리, 고장)`은 에이전트 통신의 고장(`acp::TransportError`, 계약 42의 `hbs_agent`)을 두 언어의 머리 아래 `hbs_rpc`의 `Error::said`로 쓴다: `<머리> · <operation> · <detail>`, 있으면 ` · <경로>`, ` · <남긴 바이트>`(UTF-8이 아니면 바이트마다 빈칸과 16진). 통신의 `Display`는 그 둘레에 영어 낱말(`[excerpt: …]`)을 붙이므로 쓰지 않는다. 꾸러미 FU3-KIT K6 앞에는 `<kind의 철자>`(`Debug` 꼴)가 operation 뒤에 있었고 UTF-8이 아닌 바이트를 U+FFFD로 읽었다.
-  - 기록 행 「통신 오류」(Transport error)의 본문은 `통신 원문 · …` / `Transport message · …`다.
+  - 기록 행 「통신 오류」(Transport error)의 본문은 `엔진 원문: …` / `Engine raw text: …`다(`HostMessage::transport_fault`, 꾸러미 UXR-L3. 전에는 옛 표지 `통신 원문 · …` / `Transport message · …`).
   - 제어 메시지를 보내지 못한 알림은 `제어 메시지를 보내지 못함 · …`이다.
 - 시험: `src/lib.rs`의 `a_host_row_and_a_transport_fault_read_in_each_language`.
 
@@ -223,7 +223,7 @@ impl Assist {
 | `Ended(InputClosed)` | 연결 종료 / Connection closed | `Standard input closed` / `표준 입력이 닫힘` |
 | `Ended(StdoutClosed)` | 연결 종료 | `Standard output closed` / `표준 출력이 닫힘` |
 | `Ended(OwnerDropped)` | 연결 종료 | `Connection owner closed` / `연결 소유자가 닫힘` |
-| `Ended(Fault)`, `Fault` | 연결 종료, 통신 오류 / Transport error | `Transport message · <Error::said>` / `통신 원문 · <Error::said>` |
+| `Ended(Fault)`, `Fault` | 연결 종료, 통신 오류 / Transport error | `Engine raw text: <Error::said>` / `엔진 원문: <Error::said>`(꾸러미 UXR-L3) |
 | `Dropped` | 통신 오류 | `Discarded messages / faults: <m> / <f>[ or more]` / `버린 메시지 / 형식 위반: <m> / <f>[ 이상]` |
 | `StderrDropped` | 에이전트 표준 오류 / Agent stderr | `Discarded stderr bytes: <n>[ or more]` / `버린 표준 오류 바이트: <n>[ 이상]` |
 
@@ -258,3 +258,14 @@ impl Assist {
 ## 꾸러미 UXR-FLOW: 이유의 설정
 
 - `HostMessage::setting: Option<u8>`는 그 이유를 고치는 설정의 index(`SettingKey::index`)다. `with_setting(index)`가 붙인다. 조립이 에이전트 경로의 이유(비었음, 파일이 없음, 파일이 아님)에 붙이고, 대화 패널이 [설정 열기]로 보인다. 그 밖의 이유는 `None`이다.
+
+## 꾸러미 UXR-L3: 원문 표지, 크기, 영향의 대상
+
+[ADR 0070](../adr/0070-ui-review-owner-answers-and-language-rule.md)과 [`ux.md`](../spec/ux.md) 13절의 이 크레이트 몫이다. 꾸러미 UXR-L2가 남긴 자리(판정 UXR-W의 「UXR-L2」 4)를 닫았다.
+
+- **통신 고장의 표지.** `hbs_rpc`의 `Error::said`는 이름 붙은 한계(`ux.md` 13.1)의 한 글이다. 그 글은 엔진 쪽 표지 뒤에 선다: `HostMessage::transport(머리, 고장)`은 `<머리> · 엔진 원문: <said>` / `<head> · Engine raw text: <said>`, 머리 없는 `HostMessage::transport_fault(고장)`은 `엔진 원문: <said>` / `Engine raw text: <said>`다. 표지는 선언(`RawSource::Engine`)에서 읽는다. 옛 표지 `통신 원문` / `Transport message`와 그 상수는 없어졌다.
+- **운영체제의 글.** 실패한 파일 걸음의 원인(`io_cause_in`, 판정 J85)에서 시스템의 글은 운영체제 표지 뒤에 선다: `운영체제 원문: <글>` / `OS raw text: <text>`. `시스템 오류 {code}`와 `시스템의 글 없음`은 제품의 낱말이라 표지가 없다. 대화 작업 폴더의 오류(`peer::workspace_raw`)와 열지 않은 파일의 읽기(`read_unopened`)가 이것을 쓴다.
+- **TOML의 글.** 검토 거절 `ReviewRefusal::Toml`의 해석기 글은 `해석기 원문: <글>` / `Parser raw text: <text>`다.
+- **크기.** 바이트 수는 `hbs_schema::byte_size`의 꼴이다(`{n}바이트` / `{n} bytes`, 1이면 `1 byte`). 전에는 홀로 쓴 `{n} B`였다. 대화 작업 폴더의 남은 항목(`peer::extra_messages`: `<경로> · <크기>`), 사본이 UTF-8이 아님과 사본이 한도를 넘음이다. 뒤의 둘은 거절의 새 갈래다: `ReviewRefusal::CopyNotUtf8 { size, excerpt }`(`UTF-8 오류` / `Invalid UTF-8`, `<크기> · <앞 바이트의 16진>`), `ReviewRefusal::CopyTooLarge { size, limit }`(`사본 크기가 한도를 넘음` / `Copy exceeds size limit`, `<크기> · 한도 <크기>` / `<size> · limit <size>`). 전에는 `Explained(머리, "<n> B …")` 한 글이었다. `Explained`의 글은 이제 경로, 이름, 대상처럼 두 언어에서 같은 값뿐이다.
+- **영향의 대상.** 검토 행의 위험 메모는 `hbs_plan::Impact.subject`(`LocalizedText`, `hbs_plan.md`의 「UXR-L3」)의 두 언어를 읽는다. 전에는 한 글을 `.into()`로 두 언어에 냈다.
+- 시험: `src/display.rs`의 `the_transport_s_facts_are_said_in_the_words_of_the_engine_and_the_conformance`, `src/lib.rs`의 `a_host_row_and_a_transport_fault_read_in_each_language`, `src/peer.rs`의 `a_workspace_failure_says_the_systems_text_or_no_system_text`, `src/unopened.rs`의 `a_file_not_read_says_the_systems_text_or_no_system_text`. 언어 원본 시험(`hbs_cli`의 `tests/language_sources/`)은 이제 이 크레이트도 읽는다: 문법, 영어의 단수, 금지 이형, 다시 친 표지(손 목록의 면제 줄 둘을 지웠다).

@@ -108,7 +108,7 @@ fn refusal_in(reason: &ReviewRefusal, lang: crate::Language) -> (Caption, String
         ),
         R::Toml(hbs_files::TomlError::Syntax { detail, .. }) => (
             Caption::new("Invalid TOML", "TOML 문법 오류"),
-            detail.clone(),
+            hbs_schema::language::RawSource::Parser.marked_in(lang, detail),
         ),
         R::Toml(_) => (Caption::new("Invalid UTF-8", "UTF-8 오류"), String::new()),
         R::ProtectedKey(path) => (
@@ -140,6 +140,28 @@ fn refusal_in(reason: &ReviewRefusal, lang: crate::Language) -> (Caption, String
                 .join("\n"),
         ),
         R::Explained(caption, raw) => (*caption, raw.clone()),
+        R::CopyNotUtf8 { size, excerpt } => (
+            Caption::new("Invalid UTF-8", "UTF-8 오류"),
+            format!(
+                "{} · {}",
+                hbs_schema::byte_size(lang, *size),
+                excerpt
+                    .iter()
+                    .map(|b| format!("{b:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+        ),
+        R::CopyTooLarge { size, limit } => (
+            Caption::new("Copy exceeds size limit", "사본 크기가 한도를 넘음"),
+            hbs_schema::human_format!(
+                lang,
+                "{} · limit {}",
+                "{} · 한도 {}",
+                hbs_schema::byte_size(lang, *size),
+                hbs_schema::byte_size(lang, *limit)
+            ),
+        ),
         R::Workspace(error) => (
             crate::peer::workspace_label(error),
             crate::peer::workspace_raw(error, lang),
@@ -286,7 +308,10 @@ impl NewFileRow {
                     .map(|r| {
                         (
                             risk(r.kind),
-                            std::array::from_fn(|_| r.subject.clone().into()),
+                            [
+                                r.subject.english.clone().into(),
+                                r.subject.korean.clone().into(),
+                            ],
                         )
                     })
                     .collect();
@@ -601,7 +626,10 @@ impl ReviewSnapshot {
                         notes.extend(a.risks.iter().map(|r| {
                             (
                                 risk(r.kind),
-                                std::array::from_fn(|_| r.subject.clone().into()),
+                                [
+                                    r.subject.english.clone().into(),
+                                    r.subject.korean.clone().into(),
+                                ],
                             )
                         }));
                     }

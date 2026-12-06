@@ -109,7 +109,7 @@ pub enum WelcomeGuide {
 }
 
 /// The heading of the guide.
-pub const GUIDE_HEADING: UiPhrase = UiPhrase::new("NEXT STEPS", "다음 걸음");
+pub const GUIDE_HEADING: UiPhrase = UiPhrase::new("Next steps", "다음 단계");
 
 /// Each action emits once. The view never enumerates hardware, starts a run, or creates a project.
 pub struct WelcomeView {

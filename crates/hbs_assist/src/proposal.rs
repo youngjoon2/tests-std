@@ -30,7 +30,20 @@ pub enum ReviewRefusal {
     Unresolved(Vec<hbs_schema::language::LocalizedText>),
     Syntax(Vec<hbs_schema::language::LocalizedText>),
     NoAnalysis(hbs_schema::language::LocalizedText),
+    /// A caption and the value it is about (a path, a name, a target as given), the same in both
+    /// languages; empty when the caption says it all.
     Explained(crate::Caption, String),
+    /// The agent's copy is not UTF-8: its size and its first bytes (package UXR-L3: the size is
+    /// said in each language's words, `hbs_schema::byte_size`).
+    CopyNotUtf8 {
+        size: u64,
+        excerpt: Vec<u8>,
+    },
+    /// The agent's copy is over the size limit (package UXR-L3, as `CopyNotUtf8`).
+    CopyTooLarge {
+        size: u64,
+        limit: u64,
+    },
     /// The agent's copy could not be read: the conversation workspace's error, said with its
     /// caption and its path, and for a failed step the system's text or `시스템의 글 없음`
     /// (`peer::workspace_raw`, judgment J85). Boxed: the error (a path and the system's text)

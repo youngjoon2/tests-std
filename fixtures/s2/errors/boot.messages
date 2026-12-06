@@ -1,10 +1,10 @@
-hbs-messages 1
-boot.hbt:6:6 unresolved 쓸 수 있는 팩 가운데 `acme.chamber`를 주는 것이 없다. 줄은 그대로 두고 실행은 거부한다.
-boot.hbt:10:32 error[unit-missing] supply.set의 `limit`은 전류인데 `2`에 단위가 없다. `2A`라고 써라. 아무것도 가정하지 않았다.
-boot.hbt:12:10 error[needs-window] `uart.line`은 사건이다. 원인이 된 명령 아래의 `within`에 써라.
-boot.hbt:13:12 error[unit-unknown] `Ms`라는 단위는 없다. 밀리초는 `ms`다.
+hbs-messages 2
+boot.hbt:6:6 unresolved 쓸 수 있는 팩 가운데 `acme.chamber` 타입을 주는 것이 없다. 줄은 그대로 두고 실행은 거부한다.
+boot.hbt:10:32 error[unit-missing] supply.set의 `limit` 인자는 전류인데 `2`에 단위가 없다. `2A`처럼 써라. 아무것도 가정하지 않았다.
+boot.hbt:12:10 error[needs-window] `uart.line` 읽기는 사건이다. 원인이 된 명령 아래의 `within`에 써라.
+boot.hbt:13:12 error[unit-unknown] `Ms` 단위는 없다. 밀리초 단위라면 `ms` 기호를 써라.
 boot.hbt:14:11 error[tab-in-line] 토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)
-boot.hbt:16:3 warning[window-not-attached] 이 `within`은 윗줄 `ign.close`가 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `ign.close`에서 세려면 한 단계 들여 써라. (빠른 수정)
-boot.hbt:17:5 warning[needs-hold] `main.current`는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for 200 ms`나 `always`를 써라.
+boot.hbt:16:3 warning[window-not-attached] 이 `within`은 윗줄(`ign.close`)이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `ign.close`에서 세려면 한 단계 들여 써라. (빠른 수정)
+boot.hbt:17:5 warning[needs-hold] `main.current` 읽기는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for 200 ms` 또는 `always`를 써라.
 boot.hbt:20:7 error[orphan-indent] 이 줄이 속할 윗줄이 없다(윗줄이 주석이거나 오류다). 다른 블록에 붙이지 않았다.
 boot.hbt:21:20 error[path-needs-raw] 경로는 작은따옴표로 쓴다. "scripts\reset.cmm"의 `\r`은 줄바꿈으로 읽힌다.

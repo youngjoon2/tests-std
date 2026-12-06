@@ -805,11 +805,11 @@ impl Findings {
         if let DiagnosticData::Profile { profile, .. } = &diagnostic.data {
             let phrase = kind.phrase();
             let profile = profile.as_str();
-            diagnostic.translation = Some((
-                hbs_schema::language::Language::English,
-                format!("DUT profile {profile}: {}", phrase.english).into(),
-            ));
-            diagnostic.message = format!("DUT 프로필 `{profile}`: {}", phrase.korean);
+            let words = hbs_schema::language::LocalizedText {
+                english: format!("DUT profile {profile}: {}", phrase.english),
+                korean: format!("DUT 프로필 `{profile}`: {}", phrase.korean),
+            };
+            diagnostic.reword(words);
         }
         self.found.push((file, diagnostic));
     }
@@ -833,11 +833,7 @@ impl Findings {
         message: crate::message::Wording,
     ) {
         let mut diagnostic = finding(kind, range, data);
-        diagnostic.translation = Some((
-            hbs_schema::language::Language::English,
-            message.english.into(),
-        ));
-        diagnostic.message = message.korean;
+        diagnostic.reword(message);
         self.found.push((file, diagnostic));
     }
 
@@ -845,11 +841,7 @@ impl Findings {
     /// before it was made).
     pub(crate) fn reword(&mut self, mark: usize, message: crate::message::Wording) {
         if let Some((_, diagnostic)) = self.found.get_mut(mark) {
-            diagnostic.translation = Some((
-                hbs_schema::language::Language::English,
-                message.english.into(),
-            ));
-            diagnostic.message = message.korean;
+            diagnostic.reword(message);
         }
     }
 
@@ -893,16 +885,14 @@ impl Findings {
 
 /// A diagnostic of the binding layer: its kind's severity, with this data.
 pub(crate) fn finding(kind: PlanKind, range: ByteRange, data: DiagnosticData) -> Diagnostic {
-    Diagnostic {
-        translation: Some((
-            hbs_schema::language::Language::English,
-            kind.phrase().english.into(),
-        )),
-        severity: kind.severity(),
-        layer: kind.layer(),
-        kind: DiagnosticKind(kind.as_str()),
+    Diagnostic::paired(
+        kind.severity(),
+        kind.layer(),
+        DiagnosticKind(kind.as_str()),
         range,
-        message: kind.phrase().korean.to_owned(),
+        hbs_schema::language::LocalizedText::render(|language| {
+            language.text(kind.phrase()).to_owned()
+        }),
         data,
-    }
+    )
 }

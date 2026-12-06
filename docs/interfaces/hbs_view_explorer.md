@@ -137,7 +137,7 @@ pub fn create_explorer(services: ExplorerServices, appearance: Entity<UiAppearan
 
 | 함수와 값 | 글 |
 |---|---|
-| `failure_note(f)` | `쓸 수 없음(읽지 못함: {f.message})`. `message`의 앞뒤 공백을 지운 글이 비었으면 `쓸 수 없음(읽지 못함)` |
+| `failure_note(f)` | `쓸 수 없음(읽지 못함: {시스템의 글})`. `{시스템의 글}`은 `hbs_workspace::document_words::system_text_in`의 글이다: `운영체제 원문: {f.message의 앞뒤 공백을 지운 글}`(꾸러미 UXR-L3), 시스템의 코드가 없으면 `시스템의 글 없음`(판정 J85). `message`의 앞뒤 공백을 지운 글이 비었으면 `쓸 수 없음(읽지 못함)` |
 | `issue_note(Unreadable(f))` | `failure_note(f)` |
 | `issue_note(TooDeep { limit })` | `쓸 수 없음(깊이 한도를 넘음: {limit})` |
 | `open_error_note(Io(f))` | `failure_note(f)` |
@@ -370,7 +370,7 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 
 ## 선택된 DUT 프로필
 
-조립은 탐색기를 만든 뒤 한 번 `ExplorerView::bind_context(&workspace_context, cx)`를 호출한다. 탐색기는 현재 선택을 즉시 읽고 같은 WorkspaceContext의 선택 변경을 구독한다. DUT profiles에서 프로젝트 상대 경로로 일치하는 프로필에 고름 표시를 붙이고, 프로필을 펼치면 역할과 시뮬레이션 모델 또는 해석 오류를 보여 준다.
+조립은 탐색기를 만든 뒤 한 번 `ExplorerView::bind_context(&workspace_context, cx)`를 호출한다. 탐색기는 현재 선택을 즉시 읽고 같은 WorkspaceContext의 선택 변경을 구독한다. DUT profiles에서 프로젝트 상대 경로로 일치하는 프로필에 `선택됨` 표시(`Selected`. 꾸러미 UXR-L3가 `고름`에서 실행 설정의 꼴로 맞췄다)를 붙이고, 프로필을 펼치면 역할과 시뮬레이션 모델 또는 해석 오류를 보여 준다.
 
 세 구역은 처음에 모두 펼쳐 있다. 머리 수는 현재 필터에 해당하는 파일·그룹·프로필 수다. 읽지 못한 폴더와 링크를 Tests에도 표시하고 프로필 해석 실패는 접힌 상태에서도 보인다. 그룹은 저장본의 선언 줄로 연다. 개발용 장면의 expand_entry는 현재 화면에서 보이는 폴더나 파일을 프로젝트 상대 경로로 펼친다.
 

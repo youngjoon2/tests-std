@@ -130,16 +130,11 @@ fn a_finding_about_a_listed_profiles_value_names_the_profile() {
         matches!(&found.data, hbs_schema::DiagnosticData::Profile { profile, limit: Some(_) } if profile.as_str() == "ecu_b")
     );
     let english = found
-        .translation
-        .as_ref()
-        .map(|(_, text)| text.to_string())
-        .unwrap_or_default();
+        .message_in(hbs_schema::language::Language::English)
+        .to_owned();
     assert!(english.starts_with("DUT profile ecu_b: "), "{english}");
-    assert!(
-        found.message.starts_with("DUT 프로필 `ecu_b`: "),
-        "{}",
-        found.message
-    );
+    let korean = found.message_in(hbs_schema::language::Language::Korean);
+    assert!(korean.starts_with("DUT 프로필 `ecu_b`: "), "{korean}");
     // The rest is the kind's own sentence.
     assert!(english.len() > "DUT profile ecu_b: ".len(), "{english}");
 }
@@ -183,15 +178,12 @@ fn the_reason_of_an_unreadable_listed_profile_is_said_in_each_language() {
     };
     assert_eq!(found.kind.0, "dut-profile-unreadable");
     assert_eq!(
-        found.translation.as_ref().map(|(language, text)| (*language, text.to_string())),
-        Some((
-            Language::English,
-            "DUT profile ecu_b: could not read it: duts\\ecu_b.dut.toml: invalid TOML. The test runs on the other profiles of this line.".to_owned()
-        ))
+        found.message_in(Language::English),
+        "DUT profile ecu_b: could not read it: duts\\ecu_b.dut.toml: invalid TOML. The test runs on the other profiles of this line."
     );
     assert_eq!(
-        found.message,
-        "DUT 프로필 `ecu_b`을 읽지 못했다: duts\\ecu_b.dut.toml: TOML이 아니다. 이 테스트는 이 줄의 다른 프로필로 돈다."
+        found.message_in(Language::Korean),
+        "DUT 프로필 `ecu_b` 파일을 읽지 못했다: duts\\ecu_b.dut.toml: TOML이 아니다. 이 테스트는 이 줄의 다른 프로필로 돈다."
     );
     assert!(plan.into_runnable().is_ok());
 }

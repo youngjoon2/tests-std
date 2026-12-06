@@ -128,7 +128,7 @@ fn parse<'a, T: Deserialize<'a>>(raw: &'a RawValue) -> Result<T, LocalizedText> 
 
 /// A message of the JSON parser, after the raw marker (`ux.md` 13.1).
 fn parser(error: serde_json::Error) -> LocalizedText {
-    human_text!("Parser raw text: {error}", "해석기 원문: {error}")
+    LocalizedText::raw_marked(hbs_schema::language::RawSource::Parser, &error.to_string())
 }
 
 fn list<'a, T>(
@@ -268,7 +268,7 @@ fn trust(raw: &RawValue) -> Result<TrustEntry, LocalizedText> {
             "project" => PackPlace::Project,
             other => {
                 return Err(human_text!(
-                    "unknown pack place {other}",
+                    "unknown pack location {other}",
                     "알 수 없는 팩 자리: {other}"
                 ));
             }
@@ -826,9 +826,11 @@ pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, LocalizedText> {
         }
     };
     let mut bytes = serde_json::to_vec_pretty(&value).map_err(|error| {
+        let raw = hbs_schema::language::RawSource::Unnamed;
         human_text!(
-            "JSON could not be written · raw text: {error}",
-            "JSON 글을 쓰지 못함 · 원문: {error}"
+            |lang| "JSON could not be written · {}",
+            "JSON 글을 쓰지 못함 · {}",
+            raw.marked_in(lang, &error.to_string())
         )
     })?;
     bytes.push(b'\n');

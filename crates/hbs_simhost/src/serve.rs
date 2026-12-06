@@ -20,7 +20,7 @@ use hbs_rpc::{
     Outcome, RawValue, Server,
 };
 use hbs_schema::human_text;
-use hbs_schema::language::LocalizedText;
+use hbs_schema::language::{LocalizedText, RawSource};
 use hbs_wire::device::{MessageClass, Method};
 use std::collections::VecDeque;
 use std::io::Write;
@@ -207,15 +207,19 @@ fn send_reply(
         let receipt = server
             .notify(Method::DeviceEvent.as_str(), Some(&message.params))
             .map_err(|error| {
-                TransportFailure(human_text!(
-                    "a stream message cannot be queued: {error}",
-                    "스트림 메시지를 큐에 넣을 수 없음 · 엔진 원문: {error}"
+                TransportFailure(crate::text::raw_after(
+                    format!("a stream message cannot be queued: {error}"),
+                    "스트림 메시지를 큐에 넣을 수 없음",
+                    RawSource::Engine,
+                    &error,
                 ))
             })?;
         block_on(receipt).map_err(|error| {
-            TransportFailure(human_text!(
-                "a stream message cannot be written: {error}",
-                "스트림 메시지를 쓸 수 없음 · 엔진 원문: {error}"
+            TransportFailure(crate::text::raw_after(
+                format!("a stream message cannot be written: {error}"),
+                "스트림 메시지를 쓸 수 없음",
+                RawSource::Engine,
+                &error,
             ))
         })?;
     }
@@ -224,15 +228,19 @@ fn send_reply(
         Answer::Error(body) => Outcome::Error(body),
     };
     let receipt = server.respond(id, outcome).map_err(|error| {
-        TransportFailure(human_text!(
-            "the answer cannot be queued: {error}",
-            "답을 큐에 넣을 수 없음 · 엔진 원문: {error}"
+        TransportFailure(crate::text::raw_after(
+            format!("the answer cannot be queued: {error}"),
+            "답을 큐에 넣을 수 없음",
+            RawSource::Engine,
+            &error,
         ))
     })?;
     block_on(receipt).map_err(|error| {
-        TransportFailure(human_text!(
-            "the answer cannot be written: {error}",
-            "답을 쓸 수 없음 · 엔진 원문: {error}"
+        TransportFailure(crate::text::raw_after(
+            format!("the answer cannot be written: {error}"),
+            "답을 쓸 수 없음",
+            RawSource::Engine,
+            &error,
         ))
     })?;
     Ok(if reply.ends_session {
@@ -335,9 +343,11 @@ fn take(
                 });
             }
         },
-        Event::Fault(error) => say(&human_text!(
-            "a line is not taken: {error}",
-            "받지 않은 줄 · 엔진 원문: {error}"
+        Event::Fault(error) => say(&crate::text::raw_after(
+            format!("a line is not taken: {error}"),
+            "받지 않은 줄",
+            RawSource::Engine,
+            &error,
         )),
         Event::Dropped(count) => say(&dropped(count.messages, count.faults, count.overflowed)),
         // A launched child's stderr; the served side has none.
@@ -384,7 +394,9 @@ fn dropped(messages: u64, faults: u64, overflowed: bool) -> LocalizedText {
 /// and gives the fault's text of `hbs_rpc` after its raw marker.
 fn end_reason(reason: &EndReason) -> LocalizedText {
     let korean = match reason {
-        EndReason::Fault(error) => format!("엔진 원문: {error}"),
+        EndReason::Fault(error) => {
+            RawSource::Engine.marked_in(hbs_schema::language::Language::Korean, &error.to_string())
+        }
         EndReason::StdoutClosed => "표준 출력이 닫힘".to_owned(),
         EndReason::OwnerDropped => "연결을 가진 쪽이 사라짐".to_owned(),
         EndReason::InputClosed => "표준 입력이 끝남".to_owned(),

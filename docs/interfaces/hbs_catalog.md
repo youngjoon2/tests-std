@@ -2285,3 +2285,7 @@ P3-C1 뒤의 단계(복호기가 새 키를 모르던 때)는 끝났다. 한 것
 - **키워드 표.** 25절의 `update` 줄과 `KEYWORD_ENTRIES`(34줄), `keyword_entry`의 갈래, 영어 글 「Update」 / 「Change the declared arguments of a running session. It is not stopped and started again.」. `hbs_script::Keyword::Update`와 `hbs_workspace`의 작성 목록 짝이 같은 변경이다.
 - **고정물.** `fixtures::{TEXT_RIG_BUS, rig_bus_resources, rig_bus_v1, registry_rig_bus}`: 손 타입 파일, 그 선언과 타입의 손 값(구조체 글자), 그 타입 하나와 제품 단위의 레지스트리(`hbs_plan`의 시험이 `uses rig.bus bus`를 묶는다).
 - **시험.** `tests/session_decl`(`tests/session_stage`를 바꿈): `every_case_gives_its_findings`(사례 마흔일곱마다 종류, 층, 키 경로가 가리키는 자리, 그리고 그 밖의 지적 없음), `the_accepted_file_is_the_hand_type`(받는 사례가 `rig_bus_v1`, `rig_bus_resources`이고 `decode_resources`가 같은 값), `a_session_is_a_member_command`, `the_words_and_bounds_are_the_contracts`. `tests/keywords`는 34개를 설계 6.2의 목록 그대로 견준다(`update` 빼기를 지웠다). `tests/kind`의 표에 두 종류.
+
+## 꾸러미 UXR-L3: 지적의 두 언어
+
+카탈로그의 지적(`findings.rs`, `group.rs`의 정의 실패, `csv.rs`의 `csv-map`, `code_command.rs`)은 `Diagnostic::paired`로 짓는다(`hbs_schema.md`의 「UXR-L3」): `message`가 영어, `translation`이 한국어다. 앞에는 `findings.rs`와 `group.rs`가 `message`에 한국어를 두었다. 코드 명령 매니페스트의 낱말을 그대로 싣는 지적(`code_command.rs`의 `finding`)은 그 낱말이 팩이 쓴 원문이라 `LocalizedText::raw`다(앞에는 `Diagnostic::raw`). `fixtures::registry_unit_conflict`의 손 지적도 `paired`다.

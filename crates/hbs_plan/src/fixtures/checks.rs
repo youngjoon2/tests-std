@@ -102,15 +102,14 @@ impl Expected {
             } => token(fixture, document, line, text, occurrence),
             At::FileStart => ByteRange { start: 0, end: 0 },
         };
-        Diagnostic {
-            translation: None,
-            severity: self.severity,
-            layer: self.layer,
-            kind: DiagnosticKind(self.kind),
+        Diagnostic::paired(
+            self.severity,
+            self.layer,
+            DiagnosticKind(self.kind),
             range,
-            message: self.kind.to_owned(),
-            data: self.data.clone(),
-        }
+            hbs_schema::language::LocalizedText::raw(self.kind.to_owned()),
+            self.data.clone(),
+        )
     }
 }
 

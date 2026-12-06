@@ -482,7 +482,7 @@ fn the_listed_profiles_are_read_beside_the_run_s_profile() {
     assert_eq!(
         load.lines_at(&format!("{}:4:30 ", case.shown(TEST))),
         [format!(
-            "{}:4:30 warning[dut-profile-unreadable] DUT 프로필 `board_d`을 읽지 못했다: {}:3:11: 프로필 사슬이 돈다: board_d → board_d. 이 테스트는 이 줄의 다른 프로필로 돈다.",
+            "{}:4:30 warning[dut-profile-unreadable] DUT 프로필 `board_d` 파일을 읽지 못했다: {}:3:11: 프로필 사슬이 돈다: board_d → board_d. 이 테스트는 이 줄의 다른 프로필로 돈다.",
             case.shown(TEST),
             case.shown("프로젝트 폴더/duts/board_d.dut.toml")
         )]

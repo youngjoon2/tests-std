@@ -1497,12 +1497,12 @@ mod tests {
     #[test]
     fn the_problems_of_a_pack_s_files_name_the_file_in_its_folder() {
         crate::presentation::korean_transcript();
-        let finding = Diagnostic::raw(
+        let finding = Diagnostic::paired(
             Severity::Error,
             Layer::Structure,
             DiagnosticKind("key-unknown"),
             ByteRange { start: 0, end: 2 },
-            "the message".to_owned(),
+            hbs_schema::language::LocalizedText::raw("the message".to_owned()),
             DiagnosticData::None,
         );
         let manifest = pack(PartProblem::Manifest {

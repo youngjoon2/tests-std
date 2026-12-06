@@ -1,7 +1,7 @@
 //! Safety results and the append-only fault simulator journal (28.8, 29.2).
 
 use hbs_rpc::Id;
-use hbs_schema::language::LocalizedText;
+use hbs_schema::language::{LocalizedText, RawSource};
 use hbs_schema::{Value, human_text};
 use hbs_sim::{SimError, TwinReply};
 use hbs_wire::device::SafeReasonKind;
@@ -33,9 +33,11 @@ impl Journal {
             .map(|path| {
                 File::create_new(path).map_err(|error| FaultStartError::Invalid {
                     path: path.to_owned(),
-                    detail: human_text!(
-                        "the new journal cannot be created: {error}",
-                        "새 일지를 만들 수 없음 · 운영체제 원문: {error}"
+                    detail: crate::text::raw_after(
+                        format!("the new journal cannot be created: {error}"),
+                        "새 일지를 만들 수 없음",
+                        RawSource::Os,
+                        &error,
                     ),
                 })
             })
@@ -81,9 +83,11 @@ impl Journal {
         let Some(file) = self.0.as_mut() else { return };
         let bytes = format!("hbs-sim: {prefix}{line}\n");
         if let Err(error) = file.write_all(bytes.as_bytes()).and_then(|()| file.flush()) {
-            serve::say(&human_text!(
-                "the journal cannot be written; no later line will be written: {error}",
-                "일지에 쓸 수 없어 뒤의 줄은 쓰지 않음 · 운영체제 원문: {error}"
+            serve::say(&crate::text::raw_after(
+                format!("the journal cannot be written; no later line will be written: {error}"),
+                "일지에 쓸 수 없어 뒤의 줄은 쓰지 않음",
+                RawSource::Os,
+                &error,
             ));
             self.0 = None;
         }

@@ -25,10 +25,6 @@ pub(super) const EXEMPT: &[(&str, &str)] = &[
     ("hbs_record", "named limit (`ux.md` 13.1)"),
     ("hbs_run_store", "named limit (`ux.md` 13.1)"),
     (
-        "hbs_assist",
-        "package LOAD-11 changes it at the same time (UXR-L2's brief): its sizes are `{n} B`",
-    ),
-    (
         "hbs_testkit",
         "a dev dependency only: its words are a test's failure text, not the product's",
     ),

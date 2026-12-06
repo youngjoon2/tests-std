@@ -339,7 +339,7 @@ pub fn script_rows(
                         path.strip_prefix(snapshot.root()).ok() == Some(entry.path.as_ref())
                     }) {
                         file.detail_style = TreeDetailStyle::Accent;
-                        file.note = Some(lang.label("Selected", "고름").into());
+                        file.note = Some(lang.label("Selected", "선택됨").into());
                     }
                     let problem = match data {
                         Some(hbs_workspace::ProjectProfile::Unavailable(words)) => {

@@ -7,7 +7,7 @@
 use hbs_bench::{DutLayer, SimModel, decode_dut_layer, decode_sim_model, resolve_profile};
 use hbs_catalog::{DeviceType, Registry, RegistryError, TypeLookup, decode_type};
 use hbs_files::{InputError, InputFile, TomlError, parse_toml, read_input, registry_digest};
-use hbs_schema::language::LocalizedText;
+use hbs_schema::language::{LocalizedText, RawSource};
 use hbs_schema::{Decoded, Diagnostic, Name, Tree, TypeId, TypeName, UnitTable, human_text};
 use hbs_sim::{SimError, SimRole, World};
 use hbs_wire::WireError;
@@ -219,9 +219,11 @@ pub fn describe(error: &StartError) -> LocalizedText {
         StartError::Usage(usage) => describe_usage(usage),
         StartError::Read(InputError::Read { path, detail }) => {
             let path = shown(path);
-            human_text!(
-                "{path}: the file cannot be read: {detail}",
-                "{path}: 파일을 읽을 수 없음 · 운영체제 원문: {detail}"
+            crate::text::raw_after(
+                format!("{path}: the file cannot be read: {detail}"),
+                &format!("{path}: 파일을 읽을 수 없음"),
+                RawSource::Os,
+                &detail,
             )
         }
         // `read_input` sets no limit; the arm says a limit's words should a limited read give
@@ -263,14 +265,18 @@ pub fn describe(error: &StartError) -> LocalizedText {
                 TomlError::Syntax { range, detail, .. } => match range {
                     Some(range) => {
                         let (start, end) = (range.start, range.end);
-                        human_text!(
-                            "{path}: not TOML at bytes {start}..{end}: {detail}",
-                            "{path}: 바이트 {start}..{end}에서 TOML이 아님 · 해석기 원문: {detail}"
+                        crate::text::raw_after(
+                            format!("{path}: not TOML at bytes {start}..{end}: {detail}"),
+                            &format!("{path}: 바이트 {start}..{end}에서 TOML이 아님"),
+                            RawSource::Parser,
+                            &detail,
                         )
                     }
-                    None => human_text!(
-                        "{path}: not TOML: {detail}",
-                        "{path}: TOML이 아님 · 해석기 원문: {detail}"
+                    None => crate::text::raw_after(
+                        format!("{path}: not TOML: {detail}"),
+                        &format!("{path}: TOML이 아님"),
+                        RawSource::Parser,
+                        &detail,
                     ),
                 },
             }
@@ -333,9 +339,11 @@ pub fn describe(error: &StartError) -> LocalizedText {
             "세계를 지을 수 없음: {}",
             text::sim_error(error).text(lang)
         ),
-        StartError::Serve(error) => human_text!(
-            "stdin and stdout cannot be served: {error}",
-            "표준 입출력을 서빙할 수 없음 · 엔진 원문: {error}"
+        StartError::Serve(error) => crate::text::raw_after(
+            format!("stdin and stdout cannot be served: {error}"),
+            "표준 입출력을 서빙할 수 없음",
+            RawSource::Engine,
+            &error,
         ),
     }
 }

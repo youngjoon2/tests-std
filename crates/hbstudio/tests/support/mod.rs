@@ -652,7 +652,7 @@ pub mod korean {
         hbstudio::menu_refused_text_in(Korean, label, error)
     }
     pub fn io_text(failure: &IoFailure) -> String {
-        hbstudio::io_text_in(MODEL, failure)
+        hbstudio::system_text_in(MODEL, failure)
     }
     pub fn open_error_text(error: &OpenError) -> String {
         hbstudio::open_error_text_in(MODEL, error)

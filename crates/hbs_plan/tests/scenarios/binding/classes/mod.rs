@@ -225,13 +225,13 @@ fn always_on_an_event_names_the_source_and_stands_in_a_group_too() {
         .diagnostics()
         .iter()
         .filter(|diagnostic| diagnostic.kind.0 == "always-on-event")
-        .map(|diagnostic| diagnostic.message.as_str())
+        .map(|diagnostic| diagnostic.message_in(hbs_schema::language::Language::Korean))
         .collect();
     assert_eq!(
         messages,
         [
-            "`con.line`은 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다.",
-            "`uart.line`은 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다.",
+            "`con.line` 읽기는 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다.",
+            "`uart.line` 읽기는 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다.",
         ]
     );
 }

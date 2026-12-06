@@ -177,6 +177,7 @@ fn discharge_accumulates_across_group_step_and_repeat_boundaries_per_role() {
     assert!(
         change.findings[0]
             .subject
+            .english
             .contains("main.wait-after-release")
     );
     let conditional = old.replace("wait 1 s", "wait until main.voltage > 1 V timeout 1 s");
@@ -184,7 +185,9 @@ fn discharge_accumulates_across_group_step_and_repeat_boundaries_per_role() {
         compare(old, &conditional, &dut, &dut, &registry)
             .findings
             .iter()
-            .any(|r| r.kind == ImpactKind::Observer && r.subject.contains("unknown duration"))
+            .any(|r| r.kind == ImpactKind::Observer
+                && r.subject.english.ends_with(" (unknown duration)")
+                && r.subject.korean.ends_with("(시간 모름)"))
     );
 }
 

@@ -64,7 +64,7 @@ fn all_skips_a_risky_step_and_rechecks_the_combined_text() {
         if doc.as_bytes().windows(8).any(|w| w == b"wait 4 s") {
             assessment.risks.push(Impact {
                 kind: ImpactKind::Observer,
-                subject: "example observation".into(),
+                subject: hbs_schema::language::LocalizedText::raw("example observation".to_owned()),
                 before: None,
                 after: None,
             });

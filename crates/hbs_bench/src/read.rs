@@ -37,18 +37,18 @@ impl Findings {
     /// Adds one finding of `kind` on `range`. `place` is the key path it is about (`rail.vbat.
     /// min`, `rule[1].when[2]`); it goes into the message only.
     pub(crate) fn add(&mut self, kind: BenchKind, range: ByteRange, place: &str) {
-        self.found.push(Diagnostic {
-            translation: Some((
-                hbs_schema::language::Language::English,
-                format!("{place}: {}", kind.phrase().english).into(),
-            )),
-            severity: kind.severity(),
-            layer: kind.layer(),
-            kind: DiagnosticKind(kind.as_str()),
+        let phrase = kind.phrase();
+        self.found.push(Diagnostic::paired(
+            kind.severity(),
+            kind.layer(),
+            DiagnosticKind(kind.as_str()),
             range,
-            message: format!("{place}: {}", kind.phrase().korean),
-            data: DiagnosticData::None,
-        });
+            hbs_schema::language::LocalizedText {
+                english: format!("{place}: {}", phrase.english),
+                korean: format!("{place}: {}", phrase.korean),
+            },
+            DiagnosticData::None,
+        ));
     }
 
     /// One finding of `kind` on `range` with its own sentence (the names it is about are in
@@ -60,15 +60,14 @@ impl Findings {
         english: String,
         korean: String,
     ) {
-        self.found.push(Diagnostic {
-            translation: Some((hbs_schema::language::Language::English, english.into())),
-            severity: kind.severity(),
-            layer: kind.layer(),
-            kind: DiagnosticKind(kind.as_str()),
+        self.found.push(Diagnostic::paired(
+            kind.severity(),
+            kind.layer(),
+            DiagnosticKind(kind.as_str()),
             range,
-            message: korean,
-            data: DiagnosticData::None,
-        });
+            hbs_schema::language::LocalizedText { english, korean },
+            DiagnosticData::None,
+        ));
     }
 
     /// The result of the file: the findings in the order of their range starts, and the value

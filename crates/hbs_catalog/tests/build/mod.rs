@@ -1508,12 +1508,12 @@ fn a_symbol_declared_twice_with_one_meaning_is_ambiguous_in_true_words() {
         .filter(|found| found.kind.0 == "unit-unknown")
         .map(|found| {
             (
-                found.message.clone(),
                 found
-                    .translation
-                    .as_ref()
-                    .map(|(_, english)| english.to_string())
-                    .unwrap_or_default(),
+                    .message_in(hbs_schema::language::Language::Korean)
+                    .to_owned(),
+                found
+                    .message_in(hbs_schema::language::Language::English)
+                    .to_owned(),
             )
         })
         .collect();

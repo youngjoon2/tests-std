@@ -704,7 +704,7 @@ impl<'a> Binder<'a> {
                                 "DUT profile {profile}: could not read it: {english}. The test runs on the other profiles of this line."
                             ),
                             korean: format!(
-                                "DUT 프로필 `{profile}`을 읽지 못했다: {korean}. 이 테스트는 이 줄의 다른 프로필로 돈다."
+                                "DUT 프로필 `{profile}` 파일을 읽지 못했다: {korean}. 이 테스트는 이 줄의 다른 프로필로 돈다."
                             ),
                         },
                     );

@@ -13,7 +13,7 @@
 //! [`one_line`] keeps a stderr line one line, and [`bounded_detail`] keeps a refusal's answer
 //! inside the line limit of the transport.
 
-use hbs_schema::language::{Language, LocalizedText};
+use hbs_schema::language::{Language, LocalizedText, RawSource};
 use hbs_schema::{DecimalError, Diagnostic, Dimension, QuantityError, Severity, human_text};
 use hbs_sim::SimError;
 use hbs_wire::WireError;
@@ -78,6 +78,25 @@ const _: () = assert!(
 
 /// The half of a paired text that leaves the process on the wire: a refusal's `detail`, a safe
 /// reason's `detail` (`hbs_wire`, one free text). The English half, with the bytes it had before
+/// A failure whose English half is the text the console has always written and whose Korean
+/// half is `korean` and, after ` · `, `raw` behind the raw marker of `source` read from its
+/// declaration (`ux.md` 13.1, package UXR-L3): the system's message, the parser's or the
+/// engine side's text, outside the product's words.
+pub fn raw_after(
+    english: String,
+    korean: &str,
+    source: RawSource,
+    raw: &dyn std::fmt::Display,
+) -> LocalizedText {
+    LocalizedText {
+        english,
+        korean: format!(
+            "{korean} · {}",
+            source.marked_in(Language::Korean, &raw.to_string())
+        ),
+    }
+}
+
 /// the texts were paired, which records and the tests of other crates compare.
 pub fn on_wire(text: LocalizedText) -> String {
     text.english
@@ -324,8 +343,8 @@ fn decimal_korean(error: &DecimalError) -> String {
 
 /// The error findings of a decoded file: kind, byte range and message of each. A warning
 /// and a hint are not errors and are not listed. A finding's words are its own in each
-/// language ([`Diagnostic::message_in`]); a finding whose words came from outside as received
-/// (no translation, [`Diagnostic::raw`]) carries the raw marker in Korean.
+/// language ([`Diagnostic::message_in`]): a text from outside in them already stands after its
+/// raw marker in that language (`LocalizedText::raw_marked`, package UXR-L3).
 pub fn findings(diagnostics: &[Diagnostic]) -> LocalizedText {
     LocalizedText::render(|lang| findings_in(diagnostics, lang))
 }
@@ -344,20 +363,12 @@ fn findings_in(diagnostics: &[Diagnostic], lang: Language) -> String {
                 diagnostic.range.start,
                 diagnostic.range.end,
             );
-            match lang {
-                Language::English => format!(
-                    "{kind} at bytes {start}..{end}: {}",
-                    diagnostic.message_in(Language::English)
-                ),
-                Language::Korean if diagnostic.translation.is_some() => format!(
-                    "{kind}, 바이트 {start}..{end}: {}",
-                    diagnostic.message_in(Language::Korean)
-                ),
-                Language::Korean => format!(
-                    "{kind}, 바이트 {start}..{end}: 원문: {}",
-                    diagnostic.message
-                ),
-            }
+            hbs_schema::human_format!(
+                lang,
+                "{kind} at bytes {start}..{end}: {}",
+                "{kind}, 바이트 {start}..{end}: {}",
+                diagnostic.message_in(lang)
+            )
         })
         .collect::<Vec<_>>()
         .join("; ");
@@ -511,31 +522,33 @@ mod tests {
     }
 
     /// A finding's Korean is its own Korean, a finding whose words came from outside (a
-    /// parser's message) carries the raw marker, and the count of the findings not shown is
-    /// said in each language. The slips: the English message in the Korean list (the
-    /// `message` field read for both), a parser message shown without its marker, an English
-    /// `more` in the Korean list.
+    /// parser's message) carries the raw marker of each language, and the count of the
+    /// findings not shown is said in each language. The slips: the English message in the
+    /// Korean list (the `message` field read for both), a parser message whose marker is in
+    /// one language for both, an English `more` in the Korean list.
     #[test]
     fn the_findings_are_listed_in_each_language_with_the_raw_marker_for_outside_words() {
-        let mut listed = vec![Diagnostic::raw(
+        let mut listed = vec![Diagnostic::paired(
             Severity::Error,
             Layer::Syntax,
             DiagnosticKind("toml"),
             ByteRange { start: 2, end: 3 },
-            "invalid key".to_owned(),
+            LocalizedText::raw_marked(hbs_schema::language::RawSource::Parser, "invalid key"),
             DiagnosticData::None,
         )];
         listed.extend((0..9).map(|_| finding(Severity::Error, "an-error")));
         let text = findings(&listed);
         assert!(
-            text.english
-                .starts_with("toml at bytes 2..3: invalid key; an-error at bytes 0..1: m"),
+            text.english.starts_with(
+                "toml at bytes 2..3: Parser raw text: invalid key; an-error at bytes 0..1: m"
+            ),
             "{text:?}"
         );
         assert!(text.english.ends_with("; 2 more"), "{text:?}");
         assert!(
-            text.korean
-                .starts_with("toml, 바이트 2..3: 원문: invalid key; an-error, 바이트 0..1: 엠"),
+            text.korean.starts_with(
+                "toml, 바이트 2..3: 해석기 원문: invalid key; an-error, 바이트 0..1: 엠"
+            ),
             "{text:?}"
         );
         assert!(text.korean.ends_with("; 그 밖에 2개"), "{text:?}");

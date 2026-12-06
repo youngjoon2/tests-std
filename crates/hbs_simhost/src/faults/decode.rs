@@ -4,7 +4,7 @@
 //! words are the file's spellings and stay as written in both languages.
 
 use hbs_files::TomlError;
-use hbs_schema::language::LocalizedText;
+use hbs_schema::language::{Language, LocalizedText, RawSource};
 use hbs_schema::{Name, TreeKind, TreeTable, human_text};
 use hbs_sim::{Fault, FaultAt, FaultKind, FaultPlan};
 use std::num::NonZeroU32;
@@ -61,14 +61,16 @@ fn not_toml(error: &TomlError) -> LocalizedText {
             detail,
             ..
         } => format!(
-            "바이트 {}..{} · 해석기 원문: {detail}",
-            range.start, range.end
+            "바이트 {}..{} · {}",
+            range.start,
+            range.end,
+            RawSource::Parser.marked_in(Language::Korean, detail)
         ),
         TomlError::Syntax {
             range: None,
             detail,
             ..
-        } => format!("해석기 원문: {detail}"),
+        } => RawSource::Parser.marked_in(Language::Korean, detail),
     };
     LocalizedText {
         english: format!("the fault plan is not TOML: {error:?}"),

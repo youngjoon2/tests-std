@@ -251,7 +251,7 @@ fn every_answer_of_an_import_line_has_its_kind() {
     assert!(
         unreadable
             .message_in(hbs_schema::language::Language::English)
-            .ends_with(": locked.hbt: raw text: denied"),
+            .ends_with(": locked.hbt: Raw text: denied"),
         "{}",
         unreadable.message
     );

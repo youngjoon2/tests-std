@@ -211,7 +211,7 @@ impl Check {
                     template.range,
                     hbs_schema::human_text!(
                         "undeclared placeholder {}",
-                        "선언되지 않은 자리표시자 {}",
+                        "선언되지 않은 자리표시 {}",
                         name.as_str()
                     ),
                 );

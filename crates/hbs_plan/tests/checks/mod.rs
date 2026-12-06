@@ -310,7 +310,7 @@ fn every_corpus_file_binds_to_its_diag() {
 #[test]
 fn the_corpus_findings_say_the_words_of_boot_messages() {
     let registry = std_registry();
-    let Some(body) = TEXT_ERRORS_BOOT_MESSAGES.strip_prefix("hbs-messages 1\n") else {
+    let Some(body) = TEXT_ERRORS_BOOT_MESSAGES.strip_prefix("hbs-messages 2\n") else {
         panic!("boot.messages does not start with its version line");
     };
     let mut checked = Vec::new();
@@ -352,7 +352,11 @@ fn the_corpus_findings_say_the_words_of_boot_messages() {
         let [finding] = found.as_slice() else {
             panic!("`{line}`: {} findings stand there", found.len());
         };
-        assert_eq!(finding.message, message, "{line}");
+        assert_eq!(
+            finding.message_in(hbs_schema::language::Language::Korean),
+            message,
+            "{line}"
+        );
         checked.push(finding.kind.0);
     }
     assert_eq!(checked, MESSAGED);
@@ -678,7 +682,7 @@ fn d27_line(entry: &DesignLine) -> bool {
 /// `cycle.hbt` names. The test's name keeps the ten lines of before D-27; they are nine now.
 #[test]
 fn boot_messages_are_the_ten_lines_of_design_6_9_at_the_findings_of_the_corpus() {
-    let Some(body) = TEXT_ERRORS_BOOT_MESSAGES.strip_prefix("hbs-messages 1\n") else {
+    let Some(body) = TEXT_ERRORS_BOOT_MESSAGES.strip_prefix("hbs-messages 2\n") else {
         panic!("boot.messages does not start with its version line");
     };
     assert!(!TEXT_ERRORS_BOOT_MESSAGES.contains('\r'));

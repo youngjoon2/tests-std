@@ -428,39 +428,39 @@ pub(crate) fn wait(
 
 /// A diagnostic of the binding layer of `kind`, with its severity, on `range`.
 pub(crate) fn binding(kind: PlanKind, range: ByteRange, data: DiagnosticData) -> Diagnostic {
-    Diagnostic {
-        translation: None,
-        severity: kind.severity(),
-        layer: Layer::Binding,
-        kind: DiagnosticKind(kind.as_str()),
+    Diagnostic::paired(
+        kind.severity(),
+        Layer::Binding,
+        DiagnosticKind(kind.as_str()),
         range,
-        message: kind.as_str().to_owned(),
+        hbs_schema::language::LocalizedText::raw(kind.as_str().to_owned()),
         data,
-    }
+    )
 }
 
 /// The warning `window-from-send` on the keyword of the `always` line `line`.
 pub(crate) fn window_from_send(file: &File, line: usize) -> Diagnostic {
-    Diagnostic {
-        translation: None,
-        severity: Severity::Warning,
-        layer: Layer::Binding,
-        kind: DiagnosticKind(PlanKind::WindowFromSend.as_str()),
-        range: file.token(line, "always", 1),
-        message: "always judges from the send instant: the window has no delay".to_owned(),
-        data: DiagnosticData::None,
-    }
+    Diagnostic::paired(
+        Severity::Warning,
+        Layer::Binding,
+        DiagnosticKind(PlanKind::WindowFromSend.as_str()),
+        file.token(line, "always", 1),
+        hbs_schema::human_text!(
+            "always judges from the send instant: the window has no delay",
+            "`always`는 보낸 순간부터 판정한다: 창에 지연이 없다"
+        ),
+        DiagnosticData::None,
+    )
 }
 
 /// The error `limit-exceeded` on the first `text` of line `line`, with its note.
 pub(crate) fn limit_exceeded(file: &File, line: usize, text: &str, note: LimitNote) -> Diagnostic {
-    Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: Layer::Binding,
-        kind: DiagnosticKind(PlanKind::LimitExceeded.as_str()),
-        range: file.token(line, text, 1),
-        message: format!("{text} is above {}", note.limit),
-        data: DiagnosticData::Limit(note),
-    }
+    Diagnostic::paired(
+        Severity::Error,
+        Layer::Binding,
+        DiagnosticKind(PlanKind::LimitExceeded.as_str()),
+        file.token(line, text, 1),
+        hbs_schema::human_text!("{text} is above {}", "{text}: 한계 {} 넘음", note.limit),
+        DiagnosticData::Limit(note),
+    )
 }

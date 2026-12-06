@@ -74,22 +74,34 @@ pub enum DiagnosticData {
 ///
 /// `==` compares severity, layer, kind, range and data. It does not compare `message`: the
 /// wording is for people, and tests and reference plans never depend on it.
+///
+/// The words of a finding are always in both languages (`ux.md` 13.1, package UXR-L3): product
+/// code makes a finding only by [`Diagnostic::paired`] and changes its words only by
+/// [`Diagnostic::reword`], so `message` is the English and `translation` the Korean. A text from
+/// outside the product in a finding (a third-party parser's message, a word a pack wrote) is
+/// carried by the type of its words: [`LocalizedText::raw`](crate::language::LocalizedText::raw)
+/// or, after its sender's raw marker, [`LocalizedText::raw_marked`](crate::language::LocalizedText::raw_marked).
+/// No product code writes the fields: a finding with one text for both languages (`translation:
+/// None`) is only ever made by hand in a test (`hbs_cli`'s `tests/language_sources/` holds
+/// product code to it). The fields stay public for those tests.
 #[derive(Clone, Debug)]
 pub struct Diagnostic {
     pub severity: Severity,
     pub layer: Layer,
     pub kind: DiagnosticKind,
     pub range: ByteRange,
+    /// The English words ([`Diagnostic::paired`]).
     pub message: String,
-    /// Alternate presentation supplied by the original producer. Absent for source text.
-    /// Both renderings have identical kind, range and typed data.
+    /// The Korean words ([`Diagnostic::paired`]). A finding made by hand in a test may hold
+    /// another language here, or none.
     pub translation: Option<(crate::language::Language, std::borrow::Cow<'static, str>)>,
     pub data: DiagnosticData,
 }
 
 impl Diagnostic {
-    /// A finding the product wrote: its words in both languages (`ux.md` 13.1, UXR-L1). Every
-    /// finding a product crate makes is made here or by [`Diagnostic::raw`].
+    /// A finding: its words in both languages (`ux.md` 13.1, UXR-L1, UXR-L3). Every finding a
+    /// product crate makes is made here; a text from outside the product is in `text` as
+    /// `LocalizedText::raw` or `LocalizedText::raw_marked` makes it.
     pub fn paired(
         severity: Severity,
         layer: Layer,
@@ -112,29 +124,16 @@ impl Diagnostic {
         }
     }
 
-    /// A finding whose words came from outside the product as they were received (a
-    /// third-party parser's message): the same words in both languages. The door of
-    /// [`LocalizedText::raw`](crate::language::LocalizedText::raw) for findings; it takes what
-    /// that door takes.
-    pub fn raw(
-        severity: Severity,
-        layer: Layer,
-        kind: DiagnosticKind,
-        range: ByteRange,
-        text: String,
-        data: DiagnosticData,
-    ) -> Diagnostic {
-        Diagnostic {
-            severity,
-            layer,
-            kind,
-            range,
-            message: text,
-            translation: None,
-            data,
-        }
+    /// Puts `text` in place of the finding's words, in both languages.
+    pub fn reword(&mut self, text: crate::language::LocalizedText) {
+        self.message = text.english;
+        self.translation = Some((
+            crate::language::Language::Korean,
+            std::borrow::Cow::Owned(text.korean),
+        ));
     }
 
+    /// The words in `language`: the translation when it is in that language, else `message`.
     pub fn message_in(&self, language: crate::language::Language) -> &str {
         match &self.translation {
             Some((for_language, text)) if *for_language == language => text,

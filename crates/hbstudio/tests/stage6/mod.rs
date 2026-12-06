@@ -236,11 +236,11 @@ async fn review_scenario(cx: &mut TestAppContext, selected: Agent, case: &str) {
             .expect("collected extra file");
         assert_eq!(
             row.body_in(hbs_assist::Language::English).as_ref(),
-            format!("File · {} · 0 B", extra.display())
+            format!("File · {} · 0 bytes", extra.display())
         );
         assert_eq!(
             row.body_in(hbs_assist::Language::Korean).as_ref(),
-            format!("파일 · {} · 0 B", extra.display())
+            format!("파일 · {} · 0바이트", extra.display())
         );
     });
     let basis = model.read_with(&h.cx, |m, _| m.review());

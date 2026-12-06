@@ -95,8 +95,8 @@ mod tests {
         assert_eq!(
             said(&missing),
             [
-                format!("Could not read the file · {system}"),
-                format!("파일을 읽지 못함 · {system}"),
+                format!("Could not read the file · OS raw text: {system}"),
+                format!("파일을 읽지 못함 · 운영체제 원문: {system}"),
             ]
         );
         let nul = Path::new("C:\\EXAMPLE\u{0}.hbt");
