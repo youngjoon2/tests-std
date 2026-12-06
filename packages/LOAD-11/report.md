@@ -53,3 +53,8 @@
 2. 범위 밖 문서 두 곳의 서술.
 
 REPORT LOAD-11 caaf0c287a34b9239936807ca9bf1cd4368dde26 gate=PASS
+
+## 수정 회차 1 (주도 세션이 옮김)
+
+- 끝 88d6b6f6. F1: link 시험을 실행기 없이 손수 폴링(흡수될 깨움 없음), 같은 꼴의 다른 자리 점검. F2: `write_line` 앞머리 검사를 지워 `begin`이 유일한 끝 검사가 되게 해 기존 시험이 변이 (a)를 잡음, 끝 적기와 `CancelIoEx`를 `end_and_cancel(&self, &mut State)`로 묶어 취소가 잠금 밖으로 못 감(형식이 지킴, 변이 (b)의 실행 시험은 없음). 부하 200회씩 세 바이너리 0 실패, 스무 번 연속 통과(`target\load11\twenty-r1.txt`). 핵심 gate PASS.
+
