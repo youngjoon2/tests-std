@@ -2729,6 +2729,7 @@ UI/UX 리뷰(UXR)의 물결 2가 탐색(선언으로 가기, 쓰는 곳 찾기, 
 
 - **근거는 고정 커밋의 자료뿐이다.** 기준 커밋(v1.28.1)의 자료를 cargo의 git 체크아웃에서 2026-12-06에 읽었다. 19.1절과 같은 자료이고 같은 표기다: "키맵 N행"은 `Z:assets/keymaps/default-windows.json:N`, 문서는 `Z:docs/src/쪽.md:줄`이다.
   - 연 파일: `assets/keymaps/default-windows.json`, `docs/src/`의 `finding-navigating.md`, `tab-switcher.md`, `running-testing.md`, `tasks.md`, `debugger.md`, `visual-customization.md`.
+  - `docs/src/`의 그 밖의 Markdown은 끝까지 읽지 않았다. 글 찾기로만 훑었다: 최상위의 쪽들을 `file_finder`와 `이름:줄` 꼴의 글로, `all-actions.md`를 이 절의 동작 이름으로, `reference/all-settings.md`를 `indent_guides`로. 28.4절의 "읽은 문서에 없다"는 위 여섯 쪽과 이 글 찾기에서 나오지 않았다는 뜻이다.
   - 열지 않은 것: GPL 크레이트의 Rust 소스, `default-windows.json` 밖의 키맵 파일, 문서가 싣는 그림, 문서 사이트와 그 밖의 웹. Zed를 실행해 보지 않았다.
 - **동작의 설명.** 이 절은 문서의 글이 적은 것만 옮긴다. 고정 커밋의 문서에 설명이 없는 동작은 이름과 묶음만 적고 하는 일을 이름에서 읽지 않는다. VS Code의 사실은 이 문서의 대상이 아니다.
 - **Windows 기본 키 표.** 28.3절 하나다. 칸은 19~24절의 표와 같다: 묶음(절), 동작, 키, 문맥, 출처. [키맵] 줄은 이번에 키맵 파일에서 읽었고 출처 칸에 그 줄을 적는다. 8~10절, 14절, 15절, 20절이 이미 적은 묶음이면 그 절도 적는다. 14.5절과 15.5절이 문서 사이트만 읽어 문맥을 확인하지 못했던 두 줄(`ctrl-shift-b`, `ctrl-shift-e`)의 문맥이 이번에 읽은 키맵에 있다. 그 두 표는 고치지 않았다.
