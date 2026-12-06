@@ -40,6 +40,9 @@ pub struct PanelHeader {
     pub(crate) subtitle: Option<AnyView>,
     pub(crate) tools: Option<HeaderTools>,
     pub(crate) more: Option<MoreItems>,
+    /// Registered commands the More menu lists after the panel's own items (package UXR-RUN):
+    /// each judged by the shell when the menu opens, off with the reason the palette gives.
+    pub(crate) commands: Vec<(hbs_ui::UiPhrase, &'static str)>,
 }
 impl PanelHeader {
     pub fn subtitle(mut self, view: impl Into<AnyView>) -> Self {
@@ -52,6 +55,16 @@ impl PanelHeader {
     }
     pub fn more(mut self, items: impl Fn(&App) -> Vec<PanelMenuItem> + 'static) -> Self {
         self.more = Some(Box::new(items));
+        self
+    }
+    /// Registered commands of the More menu, after the panel's own items, each as `(label,
+    /// id)` (package UXR-RUN). The shell judges them when the menu opens, as it judges the
+    /// palette's rows: an entry that cannot run is off with that reason (`쓸 수 없음(이유)`), the
+    /// same as its key's, its menu's and its button's. Choosing one runs the command the
+    /// command's way. The menu is built inside the shell's update, where a panel's host could
+    /// not ask the shell.
+    pub fn more_commands(mut self, commands: &[(hbs_ui::UiPhrase, &'static str)]) -> Self {
+        self.commands.extend_from_slice(commands);
         self
     }
 }

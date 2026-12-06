@@ -208,6 +208,28 @@ impl Shell {
         }
     }
 
+    /// Why the command `id` cannot run now, as the palette's row says it; `None` while it can or
+    /// when no command has the id (package UXR-RUN: a panel's More menu entries).
+    pub(super) fn command_reason(&self, id: &str, cx: &App) -> Option<OneLine> {
+        match self.availability(self.find_command(id)?, cx) {
+            Availability::Available => None,
+            Availability::Unavailable(reason) => Some(reason),
+        }
+    }
+
+    /// A More menu entry's command (package UXR-RUN): run as a key runs it, a refusal said as
+    /// a key's.
+    pub(super) fn menu_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match self.run_command(id, window, cx) {
+            Ok(()) | Err(ShellError::UnknownCommand(_)) => {}
+            Err(error @ ShellError::Unavailable { .. }) => {
+                let titles = self.command_titles(id);
+                cx.emit(crate::ShellNotice::KeyRefused { titles, error });
+            }
+            Err(_) => {}
+        }
+    }
+
     /// The title of the command `id` in English and in Korean, as the palette shows it; the id
     /// itself for an id that is no command (shown as its value, never dropped).
     fn command_titles(&self, id: &str) -> [SharedString; 2] {

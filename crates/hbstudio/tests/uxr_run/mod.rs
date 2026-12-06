@@ -290,3 +290,81 @@ fn the_debug_keys_open_no_replay_and_the_replay_command_does(cx: &mut TestAppCon
     drop(h);
     scratch.finish();
 }
+
+/// The run panel's More menu drawn open: whether its entry `label` is off with `reason` (its
+/// note), and whether the entry is there at all. The menu is closed again.
+fn more_menu(h: &mut AppHarness, entries: &[(&str, &str)]) -> Vec<(bool, bool)> {
+    let shell = editor::shell(h);
+    let mut main = h.main_window();
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel(hbstudio::PANEL_RUN, false, w, cx)
+        })
+    })
+    .unwrap_or_else(|e| panic!("showing the run panel: {e:?}"));
+    main.draw();
+    let trigger = main
+        .cx
+        .debug_bounds("shell-panel-menu-hbstudio.panel.run")
+        .unwrap_or_else(|| panic!("no More menu of the run panel"));
+    main.cx
+        .simulate_click(trigger.center(), gpui::Modifiers::none());
+    main.draw();
+    let popup = main.cx.debug_bounds("menu-popup").expect("the More menu");
+    let seen = entries
+        .iter()
+        .map(|(label, reason)| {
+            let note = Box::leak(format!("menu-note:{label}:{reason}").into_boxed_str());
+            let shown = Box::leak(hbs_ui::text_selector(label).into_boxed_str());
+            (
+                main.cx
+                    .debug_bounds(note)
+                    .is_some_and(|at| popup.contains(&at.center())),
+                main.cx
+                    .debug_bounds(shown)
+                    .is_some_and(|at| popup.contains(&at.center())),
+            )
+        })
+        .collect();
+    main.key("escape");
+    drop(main);
+    h.settle();
+    seen
+}
+
+/// Fix round 1, F1 (`ux.md` 1: the menus use the command's availability and reason): the run
+/// panel's More menu holds `디버그 없이 실행` and `디버그 시작`, the head's direct start entries a
+/// narrow head hides first. While no DUT profile is chosen both are off with the reason their
+/// head buttons, keys and palette rows give, `쓸 수 없음(DUT 프로필을 고르지 않음)`; once a
+/// profile and the simulation target are chosen on a test tab, neither is off. Catches entries
+/// left on without a reason, entries off with another reason than the buttons', and entries off
+/// when they can run.
+#[gpui::test]
+fn the_more_menus_start_entries_are_off_with_the_buttons_reason(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("uxr-run-more");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let inputs = crate::support::engine::install(&scratch);
+    let mut h = launch(cx, &scratch, inputs);
+    boot(&mut h, &scratch);
+    h.main_window().draw();
+    let no_profile = "쓸 수 없음(DUT 프로필을 고르지 않음)";
+    for debug in [true, false] {
+        assert_eq!(entry_reason(&h, debug).as_deref(), Some(no_profile));
+    }
+    let entries = [
+        ("디버그 없이 실행", no_profile),
+        ("디버그 시작", no_profile),
+    ];
+    assert_eq!(more_menu(&mut h, &entries), [(true, true), (true, true)]);
+    choose_dut(&mut h);
+    set_target(&mut h, Target::Simulation);
+    boot(&mut h, &scratch);
+    h.main_window().draw();
+    for debug in [true, false] {
+        assert_eq!(entry_reason(&h, debug), None);
+    }
+    assert_eq!(more_menu(&mut h, &entries), [(false, true), (false, true)]);
+    assert!(!started(&h), "opening the menu starts nothing");
+    drop(h);
+    scratch.finish();
+}
