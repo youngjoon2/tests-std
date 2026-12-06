@@ -107,4 +107,5 @@
 - **거름.** 두 범위 위에 거름 줄이 있다: 글 칸(자리 문구 `글로 거르기` / `Filter by text`)과 심각도마다 나뉜 고르기 단추 하나(`문제`, `경고`, `풀리지 않음`, `힌트`, 3절의 낱말). 단추가 눌려 있으면 그 심각도의 진단이 보인다. 글은 진단의 메시지나 종류에 글자 그대로 들어 있어야 한다(패턴 없음, 대소문자를 바꾸지 않음). 거름은 진단 행만 숨긴다: 파일 행과 층 요약은 남고 요약의 수는 거르기 전의 모든 진단의 수다. 두 범위가 같은 거름을 쓴다.
 - **거름의 줄.** 거름이 켜진 동안(글이 있거나 꺼진 심각도가 있음) 거름 줄 아래에 `거름 켬 · 숨은 진단 {n}건` / `Filter on · {n} hidden`이 보인다. `{n}`은 보이는 범위에서 거름이 숨긴 진단의 수이고 0도 그대로 보인다(접힌 파일의 진단도 센다). 꺼지면 줄이 없다.
 - **공개 면.** `ProblemFilter`(`text`, `shows`, `is_on`), `filter_line_in(lang, n)`, `FILTER_PLACEHOLDER`, `ProblemsView::filter`, `set_filter_text`, `set_severity_shown`. `ProblemsFrame::filter`와 `hidden`, `ProjectFrame::hidden`(거름이 꺼져 있으면 `None`).
-- 시험: `tests/problems/flow.rs`(프로젝트 행의 깊이와 자기 층, 0건 층과 쓸 수 없는 층, 두 범위의 거름 결과와 숨은 수, 대소문자), `src/filter.rs`의 단위 시험.
+- **다음 동작.** 층 요약 `DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)`의 Enter와 두 번 누르기(두 범위)는 `ProblemsEvent::PickDutProfile`을 낸다. 조립이 DUT 프로필 찾기를 연다. 패널은 프로필을 고르지 않는다. 그 행의 툴팁 끝에 `DUT_NEXT_STEP`(` · 다음 할 일: DUT 프로필 고르기(Enter)`)이 붙는다.
+- 시험: `tests/problems/flow.rs`(프로젝트 행의 깊이와 자기 층, 0건 층과 쓸 수 없는 층, 두 범위의 거름 결과와 숨은 수, 대소문자, 다음 동작의 사건), `src/filter.rs`와 `src/fixtures/mod.rs`의 단위 시험.

@@ -557,3 +557,7 @@ pub struct RecorderFrame { pub action, pub shown, pub accept, pub refused: Optio
 
 - 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
 - 분류 열은 시작선으로 감싸고, 항목 열의 좌우는 시작선, 위아래는 Inset이다.
+
+## 꾸러미 UXR-FLOW: 항목 보이기
+
+- `SettingsView::show_item(key, window, cx)`는 그 항목의 범주를 고르고 찾기 칸에 창의 언어로 된 항목 이름을 넣어 그 항목을 보이며, 포커스를 찾기 칸에 준다. 값을 바꾸지 않는다. 조립의 다음 동작 `NextAction::Setting`(에이전트 경로의 이유, 설정 11의 줄)이 부른다. 시험: `hbstudio`의 `tests/flow/actions.rs`.

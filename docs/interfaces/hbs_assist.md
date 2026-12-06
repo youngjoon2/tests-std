@@ -253,3 +253,7 @@ impl Assist {
 - **시험.**
   - `src/peer.rs`의 `a_workspace_failure_says_the_systems_text_or_no_system_text`: 코드 있음, 표준 라이브러리 오류, 앱의 오류를 두 언어로 본다. 대화 알림과 검토 행이 같은 글인지도 본다.
   - `src/unopened.rs`의 `a_file_not_read_says_the_systems_text_or_no_system_text`: 없는 파일은 운영체제의 글이고, NUL이 든 경로는 `시스템의 글 없음`이다.
+
+## 꾸러미 UXR-FLOW: 이유의 설정
+
+- `HostMessage::setting: Option<usize>`는 그 이유를 고치는 설정의 index(`SettingKey::index`)다. `with_setting(index)`가 붙인다. 조립이 에이전트 경로의 이유(비었음, 파일이 없음, 파일이 아님)에 붙이고, 대화 패널이 [설정 열기]로 보인다. 그 밖의 이유는 `None`이다.
