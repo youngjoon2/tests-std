@@ -123,3 +123,5 @@
 
 - 끝 d6349d64, ADR 0072 수락. 요청: 1. G17·G18은 이번에 넣지 않음(후속 후보). 2·3·9·10 받아들임. 4 메모리만 받아들임. 5 적합성 시험의 AI 도구·멈춤 없음 받아들임. 6 `hbs permit revoke`는 이번에 없음. 7 허용 기록의 파일별 다이제스트는 묶음 O 꾸러미가 `hbs_machine_store`를 범위에. 8 P3-C4에 메모로 넘김(보드). 11 실행 드라이버 장비는 이번에 없음. 12 남은 제안은 후속 후보 목록.
 - 13(차례): 3단계 엔진 꾸러미(P3-N2 등)가 지금 돌지 않으므로 기다리지 않는다. 엔진·전송 묶음(H의 template, I, J, L의 readings, O)은 하나씩 별도 검토(안전 렌즈 H·I·O, 엔진 J)와 함께 돌리고, 겹치지 않는 K·M·N을 G 차선 둘에 나눈다. 3단계를 다시 시작할 때 P3-N2~N6의 지시는 이 물결이 바꾼 크레이트를 base로 한다.
+
+- main 4e740143(UXR-C4 병합, 문서만)의 전체 gate 첫 실행이 `hbs_testkit` `cases::unread::a_program_whose_stdout_is_full_does_not_end_its_write_while_it_runs`에서 실패(5.1 s, 일꾼 끝 코드 101, 사례 폴더 `target\testkit\case-11900-45`). 혼자 다시 돌리면 통과. 부하에 흔들리는 시험 후보(LOAD 무리)로 적는다. 전체 gate를 다시 돌린다.
