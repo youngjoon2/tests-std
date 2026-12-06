@@ -36,3 +36,8 @@
 10. **탭 전환기와 다른 탭 닫기.** `shell.tab.switcher`(Ctrl+Tab, 최근 사용 차례), `shell.tab.switcher_back`(Ctrl+Shift+Tab), `shell.tab.close_others`(Ctrl+Shift+Alt+T, 저장 안 된 탭은 창 닫기와 같은 「모두 저장」 확인). `ux.md` 2.1.1절과 ADR 0071 결정 5. Ctrl을 뗄 때의 확정이 창 없는 시험에서 안 되면 보고한다. Help 키 목록의 `아직 없음`이 모두 사라진다.
 11. **재진입 패닉.** UXR-WORK의 gate 한 번에서 `hbstudio` `lang::commands::the_run_more_menu_gives_stop_and_rerun_the_buttons_reasons`가 「Shell을 고치는 중에 읽음」으로 패닉했다(재현 안 됨). 어느 길이 셸을 고치는 동안 셸을 읽는지 찾고, 그 차례를 결정적으로 만드는 시험과 함께 고친다. 찾지 못하면 근거와 함께 보고한다.
 
+
+## 덧붙임 (main 전체 gate 실패, 먼저 할 것)
+
+0. main `df27b1cb2a7574a83b1ae5d4465494920f4ed0ff`(UXR-WORK 병합)의 전체 gate가 `hbs_cli` `language_sources::the_systems_text_is_bare_only_in_the_listed_views`에서 실패한다: UXR-WORK의 새 `crates/hbstudio/src/assembly_work.rs`가 표지 없는 시스템의 글을 쓴다(손 목록에 없는 아홉째 자리). 목표 2와 같은 일이다. 이것을 먼저 고치고 커밋한다. 목표 2를 끝내면 손 목록이 비므로 이 자리도 함께 닫힌다.
+

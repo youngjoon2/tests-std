@@ -1,5 +1,5 @@
 # UXR-C3: contract tidy after the wave 2 implementations: direct start rule and preparing reason, plan replay in the document group, meaning of not evaluated, limits and owner checks, Search panel words, UXR-L3 lines, acceptance states
-base PENDING
+base df27b1cb2a7574a83b1ae5d4465494920f4ed0ff
 path docs/spec/ux.md
 path docs/spec/glossary.md
 path docs/spec/requirements.md

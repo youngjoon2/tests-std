@@ -1,5 +1,5 @@
 # UXR-FIN: language follow-up (closed finding fields, OS marker on the last bare system texts, hbs_transport reads declared markers, hbs_assist channel errors in pairs) and wave 2 minor follow-ups (bench rerun line test, fresh marker tooltip, searching icon, declared-name quick fix, caret item goes to line)
-base PENDING
+base df27b1cb2a7574a83b1ae5d4465494920f4ed0ff
 protected crates/hbs_transport/Cargo.toml
 protected Cargo.lock
 protected tools/policy/layers.json
