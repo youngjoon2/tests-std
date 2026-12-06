@@ -561,7 +561,7 @@ impl Assembly {
     }
 
     /// Shows the results panel with the focus in it; its refusal is a notice.
-    fn show_results_panel(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn show_results_panel(&mut self, cx: &mut Context<Self>) {
         let snapshot = self.models.runs.read(cx).snapshot();
         if let Some(current) = snapshot
             .current

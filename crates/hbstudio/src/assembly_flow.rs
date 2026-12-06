@@ -37,6 +37,55 @@ pub(super) struct Flow {
     waiting: usize,
     /// How many times the taskbar was asked to flash (the tests count the call site).
     flashes: u64,
+    /// The example's test file the welcome page's guide is about while it is shown.
+    guide: Option<std::path::PathBuf>,
+    /// The guide waits for the example's tab to open, then the welcome page is shown.
+    guide_pending: bool,
+}
+
+/// The welcome page's id.
+const WELCOME_PANEL: &str = "hbstudio.panel.welcome";
+
+/// Where the manual is in the app folder (the engine's folder), as a relative path.
+pub const MANUAL_IN_APP_FOLDER: [&str; 2] = ["manual", "README.md"];
+
+/// Why `도움말: 설명서` cannot open the manual.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ManualAbsent {
+    /// The app does not know its folder (no engine place).
+    NoAppFolder,
+    /// The app folder holds no manual.
+    NotInAppFolder,
+}
+
+impl ManualAbsent {
+    /// The reason, in both languages.
+    pub const fn phrase(self) -> hbs_ui::UiPhrase {
+        match self {
+            ManualAbsent::NoAppFolder => {
+                hbs_ui::UiPhrase::new("app folder unknown", "앱 폴더를 모름")
+            }
+            ManualAbsent::NotInAppFolder => {
+                hbs_ui::UiPhrase::new("no manual in the app folder", "앱 폴더에 설명서 없음")
+            }
+        }
+    }
+}
+
+/// The manual beside the engine `engine`, or why there is none: the file must be there; no
+/// other place is tried (no stand-in, AGENTS 2.7).
+pub(super) fn manual_in(engine: Option<&std::path::Path>) -> Result<std::sync::Arc<std::path::Path>, ManualAbsent> {
+    let folder = engine
+        .and_then(std::path::Path::parent)
+        .ok_or(ManualAbsent::NoAppFolder)?;
+    let path = MANUAL_IN_APP_FOLDER
+        .iter()
+        .fold(folder.to_path_buf(), |path, part| path.join(part));
+    if path.is_file() {
+        Ok(path.into())
+    } else {
+        Err(ManualAbsent::NotInAppFolder)
+    }
 }
 
 impl Assembly {
@@ -46,6 +95,11 @@ impl Assembly {
     pub fn push_notice(&mut self, notice: crate::Notice, cx: &mut Context<Self>) {
         self.notices.push(notice);
         self.refresh_message(cx);
+    }
+
+    /// The screen language of the main window now (setting 10 as applied).
+    pub fn language(&self) -> hbs_ui::UiLanguage {
+        self.parts.look().language
     }
 
     /// The notice list while it is shown (package UXR-FLOW).
@@ -295,6 +349,113 @@ impl Assembly {
         if asked == Some(true) {
             self.flow.flashes += 1;
         }
+    }
+
+    /// The person chose the screen language on the welcome page (review U29): setting 10 is
+    /// set to it, as the settings window sets it; the window's language follows the setting.
+    pub(super) fn choose_language(&mut self, lang: hbs_ui::UiLanguage, cx: &mut Context<Self>) {
+        let value = hbs_workspace::SettingValue::Language(crate::text::model_language(lang));
+        let written = self.models.settings.update(cx, |s, cx| {
+            s.set(hbs_workspace::SettingKey::Language, value, cx)
+        });
+        if let Err(error) = written {
+            // The settings window's words for a value the file did not take.
+            let refusal = hbs_view_settings::field_refusal(&error);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                move |lang| hbs_view_settings::refused_text_in(lang, &refusal),
+                cx,
+            );
+        }
+    }
+
+    /// The example opened (review U28): the welcome page shows its guide and comes to the front
+    /// once the example's tab opened.
+    pub(super) fn start_guide(&mut self, document: &std::path::Path, cx: &mut Context<Self>) {
+        self.flow.guide = Some(document.to_path_buf());
+        self.flow.guide_pending = true;
+        let name = crate::next_action::file_name(document);
+        if let Some(welcome) = self.welcome_view() {
+            welcome.update(cx, |w, cx| w.set_guide(Some(name.into()), cx));
+        }
+    }
+
+    /// A document's tab opened: the guide's example brings the welcome page with its guide to
+    /// the front.
+    pub(super) fn guide_tab_opened(&mut self, id: hbs_workspace::DocumentId, cx: &mut Context<Self>) {
+        let Some(guide) = self.flow.guide.clone().filter(|_| self.flow.guide_pending) else {
+            return;
+        };
+        let opened = self
+            .models
+            .documents
+            .read(cx)
+            .snapshot(id)
+            .is_some_and(|snapshot| snapshot.path.as_ref() == guide.as_path());
+        if opened {
+            self.flow.guide_pending = false;
+            self.go_to_panel(WELCOME_PANEL, cx);
+        }
+    }
+
+    /// The guide's answer: a step starts what it says, with the example's tab; [안내 닫기] hides
+    /// it.
+    pub(super) fn guide_event(
+        &mut self,
+        event: hbs_view_welcome::WelcomeGuide,
+        cx: &mut Context<Self>,
+    ) {
+        use hbs_view_welcome::{GuideStep, WelcomeGuide};
+        let step = match event {
+            WelcomeGuide::Dismiss => {
+                self.flow.guide = None;
+                self.flow.guide_pending = false;
+                if let Some(welcome) = self.welcome_view() {
+                    welcome.update(cx, |w, cx| w.set_guide(None, cx));
+                }
+                return;
+            }
+            WelcomeGuide::Step(step) => step,
+        };
+        if step == GuideStep::Results {
+            self.show_results_panel(cx);
+            return;
+        }
+        let Some(document) = self.flow.guide.clone() else {
+            return;
+        };
+        let tab = self
+            .tabs
+            .iter()
+            .find(|(id, _)| {
+                self.models
+                    .documents
+                    .read(cx)
+                    .snapshot(**id)
+                    .is_some_and(|s| s.path.as_ref() == document.as_path())
+            })
+            .map(|(_, open)| open.tab.clone());
+        let Some(tab) = tab else {
+            // The example's tab was closed: it opens again, and the step is pressed again.
+            self.open_document(&document, NavTarget::Start, cx);
+            return;
+        };
+        let Some(handle) = self.main_window else {
+            return;
+        };
+        let weak = cx.weak_entity();
+        let debug = step == GuideStep::Debug;
+        // Deferred: the run settings open in the main window, as `실행: 실행 시작` opens them.
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.open_run_settings(Some(&tab), window, cx);
+                    if debug && let Some((view, _)) = &this.runtime.dialog {
+                        view.update(cx, |v, cx| v.set_debug(true, cx));
+                    }
+                });
+            });
+        });
     }
 
     /// How many times the taskbar was asked to flash (package UXR-FLOW): the tests count the

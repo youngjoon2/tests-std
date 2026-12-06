@@ -226,6 +226,16 @@ impl Assembly {
                     this.open_recent(recent.0, cx)
                 },
             ));
+            subscriptions.push(cx.subscribe(
+                &welcome,
+                |this, _, chosen: &hbs_view_welcome::WelcomeLanguage, cx| {
+                    this.choose_language(chosen.0, cx)
+                },
+            ));
+            subscriptions.push(cx.subscribe(
+                &welcome,
+                |this, _, event: &hbs_view_welcome::WelcomeGuide, cx| this.guide_event(*event, cx),
+            ));
         }
         if let Some(explorer) = &self.explorer {
             subscriptions.push(cx.subscribe(explorer, |this, _, event, cx| {

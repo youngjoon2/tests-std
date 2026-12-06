@@ -171,6 +171,10 @@ pub struct Models {
     ui_state: Entity<UiStateStore>,
     /// The registry supply and the analysis, made when the inputs name pack places (49.20).
     language: Option<Language>,
+    /// The manual in the app folder, or why there is none (package UXR-FLOW): looked for once
+    /// at the start, beside the engine (`manual\README.md`). A manual elsewhere (the source
+    /// tree's `docs\manual`) is not opened instead.
+    manual: Result<Arc<Path>, flow::ManualAbsent>,
 }
 
 /// The two services of part 2 (49.20): made together, over the same documents and project.
@@ -400,6 +404,7 @@ impl Assembly {
             language,
             station: cx.new(|cx| hbs_station::Station::new(inputs.engine().cloned(), cx)),
             runs: cx.new(hbs_runs::Runs::new),
+            manual: flow::manual_in(inputs.engine().map(|engine| engine.path())),
         };
         // One set of source services for the run (49.23 item 1): with the analysis when there
         // is one, else the view of part 1 (49.20 item 3).

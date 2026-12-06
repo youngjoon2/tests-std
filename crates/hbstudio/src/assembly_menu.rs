@@ -20,6 +20,8 @@ pub(super) const KEYS: &str = "hbstudio.help.shortcuts";
 pub(super) const ABOUT: &str = "hbstudio.help.about";
 /// `보기: 알림 목록` (package UXR-FLOW): the notice list.
 pub(super) const NOTICES: &str = "hbstudio.view.notices";
+/// `도움말: 설명서` (package UXR-FLOW): the manual of the app folder, as a document.
+pub(super) const MANUAL: &str = "hbstudio.help.manual";
 pub(super) const LEFT: &str = "hbstudio.area.left";
 pub(super) const RIGHT: &str = "hbstudio.area.right";
 pub(super) const BOTTOM: &str = "hbstudio.area.bottom";
@@ -169,10 +171,7 @@ pub const MENU: [MenuSection; 7] = [
                 UiPhrase::new("Outline", "개요"),
                 MenuTarget::Command(crate::COMMAND_SHOW_OUTLINE),
             ),
-            (
-                UiPhrase::new("Notices", "알림 목록"),
-                MenuTarget::Command(NOTICES),
-            ),
+
             (
                 UiPhrase::new("Bench", "벤치"),
                 MenuTarget::Command(crate::COMMAND_SHOW_BENCH),
@@ -366,6 +365,10 @@ pub const MENU: [MenuSection; 7] = [
         UiPhrase::new("Help", "도움말"),
         &[
             (
+                UiPhrase::new("Manual", "설명서"),
+                MenuTarget::Command(MANUAL),
+            ),
+            (
                 UiPhrase::new("Keyboard shortcuts", "키 목록"),
                 MenuTarget::Command(KEYS),
             ),
@@ -423,6 +426,10 @@ pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
         (
             NOTICES,
             UiPhrase::new("View: Notices", "보기: 알림 목록"),
+        ),
+        (
+            MANUAL,
+            UiPhrase::new("Help: Manual", "도움말: 설명서"),
         ),
         (
             KEYS,
@@ -669,6 +676,11 @@ impl Assembly {
             LEDGER_READ => self.refresh_bench_ledger(cx),
             ABOUT | KEYS => self.show_help(id, window, cx),
             NOTICES => self.open_notice_list(cx),
+            MANUAL => {
+                if let Ok(path) = self.models.manual.clone() {
+                    self.open_document(&path, hbs_workspace::NavTarget::Start, cx);
+                }
+            }
             _ => return false,
         }
         true
