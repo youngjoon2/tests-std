@@ -433,12 +433,7 @@ impl Shared {
         let (waker, cancelled) = {
             let mut state = lock(&self.state);
             state.stopping = true;
-            let first = state.end.is_none();
-            let waker = end_events(&mut state, ChannelEnd::Closed);
-            // Under the state's lock: no write call begins meanwhile, and the handle is open
-            // (the events had not ended).
-            let cancelled = if first { self.cancel_calls() } else { Ok(()) };
-            (waker, cancelled)
+            self.end_and_cancel(&mut state)
         };
         self.room.notify_all();
         if let Some(waker) = waker {
@@ -451,18 +446,28 @@ impl Shared {
         cancelled.and(stopped)
     }
 
-    /// Cancels every call of this process on the pipe: a write, the reader's read or its wait
-    /// for the client. Each ends as the stop ends it (`pipe::Done::Stopped`). Called under the
-    /// state's lock while the events have not ended, so the handle is open.
-    fn cancel_calls(&self) -> Result<(), ChannelError> {
-        // SAFETY: the handle is open (see `Shared::calls`); no request is named, so the call
-        // reads no storage of ours.
-        match unsafe { CancelIoEx(HANDLE(self.calls as *mut c_void), None) } {
+    /// Ends the events with `Closed` when they had not ended, and then cancels every call of
+    /// this process on the pipe: a write, the reader's read or its wait for the client. Each
+    /// ends as the stop ends it (`pipe::Done::Stopped`). It takes the state as only the state's
+    /// lock gives it, so the cancel is made under that lock: a write call begins under it too
+    /// (`write_line`), so a call begins before the cancel, which ends it, or after the end,
+    /// which it sees and does not begin; and while the events had not ended the handle is open
+    /// (only `finish` closes it, after it has ended them under the lock). A channel that had
+    /// ended stays as it is. Gives the waker to wake and the cancel's result.
+    fn end_and_cancel(&self, state: &mut State) -> (Option<Waker>, Result<(), ChannelError>) {
+        if state.end.is_some() {
+            return (None, Ok(()));
+        }
+        let waker = end_events(state, ChannelEnd::Closed);
+        // SAFETY: the handle is open (the events had not ended; see `Shared::calls`); no
+        // request is named, so the call reads no storage of ours.
+        let cancelled = match unsafe { CancelIoEx(HANDLE(self.calls as *mut c_void), None) } {
             Ok(()) => Ok(()),
             // No call was in progress.
             Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
             Err(error) => Err(ChannelError::Io(pipe::os_error(error).to_string())),
-        }
+        };
+        (waker, cancelled)
     }
 
     /// Writes one line and its LF. The write waits for the server until `wait` is set: the
@@ -471,10 +476,6 @@ impl Shared {
     /// the channel's end (`Closed`), as a read that meets it is ([`is_pipe_end`]).
     fn write_line(&self, line: &str, wait: &Event) -> Result<(), Unwritten> {
         let writer = lock(&self.writer);
-        // Checked under the writer's lock: a close that came before this write is seen.
-        if let Some(end) = lock(&self.state).end.clone() {
-            return Err(Unwritten::Ended(end));
-        }
         let pipe = match &writer.pipe {
             PipeState::Open(pipe) => raw(pipe),
             PipeState::Closed(end) => return Err(Unwritten::Ended(end.clone())),
@@ -482,8 +483,9 @@ impl Shared {
         let mut bytes = Vec::with_capacity(line.len() + 1);
         bytes.extend_from_slice(line.as_bytes());
         bytes.push(b'\n');
-        // Each write call begins under the state's lock, after the end is looked at again: a
-        // close that came meanwhile is seen, and one that comes later cancels the call.
+        // Each write call begins under the state's lock, after the end is looked at: a close
+        // that came before is seen (nothing is written, even while the pipe is still open), and
+        // one that comes later cancels the call.
         let mut closed = None;
         let begin = |call: pipe::BeginWrite<'_>| {
             let state = lock(&self.state);
@@ -812,7 +814,9 @@ mod tests {
     /// beneath them (the reader's own) are `Ended(Closed)`. The guest, which reads nothing until
     /// the channel's `close`, then reads the pipe's end and no byte. Catches a write that asks
     /// only whether the pipe is open, which the closer's close would let through until the
-    /// reader has closed the pipe.
+    /// reader has closed the pipe, and a write call that begins without looking at the end
+    /// under the state's lock (`write_line`'s `begin`, its only look at the end since LOAD-11
+    /// round 1): the write beneath would then write its line.
     #[test]
     fn a_channel_whose_events_ended_writes_nothing_while_its_pipe_is_open() {
         if supervise(
