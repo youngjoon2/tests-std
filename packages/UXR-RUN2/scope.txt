@@ -1,5 +1,5 @@
 # UXR-RUN2: wave 2 implementation 3: editor toolbar facts to the status bar document group (G), verdict meaning, expected and observed, narrow history rows (D rest), preparing reason for a direct start (with its operate fixture), bench rerun dialog lines, stale icon, marker tooltip, verification level in the verdict tooltip
-base PENDING
+base 88b2455db93d0086ae9a4be41c0d37d60b4c8924
 protected fixtures/s10/control/unavailable.operate
 path crates/hbs_schema/**
 path crates/hbs_shell/**
