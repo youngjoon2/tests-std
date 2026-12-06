@@ -1,5 +1,5 @@
 # UXR-TEST: wave 2 implementation 2 (ADR 0071 groups B and F): last verdict on test rows, run and debug from rows, test markers and the cursor, rerun failed only, context menus, palette in both languages and its order
-base PENDING
+base ad336cc1220c16a232e7dec7358940231d53f127
 path crates/hbs_schema/**
 path crates/hbs_keymap/**
 path crates/hbs_shell/**
