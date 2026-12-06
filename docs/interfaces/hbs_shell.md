@@ -2125,3 +2125,7 @@ ADR 0071 「결과」의 「안고 가는 것」의 배치 상태의 꼴이 이 
 - **fixture 접근.** `Shell::status_focus_for_test()`(기능 `fixtures`): 상태 표시줄 자체의 포커스.
 - **「안전 상태로」.** 자리는 바뀌지 않는다: 상태 표시줄의 첫 칸이고 어느 배치, 최대화에서도 그려지며 그 키는 뿌리의 묶음이다.
 - 시험: `tests/work/mod.rs`(옮기기와 다시 띄운 셸, 마지막 패널이 떠난 영역, 거절 다섯, 포커스의 패널을 옮기는 명령과 이유, 더 보기의 옮기기, 최대화와 상태 표시줄·「안전 상태로」·잠긴 키, 최대화 뒤의 아이콘, 자리의 검사와 판 1의 글), `tests/fixture/contract48.rs`·`tests/surface/contract48.rs`의 판 2 글, `tests/tabs/mod.rs`의 판 2.
+
+## 꾸러미 UXR-FIN: 상태 표시줄의 줄·열 항목
+
+- **`EDITOR_GO_TO_LINE`**(`hbstudio.editor.go_to_line`). 상태 표시줄의 줄·열 항목(`{줄}줄, {칸}칸` / `Ln {line}, Col {column}`)은 상태 표시줄 단추이고, 누르면 등록자의 이 명령을 그 키처럼 돌린다(`ux.md` 4.9 「줄로 가기」). 툴팁은 `줄로 가기` / `Go to line`이다. 디버그 선택자 `shell-status-caret`.

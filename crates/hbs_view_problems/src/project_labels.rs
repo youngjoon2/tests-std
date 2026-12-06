@@ -124,7 +124,7 @@ pub fn not_read_text_in(lang: hbs_ui::UiLanguage, error: &OpenError) -> String {
     let model = crate::rows::model_language(lang);
     hbs_schema::language::unavailable(
         model,
-        &hbs_workspace::document_words::open_error_text_in(model, error),
+        &hbs_workspace::document_words::open_error_system_text_in(model, error),
     )
 }
 
@@ -151,7 +151,7 @@ pub fn project_refusal_reason_in(
             lang,
             "could not read the folder: {}",
             "폴더를 읽지 못함: {}",
-            hbs_workspace::document_words::io_text_in(model, failure)
+            hbs_workspace::document_words::system_text_in(model, failure)
         ),
         other => hbs_workspace::document_words::unknown_text_in(model, other),
     }

@@ -300,14 +300,15 @@ pub fn excerpts_of(problem: &PartProblem) -> Vec<Option<Excerpt>> {
 /// at its first byte that is not. A missing or unreadable file has no content and no excerpt.
 #[test]
 fn every_load_problem_about_content_makes_its_excerpt_from_its_own_bytes() {
-    let finding = |start: usize, end: usize| Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: Layer::Structure,
-        kind: DiagnosticKind("value-type"),
-        range: ByteRange { start, end },
-        message: String::new(),
-        data: DiagnosticData::None,
+    let finding = |start: usize, end: usize| {
+        Diagnostic::paired(
+            Severity::Error,
+            Layer::Structure,
+            DiagnosticKind("value-type"),
+            ByteRange { start, end },
+            hbs_schema::language::LocalizedText::raw(String::new()),
+            DiagnosticData::None,
+        )
     };
     let manifest = "id = \"std\"\nversion = 2\n";
     let shown = |problem: &PartProblem| -> Vec<(usize, usize, String)> {

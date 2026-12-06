@@ -469,7 +469,7 @@ impl BenchEditor {
                 } if *changed == id => {
                     let error = error.clone();
                     this.message = Some(Said::Both(said(|lang| {
-                        hbs_workspace::document_words::save_cause_text_in(
+                        hbs_workspace::document_words::save_cause_system_text_in(
                             crate::model_language(lang),
                             &error,
                         )
@@ -1071,7 +1071,7 @@ impl Render for BenchEditor {
                                 2 => d.redo(this.id, cx).map(|_| ()).map_err(edit_failure_said),
                                 _ => d.save(this.id, cx).map(|_| ()).map_err(|e| {
                                     said(|lang| {
-                                        hbs_workspace::document_words::save_cause_text_in(
+                                        hbs_workspace::document_words::save_cause_system_text_in(
                                             crate::model_language(lang),
                                             &e,
                                         )

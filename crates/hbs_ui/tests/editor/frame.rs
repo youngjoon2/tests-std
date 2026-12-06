@@ -865,6 +865,73 @@ fn a_run_markers_tooltip_is_the_owners_words_over_the_marker(cx: &mut TestAppCon
     assert!(tip(&mut editor).is_none());
 }
 
+/// Review UXR-RUN2 F2 (package UXR-FIN): while the pointer stays on a run marker, the owner's
+/// refresh asks its words again and the tooltip's words become the new ones (a run started
+/// elsewhere, an off reason that went away); with the pointer on no marker a refresh asks
+/// nothing. Catches the words asked once when the pointer came and kept after the judgment
+/// changed, and a refresh that asks for a marker the pointer is not over.
+#[gpui::test]
+fn a_run_markers_tooltip_follows_the_owners_refreshed_words(cx: &mut TestAppContext) {
+    use gpui::SharedString;
+    use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
+    let mut editor = Editor::new(cx, lines(&["a", "test t"]), &[]);
+    let busy = Rc::new(Cell::new(false));
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let (state, log) = (busy.clone(), asked.clone());
+    editor.harness.update(|widget, _, cx| {
+        let generation = widget.generation();
+        assert_eq!(
+            widget.set_run_marks(generation, Arc::new(BTreeSet::from([1])), cx),
+            Ok(true)
+        );
+        widget.set_run_mark_tooltip(Rc::new(move |row, _| {
+            log.borrow_mut().push(row);
+            Some(SharedString::from(if state.get() {
+                "실행 · 쓸 수 없음(다른 실행이 진행 중임)"
+            } else {
+                "실행"
+            }))
+        }));
+    });
+    editor.settle();
+    let shown = frame(&mut editor);
+    let gutter = shown.gutter.unwrap();
+    let row = shown.rows.iter().find(|r| r.row == 1).unwrap().bounds;
+    let marker = point(
+        gutter.left() + px(PADDING / 2.),
+        row.top() + row.size.height / 2.,
+    );
+    let hovered = |editor: &mut Editor| editor.harness.read(|widget, _| widget.hovered_run_mark());
+    let refresh = |editor: &mut Editor| {
+        editor
+            .harness
+            .update(|widget, _, cx| widget.refresh_run_mark_tooltip(cx));
+        editor.settle();
+    };
+    // No marker under the pointer: a refresh asks nothing.
+    refresh(&mut editor);
+    assert!(asked.borrow().is_empty());
+    editor
+        .harness
+        .cx
+        .simulate_mouse_move(marker, None::<MouseButton>, Modifiers::none());
+    editor.settle();
+    assert_eq!(hovered(&mut editor), Some((1, SharedString::from("실행"))));
+    busy.set(true);
+    refresh(&mut editor);
+    assert_eq!(
+        hovered(&mut editor),
+        Some((
+            1,
+            SharedString::from("실행 · 쓸 수 없음(다른 실행이 진행 중임)")
+        ))
+    );
+    busy.set(false);
+    refresh(&mut editor);
+    assert_eq!(hovered(&mut editor), Some((1, SharedString::from("실행"))));
+    assert_eq!(*asked.borrow(), [1, 1, 1]);
+}
+
 #[gpui::test]
 fn strip_paints_only_neighbors_and_keeps_an_isolated_measurement(cx: &mut TestAppContext) {
     use gpui::{AppContext, Context, Entity, IntoElement, Render};

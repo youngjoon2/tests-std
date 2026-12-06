@@ -186,7 +186,7 @@ impl DutView {
                 } if *changed == id => {
                     let error = error.clone();
                     this.message = Some(said(|lang| {
-                        hbs_workspace::document_words::save_cause_text_in(
+                        hbs_workspace::document_words::save_cause_system_text_in(
                             model_language(lang),
                             &error,
                         )
@@ -572,7 +572,10 @@ impl DutView {
             .map(|_| ())
             .map_err(|e| {
                 said(|lang| {
-                    hbs_workspace::document_words::save_cause_text_in(model_language(lang), &e)
+                    hbs_workspace::document_words::save_cause_system_text_in(
+                        model_language(lang),
+                        &e,
+                    )
                 })
             })
     }

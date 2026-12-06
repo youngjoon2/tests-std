@@ -561,3 +561,7 @@ pub struct RecorderFrame { pub action, pub shown, pub accept, pub refused: Optio
 ## 꾸러미 UXR-FLOW: 항목 보이기
 
 - `SettingsView::show_item(key, window, cx)`는 그 항목의 범주를 고르고 찾기 칸에 창의 언어로 된 항목 이름을 넣어 그 항목을 보이며, 포커스를 찾기 칸에 준다. 값을 바꾸지 않는다. 조립의 다음 동작 `NextAction::Setting`(에이전트 경로의 이유, 설정 11의 줄)이 부른다. 시험: `hbstudio`의 `tests/flow/actions.rs`.
+
+## 꾸러미 UXR-FIN: 시스템의 글의 표지
+
+- 설정 파일과 키 파일을 읽지 못함, 경로를 확인하지 못함, 쓰지 못한 키의 원인(걸음과 남은 임시 파일)의 시스템의 글은 모두 운영체제의 표지 뒤에 선다(`운영체제 원문: …`, `hbs_workspace::document_words::system_text_in`). 코드가 없는 실패는 `시스템의 글 없음`이다(판정 J85).

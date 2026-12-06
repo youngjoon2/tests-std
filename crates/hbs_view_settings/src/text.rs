@@ -165,7 +165,7 @@ pub fn path_reason_text_in(lang: hbs_ui::UiLanguage, reason: &PathReason) -> Str
             lang,
             "could not verify: {}",
             "확인하지 못함: {}",
-            failure.message
+            system_text_in(lang, failure)
         ),
         PathReason::SettingError => lang.label("settings error", "설정 오류").to_owned(),
     }
@@ -195,7 +195,7 @@ pub fn path_use_line_in(lang: hbs_ui::UiLanguage, path: &PathUse) -> Option<Item
 /// `이 버전이 모르는 값 {spelling}` (FB-2).
 pub fn refusal_text_in(lang: hbs_ui::UiLanguage, refusal: &WriteRefusal) -> String {
     match refusal {
-        WriteRefusal::Io(failure) => failure.message.clone(),
+        WriteRefusal::Io(failure) => system_text_in(lang, failure),
         WriteRefusal::ChangedOnDisk => lang
             .label("Settings file changed on disk", "디스크의 설정 파일이 바뀜")
             .to_owned(),
@@ -248,7 +248,7 @@ pub(crate) fn write_failure_text_in(
         lang,
         "Could not save: {step}: {}",
         "저장하지 못함: {step}: {}",
-        failure.failure.message
+        system_text_in(lang, &failure.failure)
     );
     if let Some(leftover) = &failure.leftover {
         text.push_str(&hbs_ui::ui_format!(
@@ -256,7 +256,7 @@ pub(crate) fn write_failure_text_in(
             " · Remaining temporary file {}: {}",
             " · 남은 임시 파일 {}: {}",
             leftover.path.display(),
-            leftover.failure.message
+            system_text_in(lang, &leftover.failure)
         ));
     }
     text
@@ -279,20 +279,28 @@ pub fn broken_text_in(lang: hbs_ui::UiLanguage, position: Option<(u32, u32)>) ->
 }
 
 /// The banner of a file that exists and could not be read [ours]:
-/// `설정 파일을 읽지 못함: {system's text}`. The cause is `hbs_workspace`'s `io_text_in`
-/// (judgment J85): the system's text when the system gave the error, `시스템의 글 없음` when it
-/// did not (the standard library's or the app's English is no system's text).
+/// `설정 파일을 읽지 못함: {system's text}`. The cause is `hbs_workspace`'s `system_text_in`
+/// (judgment J85, package UXR-FIN): the system's text after the operating system's raw marker
+/// when the system gave the error, `시스템의 글 없음` when it did not (the standard library's or
+/// the app's English is no system's text).
 pub fn unreadable_text_in(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> String {
-    let model = match lang {
-        hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
-        hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
-    };
     hbs_ui::ui_format!(
         lang,
         "Could not read settings file: {}",
         "설정 파일을 읽지 못함: {}",
-        hbs_workspace::document_words::io_text_in(model, failure)
+        system_text_in(lang, failure)
     )
+}
+
+/// The system's text of a failed file operation inside a text of this view: after the
+/// operating system's raw marker, or `시스템 오류 {code}` / `시스템의 글 없음`
+/// (`hbs_workspace::document_words::system_text_in`, judgment J85, package UXR-FIN).
+pub(crate) fn system_text_in(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> String {
+    let model = match lang {
+        hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
+    };
+    hbs_workspace::document_words::system_text_in(model, failure)
 }
 
 /// The banner of a file over the size limit [ours]:

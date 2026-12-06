@@ -244,8 +244,11 @@ fn publish_long_message(h: &mut AppHarness, id: DocumentId) -> usize {
     assert!(!published.findings.is_empty(), "the text has no finding");
     let mut replacement = (*published).clone();
     let findings = Arc::make_mut(&mut replacement.findings);
-    findings[0].diagnostic.message = "one\ntwo\nthree\nfour\nfive\nsix".to_owned();
-    findings[0].diagnostic.translation = None;
+    findings[0]
+        .diagnostic
+        .reword(hbs_schema::language::LocalizedText::raw(
+            "one\ntwo\nthree\nfour\nfive\nsix".to_owned(),
+        ));
     let start = findings[0].diagnostic.range.start;
     service.update(&mut h.cx, |_, cx| {
         cx.emit(AnalysisEvent::Updated {

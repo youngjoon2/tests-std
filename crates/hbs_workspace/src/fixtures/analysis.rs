@@ -13,6 +13,7 @@ use std::sync::Arc;
 use hbs_catalog::{Generation, PackState};
 use hbs_files::{ChainError, FileKind, InputError};
 use hbs_schema::fixtures::{digest, type_name};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
 use hbs_script::TokenClass as Class;
 use hbs_script::fixtures::{line_id, token};
@@ -259,28 +260,32 @@ fn findings(document: &TextDocument) -> Vec<Finding> {
     };
     vec![
         Finding {
-            diagnostic: Diagnostic {
-                translation: None,
-                severity: Severity::Warning,
-                layer: Layer::Structure,
-                kind: DiagnosticKind("window-not-attached"),
-                range: window,
-                message: "이 `within`은 윗줄 `main.on`이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `main.on`에서 세려면 한 단계 들여 써라.".to_owned(),
-                data: DiagnosticData::None,
-            },
+            diagnostic: Diagnostic::paired(
+                Severity::Warning,
+                Layer::Structure,
+                DiagnosticKind("window-not-attached"),
+                window,
+                LocalizedText {
+                    english: "This `within` opens after `main.on` on the line above ends. Lines that came in between are not counted. To count from `main.on`, indent it one level.".to_owned(),
+                    korean: "이 `within`은 윗줄 `main.on`이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `main.on`에서 세려면 한 단계 들여 써라.".to_owned(),
+                },
+                DiagnosticData::None,
+            ),
             layer: CheckLayer::Text,
             fix: FixState::Fix(Arc::from([unit_at(5), unit_at(6)])),
         },
         Finding {
-            diagnostic: Diagnostic {
-                translation: None,
-                severity: Severity::Error,
-                layer: Layer::Structure,
-                kind: DiagnosticKind("empty-block"),
-                range: step,
-                message: "이 `step`에 줄이 없다.".to_owned(),
-                data: DiagnosticData::None,
-            },
+            diagnostic: Diagnostic::paired(
+                Severity::Error,
+                Layer::Structure,
+                DiagnosticKind("empty-block"),
+                step,
+                LocalizedText {
+                    english: "This `step` has no lines.".to_owned(),
+                    korean: "이 `step`에 줄이 없다.".to_owned(),
+                },
+                DiagnosticData::None,
+            ),
             layer: CheckLayer::Text,
             fix: FixState::NoFix,
         },

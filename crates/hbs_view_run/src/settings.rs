@@ -693,7 +693,7 @@ fn scopes(
             }
             Some(FileIndex::NotIndexed) => return unavailable(lang.label("searching", "찾는 중")),
             Some(FileIndex::Unreadable(e)) => {
-                let cause = hbs_workspace::document_words::open_error_text_in(
+                let cause = hbs_workspace::document_words::open_error_system_text_in(
                     crate::model_language(lang),
                     e,
                 );

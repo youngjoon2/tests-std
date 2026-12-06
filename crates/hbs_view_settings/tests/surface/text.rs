@@ -219,7 +219,7 @@ fn a_path_use_gives_its_line_and_a_usable_path_none() {
     assert_eq!(path_reason_text(&PathReason::NotAFile), "파일이 아님");
     assert_eq!(
         path_reason_text(&PathReason::Io(failure("액세스가 거부되었습니다."))),
-        "확인하지 못함: 액세스가 거부되었습니다."
+        "확인하지 못함: 운영체제 원문: 액세스가 거부되었습니다."
     );
     assert_eq!(path_reason_text(&PathReason::SettingError), "설정 오류");
     assert_eq!(path_use_line(&PathUse::NotAPathKey), None);
@@ -247,10 +247,13 @@ fn a_path_use_gives_its_line_and_a_usable_path_none() {
 #[test]
 fn a_write_that_did_not_store_its_key_names_the_cause() {
     let io = WriteRefusal::Io(failure("다른 프로세스가 파일을 사용 중입니다."));
-    assert_eq!(refusal_text(&io), "다른 프로세스가 파일을 사용 중입니다.");
+    assert_eq!(
+        refusal_text(&io),
+        "운영체제 원문: 다른 프로세스가 파일을 사용 중입니다."
+    );
     assert_eq!(
         not_stored_text(&io),
-        "저장하지 못함: 다른 프로세스가 파일을 사용 중입니다."
+        "저장하지 못함: 운영체제 원문: 다른 프로세스가 파일을 사용 중입니다."
     );
     assert_eq!(
         not_stored_text(&WriteRefusal::ChangedOnDisk),
@@ -259,10 +262,11 @@ fn a_write_that_did_not_store_its_key_names_the_cause() {
 }
 
 /// Judgment J85 (package BB3-FIX-TAIL N5): a settings file that could not be read says the
-/// system's text when the system gave the error, the same in both languages, and `시스템의 글
-/// 없음` / `No system text` when no system did (the standard library's or the app's English, an
-/// error without the system's code). Catches that English (`entity not found`) said where the
-/// system's text belongs, and the fixed word in one language only.
+/// system's text when the system gave the error, after the operating system's raw marker of each
+/// language (package UXR-FIN), and `시스템의 글 없음` / `No system text` when no system did (the
+/// standard library's or the app's English, an error without the system's code). Catches that
+/// English (`entity not found`) said where the system's text belongs, the fixed word in one
+/// language only, and the system's text without its marker.
 #[test]
 fn an_unreadable_file_says_the_systems_text_or_no_system_text() {
     use hbs_ui::UiLanguage::{English, Korean};
@@ -276,8 +280,11 @@ fn an_unreadable_file_says_the_systems_text_or_no_system_text() {
     assert_eq!(
         [English, Korean].map(|lang| unreadable_text_in(lang, &given)),
         [
-            format!("Could not read settings file: {system}"),
-            format!("설정 파일을 읽지 못함: {system}"),
+            format!(
+                "Could not read settings file: OS raw text: {}",
+                system.trim()
+            ),
+            format!("설정 파일을 읽지 못함: 운영체제 원문: {}", system.trim()),
         ]
     );
     let rust = std::io::Error::from(ErrorKind::NotFound).to_string();
@@ -305,7 +312,7 @@ fn a_file_that_cannot_be_used_is_worded_by_its_state() {
     assert_eq!(broken_text(Some((3, 14))), "설정 파일 오류: 3줄 14칸");
     assert_eq!(
         unreadable_text(&failure("액세스가 거부되었습니다.")),
-        "설정 파일을 읽지 못함: 액세스가 거부되었습니다."
+        "설정 파일을 읽지 못함: 운영체제 원문: 액세스가 거부되었습니다."
     );
     assert_eq!(
         too_large_text(1_048_577, 1_048_576),

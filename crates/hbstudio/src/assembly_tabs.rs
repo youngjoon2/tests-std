@@ -763,9 +763,33 @@ impl Assembly {
                             this.marker_action(id, e, cx)
                         },
                     ),
+                    // The quick fix `선언된 이름에서 고르기…` (package UXR-FIN).
+                    cx.subscribe(
+                        &view,
+                        move |this, _, e: &hbs_view_source::ChooseDeclaredName, cx| {
+                            this.choose_declared(id, e, cx)
+                        },
+                    ),
                 ];
                 let judge = self.marker_judge(id);
                 view.update(cx, |view, _| view.set_marker_judge(judge));
+                // The run markers' judgment reads the run panel's start judgment and the
+                // workspace's choices: when either changes, an open marker tooltip is asked again
+                // (review UXR-RUN2 F2, package UXR-FIN).
+                let refresh = |view: &Entity<hbs_view_source::SourceView>| {
+                    let view = view.downgrade();
+                    move |_: &mut Self, cx: &mut Context<Self>| {
+                        let _ = view.update(cx, |view, cx| view.refresh_marker_tooltip(cx));
+                    }
+                };
+                let on_context = refresh(&view);
+                subscriptions.push(cx.observe(&self.models.context, move |this, _, cx| {
+                    on_context(this, cx)
+                }));
+                if let Some(panel) = self.run_panel() {
+                    let on_panel = refresh(&view);
+                    subscriptions.push(cx.observe(&panel, move |this, _, cx| on_panel(this, cx)));
+                }
                 subscriptions.extend(form_events);
                 if let Some(view) = &steps {
                     subscriptions.push(cx.subscribe(

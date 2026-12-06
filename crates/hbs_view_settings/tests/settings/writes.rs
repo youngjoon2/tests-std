@@ -403,7 +403,10 @@ fn a_failed_write_names_its_step_and_a_later_write_of_the_key_clears_it(cx: &mut
         item(&mut h, SettingKey::UiFontSize).lines,
         [line(
             ItemLineKind::NotStored,
-            &format!("저장하지 못함: 파일을 견주지 못함: {}", failure.message)
+            &format!(
+                "저장하지 못함: 파일을 견주지 못함: 운영체제 원문: {}",
+                failure.message.trim()
+            )
         )]
     );
     // The value the user chose is shown; it is not in the file.
@@ -434,7 +437,10 @@ fn a_failed_write_names_its_step_and_a_later_write_of_the_key_clears_it(cx: &mut
         item(&mut h, SettingKey::UiFontSize).lines,
         [line(
             ItemLineKind::NotStored,
-            &format!("저장하지 못함: 파일을 바꾸지 못함: {}", failure.message)
+            &format!(
+                "저장하지 못함: 파일을 바꾸지 못함: 운영체제 원문: {}",
+                failure.message.trim()
+            )
         )]
     );
     drop(held);

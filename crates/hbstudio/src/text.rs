@@ -23,9 +23,9 @@ use hbs_workspace::document_words::{NOT_OPEN, SAVE_RUNNING};
 pub use hbs_workspace::document_words::{UNKNOWN_VALUE, system_text_in, unknown_text_in};
 
 /// Why a file could not be opened or read again, with the system's text after its raw marker
-/// (`hbs_workspace::document_words::open_error_text_with`, package UXR-L3).
+/// (`hbs_workspace::document_words::open_error_system_text_in`, package UXR-L3).
 pub fn open_error_text_in(lang: hbs_schema::language::Language, error: &OpenError) -> String {
-    hbs_workspace::document_words::open_error_text_with(lang, error, system_text_in)
+    hbs_workspace::document_words::open_error_system_text_in(lang, error)
 }
 
 /// Why a save did not write, with the system's text after its raw marker
@@ -125,11 +125,8 @@ pub fn create_failed_text_in(
     path: &Path,
     failure: &CreateFailure,
 ) -> String {
-    let cause = hbs_workspace::document_words::create_failed_cause_with(
-        model_language(lang),
-        failure,
-        system_text_in,
-    );
+    let cause =
+        hbs_workspace::document_words::create_failed_system_cause_in(model_language(lang), failure);
     hbs_ui::ui_format!(
         lang,
         "Could not create {}: {cause}",
@@ -169,11 +166,10 @@ pub(crate) fn save_error_text_with_paths(
         lang,
         "Could not save: {}",
         "{STATUS_SAVE_FAILED}: {}",
-        hbs_workspace::document_words::save_cause_text_with(
+        hbs_workspace::document_words::save_cause_system_text_with_paths(
             model_language(lang),
             error,
-            show,
-            system_text_in
+            show
         )
     )
 }
@@ -429,13 +425,12 @@ pub(crate) fn ui_state_save_failed_notice_in(
             lang,
             "Could not save window state: {}",
             "화면 상태를 저장하지 못함: {}",
-            hbs_workspace::document_words::step_cause_text_with(
+            hbs_workspace::document_words::step_cause_system_text_with_paths(
                 model_language(lang),
                 write.step,
                 &write.failure,
                 write.leftover.as_ref(),
-                &|path| path.display().to_string(),
-                system_text_in
+                &|path| path.display().to_string()
             )
         ),
         _ => ui_state_save_failed_text_in(lang, failure),

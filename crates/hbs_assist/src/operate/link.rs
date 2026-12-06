@@ -30,7 +30,8 @@ use futures::{
     future::{self, BoxFuture, Fuse, FusedFuture},
 };
 use hbs_control_mcp::host::{Channel, ChannelEnd, ChannelError, ChannelEvent, Closer};
-use hbs_wire::operate::{Outcome, RequestId};
+use hbs_schema::language::{Language, RawSource};
+use hbs_wire::operate::{OperateError, Outcome, RequestId};
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
@@ -221,7 +222,7 @@ fn hold(
 
 /// The text of a panic: its message as the panic gave it (a `&str` or `String`), else the
 /// spelling of what it gave (its `Debug` form). No words of this app's languages are put around
-/// it, as [`system_text`] puts none around the channel's.
+/// it: the panel shows it after `통로가 닫힘: `, as it shows the system's text of a failed close.
 fn panic_text(stop: &(dyn Any + Send)) -> String {
     if let Some(text) = stop.downcast_ref::<&str>() {
         (*text).to_owned()
@@ -303,9 +304,9 @@ async fn drive_with(
     let mut holder = match Holder::start(channel, told, serve) {
         Ok(holder) => Some(holder),
         // The thread was not made; the channel went with it and is closed. The system's
-        // failure is told by its spelling, as `system_text` tells what the channel says.
+        // failure is told by its text, as a failed close is.
         Err(error) => {
-            let end = ChannelEnd::Io(format!("{error:?}"));
+            let end = ChannelEnd::Io(error.to_string());
             let _ = deliveries
                 .send(Delivery::Event(ChannelEvent::Ended(end)))
                 .await;
@@ -345,7 +346,7 @@ async fn drive_with(
                     }
                 }
                 Some(Report::CloseFailed(error)) => {
-                    let end = ChannelEnd::Io(system_text(&error));
+                    let end = ended_by(error);
                     // A model that went has no one to tell.
                     let _ = deliveries.send(Delivery::Event(ChannelEvent::Ended(end))).await;
                 }
@@ -408,7 +409,7 @@ async fn drive_with(
             event = None;
             asked = Fuse::terminated();
             if let Err(error) = close_with(holder, last, &closing.0) {
-                let end = ChannelEnd::Io(system_text(&error));
+                let end = ended_by(error);
                 let _ = deliveries
                     .send(Delivery::Event(ChannelEvent::Ended(end)))
                     .await;
@@ -436,14 +437,51 @@ fn close_with(
     Ok(())
 }
 
-/// The words of a channel error for the screen (`ux.md` 1, the system's text): the system's
-/// text of a failed call as the system wrote it, else the spelling of what the channel says
-/// (its `Debug` form: no words of this app's languages are put around it).
-pub(crate) fn system_text(error: &ChannelError) -> String {
+/// The words of a channel error for the screen in `lang` (`ux.md` 1 and 13.1, package UXR-FIN):
+/// the system's text of a failed call after the operating system's raw marker; an ended channel
+/// in this app's words (`ux.md` 3: `통로가 닫힘`, `통로 인증 실패`, `통로 규약 오류 {name}`); an
+/// answer the codec would not write by the codec's words, which are the engine side's prose
+/// (the named limit, `ux.md` 13.4), after the engine's raw marker.
+pub(crate) fn channel_error_in(lang: Language, error: &ChannelError) -> String {
     match error {
-        ChannelError::Io(text) => text.clone(),
-        ChannelError::Ended(end) => format!("{end:?}"),
-        ChannelError::Unwritable(cause) => format!("{cause:?}"),
+        ChannelError::Io(text) => RawSource::Os.marked_in(lang, text),
+        ChannelError::Ended(end) => channel_end_in(lang, end),
+        ChannelError::Unwritable(cause) => codec_text_in(lang, cause),
+    }
+}
+
+/// The words of a channel's end in `lang`, as the conversation's panel says them.
+fn channel_end_in(lang: Language, end: &ChannelEnd) -> String {
+    let closed = lang.label("channel closed", "통로가 닫힘");
+    match end {
+        ChannelEnd::Closed => closed.to_owned(),
+        ChannelEnd::TicketRefused => lang
+            .label("channel authentication failed", "통로 인증 실패")
+            .to_owned(),
+        ChannelEnd::Protocol(name) => hbs_schema::human_format!(
+            lang,
+            "channel protocol error {name}",
+            "통로 규약 오류 {name}"
+        ),
+        ChannelEnd::Io(text) => format!("{closed}: {}", RawSource::Os.marked_in(lang, text)),
+    }
+}
+
+/// The codec's words for a value it would not write (an answer, the channel's ticket), after
+/// the engine's raw marker: the codec (`hbs_wire`) writes them in English only (the named
+/// limit, `ux.md` 13.4).
+pub(crate) fn codec_text_in(lang: Language, cause: &OperateError) -> String {
+    RawSource::Engine.marked_in(lang, &cause.to_string())
+}
+
+/// The end of a channel whose close failed: the system's text of a failed call, or the end the
+/// channel had already met. A close writes no answer, so it is never refused by the codec; were
+/// it, the codec's words name a line not in the contract's form, which is the protocol's end.
+fn ended_by(error: ChannelError) -> ChannelEnd {
+    match error {
+        ChannelError::Io(text) => ChannelEnd::Io(text),
+        ChannelError::Ended(end) => end,
+        ChannelError::Unwritable(cause) => ChannelEnd::Protocol(cause.to_string()),
     }
 }
 

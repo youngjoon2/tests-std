@@ -889,3 +889,8 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 - `SourceView::place(cx) -> Option<ViewPlace>`: 지금의 자리. 글이 없는 보기는 `None`이다. 조립이 UI 상태에 쓴다.
 - `SourceView::restore_place(place, window, cx) -> Result<bool, SourceViewError>`: 캐럿을 그 자리에 놓고 그 첫 줄을 처음에 보인다(`Ok(true)`). 캐럿의 자리나 첫 줄이 지금 글에 없으면 문서의 처음에 놓고 첫 줄을 처음에 보이며 `Ok(false)`다: 다른 자리를 짓지 않고 알림도 없다(`TargetGone`이 아니다). 포커스는 움직이지 않는다. 기다리던 테스트 드러내기는 버린다. 서비스가 모르는 문서는 `UnknownDocument`다.
 - 시험: 조립의 `tests/uxr_work`(다시 띄운 앱의 같은 자리, 짧아진 파일의 처음).
+
+## 꾸러미 UXR-FIN: 선언된 이름에서 고르기, 표지 툴팁의 새로 고침
+
+- **빠른 수정 `선언된 이름에서 고르기…` / `Choose from declared names…`**(`CHOOSE_DECLARED`, `ux.md` 4.9 「빠른 수정」). `FixState::ChooseDeclared(range)`인 지적은 수정을 보이고(`offers_fix`), 빠른 수정의 메뉴는 이 항목 하나다. 고르면 글이 그 분석의 판일 때 사건 `ChooseDeclaredName { revision, range }`를 낸다(낡았으면 수정의 낡음 알림). 호스트가 후보를 사람에게 보이고, 고른 이름으로 `replace_declared_name(revision, range, name, window, cx)`를 부른다: 글이 그 판이면 그 바이트만 이름으로 바꾸는 편집 하나(되돌리기 한 걸음), 아니면 낡음 알림이고 아무것도 고치지 않는다.
+- **`refresh_marker_tooltip(cx)`.** 실행 표지의 열린 툴팁의 글을 다시 묻는다(검토 UXR-RUN2 F2). 호스트가 표지의 판단이 읽는 것(실행 패널, 작업공간의 고름)이 바뀔 때 부른다.

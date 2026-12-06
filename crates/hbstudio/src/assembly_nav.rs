@@ -14,7 +14,7 @@ use hbs_shell::{
     Availability, CommandContext, FinderEvent, FinderId, FinderItem, FinderPosition, FinderQuery,
     FinderSpec, OneLine,
 };
-use hbs_text::{LineId, Revision, TextDocument};
+use hbs_text::{ByteRange, LineId, Revision, TextDocument};
 use hbs_ui::{UiLanguage, UiPhrase};
 use hbs_view_explorer::{SearchTarget, SearchView, SearchViewEvent};
 use hbs_workspace::{
@@ -36,7 +36,7 @@ pub(super) const FIND_REFERENCES: &str = "hbstudio.editor.find_references";
 /// `프로젝트: 프로젝트에서 찾기` (`Ctrl+Shift+F`).
 pub(super) const PROJECT_FIND: &str = "hbstudio.project.find";
 /// `편집기: 줄로 가기` (`Ctrl+G`).
-pub(super) const GO_TO_LINE: &str = "hbstudio.editor.go_to_line";
+pub(super) const GO_TO_LINE: &str = hbs_shell::EDITOR_GO_TO_LINE;
 /// `프로젝트: 테스트로 가기` (`Ctrl+T`).
 pub(super) const GO_TO_TEST: &str = "hbstudio.project.go_to_test";
 /// `보기: 뒤로` (`Alt+Left`).
@@ -88,6 +88,8 @@ pub(super) const COMMANDS: [(&str, UiPhrase); 8] = [
 const LINE_FINDER: &str = "hbstudio.finder.go_to_line";
 const TEST_FINDER: &str = "hbstudio.finder.go_to_test";
 const DECLARED_FINDER: &str = "hbstudio.finder.declared";
+/// The finder of the quick fix `선언된 이름에서 고르기…` (package UXR-FIN).
+const DECLARED_FIX_FINDER: &str = "hbstudio.finder.declared_fix";
 
 fn finder_id(text: &'static str) -> Option<FinderId> {
     FinderId::new(text)
@@ -117,6 +119,12 @@ pub(super) struct NavState {
     declaration: Option<(DeclarationRequest, DocumentId, Revision, usize)>,
     /// The candidates of the finder of an unknown name, by index.
     candidates: Option<Arc<[DeclaredCandidate]>>,
+    /// The declaration asked for the quick fix `선언된 이름에서 고르기…`: its request, the
+    /// document, the revision and the name's bytes.
+    fix: Option<(DeclarationRequest, DocumentId, Revision, ByteRange)>,
+    /// The candidates the fix's finder shows, with the document, revision and bytes they
+    /// replace.
+    fix_choice: Option<(DocumentId, Revision, ByteRange, Arc<[DeclaredCandidate]>)>,
     /// The document the line finder is for.
     line_document: Option<DocumentId>,
     /// The tests and groups of the test finder, by index: the file and where in it.
@@ -127,6 +135,17 @@ pub(super) struct NavState {
     pub(super) forward: Vec<HistoryPlace>,
     /// The folder the history is of: another folder empties it.
     root: Option<Arc<Path>>,
+}
+
+/// `선언된 이름에서 고르기…: 쓸 수 없음({reason})`: the notice of the quick fix that cannot list
+/// names (package UXR-FIN).
+fn fix_unavailable_in(lang: UiLanguage, reason: &str) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "{}: Unavailable ({reason})",
+        "{}: 쓸 수 없음({reason})",
+        hbs_view_source::CHOOSE_DECLARED.text(lang)
+    )
 }
 
 /// The reason of a refusal of this file, `쓸 수 없음(…)` around it, as a one-line text.
@@ -433,6 +452,74 @@ impl Assembly {
         }
     }
 
+    /// The quick fix `선언된 이름에서 고르기…` of an unresolved name (`ux.md` 4.9 「빠른 수정」,
+    /// package UXR-FIN): asks the analysis for the declaration at the name, whose answer lists
+    /// the declared names of its kind ([`Assembly::declaration_answered`]).
+    pub(super) fn choose_declared(
+        &mut self,
+        id: DocumentId,
+        chosen: &hbs_view_source::ChooseDeclaredName,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(analysis) = self.models.analysis().cloned() else {
+            return;
+        };
+        let (revision, range) = (chosen.revision, chosen.range);
+        match analysis.update(cx, |analysis, cx| {
+            analysis.declaration(id, revision, range.start, cx)
+        }) {
+            Ok(request) => self.nav.fix = Some((request, id, revision, range)),
+            Err(error) => {
+                self.nav.fix = None;
+                let reason = |lang: UiLanguage| match &error {
+                    hbs_workspace::AnalysisError::Unavailable(reason) => {
+                        hbs_workspace::layer_reason_text_in(
+                            reason,
+                            crate::text::model_language(lang),
+                        )
+                    }
+                    _ => lang.label("text changed", "글이 바뀜").to_owned(),
+                };
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| fix_unavailable_in(lang, &reason(lang)),
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// The answer of the quick fix's request: the declared names of the name's kind in a
+    /// finder, or why there is none to choose. `false` when `answer` is not the fix's.
+    fn fix_answered(&mut self, answer: &DeclarationAnswer, cx: &mut Context<Self>) -> bool {
+        let Some((request, id, revision, range)) = self.nav.fix else {
+            return false;
+        };
+        if request != answer.request {
+            return false;
+        }
+        self.nav.fix = None;
+        match &answer.declaration {
+            Declaration::Unknown {
+                name, candidates, ..
+            } if !candidates.is_empty() => {
+                self.nav.fix_choice = Some((id, revision, range, Arc::clone(candidates)));
+                self.show_candidates_in(DECLARED_FIX_FINDER, name, candidates, cx);
+            }
+            _ => self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| {
+                    fix_unavailable_in(
+                        lang,
+                        lang.label("no declared name to choose", "고를 선언된 이름 없음"),
+                    )
+                },
+                cx,
+            ),
+        }
+        true
+    }
+
     /// The analysis answered a declaration request (`ux.md` 4.9): the answer of the last
     /// request, for a caret that did not move, goes to its place, shows the candidates of an
     /// unknown name, or says why there is nowhere to go.
@@ -441,6 +528,9 @@ impl Assembly {
         answer: &DeclarationAnswer,
         cx: &mut Context<Self>,
     ) {
+        if self.fix_answered(answer, cx) {
+            return;
+        }
         let Some((request, id, revision, offset)) = self.nav.declaration else {
             return;
         };
@@ -550,6 +640,19 @@ impl Assembly {
         candidates: &Arc<[DeclaredCandidate]>,
         cx: &mut Context<Self>,
     ) {
+        self.nav.candidates = Some(Arc::clone(candidates));
+        self.show_candidates_in(DECLARED_FINDER, name, candidates, cx);
+    }
+
+    /// The finder `finder` of the candidates of an unknown name: the rows of
+    /// [`Assembly::show_candidates`].
+    fn show_candidates_in(
+        &mut self,
+        finder: &'static str,
+        name: &Arc<str>,
+        candidates: &Arc<[DeclaredCandidate]>,
+        cx: &mut Context<Self>,
+    ) {
         let root = self.project_root(cx);
         let items: Arc<[FinderItem]> = candidates
             .iter()
@@ -573,13 +676,12 @@ impl Assembly {
         let head =
             |lang: UiLanguage| hbs_ui::ui_format!(lang, "Unknown · {name}", "알 수 없음 · {name}");
         let (Some(id), Some(placeholder), Some(empty)) = (
-            finder_id(DECLARED_FINDER),
+            finder_id(finder),
             both(head),
             OneLine::bilingual("No matching name", "일치하는 이름 없음"),
         ) else {
             return;
         };
-        self.nav.candidates = Some(Arc::clone(candidates));
         let spec = FinderSpec {
             id,
             placeholder,
@@ -823,6 +925,29 @@ impl Assembly {
             FinderEvent::Dismissed { finder } => (finder, None, None),
         };
         match finder.as_str() {
+            // The quick fix's choice: the name's bytes become the chosen name, one edit.
+            DECLARED_FIX_FINDER => {
+                let choice = self.nav.fix_choice.take();
+                let chosen = item
+                    .and_then(|item| item.parse::<usize>().ok())
+                    .zip(choice)
+                    .and_then(|(index, (id, revision, range, candidates))| {
+                        Some((id, revision, range, candidates.get(index)?.name.clone()))
+                    });
+                if let Some((id, revision, range, name)) = chosen
+                    && let (Some(view), Some(handle)) = (
+                        self.tabs.get(&id).map(|tab| tab.view.clone()),
+                        self.main_window,
+                    )
+                {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        view.update(cx, |view, cx| {
+                            view.replace_declared_name(revision, range, &name, window, cx)
+                        })
+                    });
+                }
+                true
+            }
             DECLARED_FINDER => {
                 let candidates = self.nav.candidates.take();
                 let chosen = item

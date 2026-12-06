@@ -853,7 +853,7 @@ impl Launch {
                             format!(
                                 "{} · {}",
                                 show(path, model),
-                                hbs_workspace::document_words::open_error_text_in(model, &e)
+                                hbs_workspace::document_words::open_error_system_text_in(model, &e)
                             )
                         })
                     };
@@ -1152,7 +1152,7 @@ impl Launch {
                                     format!(
                                         "{} · {}",
                                         show(path, model),
-                                        hbs_workspace::document_words::save_cause_text_with_paths(
+                                        hbs_workspace::document_words::save_cause_system_text_with_paths(
                                             model,
                                             &e,
                                             &|p| show(p, model)
@@ -1569,7 +1569,7 @@ impl Launch {
                         format!(
                             "{} · {}",
                             show(path, model),
-                            hbs_workspace::document_words::open_error_text_in(model, error)
+                            hbs_workspace::document_words::open_error_system_text_in(model, error)
                         )
                     })
                 };
@@ -1602,7 +1602,7 @@ impl Launch {
                             lang,
                             "Could not save · {}",
                             "저장하지 못함 · {}",
-                            hbs_workspace::document_words::save_cause_text_with_paths(
+                            hbs_workspace::document_words::save_cause_system_text_with_paths(
                                 model,
                                 error,
                                 &|p| show(p, model)

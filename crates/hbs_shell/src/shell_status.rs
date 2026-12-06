@@ -240,19 +240,35 @@ impl Shell {
                 .tab_group()
                 .child(self.status[index].clone())
                 .into_any_element(),
+            // A press runs the registrant's `줄로 가기` (package UXR-NAV's last item, UXR-FIN), as
+            // its key does: the command judges and refuses as the key's way.
             Slot::Caret => wrap
-                .text_size(px(style.metrics.secondary_size()))
-                .text_color(style.theme.color(Token::TextMuted))
+                .debug_selector(|| "shell-status-caret".into())
                 .children(
                     self.active_tab
                         .as_ref()
                         .and(self.caret)
                         .map(|(line, column)| {
-                            hbs_ui::painted_text(hbs_ui::ui_format!(
-                                lang,
-                                "Ln {line}, Col {column}",
-                                "{line}줄, {column}칸"
-                            ))
+                            Button::new(
+                                "status-caret",
+                                hbs_ui::ui_format!(
+                                    lang,
+                                    "Ln {line}, Col {column}",
+                                    "{line}줄, {column}칸"
+                                ),
+                                &cell.focus,
+                                self.appearance.clone(),
+                            )
+                            .status_item()
+                            .tooltip_label(lang.label("Go to line", "줄로 가기"))
+                            .on_activate(|window, cx| {
+                                window.dispatch_action(
+                                    Box::new(crate::RunCommand {
+                                        id: crate::EDITOR_GO_TO_LINE.into(),
+                                    }),
+                                    cx,
+                                )
+                            })
                         }),
                 )
                 .into_any_element(),

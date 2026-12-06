@@ -1261,6 +1261,7 @@ pub(super) fn render(
     let theme = style.theme;
     let metrics = style.metrics;
     let entity = cx.entity();
+    let entity_for_tip = entity.clone();
     let rows = text::total_rows(editor.source.as_ref());
     let (content_width, row_height, gutter_width) = match editor.view.metrics {
         Some(measures) => (
@@ -1351,14 +1352,19 @@ pub(super) fn render(
     )
     .children(strip)
     .children(menu)
-    .children(run_mark_tip(editor))
+    .children(run_mark_tip(editor, entity_for_tip))
 }
 
 /// The place of the run marker the pointer is over, with the owner's words as its tooltip
 /// (package UXR-RUN2, `ux.md` 4.8 「실행 표지」): a box over the marker in the gutter, laid out
-/// from the last paint. Its words were asked when the pointer came onto the marker; nothing is
-/// asked here. It takes no press: the marker's own press is the widget's.
-fn run_mark_tip(editor: &DocumentEditor) -> Option<gpui::AnyElement> {
+/// from the last paint. Its words were asked when the pointer came onto the marker, and again
+/// when the owner refreshed them ([`DocumentEditor::refresh_run_mark_tooltip`]); nothing is asked
+/// here. The open tooltip follows the editor's words ([`RunMarkTip`], package UXR-FIN). It takes
+/// no press: the marker's own press is the widget's.
+fn run_mark_tip(
+    editor: &DocumentEditor,
+    entity: gpui::Entity<DocumentEditor>,
+) -> Option<gpui::AnyElement> {
     let (row, words) = editor.hovered_run_mark()?;
     if !editor.run_marks.contains(&row) {
         return None;
@@ -1377,11 +1383,60 @@ fn run_mark_tip(editor: &DocumentEditor) -> Option<gpui::AnyElement> {
             .w(right - left)
             .h(bounds.size.height)
             .tooltip(move |_, cx| {
-                cx.new(|cx| Tooltip::new(words.clone(), appearance.clone(), cx))
+                let entity = entity.clone();
+                let appearance = appearance.clone();
+                let words = words.clone();
+                cx.new(|cx| RunMarkTip::new(entity, words, appearance, cx))
                     .into()
             })
             .into_any_element(),
     )
+}
+
+/// The open tooltip of a run marker (review UXR-RUN2 F2, package UXR-FIN): the editor's words
+/// for the hovered marker, followed while it is open. When the owner's refreshed words differ,
+/// the tooltip shows the new ones; it never keeps words the editor no longer holds.
+struct RunMarkTip {
+    shown: SharedString,
+    tip: gpui::Entity<Tooltip>,
+    _editor: gpui::Subscription,
+}
+
+impl RunMarkTip {
+    fn new(
+        editor: gpui::Entity<DocumentEditor>,
+        words: SharedString,
+        appearance: gpui::Entity<crate::UiAppearance>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let tip = {
+            let appearance = appearance.clone();
+            let words = words.clone();
+            cx.new(|cx| Tooltip::new(words, appearance, cx))
+        };
+        let observed = cx.observe(&editor, move |this, editor, cx| {
+            let Some((_, words)) = editor.read(cx).hovered_run_mark() else {
+                return;
+            };
+            if words != this.shown {
+                this.shown = words.clone();
+                let appearance = appearance.clone();
+                this.tip = cx.new(|cx| Tooltip::new(words, appearance, cx));
+                cx.notify();
+            }
+        });
+        Self {
+            shown: words,
+            tip,
+            _editor: observed,
+        }
+    }
+}
+
+impl gpui::Render for RunMarkTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.tip.clone()
+    }
 }
 
 /// The find bar: two rows when replacing (46.11; the layout is ours).

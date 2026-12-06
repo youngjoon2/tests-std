@@ -293,15 +293,17 @@ fn unresolved_without_projection_keeps_the_raw_command_and_no_duration(cx: &mut 
     analysis.projection = None;
     let line = &snapshot.text.lines()[4];
     analysis.findings = Arc::from([hbs_workspace::Finding {
-        diagnostic: hbs_schema::Diagnostic {
-            severity: hbs_schema::Severity::Unresolved,
-            layer: hbs_schema::Layer::Binding,
-            kind: hbs_schema::DiagnosticKind("verb-unknown"),
-            range: line.content,
-            message: "hand unresolved finding".to_owned(),
-            translation: None,
-            data: hbs_schema::DiagnosticData::None,
-        },
+        diagnostic: hbs_schema::Diagnostic::paired(
+            hbs_schema::Severity::Unresolved,
+            hbs_schema::Layer::Binding,
+            hbs_schema::DiagnosticKind("verb-unknown"),
+            line.content,
+            hbs_schema::language::LocalizedText {
+                english: "hand unresolved finding".into(),
+                korean: "손으로 지은 풀리지 않은 지적".into(),
+            },
+            hbs_schema::DiagnosticData::None,
+        ),
         layer: hbs_workspace::CheckLayer::Registry,
         fix: hbs_workspace::FixState::NoFixFunction,
     }]);
@@ -403,15 +405,17 @@ fn unresolved_parts_stay_in_one_step_with_or_without_a_projection(cx: &mut TestA
         }
         analysis.script = Some(Arc::new(hbs_script::parse(&snapshot.text)));
         analysis.findings = Arc::from([hbs_workspace::Finding {
-            diagnostic: hbs_schema::Diagnostic {
-                severity: hbs_schema::Severity::Unresolved,
-                layer: hbs_schema::Layer::Binding,
-                kind: hbs_schema::DiagnosticKind("verb-unknown"),
-                range: lines[3].content,
-                message: "hand unresolved".to_owned(),
-                translation: None,
-                data: hbs_schema::DiagnosticData::None,
-            },
+            diagnostic: hbs_schema::Diagnostic::paired(
+                hbs_schema::Severity::Unresolved,
+                hbs_schema::Layer::Binding,
+                hbs_schema::DiagnosticKind("verb-unknown"),
+                lines[3].content,
+                hbs_schema::language::LocalizedText {
+                    english: "hand unresolved".into(),
+                    korean: "손으로 지은 풀리지 않음".into(),
+                },
+                hbs_schema::DiagnosticData::None,
+            ),
             layer: hbs_workspace::CheckLayer::Registry,
             fix: hbs_workspace::FixState::NoFixFunction,
         }]);

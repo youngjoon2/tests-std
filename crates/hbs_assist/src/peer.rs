@@ -167,14 +167,22 @@ async fn open_operating(
 ) -> Result<hbs_agent::conversation::Opening, OpenError> {
     let Control { program, link } = control;
     let made = hbs_control_mcp::host::Channel::open()
-        .map_err(|error| vec![system_text(crate::operate::link::system_text(&error))])
+        .map_err(|error| {
+            vec![HostMessage::render(|lang| {
+                crate::operate::link::channel_error_in(lang, &error)
+            })]
+        })
         .and_then(|(channel, ticket)| {
             // The channel's own ticket is of the form the codec writes; its refusal is told
-            // by its spelling.
+            // by the codec's words.
             ticket
                 .encode()
                 .map(|bytes| (channel, bytes))
-                .map_err(|cause| vec![system_text(format!("{cause:?}"))])
+                .map_err(|cause| {
+                    vec![HostMessage::render(|lang| {
+                        crate::operate::link::codec_text_in(lang, &cause)
+                    })]
+                })
         });
     let (channel, bytes) = match made {
         Ok(made) => made,
@@ -218,10 +226,6 @@ async fn open_operating(
     }
 }
 
-/// A text of the system or of a codec, the same in both languages (`ux.md` 1).
-fn system_text(text: String) -> HostMessage {
-    HostMessage::render(|_| text.clone())
-}
 type Rx = mpsc::Receiver<PeerCommand>;
 type Tx = mpsc::Sender<PeerEvent>;
 async fn emit(output: &mut Tx, event: PeerEvent) -> bool {

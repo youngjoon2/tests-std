@@ -424,7 +424,7 @@ fn each_variant_of_the_example_gives_its_strip(cx: &mut TestAppContext) {
             &example.unavailable[1],
             // The cause goes with the words (FX-GEN-W; FX-UI1b request 2).
             stale_two(
-                "프로젝트 파일에 문제가 있음 · C:\\hbs-fixture\\프로젝트 폴더\\hbstudio.toml: 액세스가 거부되었습니다. (os error 5)",
+                "프로젝트 파일에 문제가 있음 · C:\\hbs-fixture\\프로젝트 폴더\\hbstudio.toml: 운영체제 원문: 액세스가 거부되었습니다. (os error 5)",
             ),
             [Freshness::Current, Freshness::Stale, Freshness::Stale],
         ),

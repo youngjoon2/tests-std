@@ -94,6 +94,9 @@ pub const RUN_RERUN: &str = "shell.run.rerun";
 /// The id of the registrant's command that `ctrl-shift-m` runs: show the problems (contract
 /// 55).
 pub const PROBLEMS_SHOW: &str = "shell.problems.show";
+/// The id of the registrant's command that a press on the status bar's line and column item
+/// runs: go to a line of the active document (`ux.md` 4.9 「줄로 가기」, package UXR-FIN).
+pub const EDITOR_GO_TO_LINE: &str = "hbstudio.editor.go_to_line";
 
 /// The reason of the save and close commands while no document tab is active.
 pub const UNAVAILABLE_NO_DOCUMENT_TAB: &str = "열린 문서 탭 없음";

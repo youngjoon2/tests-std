@@ -498,6 +498,6 @@ fn the_project_section_words_are_in_both_languages() {
     };
     assert_eq!(
         project_refusal_text_in(Korean, &ProjectCheckRefusal::FolderUnreadable(failure)),
-        "쓸 수 없음(폴더를 읽지 못함: denied)"
+        "쓸 수 없음(폴더를 읽지 못함: 운영체제 원문: denied)"
     );
 }

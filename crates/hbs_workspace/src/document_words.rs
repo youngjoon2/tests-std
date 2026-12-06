@@ -7,19 +7,19 @@ use std::fmt::Debug;
 /// The phrase of a value this version does not know (`ux.md` 3, FB-2).
 pub const UNKNOWN_VALUE: &str = "이 버전이 모르는 값";
 
-/// The cause a system failure shows (ER-2, judgment J85). A failure with the system's error
-/// code shows the system's text without the white space around it, or `시스템 오류 {code}` when
-/// that is empty: the same in both languages, shown as given, and nobody reads meaning from it.
-/// A failure without a code is no system's (the standard library's or this app's own English
-/// words): it has no system text, `시스템의 글 없음`, and neither those words nor the kind's
-/// spelling stand in that place.
+/// The cause a system failure shows inside a product text (ER-2, judgment J85; `ux.md` 1 and
+/// 13.1, packages UXR-L3 and UXR-FIN). A failure with the system's error code shows the
+/// system's text without the white space around it, after the operating system's raw marker,
+/// `운영체제 원문: {글}` / `OS raw text: {text}`: it is raw text in the language of the system
+/// and not of the window, and nobody reads meaning from it. When that text is empty the cause is
+/// `시스템 오류 {code}`. A failure without a code is no system's (the standard library's or this
+/// app's own English words): it has no system text, `시스템의 글 없음`, and neither those words
+/// nor the kind's spelling stand in that place. `시스템 오류 {code}` and `시스템의 글 없음` are
+/// the product's words and carry no marker.
 ///
-/// This is the system's text without its raw marker: the form the views of other packages still
-/// show (`hbs_view_problems`, `hbs_view_run`, `hbs_view_settings`, and through the `…_in`
-/// functions below also `hbs_view_bench` and `hbs_view_dut`; `hbs_cli`'s
-/// `tests/language_sources/` lists them). A product text that holds the system's text uses
-/// [`system_text_in`] (package UXR-L3).
-pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {
+/// There is no bare form: every product text that holds the system's text says it after the
+/// marker (`hbs_cli`'s `tests/language_sources/` refuses the old names).
+pub fn system_text_in(lang: crate::Language, failure: &IoFailure) -> String {
     let Some(code) = failure.os_code else {
         return lang.label("No system text", "시스템의 글 없음").to_owned();
     };
@@ -27,27 +27,9 @@ pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {
     if message.is_empty() {
         hbs_schema::human_format!(lang, "System error {code}", "시스템 오류 {code}")
     } else {
-        message.to_owned()
-    }
-}
-
-/// The cause a system failure shows inside a product text (`ux.md` 1 and 13.1, package UXR-L3):
-/// the system's text after the operating system's raw marker, `운영체제 원문: {글}` / `OS raw
-/// text: {text}`, since it is raw text in the language of the system and not of the window.
-/// `시스템 오류 {code}` and `시스템의 글 없음` are the product's words and carry no marker
-/// ([`io_text_in`]).
-pub fn system_text_in(lang: crate::Language, failure: &IoFailure) -> String {
-    let message = failure.message.trim();
-    if failure.os_code.is_some() && !message.is_empty() {
         hbs_schema::language::RawSource::Os.marked_in(lang, message)
-    } else {
-        io_text_in(lang, failure)
     }
 }
-
-/// How a text says the system's text: [`system_text_in`] (marked) or [`io_text_in`] (the bare
-/// form the views of other packages still show).
-pub type SystemWords = fn(crate::Language, &IoFailure) -> String;
 
 /// `이 버전이 모르는 값 {Debug}` for a variant this version does not know (FB-2).
 pub fn unknown_text_in(lang: crate::Language, value: &impl Debug) -> String {
@@ -58,27 +40,18 @@ pub fn unknown_text_in(lang: crate::Language, value: &impl Debug) -> String {
     )
 }
 
-/// Why a file could not be opened or read again: `절대 경로가 아님`, the system's cause,
-/// `UTF-8이 아님: {n}바이트째`, `한도를 넘음: {bytes}바이트, 한도 {limit}바이트` (ER-6),
-/// `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트` (GD-21, ADR 0029), and for a reload
-/// the buffer refused because it has no number left `버퍼에 남은 번호가 없음` (S2-CG decisions 21
-/// item 5). Another refusal of the buffer, and a variant this version does not know, keep the
-/// FB-2 form.
-pub fn open_error_text_in(lang: crate::Language, error: &OpenError) -> String {
-    open_error_text_with(lang, error, io_text_in)
-}
-
-/// [`open_error_text_in`] with the system's text said by `system`.
-pub fn open_error_text_with(
-    lang: crate::Language,
-    error: &OpenError,
-    system: SystemWords,
-) -> String {
+/// Why a file could not be opened or read again: `절대 경로가 아님`, the system's cause
+/// ([`system_text_in`]), `UTF-8이 아님: {n}바이트째`, `한도를 넘음: {bytes}바이트, 한도
+/// {limit}바이트` (ER-6), `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트` (GD-21, ADR
+/// 0029), and for a reload the buffer refused because it has no number left `버퍼에 남은 번호가
+/// 없음` (S2-CG decisions 21 item 5). Another refusal of the buffer, and a variant this version
+/// does not know, keep the FB-2 form.
+pub fn open_error_system_text_in(lang: crate::Language, error: &OpenError) -> String {
     match error {
         OpenError::NotAbsolute => lang
             .label("Path is not absolute", "절대 경로가 아님")
             .to_owned(),
-        OpenError::Io(failure) => system(lang, failure),
+        OpenError::Io(failure) => system_text_in(lang, failure),
         OpenError::InvalidUtf8 { valid_up_to, .. } => {
             hbs_schema::human_format!(
                 lang,
@@ -109,39 +82,19 @@ pub fn open_error_text_with(
 }
 
 /// Why a save did not write (`ux.md` 1, 4.7): `디스크의 파일이 바뀜`, `저장이 이미 도는 중`,
-/// `열려 있지 않은 문서`, or the step and the system's cause; a temporary file the failed save
-/// could not remove is named after ` · `: `남은 임시 파일 {path}: {원인}`.
-pub fn save_cause_text_in(lang: crate::Language, error: &SaveError) -> String {
-    save_cause_text_with_paths(lang, error, &|path| path.display().to_string())
-}
-
-/// [`save_cause_text_in`] with the system's text after its raw marker ([`system_text_in`]).
+/// `열려 있지 않은 문서`, or the step and the system's cause ([`system_text_in`]); a temporary
+/// file the failed save could not remove is named after ` · `: `남은 임시 파일 {path}: {원인}`.
 pub fn save_cause_system_text_in(lang: crate::Language, error: &SaveError) -> String {
-    save_cause_text_with(
-        lang,
-        error,
-        &|path| path.display().to_string(),
-        system_text_in,
-    )
+    save_cause_system_text_with_paths(lang, error, &|path| path.display().to_string())
 }
 
-/// [`save_cause_text_in`] with the temporary file a failed save left named as `show` names it:
-/// an AI operation's words name a place in the open project by its path from the project's
-/// root and any other by its role (contract 59, 7).
-pub fn save_cause_text_with_paths(
+/// [`save_cause_system_text_in`] with the temporary file a failed save left named as `show`
+/// names it: an AI operation's words name a place in the open project by its path from the
+/// project's root and any other by its role (contract 59, 7).
+pub fn save_cause_system_text_with_paths(
     lang: crate::Language,
     error: &SaveError,
     show: &dyn Fn(&std::path::Path) -> String,
-) -> String {
-    save_cause_text_with(lang, error, show, io_text_in)
-}
-
-/// [`save_cause_text_with_paths`] with the system's text said by `system`.
-pub fn save_cause_text_with(
-    lang: crate::Language,
-    error: &SaveError,
-    show: &dyn Fn(&std::path::Path) -> String,
-    system: SystemWords,
 ) -> String {
     match error {
         SaveError::ReadOnlyCsv => lang
@@ -153,22 +106,20 @@ pub fn save_cause_text_with(
                 crate::display_words::SAFETY_READ_ONLY,
             )
             .into(),
-        SaveError::TooLarge { bytes, limit } => open_error_text_with(
+        SaveError::TooLarge { bytes, limit } => open_error_system_text_in(
             lang,
             &OpenError::TooLarge {
                 bytes: *bytes,
                 limit: *limit,
             },
-            system,
         ),
-        SaveError::LineTooLong { line, bytes, limit } => open_error_text_with(
+        SaveError::LineTooLong { line, bytes, limit } => open_error_system_text_in(
             lang,
             &OpenError::LineTooLong {
                 line: *line,
                 bytes: *bytes,
                 limit: *limit,
             },
-            system,
         ),
         SaveError::UnknownDocument => lang.label("Document is not open", NOT_OPEN).to_owned(),
         SaveError::InProgress => lang
@@ -182,7 +133,7 @@ pub fn save_cause_text_with(
             failure,
             leftover,
             ..
-        } => step_cause_text_with(lang, *step, failure, leftover.as_ref(), show, system),
+        } => step_cause_system_text_with_paths(lang, *step, failure, leftover.as_ref(), show),
     }
 }
 
@@ -191,38 +142,15 @@ pub const NOT_OPEN: &str = "열려 있지 않은 문서";
 /// The cause `저장이 이미 도는 중` (`ux.md` 1, "저장하지 못함").
 pub const SAVE_RUNNING: &str = "저장이 이미 도는 중";
 
-/// The failed step and the system's cause, and a temporary file left behind after ` · `
-/// (`ux.md` 1, "저장하지 못함"; the form of `SaveError::Io`).
-pub fn step_cause_text_in(
-    lang: crate::Language,
-    step: SaveStep,
-    failure: &IoFailure,
-    leftover: Option<&Leftover>,
-) -> String {
-    step_cause_text_with_paths(lang, step, failure, leftover, &|path| {
-        path.display().to_string()
-    })
-}
-
-/// [`step_cause_text_in`] with the temporary file named as `show` names it.
-pub fn step_cause_text_with_paths(
+/// The failed step and the system's cause ([`system_text_in`]), and a temporary file left
+/// behind after ` · `, named as `show` names it (`ux.md` 1, "저장하지 못함"; the form of
+/// `SaveError::Io`).
+pub fn step_cause_system_text_with_paths(
     lang: crate::Language,
     step: SaveStep,
     failure: &IoFailure,
     leftover: Option<&Leftover>,
     show: &dyn Fn(&std::path::Path) -> String,
-) -> String {
-    step_cause_text_with(lang, step, failure, leftover, show, io_text_in)
-}
-
-/// [`step_cause_text_with_paths`] with the system's text said by `system`.
-pub fn step_cause_text_with(
-    lang: crate::Language,
-    step: SaveStep,
-    failure: &IoFailure,
-    leftover: Option<&Leftover>,
-    show: &dyn Fn(&std::path::Path) -> String,
-    system: SystemWords,
 ) -> String {
     let step = match step {
         SaveStep::Compare => lang.label("Could not compare file", "파일을 견주지 못함"),
@@ -231,28 +159,24 @@ pub fn step_cause_text_with(
         }
         SaveStep::Replace => lang.label("Could not replace file", "파일을 바꾸지 못함"),
     };
-    let mut text = format!("{step}: {}", system(lang, failure));
+    let mut text = format!("{step}: {}", system_text_in(lang, failure));
     if let Some(leftover) = leftover {
         text.push_str(&hbs_schema::human_format!(
             lang,
             " · Remaining temporary file {}: {}",
             " · 남은 임시 파일 {}: {}",
             show(&leftover.path),
-            system(lang, &leftover.failure)
+            system_text_in(lang, &leftover.failure)
         ));
     }
     text
 }
 
-pub fn create_failed_cause_in(lang: crate::Language, failure: &crate::CreateFailure) -> String {
-    create_failed_cause_with(lang, failure, io_text_in)
-}
-
-/// [`create_failed_cause_in`] with the system's text said by `system`.
-pub fn create_failed_cause_with(
+/// Why a new document was not made: `그 자리에 파일이나 폴더가 있음`, `부모 폴더가 없음`,
+/// `이미 열린 문서`, or the system's cause ([`system_text_in`]).
+pub fn create_failed_system_cause_in(
     lang: crate::Language,
     failure: &crate::CreateFailure,
-    system: SystemWords,
 ) -> String {
     use crate::CreateFailure;
     match failure {
@@ -268,7 +192,7 @@ pub fn create_failed_cause_with(
         CreateFailure::AlreadyOpen(_) => lang
             .label("Document already open", "이미 열린 문서")
             .to_owned(),
-        CreateFailure::Io(failure) => system(lang, failure),
+        CreateFailure::Io(failure) => system_text_in(lang, failure),
     }
 }
 
@@ -375,7 +299,7 @@ mod shown_paths {
             let show = |_: &Path| "SHOWN".to_owned();
             for (shown, system) in [
                 (
-                    save_cause_text_with_paths(lang, &save, &show),
+                    save_cause_system_text_with_paths(lang, &save, &show),
                     "EXAMPLE left",
                 ),
                 (read.message_with_paths(lang, &show), "EXAMPLE read"),
@@ -393,14 +317,17 @@ mod system_text {
     use super::*;
     use crate::Language::{English, Korean};
 
-    /// Judgment J85 (package BB3-FIX-TAIL N2): a failure the system gave shows the system's
-    /// text, trimmed, the same in both languages (`시스템 오류 {code}` when it gave none); a
-    /// failure without the system's code (the standard library's own error, this app's
-    /// English) shows `시스템의 글 없음` / `No system text`. Catches the kind's `Debug` spelling
-    /// (`NotFound`) or the standard library's English (`entity not found`) said where the
-    /// system's text belongs, the fixed word in one language only, and a system's text dropped.
+    /// Judgment J85 (package BB3-FIX-TAIL N2) and `ux.md` 1 and 13.1 (packages UXR-L3 and
+    /// UXR-FIN): a failure the system gave shows the system's text, trimmed, after the operating
+    /// system's raw marker of each language (`시스템 오류 {code}` when it gave none); a failure
+    /// without the system's code (the standard library's own error, this app's English) shows
+    /// `시스템의 글 없음` / `No system text`; the product's own words carry no marker. Catches:
+    /// the system's text with no marker, the marker in one language for both, a marker before
+    /// the product's own words, the kind's `Debug` spelling (`NotFound`) or the standard
+    /// library's English (`entity not found`) said where the system's text belongs, the fixed
+    /// word in one language only, and a system's text dropped.
     #[test]
-    fn a_cause_is_the_systems_text_or_no_system_text() {
+    fn a_cause_is_the_marked_systems_text_or_the_products_words() {
         let from = |error: std::io::Error| IoFailure {
             kind: error.kind(),
             os_code: error.raw_os_error(),
@@ -410,27 +337,33 @@ mod system_text {
         let text = system.to_string();
         let failure = from(system);
         assert_eq!(
-            [English, Korean].map(|lang| io_text_in(lang, &failure)),
-            [text.clone(), text]
+            [English, Korean].map(|lang| system_text_in(lang, &failure)),
+            [
+                format!("OS raw text: {}", text.trim()),
+                format!("운영체제 원문: {}", text.trim())
+            ]
         );
         let padded = IoFailure {
             message: "  EXAMPLE system text \r\n".into(),
             ..failure.clone()
         };
-        assert_eq!(io_text_in(Korean, &padded), "EXAMPLE system text");
+        assert_eq!(
+            system_text_in(Korean, &padded),
+            "운영체제 원문: EXAMPLE system text"
+        );
         let empty = IoFailure {
             message: " ".into(),
             ..failure
         };
         assert_eq!(
-            [English, Korean].map(|lang| io_text_in(lang, &empty)),
+            [English, Korean].map(|lang| system_text_in(lang, &empty)),
             ["System error 2", "시스템 오류 2"]
         );
         let rust = std::io::Error::from(std::io::ErrorKind::NotFound);
         let rust_text = rust.to_string();
         let app = std::io::Error::other("EXAMPLE words of the app");
         for failure in [from(rust), from(app)] {
-            let said = [English, Korean].map(|lang| io_text_in(lang, &failure));
+            let said = [English, Korean].map(|lang| system_text_in(lang, &failure));
             assert_eq!(said, ["No system text", "시스템의 글 없음"]);
             for text in said {
                 assert!(
@@ -444,38 +377,21 @@ mod system_text {
             os_code: None,
             message: String::new(),
         };
-        assert_eq!(io_text_in(English, &blank), "No system text");
+        assert_eq!(system_text_in(English, &blank), "No system text");
     }
 
-    /// Package UXR-L3 (`ux.md` 1 and 13.1): inside a product text the system's text stands
-    /// after the operating system's raw marker of each language; the product's own words
-    /// (`시스템 오류 {code}`, `시스템의 글 없음`) carry none; a composed cause takes the marked
-    /// form through its `…_with` function and the bare one through its old name. Catches: the
-    /// system's text with no marker, the marker in one language for both, a marker before the
-    /// product's own words, a leftover file's text left bare.
+    /// Packages UXR-L3 and UXR-FIN: a composed cause says the system's text after its marker
+    /// everywhere it holds one, the leftover file's too. Catches: a composed cause that says the
+    /// system's text bare (the form the views showed before UXR-FIN), a leftover file's text left
+    /// bare, an open or create failure that drops the marker.
     #[test]
-    fn the_systems_text_is_marked_inside_a_product_text() {
+    fn a_composed_cause_marks_each_systems_text() {
         let failure = |message: &str, code: Option<i32>| IoFailure {
             kind: std::io::ErrorKind::PermissionDenied,
             os_code: code,
             message: message.into(),
         };
         let denied = failure(" EXAMPLE denied ", Some(5));
-        assert_eq!(
-            [English, Korean].map(|lang| system_text_in(lang, &denied)),
-            [
-                "OS raw text: EXAMPLE denied",
-                "운영체제 원문: EXAMPLE denied"
-            ]
-        );
-        assert_eq!(
-            [English, Korean].map(|lang| system_text_in(lang, &failure("", Some(5)))),
-            ["System error 5", "시스템 오류 5"]
-        );
-        assert_eq!(
-            [English, Korean].map(|lang| system_text_in(lang, &failure("words", None))),
-            ["No system text", "시스템의 글 없음"]
-        );
         let save = SaveError::Io {
             step: SaveStep::Replace,
             failure: denied.clone(),
@@ -489,15 +405,15 @@ mod system_text {
             r"파일을 바꾸지 못함: 운영체제 원문: EXAMPLE denied · 남은 임시 파일 C:\EXAMPLE\.hbs-save-1-1.tmp: 운영체제 원문: EXAMPLE left"
         );
         assert_eq!(
-            save_cause_text_in(Korean, &save),
-            r"파일을 바꾸지 못함: EXAMPLE denied · 남은 임시 파일 C:\EXAMPLE\.hbs-save-1-1.tmp: EXAMPLE left"
+            save_cause_system_text_with_paths(English, &save, &|_| "SHOWN".to_owned()),
+            "Could not replace file: OS raw text: EXAMPLE denied · Remaining temporary file SHOWN: OS raw text: EXAMPLE left"
         );
         assert_eq!(
-            open_error_text_with(English, &OpenError::Io(denied.clone()), system_text_in),
+            open_error_system_text_in(English, &OpenError::Io(denied.clone())),
             "OS raw text: EXAMPLE denied"
         );
         assert_eq!(
-            create_failed_cause_with(Korean, &crate::CreateFailure::Io(denied), system_text_in),
+            create_failed_system_cause_in(Korean, &crate::CreateFailure::Io(denied)),
             "운영체제 원문: EXAMPLE denied"
         );
     }

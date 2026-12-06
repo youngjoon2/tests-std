@@ -755,7 +755,7 @@ fn cut(text: &str) -> String {
 fn file_fact(lang: UiLanguage, file: &Path, root: Option<&Path>) -> Option<String> {
     let model = crate::model_language(lang);
     let cause = |failure: &hbs_workspace::IoFailure| {
-        hbs_workspace::document_words::io_text_in(model, failure)
+        hbs_workspace::document_words::system_text_in(model, failure)
     };
     match Documents::file_on_disk(file) {
         Ok(false) => Some(

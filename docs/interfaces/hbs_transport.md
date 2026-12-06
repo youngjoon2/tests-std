@@ -156,3 +156,8 @@ USB 열기에서 속성 없음과 읽기 실패를 구별한다. 읽지 못한 �
 - **수.** `1 byte` / `<n> bytes` / `<n>바이트`, `1 interface matches the address` / `<n> interfaces match the address`.
 - **쓰는 쪽.** `hbs_driver_std`가 설정·탐색·장비 전송의 실패를 한국어로 말할 때 쓴다.
 - **시험.** `tests/words/unit.rs`(`src/words.rs`의 단위 시험으로 붙는다): `every_table_entry_has_its_own_korean_words_and_one_english_key`, `failures_the_crate_makes_are_said_in_both_languages`, `os_text_keeps_the_raw_marker_and_a_foreign_operation_stays_a_spelling`.
+
+## 꾸러미 UXR-FIN: 선언의 표지
+
+- **의존.** `hbs_schema`에 의존한다(계층 규칙의 `@pure_data` 안, `tools/policy/layers.json`은 그대로). 표에 없는 세부의 표지를 선언에서 읽는다: OS 코드가 있으면 `RawSource::Os`, 없으면 `RawSource::Unnamed`의 `marked_in`. 글은 UXR-L1의 것과 같다. 언어는 여전히 `korean: bool`이고 표지를 지을 때만 `Language`로 바꾼다.
+- **시험.** `hbs_cli`의 `tests/language_sources/`의 손 목록 `WRITES_MARKERS`와 그 시험 `the_markers_written_out_are_the_declared_words`를 지웠다. 이 크레이트도 표지를 선언에서 읽는 크레이트이므로 `no_old_raw_marker_stands_in_product_code`가 글자로 친 표지(`Raw text:`, `원문:`)를 막는다. 이 크레이트의 `tests/words/unit.rs`가 두 언어의 표지 글을 그대로 본다.

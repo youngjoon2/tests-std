@@ -315,6 +315,11 @@ pub enum FixState {
     /// with the packs' maps of that moment. A `hold` line has none (it stays until a person
     /// removes it): its finding is `NoFixFunction`.
     ConvertAgain(LineId),
+    /// An unresolved name whose kind has declared names (`ux.md` 4.9 「빠른 수정」, package
+    /// UXR-FIN): its fix is `선언된 이름에서 고르기…`, the person's choice among the declared
+    /// names of its kind (`Analysis::declaration` at the name), which replaces only these bytes
+    /// of the name in one edit. The app never chooses the name.
+    ChooseDeclared(ByteRange),
 }
 
 /// One diagnostic with the layer that found it and its fix.
@@ -1717,7 +1722,7 @@ fn project_file_cause(
             ProjectFileProblem::Unreadable(failure) => format!(
                 "{}: {}",
                 show(path),
-                crate::document_words::io_text_in(language, failure)
+                crate::document_words::system_text_in(language, failure)
             ),
             ProjectFileProblem::NotToml(error) => {
                 format!("{}: {}", show(path), error.message_in(language))

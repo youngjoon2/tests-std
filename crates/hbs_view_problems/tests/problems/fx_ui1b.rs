@@ -155,11 +155,12 @@ fn a_message_of_two_lines_is_read_whole(cx: &mut TestAppContext) {
     else {
         panic!("boot.hbt has a finding");
     };
-    first.diagnostic.message = "첫째 줄\n둘째 줄".to_owned();
-    first.diagnostic.translation = Some((
-        hbs_schema::language::Language::English,
-        "first line\nsecond line".into(),
-    ));
+    first
+        .diagnostic
+        .reword(hbs_schema::language::LocalizedText {
+            english: "first line\nsecond line".into(),
+            korean: "첫째 줄\n둘째 줄".into(),
+        });
     let start = hbs_workspace::fixtures::ANALYSIS_TEXT
         .find("within")
         .unwrap();
