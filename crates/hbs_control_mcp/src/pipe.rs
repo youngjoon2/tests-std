@@ -155,8 +155,13 @@ fn overlapped(
         }
     }
     // SAFETY: the operation has completed (its event is signalled or the call returned TRUE).
-    unsafe { GetOverlappedResult(pipe, &request, &mut transferred, false) }.map_err(os_error)?;
-    Ok(Done::Completed(transferred))
+    match unsafe { GetOverlappedResult(pipe, &request, &mut transferred, false) } {
+        Ok(()) => Ok(Done::Completed(transferred)),
+        // Cancelled before it completed: by the app's close, which cancels the calls of its end
+        // (`host`) before the stop event wakes this wait. A stop as the other branch's.
+        Err(error) if error.code() == ERROR_OPERATION_ABORTED.to_hresult() => Ok(Done::Stopped),
+        Err(error) => Err(os_error(error)),
+    }
 }
 
 /// Reads what is there into `buffer`, up to its length. `Completed(0)` is not the end of the
@@ -177,19 +182,37 @@ pub(crate) fn read(
     })
 }
 
-/// Writes all of `bytes`.
+/// The call that begins one write, as [`write_all`] hands it to its `begin`.
+pub(crate) type BeginWrite<'a> = &'a mut dyn FnMut() -> windows::core::Result<()>;
+
+/// Writes all of `bytes`. Each write call begins inside `begin`, which makes the call it is
+/// given and gives what it gave, or gives `None` without making it: the write then ends
+/// `Stopped` and writes no more. The app's end begins its writes under the lock its close takes
+/// (`host`), so that the close cancels every write that has begun and no write begins after it.
 pub(crate) fn write_all(
     pipe: HANDLE,
     mut bytes: &[u8],
     done: &Event,
     stop: &Event,
+    mut begin: impl FnMut(BeginWrite<'_>) -> Option<windows::core::Result<()>>,
 ) -> io::Result<Done<()>> {
     while !bytes.is_empty() {
         let chunk = bytes;
+        let mut refused = false;
         let written = overlapped(pipe, done, stop, |request| {
             // SAFETY: the bytes and the request outlive the operation (`overlapped` waits).
-            begun(unsafe { WriteFile(pipe, Some(chunk), None, Some(request)) })
+            let mut call = || unsafe { WriteFile(pipe, Some(chunk), None, Some(request)) };
+            match begin(&mut call) {
+                Some(result) => begun(result),
+                None => {
+                    refused = true;
+                    Ok(Begun::Nothing)
+                }
+            }
         })?;
+        if refused {
+            return Ok(Done::Stopped);
+        }
         match written {
             Done::Completed(0) => {
                 return Err(io::Error::new(
