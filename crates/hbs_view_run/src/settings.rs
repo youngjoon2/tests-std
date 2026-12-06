@@ -1756,6 +1756,29 @@ impl RunSettingsView {
         self.refresh(cx);
         Ok(())
     }
+    /// Turns the debug run on or off, as the row `디버그` does (package UXR-FLOW: the welcome
+    /// guide's step 디버그 opens the run settings with it on). Off also turns the pause on failure
+    /// off. The person still confirms the run.
+    pub fn set_debug(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.frame.debug == on || self.launch.read(cx).work.is_some() {
+            return;
+        }
+        let lang = self.appearance.read(cx).snapshot().language;
+        self.frame.debug = on;
+        if !on {
+            self.frame.pause_on_failure = false;
+        }
+        self.publish(
+            Choices {
+                lang,
+                debug: self.frame.debug,
+                pause_on_failure: self.frame.pause_on_failure,
+                ..(*self.choices).clone()
+            },
+            cx,
+        );
+        self.set_confirm(cx);
+    }
     pub fn select_target(
         &mut self,
         target: Target,

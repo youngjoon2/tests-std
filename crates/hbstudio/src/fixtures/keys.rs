@@ -21,10 +21,10 @@ pub const NO_KEY: [&str; 3] = [
     "hbstudio.bench.safe",
 ];
 
-/// The commands of 12.2 whose policy is `free`, group by group (views and moves 30, zoom 3,
+/// The commands of 12.2 whose policy is `free`, group by group (views and moves 32, zoom 3,
 /// record walks 11, files 18, scenario 1, conversation 2, breakpoint 1, editor 12, choosing 3,
 /// run 1, stop 1, debugger 6, bench 5, keys 3).
-pub const FREE: [&str; 98] = [
+pub const FREE: [&str; 100] = [
     "hbstudio.show.explorer",
     "hbstudio.show.outline",
     "hbstudio.show.command",
@@ -48,6 +48,9 @@ pub const FREE: [&str; 98] = [
     "hbstudio.show.palette",
     "hbstudio.help.shortcuts",
     "hbstudio.help.about",
+    // Package UXR-FLOW: the notice list and the manual (hbs_keymap.md 12.2 to follow).
+    "hbstudio.view.notices",
+    "hbstudio.help.manual",
     "hbstudio.bench.page",
     "shell.problems.show",
     "shell.tab.next",

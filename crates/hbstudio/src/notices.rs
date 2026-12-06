@@ -39,6 +39,9 @@ pub struct Notice {
     pub level: NoticeLevel,
     pub text: SharedString,
     translations: Option<[SharedString; 2]>,
+    /// The next action of the reason the notice says (package UXR-FLOW): the notice list
+    /// offers it beside the notice.
+    action: Option<crate::NextAction>,
 }
 
 impl Notice {
@@ -48,7 +51,25 @@ impl Notice {
             level,
             text: text.into(),
             translations: None,
+            action: None,
         }
+    }
+
+    /// The notice with `action`, the next action of the reason it says.
+    pub fn with_action(mut self, action: crate::NextAction) -> Notice {
+        self.action = Some(action);
+        self
+    }
+
+    /// The next action of the reason the notice says, when it has one.
+    pub fn action(&self) -> Option<&crate::NextAction> {
+        self.action.as_ref()
+    }
+
+    /// The lines of the notice's text, each on its own (a CSV import's refusal of each line, a
+    /// cause of several lines): the notice list reads them one under another.
+    pub fn lines(&self) -> impl Iterator<Item = &str> {
+        self.text.lines()
     }
     pub(crate) fn localized(
         level: NoticeLevel,
@@ -60,6 +81,7 @@ impl Notice {
             level,
             text,
             translations: Some(strings),
+            action: None,
         }
     }
 }
@@ -131,8 +153,18 @@ impl NoticeLog {
             .map(|(notice, _)| notice)
     }
 
-    /// Marks the shown notice seen (the item was activated). `false` when no notice was
-    /// shown.
+    /// Marks every notice seen: the notice list showed them all (package UXR-FLOW). `false`
+    /// when none was unseen.
+    pub fn mark_all_seen(&mut self) -> bool {
+        let mut changed = false;
+        for (_, seen) in &mut self.notices {
+            changed |= !*seen;
+            *seen = true;
+        }
+        changed
+    }
+
+    /// Marks the shown notice seen. `false` when no notice was shown.
     pub fn mark_shown_seen(&mut self) -> bool {
         match self.notices.iter_mut().rev().find(|(_, seen)| !seen) {
             Some((_, seen)) => {

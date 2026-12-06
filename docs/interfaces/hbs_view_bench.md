@@ -233,3 +233,7 @@ Bench 구역은 벤치 파일, 아이콘을 붙인 상태, 통전 기록부 순�
 
 - 벤치 구역은 구역 바깥 틈에 서서 머리 글과 키가 단추·줄과 같은 시작선에 선다. (i)는 키트의 `section_with_info`로 구역 머리 글 뒤, 머리 줄의 세로 가운데다(리뷰 L21). 키 칸은 `KeyWidth::Narrow`.
 - 시험: `tests/panel/mod.rs`의 `the_bench_panel_keeps_the_mocks_padding_and_its_device_list_runs_to_the_edges`.
+
+## 꾸러미 UXR-FLOW: 유휴 한계를 읽는 문
+
+- `BenchPanel::countdown()`은 패널이 보이는 유휴 한계의 줄(카운트다운, `유휴 한계 도달 · 엔진 관찰 대기`, `유휴 한계 · 남은 시간 알 수 없음`)이고, 무장되지 않았으면 `None`이다. `idle_left(now)`는 그 카운트다운이 세는 남은 시간(엔진의 시계 표본과 그것이 온 때로 센다)이고 표본이 없으면 `None`이다. 조립의 상태 표시줄 신호가 읽는다. 패널의 줄과 [무장 유지]는 그대로다.

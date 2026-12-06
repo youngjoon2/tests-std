@@ -782,6 +782,20 @@ impl BenchPanel {
     pub fn status(&self) -> &str {
         &self.status
     }
+    /// The idle limit's line while the bench is armed: the countdown made from the engine's
+    /// clock sample, `유휴 한계 도달 · 엔진 관찰 대기`, or `유휴 한계 · 남은 시간 알 수 없음`; `None`
+    /// while it is not armed. The status bar shows the same words (package UXR-FLOW).
+    pub fn countdown(&self) -> Option<&SharedString> {
+        self.countdown.as_ref()
+    }
+    /// What is left of the idle limit by the engine's clock sample, as the countdown counts it;
+    /// `None` without a sample.
+    pub fn idle_left(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+        let (received, sample) = self.clock?;
+        let interval =
+            std::time::Duration::from_nanos(sample.deadline_ns.saturating_sub(sample.observed_ns));
+        Some(interval.saturating_sub(now.saturating_duration_since(received)))
+    }
     /// The detail line under the status: the fault of the last request, with the host's reason
     /// when it gave one, or the reason the engine reported; in the panel's language.
     pub fn detail(&self) -> Option<&str> {

@@ -126,3 +126,9 @@ impl ConversationPanel {
 
 - 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
 - 권한 카드의 좌우 안쪽 여백은 Inset, 위아래와 사이는 Gap이다.
+
+## 꾸러미 UXR-FLOW: 이유의 설정 열기
+
+- 에이전트 단추 아래 이유 줄의 이유가 설정 하나로 고쳐지면(`HostMessage::setting`: 경로가 비었음, 파일이 없음, 파일이 아님) 줄 곁에 [설정 열기] / [Open setting]이 있고 `ConversationAction::OpenSetting(설정의 index)`를 낸다.
+- 머리 아래 줄 `AI 조작 · 승인 없이 진행(설정 11)`에 [설정 열기]가 있고 `ConversationAction::OpenApprovalSetting`을 낸다.
+- 두 단추는 설정 창의 그 항목을 열 뿐 값을 바꾸지 않는다(설정 11은 사람만 바꾼다, ADR 0045). 시험: `hbstudio`의 `tests/flow/actions.rs`.

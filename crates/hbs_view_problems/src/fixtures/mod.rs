@@ -18,6 +18,7 @@ fn group_header_and_tooltip_reuse_the_saved_input_names() {
         hbs_ui::UiLanguage::English,
         None,
         Default::default(),
+        &crate::ProblemFilter::default(),
     )
     .unwrap();
     let first = rows.row(0).unwrap();
@@ -151,4 +152,27 @@ fn a_profile_chain_or_procedure_file_over_its_input_limit_is_said_in_the_windows
         line(English, &procedure),
         r"DUT profile and bench: Unavailable (could not read the DUT procedure file · C:\hbs-fixture\프로젝트\duts\절차.hbt · Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes)"
     );
+}
+
+/// The tooltip of a layer `쓸 수 없음(DUT 프로필을 고르지 않음)` ends in its next step (package
+/// UXR-FLOW) in both languages; a layer unavailable for another reason, or one with counts,
+/// has none. Catches a next step said where Enter does nothing.
+#[test]
+fn only_a_layer_without_a_dut_profile_says_its_next_step() {
+    use crate::rows::{DUT_NEXT_STEP, with_next_step};
+    use hbs_workspace::{Freshness, LayerReason};
+    let none = LayerRecord::Unavailable {
+        reason: LayerReason::NoDutProfile,
+        freshness: Freshness::Current,
+    };
+    for (lang, step) in [
+        (hbs_ui::UiLanguage::Korean, DUT_NEXT_STEP.1),
+        (hbs_ui::UiLanguage::English, DUT_NEXT_STEP.0),
+    ] {
+        assert_eq!(with_next_step(lang, "x".into(), &none), format!("x{step}"));
+        assert_eq!(
+            with_next_step(lang, "x".into(), &LayerRecord::Searching),
+            "x"
+        );
+    }
 }

@@ -25,6 +25,8 @@ mod bench;
 mod commands;
 #[path = "assembly_finder.rs"]
 mod finder;
+#[path = "assembly_flow.rs"]
+pub(crate) mod flow;
 #[path = "assembly_keys.rs"]
 pub(crate) mod keys;
 #[path = "assembly_live_line.rs"]
@@ -169,6 +171,10 @@ pub struct Models {
     ui_state: Entity<UiStateStore>,
     /// The registry supply and the analysis, made when the inputs name pack places (49.20).
     language: Option<Language>,
+    /// The manual in the app folder, or why there is none (package UXR-FLOW): looked for once
+    /// at the start, beside the engine (`manual\README.md`). A manual elsewhere (the source
+    /// tree's `docs\manual`) is not opened instead.
+    manual: Result<Arc<Path>, flow::ManualAbsent>,
 }
 
 /// The two services of part 2 (49.20): made together, over the same documents and project.
@@ -320,6 +326,9 @@ pub struct Assembly {
     finder: FinderState,
     status: StatusFrame,
     notices: NoticeLog,
+    /// The notice list, the waiting and time signals, the taskbar flash and the first steps
+    /// (package UXR-FLOW).
+    flow: flow::Flow,
     /// The app's key catalog (contract change KEY-C).
     keys: keys::KeyCatalog,
     /// The registration of keys in force: what every place shows keys from.
@@ -395,6 +404,7 @@ impl Assembly {
             language,
             station: cx.new(|cx| hbs_station::Station::new(inputs.engine().cloned(), cx)),
             runs: cx.new(hbs_runs::Runs::new),
+            manual: flow::manual_in(inputs.engine().map(|engine| engine.path())),
         };
         // One set of source services for the run (49.23 item 1): with the analysis when there
         // is one, else the view of part 1 (49.20 item 3).
@@ -602,6 +612,7 @@ impl Assembly {
             bench: Default::default(),
             status: StatusFrame::default(),
             notices: NoticeLog::new(),
+            flow: Default::default(),
             keys,
             registered,
             key_refusal: None,
@@ -933,13 +944,25 @@ impl Assembly {
         render: impl Fn(hbs_ui::UiLanguage) -> T,
         cx: &mut App,
     ) {
+        self.acting_notice(level, render, None, cx)
+    }
+
+    /// [`Self::translated_notice`] whose reason has a next action (package UXR-FLOW): the
+    /// notice list offers it beside the notice.
+    fn acting_notice<T: Into<SharedString>>(
+        &mut self,
+        level: NoticeLevel,
+        render: impl Fn(hbs_ui::UiLanguage) -> T,
+        action: Option<crate::NextAction>,
+        cx: &mut App,
+    ) {
         let strings = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
             .map(|lang| render(lang).into());
-        self.notices.push(Notice::localized(
-            level,
-            self.parts.look().language,
-            strings,
-        ));
+        let notice = Notice::localized(level, self.parts.look().language, strings);
+        self.notices.push(match action {
+            Some(action) => notice.with_action(action),
+            None => notice,
+        });
         self.refresh_message(cx);
     }
 
@@ -1022,6 +1045,7 @@ impl Assembly {
             Item::Document => self.status.document.clone(),
             Item::Settings => self.status.settings.iter().cloned().collect(),
             Item::Message => self.status.message.iter().cloned().collect(),
+            Item::Signals => self.status.signals.clone(),
         };
         if let Some((_, view)) = self.items.iter().find(|(shown, _)| *shown == item) {
             view.update(cx, |view, cx| view.set_lines(lines, cx));

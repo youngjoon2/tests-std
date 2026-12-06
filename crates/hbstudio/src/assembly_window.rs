@@ -226,6 +226,16 @@ impl Assembly {
                     this.open_recent(recent.0, cx)
                 },
             ));
+            subscriptions.push(cx.subscribe(
+                &welcome,
+                |this, _, chosen: &hbs_view_welcome::WelcomeLanguage, cx| {
+                    this.choose_language(chosen.0, cx)
+                },
+            ));
+            subscriptions.push(cx.subscribe(
+                &welcome,
+                |this, _, event: &hbs_view_welcome::WelcomeGuide, cx| this.guide_event(*event, cx),
+            ));
         }
         if let Some(explorer) = &self.explorer {
             subscriptions.push(cx.subscribe(explorer, |this, _, event, cx| {
@@ -247,6 +257,17 @@ impl Assembly {
                 OutlineEvent::Refused(text) => this.notice(NoticeLevel::Warning, text.clone(), cx),
             }));
         }
+        // Enter on a layer without a DUT profile asks for the finder (package UXR-FLOW).
+        if let Some(problems) = self.problems_view() {
+            subscriptions.push(cx.subscribe(
+                &problems,
+                |this, _, event: &hbs_view_problems::ProblemsEvent, cx| match event {
+                    hbs_view_problems::ProblemsEvent::PickDutProfile => {
+                        this.next_action(&crate::NextAction::PickDutProfile, cx)
+                    }
+                },
+            ));
+        }
         if let Some(command) = self.command_view() {
             subscriptions.push(cx.subscribe(&command, |this, _, event, cx| {
                 let hbs_view_command::CommandEvent::Notice(message) = event;
@@ -255,9 +276,11 @@ impl Assembly {
         }
         for (item, view) in &self.items {
             let item = *item;
-            subscriptions.push(cx.subscribe(view, move |this, _, _: &ItemActivated, cx| {
-                this.item_activated(item, cx)
-            }));
+            subscriptions.push(
+                cx.subscribe(view, move |this, _, event: &ItemActivated, cx| {
+                    this.item_activated(item, event.line, cx)
+                }),
+            );
         }
 
         if let Some(panel) = self.run_panel() {
@@ -328,6 +351,7 @@ impl Assembly {
         for item in Item::ALL {
             self.show_item(item, cx);
         }
+        self.watch_signals(cx);
         self.refresh_document_status(cx);
         self.refresh_title(cx);
         self.refresh_welcome(cx);
@@ -454,16 +478,13 @@ impl Assembly {
     }
 
     /// An item was activated (49.7, 49.8): the settings item opens the settings window, the
-    /// message item marks its notice seen and shows the next one.
-    fn item_activated(&mut self, item: Item, cx: &mut Context<Self>) {
+    /// message item opens the notice list, which marks every notice seen (package UXR-FLOW).
+    fn item_activated(&mut self, item: Item, line: usize, cx: &mut Context<Self>) {
         match item {
             Item::Document => {}
             Item::Settings => self.open_settings_window(cx),
-            Item::Message => {
-                if self.notices.mark_shown_seen() {
-                    self.refresh_message(cx);
-                }
-            }
+            Item::Message => self.open_notice_list(cx),
+            Item::Signals => self.signal_activated(line, cx),
         }
     }
 

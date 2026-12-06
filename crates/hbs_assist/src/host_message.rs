@@ -6,6 +6,10 @@ pub struct HostMessage {
     english: SharedString,
     korean: SharedString,
     pub login: Option<crate::Agent>,
+    /// The index (`SettingKey::index`) of the setting a person changes to fix the reason
+    /// (package UXR-FLOW: an agent path that is empty, missing or not a file); `None` when no
+    /// setting fixes it.
+    pub setting: Option<u8>,
 }
 impl HostMessage {
     pub fn render(make: impl Fn(Language) -> String) -> Self {
@@ -14,7 +18,13 @@ impl HostMessage {
             english,
             korean,
             login: None,
+            setting: None,
         }
+    }
+    /// The message with the setting at `index` that fixes its reason.
+    pub fn with_setting(mut self, index: u8) -> Self {
+        self.setting = Some(index);
+        self
     }
     pub fn with_source(&self, name: &str) -> Self {
         Self::render(|lang| format!("{name} · {}", self.text(lang)))
@@ -58,6 +68,7 @@ impl HostMessage {
             english: join(label.english),
             korean: join(label.korean),
             login: None,
+            setting: None,
         }
     }
     /// [`Self::detail`] with the raw words `raw` gives in each language: a raw text that holds a
@@ -102,6 +113,7 @@ impl HostMessage {
             english,
             korean,
             login: first.login,
+            setting: first.setting,
         })
     }
     pub fn unavailable(&self, lang: Language) -> String {

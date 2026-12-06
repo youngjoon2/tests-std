@@ -45,6 +45,72 @@ pub struct WelcomeRecent(pub usize);
 /// The heading of the recent folders (FR-UXA-36).
 pub const RECENT_HEADING: UiPhrase = UiPhrase::new("RECENT FOLDERS", "최근 폴더");
 
+/// The screen language the person chose on the page (package UXR-FLOW, review U29): setting 10,
+/// the same value the settings window chooses. The page never chooses one by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WelcomeLanguage(pub hbs_ui::UiLanguage);
+
+/// The languages the page offers, in their order.
+pub const LANGUAGES: [hbs_ui::UiLanguage; 2] =
+    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
+
+/// A language's name in that language itself, whatever the window's (ADR 0070 B.5): `English`,
+/// `한국어`.
+pub fn language_name(language: hbs_ui::UiLanguage) -> &'static str {
+    language.label("English", "한국어")
+}
+
+/// A step of the guide shown after the example opened (package UXR-FLOW, review U28).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuideStep {
+    /// Run the example on the simulated bench.
+    Run,
+    /// Show the results of the run.
+    Results,
+    /// Run the example in debug and walk it.
+    Debug,
+}
+
+impl GuideStep {
+    pub const ALL: [Self; 3] = [Self::Run, Self::Results, Self::Debug];
+    /// What the step does, a sentence.
+    pub fn text(self, language: hbs_ui::UiLanguage) -> &'static str {
+        match self {
+            Self::Run => language.label(
+                "1. Run the example on the simulated bench.",
+                "1. 시뮬레이션 벤치에서 예제를 실행한다.",
+            ),
+            Self::Results => {
+                language.label("2. Read the run's results.", "2. 실행의 결과를 읽는다.")
+            }
+            Self::Debug => language.label(
+                "3. Run it in debug and walk it step by step.",
+                "3. 디버그로 실행하고 한 걸음씩 걷는다.",
+            ),
+        }
+    }
+    /// The words of the step's button.
+    pub fn button(self, language: hbs_ui::UiLanguage) -> &'static str {
+        match self {
+            Self::Run => language.label("Run…", "실행…"),
+            Self::Results => language.label("Show results", "결과 보기"),
+            Self::Debug => language.label("Debug…", "디버그…"),
+        }
+    }
+}
+
+/// What the person asked of the guide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WelcomeGuide {
+    /// The step's button: the assembly starts what it says.
+    Step(GuideStep),
+    /// [안내 닫기]: the guide goes away.
+    Dismiss,
+}
+
+/// The heading of the guide.
+pub const GUIDE_HEADING: UiPhrase = UiPhrase::new("NEXT STEPS", "다음 걸음");
+
 /// Each action emits once. The view never enumerates hardware, starts a run, or creates a project.
 pub struct WelcomeView {
     look: Entity<UiAppearance>,
@@ -65,9 +131,17 @@ pub struct WelcomeView {
     /// the kit's bar (BB3-UI F1, `ux.md` 4).
     scroll: gpui::ScrollHandle,
     bar: hbs_ui::scrollbar::Scrollbar,
+    /// The focus of the two language buttons.
+    language_focus: [FocusHandle; 2],
+    /// The example's file the guide is about while it is shown (package UXR-FLOW).
+    guide: Option<SharedString>,
+    /// The focus of the three steps' buttons and of [안내 닫기].
+    guide_focus: [FocusHandle; 4],
 }
 impl EventEmitter<WelcomeAction> for WelcomeView {}
 impl EventEmitter<WelcomeRecent> for WelcomeView {}
+impl EventEmitter<WelcomeLanguage> for WelcomeView {}
+impl EventEmitter<WelcomeGuide> for WelcomeView {}
 impl Focusable for WelcomeView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.buttons[0].clone()
@@ -88,6 +162,9 @@ impl WelcomeView {
             recent: Vec::new(),
             recent_focus: Vec::new(),
             keys: Default::default(),
+            language_focus: std::array::from_fn(|_| focus_handle(tab_index, cx)),
+            guide: None,
+            guide_focus: std::array::from_fn(|_| focus_handle(tab_index, cx)),
             bar: hbs_ui::scrollbar::Scrollbar::new(
                 hbs_ui::scrollbar::ScrollAxis::Vertical,
                 scroll.clone(),
@@ -142,6 +219,107 @@ impl WelcomeView {
     /// The recent folders the view offers.
     pub fn recent(&self) -> &[(SharedString, SharedString)] {
         &self.recent
+    }
+
+    /// Shows the guide of the example `file` that opened, or hides it (`None`).
+    pub fn set_guide(&mut self, file: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.guide != file {
+            self.guide = file;
+            cx.notify();
+        }
+    }
+
+    /// The example's file the guide is about while it is shown.
+    pub fn guide(&self) -> Option<&SharedString> {
+        self.guide.as_ref()
+    }
+
+    /// The language row: its words and one button per language, the window's chosen.
+    fn language_row(&self, style: UiStyle, cx: &mut Context<Self>) -> gpui::Div {
+        let mut buttons = style.segment_group();
+        for (index, language) in LANGUAGES.into_iter().enumerate() {
+            let name = language_name(language);
+            let owner = cx.entity().downgrade();
+            buttons = buttons.child(
+                hbs_ui::Button::new(
+                    ("welcome-language", index),
+                    name,
+                    &self.language_focus[index],
+                    self.look.clone(),
+                )
+                .kind(hbs_ui::ButtonKind::Segment)
+                .selected(style.language == language)
+                .on_activate(move |_, cx| {
+                    owner
+                        .update(cx, |_, cx| cx.emit(WelcomeLanguage(language)))
+                        .ok();
+                }),
+            );
+        }
+        div()
+            .debug_selector(|| "welcome-language".into())
+            .flex()
+            .items_center()
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+            .child(painted_text(
+                style.language.label("Display language", "화면 언어"),
+            ))
+            .child(buttons)
+    }
+
+    /// The guide after the example opened: what opened, the three steps with their buttons and
+    /// [안내 닫기].
+    fn guide_rows(&self, file: &SharedString, style: UiStyle, cx: &mut Context<Self>) -> gpui::Div {
+        let lang = style.language;
+        let mut rows = div()
+            .debug_selector(|| "welcome-guide".into())
+            .flex()
+            .flex_col()
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+            .child(painted_text(hbs_ui::ui_format!(
+                lang,
+                "The example is open · {file}",
+                "예제를 열었다 · {file}"
+            )));
+        for (index, step) in GuideStep::ALL.into_iter().enumerate() {
+            let owner = cx.entity().downgrade();
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                    .child(painted_text(step.text(lang)).flex_1().min_w_0())
+                    .child(
+                        hbs_ui::Button::new(
+                            ("welcome-guide-step", index),
+                            step.button(lang),
+                            &self.guide_focus[index],
+                            self.look.clone(),
+                        )
+                        .on_activate(move |_, cx| {
+                            owner
+                                .update(cx, |_, cx| cx.emit(WelcomeGuide::Step(step)))
+                                .ok();
+                        }),
+                    ),
+            );
+        }
+        let owner = cx.entity().downgrade();
+        rows.child(
+            div().flex().justify_end().child(
+                hbs_ui::Button::new(
+                    "welcome-guide-dismiss",
+                    lang.label("Close guide", "안내 닫기"),
+                    &self.guide_focus[3],
+                    self.look.clone(),
+                )
+                .on_activate(move |_, cx| {
+                    owner
+                        .update(cx, |_, cx| cx.emit(WelcomeGuide::Dismiss))
+                        .ok();
+                }),
+            ),
+        )
     }
 }
 /// The labels and the path are separate columns. The full label, path or refusal remains
@@ -301,6 +479,11 @@ impl Render for WelcomeView {
         for i in 0..self.recent.len() {
             list = list.child(self.row(Entry::Recent(i), i, style, cx));
         }
+        let language = self.language_row(style, cx);
+        let guide = self
+            .guide
+            .clone()
+            .map(|file| self.guide_rows(&file, style, cx));
         let inner = div().debug_selector(|| "welcome-content".into()).w_full().max_w(style.metrics.scaled_px(WELCOME_WIDTH))
             .min_w_0().flex().flex_col().gap(style.metrics.gap(hbs_ui::metrics::Space::Wide))
             .child(div().flex().flex_col().child(painted_text("hbstudio")
@@ -308,6 +491,8 @@ impl Render for WelcomeView {
                 .child(painted_text(lang.label("Write, check, run and debug bench tests for embedded boards",
                     "임베디드 보드의 벤치 테스트를 작성하고 검사하고 실행하고 디버깅합니다."))
                     .text_color(muted)))
+            .child(language)
+            .when_some(guide, |inner, guide| inner.child(heading("welcome-guide-heading", GUIDE_HEADING.text(lang))).child(guide))
             .child(heading("welcome-start-heading", lang.label("START", "시작"))).child(start)
             .when(!self.recent.is_empty(), |inner| inner.child(heading("welcome-recent-heading", RECENT_HEADING.text(lang))).child(list));
         // A page taller than the window scrolls with the kit's bar (BB3-UI F1).

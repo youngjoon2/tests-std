@@ -811,7 +811,8 @@ pub(super) fn registry(
         .header(move |_, cx| headers::monitor(&monitor_header, cx))
         .dock_icon(Icon::Monitor, None),
     )?;
-    for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {
+    let signals = [(Item::Signals, crate::status::STATUS_SIGNALS)];
+    for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS).chain(signals) {
         let parts = Rc::clone(parts);
         registry.add_status(StatusItem::new(id, move |window, cx| {
             let appearance = parts.appearance(window, cx);
@@ -1279,6 +1280,16 @@ pub(super) fn availability(
         | COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => match context.active_tab {
             Some(_) => Availability::Available,
             None => Availability::Unavailable(fixed.no_document_tab.clone()),
+        },
+        // The manual of the app folder (package UXR-FLOW): off with its reason without one.
+        super::menu::MANUAL => match models.manual {
+            Ok(_) => Availability::Available,
+            Err(absent) => {
+                match OneLine::bilingual(absent.phrase().english, absent.phrase().korean) {
+                    Some(reason) => Availability::Unavailable(reason),
+                    None => Availability::Unavailable(fixed.no_engine.clone()),
+                }
+            }
         },
         // `SETTINGS_OPEN`, `COMMAND_OPEN_FOLDER`, `COMMAND_NEW_DOCUMENT`, `COMMAND_CLOSE_WINDOW`:
         // always (49.11, 49.19 reading 4).

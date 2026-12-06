@@ -1121,6 +1121,26 @@ impl SettingsView {
         }
     }
 
+    /// Shows the item of `key` (package UXR-FLOW: the next action of a reason that names a
+    /// setting): its category is chosen and the search field holds the item's name in the
+    /// window's language, so the item is shown; focus goes to the search field. Nothing is
+    /// changed: the person changes the value.
+    pub fn show_item(
+        &mut self,
+        key: hbs_workspace::SettingKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let item = crate::settings_item(key);
+        let label = item.label_in(self.appearance.read(cx).snapshot().language);
+        self.choose(item.category, window, cx);
+        // A composition in the field refuses the value; the kit's `Rejected` is a notice.
+        let _ = self
+            .search
+            .update(cx, |input, cx| input.set_value(label, window, cx));
+        self.focus_search(window, cx);
+    }
+
     fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let search = self.search.read(cx).focus_handle(cx);
         window.focus(&search, cx);
