@@ -166,16 +166,18 @@ fn panel_headers_and_status_switches_keep_their_mock_spacing_at_each_zoom(cx: &m
         let header = f.cx.debug_bounds("shell-dock-header-p0-0").unwrap();
         let title = f.cx.debug_bounds("shell-panel-title-p0-0").unwrap();
         let subtitle = f.cx.debug_bounds("shell-panel-subtitle-p0-0").unwrap();
-        near(title.left() - header.left(), 10.);
-        near(subtitle.left() - title.right(), 6.);
+        // The title on the start line, the subtitle a gap step after it (review L2).
+        near(title.left() - header.left(), 12.);
+        near(subtitle.left() - title.right(), 8.);
         let bottom = f.cx.debug_bounds("shell-dock-button-p3-0").unwrap();
         let next = f.cx.debug_bounds("shell-dock-button-p3-1").unwrap();
         let right = f.cx.debug_bounds("shell-dock-button-p2-0").unwrap();
-        // The bottom/right boundary has the same gap as two adjacent bottom switches.
+        // Two adjacent bottom switches touch with the hair step; the bottom and the right
+        // groups part with a group gap and its divider (review L19).
         near(next.left() - bottom.right(), 2.);
-        near(right.left() - next.right(), 2.);
-        let icon_width = px(0.85 * rem);
-        near(bottom.size.width - icon_width - px(2.), 14.);
+        near(right.left() - next.right(), 11.);
+        let icon_width = px((12. * rem / 14.).round());
+        near(bottom.size.width - icon_width - px(2.), 10.);
     }
 }
 
@@ -186,28 +188,28 @@ fn zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock(cx: &mut TestApp
     struct Tools(Entity<UiAppearance>, std::rc::Rc<Cell<usize>>);
     impl Render for Tools {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let metrics = self.0.read(cx).snapshot().metrics;
+            // The kit's header row, the state first and the actions after it (review L11).
+            let style = self.0.read(cx).snapshot();
+            let metrics = style.metrics;
             let activated = self.1.clone();
-            div()
-                .flex()
-                .items_center()
-                .h_full()
-                .child(
-                    div()
-                        .id("test-run-actions")
-                        .debug_selector(|| "test-run-actions".into())
-                        .flex_none()
-                        .h_full()
-                        .w(px(metrics.rem_pixels(23.)))
-                        .on_click(move |_, _, _| activated.set(activated.get() + 1))
-                        .child("Continue / Stop"),
-                )
+            style
+                .header_tools()
                 .child(
                     div()
                         .debug_selector(|| "test-run-status".into())
                         .flex_none()
                         .w(px(metrics.rem_pixels(17.)))
                         .child("Paused · Breakpoint · line 25"),
+                )
+                .child(
+                    div()
+                        .id("test-run-actions")
+                        .debug_selector(|| "test-run-actions".into())
+                        .flex_none()
+                        .h(px(metrics.button_height()))
+                        .w(px(metrics.rem_pixels(23.)))
+                        .on_click(move |_, _, _| activated.set(activated.get() + 1))
+                        .child("Continue / Stop"),
                 )
         }
     }
@@ -267,49 +269,24 @@ fn zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock(cx: &mut TestApp
             )
         };
         near(status.size.width, px(17. * font as f32));
+        let actions = f.cx.debug_bounds("test-run-actions").unwrap();
+        // No scroll (review L11): a header has no bar, the state stays at its start, and an
+        // action that does not fit leaves the header whole, on the hidden second line of the
+        // row; the More menu holds it.
+        near(status.left(), tools.left());
         if font == 12 {
             assert!(title_width > px(0.));
             assert!(subtitle_width > px(0.));
+            assert!(actions.right() <= tools.right() + px(1.));
         } else {
-            let scroll = f.view.read_with(&f.cx, |s, _| {
-                s.panels[Region::Bottom.index()][0]
-                    .header
-                    .as_ref()
-                    .unwrap()
-                    .tools
-                    .as_ref()
-                    .unwrap()
-                    .scroll
-                    .clone()
-            });
-            near(title_width, px(0.));
-            near(subtitle_width, px(0.));
-            let actions = f.cx.debug_bounds("test-run-actions").unwrap();
-            let overflow = actions.size.width + status.size.width - tools.size.width;
             assert!(
-                overflow > px(0.),
-                "UI {font}: {actions:?}, {status:?}, {tools:?}"
+                actions.top() >= tools.bottom() - px(1.),
+                "UI {font}: {actions:?} is not wrapped out of {tools:?}"
             );
-            near(scroll.max_offset().x, overflow);
-            near(scroll.offset().x, -overflow);
-            near(status.right(), tools.right());
-            // At the trailing end, pressing the leading part of the common track
-            // exposes the first action without activating a toolbar command.
-            let press = gpui::point(tools.left() + px(2.), tools.bottom() - px(2.));
-            assert!(
-                actions.contains(&press),
-                "UI {font}: the command {actions:?} is not under the track's press {press:?}"
-            );
+            let press = gpui::point(tools.left() + px(2.), tools.center().y);
             f.cx.simulate_click(press, Modifiers::none());
             f.draw();
-            let actions = f.cx.debug_bounds("test-run-actions").unwrap();
-            near(actions.left(), tools.left());
-            assert!(actions.right() <= tools.right());
-            assert_eq!(
-                activated.get(),
-                0,
-                "UI {font}: the press on the track activated the command under it"
-            );
+            assert_eq!(activated.get(), 0, "UI {font}: a hidden action was pressed");
         }
         f.cx.simulate_click(menu.center(), Modifiers::none());
         f.draw();

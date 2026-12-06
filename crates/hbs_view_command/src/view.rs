@@ -891,7 +891,7 @@ impl Render for CommandView {
             .child(
                 div()
                     .self_stretch()
-                    .mx(self.appearance.read(cx).snapshot().section_margin() - metrics.start_line())
+                    .mx(-metrics.start_line())
                     .h(gpui::px(
                         2. * metrics.line()
                             + self.appearance.read(cx).snapshot().metrics.row_height()

@@ -186,7 +186,8 @@ fn code_descriptions_evidence_and_positions_paint_their_own_type_and_colors(
         assert!(commands.bounds.bottom() <= bounds(4).bottom() + pixel);
         assert_eq!(
             (commands.family, commands.font_size),
-            (CODE_FONT_FAMILY, px(metrics.content_font_size()))
+            // Chrome code is body size (review L1).
+            (CODE_FONT_FAMILY, px(metrics.body_size()))
         );
         assert_eq!(
             commands.runs,

@@ -370,16 +370,13 @@ impl CommandView {
                 .h_full()
                 .min_h_0()
                 .py(gpui::px(0.))
-                .when(index + 1 == self.rows.len(), |r| r.border_b_1())
-                .border_x_1()
-                .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                 .into_any_element(),
             Some(crate::rows::Row::Source(text)) => div()
                 .size_full()
                 .min_w_0()
                 .flex()
                 .items_center()
-                .px(gpui::px(style.metrics.padding()))
+                .px(style.section_text_inset())
                 .bg(style.theme.color(hbs_ui::theme::Token::EditorBackground))
                 .child(
                     hbs_ui::TruncatedLabel::new(
@@ -393,7 +390,7 @@ impl CommandView {
             Some(crate::rows::Row::Section(text)) => {
                 let args = !self.editing && text == lang.label("Arguments", "인자");
                 style
-                    .section(text)
+                    .section_header(text, None)
                     .size_full()
                     .flex_row()
                     .items_center()
@@ -495,6 +492,27 @@ impl CommandView {
                     .into_any_element()
             }
             None => div().into_any_element(),
+        };
+        // A section's header, its key/value rows and its code rows are one closed group in the
+        // list (review L5); the other rows stand on the panel's start line.
+        let member = |row: Option<&crate::rows::Row>| {
+            matches!(
+                row,
+                Some(crate::rows::Row::Pair(..) | crate::rows::Row::Source(_))
+            )
+        };
+        let first = matches!(item, Some(crate::rows::Row::Section(_)));
+        let element = if first || member(item.as_ref()) {
+            let last = !member(self.rows.get(index + 1));
+            style
+                .section_list_row(element, first, last)
+                .into_any_element()
+        } else {
+            div()
+                .size_full()
+                .px(style.metrics.start_line())
+                .child(element)
+                .into_any_element()
         };
         let painted = self.painted.clone();
         div()

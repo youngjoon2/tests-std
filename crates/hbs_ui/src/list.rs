@@ -551,7 +551,8 @@ mod tests {
         });
         visual.simulate_resize(size(px(400.), px(234.)));
         let look = view.read_with(visual, |list, _| list.appearance.clone());
-        for (ui, content, wanted) in [(14, 15, 25.), (21, 16, 37.5), (12, 24, 25.)] {
+        // Compact rows are the control step whatever the content font (review L1, L3).
+        for (ui, content, wanted) in [(14, 15, 24.), (21, 16, 36.), (12, 24, 21.)] {
             look.update(visual, |look, cx| {
                 look.set_fonts(
                     FontSize::new(ui).expect("UI"),

@@ -530,7 +530,12 @@ fn font_roles_scale_actual_bounds_placeholder_and_caret_and_reuse_shaping() {
         });
         f.draw();
         let device_pixel = f.cx.update(|w, _| px(1. / w.scale_factor()));
-        for (i, font) in [(0, ui as f32 * 0.875), (1, content as f32)] {
+        // Both fields are body size (review L1) and a control's height, the buttons' beside
+        // them (review L6); the words start a gap step inside the border.
+        let _ = content;
+        let control = px((24. * ui as f32 / 14.).round());
+        let inset = px((8. * ui as f32 / 14.).round() + 1.);
+        for (i, font) in [(0, ui as f32 * 0.875), (1, ui as f32 * 0.875)] {
             let frame = f.frame(i);
             let viewport = frame.viewport.unwrap();
             let selector = if i == 0 { "input0" } else { "input1" };
@@ -539,8 +544,8 @@ fn font_roles_scale_actual_bounds_placeholder_and_caret_and_reuse_shaping() {
             assert!((viewport.size.height - px(font * 1.5)).abs() <= device_pixel);
             assert_eq!(frame.caret.unwrap().size.height, viewport.size.height);
             assert_eq!(frame.bounds, Some(actual));
-            assert!((actual.size.height - px(font * 2. + 2.)).abs() <= device_pixel);
-            assert!((viewport.left() - actual.left() - px(font * 0.5 + 1.)).abs() <= device_pixel);
+            assert!((actual.size.height - control).abs() <= device_pixel);
+            assert!((viewport.left() - actual.left() - inset).abs() <= device_pixel);
         }
         assert!(f.frame(0).focused);
         assert!(f.frame(2).placeholder && f.frame(2).disabled);

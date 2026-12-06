@@ -734,7 +734,8 @@ mod tests {
             let code = records.iter().find(|r| r.source.as_ref() == CODE).unwrap();
             let note = records.iter().find(|r| r.source.as_ref() == NOTE).unwrap();
             assert_eq!(code.family, CODE_FONT_FAMILY);
-            assert_eq!(code.font_size, px(style.metrics.content_font_size()));
+            // Chrome code is body size (review L1).
+            assert_eq!(code.font_size, px(style.metrics.body_size()));
             assert_eq!(note.family, FONT_FAMILY);
             assert_eq!(note.font_size, px(style.metrics.body_size()));
             assert_eq!(note.painted.as_ref(), NOTE);

@@ -505,21 +505,23 @@ impl UiStyle {
     }
 
     /// One row of a section drawn as rows of a virtual list (review L5): the row carries the
-    /// section's two side lines, and the last row of the section its bottom line, so the group
-    /// is closed as a [`Self::section`] is. `content` is the header or a section row.
-    pub fn section_list_row(self, content: impl IntoElement, last: bool) -> Div {
+    /// section's two side lines, its first row the top line and its last row the bottom line,
+    /// so the group is closed as a [`Self::section`] is. `content` is the header
+    /// ([`Self::section_header`]) or a section row; it fills the list's row.
+    pub fn section_list_row(self, content: impl IntoElement, first: bool, last: bool) -> Div {
         let edge = self.theme.color(Token::BorderVariant);
-        div().px(self.section_margin()).child(
+        div().size_full().px(self.section_margin()).child(
             div()
-                .debug_selector(move || format!("section-list-row:{last}"))
+                .debug_selector(move || format!("section-list-row:{first}:{last}"))
+                .size_full()
                 .flex()
                 .flex_col()
                 .min_w_0()
+                .overflow_hidden()
                 .border_l_1()
                 .border_r_1()
-                .when(last, |row| {
-                    row.border_b_1().mb(self.metrics.gap(Space::Gap))
-                })
+                .when(first, |row| row.border_t_1())
+                .when(last, |row| row.border_b_1())
                 .border_color(edge)
                 .bg(self.theme.color(Token::PanelBackground))
                 .child(content),
@@ -605,16 +607,29 @@ mod tests {
         }
     }
 
+    /// Catches a filter, a line, an empty state or a status line that leaves the region's
+    /// start line, or a section whose words do not land on it (review L2).
     #[test]
-    fn panel_insets_wrap_only_the_filter_or_message_and_scale_on_each_edge() {
+    fn panel_parts_start_on_the_start_line_at_every_size() {
         use crate::metrics::FontSize;
         for base in [12, 14, 18, 24] {
             let mut style = appearance(Theme::Dark, ButtonDepth::Bevel);
             style.metrics = UiMetrics::new(FontSize::new(base).unwrap(), FontSize::CONTENT_DEFAULT);
-            let mut inset = style.panel_inset();
+            let start = style.metrics.start_line();
+            for mut part in [
+                style.panel_inset(),
+                style.panel_line(),
+                style.empty_state("words"),
+                style.status_line(),
+            ] {
+                assert_eq!(
+                    part.style().padding.left,
+                    div().pl(start).style().padding.left
+                );
+            }
             assert_eq!(
-                inset.style().padding,
-                div().p(px(8. * base as f32 / 14.)).style().padding
+                style.section_margin() + px(style.metrics.line()) + style.section_text_inset(),
+                start
             );
         }
     }
@@ -900,12 +915,12 @@ mod tests {
                     .child(style.section_row_with_label_width(
                         "CSV",
                         crate::painted_text("CSV value"),
-                        px(90.),
+                        crate::metrics::KeyWidth::Narrow,
                     ))
                     .child(style.section_row_with_label_width(
                         "Slot",
                         crate::painted_text("Slot value"),
-                        px(64.),
+                        crate::metrics::KeyWidth::Short,
                     ))
             }
         }
@@ -921,19 +936,21 @@ mod tests {
                 cx.simulate_resize(gpui::size(px(width), px(200.)));
                 cx.run_until_parked();
                 for (label, value, desired) in [
-                    ("text:General", "text:General value", 130.0_f32),
-                    ("text:CSV", "text:CSV value", 90.),
+                    ("text:General", "text:General value", 128.0_f32),
+                    ("text:CSV", "text:CSV value", 88.),
                     ("text:Slot", "text:Slot value", 64.),
                 ] {
                     let label = cx.debug_bounds(label).expect("painted key");
                     let value = cx.debug_bounds(value).expect("painted value");
-                    let inset = 10. * scale;
+                    let inset = (12. * scale).round() - (4. * scale).round() - 1.;
+                    let gap = (8. * scale).round();
                     let available = width - 2. * inset;
                     assert!(
-                        (label.size.width - px((desired * scale).min(available * 0.45))).abs()
+                        (label.size.width - px((desired * scale).round().min(available * 0.45)))
+                            .abs()
                             <= px(1.)
                     );
-                    assert!((value.left() - label.right() - px(inset)).abs() <= px(1.));
+                    assert!((value.left() - label.right() - px(gap)).abs() <= px(1.));
                     assert!(value.size.width > px(0.) && value.right() <= px(width - inset + 1.));
                 }
             }
@@ -982,6 +999,142 @@ mod tests {
                     assert_ne!(selected.style().background, down.style().background);
                 }
             }
+        }
+    }
+
+    /// Review L6 and L1 (package UXR-VIS): a field and the button beside it are one height at
+    /// every UI size, and a code box in chrome is body size. Catches the 26.5 DIP field beside a
+    /// 23.8 DIP button and the content-size code of before.
+    #[gpui::test]
+    fn a_field_and_its_button_share_a_height_and_chrome_code_is_body_size(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::metrics::FontSize;
+        struct Row {
+            input: gpui::Entity<crate::TextInput>,
+            focus: gpui::FocusHandle,
+            appearance: gpui::Entity<crate::UiAppearance>,
+        }
+        impl gpui::Render for Row {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                let style = self.appearance.read(cx).snapshot();
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .child(
+                        div()
+                            .debug_selector(|| "row-field".into())
+                            .flex_1()
+                            .child(self.input.clone()),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "row-button".into())
+                            .child(crate::Button::new(
+                                "row-apply",
+                                "Apply",
+                                &self.focus,
+                                self.appearance.clone(),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "row-code".into())
+                            .child(style.code_box("let x")),
+                    )
+            }
+        }
+        let (row, cx) = cx.add_window_view(|window, cx| {
+            let appearance = cx.new(|cx| crate::UiAppearance::defaults(window, cx));
+            let input = cx.new(|cx| {
+                crate::TextInput::new(appearance.clone(), crate::InputTextStyle::Ui, 0, window, cx)
+            });
+            Row {
+                input,
+                focus: cx.focus_handle(),
+                appearance,
+            }
+        });
+        cx.simulate_resize(gpui::size(px(480.), px(120.)));
+        for ui in [12, 14, 18, 24] {
+            row.update(cx, |row, cx| {
+                row.appearance.update(cx, |a, cx| {
+                    a.set_fonts(FontSize::new(ui).unwrap(), FontSize::MAX, cx)
+                })
+            });
+            cx.run_until_parked();
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let field = cx.debug_bounds("row-field").unwrap();
+            let button = cx.debug_bounds("row-button").unwrap();
+            let control = px((24. * ui as f32 / 14.).round());
+            assert_eq!(field.size.height, control, "field at UI {ui}");
+            assert_eq!(button.size.height, control, "button at UI {ui}");
+        }
+        let style = row.read_with(cx, |row, cx| row.appearance.read(cx).snapshot());
+        let mut code = style.code_box("let x");
+        assert_eq!(
+            code.text_style().font_size,
+            Some(px(style.metrics.body_size()).into())
+        );
+    }
+
+    /// Review L5 (package UXR-VIS): rows of a section in a virtual list close the group: its
+    /// first row draws the top line, every row the two side lines and its last row the bottom
+    /// line. Catches a group whose rows stood outside a box that held only the heading.
+    #[gpui::test]
+    fn a_section_in_a_list_closes_its_sides_and_its_ends(cx: &mut gpui::TestAppContext) {
+        struct Group(gpui::Entity<crate::UiAppearance>);
+        impl gpui::Render for Group {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                let style = self.0.read(cx).snapshot();
+                div().flex().flex_col().w_full().children(
+                    [(true, false), (false, false), (false, true)].map(|(first, last)| {
+                        div().h(px(28.)).child(style.section_list_row(
+                            style.section_line(crate::painted_text("row")),
+                            first,
+                            last,
+                        ))
+                    }),
+                )
+            }
+        }
+        let (group, cx) = cx.add_window_view(|window, cx| {
+            Group(cx.new(|cx| crate::UiAppearance::defaults(window, cx)))
+        });
+        cx.simulate_resize(gpui::size(px(300.), px(120.)));
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let style = group.read_with(cx, |group, cx| group.0.read(cx).snapshot());
+        for (first, last) in [(true, false), (false, false), (false, true)] {
+            let bounds = cx
+                .debug_bounds(Box::leak(
+                    format!("section-list-row:{first}:{last}").into_boxed_str(),
+                ))
+                .expect("a painted row of the group");
+            assert_eq!(bounds.left(), style.section_margin());
+            cx.update(|w, _| {
+                let scale = w.scale_factor();
+                let one = px(1.).scale(scale);
+                let none = px(0.).scale(scale);
+                assert!(
+                    w.painted_quads()
+                        .iter()
+                        .any(|q| q.bounds == bounds.scale(scale)
+                            && q.border_widths.left == one
+                            && q.border_widths.right == one
+                            && q.border_widths.top == if first { one } else { none }
+                            && q.border_widths.bottom == if last { one } else { none }),
+                    "row first {first} last {last}"
+                );
+            });
         }
     }
 }

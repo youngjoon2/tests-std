@@ -208,9 +208,17 @@ fn assert_geometry(
     } else {
         ScrollAxis::Vertical
     };
-    near(cross.length(frame.track), rem * 0.5);
-    near(cross.length(frame.thumb_hit), rem * 0.5);
-    near(cross.length(frame.thumb), rem * 0.375);
+    // The target and the thumb are the kit's spacing steps (review L22): 12 and 8 DIP at UI 14,
+    // the thumb centred in the target, clear of the edge.
+    let hit = (12. * rem / 14.).round();
+    let thickness = (8. * rem / 14.).round();
+    near(cross.length(frame.track), hit);
+    near(cross.length(frame.thumb_hit), hit);
+    near(cross.length(frame.thumb), thickness);
+    near(
+        cross.coordinate(frame.thumb.origin) - cross.coordinate(frame.track.origin),
+        (hit - thickness) / 2.,
+    );
     assert_eq!(frame.border_width, px(1.));
 }
 

@@ -693,7 +693,7 @@ mod status_tests {
             assert_eq!(row.size.width, px(width));
             assert!(row.left() <= icon.left() && icon.right() <= name.left());
             assert!(name.right() < key.left() && key.right() <= row.right());
-            assert!(key.right() >= row.right() - px(9.));
+            assert!(key.right() >= row.right() - px(12.));
             window.simulate_click(key.center(), gpui::Modifiers::none());
         }
         window.simulate_keystrokes("enter");
@@ -783,7 +783,7 @@ mod status_tests {
             for (icon, color) in [(Icon::Error, Token::Error), (Icon::Warning, Token::Warning)] {
                 let mut svg = icon.draw_status(theme, color, metrics);
                 assert_eq!(svg.style().text.color, Some(theme.color(color)));
-                let mut expected = gpui::svg().size(px(metrics.rem_pixels(0.85)));
+                let mut expected = gpui::svg().size(px(metrics.row_icon_size()));
                 assert_eq!(svg.style().size, expected.style().size);
             }
         }

@@ -1218,7 +1218,7 @@ mod tests {
         redraw(&mut cx);
         let popup = cx.debug_bounds("menu-popup").unwrap();
         assert!(
-            (head.size.height - px(30.)).abs() <= px(1.)
+            (head.size.height - px(24.)).abs() <= px(1.)
                 && (head.bottom() - popup.top()).abs() <= px(1.),
             "{head:?}, {popup:?}"
         );
@@ -1561,7 +1561,8 @@ mod tests {
         let active = cx.debug_bounds("menu-active-row").unwrap();
         let popup = cx.debug_bounds("menu-popup").unwrap();
         let pixel = cx.update(|w, _| px(1. / w.scale_factor()));
-        assert!((active.size.height - px(1.6 * FontSize::MAX.pixels())).abs() <= pixel);
+        let row = (24. * FontSize::MAX.pixels() / 14.).round();
+        assert!((active.size.height - px(row)).abs() <= pixel);
         assert!(
             active.top() >= popup.top() && active.bottom() <= popup.bottom(),
             "{active:?}; {popup:?}"
@@ -1582,7 +1583,8 @@ mod tests {
             popup.top() >= trigger.bottom() && popup.bottom() <= px(200.),
             "{popup:?}; {trigger:?}"
         );
-        assert!((active.size.height - px(1.6 * FontSize::MAX.pixels())).abs() <= pixel);
+        let row = (24. * FontSize::MAX.pixels() / 14.).round();
+        assert!((active.size.height - px(row)).abs() <= pixel);
         assert!(
             active.top() >= popup.top() && active.bottom() <= popup.bottom(),
             "{active:?}; {popup:?}"
