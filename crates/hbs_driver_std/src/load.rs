@@ -487,17 +487,23 @@ mod tests {
         let Err(said) = pack(&folder, "pack.toml") else {
             panic!("a folder was read as a manifest");
         };
-        let said = said.english;
-        let start = format!(
-            "manifest read: {} · OS message: ",
-            folder.join("pack.toml").display()
-        );
-        assert!(
-            said.starts_with(&start) && said.len() > start.len(),
-            "{said}"
-        );
-        for form in ["{", "}", "Read", "detail:", "path:", "\""] {
-            assert!(!said.contains(form), "{form}: {said}");
+        // UXR-L2F: the system's words follow the operating system's raw marker as the fixed
+        // vocabulary declares it (`RawSource::Os`, ADR 0070 B.2), in both halves. The slips: an
+        // old marker form again (`OS message`), a Korean half with the English marker.
+        let shown = folder.join("pack.toml").display().to_string();
+        for (language, what, text) in [
+            (Language::English, "manifest read", &said.english),
+            (Language::Korean, "매니페스트를 읽지 못함", &said.korean),
+        ] {
+            let marker = hbs_schema::language::RawSource::Os.word().text(language);
+            let start = format!("{what}: {shown} · {marker}: ");
+            assert!(
+                text.starts_with(&start) && text.len() > start.len(),
+                "{text}"
+            );
+            for form in ["{", "}", "Read", "detail:", "path:", "\""] {
+                assert!(!text.contains(form), "{form}: {text}");
+            }
         }
         std::fs::remove_dir_all(root).unwrap();
     }
