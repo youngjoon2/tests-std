@@ -695,9 +695,6 @@ impl RunPanel {
         let inspection = current.map_or_else(Default::default, |r| {
             crate::inspection::lines(lang, r, &st, self.registry.as_deref())
         });
-        if self.inspection.readings != inspection.readings
-            || self.inspection.unknown_targets != inspection.unknown_targets
-        {}
         self.inspection = inspection;
         // The person line asked now (FX-ASK2), its time left on the model's clock; or, while
         // none is asked, how the last line ended without the person's answer (FX-ASK3).
