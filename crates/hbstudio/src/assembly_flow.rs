@@ -183,6 +183,7 @@ impl Assembly {
     pub fn next_action(&mut self, action: &NextAction, cx: &mut Context<Self>) {
         match action {
             NextAction::PickDutProfile => self.show_finder(FinderKind::Dut, cx),
+            NextAction::PickTarget => self.pick_context(hbs_shell::ContextChoice::Target, cx),
             NextAction::Setting(key) => {
                 self.open_settings_window(cx);
                 let (Some(view), Some(handle)) = (self.settings_view.clone(), self.settings_window)

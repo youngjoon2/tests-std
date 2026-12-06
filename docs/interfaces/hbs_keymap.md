@@ -419,7 +419,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | `shell.menu.toggle` | `Shell` | 자유 | 앱 메뉴 열기·닫기(같은 절) | `ShellAction::OpenMenu` |
 | `shell.palette.toggle` | `Shell` | 자유 | 명령 팔레트를 열고, 떠 있으면 닫는다(46.8) | `ShellAction::TogglePalette` |
 | `shell.safety.make_safe` | `Shell`, `Settings` | 키 없음. 잠긴 묶음(6절) | 안전 상태로. 조합 중에도 돈다 | `ShellAction::MakeSafe` |
-| `hbstudio.debug.start_or_continue` | `Shell` | 확인이 뒤따름 | 디버그 시작 또는 계속(계약 변경 UXR-C2, 12.5절). `shell.debug.continue`가 걸을 것(진행 중인 실행, 결과 패널 포커스의 기록, 패널이 지닌 계획 재생)이 있으면 그 명령을, 없으면 `hbstudio.debug.start`를 명령의 길(5.1절)로 돌린다. 스스로는 아무것도 시작하지 않는다. 시작할 수 있는 동작이라 정책은 `hbstudio.debug.start`의 것이다(5.2절) | 새 동작(구현 꾸러미) |
+| `hbstudio.debug.start_or_continue` | `Shell` | 확인이 뒤따름 | 디버그 시작 또는 계속(계약 변경 UXR-C2, 12.5절). `shell.debug.continue`가 걸을 것(진행 중인 실행, 결과 패널 포커스의 기록, 패널이 지닌 계획 재생)이 있으면 그 명령을, 없으면 `hbstudio.debug.start`를 명령의 길(5.1절)로 돌린다. 스스로는 아무것도 시작하지 않는다. 시작할 수 있는 동작이라 정책은 `hbstudio.debug.start`의 것이다(5.2절) | `hbs_shell::DEBUG_START_OR_CONTINUE`. 길은 조립이 `Registry::add_key_route`로 준다(꾸러미 UXR-RUN) |
 | `settings.search.focus` | `Settings` | 자유 | 설정 창의 검색 칸으로 포커스([hbs_view_settings.md](hbs_view_settings.md) 49.9) | `SettingsAction::FocusSearch` |
 | `settings.window.close` | `Settings` | 자유 | 설정 창을 닫는다(같은 절). 창을 닫는 일이고 장비에 닿지 않는다 | `SettingsAction::Close` |
 | `review.accept_current` | `Review` | 자유 | 지금 조각을 수락한다. 수락은 프로젝트 파일만 바꾸고, 전원을 넣거나 설정값을 올리는 줄은 다음 실행 전에 실행 전 확인을 거친다(`quality-rules.md` ST-2의 수락 기록, [hbs_runs.md](hbs_runs.md)의 `keep_reviews_in`, ADR 0021) | `hbs_review::AcceptCurrent` |
@@ -548,7 +548,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | `ctrl--` | `shell.zoom.out` | `Shell`, `Settings` | `ZOOM_KEYS` |
 | `ctrl-0` | `shell.zoom.reset` | `Shell`, `Settings` | `ZOOM_KEYS` |
 | `ctrl-alt-v` | `hbstudio.test.switch-format` | `Shell` | `TEST_FORMAT_KEY`(`CommandKey::SwitchTestFormat`) |
-| `f5` | `hbstudio.debug.start_or_continue` | `Shell` | 계약 변경 UXR-C2(12.5절). 그 전에는 `shell.debug.continue`(`DEBUG_COMMANDS`) |
+| `f5` | `hbstudio.debug.start_or_continue` | `Shell` | `DEBUG_COMMANDS` 첫 줄의 키(꾸러미 UXR-RUN). 그 전에는 `shell.debug.continue` |
 | `f6` | `shell.debug.pause` | `Shell` | `DEBUG_COMMANDS` |
 | `f9` | `shell.debug.breakpoint` | `Shell` | `DEBUG_COMMANDS` |
 | `f10` | `shell.debug.over` | `Shell` | `DEBUG_COMMANDS` |
@@ -572,7 +572,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | 언어 도움의 4줄 | `editor.completions.show`, `editor.quick_fixes.show`, `editor.diagnostic.next`, `editor.diagnostic.previous` | `Editor` | `LANGUAGE_KEYMAP`(28.6 표 2) |
 | `shift-f10`, `menu` | `editor.context_menu.open` | `Editor` | `CONTEXT_MENU_KEYMAP`(28.18) |
 | `ctrl-k ctrl-c` | `editor.toggle_comment` | `Editor` | 새 chord(12.4절) |
-| 12.5절의 스물세 줄 | 12.5절의 id | `Shell` | 계약 변경 UXR-C2의 새 묶음 |
+| 12.5절의 스물세 줄 | 12.5절의 id | `Shell` | `hbstudio`의 `WAVE2_DEFAULTS`(꾸러미 UXR-RUN) |
 
 - 앱 묶음의 줄(편집기 밖)은 KEY-C 때 39줄이었다. 잠긴 `ctrl-shift-f12`를 빼고 chord 둘을 더하면 40줄이고, 확대의 넷이 두 문맥이라 묶음은 44개다. 편집기 쪽은 81줄에 chord 하나다. 계약 변경 UXR-C2의 스물세 줄을 더하면 앱 묶음은 63줄, 묶음 67개다. 편집기 쪽은 그대로다.
 - 편집기 표의 줄과 동작 id의 짝은 12.1절의 "지금" 칸이다(`EDITOR_KEYMAP`의 `("left", A::Move(M::Left))`는 `left` → `editor.move.left`). 한 동작에 키가 여럿인 줄(`backspace`과 `shift-backspace` → `editor.delete.backward`)은 묶음 여럿이다.

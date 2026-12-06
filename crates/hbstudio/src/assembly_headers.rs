@@ -40,7 +40,15 @@ fn run_action(entry: MenuEntry, state: Option<&hbs_view_run::ActionState>) -> Op
 }
 
 pub(super) fn run(parts: &WindowParts, cx: &mut App) -> PanelHeader {
-    let header = panel_tools(&parts.run, hbs_view_run::RunPanel::header_tools, cx);
+    // The direct start's entries (package UXR-RUN, fix round 1): a narrow head hides its
+    // buttons first. `디버그 시작` is the Debug menu's row the More menu shares (`header_menu`);
+    // `디버그 없이 실행` is the Run menu's, listed here. The shell judges both when the menu
+    // opens: off with the same reason as their keys, menus and buttons.
+    let header =
+        panel_tools(&parts.run, hbs_view_run::RunPanel::header_tools, cx).more_commands(&[(
+            UiPhrase::new("Run without debugging", "디버그 없이 실행"),
+            super::super::direct::RUN_WITHOUT_DEBUGGING,
+        )]);
     let Some(panel) = parts.run.borrow().clone() else {
         return header;
     };

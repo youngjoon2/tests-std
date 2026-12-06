@@ -128,6 +128,22 @@ impl NoticeLog {
         self.notices.push_back((notice, false));
     }
 
+    /// [`NoticeLog::push`], but the same notice again while the newest one is it and is not
+    /// seen yet is not kept again (contract change UXR-C2, `ux.md` 2.1.2, [출발점]): a key whose
+    /// command cannot run, pressed again and again, does not fill the log with one text. Other
+    /// notices (a refused safety press among them) are each kept. `false`: not kept again.
+    pub fn push_unless_newest(&mut self, notice: Notice) -> bool {
+        if self
+            .notices
+            .back()
+            .is_some_and(|(newest, seen)| !seen && *newest == notice)
+        {
+            return false;
+        }
+        self.push(notice);
+        true
+    }
+
     /// How many notices the log keeps.
     pub fn len(&self) -> usize {
         self.notices.len()

@@ -82,6 +82,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 1
         + 22 // UIX menu commands, including View CSV, three zoom actions and two Bench commands.
         + 2 // UXR-FLOW: `보기: 알림 목록` and `도움말: 설명서`.
+        // UXR-RUN: `디버그: 디버그 시작`, `실행: 디버그 없이 실행` and `디버그: 계획 재생`.
+        + 3
         + hbstudio::KEYMAP_COMMANDS.len() // The key commands of KEY-G1 (`hbstudio.md` KEY-C 4).
         + SHELL_COMMANDS.len();
     assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);

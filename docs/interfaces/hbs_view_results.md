@@ -253,3 +253,9 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 
 - **글.** 기록의 세부(`hbs_schema::Detail`: 무장 거부의 이유, 채널 끝의 이유, 첨부의 세부, 수동 조작의 결과 세부, 노드 오류의 원인)는 `<철자> · Engine raw text: <글>` / `<철자> · 엔진 원문: <글>`이다(앞에는 `<철자> · <글>`). 글은 엔진 쪽의 산문(`ux.md` 13.1의 이름 붙은 한계)이고 기록이 지닌 그대로다. 글이 없는 세부는 철자 하나다. 표지는 `hbs_schema::language::RawSource::Engine`에서 읽는다(`words::detail(lang, d)`).
 - **시험.** `tests/results/words.rs`의 `a_rows_engine_detail_carries_the_engine_marker_in_each_language`.
+
+## 꾸러미 UXR-RUN: 이력 행과 실패 훑기 (계약 변경 UXR-C2, ADR 0071의 결정 4)
+
+- **이력 행.** 행의 글은 `{YYYY-MM-DD} {hh:mm} UTC · {테스트 파일} · {원천} · {DUT}`다(`ux.md` 7절). 날짜와 시·분은 머리의 `YYYYMMDDThhmmssZ`에서 읽고, 그 꼴이 아닌 시각은 쓰인 그대로 보인다(다른 시각을 짓지 않는다). 테스트 파일은 머리의 첫 테스트 입력의 파일 이름이고, 테스트 입력이 더 있으면 `외 {n}개` / `and {n} more`가 붙는다. 실행 묶음이면 묶음 파일의 이름이다. 머리가 없으면 `테스트 파일 알 수 없음` / `Unknown test file`이다. 툴팁은 그대로다.
+- **실패 훑기.** `RecordAction::NextFailure`·`PreviousFailure`는 [실패만 보기]가 남기는 다음(이전) 행을 고르고, 그 행에서 Enter와 같이 그 줄로 간다: 그 줄이 지금 문서에 `같음`이나 `옮겨짐`이면 원문의 그 줄, 그 밖에는 행만 고르고 알림이 그 낱말을 말한다. 끝에서 멈춘다(`다음 실패 없음`). 조립은 키(`Alt+F8`, `Shift+Alt+F8`)가 포커스와 상관없이 돌게 하고, 결과 패널을 앞으로 낸다(포커스는 그대로).
+- 남은 것: 좁은 폭에서 파일 이름과 DUT 이름부터 줄이는 행의 꼴(지금은 행 끝부터 줄어든다), 판정 행의 한 줄 뜻과 기대·관측 칸은 이 꾸러미에서 짓지 않았다(보고의 「계약과 다른 점, 남은 것」).

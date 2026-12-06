@@ -14,6 +14,9 @@ use hbs_workspace::SettingKey;
 pub enum NextAction {
     /// The DUT profile finder, the status bar's DUT button's: the person picks one.
     PickDutProfile,
+    /// The target's choice, the status bar's target button's (package UXR-RUN, `ux.md` 7
+    /// 「직행 시작」): the person picks one.
+    PickTarget,
     /// The settings window at one item: its category, its name in the search field.
     Setting(SettingKey),
     /// The tab of a file, opened when it is not open.
@@ -29,6 +32,7 @@ impl NextAction {
             NextAction::PickDutProfile => lang
                 .label("Choose DUT profile…", "DUT 프로필 고르기…")
                 .to_owned(),
+            NextAction::PickTarget => lang.label("Choose target…", "대상 고르기…").to_owned(),
             NextAction::Setting(key) => {
                 let name = hbs_view_settings::settings_item(*key).label_in(lang);
                 hbs_ui::ui_format!(lang, "Open setting · {name}", "설정 열기 · {name}")

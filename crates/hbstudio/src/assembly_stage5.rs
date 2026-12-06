@@ -158,15 +158,31 @@ impl crate::notices::NoticeError for StageFailure {
 }
 
 /// What the debug keys walk now (FX-REPLAY; judgment 3 of its brief): a run in progress, else
-/// the record the results panel walks while it has the focus, else the run panel's plan replay,
-/// else a new plan replay of the active test document.
+/// the record the results panel walks while it has the focus, else the run panel's plan replay.
+/// A debug key opens no new plan replay (contract change UXR-C2, `ux.md` 7.1): only
+/// `디버그: 계획 재생` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Walker {
     Run,
     Record,
     Replay,
-    NewReplay,
     Nothing,
+}
+
+/// The command F5's action runs now (contract change UXR-C2, `ux.md` 7.1 「F5」): `디버그: 계속`
+/// while there is something to walk (a run in progress, the focused results panel's record, the
+/// run panel's plan replay), else `디버그: 디버그 시작`. A run in progress that is not halted is
+/// walked: F5 then says Continue's reason and starts nothing.
+pub(super) fn start_or_continue(
+    context: &CommandContext,
+    models: &Models,
+    parts: &WindowParts,
+    cx: &App,
+) -> gpui::SharedString {
+    match walker(context, models, parts, cx) {
+        Walker::Nothing => super::direct::DEBUG_START.into(),
+        Walker::Run | Walker::Record | Walker::Replay => hbs_shell::DEBUG_COMMANDS[0].1.into(),
+    }
 }
 
 fn walker(context: &CommandContext, models: &Models, parts: &WindowParts, cx: &App) -> Walker {
@@ -190,13 +206,6 @@ fn walker(context: &CommandContext, models: &Models, parts: &WindowParts, cx: &A
         .is_some_and(|panel| panel.read(cx).replay().is_some())
     {
         return Walker::Replay;
-    }
-    if context
-        .active_tab
-        .as_ref()
-        .is_some_and(|tab| matches!(parts.tab_kind(tab), Some(TabViews::Script)))
-    {
-        return Walker::NewReplay;
     }
     Walker::Nothing
 }
@@ -319,10 +328,6 @@ pub(super) fn availability(
             None => Availability::Unavailable(fixed.pending.clone()),
         });
     }
-    // A debug key on a test document opens its plan replay; there is nothing to pause in one.
-    if walking == Walker::NewReplay && command != D::Pause {
-        return Some(Availability::Available);
-    }
     Some(
         if walking == Walker::Run
             && models
@@ -418,7 +423,6 @@ impl Assembly {
                     v.update(cx, |v, cx| v.replay_command(cmd, cx))
                         .map_err(StageFailure::Run)
                 }),
-                Walker::NewReplay => self.open_plan_replay(context.active_tab.as_ref(), cx),
                 Walker::Run | Walker::Nothing => {
                     self.run_panel().ok_or(StageFailure::NoRun).and_then(|v| {
                         v.update(cx, |v, cx| v.debug_command(cmd, cx))
@@ -439,7 +443,7 @@ impl Assembly {
     /// breakpoints its documents resolve to against that plan (the same as a debug run's,
     /// `BreakpointBasis`). No engine starts. The plan and the replay's index are made on the
     /// background executor; the run panel then holds the replay at its first place.
-    fn open_plan_replay(
+    pub(super) fn open_plan_replay(
         &mut self,
         tab: Option<&hbs_shell::TabId>,
         cx: &mut Context<Self>,

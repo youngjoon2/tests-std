@@ -96,6 +96,10 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
         (
             "실행",
             &[
+                (
+                    "디버그 없이 실행",
+                    Command("hbstudio.run.start_without_debugging"),
+                ),
                 ("실행 시작…", Command("shell.run.start")),
                 (
                     "시뮬레이션 실행 시작…",
@@ -113,6 +117,8 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
         (
             "디버그",
             &[
+                ("디버그 시작", Command("hbstudio.debug.start")),
+                ("계획 재생", Command("hbstudio.debug.plan_replay")),
                 ("계속", Command("shell.debug.continue")),
                 ("일시 정지", Command("shell.debug.pause")),
                 ("Step Over", Command("shell.debug.over")),

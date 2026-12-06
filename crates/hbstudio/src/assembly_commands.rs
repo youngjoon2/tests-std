@@ -153,6 +153,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(newprj::COMMANDS_NEWPRJ)
         .chain(wave3::COMMANDS_WAVE3)
         .chain(super::stage5::commands())
+        // Package UXR-RUN: the direct start and the plan replay by its own name.
+        .chain(super::direct::COMMANDS)
         .chain(brk::COMMANDS_BRK)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)
@@ -221,6 +223,9 @@ impl Assembly {
         }
         if matches!(id, super::assist::CONVERSATION | super::assist::REVIEW) {
             self.show_assist(id, window, cx);
+            return;
+        }
+        if self.direct_command(id, context, window, cx) {
             return;
         }
         if self.stage5_command(id, context, window, cx) {
@@ -369,6 +374,16 @@ impl Assembly {
             let done = self
                 .results_view()
                 .map(|view| view.update(cx, |v, cx| v.perform(action, cx)));
+            // The failure keys work wherever the focus is (contract change UXR-C2, `ux.md` 7
+            // 「판정 행과 실패 훑기」): the results come forward, the focus stays.
+            if matches!(
+                action,
+                hbs_view_results::RecordAction::NextFailure
+                    | hbs_view_results::RecordAction::PreviousFailure
+            ) && matches!(done, Some(Ok(())))
+            {
+                self.bring_results_forward(cx);
+            }
             if let Some(Err(error)) = done {
                 let title = command_titles()
                     .find(|(command, _)| *command == id)

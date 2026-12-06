@@ -215,6 +215,30 @@ impl Assembly {
                 ShellNotice::RenderFailed(text) => {
                     this.notice(NoticeLevel::Error, text.clone(), cx)
                 }
+                // A key whose command cannot run now says why, in the form of a menu's refusal
+                // (contract change UXR-C2, `ux.md` 2.1.2).
+                // The reason's next action, when it has one, is the notice list's button.
+                ShellNotice::KeyRefused { titles, error } => {
+                    let [english, korean] = titles.clone();
+                    let error = error.clone();
+                    let action = match &error {
+                        hbs_shell::ShellError::Unavailable { id, .. } => {
+                            this.direct_next_action(id, cx)
+                        }
+                        _ => None,
+                    };
+                    this.key_notice(
+                        |lang| {
+                            crate::text::menu_refused_text_in(
+                                lang,
+                                lang.select(english.as_ref(), korean.as_ref()),
+                                &error,
+                            )
+                        },
+                        action,
+                        cx,
+                    )
+                }
             }),
         ];
         if let Some(welcome) = self.welcome_view() {
@@ -296,6 +320,51 @@ impl Assembly {
             );
         }
 
+        // [실행] and [디버그] of the run panel's head run their commands as the keys do, through
+        // the shell's check; the panel asks the same check for their reasons (package UXR-RUN).
+        if let Some(panel) = self.run_panel() {
+            subscriptions.push(cx.subscribe(
+                &panel,
+                |this, _, entry: &hbs_view_run::StartEntry, cx| {
+                    let id = if entry.debug {
+                        super::direct::DEBUG_START
+                    } else {
+                        super::direct::RUN_WITHOUT_DEBUGGING
+                    };
+                    this.run_entry(id, cx);
+                },
+            ));
+            let assembly = cx.weak_entity();
+            panel.update(cx, |panel, cx| {
+                panel.set_start_reason(
+                    std::rc::Rc::new(move |debug, lang, cx| {
+                        let id = if debug {
+                            super::direct::DEBUG_START
+                        } else {
+                            super::direct::RUN_WITHOUT_DEBUGGING
+                        };
+                        // Without the shell nothing can be judged yet: off, searching.
+                        let searching = || Some(lang.label("Searching", "찾는 중").into());
+                        let Some(assembly) = assembly.upgrade() else {
+                            return searching();
+                        };
+                        let Some(shell) = assembly.read(cx).shell.clone() else {
+                            return searching();
+                        };
+                        let reason = shell.read(cx).command_refusal(id, lang, cx)?;
+                        Some(
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Unavailable ({reason})",
+                                "쓸 수 없음({reason})"
+                            )
+                            .into(),
+                        )
+                    }),
+                    cx,
+                )
+            });
+        }
         if let Some(panel) = self.run_panel() {
             subscriptions.push(cx.subscribe(&panel, |this, _, event, cx| match event {
                 hbs_view_run::RunPanelEvent::Settings => {

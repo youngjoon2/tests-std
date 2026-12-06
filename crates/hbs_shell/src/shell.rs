@@ -340,6 +340,8 @@ pub struct Shell {
     history: Vec<CenterItem>,
     layer: Option<Layer>,
     commands: Vec<Command>,
+    /// The key actions that run a registrant's command of the moment (`Registry::add_key_route`).
+    pub(crate) key_routes: Vec<(SharedString, crate::registry::KeyRoute)>,
     /// The close of the window that waits for the saves of a `모두 저장` (contract 48). It is
     /// not a layer: the keys and the palette work while it waits.
     pending_close: Option<PendingClose>,
@@ -444,6 +446,7 @@ impl Shell {
             });
         }
         let commands = registry.commands;
+        let key_routes = registry.key_routes;
         let [en, ko] = ["Menu", "메뉴"];
         let menu = cx.new(|cx| {
             Menu::new(ko, Vec::new(), appearance.clone(), 0, cx)
@@ -516,6 +519,7 @@ impl Shell {
             history: Vec::new(),
             layer: None,
             commands,
+            key_routes,
             pending_close: None,
             connected_bench: None,
             bench_status: None,

@@ -1874,6 +1874,7 @@ impl RunSettingsView {
             // A bench run is in real time: the switch is a simulation's.
             real_time: self.frame.real_time && !bench,
             mode: self.frame.debug.then_some(self.frame.pause_on_failure),
+            direct: false,
         };
         self.launch.update(cx, |l, cx| l.confirm(choice, cx))
     }

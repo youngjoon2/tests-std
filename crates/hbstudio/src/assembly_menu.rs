@@ -1,5 +1,5 @@
 //! The title bar's menus. Every command row dispatches through the palette's registration.
-use super::{Assembly, assist, author, commands, stage5, test_file};
+use super::{Assembly, assist, author, commands, direct, stage5, test_file};
 use gpui::{Context, WeakEntity, Window};
 use hbs_shell::{CommandContext, RegistrationError, Registry};
 use hbs_ui::{UiPhrase, editor::EditorAction};
@@ -222,6 +222,10 @@ pub const MENU: [MenuSection; 7] = [
         UiPhrase::new("Run", "실행"),
         &[
             (
+                UiPhrase::new("Run without debugging", "디버그 없이 실행"),
+                MenuTarget::Command(direct::RUN_WITHOUT_DEBUGGING),
+            ),
+            (
                 UiPhrase::new("Start run…", "실행 시작…"),
                 MenuTarget::Command(hbs_shell::RUN_START),
             ),
@@ -262,6 +266,14 @@ pub const MENU: [MenuSection; 7] = [
     (
         UiPhrase::new("Debug", "디버그"),
         &[
+            (
+                UiPhrase::new("Start debugging", "디버그 시작"),
+                MenuTarget::Command(direct::DEBUG_START),
+            ),
+            (
+                UiPhrase::new("Plan replay", "계획 재생"),
+                MenuTarget::Command(direct::PLAN_REPLAY),
+            ),
             (
                 UiPhrase::new("Continue", "계속"),
                 MenuTarget::Command(hbs_shell::DEBUG_COMMANDS[0].1),
@@ -502,6 +514,7 @@ fn ends_section(target: MenuTarget) -> bool {
                     | hbs_shell::RUN_STOP
                     | crate::COMMAND_PICK_DUT
                     | crate::COMMAND_BENCH_ARM
+                    | direct::PLAN_REPLAY
             ) || id == hbs_shell::DEBUG_COMMANDS[5].1
         }
     }

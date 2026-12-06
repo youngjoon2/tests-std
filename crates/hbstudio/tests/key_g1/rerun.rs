@@ -159,8 +159,17 @@ async fn a_bench_rerun_asks_the_person_and_escape_starts_nothing(cx: &mut TestAp
     assert_eq!(overlay(&o), None);
     assert_eq!(starts(&o), 1, "[취소] starts nothing");
 
-    // The run panel's button (review F4), then [시작]: one start, the person's.
+    // The run panel's button (review F4), then [시작]: one start, the person's. The run panel is
+    // brought forward first: a run that did not end cleanly brought the results forward
+    // (package UXR-RUN, contract change UXR-C2).
+    let shell = crate::start::shell(&o.h);
     let mut main = o.h.main_window();
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel(hbstudio::PANEL_RUN, false, w, cx)
+        })
+    })
+    .unwrap_or_else(|e| panic!("showing the run panel: {e:?}"));
     main.draw();
     let bounds = main
         .cx

@@ -512,6 +512,25 @@ impl Assembly {
         if current.phase == Phase::Ended {
             self.sync_history(true, cx);
             self.show_ended_record(current, cx);
+            // Contract change UXR-C2 (`ux.md` 7 「실행이 끝난 뒤」): a run watched to an unclean end
+            // brings the results forward, the focus where it is; a clean end changes no panel.
+            // A series ends once, after its last run.
+            let unclean = |run: &hbs_runs::RunView| {
+                run.outcome
+                    .as_deref()
+                    .is_some_and(hbs_view_run::ended_unclean)
+            };
+            let forward = match s.series.as_deref().filter(|_| current.in_series) {
+                Some(series) => {
+                    let last =
+                        series.stopped.is_some() || series.ended.len() >= series.profiles.len();
+                    last && series.ended.iter().any(|run| unclean(run))
+                }
+                None => unclean(current),
+            };
+            if previous.is_some_and(|(id, _)| id == current.id) && forward {
+                self.bring_results_forward(cx);
+            }
             // A run seen before its end ended: the taskbar of an inactive window flashes
             // (ADR 0070 A.3, package UXR-FLOW).
             if previous.is_some_and(|(id, _)| id == current.id) {
@@ -580,6 +599,18 @@ impl Assembly {
                     window.focus(&view.read(cx).focus_handle(cx), cx);
                 }
                 Ok::<_, hbs_shell::ShellError>(())
+            })
+        });
+        if let Some(Err(e)) = result {
+            self.error_notice(NoticeLevel::Warning, &e, cx);
+        }
+    }
+    /// The results panel in front of its region, the region opened when it is closed; the
+    /// focus stays where it is (contract change UXR-C2). A refusal is a notice.
+    pub(super) fn bring_results_forward(&mut self, cx: &mut Context<Self>) {
+        let result = self.in_main_window(cx, |shell, window, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel(crate::PANEL_RESULTS, false, window, cx)
             })
         });
         if let Some(Err(e)) = result {

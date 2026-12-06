@@ -500,6 +500,10 @@ fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestA
         let rows = &frame.history_rows;
         assert_eq!(rows.len(), 3);
         let source = lang.label("Simulation", "시뮬레이션");
+        // Package UXR-RUN (contract change UXR-C2, `ux.md` 7): the date and the test file of
+        // each record's header (`examples/uix/record-headers`) are in the row.
+        let files = ["rails.hbt", "*", "two.hbt"];
+        let dates = ["2026-01-01", "2026-01-01", "2026-01-02"];
         for ((index, row), (time, dut, chip, utc)) in rows.iter().enumerate().zip([
             (
                 "00:00",
@@ -520,7 +524,10 @@ fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestA
                 "20260102T160500Z",
             ),
         ]) {
-            let label = format!("{time} UTC · {source} · {dut}");
+            let label = format!(
+                "{} {time} UTC · {} · {source} · {dut}",
+                dates[index], files[index]
+            );
             assert_eq!(row.label.as_deref(), Some(label.as_str()));
             assert_eq!(row.detail.as_deref(), Some(chip));
             assert_eq!(row.selected, index == 0);

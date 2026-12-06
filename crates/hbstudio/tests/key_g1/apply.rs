@@ -86,8 +86,8 @@ fn with_no_key_file_the_keys_are_those_before_and_the_three_chords(cx: &mut Test
     let extra: Vec<_> = got.iter().filter(|b| !expected.contains(b)).collect();
     assert_eq!(
         got.len(),
-        44 + 82 + 2,
-        "44 app bindings, the editor's 82 (its chord among them), the locked two: {extra:?}"
+        44 + 23 + 82 + 2,
+        "44 app bindings, the 23 of contract change UXR-C2, the editor's 82 (its chord among          them), the locked two: {extra:?}"
     );
     let key = |b: &(Vec<gpui::Keystroke>, String, String)| format!("{:?}", b);
     got.sort_by_key(key);

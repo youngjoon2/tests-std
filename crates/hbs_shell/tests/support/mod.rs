@@ -424,7 +424,7 @@ pub fn bind_shell_keys(cx: &mut App) {
     let debugger: Vec<&str> = hbs_shell::DEBUG_COMMANDS
         .iter()
         .map(|(_, command, _)| *command)
-        .chain([SWITCH_COMMAND])
+        .chain([SWITCH_COMMAND, hbs_shell::DEBUG_START_OR_CONTINUE])
         .collect();
     let mut bindings: Vec<gpui::KeyBinding> =
         hbs_shell::default_decls(&id(REVIEW_COMMAND), &id(SWITCH_COMMAND))

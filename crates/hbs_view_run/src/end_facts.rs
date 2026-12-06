@@ -133,6 +133,26 @@ fn end_row(
     format!("{word} · {at}").into()
 }
 
+/// Whether the run `outcome` ended not cleanly (contract change UXR-C2, `ux.md` 7 「실행이 끝난
+/// 뒤」): an end other than finishing, a record that cannot be read or is incomplete, a verdict
+/// `실패`, `판정 불가`, `오류` or `중단`, or an end fact the panel shows. The host then brings the
+/// results forward; after a clean end it changes no panel.
+pub fn ended_unclean(outcome: &RunOutcome) -> bool {
+    use hbs_schema::VerdictKind as K;
+    let Ok(record) = &outcome.results else {
+        return true;
+    };
+    if !matches!(outcome.cause, hbs_runs::EndCause::Finished) || !record.result().complete {
+        return true;
+    }
+    let counts =
+        hbs_runs::verdict_counts_in(hbs_schema::language::Language::English, record.result());
+    counts
+        .iter()
+        .any(|c| matches!(c.kind, K::Fail | K::Inconclusive | K::Error | K::Aborted))
+        || !lines(hbs_ui::UiLanguage::English, outcome).is_empty()
+}
+
 /// The verdicts of a finished run's tests counted, the line under its status (FX-RES, judgment
 /// 97 1; FR-UXB-33): `판정 · 통과 2 · 실패 1 · 중단(정지) 1`, each verdict of ux 3 with its reason
 /// and how many tests have it, a verdict no test has left out; ` · 기록 미완` when the record

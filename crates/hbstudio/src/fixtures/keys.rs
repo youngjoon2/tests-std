@@ -1,10 +1,10 @@
 //! The hand copy of the key tables of contract change KEY-C (package KEY-G1; judgment J144 F5),
-//! written from `docs/interfaces/hbs_keymap.md` 12.2 (the command key policies) and 12.3 (the
-//! default table outside the editor's tables), never from the code under test. The tests
-//! compare the assembly's catalog with it.
+//! written from `docs/interfaces/hbs_keymap.md` 12.2 (the command key policies), 12.3 (the
+//! default table outside the editor's tables) and 12.5 (contract change UXR-C2, package
+//! UXR-RUN), never from the code under test. The tests compare the assembly's catalog with it.
 
-/// The commands of 12.2 by policy, in the order of its tables.
-pub const CONFIRMATION_FOLLOWS: [&str; 7] = [
+/// The commands of 12.2 and 12.5 by policy, in the order of their tables.
+pub const CONFIRMATION_FOLLOWS: [&str; 12] = [
     "shell.run.start",
     "hbstudio.run.bench_setup",
     "shell.run.rerun",
@@ -12,6 +12,12 @@ pub const CONFIRMATION_FOLLOWS: [&str; 7] = [
     "hbstudio.bench.arm",
     "hbstudio.results.remove",
     "hbstudio.breakpoints.remove_all",
+    // 12.5
+    "hbstudio.debug.start",
+    "hbstudio.run.start_without_debugging",
+    "hbstudio.run.test_at_cursor",
+    "hbstudio.debug.test_at_cursor",
+    "hbstudio.run.rerun_failed",
 ];
 
 /// The commands of 12.2 whose policy is `no-key`.
@@ -23,8 +29,8 @@ pub const NO_KEY: [&str; 3] = [
 
 /// The commands of 12.2 whose policy is `free`, group by group (views and moves 32, zoom 3,
 /// record walks 11, files 18, scenario 1, conversation 2, breakpoint 1, editor 12, choosing 3,
-/// run 1, stop 1, debugger 6, bench 5, keys 3).
-pub const FREE: [&str; 100] = [
+/// run 1, stop 1, debugger 6, bench 5, keys 3), then the eighteen of 12.5.
+pub const FREE: [&str; 118] = [
     "hbstudio.show.explorer",
     "hbstudio.show.outline",
     "hbstudio.show.command",
@@ -126,11 +132,59 @@ pub const FREE: [&str; 100] = [
     "hbstudio.keymap.open",
     "hbstudio.keymap.open_file",
     "hbstudio.keymap.reload",
+    // 12.5
+    "hbstudio.debug.plan_replay",
+    "hbstudio.area.maximize",
+    "hbstudio.panel.move_left",
+    "hbstudio.panel.move_right",
+    "hbstudio.panel.move_bottom",
+    "hbstudio.show.search",
+    "hbstudio.editor.go_to_declaration",
+    "hbstudio.editor.find_references",
+    "hbstudio.project.find",
+    "hbstudio.editor.go_to_line",
+    "hbstudio.project.go_to_test",
+    "hbstudio.view.back",
+    "hbstudio.view.forward",
+    "shell.tab.switcher",
+    "shell.tab.switcher_back",
+    "hbstudio.tab.reopen_closed",
+    "shell.tab.close_others",
+    "hbstudio.file.reload",
+];
+
+/// The commands of 12.5 that the wave's later packages register (groups B, C, E: `ux.md` 7.1
+/// 「물결 2의 기본 묶음」): the catalog declares them and their keys are bound, and until their
+/// package registers them the palette has no row of them and their keys run nothing.
+pub const NOT_YET_REGISTERED: [&str; 20] = [
+    "hbstudio.run.test_at_cursor",
+    "hbstudio.debug.test_at_cursor",
+    "hbstudio.run.rerun_failed",
+    "hbstudio.area.maximize",
+    "hbstudio.panel.move_left",
+    "hbstudio.panel.move_right",
+    "hbstudio.panel.move_bottom",
+    "hbstudio.show.search",
+    "hbstudio.editor.go_to_declaration",
+    "hbstudio.editor.find_references",
+    "hbstudio.project.find",
+    "hbstudio.editor.go_to_line",
+    "hbstudio.project.go_to_test",
+    "hbstudio.view.back",
+    "hbstudio.view.forward",
+    "shell.tab.switcher",
+    "shell.tab.switcher_back",
+    "hbstudio.tab.reopen_closed",
+    "shell.tab.close_others",
+    "hbstudio.file.reload",
 ];
 
 /// The commands of 12.2 that show another action's key, with that action ("보이는 키").
-pub const SHOWS_KEY_OF: [(&str, &str); 13] = [
+pub const SHOWS_KEY_OF: [(&str, &str); 15] = [
     ("hbstudio.bench.safe", "shell.safety.make_safe"),
+    // 12.5: the start and Continue show the key of F5's action.
+    ("hbstudio.debug.start", "hbstudio.debug.start_or_continue"),
+    ("shell.debug.continue", "hbstudio.debug.start_or_continue"),
     ("hbstudio.show.palette", "shell.palette.toggle"),
     ("hbstudio.editor.find", "editor.find.open"),
     ("hbstudio.editor.replace", "editor.find.open_replace"),
@@ -153,8 +207,9 @@ pub const SHOWS_KEY_OF: [(&str, &str); 13] = [
 
 /// The default bindings of 12.3 outside the editor's tables, in its order, each as
 /// `(keys, action, context, fixed)`: the 40 rows of the app with a row of two contexts written
-/// twice (44 bindings), and the editor's chord. The locked binding is no row (`hbs_keymap.md` 6).
-pub const DEFAULTS: [(&str, &str, &str, bool); 45] = [
+/// twice (44 bindings), the editor's chord, then the 23 new rows of 12.5 (`f5`'s changed row is
+/// in its place). The locked binding is no row (`hbs_keymap.md` 6).
+pub const DEFAULTS: [(&str, &str, &str, bool); 68] = [
     ("ctrl-alt-right", "shell.region.next", "Shell", false),
     ("ctrl-alt-left", "shell.region.previous", "Shell", false),
     ("ctrl-alt-m", "shell.menu.toggle", "Shell", false),
@@ -181,7 +236,7 @@ pub const DEFAULTS: [(&str, &str, &str, bool); 45] = [
     ("ctrl-0", "shell.zoom.reset", "Shell", false),
     ("ctrl-0", "shell.zoom.reset", "Settings", false),
     ("ctrl-alt-v", "hbstudio.test.switch-format", "Shell", false),
-    ("f5", "shell.debug.continue", "Shell", false),
+    ("f5", "hbstudio.debug.start_or_continue", "Shell", false),
     ("f6", "shell.debug.pause", "Shell", false),
     ("f9", "shell.debug.breakpoint", "Shell", false),
     ("f10", "shell.debug.over", "Shell", false),
@@ -215,15 +270,60 @@ pub const DEFAULTS: [(&str, &str, &str, bool); 45] = [
     ("escape", "settings.window.close", "Settings", false),
     ("ctrl-w", "settings.window.close", "Settings", false),
     ("ctrl-k ctrl-c", "editor.toggle_comment", "Editor", false),
+    // 12.5
+    (
+        "ctrl-f5",
+        "hbstudio.run.start_without_debugging",
+        "Shell",
+        false,
+    ),
+    ("ctrl-b", "hbstudio.area.left", "Shell", false),
+    ("ctrl-j", "hbstudio.area.bottom", "Shell", false),
+    ("ctrl-alt-b", "hbstudio.area.right", "Shell", false),
+    ("shift-escape", "hbstudio.area.maximize", "Shell", false),
+    ("ctrl-shift-e", "hbstudio.show.explorer", "Shell", false),
+    ("ctrl-shift-b", "hbstudio.show.outline", "Shell", false),
+    ("ctrl-shift-d", "hbstudio.show.run", "Shell", false),
+    ("ctrl-shift-x", "hbstudio.panel.packs", "Shell", false),
+    (
+        "ctrl-shift-/",
+        "hbstudio.panel.conversation",
+        "Shell",
+        false,
+    ),
+    ("f12", "hbstudio.editor.go_to_declaration", "Shell", false),
+    (
+        "shift-alt-f12",
+        "hbstudio.editor.find_references",
+        "Shell",
+        false,
+    ),
+    ("ctrl-shift-f", "hbstudio.project.find", "Shell", false),
+    ("ctrl-g", "hbstudio.editor.go_to_line", "Shell", false),
+    ("ctrl-t", "hbstudio.project.go_to_test", "Shell", false),
+    ("alt-left", "hbstudio.view.back", "Shell", false),
+    ("alt-right", "hbstudio.view.forward", "Shell", false),
+    ("ctrl-tab", "shell.tab.switcher", "Shell", false),
+    ("ctrl-shift-tab", "shell.tab.switcher_back", "Shell", false),
+    ("ctrl-shift-t", "hbstudio.tab.reopen_closed", "Shell", false),
+    ("ctrl-shift-alt-t", "shell.tab.close_others", "Shell", false),
+    ("alt-f8", "hbstudio.results.next_failure", "Shell", false),
+    (
+        "shift-alt-f8",
+        "hbstudio.results.previous_failure",
+        "Shell",
+        false,
+    ),
 ];
 
 /// The actions of 12.1 that are no command and not the editor's, with their policy.
-pub const ACTIONS: [(&str, &str); 14] = [
+pub const ACTIONS: [(&str, &str); 15] = [
     ("shell.region.next", "free"),
     ("shell.region.previous", "free"),
     ("shell.menu.toggle", "free"),
     ("shell.palette.toggle", "free"),
     ("shell.safety.make_safe", "no-key"),
+    ("hbstudio.debug.start_or_continue", "confirmation-follows"),
     ("settings.search.focus", "free"),
     ("settings.window.close", "free"),
     ("review.accept_current", "free"),

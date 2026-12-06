@@ -542,6 +542,42 @@ impl Shell {
             .as_ref()
             .and_then(|parts| parts.more.as_ref())
             .map_or_else(Vec::new, |items| items(cx));
+        // The registered commands the header names (package UXR-RUN), judged now as the
+        // palette judges them.
+        let commands = panel
+            .header
+            .as_ref()
+            .map(|parts| parts.commands.clone())
+            .unwrap_or_default();
+        for (label, id) in commands {
+            let entry =
+                hbs_ui::menu::MenuEntry::new(label.korean).with_english(Some(label.english.into()));
+            let entry = match self.command_reason(id, cx) {
+                Some(reason) => {
+                    let [en, ko] =
+                        [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Unavailable ({})",
+                                "쓸 수 없음({})",
+                                reason.text_in(lang)
+                            )
+                        });
+                    // An entry whose reason cannot be made is left out: it is never drawn on
+                    // without its reason (fix round 2).
+                    match entry.disabled_in(en, ko) {
+                        Ok(off) => off,
+                        Err(_) => continue,
+                    }
+                }
+                None => entry,
+            };
+            let target = cx.weak_entity();
+            rows.push(crate::PanelMenuItem::new(entry, move |_, window, cx| {
+                let _ = target.update(cx, |s, cx| s.menu_command(id, window, cx));
+            }));
+        }
+        let panel = &self.panels[region.index()][index];
         if let Some((group, commands)) = panel.menu_group
             && let Some(range) = group_range(self.menu.read(cx), group)
         {
