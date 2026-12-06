@@ -2,7 +2,7 @@
 
 Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `gate.cmd`, `ops\env.cmd`,
 `ops\setup.cmd`, `ops\build-app.cmd` and `ops\package-app.cmd` (section "cmd.exe entries") and the native gate
-`hbs-gate.exe` that `gate.cmd` builds from `crates\hbs_gate` (ADR 0069; section "Gate stages"). PowerShell scripts are ASCII only (5.1
+`hbs-gate.exe` that `gate.cmd` and `gate.ps1` build from `crates\hbs_gate` (ADR 0069; section "Gate stages"). PowerShell scripts are ASCII only (5.1
 reads a UTF-8 file without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both. No try in a `.ps1`
 file here or under `ops\` has more than two catch clauses (5.1 runs a wrong one once it has compiled the function); the gate
 checks that too (section "Gate stages", PowerShell catch clauses).
@@ -20,14 +20,14 @@ The gate and the self-tests need git; they keep their slots and two jobs in any 
 
 | File | What it is |
 |---|---|
-| `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
+| `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace. It builds `hbs-gate.exe` and runs the stages that have moved there first (section "Gate stages") |
 | `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the portable ZIP scripts, the third-party list and its writer, the vendored sources and their script, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the rules of the tree: the build-token rules in the multi-worktree arrangement, cargo as given anywhere else (use it for every ad-hoc cargo command) |
 | `third-party.ps1` | Write the folder `third-party\` anew from `Cargo.lock` and the package sources in `vendor\`, offline: the external packages the product executables link and their license texts (section "Third-party licenses") |
 | `vendor.ps1` | Write the folder `vendor\` and `.cargo\config.toml` anew from `Cargo.lock` and cargo's own copy of the package sources, offline: the sources every build reads, so a clone builds without network (section "Vendored sources") |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
 | `gate.cmd` | The gate from cmd.exe, for a PC whose execution policy refuses PowerShell scripts: `ops\env.cmd`, then `cargo.cmd build -p hbs_gate --locked`, then `hbs-gate.exe` with the arguments of `gate.ps1` (ADR 0069; sections "Gate stages" and "cmd.exe entries") |
-| `..\crates\hbs_gate` | The native gate `hbs-gate.exe`, layer `tool` of the layer policy: the stages of `gate.ps1` move into it one package at a time (E-1 to E-4); until all have, it ends with `[gate] INCOMPLETE (...)` (section "Gate stages") |
+| `..\crates\hbs_gate` | The native gate `hbs-gate.exe`, layer `tool` of the layer policy: the stages of `gate.ps1` move into it one package at a time (E-1 to E-4); since E-1 it runs `inputs`, `toolchain`, `paths` and `format`, and until all have moved it ends with `[gate] INCOMPLETE (...)` (section "Gate stages"). `catch-clauses.ps1` beside its sources is the PowerShell part of the `format` stage that it starts (section "Gate stages", PowerShell catch clauses) |
 | `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release (or, with the argument `dev`, in cargo's dev profile) through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the debugger drivers in their pack templates, the programs of product packs in their packs and the licenses and notices of what the executables carry (section "App folder") |
 | `..\ops\package-app.ps1`, `..\ops\package-app.cmd` | Lay out the app folder of a release build, pack it into `target\dist\hbstudio-<version>.zip` with its SHA-256, and check the ZIP unpacked (section "Portable ZIP") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
@@ -100,7 +100,9 @@ in `hbs_runs`, the `approval` tests of `hbs_view_bench`, and the `hbs_link` modu
 `conformance_judgment` and `conformance_process`). `--all-features` runs what the gate runs.
 
 The last gate line is `[gate] PASS (<mode>: <stages>)` or `[gate] FAIL [<stage>]: <reason>`; the exit code
-is 0 or 1. Details of a failure are the `[gate]   ...` lines just above it. In those lines and in the
+is 0 or 1. When `gate.ps1` cannot prepare the run of `hbs-gate.exe` (the build slot folder, the scanner,
+the policy files, the build of `hbs-gate.exe`), the gate does not start: `[gate.ps1] REFUSED: <reason>;
+the gate did not start.` below that step's messages, exit code 3. Details of a failure are the `[gate]   ...` lines just above it. In those lines and in the
 reason, every character of a banned term (`policy\names.json`) is printed as `?`, so a file whose name
 holds one is shown as a glob that still finds it (`git ls-files 'docs/????????-notes.md'`). The
 self-tests end with `[test-gate] PASS (N passed, 0 failed)` or `[test-gate] FAIL (...)`.
@@ -108,8 +110,9 @@ self-tests end with `[test-gate] PASS (N passed, 0 failed)` or `[test-gate] FAIL
 `gate.cmd` (the native gate `hbs-gate.exe`) takes the same arguments and ends with the same lines,
 and with a third one while stages of `gate.ps1` have not moved to it:
 `[gate] INCOMPLETE (not run here: <stages>)`, exit code 2, never PASS (section "Gate stages",
-"Where each stage runs"). When `ops\env.cmd` refuses or the gate does not build, the gate does not
-start: `[gate.cmd] REFUSED: <reason>` below the messages of that step, exit code 3.
+"Where each stage runs"); since E-1 `(not run here: links, vendor, layers, scans, dependencies,
+clippy, tests)` in both modes. When `ops\env.cmd` refuses or the gate does not build, the gate does
+not start: `[gate.cmd] REFUSED: <reason>` below the messages of that step, exit code 3.
 
 ## Gate stages
 
@@ -117,10 +120,10 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 
 | Stage | Core | Full | Runs in | What |
 |---|---|---|---|---|
-| inputs | yes | yes | `gate.ps1` | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
-| toolchain | yes | yes | `gate.ps1` | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
-| paths | yes | no | `gate.ps1` | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths; a path below `vendor/` needs the scope entry `path vendor/**` itself |
-| format | yes | yes | `gate.ps1` | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder but `vendor/`; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); no try with three or more catch clauses in a `.ps1` file under `tools/` or `ops/`, counted in PowerShell's syntax tree (below); `cargo fmt --all -- --check` |
+| inputs | yes | yes | `hbs-gate.exe` | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
+| toolchain | yes | yes | `hbs-gate.exe` | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
+| paths | yes | no | `hbs-gate.exe` | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths; a path below `vendor/` needs the scope entry `path vendor/**` itself |
+| format | yes | yes | `hbs-gate.exe` | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder but `vendor/`; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); no try with three or more catch clauses in a `.ps1` file under `tools/` or `ops/` (core mode: the changed ones; full mode: every one), counted in PowerShell's syntax tree by `crates\hbs_gate\catch-clauses.ps1` (below); `cargo fmt --all -- --check` |
 | links | changed documents and the links to changed paths | every Markdown file | `gate.ps1` | the relative links of the Markdown files outside `vendor/`: each names a file or folder of the tree (not one below `vendor/`) in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
 | vendor | whole tree | whole tree | `gate.ps1` | `vendor\` and `.cargo\config.toml` against `Cargo.lock`: the package folders, each `.cargo-checksum.json` and the bytes it lists, the configuration text; then, with `cargo metadata` and `cargo tree` reading `vendor\`, which packages keep their sources and which only their manifest (section "Vendored sources") |
 | layers | whole tree | whole tree | `gate.ps1` | the `cargo metadata` of the `vendor` stage against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"), the folder `third-party\` against what `cargo tree` reports from `Cargo.lock` and the package sources (section "Third-party licenses"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
@@ -130,25 +133,77 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | tests | selection | workspace | `gate.ps1` | first builds the executables the tests need (core mode: the bins and examples of the `testBins.map` packages; full mode: every bin, then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
 
 **Where each stage runs** (ADR 0069). The column "Runs in" names the one implementation of each
-stage. The stages move from `gate.ps1` to the native gate `hbs-gate.exe` (`crates\hbs_gate`, built and
-run by `gate.cmd`) one package at a time: E-1 inputs, toolchain, paths and format; E-2 links and
-scans with the Rust token scanner; E-3 vendor, layers and dependencies; E-4 clippy and tests, then
+stage. The stages move from `gate.ps1` to the native gate `hbs-gate.exe` (`crates\hbs_gate`) one
+package at a time, in the order they run (J200): E-1 inputs, toolchain, paths and format; E-2 links,
+vendor, layers and scans with the Rust token scanner; E-3 dependencies and clippy; E-4 tests, then
 `gate.ps1` becomes a thin entry like `gate.cmd` or goes. A package that moves a stage deletes it
-from `gate.ps1`, calls `hbs-gate.exe` there instead, and first shows that the old and the new
-implementation give the same FAIL line (stage and reason) on the same faulty trees; at no commit has
-a stage two implementations. No stage has moved yet: `hbs-gate.exe` reads and checks the arguments
-and the scope file (an error in either is `[gate] FAIL [inputs]: <reason>`, the scope file's errors
-as detail lines above it, as `gate.ps1` words them), then prints
-`[gate] INCOMPLETE (not run here: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)`
-(full mode: without `paths`) and exits with 2. Until E-1 moves `inputs`, the scope file is parsed in
-both places (`Read-ScopeFile` and `crates\hbs_gate\src\scope.rs`): the scaffold's check of its input
-is not the stage, whose git checks still run in `gate.ps1` only. Differences of `hbs-gate.exe` from
-`gate.ps1` until then: parameter names without letter case as in PowerShell and `-Name:value`, but
-no abbreviated name and no value without its name (an unknown argument); `base` only in lowercase,
-as documented below (`gate.ps1` also takes uppercase digits); no `?` for banned terms in the
-details (that comes with the scans, E-2). The PowerShell catch clause rule of `format` needs
-PowerShell's parser: where it applies (a changed `.ps1` under `tools/` or `ops/`) and the PC cannot
-run PowerShell, that stage will fail with that reason (decision 7 of ADR 0069); it is not imitated.
+from `gate.ps1`, calls `hbs-gate.exe` there instead, and shows that the same faulty trees give the
+same FAIL line (stage and reason) through `gate.ps1` and through `gate.cmd`; at no commit has a stage
+two implementations.
+
+- **Both entries run `hbs-gate.exe`.** `gate.cmd` builds it (`cargo.cmd build -p hbs_gate --locked`)
+  and runs it with the arguments as given. `gate.ps1` first prepares what its own stages read (the
+  build slot folder, `lib\RustScan.cs`, `policy\layers.json`, `policy\names.json`; the line
+  `[gate] policy from <tools>; build slots in <folder>`), then builds it from its own repository
+  (`cargo build --manifest-path <repository>\crates\hbs_gate\Cargo.toml --locked
+  --message-format=json` through `lib\tokens.ps1`, so on a build slot; the executable is the one
+  cargo reports) and runs it with its arguments and `-Handoff <file>`. It prints the executable's
+  lines as they come (each stage's `[gate] START <stage>` line too), with banned terms in the
+  failure details and the reason printed as `?` (below); a FAIL there ends the gate with exit 1.
+  When those stages pass, the executable leaves the values the remaining stages read in the handoff
+  file (next item), prints `[gate] HANDED OVER to tools\gate.ps1 (not run here: <stages>)` and ends
+  with exit 4: no verdict, and never 0, so a caller that runs `gate.cmd` or the executable with
+  `-Handoff` does not take it for PASS. Only `gate.ps1` goes on from exit 4 with a whole handoff file
+  (it does not print that line); any other end of the executable but 1 (FAIL) is a FAIL of the
+  stage it last started. `gate.ps1` then runs the rest and prints the PASS line with every stage. A
+  failure before the executable starts is `[gate.ps1] REFUSED` and exit 3 (section "Commands"); a
+  build that cannot start or fails says what the toolchain stage of the executable would have asked
+  for (run `.\ops\env.ps1` first, leave `CARGO_TARGET_DIR` and `RUSTUP_TOOLCHAIN` unset).
+- **Handoff file.** `gate.ps1` names it `target\hbs-gate\handoff-<process id>.txt` of its own
+  repository, deletes it before the run and after reading it. `hbs-gate.exe` writes no other file:
+  `-Handoff` must name a file `handoff-<number>.txt` in the folder `target\hbs-gate\` of the tree it
+  was built from, one that is not there yet (otherwise `FAIL [inputs]`), and it creates it new. UTF-8 records, each ended by a NUL
+  character (a path git prints never holds one): the record's kind, a tab, its value. The first
+  record is `handoff` with the layout's version `1`; then `tree` (the checked tree, a full path), in
+  core mode one `crate` per `crate` entry of the scope file and one `changed` per changed path since
+  the base outside `vendor/` and `changed-vendor` per one below it (ordinal order), then one `file`
+  per file of the tree outside `vendor/` and `vendor-file` per one below it (the tracked and
+  untracked files not ignored by git that exist, in ordinal order), and one `stage` per stage that
+  ran there, in order; the last record is `end` with the number of records before it. `gate.ps1`
+  refuses another first record, an unknown kind, a missing or wrong `end` record (a file not written
+  whole) and stage records other than those of the mode that have moved (core: `inputs`,
+  `toolchain`, `paths`, `format`; full: without `paths`). The writer is
+  `crates\hbs_gate\src\handoff.rs`, the reader `Read-Handoff` in `gate.ps1`.
+- **What hbs-gate.exe starts** (layer `tool`, section "Layer policy"), by argv, each in the tree:
+  `git` (the inputs checks and the tree's files), `cargo --version` (that cargo is on PATH),
+  `rustc -vV`, `cargo fmt --all -- --check` (with `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=0`; it
+  needs no build slot), and for the catch clause rule
+  `powershell.exe -NoProfile -File <its tree>\crates\hbs_gate\catch-clauses.ps1 <paths>`, with no
+  `-ExecutionPolicy`: the PC's policy decides whether the script runs (J123: no way around the
+  policy). Each name is found as Rust's `std::process::Command` finds a program without a path on
+  Windows: the folder of `hbs-gate.exe` (`target\debug\`), the Windows system folders, then the
+  folders of PATH (`gate.ps1` looked in PATH alone; none of these programs lies in the first two).
+- **The PowerShell catch clause rule** needs PowerShell's parser (decision 7 of ADR 0069; J200). In
+  core mode `hbs-gate.exe` gives the script the changed `.ps1` files under `tools/` and `ops/`; with
+  none, PowerShell does not start and the line says that its parser was not needed. Full mode gives
+  it every such file. The script prints one line per problem and a last line with the number of
+  files it read, then exits with 0; any other end (PowerShell not on PATH, a script refused by the
+  execution policy as on a PC whose policy is AllSigned or Restricted, a file it cannot read) fails the
+  stage with the reason, `<paths>: the catch clauses of <n> script(s) are not counted: <why>` as a
+  detail and `...; the catch clause rule needs PowerShell's parser: run the gate on a PC where
+  PowerShell runs scripts (ADR 0069, decision 7)` at the end of the FAIL line. It is not imitated.
+  The script lies beside the crate's sources, a part of the gate that starts it, so the rule is the
+  gate's own tree's also with `-Tree`.
+- **Differences from `gate.ps1` before E-1.** Parameter names of `hbs-gate.exe` without letter case
+  as in PowerShell and `-Name:value`, but no abbreviated name and no value without its name (an
+  unknown argument); `-Handoff` is `gate.ps1`'s. A relative `-Scope` is taken from the current
+  folder (before, `gate.ps1` took it from `-Tree`). `base` only in lowercase, as the scope file's
+  rules say (before, `gate.ps1` also took upper-case digits). `-Tree` that names no folder fails with
+  `-Tree names no folder: <path>` (before, PowerShell's message). The catch clause rule counts the
+  changed scripts only in core mode (before, every script on every run). Through `gate.cmd` the
+  details print banned terms as they are; `gate.ps1` prints them as `?` until the scans move (E-2).
+  The line `[gate] policy from ...; build slots in ...` is `gate.ps1`'s, printed before the build of
+  `hbs-gate.exe`; `hbs-gate.exe` prints `[gate] policy from <its tree>\tools` in `inputs`.
 
 Clippy passes (both `--all-features --locked --message-format=json`; the gate prints every rendered
 diagnostic):
@@ -286,15 +341,17 @@ line says how many reads of files outside their crate it checked and which crate
   under `tools/` or `ops/` (any folder below them, any letter case) has more than two catch clauses;
   where more kinds of exception need their own answer, one clause sorts the exception with `-is` and
   throws again what it does not know (as `Read-HbsSlotFile` does). The stage parses each such script
-  with PowerShell's own parser and counts the clauses of every try in the syntax tree, never in the
+  (core mode: each changed one) with PowerShell's own parser, in PowerShell (`crates\hbs_gate\catch-clauses.ps1`,
+  started by `hbs-gate.exe`; "Where each stage runs" above), and counts the clauses of every try in the syntax tree, never in the
   text: a try inside another try, in a catch block, a function or a script block is a try of its own,
   and the words of a try in comments, strings and arguments are none. Each try over the limit is a
   line with file, line and count
   (`tools/x.ps1:12: try with 3 catch clauses, more than two: Windows PowerShell 5.1 runs a wrong one once it has compiled the function (catch once and sort the exception with -is)`),
   and a script that does not parse fails with its first parse error and the number of the others,
   since its clauses cannot be counted. Other `.ps1` files of the tree (a crate's example) are not
-  covered. `Test-CatchClauseScript` and `Find-CrowdedTry` in `gate.ps1` are the rule; the self-tests
-  define them from that text.
+  covered. Which files it covers is decided in `crates\hbs_gate\src\format.rs` (`is_catch_script`,
+  tested by `cargo test -p hbs_gate`); `Find-CrowdedTry` in `catch-clauses.ps1` counts, and the
+  self-tests define it from that text.
 - **Policy source.** The policy, `deny.toml` and the scanner come from the repository that holds the
   `gate.ps1` being run; `-Tree` only says which working tree to check.
 - **Builds.** Every cargo step goes through `lib\tokens.ps1` with `CARGO_INCREMENTAL=0` and two jobs.
@@ -383,7 +440,7 @@ it (`protected path not authorized: vendor/x-1.0.0/Cargo.toml is below vendor/, 
 scope entry 'path vendor/**' itself`). A package that changes `Cargo.lock` runs `tools\vendor.ps1`
 and names `vendor/**` and `.cargo/config.toml` in its scope.
 
-All scope errors are listed together; the gate stops in `inputs` before any build.
+All scope errors are listed together; the gate stops in `inputs` before any build (but the one of `hbs-gate.exe` itself).
 
 ## Layer policy (`policy\layers.json`)
 
@@ -497,11 +554,12 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   proc macros).
 - **spawn** (every crate except `@spawn` = `hbs_rpc`, `hbs_testkit`, and `@tool` = `hbs_gate`, the
   explicit exception of ADR 0069 to design 11 rule 3: the gate starts cargo, git, cargo-deny and the
-  token helper by argv, never a `.cmd` file or a shell): forbidden path
+  token helper by argv, never a `.cmd` file or a shell; since E-1 git, cargo, rustc and PowerShell
+  for the catch clause rule): forbidden path
   `std::process::Command` and the Win32 process-creation identifiers (`CreateProcessW`,
-  `ShellExecuteExW`, `WinExec`, ...). The clippy ban below still holds in `hbs_gate` until the
-  package whose moved stage first starts a program (E-1) adds its copy `crates\hbs_gate\clippy.toml`
-  without the spawn-ban block. Mode `resolve`: root-based imports become crate-wide aliases;
+  `ShellExecuteExW`, `WinExec`, ...). Like a crate of `@spawn`, `hbs_gate` carries
+  `crates\hbs_gate\clippy.toml`, the root `clippy.toml` without the spawn-ban block, and the layers
+  stage holds every crate of `@spawn` and `@tool` to that copy. Mode `resolve`: root-based imports become crate-wide aliases;
   a path is resolved both from its first segment and from any later segment that is an alias. So
   `use std::process; process::Command::new(..)`,
   `crate::process::Command`, `use std::{process::{self as p}}` and
@@ -915,8 +973,14 @@ stage (ADR 0069; until every stage has moved, it ends with INCOMPLETE). The self
   those of that tree; `-Tree` says which working tree to check, as for `gate.ps1`. Run it with the
   current folder inside the tree (`ops\env.cmd` refuses otherwise); a relative `-Scope` or `-Tree` is
   taken from that folder. Quote an argument that holds a space, parentheses or a character cmd.exe
-  treats specially. `hbs-gate.exe` starts no program yet (no stage has moved); the stages that will
-  start cargo, git and cargo-deny name them by argv (layer `tool`, section "Layer policy").
+  treats specially. Since E-1 `hbs-gate.exe` runs `inputs`, `toolchain`, `paths` and `format` and
+  starts git, cargo, rustc and, for a changed `.ps1` under `tools\` or `ops\`, PowerShell by argv
+  (section "Gate stages", "Where each stage runs"; layer `tool`, section "Layer policy"). On a PC
+  whose group policy refuses PowerShell scripts that last case fails the `format` stage with its
+  reason; every other run there starts no PowerShell. A wrong toolchain is refused by `ops\env.cmd`
+  before the build: `ops\env.cmd` puts the cargo bin folder first on PATH, where rustup takes the
+  tree's pinned toolchain, so the `toolchain` stage of `hbs-gate.exe` judges what `env.cmd` let
+  through.
 - **Bytes.** `.cmd` files are ASCII with CRLF line ends: cmd.exe finds labels wrongly in a batch file whose
   lines end in LF alone. Git changes no line ends here (`* -text`), so they are stored as CRLF. The format
   stage fails on a lone LF, a lone CR or a byte above 127 in any `.cmd` file.
@@ -1412,7 +1476,8 @@ Recreates `target\gate-selftest\` and holds one real build slot while it runs. F
 workspaces (crates named after policy crates, no external dependencies, no gpui), each its own git
 repository, so a fixture gate uses the fixture's policy and its own slot folder.
 
-- **Fixture policy.** A fixture gets copies of the code under test (`gate.ps1`, `cargo.ps1`, `lib\`)
+- **Fixture policy.** A fixture gets copies of the code under test (`gate.ps1`, `cargo.ps1`, `lib\`,
+  the sources of `crates\hbs_gate`)
   and of `deny.toml`, `rustfmt.toml` and `.gitattributes`; its `.cargo\config.toml` is the text
   `tools\vendor.ps1` writes for a lock without git sources, written out by hand (the fixtures' locks
   name no external package, or crates.io ones from a hand-made `vendor\`). Its policy is hand-made by
@@ -1448,13 +1513,36 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
   `target\release\hbs.exe` (and once a program that ends with exit 3), so that the check's `hbs.exe help`
   starts a program of the fixture; the fixture's `Cargo.toml` names the version `7.8.9`. `gate.cmd`
   runs in a second tree of the arrangement below the same folder, with copies of `gate.cmd`,
-  `ops\env.cmd`, `cargo.cmd`, the helper's source and `crates\hbs_gate` in a workspace of that crate
-  alone (hand-made `Cargo.toml` and `Cargo.lock`), where the real toolchain checks pass and the real
-  cargo builds `hbs-gate.exe` on the fixture's slots: core and full mode end with their INCOMPLETE line
-  and exit 2, an argument error and a scope file with errors with `[gate] FAIL [inputs]` (the details
-  above it) and exit 1, a refusal of `ops\env.cmd` and a source that does not compile with
-  `[gate.cmd] REFUSED` and exit 3, and then no `[gate]` line (the `hbs-gate.exe` of the earlier build
-  does not start). `hbs-gate.exe`'s own cases are its unit tests (`cargo test -p hbs_gate`).
+  `ops\env.cmd`, `cargo.cmd`, the helper's source, `rustfmt.toml` and `crates\hbs_gate` in a workspace
+  of that crate alone (hand-made `Cargo.toml` and `Cargo.lock`), where the real toolchain checks pass
+  and the real cargo builds `hbs-gate.exe` on the fixture's slots: core and full mode run their stages
+  there (a `[gate] START` line each, `rustc -vV`, `cargo fmt`) and end with the INCOMPLETE line of the
+  seven stages from `links` on and exit 2, an argument error and a scope file with errors with
+  `[gate] FAIL [inputs]` (the details above it) and exit 1, a changed `.ps1` under `tools\` with
+  `[gate] FAIL [format]` and exit 1 both where PowerShell refuses the script (a stand-in that answers
+  as on an AllSigned PC, found before the trap; it records the argv `-NoProfile -File
+  <tree>\crates\hbs_gate\catch-clauses.ps1 tools/x.ps1`, no `-ExecutionPolicy`, and the tree as its folder) and
+  where the real PowerShell counts its clauses, a refusal of `ops\env.cmd` and a source that does
+  not compile with `[gate.cmd] REFUSED` and exit 3, and then no `[gate]` line (the `hbs-gate.exe` of
+  the earlier build does not start; the source is put back afterwards). The gate cases of the four
+  stages of `hbs-gate.exe` (inputs, scope file errors, an upper-case base, a `-Tree` below the top
+  level, paths, format, the catch clauses) run their faulty fixture trees through this `gate.cmd`
+  too (`-Tree`), and each must end with the same exit code 1, FAIL line and details as through
+  `gate.ps1` (`<case>-through-gate-cmd`; a case whose details `gate.ps1` prints with `?` for a banned
+  term compares the FAIL line only). The GNU host case runs this `hbs-gate.exe` from cmd.exe with the
+  GNU toolchain first on PATH (through `gate.cmd`, `ops\env.cmd` puts the pinned toolchain first);
+  those runs start no PowerShell but the catch clause case's, whose PATH finds the real one first.
+  `gate.ps1` as the entry (`gate-ps1-*`): with `CARGO_TARGET_DIR` set and without cargo on PATH it
+  ends with `[gate.ps1] REFUSED`, exit 3, the advice to run `.\ops\env.ps1`, and no `[gate]` line; a
+  handoff file of its own name that is there before the run is deleted first (the run passes and
+  leaves no handoff file); and a faulty copy of `hbs-gate.exe` (exit 0 with the file, exit 4
+  without it, a file without its `end` record, a file without the stage records) ends in
+  `FAIL [format]` without a later stage. A member in the policy's set `tool` must carry the
+  clippy copy without the spawn-ban block (`clippy-config-tool-set`), and passes with it.
+  In the gate fixtures `gate.ps1` builds the copied `crates\hbs_gate` (sources and
+  `catch-clauses.ps1` copied, `Cargo.toml` with its own `[workspace]` table and `Cargo.lock` by hand,
+  so the fixture's workspace and policy stay those of the fixture crates). `hbs-gate.exe`'s own
+  cases are its unit tests (`cargo test -p hbs_gate`).
 
 Git commands that commit or add worktrees run only inside those fixture repositories:
 `GIT_CEILING_DIRECTORIES` keeps git from reaching the enclosing repository and every call first checks
@@ -1733,11 +1821,13 @@ clauses inside an outer one with one clause refused each at its own line in the 
 an outer try with three clauses around an inner one with two refused alone; three clauses in a
 script block in a function in a function refused; the words of such a try in comments, strings, a
 here-string and arguments accepted; one and two parse errors failing with the first one's line and
-the number of the others; the paths the rule covers and does not; this repository's scripts under
+the number of the others; the lines of `catch-clauses.ps1` run as `hbs-gate.exe` runs it, and no
+last line for a script it cannot read; this repository's scripts under
 `tools\` and `ops\` free of such tries; through the gate a fixture whose tools and ops scripts hold
 three refused tries and a script that does not parse fails `format` with exactly those four lines,
 and names neither its accepted script, nor a script with three clauses under a crate, nor the copies
-of the gate's own scripts).
+of the gate's own scripts, which core mode does not count since they did not change). The paths the
+rule covers and does not are unit tests of `hbs-gate.exe`.
 
 ## Policy decisions to confirm
 

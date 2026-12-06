@@ -181,7 +181,7 @@ fn glob_problem(value: &str) -> Option<&'static str> {
 }
 
 /// Whether `path` is in the protected set, compared without letter case.
-fn is_protected(path: &str) -> bool {
+pub fn is_protected(path: &str) -> bool {
     let path: Vec<char> = path.chars().flat_map(char::to_lowercase).collect();
     PROTECTED.iter().any(|pattern| {
         let pattern: Vec<char> = pattern.chars().flat_map(char::to_lowercase).collect();
@@ -192,7 +192,7 @@ fn is_protected(path: &str) -> bool {
 /// Whether the glob `pattern` matches all of `path`: `*` is any characters inside one segment,
 /// `**/` any number of whole segments, `**` elsewhere any characters, `?` one character other
 /// than `/`; every other character stands for itself.
-fn glob_matches(pattern: &[char], path: &[char]) -> bool {
+pub fn glob_matches(pattern: &[char], path: &[char]) -> bool {
     match pattern {
         [] => path.is_empty(),
         ['*', '*', '/', rest @ ..] => {

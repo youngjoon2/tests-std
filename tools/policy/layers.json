@@ -145,7 +145,7 @@
     },
     {
       "name": "spawn",
-      "about": "Design 11 rule 3, first sentence: spawning processes happens only in hbs_rpc (and in the dev-only bounded supervisor of hbs_testkit). Clippy enforces the same rule through clippy.toml, with the lints forbidden (-F) so no attribute can switch them off. The explicit exception of ADR 0069: the gate tool (set tool, hbs_gate) starts the programs the gate runs (cargo, git, cargo-deny, the token helper) by argv, never a .cmd file or a shell; it is excepted here. Its clippy copy without the spawn-ban block comes with the first package whose moved stage starts a program (E-1, which names crates/hbs_gate/clippy.toml in its scope); until then the root clippy.toml still bans Command there.",
+      "about": "Design 11 rule 3, first sentence: spawning processes happens only in hbs_rpc (and in the dev-only bounded supervisor of hbs_testkit). Clippy enforces the same rule through clippy.toml, with the lints forbidden (-F) so no attribute can switch them off. The explicit exception of ADR 0069: the gate tool (set tool, hbs_gate) starts the programs the gate runs (cargo, git, cargo-deny, the token helper) by argv, never a .cmd file or a shell; it is excepted here. Since E-1 it starts git, cargo, rustc and PowerShell (for the catch clause rule of the format stage); it carries crates/hbs_gate/clippy.toml, the root clippy.toml without the spawn-ban block, which the layers stage holds it to as it holds the spawn set.",
       "appliesTo": ["*"],
       "except": ["@spawn", "@tool"],
       "moduleImports": "resolve",
