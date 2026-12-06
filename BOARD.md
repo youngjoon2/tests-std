@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-06 | **UXR 개선 물결 1 진행(소유자 「모두 권장대로」)** | main@276e20c8(UXR-L1까지 병합. 전체 gate FAIL 둘: hbs_assist operate 시험이 몇 번에 한 번 60초 멈춤 → LOAD-11. push는 9d047098까지) | 도는 것: UXR-L2 g1, LOAD-11 g2(Opus)
+updated: 2026-12-06 | **UXR 개선 물결 1 진행(소유자 「모두 권장대로」)** | main@966aaf50(LOAD-11까지, 전체 gate PASS, push) | 도는 것: UXR-L2 g1(Opus)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.
@@ -11,7 +11,7 @@ updated: 2026-12-06 | **UXR 개선 물결 1 진행(소유자 「모두 권장대
 | UXR-VIS | 시각 체계(높이·아이콘·간격 단계, 시작선, chrome 코드 글), 빈 상태·구역·상태 줄 한 꼴, 포커스와 선택, 넘침, 처음 화면·환영, 문제 트리, 잔손질(L1~L28 중) | g1, Opus | merged(main f99fb782. 끝 eee343b0, 수정 회차 1(F1 더 보기의 꺼진 이유), main 사본 핵심 gate PASS, 전체 gate PASS. 그림은 못 찍음(화면 644×492), 소유자 확인) | — |
 | UXR-FLOW | 이유→다음 동작, 알림 목록, 기다림·시간 신호와 작업 표시줄 깜박임, 환영의 언어 고르기·예제 뒤 세 걸음·도움말의 설명서, 문제 패널 프로젝트 행과 거르기(P2, P3, P6, P12) | g1, Opus | merged(main 9d047098. 끝 07757784, main 사본 핵심 gate PASS, 전체 gate PASS. 실제 깜박임·배치는 소유자 확인) | — |
 | UXR-L2 | 화면 쪽 글: 남은 한 글 문, 원문 표지를 고정 어휘에, 전환 뒤 남는 글, 다시 친 어휘, 금지 이형, 문법·문체, 꼴, 화면 전수 시험(ACC-7.24~7.28) | g1, Opus | running(hbs_assist는 LOAD-11 범위라 뺌) | 물결 2 계약 UXR-C2 |
-| LOAD-11 | hbs_assist `tests/operate.rs` 네 시험 중 하나가 다섯 번에 한 번쯤 끝없이 기다림(혼자는 0.05 s). 원인과 결정적 시험 | g2, Opus | running | 병합 → 전체 gate → push |
+| LOAD-11 | hbs_assist `tests/operate.rs` 네 시험 중 하나가 다섯 번에 한 번쯤 끝없이 기다림(혼자는 0.05 s). 원인과 결정적 시험 | g2, Opus | merged(main 966aaf50. 별도 검토 수정 필요(F1 같은 꼴 link 시험, F2 닫기 규칙 시험) → 수정 회차 1 88d6b6f6, 차이 읽음, main 사본 핵심 gate PASS, 전체 gate PASS. 낡은 서술: code-map/app.md 405·407, handover.md 232·272) | 문서 정리 |
 | UXR-MAN | 설명서를 앱 폴더 `manual\`에 싣기(build-app, 포터블 ZIP, gate 배치 정책) | N | 대기: E-1과 도구 파일이 겹침 → E-1 병합 뒤 | — |
 
 - 뒤 차례: 물결 1 나머지(다음 동작·알림 목록·환영 언어 고르기, 언어 꾸러미 둘) → 물결 2(UXR-C2: F5·실행 입구, 탐색, 탭 동작, 패널 옮기기, 파일 다시 보기, 이력 행, 도구 줄 진단 수, 보조 글 크기, 키 표 → P1, P7, P9, P11, P15) → 물결 3(P8, P10, P3 깜박임, P13, P14). 엔진·rpc·링크 산문의 짝은 3단계 엔진 꾸러미 뒤.
