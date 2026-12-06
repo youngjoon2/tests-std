@@ -257,7 +257,7 @@ impl Assembly {
                                 "{}: {}: {}",
                                 lang.label("Could not compare file", "파일을 견주지 못함"),
                                 path.display(),
-                                hbs_workspace::document_words::io_text_in(
+                                hbs_workspace::document_words::system_text_in(
                                     crate::text::model_language(lang),
                                     &failure
                                 )
@@ -491,7 +491,7 @@ impl Assembly {
                         "{}: {}: {}",
                         lang.label("Could not compare file", "파일을 견주지 못함"),
                         path.display(),
-                        hbs_workspace::document_words::io_text_in(
+                        hbs_workspace::document_words::system_text_in(
                             crate::text::model_language(lang),
                             &failure
                         )
