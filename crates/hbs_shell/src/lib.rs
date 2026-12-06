@@ -23,10 +23,12 @@ mod subview;
 mod window_close;
 
 pub use command::{
-    Availability, COMMAND_TAB_CLOSE, COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS, COMMAND_TAB_SAVE,
-    Command, CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER, PROBLEMS_SHOW, RUN_RERUN,
-    RUN_START, RUN_STOP, SETTINGS_OPEN, SHELL_COMMANDS, ShellError, UNAVAILABLE_NO_DOCUMENT_TAB,
-    UNAVAILABLE_NO_OTHER_TAB,
+    AREA_MAXIMIZE, Availability, COMMAND_TAB_CLOSE, COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS,
+    COMMAND_TAB_SAVE, Command, CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER,
+    PANEL_MOVE_BOTTOM, PANEL_MOVE_LEFT, PANEL_MOVE_RIGHT, PROBLEMS_SHOW, RUN_RERUN, RUN_START,
+    RUN_STOP, SETTINGS_OPEN, SHELL_COMMANDS, ShellError, UNAVAILABLE_NO_AREA_FOCUS,
+    UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB, UNAVAILABLE_NO_PANEL_FOCUS,
+    UNAVAILABLE_SAME_REGION, WORKBENCH_COMMANDS,
 };
 pub use dialog::DialogId;
 pub use document_tab::{
@@ -51,13 +53,15 @@ pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text
 pub use notice::ShellNotice;
 pub use prompt::PromptEvent;
 pub use registry::{Panel, PanelHeader, PanelMenuItem, RegistrationError, Registry, StatusItem};
+pub use shell::workbench_availability;
 pub use shell::{
     APP_NAME, BenchStatusStyle, CONTEXT_RESTORED, ContextChoice, DiagnosticCount, LayoutChanged,
-    Shell, ShellFrame, ShellOverlay,
+    Shell, ShellFrame, ShellOverlay, WindowActivated,
 };
 pub use state::{
-    INITIAL_SIZE, LayoutState, NATIVE_MIN, NoUsableDisplay, PlacementAdjusted, PreferredSize,
-    PreparedLayout, Rect, Region, RegionState, RejectedState, STATE_VERSION, StateError,
+    INITIAL_SIZE, LayoutState, NATIVE_MIN, NoUsableDisplay, PanelPlace, PlacementAdjusted,
+    PreferredSize, PreparedLayout, Rect, Region, RegionState, RejectedState, STATE_VERSION,
+    StateError,
 };
 pub use subview::{Subview, SubviewFrame, SubviewId};
 pub use window_close::{

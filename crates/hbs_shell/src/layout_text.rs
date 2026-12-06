@@ -1,6 +1,7 @@
-//! The text form of the version-1 `LayoutState` (contract 48; S2-CG plan 6.2, 6.3 item 11):
-//! JSON with the `version` member, decoded into typed structs that refuse unknown and
-//! repeated members. Decoding only; a decoded value still goes through
+//! The text form of the `LayoutState` (contract 48; S2-CG plan 6.2, 6.3 item 11; version 2
+//! from package UXR-WORK, which added `places`): JSON with the `version` member, decoded into
+//! typed structs that refuse unknown and repeated members. A text of another version, version
+//! 1 among them, is refused with its version: no older shape is read. Decoding only; a decoded value still goes through
 //! `PreparedLayout::prepare`.
 //!
 //! The registrant persists the text without knowing the fields (`hbs_shell.md` 48.11). Two
@@ -8,7 +9,7 @@
 //! `LayoutState`; a decoded value that is not valid is refused later by
 //! `PreparedLayout::prepare` with the existing `RejectedState`.
 
-use crate::{LayoutState, PreferredSize, Rect, RegionState, STATE_VERSION};
+use crate::{LayoutState, PanelPlace, PreferredSize, Rect, Region, RegionState, STATE_VERSION};
 use gpui::SharedString;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -23,7 +24,7 @@ pub enum LayoutTextError {
     /// wrong shape. `excerpt` is the text of the line where decoding stopped: at most
     /// [`LAYOUT_TEXT_EXCERPT_MAX`] scalars that end at that place.
     Malformed { excerpt: SharedString },
-    /// The `version` member is not `1`; `found` is its value as JSON text.
+    /// The `version` member is not `STATE_VERSION` (2); `found` is its value as JSON text.
     Version { found: SharedString },
 }
 
@@ -49,7 +50,7 @@ impl LayoutTextError {
 /// `null`, which `layout_from_text` refuses (`Malformed`); the shell's own state is finite.
 pub fn layout_to_text(state: &LayoutState) -> String {
     let [left, center, right, bottom, auxiliary] = state.regions.each_ref().map(TextRegion::from);
-    let text = TextV1 {
+    let text = TextV2 {
         version: state.version,
         normal_bounds: TextRect {
             x: state.normal_bounds.x,
@@ -65,6 +66,14 @@ pub fn layout_to_text(state: &LayoutState) -> String {
             bottom,
             auxiliary,
         },
+        places: state
+            .places
+            .iter()
+            .map(|place| TextPlace {
+                panel: place.panel.clone(),
+                region: TextRegionName::of(place.region),
+            })
+            .collect(),
     };
     match serde_json::to_string(&text) {
         Ok(text) => text,
@@ -73,19 +82,19 @@ pub fn layout_to_text(state: &LayoutState) -> String {
     }
 }
 
-/// The `LayoutState` of `text`. First the `version` member is read: a version other than `1`
-/// is `Version`. Then the whole text is decoded into the version-1 structs; anything else is
-/// `Malformed` with an excerpt. The value is not validated here.
+/// The `LayoutState` of `text`. First the `version` member is read: a version other than
+/// `STATE_VERSION` is `Version`. Then the whole text is decoded into the version-2 structs;
+/// anything else is `Malformed` with an excerpt. The value is not validated here.
 pub fn layout_from_text(text: &str) -> Result<LayoutState, LayoutTextError> {
     let probe: VersionProbe =
         serde_json::from_str(text).map_err(|error| malformed(text, &error))?;
-    // A number that is the integer 1; `1.0`, `"1"` and the rest are another version.
+    // A number that is the integer 2; `2.0`, `"2"`, `1` and the rest are another version.
     if probe.version != STATE_VERSION {
         return Err(LayoutTextError::Version {
             found: probe.version.to_string().into(),
         });
     }
-    let decoded: TextV1 = serde_json::from_str(text).map_err(|error| malformed(text, &error))?;
+    let decoded: TextV2 = serde_json::from_str(text).map_err(|error| malformed(text, &error))?;
     let TextRegions {
         left,
         center,
@@ -103,6 +112,14 @@ pub fn layout_from_text(text: &str) -> Result<LayoutState, LayoutTextError> {
         ),
         maximized: decoded.maximized,
         regions: [left, center, right, bottom, auxiliary].map(RegionState::from),
+        places: decoded
+            .places
+            .into_iter()
+            .map(|place| PanelPlace {
+                panel: place.panel,
+                region: place.region.region(),
+            })
+            .collect(),
     })
 }
 
@@ -142,11 +159,54 @@ struct VersionProbe {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TextV1 {
+struct TextV2 {
     version: u32,
     normal_bounds: TextRect,
     maximized: bool,
     regions: TextRegions,
+    /// Always written, `[]` when no panel was moved; a text without it is refused.
+    places: Vec<TextPlace>,
+}
+
+/// One moved panel: its id and the region it is in.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextPlace {
+    panel: String,
+    region: TextRegionName,
+}
+
+/// A region as the text spells it. The text has every region's name; `validate` refuses a
+/// place in one a panel cannot be moved to.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TextRegionName {
+    Left,
+    Center,
+    Right,
+    Bottom,
+    Auxiliary,
+}
+
+impl TextRegionName {
+    fn of(region: Region) -> Self {
+        match region {
+            Region::Left => Self::Left,
+            Region::Center => Self::Center,
+            Region::Right => Self::Right,
+            Region::Bottom => Self::Bottom,
+            Region::Auxiliary => Self::Auxiliary,
+        }
+    }
+    fn region(self) -> Region {
+        match self {
+            Self::Left => Region::Left,
+            Self::Center => Region::Center,
+            Self::Right => Region::Right,
+            Self::Bottom => Region::Bottom,
+            Self::Auxiliary => Region::Auxiliary,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]

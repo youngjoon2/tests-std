@@ -196,6 +196,13 @@ pub struct RunPanel {
     start_focus: [FocusHandle; 2],
     start_keys: [Option<SharedString>; 2],
     start_reason: Option<StartReason>,
+    /// The splitter after the summary column and the width a person dragged it to, in DIP at
+    /// the default UI size (package UXR-WORK); `None` keeps the first width (the mock's share).
+    summary_split: Entity<hbs_ui::split::Splitter>,
+    summary_width: Option<u32>,
+    /// The summary column's width as last painted, in pixels: the first width a drag starts
+    /// from while no width was dragged.
+    summary_painted: std::rc::Rc<std::cell::Cell<f32>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -306,6 +313,24 @@ pub fn create_run_panel(
         let inspect_vertical_scroll = gpui::ScrollHandle::new();
         let inspection_scroll = gpui::ScrollHandle::new();
         let output_scroll = gpui::ScrollHandle::new();
+        let summary_split = cx.new(|cx| {
+            hbs_ui::split::Splitter::new(
+                hbs_ui::split::SplitAxis::Horizontal,
+                hbs_ui::split::column_extent(SUMMARY_MIN_WIDTH as u32, SUMMARY_MIN_WIDTH as u32),
+                a.clone(),
+                // After the start entries (FX-ASK3 F2: a place of its own).
+                tab_index + PERSON_TAB + 7,
+                cx,
+            )
+        });
+        let mut subs = subs;
+        subs.push(cx.subscribe(
+            &summary_split,
+            |v: &mut RunPanel, _, changed: &hbs_ui::split::SplitChanged, cx| {
+                v.summary_width = Some(hbs_ui::split::column_width_of(changed.first_rem));
+                cx.notify();
+            },
+        ));
         let mut view = RunPanel {
             last_notice: None,
             services: s,
@@ -381,6 +406,9 @@ pub fn create_run_panel(
                 message: None,
                 suite: None,
             },
+            summary_split,
+            summary_width: None,
+            summary_painted: std::rc::Rc::default(),
             _subscriptions: subs,
         };
         let _ = view.show(snapshot, cx);
@@ -1611,10 +1639,34 @@ impl Render for RunPanel {
             .children(self.series_lines.iter().skip(1).enumerate().map(
                 |(i, (file, state, icon))| profile_row(i, file, state.clone(), *icon, key_width),
             ));
+        // While no width was dragged the column has the mock's share: a drag starts from the
+        // width the last frame painted (package UXR-WORK).
+        if self.summary_width.is_none()
+            && let Some(painted) =
+                hbs_ui::split::column_width_of_px(style.metrics, self.summary_painted.get())
+        {
+            let extent = hbs_ui::split::column_extent(painted, SUMMARY_MIN_WIDTH as u32);
+            self.summary_split
+                .update(cx, |split, cx| split.set_extent(extent, cx));
+        }
+        let painted = std::rc::Rc::clone(&self.summary_painted);
         let summary = div()
             .relative()
             .debug_selector(|| "run-summary-column".into())
-            .w(gpui::relative(SUMMARY_SHARE))
+            .child(
+                gpui::canvas(
+                    |_, _, _| {},
+                    move |bounds, _, _, _| painted.set(f32::from(bounds.size.width)),
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .map(|column| match self.summary_width {
+                Some(width) => column.w(hbs_ui::split::column_px(style.metrics, width)),
+                None => column.w(gpui::relative(SUMMARY_SHARE)),
+            })
             .min_w(style.metrics.scaled_px(SUMMARY_MIN_WIDTH))
             .max_w(gpui::px(style.metrics.rem_pixels(SUMMARY_MAX_WIDTH_REM)))
             .min_h_0()
@@ -1651,8 +1703,6 @@ impl Render for RunPanel {
             .min_h_0()
             .flex()
             .flex_col()
-            .border_l_1()
-            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
             .child(
                 style.panel_tabs().children(
                     [
@@ -1809,6 +1859,14 @@ impl Render for RunPanel {
                     .min_h_0()
                     .min_w_0()
                     .child(summary)
+                    // The line between the columns is the splitter's (package UXR-WORK).
+                    .child(
+                        div()
+                            .debug_selector(|| "run-summary-split".into())
+                            .flex_shrink_0()
+                            .h_full()
+                            .child(self.summary_split.clone()),
+                    )
                     .child(details),
             )
             .into_any_element()
@@ -1818,6 +1876,31 @@ impl Render for RunPanel {
 /// The summary column's share of the panel, the mock's (39 %), its least width at the default UI
 /// size and its greatest in rem: column widths, not spacing steps.
 const SUMMARY_SHARE: f32 = 0.39;
+
+impl RunPanel {
+    /// The width a person dragged the summary column to, in DIP at the default UI size (package
+    /// UXR-WORK, `ux.md` 1); `None` while it has its first width.
+    pub fn summary_width(&self) -> Option<u32> {
+        self.summary_width
+    }
+
+    /// The splitter after the summary column: a person drags it, or moves it with its keys.
+    pub fn summary_split(&self) -> Entity<hbs_ui::split::Splitter> {
+        self.summary_split.clone()
+    }
+
+    /// Gives the summary column the width the UI state kept (package UXR-WORK); `None` is the
+    /// first width. The column keeps its least and greatest width.
+    pub fn set_summary_width(&mut self, width: Option<u32>, cx: &mut Context<Self>) {
+        let least = SUMMARY_MIN_WIDTH as u32;
+        let width = width.map(|width| width.max(least));
+        self.summary_width = width;
+        let extent = hbs_ui::split::column_extent(width.unwrap_or(least), least);
+        self.summary_split
+            .update(cx, |split, cx| split.set_extent(extent, cx));
+        cx.notify();
+    }
+}
 const SUMMARY_MIN_WIDTH: f32 = 257.;
 const SUMMARY_MAX_WIDTH_REM: f32 = 32.;
 /// The least width of the profile's name in the Kind row before it wraps, at the default UI size.

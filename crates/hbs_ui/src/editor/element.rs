@@ -205,9 +205,13 @@ impl DocumentEditor {
         let mut scroll = point(-offset.x, -offset.y);
         let max_y = rh * rows.saturating_sub(1) as f32;
         let margin = |extra: usize| metrics.space * extra as f32;
-        if let Some(reveal) = self.reveal.take() {
+        if let Some(Reveal::Top(row)) = self.reveal {
+            self.reveal = None;
+            scroll.y = rh * row as f32;
+        } else if let Some(reveal) = self.reveal.take() {
             let margins = reveal != Reveal::Pointer;
             let points: Vec<(usize, usize)> = match &reveal {
+                Reveal::Top(_) => Vec::new(),
                 Reveal::Caret | Reveal::Pointer => vec![self.caret_point()],
                 Reveal::Range(range) => [range.end, range.start]
                     .into_iter()

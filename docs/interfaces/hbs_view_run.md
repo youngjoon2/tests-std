@@ -408,3 +408,9 @@ impl RunPanel {
 - **준비 중.** `RunStartBlock::Preparing`: 실행이 진행 중이지 않은데 시작이 준비되는 동안(입력과 분석, 수락한 줄의 실행 전 확인, 세션 열기)의 시작 판단은 `실행 시작을 준비하는 중` / `Preparing to start the run`이다(답의 꼴. 꼴의 글은 소문자로 시작하는 `preparing to start the run`). 전에는 `다른 실행이 진행 중임`이었다: 사실과 다른 낱말이다. 진행 중인 실행(지금 실행이 끝나지 않음)과 DUT 프로필 여럿의 차례(`series`)는 그대로 `다른 실행이 진행 중임`이다. 같은 판단(`start_block`)을 패널의 [시작]과 머리의 입구, 팔레트의 시작 명령, AI 조작의 시작이 쓴다. 패널이 실행 전 확인을 앞에 낼 때(`WorkStep::Review`, 다시 실행·직행 시작·AI 조작)에도 단추의 상태를 다시 짓는다: 전에는 그 단계에서 [시작]과 `shell.run.start`가 켜진 채였다(창은 열려도 시작은 거절됐다). 실행 설정 창이 그동안 선택을 거절하는 글과 같은 글이다(`panel::PREPARING`). 패널 안의 두 번째 방어(`Launch::available`)도 같은 둘로 가른다. 위 「꾸러미 UXR-RUN」의 「실행 전 확인」 줄에서 꺼진 이유는 이제 `실행 시작을 준비하는 중`이다.
 - **실패한 것만 다시 실행의 줄.** `RunPanel::rerun_failed(names, line, cx)`: 조립이 시작 앞에 말한 줄(`다시 돌릴 테스트 {n}개 · 실패 {a} · …`, 두 언어)을 받는다. 다시 실행이 벤치에서 확인을 기다리면 `BenchRerun::tests_line`으로 실어 보낸다(`Launch::rerun(request, choices, line, cx)`, `Extras::rerun_line`). [마지막 실행 다시]는 줄이 없다(`None`). 줄은 글일 뿐이고 확인의 길과 무장·시작의 규칙은 그대로다.
 - 시험: 조립의 `aic_p::runs::a_start_being_prepared_says_so_on_the_panel_the_palette_and_to_the_agent`, `tests/run/key_g1.rs`의 `a_bench_rerun_of_the_failed_tests_waits_for_the_persons_confirmation`(줄이 실림), `a_bench_rerun_waits_for_the_persons_confirmation`(줄 없음).
+
+## 꾸러미 UXR-WORK: 요약 열의 폭 (ADR 0071의 결정 5, `ux.md` 1)
+
+- 요약 열과 탭 열 사이의 선은 키트의 분할선(`hbs_ui::split`의 `column_extent`)이다: 끌거나 왼쪽·오른쪽 키로 요약 열의 폭을 바꾼다. 끌기 전에는 지금처럼 견본의 비율(39 %)이고, 끌기는 마지막 그림의 폭에서 시작한다. 가장 좁은 폭과 가장 넓은 폭은 지금의 값 그대로다.
+- `RunPanel::summary_width() -> Option<u32>`(끌지 않았으면 `None`), `set_summary_width(Option<u32>, cx)`, `summary_split()`.
+- 시험: 조립의 `tests/uxr_work`.

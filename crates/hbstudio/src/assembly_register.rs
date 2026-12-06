@@ -138,6 +138,8 @@ pub(super) struct WindowParts {
     /// How many places the location history holds back and forward (package UXR-NAV): what
     /// the availability of `보기: 뒤로` and `보기: 앞으로` reads.
     pub(super) history_back: Cell<usize>,
+    /// How many closed tabs `탭: 닫은 탭 다시 열기` may open (package UXR-WORK).
+    pub(super) closed_tabs: Cell<usize>,
     pub(super) history_forward: Cell<usize>,
     /// Live document editors and their optional named subviews, used by command availability.
     pub(super) documents: RefCell<HashMap<hbs_shell::TabId, DocumentViews>>,
@@ -175,6 +177,7 @@ impl WindowParts {
             problems: RefCell::default(),
             search: RefCell::default(),
             history_back: Cell::new(0),
+            closed_tabs: Cell::new(0),
             history_forward: Cell::new(0),
             documents: RefCell::default(),
             items: RefCell::new(Vec::new()),
@@ -1105,6 +1108,13 @@ pub(super) fn availability(
     cx: &App,
 ) -> Availability {
     if let Some(answer) = super::keys::availability(id, models, fixed, cx) {
+        return answer;
+    }
+    if let Some(answer) = super::work::availability(id, context) {
+        return answer;
+    }
+    if let Some(answer) = super::work::own_availability(id, context, parts.closed_tabs.get(), fixed)
+    {
         return answer;
     }
     let tab_kind = context

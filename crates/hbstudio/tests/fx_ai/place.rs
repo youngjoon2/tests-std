@@ -71,6 +71,8 @@ fn a_layout_saved_with_the_conversation_in_the_auxiliary_dock_opens_it_there(
         layout_rejected: None,
         recent_folders: Vec::new(),
         session: None,
+        expansions: Vec::new(),
+        columns: Default::default(),
     };
     scratch.write(
         &scratch.ui_state_file(),

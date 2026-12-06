@@ -124,8 +124,8 @@ impl Panel {
     /// 등록된 패널"). When the saved layout that starts the shell names this panel as the active
     /// panel of `region`, and not of its own region, the panel is placed in `region` for that
     /// run, as the saved layout had it: no hidden move of a place the person saw. Otherwise it
-    /// is in its own region. The place is chosen once, when the shell is made; there is still no
-    /// API that moves a panel later. A panel that moved more than once is given each former
+    /// is in its own region. The place is chosen once, when the shell is made; a move of the person
+    /// (`Shell::move_panel`, package UXR-WORK) is a place of the layout state, not this. A panel that moved more than once is given each former
     /// region (package FX-UI3: the review, in the right region, then the auxiliary region, now
     /// the center); the first of them, in the order given, whose active panel the saved layout
     /// says it is, is its place.
@@ -135,8 +135,18 @@ impl Panel {
         }
         self
     }
-    /// The region the panel is placed in for a shell started from `state`.
+    /// The region the panel is placed in for a shell started from `state`: the place the
+    /// person moved it to (`LayoutState::places`, package UXR-WORK) when its own region is a
+    /// movable one, else its own region or a former one (`formerly_in`).
     pub(crate) fn placed(&self, state: &crate::LayoutState) -> Region {
+        if self.region.is_movable()
+            && let Some(place) = state
+                .places
+                .iter()
+                .find(|place| place.panel == self.id.as_ref() && place.region.is_movable())
+        {
+            return place.region;
+        }
         let names = |region: Region| {
             state.regions[region.index()].active_panel.as_deref() == Some(self.id.as_ref())
         };

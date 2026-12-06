@@ -24,6 +24,12 @@ impl Shell {
             .map(|panel| panel.more.clone())
     }
 
+    /// The status bar's own focus handle, for fixtures that put the focus outside every area.
+    #[cfg(feature = "fixtures")]
+    pub fn status_focus_for_test(&self) -> gpui::FocusHandle {
+        self.status_focus.focus_handle()
+    }
+
     /// Opens the region of the registered panel `id` when it is closed, makes the panel the
     /// active entry of its region and, with `focus`, moves focus to that region (55.6). An id
     /// no panel has is `UnknownPanel`; while an overlay is shown it is `OverlayOpen`. Nothing
@@ -50,6 +56,8 @@ impl Shell {
             return Err(ShellError::OverlayOpen);
         }
         let r = region.index();
+        // A panel of another area than the maximized one ends the maximize (package UXR-WORK).
+        let unmaximized = self.end_maximized_for(region);
         let opened = !self.state.regions[r].open;
         self.state.regions[r].open = true;
         // The document tab that stops being shown when a center panel becomes active.
@@ -63,11 +71,14 @@ impl Shell {
         } else {
             let panel = self.panels[r][index].id.to_string();
             let chosen = self.state.regions[r].active_panel.as_ref() != Some(&panel);
+            if chosen && let Some(before) = self.active[r] {
+                self.shown_before[r] = Some(self.panels[r][before].id.clone());
+            }
             self.active[r] = Some(index);
             self.state.regions[r].active_panel = Some(panel);
             chosen
         };
-        if opened {
+        if opened || unmaximized {
             self.refresh(window, cx, None);
         }
         if opened || chosen {

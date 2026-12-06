@@ -620,7 +620,7 @@ KEY-C의 골격 함수는 모두 KEY-N1이 채웠다. 「이 단계에 없음」
 | `hbstudio.file.reload` | `파일: 디스크에서 다시 읽기` / `File: Reload from disk` | 자유 | 활성 문서에 디스크에서 바뀐 파일의 물음을 띄운다. 다시 읽기와 덮어쓰기는 그 물음의 답이다(`ux.md` 4.7절) |
 
 - 새 명령은 스물셋이다: 확인이 뒤따름 5, 자유 18. 명령이 아닌 새 동작은 12.1절의 `hbstudio.debug.start_or_continue` 하나다.
-- **등록**(구현 꾸러미가 적음). 묶음 A·B(UXR-RUN, UXR-TEST)의 여섯과 묶음 C(UXR-NAV)의 여덟 `hbstudio.show.search`, `hbstudio.editor.go_to_declaration`, `hbstudio.editor.find_references`, `hbstudio.project.find`, `hbstudio.editor.go_to_line`, `hbstudio.project.go_to_test`, `hbstudio.view.back`, `hbstudio.view.forward`는 등록되었다. 묶음 E의 아홉(`hbstudio.area.maximize`, 패널을 옮기는 셋, `shell.tab.switcher`, `shell.tab.switcher_back`, `hbstudio.tab.reopen_closed`, `shell.tab.close_others`, `hbstudio.file.reload`)은 아직이다(`hbstudio.md`의 「꾸러미 UXR-NAV」).
+- **등록**(구현 꾸러미가 적음). 묶음 A·B(UXR-RUN, UXR-TEST)의 여섯과 묶음 C(UXR-NAV)의 여덟 `hbstudio.show.search`, `hbstudio.editor.go_to_declaration`, `hbstudio.editor.find_references`, `hbstudio.project.find`, `hbstudio.editor.go_to_line`, `hbstudio.project.go_to_test`, `hbstudio.view.back`, `hbstudio.view.forward`는 등록되었다. 묶음 E(UXR-WORK)의 여섯 `hbstudio.area.maximize`, 패널을 옮기는 셋, `hbstudio.tab.reopen_closed`, `hbstudio.file.reload`는 등록되었다(앞의 넷은 셸이 하는 일을 조립이 등록한다, `hbs_shell.md`의 「꾸러미 UXR-WORK」). 남은 셋 `shell.tab.switcher`, `shell.tab.switcher_back`, `shell.tab.close_others`는 아직이다(`hbstudio.md`의 「꾸러미 UXR-WORK」).
 - id의 `shell.`과 `hbstudio.`은 이름일 뿐이고 정책을 정하지 않는다(5.2절). 어느 크레이트가 그 명령을 등록하는지는 구현 꾸러미가 정한다.
 - 문맥 메뉴의 항목(탐색 행의 `실행`, `디버그`, `결과로 가기` 같은 것)은 명령이 아니다. 그 행에 붙은 동작이고 키 편집기에 줄이 없다. 여는 키 `shift-f10`과 `menu`는 트리·목록·표에서 부품의 키다(고정, 8.1절의 뜻. `Editor` 문맥의 `editor.context_menu.open`은 지금처럼 기본 표의 묶음이다).
 

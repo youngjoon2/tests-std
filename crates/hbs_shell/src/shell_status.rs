@@ -140,8 +140,11 @@ impl Shell {
                             if shell.layer.is_some() {
                                 return;
                             }
+                            // A panel behind the maximized area is shown, not closed: the
+                            // switch ends the maximize (`ux.md` 1, package UXR-WORK).
                             if shell.active[r.index()] == Some(index)
                                 && shell.state.regions[r.index()].open
+                                && shell.layout.visibility[r.index()] != Visibility::BehindMaximized
                             {
                                 shell.set_open(r, false, window, cx);
                             } else {
@@ -453,6 +456,7 @@ impl Shell {
         region: Region,
         index: usize,
         style: UiStyle,
+        maximized: Option<AnyElement>,
     ) -> impl IntoElement {
         let panel = &self.panels[region.index()][index];
         let key = panel.id.clone();
@@ -531,6 +535,7 @@ impl Shell {
                             .child(tools.view.clone())
                     })),
             )
+            .children(maximized)
             .child(
                 div()
                     .flex_shrink_0()
@@ -539,22 +544,31 @@ impl Shell {
             )
     }
 
+    /// Watches the More menu of every panel. The watch names the panel by its id, not by its
+    /// place, so a moved panel's menu still finds it (package UXR-WORK).
     pub(super) fn watch_header_menus(&self, window: &mut Window, cx: &mut Context<Self>) {
         for region in Region::ALL {
-            for (index, panel) in self.panels[region.index()].iter().enumerate() {
+            for panel in &self.panels[region.index()] {
+                let id = panel.id.clone();
                 cx.subscribe_in(
                     &panel.more,
                     window,
                     move |shell, _, _: &MenuOpened, window, cx| {
                         shell.sync_open_menu(window, cx);
-                        shell.populate_header_menu(region, index, cx);
+                        if let Some((region, index)) = shell.locate(&id) {
+                            shell.populate_header_menu(region, index, cx);
+                        }
                     },
                 )
                 .detach();
+                let id = panel.id.clone();
                 cx.subscribe_in(
                     &panel.more,
                     window,
                     move |shell, _, event: &MenuSelected, window, cx| {
+                        let Some((region, index)) = shell.locate(&id) else {
+                            return;
+                        };
                         let panel = &shell.panels[region.index()][index];
                         if let Some(item) = panel.menu_rows.get(event.index) {
                             let choose = item.choose.clone();
@@ -640,6 +654,9 @@ impl Shell {
                 ));
             }
         }
+        // The moves of a movable panel, before Close (package UXR-WORK, `ux.md` 1).
+        rows.extend(self.move_rows(region, index, cx));
+        let panel = &self.panels[region.index()][index];
         let mut entries: Vec<_> = rows.iter().map(|r| r.entry.clone()).collect();
         entries.push(close_entry());
         panel

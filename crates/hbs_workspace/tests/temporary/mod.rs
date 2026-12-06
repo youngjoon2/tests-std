@@ -111,6 +111,8 @@ fn the_three_writers_number_their_temporary_files_in_one_sequence(cx: &mut TestA
         layout_rejected: None,
         recent_folders: Vec::new(),
         session: None,
+        expansions: Vec::new(),
+        columns: Default::default(),
     };
     store.update(cx, |store, cx| store.save(state, cx));
     cx.run_until_parked();

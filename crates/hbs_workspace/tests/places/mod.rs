@@ -156,6 +156,8 @@ fn empty_state() -> UiState {
         layout_rejected: None,
         recent_folders: Vec::new(),
         session: None,
+        expansions: Vec::new(),
+        columns: Default::default(),
     }
 }
 

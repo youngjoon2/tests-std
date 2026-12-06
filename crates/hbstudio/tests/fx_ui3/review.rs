@@ -27,6 +27,8 @@ fn launch(
             layout_rejected: None,
             recent_folders: Vec::new(),
             session: None,
+            expansions: Vec::new(),
+            columns: Default::default(),
         };
         scratch.write(
             &scratch.ui_state_file(),

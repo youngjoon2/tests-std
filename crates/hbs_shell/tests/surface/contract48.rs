@@ -22,7 +22,7 @@ use hbs_shell::{
     FinderItem, LAYOUT_TEXT_EXCERPT_MAX, LayoutState, LayoutTextError, OneLine, PreparedLayout,
     PromptEvent, SETTINGS_OPEN, Shell, ShellError, ShellNotice, ShellOverlay, StateError, TabError,
     TabEvent, WindowEvent, close_window_message_in,
-    fixtures::{expected_close_window, layout_text_v1},
+    fixtures::{expected_close_window, layout_text_v2},
     layout_from_text, layout_to_text,
 };
 use hbs_ui::{InputError, UiLanguage};
@@ -71,7 +71,7 @@ fn the_close_window_message_names_titles_as_given_and_has_an_empty_list_without_
 
 #[test]
 fn the_layout_text_round_trips_against_the_hand_written_text() {
-    let fixture = layout_text_v1();
+    let fixture = layout_text_v2();
     assert_eq!(layout_from_text(fixture.text), Ok(fixture.state.clone()));
     assert_eq!(layout_to_text(&fixture.state), fixture.text);
 }
@@ -88,7 +88,7 @@ fn members_in_another_order_with_white_space_and_whole_numbers_decode_the_same()
     // `hbs_wire` may not hold that name as a JSON key (`tools/policy/wire-keys.txt`).
     let text = include_str!("layout_text/reordered.json");
     assert!(text.contains('\n') && !text.contains('\r'));
-    let state = layout_text_v1().state;
+    let state = layout_text_v2().state;
     assert_eq!(layout_from_text(text), Ok(state.clone()));
     assert_eq!(layout_from_text(&text.replace('\n', "\r\n")), Ok(state));
 }
@@ -101,7 +101,7 @@ fn first_member(text: &str) -> (&str, &str) {
 
 #[test]
 fn probe_check_9_a_repeated_member_is_refused_at_every_level() {
-    let fixture = layout_text_v1().text;
+    let fixture = layout_text_v2().text;
     // A member written twice: at the top, inside a region, and the version itself.
     let top = fixture.replacen(
         "\"maximized\":true,",
@@ -138,7 +138,7 @@ fn probe_check_9_a_repeated_member_is_refused_at_every_level() {
 
 #[test]
 fn probe_check_9_an_unknown_member_is_refused_at_every_level() {
-    let fixture = layout_text_v1().text;
+    let fixture = layout_text_v2().text;
     let top = fixture.replacen("\"maximized\":true,", "\"maximized\":true,\"zoom\":2,", 1);
     let region = fixture.replacen("{\"open\":false,", "{\"open\":false,\"pinned\":true,", 1);
     let regions = fixture.replacen("\"regions\":{", "\"regions\":{\"top\":null,", 1);
@@ -157,7 +157,7 @@ fn probe_check_9_an_unknown_member_is_refused_at_every_level() {
 
 #[test]
 fn a_missing_member_or_a_wrong_shape_is_malformed() {
-    let fixture = layout_text_v1().text;
+    let fixture = layout_text_v2().text;
     for broken in [
         // `active_panel` is written even when it is null.
         fixture.replacen(",\"active_panel\":null}", "}", 1),
@@ -171,6 +171,15 @@ fn a_missing_member_or_a_wrong_shape_is_malformed() {
         fixture.replacen("\"flexible\"", "\"fixed\"", 1),
         fixture.replacen("\"maximized\":true", "\"maximized\":1", 1),
         fixture.replacen("\"x\":-8.0", "\"x\":null", 1),
+        // Package UXR-WORK: `places` is written also when empty; a region is one of the five.
+        fixture.replacen(",\"places\":[", ",\"moved\":[", 1),
+        // `region` is a wire field name, so not a JSON key of a literal here.
+        fixture.replacen(
+            &format!("\"{}\":\"right\"", "region"),
+            &format!("\"{}\":\"top\"", "region"),
+            1,
+        ),
+        fixture.replacen("{\"panel\":\"개요\",", "{", 1),
         format!("{fixture} {{}}"),
         fixture[..fixture.len() - 1].to_owned(),
         "[]".to_owned(),
@@ -193,7 +202,8 @@ fn another_version_is_named_with_its_text_before_any_other_member_is_read() {
     let texts: Vec<&str> = include_str!("layout_text/other_versions.jsonl")
         .lines()
         .collect();
-    let found = ["2", "2", "\"1\"", "1.0", "null"];
+    // Version 1, the shape before package UXR-WORK, is another version: not read.
+    let found = ["1", "1", "\"2\"", "2.0", "null"];
     assert_eq!(texts.len(), found.len());
     for (text, found) in texts.into_iter().zip(found) {
         assert_eq!(
@@ -213,7 +223,7 @@ fn another_version_is_named_with_its_text_before_any_other_member_is_read() {
 
 #[test]
 fn the_excerpt_is_at_most_the_bound_of_the_failing_line_and_ends_at_the_place() {
-    let fixture = layout_text_v1().text;
+    let fixture = layout_text_v2().text;
     // One long line: the unknown member is at the end, far past the bound.
     let long = format!("{}{}", &fixture[..fixture.len() - 1], ",\"extra\":1}");
     let excerpt = malformed(&long);
@@ -229,7 +239,7 @@ fn the_excerpt_is_at_most_the_bound_of_the_failing_line_and_ends_at_the_place() 
 
 #[test]
 fn a_decoded_but_invalid_value_is_refused_by_prepare_with_the_decoded_state() {
-    let fixture = layout_text_v1();
+    let fixture = layout_text_v2();
     let narrow = fixture
         .text
         .replacen("\"width\":1440.0", "\"width\":100.0", 1);
@@ -243,7 +253,7 @@ fn a_decoded_but_invalid_value_is_refused_by_prepare_with_the_decoded_state() {
 
 #[test]
 fn a_number_that_is_not_finite_is_written_as_null_and_does_not_read_back() {
-    let mut state = layout_text_v1().state;
+    let mut state = layout_text_v2().state;
     state.normal_bounds.x = f32::NAN;
     let text = layout_to_text(&state);
     assert!(text.contains("\"x\":null"), "{text}");

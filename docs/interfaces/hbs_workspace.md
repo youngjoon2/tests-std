@@ -513,7 +513,7 @@ impl Settings {
 // UI 상태(27.8)
 pub const UI_STATE_FILE: &str = "ui-state.json";
 pub const UI_STATE_MAX_BYTES: usize = 1 << 20;                  // [출발점]
-pub const UI_STATE_VERSION: u32 = 1;
+pub const UI_STATE_VERSION: u32 = 2; // 꾸러미 UXR-WORK
 pub const RECENT_FOLDERS_MAX: usize = 10;  pub const SESSION_TABS_MAX: usize = 64;   // [출발점]
 pub struct SessionState { pub folder: Arc<Path>, pub open: Vec<Arc<Path>>, pub active: Option<Arc<Path>> }
 pub struct UiState { pub layout: Option<String>, pub layout_rejected: Option<String>,
@@ -668,7 +668,7 @@ pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = 
 ### 27.8 UI 상태
 
 1. **파일.** 로컬 폴더(`AppFolders::local`)의 `ui-state.json`(`UI_STATE_FILE`) 하나다. 담는 것: 셸의 배치 글(그대로. 여기서는 뜻을 모른다), 셸이 거절한 배치 글(`layout_rejected`), 최근 폴더(가장 최근 것이 먼저, `RECENT_FOLDERS_MAX`개까지, 한 폴더는 한 번), 세션(연 폴더, 열린 문서의 경로를 탭의 차례로 `SESSION_TABS_MAX`개까지, 활성 문서의 경로, 그리고 FX-AUTH부터 프로젝트 폴더마다의 마지막 선택, 27.8.1). 저장 안 된 글은 담지 않는다(`ux.md` 2.1.1절). [OD-18]
-2. **글의 꼴(`ui_state_to_text`, 본문은 행 a).** JSON 한 줄이고 끝에 줄바꿈이 없다. 멤버는 이 차례다: `version`(수 1, `UI_STATE_VERSION`), `layout`, `layout_rejected`, `recent_folders`, `session`(`folder`, `open`, `active`, 그리고 빈 목록이 아닐 때만 쓰는 `choices`, 27.8.1). 없는 값은 `null`이다. 경로는 JSON 글이다. ASCII가 아닌 글은 그대로 쓰고, 따옴표와 역빗금은 JSON의 탈출로 쓴다. 손으로 쓴 예가 시험의 자료 파일 `surface/contract27/ui_state/v1.json`이다. 유니코드가 아닌 경로는 JSON 글이 될 수 없어 `Err(PathNotUnicode(그 경로))`이다(처음 것 하나). 상태는 준 그대로 쓴다: 상한을 지키는 것은 부르는 쪽의 의무이고(27.9), 상한을 넘은 글은 읽을 때 거절된다.
+2. **글의 꼴(`ui_state_to_text`, 본문은 행 a).** JSON 한 줄이고 끝에 줄바꿈이 없다. 멤버는 이 차례다(판 2의 멤버는 아래 「꾸러미 UXR-WORK」): `version`(수 2, `UI_STATE_VERSION`), `layout`, `layout_rejected`, `recent_folders`, `session`(`folder`, `open`, `active`, 그리고 빈 목록이 아닐 때만 쓰는 `choices`, 27.8.1). 없는 값은 `null`이다. 경로는 JSON 글이다. ASCII가 아닌 글은 그대로 쓰고, 따옴표와 역빗금은 JSON의 탈출로 쓴다. 손으로 쓴 예가 시험의 자료 파일 `surface/contract27/ui_state/v2.json`이다. 유니코드가 아닌 경로는 JSON 글이 될 수 없어 `Err(PathNotUnicode(그 경로))`이다(처음 것 하나). 상태는 준 그대로 쓴다: 상한을 지키는 것은 부르는 쪽의 의무이고(27.9), 상한을 넘은 글은 읽을 때 거절된다.
 3. **읽기(`ui_state_from_text`, 본문은 행 a).** 차례대로 본다.
    1. 바이트가 `UI_STATE_MAX_BYTES`보다 많으면 `TooLarge { size, limit }`이다. 해석하지 않는다.
    2. `version` 멤버만 읽는다(다른 멤버는 건너뛴다). 글은 JSON 객체 하나여야 하고 `version`이 꼭 한 번 있어야 한다. 그 값이 정수로 쓴 수 1이 아니면 `Version { found }`이다. `found`는 그 값의 JSON 글이다(`2`, `"1"`, `1.0`, `null`, `0`).
@@ -2426,3 +2426,18 @@ CSV 초안 가져오기(ADR 0056)의 앱 몫이다. 변환 자체는 `hbs_plan::
 
 - `NavTarget::Position { line, column, expect }`: 1부터의 줄과 칸(유니코드 스칼라). 글에 없는 자리는 `TargetGone`이고 가까운 자리로 깎지 않는다. `expect`가 있으면 그 줄의 글이 그것이 아닐 때 그 줄로 가고 `찾은 뒤에 바뀐 줄`을 알린다(`hbs_view_source.md`의 「꾸러미 UXR-NAV」).
 - 시험: `tests/search/mod.rs`(손 폴더와 일반성 회귀 프로젝트), `tests/registry/places.rs`(팩 그룹 파일의 경로).
+
+## 꾸러미 UXR-WORK: UI 상태 판 2 (ADR 0071의 결정 5, `ux.md` 1, 2.1.1 「캐럿과 스크롤의 복원」, 2.1.3 「펼침의 저장」)
+
+ADR 0071 「결과」의 「안고 가는 것」의 UI 상태 파일의 꼴이 이 절이다. 27.8의 글은 판 2로 읽는다: 아래에 적은 것 밖의 멤버와 규칙은 그대로다.
+
+- **판 2.** `UI_STATE_VERSION`은 2다. **판 1의 파일은 다른 판**이다: 27.8의 4대로 `Rejected { reason: Version { found: "1" } }`이고, 받지 않은 파일은 지금처럼 `ui-state.rejected-<n>.json`으로 옆에 옮겨지고 알림이 된다(`ux.md` 1 「알림의 글」의 `화면 상태 파일을 쓰지 않음: 모르는 판 1: 옮긴 자리 {경로}`). 창은 기본 배치로 뜬다. 옛 판을 조용히 옮겨 읽는 갈래는 없다. 판 1 안의 셸 배치 글도 판 1이었다(`hbs_shell.md`의 「꾸러미 UXR-WORK」).
+- **새 값.**
+  - `SessionState::places: Vec<DocumentPlace>`: 열린 문서마다의 캐럿과 스크롤. `DocumentPlace { path, line, column, top_line }`, 줄과 칸은 1부터, 칸은 유니코드 scalar다. 한 경로는 한 번, `SESSION_TABS_MAX`개까지.
+  - `UiState::expansions: Vec<TreeExpansion>`: 탐색의 펼침. `TreeExpansion { folder, rows }`, 가장 최근 폴더가 먼저, 한 폴더는 한 번, `EXPANSION_FOLDERS_MAX`(= `RECENT_FOLDERS_MAX`, 10)개까지. `rows`는 탐색이 짓는 글이고 여기서는 뜻을 읽지 않는다(배치 글과 같은 길), `EXPANDED_ROWS_MAX`(512)개까지.
+  - `UiState::columns: ColumnWidths { results_history, run_summary }`: 끌어 바꾼 열 폭. 기본 UI 크기의 DIP 정수이고(패널이 열 폭을 주는 단위), 끌지 않은 열은 `None`이다. 1 이상 `COLUMN_WIDTH_MAX`(65536) 이하.
+  - 상수와 값은 모두 [출발점]이고 `UiState`는 여전히 `Eq`다.
+- **글의 꼴(판 2).** 27.8의 2의 차례에서 `session`은 `choices`(빈 목록이면 쓰지 않음) 뒤에 `places`를 늘 쓴다(원소는 `path`, `line`, `column`, `top_line`). 최상위는 `session` 뒤에 `expansions`(원소는 `folder`, `rows`)와 `columns`(`results_history`, `run_summary`, 없는 값은 `null`)를 늘 쓴다. 손으로 쓴 예는 시험의 자료 파일 `surface/contract27/ui_state/v2.json`(`v1.json`에서 고침)이다.
+- **읽기(판 2).** 27.8의 3에 더해: `places`, `expansions`, `columns`(와 그 두 멤버)가 없으면, 줄·칸·첫 줄이 0이면, 한 경로의 자리나 한 폴더의 펼침이 두 번이면, 상한을 넘으면, 열 폭이 0이거나 상한을 넘거나 정수가 아니면 `Malformed`다. 첫 단계의 `version` 읽기는 이제 JSON 객체만 받는다: 배열(`[2]`)은 판이 아니라 `Malformed`다(판 2에서 그 글이 `Version`으로 읽히던 빈틈을 막았다).
+- 왕복 속성(위 「보장」)은 판 2의 값에도 그대로다.
+- 시험: `tests/surface/contract27/ui_state.rs`와 그 자료 파일(판 2의 글, 다른 판 다섯 가운데 판 1, 새 멤버의 거절 다섯), `tests/ui_state/mod.rs`(`version_1.json`의 파일이 옆으로 옮겨짐), `tests/fx_auth`(판 2의 `choices`).

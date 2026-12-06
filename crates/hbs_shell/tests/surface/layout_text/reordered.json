@@ -1,4 +1,5 @@
 {
+  "places": [{"region": "right", "panel": "개요"}, {"region": "left", "panel": "monitor"}],
   "regions": {
     "auxiliary": {"active_panel": null, "preferred": {"height_rem": 7}, "open": false},
     "bottom": {"open": true, "active_panel": null, "preferred": {"height_rem": 12.25}},
@@ -8,5 +9,5 @@
   },
   "maximized": true,
   "normal_bounds": {"height": 900, "width": 1440, "y": 64, "x": -8},
-  "version": 1
+  "version": 2
 }

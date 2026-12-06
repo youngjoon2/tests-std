@@ -280,6 +280,41 @@ impl Documents {
         self.entries.get(self.index(id)?)?.known.clone()
     }
 
+    /// Compares the file of each open document `ids` names (all open documents when `None`)
+    /// with the bytes this service last read from or wrote to it, on the background executor
+    /// (package UXR-WORK, `ux.md` 4.7 「창이 활성이 될 때」). Nothing changes: no document is
+    /// read again, no event is sent. A created document before its first save has no file to
+    /// compare and is left out, as is an id no document has. The task answers each compared
+    /// document with its path as the snapshot names it and what the disk holds. A file larger
+    /// than the open limit is not read: it is `Changed` without a version, as a file that
+    /// cannot be opened again.
+    pub fn compare_with_disk(
+        &self,
+        ids: Option<&[DocumentId]>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Task<Vec<(DocumentId, Arc<Path>, DiskComparison)>> {
+        let inputs: Vec<(DocumentId, Arc<Path>, PathBuf, Arc<TextDocument>)> = self
+            .entries
+            .iter()
+            .filter(|entry| ids.is_none_or(|ids| ids.contains(&entry.snapshot.id)))
+            .filter_map(|entry| {
+                let known = entry.known.clone()?;
+                Some((
+                    entry.snapshot.id,
+                    Arc::clone(&entry.snapshot.path),
+                    entry.file.clone(),
+                    known,
+                ))
+            })
+            .collect();
+        cx.background_spawn(async move {
+            inputs
+                .into_iter()
+                .map(|(id, shown, file, known)| (id, shown, compare_file(&file, &known)))
+                .collect()
+        })
+    }
+
     /// Starts reading the file at `path` on the background executor. Exactly one
     /// `DocumentEvent::Opened` or `DocumentEvent::OpenFailed` with the returned number
     /// follows on the foreground.
@@ -1115,4 +1150,42 @@ fn differs(text: &Arc<TextDocument>, known: Option<&Arc<TextDocument>>) -> bool 
     }
     let (text, known) = (text.as_bytes(), known.as_bytes());
     text.len() != known.len() || text != known
+}
+
+/// What the disk holds for an open document, compared with the bytes the service last read from
+/// or wrote to its file (package UXR-WORK, `Documents::compare_with_disk`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiskComparison {
+    /// The file holds those bytes.
+    Same,
+    /// The file holds other bytes: `seen` is their version, what a `덮어쓰기` may replace;
+    /// `None` for a file over the open limit, which is not read.
+    Changed { seen: Option<DiskVersion> },
+    /// No file is at the path.
+    Missing,
+    /// The file could not be read: what the system answered.
+    Failed(crate::IoFailure),
+}
+
+/// Compares the file at `file` with `known`'s bytes (blocking: the caller's background task).
+fn compare_file(file: &Path, known: &TextDocument) -> DiskComparison {
+    let size = match std::fs::metadata(file) {
+        Ok(metadata) => metadata.len(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return DiskComparison::Missing;
+        }
+        Err(error) => return DiskComparison::Failed(disk::io_failure(&error)),
+    };
+    let bytes = known.as_bytes();
+    if size != bytes.len() as u64 && size > DOCUMENT_MAX_BYTES {
+        return DiskComparison::Changed { seen: None };
+    }
+    match std::fs::read(file) {
+        Ok(read) if read == bytes => DiskComparison::Same,
+        Ok(read) => DiskComparison::Changed {
+            seen: Some(DiskVersion::of(&read)),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => DiskComparison::Missing,
+        Err(error) => DiskComparison::Failed(disk::io_failure(&error)),
+    }
 }

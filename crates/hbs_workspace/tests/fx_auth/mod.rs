@@ -74,7 +74,10 @@ fn choices_state() -> UiState {
                     Some(Target::Bench),
                 ),
             ],
+            places: Vec::new(),
         }),
+        expansions: Vec::new(),
+        columns: Default::default(),
     }
 }
 
@@ -104,7 +107,8 @@ fn the_choices_of_each_folder_are_kept_in_the_session_text() {
 fn choices_over_the_bounds_are_refused() {
     let text = std::str::from_utf8(CHOICES).unwrap();
     let start = text.find("\"choices\":[").unwrap() + "\"choices\":[".len();
-    let end = text.rfind("]}}").unwrap();
+    // The list ends before the session's `places` (version 2, package UXR-WORK).
+    let end = text.rfind("],\"places\":").unwrap();
     let list = &text[start..end];
     let first = &list[..list.find("},{").unwrap() + 1];
     let twice = format!("{}{first},{list}{}", &text[..start], &text[end..]);

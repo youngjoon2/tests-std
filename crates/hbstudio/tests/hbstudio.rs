@@ -78,8 +78,10 @@ mod fx_meas;
 mod fx_simmon;
 
 mod fx_replay;
+// Package UXR-WORK: the workbench (ADR 0071 decision 5).
 mod fx_ui1;
 mod fx_ui1b;
+mod uxr_work;
 // Package KEY-G1: the keys of contract change KEY-C.
 mod key_g1;
 // Package KEY-G2: the key editor of the settings window.

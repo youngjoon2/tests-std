@@ -23,7 +23,7 @@ pub use close_window::{CloseWindow, expected_close_window};
 pub use contract48::{Contract48Strings, expected_contract48_strings};
 pub use contract55::{Contract55Strings, expected_contract55_strings, expected_keymap_stage3};
 pub use keys::{Evidence, expected_keymap};
-pub use layout_text::{LayoutText, layout_text_v1};
+pub use layout_text::{LayoutText, layout_text_v2};
 pub use palette::{PaletteCase, palette_cases};
 pub use strings::{ShellStrings, UnsavedConfirm, expected_strings, expected_unsaved_confirm};
 

@@ -104,6 +104,50 @@ impl SplitExtent {
     }
 }
 
+/// The greatest width of a panel's dragged column, in DIP at the default UI size (package
+/// UXR-WORK): the drag's bound, also the UI state's (`hbs_workspace::COLUMN_WIDTH_MAX`).
+pub const COLUMN_WIDTH_MAX: u32 = 65_536;
+
+/// The extent of a splitter after a panel's column (package UXR-WORK, `ux.md` 1: the results'
+/// history column, the run panel's summary column): the column is `width` wide and at least
+/// `min`, both in DIP at the default UI size, and the drag ends at `COLUMN_WIDTH_MAX`. The
+/// panel lays the column out narrower when it has less room. `width` below `min` is `min`.
+pub fn column_extent(width: u32, min: u32) -> SplitExtent {
+    let rem = |dip: u32| dip as f32 / crate::metrics::FontSize::UI_DEFAULT.pixels();
+    let total = rem(COLUMN_WIDTH_MAX);
+    let min = rem(min.min(COLUMN_WIDTH_MAX));
+    let first = rem(width.min(COLUMN_WIDTH_MAX)).max(min);
+    match SplitExtent::new(total, first, min, 0.) {
+        Ok(extent) => extent,
+        // The values are finite, not negative and in order by construction.
+        Err(error) => panic!("a column's extent: {error}"),
+    }
+}
+
+/// The width in whole DIP at the default UI size of a column the splitter made `first_rem` wide.
+pub fn column_width_of(first_rem: f32) -> u32 {
+    let dip = (first_rem * crate::metrics::FontSize::UI_DEFAULT.pixels()).round();
+    if dip.is_finite() && dip >= 1. {
+        (dip as u32).min(COLUMN_WIDTH_MAX)
+    } else {
+        1
+    }
+}
+
+/// The pixels of a column `width` DIP wide at the default UI size, at this window's UI size.
+pub fn column_px(metrics: crate::metrics::UiMetrics, width: u32) -> Pixels {
+    metrics.scaled_px(width as f32)
+}
+
+/// The width at the default UI size, in whole DIP, of a column painted `painted` pixels wide at
+/// this window's UI size; `None` for a column not painted yet.
+pub fn column_width_of_px(metrics: crate::metrics::UiMetrics, painted: f32) -> Option<u32> {
+    let scale = f32::from(metrics.scaled_px(1.));
+    let dip = (painted / scale).round();
+    (painted > 0. && scale > 0. && dip.is_finite() && dip >= 1.)
+        .then(|| (dip as u32).min(COLUMN_WIDTH_MAX))
+}
+
 /// New sizes after pointer or keyboard adjustment. Values are UI rem.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SplitChanged {

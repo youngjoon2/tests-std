@@ -240,6 +240,8 @@ fn ui_state_outcomes_are_notices_but_missing_and_loaded() {
             layout_rejected: None,
             recent_folders: Vec::new(),
             session: None,
+            expansions: Vec::new(),
+            columns: Default::default(),
         })),
         None
     );

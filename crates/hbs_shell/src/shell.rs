@@ -63,6 +63,9 @@ mod subview;
 mod tabs;
 #[path = "shell_window.rs"]
 mod window;
+#[path = "shell_work.rs"]
+mod work;
+pub use work::workbench_availability;
 
 use finder::FinderLayer;
 use palette::{PICKER_BOX_WIDTH_REM, PaletteRow, ShellCommand};
@@ -93,6 +96,8 @@ fn context_label(
 struct Content {
     titles: Option<(&'static str, &'static str)>,
     id: SharedString,
+    /// The region the panel is registered in; a moved panel is elsewhere (package UXR-WORK).
+    home: Region,
     title: SharedString,
     icon: Icon,
     key_of: Option<&'static str>,
@@ -376,6 +381,22 @@ pub struct Shell {
     /// The last keystroke this window received, until the pending keys change next.
     last_stroke: Option<gpui::Keystroke>,
     _key_watch: [Subscription; 2],
+    /// The maximized area (package UXR-WORK, `ux.md` 1 「영역 최대화」): not part of the
+    /// layout state, so a started window is never maximized.
+    maximized_area: Option<Region>,
+    /// Whether the window was active at the last activation change (package UXR-WORK).
+    window_active: bool,
+    /// The area that had the focus last, `None` after the focus went to the title bar or the
+    /// status bar: what the maximize and the moves act on (an overlay keeps it).
+    area_focus: Option<Region>,
+    /// The panel each region showed before its active one, by id (package UXR-WORK): what a
+    /// region shows when its active panel moves away.
+    shown_before: [Option<SharedString>; 5],
+    /// The focus of the maximized area's header button.
+    maximize_focus: FocusHandle,
+    /// The focus watches of the status bar's cells, made anew with the cells when a panel
+    /// moves.
+    cell_watch: Vec<Subscription>,
 }
 
 /// A published diagnostic count and its full localized description, including freshness.
@@ -401,6 +422,13 @@ impl Default for BenchStatusStyle {
     }
 }
 
+/// The window was not active and became active (package UXR-WORK, `ux.md` 4.7 「창이 활성이 될
+/// 때」): the registrant compares its open documents with the disk once. Sent on the platform's
+/// activation only, never on a timer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowActivated;
+
+impl EventEmitter<WindowActivated> for Shell {}
 impl EventEmitter<LayoutChanged> for Shell {}
 impl EventEmitter<ShellNotice> for Shell {}
 
@@ -433,6 +461,7 @@ impl Shell {
                 .with_trigger_icon(Icon::More)
             });
             panels[region.index()].push(Content {
+                home: p.region,
                 icon: p.icon,
                 key_of: p.key_of,
                 menu_group: p.menu_group,
@@ -539,7 +568,16 @@ impl Shell {
             pending_keys: None,
             last_stroke: None,
             _key_watch: key_watch,
+            maximized_area: None,
+            area_focus: None,
+            window_active: window.is_window_active(),
+            shown_before: std::array::from_fn(|_| None),
+            maximize_focus: focus_handle(0, cx),
+            cell_watch: Vec::new(),
         };
+        // The places of panels this run does not have are not kept (`ux.md` 1: a panel without
+        // a place is in its own region).
+        this.state.places = this.places_now();
         for region in Region::ALL {
             let i = region.index();
             this.active[i] = this.state.regions[i]
@@ -589,22 +627,26 @@ impl Shell {
         )
         .detach();
         this.watch_header_menus(window, cx);
-        for (i, cell) in this.cells.iter().enumerate() {
-            cx.on_focus_in(&cell.focus, window, move |shell, _, cx| {
-                shell.status_scroll.scroll_to_item(i);
-                cx.notify();
-            })
-            .detach();
-        }
+        this.watch_cells(window, cx);
         for region in Region::ALL {
             cx.on_focus_in(
                 &this.regions[region.index()].focus_handle(),
                 window,
                 move |shell, _, _| {
                     shell.focused_region = Some(region);
+                    shell.area_focus = Some(region);
                 },
             )
             .detach();
+        }
+        // Focus in the title bar or the status bar is in no area (package UXR-WORK): the
+        // maximize and the moves have no area or panel to act on then.
+        for chrome in [
+            this.title_focus.focus_handle(),
+            this.status_focus.focus_handle(),
+        ] {
+            cx.on_focus_in(&chrome, window, |shell, _, _| shell.area_focus = None)
+                .detach();
         }
         let mut last_language = appearance.read(cx).snapshot().language;
         cx.observe_in(&appearance, window, move |this, appearance, window, cx| {
@@ -641,8 +683,17 @@ impl Shell {
             }
         })
         .detach();
-        cx.observe_window_activation(window, |_, _, cx| cx.notify())
-            .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            // A window that was not active becomes active: one event (package UXR-WORK, `ux.md`
+            // 4.7 「창이 활성이 될 때」). No timer: the platform's activation is the event.
+            let active = window.is_window_active();
+            if active && !this.window_active {
+                cx.emit(WindowActivated);
+            }
+            this.window_active = active;
+            cx.notify();
+        })
+        .detach();
         this.watch_window_close(window, cx);
         this.refresh(window, cx, None);
         this.sync_menu(window, cx);
@@ -727,6 +778,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !open && self.maximized_area == Some(region) {
+            self.maximized_area = None;
+        }
         if self.state.regions[region.index()].open != open {
             self.state.regions[region.index()].open = open;
             self.refresh(window, cx, None);
@@ -763,6 +817,10 @@ impl Shell {
         window.set_rem_size(px(rem));
         let size = window.viewport_size();
         let next = Layout::calculate(size.width.into(), size.height.into(), rem, &self.state);
+        let next = match self.maximized_area {
+            Some(region) => next.maximize(region),
+            None => next,
+        };
         let destination = if next.regions[1].is_some() {
             self.regions[1].focus_handle()
         } else {
@@ -965,9 +1023,12 @@ impl Shell {
             if self.active_item().is_some() {
                 content = content.child(
                     div()
+                        .flex()
+                        .items_center()
                         .flex_shrink_0()
                         .h(px(style.metrics.tab_height()))
-                        .child(self.center_strip.clone()),
+                        .child(div().flex_1().min_w_0().child(self.center_strip.clone()))
+                        .children(self.maximized_button(region, style.language, shell)),
                 );
             }
         }
@@ -975,7 +1036,12 @@ impl Shell {
             && (region != Region::Center
                 || (self.active_tab.is_none() && self.panels[i][index].header.is_some()))
         {
-            content = content.child(self.dock_header(region, index, style));
+            let button = if region == Region::Center {
+                None
+            } else {
+                self.maximized_button(region, style.language, shell)
+            };
+            content = content.child(self.dock_header(region, index, style, button));
         }
         let body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         // An active document tab shows its view, also after a rejected layout state. Without

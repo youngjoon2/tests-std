@@ -201,6 +201,8 @@ fn the_center_layout_restore_error_is_in_the_window_language(cx: &mut TestAppCon
         layout_rejected: None,
         recent_folders: Vec::new(),
         session: None,
+        expansions: Vec::new(),
+        columns: Default::default(),
     };
     scratch.write(
         &scratch.ui_state_file(),

@@ -697,7 +697,7 @@ impl Assembly {
         CommandContext {
             active_tab: tab,
             active_subview,
-            focused_panel: None,
+            ..CommandContext::default()
         }
     }
 

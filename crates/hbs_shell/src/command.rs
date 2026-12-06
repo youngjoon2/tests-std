@@ -34,6 +34,52 @@ pub const SHELL_COMMANDS: [(&str, UiPhrase); 4] = [
         UiPhrase::new("Tab: Previous tab", "탭: 이전 탭"),
     ),
 ];
+/// The id of the shell command that moves the focused panel to the left region (package
+/// UXR-WORK, `ux.md` 1 「패널 옮기기와 영역 최대화」, `hbs_keymap.md` 12.5).
+pub const PANEL_MOVE_LEFT: &str = "hbstudio.panel.move_left";
+/// The id of the shell command that moves the focused panel to the right region.
+pub const PANEL_MOVE_RIGHT: &str = "hbstudio.panel.move_right";
+/// The id of the shell command that moves the focused panel to the bottom region.
+pub const PANEL_MOVE_BOTTOM: &str = "hbstudio.panel.move_bottom";
+/// The id of the shell command that maximizes the focused area and back (`shift-escape`).
+pub const AREA_MAXIMIZE: &str = "hbstudio.area.maximize";
+/// The workbench's commands (package UXR-WORK, ADR 0071 decision 5) as `(id, title in both
+/// languages)`. The registrant registers them, each with `workbench_availability` as its check
+/// and `Shell::run_workbench_command` as what it does; the shell owns what they do. Their keys
+/// are those of the registered key table.
+pub const WORKBENCH_COMMANDS: [(&str, UiPhrase); 4] = [
+    (
+        AREA_MAXIMIZE,
+        UiPhrase::new("View: Toggle maximized area", "보기: 영역 최대화 켜고 끄기"),
+    ),
+    (
+        PANEL_MOVE_LEFT,
+        UiPhrase::new(
+            "View: Move panel to the left",
+            "보기: 패널을 왼쪽으로 옮기기",
+        ),
+    ),
+    (
+        PANEL_MOVE_RIGHT,
+        UiPhrase::new(
+            "View: Move panel to the right",
+            "보기: 패널을 오른쪽으로 옮기기",
+        ),
+    ),
+    (
+        PANEL_MOVE_BOTTOM,
+        UiPhrase::new(
+            "View: Move panel to the bottom",
+            "보기: 패널을 아래로 옮기기",
+        ),
+    ),
+];
+/// The reason of a move to the region the panel is in.
+pub const UNAVAILABLE_SAME_REGION: &str = "이미 이 영역에 있음";
+/// The reason of a move while no movable panel has the focus.
+pub const UNAVAILABLE_NO_PANEL_FOCUS: &str = "옮길 패널에 포커스 없음";
+/// The reason of the maximize while no area has the focus.
+pub const UNAVAILABLE_NO_AREA_FOCUS: &str = "최대화할 영역에 포커스 없음";
 /// The id of the registrant's command that `ctrl-,` runs: `설정: 설정 열기`, registered by the
 /// assembly (contract 48). The shell owns the key, not the screen.
 pub const SETTINGS_OPEN: &str = "shell.settings.open";
@@ -67,6 +113,13 @@ pub struct CommandContext {
     pub active_subview: Option<crate::SubviewId>,
     /// The registered panel in the last focused content region. Overlays preserve its identity.
     pub focused_panel: Option<SharedString>,
+    /// The area that had the focus last while it is drawn; `None` after the focus went to the
+    /// title bar or the status bar (package UXR-WORK). Overlays keep it.
+    pub focused_area: Option<crate::Region>,
+    /// The focused panel and its region when a person can move it (package UXR-WORK).
+    pub movable_panel: Option<(SharedString, crate::Region)>,
+    /// The maximized area (package UXR-WORK).
+    pub maximized_area: Option<crate::Region>,
 }
 
 /// One line of text the palette can show: not empty, not only white space, and without a
@@ -129,6 +182,18 @@ impl OneLine {
     }
     pub(crate) fn no_other_tab() -> Self {
         Self::pair("no other tab", UNAVAILABLE_NO_OTHER_TAB)
+    }
+    pub(crate) fn same_region() -> Self {
+        Self::pair("already in this area", UNAVAILABLE_SAME_REGION)
+    }
+    pub(crate) fn no_panel_focus() -> Self {
+        Self::pair("no panel to move has the focus", UNAVAILABLE_NO_PANEL_FOCUS)
+    }
+    pub(crate) fn no_area_focus() -> Self {
+        Self::pair(
+            "no area to maximize has the focus",
+            UNAVAILABLE_NO_AREA_FOCUS,
+        )
     }
     /// The text as a shared string, for a picker row.
     pub(crate) fn shared(&self) -> SharedString {
@@ -227,6 +292,9 @@ pub enum ShellError {
     DialogNotShown(DialogId),
     /// No registered panel has this id (contract 55).
     UnknownPanel(SharedString),
+    /// The panel is not one a person can move: a center panel or one of the auxiliary region
+    /// (package UXR-WORK).
+    PanelNotMovable(SharedString),
 }
 
 impl ShellError {
@@ -266,6 +334,13 @@ impl ShellError {
             ),
             Self::UnknownPanel(id) => {
                 hbs_ui::ui_format!(lang, "Unknown panel: {id}", "등록되지 않은 패널: {id}")
+            }
+            Self::PanelNotMovable(id) => {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Panel cannot be moved: {id}",
+                    "옮길 수 없는 패널: {id}"
+                )
             }
         }
     }

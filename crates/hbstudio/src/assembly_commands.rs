@@ -159,6 +159,9 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(super::rerun_failed::COMMANDS)
         // Package UXR-NAV: the navigation of `ux.md` 4.9.
         .chain(super::nav::COMMANDS)
+        // Package UXR-WORK: the workbench's commands of the shell.
+        .chain(super::work::COMMANDS)
+        .chain(super::work::OWN_COMMANDS)
         .chain(brk::COMMANDS_BRK)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)
@@ -206,6 +209,9 @@ impl Assembly {
             return;
         }
         if self.nav_command(id, context, window, cx) {
+            return;
+        }
+        if self.work_command(id, window, cx) || self.own_work_command(id, context, cx) {
             return;
         }
         if self.breakpoint_command(id, window, cx) {

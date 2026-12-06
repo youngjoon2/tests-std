@@ -35,6 +35,8 @@ pub(super) struct Restore {
     queue: VecDeque<Arc<Path>>,
     active: Option<Arc<Path>>,
     opened: Vec<(Arc<Path>, DocumentId)>,
+    /// The caret and the scroll each document had (package UXR-WORK), by its path.
+    places: Vec<hbs_workspace::DocumentPlace>,
 }
 
 impl Assembly {
@@ -157,6 +159,9 @@ impl Assembly {
         if !self.open_main_window(prepared, cx) {
             return;
         }
+        if let Some(state) = &state {
+            self.restore_workbench(state, cx);
+        }
         if let Some(session) = state.and_then(|state| state.session) {
             self.restore_session(session, cx);
         } else if let Some(welcome) = self.welcome_view() {
@@ -202,6 +207,10 @@ impl Assembly {
             }),
             cx.subscribe(&shell, |this, _, event: &WindowEvent, cx| {
                 this.window_event(event, cx)
+            }),
+            // Package UXR-WORK: the open documents against the disk, once per activation.
+            cx.subscribe(&shell, |this, _, _: &hbs_shell::WindowActivated, cx| {
+                this.window_activated(cx)
             }),
             cx.subscribe(&shell, |this, _, event: &PromptEvent, cx| {
                 this.prompt_event(event, cx)
@@ -498,14 +507,49 @@ impl Assembly {
             queue: session.open.into_iter().take(SESSION_TABS_MAX).collect(),
             active: session.active,
             opened: Vec::new(),
+            places: session.places,
         });
         self.restore_next(cx);
     }
 
-    /// The session document `path` opened as `id`.
-    pub(super) fn restored(&mut self, path: Arc<Path>, id: DocumentId) {
-        if let Some(restore) = &mut self.restore {
-            restore.opened.push((path, id));
+    /// The session document `path` opened as `id`: its caret and scroll come back (package
+    /// UXR-WORK, `ux.md` 2.1.1 「캐럿과 스크롤의 복원」); a place its text does not have now
+    /// leaves it at the start.
+    pub(super) fn restored(&mut self, path: Arc<Path>, id: DocumentId, cx: &mut Context<Self>) {
+        let Some(restore) = &mut self.restore else {
+            return;
+        };
+        let place = restore
+            .places
+            .iter()
+            .find(|place| *place.path == *path)
+            .map(|place| hbs_view_source::ViewPlace {
+                line: place.line,
+                column: place.column,
+                top_line: place.top_line,
+            });
+        restore.opened.push((path, id));
+        if let Some(place) = place {
+            self.restore_view_place(id, place, cx);
+        }
+    }
+
+    /// Puts the caret and the scroll of the document `id`'s view on `place`, or at the start
+    /// when its text no longer has that place (package UXR-WORK).
+    pub(super) fn restore_view_place(
+        &mut self,
+        id: DocumentId,
+        place: hbs_view_source::ViewPlace,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self.tab_of(id).and_then(|tab| self.source_view(&tab)) else {
+            return;
+        };
+        let restored = self.in_main_window(cx, |_, window, cx| {
+            view.update(cx, |view, cx| view.restore_place(place, window, cx))
+        });
+        if let Some(Err(error)) = restored {
+            self.error_notice(NoticeLevel::Error, &error, cx);
         }
     }
 

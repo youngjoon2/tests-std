@@ -58,6 +58,8 @@ pub(crate) fn write_left_panel(scratch: &ScratchApp, left: &str) {
         layout_rejected: None,
         recent_folders: Vec::new(),
         session: None,
+        expansions: Vec::new(),
+        columns: Default::default(),
     };
     let text = ui_state_to_text(&state).unwrap();
     scratch.write(&scratch.ui_state_file(), text.as_bytes());

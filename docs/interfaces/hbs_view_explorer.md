@@ -447,3 +447,10 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 - 행(키트 트리, 가상화, 배경에서 지음): 파일 행(상대 경로, `편집기의 글`/`디스크의 파일` · `{n}줄`, 접고 펼침) 아래 줄 행(앞에 `{n}줄`, 글은 머리 공백을 덜고 찾은 범위를 `TreeLabelStyle::Matched`로 칠함. `SEARCH_LINE_LABEL_MAX` 160 스칼라보다 길면 첫 일치의 40 스칼라 앞부터 자르고 `…`). 줄 행의 활성(`Enter`, 두 번 누르기)은 `SearchViewEvent::Go(SearchTarget { path, line, text })`. 패널은 아무것도 열지 않는다.
 - 사건: `Go`, `QueryRejected(InputError)`, `RenderFailed`. 표면: `query_focus`, `set_query`, `find`, `toggle_case`, `stop`, `again`, `activate(id)`, `row_ids`, `frame(cx) -> SearchFrame`.
 - 시험: `tests/search/mod.rs`, `search::tests`(줄 행의 자르기).
+
+## 꾸러미 UXR-WORK: 펼침의 저장 (ADR 0071의 결정 5, `ux.md` 2.1.3 「펼침의 저장」)
+
+- `ExplorerView::expansion_rows(limit) -> Vec<String>`: UI 상태가 담는 펼친 행. 폴더 보기의 뿌리가 열려 있으면 `root`, 테스트 보기의 열린 구역마다 `section:{n}`(`n`은 0부터 보기의 차례), 그다음 펼친 폴더와 테스트 파일마다 `path:{상대 경로}`(경로의 차례, `ExpandedSet::sorted`). `limit`개까지이고 나머지는 담지 않는다(되살리면 접힌 채). 유니코드가 아닌 경로는 빠진다. 거르기 칸의 글과 고른 행은 담지 않는다.
+- `ExplorerView::restore_expansion(rows, cx)`: `rows`가 말하는 뿌리, 구역, 경로만 펼친 채가 된다. 지금 프로젝트에 없는 경로는 행이 없어 그대로이고, 다른 꼴의 글은 빠진다. 행을 다시 짓는다.
+- `ExpandedSet::sorted()`: 펼친 경로를 경로의 차례로.
+- 조립이 폴더를 열 때(앞 폴더의 행을 담고 그 폴더의 담긴 행을 되살림)와 UI 상태를 쓸 때 부른다(`hbstudio.md`의 「꾸러미 UXR-WORK」). 시험: 조립의 `tests/uxr_work`.

@@ -14,6 +14,9 @@ pub enum Visibility {
     Open,
     Closed,
     SpaceLimited,
+    /// Open, and hidden behind the maximized area (package UXR-WORK, `ux.md` 1 「영역
+    /// 최대화」): not a lack of space.
+    BehindMaximized,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
@@ -150,5 +153,28 @@ impl Layout {
             }
         }
         out
+    }
+
+    /// The layout with `region` maximized (`ux.md` 1 「영역 최대화」): it fills the body between
+    /// the title bar and the status bar, which stay, and every other region is hidden behind
+    /// it without a splitter. Nothing changes for a window too small or a region that is
+    /// closed.
+    pub(crate) fn maximize(mut self, region: Region) -> Self {
+        if self.too_small || self.visibility[region.index()] == Visibility::Closed {
+            return self;
+        }
+        for r in Region::ALL {
+            if r == region {
+                self.regions[r.index()] = Some(self.body);
+                self.visibility[r.index()] = Visibility::Open;
+            } else {
+                self.regions[r.index()] = None;
+                if self.visibility[r.index()] != Visibility::Closed {
+                    self.visibility[r.index()] = Visibility::BehindMaximized;
+                }
+            }
+        }
+        self.splitters = [None; 4];
+        self
     }
 }
