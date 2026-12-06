@@ -193,7 +193,7 @@ fn the_next_failure_on_a_gone_line_selects_the_row_and_says_so(cx: &mut TestAppC
                         start: 0,
                         end: s.text.as_bytes().len(),
                     },
-                    text: gone.into(),
+                    text: gone,
                 }],
                 EditMerge::NewStep,
                 cx,
