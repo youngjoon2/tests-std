@@ -38,10 +38,23 @@ pub(crate) fn classify(message: &Message) -> Intake {
     }
 }
 
-pub(crate) fn failure(detail: impl Into<String>) -> CliError {
-    CliError::Control {
-        detail: detail.into(),
-    }
+pub(crate) fn failure(words: LocalizedText) -> CliError {
+    CliError::Control { words }
+}
+
+/// A fault of the control transport (`hbs_rpc`) in its own words after the engine's raw
+/// marker ([`transport_words`]).
+fn transport_fault(error: &hbs_rpc::Error) -> CliError {
+    failure(transport_words(error))
+}
+
+/// A control message this version could not encode: the wire's words (`text::line_fault_in`).
+fn unencodable(error: &hbs_wire::WireError) -> CliError {
+    failure(hbs_schema::human_text!(
+        |lang| "could not encode a control message: {}",
+        "제어 메시지를 인코딩하지 못함: {}",
+        crate::text::line_fault_in(lang, error)
+    ))
 }
 
 /// The body of a control request or notification, or why its params are not one, in both
@@ -78,7 +91,7 @@ fn body_in<T: Body>(message: &Message) -> Result<T, LocalizedText> {
 /// [`body_in`] with the English words as a control fault: they can reach the wire as a
 /// refusal's detail, which stays the same whatever `--lang` chose.
 fn body<T: Body>(message: &Message) -> Result<T, CliError> {
-    body_in(message).map_err(|why| failure(why.english))
+    body_in(message).map_err(failure)
 }
 
 /// The engine's diagnostic line of a notification whose params are not its body, in the
@@ -93,14 +106,7 @@ fn say_body_fault(err: &mut dyn Write, why: &LocalizedText) {
 /// The words of a control fault in both languages, in the form of the `Control` row of
 /// `hbs_cli.md` 22.3 (`hbs: Engine control: Unavailable (<why>)`).
 fn control_words(why: &LocalizedText) -> LocalizedText {
-    LocalizedText::render(|lang| {
-        error_message_in(
-            lang,
-            &CliError::Control {
-                detail: why.text(lang).to_owned(),
-            },
-        )
-    })
+    LocalizedText::render(|lang| error_message_in(lang, &CliError::Control { words: why.clone() }))
 }
 
 /// The wire form of words in both languages (`reason`, `{en, ko}`).
@@ -112,12 +118,10 @@ fn wire_words(words: LocalizedText) -> Box<c::ErrorReason> {
 }
 
 fn respond<T: Body>(server: &Server, id: &Id, body: &T) -> Result<hbs_rpc::Receipt, CliError> {
-    let raw = body
-        .encode()
-        .map_err(|error| failure(format!("{error:?}")))?;
+    let raw = body.encode().map_err(|error| unencodable(&error))?;
     server
         .respond(id, Outcome::Result(&raw))
-        .map_err(|error| failure(error.to_string()))
+        .map_err(|error| transport_fault(&error))
 }
 
 fn notify<T: Body>(
@@ -125,12 +129,10 @@ fn notify<T: Body>(
     method: c::Method,
     body: &T,
 ) -> Result<hbs_rpc::Receipt, CliError> {
-    let raw = body
-        .encode()
-        .map_err(|error| failure(format!("{error:?}")))?;
+    let raw = body.encode().map_err(|error| unencodable(&error))?;
     server
         .notify(method.as_str(), Some(&raw))
-        .map_err(|error| failure(error.to_string()))
+        .map_err(|error| transport_fault(&error))
 }
 
 /// The answer to a bench run start (FR-FNB-14): without an open bench the refusal is
@@ -181,12 +183,10 @@ fn refuse(
             }),
         },
     };
-    let raw = object
-        .encode()
-        .map_err(|error| failure(format!("{error:?}")))?;
+    let raw = object.encode().map_err(|error| unencodable(&error))?;
     server
         .respond(id, Outcome::Error(&raw))
-        .map_err(|error| failure(error.to_string()))
+        .map_err(|error| transport_fault(&error))
 }
 
 /// Closes the control output after the answers already accepted and waits for the last of them,
@@ -202,14 +202,20 @@ fn finish_output(server: &Server, receipt: hbs_rpc::Receipt) -> Result<(), CliEr
 /// error's `Display`, whose kind is a `Debug` spelling.
 fn written(mut receipt: hbs_rpc::Receipt) -> Result<(), CliError> {
     hbs_rpc::wait_until(&mut receipt, FINAL_WRITE_LIMIT)
-        .map_err(|_| failure("control output did not finish before its deadline"))?
-        .map_err(|error| failure(transport_words(&error)))
+        .map_err(|_| {
+            failure(hbs_schema::human_text!(
+                "control output did not finish before its deadline",
+                "제어 출력이 기한 안에 끝나지 않음"
+            ))
+        })?
+        .map_err(|error| transport_fault(&error))
 }
 
 /// A fault of the control channel in the transport's own words (`hbs_rpc`'s `said`, FU3-ENG F4)
-/// after their caption, in the console's language: `Transport message: <operation> · <detail>…`.
-fn transport_words(error: &hbs_rpc::Error) -> String {
-    crate::console_format!("Transport message: {}", "통신 원문: {}", error.said())
+/// after the engine's raw marker (`ux.md` 13.1, the named limit): `Engine raw text: <operation>
+/// · <detail>…`.
+fn transport_words(error: &hbs_rpc::Error) -> LocalizedText {
+    crate::presentation::raw(crate::presentation::Raw::Engine, error.said())
 }
 
 /// The engine's line of an event of its control input that ends its reading, or `None` for the
@@ -220,6 +226,8 @@ fn loss_line(event: &Event) -> Option<String> {
     let reason = match event {
         Event::Fault(error) | Event::Ended(hbs_rpc::EndReason::Fault(error)) => {
             transport_words(error)
+                .text(crate::presentation::language())
+                .to_owned()
         }
         Event::Ended(_) => return None,
         other => other.said(crate::presentation::label),
@@ -388,8 +396,8 @@ fn refusal(error: &CliError) -> c::RefusalData {
             expected: expected.hex().to_owned(),
             actual: actual.hex().to_owned(),
         },
-        CliError::Control { detail } => c::RefusalData::Usage {
-            detail: detail.clone(),
+        CliError::Control { words } => c::RefusalData::Usage {
+            detail: words.english.clone(),
         },
         // ADR 0058: the spelling of why a suite's start is not the suite's run.
         CliError::Suite { detail, .. } => c::RefusalData::Usage {
@@ -440,11 +448,14 @@ pub fn error_message_in(lang: hbs_schema::language::Language, error: &CliError) 
             expected.as_str(),
             actual.as_str()
         ),
-        CliError::Control { detail } => hbs_schema::human_format!(
-            lang,
-            "hbs: Engine control: Unavailable ({detail})",
-            "hbs: 엔진 제어: 쓸 수 없음({detail})"
-        ),
+        CliError::Control { words } => {
+            let detail = words.text(lang);
+            hbs_schema::human_format!(
+                lang,
+                "hbs: Engine control: Unavailable ({detail})",
+                "hbs: 엔진 제어: 쓸 수 없음({detail})"
+            )
+        }
         CliError::Suite { words, .. } => {
             let words = words.text(lang);
             hbs_schema::human_format!(
@@ -593,7 +604,7 @@ fn lose(ending: &mut Ending, loss: ControlLoss, active: &Option<Active>, bench: 
 /// a last line cut off by its end, is `eof`; a line the engine control cannot take while the
 /// input stays open (no JSON, no UTF-8, over its bound, a reply nothing asked for, a message of
 /// no protocol) is `protocol_fault`. The diagnostic line names the same fault with its transport
-/// text ("Transport message: …").
+/// text after the engine's raw marker ("Engine raw text: …").
 fn control_loss(event: &Event) -> ControlLoss {
     match event {
         Event::Fault(error) | Event::Ended(hbs_rpc::EndReason::Fault(error)) => match error.kind {
@@ -706,10 +717,22 @@ fn launch(
                 guard.close()?;
                 result
             }))
-            .unwrap_or_else(|_| Err(failure("run worker panicked")));
+            .unwrap_or_else(|_| {
+                Err(failure(hbs_schema::human_text!(
+                    "run worker panicked",
+                    "실행 작업자가 비정상으로 끝남"
+                )))
+            });
             finish_run(&worker, result, &mut diagnostics);
         })
-        .map_err(|error| failure(format!("run worker: {error}")))?;
+        .map_err(|error| {
+            let text = error.to_string();
+            failure(hbs_schema::human_text!(
+                |lang| "run worker: {}",
+                "실행 작업자: {}",
+                crate::presentation::raw_in(lang, crate::presentation::Raw::Os, &text)
+            ))
+        })?;
     Ok(Active {
         target: c::Target::Simulated,
         bridge,
@@ -753,7 +776,10 @@ pub(crate) fn finish_run(
     } else {
         let error = match result {
             Err(error) => error,
-            Ok(_) => failure("run returned without creating a folder"),
+            Ok(_) => failure(hbs_schema::human_text!(
+                "run returned without creating a folder",
+                "실행이 폴더를 만들지 않고 끝남"
+            )),
         };
         let message = refusal_words(&error).korean;
         worker.rejected(error, message);
@@ -1437,12 +1463,21 @@ fn serving(
                 }
                 None
             }
-            Ready::Bench(service::Update::Diagnostic(bytes)) => err
-                .write_all(&bytes)
-                .err()
-                .map(|e| Err(failure(e.to_string()))),
+            Ready::Bench(service::Update::Diagnostic(bytes)) => {
+                err.write_all(&bytes).err().map(|e| {
+                    let text = e.to_string();
+                    Err(failure(hbs_schema::human_text!(
+                        |lang| "bench diagnostic output: {}",
+                        "벤치 진단 출력: {}",
+                        crate::presentation::raw_in(lang, crate::presentation::Raw::Os, &text)
+                    )))
+                })
+            }
             Ready::Bench(service::Update::DiagnosticFailed) => {
-                Some(Err(failure("bench diagnostic queue is full")))
+                Some(Err(failure(hbs_schema::human_text!(
+                    "bench diagnostic queue is full",
+                    "벤치 진단 대기열이 가득 참"
+                ))))
             }
             Ready::Bench(service::Update::Reply(id, response)) => Some(match *response {
                 service::Response::Manual(result) => respond(&server, &id, &result),
@@ -1471,25 +1506,33 @@ fn serving(
                 None
             }
             Ready::Run(Update::Started(started)) => {
-                let run = active
-                    .as_mut()
-                    .ok_or_else(|| failure("started without active run"))?;
+                let run = active.as_mut().ok_or_else(|| {
+                    failure(hbs_schema::human_text!(
+                        "started without active run",
+                        "진행 중인 실행 없이 시작됨"
+                    ))
+                })?;
                 run.started = Some(started.clone());
                 // A loss met while this start was not yet answered cut its run off (J96 2).
                 end.ending.started();
-                let id = run
-                    .start_id
-                    .take()
-                    .ok_or_else(|| failure("duplicate started"))?;
+                let id = run.start_id.take().ok_or_else(|| {
+                    failure(hbs_schema::human_text!("duplicate started", "시작이 두 번"))
+                })?;
                 Some(respond(&server, &id, &c::StartReply::Started(started)))
             }
             Ready::Run(Update::Rejected { error, message }) => {
-                let run = active
-                    .take()
-                    .ok_or_else(|| failure("rejection without active run"))?;
-                let id = run
-                    .start_id
-                    .ok_or_else(|| failure("rejection after started"))?;
+                let run = active.take().ok_or_else(|| {
+                    failure(hbs_schema::human_text!(
+                        "rejection without active run",
+                        "진행 중인 실행 없이 거부됨"
+                    ))
+                })?;
+                let id = run.start_id.ok_or_else(|| {
+                    failure(hbs_schema::human_text!(
+                        "rejection after started",
+                        "시작된 뒤에 거부됨"
+                    ))
+                })?;
                 // A start refused before its run folder held nothing (J96 2, J73).
                 end.ending.rejected();
                 Some(respond(
@@ -1524,14 +1567,19 @@ fn serving(
                 Some(notify(&server, c::Method::PersonEnded, &ended))
             }
             Ready::Run(Update::Progress(frames)) => {
-                let active = active
-                    .as_mut()
-                    .ok_or_else(|| failure("progress without active run"))?;
+                let active = active.as_mut().ok_or_else(|| {
+                    failure(hbs_schema::human_text!(
+                        "progress without active run",
+                        "진행 중인 실행 없이 진행 알림"
+                    ))
+                })?;
                 active.credit = false;
-                let started = active
-                    .started
-                    .as_ref()
-                    .ok_or_else(|| failure("progress before started"))?;
+                let started = active.started.as_ref().ok_or_else(|| {
+                    failure(hbs_schema::human_text!(
+                        "progress before started",
+                        "시작 전에 진행 알림"
+                    ))
+                })?;
                 Some(notify(
                     &server,
                     c::Method::Progress,
@@ -1553,11 +1601,19 @@ fn serving(
             }
             Ready::Run(Update::Diagnostic(bytes)) => match err.write_all(&bytes) {
                 Ok(()) => None,
-                Err(error) => Some(Err(failure(format!("engine diagnostic output: {error}")))),
+                Err(error) => {
+                    let text = error.to_string();
+                    Some(Err(failure(hbs_schema::human_text!(
+                        |lang| "engine diagnostic output: {}",
+                        "엔진 진단 출력: {}",
+                        crate::presentation::raw_in(lang, crate::presentation::Raw::Os, &text)
+                    ))))
+                }
             },
-            Ready::Run(Update::DiagnosticFailed) => {
-                Some(Err(failure("engine diagnostic queue is full")))
-            }
+            Ready::Run(Update::DiagnosticFailed) => Some(Err(failure(hbs_schema::human_text!(
+                "engine diagnostic queue is full",
+                "엔진 진단 대기열이 가득 참"
+            )))),
         };
         if let Some(sent) = sent {
             match sent {
@@ -1758,7 +1814,7 @@ mod ending_tests {
             "serve stdin",
             "the stdin reader stopped before the input ended",
         );
-        let line = "hbs: 엔진 제어: 쓸 수 없음(통신 원문: serve stdin · the stdin reader stopped before the input ended)";
+        let line = "hbs: 엔진 제어: 쓸 수 없음(엔진 원문: serve stdin · the stdin reader stopped before the input ended)";
         for event in [
             Event::Ended(hbs_rpc::EndReason::Fault(stopped.clone())),
             Event::Fault(stopped),
@@ -1769,7 +1825,7 @@ mod ending_tests {
         let ended = Event::Ended(hbs_rpc::EndReason::Fault(read));
         assert_eq!(
             loss_line(&ended).as_deref(),
-            Some("hbs: 엔진 제어: 쓸 수 없음(통신 원문: stdin · EXAMPLE system text)")
+            Some("hbs: 엔진 제어: 쓸 수 없음(엔진 원문: stdin · EXAMPLE system text)")
         );
         assert_eq!(control_loss(&ended), ControlLoss::Eof);
         for closed in [
@@ -2042,18 +2098,18 @@ mod refusal_words_tests {
             path: PathBuf::from("tests/example.hbt"),
             detail: "EXAMPLE system words".into(),
         });
-        let control = failure("EXAMPLE fault");
+        let control = failure(text("EXAMPLE fault", "EXAMPLE 고장"));
         for (error, english, korean) in [
             (&host, "EXAMPLE host reason", "EXAMPLE 호스트 이유"),
             (
                 &read,
-                "hbs: tests/example.hbt: could not read file: EXAMPLE system words",
-                "hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words",
+                "hbs: tests/example.hbt: could not read file: OS raw text: EXAMPLE system words",
+                "hbs: tests/example.hbt: 파일을 읽지 못했다: 운영체제 원문: EXAMPLE system words",
             ),
             (
                 &control,
                 "hbs: Engine control: Unavailable (EXAMPLE fault)",
-                "hbs: 엔진 제어: 쓸 수 없음(EXAMPLE fault)",
+                "hbs: 엔진 제어: 쓸 수 없음(EXAMPLE 고장)",
             ),
         ] {
             let refused = not_started(target(), error, refusal_words(error).korean);

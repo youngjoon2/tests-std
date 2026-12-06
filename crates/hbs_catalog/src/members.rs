@@ -219,7 +219,7 @@ impl Decoder<'_, '_> {
                     value.range,
                     wording!(
                         "confirmed_by names a reading that is not a level of this type: {}",
-                        "`confirmed_by`의 `{}`는 이 타입의 레벨 읽기가 아니다",
+                        "`confirmed_by`의 값이 이 타입의 레벨 읽기가 아니다: `{}`",
                         reading.as_str()
                     ),
                 );
@@ -239,7 +239,7 @@ impl Decoder<'_, '_> {
                     value.range,
                     wording!(
                         "released_by names an action outside this type: {}",
-                        "`released_by`의 `{}`는 이 타입의 동작이 아니다",
+                        "`released_by`의 값이 이 타입의 동작이 아니다: `{}`",
                         release.as_str()
                     ),
                 );
@@ -362,7 +362,7 @@ impl Decoder<'_, '_> {
                     CatalogKind::FreshUnknown,
                     wording!(
                         "{name} is not a level reading of this type.",
-                        "`{name}`는 이 타입의 레벨 읽기가 아니다"
+                        "이 타입의 레벨 읽기가 아니다: `{name}`"
                     ),
                 )
             })
@@ -427,7 +427,7 @@ impl Decoder<'_, '_> {
                 entry.value.range,
                 wording!(
                     "{} is not a duration parameter of this action.",
-                    "`{}`는 이 동작의 시간 인자가 아니다",
+                    "이 동작의 시간 인자가 아니다: `{}`",
                     param.as_str()
                 ),
             );
@@ -802,7 +802,7 @@ impl Decoder<'_, '_> {
                     entry.value.range,
                     wording!(
                         "Unknown field of the aggregated reading {of}: {}",
-                        "`{}`는 모으는 읽기 `{of}`의 필드가 아니다",
+                        "모으는 읽기 `{of}`의 필드가 아니다: `{}`",
                         field.as_str()
                     ),
                 );
@@ -816,7 +816,7 @@ impl Decoder<'_, '_> {
                 entry.value.range,
                 wording!(
                     "Unknown field of this reading: {}",
-                    "`{}`는 이 읽기의 필드가 아니다",
+                    "이 읽기의 필드가 아니다: `{}`",
                     field.as_str()
                 ),
             );
@@ -834,7 +834,7 @@ impl Decoder<'_, '_> {
                     value.range,
                     wording!(
                         "Undeclared limit kind in limit_kinds: {}",
-                        "한계 종류 `{}`는 `limit_kinds`에 선언되지 않았다",
+                        "한계 종류가 `limit_kinds`에 선언되지 않았다: `{}`",
                         limit.as_str()
                     ),
                 );
@@ -924,7 +924,7 @@ impl Decoder<'_, '_> {
                     entry.key_range,
                     wording!(
                         "A derived reading cannot use {}. Its extractor supplies the value.",
-                        "파생 읽기(`from`, `extract`)에는 `{}`를 쓸 수 없다. 값은 추출기가 낸다",
+                        "파생 읽기(`from`, `extract`)에는 `{}` 키를 쓸 수 없다. 값은 추출기가 낸다",
                         entry.key
                     ),
                 );
@@ -1043,7 +1043,7 @@ impl Decoder<'_, '_> {
                         entry.value.range,
                         wording!(
                             "from does not name an event reading of this type: {}",
-                            "`from`의 `{}`는 이 타입의 사건 읽기가 아니다",
+                            "`from`의 값이 이 타입의 사건 읽기가 아니다: `{}`",
                             reading.as_str()
                         ),
                     );
@@ -1104,7 +1104,7 @@ impl Decoder<'_, '_> {
                 entry.value.range,
                 wording!(
                     "Unknown field of this reading: {}",
-                    "`{}`는 이 읽기의 필드가 아니다",
+                    "이 읽기의 필드가 아니다: `{}`",
                     field.as_str()
                 ),
             );
@@ -1142,7 +1142,7 @@ impl Decoder<'_, '_> {
                     CatalogKind::WordUnknown,
                     wording!(
                         "{word} is absent from this field's values.",
-                        "`{word}`는 이 필드의 `values`에 없다"
+                        "이 필드의 `values`에 없다: `{word}`"
                     ),
                 )
             })
@@ -1280,7 +1280,7 @@ impl Decoder<'_, '_> {
                     value.range,
                     wording!(
                         "records does not name an event reading of this type: {}",
-                        "`records`의 `{}`는 이 타입의 사건 읽기가 아니다",
+                        "`records`의 값이 이 타입의 사건 읽기가 아니다: `{}`",
                         reading.as_str()
                     ),
                 );

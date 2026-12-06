@@ -245,7 +245,7 @@ fn slcan_wire_cases_bind_actual_ids_lengths_and_octets_and_refuse_each_bad_frame
             [why, bad] => {
                 let raw = [bad.as_bytes(), b"\r"].concat();
                 let error = match frame::decode(&raw, &desc.framing, None, None) {
-                    Err(error) => error,
+                    Err(error) => error.english,
                     _ => panic!("accepted {bad}"),
                 };
                 let expected = match *why {

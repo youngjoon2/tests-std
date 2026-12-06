@@ -6,10 +6,10 @@ use hbs_record::{Capability, CapabilityVerification, VerificationLevel};
 use hbs_schema::{Name, Nanos};
 use std::time::Duration;
 
-fn error(detail: impl Into<hbs_schema::language::LocalizedText>) -> CliError {
+fn error(detail: hbs_schema::language::LocalizedText) -> CliError {
     CliError::MachineHost {
         control: None,
-        detail: detail.into(),
+        detail,
     }
 }
 fn stored(error: hbs_machine_store::read::StoreError) -> CliError {
@@ -150,7 +150,14 @@ impl MachineProcesses for SystemProcesses {
             PROCESS_ANSWER,
         )
         .map_err(|_| no_answer(PROCESS_ANSWER))?
-        .map_err(|error| error.to_string())
+        // The words of `hbs_rpc` (the named limit) after their marker (`ux.md` 13.1).
+        .map_err(|error| {
+            crate::presentation::raw_in(
+                crate::presentation::language(),
+                crate::presentation::Raw::Engine,
+                &error.said(),
+            )
+        })
     }
 }
 
@@ -168,8 +175,15 @@ fn no_answer(limit: Duration) -> String {
 }
 
 pub fn machine_owner(session: String) -> Result<m::Owner, CliError> {
-    // The system's words, as given.
-    let stamp = hbs_rpc::own_stamp().map_err(|e| error(e.to_string()))?;
+    // The words of `hbs_rpc` (the named limit) after their marker; they hold the system's.
+    let stamp = hbs_rpc::own_stamp().map_err(|e| {
+        let text = e.to_string();
+        error(hbs_schema::human_text!(
+            |lang| "Could not read this process's identity · {}",
+            "이 프로세스의 신원을 읽지 못함 · {}",
+            crate::presentation::raw_in(lang, crate::presentation::Raw::Engine, &text)
+        ))
+    })?;
     Ok(m::Owner {
         session,
         engine: m::ProcessIdentity {

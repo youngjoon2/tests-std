@@ -161,19 +161,27 @@ fn exit_code(error: &HostError) -> u8 {
 /// Writes the one stderr line of `error`. The text is not part of the contract. The host reads
 /// no language setting (it reads no environment and no setting, `hbs_sim.md` 24), so the state
 /// it ends in is said in both languages, English first, and the cause after it is the host's
-/// own detail: argv places, paths, kinds of findings (FR-FNA-28, FR-VER-4).
+/// own detail: argv places, paths, kinds of findings (FR-FNA-28, FR-VER-4). The cause is a
+/// pair whose English half the line carries ([`text::on_console`]).
 fn report(error: &HostError) {
     const NOT_SERVING: &str = "Unavailable (not serving) · 쓸 수 없음(서빙하지 않음)";
     let text = match error {
         HostError::NotStarted(error) => {
-            format!("{NOT_SERVING}: {}", start::describe(error))
+            format!(
+                "{NOT_SERVING}: {}",
+                text::on_console(&start::describe(error))
+            )
         }
         HostError::Faults(error) => {
-            format!("{NOT_SERVING}: {}", faults::describe(error))
+            format!(
+                "{NOT_SERVING}: {}",
+                text::on_console(&faults::describe(error))
+            )
         }
-        HostError::Transport(serve::TransportFailure(detail)) => {
-            format!("The transport broke while serving · 서빙 중에 전송이 끊김: {detail}")
-        }
+        HostError::Transport(serve::TransportFailure(detail)) => format!(
+            "The transport broke while serving · 서빙 중에 전송이 끊김: {}",
+            text::on_console(detail)
+        ),
     };
     serve::note(&text);
 }

@@ -179,7 +179,7 @@ impl InputError {
             } => hbs_schema::human_format!(
                 lang,
                 "{} · digest mismatch: expected {}, read {}",
-                "{} · 해시 불일치: 기대 {}, 읽은 값 {}",
+                "{} · 다이제스트 불일치: 기대 {}, 읽은 값 {}",
                 show(path),
                 expected.hex(),
                 actual.hex()

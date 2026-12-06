@@ -10,7 +10,7 @@ use hbs_catalog::{PackPart, PackPlace, PartProblem, Registry, RegistryParts, Typ
 use hbs_plan::{DescriptorValidation, DriverSchema, validate_descriptor};
 use hbs_schema::{
     Diagnostic, DiagnosticData, DiagnosticKind, Digest, Severity, Tree, TreeKind, TypeName,
-    UnitTable,
+    UnitTable, language::LocalizedText,
 };
 use hbs_text::ByteRange;
 
@@ -182,16 +182,16 @@ fn parse(name: &str, input: &InputFile, problems: &mut Vec<PartProblem>) -> Opti
     }
 }
 
-fn diagnostic(kind: DescriptorKind, range: ByteRange, message: String) -> Diagnostic {
-    Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: kind.layer(),
-        kind: DiagnosticKind(kind.as_str()),
+/// A finding this loader writes, in both languages (`ux.md` 13.1).
+fn diagnostic(kind: DescriptorKind, range: ByteRange, text: LocalizedText) -> Diagnostic {
+    Diagnostic::paired(
+        Severity::Error,
+        kind.layer(),
+        DiagnosticKind(kind.as_str()),
         range,
-        message,
-        data: DiagnosticData::None,
-    }
+        text,
+        DiagnosticData::None,
+    )
 }
 
 pub(crate) fn finish(mut parts: RegistryParts, pending: PendingDrivers) -> LoadedRegistry {
@@ -219,11 +219,15 @@ pub(crate) fn finish(mut parts: RegistryParts, pending: PendingDrivers) -> Loade
         let mut loaded = None;
         if let Some(file) = pending.file {
             for (key, range) in &pending.conflicts {
+                let descriptor = &file.file;
                 part.problems.push(PartProblem::Manifest {
                     diagnostics: vec![diagnostic(
                         DescriptorKind::KeyConflict,
                         *range,
-                        format!("{key} belongs to descriptor {}", file.file),
+                        hbs_schema::human_text!(
+                            "{key} belongs to descriptor {descriptor}",
+                            "{key} 키는 기술 파일 {descriptor}에 속한다"
+                        ),
                     )],
                     text: pending.manifest_text.to_string(),
                 });
@@ -235,7 +239,10 @@ pub(crate) fn finish(mut parts: RegistryParts, pending: PendingDrivers) -> Loade
                 diagnostics.push(diagnostic(
                     DescriptorKind::KeyConflict,
                     range,
-                    format!("{key} is also declared by pack.toml"),
+                    hbs_schema::human_text!(
+                        "{key} is also declared by pack.toml",
+                        "{key} 키를 pack.toml도 선언한다"
+                    ),
                 ));
             }
             let decoded = decode_descriptor(&file.tree, base.units());
@@ -248,7 +255,10 @@ pub(crate) fn finish(mut parts: RegistryParts, pending: PendingDrivers) -> Loade
                         None => diagnostics.push(diagnostic(
                             DescriptorKind::TemplateType,
                             descriptor.range,
-                            format!("implemented type {id} is unavailable"),
+                            hbs_schema::human_text!(
+                                "implemented type {id} is unavailable",
+                                "구현하는 타입을 쓸 수 없다: {id}"
+                            ),
                         )),
                     }
                 }
@@ -258,7 +268,10 @@ pub(crate) fn finish(mut parts: RegistryParts, pending: PendingDrivers) -> Loade
                     diagnostics.push(diagnostic(
                         DescriptorKind::TemplateType,
                         transport.kind.range,
-                        "transport is not declared by the driver manifest".into(),
+                        hbs_schema::human_text!(
+                            "transport is not declared by the driver manifest",
+                            "드라이버의 매니페스트가 선언하지 않은 전송이다"
+                        ),
                     ));
                 }
                 if kinds.len() == pending.driver.implements.len() {

@@ -24,7 +24,7 @@ fn digest_of(source: &Path) -> Result<Digest, CliError> {
         archive::archive_digest(source)
             .map_err(|e| bad(source, LocalizedText::render(|lang| e.message_in(lang))))
     } else {
-        Files::for_install(source)
+        Files::for_install_paired(source)
             .map(|files| files.digest.clone())
             .map_err(|why| bad(source, why))
     }

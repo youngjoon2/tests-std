@@ -1,5 +1,6 @@
 //! The debugger adapter accepts only the listed native driver in its pack directory.
 mod backend;
+mod fault;
 mod operations;
 mod target;
 
@@ -15,7 +16,10 @@ use std::{
 fn main() -> ExitCode {
     let result = (|| {
         if std::env::args_os().nth(1).is_some() {
-            return Err("the native TRACE32 adapter accepts no launch arguments".into());
+            return Err(fault::wire_text(hbs_schema::human_text!(
+                "the native TRACE32 adapter accepts no launch arguments",
+                "네이티브 TRACE32 어댑터는 실행 인자를 받지 않는다"
+            )));
         }
         let folder = std::env::current_dir().map_err(|e| e.to_string())?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -28,7 +32,8 @@ fn main() -> ExitCode {
             },
             manifest_digest: files.digest.hex().into(),
         };
-        Ok((backend::Backend::new(files, driver)?, identity))
+        let backend = backend::Backend::new(files, driver).map_err(fault::wire_text)?;
+        Ok((backend, identity))
     })();
     match result {
         Ok((backend, identity)) => {

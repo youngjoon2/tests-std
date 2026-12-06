@@ -391,7 +391,7 @@ impl PlanKind {
     }
 
     /// The sentence a person reads. It is not part of the contract: nothing depends on it.
-    fn phrase(self) -> hbs_schema::language::Phrase {
+    pub(crate) fn phrase(self) -> hbs_schema::language::Phrase {
         use hbs_schema::language::Phrase;
         match self {
             PlanKind::RoleUndeclared => Phrase::new(
@@ -672,7 +672,7 @@ impl PlanKind {
             ),
             PlanKind::PatternInvalid => Phrase::new(
                 "The pattern is a text with one {} where the number stands, and it is known when the plan is made.",
-                "패턴은 수가 설 자리에 `{}`를 하나 둔 글이고, 계획을 지을 때 알려진 값이다",
+                "패턴은 수가 설 자리에 `{}` 자리표시를 하나 둔 글이고, 계획을 지을 때 알려진 값이다",
             ),
             PlanKind::AskWhileWatching => Phrase::new(
                 "An ask cannot run while a watch of the test is armed (the body of a test with a watch line): a watch does not wait for a person. Write it in the setup or the teardown.",

@@ -190,9 +190,11 @@ pub enum Refusal {
 /// A failed stage of an archive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArchiveError {
+    /// The archive could not be read: why, in both languages (the system's words after the raw
+    /// marker).
     Read {
         path: PathBuf,
-        detail: String,
+        detail: LocalizedText,
     },
     TooLarge {
         size: u64,
@@ -207,13 +209,13 @@ pub enum ArchiveError {
     /// removed, and why.
     Staging {
         path: PathBuf,
-        detail: String,
-        cleanup: Option<(PathBuf, String)>,
+        detail: LocalizedText,
+        cleanup: Option<Box<(PathBuf, LocalizedText)>>,
     },
     /// The staging folder could not all be removed.
     Cleanup {
         path: PathBuf,
-        detail: String,
+        detail: LocalizedText,
     },
 }
 
@@ -327,8 +329,9 @@ impl Refusal {
             ),
             Self::Larger { name, declared } => f!(
                 lang,
-                "the data gives more than the declared size {declared} bytes: {}",
-                "데이터가 선언 크기 {declared}바이트보다 많음: {}",
+                "the data gives more than the declared size {}: {}",
+                "데이터가 선언 크기 {}보다 많음: {}",
+                bytes(lang, *declared),
                 shown(name)
             ),
             Self::Smaller {
@@ -337,8 +340,10 @@ impl Refusal {
                 actual,
             } => f!(
                 lang,
-                "declared size {declared} bytes, actual {actual} bytes: {}",
-                "선언 크기 {declared}바이트, 실제 {actual}바이트: {}",
+                "declared size {}, actual {}: {}",
+                "선언 크기 {}, 실제 {}: {}",
+                bytes(lang, *declared),
+                bytes(lang, *actual),
                 shown(name)
             ),
             Self::Corrupt { name } => f!(
@@ -414,6 +419,15 @@ pub fn shown_name(raw: &[u8], lang: Language) -> String {
     out
 }
 
+/// A size in bytes in `lang` (`ux.md` 13.2): `1 byte`, `2 bytes` / `2바이트`.
+fn bytes(lang: Language, n: u64) -> String {
+    match (lang, n) {
+        (Language::English, 1) => "1 byte".to_owned(),
+        (Language::English, n) => format!("{n} bytes"),
+        (Language::Korean, n) => format!("{n}바이트"),
+    }
+}
+
 /// A path of the staging in the words of a refusal, as [`shown_name`] says a name.
 fn shown_path(path: &Path, lang: Language) -> String {
     shown_name(path.as_os_str().as_encoded_bytes(), lang)
@@ -440,9 +454,10 @@ impl ArchiveError {
         match self {
             Self::Read { path, detail } => f!(
                 lang,
-                "pack archive {}: {detail}",
-                "팩 아카이브 {}: {detail}",
-                path.display()
+                "pack archive {}: {}",
+                "팩 아카이브 {}: {}",
+                path.display(),
+                detail.text(lang)
             ),
             Self::TooLarge { size, limit } => f!(
                 lang,
@@ -470,25 +485,31 @@ impl ArchiveError {
             } => {
                 let first = f!(
                     lang,
-                    "staging folder {}: {detail}",
-                    "준비 폴더 {}: {detail}",
-                    shown_path(path, lang)
+                    "staging folder {}: {}",
+                    "준비 폴더 {}: {}",
+                    shown_path(path, lang),
+                    detail.text(lang)
                 );
                 match cleanup {
                     None => first,
-                    Some((left, why)) => f!(
-                        lang,
-                        "{first} · could not remove what it made: {} · {why}",
-                        "{first} · 만든 것을 지우지 못함: {} · {why}",
-                        shown_path(left, lang)
-                    ),
+                    Some(left_over) => {
+                        let (left, why) = &**left_over;
+                        f!(
+                            lang,
+                            "{first} · could not remove what it made: {} · {}",
+                            "{first} · 만든 것을 지우지 못함: {} · {}",
+                            shown_path(left, lang),
+                            why.text(lang)
+                        )
+                    }
                 }
             }
             Self::Cleanup { path, detail } => f!(
                 lang,
-                "staging folder {}: could not remove what it made: {detail}",
-                "준비 폴더 {}: 만든 것을 지우지 못함: {detail}",
-                shown_path(path, lang)
+                "staging folder {}: could not remove what it made: {}",
+                "준비 폴더 {}: 만든 것을 지우지 못함: {}",
+                shown_path(path, lang),
+                detail.text(lang)
             ),
         }
     }
@@ -528,7 +549,7 @@ impl Staged {
     }
     /// Closes every held handle, then removes what was made, the last made first. A thing that
     /// cannot be removed is passed over (its folder then cannot be either); the first is said.
-    fn remove(&mut self) -> Result<(), (PathBuf, String)> {
+    fn remove(&mut self) -> Result<(), (PathBuf, LocalizedText)> {
         for made in &mut self.made {
             made.held = None;
         }
@@ -543,12 +564,15 @@ impl Staged {
 }
 
 #[cfg(windows)]
-fn unmake(made: &Made) -> Result<(), String> {
+fn unmake(made: &Made) -> Result<(), LocalizedText> {
     held::remove(&made.path, &made.identity)
 }
 #[cfg(not(windows))]
-fn unmake(_: &Made) -> Result<(), String> {
-    Err("removing a pack archive's staging needs Windows handles".into())
+fn unmake(_: &Made) -> Result<(), LocalizedText> {
+    Err(hbs_schema::human_text!(
+        "removing a pack archive's staging needs Windows handles",
+        "팩 아카이브의 준비를 지우려면 Windows의 핸들이 필요하다"
+    ))
 }
 
 impl Drop for Staged {
@@ -582,7 +606,7 @@ pub fn stage(archive: &Path, expected: &Digest, parent: &Path) -> Result<Staged,
 }
 
 fn read_archive(path: &Path) -> Result<Vec<u8>, ArchiveError> {
-    let read = |detail: String| ArchiveError::Read {
+    let read = |detail: LocalizedText| ArchiveError::Read {
         path: path.to_path_buf(),
         detail,
     };
@@ -591,12 +615,13 @@ fn read_archive(path: &Path) -> Result<Vec<u8>, ArchiveError> {
             .components()
             .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
     {
-        return Err(read(
-            "the archive path must be absolute and contain no relative components".into(),
-        ));
+        return Err(read(hbs_schema::human_text!(
+            "the archive path must be absolute and contain no relative components",
+            "아카이브 경로는 절대 경로여야 하고 상대 성분이 없어야 한다"
+        )));
     }
     let file = super::pin(path, false).map_err(read)?;
-    let size = file.metadata().map_err(|e| read(e.to_string()))?.len();
+    let size = file.metadata().map_err(|e| read(super::os(e)))?.len();
     if size > ARCHIVE_BYTES_MAX {
         return Err(ArchiveError::TooLarge {
             size,
@@ -607,7 +632,7 @@ fn read_archive(path: &Path) -> Result<Vec<u8>, ArchiveError> {
     (&file)
         .take(ARCHIVE_BYTES_MAX + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| read(e.to_string()))?;
+        .map_err(|e| read(super::os(e)))?;
     if bytes.len() as u64 > ARCHIVE_BYTES_MAX {
         return Err(ArchiveError::TooLarge {
             size: bytes.len() as u64,
@@ -1084,7 +1109,7 @@ fn listed(bytes: &[u8]) -> Result<BTreeSet<String>, Refusal> {
                 .join("; ")
         }))
     })?;
-    validate_manifest(&manifest).map_err(|e| refuse(LocalizedText::same(e)))?;
+    validate_manifest(&manifest).map_err(refuse)?;
     Ok(manifest.files.iter().map(|f| f.value.clone()).collect())
 }
 
@@ -1194,7 +1219,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 /// this made before it answers.
 #[cfg(windows)]
 fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, ArchiveError> {
-    let failed = |path: &Path, detail: String| ArchiveError::Staging {
+    let failed = |path: &Path, detail: LocalizedText| ArchiveError::Staging {
         path: path.to_path_buf(),
         detail,
         cleanup: None,
@@ -1206,10 +1231,13 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
     {
         return Err(failed(
             parent,
-            "the staging place must be an absolute path without relative components".into(),
+            hbs_schema::human_text!(
+                "the staging place must be an absolute path without relative components",
+                "준비 자리는 상대 성분이 없는 절대 경로여야 한다"
+            ),
         ));
     }
-    fs::create_dir_all(parent).map_err(|e| failed(parent, e.to_string()))?;
+    fs::create_dir_all(parent).map_err(|e| failed(parent, super::os(e)))?;
     sweep(parent);
     let folder = new_folder(parent, &mut || NEXT.fetch_add(1, Ordering::Relaxed))
         .map_err(|(path, detail)| failed(&path, detail))?;
@@ -1218,7 +1246,7 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
         made: Vec::new(),
         done: false,
     };
-    let written = (|| -> Result<(), (PathBuf, String)> {
+    let written = (|| -> Result<(), (PathBuf, LocalizedText)> {
         let hold = |staged: &mut Staged, path: &Path| {
             let (handle, identity) = held::folder(path).map_err(|e| (path.to_path_buf(), e))?;
             staged.made.push(Made {
@@ -1227,7 +1255,7 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
                 identity,
                 held: Some(handle),
             });
-            Ok::<(), (PathBuf, String)>(())
+            Ok::<(), (PathBuf, LocalizedText)>(())
         };
         hold(&mut staged, &folder)?;
         let mut folders = BTreeSet::new();
@@ -1237,11 +1265,16 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
             while let Some(part) = parts.next() {
                 path.push(part);
                 if parts.peek().is_some() && folders.insert(path.clone()) {
-                    fs::create_dir(&path).map_err(|e| (path.clone(), e.to_string()))?;
+                    fs::create_dir(&path).map_err(|e| (path.clone(), super::os(e)))?;
                     hold(&mut staged, &path)?;
                 }
             }
-            let bytes = content(m).map_err(|r| (path.clone(), r.message_in(Language::English)))?;
+            let bytes = content(m).map_err(|r| {
+                (
+                    path.clone(),
+                    LocalizedText::render(|lang| r.message_in(lang)),
+                )
+            })?;
             let mut made = None;
             let file = held::file(&path, &bytes, &mut made);
             if let Some(identity) = made {
@@ -1264,7 +1297,10 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
             {
                 return Err((
                     made.path.clone(),
-                    "the staged folder became a link while it was written".into(),
+                    hbs_schema::human_text!(
+                        "the staged folder became a link while it was written",
+                        "준비한 폴더가 쓰는 동안 링크가 되었다"
+                    ),
                 ));
             }
         }
@@ -1283,10 +1319,10 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
                 return Err(ArchiveError::Staging {
                     path,
                     detail,
-                    cleanup: Some((folder, e.to_string())),
+                    cleanup: Some(Box::new((folder, super::os(e)))),
                 });
             }
-            let cleanup = staged.remove().err();
+            let cleanup = staged.remove().err().map(Box::new);
             Err(ArchiveError::Staging {
                 path,
                 detail,
@@ -1299,7 +1335,10 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
 fn write_staging(_: &[Member<'_>], parent: &Path) -> Result<Staged, ArchiveError> {
     Err(ArchiveError::Staging {
         path: parent.to_path_buf(),
-        detail: "staging a pack archive needs Windows handles".into(),
+        detail: hbs_schema::human_text!(
+            "staging a pack archive needs Windows handles",
+            "팩 아카이브의 준비에는 Windows의 핸들이 필요하다"
+        ),
         cleanup: None,
     })
 }
@@ -1307,18 +1346,24 @@ fn write_staging(_: &[Member<'_>], parent: &Path) -> Result<Staged, ArchiveError
 /// A new staging folder `.hbs-archive-<process>-<n>` in `parent`, `n` from `next`. A name that is
 /// taken (a leftover [`sweep`] could not remove) is passed over for the next, at most
 /// [`STAGING_NAMES`] times; any other failure is the answer.
-fn new_folder(parent: &Path, next: &mut dyn FnMut() -> u64) -> Result<PathBuf, (PathBuf, String)> {
+fn new_folder(
+    parent: &Path,
+    next: &mut dyn FnMut() -> u64,
+) -> Result<PathBuf, (PathBuf, LocalizedText)> {
     for _ in 0..STAGING_NAMES {
         let folder = parent.join(format!("{STAGING_PREFIX}{}-{}", std::process::id(), next()));
         match fs::create_dir(&folder) {
             Ok(()) => return Ok(folder),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err((folder, e.to_string())),
+            Err(e) => return Err((folder, super::os(e))),
         }
     }
     Err((
         parent.to_path_buf(),
-        format!("no free staging folder name after {STAGING_NAMES} names"),
+        hbs_schema::human_text!(
+            "no free staging folder name after {STAGING_NAMES} names",
+            "준비 폴더의 이름 {STAGING_NAMES}개를 시도했으나 빈 이름이 없다"
+        ),
     ))
 }
 
@@ -1422,9 +1467,14 @@ mod tests {
         let identity = made.unwrap();
         fs::remove_file(&path).unwrap();
         fs::write(&path, b"another").unwrap();
+        let refused = held::remove(&path, &identity).unwrap_err();
         assert_eq!(
-            held::remove(&path, &identity),
-            Err("not the folder or file the staging made · left as it is".into())
+            refused.english,
+            "not the folder or file the staging made · left as it is"
+        );
+        assert_eq!(
+            refused.korean,
+            "준비가 만든 폴더나 파일이 아니다 · 그대로 둔다"
         );
         assert_eq!(fs::read(&path).unwrap(), b"another");
         fs::remove_file(&path).unwrap();

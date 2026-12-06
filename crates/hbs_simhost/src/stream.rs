@@ -17,7 +17,8 @@
 //! serving loop waits for credit (V4). So between two requests nothing is pending.
 
 use hbs_rpc::RawValue;
-use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval};
+use hbs_schema::language::LocalizedText;
+use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, human_text};
 use hbs_sim::TwinEvent;
 use hbs_wire::Known;
 use hbs_wire::device::{Body, EVENT_ITEMS_MAX, Event, EventItem, Through, data_to_wire};
@@ -142,20 +143,23 @@ impl Streams {
 
     /// Adds `credit` to the live subscription `id` (B7). A subscription that is not live and a
     /// sum above `u64` change nothing: the text says why (H25).
-    pub fn add_credit(&mut self, id: &str, credit: u64) -> Result<(), String> {
+    pub fn add_credit(&mut self, id: &str, credit: u64) -> Result<(), LocalizedText> {
         let Some(subscription) = self
             .subscriptions
             .iter_mut()
             .find(|subscription| subscription.live && subscription.id == id)
         else {
-            return Err(format!("subscription {id} is not live"));
+            return Err(human_text!(
+                "subscription {id} is not live",
+                "살아 있지 않은 구독: {id}"
+            ));
         };
         let Some(sum) = subscription.credit.checked_add(credit) else {
-            return Err(format!(
-                "credit {credit} more for subscription {id}, which has {}, is above the largest \
-                 credit {}",
-                subscription.credit,
-                u64::MAX
+            let (has, most) = (subscription.credit, u64::MAX);
+            return Err(human_text!(
+                "credit {credit} more for subscription {id}, which has {has}, is above the largest \
+                 credit {most}",
+                "구독 {id}: credit {has}에 {credit}만큼 더하면 가장 큰 credit {most}보다 큼"
             ));
         };
         subscription.credit = sum;
@@ -179,7 +183,7 @@ impl Streams {
     /// `[at, at]` on clock `virtual` (V1), with the origin the reading declares and the fields
     /// the world gave, in its order. `Err` when a field has no wire form (H32): the world has
     /// changed already, and leaving the item out would remove evidence without a word.
-    pub fn route(&mut self, events: Vec<TwinEvent>) -> Result<(), String> {
+    pub fn route(&mut self, events: Vec<TwinEvent>) -> Result<(), LocalizedText> {
         for event in events {
             let mut receivers = self
                 .subscriptions
@@ -226,7 +230,7 @@ impl Streams {
     /// instant carries `through_ns` = that instant on clock `virtual` (B15); the messages
     /// before it in a split instant carry none (H27). Nothing is pending afterwards. `Err` when
     /// a message has no wire form; the session cannot go on.
-    pub fn messages(&mut self) -> Result<Vec<Outgoing>, String> {
+    pub fn messages(&mut self) -> Result<Vec<Outgoing>, LocalizedText> {
         let mut pending = std::mem::take(&mut self.pending);
         // A stable sort: the items of one subscription and instant keep the order they were
         // produced in.
@@ -257,17 +261,18 @@ impl Streams {
         at: Nanos,
         chunk: &[Pending],
         last: bool,
-    ) -> Result<Outgoing, String> {
+    ) -> Result<Outgoing, LocalizedText> {
         let Some(subscription) = self.subscriptions.get_mut(index) else {
-            return Err(format!(
-                "an item names subscription number {index}, which is not open"
+            return Err(human_text!(
+                "an item names subscription number {index}, which is not open",
+                "열리지 않은 구독 번호를 가리키는 항목: {index}"
             ));
         };
         let Some(seq) = subscription.last_seq.checked_add(1) else {
-            return Err(format!(
-                "subscription {} has no seq left after {}",
-                subscription.id,
-                u64::MAX
+            let (id, most) = (&subscription.id, u64::MAX);
+            return Err(human_text!(
+                "subscription {id} has no seq left after {most}",
+                "구독 {id}: {most} 뒤에 남은 seq 없음"
             ));
         };
         let event = Event {
@@ -280,10 +285,12 @@ impl Streams {
             }),
         };
         let params = event.encode().map_err(|error| {
-            format!(
-                "message {seq} of subscription {} cannot be written: {}",
+            human_text!(
+                |lang| "message {} of subscription {} cannot be written: {}",
+                "구독 {1}의 {0}번째 메시지를 쓸 수 없음: {2}",
+                seq,
                 subscription.id,
-                text::wire_error(&error)
+                text::wire_error(&error).text(lang)
             )
         })?;
         subscription.last_seq = seq;
@@ -296,17 +303,18 @@ impl Streams {
 
 /// The item of one event: `[at, at]` on clock `virtual`, the declared origin, and the fields
 /// as `data`.
-fn event_item(event: &TwinEvent, origin: Origin) -> Result<EventItem, String> {
+fn event_item(event: &TwinEvent, origin: Origin) -> Result<EventItem, LocalizedText> {
     let mut data = Vec::with_capacity(event.fields.len());
     for field in &event.fields {
         let value = data_to_wire(&field.value).map_err(|error| {
-            format!(
-                "the value of field {} of event {}.{} at {} ns cannot be written: {}",
+            human_text!(
+                |lang| "the value of field {} of event {}.{} at {} ns cannot be written: {}",
+                "{3} ns의 사건 {1}.{2}에서 필드 {0}의 값을 쓸 수 없음: {4}",
                 field.name.as_str(),
                 event.role.as_str(),
                 event.reading.as_str(),
                 event.at.0,
-                text::wire_error(&error)
+                text::wire_error(&error).text(lang)
             )
         })?;
         data.push((field.name.as_str().to_owned(), value));
@@ -487,6 +495,29 @@ mod tests {
         assert!(streams.messages().unwrap().is_empty());
         assert_eq!(streams.last_seq(&ended), None, "not live");
         assert_eq!(streams.last_seq("u2"), Some(0), "the other one is live");
+    }
+
+    /// A credit that is not taken says why in both languages; the English is the text the stderr
+    /// line carried before (`hbs_sim.md` 21.2, H25). The slips: a Korean template left as the
+    /// English sentence, an English text changed on its way to the pair.
+    #[test]
+    fn a_refused_credit_says_why_in_both_languages() {
+        let mut streams = Streams::new();
+        let id = open(&mut streams, "line", 1);
+        let above = streams.add_credit(&id, u64::MAX).unwrap_err();
+        assert_eq!(
+            above.english,
+            format!(
+                "credit {} more for subscription u1, which has 1, is above the largest credit {}",
+                u64::MAX,
+                u64::MAX
+            )
+        );
+        let absent = streams.add_credit("u9", 1).unwrap_err();
+        assert_eq!(absent.english, "subscription u9 is not live");
+        for text in [above, absent] {
+            crate::text::check::no_english_prose(&text.korean);
+        }
     }
 
     /// Credit is taken one per message and only while there is some; a sum above `u64` and a

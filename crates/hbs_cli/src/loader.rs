@@ -210,35 +210,21 @@ struct Stop {
     error: CliError,
 }
 
-/// The message of a stop: in the console's language, or in both (boxed: a stop is the error of
-/// many results).
-enum Message {
-    Console(String),
-    Both(Box<LocalizedText>),
-}
+/// The message of a stop in both languages (boxed: a stop is the error of many results).
+struct Message(Box<LocalizedText>);
 
 impl Message {
     /// The message as the console writes it.
     fn text(&self) -> &str {
-        match self {
-            Message::Console(text) => text,
-            Message::Both(words) => words.text(crate::presentation::language()),
-        }
+        self.0.text(crate::presentation::language())
     }
 }
 
 impl Stop {
-    fn new(message: String, error: CliError) -> Stop {
-        Stop {
-            message: Message::Console(message),
-            error,
-        }
-    }
-
     /// A stop whose message is `words`, said in the console's language.
     fn words(words: LocalizedText, error: CliError) -> Stop {
         Stop {
-            message: Message::Both(Box::new(words)),
+            message: Message(Box::new(words)),
             error,
         }
     }
@@ -254,12 +240,12 @@ impl Stop {
 /// The stop of a run suite that is not the run's (`CliError::Suite`, `hbs_cli.md` 「엔진 제어의
 /// 묶음 시작」): `hbs: 실행 묶음: 쓸 수 없음(<까닭>)`, the refusal's spelling `detail`.
 fn suite_refused(detail: &'static str, words: LocalizedText) -> Stop {
-    let message = crate::console_format!(
-        "hbs: Run suite: Unavailable ({})",
+    let message = hbs_schema::human_text!(
+        |lang| "hbs: Run suite: Unavailable ({})",
         "hbs: 실행 묶음: 쓸 수 없음({})",
-        words.text(crate::presentation::language())
+        words.text(lang)
     );
-    Stop::new(message, CliError::Suite { detail, words })
+    Stop::words(message, CliError::Suite { detail, words })
 }
 
 /// The name a run suite file's name gives (ADR 0058): its last path component without
@@ -518,8 +504,8 @@ impl Loader<'_, '_> {
     fn unicode(&mut self, path: &Path) -> Result<String, CliError> {
         match path.to_str() {
             Some(text) => Ok(text.to_owned()),
-            None => Err(self.stop(Stop::new(
-                text::not_unicode(path),
+            None => Err(self.stop(Stop::words(
+                LocalizedText::render(|lang| text::not_unicode_in(lang, path)),
                 CliError::NotUnicode {
                     path: path.to_path_buf(),
                 },
@@ -584,12 +570,10 @@ impl Loader<'_, '_> {
                 .suite
                 .last()
                 .map_or(0, |shown| count_errors(&shown.diagnostics));
+            let noun = text::plural(errors, "decode error", "decode errors");
             return Err(self.stop(suite_refused(
                 SUITE_INVALID,
-                hbs_schema::human_text!(
-                    "{path}: {errors} decode errors",
-                    "{path}: 복호 오류 {errors}개"
-                ),
+                hbs_schema::human_text!("{path}: {errors} {noun}", "{path}: 복호 오류 {errors}개"),
             )));
         };
         let place = |relative: &str| {
@@ -690,8 +674,8 @@ impl Loader<'_, '_> {
         });
         match decoded.value {
             Some(project) => Ok(Some((folder, project))),
-            None => Err(self.stop(Stop::new(
-                text::decode(&path, errors),
+            None => Err(self.stop(Stop::words(
+                LocalizedText::render(|lang| text::decode_in(lang, &path, errors)),
                 CliError::Decode { path },
             ))),
         }
@@ -879,17 +863,16 @@ impl Loader<'_, '_> {
         };
         let layer = chain.layer_of(profile.source_of("sim"));
         let path = resolve_sibling(&layer.file.path, &sim.value).map_err(|error| {
-            let message = match &error {
-                InputError::PathForm { text } => text::model_path(
-                    &layer.file.path,
-                    &place(&layer.document, sim.range.start),
-                    text,
-                ),
+            let at = place(&layer.document, sim.range.start);
+            let message = LocalizedText::render(|lang| match &error {
+                InputError::PathForm { text } => {
+                    text::model_path_in(lang, &layer.file.path, &at, text)
+                }
                 InputError::Read { .. }
                 | InputError::Limit { .. }
-                | InputError::DigestMismatch { .. } => text::input(&error),
-            };
-            self.stop(Stop::new(message, CliError::Input(error)))
+                | InputError::DigestMismatch { .. } => text::input_in(lang, &error),
+            });
+            self.stop(Stop::words(message, CliError::Input(error)))
         })?;
         let file = read_input_limited(&path, None, InputClass::SimModel.limits())
             .map_err(|error| self.stop(Stop::input(error)))?;
@@ -903,8 +886,8 @@ impl Loader<'_, '_> {
         });
         match decoded.value {
             Some(model) => Ok(Some((file, model))),
-            None => Err(self.stop(Stop::new(
-                text::decode(&path, errors),
+            None => Err(self.stop(Stop::words(
+                LocalizedText::render(|lang| text::decode_in(lang, &path, errors)),
                 CliError::Decode { path },
             ))),
         }
@@ -1157,8 +1140,8 @@ pub(crate) fn read_suite(path: &Path, err: &mut dyn Write) -> Result<SuiteFile, 
             .suite
             .last()
             .map_or(0, |shown| count_errors(&shown.diagnostics));
-        return Err(loader.stop(Stop::new(
-            text::decode(path, errors),
+        return Err(loader.stop(Stop::words(
+            LocalizedText::render(|lang| text::decode_in(lang, path, errors)),
             CliError::Decode {
                 path: path.to_path_buf(),
             },
@@ -1205,8 +1188,8 @@ pub(crate) fn load_at(
 
     // A0: at least one test file; the paths Unicode, in this order; `run`'s `out` absolute.
     if given.is_empty() {
-        return Err(loader.stop(Stop::new(
-            load_text::no_test_files().to_owned(),
+        return Err(loader.stop(Stop::words(
+            LocalizedText::render(|lang| load_text::no_test_files_in(lang).to_owned()),
             CliError::TestCount { count: 0 },
         )));
     }
@@ -1223,8 +1206,8 @@ pub(crate) fn load_at(
             loader.unicode(install.sim_host())?;
             let absolute = std::path::absolute(out).map_err(|error| {
                 let detail = error.to_string();
-                loader.stop(Stop::new(
-                    text::out_path(out, &detail),
+                loader.stop(Stop::words(
+                    LocalizedText::render(|lang| text::out_path_in(lang, out, &detail)),
                     CliError::OutPath {
                         path: out.to_path_buf(),
                         detail,
@@ -1435,15 +1418,16 @@ pub(crate) fn load_at(
         )
         .map_err(|error| {
             let hbs_plan::ReachError::OfferedTwice { id } = &error;
-            let detail = crate::console_format!(
+            let detail = hbs_schema::human_text!(
                 "two pack files offer the command group {}",
-                "팩 파일 두 개가 명령 그룹 {}을 준다",
+                "팩 파일 두 개가 같은 명령 그룹을 준다: {}",
                 id.as_text()
             );
-            loader.stop(Stop::new(
-                crate::console_format!(
-                    "hbs: pack command reach: Unavailable ({detail})",
-                    "hbs: 팩 명령 도달: 쓸 수 없음({detail})"
+            loader.stop(Stop::words(
+                hbs_schema::human_text!(
+                    |lang| "hbs: pack command reach: Unavailable ({})",
+                    "hbs: 팩 명령 도달: 쓸 수 없음({})",
+                    detail.text(lang)
                 ),
                 CliError::GroupReach { detail },
             ))
@@ -1595,8 +1579,8 @@ fn project_of(paths: &[&Path]) -> Result<Option<PathBuf>, Stop> {
     for path in paths {
         let absolute = std::path::absolute(path).map_err(|error| {
             let detail = error.to_string();
-            Stop::new(
-                load_text::absolute_path(path, &detail),
+            Stop::words(
+                LocalizedText::render(|lang| load_text::absolute_path_in(lang, path, &detail)),
                 CliError::AbsolutePath {
                     path: path.to_path_buf(),
                     detail,
@@ -1604,8 +1588,8 @@ fn project_of(paths: &[&Path]) -> Result<Option<PathBuf>, Stop> {
             )
         })?;
         let found = find_project(&absolute).map_err(|error| {
-            Stop::new(
-                load_text::project(path, &error),
+            Stop::words(
+                LocalizedText::render(|lang| load_text::project_in(lang, path, &error)),
                 CliError::Project {
                     path: path.to_path_buf(),
                     error,
@@ -1616,8 +1600,10 @@ fn project_of(paths: &[&Path]) -> Result<Option<PathBuf>, Stop> {
             None => first = Some((path, found)),
             Some((first_path, first_found)) => {
                 if *first_found != found {
-                    return Err(Stop::new(
-                        load_text::projects_differ(first_path, path),
+                    return Err(Stop::words(
+                        LocalizedText::render(|lang| {
+                            load_text::projects_differ_in(lang, first_path, path)
+                        }),
                         CliError::ProjectsDiffer {
                             first: first_path.to_path_buf(),
                             other: path.to_path_buf(),
@@ -1889,25 +1875,23 @@ pub(crate) fn image_at(path: &Path, image: &Image) -> ImageState {
 
 /// The reason of a listed profile that was not loaded (`hbs_cli.md` 20.4 A8): the first line
 /// of the message the same failure of the run's profile writes, without its `hbs: `, in both
-/// languages (FX-GEN-W request 2). Every stop of a chain or a procedure file has its words in
-/// both; a stop without them is said in the console's language in both.
+/// languages (FX-GEN-W request 2). Every stop has its words in both (UXR-L1).
 fn reason(stop: &Stop) -> LocalizedText {
     let first = |message: &str| -> String {
         let first = message.lines().next().unwrap_or_default();
         // Every message of 8.2 and 20.9 starts with `hbs: `.
         first.strip_prefix("hbs: ").unwrap_or(first).to_owned()
     };
-    match &stop.message {
-        Message::Both(words) => LocalizedText::render(|lang| first(words.text(lang))),
-        Message::Console(message) => LocalizedText::same(first(message)),
-    }
+    LocalizedText::render(|lang| first(stop.message.0.text(lang)))
 }
 
 /// A TOML file as a tree, and its text for the positions of its diagnostics (8.2 rows `Toml`).
 fn toml(file: &InputFile) -> Result<(Tree, TextDocument), Stop> {
     let toml_stop = |error: TomlError| {
-        Stop::new(
-            text::toml_message(&file.path, &file.bytes, &error),
+        Stop::words(
+            LocalizedText::render(|lang| {
+                text::toml_message_in(lang, &file.path, &file.bytes, &error)
+            }),
             CliError::Toml {
                 path: file.path.clone(),
                 error,
@@ -2023,7 +2007,7 @@ mod tests {
                 assert_eq!(
                     message,
                     format!(
-                        "hbs: {}: 프로젝트 파일인지 보지 못했다: {detail}",
+                        "hbs: {}: 프로젝트 파일인지 보지 못했다: 운영체제 원문: {detail}",
                         looked.display()
                     )
                 );
@@ -2043,7 +2027,7 @@ mod tests {
         assert_eq!(path, PathBuf::new());
         assert_eq!(
             message,
-            format!("hbs: : 절대 경로로 만들지 못했다: {detail}")
+            format!("hbs: : 절대 경로로 만들지 못했다: 운영체제 원문: {detail}")
         );
     }
 }

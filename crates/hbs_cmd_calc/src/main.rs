@@ -11,6 +11,7 @@ mod calc;
 mod number;
 mod pattern;
 mod serve;
+mod text;
 
 fn main() -> std::process::ExitCode {
     serve::run()

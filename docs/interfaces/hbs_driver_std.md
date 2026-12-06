@@ -125,12 +125,12 @@ HID·RTU 등 이진 프레이밍은 자발적 스트림 표본을 제공하지 �
 
 매니페스트를 읽지 못한 글은 사람이 읽는 글이다(handover 3.4 「FU-LIM 요청 1」). 앞에는 `manifest read: {e:?}`라 넘은 한도에서 `Limit { .. }`의 `Debug` 꼴이었고, 그 stderr는 세션이 일찍 끝나면 고장의 `detail`로 기록에 들었다(기록의 판 있는 필드는 아니다).
 
-- 넘은 한도: `manifest read: <경로> · Unavailable (input limit): size <n> bytes, limit <m> bytes`(`InputError::message_in`, `InputLimitExceeded::message_in`의 영어). 그 밖의 읽기 실패: `manifest read: <경로> · OS message: <운영체제 원문>`.
-- 같은 자리의 다른 글도 `Debug` 꼴이 아니다: TOML이 아닌 매니페스트·타입·기술 파일은 `TomlError::message_in`, 디코더의 발견은 발견마다 `<종류> <시작>..<끝>: <메시지>`(`; `로 이음. 예: `key-unknown 0..11: EXAMPLE_KEY: Unknown key at this location.`), 나열한 파일의 문제는 파일마다 `<파일>: <까닭>`(`missing`, 운영체제 원문, `a link, not followed`, `not UTF-8 after byte <n>`, `TOML syntax <시작>..<끝> · parser message: <파서 원문>`)이다. 발견의 종류 철자와 바이트 자리, 파서의 자리는 남는다(FU3-ENG F5: 앞의 수정 전 글은 메시지만 남겼다). 타입 선언의 레지스트리 문제(`type declarations: …`)는 그대로다.
-- 드라이버는 언어를 고르지 않으므로 글은 영어다. 그 글은 `initialize` 거부의 `detail`과 stderr다.
+- 넘은 한도: `manifest read: <경로> · Unavailable (input limit): size <n> bytes, limit <m> bytes`(`InputError::message_in`, `InputLimitExceeded::message_in`의 영어). 그 밖의 읽기 실패: `manifest read: <경로> · OS message: <운영체제 원문>`(`hbs_files`의 `InputError::message_in` 영어. 그 표지 `OS message`는 화면 쪽 시험이 글자 그대로 견주어 꾸러미 UXR-L1 뒤에도 그대로다).
+- 같은 자리의 다른 글도 `Debug` 꼴이 아니다: TOML이 아닌 매니페스트·타입·기술 파일은 `TomlError::message_in`, 디코더의 발견은 발견마다 `<종류> <시작>..<끝>: <메시지>`(`; `로 이음. 예: `key-unknown 0..11: EXAMPLE_KEY: Unknown key at this location.`), 나열한 파일의 문제는 파일마다 `<파일>: <까닭>`(`missing`, 운영체제 원문, `a link, not followed`, `not UTF-8 after byte <n>`, `TOML syntax <시작>..<끝> · Parser raw text: <해석기 원문>`. 꾸러미 UXR-L1 앞에는 `parser message:`)이다. 발견의 종류 철자와 바이트 자리, 파서의 자리는 남는다(FU3-ENG F5: 앞의 수정 전 글은 메시지만 남겼다). 타입 선언의 레지스트리 문제(`type declarations: …`)는 그대로다.
+- 드라이버는 언어를 고르지 않으므로 글은 영어다. 그 글은 `initialize` 거부의 `detail`과 stderr다(꾸러미 UXR-L1 뒤 안에서는 짝으로 짓고 영어 글을 내보낸다. 끝의 「UXR-L1」).
 - 시험: `src/load.rs`의 `a_manifest_the_driver_cannot_read_is_said_in_words`(1 MiB를 넘는 매니페스트와 파일이 아닌 매니페스트), `listed_files_and_syntax_faults_are_said_in_words`(나열한 파일, TOML이 아닌 파일의 자리), `a_manifest_finding_keeps_its_kind_and_its_range`(발견의 종류와 자리, 손으로 센 바이트).
 - **뒤에 바뀜(꾸러미 FU3-FIX-C, 독립 리뷰 C-F23).** `listed_files_and_syntax_faults_are_said_in_words`의 값은 모두 손으로 만든다(TS-5). 앞에는 TOML이 아닌 파일의 자리와 파서 원문을 `hbs_files::parse_toml`의 출력에서 가져와 기대 글도 그 출력으로 지었다. 그래서 파서가 빈 원문을 내도 통과했고, 자리 없이 답하면 대상 코드와 상관없는 곳에서 멈췄다.
-  - 이제 손으로 만든 `TomlError::Syntax`(자리 없음, `EXAMPLE parser message`)와 `TomlError::InvalidUtf8`로 `not_toml`의 글을 본다. TOML이 아닌 나열 파일의 글은 `syntax`(`<파일>: TOML syntax[ <시작>..<끝>] · parser message: <원문>`, 자리는 파서가 준 때만)가 짓고, 그 글을 손 자리 `3..5`로 본다. `unlisted`가 자리 없는 `PartProblem::NotToml`을 그 꼴로 잇는지도 본다.
+  - 이제 손으로 만든 `TomlError::Syntax`(자리 없음, `EXAMPLE parser message`)와 `TomlError::InvalidUtf8`로 `not_toml`의 글을 본다. TOML이 아닌 나열 파일의 글은 `syntax`(`<파일>: TOML syntax[ <시작>..<끝>] · Parser raw text: <원문>`, 자리는 파서가 준 때만. 꾸러미 UXR-L1 앞에는 `parser message:`)가 짓고, 그 글을 손 자리 `3..5`로 본다. `unlisted`가 자리 없는 `PartProblem::NotToml`을 그 꼴로 잇는지도 본다.
   - 자리 있는 `PartProblem::NotToml`은 이 크레이트에서 손으로 만들 수 없다. 그 자리의 타입 `hbs_text::ByteRange`가 이 크레이트의 의존성에 없다(`Cargo.toml`은 이 꾸러미의 범위 밖이다). 그래서 `unlisted`가 그 자리를 `syntax`에 넘기는 한 줄은 시험이 직접 보지 않는다.
 
 ## 꾸러미 LOAD-9: 사례 한도가 짧은 프로세스 시험 (판정 J191, J193)
@@ -174,3 +174,11 @@ HID·RTU 등 이진 프레이밍은 자발적 스트림 표본을 제공하지 �
   - `relay_eof`, 제품 팩 다섯의 초기화: 시험이 넣는 장비 바이트가 없다.
 - **근거.** 부하 아래(부하 스크립트, burner 8개, 시험 프로세스 트리를 모두 Idle로, 한 번 7~8분) 옛 실행 파일과 새 실행 파일을 같은 때 함께 `runtime::`로 돌렸다. 가벼운 부하(34회씩)에서는 둘 다 0이었다. 무거운 부하(`hbs_cli`의 `bench_run::` 두 줄과 함께, 15회씩)에서 옛 `stream_samples_…`는 2회 열기의 신원 교환이 응답 기한으로 끝나 떨어졌고(`device_opened` 없음), 새 것은 0이었다. 두 쪽 다 떨어진 `five_shipped_…`(옛 3, 새 4, 사례 한도 30 s)는 꾸러미 LOAD-9가 나눈 시험이다.
 - **꾸러미 LOAD-9와 합침.** main e69884a4를 합칠 때 LOAD-9가 나눈 `hex_replies_…`와 slcan의 `initialized`(셋)에도 `Layout::patient`를 썼다.
+
+## UXR-L1 · 두 언어의 글 (꾸러미 UXR-L1, ADR 0070)
+
+- **안의 짝.** 드라이버의 실패 글은 `LocalizedText`다: `io::Fault { kind, detail: Option<LocalizedText>, received }`, 인자와 팩 읽기(`load::arguments`, `load::load`의 `Result<_, LocalizedText>`), 설정·틀·코덱·동작 결합의 거부, 어댑터의 실패(`io::adapter_words`), 코덱이 거부한 값(`io::wire_words`).
+- **경계 하나.** `io::wire_text(LocalizedText) -> String`이 글이 프로세스를 나가는 유일한 자리다: `hbs_adapter::DeviceError`의 `detail`(`From<Fault> for DeviceError`), 건강과 안전의 이유, 일지 줄, 거부된 `initialize`, stderr. 영어 글만 나가고 그 바이트는 짝 앞과 같다(기록과 다른 크레이트의 시험이 견준다. 어댑터의 실패는 늘 쓰던 `Debug` 꼴).
+- **한국어 글은 아직 나가지 않는다.** 전송(`hbs_wire`)과 어댑터(`hbs_adapter`)는 이름 붙은 한계의 크레이트이고 글 하나를 싣는다(`ux.md` 13.1). 두 글을 싣게 되면 바뀌는 것은 `wire_text` 한 줄이다.
+- **원문 표지.** 한국어 글에서 어댑터가 준 `DeviceError`의 세부는 `엔진 원문: ` 뒤에, 시스템의 글은 `운영체제 원문: ` 뒤에 선다. 팩 읽기의 글은 `hbs_files`의 표지를 따른다: `OS raw text: `, `Parser raw text: `(위 「꾸러미 FU3-ENG」). 전송 오류의 한국어는 `hbs_transport::words`의 `description_in(true)`이다.
+- **시험.** `tests/words/mod.rs`(`src/main.rs`의 `mod words`로 실행 파일의 단위 시험에 붙는다): `startup_configuration_and_codec_failures_are_said_in_both_languages`, `the_boundary_sends_the_english_half_and_keeps_debug_bytes`. `src/load.rs`의 시험은 새 표지를 보고, `tests/codecs`는 거부의 영어 글(`.english`)을 앞과 같은 바이트로 견준다.

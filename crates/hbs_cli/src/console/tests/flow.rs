@@ -224,7 +224,7 @@ fn a_console_owner_that_cannot_install_says_why_and_runs_nothing() {
     assert!(result.is_err());
     assert_eq!(
         String::from_utf8(err).unwrap(),
-        "hbs: 엔진 제어: 쓸 수 없음(console owner already exists)\n"
+        "hbs: 엔진 제어: 쓸 수 없음(콘솔 소유자가 이미 있음)\n"
     );
     assert!(!folder.join("runs").exists());
     drop(held);

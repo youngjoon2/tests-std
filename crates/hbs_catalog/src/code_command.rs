@@ -60,16 +60,17 @@ pub struct CodeDeclaration {
     pub host_only: bool,
     pub source: Arc<str>,
 }
+/// A finding whose words are the word the manifest wrote (a name, a symbol, a type word, an id):
+/// the pack's own text, as written, in both languages (`ux.md` 13.1).
 fn finding(range: ByteRange, kind: &'static str, text: &str) -> Box<Diagnostic> {
-    Box::new(Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: Layer::Binding,
-        kind: DiagnosticKind(kind),
+    Box::new(Diagnostic::raw(
+        Severity::Error,
+        Layer::Binding,
+        DiagnosticKind(kind),
         range,
-        message: text.into(),
-        data: DiagnosticData::None,
-    })
+        text.to_owned(),
+        DiagnosticData::None,
+    ))
 }
 fn parameter(name: &Name, value_type: ValueType) -> Param {
     Param {

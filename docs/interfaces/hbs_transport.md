@@ -147,3 +147,12 @@ HID의 0 ms 완료 관찰에서 Windows의 `ERROR_IO_INCOMPLETE`는 해당 IO가
 ID 한 바이트뿐인 HID 입력 배치는 보고서로 읽을 수 있다. 비어 있지 않은 버퍼에 대한 blocking 바이트 읽기는 이 배치에서 Unsupported이며 보고서를 소비하지 않는다.
 
 USB 열기에서 속성 없음과 읽기 실패를 구별한다. 읽지 못한 행이 요청한 식별자 또는 위치와 일치할 가능성이 남으면 다른 행 한 개가 일치해도 열지 않는다. 이미 읽은 속성이 요청과 다르면 그 행은 후보 수에서 제외한다. 탐색은 주소를 낼 수 있는 행과 원래 오류를 함께 돌려준다.
+
+## UXR-L1 · 두 언어의 글 (꾸러미 UXR-L1, ADR 0070)
+
+- **새 모듈 `words`.** `TransportError`의 필드(`operation: &'static str`, 종류의 `detail: String`)와 동작은 그대로다. 다른 크레이트가 그 필드로 오류를 짓고 견주기 때문이다. 글은 그 곁에서 짓는다: `Words { english, korean }`(`text(korean: bool)`), `operation(name) -> Option<Words>`와 `detail(text) -> Option<Words>`(이 크레이트가 쓴 작업 이름과 세부의 표에서 찾는다), `TransportError::operation_words`.
+- **`description_in(korean: bool)`.** `TransportError`(작업, 무엇이 잘못되었는지, 이미 옮긴 바이트와 보낸 머리), `TransportErrorKind`, `SettingsProblem`, `AddressRefusal`(`&'static str`), `hid::ReportError`, Windows의 `t32::ApiError`. 이 크레이트는 `hbs_schema`에 의존하지 않으므로 언어는 `bool`이다.
+- **원문 표지.** 표에 없는 세부는 밖의 글이고 그대로 보인다: OS 코드가 있으면 `OS raw text: ` / `운영체제 원문: ` 뒤에, 없으면(다른 크레이트가 지은 오류, 예: 터널의 고장) `raw text: ` / `원문: ` 뒤에. 다른 크레이트가 준 작업 이름은 역따옴표 안의 철자다.
+- **수.** `1 byte` / `<n> bytes` / `<n>바이트`, `1 interface matches the address` / `<n> interfaces match the address`.
+- **쓰는 쪽.** `hbs_driver_std`가 설정·탐색·장비 전송의 실패를 한국어로 말할 때 쓴다.
+- **시험.** `tests/words/unit.rs`(`src/words.rs`의 단위 시험으로 붙는다): `every_table_entry_has_its_own_korean_words_and_one_english_key`, `failures_the_crate_makes_are_said_in_both_languages`, `os_text_keeps_the_raw_marker_and_a_foreign_operation_stays_a_spelling`.

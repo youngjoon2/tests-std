@@ -233,7 +233,7 @@ fn assemble_places_the_files_of_an_input_as_the_loader_does() {
         vec![parent.source()],
     ];
     let listed_layers = vec![vec![listed_boot.source()]];
-    let unreadable = LocalizedText::same("not read".to_owned());
+    let unreadable = hbs_schema::human_text!("not read", "읽지 못함");
     let closure = [root.source()];
     let assembled = assemble(
         &closure,

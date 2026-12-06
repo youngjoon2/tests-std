@@ -6,7 +6,10 @@ use std::path::PathBuf;
 
 use hbs_bench::{Address, IdentityGap, IdentityState, ReportedIdentity, Version};
 use hbs_catalog::PackPlace;
-use hbs_schema::{Digest, Name, TypeName};
+use hbs_schema::{
+    Digest, Name, TypeName, human_text,
+    language::{LocalizedText, Phrase},
+};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::{Value, json, value::RawValue};
 
@@ -36,8 +39,14 @@ impl Data {
 }
 
 pub(crate) enum DecodeError {
-    Format { detail: String, offset: usize },
-    Version { found: String, offset: usize },
+    Format {
+        detail: LocalizedText,
+        offset: usize,
+    },
+    Version {
+        found: String,
+        offset: usize,
+    },
 }
 
 struct Object<'a>(BTreeMap<String, &'a RawValue>);
@@ -65,47 +74,67 @@ impl<'de> Deserialize<'de> for Object<'de> {
 }
 
 impl<'a> Object<'a> {
-    fn read(raw: &'a RawValue) -> Result<Self, String> {
+    fn read(raw: &'a RawValue) -> Result<Self, LocalizedText> {
         parse(raw)
     }
-    fn take(&mut self, key: &str) -> Result<&'a RawValue, String> {
+    fn take(&mut self, key: &str) -> Result<&'a RawValue, LocalizedText> {
         self.0
             .remove(key)
-            .ok_or_else(|| format!("missing member {key}"))
+            .ok_or_else(|| human_text!("missing member {key}", "멤버 없음: {key}"))
     }
-    fn get<T: Deserialize<'a>>(&mut self, key: &str) -> Result<T, String> {
-        parse(self.take(key)?).map_err(|error| format!("{key}: {error}"))
+    fn get<T: Deserialize<'a>>(&mut self, key: &str) -> Result<T, LocalizedText> {
+        parse(self.take(key)?)
+            .map_err(|error| human_text!(|lang| "{key}: {}", "{key}: {}", error.text(lang)))
     }
-    fn name(&mut self, key: &str) -> Result<Name, String> {
-        Name::new(&self.get::<String>(key)?).ok_or_else(|| format!("invalid Name in {key}"))
+    fn name(&mut self, key: &str) -> Result<Name, LocalizedText> {
+        Name::new(&self.get::<String>(key)?)
+            .ok_or_else(|| human_text!("invalid Name in {key}", "{key} 안의 이름이 잘못되었다"))
     }
-    fn type_name(&mut self, key: &str) -> Result<TypeName, String> {
-        TypeName::new(&self.get::<String>(key)?).ok_or_else(|| format!("invalid TypeName in {key}"))
+    fn type_name(&mut self, key: &str) -> Result<TypeName, LocalizedText> {
+        TypeName::new(&self.get::<String>(key)?).ok_or_else(|| {
+            human_text!(
+                "invalid TypeName in {key}",
+                "{key} 안의 타입 이름이 잘못되었다"
+            )
+        })
     }
-    fn digest(&mut self, key: &str) -> Result<Digest, String> {
-        Digest::new(&self.get::<String>(key)?).ok_or_else(|| format!("invalid digest in {key}"))
+    fn digest(&mut self, key: &str) -> Result<Digest, LocalizedText> {
+        Digest::new(&self.get::<String>(key)?).ok_or_else(|| {
+            human_text!(
+                "invalid digest in {key}",
+                "{key} 안의 다이제스트가 잘못되었다"
+            )
+        })
     }
-    fn version(&mut self) -> Result<Version, String> {
+    fn version(&mut self) -> Result<Version, LocalizedText> {
         Version::parse(&self.get::<String>("pack_version")?)
-            .ok_or_else(|| "invalid pack version".to_owned())
+            .ok_or_else(|| human_text!("invalid pack version", "팩 버전이 잘못되었다"))
     }
-    fn finish(self) -> Result<(), String> {
+    fn finish(self) -> Result<(), LocalizedText> {
         if let Some(key) = self.0.keys().next() {
-            Err(format!("unknown member {key}"))
+            Err(human_text!(
+                "unknown member {key}",
+                "알 수 없는 멤버: {key}"
+            ))
         } else {
             Ok(())
         }
     }
 }
 
-fn parse<'a, T: Deserialize<'a>>(raw: &'a RawValue) -> Result<T, String> {
-    serde_json::from_str(raw.get()).map_err(|error| error.to_string())
+fn parse<'a, T: Deserialize<'a>>(raw: &'a RawValue) -> Result<T, LocalizedText> {
+    serde_json::from_str(raw.get()).map_err(parser)
+}
+
+/// A message of the JSON parser, after the raw marker (`ux.md` 13.1).
+fn parser(error: serde_json::Error) -> LocalizedText {
+    human_text!("Parser raw text: {error}", "해석기 원문: {error}")
 }
 
 fn list<'a, T>(
     raw: &'a RawValue,
-    read: impl Fn(&'a RawValue) -> Result<T, String>,
-) -> Result<Vec<T>, String> {
+    read: impl Fn(&'a RawValue) -> Result<T, LocalizedText>,
+) -> Result<Vec<T>, LocalizedText> {
     let values: Vec<&RawValue> = parse(raw)?;
     values.into_iter().map(read).collect()
 }
@@ -113,12 +142,16 @@ fn list<'a, T>(
 fn unique<T, K: std::hash::Hash + Eq>(
     items: &[T],
     key: impl Fn(&T) -> K,
-    label: &str,
-) -> Result<(), String> {
+    label: Phrase,
+) -> Result<(), LocalizedText> {
     let mut keys = HashSet::new();
     for item in items {
         if !keys.insert(key(item)) {
-            return Err(format!("repeated {label}"));
+            return Err(human_text!(
+                |lang| "repeated {}",
+                "중복된 {}",
+                lang.text(label)
+            ));
         }
     }
     Ok(())
@@ -133,7 +166,7 @@ pub(crate) fn decode(kind: FileKind, bytes: &[u8]) -> Result<Data, DecodeError> 
             .sum::<usize>()
             + error.column().saturating_sub(1);
         DecodeError::Format {
-            detail: error.to_string(),
+            detail: parser(error),
             offset: offset.min(bytes.len()),
         }
     })?;
@@ -160,7 +193,7 @@ pub(crate) fn decode(kind: FileKind, bytes: &[u8]) -> Result<Data, DecodeError> 
                             entry.development_folder.clone(),
                         )
                     },
-                    "trust key",
+                    Phrase::new("trust key", "허용 키"),
                 )?;
                 Data::Trust(TrustRecord { entries })
             }
@@ -175,18 +208,26 @@ pub(crate) fn decode(kind: FileKind, bytes: &[u8]) -> Result<Data, DecodeError> 
                             entry.key.driver.clone(),
                         )
                     },
-                    "conformance key",
+                    Phrase::new("conformance key", "적합성 키"),
                 )?;
                 Data::Conformance(entries)
             }
             FileKind::Permits => {
                 let entries = list(root.take("grants")?, permit)?;
-                unique(&entries, |entry| entry.id.clone(), "permit id")?;
+                unique(
+                    &entries,
+                    |entry| entry.id.clone(),
+                    Phrase::new("permit id", "허가 id"),
+                )?;
                 Data::Permits(entries)
             }
             FileKind::Locks => {
                 let entries = list(root.take("owners")?, device_lock)?;
-                unique(&entries, |entry| entry.key.clone(), "device key")?;
+                unique(
+                    &entries,
+                    |entry| entry.key.clone(),
+                    Phrase::new("device key", "장비 키"),
+                )?;
                 Data::Locks(entries)
             }
             FileKind::Energize => {
@@ -194,7 +235,7 @@ pub(crate) fn decode(kind: FileKind, bytes: &[u8]) -> Result<Data, DecodeError> 
                 unique(
                     &entries,
                     |entry| (channel_key(&entry.channel), intent_text(entry.intent)),
-                    "channel intention",
+                    Phrase::new("channel intention", "채널 의도"),
                 )?;
                 let opens = root
                     .0
@@ -205,7 +246,7 @@ pub(crate) fn decode(kind: FileKind, bytes: &[u8]) -> Result<Data, DecodeError> 
                 unique(
                     &opens,
                     |entry| (entry.address.clone(), entry.unit),
-                    "bus open intention",
+                    Phrase::new("bus open intention", "버스 열기 의도"),
                 )?;
                 Data::Energize(entries, opens)
             }
@@ -216,7 +257,7 @@ pub(crate) fn decode(kind: FileKind, bytes: &[u8]) -> Result<Data, DecodeError> 
     result.map_err(|detail| DecodeError::Format { detail, offset: 0 })
 }
 
-fn trust(raw: &RawValue) -> Result<TrustEntry, String> {
+fn trust(raw: &RawValue) -> Result<TrustEntry, LocalizedText> {
     let mut object = Object::read(raw)?;
     let entry = TrustEntry {
         pack: object.type_name("pack_name")?,
@@ -225,7 +266,12 @@ fn trust(raw: &RawValue) -> Result<TrustEntry, String> {
             "product" => PackPlace::Product,
             "user" => PackPlace::User,
             "project" => PackPlace::Project,
-            other => return Err(format!("unknown pack place {other}")),
+            other => {
+                return Err(human_text!(
+                    "unknown pack place {other}",
+                    "알 수 없는 팩 자리: {other}"
+                ));
+            }
         },
         digest: object.digest("listed_digest")?,
         development_folder: object
@@ -246,20 +292,26 @@ fn trust(raw: &RawValue) -> Result<TrustEntry, String> {
                 .any(|c| matches!(c, std::path::Component::ParentDir))
             || path.file_name().and_then(|s| s.to_str()) != Some(entry.pack.as_str()))
     {
-        return Err("development admission needs an absolute project pack directory".to_owned());
+        return Err(human_text!(
+            "development admission needs an absolute project pack directory",
+            "개발 허용에는 프로젝트 팩의 절대 경로 폴더가 필요하다"
+        ));
     }
     if entry
         .interpreter
         .as_ref()
         .is_some_and(|path| !path.is_absolute())
     {
-        return Err("interpreter path is not absolute".to_owned());
+        return Err(human_text!(
+            "interpreter path is not absolute",
+            "인터프리터 경로가 절대 경로가 아니다"
+        ));
     }
     object.finish()?;
     Ok(entry)
 }
 
-fn conformance(raw: &RawValue) -> Result<ConformanceResult, String> {
+fn conformance(raw: &RawValue) -> Result<ConformanceResult, LocalizedText> {
     let mut object = Object::read(raw)?;
     let key = ConformanceKey {
         pack: object.type_name("pack_name")?,
@@ -273,7 +325,12 @@ fn conformance(raw: &RawValue) -> Result<ConformanceResult, String> {
         let level = match ability.get::<String>("conformance_level")?.as_str() {
             "declared" => ConformanceLevel::Declared,
             "self_simulation" => ConformanceLevel::SelfSimulation,
-            other => return Err(format!("unknown conformance level {other}")),
+            other => {
+                return Err(human_text!(
+                    "unknown conformance level {other}",
+                    "알 수 없는 적합성 수준: {other}"
+                ));
+            }
         };
         ability.finish()?;
         Ok(CapabilityLevel { capability, level })
@@ -281,13 +338,13 @@ fn conformance(raw: &RawValue) -> Result<ConformanceResult, String> {
     unique(
         &capabilities,
         |entry| entry.capability.clone(),
-        "capability",
+        Phrase::new("capability", "능력"),
     )?;
     object.finish()?;
     Ok(ConformanceResult { key, capabilities })
 }
 
-fn permit(raw: &RawValue) -> Result<Permit, String> {
+fn permit(raw: &RawValue) -> Result<Permit, LocalizedText> {
     let mut object = Object::read(raw)?;
     let id = object.name("permit_name")?;
     let safety_digest = object.digest("safety_fingerprint")?;
@@ -305,10 +362,21 @@ fn permit(raw: &RawValue) -> Result<Permit, String> {
             reported,
         })
     })?;
-    unique(&identities, |entry| entry.device.clone(), "permit device")?;
+    unique(
+        &identities,
+        |entry| entry.device.clone(),
+        Phrase::new("permit device", "허가 장비"),
+    )?;
     let test_bundle = object
         .get::<Option<String>>("test_bundle_digest")?
-        .map(|text| Digest::new(&text).ok_or_else(|| "invalid test bundle digest".to_owned()))
+        .map(|text| {
+            Digest::new(&text).ok_or_else(|| {
+                human_text!(
+                    "invalid test bundle digest",
+                    "테스트 묶음 다이제스트가 잘못되었다"
+                )
+            })
+        })
         .transpose()?;
     let expires_utc = object.get("expires_utc_seconds")?;
     let without_watchdog = object.get("allow_without_watchdog")?;
@@ -327,7 +395,7 @@ fn permit(raw: &RawValue) -> Result<Permit, String> {
     })
 }
 
-fn identity_state(raw: &RawValue) -> Result<IdentityState, String> {
+fn identity_state(raw: &RawValue) -> Result<IdentityState, LocalizedText> {
     let mut object = Object::read(raw)?;
     let state = match object.get::<String>("identity_variant")?.as_str() {
         "matched" => IdentityState::Matched,
@@ -351,7 +419,12 @@ fn identity_state(raw: &RawValue) -> Result<IdentityState, String> {
                         expected,
                         reported: gap.get("reported_text")?,
                     },
-                    other => return Err(format!("unknown identity gap {other}")),
+                    other => {
+                        return Err(human_text!(
+                            "unknown identity gap {other}",
+                            "알 수 없는 신원 차이: {other}"
+                        ));
+                    }
                 };
                 gap.finish()?;
                 Ok(result)
@@ -363,17 +436,22 @@ fn identity_state(raw: &RawValue) -> Result<IdentityState, String> {
                     | IdentityGap::Repeated { key, .. }
                     | IdentityGap::Differs { key, .. } => key.clone(),
                 },
-                "identity clue",
+                Phrase::new("identity clue", "신원 단서"),
             )?;
             IdentityState::Mismatched { gaps }
         }
-        other => return Err(format!("unknown identity state {other}")),
+        other => {
+            return Err(human_text!(
+                "unknown identity state {other}",
+                "알 수 없는 신원 상태: {other}"
+            ));
+        }
     };
     object.finish()?;
     Ok(state)
 }
 
-fn identity_report(raw: &RawValue) -> Result<ReportedIdentity, String> {
+fn identity_report(raw: &RawValue) -> Result<ReportedIdentity, LocalizedText> {
     let mut object = Object::read(raw)?;
     let report = match object.get::<String>("identity_variant")?.as_str() {
         "no_query" => ReportedIdentity::NoQuery,
@@ -382,20 +460,25 @@ fn identity_report(raw: &RawValue) -> Result<ReportedIdentity, String> {
             raw: object.get("written_text")?,
         },
         "fields" => ReportedIdentity::Fields(object.get("pairs")?),
-        other => return Err(format!("unknown identity report {other}")),
+        other => {
+            return Err(human_text!(
+                "unknown identity report {other}",
+                "알 수 없는 신원 보고: {other}"
+            ));
+        }
     };
     object.finish()?;
     Ok(report)
 }
 
-fn process(object: &mut Object<'_>) -> Result<ProcessIdentity, String> {
+fn process(object: &mut Object<'_>) -> Result<ProcessIdentity, LocalizedText> {
     Ok(ProcessIdentity {
         pid: object.get("process_number")?,
         created: object.get("birth_marker")?,
     })
 }
 
-fn owner(raw: &RawValue) -> Result<Owner, String> {
+fn owner(raw: &RawValue) -> Result<Owner, LocalizedText> {
     let mut object = Object::read(raw)?;
     let session = object.get("session_label")?;
     let mut engine = Object::read(object.take("engine_process")?)?;
@@ -411,7 +494,11 @@ fn owner(raw: &RawValue) -> Result<Owner, String> {
             eof_finish_millis,
         })
     })?;
-    unique(&adapters, |entry| entry.process, "adapter process")?;
+    unique(
+        &adapters,
+        |entry| entry.process,
+        Phrase::new("adapter process", "어댑터 프로세스"),
+    )?;
     object.finish()?;
     Ok(Owner {
         session,
@@ -420,23 +507,33 @@ fn owner(raw: &RawValue) -> Result<Owner, String> {
     })
 }
 
-fn normalized_key(text: String) -> Result<DeviceKey, String> {
+fn normalized_key(text: String) -> Result<DeviceKey, LocalizedText> {
     let (transport, rest) = text
         .split_once(':')
-        .ok_or_else(|| "invalid lock address".to_owned())?;
-    let transport = Name::new(transport).ok_or_else(|| "invalid lock transport".to_owned())?;
+        .ok_or_else(|| human_text!("invalid lock address", "잠금 주소가 잘못되었다"))?;
+    let transport = Name::new(transport)
+        .ok_or_else(|| human_text!("invalid lock transport", "잠금 전송이 잘못되었다"))?;
     let key = DeviceKey::for_address(&Address {
         transport,
         rest: rest.to_owned(),
     })
-    .map_err(|error| format!("lock address: {error:?}"))?;
+    .map_err(|error| {
+        human_text!(
+            |lang| "lock address: {}",
+            "잠금 주소: {}",
+            error.description_in(lang)
+        )
+    })?;
     if key.as_str() != text {
-        return Err("lock address is not normalized".to_owned());
+        return Err(human_text!(
+            "lock address is not normalized",
+            "잠금 주소가 정규형이 아니다"
+        ));
     }
     Ok(key)
 }
 
-fn device_lock(raw: &RawValue) -> Result<DeviceLock, String> {
+fn device_lock(raw: &RawValue) -> Result<DeviceLock, LocalizedText> {
     let mut object = Object::read(raw)?;
     let key = normalized_key(object.get("lock_address")?)?;
     let owner = owner(object.take("owner")?)?;
@@ -444,7 +541,7 @@ fn device_lock(raw: &RawValue) -> Result<DeviceLock, String> {
     Ok(DeviceLock { key, owner })
 }
 
-fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, String> {
+fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, LocalizedText> {
     let mut object = Object::read(raw)?;
     let expected = list(object.take("expected_clues")?, |raw| {
         let mut pair = Object::read(raw)?;
@@ -452,7 +549,11 @@ fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, String> {
         pair.finish()?;
         Ok(value)
     })?;
-    unique(&expected, |(name, _)| name.clone(), "identity clue")?;
+    unique(
+        &expected,
+        |(name, _)| name.clone(),
+        Phrase::new("identity clue", "신원 단서"),
+    )?;
     let actions = list(object.take("safety_actions")?, |raw| {
         let mut item = Object::read(raw)?;
         let action = RecoveryAction {
@@ -464,7 +565,11 @@ fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, String> {
         item.finish()?;
         Ok(action)
     })?;
-    unique(&actions, |action| action.order, "safety sequence number")?;
+    unique(
+        &actions,
+        |action| action.order,
+        Phrase::new("safety sequence number", "안전 순서 번호"),
+    )?;
     let open_target = list(object.take("open_target_values")?, |raw| {
         let mut pair = Object::read(raw)?;
         let value = (
@@ -474,12 +579,19 @@ fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, String> {
         pair.finish()?;
         Ok(value)
     })?;
-    unique(&open_target, |(key, _)| key.clone(), "open target key")?;
+    unique(
+        &open_target,
+        |(key, _)| key.clone(),
+        Phrase::new("open target key", "열기 대상 키"),
+    )?;
     let type_id = hbs_schema::TypeId::parse(&object.get::<String>("device_type_id")?)
-        .ok_or("invalid recovery type")?;
+        .ok_or_else(|| human_text!("invalid recovery type", "복구 타입이 잘못되었다"))?;
     let position = object
         .get::<Option<String>>("role_safe_position")?
-        .map(|p| Name::new(&p).ok_or("invalid safe position"))
+        .map(|p| {
+            Name::new(&p)
+                .ok_or_else(|| human_text!("invalid safe position", "안전 위치가 잘못되었다"))
+        })
         .transpose()?;
     let plan = RecoveryPlan {
         type_id,
@@ -495,34 +607,51 @@ fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, String> {
     };
     object.finish()?;
     if plan.revision == 0 {
-        return Err("zero safety plan revision".into());
+        return Err(human_text!(
+            "zero safety plan revision",
+            "안전 계획의 개정 번호가 0이다"
+        ));
     }
     Ok(plan)
 }
 
-fn named_pairs(raw: &RawValue) -> Result<Vec<(Name, String)>, String> {
+fn named_pairs(raw: &RawValue) -> Result<Vec<(Name, String)>, LocalizedText> {
     let pairs: Vec<(String, String)> = parse(raw)?;
     let pairs = pairs
         .into_iter()
         .map(|(key, value)| {
-            Name::new(&key)
-                .map(|name| (name, value))
-                .ok_or_else(|| "invalid name in bus open".to_string())
+            Name::new(&key).map(|name| (name, value)).ok_or_else(|| {
+                human_text!("invalid name in bus open", "버스 열기의 이름이 잘못되었다")
+            })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    unique(&pairs, |(name, _)| name.clone(), "bus open property")?;
+    unique(
+        &pairs,
+        |(name, _)| name.clone(),
+        Phrase::new("bus open property", "버스 열기 속성"),
+    )?;
     Ok(pairs)
 }
-fn bus_open(raw: &RawValue) -> Result<BusOpenIntent, String> {
+fn bus_open(raw: &RawValue) -> Result<BusOpenIntent, LocalizedText> {
     let mut o = Object::read(raw)?;
     let roles: Vec<(String, Option<String>)> = o.get("bound_positions")?;
-    let name =
-        |s: &str| Name::new(s).ok_or_else(|| "invalid role or position in bus open".to_owned());
+    let name = |s: &str| {
+        Name::new(s).ok_or_else(|| {
+            human_text!(
+                "invalid role or position in bus open",
+                "버스 열기의 역할이나 위치가 잘못되었다"
+            )
+        })
+    };
     let roles = roles
         .into_iter()
         .map(|(r, p)| Ok((name(&r)?, p.as_deref().map(name).transpose()?)))
-        .collect::<Result<Vec<_>, String>>()?;
-    unique(&roles, |(role, _)| role.clone(), "bound role")?;
+        .collect::<Result<Vec<_>, LocalizedText>>()?;
+    unique(
+        &roles,
+        |(role, _)| role.clone(),
+        Phrase::new("bound role", "묶인 역할"),
+    )?;
     let entry = BusOpenIntent {
         address: normalized_key(o.get("lock_address")?)?,
         unit: o.get("bus_unit")?,
@@ -548,7 +677,7 @@ fn bus_open_value(entry: &BusOpenIntent) -> Value {
     };
     json!({"lock_address":entry.address.as_str(),"bus_unit":entry.unit,"bench_name":entry.bench.as_str(),"device_name":entry.device.as_str(),"driver_name":entry.driver.as_str(),"listed_digest":entry.pack_digest.as_str(),"type_source_digest":entry.type_pack_digest.as_str(),"open_digest":entry.open_digest.as_str(),"owner":owner_value(&entry.owner),"expected_clues":pairs(&entry.expected),"open_target_values":pairs(&entry.open_target),"bound_positions":entry.roles.iter().map(|(r,p)|json!([r.as_str(),p.as_ref().map(Name::as_str)])).collect::<Vec<_>>()})
 }
-fn survivor(raw: &RawValue) -> Result<Survivor, String> {
+fn survivor(raw: &RawValue) -> Result<Survivor, LocalizedText> {
     let mut object = Object::read(raw)?;
     let channel = ChannelKey {
         bench: object.name("bench_name")?,
@@ -560,7 +689,12 @@ fn survivor(raw: &RawValue) -> Result<Survivor, String> {
     let intent = match object.get::<String>("intent_kind")?.as_str() {
         "energize" => IntentKind::Energize,
         "image_change" => IntentKind::ImageChange,
-        other => return Err(format!("unknown intention {other}")),
+        other => {
+            return Err(human_text!(
+                "unknown intention {other}",
+                "알 수 없는 의도: {other}"
+            ));
+        }
     };
     let owner = owner(object.take("owner")?)?;
     let recovery = match intent {
@@ -654,14 +788,14 @@ fn survivor_value(entry: &Survivor) -> Value {
     value
 }
 
-pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, String> {
+pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, LocalizedText> {
     let value = match data {
         Data::Trust(record) => {
-            let entries: Result<Vec<_>, String> = record.entries.iter().map(|entry| {
-                let interpreter = entry.interpreter.as_ref().map(|path| path.to_str().ok_or_else(|| "interpreter path is not UTF-8".to_owned())).transpose()?;
+            let entries: Result<Vec<_>, LocalizedText> = record.entries.iter().map(|entry| {
+                let interpreter = entry.interpreter.as_ref().map(|path| path.to_str().ok_or_else(|| human_text!("interpreter path is not UTF-8", "인터프리터 경로가 UTF-8이 아니다"))).transpose()?;
                 let mut value=json!({"pack_name":entry.pack.as_str(),"pack_version":version_text(entry.version),"pack_place":place_text(entry.place),"listed_digest":entry.digest.as_str(),"interpreter_path":interpreter});
                 if let Some(path)=&entry.development_folder{
-                    value["development_folder"]=json!(path.to_str().ok_or("development folder is not UTF-8")?);
+                    value["development_folder"]=json!(path.to_str().ok_or_else(|| human_text!("development folder is not UTF-8", "개발 폴더가 UTF-8이 아니다"))?);
                 }
                 Ok(value)
             }).collect();
@@ -691,7 +825,12 @@ pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, String> {
             value
         }
     };
-    let mut bytes = serde_json::to_vec_pretty(&value).map_err(|error| error.to_string())?;
+    let mut bytes = serde_json::to_vec_pretty(&value).map_err(|error| {
+        human_text!(
+            "JSON could not be written · raw text: {error}",
+            "JSON 글을 쓰지 못함 · 원문: {error}"
+        )
+    })?;
     bytes.push(b'\n');
     Ok(bytes)
 }

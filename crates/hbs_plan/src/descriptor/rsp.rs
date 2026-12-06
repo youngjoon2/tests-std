@@ -103,7 +103,7 @@ impl Check {
                 peer.framing,
                 hbs_schema::human_text!(
                     "an RSP virtual target answers a driver that implements debugger@1 alone, not {}",
-                    "RSP 가상 타깃은 debugger@1 하나만 구현하는 드라이버에 답한다. {}가 아니다",
+                    "RSP 가상 타깃은 debugger@1 하나만 구현하는 드라이버에 답한다. 받지 않는 타입: {}",
                     kind.id
                 ),
             );
@@ -134,7 +134,7 @@ impl Check {
                     input.range,
                     hbs_schema::human_text!(
                         "{}.{} is not a parameter of a provided verb or reading of {}",
-                        "{}.{}는 {}의 제공 동작이나 읽기의 매개변수가 아니다",
+                        "{}.{} 인자는 {}의 제공 동작이나 읽기의 매개변수가 아니다",
                         input.member.as_str(),
                         input.parameter.as_str(),
                         kind.id
@@ -215,7 +215,7 @@ impl Check {
                     position.range,
                     hbs_schema::human_text!(
                         "{} is not a safe position with a verb of {}",
-                        "{}는 {}의 동작 있는 안전 위치가 아니다",
+                        "{} 위치는 {}의 동작 있는 안전 위치가 아니다",
                         position.value.as_str(),
                         kind.id
                     ),
@@ -237,7 +237,7 @@ impl Check {
                     name.range,
                     hbs_schema::human_text!(
                         "{} is not a provided verb of {}",
-                        "{}는 {}의 제공 동작이 아니다",
+                        "{} 동작은 {}의 제공 동작이 아니다",
                         name.value.as_str(),
                         kind.id
                     ),

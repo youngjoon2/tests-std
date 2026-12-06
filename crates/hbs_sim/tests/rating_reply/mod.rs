@@ -34,7 +34,7 @@ fn the_world_answers_a_rating_refusal_apart_from_an_argument_refusal() {
         ],
     );
     assert!(
-        matches!(&rating, Ok(TwinReply::OutsideRating { detail }) if !detail.is_empty()),
+        matches!(&rating, Ok(TwinReply::OutsideRating { detail }) if !detail.english.is_empty()),
         "the rating refusal answered {rating:?}"
     );
     assert_eq!(world, before, "the rating refusal changed the world");

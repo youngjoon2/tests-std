@@ -541,7 +541,7 @@ impl Decoder<'_, '_> {
                         at_reading,
                         wording!(
                             "{reading} is not a level reading of this type.",
-                            "`{reading}`는 이 타입의 레벨 읽기가 아니다"
+                            "이 타입의 레벨 읽기가 아니다: `{reading}`"
                         ),
                     );
                     continue;
@@ -557,7 +557,7 @@ impl Decoder<'_, '_> {
                         at_field,
                         wording!(
                             "{field} is not a field of the reading {reading}.",
-                            "`{field}`는 읽기 `{reading}`의 필드가 아니다"
+                            "읽기 `{reading}`의 필드가 아니다: `{field}`"
                         ),
                     );
                     continue;
@@ -575,16 +575,16 @@ impl Decoder<'_, '_> {
             let fault = match &decoded.value_type {
                 ValueType::Enum(words) if !words.contains(&armed.word) => Some(wording!(
                     "{word} is not a word of the values of {reading}.{field}.",
-                    "`{word}`는 `{reading}.{field}`의 낱말(`values`)이 아니다"
+                    "`{reading}.{field}`의 낱말(`values`)이 아니다: `{word}`"
                 )),
                 ValueType::Enum(_) if decoded.not_known.contains(&armed.word) => Some(wording!(
                     "{word} means not known in {reading}.{field}; it cannot mean armed.",
-                    "`{word}`는 `{reading}.{field}`에서 모름을 뜻한다. 무장을 뜻할 수 없다"
+                    "`{reading}.{field}`에서 모름을 뜻하는 낱말이라 무장을 뜻할 수 없다: `{word}`"
                 )),
                 ValueType::Enum(_) => None,
                 _ => Some(wording!(
                     "{reading}.{field} declares no words (values), so no word of it means armed.",
-                    "`{reading}.{field}`는 낱말(`values`)을 선언하지 않아 무장을 뜻하는 낱말이 없다"
+                    "`{reading}.{field}` 필드는 낱말(`values`)을 선언하지 않아 무장을 뜻하는 낱말이 없다"
                 )),
             };
             if let Some(fault) = fault {
@@ -612,7 +612,7 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::MemberDuplicate,
                     entry.key_range,
-                    wording!("{} duplicates an earlier member name. Actions, readings, streams and sessions share a namespace across groups.", "`{}`는 이 타입에 앞서 선언된 멤버의 이름이다. 동작, 읽기, 스트림, 세션은 그룹까지 이름공간 하나다",
+                    wording!("{} duplicates an earlier member name. Actions, readings, streams and sessions share a namespace across groups.", "이 타입에 앞서 선언된 멤버의 이름이다: `{}`. 동작, 읽기, 스트림, 세션은 그룹까지 이름공간 하나다",
                         entry.key
                     ),
                 );
@@ -645,7 +645,7 @@ impl Decoder<'_, '_> {
                 later.key_range,
                 wording!(
                     |lang| "{0} names both {1} and {2}.",
-                    "`{0}`는 {1}이자 {2}의 이름이다",
+                    "{1}에도 {2}에도 쓰인 이름이다: `{0}`",
                     entry.key,
                     one.text(lang),
                     other.text(lang)
@@ -705,7 +705,7 @@ impl Decoder<'_, '_> {
                     .map(|safe| {
                         wording!(
                             "Pair {pair} lacks the safe action {safe}.",
-                            "안전 동작 `{safe}`가 쌍 `{pair}`에 없다"
+                            "쌍 `{pair}`에 안전 동작이 없다: `{safe}`"
                         )
                     }),
                 SafeForm::Unknown => None,
@@ -732,7 +732,7 @@ impl Decoder<'_, '_> {
             if let Some(effect) = fault.effect {
                 why.push(wording!(
                     "Safe-side effect: {}",
-                    "안전 쪽 효과가 `{}`다",
+                    "안전 쪽 효과: `{}`",
                     effect.as_str()
                 ));
             }
@@ -744,14 +744,14 @@ impl Decoder<'_, '_> {
                     .collect();
                 why.push(wording!(
                     "Accepts parameters: {}",
-                    "매개변수 {}를 받는다",
+                    "받는 매개변수: {}",
                     params.join(", ")
                 ));
             }
             self.findings.report(
                 CatalogKind::SafeVerbInvalid,
                 range,
-                wording!(|lang| "Safe action {} must de_energize on the safe side and take no parameters: {}", "안전 동작 `{}`는 안전 쪽으로 `de_energize`이고 매개변수가 없어야 한다: {}",
+                wording!(|lang| "Safe action {} must de_energize on the safe side and take no parameters: {}", "안전 동작 `{}`의 안전 쪽 효과는 `de_energize`여야 하고 매개변수는 없어야 한다: {}",
                     fault.verb.as_str(),
                     why.iter().map(|entry|entry.text(lang)).collect::<Vec<_>>().join(", ")
                 ),
@@ -847,7 +847,11 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::MemberDuplicate,
                     item.range,
-                    wording!("Duplicate name: {}", "`{}`가 두 번 나온다", name.as_str()),
+                    wording!(
+                        "Duplicate name: {}",
+                        "이름이 두 번 나온다: `{}`",
+                        name.as_str()
+                    ),
                 );
             } else {
                 seen.push(name.clone());

@@ -1,5 +1,5 @@
 use super::*;
-use crate::executable_pack::{pin, pin_parents};
+use crate::executable_pack::{os, pin, pin_parents};
 use ::windows::Win32::{
     Foundation::HANDLE,
     Storage::FileSystem::{
@@ -7,6 +7,7 @@ use ::windows::Win32::{
         GetFileInformationByHandle, SetFileInformationByHandle,
     },
 };
+use hbs_schema::{human_text, language::LocalizedText};
 use std::{
     collections::BTreeMap,
     fs::{File, OpenOptions},
@@ -20,7 +21,7 @@ use std::{
 };
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-fn directory(path: &Path, held: &mut BTreeMap<PathBuf, File>) -> Result<(), String> {
+fn directory(path: &Path, held: &mut BTreeMap<PathBuf, File>) -> Result<(), LocalizedText> {
     if held.contains_key(path) {
         return Ok(());
     }
@@ -32,9 +33,9 @@ fn directory(path: &Path, held: &mut BTreeMap<PathBuf, File>) -> Result<(), Stri
         Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::create_dir(path) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(os(e)),
         },
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(os(e)),
     }
     pin_parents(path, held)
 }
@@ -42,19 +43,18 @@ fn directory(path: &Path, held: &mut BTreeMap<PathBuf, File>) -> Result<(), Stri
 /// The pack archive's staging ([crate::executable_pack::archive]) removes by it too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::executable_pack) struct Identity(u32, u32, u32, u64);
-pub(in crate::executable_pack) fn identity(file: &File) -> Result<Identity, String> {
+pub(in crate::executable_pack) fn identity(file: &File) -> Result<Identity, LocalizedText> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the borrowed file stays open for the call and info accepts the complete result.
-    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
-        .map_err(|e| e.to_string())?;
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.map_err(os)?;
     Ok(Identity(
         info.dwVolumeSerialNumber,
         info.nFileIndexHigh,
         info.nFileIndexLow,
-        file.metadata().map_err(|e| e.to_string())?.creation_time(),
+        file.metadata().map_err(os)?.creation_time(),
     ))
 }
-pub(in crate::executable_pack) fn dispose(file: File) -> Result<(), String> {
+pub(in crate::executable_pack) fn dispose(file: File) -> Result<(), LocalizedText> {
     let info = FILE_DISPOSITION_INFO { DeleteFile: true };
     // SAFETY: every caller owns a DELETE handle and supplies the matching structure and length.
     unsafe {
@@ -65,42 +65,62 @@ pub(in crate::executable_pack) fn dispose(file: File) -> Result<(), String> {
             size_of::<FILE_DISPOSITION_INFO>() as u32,
         )
     }
-    .map_err(|e| e.to_string())
+    .map_err(os)
 }
-fn guarded(path: &Path, directory: bool) -> Result<File, String> {
+fn guarded(path: &Path, directory: bool) -> Result<File, LocalizedText> {
     let file = OpenOptions::new()
         .access_mode(0x10080)
         .share_mode(3)
         .custom_flags(0x02200000)
         .open(path)
-        .map_err(|e| e.to_string())?;
-    let meta = file.metadata().map_err(|e| e.to_string())?;
+        .map_err(os)?;
+    let meta = file.metadata().map_err(os)?;
     if meta.file_attributes() & 0x400 != 0
         || (directory && !meta.is_dir())
         || (!directory && !meta.is_file())
     {
-        return Err("the install staging path changed".into());
+        return Err(human_text!(
+            "the install staging path changed",
+            "설치 준비 경로가 바뀌었다"
+        ));
     }
     Ok(file)
 }
-fn inventory(scratch: &Path, known: &BTreeMap<PathBuf, bool>) -> Result<(), String> {
+fn inventory(scratch: &Path, known: &BTreeMap<PathBuf, bool>) -> Result<(), LocalizedText> {
     let mut pending = vec![scratch.to_path_buf()];
     let mut count = 0;
     while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
-            let path = entry.map_err(|e| e.to_string())?.path();
+        for entry in fs::read_dir(dir).map_err(os)? {
+            let path = entry.map_err(os)?.path();
             match known.get(&path) {
                 Some(true) => pending.push(path),
                 Some(false) => {}
-                None => return Err("a staged install file that is not listed".into()),
+                None => {
+                    return Err(human_text!(
+                        "a staged install file that is not listed",
+                        "설치 준비에 나열되지 않은 파일이 있다"
+                    ));
+                }
             }
             count += 1;
         }
     }
     if count != known.len() {
-        return Err("a staged install file is missing".into());
+        return Err(human_text!(
+            "a staged install file is missing",
+            "설치 준비의 파일 하나가 없다"
+        ));
     }
     Ok(())
+}
+/// The refusal of a cleanup that failed after `reason`: a staged file could not be removed.
+fn cleaning_file(reason: &LocalizedText, error: &LocalizedText) -> LocalizedText {
+    human_text!(
+        |lang| "{} · cleaning up a staged file {}",
+        "{} · 준비한 파일을 정리하지 못함 · {}",
+        reason.text(lang),
+        error.text(lang)
+    )
 }
 pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefusal> {
     if !user.is_absolute()
@@ -108,11 +128,18 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        return Err("the user pack location must be an absolute path".into());
+        return Err(human_text!(
+            "the user pack location must be an absolute path",
+            "사용자 팩 자리는 절대 경로여야 한다"
+        )
+        .into());
     }
-    let base = user
-        .parent()
-        .ok_or("the user pack location has no parent path")?;
+    let base = user.parent().ok_or_else(|| {
+        human_text!(
+            "the user pack location has no parent path",
+            "사용자 팩 자리에 상위 경로가 없다"
+        )
+    })?;
     let mut held = BTreeMap::new();
     directory(user, &mut held)?;
     let id = user.join(files.manifest.id.as_str());
@@ -122,14 +149,14 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
     match fs::symlink_metadata(&target) {
         Ok(_) => return Err(InstallRefusal::Installed { folder: target }),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string().into()),
+        Err(e) => return Err(os(e).into()),
     }
     let scratch = base.join(format!(
         ".hbs-install-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    fs::create_dir(&scratch).map_err(|e| e.to_string())?;
+    fs::create_dir(&scratch).map_err(os)?;
     let stage = guarded(&scratch, true)?;
     let mut owned = Vec::new();
     let mut known = BTreeMap::new();
@@ -141,7 +168,7 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
             while let Some(part) = parts.next() {
                 path.push(part);
                 if parts.peek().is_some() && !known.contains_key(&path) {
-                    fs::create_dir(&path).map_err(|e| e.to_string())?;
+                    fs::create_dir(&path).map_err(os)?;
                     let dir = guarded(&path, true)?;
                     owned.push((path.clone(), true, identity(&dir)?));
                     known.insert(path.clone(), true);
@@ -154,12 +181,12 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
                 .share_mode(1)
                 .create_new(true)
                 .open(&path)
-                .map_err(|e| e.to_string())?;
+                .map_err(os)?;
             owned.push((path.clone(), false, identity(&out)?));
             known.insert(path, false);
             out.write_all(&member.bytes)
                 .and_then(|_| out.sync_all())
-                .map_err(|e| e.to_string())?;
+                .map_err(os)?;
             handles.push(out);
         }
         inventory(&scratch, &known)
@@ -167,26 +194,48 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, InstallRefu
     // The Windows directory rename requires its descendants to be closed.
     drop(handles);
     if let Err(reason) = prepared.and_then(|()| {
-        crate::rename_handle_no_replace(&stage, &target)
-            .map_err(|e| format!("publishing the pack version folder · {e}"))
+        crate::rename_handle_no_replace(&stage, &target).map_err(|e| {
+            human_text!(
+                "publishing the pack version folder · OS raw text: {e}",
+                "팩 판 폴더를 게시하지 못함 · 운영체제 원문: {e}"
+            )
+        })
     }) {
         for (path, dir, id) in owned.into_iter().rev() {
             let mut ancestors = Vec::new();
-            let parent = path.parent().ok_or("no pack path")?;
-            let relative = parent.strip_prefix(&scratch).map_err(|e| e.to_string())?;
+            let parent = path
+                .parent()
+                .ok_or_else(|| human_text!("no pack path", "팩 경로 없음"))?;
+            let relative = parent.strip_prefix(&scratch).map_err(|_| {
+                human_text!(
+                    "a staged path outside the staging folder",
+                    "준비 폴더 밖의 준비 경로"
+                )
+            })?;
             let mut at = scratch.clone();
             for part in relative.components() {
                 at.push(part);
                 ancestors.push(pin(&at, true)?);
             }
-            let child = guarded(&path, dir)
-                .map_err(|e| format!("{reason} · cleaning up a staged file {e}"))?;
+            let child = guarded(&path, dir).map_err(|e| cleaning_file(&reason, &e))?;
             if identity(&child)? != id {
-                return Err(format!("{reason} · a staged file changed").into());
+                return Err(human_text!(
+                    |lang| "{} · a staged file changed",
+                    "{} · 준비한 파일이 바뀌었다",
+                    reason.text(lang)
+                )
+                .into());
             }
-            dispose(child).map_err(|e| format!("{reason} · cleaning up a staged file {e}"))?;
+            dispose(child).map_err(|e| cleaning_file(&reason, &e))?;
         }
-        dispose(stage).map_err(|e| format!("{reason} · cleaning up a staging folder {e}"))?;
+        dispose(stage).map_err(|e| {
+            human_text!(
+                |lang| "{} · cleaning up a staging folder {}",
+                "{} · 준비 폴더를 정리하지 못함 · {}",
+                reason.text(lang),
+                e.text(lang)
+            )
+        })?;
         return Err(reason.into());
     }
     Ok(target)

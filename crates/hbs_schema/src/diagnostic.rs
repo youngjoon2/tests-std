@@ -88,6 +88,53 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    /// A finding the product wrote: its words in both languages (`ux.md` 13.1, UXR-L1). Every
+    /// finding a product crate makes is made here or by [`Diagnostic::raw`].
+    pub fn paired(
+        severity: Severity,
+        layer: Layer,
+        kind: DiagnosticKind,
+        range: ByteRange,
+        text: crate::language::LocalizedText,
+        data: DiagnosticData,
+    ) -> Diagnostic {
+        Diagnostic {
+            severity,
+            layer,
+            kind,
+            range,
+            message: text.english,
+            translation: Some((
+                crate::language::Language::Korean,
+                std::borrow::Cow::Owned(text.korean),
+            )),
+            data,
+        }
+    }
+
+    /// A finding whose words came from outside the product as they were received (a
+    /// third-party parser's message): the same words in both languages. The door of
+    /// [`LocalizedText::raw`](crate::language::LocalizedText::raw) for findings; it takes what
+    /// that door takes.
+    pub fn raw(
+        severity: Severity,
+        layer: Layer,
+        kind: DiagnosticKind,
+        range: ByteRange,
+        text: String,
+        data: DiagnosticData,
+    ) -> Diagnostic {
+        Diagnostic {
+            severity,
+            layer,
+            kind,
+            range,
+            message: text,
+            translation: None,
+            data,
+        }
+    }
+
     pub fn message_in(&self, language: crate::language::Language) -> &str {
         match &self.translation {
             Some((for_language, text)) if *for_language == language => text,

@@ -65,6 +65,8 @@ mod fx_stop;
 mod gate;
 mod headers;
 mod install;
+mod lang_ko;
+mod language_sources;
 mod lb_n;
 mod limits;
 mod link;

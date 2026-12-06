@@ -100,6 +100,6 @@ pub use suite::{SuiteStop, suite_command};
 mod export;
 pub mod presentation;
 pub use export::{
-    ExportKind, Exported, ExportsError, Incomplete, export_record, export_records, no_tail_note,
-    started_by_note, torn_note,
+    ExportKind, Exported, ExportsError, Incomplete, export_failure, export_record, export_records,
+    no_tail_note, started_by_note, torn_note,
 };

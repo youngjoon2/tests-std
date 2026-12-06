@@ -3,16 +3,23 @@
 use crate::format;
 use hbs_bench::descriptor::WordMap;
 use hbs_bench::template::{Register, Template, TemplatePart, ValueFormat};
-use hbs_schema::{Name, UnitTable, Value, ValueType};
+use hbs_schema::{Name, UnitTable, Value, ValueType, human_text, language::LocalizedText};
 
 pub const MAX_BYTES: usize = 65_536;
 const MATCH_STEPS: usize = 131_072;
+
+fn register_needs_binary() -> LocalizedText {
+    human_text!(
+        "register format needs binary framing",
+        "레지스터 형식은 이진 프레이밍이 필요함"
+    )
+}
 
 pub fn send(
     template: &Template,
     values: &[(Name, Value)],
     binary: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, LocalizedText> {
     let mut text = String::new();
     for part in &template.parts {
         match &part.value {
@@ -27,13 +34,16 @@ pub fn send(
                         } | ValueFormat::Integer { .. }
                     )
                 {
-                    return Err("register format needs binary framing".into());
+                    return Err(register_needs_binary());
                 }
                 text.push_str(&format::spell(format::named(values, name)?, format)?)
             }
         }
         if text.len() > MAX_BYTES {
-            return Err("expanded template exceeds byte bound".into());
+            return Err(human_text!(
+                "expanded template exceeds byte bound",
+                "펼친 템플릿이 바이트 한도를 넘음"
+            ));
         }
     }
     if binary {
@@ -53,7 +63,7 @@ enum Part {
     },
 }
 
-fn parts(template: &Template, binary: bool) -> Result<Vec<Part>, String> {
+fn parts(template: &Template, binary: bool) -> Result<Vec<Part>, LocalizedText> {
     template
         .parts
         .iter()
@@ -74,14 +84,17 @@ fn parts(template: &Template, binary: bool) -> Result<Vec<Part>, String> {
                     }
                     | ValueFormat::Integer { layout } => {
                         if !binary {
-                            return Err("register format needs binary framing".into());
+                            return Err(register_needs_binary());
                         }
                         Some(layout.width.bytes())
                     }
                     _ => None,
                 };
                 if binary && width.is_none() {
-                    return Err("binary capture has no fixed width".into());
+                    return Err(human_text!(
+                        "binary capture has no fixed width",
+                        "이진 필드의 폭이 정해지지 않음"
+                    ));
                 }
                 Ok(Part::Field {
                     name: name.clone(),
@@ -93,7 +106,7 @@ fn parts(template: &Template, binary: bool) -> Result<Vec<Part>, String> {
         .collect()
 }
 
-pub fn fixed_bytes(template: &Template) -> Result<usize, String> {
+pub fn fixed_bytes(template: &Template) -> Result<usize, LocalizedText> {
     parts(template, true)?
         .iter()
         .try_fold(0_usize, |count, part| {
@@ -102,12 +115,17 @@ pub fn fixed_bytes(template: &Template) -> Result<usize, String> {
                 Part::Field {
                     width: Some(width), ..
                 } => *width,
-                _ => return Err("binary reply length is not fixed".into()),
+                _ => {
+                    return Err(human_text!(
+                        "binary reply length is not fixed",
+                        "이진 응답의 길이가 정해지지 않음"
+                    ));
+                }
             };
             count
                 .checked_add(size)
                 .filter(|count| *count <= MAX_BYTES)
-                .ok_or_else(|| "binary reply exceeds bound".into())
+                .ok_or_else(|| human_text!("binary reply exceeds bound", "이진 응답이 한도를 넘음"))
         })
 }
 
@@ -118,9 +136,12 @@ pub fn reply(
     map: &[WordMap],
     units: &UnitTable,
     binary: bool,
-) -> Result<Vec<(Name, Value)>, String> {
+) -> Result<Vec<(Name, Value)>, LocalizedText> {
     if bytes.len() > MAX_BYTES {
-        return Err("reply exceeds byte bound".into());
+        return Err(human_text!(
+            "reply exceeds byte bound",
+            "응답이 바이트 한도를 넘음"
+        ));
     }
     let parts = parts(template, binary)?;
     let mut matcher = Matcher {
@@ -136,16 +157,21 @@ pub fn reply(
     matcher.walk(0, 0, Vec::new())?;
     if matcher.answers.len() != 1 {
         return Err(if matcher.answers.is_empty() {
-            "reply does not match the whole declared template"
+            human_text!(
+                "reply does not match the whole declared template",
+                "응답이 선언한 템플릿 전체와 맞지 않음"
+            )
         } else {
-            "reply has more than one complete interpretation"
-        }
-        .into());
+            human_text!(
+                "reply has more than one complete interpretation",
+                "응답을 온전히 읽는 길이 둘 이상"
+            )
+        });
     }
     matcher
         .answers
         .pop()
-        .ok_or_else(|| "reply match disappeared".into())
+        .ok_or_else(|| human_text!("reply match disappeared", "응답의 맞춤 결과가 사라짐"))
 }
 
 struct Matcher<'a> {
@@ -165,10 +191,13 @@ impl Matcher<'_> {
         index: usize,
         position: usize,
         values: Vec<(Name, Value)>,
-    ) -> Result<(), String> {
+    ) -> Result<(), LocalizedText> {
         self.steps += 1;
         if self.steps > MATCH_STEPS {
-            return Err("reply matching exceeds bounded work".into());
+            return Err(human_text!(
+                "reply matching exceeds bounded work",
+                "응답 맞추기가 일의 한도를 넘음"
+            ));
         }
         if self.answers.len() > 1 {
             return Ok(());
@@ -207,7 +236,10 @@ impl Matcher<'_> {
                     vec![position.saturating_add(*width)]
                 } else if let Some(Part::Literal(delimiter)) = self.parts.get(index + 1) {
                     if delimiter.is_empty() {
-                        return Err("empty capture delimiter".into());
+                        return Err(human_text!(
+                            "empty capture delimiter",
+                            "필드 구분자가 비어 있음"
+                        ));
                     }
                     self.bytes[position..]
                         .windows(delimiter.len())
@@ -219,7 +251,10 @@ impl Matcher<'_> {
                 } else if index + 1 == self.parts.len() {
                     vec![self.bytes.len()]
                 } else {
-                    return Err("two variable captures have no delimiter".into());
+                    return Err(human_text!(
+                        "two variable captures have no delimiter",
+                        "길이가 바뀌는 두 필드 사이에 구분자가 없음"
+                    ));
                 };
                 for end in ends {
                     if end > self.bytes.len() {
@@ -234,7 +269,11 @@ impl Matcher<'_> {
                         }
                     };
                     let Some((_, kind)) = self.fields.iter().find(|(held, _)| held == &name) else {
-                        return Err(format!("reply field {} is undeclared", name.as_str()));
+                        let field = name.as_str();
+                        return Err(human_text!(
+                            "reply field {field} is undeclared",
+                            "선언하지 않은 응답 필드: {field}"
+                        ));
                     };
                     let Ok(value) = format::parse(&raw, &format, kind, self.map, self.units) else {
                         continue;

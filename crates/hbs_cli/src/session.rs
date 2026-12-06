@@ -2242,7 +2242,7 @@ effect = \"energize\"
         assert_eq!(
             said.lines().collect::<Vec<_>>(),
             [
-                "hbs: 내부 결함: 계획의 역할 dev이 선언과 맞지 않는다".to_owned(),
+                "hbs: 내부 결함: 계획의 dev 역할이 선언과 맞지 않는다".to_owned(),
                 format!("hbs: 기록이 미완이다: {}", folder.display()),
             ]
         );
@@ -2427,7 +2427,7 @@ effect = \"energize\"
             said.lines().collect::<Vec<_>>(),
             [
                 format!(
-                    "hbs: {}: 쓰지 못했다: locked",
+                    "hbs: {}: 쓰지 못했다: 엔진 원문: locked",
                     folder.join("run.jsonl").display()
                 ),
                 format!("hbs: 기록이 미완이다: {}", folder.display()),
@@ -2533,7 +2533,7 @@ effect = \"energize\"
                 "hbs: 끝 상태 ign 채널 1: 알 수 없음".to_owned(),
                 "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
                 format!(
-                    "hbs: {}: 쓰지 못했다: locked",
+                    "hbs: {}: 쓰지 못했다: 엔진 원문: locked",
                     folder.join("run.jsonl").display()
                 ),
                 format!("hbs: 기록이 미완이다: {}", folder.display()),
@@ -2627,7 +2627,7 @@ effect = \"energize\"
                 "hbs: 끝 상태 ign 채널 1: 알 수 없음".to_owned(),
                 "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
                 format!(
-                    "hbs: {}: 쓰지 못했다: locked",
+                    "hbs: {}: 쓰지 못했다: 엔진 원문: locked",
                     folder.join("run.jsonl").display()
                 ),
                 format!("hbs: 기록이 미완이다: {}", folder.display()),

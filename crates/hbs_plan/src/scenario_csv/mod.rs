@@ -192,9 +192,8 @@ impl Refusal {
         line: usize,
         original: &str,
         reason: Reason,
-        detail: impl Into<hbs_schema::language::LocalizedText>,
+        detail: hbs_schema::language::LocalizedText,
     ) -> Self {
-        let detail = detail.into();
         Self {
             line,
             original: original.into(),

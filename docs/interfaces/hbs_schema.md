@@ -156,6 +156,13 @@ pub struct DiagnosticKind(pub &'static str);                                // +
     SafeOrder { profile: Name, role: Name }, File { input: Digest } }       // 뒤의 둘: 꾸러미 S2-C3의 수정 회차(14.3절)
 pub struct Diagnostic { pub severity: Severity, pub layer: Layer, pub kind: DiagnosticKind, pub range: ByteRange,
     pub message: String, pub translation: Option<(Language, Cow<'static, str>)>, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: message를 견주지 않는다
+impl Diagnostic {                                                            // 꾸러미 UXR-L1(9.2절)
+    pub fn paired(severity: Severity, layer: Layer, kind: DiagnosticKind, range: ByteRange,
+        text: LocalizedText, data: DiagnosticData) -> Diagnostic;           // 제품이 지은 지적: message = 영어, translation = Some((Korean, 한국어))
+    pub fn raw(severity: Severity, layer: Layer, kind: DiagnosticKind, range: ByteRange,
+        text: String, data: DiagnosticData) -> Diagnostic;                  // 밖에서 온 글의 지적: message = 그 글, translation = None
+    pub fn message_in(&self, language: Language) -> &str;
+}
 pub struct Decoded<T> { pub value: Option<T>, pub diagnostics: Vec<Diagnostic> }
 pub struct Spanned<T> { pub value: T, pub range: ByteRange }
 
@@ -645,6 +652,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `==`는 `severity`, `layer`, `kind`, `range`, `data`를 견준다. `message`는 견주지 않는다. 그래서 시험과 기준 계획이 문구에 기대지 않는다.
 - `range`는 그것을 낸 문서 스냅샷에서만 뜻이 있다(`hbs_text.md`).
 - 파일 이름, 줄, 칸은 여기에 없다. 문서를 가진 쪽이 `range`에서 낸다.
+- **글의 두 생성자(꾸러미 UXR-L1, 「UXR-C1」).** 제품이 지은 지적은 `Diagnostic::paired`로 짓는다: 영어 글이 `message`, 한국어 글이 `translation`(`Some((Korean, …))`)이다. 밖에서 온 글(제3자 해석기의 메시지, 팩이 쓴 낱말 그대로)의 지적은 `Diagnostic::raw`로 짓는다: 그 글이 `message`이고 `translation`은 `None`이다. 두 생성자는 지적의 모양을 바꾸지 않는다: 필드는 그대로 공개이고, 화면 쪽 크레이트(`hbs_workspace`, 뷰의 시험)가 아직 필드로 지적을 짓고 읽는다. 그래서 `translation: None`과 원문은 아직 타입으로 갈리지 않는다. 화면 쪽이 생성자로 옮긴 뒤 원문의 표시를 타입에 넣는 일은 「UXR-C1」의 「언제까지」가 적은 꾸러미의 몫이다. 그때까지 제품 크레이트의 `translation: None`은 ACC-7.24의 시험(`hbs_cli`의 `tests/language_sources/`)이 세는 자리다.
 
 ### 9.3 `Decoded<T>`와 `Spanned<T>`
 
@@ -970,3 +978,9 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
   | 3단계 엔진 꾸러미와 범위가 겹치는 크레이트(엔진, 전송, rpc, 링크)에 남은 자리를 바꾸고 문을 지운다. 그 크레이트에 자리가 남지 않았으면 물결 1의 꾸러미가 지운다 | 3단계 엔진 꾸러미 뒤의 언어 꾸러미 |
 
 - **시험(뒤 꾸러미의 몫).** 없어지는 문을 쓰는 자리를 세는 시험을 두고, 그 수가 손으로 적은 목록과 같게 한다(늘면 실패). 수용 항목 ACC-7.24다.
+- **물결 1의 N 쪽(꾸러미 UXR-L1, 구현함).**
+  - `LocalizedText::raw(text: String)`을 더했다. `same`과 두 `From`은 `raw`를 부르는 남은 문이고, 남은 자리가 없어지면 지운다.
+  - 지적의 두 생성자 `Diagnostic::paired`와 `Diagnostic::raw`를 더했다(2절, 9.2절). 지적의 모양(공개 필드)은 그대로다: 화면 쪽 크레이트가 필드로 지적을 짓고 읽어서 모양을 바꾸면 그 크레이트가 깨진다. 원문의 표시를 타입에 넣는 일은 화면 쪽 언어 꾸러미 뒤로 남는다.
+  - 범위의 크레이트(`hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_keymap`, `hbs_plan`, `hbs_sim`, `hbs_debug`, `hbs_files`, `hbs_machine_store`, `hbs_transport`, `hbs_engine_client`, `hbs_cli`, `hbs_simhost`, `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32`, `hbs_cmd_calc`)의 제품 코드에서 없어지는 문을 쓰는 자리는 0이다. `raw`를 쓰는 자리는 밖에서 온 글(사용자·팩이 쓴 이름과 값, 고장 계획의 글)과 이름 붙은 한계의 글(`hbs_cli`가 엔진의 거부 주제를 싣는 자리)이다.
+  - 남은 자리(제품 코드, 크레이트와 파일): `hbs_link` `command/process.rs`(`same` 둘), `hbs_runs` `load.rs`(하나)와 `reviewed_input.rs`(셋), `hbs_view_run` `panel.rs`, `person.rs`(하나씩), `hbs_workspace` `example.rs`(`same` 하나와 `String`을 `LocalizedText`로 바꾸는 `?` 하나), `new_project.rs`(하나). 제품 코드의 `translation: None`은 없다(fixture와 시험에만 있다).
+  - 시험: `hbs_cli`의 `tests/language_sources/`. `the_one_text_doors_are_the_listed_places`가 모든 크레이트의 제품 코드에서 `::same(`, `LocalizedText::from`, `translation: None`을 세어 손 목록과 견준다. 암묵적인 `.into()`는 글에 타입이 없어 세지 못한다: UXR-L1이 두 `From`과 `same`을 빼고 작업 공간 전체를 컴파일해 찾았다(위 `example.rs`의 `?`).

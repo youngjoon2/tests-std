@@ -121,7 +121,10 @@ fn an_output_that_fails_is_said_once_and_the_code_stays() {
     let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
     let (code, err) = called(&paths, true, &mut Broken);
     assert_eq!(code, FmtCode::WouldChange);
-    assert_eq!(err, "hbs: 결과를 쓰지 못했다: the reader is gone\n");
+    assert_eq!(
+        err,
+        "hbs: 결과를 쓰지 못했다: 운영체제 원문: the reader is gone\n"
+    );
     for file in &files {
         assert_eq!(fs::read_to_string(file).unwrap(), spacing);
     }

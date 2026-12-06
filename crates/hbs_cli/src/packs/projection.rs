@@ -2,12 +2,13 @@
 //! actual device address and are passed to the existing independent simulator.
 use hbs_catalog::{DeviceType, ReadingClass, SafeDecl};
 use hbs_link::{FieldDeclaration, ReadingDeclaration, conformance as c};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{Decimal, Name, Origin, Quantity, TreeKind, UnitTable, Value, ValueType};
 
 pub(super) fn params(
     params: &[hbs_catalog::Param],
     units: &UnitTable,
-) -> Result<Vec<c::Parameter>, String> {
+) -> Result<Vec<c::Parameter>, LocalizedText> {
     params
         .iter()
         .map(|param| {
@@ -17,11 +18,10 @@ pub(super) fn params(
                     ValueType::Bytes => Some(Value::Bytes(vec![0, 255])),
                     ValueType::Quantity(dimension) => {
                         let one = Decimal::parse("1").map_err(|_| {
-                            crate::presentation::label(
+                            hbs_schema::human_text!(
                                 "the test stimulus 1 is not a decimal",
-                                "시험 자극 1이 십진수가 아니다",
+                                "시험 자극 1이 십진수가 아니다"
                             )
-                            .to_owned()
                         })?;
                         units
                             .units()
@@ -54,14 +54,21 @@ pub(super) fn params(
 pub(super) fn schemas(
     params: &[hbs_bench::ParamSchema],
     units: &UnitTable,
-) -> Result<Vec<c::Parameter>, String> {
+) -> Result<Vec<c::Parameter>, LocalizedText> {
     params
         .iter()
         .map(|param| {
             // The catalog's spelling of each fault (`CatalogKind::as_str`), not its `Debug` form
             // (package FU3-ENG E4).
-            let value_type = hbs_catalog::read_type_word(&param.type_word.value, units)
-                .map_err(|error| format!("{}: {}", param.name.as_str(), error.as_str()))?;
+            let value_type =
+                hbs_catalog::read_type_word(&param.type_word.value, units).map_err(|error| {
+                    hbs_schema::human_text!(
+                        "{}: the type does not read ({})",
+                        "{}: 타입을 읽지 못함({})",
+                        param.name.as_str(),
+                        error.as_str()
+                    )
+                })?;
             let default = param
                 .default
                 .as_ref()
@@ -73,13 +80,27 @@ pub(super) fn schemas(
                     )
                 })
                 .transpose()
-                .map_err(|error| format!("{} default: {}", param.name.as_str(), error.as_str()))?;
+                .map_err(|error| {
+                    hbs_schema::human_text!(
+                        "{} default: {}",
+                        "{}의 기본값을 읽지 못함: {}",
+                        param.name.as_str(),
+                        error.as_str()
+                    )
+                })?;
             let range = param
                 .range
                 .as_ref()
                 .map(|value| hbs_catalog::read_typed_range(&value.value, &value_type, units))
                 .transpose()
-                .map_err(|error| format!("{} range: {}", param.name.as_str(), error.as_str()))?;
+                .map_err(|error| {
+                    hbs_schema::human_text!(
+                        "{} range: {}",
+                        "{}의 범위를 읽지 못함: {}",
+                        param.name.as_str(),
+                        error.as_str()
+                    )
+                })?;
             Ok(c::Parameter {
                 name: param.name.clone(),
                 value_type,
@@ -98,7 +119,7 @@ pub(super) fn kind(
     count: usize,
     index: usize,
     units: &UnitTable,
-) -> Result<c::TypeCase, String> {
+) -> Result<c::TypeCase, LocalizedText> {
     let safe = match &kind.safe {
         SafeDecl::Fixed(state) => vec![c::SafePosition {
             position: None,
@@ -127,7 +148,11 @@ pub(super) fn kind(
             group: stream.group.clone(),
             params: params(&stream.params, units)?,
             records: stream.records.clone().ok_or_else(|| {
-                format!("{}: stream has no declared records", stream.name.as_str())
+                hbs_schema::human_text!(
+                    "{}: stream has no declared records",
+                    "{}: 스트림에 선언된 기록 없음",
+                    stream.name.as_str()
+                )
             })?,
         });
     }
@@ -162,7 +187,7 @@ pub(super) fn kind(
                     },
                 })
             })
-            .collect::<Result<_, String>>()?,
+            .collect::<Result<_, LocalizedText>>()?,
         readings: kind
             .readings
             .iter()
@@ -176,15 +201,19 @@ pub(super) fn kind(
                     event: reading.class == ReadingClass::Event,
                 })
             })
-            .collect::<Result<_, String>>()?,
+            .collect::<Result<_, LocalizedText>>()?,
         streams,
         safe,
         twin_roles: (0..count)
             .map(|channel| {
-                Name::new(&format!("r{index}_{channel}"))
-                    .ok_or_else(|| "generated conformance role is not a Name".into())
+                Name::new(&format!("r{index}_{channel}")).ok_or_else(|| {
+                    hbs_schema::human_text!(
+                        "generated conformance role is not a Name",
+                        "지은 적합성 역할이 이름이 아님"
+                    )
+                })
             })
-            .collect::<Result<_, String>>()?,
+            .collect::<Result<_, LocalizedText>>()?,
     })
 }
 
@@ -221,13 +250,23 @@ pub(super) fn profile(types: &[c::TypeCase], model: Option<&str>) -> Vec<u8> {
 pub(super) fn rsp_model(
     target: &hbs_bench::descriptor::rsp::VirtualTarget,
     types: &[c::TypeCase],
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, LocalizedText> {
     let role = match types {
         [kind] => match kind.twin_roles.as_slice() {
             [role] => role.as_str(),
-            _ => return Err("an RSP virtual target has one twin role".into()),
+            _ => {
+                return Err(hbs_schema::human_text!(
+                    "an RSP virtual target has one twin role",
+                    "RSP 가상 대상의 쌍둥이 역할은 하나다"
+                ));
+            }
         },
-        _ => return Err("an RSP virtual target has one type case".into()),
+        _ => {
+            return Err(hbs_schema::human_text!(
+                "an RSP virtual target has one type case",
+                "RSP 가상 대상의 타입 사례는 하나다"
+            ));
+        }
     };
     let mut text = format!("schema = 1\n\n[initial.{role}]\nstate = \"halted\"\n");
     for block in &target.memory {
@@ -236,7 +275,12 @@ pub(super) fn rsp_model(
             let address = u64::try_from(offset)
                 .ok()
                 .and_then(|offset| block.first.value.checked_add(offset))
-                .ok_or("a memory address does not fit u64")?;
+                .ok_or_else(|| {
+                    hbs_schema::human_text!(
+                        "a memory address does not fit u64",
+                        "메모리 주소가 u64에 들어가지 않음"
+                    )
+                })?;
             let end = (offset + 8).min(bytes.len());
             let mut word = [0; 8];
             word[..end - offset].copy_from_slice(&bytes[offset..end]);

@@ -7,7 +7,8 @@
 use hbs_bench::{DutLayer, SimModel, decode_dut_layer, decode_sim_model, resolve_profile};
 use hbs_catalog::{DeviceType, Registry, RegistryError, TypeLookup, decode_type};
 use hbs_files::{InputError, InputFile, TomlError, parse_toml, read_input, registry_digest};
-use hbs_schema::{Decoded, Diagnostic, Name, Tree, TypeId, TypeName, UnitTable};
+use hbs_schema::language::LocalizedText;
+use hbs_schema::{Decoded, Diagnostic, Name, Tree, TypeId, TypeName, UnitTable, human_text};
 use hbs_sim::{SimError, SimRole, World};
 use hbs_wire::WireError;
 use hbs_wire::record::{decode_units, pack_unit_table};
@@ -28,7 +29,7 @@ pub enum StartError {
     /// array and one line ending (`hbs_wire.md` 19.2).
     Units {
         path: PathBuf,
-        detail: String,
+        detail: LocalizedText,
     },
     /// An input is not a TOML document.
     Toml {
@@ -168,12 +169,17 @@ fn read_all(inputs: &[Input]) -> Result<Vec<InputFile>, StartError> {
 /// `hbs_wire::record::decode_units`, and the table `pack_unit_table` builds of that list, the
 /// function the registry's and the record's tables come from. Its problems are left out (H38).
 fn unit_table(file: &InputFile) -> Result<UnitTable, StartError> {
-    let not_units = |detail: String| StartError::Units {
+    let not_units = |detail: LocalizedText| StartError::Units {
         path: file.path.clone(),
         detail,
     };
-    let text = std::str::from_utf8(&file.bytes)
-        .map_err(|error| not_units(format!("not UTF-8 after byte {}", error.valid_up_to())))?;
+    let text = std::str::from_utf8(&file.bytes).map_err(|error| {
+        let valid_up_to = error.valid_up_to();
+        not_units(human_text!(
+            "not UTF-8 after byte {valid_up_to}",
+            "{valid_up_to}바이트 뒤부터 UTF-8이 아님"
+        ))
+    })?;
     let declared =
         decode_units(text).map_err(|error: WireError| not_units(text::wire_error(&error)))?;
     let (table, _problems) = pack_unit_table(&declared);
@@ -205,136 +211,437 @@ fn role_type(role: &hbs_bench::Role, found: Vec<TypeId>) -> StartError {
 }
 
 /// The stderr text of a start failure: the argument place or the file, and what is wrong
-/// there (ER-2).
-pub fn describe(error: &StartError) -> String {
+/// there (ER-2), in both languages ([`text::on_console`] writes the English). The system's
+/// message of a read and the TOML parser's message are outside text: the Korean marks them
+/// (`운영체제 원문`, `해석기 원문`); the English keeps the bytes it had.
+pub fn describe(error: &StartError) -> LocalizedText {
     match error {
         StartError::Usage(usage) => describe_usage(usage),
         StartError::Read(InputError::Read { path, detail }) => {
-            format!("{}: the file cannot be read: {detail}", shown(path))
+            let path = shown(path);
+            human_text!(
+                "{path}: the file cannot be read: {detail}",
+                "{path}: 파일을 읽을 수 없음 · 운영체제 원문: {detail}"
+            )
         }
         // `read_input` sets no limit; the arm says a limit's words should a limited read give
         // one (package FU-LIM: `InputError::Limit`).
-        StartError::Read(InputError::Limit { path, exceeded }) => {
-            format!("{}: the file cannot be read: {exceeded}", shown(path))
-        }
+        StartError::Read(InputError::Limit { path, exceeded }) => human_text!(
+            |lang| "{}: the file cannot be read: {}",
+            "{}: 파일을 읽을 수 없음: {}",
+            shown(path),
+            exceeded.message_in(lang)
+        ),
         StartError::Read(InputError::DigestMismatch {
             path,
             expected,
             actual,
-        }) => format!(
-            "{}: the bytes have digest {}, the argument gives {}",
-            shown(path),
-            actual.as_str(),
-            expected.as_str()
+        }) => {
+            let (path, actual, expected) = (shown(path), actual.as_str(), expected.as_str());
+            human_text!(
+                "{path}: the bytes have digest {actual}, the argument gives {expected}",
+                "{path}: 바이트의 다이제스트 {actual}, 인자가 준 다이제스트 {expected}"
+            )
+        }
+        StartError::Read(InputError::PathForm { text }) => human_text!(
+            "{text}: not a path this host reads",
+            "{text}: 이 호스트가 읽는 경로가 아님"
         ),
-        StartError::Read(InputError::PathForm { text }) => {
-            format!("{text}: not a path this host reads")
-        }
-        StartError::Units { path, detail } => {
-            format!("{}: not a units input: {detail}", shown(path))
-        }
-        StartError::Toml { path, error } => match error {
-            TomlError::InvalidUtf8 { valid_up_to } => {
-                format!("{}: not UTF-8 after byte {valid_up_to}", shown(path))
-            }
-            TomlError::Syntax { range, detail, .. } => match range {
-                Some(range) => format!(
-                    "{}: not TOML at bytes {}..{}: {detail}",
-                    shown(path),
-                    range.start,
-                    range.end
+        StartError::Units { path, detail } => human_text!(
+            |lang| "{}: not a units input: {}",
+            "{}: 단위 입력이 아님: {}",
+            shown(path),
+            detail.text(lang)
+        ),
+        StartError::Toml { path, error } => {
+            let path = shown(path);
+            match error {
+                TomlError::InvalidUtf8 { valid_up_to } => human_text!(
+                    "{path}: not UTF-8 after byte {valid_up_to}",
+                    "{path}: {valid_up_to}바이트 뒤부터 UTF-8이 아님"
                 ),
-                None => format!("{}: not TOML: {detail}", shown(path)),
-            },
-        },
+                TomlError::Syntax { range, detail, .. } => match range {
+                    Some(range) => {
+                        let (start, end) = (range.start, range.end);
+                        human_text!(
+                            "{path}: not TOML at bytes {start}..{end}: {detail}",
+                            "{path}: 바이트 {start}..{end}에서 TOML이 아님 · 해석기 원문: {detail}"
+                        )
+                    }
+                    None => human_text!(
+                        "{path}: not TOML: {detail}",
+                        "{path}: TOML이 아님 · 해석기 원문: {detail}"
+                    ),
+                },
+            }
+        }
         StartError::Decode {
             path,
             kind,
             diagnostics,
-        } => format!(
-            "{}: not a {} file: {}",
+        } => human_text!(
+            |lang| "{}: not a {} file: {}",
+            "{}: `{}` 파일이 아님: {}",
             shown(path),
             kind.as_str(),
-            text::findings(diagnostics)
+            text::findings(diagnostics).text(lang)
         ),
-        StartError::Chain { path, diagnostics } => format!(
-            "{}: the DUT profile chain the argument vector gives does not resolve: {}",
+        StartError::Chain { path, diagnostics } => human_text!(
+            |lang| "{}: the DUT profile chain the argument vector gives does not resolve: {}",
+            "{}: 인자 벡터가 준 DUT 프로필 사슬이 풀리지 않음: {}",
             shown(path),
-            text::findings(diagnostics)
+            text::findings(diagnostics).text(lang)
         ),
-        StartError::Registry(RegistryError::DuplicateType(id)) => {
-            format!("two type files have the id {id}")
-        }
+        StartError::Registry(RegistryError::DuplicateType(id)) => human_text!(
+            "two type files have the id {id}",
+            "id가 같은 타입 파일 둘: {id}"
+        ),
         StartError::ModelPresence {
             profile_names_one: true,
-        } => "the DUT profile names a simulation model and no --input sim is given".to_owned(),
+        } => human_text!(
+            "the DUT profile names a simulation model and no --input sim is given",
+            "DUT 프로필이 시뮬레이션 모델을 적었으나 없는 인자: `--input sim`"
+        ),
         StartError::ModelPresence {
             profile_names_one: false,
-        } => "an --input sim is given and the DUT profile names no simulation model".to_owned(),
+        } => human_text!(
+            "an --input sim is given and the DUT profile names no simulation model",
+            "DUT 프로필이 시뮬레이션 모델을 적지 않았으나 준 인자: `--input sim`"
+        ),
         StartError::RoleType {
             role,
             type_name,
             found,
         } => {
+            let (role, type_name) = (role.as_str(), type_name.as_str());
             if found.is_empty() {
-                format!(
-                    "role {}: no type file has the type {}",
-                    role.as_str(),
-                    type_name.as_str()
+                human_text!(
+                    "role {role}: no type file has the type {type_name}",
+                    "역할 {role}: 타입 {type_name}의 타입 파일 없음"
                 )
             } else {
                 let ids: Vec<String> = found.iter().map(TypeId::to_string).collect();
-                format!(
-                    "role {}: the type {} has more than one major: {}",
-                    role.as_str(),
-                    type_name.as_str(),
-                    ids.join(", ")
+                let ids = ids.join(", ");
+                human_text!(
+                    "role {role}: the type {type_name} has more than one major: {ids}",
+                    "역할 {role}: 주 버전이 여럿인 타입 {type_name}: {ids}"
                 )
             }
         }
-        StartError::World(error) => {
-            format!("the world cannot be built: {}", text::sim_error(error))
-        }
-        StartError::Serve(error) => format!("stdin and stdout cannot be served: {error}"),
+        StartError::World(error) => human_text!(
+            |lang| "the world cannot be built: {}",
+            "세계를 지을 수 없음: {}",
+            text::sim_error(error).text(lang)
+        ),
+        StartError::Serve(error) => human_text!(
+            "stdin and stdout cannot be served: {error}",
+            "표준 입출력을 서빙할 수 없음 · 엔진 원문: {error}"
+        ),
     }
 }
 
-fn describe_usage(usage: &UsageError) -> String {
-    let usage_line = "usage: --input type <digest> <path> (one or more), [--input units <digest> <path>], --input dut <digest> <path> (one per file of the profile chain, the leaf first), [--input sim <digest> <path>]";
+fn describe_usage(usage: &UsageError) -> LocalizedText {
+    let usage_line = human_text!(
+        "usage: --input type <digest> <path> (one or more), [--input units <digest> <path>], --input dut <digest> <path> (one per file of the profile chain, the leaf first), [--input sim <digest> <path>]",
+        "사용법: `--input type <digest> <path>`(하나 이상), `[--input units <digest> <path>]`, `--input dut <digest> <path>`(프로필 사슬의 파일마다 하나, 잎 먼저), `[--input sim <digest> <path>]`"
+    );
     let problem = match usage {
-        UsageError::Empty => "no argument is given".to_owned(),
-        UsageError::NotUnicode { position } => format!("argument {position} is not Unicode"),
-        UsageError::NotInputWord { position } => {
-            format!("argument {position} is not --input")
-        }
+        UsageError::Empty => human_text!("no argument is given", "인자 없음"),
+        UsageError::NotUnicode { position } => human_text!(
+            "argument {position} is not Unicode",
+            "{position}번째 인자: 유니코드가 아님"
+        ),
+        UsageError::NotInputWord { position } => human_text!(
+            "argument {position} is not --input",
+            "{position}번째 인자: `--input` 아님"
+        ),
         UsageError::Missing { position, place } => {
-            let place = match place {
-                Place::Kind => "kind",
-                Place::Digest => "digest",
-                Place::Path => "path",
+            let (place, place_korean) = match place {
+                Place::Kind => ("kind", "종류"),
+                Place::Digest => ("digest", "다이제스트"),
+                Place::Path => ("path", "경로"),
             };
-            format!("argument {position} is missing: the {place} of the input")
+            human_text!(
+                "argument {position} is missing: the {place} of the input",
+                "{position}번째 인자 없음: 입력의 {place_korean}"
+            )
         }
-        UsageError::KindUnknown { position } => {
-            format!("argument {position} is not type, units, dut or sim")
-        }
-        UsageError::DigestForm { position } => {
-            format!("argument {position} is not sha256: and 64 lowercase hex digits")
-        }
-        UsageError::OutOfOrder { position, kind } => format!(
-            "argument {position}: an input of kind {} is not allowed here",
-            kind.as_str()
+        UsageError::KindUnknown { position } => human_text!(
+            "argument {position} is not type, units, dut or sim",
+            "{position}번째 인자: `type`, `units`, `dut`, `sim` 가운데 어느 것도 아님"
         ),
-        UsageError::ChainTooLong { position } => format!(
-            "argument {position}: a DUT profile chain holds at most {} files",
-            hbs_files::PROFILE_CHAIN_MAX
+        UsageError::DigestForm { position } => human_text!(
+            "argument {position} is not sha256: and 64 lowercase hex digits",
+            "{position}번째 인자: `sha256:` 뒤에 소문자 16진 숫자 64개가 오는 꼴이 아님"
         ),
-        UsageError::NoDut => "no --input dut is given".to_owned(),
+        UsageError::OutOfOrder { position, kind } => {
+            let kind = kind.as_str();
+            human_text!(
+                "argument {position}: an input of kind {kind} is not allowed here",
+                "{position}번째 인자: 여기에 올 수 없는 입력 종류 {kind}"
+            )
+        }
+        UsageError::ChainTooLong { position } => {
+            let most = hbs_files::PROFILE_CHAIN_MAX;
+            human_text!(
+                "argument {position}: a DUT profile chain holds at most {most} files",
+                "{position}번째 인자: DUT 프로필 사슬에는 파일이 {most}개까지만 있음"
+            )
+        }
+        UsageError::NoDut => human_text!("no --input dut is given", "없는 인자: `--input dut`"),
     };
-    format!("{problem}; {usage_line}")
+    LocalizedText {
+        english: format!("{}; {}", problem.english, usage_line.english),
+        korean: format!("{}; {}", problem.korean, usage_line.korean),
+    }
 }
 
 /// A path as the operating system gave it, for a message.
 fn shown(path: &Path) -> std::path::Display<'_> {
     path.display()
+}
+
+#[cfg(test)]
+mod tests {
+    //! The start failures in both languages (UXR-L1): each from its real path where one runs
+    //! without a file (the argument vector, a read of a file that is not there, the TOML parser,
+    //! the units input), the rest as the start makes them.
+
+    use std::ffi::OsString;
+    use std::path::{Path, PathBuf};
+
+    use hbs_catalog::RegistryError;
+    use hbs_files::{InputFile, parse_toml};
+    use hbs_schema::language::LocalizedText;
+    use hbs_schema::{
+        Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Severity, TypeId, TypeName,
+    };
+    use hbs_sim::SimError;
+    use hbs_text::ByteRange;
+
+    use super::{StartError, describe, session, unit_table};
+    use crate::args::{Kind, UsageError};
+    use crate::text::check::no_english_prose;
+
+    const DIGEST: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+    const USAGE: &str = "usage: --input type <digest> <path> (one or more), [--input units <digest> <path>], --input dut <digest> <path> (one per file of the profile chain, the leaf first), [--input sim <digest> <path>]";
+
+    fn refused(words: &[&str]) -> StartError {
+        let args: Vec<OsString> = words.iter().map(OsString::from).collect();
+        let Err(error) = session(&args) else {
+            panic!("started: {words:?}");
+        };
+        error
+    }
+
+    /// A file that is not there: nothing creates it, the start only tries to read it.
+    fn missing() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("EXAMPLE-not-there.type.toml")
+    }
+
+    /// The usage errors of the argument vector, the read of a file that is not there, a document
+    /// that is not TOML and a units input that is not UTF-8: each says what is wrong in both
+    /// languages, the Korean with no English prose outside its spellings and the outside text
+    /// after its raw marker, and the English is the text the stderr line carried before. The
+    /// slips: a Korean template left as the English sentence, the system's or the parser's
+    /// message in the Korean without its raw marker, an English text changed on its way to the
+    /// pair.
+    #[test]
+    fn each_start_failure_says_what_is_wrong_in_both_languages() {
+        let path = missing();
+        let missing = path.to_str().unwrap();
+        let usage = [
+            (refused(&[]), "no argument is given"),
+            (refused(&["--x"]), "argument 1 is not --input"),
+            (
+                refused(&["--input"]),
+                "argument 2 is missing: the kind of the input",
+            ),
+            (
+                refused(&["--input", "blob", DIGEST, "p"]),
+                "argument 2 is not type, units, dut or sim",
+            ),
+            (
+                refused(&["--input", "type", "sha256:x", "p"]),
+                "argument 3 is not sha256: and 64 lowercase hex digits",
+            ),
+            (
+                refused(&["--input", "dut", DIGEST, "p"]),
+                "argument 2: an input of kind dut is not allowed here",
+            ),
+            (
+                refused(&["--input", "type", DIGEST, "p"]),
+                "no --input dut is given",
+            ),
+            (
+                StartError::Usage(UsageError::NotUnicode { position: 4 }),
+                "argument 4 is not Unicode",
+            ),
+            (
+                StartError::Usage(UsageError::ChainTooLong { position: 6 }),
+                "argument 6: a DUT profile chain holds at most",
+            ),
+        ];
+        for (error, problem) in usage {
+            assert!(matches!(error, StartError::Usage(_)), "{error:?}");
+            let text = describe(&error);
+            assert!(
+                text.english.starts_with(problem) && text.english.ends_with(USAGE),
+                "{text:?}"
+            );
+            no_english_prose(&text.korean);
+        }
+        let read = refused(&[
+            "--input", "type", DIGEST, missing, "--input", "dut", DIGEST, missing,
+        ]);
+        let text = describe(&read);
+        assert!(
+            text.english
+                .starts_with(&format!("{missing}: the file cannot be read: ")),
+            "{text:?}"
+        );
+        assert!(text.korean.contains(" · 운영체제 원문: "), "{text:?}");
+        no_english_prose(&text.korean);
+        let Err(syntax) = parse_toml(b"x = \n") else {
+            panic!("not TOML is read");
+        };
+        let Err(not_utf8) = parse_toml(b"\xff") else {
+            panic!("not UTF-8 is read");
+        };
+        for error in [syntax, not_utf8] {
+            let text = describe(&StartError::Toml {
+                path: PathBuf::from("EXAMPLE.type.toml"),
+                error,
+            });
+            assert!(
+                text.english.starts_with("EXAMPLE.type.toml: not "),
+                "{text:?}"
+            );
+            no_english_prose(&text.korean);
+        }
+        let units = InputFile {
+            path: PathBuf::from("EXAMPLE.units"),
+            bytes: vec![b'[', 0xff],
+            digest: hbs_files::digest(&[b'[', 0xff]),
+        };
+        let Err(error) = unit_table(&units) else {
+            panic!("a units input that is not UTF-8 is read");
+        };
+        let text = describe(&error);
+        assert_eq!(
+            text.english,
+            "EXAMPLE.units: not a units input: not UTF-8 after byte 1"
+        );
+        no_english_prose(&text.korean);
+    }
+
+    /// The failures after the reads, as the start makes them: the findings of a file, the
+    /// chain, two type files of one id, the model's presence, a role's type, the world. The
+    /// findings go in each language with their own words. The slips: a Korean template left as
+    /// the English sentence, the English findings in the Korean text, an English text changed
+    /// on its way to the pair.
+    #[test]
+    fn each_failure_after_the_reads_says_what_is_wrong_in_both_languages() {
+        let finding = Diagnostic::paired(
+            Severity::Error,
+            Layer::Structure,
+            DiagnosticKind("key-missing"),
+            ByteRange { start: 0, end: 4 },
+            LocalizedText {
+                english: "Expected key".to_owned(),
+                korean: "키 없음".to_owned(),
+            },
+            DiagnosticData::None,
+        );
+        let id = TypeId::parse("supply@1").unwrap();
+        let cases = [
+            (
+                StartError::Decode {
+                    path: PathBuf::from("EXAMPLE.type.toml"),
+                    kind: Kind::Type,
+                    diagnostics: vec![finding.clone()],
+                },
+                "EXAMPLE.type.toml: not a type file: key-missing at bytes 0..4: Expected key",
+            ),
+            (
+                StartError::Chain {
+                    path: PathBuf::from("EXAMPLE.dut.toml"),
+                    diagnostics: vec![finding],
+                },
+                "EXAMPLE.dut.toml: the DUT profile chain the argument vector gives does not \
+                 resolve: key-missing at bytes 0..4: Expected key",
+            ),
+            (
+                StartError::Registry(RegistryError::DuplicateType(id.clone())),
+                "two type files have the id supply@1",
+            ),
+            (
+                StartError::ModelPresence {
+                    profile_names_one: true,
+                },
+                "the DUT profile names a simulation model and no --input sim is given",
+            ),
+            (
+                StartError::ModelPresence {
+                    profile_names_one: false,
+                },
+                "an --input sim is given and the DUT profile names no simulation model",
+            ),
+            (
+                StartError::RoleType {
+                    role: Name::new("psu").unwrap(),
+                    type_name: TypeName::new("supply").unwrap(),
+                    found: Vec::new(),
+                },
+                "role psu: no type file has the type supply",
+            ),
+            (
+                StartError::RoleType {
+                    role: Name::new("psu").unwrap(),
+                    type_name: TypeName::new("supply").unwrap(),
+                    found: vec![id.clone(), TypeId::parse("supply@2").unwrap()],
+                },
+                "role psu: the type supply has more than one major: supply@1, supply@2",
+            ),
+            (
+                StartError::World(SimError::NoTwin(Name::new("psu").unwrap())),
+                "the world cannot be built: the type of role psu declares no twin and cannot be \
+                 simulated",
+            ),
+        ];
+        for (error, english) in cases {
+            let text = describe(&error);
+            assert_eq!(text.english, english);
+            no_english_prose(&text.korean);
+        }
+        let decode = describe(&StartError::Decode {
+            path: PathBuf::from("EXAMPLE.type.toml"),
+            kind: Kind::Type,
+            diagnostics: Vec::new(),
+        });
+        assert!(decode.korean.contains("`type` 파일이 아님"), "{decode:?}");
+        let listed = describe(&StartError::Chain {
+            path: PathBuf::from("EXAMPLE.dut.toml"),
+            diagnostics: vec![Diagnostic::paired(
+                Severity::Error,
+                Layer::Binding,
+                DiagnosticKind("role-missing"),
+                ByteRange { start: 1, end: 2 },
+                LocalizedText {
+                    english: "No role".to_owned(),
+                    korean: "역할 없음".to_owned(),
+                },
+                DiagnosticData::None,
+            )],
+        });
+        assert!(
+            listed
+                .korean
+                .ends_with("role-missing, 바이트 1..2: 역할 없음"),
+            "{listed:?}"
+        );
+    }
 }

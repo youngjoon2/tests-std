@@ -27,7 +27,8 @@ fn deliver(signal: ConsoleSignal) {
 }
 
 pub(crate) trait PowerPort {
-    fn prevent_sleep(&mut self, armed: bool) -> Result<(), String>;
+    /// Why the request failed, in both languages, when it did.
+    fn prevent_sleep(&mut self, armed: bool) -> Result<(), hbs_schema::language::LocalizedText>;
 }
 
 #[derive(Default)]
@@ -122,12 +123,18 @@ mod native {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if listener.as_ref().and_then(Weak::upgrade).is_some() {
-                return Err(crate::engine_control::failure(
+                return Err(crate::engine_control::failure(hbs_schema::human_text!(
                     "console owner already exists",
-                ));
+                    "콘솔 소유자가 이미 있음"
+                )));
             }
             unsafe { SetConsoleCtrlHandler(Some(console), true) }.map_err(|error| {
-                crate::engine_control::failure(format!("SetConsoleCtrlHandler: {error}"))
+                let text = error.to_string();
+                crate::engine_control::failure(hbs_schema::human_text!(
+                    |lang| "could not install the console handler (SetConsoleCtrlHandler): {}",
+                    "콘솔 처리기를 설치하지 못함(SetConsoleCtrlHandler): {}",
+                    crate::presentation::raw_in(lang, crate::presentation::Raw::Os, &text)
+                ))
             })?;
             let mut parameters = Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
                 Callback: Some(power),
@@ -143,9 +150,16 @@ mod native {
             };
             if result.0 != 0 {
                 let removed = unsafe { SetConsoleCtrlHandler(Some(console), false) };
-                return Err(crate::engine_control::failure(format!(
-                    "PowerRegisterSuspendResumeNotification: {}; console removal: {removed:?}",
-                    result.0
+                let removal = removed.err().map(|error| error.to_string());
+                let code = result.0;
+                return Err(crate::engine_control::failure(hbs_schema::human_text!(
+                    |lang| "could not register for power notifications (PowerRegisterSuspendResumeNotification {code}); console handler removal: {}",
+                    "전원 알림을 등록하지 못함(PowerRegisterSuspendResumeNotification {code}). 콘솔 처리기 해제: {}",
+                    match &removal {
+                        None => lang.label("done", "됨").to_owned(),
+                        Some(text) =>
+                            crate::presentation::raw_in(lang, crate::presentation::Raw::Os, text),
+                    }
                 )));
             }
             *listener = Some(Arc::downgrade(&bridge));
@@ -173,11 +187,15 @@ mod native {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
             if power.is_some_and(|error| error.0 != 0) || console.is_err() {
                 let power = power.map_or_else(|| "-".to_owned(), |error| error.0.to_string());
-                let console = console
-                    .err()
-                    .map_or_else(|| "-".to_owned(), |e| e.to_string());
-                return Err(crate::engine_control::failure(format!(
-                    "notification removal: power={power}, console={console}"
+                let console = console.err().map(|e| e.to_string());
+                return Err(crate::engine_control::failure(hbs_schema::human_text!(
+                    |lang| "notification removal: power={power}, console={}",
+                    "알림 해제 실패: power={power}, console={}",
+                    match &console {
+                        None => "-".to_owned(),
+                        Some(text) =>
+                            crate::presentation::raw_in(lang, crate::presentation::Raw::Os, text),
+                    }
                 )));
             }
             Ok(())
@@ -205,16 +223,21 @@ mod native {
     #[derive(Default)]
     pub(crate) struct SystemPower;
     impl PowerPort for SystemPower {
-        fn prevent_sleep(&mut self, armed: bool) -> Result<(), String> {
+        fn prevent_sleep(
+            &mut self,
+            armed: bool,
+        ) -> Result<(), hbs_schema::language::LocalizedText> {
             let flags = if armed {
                 ES_CONTINUOUS | ES_SYSTEM_REQUIRED
             } else {
                 ES_CONTINUOUS
             };
             if unsafe { SetThreadExecutionState(flags) }.0 == 0 {
-                Err(format!(
-                    "SetThreadExecutionState: {}",
-                    std::io::Error::last_os_error()
+                let text = std::io::Error::last_os_error().to_string();
+                Err(hbs_schema::human_text!(
+                    |lang| "could not keep the system awake (SetThreadExecutionState): {}",
+                    "시스템이 잠들지 않게 하지 못함(SetThreadExecutionState): {}",
+                    crate::presentation::raw_in(lang, crate::presentation::Raw::Os, &text)
                 ))
             } else {
                 Ok(())
@@ -231,9 +254,10 @@ pub(crate) struct ConsoleGuard;
 #[cfg(not(windows))]
 impl ConsoleGuard {
     pub(crate) fn install(_: Arc<RunBridge>) -> Result<Self, CliError> {
-        Err(crate::engine_control::failure(
+        Err(crate::engine_control::failure(hbs_schema::human_text!(
             "Windows console and power notifications are unavailable",
-        ))
+            "Windows 콘솔과 전원 알림을 쓸 수 없음"
+        )))
     }
     pub(crate) fn close(&mut self) -> Result<(), CliError> {
         Ok(())
@@ -244,7 +268,10 @@ impl ConsoleGuard {
 pub(crate) struct SystemPower;
 #[cfg(not(windows))]
 impl PowerPort for SystemPower {
-    fn prevent_sleep(&mut self, _: bool) -> Result<(), String> {
-        Err("Windows power requests are unavailable".to_owned())
+    fn prevent_sleep(&mut self, _: bool) -> Result<(), hbs_schema::language::LocalizedText> {
+        Err(hbs_schema::human_text!(
+            "Windows power requests are unavailable",
+            "Windows 전원 요청을 쓸 수 없음"
+        ))
     }
 }

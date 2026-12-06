@@ -1,7 +1,8 @@
 //! Safety results and the append-only fault simulator journal (28.8, 29.2).
 
 use hbs_rpc::Id;
-use hbs_schema::Value;
+use hbs_schema::language::LocalizedText;
+use hbs_schema::{Value, human_text};
 use hbs_sim::{SimError, TwinReply};
 use hbs_wire::device::SafeReasonKind;
 use std::fs::File;
@@ -32,7 +33,10 @@ impl Journal {
             .map(|path| {
                 File::create_new(path).map_err(|error| FaultStartError::Invalid {
                     path: path.to_owned(),
-                    detail: format!("the new journal cannot be created: {error}"),
+                    detail: human_text!(
+                        "the new journal cannot be created: {error}",
+                        "새 일지를 만들 수 없음 · 운영체제 원문: {error}"
+                    ),
                 })
             })
             .transpose()?;
@@ -77,39 +81,68 @@ impl Journal {
         let Some(file) = self.0.as_mut() else { return };
         let bytes = format!("hbs-sim: {prefix}{line}\n");
         if let Err(error) = file.write_all(bytes.as_bytes()).and_then(|()| file.flush()) {
-            serve::note(&format!(
-                "the journal cannot be written; no later line will be written: {error}"
+            serve::say(&human_text!(
+                "the journal cannot be written; no later line will be written: {error}",
+                "일지에 쓸 수 없어 뒤의 줄은 쓰지 않음 · 운영체제 원문: {error}"
             ));
             self.0 = None;
         }
     }
 }
 
-pub fn reason(reply: &Result<TwinReply, SimError>) -> Option<(SafeReasonKind, String)> {
+/// The reason word and the words of a safe entry the world did not carry out; `None` for one
+/// it carried out. The words go out as the English half ([`text::on_wire`], [`text::on_console`]).
+pub fn reason(reply: &Result<TwinReply, SimError>) -> Option<(SafeReasonKind, LocalizedText)> {
     use SafeReasonKind::{DeviceRejected, Rejected, Unsupported, WorldError};
     Some(match reply {
         Ok(TwinReply::Done { .. }) => return None,
-        Ok(TwinReply::Unsupported) => (Unsupported, "the twin does not model this verb".to_owned()),
-        Ok(TwinReply::Rejected { detail }) => {
-            (Rejected, format!("the twin refuses the call: {detail}"))
-        }
+        Ok(TwinReply::Unsupported) => (
+            Unsupported,
+            human_text!(
+                "the twin does not model this verb",
+                "쌍둥이가 이 동작을 모델링하지 않음"
+            ),
+        ),
+        Ok(TwinReply::Rejected { detail }) => (
+            Rejected,
+            human_text!(
+                |lang| "the twin refuses the call: {}",
+                "쌍둥이가 호출을 거부함: {}",
+                detail.text(lang)
+            ),
+        ),
         Ok(TwinReply::OutsideRating { detail }) => (
             DeviceRejected,
-            format!("the twin's rating refuses the call: {detail}"),
+            human_text!(
+                |lang| "the twin's rating refuses the call: {}",
+                "쌍둥이의 정격이 호출을 거부함: {}",
+                detail.text(lang)
+            ),
         ),
-        Ok(TwinReply::Refused { detail }) => (DeviceRejected, detail.clone()),
+        // The text the fault plan's `reject` fault wrote: outside text, as written.
+        Ok(TwinReply::Refused { detail }) => (DeviceRejected, LocalizedText::raw(detail.clone())),
+        // An answer a later contract adds (`TwinReply` is `#[non_exhaustive]`): its `Debug`
+        // text is the value this version does not know (`ux.md` 3, 13.2).
         Ok(other) => (
             WorldError,
-            format!("the twin gave an unknown answer: {other:?}"),
+            LocalizedText {
+                english: format!("the twin gave an unknown answer: {other:?}"),
+                korean: format!("쌍둥이가 모르는 답을 줌: 이 버전이 모르는 값 {other:?}"),
+            },
         ),
         Err(error) => (
             WorldError,
-            format!("the world has no answer: {}", text::sim_error(error)),
+            human_text!(
+                |lang| "the world has no answer: {}",
+                "세계에 답이 없음: {}",
+                text::sim_error(error).text(lang)
+            ),
         ),
     })
 }
 
-pub fn value(value: &Value) -> Result<String, String> {
+/// A value of a confirming read in the model text's spelling (29.2), or why it has none.
+pub fn value(value: &Value) -> Result<String, LocalizedText> {
     Ok(match value {
         Value::Quantity(value) => value.to_string(),
         Value::Int(value) => value.to_string(),
@@ -125,10 +158,19 @@ pub fn value(value: &Value) -> Result<String, String> {
             out.push('"');
             out
         }
+        // The English keeps the `Debug` text it had; the Korean names the value in words.
         other => {
-            return Err(format!(
-                "the read returned a value without a model-text spelling: {other:?}"
-            ));
+            let korean = match other {
+                Value::Role(role) => format!("역할 {}", role.as_str()),
+                Value::Unit(unit) => format!("단위 {}", unit.symbol),
+                unknown => format!("이 버전이 모르는 값 {unknown:?}"),
+            };
+            return Err(LocalizedText {
+                english: format!(
+                    "the read returned a value without a model-text spelling: {other:?}"
+                ),
+                korean: format!("읽기가 모델 글의 철자가 없는 값을 돌려줌: {korean}"),
+            });
         }
     })
 }
@@ -183,6 +225,14 @@ mod tests {
         }
     }
 
+    /// The twin's own words of a refusal, as `hbs_sim` pairs them (UXR-L1).
+    fn twin_words(english: &str, korean: &str) -> LocalizedText {
+        LocalizedText {
+            english: english.to_owned(),
+            korean: korean.to_owned(),
+        }
+    }
+
     #[test]
     fn eof_values_have_model_text_spellings_and_reason_kinds_are_distinct() {
         use hbs_schema::{Name, Quantity, UnitTable};
@@ -207,13 +257,13 @@ mod tests {
             (Ok(TwinReply::Unsupported), SafeReasonKind::Unsupported),
             (
                 Ok(TwinReply::Rejected {
-                    detail: "bad args".into(),
+                    detail: twin_words("bad args", "잘못된 인자"),
                 }),
                 SafeReasonKind::Rejected,
             ),
             (
                 Ok(TwinReply::OutsideRating {
-                    detail: "rating".into(),
+                    detail: twin_words("rating", "정격"),
                 }),
                 SafeReasonKind::DeviceRejected,
             ),
@@ -231,5 +281,60 @@ mod tests {
             assert_eq!(reason(&reply).map(|(kind, _)| kind), Some(expected));
         }
         assert_eq!(reason(&Ok(TwinReply::Done { values: Vec::new() })), None);
+    }
+
+    /// The reasons of an entry not carried out and of a read without a spelling, in both
+    /// languages: the Korean has no English prose, the twin's Korean words go into the Korean
+    /// and its English words into the English, the fault plan's text stays as written in both,
+    /// and the English is the text the wire and the EOF line carried before (`hbs_sim.md` 29.2,
+    /// 30.4). The slips: the twin's English words in the Korean reason, a Korean template left as
+    /// the English sentence, an English reason changed on its way to the pair.
+    #[test]
+    fn each_reason_is_said_in_both_languages_with_the_english_as_before() {
+        use hbs_schema::{Name, UnitTable};
+        let name = |text: &str| Name::new(text).unwrap();
+        let reasons = [
+            Ok(TwinReply::Unsupported),
+            Ok(TwinReply::Rejected {
+                detail: twin_words("bad args", "잘못된 인자"),
+            }),
+            Ok(TwinReply::OutsideRating {
+                detail: twin_words("over 30 V", "30 V 넘음"),
+            }),
+            Err(SimError::UnknownRole(name("absent"))),
+        ]
+        .map(|reply| reason(&reply).unwrap().1);
+        let english: Vec<&str> = reasons.iter().map(|text| text.english.as_str()).collect();
+        assert_eq!(
+            english,
+            [
+                "the twin does not model this verb",
+                "the twin refuses the call: bad args",
+                "the twin's rating refuses the call: over 30 V",
+                "the world has no answer: role absent is not in the world",
+            ]
+        );
+        for text in &reasons {
+            crate::text::check::no_english_prose(&text.korean);
+        }
+        assert!(reasons[1].korean.ends_with(": 잘못된 인자"), "{reasons:?}");
+        let refused = reason(&Ok(TwinReply::Refused {
+            detail: "EXAMPLE refusal".to_owned(),
+        }))
+        .unwrap()
+        .1;
+        assert_eq!(refused, LocalizedText::raw("EXAMPLE refusal".to_owned()));
+        let unit = UnitTable::product().lookup("V").unwrap().clone();
+        let Err(no_spelling) = value(&Value::Unit(unit)) else {
+            panic!("a unit value has a model-text spelling");
+        };
+        assert!(
+            no_spelling
+                .english
+                .starts_with("the read returned a value without a model-text spelling: Unit("),
+            "{no_spelling:?}"
+        );
+        assert!(no_spelling.korean.ends_with("단위 V"), "{no_spelling:?}");
+        crate::text::check::no_english_prose(&no_spelling.korean);
     }
 }

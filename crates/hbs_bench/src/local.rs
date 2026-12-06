@@ -176,7 +176,7 @@ pub fn layer_bench(shared: &Bench, local: Option<&BenchLocal>) -> Decoded<Layere
                 shared.name.as_str()
             ),
             format!(
-                "bench: 공용 벤치 파일의 이름 {}과 다르다",
+                "bench: 이름이 공용 벤치 파일의 이름과 다르다. 공용 벤치 파일의 이름: {}",
                 shared.name.as_str()
             ),
         );

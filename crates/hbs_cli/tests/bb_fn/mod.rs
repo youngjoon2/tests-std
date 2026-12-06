@@ -72,17 +72,17 @@ fn a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0() 
     // engine never sent (`hbs_cli.md` 22.5, a line it cannot take while its input stays open).
     let unasked_reply = handshake("< ", 1);
     let not_json = (
-        "hbs: Engine control: Unavailable (Transport message: decode JSON-RPC · ".to_owned(),
-        "hbs: 엔진 제어: 쓸 수 없음(통신 원문: decode JSON-RPC · ".to_owned(),
+        "hbs: Engine control: Unavailable (Engine raw text: decode JSON-RPC · ".to_owned(),
+        "hbs: 엔진 제어: 쓸 수 없음(엔진 원문: decode JSON-RPC · ".to_owned(),
     );
     // The transport's words of the fault (`hbs_rpc`'s `Error::said`, FU3-ENG F4) end with the
     // line it could not take, its excerpt, as the app's do.
     let unasked = (
         format!(
-            "hbs: Engine control: Unavailable (Transport message: match response · response has no outstanding request · {unasked_reply})\n"
+            "hbs: Engine control: Unavailable (Engine raw text: match response · response has no outstanding request · {unasked_reply})\n"
         ),
         format!(
-            "hbs: 엔진 제어: 쓸 수 없음(통신 원문: match response · response has no outstanding request · {unasked_reply})\n"
+            "hbs: 엔진 제어: 쓸 수 없음(엔진 원문: match response · response has no outstanding request · {unasked_reply})\n"
         ),
     );
     let faults = [

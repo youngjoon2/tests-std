@@ -270,7 +270,7 @@ impl<'a> Binder<'a> {
                             english: format!(
                                 "DUT profile {name} does not declare the role {role}."
                             ),
-                            korean: format!("DUT 프로필 `{name}`에 역할 `{role}`이 없다."),
+                            korean: format!("DUT 프로필 `{name}`에 없는 역할: `{role}`."),
                         },
                     );
                     continue;
@@ -287,7 +287,7 @@ impl<'a> Binder<'a> {
                                 "DUT profile {name} gives the role {role} the type {theirs}, not {ours}."
                             ),
                             korean: format!(
-                                "DUT 프로필 `{name}`은 역할 `{role}`에 타입 `{theirs}`를 준다(`{ours}`가 아니다)."
+                                "DUT 프로필 `{name}`의 역할 `{role}`에 준 타입: `{theirs}`(기대한 타입: `{ours}`)."
                             ),
                         },
                     );
@@ -307,7 +307,7 @@ impl<'a> Binder<'a> {
                                 "In DUT profile {name} the role {role} does not need the group {wanted}."
                             ),
                             korean: format!(
-                                "DUT 프로필 `{name}`의 역할 `{role}`의 needs에 그룹 `{wanted}`이 없다."
+                                "DUT 프로필 `{name}`의 역할 `{role}`의 needs에 없는 그룹: `{wanted}`."
                             ),
                         },
                     );
@@ -721,7 +721,7 @@ impl<'a> Binder<'a> {
                                 "DUT profile {profile}: missing (there is no profile of this name). The test runs on the other profiles of this line."
                             ),
                             korean: format!(
-                                "DUT 프로필 `{profile}`이 없다(이 이름의 프로필이 없다). 이 테스트는 이 줄의 다른 프로필로 돈다."
+                                "DUT 프로필 없음: `{profile}`(이 이름의 프로필이 없다). 이 테스트는 이 줄의 다른 프로필로 돈다."
                             ),
                         },
                     );

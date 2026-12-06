@@ -565,7 +565,10 @@ fn a_failed_greeting_whose_fault_cannot_be_stored(script: &str, trigger: &'stati
     assert_eq!(
         said[1..],
         [
-            format!("hbs: {}: 쓰지 못했다: {detail}", record.display()),
+            format!(
+                "hbs: {}: 쓰지 못했다: 엔진 원문: {detail}",
+                record.display()
+            ),
             format!("hbs: 기록이 미완이다: {}", ran.folder.display()),
         ]
     );
@@ -831,7 +834,10 @@ fn run_aborted(safe: &str) -> Vec<String> {
     assert_eq!(*first, format!("{OWN_MESSAGE}{}", requests(PASS)[0]));
     assert_eq!(
         *store,
-        format!("hbs: {}: 쓰지 못했다: {detail}", record.display())
+        format!(
+            "hbs: {}: 쓰지 못했다: 엔진 원문: {detail}",
+            record.display()
+        )
     );
     assert_eq!(
         *incomplete,

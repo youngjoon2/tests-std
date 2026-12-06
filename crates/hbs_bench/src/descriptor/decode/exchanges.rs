@@ -1,5 +1,6 @@
 use super::*;
 use crate::template::{TemplatePart, ValueFormat};
+use hbs_schema::human_text;
 
 impl Reader<'_> {
     pub(super) fn identify(&mut self, value: &TreeValue) -> Option<IdentifyDecl> {
@@ -10,7 +11,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::WordUnknown,
                 value.range,
-                "identify text must be none",
+                human_text!(
+                    "identify text must be none",
+                    "`identify` 글은 `none`만 받음"
+                ),
             );
             return None;
         }
@@ -110,7 +114,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::KeyMissing,
                 table.range,
-                "Modbus TCP answers every request; declare this verb's reply",
+                human_text!(
+                    "Modbus TCP answers every request; declare this verb's reply",
+                    "Modbus TCP 장비는 모든 요청에 답한다. 이 동작의 `reply` 키를 선언한다"
+                ),
             );
         }
         let send = table
@@ -261,7 +268,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::TemplateType,
                     reply.range,
-                    "map needs one word/enum capture",
+                    human_text!(
+                        "map needs one word/enum capture",
+                        "`map` 키에는 낱말이나 열거 값의 캡처 하나가 필요함"
+                    ),
                 );
             }
         } else if !reply_declared {
@@ -269,7 +279,10 @@ impl Reader<'_> {
             self.add(
                 DescriptorKind::KeyConflict,
                 entry.key_range,
-                "map requires a readable reply template",
+                human_text!(
+                    "map requires a readable reply template",
+                    "`map` 키에는 읽을 수 있는 답 템플릿이 필요함"
+                ),
             );
         }
         let mut result: Vec<WordMap> = Vec::new();
@@ -283,7 +296,10 @@ impl Reader<'_> {
                 self.add(
                     DescriptorKind::KeyConflict,
                     entry.key_range,
-                    "map keys and values must each be unique",
+                    human_text!(
+                        "map keys and values must each be unique",
+                        "`map`의 키와 값은 각각 한 번만 쓸 수 있음"
+                    ),
                 );
             }
             result.push(WordMap {

@@ -536,7 +536,7 @@ fn outside_name_space(
         range,
         crate::findings::wording!(
             "Type {} is outside the name space of pack {}: its id must start with {}.",
-            "타입 `{}`가 팩 `{}`의 이름공간 밖이다: id가 `{}.`으로 시작해야 한다",
+            "`{}` 타입이 팩 `{}`의 이름공간 밖이다: id는 `{}.` 꼴로 시작해야 한다",
             id.name.as_str(),
             pack.as_str(),
             space

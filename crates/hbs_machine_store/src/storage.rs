@@ -10,7 +10,11 @@ use hbs_files::{
 
 use crate::codec::{self, Data, DecodeError};
 use crate::format::FileKind;
-use crate::read::{StoreError, StoreRoot};
+use crate::read::{StoreDetail, StoreError, StoreRoot};
+use hbs_schema::{
+    human_text,
+    language::{LocalizedText, Phrase},
+};
 
 fn io_error(file: &Path, operation: &'static str, error: io::Error) -> StoreError {
     StoreError::Io {
@@ -23,9 +27,9 @@ fn io_error(file: &Path, operation: &'static str, error: io::Error) -> StoreErro
 
 fn decoded(file: &Path, kind: FileKind, bytes: &[u8]) -> Result<Data, StoreError> {
     codec::decode(kind, bytes).map_err(|error| match error {
-        DecodeError::Format { detail, offset } => StoreError::Format {
+        DecodeError::Format { detail, offset } => StoreError::Malformed {
             file: file.to_path_buf(),
-            detail,
+            detail: StoreDetail::new(detail),
             excerpt: excerpt_at(bytes, offset),
         },
         DecodeError::Version { found, offset } => StoreError::VersionUnknown {
@@ -49,9 +53,13 @@ pub(crate) fn load(root: &StoreRoot, kind: FileKind) -> Result<Data, StoreError>
         .map_err(|error| io_error(&path, "metadata", error))?
         .len();
     if size > limit.bytes {
-        return Err(StoreError::Format {
+        let limit = limit.bytes;
+        return Err(StoreError::Malformed {
             file: path,
-            detail: format!("storage size {size} exceeds {} bytes", limit.bytes),
+            detail: StoreDetail::new(human_text!(
+                "storage size {size} exceeds {limit} bytes",
+                "저장 파일 크기 {size}바이트가 한도 {limit}바이트를 넘는다"
+            )),
             excerpt: None,
         });
     }
@@ -59,9 +67,9 @@ pub(crate) fn load(root: &StoreRoot, kind: FileKind) -> Result<Data, StoreError>
     file.take(limit.bytes + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| io_error(&path, "read", error))?;
-    check_input_limits(&bytes, limit).map_err(|error| StoreError::Format {
+    check_input_limits(&bytes, limit).map_err(|error| StoreError::Malformed {
         file: path.clone(),
-        detail: error.to_string(),
+        detail: limit_detail(&error),
         excerpt: excerpt_at(&bytes, 0),
     })?;
     decoded(&path, kind, &bytes)
@@ -93,7 +101,10 @@ pub(crate) fn transaction<T, E: From<StoreError>>(
         Err(TryLockError::WouldBlock) => {
             return Err(StoreError::WriteBusy {
                 file: path,
-                detail: "another file transaction holds the write lock".to_owned(),
+                detail: StoreDetail::new(human_text!(
+                    "another file transaction holds the write lock",
+                    "다른 파일 거래가 쓰기 잠금을 쥐고 있다"
+                )),
             }
             .into());
         }
@@ -104,16 +115,16 @@ pub(crate) fn transaction<T, E: From<StoreError>>(
     let mut data = load(root, kind).map_err(E::from)?;
     let result = change(&mut data)?;
     let bytes = codec::encode(&data).map_err(|detail| {
-        E::from(StoreError::Format {
+        E::from(StoreError::Malformed {
             file: path.clone(),
-            detail,
+            detail: StoreDetail::new(detail),
             excerpt: None,
         })
     })?;
     check_input_limits(&bytes, InputClass::MachineStore.limits()).map_err(|error| {
-        E::from(StoreError::Format {
+        E::from(StoreError::Malformed {
             file: path.clone(),
-            detail: error.to_string(),
+            detail: limit_detail(&error),
             excerpt: excerpt_at(&bytes, 0),
         })
     })?;
@@ -139,13 +150,21 @@ pub(crate) fn transaction<T, E: From<StoreError>>(
 pub(crate) fn wrong_kind(root: &StoreRoot, kind: FileKind) -> StoreError {
     StoreError::Conflict {
         file: root.as_path().join(kind.filename()),
-        detail: "internal storage kind mismatch".to_owned(),
+        detail: StoreDetail::new(human_text!(
+            "internal storage kind mismatch",
+            "내부의 저장 파일 종류가 맞지 않는다"
+        )),
     }
 }
 
-pub(crate) fn conflict(root: &StoreRoot, kind: FileKind, detail: &str) -> StoreError {
+pub(crate) fn conflict(root: &StoreRoot, kind: FileKind, detail: Phrase) -> StoreError {
     StoreError::Conflict {
         file: root.as_path().join(kind.filename()),
-        detail: detail.to_owned(),
+        detail: StoreDetail::new(LocalizedText::render(|lang| lang.text(detail).to_owned())),
     }
+}
+
+/// The words of an exceeded input limit in both languages.
+fn limit_detail(exceeded: &hbs_files::InputLimitExceeded) -> StoreDetail {
+    StoreDetail::new(LocalizedText::render(|lang| exceeded.message_in(lang)))
 }

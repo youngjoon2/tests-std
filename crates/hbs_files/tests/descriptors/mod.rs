@@ -3,6 +3,7 @@ use hbs_bench::fixtures::{DESCRIPTOR_CORPUS, TEXT_DIGESTS_DESCRIPTORS};
 mod framing;
 mod structure;
 mod typed;
+mod words;
 
 #[test]
 fn every_structural_descriptor_diagnostic_matches_the_independent_hand_line() {

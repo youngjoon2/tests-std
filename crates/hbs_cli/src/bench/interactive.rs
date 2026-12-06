@@ -371,10 +371,11 @@ impl Live<'_> {
         if let Some(prep) = &mut self.preparation
             && let Poll::Ready(value) = Pin::new(&mut prep.answer).poll(cx)
         {
-            return Poll::Ready(Activity::Verified(Box::new(value.unwrap_or_else(|e| {
+            // The answer's sender was dropped without an answer (`Canceled`).
+            return Poll::Ready(Activity::Verified(Box::new(value.unwrap_or_else(|_| {
                 Err(error(hbs_schema::human_text!(
-                    "The input check worker ended: {e}",
-                    "입력 검사 작업자 종료: {e}"
+                    "The input check worker ended without an answer",
+                    "입력 검사 작업자가 답 없이 끝남"
                 )))
             }))));
         }
@@ -577,7 +578,7 @@ impl Live<'_> {
                 })
             }
             Err(e) => {
-                let error = error(e.to_string());
+                let error = super::no_worker(&e);
                 if let Some(bridge) = bridge {
                     crate::engine_control::finish_run(&bridge, Err(error), &mut self.diagnostics);
                 } else {
@@ -773,12 +774,13 @@ impl Live<'_> {
                 Err(e) => {
                     crate::engine_control::finish_run(
                         &run.bridge,
-                        Err(error(e.to_string())),
+                        Err(super::no_worker(&e)),
                         &mut self.diagnostics,
                     );
                     return Err(error(hbs_schema::human_text!(
-                        "Could not start the run result worker: {e}",
-                        "실행 결과 작업자 생성 실패: {e}"
+                        |lang| "Could not start the run result worker: {}",
+                        "실행 결과 작업자 생성 실패: {}",
+                        crate::presentation::os_error_in(lang, &e)
                     )));
                 }
             }
@@ -827,7 +829,11 @@ impl Live<'_> {
                         .map(|_| ())
                         .map_err(CliError::Store),
                     Ok(Err(e) | Ok(Verified::SelectionChanged(e, _))) => Err(e),
-                    Err(e) => Err(error(e.to_string())),
+                    // The answer's sender was dropped without an answer.
+                    Err(_) => Err(error(hbs_schema::human_text!(
+                        "The run preparation ended without an answer",
+                        "실행 준비가 답 없이 끝남"
+                    ))),
                     Ok(_) => Ok(()),
                 };
                 crate::engine_control::finish_run(
@@ -862,7 +868,7 @@ impl Live<'_> {
         }
         if let Some(count) = self.retired_stream_messages {
             writeln!(self.diagnostics, "retired_stream_messages={count}")
-                .map_err(|e| error(e.to_string()))?;
+                .map_err(|e| super::not_written(&e))?;
         }
         self.env.mail.connected(false);
         self.report.closed = true;
@@ -879,11 +885,11 @@ impl Live<'_> {
         }
         if let Some(cause) = self.idle_loss {
             writeln!(self.diagnostics, "idle_control_loss={}", cause.as_str())
-                .map_err(|e| error(e.to_string()))?;
+                .map_err(|e| super::not_written(&e))?;
         }
         if let Err(e) = result {
             writeln!(self.diagnostics, "{}", crate::text::bench_error(&e))
-                .map_err(|e| error(e.to_string()))?;
+                .map_err(|e| super::not_written(&e))?;
         }
         Ok(())
     }
@@ -922,7 +928,7 @@ pub(super) fn approval(data: &c::BenchApproval) -> Result<ArmRequest, CliError> 
     };
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|e| error(e.to_string()))?
+        .map_err(|_| super::clock_before_epoch())?
         .as_secs();
     Ok(ArmRequest {
         human_requested: true,

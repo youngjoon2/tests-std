@@ -234,3 +234,9 @@ impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>)
 - **값으로 지닌 자리.** `ClientError::Launch`·`Transport`와 `EngineEnd::Transport(Fault)`의 경로는 `hbs_rpc::Error::said_with_paths`로 값으로 짓고, 그 오류가 옮긴 엔진의 바이트만 글 속에서 찾는다. 오류 답(`Remote`)은 `message`(종류의 철자가 아니면), `detail`, `reason`의 그 언어 글이 엔진의 글이다. 프로토콜 고장은 받은 줄이다.
 - **사람의 화면.** `detail_in(lang)`은 `detail_with(lang, Places::Written)`이고 앞과 같은 글이다. `Places::Written`은 아무것도 바꾸지 않는다.
 - **시험.** `tests/protocol/places.rs`(단위): `each_form_of_a_host_path_in_the_engines_words_is_named_whole`(진단 줄, `Debug` 꼴, 최종 이름, JSON 줄, 공유, 괄호 안, 여럿, 문자 부호), `words_without_a_host_path_stay_as_they_are`, `a_path_followed_by_words_is_named_with_them`, `a_place_in_a_quoted_path_is_spelled_as_the_string_spells_it`, `written_words_are_the_engines_own`. `tests/protocol/messages.rs`의 `the_host_locations_in_an_end_or_an_error_are_named_by_their_places`(오류 답, 프로토콜 고장의 줄, 전송 고장의 경로와 바이트: 자리로 짓고 화면은 그대로).
+
+## UXR-L1 · 두 언어의 글 (꾸러미 UXR-L1, ADR 0070)
+
+- **코드는 바뀌지 않았다.** 사람의 글(`detail_in`, `detail_with`)은 이미 두 언어다. 이 크레이트는 꾸러미의 크레이트(`hbs_cli`의 `tests/language_sources/`의 `PAIRED`)라서 그 시험이 한국어 글의 규칙과 금지 꼴을 본다.
+- **영어로 남는 글.** 이 크레이트가 남의 타입에 싣는 글은 영어 하나다: `hbs_rpc::Error`의 `detail`(`absolute executable path with a parent required`, `state lock was poisoned; control is unusable`)과 `hbs_wire::WireError::Unencodable`의 `detail`(`target was not accepted in the handshake`). 그 타입은 이름 붙은 한계의 크레이트(`hbs_rpc`, `hbs_wire`)의 것이고 글 하나를 싣는다(`ux.md` 13.1과 13.4).
+- **옛 표지.** `src/types.rs`의 `Engine detail` / `엔진 세부 원문`은 `ux.md` 13.1이 `Engine raw text` / `엔진 원문`으로 모으는 옛 꼴이지만 그대로다. `hbstudio`의 시험(`tests/aic_f/`, `tests/fx_ui2c/`)이 그 글을 글자대로 견주고, 화면 쪽의 언어 꾸러미가 둘을 함께 바꾼다. 그래서 `hbs_cli`의 `no_banned_variant_stands_in_these_crates`는 이 파일의 이 두 표지만 `BANNED_PINNED`으로 허락한다. 같은 파일의 `Engine text · ` / `엔진 원문 · `(오류 답의 엔진 글)도 쌍점 없는 옛 꼴 그대로다.

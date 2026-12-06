@@ -82,7 +82,7 @@ impl Decoder<'_, '_> {
                         CatalogKind::TwinNameUnknown,
                         wording!(
                             "Unknown group of this type: {name}",
-                            "`{name}`는 이 타입의 그룹이 아니다"
+                            "이 타입의 그룹이 아니다: `{name}`"
                         ),
                     )
                 })
@@ -95,7 +95,7 @@ impl Decoder<'_, '_> {
                         CatalogKind::TwinNameUnknown,
                         wording!(
                             "Unknown stream of this type: {name}",
-                            "`{name}`는 이 타입의 스트림이 아니다"
+                            "이 타입의 스트림이 아니다: `{name}`"
                         ),
                     )
                 })
@@ -202,7 +202,7 @@ impl Decoder<'_, '_> {
                         entry.key_range,
                         wording!(
                             "Undeclared limit kind in limit_kinds: {}",
-                            "한계 종류 `{}`는 `limit_kinds`에 선언되지 않았다",
+                            "한계 종류가 `limit_kinds`에 선언되지 않았다: `{}`",
                             entry.key
                         ),
                     );
@@ -322,7 +322,7 @@ impl Decoder<'_, '_> {
                         target.key_range,
                         wording!(
                             "Unknown twin state variable: {}",
-                            "`{}`는 쌍둥이의 상태 변수가 아니다",
+                            "쌍둥이의 상태 변수가 아니다: `{}`",
                             name.as_str()
                         ),
                     );
@@ -356,7 +356,7 @@ impl Decoder<'_, '_> {
                                 entry.value.range,
                                 wording!(
                                     "{} does not name a twin table.",
-                                    "`{}`는 쌍둥이의 표가 아니다",
+                                    "쌍둥이의 표가 아니다: `{}`",
                                     name.as_str()
                                 ),
                             );
@@ -421,7 +421,7 @@ impl Decoder<'_, '_> {
                                         field.key_range,
                                         wording!(
                                             "Unknown field of this event: {}",
-                                            "`{}`는 이 사건의 필드가 아니다",
+                                            "이 사건의 필드가 아니다: `{}`",
                                             field.key
                                         ),
                                     );
@@ -619,15 +619,12 @@ impl Decoder<'_, '_> {
                 self.findings.missing(
                     table,
                     OTHERWISE_PLACE,
-                    crate::findings::Wording::same("`otherwise`".into()),
+                    wording!("`otherwise`", "`otherwise`"),
                 );
             }
             if paired && when.is_none() {
-                self.findings.missing(
-                    table,
-                    WHEN_PLACE,
-                    crate::findings::Wording::same("`when`".into()),
-                );
+                self.findings
+                    .missing(table, WHEN_PLACE, wording!("`when`", "`when`"));
             }
         }
 
@@ -756,7 +753,7 @@ impl Decoder<'_, '_> {
                         field.key_range,
                         wording!(
                             "Unknown field of this reading: {}",
-                            "`{}`는 이 읽기의 필드가 아니다",
+                            "이 읽기의 필드가 아니다: `{}`",
                             field.key
                         ),
                     );
@@ -783,7 +780,7 @@ impl Decoder<'_, '_> {
                 entry.key_range,
                 wording!(
                     |lang| "{0} is not a declared {1} of this type.",
-                    "`{0}`는 이 타입의 {1} 아니다",
+                    "이 타입의 {1} 아니다: `{0}`",
                     entry.key,
                     what.text(lang)
                 ),

@@ -296,7 +296,7 @@ pub const KEYWORD_ENTRIES: [KeywordEntry; 34] = [
     entry(
         Keyword::Ask,
         "사람에게 묻기",
-        "사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다",
+        "사람에게 묻고 답을 기다린다. 예이면 통과, 아니요이면 실패다",
     ),
     entry(
         Keyword::Operator,

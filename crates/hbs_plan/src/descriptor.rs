@@ -55,7 +55,12 @@ pub struct BoundVendor {
 pub enum VendorBindingError {
     Missing,
     Conflict,
-    Arguments { key: Name, detail: String },
+    /// An argument does not fit the vendor action's parameters: `detail` says why, in both
+    /// languages (UXR-L1).
+    Arguments {
+        key: Name,
+        detail: hbs_schema::language::LocalizedText,
+    },
 }
 
 pub fn bind_vendor_call(

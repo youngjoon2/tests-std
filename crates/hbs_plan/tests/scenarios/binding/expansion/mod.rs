@@ -238,13 +238,22 @@ fn every_answer_of_an_import_line_has_its_kind() {
         },
     ];
     let plan = Declarations::ecu_a().build(&[importing(&root, targets)], &[]);
+    // The reader's words are raw text in both languages, behind the one marker (UXR-L1).
+    let unreadable = plan
+        .diagnostics()
+        .iter()
+        .find(|found| found.kind.0 == "import-unreadable")
+        .unwrap();
     assert_eq!(
-        plan.diagnostics()
-            .iter()
-            .find(|found| found.kind.0 == "import-unreadable")
-            .unwrap()
-            .message,
-        "들여올 파일을 읽지 못했다: locked.hbt: denied"
+        unreadable.message_in(hbs_schema::language::Language::Korean),
+        "들여올 파일을 읽지 못했다: locked.hbt: 원문: denied"
+    );
+    assert!(
+        unreadable
+            .message_in(hbs_schema::language::Language::English)
+            .ends_with(": locked.hbt: raw text: denied"),
+        "{}",
+        unreadable.message
     );
     assert_eq!(
         binding_of(&plan, &root.document),
