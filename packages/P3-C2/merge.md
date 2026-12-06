@@ -8,3 +8,5 @@
 ## 판정 (주도 세션)
 
 - 합치기 cb0b670a 받아들임. P3-N1의 시험 둘(`crates/hbs_plan/tests/session_plan/`, `crates/hbs_script/tests/session_forms/`)이 J207 앞의 fixture 결함을 허용하던 것은 J207이 예상한 일이다(P3-N2에 넘길 예정이던 「시험 예외 줄 삭제」). 이 꾸러미의 범위에 두 경로를 더했다. 시험의 기대값만 고친 fixture에 맞추고(허용 줄과 그 주석을 지우고, 줄 번호와 노드 id를 고침), 제품 코드는 고치지 않는다. 핵심 gate PASS 뒤 보고.
+
+- 끝 8c04b3cc: 두 시험의 기대값만 고침(제품 코드 없음), main 사본 핵심 gate PASS. 수정 회차 1(211a4cdb, fea645f3)은 주도 세션이 보고의 항목별 답(F1~F9, 계약 10~14)을 읽음. 병합한다.
