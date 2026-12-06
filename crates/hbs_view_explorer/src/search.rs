@@ -225,7 +225,7 @@ fn build_rows(
                 format!(
                     "{} · {}",
                     read_words(language, file.source),
-                    hbs_ui::ui_format!(language, "{count} lines", "{count}줄")
+                    hbs_ui::ui_format!(language, "Lines: {count}", "{count}줄")
                 )
                 .into(),
             ),
@@ -273,7 +273,7 @@ fn head_of(report: &SearchReport, freshness: Option<Freshness>, language: UiLang
     let files = report.files.len();
     let counts = hbs_ui::ui_format!(
         language,
-        "{lines} lines · {files} files",
+        "Lines: {lines} · Files: {files}",
         "{lines}줄 · 파일 {files}개"
     );
     let fresh = match freshness {
@@ -295,21 +295,21 @@ fn notes_of(report: &SearchReport, language: UiLanguage) -> Vec<String> {
     if not_read > 0 {
         notes.push(hbs_ui::ui_format!(
             language,
-            "{not_read} files not read (too large, not UTF-8 or unreadable): not counted as no match",
+            "Files not read (too large, not UTF-8 or unreadable): {not_read}, not counted as no match",
             "읽지 못한 파일 {not_read}개(너무 큼, UTF-8이 아님, 읽기 실패): 일치 없음으로 세지 않음"
         ));
     }
     if not_bound > 0 {
         notes.push(hbs_ui::ui_format!(
             language,
-            "{not_bound} files not bound: not counted as no use",
+            "Files not bound: {not_bound}, not counted as no use",
             "결합하지 못한 파일 {not_bound}개: 쓰는 곳 없음으로 세지 않음"
         ));
     }
     if unresolved > 0 {
         notes.push(hbs_ui::ui_format!(
             language,
-            "{unresolved} files with unresolved names: their uses are not all known",
+            "Files with unresolved names: {unresolved}, their uses not all known",
             "풀리지 않은 이름이 있는 파일 {unresolved}개: 쓰는 곳을 다 알지 못함"
         ));
     }
@@ -317,7 +317,7 @@ fn notes_of(report: &SearchReport, language: UiLanguage) -> Vec<String> {
         let (lines, files) = (SEARCH_LINES_MAX, SEARCH_FILES_MAX);
         notes.push(hbs_ui::ui_format!(
             language,
-            "More · up to {lines} lines and {files} files shown",
+            "More · shown up to lines: {lines}, files: {files}",
             "더 있음 · 줄 {lines}개, 파일 {files}개까지 보임"
         ));
     }

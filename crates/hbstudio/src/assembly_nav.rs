@@ -743,7 +743,7 @@ impl Assembly {
         let placeholder = |lang: UiLanguage| {
             hbs_ui::ui_format!(
                 lang,
-                "Ln {line}, Col {column} · {total} lines",
+                "Ln {line}, Col {column} · Lines: {total}",
                 "{line}줄, {column}칸 · 전체 {total}줄"
             )
         };
@@ -751,8 +751,8 @@ impl Assembly {
             finder_id(LINE_FINDER),
             both(placeholder),
             OneLine::bilingual(
-                "Type {line} or {line}:{column}",
-                "{줄}이나 {줄}:{칸}을 적음",
+                "Type a line, or line:column",
+                "줄 번호, 또는 줄:칸을 적음",
             ),
         ) else {
             return;
