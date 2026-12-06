@@ -18,6 +18,7 @@ fn group_header_and_tooltip_reuse_the_saved_input_names() {
         hbs_ui::UiLanguage::English,
         None,
         Default::default(),
+        &crate::ProblemFilter::default(),
     )
     .unwrap();
     let first = rows.row(0).unwrap();

@@ -2,11 +2,13 @@
 //! section (package FX-PRJ).
 #[cfg(test)]
 mod fixtures;
+mod filter;
 mod labels;
 mod project_labels;
 mod project_rows;
 mod rows;
 mod view;
+pub use filter::*;
 pub use labels::*;
 pub use project_labels::*;
 pub use view::*;

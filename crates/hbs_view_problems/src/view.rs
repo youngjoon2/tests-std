@@ -1,5 +1,5 @@
 use crate::{
-    OPEN_DOCUMENTS,
+    FILTER_PLACEHOLDER, OPEN_DOCUMENTS, ProblemFilter, SEVERITIES, filter_line_in,
     project_labels::{
         CHECK_PROJECT, PROJECT_NO_TEST_FILES, left_out_text_in, project_generations_in,
         project_header_in, project_refusal_text_in,
@@ -14,13 +14,14 @@ use gpui::{
 use hbs_schema::Severity;
 use hbs_text::{ByteRange, Revision};
 use hbs_ui::tree::{Tree, TreeEvent, TreeRowFrame};
-use hbs_ui::{UiAppearance, focus_scope};
+use hbs_ui::{InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_scope};
 use hbs_workspace::{
     Analysis, AnalysisEvent, CheckLayer, CheckedText, DocumentAnalysis, DocumentEvent, DocumentId,
     Documents, Freshness, LayerReason, NavLineEvent, NavRequest, NavRequestId, NavTarget,
     Navigator, Now, OpenError, ProjectCheck, ProjectCheckEvent, ProjectCheckPhase,
     ProjectCheckRefusal, ProjectCheckSnapshot,
 };
+use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -164,6 +165,9 @@ pub struct ProjectFrame {
     pub over: Option<(usize, usize)>,
     pub rows_built: Option<usize>,
     pub painted: Vec<TreeRowFrame>,
+    /// How many findings of the report the filter hides; `None` while the filter is off
+    /// (package UXR-FLOW).
+    pub hidden: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,6 +180,10 @@ pub struct ProblemsFrame {
     pub painted: Vec<hbs_ui::tree::TreeRowFrame>,
     /// The project check's section (package FX-PRJ): apart from the open documents' rows.
     pub project: ProjectFrame,
+    /// The filter both scopes' rows are made with (package UXR-FLOW).
+    pub filter: ProblemFilter,
+    /// How many findings of the open documents the filter hides; `None` while it is off.
+    pub hidden: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -220,6 +228,11 @@ pub struct ProblemsView {
     frame: ProblemsFrame,
     /// The project check the section shows and its button asks (package FX-PRJ).
     project: Project,
+    /// The filter's text field and the focus of its severity buttons (package UXR-FLOW).
+    filter_input: Entity<TextInput>,
+    severity_buttons: [FocusHandle; SEVERITIES.len()],
+    /// How many findings of the open documents' rows shown the filter hides.
+    hidden: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -239,6 +252,10 @@ struct Project {
     request: Option<NavRequestId>,
     /// The focus of the header's buttons: the two scopes and the check.
     buttons: [FocusHandle; 3],
+    /// The files whose rows are folded under their header (package UXR-FLOW).
+    collapsed: HashSet<Arc<Path>>,
+    /// How many findings of the rows shown the filter hides.
+    hidden: usize,
 }
 
 pub fn create_problems(
@@ -259,12 +276,19 @@ pub fn create_problems(
             )
         });
         let subscriptions = vec![
-            cx.observe_in(&appearance, window, |v: &mut ProblemsView, a, _, cx| {
+            cx.observe_in(&appearance, window, |v: &mut ProblemsView, a, window, cx| {
                 let lang = a.read(cx).snapshot().language;
                 if lang != v.lang {
                     v.lang = lang;
                     v.tree.update(cx, |t, cx| {
                         t.set_empty_label(lang.label("No open documents", "열린 문서 없음"), cx)
+                    });
+                    let _ = v.filter_input.update(cx, |input, cx| {
+                        input.set_placeholder(
+                            lang.label(FILTER_PLACEHOLDER.0, FILTER_PLACEHOLDER.1),
+                            window,
+                            cx,
+                        )
                     });
                     v.prepare(cx);
                     v.prepare_project(cx);
@@ -301,7 +325,22 @@ pub fn create_problems(
             notice: None,
             request: None,
             buttons: [(); 3].map(|()| hbs_ui::focus_handle(tab_index, cx)),
+            collapsed: HashSet::new(),
+            hidden: 0,
         };
+        let filter_input = cx.new(|cx| {
+            TextInput::new(appearance.clone(), InputTextStyle::Ui, tab_index, window, cx)
+        });
+        // The placeholder is one line of the kit's words: it is never refused.
+        let _ = filter_input.update(cx, |input, cx| {
+            input.set_placeholder(
+                lang.label(FILTER_PLACEHOLDER.0, FILTER_PLACEHOLDER.1),
+                window,
+                cx,
+            )
+        });
+        let mut subscriptions = subscriptions;
+        subscriptions.push(cx.subscribe_in(&filter_input, window, ProblemsView::filter_event));
         let inputs = services
             .documents
             .read(cx)
@@ -352,9 +391,15 @@ pub fn create_problems(
                     over: None,
                     rows_built: None,
                     painted: Vec::new(),
+                    hidden: None,
                 },
+                filter: ProblemFilter::default(),
+                hidden: None,
             },
             project,
+            filter_input,
+            severity_buttons: [(); SEVERITIES.len()].map(|()| hbs_ui::focus_handle(tab_index, cx)),
+            hidden: 0,
             _subscriptions: subscriptions,
         };
         view.prepare(cx);
@@ -380,7 +425,54 @@ impl ProblemsView {
         }
         frame.message_icon = self.message_kind.map(|kind| message_style(kind).0);
         frame.project = self.project_frame(cx);
+        frame.hidden = frame.filter.is_on().then_some(self.hidden);
         frame
+    }
+
+    /// The filter the rows of both scopes are made with (package UXR-FLOW).
+    pub fn filter(&self) -> &ProblemFilter {
+        &self.frame.filter
+    }
+
+    /// Keeps only the findings whose message or kind holds `text`, letter for letter; empty
+    /// keeps them all. The field shows `text`.
+    pub fn set_filter_text(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), hbs_ui::InputError> {
+        self.filter_input
+            .update(cx, |input, cx| input.set_value(text, window, cx))?;
+        // The field's `Changed` applies it; set again for a field that held it already.
+        self.apply_filter(self.frame.filter.with_text(text), cx);
+        Ok(())
+    }
+
+    /// Shows or hides the findings of the severity at `index` of [`SEVERITIES`].
+    pub fn set_severity_shown(&mut self, index: usize, shown: bool, cx: &mut Context<Self>) {
+        self.apply_filter(self.frame.filter.with_shown(index, shown), cx);
+    }
+
+    fn apply_filter(&mut self, filter: ProblemFilter, cx: &mut Context<Self>) {
+        if filter == self.frame.filter {
+            return;
+        }
+        self.frame.filter = filter;
+        self.prepare(cx);
+        self.prepare_project(cx);
+    }
+
+    fn filter_event(
+        &mut self,
+        _: &Entity<TextInput>,
+        event: &TextInputEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let TextInputEvent::Changed(value) = event {
+            self.apply_filter(self.frame.filter.with_text(value), cx);
+        }
     }
 
     /// The scope the panel shows (package FX-PRJ).
@@ -439,6 +531,7 @@ impl ProblemsView {
             over: report.filter(|r| r.left > 0).map(|r| (r.limit, r.left)),
             rows_built: Some(painted.constructed),
             painted: painted.rows,
+            hidden: self.frame.filter.is_on().then_some(self.project.hidden),
         }
     }
 
@@ -539,6 +632,17 @@ impl ProblemsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let TreeEvent::ToggleRequested { id, expand } = event
+            && let Some(path) = self.project.rows.file_header(id)
+        {
+            if *expand {
+                self.project.collapsed.remove(&path);
+            } else {
+                self.project.collapsed.insert(path);
+            }
+            self.prepare_project(cx);
+            return;
+        }
         if let TreeEvent::Activated { id } = event
             && let Some((file, row)) = self.project.rows.finding(id)
             && let Err(e) = self.go_to_project(file, row, cx)
@@ -575,8 +679,12 @@ impl ProblemsView {
         let generation = self.project.generation;
         let lang = self.lang;
         let snapshot = self.project.snapshot.clone();
+        let collapsed = self.project.collapsed.clone();
+        let filter = self.frame.filter.clone();
         cx.notify();
-        let task = cx.background_spawn(async move { ProjectRows::new(&snapshot, lang) });
+        let task = cx.background_spawn(async move {
+            ProjectRows::new(&snapshot, lang, collapsed, &filter)
+        });
         cx.spawn(async move |view, cx| {
             let prepared = task.await;
             view.update(cx, |view, cx| {
@@ -593,6 +701,7 @@ impl ProblemsView {
                     }
                 };
                 let rows = Rc::new(rows);
+                view.project.hidden = rows.hidden;
                 view.project.files = reported.then(|| rows.files.clone());
                 view.project.tree.update(cx, |tree, cx| {
                     tree.set_empty_label(
@@ -696,7 +805,10 @@ impl ProblemsView {
         let inputs = self.inputs.clone();
         let root = self.services.analysis.read(cx).project_root(cx);
         let collapsed = self.collapsed.clone();
-        let task = cx.background_spawn(async move { Rows::new(&inputs, lang, root, collapsed) });
+        let filter = self.frame.filter.clone();
+        let task = cx.background_spawn(async move {
+            Rows::new(&inputs, lang, root, collapsed, &filter)
+        });
         cx.spawn(async move |view, cx| {
             let prepared = task.await;
             view.update(cx, |view, cx| {
@@ -711,6 +823,7 @@ impl ProblemsView {
                         let old_rows = view.rows.clone();
                         view.tree
                             .update(cx, |tree, cx| tree.set_source(rows.clone(), cx));
+                        view.hidden = rows.hidden;
                         view.rows = rows;
                         let retired = Rc::try_unwrap(old_rows).ok();
                         cx.background_spawn(async move { drop((old_files, retired)) })
@@ -722,6 +835,7 @@ impl ProblemsView {
                         let text = reason.label(view.lang);
                         view.set_message(MessageKind::Refusal, text);
                         view.frame.files = None;
+                        view.hidden = 0;
                         view.rows = Rc::new(Rows::default());
                         view.tree
                             .update(cx, |tree, cx| tree.set_source(view.rows.clone(), cx));
@@ -958,11 +1072,67 @@ impl ProblemsView {
             .child(check_button)
     }
 }
+impl ProblemsView {
+    /// The filter's row (package UXR-FLOW): the text field, then one button per severity that
+    /// shows or hides its findings; and while the filter is on, the line that says so with the
+    /// number of findings it hides in the scope shown.
+    fn filter_bar(&self, cx: &Context<Self>) -> gpui::Div {
+        let style = self.appearance.read(cx).snapshot();
+        let lang = style.language;
+        let filter = &self.frame.filter;
+        let mut severities = style.segment_group();
+        for (index, focus) in self.severity_buttons.iter().enumerate() {
+            let shown = filter.shows(index);
+            let this = cx.weak_entity();
+            severities = severities.child(
+                hbs_ui::Button::new(
+                    SharedString::from(format!("problems-severity-{index}")),
+                    crate::labels::severity_name(index, lang),
+                    focus,
+                    self.appearance.clone(),
+                )
+                .kind(hbs_ui::ButtonKind::Segment)
+                .selected(shown)
+                .on_activate(move |_, cx| {
+                    let _ = this.update(cx, |view, cx| view.set_severity_shown(index, !shown, cx));
+                }),
+            );
+        }
+        let hidden = match self.frame.scope {
+            ProblemsScope::OpenDocuments => self.hidden,
+            ProblemsScope::Project => self.project.hidden,
+        };
+        div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .child(
+                style.panel_inset().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                        .child(div().flex_1().min_w_0().child(self.filter_input.clone()))
+                        .child(severities),
+                ),
+            )
+            .when(filter.is_on(), |el| {
+                el.child(
+                    style
+                        .status_line()
+                        .debug_selector(|| "problems-filter-line".into())
+                        .child(filter_line_in(lang, hidden)),
+                )
+            })
+    }
+}
+
 impl Render for ProblemsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let lang = style.language;
         let scope = self.frame.scope;
+        let filter_bar = self.filter_bar(cx);
         let status = |label: SharedString, kind: MessageKind| {
             let (icon, tone) = message_style(kind);
             hbs_ui::StatusLabel::new(label, icon, tone, self.appearance.clone()).ok()
@@ -1023,6 +1193,7 @@ impl Render for ProblemsView {
                         .child(self.toolbar(cx)),
                 )
             })
+            .child(filter_bar)
             .child(body)
     }
 }

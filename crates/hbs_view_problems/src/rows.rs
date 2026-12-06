@@ -248,6 +248,15 @@ pub(crate) fn layer_icon(record: &LayerRecord) -> Option<Icon> {
     }
 }
 
+/// The place of `severity` in [`SEVERITIES`]; past the end for one this version does not know,
+/// which only a filter that shows every severity keeps.
+pub(crate) fn severity_index(severity: hbs_schema::Severity) -> usize {
+    SEVERITIES
+        .iter()
+        .position(|(known, _, _)| *known == severity)
+        .unwrap_or(SEVERITIES.len())
+}
+
 /// What a finding's row shows.
 pub(crate) struct FindingRow<'a> {
     pub severity: hbs_schema::Severity,
@@ -359,6 +368,8 @@ pub(crate) struct Rows {
     kinds: Arc<[Kind]>,
     ids: Arc<[SharedString]>,
     positions: Arc<std::collections::HashMap<String, usize>>,
+    /// How many findings the filter hides, in every file, folded or not (package UXR-FLOW).
+    pub hidden: usize,
 }
 #[derive(Clone)]
 struct FileHeader {
@@ -397,6 +408,7 @@ impl Rows {
         lang: hbs_ui::UiLanguage,
         root: Option<Arc<Path>>,
         collapsed: std::collections::HashSet<DocumentId>,
+        filter: &crate::ProblemFilter,
     ) -> Result<Self, ProblemsError> {
         let mut files = inputs
             .iter()
@@ -407,10 +419,16 @@ impl Rows {
         let mut kinds = Vec::with_capacity(total);
         let mut ids = Vec::with_capacity(total);
         let mut repeated = std::collections::HashMap::<String, usize>::new();
+        let mut hidden = 0;
         for (index, file) in files.iter().enumerate() {
             let header = kinds.len();
             kinds.push(Kind::Header { file: index });
             ids.push(SharedString::from(format!("{:?}:header:0", file.document)));
+            hidden += file
+                .rows
+                .iter()
+                .filter(|row| !filter.keeps(severity_index(row.severity), &row.message, &row.kind))
+                .count();
             if collapsed.contains(&file.document) {
                 continue;
             }
@@ -430,11 +448,6 @@ impl Rows {
                     if row.layer != *check {
                         continue;
                     }
-                    kinds.push(Kind::Finding {
-                        file: index,
-                        row: at,
-                        layer: summary,
-                    });
                     let key = format!(
                         "{:?}:{:?}:{}:{}:{}",
                         file.document,
@@ -444,8 +457,17 @@ impl Rows {
                         row.column
                     );
                     let ordinal = repeated.entry(key.clone()).or_default();
-                    ids.push(SharedString::from(format!("{key}:{ordinal}")));
+                    let id = SharedString::from(format!("{key}:{ordinal}"));
                     *ordinal += 1;
+                    if !filter.keeps(severity_index(row.severity), &row.message, &row.kind) {
+                        continue;
+                    }
+                    kinds.push(Kind::Finding {
+                        file: index,
+                        row: at,
+                        layer: summary,
+                    });
+                    ids.push(id);
                 }
             }
         }
@@ -465,6 +487,7 @@ impl Rows {
             kinds: kinds.into(),
             ids: ids.into(),
             positions: Arc::new(positions),
+            hidden,
         })
     }
     pub fn file_header(&self, id: &str) -> Option<DocumentId> {
