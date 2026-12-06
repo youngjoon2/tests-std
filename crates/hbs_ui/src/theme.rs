@@ -77,6 +77,10 @@ tokens! {
     EditorLineNumber, "editor.line_number", 0x4e5a5fff, 0xb4b4bbff;
     EditorActiveLineNumber, "editor.active_line_number", 0xd0d4daff, 0x44454bff;
     EditorHoverLineNumber, "editor.hover_line_number", 0xacb0b4ff, 0x61616bff;
+    // Not in the One theme: the values of `border.variant` and `border` (`ux.md` 9
+    // 「들여쓰기 안내선의 토큰」, contract change UXR-C2; package UXR-NAV).
+    EditorIndentGuide, "editor.indent_guide", 0x363c46ff, 0xdfdfe0ff;
+    EditorIndentGuideActive, "editor.indent_guide_active", 0x464b57ff, 0xc9c9caff;
     ElementBackground, "element.background", 0x2e343eff, 0xebebecff;
     ElementHover, "element.hover", 0x363c46ff, 0xdfdfe0ff;
     ElementActive, "element.active", 0x454a56ff, 0xcacacaff;
@@ -332,7 +336,8 @@ mod tests {
                 "토큰"
                 | "panel.focused_border, pane.focused_border"
                 | "version_control.conflict_marker.ours / theirs"
-                | "editor.indent_guide(_active), pane_group.border, debugger.accent, editor.debugger_active_line.background" =>
+                | "editor.indent_guide(_active), pane_group.border, debugger.accent, editor.debugger_active_line.background"
+                | "pane_group.border, debugger.accent, editor.debugger_active_line.background" =>
                 {
                     continue;
                 }
@@ -436,13 +441,37 @@ mod tests {
         assert!(expected.is_empty());
     }
 
+    /// The tokens the One theme has no value for, whose values `ux.md` 9 chose from other
+    /// tokens of the same theme (package UXR-NAV: the indent guides, `border.variant` and
+    /// `border`).
+    const NOT_IN_ONE: [Token; 2] = [Token::EditorIndentGuide, Token::EditorIndentGuideActive];
+
     // The reference's table is the source the `ux.md` table copies: every colour equals it
-    // too, the six syntax colours included.
+    // too, the six syntax colours included, but the two the One theme does not have, which the
+    // reference does not list.
     #[test]
     fn every_color_matches_the_reference_table_too_and_it_holds_the_six_syntax_colors() {
         let mut expected = decode(reference_table());
-        assert_eq!(expected.len(), Token::ALL.len());
+        assert_eq!(expected.len() + NOT_IN_ONE.len(), Token::ALL.len());
+        assert_eq!(
+            [Theme::Dark.color(NOT_IN_ONE[0]), Theme::Dark.color(NOT_IN_ONE[1])],
+            [
+                Theme::Dark.color(Token::BorderVariant),
+                Theme::Dark.color(Token::Border)
+            ]
+        );
+        assert_eq!(
+            [Theme::Light.color(NOT_IN_ONE[0]), Theme::Light.color(NOT_IN_ONE[1])],
+            [
+                Theme::Light.color(Token::BorderVariant),
+                Theme::Light.color(Token::Border)
+            ]
+        );
         for &token in Token::ALL {
+            if NOT_IN_ONE.contains(&token) {
+                assert!(!expected.contains_key(token.name()), "{}", token.name());
+                continue;
+            }
             let [dark, light] = expected
                 .remove(token.name())
                 .unwrap_or_else(|| panic!("{}", token.name()));

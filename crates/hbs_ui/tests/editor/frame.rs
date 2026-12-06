@@ -951,3 +951,83 @@ fn the_stale_and_refused_edits_are_said_in_plain_words() {
         "The document did not take the edit"
     );
 }
+
+/// Package UXR-NAV (`ux.md` 4.6 「들여쓰기 안내선」): a guide 1 DIP wide at each multiple of the
+/// indent width below a row's indent, a blank row joining the guides around it, the caret's
+/// block in `editor.indent_guide_active` and the other guides in `editor.indent_guide`, each at
+/// the x of its column; a press where a guide is drawn still places the caret by the glyphs.
+/// Catches a guide at the row's own indent, a blank row breaking the block, the outer guide made
+/// active, a guide that moves the text or takes a press.
+#[gpui::test]
+fn indent_guides_follow_the_indent_and_the_caret_block(cx: &mut TestAppContext) {
+    let text = PlainText::new(
+        false,
+        &[
+            ("test A", "\n"),
+            ("    x", "\n"),
+            ("        y", "\n"),
+            ("", "\n"),
+            ("        z", "\n"),
+            ("    w", "\n"),
+            ("b", ""),
+        ],
+    );
+    let mut editor = Editor::new(cx, text, &[]);
+    // The caret on `y` (row 2, indent 8, width 4): the block of the guide at column 4.
+    let at = editor
+        .harness
+        .read(|widget, _| widget.source().line(2).unwrap().start + 8);
+    editor.select(Selection { anchor: at, head: at });
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    let guides: Vec<(usize, usize, bool)> = shown
+        .guides
+        .iter()
+        .map(|guide| (guide.row, guide.column, guide.active))
+        .collect();
+    assert_eq!(
+        guides,
+        [
+            (1, 0, false),
+            (2, 0, false),
+            (2, 4, true),
+            (3, 0, false),
+            (3, 4, true),
+            (4, 0, false),
+            (4, 4, true),
+            (5, 0, false),
+        ]
+    );
+    let text = shown.text.unwrap();
+    let left = text.left() - shown.scroll.x;
+    // The default appearance is One Dark.
+    let (dark, light) = (
+        hbs_ui::theme::Theme::Dark.color(Token::EditorIndentGuideActive),
+        hbs_ui::theme::Theme::Dark.color(Token::EditorIndentGuide),
+    );
+    for guide in &shown.guides {
+        assert_eq!(guide.bounds.size.width, px(1.));
+        assert_eq!(guide.bounds.size.height, px(ROW));
+        let x = left + px(ADVANCE * guide.column as f32);
+        assert!((f32::from(guide.bounds.left()) - f32::from(x)).abs() < 0.01, "{guide:?}");
+        let color = if guide.active { dark } else { light };
+        let painted_here = editor
+            .harness
+            .cx
+            .update(|window, _| painted(window, guide.bounds, color));
+        assert!(painted_here, "{guide:?}");
+    }
+    // A press on the guide of row 4 at column 4 puts the caret between the glyphs there.
+    let guide = shown.guides.iter().find(|guide| guide.row == 4 && guide.column == 4).unwrap();
+    editor
+        .harness
+        .cx
+        .simulate_click(guide.bounds.center(), Modifiers::none());
+    editor.harness.draw();
+    assert_eq!(head_row(&mut editor), 4);
+    // The caret on `b` (indent 0): no guide is active.
+    let end = editor.harness.read(|widget, _| widget.source().len());
+    editor.select(Selection { anchor: end, head: end });
+    editor.harness.draw();
+    assert!(frame(&mut editor).guides.iter().all(|guide| !guide.active));
+}

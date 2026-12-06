@@ -17,6 +17,8 @@ mod completion;
 mod context_menu;
 mod decorations;
 mod element;
+// The indent guides (package UXR-NAV, `ux.md` 4.6).
+mod guides;
 mod held;
 mod input;
 mod key_actions;
@@ -62,6 +64,7 @@ pub use context_menu::{
     CONTEXT_NO_CLIPBOARD_TEXT, CONTEXT_NO_SELECTION, CONTEXT_PASTE, CONTEXT_SELECT_ALL,
     ClipboardRefusal, ContextItem,
 };
+pub use guides::GUIDE_SCAN_ROWS;
 pub use decorations::{
     DECORATION_PENDING_EDITS_MAX, DECORATION_SPANS_MAX, Decorations, MARK_MESSAGE_LINES_MAX, Mark,
     MarkSegment, MarkStyle, TokenKind, TokenSpan,
@@ -771,6 +774,17 @@ pub struct EditorRowFrame {
     pub active: bool,
 }
 
+/// One painted indent guide (package UXR-NAV, `ux.md` 4.6 「들여쓰기 안내선」): its row, its
+/// column (in columns of the code font's space) and whether it is the guide of the caret's
+/// block, drawn in `editor.indent_guide_active`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorGuideFrame {
+    pub row: usize,
+    pub column: usize,
+    pub bounds: Bounds<Pixels>,
+    pub active: bool,
+}
+
 /// One painted match.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorMatchFrame {
@@ -869,6 +883,8 @@ pub struct EditorFrame {
     pub composition: Vec<Bounds<Pixels>>,
     /// The matches painted in this frame, not all matches.
     pub matches: Vec<EditorMatchFrame>,
+    /// The indent guides painted in this frame (the painted rows only).
+    pub guides: Vec<EditorGuideFrame>,
     pub focused: bool,
     /// Contract 28: the token spans painted in this frame, with the theme token each was
     /// painted in (the painted rows only).

@@ -1462,7 +1462,8 @@ Zed Agent Panel의 외부 에이전트 화면을 따른다(참고서 §4). 에�
 | syntax.number | #bf956a (278) | #ad6e25 (695) |
 | syntax.string | #a1c181 (348) | #649f57 (765) |
 | syntax.comment | #5d636f (203) | #a2a3a7 (620) |
-| editor.indent_guide(_active), pane_group.border, debugger.accent, editor.debugger_active_line.background | 없음 | 없음 |
+| editor.indent_guide / indent_guide_active | #363c46 / #464b57 (One에 없음: `border.variant`, `border`의 값) | #dfdfe0 / #c9c9ca (같은 까닭) |
+| pane_group.border, debugger.accent, editor.debugger_active_line.background | 없음 | 없음 |
 
 **토큰 대응** [출발점] 어느 토큰을 어느 화면 요소에 쓰는지는 아래와 같다. 토큰의 용도는 Zed 테마 schema의 설명을 따른다(참고서 §2.4).
 
