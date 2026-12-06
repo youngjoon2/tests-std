@@ -36,7 +36,8 @@ pub use document_tab::{
 };
 pub use finder::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
-    FinderItem, FinderSpec, finder_more_reason,
+    FinderItem, FinderPosition, FinderQuery, FinderSpec, finder_more_reason, line_query,
+    position_in, split_position,
 };
 pub use key_table::{KeyTable, KeyWait, gpui_sequence};
 pub use keymap::{

@@ -956,3 +956,164 @@ fn a_refused_query_of_the_finder_is_a_notice(cx: &mut TestAppContext) {
     assert_eq!(query(&mut h, &picker), "");
     assert_eq!(content(&mut h, &picker), PickerContent::Items);
 }
+
+// --- package UXR-NAV: `이름:줄` and 「줄로 가기」 ---------------------------------------------
+
+/// `split_position` and `line_query` (`ux.md` 2.1.2 「`이름:줄`」, 4.9 「줄로 가기」): the last
+/// `:` followed by a decimal number from 1 is a place; anything else is the name whole. Catches
+/// a zero, a sign or a word taken as a line, and a name cut at a `:` that names no place.
+#[test]
+fn a_place_is_a_decimal_number_from_one_after_the_last_colon() {
+    use hbs_shell::{FinderPosition, line_query, split_position};
+    let at = |line, column| Some(FinderPosition { line, column });
+    assert_eq!(split_position("boot.hbt:12"), ("boot.hbt", at(12, None)));
+    assert_eq!(split_position("boot.hbt:12:3"), ("boot.hbt", at(12, Some(3))));
+    assert_eq!(split_position("a:b:12"), ("a:b", at(12, None)));
+    assert_eq!(split_position("boot.hbt:0"), ("boot.hbt:0", None));
+    assert_eq!(split_position("boot.hbt:x"), ("boot.hbt:x", None));
+    assert_eq!(split_position("boot.hbt:+4"), ("boot.hbt:+4", None));
+    assert_eq!(split_position("boot.hbt"), ("boot.hbt", None));
+    assert_eq!(line_query("7"), at(7, None));
+    assert_eq!(line_query("7:2"), at(7, Some(2)));
+    assert_eq!(line_query("0"), None);
+    assert_eq!(line_query("7:"), None);
+    assert_eq!(line_query("seven"), None);
+    assert_eq!(line_query(" 7"), None);
+}
+
+/// A finder whose query says `이름:줄` matches the name part only and reports the place with
+/// the chosen item (`ConfirmedAt`); without a place the choice is `Confirmed`. Catches the
+/// whole query matched against the names (no row for `boot.hbt:12`), a place lost.
+#[gpui::test]
+fn a_name_and_line_query_matches_the_name_and_reports_the_place(cx: &mut TestAppContext) {
+    use hbs_shell::{FinderPosition, FinderQuery};
+    let mut h = ShellHarness::new(cx, None, |_, _| {});
+    let a: Doc = open(&mut h, "doc-a", "가.hbt", false);
+    let seen = Seen::<FinderEvent>::new(&mut h, &a.focus);
+    let items = vec![item("a", "alpha.hbt", None), item("b", "boot.hbt", Some("tests"))];
+    let open_with = |h: &mut ShellHarness| {
+        assert_eq!(
+            h.update(|shell, window, cx| shell.open_finder_with(
+                spec("test.finder", items.clone()),
+                FinderQuery::NamesAt,
+                window,
+                cx
+            )),
+            Ok(())
+        );
+        h.draw();
+    };
+    open_with(&mut h);
+    type_text(&mut h, "boot.hbt:12:3");
+    let picker = finder(&mut h);
+    assert_eq!(content(&mut h, &picker), PickerContent::Items);
+    assert_eq!(active(&mut h, &picker), Some(0));
+    assert!(!h.key("enter"));
+    assert_eq!(
+        seen.take(),
+        [(
+            FinderEvent::ConfirmedAt {
+                finder: finder_id("test.finder"),
+                item: "b".into(),
+                at: FinderPosition {
+                    line: 12,
+                    column: Some(3)
+                },
+            },
+            None,
+            true
+        )]
+    );
+    open_with(&mut h);
+    type_text(&mut h, "alpha");
+    assert!(!h.key("enter"));
+    assert_eq!(
+        seen.take(),
+        [(
+            FinderEvent::Confirmed {
+                finder: finder_id("test.finder"),
+                item: "a".into(),
+            },
+            None,
+            true
+        )]
+    );
+}
+
+/// 「줄로 가기」: a place the text has is one row that `enter` chooses with the place; a line or
+/// a column the text does not have, and a query that is no place, is one row that cannot be
+/// chosen (the reason `가려는 자리가 글에 없음`), and `enter` does nothing; `escape` closes it
+/// with nothing chosen. Catches a place cut to the last line, a column past the line's end
+/// accepted, a word taken as line 1.
+#[gpui::test]
+fn go_to_line_offers_only_a_place_the_text_has(cx: &mut TestAppContext) {
+    use hbs_shell::{FinderPosition, FinderQuery};
+    let mut h = ShellHarness::new(cx, None, |_, _| {});
+    let a: Doc = open(&mut h, "doc-a", "가.hbt", false);
+    let seen = Seen::<FinderEvent>::new(&mut h, &a.focus);
+    // Three lines of 4, 0 and 10 scalars.
+    let lines: Arc<[u32]> = Arc::from([4, 0, 10]);
+    let open_lines = |h: &mut ShellHarness| {
+        assert_eq!(
+            h.update(|shell, window, cx| shell.open_finder_with(
+                spec("test.line", Vec::new()),
+                FinderQuery::Lines(lines.clone()),
+                window,
+                cx
+            )),
+            Ok(())
+        );
+        h.draw();
+        finder(h)
+    };
+    for refused in ["4", "2:2", "1:6", "x", "0", "3:0"] {
+        let picker = open_lines(&mut h);
+        type_text(&mut h, refused);
+        assert_eq!(listed(&mut h, &picker), [(0, true)], "{refused}");
+        assert_eq!(active(&mut h, &picker), None, "{refused}");
+        assert!(!h.key("enter"));
+        assert_eq!(seen.take(), [], "{refused}");
+        assert!(!h.key("escape"));
+        assert!(matches!(
+            seen.take().as_slice(),
+            [(FinderEvent::Dismissed { .. }, None, true)]
+        ));
+    }
+    let picker = open_lines(&mut h);
+    type_text(&mut h, "3:11");
+    assert_eq!(listed(&mut h, &picker), [(0, false)]);
+    assert!(!h.key("enter"));
+    assert_eq!(
+        seen.take(),
+        [(
+            FinderEvent::ConfirmedAt {
+                finder: finder_id("test.line"),
+                item: "shell.finder.line".into(),
+                at: FinderPosition {
+                    line: 3,
+                    column: Some(11)
+                },
+            },
+            None,
+            true
+        )]
+    );
+    let picker = open_lines(&mut h);
+    type_text(&mut h, "2");
+    assert_eq!(listed(&mut h, &picker), [(0, false)]);
+    assert!(!h.key("enter"));
+    assert!(matches!(
+        seen.take().as_slice(),
+        [(
+            FinderEvent::ConfirmedAt {
+                at: FinderPosition {
+                    line: 2,
+                    column: None
+                },
+                ..
+            },
+            None,
+            true
+        )]
+    ));
+}
