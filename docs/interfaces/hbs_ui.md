@@ -68,16 +68,20 @@ focus_scope("root", &root_focus, style)
 필드는 비공개이며 보정하지 않는다. 기본은 `UI_DEFAULT=14`, `CONTENT_DEFAULT=15`다.
 `UiMetrics`도 비공개 필드만 가지며 두 `FontSize`로 만든다. 1rem은 UI 글꼴 px다. `title_size`는 1rem, `ui_font_size`(본문)는 0.875rem, `secondary_size`는 0.78rem이다. 내용 글꼴 크기는 별도로 고른다.
 
-| 치수 | rem 또는 DIP | 기본 14px |
-|---|---:|---:|
-| 일반 버튼 / 나뉜 고르기 높이 | 1.7rem / 1.55rem | 23.8 / 21.7 DIP |
-| 탭·목록 행 높이 | 2rem | 28 DIP |
-| 트리 행 높이 | 1.6rem(올림) | 23 DIP |
-| 슬롯 행 높이(`slot_row_height`, 단계 보기의 Rows. 꾸러미 FU3-KIT) | 1.9rem | 26.6 DIP |
-| 아이콘 | 1rem | 14 DIP |
-| 좌우 여백 | 0.5rem | 7 DIP |
-| 간격 | 0.25rem | 3.5 DIP |
-| 분할 표적 폭·키보드 한 걸음 | 0.5rem | 7 DIP |
+치수는 꾸러미 UXR-VIS의 이름 붙은 단계다(아래 「꾸러미 UXR-VIS: 시각 체계」). 단계는 UI 14의 값을 UI 크기에 비례시켜 정수 DIP로 반올림한다.
+
+| 치수 | 단계 | 기본 14px |
+|---|---|---:|
+| 버튼, 입력란, 나뉜 고르기의 무리, 트리·메뉴·팔레트 행, 상태 표시줄 | `Height::Control` | 24 DIP |
+| 탭, 패널 머리, 편집기 도구 줄, 구역 머리, 목록·표·슬롯 행 | `Height::Bar` | 28 DIP |
+| 제목 표시줄, 구역의 키·값 행, 레인 행, 대화상자 머리, 팔레트 찾기 줄 | `Height::Wide` | 32 DIP |
+| 상태 표시줄의 항목 | `Height::Compact` | 20 DIP |
+| 아이콘 단추와 제목 옆의 아이콘 / 글 옆의 아이콘 | `IconSize::Regular` / `Small` | 14 / 12 DIP |
+| 간격 다섯(`Space`) | Hair, Tight, Gap, Inset, Wide | 2, 4, 8, 12, 16 DIP |
+| 영역의 시작선(`start_line`) | `Space::Inset` | 12 DIP |
+| 글 단추의 좌우 안쪽 여백(`button_padding`, 견본 `.b`) | 0.75rem | 10.5 DIP |
+| 키 칸 폭(`KeyWidth`) | Short, Narrow, Wide | 64, 88, 128 DIP |
+| 분할 표적 폭 / 키보드 한 걸음 | `Space::Gap` / 0.5rem | 8 / 7 DIP |
 | 탭의 최대 폭 | 10rem | 140 DIP |
 | 메뉴 폭 | 16rem | 224 DIP |
 | 툴팁 최대 폭 | 24rem | 336 DIP |
@@ -89,9 +93,9 @@ focus_scope("root", &root_focus, style)
 그 두 반경(0.25rem, 0.125rem)은 치수가 아니라 `toggle.rs`의 비공개 상수다(ADR 0050, 아래 「꾸러미
 TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 UI 본문(0.875rem), 메모·개수·키·줄 위치와 열 머리는 보조(0.78rem), 본문의 독립 제목은 1rem을 쓴다. 패널 머리의 대문자 종류 이름은 보조, 뒤의 대상 이름은 본문이다(ADR 0054, J11·J20). 설정 8의 내용 글꼴은 편집기·코드 칸·비교 줄·다이어그램 사슬·CSV 원문과 값·값 칸에 쓴다. `TruncatedLabel`은 본문이 기본이며 `secondary()`와 `code()`로 역할을 고른다. `with_tooltip(raw)`는 표시문이 짧을 때에도 소유자가 준 원문 전부를 툴팁으로 제공한다.
 
-`UiStyle::panel_inset()`은 빈 안내나 필터만 기본 8 DIP씩 감싼다. 트리의 첫 구역은 패널 머리의 아래 선을 함께 쓰고, 보통 행의 이름과 메모 사이는 기본 11 DIP다. `TableHeaderStyle::Data` 표의 머리와 몸에는 같은 열 구분선이 이어지며 `with_right_aligned_header(0)`은 머리 글의 오른쪽 끝을 첫 수치 열과 맞춘다.
+`UiStyle::panel_inset()`은 필터를 영역의 시작선에서 감싼다(좌우 `start_line`, 위아래 `Space::Gap`). 트리의 첫 구역은 패널 머리의 아래 선을 함께 쓰고, 보통 행의 이름과 메모 사이는 기본 11 DIP다. `TableHeaderStyle::Data` 표의 머리와 몸에는 같은 열 구분선이 이어지며 `with_right_aligned_header(0)`은 머리 글의 오른쪽 끝을 첫 수치 열과 맞춘다.
 
-`UiStyle::panel_line()`은 패널 본문 줄의 좌우 10 DIP 여백을 제공한다. `section_row`의 이름 열은 기본 130 DIP이며 `section_row_with_label_width(label, value, px(width))`에서 CSV 상세 90 DIP, 슬롯 상세 64 DIP 같은 폭을 고를 수 있다. 두 방식 모두 좁은 창에서는 가용 폭의 45% 이내로 줄인다. 한편, `code_box`는 내용 글꼴과 1.4배 줄 높이를 쓴다. `TreeSource::row_style`의 `section`은 기본 이름 스타일에서 구역 띠, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. 설명 행과 아이콘 열의 표시 방식은 46.18에 있다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `TreeDetailStyle::Status { icon, tone }`은 오른쪽에 상태 아이콘과 한 줄 판정 칩을 놓고, 좁아지면 글을 줄여도 툴팁에 원문을 보존한다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
+`UiStyle::panel_line()`은 패널 본문 줄을 영역의 시작선에 둔다. `section_row`의 이름 열은 `KeyWidth::Wide`(128 DIP)이며 `section_row_with_label_width(label, value, KeyWidth::Narrow)`처럼 키 칸 폭 셋 가운데 하나를 고른다. 두 방식 모두 좁은 창에서는 가용 폭의 45% 이내로 줄인다. `code_box`는 코드 글꼴을 본문 크기와 1.4배 줄 높이로 그린다(꾸러미 UXR-VIS, 리뷰 L1). `TreeSource::row_style`의 `section`은 기본 이름 스타일에서 구역 띠, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. 설명 행과 아이콘 열의 표시 방식은 46.18에 있다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `TreeDetailStyle::Status { icon, tone }`은 오른쪽에 상태 아이콘과 한 줄 판정 칩을 놓고, 좁아지면 글을 줄여도 툴팁에 원문을 보존한다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
 
 `metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
 
@@ -3337,3 +3341,24 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 ## 꾸러미 KEY-G2: 글 칸이 쥔 키의 공개
 
 `EDIT_KEYS`(24)와 `AREA_EDIT_KEYS`(5)를 공개 상수로 내보낸다(`hbs_ui::{EDIT_KEYS, AREA_EDIT_KEYS}`). 값과 보호는 그대로다. 키 편집기가 `Shell`에 묶인 그 키의 행에 `글 칸 안에서는 그 칸의 키가 앞선다`를 보인다(`hbs_keymap.md` 10절: "그 정보 줄은 KEY-G2가 키트의 목록으로 보인다").
+
+## 꾸러미 UXR-VIS: 시각 체계, 화면 문법, 선택과 포커스
+
+원천은 조율 가지 `packages/UXR/A-layout.md`(리뷰 A)의 L1~L6, L9~L11, L14~L23, L25, L26이다.
+
+- **단계(L3, L6, L15, 리뷰 A 3절).** `metrics::Height`(Compact 20, Control 24, Bar 28, Wide 32), `IconSize`(Small 12, Regular 14), `Space`(Hair 2, Tight 4, Gap 8, Inset 12, Wide 16), `KeyWidth`(Short 64, Narrow 88, Wide 128)는 UI 14의 DIP이고 4 DIP 격자(Hair는 반 칸)다. `UiMetrics::height`, `icon`, `spacing`(`gap`은 `Pixels`), `key_width`가 창의 UI 크기에 비례시켜 정수 DIP로 반올림한다. `Height::at(rem)` 같은 `at`은 같은 값을 rem에서 낸다(셸의 배치 계산). 기존 역할 함수(`button_height`, `tab_height`, `tree_row_height`, `row_height`, `slot_row_height`, `lane_row_height`, `picker_row_height`, `space`, `padding`, `icon_size`, `row_icon_size`)는 모두 단계 하나를 가리키고, 새 역할 `header_height`, `section_row_height`, `title_bar_height`, `status_bar_height`, `status_item_height`, `tree_indent`(Wide), `chevron_slot`(Gap), `row_icon_slot`(Small), `start_line`(Inset)이 더해졌다. `segment_height`는 무리(버튼 높이)의 안쪽이다. 단계에서 벗어난 값은 견본이 rem으로 준 `button_padding`(0.75 rem) 하나다. 시험: `src/metrics.rs`의 `heights_are_four_whole_steps_at_least_four_dip_apart`, `icons_are_two_whole_steps`, `spacing_is_five_steps_of_one_grid`.
+- **뷰와 셸의 리터럴 검사.** `source_check::check_crate(dir, allowed)`는 크레이트의 시험이 아닌 소스에서 `scaled_px(..)`, `rem_pixels(..)`의 인자가 예외 목록의 상수 이름이 아닌 곳, 0이 아닌 수나 목록에 없는 상수 이름의 `px(..)`, gpui의 번호 붙은 스타일(`.p_2()` 같은 것)을 찾고, 쓰이지 않는 예외도 찾는다. 뷰 열여섯, 셸, 조립이 각자의 단위 시험 `dimension_literals`에서 자기 `src`에 돌린다. 시험: `src/source_check.rs`의 `literal_dimensions_are_found_and_names_pass`.
+- **시작선(L2, L25).** 패널 머리의 제목, 패널 탭의 첫 글, 빈 상태, 상태 줄, `panel_line`, `panel_inset`은 영역의 시작선(`start_line`)에 선다. 구역은 `section_stack()`(좌우 `section_margin` = Tight, 사이 Gap) 안에 두면 머리 글·키·코드가 `section_text_inset()`(시작선 − 바깥 틈 − 테) 안쪽, 곧 시작선에 선다. 트리 행은 깊이 0에서 펼침표 칸(`chevron_slot`) 뒤의 아이콘이나 글이 시작선에 서고, 펼침 칸을 두지 않는 목록은 글이 시작선에서 시작한다. 깊이마다 `tree_indent`(16 DIP)를 더한다(L23). 트리의 키보드 포커스 테는 행 위에 겹쳐 그려 자리를 먹지 않는다.
+- **글 크기(L1).** `TruncatedLabel::code()`(옛 `code_label()`을 합쳤다), 트리의 코드 라벨, `code_box`, 입력란은 본문 크기다. `InputTextStyle`은 `Ui` 하나다(옛 `Content`는 없다). 내용 크기는 문서 편집기와 큰 면(다이어그램 사슬, 변경 비교 줄)만 스스로 쓴다. `VirtualList::with_compact_rows()`는 Control 단계이고 내용 글꼴 한 줄이 더 높으면 그만큼이다.
+- **입력란(L6).** 테가 있는 입력란은 버튼 높이(Control)이고 글은 테 안 Gap에서 시작한다. 팔레트 찾기 줄은 그대로 글이 정한다.
+- **빈 상태(L4).** `UiStyle::empty_state(words)`: 흐린 본문 글, 아이콘 없음, 위쪽 시작선(좌우 `start_line`, 위아래 Gap). 다음 동작이 있으면 소유자가 단추 하나를 `.child(..)`로 붙인다. 트리, 목록, 표의 빈 글도 이 꼴이다. 선택자 `empty-state:{글}`.
+- **상태 줄(L9, L10).** `UiStyle::status_line()`: 시작선, 위아래 Tight, 최소 Compact, 보조 크기 흐린 글. 한 자리의 줄은 이것을 쌓는다. 선택자 `status-line`.
+- **구역(L5, L21).** `section`, `section_with_hint`, `section_with_info(heading, info)`(머리 글 뒤 `section_info_gap`에 (i)를 세로 가운데로), `info_mark(id, words, appearance)`, `section_header(heading, hint)`. 가상 목록 안의 구역은 행마다 `section_list_row(content, first, last)`로 감싸 옆선, 첫 행의 윗선, 마지막 행의 아랫선을 그린다.
+- **패널 머리의 도구(L11).** `UiStyle::header_tools()`는 Control 높이의 감기는 줄이고 넘친 줄을 숨긴다: 들지 않는 컨트롤은 통째로 머리를 떠난다. 소유자는 보이는 상태를 먼저, 동작을 뒤에 두고 모든 동작을 패널의 더 보기에도 둔다.
+- **단추(L26, L11).** 글 단추의 좌우 안쪽 여백은 `button_padding`, 나뉜 고르기의 한 칸은 Gap, 상태 항목은 Tight다. `Button::shrink_label()`은 좁은 줄에서 단추의 글을 말줄임으로 줄이게 하고 전체 글은 툴팁에 남긴다.
+- **쉬는 상태(L16).** `StatusTone::Neutral`은 흐린 글 색이다. 강조색은 고른 것과 포커스의 몫이다(ADR 0052 결정 5).
+- **선택과 포커스(L14).** 트리, 목록, 표의 고른 행은 선택 바탕을 늘 그리고, 포커스 선(`border.focused`)은 포커스를 가진 그 부품에서만 그린다. 시험: `src/tree.rs`의 `only_the_focused_tree_draws_the_focus_line_of_its_selection`.
+- **들여쓰기 안내선(L23).** 깊이 d인 행은 조상의 펼침표 아래에 선 d개(`tree-guide-{행}-{단}`, `border.variant`, 1 DIP)를 긋는다. 구역 띠에는 없다. 시험: `deep_rows_draw_one_guide_per_ancestor`.
+- **스크롤 막대(L22).** 잡는 폭 Inset(12), 막대 Gap(8)이고 막대는 잡는 폭의 가운데라 가장자리에서 2 DIP 떨어진다.
+- **탭 묶음의 경계(L18).** 닫을 수 없는 고정 탭 뒤의 첫 문서 탭은 시작에 `border` 색 1 DIP 선(`tab-group-boundary`)을 긋는다. 시험: `tests/tabs/mod.rs`의 `a_line_parts_the_fixed_tabs_from_the_documents`.
+- 시험(그 밖): `src/surface.rs`의 `panel_parts_start_on_the_start_line_at_every_size`, `a_field_and_its_button_share_a_height_and_chrome_code_is_body_size`, `a_section_in_a_list_closes_its_sides_and_its_ends`.

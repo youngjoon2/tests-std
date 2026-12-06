@@ -906,12 +906,10 @@ fn geometry_scales_with_fonts_uses_both_themes_and_opens_above_when_needed() {
                 .input
                 .read_with(&f.cx, |input, _| input.frame().bounds.unwrap());
             assert_eq!(frame.rows[0].bounds.size.height, px(font as f32 * 3.5));
-            assert_eq!(frame.padding, px(font as f32 * 0.5));
+            let padding = px((8. * font as f32 / 14.).round());
+            assert_eq!(frame.padding, padding);
             let label = f.cx.debug_bounds("combo-label-0").unwrap();
-            assert_eq!(
-                label.left() - frame.rows[0].bounds.left(),
-                px(font as f32 * 0.5)
-            );
+            assert_eq!(label.left() - frame.rows[0].bounds.left(), padding);
             assert_eq!(frame.viewport.unwrap().size.height, px(font as f32 * 21.));
             assert_eq!(frame.max_list_height, px(font as f32 * 21.));
             assert_eq!(frame.popup, f.cx.debug_bounds("combo-popup"));

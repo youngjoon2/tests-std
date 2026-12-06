@@ -1,8 +1,9 @@
 use crate::state::{LayoutState, Rect, Region};
 
-// T055/T009 local design dimensions, in UI rem. No external settings are read.
-pub(crate) const TITLE: f32 = hbs_ui::menu::GROUP_MENU_HEIGHT_REM;
-pub(crate) const STATUS: f32 = 1.75;
+// T055/T009 local design dimensions, in UI rem. No external settings are read. The title bar
+// and the status bar are the kit's height steps (package UXR-VIS, review L3).
+pub(crate) const TITLE: hbs_ui::metrics::Height = hbs_ui::metrics::Height::Wide;
+pub(crate) const STATUS: hbs_ui::metrics::Height = hbs_ui::metrics::Height::Control;
 pub(crate) const CENTER_W: f32 = 20.;
 pub(crate) const CENTER_H: f32 = 10.;
 pub(crate) const SIDE_MIN: [f32; 2] = [10., 12.];
@@ -27,8 +28,8 @@ pub struct Layout {
 }
 impl Layout {
     pub(crate) fn calculate(width: f32, height: f32, rem: f32, state: &LayoutState) -> Self {
-        let title_h = (TITLE * rem).min(height.max(0.));
-        let status_h = (STATUS * rem).min((height - title_h).max(0.));
+        let title_h = TITLE.at(rem).min(height.max(0.));
+        let status_h = STATUS.at(rem).min((height - title_h).max(0.));
         let body_h = (height - title_h - status_h).max(0.);
         let mut out = Self {
             title: Rect::new(0., 0., width, title_h),

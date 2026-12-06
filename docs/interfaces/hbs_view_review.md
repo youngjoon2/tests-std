@@ -66,3 +66,8 @@ AI의 가져오기(`import_test`)는 파일을 쓰지 않고, 변환한 `.hbt`�
 - **상태.** 계약(KEY-C). 구현은 KEY-G1. **구현됨**: 선언은 `REVIEW_KEYS`(id, 키, 정책의 철자, 고정, 제목), 묶음 짓기는 `key_binding`이다.
 - 지금의 묶음(`install_keymap`, 문맥 `HbsReview`)은 기본 표의 선언이 된다. 동작 id와 정책([hbs_keymap.md](hbs_keymap.md) 12.1절): `AcceptCurrent` → `review.accept_current`(`alt-y`), `RejectCurrent` → `review.reject_current`(`ctrl-alt-z`), `AcceptAll` → `review.accept_all`(`shift-alt-y`), `RejectAll` → `review.reject_all`(`shift-alt-z`)는 `자유`다: 수락은 프로젝트 파일만 바꾸고, 전원을 넣거나 설정값을 올리는 줄은 다음 실행 전에 실행 전 확인을 거친다. `CancelConfirmation` → `review.cancel_confirmation`(`escape`)은 `키 없음`이고 그 `escape`는 **고정 묶음**이다: 확인에 답하는 키이고 확인의 Escape는 고정이다(J126의 1·2).
 - `install_keymap`은 이 뷰의 선언(`ActionDecl`, `DefaultDecl`)과 gpui 묶음을 짓는 함수로 바뀐다. 등록은 조립의 적용 함수가 한다. 키를 사람이 바꾸어도 수락은 사람의 누름과 키뿐이다: AI 조작에 수락의 도구가 없다(ADR 0045).
+
+## 꾸러미 UXR-VIS: 치수
+
+- 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
+- 변경 비교 줄은 큰 면이라 내용 크기 그대로이고 시작선에서 시작한다. 조각 머리의 자리 글은 시작선 더하기 Wide다.

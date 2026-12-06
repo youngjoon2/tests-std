@@ -328,15 +328,35 @@ impl ProblemRecord {
     }
 }
 
+/// What a row of the open documents' tree is (package UXR-VIS, review L8): a file's header, one
+/// of its three layer summaries under it, or a finding under the summary of its own layer. A
+/// layer's findings keep their source order. A layer with no finding, or `쓸 수 없음(이유)`,
+/// keeps its summary row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Header {
+        file: usize,
+    },
+    Layer {
+        file: usize,
+        layer: usize,
+        header: usize,
+    },
+    Finding {
+        file: usize,
+        row: usize,
+        layer: usize,
+    },
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Rows {
     lang: hbs_ui::UiLanguage,
     pub files: Arc<[FileGroupRecord]>,
     headers: Arc<[FileHeader]>,
     collapsed: std::collections::HashSet<DocumentId>,
-    // A file header, three layer summaries, then its findings in source order.
-    starts: Arc<[usize]>,
-    len: usize,
+    // A file header; then each layer's summary with that layer's findings under it.
+    kinds: Arc<[Kind]>,
     ids: Arc<[SharedString]>,
     positions: Arc<std::collections::HashMap<String, usize>>,
 }
@@ -383,47 +403,50 @@ impl Rows {
             .map(|input| input.group(lang))
             .collect::<Result<Vec<_>, _>>()?;
         files.sort_by(|a, b| a.path.cmp(&b.path));
-        let mut len = 0;
-        let starts = files
-            .iter()
-            .map(|file| {
-                let index = len;
-                len += if collapsed.contains(&file.document) {
-                    1
-                } else {
-                    4 + file.rows.len()
-                };
-                index
-            })
-            .collect();
-        let mut ids = Vec::with_capacity(len);
+        let total: usize = files.iter().map(|file| 4 + file.rows.len()).sum();
+        let mut kinds = Vec::with_capacity(total);
+        let mut ids = Vec::with_capacity(total);
         let mut repeated = std::collections::HashMap::<String, usize>::new();
-        for file in &files {
-            for offset in 0..if collapsed.contains(&file.document) {
-                1
-            } else {
-                4
-            } {
-                ids.push(SharedString::from(format!(
-                    "{:?}:header:{offset}",
-                    file.document
-                )));
-            }
+        for (index, file) in files.iter().enumerate() {
+            let header = kinds.len();
+            kinds.push(Kind::Header { file: index });
+            ids.push(SharedString::from(format!("{:?}:header:0", file.document)));
             if collapsed.contains(&file.document) {
                 continue;
             }
-            for row in file.rows.iter() {
-                let key = format!(
-                    "{:?}:{:?}:{}:{}:{}",
+            for (layer, (check, _, _)) in LAYERS.iter().enumerate() {
+                let summary = kinds.len();
+                kinds.push(Kind::Layer {
+                    file: index,
+                    layer,
+                    header,
+                });
+                ids.push(SharedString::from(format!(
+                    "{:?}:header:{}",
                     file.document,
-                    row.line_id,
-                    row.layer.index(),
-                    row.kind,
-                    row.column
-                );
-                let ordinal = repeated.entry(key.clone()).or_default();
-                ids.push(SharedString::from(format!("{key}:{ordinal}")));
-                *ordinal += 1;
+                    layer + 1
+                )));
+                for (at, row) in file.rows.iter().enumerate() {
+                    if row.layer != *check {
+                        continue;
+                    }
+                    kinds.push(Kind::Finding {
+                        file: index,
+                        row: at,
+                        layer: summary,
+                    });
+                    let key = format!(
+                        "{:?}:{:?}:{}:{}:{}",
+                        file.document,
+                        row.line_id,
+                        row.layer.index(),
+                        row.kind,
+                        row.column
+                    );
+                    let ordinal = repeated.entry(key.clone()).or_default();
+                    ids.push(SharedString::from(format!("{key}:{ordinal}")));
+                    *ordinal += 1;
+                }
             }
         }
         let positions = ids
@@ -439,29 +462,22 @@ impl Rows {
                 .collect(),
             files: files.into(),
             collapsed,
-            starts,
-            len,
+            kinds: kinds.into(),
             ids: ids.into(),
             positions: Arc::new(positions),
         })
     }
     pub fn file_header(&self, id: &str) -> Option<DocumentId> {
-        let (file, offset, _) = self.locate(self.position(id)?)?;
-        (offset == 0).then_some(self.files[file].document)
-    }
-    fn locate(&self, index: usize) -> Option<(usize, usize, usize)> {
-        if index >= self.len {
-            return None;
+        match self.kinds.get(self.position(id)?)? {
+            Kind::Header { file } => Some(self.files[*file].document),
+            _ => None,
         }
-        let file = self
-            .starts
-            .partition_point(|s| *s <= index)
-            .checked_sub(1)?;
-        Some((file, index - self.starts[file], self.starts[file]))
     }
     pub fn finding(&self, id: &str) -> Option<(DocumentId, usize)> {
-        let (file, offset, _) = self.locate(self.position(id)?)?;
-        Some((self.files[file].document, offset.checked_sub(4)?))
+        match self.kinds.get(self.position(id)?)? {
+            Kind::Finding { file, row, .. } => Some((self.files[*file].document, *row)),
+            _ => None,
+        }
     }
 }
 /// The whole words of a layer's summary, its freshness word included: the tooltip of a layer's
@@ -571,35 +587,35 @@ pub(crate) fn age(lang: hbs_ui::UiLanguage, f: Freshness) -> &'static str {
 }
 impl TreeSource for Rows {
     fn len(&self) -> usize {
-        self.len
+        self.kinds.len()
     }
     fn row(&self, index: usize) -> Option<TreeRow> {
-        let (file_index, offset, _) = self.locate(index)?;
-        let file = &self.files[file_index];
-        if offset == 0 {
-            let header = &self.headers[file_index];
-            return Some(TreeRow {
-                id: self.ids.get(index)?.clone(),
-                depth: 0,
-                label: header.label.clone(),
-                detail: Some(header.detail.clone()),
-                icon: Some(Icon::File),
-                expanded: Some(!self.collapsed.contains(&file.document)),
-            });
-        }
-        let (label, detail, icon) = match offset {
-            1..=3 => {
-                let record = &file.layers[offset - 1];
+        let id = self.ids.get(index)?.clone();
+        match *self.kinds.get(index)? {
+            Kind::Header { file } => {
+                let header = &self.headers[file];
+                Some(TreeRow {
+                    id,
+                    depth: 0,
+                    label: header.label.clone(),
+                    detail: Some(header.detail.clone()),
+                    icon: Some(Icon::File),
+                    expanded: Some(!self.collapsed.contains(&self.files[file].document)),
+                })
+            }
+            Kind::Layer { file, layer, .. } => {
+                let file = &self.files[file];
+                let record = &file.layers[layer];
                 let label = match record {
                     LayerRecord::Counts {
                         by_severity,
                         freshness,
                     } => {
-                        let name = layer_name(offset - 1, self.lang);
+                        let name = layer_name(layer, self.lang);
                         let profile = file
                             .profile
                             .as_deref()
-                            .filter(|_| offset == 3)
+                            .filter(|_| layer == 2)
                             .and_then(|p| p.file_name())
                             .map(|n| format!(" · {}", n.to_string_lossy()))
                             .unwrap_or_default();
@@ -611,33 +627,37 @@ impl TreeSource for Rows {
                         };
                         format!("{name}{profile} · {total}{stale}")
                     }
-                    _ => layer_text(
-                        self.lang,
-                        LAYERS[offset - 1].0,
-                        record,
-                        file.profile.as_deref(),
-                    ),
+                    _ => layer_text(self.lang, LAYERS[layer].0, record, file.profile.as_deref()),
                 };
-                (label, None, layer_icon(record))
+                Some(TreeRow {
+                    id,
+                    depth: 1,
+                    label: label.into(),
+                    detail: None,
+                    icon: layer_icon(record),
+                    expanded: None,
+                })
             }
-            _ => file.rows[offset - 4].finding().cells(self.lang)?,
-        };
-        Some(TreeRow {
-            id: self.ids.get(index)?.clone(),
-            depth: 1,
-            label: label.into(),
-            detail,
-            icon,
-            expanded: None,
-        })
+            Kind::Finding { file, row, .. } => {
+                let (label, detail, icon) =
+                    self.files[file].rows[row].finding().cells(self.lang)?;
+                Some(TreeRow {
+                    id,
+                    depth: 2,
+                    label: label.into(),
+                    detail,
+                    icon,
+                    expanded: None,
+                })
+            }
+        }
     }
     fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
-        let (file, offset, _) = self.locate(index)?;
-        let file = &self.files[file];
-        let icon = match offset {
-            1..=3 => layer_icon(&file.layers[offset - 1]),
-            4.. => {
-                let row = file.rows.get(offset - 4)?;
+        let icon = match *self.kinds.get(index)? {
+            Kind::Header { .. } => None,
+            Kind::Layer { file, layer, .. } => layer_icon(&self.files[file].layers[layer]),
+            Kind::Finding { file, row, .. } => {
+                let row = self.files[file].rows.get(row)?;
                 Some(
                     SEVERITIES
                         .iter()
@@ -645,45 +665,48 @@ impl TreeSource for Rows {
                         .2,
                 )
             }
-            _ => None,
         };
         crate::rows::diagnostic_color(icon?)
     }
     fn reserve_icon_space(&self, index: usize) -> bool {
-        self.locate(index).is_some_and(|(_, offset, _)| offset > 0)
+        !matches!(self.kinds.get(index), Some(Kind::Header { .. }) | None)
     }
     fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
-        match self.locate(index) {
-            Some((_, 0, _)) => hbs_ui::tree::TreeRowStyle {
+        match self.kinds.get(index) {
+            Some(Kind::Header { .. }) => hbs_ui::tree::TreeRowStyle {
                 detail: hbs_ui::tree::TreeDetailStyle::Count,
                 ..Default::default()
             },
-            Some((_, 4.., _)) => FINDING_STYLE,
+            Some(Kind::Finding { .. }) => FINDING_STYLE,
             _ => Default::default(),
         }
     }
     fn row_tooltip(&self, index: usize) -> Option<SharedString> {
-        let (file, offset, _) = self.locate(index)?;
-        if offset == 0 {
-            return Some(self.headers[file].tooltip.clone());
-        }
-        let file = &self.files[file];
-        if offset <= 3 {
-            return Some(
-                layer_text(
-                    self.lang,
-                    LAYERS[offset - 1].0,
-                    &file.layers[offset - 1],
-                    file.profile.as_deref(),
+        match *self.kinds.get(index)? {
+            Kind::Header { file } => Some(self.headers[file].tooltip.clone()),
+            Kind::Layer { file, layer, .. } => {
+                let file = &self.files[file];
+                Some(
+                    layer_text(
+                        self.lang,
+                        LAYERS[layer].0,
+                        &file.layers[layer],
+                        file.profile.as_deref(),
+                    )
+                    .into(),
                 )
-                .into(),
-            );
+            }
+            Kind::Finding { file, row, .. } => {
+                self.files[file].rows[row].finding().tooltip(self.lang)
+            }
         }
-        file.rows[offset - 4].finding().tooltip(self.lang)
     }
     fn parent(&self, index: usize) -> Option<usize> {
-        let (_, offset, first) = self.locate(index)?;
-        (offset != 0).then_some(first)
+        match *self.kinds.get(index)? {
+            Kind::Header { .. } => None,
+            Kind::Layer { header, .. } => Some(header),
+            Kind::Finding { layer, .. } => Some(layer),
+        }
     }
     fn position(&self, id: &str) -> Option<usize> {
         self.positions.get(id).copied()

@@ -58,6 +58,9 @@ pub struct WelcomeView {
     /// The recent folders as `(name, whole path)`, the latest first.
     recent: Vec<(SharedString, SharedString)>,
     recent_focus: Vec<FocusHandle>,
+    /// The key each action runs with in the effective key table (the user's key file applied),
+    /// in the order of [`WelcomeAction::ALL`]; `None` for an action without a key (review L28).
+    keys: [Option<SharedString>; 4],
     /// The page's scroll place and its vertical bar: a window lower than the page scrolls it with
     /// the kit's bar (BB3-UI F1, `ux.md` 4).
     scroll: gpui::ScrollHandle,
@@ -84,6 +87,7 @@ impl WelcomeView {
             unavailable: None,
             recent: Vec::new(),
             recent_focus: Vec::new(),
+            keys: Default::default(),
             bar: hbs_ui::scrollbar::Scrollbar::new(
                 hbs_ui::scrollbar::ScrollAxis::Vertical,
                 scroll.clone(),
@@ -120,6 +124,21 @@ impl WelcomeView {
         cx.notify();
     }
 
+    /// The keys of the actions in the effective key table, in the order of
+    /// [`WelcomeAction::ALL`] (`None`: the action has no key). The assembly gives them whenever
+    /// the table in force changes; the rows show them at their end.
+    pub fn set_keys(&mut self, keys: [Option<SharedString>; 4], cx: &mut Context<Self>) {
+        if self.keys != keys {
+            self.keys = keys;
+            cx.notify();
+        }
+    }
+
+    /// The keys the action rows show, in the order of [`WelcomeAction::ALL`].
+    pub fn keys(&self) -> &[Option<SharedString>; 4] {
+        &self.keys
+    }
+
     /// The recent folders the view offers.
     pub fn recent(&self) -> &[(SharedString, SharedString)] {
         &self.recent
@@ -140,6 +159,10 @@ impl WelcomeView {
         style: UiStyle,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let key = match entry {
+            Entry::Action(_) => self.keys.get(order).cloned().flatten(),
+            Entry::Recent(_) => None,
+        };
         let (id, focus, label, path, icon, reason) = match entry {
             Entry::Action(action) => {
                 let reason = self
@@ -236,6 +259,15 @@ impl WelcomeView {
                 .text_size(px(style.metrics.secondary_size()))
                 .text_color(t.color(Token::TextMuted))
         }))
+        .children(key.map(|keys| {
+            let name = format!("welcome-key-{order}:{keys}");
+            painted_text(keys)
+                .debug_selector(move || name.clone())
+                .ml_auto()
+                .flex_shrink_0()
+                .text_size(px(style.metrics.secondary_size()))
+                .text_color(t.color(Token::TextMuted))
+        }))
         .children(selector_for_reason.map(|name| {
             div()
                 .absolute()
@@ -269,10 +301,10 @@ impl Render for WelcomeView {
         for i in 0..self.recent.len() {
             list = list.child(self.row(Entry::Recent(i), i, style, cx));
         }
-        let inner = div().debug_selector(|| "welcome-content".into()).w_full().max_w(style.metrics.scaled_px(520.))
-            .min_w_0().flex().flex_col().gap(style.metrics.scaled_px(20.))
+        let inner = div().debug_selector(|| "welcome-content".into()).w_full().max_w(style.metrics.scaled_px(WELCOME_WIDTH))
+            .min_w_0().flex().flex_col().gap(style.metrics.gap(hbs_ui::metrics::Space::Wide))
             .child(div().flex().flex_col().child(painted_text("hbstudio")
-                .font_weight(FontWeight::SEMIBOLD).text_size(px(style.metrics.rem_pixels(1.6))))
+                .font_weight(FontWeight::SEMIBOLD).text_size(px(style.metrics.rem_pixels(WELCOME_TITLE_REM))))
                 .child(painted_text(lang.label("Write, check, run and debug bench tests for embedded boards",
                     "임베디드 보드의 벤치 테스트를 작성하고 검사하고 실행하고 디버깅합니다."))
                     .text_color(muted)))
@@ -289,17 +321,41 @@ impl Render for WelcomeView {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(
+                        // The column stands in the middle of the page, both ways (review L28);
+                        // a lower window scrolls it from its top.
                         div()
+                            .debug_selector(|| "welcome-center".into())
                             .flex()
+                            .items_center()
                             .justify_center()
                             .w_full()
+                            .min_h_full()
                             .min_w_0()
-                            .py(style.metrics.scaled_px(56.))
-                            .px(style.metrics.scaled_px(24.))
+                            .p(style.metrics.gap(hbs_ui::metrics::Space::Wide))
                             .child(inner),
                     ),
             )
             .child(self.bar.element(style))
+    }
+}
+
+/// The column's widest width at the default UI size (the mock's `.welcome .inner`): a column
+/// width, not a spacing step.
+const WELCOME_WIDTH: f32 = 520.;
+/// The size of the page's title in rem (the mock's `.welcome h2`, 1.6 rem): a text size.
+const WELCOME_TITLE_REM: f32 = 1.6;
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height the welcome page writes itself (package UXR-VIS): restore
+    /// `.py(style.metrics.scaled_px(56.))` and this fails.
+    #[test]
+    fn the_welcome_page_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &["WELCOME_WIDTH", "WELCOME_TITLE_REM"],
+        );
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
     }
 }
 
@@ -362,13 +418,21 @@ mod tests {
                 });
                 let column = window.debug_bounds("welcome-content").unwrap();
                 let row = window.debug_bounds("welcome-action-0").unwrap();
-                let field_width = (520. * ratio).min(width - 48. * ratio);
+                // The column stands in the middle both ways (review L28), a wide step from the
+                // page's edges at least.
+                let edge = (16. * ratio).round();
+                let field_width = (520. * ratio).min(width - 2. * edge);
+                let page = window.debug_bounds("welcome-page").unwrap();
+                let middle = page.top() + page.size.height / 2.;
                 for (actual, expected) in [
                     (column.size.width, field_width),
-                    (column.top(), 56. * ratio),
+                    (
+                        column.center().y,
+                        f32::from(middle).max(f32::from(column.size.height) / 2. + edge),
+                    ),
                     (column.left(), (width - field_width) / 2.),
                     (row.size.width, field_width),
-                    (row.size.height, 28. * ratio),
+                    (row.size.height, (28. * ratio).round()),
                 ] {
                     assert!(
                         (actual - px(expected)).abs() <= px(1.),

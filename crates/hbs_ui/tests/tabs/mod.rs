@@ -358,8 +358,16 @@ fn the_marks_follow_the_font(cx: &mut TestAppContext) {
         f.harness.draw();
         let tab = f.tab(1);
         let mark = tab.dirty_mark.unwrap();
-        assert_eq!(mark.size.width, px(0.5 * font as f32), "font {font}");
-        assert_eq!(tab.bounds.size.height, px(2. * font as f32), "font {font}");
+        assert_eq!(
+            mark.size.width,
+            px((8. * font as f32 / 14.).round()),
+            "font {font}"
+        );
+        assert_eq!(
+            tab.bounds.size.height,
+            px((28. * font as f32 / 14.).round()),
+            "font {font}"
+        );
     }
 }
 
@@ -435,4 +443,25 @@ fn keys_paging_and_select_send_only_changes(cx: &mut TestAppContext) {
         f.selections.take(),
         selected(4, TabSelectCause::Paging, true)
     );
+}
+
+/// Review L18 (package UXR-VIS): the first closable tab after the strip's fixed tabs draws the
+/// boundary between the two groups at its start; a page without that place draws none. Catches
+/// a strip whose fixed tabs read as documents.
+#[gpui::test]
+fn a_line_parts_the_fixed_tabs_from_the_documents(cx: &mut TestAppContext) {
+    let mut f = open(cx);
+    // Item 4 (`설정`) is not closable, item 5 is: page 4..8 holds the boundary.
+    f.show(5);
+    let boundary = f
+        .harness
+        .bounds("tab-group-boundary")
+        .expect("the boundary before the first document after the fixed tab");
+    let document = f.tab(5).bounds;
+    assert!((boundary.left() - document.left()).abs() <= px(1.));
+    assert!((boundary.size.height - document.size.height).abs() <= px(2.));
+    assert_eq!(boundary.size.width, px(1.));
+    // Page 0..4: closable tabs only, no boundary.
+    f.show(0);
+    assert!(f.harness.bounds("tab-group-boundary").is_none());
 }

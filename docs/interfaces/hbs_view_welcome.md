@@ -26,3 +26,9 @@
 ## 꾸러미 BB3-FIX-UI: 쪽의 막대 (BB3-UI F1)
 
 - 창이 환영 쪽보다 낮으면 쪽이 세로로 넘기고 키트의 막대가 쪽 위에 보인다(`ux.md` 4절, J57). 선택자 `welcome-page`. 시험: `src/lib.rs`의 `a_page_taller_than_the_window_shows_the_kit_bar`.
+
+## 꾸러미 UXR-VIS: 가운데 정렬과 키
+
+- 열은 페이지의 가운데(위아래와 좌우)에 서고, 창이 낮으면 위에서부터 스크롤한다. 최대 폭 520 DIP(UI 14), 바깥 여백은 `Space::Wide`.
+- `WelcomeView::set_keys([Option<SharedString>; 4])`와 `keys()`: `WelcomeAction::ALL` 순서의 키. 동작 행의 끝에 보조 크기의 흐린 글로 보이고, 키가 없으면 비어 있다(선택자 `welcome-key-{행}:{키}`). 조립이 유효 키 표에서 준다(`hbstudio.md`).
+- 시험: `src/lib.rs`의 `the_welcome_column_and_its_actions_follow_the_ui_size_and_fit_a_narrow_window`.

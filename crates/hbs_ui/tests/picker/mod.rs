@@ -303,7 +303,14 @@ fn the_frame_records_the_active_and_the_disabled_rows(cx: &mut TestAppContext) {
     );
     let query = f.harness.bounds("picker-search").unwrap();
     assert!(
-        (query.size.height - px(2.4 * f.harness.style().metrics.rem_pixels(1.))).abs() <= px(1.)
+        (query.size.height
+            - px(f
+                .harness
+                .style()
+                .metrics
+                .height(hbs_ui::metrics::Height::Wide)))
+        .abs()
+            <= px(1.)
     );
     // The first enabled item is active, not the first item.
     assert_eq!(f.active(), Some(1));
@@ -754,7 +761,7 @@ fn the_rows_scale_with_the_font_and_survive_a_theme_change(cx: &mut TestAppConte
     for font in [12, 24, 16] {
         f.harness.fonts(font, font);
         let frame = f.frame();
-        let row = (25. / 14.) * font as f32;
+        let row = (24. * font as f32 / 14.).round();
         assert_eq!(f.harness.style().metrics.picker_row_height(), row);
         let row = px(row);
         let pixel = f.harness.cx.update(|w, _| px(1. / w.scale_factor()));

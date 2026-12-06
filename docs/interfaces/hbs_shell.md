@@ -2066,3 +2066,15 @@ View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축�
 - `pub fn set_tab_mark(&mut self, id: &TabId, mark: Option<SharedString>, cx) -> Result<(), TabError>`는 문서 탭의 제목 뒤 표시를 정하거나(`<제목> · <표시>`) 없앤다(`None`). 등록자가 준다(조립: CSV 초안의 `초안(변환 안 된 줄 <n>)`). 제목, 툴팁 첫 줄, `tabs()`와 `TabInfo`는 제목 그대로다. 열리지 않은 id는 `UnknownTab`, 비었거나 공백뿐이거나 줄바꿈이 든 표시는 `InvalidTitle`이고 아무것도 바꾸지 않는다.
 - `pub fn tab_mark(&self, id: &TabId) -> Option<SharedString>`는 그 표시다.
 - 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`(수가 따라감, 언어가 바뀌면 다시 지음, 마지막 자리가 없어지면 사라짐).
+
+## 꾸러미 UXR-VIS: 머리, 상태 표시줄, 창 단추
+
+원천은 조율 가지 `packages/UXR/A-layout.md`의 L2, L3, L11, L17, L19, L20이다.
+
+- **높이.** 제목 표시줄은 키트의 `Height::Wide`(UI 14에서 32 DIP), 상태 표시줄은 `Height::Control`(24), 메뉴 막대의 머리는 버튼 높이다(`layout.rs`의 `TITLE`, `STATUS`).
+- **패널 머리(L2, L11, L20).** 제목은 영역의 시작선(`UiMetrics::start_line`)에 서고, 부제는 Tight 뒤다. 제목은 보조 크기의 굵은 대문자이되 글 색(`text`)이고 부제는 흐린 색이라, 대문자가 없는 한국어에서도 제목이 부제보다 약하지 않다. 도구 칸은 가로로 스크롤하지 않는다: `PanelHeader::tools`의 뷰는 키트의 `header_tools()`로 들지 않는 컨트롤을 통째로 숨기고, 소유자가 그 동작을 더 보기에 둔다. `HeaderTools`의 스크롤 손잡이와 막대는 없어졌다.
+- **편집기 도구 줄(L2).** 하위 보기 띠의 왼쪽 안쪽 여백은 시작선이라 경로가 탭 글 아래에 선다. 높이는 `header_height`.
+- **상태 표시줄(L11, L19).** 이웃 항목은 Hair로 붙고, 아래 패널 무리와 오른쪽(오른쪽 패널이 없으면 보조) 패널 무리 사이에 무리 구분선과 틈을 둔다. DUT·벤치·대상 고르기는 `Button::shrink_label()`로 이름을 먼저 줄이고(전체 이름은 툴팁) 그래도 넘칠 때만 줄이 스크롤한다. 「안전 상태로」는 그대로 첫 자리, 스크롤 밖이다.
+- **창 단추(L17).** 폭 40 DIP(UI 14), 그림은 작은 아이콘 단계다. 닫기는 포인터가 올라가면 `error` 색 바탕과 대비 색 그림이다. 선택자 `shell-window-control-{0..2}`. 시험: `src/shell_tests.rs`의 `the_close_button_shows_the_pointer_in_the_error_colour`.
+- **리터럴 검사.** `lib.rs`의 단위 시험 `dimension_literals`가 셸의 소스에 키트의 `source_check`를 돌린다. 예외는 창 단추 폭과 상태 표시줄 스크롤의 반올림 허용치다.
+- 시험: `src/shell_tests.rs`의 `panel_headers_and_status_switches_keep_their_mock_spacing_at_each_zoom`(제목 12, 부제 4, 무리 사이 11), `zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock`(UI 18에서 동작이 숨은 둘째 줄로 가고 상태는 머리 시작에 남음, 숨은 동작은 눌리지 않음).

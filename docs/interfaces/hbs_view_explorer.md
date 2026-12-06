@@ -415,3 +415,8 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 - **벤치의 자식.** 로컬 층 `<이름>.bench.local.toml`은 같은 폴더의 `<이름>.bench.toml`에 딸린다(그 밖의 벤치에는 딸리지 않는다). 그 벤치 파일의 행은 펼칠 수 있는 파일 행(`ExplorerRowKind::File { expanded: Some(_) }`, 펼침은 테스트 파일처럼 그 경로로 `ExpandedSet`에 든다)이고, 펼치면 바로 아래에 깊이 하나 더한 행 `이 PC` / `This PC`가 있다: 항목은 로컬 층의 것(활성화하면 그 파일을 연다), 아이콘은 벤치 파일의 것과 같은 `File`, 메모 없음. 로컬 층의 항목은 제 자리에 따로 행이 없다. 로컬 층이 없는 벤치 파일은 지금처럼 펼칠 수 없는 파일 행이다.
 - **공용 층 없음.** 그 폴더에 그 이름의 벤치 파일이 없는 로컬 층은 제 자리의 행이고, 글은 파일 이름, 메모 `공용 층 없음` / `No shared layer`, 아이콘 `Warning`이다.
 - **시험.** `tests/explorer/rows.rs`의 `a_local_layer_is_its_benchs_child_and_alone_it_warns`(접힌 벤치와 펼친 벤치의 손 행 목록, 혼자인 로컬 층, 영어 글).
+
+## 꾸러미 UXR-VIS: 빈 상태와 시작선
+
+- 「열린 폴더 없음」과 「찾는 중」은 키트의 빈 상태(`UiStyle::empty_state`)다. 열린 폴더가 없을 때 그 아래에 [폴더 열기…] 단추가 있고 누르면 `ExplorerEvent::OpenFolderRequested`를 낸다(낱말은 그대로). 거르기 칸은 시작선에서 감싼다.
+- 폴더 보기의 뿌리 행은 트리 행과 같은 자리다: 펼침표는 `chevron_slot` 칸 가운데, 폴더 아이콘은 시작선. 시험: `tests/explorer/states.rs`의 `the_root_row_of_the_folder_view_draws_the_tree_rows_glyphs`.

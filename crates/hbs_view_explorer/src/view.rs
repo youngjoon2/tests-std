@@ -93,6 +93,9 @@ pub struct ExplorerFrame {
 /// activation goes to the navigator.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExplorerEvent {
+    /// The person pressed [Open folder…] of the empty state 「No folder open」 (review L4): the
+    /// assembly asks for a folder as the File menu's Open folder does.
+    OpenFolderRequested,
     /// The filter field refused an input (a pasted line break, for example); the kit's text.
     FilterRejected(SharedString),
     /// The filter field could not shape its text; the kit's text.
@@ -141,6 +144,8 @@ pub struct ExplorerView {
     sections: [bool; 4],
     mode_focus: [FocusHandle; 2],
     root_focus: FocusHandle,
+    /// The empty state's [Open folder…] (review L4).
+    open_folder_focus: FocusHandle,
     docked_tools: bool,
     lang: hbs_ui::UiLanguage,
     services: ExplorerServices,
@@ -249,6 +254,7 @@ impl ExplorerView {
             sections: [true; 4],
             docked_tools: false,
             root_focus: hbs_ui::focus_handle(tab_index + 5, cx),
+            open_folder_focus: hbs_ui::focus_handle(tab_index + 5, cx),
             mode_focus: [
                 cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),
@@ -786,6 +792,7 @@ fn root_glyph(
     icon: hbs_ui::icons::Icon,
     token: Token,
     selector: &'static str,
+    slot: f32,
     style: &hbs_ui::UiStyle,
 ) -> gpui::Div {
     let metrics = style.metrics;
@@ -795,7 +802,8 @@ fn root_glyph(
         .flex()
         .items_center()
         .justify_center()
-        .size(px(metrics.icon_size()))
+        .w(px(slot))
+        .h(px(metrics.row_icon_slot()))
         .child(
             div()
                 .debug_selector(move || selector.to_owned())
@@ -946,7 +954,7 @@ impl Render for ExplorerView {
                         .items_center()
                         .h(px(metrics.tree_row_height()))
                         .gap(px(metrics.space()))
-                        .px(metrics.scaled_px(10.))
+                        .pr(px(metrics.padding()))
                         .on_click(move |_, w, cx| toggle(w, cx))
                         .on_key_down(move |e, w, cx| {
                             if matches!(e.keystroke.key.as_str(), "enter" | "space") {
@@ -964,24 +972,43 @@ impl Render for ExplorerView {
                             },
                             Token::IconMuted,
                             "project-root-chevron",
+                            metrics.chevron_slot(),
                             &style,
                         ))
                         .child(root_glyph(
                             hbs_ui::icons::Icon::Folder,
                             Token::Icon,
                             "project-root-icon",
+                            metrics.row_icon_slot(),
                             &style,
                         ))
                         .child(name),
                 )
             })
             .when_some(state_message(self.lang, &self.state), |panel, message| {
+                // The kit's one empty state; with no folder open, its next action is to open
+                // one (review L4). The words are unchanged.
+                let no_folder = matches!(*self.state, ProjectState::NoFolder);
+                let open = cx.weak_entity();
                 panel.child(
                     style
-                        .panel_inset()
+                        .empty_state(message)
                         .flex_shrink_0()
-                        .text_color(theme.color(Token::TextMuted))
-                        .child(message),
+                        .when(no_folder, |state| {
+                            state.child(
+                                hbs_ui::Button::new(
+                                    "explorer-open-folder",
+                                    self.lang.label("Open folder…", "폴더 열기…"),
+                                    &self.open_folder_focus,
+                                    self.appearance.clone(),
+                                )
+                                .on_activate(move |_, cx| {
+                                    let _ = open.update(cx, |_, cx| {
+                                        cx.emit(ExplorerEvent::OpenFolderRequested)
+                                    });
+                                }),
+                            )
+                        }),
                 )
             })
             .when(self.tree_drawn, |panel| {

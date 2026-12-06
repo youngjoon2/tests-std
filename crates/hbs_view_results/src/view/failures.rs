@@ -69,7 +69,9 @@ impl ResultsView {
         cx.notify();
         Ok(())
     }
-    /// The record toolbar groups failure navigation, export and playback in one row.
+    /// The record toolbar: the filter and failure navigation, then export (review L10). The
+    /// record walk's buttons are in the walk band under the header (`walk_band`); every one of
+    /// these is also in the panel's More menu (`more_actions`), so a narrow header hides none.
     pub(super) fn action_row(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let lang = self.language;
         let style = self.appearance.read(cx).snapshot();
@@ -77,12 +79,11 @@ impl ResultsView {
             div()
                 .debug_selector(move || name.into())
                 .flex_shrink_0()
-                .w(gpui::px(1.))
-                .h(style.metrics.scaled_px(16.))
-                .mx(style.metrics.scaled_px(4.))
+                .w(gpui::px(style.metrics.line()))
+                .h(gpui::px(style.metrics.icon_size()))
                 .bg(style.theme.color(hbs_ui::theme::Token::BorderVariant))
         };
-        let mut row = div().flex().items_center();
+        let mut row = style.header_tools();
         {
             row = row
                 .child(
@@ -133,11 +134,35 @@ impl ResultsView {
                                 row.child(self.export_menu.clone())
                             }
                         }),
-                )
-                .child(separator("results-before-playback"))
-                .children(self.walk_buttons(cx));
+                );
         }
         Some(row.into_any_element())
+    }
+    /// The walk band under the header (review L10): the record walk's buttons and where the
+    /// walk stands, one line in the region's start line.
+    pub(super) fn walk_band(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let style = self.appearance.read(cx).snapshot();
+        div()
+            .debug_selector(|| "results-walk-band".into())
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .min_w_0()
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+            .px(style.metrics.start_line())
+            .border_b_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+            .children(self.walk_buttons(cx))
+            .children(self.position_line().map(|words| {
+                div()
+                    .debug_selector(|| "results-position".into())
+                    .min_w_0()
+                    .ml(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(hbs_ui::painted_text(words).truncate())
+            }))
+            .into_any_element()
     }
     /// With only failures shown, the line that says how many rows of how many are shown.
     pub(super) fn failures_line(&self) -> Option<gpui::AnyElement> {

@@ -2,9 +2,6 @@
 use super::*;
 use hbs_ui::theme::Token;
 
-/// The space between two cards of the rail and around them, in DIP at UI 14 (견본 6판: 8 px).
-pub(super) const CARD_GAP: f32 = 8.;
-
 impl StepsView {
     pub(super) fn cards_view(&self, style: UiStyle, cx: &Context<Self>) -> AnyElement {
         let built = self.built.clone();
@@ -23,8 +20,8 @@ impl StepsView {
             .flex_1()
             .min_h_0()
             .bg(style.theme.color(Token::PanelBackground))
-            .px(size.scaled_px(CARD_GAP))
-            .pt(size.scaled_px(CARD_GAP))
+            .px(size.gap(hbs_ui::metrics::Space::Gap))
+            .pt(size.gap(hbs_ui::metrics::Space::Gap))
             .on_key_down(cx.listener(Self::card_key))
             .child(
                 gpui::list(self.slot_scroll.clone(), move |i, _, _| {
@@ -184,7 +181,7 @@ impl StepsView {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap(size.scaled_px(3.))
+                                            .gap(size.gap(hbs_ui::metrics::Space::Tight))
                                             .child(icon.draw(
                                                 style.theme,
                                                 crate::slots::kind_color(*icon),
@@ -211,7 +208,7 @@ impl StepsView {
                             .child(
                                 div()
                                     .w_full()
-                                    .h(px(size.rem_pixels(1.15)))
+                                    .h(px(size.rem_pixels(PREVIEW_TRACK_REM)))
                                     .border_1()
                                     .border_color(style.theme.color(Token::BorderVariant))
                                     .relative()
@@ -226,10 +223,10 @@ impl StepsView {
                                                     format!("slot-preview-wait:{i}")
                                                 })
                                                 .absolute()
-                                                .left(size.scaled_px(4.))
-                                                .right(size.scaled_px(4.))
-                                                .top(size.scaled_px(2.))
-                                                .bottom(size.scaled_px(2.))
+                                                .left(size.scaled_px(WAIT_INSET_X))
+                                                .right(size.scaled_px(WAIT_INSET_X))
+                                                .top(size.scaled_px(WAIT_INSET_Y))
+                                                .bottom(size.scaled_px(WAIT_INSET_Y))
                                                 .border_1()
                                                 .border_dashed()
                                                 .border_color(style.theme.color(Token::Warning))
@@ -249,26 +246,31 @@ impl StepsView {
                                                                 gpui::point(x, b.center().y),
                                                                 gpui::size(
                                                                     (b.right() - x)
-                                                                        .min(size.scaled_px(4.)),
-                                                                    px(1.),
+                                                                        .min(size.scaled_px(DASH)),
+                                                                    px(size.line()),
                                                                 ),
                                                             ),
                                                             style.theme.color(Token::TextMuted),
                                                         ));
-                                                        x += size.scaled_px(8.);
+                                                        x += size.scaled_px(DASH_PITCH);
                                                     }
                                                     for n in 0..actions.min(20) {
                                                         let x = b.left()
-                                                            + size.scaled_px(4. + n as f32 * 7.);
+                                                            + size.scaled_px(TICK_START)
+                                                            + size.scaled_px(TICK_PITCH) * n as f32;
                                                         if x >= b.right() {
                                                             break;
                                                         }
                                                         w.paint_quad(gpui::fill(
                                                             gpui::Bounds::new(
-                                                                gpui::point(x, b.top() + px(1.)),
+                                                                gpui::point(
+                                                                    x,
+                                                                    b.top() + px(size.line()),
+                                                                ),
                                                                 gpui::size(
-                                                                    size.scaled_px(2.),
-                                                                    b.size.height - px(2.),
+                                                                    size.scaled_px(TICK_WIDTH),
+                                                                    b.size.height
+                                                                        - px(2. * size.line()),
                                                                 ),
                                                             ),
                                                             style.theme.color(Token::TextAccent),
@@ -299,7 +301,8 @@ impl StepsView {
                                                                         hbs_ui::lane::TRACK,
                                                                     ))
                                                     };
-                                                    let y = b.bottom() - size.scaled_px(4.);
+                                                    let y =
+                                                        b.bottom() - size.scaled_px(READING_RISE);
                                                     let green =
                                                         style.theme.color(Token::SyntaxString);
                                                     if reading {
@@ -313,7 +316,7 @@ impl StepsView {
                                                                 gpui::point(start, y),
                                                                 gpui::size(
                                                                     at(shape.end) - start,
-                                                                    size.scaled_px(2.),
+                                                                    size.scaled_px(READING_BAR),
                                                                 ),
                                                             ),
                                                             green,
@@ -325,7 +328,10 @@ impl StepsView {
                                                         w.paint_quad(gpui::fill(
                                                             gpui::Bounds::new(
                                                                 gpui::point(start, y),
-                                                                gpui::size(end - start, px(1.)),
+                                                                gpui::size(
+                                                                    end - start,
+                                                                    px(size.line()),
+                                                                ),
                                                             ),
                                                             green,
                                                         ));
@@ -334,11 +340,13 @@ impl StepsView {
                                                                 gpui::Bounds::new(
                                                                     gpui::point(
                                                                         x,
-                                                                        y - size.scaled_px(2.),
+                                                                        y - size
+                                                                            .scaled_px(HOLD_TICK)
+                                                                            * 0.5,
                                                                     ),
                                                                     gpui::size(
-                                                                        px(1.),
-                                                                        size.scaled_px(4.),
+                                                                        px(size.line()),
+                                                                        size.scaled_px(HOLD_TICK),
                                                                     ),
                                                                 ),
                                                                 green,
@@ -382,7 +390,7 @@ impl StepsView {
                             .flex()
                             .flex_col()
                             .gap(px(size.space()))
-                            .pb(size.scaled_px(CARD_GAP))
+                            .pb(size.gap(hbs_ui::metrics::Space::Gap))
                             .when_some(
                                 slot.group.clone().filter(|g| Some(g) != previous),
                                 |d, g| {
@@ -394,7 +402,7 @@ impl StepsView {
                                             .items_center()
                                             .gap(px(size.space()))
                                             .px(px(size.padding()))
-                                            .min_h(px(size.rem_pixels(1.9)))
+                                            .min_h(px(size.header_height()))
                                             .bg(style.theme.color(Token::TabBarBackground))
                                             .child(
                                                 div().flex_1().min_w_0().child(
@@ -493,3 +501,19 @@ impl StepsView {
         cx.stop_propagation();
     }
 }
+
+/// The marks of a card's preview track at the default UI size: the track's height in rem, the
+/// inset of a wait's dashed box, the dash and its pitch of an empty track, an action tick's first
+/// place, pitch and width, and a reading's bar, its rise and a hold's end ticks. Mark geometry,
+/// not spacing steps.
+const PREVIEW_TRACK_REM: f32 = 1.15;
+const WAIT_INSET_X: f32 = 4.;
+const WAIT_INSET_Y: f32 = 2.;
+const DASH: f32 = 4.;
+const DASH_PITCH: f32 = 8.;
+const TICK_START: f32 = 4.;
+const TICK_PITCH: f32 = 7.;
+const TICK_WIDTH: f32 = 2.;
+const READING_RISE: f32 = 4.;
+const READING_BAR: f32 = 2.;
+const HOLD_TICK: f32 = 4.;

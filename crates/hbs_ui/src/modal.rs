@@ -331,7 +331,7 @@ impl Render for Modal {
                     .justify_center()
                     .flex_shrink_0()
                     .h(px(metrics.button_height()))
-                    .px(px(metrics.padding()))
+                    .px(px(metrics.button_padding()))
                     .when(marked, |el| {
                         el.border_1()
                             .border_color(theme.color(Token::BorderFocused))

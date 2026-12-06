@@ -53,7 +53,7 @@ fn the_text_input_and_the_editor_reject_the_same_ranges_with_the_same_error() {
             &mut TestAppContext::single(),
             &[],
             |appearance, window, cx| {
-                cx.new(|cx| TextInput::new(appearance, InputTextStyle::Content, 1, window, cx))
+                cx.new(|cx| TextInput::new(appearance, InputTextStyle::Ui, 1, window, cx))
             },
         );
         let input = harness.part.clone();

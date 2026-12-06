@@ -49,11 +49,7 @@ impl Root {
             cx.new(|cx| {
                 TextArea::new(
                     appearance.clone(),
-                    if i == 0 {
-                        InputTextStyle::Ui
-                    } else {
-                        InputTextStyle::Content
-                    },
+                    InputTextStyle::Ui,
                     (i * 2) as isize,
                     window,
                     cx,
@@ -1002,7 +998,9 @@ fn appearance_and_width_reflow_while_idle_selection_and_scroll_reuse_layout() {
             });
         });
         f.draw();
-        for (i, font) in [(0, ui as f32 * 0.875), (1, content as f32)] {
+        // Both fields are body size: chrome text is not the content size (review L1).
+        let _ = content;
+        for (i, font) in [(0, ui as f32 * 0.875), (1, ui as f32 * 0.875)] {
             let frame = f.frame(i);
             assert_eq!(frame.font_size, px(font));
             assert_eq!(frame.caret.unwrap().size.height, px(font * 1.5));

@@ -331,6 +331,9 @@ fn dragging_the_zoomed_monitor_bar_reveals_the_ages_and_simulation_strips(cx: &m
     main.cx.simulate_resize(size(px(1400.), px(860.)));
     main.update(|w, cx| {
         shell.update(cx, |s, cx| {
+            // The Studio layout with its right region open, as before the first screen closed
+            // it (review L12): the bottom dock then clips the zoomed trend.
+            s.set_open(hbs_shell::Region::Right, true, w, cx);
             s.activate_panel("hbstudio.panel.monitor", false, w, cx)
         })
     })

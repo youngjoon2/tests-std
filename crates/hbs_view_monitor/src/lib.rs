@@ -567,7 +567,7 @@ impl MonitorPanel {
                     div()
                         .flex()
                         .items_center()
-                        .gap(style.metrics.scaled_px(8.))
+                        .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                         .child(label.chip())
                         .children(effect.map(|word| {
                             div()
@@ -622,12 +622,12 @@ impl Render for MonitorPanel {
                                     .flex()
                                     .flex_col()
                                     .h_full()
-                                    .min_w(gpui::px(style.metrics.rem_pixels(44.)))
+                                    .min_w(gpui::px(style.metrics.rem_pixels(TABLE_MIN_WIDTH_REM)))
                                     .w_full()
                                     .child(
                                         style
                                             .table_header(hbs_ui::table::TableHeaderStyle::Readings)
-                                            .px(style.metrics.scaled_px(10.))
+                                            .px(style.metrics.start_line())
                                             .children(
                                                 [
                                                     lang.label("Role.read.field", "역할.읽기.필드"),
@@ -776,6 +776,10 @@ fn head<'a>(
     }
 }
 
+/// The readings table's narrowest width in rem, under which it scrolls: a table width, not a
+/// spacing step.
+const TABLE_MIN_WIDTH_REM: f32 = 44.;
+
 #[cfg(test)]
 #[path = "../tests/levels/verification.rs"]
 mod verification_tests;
@@ -790,4 +794,27 @@ pub(crate) fn schema_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language:
         hbs_schema::language::Language::English,
         hbs_schema::language::Language::Korean,
     )
+}
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_monitor_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // a manual field's least width
+                "FIELD_MIN_WIDTH",
+                // a manual field's greatest width
+                "FIELD_MAX_WIDTH",
+                // the readings table's least width
+                "TABLE_MIN_WIDTH_REM",
+            ],
+        );
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
+    }
 }

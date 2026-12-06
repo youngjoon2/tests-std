@@ -223,3 +223,22 @@ mod words;
 pub use record::{test_page_evidence, tests_evidence_in};
 pub use view::{ResultsView, create_results};
 pub use words::end as end_state_text_in;
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_results_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(
+            env!("CARGO_MANIFEST_DIR"),
+            &[
+                // the history column's width
+                "HISTORY_WIDTH",
+            ],
+        );
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
+    }
+}

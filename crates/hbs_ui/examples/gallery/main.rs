@@ -291,11 +291,7 @@ impl Gallery {
             cx.new(|cx| {
                 TextInput::new(
                     appearance.clone(),
-                    if i == 1 {
-                        InputTextStyle::Content
-                    } else {
-                        InputTextStyle::Ui
-                    },
+                    InputTextStyle::Ui,
                     50 + i as isize,
                     window,
                     cx,
@@ -405,11 +401,7 @@ impl Gallery {
             cx.new(|cx| {
                 TextArea::new(
                     appearance.clone(),
-                    if i == 0 {
-                        InputTextStyle::Ui
-                    } else {
-                        InputTextStyle::Content
-                    },
+                    InputTextStyle::Ui,
                     55 + i as isize,
                     window,
                     cx,

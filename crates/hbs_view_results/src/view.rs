@@ -1003,8 +1003,9 @@ struct ResultsTools {
 }
 impl Render for ResultsTools {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.view
-            .update(cx, |v, cx| div().flex().children(v.action_row(cx)))
+        self.view.update(cx, |v, cx| {
+            div().flex().min_w_0().children(v.action_row(cx))
+        })
     }
 }
 impl ResultsView {
@@ -1042,21 +1043,27 @@ impl Render for ResultsView {
         .flex()
         .flex_col()
         .when(!self.docked_tools, |d| d.children(self.action_row(cx)))
-        .child(
-            div()
-                .px(gpui::px(style.metrics.padding()))
-                .children(self.position_line()),
+        .child(self.walk_band(cx))
+        // The status lines stack in one place in one form (review L10).
+        .children(
+            [
+                self.marks_line(),
+                self.failures_line(),
+                self.frame.message.clone().and_then(|msg| {
+                    let tone = if self.message_icon == Icon::Warning {
+                        hbs_ui::StatusTone::Warning
+                    } else {
+                        hbs_ui::StatusTone::Info
+                    };
+                    hbs_ui::StatusLabel::new(msg, self.message_icon, tone, self.appearance.clone())
+                        .ok()
+                        .map(IntoElement::into_any_element)
+                }),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|line| style.status_line().child(line)),
         )
-        .children(self.marks_line())
-        .children(self.failures_line())
-        .children(self.frame.message.clone().and_then(|msg| {
-            let tone = if self.message_icon == Icon::Warning {
-                hbs_ui::StatusTone::Warning
-            } else {
-                hbs_ui::StatusTone::Info
-            };
-            hbs_ui::StatusLabel::new(msg, self.message_icon, tone, self.appearance.clone()).ok()
-        }))
         .child(
             div()
                 .min_h_0()
@@ -1065,7 +1072,7 @@ impl Render for ResultsView {
                 .child(
                     div()
                         .debug_selector(|| "results-history-column".to_string())
-                        .w(style.metrics.scaled_px(330.))
+                        .w(style.metrics.scaled_px(HISTORY_WIDTH))
                         .max_w(gpui::relative(0.5))
                         .flex_shrink_0()
                         .min_w_0()
@@ -1162,11 +1169,15 @@ impl Render for ResultsView {
                 },
             )
             .absolute()
-            .w(gpui::px(1.))
-            .h(gpui::px(1.)),
+            .w(gpui::px(style.metrics.line()))
+            .h(gpui::px(style.metrics.line())),
         )
     }
 }
+
+/// The history column's width at the default UI size (the mock's `.split`, 330): a column
+/// width, not a spacing step.
+const HISTORY_WIDTH: f32 = 330.;
 
 #[cfg(test)]
 #[path = "../tests/results/history_selection.rs"]

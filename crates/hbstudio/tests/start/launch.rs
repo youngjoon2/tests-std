@@ -6,7 +6,7 @@
 //! (`data/refused_layout.json`, `data/broken.json`): their `version` member is a name of
 //! `tools/policy/wire-keys.txt`, which no Rust string literal outside `hbs_wire` may hold.
 
-use gpui::TestAppContext;
+use gpui::{TestAppContext, px};
 use hbs_shell::{LayoutState, PreferredSize, Region, layout_from_text};
 use hbs_view_explorer::{EXPLORER_NO_FOLDER, EXPLORER_SCANNING, ExplorerState};
 use hbs_workspace::{FolderError, KnownFolder, ui_state_from_text};
@@ -17,10 +17,14 @@ use hbstudio::{
 use super::{Log, explorer, launch, notices, shell};
 use crate::support::{AppHarness, ScratchApp};
 
-/// Studio sizes its two sidebars and the open Run and debug panel at the 14-DIP design font.
+/// Studio sizes its two sidebars and the Run and debug panel at the 14-DIP design font. Without
+/// a saved layout only the left region is open (package UXR-VIS, review L12, the owner's answer
+/// 4): the right and the bottom are closed with their panels kept.
 fn studio_default_layout() -> LayoutState {
     let mut layout = LayoutState::default();
-    layout.regions[Region::Auxiliary.index()].open = false;
+    for region in [Region::Right, Region::Bottom, Region::Auxiliary] {
+        layout.regions[region.index()].open = false;
+    }
     layout.regions[Region::Left.index()].preferred = PreferredSize::WidthRem(270. / 14.);
     layout.regions[Region::Right.index()].preferred = PreferredSize::WidthRem(290. / 14.);
     layout.regions[Region::Bottom.index()].preferred = PreferredSize::HeightRem(250. / 14.);
@@ -245,6 +249,101 @@ fn a_refused_layout_text_is_one_notice_and_is_still_in_the_file_after_the_next_q
     assert_eq!(without_panels(layout), studio_default_layout());
     assert_eq!(h.read(|assembly, _| assembly.main_window()), None);
     drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+/// Review L12 (package UXR-VIS, the owner's answer 4): a window without a saved layout opens
+/// with the left region only, its right and bottom regions closed and drawn nowhere, while the
+/// status bar still shows the DUT, bench and target choices. A layout saved with the right and
+/// the bottom open comes back as it was. Catches a first screen of three panels saying 「없음」 and
+/// a saved layout bent to the new first screen.
+#[gpui::test]
+fn a_first_window_opens_the_left_only_and_a_saved_layout_comes_back_whole(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("uxr-first-screen");
+    scratch.write(
+        &scratch.settings_file(),
+        b"language = 'en'
+",
+    );
+    let mut h = launch(cx, &scratch);
+    let mut main = h.main_window();
+    main.draw();
+    let state = h.cx.read(|cx| shell(&h).read(cx).state());
+    assert!(state.regions[Region::Left.index()].open);
+    for region in [Region::Right, Region::Bottom, Region::Auxiliary] {
+        assert!(!state.regions[region.index()].open, "{region:?}");
+    }
+    let frame = h.cx.read(|cx| shell(&h).read(cx).frame());
+    assert!(frame.regions[Region::Left.index()].is_some());
+    assert!(frame.regions[Region::Right.index()].is_none());
+    assert!(frame.regions[Region::Bottom.index()].is_none());
+    assert!(frame.status.is_some());
+    // The status bar keeps the context (DUT, bench, target): the window's state is not hidden.
+    for choice in [
+        "status-pick-dut-label",
+        "status-pick-bench-label",
+        "status-pick-target-label",
+    ] {
+        assert!(
+            main.cx.debug_bounds(choice).is_some(),
+            "{choice} in the status bar"
+        );
+    }
+
+    // Open the right and the bottom, quit: the next start restores them as they were.
+    let shell_entity = shell(&h);
+    main.update(|window, cx| {
+        shell_entity.update(cx, |shell, cx| {
+            shell.set_open(Region::Right, true, window, cx);
+            shell.set_open(Region::Bottom, true, window, cx);
+        })
+    });
+    h.settle();
+    assert!(!main.simulate_close());
+    h.settle();
+    drop(main);
+    drop(h);
+    let h = launch(cx, &scratch);
+    let state = h.cx.read(|cx| shell(&h).read(cx).state());
+    for region in [Region::Left, Region::Right, Region::Bottom] {
+        assert!(
+            state.regions[region.index()].open,
+            "{region:?} restored open"
+        );
+    }
+    drop(h);
+    scratch.finish();
+}
+
+/// Review L4 (package UXR-VIS): 「No folder open」 is the kit's one empty state with its next
+/// action, [Open folder…], under the same words; pressing it opens the system's folder window as
+/// the File menu does. Catches the bare line of before and a button that asks nothing.
+#[gpui::test]
+fn the_empty_explorer_offers_to_open_a_folder(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("uxr-explorer-empty");
+    scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    let mut h = launch(cx, &scratch);
+    let mut main = h.main_window();
+    main.draw();
+    let state = main
+        .cx
+        .debug_bounds("empty-state:No folder open")
+        .expect("the kit's empty state");
+    let button = main
+        .cx
+        .debug_bounds("explorer-open-folder-label")
+        .expect("the empty state's next action");
+    assert!(button.top() >= state.top() && button.bottom() <= state.bottom());
+    assert!(button.left() >= state.left() + px(12.));
+    main.cx
+        .simulate_click(button.center(), gpui::Modifiers::none());
+    main.draw();
+    drop(main);
+    h.settle();
+    assert!(h.cx.did_prompt_for_paths(), "no folder window");
+    h.cx.simulate_path_prompt_response(|_| None);
+    h.settle();
     drop(h);
     scratch.finish();
 }

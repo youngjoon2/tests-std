@@ -177,7 +177,7 @@ pub fn create_diagram(
                         .flex_shrink_0()
                         .pl(gpui::px(
                             style.metrics.space()
-                                + f32::from(style.metrics.scaled_px(14.)) * f32::from(row.depth),
+                                + style.metrics.tree_indent() * f32::from(row.depth),
                         ));
                     if let Some(expanded) = row.expanded {
                         let view = view_handle.clone();
@@ -244,7 +244,7 @@ pub fn create_diagram(
                         .when_some(row.detail, |d, text| {
                             d.child(
                                 div()
-                                    .w(gpui::px(style.metrics.rem_pixels(6.5)))
+                                    .w(gpui::px(style.metrics.rem_pixels(DETAIL_WIDTH_REM)))
                                     .max_w(gpui::relative(0.33))
                                     .flex_shrink_0()
                                     .child(
@@ -300,7 +300,7 @@ pub fn create_diagram(
                                     } else {
                                         0.73
                                     }))
-                                    .pl(style.metrics.scaled_px(8.))
+                                    .pl(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                                     .top_0()
                                     .bottom_0()
                                     .right_0()
@@ -972,7 +972,7 @@ impl Render for DiagramView {
                         .flex()
                         .items_center()
                         .min_w_0()
-                        .px(style.metrics.scaled_px(12.))
+                        .px(style.metrics.start_line())
                         .py(gpui::px(style.metrics.space()))
                         .gap(gpui::px(style.metrics.padding()))
                         .child(
@@ -1157,9 +1157,9 @@ impl Render for DiagramView {
                             div()
                                 .flex()
                                 .flex_shrink_0()
-                                .gap(style.metrics.scaled_px(10.))
-                                .px(style.metrics.scaled_px(10.))
-                                .py(style.metrics.scaled_px(8.))
+                                .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                                .px(style.section_margin())
+                                .py(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                                 .items_start()
                                 .id("diagram-information")
                                 .debug_selector(|| "diagram-information".into())
@@ -1176,7 +1176,7 @@ impl Render for DiagramView {
                                         .id("diagram-selected")
                                         .debug_selector(|| "diagram-selected".into())
                                         .flex_grow(1.)
-                                        .flex_basis(style.metrics.scaled_px(285.))
+                                        .flex_basis(style.metrics.scaled_px(SECTION_BASIS))
                                         .max_w_full()
                                         .when(selected.is_none(), |d| {
                                             d.child(lang.label("Select a row", "줄을 고르세요"))
@@ -1193,7 +1193,7 @@ impl Render for DiagramView {
                                                         .cloned()
                                                         .map(|words| {
                                                             div()
-                                                                .px(style.metrics.scaled_px(10.))
+                                                                .px(style.section_text_inset())
                                                                 .child(hbs_ui::painted_text(words))
                                                         }),
                                                 )
@@ -1234,7 +1234,7 @@ impl Render for DiagramView {
                                                             },
                                                         ));
                                                     div()
-                                                        .px(style.metrics.scaled_px(10.))
+                                                        .px(style.section_text_inset())
                                                         .child(label)
                                                 }))
                                         }),
@@ -1246,3 +1246,8 @@ impl Render for DiagramView {
             })
     }
 }
+
+/// The chain's detail column in rem and an information section's flex basis at the default UI
+/// size: widths, not spacing steps.
+const DETAIL_WIDTH_REM: f32 = 6.5;
+const SECTION_BASIS: f32 = 285.;

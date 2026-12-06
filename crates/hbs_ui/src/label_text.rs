@@ -36,18 +36,17 @@ pub(crate) enum LabelRole {
         style: crate::table::TableHeaderStyle,
         right_aligned: bool,
     },
+    /// The code font at the body size (the mock's `--lbl`): code among the labels of a panel,
+    /// a section, a table or a tree (package UXR-VIS, review L1). The content font size is the
+    /// source editor's and the large surfaces' only, which size their own text.
     Code,
-    /// The code font at the label size (the mock's `--lbl`, the body size), not the content
-    /// font size: a code name among the labels of a panel, as the Timeline's role names
-    /// (`.tl-lane .rn`, package FU3-FIX-B, judgment J80 2).
-    CodeLabel,
 }
 
 impl LabelRole {
     pub(crate) fn size(self, style: UiStyle) -> Pixels {
         px(match self {
             Self::Body
-            | Self::CodeLabel
+            | Self::Code
             | Self::TableHeading {
                 style: crate::table::TableHeaderStyle::Data,
                 ..
@@ -57,11 +56,10 @@ impl LabelRole {
                 ..
             } => style.metrics.secondary_size(),
             Self::Secondary | Self::Heading => style.metrics.secondary_size(),
-            Self::Code => style.metrics.content_font_size(),
         })
     }
     pub(crate) fn family(self) -> &'static str {
-        if matches!(self, Self::Code | Self::CodeLabel) {
+        if matches!(self, Self::Code) {
             CODE_FONT_FAMILY
         } else {
             FONT_FAMILY
@@ -736,7 +734,8 @@ mod tests {
             let code = records.iter().find(|r| r.source.as_ref() == CODE).unwrap();
             let note = records.iter().find(|r| r.source.as_ref() == NOTE).unwrap();
             assert_eq!(code.family, CODE_FONT_FAMILY);
-            assert_eq!(code.font_size, px(style.metrics.content_font_size()));
+            // Chrome code is body size (review L1).
+            assert_eq!(code.font_size, px(style.metrics.body_size()));
             assert_eq!(note.family, FONT_FAMILY);
             assert_eq!(note.font_size, px(style.metrics.body_size()));
             assert_eq!(note.painted.as_ref(), NOTE);

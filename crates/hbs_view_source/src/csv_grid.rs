@@ -64,16 +64,15 @@ impl Grid {
                     ..Default::default()
                 };
                 f32::from(
-                    text.layout_line(params, gpui::px(metrics.content_font_size()), &[run], None)
+                    text.layout_line(params, gpui::px(metrics.body_size()), &[run], None)
                         .width,
                 )
             })
             .fold(0., f32::max);
         // The seven fixed columns occupy 42.5 rem. The table insets each cell
         // by the regular padding on both sides and draws a one-DIP separator.
-        42.5 + ((width.ceil() + metrics.padding() * 2. + metrics.line() * 2.)
-            / metrics.rem_pixels(1.))
-        .max(13.)
+        42.5 + ((width.ceil() + metrics.padding() * 2. + metrics.line() * 2.) / metrics.rem())
+            .max(13.)
     }
 
     pub fn columns(&self, lang: UiLanguage) -> Result<TableColumns, TableError> {

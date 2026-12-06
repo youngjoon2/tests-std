@@ -1,7 +1,6 @@
 use crate::{Command, Region, SHELL_COMMANDS};
-use gpui::{AnyView, App, Entity, Pixels, Render, ScrollHandle, SharedString, Window};
-use hbs_ui::scrollbar::{ScrollAxis, Scrollbar};
-use std::{cell::Cell, fmt, rc::Rc};
+use gpui::{AnyView, App, Entity, Render, SharedString, Window};
+use std::{fmt, rc::Rc};
 
 pub(crate) type Factory = Box<dyn FnOnce(&mut Window, &mut App) -> AnyView>;
 pub(crate) type MenuCallback = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -29,9 +28,6 @@ type ChoosePanelItem = Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>;
 type MoreItems = Box<dyn Fn(&App) -> Vec<PanelMenuItem>>;
 pub(crate) struct HeaderTools {
     pub view: AnyView,
-    pub scroll: ScrollHandle,
-    pub bar: Scrollbar,
-    pub last_overflow: Rc<Cell<Pixels>>,
 }
 
 /// The panel owns and updates the subtitle and tools. The shell lays them out and owns Close.
@@ -47,13 +43,7 @@ impl PanelHeader {
         self
     }
     pub fn tools(mut self, view: impl Into<AnyView>) -> Self {
-        let scroll = ScrollHandle::new();
-        self.tools = Some(HeaderTools {
-            view: view.into(),
-            bar: Scrollbar::new(ScrollAxis::Horizontal, scroll.clone()),
-            scroll,
-            last_overflow: Default::default(),
-        });
+        self.tools = Some(HeaderTools { view: view.into() });
         self
     }
     pub fn more(mut self, items: impl Fn(&App) -> Vec<PanelMenuItem> + 'static) -> Self {

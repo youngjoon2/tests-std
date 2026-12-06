@@ -906,9 +906,10 @@ impl Tree {
     fn render_rows(
         &mut self,
         range: Range<usize>,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let focused = self.focus.contains_focused(window, cx);
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
@@ -972,16 +973,12 @@ impl Tree {
                         | TreeDetailStyle::Accent
                         | TreeDetailStyle::Status { .. }
                 );
-            let mut row_height = if section {
-                metrics.rem_pixels(1.85)
+            // Code labels are body size (review L1), so every row is its declared step.
+            let row_height = if section {
+                metrics.header_height()
             } else {
                 source.row_height().pixels(metrics)
             };
-            if matches!(label_style, TreeLabelStyle::Code(_)) {
-                // A large content font grows the row to its label's line box.
-                row_height =
-                    row_height.max(metrics.content_font_size() * crate::label_text::LINE_HEIGHT);
-            }
             let is_selected = selected == Some(index);
             let is_marked = marks
                 .as_ref()
@@ -1001,7 +998,8 @@ impl Tree {
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .size(px(metrics.icon_size()));
+                .w(px(metrics.chevron_slot()))
+                .h(px(metrics.row_icon_slot()));
             if let Some(open) = expanded {
                 // The shape tells the state: down when expanded, right when collapsed. The
                 // glyph is the mock's muted 0.85 rem chevron, centred in the row's icon slot.
@@ -1039,9 +1037,15 @@ impl Tree {
                 .flex()
                 .items_center()
                 .gap(px(metrics.space()))
-                .pl(px(
-                    metrics.padding() + metrics.rem_pixels(f32::from(visual_depth))
-                ))
+                // Depth 0 puts the icon or words on the region's start line: after the chevron
+                // slot and the row gap, or at the start line itself in a row without that slot
+                // (review L2, L25). Each level adds one indent (review L23).
+                .pl(px(metrics.tree_indent() * f32::from(visual_depth)
+                    + if chevron_slot {
+                        0.
+                    } else {
+                        f32::from(metrics.start_line())
+                    }))
                 .pr(px(metrics.padding()))
                 .bg(if is_selected || is_marked {
                     style.selected_row_color()
@@ -1072,7 +1076,7 @@ impl Tree {
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(px(metrics.icon_size()))
+                            .size(px(metrics.row_icon_slot()))
                             .children(row.icon.map(|icon| {
                                 row_glyph(icon, icon_color.unwrap_or(Token::Icon), theme, metrics)
                                     .debug_selector(move || format!("tree-icon-{index}"))
@@ -1229,7 +1233,7 @@ impl Tree {
                         // The shared row gap also separates chevrons and icons. Only a note
                         // receives the extra space between its text and the name.
                         part.flex_1()
-                            .ml(metrics.scaled_px(11.) - px(metrics.space()))
+                            .ml(metrics.gap(crate::metrics::Space::Gap) - px(metrics.space()))
                     })
                     .min_w_0()
                     .flex()
@@ -1266,6 +1270,23 @@ impl Tree {
                     ),
                 );
             }
+            // Indent guides (review L23): a line under each ancestor's chevron, so a deep row
+            // reads its depth. Section bands have none.
+            if !section {
+                for level in 0..visual_depth {
+                    element = element.child(
+                        div()
+                            .debug_selector(move || format!("tree-guide-{index}-{level}"))
+                            .absolute()
+                            .top_0()
+                            .h_full()
+                            .left(px(metrics.tree_indent() * f32::from(level)
+                                + metrics.chevron_slot() / 2.))
+                            .w(px(metrics.line()))
+                            .bg(theme.color(Token::BorderVariant)),
+                    );
+                }
+            }
             let label = row.as_ref().map(|r| r.label.clone());
             let detail = row.as_ref().and_then(|r| r.detail.clone());
             let icon = row.as_ref().and_then(|r| r.icon);
@@ -1289,8 +1310,10 @@ impl Tree {
                             rules.border_widths.right = px(0.);
                             window.paint_quad(rules);
                         }
+                        // The focus line marks the selection of the focused tree only; another
+                        // tree's selection keeps its background (review L14).
                         if is_selected || is_marked {
-                            style.paint_selected_row_outline(bounds, window);
+                            style.paint_selected_row_outline(bounds, focused, window);
                         }
                         painted.borrow_mut().rows.push(TreeRowFrame {
                             index,
@@ -1314,7 +1337,7 @@ impl Tree {
             elements.push(if section && index > 0 {
                 div()
                     .w_full()
-                    .pt(px(metrics.rem_pixels(6. / 14.)))
+                    .pt(metrics.gap(crate::metrics::Space::Gap))
                     .child(element)
                     .into_any_element()
             } else {
@@ -1354,14 +1377,6 @@ impl Render for Tree {
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.body_size()))
             .line_height(px(metrics.body_size()))
-            .border(px(metrics.line()))
-            .border_color(theme.color(
-                if self.focus.is_focused(window) && window.last_input_was_keyboard() {
-                    Token::BorderFocused
-                } else {
-                    Token::BorderTransparent
-                },
-            ))
             .on_key_down(cx.listener(Self::on_key))
             .child(
                 canvas(
@@ -1375,15 +1390,7 @@ impl Render for Tree {
             );
         root = if count == 0 {
             self.scrollbar.clear();
-            root.child(
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(theme.color(Token::TextMuted))
-                    .child(self.empty_label.clone()),
-            )
+            root.child(style.empty_state(self.empty_label.clone()))
         } else {
             let list = if let Some(state) = &self.sections {
                 gpui::list(
@@ -1408,7 +1415,21 @@ impl Render for Tree {
             };
             root.child(list).child(self.scrollbar.element(style))
         };
-        root
+        // The keyboard focus of the tree's region, drawn over the rows so it takes no layout
+        // space: the rows keep the region's start line.
+        let keyboard_focus = self.focus.is_focused(window) && window.last_input_was_keyboard();
+        root.when(keyboard_focus, |root| {
+            root.child(
+                div()
+                    .debug_selector(|| "tree-focus-ring".into())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .border(px(metrics.line()))
+                    .border_color(theme.color(Token::BorderFocused)),
+            )
+        })
     }
 }
 
@@ -1496,7 +1517,8 @@ mod presentation_tests {
             let labels = take_painted_labels();
             let name = labels.iter().find(|r| r.source == "example.hbt").unwrap();
             let note = labels.iter().find(|r| r.source == "active").unwrap();
-            let wanted = px(11. * base as f32 / 14.);
+            // A note stands a gap step after the name.
+            let wanted = px((8. * base as f32 / 14.).round());
             assert!((note.bounds.left() - name.text_right - wanted).abs() <= px(1.));
             let frame = tree.read_with(cx, |tree, _| tree.frame());
             let band = frame.rows.iter().find(|r| r.index == 0).unwrap().bounds;
@@ -1609,11 +1631,12 @@ mod presentation_tests {
     /// (C-F15 of the independent review of FU3).
     #[gpui::test]
     fn ordinary_rows_are_the_height_their_source_declares(cx: &mut gpui::TestAppContext) {
+        // The control step (24 DIP at UI 14) and the bar step (28).
         for (height, measured, rem) in [
-            (TreeRowHeight::Tree, false, 1.6),
-            (TreeRowHeight::Tree, true, 1.6),
-            (TreeRowHeight::Slot, false, 1.9),
-            (TreeRowHeight::Slot, true, 1.9),
+            (TreeRowHeight::Tree, false, 24.),
+            (TreeRowHeight::Tree, true, 24.),
+            (TreeRowHeight::Slot, false, 28.),
+            (TreeRowHeight::Slot, true, 28.),
         ] {
             let (tree, cx) = cx.add_window_view(|window, cx| {
                 let look = cx.new(|cx| UiAppearance::defaults(window, cx));
@@ -1632,7 +1655,7 @@ mod presentation_tests {
                 cx.update(|w, cx| w.draw(cx).clear(cx));
                 let frame = tree.read_with(cx, |tree, _| tree.frame());
                 assert_eq!(frame.rows.len(), 3, "{height:?}, measured {measured}");
-                let expected = px(base as f32 * rem);
+                let expected = px((rem * base as f32 / 14.).round());
                 for row in &frame.rows {
                     assert!(
                         (row.bounds.size.height - expected).abs() <= px(0.5),
@@ -1713,7 +1736,7 @@ mod presentation_tests {
             let frame = tree
                 .read_with(cx, |tree, _| tree.scrollbar_frame())
                 .expect("the scrollbar of 300 rows");
-            let row = base as f32 * 1.9;
+            let row = (28. * base as f32 / 14.).round();
             let expected = ROWS as f32 * row;
             assert!(
                 (frame.content - expected).abs() <= 2. * row,
@@ -1740,7 +1763,8 @@ mod presentation_tests {
         let file = cx.debug_bounds("tree-chevron-1").expect("file");
         let test = cx.debug_bounds("tree-chevron-2").expect("test");
         assert_eq!(header.left(), file.left());
-        assert_eq!(test.left() - file.left(), px(14.));
+        // One level is the wide spacing step (review L23).
+        assert_eq!(test.left() - file.left(), px(16.));
         let frame = tree.read_with(cx, |tree, _| tree.frame());
         let rows = &frame.rows;
         assert_eq!(rows.iter().map(|r| r.depth).collect::<Vec<_>>(), [0, 1, 2]);
@@ -1748,7 +1772,7 @@ mod presentation_tests {
         for row in rows {
             assert_eq!(row.fault, None, "row {}", row.index);
             let expected = if row.index == 0 {
-                metrics.rem_pixels(1.85)
+                metrics.header_height()
             } else {
                 metrics.tree_row_height()
             };
@@ -1848,15 +1872,12 @@ mod presentation_tests {
                     "{font}: {actual:?} expected {expected}"
                 )
             };
-            let em = font as f32;
-            near(rows[0].bounds.size.height, em * 1.85);
-            near(rows[1].bounds.size.height, em * 1.6);
+            let step = |at_14: f32| (at_14 * font as f32 / 14.).round();
+            near(rows[0].bounds.size.height, step(28.));
+            near(rows[1].bounds.size.height, step(24.));
             near(rows[1].bounds.top() - rows[0].bounds.bottom(), 0.);
-            near(
-                rows[3].bounds.top() - rows[2].bounds.bottom(),
-                em * 6. / 14.,
-            );
-            near(rows[3].bounds.size.height, em * 1.85);
+            near(rows[3].bounds.top() - rows[2].bounds.bottom(), step(8.));
+            near(rows[3].bounds.size.height, step(28.));
 
             // Start partway through the first visible row. Page past sections of
             // different heights, and page back from a bottom-aligned last row.
@@ -2041,11 +2062,93 @@ mod presentation_tests {
     /// and icon glyphs are 0.85 rem, centred in the row's 1 rem slot, so that the label keeps
     /// its column. At UI 12, 14 and 18. Catches the 1 rem glyphs of before (the chevron and the
     /// icons larger than the mock's).
+    /// Review L14 (package UXR-VIS): a selected row keeps its selected background in a tree
+    /// without the focus, and only the focused tree draws the focus line around it. Catches the
+    /// line that every panel drew at once.
+    #[gpui::test]
+    fn only_the_focused_tree_draws_the_focus_line_of_its_selection(cx: &mut gpui::TestAppContext) {
+        let (tree, cx) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let mut tree = Tree::new("Empty", appearance, 0, cx);
+            tree.set_source(Rc::new(Sections(TreeDetailStyle::Accent)), cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(360.), px(140.)));
+        tree.update(cx, |tree, cx| tree.select("file", cx).expect("known id"));
+        let style = tree.read_with(cx, |tree, cx| tree.appearance.read(cx).snapshot());
+        let marks = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let row = tree
+                .read_with(cx, |tree, _| tree.frame())
+                .rows
+                .into_iter()
+                .find(|row| row.selected)
+                .expect("the selected row is painted")
+                .bounds;
+            cx.update(|w, _| {
+                let row = row.scale(w.scale_factor());
+                let quads = w.painted_quads();
+                let line = quads.iter().any(|q| {
+                    q.bounds == row
+                        && q.border_color == style.theme.color(Token::BorderFocused)
+                        && q.border_widths.left != px(0.).scale(w.scale_factor())
+                });
+                let background = quads.iter().any(|q| {
+                    q.bounds == row
+                        && q.background == gpui::solid_background(style.selected_row_color())
+                });
+                (line, background)
+            })
+        };
+        assert_eq!(marks(cx), (false, true), "no focus: background only");
+        cx.update(|window, cx| {
+            let focus = tree.read(cx).focus.clone();
+            window.focus(&focus, cx)
+        });
+        assert_eq!(
+            marks(cx),
+            (true, true),
+            "focused: the line and the background"
+        );
+    }
+
+    /// Review L23 (package UXR-VIS): a row of depth d draws d indent guides, each under an
+    /// ancestor's chevron, one indent apart; a depth-0 row draws none. Catches a deep tree
+    /// whose depth is read from its indent alone.
+    #[gpui::test]
+    fn deep_rows_draw_one_guide_per_ancestor(cx: &mut gpui::TestAppContext) {
+        let (_tree, cx) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let mut tree = Tree::new("Empty", appearance, 0, cx);
+            tree.set_source(Rc::new(Sections(TreeDetailStyle::Accent)), cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(360.), px(140.)));
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        // The source draws its rows one level up (`visual_depth`): the file at 0 with no
+        // guide, the test at 1 with one guide under the file's chevron.
+        assert!(cx.debug_bounds("tree-guide-0-0").is_none());
+        assert!(cx.debug_bounds("tree-guide-1-0").is_none());
+        assert!(cx.debug_bounds("tree-guide-2-1").is_none());
+        let guide = cx
+            .debug_bounds("tree-guide-2-0")
+            .expect("the test row's guide");
+        assert_eq!(guide.size.width, px(1.));
+        let file = cx.debug_bounds("tree-chevron-1").unwrap();
+        let test = cx.debug_bounds("tree-chevron-2").unwrap();
+        assert!((guide.left() - file.center().x).abs() <= px(0.5));
+        assert_eq!(
+            test.left() - file.left(),
+            px(UiMetrics::default().tree_indent())
+        );
+    }
+
     #[gpui::test]
     fn row_glyphs_are_the_mocks_size_in_their_slot(cx: &mut gpui::TestAppContext) {
         at_sizes(cx, &[12, 14, 18], |cx, rem| {
             let base = rem;
-            let glyph = px(rem * 0.85);
+            let glyph = px((12. * rem / 14.).round());
             for selector in [
                 "tree-chevron-glyph-0",
                 "tree-chevron-glyph-1",
@@ -2061,7 +2164,8 @@ mod presentation_tests {
             }
             let slot = cx.debug_bounds("tree-chevron-1").unwrap();
             let chevron = cx.debug_bounds("tree-chevron-glyph-1").unwrap();
-            assert!((slot.size.width - px(rem)).abs() <= px(0.5));
+            // The chevron's slot is the gap step: its icon stands on the start line.
+            assert!((slot.size.width - px((8. * rem / 14.).round())).abs() <= px(0.5));
             assert!((slot.center().x - chevron.center().x).abs() <= px(0.5));
             assert!((slot.center().y - chevron.center().y).abs() <= px(0.5));
         });
@@ -2077,12 +2181,12 @@ mod presentation_tests {
             let mark = cx.debug_bounds("tree-section-icon-0").unwrap();
             let heading = cx.debug_bounds("tree-label-0").unwrap();
             assert!(
-                (mark.size.width - px(rem * 0.8)).abs() <= px(0.5),
+                (mark.size.width - px((12. * rem / 14.).round())).abs() <= px(0.5),
                 "mark at UI {base}: {mark:?}"
             );
             let gap = mark.left() - heading.right();
             assert!(
-                (gap - px(6. * rem / 14.)).abs() <= px(0.5),
+                (gap - px((8. * rem / 14.).round())).abs() <= px(0.5),
                 "gap at UI {base}: {gap:?}"
             );
         });
@@ -2134,7 +2238,8 @@ mod presentation_tests {
         let frame = tree.read_with(cx, |tree, _| tree.frame());
         let row = frame.rows.iter().find(|row| row.index == 0).unwrap().bounds;
         let label = cx.debug_bounds("tree-label-0").unwrap();
-        assert!((label.left() - row.left() - px(metrics.padding())).abs() <= px(0.5));
+        // On the region's start line (review L25).
+        assert!((label.left() - row.left() - metrics.start_line()).abs() <= px(0.5));
         assert!(cx.debug_bounds("tree-chevron-0").is_none());
         let expanding = cx.debug_bounds("tree-chevron-1").unwrap();
         let after = cx.debug_bounds("tree-label-1").unwrap();

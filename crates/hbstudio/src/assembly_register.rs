@@ -738,6 +738,9 @@ pub(super) fn registry(
                 },
             )
             .header(move |_, cx| headers::run(&run_header, cx))
+            // The Debug menu's live commands in the More menu: the header's debug buttons
+            // are there when a narrow header hides them (review L11).
+            .header_menu(hbs_ui::UiPhrase::new("Debug", "디버그"))
             .dock_icon(Icon::Run, None),
         )?;
     }

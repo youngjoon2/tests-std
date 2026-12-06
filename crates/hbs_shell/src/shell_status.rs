@@ -2,6 +2,10 @@
 //! remains visible while the rest of the bar scrolls in a narrow window.
 use super::*;
 
+/// How far a focused item may stand past the status bar's edge before the bar scrolls it into
+/// view: a rounding tolerance, not a dimension.
+const CLIP_TOLERANCE: f32 = 0.01;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Slot {
     Panel(Region, usize),
@@ -74,8 +78,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // The button already contributes its own border and padding at each edge.
-        let button_gap = style.metrics.status_item_gap()
-            - px(style.metrics.padding() + style.metrics.line()) * 2.;
+        let button_gap = style.metrics.gap(hbs_ui::metrics::Space::Hair);
         let wrap = div()
             .id(("status-cell", i))
             .flex_shrink_0()
@@ -243,23 +246,28 @@ impl Shell {
                     (ContextChoice::Bench, "status-pick-bench"),
                     (ContextChoice::Target, "status-pick-target"),
                 ][index];
-                wrap.when_some(self.choice_labels.as_ref(), |wrap, (labels, reason)| {
-                    let weak = cx.weak_entity();
-                    wrap.mr(button_gap).child(
-                        Button::new(
-                            id,
-                            context_label(&labels[index], self.choice_restored[index], lang),
-                            &cell.focus,
-                            self.appearance.clone(),
+                // A name shortens before the bar scrolls (review L11); the whole name stays in
+                // the tooltip.
+                wrap.flex_shrink(1.)
+                    .min_w_0()
+                    .when_some(self.choice_labels.as_ref(), |wrap, (labels, reason)| {
+                        let weak = cx.weak_entity();
+                        wrap.mr(button_gap).child(
+                            Button::new(
+                                id,
+                                context_label(&labels[index], self.choice_restored[index], lang),
+                                &cell.focus,
+                                self.appearance.clone(),
+                            )
+                            .status_item()
+                            .shrink_label()
+                            .disabled_reason(reason.clone())
+                            .on_activate(move |_, cx| {
+                                let _ = weak.update(cx, |_, cx| cx.emit(choice));
+                            }),
                         )
-                        .status_item()
-                        .disabled_reason(reason.clone())
-                        .on_activate(move |_, cx| {
-                            let _ = weak.update(cx, |_, cx| cx.emit(choice));
-                        }),
-                    )
-                })
-                .into_any_element()
+                    })
+                    .into_any_element()
             }
         }
     }
@@ -284,22 +292,30 @@ impl Shell {
             .items_center()
             .overflow_x_scroll()
             .track_scroll(&self.status_scroll);
+        let right_first = if self.panels[Region::Right.index()].is_empty() {
+            Region::Auxiliary
+        } else {
+            Region::Right
+        };
         for (i, cell) in self.cells.iter().enumerate() {
+            // The bottom panels' switches and the right ones' are two groups (review L19).
             let start_group = matches!(
                 cell.kind,
                 Slot::Diagnostic(0) | Slot::Choice(0) | Slot::Panel(Region::Bottom, 0)
-            );
+            ) || cell.kind == Slot::Panel(right_first, 0);
+            let choice = matches!(cell.kind, Slot::Choice(_));
             row = row.child(
                 div()
                     .flex()
                     .items_center()
-                    .flex_shrink_0()
+                    .when(!choice, |cell| cell.flex_shrink_0())
+                    .when(choice, |cell| cell.flex_shrink(1.).min_w_0())
                     .when(cell.kind == Slot::Spacer, |spacer| spacer.flex_1())
                     .when(start_group, |group| {
                         group.child(
                             div()
                                 .w(px(style.metrics.line()))
-                                .h(px(style.metrics.rem_pixels(1.0)))
+                                .h(px(style.metrics.icon_size()))
                                 .mx(
                                     (style.metrics.status_group_gap() - px(style.metrics.line()))
                                         / 2.,
@@ -311,7 +327,7 @@ impl Shell {
             );
         }
         let mut content = div()
-            .px(px(style.metrics.rem_pixels(6. / 14.)))
+            .px(style.metrics.gap(hbs_ui::metrics::Space::Gap))
             .flex()
             .items_center()
             .size_full()
@@ -377,10 +393,10 @@ impl Shell {
                             let left = item.left() + scroll.offset().x;
                             let right = item.right() + scroll.offset().x;
                             let clipped = if item.size.width > viewport.size.width {
-                                (left - viewport.left()).abs() > px(0.01)
+                                (left - viewport.left()).abs() > px(CLIP_TOLERANCE)
                             } else {
-                                left < viewport.left() - px(0.01)
-                                    || right > viewport.right() + px(0.01)
+                                left < viewport.left() - px(CLIP_TOLERANCE)
+                                    || right > viewport.right() + px(CLIP_TOLERANCE)
                             };
                             if clipped {
                                 scroll.scroll_to_item(index);
@@ -410,15 +426,13 @@ impl Shell {
         let menu_id = panel.id.clone();
         let parts = panel.header.as_ref();
         let tools = parts.and_then(|header| header.tools.as_ref());
-        let gap = px(style
-            .metrics
-            .rem_pixels(if tools.is_some() { 2. } else { 6. } / 14.));
+        let gap = style.metrics.gap(hbs_ui::metrics::Space::Tight);
         let names = div()
             .min_w_0()
             .flex_1()
             .flex()
             .items_center()
-            .gap(px(style.metrics.rem_pixels(6. / 14.)))
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
             .overflow_hidden()
             .child(
                 div()
@@ -430,7 +444,10 @@ impl Shell {
                             panel.title.to_uppercase(),
                             self.appearance.clone(),
                         )
-                        .heading(),
+                        // In the text colour, not muted: a Korean title has no capitals to
+                        // stand out by, and is not weaker than its subtitle (review L20).
+                        .heading()
+                        .color(Token::Text),
                     ),
             )
             .child(
@@ -440,6 +457,7 @@ impl Shell {
                     .flex_1()
                     .overflow_hidden()
                     .text_size(px(style.metrics.body_size()))
+                    .text_color(style.theme.color(Token::TextMuted))
                     .children(parts.and_then(|p| p.subtitle.clone())),
             );
         div()
@@ -448,9 +466,10 @@ impl Shell {
             .items_center()
             .flex_shrink_0()
             .min_w_0()
-            .h(px(style.metrics.tab_height()))
-            .pl(px(style.metrics.rem_pixels(10. / 14.)))
-            .pr(px(style.metrics.rem_pixels(6. / 14.)))
+            .h(px(style.metrics.header_height()))
+            // The title stands on the region's start line (review L2).
+            .pl(style.metrics.start_line())
+            .pr(style.metrics.gap(hbs_ui::metrics::Space::Tight))
             .gap(gap)
             .border_b_1()
             .border_color(style.theme.color(Token::BorderVariant))
@@ -464,28 +483,18 @@ impl Shell {
                     .gap(gap)
                     .child(names)
                     .children(tools.map(|tools| {
-                        let scroll = tools.scroll.clone();
-                        let last_overflow = tools.last_overflow.clone();
+                        // No scroll in a header (review L11): the tools' row
+                        // (`UiStyle::header_tools`) hides the whole controls that do not fit,
+                        // and every one of them is also in the panel's More menu.
                         let id = panel.id.clone();
                         div()
-                            .on_children_prepainted(move |_, window, _| {
-                                let max = scroll.max_offset().x;
-                                if max != last_overflow.replace(max) && max > px(0.) {
-                                    // When zoom or the tools change, first show their trailing status.
-                                    // At a stable width the user can scroll back to every action.
-                                    scroll.set_offset(gpui::point(-max, px(0.)));
-                                    window.refresh();
-                                }
-                            })
                             .id(("panel-header-tools", region.index()))
                             .debug_selector(move || format!("shell-panel-tools-{id}"))
                             .min_w_0()
                             .flex()
-                            .overflow_x_scroll()
-                            .track_scroll(&tools.scroll)
-                            .child(div().flex_none().child(tools.view.clone()))
-                    }))
-                    .children(tools.map(|tools| tools.bar.element(style))),
+                            .overflow_hidden()
+                            .child(tools.view.clone())
+                    })),
             )
             .child(
                 div()

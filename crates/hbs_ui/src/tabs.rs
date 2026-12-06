@@ -517,7 +517,7 @@ impl TabBar {
                 target
                     .w(px(2. * metrics.icon_size()))
                     .justify_start()
-                    .pl(metrics.scaled_px(4.))
+                    .pl(metrics.gap(crate::metrics::Space::Tight))
             })
             .id(("tab-close", index))
             .debug_selector(move || format!("tab-close:{close_label}"))
@@ -834,6 +834,10 @@ impl Render for TabBar {
             .map_or(&[][..], |page| page.widths.as_slice());
         for (index, &tab_width) in self.visible.clone().zip(widths) {
             let active = self.selected == Some(index);
+            // The first closable tab after the strip's fixed tabs draws the boundary between
+            // the two groups (review L18): a line in the border colour at its start.
+            let boundary =
+                index > 0 && self.items[index].closable && !self.items[index - 1].closable;
             let focused =
                 active && self.focus.is_focused(window) && window.last_input_was_keyboard();
             let painted = self.frame.clone();
@@ -865,7 +869,19 @@ impl Render for TabBar {
                 } else {
                     Token::BorderTransparent
                 }))
-                .hover(move |s| s.bg(theme.color(Token::ElementHover)));
+                .hover(move |s| s.bg(theme.color(Token::ElementHover)))
+                .when(boundary, |tab| {
+                    tab.child(
+                        div()
+                            .debug_selector(|| "tab-group-boundary".into())
+                            .absolute()
+                            .left_0()
+                            .top_0()
+                            .h_full()
+                            .w(px(metrics.line()))
+                            .bg(theme.color(Token::Border)),
+                    )
+                });
             let tab = if self.marked {
                 self.marked_tab(tab, index, &marks, style, cx)
             } else {

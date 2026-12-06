@@ -137,9 +137,7 @@ impl Fixture {
             .unwrap();
         point(
             row.bounds.left()
-                + px(metrics.padding()
-                    + metrics.rem_pixels(f32::from(row.depth))
-                    + metrics.icon_size() / 2.),
+                + px(metrics.tree_indent() * f32::from(row.depth) + metrics.chevron_slot() / 2.),
             row.bounds.center().y,
         )
     }
@@ -771,7 +769,7 @@ fn the_rows_follow_the_font(cx: &mut TestAppContext) {
     for font in [12, 24, 16] {
         f.harness.fonts(font, font);
         let frame = f.frame();
-        let height = 1.6 * font as f32;
+        let height = (24. * font as f32 / 14.).round();
         assert_eq!(f.harness.style().metrics.tree_row_height(), height);
         let pixel = f.harness.cx.update(|w, _| px(1. / w.scale_factor()));
         assert!((frame.rows[0].bounds.size.height - px(height)).abs() <= pixel);

@@ -90,3 +90,16 @@ pub use text::{
     save_cause_text_in, save_error_text_in, ui_state_fault_text_in, ui_state_load_text_in,
     ui_state_save_failed_text_in, unknown_text_in,
 };
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_assembly_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(env!("CARGO_MANIFEST_DIR"), &[]);
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
+    }
+}

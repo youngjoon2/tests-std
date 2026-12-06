@@ -788,7 +788,7 @@ fn state_line(
         .debug_selector(move || format!("status:{}:{words}", icon.file_name()))
         .flex()
         .items_center()
-        .gap_1()
+        .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
         .child(icon.draw(style.theme, token, style.metrics))
         .child(painted.label(text))
         .into_any_element()
@@ -990,12 +990,16 @@ impl Render for ConversationPanel {
         // setting 11 while it is on, and the operations allowed in the conversation with their
         // [거두기], in every phase.
         for (index, line) in self.operation_head.iter().enumerate() {
-            let mut row = div().flex().items_center().gap_1().child(state_line(
-                &self.painted,
-                line.text.clone(),
-                line.icon,
-                &style,
-            ));
+            let mut row = div()
+                .flex()
+                .items_center()
+                .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
+                .child(state_line(
+                    &self.painted,
+                    line.text.clone(),
+                    line.icon,
+                    &style,
+                ));
             if let Some(name) = line.revoke
                 && let Some(focus) = self.revoke_focus.get(name)
             {
@@ -1213,7 +1217,7 @@ impl Render for ConversationPanel {
                         // never fewer than `HISTORY_ROWS_MIN` rows. The list is virtual: only the
                         // rows that fit are built.
                         .flex_1()
-                        .pt(style.metrics.scaled_px(8.))
+                        .pt(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                         .min_h(row_height * HISTORY_ROWS_MIN as f32)
                         .child(
                             gpui::list(self.history_scroll.clone(), move |i, _, _| {
@@ -1268,7 +1272,7 @@ impl Render for ConversationPanel {
                                             .flex()
                                             .flex_wrap()
                                             .items_center()
-                                            .gap_1();
+                                            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight));
                                         for choice in 0..*count {
                                             if let Some(items) = choice_row(
                                                 &cards,
@@ -1297,9 +1301,11 @@ impl Render for ConversationPanel {
                                                 .border_color(
                                                     style.theme.color(hbs_ui::theme::Token::Border),
                                                 )
-                                                .px(style.metrics.scaled_px(10.))
-                                                .py(style.metrics.scaled_px(8.))
-                                                .gap(style.metrics.scaled_px(8.))
+                                                .px(style
+                                                    .metrics
+                                                    .gap(hbs_ui::metrics::Space::Inset))
+                                                .py(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                                                .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                                                 .child(
                                                     card_text(&painted, text.clone())
                                                         .text_size(gpui::px(
@@ -1331,12 +1337,10 @@ impl Render for ConversationPanel {
                                         text,
                                         icon: Some(icon),
                                         ..
-                                    } => row.pl(style.metrics.scaled_px(24.)).child(state_line(
-                                        &painted,
-                                        text.clone(),
-                                        *icon,
-                                        &style,
-                                    )),
+                                    } => row
+                                        .pl(style.metrics.gap(hbs_ui::metrics::Space::Wide)
+                                            + style.metrics.gap(hbs_ui::metrics::Space::Gap))
+                                        .child(state_line(&painted, text.clone(), *icon, &style)),
                                     HistoryLine::Operation { text, .. }
                                     | HistoryLine::DroppedOperations { text } => row
                                         .border_l_1()
@@ -1349,10 +1353,11 @@ impl Render for ConversationPanel {
                                         let card = *card;
                                         let refuse = view.clone();
                                         let row = row
-                                            .pl(style.metrics.scaled_px(24.))
+                                            .pl(style.metrics.gap(hbs_ui::metrics::Space::Wide)
+                                                + style.metrics.gap(hbs_ui::metrics::Space::Gap))
                                             .flex()
                                             .items_center()
-                                            .gap_1()
+                                            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
                                             // Escape on an answer is [거부] (ux 8.1).
                                             .on_key_down(move |event, _, cx| {
                                                 if event.keystroke.key == "escape"
@@ -1571,5 +1576,18 @@ impl ConversationRefusal {
                 hbs_assist::Language::Korean => hbs_ui::UiLanguage::Korean,
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod dimension_literals {
+    /// Catches a spacing or height this crate writes itself instead of the kit's named steps
+    /// (package UXR-VIS): restoring one `scaled_px(10.)` or `px(2.)` in its sources fails it.
+    /// The exceptions are named widths, heights of lists and dialogs and mark geometry, none of
+    /// them a spacing or a row height.
+    #[test]
+    fn the_conversation_writes_no_spacing_or_height_of_its_own() {
+        let checked = hbs_ui::source_check::check_crate(env!("CARGO_MANIFEST_DIR"), &[]);
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
     }
 }

@@ -195,7 +195,11 @@ fn a_history_row_starts_at_its_padding(cx: &mut TestAppContext) {
         let v = view.read(cx);
         let frame = v.history.read(cx).frame();
         let row = frame.rows.first().map(|row| row.bounds).unwrap();
-        (row, v.appearance.read(cx).snapshot().metrics.padding())
+        // A flat list starts on the region's start line (review L25).
+        (
+            row,
+            f32::from(v.appearance.read(cx).snapshot().metrics.start_line()),
+        )
     });
     let label = visual.debug_bounds("tree-label-0").unwrap();
     assert!(

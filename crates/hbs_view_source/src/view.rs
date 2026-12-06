@@ -253,7 +253,7 @@ impl SourceView {
             .min_w_0()
             .flex_auto()
             .items_center()
-            .gap(style.metrics.scaled_px(1.));
+            .gap(px(style.metrics.line()));
         let Some(language) = &self.language else {
             return strip.child(trail.children(path));
         };
@@ -293,7 +293,7 @@ impl SourceView {
                     .flex_initial()
                     .when(title.is_some(), |part| {
                         // Two component initials, their ellipses, and the path separator.
-                        part.min_w(px(style.metrics.rem_pixels(3.6)))
+                        part.min_w(px(style.metrics.rem_pixels(PATH_LEAST_REM)))
                             .text_color(style.theme.color(Token::TextMuted))
                     })
                     .child(path),
@@ -301,18 +301,19 @@ impl SourceView {
         });
         // The least width of the path and the scope: two component initials, their ellipses and
         // the path separator, and the scope's first letter after them (J86).
-        let least = px(style.metrics.rem_pixels(match (has_path, title.is_some()) {
-            (_, true) => 5.1,
-            (true, false) => 3.6,
-            (false, false) => 0.,
-        }));
+        let least = px(style.metrics.rem()
+            * match (has_path, title.is_some()) {
+                (_, true) => PATH_LEAST_REM + SCOPE_AFTER_PATH_REM,
+                (true, false) => PATH_LEAST_REM,
+                (false, false) => 0.,
+            });
         let trail = trail.min_w(least).flex_basis(least);
         let trail = trail.when_some(title, |bar, title| {
             bar.child(style.breadcrumb_separator()).child(
                 div()
                     .flex()
                     .flex_auto()
-                    .min_w(px(style.metrics.rem_pixels(0.65)))
+                    .min_w(px(style.metrics.rem_pixels(SCOPE_LEAST_REM)))
                     .debug_selector(|| "source-toolbar-scope".into())
                     // The stacked line box: with the counts' line under it the two lines
                     // keep within the toolbar's height (J86).
@@ -333,7 +334,7 @@ impl SourceView {
             .flex_none()
             .items_center()
             .gap(item_gap)
-            .line_height(px(style.metrics.rem_pixels(0.85)));
+            .line_height(px(style.metrics.row_icon_size()));
         let mut others = Vec::new();
         let mut has_counts = false;
         for (i, (item, (icon, tone, label))) in language
@@ -348,7 +349,7 @@ impl SourceView {
                 hbs_ui::StatusTone::Warning => Token::Warning,
                 hbs_ui::StatusTone::Success => Token::Success,
                 hbs_ui::StatusTone::Info => Token::Info,
-                hbs_ui::StatusTone::Hint => Token::TextMuted,
+                hbs_ui::StatusTone::Hint | hbs_ui::StatusTone::Neutral => Token::TextMuted,
             };
             let full = item.text.clone();
             let look = self.appearance.clone();
@@ -381,8 +382,8 @@ impl SourceView {
                     )
                     .child(
                         div()
-                            .min_w(px(style.metrics.rem_pixels(1.05)))
-                            .max_w(px(style.metrics.rem_pixels(8.)))
+                            .min_w(px(style.metrics.rem_pixels(INITIAL_REM)))
+                            .max_w(px(style.metrics.rem_pixels(PACK_NAME_MOST_REM)))
                             .child(
                                 hbs_ui::TruncatedLabel::new(
                                     ("strip-pack", i),
@@ -425,7 +426,7 @@ impl SourceView {
                 .min_w_0()
                 .when(icon_only, |d| d.flex_none())
                 .items_center()
-                .gap(style.metrics.scaled_px(5.))
+                .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
                 .child(
                     icon.draw_status(style.theme, color, style.metrics)
                         .flex_none(),
@@ -443,10 +444,11 @@ impl SourceView {
                         // ellipsis beside the icon; the full words stay in the tooltip.
                         yielding(indicator)
                             .min_w(
-                                px(style.metrics.rem_pixels(0.85 + 1.05))
-                                    + style.metrics.scaled_px(5.),
+                                px(style.metrics.row_icon_size()
+                                    + style.metrics.rem_pixels(INITIAL_REM))
+                                    + style.metrics.gap(hbs_ui::metrics::Space::Tight),
                             )
-                            .max_w(px(style.metrics.rem_pixels(11.)))
+                            .max_w(px(style.metrics.rem_pixels(INDICATOR_MOST_REM)))
                             .child(
                                 hbs_ui::TruncatedLabel::new(
                                     ("source-strip-item", i),
@@ -484,7 +486,7 @@ impl SourceView {
             .items_center()
             .flex_wrap()
             .gap_x(gap)
-            .line_height(px(style.metrics.rem_pixels(0.98)))
+            .line_height(px(style.metrics.rem_pixels(PATH_LINE_REM)))
             .child(trail)
             .when(has_counts, |row| row.child(counts.ml_auto()));
         strip = strip.child(path_counts).children(others);
@@ -1954,3 +1956,16 @@ impl SourceView {
 fn profile_item(item: &hbs_workspace::CompletionItem) -> bool {
     item.kind == hbs_workspace::CandidateKind::DutValue || item.label.starts_with("dut.")
 }
+
+/// Text widths and the path's line box of the editor tool bar in rem (J86, package FU3-PLAN):
+/// the path's least width (two initials, their ellipses and the separator), the scope's first
+/// letter, one initial with its ellipsis, the pack name's and an indicator's greatest width, and
+/// the path line's box. Text measures, not spacing steps.
+const PATH_LEAST_REM: f32 = 3.6;
+/// The scope's first letter and its separator after the path's least width (5.1 rem in all).
+const SCOPE_AFTER_PATH_REM: f32 = 1.5;
+const SCOPE_LEAST_REM: f32 = 0.65;
+const INITIAL_REM: f32 = 1.05;
+const PACK_NAME_MOST_REM: f32 = 8.;
+const INDICATOR_MOST_REM: f32 = 11.;
+const PATH_LINE_REM: f32 = 0.98;

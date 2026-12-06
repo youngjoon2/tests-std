@@ -32,7 +32,7 @@ impl Controls {
         cx: &mut Context<PacksPanel>,
     ) -> Self {
         let mut input =
-            |i| cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + i, w, cx));
+            |i| cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Ui, tab + i, w, cx));
         let folder = input(0);
         let interpreter = input(1);
         let id = input(2);
@@ -377,6 +377,16 @@ fn report_rows(
     }
     lines
 }
+
+/// How many files of the digest the confirmation lists one by one; the rest are counted.
+pub const CONFIRM_FILES_MAX: usize = 8;
+/// How many lines the confirmation's text has at most; the rest are counted.
+pub const CONFIRM_LINES_MAX: usize = 32;
+/// The id field's flex basis and least width in the permit row at the default UI size: field
+/// widths, not spacing steps.
+const ID_FIELD_BASIS: f32 = 100.;
+const ID_FIELD_MIN_WIDTH: f32 = 86.;
+
 #[cfg(test)]
 fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
     report_rows(lang, r, None)
@@ -384,10 +394,6 @@ fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
         .map(|(line, _)| line)
         .collect()
 }
-/// How many files of the digest the confirmation lists one by one; the rest are counted.
-pub const CONFIRM_FILES_MAX: usize = 8;
-/// How many lines the confirmation's text has at most; the rest are counted.
-pub const CONFIRM_LINES_MAX: usize = 32;
 /// The confirmation's text (FR-UXB-23): what the person approves first and always (the pack and
 /// its state, `샌드박스 없음`, the run lines and interpreter, the transports, the license, what
 /// the digest leaves out), then the files of the digest, at most [`CONFIRM_FILES_MAX`] of them
@@ -957,8 +963,8 @@ impl PacksPanel {
                 .flex()
                 .items_center()
                 .justify_between()
-                .pl(style.metrics.scaled_px(12.))
-                .pr(style.metrics.scaled_px(8.))
+                .pl(style.metrics.start_line())
+                .pr(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                 .child(hbs_ui::painted_text(lang.label("Packs", "팩")))
                 .child(
                     div()
@@ -1021,20 +1027,20 @@ impl PacksPanel {
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .px(style.metrics.scaled_px(10.))
-                .gap(style.metrics.scaled_px(4.))
+                .px(style.metrics.start_line())
+                .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(style.metrics.scaled_px(6.))
+                        .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
                         .flex_wrap()
                         .child(hbs_ui::painted_text(key))
                         .child(
                             div()
                                 .flex_grow(1.)
-                                .flex_basis(style.metrics.scaled_px(100.))
-                                .min_w(style.metrics.scaled_px(86.))
+                                .flex_basis(style.metrics.scaled_px(ID_FIELD_BASIS))
+                                .min_w(style.metrics.scaled_px(ID_FIELD_MIN_WIDTH))
                                 .child(c.id.clone()),
                         )
                         .child(self.op_control(2, c, cx))
@@ -1149,7 +1155,7 @@ impl PacksPanel {
             .flex()
             .items_center()
             .min_w_0()
-            .gap(style.metrics.scaled_px(4.))
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
             .child(div().flex_1().min_w_0().child(field.clone()))
             .children(buttons.iter().map(|(what, i, key, title)| {
                 let (what, view) = (*what, view.clone());

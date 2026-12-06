@@ -329,3 +329,56 @@ fn the_kit_and_shell_fixed_words_are_the_declared_pairs() {
         }
     }
 }
+
+/// Package UXR-VIS fix 1: the run panel's More menu holds the header's Stop and Rerun last (a
+/// narrow header hides them there), and while they cannot run each is off with the words its
+/// header button gives. Catches an entry that looks on and gives its reason only after a press.
+#[gpui::test]
+fn the_run_more_menu_gives_stop_and_rerun_the_buttons_reasons(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("uxr-run-more-reasons");
+    let mut h = start_scenario(cx, &scratch, None);
+    let shell = shell(&h);
+    let mut main = h.main_window();
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel(hbstudio::PANEL_RUN, false, w, cx)
+        })
+    })
+    .unwrap();
+    main.draw();
+    let panel = h.read(|a, _| a.run_panel()).unwrap();
+    let frame = h.read(|_, cx| panel.read(cx).frame());
+    let lang = hbs_ui::UiLanguage::English;
+    let reasons = [
+        ("Stop", "run-stop", frame.stop.as_ref()),
+        ("Rerun last", "run-rerun", frame.rerun.as_ref()),
+    ]
+    .map(|(label, id, state)| {
+        let reason =
+            hbs_view_run::action_reason(lang, state).expect("no run: stop and rerun cannot run");
+        // The header button is off with these words.
+        let button = Box::leak(format!("{id}-unavailable:{reason}").into_boxed_str());
+        assert!(main.cx.debug_bounds(button).is_some(), "{button}");
+        (label, reason)
+    });
+    let trigger = main
+        .cx
+        .debug_bounds("shell-panel-menu-hbstudio.panel.run")
+        .unwrap();
+    main.cx
+        .simulate_click(trigger.center(), gpui::Modifiers::none());
+    main.draw();
+    let popup = main.cx.debug_bounds("menu-popup").expect("the More menu");
+    for (label, reason) in reasons {
+        let note = Box::leak(format!("menu-note:{label}:{reason}").into_boxed_str());
+        let note = main
+            .cx
+            .debug_bounds(note)
+            .unwrap_or_else(|| panic!("{label} off with {reason}"));
+        assert!(popup.contains(&note.center()), "{label}");
+    }
+    main.key("escape");
+    drop(main);
+    drop(h);
+    scratch.finish();
+}

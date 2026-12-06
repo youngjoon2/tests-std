@@ -228,3 +228,8 @@ Bench 구역은 벤치 파일, 아이콘을 붙인 상태, 통전 기록부 순�
   - **문서의 안전 잠금.** `Documents`의 안전 잠금(`set_safety_locked`)이 `BenchLocal` 문서에도 걸린다: 무장 동안 원문 탭에서도 로컬 층을 편집하거나 저장할 수 없다(벤치 파일과 같다).
 - **시험.** `tests/panel/lb_g.rs`: `declared_rows_say_the_layer_of_each_value_and_warn_without_an_address`(손 두 층의 툴팁 줄, 주소 없는 장비의 `Warning`, 로컬 층이 없을 때, 깨진 로컬 층의 이유 행), `observed_device_rows_say_the_engines_layer_and_warn_without_an_address`(엔진 근거의 출처, `no_address`의 `Warning`, `observed_rows`의 경고 행), `the_this_pc_section_writes_the_local_layer_beside_the_bench`(머리 행과 키 행, 무장 동안 쓰지 않음, 첫 쓰기가 손 바이트의 파일을 만듦, 벤치 파일 그대로, 사건 한 번, 저장 안 된 문서가 열려 있으면 쓰지 않음), `a_broken_local_layer_is_shown_on_the_page_and_left_as_it_is`. `tests/approval/mod.rs`의 `the_arming_dialogs_address_and_identity_rows_say_their_layer`. 조립의 `aic_f::bench::a_preflight_sends_the_local_layer_read_beside_the_bench`(엔진이 받은 사전 점검의 몸에 `bench` 다음 `bench_local`과 손으로 센 다이제스트), `an_unreadable_local_layer_stops_the_preflight_before_the_engine`.
 - **새 프로젝트.** 마법사가 따로 쓰는 길은 없다: 마법사는 `hbs_workspace::create_new_project`가 쓰는 `NEW_PROJECT_GITIGNORE`(LB-N)를 쓴다. 시험은 `hbs_workspace`의 `tests/new_project`와 조립의 `fx_newprj`(손 바이트 `fixtures/s9/new_project/.gitignore`)다.
+
+## 꾸러미 UXR-VIS: 시작선과 (i)
+
+- 벤치 구역은 구역 바깥 틈에 서서 머리 글과 키가 단추·줄과 같은 시작선에 선다. (i)는 키트의 `section_with_info`로 구역 머리 글 뒤, 머리 줄의 세로 가운데다(리뷰 L21). 키 칸은 `KeyWidth::Narrow`.
+- 시험: `tests/panel/mod.rs`의 `the_bench_panel_keeps_the_mocks_padding_and_its_device_list_runs_to_the_edges`.

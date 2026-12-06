@@ -107,6 +107,9 @@ impl Assembly {
         }
         // The confirmed layout uses one right dock. A saved auxiliary placement still opens
         // the exact panel there. An explicit preference (including its width) wins at restore.
+        // Without a saved layout only the left region is open (owner's answer 4 of 2026-12-06,
+        // review L12): the right and the bottom keep their panels and open when asked, the
+        // bottom also when a run starts. The context's state stays in the status bar.
         let layout = layout.or_else(|| {
             let mut state = hbs_shell::LayoutState::default();
             for (region, panel) in [
@@ -116,7 +119,13 @@ impl Assembly {
             ] {
                 state.regions[region.index()].active_panel = Some(panel.to_owned());
             }
-            state.regions[hbs_shell::Region::Auxiliary.index()].open = false;
+            for region in [
+                hbs_shell::Region::Right,
+                hbs_shell::Region::Bottom,
+                hbs_shell::Region::Auxiliary,
+            ] {
+                state.regions[region.index()].open = false;
+            }
             state.regions[hbs_shell::Region::Left.index()].preferred =
                 hbs_shell::PreferredSize::WidthRem(270. / 14.);
             state.regions[hbs_shell::Region::Bottom.index()].preferred =
@@ -221,6 +230,10 @@ impl Assembly {
         if let Some(explorer) = &self.explorer {
             subscriptions.push(cx.subscribe(explorer, |this, _, event, cx| {
                 let (level, text) = match event {
+                    ExplorerEvent::OpenFolderRequested => {
+                        this.choose_folder(cx);
+                        return;
+                    }
                     ExplorerEvent::FilterRejected(text) => (NoticeLevel::Warning, text),
                     ExplorerEvent::RenderFailed(text) => (NoticeLevel::Error, text),
                 };
@@ -705,9 +718,13 @@ fn not_restored_text_in(lang: hbs_ui::UiLanguage, fault: &NotRestored) -> String
     )
 }
 
+/// The settings window's first size in DIP: a window size, not a spacing.
+const SETTINGS_WINDOW_SIZE: [f32; 2] = [820., 520.];
+
 fn settings_window_bounds(visible: gpui::Bounds<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels> {
-    let width = gpui::px(820.).min(visible.size.width);
-    let height = gpui::px(520.).min(visible.size.height);
+    let [width, height] = SETTINGS_WINDOW_SIZE;
+    let width = gpui::px(width).min(visible.size.width);
+    let height = gpui::px(height).min(visible.size.height);
     gpui::Bounds::new(
         gpui::point(
             visible.left() + (visible.size.width - width) * 0.5,

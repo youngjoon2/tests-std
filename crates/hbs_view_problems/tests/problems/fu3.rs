@@ -99,7 +99,8 @@ fn rows_of_a_stale_analysis_say_stale_and_current_rows_say_no_freshness(cx: &mut
         // Of the two findings, the text layer's stays current and the registry layer's is stale.
         let findings: Vec<_> = painted
             .iter()
-            .filter(|r| r.depth == 1 && r.detail.as_deref() == Some("1:1"))
+            // Each finding under its own layer (review L8).
+            .filter(|r| r.depth == 2 && r.detail.as_deref() == Some("1:1"))
             .collect();
         assert_eq!(findings.len(), 2, "{painted:?}");
         assert_eq!(

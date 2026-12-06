@@ -35,13 +35,15 @@ fn navigation_fields_and_section_insets_follow_the_ui_size(cx: &mut gpui::TestAp
         let items = h.cx.debug_bounds("settings-items").unwrap();
         let section = h.cx.debug_bounds("settings-section-Appearance").unwrap();
         let field = h.cx.debug_bounds("settings-language-field").unwrap();
+        // The kit's steps (package UXR-VIS): the start line around the search and at the items'
+        // side, the tight step under the search and the inset step above the items.
         for (actual, at_default) in [
             (nav.size.width, 220.),
-            (search.left() - nav.left(), 10.),
-            (search.top() - nav.top(), 10.),
+            (search.left() - nav.left(), 12.),
+            (search.top() - nav.top(), 12.),
             (category.top() - search.bottom(), 4.),
-            (section.left() - items.left(), 18.),
-            (section.top() - items.top(), 14.),
+            (section.left() - items.left(), 12.),
+            (section.top() - items.top(), 12.),
             (field.size.width, 170.),
         ] {
             assert!(

@@ -358,18 +358,27 @@ fn the_root_row_of_the_folder_view_draws_the_tree_rows_glyphs(cx: &mut TestAppCo
         });
         h.draw();
         let rem = f32::from(base);
+        let step = |at_14: f32| (at_14 * rem / 14.).round();
         for selector in ["project-root-chevron", "project-root-icon"] {
             let glyph = h.cx.debug_bounds(selector).unwrap();
             assert!(
-                (glyph.size.width - gpui::px(rem * 0.85)).abs() <= gpui::px(0.5)
-                    && (glyph.size.height - gpui::px(rem * 0.85)).abs() <= gpui::px(0.5),
+                (glyph.size.width - gpui::px(step(12.))).abs() <= gpui::px(0.5)
+                    && (glyph.size.height - gpui::px(step(12.))).abs() <= gpui::px(0.5),
                 "{selector} at UI {base}: {glyph:?}"
             );
         }
         let chevron = h.cx.debug_bounds("project-root-chevron").unwrap();
         let folder = h.cx.debug_bounds("project-root-icon").unwrap();
-        // Each glyph is centred in its 1 rem slot, and the slots follow with the row's gap.
-        let pitch = gpui::px(rem + rem * 0.25);
-        assert!(((folder.left() - chevron.left()) - pitch).abs() <= gpui::px(0.5));
+        // As a tree row's (review L2): the chevron centred in its gap-step slot at the row's
+        // start, the folder on the start line after the row's gap.
+        let row = h.cx.debug_bounds("project-root-chevron").unwrap();
+        let _ = row;
+        let slot_centre = step(8.) / 2.;
+        let folder_left = step(8.) + step(4.);
+        assert!(
+            ((folder.left() - chevron.center().x) - gpui::px(folder_left - slot_centre)).abs()
+                <= gpui::px(0.5),
+            "{chevron:?} {folder:?} at UI {base}"
+        );
     }
 }
