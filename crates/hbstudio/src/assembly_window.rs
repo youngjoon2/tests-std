@@ -247,6 +247,17 @@ impl Assembly {
                 OutlineEvent::Refused(text) => this.notice(NoticeLevel::Warning, text.clone(), cx),
             }));
         }
+        // Enter on a layer without a DUT profile asks for the finder (package UXR-FLOW).
+        if let Some(problems) = self.problems_view() {
+            subscriptions.push(cx.subscribe(
+                &problems,
+                |this, _, event: &hbs_view_problems::ProblemsEvent, cx| match event {
+                    hbs_view_problems::ProblemsEvent::PickDutProfile => {
+                        this.next_action(&crate::NextAction::PickDutProfile, cx)
+                    }
+                },
+            ));
+        }
         if let Some(command) = self.command_view() {
             subscriptions.push(cx.subscribe(&command, |this, _, event, cx| {
                 let hbs_view_command::CommandEvent::Notice(message) = event;

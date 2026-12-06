@@ -19,6 +19,14 @@ pub(super) struct Flow {
 }
 
 impl Assembly {
+    /// Adds `notice` to the log as the app's own notices are added: for the tests of the notice
+    /// list and of a next action.
+    #[cfg(feature = "fixtures")]
+    pub fn push_notice(&mut self, notice: crate::Notice, cx: &mut Context<Self>) {
+        self.notices.push(notice);
+        self.refresh_message(cx);
+    }
+
     /// The notice list while it is shown (package UXR-FLOW).
     pub fn notice_list(&self) -> Option<Entity<NoticeList>> {
         self.flow.notice_list.as_ref().map(|(list, _)| list.clone())

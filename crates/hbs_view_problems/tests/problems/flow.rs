@@ -182,3 +182,41 @@ fn the_filter_hides_findings_and_says_how_many(cx: &mut gpui::TestAppContext) {
     assert_eq!((off.hidden, off.project.hidden), (None, None));
     assert!(h.cx.debug_bounds("problems-filter-line").is_none());
 }
+
+/// Enter on the project's bench layer `쓸 수 없음(DUT 프로필을 고르지 않음)` asks for the DUT
+/// profile finder (`ProblemsEvent::PickDutProfile`); Enter on the text layer asks for nothing of
+/// the kind. Catches a reason row that leads nowhere and a
+/// next step said on rows it does not belong to.
+#[gpui::test]
+fn enter_on_a_layer_without_a_dut_profile_asks_for_the_finder(cx: &mut gpui::TestAppContext) {
+    use gpui::Focusable;
+    use hbs_view_problems::ProblemsEvent;
+    use std::{cell::RefCell, rc::Rc};
+    let mut h = open_suite(cx);
+    assert_eq!(h.update(|v, w, cx| v.check_project(w, cx)), Ok(()));
+    h.draw();
+    let asked: Rc<RefCell<Vec<ProblemsEvent>>> = Rc::default();
+    let sink = asked.clone();
+    let view = h.view.clone();
+    let _keep = h.cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &ProblemsEvent, _| {
+            sink.borrow_mut().push(*event)
+        })
+    });
+    let tree = h.update(|v, _, _| v.project_tree());
+    for (id, expected) in [
+        ("project:8:layer:2", vec![ProblemsEvent::PickDutProfile]),
+        ("project:8:layer:0", vec![]),
+    ] {
+        asked.borrow_mut().clear();
+        h.cx.update(|window, cx| {
+            let focus = tree.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+            assert_eq!(tree.update(cx, |t, cx| t.select(id, cx)), Ok(()));
+        });
+        h.draw();
+        h.cx.simulate_keystrokes("enter");
+        h.draw();
+        assert_eq!(*asked.borrow(), expected, "{id}");
+    }
+}

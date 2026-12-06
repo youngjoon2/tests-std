@@ -70,7 +70,14 @@ pub enum ConversationAction {
     /// [거두기] on the line of an operation allowed in the conversation (contract 59, 4.1): the
     /// assembly takes it off the conversation's allowed list (`Assist::revoke_allowed`).
     RevokeAllowed(&'static str),
+    /// [설정 열기] beside a reason a setting fixes (package UXR-FLOW): the assembly opens the
+    /// settings window at the setting of that index (`SettingKey::index`). Nothing is changed.
+    OpenSetting(usize),
+    /// [설정 열기] on the line `AI 조작 · 승인 없이 진행(설정 11)` (package UXR-FLOW).
+    OpenApprovalSetting,
 }
+/// The words of the button that opens the setting a reason names (package UXR-FLOW).
+pub const OPEN_SETTING: (&str, &str) = ("Open setting", "설정 열기");
 /// How many history rows Page Up and Page Down move.
 const HISTORY_PAGE_ROWS: usize = 10;
 /// The height of one history row: the kit's row height, which holds a button, so a permission
@@ -259,6 +266,9 @@ pub struct ConversationPanel {
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
     buttons: [FocusHandle; 6],
+    /// The focus of [설정 열기] beside each agent's path reason, and of the line of setting 11
+    /// (package UXR-FLOW).
+    setting_buttons: [FocusHandle; 4],
     chips: Arc<[AttachmentChoice]>,
     chip_strip: chip_strip::ChipStrip,
     attachment_picker: Option<chips::AttachPicker>,
@@ -432,6 +442,7 @@ impl ConversationPanel {
             appearance,
             focus: focus_handle(0, cx),
             buttons: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
+            setting_buttons: std::array::from_fn(|_| focus_handle(0, cx)),
         };
         panel.show_operations(operations, window, cx);
         panel.refresh_header(window, cx);
@@ -1000,6 +1011,21 @@ impl Render for ConversationPanel {
                     line.icon,
                     &style,
                 ));
+            if line.opens_setting {
+                let view = cx.weak_entity();
+                row = row.child(
+                    Button::new(
+                        "approval-setting",
+                        style.language.label(OPEN_SETTING.0, OPEN_SETTING.1),
+                        &self.setting_buttons[3],
+                        self.appearance.clone(),
+                    )
+                    .on_activate(move |_, cx| {
+                        let _ =
+                            view.update(cx, |_, cx| cx.emit(ConversationAction::OpenApprovalSetting));
+                    }),
+                );
+            }
             if let Some(name) = line.revoke
                 && let Some(focus) = self.revoke_focus.get(name)
             {
@@ -1077,6 +1103,23 @@ impl Render for ConversationPanel {
                             hbs_ui::icons::Icon::Warning,
                             &style,
                         ));
+                        // The next action of a path a setting fixes (package UXR-FLOW).
+                        if let Some(setting) = why.setting {
+                            let view = cx.weak_entity();
+                            ui = ui.child(
+                                Button::new(
+                                    ("agent-setting", index),
+                                    style.language.label(OPEN_SETTING.0, OPEN_SETTING.1),
+                                    &self.setting_buttons[index],
+                                    self.appearance.clone(),
+                                )
+                                .on_activate(move |_, cx| {
+                                    let _ = view.update(cx, |_, cx| {
+                                        cx.emit(ConversationAction::OpenSetting(setting))
+                                    });
+                                }),
+                            );
+                        }
                         if why.login == Some(agent) {
                             let view = cx.weak_entity();
                             ui = ui.child(

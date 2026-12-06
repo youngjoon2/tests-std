@@ -213,6 +213,16 @@ enum MessageKind {
     Refusal,
 }
 
+/// What the panel asks of the assembly (package UXR-FLOW).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProblemsEvent {
+    /// Enter on a layer summary `쓸 수 없음(DUT 프로필을 고르지 않음)`: the DUT profile finder, where
+    /// the person picks one. The panel picks nothing.
+    PickDutProfile,
+}
+
+impl gpui::EventEmitter<ProblemsEvent> for ProblemsView {}
+
 pub struct ProblemsView {
     docked_tools: bool,
     lang: hbs_ui::UiLanguage,
@@ -644,6 +654,12 @@ impl ProblemsView {
             return;
         }
         if let TreeEvent::Activated { id } = event
+            && self.project.rows.needs_dut_profile(id)
+        {
+            cx.emit(ProblemsEvent::PickDutProfile);
+            return;
+        }
+        if let TreeEvent::Activated { id } = event
             && let Some((file, row)) = self.project.rows.finding(id)
             && let Err(e) = self.go_to_project(file, row, cx)
         {
@@ -924,6 +940,12 @@ impl ProblemsView {
                 self.collapsed.insert(document);
             }
             self.prepare(cx);
+            return;
+        }
+        if let TreeEvent::Activated { id } = event
+            && self.rows.needs_dut_profile(id)
+        {
+            cx.emit(ProblemsEvent::PickDutProfile);
             return;
         }
         if let TreeEvent::Activated { id } = event

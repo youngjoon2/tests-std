@@ -496,6 +496,16 @@ impl Rows {
             _ => None,
         }
     }
+    /// Whether the row `id` is a layer summary that is `쓸 수 없음(DUT 프로필을 고르지 않음)`: its
+    /// next action is the DUT profile finder (package UXR-FLOW).
+    pub fn needs_dut_profile(&self, id: &str) -> bool {
+        match self.kinds.get(self.position(id).unwrap_or(usize::MAX)) {
+            Some(Kind::Layer { file, layer, .. }) => {
+                needs_dut_profile(&self.files[*file].layers[*layer])
+            }
+            _ => false,
+        }
+    }
     pub fn finding(&self, id: &str) -> Option<(DocumentId, usize)> {
         match self.kinds.get(self.position(id)?)? {
             Kind::Finding { file, row, .. } => Some((self.files[*file].document, *row)),
@@ -579,6 +589,34 @@ fn layer_words(
         }
     }
 }
+/// Whether a layer summary says `쓸 수 없음(DUT 프로필을 고르지 않음)` (package UXR-FLOW): Enter on
+/// its row asks for the DUT profile finder, where the person picks one.
+pub(crate) fn needs_dut_profile(record: &LayerRecord) -> bool {
+    matches!(
+        record,
+        LayerRecord::Unavailable {
+            reason: hbs_workspace::LayerReason::NoDutProfile,
+            ..
+        }
+    )
+}
+
+/// The tooltip `text` of a layer summary with its next step when it has one (package UXR-FLOW):
+/// ` · 다음 할 일: DUT 프로필 고르기(Enter)`.
+pub(crate) fn with_next_step(lang: hbs_ui::UiLanguage, text: String, record: &LayerRecord) -> String {
+    if needs_dut_profile(record) {
+        format!("{text}{}", lang.label(DUT_NEXT_STEP.0, DUT_NEXT_STEP.1))
+    } else {
+        text
+    }
+}
+
+/// The next step of a layer without a DUT profile, after its words (package UXR-FLOW).
+pub const DUT_NEXT_STEP: (&str, &str) = (
+    " · Next step: Choose DUT profile (Enter)",
+    " · 다음 할 일: DUT 프로필 고르기(Enter)",
+);
+
 /// `저장된 내용 기준: {이름}, {이름}` for the files read from their saved bytes; `None` when there
 /// are none (`ux.md` 3, the message `저장된 내용 기준`).
 fn saved_bytes_text(lang: hbs_ui::UiLanguage, paths: &[Arc<Path>]) -> Option<String> {
@@ -709,15 +747,9 @@ impl TreeSource for Rows {
             Kind::Header { file } => Some(self.headers[file].tooltip.clone()),
             Kind::Layer { file, layer, .. } => {
                 let file = &self.files[file];
-                Some(
-                    layer_text(
-                        self.lang,
-                        LAYERS[layer].0,
-                        &file.layers[layer],
-                        file.profile.as_deref(),
-                    )
-                    .into(),
-                )
+                let record = &file.layers[layer];
+                let text = layer_text(self.lang, LAYERS[layer].0, record, file.profile.as_deref());
+                Some(with_next_step(self.lang, text, record).into())
             }
             Kind::Finding { file, row, .. } => {
                 self.files[file].rows[row].finding().tooltip(self.lang)

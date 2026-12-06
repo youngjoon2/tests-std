@@ -157,6 +157,17 @@ impl ProjectRows {
         }
     }
 
+    /// Whether the row `id` is a layer summary that is `쓸 수 없음(DUT 프로필을 고르지 않음)`.
+    pub fn needs_dut_profile(&self, id: &str) -> bool {
+        match self.position(id).and_then(|at| self.kinds.get(at)) {
+            Some(Kind::Layer { file, layer, .. }) => self.files[*file]
+                .layers
+                .as_ref()
+                .is_some_and(|layers| crate::rows::needs_dut_profile(&layers[*layer])),
+            _ => false,
+        }
+    }
+
     /// The path of the file whose header has the row id `id`.
     pub fn file_header(&self, id: &str) -> Option<Arc<Path>> {
         match self.kinds.get(self.position(id)?)? {
@@ -350,6 +361,13 @@ impl TreeSource for ProjectRows {
     fn row_tooltip(&self, index: usize) -> Option<SharedString> {
         match *self.kinds.get(index)? {
             Kind::Finding { file, row, .. } => self.finding_row(file, row)?.tooltip(self.lang),
+            Kind::Layer { file, layer, .. } => {
+                let file = &self.files[file];
+                let record = &file.layers.as_ref()?[layer];
+                let text =
+                    layer_row_text(self.lang, LAYERS[layer].0, record, file.profile.as_deref());
+                Some(crate::rows::with_next_step(self.lang, text, record).into())
+            }
             _ => None,
         }
     }

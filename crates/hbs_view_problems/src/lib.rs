@@ -11,6 +11,7 @@ mod view;
 pub use filter::*;
 pub use labels::*;
 pub use project_labels::*;
+pub use rows::DUT_NEXT_STEP;
 pub use view::*;
 
 #[cfg(test)]
