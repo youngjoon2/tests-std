@@ -1878,3 +1878,69 @@ P3-N1의 결합이 세션, 갱신, 핸들 읽기, 집계 읽기, 비밀, 표 인
 
 - 이 꾸러미(P3-C2)의 시험(`tests/resources`): `a_session_s_name_is_its_serial`, `the_record_s_session_words_are_the_registry_s`(기록의 `SessionWord`와 레지스트리의 `SessionState`가 같은 낱말, 같은 차례), `the_aggregate_rule_is_a_skeleton`, `the_hand_cases_keep_the_rule`(`basis.cases`가 위 규칙대로이고 세 결과에 사례가 있다).
 - P3-N2의 시험(주입 시계): 시작 전에 안전 계획의 저장이 답하고 그 뒤에만 시작이 나감(저장 실패면 시작 없음), 한 장치의 계획에서 세션 항목이 먼저이고 장비에 사는 세션이면 `stopped_by` 항목이 있음, 정지·끝남 뒤 항목이 빠진 새 판, 범위 끝의 해제가 새것부터이고 「엔진이 해제」, 위 표의 모든 종료 경로에서 세션이 멈추거나 `unknown`으로 남음, 잃은 세션은 `unknown`이고 `stopped`로 적지 않음, `h.state`가 사건으로 깨고 폴링하지 않음, `basis.cases`의 사례마다 `aggregate_cover`의 답, 근거를 잃은 집계의 판정 불가 `samples_lost`, 제품이 정의하지 않은 세션의 무장 등급. `hbs_sim`의 시험은 `hbs_sim.md`의 「P3-C1」이다(쌍둥이가 시간선의 호출마다 그 답과 사건을 냄).
+
+## UXR-C4 · 멈춤의 이름과 멈춘 까닭 (계약 변경 UXR-C4, ADR 0072의 결정 2)
+
+「FX-LIVE: 멈춤의 들여다보기」의 `Inspection`을 넓힌다. 설계 8장의 "멈춘 자리의 이름"과 "멈춘 까닭"의 엔진 몫이다. 전송의 꼴은 `hbs_wire.md`의 「UXR-C4」다.
+
+- **상태.** 계약만이다. 구현은 ADR 0072의 묶음 J이고 3단계 엔진 꾸러미 P3-N2(이 크레이트의 세션과 걷기를 고치는 중이다)가 병합된 뒤에 자른다. 그때까지 `Inspection`은 앞의 셋(`held`, `targets`, `observers`)뿐이다.
+- **원칙.** 엔진이 이미 쥔 상태만 준다. 이것을 위해 호출을 만들지 않고(효과가 없다), 식을 계산하지 않고, 값을 다시 읽지 않는다. 멈춤이 아니면 지금처럼 `None`이다.
+
+### 표면 (구현 꾸러미가 넣는다)
+
+```rust
+// Inspection에 더한다 (FX-LIVE의 셋 뒤)
+pub bindings: Bounded<BindingEntry>,          // 멈춘 자리의 이름. 상한과 넘친 수는 다른 목록과 같다
+pub stopped_by: Option<StoppedBy>,            // 실패에서 멈춘 멈춤(AtFailure)에만
+pub struct BindingEntry { pub name: Name, pub kind: BindingKind, pub step: StepRef, pub state: BindingState }
+pub enum BindingKind { Let, Loop }                                                        // + Copy
+pub enum BindingState { Value { value: Value, origin: Option<Origin>, not_known: bool, inputs: Option<Vec<ComputedInput>> },
+    Empty, Missing(MissingWhy), Sensitive }
+pub enum MissingWhy { Failed, Errored }                                                   // + Copy
+pub struct StoppedBy { pub cause: StopCause, pub step: Option<StepRef>, pub verdicts: Bounded<VerdictEvent> }
+pub enum StopCause { Failure, Error }                                                     // + Copy
+```
+
+타입의 이름과 모양은 구현 꾸러미가 계약 변경 없이 다듬을 수 있다. 아래의 뜻이 계약이다.
+
+### 이름 (`bindings`)
+
+- **무엇을 싣는가.** 계획의 슬롯(`hbs_plan::PlanSlot`) 가운데 종류가 `let` 이름이거나 반복 변수인 것이다. 핸들은 싣지 않는다(`held`의 `Handle`이 있다).
+- **범위.** 멈춘 자리의 파일 범위와 테스트에서 이름 붙은 것이다: 그 슬롯을 이름 붙인 줄(`PlanSlot::step`)이 멈춘 자리의 테스트 안이거나, 그 파일의 파일 준비·정리 안이다. 멈춘 자리가 파일 준비나 정리이면 파일 범위의 것만이다. 다른 테스트와 다른 파일의 슬롯은 싣지 않는다. 그 테스트가 부른 그룹 안에서 이름 붙은 슬롯은 그 테스트의 것이다. 차례는 계획의 슬롯 차례(`Plan::slots`)다.
+- **`step`.** 그 이름을 붙인 줄이다(계획의 꼴). 같은 이름의 슬롯이 둘이면(다른 step, 다른 호출) 줄이 그 둘을 가른다. 엔진은 "지금 자리에서 보이는 이름"을 언어의 범위 규칙으로 좁히지 않는다: 그 테스트에서 이름 붙은 것을 모두 주고, 닿지 않은 것은 닿지 않았다고 준다.
+- **상태.** 그 슬롯이 지금 쥔 것 그대로다(16.8절의 X3, 17.12.1절의 「`let`의 원천」).
+
+  | 상태 | 언제 | 지니는 것 |
+  |---|---|---|
+  | `Value` | 슬롯이 채워져 있다 | 값(단위와 함께), `let`이면 그 값의 출처, 반복 변수면 출처 없음(계획이 적은 값이다), 필드가 "모름"으로 선언한 낱말이면 `not_known`, 계산 값이면 그 입력의 출처(`inputs`, 「P2-C · 계산 코드 명령」) |
+  | `Empty` | 이 실행이 그 이름의 줄에 아직 닿지 않았다 | 없음 |
+  | `Missing(Failed)` | 그 `let`이 판정으로 값 없이 끝났다(실패나 판정 불가) | 없음 |
+  | `Missing(Errored)` | 그 `let`이 `done`으로 끝나지 않았거나, 멈춤이 돌지 않게 했다 | 없음 |
+  | `Sensitive` | 그 `let`이 민감한 읽기를 읽는다(`PlanSlot::sensitive`, ADR 0062) | 없음. 채워져 있어도 값을 주지 않는다 |
+
+- **없는 값.** 값이 없는 상태를 0, 빈 낱말, 기본값으로 채우지 않는다(`on fail continue`에서도 엔진은 값을 대신 넣지 않는다, X3).
+- **시각.** 슬롯은 값의 증거 구간과 시계를 쥐지 않는다. 그것은 엔진이 쓴 그 `let` 줄(기록)에 있다. 그래서 이름의 값에는 시각이 없다.
+- **원천.** `Inspection::source`(실행의 원천) 하나다. `let`이 값을 어디서 얻었는지(읽기, 코드 명령의 출력, 다른 이름)는 기록의 그 `let` 줄의 것이고 이 목록에 없다.
+- **멈춘 동안.** 같은 멈춤 안에서 이름의 상태는 바뀌지 않는다: 멈춤의 수동 호출은 슬롯을 채우거나 비우지 않는다.
+
+### 멈춘 까닭 (`stopped_by`)
+
+- 디버그 상태가 `AtFailure`인 멈춤에만 `Some`이다. 중단점과 사람의 일시 정지에는 `None`이다.
+- `cause`: 그 부분을 멈추게 한 것이 실패 판정이면 `Failure`(`on fail stop`의 멈춤과 `on fail continue`의 step 멈춤), 오류면 `Error`(5.5절의 표: `done`으로 끝나지 않은 동작이나 읽기, 가드의 거부, 오류 판정, 준비의 통과 아닌 판정)다.
+- `step`: 멈추게 한 줄이다(실행의 꼴). 엔진이 그 줄을 알 때만 `Some`이다.
+- `verdicts`: 그 멈춤을 낸 판정 줄들이고 엔진이 기록에 쓴 차례, 쓴 값 그대로다(같은 순간의 읽기가 판정 여럿을 낼 수 있다, 5.5절). 판정 줄이 아닌 것이 멈추게 했으면 비어 있다. 상한은 `INSPECTION_ENTRIES_MAX`다.
+- 엔진은 그 줄에 쓴 것만 준다. 견준 경계나 풀린 `$dut` 값을 다시 계산해 더하지 않는다.
+
+### 확인한 것과 확인하지 못한 것 (꾸러미 UXR-C4)
+
+- **확인.** 엔진이 슬롯마다 비어 있음, 채워짐(값과 `let`의 출처, 모름 낱말의 표시, 계산 입력), 값을 내지 못함(판정 / 오류)을 쥔다는 것은 16.8절의 X3, 16.9절의 S1, 17.12.1절의 글과, 코드(`value.rs`의 슬롯 상태, `hbs_plan`의 `PlanSlot`의 이름·종류·이름 붙인 줄·`sensitive`)에서 읽었다.
+- **코드에서만 읽은 것.** 실패에서 멈추는 것은 사람의 정지가 없고 그 부분이 실패나 오류로 멈출 때다. `watch` 위반과 답 없는 사람의 줄은 실패에서 멈추지 않는다. 둘 다 코드(`walk.rs`의 `stop_now`)에서 읽었고 이 문서의 앞 절에서는 그 글을 찾지 못했다. 그래서 `StopCause`에는 그 둘의 갈래가 없다. 코드가 다르면 구현 꾸러미가 보고한다.
+- **확인 못 함.** 멈춘 동안 엔진이 멈추게 한 판정 줄의 값·출처·증거 구간을 쥐고 있는지. 코드에서 본 것은 멈춘 종류와 그때 판정하던 줄의 (단계 참조, 모드)의 목록뿐이다. 쥐고 있지 않으면 구현 꾸러미가 그 줄을 쓸 때의 값을 멈춤이 풀릴 때까지 지니게 넓히거나, `verdicts`의 그 멤버가 비어 화면이 `알 수 없음`을 보인다. 어느 쪽인지 구현 꾸러미가 보고한다.
+- **확인 못 함.** 반복의 다음 회차가 시작할 때 앞 회차에서 채운 `let` 슬롯이 남는지 비는지. 이 계약은 엔진이 쥔 상태를 그대로 주라고만 정한다.
+- **확인 못 함.** 멈추게 한 줄(`step`)을 엔진이 늘 아는지. 준비의 실패는 그 줄을 지닌다(`walk.rs`의 `setup_failure`). 본문의 것은 보지 못했다.
+
+### 시험 (구현 꾸러미)
+
+- 손 계획으로: 중단점에서 채운 `let`과 그 출처, 닿지 않은 `let`의 `Empty`, 반복 변수의 값과 출처 없음, 값을 내지 못한 `let`의 두 까닭, 민감한 `let`의 `Sensitive`(값이 어디에도 없음), 다른 테스트의 슬롯이 없음, 상한을 넘은 목록의 수.
+- 실패에서 멈춘 멈춤의 `cause`와 판정 줄(기록에 쓴 줄과 같은 값), 오류의 멈춤, 중단점과 일시 정지의 `None`, 계속한 뒤의 `None`.
+- 이 꾸러미는 fixture를 두지 않는다. 손 기준은 `hbs_wire.md`의 「UXR-C4」의 표를 구현 꾸러미가 쓴다.

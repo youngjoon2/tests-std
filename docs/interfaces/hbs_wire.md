@@ -1923,3 +1923,97 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 - 이 꾸러미(P3-C2)의 시험: `src/session.rs`의 `the_method_names_of_bundle_e_are_the_contracts`, `src/secret.rs`의 `the_markers_are_the_contracts_and_the_redaction_is_a_skeleton`, `tests/bundle_e`(`the_transcripts_store_each_session_s_stop_before_its_start`: 시작 전에 그 세션 항목이 든 계획의 저장이 확인됨, 세션 항목이 동작 항목 앞, 판이 하나씩 오름, 끝난 세션이 다음 계획에 없음, 안전의 답의 `sessions`가 계획의 세션 항목과 같음. `the_events_and_the_places_keep_their_rules`: 사건은 알림이고 `seq`가 1부터 하나씩, 자리와 비밀의 값은 벤치에만. `the_variants_have_the_members_of_the_contract_in_its_order`: 몸마다 위 표의 멤버 차례, 거부하는 꼴은 이름의 규칙 하나만 어김), `tests/record7`(줄의 멤버 차례, 아티팩트 결과마다 지니는 멤버, 값이 서지 않음과 `redacted`의 수), `tests/secret_cases`(`the_hand_cases_are_what_the_rule_gives`: 규칙을 시험 안에서 다시 지어 사례마다 출력과 수가 같음, 결과에 찾는 꼴이 없음, 갈래마다 사례가 있음).
 - P3-N3의 시험: 위 표의 줄마다 읽고 같은 바이트로 쓰기(대화록은 `mask_transcript_line`과 자리 표시를 거쳐), 거부하는 꼴 다섯의 그 멤버 거부, 새 메서드의 방향·종류·칸, 앞 묶음의 손 대화록과 변형 줄이 그대로임, `v7.lines`의 줄마다의 왕복.
 - **정책.** `tools/policy/wire-fields.txt`에 메서드 이름 다섯과 멤버 이름 `session_id`, `artifact_dir`을 더했다(이 크레이트 밖의 Rust 글자 값으로 쓰지 않는다). 흔한 낱말인 `session`, `state`, `seq`, `basis`, `span`, `samples`, `lost`, `artifacts`, `bytes`, `sha256`, `digest`, `reported`, `sessions`, `secret`, `sensitive`, `secrets`, `store`, `names`, `redacted`, `media`, `at`은 주도 세션이 `wire-keys.txt`에서 다룬다.
+
+## UXR-C4: 멈춤의 이름과 멈춘 까닭, 수동 읽기의 값, 허가, 팩의 템플릿·바뀐 파일·적합성 (계약 변경 UXR-C4, ADR 0072)
+
+UI/UX 리뷰 물결 3의 전송 몫이다([ADR 0072](../adr/0072-ui-review-wave-3.md)). 엔진 제어 통로(`hbs_wire::control`)의 더하기뿐이고 장비 쪽 묶음과 기록 줄은 바뀌지 않는다.
+
+- **묶음과 동결.** 닿는 것은 5단계 끝(2026-11-24)에 동결한 제어 통로의 추가분이다(33절: 디버그, 수동 조작과 모니터, 팩 관리. 그 뒤 자라는 규칙으로 더한 「FX-LIVE」와 「기대 다이제스트」 포함). 이 절은 그 위에 자라는 규칙(14절, `architecture/interfaces.md` 5장)으로 선택 멤버, 작업의 철자, 메서드 하나를 더한다. 동결한 요청·답·통지의 바이트는 바뀌지 않는다: 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다. `CONTROL_PROTOCOL`과 `PROTOCOL`은 1 그대로이고 `RECORD_VERSION`은 오르지 않는다(기록 줄이 바뀌지 않는다). 앞의 손 기준(`fixtures/s5/control/`, `fixtures/s9/live/`, `fixtures/s10/control/pack-digest.transcript`)은 판과 바이트가 그대로다.
+- **상태.** 계약만이다(꾸러미 UXR-C4는 문서만 고친다). 코덱과 호스트는 ADR 0072의 결과 표의 묶음 H, I, J, L, O가 넣고, 그 꾸러미들은 3단계 엔진 꾸러미(P3-N3이 이 크레이트를, P3-N4가 호스트를 고친다)가 병합된 뒤에 자른다. 이 절의 동결은 그 구현 꾸러미가 손 기준과 소비자를 등록한 뒤에 주도 세션이 정한다.
+- **새 손 기준.** `fixtures/s16/control/`에 둔다(아래 「손 기준」). 이 꾸러미는 fixture를 두지 않는다: 구현 꾸러미가 이 절의 글대로 손으로 쓴다(시험 대상 코드가 만든 바이트를 쓰지 않는다). 판 필드는 줄 파일 `hbs-lines 1 control`, 대화록 `hbs-transcript 1`이다.
+
+### 멈춤의 이름과 멈춘 까닭 (「FX-LIVE」를 넓힌다)
+
+설계 8장의 "멈춘 자리의 이름"과 "멈춘 까닭"의 전송이다. 엔진이 이미 쥔 것만 싣고, 이것을 위해 장비를 읽거나 식을 계산하지 않는다(`hbs_engine.md`의 「UXR-C4」).
+
+- **요청.** `run.debug_start`에 선택 멤버 `values`(불, `inspect` 뒤)를 더한다: `…, pause_on_failure, inspect?, values?`. `"values":true`가 그 실행의 멈출 때마다 이름의 값과 멈춘 까닭을 청한다. `"inspect":true`와 함께만 실을 수 있다: `inspect` 없이 있으면 읽기와 쓰기가 `WrongType { field: "values" }`로 거부한다. 없으면 시작과 그 실행의 모든 관찰의 바이트는 앞과 같다. `DebugStart::values: Option<bool>`.
+- **관찰.** `inspection`(`run.debug_changed`와 `run.debug_inspection`의 것)의 멤버 차례가 `held, held_omitted, targets, targets_omitted, observers, observers_omitted, bindings?, bindings_omitted?, stopped_by?`가 된다.
+  - `bindings`와 `bindings_omitted`는 `values`를 청한 시작의 들여다보기에 늘 함께 있고(이름이 없으면 `[]`와 0), 청하지 않은 시작의 것에는 둘 다 없다. 하나만 있는 몸은 거절한다.
+  - `stopped_by`는 `values`를 청한 시작의, 상태가 `at-failure`인 관찰에만 올 수 있다. 다른 상태의 `stopped_by`는 읽기와 쓰기가 거절한다. `at-failure`인데 없으면 엔진이 멈춘 까닭을 주지 않은 것이다(받는 쪽은 `알 수 없음`으로 보인다).
+- **`bindings`의 원소.** `kind, name, step, state, value?, origin?, computed_from?, not_known?, why?`. 멈춘 자리의 파일 범위와 테스트에서 이름 붙은 슬롯을 계획의 슬롯 차례로 싣는다. `INSPECTION_ENTRIES_MAX`(64)개까지이고 넘친 수는 `bindings_omitted`가 센다(다른 세 목록과 같은 규칙: 넘친 목록은 읽기와 쓰기가 거절한다).
+  - `kind`: `let`(`let`이 묶은 이름) 또는 `loop`(`for each`의 반복 변수). 그 밖의 철자는 원문 그대로 지닌다. 핸들은 싣지 않는다(`held`의 `handle`이 있다).
+  - `name`: `$` 없는 이름. `step`: 그 이름을 붙인 줄의 단계 참조(계획의 꼴, `iter:` 조각 없음).
+  - `state`와 그것이 지니는 멤버. 알려진 상태는 자기 멤버만 지니고 그 밖은 거절한다. 모르는 철자는 원문 그대로 지닌다.
+
+    | `state` | 뜻 | 지니는 멤버 |
+    |---|---|---|
+    | `value` | 그 이름이 값을 쥐고 있다 | `value`(기록 줄의 값 꼴: 양 `{"value","unit"}`이나 낱말 `{"value"}`, 8절), `origin?`(기록의 `origin` 철자. `let`에는 있고 `loop`에는 없다: 반복 변수는 계획이 적은 값이다), `computed_from?`(출처가 `computed`일 때만, 기록 판 5의 `let` 줄과 같은 꼴), `not_known?`(`true`일 때만 쓴다: 그 낱말은 필드가 "모름"으로 선언한 낱말이다) |
+    | `empty` | 이 실행이 그 이름의 줄에 아직 닿지 않았다 | 없음 |
+    | `missing` | 그 줄이 돌았고 값을 내지 못했다 | `why`: `failed`(판정으로 값이 없다: 실패나 판정 불가) 또는 `errored`(`done`으로 끝나지 않았거나 멈춤이 돌지 않게 했다) |
+    | `sensitive` | 민감한 읽기의 `let`이다([ADR 0062](../adr/0062-secrets-and-masking.md)) | 없음. 값은 싣지 않는다 |
+
+  - `kind` `loop`의 `origin`, `state` `value` 밖의 `value`는 거절한다. 값이 없는 상태를 0이나 빈 낱말의 `value`로 쓰지 않는다.
+  - 이름의 값에는 시각 멤버가 없다. 엔진이 이름에 쥔 것은 값과 출처다. 그 값의 증거 구간과 시계는 기록의 그 `let` 줄(`step`으로 찾는다)에 있다.
+- **`stopped_by`.** `cause, step?, verdicts, verdicts_omitted`.
+  - `cause`: `failure`(실패 판정이 그 부분을 멈췄다. `on fail continue`의 step 멈춤도 이것이다) 또는 `error`(오류가 멈췄다: `done`으로 끝나지 않은 동작이나 읽기, 가드의 거부, 오류 판정, 준비의 통과 아닌 판정). 그 밖의 철자는 원문 그대로 지닌다. `watch` 위반과 답 없는 사람의 줄은 실패에서 멈추지 않으므로(`hbs_engine.md`) 철자가 없다.
+  - `step`: 멈추게 한 줄의 단계 참조(실행의 꼴). 엔진이 그 줄을 알 때만 있다.
+  - `verdicts`: 멈춤을 낸 판정 줄들의 사본이고 기록에 쓴 차례다. 원소는 `step, mode, verdict, reason?, value?, origin?, evidence?, clock?`이고 철자와 꼴은 기록의 `verdict` 줄의 같은 이름의 멤버와 같다(`hbs_record.md` 4.2절, 5.2절). `evidence`가 있으면 `clock`이 있다. 판정 줄이 아닌 것이 멈추게 했으면(동작의 실패, 거부) 빈 목록이고 `step`이 그 줄이다. `INSPECTION_ENTRIES_MAX`개까지이고 넘친 수는 `verdicts_omitted`다.
+  - 엔진은 기록에 쓴 값만 싣는다. 견준 경계를 다시 계산하지 않는다. 민감한 값을 판정한 줄은 기록이 쓴 그대로 표지를 싣는다(기록 판 7, 「P3-C2」의 「비밀」): 사본이 기록보다 더 드러내지 않는다.
+- **Rust.** `control::{BindingEntry, BindingKind, BindingState, MissingWhy, StoppedBy, StopCause, StoppedVerdict}`, `Inspection::bindings: Option<(Vec<BindingEntry>, u64)>`, `Inspection::stopped_by: Option<StoppedBy>`. 이름은 구현 꾸러미가 계약 변경 없이 다듬을 수 있고 바이트는 이 절의 것이다.
+- **가림.** 25.4절 그대로다(`run`). 새 멤버에 경로와 주소가 없다.
+
+### 수동 읽기의 값
+
+- **요청.** `bench.manual`의 요청에 선택 멤버 `values`(불, 마지막 멤버)를 더한다. `"values":true`가 읽기의 답에 읽은 값을 청한다. 동사의 요청에 있으면 읽기와 쓰기가 `WrongType { field: "values" }`로 거부한다. 없으면 요청과 답의 바이트는 앞과 같다.
+- **답.** 수동 결과의 멤버 차례가 `session, directory, number, outcome, detail?, readings?`가 된다. `readings`는 `values`를 청한 읽기의 답 가운데 `outcome`이 `done`인 것에만 있고(필드가 없는 답이면 `[]`), 그 밖의 답의 `readings`는 거절한다.
+  - 원소는 모니터 읽기의 꼴이다(`bench.monitor`의 `readings` 원소: 역할, 읽기, 필드, 값, 출처, 원천, 시계, 구간). 값은 엔진이 그 요청으로 기록에 쓴 `read` 사건(`cause` `manual`, `hbs_record.md`의 「수동 조작 기록」)의 `values`와 같은 값이다. 원천은 `bench`다.
+  - 값을 내지 못한 필드를 0으로 쓰지 않는다. 그런 읽기는 `outcome`이 `done`이 아니고 `readings`가 없다.
+- **Rust.** `ManualRequest::values: Option<bool>`, `ManualResult::readings: Option<Vec<MonitorReading>>`.
+
+### 허가: `permit.manage`
+
+이 PC의 무인 실행 허가를 나열하고 하나를 거둔다(ADR 0072의 결정 1). 발급은 지금처럼 무장 대화상자의 길이고 이 메서드에 없다.
+
+- **메서드.** `permit.manage`(클라이언트 → 엔진, 요청, 정상 차선). `pack.manage`를 받는 연결에서 받는다: 벤치 연결이 없어도 된다. `Method::PermitManage`.
+- **요청.** `operation, permit?`. `operation`은 `list` 또는 `revoke`다. `permit`은 `revoke`에만 있고 그때 필수다: 거둘 허가의 id(`hbs run --arm`이 받는 id) 하나다. 모르는 `operation`과 `list`의 `permit`은 거부한다.
+- **답.** `listed_utc?, permits, revoked?`.
+  - `listed_utc`: 엔진 호스트가 답을 지은 때의 UTC 초(정수). `expired`를 그 순간에 판단했다. 호스트가 시계를 UTC 초로 읽지 못하면 없고, 그때 원소의 `expired`도 없다(받는 쪽은 만료 여부를 `알 수 없음`으로 보인다. 지났다고도 안 지났다고도 하지 않는다).
+  - `permits`: 그 작업 뒤 허가 파일에 있는 모든 허가이고 파일의 차례다. 원소는 `permit, bench, profile, devices, expires_utc, expired?, test_bundle?, without_watchdog`: 허가의 id, 벤치 이름, DUT 프로필 이름, 묶인 장비의 목록(원소 `device, identity`: 장비 이름과 저장된 신원 상태의 철자 `matched`·`not_declared`·`unverifiable`·`mismatched`), 만료(저장된 UTC 초 그대로), 만료 여부(`listed_utc >= expires_utc`, 엔진의 규칙), 테스트 묶음 다이제스트(묶였을 때만), 워치독 없는 무인 실행을 허용했는지. 값은 `hbs permit list --format csv`의 같은 칸과 같은 사실이다(`hbs_cli.md`의 FX-CLI2 절). 장비가 보고한 신원 값(시리얼 같은 것)과 안전 지문은 싣지 않는다.
+  - `revoked`: `revoke`의 답에만 있고 지운 허가의 id다.
+- **`revoke`의 뜻.** 그 id의 허가 하나를 PC 저장소의 허가 파일에서 지운다. 만료된 허가도 거둘 수 있다. 다른 허가와 다른 저장 파일은 건드리지 않는다. 그 id가 없으면 오류 답 `invalid_request`/`permit_unknown`이고 아무것도 쓰지 않는다(29절의 입력 거부와 같은 꼴: `data.kind` `invalid_request`, `data.detail` `permit_unknown`. 호스트의 이유 `data.reason`은 두 언어다). 저장소를 읽거나 쓰지 못하면 그 오류의 답이다. 거두기는 무장을 풀지 않고 진행 중인 실행을 멈추지 않는다: 허가는 실행을 시작할 때 엔진이 검사한다(`hbs_engine.md`의 「4단계 벤치의 무인 허가」). 거둔 뒤 그 id로 시작하는 실행은 허가 없음으로 거부된다.
+- **사람만.** 이 메서드를 부르는 AI 조작 도구는 없다(`hbs_control_mcp.md` 3.6절). 화면은 `revoke`를 사람의 확인 창 뒤에만 보낸다(`ux.md` 2.3절).
+- **Rust.** `control::{PermitAction, PermitOperation, PermitReport, PermitEntry}`.
+
+### 팩 관리: 템플릿 두기, 바뀐 파일, 적합성 시험 (「팩 관리자」를 넓힌다)
+
+- **작업의 철자.** `pack.manage`의 `operation`에 `template`과 `test`를 더한다(`inspect`, `install`, `enable`, `disable`, `develop`, `template`, `test`). 요청의 멤버 차례는 그대로다(`operation, folder, project?, interpreter?, expected?, confirmation?, revoke?, expected_digest?`).
+- **`template`.** 제품에 실린 템플릿 하나를 프로젝트의 팩 자리에 둔다(ADR 0072의 결정 1).
+  - 요청: `folder`는 템플릿 폴더의 절대 경로이고 `project`가 필수다. 그 밖의 선택 멤버는 실을 수 없다.
+  - 엔진은 `folder`가 자기 제품 폴더의 `templates\` 바로 아래 폴더인지 스스로 확인한다(받은 경로를 믿지 않는다). 아니면 `invalid_request`로 거부한다(호스트의 이유는 두 언어다). 매니페스트를 읽어 팩 id를 얻고, 매니페스트와 나열 파일을 폴더 설치와 같은 검사(고정 핸들, 재분석 지점, 이름, 상한)로 읽어 `<프로젝트>\.hbstudio\packs\<팩 id>\`에 새 폴더로 쓴다. 그 자리에 무엇이 있으면 거부하고 아무것도 쓰지 않는다(덮지 않는다). 실패하면 그때까지 만든 것을 지운다.
+  - 답: 둔 폴더의 검사 결과다(`place` `project`, `state`는 그 폴더의 허용 상태: 보통 `not_enabled`). 두는 것은 허용이 아니다. 허용은 `enable`의 길이고 사람의 팩 id와 확인이 필요하다.
+- **`test`.** 그 폴더의 팩에 적합성 시험을 돌린다(ADR 0072의 결정 4, ADR 0060의 결정 5를 대체).
+  - 요청: `folder`, 프로젝트 자리의 팩이면 `project`, 인터프리터를 선언한 팩이면 `interpreter`, 화면이 본 `expected`(id·판·다이제스트). 엔진은 표시한 것을 다시 읽어 같은지 확인하고 다르면 거부한다(다른 작업과 같다).
+  - 엔진은 명령줄 `hbs pack test <폴더>`가 부르는 것과 같은 함수로 돈다: 같은 러너(`hbs_link`의 적합성 세션), 같은 제품 벡터, 같은 기한(연결의 `LIMIT`과 호출의 기한, 코드 상수), 같은 거부(상대 선언이 없는 실행 드라이버, 시험할 드라이버 없음), 같은 PC 저장소 기록(팩 id·판·다이제스트·드라이버별 능력의 수준). 실제 포트를 열지 않는다. 이 요청만의 기한이나 설정은 없다.
+  - 답: 시험이 끝난 뒤에 온다. 검사 결과에 선택 멤버 `conformance`가 더해진다. 그동안 그 연결의 다른 `pack.manage`는 오류 답 `busy`(107)다: 이미 진행 중인 요청과 충돌한다(29절). 멈추는 요청은 없다.
+  - 준비에서 거부되면(위의 거부) 답이 아니라 오류 답이고 호스트의 이유는 두 언어다.
+- **검사 결과의 새 멤버.** 멤버 차례가 `pin, folder, place, state, inspection?, grant?, conflict?, digest_match?, changes?, changes_omitted?, conformance?`가 된다.
+  - `changes`와 `changes_omitted`: `state`가 `changed`(허용 뒤 바뀜)이고 그 허용 기록이 파일별 다이제스트를 지닐 때만 함께 있다. 원소는 `path, change, granted?, current?`: 나열 파일의 경로, `modified`·`added`·`removed`(모르는 철자는 값으로 남는다), 허용 때의 다이제스트(`added`에는 없다), 지금의 다이제스트(`removed`에는 없다). 차례는 매니페스트의 나열 차례이고 없어진 파일이 그 뒤에 온다. 256개까지이고 넘친 수는 `changes_omitted`다. 허용 기록이 파일별 다이제스트를 지니지 않으면(이 멤버 전에 쓴 기록) 두 멤버가 없다: 받는 쪽은 무엇이 바뀌었는지 `알 수 없음`으로 보이고 두 팩 다이제스트(`grant.pin.digest`, `pin.digest`)를 보인다. 허용 기록에 파일별 다이제스트를 적는 것은 `enable`과 `develop`의 엔진 쪽 일이다(`hbs_machine_store.md`의 몫).
+  - `conformance`: `test`의 답에만 있다. `verdict, failures, failures_omitted, notes`.
+    - `verdict`: `passed` 또는 `failed`(`conformance.md` 2절의 전체 판정). 능력별 수준은 같은 답의 `inspection.verification`이 시험 뒤의 값으로 싣는다.
+    - `failures`의 원소: `driver, type, capability, vector, step, detail, sent?, received?`. `step`은 0부터 센다. `detail`은 `kind`(원인의 종류 `conformance_failed`, `not_executed`)와 두 언어의 글 `text` `{"en","ko"}`다. `sent`와 `received`는 그 단계의 원문 바이트(16진 글)이고 없으면 멤버가 없다. 64개까지이고 넘친 수는 `failures_omitted`다. 내용은 `hbs pack test`가 실패 줄에 쓰는 것과 같다.
+    - `notes`: 러너의 노트(`형식만 본다`, `제공 안 됨` 같은 것)이고 원소는 `driver, capability, text`(`text`는 두 언어의 짝)다.
+  - 통과는 `자기 시뮬레이션과 일치`까지다. 답에 실장비 검증의 수준은 없다. 화면은 결과에 고정 문구 `실장비 검증 아님`을 붙인다(`ux.md` 2.4절).
+- **Rust.** `PackOperation::{Template, Test}`, `PackReport::{changes, conformance}`, `control::{FileChange, FileChangeKind, ConformanceResult, ConformanceFailure, ConformanceNote}`.
+
+### 손 기준 (구현 꾸러미가 쓴다)
+
+| 파일 | 꼴 | 담을 것 |
+|---|---|---|
+| `fixtures/s16/control/values.transcript` | `hbs-transcript 1` | `"inspect":true,"values":true`의 디버그 시작. 중단점의 관찰(`bindings`: 값을 쥔 `let`, 출처 없는 `loop`, `empty`), 계속, 실패에서 멈춘 관찰(`stopped_by`: `cause` `failure`, 판정 줄 하나의 값과 출처와 증거 구간), 그 토큰의 정지와 답 |
+| `fixtures/s16/control/values.lines` | `hbs-lines 1 control` | 대화록에 없는 꼴: `missing`의 두 까닭, `sensitive`, `not_known`, `computed_from`, 넘친 수, `cause` `error`와 빈 `verdicts`, `stopped_by` 없는 `at-failure`. 거절하는 꼴: `inspect` 없는 `values`, `bindings` 없는 `bindings_omitted`, `loop`의 `origin`, `empty`의 `value`, `at-breakpoint`의 `stopped_by` |
+| `fixtures/s16/control/manual-values.transcript` | `hbs-transcript 1` | `"values":true`의 수동 읽기와 `readings`를 지닌 답, 같은 읽기의 청하지 않은 답(앞과 같은 바이트), 동사에 실은 `values`의 거부 |
+| `fixtures/s16/control/permits.transcript` | `hbs-transcript 1` | `list`와 그 답(살아 있는 허가 하나, 만료된 허가 하나), `revoke`와 그 답, 없는 id의 `permit_unknown`. 이름은 `example_permit` 같은 가짜만 쓴다 |
+| `fixtures/s16/control/pack-flow.transcript` | `hbs-transcript 1` | `template`과 그 답, 있는 자리의 거부, `changed`인 팩의 `inspect`와 `changes`, 파일별 다이제스트 없는 허용 기록의 `inspect`, `test`와 통과한 답, 실패 하나를 지닌 답. 다이제스트는 꼴만 맞춘 자리 표시 값이다 |
+
+- 소비자의 시험은 구현 꾸러미가 등록한다: 이 크레이트의 `tests/control`(줄마다 읽고 같은 바이트로 쓰기, 거절하는 꼴), 엔진 쪽 `hbs_cli`, 클라이언트 쪽 `hbs_engine_client`, 모델 쪽 `hbs_runs`·`hbs_station`. 앞 묶음의 손 대화록이 그대로 통과하는 것도 본다.
+- 정책: 새 메서드 이름과 멤버 이름(`permit.manage`, `bindings_omitted`, `stopped_by`, `verdicts_omitted`, `changes_omitted`, `failures_omitted`, `listed_utc`, `permit_unknown`)을 `tools/policy/wire-fields.txt`에, 흔한 낱말(`values`, `bindings`, `readings`, `changes`, `conformance`, `failures`, `notes`, `cause`, `why`, `permits`, `revoked`, `granted`, `current`)을 `wire-keys.txt`에 더하는 것은 구현 꾸러미가 범위 파일의 `protected` 줄로 한다.
