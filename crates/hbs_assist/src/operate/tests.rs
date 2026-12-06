@@ -1000,11 +1000,12 @@ fn an_answer_not_written_is_told_and_an_end_keeps_its_reason(cx: &mut TestAppCon
     );
     assert_eq!(
         row.body_in(crate::Language::English).as_ref(),
-        "card 3 · EXAMPLE pipe fault"
+        "card 3 · OS raw text: EXAMPLE pipe fault"
     );
+    // The system's text after the marker of each language (package UXR-FIN).
     assert_eq!(
         row.body_in(crate::Language::Korean).as_ref(),
-        "카드 3 · EXAMPLE pipe fault"
+        "카드 3 · 운영체제 원문: EXAMPLE pipe fault"
     );
     let end = |play: &mut Play, cx: &mut TestAppContext, end: ChannelEnd| {
         play.deliver(cx, hbs_control_mcp::host::ChannelEvent::Ended(end));

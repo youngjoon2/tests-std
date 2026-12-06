@@ -9,18 +9,17 @@ use hbs_workspace::{CheckLayer, Finding, FixState};
 /// A bench-layer finding with `data`.
 fn finding(data: DiagnosticData) -> Finding {
     Finding {
-        diagnostic: Diagnostic {
-            severity: Severity::Unresolved,
-            layer: Layer::Binding,
-            kind: DiagnosticKind("unresolved"),
-            range: ByteRange { start: 3, end: 9 },
-            message: "목록 프로필의 절차 파일에 이 그룹이 없다.".to_owned(),
-            translation: Some((
-                hbs_schema::language::Language::English,
-                "The listed profile's procedure file has no such group.".into(),
-            )),
+        diagnostic: Diagnostic::paired(
+            Severity::Unresolved,
+            Layer::Binding,
+            DiagnosticKind("unresolved"),
+            ByteRange { start: 3, end: 9 },
+            hbs_schema::language::LocalizedText {
+                english: "The listed profile's procedure file has no such group.".into(),
+                korean: "목록 프로필의 절차 파일에 이 그룹이 없다.".into(),
+            },
             data,
-        },
+        ),
         layer: CheckLayer::Bench,
         fix: FixState::NoFixFunction,
     }

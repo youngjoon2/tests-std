@@ -995,7 +995,7 @@ pub fn key_file_problem_in(lang: UiLanguage, file: &KeymapFile) -> Option<String
             lang,
             "Key file not read: {}",
             "키 파일을 읽지 못함: {}",
-            failure.message
+            crate::text::system_text_in(lang, failure)
         ),
         KeymapFile::TooLarge { size, limit } => hbs_ui::ui_format!(
             lang,
@@ -1035,7 +1035,7 @@ pub fn key_file_problem_in(lang: UiLanguage, file: &KeymapFile) -> Option<String
 /// row patches cannot change (`hbs_files.md` 42, review KEY-N1 F3).
 pub fn key_not_stored_in(lang: UiLanguage, refusal: &WriteRefusal) -> String {
     let cause = match refusal {
-        WriteRefusal::Io(failure) => failure.message.clone(),
+        WriteRefusal::Io(failure) => crate::text::system_text_in(lang, failure),
         WriteRefusal::ChangedOnDisk => lang
             .label("The key file changed on disk", "디스크의 키 파일이 바뀜")
             .to_owned(),

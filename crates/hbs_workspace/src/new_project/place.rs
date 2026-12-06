@@ -143,8 +143,8 @@ fn not_a_folder(path: &Path) -> LocalizedText {
     hbs_schema::human_text!("Not a folder · {}", "폴더가 아님 · {}", path.display())
 }
 
-/// The system's words for a failure at `path` (`hbs_workspace::document_words::io_text_in`):
-/// the system's text, the same in both languages, or `시스템 오류 {code}` for an empty one; a
+/// The system's words for a failure at `path` (`hbs_workspace::document_words::system_text_in`):
+/// the system's text after its raw marker, or `시스템 오류 {code}` for an empty one; a
 /// failure the system did not give says `시스템의 글 없음` in each language (judgment J85).
 fn system(path: &Path, failure: &io::Error) -> LocalizedText {
     let failure = io_failure(failure);

@@ -1054,7 +1054,12 @@ fn a_menu_title_needs_english_on_its_own_menu() {
 /// place that was neither (`hbs_workspace/src/registry.rs`, the English `Display` of the project
 /// file's exceeded input limit, held by package FU-GB) is gone: package FU-LANG keeps the limit
 /// as its value and words it in the window's language.
-const SYSTEM_TEXT: [(&str, &str, &str); 26] = [
+const SYSTEM_TEXT: [(&str, &str, &str); 27] = [
+    (
+        "hbs_assist/src/operate/link.rs",
+        "error.to_string()",
+        "the operating system's text of the channel thread that was not made, the system's text the end `ChannelEnd::Io` carries (package UXR-FIN)",
+    ),
     (
         "hbs_ui/src/editor/element.rs",
         "error.to_string()",
@@ -1667,11 +1672,11 @@ pub fn save_error_text_in(lang: hbs_ui::UiLanguage, error: &SaveError) -> String
     ),
     (
         "hbs_workspace/src/document_words.rs",
-        "pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {",
-        "pub fn io_text(failure: &IoFailure) -> String {
-    io_text_in(crate::Language::Korean, failure)
+        "pub fn system_text_in(lang: crate::Language, failure: &IoFailure) -> String {",
+        "pub fn system_text(failure: &IoFailure) -> String {
+    system_text_in(crate::Language::Korean, failure)
 }
-pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {",
+pub fn system_text_in(lang: crate::Language, failure: &IoFailure) -> String {",
     ),
     (
         "hbs_workspace/src/breakpoints.rs",

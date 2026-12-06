@@ -300,15 +300,17 @@ fn the_supplied_diagnostic_of_a_written_value_is_visible(cx: &mut TestAppContext
     let after = harness.snapshot();
     let mut checked = (*analysis(&mut harness)).clone();
     checked.findings = Arc::from([hbs_workspace::Finding {
-        diagnostic: hbs_schema::Diagnostic {
-            severity: hbs_schema::Severity::Error,
-            layer: hbs_schema::Layer::Binding,
-            kind: hbs_schema::DiagnosticKind("limit-exceeded"),
-            range: span(&after.text, "17 V"),
-            message: "hand limit finding".into(),
-            translation: None,
-            data: hbs_schema::DiagnosticData::None,
-        },
+        diagnostic: hbs_schema::Diagnostic::paired(
+            hbs_schema::Severity::Error,
+            hbs_schema::Layer::Binding,
+            hbs_schema::DiagnosticKind("limit-exceeded"),
+            span(&after.text, "17 V"),
+            hbs_schema::language::LocalizedText {
+                english: "hand limit finding".into(),
+                korean: "손으로 지은 한계 지적".into(),
+            },
+            hbs_schema::DiagnosticData::None,
+        ),
         layer: hbs_workspace::CheckLayer::Bench,
         fix: hbs_workspace::FixState::NoFixFunction,
     }]);
@@ -439,18 +441,17 @@ fn findings_and_refusals_follow_the_window_language(cx: &mut TestAppContext) {
     let line = text.text.lines()[1].id;
     let mut checked = (*analysis(&mut h)).clone();
     checked.findings = Arc::from([hbs_workspace::Finding {
-        diagnostic: hbs_schema::Diagnostic {
-            severity: hbs_schema::Severity::Error,
-            layer: hbs_schema::Layer::Binding,
-            kind: hbs_schema::DiagnosticKind("limit-exceeded"),
-            range: span(&text.text, "17 V"),
-            message: "한계를 넘는 값".into(),
-            translation: Some((
-                hbs_schema::language::Language::English,
-                "value above the limit".into(),
-            )),
-            data: hbs_schema::DiagnosticData::None,
-        },
+        diagnostic: hbs_schema::Diagnostic::paired(
+            hbs_schema::Severity::Error,
+            hbs_schema::Layer::Binding,
+            hbs_schema::DiagnosticKind("limit-exceeded"),
+            span(&text.text, "17 V"),
+            hbs_schema::language::LocalizedText {
+                english: "value above the limit".into(),
+                korean: "한계를 넘는 값".into(),
+            },
+            hbs_schema::DiagnosticData::None,
+        ),
         layer: hbs_workspace::CheckLayer::Bench,
         fix: hbs_workspace::FixState::NoFixFunction,
     }]);

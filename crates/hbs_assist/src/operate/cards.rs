@@ -168,14 +168,14 @@ impl Assist {
                 self.channel_ended(cx);
             }
             Delivery::NotAnswered { card, error } => {
-                let raw = link::system_text(&error);
                 self.host_note(
                     Caption::new("AI operation answer not sent", "AI 조작의 답을 보내지 못함"),
                     HostMessage::render(|lang| {
+                        let cause = link::channel_error_in(lang, &error);
                         hbs_schema::human_format!(
                             lang,
-                            "card {card} · {raw}",
-                            "카드 {card} · {raw}"
+                            "card {card} · {cause}",
+                            "카드 {card} · {cause}"
                         )
                     }),
                     cx,

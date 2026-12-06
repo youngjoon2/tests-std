@@ -171,11 +171,7 @@ impl SetupWrite {
                     },
                 ) if p == request => FileState::Failed(
                     LocalizedText::render(|lang| {
-                        crate::document_words::create_failed_cause_with(
-                            lang,
-                            failure,
-                            crate::document_words::system_text_in,
-                        )
+                        crate::document_words::create_failed_system_cause_in(lang, failure)
                     }),
                     None,
                 ),

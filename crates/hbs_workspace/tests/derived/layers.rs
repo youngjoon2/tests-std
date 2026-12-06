@@ -632,17 +632,18 @@ fn each_project_file_fault_is_said_after_the_reason_in_both_languages() {
     let path = std::path::Path::new(r"C:\hbs-fixture\프로젝트\hbstudio.toml");
     let findings = |text: &str, at: &str| {
         let start = text.find(at).unwrap_or_else(|| panic!("{at} in {text}"));
-        let error = |message: &str| Diagnostic {
-            severity: Severity::Error,
-            layer: Layer::Structure,
-            kind: hbs_schema::DiagnosticKind("key-unknown"),
-            range: ByteRange {
-                start,
-                end: start + at.len(),
-            },
-            message: message.to_owned(),
-            translation: None,
-            data: hbs_schema::DiagnosticData::None,
+        let error = |message: &str| {
+            Diagnostic::paired(
+                Severity::Error,
+                Layer::Structure,
+                hbs_schema::DiagnosticKind("key-unknown"),
+                ByteRange {
+                    start,
+                    end: start + at.len(),
+                },
+                hbs_schema::language::LocalizedText::raw(message.to_owned()),
+                hbs_schema::DiagnosticData::None,
+            )
         };
         hbs_workspace::FileFindings {
             path: Arc::from(path),
@@ -678,8 +679,8 @@ fn each_project_file_fault_is_said_after_the_reason_in_both_languages() {
                     message: "access denied (os error 5)".to_owned(),
                 }),
             },
-            r"C:\hbs-fixture\프로젝트\hbstudio.toml: access denied (os error 5)",
-            r"C:\hbs-fixture\프로젝트\hbstudio.toml: access denied (os error 5)",
+            r"C:\hbs-fixture\프로젝트\hbstudio.toml: OS raw text: access denied (os error 5)",
+            r"C:\hbs-fixture\프로젝트\hbstudio.toml: 운영체제 원문: access denied (os error 5)",
         ),
         // The exceeded input limit in the reason's language, as the limit's words and not as
         // the system's message (package FU-LANG).

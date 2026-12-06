@@ -3,8 +3,11 @@
 //! `TransportError` keeps its operation name as a `&'static str` and its OS detail as a
 //! `String`: other crates build and match those fields, so this module adds words beside them
 //! and changes none. An operation name or a detail this crate wrote is looked up in the tables
-//! below; text the operating system gave stays as given, behind the raw marker. This crate has
-//! no `hbs_schema` dependency, so the language is a `korean: bool`.
+//! below; text the operating system gave stays as given, behind the raw marker read from the
+//! declaration (`hbs_schema::language::RawSource`, package UXR-FIN). The language of the words is
+//! a `korean: bool`.
+use hbs_schema::language::{Language, RawSource};
+
 use crate::{
     AddressRefusal, SettingsProblem, StopBits, TransportError, TransportErrorKind, hid::ReportError,
 };
@@ -179,12 +182,17 @@ fn os_part(code: Option<i32>, text: &str, korean: bool) -> String {
     if let Some(words) = detail(text) {
         parts.push(words.text(korean).to_owned());
     } else if !text.is_empty() {
-        parts.push(match (code.is_some(), korean) {
-            (true, true) => format!("운영체제 원문: {text}"),
-            (true, false) => format!("OS raw text: {text}"),
-            (false, true) => format!("원문: {text}"),
-            (false, false) => format!("Raw text: {text}"),
-        });
+        let source = if code.is_some() {
+            RawSource::Os
+        } else {
+            RawSource::Unnamed
+        };
+        let language = if korean {
+            Language::Korean
+        } else {
+            Language::English
+        };
+        parts.push(source.marked_in(language, text));
     }
     parts.join(" · ")
 }

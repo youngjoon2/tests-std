@@ -2541,6 +2541,7 @@ name = "hbs_transport"
 version = "0.1.0"
 dependencies = [
  "hbs_bench",
+ "hbs_schema",
  "hbs_testkit",
  "windows 0.62.2",
 ]

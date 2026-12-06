@@ -1717,7 +1717,7 @@ fn project_file_cause(
             ProjectFileProblem::Unreadable(failure) => format!(
                 "{}: {}",
                 show(path),
-                crate::document_words::io_text_in(language, failure)
+                crate::document_words::system_text_in(language, failure)
             ),
             ProjectFileProblem::NotToml(error) => {
                 format!("{}: {}", show(path), error.message_in(language))

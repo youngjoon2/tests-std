@@ -343,3 +343,73 @@ async fn a_rerun_whose_target_an_ai_made_the_bench_asks(cx: &mut TestAppContext)
     the_bench_start_asks(&mut o, &engine);
     o.leave();
 }
+
+/// Review UXR-RUN2 F1 (package UXR-FIN): the run panel's bench rerun of the failed tests goes
+/// through the assembly to the bench rerun confirmation with the line the command said and the
+/// names, one row each, in the window's language; nothing starts while it waits and Escape starts
+/// nothing. The rerun is the panel's event as `실행: 실패한 것만 다시 실행` gives it on a bench
+/// run (`hbs_view_run`'s `key_g1` tests see the panel give it). Catches the assembly building the
+/// request with `rerun_line: None`, or the names joined into one `Test` again, or a scope of the
+/// whole file.
+#[gpui::test]
+async fn a_bench_rerun_of_the_failed_tests_shows_its_line_and_names(cx: &mut TestAppContext) {
+    if hbs_testkit::supervise(
+        "key_g1::rerun::a_bench_rerun_of_the_failed_tests_shows_its_line_and_names",
+        crate::aic_p::LIMITS,
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let engine = rerun_script();
+    let mut o = operated(
+        cx,
+        "key-g1-rerun-failed",
+        b"language = 'ko'\nagent_operations_without_approval = true\n",
+        Some(&engine),
+    )
+    .await;
+    connect(&mut o, true).await;
+    let made = watch(&mut o);
+    let names: std::sync::Arc<[std::sync::Arc<str>]> = ["Fails", "Errs"]
+        .into_iter()
+        .map(std::sync::Arc::from)
+        .collect();
+    let rerun = hbs_view_run::BenchRerun {
+        profile: o.project.join("board.dut.toml").as_path().into(),
+        file: o.project.join("welcome.hbt").as_path().into(),
+        scope: hbs_runs::RunScope::Tests(names),
+        debug: false,
+        tests_line: Some(hbs_schema::language::LocalizedText {
+            english: "2 tests to run again · Failed 1 · Error 1".into(),
+            korean: "다시 돌릴 테스트 2개 · 실패 1 · 오류 1".into(),
+        }),
+    };
+    let panel = o.h.read(|a, _| a.run_panel().unwrap());
+    panel.update(&mut o.h.cx, |_, cx| {
+        cx.emit(hbs_view_run::RunPanelEvent::BenchRerun(rerun))
+    });
+    o.h.settle();
+    assert_eq!(overlay(&o).as_deref(), Some(RERUN));
+    let view = made.borrow().last().cloned().unwrap();
+    let rows: Vec<String> = view.read_with(&o.h.cx, |v, _| {
+        v.rows().iter().map(|r| r.to_string()).collect()
+    });
+    assert_eq!(
+        rows,
+        [
+            "벤치 · desk1 · 무장됨",
+            "DUT 프로필 · board",
+            "테스트 파일 · welcome.hbt · 테스트 2개",
+            "다시 돌릴 테스트 2개 · 실패 1 · 오류 1",
+            "테스트 · Fails",
+            "테스트 · Errs",
+            "디버그 · 끔",
+        ]
+    );
+    assert_eq!(starts(&o), 0, "no start while the window waits");
+    o.h.main_window().key("escape");
+    o.h.settle();
+    assert_eq!(overlay(&o), None);
+    assert_eq!(starts(&o), 0, "Escape starts nothing");
+    o.leave();
+}

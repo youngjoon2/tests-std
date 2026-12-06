@@ -57,7 +57,7 @@ fn text(row: usize, column: usize) -> String {
     match column {
         0 => format!("견본 항목 {row} — 아주 긴 이름으로 잘리는 모양을 보이는 칸"),
         1 => ["전원", "통신", "표시"][row % 3].to_owned(),
-        _ => format!("{} B", row * 7 % 1000),
+        _ => format!("{}바이트", row * 7 % 1000),
     }
 }
 

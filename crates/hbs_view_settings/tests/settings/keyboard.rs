@@ -1033,7 +1033,7 @@ fn refusals_failures_and_a_whole_row_are_said(cx: &mut TestAppContext) {
         editor(&mut h)
             .banners
             .iter()
-            .any(|b| b.text == "저장하지 못함: 파일을 바꾸지 못함: access denied"),
+            .any(|b| b.text == "저장하지 못함: 파일을 바꾸지 못함: 운영체제 원문: access denied"),
         "{:?}",
         editor(&mut h).banners
     );

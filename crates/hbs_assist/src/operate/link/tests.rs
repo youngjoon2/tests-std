@@ -489,3 +489,63 @@ async fn a_last_answer_the_pipe_does_not_take_at_once_is_not_waited_for(cx: &mut
     );
     started.delivered_the_greeting_only();
 }
+
+/// `ux.md` 1 and 13.1 (package UXR-FIN): a channel error is said in each language, the system's
+/// text after the operating system's raw marker, an ended channel in this app's words, a value
+/// the codec would not write by the codec's words after the engine's marker; a failed close is
+/// the end it met. Catches: the system's text without its marker or with one language's marker
+/// in both, an end told by its `Debug` spelling (`Closed`, `TicketRefused`), the codec's refusal
+/// told by its `Debug` spelling (`NotCanonical`), a failed close told as `Io` of the spelling of
+/// an end it met.
+#[test]
+fn a_channel_error_is_said_in_each_language_with_its_raw_marker() {
+    let said = |error: &ChannelError| {
+        [Language::English, Language::Korean].map(|lang| channel_error_in(lang, error))
+    };
+    assert_eq!(
+        said(&ChannelError::Io("EXAMPLE pipe fault".into())),
+        [
+            "OS raw text: EXAMPLE pipe fault",
+            "운영체제 원문: EXAMPLE pipe fault"
+        ]
+    );
+    assert_eq!(
+        said(&ChannelError::Ended(ChannelEnd::Closed)),
+        ["channel closed", "통로가 닫힘"]
+    );
+    assert_eq!(
+        said(&ChannelError::Ended(ChannelEnd::TicketRefused)),
+        ["channel authentication failed", "통로 인증 실패"]
+    );
+    assert_eq!(
+        said(&ChannelError::Ended(ChannelEnd::Protocol(
+            "hello-required".into()
+        ))),
+        [
+            "channel protocol error hello-required",
+            "통로 규약 오류 hello-required"
+        ]
+    );
+    assert_eq!(
+        said(&ChannelError::Ended(ChannelEnd::Io("EXAMPLE gone".into()))),
+        [
+            "channel closed: OS raw text: EXAMPLE gone",
+            "통로가 닫힘: 운영체제 원문: EXAMPLE gone"
+        ]
+    );
+    assert_eq!(
+        said(&ChannelError::Unwritable(OperateError::NotCanonical)),
+        [
+            "Engine raw text: Not in the contract's form",
+            "엔진 원문: Not in the contract's form"
+        ]
+    );
+    assert_eq!(
+        ended_by(ChannelError::Io("EXAMPLE close".into())),
+        ChannelEnd::Io("EXAMPLE close".into())
+    );
+    assert_eq!(
+        ended_by(ChannelError::Ended(ChannelEnd::TicketRefused)),
+        ChannelEnd::TicketRefused
+    );
+}

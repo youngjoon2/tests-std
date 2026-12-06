@@ -301,11 +301,13 @@ fn record_mark(
         ),
     };
     // A verdict that is not current wears the icon of its freshness (`ux.md` 3 「탐색의 테스트
-    // 행의 마지막 판정」, package UXR-RUN2): `낡음` `Refresh`, bytes not compared `Warning`.
+    // 행의 마지막 판정」, packages UXR-RUN2 and UXR-FIN): `낡음` `Refresh`, saved bytes that could
+    // not be read `Warning`, saved bytes not compared yet (`찾는 중`) `Search`.
     let (icon, token) = match saved {
         Some((Some(digest), _)) if *digest == record.file_digest => (icon, token),
         Some((Some(_), _)) => (Icon::Refresh, token),
-        _ => (Icon::Warning, Token::Warning),
+        Some((None, Some(FileIndex::Unreadable(_)))) => (Icon::Warning, Token::Warning),
+        _ => (Icon::Search, Token::TextMuted),
     };
     let text = both(|lang| {
         let i = usize::from(lang == Language::Korean);
@@ -485,6 +487,12 @@ mod tests {
         assert_eq!(
             searching.text[1].as_ref(),
             "통과 · 시뮬레이션 실행 · 쓸 수 없음(찾는 중)"
+        );
+        // Package UXR-FIN (`ux.md` 3): `찾는 중` wears `Search`, not the verdict's icon nor
+        // `Warning`.
+        assert_eq!(
+            (searching.icon, searching.token),
+            (Icon::Search, Token::TextMuted)
         );
         assert_eq!(searching.record, Some(record.folder.clone()));
     }

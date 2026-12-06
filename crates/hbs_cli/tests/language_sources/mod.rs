@@ -433,9 +433,69 @@ fn product_code_makes_findings_only_in_both_languages() {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
-/// The forms of `hbs_workspace::document_words` that say the system's text without its raw
-/// marker (package UXR-L3: `system_text_in` and the `…_with` functions given it say it after
-/// the marker).
+/// The crates whose tests still make or change a finding by its fields (a `Diagnostic` literal
+/// with `message` and `translation`): their test files are outside the paths of package UXR-FIN,
+/// which moved the tests and fixtures of the other crates to `Diagnostic::paired` and
+/// `Diagnostic::reword`. While a crate is listed the fields stay public (`hbs_schema.md` 9.2); a
+/// later package moves these and closes the fields.
+const FIELD_BOUND_TESTS: [&str; 4] = ["hbs_bench", "hbs_catalog", "hbs_plan", "hbs_script"];
+
+/// Every `.rs` file of `folder` and below, tests and fixtures included, in a stable order.
+fn every_rust_file(folder: &Path, found: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            every_rust_file(&path, found);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+/// `hbs_schema.md` 9.2 (package UXR-FIN): the tests, fixtures and examples of every crate make
+/// a finding by `Diagnostic::paired` and change its words by `Diagnostic::reword`, as product code
+/// does, but the hand list of crates outside the package's paths; `hbs_schema`, which declares
+/// the fields, is not read. The list is exactly the crates that still do (it shrinks when one is
+/// moved).
+/// Catches: a hand finding written again as a literal with `translation: None` in a view's
+/// tests (`hbs_view_steps`, `hbs_view_command` before), `diagnostic.translation = …` in the app's
+/// tests (`hbstudio`'s `lang/source.rs` before), a Korean-only finding in `hbs_workspace`'s
+/// fixture, and a listed crate whose tests no longer do (the list is then shortened).
+#[test]
+fn only_the_listed_crates_make_findings_by_their_fields() {
+    let mut found: Vec<String> = Vec::new();
+    let mut places = Vec::new();
+    for name in every_crate() {
+        if name == "hbs_schema" {
+            continue;
+        }
+        let mut files = Vec::new();
+        every_rust_file(&crates_folder().join(&name), &mut files);
+        for path in files {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let lines = findings_by_fields(&code_only(&source));
+            if lines.is_empty() {
+                continue;
+            }
+            if !found.contains(&name) {
+                found.push(name.clone());
+            }
+            if !FIELD_BOUND_TESTS.contains(&name.as_str()) {
+                places.push(format!("{}:{lines:?}", path.display()));
+            }
+        }
+    }
+    assert!(places.is_empty(), "{}", places.join("\n"));
+    assert_eq!(found, FIELD_BOUND_TESTS);
+}
+
+/// The forms of `hbs_workspace::document_words` that said the system's text without its raw
+/// marker, which package UXR-FIN took away (`system_text_in` and the `…_system_…` functions say
+/// it after the marker).
 const BARE_SYSTEM_TEXT: [&str; 7] = [
     "io_text_in",
     "open_error_text_in",
@@ -444,22 +504,6 @@ const BARE_SYSTEM_TEXT: [&str; 7] = [
     "step_cause_text_in",
     "step_cause_text_with_paths",
     "create_failed_cause_in",
-];
-
-/// The product files that still show the system's text bare through those forms, by crate and
-/// file (from the crate's `src`): the views of other packages, whose tests hold the bare text
-/// (`ux.md` 1, 「시스템의 글」; UXR-L3's report asks for the package that changes them).
-const BARE_SYSTEM_TEXT_PLACES: &[(&str, &str)] = &[
-    ("hbs_view_bench", "editor.rs"),
-    ("hbs_view_dut", "lib.rs"),
-    ("hbs_view_problems", "project_labels.rs"),
-    ("hbs_view_run", "breakpoints.rs"),
-    ("hbs_view_run", "launch.rs"),
-    ("hbs_view_run", "settings.rs"),
-    ("hbs_view_settings", "text.rs"),
-    // The project file's fault after a layer's reason: `hbs_view_problems` and
-    // `hbs_view_source` hold its words in their tests.
-    ("hbs_workspace", "analysis.rs"),
 ];
 
 /// The names `code` reaches through `document_words::`: the item after the path, or each item
@@ -489,40 +533,59 @@ fn document_words_names(code: &str) -> Vec<String> {
     names
 }
 
-/// `ux.md` 1 and 13.1 (package UXR-L3): a product text that holds the system's text shows it
-/// after the operating system's raw marker (`hbs_workspace::document_words::system_text_in`).
-/// The bare forms are reached only from the listed files of other packages' views.
-/// Catches: `io_text_in` called again in `hbstudio`'s notices, `hbs_workspace`'s own causes or
-/// the explorer, a view that starts to show the bare form, and a listed file that no longer
-/// does (the list is then shortened).
+/// The bare forms `code` defines (`fn io_text_in(`), or the `SystemWords` choice between a
+/// bare and a marked form.
+fn bare_forms_defined(code: &str) -> Vec<String> {
+    let mut found: Vec<String> = BARE_SYSTEM_TEXT
+        .iter()
+        .filter(|name| code.contains(&format!("fn {name}(")))
+        .map(|name| (*name).to_owned())
+        .collect();
+    if code.contains("SystemWords") {
+        found.push("SystemWords".to_owned());
+    }
+    found
+}
+
+/// `ux.md` 1 and 13.1 (packages UXR-L3 and UXR-FIN): a product text that holds the system's text
+/// shows it after the operating system's raw marker
+/// (`hbs_workspace::document_words::system_text_in`). No bare form is left: no product file
+/// reaches one through `document_words::`, and `document_words.rs` defines none, nor a choice
+/// between a bare and a marked form (the hand list of views that still showed the bare text is
+/// gone since UXR-FIN).
+/// Catches: `io_text_in` called again in `hbstudio`'s notices (as UXR-WORK's
+/// `assembly_work.rs` did), `hbs_workspace`'s own causes, a view or the explorer; a bare form
+/// put back into `document_words.rs`, or `SystemWords` with it.
 #[test]
-fn the_systems_text_is_bare_only_in_the_listed_views() {
+fn the_systems_text_is_never_bare() {
     let mut found = Vec::new();
     for name in every_crate() {
         for (file, source) in sources(&name) {
-            if name == "hbs_workspace" && file == "document_words.rs" {
-                continue;
+            let code = code_only(&source);
+            for item in document_words_names(&code) {
+                if BARE_SYSTEM_TEXT.contains(&item.as_str()) {
+                    found.push(format!("{name}/src/{file}: {item}"));
+                }
             }
-            let reached = document_words_names(&code_only(&source));
-            if reached
-                .iter()
-                .any(|item| BARE_SYSTEM_TEXT.contains(&item.as_str()))
-            {
-                found.push((name.clone(), file.clone()));
+            if name == "hbs_workspace" && file == "document_words.rs" {
+                for item in bare_forms_defined(&code) {
+                    found.push(format!("{name}/src/{file}: defines {item}"));
+                }
             }
         }
     }
-    let listed: Vec<(String, String)> = BARE_SYSTEM_TEXT_PLACES
-        .iter()
-        .map(|(name, file)| ((*name).to_owned(), (*file).to_owned()))
-        .collect();
-    assert_eq!(found, listed);
+    assert!(found.is_empty(), "{}", found.join("\n"));
     assert_eq!(
         document_words_names(
             "use x::document_words::{io_text_in, system_text_in};\nlet a = crate::document_words::save_cause_text_in(l, e);"
         ),
         ["io_text_in", "system_text_in", "save_cause_text_in"]
     );
+    assert_eq!(
+        bare_forms_defined("pub fn io_text_in(l: L) {}\npub type SystemWords = fn();"),
+        ["io_text_in", "SystemWords"]
+    );
+    assert!(bare_forms_defined("pub fn system_text_in(l: L) {}").is_empty());
 }
 
 /// The crates of the screen side (`ux.md` 13.4, package UXR-L2): the models, the views, the
@@ -772,62 +835,14 @@ const TYPED_MARKERS: &[&str] = &["raw text:", "Raw text:", "원문:"];
 /// The crates that read every marker from the declaration: every crate the source checks read
 /// (`grammar::checked_crates`) but `hbs_schema`, which declares them. Package UXR-L2 began with
 /// the screen side and the command line; UXR-L3 added `hbs_assist`, the product drivers, the
-/// simulator host, the calc program, the transport, the PC store and `hbs_plan`. The crates of
-/// the named limit (`grammar::EXEMPT`) are not read.
+/// simulator host, the calc program, the PC store and `hbs_plan`; UXR-FIN the transport, which
+/// wrote the marker words out before it depended on `hbs_schema` (the hand list of crates that
+/// write them out is gone). The crates of the named limit (`grammar::EXEMPT`) are not read.
 fn reads_markers(name: &str) -> bool {
     name != "hbs_schema"
-        && !WRITES_MARKERS.contains(&name)
         && grammar::checked_crates()
             .iter()
             .any(|checked| checked == name)
-}
-
-/// Crates that write the marker words out because they cannot read the declaration: they do
-/// not depend on `hbs_schema` (`hbs_transport`: its manifest is a protected path, UXR-L3's
-/// report asks for the edge). Each of their literals that holds a marker word starts with a
-/// declared marker and `: ` (`the_markers_written_out_are_the_declared_words`).
-const WRITES_MARKERS: &[&str] = &["hbs_transport"];
-
-/// The senders of the raw marker, for the declared words.
-const RAW_SOURCES: [hbs_schema::language::RawSource; 7] = {
-    use hbs_schema::language::RawSource::*;
-    [Unnamed, Os, Device, Parser, Pack, Agent, Engine]
-};
-
-/// UXR-L3: a crate that writes a marker out writes the declared word of a sender, in either
-/// language, at the start of the literal and before `: `.
-/// Catches: `raw text: {text}` in `hbs_transport` (lower case, not the declared `Raw text`),
-/// `원문 · {text}`, a marker word of no sender.
-#[test]
-fn the_markers_written_out_are_the_declared_words() {
-    use hbs_schema::language::Language;
-    let declared: Vec<String> = RAW_SOURCES
-        .iter()
-        .flat_map(|source| {
-            [Language::English, Language::Korean]
-                .map(|language| format!("{}: ", source.word().text(language)))
-        })
-        .collect();
-    let written = |text: &str| {
-        !TYPED_MARKERS.iter().any(|marker| text.contains(marker))
-            || declared.iter().any(|word| text.starts_with(word.as_str()))
-    };
-    let mut faults = Vec::new();
-    for name in WRITES_MARKERS {
-        for (file, source) in sources(name) {
-            for literal in literals(&source) {
-                if !written(&literal.text) {
-                    faults.push(format!(
-                        "{name}/src/{file}:{}: {}",
-                        literal.line, literal.text
-                    ));
-                }
-            }
-        }
-    }
-    assert!(faults.is_empty(), "{}", faults.join("\n"));
-    assert!(!written("raw text: {text}") && written("Raw text: {text}"));
-    assert!(written("운영체제 원문: {text}") && !written("통신 원문: {text}"));
 }
 
 /// ACC-7.26 and `ux.md` 13.1: on the screen and the command line the raw marker has one form,
@@ -835,7 +850,8 @@ fn the_markers_written_out_are_the_declared_words() {
 /// form, and no literal of the crates that read the markers types a marker word before its text.
 /// Catches: `OS message` or `Engine detail` written again, `통신 원문` back in `hbs_assist`, a
 /// marker typed into a template (`"… · 운영체제 원문: {detail}"` in a driver, `Parser raw text:`
-/// in `hbs_driver_std`'s TOML refusal) instead of `RawSource::marked_in`.
+/// in `hbs_driver_std`'s TOML refusal, `원문: {text}` back in `hbs_transport`'s `os_part`)
+/// instead of `RawSource::marked_in`.
 #[test]
 fn no_old_raw_marker_stands_in_product_code() {
     let mut faults = Vec::new();

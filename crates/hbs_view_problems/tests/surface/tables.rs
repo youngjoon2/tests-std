@@ -118,13 +118,18 @@ fn each_label_and_reason_has_its_contract_source() {
     // The project file's cause follows its words in both languages (FX-GEN-W; FX-UI1b request
     // 2: before, the reason carried none and the panel said only that there was a problem).
     let project = reason_of(1, CheckLayer::Registry);
-    let file = r"C:\hbs-fixture\프로젝트 폴더\hbstudio.toml: 액세스가 거부되었습니다. (os error 5)";
+    // The system's text stands after its raw marker (package UXR-FIN).
+    let file = |marker: &str| {
+        format!(
+            r"C:\hbs-fixture\프로젝트 폴더\hbstudio.toml: {marker}: 액세스가 거부되었습니다. (os error 5)"
+        )
+    };
     assert_eq!(
         hbs_workspace::layer_reason_with_cause_in(&project, hbs_workspace::Language::Korean),
-        format!("프로젝트 파일에 문제가 있음 · {file}")
+        format!("프로젝트 파일에 문제가 있음 · {}", file("운영체제 원문"))
     );
     assert_eq!(
         hbs_workspace::layer_reason_with_cause_in(&project, hbs_workspace::Language::English),
-        format!("problem with the project file · {file}")
+        format!("problem with the project file · {}", file("OS raw text"))
     );
 }
