@@ -1157,14 +1157,13 @@ impl Assembly {
             hbs_runs::RunScope::Tag(name) => {
                 Some(BenchRunSelection::Tag(name.as_str().to_owned().into()))
             }
-            // The failed tests run again (package UXR-TEST): the window lists their names.
-            hbs_runs::RunScope::Tests(names) => Some(BenchRunSelection::Test(
+            // The failed tests run again (packages UXR-TEST, UXR-RUN2): the window lists their
+            // names, a row each, under the line the command said.
+            hbs_runs::RunScope::Tests(names) => Some(BenchRunSelection::Tests(
                 names
                     .iter()
-                    .map(|name| name.as_ref())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-                    .into(),
+                    .map(|name| gpui::SharedString::from(name.to_string()))
+                    .collect(),
             )),
         };
         let request = BenchRunRequest {
@@ -1174,6 +1173,7 @@ impl Assembly {
             selection,
             debug: rerun.debug,
             origin: BenchRunOrigin::Rerun,
+            rerun_line: rerun.tests_line.clone(),
         };
         let (Some(look), Some(id)) = (
             self.main_appearance.clone(),

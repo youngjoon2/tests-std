@@ -264,3 +264,12 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 
 - `ResultsView::reveal(folder, test, cx)`: 그 기록을 이력에서 고르고(이력에 없으면 읽고), 행을 지은 뒤 제목이 `test`인 테스트 행(단계 경로가 테스트로 끝나는 행)을 펼치고 고른다. 이미 그 기록을 보이면 곧 고른다. 포커스는 부르는 쪽이 옮긴다. 탐색의 테스트 행과 `test` 줄 표지의 `결과로 가기`가 쓴다.
 - **이력 행의 문맥 메뉴**(`ux.md` 2.1.3 [출발점]). 이력 트리가 메뉴를 허락한다(`Tree::allow_menu`). 오른쪽 단추는 그 행을 고르고(기록을 연다) 메뉴를 연다: `기록 고르기`, `JUnit XML로 내보내기`, `CSV로 내보내기`, `줄 단위 CSV로 내보내기`, 삭제(`removal_label`). 각 항목은 그 단추의 이유(`button_reason`)로 꺼지고, 고르면 단추의 `perform`과 같다(삭제는 지금의 확인). `history_menu_labels()`, `history_menu_chosen(index)`. 시험: `tests/results/fx_res.rs`의 `a_history_rows_menu_holds_the_records_actions_with_their_buttons_reasons`.
+
+## 꾸러미 UXR-RUN2: 판정의 한 줄 뜻, 기대와 관측, 좁은 이력 행 (계약 변경 UXR-C2, ADR 0071의 결정 4, `ux.md` 7 「판정 행과 실패 훑기」)
+
+- **한 줄 뜻.** 판정 행(결과 행)은 `{판정 낱말}: {뜻}`을 지닌다(`hbs_runs::verdict_meaning_in`, 용어집 3장의 한 줄 뜻과 그 영어 짝). 기록이 판정에 이유를 준 행(`오류(묶음 준비 실패)`)은 ` · {이유 낱말}: {뜻}`이 붙고, 묶음 중단으로 돌지 않은 테스트의 행은 `묶음 중단: {뜻}`이다. 행을 고르면 상세 맨 위의 `뜻` / `Meaning` 줄이고, 행의 툴팁에서는 행의 글 아래 줄이다. 뜻풀이는 설명이고 판정 낱말을 바꾸지 않는다. 뜻이 없는 것에는 줄이 없다: 실행의 끝(정지, 안전 상태로 같은 것)이 끊어 돌지 않은 줄의 `미평가`(용어집의 뜻은 앞의 실패를 말한다), 이 판이 모르는 이유.
+- **기대와 관측.** 판정 사건이 있는 판정 줄의 행을 고르면 상세에 한 줄로 `기대` / `Expected`의 칸과 `관측` / `Observed`의 칸이 나란히 선다. 기록은 견준 값을 싣지 않으므로 기대 칸은 실행이 읽은 그 줄의 원문 그대로다(`$dut.x`는 `$dut.x`: 값을 짓지 않는다). 실행한 바이트가 기록에 없으면 `쓸 수 없음(실행한 바이트 없음)`이다. 관측 칸은 기록의 값과 단위, `ask` 줄이면 사람의 답, 값이 없으면 `알 수 없음`이다. 근거 행과 그 상세는 그대로다.
+- **[실패만 보기]의 툴팁.** `실패만 보기 · 남기는 판정: 실패, 판정 불가, 오류, 중단` / `Failures only · Verdicts kept: Failed, Indeterminate, Error, Aborted`(`failures_only_tooltip`). 낱말은 남기는 판정의 한 목록(`record::FAILING`)에서 짓는다.
+- **좁은 이력 행.** 이력 행의 시험 파일 이름과 DUT 이름은 키트 트리의 `TreeLabelStyle::ShrinkingNames`로 그린다(`hbs_ui.md`의 「꾸러미 UXR-RUN2」): 좁으면 두 이름이 먼저 줄고(앞 글자와 말줄임표), 날짜, 시각, `UTC`, 원천 낱말은 온전하다. 전체는 행의 툴팁이다. 남은 한계: 기본 이력 열(330 DIP)에 판정 칩이 서면 고정 낱말이 자리를 거의 다 써서 두 이름은 최소 너비가 되고, 행의 자리가 끝의 DUT 이름을 가린다(툴팁에 있다). 위 「꾸러미 UXR-RUN」의 남은 것 셋(좁은 행, 한 줄 뜻, 기대·관측)은 이 꾸러미가 닫았다.
+- **줄이 `사라짐`일 때의 실패 키.** 위 「꾸러미 UXR-RUN」의 규칙 그대로이고 시험이 더해졌다.
+- 시험: `tests/results/uxr_run2.rs`의 `a_verdict_row_says_its_meaning_and_what_it_compared`, `the_next_failure_on_a_gone_line_selects_the_row_and_says_so`, `the_failures_only_tooltip_names_the_verdicts_it_keeps`, `a_narrow_history_row_shortens_its_names_first`.

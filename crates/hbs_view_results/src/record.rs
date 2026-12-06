@@ -78,6 +78,19 @@ pub(crate) struct Item {
     /// package CALC-G): under the row's words in its tooltip, and rows of their own in the
     /// details. Empty for any other row. The lines stay apart from `facts`, a one-line text.
     pub inputs: Arc<[gpui::SharedString]>,
+    /// The one-line meaning of a verdict row's word and reason (package UXR-RUN2, `ux.md` 7
+    /// 「판정 행과 실패 훑기」): `{낱말}: {뜻}`, the glossary's, in the details and under the row's
+    /// tooltip. Words that explain, never the verdict's word. `None` without a known meaning.
+    pub meaning: Option<gpui::SharedString>,
+    /// What a judging line's verdict row compared (package UXR-RUN2): the expected side, which
+    /// is the line's source as the run read it (the record carries no compared value), and the
+    /// observed value with its unit, or the word of its place (`알 수 없음`). `None` for a row
+    /// without its verdict event.
+    pub compared: Option<(gpui::SharedString, gpui::SharedString)>,
+    /// The names of a history row's label that give their room first when the row is narrow
+    /// (package UXR-RUN2, `ux.md` 7: the test file and the DUT), as byte ranges of `label`; the
+    /// date, the time, `UTC` and the source word keep theirs. Empty for any other row.
+    pub names: Arc<[std::ops::Range<usize>]>,
     evidence_prefix: Option<usize>,
     /// The row stays when only failures are shown (FX-RES): the record's head, a failure, the
     /// evidence of a failing result, and the rows of what went wrong with the run (refusal,
@@ -100,6 +113,9 @@ impl Item {
             end: 0,
             facts: None,
             inputs: Arc::from([]),
+            meaning: None,
+            compared: None,
+            names: Arc::from([]),
             evidence_prefix: None,
             kept: false,
         }
@@ -114,11 +130,16 @@ impl Item {
 /// (FX-RES, FR-UXB-33): the ones that keep a run from being clean (design 7's exit codes 1 and
 /// 2): 실패, 판정 불가, 오류, 중단.
 pub(crate) fn failing(verdict: Verdict) -> bool {
-    matches!(
-        verdict,
-        Verdict::Fail | Verdict::Inconclusive(_) | Verdict::Error | Verdict::Aborted
-    )
+    FAILING.contains(&verdict.kind())
 }
+/// The verdict words of [`failing`], in the order `ux.md` 7 says them: what [실패만 보기] keeps and its
+/// tooltip names (package UXR-RUN2).
+pub(crate) const FAILING: [hbs_schema::VerdictKind; 4] = [
+    hbs_schema::VerdictKind::Fail,
+    hbs_schema::VerdictKind::Inconclusive,
+    hbs_schema::VerdictKind::Error,
+    hbs_schema::VerdictKind::Aborted,
+];
 /// The row a line request is for: a result row, a cause row or an unrun test's row, by its
 /// index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,8 +253,13 @@ impl TreeSource for Items {
         !self.history
     }
     fn row_label_style(&self, row: usize) -> hbs_ui::tree::TreeLabelStyle {
-        self.visible(row)
-            .and_then(|index| self.items[index].evidence_prefix)
+        let Some(item) = self.visible(row).and_then(|index| self.items.get(index)) else {
+            return hbs_ui::tree::TreeLabelStyle::Default;
+        };
+        if !item.names.is_empty() {
+            return hbs_ui::tree::TreeLabelStyle::ShrinkingNames(item.names.clone());
+        }
+        item.evidence_prefix
             .map_or(hbs_ui::tree::TreeLabelStyle::Default, |bytes| {
                 hbs_ui::tree::TreeLabelStyle::MutedPrefix { bytes }
             })
@@ -275,6 +301,13 @@ impl TreeSource for Items {
                 .into()
             })
             .or_else(|| item.facts.clone());
+        // The verdict's meaning, a line under the row's words (package UXR-RUN2).
+        let words = match (&item.meaning, words) {
+            (Some(meaning), words) => {
+                Some(format!("{}\n{meaning}", words.as_ref().unwrap_or(&item.label)).into())
+            }
+            (None, words) => words,
+        };
         if item.inputs.is_empty() {
             return words;
         }
@@ -332,6 +365,15 @@ pub(crate) fn file_name(results: &RunResults, digest: &Digest) -> Option<Arc<str
             .into(),
     )
 }
+/// What a result row says besides its verdict: `reason`, the words that stand for the verdict's
+/// when the record gives the verdict a reason of its own (a test a person's stop aborted:
+/// `중단(정지)`) with that reason's meaning when the glossary gives one; and `source`, the judging
+/// line's text as the run read it (`None` when the record does not hold it).
+#[derive(Default)]
+struct RowWords<'a> {
+    reason: Option<(String, Option<(&'static str, &'static str)>)>,
+    source: Option<&'a str>,
+}
 struct Builder<'a> {
     lang: hbs_ui::UiLanguage,
     stage: gpui::SharedString,
@@ -341,8 +383,8 @@ struct Builder<'a> {
     events: HashMap<&'a StepRef, VecDeque<&'a RecordedVerdict>>,
 }
 impl Builder<'_> {
-    /// A result row; `reason` is the words that stand for the verdict's when the record gives
-    /// the verdict a reason of its own (a test a person's stop aborted: `중단(정지)`).
+    /// A result row; `said` holds the words of a reason the record gives the verdict and the
+    /// judging line's source ([`RowWords`]).
     fn add(
         &mut self,
         step: &StepRef,
@@ -350,11 +392,16 @@ impl Builder<'_> {
         verdict: Verdict,
         iterations: &[IterInfo],
         evidence: Option<RecordedVerdict>,
-        reason: Option<String>,
+        said: RowWords<'_>,
     ) {
         let lang = self.lang;
         let (word, icon) = words::verdict(lang, verdict);
-        let word = reason.unwrap_or(word);
+        let RowWords { reason, source } = said;
+        let (word, reason_meaning) = match reason {
+            Some((words, meaning)) => (words, meaning),
+            None => (word, None),
+        };
+        let meaning = words::meaning(lang, verdict, reason_meaning);
         let index = self.rows.len();
         let mut label = format!("{} · {word} · {title}", self.stage);
         for it in iterations {
@@ -376,6 +423,8 @@ impl Builder<'_> {
         item.result = Some(index);
         item.failure = failure;
         item.kept = failure;
+        item.meaning = meaning.map(Into::into);
+        item.compared = evidence.as_ref().map(|e| words::compared(lang, e, source));
         self.items.push(item);
         if let Some(e) = &evidence {
             let parent = self.items.len() - 1;
@@ -456,7 +505,7 @@ impl Builder<'_> {
             .get_mut(&line.step)
             .and_then(VecDeque::pop_front)
             .cloned();
-        let title = self
+        let source = self
             .record
             .input_text(&line.step.input)
             .ok()
@@ -466,9 +515,21 @@ impl Builder<'_> {
                 doc.text(doc.lines().get(row)?.content)
                     .map(str::trim)
                     .map(str::to_owned)
-            })
+            });
+        let title = source
+            .clone()
             .unwrap_or_else(|| hbs_ui::ui_format!(lang, "line {}", "{}줄", line.step.line));
-        self.add(&line.step, title, line.verdict, it, evidence, None);
+        self.add(
+            &line.step,
+            title,
+            line.verdict,
+            it,
+            evidence,
+            RowWords {
+                reason: None,
+                source: source.as_deref(),
+            },
+        );
     }
     fn scope(&mut self, s: &ScopeResult, it: &mut Vec<IterInfo>, direct_lines: bool) {
         if let Some(info) = &s.iter {
@@ -478,7 +539,7 @@ impl Builder<'_> {
             .title
             .clone()
             .unwrap_or_else(|| s.scope.as_str().to_owned());
-        self.add(&s.step, title, s.verdict, it, None, None);
+        self.add(&s.step, title, s.verdict, it, None, RowWords::default());
         if direct_lines {
             for line in &s.lines {
                 self.line(line, it);
@@ -870,14 +931,28 @@ pub(crate) fn read(
             // (judgment D-1), an end without a line of its own by its word (FX-END, FX-UI3).
             let parent = builder.items.len();
             // An end that aborted it, or its suite's failed setup (오류(묶음 준비 실패)).
-            let reason = hbs_runs::test_verdict_reason_in(crate::model_language(lang), test);
+            let reason =
+                hbs_runs::test_verdict_reason_in(crate::model_language(lang), test).map(|words| {
+                    let model = crate::model_language(lang);
+                    let meaning =
+                        (test.suite_setup_failed && test.verdict == Verdict::Error).then(|| {
+                            (
+                                hbs_schema::language::StatusWord::SuiteSetupFailed.text(model),
+                                hbs_runs::suite_setup_failed_meaning_in(model),
+                            )
+                        });
+                    (words, meaning)
+                });
             builder.add(
                 &test.step,
                 test.title.clone(),
                 test.verdict,
                 &[],
                 None,
-                reason,
+                RowWords {
+                    reason,
+                    source: None,
+                },
             );
             // The test's row says that a slot of it overran, beside its verdict, which stays as
             // it is (ADR 0067 decision 4, package SLOT-G); the rows below say each overrun.
@@ -944,6 +1019,19 @@ pub(crate) fn read(
                 format!("{} · {word} · {}", builder.stage, test.title),
                 Icon::Info,
             );
+            // A test a suite's stop left unrun says what `묶음 중단` means (package UXR-RUN2);
+            // another end of the run has no meaning in the glossary.
+            if hbs_runs::left_by_suite_stop(test) {
+                let model = crate::model_language(lang);
+                item.meaning = Some(
+                    format!(
+                        "{}: {}",
+                        hbs_schema::language::StatusWord::SuiteStopped.text(model),
+                        hbs_runs::suite_stopped_meaning_in(model)
+                    )
+                    .into(),
+                );
+            }
             item.unrun = Some(unrun.len());
             builder.items.push(item);
             unrun.push(crate::UnrunRowRecord {

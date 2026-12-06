@@ -315,6 +315,8 @@ pub struct Shell {
     root: FocusHandle,
     cells: Vec<StatusCell>,
     diagnostics: [Option<DiagnosticCount>; 4],
+    /// The active document's facts after the counts ([`Shell::set_document_facts`]).
+    document_facts: Option<gpui::AnyView>,
     caret: Option<(usize, usize)>,
     splitters: [Entity<Splitter>; 4],
     menu: Entity<Menu>,
@@ -499,6 +501,7 @@ impl Shell {
             root: cx.focus_handle(),
             cells,
             diagnostics: Default::default(),
+            document_facts: None,
             caret: None,
             splitters,
             menu,

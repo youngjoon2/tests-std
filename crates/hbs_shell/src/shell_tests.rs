@@ -1281,6 +1281,61 @@ fn the_status_bar_shows_checked_zeroes_and_each_nonzero_severity(cx: &mut TestAp
     assert!(f.cx.debug_bounds("shell-status-diagnostic-Hint").is_some());
 }
 
+/// Package UXR-RUN2 (contract change UXR-C2, `ux.md` 1 「문서 묶음」): the document facts the
+/// assembly gives stand right after the counts and before the flexible gap, in the counts'
+/// group, while a document tab is active; with no facts given or no document tab nothing is
+/// drawn there. Catches the facts placed after the gap (among the items at the bar's end), drawn
+/// with no document tab active, or left drawn after the assembly took them back.
+#[gpui::test]
+fn the_document_facts_stand_after_the_counts_before_the_gap(cx: &mut TestAppContext) {
+    struct Facts;
+    impl Render for Facts {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .debug_selector(|| "test-document-facts".into())
+                .child("문서의 사실")
+        }
+    }
+    let mut f = Fixture::new(cx, true, None);
+    let facts: gpui::AnyView = f.cx.update(|_, cx| cx.new(|_| Facts).into());
+    let view = f.view.clone();
+    view.update(&mut f.cx, |shell, cx| {
+        shell.set_document_facts(Some(facts.clone()), cx)
+    });
+    f.draw();
+    assert!(
+        f.cx.debug_bounds("test-document-facts").is_none(),
+        "no document tab is active"
+    );
+    f.open_document("test.hbt");
+    view.update(&mut f.cx, |shell, cx| {
+        shell.set_document_indicators(
+            [
+                Some(DiagnosticCount {
+                    number: "1".into(),
+                    tooltip: "Result of check".into(),
+                }),
+                None,
+                None,
+                None,
+            ],
+            None,
+            cx,
+        )
+    });
+    f.draw();
+    let count = f.cx.debug_bounds("shell-status-diagnostic-Error").unwrap();
+    let shown = f.cx.debug_bounds("test-document-facts").unwrap();
+    let first_item = f.cx.debug_bounds("shell-status-keys").unwrap();
+    assert!(
+        shown.left() >= count.right() && shown.right() <= first_item.left(),
+        "the facts {shown:?} are not between the count {count:?} and the gap before {first_item:?}"
+    );
+    view.update(&mut f.cx, |shell, cx| shell.set_document_facts(None, cx));
+    f.draw();
+    assert!(f.cx.debug_bounds("test-document-facts").is_none());
+}
+
 /// Review L17 (package UXR-VIS): the close button turns to the error colour under the pointer,
 /// as a Windows close button turns red, while minimize keeps the quiet hover. Catches a close
 /// button that looks the same at rest and under the pointer.

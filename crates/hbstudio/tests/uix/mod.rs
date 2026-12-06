@@ -541,10 +541,25 @@ fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestA
             ] {
                 assert!(tooltip.contains(&part), "missing {part:?} in {tooltip:?}");
             }
-            let name_bounds = crate::lang::painted_at(&mut main, &label).unwrap();
+            // The row's label is drawn in pieces whose names give their room first (package
+            // UXR-RUN2): the date and time stand whole in the column before the chip, and the
+            // file name starts before it. (At this column width the fixed words leave the names
+            // their least width, and the row's place clips the DUT's name: the whole row is the
+            // tooltip.)
+            let mut piece = |selector: String| -> gpui::Bounds<gpui::Pixels> {
+                let selector: &'static str = Box::leak(selector.into_boxed_str());
+                main.cx
+                    .debug_bounds(selector)
+                    .unwrap_or_else(|| panic!("no {selector}"))
+            };
+            let first = piece(format!("tree-label-fixed-{index}-0"));
+            let file_name = piece(format!("tree-label-name-{index}-0"));
             let chip_bounds = crate::lang::painted_at(&mut main, chip).unwrap();
             assert!(
-                column.left() <= name_bounds.left() && name_bounds.right() <= chip_bounds.left()
+                column.left() <= first.left()
+                    && first.right() <= chip_bounds.left()
+                    && file_name.left() < chip_bounds.left(),
+                "{index}: column {column:?}, first {first:?}, file {file_name:?}, chip {chip_bounds:?}"
             );
             assert!(chip_bounds.right() <= column.right());
         }

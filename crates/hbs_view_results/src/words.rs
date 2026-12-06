@@ -22,6 +22,56 @@ pub(crate) fn verdict(lang: hbs_ui::UiLanguage, v: Verdict) -> (String, Icon) {
         icon,
     )
 }
+/// The one-line meaning of a verdict row (package UXR-RUN2, `ux.md` 7 「판정 행과 실패 훑기」):
+/// `{판정 낱말}: {뜻}` from the glossary's table (`hbs_runs::verdict_meaning_in`), then the
+/// meaning of the record's reason for it when there is one (`reason`, with its words), joined
+/// by ` · `. `None` when neither has a meaning: a reason this version does not know has none.
+pub(crate) fn meaning(
+    lang: hbs_ui::UiLanguage,
+    v: Verdict,
+    reason: Option<(&'static str, &'static str)>,
+) -> Option<String> {
+    let model = crate::model_language(lang);
+    let word = hbs_runs::verdict_meaning_in(model, v)
+        .map(|meaning| format!("{}: {meaning}", hbs_runs::verdict_word_in(model, v.kind())));
+    let reason = reason.map(|(words, meaning)| format!("{words}: {meaning}"));
+    match (word, reason) {
+        (Some(word), Some(reason)) => Some(format!("{word} · {reason}")),
+        (word, reason) => word.or(reason),
+    }
+}
+/// What a judging line's verdict compared (package UXR-RUN2, `ux.md` 7 「판정 행과 실패
+/// 훑기」): the expected side and the observed. The record carries no compared value, so the
+/// expected side is the line's source as the run read it (`$dut.x` stays `$dut.x`: no value is
+/// made up), or why it cannot be shown; the observed side is the recorded value with its unit,
+/// the person's answer of an `ask` line, or `알 수 없음`.
+pub(crate) fn compared(
+    lang: hbs_ui::UiLanguage,
+    e: &RecordedVerdict,
+    source: Option<&str>,
+) -> (gpui::SharedString, gpui::SharedString) {
+    let expected = source.map_or_else(
+        || {
+            hbs_ui::ui_format!(
+                lang,
+                "Unavailable ({})",
+                "쓸 수 없음({})",
+                lang.label("executed bytes unavailable", "실행한 바이트 없음")
+            )
+        },
+        str::to_owned,
+    );
+    let observed = match (e.answer, e.judgement.value.as_ref()) {
+        (Some(answer), _) => {
+            hbs_runs::person_answer_text_in(crate::model_language(lang), answer).to_owned()
+        }
+        (None, Some(v)) => value(lang, v),
+        (None, None) => hbs_schema::language::StatusWord::Unknown
+            .label_with(lang.labels())
+            .to_owned(),
+    };
+    (expected.into(), observed.into())
+}
 /// A short outcome and all verdict counts for the tooltip. Prepared with the row, off render.
 pub(crate) struct HistoryChip {
     pub label: String,

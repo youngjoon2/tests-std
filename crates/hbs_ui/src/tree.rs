@@ -59,6 +59,12 @@ pub enum TreeLabelStyle {
     Muted,
     /// Only the first `bytes` of the original label use the muted foreground.
     MutedPrefix { bytes: usize },
+    /// The label in pieces (package UXR-RUN2, `ux.md` 7: a history row's names give their room
+    /// first): the given byte ranges of `TreeRow::label` are names that shrink with an ellipsis
+    /// when the row is narrow; the rest of the label (fixed words, times, words of state) keeps
+    /// its whole width. Ordered, nonoverlapping ranges on character boundaries; the whole label
+    /// is the tooltip of each name.
+    ShrinkingNames(Arc<[std::ops::Range<usize>]>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -436,6 +442,77 @@ fn row_glyph(
         .flex()
         .size(size)
         .child(icon.draw(theme, token, metrics).size(size))
+}
+
+/// Whether `ranges` are names of `label` as [`TreeLabelStyle::ShrinkingNames`] takes them:
+/// ordered, apart, not empty, inside the label and on its character boundaries.
+fn names_fit(label: &str, ranges: &[std::ops::Range<usize>]) -> bool {
+    let mut at = 0;
+    ranges.iter().all(|range| {
+        let fits = at <= range.start
+            && range.start < range.end
+            && range.end <= label.len()
+            && label.is_char_boundary(range.start)
+            && label.is_char_boundary(range.end);
+        at = range.end;
+        fits
+    })
+}
+
+/// The least width of a name of [`TreeLabelStyle::ShrinkingNames`] at the default UI size: room
+/// for its first letter and the ellipsis.
+const NAME_LEAST_WIDTH_AT_14: f32 = 24.;
+
+/// The label of row `index` in pieces (package UXR-RUN2): the `ranges` of `label` are names that
+/// shrink with an ellipsis, each with `tooltip`; the words between them keep their width.
+fn shrinking_names(
+    index: usize,
+    label: &SharedString,
+    ranges: &[std::ops::Range<usize>],
+    tooltip: SharedString,
+    appearance: gpui::Entity<crate::UiAppearance>,
+    style: crate::UiStyle,
+) -> gpui::Div {
+    let body = crate::label_text::LabelRole::Body;
+    let fixed = |text: &str, part: usize| {
+        div()
+            .debug_selector(move || format!("tree-label-fixed-{index}-{part}"))
+            .flex_none()
+            .whitespace_nowrap()
+            .font_family(body.family())
+            .text_size(body.size(style))
+            .text_color(style.theme.color(Token::Text))
+            .child(crate::painted_text(text.to_owned()))
+    };
+    let mut row = div().flex().items_center().min_w_0().overflow_hidden();
+    let mut at = 0;
+    for (part, range) in ranges.iter().enumerate() {
+        if at < range.start {
+            row = row.child(fixed(&label[at..range.start], part));
+        }
+        row = row.child(
+            div()
+                .id(("tree-label-name", part))
+                .debug_selector(move || format!("tree-label-name-{index}-{part}"))
+                // Not a flex container: its width is its words' own until the row is narrow
+                // (a flex container would ask for the label's flex basis alone).
+                .flex_shrink(1.)
+                .min_w(style.metrics.scaled_px(NAME_LEAST_WIDTH_AT_14))
+                .child(
+                    TruncatedLabel::new(
+                        "name",
+                        label[range.clone()].to_owned(),
+                        appearance.clone(),
+                    )
+                    .with_tooltip(tooltip.clone()),
+                ),
+        );
+        at = range.end;
+    }
+    if at < label.len() {
+        row = row.child(fixed(&label[at..], ranges.len()));
+    }
+    row
 }
 
 /// The text of a row a copy gives: its label, then its detail after ` · ` (FR-UXB-13).
@@ -1365,6 +1442,15 @@ impl Tree {
                             .child(label),
                     );
                 }
+                // A label whose names give their room first (package UXR-RUN2): the fixed words
+                // keep their width, the names shrink. Ranges that break the rule draw the label
+                // whole, as the other styles do.
+                let names = match &label_style {
+                    TreeLabelStyle::ShrinkingNames(ranges) if names_fit(&row.label, ranges) => {
+                        Some(ranges.clone())
+                    }
+                    _ => None,
+                };
                 // The label as the source gave it, also when it is the fault. With a detail
                 // the label is laid out first, up to its share of the row (FR-UXA-22).
                 let label = TruncatedLabel::new(
@@ -1382,7 +1468,7 @@ impl Tree {
                     TreeLabelStyle::Muted => label.color(Token::TextMuted),
                     TreeLabelStyle::MutedPrefix { bytes } => label.muted_prefix(bytes),
                     TreeLabelStyle::Default if heading => label.heading(),
-                    TreeLabelStyle::Default => label,
+                    TreeLabelStyle::Default | TreeLabelStyle::ShrinkingNames(_) => label,
                 };
                 let label = match full_label.clone() {
                     Some(words) => label.with_tooltip(words),
@@ -1394,7 +1480,16 @@ impl Tree {
                     .min_w_0()
                     .flex()
                     .overflow_hidden();
-                element = element.child(if description {
+                element = element.child(if let Some(ranges) = names {
+                    place.flex_1().child(shrinking_names(
+                        index,
+                        &row.label,
+                        &ranges,
+                        full_label.clone().unwrap_or_else(|| row.label.clone()),
+                        self.appearance.clone(),
+                        style,
+                    ))
+                } else if description {
                     place.flex_shrink(1.).child(label)
                 } else if section || (row.detail.is_some() && !trailing && leading.is_none()) {
                     place

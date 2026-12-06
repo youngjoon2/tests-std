@@ -206,6 +206,8 @@ fn a_bench_rerun_waits_for_the_persons_confirmation(cx: &mut TestAppContext) {
     assert_eq!(&*shown[0].profile, profile.as_path());
     assert_eq!(shown[0].scope, RunScope::File);
     assert!(!shown[0].debug);
+    // Package UXR-RUN2: a rerun of the last run says no line of failed tests.
+    assert_eq!(shown[0].tests_line, None);
     let current = v.update(|_, cx| svc.runs().read(cx).snapshot().current.clone());
     assert_eq!(
         current.map(|r| (r.id, r.phase)),
@@ -402,9 +404,10 @@ fn review_shown(v: &mut VisualTestContext) -> bool {
 
 /// Package UXR-TEST (`ux.md` 7 「실패한 것만 다시 실행」, ACC-7.31): the rerun of the failed tests
 /// of a bench run asks the same bench rerun confirmation first, naming the tests it runs again
-/// (the scope of their names) and the last run's DUT profile; nothing starts before the answer
-/// and [취소] starts nothing. Catches a rerun of the failed tests that starts on the bench with no
-/// window, or asks with the last run's whole file.
+/// (the scope of their names), the line the host said of them (package UXR-RUN2) and the last
+/// run's DUT profile; nothing starts before the answer and [취소] starts nothing. Catches a rerun of
+/// the failed tests that starts on the bench with no window, asks with the last run's whole file,
+/// or leaves out the line the window shows; and a [마지막 실행 다시] that carries a line of its own.
 #[gpui::test]
 fn a_bench_rerun_of_the_failed_tests_waits_for_the_persons_confirmation(cx: &mut TestAppContext) {
     let (mut v, panel, svc, events, _, profile) = bench_rerun(cx);
@@ -417,13 +420,18 @@ fn a_bench_rerun_of_the_failed_tests_waits_for_the_persons_confirmation(cx: &mut
             .map(|r| (r.id, r.phase))
     });
     let names: Arc<[Arc<str>]> = Arc::from([Arc::from("Fails"), Arc::from("Errs")]);
-    v.update(|_, cx| panel.update(cx, |p, cx| p.rerun_failed(names.clone(), cx)))
+    let line = hbs_schema::language::LocalizedText {
+        english: "2 tests to run again · Failed 1 · Indeterminate 0 · Error 1".into(),
+        korean: "다시 돌릴 테스트 2개 · 실패 1 · 판정 불가 0 · 오류 1".into(),
+    };
+    v.update(|_, cx| panel.update(cx, |p, cx| p.rerun_failed(names.clone(), line.clone(), cx)))
         .unwrap();
     draw(&mut v);
     let shown = asked(&events);
     assert_eq!(shown.len(), 1, "{:?}", events.borrow());
     assert_eq!(&*shown[0].profile, profile.as_path());
     assert_eq!(shown[0].scope, RunScope::Tests(names));
+    assert_eq!(shown[0].tests_line, Some(line));
     let current = v.update(|_, cx| svc.runs().read(cx).snapshot().current.clone());
     assert_eq!(
         current.map(|r| (r.id, r.phase)),

@@ -106,6 +106,7 @@ impl ResultsView {
                         lang.label("Failures only", "실패만 보기"),
                         cx,
                     )
+                    .tooltip_label(self.failures_only_tooltip())
                     .selected(self.failures_only),
                 )
                 .child(
@@ -176,6 +177,24 @@ impl ResultsView {
                     .child(hbs_ui::painted_text(words).truncate())
             }))
             .into_any_element()
+    }
+    /// The tooltip of [실패만 보기] (package UXR-RUN2, `ux.md` 7 「판정 행과 실패 훑기」): the
+    /// verdict words of the rows it keeps, from the one list of failures (`record::FAILING`), in
+    /// the window's language.
+    pub fn failures_only_tooltip(&self) -> gpui::SharedString {
+        let lang = self.language;
+        let model = crate::model_language(lang);
+        let kept = crate::record::FAILING
+            .iter()
+            .map(|kind| hbs_runs::verdict_word_in(model, *kind))
+            .collect::<Vec<_>>()
+            .join(", ");
+        hbs_ui::ui_format!(
+            lang,
+            "Failures only · Verdicts kept: {kept}",
+            "실패만 보기 · 남기는 판정: {kept}"
+        )
+        .into()
     }
     /// With only failures shown, the line that says how many rows of how many are shown.
     pub(super) fn failures_line(&self) -> Option<gpui::AnyElement> {

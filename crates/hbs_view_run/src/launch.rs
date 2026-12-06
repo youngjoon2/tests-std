@@ -198,6 +198,9 @@ struct Extras {
     suite: Option<Arc<SuiteLaunch>>,
     /// A direct start: it saves nothing for the person ([`LaunchChoice::direct`]).
     direct: bool,
+    /// The line of a rerun of the failed tests (package UXR-RUN2), shown by the bench rerun
+    /// confirmation ([`crate::BenchRerun::tests_line`]).
+    rerun_line: Option<hbs_schema::language::LocalizedText>,
 }
 struct Pending {
     mode: Option<bool>,
@@ -675,22 +678,35 @@ impl Launch {
         cx.emit(LaunchEvent::Failed(detail));
         answer
     }
+    /// Why a launch that is busy refuses another start, with no run of the panel in progress: a
+    /// series of DUT profiles is runs in progress; any other work is a start being prepared
+    /// (judgment on UXR-RUN's request 2: `실행 시작을 준비하는 중`, not another run).
+    pub(super) fn busy_block(&self) -> crate::RunStartBlock {
+        if self.series.is_some() {
+            crate::RunStartBlock::RunInProgress
+        } else {
+            crate::RunStartBlock::Preparing
+        }
+    }
     fn available(&self, cx: &Context<Self>) -> Result<(), RunPanelError> {
-        if self.pending.is_some()
+        let running = self
+            .runs
+            .read(cx)
+            .snapshot()
+            .current
+            .as_ref()
+            .is_some_and(|r| r.phase != Phase::Ended);
+        let busy = self.pending.is_some()
             || self.opening.is_some()
             || self.series.is_some()
-            || self.generation.is_some()
-            || self
-                .runs
-                .read(cx)
-                .snapshot()
-                .current
-                .as_ref()
-                .is_some_and(|r| r.phase != Phase::Ended)
-        {
-            return Err(error(crate::words(|lang| {
-                lang.label("another run is in progress", "다른 실행이 진행 중임")
-            })));
+            || self.generation.is_some();
+        if running || busy {
+            let block = if running {
+                crate::RunStartBlock::RunInProgress
+            } else {
+                self.busy_block()
+            };
+            return Err(error(crate::words(|lang| block.clause_in(lang))));
         }
         Ok(())
     }
@@ -746,6 +762,7 @@ impl Launch {
             rerun: false,
             suite: choice.suite.map(Arc::new),
             direct: choice.direct,
+            rerun_line: None,
         };
         if choice.profiles.len() > 1 {
             let profiles: Arc<[Arc<Path>]> = choice.profiles.iter().cloned().collect();
@@ -926,10 +943,13 @@ impl Launch {
         });
         self.advance(wait_stale, cx)
     }
+    /// The last run again (`request`, `choices`); `line` is the line of a rerun of the failed
+    /// tests, which the bench rerun confirmation shows.
     pub fn rerun(
         &mut self,
         request: &RunRequest,
         choices: &RunChoices,
+        line: Option<hbs_schema::language::LocalizedText>,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
@@ -979,6 +999,7 @@ impl Launch {
             rerun: true,
             suite,
             direct: false,
+            rerun_line: line,
         };
         self.prepare(
             files,
@@ -1321,7 +1342,8 @@ impl Launch {
                 // bench while the rerun was prepared asks too. Nothing goes to the engine before
                 // [시작].
                 if bench_run && extras.rerun && self.operation.is_none() {
-                    let shown = crate::BenchRerun::of(&request, mode.is_some());
+                    let shown =
+                        crate::BenchRerun::of(&request, mode.is_some(), extras.rerun_line.clone());
                     self.confirming = Some(BenchRerunWait {
                         request,
                         choices,

@@ -584,3 +584,72 @@ fn the_slot_words_are_ux_3_s() {
         "End read · Requested 0 ns after E"
     );
 }
+
+/// Package UXR-RUN2 (`ux.md` 7 「판정 행과 실패 훑기」): the one-line meaning of each verdict word
+/// is the glossary's (chapter 3, its 「한 줄 뜻」 column, read here from the glossary itself) in
+/// Korean, with an English pair of its own; the two suite reasons are the glossary's too, without
+/// the leading `…의 이유:` and the code marks. `미평가` of a line an end of the run cut has no
+/// meaning (the glossary's speaks of an earlier failure). Catches a meaning that drifted from the
+/// glossary, an English half left Korean or empty, and a stop's line told it did not run because of
+/// a failure.
+#[test]
+fn the_meanings_of_the_verdict_words_are_the_glossarys_in_both_languages() {
+    use hbs_schema::{NotEvaluatedReason as N, SkipReason as S};
+    let glossary = include_str!("../../../../docs/spec/glossary.md");
+    let meaning_of = |word: &str| -> String {
+        glossary
+            .lines()
+            .find_map(|line| {
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                (cells.len() > 5 && cells[2] == word).then(|| cells[4].to_owned())
+            })
+            .unwrap_or_else(|| panic!("no glossary row of {word}"))
+    };
+    for (verdict, word) in [
+        (Verdict::Pass, "통과"),
+        (Verdict::Fail, "실패"),
+        (Verdict::Inconclusive(I::NoSample), "판정 불가(이유)"),
+        (Verdict::NotEvaluated(N::EarlierFailure), "미평가(이유)"),
+        (Verdict::NotEvaluated(N::EarlierError), "미평가(이유)"),
+        (Verdict::Error, "오류"),
+        (Verdict::Skipped(S::NotApplicable), "건너뜀(이유)"),
+        (Verdict::Aborted, "중단"),
+        (Verdict::NoVerdict, "판정 없음"),
+    ] {
+        let korean = verdict_meaning_in(Korean, verdict)
+            .unwrap_or_else(|| panic!("{verdict:?} has no meaning"));
+        assert_eq!(korean, meaning_of(word), "{verdict:?}");
+        let english = verdict_meaning_in(English, verdict).unwrap_or_default();
+        assert!(
+            !english.is_empty() && english.is_ascii(),
+            "{verdict:?}: {english}"
+        );
+    }
+    for cut in [N::Stopped, N::SafetyRequested, N::PortLost, N::NoOperator] {
+        assert_eq!(
+            verdict_meaning_in(Korean, Verdict::NotEvaluated(cut)),
+            None,
+            "{cut:?}"
+        );
+    }
+    for (meaning, word, label) in [
+        (
+            suite_stopped_meaning_in as fn(_) -> &'static str,
+            "묶음 중단",
+            "미평가의 이유: ",
+        ),
+        (
+            suite_setup_failed_meaning_in,
+            "묶음 준비 실패",
+            "오류의 이유: ",
+        ),
+    ] {
+        let glossary = meaning_of(word);
+        let glossary = glossary
+            .strip_prefix(label)
+            .unwrap_or_else(|| panic!("{word}: {glossary}"))
+            .replace('`', "");
+        assert_eq!(meaning(Korean), glossary, "{word}");
+        assert!(meaning(English).is_ascii() && !meaning(English).is_empty());
+    }
+}

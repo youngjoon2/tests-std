@@ -155,6 +155,9 @@ pub struct LastRecord {
     /// The digest of the bytes of the test's file the run read: held against the saved bytes
     /// of the file now (`현재` / `낡음`).
     pub file_digest: hbs_schema::Digest,
+    /// The record's roles with what drove each and its verification levels (package UXR-RUN2):
+    /// a bench run's verdict says its drivers' levels in the explorer's tooltip.
+    pub roles: Arc<[hbs_record::RoleRef]>,
 }
 
 /// The last record of each test in the DUT profile `dut` (a path from `root`) and the target
@@ -186,6 +189,7 @@ pub fn last_records<'a>(
             entry.state,
             crate::EntryState::Recorded { complete: true, .. }
         );
+        let roles: Arc<[hbs_record::RoleRef]> = header.roles.iter().cloned().collect();
         let mut put = |file: PathBuf, title: Arc<str>, outcome: RecordedOutcome, index: usize| {
             let Some(input) = header.inputs.get(index) else {
                 return;
@@ -199,6 +203,7 @@ pub fn last_records<'a>(
                     dut: header.dut.name.as_str().into(),
                     outcome,
                     file_digest: input.input.clone(),
+                    roles: roles.clone(),
                 },
             );
         };

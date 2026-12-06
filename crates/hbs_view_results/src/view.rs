@@ -875,8 +875,17 @@ impl ResultsView {
                                 lang.label("Unknown test file", "테스트 파일 알 수 없음")
                                     .to_owned()
                             });
-                        let mut row =
-                            Item::new(format!("{short} UTC · {file} · {source} · {dut}"), icon);
+                        // The test file and the DUT give their room first; the date, the time,
+                        // `UTC` and the source word stay whole (package UXR-RUN2).
+                        let head = format!("{short} UTC · ");
+                        let file_at = head.len()..head.len() + file.len();
+                        let label = format!("{head}{file} · {source} · {dut}");
+                        let dut_at = label.len() - dut.len()..label.len();
+                        let mut row = Item::new(label, icon);
+                        row.names = [file_at, dut_at]
+                            .into_iter()
+                            .filter(|range| !range.is_empty())
+                            .collect();
                         let full =
                             if matches!(entry.state, EntryState::Recorded { complete: true, .. }) {
                                 format!("{full} · {}", chip.facts)
@@ -1223,6 +1232,10 @@ impl Render for ResultsView {
                             // many as the command's arguments: a bounded list, prepared with
                             // the row.
                             let inputs = item.map(|item| item.inputs.clone());
+                            // A verdict row's meaning and what it compared (package UXR-RUN2),
+                            // made with the row.
+                            let meaning = item.and_then(|item| item.meaning.clone());
+                            let compared = item.and_then(|item| item.compared.clone());
                             column.child(
                                 style
                                     .section(lang.label("Details", "상세"))
@@ -1230,6 +1243,22 @@ impl Render for ResultsView {
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
+                                    .when_some(meaning, |d, v| {
+                                        d.child(style.section_row(
+                                            lang.label("Meaning", "뜻"),
+                                            hbs_ui::TruncatedLabel::new(
+                                                "verdict-details-meaning",
+                                                v,
+                                                self.appearance.clone(),
+                                            ),
+                                        ))
+                                    })
+                                    .when_some(compared, |d, (expected, observed)| {
+                                        d.child(style.section_row(
+                                            lang.label("Expected", "기대"),
+                                            self.compared_cells(expected, observed, style),
+                                        ))
+                                    })
                                     .when_some(fact, |d, v| {
                                         d.child(style.section_row(
                                             lang.label("Evidence", "근거"),
@@ -1299,6 +1328,57 @@ impl Render for ResultsView {
             .w(gpui::px(style.metrics.line()))
             .h(gpui::px(style.metrics.line())),
         )
+    }
+}
+
+impl ResultsView {
+    /// The expected and the observed side by side in one row of the details (package UXR-RUN2,
+    /// `ux.md` 7 「판정 행과 실패 훑기」): the expected words, then the key `관측` / `Observed` in
+    /// the key's colour and the observed words. Each half gives its room as one label and keeps
+    /// its whole words in its tooltip.
+    fn compared_cells(
+        &self,
+        expected: gpui::SharedString,
+        observed: gpui::SharedString,
+        style: hbs_ui::UiStyle,
+    ) -> gpui::Div {
+        let lang = style.language;
+        div()
+            .debug_selector(|| "verdict-details-compared".into())
+            .flex()
+            .items_center()
+            .min_w_0()
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+            .child(
+                div()
+                    .debug_selector(|| "verdict-details-expected".into())
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .child(hbs_ui::TruncatedLabel::new(
+                        "verdict-details-expected-words",
+                        expected,
+                        self.appearance.clone(),
+                    )),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(hbs_ui::painted_text(lang.label("Observed", "관측"))),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "verdict-details-observed".into())
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .child(hbs_ui::TruncatedLabel::new(
+                        "verdict-details-observed-words",
+                        observed,
+                        self.appearance.clone(),
+                    )),
+            )
     }
 }
 

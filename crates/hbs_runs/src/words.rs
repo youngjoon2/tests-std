@@ -37,6 +37,67 @@ pub fn verdict_word_in(lang: Language, kind: VerdictKind) -> &'static str {
     }
 }
 
+/// The one-line meaning of a verdict word, the glossary's (chapter 3, 「한 줄 뜻」) in Korean and
+/// its English pair (`ux.md` 7 「판정 행과 실패 훑기」, package UXR-RUN2). Words that explain, not
+/// state words: they never stand for the verdict's word. `미평가` means what the glossary says only
+/// for a line an earlier failure or error left unrun; a line an end of the run cut (a stop, make
+/// safe, a lost port, …) gets no meaning of the word, which would say a failure that was not.
+pub fn verdict_meaning_in(lang: Language, verdict: Verdict) -> Option<&'static str> {
+    Some(match verdict {
+        Verdict::Pass => lang.label(
+            "The evidence interval lay wholly inside the judgment interval",
+            "증거 구간이 판정 구간 안에 통째로 들어갔다",
+        ),
+        Verdict::Fail => lang.label(
+            "The whole window was observed and the condition was not met",
+            "창 전체를 관측했고 조건이 만족되지 않았다",
+        ),
+        Verdict::Inconclusive(_) => lang.label(
+            "Neither true nor false can be said. The reason is given",
+            "참도 거짓도 말할 수 없다. 이유를 적는다",
+        ),
+        Verdict::NotEvaluated(N::EarlierFailure | N::EarlierError) => lang.label(
+            "It did not run because of an earlier failure",
+            "앞의 실패 때문에 돌지 않았다",
+        ),
+        Verdict::NotEvaluated(_) => return None,
+        Verdict::Error => lang.label(
+            "Preparation failed, a limit refused, a deadline passed or a device failed",
+            "준비 실패, 한계 거부, 기한 초과, 장비 오류",
+        ),
+        Verdict::Skipped(_) => lang.label(
+            "The DUT profile does not apply or a feature mark is missing",
+            "해당하지 않는 DUT 프로필이거나 기능 표지가 없다",
+        ),
+        Verdict::Aborted => lang.label(
+            "It stopped before the run ended",
+            "실행이 끝나기 전에 멈췄다",
+        ),
+        Verdict::NoVerdict => lang.label(
+            "It ran to the end but has no judging line. It is not a pass",
+            "끝까지 돌았지만 판정 줄이 하나도 없다. 통과가 아니다",
+        ),
+    })
+}
+
+/// The one-line meaning of the reason `묶음 중단` (glossary chapter 3, without its code marks): a
+/// test a run suite's stop left unrun.
+pub fn suite_stopped_meaning_in(lang: Language) -> &'static str {
+    lang.label(
+        "The run suite's stop_on stopped it on an earlier test's verdict, so it did not run. Not an abort that cut the run (it gives no exit code 2)",
+        "실행 묶음의 stop_on이 앞 테스트의 판정을 보고 멈추게 해 돌지 않았다. 실행을 끊은 중단이 아니다(종료 코드 2를 주지 않는다)",
+    )
+}
+
+/// The one-line meaning of the reason `묶음 준비 실패` (glossary chapter 3): the error of a test
+/// whose run suite's setup failed.
+pub fn suite_setup_failed_meaning_in(lang: Language) -> &'static str {
+    lang.label(
+        "The run suite's setup failed, so the test was not entered. The suite's teardown runs",
+        "묶음 범위의 준비가 실패해 본문에 들지 않았다. 묶음 정리는 돈다",
+    )
+}
+
 /// A verdict with its reason in `lang`, as `hbs run` writes it (`hbs_cli.md` 7.2): the results
 /// view's rows and the run panel's counts use these words. A line an end of the run cut is
 /// `미평가(<끝>)` with that end's word of [`not_run_text_in`] (`hbs_cli.md` 7.8): a person's
