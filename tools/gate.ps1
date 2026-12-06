@@ -18,7 +18,8 @@
 # tools\vendor.ps1 writes from Cargo.lock (section "vendored sources"); every cargo command reads
 # the external packages from there, offline. layers also checks that the app folder of
 # ops\build-app.ps1 and ops\build-app.cmd is the one the product source forms, with the licenses
-# and notices of what the executables carry, and that the folder third-party\ holds the license
+# and notices of what the executables carry and the manual the app opens with its pictures, and
+# that the folder third-party\ holds the license
 # texts of the packages the executables link, as tools\third-party.ps1 writes them (policy entry
 # appFolder).
 # Core mode lints and tests only the workspace crates that own changed files, the crates whose
@@ -1060,11 +1061,15 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
 # list holds exactly those files; every file that product source reads at compile time is a
 # third-party file with its notices or a file of the repository's own places; every crate's
 # NOTICE.md is among them; the folder of the license texts of the linked packages
-# (appFolder.notices.thirdParty, next section) is the one both scripts copy whole. The layers
+# (appFolder.notices.thirdParty, next section) is the one both scripts copy whole. The manual the
+# app opens beside the engine (hbstudio MANUAL_IN_APP_FOLDER) is a copy of the tree's folder the
+# policy entry appFolder.manual names, which holds every picture the manual shows; both scripts
+# name that folder and the code's folder and file (Test-AppManual). The layers
 # stage runs it in every mode when the policy has an appFolder entry. tools\test-gate.ps1
 # defines these functions (and Resolve-RepoPath and Get-CompileReads) from their text here (they
-# take every input as an argument and use nothing else of this script), checks them on fixtures
-# and uses the layout for its runs of the two scripts with stand-ins.
+# take every input as an argument and use nothing else of this script but the Markdown parser of
+# tools\lib\links.ps1, which both dot-source), checks them on fixtures and uses the layout for its
+# runs of the two scripts with stand-ins.
 
 function Find-SourceName([string]$Root, [string]$Relative, [string]$Pattern, [string]$What, $Problems) {
     # The group 'name' of the one match of $Pattern in the repository file $Relative ('' when the
@@ -1091,8 +1096,9 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
     # programs of product packs that this build makes, hbs_files::PRODUCT_PROGRAM_PACKS: each
     # Pack, the pack's id; Path, the file the pack lists, bin/<Bin>.exe; Bin, the bin target that
     # builds it; Package, the package of that bin target), Swept (the executable names product
-    # source forms with with_file_name, from the .rs files of $Files under crates\*\src\) and
-    # Problems.
+    # source forms with with_file_name, from the .rs files of $Files under crates\*\src\), Manual
+    # (the manual the app opens in the folder of its engine: Folder, File, What; $null when it is
+    # not read) and Problems.
     $ordinal = [StringComparison]::Ordinal
     $problems = New-Object 'Collections.Generic.List[string]'
     $entries = New-Object 'Collections.Generic.List[object]'
@@ -1143,6 +1149,20 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
         ,@('crates/hbs_driver_std/src/load.rs', 'install\s*\.join\(hbs_files::PRODUCT_PACKS\)\s*\.join\(expected\.id\)', 'the product packs hbs-driver-std.exe reads beside itself')
     )
     foreach ($anchor in $formed) { [void](Find-SourceName $Root $anchor[0] $anchor[1] $anchor[2] $problems) }
+    # The manual: the app opens <folder>\<file> in the folder of its engine (hbstudio
+    # MANUAL_IN_APP_FOLDER, manual_in). The tree's folder the scripts copy there is named by the
+    # policy entry appFolder.manual (Test-AppFolder).
+    $flow = 'crates/hbstudio/src/assembly_flow.rs'
+    $manualWhat = 'the manual the app opens beside the engine (hbstudio MANUAL_IN_APP_FOLDER)'
+    $manualFolder = Find-SourceName $Root $flow 'pub const MANUAL_IN_APP_FOLDER: \[&str; 2\] = \["(?<name>[^"]*)", "[^"]*"\];' "the folder of $manualWhat" $problems
+    $manualFile = Find-SourceName $Root $flow 'pub const MANUAL_IN_APP_FOLDER: \[&str; 2\] = \["[^"]*", "(?<name>[^"]*)"\];' "the file of $manualWhat" $problems
+    [void](Find-SourceName $Root $flow '(?s)fn manual_in\(.*?\.and_then\(std::path::Path::parent\).*?MANUAL_IN_APP_FOLDER\s*\.iter\(\)' 'the manual in the folder of the engine (hbstudio manual_in)' $problems)
+    $manual = $null
+    if ($null -ne $manualFolder -and $null -ne $manualFile) {
+        $oneName = '^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+        if ($manualFolder -cnotmatch $oneName -or $manualFile -cnotmatch $oneName) { $problems.Add("$flow names the manual $manualFolder\$manualFile (MANUAL_IN_APP_FOLDER), not one folder and one file name") }
+        else { $manual = [pscustomobject]@{ Folder = $manualFolder; File = $manualFile; What = $manualWhat } }
+    }
     $table = Find-SourceName $Root 'crates/hbs_files/src/product.rs' '(?s)pub const PRODUCT_PACK_TABLE: &\[ExpectedPack\] = &\[(?<name>.*?)\];' 'the product pack table (hbs_files::PRODUCT_PACK_TABLE)' $problems
     $ids = @()
     if ($null -ne $table) { $ids = @([regex]::Matches($table, 'id: "(?<id>[^"]+)"') | ForEach-Object { $_.Groups['id'].Value }) }
@@ -1196,7 +1216,7 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
         }
     }
     if ($swept.Count -eq 0) { $problems.Add('the sweep found no executable name formed with with_file_name') }
-    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Programs = $programs.ToArray(); Swept = $swept.ToArray(); Problems = $problems }
+    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Programs = $programs.ToArray(); Swept = $swept.ToArray(); Manual = $manual; Problems = $problems }
 }
 
 function Test-NoticePlace([string]$Path, [string]$Place) {
@@ -1315,8 +1335,10 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
     # package and the bin target that builds <Bin>.exe), Folders (copied from the tree's
     # folders of the same name), NoticeFolder and Notices (the tree's files copied below that
     # folder at their paths, written with '/'), ThirdParty (the tree's folder copied whole
-    # below it) and Programs (Package, Bin, Pack: the programs of product packs, each <Bin>.exe
-    # put into <pack place>\<Pack>\bin\); $null for a script that is not there or not read.
+    # below it), Programs (Package, Bin, Pack: the programs of product packs, each <Bin>.exe
+    # put into <pack place>\<Pack>\bin\) and Manual (From, the tree's folder copied whole, written
+    # with '/'; Folder, the folder of the app folder it becomes; File, the manual in it that the
+    # script checks the tree for); $null for a script that is not there or not read.
     $ordinal = [StringComparison]::Ordinal
     $result = [pscustomobject]@{ Ps1 = $null; Cmd = $null }
     $path = Join-Path $Root $Ps1
@@ -1329,13 +1351,19 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
         $noticeBlocks = [regex]::Matches($text, '(?ms)^\$notices = @\(\r?\n(?<body>.*?)^\)')
         $thirdParties = [regex]::Matches($text, "(?m)^\`$thirdParty = '(?<f>[^'\r\n]*)'\r?$")
         $programBlocks = [regex]::Matches($text, '(?ms)^\$packPrograms = @\(\r?\n(?<body>.*?)^\)')
+        $manualRead = @{}
+        foreach ($key in @('manualFrom', 'manualFolder', 'manualFile')) {
+            $found = [regex]::Matches($text, "(?m)^\`$$key = '(?<f>[^'\r\n]*)'\r?$")
+            if ($found.Count -ne 1) { $Problems.Add("$Ps1 names the manual (`$$key = '...') $($found.Count) time(s) in the form the gate reads, not once"); continue }
+            $manualRead[$key] = $found[0].Groups['f'].Value
+        }
         if ($blocks.Count -ne 1) { $Problems.Add("$Ps1 lists its executables (`$executables = @( ... )) $($blocks.Count) time(s) in the form the gate reads, not once") }
         if ($lists.Count -ne 1) { $Problems.Add("$Ps1 lists its folders (`$folders = @( ... )) $($lists.Count) time(s) in the form the gate reads, not once") }
         if ($noticeFolders.Count -ne 1) { $Problems.Add("$Ps1 names its notices folder (`$noticeFolder = '...') $($noticeFolders.Count) time(s) in the form the gate reads, not once") }
         if ($noticeBlocks.Count -ne 1) { $Problems.Add("$Ps1 lists its notices (`$notices = @( ... )) $($noticeBlocks.Count) time(s) in the form the gate reads, not once") }
         if ($thirdParties.Count -ne 1) { $Problems.Add("$Ps1 names the folder of the license texts of the linked packages (`$thirdParty = '...') $($thirdParties.Count) time(s) in the form the gate reads, not once") }
         if ($programBlocks.Count -ne 1) { $Problems.Add("$Ps1 lists the programs of product packs (`$packPrograms = @( ... )) $($programBlocks.Count) time(s) in the form the gate reads, not once") }
-        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1 -and $thirdParties.Count -eq 1 -and $programBlocks.Count -eq 1) {
+        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1 -and $thirdParties.Count -eq 1 -and $programBlocks.Count -eq 1 -and $manualRead.Count -eq 3) {
             $entry = New-Object Text.RegularExpressions.Regex("^\s*\[pscustomobject\]@\{\s*Package\s*=\s*'(?<p>[^']+)'\s*;\s*Bin\s*=\s*'(?<b>[^']+)'\s*\}\s*$")
             $executables = @()
             foreach ($line in ($blocks[0].Groups['body'].Value -split '\r?\n')) {
@@ -1361,7 +1389,9 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
                 if ($m.Success) { $programs += [pscustomobject]@{ Package = $m.Groups['p'].Value; Bin = $m.Groups['b'].Value; Pack = $m.Groups['k'].Value } }
                 else { $Problems.Add("$Ps1 has a line in its list of the programs of product packs that the gate does not read: $($line.Trim())") }
             }
-            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices; ThirdParty = $thirdParties[0].Groups['f'].Value; Programs = $programs }
+            if ($manualRead['manualFrom'].IndexOf([char]'\') -ge 0) { $Problems.Add("$Ps1 names the folder of the manual $($manualRead['manualFrom']) with '\'; its paths are written with '/'") }
+            $manualDeclared = [pscustomobject]@{ From = $manualRead['manualFrom'].Replace('\', '/'); Folder = $manualRead['manualFolder']; File = $manualRead['manualFile'] }
+            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices; ThirdParty = $thirdParties[0].Groups['f'].Value; Programs = $programs; Manual = $manualDeclared }
         }
     }
     $path = Join-Path $Root $Cmd
@@ -1376,12 +1406,13 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
         }
         # The notices: their folder, their paths with '\' (the gate compares them with '/'), and
         # the folder of the license texts of the linked packages.
-        foreach ($key in @('_hbs_notice_folder', '_hbs_notices', '_hbs_third_party', '_hbs_pack_programs')) {
+        # The manual: the tree's folder (with '\'), the folder of the app folder and the file.
+        foreach ($key in @('_hbs_notice_folder', '_hbs_notices', '_hbs_third_party', '_hbs_pack_programs', '_hbs_manual_from', '_hbs_manual_folder', '_hbs_manual_file')) {
             $found = [regex]::Matches($text, '(?m)^set "' + $key + '=(?<v>[^"\r\n]*)"\r?$')
             if ($found.Count -ne 1) { $Problems.Add("$Cmd sets $key $($found.Count) time(s) in the form the gate reads (set `"$key=...`"), not once"); continue }
             $values[$key] = @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))
         }
-        if ($values.Count -eq 7) {
+        if ($values.Count -eq 10) {
             $binList = @($values['_hbs_bins']); $packageList = @($values['_hbs_packages'])
             $folderList = @($values['_hbs_notice_folder']); $thirdList = @($values['_hbs_third_party'])
             $notices = @()
@@ -1399,18 +1430,24 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
             if ($binList.Count -ne $packageList.Count) { $Problems.Add("$Cmd names $($binList.Count) bin(s) in _hbs_bins and $($packageList.Count) package(s) in _hbs_packages, which pair by position") }
             elseif ($folderList.Count -ne 1) { $Problems.Add("$Cmd names $($folderList.Count) folder(s) in _hbs_notice_folder, not one") }
             elseif ($thirdList.Count -ne 1) { $Problems.Add("$Cmd names $($thirdList.Count) folder(s) in _hbs_third_party, not one") }
-            else {
+            elseif (@($values['_hbs_manual_from']).Count -ne 1 -or @($values['_hbs_manual_folder']).Count -ne 1 -or @($values['_hbs_manual_file']).Count -ne 1) {
+                $Problems.Add("$Cmd names the manual with $(@($values['_hbs_manual_from']).Count), $(@($values['_hbs_manual_folder']).Count) and $(@($values['_hbs_manual_file']).Count) word(s) in _hbs_manual_from, _hbs_manual_folder and _hbs_manual_file, not one each")
+            } else {
+                $manualFrom = [string]@($values['_hbs_manual_from'])[0]
+                if ($manualFrom.IndexOf([char]'/') -ge 0) { $Problems.Add("$Cmd names the folder of the manual $manualFrom with '/'; its paths are written with '\'") }
+                $manualDeclared = [pscustomobject]@{ From = $manualFrom.Replace('\', '/'); Folder = [string]@($values['_hbs_manual_folder'])[0]; File = [string]@($values['_hbs_manual_file'])[0] }
                 $executables = @(for ($k = 0; $k -lt $binList.Count; $k++) { [pscustomobject]@{ Package = [string]$packageList[$k]; Bin = [string]$binList[$k] } })
-                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices; ThirdParty = [string]$thirdList[0]; Programs = $programs }
+                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices; ThirdParty = [string]$thirdList[0]; Programs = $programs; Manual = $manualDeclared }
             }
         }
     }
     return $result
 }
 
-function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1, [string]$Cmd, $Notices) {
+function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1, [string]$Cmd, $Notices, $Manual) {
     # Problems (each a sentence), Layout (Get-AppLayout), Notices (Get-AppNotices, from the
-    # policy entry appFolder.notices $Notices) and Scripts (Read-AppScripts).
+    # policy entry appFolder.notices $Notices), Scripts (Read-AppScripts) and Manual
+    # (Test-AppManual, from the policy entry appFolder.manual $Manual).
     $ordinal = [StringComparison]::Ordinal
     $layout = Get-AppLayout $Root $Packages $Files
     $problems = New-Object 'Collections.Generic.List[string]'
@@ -1508,7 +1545,77 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
             if (-not $distinct.Contains("$($program.Pack):$($program.Bin)")) { $problems.Add("$($script.Name) does not put $($program.Bin).exe into $($layout.Packs)\$($program.Pack)\bin\, the program $($program.Path) of the product pack $($program.Pack) (hbs_files::PRODUCT_PROGRAM_PACKS)") }
         }
     }
-    return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Notices = $noticed; Scripts = $scripts }
+    $manualChecked = Test-AppManual $Root $layout $noticed $Manual $scripts $Ps1 $Cmd $fileSet $problems
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Notices = $noticed; Scripts = $scripts; Manual = $manualChecked }
+}
+
+function Test-AppManual([string]$Root, $Layout, $Noticed, $Spec, $Scripts, [string]$Ps1, [string]$Cmd, $FileSet, $Problems) {
+    # The manual of the app folder (UXR-FLOW judgment 2): the code names the folder of the app
+    # folder and the file in it the app opens (Layout.Manual, MANUAL_IN_APP_FOLDER); the policy
+    # entry appFolder.manual ($Spec) names the tree's folder (from) that both scripts copy whole
+    # there. The manual is in the tree; every picture it shows (an image link, or a link to a
+    # picture file) lies in that folder and is in the tree, so the copy holds it; each script
+    # names the same folder, file and tree's folder. Returns Folder, File, From, Pictures (the
+    # repository paths of the pictures, in ordinal order) and Outside (how many of its links
+    # lead out of the tree's folder, which the copy does not hold); $null when the code, the
+    # entry or the manual cannot be read. Each problem is added to $Problems. The links are read
+    # with the parser of tools\lib\links.ps1 (Initialize-MarkdownLinks, Resolve-LinkPath).
+    $ordinal = [StringComparison]::Ordinal
+    $code = $Layout.Manual
+    if ($null -eq $code) { return $null }
+    $where = "$($code.Folder)\$($code.File)"
+    if ($null -eq $Spec) {
+        $Problems.Add("the policy entry appFolder has no manual entry, so nothing names the tree's folder that the scripts copy to $($code.Folder)\, where the app opens $where (MANUAL_IN_APP_FOLDER)")
+        return $null
+    }
+    $from = ''
+    if ($Spec.PSObject.Properties['from'] -and $Spec.from -is [string]) { $from = [string]$Spec.from }
+    if ($from -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*$') {
+        $Problems.Add("the policy entry appFolder.manual.from must be a folder of the tree written with '/', not '$from'")
+        return $null
+    }
+    $taken = @(@($Layout.Entries | ForEach-Object { [string]$_.Name }) + @([string]$Noticed.Folder) + @('DEV-BUILD.txt'))
+    if (@($taken | Where-Object { [string]::Equals($_, [string]$code.Folder, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
+        $Problems.Add("the manual's folder $($code.Folder)\ (MANUAL_IN_APP_FOLDER) has the name of another entry of the app folder")
+    }
+    foreach ($script in @([pscustomobject]@{ Name = $Ps1; Declared = $Scripts.Ps1 }, [pscustomobject]@{ Name = $Cmd; Declared = $Scripts.Cmd })) {
+        if ($null -eq $script.Declared) { continue }
+        $declared = $script.Declared.Manual
+        if (-not [string]::Equals([string]$declared.From, $from, $ordinal)) { $Problems.Add("$($script.Name) copies the manual from $($declared.From)/, not from $from/ (policy appFolder.manual.from)") }
+        if (-not [string]::Equals([string]$declared.Folder, [string]$code.Folder, $ordinal)) { $Problems.Add("$($script.Name) lays out the manual in $($declared.Folder)\, not in $($code.Folder)\, where the app opens $where (MANUAL_IN_APP_FOLDER)") }
+        if (-not [string]::Equals([string]$declared.File, [string]$code.File, $ordinal)) { $Problems.Add("$($script.Name) checks the tree for the manual $($declared.File), not $($code.File), which the app opens (MANUAL_IN_APP_FOLDER)") }
+    }
+    $document = "$from/$($code.File)"
+    if (-not $FileSet.Contains($document)) {
+        $Problems.Add("$document, the manual the app opens as $where, is not in the tree")
+        return $null
+    }
+    # The links of the manual, taken from the folder it lies in, as the links stage takes them.
+    Initialize-MarkdownLinks
+    $pictures = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    $outside = 0
+    foreach ($link in [HbsGate.Markdown]::Parse([IO.File]::ReadAllText((Join-Path $Root $document))).Links) {
+        $destination = [string]$link.Destination
+        if ($destination -match '^(?:[A-Za-z][A-Za-z0-9+.\-]*:|//)') { continue }
+        $pathPart = $destination
+        $hash = $pathPart.IndexOf([char]'#')
+        if ($hash -ge 0) { $pathPart = $pathPart.Substring(0, $hash) }
+        $query = $pathPart.IndexOf([char]'?')
+        if ($query -ge 0) { $pathPart = $pathPart.Substring(0, $query) }
+        $pathPart = [Uri]::UnescapeDataString($pathPart)
+        if ($pathPart.Length -eq 0) { continue }
+        $path = Resolve-LinkPath $from $pathPart
+        $inside = $null -ne $path -and $path.StartsWith("$from/", $ordinal)
+        $picture = [string]::Equals([string]$link.Kind, 'image', $ordinal) -or $pathPart -match '(?i)\.(?:png|jpe?g|gif|svg|webp|bmp)$'
+        if (-not $picture) {
+            if (-not $inside) { $outside++ }
+            continue
+        }
+        if (-not $inside) { $Problems.Add("${document}:$($link.Line) shows the picture $path, which lies outside $from/, so the app folder's $($code.Folder)\ would lack it"); continue }
+        if (-not $FileSet.Contains($path)) { $Problems.Add("${document}:$($link.Line) shows the picture $path, which is not in the tree"); continue }
+        [void]$pictures.Add($path)
+    }
+    return [pscustomobject]@{ Folder = [string]$code.Folder; File = [string]$code.File; From = $from; Pictures = [string[]]@($pictures); Outside = $outside }
 }
 
 # ---- vendored sources -----------------------------------------------------------------------
@@ -3033,11 +3140,15 @@ try {
         } else {
             $noticeSpec = $null
             if ($appSpec.PSObject.Properties['notices']) { $noticeSpec = $appSpec.notices }
-            $app = Test-AppFolder $script:TreeRoot @($model.Members | ForEach-Object { $_.Package }) $files ([string]$appSpec.ps1) ([string]$appSpec.cmd) $noticeSpec
+            $manualSpec = $null
+            if ($appSpec.PSObject.Properties['manual']) { $manualSpec = $appSpec.manual }
+            $app = Test-AppFolder $script:TreeRoot @($model.Members | ForEach-Object { $_.Package }) $files ([string]$appSpec.ps1) ([string]$appSpec.cmd) $noticeSpec $manualSpec
             $errors += @($app.Problems | ForEach-Object { "app folder: $_" })
             $shown = @($app.Layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
             $notices = $app.Notices
-            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them, and $($notices.Folder)\ with the $(@($notices.Files).Count) license and notice file(s) of the policy entry appFolder.notices; product packs [$(@($app.Layout.PackIds) -join ', ')]; programs of product packs [$(@($app.Layout.Programs | ForEach-Object { "$($app.Layout.Packs)\$($_.Pack)\$($_.Path.Replace('/', '\'))" }) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout; $($notices.Reads) compile-time read(s) under crates/*/src/: $($notices.Own) of files in the repository's own places, the others of $(@($notices.Assets).Count) third-party file(s), each with its notices"
+            $manualShown = 'the manual not read'
+            if ($null -ne $app.Manual) { $manualShown = "the manual $($app.Manual.Folder)\, a copy of $($app.Manual.From)/ (policy appFolder.manual): $($app.Manual.File), which the app opens, and the $(@($app.Manual.Pictures).Count) picture(s) it shows; $($app.Manual.Outside) of its links lead out of $($app.Manual.From)/ and do not resolve in the app folder" }
+            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them, and $($notices.Folder)\ with the $(@($notices.Files).Count) license and notice file(s) of the policy entry appFolder.notices; product packs [$(@($app.Layout.PackIds) -join ', ')]; programs of product packs [$(@($app.Layout.Programs | ForEach-Object { "$($app.Layout.Packs)\$($_.Pack)\$($_.Path.Replace('/', '\'))" }) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout; $($notices.Reads) compile-time read(s) under crates/*/src/: $($notices.Own) of files in the repository's own places, the others of $(@($notices.Assets).Count) third-party file(s), each with its notices; $manualShown"
             # The license texts of the linked packages (policy appFolder.notices.thirdParty): the
             # tree's folder is what tools\third-party.ps1 writes from Cargo.lock and the sources.
             $third = $notices.ThirdParty

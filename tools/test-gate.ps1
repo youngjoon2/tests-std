@@ -46,7 +46,7 @@ Add-Type -Path (Join-Path $PSScriptRoot 'lib\RustScan.cs')
 # catch clause rule of the format stage, from crates\hbs_gate\catch-clauses.ps1, the script that
 # hbs-gate.exe starts for that rule (which files it covers is decided in hbs-gate.exe and tested
 # there: cargo test -p hbs_gate).
-$script:GateFunctions = @('Find-SourceName', 'Get-AppLayout', 'Read-AppScripts', 'Test-AppFolder', 'Test-NoticePlace', 'Get-AppNotices',
+$script:GateFunctions = @('Find-SourceName', 'Get-AppLayout', 'Read-AppScripts', 'Test-AppFolder', 'Test-AppManual', 'Test-NoticePlace', 'Get-AppNotices',
     'Resolve-RepoPath', 'Get-CompileReads', 'Read-ThirdPartySpec', 'Get-ThirdPartyRoots', 'Get-ThirdPartyCommand', 'Read-LinkedPackages',
     'Get-ThirdPartySource', 'Get-LicenseFiles', 'Get-LicenseIds', 'Get-ThirdParty', 'Format-ThirdPartyIndex', 'Read-ThirdPartyIndex', 'Test-ThirdParty',
     'Read-CargoLock', 'Get-VendorSource', 'Format-VendorConfig', 'Format-VendorJsonString', 'Format-VendorChecksum', 'Read-VendorChecksum',
@@ -2096,7 +2096,7 @@ mod tests {
     })
     $script:CmdPath = (@($trap) + $entries) -join ';'
     return [pscustomobject]@{ Base = $base; Repo = $repo; Profile = $fakeProfile; Bin = $bin; NoCargo = $noCargo; NoRustup = $noRustup; Reg = $reg; Trap = $trap
-        Lock = (Join-Path $repo '.git\hbs-build-tokens'); Helper = $null; Bundle = $null; Clone = $null; Layout = $null; Notices = $null; Drivers = $null }
+        Lock = (Join-Path $repo '.git\hbs-build-tokens'); Helper = $null; Bundle = $null; Clone = $null; Layout = $null; Notices = $null; Drivers = $null; Manual = $null }
 }
 
 function Get-PowerShellNames([string]$Text) {
@@ -2822,10 +2822,10 @@ function Test-TokenDirNonAscii($Fixture) {
 
 function Get-RepositoryPackages {
     # The inputs of the gate's app folder check on this repository: the workspace packages (cargo
-    # metadata --no-deps), its tracked and untracked, not ignored files, and the notices entry of
-    # its policy (tools\policy\layers.json, appFolder.notices). These cases check the repository's
-    # own app folder, so they take its entry, as the gate does; the gate cases' fixture policies
-    # stay hand-made.
+    # metadata --no-deps), its tracked and untracked, not ignored files, and the notices and manual
+    # entries of its policy (tools\policy\layers.json, appFolder.notices and appFolder.manual).
+    # These cases check the repository's own app folder, so they take its entries, as the gate
+    # does; the gate cases' fixture policies stay hand-made.
     Push-Location -LiteralPath $script:Repo
     try {
         $json = @(Invoke-HbsCargo -Arguments @('metadata', '--no-deps', '--format-version', '1', '--locked') -LockDir (Get-HbsTokenDir $script:Repo) -Worktree $script:Repo -Capture) -join "`n"
@@ -2836,12 +2836,14 @@ function Get-RepositoryPackages {
     $policy = [IO.File]::ReadAllText((Join-Path $script:Repo 'tools\policy\layers.json')) | ConvertFrom-Json
     $notices = $null
     if ($policy.PSObject.Properties['appFolder'] -and $policy.appFolder.PSObject.Properties['notices']) { $notices = $policy.appFolder.notices }
-    return [pscustomobject]@{ Packages = @(($json | ConvertFrom-Json).packages); Files = $files; Notices = $notices }
+    $manual = $null
+    if ($policy.PSObject.Properties['appFolder'] -and $policy.appFolder.PSObject.Properties['manual']) { $manual = $policy.appFolder.manual }
+    return [pscustomobject]@{ Packages = @(($json | ConvertFrom-Json).packages); Files = $files; Notices = $notices; Manual = $manual }
 }
 
 $script:AppFolderSources = @('crates/hbs_files/src/places.rs', 'crates/hbs_files/src/fixtures/mod.rs', 'crates/hbs_files/src/product.rs',
-    'crates/hbs_cli/src/install.rs', 'crates/hbstudio/src/inputs.rs', 'crates/hbs_workspace/src/folders.rs', 'crates/hbs_driver_std/src/load.rs',
-    'ops/build-app.ps1', 'ops/build-app.cmd', 'packs/calc/pack.toml')
+    'crates/hbs_cli/src/install.rs', 'crates/hbstudio/src/inputs.rs', 'crates/hbstudio/src/assembly_flow.rs', 'crates/hbs_workspace/src/folders.rs',
+    'crates/hbs_driver_std/src/load.rs', 'ops/build-app.ps1', 'ops/build-app.cmd', 'packs/calc/pack.toml')
 
 function Get-NoticeInputs($Inputs, $Notices) {
     # The repository files the notice part of the check reads besides the scripts: the .rs files
@@ -2853,6 +2855,13 @@ function Get-NoticeInputs($Inputs, $Notices) {
     })
     $inputs = Get-OrdinalSet (@($readers) + @($Notices.Files))
     return $inputs
+}
+
+function Get-ManualInputs($Inputs, $Manual) {
+    # The repository files of the manual's folder ($Manual, Test-AppManual): the manual and its
+    # pictures, which the manual part of the check reads or looks for.
+    $found = Get-OrdinalSet @($Inputs.Files | Where-Object { $_.StartsWith("$($Manual.From)/", [StringComparison]::Ordinal) })
+    return $found
 }
 
 function New-AppFolderFixture([string]$Name, [string[]]$Extra = @()) {
@@ -2893,50 +2902,53 @@ function Assert-AppProblems([string]$Name, $Check, [string[]]$Patterns) {
 
 function Test-AppFolderCases($Inputs, [string[]]$Extra) {
     # The gate's app folder check (Test-AppFolder of tools\gate.ps1) on copies of the files it
-    # reads ($Extra: the readers and the notices, Get-NoticeInputs) with the repository's notices
-    # entry: it passes as they are, and fails when the code or a script names another layout, when
-    # a notice is missing from a script, the tree or the entry, and when product source reads a
-    # file that no notice covers.
+    # reads ($Extra: the readers and the notices, Get-NoticeInputs, and the manual's folder,
+    # Get-ManualInputs) with the repository's notices and manual entries: it passes as they are,
+    # and fails when the code or a script names another layout, when a notice is missing from a
+    # script, the tree or the entry, when product source reads a file that no notice covers, and
+    # when the manual is missing from the entry, a script or the tree or shows a picture its
+    # folder does not hold.
     $packages = $Inputs.Packages
     $notices = $Inputs.Notices
+    $manual = $Inputs.Manual
     $ps1 = 'ops/build-app.ps1'; $cmd = 'ops/build-app.cmd'
     $fixture = New-AppFolderFixture 'pass' $Extra
-    $check = Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices
-    Record 'app-folder-copies-pass' ($check.Problems.Count -eq 0 -and $check.Layout.Swept.Count -gt 0 -and @($check.Notices.Assets).Count -gt 0) "problems: $($check.Problems -join ' | '); swept $($check.Layout.Swept.Count); third-party files read $(@($check.Notices.Assets).Count)"
+    $check = Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual
+    Record 'app-folder-copies-pass' ($check.Problems.Count -eq 0 -and $check.Layout.Swept.Count -gt 0 -and @($check.Notices.Assets).Count -gt 0 -and $null -ne $check.Manual -and @($check.Manual.Pictures).Count -gt 0) "problems: $($check.Problems -join ' | '); swept $($check.Layout.Swept.Count); third-party files read $(@($check.Notices.Assets).Count); manual pictures $(if ($null -ne $check.Manual) { @($check.Manual.Pictures).Count } else { 'not read' })"
 
     $fixture = New-AppFolderFixture 'code-renames' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'crates\hbs_cli\src\install.rs') 'const SIM_HOST: &str = "hbs-sim.exe";' 'const SIM_HOST: &str = "hbs-simulator.exe";'
-    Assert-AppProblems 'app-folder-code-renames-an-executable' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-code-renames-an-executable' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'no bin target of the workspace builds hbs-simulator\.exe', 'ops/build-app\.ps1 does not lay out hbs-simulator\.exe',
         'ops/build-app\.cmd lays out hbs-sim\.exe, which the code does not find in the app folder')
 
     $fixture = New-AppFolderFixture 'code-anchor' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'crates\hbs_files\src\places.rs') 'pub fn engine_path(executable: &Path)' 'pub fn engine_place(executable: &Path)'
-    Assert-AppProblems 'app-folder-code-changes-a-read-line' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-code-changes-a-read-line' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'crates/hbs_files/src/places\.rs forms the engine beside the app \(hbs_files::engine_path\) 0 time\(s\) in the form the gate reads')
 
     $fixture = New-AppFolderFixture 'code-new-exe' $Extra
     Write-Text (Join-Path $fixture.Dir 'crates\hbs_extra\src\lib.rs') "pub fn helper(exe: &std::path::Path) -> std::path::PathBuf {`n    exe.with_file_name(`"hbs-extra.exe`")`n}`n"
-    Assert-AppProblems 'app-folder-code-forms-another-executable' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_extra/src/lib.rs') $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-code-forms-another-executable' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_extra/src/lib.rs') $ps1 $cmd $notices $manual) @(
         'crates/hbs_extra/src/lib\.rs forms hbs-extra\.exe beside an executable, and the layout does not hold it')
 
     $fixture = New-AppFolderFixture 'ps1-lacks' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.ps1') "    [pscustomobject]@{ Package = 'hbs_driver_std'; Bin = 'hbs-driver-std' }`n" ''
-    Assert-AppProblems 'app-folder-ps1-lacks-an-executable' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-ps1-lacks-an-executable' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.ps1 does not lay out hbs-driver-std\.exe, which the code finds as the descriptor driver beside hbs\.exe')
 
     $fixture = New-AppFolderFixture 'cmd-package' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') 'set "_hbs_packages=hbstudio hbs_cli hbs_simhost ' 'set "_hbs_packages=hbstudio hbs_cli hbs_cli '
-    Assert-AppProblems 'app-folder-cmd-names-another-package' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-cmd-names-another-package' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.cmd builds bin hbs-sim with package hbs_cli; that bin target belongs to hbs_simhost')
 
     $fixture = New-AppFolderFixture 'cmd-folder' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') 'set "_hbs_folders=packs templates"' 'set "_hbs_folders=packs"'
-    Assert-AppProblems 'app-folder-cmd-lacks-a-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-cmd-lacks-a-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.cmd does not copy templates\\, which the code finds as the templates beside hbs\.exe')
 
     $fixture = New-AppFolderFixture 'no-pack' $Extra
-    Assert-AppProblems 'app-folder-product-pack-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'packs/std/pack.toml' }) $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-product-pack-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'packs/std/pack.toml' }) $ps1 $cmd $notices $manual) @(
         'the product pack std \(hbs_files::PRODUCT_PACK_TABLE\) has no packs/std/pack\.toml in the tree')
 
     # The programs of product packs (hbs_files::PRODUCT_PROGRAM_PACKS): a script that does not
@@ -2945,50 +2957,50 @@ function Test-AppFolderCases($Inputs, [string[]]$Extra) {
     # or that does not name the program, and the program in the tree.
     $fixture = New-AppFolderFixture 'program-ps1-lacks' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.ps1') "    [pscustomobject]@{ Package = 'hbs_cmd_calc'; Bin = 'hbs-cmd-calc'; Pack = 'calc' }`n" ''
-    Assert-AppProblems 'app-folder-ps1-lacks-a-pack-program' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-ps1-lacks-a-pack-program' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.ps1 does not put hbs-cmd-calc\.exe into packs\\calc\\bin\\, the program bin/hbs-cmd-calc\.exe of the product pack calc \(hbs_files::PRODUCT_PROGRAM_PACKS\)')
 
     $fixture = New-AppFolderFixture 'program-cmd-package' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') 'set "_hbs_pack_programs=hbs_cmd_calc:hbs-cmd-calc:calc"' 'set "_hbs_pack_programs=hbs_cli:hbs-cmd-calc:std"'
-    Assert-AppProblems 'app-folder-cmd-pack-program-of-another-package-and-pack' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-cmd-pack-program-of-another-package-and-pack' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.cmd builds bin hbs-cmd-calc with package hbs_cli; that bin target belongs to hbs_cmd_calc',
         'ops/build-app\.cmd puts hbs-cmd-calc\.exe into packs\\std\\bin\\, which hbs_files::PRODUCT_PROGRAM_PACKS does not list as a program of the product pack std',
         'ops/build-app\.cmd does not put hbs-cmd-calc\.exe into packs\\calc\\bin\\')
 
     $fixture = New-AppFolderFixture 'program-not-built' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'crates\hbs_files\src\product.rs') '    programs: &["bin/hbs-cmd-calc.exe"],' '    programs: &["bin/hbs-cmd-calc.exe", "bin/hbs-cmd-sum.exe", "hbs-cmd-calc.exe"],'
-    Assert-AppProblems 'app-folder-code-names-a-program-no-bin-builds' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-code-names-a-program-no-bin-builds' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'no bin target of the workspace builds hbs-cmd-sum\.exe, the program bin/hbs-cmd-sum\.exe of the product pack calc \(hbs_files::PRODUCT_PROGRAM_PACKS\)',
         'the product pack calc lists the program hbs-cmd-calc\.exe \(hbs_files::PRODUCT_PROGRAM_PACKS\), not bin/<bin>\.exe, where the scripts put a program')
 
     $fixture = New-AppFolderFixture 'program-manifest' $Extra
-    Assert-AppProblems 'app-folder-program-pack-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'packs/calc/pack.toml' }) $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-program-pack-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'packs/calc/pack.toml' }) $ps1 $cmd $notices $manual) @(
         'the product pack calc \(hbs_files::PRODUCT_PROGRAM_PACKS\) has no packs/calc/pack\.toml in the tree')
     Write-Text (Join-Path $fixture.Dir 'packs\calc\pack.toml') "# stand-in`n"
-    Assert-AppProblems 'app-folder-program-not-named-by-its-pack' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-program-not-named-by-its-pack' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'packs/calc/pack\.toml does not name bin/hbs-cmd-calc\.exe, the program hbs_files::PRODUCT_PROGRAM_PACKS lists for it')
-    Assert-AppProblems 'app-folder-program-in-the-tree' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'packs/calc/bin/hbs-cmd-calc.exe') $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-program-in-the-tree' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'packs/calc/bin/hbs-cmd-calc.exe') $ps1 $cmd $notices $manual) @(
         'the tree holds packs/calc/bin/hbs-cmd-calc\.exe, the program the scripts put into the app folder from the build')
 
     # The notices. A notice taken out of one script, out of the tree or out of the policy entry.
     $fixture = New-AppFolderFixture 'notice-ps1-lacks' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.ps1') "    'crates/hbs_ui/assets/fonts/OFL-IBM.txt'`n" ''
-    Assert-AppProblems 'app-folder-notice-ps1-lacks-one' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-notice-ps1-lacks-one' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.ps1 does not lay out crates/hbs_ui/assets/fonts/OFL-IBM\.txt, a notice of the app folder \(policy appFolder\.notices\)')
 
     $fixture = New-AppFolderFixture 'notice-cmd-lacks' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') ' crates\hbs_ui\assets\lucide\LICENSE ' ' '
-    Assert-AppProblems 'app-folder-notice-cmd-lacks-one' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-notice-cmd-lacks-one' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.cmd does not lay out crates/hbs_ui/assets/lucide/LICENSE, a notice of the app folder \(policy appFolder\.notices\)')
 
     $fixture = New-AppFolderFixture 'notice-not-in-tree' $Extra
-    Assert-AppProblems 'app-folder-notice-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'crates/hbs_ui/assets/fonts/OFL-D2Coding.txt' }) $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-notice-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'crates/hbs_ui/assets/fonts/OFL-D2Coding.txt' }) $ps1 $cmd $notices $manual) @(
         'crates/hbs_ui/assets/fonts/OFL-D2Coding\.txt, a notice of the app folder \(policy appFolder\.notices\), is not in the tree')
 
     $fixture = New-AppFolderFixture 'notice-entry-lacks' $Extra
     $spec = Copy-NoticeSpec $notices
     $spec.assets = @($spec.assets | Where-Object { @($_.files) -notcontains 'crates/hbs_ui/assets/fonts/D2Coding.ttf' })
-    Assert-AppProblems 'app-folder-notice-entry-lacks-a-font' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec) @(
+    Assert-AppProblems 'app-folder-notice-entry-lacks-a-font' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec $manual) @(
         'crates/hbs_ui/src/fonts\.rs:\d+: include_bytes! reads crates/hbs_ui/assets/fonts/D2Coding\.ttf, which no notice of the app folder covers \(policy appFolder\.notices\.assets\)',
         'ops/build-app\.ps1 lays out crates/hbs_ui/assets/fonts/OFL-D2Coding\.txt, which is not a notice of the app folder',
         'ops/build-app\.cmd lays out crates/hbs_ui/assets/fonts/OFL-D2Coding\.txt, which is not a notice of the app folder')
@@ -2997,17 +3009,17 @@ function Test-AppFolderCases($Inputs, [string[]]$Extra) {
     # the folder whose files the Lucide entry covers is covered.
     $fixture = New-AppFolderFixture 'asset-new-font' $Extra
     Write-Text (Join-Path $fixture.Dir 'crates\hbs_ui\src\extra.rs') "//! A face more.`npub const EXTRA: &[u8] = include_bytes!(`"../assets/fonts/Extra.ttf`");`n"
-    Assert-AppProblems 'app-folder-asset-without-notice' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_ui/src/extra.rs') $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-asset-without-notice' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_ui/src/extra.rs') $ps1 $cmd $notices $manual) @(
         'crates/hbs_ui/src/extra\.rs:2: include_bytes! reads crates/hbs_ui/assets/fonts/Extra\.ttf, which no notice of the app folder covers \(policy appFolder\.notices\.assets\) and which is in no place of the repository''s own')
 
     $fixture = New-AppFolderFixture 'asset-new-icon' $Extra
     Write-Text (Join-Path $fixture.Dir 'crates\hbs_ui\src\extra.rs') "//! An icon more.`npub const EXTRA: &[u8] = include_bytes!(`"../assets/lucide/anchor.svg`");`n"
-    $check = Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_ui/src/extra.rs') $ps1 $cmd $notices
+    $check = Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_ui/src/extra.rs') $ps1 $cmd $notices $manual
     Record 'app-folder-asset-covered-by-its-entry' ($check.Problems.Count -eq 0 -and @($check.Notices.Assets) -ccontains 'crates/hbs_ui/assets/lucide/anchor.svg') "problems: $($check.Problems -join ' | ')"
 
     $fixture = New-AppFolderFixture 'asset-unnamed' $Extra
     Write-Text (Join-Path $fixture.Dir 'crates\hbs_ui\src\extra.rs') "//! A read the scan cannot name.`npub const EXTRA: &[u8] = include_bytes!(concat!(`"../assets/`", `"x.ttf`"));`n"
-    Assert-AppProblems 'app-folder-asset-read-not-named' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_ui/src/extra.rs') $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-asset-read-not-named' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_ui/src/extra.rs') $ps1 $cmd $notices $manual) @(
         'crates/hbs_ui/src/extra\.rs:2: include_bytes! argument is not one string literal, so the gate cannot tell which notice the file it reads needs')
 
     # An entry that covers nothing product source reads, a crate's NOTICE.md that is no notice,
@@ -3015,47 +3027,93 @@ function Test-AppFolderCases($Inputs, [string[]]$Extra) {
     $fixture = New-AppFolderFixture 'notice-entry-stale' $Extra
     $spec = Copy-NoticeSpec $notices
     $spec.assets = @($spec.assets) + @([pscustomobject]@{ files = @('crates/hbs_ui/assets/gone/*.png'); notices = @('crates/hbs_ui/NOTICE.md') })
-    Assert-AppProblems 'app-folder-notice-entry-covers-nothing' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec) @(
+    Assert-AppProblems 'app-folder-notice-entry-covers-nothing' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec $manual) @(
         'the policy entry appFolder\.notices\.assets names crates/hbs_ui/assets/gone/\*\.png, which no product source under crates/\*/src/ reads at compile time')
 
     $fixture = New-AppFolderFixture 'notice-crate' $Extra
     Write-Text (Join-Path $fixture.Dir 'crates\hbs_view_extra\NOTICE.md') "# Sources and notices`n"
-    Assert-AppProblems 'app-folder-crate-notice-not-laid-out' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_view_extra/NOTICE.md') $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-crate-notice-not-laid-out' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_view_extra/NOTICE.md') $ps1 $cmd $notices $manual) @(
         'crates/hbs_view_extra/NOTICE\.md is not a notice of the app folder \(policy appFolder\.notices\.sources\)')
 
     $fixture = New-AppFolderFixture 'notice-folder' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') 'set "_hbs_notice_folder=notices"' 'set "_hbs_notice_folder=licenses"'
-    Assert-AppProblems 'app-folder-cmd-notices-elsewhere' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-cmd-notices-elsewhere' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.cmd lays out the notices in licenses\\, not in notices\\ \(policy appFolder\.notices\.folder\)')
 
     $fixture = New-AppFolderFixture 'notice-spec' $Extra
-    Assert-AppProblems 'app-folder-no-notices-entry' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $null) @(
+    Assert-AppProblems 'app-folder-no-notices-entry' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $null $manual) @(
         'the policy entry appFolder has no notices entry')
     $spec = Copy-NoticeSpec $notices
     $spec.PSObject.Properties.Remove('own')
     $spec.folder = 'a\b'
-    Assert-AppProblems 'app-folder-notices-entry-shape' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec) @(
+    Assert-AppProblems 'app-folder-notices-entry-shape' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec $manual) @(
         'the policy entry appFolder\.notices\.own must be a list of repository paths', "the policy entry appFolder\.notices\.folder must be one folder name, not 'a\\b'")
 
     # The folder of the license texts of the linked packages: both scripts copy the one the
     # entry names, the entry is there, and no other notice lies in that folder.
     $fixture = New-AppFolderFixture 'third-party-ps1' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.ps1') "`$thirdParty = 'third-party'" "`$thirdParty = 'licenses'"
-    Assert-AppProblems 'app-folder-ps1-third-party-elsewhere' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-ps1-third-party-elsewhere' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.ps1 copies the license texts of the linked packages from licenses\\, not from third-party\\ \(policy appFolder\.notices\.thirdParty\.folder\)')
     $fixture = New-AppFolderFixture 'third-party-cmd' $Extra
     Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') "set `"_hbs_third_party=third-party`"`r`n" ''
-    Assert-AppProblems 'app-folder-cmd-names-no-third-party' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+    Assert-AppProblems 'app-folder-cmd-names-no-third-party' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
         'ops/build-app\.cmd sets _hbs_third_party 0 time\(s\) in the form the gate reads')
     $fixture = New-AppFolderFixture 'third-party-entry' $Extra
     $spec = Copy-NoticeSpec $notices
     $spec.PSObject.Properties.Remove('thirdParty')
-    Assert-AppProblems 'app-folder-no-third-party-entry' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec) @(
+    Assert-AppProblems 'app-folder-no-third-party-entry' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec $manual) @(
         'the policy entry appFolder\.notices has no thirdParty entry')
     $spec = Copy-NoticeSpec $notices
     $spec.repository = @($spec.repository) + @('third-party/README.md')
-    Assert-AppProblems 'app-folder-notice-in-the-third-party-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec) @(
+    Assert-AppProblems 'app-folder-notice-in-the-third-party-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec $manual) @(
         'third-party/README\.md, a notice of the app folder \(policy appFolder\.notices\), lies in third-party/')
+
+    # The manual (policy appFolder.manual, UXR-MAN): the entry, both scripts, the code's folder and
+    # file, the manual in the tree and every picture it shows in its folder.
+    $fixture = New-AppFolderFixture 'manual' $Extra
+    $passed = Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual
+    $pictures = @()
+    if ($null -ne $passed.Manual) { $pictures = @($passed.Manual.Pictures) }
+    $wanted = @(Get-ManualInputs $Inputs $manual | Where-Object { $_ -match '(?i)\.(?:png|jpe?g|gif|svg|webp|bmp)$' })
+    Record 'app-folder-manual-shows-the-pictures-of-its-folder' ($passed.Problems.Count -eq 0 -and $pictures.Count -gt 0 -and (Test-SameList ([string[]]$pictures) ([string[]](Get-OrdinalSet $wanted)))) (
+        "problems: $($passed.Problems -join ' | '); pictures shown $(Format-Items $pictures); picture files in the folder $(Format-Items $wanted)")
+    Assert-AppProblems 'app-folder-no-manual-entry' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $null) @(
+        'the policy entry appFolder has no manual entry, so nothing names the tree''s folder that the scripts copy to manual\\, where the app opens manual\\README\.md')
+    Assert-AppProblems 'app-folder-manual-entry-shape' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices ([pscustomobject]@{ from = 'docs\manual' })) @(
+        "the policy entry appFolder\.manual\.from must be a folder of the tree written with '/', not 'docs\\manual'")
+    Assert-AppProblems 'app-folder-manual-entry-names-another-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices ([pscustomobject]@{ from = 'docs/guide' })) @(
+        'ops/build-app\.ps1 copies the manual from docs/manual/, not from docs/guide/ \(policy appFolder\.manual\.from\)',
+        'ops/build-app\.cmd copies the manual from docs/manual/, not from docs/guide/',
+        'docs/guide/README\.md, the manual the app opens as manual\\README\.md, is not in the tree')
+    Assert-AppProblems 'app-folder-manual-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -cne 'docs/manual/README.md' }) $ps1 $cmd $notices $manual) @(
+        'docs/manual/README\.md, the manual the app opens as manual\\README\.md, is not in the tree')
+    if ($pictures.Count -gt 0) {
+        Assert-AppProblems 'app-folder-manual-picture-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -cne $pictures[0] }) $ps1 $cmd $notices $manual) @(
+            "docs/manual/README\.md:\d+ shows the picture $([regex]::Escape($pictures[0])), which is not in the tree")
+    }
+    # A link out of the folder is counted, and a picture out of it fails.
+    Add-Text (Join-Path $fixture.Dir 'docs\manual\README.md') "`n[spec](../spec/ux.md)`n"
+    $linked = Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual
+    Record 'app-folder-manual-counts-a-link-out-of-its-folder' ($linked.Problems.Count -eq 0 -and $null -ne $linked.Manual -and $null -ne $passed.Manual -and $linked.Manual.Outside -eq $passed.Manual.Outside + 1) (
+        "problems: $($linked.Problems -join ' | '); links out before $(if ($null -ne $passed.Manual) { $passed.Manual.Outside }), after $(if ($null -ne $linked.Manual) { $linked.Manual.Outside })")
+    Add-Text (Join-Path $fixture.Dir 'docs\manual\README.md') "`n![a picture](../spec/shot.png)`n"
+    Assert-AppProblems 'app-folder-manual-picture-out-of-its-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
+        'docs/manual/README\.md:\d+ shows the picture docs/spec/shot\.png, which lies outside docs/manual/, so the app folder''s manual\\ would lack it')
+
+    $fixture = New-AppFolderFixture 'manual-ps1' $Extra
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.ps1') "`$manualFolder = 'manual'`n" ''
+    Assert-AppProblems 'app-folder-ps1-names-no-manual' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
+        'ops/build-app\.ps1 names the manual \(\$manualFolder = ''\.\.\.''\) 0 time\(s\) in the form the gate reads')
+    $fixture = New-AppFolderFixture 'manual-cmd' $Extra
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') 'set "_hbs_manual_from=docs\manual"' 'set "_hbs_manual_from=docs\guide"'
+    Assert-AppProblems 'app-folder-cmd-copies-the-manual-from-another-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
+        'ops/build-app\.cmd copies the manual from docs/guide/, not from docs/manual/ \(policy appFolder\.manual\.from\)')
+    $fixture = New-AppFolderFixture 'manual-code' $Extra
+    Edit-FixtureText (Join-Path $fixture.Dir 'crates\hbstudio\src\assembly_flow.rs') '["manual", "README.md"]' '["help", "README.md"]'
+    Assert-AppProblems 'app-folder-code-moves-the-manual' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices $manual) @(
+        'ops/build-app\.ps1 lays out the manual in manual\\, not in help\\, where the app opens help\\README\.md \(MANUAL_IN_APP_FOLDER\)',
+        'ops/build-app\.cmd lays out the manual in manual\\, not in help\\')
 }
 
 # ---- third-party licenses (tools\third-party.ps1, third-party\) -----------------------------
@@ -3487,7 +3545,7 @@ function Get-TemplateProblems($Drivers, $Layout, [string]$Root, [string[]]$Files
 # The text of DEV-BUILD.txt in the app folder of a dev build (both scripts write these bytes).
 $script:DevMarkerText = "dev build: this app folder was laid out from the dev profile of cargo, target\debug\`r`nfor checks on this PC only, not for distribution`r`nops\package-app.ps1 and ops\package-app.cmd pack a release build`r`n"
 
-function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Drivers, [string]$Marker) {
+function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Drivers, [string]$Marker, $Manual) {
     # How the app folder $App differs from the layout the code finds and the notices of the policy
     # entry ($Notices, Get-AppNotices): names, kinds, the built files of the build's output folder
     # $Output, the copied folders and the notices with their bytes. templates\ is the tree's
@@ -3495,11 +3553,12 @@ function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Driv
     # folder, and the product pack place the tree's packs\ with each program of a product pack
     # ($Layout.Programs) at its path in its pack's folder, each the bytes of <Output>\<bin>.exe.
     # $Marker: the text DEV-BUILD.txt holds in a dev build; '' for a release build, whose folder
-    # has no such file.
+    # has no such file. $Manual (Test-AppManual): the manual's folder is a copy of the
+    # repository's folder it names, with the manual and every picture it shows.
     if (-not (Test-Path -LiteralPath $App -PathType Container)) { return @('there is no target\app\') }
     $problems = @()
     $actual = [string[]]@([IO.Directory]::GetFileSystemEntries($App) | ForEach-Object { [IO.Path]::GetFileName($_) })
-    $expected = [string[]]@(@($Layout.Entries | ForEach-Object { $_.Name }) + @($Notices.Folder))
+    $expected = [string[]]@(@($Layout.Entries | ForEach-Object { $_.Name }) + @($Notices.Folder) + @($Manual.Folder))
     if ($Marker) { $expected += 'DEV-BUILD.txt' }
     foreach ($name in $expected) { if ([Array]::IndexOf($actual, $name) -lt 0) { $problems += "it lacks $name" } }
     foreach ($name in $actual) { if ([Array]::IndexOf($expected, $name) -lt 0) { $problems += "it holds $name, which the code does not find" } }
@@ -3561,6 +3620,17 @@ function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Driv
     } else {
         $problems += "$($Notices.Folder) is not a folder"
     }
+    $manualPath = Join-Path $App $Manual.Folder
+    if (Test-Path -LiteralPath $manualPath -PathType Container) {
+        $got = Get-Listing $manualPath
+        $want = Get-Listing (Join-Path $script:Repo $Manual.From.Replace('/', '\'))
+        if (-not (Test-SameList $got $want)) { $problems += "$($Manual.Folder)\ is not a copy of the repository's $($Manual.From)/ ($($got.Count) entries, $($want.Count) wanted)" }
+        foreach ($file in @(@($Manual.File) + @(@($Manual.Pictures) | ForEach-Object { $_.Substring($Manual.From.Length + 1) }))) {
+            if (-not (Test-Path -LiteralPath (Join-Path $manualPath $file.Replace('/', '\')) -PathType Leaf)) { $problems += "it lacks $($Manual.Folder)\$($file.Replace('/', '\'))" }
+        }
+    } else {
+        $problems += "$($Manual.Folder) is not a folder"
+    }
     $markerPath = Join-Path $App 'DEV-BUILD.txt'
     if ($Marker -and (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
         $bytes = [IO.File]::ReadAllBytes($markerPath)
@@ -3569,6 +3639,19 @@ function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Driv
         }
     }
     return $problems
+}
+
+function Get-ManualPaths($Manual) {
+    # The paths below the app folder (with \) of the manual and of each picture it shows
+    # ($Manual, Test-AppManual): what the app folder and the portable ZIP must hold.
+    $paths = @("$($Manual.Folder)\$($Manual.File)")
+    foreach ($picture in @($Manual.Pictures)) { $paths += "$($Manual.Folder)\$($picture.Substring($Manual.From.Length + 1).Replace('/', '\'))" }
+    return ,([string[]]$paths)
+}
+
+function Get-ListedLacks([string[]]$Listing, [string[]]$Paths) {
+    # The paths of $Paths that the listing $Listing (Get-Listing, Get-ZipListing) holds no file at.
+    return ,([string[]]@($Paths | Where-Object { $path = $_; @($Listing | Where-Object { $_.StartsWith("$path ", [StringComparison]::Ordinal) }).Count -ne 1 }))
 }
 
 function Get-BuildCallProblems($Calls, $Layout, $Drivers, [string[]]$Head = @('build', '-j', [string]$HbsCargoJobs, '--release', '--locked')) {
@@ -3651,7 +3734,7 @@ function Test-DebuggerLinks($Layout, $Notices, $Drivers) {
 
 function Test-BuildApp($Fixture) {
     $inputs = Get-RepositoryPackages
-    $check = Test-AppFolder $script:Repo $inputs.Packages $inputs.Files 'ops/build-app.ps1' 'ops/build-app.cmd' $inputs.Notices
+    $check = Test-AppFolder $script:Repo $inputs.Packages $inputs.Files 'ops/build-app.ps1' 'ops/build-app.cmd' $inputs.Notices $inputs.Manual
     $layout = $check.Layout
     $notices = $check.Notices
     $shown = @($layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
@@ -3659,7 +3742,8 @@ function Test-BuildApp($Fixture) {
     if ($check.Problems.Count -gt 0) { return }
     $Fixture.Layout = $layout
     $Fixture.Notices = $notices
-    Test-AppFolderCases $inputs @(Get-NoticeInputs $inputs $notices)
+    $Fixture.Manual = $check.Manual
+    Test-AppFolderCases $inputs (@(Get-NoticeInputs $inputs $notices) + @(Get-ManualInputs $inputs $check.Manual))
     Test-ThirdPartyCases $inputs $layout $notices
 
     # The debugger drivers: both scripts name the same ones, each a bin of its package that the
@@ -3713,6 +3797,9 @@ function Test-BuildApp($Fixture) {
     }
     $thirdParty = $notices.ThirdParty.Folder
     Copy-Tree (Join-Path $script:Repo $thirdParty) (Join-Path $repo $thirdParty)
+    # The manual's folder (policy appFolder.manual), which the scripts copy whole.
+    $manualFrom = $check.Manual.From.Replace('/', '\')
+    Copy-Tree (Join-Path $script:Repo $manualFrom) (Join-Path $repo $manualFrom)
     $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
     $rustcOk = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-msvc`nout release: 1.98.1`n"
     Set-Reply $bin 'rustup' "when toolchain list`nout $($script:Pinned)`nwhen show active-toolchain`nout $($script:Pinned) (overridden by '$repo\rust-toolchain.toml')`n"
@@ -3733,7 +3820,7 @@ function Test-BuildApp($Fixture) {
         [void](New-Item -ItemType Junction -Path (Join-Path $app 'link') -Target $outside)
         Clear-Calls $bin
         $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell.log"
-        $problems = @(Get-AppProblems $app $layout $release $notices $drivers '') + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers)
+        $problems = @(Get-AppProblems $app $layout $release $notices $drivers '' $Fixture.Manual) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers)
         Record "build-app-$shell-lays-out-what-the-code-finds" ($run.Code -eq 0 -and $run.Last -ceq $okLine -and $problems.Count -eq 0) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
         Record "build-app-$shell-removes-only-inside-the-app-folder" ((Test-Path -LiteralPath $kept -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $app 'link'))) "kept outside: $(Test-Path -LiteralPath $kept); link left: $(Test-Path -LiteralPath (Join-Path $app 'link'))"
         $listings[$shell] = Get-Listing $app
@@ -3741,6 +3828,12 @@ function Test-BuildApp($Fixture) {
     }
     $same = Test-SameList $listings['ps1'] $listings['cmd']
     Record 'build-app-both-shells-lay-out-the-same-files' ($same -and $listings['ps1'].Count -gt 0) "ps1: $($listings['ps1'].Count) entries, cmd: $($listings['cmd'].Count) entries"
+    # The manual the app opens (Help: Manual) and the pictures it shows are there in both.
+    $manualPaths = Get-ManualPaths $Fixture.Manual
+    $lackPs1 = Get-ListedLacks $listings['ps1'] $manualPaths
+    $lackCmd = Get-ListedLacks $listings['cmd'] $manualPaths
+    $lacks = @($lackPs1 | ForEach-Object { "ps1: $_" }) + @($lackCmd | ForEach-Object { "cmd: $_" })
+    Record 'build-app-both-shells-lay-out-the-manual-and-its-pictures' ($manualPaths.Count -gt 1 -and $lacks.Count -eq 0) "wanted $(Format-Items $manualPaths); lacking $(Format-Items $lacks)"
 
     # The dev build (IMP-013): cargo's dev profile, the executables of target\debug\, the same
     # layout and DEV-BUILD.txt; a release build after it leaves no DEV-BUILD.txt.
@@ -3748,12 +3841,12 @@ function Test-BuildApp($Fixture) {
     foreach ($shell in @('ps1', 'cmd')) {
         Clear-Calls $bin
         $run = Invoke-BuildApp $shell $Fixture @('dev') $fakeProfile "build-app-$shell-dev.log"
-        $problems = @(Get-AppProblems $app $layout $debug $notices $drivers $script:DevMarkerText) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers @('build', '-j', [string]$HbsCargoJobs, '--locked'))
+        $problems = @(Get-AppProblems $app $layout $debug $notices $drivers $script:DevMarkerText $Fixture.Manual) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers @('build', '-j', [string]$HbsCargoJobs, '--locked'))
         Record "build-app-$shell-dev-lays-out-a-dev-build-that-says-so" ($run.Code -eq 0 -and $run.Last -ceq $devLine -and $problems.Count -eq 0) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
         $devListings[$shell] = Get-Listing $app
         Clear-Calls $bin
         $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-after-dev.log"
-        $problems = @(Get-AppProblems $app $layout $release $notices $drivers '')
+        $problems = @(Get-AppProblems $app $layout $release $notices $drivers '' $Fixture.Manual)
         Record "build-app-$shell-release-after-dev-holds-no-dev-marker" ($run.Code -eq 0 -and $run.Last -ceq $okLine -and $problems.Count -eq 0 -and (Test-SameList (Get-Listing $app) $listings[$shell])) "exit $($run.Code); $($problems -join '; ')"
     }
     Record 'build-app-both-shells-lay-out-the-same-dev-files' ((Test-SameList $devListings['ps1'] $devListings['cmd']) -and $devListings['ps1'].Count -gt $listings['ps1'].Count) "ps1: $($devListings['ps1'].Count) entries, cmd: $($devListings['cmd'].Count) entries"
@@ -3822,6 +3915,14 @@ function Test-BuildApp($Fixture) {
         [IO.Directory]::Move((Join-Path $repo $thirdParty), $aside)
         try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-no-third-party.log" } finally { [IO.Directory]::Move($aside, (Join-Path $repo $thirdParty)) }
         Record "build-app-$shell-missing-third-party-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: this tree has no folder $thirdParty\; target\app\ was not changed." -and
+            (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+
+        # The manual the tree lacks: the same, naming the file.
+        $lacking = "$manualFrom\$($check.Manual.File)"
+        $aside = Join-Path $Fixture.Base 'manual.aside'
+        [IO.File]::Move((Join-Path $repo $lacking), $aside)
+        try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-no-manual.log" } finally { [IO.File]::Move($aside, (Join-Path $repo $lacking)) }
+        Record "build-app-$shell-missing-manual-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: this tree has no file $lacking; target\app\ was not changed." -and
             (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
 
         Set-Reply $bin 'rustc' "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-gnu`nout release: 1.98.1`n"
@@ -4056,6 +4157,10 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
                 if (-not (Test-SameList $listing.Files $appFiles)) { $problems += "the ZIP's files are not those of target\app\ ($($listing.Files.Count) and $($appFiles.Count))" }
                 if (@($listing.Names | Where-Object { $_.Contains('\') }).Count -gt 0) { $problems += "an entry name holds \: $(Format-Items $listing.Names)" }
                 if (@($listing.Files | Where-Object { $_.StartsWith('DEV-BUILD.txt ', [StringComparison]::Ordinal) }).Count -gt 0) { $problems += 'the ZIP holds DEV-BUILD.txt' }
+                # The manual the app opens and the pictures it shows (UXR-MAN).
+                $manualPaths = Get-ManualPaths $Fixture.Manual
+                $lacks = Get-ListedLacks $listing.Files $manualPaths
+                if ($manualPaths.Count -lt 2 -or $lacks.Count -gt 0) { $problems += "the ZIP lacks the manual or its pictures: $(Format-Items $lacks) of $(Format-Items $manualPaths)" }
                 $want = (Get-Sha256Hex ([IO.File]::ReadAllBytes($zip))) + "  $name"
                 $sums = "$zip.sha256"
                 if (-not (Test-Path -LiteralPath $sums -PathType Leaf)) { $problems += "there is no $name.sha256" }
@@ -4064,7 +4169,7 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
             } else {
                 $problems += "there is no target\dist\$name"
             }
-            $problems += @(Get-AppProblems $app $Layout $release $Notices $Drivers '')
+            $problems += @(Get-AppProblems $app $Layout $release $Notices $Drivers '' $Fixture.Manual)
             $problems += @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $Layout $Drivers)
             # The unpacked copy: the files of target\app\ (and the stand-in's record of its start),
             # where hbs.exe help was started once, in that folder.
@@ -4446,7 +4551,7 @@ function Test-BuildOtherTrees($Fixture) {
     foreach ($shell in @('ps1', 'cmd')) {
         Clear-Calls $bin
         $run = Invoke-BuildApp $shell ([pscustomobject]@{ Repo = $bundle }) @() @{ USERPROFILE = $Fixture.Profile } "build-app-$shell-bundle.log"
-        $problems = @(Get-AppProblems $app $layout $release $Fixture.Notices $Fixture.Drivers '') + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $Fixture.Drivers @('build', '--release', '--locked'))
+        $problems = @(Get-AppProblems $app $layout $release $Fixture.Notices $Fixture.Drivers '' $Fixture.Manual) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $Fixture.Drivers @('build', '--release', '--locked'))
         Record "build-app-$shell-bundle-without-git" ($run.Code -eq 0 -and $run.Last -ceq '[build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe' -and $problems.Count -eq 0 -and
             $run.Text -match ('\[cargo\.' + $shell + '\] not the multi-worktree arrangement \(this tree has no \.git\)') -and -not (Test-Path -LiteralPath (Join-Path $bundle '.git'))) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
     }
@@ -5370,6 +5475,18 @@ pub fn conversation_places(engine: &Engine) -> Places {
     }
 }
 '@
+    'crates/hbstudio/src/assembly_flow.rs' = @'
+//! Fixture text of the app's manual beside the engine (tools/test-gate.ps1).
+pub const MANUAL_IN_APP_FOLDER: [&str; 2] = ["manual", "README.md"];
+
+pub fn manual_in(engine: Option<&Path>) -> Option<PathBuf> {
+    let folder = engine.and_then(std::path::Path::parent)?;
+    let path = MANUAL_IN_APP_FOLDER
+        .iter()
+        .fold(folder.to_path_buf(), |path, part| path.join(part));
+    Some(path)
+}
+'@
     'crates/hbs_workspace/src/folders.rs' = @'
 //! Fixture text of the app's engine (tools/test-gate.ps1).
 pub fn app_places(executable: &Path) -> Places {
@@ -5402,8 +5519,12 @@ $notices = @(
 $thirdParty = 'third-party'
 $packPrograms = @(
 )
+$manualFrom = 'docs/manual'
+$manualFolder = 'manual'
+$manualFile = 'README.md'
 '@
     'packs/std/pack.toml' = "# stand-in`n"
+    'docs/manual/README.md' = "# Manual`n"
     'LICENSE-MIT' = "Fixture license text.`n"
 }
 
@@ -5417,6 +5538,9 @@ set "_hbs_notice_folder=notices"
 set "_hbs_notices=LICENSE-MIT"
 set "_hbs_third_party=third-party"
 set "_hbs_pack_programs="
+set "_hbs_manual_from=docs\manual"
+set "_hbs_manual_folder=manual"
+set "_hbs_manual_file=README.md"
 '@
 
 function New-ThirdPartyTree {
@@ -5441,7 +5565,7 @@ function New-ThirdPartyTree {
     $notices = '"notices": { "folder": "notices", "repository": ["LICENSE-MIT"], "sources": [], "assets": [], "own": ["crates/*/src/", "crates/*/tests/"], "thirdParty": { "folder": "third-party", "borrowed": [] } }'
     foreach ($anchor in @($member, '"testBins": {')) { if ($policy.IndexOf($anchor, [StringComparison]::Ordinal) -lt 0) { throw "the fixture policy has no $anchor; the third-party tree cases must follow it" } }
     $policy = $policy.Replace($member, $member + ",`n    " + '"hbstudio": { "layer": "exe", "deps": [] }')
-    $policy = $policy.Replace('"testBins": {', '"appFolder": { "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd", ' + $notices + ' },' + "`n  " + '"testBins": {')
+    $policy = $policy.Replace('"testBins": {', '"appFolder": { "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd", "manual": { "from": "docs/manual" }, ' + $notices + ' },' + "`n  " + '"testBins": {')
     Write-Text $policyFile $policy
     Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
     Format-Case $dir
@@ -5486,7 +5610,16 @@ function Test-ThirdPartyTreeCases {
     # The gate's layers stage: the app folder line and the third-party line, and PASS.
     Assert-GatePass 'third-party-in-the-core-gate' (Invoke-FixtureGate 'third-party-in-the-core-gate' $dir @('-Mode', 'core', '-Scope', $scope)) @(
         '\[gate\] App folder: ops/build-app\.ps1 and ops/build-app\.cmd lay out \[hbstudio\.exe, hbs\.exe, hbs-sim\.exe, hbs-driver-std\.exe, hbs-knowledge\.exe, hbs-operate\.exe, packs\\, templates\\\] as the code forms them',
-        '\[gate\] Third-party licenses: third-party/ lists the 0 external package\(s\) that a build of \[hbs_cli, hbstudio\] links \(Cargo\.lock; .*\): ; 0 license text\(s\), each the bytes of a file of a package source, 1 file\(s\) compared')
+        '\[gate\] Third-party licenses: third-party/ lists the 0 external package\(s\) that a build of \[hbs_cli, hbstudio\] links \(Cargo\.lock; .*\): ; 0 license text\(s\), each the bytes of a file of a package source, 1 file\(s\) compared',
+        'the manual manual\\, a copy of docs/manual/ \(policy appFolder\.manual\): README\.md, which the app opens, and the 0 picture\(s\) it shows; 0 of its links lead out of docs/manual/')
+
+    # The policy entry without the manual (UXR-MAN): layers fails and says what is missing.
+    Write-Text $policyFile $tree.Policy.Replace('"manual": { "from": "docs/manual" }, ', '')
+    $policyScope = Write-Scope $dir @("base $head", 'path third-party/**', 'protected tools/policy/layers.json')
+    Assert-GateFail 'app-folder-manual-entry-missing-in-the-core-gate' (Invoke-FixtureGate 'app-folder-manual-entry-missing-in-the-core-gate' $dir @('-Mode', 'core', '-Scope', $policyScope)) 'layers' @(
+        'app folder: the policy entry appFolder has no manual entry, so nothing names the tree''s folder that the scripts copy to manual\\')
+    Write-Text $policyFile $tree.Policy
+    $scope = Write-Scope $dir @("base $head", 'path third-party/**')
 
     # A file more in the folder: the gate names it as a third-party problem and fails layers.
     $more = Join-Path $folder 'texts\0000000000000000.txt'
