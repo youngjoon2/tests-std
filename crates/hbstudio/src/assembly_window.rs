@@ -454,16 +454,12 @@ impl Assembly {
     }
 
     /// An item was activated (49.7, 49.8): the settings item opens the settings window, the
-    /// message item marks its notice seen and shows the next one.
+    /// message item opens the notice list, which marks every notice seen (package UXR-FLOW).
     fn item_activated(&mut self, item: Item, cx: &mut Context<Self>) {
         match item {
             Item::Document => {}
             Item::Settings => self.open_settings_window(cx),
-            Item::Message => {
-                if self.notices.mark_shown_seen() {
-                    self.refresh_message(cx);
-                }
-            }
+            Item::Message => self.open_notice_list(cx),
         }
     }
 

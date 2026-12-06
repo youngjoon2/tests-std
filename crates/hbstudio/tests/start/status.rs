@@ -192,33 +192,66 @@ fn the_last_tab_closed_while_its_save_runs_empties_the_item_at_once(cx: &mut Tes
     scratch.finish();
 }
 
-/// Catches a message item that shows an older notice than the newest unseen one, does not
-/// count the others, or does not show the next one when it is pressed.
+/// Catches a message item that shows an older notice than the newest unseen one or does not
+/// count the others; and (package UXR-FLOW, `ux.md` 1 「알림 목록」) a press that does not open the
+/// notice list with every notice, newest first, that leaves the item showing notices the list
+/// showed, or a `보기: 알림 목록` that cannot open the list again once all were seen.
 #[gpui::test]
-fn pressing_the_message_item_marks_its_notice_seen_and_shows_the_next(cx: &mut TestAppContext) {
+fn pressing_the_message_item_opens_the_notice_list_and_marks_all_seen(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-message");
-    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'
+");
     let mut h = launch(cx, &scratch);
-    for name in ["가.hbt", "나.hbt"] {
+    for name in ["가.hbt", "나.hbt", "다.hbt"] {
         let path = scratch.project_path(name);
         h.update(|assembly, cx| assembly.open_document(&path, NavTarget::Start, cx));
         h.settle();
     }
     let notices = notices(&h);
-    assert_eq!(notices.len(), 2);
+    assert_eq!(notices.len(), 3);
     let line = h.status().message.unwrap();
     assert_eq!(line.kind, StatusKind::NoticeError);
-    assert_eq!(line.text, format!("{} 외 1건", notices[1].1));
+    assert_eq!(line.text, format!("{} 외 2건", notices[2].1));
     // The counts are in the tooltip too and are drawn uncut beside the text (FR-UXA-39).
-    assert_eq!(line.tooltip, format!("{} 외 1건", notices[1].1));
-    assert_eq!(line.tail.as_deref(), Some(" 외 1건"));
+    assert_eq!(line.tooltip, format!("{} 외 2건", notices[2].1));
+    assert_eq!(line.tail.as_deref(), Some(" 외 2건"));
 
     let mut main = h.main_window();
     press_item(&mut main, "hbstudio-status-message");
-    let line = h.status().message.unwrap();
-    assert_eq!(line.text, notices[0].1);
-    press_item(&mut main, "hbstudio-status-message");
-    assert_eq!(h.status().message, None);
+    let list = h.read(|assembly, _| assembly.notice_list()).expect("the list");
+    let shown: Vec<String> = main.update(|_, cx| {
+        list.read(cx)
+            .rows()
+            .iter()
+            .map(|row| row.text.to_string())
+            .collect()
+    });
+    assert_eq!(
+        shown,
+        vec![
+            notices[2].1.clone(),
+            notices[1].1.clone(),
+            notices[0].1.clone()
+        ]
+    );
+    assert_eq!(
+        main.update(|_, cx| list.read(cx).head_in(hbs_ui::UiLanguage::Korean)),
+        "알림 3건 · 기록 상한 100건"
+    );
+    assert_eq!(h.status().message, None, "every notice was seen");
+    main.key("escape");
+    assert_eq!(h.read(|assembly, _| assembly.notice_list()), None);
+    assert_eq!(overlay(&h), None);
+    // The command opens the list again with the same notices.
+    let shell = super::shell(&h);
+    let ran = main.update(|w, cx| {
+        shell.update(cx, |s, cx| s.run_command("hbstudio.view.notices", w, cx))
+    });
+    assert_eq!(ran, Ok(()));
+    h.settle();
+    main.draw();
+    let again = h.read(|assembly, _| assembly.notice_list()).expect("the list again");
+    assert_eq!(main.update(|_, cx| again.read(cx).rows().len()), 3);
     drop(main);
     drop(h);
     scratch.finish();

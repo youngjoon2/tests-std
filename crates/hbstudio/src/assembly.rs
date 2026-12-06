@@ -25,6 +25,8 @@ mod bench;
 mod commands;
 #[path = "assembly_finder.rs"]
 mod finder;
+#[path = "assembly_flow.rs"]
+mod flow;
 #[path = "assembly_keys.rs"]
 pub(crate) mod keys;
 #[path = "assembly_live_line.rs"]
@@ -320,6 +322,9 @@ pub struct Assembly {
     finder: FinderState,
     status: StatusFrame,
     notices: NoticeLog,
+    /// The notice list, the waiting and time signals, the taskbar flash and the first steps
+    /// (package UXR-FLOW).
+    flow: flow::Flow,
     /// The app's key catalog (contract change KEY-C).
     keys: keys::KeyCatalog,
     /// The registration of keys in force: what every place shows keys from.
@@ -602,6 +607,7 @@ impl Assembly {
             bench: Default::default(),
             status: StatusFrame::default(),
             notices: NoticeLog::new(),
+            flow: Default::default(),
             keys,
             registered,
             key_refusal: None,
@@ -933,13 +939,25 @@ impl Assembly {
         render: impl Fn(hbs_ui::UiLanguage) -> T,
         cx: &mut App,
     ) {
+        self.acting_notice(level, render, None, cx)
+    }
+
+    /// [`Self::translated_notice`] whose reason has a next action (package UXR-FLOW): the
+    /// notice list offers it beside the notice.
+    fn acting_notice<T: Into<SharedString>>(
+        &mut self,
+        level: NoticeLevel,
+        render: impl Fn(hbs_ui::UiLanguage) -> T,
+        action: Option<crate::NextAction>,
+        cx: &mut App,
+    ) {
         let strings = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
             .map(|lang| render(lang).into());
-        self.notices.push(Notice::localized(
-            level,
-            self.parts.look().language,
-            strings,
-        ));
+        let notice = Notice::localized(level, self.parts.look().language, strings);
+        self.notices.push(match action {
+            Some(action) => notice.with_action(action),
+            None => notice,
+        });
         self.refresh_message(cx);
     }
 

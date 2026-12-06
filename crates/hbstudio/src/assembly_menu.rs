@@ -18,6 +18,8 @@ pub(super) const SIM: &str = "hbstudio.run.simulation_setup";
 pub(super) const BENCH: &str = "hbstudio.run.bench_setup";
 pub(super) const KEYS: &str = "hbstudio.help.shortcuts";
 pub(super) const ABOUT: &str = "hbstudio.help.about";
+/// `보기: 알림 목록` (package UXR-FLOW): the notice list.
+pub(super) const NOTICES: &str = "hbstudio.view.notices";
 pub(super) const LEFT: &str = "hbstudio.area.left";
 pub(super) const RIGHT: &str = "hbstudio.area.right";
 pub(super) const BOTTOM: &str = "hbstudio.area.bottom";
@@ -166,6 +168,10 @@ pub const MENU: [MenuSection; 7] = [
             (
                 UiPhrase::new("Outline", "개요"),
                 MenuTarget::Command(crate::COMMAND_SHOW_OUTLINE),
+            ),
+            (
+                UiPhrase::new("Notices", "알림 목록"),
+                MenuTarget::Command(NOTICES),
             ),
             (
                 UiPhrase::new("Bench", "벤치"),
@@ -415,6 +421,10 @@ pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
             UiPhrase::new("View: Command palette", "보기: 명령 팔레트"),
         ),
         (
+            NOTICES,
+            UiPhrase::new("View: Notices", "보기: 알림 목록"),
+        ),
+        (
             KEYS,
             UiPhrase::new("Help: Keyboard shortcuts", "도움말: 키 목록"),
         ),
@@ -658,6 +668,7 @@ impl Assembly {
             }
             LEDGER_READ => self.refresh_bench_ledger(cx),
             ABOUT | KEYS => self.show_help(id, window, cx),
+            NOTICES => self.open_notice_list(cx),
             _ => return false,
         }
         true

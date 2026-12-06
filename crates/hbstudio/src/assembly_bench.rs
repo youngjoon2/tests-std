@@ -596,32 +596,47 @@ impl Assembly {
                 self.models.station.update(cx, |s, cx| s.start_session(cx))
             }
             SessionState::Ready => {
-                let dirty = self
+                let mut dirty: Vec<Arc<Path>> = self
                     .models
                     .documents
                     .read(cx)
                     .ids()
                     .into_iter()
                     .filter_map(|id| self.models.documents.read(cx).snapshot(id))
-                    .any(|d| {
+                    .filter(|d| {
                         // The bench's local layer is the bench's too (ADR 0057).
                         d.dirty
                             && std::iter::once(&files.bench)
                                 .chain(&files.bench_local)
                                 .chain(&files.profile_chain)
                                 .any(|i| Path::new(&i.path) == d.path.as_ref())
-                    });
-                if dirty {
+                    })
+                    .map(|d| d.path.clone())
+                    .collect();
+                if !dirty.is_empty() {
+                    // The words name the files (package UXR-FLOW, review U3), and the next
+                    // action opens the first one's tab, where the person saves it.
+                    dirty.sort();
+                    let names = dirty
+                        .iter()
+                        .map(|path| crate::next_action::file_name(path))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let first = dirty[0].clone();
                     self.bench.inspection = None;
-                    self.inspection_failed(
+                    let render = move |lang: hbs_ui::UiLanguage| {
+                        hbs_ui::ui_format!(lang, "Unsaved · {names}", "저장 안 됨 · {names}")
+                    };
+                    let reason = super::operate::render(&render);
+                    self.acting_notice(
                         NoticeLevel::Warning,
-                        |lang| {
-                            lang.label(
-                                "Unsaved · Bench or DUT profile",
-                                "저장 안 됨 · 벤치 또는 DUT 프로필",
-                            )
-                            .to_owned()
-                        },
+                        render,
+                        Some(crate::NextAction::OpenFile(first)),
+                        cx,
+                    );
+                    self.operate_bench_failed(
+                        super::operate::BenchPress::Inspection,
+                        reason,
                         cx,
                     );
                     return;
