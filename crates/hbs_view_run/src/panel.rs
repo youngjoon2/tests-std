@@ -1016,6 +1016,16 @@ impl Render for RunTools {
         self.panel.update(cx, |v, cx| v.toolbar(cx))
     }
 }
+/// Why an action of the panel (its stop, its rerun, a debug control) cannot run now, as its
+/// button says it in `lang`: `쓸 수 없음(이유)`, `찾는 중` while the state is not known, `None`
+/// while it can run. The panel's More menu says the same (package UXR-VIS fix 1).
+pub fn action_reason(
+    lang: hbs_ui::UiLanguage,
+    state: Option<&ActionState>,
+) -> Option<SharedString> {
+    reason(lang, state)
+}
+
 pub(crate) fn reason(
     lang: hbs_ui::UiLanguage,
     state: Option<&ActionState>,

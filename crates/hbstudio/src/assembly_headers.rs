@@ -2,16 +2,40 @@
 use super::{Assembly, WindowParts, panel_tools};
 use gpui::{App, WeakEntity};
 use hbs_shell::{PanelHeader, PanelMenuItem};
-use hbs_ui::{UiPhrase, menu::MenuEntry};
+use hbs_ui::{UiLanguage, UiPhrase, menu::MenuEntry};
 
 fn item(label: UiPhrase) -> MenuEntry {
     MenuEntry::new(label.korean).with_english(Some(label.english.into()))
 }
 
+/// The entry, off with its reason in the words of the title menu and the panel's buttons
+/// (`쓸 수 없음(이유)`, `ux.md` 1: the menus and the palette use the command's availability and
+/// reason) while `reason` is given.
 fn available(entry: MenuEntry, reason: Option<UiPhrase>) -> Option<MenuEntry> {
     match reason {
-        Some(reason) => entry.disabled_in(reason.english, reason.korean).ok(),
+        Some(reason) => {
+            let [english, korean] = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Unavailable ({})",
+                    "쓸 수 없음({})",
+                    reason.text(lang)
+                )
+            });
+            entry.disabled_in(english, korean).ok()
+        }
         None => Some(entry),
+    }
+}
+
+/// A run action's entry, off with the words its header button shows (package UXR-VIS fix 1):
+/// the panel draws its actions' states in the window's language, so both halves are those words.
+fn run_action(entry: MenuEntry, state: Option<&hbs_view_run::ActionState>) -> Option<MenuEntry> {
+    let reasons = [UiLanguage::English, UiLanguage::Korean]
+        .map(|lang| hbs_view_run::action_reason(lang, state));
+    match reasons {
+        [Some(english), Some(korean)] => entry.disabled_in(english, korean).ok(),
+        _ => Some(entry),
     }
 }
 
@@ -22,19 +46,26 @@ pub(super) fn run(parts: &WindowParts, cx: &mut App) -> PanelHeader {
     };
     header.more(move |cx| {
         let frame = panel.read(cx).frame();
-        // The header's Stop and Rerun last, as the Run menu runs them (review L11).
+        // The header's Stop and Rerun last, as the Run menu runs them (review L11), off with the
+        // reason their buttons give while they cannot run (fix 1).
         let mut items: Vec<PanelMenuItem> = [
-            (UiPhrase::new("Stop", "정지"), hbs_shell::RUN_STOP),
+            (
+                UiPhrase::new("Stop", "정지"),
+                hbs_shell::RUN_STOP,
+                frame.stop.as_ref(),
+            ),
             (
                 UiPhrase::new("Rerun last", "마지막 실행 다시"),
                 hbs_shell::RUN_RERUN,
+                frame.rerun.as_ref(),
             ),
         ]
         .into_iter()
-        .map(|(label, id)| {
-            PanelMenuItem::new(item(label), move |_, window, cx| {
+        .filter_map(|(label, id, state)| {
+            let entry = run_action(item(label), state)?;
+            Some(PanelMenuItem::new(entry, move |_, window, cx| {
                 window.dispatch_action(Box::new(hbs_shell::RunCommand { id: id.into() }), cx)
-            })
+            }))
         })
         .collect();
         let reason = (frame.phase != Some(hbs_runs::Phase::Ended))
