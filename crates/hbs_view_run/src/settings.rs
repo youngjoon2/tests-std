@@ -358,7 +358,7 @@ fn no(title: &str, reason: &str) -> ScopeChoice {
 /// of one file: its `id` when it has one, else its title (decision D-16). The engine selects a
 /// test whose title or `id` is the name, so a name that is also another test's title or `id`
 /// would run that test too: it is refused with the reason, and no first match is taken.
-fn one_test(
+pub(crate) fn one_test(
     lang: hbs_ui::UiLanguage,
     tests: &[(Arc<str>, hbs_workspace::TestKey)],
     key: &hbs_workspace::TestKey,
@@ -391,6 +391,30 @@ struct Computed {
     images: ImageNames,
     /// The project's run suite files (ADR 0058), each with what the scan read of it.
     suites: Arc<[SuiteChoice]>,
+}
+/// The scope that runs exactly the test `key` of the test file `path` (package UXR-TEST: a
+/// test row, a run marker or the test at the cursor), from the project's test index of that file's
+/// saved bytes (`ux.md` 2.1.3: the index is what a run reads). `Err` with the reason in `lang`
+/// when the index does not hold the file's tests or the name would also select another test.
+pub(crate) fn test_scope(
+    lang: hbs_ui::UiLanguage,
+    project: &ProjectState,
+    path: &Path,
+    key: &hbs_workspace::TestKey,
+) -> Result<RunScope, String> {
+    let Some(FileIndex::Tests(tests)) = index_of(project, path) else {
+        return Err(lang.label("Searching", "찾는 중").into());
+    };
+    let named: Vec<(Arc<str>, hbs_workspace::TestKey)> = tests
+        .iter()
+        .map(|test| (test.title.clone(), test.key.clone()))
+        .collect();
+    if !named.iter().any(|(_, named)| named == key) {
+        return Err(lang
+            .label("no such test in the file", "파일에 없는 테스트")
+            .into());
+    }
+    one_test(lang, &named, key).map(RunScope::Test)
 }
 /// The entry of the project's test index of `path`.
 fn index_of<'p>(project: &'p ProjectState, path: &Path) -> Option<&'p FileIndex> {
@@ -824,6 +848,9 @@ pub struct RunSettingsView {
     document: Option<DocumentId>,
     frame: RunSettingsFrame,
     choices: Rc<Choices>,
+    /// The test a direct start's choice gave ([`RunSettingsView::preset`]), chosen once the
+    /// choices are computed.
+    preset_test: Option<RunScope>,
     generation: u64,
     /// The declared images of the first chosen profile as last read, with that profile, the
     /// project's state and the window's language they were read in (`fix.md` F5; the reason
@@ -986,6 +1013,7 @@ pub fn create_run_settings(
                 profiles_set_by_suite: false,
             },
             choices: Rc::default(),
+            preset_test: None,
             generation: 0,
             images: None,
             message: None,
@@ -1136,6 +1164,31 @@ impl RunSettingsView {
                     .any(|c| c.scope.is_some() && c.scope == this.frame.scope)
                 {
                     this.frame.scope = scopes.iter().find_map(|c| c.scope.clone());
+                }
+                // A direct start's test (package UXR-TEST), once these choices are of its files.
+                if let Some(wanted) = this.preset_test.take() {
+                    if scopes.iter().any(|c| {
+                        c.scope.as_ref() == Some(&wanted) && c.availability == ActionState::Enabled
+                    }) {
+                        if let Some(doc) = this.document {
+                            this.services.documents.update(cx, |docs, cx| {
+                                docs.select_debug_scope(doc, launch::debug_selection(&wanted), cx)
+                            });
+                        }
+                        this.frame.scope = Some(wanted);
+                    } else {
+                        let name = match &wanted {
+                            RunScope::Test(name) => name.clone(),
+                            _ => Arc::from(""),
+                        };
+                        this.say(Some(crate::words(|lang| {
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Scope unavailable · {name}",
+                                "고를 수 없는 범위 · {name}"
+                            )
+                        })));
+                    }
                 }
                 // A run suite's entries are the run's files, each whole (ADR 0058): what the
                 // scan read of the suite now. A suite the scan no longer reads keeps its choice
@@ -1444,6 +1497,32 @@ impl RunSettingsView {
                 .snapshot(id)
                 .is_some_and(|d| d.path.as_ref() == path && d.dirty)
         })
+    }
+    /// Fills the window with a direct start's choice (package UXR-TEST; `ux.md` 7 「직행 시작」:
+    /// a bench target or unsaved inputs open this window with the start's choice): `files` are
+    /// the run's test files and `test` the one test of a test row, a run marker or the cursor.
+    /// The test is chosen once the window's choices are computed for those files; a test that
+    /// cannot be chosen then leaves the window's own scope with the reason in its message line.
+    /// Nothing starts: the person's [시작] there does.
+    pub fn preset(
+        &mut self,
+        files: Vec<Arc<Path>>,
+        test: Option<hbs_workspace::TestKey>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut chosen: Vec<Arc<Path>> = Vec::new();
+        for file in files {
+            if !chosen.contains(&file) {
+                chosen.push(file);
+            }
+        }
+        self.frame.chosen_files = chosen.into();
+        self.preset_test = test.map(|key| match &key {
+            hbs_workspace::TestKey::Id(name) | hbs_workspace::TestKey::Title(name) => {
+                RunScope::Test(name.clone())
+            }
+        });
+        self.refresh(cx);
     }
     pub fn select_scope(
         &mut self,

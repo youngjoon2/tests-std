@@ -13,7 +13,7 @@ use hbs_station::{Known, PackAction, PackOperation as Op, PackReport, Station};
 use hbs_ui::{
     Button, InputTextStyle, TextInput, TextInputEvent, TruncatedLabel, UiAppearance,
     icons::Icon,
-    list::{ListSelection, VirtualList},
+    list::{ListMenuChosen, ListMenuRequested, ListSelection, VirtualList},
 };
 use hbs_workspace::{ProjectFileState, Registries, RegistryEvent, RegistryState};
 pub use manager::PackConfirmation;
@@ -438,6 +438,22 @@ impl PacksPanel {
         cx: &mut Context<Self>,
     ) {
         self.controls = Some(manager::Controls::new(&self.look, self.tab + 1, w, cx));
+        // A pack row's context menu (package UXR-TEST, `ux.md` 2.1.3): the actions of the
+        // pack's detail head and More menu, each through its own confirmation.
+        self.list.update(cx, |list, cx| list.allow_menu(cx));
+        self.subscriptions.push(cx.subscribe_in(
+            &self.list,
+            w,
+            |v, list, _: &ListMenuRequested, w, cx| {
+                let entries = v.row_menu(cx);
+                list.update(cx, |list, cx| list.open_menu(entries, w, cx));
+            },
+        ));
+        self.subscriptions.push(
+            cx.subscribe(&self.list, |v, _, chosen: &ListMenuChosen, cx| {
+                v.row_menu_chosen(chosen.entry, cx)
+            }),
+        );
         self.station = Some(station.clone());
         self.registries = Some(reg.clone());
         self.subscriptions.push(cx.subscribe_in(

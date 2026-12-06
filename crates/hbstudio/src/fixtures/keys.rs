@@ -156,10 +156,7 @@ pub const FREE: [&str; 118] = [
 /// The commands of 12.5 that the wave's later packages register (groups B, C, E: `ux.md` 7.1
 /// 「물결 2의 기본 묶음」): the catalog declares them and their keys are bound, and until their
 /// package registers them the palette has no row of them and their keys run nothing.
-pub const NOT_YET_REGISTERED: [&str; 20] = [
-    "hbstudio.run.test_at_cursor",
-    "hbstudio.debug.test_at_cursor",
-    "hbstudio.run.rerun_failed",
+pub const NOT_YET_REGISTERED: [&str; 17] = [
     "hbstudio.area.maximize",
     "hbstudio.panel.move_left",
     "hbstudio.panel.move_right",

@@ -3369,3 +3369,13 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 - **열기 창(ADR 0070 B.5, `ux.md` 13.2).** 모듈 `path_window`가 앱의 모든 시스템 열기 창을 짓는다: `open_one(lang, PathChoice) -> gpui::PathPromptOptions`(하나만 고른다)와 `PathChoice::{File, Folder}`. `prompt`는 창 언어의 확인 단추 글 `파일 선택` / `Select file`, `폴더 선택` / `Select folder`(`PathChoice::words`)이고 비지 않는다. 앱의 제품 코드는 `PathPromptOptions`를 따로 짓지 않는다(시험: `hbs_cli`의 `tests/language_sources/`의 `every_open_window_is_made_by_the_kit`, `src/path_window.rs`의 `each_choice_gives_its_short_words_in_the_window_language`).
 - **거절의 글.** 키트의 거절 글(편집기, 입력, 확인 창, 고르기 목록, 표, 탭, 트리)의 한국어는 명사형이다(`ux.md` 13.3. 전에는 `…없습니다`, `…않았습니다` 같은 합쇼체). 콤보 상자의 원인은 `ComboBoxCandidateErrorKind::message_in(lang)`, 키 바꾸기의 거절은 `KeymapReplaceError::text_in(lang)`이고 둘 다 짝이다. `Display`는 영어 반쪽이다.
 - 표의 `RowOutOfRange`는 `Row {row} is outside the row count {count}` / `행 번호 {row}: 행 {count}개의 밖에 있음`(1에서 `1 rows`가 되지 않는다), `TabIndexError`의 `Display`는 `tab index {} is outside the tab count {}`다.
+
+## 꾸러미 UXR-TEST: 트리 행의 상태·단추·문맥 메뉴, 문맥 메뉴, 실행 표지 (계약 변경 UXR-C2, ADR 0071의 결정 2·6)
+
+- **트리 행 끝의 상태.** `TreeSource::row_status(index) -> Option<TreeRowStatus>`(아이콘, 색 토큰, 글, 툴팁). 행의 맨 끝에 서고 잘리지 않는다(이름이 줄어든다). 기본은 없음.
+- **트리 행의 단추.** `TreeSource::row_buttons(index) -> bool`이 참인 행은 포인터가 올라갔거나 고른 행일 때 `Tree::set_row_buttons(Vec<TreeRowButton>)`가 준 아이콘 단추를 끝에 그린다. 쓸 수 없는 단추는 흐리게 그리고 툴팁이 이유다. 누르면 `TreeRowButtonPressed { id, button }`(쓸 수 있을 때만).
+- **트리 행의 문맥 메뉴.** `Tree::allow_menu` 뒤에 오른쪽 단추(그 행을 고른다), `Shift+F10`, 메뉴 키가 `TreeMenuRequested { id }`를 낸다. 주인이 `Tree::open_menu(entries)`로 답하면 누른 자리(키면 그 행 아래)에 키트 메뉴가 뜨고, 고른 항목은 `TreeMenuChosen { id, index }`다. 꺼진 항목은 이유와 함께 서고 고를 수 없다. 메뉴가 닫히면 포커스는 트리로 돌아간다. 그린 것의 기록은 `Tree::row_extras()`(`TreeRowExtras`), `menu_open`, `menu_entries`. 셋 다 따로 된 사건이라 `TreeEvent`를 다 맞추는 주인은 바뀌지 않는다.
+- **메뉴의 문맥 꼴.** `Menu::context(appearance, owner_focus)`는 단추 없는 메뉴다. `Menu::open_at(point, entries)`가 그 자리 아래에 연다. 항목, 키, 바깥 누르기, `MenuSelected`는 키트 메뉴 그대로다.
+- **실행 표지.** `DocumentEditor::set_run_marks(generation, rows)`: 주인이 준 `test` 줄의 행에 gutter의 제 칸(첫 칸, 중단점 칸 앞)에 표지 `▷`(U+25B7, `success` 토큰)를 그린다. 글을 고치면 중단점처럼 옮겨지고, 표지가 있으면 gutter가 한 칸 넓어진다. 표지 칸을 누르면 `RunMarkerPressed { generation, row, menu: false }`, 오른쪽 단추는 `menu: true`(글의 문맥 메뉴가 아니다). `press_run_marker`가 같은 사건을 낸다. 툴팁 자리는 없다.
+- **목록 행의 문맥 메뉴.** `VirtualList::allow_menu`, `ListMenuRequested { index }`, `VirtualList::open_menu(entries)`, `ListMenuChosen { index, entry }`, `VirtualList::menu(cx)`: 트리와 같은 규칙이다(오른쪽 단추는 그 행을 고르고, `Shift+F10`과 메뉴 키는 고른 행).
+- 시험: `tests/tree/uxr_test.rs`.

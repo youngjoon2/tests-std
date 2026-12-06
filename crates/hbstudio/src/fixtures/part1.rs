@@ -100,6 +100,7 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
                     "디버그 없이 실행",
                     Command("hbstudio.run.start_without_debugging"),
                 ),
+                ("커서의 테스트 실행", Command("hbstudio.run.test_at_cursor")),
                 ("실행 시작…", Command("shell.run.start")),
                 (
                     "시뮬레이션 실행 시작…",
@@ -107,6 +108,10 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
                 ),
                 ("벤치 실행 시작…", Command("hbstudio.run.bench_setup")),
                 ("마지막 실행 다시", Command("shell.run.rerun")),
+                (
+                    "실패한 것만 다시 실행",
+                    Command("hbstudio.run.rerun_failed"),
+                ),
                 ("정지", Command("shell.run.stop")),
                 ("결과 보기", Command("hbstudio.show.results")),
                 ("다음 실패", Command("hbstudio.results.next_failure")),
@@ -118,6 +123,10 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
             "디버그",
             &[
                 ("디버그 시작", Command("hbstudio.debug.start")),
+                (
+                    "커서의 테스트 디버그",
+                    Command("hbstudio.debug.test_at_cursor"),
+                ),
                 ("계획 재생", Command("hbstudio.debug.plan_replay")),
                 ("계속", Command("shell.debug.continue")),
                 ("일시 정지", Command("shell.debug.pause")),

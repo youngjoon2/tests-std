@@ -360,8 +360,28 @@ fn an_empty_query_lists_the_registered_commands_and_then_the_shells_in_order() {
     assert!(seen >= 2);
 }
 
+/// The grade and the scalar of the first match of a contiguous match of `query` in `title`
+/// (both lowercase), as `ux.md` 2.1.2 「팔레트 순서」 words them: a head (0), a word head after a
+/// blank or `:` (1), a part (2). `None` without a contiguous match.
+fn contiguous_grade(title: &str, query: &str) -> Option<(u8, usize)> {
+    let scalars: Vec<char> = title.chars().collect();
+    let wanted: Vec<char> = query.chars().collect();
+    let at = |i: usize| scalars.get(i..i + wanted.len()) == Some(&wanted[..]);
+    if at(0) {
+        return Some((0, 0));
+    }
+    let starts: Vec<usize> = (0..scalars.len()).filter(|i| at(*i)).collect();
+    if let Some(i) = starts
+        .iter()
+        .find(|i| **i > 0 && matches!(scalars[**i - 1], ' ' | ':'))
+    {
+        return Some((1, *i));
+    }
+    starts.first().map(|i| (2, *i))
+}
+
 #[test]
-fn a_query_lists_contiguous_matches_or_scattered_matches_in_registration_order() {
+fn a_query_lists_contiguous_matches_by_grade_or_scattered_matches_in_registration_order() {
     for case in palette_cases()
         .into_iter()
         .filter(|case| !case.query.is_empty())
@@ -369,11 +389,16 @@ fn a_query_lists_contiguous_matches_or_scattered_matches_in_registration_order()
         let mut all: Vec<_> = case.registered.iter().map(|(id, _)| *id).collect();
         all.extend(shell_ids());
         let query = case.query.to_lowercase();
-        let mut expected: Vec<_> = all
+        let mut graded: Vec<_> = all
             .iter()
-            .copied()
-            .filter(|id| title_of(&case, id).to_lowercase().contains(&query))
+            .enumerate()
+            .filter_map(|(order, id)| {
+                let (grade, start) = contiguous_grade(&title_of(&case, id).to_lowercase(), &query)?;
+                Some(((grade, start, order), *id))
+            })
             .collect();
+        graded.sort();
+        let mut expected: Vec<_> = graded.into_iter().map(|(_, id)| id).collect();
         if expected.is_empty() {
             expected.extend(
                 all.into_iter()

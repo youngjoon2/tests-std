@@ -33,6 +33,8 @@ pub(crate) mod flow;
 pub(crate) mod keys;
 #[path = "assembly_live_line.rs"]
 mod live_line;
+#[path = "assembly_marks.rs"]
+mod marks;
 #[path = "assembly_menu.rs"]
 pub(crate) mod menu;
 #[path = "assembly_menu_help.rs"]
@@ -45,6 +47,8 @@ mod operate;
 mod quit;
 #[path = "assembly_register.rs"]
 mod register;
+#[path = "assembly_rerun_failed.rs"]
+mod rerun_failed;
 #[path = "assembly_run.rs"]
 mod run;
 #[path = "assembly_selection.rs"]

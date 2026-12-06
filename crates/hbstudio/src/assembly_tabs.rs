@@ -745,7 +745,16 @@ impl Assembly {
                             this.schedule_author(id, e.0, cx)
                         },
                     ),
+                    // The run markers of the `test` lines (package UXR-TEST).
+                    cx.subscribe(
+                        &view,
+                        move |this, _, e: &hbs_view_source::RunMarkerAction, cx| {
+                            this.marker_action(id, e, cx)
+                        },
+                    ),
                 ];
+                let judge = self.marker_judge(id);
+                view.update(cx, |view, _| view.set_marker_judge(judge));
                 subscriptions.extend(form_events);
                 if let Some(view) = &steps {
                     subscriptions.push(cx.subscribe(

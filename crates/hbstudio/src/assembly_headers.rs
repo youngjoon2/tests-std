@@ -105,11 +105,17 @@ pub(super) fn results(
     host: WeakEntity<Assembly>,
     cx: &mut App,
 ) -> PanelHeader {
+    // `실패한 것만 다시 실행` (package UXR-TEST, `ux.md` 7): judged by the shell when the menu
+    // opens, off with the command's reason.
     let header = panel_tools(
         &parts.results,
         hbs_view_results::ResultsView::header_tools,
         cx,
-    );
+    )
+    .more_commands(&[(
+        UiPhrase::new("Rerun failed tests", "실패한 것만 다시 실행"),
+        super::super::rerun_failed::RERUN_FAILED,
+    )]);
     let Some(panel) = parts.results.borrow().clone() else {
         return header;
     };

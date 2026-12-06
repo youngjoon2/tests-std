@@ -6,7 +6,7 @@ use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
     Subscription, Window, div, prelude::*,
 };
-use hbs_runs::{AcceptedStops, FrameKind, Known, Phase, RunsEvent, RunsSnapshot};
+use hbs_runs::{AcceptedStops, FrameKind, Known, Phase, RunScope, RunsEvent, RunsSnapshot};
 use hbs_station::{SessionState, StationEvent};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon};
 use hbs_workspace::scenario_file::RegistrySnapshot;
@@ -501,6 +501,7 @@ impl RunPanel {
     pub fn start_direct(
         &mut self,
         file: Arc<std::path::Path>,
+        test: Option<hbs_workspace::TestKey>,
         debug: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
@@ -510,7 +511,7 @@ impl RunPanel {
             })));
         }
         self.launch
-            .update(cx, |l, cx| l.start_direct(file, debug, cx))
+            .update(cx, |l, cx| l.start_direct(file, test, debug, cx))
     }
     /// The keys [`Self::set_shown_keys`] gave: `[stop, rerun]`.
     pub fn shown_keys(&self) -> &[Option<SharedString>; 2] {
@@ -927,6 +928,33 @@ impl RunPanel {
         })?;
         let choices = self.snapshot.last_choices.clone();
         self.launch.update(cx, |l, cx| l.rerun(last, &choices, cx))
+    }
+    /// Why [마지막 실행 다시] cannot run now, in both languages, as its button says it; `None`
+    /// while it can (package UXR-TEST: `실행: 실패한 것만 다시 실행` gives the same reason).
+    pub fn rerun_reason(&self) -> Option<&hbs_schema::language::LocalizedText> {
+        match self.frame.rerun {
+            Some(ActionState::Enabled) => None,
+            _ => self.off_reasons[1].as_ref(),
+        }
+    }
+    /// `실행: 실패한 것만 다시 실행` (package UXR-TEST, `ux.md` 7): the last run again, its files,
+    /// DUT profile, target and choices, with only the tests `names` select (the host found them
+    /// in the last run's record). The rerun's own path: the same judgment as [마지막 실행 다시]
+    /// and, on the bench, the same confirmation before any start request.
+    pub fn rerun_failed(
+        &mut self,
+        names: Arc<[Arc<str>]>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        available(self.frame.rerun.as_ref(), self.off_reasons[1].as_ref())?;
+        let mut last = self.snapshot.last.as_deref().cloned().ok_or_else(|| {
+            error(crate::words(|lang| {
+                lang.label("no previous run", "마지막 실행 없음")
+            }))
+        })?;
+        last.scope = RunScope::Tests(names);
+        let choices = self.snapshot.last_choices.clone();
+        self.launch.update(cx, |l, cx| l.rerun(&last, &choices, cx))
     }
     /// The person's answer to the bench rerun confirmation the panel asked for
     /// ([`RunPanelEvent::BenchRerun`]; judgment J133, `hbs_view_run.md` KEY-C 2): `start` false

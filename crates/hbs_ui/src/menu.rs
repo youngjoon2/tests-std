@@ -151,6 +151,8 @@ pub struct Menu {
     built: usize,
     rendered: Range<usize>,
     popup_size: Option<gpui::Size<Pixels>>,
+    /// A context menu ([`Menu::context`]): no trigger is drawn and the owner opens it at a place.
+    context: bool,
 }
 
 /// Requests fresh command state when a heading is opened with either pointer or keyboard.
@@ -333,7 +335,46 @@ impl Menu {
             built: 0,
             rendered: 0..0,
             popup_size: None,
+            context: false,
         }
+    }
+
+    /// A menu without a trigger that its owner opens at a place with [`Menu::open_at`]: the
+    /// context menu of a row (`ux.md` 2.1.3 「행의 동작과 문맥 메뉴」, package UXR-TEST). The
+    /// owner draws the menu's element among its own (it takes no space); closing the menu gives
+    /// the focus back to `owner`. Its entries, keys, outside press and [`MenuSelected`] are the
+    /// kit menu's.
+    pub fn context(
+        appearance: Entity<UiAppearance>,
+        owner: FocusHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut menu = Self::new("", Vec::new(), appearance, 0, cx);
+        menu.trigger_focus = owner;
+        menu.context = true;
+        menu
+    }
+
+    /// Opens a context menu ([`Menu::context`]) with `entries` below the point `at` of the
+    /// window, with the keyboard cursor on its first entry it can run when the last input was a
+    /// key. A menu with a trigger opens with [`Menu::toggle`] instead.
+    pub fn open_at(
+        &mut self,
+        at: gpui::Point<Pixels>,
+        entries: Vec<MenuEntry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.submenu = None;
+        self.replace_entries(entries, cx);
+        self.trigger_bounds
+            .set(Some(Bounds::new(at, gpui::size(px(0.), px(0.)))));
+        self.select_group(0, window, cx);
+    }
+
+    /// Whether this is a context menu without a trigger ([`Menu::context`]).
+    pub fn is_context(&self) -> bool {
+        self.context
     }
 
     /// Starts each title-bar group at the given top-level entry index.
@@ -769,38 +810,50 @@ impl Render for Menu {
                 menu.update(cx, |menu, cx| menu.toggle(window, cx));
             }
         });
-        let mut root = div()
-            .id("menu")
-            .debug_selector(|| "menu".into())
-            .self_start()
-            .relative()
-            .flex()
-            .flex_col()
-            .when(self.trigger_icon.is_some(), |trigger| {
-                trigger.w(px(metrics.button_height()))
-            })
-            .h(px(metrics.button_height()))
-            .flex_shrink_0()
-            .child(
-                canvas(
-                    move |rect, window, _| {
-                        let changed = bounds.get() != Some(rect);
-                        bounds.set(Some(rect));
-                        if changed && open {
-                            let menu = bounds_changed.clone();
-                            window.on_next_frame(move |_, cx| {
-                                if let Some(menu) = menu.upgrade() {
-                                    menu.update(cx, |_, cx| cx.notify());
-                                }
-                            });
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
+        let mut root = if self.context {
+            // A context menu draws no trigger and takes no space: only its popup, below the
+            // point its owner opened it at.
+            div()
+                .id("menu")
+                .debug_selector(|| "context-menu".into())
                 .absolute()
-                .size_full(),
-            )
-            .child(trigger);
+                .top_0()
+                .left_0()
+                .size(px(0.))
+        } else {
+            div()
+                .id("menu")
+                .debug_selector(|| "menu".into())
+                .self_start()
+                .relative()
+                .flex()
+                .flex_col()
+                .when(self.trigger_icon.is_some(), |trigger| {
+                    trigger.w(px(metrics.button_height()))
+                })
+                .h(px(metrics.button_height()))
+                .flex_shrink_0()
+                .child(
+                    canvas(
+                        move |rect, window, _| {
+                            let changed = bounds.get() != Some(rect);
+                            bounds.set(Some(rect));
+                            if changed && open {
+                                let menu = bounds_changed.clone();
+                                window.on_next_frame(move |_, cx| {
+                                    if let Some(menu) = menu.upgrade() {
+                                        menu.update(cx, |_, cx| cx.notify());
+                                    }
+                                });
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+                .child(trigger)
+        };
         if !self.groups.is_empty() {
             root = div()
                 .id("menu-bar")

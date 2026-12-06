@@ -618,3 +618,79 @@ fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut T
     assert_eq!(notices.borrow().as_slice(), [said]);
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }
+
+/// Package UXR-TEST (`ux.md` 2.1.3 「행의 동작과 문맥 메뉴」, ACC-7.38): a history row's context
+/// menu lists the record's choice, the three exports and the deletion, each off with the reason
+/// its button gives; without a record shown the exports are off, with one they are on, and its
+/// deletion item does what the button does (the same question or the same refusal) and deletes
+/// nothing by itself.
+/// Catches a menu item on while its button is off, an item with another action than its button,
+/// and a deletion from the menu that skips the confirmation.
+#[gpui::test]
+fn a_history_rows_menu_holds_the_records_actions_with_their_buttons_reasons(
+    cx: &mut TestAppContext,
+) {
+    let root = hbs_testkit::scratch_dir("results-history-menu");
+    let pass = run_folder(
+        &root,
+        "20260101T000000Z-00000009",
+        include_str!("../../../../fixtures/s1/runs/pass.run.jsonl"),
+        &[],
+    );
+    let (mut v, view, services) = crate::support::open(cx);
+    let labels = |v: &mut VisualTestContext| {
+        v.update(|_, cx| {
+            view.read(cx)
+                .history_menu_labels()
+                .into_iter()
+                .map(|(label, off)| (label.to_string(), off.map(|o| o.to_string())))
+                .collect::<Vec<_>>()
+        })
+    };
+    let before = labels(&mut v);
+    assert_eq!(before.len(), 5);
+    assert_eq!(before[0], ("기록 고르기".to_owned(), None));
+    for (row, action) in before[1..4].iter().zip([
+        RecordAction::ExportJunit,
+        RecordAction::ExportCsv,
+        RecordAction::ExportLines,
+    ]) {
+        let button = reason(&mut v, &view, action)
+            .map(|r| format!("쓸 수 없음({r})"))
+            .unwrap_or_else(|| panic!("{action:?} is off without a record"));
+        assert_eq!(row.1.as_deref(), Some(button.as_str()), "{action:?}");
+    }
+    // The history lists the record: its deletion is the history's (`Runs::select_removal`).
+    v.update(|_, cx| {
+        services
+            .runs()
+            .update(cx, |r, cx| r.read_history(&root, cx))
+    })
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    v.run_until_parked();
+    open_record(&mut v, &services, &pass);
+    let after = labels(&mut v);
+    assert!(
+        after[1..4].iter().all(|(_, off)| off.is_none()),
+        "{after:?}"
+    );
+    let removal = reason(&mut v, &view, RecordAction::Remove).map(|r| format!("쓸 수 없음({r})"));
+    assert_eq!(after[4].1, removal, "{after:?}");
+    // The menu's deletion is the button's: the same question or the same refusal, and nothing
+    // deleted by itself.
+    let (asked, _watch) = prompts(&mut v, &view);
+    v.update(|_, cx| view.update(cx, |r, cx| r.history_menu_chosen(4, cx)));
+    v.run_until_parked();
+    draw(&mut v);
+    let by_menu = (asked.borrow().len(), message(&mut v, &view));
+    asked.borrow_mut().clear();
+    if by_menu.0 == 0 {
+        let _ = perform(&mut v, &view, RecordAction::Remove);
+        v.run_until_parked();
+        draw(&mut v);
+        let by_button = (asked.borrow().len(), message(&mut v, &view));
+        assert_eq!(by_menu, by_button);
+    }
+    assert!(pass.exists(), "nothing deleted before the answer");
+    fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
+}

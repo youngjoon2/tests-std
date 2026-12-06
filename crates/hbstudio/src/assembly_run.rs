@@ -33,6 +33,8 @@ pub(super) struct Runtime {
     /// run's engine session and id, and the roles with their types (`None`: no plan of the run's
     /// own bytes was open).
     pub(super) monitor_roles: Option<super::stage5::KnownRoles>,
+    /// What the explorer's last verdicts were judged from (package UXR-TEST).
+    pub(super) marks: super::marks::MarksState,
 }
 impl Assembly {
     pub(super) fn register_run_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {

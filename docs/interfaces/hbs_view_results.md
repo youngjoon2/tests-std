@@ -259,3 +259,8 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - **이력 행.** 행의 글은 `{YYYY-MM-DD} {hh:mm} UTC · {테스트 파일} · {원천} · {DUT}`다(`ux.md` 7절). 날짜와 시·분은 머리의 `YYYYMMDDThhmmssZ`에서 읽고, 그 꼴이 아닌 시각은 쓰인 그대로 보인다(다른 시각을 짓지 않는다). 테스트 파일은 머리의 첫 테스트 입력의 파일 이름이고, 테스트 입력이 더 있으면 `외 {n}개` / `and {n} more`가 붙는다. 실행 묶음이면 묶음 파일의 이름이다. 머리가 없으면 `테스트 파일 알 수 없음` / `Unknown test file`이다. 툴팁은 그대로다.
 - **실패 훑기.** `RecordAction::NextFailure`·`PreviousFailure`는 [실패만 보기]가 남기는 다음(이전) 행을 고르고, 그 행에서 Enter와 같이 그 줄로 간다: 그 줄이 지금 문서에 `같음`이나 `옮겨짐`이면 원문의 그 줄, 그 밖에는 행만 고르고 알림이 그 낱말을 말한다. 끝에서 멈춘다(`다음 실패 없음`). 조립은 키(`Alt+F8`, `Shift+Alt+F8`)가 포커스와 상관없이 돌게 하고, 결과 패널을 앞으로 낸다(포커스는 그대로).
 - 남은 것: 좁은 폭에서 파일 이름과 DUT 이름부터 줄이는 행의 꼴(지금은 행 끝부터 줄어든다), 판정 행의 한 줄 뜻과 기대·관측 칸은 이 꾸러미에서 짓지 않았다(보고의 「계약과 다른 점, 남은 것」).
+
+## 꾸러미 UXR-TEST: 결과로 가기 (계약 변경 UXR-C2, ADR 0071의 결정 2)
+
+- `ResultsView::reveal(folder, test, cx)`: 그 기록을 이력에서 고르고(이력에 없으면 읽고), 행을 지은 뒤 제목이 `test`인 테스트 행(단계 경로가 테스트로 끝나는 행)을 펼치고 고른다. 이미 그 기록을 보이면 곧 고른다. 포커스는 부르는 쪽이 옮긴다. 탐색의 테스트 행과 `test` 줄 표지의 `결과로 가기`가 쓴다.
+- **이력 행의 문맥 메뉴**(`ux.md` 2.1.3 [출발점]). 이력 트리가 메뉴를 허락한다(`Tree::allow_menu`). 오른쪽 단추는 그 행을 고르고(기록을 연다) 메뉴를 연다: `기록 고르기`, `JUnit XML로 내보내기`, `CSV로 내보내기`, `줄 단위 CSV로 내보내기`, 삭제(`removal_label`). 각 항목은 그 단추의 이유(`button_reason`)로 꺼지고, 고르면 단추의 `perform`과 같다(삭제는 지금의 확인). `history_menu_labels()`, `history_menu_chosen(index)`. 시험: `tests/results/fx_res.rs`의 `a_history_rows_menu_holds_the_records_actions_with_their_buttons_reasons`.

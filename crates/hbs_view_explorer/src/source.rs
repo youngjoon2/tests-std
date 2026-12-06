@@ -11,8 +11,10 @@ use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use gpui::SharedString;
-use hbs_ui::tree::{TreeRow, TreeSource};
+use hbs_ui::tree::{TreeRow, TreeRowStatus, TreeSource};
+use hbs_workspace::{FileIndex, FileKind, ProjectSnapshot};
 
+use crate::marks::TestMarks;
 use crate::rows::{ExplorerRow, ExplorerRowKind};
 
 /// The visible rows of one build with their ids and tables. A value: it answers the same for
@@ -22,6 +24,17 @@ use crate::rows::{ExplorerRow, ExplorerRowKind};
 pub struct ExplorerSource {
     inner: Arc<Inner>,
     language: hbs_ui::UiLanguage,
+    /// The last verdict of each row and whether it carries the row buttons (package UXR-TEST),
+    /// made with the rows; empty when no marks were given.
+    extras: Arc<Extras>,
+}
+
+/// What a build made for the rows besides their words (package UXR-TEST): the status of each
+/// test row and whether a row is a test or test file row, the rows of the actions.
+#[derive(Debug, Default)]
+struct Extras {
+    statuses: Vec<Option<TreeRowStatus>>,
+    actions: Vec<bool>,
 }
 
 #[derive(Debug)]
@@ -88,6 +101,7 @@ impl ExplorerSource {
         }
         ExplorerSource {
             language: Default::default(),
+            extras: Arc::default(),
             inner: Arc::new(Inner {
                 has_sections: rows
                     .iter()
@@ -104,6 +118,63 @@ impl ExplorerSource {
     pub(crate) fn with_language(mut self, language: hbs_ui::UiLanguage) -> Self {
         self.language = language;
         self
+    }
+
+    /// Places the last verdicts `marks` on the test rows and marks the test and test file rows
+    /// as the rows of the actions (package UXR-TEST), reading their files and tests in
+    /// `snapshot`, the snapshot the rows were built from. Runs with the build, on the
+    /// background executor; after it every answer is a lookup. Without marks, no row shows a
+    /// verdict.
+    pub(crate) fn with_marks(
+        mut self,
+        marks: Option<&TestMarks>,
+        snapshot: &ProjectSnapshot,
+    ) -> Self {
+        let rows = &self.inner.rows;
+        let mut extras = Extras {
+            statuses: Vec::with_capacity(rows.len()),
+            actions: Vec::with_capacity(rows.len()),
+        };
+        for row in rows.iter() {
+            let entry = row
+                .entry
+                .and_then(|entry| Some((entry, snapshot.entries().get(entry as usize)?)));
+            let (status, actions) = match (row.kind, entry) {
+                (ExplorerRowKind::Test, Some((entry, item))) => {
+                    let title = match snapshot.index(entry) {
+                        Some(FileIndex::Tests(tests)) => row
+                            .test
+                            .and_then(|test| tests.get(test as usize))
+                            .map(|test| test.title.clone()),
+                        _ => None,
+                    };
+                    let status = marks.zip(title).map(|(marks, title)| {
+                        let mark = marks.mark(&item.path, &title);
+                        let (text, tooltip) = mark.in_language(self.language);
+                        TreeRowStatus {
+                            icon: mark.icon,
+                            token: mark.token,
+                            text,
+                            tooltip: Some(tooltip),
+                        }
+                    });
+                    (status, true)
+                }
+                (ExplorerRowKind::File { .. }, Some((entry, _))) => {
+                    (None, snapshot.kind(entry) == Some(FileKind::Test))
+                }
+                _ => (None, false),
+            };
+            extras.statuses.push(status);
+            extras.actions.push(actions);
+        }
+        self.extras = Arc::new(extras);
+        self
+    }
+
+    /// Whether the row at `index` is a test or test file row, the rows of the actions.
+    pub fn is_action_row(&self, index: usize) -> bool {
+        self.extras.actions.get(index).copied().unwrap_or(false)
     }
 
     /// The generation the rows were built from.
@@ -196,6 +267,12 @@ impl TreeSource for ExplorerSource {
     }
     fn position(&self, id: &str) -> Option<usize> {
         self.inner.positions.get(id).copied()
+    }
+    fn row_status(&self, index: usize) -> Option<TreeRowStatus> {
+        self.extras.statuses.get(index).cloned().flatten()
+    }
+    fn row_buttons(&self, index: usize) -> bool {
+        self.is_action_row(index)
     }
 
     fn parent(&self, index: usize) -> Option<usize> {

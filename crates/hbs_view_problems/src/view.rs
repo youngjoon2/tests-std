@@ -14,7 +14,7 @@ use gpui::{
 use hbs_schema::Severity;
 use hbs_schema::language::LocalizedText;
 use hbs_text::{ByteRange, Revision};
-use hbs_ui::tree::{Tree, TreeEvent, TreeRowFrame};
+use hbs_ui::tree::{Tree, TreeEvent, TreeMenuChosen, TreeMenuRequested, TreeRowFrame};
 use hbs_ui::{InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_scope};
 use hbs_workspace::{
     Analysis, AnalysisEvent, CheckLayer, CheckedText, DocumentAnalysis, DocumentEvent, DocumentId,
@@ -318,12 +318,15 @@ pub fn create_problems(
     cx.new(|cx| {
         let lang = appearance.read(cx).snapshot().language;
         let tree = cx.new(|cx| {
-            Tree::new(
+            let mut tree = Tree::new(
                 lang.label("No open documents", "열린 문서 없음"),
                 appearance.clone(),
                 tab_index,
                 cx,
-            )
+            );
+            // A row's context menu (package UXR-TEST, `ux.md` 2.1.3).
+            tree.allow_menu(cx);
+            tree
         });
         let subscriptions = vec![
             cx.observe_in(
@@ -349,23 +352,61 @@ pub fn create_problems(
                 },
             ),
             cx.subscribe_in(&tree, window, ProblemsView::tree_event),
+            cx.subscribe_in(
+                &tree,
+                window,
+                |v: &mut ProblemsView, tree, asked: &TreeMenuRequested, window, cx| {
+                    let entries = v.row_menu(&asked.id, false);
+                    tree.update(cx, |tree, cx| tree.open_menu(entries, window, cx));
+                },
+            ),
+            cx.subscribe_in(
+                &tree,
+                window,
+                |v: &mut ProblemsView, tree, chosen: &TreeMenuChosen, window, cx| {
+                    let event = TreeEvent::Activated {
+                        id: chosen.id.clone(),
+                    };
+                    v.tree_event(tree, &event, window, cx);
+                },
+            ),
             cx.subscribe_in(&services.analysis, window, ProblemsView::analysis_event),
             cx.subscribe_in(&services.documents, window, ProblemsView::document_event),
         ];
         let check = services.analysis.read(cx).project_check();
         let project_tree = cx.new(|cx| {
-            Tree::new(
+            let mut tree = Tree::new(
                 lang.label(PROJECT_NO_TEST_FILES.0, PROJECT_NO_TEST_FILES.1),
                 appearance.clone(),
                 tab_index,
                 cx,
-            )
+            );
+            tree.allow_menu(cx);
+            tree
         });
         let subscriptions: Vec<Subscription> = subscriptions
             .into_iter()
             .chain([
                 cx.subscribe_in(&check, window, ProblemsView::project_event),
                 cx.subscribe_in(&project_tree, window, ProblemsView::project_tree_event),
+                cx.subscribe_in(
+                    &project_tree,
+                    window,
+                    |v: &mut ProblemsView, tree, asked: &TreeMenuRequested, window, cx| {
+                        let entries = v.row_menu(&asked.id, true);
+                        tree.update(cx, |tree, cx| tree.open_menu(entries, window, cx));
+                    },
+                ),
+                cx.subscribe_in(
+                    &project_tree,
+                    window,
+                    |v: &mut ProblemsView, tree, chosen: &TreeMenuChosen, window, cx| {
+                        let event = TreeEvent::Activated {
+                            id: chosen.id.clone(),
+                        };
+                        v.project_tree_event(tree, &event, window, cx);
+                    },
+                ),
                 cx.subscribe_in(&services.navigator, window, ProblemsView::line_event),
             ])
             .collect();
@@ -1000,6 +1041,32 @@ impl ProblemsView {
             cx.notify();
         }
     }
+    /// The context menu of the row `id` of the open documents' tree, or of the project's tree
+    /// with `project` (package UXR-TEST, `ux.md` 2.1.3 [출발점]): a finding's `그 줄로 가기`, a
+    /// layer's next action `DUT 프로필 고르기`. Each is the row's own activation (Enter); a row
+    /// without one has no menu.
+    pub fn row_menu(&self, id: &str, project: bool) -> Vec<hbs_ui::menu::MenuEntry> {
+        let (dut, finding) = if project {
+            (
+                self.project.rows.needs_dut_profile(id),
+                self.project.rows.finding(id).is_some(),
+            )
+        } else {
+            (
+                self.rows.needs_dut_profile(id),
+                self.rows.finding(id).is_some(),
+            )
+        };
+        let label = if dut {
+            ("Choose DUT profile", "DUT 프로필 고르기")
+        } else if finding {
+            ("Go to line", "그 줄로 가기")
+        } else {
+            return Vec::new();
+        };
+        vec![hbs_ui::menu::MenuEntry::new(label.1).with_english(Some(label.0.into()))]
+    }
+
     pub fn go_to(
         &mut self,
         document: DocumentId,

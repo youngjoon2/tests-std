@@ -226,6 +226,10 @@ pub const MENU: [MenuSection; 7] = [
                 MenuTarget::Command(direct::RUN_WITHOUT_DEBUGGING),
             ),
             (
+                UiPhrase::new("Run test at cursor", "커서의 테스트 실행"),
+                MenuTarget::Command(direct::RUN_TEST_AT_CURSOR),
+            ),
+            (
                 UiPhrase::new("Start run…", "실행 시작…"),
                 MenuTarget::Command(hbs_shell::RUN_START),
             ),
@@ -240,6 +244,10 @@ pub const MENU: [MenuSection; 7] = [
             (
                 UiPhrase::new("Rerun last", "마지막 실행 다시"),
                 MenuTarget::Command(hbs_shell::RUN_RERUN),
+            ),
+            (
+                UiPhrase::new("Rerun failed tests", "실패한 것만 다시 실행"),
+                MenuTarget::Command(super::rerun_failed::RERUN_FAILED),
             ),
             (
                 UiPhrase::new("Stop", "정지"),
@@ -269,6 +277,10 @@ pub const MENU: [MenuSection; 7] = [
             (
                 UiPhrase::new("Start debugging", "디버그 시작"),
                 MenuTarget::Command(direct::DEBUG_START),
+            ),
+            (
+                UiPhrase::new("Debug test at cursor", "커서의 테스트 디버그"),
+                MenuTarget::Command(direct::DEBUG_TEST_AT_CURSOR),
             ),
             (
                 UiPhrase::new("Plan replay", "계획 재생"),

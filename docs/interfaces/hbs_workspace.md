@@ -2397,3 +2397,7 @@ CSV 초안 가져오기(ADR 0056)의 앱 몫이다. 변환 자체는 `hbs_plan::
 - **표지 없는 꼴.** `io_text_in`, `open_error_text_in`, `save_cause_text_in`, `save_cause_text_with_paths`, `step_cause_text_in`, `step_cause_text_with_paths`, `create_failed_cause_in`은 그대로이고 `io_text_in`을 준 `…_with`다. 이 꾸러미의 범위 밖인 뷰(`hbs_view_bench` `editor.rs`, `hbs_view_dut` `lib.rs`, `hbs_view_problems` `project_labels.rs`, `hbs_view_run` `breakpoints.rs`·`launch.rs`·`settings.rs`, `hbs_view_settings` `text.rs`)와 그 시험이 표지 없는 글에 묶여 있어서다. 이 크레이트의 `analysis.rs`(층 이유 뒤의 프로젝트 파일 고장)도 표지 없는 꼴로 남았다: `hbs_view_problems`와 `hbs_view_source`의 시험이 그 글을 견준다. 그 뷰를 고치는 꾸러미가 `…_with(…, system_text_in)`으로 옮기고 이 꼴을 지운다. 그때까지 `hbs_cli`의 `tests/language_sources/`의 `the_systems_text_is_bare_only_in_the_listed_views`가 그 자리를 손 목록과 견준다(늘면 실패).
 - **이 크레이트가 짓는 글.** 표지 붙은 꼴로 바꿨다: 예제 만들기(`example.rs`), 만든 파일(`made.rs`), 새 프로젝트 자리(`new_project/place.rs`), 실행 묶음(`suite.rs`), 벤치 로컬 층 저장(`bench_local.rs`), 시나리오 파일 쓰기(`scenario_file.rs`), 설정 항목 쓰기(`setup_write.rs`).
 - 시험: `src/document_words.rs`의 `the_systems_text_is_marked_inside_a_product_text`(두 언어의 표지, 제품 낱말에는 표지 없음, 짜인 원인의 `…_with`와 옛 이름).
+
+## 꾸러미 UXR-TEST: 색인한 바이트의 다이제스트
+
+- `ProjectSnapshot::saved_digest(entry) -> Option<&Digest>`: 테스트 색인이 그 파일의 테스트를 읽은 저장된 바이트의 SHA-256(`hbs_files::digest`). 테스트를 아직 읽지 않았거나 읽지 못했으면 `None`이다. 탐색의 마지막 판정이 기록의 입력 다이제스트와 견준다(`현재` / `낡음`).

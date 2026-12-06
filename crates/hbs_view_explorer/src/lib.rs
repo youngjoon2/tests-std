@@ -8,15 +8,19 @@
 //! - `rows`: the rows the tree shows, the expansion set, the tag filter and `visible_rows`.
 //! - `source`: the kit tree's row source over one finished batch of rows (`hbs_ui.md` 46.18).
 //! - `view`: the view entity, its services, its events and its frame record.
+//! - `marks`: the last verdict of each test row the assembly gives, and the actions of the test
+//!   rows (package UXR-TEST).
 //!
 //! Package S2-CGc1 (contract row c1) wrote the surface; package S2-G5 wrote the bodies of
 //! `visible_rows` and the view and removed the stage stub (`hbs_view_explorer.md` 49.9, 49.14).
 
+mod marks;
 mod rows;
 mod source;
 mod strings;
 mod view;
 
+pub use marks::{RowAction, RowTarget, StartJudge, StartReason, TestMark, TestMarks};
 pub use rows::{
     ExpandedSet, ExplorerRow, ExplorerRowKind, Section, TagFilter, script_rows, visible_rows,
 };

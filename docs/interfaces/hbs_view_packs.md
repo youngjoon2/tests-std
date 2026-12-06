@@ -99,3 +99,7 @@ AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 �
 
 - **글.** 팩 관리자의 문제 줄(`problems::label`)에서 TOML이 아닌 팩 파일은 `<파일> · 해석기 원문: <해석기 글>` / `<file> · Parser raw text: <parser text>`이고(앞에는 `<파일> · <글>`), 읽지 못한 팩 자리는 `<경로> · 운영체제 원문: <시스템의 글>` / `<path> · OS raw text: <system text>`다. 팩이 나열한 파일을 읽지 못한 줄(`PartProblem::Unreadable`)의 세부는 시스템의 글이거나 `hbs_files`의 입력 한도 글이고 문제가 어느 쪽인지 말하지 않아 `hbs`처럼 표지 없이 그대로다. AI에게 주는 사실(`fact_label`)은 그대로다. 표지는 `hbs_schema::language::RawSource`에서 읽는다.
 - **시험.** `src/problems.rs`의 `the_parser_message_and_the_system_words_carry_their_raw_markers`.
+
+## 꾸러미 UXR-TEST: 목록 행의 문맥 메뉴 (계약 변경 UXR-C2, ADR 0071의 결정 6)
+
+- 목록(`VirtualList::allow_menu`)의 오른쪽 단추가 그 행을 고르고 메뉴를 연다: 상세의 [허용]과 [허용 해제], 더 보기의 `개발 중으로 지정`과 `새로 고침`. 앞의 셋은 그 단추의 이유로 꺼지고, 고르면 단추와 같은 요청과 확인을 거친다(`row_menu_labels`, `row_menu_chosen`). 시험: `manager/tests.rs`의 `a_pack_rows_menu_holds_the_detail_and_more_actions_with_their_reasons`.

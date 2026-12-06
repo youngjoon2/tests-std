@@ -399,3 +399,43 @@ fn review_shown(v: &mut VisualTestContext) -> bool {
     let selector: &'static str = Box::leak(hbs_ui::text_selector("  wait 2 ms").into_boxed_str());
     v.debug_bounds(selector).is_some()
 }
+
+/// Package UXR-TEST (`ux.md` 7 「실패한 것만 다시 실행」, ACC-7.31): the rerun of the failed tests
+/// of a bench run asks the same bench rerun confirmation first, naming the tests it runs again
+/// (the scope of their names) and the last run's DUT profile; nothing starts before the answer
+/// and [취소] starts nothing. Catches a rerun of the failed tests that starts on the bench with no
+/// window, or asks with the last run's whole file.
+#[gpui::test]
+fn a_bench_rerun_of_the_failed_tests_waits_for_the_persons_confirmation(cx: &mut TestAppContext) {
+    let (mut v, panel, svc, events, _, profile) = bench_rerun(cx);
+    let ended = v.update(|_, cx| {
+        svc.runs()
+            .read(cx)
+            .snapshot()
+            .current
+            .clone()
+            .map(|r| (r.id, r.phase))
+    });
+    let names: Arc<[Arc<str>]> = Arc::from([Arc::from("Fails"), Arc::from("Errs")]);
+    v.update(|_, cx| panel.update(cx, |p, cx| p.rerun_failed(names.clone(), cx)))
+        .unwrap();
+    draw(&mut v);
+    let shown = asked(&events);
+    assert_eq!(shown.len(), 1, "{:?}", events.borrow());
+    assert_eq!(&*shown[0].profile, profile.as_path());
+    assert_eq!(shown[0].scope, RunScope::Tests(names));
+    let current = v.update(|_, cx| svc.runs().read(cx).snapshot().current.clone());
+    assert_eq!(
+        current.map(|r| (r.id, r.phase)),
+        ended,
+        "nothing starts before the answer"
+    );
+    v.update(|_, cx| panel.update(cx, |p, cx| p.answer_bench_rerun(false, cx)));
+    draw(&mut v);
+    let current = v.update(|_, cx| svc.runs().read(cx).snapshot().current.clone());
+    assert_eq!(
+        current.map(|r| (r.id, r.phase)),
+        ended,
+        "[취소] starts nothing"
+    );
+}

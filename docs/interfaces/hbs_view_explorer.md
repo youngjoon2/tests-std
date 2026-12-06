@@ -420,3 +420,13 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 
 - 「열린 폴더 없음」과 「찾는 중」은 키트의 빈 상태(`UiStyle::empty_state`)다. 열린 폴더가 없을 때 그 아래에 [폴더 열기…] 단추가 있고 누르면 `ExplorerEvent::OpenFolderRequested`를 낸다(낱말은 그대로). 거르기 칸은 시작선에서 감싼다.
 - 폴더 보기의 뿌리 행은 트리 행과 같은 자리다: 펼침표는 `chevron_slot` 칸 가운데, 폴더 아이콘은 시작선. 시험: `tests/explorer/states.rs`의 `the_root_row_of_the_folder_view_draws_the_tree_rows_glyphs`.
+
+## 꾸러미 UXR-TEST: 테스트 행의 마지막 판정, 행의 동작과 문맥 메뉴 (계약 변경 UXR-C2, ADR 0071의 결정 2·6)
+
+- **마지막 판정.** 탐색은 기록을 읽지 않는다. 조립이 판정을 배경에서 짓고 `ExplorerView::set_test_marks(Option<Arc<TestMarks>>)`로 준다. `TestMarks`는 (프로젝트 뿌리에서의 파일 경로, 테스트 제목)마다의 `TestMark`(아이콘, 색 토큰, 두 언어의 글과 툴팁, 결과로 가기의 기록 폴더), 이름이 없는 테스트의 `otherwise`(`기록 없음`, `찾는 중`, `쓸 수 없음(이유)`), 테스트 파일마다의 가장 새 기록 `files`, `결과로 가기`가 꺼지는 이유 `no_record`(고정 어휘 `기록 없음`)를 싣는다. 행을 지을 때(배경) `ExplorerSource::with_marks`가 테스트 행마다 `TreeRowStatus`(키트 트리의 행 끝 상태)를 만들고, 원천은 그것을 찾아 답한다(render는 짓지 않는다). 표지가 바뀌면 행을 다시 짓는다(`Inputs`에 든다).
+- **행의 동작.** `ExplorerView::enable_row_actions`가 켜면(조립이 한 번 부른다) 테스트 행과 테스트 파일 행은 포인터가 올라갔거나 고른 행의 끝에 [실행]과 [디버그] 아이콘 단추(`Icon::Run`, `Icon::StepInto`)를 보이고(`TreeSource::row_buttons`, `Tree::set_row_buttons`), 모든 행에 문맥 메뉴가 있다(`Tree::allow_menu`: 오른쪽 단추, `Shift+F10`, 메뉴 키). 동작은 사건 `ExplorerEvent::RowAction { action: RowAction, target: RowTarget }`이다(`Run`, `Debug`, `GoToResults`). 탐색은 아무것도 시작하지 않는다.
+- **꺼진 이유.** 조립이 `set_start_judge(StartJudge)`로 직행 시작의 판단(범위와 상관없는 이유: 진행 중인 실행, DUT 프로필, 대상)을 준다. 탐색은 행의 동작과 메뉴를 쓸 때와 프레임마다 묻고, 단추와 메뉴 항목을 같은 이유로 끈다(`쓸 수 없음(이유)`). `결과로 가기`는 그 행의 표지에 기록이 없으면 `쓸 수 없음(기록 없음)`이다. 꺼진 것은 눌러도 사건을 내지 않는다.
+- **문맥 메뉴의 항목**(`ux.md` 2.1.3 [출발점]): 폴더·구역 `펼치기`/`접기`, 파일 `열기`, 테스트 파일 `열기`·`실행`·`디버그`·`결과로 가기`, 테스트 `테스트로 가기`·`실행`·`디버그`·`결과로 가기`, 그룹 `선언으로 가기`, DUT 프로필·링크 `열기`. `열기`·`테스트로 가기`·`선언으로 가기`·`펼치기`는 행의 활성과 같은 길이다(메뉴에만 있는 동작이 없다).
+- **고른 행.** `ExplorerView::selected_target(cx) -> Option<RowTarget>`: 고른 행이 테스트 행이나 테스트 파일 행이면 그 파일(뿌리와 이은 경로), 테스트의 `TestKey`와 제목. 조립의 직행 시작이 포커스가 탐색에 있을 때 범위로 쓴다(`ux.md` 7 「직행 시작」의 범위).
+- 시험을 위한 표면: `row_id(index)`, `select_row(id)`, `row_extras(cx)`(행 끝의 상태 글과 단추), `row_menu(cx)`, `menu_labels(id, cx)`, `choose_menu_item(id, label, cx)`, `row_action(id, action, cx)`.
+- 시험: `crates/hbstudio/tests/uxr_test/mod.rs`(조립을 거친 표지, 행의 동작, 메뉴, `F5`).

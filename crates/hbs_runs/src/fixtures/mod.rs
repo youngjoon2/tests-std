@@ -6,6 +6,18 @@ use hbs_schema::ScopeSeg;
 use hbs_schema::fixtures::{digest, step};
 
 pub const INCOMPLETE_RECORD: &str = include_str!("incomplete.run.jsonl");
+/// A hand record (package UXR-TEST) of the test file `tests/boot.hbt` with six tests, one of
+/// each verdict a rerun of the failed tests sorts: [`MIXED_TITLES`] in order are `통과`, `실패`,
+/// `판정 불가(표본 없음)`, `오류`, `중단(정지)` and the unrun `미평가(정지)`. Its DUT profile is
+/// `duts/ecu_a.dut.toml` and its target the simulation; every path is from the project root.
+/// The test file's digest is [`MIXED_FILE_DIGEST`], which a test replaces with the digest of
+/// the file it writes.
+pub const MIXED_RECORD: &str = include_str!("mixed.run.jsonl");
+/// The digest of the test file [`MIXED_RECORD`] names, a hand value.
+pub const MIXED_FILE_DIGEST: &str =
+    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+/// The titles of the tests of [`MIXED_RECORD`], in record order.
+pub const MIXED_TITLES: [&str; 6] = ["Passes", "Fails", "Undecided", "Errs", "Stopped", "Unrun"];
 pub const MISMATCH_ATTACHMENT: &str = include_str!("mismatch.trace.jsonl");
 /// A hand record of version 2 (judgment D-1) of a run a person stopped: the first stop cut the
 /// body of test 1 at line 12 (`Power on`, `중단(정지)`), its teardown had a node error at line 15
@@ -513,6 +525,7 @@ pub fn history() -> RunsSnapshot {
             source: Some(hbs_schema::Source::Simulated),
             header: Some(Arc::new(pass_results().header().clone())),
             verdicts: Some(HistoryVerdicts::from_result(pass_results().result())),
+            tests: Arc::from([]),
             state: EntryState::Recorded {
                 complete: true,
                 exit: ExitCode::Clean,
@@ -530,6 +543,7 @@ pub fn history() -> RunsSnapshot {
             source: None,
             header: None,
             verdicts: None,
+            tests: Arc::from([]),
             state: EntryState::Unreadable(ResultsError::Read {
                 path: missing,
                 detail: hbs_schema::human_text!("Could not read record", "기록을 읽지 못함"),

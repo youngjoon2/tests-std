@@ -114,6 +114,9 @@ pub(crate) struct Decorated {
     /// For each mark of the decorations, in their order, the index of its finding in
     /// `analysis.findings`.
     pub(crate) findings: Arc<[usize]>,
+    /// The `test` lines of the text the decorations are of, by their row, each with the test's
+    /// name (package UXR-TEST, `ux.md` 4.8 「실행 표지」): the run markers.
+    pub(crate) runs: Arc<std::collections::BTreeMap<usize, hbs_workspace::TestKey>>,
 }
 
 /// A completion request of the view.

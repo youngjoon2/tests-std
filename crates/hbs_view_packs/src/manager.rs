@@ -1285,3 +1285,59 @@ impl PacksPanel {
 
 #[cfg(test)]
 mod tests;
+
+/// The items of a pack row's context menu after its operations of the detail column (package
+/// UXR-TEST, `ux.md` 2.1.3 [출발점]): [허용], [허용 해제], then the More menu's two.
+const ROW_MENU_OPS: [usize; 3] = [2, 3, 4];
+
+impl PacksPanel {
+    /// The labels of the selected pack row's context menu in the window's language, with the
+    /// reason of each item that is off: the detail's [허용] and [허용 해제], the More menu's
+    /// `개발 중으로 지정` (their buttons' reasons) and `새로 고침`.
+    pub fn row_menu_labels(&self, cx: &App) -> Vec<(SharedString, Option<SharedString>)> {
+        let lang = self.look.read(cx).snapshot().language;
+        let ops = operations(lang);
+        let mut labels: Vec<(SharedString, Option<SharedString>)> = ROW_MENU_OPS
+            .iter()
+            .map(|&i| {
+                let reason = self.disabled[i].then(|| self.reasons[i].clone()).flatten();
+                (SharedString::from(ops[i].2), reason)
+            })
+            .collect();
+        labels.push((lang.label("Refresh", "새로 고침").into(), None));
+        labels
+    }
+
+    pub(super) fn row_menu(&self, cx: &App) -> Vec<hbs_ui::menu::MenuEntry> {
+        self.row_menu_labels(cx)
+            .into_iter()
+            .map(|(label, off)| {
+                let entry = hbs_ui::menu::MenuEntry::new(label);
+                match off {
+                    Some(reason) => entry.clone().disabled(reason).unwrap_or(entry),
+                    None => entry,
+                }
+            })
+            .collect()
+    }
+
+    /// The item `entry` of a pack row's menu: what its button does, through the same request
+    /// and confirmation; an item that is off does nothing.
+    pub fn row_menu_chosen(&mut self, entry: usize, cx: &mut Context<Self>) {
+        let lang = self.look.read(cx).snapshot().language;
+        match ROW_MENU_OPS.get(entry) {
+            Some(&i) => {
+                if !self.disabled[i] {
+                    let op = operations(lang)[i].0;
+                    self.request(op, cx);
+                }
+            }
+            None if entry == ROW_MENU_OPS.len() => {
+                if let Some(reg) = &self.registries {
+                    reg.update(cx, |r, cx| r.reload(cx));
+                }
+            }
+            None => {}
+        }
+    }
+}

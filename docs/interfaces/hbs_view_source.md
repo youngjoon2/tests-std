@@ -856,3 +856,11 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 ## UXR-L2 · 거부 표의 원문 열 (꾸러미 UXR-L2, 용어집 7.3)
 
 - **열 이름.** CSV 거부 표의 넷째 열(거부된 줄의 사용자 글 그대로)은 `원문` / `Source text`다(앞에는 영어가 `Original`). 용어집 7.3절이 문서의 글에 `Original`을 쓰지 않는다.
+
+## 꾸러미 UXR-TEST: `test` 줄의 실행 표지 (계약 변경 UXR-C2, ADR 0071의 결정 2, `ux.md` 4.8 「실행 표지」)
+
+- 장식을 지을 때(배경) 분석의 개요에서 깊이 0의 `test` 항목마다 지금 글의 행과 그 테스트의 `TestKey`를 모으고(`Decorated::runs`), 장식을 준 같은 세대에 위젯의 `DocumentEditor::set_run_marks`로 행을 준다. 위젯은 글에서 표지를 찾지 않는다. `.hbt`가 아닌 문서에는 표지가 없다.
+- 표지를 누르면(위젯의 `RunMarkerPressed`, 왼쪽 단추) 그 테스트의 `RunMarkerAction { test, action: MarkerAction::Run }`을 낸다. 오른쪽 단추는 그 줄의 처음에 메뉴 `실행`·`디버그`·`결과로 가기`를 연다(편집기의 문맥 메뉴 틀, `MenuPurpose::Context`). 보기는 아무것도 시작하지 않는다: 조립이 직행 시작으로 돈다.
+- 꺼진 이유는 조립이 `set_marker_judge(MarkerJudge)`로 준 판단이다(`MarkerJudgment { start, results }`, 두 언어). 직행 시작의 이유로 실행·디버그가, `기록 없음`으로 결과로 가기가 꺼진다. 꺼진 항목은 골라도 사건이 없다.
+- 표면: `marker_rows(cx)`, `marker_test(row)`, `marker_menu_labels(test, cx)`, `choose_marker_item(test, index, cx)`, `press_marker(row, menu, cx)`.
+- 표지의 툴팁(동작의 이름과 꺼진 이유)은 위젯의 gutter에 툴팁 자리가 없어 그리지 않는다(남은 것, 보고).

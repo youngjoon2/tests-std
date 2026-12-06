@@ -539,6 +539,13 @@ impl Assembly {
                 tests: Vec::new(),
                 tags: vec![text(name.as_str()).ok_or_else(|| unwritable("run.selection"))?],
             },
+            hbs_runs::RunScope::Tests(names) => RunSelection {
+                tests: names
+                    .iter()
+                    .map(|name| text(name.to_string()).ok_or_else(|| unwritable("run.selection")))
+                    .collect::<Result<_, _>>()?,
+                tags: Vec::new(),
+            },
         };
         // The panel's frames, every one of them: a frame the facts cannot carry (an empty kind,
         // no line) is a fact not given, never a frame left out.
