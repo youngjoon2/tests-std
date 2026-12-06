@@ -201,7 +201,8 @@ fn a_long_profile_key_is_drawn_whole_and_short_keys_keep_the_mocks_column(
                     )
                     .width
             });
-            let mock = gpui::px(130. * base as f32 / 14.);
+            // The wide key column (package UXR-VIS): 128 DIP at UI 14.
+            let mock = gpui::px((128. * base as f32 / 14.).round());
             if wide {
                 assert!(
                     cell.size.width >= width,

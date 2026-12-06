@@ -913,6 +913,6 @@ mod dimension_literals {
     #[test]
     fn the_review_writes_no_spacing_or_height_of_its_own() {
         let checked = hbs_ui::source_check::check_crate(env!("CARGO_MANIFEST_DIR"), &[]);
-        assert_eq!(checked, Ok(()));
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
     }
 }

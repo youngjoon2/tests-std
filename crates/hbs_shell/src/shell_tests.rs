@@ -166,9 +166,9 @@ fn panel_headers_and_status_switches_keep_their_mock_spacing_at_each_zoom(cx: &m
         let header = f.cx.debug_bounds("shell-dock-header-p0-0").unwrap();
         let title = f.cx.debug_bounds("shell-panel-title-p0-0").unwrap();
         let subtitle = f.cx.debug_bounds("shell-panel-subtitle-p0-0").unwrap();
-        // The title on the start line, the subtitle a gap step after it (review L2).
+        // The title on the start line, the subtitle a tight step after it (review L2).
         near(title.left() - header.left(), 12.);
-        near(subtitle.left() - title.right(), 8.);
+        near(subtitle.left() - title.right(), 4.);
         let bottom = f.cx.debug_bounds("shell-dock-button-p3-0").unwrap();
         let next = f.cx.debug_bounds("shell-dock-button-p3-1").unwrap();
         let right = f.cx.debug_bounds("shell-dock-button-p2-0").unwrap();
@@ -176,8 +176,13 @@ fn panel_headers_and_status_switches_keep_their_mock_spacing_at_each_zoom(cx: &m
         // groups part with a group gap and its divider (review L19).
         near(next.left() - bottom.right(), 2.);
         near(right.left() - next.right(), 11.);
+        let control = px((24. * rem / 14.).round());
         let icon_width = px((12. * rem / 14.).round());
-        near(bottom.size.width - icon_width - px(2.), 10.);
+        assert_eq!(
+            bottom.size.width, control,
+            "{font}: a switch is a control wide"
+        );
+        assert!(icon_width < control);
     }
 }
 
@@ -1274,4 +1279,34 @@ fn the_status_bar_shows_checked_zeroes_and_each_nonzero_severity(cx: &mut TestAp
             .is_none()
     );
     assert!(f.cx.debug_bounds("shell-status-diagnostic-Hint").is_some());
+}
+
+/// Review L17 (package UXR-VIS): the close button turns to the error colour under the pointer,
+/// as a Windows close button turns red, while minimize keeps the quiet hover. Catches a close
+/// button that looks the same at rest and under the pointer.
+#[gpui::test]
+fn the_close_button_shows_the_pointer_in_the_error_colour(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    f.draw();
+    let theme = f
+        .view
+        .read_with(&f.cx, |s, cx| s.appearance.read(cx).snapshot().theme);
+    let close = f.cx.debug_bounds("shell-window-control-2").unwrap();
+    let minimize = f.cx.debug_bounds("shell-window-control-0").unwrap();
+    let painted = |f: &mut Fixture, bounds: gpui::Bounds<Pixels>, token: Token| {
+        f.cx.update(|w, _| {
+            let scaled = bounds.scale(w.scale_factor());
+            w.painted_quads().iter().any(|q| {
+                q.bounds == scaled && q.background == gpui::solid_background(theme.color(token))
+            })
+        })
+    };
+    assert!(!painted(&mut f, close, Token::Error), "at rest");
+    f.cx.simulate_mouse_move(close.center(), None, Modifiers::none());
+    f.draw();
+    assert!(painted(&mut f, close, Token::Error), "under the pointer");
+    f.cx.simulate_mouse_move(minimize.center(), None, Modifiers::none());
+    f.draw();
+    assert!(!painted(&mut f, close, Token::Error), "the pointer left");
+    assert!(painted(&mut f, minimize, Token::ElementHover));
 }

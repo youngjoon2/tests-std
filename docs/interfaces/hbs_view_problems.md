@@ -95,3 +95,8 @@
 ## CSV 초안의 자리 줄 (꾸러미 CSVD-G, ADR 0056)
 
 열린 문서 범위에서 `unconverted-line`(계획의 발견, 풀리지 않음)의 행 메시지 끝에 그 줄의 원문이 온다: `<메시지> · <원문>`(CSV 행, `hold` 줄은 해제 명령). 메시지는 이미 이유를 싣는다(`변환 안 된 줄(<이유>)`). 원문은 분석의 `DocumentAnalysis::unconverted`에서 발견의 범위로 찾는다. 프로젝트 검사의 보고에는 분석이 없어 메시지만이다. 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`.
+
+## 꾸러미 UXR-VIS: 진단은 자기 층 아래
+
+- 열린 문서의 트리에서 진단은 층 요약의 형제가 아니다(리뷰 L8): 파일(깊이 0) 아래에 층 요약 셋(깊이 1)이 있고, 진단은 자기 층의 요약 아래(깊이 2)에 원문 순서로 놓인다. 0건인 층과 「쓸 수 없음(이유)」인 층의 요약은 그대로 보인다. 모든 진단 행은 같은 깊이와 같은 위치 칸이라 글의 시작선이 한 줄이다. 행 id는 그대로다.
+- 시험: `tests/problems/fu3.rs`(진단의 깊이 2), `tests/problems/mod.rs`의 `real_project_groups_open_files_and_preserves_location_on_enter`.

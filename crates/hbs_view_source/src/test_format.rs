@@ -272,8 +272,9 @@ impl TestFormatView {
                         .min_w_0()
                         .truncate()
                         .when(code, |d| {
+                            // The CSV table is chrome: its code is body size (review L1).
                             d.font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
-                                .text_size(gpui::px(style.metrics.content_font_size()))
+                                .text_size(gpui::px(style.metrics.body_size()))
                         })
                         .when(right, |d| d.text_right())
                         .when(small, |d| {

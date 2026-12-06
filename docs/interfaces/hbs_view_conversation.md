@@ -121,3 +121,8 @@ impl ConversationPanel {
 - **상태.** 계약(KEY-C). 구현은 KEY-G1. **구현됨**: 선언은 `CONVERSATION_KEYS`(id, 키, 제목), 묶음 짓기는 `key_binding`이다.
 - 지금의 묶음(`install_keymap`, 문맥 `HbsConversation`)은 기본 표의 선언이 된다. 동작 id와 정책([hbs_keymap.md](hbs_keymap.md) 12.1절): `AllowOnce` → `conversation.allow_once`(`shift-alt-a`), `RejectOnce` → `conversation.reject_once`(`shift-alt-x`). 둘 다 `자유`다. [허용]은 포커스가 있는 AI 조작 카드의 승인이나 권한 카드의 한 번 허용이고, 승인은 확인이 아니다: 승인된 벤치 조작도 사람의 창(무장 대화상자, 벤치 실행 확인, 연결 확인 창)을 그대로 기다리고 그 창에는 어떤 키도 AI도 답하지 못한다([ADR 0065](../adr/0065-keys-and-bench-safety.md)의 결정 4, ADR 0045의 B-12).
 - `install_keymap`은 이 뷰의 선언과 gpui 묶음을 짓는 함수로 바뀐다. 등록은 조립의 적용 함수가 한다. [이 대화에서 늘 허용]에는 지금처럼 키가 없다.
+
+## 꾸러미 UXR-VIS: 치수
+
+- 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
+- 권한 카드의 좌우 안쪽 여백은 Inset, 위아래와 사이는 Gap이다.

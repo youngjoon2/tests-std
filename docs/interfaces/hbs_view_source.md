@@ -848,3 +848,7 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 - **알림의 글.** `이 줄 다시 변환: <까닭>` / `Convert this line again: <reason>`. `ConvertAgainFailure`는 `Refused(ReconvertRefusal)`(슬롯의 행마다 `<줄> · 변환할 수 없음(<이유>: <세부>) · <원문>`, 또는 `쓸 수 없음(hold 줄은 사람이 지울 때까지 남음)`, `쓸 수 없음(변환 안 된 줄이 아님)`), `NoAnalysis`와 `Analysis(AnalysisError)`(완성의 거절과 같은 이유의 `쓸 수 없음(…)`), `Edit(EditFailure)`(그새 바뀐 문서 같은 것, `쓸 수 없음(…)`)다. `text_in(lang)`이 그 글이다.
 - 시험: `hbstudio`의 `csvd_g::a_draft_is_marked_shown_refused_to_run_and_converted_again`(팔레트와 빠른 수정, 거부의 글과 그대로인 글, 고친 대응표로 그 슬롯만 바뀜, 되돌리기 한 걸음), `tests/fixture/part2.rs`의 `the_fix_titles_equal_their_copy_and_cover_the_kinds_with_a_fix`.
 
+## 꾸러미 UXR-VIS: 치수
+
+- 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
+- CSV 표의 코드 칸과 그 폭을 재는 글은 본문 크기다(리뷰 L1). CSV 상세의 슬롯은 구역 머리 끝의 힌트 자리(`section_with_hint`)다. 원문 편집기는 내용 크기 그대로다.

@@ -6,12 +6,12 @@ use hbs_ui::{TruncatedLabel, UiStyle, theme::Token};
 /// origin, source and clock keep their width whatever the values are, and the value column takes
 /// the rest, so a stop with a longer value moves no column. A longer word in a fixed column ends
 /// in an ellipsis with the whole reading in the tooltip. Column widths, not spacing steps.
-const READING_WIDTH: f32 = 160.;
-const ORIGIN_WIDTH: f32 = 96.;
-const SOURCE_WIDTH: f32 = 112.;
-const CLOCK_WIDTH: f32 = 96.;
+const READING_WIDTH: f32 = 128.;
+const ORIGIN_WIDTH: f32 = 80.;
+const SOURCE_WIDTH: f32 = 88.;
+const CLOCK_WIDTH: f32 = 88.;
 /// The value column's least width before the table scrolls sideways.
-const VALUE_MIN_WIDTH: f32 = 96.;
+const VALUE_MIN_WIDTH: f32 = 64.;
 
 impl RunPanel {
     pub(super) fn inspect_table(&mut self, style: UiStyle, _window: &Window) -> Div {

@@ -1224,8 +1224,9 @@ fn a_permission_cards_lines_and_buttons_keep_the_mocks_spacing() {
         near(title.top() - card.top(), 8. + 1.),
         "{title:?} in {card:?}"
     );
+    // The card's side inset is the inset step (package UXR-VIS).
     assert!(
-        near(title.left() - card.left(), 10. + 1.),
+        near(title.left() - card.left(), 12. + 1.),
         "{title:?} in {card:?}"
     );
     assert!(

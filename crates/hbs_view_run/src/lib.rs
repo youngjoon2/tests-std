@@ -705,6 +705,6 @@ mod dimension_literals {
                 "CLOCK_WIDTH",
             ],
         );
-        assert_eq!(checked, Ok(()));
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
     }
 }

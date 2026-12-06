@@ -242,6 +242,9 @@ impl RenderOnce for Button {
                 f32::from(metrics.start_line())
             } else if self.compact_padding {
                 metrics.space()
+            } else if kind == crate::ButtonKind::Segment {
+                // A choice of a segment group: the gap step, the group stays compact.
+                metrics.padding()
             } else {
                 metrics.button_padding()
             }))

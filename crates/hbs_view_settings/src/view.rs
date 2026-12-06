@@ -1550,7 +1550,7 @@ impl Render for SettingsView {
             .overflow_y_scroll()
             .track_scroll(&self.items_scroll)
             .gap(metrics.gap(hbs_ui::metrics::Space::Wide))
-            .px(metrics.gap(hbs_ui::metrics::Space::Wide))
+            .px(metrics.start_line())
             .py(metrics.gap(hbs_ui::metrics::Space::Inset));
         for (category, heading) in SETTINGS_CATEGORIES {
             let mut rows = self

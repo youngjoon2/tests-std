@@ -137,7 +137,12 @@ impl VirtualList {
 
     fn row_height(&self, style: UiStyle) -> Pixels {
         match self.rows {
-            RowSize::Compact => px(style.metrics.height(crate::metrics::Height::Control)),
+            // The control step, grown to one content line where a large surface draws its code
+            // at the content size (the diagram's chain): the code is never cut.
+            RowSize::Compact => px(style
+                .metrics
+                .height(crate::metrics::Height::Control)
+                .max(style.metrics.content_font_size() + style.metrics.line())),
             RowSize::Regular => px(style.metrics.row_height()),
             RowSize::Lane => px(style.metrics.lane_row_height()),
         }
@@ -551,8 +556,8 @@ mod tests {
         });
         visual.simulate_resize(size(px(400.), px(234.)));
         let look = view.read_with(visual, |list, _| list.appearance.clone());
-        // Compact rows are the control step whatever the content font (review L1, L3).
-        for (ui, content, wanted) in [(14, 15, 24.), (21, 16, 36.), (12, 24, 21.)] {
+        // Compact rows are the control step, or one content line where that is taller.
+        for (ui, content, wanted) in [(14, 15, 24.), (21, 16, 36.), (12, 24, 25.)] {
             look.update(visual, |look, cx| {
                 look.set_fonts(
                     FontSize::new(ui).expect("UI"),

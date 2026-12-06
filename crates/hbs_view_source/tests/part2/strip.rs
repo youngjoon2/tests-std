@@ -68,8 +68,9 @@ fn a_zoomed_toolbar_yields_path_space_before_the_pack_state(cx: &mut TestAppCont
         let first = win.debug_bounds("source-indicator-0").unwrap();
         let first_number = win.debug_bounds("source-indicator-count-0").unwrap();
         let next = win.debug_bounds("source-indicator-1").unwrap();
-        let icon_end = first.left() + px(metrics.rem_pixels(0.85));
-        assert!((first_number.left() - icon_end - metrics.scaled_px(5.)).abs() < px(1.));
+        // The small icon step, then the tight step (package UXR-VIS).
+        let icon_end = first.left() + px(metrics.row_icon_size());
+        assert!((first_number.left() - icon_end - px(metrics.space())).abs() < px(1.));
         assert!((next.left() - first_number.right() - metrics.status_item_gap()).abs() < px(1.));
         let path_box = win.debug_bounds("source-toolbar-breadcrumb");
         let name_box = win

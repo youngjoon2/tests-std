@@ -355,7 +355,7 @@ mod dimension_literals {
             env!("CARGO_MANIFEST_DIR"),
             &["WELCOME_WIDTH", "WELCOME_TITLE_REM"],
         );
-        assert_eq!(checked, Ok(()));
+        assert!(checked.as_ref().is_ok_and(Vec::is_empty), "{checked:?}");
     }
 }
 
@@ -418,13 +418,21 @@ mod tests {
                 });
                 let column = window.debug_bounds("welcome-content").unwrap();
                 let row = window.debug_bounds("welcome-action-0").unwrap();
-                let field_width = (520. * ratio).min(width - 48. * ratio);
+                // The column stands in the middle both ways (review L28), a wide step from the
+                // page's edges at least.
+                let edge = (16. * ratio).round();
+                let field_width = (520. * ratio).min(width - 2. * edge);
+                let page = window.debug_bounds("welcome-page").unwrap();
+                let middle = page.top() + page.size.height / 2.;
                 for (actual, expected) in [
                     (column.size.width, field_width),
-                    (column.top(), 56. * ratio),
+                    (
+                        column.center().y,
+                        f32::from(middle).max(f32::from(column.size.height) / 2. + edge),
+                    ),
                     (column.left(), (width - field_width) / 2.),
                     (row.size.width, field_width),
-                    (row.size.height, 28. * ratio),
+                    (row.size.height, (28. * ratio).round()),
                 ] {
                     assert!(
                         (actual - px(expected)).abs() <= px(1.),

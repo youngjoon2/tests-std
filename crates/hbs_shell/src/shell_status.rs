@@ -432,7 +432,7 @@ impl Shell {
             .flex_1()
             .flex()
             .items_center()
-            .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
+            .gap(style.metrics.gap(hbs_ui::metrics::Space::Tight))
             .overflow_hidden()
             .child(
                 div()

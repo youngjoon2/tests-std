@@ -40,7 +40,7 @@ const HELPERS: &[&str] = &[
 
 /// Checks every `.rs` file under `crate_dir/src`. `allowed` are the crate's named dimension
 /// constants that may be the argument of `scaled_px` or `rem_pixels`.
-pub fn dimension_literals(crate_dir: &Path, allowed: &[&str]) -> Result<Vec<Finding>, String> {
+pub fn dimension_literals(crate_dir: &Path, allowed: &[&str]) -> std::io::Result<Vec<Finding>> {
     let src = crate_dir.join("src");
     let mut files = Vec::new();
     collect(&src, &mut files)?;
@@ -50,13 +50,13 @@ pub fn dimension_literals(crate_dir: &Path, allowed: &[&str]) -> Result<Vec<Find
     for file in files {
         let relative = file
             .strip_prefix(crate_dir)
-            .map_err(|e| e.to_string())?
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?
             .to_string_lossy()
             .replace('\\', "/");
         if is_test_file(&relative) {
             continue;
         }
-        let text = std::fs::read_to_string(&file).map_err(|e| format!("{relative}: {e}"))?;
+        let text = std::fs::read_to_string(&file)?;
         for (line, words) in findings_in(&text, allowed, &mut used) {
             findings.push(Finding {
                 file: relative.clone(),
@@ -77,28 +77,15 @@ pub fn dimension_literals(crate_dir: &Path, allowed: &[&str]) -> Result<Vec<Find
     Ok(findings)
 }
 
-/// [`dimension_literals`] for a crate's unit test: `Err` lists every finding, one per line.
+/// [`dimension_literals`] for a crate's unit test: the findings, empty when the crate is clean.
 /// `crate_dir` is the crate's `CARGO_MANIFEST_DIR`.
-pub fn check_crate(crate_dir: &str, allowed: &[&str]) -> Result<(), String> {
-    let findings = dimension_literals(Path::new(crate_dir), allowed)?;
-    if findings.is_empty() {
-        Ok(())
-    } else {
-        Err(findings
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(
-                "
-",
-            ))
-    }
+pub fn check_crate(crate_dir: &str, allowed: &[&str]) -> std::io::Result<Vec<Finding>> {
+    dimension_literals(Path::new(crate_dir), allowed)
 }
 
-fn collect(dir: &Path, files: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for entry in entries {
-        let path = entry.map_err(|e| e.to_string())?.path();
+fn collect(dir: &Path, files: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
         if path.is_dir() {
             collect(&path, files)?;
         } else if path.extension().is_some_and(|e| e == "rs") {

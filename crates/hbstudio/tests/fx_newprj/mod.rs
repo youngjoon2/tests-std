@@ -432,6 +432,17 @@ async fn a_new_project_is_written_opened_checked_and_run_in_simulation(cx: &mut 
     });
     let run_events = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
+    // The first screen keeps the bottom closed (review L12); a run that starts opens it on the
+    // run and debug panel (the owner's answer 4).
+    let bottom = |h: &mut AppHarness| {
+        let shell = h.read(|a, _| a.shell()).unwrap();
+        h.cx.read(|cx| {
+            let state = shell.read(cx).state();
+            let region = &state.regions[hbs_shell::Region::Bottom.index()];
+            (region.open, region.active_panel.clone())
+        })
+    };
+    assert!(!bottom(&mut h).0, "the bottom is closed before the run");
     editor::focus_view(&mut h, doc);
     crate::run::choices::choose_whole_file(&mut h, "start.hbt");
     crate::run::choices::confirm_from_choices(&mut h);
@@ -457,6 +468,11 @@ async fn a_new_project_is_written_opened_checked_and_run_in_simulation(cx: &mut 
         }
     }
     h.settle();
+    assert_eq!(
+        bottom(&mut h),
+        (true, Some(hbstudio::PANEL_RUN.to_owned())),
+        "the run opened the bottom on its panel"
+    );
     let outcome = ended
         .outcome
         .as_ref()

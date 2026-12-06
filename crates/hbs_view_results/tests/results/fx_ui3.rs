@@ -212,11 +212,17 @@ fn the_failure_buttons_are_not_the_words_of_a_reason(cx: &mut TestAppContext) {
         }
         let next = v.debug_bounds("record-next-failure-icon").unwrap();
         let export = v.debug_bounds("results-export").unwrap();
+        // The walk's buttons left the header for the walk band under it (review L10): the
+        // header's one separator parts the failure buttons from the export, and the band holds
+        // the walk.
         let start = v.debug_bounds("record-start-icon").unwrap();
-        for (selector, left, right) in [
-            ("results-before-export", next, export),
-            ("results-before-playback", export, start),
-        ] {
+        let band = v.debug_bounds("results-walk-band").unwrap();
+        assert!(
+            band.contains(&start.center()),
+            "{lang:?}: the walk in its band"
+        );
+        assert!(v.debug_bounds("results-before-playback").is_none());
+        for (selector, left, right) in [("results-before-export", next, export)] {
             let rule = v.debug_bounds(selector).expect("visible toolbar separator");
             assert_eq!(rule.size.width, gpui::px(1.));
             assert!(

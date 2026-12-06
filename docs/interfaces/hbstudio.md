@@ -1382,3 +1382,13 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 ## 꾸러미 PKG-HINT-G: 팩 관리자에 사용자 팩 자리를 넘김
 
 팩 관리자를 지을 때(`assembly_register.rs`의 팩 관리자 패널) 입력의 사용자 팩 자리(`AppInputs::with_pack_places`의 `PackPlaceInputs::user`)를 `PacksPanel::set_user_pack_place`로 넘긴다. 관리자는 두 자리 밖의 폴더를 [허용]할 수 없을 때 그 자리의 `<id>\<판>`을 다음 할 일로 적는다(`hbs_view_packs.md`의 「꾸러미 PKG-HINT-G」). `Models::user_packs()`가 그 자리이고, 입력이 팩 자리나 사용자 자리를 주지 않으면 `None`이다. `main.rs`는 그대로다(known-folder 호출이 성공한 때만 사용자 자리를 준다). 시험: `tests/run/stage_five.rs`의 `pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confirmed_grant` 앞머리(관리자가 쥔 자리가 시험 입력의 `user-packs`다).
+
+## 꾸러미 UXR-VIS: 처음 화면, 환영의 키, 탐색의 빈 상태
+
+원천은 조율 가지 `packages/UXR/A-layout.md`의 L4, L11, L12, L28과 소유자의 답 4(2026-12-06)다.
+
+- **처음 화면(L12).** 저장한 배치가 없으면 왼쪽(프로젝트)만 열리고 오른쪽, 아래, 보조는 닫힌다. 활성 패널(명령, 실행·디버그)과 처음 크기는 그대로 기억되어 상태 표시줄의 아이콘이나 명령으로 열면 그 패널이다. 실행이 시작되면 아래가 실행·디버그로 열린다(앞의 동작 그대로). 저장한 배치는 그대로 되살린다. DUT·벤치·대상의 상태는 상태 표시줄에 남는다. 시험: `tests/start/launch.rs`의 `a_first_window_opens_the_left_only_and_a_saved_layout_comes_back_whole`, `tests/fx_newprj/mod.rs`의 실행 전후 아래 영역.
+- **환영의 키(L28).** 조립은 키 표를 셸에 줄 때(`show_keys`) 환영 행의 키도 준다: 폴더 열기, 새 프로젝트, 내 벤치 설정의 명령이 유효 표(사용자 키 파일을 반영)에서 갖는 키이고, 예제 열기는 명령이 없어 빈다. 시험: `tests/key_g1/welcome.rs`.
+- **탐색의 빈 상태(L4).** `ExplorerEvent::OpenFolderRequested`를 받으면 파일 메뉴의 폴더 열기와 같은 폴더 고르기를 연다.
+- **실행 패널의 더 보기(L11).** 실행 패널은 디버그 메뉴의 명령을 더 보기에 들이고(`header_menu`), 머리의 정지와 마지막 실행 다시를 더 보기 항목으로도 둔다. 머리가 좁아 숨긴 동작이 거기에 있다.
+- **리터럴 검사.** `lib.rs`의 단위 시험 `dimension_literals`. 설정 창의 첫 크기는 이름 붙은 상수 `SETTINGS_WINDOW_SIZE`다.

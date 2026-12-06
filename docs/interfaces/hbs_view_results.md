@@ -240,3 +240,11 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - **정한 것.** 넘김 행은 원인 행(엔터로 그 줄로 가는 행)이 아니라 다른 테스트 표지(준비 실패, 엔진이 해제)와 같은 경고 행이다. 넘김의 자리는 세부에 있다.
 - **영어의 겹침(소유자 확인).** 근거 행은 앞부터 기록 줄 번호 `Event 13`(`사건 13`)으로 시작한다. 영어에서는 순서 기대의 자리 `Event 2`와 낱말이 같다. 둘 다 고정 낱말이라 바꾸지 않았다.
 - 시험: `tests/results/slot_g.rs`(테스트 행의 판정과 경고, 넘김 행과 자리, 파일 범위의 넘김, 근거의 `ordinal`·`read_late` 두 언어). 기록은 `hbs_runs::fixtures::slot_overran_results`(손 기록)다.
+
+## 꾸러미 UXR-VIS: 머리, 걷기 띠, 상태 줄
+
+- 머리의 도구는 실패만 보기, 이전·다음 실패, 내보내기뿐이다(키트의 `header_tools`). 기록 걷기의 단추는 머리 아래의 걷기 띠(`results-walk-band`)에 위치 글(`results-position`)과 한 줄로 있다(리뷰 L10).
+- 표시 줄, 실패 줄, 메시지 줄은 한 자리에 키트의 `status_line` 꼴로 쌓인다.
+- `more_actions()`는 `Vec`이고 실패만 보기, 이전·다음 실패, 세 내보내기, 원본 줄, 삭제를 든다: 좁은 머리가 숨긴 동작이 더 보기에 있다.
+- 이력 열의 폭은 이름 붙은 상수 `HISTORY_WIDTH`(330)다. 이력 행은 시작선에서 시작한다.
+- 시험: `tests/results/fx_ui3.rs`의 `the_failure_buttons_are_not_the_words_of_a_reason`(걷기 단추가 띠에 있음), `tests/results/history_selection.rs`.

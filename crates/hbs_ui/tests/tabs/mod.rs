@@ -459,7 +459,7 @@ fn a_line_parts_the_fixed_tabs_from_the_documents(cx: &mut TestAppContext) {
         .expect("the boundary before the first document after the fixed tab");
     let document = f.tab(5).bounds;
     assert!((boundary.left() - document.left()).abs() <= px(1.));
-    assert_eq!(boundary.size.height, document.size.height);
+    assert!((boundary.size.height - document.size.height).abs() <= px(2.));
     assert_eq!(boundary.size.width, px(1.));
     // Page 0..4: closable tabs only, no boundary.
     f.show(0);

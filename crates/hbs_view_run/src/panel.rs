@@ -1509,7 +1509,10 @@ impl Render for RunPanel {
                                 .code()
                             }))
                             .when(self.output.is_empty() && self.end_facts.is_empty(), |d| {
-                                d.child(lang.label("No recorded output", "기록된 출력 없음"))
+                                // The kit's one empty state (review L4).
+                                d.child(style.empty_state(
+                                    lang.label("No recorded output", "기록된 출력 없음"),
+                                ))
                             }),
                     )
                     .child(self.output_bar.element(style))
@@ -1530,13 +1533,15 @@ impl Render for RunPanel {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .px(gpui::px(style.metrics.padding()))
                             .when(
                                 !self.inspection.readings.is_empty()
                                     || !self.inspection.unknown_targets.is_empty(),
                                 |d| {
                                     d.child(
-                                        div().flex_none().child(self.inspect_table(style, window)),
+                                        div()
+                                            .flex_none()
+                                            .px(style.metrics.start_line())
+                                            .child(self.inspect_table(style, window)),
                                     )
                                 },
                             )
@@ -1553,7 +1558,7 @@ impl Render for RunPanel {
                                                 .contains(i)
                                     })
                                     .map(|(i, (t, _))| {
-                                        div().flex_none().child(
+                                        div().flex_none().px(style.metrics.start_line()).child(
                                             hbs_ui::TruncatedLabel::new(
                                                 ("inspect-note", i),
                                                 t.clone(),
@@ -1567,9 +1572,9 @@ impl Render for RunPanel {
                             .when(
                                 self.inspection.lines.is_empty() && self.positions.is_empty(),
                                 |d| {
-                                    d.child(
+                                    d.child(style.empty_state(
                                         lang.label("No halt inspection", "멈춤 들여다보기 없음"),
-                                    )
+                                    ))
                                 },
                             ),
                     )

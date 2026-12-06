@@ -432,13 +432,14 @@ fn the_panel_keeps_the_mocks_padding(cx: &mut TestAppContext) {
             .cx
             .debug_bounds("status:info.svg:명령 줄 아님")
             .unwrap();
-        let scale = base as f32 / 14.;
+        // The start line and the inset step above (package UXR-VIS, review L2).
+        let step = |at_14: f32| gpui::px((at_14 * base as f32 / 14.).round());
         assert!(
-            (badge.left() - panel.left() - gpui::px(14. * scale)).abs() <= gpui::px(0.5),
+            (badge.left() - panel.left() - step(12.)).abs() <= gpui::px(0.5),
             "{badge:?} in {panel:?}"
         );
         assert!(
-            (badge.top() - panel.top() - gpui::px(12. * scale)).abs() <= gpui::px(0.5),
+            (badge.top() - panel.top() - step(12.)).abs() <= gpui::px(0.5),
             "{badge:?} in {panel:?}"
         );
     }

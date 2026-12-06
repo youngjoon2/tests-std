@@ -909,7 +909,7 @@ impl MonitorPanel {
         // The lines under the table start at the table's text column: the header's 10 DIP and
         // a cell's inset, as in the mock the manual row and the cells share the 10 px column
         // (package FU3-UI, owner check 3: `Manual` stood 3 to 4 px left of the table's words).
-        let column = style.metrics.start_line() + gpui::px(style.metrics.padding());
+        let column = style.metrics.start_line() + gpui::px(style.metrics.space());
         let mut body = div()
             .px(column)
             .flex()
