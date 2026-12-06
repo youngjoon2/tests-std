@@ -60,10 +60,10 @@ fn the_welcome_language_sets_setting_10_and_the_window_follows(cx: &mut TestAppC
     scratch.finish();
 }
 
-/// The example opened from the welcome page: the page shows its guide (three steps) and comes
-/// to the front; `실행…` opens the run settings for the example's tab, `디버그…` the same with
+/// The example opened from the welcome page: the page shows its guide (three steps) while the
+/// example's tab stays in front; `실행…` opens the run settings for the example's tab, `디버그…` the same with
 /// debug on, `결과 보기` the results panel; nothing runs before the person confirms. `안내 닫기`
-/// hides the guide. Catches a guide never shown or hidden behind the document, a step that does
+/// hides the guide. Catches a guide never shown, the example's tab pushed back, a step that does
 /// nothing or starts a run by itself, and a guide that cannot be closed.
 #[gpui::test]
 fn the_guide_after_the_example_starts_each_step_and_closes(cx: &mut TestAppContext) {

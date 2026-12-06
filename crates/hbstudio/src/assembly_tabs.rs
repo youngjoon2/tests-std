@@ -301,7 +301,6 @@ impl Assembly {
             self.keymap_document = Some(id);
         }
         self.show_document(id, &opening.target, cx);
-        self.guide_tab_opened(id, cx);
         if let Purpose::Session(path) = opening.purpose {
             self.restored(path, id);
             self.restore_next(cx);

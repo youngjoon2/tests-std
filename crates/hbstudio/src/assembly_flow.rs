@@ -39,12 +39,7 @@ pub(super) struct Flow {
     flashes: u64,
     /// The example's test file the welcome page's guide is about while it is shown.
     guide: Option<std::path::PathBuf>,
-    /// The guide waits for the example's tab to open, then the welcome page is shown.
-    guide_pending: bool,
 }
-
-/// The welcome page's id.
-const WELCOME_PANEL: &str = "hbstudio.panel.welcome";
 
 /// Where the manual is in the app folder (the engine's folder), as a relative path.
 pub const MANUAL_IN_APP_FOLDER: [&str; 2] = ["manual", "README.md"];
@@ -376,36 +371,14 @@ impl Assembly {
         }
     }
 
-    /// The example opened (review U28): the welcome page shows its guide and comes to the front
-    /// once the example's tab opened.
+    /// The example opened (review U28): the welcome page shows its guide. The example's tab
+    /// stays in front, so `실행: 실행 시작` runs the example as before; the guide waits on the
+    /// welcome tab beside it.
     pub(super) fn start_guide(&mut self, document: &std::path::Path, cx: &mut Context<Self>) {
         self.flow.guide = Some(document.to_path_buf());
-        self.flow.guide_pending = true;
         let name = crate::next_action::file_name(document);
         if let Some(welcome) = self.welcome_view() {
             welcome.update(cx, |w, cx| w.set_guide(Some(name.into()), cx));
-        }
-    }
-
-    /// A document's tab opened: the guide's example brings the welcome page with its guide to
-    /// the front.
-    pub(super) fn guide_tab_opened(
-        &mut self,
-        id: hbs_workspace::DocumentId,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(guide) = self.flow.guide.clone().filter(|_| self.flow.guide_pending) else {
-            return;
-        };
-        let opened = self
-            .models
-            .documents
-            .read(cx)
-            .snapshot(id)
-            .is_some_and(|snapshot| snapshot.path.as_ref() == guide.as_path());
-        if opened {
-            self.flow.guide_pending = false;
-            self.go_to_panel(WELCOME_PANEL, cx);
         }
     }
 
@@ -420,7 +393,6 @@ impl Assembly {
         let step = match event {
             WelcomeGuide::Dismiss => {
                 self.flow.guide = None;
-                self.flow.guide_pending = false;
                 if let Some(welcome) = self.welcome_view() {
                     welcome.update(cx, |w, cx| w.set_guide(None, cx));
                 }
