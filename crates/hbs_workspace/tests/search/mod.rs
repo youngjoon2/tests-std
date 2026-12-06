@@ -312,6 +312,16 @@ fn find_references_lists_the_lines_the_binding_joins(cx: &mut TestAppContext) {
     assert!(files.contains(&"tests/all_boards.hbt"), "{files:?}");
     assert!(files.contains(&"tests/nova_can.hbt"), "{files:?}");
 
+    // An edit of a file the search read makes the result `낡음`; nothing runs again.
+    let nova_can = open(&services, &project.join("tests").join("nova_can.hbt"), cx);
+    let before = report(&search, cx);
+    append(&services, nova_can, "# edited
+", cx);
+    let after = search.read_with(cx, |search, _| search.snapshot());
+    assert_eq!(after.freshness, Some(Freshness::Stale));
+    assert!(after.report.as_ref().is_some_and(|report| Arc::ptr_eq(report, &before)));
+    assert_eq!(after.phase, SearchPhase::Idle);
+
     // From the file with its own `shutdown`: only its own call.
     let own = project.join("tests").join("own.hbt");
     let text = read(&own);

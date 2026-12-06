@@ -1509,7 +1509,7 @@ Zed Agent Panel의 외부 에이전트 화면을 따른다(참고서 §4). 에�
 - 색은 무엇도 주장하지 않는다. 진단과 판정은 색이 아니라 아이콘과 문구로 보인다(3절).
 
 - 디버거 현재 위치와 중단점의 색은 One 테마에 없다. 우리가 정한다(10절).
-- [출발점] **들여쓰기 안내선의 토큰**(계약 변경 UXR-C2, [ADR 0071](../adr/0071-ui-review-wave-2.md)의 결정 3). One 테마에는 `editor.indent_guide`와 `editor.indent_guide_active`의 값이 없다(위 값 표의 끝 행, 참고서 §2.2, §2.4). 임의의 색을 짓지 않고 같은 테마의 구분선 값을 쓴다: `editor.indent_guide`는 `border.variant`의 값(One Dark `#363c46`, One Light `#dfdfe0`), `editor.indent_guide_active`는 `border`의 값(One Dark `#464b57`, One Light `#c9c9ca`)이다. 글보다 약하고 지금 줄의 강조와 구분되는 값이다. 키트에 토큰 둘이 들어오는 구현 꾸러미가 위 값 표에 두 행을 같은 변경에서 더한다(값 표는 `theme.rs`의 시험이 키트의 토큰 수와 견준다. 구문 색 여섯의 전례와 같다). 그때까지 값 표의 끝 행은 그대로다.
+- [출발점] **들여쓰기 안내선의 토큰**(계약 변경 UXR-C2, [ADR 0071](../adr/0071-ui-review-wave-2.md)의 결정 3). One 테마에는 `editor.indent_guide`와 `editor.indent_guide_active`의 값이 없다(위 값 표의 끝 행, 참고서 §2.2, §2.4). 임의의 색을 짓지 않고 같은 테마의 구분선 값을 쓴다: `editor.indent_guide`는 `border.variant`의 값(One Dark `#363c46`, One Light `#dfdfe0`), `editor.indent_guide_active`는 `border`의 값(One Dark `#464b57`, One Light `#c9c9ca`)이다. 글보다 약하고 지금 줄의 강조와 구분되는 값이다. 꾸러미 UXR-NAV가 키트에 토큰 둘을 넣으며 위 값 표에 그 행을 더했다(값 표는 `theme.rs`의 시험이 키트의 토큰 수와 견준다. 구문 색 여섯의 전례와 같다. 참고서의 표에는 One의 값이 없어 그 시험은 이 둘을 빼고 두 값이 `border.variant`, `border`의 값임을 본다).
 - gpui에는 스크롤바 위젯이 없다. 키트가 직접 그린다.
 - 뷰는 색과 간격을 테마 토큰에서만 가져온다. 뷰 코드에 색 값과 치수 값을 직접 적지 않는다(12절).
 
