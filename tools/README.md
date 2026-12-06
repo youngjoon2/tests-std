@@ -491,11 +491,13 @@ executable (the app folder does not hold it), and excepted from the API rule `sp
   any other value fails `layers`.
 - `testBins.map`: `{ "crate": ["package with the bin or example"] }` for core-mode test runs; core
   mode builds the bins and examples of the listed packages (section "Gate stages").
-- `appFolder`: `{ "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd", "notices": { ... } }`. With
-  it, `layers` checks in every mode that the two scripts lay out the app folder the code forms and
+- `appFolder`: `{ "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd", "manual": { "from":
+  "docs/manual" }, "notices": { ... } }`. With it, `layers` checks in every mode that the two
+  scripts lay out the app folder the code forms, the manual from the folder `manual.from` names and
   the notices the entry names (section "App folder"); without it (the self-tests' fixtures) the
-  stage prints that it did not check. `notices` has `folder` (the folder of `target\app\` that holds
-  them, one name), `repository` (the repository's licenses), `sources` (each crate's `NOTICE.md`
+  stage prints that it did not check. `manual.from` is the tree's folder, written with `/`, that
+  holds the manual the app opens and the pictures it shows. `notices` has `folder` (the folder of
+  `target\app\` that holds them, one name), `repository` (the repository's licenses), `sources` (each crate's `NOTICE.md`
   and the licenses it names for third-party code and values in its source), `assets` (a list of
   `{ "files": [...], "notices": [...] }`: the third-party files product source reads at compile
   time and the notices that cover them), `own` (the places whose files are the repository's
@@ -503,8 +505,8 @@ executable (the app folder does not hold it), and excepted from the API rule `sp
   the license texts of the linked packages, which both scripts copy whole below `notices\`, and
   the texts that packages without a license file carry; section "Third-party licenses"). In
   `files` and `own`, `*` stands for any characters inside one name, and a place that ends in `/`
-  holds every path below it; letter case counts. A missing `notices` or `thirdParty`, a missing
-  or malformed key fails `layers`.
+  holds every path below it; letter case counts. A missing `manual`, `notices` or `thirdParty`, a
+  missing or malformed key fails `layers`.
 
 ### Forbidden APIs, process spawning and device communication
 
@@ -1007,7 +1009,8 @@ package ONB-2).
    `+toolchain` or `CARGO_TARGET_DIR` of their own.
 3. Each executable, each debugger driver and each pack program must be in `target\release\` (dev:
    `target\debug\`), and each copied folder, each notice, the folder `third-party\`, the `pack.toml` of
-   each debugger pack template and the `pack.toml` of each product pack with a program in the tree.
+   each debugger pack template, the `pack.toml` of each product pack with a program and the manual
+   `docs\manual\README.md` in the tree.
 4. Only then `target\app\` is removed (that folder only: a junction or symbolic link in it is removed as
    a link and not followed, by `Remove-Tree` in the `.ps1` and `rd /s` in the `.cmd`;
    `[IO.Directory]::Delete` with recursion fails on a junction inside the folder) and laid out anew:
@@ -1022,6 +1025,7 @@ package ONB-2).
 | `hbs_control_mcp.exe` | bin of `hbs_control_mcp` | the same |
 | `packs\` | a copy of the tree's `packs\`, and in the folder of each product pack with a program the program at the path its `pack.toml` lists: `calc\bin\hbs-cmd-calc.exe` (bin of `hbs_cmd_calc`) | `hbs_files::PRODUCT_PACKS` beside the app and beside `hbs.exe`; `hbs-driver-std.exe` reads `packs\<id>` for the ids of `hbs_files::PRODUCT_PACK_TABLE`; the engine checks the pack `calc` by its other files (`hbs_files::PRODUCT_PROGRAM_PACKS`) and starts its program from the pack's folder |
 | `templates\` | a copy of the tree's `templates\`, and in the folder of each debugger pack template the debugger driver its `pack.toml` lists and runs: `rsp_debugger\hbs-driver-gdb.exe` (bin of `hbs_driver_gdb`), `t32_debugger\hbs-driver-t32.exe` (bin of `hbs_driver_t32`) | `Install::templates` forms that path; no product code reads it, the manual names it as the place of the driver template packs; a debugger driver runs only as a file of the pack in whose folder it runs |
+| `manual\` | a copy of the tree's folder that the policy entry `appFolder.manual` names, `docs\manual\`: the manual `README.md` and the pictures it shows (`images\`) | `hbstudio` `MANUAL_IN_APP_FOLDER` and `manual_in` (`src/assembly_flow.rs`): **Help → Manual** opens `manual\README.md` in the folder of the engine as a tab; without that file the item is `쓸 수 없음(앱 폴더에 설명서 없음)` (no other place is tried) |
 | `DEV-BUILD.txt` | a dev build only: three ASCII lines with CRLF, the first `dev build: this app folder was laid out from the dev profile of cargo, target\debug\` | no program reads it; it says which build the folder holds and that it is not for distribution |
 | `notices\` | the files the policy entry `appFolder.notices` names, each copied to its path in the tree, and a copy of the tree's `third-party\` (`appFolder.notices.thirdParty`) | no program reads it; it is for the people who get the folder (`docs\architecture\dependencies.md` section 5: the notices go with the installation) |
 
@@ -1064,9 +1068,10 @@ package ONB-2).
   target\app\ is laid out from a dev build (not for distribution); start target\app\hbstudio.exe`). A
   failed shell check ends with `[build-app] REFUSED: ...; nothing was built.`, a failed build, a missing
   executable, debugger driver or pack program, a missing source folder, a missing notice, a missing
-  `third-party\`, a missing template `pack.toml` or a missing `pack.toml` of a pack with a program with
-  `[build-app] FAILED: ...; target\app\ was not changed.` (for a notice, a template or a pack: `this tree
-  has no file <path>`; for a folder: `this tree has no folder <name>\`),
+  `third-party\`, a missing template `pack.toml`, a missing `pack.toml` of a pack with a program or a
+  missing manual with
+  `[build-app] FAILED: ...; target\app\ was not changed.` (for a notice, a template, a pack or the
+  manual: `this tree has no file <path>`; for a folder: `this tree has no folder <name>\`),
   a failure while laying out with `[build-app] FAILED: ...;
   target\app\ is incomplete.` (a program still running from `target\app\` keeps it from being removed);
   all exit 1. Another argument than `dev` (`DEV`, an empty one `""`, anything after `dev`) is refused
@@ -1116,6 +1121,22 @@ package ONB-2).
   copies whole below the notices folder (`$thirdParty` of the `.ps1`, `_hbs_third_party` of the
   `.cmd`), which must be the folder of `appFolder.notices.thirdParty`; no notice of the entry may
   lie in that folder. What the folder holds is checked as section "Third-party licenses" says.
+- **The manual kept in step** by the same check (`Test-AppManual` of `gate.ps1`, policy entry
+  `appFolder.manual`, package UXR-MAN): the code names the folder of the app folder and the file
+  the app opens there (`MANUAL_IN_APP_FOLDER`, read in `Get-AppLayout` with the line of `manual_in`
+  that takes it from the folder of the engine); the entry's `from` names the tree's folder that both
+  scripts copy whole there (`docs/manual`). Each script names the three (`$manualFrom` with `/`,
+  `$manualFolder` and `$manualFile` of the `.ps1`; `_hbs_manual_from` with `\`,
+  `_hbs_manual_folder` and `_hbs_manual_file` of the `.cmd`), and they must be the entry's folder
+  and the code's folder and file; `<from>/<file>` must be in the tree; the folder's name must not be
+  that of another entry. The manual's links are read with the parser of the `links` stage: every
+  picture it shows (an image link, or a link to a `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`
+  or `.bmp` file) must lie below `from` and be in the tree, so the copy holds it. So a manual entry
+  taken out of the policy, a script that does not copy the manual, a manual or picture the tree
+  lacks and a picture outside the folder each fail `layers`. The line `[gate] App folder: ...` ends
+  with the manual's folder, its tree's folder, how many pictures it shows and how many of its other
+  links lead out of that folder: those do not resolve in the app folder (today the links to
+  documents of `docs\interfaces\` and `docs\process\`), and the check counts them without failing.
 - **Not read by the gate** (`gate.ps1` reads the lists above only): the debugger drivers and
   `DEV-BUILD.txt`. The self-tests check them (`build-app-debugger-*`, `build-app-*-dev-*`): both scripts
   name the same debugger drivers, each a bin target of its package whose template's `pack.toml` lists it
@@ -1722,7 +1743,8 @@ below the root over a left-over `target\app\` with a file, a folder and a juncti
 exactly the names the code finds, each executable the bytes of its `target\release\` file, `packs\` and
 `templates\` file for file the repository's with each debugger driver in its template's folder and
 each program of a product pack in its pack's folder (the bytes of its built file), each product pack's
-`pack.toml`, `notices\` holding exactly
+`pack.toml`, `manual\` file for file the repository's `docs\manual\` with the manual and each picture
+it shows, `notices\` holding exactly
 the notices of the repository's policy entry at their paths with the repository's bytes and
 `notices\third-party\` file for file the repository's `third-party\`, one cargo start
 `build -j 2 --release --locked` with the `-p` and `--bin` of each executable, debugger driver and pack program, the
@@ -1732,7 +1754,7 @@ start `build -j 2 --locked`, `DEV-BUILD.txt` of the expected bytes and the dev O
 same files, and a release build after it the release files without `DEV-BUILD.txt`; a failing build,
 a missing executable, a missing debugger driver of a dev build, a template `pack.toml` the tree lacks,
 a missing pack program of a dev build, the `pack.toml` of its pack the tree lacks, a notice the tree
-lacks, a missing `third-party\` and a refused shell check
+lacks, a missing `third-party\`, a manual the tree lacks and a refused shell check
 leave `target\app\` as it was with their last lines and exit 1, the refusal without a cargo start; an
 argument, an empty one (`""`), `DEV`, `dev dev` and `dev ""` refused with exit 2 before any start, in
 both shells; the debugger drivers named alike by both scripts and listed and run by their templates'
@@ -2009,8 +2031,8 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     `#[cfg(test)]` module under `src/` is read. To read the tests too is one edit (`testsFolder`
     `scan`) once those tests change or the lead decides them.
 39. The app folder check (FU-TOOL) runs in `layers` in every mode whenever the policy has `appFolder`,
-    not only when a file it reads changes: it reads nine files and sweeps the `.rs` files under
-    `crates/*/src/`, and a rule for when to run it would have to know every route to a change (a bin
+    not only when a file it reads changes: it reads ten files and the manual and sweeps the `.rs`
+    files under `crates/*/src/`, and a rule for when to run it would have to know every route to a change (a bin
     renamed in a manifest, a new `with_file_name` anywhere). Its source lines are named in
     `gate.ps1`, not in the policy, as they were in `test-gate.ps1`.
 40. Core mode builds the bins and the examples of the `testBins.map` packages (FU-TOOL): building a
