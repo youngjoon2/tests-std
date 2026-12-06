@@ -563,7 +563,12 @@ impl Shell {
                                 reason.text_in(lang)
                             )
                         });
-                    entry.clone().disabled_in(en, ko).unwrap_or(entry)
+                    // An entry whose reason cannot be made is left out: it is never drawn on
+                    // without its reason (fix round 2).
+                    match entry.disabled_in(en, ko) {
+                        Ok(off) => off,
+                        Err(_) => continue,
+                    }
                 }
                 None => entry,
             };

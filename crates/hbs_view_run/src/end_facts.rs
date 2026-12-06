@@ -133,13 +133,6 @@ fn end_row(
     format!("{word} · {at}").into()
 }
 
-/// The verdicts of a finished run's tests counted, the line under its status (FX-RES, judgment
-/// 97 1; FR-UXB-33): `판정 · 통과 2 · 실패 1 · 중단(정지) 1`, each verdict of ux 3 with its reason
-/// and how many tests have it, a verdict no test has left out; ` · 기록 미완` when the record
-/// did not end. Its icon is the worst: `Error` for a failure or an error, `Warning` for an
-/// indeterminate or aborted test or an incomplete record, `Success` when every test passed,
-/// else `Info`. A run without a record has no counts made up: the line is `결과 · <why>`. A
-/// record without tests has no line: its end and the facts above say what happened.
 /// Whether the run `outcome` ended not cleanly (contract change UXR-C2, `ux.md` 7 「실행이 끝난
 /// 뒤」): an end other than finishing, a record that cannot be read or is incomplete, a verdict
 /// `실패`, `판정 불가`, `오류` or `중단`, or an end fact the panel shows. The host then brings the
@@ -160,6 +153,13 @@ pub fn ended_unclean(outcome: &RunOutcome) -> bool {
         || !lines(hbs_ui::UiLanguage::English, outcome).is_empty()
 }
 
+/// The verdicts of a finished run's tests counted, the line under its status (FX-RES, judgment
+/// 97 1; FR-UXB-33): `판정 · 통과 2 · 실패 1 · 중단(정지) 1`, each verdict of ux 3 with its reason
+/// and how many tests have it, a verdict no test has left out; ` · 기록 미완` when the record
+/// did not end. Its icon is the worst: `Error` for a failure or an error, `Warning` for an
+/// indeterminate or aborted test or an incomplete record, `Success` when every test passed,
+/// else `Info`. A run without a record has no counts made up: the line is `결과 · <why>`. A
+/// record without tests has no line: its end and the facts above say what happened.
 pub(crate) fn summary(
     lang: hbs_ui::UiLanguage,
     outcome: &RunOutcome,

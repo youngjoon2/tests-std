@@ -257,6 +257,11 @@ struct BenchRerunWait {
 }
 pub(super) struct Launch {
     pub(super) review_for_rerun: bool,
+    /// The direct start being prepared (contract change UXR-C2, fix round 2): the DUT profile it
+    /// started with, and the run inputs' keys it first had ready. Right before its review and
+    /// its start request the target must still be the simulation, the profile this one, no bench
+    /// connected and the inputs these; else it ends with no request ([`Launch::direct_moved`]).
+    direct: Option<(Arc<Path>, Option<Vec<AnalysisKey>>)>,
     /// The rerun that waits for the person's answer.
     confirming: Option<BenchRerunWait>,
     pub(super) review: Option<std::rc::Rc<crate::review::Prompt>>,
@@ -317,6 +322,7 @@ impl Launch {
             generation: None,
             owns_session: false,
             operation: None,
+            direct: None,
             starting_file: None,
             operation_bench: false,
             _subscriptions: subscriptions,
@@ -380,6 +386,7 @@ impl Launch {
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
         let context = self.context.read(cx).snapshot();
+        // The second defence after the host's judgment: a direct start never is a bench run.
         if context.target != Some(Target::Simulation) {
             return Err(error(crate::words(|lang| {
                 lang.label(
@@ -388,13 +395,14 @@ impl Launch {
                 )
             })));
         }
+        authorized_target(self.station.read(cx), &context)?;
         let Some(profile) = context.dut.clone() else {
             return Err(error(crate::words(|lang| {
                 lang.label("no DUT profile selected", "DUT 프로필을 고르지 않음")
             })));
         };
-        self.review_for_rerun = true;
-        self.confirm(
+        self.direct = Some((profile.clone(), None));
+        let started = self.confirm(
             LaunchChoice {
                 suite: None,
                 files: vec![file],
@@ -406,7 +414,56 @@ impl Launch {
                 direct: true,
             },
             cx,
-        )
+        );
+        if started.is_err() {
+            self.direct = None;
+        }
+        started
+    }
+    /// Why the direct start being prepared must end now with no request (contract change
+    /// UXR-C2, fix round 2; `hbs_view_run.md` 「꾸러미 UXR-RUN」): the target is no longer the
+    /// simulation or the start would be a bench run, the DUT profile is another, a bench is
+    /// connected or being connected, or the run inputs are other than the ones it first had
+    /// ready (`keys`, when given). `None` for a start that is no direct start, or one that may go
+    /// on. The first keys given are kept as the start's.
+    fn direct_moved(
+        &mut self,
+        target: Option<&hbs_runs::RunTarget>,
+        keys: Option<Vec<AnalysisKey>>,
+        cx: &Context<Self>,
+    ) -> Option<hbs_schema::language::LocalizedText> {
+        let (profile, first) = self.direct.as_mut()?;
+        let context = self.context.read(cx).snapshot();
+        let bench = &self.station.read(cx).snapshot().bench;
+        let why = if context.target != Some(Target::Simulation)
+            || matches!(target, Some(hbs_runs::RunTarget::Bench { .. }))
+        {
+            Some(("target changed", "대상이 바뀜"))
+        } else if context.dut.as_ref() != Some(profile) {
+            Some(("DUT profile changed", "DUT 프로필이 바뀜"))
+        } else if bench.connection.is_some() || bench.pending.is_some() || bench.stale {
+            Some(("bench connection changed", "벤치 연결이 바뀜"))
+        } else {
+            match (first.as_ref(), keys) {
+                (Some(first), Some(now)) if *first != now => {
+                    Some(("run inputs changed", "실행 입력이 바뀜"))
+                }
+                (None, Some(now)) => {
+                    *first = Some(now);
+                    None
+                }
+                _ => None,
+            }
+        };
+        let (english, korean) = why?;
+        Some(crate::words(|lang| {
+            hbs_ui::ui_format!(
+                lang,
+                "The direct start ended with no start request · {}",
+                "직행 시작이 시작 요청 없이 끝남 · {}",
+                lang.label(english, korean)
+            )
+        }))
     }
     /// Why the operation's start cannot run on `target`: another target than its own.
     fn wrong_target(
@@ -489,6 +546,7 @@ impl Launch {
             self.runs.update(cx, |runs, _| runs.cancel_review());
             self.pending = None;
             self.work = None;
+            self.direct = None;
             if self.operation.take().is_some() {
                 cx.emit(crate::OperationStep::ReviewCancelled);
             }
@@ -573,6 +631,7 @@ impl Launch {
         self.opening = None;
         self.review = None;
         self.confirming = None;
+        self.direct = None;
         self.runs.update(cx, |runs, _| runs.cancel_review());
         // A series of DUT profiles stops: the profiles after this one do not run (FX-START).
         if let Some(series) = self.series.take() {
@@ -656,7 +715,11 @@ impl Launch {
         // A person's confirm shows its review in the run settings; an AI operation's start
         // (`start_operation`) shows it on the panel, as a rerun's is: no settings window is open
         // for it (contract 59, 4.3).
-        self.review_for_rerun = self.operation.is_some();
+        // A direct start has no settings window either: its review is the panel's (fix round 2).
+        self.review_for_rerun = self.operation.is_some() || choice.direct;
+        if !choice.direct {
+            self.direct = None;
+        }
         let extras = Extras {
             images: choice.images.clone(),
             real_time: choice.real_time,
@@ -1082,6 +1145,12 @@ impl Launch {
                     self.fail(crate::words(|lang| r.text(lang)), cx);
                     return Err(r);
                 };
+                // A direct start whose target, profile or bench moved while it was prepared ends
+                // here, before the checks of its breakpoints (fix round 2).
+                if let Some(why) = self.direct_moved(None, None, cx) {
+                    self.fail(why.clone(), cx);
+                    return Err(RunPanelError::Unavailable(why));
+                }
                 let Some(p) = &self.pending else {
                     return Ok(());
                 };
@@ -1194,6 +1263,13 @@ impl Launch {
                 // An AI operation's start says who started it (contract 59, 8).
                 if let Some(start) = &self.operation {
                     choices.started_by = start.who.started_by;
+                }
+                // A direct start whose target, profile, bench or inputs moved while it was
+                // prepared ends here with no request (fix round 2): it is never a bench run.
+                let keys = readies.iter().map(|ready| ready.key).collect();
+                if let Some(why) = self.direct_moved(Some(&target), Some(keys), cx) {
+                    self.fail(why.clone(), cx);
+                    return Err(RunPanelError::Unavailable(why));
                 }
                 // An AI operation runs only on its own target (contract 59, 4.3): the person may
                 // have changed it while the start waited; a bench run never starts without the
@@ -1312,6 +1388,12 @@ impl Launch {
         resolved: Option<Arc<hbs_workspace::RunBreakpoints>>,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        // The last look of a direct start right before its request (fix round 2).
+        if let Some(why) = self.direct_moved(Some(&request.target), None, cx) {
+            self.fail(why.clone(), cx);
+            return Err(RunPanelError::Unavailable(why));
+        }
+        self.direct = None;
         let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
         let Some((generation, control)) = self.station.read(cx).ready_control() else {
             let e = error(crate::words(|lang| {
@@ -1535,6 +1617,12 @@ impl Launch {
                     );
                     return;
                 };
+                // A direct start whose target, profile or bench moved while its session started
+                // ends with no request, in its own words (fix round 2).
+                if let Some(why) = self.direct_moved(Some(&request.target), None, cx) {
+                    self.fail(why, cx);
+                    return;
+                }
                 // Each file's inputs are still those the request names (FX-START).
                 let digests = std::iter::once(&request.input_digest)
                     .chain(choices.more.iter().map(|more| &more.input_digest));

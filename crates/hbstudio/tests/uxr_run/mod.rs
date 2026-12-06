@@ -12,6 +12,7 @@ use hbs_view_run::{ReplayFrame, RunPanel};
 use hbs_workspace::{DocumentId, NavTarget, Target};
 use hbstudio::{AppInputs, NextAction, fixtures::part4 as hand};
 
+mod fix2;
 mod keys;
 mod sim;
 
@@ -203,9 +204,14 @@ fn a_direct_start_picks_no_profile_and_opens_the_settings_for_a_bench_or_unsaved
         assert_eq!(settings_debug(&h), Some(debug), "{key}");
         let view = h.read(|a, _| a.run_settings()).unwrap();
         let confirm = h.cx.read(|cx| view.read(cx).frame().confirm);
-        assert!(
-            matches!(confirm, Some(hbs_view_run::ConfirmState::Unavailable(_))),
-            "{key}: {confirm:?}"
+        // The window's [시작] is off with the reason it gives today: no bench connected
+        // (fix round 2, F5).
+        assert_eq!(
+            confirm,
+            Some(hbs_view_run::ConfirmState::Unavailable(
+                "벤치 연결 없음".into()
+            )),
+            "{key}"
         );
         assert!(!started(&h), "{key}");
         close_settings(&mut h);

@@ -217,16 +217,16 @@ impl Shell {
         }
     }
 
-    /// A More menu entry's command (package UXR-RUN): run as a key runs it, a refusal said as
-    /// a key's.
+    /// A More menu entry's command (package UXR-RUN): run as a key runs it. Every refusal is
+    /// said as a key's (fix round 2: none is swallowed); an id no command has is the same as a
+    /// key's, nothing.
     pub(super) fn menu_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.run_command(id, window, cx) {
             Ok(()) | Err(ShellError::UnknownCommand(_)) => {}
-            Err(error @ ShellError::Unavailable { .. }) => {
+            Err(error) => {
                 let titles = self.command_titles(id);
                 cx.emit(crate::ShellNotice::KeyRefused { titles, error });
             }
-            Err(_) => {}
         }
     }
 

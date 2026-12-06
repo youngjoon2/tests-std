@@ -35,7 +35,8 @@ async fn halted_at(events: &Events<RunsEvent>, before: hbs_runs::RunId) -> Optio
 /// run ends finished); F5 then opens no run settings either and starts a debug run of the file,
 /// which halts at the breakpoint, and F5 continues it to its end. Catches a direct start that
 /// still opens the modal, a Ctrl+F5 that debugs, an F5 that runs without debugging, and an F5
-/// that starts a second run instead of continuing the halted one.
+/// that starts a second run instead of continuing the halted one; and the run panel head's
+/// [실행] and [디버그] given the other's debug choice (fix round 2, F5).
 #[gpui::test]
 async fn ctrl_f5_runs_and_f5_debugs_the_file_without_the_settings(cx: &mut TestAppContext) {
     if hbs_testkit::supervise_alone(
@@ -99,6 +100,23 @@ async fn ctrl_f5_runs_and_f5_debugs_the_file_without_the_settings(cx: &mut TestA
     editor::press(&mut h, "f5");
     let second = ended_after(&mut h, &run_events, &session, run.id).await;
     assert_eq!(Some(second.id), halted, "F5 continued the halted run");
+    // The head's entries (fix round 2, F5): [실행] runs without debugging to the end, [디버그]
+    // debugs and halts at the breakpoint.
+    entry(&mut h, false);
+    assert_eq!(settings_debug(&h), None, "[실행] opened the run settings");
+    let third = ended_after(&mut h, &run_events, &session, second.id).await;
+    assert_eq!(
+        third.outcome.as_ref().map(|o| o.cause.clone()),
+        Some(hbs_runs::EndCause::Finished)
+    );
+    entry(&mut h, true);
+    assert_eq!(settings_debug(&h), None, "[디버그] opened the run settings");
+    assert_eq!(halted_at(&run_events, third.id).await, Some(7));
+    h.settle();
+    editor::focus_view(&mut h, doc);
+    editor::press(&mut h, "f5");
+    let fourth = ended_after(&mut h, &run_events, &session, third.id).await;
+    assert_ne!(fourth.id, third.id);
     drop(h);
     scratch.finish();
 }

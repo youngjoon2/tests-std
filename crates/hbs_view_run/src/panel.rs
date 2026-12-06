@@ -509,8 +509,6 @@ impl RunPanel {
                 cause.answer_in(lang)
             })));
         }
-        let context = self.services.context.read(cx).snapshot();
-        crate::launch::authorized_target(self.services.station.read(cx), &context)?;
         self.launch
             .update(cx, |l, cx| l.start_direct(file, debug, cx))
     }
