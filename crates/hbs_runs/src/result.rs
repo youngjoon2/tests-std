@@ -52,10 +52,10 @@ impl ResultsError {
                 .into(),
             Self::MissingLf { path, number, raw } => hbs_schema::human_format!(
                 lang,
-                "Unavailable ({} · line {number} · missing final LF · {} bytes)",
-                "쓸 수 없음({} · {number}행 · 끝 LF 없음 · {}바이트)",
+                "Unavailable ({} · line {number} · missing final LF · {})",
+                "쓸 수 없음({} · {number}행 · 끝 LF 없음 · {})",
                 show(path),
-                raw.len()
+                hbs_schema::byte_size(lang, raw.len() as u64)
             ),
             Self::LineTooLong {
                 path,

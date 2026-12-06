@@ -12,12 +12,12 @@ use crate::strip::{NO_ANALYSIS, unknown_text_in};
 /// The text of [`SourceNotice::TargetGone`]: a reveal named a place that is not in the text
 /// the view shows (`hbs_view_source.md` 4). The Korean half; the English one is
 /// `Navigation target missing from the document`.
-pub const NOTICE_TARGET_GONE: &str = "가려는 자리가 글에 없습니다";
+pub const NOTICE_TARGET_GONE: &str = "가려는 자리가 글에 없음";
 
 /// The text of [`SourceViewError::UnknownDocument`]: the documents service no longer holds
 /// the view's document (`hbs_view_source.md` 4). The Korean half; the English one is
-/// `Document closed`.
-pub const ERROR_UNKNOWN_DOCUMENT: &str = "문서가 열려 있지 않습니다";
+/// `Document is not open` (the declared `StatusWord::DocumentIsNotOpen`).
+pub const ERROR_UNKNOWN_DOCUMENT: &str = "문서가 열려 있지 않음";
 
 /// Why a call of the view did nothing. A call that returns one changed nothing and emitted
 /// nothing.
@@ -34,7 +34,9 @@ pub enum SourceViewError {
 impl SourceViewError {
     pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
-            Self::UnknownDocument => lang.label("Document closed", ERROR_UNKNOWN_DOCUMENT).into(),
+            Self::UnknownDocument => lang
+                .label("Document is not open", ERROR_UNKNOWN_DOCUMENT)
+                .into(),
             Self::Editor(e) => e.message_in(lang),
         }
     }

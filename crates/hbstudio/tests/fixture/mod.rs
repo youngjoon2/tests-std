@@ -248,10 +248,7 @@ fn the_changed_on_disk_question_is_the_table_of_ux_4_7() {
     };
     let expected = expected_changed_on_disk();
     assert_eq!(cell("제목"), [expected.title]);
-    assert_eq!(
-        cell("글"),
-        ["'{title}'이(가) 다른 프로그램에서 바뀌었습니다."]
-    );
+    assert_eq!(cell("글"), ["'{title}' 파일이 다른 프로그램에서 바뀌었다."]);
     assert_eq!(cell("덧붙임"), [expected.detail]);
     assert_eq!(cell("단추(이 순서)"), expected.choices);
     assert!(section(UX, UX_4_7).contains("뜰 때의 포커스와 `Escape`는 `취소`다."));

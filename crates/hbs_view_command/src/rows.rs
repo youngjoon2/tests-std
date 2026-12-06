@@ -350,7 +350,7 @@ pub(crate) fn build(
             .written
             .as_ref()
             .map(|w| w.value.value.as_str())
-            .unwrap_or(lang.label("Not set", "설정 안 됨"));
+            .unwrap_or(hbs_schema::language::StatusWord::Unset.label_with(lang.labels()));
         let keyword = matches!(&answer.value,Ok(PlanAnswer::Resolved(f)) if matches!(f.command,hbs_plan::FormCommand::Keyword{..}));
         let name = if keyword {
             keyword_field_label(lang, key)
@@ -691,7 +691,9 @@ fn state(
     match state {
         FieldState::Set => None,
         FieldState::NotSet => Some((
-            lang.label("Not set", "설정 안 함").into(),
+            hbs_schema::language::StatusWord::Unset
+                .label_with(lang.labels())
+                .into(),
             Icon::Info,
             StatusTone::Hint,
         )),

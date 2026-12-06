@@ -233,7 +233,7 @@ impl ShellError {
     pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
             Self::OverlayOpen => lang
-                .label("Another overlay is open", "다른 겹침 층이 떠 있습니다")
+                .label("Another overlay is open", "다른 겹침 층이 떠 있음")
                 .into(),
             Self::UnknownCommand(id) => {
                 hbs_ui::ui_format!(lang, "Unknown command: {id}", "등록되지 않은 명령: {id}")
@@ -247,13 +247,13 @@ impl ShellError {
             Self::EmptyBenchReview => lang
                 .label(
                     "No channel state for closing the window",
-                    "창 닫기에 필요한 채널 상태가 비어 있습니다",
+                    "창 닫기에 필요한 채널 상태가 비어 있음",
                 )
                 .into(),
             Self::ClosePending => lang
                 .label(
                     "Window close is waiting for save",
-                    "창 닫기가 저장을 기다리는 중입니다",
+                    "창 닫기가 저장을 기다리는 중",
                 )
                 .into(),
             Self::FinderNotShown(id) => {

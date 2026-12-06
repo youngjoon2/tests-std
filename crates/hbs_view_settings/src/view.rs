@@ -236,15 +236,13 @@ impl Focusable for SettingsView {
     }
 }
 
-/// The language candidates are codes, each with the language's name beside it
-/// (FR-UXA-51).
-fn word_candidates(lang: hbs_ui::UiLanguage) -> Vec<ComboBoxCandidate> {
+/// The language candidates: each language by its own name whatever the window's language
+/// (`ux.md` 13.2, ADR 0070 B.5), with the file's code (`en`, `ko`) as the candidate's id, which
+/// a choice writes. Before UXR-L2 the names were in the window's language (`en 영어`).
+fn word_candidates() -> Vec<ComboBoxCandidate> {
     hbs_workspace::Language::ALL
         .into_iter()
-        .map(|language| ComboBoxCandidate {
-            detail: Some(language_name(language, lang).into()),
-            ..ComboBoxCandidate::new(language.code(), language.code())
-        })
+        .map(|language| ComboBoxCandidate::new(language.code(), language_name(language)))
         .collect()
 }
 
@@ -281,15 +279,18 @@ fn segment_choices(control: SettingsControl) -> Vec<(SettingValue, hbs_ui::UiPhr
         .collect()
 }
 
-/// A language's name in the window's language `lang` (FR-UXA-51).
-pub(crate) fn language_name(
-    language: hbs_workspace::Language,
-    lang: hbs_ui::UiLanguage,
-) -> &'static str {
-    match language {
-        hbs_workspace::Language::English => lang.label("English", "영어"),
-        hbs_workspace::Language::Korean => lang.label("Korean", "한국어"),
-    }
+/// Each screen language's name in English and its own name, in the order of
+/// `hbs_workspace::Language::ALL`.
+const LANGUAGE_NAMES: [(&str, &str); 2] = [("English", "English"), ("Korean", "한국어")];
+
+/// A language's own name (`ux.md` 13.2): `English`, `한국어`, the same in both window
+/// languages. A proper name of one form (`ux.md` 13.1).
+pub(crate) fn language_name(language: hbs_workspace::Language) -> &'static str {
+    let (_, own) = match language {
+        hbs_workspace::Language::English => LANGUAGE_NAMES[0],
+        hbs_workspace::Language::Korean => LANGUAGE_NAMES[1],
+    };
+    own
 }
 
 /// A kit call with a fixed text of this crate (a placeholder, the mode words): the kit refuses
@@ -413,11 +414,7 @@ impl SettingsView {
                     });
                     fixed(
                         combo.update(cx, |combo, cx| {
-                            combo.set_candidates(
-                                "",
-                                word_candidates(appearance.read(cx).snapshot().language),
-                                cx,
-                            )
+                            combo.set_candidates("", word_candidates(), cx)
                         }),
                         "language codes",
                     );
@@ -643,7 +640,6 @@ impl SettingsView {
     ) {
         let snapshot = Arc::clone(&self.snapshot);
         let settings = self.services.settings.clone();
-        let language = self.appearance.read(cx).snapshot().language;
         let control = &mut self.controls[index];
         let key = control.item.key;
         let value = &snapshot.values[key.index()];
@@ -707,15 +703,13 @@ impl SettingsView {
                     // break): the field is emptied and the control says why it is off. The
                     // kit's `Rejected` of this call is the view's, not the user's.
                     control.own_refusals += 1;
-                    control.state.unshowable =
-                        Some(SharedString::from(error.unavailable_reason_in(language)));
+                    control.state.unshowable = Some(error);
                     control.placed = SharedString::default();
                     if let Err(error) =
                         input.update(cx, |field, cx| field.set_value("", window, cx))
                     {
                         control.own_refusals += 1;
-                        control.state.unshowable =
-                            Some(SharedString::from(error.unavailable_reason_in(language)));
+                        control.state.unshowable = Some(error);
                     }
                 }
             }
@@ -745,19 +739,8 @@ impl SettingsView {
             );
             self.prepared_language = language;
             self.keys_language(language);
-            // The languages' names follow the window's language (FR-UXA-25, FR-UXA-51).
-            for control in &self.controls {
-                if control.item.control == SettingsControl::Language
-                    && let Some(combo) = control.combo()
-                {
-                    fixed(
-                        combo.update(cx, |combo, cx| {
-                            combo.set_candidates("", word_candidates(language), cx)
-                        }),
-                        "language names",
-                    );
-                }
-            }
+            // The language candidates are the languages' own names (`ux.md` 13.2): a change of
+            // the window's language leaves them as they are.
         }
         let keyboard = self.category == SettingsCategory::Keyboard;
         // The category 키보드 shows the key editor and no item; its search filters the keys.
@@ -922,11 +905,7 @@ impl SettingsView {
                 let placed = *value == self.controls[index].placed;
                 fixed(
                     combo.update(cx, |combo, cx| {
-                        let answered = combo.set_candidates(
-                            value.clone(),
-                            word_candidates(self.appearance.read(cx).snapshot().language),
-                            cx,
-                        );
+                        let answered = combo.set_candidates(value.clone(), word_candidates(), cx);
                         // A text the view placed opens no list.
                         if placed {
                             combo.close(cx);
@@ -1282,10 +1261,7 @@ impl SettingsView {
                                 .items_center()
                                 .text_size(px(metrics.body_size()))
                                 .text_color(theme.color(Token::TextMuted))
-                                .child(hbs_ui::painted_text(language_name(
-                                    language,
-                                    style.language,
-                                ))),
+                                .child(hbs_ui::painted_text(language_name(language))),
                         )
                     })
                     .into_any_element()
@@ -1748,29 +1724,24 @@ const LABEL_MIN_REM: f32 = 4.;
 mod language_candidate_tests {
     use super::*;
 
-    /// FR-UXA-51: catches language candidates that are codes only. Each code has its
-    /// language's name beside it, in the window's language. Before FX-UI1b the candidates
-    /// were `en` and `ko` alone.
+    /// ACC-7.28 (`ux.md` 13.2, ADR 0070 B.5), FR-UXA-51: each language candidate is the
+    /// language's own name, `English` and `한국어`, in both window languages, and its id is the
+    /// file's code. Catches a name in the window's language (`영어`, `Korean`, as before
+    /// UXR-L2), a code shown as the name (`en`, as before FX-UI1b), or a candidate that writes
+    /// its name instead of the code.
     #[test]
-    fn each_language_candidate_has_its_name() {
-        let named = |lang| -> Vec<_> {
-            word_candidates(lang)
-                .into_iter()
-                .map(|c| (c.label.to_string(), c.detail.map(|d| d.to_string())))
-                .collect()
-        };
+    fn each_language_candidate_has_its_own_name_in_both_window_languages() {
+        // The candidates take no window language: the drawn list in both languages is
+        // `hbstudio`'s `tests/lang/windows.rs`.
+        let named: Vec<_> = word_candidates()
+            .into_iter()
+            .map(|c| (c.id.to_string(), c.label.to_string(), c.detail))
+            .collect();
         assert_eq!(
-            named(hbs_ui::UiLanguage::Korean),
+            named,
             [
-                ("en".to_owned(), Some("영어".to_owned())),
-                ("ko".to_owned(), Some("한국어".to_owned()))
-            ]
-        );
-        assert_eq!(
-            named(hbs_ui::UiLanguage::English),
-            [
-                ("en".to_owned(), Some("English".to_owned())),
-                ("ko".to_owned(), Some("Korean".to_owned()))
+                ("en".to_owned(), "English".to_owned(), None),
+                ("ko".to_owned(), "한국어".to_owned(), None)
             ]
         );
     }

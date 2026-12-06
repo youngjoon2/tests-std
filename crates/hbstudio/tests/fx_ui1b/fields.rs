@@ -71,7 +71,7 @@ fn the_dut_fields_say_why_and_keep_their_rows(cx: &mut TestAppContext) {
     v.run_until_parked();
     let limit = v.update(|w, cx| {
         assert_eq!(
-            view.read(cx).message().map(|m| m.to_string()).as_deref(),
+            view.read(cx).message(cx).map(|m| m.to_string()).as_deref(),
             Some("쓸 수 없음(저장할 변경 없음)")
         );
         let frame = view.read(cx).frame(cx);
@@ -85,7 +85,7 @@ fn the_dut_fields_say_why_and_keep_their_rows(cx: &mut TestAppContext) {
         // A value of the parent profile is not this file's to change.
         view.update(cx, |s, cx| s.select(index("rail.main.max"), w, cx));
         assert_eq!(
-            view.read(cx).message().map(|m| m.to_string()).as_deref(),
+            view.read(cx).message(cx).map(|m| m.to_string()).as_deref(),
             Some("쓸 수 없음(이 파일이 가진 값이 아님)")
         );
         let limit = index("limit.input.max");
@@ -126,7 +126,7 @@ fn bench_texts(editor: &gpui::Entity<hbs_view_bench::BenchEditor>, cx: &gpui::Ap
         .flatten()
         .map(|t| t.to_string())
         .collect();
-    texts.extend(view.message().map(|m| m.to_string()));
+    texts.extend(view.message(cx).map(|m| m.to_string()));
     texts
 }
 

@@ -381,13 +381,17 @@ fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state
         ));
         v.refresh_clock(start + std::time::Duration::from_millis(2010), cx);
         assert_eq!(
-            v.countdown.as_deref(),
+            v.countdown
+                .map(|c| c.text_in(hbs_ui::UiLanguage::Korean))
+                .as_deref(),
             Some("유휴 한계까지 약 5초 · 엔진 시계 기준")
         );
         assert!(v.tick.is_some());
         v.refresh_clock(start + std::time::Duration::from_secs(7), cx);
         assert_eq!(
-            v.countdown.as_deref(),
+            v.countdown
+                .map(|c| c.text_in(hbs_ui::UiLanguage::Korean))
+                .as_deref(),
             Some("유휴 한계 도달 · 엔진 관찰 대기")
         );
         assert!(v.tick.is_none());
@@ -828,7 +832,7 @@ fn the_bench_page_asks_for_the_panels_actions_and_shows_identities_and_discovery
     press(&mut visual, "bench-page-connect");
     assert_eq!(asked.borrow().len(), 3);
     assert_eq!(
-        visual.update(|_, cx| editor.read(cx).message().map(|m| m.to_string())),
+        visual.update(|_, cx| editor.read(cx).message(cx).map(|m| m.to_string())),
         Some("쓸 수 없음(벤치가 연결되어 있음)".to_owned())
     );
 }

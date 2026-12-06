@@ -562,7 +562,7 @@ fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut T
     let marks = frame.marks.map(|m| m.to_string()).unwrap_or_default();
     assert!(
         marks.starts_with("고른 기록 4개 · 알 수 있는 크기 ")
-            && marks.contains(" B · 크기 알 수 없음 1개")
+            && marks.contains("바이트 · 크기 알 수 없음 1개")
             && marks.ends_with(" · 결과 보기가 연 기록도 지우고 닫음"),
         "{marks}"
     );
@@ -584,7 +584,7 @@ fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut T
     assert!(
         detail.starts_with("선택 당시 ")
             && detail.ends_with(&format!(
-                " B · 결과 보기가 연 기록도 지우고 닫음 · 빠짐 1개: {}: 실행 기록으로 나열되지 않은 폴더",
+                "바이트 · 결과 보기가 연 기록도 지우고 닫음 · 빠짐 1개: {}: 실행 기록으로 나열되지 않은 폴더",
                 old.display()
             )),
         "{detail}"
@@ -599,7 +599,7 @@ fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut T
     let _notices = v.update(|_, cx| {
         cx.subscribe(&view, move |_, e: &ResultsEvent, _| {
             let ResultsEvent::Notice(text) = e;
-            sink.borrow_mut().push(text.to_string())
+            sink.borrow_mut().push(text.korean.clone())
         })
     });
     answer(&mut v, &view, &prompt.id, 1);

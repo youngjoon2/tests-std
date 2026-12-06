@@ -641,13 +641,16 @@ impl Builder<'_> {
         if source.file != self.file {
             return hbs_ui::ui_format!(
                 lang,
-                "File {} · Source unknown",
+                "File {} · Source text unknown",
                 "파일 {} · 원문 알 수 없음",
                 source.file
             );
         }
         self.text.text(source.range).map_or_else(
-            || lang.label("Source unknown", "원문 알 수 없음").to_owned(),
+            || {
+                lang.label("Source text unknown", "원문 알 수 없음")
+                    .to_owned()
+            },
             str::to_owned,
         )
     }
@@ -762,7 +765,7 @@ impl Builder<'_> {
                             Some(line) => lane.word("stop").then().word(hbs_ui::ui_format!(
                                 lang,
                                 "line {}",
-                                "줄 {}",
+                                "{}줄",
                                 line.number
                             )),
                             None => lane
@@ -770,7 +773,9 @@ impl Builder<'_> {
                                 .then()
                                 .word(hbs_ui::ui_format!(lang, "File {}", "파일 {}", end.file))
                                 .then()
-                                .phrase(lang.label("Source line unknown", "원문 줄 알 수 없음")),
+                                .phrase(
+                                    lang.label("Source text line unknown", "원문 줄 알 수 없음"),
+                                ),
                         },
                         Lane::Held => lane.word(lang.label("Released by engine", "엔진이 해제")),
                     },
@@ -798,7 +803,7 @@ impl Builder<'_> {
             match &part.kind {
                 ProjectedKind::Action(action) => hbs_ui::ui_format!(
                     lang,
-                    "{}.{} · Source unknown",
+                    "{}.{} · Source text unknown",
                     "{}.{} · 원문 알 수 없음",
                     action.role.as_str(),
                     action.verb.as_str()
@@ -806,15 +811,17 @@ impl Builder<'_> {
                 ProjectedKind::Call(call) => {
                     hbs_ui::ui_format!(
                         lang,
-                        "call {} · Source unknown",
+                        "call {} · Source text unknown",
                         "call {} · 원문 알 수 없음",
                         call.name.as_str()
                     )
                 }
                 ProjectedKind::Wait { .. } => lang
-                    .label("wait · Source unknown", "wait · 원문 알 수 없음")
+                    .label("wait · Source text unknown", "wait · 원문 알 수 없음")
                     .to_owned(),
-                _ => lang.label("Source unknown", "원문 알 수 없음").to_owned(),
+                _ => lang
+                    .label("Source text unknown", "원문 알 수 없음")
+                    .to_owned(),
             }
         };
         let index = self.row(&part.source, parent, label, Some(detail), container, folded);
@@ -865,11 +872,12 @@ impl Builder<'_> {
                 self.loops.pop();
             }
             ProjectedKind::ForEach { values, parts, .. } => {
+                let count = values.len();
+                let noun = hbs_ui::english_noun(count, "value", "values");
                 self.loops.push(hbs_ui::ui_format!(
                     lang,
-                    "Repeat {} values",
-                    "반복 값 {}개",
-                    values.len()
+                    "Repeat {count} {noun}",
+                    "반복 값 {count}개"
                 ));
                 self.parts(parts, Some(index), inside_step);
                 self.loops.pop();

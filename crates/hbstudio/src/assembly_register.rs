@@ -288,7 +288,7 @@ impl Fixed {
                 view_id(crate::SUBVIEW_DIAGRAM)?,
             ],
             view_labels: [
-                bilingual("Source", "원문")?,
+                bilingual("Source text", "원문")?,
                 bilingual("Steps", "단계")?,
                 bilingual("Diagram", "다이어그램")?,
             ],
@@ -1095,8 +1095,8 @@ pub(super) fn availability(
         } else {
             Availability::Unavailable(
                 OneLine::bilingual(
-                    "no usable machine store folder",
-                    "사용 가능한 장비 저장 폴더가 없음",
+                    "no usable PC store folder",
+                    "사용 가능한 PC 저장소 폴더가 없음",
                 )
                 .unwrap_or_else(|| fixed.pending.clone()),
             )
@@ -1354,7 +1354,7 @@ mod fixed_words {
             (
                 &fixed.truncated,
                 "Too many entries; only some are shown",
-                "항목이 너무 많아 일부만 보입니다",
+                "항목이 너무 많아 일부만 보임",
             ),
             (
                 &fixed.dut_placeholder,
@@ -1367,7 +1367,7 @@ mod fixed_words {
                 "벤치 파일 고르기",
             ),
             (&fixed.form_label, "Settings fields", "설정 항목"),
-            (&fixed.view_labels[0], "Source", "원문"),
+            (&fixed.view_labels[0], "Source text", "원문"),
             (&fixed.view_labels[1], "Steps", "단계"),
             (&fixed.view_labels[2], "Diagram", "다이어그램"),
         ];

@@ -140,3 +140,35 @@ fn translated_arguments_can_change_order_but_not_names_or_counts() {
     assert!(!matching_arguments("{value}", "{value} {value}"));
     assert!(!matching_arguments("{field", "이름"));
 }
+
+/// Package UXR-L2: each sender of a text from outside has its own raw marker of `ux.md` 3's
+/// table, and a marked text is the marker, `: ` and the text unchanged in both languages.
+/// Catches two senders mapped to one marker (`Os` to the device's), or a marker re-typed apart
+/// from the declaration (`OS message`).
+#[test]
+fn each_raw_sender_has_its_declared_marker() {
+    use hbs_schema::language::{LocalizedText, RawSource};
+    let senders = [
+        (RawSource::Unnamed, "Raw text", "원문"),
+        (RawSource::Os, "OS raw text", "운영체제 원문"),
+        (RawSource::Device, "Device raw text", "장비 원문"),
+        (RawSource::Parser, "Parser raw text", "해석기 원문"),
+        (RawSource::Pack, "Pack raw text", "팩 원문"),
+        (RawSource::Agent, "Agent raw text", "에이전트 원문"),
+        (RawSource::Engine, "Engine raw text", "엔진 원문"),
+    ];
+    let words: std::collections::HashSet<_> =
+        senders.iter().map(|(source, _, _)| source.word()).collect();
+    assert_eq!(words.len(), senders.len());
+    for (source, english, korean) in senders {
+        assert_eq!(source.word().text(Language::English), english);
+        assert_eq!(source.word().text(Language::Korean), korean);
+        assert_eq!(
+            LocalizedText::raw_marked(source, " access is denied "),
+            LocalizedText {
+                english: format!("{english}:  access is denied "),
+                korean: format!("{korean}:  access is denied "),
+            }
+        );
+    }
+}

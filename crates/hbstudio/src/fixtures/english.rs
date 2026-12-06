@@ -28,7 +28,7 @@ pub fn expected_english_titles() -> Vec<(&'static str, &'static str)> {
             "hbstudio.editor.previous_diagnostic",
             "Editor: Previous diagnostic",
         ),
-        ("hbstudio.editor.view_source", "View: Source"),
+        ("hbstudio.editor.view_source", "View: Source text"),
         ("hbstudio.editor.view_steps", "View: Steps"),
         ("hbstudio.editor.view_diagram", "View: Diagram"),
         ("shell.problems.show", "Problems: Show problems"),

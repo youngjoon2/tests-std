@@ -3005,6 +3005,21 @@ pub fn export_records(folders: &[PathBuf], format: impl Into<ExportKind>, out: &
 - **시험 `tests/language_sources/`.** 꾸러미의 열아홉 크레이트(`PAIRED`)의 제품 코드 원본에서 글 리터럴을 읽는다. `the_one_text_doors_are_the_listed_places`(ACC-7.24: 모든 크레이트의 제품 코드에서 한 글을 두 언어에 주는 문 `::same(`, `LocalizedText::from`, `translation: None`의 자리와 수가 손 목록 `DOORS`와 같다. 이 꾸러미의 크레이트에는 없다), `the_korean_texts_hold_no_english_sentence_and_follow_the_grammar`(한국어 글에 영어 문장, 합쇼체, 값 뒤의 고정 조사, 두 꼴 조사가 없다. 손 기준이 고정한 글은 `PINNED`), `no_banned_variant_stands_in_these_crates`(ACC-7.26: 용어집 7.2·7.3의 금지 꼴과 옛 원문 표지가 없다. `hbs_engine_client`의 `Engine detail` / `엔진 세부 원문`만 `BANNED_PINNED`), `each_check_finds_its_fault_in_a_hand_made_line`.
 - **시험 `src/presentation.rs`.** `each_source_has_the_one_raw_marker_in_each_language`, `only_an_operating_system_error_is_shown_as_the_system_s_words`.
 
+## UXR-L2 · 고정 어휘와 금지 이형의 원본 시험 (꾸러미 UXR-L2, ADR 0070, ACC-7.26)
+
+- **시험 `tests/language_sources/vocabulary.rs`.** `tests/language_sources/`의 원본 읽기를 모든 크레이트에 쓴다. 짝은 쉼표 하나만 사이에 둔 글 리터럴 둘이고 앞은 한글이 없고 뒤는 한글이 있다(`label`, `UiPhrase::new`, `Phrase::new`, `human_text!`, `ui_format!`의 꼴).
+  - `no_pair_retypes_a_fixed_word_with_another_half`: `hbs_schema` 밖의 제품 코드에 한쪽이 `StatusWord::ALL`의 반쪽과 같고 다른 쪽이 그 낱말의 다른 반쪽과 다른 짝이 없다(`ux.md` 3절 「선언에서 읽는다」). 선언은 시험이 `StatusWord::ALL`을 불러 읽는다. 문장 안의 낱말(첫 글자가 작은 영어)과 목록 머리의 복수(`DUT profiles` / `DUT 프로필`)는 같은 낱말이다. 다른 것을 이름하는 짝은 손 목록 `OTHER_THINGS`에 까닭과 함께 있다(`Source text` / `원문`, `Pause` / `일시 정지`, `Default` / `기본값`, `Base` / `기본`).
+  - `no_banned_variant_stands_in_any_crate`: 용어집 7.2·7.3절의 금지 꼴이 모든 크레이트의 제품 리터럴에 없다. 다른 뜻으로 남는 낱말은 짝으로만 본다(`다시 실행`은 영어가 `Redo`일 때, `중앙`은 `Center`일 때, `Endpoint`는 `접속점`일 때, `Source`는 `원문`·`출처`일 때). 이 꾸러미 밖의 크레이트에 남은 것은 손 목록 `ELSEWHERE`에 까닭과 함께 있고, 없어지면 시험이 그 줄을 지우라고 한다. 옛 원문 표지는 같은 폴더의 `OLD_MARKERS`가 본다.
+  - `the_banned_list_has_one_entry_per_glossary_row`: 손 목록 `ROWS`가 용어집 7.2절(첫 칸)과 7.3절(둘째 칸)의 줄과 차례대로 같다. 용어집에 줄을 더하면 이 목록에도 더한다.
+  - `each_vocabulary_check_finds_its_fault_in_a_hand_made_line`: 두 검사가 손으로 쓴 원본에서 제 결함을 찾고 남길 꼴은 잡지 않는다.
+
+## UXR-L2 · 원문 표지의 선언과 한 글 문의 수 (꾸러미 UXR-L2, ADR 0070, ACC-7.24)
+
+- **표지의 선언(`src/presentation.rs`).** `Raw`는 이제 `hbs_schema::language::RawSource`의 다른 이름이고(`pub(crate) use … as Raw`), `raw_in(lang, source, text)`는 `RawSource::marked_in`, `raw(source, text)`는 `LocalizedText::raw_marked`다. 표지 낱말은 고정 어휘(`StatusWord`의 `OsRawText` 같은 것, `ux.md` 3절의 표)에서 오고 이 크레이트는 다시 치지 않는다. 글은 앞과 같다. 리터럴에 친 표지(`text::output`의 `결과를 쓰지 못했다`, `load_text`의 팩 자리 읽기 실패, `main.rs`의 실행 파일 경로와 사용자 팩 자리)도 선언에서 읽는다.
+- **시험 `tests/language_sources/`.**
+  - `the_one_text_doors_are_the_listed_places`(ACC-7.24): 손 목록 `DOORS`는 이름 붙은 한계의 `hbs_link` `command/process.rs`(`same` 둘) 하나다. 화면 쪽의 자리(`hbs_runs`, `hbs_view_run`, `hbs_workspace`)는 없앴고, 이 꾸러미의 크레이트에도 화면 쪽 크레이트에도 자리가 있으면 실패한다(`screen_side`).
+  - `no_old_raw_marker_stands_in_product_code`: 옛 표지 꼴(`OLD_MARKERS`: `OS message`, `Engine detail`, `Engine text`, `parser message`, `Reader message`, `Transport message`, `Raw identity`, `엔진 세부 원문`, `TOML 해석기 원문`, `파서 원문`, `읽기 원문`, `통신 원문`, `신원 원문`)이 모든 크레이트의 제품 리터럴에 없다. 화면 쪽과 `hbs_cli`, `hbs_files`, `hbs_engine_client`의 리터럴에는 표지를 친 꼴(`원문:`, `raw text:`, `Raw text:`)도 없다. 밖은 `OLD_MARKER_OUTSIDE`의 `hbs_assist`(그 크레이트를 고치는 꾸러미의 몫, `통신 원문` / `Transport message`)다. `BANNED_PINNED`는 없어졌고 옛 표지는 `BANNED`에서 이 목록으로 옮겼다.
+
 ## P3-C2 · 호스트의 세션, 아티팩트, 비밀, 표 파일, 팩 프로세스 (계약 변경 P3-C2, ADR 0061·0062)
 
 [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 호스트(`hbs.exe`) 몫이다. 몸은 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 링크는 [hbs_link.md](hbs_link.md)의 「P3-C2」, 저장은 [hbs_run_store.md](hbs_run_store.md)의 「P3-C2」, 기록은 [hbs_record.md](hbs_record.md)의 「기록 판 7」이다. 구현은 꾸러미 P3-N4(별도 검토), 비밀 저장소와 그 사전 점검은 P3-N6(저장소의 꼴과 명령줄은 계약 P3-C4)이다.

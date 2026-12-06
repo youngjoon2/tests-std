@@ -765,11 +765,15 @@ pub(crate) fn read(
         builder.items.push(Item::new(text, Icon::Warning).kept());
     }
     if let Some(arm) = &r.result().arm_refusal {
-        let reason = arm.reason.as_ref().map(words::detail).unwrap_or_else(|| {
-            hbs_schema::language::StatusWord::Unknown
-                .label_with(lang.labels())
-                .into()
-        });
+        let reason = arm
+            .reason
+            .as_ref()
+            .map(|d| words::detail(lang, d))
+            .unwrap_or_else(|| {
+                hbs_schema::language::StatusWord::Unknown
+                    .label_with(lang.labels())
+                    .into()
+            });
         builder.items.push(
             Item::new(
                 hbs_ui::ui_format!(
@@ -1032,7 +1036,7 @@ pub(crate) fn read(
             state.number
         );
         if let Some(d) = &c.reason {
-            text.push_str(&format!(" · {}", words::detail(d)));
+            text.push_str(&format!(" · {}", words::detail(lang, d)));
         }
         builder.items.push(Item::new(text, Icon::Info));
         channels.push(ChannelRecord {
@@ -1064,7 +1068,7 @@ pub(crate) fn read(
                 .unwrap_or(hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()))
         );
         if let Some(detail) = &d.detail {
-            label.push_str(&format!(" · {}", words::detail(detail)));
+            label.push_str(&format!(" · {}", words::detail(lang, detail)));
         }
         builder.items.push(Item::new(label, Icon::File));
         if !a.issues.is_empty() {

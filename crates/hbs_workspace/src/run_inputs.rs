@@ -186,8 +186,14 @@ pub(crate) fn imported_files(
                     "Invalid import path · {text}",
                     "가져올 경로 형식이 아님 · {text}"
                 ),
+                // The reader's detail is the system's text, or the words of a bound the reader
+                // or the closure wrote in one language: the type does not say which, so it
+                // stands as given after the marker of a sender not named (`ux.md` 13.1).
                 ImportTarget::Unreadable { detail } => {
-                    hbs_schema::human_text!("Reader message: {detail}", "읽기 원문: {detail}")
+                    hbs_schema::language::LocalizedText::raw_marked(
+                        hbs_schema::language::RawSource::Unnamed,
+                        detail,
+                    )
                 }
             };
             return Err(Arc::new(InputProblem {

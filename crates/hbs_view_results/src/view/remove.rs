@@ -111,17 +111,19 @@ impl ResultsView {
                     Err(_) => unknown += 1,
                 }
             }
+            let known = crate::bytes_text(lang, known);
+            let records = hbs_ui::english_noun(n, "record", "records");
             let mut text = if unknown == 0 {
                 hbs_ui::ui_format!(
                     lang,
-                    "{n} records marked · {known} B",
-                    "고른 기록 {n}개 · {known} B"
+                    "{n} {records} marked · {known}",
+                    "고른 기록 {n}개 · {known}"
                 )
             } else {
                 hbs_ui::ui_format!(
                     lang,
-                    "{n} records marked · known size {known} B · size unknown {unknown}",
-                    "고른 기록 {n}개 · 알 수 있는 크기 {known} B · 크기 알 수 없음 {unknown}개"
+                    "{n} {records} marked · known size {known} · size unknown {unknown}",
+                    "고른 기록 {n}개 · 알 수 있는 크기 {known} · 크기 알 수 없음 {unknown}개"
                 )
             };
             if folders
@@ -140,17 +142,14 @@ impl ResultsView {
         if !self.marked.is_empty() {
             return self.ask_removals(cx);
         }
-        let lang = self.language;
-        let error = |s: &str| ResultsViewError::Unavailable(s.into());
+        let error = ResultsViewError::unavailable;
         if self.selecting_removal || self.removal.is_some() || self.removals.is_some() {
-            return Err(error(
-                lang.label("Awaiting deletion confirmation", "삭제 확인 중"),
-            ));
+            return Err(error("Awaiting deletion confirmation", "삭제 확인 중"));
         }
         let folder = self
             .wanted
             .clone()
-            .ok_or_else(|| error(lang.label("no record selected", "고른 기록 없음")))?;
+            .ok_or_else(|| error("no record selected", "고른 기록 없음"))?;
         let generation = self.generation;
         let task = self
             .services
@@ -168,48 +167,39 @@ impl ResultsView {
                 let selected = match selected {
                     Ok(s) => s,
                     Err(e) => {
-                        v.notice(
-                            e.message_in(lang.select(
-                                hbs_schema::language::Language::English,
-                                hbs_schema::language::Language::Korean,
-                            )),
-                            cx,
-                        );
+                        v.notice(|lang| e.message_in(crate::model_language(lang)), cx);
                         return;
                     }
                 };
                 let size = match selected.owned_bytes() {
                     Ok(n) => n,
                     Err(e) => {
-                        v.notice(
-                            e.message_in(lang.select(
-                                hbs_schema::language::Language::English,
-                                hbs_schema::language::Language::Korean,
-                            )),
-                            cx,
-                        );
+                        v.notice(|lang| e.message_in(crate::model_language(lang)), cx);
                         return;
                     }
                 };
-                let detail = hbs_ui::ui_format!(
-                    lang,
-                    "{} UTC · {} B when selected · {}",
-                    "{} UTC · 선택 당시 {} B · {}",
-                    selected.started_utc(),
-                    size,
-                    folder.display()
-                );
-                let spec = hbs_ui::modal::ModalSpec::new(
-                    lang.label("Delete run record", "실행 기록 삭제").into(),
-                    lang.label(
-                        "Delete this run record and its attachments?",
-                        "이 실행 기록과 그 첨부를 삭제할까요?",
+                let both_languages = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
+                let detail = both_languages.map(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "{} UTC · {} when selected · {}",
+                        "{} UTC · 선택 당시 {} · {}",
+                        selected.started_utc(),
+                        crate::bytes_text(lang, size),
+                        folder.display()
                     )
-                    .into(),
-                    Some(detail.into()),
+                    .into()
+                });
+                let spec = hbs_ui::modal::ModalSpec::bilingual(
+                    ["Delete run record".into(), "실행 기록 삭제".into()],
+                    [
+                        "Delete this run record and its attachments?".into(),
+                        "이 실행 기록과 그 첨부를 삭제할까요?".into(),
+                    ],
+                    Some(detail),
                     vec![
-                        lang.label("Cancel", "취소").into(),
-                        lang.label("Delete", "삭제").into(),
+                        ["Cancel".into(), "취소".into()],
+                        ["Delete".into(), "삭제".into()],
                     ],
                     0,
                     0,
@@ -217,17 +207,19 @@ impl ResultsView {
                 let spec = match spec {
                     Ok(s) => s,
                     Err(e) => {
-                        v.notice(e.text_in(lang).to_owned(), cx);
+                        v.notice(|lang| e.text_in(lang).to_owned(), cx);
                         return;
                     }
                 };
                 let Some(id) = v.next_prompt_id("hbstudio.remove-record") else {
                     v.notice(
-                        lang.label(
-                            "Deletion confirmation IDs exhausted",
-                            "삭제 확인 번호를 모두 사용함",
-                        )
-                        .into(),
+                        |lang| {
+                            lang.label(
+                                "Deletion confirmation IDs exhausted",
+                                "삭제 확인 번호를 모두 사용함",
+                            )
+                            .to_owned()
+                        },
                         cx,
                     );
                     return;
@@ -246,11 +238,10 @@ impl ResultsView {
     /// inspected, names the ones left out, and says when the record this view has open is among
     /// them (it is deleted and closed).
     fn ask_removals(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
-        let lang = self.language;
         if self.selecting_removal || self.removal.is_some() || self.removals.is_some() {
-            return Err(ResultsViewError::Unavailable(
-                lang.label("Awaiting deletion confirmation", "삭제 확인 중")
-                    .into(),
+            return Err(ResultsViewError::unavailable(
+                "Awaiting deletion confirmation",
+                "삭제 확인 중",
             ));
         }
         let asked = self.frame.marked.to_vec();
@@ -268,7 +259,6 @@ impl ResultsView {
         Ok(())
     }
     fn removals_selected(&mut self, selected: hbs_runs::SelectedRemovals, cx: &mut Context<Self>) {
-        let lang = self.language;
         self.selecting_removal = false;
         let mut left_out: Vec<LeftOut> = selected
             .excluded
@@ -288,14 +278,18 @@ impl ResultsView {
             }
         }
         if chosen.is_empty() {
-            let reason = lang.label("no record can be deleted", "지울 수 있는 기록 없음");
-            let text = hbs_ui::ui_format!(
-                lang,
-                "Unavailable ({reason}) · {}",
-                "쓸 수 없음({reason}) · {}",
-                named(lang, &left_out)
+            self.notice(
+                |lang| {
+                    let reason = lang.label("no record can be deleted", "지울 수 있는 기록 없음");
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Unavailable ({reason}) · {}",
+                        "쓸 수 없음({reason}) · {}",
+                        named(lang, &left_out)
+                    )
+                },
+                cx,
             );
-            self.notice(text, cx);
             return;
         }
         let n = chosen.len();
@@ -304,7 +298,8 @@ impl ResultsView {
             .as_ref()
             .is_some_and(|open| chosen.iter().any(|record| record.folder() == open.as_ref()));
         let detail = |lang: hbs_ui::UiLanguage| -> SharedString {
-            let mut text = hbs_ui::ui_format!(lang, "{size} B when selected", "선택 당시 {size} B");
+            let shown = crate::bytes_text(lang, size);
+            let mut text = hbs_ui::ui_format!(lang, "{shown} when selected", "선택 당시 {shown}");
             if open {
                 text.push_str(&format!(" · {}", OPEN_CLOSED.text(lang)));
             }
@@ -341,17 +336,19 @@ impl ResultsView {
         let spec = match spec {
             Ok(spec) => spec,
             Err(e) => {
-                self.notice(e.text_in(lang).to_owned(), cx);
+                self.notice(|lang| e.text_in(lang).to_owned(), cx);
                 return;
             }
         };
         let Some(id) = self.next_prompt_id("hbstudio.remove-records") else {
             self.notice(
-                lang.label(
-                    "Deletion confirmation IDs exhausted",
-                    "삭제 확인 번호를 모두 사용함",
-                )
-                .into(),
+                |lang| {
+                    lang.label(
+                        "Deletion confirmation IDs exhausted",
+                        "삭제 확인 번호를 모두 사용함",
+                    )
+                    .to_owned()
+                },
                 cx,
             );
             return;
@@ -368,14 +365,12 @@ impl ResultsView {
         results: &[(Arc<Path>, Result<(), hbs_runs::RunError>)],
         cx: &mut Context<Self>,
     ) {
-        let lang = self.language;
         let deleted = results.iter().filter(|(_, answer)| answer.is_ok()).count();
         let failed: Vec<LeftOut> = results
             .iter()
             .filter_map(|(folder, answer)| Some((folder.clone(), both(answer.as_ref().err()?))))
             .collect();
-        let mut text =
-            hbs_ui::ui_format!(lang, "{deleted} records deleted", "기록 {deleted}개 삭제함");
+        let records = hbs_ui::english_noun(deleted, "record", "records");
         let open = self.wanted.as_ref().is_some_and(|open| {
             results
                 .iter()
@@ -383,21 +378,32 @@ impl ResultsView {
         });
         if open {
             self.clear_record(cx);
-            text.push_str(&format!(" · {}", OPEN_DELETED.text(lang)));
         }
+        let text = |lang: hbs_ui::UiLanguage| {
+            let mut text = hbs_ui::ui_format!(
+                lang,
+                "{deleted} {records} deleted",
+                "기록 {deleted}개 삭제함"
+            );
+            if open {
+                text.push_str(&format!(" · {}", OPEN_DELETED.text(lang)));
+            }
+            if !failed.is_empty() {
+                let m = failed.len();
+                text.push_str(&hbs_ui::ui_format!(
+                    lang,
+                    " · {m} not deleted: {}",
+                    " · {m}개 삭제하지 못함: {}",
+                    named(lang, &failed)
+                ));
+            }
+            text
+        };
         if failed.is_empty() {
-            self.message_icon = Icon::Info;
-            self.frame.message = Some(text.into());
+            self.say(Icon::Info, text);
             cx.notify();
             return;
         }
-        let m = failed.len();
-        text.push_str(&hbs_ui::ui_format!(
-            lang,
-            " · {m} not deleted: {}",
-            " · {m}개 삭제하지 못함: {}",
-            named(lang, &failed)
-        ));
         self.notice(text, cx);
     }
     /// The answer to a question of this view: a deletion's confirmation or a question of an
@@ -413,7 +419,7 @@ impl ResultsView {
                     .runs
                     .update(cx, |r, cx| r.confirm_removals(chosen, cx))
             {
-                self.notice(e.message_in(crate::model_language(self.language)), cx);
+                self.notice(|lang| e.message_in(crate::model_language(lang)), cx);
             }
             cx.notify();
             return true;
@@ -428,13 +434,7 @@ impl ResultsView {
                 .runs
                 .update(cx, |r, cx| r.confirm_removal(selected, cx))
         {
-            self.notice(
-                e.message_in(self.language.select(
-                    hbs_schema::language::Language::English,
-                    hbs_schema::language::Language::Korean,
-                )),
-                cx,
-            );
+            self.notice(|lang| e.message_in(crate::model_language(lang)), cx);
         }
         cx.notify();
         true

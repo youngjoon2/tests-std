@@ -99,7 +99,10 @@ pub struct MonitorPanel {
     tab: isize,
     visible: bool,
     attempted: Option<u64>,
-    message: Option<SharedString>,
+    /// What the panel said after an event (a refusal of the station, a manual request that
+    /// changed, a field that refused a text), kept as said and drawn in the window's language of
+    /// the moment (review I9, ACC-7.25).
+    message: Option<Said>,
     out: Option<Arc<std::path::Path>>,
     subscription: Option<Subscription>,
     authority: Option<Arc<hbs_station::StationSnapshot>>,
@@ -430,7 +433,9 @@ impl MonitorPanel {
         {
             self.attempted = Some(id);
             if let Err(e) = station.update(cx, |s, cx| s.request_bench(BenchRequest::Observe, cx)) {
-                self.message = Some(e.message_in(schema_language(lang)).into());
+                self.message = Some(Said::Both(hbs_schema::language::LocalizedText::render(
+                    |language| e.message_in(language),
+                )));
             }
         }
         cx.notify();
@@ -678,7 +683,11 @@ impl Render for MonitorPanel {
                     )
                     .child(self.details_bar.element(style))
             }))
-            .children(self.message.clone())
+            .children(
+                self.message.as_ref().map(|said| {
+                    hbs_ui::painted_text(SharedString::from(said.text(lang).to_owned()))
+                }),
+            )
             .children(self.controls(cx))
     }
 }
@@ -789,6 +798,33 @@ mod verification_tests;
 mod session_tests;
 
 /// The language of the station's texts for the panel's language.
+/// A message line in both languages, `make` in each (review I9, ACC-7.25): the panel keeps the
+/// pair and draws the half of the window's language of the moment.
+pub(crate) fn said(make: impl Fn(hbs_ui::UiLanguage) -> String) -> Said {
+    Said::Both(hbs_schema::language::LocalizedText::render(|language| {
+        make(match language {
+            hbs_schema::language::Language::English => hbs_ui::UiLanguage::English,
+            hbs_schema::language::Language::Korean => hbs_ui::UiLanguage::Korean,
+        })
+    }))
+}
+/// A message line kept from the event that made it (review I9, ACC-7.25).
+#[derive(Clone, Debug)]
+pub(crate) enum Said {
+    /// In both languages: drawn in the window's language of the moment.
+    Both(hbs_schema::language::LocalizedText),
+    /// Words that come in one language only (a text input's `RenderFailed`): kept as made.
+    Once(SharedString),
+}
+impl Said {
+    /// The line in `lang`.
+    pub(crate) fn text(&self, lang: hbs_ui::UiLanguage) -> &str {
+        match self {
+            Self::Both(text) => text.text(schema_language(lang)),
+            Self::Once(text) => text,
+        }
+    }
+}
 pub(crate) fn schema_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {
     lang.select(
         hbs_schema::language::Language::English,

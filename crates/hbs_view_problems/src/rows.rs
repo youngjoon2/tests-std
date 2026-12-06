@@ -3,6 +3,7 @@ use crate::{
     labels::{layer_name, severity_name},
 };
 use gpui::SharedString;
+use hbs_schema::language::LocalizedText;
 use hbs_text::TextDocument;
 use hbs_ui::{
     icons::Icon,
@@ -99,50 +100,38 @@ pub(crate) fn place(
 ) -> Result<Placed, ProblemsError> {
     let diagnostic = &finding.diagnostic;
     let pos = text.position(diagnostic.range.start).ok_or_else(|| {
-        ProblemsError::Unavailable(
-            lang.label(
-                "Could not read the finding position",
-                "분석 위치를 읽지 못함",
-            )
-            .into(),
+        ProblemsError::unavailable(
+            "Could not read the finding position",
+            "분석 위치를 읽지 못함",
         )
     })?;
     let severity = SEVERITIES
         .iter()
         .position(|(s, _, _)| *s == diagnostic.severity)
         .ok_or_else(|| {
-            ProblemsError::Unavailable(
+            ProblemsError::Unavailable(LocalizedText::render(|language| {
                 hbs_schema::language::StatusWord::ValueUnknownToThisVersion
-                    .label_with(lang.labels())
-                    .into(),
-            )
+                    .text(language)
+                    .to_owned()
+            }))
         })?;
     let line_id = text
         .lines()
         .get(pos.line.wrapping_sub(1))
         .map(|line| line.id)
         .ok_or_else(|| {
-            ProblemsError::Unavailable(
-                lang.label(
-                    "Could not read the finding position",
-                    "분석 위치를 읽지 못함",
-                )
-                .into(),
+            ProblemsError::unavailable(
+                "Could not read the finding position",
+                "분석 위치를 읽지 못함",
             )
         })?;
     Ok(Placed {
         line_id,
         line: u32::try_from(pos.line).map_err(|_| {
-            ProblemsError::Unavailable(
-                lang.label("Line number is too large", "줄 번호가 너무 큼")
-                    .into(),
-            )
+            ProblemsError::unavailable("Line number is too large", "줄 번호가 너무 큼")
         })?,
         column: u32::try_from(pos.column).map_err(|_| {
-            ProblemsError::Unavailable(
-                lang.label("Column number is too large", "칸 번호가 너무 큼")
-                    .into(),
-            )
+            ProblemsError::unavailable("Column number is too large", "칸 번호가 너무 큼")
         })?,
         severity,
         // Every line of the message, joined: the row's detail is cut at its end with the whole

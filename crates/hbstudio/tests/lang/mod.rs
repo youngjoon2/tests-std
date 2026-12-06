@@ -16,11 +16,17 @@
 //!   fixed words against the declared pairs.
 //! - `panels`: S7-LANG3's places that the assembly reaches: the outline panel's state line, the
 //!   problems panel's labels and the diagram's timeline marks.
+//! - `switch`: review I9: a message made at an event follows a language change (the pack
+//!   manager's message line, the idle limit's notice, the message item and the notice list).
+//! - `sweep`: every panel, subview, menu, overlay, dialog and settings category of the app,
+//!   started in each language, read through the platform's text system (ACC-7.25, UXR-L2).
 
 mod commands;
 mod finder;
 mod panels;
 mod source;
+mod sweep;
+mod switch;
 mod windows;
 
 use std::time::Duration;

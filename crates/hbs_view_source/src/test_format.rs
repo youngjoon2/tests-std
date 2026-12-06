@@ -451,11 +451,13 @@ impl Render for TestFormatView {
             lang.label("Read-only", "읽기 전용")
         };
         let title = if grid.refused {
+            let count = grid.count;
+            let lines = hbs_ui::english_noun(count, "line", "lines");
+            let have = hbs_ui::english_noun(count, "has", "have");
             hbs_ui::ui_format!(
                 lang,
-                "{} lines of {file} have no CSV form",
-                "{file}의 {}줄을 CSV로 변환할 수 없음",
-                grid.count
+                "{count} {lines} of {file} {have} no CSV form",
+                "{file}의 {count}줄을 CSV로 변환할 수 없음"
             )
         } else {
             hbs_ui::ui_format!(lang, "CSV form of {file}", "{file}의 CSV 형식")
@@ -463,16 +465,17 @@ impl Render for TestFormatView {
         let note = if grid.refused {
             lang.label(
                 "A CSV file is made only when every line converts",
-                "모든 줄을 변환할 수 있을 때만 CSV 파일을 만듭니다",
+                "모든 줄을 변환할 수 있을 때만 CSV 파일을 만든다",
             )
             .to_owned()
         } else {
+            let (rows, slots) = (grid.rows.len(), grid.count);
+            let row_noun = hbs_ui::english_noun(rows, "row", "rows");
+            let slot_noun = hbs_ui::english_noun(slots, "slot", "slots");
             hbs_ui::ui_format!(
                 lang,
-                "{} rows · {} slots · edit in .hbt",
-                "{}행 · 슬롯 {}개 · .hbt에서 편집",
-                grid.rows.len(),
-                grid.count
+                "{rows} {row_noun} · {slots} {slot_noun} · edit in .hbt",
+                "{rows}행 · 슬롯 {slots}개 · .hbt에서 편집"
             )
         };
         let export = self.export.clone();
@@ -571,7 +574,7 @@ impl Render for TestFormatView {
                         .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                         .child(lang.label(
                             "Double-click a row or press Enter to go to that line in .hbt.",
-                            "행을 두 번 누르거나 Enter를 누르면 .hbt의 해당 줄로 이동합니다.",
+                            "행을 두 번 누르거나 Enter를 누르면 .hbt의 해당 줄로 이동한다.",
                         )),
                 );
         }

@@ -33,7 +33,7 @@ impl LayoutTextError {
             Self::Malformed { excerpt } => hbs_ui::ui_format!(
                 lang,
                 "Could not read layout text: {excerpt}",
-                "배치 글을 읽을 수 없습니다: {excerpt}"
+                "배치 글을 읽을 수 없음: {excerpt}"
             ),
             Self::Version { found } => hbs_ui::ui_format!(
                 lang,

@@ -94,8 +94,9 @@ impl Field {
             |p, _, event: &TextInputEvent, w, cx| match event {
                 TextInputEvent::Changed(_) => p.rebuild_form(w, cx),
                 TextInputEvent::Rejected(e) => p.input_rejected(*e, cx),
+                // The kit's words, in one language: kept as made.
                 TextInputEvent::RenderFailed(reason) => {
-                    p.message = Some(reason.clone());
+                    p.message = Some(Said::Once(reason.clone()));
                     cx.notify();
                 }
                 _ => {}
@@ -552,10 +553,10 @@ impl MonitorPanel {
         })
     }
     fn input_rejected(&mut self, error: InputError, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
-        let reason = error.message_in(lang);
-        self.message =
-            Some(hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}").into());
+        self.message = Some(crate::said(|lang| {
+            let reason = error.message_in(lang);
+            hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}")
+        }));
         cx.notify();
     }
     fn pick_event(
@@ -598,8 +599,9 @@ impl MonitorPanel {
                 }
             }
             ComboBoxEvent::Rejected(error) => self.input_rejected(*error, cx),
+            // The kit's words, in one language: kept as made.
             ComboBoxEvent::RenderFailed(reason) => {
-                self.message = Some(reason.clone());
+                self.message = Some(Said::Once(reason.clone()));
                 cx.notify();
             }
             ComboBoxEvent::Confirmed(_)
@@ -608,15 +610,14 @@ impl MonitorPanel {
         }
     }
     fn submit(&mut self, req: &Arc<ManualRequest>, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         if self.form.as_ref().and_then(|f| f.request.as_ref().ok()) != Some(req) {
-            self.message = Some(
+            self.message = Some(crate::said(|lang| {
                 lang.label(
                     "Manual input or connection revision changed",
                     "수동 요청 입력 또는 연결 판이 바뀜",
                 )
-                .into(),
-            );
+                .to_owned()
+            }));
             cx.notify();
             return;
         }
@@ -625,7 +626,9 @@ impl MonitorPanel {
                 s.request_bench(BenchRequest::Manual(Box::new((**req).clone())), cx)
             })
         {
-            self.message = Some(e.message_in(crate::schema_language(lang)).into());
+            self.message = Some(Said::Both(hbs_schema::language::LocalizedText::render(
+                |language| e.message_in(language),
+            )));
             cx.notify();
         }
     }
@@ -774,16 +777,15 @@ impl MonitorPanel {
             refused.extend(d.refresh(reg, b, self.tab + 24, &self.look, w, cx));
         }
         if let Some(e) = refused.first() {
-            self.message = Some(
+            self.message = Some(crate::said(|lang| {
                 hbs_ui::ui_format!(
                     lang,
-                    "List of names not shown · Candidate {} · {:?}",
-                    "이름 목록을 보일 수 없음 · 후보 {} · {:?}",
+                    "List of names not shown · Candidate {} · {}",
+                    "이름 목록을 보일 수 없음 · 후보 {} · {}",
                     e.index,
-                    e.kind
+                    e.kind.message_in(lang)
                 )
-                .into(),
-            );
+            }));
         }
         cx.notify();
     }

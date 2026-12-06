@@ -239,4 +239,9 @@ impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>)
 
 - **코드는 바뀌지 않았다.** 사람의 글(`detail_in`, `detail_with`)은 이미 두 언어다. 이 크레이트는 꾸러미의 크레이트(`hbs_cli`의 `tests/language_sources/`의 `PAIRED`)라서 그 시험이 한국어 글의 규칙과 금지 꼴을 본다.
 - **영어로 남는 글.** 이 크레이트가 남의 타입에 싣는 글은 영어 하나다: `hbs_rpc::Error`의 `detail`(`absolute executable path with a parent required`, `state lock was poisoned; control is unusable`)과 `hbs_wire::WireError::Unencodable`의 `detail`(`target was not accepted in the handshake`). 그 타입은 이름 붙은 한계의 크레이트(`hbs_rpc`, `hbs_wire`)의 것이고 글 하나를 싣는다(`ux.md` 13.1과 13.4).
-- **옛 표지.** `src/types.rs`의 `Engine detail` / `엔진 세부 원문`은 `ux.md` 13.1이 `Engine raw text` / `엔진 원문`으로 모으는 옛 꼴이지만 그대로다. `hbstudio`의 시험(`tests/aic_f/`, `tests/fx_ui2c/`)이 그 글을 글자대로 견주고, 화면 쪽의 언어 꾸러미가 둘을 함께 바꾼다. 그래서 `hbs_cli`의 `no_banned_variant_stands_in_these_crates`는 이 파일의 이 두 표지만 `BANNED_PINNED`으로 허락한다. 같은 파일의 `Engine text · ` / `엔진 원문 · `(오류 답의 엔진 글)도 쌍점 없는 옛 꼴 그대로다.
+- **옛 표지.** 꾸러미 UXR-L2가 바꿨다(아래 「UXR-L2」).
+
+## UXR-L2 · 엔진의 글에 한 표지 (꾸러미 UXR-L2, ADR 0070)
+
+- **오류 답의 글.** `detail_in`·`detail_with`이 짓는 엔진 오류 답의 글은 엔진 쪽의 산문(`ux.md` 13.1의 이름 붙은 한계)을 표지 한 꼴 뒤에 싣는다. 표지는 `hbs_schema::language::RawSource::Engine`에서 읽는다: `Code <code> · <종류> · Engine raw text: <엔진 글> · Engine raw text: <세부> · Reason · <호스트의 이유>` / `코드 <code> · <종류> · 엔진 원문: <엔진 글> · 엔진 원문: <세부> · 이유 · <호스트의 이유>`. 앞에는 `Engine text · <엔진 글>` / `엔진 원문 · <엔진 글>`과 `Engine detail · <세부>` / `엔진 세부 원문 · <세부>`였다. 글이 종류의 철자와 같으면 앞처럼 엔진 글을 싣지 않는다. 세부가 없으면 그 조각이 없다.
+- **시험.** `tests/protocol/messages.rs`의 글 견줌이 새 꼴이다. `hbs_cli`의 `tests/language_sources/`의 `no_old_raw_marker_stands_in_product_code`가 옛 꼴과 리터럴에 친 표지를 찾는다(`BANNED_PINNED`의 이 파일 줄은 지웠다).

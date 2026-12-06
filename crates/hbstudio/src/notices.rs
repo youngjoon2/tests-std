@@ -71,6 +71,15 @@ impl Notice {
     pub fn lines(&self) -> impl Iterator<Item = &str> {
         self.text.lines()
     }
+
+    /// The notice's text in `lang`: its half of the pair when it was made in both languages,
+    /// otherwise its one text (review I9: the notice list follows a language change).
+    pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> &SharedString {
+        match &self.translations {
+            Some([english, korean]) => lang.select(english, korean),
+            None => &self.text,
+        }
+    }
     pub(crate) fn localized(
         level: NoticeLevel,
         lang: hbs_ui::UiLanguage,

@@ -73,15 +73,15 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
   - 바이트는 고른 기록의 `RunResults::export`다: `hbs_record::export`가 그 기록의 머리·접기와 읽을 때 확인한 입력 사본으로 짓는다. `hbs export <그 폴더>`와 같은 바이트이고(내보내기 판 2) 화면 언어와 상관없다. `hbs.exe`를 띄우지 않는다.
   - 파일은 사람이 시스템 경로 창(`prompt_for_new_path`)에서 고른다. 창은 기록의 프로젝트(`RunResults::project_root`)를, 없으면 실행 폴더들의 폴더를 보이고 이름 `<실행 폴더 이름>.xml` / `.csv`를 제안한다. 고르지 않고 닫으면 아무 일도 없다.
   - 벤치가 연결된 동안(조립이 준 `PathGuard`)은 창을 열기 전에 조립의 경로 창과 같은 경고(`시스템 경로 창` / `System path dialog`, 안전 상태로 키를 쓸 수 없다)를 묻는다. [경로 창 열기]에서만 연다.
-  - 쓰기는 모델이 배경에서 한다(`Runs::export_record`, 저장소의 `write_export`). 고른 자리에 파일이 있으면 쓰지 않고 `파일 바꾸기` / `Replace file` 물음(`이 경로에 이미 파일이 있습니다. 내보낸 내용으로 바꿀까요?`, 세부는 경로, 첫 초점과 Escape는 취소)을 연다. [바꾸기]면 물을 때 본 그 파일만 바꾼다. 그 사이 바뀌었으면 다시 묻는다.
+  - 쓰기는 모델이 배경에서 한다(`Runs::export_record`, 저장소의 `write_export`). 고른 자리에 파일이 있으면 쓰지 않고 `파일 바꾸기` / `Replace file` 물음(`이 경로에 이미 파일이 있다. 내보낸 내용으로 바꿀까요?`, 세부는 경로, 첫 초점과 Escape는 취소)을 연다. [바꾸기]면 물을 때 본 그 파일만 바꾼다. 그 사이 바뀌었으면 다시 묻는다.
   - 실행 폴더 안의 자리는 거절한다: 그 폴더는 저장소의 것이고, 다른 파일이 있으면 그 실행 기록을 지울 수 없다.
   - 끝나면 `내보냄 · <JUnit XML|CSV> · <경로>` / `Exported · …`(Info)다. 끝나지 않은 기록(꾸러미 BB-FG, BB-X-2의 화면 몫)은 그 뒤에 기록의 행이 보이는 글이 붙고 Warning 아이콘이다: 꼬리 없는 기록은 ` · 기록 미완` / ` · Incomplete record`, 마지막 줄이 찢긴 기록은 그다음 그 줄의 행 ` · 찢긴 마지막 줄 · <경로> · <n>행 · <바이트 수>바이트 · <바이트>`(FX-UI2c 절의 꼴)다. 내보낸 바이트는 같다: 줄 단위 CSV는 판정·측정 줄만 실어 끝난 기록과 바이트가 같으므로 화면이 그 사실을 말한다. 새 상태 낱말은 없다(`기록 미완`은 ux 3절의 낱말). 시험: `tests/results/bb_fg.rs`의 `the_export_of_a_record_that_did_not_end_says_so`(손 기록 `rails`의 꼬리 없는 판과 꼬리가 7바이트에서 찢긴 판, 세 형식, 두 언어. 줄 단위 CSV는 손 기준 `LINES_RAILS` 그대로). 실패는 알림이다: `내보내기 실패 · <경로> · <단계> · <시스템의 글>`(단계는 `있던 파일 읽기`, `임시 파일 쓰기`, `파일을 제자리에 두기`, 남은 임시 파일이 있으면 그 경로), `내보내기 실패 · <경로> · 실행 기록 폴더 <폴더> 안`, `내보내기 실패 · 입력 <다이제스트> · <이유>`, 경로 창의 실패.
   - 내보내는 동안(경고, 경로 창, 쓰기, 바꾸기 물음) 두 내보내기는 `쓸 수 없음(기록을 내보내는 중)`이다. 내보내는 기록과 폴더는 요청한 때의 것이다. 그 사이 다른 기록을 골라도 바뀌지 않는다.
 - **여러 기록 지우기(판정 97 4).** 이력 트리는 표시를 허용한다(키트 트리의 `allow_marks`, `hbs_ui.md` 46.18의 FX-RES): Ctrl과 누르기나 Ctrl+Space로 한 행씩, Shift와 누르기나 목록의 키로 범위를 표시한다. 표시는 고르기가 아니어서 기록을 열지 않는다. 그냥 누르거나 키로 고르면 그 기록을 열고 표시를 지운다.
-  - 표시가 있으면 `고른 기록 <n>개 · <합계> B` / `<n> records marked · <total> B`(Info)가 보인다. 이력이 읽은 크기다. 크기를 모르는 기록이 있으면 합계에 넣지 않고 `고른 기록 <n>개 · 알 수 있는 크기 <합계> B · 크기 알 수 없음 <k>개`다. 결과 보기가 연 기록이 표시에 있으면 ` · 결과 보기가 연 기록도 지우고 닫음` / ` · The record open in the results view is deleted and closed too`가 붙는다(FX-UI2e, 아래 FX-UI2e 절. 전에는 ` · 결과 보기가 연 기록은 지우지 않음`이었다).
+  - 표시가 있으면 `고른 기록 <n>개 · <합계>바이트` / `<n> records marked · <total> bytes`(1이면 `1 record`, `1 byte`. 크기의 꼴은 `ux.md` 13.2, 꾸러미 UXR-L2)(Info)가 보인다. 이력이 읽은 크기다. 크기를 모르는 기록이 있으면 합계에 넣지 않고 `고른 기록 <n>개 · 알 수 있는 크기 <합계>바이트 · 크기 알 수 없음 <k>개`다. 결과 보기가 연 기록이 표시에 있으면 ` · 결과 보기가 연 기록도 지우고 닫음` / ` · The record open in the results view is deleted and closed too`가 붙는다(FX-UI2e, 아래 FX-UI2e 절. 전에는 ` · 결과 보기가 연 기록은 지우지 않음`이었다).
   - 삭제 단추는 `고른 기록 <n>개 삭제` / `Delete <n> marked records`가 되고, `RecordAction::Remove`는 표시한 기록을 지운다. 표시가 없으면 지금처럼 연 기록 하나다(위 5단계 절).
   - 빠지는 기록과 그 이유: 모델이 거절한 기록(진행 중인 실행 기록, 실행 기록으로 나열되지 않은 폴더, 이력에 없거나 바뀐 기록, 검사하지 못한 기록. `Runs::select_removals`), 크기를 읽지 못한 기록. 결과 보기가 연 기록은 빠지지 않는다(FX-UI2e. 전에는 `결과 보기가 연 기록` / `Open in the results view`로 빠졌다).
-  - 확인은 한 번이다: `실행 기록 삭제` / `Delete run records`, `실행 기록 <n>개와 그 첨부를 삭제할까요?`, 세부 `선택 당시 <합계> B[ · 결과 보기가 연 기록도 지우고 닫음] · 빠짐 <k>개: <폴더>: <이유>; …`(앞의 8개를 적고 나머지는 `외 <n>건`). 크기는 저장소가 다시 검사한 값이다. 첫 초점과 Escape는 취소다. 지울 수 있는 기록이 없으면 확인 없이 `쓸 수 없음(지울 수 있는 기록 없음) · <폴더>: <이유>; …` 알림이다.
+  - 확인은 한 번이다: `실행 기록 삭제` / `Delete run records`, `실행 기록 <n>개와 그 첨부를 삭제할까요?`, 세부 `선택 당시 <합계>바이트[ · 결과 보기가 연 기록도 지우고 닫음] · 빠짐 <k>개: <폴더>: <이유>; …`(앞의 8개를 적고 나머지는 `외 <n>건`). 크기는 저장소가 다시 검사한 값이다. 첫 초점과 Escape는 취소다. 지울 수 있는 기록이 없으면 확인 없이 `쓸 수 없음(지울 수 있는 기록 없음) · <폴더>: <이유>; …` 알림이다.
   - 답(`RunsEvent::RemovalsFinished`): 모두 지웠으면 `기록 <n>개 삭제함`(Info), 하나라도 못 지웠으면 `기록 <n>개 삭제함 · <m>개 삭제하지 못함: <폴더>: <이유>; …` 알림이다. 결과 보기가 연 기록을 지웠으면 그 기록을 닫고(한 기록 삭제와 같다) ` · 결과 보기가 연 기록을 닫음` / ` · The record open in the results view was closed`가 `삭제함` 뒤에 붙는다. 지우는 것은 실행 폴더뿐이다(저장소의 정리).
 - **물음.** `RemovalPrompt`는 이 보기의 물음이다: 기록 하나와 여럿의 삭제 확인, 내보내기의 경로 창 경고와 바꾸기. 식별은 `hbstudio.remove-record.<n>`, `hbstudio.remove-records.<n>`, `hbstudio.export-record.path.<n>`, `hbstudio.export-record.replace.<n>`이고, 답은 모두 `removal_answer(id, choice)`가 받는다. 조립의 길은 그대로다.
 - 시험: `tests/results/fx_res.rs`. 기록은 판 1(`fixtures/s1/runs`의 `fail_current`, `pass`, `no_verdict`, `fixtures/s2/runs/s3_cycle`)과 판 2(`hbs_runs::fixtures`의 `STOPPED_RECORD`, `SECOND_STOP_RECORD`, `FIRST_STOP_RECORD`)의 손 기록을 실행 폴더에 두고 연다. 내보낸 바이트의 기대는 손 기준 `fixtures/s7/stop/first-stop.csv`·`.xml`과 `fixtures/s7/export/no-verdict.csv`·`.xml`이다. 단추가 늘어 시험 창을 1000×720으로 키웠다(800×600에서는 FX-UI2d 시험이 읽는 아래 행이 조작 줄에 밀렸다).
@@ -99,7 +99,7 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 
 ### 화면 언어 (S7-LANG3)
 
-`ResultsViewError`에는 한국어만 내던 `Display`가 없다. 보기의 알림(기록 걷기, 원본 줄로 가기)은 `text_in(화면 언어)`이고 `Unavailable(이유)`는 선언된 짝 `쓸 수 없음(이유)`로 보인다.
+`ResultsViewError`에는 한국어만 내던 `Display`가 없다. 보기의 알림(기록 걷기, 원본 줄로 가기)은 `text_in(화면 언어)`이고 `Unavailable(이유)`는 선언된 짝 `쓸 수 없음(이유)`로 보인다. `Unavailable`의 이유, `ResultsEvent::Notice`, `show_unavailable(이유)`는 두 언어의 짝(`LocalizedText`)이다. 보기는 메시지 줄을 짝으로 지니고 그 순간의 화면 언어로 그리며, 언어가 바뀌어도 메시지 줄은 남아 새 언어로 보인다. 기록 하나의 삭제 확인도 두 언어의 물음(`ModalSpec::bilingual`)이다(UXR-L2, 검토 I9).
 
 ### FX-UI2 · 실행의 문맥과 원인 (판정 96)
 
@@ -248,3 +248,8 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - `more_actions()`는 `Vec`이고 실패만 보기, 이전·다음 실패, 세 내보내기, 원본 줄, 삭제를 든다: 좁은 머리가 숨긴 동작이 더 보기에 있다.
 - 이력 열의 폭은 이름 붙은 상수 `HISTORY_WIDTH`(330)다. 이력 행은 시작선에서 시작한다.
 - 시험: `tests/results/fx_ui3.rs`의 `the_failure_buttons_are_not_the_words_of_a_reason`(걷기 단추가 띠에 있음), `tests/results/history_selection.rs`.
+
+## UXR-L2 · 결과 행의 엔진 세부에 표지 (꾸러미 UXR-L2, ADR 0070, 리뷰 I4)
+
+- **글.** 기록의 세부(`hbs_schema::Detail`: 무장 거부의 이유, 채널 끝의 이유, 첨부의 세부, 수동 조작의 결과 세부, 노드 오류의 원인)는 `<철자> · Engine raw text: <글>` / `<철자> · 엔진 원문: <글>`이다(앞에는 `<철자> · <글>`). 글은 엔진 쪽의 산문(`ux.md` 13.1의 이름 붙은 한계)이고 기록이 지닌 그대로다. 글이 없는 세부는 철자 하나다. 표지는 `hbs_schema::language::RawSource::Engine`에서 읽는다(`words::detail(lang, d)`).
+- **시험.** `tests/results/words.rs`의 `a_rows_engine_detail_carries_the_engine_marker_in_each_language`.

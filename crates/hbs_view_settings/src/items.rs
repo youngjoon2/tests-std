@@ -78,7 +78,7 @@ impl SettingsItem {
         language.label(self.english_note, self.note)
     }
 }
-const CODEX_ENGLISH_NOTE: &str = "Codex requires the configured node.exe, entry file and CLI executable. Each path must point to an existing file.";
+const CODEX_ENGLISH_NOTE: &str = "If any of Codex's node.exe, entry file or CLI is empty or not where it points, Codex is unavailable. No other path is used instead.";
 const CODEX_NOTE: &str = "Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다.";
 
 /// The description of setting 11 (`ux.md` 11, in both languages): what it changes, and what
@@ -97,7 +97,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::Language,
         label: "언어",
-        note: "화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다.",
+        note: "화면 글의 언어. 명령줄은 --lang을 따른다.",
     },
     SettingsItem {
         key: SettingKey::ThemeMode,
@@ -106,7 +106,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::Mode,
         label: "테마",
-        note: "One Dark, One Light 또는 시스템 테마를 고릅니다.",
+        note: "One Dark, One Light 또는 시스템 테마를 고른다.",
     },
     SettingsItem {
         key: SettingKey::ButtonDepth,
@@ -115,7 +115,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::Depth,
         label: "단추 입체감",
-        note: "단추와 떠 있는 면의 입체감을 정합니다.",
+        note: "단추와 떠 있는 면의 입체감을 정한다.",
     },
     SettingsItem {
         key: SettingKey::UiFontSize,
@@ -124,7 +124,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::FontSize,
         label: "UI 글꼴 크기",
-        note: "12~24 사이의 정수(px)입니다. 간격도 이 크기에 비례합니다.",
+        note: "12~24 사이의 정수(px). 간격도 이 크기에 비례한다.",
     },
     SettingsItem {
         key: SettingKey::ContentFontSize,
@@ -133,7 +133,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::FontSize,
         label: "내용 글꼴 크기",
-        note: "12~24 사이의 정수(px)입니다.",
+        note: "12~24 사이의 정수(px).",
     },
     SettingsItem {
         key: SettingKey::ClaudePath,

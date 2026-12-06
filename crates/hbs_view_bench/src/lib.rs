@@ -246,7 +246,9 @@ pub struct BenchPanel {
     detail_fault: bool,
     /// One line per issued permit, with the id the command line takes (FR-GAP-1).
     permits: Arc<[SharedString]>,
-    countdown: Option<SharedString>,
+    /// The idle limit's line as a value: worded when drawn, so a language change leaves no
+    /// line in the language before (review I9).
+    countdown: Option<IdleCountdown>,
     clock: Option<(std::time::Instant, hbs_station::BenchIdleTime)>,
     tick: Option<gpui::Task<()>>,
     /// The panel's scroll place and its vertical bar: a low dock, a large UI size or the lines of
@@ -314,7 +316,6 @@ impl BenchPanel {
                 });
                 p.refresh(&model.read(cx).snapshot().bench, cx);
                 p.project(cx);
-                p.refresh_clock(std::time::Instant::now(), cx);
                 p.refresh_ledger_text(cx);
             }
         })
@@ -506,13 +507,7 @@ impl BenchPanel {
             self.countdown = snapshot
                 .current_observation()
                 .filter(|r| !r.closed && r.state == Known::Known(BenchPhase::Armed))
-                .map(|_| {
-                    lang.label(
-                        "Idle limit · Time remaining unknown",
-                        "유휴 한계 · 남은 시간 알 수 없음",
-                    )
-                    .into()
-                });
+                .map(|_| IdleCountdown::Unknown);
         }
         // The reason of every off button, this one's in its label, is `BenchAction::unavailable`'s
         // (FX-WIZ2), the palette's and the bench page's for the same state.
@@ -588,7 +583,6 @@ impl BenchPanel {
         cx.notify();
     }
     fn refresh_clock(&mut self, now: std::time::Instant, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         self.tick = None;
         self.countdown = None;
         let Some((received, sample)) = self.clock else {
@@ -598,19 +592,11 @@ impl BenchPanel {
             std::time::Duration::from_nanos(sample.deadline_ns.saturating_sub(sample.observed_ns));
         let left = interval.saturating_sub(now.saturating_duration_since(received));
         self.countdown = Some(if left.is_zero() {
-            lang.label(
-                "Idle limit reached · Awaiting engine observation",
-                "유휴 한계 도달 · 엔진 관찰 대기",
-            )
-            .into()
+            IdleCountdown::Reached
         } else {
-            hbs_ui::ui_format!(
-                lang,
-                "About {} s until idle limit · Engine clock",
-                "유휴 한계까지 약 {}초 · 엔진 시계 기준",
-                left.as_secs() + u64::from(left.subsec_nanos() != 0)
-            )
-            .into()
+            IdleCountdown::Left {
+                seconds: left.as_secs() + u64::from(left.subsec_nanos() != 0),
+            }
         });
         if !left.is_zero() {
             let delay = left.min(std::time::Duration::from_secs(1));
@@ -700,12 +686,11 @@ impl BenchPanel {
                 )
             }
             (_, Some(LedgerReading::Read(channels))) => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "Last read: {} channels",
-                    "마지막 조회 {}채널",
-                    channels.len()
-                )
+                {
+                    let count = channels.len();
+                    let noun = hbs_ui::english_noun(count, "channel", "channels");
+                    hbs_ui::ui_format!(lang, "Last read: {count} {noun}", "마지막 조회 {count}채널")
+                }
                 .into(),
                 Some(if channels.is_empty() {
                     Severity::Info
@@ -785,8 +770,8 @@ impl BenchPanel {
     /// The idle limit's line while the bench is armed: the countdown made from the engine's
     /// clock sample, `유휴 한계 도달 · 엔진 관찰 대기`, or `유휴 한계 · 남은 시간 알 수 없음`; `None`
     /// while it is not armed. The status bar shows the same words (package UXR-FLOW).
-    pub fn countdown(&self) -> Option<&SharedString> {
-        self.countdown.as_ref()
+    pub fn countdown(&self) -> Option<IdleCountdown> {
+        self.countdown
     }
     /// What is left of the idle limit by the engine's clock sample, as the countdown counts it;
     /// `None` without a sample.
@@ -802,6 +787,44 @@ impl BenchPanel {
         self.detail.as_deref()
     }
 }
+/// The idle limit's line while the bench is armed (package UXR-FLOW), as a value: the panel, the
+/// status bar's signal and the notice word it in the language of the moment (review I9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdleCountdown {
+    /// About this many seconds are left by the engine's clock sample (rounded up).
+    Left { seconds: u64 },
+    /// The sample's interval has run out; the engine's next observation says what happened.
+    Reached,
+    /// Armed, with no clock sample of the engine.
+    Unknown,
+}
+
+impl IdleCountdown {
+    /// The line in `lang`.
+    pub fn text_in(self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            IdleCountdown::Left { seconds } => hbs_ui::ui_format!(
+                lang,
+                "About {} s until idle limit · Engine clock",
+                "유휴 한계까지 약 {}초 · 엔진 시계 기준",
+                seconds
+            ),
+            IdleCountdown::Reached => lang
+                .label(
+                    "Idle limit reached · Awaiting engine observation",
+                    "유휴 한계 도달 · 엔진 관찰 대기",
+                )
+                .into(),
+            IdleCountdown::Unknown => lang
+                .label(
+                    "Idle limit · Time remaining unknown",
+                    "유휴 한계 · 남은 시간 알 수 없음",
+                )
+                .into(),
+        }
+    }
+}
+
 impl Render for BenchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.look.read(cx).snapshot();
@@ -884,7 +907,7 @@ impl Render for BenchPanel {
                     "bench-summary-info",
                     lang.label(
                         "The bench file maps DUT roles to devices and channels.",
-                        "벤치 파일은 DUT 역할을 장치와 채널에 연결합니다.",
+                        "벤치 파일은 DUT 역할을 장치와 채널에 연결한다.",
                     ),
                     look.clone(),
                 ),
@@ -951,11 +974,13 @@ impl Render for BenchPanel {
                 )
             })
             .children(self.permits.iter().cloned().map(hbs_ui::painted_text))
-            .children(
-                self.countdown
-                    .clone()
-                    .and_then(|c| state_label(c, (Icon::Warning, StatusTone::Warning), look)),
-            )
+            .children(self.countdown.and_then(|c| {
+                state_label(
+                    c.text_in(lang).into(),
+                    (Icon::Warning, StatusTone::Warning),
+                    look,
+                )
+            }))
             .children(self.detail.clone().and_then(|d| {
                 state_label(
                     d,

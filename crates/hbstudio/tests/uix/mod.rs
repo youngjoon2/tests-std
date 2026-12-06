@@ -1,5 +1,5 @@
 //! Exercise the observations shared with the native scene runner on the windowless platform.
-mod simulation;
+pub(crate) mod simulation;
 
 use crate::support::{AppHarness, ScratchApp, engine::copy_folder};
 use gpui::TestAppContext;

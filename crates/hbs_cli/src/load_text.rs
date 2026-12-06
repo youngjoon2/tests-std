@@ -604,9 +604,14 @@ fn place_problem(problem: &PlaceProblem) -> String {
             path,
             detail,
         } => crate::console_format!(
-            "hbs: pack location {}: {path}: could not read: OS raw text: {detail}",
-            "hbs: 팩 자리 {}: {path}: 읽지 못했다: 운영체제 원문: {detail}",
-            place.as_str()
+            "hbs: pack location {}: {path}: could not read: {}",
+            "hbs: 팩 자리 {}: {path}: 읽지 못했다: {}",
+            place.as_str(),
+            crate::presentation::raw_in(
+                crate::presentation::language(),
+                crate::presentation::Raw::Os,
+                detail
+            )
         ),
         PlaceProblem::ManifestMissing { place, folder } => {
             crate::console_format!(

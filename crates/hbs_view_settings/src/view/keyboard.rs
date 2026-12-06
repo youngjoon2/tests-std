@@ -82,7 +82,7 @@ const COLUMNS: [UiPhrase; 5] = [
     UiPhrase::new("Action", "동작"),
     UiPhrase::new("Key", "키"),
     UiPhrase::new("Context", "문맥"),
-    UiPhrase::new("Source", "출처"),
+    UiPhrase::new("Origin", "출처"),
     UiPhrase::new("State", "상태"),
 ];
 /// The share of the row's width of each column [ours].
@@ -784,7 +784,7 @@ impl SettingsView {
             ],
             [
                 "Every [[bind]] and [[unbind]] row of the key file is removed. Its version, comments and other entries stay.".into(),
-                "키 파일의 모든 [[bind]]·[[unbind]] 행을 지웁니다. 판, 주석, 다른 항목은 그대로입니다.".into(),
+                "키 파일의 모든 [[bind]]·[[unbind]] 행을 지운다. 판, 주석, 다른 항목은 그대로다.".into(),
             ],
             None,
             vec![

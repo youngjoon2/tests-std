@@ -84,7 +84,13 @@ fn the_palette_gives_the_debug_reasons_in_the_window_language(cx: &mut TestAppCo
 
 /// One numbered request of the navigator for line `line` of the record `old` of `path`, and
 /// its answer.
-fn request(h: &mut AppHarness, path: &Path, old: &str, line: u32) -> Result<(), Arc<str>> {
+fn request(
+    h: &mut AppHarness,
+    path: &Path,
+    old: &str,
+    line: u32,
+    language: Language,
+) -> Result<(), Arc<str>> {
     let old = Arc::new(TextDocument::parse(old.as_bytes()).unwrap());
     let nav = h.read(|app, _| app.models().navigator().clone());
     let replies = h.record::<_, NavLineEvent>(&nav);
@@ -96,9 +102,12 @@ fn request(h: &mut AppHarness, path: &Path, old: &str, line: u32) -> Result<(), 
     answers
         .iter()
         .find_map(|event| match event {
-            NavLineEvent::Answered { number: id, result } if *id == number => {
-                Some(result.clone().map(|_| ()))
-            }
+            NavLineEvent::Answered { number: id, result } if *id == number => Some(
+                result
+                    .clone()
+                    .map(|_| ())
+                    .map_err(|e| Arc::from(e.text(language))),
+            ),
             _ => None,
         })
         .expect("an answer")
@@ -119,16 +128,18 @@ fn the_way_from_a_verdict_to_the_source_answers_in_the_window_language(cx: &mut 
     for (index, (language, _)) in super::LANGUAGES.into_iter().enumerate() {
         set_language(&mut h, language);
         assert_eq!(
-            request(&mut h, &changed, "gone\nkept\n", 1)
+            request(&mut h, &changed, "gone\nkept\n", 1, language)
                 .unwrap_err()
                 .as_ref(),
             StatusWord::Gone.text(language)
         );
         assert_eq!(
-            request(&mut h, &changed, "kept\n", 0).unwrap_err().as_ref(),
+            request(&mut h, &changed, "kept\n", 0, language)
+                .unwrap_err()
+                .as_ref(),
             no_line[index]
         );
-        let over = request(&mut h, &large, &"b\n".repeat(2049), 1).unwrap_err();
+        let over = request(&mut h, &large, &"b\n".repeat(2049), 1, language).unwrap_err();
         assert!(
             over.starts_with(&unavailable(language, limit[index])),
             "{over}"

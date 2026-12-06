@@ -98,7 +98,7 @@ fn the_idle_limit_stays_in_the_status_bar_with_the_bench_panel_closed(cx: &mut T
             .unwrap()
             .read(cx)
             .countdown()
-            .map(|t| t.to_string())
+            .map(|c| c.text_in(hbs_ui::UiLanguage::Korean))
     });
     assert_eq!(Some(shown[0].1.clone()), panel);
     assert!(shown[0].1.starts_with("유휴 한계까지 약 "), "{shown:?}");

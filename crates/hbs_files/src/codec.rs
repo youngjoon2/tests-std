@@ -380,8 +380,9 @@ impl TomlError {
                     .unwrap_or_default();
                 hbs_schema::human_format!(
                     lang,
-                    "TOML syntax{loc} · Parser raw text: {detail}",
-                    "TOML 문법 오류{loc} · 해석기 원문: {detail}"
+                    "TOML syntax{loc} · {}",
+                    "TOML 문법 오류{loc} · {}",
+                    hbs_schema::language::RawSource::Parser.marked_in(lang, detail)
                 )
             }
         }

@@ -198,7 +198,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 결과 뷰는 `Navigator::request_line`에 기록 경로, 기록한 원문 스냅샷, 1부터 센 줄 번호를 넘긴다. 조립은 `NavLineEvent::Requested`의 번호와 `Documents::open`이 준 `OpenRequest`를 잇는다. `DocumentEvent::Opened`가 준 문서 id로 현재 스냅샷을 구하므로 같은 파일의 다른 경로 표기도 기존 문서와 탭으로 이어진다.
 
-배경 실행기의 `hbs_text::compare_lines`에서 기록의 줄이 `Same` 또는 `Moved`인 경우 현재 판과 탐색 순서를 다시 확인한다. 해당 원문 탭을 열거나 활성화하고 원문 하위 보기의 캐럿을 맞춘 뒤 `NavLineEvent::Answered`로 그 탐색 번호와 문서 id, 현재 줄 id를 돌려준다. 더 최근 요청이 차지한 탭과 캐럿은 옛 답으로 옮기지 않는다. 열기 실패는 문서 서비스의 경로와 원인을 보존한다. 사라진 줄, 기록 범위를 벗어난 줄, 비교 한도, 비교 도중의 문서 수정이나 닫힘, 원문 표시 실패도 그 번호에 실패 원인을 돌려준다. 결과 뷰는 자기가 요청한 번호의 답을 받는다.
+배경 실행기의 `hbs_text::compare_lines`에서 기록의 줄이 `Same` 또는 `Moved`인 경우 현재 판과 탐색 순서를 다시 확인한다. 해당 원문 탭을 열거나 활성화하고 원문 하위 보기의 캐럿을 맞춘 뒤 `NavLineEvent::Answered`로 그 탐색 번호와 문서 id, 현재 줄 id를 돌려준다. 더 최근 요청이 차지한 탭과 캐럿은 옛 답으로 옮기지 않는다. 열기 실패는 문서 서비스의 경로와 원인을 보존한다. 사라진 줄, 기록 범위를 벗어난 줄, 비교 한도, 비교 도중의 문서 수정이나 닫힘, 원문 표시 실패도 그 번호에 실패 원인을 돌려준다. 실패 원인은 두 언어의 짝(`LocalizedText`)이다(UXR-L2, 검토 I9). 결과 뷰는 자기가 요청한 번호의 답을 받는다.
 
 ## 49.5 저장과 디스크에서 바뀐 파일 (계획 7.4의 4, OD-13)
 
@@ -275,7 +275,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 | id | 제목 | 하는 일 | 쓸 수 없을 때 |
 |---|---|---|---|
-| `COMMAND_OPEN_FOLDER` (`hbstudio.project.open_folder`) | `프로젝트: 폴더 열기` | 시스템의 경로 창(`prompt_for_paths`, 폴더 하나) 뒤 `open_folder` | 없다 |
+| `COMMAND_OPEN_FOLDER` (`hbstudio.project.open_folder`) | `프로젝트: 폴더 열기` | 시스템의 경로 창(`prompt_for_paths`, 폴더 하나, 확인 단추의 글 `폴더 선택` / `Select folder`) 뒤 `open_folder` | 없다 |
 | `COMMAND_RESCAN` (`hbstudio.project.rescan`) | `프로젝트: 새로 고침` | `Project::rescan` | 연 폴더가 없음: `열린 폴더 없음` |
 | `FILE_FINDER` (`shell.finder.file`, 셸의 id) | `파일: 파일 찾기` | 49.12의 목록으로 `open_finder` | 연 폴더가 없음: `열린 폴더 없음`(`ux.md` 2.1.2) |
 | `COMMAND_NEW_DOCUMENT` (`hbstudio.file.new_document`) | `파일: 새 문서` | 시스템의 새 경로 창(`prompt_for_new_path`) 뒤 `Documents::create`. `Created`에 탭을 연다 | 없다 |
@@ -346,7 +346,7 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 ### 49.11.2 `파일: 새 테스트` (꾸러미 FX-AUTH, 판정 97, FR-UXA-58)
 
 - `COMMANDS_WAVE2`에 `hbstudio.file.new_test`(`File: New test` / `파일: 새 테스트`)를 `편집기: 문서 정리` 뒤에 더했다. 늘 쓸 수 있다. `파일: 새 문서`와 같은 경로 창(이름 `new.hbt`, 확장자 없는 이름에 `.hbt`)을 열고, 테스트 파일이면 `Documents::create_with(경로, new_test_skeleton(창의 언어))`로 만든다(`hbs_workspace.md` 27.3.1). 다른 확장자의 이름은 빈 문서다.
-- 벤치가 연결된 동안에는 경로 창을 열지 않고 경고 알림 `File: New test: Unavailable (bench connected; File: New document asks first)` / `파일: 새 테스트: 쓸 수 없음(벤치 연결 중. 파일: 새 문서는 먼저 묻습니다)`을 낸다. 시스템 경로 창이 안전 상태로 키를 잡기 때문이다(`ux.md` 2.2). `파일: 새 문서`는 그때 먼저 묻는다(경로 창의 물음).
+- 벤치가 연결된 동안에는 경로 창을 열지 않고 경고 알림 `File: New test: Unavailable (bench connected; File: New document asks first)` / `파일: 새 테스트: 쓸 수 없음(벤치 연결 중. 파일: 새 문서는 먼저 물음)`을 낸다. 시스템 경로 창이 안전 상태로 키를 잡기 때문이다(`ux.md` 2.2). `파일: 새 문서`는 그때 먼저 묻는다(경로 창의 물음).
 - `파일: 새 문서`는 전처럼 빈 문서다. 그 명령이 골격으로 시작하려면 빈 새 문서를 박아 둔 범위 밖의 시험(`stage6::author`의 두 시험)이 함께 바뀌어야 한다(FX-AUTH 보고의 요청).
 - 시험은 `fx_auth::skeleton`(두 언어)이다.
 
@@ -401,14 +401,14 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `UNAVAILABLE_NO_SETTINGS_FILE` | `설정 파일 없음` | `설정: 설정 파일 열기`의 이유 | [출발점] |
 | `UNAVAILABLE_PENDING` | `찾는 중` | `설정: 설정 파일 열기`의 이유 | `ux.md` 3 |
 | `UNKNOWN_VALUE` | `이 버전이 모르는 값` | 이 판이 모르는 갈래의 원인 | `ux.md` 3, FB-2 |
-| `CHANGED_ON_DISK_TITLE` | `디스크의 파일이 바뀌었습니다` | 물음의 제목 | `ux.md` 4.7, 계획 7.4 |
-| `CHANGED_ON_DISK_DETAIL` | `다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있습니다. 덮어쓰면 디스크의 변경이 사라집니다.` | 물음의 덧붙임 | `ux.md` 4.7, 계획 7.4 |
+| `CHANGED_ON_DISK_TITLE` | `디스크의 파일이 바뀜` | 물음의 제목 | `ux.md` 4.7, 계획 7.4 |
+| `CHANGED_ON_DISK_DETAIL` | `다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있다. 덮어쓰면 디스크의 변경이 사라진다.` | 물음의 덧붙임 | `ux.md` 4.7, 계획 7.4 |
 | `CHANGED_ON_DISK_CHOICES` | `다시 읽기` / `덮어쓰기` / `취소` | 물음의 답. 처음 포커스와 `escape`는 `취소` | `ux.md` 4.7, 계획 7.4 |
 | `NOTICES_MAX` | `100` | 알림 기록의 상한 | 계획 7.4 [출발점] |
 | `FINDER_PLACEHOLDER`(비공개, S2-G7) | `파일 찾기` | 파일 찾기의 검색 칸의 자리 문구 | [출발점]: 명령 제목 `파일: 파일 찾기`의 뒤쪽. 설정 창의 `설정 찾기`와 같은 꼴 |
 | `FINDER_EMPTY`(비공개, S2-G7) | `일치하는 파일 없음` | 파일 찾기에서 맞는 것이 없을 때 | [출발점]: 팔레트의 `일치하는 명령 없음`, 설정 창의 `일치하는 설정 없음`과 같은 꼴 |
 
-- 물음의 글은 `changed_on_disk_message(제목)`: `'{title}'이(가) 다른 프로그램에서 바뀌었습니다.`(`ux.md` 4.7).
+- 물음의 글은 `changed_on_disk_message(제목)`: `'{title}' 파일이 다른 프로그램에서 바뀌었다.`(`ux.md` 4.7).
 - 명령의 제목과 메뉴의 이름은 49.11의 표다. 근거는 `ux.md` 1, 2.1.1~2.1.3, `hbs_shell.md` 48.10, 48.18, `hbs_view_source.md` 3.6이다.
 - 이 글은 메시지이고 `저장 안 됨`, `저장 중`, `쓸 수 없음`만 상태 라벨이다(`ux.md` 3).
 
@@ -433,7 +433,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | UI 상태의 둘째 원인(비공개, S2-G7) | 옮기지 못한 파일(`Rejected { kept_as: None }`)의 알림은 `ui_state_load_text_in` 뒤에 ` · {io_text_in(lang, kept_aside_failure)}`. 실패한 쓰기(`SaveFailed(Io)`)의 알림은 `write_failure`가 있으면 `화면 상태를 저장하지 못함: {걸음}: {io_text_in}`와 남은 임시 파일의 ` · 남은 임시 파일 {경로}: {io_text_in}`(`save_cause_text_in`의 `Io`와 같은 꼴), 없으면 `ui_state_save_failed_text_in`(`hbs_workspace.md` 27.22, 27.23의 호출자의 의무) |
 | 조립이 거절을 받은 때(비공개, S2-G7) | 곧바로 거절된 다시 읽기 → `다시 읽지 못함: {경로}: {원인}`(원인은 `저장이 이미 도는 중`, `열려 있지 않은 문서`). 셸이 탭을 거절함 → `열지 못함: {경로}: {셸의 글}`. 명령이 돈 뒤의 실패(경로 창의 실패, 뷰의 거절, 창 닫기의 거절, 연 폴더가 없는 새로 고침) → `{명령 제목}: {원인}`(`menu_refused_text_in`의 꼴) |
 | `ui_state_fault_text_in` | `TooLarge` → `너무 큼: {size}바이트, 한도 {limit}바이트`, `Version` → `모르는 판 {found}`, `Malformed` → `{line}줄 {column}칸에서 읽지 못함` |
-| `ui_state_load_text_in` | `Missing`, `Loaded` → 없음. `NoFolder(e)` → `화면 상태를 읽지 못함: {app_folders_text_in(lang, e)}`, `Unreadable(f)` → `화면 상태를 읽지 못함: {io_text_in(lang, f)}`, `Rejected { kept_as: Some(p) }` → `화면 상태 파일을 쓰지 않음: {까닭}: {p}(으)로 옮김`, `kept_as: None` → `화면 상태 파일을 쓰지 않음: {까닭}: 옮기지 못해 이번에는 화면 상태를 저장하지 않음` |
+| `ui_state_load_text_in` | `Missing`, `Loaded` → 없음. `NoFolder(e)` → `화면 상태를 읽지 못함: {app_folders_text_in(lang, e)}`, `Unreadable(f)` → `화면 상태를 읽지 못함: {io_text_in(lang, f)}`, `Rejected { kept_as: Some(p) }` → `화면 상태 파일을 쓰지 않음: {까닭}: 옮긴 자리 {p}`, `kept_as: None` → `화면 상태 파일을 쓰지 않음: {까닭}: 옮기지 못해 이번에는 화면 상태를 저장하지 않음` |
 | `ui_state_save_failed_text_in` | `화면 상태를 저장하지 못함: {원인}`(계획 7.4의 6). `Io(f)` → `io_text_in(lang, f)`, `PathNotUnicode(p)` → `유니코드가 아닌 경로 {p}` |
 | `layout_rejected_text_in(lang, c)` | `창 배치를 되살리지 못함: {c}`. `c`는 셸의 글(같은 언어의 `LayoutTextError::text_in`, 또는 `StateError`의 `Display`) |
 | `menu_refused_text_in(lang, l, e)` | `Unavailable { reason }` → `{l}: 쓸 수 없음({reason})`, 그 밖 → `{l}: {e.text_in(lang)}` |
@@ -970,7 +970,7 @@ impl Models {
 
 ### 49.22.1 새 프로젝트 (꾸러미 FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
 
-- **여는 길.** 환영 쪽의 `새 프로젝트`(`WelcomeAction::NewProject`, `hbs_view_welcome.md` 38.4.1)를 받으면 조립(`assembly_welcome.rs`)이 예제 열기처럼 먼저 벤치 연결과 실행을 본다(`쓸 수 없음(벤치 연결 또는 실행 중)` 알림). 그다음 시스템 폴더 창(`새 프로젝트를 만들 폴더 선택` / `Choose the folder to make the new project in`, 창의 언어)을 띄우고, 고른 폴더로 주 창에 대화상자 `hbstudio.new_project`를 연다: `hbs_view_dut::NewProjectWizard`(`hbs_view_dut.md` 38.3.1)이고 레지스트리 공급은 창의 것이다. 고르지 않고 닫으면 아무 일도 없다. 레지스트리 공급이 없으면 `쓸 수 없음(레지스트리 없음)`이다.
+- **여는 길.** 환영 쪽의 `새 프로젝트`(`WelcomeAction::NewProject`, `hbs_view_welcome.md` 38.4.1)를 받으면 조립(`assembly_welcome.rs`)이 예제 열기처럼 먼저 벤치 연결과 실행을 본다(`쓸 수 없음(벤치 연결 또는 실행 중)` 알림). 그다음 시스템 폴더 창(확인 단추의 글 `폴더 선택` / `Select folder`, 창의 언어. 꾸러미 UXR-L2, ADR 0070 B.5. 전에는 `새 프로젝트를 만들 폴더 선택` 같은 문장)을 띄우고, 고른 폴더로 주 창에 대화상자 `hbstudio.new_project`를 연다: `hbs_view_dut::NewProjectWizard`(`hbs_view_dut.md` 38.3.1)이고 레지스트리 공급은 창의 것이다. 고르지 않고 닫으면 아무 일도 없다. 레지스트리 공급이 없으면 `쓸 수 없음(레지스트리 없음)`이다.
 - **만든 뒤.** 마법사의 `Created`에 대화상자를 닫고 곧바로 연다: `open_folder(프로젝트 폴더)`, 작업공간 문맥을 그 DUT 프로필과 대상 시뮬레이션으로(`WorkspaceContext::set(프로필, 벤치 없음, Simulation)`), 시작 테스트를 탭으로(`open_document`). 예제를 여는 길과 같다. 쓰는 사이에 벤치가 연결되었거나 실행이 시작되었으면 프로젝트는 남고 열지 않으며 경고 알림 `프로젝트를 {폴더}에 만들었고 열지 않음: 쓸 수 없음(벤치 연결 또는 실행 중)` / `Project created at {folder} and not opened: Unavailable (bench connected or run in progress)`이다. `Cancel`에는 대화상자만 닫는다.
 - **실행.** 연 프로젝트의 시작 테스트는 앱의 시뮬레이션 실행(F4의 실행 설정, `hbs_view_run`)으로 돈다. 따로 짓는 길은 없다.
 - **팔레트(수정 회차 1, F1).** 명령 `hbstudio.project.new_project`(`Project: New project` / `프로젝트: 새 프로젝트`)가 환영 쪽 단추와 같은 길로 마법사를 연다(`welcome_action(WelcomeAction::NewProject)`: 같은 확인, 같은 폴더 창, 같은 대화상자). 그래서 환영 쪽을 닫았거나 프로젝트를 연 뒤에도 닿는다.
@@ -1056,7 +1056,7 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 
 ### 대화의 남은 제안, 사본 이름, 첨부 후보의 가린 필드 (꾸러미 FX-UI2, FX-UI2b, 판정 96; FX-UI2 요청 2, FX-UI2b 요청 3)
 
-- **남은 제안(FR-UXB-6).** 꾸러미 FX-AI2부터 새 요청은 앞 턴의 사본 위에서 일한다(아래 「앞 턴의 사본 위에서 일하는 다음 요청」). 새 요청이 이어 쓰지 않는 파일(이번 요청에 붙지 않은 파일)의 수락하지 않은 제안 조각이 검토에 있으면 첫 보냄은 아무것도 보내지 않고 대화에 호스트 줄 `검토하지 않은 제안이 남음` / `Unreviewed proposals remain`(본문 `아직 수락하지 않은 제안 조각 <n>개가 있습니다. 그 파일이 이번 요청에 붙지 않아 새 요청이 이 제안을 버립니다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요.` / `<n> proposed parts are not accepted yet. Their files are not attached to this request, so a new request discards them. Review them first, or send the same request again to discard them.`)을 남긴다. 같은 검토 위에서 같은 글을 한 번 더 보내면 간다.
+- **남은 제안(FR-UXB-6).** 꾸러미 FX-AI2부터 새 요청은 앞 턴의 사본 위에서 일한다(아래 「앞 턴의 사본 위에서 일하는 다음 요청」). 새 요청이 이어 쓰지 않는 파일(이번 요청에 붙지 않은 파일)의 수락하지 않은 제안 조각이 검토에 있으면 첫 보냄은 아무것도 보내지 않고 대화에 호스트 줄 `검토하지 않은 제안이 남음` / `Unreviewed proposals remain`(본문 `아직 수락하지 않은 제안 조각이 <n>개 있다. 그 파일이 이번 요청에 붙지 않아 새 요청이 이 제안을 버린다. 먼저 검토하거나, 버리려면 같은 요청을 한 번 더 보내세요.` / `Proposed parts not accepted yet: <n>. Their files are not attached to this request, so a new request discards them. Review them first, or send the same request again to discard them.`)을 남긴다. 같은 검토 위에서 같은 글을 한 번 더 보내면 간다.
 - **사본 이름(FR-FNB-19).** 한 턴의 사본 폴더는 평평하고 이름을 대소문자 없이 견준다. 파일 이름이 같은 두 문서(두 팩의 `pack.toml`, 두 폴더의 `smoke.hbt`)는 다른 이름을 받는다: 뒤의 것은 부모 폴더 이름을 앞에 붙인다(`beta__PACK.toml`), 그것도 겹치면 번호를 더한다(`beta__3__pack.toml`, 부모가 없으면 `<n>__<이름>`). 호스트는 사본을 이름이 아니라 첨부로 되찾는다. 폴더 구조와 상대 import는 에이전트에게 보이지 않는다.
 - **첨부 후보의 가린 필드(FR-UXB-32).** 첨부 후보를 지을 때(배경 작업) 조립은 가린 사본이 싣지 않는 키를 원본에서 읽는다: DUT 프로필은 `hbs_assist::profile_attachment::hidden_fields`, 벤치 파일은 장비마다 `bench_attachment::hidden_fields`. 대화 패널의 칩과 고르기 목록이 `가린 사본 · 가린 필드 · <키>, …`로 보인다(`hbs_view_conversation.md`). 읽지 못하면 그 후보의 가린 필드는 `None`이고 칩은 `가린 필드 · 알 수 없음`이다(`없음`으로 보이지 않는다).
 - 시험: `tests/fx_ui2`의 `a_new_request_over_unreviewed_proposals_is_told_first_and_goes_when_sent_again`, `src/assembly_assist.rs`의 `documents_with_one_file_name_get_distinct_copy_names`, `tests/stage6`의 `a_scripted_copy_passes_review_and_only_the_user_starts_the_simulation`(조립이 내놓은 DUT 칩의 가린 필드).
@@ -1098,7 +1098,7 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
   - 다시 만듦: 검토가 바뀜을 아직 제안하지만 기준이 바뀌었다(사람이 턴 사이에 문서를 고침). 사본은 지금 문서에서 만든다.
   - 문서에서: 그 밖(처음 보내는 첨부, 제안이 남지 않은 사본). 지금처럼 문서에서 만든다.
 - **먼저 알림.** 다시 만들 사본이 있거나, 이어 쓰지 않는 파일의 조각이 남았으면 첫 보냄은 아무것도 보내지 않는다. 같은 검토 위에서 같은 글을 한 번 더 보내면 간다(FX-UI2와 같은 꼴).
-  - 다시 만들 사본: 호스트 줄 `사본 · 낡음` / `Copy · Stale`. 본문은 `<이름>(기준 판 <a>, 지금 판 <b>), … · 턴 사이에 문서가 바뀌었습니다. 새 요청은 사본을 지금 문서에서 다시 만들고 검토하지 않은 제안 조각 <n>개를 버립니다. 그렇게 보내려면 같은 요청을 한 번 더 보내세요.` / `<name> (base revision <a>, now <b>), … · The document changed between turns. A new request makes the copy again from the document and discards <n> proposed parts not yet reviewed. To send it so, send the same request again.`이다. 열지 않은 파일의 판은 다이제스트(`sha256:<16진 12자>…`)다. `낡음`은 ux 3절의 신선도 낱말이다.
+  - 다시 만들 사본: 호스트 줄 `사본 · 낡음` / `Copy · Stale`. 본문은 `<이름>(기준 판 <a>, 지금 판 <b>), … · 턴 사이에 문서가 바뀌었다. 새 요청은 사본을 지금 문서에서 다시 만들고 검토하지 않은 제안 조각 <n>개를 버린다. 그렇게 보내려면 같은 요청을 한 번 더 보내세요.` / `<name> (base revision <a>, now <b>), … · The document changed between turns. A new request makes the copy again from the document and discards the proposed parts not yet reviewed (<n>). To send it so, send the same request again.`이다. 열지 않은 파일의 판은 다이제스트(`sha256:<16진 12자>…`)다. `낡음`은 ux 3절의 신선도 낱말이다.
   - 이어 쓰지 않는 파일의 조각: 위 FX-UI2 절의 `검토하지 않은 제안이 남음`. 둘이 함께면 두 줄이다.
   - 수락한 편집과 검토의 다시 짓기가 도는 동안에는 보내지 않는다: `검토를 반영하는 중` / `The review is being applied`.
   - 칩의 낡음(step 범위의 판, 다른 글로 연 파일, 위 FX-AI 절)은 지금처럼 이것보다 먼저 거부한다.
@@ -1114,7 +1114,7 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 조립이 그리거나 건네는 고정 글은 모두 영어와 한국어의 짝이고, 창의 언어로 고른다. 언어가 바뀌면 열린 창과 떠 있는 겹침 층(찾기 막대, 파일 찾기, 탭 띠의 툴팁, 설정 창의 단추)이 다시 열지 않아도 바뀐다(UI-14, ACC-7.5).
 
 - **표.** `COMMANDS`, `COMMANDS_PART2`, `COMMANDS_STAGE3`, `COMMANDS_STAGE4`의 제목과 `MENU`의 이름은 `UiPhrase`다. 등록은 두 언어를 함께 준다. `CHANGED_ON_DISK_CHOICES`는 `[영어, 한국어]`의 셋이다. 손으로 쓴 사본은 `fixtures::part1`~`part4`(한국어, 문서의 낱말)와 `fixtures::english`(영어)다.
-- **고정 칸.** 하위 보기 단추(`Source`/`원문`, `Steps`/`단계`, `Diagram`/`다이어그램`, `Settings fields`/`설정 항목`), 파일 찾기와 두 고르기의 자리 문구와 빈 줄과 잘림 이유, 팔레트의 디버그 명령이 꺼진 이유, 판정 행에서 원문으로 갈 때의 답, 팩 확인 창을 열지 못한 알림, 환영 쪽의 폴더 창 물음은 두 언어다.
+- **고정 칸.** 하위 보기 단추(`Source text`/`원문`(용어집 7.3절, 꾸러미 UXR-L2. 앞에는 `Source`), `Steps`/`단계`, `Diagram`/`다이어그램`, `Settings fields`/`설정 항목`), 파일 찾기와 두 고르기의 자리 문구와 빈 줄과 잘림 이유, 팔레트의 디버그 명령이 꺼진 이유, 판정 행에서 원문으로 갈 때의 답, 팩 확인 창을 열지 못한 알림, 환영 쪽의 폴더 창 물음은 두 언어다.
 - **오류.** 알림은 오류를 그대로 받아 창의 언어로 쓴다(`translated_notice`, `error_notice`). 원문 탭을 보이지 못한 까닭(`ShowFailed`), 판정 행의 줄을 찾지 못한 까닭(`LineMiss`), 5단계 명령의 실패(`StageFailure`, `PromptFailure`)는 두 언어의 글을 가진 값이다. 고정 어휘(`쓸 수 없음(이유)`, `사라짐`, `진행 중인 실행 없음`)는 `hbs_schema::language`의 선언된 짝에서 읽는다.
 - **실행 파일.** 시작 오류(`StartError::message_in`)와 실행 파일의 경로를 모를 때의 글은 설정을 읽기 전이므로 기본 언어인 영어로 쓴다.
 - **시험.** `tests\lang`은 표의 자리를 조립을 지나 그린 글(`hbs_ui::text_selector`)로 두 언어에서 읽는다. `tests\surface\one_language.rs`는 이 꾸러미의 범위 크레이트의 제품 원문에서 영어 짝이 없는 한국어 글을 찾는 장치다: 한국어 글은 영어 글 뒤의 둘째 피연산자이거나, 그런 자리에만 쓰는 상수의 값이거나, `english_` 짝 필드를 가진 필드의 값이어야 한다.
@@ -1158,7 +1158,7 @@ FX-UI1b가 셋째 규칙의 `LEFT_TO_OTHERS`에 적은 열한 자리를 고쳤�
 
 1. **편집기 명령과 줄로 가기**(FR-UXA-16). 원문이 아닌 하위 보기가 앞에 있을 때 편집기 명령(찾기, 바꾸기, 빠른 수정, 다음 진단 같은 것)과 범위로 가는 탐색은 원문 보기로 바꾼 뒤에 돈다.
 2. **「보기: 원문」**(FR-UXA-17). 읽기 전용 탭과 변환 보기에서도 켜져 있다. 뒤에 바뀜(꾸러미 BB3-FIX-UI, 판정 J96의 8): `.csv` 탭에는 이 이름의 원문이 없으므로 이 명령(메뉴의 「보기 → 원문」)은 그 탭에서 `쓸 수 없음(이 탭에 해당 보기가 없음)`으로 꺼진다. CSV 원문을 그 이름으로 고르지 않는다. `.csv` 탭의 CSV 원문은 `보기: CSV`가 고른다. TOML 탭(DUT 프로필의 폼 같은 것)에서는 그대로 원문 하위 보기로 돌아가는 길이다.
-   - 뒤에 바뀜(꾸러미 BB3-FIX-REST, 판정 J102): 메뉴 항목의 이름은 팔레트 명령 `보기: 원문` / `View: Source`의 범주 뒤와 같은 `원문` / `Source`다. 앞에는 `원문 (.hbt)` / `Source (.hbt)`였고, TOML 탭에서 TOML 원문을 고르는 항목의 이름으로 맞지 않았다. 항목은 탭의 원문을 고른다: `.hbt` 탭은 `.hbt` 원문, TOML 탭(DUT 프로필·벤치 파일)은 TOML 원문이다. `.csv` 탭에서는 위와 같이 꺼진다. 시험: `tests/fx_ui1b/views.rs`의 `the_view_menu_s_source_has_the_palette_s_name_and_picks_the_tab_s_source`(두 언어의 이름, 세 탭에서 메뉴 항목을 고름).
+   - 뒤에 바뀜(꾸러미 BB3-FIX-REST, 판정 J102): 메뉴 항목의 이름은 팔레트 명령 `보기: 원문` / `View: Source text`의 범주 뒤와 같은 `원문` / `Source text`다(영어는 용어집 7.3절대로다. 꾸러미 UXR-L2가 `View: Source`, `Source`에서 고쳤다). 앞에는 `원문 (.hbt)` / `Source (.hbt)`였고, TOML 탭에서 TOML 원문을 고르는 항목의 이름으로 맞지 않았다. 항목은 탭의 원문을 고른다: `.hbt` 탭은 `.hbt` 원문, TOML 탭(DUT 프로필·벤치 파일)은 TOML 원문이다. `.csv` 탭에서는 위와 같이 꺼진다. 시험: `tests/fx_ui1b/views.rs`의 `the_view_menu_s_source_has_the_palette_s_name_and_picks_the_tab_s_source`(두 언어의 이름, 세 탭에서 메뉴 항목을 고름).
 3. **앱 메뉴**(FR-UXA-18). 메뉴 항목은 명령을 단 항목(`add_command_menu`)이라 쓸 수 없으면 이유와 함께 꺼진다.
 4. **팔레트의 새 명령**(FR-UXA-56, FR-GAP-17, FR-UXA-36, FR-GAP-11). `COMMANDS_WAVE2`의 21개: `프로젝트: 최근 폴더 열기`, `탐색: 탐색 보기`, `개요: 개요 보기`, `명령: 명령 패널 보기`, `벤치: 벤치 패널 보기`, `실행: 실행·디버그 보기`, `결과: 결과 보기`, `작업공간: 벤치 파일 고르기`, `작업공간: 대상 고르기`, `편집기: 문서 정리`, 벤치 패널의 단추 아홉(`벤치: 벤치 설정`, `탐색`, `사전 점검 시작`, `연결`, `무장`, `무장 유지`, `안전 상태로`, `무인 실행 허가`, `연결 닫기`), `대화: 첨부 고르기`, `대화: 세션 닫기`. 벤치 명령은 벤치 패널의 단추와 같은 가용성과 이유이고 같은 동작을 부른다. 벤치 파일과 대상 고르기는 상태 표시줄의 단추와 같은 이유(`choice_reason`)다. 기록 삭제와 기록 걷기의 명령 일곱은 FX-UI1b 뒤에 FX-UI2d가 같은 표에 더했고(49.11.1, 표는 28개), 결과 흐름의 일곱은 FX-RES가 `commands_wave3.rs`에 더했다(49.11.1.1).
    - **FX-WIZ2 · 벤치 명령의 이유는 한 함수(판정 96의 FX-WIZ 요청 3).** 벤치 명령 아홉의 가용성과 이유는 `hbs_view_bench::BenchAction::unavailable(&BenchSnapshot)`의 답이다(`assembly_register.rs`의 가용성이 그것을 부른다). 패널의 단추와 벤치 쪽의 단추가 쓰는 함수와 같다. 조립이 따로 짓던 `bench_reason`은 지웠다. 시험: `tests/fx_wiz/reasons.rs`의 `the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason`. 뒤에 바뀜: AI 조작의 가용성을 위해 `assembly_operate.rs`에 같은 이름의 비공개 메서드 `Assembly::bench_reason`이 다시 생겼다. 그것은 `BenchAction::unavailable`의 답을 조작의 두 언어 글(`Words`)로 감쌀 뿐이라 이유를 짓는 판단은 여전히 그 함수 하나다(main `15fa57c`).
@@ -1370,7 +1370,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 
 ## 꾸러미 CSVD-G: CSV 초안 가져오기 (ADR 0056)
 
-- **가져오기의 물음.** 「테스트 파일 가져오기」에서 CSV 파일을 고르면 확인 창 `hbstudio.test.import-choice`가 묻는다: 제목 `Import test file` / `테스트 파일 가져오기`, 본문 `Import the whole CSV, or a draft that keeps each row that does not convert as an unconverted line. A draft does not run while it has one.` / `CSV 전체를 가져오거나, 바뀌지 않는 행을 변환 안 된 줄로 남기는 초안으로 가져옵니다. 초안은 그 줄이 있는 동안 돌지 않습니다.`, 단추 [취소] [가져오기] [초안으로 가져오기](`Cancel`, `Import`, `Import as draft`). [가져오기]는 앞과 같은 엄격한 가져오기, [초안으로 가져오기]는 `scenario_file::read_draft`다. 둘 다 이어서 새 경로 창을 열고 새 파일로만 쓴다(있는 파일은 쓰지 않는다). 취소는 아무것도 하지 않는다. `.hbt`를 고르면 묻지 않는다. CSV 보기의 토글과 AI의 `import_test`는 그대로다(초안을 쓰지 않는다).
+- **가져오기의 물음.** 「테스트 파일 가져오기」에서 CSV 파일을 고르면 확인 창 `hbstudio.test.import-choice`가 묻는다: 제목 `Import test file` / `테스트 파일 가져오기`, 본문 `Import the whole CSV, or a draft that keeps each row that does not convert as an unconverted line. A draft does not run while it has one.` / `CSV 전체를 가져오거나, 바뀌지 않는 행을 변환 안 된 줄로 남기는 초안으로 가져온다. 초안은 그 줄이 있는 동안 돌지 않는다.`, 단추 [취소] [가져오기] [초안으로 가져오기](`Cancel`, `Import`, `Import as draft`). [가져오기]는 앞과 같은 엄격한 가져오기, [초안으로 가져오기]는 `scenario_file::read_draft`다. 둘 다 이어서 새 경로 창을 열고 새 파일로만 쓴다(있는 파일은 쓰지 않는다). 취소는 아무것도 하지 않는다. `.hbt`를 고르면 묻지 않는다. CSV 보기의 토글과 AI의 `import_test`는 그대로다(초안을 쓰지 않는다).
 - **원본은 한 번 읽는다.** 가져오기는 `scenario_file::import`로 원본을 한 번 읽어 쓴다. CSV가 시간 열을 `Timeout`으로 썼으면(ADR 0066) 쓴 뒤 경고 알림 `<CSV 파일> · header Timeout read as WindowTime` / `<CSV 파일> · 머리 Timeout을 WindowTime으로 읽음`이 온다(`hbs convert`의 줄과 같다). 엄격한 가져오기와 초안 둘 다다.
 - **초안의 알림.** 쓴 뒤 경고 알림 하나가 초안이 만든 것을 말한다: `scenario_file::draft_summary`(`Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · <이유> <수>, …`). 그리고 새 파일을 탭으로 연다.
 - **탭의 표시.** 문서의 게시된 분석에 `unconverted` 줄이 `n`개 있으면 그 탭의 제목 뒤에 `Draft (<n> unconverted lines)` / `초안(변환 안 된 줄 <n>)`이 선다(`Shell::set_tab_mark`). 분석이 게시될 때마다, 탭이 열릴 때, 창의 언어가 바뀔 때 다시 짓는다. 줄이 없어지면 사라진다.
@@ -1397,13 +1397,13 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 
 리뷰 UXR의 P2, P3, P6(U3, U4, U5, U11, U28, U29, G13, G14), ADR 0070 A.3, 판정 UXR-W의 3과 8.
 
-- **알림 목록**(`notice_list.rs`, `NoticeList`, 대화 상자 id `NOTICE_LIST_DIALOG` = `hbstudio.notices`). 메시지 항목의 누름과 팔레트 명령 `보기: 알림 목록` / `View: Notices`(`hbstudio.view.notices`)가 연다. 다른 겹침이 떠 있으면 셸의 거절이 알림이다. 연 때의 기록 전부를 새것부터 보인다(`NoticeList::rows`, `notices`). 머리 줄은 `알림 {n}건 · 기록 상한 {NOTICES_MAX}건`에 버린 것이 있으면 ` · 버린 알림 {d}건`이다(`head_in`). 여러 줄인 알림은 줄마다 한 행이고, 첫 행에 수준의 아이콘, [복사](`copy`: 알림의 전체 글, 모든 줄), 다음 동작이 있으면 그 단추(`act`)가 있다. 행은 높이가 고정이고 가상 목록이다. 열면 모든 알림이 본 것이 된다. [닫기]와 Escape가 닫는다. 다음 동작의 단추는 목록을 닫고 그 동작을 한다.
+- **알림 목록**(`notice_list.rs`, `NoticeList`, 대화 상자 id `NOTICE_LIST_DIALOG` = `hbstudio.notices`). 메시지 항목의 누름과 팔레트 명령 `보기: 알림 목록` / `View: Notices`(`hbstudio.view.notices`)가 연다. 다른 겹침이 떠 있으면 셸의 거절이 알림이다. 연 때의 기록 전부를 새것부터 보인다(`NoticeList::rows`, `notices`). 머리 줄은 `알림 {n}건 · 기록 상한 {NOTICES_MAX}건`에 버린 것이 있으면 ` · 버린 알림 {d}건`이다(`head_in`). 여러 줄인 알림은 줄마다 한 행이고, 첫 행에 수준의 아이콘, [복사](`copy`: 알림의 전체 글, 모든 줄), 다음 동작이 있으면 그 단추(`act`)가 있다. 행은 높이가 고정이고 가상 목록이다. 열면 모든 알림이 본 것이 된다. [닫기]와 Escape가 닫는다. 다음 동작의 단추는 목록을 닫고 그 동작을 한다. 행은 열 때와 화면 언어가 바뀔 때 짓는다: 두 언어로 지은 알림은 열린 동안 언어가 바뀌어도 새 언어의 행이 되고(`Notice::text_in`), [복사]도 그 언어의 글이다(UXR-L2, 리뷰 I9).
 - **다음 동작**(`next_action.rs`, `NextAction`). 사람이 고쳐서 풀 수 있는 이유에서 고치는 자리로 가는 한 걸음이다: `PickDutProfile`(상태 표시줄의 DUT 프로필 찾기), `Setting(SettingKey)`(설정 창의 그 항목: 범주를 고르고 찾기 칸에 항목 이름, `hbs_view_settings::SettingsView::show_item`), `OpenFile(path)`(그 파일의 탭), `ShowBenchPanel`(벤치 패널). 앱은 값을 고르거나 허용하거나 답하지 않는다. `Notice::with_action`이 알림에 붙이고 `Assembly::next_action`이 한다. 붙인 자리는 보고 UXR-FLOW의 표다.
   - 사전 점검과 연결이 저장 안 된 벤치·DUT 프로필 때문에 끝나면 알림은 `저장 안 됨 · {파일 이름들}` / `Unsaved · {names}`이고(전에는 `저장 안 됨 · 벤치 또는 DUT 프로필`) 다음 동작은 첫 파일의 탭이다. 그 조작을 기다리는 AI 조작도 같은 글로 끝난다.
   - 문제 패널의 `DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)` 행의 Enter(`hbs_view_problems::ProblemsEvent::PickDutProfile`)가 DUT 프로필 찾기를 연다.
   - 대화 패널의 에이전트 경로 이유(비었음, 파일이 없음, 파일이 아님)와 `AI 조작 · 승인 없이 진행(설정 11)` 줄의 [설정 열기](`ConversationAction::OpenSetting`, `OpenApprovalSetting`)가 그 설정 항목을 연다. 이유의 설정은 `HostMessage::setting`이다.
 - **기다림과 시간의 신호**(상태 항목 `STATUS_SIGNALS` = `hbstudio.status.signals`, 세 항목 뒤에 등록되고 `STATUS_ITEMS`에 들지 않는다). 줄은 셋까지다. 각 줄의 누름이 그 패널을 보이고 포커스한다. 신호는 답하지 않는다: 무장 유지, 정지 유지, 답은 그 패널의 단추를 사람이 누른다(ADR 0065).
-  - `StatusKind::IdleLimit`: 벤치 패널의 유휴 한계 줄 그대로(`BenchPanel::countdown`). 남은 시간은 패널이 엔진의 시계 표본으로 세는 것과 같다(`BenchPanel::idle_left`). 남은 시간이 `IDLE_LIMIT_WARNING`(60초) 아래로 내려오면 그 줄의 글이 알림 하나가 되고 다음 동작은 벤치 패널이다. 같은 카운트다운에서 다시 알리지 않고, 무장 유지로 다시 늘면 다시 알릴 수 있다.
+  - `StatusKind::IdleLimit`: 벤치 패널의 유휴 한계 줄 그대로(`BenchPanel::countdown`). 남은 시간은 패널이 엔진의 시계 표본으로 세는 것과 같다(`BenchPanel::idle_left`). 남은 시간이 `IDLE_LIMIT_WARNING`(60초) 아래로 내려오면 그 줄이 알림 하나가 되고 다음 동작은 벤치 패널이다. 알림은 그때의 카운트다운 값(`IdleCountdown`)에서 두 언어로 지어 언어가 바뀌면 새 언어로 보인다(UXR-L2, 리뷰 I9. 전에는 그때 언어의 글로 남았다). 신호 줄도 언어가 바뀌면 다시 짓는다. 같은 카운트다운에서 다시 알리지 않고, 무장 유지로 다시 늘면 다시 알릴 수 있다.
   - `StatusKind::PauseLimit`: 실행 패널의 디버그 띠의 `벤치 일시 정지 중 · 장비 전원 공급 중`과 일시 정지 한계의 줄을 ` · `로 이은 것(`DebugFrame::bench_power`, `remaining`). 누르면 실행·디버그 패널이다.
   - `StatusKind::Waiting`: `사람의 답을 기다림 · {n}건` / `Awaiting operator answer · {n}`(`waiting_text_in`). 툴팁에 기다림마다 한 줄(`waits_in`): 실행의 물음(그 머리, 실행 패널), AI 조작 카드의 `허용 기다림`·`무장 확인 기다림`·`벤치 실행 확인 기다림`·`실행 전 확인 기다림`·`마법사 기다림`(`조작 {n} · {상태}`, 대화 패널), 에이전트의 권한 카드(`권한 요청 · {제목}`, 대화 패널). 누르면 첫 기다림의 패널이다.
 - **작업 표시줄 깜박임**(`app_window::flash_taskbar`, Windows의 `FlashWindowEx`, `FLASHW_TRAY | FLASHW_TIMERNOFG`). 주 창이 활성이 아닐 때만 묻는다. 때는 둘이다: 앱이 끝나기 전부터 본 실행이 끝났을 때, 그리고 기다림의 수가 오를 때(위 `waits_in`의 모든 기다림). 창이 활성이 되면 Windows가 멈춘다. 소리, 설정, 시스템 토스트는 없다. Win32 핸들이 없는 창(gpui의 시험 플랫폼)은 건드리지 않는다. 시험은 부르는 자리를 센다(`Assembly::taskbar_flashes`).
@@ -1411,3 +1411,17 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **설명서**(`도움말: 설명서` / `Help: Manual`, `hbstudio.help.manual`, 도움말 메뉴의 첫 행). 앱 폴더(엔진의 폴더)의 `manual\README.md`를 문서 탭으로 연다. 시작할 때 한 번 찾는다. 없으면 `쓸 수 없음(앱 폴더에 설명서 없음)` / `Unavailable (no manual in the app folder)`, 엔진 자리를 모르면 `쓸 수 없음(앱 폴더를 모름)` / `Unavailable (app folder unknown)`이다. 다른 자리(소스 트리의 `docs\manual`)를 대신 열지 않는다.
 - **키 정책.** 새 명령 둘(`hbstudio.view.notices`, `hbstudio.help.manual`)은 `자유`이고 기본 키가 없다(`COMMAND_KEY_POLICIES`). `hbs_keymap.md` 12.2의 표에는 아직 없다(보고 UXR-FLOW의 「리드에게 요청」).
 - 시험: `tests/flow/`(`notices.rs`, `actions.rs`, `signals.rs`, `welcome.rs`), `tests/start/status.rs`의 `pressing_the_message_item_opens_the_notice_list_and_marks_all_seen`.
+
+## 꾸러미 UXR-L2: 언어 전환 뒤 남는 알림 없음(리뷰 I9, ACC-7.25)
+
+- 조립이 지은 알림은 두 언어로 짓는다(`translated_notice`): 앱 폴더의 문제, UI 상태 읽기·쓰기 실패, 탭이 닫힌 뒤의 저장 실패, 다시 읽기 거절, 선택 확인 창을 열지 못함, 에이전트 출력이 끝남과 그 오류, 벤치 닫기의 안전한 끝을 확인하지 못한 이유. 마지막은 조립이 벤치 닫기를 끝낼 때(`finish_bench_close`, 이유는 `[영어, 한국어]`) 셸이 그 닫기를 `SafetyUnconfirmed`로 끝냈으면 알림을 낸다. 셸의 `CloseCancelled { SafetyUnconfirmed }` 사건은 알림을 다시 내지 않는다.
+- 탐색의 `ExplorerEvent::FilterRejected`와 개요의 `OutlineEvent::Refused`는 키트의 거절 값(`InputError`, `TreeError`)을 싣고, 조립이 알림의 글을 두 언어로 짓는다.
+- 한 글로 남은 알림: 키트가 그리지 못한 글(`RenderFailed`, 셸·탐색·원문 뷰·대화가 넘김)과 시스템 경로 창의 오류 글(운영체제의 글)이다.
+- 시험: `tests/lang/switch.rs`.
+
+## 꾸러미 UXR-L2: 문체, 수, 크기, 열기 창의 글, 키 등록 실패의 글
+
+- **열기 창(ADR 0070 B.5, `ux.md` 13.2).** 조립의 열기 창 넷(폴더 열기와 파일 열기 `system_open_path`, 실행 설정의 이미지 파일 `image_file`, 테스트 파일 가져오기, 환영의 폴더 창)은 `hbs_ui::path_window::open_one(창 언어, PathChoice)`로 짓는다. 확인 단추의 글은 `폴더 선택` / `Select folder`, `파일 선택` / `Select file`이다. 전에는 셋이 글 없이(`prompt: None`, 운영체제의 단추 글), 환영의 셋은 문장(`새 예제 프로젝트를 만들 폴더 선택`, `새 프로젝트를 만들 폴더 선택`, `벤치 설정 파일을 만들 폴더 선택`), 가져오기는 `테스트 파일 가져오기`였다. 시험: `tests/lang/windows.rs`의 `the_welcome_folder_windows_ask_in_the_window_language`(환영의 둘과 폴더 열기, 두 언어), `hbs_cli`의 `every_open_window_is_made_by_the_kit`.
+- **키 등록 실패의 글(리뷰 I8).** `KeysRefused::Kit`은 키트의 `KeymapReplaceError`를 들고 `text_in(lang)`이 그 짝의 창 언어 글을 쓴다(실행 중 키 파일 적용의 거절 알림 `키를 적용하지 못함: {원인}`). 창과 설정 앞의 시작 오류 `StartError::Keymap`(첫 등록과 키 표의 결함: `not an action id: …`, `not a key context: …`, 셸 표의 `the shell's table holds no action id: …`, 카탈로그 결함의 `Debug` 글)과 실행 중 등록을 잃고 앱이 끝날 때의 글(`KeysLost`, 표준 오류)은 영어 반쪽이다(`ux.md` 13.2: 설정을 읽기 전, 창이 없는 자리).
+- **문체와 조사(`ux.md` 13.3).** 디스크에서 바뀐 파일의 물음은 제목 `디스크의 파일이 바뀜`, 글 `'{title}' 파일이 다른 프로그램에서 바뀌었다.`, 덧붙임 `다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있다. 덮어쓰면 디스크의 변경이 사라진다.`이다(49.14의 `CHANGED_ON_DISK_*`, `changed_on_disk_message_in`). 화면 상태 파일을 받지 않음은 `화면 상태 파일을 쓰지 않음: {까닭}: 옮긴 자리 {새 경로}`다. 남은 제안과 다시 만들 사본의 본문, 벤치가 연결된 동안의 새 테스트 거절(`…새 문서는 먼저 물음`), 경로 창 경고, 통전 가능성 남은 채널, 배선 변경, 가져오기의 물음, AI 조작 카드의 `조작 카드 {n}: 이 답을 기다리지 않음`도 평서체와 명사형이다.
+- **영어의 수.** 남은 제안 `Proposed parts not accepted yet: {n}. …`, 다시 만들 사본 `… discards the proposed parts not yet reviewed ({n}). …`, 여러 파일 `{n} file`/`files` 같은 글은 1에서 단수다(`hbs_ui::english_noun`).

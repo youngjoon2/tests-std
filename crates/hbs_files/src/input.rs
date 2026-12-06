@@ -162,11 +162,10 @@ impl InputError {
         show: impl Fn(&Path) -> String,
     ) -> String {
         match self {
-            Self::Read { path, detail } => hbs_schema::human_format!(
-                lang,
-                "{} · OS message: {detail}",
-                "{} · 운영체제 원문: {detail}",
-                show(path)
+            Self::Read { path, detail } => format!(
+                "{} · {}",
+                show(path),
+                hbs_schema::language::RawSource::Os.marked_in(lang, detail)
             ),
             // The limit's own words in `lang`, not named the system's message (package FU-LIM).
             Self::Limit { path, exceeded } => {

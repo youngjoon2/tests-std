@@ -615,7 +615,8 @@ A→B→A로 바뀌어도 예전 A 후보가 되살아나지 않는다. 새 A �
 오류의 `index`는 후보 번호이고 `kind: ComboBoxCandidateErrorKind`는
 `Multiline`, `MissingDisabledReason`, `ReversedRange`, `OutsideLabel`,
 `CharacterBoundary`, `RangeOrder` 중 하나다. 호출자는 `kind`로 분기하고
-`Display` 또는 `kind.message()`로 원인을 표시한다. 오류 문구를 비교해 종류를
+`kind.message_in(lang)`(창 언어의 짝, 꾸러미 UXR-L2. 전에는 영어 한 벌의
+`message()`)로 원인을 표시한다. `Display`는 영어 반쪽이다. 오류 문구를 비교해 종류를
 판별할 필요가 없다. 표시 글자·보조 글자·비활성 이유의 줄바꿈은 `Multiline`,
 비활성 이유가 공백뿐이면 `MissingDisabledReason`으로 거절한다.
 
@@ -2360,7 +2361,7 @@ impl TabBar {
 5는 46.7의 내어쓰기 문장을 그대로 둔다).
 
 1. 답 b의 갈래 `Input(InvalidRange)`와 검사의 차례(두 끝의 `PositionOutOfRange`가 먼저). 그 오류의
-   글("입력 범위가 뒤집혔거나 값 밖에 있습니다")이 뒤집힌 범위를 말하고, `set_source`의 맞지 않는
+   글("입력 범위가 뒤집혔거나 값 밖에 있음")이 뒤집힌 범위를 말하고, `set_source`의 맞지 않는
    바이트 쌍이 이미 이 갈래다. `PositionOutOfRange`의 글은 자리를 말하고 `Overlap`의 글은 편집
    범위를 말한다.
 2. 답 c의 "이미 답한 요청"은 `Ok(true)`를 돌려준 답이 있는 요청으로 읽었다. 그 답이
@@ -3086,7 +3087,7 @@ pub const MENU_EMPTY: UiPhrase;              // "No items" / "항목 없음"
 - **메뉴와 고르기 목록.** `MenuEntry::disabled_in(english, korean)`은 두 언어의 이유로 끈 항목이다. `MenuEntry::is_enabled()`, `Menu::entries()`, `Picker::items()`는 시험과 조립이 읽는 자리다.
 - **gutter 표시의 이동**(FR-UXA-31). 편집기가 글을 받으면(`take_source`) 중단점과 멈춘 자리의 표시를 편집만큼 옮긴다: 편집 위의 줄은 그대로, 편집 아래의 줄은 줄 수의 차이만큼 옮기고, 편집이 시작한 줄은 표시를 지키며, 편집이 지운 줄 안의 표시는 버린다. 옮김을 알 수 없는 받기(차이 없음)는 표시를 지운다. 다음 배경 계산이 정확한 표시를 다시 준다.
 - **메시지 띠**(FR-UXA-32). 캐럿 아래 진단이 둘 이상이면 띠는 첫 진단을 보이고 그 아래 행 `editor-mark-others`에 `외 진단 {n}건`(`{n} more diagnostics here`)을 보인다. 그 행의 툴팁에 나머지 진단의 글이 있다. 네 줄(`MARK_MESSAGE_LINES_MAX`)을 넘는 메시지의 `외 {n}줄`에는 툴팁으로 전문이 있다. `MarkMessageFrame.others`가 나머지 수다.
-- **편집기 거절의 글**(FR-UXA-34). `EditorError::Stale`은 `글이 그사이 바뀌어 아무것도 바꾸지 않았습니다`(`The text changed before this was done; nothing changed`), `Refused`는 `문서가 이 편집을 받지 않았습니다`(`The document did not take the edit`)다. 거절의 까닭은 받는 쪽이 붙인다(`hbs_view_source.md`의 FX-UI1b 절).
+- **편집기 거절의 글**(FR-UXA-34). `EditorError::Stale`은 `글이 그사이 바뀌어 아무것도 바꾸지 않음`(`The text changed before this was done; nothing changed`), `Refused`는 `문서가 이 편집을 받지 않음`(`The document did not take the edit`)다. 거절의 까닭은 받는 쪽이 붙인다(`hbs_view_source.md`의 FX-UI1b 절).
 
 ## 꾸러미 AIC-TGL: 토글
 
@@ -3305,7 +3306,7 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 
 사람이 키를 바꿀 수 있게 되어(키 파일과 유효 표, [hbs_keymap.md](hbs_keymap.md)) 키트의 두 계약이 바뀐다: 보호는 한 번이 아니라 다시 만든다(T058, 46.6, 46.13), 편집기·찾기 막대·완성의 키는 상수 표가 아니라 유효 표에서 온다(46.6, 28.6, 28.18). 키트는 여전히 다른 `hbs_*`를 모른다: `hbs_keymap`의 타입이 아니라 gpui의 묶음과 키 글자를 받는다.
 
-- **상태.** 계약(KEY-C). 구현은 KEY-G1(1, 2)과 KEY-G3(3). **KEY-G1이 구현했다**(1, 2): `replace_key_bindings(cx, app, passing) -> Result<(), KeymapReplaceError>`. 오류의 갈래는 `NoContext { keys }`(문맥 없는 묶음), `PassingNotUnderstood { key, detail }`(gpui가 읽지 못한 넘기는 키), `PassingWithoutBinding { key }`(넘기는 키가 앱 묶음의 키 하나가 아님), `Protection { keys, detail }`(보호 묶음을 짓지 못함)이고 `text()`는 시작 오류의 글처럼 영어다. 같은 키가 두 문맥으로 넘어와도(잠긴 묶음의 두 창) 한 번만 뺀다. `install_text_input_keymap_passing`은 없어졌고 `install_text_input_keymap`은 시험과 갤러리의 줄임으로 남는다(그때까지 `bind_keys`로 묶은 `NoAction`이 아닌 묶음을 넘기는 키 없이 다시 보호한다). **KEY-G3이 구현했다**(3): 아래 3의 「KEY-G3의 구현」. 보호의 차례(1)도 그때 바뀌었다.
+- **상태.** 계약(KEY-C). 구현은 KEY-G1(1, 2)과 KEY-G3(3). **KEY-G1이 구현했다**(1, 2): `replace_key_bindings(cx, app, passing) -> Result<(), KeymapReplaceError>`. 오류의 갈래는 `NoContext { keys }`(문맥 없는 묶음), `PassingNotUnderstood { key, detail }`(gpui가 읽지 못한 넘기는 키), `PassingWithoutBinding { key }`(넘기는 키가 앱 묶음의 키 하나가 아님), `Protection { keys, detail }`(보호 묶음을 짓지 못함)이고 `text_in(lang)`은 짝이다(꾸러미 UXR-L2. 전에는 영어 한 벌의 `text()`). 창과 설정 앞의 시작 오류는 영어 반쪽을(`ux.md` 13.2), 실행 중 키 파일 적용의 거절은 창 언어의 반쪽을 쓴다. `detail`은 gpui의 글 그대로다. 같은 키가 두 문맥으로 넘어와도(잠긴 묶음의 두 창) 한 번만 뺀다. `install_text_input_keymap_passing`은 없어졌고 `install_text_input_keymap`은 시험과 갤러리의 줄임으로 남는다(그때까지 `bind_keys`로 묶은 `NoAction`이 아닌 묶음을 넘기는 키 없이 다시 보호한다). **KEY-G3이 구현했다**(3): 아래 3의 「KEY-G3의 구현」. 보호의 차례(1)도 그때 바뀌었다.
 
 1. **보호를 다시 만들기.** `Installed` 전역의 「한 번뿐」을 없애고, 앱의 키를 통째로 바꾸는 함수 하나를 둔다.
    ```rust
@@ -3362,3 +3363,9 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 - **스크롤 막대(L22).** 잡는 폭 Inset(12), 막대 Gap(8)이고 막대는 잡는 폭의 가운데라 가장자리에서 2 DIP 떨어진다.
 - **탭 묶음의 경계(L18).** 닫을 수 없는 고정 탭 뒤의 첫 문서 탭은 시작에 `border` 색 1 DIP 선(`tab-group-boundary`)을 긋는다. 시험: `tests/tabs/mod.rs`의 `a_line_parts_the_fixed_tabs_from_the_documents`.
 - 시험(그 밖): `src/surface.rs`의 `panel_parts_start_on_the_start_line_at_every_size`, `a_field_and_its_button_share_a_height_and_chrome_code_is_body_size`, `a_section_in_a_list_closes_its_sides_and_its_ends`.
+
+## 꾸러미 UXR-L2: 열기 창의 글, 키트 글의 문체와 짝
+
+- **열기 창(ADR 0070 B.5, `ux.md` 13.2).** 모듈 `path_window`가 앱의 모든 시스템 열기 창을 짓는다: `open_one(lang, PathChoice) -> gpui::PathPromptOptions`(하나만 고른다)와 `PathChoice::{File, Folder}`. `prompt`는 창 언어의 확인 단추 글 `파일 선택` / `Select file`, `폴더 선택` / `Select folder`(`PathChoice::words`)이고 비지 않는다. 앱의 제품 코드는 `PathPromptOptions`를 따로 짓지 않는다(시험: `hbs_cli`의 `tests/language_sources/`의 `every_open_window_is_made_by_the_kit`, `src/path_window.rs`의 `each_choice_gives_its_short_words_in_the_window_language`).
+- **거절의 글.** 키트의 거절 글(편집기, 입력, 확인 창, 고르기 목록, 표, 탭, 트리)의 한국어는 명사형이다(`ux.md` 13.3. 전에는 `…없습니다`, `…않았습니다` 같은 합쇼체). 콤보 상자의 원인은 `ComboBoxCandidateErrorKind::message_in(lang)`, 키 바꾸기의 거절은 `KeymapReplaceError::text_in(lang)`이고 둘 다 짝이다. `Display`는 영어 반쪽이다.
+- 표의 `RowOutOfRange`는 `Row {row} is outside the row count {count}` / `행 번호 {row}: 행 {count}개의 밖에 있음`(1에서 `1 rows`가 되지 않는다), `TabIndexError`의 `Display`는 `tab index {} is outside the tab count {}`다.

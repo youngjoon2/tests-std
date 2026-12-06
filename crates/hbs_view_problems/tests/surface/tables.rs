@@ -112,7 +112,7 @@ fn each_label_and_reason_has_its_contract_source() {
     let english =
         hbs_workspace::layer_reason_with_cause_in(&profile, hbs_workspace::Language::English);
     assert!(
-        english.starts_with("could not read the DUT profile · ") && english.contains("OS message"),
+        english.starts_with("could not read the DUT profile · ") && english.contains("OS raw text"),
         "{english}"
     );
     // The project file's cause follows its words in both languages (FX-GEN-W; FX-UI1b request

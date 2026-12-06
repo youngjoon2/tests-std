@@ -571,3 +571,35 @@ fn a_path_with_a_line_break_turns_its_control_off_and_can_be_reset(cx: &mut Test
     assert_eq!(reset.disabled, None);
     h.finish();
 }
+
+/// The reason of a control the kit's one-line field cannot hold (a path with a line break) is
+/// said again in the new language after the window's language changes (review I9, ACC-7.25).
+/// Catches the reason kept as the text of the language of the moment the value was placed (the
+/// Korean reason still drawn in English).
+#[gpui::test]
+fn the_reason_of_an_unshowable_path_follows_the_window_language(cx: &mut TestAppContext) {
+    let mut h = SettingsHarness::new(
+        cx,
+        Some(concat!(r#"claude_path = "C:\\hbs-fixture\na.exe""#, "\n").as_bytes()),
+    );
+    h.draw();
+    choose(&mut h, SettingsCategory::Agents);
+    let reason = |lang| {
+        let reason = hbs_ui::InputError::Multiline.unavailable_reason_in(lang);
+        hbs_view_settings::unavailable_in(lang, &reason)
+    };
+    let korean = reason(hbs_ui::UiLanguage::Korean);
+    assert_eq!(korean, "쓸 수 없음(줄바꿈은 넣을 수 없음)");
+    let drawn = item(&mut h, SettingKey::ClaudePath);
+    assert_eq!(drawn.disabled.as_deref(), Some(korean.as_str()));
+    let appearance = h.appearance.clone();
+    h.cx.update(|_, cx| {
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx))
+    });
+    h.draw();
+    let english = reason(hbs_ui::UiLanguage::English);
+    assert_ne!(english, korean);
+    let drawn = item(&mut h, SettingKey::ClaudePath);
+    assert_eq!(drawn.disabled.as_deref(), Some(english.as_str()));
+    h.finish();
+}

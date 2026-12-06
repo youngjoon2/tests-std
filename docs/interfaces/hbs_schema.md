@@ -162,7 +162,15 @@ impl Diagnostic {                                                            // 
     pub fn raw(severity: Severity, layer: Layer, kind: DiagnosticKind, range: ByteRange,
         text: String, data: DiagnosticData) -> Diagnostic;                  // 밖에서 온 글의 지적: message = 그 글, translation = None
     pub fn message_in(&self, language: Language) -> &str;
+}                                                                            // 모양은 그대로다. 화면 쪽 제품 코드도 두 생성자로만 짓는다(꾸러미 UXR-L2, 9.2절)
+
+// 원문 표지(꾸러미 UXR-L2, 아래 「UXR-C1」의 「화면 쪽」)
+pub enum RawSource { Unnamed, Os, Device, Parser, Pack, Agent, Engine }    // language 모듈. + Copy, Hash
+impl RawSource {
+    pub const fn word(self) -> StatusWord;                                 // RawText, OsRawText, DeviceRawText, ParserRawText, PackRawText, AgentRawText, EngineRawText
+    pub fn marked_in(self, language: Language, text: &str) -> String;      // `{표지}: {글}`
 }
+impl LocalizedText { pub fn raw_marked(source: RawSource, text: &str) -> LocalizedText; }   // 두 언어의 `{표지}: {글}`
 pub struct Decoded<T> { pub value: Option<T>, pub diagnostics: Vec<Diagnostic> }
 pub struct Spanned<T> { pub value: T, pub range: ByteRange }
 
@@ -653,6 +661,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `range`는 그것을 낸 문서 스냅샷에서만 뜻이 있다(`hbs_text.md`).
 - 파일 이름, 줄, 칸은 여기에 없다. 문서를 가진 쪽이 `range`에서 낸다.
 - **글의 두 생성자(꾸러미 UXR-L1, 「UXR-C1」).** 제품이 지은 지적은 `Diagnostic::paired`로 짓는다: 영어 글이 `message`, 한국어 글이 `translation`(`Some((Korean, …))`)이다. 밖에서 온 글(제3자 해석기의 메시지, 팩이 쓴 낱말 그대로)의 지적은 `Diagnostic::raw`로 짓는다: 그 글이 `message`이고 `translation`은 `None`이다. 두 생성자는 지적의 모양을 바꾸지 않는다: 필드는 그대로 공개이고, 화면 쪽 크레이트(`hbs_workspace`, 뷰의 시험)가 아직 필드로 지적을 짓고 읽는다. 그래서 `translation: None`과 원문은 아직 타입으로 갈리지 않는다. 화면 쪽이 생성자로 옮긴 뒤 원문의 표시를 타입에 넣는 일은 「UXR-C1」의 「언제까지」가 적은 꾸러미의 몫이다. 그때까지 제품 크레이트의 `translation: None`은 ACC-7.24의 시험(`hbs_cli`의 `tests/language_sources/`)이 세는 자리다.
+- **모양의 결정(꾸러미 UXR-L2).** 화면 쪽 언어 꾸러미도 모양을 바꾸지 않았다. 원문의 지적을 타입으로 드러내는 모양(번역의 열거, 원문 표시 필드, 비공개 필드와 접근자)은 어느 것이나 공개 필드의 구조체 리터럴을 깬다: 범위 밖의 크레이트(`hbs_plan`, `hbs_catalog`, `hbs_bench`, `hbs_script`의 제품 코드와 fixture)가 `message:`, `translation: Some(…)`/`None`으로 지적을 짓는다. 그래서 지금의 규칙은 셋이다: 제품 코드는 지적을 `Diagnostic::paired`와 `Diagnostic::raw`로만 짓는다(화면 쪽의 마지막 구조체 리터럴 셋, `hbs_workspace` `derived.rs` 둘과 `text_layer.rs` 하나를 `paired`로 바꿨다), 제품 코드의 `translation: None`은 ACC-7.24의 시험이 세어 0이다, 원문의 지적은 `raw`라는 이름으로만 드러난다. 타입으로 가르는 일(이 절의 「글의 두 생성자」가 남긴 몫)은 구조체 리터럴을 쓰는 크레이트를 함께 고치는 계약 변경이 한다(「UXR-C1」의 「화면 쪽」).
 
 ### 9.3 `Decoded<T>`와 `Spanned<T>`
 
@@ -984,3 +993,8 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
   - 범위의 크레이트(`hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_keymap`, `hbs_plan`, `hbs_sim`, `hbs_debug`, `hbs_files`, `hbs_machine_store`, `hbs_transport`, `hbs_engine_client`, `hbs_cli`, `hbs_simhost`, `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32`, `hbs_cmd_calc`)의 제품 코드에서 없어지는 문을 쓰는 자리는 0이다. `raw`를 쓰는 자리는 밖에서 온 글(사용자·팩이 쓴 이름과 값, 고장 계획의 글)과 이름 붙은 한계의 글(`hbs_cli`가 엔진의 거부 주제를 싣는 자리)이다.
   - 남은 자리(제품 코드, 크레이트와 파일): `hbs_link` `command/process.rs`(`same` 둘), `hbs_runs` `load.rs`(하나)와 `reviewed_input.rs`(셋), `hbs_view_run` `panel.rs`, `person.rs`(하나씩), `hbs_workspace` `example.rs`(`same` 하나와 `String`을 `LocalizedText`로 바꾸는 `?` 하나), `new_project.rs`(하나). 제품 코드의 `translation: None`은 없다(fixture와 시험에만 있다).
   - 시험: `hbs_cli`의 `tests/language_sources/`. `the_one_text_doors_are_the_listed_places`가 모든 크레이트의 제품 코드에서 `::same(`, `LocalizedText::from`, `translation: None`을 세어 손 목록과 견준다. 암묵적인 `.into()`는 글에 타입이 없어 세지 못한다: UXR-L1이 두 `From`과 `same`을 빼고 작업 공간 전체를 컴파일해 찾았다(위 `example.rs`의 `?`).
+- **화면 쪽(꾸러미 UXR-L2, 구현함).**
+  - **원문 표지의 선언.** `language`에 `RawSource`(`Unnamed`, `Os`, `Device`, `Parser`, `Pack`, `Agent`, `Engine`)를 두었다. `word()`는 고정 어휘의 표지 낱말이다: `StatusWord`의 `RawText`(`원문` / `Raw text`), `OsRawText`(`운영체제 원문` / `OS raw text`), `DeviceRawText`(`장비 원문` / `Device raw text`), `ParserRawText`(`해석기 원문` / `Parser raw text`), `PackRawText`(`팩 원문` / `Pack raw text`), `AgentRawText`(`에이전트 원문` / `Agent raw text`), `EngineRawText`(`엔진 원문` / `Engine raw text`). `ux.md` 3절의 둘째 표에 같은 행이 있고 `tests/language/`의 표 대조가 둘을 견준다. `marked_in(language, text)`는 `{표지}: {글}`이고 `LocalizedText::raw_marked(source, text)`는 그 두 언어다. 글은 받은 그대로다. 화면과 명령줄의 표지는 모두 이 선언에서 읽는다: 글 리터럴에 표지를 다시 치지 않는다(`hbs_cli`의 `tests/language_sources/`의 `no_old_raw_marker_stands_in_product_code`가 화면 쪽과 `hbs_cli`, `hbs_files`, `hbs_engine_client`의 리터럴에서 `원문:`, `raw text:`를 찾고, 모든 크레이트에서 옛 꼴을 찾는다). `hbs_cli`의 `presentation::Raw`는 이 열거의 다른 이름이다.
+  - **남은 한 글 문.** 화면 쪽 제품 코드의 자리는 0이다(`hbs_runs` `load.rs`, `reviewed_input.rs`, `hbs_view_run` `panel.rs`, `person.rs`, `hbs_workspace` `example.rs`의 `same`과 `?`, `new_project.rs`). 남은 것은 이름 붙은 한계의 `hbs_link` `command/process.rs`(`same` 둘)과, 이 꾸러미 밖인 `hbs_assist`의 암묵 `.into()`(`From<String>`)다. 그래서 `same`과 두 `From`은 그대로 둔다. 화면 쪽 크레이트를 두 `From` 없이 컴파일해 암묵 자리가 없음을 보았다(`hbs_assist`에 기대는 `hbstudio`, `hbs_view_conversation`, `hbs_view_review`는 그렇게 컴파일할 수 없어 글로만 보았다). 시험의 손 목록 `DOORS`는 `hbs_link`의 한 줄이다.
+  - **진단의 모양.** 그대로다(9.2절의 「모양의 결정」).
+  - **크기의 글(ADR 0070 B.5, `ux.md` 13.2).** `byte_size(language, n) -> String`(모듈 `size_words`, 크레이트 뿌리에서 공개): 한국어 `{n}바이트`, 영어 `{n} bytes`, 1이면 `1 byte`. 홀로 쓴 `B`나 `KiB`로 줄이지 않는다. 화면 쪽이 보이는 크기(결과 이력의 크기와 고른 기록의 합, 찢긴 마지막 줄, 기록의 끝 LF 없는 줄, 작성 미리보기의 잘린 바이트, 변환 글의 UTF-8 자리)가 이것으로 짓는다. 시험: `src/size_words.rs`의 `a_size_is_its_bytes_in_each_language`.

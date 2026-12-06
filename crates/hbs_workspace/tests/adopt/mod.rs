@@ -207,7 +207,7 @@ fn project_inputs_report_the_shared_line_and_byte_limits_before_toml(cx: &mut Te
         for (text, hand) in shown {
             assert_eq!(text, hand);
             assert!(
-                !text.contains("운영체제 원문") && !text.contains("OS message"),
+                !text.contains("운영체제 원문") && !text.contains("OS raw text"),
                 "{text}"
             );
         }

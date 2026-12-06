@@ -129,29 +129,46 @@ fn the_settings_combo_box_draws_its_empty_list_in_the_window_language(cx: &mut T
     scratch.finish();
 }
 
-/// Catches a welcome action whose system folder window asks in Korean only.
+/// ACC-7.28 (`ux.md` 13.2, ADR 0070 B.5): the settings window names the chosen screen language
+/// by its own name, `English` or `한국어`, whatever the window's language (the candidates are
+/// the same words, which `hbs_view_settings`' unit test holds). Catches a name in the window's
+/// language (`영어`, `Korean`, as before UXR-L2).
+#[gpui::test]
+fn the_language_candidates_are_their_own_names_in_both_window_languages(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("lang-settings-names");
+    let mut h = launch(cx, &scratch);
+    h.main_window().draw();
+    h.main_window().key("ctrl-,");
+    h.settle();
+    for ((language, _), own) in super::LANGUAGES.into_iter().zip(["English", "한국어"]) {
+        set_language(&mut h, language);
+        let mut settings = h.settings_window();
+        settings.draw();
+        assert_painted(&mut settings, &[own], &["영어", "Korean"]);
+    }
+    drop(h);
+    scratch.finish();
+}
+
+/// ADR 0070 B.5, `ux.md` 13.2 (ACC-7.28): the system folder window of each welcome action and
+/// of the folder opening gets the short words of its confirm button in the window's language.
+/// Catches a window that asks in Korean only, with no words (`prompt: None`), or with a sentence
+/// that does not fit a button (`Choose a folder for the new example project`).
 #[gpui::test]
 fn the_welcome_folder_windows_ask_in_the_window_language(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("lang-welcome");
     let mut h = launch(cx, &scratch);
     h.main_window().draw();
     let welcome = h.read(|a, _| a.welcome_view()).expect("the welcome tab");
-    let asked = [
-        [
-            "Choose a folder for the new example project",
-            "Choose a folder for the bench settings file",
-        ],
-        [
-            "새 예제 프로젝트를 만들 폴더 선택",
-            "벤치 설정 파일을 만들 폴더 선택",
-        ],
-    ];
+    let asked = ["Select folder", "폴더 선택"];
     for (index, (language, _)) in super::LANGUAGES.into_iter().enumerate() {
         set_language(&mut h, language);
-        for (action, expected) in [WelcomeAction::OpenExample, WelcomeAction::SetUpBench]
-            .into_iter()
-            .zip(asked[index])
-        {
+        for action in [
+            WelcomeAction::OpenExample,
+            WelcomeAction::SetUpBench,
+            WelcomeAction::OpenFolder,
+        ] {
+            let expected = asked[index];
             welcome.update(&mut h.cx, |_, cx| cx.emit(action));
             h.settle();
             assert!(h.cx.did_prompt_for_paths(), "{action:?}");

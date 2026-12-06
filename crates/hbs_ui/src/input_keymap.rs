@@ -54,9 +54,9 @@ pub const EDIT_KEYS: [&str; 24] = [
 ];
 
 /// Why [`replace_key_bindings`] changed nothing (`hbs_ui.md`, contract change KEY-C 1). The
-/// texts are of a start that may fail before any window and before the settings are read, so
-/// they are in the default language, English (ADR 0037 A.2), as the kit's earlier `String`
-/// errors were.
+/// texts are a pair (`ux.md` 13.1): a start that fails before any window and before the settings
+/// are read says the English one (`ux.md` 13.2), a refusal while the app runs says the window's.
+/// The `detail` is gpui's own text and stays as given.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeymapReplaceError {
     /// An app binding without a context: the protection could not keep it out of a text field.
@@ -70,28 +70,36 @@ pub enum KeymapReplaceError {
 }
 
 impl KeymapReplaceError {
-    /// The text of the refusal (English, see the type).
-    pub fn text(&self) -> String {
+    /// The text of the refusal in `lang` (see the type).
+    pub fn text_in(&self, lang: crate::UiLanguage) -> String {
         match self {
-            Self::NoContext { keys } => {
-                format!("Every application key binding needs a context ({keys})")
-            }
-            Self::PassingNotUnderstood { key, detail } => {
-                format!("Passing key not understood ({key}): {detail}")
-            }
-            Self::PassingWithoutBinding { key } => {
-                format!("Passing key has no application binding of one keystroke ({key})")
-            }
-            Self::Protection { keys, detail } => {
-                format!("Input protection key not registered ({keys}): {detail}")
-            }
+            Self::NoContext { keys } => crate::ui_format!(
+                lang,
+                "Every application key binding needs a context ({keys})",
+                "앱의 키 묶음마다 문맥이 있어야 함({keys})"
+            ),
+            Self::PassingNotUnderstood { key, detail } => crate::ui_format!(
+                lang,
+                "Passing key not understood ({key}): {detail}",
+                "gpui가 읽지 못한 넘기는 키({key}): {detail}"
+            ),
+            Self::PassingWithoutBinding { key } => crate::ui_format!(
+                lang,
+                "Passing key has no application binding of one keystroke ({key})",
+                "넘기는 키가 한 번 누르는 앱 묶음의 키가 아님({key})"
+            ),
+            Self::Protection { keys, detail } => crate::ui_format!(
+                lang,
+                "Input protection key not registered ({keys}): {detail}",
+                "입력 보호 키를 등록하지 못함({keys}): {detail}"
+            ),
         }
     }
 }
 
 impl std::fmt::Display for KeymapReplaceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.text())
+        f.write_str(&self.text_in(crate::UiLanguage::English))
     }
 }
 

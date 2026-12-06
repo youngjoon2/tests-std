@@ -255,7 +255,7 @@ impl NewProject {
             {
                 return Err(hbs_schema::human_text!(
                     "Two versions of one type name: {} and {}",
-                    "같은 타입 이름의 두 판: {}와 {}",
+                    "같은 타입 이름의 두 판: {}, {}",
                     other,
                     role.kind
                 ));
@@ -419,8 +419,12 @@ impl NewProject {
         refuse(&profile_file, &decoded.diagnostics)?;
         let decoded = hbs_bench::decode_sim_model(&tree("sim", model)?, registry.units());
         refuse("sim", &decoded.diagnostics)?;
-        let document = hbs_text::TextDocument::parse(test.as_bytes())
-            .map_err(|_| LocalizedText::same(format!("{NEW_PROJECT_TEST_FILE} · UTF-8")))?;
+        let document = hbs_text::TextDocument::parse(test.as_bytes()).map_err(|_| {
+            hbs_schema::human_text!(
+                "{NEW_PROJECT_TEST_FILE} · Not UTF-8",
+                "{NEW_PROJECT_TEST_FILE} · UTF-8이 아님"
+            )
+        })?;
         refuse(
             NEW_PROJECT_TEST_FILE,
             &hbs_script::parse(&document).diagnostics,

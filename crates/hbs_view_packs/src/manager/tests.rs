@@ -1,6 +1,7 @@
 use super::*;
 use gpui::{Focusable, TestAppContext};
 use hbs_station::PackPin;
+const KOREAN: hbs_ui::UiLanguage = hbs_ui::UiLanguage::Korean;
 const FOLDER: &str = "C:/example/project/packs/example";
 fn report() -> PackReport {
     PackReport {
@@ -158,7 +159,8 @@ fn each_browse_opens_the_system_path_window_and_fills_its_field(cx: &mut TestApp
     w.run_until_parked();
     assert_eq!(value(&panel, w, folder_of), ZIP);
     assert_eq!(
-        w.update(|_, cx| panel.read(cx).message.clone()).as_deref(),
+        w.update(|_, cx| panel.read(cx).message_in(KOREAN).map(str::to_owned))
+            .as_deref(),
         Some(".zip 파일이 아님 · C:/example/notes.txt")
     );
 }
@@ -178,19 +180,19 @@ fn the_stated_digest_goes_with_the_request_and_a_zip_needs_one(cx: &mut TestAppC
     assert_eq!(reasons[0].as_deref(), Some(none), "[Inspect folder]");
     assert_eq!(reasons[1].as_deref(), Some(none), "[Install this version]");
     type_in(&panel, w, expected_of, "sha256:CCCC");
-    let refused = w.update(|_, cx| panel.read(cx).action(Op::Inspect, cx).unwrap_err());
+    let refused = w.update(|_, cx| panel.read(cx).action(Op::Inspect, KOREAN, cx).unwrap_err());
     assert_eq!(
         refused,
         "기대 다이제스트가 sha256:와 소문자 16진 64자리가 아님"
     );
     type_in(&panel, w, expected_of, &digest);
-    let asked = w.update(|_, cx| panel.read(cx).action(Op::Inspect, cx).unwrap());
+    let asked = w.update(|_, cx| panel.read(cx).action(Op::Inspect, KOREAN, cx).unwrap());
     assert_eq!(asked.expected_digest.as_deref(), Some(digest.as_str()));
     assert_eq!(asked.folder, ZIP);
     // A folder takes no digest, or one.
     type_in(&panel, w, expected_of, "");
     type_in(&panel, w, folder_of, FOLDER);
-    let asked = w.update(|_, cx| panel.read(cx).action(Op::Inspect, cx).unwrap());
+    let asked = w.update(|_, cx| panel.read(cx).action(Op::Inspect, KOREAN, cx).unwrap());
     assert_eq!(asked.expected_digest, None);
 }
 
@@ -222,8 +224,9 @@ fn a_matched_digest_and_its_meaning_are_in_the_confirmation(cx: &mut TestAppCont
             p.show_report(inspected.clone(), cx);
             p.request(Op::Install, cx);
             let prompt = p.confirmation.clone().unwrap();
-            assert!(prompt.text.contains(&matched), "{}", prompt.text);
-            assert!(prompt.text.contains(meaning), "{}", prompt.text);
+            let text = prompt.text_in(KOREAN);
+            assert!(text.contains(&matched), "{text}");
+            assert!(text.contains(meaning), "{text}");
             assert_eq!(
                 prompt.action.expected_digest.as_deref(),
                 Some(digest.as_str())
@@ -329,7 +332,7 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
     w.run_until_parked();
     w.update(|w, cx| {
         panel.update(cx, |p, cx| {
-            assert!(p.action(Op::Enable, cx).is_err());
+            assert!(p.action(Op::Enable, KOREAN, cx).is_err());
             p.show_report(report(), cx);
             p.controls
                 .as_ref()
@@ -337,7 +340,7 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
                 .id
                 .update(cx, |v, cx| v.set_value("Example", w, cx))
                 .unwrap();
-            assert!(p.action(Op::Enable, cx).is_err());
+            assert!(p.action(Op::Enable, KOREAN, cx).is_err());
             p.controls
                 .as_ref()
                 .unwrap()
@@ -357,13 +360,13 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
                 "runtime.exe",
                 "인자 1 · entry.py",
                 "인자 2 · with space",
-                "해시 범위 · listed notes.bin · sha256:bbbbbbbb",
+                "다이제스트 범위 · listed notes.bin · sha256:bbbbbbbb",
                 "loopback",
                 "선언됨",
-                "해시 범위 밖",
+                "다이제스트 범위 밖",
                 "샌드박스 없음",
             ] {
-                assert!(first.text.contains(literal), "{literal}");
+                assert!(first.text_in(KOREAN).contains(literal), "{literal}");
             }
             assert_eq!(first.action.expected, Some(report().pin));
             p.resolve_confirmation(&first, false, cx);
@@ -383,9 +386,9 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
             let mut conflict = report();
             conflict.conflict = Some(Known::Known(PackConflict::Conflict));
             p.show_report(conflict, cx);
-            assert!(p.action(Op::Enable, cx).is_err());
-            assert!(p.action(Op::Install, cx).is_ok());
-            assert!(p.action(Op::Disable, cx).is_ok());
+            assert!(p.action(Op::Enable, KOREAN, cx).is_err());
+            assert!(p.action(Op::Install, KOREAN, cx).is_ok());
+            assert!(p.action(Op::Disable, KOREAN, cx).is_ok());
         })
     });
 }
@@ -393,20 +396,17 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
 /// Catches the pack manager's grant problem worded in Korean whatever the window's language
 /// (S7-LANG4, ACC-7.5): a registry whose machine store cannot be read (here its root is not
 /// absolute) gives the panel the store's error, and the message reads in the panel's
-/// language, the store's own words included.
+/// language, the store's own words included. A language change then words it again at once
+/// (review I9): catches the line kept in the language of the registry's event.
 #[gpui::test]
 fn the_grant_problem_is_worded_in_the_window_language(cx: &mut TestAppContext) {
     use hbs_workspace::{Documents, PackPlaceInputs, Project, ScanLimits, StoreRoot};
     let product = hbs_testkit::scratch_dir("packs-grant-problem");
+    const ENGLISH_GRANT: &str = "Cannot read the grant · Path is not absolute · relative-station";
+    const KOREAN_GRANT: &str = "허용 기록을 읽지 못함 · 절대 경로가 아님 · relative-station";
     for (lang, expected) in [
-        (
-            hbs_ui::UiLanguage::English,
-            "Cannot read the grant · Path is not absolute · relative-station",
-        ),
-        (
-            hbs_ui::UiLanguage::Korean,
-            "허용 기록을 읽지 못함 · 절대 경로가 아님 · relative-station",
-        ),
+        (hbs_ui::UiLanguage::English, ENGLISH_GRANT),
+        (hbs_ui::UiLanguage::Korean, KOREAN_GRANT),
     ] {
         let documents = cx.new(Documents::new);
         let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
@@ -422,48 +422,89 @@ fn the_grant_problem_is_worded_in_the_window_language(cx: &mut TestAppContext) {
             p
         });
         w.run_until_parked();
-        let message = w.update(|_, cx| panel.read(cx).message.clone());
+        let message = w.update(|_, cx| panel.read(cx).message_in(lang).map(str::to_owned));
         assert_eq!(message.as_deref(), Some(expected), "{lang:?}");
+        // Review I9: a language change words it again at once, before any registry event.
+        let (other, words) = match lang {
+            hbs_ui::UiLanguage::English => (KOREAN, KOREAN_GRANT),
+            hbs_ui::UiLanguage::Korean => (hbs_ui::UiLanguage::English, ENGLISH_GRANT),
+        };
+        let look = w.update(|_, cx| panel.read(cx).look.clone());
+        w.update(|_, cx| look.update(cx, |a, cx| a.set_language(other, cx)));
+        w.run_until_parked();
+        assert!(painted(w, words), "{words}");
+        assert!(!painted(w, expected), "{expected}");
     }
     std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
 }
-/// The board's follow-up: the line of a trust record that cannot be read follows a language
-/// change at once, not at the next registry event; a later message is not replaced by it.
+/// Whether `words` were painted in the last frame of `w`, after drawing it.
+fn painted(w: &mut gpui::VisualTestContext, words: &str) -> bool {
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let selector: &'static str = Box::leak(hbs_ui::text_selector(words).into_boxed_str());
+    w.debug_bounds(selector).is_some()
+}
+
+/// Review I9 (ACC-7.25): the message line of an event follows a language change at once and no
+/// line of the language before stays, painted or held: a refusal of the fields, a path the
+/// system window chose that is not a zip, and the grant problem of the registry (the last
+/// through the registry's own event, in both directions). The open confirmation has its title
+/// and details in both languages. Catches the manager keeping the message string of the event's
+/// language again (`message: Option<SharedString>`), and a confirmation with one language in
+/// both halves.
 #[gpui::test]
-fn the_unreadable_trust_record_line_follows_the_language_at_once(cx: &mut TestAppContext) {
-    let (panel, w) = cx.add_window_view(|w, cx| {
-        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
-        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
-        PacksPanel::new(look, 0, cx)
-    });
-    let problem = hbs_workspace::StoreError::RootNotAbsolute {
-        path: "example-store".into(),
+fn the_message_line_and_the_confirmation_follow_a_language_change(cx: &mut TestAppContext) {
+    const ENGLISH: hbs_ui::UiLanguage = hbs_ui::UiLanguage::English;
+    let (panel, w) = panel_in(cx);
+    let look = w.update(|_, cx| panel.read(cx).look.clone());
+    let set = |w: &mut gpui::VisualTestContext, lang| {
+        w.update(|_, cx| look.update(cx, |a, cx| a.set_language(lang, cx)));
+        w.run_until_parked();
     };
-    let line = |lang| crate::trust_line(lang, &problem);
+    let shown = |w: &mut gpui::VisualTestContext, lang| {
+        w.update(|_, cx| panel.read(cx).message_in(lang).map(str::to_owned))
+    };
+    // A refusal of the fields: nothing typed, so no absolute folder.
+    w.update(|_, cx| panel.update(cx, |p, cx| p.request(Op::Install, cx)));
+    let [english, korean] = [ENGLISH, KOREAN]
+        .map(|lang| w.update(|_, cx| panel.read(cx).action(Op::Install, lang, cx).unwrap_err()));
+    assert_ne!(english, korean);
+    assert_eq!(shown(w, KOREAN).as_deref(), Some(korean.as_str()));
+    assert!(painted(w, &korean) && !painted(w, &english));
+    set(w, ENGLISH);
+    assert!(painted(w, &english), "{english}");
+    assert!(!painted(w, &korean), "{korean}");
+    // A file that is not a zip from [Browse zip…], said in English, then in Korean.
+    w.update(|w, cx| panel.update(cx, |p, cx| p.browse(Browse::Archive, w, cx)));
+    w.simulate_path_prompt_response(|_| Some(vec!["C:/example/notes.txt".into()]));
+    w.run_until_parked();
+    let english = "Not a .zip file · C:/example/notes.txt";
+    let korean = ".zip 파일이 아님 · C:/example/notes.txt";
+    assert!(painted(w, english) && !painted(w, korean));
+    set(w, KOREAN);
+    assert!(painted(w, korean), "{korean}");
+    assert!(!painted(w, english), "{english}");
+    assert_eq!(shown(w, ENGLISH).as_deref(), Some(english));
+    // The confirmation of an install: both halves, each in its own language.
+    type_in(&panel, w, folder_of, FOLDER);
+    let mut inspected = report();
+    inspected.place = Known::Known(ReportPlace::Input);
+    inspected.state = Known::Known(ReportState::NotEnabled);
+    inspected.grant = None;
     w.update(|_, cx| {
-        panel.update(cx, |p, _| {
-            p.trust_shown = Some(problem.clone());
-            p.message = Some(line(hbs_ui::UiLanguage::Korean));
+        panel.update(cx, |p, cx| {
+            p.show_report(inspected, cx);
+            p.request(Op::Install, cx);
+            let prompt = p.confirmation.clone().unwrap();
+            for lang in [ENGLISH, KOREAN] {
+                let title = operations(lang)[1].2;
+                assert_eq!(prompt.title_in(lang).as_ref(), title, "{lang:?}");
+                let sandbox = hbs_schema::language::StatusWord::NoSandbox.label_with(lang.labels());
+                assert!(prompt.text_in(lang).contains(sandbox), "{lang:?}");
+            }
+            assert_ne!(prompt.title_in(ENGLISH), prompt.title_in(KOREAN));
+            assert_ne!(prompt.text_in(ENGLISH), prompt.text_in(KOREAN));
         })
     });
-    let look = w.update(|_, cx| panel.read(cx).look.clone());
-    w.update(|_, cx| look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx)));
-    w.run_until_parked();
-    assert_eq!(
-        w.update(|_, cx| panel.read(cx).message.clone()),
-        Some(line(hbs_ui::UiLanguage::English))
-    );
-    assert_ne!(
-        line(hbs_ui::UiLanguage::English),
-        line(hbs_ui::UiLanguage::Korean)
-    );
-    w.update(|_, cx| panel.update(cx, |p, _| p.message = Some("later message".into())));
-    w.update(|_, cx| look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx)));
-    w.run_until_parked();
-    assert_eq!(
-        w.update(|_, cx| panel.read(cx).message.clone()),
-        Some("later message".into())
-    );
 }
 
 /// FR-UXB-23 (1), FR-ALL-21: every operation that is off says its own reason beside its
@@ -561,7 +602,15 @@ fn the_confirmation_of_a_pack_of_many_files_is_bounded_and_says_no_sandbox_first
     });
     w.run_until_parked();
     w.update(|_, cx| panel.update(cx, |p, cx| p.request(Op::Enable, cx)));
-    let text = w.update(|_, cx| panel.read(cx).confirmation.clone().unwrap().text);
+    let text = w.update(|_, cx| {
+        panel
+            .read(cx)
+            .confirmation
+            .clone()
+            .unwrap()
+            .text_in(KOREAN)
+            .clone()
+    });
     let lines: Vec<&str> = text.lines().collect();
     assert!(lines.len() <= CONFIRM_LINES_MAX, "{}", lines.len());
     assert_eq!(lines[3], "샌드박스 없음", "{lines:?}");
@@ -571,9 +620,9 @@ fn the_confirmation_of_a_pack_of_many_files_is_bounded_and_says_no_sandbox_first
         "통신 수단 · example · loopback",
         "라이선스 · MIT",
         "인터프리터 · C:/example/runtime.exe",
-        "해시 범위 밖 · 인터프리터",
-        "해시 범위 · file00.bin",
-        "해시 범위 · 외 32개 파일(상세 목록에 있음)",
+        "다이제스트 범위 밖 · 인터프리터",
+        "다이제스트 범위 · file00.bin",
+        "다이제스트 범위 · 외 32개 파일(상세 목록에 있음)",
     ] {
         assert!(text.contains(literal), "{literal}: {text}");
     }
@@ -1294,7 +1343,7 @@ fn off_reason(
     });
     w.run_until_parked();
     type_in(panel, w, id_of, s.id);
-    w.update(|_, cx| panel.read(cx).action(s.op, cx).unwrap_err())
+    w.update(|_, cx| panel.read(cx).action(s.op, lang, cx).unwrap_err())
 }
 
 fn id_of(c: &Controls) -> &Entity<TextInput> {
@@ -1381,7 +1430,7 @@ fn an_off_reason_with_nothing_to_do_next_has_no_step(cx: &mut TestAppContext) {
     w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(unread, cx)));
     w.run_until_parked();
     assert_eq!(
-        w.update(|_, cx| panel.read(cx).action(Op::Enable, cx).unwrap_err()),
+        w.update(|_, cx| panel.read(cx).action(Op::Enable, KOREAN, cx).unwrap_err()),
         place
     );
 }

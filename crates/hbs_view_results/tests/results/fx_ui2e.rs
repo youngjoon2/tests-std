@@ -135,7 +135,7 @@ fn every_end_and_every_let_source_reads_in_both_languages(cx: &mut TestAppContex
         "Port lost",
         "Idle limit expired",
         "Pause limit expired",
-        "Safe plan not stored",
+        "Safety plan not stored",
         "Suspend",
         "Identity mismatch",
         "Run error",
@@ -393,7 +393,7 @@ fn deleting_marked_records_with_the_open_one_deletes_and_closes_it(cx: &mut Test
     let detail = prompt.spec.detail().unwrap_or_default().to_owned();
     assert!(
         detail.starts_with("선택 당시 ")
-            && detail.ends_with(" B · 결과 보기가 연 기록도 지우고 닫음"),
+            && detail.ends_with("바이트 · 결과 보기가 연 기록도 지우고 닫음"),
         "{detail}"
     );
     let taken = v.update(|_, cx| view.update(cx, |r, cx| r.removal_answer(&prompt.id, 1, cx)));

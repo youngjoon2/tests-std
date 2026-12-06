@@ -57,7 +57,7 @@ pub struct PersonWait {
     pub answering: Option<PersonReply>,
 }
 impl PersonWait {
-    /// The answers the person gives this line: `예` and `아니오` to an `ask`, `확인` to an
+    /// The answers the person gives this line: `예` and `아니요` to an `ask`, `확인` to an
     /// `operator`. None to a line this version does not know: no answer is guessed for it.
     pub fn answers(&self) -> &'static [PersonReply] {
         match self.asked.line {
@@ -425,7 +425,7 @@ impl RunOutcome {
                         path,
                     } => format!(
                         "{} · {} · {expected} / {actual}",
-                        lang.label("Input digest mismatch", "입력 해시 불일치"),
+                        lang.label("Input digest mismatch", "입력 다이제스트 불일치"),
                         path.as_deref()
                             .map_or_else(String::new, |p| places.path(Path::new(p)))
                     ),
@@ -433,11 +433,10 @@ impl RunOutcome {
                         "{} · {run}",
                         lang.label("Run in progress", "실행 중인 테스트가 있음")
                     ),
-                    Usage { detail } | Load { detail, .. } => format!(
-                        "{} · {}",
-                        lang.label("Engine detail", "엔진 세부 원문"),
-                        places.engine(detail)
-                    ),
+                    Usage { detail } | Load { detail, .. } => {
+                        hbs_schema::language::RawSource::Engine
+                            .marked_in(lang, &places.engine(detail))
+                    }
                     Unrecognized { kind, .. } => {
                         format!("{} {kind}", W::ValueUnknownToThisVersion.text(lang))
                     }
@@ -456,9 +455,9 @@ impl RunOutcome {
                 };
                 match engine {
                     Some(text) => format!(
-                        "{why} · {} · {}",
-                        lang.label("Engine text", "엔진 원문"),
-                        places.engine(text)
+                        "{why} · {}",
+                        hbs_schema::language::RawSource::Engine
+                            .marked_in(lang, &places.engine(text))
                     ),
                     None => why,
                 }

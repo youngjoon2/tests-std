@@ -209,7 +209,7 @@ impl Rows {
             info,
             lang.label(
                 "Device declarations and wiring from the saved bench file.",
-                "저장된 벤치 파일의 장치와 배선입니다.",
+                "저장된 벤치 파일의 장치와 배선이다.",
             )
             .into(),
         );
@@ -456,7 +456,7 @@ impl Rows {
                 connection,
                 hbs_ui::ui_format!(
                     lang,
-                    "Endpoint · {} · Age unknown",
+                    "Connection point · {} · Age unknown",
                     "접속점 · {} · 나이 알 수 없음",
                     super::evidence::provenance(
                         lang,

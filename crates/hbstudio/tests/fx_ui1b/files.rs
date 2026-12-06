@@ -42,7 +42,7 @@ fn a_test_name_in_other_letter_case_is_told(cx: &mut TestAppContext) {
     assert_eq!(
         last,
         format!(
-            "{}: 테스트 파일이 아님: 확장자 .CSV는 소문자 .hbt나 .csv가 아님",
+            "{}: 테스트 파일이 아님: 소문자 .hbt나 .csv가 아닌 확장자 .CSV",
             path.display()
         )
     );

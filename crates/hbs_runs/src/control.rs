@@ -474,7 +474,7 @@ impl Runs {
         .detach();
         Ok(())
     }
-    /// FX-ASK2: the run's person answers the person line asked now: `예` or `아니오` to an `ask`,
+    /// FX-ASK2: the run's person answers the person line asked now: `예` or `아니요` to an `ask`,
     /// `확인` to an `operator` (the answers [`PersonWait::answers`] gives). The view supplies the
     /// asking's token it drew: a delayed press never answers a newer asking. One answer at a
     /// time; the asking goes when the engine says it ended. Only a person answers: no AI or

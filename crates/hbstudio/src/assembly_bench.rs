@@ -2,6 +2,7 @@
 use super::{Assembly, finder::FinderKind, folder_root};
 use crate::NoticeLevel;
 use gpui::{AppContext, Context, Entity, SharedString, Subscription};
+use hbs_schema::language::LocalizedText;
 use hbs_shell::{BenchCloseRequest, FinderEvent, FinderId, FinderItem, FinderSpec, OneLine, Shell};
 use hbs_station::{BenchFiles, BenchRequest, DiscoveryQuery, SessionState, Station, StationEvent};
 use hbs_ui::modal::Modal;
@@ -15,6 +16,11 @@ use std::{path::Path, sync::Arc};
 const DISCOVERY_FINDER: &str = "hbstudio.bench.discover-pick";
 /// Words made in the window's language when they are shown.
 type Wording = Box<dyn Fn(hbs_ui::UiLanguage) -> String>;
+/// `text` in both languages, made in each.
+fn both(text: impl Fn(hbs_ui::UiLanguage) -> String) -> LocalizedText {
+    let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(text);
+    LocalizedText { english, korean }
+}
 #[derive(Clone)]
 pub(super) enum PathPurpose {
     OpenFile,
@@ -219,8 +225,9 @@ impl Assembly {
                             cx,
                         );
                     } else {
-                        let lang = crate::text::model_language(this.parts.look().language);
-                        this.finish_bench_close(Err(e.message_in(lang)), cx);
+                        let reason = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                            .map(|lang| e.message_in(crate::text::model_language(lang)));
+                        this.finish_bench_close(Err(reason), cx);
                     }
                 }
             }),
@@ -1070,23 +1077,39 @@ impl Assembly {
             self.error_notice(NoticeLevel::Error, &e, cx);
         }
     }
-    fn finish_bench_close(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
+    /// The end of a bench close: `Err` holds why a safe end was not confirmed, in English and
+    /// in Korean. The shell gets the window's half; the notice keeps both, so it follows a
+    /// language change (review I9).
+    fn finish_bench_close(&mut self, result: Result<(), [String; 2]>, cx: &mut Context<Self>) {
         let Some(q) = self.bench.close.take() else {
             return;
         };
-        let result = match result {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                let Some(line) = OneLine::new(crate::status::one_line(&e)) else {
+        let lang = self.parts.look().language;
+        let (shown, failure) = match result {
+            Ok(()) => (Ok(()), None),
+            Err([english, korean]) => {
+                let shown = crate::status::one_line(lang.select(&english, &korean));
+                let Some(line) = OneLine::new(shown) else {
                     return;
                 };
-                Err(line)
+                (Err(line), Some([english, korean]))
             }
         };
-        if let Some(Err(e)) = self.in_main_window(cx, |shell, w, cx| {
-            shell.update(cx, |s, cx| s.finish_bench_close(&q, result, w, cx))
+        match self.in_main_window(cx, |shell, w, cx| {
+            shell.update(cx, |s, cx| s.finish_bench_close(&q, shown, w, cx))
         }) {
-            self.error_notice(NoticeLevel::Error, &e, cx);
+            Some(Err(e)) => self.error_notice(NoticeLevel::Error, &e, cx),
+            // The shell ended the close as `SafetyUnconfirmed`: the notice says why, here.
+            Some(Ok(true)) => {
+                if let Some([english, korean]) = failure {
+                    self.translated_notice(
+                        NoticeLevel::Error,
+                        |lang| crate::status::one_line(lang.select(&english, &korean)),
+                        cx,
+                    );
+                }
+            }
+            Some(Ok(false)) | None => {}
         }
     }
     pub(super) fn publish_bench_status(&mut self, cx: &mut Context<Self>) {
@@ -1156,17 +1179,17 @@ impl Assembly {
         let station = self.models.station.clone();
         let id = hbs_shell::DialogId::new("hbstudio.bench.approval")?;
         let bundle = (purpose == ApprovalPurpose::Permit).then(|| self.current_test_bundle(cx));
+        // Why it did not open, in both languages: the notice keeps both (review I9).
         let result = self.in_main_window(cx, |shell, w, cx| {
-            let lang = look.read(cx).snapshot().language;
             let view = ApprovalDialog::open(station, purpose, look, w, cx)?;
             if let Some(offer) = bundle {
-                let offer = offer.map_err(|reason| reason(lang));
+                let offer = offer.map_err(both);
                 view.update(cx, |d, cx| d.offer_test_bundle(offer, cx));
             }
             shell
                 .update(cx, |s, cx| s.open_dialog(id.clone(), view.clone(), w, cx))
-                .map_err(|e| e.text_in(lang))?;
-            Ok::<_, String>(view)
+                .map_err(|e| both(|lang| e.text_in(lang)))?;
+            Ok::<_, LocalizedText>(view)
         });
         match result {
             Some(Ok(view)) => {
@@ -1184,7 +1207,11 @@ impl Assembly {
                 Some(view)
             }
             Some(Err(e)) => {
-                self.notice(NoticeLevel::Warning, e, cx);
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| e.text(crate::text::model_language(lang)).to_owned(),
+                    cx,
+                );
                 None
             }
             None => None,
@@ -1306,9 +1333,10 @@ impl Assembly {
         };
         let station = self.models.station.clone();
         let context = self.models.context.clone();
+        // Why it did not open, in both languages: the notice keeps both (review I9).
         let result = self.in_main_window(cx, |shell, w, cx| {
-            let lang = look.read(cx).snapshot().language;
-            let spec = ConnectionReview::spec().map_err(|e| e.text_in(lang).to_owned())?;
+            let spec =
+                ConnectionReview::spec().map_err(|e| both(|lang| e.text_in(lang).to_owned()))?;
             let view = cx
                 .new(|cx| ConnectionReview::new(station, context, files, report, look.clone(), cx));
             let modal = cx.new(|cx| Modal::new(spec, look, w, cx).with_content(view.clone()));
@@ -1316,12 +1344,16 @@ impl Assembly {
                 .update(cx, |s, cx| {
                     s.open_prompt_modal("hbstudio.bench.connect", modal, w, cx)
                 })
-                .map_err(|e| e.text_in(lang))?;
-            Ok::<_, String>(view)
+                .map_err(|e| both(|lang| e.text_in(lang)))?;
+            Ok::<_, LocalizedText>(view)
         });
         match result {
             Some(Ok(v)) => self.bench.review = Some(v),
-            Some(Err(e)) => self.notice(NoticeLevel::Warning, e, cx),
+            Some(Err(e)) => self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| e.text(crate::text::model_language(lang)).to_owned(),
+                cx,
+            ),
             None => (),
         }
         // An AI operation's `bench_connect` waits while the review is open (C3), and ends when
@@ -1350,7 +1382,7 @@ impl Assembly {
     fn path_warning(&mut self, purpose: PathPurpose, cx: &mut Context<Self>) {
         let spec = hbs_ui::modal::ModalSpec::bilingual(
     ["System path dialog".into(),"시스템 경로 창".into()],
-    ["The make-safe shortcut (Ctrl+Shift+F12) is unavailable while the system path dialog is open.".into(),"시스템 경로 창이 열린 동안에는 안전 상태로 키(Ctrl+Shift+F12)를 쓸 수 없습니다.".into()],None,
+    ["The make-safe shortcut (Ctrl+Shift+F12) is unavailable while the system path dialog is open.".into(),"시스템 경로 창이 열린 동안에는 안전 상태로 키(Ctrl+Shift+F12)를 쓸 수 없다.".into()],None,
     vec![["Cancel".into(),"취소".into()],["Open path dialog".into(),"경로 창 열기".into()]],0,0,);
         let opened = match spec {
             Ok(spec) => match self.in_main_window(cx, |shell, w, cx| {
@@ -1430,7 +1462,11 @@ impl Assembly {
             return true;
         };
         if let Err(e) = review.update(cx, |v, cx| v.answer(choice, cx)) {
-            self.notice(NoticeLevel::Warning, e, cx);
+            self.translated_notice(
+                NoticeLevel::Warning,
+                |lang| e.text(crate::text::model_language(lang)).to_owned(),
+                cx,
+            );
         }
         // An AI operation's `bench_connect` waits for this review (C3): its end is now.
         self.operate_station(cx);
@@ -1531,7 +1567,7 @@ impl Assembly {
             ],
             [
                 "An earlier session left these channels in this PC's energization ledger. Make safe sends each bench's saved safety plan through the engine without connecting the bench, as hbs safe --bench does.".into(),
-                "앞 세션이 이 PC의 통전 기록부에 남긴 채널입니다. [안전 상태로]는 벤치를 연결하지 않고 엔진으로 벤치마다 저장된 안전 계획을 보냅니다(hbs safe --bench와 같음).".into(),
+                "앞 세션이 이 PC의 통전 기록부에 남긴 채널이다. [안전 상태로]는 벤치를 연결하지 않고 엔진으로 벤치마다 저장된 안전 계획을 보낸다(hbs safe --bench와 같음).".into(),
             ],
             Some([english.clone().into(), korean.clone().into()]),
             vec![
@@ -1850,7 +1886,8 @@ fn bench_file(state: &hbs_workspace::ProjectState, name: &str) -> Result<Arc<Pat
                 .map(|p| p.display().to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            hbs_schema::human_text!("{n} files {file}: {paths}", "{file} 파일 {n}개: {paths}")
+            let noun = hbs_ui::english_noun(n, "file", "files");
+            hbs_schema::human_text!("{n} {noun} {file}: {paths}", "{file} 파일 {n}개: {paths}")
         }
     };
     Err([why.english, why.korean])

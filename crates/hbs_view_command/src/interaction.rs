@@ -3,6 +3,7 @@ use gpui::{
     AnyElement, AppContext, Context, Entity, FocusHandle, SharedString, Subscription, Window, div,
     prelude::*,
 };
+use hbs_schema::language::LocalizedText;
 use hbs_text::Patch;
 use hbs_ui::{Button, InputTextStyle, TextInput, TextInputEvent, UiStyle, focus_handle};
 use hbs_workspace::{EditMerge, Freshness, freshness};
@@ -28,9 +29,8 @@ impl CommandView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), CommandError> {
-        let lang = self.language;
         let Some(field) = self.frame.fields.get(index) else {
-            return self.refuse(lang.label("argument field missing", "인자 칸이 없음"), cx);
+            return self.refuse("argument field missing", "인자 칸이 없음", cx);
         };
         if field.text.as_ref() == text
             && field.preview.is_some()
@@ -41,13 +41,15 @@ impl CommandView {
         }
         if let Some(input) = self.input(index) {
             if input.read(cx).composition().is_some() {
-                return self.refuse(lang.label("composing input", "입력 조합 중"), cx);
+                return self.refuse("composing input", "입력 조합 중", cx);
             }
             if input.read(cx).value() != text
                 && let Err(error) = input.update(cx, |input, cx| input.set_value(text, window, cx))
             {
                 // The kit emits Rejected; its subscription supplies the single notice.
-                return Err(CommandError::Unavailable(error.message_in(lang).into()));
+                return Err(CommandError::Unavailable(crate::said(|lang| {
+                    error.message_in(lang)
+                })));
             }
         }
         self.patches.remove(&index);
@@ -148,14 +150,12 @@ impl CommandView {
             .input(index)
             .is_some_and(|input| input.read(cx).composition().is_some())
         {
-            return self.refuse(lang.label("composing input", "입력 조합 중"), cx);
+            return self.refuse("composing input", "입력 조합 중", cx);
         }
         let Some(answer) = self.answer.clone() else {
             return self.refuse(
-                lang.label(
-                    "current text analysis required",
-                    "현재 텍스트 분석이 필요함",
-                ),
+                "current text analysis required",
+                "현재 텍스트 분석이 필요함",
                 cx,
             );
         };
@@ -176,25 +176,45 @@ impl CommandView {
                 && self.expected == Some((answer.request, answer.key, answer.line));
         if !current {
             return self.refuse(
-                lang.label(
-                    "current text analysis required",
-                    "현재 텍스트 분석이 필요함",
-                ),
+                "current text analysis required",
+                "현재 텍스트 분석이 필요함",
                 cx,
             );
         }
         if self.busy || !self.pending.is_empty() {
-            return self.refuse(lang.label("preparing preview", "미리보기 준비 중"), cx);
+            return self.refuse("preparing preview", "미리보기 준비 중", cx);
         }
         let Some(field) = self.frame.fields.get(index) else {
-            return self.refuse(lang.label("argument field missing", "인자 칸이 없음"), cx);
+            return self.refuse("argument field missing", "인자 칸이 없음", cx);
         };
-        if let FieldState::Refused(reason) = &field.state {
-            let reason = reason.clone();
-            return self.refuse(&reason, cx);
+        if let FieldState::Refused(_) = &field.state
+            && let Some(snapshot) = self
+                .services
+                .documents()
+                .read(cx)
+                .snapshot(answer.key.document)
+        {
+            // The field's reason in both languages, as its row says it in each (review I9).
+            let [english, korean] =
+                [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+                    let mut probe = field.clone();
+                    let text = probe.text.clone();
+                    crate::editing::preview(
+                        lang,
+                        &mut probe,
+                        &text,
+                        &snapshot.text,
+                        answer.line,
+                        &answer.units,
+                    )
+                    .err()
+                });
+            if let (Some(english), Some(korean)) = (english, korean) {
+                return self.refuse_with(LocalizedText { english, korean }, cx);
+            }
         }
         let Some(patches) = self.patches.get(&index).cloned() else {
-            return self.refuse(lang.label("no preview", "미리보기 없음"), cx);
+            return self.refuse("no preview", "미리보기 없음", cx);
         };
         match self.services.documents().update(cx, |documents, cx| {
             documents.edit(
@@ -208,7 +228,7 @@ impl CommandView {
             Ok(_) => {
                 self.patches.clear();
                 self.frame.state = hbs_workspace::DerivedState::Stale;
-                self.frame.message = Some(
+                self.say(
                     hbs_schema::language::StatusWord::Stale
                         .label_with(lang.labels())
                         .into(),
@@ -216,13 +236,15 @@ impl CommandView {
                 cx.notify();
                 Ok(())
             }
-            Err(error) => self.refuse(
-                &hbs_ui::ui_format!(
-                    lang,
-                    "Document edit · {}",
-                    "문서 편집 · {}",
-                    hbs_workspace::edit_failure_text_in(&error, crate::model_language(lang))
-                ),
+            Err(error) => self.refuse_with(
+                crate::said(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Document edit · {}",
+                        "문서 편집 · {}",
+                        hbs_workspace::edit_failure_text_in(&error, crate::model_language(lang))
+                    )
+                }),
                 cx,
             ),
         }
@@ -456,11 +478,17 @@ impl CommandView {
                                     let _ = view.apply_field(field, window, cx);
                                 }
                                 TextInputEvent::Rejected(error) => {
-                                    let reason = error.message_in(view.language);
-                                    view.notice(CommandError::Unavailable(reason.into()), cx)
+                                    let reason = crate::said(|lang| error.message_in(lang));
+                                    view.notice(CommandError::Unavailable(reason), cx)
                                 }
+                                // The kit gives these words in one language, the window's
+                                // of the moment, and again after a change of it (review I9:
+                                // left one-language, the kit's `TextInputEvent` is outside
+                                // this package).
                                 TextInputEvent::RenderFailed(error) => {
-                                    view.notice(CommandError::Unavailable(error.clone()), cx)
+                                    let words = error.to_string();
+                                    let reason = LocalizedText::render(|_| words.clone());
+                                    view.notice(CommandError::Unavailable(reason), cx)
                                 }
                                 TextInputEvent::Cancelled => {}
                             }

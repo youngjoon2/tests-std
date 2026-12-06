@@ -492,7 +492,7 @@ impl Shell {
    |---|---|---|
    | 제목 | `저장 안 된 변경` | `UNSAVED_CONFIRM_TITLE` |
    | 글 | `'{title}'의 변경 내용을 저장할까요?`. `{title}`은 그 탭의 제목이다 | `unsaved_confirm_message` |
-   | 덧붙임 | `저장하지 않으면 변경 내용이 사라집니다.` | `UNSAVED_CONFIRM_DETAIL` |
+   | 덧붙임 | `저장하지 않으면 변경 내용이 사라진다.` | `UNSAVED_CONFIRM_DETAIL` |
    | 답(이 차례) | `저장` / `저장 안 함` / `취소` | `UNSAVED_CONFIRM_CHOICES` |
 
 4. 뜰 때의 포커스는 `취소`에 있고 `Escape`도 `취소`를 고른다(`UNSAVED_CONFIRM_CANCEL`). 아무것도
@@ -928,7 +928,7 @@ impl Shell {
 ```
 
 - `TabError::OverlayOpen`과 `ShellError::OverlayOpen`의 글은 어느 층이든 말한다(`겹침 층이 떠
-  있습니다`, `다른 겹침 층이 떠 있습니다`). 1단계의 글은 팔레트와 닫기 확인만 말했다.
+  있음`, `다른 겹침 층이 떠 있음`). 1단계의 글은 팔레트와 닫기 확인만 말했다.
 
 ### 48.3 겹침 층 (46.6을 넓힘)
 
@@ -1543,7 +1543,7 @@ impl Shell {
 ```
 
 - 새 오류의 글은 어느 것이든 그 id를 든다: `떠 있지 않은 대화 상자: {id}`, `등록되지 않은 패널: {id}`,
-  `탭 {tab}에 없는 하위 보기: {subview}`, `하위 보기 id가 겹칩니다: {id}`.
+  `탭 {tab}에 없는 하위 보기: {subview}`, `겹치는 하위 보기 id: {id}`.
 - `Subview`와 `DocumentTab`은 보기를 담으므로 `Clone`, `PartialEq`가 아니다(46.2와 같다).
 
 ### 55.3 고정 키 넷과 예약 키

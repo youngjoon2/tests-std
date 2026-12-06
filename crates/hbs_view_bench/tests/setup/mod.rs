@@ -198,7 +198,7 @@ fn step(v: &mut VisualTestContext, wizard: &Entity<BenchSetupWizard>) -> SetupSt
     v.update(|_, cx| wizard.read(cx).step())
 }
 fn message(v: &mut VisualTestContext, wizard: &Entity<BenchSetupWizard>) -> String {
-    v.update(|_, cx| wizard.read(cx).message().to_owned())
+    v.update(|_, cx| wizard.read(cx).message(cx).to_owned())
 }
 fn offers(
     v: &mut VisualTestContext,
@@ -472,25 +472,25 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     ] {
         type_in(&mut v, &wizard, field, value);
     }
-    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err().korean));
     assert_eq!(
         refused,
         "끝점·채널 · 선택 · 쓸 수 없음(드라이버가 선언하지 않은 끝점·채널 1)"
     );
     type_in(&mut v, &wizard, SetupField::Route, "");
-    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err().korean));
     assert_eq!(
         refused,
         "필요한 그룹 · 쉼표 구분 · 쓸 수 없음(드라이버가 선언하지 않은 그룹 protection)"
     );
     type_in(&mut v, &wizard, SetupField::Groups, "");
-    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err().korean));
     assert_eq!(
         refused,
         "안전 위치 · 선택 · 쓸 수 없음(타입이 선언하지 않은 안전 위치 stopped)"
     );
     type_in(&mut v, &wizard, SetupField::Safe, "");
-    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err().korean));
     assert_eq!(
         refused,
         "한계 종류 · 선택 · 쓸 수 없음(타입이 선언하지 않은 한계 종류 torque)"
@@ -501,7 +501,7 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     assert_eq!(fs::read_dir(&rig.folder).unwrap().count(), 0);
     v.update(|_, cx| {
         wizard.update(cx, |s, cx| {
-            assert_eq!(s.roles.len(), 1, "{}", s.status);
+            assert_eq!(s.roles.len(), 1, "{:?}", s.status);
             s.save(cx).unwrap();
         })
     });
@@ -786,7 +786,7 @@ fn declared_channels_and_safe_positions_are_picked_and_an_identity_without_a_que
     }
     for route in ["9", "03", "0", "ep1.3"] {
         type_in(&mut v, &wizard, SetupField::Route, route);
-        let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+        let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err().korean));
         assert_eq!(
             refused,
             format!("끝점·채널 · 선택 · 쓸 수 없음(드라이버가 선언하지 않은 끝점·채널 {route})")
@@ -794,7 +794,7 @@ fn declared_channels_and_safe_positions_are_picked_and_an_identity_without_a_que
     }
     type_in(&mut v, &wizard, SetupField::Route, "3");
     type_in(&mut v, &wizard, SetupField::Safe, "leave");
-    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err()));
+    let refused = v.update(|_, cx| wizard.update(cx, |s, cx| s.add(cx).unwrap_err().korean));
     assert_eq!(
         refused,
         "안전 위치 · 선택 · 쓸 수 없음(타입이 선언하지 않은 안전 위치 leave)"
@@ -804,7 +804,7 @@ fn declared_channels_and_safe_positions_are_picked_and_an_identity_without_a_que
     v.run_until_parked();
     v.update(|_, cx| {
         wizard.update(cx, |s, cx| {
-            assert_eq!(s.roles.len(), 1, "{}", s.status);
+            assert_eq!(s.roles.len(), 1, "{:?}", s.status);
             s.save(cx).unwrap();
         })
     });
@@ -884,8 +884,8 @@ fn an_existing_bench_prevents_both_setup_writes_and_preserves_its_bytes(cx: &mut
         ]
         .map(|language| w.states_in(language)[1].1.clone())
     });
-    assert!(failed[0].starts_with("Save failed · "), "{}", failed[0]);
-    assert!(failed[1].starts_with("저장 실패 · "), "{}", failed[1]);
+    assert!(failed[0].starts_with("Could not save · "), "{}", failed[0]);
+    assert!(failed[1].starts_with("저장하지 못함 · "), "{}", failed[1]);
     assert_eq!(fs::read(&bench).unwrap(), b"foreign");
     assert!(!root.join("board.dut.toml").exists());
     assert!(writer.read_with(cx, |w, _| w.can_retry()));
@@ -1137,4 +1137,45 @@ fn setup_step_labels_fit_at_ui14(cx: &mut TestAppContext) {
             assert!(label.size.width + px(1.) >= width, "{title}");
         }
     }
+}
+
+/// Review I9 (ACC-7.25): the refusal of a step stays after the window's language changes and is
+/// drawn in the new language, the old words gone. Catches the wizard keeping its status as a
+/// string of the event's language again, and a language observer that writes over it.
+#[gpui::test]
+fn a_refused_step_is_said_again_in_the_new_language(cx: &mut TestAppContext) {
+    let rig = rig(cx, "bench-wizard-language");
+    let (wizard, mut v) = open(cx, &rig);
+    v.run_until_parked();
+    type_in(&mut v, &wizard, SetupField::Type, "demo.pump@1");
+    next(&mut v, &wizard);
+    let reason = |lang| {
+        refused(
+            lang,
+            SetupField::Type,
+            lang.label(
+                "No type the registry declares",
+                "레지스트리가 선언한 타입이 아님",
+            ),
+        )
+    };
+    let (korean, english) = (reason(UiLanguage::Korean), reason(UiLanguage::English));
+    assert_eq!(
+        korean,
+        "장비 타입 · 쓸 수 없음(레지스트리가 선언한 타입이 아님)"
+    );
+    assert_eq!(message(&mut v, &wizard), korean);
+    v.update(|_, cx| {
+        let look = wizard.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(UiLanguage::English, cx));
+    });
+    v.run_until_parked();
+    assert_eq!(message(&mut v, &wizard), english);
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    let painted = |v: &mut VisualTestContext, text: &str| {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        v.debug_bounds(selector).is_some()
+    };
+    assert!(painted(&mut v, &english), "{english}");
+    assert!(!painted(&mut v, &korean), "{korean}");
 }

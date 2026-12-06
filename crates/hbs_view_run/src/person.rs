@@ -1,6 +1,6 @@
 //! FX-ASK2 (ADR 0043, design 6.6): the person line the engine of the run asks its person, in the
 //! run panel. The question or the instruction as the run shows it, its file and line, the time
-//! left of its limit in real time, and the answers the person gives (`예`, `아니오` to an `ask`,
+//! left of its limit in real time, and the answers the person gives (`예`, `아니요` to an `ask`,
 //! `확인` to an `operator`). Only the person's press answers; the runs model answers `timeout`
 //! at the limit by itself.
 //!
@@ -25,7 +25,7 @@ pub struct PersonFrame {
     pub heading: SharedString,
     /// The question or the instruction as the run shows it.
     pub text: SharedString,
-    /// `<file> · 줄 <n>` / `<file> · Line <n>`.
+    /// `<file> · <n>줄` / `<file> · Line <n>`.
     pub place: SharedString,
     /// What is left of the limit in real time, made from the model's clock.
     pub remaining: SharedString,
@@ -42,7 +42,7 @@ pub struct PersonEndFrame {
     /// `질문 · 운영자 응답 시간 넘김` / `Question · Operator did not answer in time`.
     pub heading: SharedString,
     pub text: SharedString,
-    /// `<file> · 줄 <n>` / `<file> · Line <n>`.
+    /// `<file> · <n>줄` / `<file> · Line <n>`.
     pub place: SharedString,
 }
 
@@ -119,6 +119,10 @@ pub(crate) fn end_frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<Perso
     })
 }
 
+/// Why an answer is off: the answer sent awaits the engine's reply. [`frame`] gives no other
+/// reason, and the panel's refusal of an answer says this one in both languages.
+const ANSWER_OFF: hbs_ui::UiPhrase = crate::panel::AWAITING_ENGINE;
+
 pub(crate) fn frame(
     lang: hbs_ui::UiLanguage,
     run: &RunView,
@@ -131,7 +135,7 @@ pub(crate) fn frame(
         .map(|answer| {
             let words = hbs_runs::person_answer_text_in(crate::model_language(lang), *answer);
             let state = if wait.answering.is_some() {
-                ActionState::Unavailable(crate::panel::AWAITING_ENGINE.text(lang).into())
+                ActionState::Unavailable(ANSWER_OFF.text(lang).into())
             } else {
                 ActionState::Enabled
             };
@@ -186,10 +190,9 @@ impl RunPanel {
         let (id, token) = (frame.id, frame.token);
         match frame.answers.iter().find(|(a, _, _)| *a == answer) {
             Some((_, _, ActionState::Enabled)) => {}
-            Some((_, _, ActionState::Unavailable(reason))) => {
-                return Err(error(hbs_schema::language::LocalizedText::same(
-                    reason.to_string(),
-                )));
+            // The one reason [`frame`] gives an answer that is off, in both languages.
+            Some((_, _, ActionState::Unavailable(_))) => {
+                return Err(error(crate::words(|lang| ANSWER_OFF.text(lang))));
             }
             None => {
                 return Err(error(crate::words(|lang| {

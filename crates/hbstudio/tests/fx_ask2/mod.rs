@@ -3,7 +3,7 @@
 //! the bounded supervisor, in a project of the s1 profiles `board_a`. The engine asks the app's
 //! person each person line; the run panel shows the question, and the person answers it with a
 //! click of its button in the windowless window: [예] to the first `ask`, [확인] to the
-//! `operator`, [아니오] to the second `ask`. The last `ask` is not answered: on the hand clock of
+//! `operator`, [아니요] to the second `ask`. The last `ask` is not answered: on the hand clock of
 //! the test the app answers `timeout` at the engine's limit and not a millisecond before. The
 //! record is the hand record of version 4 with those answers. Before the run, the plan replay of
 //! the same file stands on the person lines.
@@ -227,7 +227,7 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     for (token, button, words) in [
         (1, "person-yes", "예"),
         (2, "person-confirm", "확인"),
-        (3, "person-no", "아니오"),
+        (3, "person-no", "아니요"),
     ] {
         let run = until(&events, "a question", |r| asking(r, token)).await;
         h.main_window().draw();

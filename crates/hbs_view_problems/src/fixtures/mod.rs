@@ -103,7 +103,7 @@ fn a_project_file_over_its_input_limit_is_said_in_the_windows_language() {
 /// The panel's line of a bench layer that did not run because a file of the DUT profile chain,
 /// or the profile's procedure file, is over its input limit (package FU-LIM): the limit's words
 /// in the window's language after the file. Catches the limit in English in a Korean window,
-/// the limit called the system's message (`운영체제 원문` / `OS message`, as before FU-LIM), and
+/// the limit called the system's message (`운영체제 원문` / `OS raw text`, as before FU-LIM), and
 /// the chain's and the procedure file's words swapped.
 #[test]
 fn a_profile_chain_or_procedure_file_over_its_input_limit_is_said_in_the_windows_language() {

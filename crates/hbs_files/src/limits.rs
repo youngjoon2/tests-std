@@ -147,7 +147,10 @@ pub(crate) fn read_detail_paired(error: &io::Error) -> hbs_schema::language::Loc
         Some(exceeded) => {
             hbs_schema::language::LocalizedText::render(|lang| exceeded.message_in(lang))
         }
-        None => hbs_schema::human_text!("OS raw text: {error}", "운영체제 원문: {error}"),
+        None => hbs_schema::language::LocalizedText::raw_marked(
+            hbs_schema::language::RawSource::Os,
+            &error.to_string(),
+        ),
     }
 }
 

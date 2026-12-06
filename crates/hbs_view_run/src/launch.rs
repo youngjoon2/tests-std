@@ -1405,7 +1405,7 @@ impl Launch {
                         let model = crate::model_language(lang);
                         hbs_ui::ui_format!(
                             lang,
-                            "Save failed · {}",
+                            "Could not save · {}",
                             "저장하지 못함 · {}",
                             hbs_workspace::document_words::save_cause_text_with_paths(
                                 model,

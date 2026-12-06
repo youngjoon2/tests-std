@@ -423,7 +423,7 @@ pub enum KeysRefused {
         context: &'static str,
     },
     /// The kit refused the replacement and changed nothing (step 3).
-    Kit(String),
+    Kit(hbs_ui::KeymapReplaceError),
     /// A registered binding other than the two locked ones uses the locked keystroke, or one of
     /// the two is missing (step 4): the binding's keys, action and context as gpui names them.
     LockedKey(String),
@@ -438,7 +438,7 @@ impl KeysRefused {
                 "no binding can be built for {id} · {keys} · {context}",
                 "{id} · {keys} · {context}의 묶음을 지을 수 없음"
             ),
-            KeysRefused::Kit(text) => text.clone(),
+            KeysRefused::Kit(error) => error.text_in(lang),
             KeysRefused::LockedKey(detail) => hbs_ui::ui_format!(
                 lang,
                 "the locked key Ctrl+Shift+F12 is not the safety key alone · {detail}",
@@ -605,7 +605,7 @@ pub enum KeysApplied {
 /// Steps 3 and 4 for `registration`: the replacement and the check.
 fn register(cx: &mut App, registration: &KeyRegistration) -> Result<(), KeysRefused> {
     hbs_ui::replace_key_bindings(cx, registration.bindings.clone(), &registration.passing)
-        .map_err(|error| KeysRefused::Kit(error.text()))?;
+        .map_err(KeysRefused::Kit)?;
     locked_key_check(cx)
 }
 

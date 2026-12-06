@@ -247,7 +247,7 @@ fn settings_header_navigation_language_and_footer_fit_the_confirmed_window(
     let chevron = h.cx.debug_bounds("combo-chevron").unwrap();
     assert_eq!(language.size.width, gpui::px(170.));
     assert!(chevron.left() > language.center().x && chevron.right() <= language.right());
-    assert!(h.cx.debug_bounds("text:영어").is_some());
+    assert!(h.cx.debug_bounds("text:English").is_some());
     assert!(h.cx.debug_bounds("text:설정 — hbstudio").is_some());
     assert!(
         h.cx.debug_bounds("text:기본값: One Dark · 은은한 그림자 · UI 14")

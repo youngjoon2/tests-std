@@ -17,6 +17,8 @@ mod fx_ui2e;
 mod fx_ui3;
 // Package KEY-G1: the bench rerun confirmation (judgment J133).
 mod key_g1;
+// Review I9: a message said at an event follows the window's language.
+mod language_change;
 mod op_failure;
 mod second_stop;
 // Package SLOT-G: the overrun of a slot at the end of a run (ADR 0067).
@@ -168,7 +170,7 @@ fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut
         (
             hbs_ui::UiLanguage::English,
             [
-                "status:circle-x.svg:Engine detail · 선택이 없음",
+                "status:circle-x.svg:Engine raw text: 선택이 없음",
                 "status:circle-x.svg:Engine ended · Unknown",
                 "status:circle-x.svg:Control error · Control channel not ready",
             ],
@@ -176,7 +178,7 @@ fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut
         (
             hbs_ui::UiLanguage::Korean,
             [
-                "status:circle-x.svg:엔진 세부 원문 · 선택이 없음 · 엔진 원문 · 엔진이 시작 요청을 거부함 · 선택이 없음",
+                "status:circle-x.svg:엔진 원문: 선택이 없음 · 엔진 원문: 엔진이 시작 요청을 거부함 · 선택이 없음",
                 "status:circle-x.svg:엔진 종료 · 알 수 없음",
                 "status:circle-x.svg:제어 오류 · 제어 통로가 준비되지 않음",
             ],
@@ -594,7 +596,7 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
         let expected = "a".repeat(64);
         let actual = "5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc";
         format!(
-            "입력 해시 불일치 · * · {expected} / {actual} · 엔진 원문 · {}",
+            "입력 다이제스트 불일치 · * · {expected} / {actual} · 엔진 원문: {}",
             reason.message
         )
     });

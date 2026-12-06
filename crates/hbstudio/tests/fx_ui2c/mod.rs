@@ -16,14 +16,14 @@ const SCRIPT: &str = include_str!("refusals.peer");
 async fn refused_inspection(h: &mut AppHarness, packs: &Entity<PacksPanel>) -> String {
     h.cx.update(|cx| packs.update(cx, |p, cx| form::activate(p, PackOperation::Inspect, cx)));
     packs
-        .condition::<PackConfirmation>(&h.cx, |p, _| {
-            form::message(p).is_some_and(|m| {
+        .condition::<PackConfirmation>(&h.cx, |p, cx| {
+            form::message(p, cx).is_some_and(|m| {
                 m.starts_with("팩 작업 실패 · ") || m.starts_with("Pack operation failed · ")
             })
         })
         .await;
     h.read(|_, cx| {
-        form::message(packs.read(cx))
+        form::message(packs.read(cx), cx)
             .map(|m| m.to_string())
             .unwrap_or_default()
     })
@@ -31,7 +31,7 @@ async fn refused_inspection(h: &mut AppHarness, packs: &Entity<PacksPanel>) -> S
 
 /// FR-FNB-3: `팩 작업 실패 · {상세}` carries the host's reason in the window's language, and so
 /// does the bench panel's fault line. Catches a refusal shown only as its code and the engine's
-/// spelling (`… · 엔진 세부 원문 · bench_request_refused`) with the host's words lost, and the
+/// spelling (`… · 엔진 원문: bench_request_refused`) with the host's words lost, and the
 /// reason in the other language.
 #[gpui::test]
 async fn a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language(

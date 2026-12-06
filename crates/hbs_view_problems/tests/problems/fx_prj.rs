@@ -6,8 +6,10 @@
 
 use super::frame;
 use crate::support::Harness;
-use gpui::{Focusable, TestAppContext};
+use gpui::{Entity, Focusable, TestAppContext};
+use hbs_schema::language::LocalizedText;
 use hbs_text::{ByteRange, Patch, TextDocument};
+use hbs_ui::UiAppearance;
 use hbs_view_problems::{
     CHECK_PROJECT, LayerRecord, ProblemsScope, ProblemsServices, ProblemsView, create_problems,
     over_limit_text_in, project_generations_in, project_header_in, project_refusal_text_in,
@@ -24,7 +26,15 @@ use std::sync::Arc;
 /// The example project with `tests/suite.hbt` open and its text replaced, unsaved, by the
 /// analysis fixture's text (a `window-not-attached` warning on line 5).
 pub(super) fn open_suite(cx: &mut TestAppContext) -> Harness<ProblemsView> {
-    let mut h = Harness::open(cx, &["tests/suite.hbt"], |_, s, a, w, c| {
+    open_suite_looking(cx).0
+}
+
+/// [`open_suite`] with the window's look, whose language a test changes.
+fn open_suite_looking(cx: &mut TestAppContext) -> (Harness<ProblemsView>, Entity<UiAppearance>) {
+    let look: Rc<RefCell<Option<Entity<UiAppearance>>>> = Rc::default();
+    let kept = look.clone();
+    let mut h = Harness::open(cx, &["tests/suite.hbt"], move |_, s, a, w, c| {
+        *kept.borrow_mut() = Some(a.clone());
         create_problems(
             ProblemsServices::new(s.documents, s.navigator, s.analysis),
             a,
@@ -57,7 +67,18 @@ pub(super) fn open_suite(cx: &mut TestAppContext) -> Harness<ProblemsView> {
         assert!(replaced.is_ok(), "{replaced:?}");
     });
     h.draw();
-    h
+    let Some(look) = look.borrow_mut().take() else {
+        panic!("the panel was made with a look");
+    };
+    (h, look)
+}
+
+/// The pair a refused line answer carries: the record has no such line.
+fn no_such_line() -> LocalizedText {
+    LocalizedText {
+        english: "The record has no such line".to_owned(),
+        korean: "기록에 해당 줄이 없음".to_owned(),
+    }
 }
 
 /// A line request the navigator was asked: the path, the text the line is in, the line.
@@ -349,14 +370,74 @@ fn a_project_finding_asks_for_its_line_in_the_text_it_was_checked_in(cx: &mut Te
         panic!("a request was made");
     };
     h.cx.update(|_, cx| {
-        navigator.update(cx, |n, cx| {
-            n.answer_line(number, Err(Arc::from("기록에 해당 줄이 없음")), cx)
-        })
+        navigator.update(cx, |n, cx| n.answer_line(number, Err(no_such_line()), cx))
     });
     h.draw();
     let answered = frame(&mut h).project;
     assert_eq!(answered.message.as_deref(), Some("기록에 해당 줄이 없음"));
     assert_eq!(answered.message_icon, Some(hbs_ui::icons::Icon::Warning));
+}
+
+/// Why a project finding's line could not be reached stays the section's line after the
+/// window's language changes, and is then said in the new language (review I9, ACC-7.25).
+/// Catches the answer's reason kept as the text of the language of the moment it came (the
+/// Korean line still shown in English), and the language observer's remaking of the rows wiping
+/// it.
+#[gpui::test]
+fn an_unreached_project_line_is_said_again_in_the_new_language(cx: &mut TestAppContext) {
+    let (mut h, look) = open_suite_looking(cx);
+    assert_eq!(h.update(|v, w, cx| v.check_project(w, cx)), Ok(()));
+    h.draw();
+    let Some(files) = frame(&mut h).project.files else {
+        panic!("the report's files");
+    };
+    let row = files[8]
+        .rows
+        .iter()
+        .position(|r| r.kind.as_ref() == "window-not-attached")
+        .unwrap_or_else(|| panic!("{:?}", files[8].rows));
+    let numbers = Rc::new(RefCell::new(Vec::new()));
+    let sink = numbers.clone();
+    let navigator = h.services.navigator.clone();
+    let _keep = h.cx.update(|_, cx| {
+        cx.subscribe(&navigator, move |_, event: &NavLineEvent, _| {
+            if let NavLineEvent::Requested { number, .. } = event {
+                sink.borrow_mut().push(*number);
+            }
+        })
+    });
+    assert_eq!(h.update(|v, _, cx| v.go_to_project(8, row, cx)), Ok(()));
+    let Some(number) = numbers.borrow().first().copied() else {
+        panic!("a request was made");
+    };
+    h.cx.update(|_, cx| {
+        navigator.update(cx, |n, cx| n.answer_line(number, Err(no_such_line()), cx))
+    });
+    h.draw();
+    assert_eq!(
+        frame(&mut h).project.message.as_deref(),
+        Some("기록에 해당 줄이 없음")
+    );
+    h.cx.update(|_, cx| look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx)));
+    h.draw();
+    let shown = frame(&mut h).project;
+    assert_eq!(
+        shown.message.as_deref(),
+        Some("The record has no such line")
+    );
+    assert_eq!(shown.message_icon, Some(hbs_ui::icons::Icon::Warning));
+    assert!(
+        h.cx.debug_bounds(Box::leak(
+            hbs_ui::text_selector("The record has no such line").into_boxed_str()
+        ))
+        .is_some()
+    );
+    assert!(
+        h.cx.debug_bounds(Box::leak(
+            hbs_ui::text_selector("기록에 해당 줄이 없음").into_boxed_str()
+        ))
+        .is_none()
+    );
 }
 
 /// The section's new labels in both languages (`ux.md` 3: the state words are the declared

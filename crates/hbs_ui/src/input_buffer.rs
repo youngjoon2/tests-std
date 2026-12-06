@@ -33,31 +33,30 @@ impl InputError {
         match self {
             Self::InvalidRange => lang.label(
                 "Input range is reversed or out of bounds",
-                "입력 범위가 뒤집혔거나 값 밖에 있습니다",
+                "입력 범위가 뒤집혔거나 값 밖에 있음",
             ),
             Self::SplitSurrogate => lang.label(
                 "UTF-16 range splits a surrogate pair",
-                "UTF-16 범위가 surrogate 쌍을 나눕니다",
+                "UTF-16 범위가 surrogate 쌍을 나눔",
             ),
             Self::NotCharBoundary => lang.label(
                 "Input range splits a character",
-                "범위가 UTF-8 문자 경계가 아닙니다",
+                "범위가 UTF-8 문자 경계가 아님",
             ),
             Self::Multiline => lang.label("Input requires a single line", "줄바꿈은 넣을 수 없음"),
-            Self::Disabled => lang.label("Input is disabled", "비활성 입력창은 편집할 수 없습니다"),
-            Self::Composing => lang.label(
-                "Composition is active",
-                "조합 중에는 이 편집을 할 수 없습니다",
-            ),
+            Self::Disabled => lang.label("Input is disabled", "비활성 입력창은 편집할 수 없음"),
+            Self::Composing => {
+                lang.label("Composition is active", "조합 중에는 이 편집을 할 수 없음")
+            }
             Self::CompositionRange => lang.label(
                 "Invalid composition range",
-                "기존 조합과 다른 범위의 조합 요청입니다",
+                "기존 조합과 다른 범위의 조합 요청",
             ),
             Self::TooLarge { limit } => {
                 return crate::ui_format!(
                     lang,
                     "Input exceeds the limit of {limit}",
-                    "입력은 {limit}바이트를 넘을 수 없습니다"
+                    "입력은 {limit}바이트를 넘을 수 없음"
                 );
             }
         }

@@ -61,10 +61,14 @@ impl Assembly {
             UiStateLoad::NoFolder(_) => {}
             other => {
                 let kept_aside = self.models.ui_state.read(cx).kept_aside_failure().cloned();
-                if let Some(text) =
-                    ui_state_load_notice_in(self.parts.look().language, other, kept_aside.as_ref())
-                {
-                    self.notice(NoticeLevel::Error, text, cx);
+                let texts = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                    .map(|lang| ui_state_load_notice_in(lang, other, kept_aside.as_ref()));
+                if let [Some(english), Some(korean)] = texts {
+                    self.translated_notice(
+                        NoticeLevel::Error,
+                        |lang| lang.select(&english, &korean).clone(),
+                        cx,
+                    );
                 }
             }
         }
@@ -239,22 +243,27 @@ impl Assembly {
         }
         if let Some(explorer) = &self.explorer {
             subscriptions.push(cx.subscribe(explorer, |this, _, event, cx| {
-                let (level, text) = match event {
-                    ExplorerEvent::OpenFolderRequested => {
-                        this.choose_folder(cx);
-                        return;
+                match event {
+                    ExplorerEvent::OpenFolderRequested => this.choose_folder(cx),
+                    // The kit's refusal as a value: the notice follows a language change.
+                    ExplorerEvent::FilterRejected(error) => this.translated_notice(
+                        NoticeLevel::Warning,
+                        |lang| error.message_in(lang),
+                        cx,
+                    ),
+                    ExplorerEvent::RenderFailed(text) => {
+                        this.notice(NoticeLevel::Error, text.clone(), cx)
                     }
-                    ExplorerEvent::FilterRejected(text) => (NoticeLevel::Warning, text),
-                    ExplorerEvent::RenderFailed(text) => (NoticeLevel::Error, text),
-                };
-                this.notice(level, text.clone(), cx);
+                }
             }));
         }
         // The outline's activation goes to the navigator, whose request the assembly handles
         // as any other (49.22 item 2); the panel's own event is a notice.
         if let Some(outline) = &self.outline {
             subscriptions.push(cx.subscribe(outline, |this, _, event, cx| match event {
-                OutlineEvent::Refused(text) => this.notice(NoticeLevel::Warning, text.clone(), cx),
+                OutlineEvent::Refused(error) => {
+                    this.translated_notice(NoticeLevel::Warning, |lang| error.message_in(lang), cx)
+                }
             }));
         }
         // Enter on a layer without a DUT profile asks for the finder (package UXR-FLOW).
@@ -270,8 +279,12 @@ impl Assembly {
         }
         if let Some(command) = self.command_view() {
             subscriptions.push(cx.subscribe(&command, |this, _, event, cx| {
-                let hbs_view_command::CommandEvent::Notice(message) = event;
-                this.notice(NoticeLevel::Warning, message.clone(), cx);
+                let hbs_view_command::CommandEvent::Notice(msg) = event;
+                this.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| lang.select(msg.english.clone(), msg.korean.clone()),
+                    cx,
+                );
             }));
         }
         for (item, view) in &self.items {
@@ -330,7 +343,11 @@ impl Assembly {
             ));
             subscriptions.push(cx.subscribe(&results, |this, _, e, cx| {
                 let hbs_view_results::ResultsEvent::Notice(msg) = e;
-                this.notice(NoticeLevel::Warning, msg.clone(), cx);
+                this.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| lang.select(msg.english.clone(), msg.korean.clone()),
+                    cx,
+                );
             }));
         }
         subscriptions.extend(self.register_bench_events(&shell, cx));
@@ -472,6 +489,8 @@ impl Assembly {
             self.refresh_draft_marks(cx);
             self.publish_bench_status(cx);
             self.sync_bench_chrome(cx);
+            // The signals' lines in the new language (review I9), whichever panel notifies.
+            self.refresh_signals(cx);
             self.applied = Some(look);
         }
         self.check_quit(cx);

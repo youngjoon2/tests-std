@@ -170,6 +170,11 @@ pub struct RunPanel {
     /// The keys the stop and rerun buttons show, as the reader writes them, from the table the
     /// host registered (contract change KEY-C, judgment J153); `None` shows no key.
     shown_keys: [Option<SharedString>; 2],
+    /// Why [정지] and [마지막 실행 다시] are off, in both languages, made in `show` with the frame
+    /// whose buttons show them: `[stop, rerun]`, `None` while the action is on. The key and the
+    /// command answer with this reason, so it reads in the window's language at any later time
+    /// (`ux.md` 13.1: no one text for both languages).
+    off_reasons: [Option<hbs_schema::language::LocalizedText>; 2],
     _subscriptions: Vec<Subscription>,
 }
 
@@ -327,6 +332,7 @@ pub fn create_run_panel(
             started_by: None,
             registry: None,
             shown_keys: [None, None],
+            off_reasons: [None, None],
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -367,8 +373,8 @@ impl RunPanel {
     /// The facts of the finished run's record the panel shows under its status, with their
     /// icons (judgment D-1, FX-STOP's request 3): each test a person's stop cut
     /// (`중단(정지) · <제목>`), each selected test it left unrun (`미평가(정지) · <제목>`), each
-    /// node error (`노드 오류 · <파일> · 줄 <n> · <단계> · <원인>`) and each accepted stop
-    /// (`정지 · <파일> · 줄 <n>`, `두 번째 정지 · 위치 없음`). At most
+    /// node error (`노드 오류 · <파일> · <n>줄 · <단계> · <원인>`) and each accepted stop
+    /// (`정지 · <파일> · <n>줄`, `두 번째 정지 · 위치 없음`). At most
     /// [`crate::END_FACTS_MAX`] of each of the first three kinds, then how many more the results
     /// hold. Empty while the run is not finished or has no record.
     pub fn end_facts(&self) -> Arc<[(SharedString, Icon)]> {
@@ -391,7 +397,7 @@ impl RunPanel {
     }
     /// The live inspection of the run's debug halt, with its icons (FX-LIVE, FR-GAP-5, FR-UXB-1;
     /// design 8 "실시간 들여다보기"): each held resource with its line
-    /// (`잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · <파일> · 줄 8`), each debugger
+    /// (`잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · <파일> · 8줄`), each debugger
     /// target's last `state` read or why it is not known (`타깃 상태 · 쓸 수 없음(이 실행에 디버거
     /// 역할 없음)`), each armed observer with the start of its interval, and the last value of each
     /// role reading of the run's monitor with its origin, source and age (`역할 읽기 · <역할>.<읽기>.
@@ -514,27 +520,36 @@ impl RunPanel {
         let phase = current.map(|r| r.phase);
         let status = current.map(|r| r.state_words(crate::model_language(lang)));
         let st = self.services.station.read(cx).snapshot();
-        let start = match self.start_block_for(&snapshot, cx) {
+        let start_block = self.start_block_for(&snapshot, cx);
+        let start_in = |lang: hbs_ui::UiLanguage| match &start_block {
             Some(cause) => disabled(&cause.clause_in(lang)),
             None => ActionState::Enabled,
         };
+        let start = start_in(lang);
         let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
         // A run takes the debug keys from a plan replay: the replay ends and the position is the
         // run's (FX-REPLAY). Without a run in progress the stop ends the replay.
         let in_progress = current.is_some_and(|r| r.phase != Phase::Ended);
         let replay_ended = in_progress && self.replaying.take().is_some();
         self.replay_frame = self.replay_frame_in(lang);
+        let stop_in = |lang: hbs_ui::UiLanguage| {
+            let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
+            let replay = self.replay_frame_in(lang);
+            stop_state_in(lang, current, debug.as_ref(), replay.as_ref())
+        };
         let stop = stop_state_in(lang, current, debug.as_ref(), self.replay_frame.as_ref());
         // A rerun runs the last DUT and target or nothing: one the workspace no longer has is
         // off with the last run's DUT and target, before the key is pressed (FR-UXB-28).
         let context = self.services.context.read(cx).snapshot();
-        let rerun = match snapshot.last.as_deref() {
+        let rerun_in = |lang: hbs_ui::UiLanguage| match snapshot.last.as_deref() {
             None => disabled(lang.label("no previous run", "마지막 실행 없음")),
             Some(last) => match crate::launch::rerun_differs(lang, last, &context) {
                 Some(reason) => disabled(&reason),
-                None => start.clone(),
+                None => start_in(lang),
             },
         };
+        let rerun = rerun_in(lang);
+        self.off_reasons = [off_reason(stop_in), off_reason(rerun_in)];
         // Made again only when the series, the run under way or the language changes.
         let basis = snapshot.series.clone().map(|series| {
             let running = current.map(|r| (r.id, r.phase));
@@ -794,23 +809,15 @@ impl RunPanel {
     pub fn stop_reason(&self, cx: &App) -> Option<hbs_schema::language::LocalizedText> {
         let snapshot = self.services.runs.read(cx).snapshot();
         let current = snapshot.current.as_deref();
-        let [english, korean] =
-            [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
-                let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
-                let replay = self.replay_frame_in(lang);
-                match stop_state_in(lang, current, debug.as_ref(), replay.as_ref()) {
-                    ActionState::Enabled => None,
-                    ActionState::Unavailable(reason) => Some(reason.to_string()),
-                }
-            });
-        Some(hbs_schema::language::LocalizedText {
-            english: english?,
-            korean: korean?,
+        off_reason(|lang| {
+            let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
+            let replay = self.replay_frame_in(lang);
+            stop_state_in(lang, current, debug.as_ref(), replay.as_ref())
         })
     }
     pub fn stop(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
         // The key and the command answer as the button shows: off, with its reason.
-        available(self.frame.stop.as_ref())?;
+        available(self.frame.stop.as_ref(), self.off_reasons[0].as_ref())?;
         // Without a run in progress the stop is the plan replay's: it ends the replay.
         if !self.run_in_progress() && self.replaying.is_some() {
             return self.replay_command(hbs_runs::debug::DebugCommand::Stop, cx);
@@ -843,7 +850,7 @@ impl RunPanel {
             })
     }
     pub fn rerun(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
-        available(self.frame.rerun.as_ref())?;
+        available(self.frame.rerun.as_ref(), self.off_reasons[1].as_ref())?;
         let last = self.snapshot.last.as_ref().ok_or_else(|| {
             error(crate::words(|lang| {
                 lang.label("no previous run", "마지막 실행 없음")
@@ -958,16 +965,35 @@ pub(crate) const AWAITING_ENGINE: hbs_ui::UiPhrase =
 /// S3-C decisions 93.3).
 pub(crate) const STOP_ALREADY_REQUESTED: hbs_ui::UiPhrase =
     hbs_ui::UiPhrase::new("stop already requested", "정지가 이미 요청됨");
-fn available(s: Option<&ActionState>) -> Result<(), RunPanelError> {
-    match s {
-        Some(ActionState::Enabled) => Ok(()),
-        Some(ActionState::Unavailable(r)) => Err(error(hbs_schema::language::LocalizedText::same(
-            r.to_string(),
-        ))),
-        None => Err(error(crate::words(|lang| {
+/// Whether the action the frame `shown` shows is on, as its button shows it: `off` is its
+/// reason in both languages, made in `show` with that frame (`RunPanel::off_reasons`).
+fn available(
+    shown: Option<&ActionState>,
+    off: Option<&hbs_schema::language::LocalizedText>,
+) -> Result<(), RunPanelError> {
+    match (shown, off) {
+        (None, _) => Err(error(crate::words(|lang| {
             lang.label("Searching", "찾는 중")
         }))),
+        (Some(_), Some(reason)) => Err(error(reason.clone())),
+        (Some(_), None) => Ok(()),
     }
+}
+/// The reason of an action that is off in both languages, from its judgment in each
+/// (`state_in`); `None` while it is on.
+fn off_reason(
+    state_in: impl Fn(hbs_ui::UiLanguage) -> ActionState,
+) -> Option<hbs_schema::language::LocalizedText> {
+    let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+        match state_in(lang) {
+            ActionState::Enabled => None,
+            ActionState::Unavailable(reason) => Some(reason.to_string()),
+        }
+    });
+    Some(hbs_schema::language::LocalizedText {
+        english: english?,
+        korean: korean?,
+    })
 }
 pub(super) fn button_text(
     lang: hbs_ui::UiLanguage,

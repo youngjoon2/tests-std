@@ -1,6 +1,7 @@
 mod calc_g;
 mod editing;
 mod ime;
+mod language_change;
 mod state;
 mod values;
 

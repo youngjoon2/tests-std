@@ -444,7 +444,7 @@ fn a_bench_file_that_names_a_removed_profile_is_warned_on_that_name(cx: &mut Tes
             "nova_b".to_owned(),
             "DUT profile nova_b: missing (there is no profile of this name in the project)."
                 .to_owned(),
-            "DUT 프로필 `nova_b`이 없다(프로젝트에 이 이름의 프로필이 없다).".to_owned(),
+            "`nova_b` DUT 프로필이 없다(프로젝트에 이 이름의 프로필이 없다).".to_owned(),
         )]
     );
     scratch.finish();

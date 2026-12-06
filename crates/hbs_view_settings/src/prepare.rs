@@ -49,8 +49,9 @@ pub(crate) struct ItemState {
     /// item 3).
     pub failure: Option<SettingsWriteFailure>,
     /// Why the field cannot show the key's value: the kit's single-line input refused it (a
-    /// path with a line break in it). The control is then off with this reason.
-    pub unshowable: Option<SharedString>,
+    /// path with a line break in it). The control is then off with this reason, said in the
+    /// window's language when the frame is prepared (review I9).
+    pub unshowable: Option<hbs_ui::InputError>,
 }
 
 /// Why every control is off (49.5 "꺼진 컨트롤"), in no language: the first read has not
@@ -448,10 +449,9 @@ pub(crate) fn item_frame(
         }
     };
     let disabled = off.clone().or_else(|| {
-        state
-            .unshowable
-            .as_ref()
-            .map(|reason| SharedString::from(unavailable_in(lang, reason)))
+        state.unshowable.map(|error| {
+            SharedString::from(unavailable_in(lang, &error.unavailable_reason_in(lang)))
+        })
     });
     let button = |button, reason: Option<&str>| ItemButtonFrame {
         button,

@@ -104,3 +104,30 @@ fn recorded_times_read_in_one_unit_and_a_line_names_its_file() {
     );
     assert_eq!(line_place(Korean, None, 12), "파일 알 수 없음 · 12줄");
 }
+
+/// Review I4 (package UXR-L2, `ux.md` 13.1): a result row's detail is its spelling, then the
+/// engine side's words as the record holds them after the engine's raw marker, in each language;
+/// a detail without words is its spelling alone. Catches the words shown bare after the
+/// spelling (`kind · text`, before UXR-L2), a marker in one language only, and a marker on a
+/// detail that has no words.
+#[test]
+fn a_rows_engine_detail_carries_the_engine_marker_in_each_language() {
+    let worded = Detail {
+        kind: "arming_checks".into(),
+        text: Some("EXAMPLE watchdog armed state was not confirmed".into()),
+    };
+    assert_eq!(
+        detail(English, &worded),
+        "arming_checks · Engine raw text: EXAMPLE watchdog armed state was not confirmed"
+    );
+    assert_eq!(
+        detail(Korean, &worded),
+        "arming_checks · 엔진 원문: EXAMPLE watchdog armed state was not confirmed"
+    );
+    let bare = Detail {
+        kind: "arming_checks".into(),
+        text: None,
+    };
+    assert_eq!(detail(English, &bare), "arming_checks");
+    assert_eq!(detail(Korean, &bare), "arming_checks");
+}

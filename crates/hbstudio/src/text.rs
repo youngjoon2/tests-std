@@ -32,9 +32,9 @@ use hbs_workspace::{
 use crate::status::STATUS_SAVE_FAILED;
 
 /// The title of the changed-on-disk question (plan 7.4, OD-13).
-pub const CHANGED_ON_DISK_TITLE: &str = "디스크의 파일이 바뀌었습니다";
+pub const CHANGED_ON_DISK_TITLE: &str = "디스크의 파일이 바뀜";
 /// The detail line of the changed-on-disk question (plan 7.4, OD-13).
-pub const CHANGED_ON_DISK_DETAIL: &str = "다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있습니다. 덮어쓰면 디스크의 변경이 사라집니다.";
+pub const CHANGED_ON_DISK_DETAIL: &str = "다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있다. 덮어쓰면 디스크의 변경이 사라진다.";
 /// The answers of the changed-on-disk question, in their order (plan 7.4), each
 /// `[English, Korean]`.
 pub const CHANGED_ON_DISK_CHOICES: [[&str; 2]; 3] = [
@@ -51,13 +51,13 @@ pub const CHANGED_ON_DISK_OVERWRITE: usize = 1;
 pub const CHANGED_ON_DISK_CANCEL: usize = 2;
 
 /// The message of the changed-on-disk question for the tab title `title`:
-/// `'{title}'이(가) 다른 프로그램에서 바뀌었습니다.` (plan 7.4), in `lang`:
+/// `'{title}' 파일이 다른 프로그램에서 바뀌었다.` (plan 7.4), in `lang`:
 /// `Another program changed '{title}'.` in English.
 pub fn changed_on_disk_message_in(lang: hbs_ui::UiLanguage, title: &str) -> String {
     hbs_ui::ui_format!(
         lang,
         "Another program changed '{title}'.",
-        "'{title}'이(가) 다른 프로그램에서 바뀌었습니다."
+        "'{title}' 파일이 다른 프로그램에서 바뀌었다."
     )
 }
 
@@ -289,7 +289,7 @@ pub fn ui_state_load_text_in(lang: hbs_ui::UiLanguage, load: &UiStateLoad) -> Op
         } => Some(hbs_ui::ui_format!(
             lang,
             "Window state file rejected: {}. Moved to {}",
-            "화면 상태 파일을 쓰지 않음: {}: {}(으)로 옮김",
+            "화면 상태 파일을 쓰지 않음: {}: 옮긴 자리 {}",
             ui_state_fault_text_in(lang, reason),
             kept_as.display()
         )),

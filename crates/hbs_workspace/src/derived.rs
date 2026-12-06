@@ -820,17 +820,16 @@ fn bench_profiles(tree: &Tree, path: &Path, profiles: &ProjectProfiles) -> Vec<D
             let profile = &entry.key;
             let text = hbs_schema::human_text!(
                 "DUT profile {profile}: missing (there is no profile of this name in the project).",
-                "DUT 프로필 `{profile}`이 없다(프로젝트에 이 이름의 프로필이 없다)."
+                "`{profile}` DUT 프로필이 없다(프로젝트에 이 이름의 프로필이 없다)."
             );
-            Diagnostic {
-                severity: Severity::Warning,
-                layer: Layer::Binding,
-                kind: DUT_PROFILE_UNKNOWN,
-                range: entry.key_range,
-                message: text.korean,
-                translation: Some((hbs_schema::language::Language::English, text.english.into())),
-                data: DiagnosticData::None,
-            }
+            Diagnostic::paired(
+                Severity::Warning,
+                Layer::Binding,
+                DUT_PROFILE_UNKNOWN,
+                entry.key_range,
+                text,
+                DiagnosticData::None,
+            )
         })
         .collect()
 }
@@ -917,15 +916,14 @@ impl Unresolved {
                 cause(lang)
             )
         });
-        Diagnostic {
-            severity: Severity::Error,
-            layer: Layer::Binding,
-            kind: PROFILE_CHAIN_UNRESOLVED,
+        Diagnostic::paired(
+            Severity::Error,
+            Layer::Binding,
+            PROFILE_CHAIN_UNRESOLVED,
             range,
-            message: text.korean,
-            translation: Some((hbs_schema::language::Language::English, text.english.into())),
-            data: DiagnosticData::None,
-        }
+            text,
+            DiagnosticData::None,
+        )
     }
 }
 

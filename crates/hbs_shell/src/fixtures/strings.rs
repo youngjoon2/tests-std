@@ -63,7 +63,7 @@ pub fn expected_unsaved_confirm(title: &str) -> UnsavedConfirm {
         ],
         detail: [
             "Your changes will be lost if you discard them.",
-            "저장하지 않으면 변경 내용이 사라집니다.",
+            "저장하지 않으면 변경 내용이 사라진다.",
         ],
         choices: [
             ["Save", "저장"],

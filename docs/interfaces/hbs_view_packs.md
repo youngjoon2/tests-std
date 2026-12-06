@@ -6,20 +6,22 @@
 
 ## 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
 
-레지스트리가 기계 저장소를 읽지 못한 문제(`RegistryReady::trust_problem`)는 `허용 기록을 읽지 못함 · {이유}`/`Cannot read the grant · {reason}`이고 이유는 `StoreError::message_in`의 창의 언어다(전에는 저장소의 한국어 `Display`였다). 폴더·식별 칸의 입력 거절도 `InputError::message_in`의 창의 언어다. 시험: `src/manager/tests.rs`의 `the_grant_problem_is_worded_in_the_window_language`(뿌리가 절대 경로가 아닌 저장소, 두 언어의 창). 패널은 이 문제를 값으로 쥐고, 화면 언어가 바뀌면 그 줄이 아직 보이는 동안 곧바로 새 언어로 다시 짓는다(보드의 후속 후보, FX-UI2). 그 뒤의 다른 알림은 덮지 않는다. 시험: `src/manager/tests.rs`의 `the_unreadable_trust_record_line_follows_the_language_at_once`.
+레지스트리가 기계 저장소를 읽지 못한 문제(`RegistryReady::trust_problem`)는 `허용 기록을 읽지 못함 · {이유}`/`Cannot read the grant · {reason}`이고 이유는 `StoreError::message_in`의 창의 언어다(전에는 저장소의 한국어 `Display`였다). 폴더·식별 칸의 입력 거절도 `InputError::message_in`의 창의 언어다. 시험: `src/manager/tests.rs`의 `the_grant_problem_is_worded_in_the_window_language`(뿌리가 절대 경로가 아닌 저장소, 두 언어의 창). 패널은 이 문제를 값으로 쥐고, 화면 언어가 바뀌면 그 줄이 아직 보이는 동안 곧바로 새 언어로 다시 짓는다(보드의 후속 후보, FX-UI2). 그 뒤의 다른 알림은 덮지 않는다.
+
+**알림 줄의 두 언어(UXR-L2, 리뷰 I9, ACC-7.25).** 패널의 알림 줄(요청의 거절과 그 이유, `응답 대기 중`, `팩 상태 · …`, `팩 작업 실패 · …`, 엔진 연결 없음, 시스템 경로 창의 오류, zip이 아님, 입력 거절, 허용 기록 문제, 레지스트리 상태)은 사건 때 영어와 한국어의 짝(`LocalizedText`)으로 지어 쥐고, 그릴 때 창의 그때 언어의 반쪽을 `hbs_ui::painted_text`로 그린다. 그래서 화면 언어가 바뀌면 다음 사건을 기다리지 않고 새 언어로 보이고 앞 언어의 글은 남지 않는다(전에는 사건 때 언어의 글 하나를 쥐어 다음 사건까지 앞 언어로 남았다). 고른 팩의 레지스트리 상세(폴더 검사 전)도 언어가 바뀌면 다시 짓는다. 확인 창 `PackConfirmation`의 `title`과 `text`는 `[영어, 한국어]` 짝이고(`title_in`, `text_in`), 조립이 그 짝으로 확인 창을 열어 열린 동안에도 창의 언어를 따른다. 시험 진입점 `fixtures::message(panel, cx)`는 패널의 지금 언어의 알림 줄이다. 시험: `src/manager/tests.rs`의 `the_message_line_and_the_confirmation_follow_a_language_change`, `the_grant_problem_is_worded_in_the_window_language`(양방향 전환), `hbstudio`의 `lang::switch::the_pack_managers_message_line_follows_a_language_change`.
 
 ## FX-UI2b · 단추마다의 이유, 고른 팩의 상세, 확인 글의 한도, 상태의 아이콘 (판정 96)
 
 - **단추마다의 이유(FR-UXB-23의 (1), FR-ALL-21).** 꺼진 단추([폴더 검사], [이 판 설치], [허용], [허용 해제], [개발 중으로 지정])는 저마다 자기 이유를 그 단추 곁에 `쓸 수 없음(<이유>)`으로 보인다. 전에는 [폴더 검사]나 [허용]의 이유 하나만 보였다.
 - **고른 팩의 상세(FR-UXB-23의 (2)).** 목록에서 팩을 고르면 레지스트리가 읽은 그 팩의 상세가 곧바로 상세 목록에 나온다: id·판·다이제스트, 팩 자리, 상태, 라이선스, 선언을 주지 않는 팩이면 그 사실, 드라이버(구현하는 타입, 통신 수단), 타입, 그리고 실행 줄·인터프리터·파일은 [폴더 검사]가 보인다는 안내. [폴더 검사]의 답이 오면 엔진이 읽은 상세가 그것을 바꾼다.
-- **확인 글의 한도(FR-UXB-23의 (3)).** 허용·설치·해제·개발 중 지정의 확인 글은 승인할 것을 먼저 늘 싣는다: 팩과 그 상태 바로 밑의 `샌드박스 없음`, 실행 줄과 인자, 인터프리터, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖. 해시 범위의 파일은 `CONFIRM_FILES_MAX`(8)개까지 나열하고 나머지는 `해시 범위 · 외 <n>개 파일(상세 목록에 있음)`으로 센다. 글 전체는 `CONFIRM_LINES_MAX`(32)줄까지이고 넘는 줄은 `외 <n>줄(상세 목록에 있음)`로 센다. 모든 줄은 패널의 상세 목록에 그대로 있다. 그래서 파일이 많은 팩에서도 확인 창의 단추가 손에 닿는다.
-- **상태의 아이콘(FR-UXB-10).** 목록 행과 상세 줄의 팩 상태, `코드 없음`, 검증 수준, 해시 범위 밖, `샌드박스 없음`, 충돌은 아이콘과 함께 그린다. 허용된 상태(`제품 자리(확인됨)`, `명시 허용`)와 `코드 없음`·검증 수준은 Info, 그 밖의 상태와 `샌드박스 없음`·해시 범위 밖·충돌·레지스트리 문제는 Warning이다.
+- **확인 글의 한도(FR-UXB-23의 (3)).** 허용·설치·해제·개발 중 지정의 확인 글은 승인할 것을 먼저 늘 싣는다: 팩과 그 상태 바로 밑의 `샌드박스 없음`, 실행 줄과 인자, 인터프리터, 통신 수단, 라이선스, 검증 수준, 다이제스트 범위 밖. 다이제스트 범위의 파일은 `CONFIRM_FILES_MAX`(8)개까지 나열하고 나머지는 `다이제스트 범위 · 외 <n>개 파일(상세 목록에 있음)`으로 센다. 글 전체는 `CONFIRM_LINES_MAX`(32)줄까지이고 넘는 줄은 `외 <n>줄(상세 목록에 있음)`로 센다. 모든 줄은 패널의 상세 목록에 그대로 있다. 그래서 파일이 많은 팩에서도 확인 창의 단추가 손에 닿는다.
+- **상태의 아이콘(FR-UXB-10).** 목록 행과 상세 줄의 팩 상태, `코드 없음`, 검증 수준, 다이제스트 범위 밖, `샌드박스 없음`, 충돌은 아이콘과 함께 그린다. 허용된 상태(`제품 자리(확인됨)`, `명시 허용`)와 `코드 없음`·검증 수준은 Info, 그 밖의 상태와 `샌드박스 없음`·다이제스트 범위 밖·충돌·레지스트리 문제는 Warning이다.
 - 시험: `src/manager/tests.rs`의 `each_button_that_is_off_says_its_own_reason`, `a_chosen_pack_shows_its_detail_and_its_state_has_an_icon`, `the_confirmation_of_a_pack_of_many_files_is_bounded_and_says_no_sandbox_first`.
 - **FX-UI2d · 행의 복사(FR-UXB-13).** 팩 목록과 상세 목록은 키트 목록의 `set_copy_text`로 Ctrl+C에 고른 행의 글을 준다: 목록 행의 글(id, 판, 상태), 상세 줄의 글 그대로(다이제스트, 경로, 드라이버 같은 것). 시험: `a_chosen_pack_shows_its_detail_and_its_state_has_an_icon`의 끝.
 
 ### FX-UI2c · 거부의 이유 (판정 96, FR-FNB-3의 화면 몫)
 
-엔진이 팩 요청을 거부하며 제어 오류 답에 호스트의 이유(`data.reason`, 두 언어)를 실으면 `팩 작업 실패 · {상세}`의 상세 끝에 그 창의 언어로 ` · 이유 · <이유>` / ` · Reason · <reason>`이 온다(계약 33d의 `ClientError::detail_in`). 이 패널은 상세를 바꾸지 않고 그대로 보인다. 다른 언어의 이유는 보이지 않는다. 시험 진입점 `fixtures::message(panel)`은 패널의 알림 줄이다. 시험: `hbstudio`의 `fx_ui2c::a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language`(재생 상대의 거부 답).
+엔진이 팩 요청을 거부하며 제어 오류 답에 호스트의 이유(`data.reason`, 두 언어)를 실으면 `팩 작업 실패 · {상세}`의 상세 끝에 그 창의 언어로 ` · 이유 · <이유>` / ` · Reason · <reason>`이 온다(계약 33d의 `ClientError::detail_in`). 이 패널은 상세를 바꾸지 않고 그대로 보인다. 다른 언어의 이유는 보이지 않는다. 시험 진입점 `fixtures::message(panel, cx)`는 패널의 알림 줄이다. 시험: `hbstudio`의 `fx_ui2c::a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language`(재생 상대의 거부 답).
 
 ## FU-ENG · 적합성 결과의 언어
 
@@ -60,7 +62,7 @@ AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 �
 ## 꾸러미 PKX: 찾아보기, 기대 다이제스트, zip ([ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
 
 - **머리 단추와 대화상자.** 이름이 [팩 설치…] / [Install pack…]다(앞은 [폴더에서 설치…]). 첫 줄 「팩 폴더 또는 zip의 절대 경로」 칸 곁에 폴더를 고르는 [찾아보기…]와 파일을 고르는 [zip 찾아보기…], 「인터프리터 절대 경로」 칸 곁에 파일을 고르는 [찾아보기…], 그 아래 「기대 다이제스트(zip은 필수)」 칸과 흐린 보조 글 `보내는 쪽이 hbs pack digest로 준다. 일치는 바이트가 그 값의 바이트라는 뜻이고 서명이 아니다`다. 탭 차례는 칸 곁의 단추가 그 칸 바로 뒤다(같은 탭 번호, 그리는 차례).
-- **찾아보기(a).** 폴더 열기가 쓰는 시스템 경로 창(`cx.prompt_for_paths`)을 연다: 폴더는 `directories`, zip과 인터프리터는 `files`, 하나만. 고른 경로가 그 칸에 들어간다(친 것과 같다. 칸의 바뀜이 검사 결과를 지운다). 닫은 창은 아무것도 바꾸지 않는다. 창의 오류는 `시스템 경로 창 · <글>`, UTF-8이 아닌 경로는 `UTF-8 경로 필요`, [zip 찾아보기…]로 고른 `.zip`이 아닌 파일은 `.zip 파일이 아님 · <경로>`이고 칸을 바꾸지 않는다. 실제 시스템 창은 소유자 확인 필요다.
+- **찾아보기(a).** 폴더 열기가 쓰는 시스템 경로 창(`cx.prompt_for_paths`)을 연다: 폴더는 `directories`, zip과 인터프리터는 `files`, 하나만. 확인 단추의 글은 창 언어의 `폴더 선택` / `Select folder`, `파일 선택` / `Select file`이다(`hbs_ui::path_window`, 꾸러미 UXR-L2). 고른 경로가 그 칸에 들어간다(친 것과 같다. 칸의 바뀜이 검사 결과를 지운다). 닫은 창은 아무것도 바꾸지 않는다. 창의 오류는 `시스템 경로 창 · <글>`, UTF-8이 아닌 경로는 `UTF-8 경로 필요`, [zip 찾아보기…]로 고른 `.zip`이 아닌 파일은 `.zip 파일이 아님 · <경로>`이고 칸을 바꾸지 않는다. 실제 시스템 창은 소유자 확인 필요다.
 - **기대 다이제스트(b).** 칸이 비면 다이제스트 없이, 아니면 `sha256:`와 소문자 16진 64자리 하나만 받아 모든 요청의 `expected_digest`에 싣는다. 다른 꼴이면 단추가 꺼지고 이유가 `쓸 수 없음(기대 다이제스트가 sha256:와 소문자 16진 64자리가 아님)`이다. 경로가 `.zip`으로 끝나고 칸이 비면 [폴더 검사]와 [이 판 설치]가 `쓸 수 없음(기대 다이제스트 없음)`이다(패널은 키를 칠 때 파일 시스템을 보지 않으므로 이름만 본다. 폴더인지는 엔진이 본다). 목록에서 팩을 고르거나 설치 뒤 설치한 폴더를 다시 검사할 때는 칸을 비운다(그 값은 친 입력의 것이다).
 - **확인 글(b).** 답에 `digest_match`가 있으면 상세와 확인 창에 상태 줄 밑으로 두 줄이 온다: `다이제스트 일치 · 팩 다이제스트 · <값>` 또는 `다이제스트 일치 · 아카이브 SHA-256 · <값>`(아이콘 Info), 그리고 `받은 바이트가 이 값의 바이트라는 뜻이다. 누가 만들었는지는 말하지 않는다. 서명이 아니다.` 영어는 `Digest matches · Pack digest · <value>`, `Digest matches · Archive SHA-256 · <value>`, `The bytes received are the bytes of this value. It does not say who made them. It is not a signature.`이다. 불일치는 엔진의 거부이고 `팩 작업 실패 · … · 이유 · 다이제스트 불일치: 기대 <값>, 실제 <값>`으로 보인다.
 - **zip(c).** zip의 검사 답은 자리가 `input`이라 [허용]·[개발 중으로 지정]·[허용 해제]는 지금처럼 `쓸 수 없음(사용자 또는 프로젝트 팩 자리 필요)`이다. [이 판 설치]는 zip을 사용자 자리에 풀어 게시하고, 그 뒤 패널은 설치한 폴더를 기대 다이제스트 없이 다시 검사한다.
@@ -92,3 +94,8 @@ AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 �
 ## 꾸러미 UXR-VIS: 상세의 닫힌 묶음
 
 - 상세 열의 머리는 팩 이름의 구역 머리 띠이고, 그 아래 가상 목록의 머리 줄마다 닫힌 묶음이 시작한다: 행마다 옆선, 머리 줄의 윗선, 묶음의 마지막 행의 아랫선(키트의 `section_list_row`). 키 없는 줄도 묶음 안의 키 칸 자리에 선다. 키 칸은 `KeyWidth::Narrow`.
+
+## UXR-L2 · 해석기와 운영체제의 글에 표지 (꾸러미 UXR-L2, ADR 0070, 리뷰 I10)
+
+- **글.** 팩 관리자의 문제 줄(`problems::label`)에서 TOML이 아닌 팩 파일은 `<파일> · 해석기 원문: <해석기 글>` / `<file> · Parser raw text: <parser text>`이고(앞에는 `<파일> · <글>`), 읽지 못한 팩 자리는 `<경로> · 운영체제 원문: <시스템의 글>` / `<path> · OS raw text: <system text>`다. 팩이 나열한 파일을 읽지 못한 줄(`PartProblem::Unreadable`)의 세부는 시스템의 글이거나 `hbs_files`의 입력 한도 글이고 문제가 어느 쪽인지 말하지 않아 `hbs`처럼 표지 없이 그대로다. AI에게 주는 사실(`fact_label`)은 그대로다. 표지는 `hbs_schema::language::RawSource`에서 읽는다.
+- **시험.** `src/problems.rs`의 `the_parser_message_and_the_system_words_carry_their_raw_markers`.

@@ -612,3 +612,39 @@ fn the_effect_line_says_the_guards_class_beside_the_declared_one(cx: &mut TestAp
         "status:info.svg:Effect class · de_energize".into()
     ));
 }
+
+/// Review I9 (ACC-7.25): the panel's refusal of a manual request that no longer matches the
+/// form stays after the window's language changes and is drawn in the new language, the old
+/// words gone. Catches the panel keeping its message as a string of the event's language again.
+#[gpui::test]
+fn a_refused_request_is_said_again_in_the_new_language(cx: &mut TestAppContext) {
+    let (panel, window, peer) = open_panel(cx, hbs_ui::UiLanguage::Korean, connected);
+    set(window, &panel, MonitorPick::Role, "cooler");
+    kind(window, &panel, ManualKind::Invoke);
+    set(window, &panel, MonitorPick::Member, "set_speed");
+    window.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            let edit = p.form.as_ref().unwrap().params[0].1.edit.clone();
+            edit.update(cx, |e, cx| e.set_value("850 rpm", w, cx))
+                .unwrap();
+            p.rebuild_form(w, cx);
+        })
+    });
+    draw(window);
+    let current = form(window, &panel, |f| f.request.clone().unwrap());
+    let mut changed = (*current).clone();
+    changed.revision += 1;
+    window.update(|_, cx| panel.update(cx, |p, cx| p.submit(&Arc::new(changed), cx)));
+    draw(window);
+    assert!(peer.next_call().is_none());
+    let korean = "수동 요청 입력 또는 연결 판이 바뀜";
+    let english = "Manual input or connection revision changed";
+    assert!(painted(window, hbs_ui::text_selector(korean)));
+    window.update(|_, cx| {
+        let look = panel.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx));
+    });
+    draw(window);
+    assert!(painted(window, hbs_ui::text_selector(english)));
+    assert!(!painted(window, hbs_ui::text_selector(korean)));
+}

@@ -18,7 +18,7 @@ pub const PANEL_PROBLEMS: &str = "hbstudio.panel.problems";
 pub const COMMANDS_STAGE3: [(&str, UiPhrase); 5] = [
     (
         COMMAND_VIEW_SOURCE,
-        UiPhrase::new("View: Source", "보기: 원문"),
+        UiPhrase::new("View: Source text", "보기: 원문"),
     ),
     (
         COMMAND_VIEW_STEPS,

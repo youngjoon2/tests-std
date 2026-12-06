@@ -34,15 +34,15 @@ const FILE: &str = r"C:\hbs-fixture\전원 시험\boot.hbt";
 #[test]
 fn the_changed_on_disk_question_has_its_words_answers_and_cancel() {
     let spec = changed_on_disk_prompt("power cycle.hbt").unwrap();
-    assert_eq!(spec.title(), "디스크의 파일이 바뀌었습니다");
+    assert_eq!(spec.title(), "디스크의 파일이 바뀜");
     assert_eq!(
         spec.message(),
-        "'power cycle.hbt'이(가) 다른 프로그램에서 바뀌었습니다."
+        "'power cycle.hbt' 파일이 다른 프로그램에서 바뀌었다."
     );
     assert_eq!(
         spec.detail(),
         Some(
-            "다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있습니다. 덮어쓰면 디스크의 변경이 사라집니다."
+            "다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있다. 덮어쓰면 디스크의 변경이 사라진다."
         )
     );
     let choices: Vec<&str> = spec
@@ -54,7 +54,7 @@ fn the_changed_on_disk_question_has_its_words_answers_and_cancel() {
     assert_eq!((spec.initial(), spec.cancel()), (2, 2));
     assert_eq!(
         changed_on_disk_message(""),
-        "''이(가) 다른 프로그램에서 바뀌었습니다."
+        "'' 파일이 다른 프로그램에서 바뀌었다."
     );
     assert!(changed_on_disk_prompt("").is_ok());
 }
@@ -262,7 +262,7 @@ fn ui_state_outcomes_are_notices_but_missing_and_loaded() {
         })
         .as_deref(),
         Some(
-            r"화면 상태 파일을 쓰지 않음: 1줄 40칸에서 읽지 못함: C:\hbs-fixture\local\ui-state.rejected-1.json(으)로 옮김"
+            r"화면 상태 파일을 쓰지 않음: 1줄 40칸에서 읽지 못함: 옮긴 자리 C:\hbs-fixture\local\ui-state.rejected-1.json"
         )
     );
     assert_eq!(
@@ -321,6 +321,6 @@ fn layout_and_menu_notices_carry_the_cause() {
     );
     assert_eq!(
         menu_refused_text("저장", &ShellError::OverlayOpen),
-        "저장: 다른 겹침 층이 떠 있습니다"
+        "저장: 다른 겹침 층이 떠 있음"
     );
 }

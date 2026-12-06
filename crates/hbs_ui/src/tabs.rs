@@ -119,7 +119,7 @@ impl TabItemError {
             Self::EmptyLabel { index } => crate::ui_format!(
                 language,
                 "The label of tab {index} is empty",
-                "탭 {index}의 제목이 비어 있습니다"
+                "탭 {index}의 제목이 비어 있음"
             ),
         }
     }
@@ -135,7 +135,7 @@ impl fmt::Display for TabIndexError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "tab index {} is outside a set of {} tabs",
+            "tab index {} is outside the tab count {}",
             self.index, self.len
         )
     }

@@ -238,7 +238,7 @@ fn a_new_request_over_unreviewed_proposals_is_told_first_and_goes_when_sent_agai
         assert_eq!(row.caption.english, "Unreviewed proposals remain");
         assert!(
             row.body_in(hbs_assist::Language::Korean)
-                .contains("아직 수락하지 않은 제안 조각 1개가 있습니다")
+                .contains("아직 수락하지 않은 제안 조각이 1개 있다")
         );
     });
     submit(&mut h);

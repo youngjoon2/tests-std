@@ -96,8 +96,9 @@ pub enum ExplorerEvent {
     /// The person pressed [Open folder…] of the empty state 「No folder open」 (review L4): the
     /// assembly asks for a folder as the File menu's Open folder does.
     OpenFolderRequested,
-    /// The filter field refused an input (a pasted line break, for example); the kit's text.
-    FilterRejected(SharedString),
+    /// The filter field refused an input (a pasted line break, for example): the kit's refusal
+    /// as a value, worded by the owner in the language of the moment (review I9).
+    FilterRejected(hbs_ui::InputError),
     /// The filter field could not shape its text; the kit's text.
     RenderFailed(SharedString),
 }
@@ -198,7 +199,7 @@ impl ExplorerView {
                 cx,
             )
         }) {
-            cx.emit(ExplorerEvent::FilterRejected(error.message_in(lang).into()));
+            cx.emit(ExplorerEvent::FilterRejected(error));
         }
         let tree = cx.new(|cx| {
             Tree::new(
@@ -223,7 +224,7 @@ impl ExplorerView {
                                 cx,
                             )
                         }) {
-                            cx.emit(ExplorerEvent::FilterRejected(e.message_in(lang).into()));
+                            cx.emit(ExplorerEvent::FilterRejected(e));
                         }
                         v.tree.update(cx, |t, cx| {
                             t.set_empty_label(
@@ -749,9 +750,7 @@ impl ExplorerView {
         match event {
             TextInputEvent::Changed(value) => self.set_tag_filter(value, cx),
             TextInputEvent::Confirmed(_) | TextInputEvent::Cancelled => {}
-            TextInputEvent::Rejected(error) => cx.emit(ExplorerEvent::FilterRejected(
-                error.message_in(self.lang).into(),
-            )),
+            TextInputEvent::Rejected(error) => cx.emit(ExplorerEvent::FilterRejected(*error)),
             TextInputEvent::RenderFailed(message) => {
                 cx.emit(ExplorerEvent::RenderFailed(message.clone()))
             }

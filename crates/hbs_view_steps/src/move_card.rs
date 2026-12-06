@@ -1,43 +1,44 @@
 //! A card move asks the sole structural editor for patches; it never rewrites indentation.
 use crate::{CardRecord, MoveDirection};
+use hbs_schema::language::LocalizedText;
 use hbs_script::{EditOp, EditPlan, Node, Script, block_of, edit};
 use hbs_text::{LineId, TextDocument};
 use std::collections::HashMap;
 
 pub(crate) fn plan(
-    lang: hbs_ui::UiLanguage,
     text: &TextDocument,
     script: &Script,
     cards: &[CardRecord],
     line: LineId,
     direction: MoveDirection,
-) -> Result<EditPlan, String> {
+) -> Result<EditPlan, LocalizedText> {
     let index = cards
         .iter()
         .position(|card| card.source.file == 0 && card.source.line == line)
         .ok_or_else(|| {
-            lang.label(
+            crate::pair(
                 "Card belongs to a different document",
                 "이 문서의 카드가 아님",
             )
-            .to_owned()
         })?;
     let block = block_of(text, script, line).map_err(|error| {
-        hbs_ui::ui_format!(
-            lang,
-            "Structural edit · {}",
-            "구조 편집 · {}",
-            hbs_workspace::structural_edit_text_in(error, crate::model_language(lang))
-        )
+        crate::said(|lang| {
+            hbs_ui::ui_format!(
+                lang,
+                "Structural edit · {}",
+                "구조 편집 · {}",
+                hbs_workspace::structural_edit_text_in(error, crate::model_language(lang))
+            )
+        })
     })?;
     let first = text
         .line(block.first)
-        .ok_or_else(|| lang.label("No line to move", "옮길 줄이 없음").to_owned())?
+        .ok_or_else(|| crate::pair("No line to move", "옮길 줄이 없음"))?
         .range
         .start;
     let last = text
         .line(block.last)
-        .ok_or_else(|| lang.label("No line to move", "옮길 줄이 없음").to_owned())?
+        .ok_or_else(|| crate::pair("No line to move", "옮길 줄이 없음"))?
         .range
         .end;
     let outside = |card: &&CardRecord| {
@@ -48,37 +49,31 @@ pub(crate) fn plan(
         MoveDirection::Up => cards[..index].iter().rev().find(outside),
         MoveDirection::Down => cards[index + 1..].iter().find(outside),
     }
-    .ok_or_else(|| {
-        lang.label("No neighboring card to move", "옮길 이웃 카드가 없음")
-            .to_owned()
-    })?;
+    .ok_or_else(|| crate::pair("No neighboring card to move", "옮길 이웃 카드가 없음"))?;
     let (parents, children) = hierarchy(script);
     let parent = parents.get(&neighbor.source.line).copied().ok_or_else(|| {
-        lang.label(
+        crate::pair(
             "Neighbor has no structural position",
             "이웃의 구조 위치가 없음",
         )
-        .to_owned()
     })?;
     let before = match direction {
         MoveDirection::Up => Some(neighbor.source.line),
         MoveDirection::Down => {
             let siblings = children.get(&parent).ok_or_else(|| {
-                lang.label(
+                crate::pair(
                     "Neighbor has no structural position",
                     "이웃의 구조 위치가 없음",
                 )
-                .to_owned()
             })?;
             let at = siblings
                 .iter()
                 .position(|&id| id == neighbor.source.line)
                 .ok_or_else(|| {
-                    lang.label(
+                    crate::pair(
                         "Neighbor has no structural position",
                         "이웃의 구조 위치가 없음",
                     )
-                    .to_owned()
                 })?;
             siblings[at + 1..].iter().copied().find(|&id| id != line)
         }
@@ -93,12 +88,14 @@ pub(crate) fn plan(
         },
     )
     .map_err(|error| {
-        hbs_ui::ui_format!(
-            lang,
-            "Structural edit · {}",
-            "구조 편집 · {}",
-            hbs_workspace::structural_edit_text_in(error, crate::model_language(lang))
-        )
+        crate::said(|lang| {
+            hbs_ui::ui_format!(
+                lang,
+                "Structural edit · {}",
+                "구조 편집 · {}",
+                hbs_workspace::structural_edit_text_in(error, crate::model_language(lang))
+            )
+        })
     })
 }
 /// The line of the moved card in `after`, the text the move made: the structural editor writes

@@ -4,7 +4,7 @@ use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
     Window, div, prelude::*,
 };
-use hbs_schema::ValueType;
+use hbs_schema::{ValueType, language::LocalizedText};
 use hbs_station::{Station, StationEvent};
 use hbs_ui::{
     Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
@@ -56,6 +56,73 @@ fn page_actions(lang: hbs_ui::UiLanguage) -> [(BenchAction, &'static str, &'stat
 }
 /// The id prefix of a row of the 「이 PC」 section: `local:<row of the section>`.
 const LOCAL_ROW: &str = "local:";
+
+/// A message line in both languages, `make` in each (review I9, ACC-7.25): the view keeps the
+/// pair and draws the half of the window's language of the moment.
+pub(crate) fn said(make: impl Fn(hbs_ui::UiLanguage) -> String) -> LocalizedText {
+    LocalizedText::render(|language| {
+        make(match language {
+            hbs_schema::language::Language::English => hbs_ui::UiLanguage::English,
+            hbs_schema::language::Language::Korean => hbs_ui::UiLanguage::Korean,
+        })
+    })
+}
+/// The half of `text` in `lang`.
+pub(crate) fn said_in(text: &LocalizedText, lang: hbs_ui::UiLanguage) -> &str {
+    text.text(crate::model_language(lang))
+}
+/// `쓸 수 없음(<why>)` in both languages, `why` in each.
+fn unavailable_said(why: impl Fn(hbs_ui::UiLanguage) -> String) -> LocalizedText {
+    said(|lang| {
+        let why = why(lang);
+        hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})")
+    })
+}
+/// `step` in the language `first`, and only when it refuses in the other one too: a pure step of
+/// a model that words its refusal in one language gives it in both (review I9). The value is the
+/// one of `first`, the window's language of the moment.
+pub(crate) fn in_both<T>(
+    first: hbs_schema::language::Language,
+    step: impl Fn(hbs_schema::language::Language) -> Result<T, String>,
+) -> Result<T, LocalizedText> {
+    use hbs_schema::language::Language;
+    // The language that is not `first`: `ALL` holds the two.
+    let other = Language::ALL
+        .into_iter()
+        .find(|language| *language != first)
+        .unwrap_or(first);
+    let refused = match step(first) {
+        Ok(value) => return Ok(value),
+        Err(refused) => refused,
+    };
+    match step(other) {
+        Ok(value) => Ok(value),
+        Err(again) => Err(LocalizedText::render(|language| {
+            if language == first {
+                refused.clone()
+            } else {
+                again.clone()
+            }
+        })),
+    }
+}
+/// A message line kept from the event that made it (review I9, ACC-7.25).
+#[derive(Clone, Debug)]
+pub(crate) enum Said {
+    /// In both languages: drawn in the window's language of the moment.
+    Both(LocalizedText),
+    /// Words that come in one language only (the refusal of `BenchForm::edit`, the cause of
+    /// `LocalSection::write`, a text input's `RenderFailed`): kept as they were made.
+    Once(SharedString),
+}
+impl Said {
+    pub(crate) fn text(&self, lang: hbs_ui::UiLanguage) -> &str {
+        match self {
+            Self::Both(text) => said_in(text, lang),
+            Self::Once(text) => text,
+        }
+    }
+}
 
 #[derive(Default)]
 struct Fields {
@@ -288,7 +355,8 @@ pub struct BenchEditor {
     id: DocumentId,
     registries: Entity<Registries>,
     station: Entity<Station>,
-    look: Entity<UiAppearance>,
+    /// The window's appearance (its language); tests change it as the settings do.
+    pub(crate) look: Entity<UiAppearance>,
     tree: Entity<Tree>,
     input: Entity<TextInput>,
     focus: [FocusHandle; 7],
@@ -298,14 +366,23 @@ pub struct BenchEditor {
     local: Option<Arc<LocalSection>>,
     /// The chosen row of the 「이 PC」 section; never with `selected`.
     local_selected: Option<usize>,
-    /// What the 「이 PC」 section says: a refusal, a write's cause or that it was saved.
-    local_message: Option<SharedString>,
+    /// What the 「이 PC」 section says after an event: a refusal, a write's cause or that it was
+    /// saved, kept as said and drawn in the window's language of the moment (review I9).
+    local_message: Option<Said>,
     epoch: Rc<()>,
     /// The latest rows asked for after a bench change; an older answer is not shown.
     projection: Rc<()>,
     /// What the station's bench snapshot says of the identities and the last discovery.
     seen: found::Seen,
-    message: Option<SharedString>,
+    /// What the editor says after an event (a refusal, a reason, why an edit or a save failed),
+    /// kept as said and drawn in the window's language of the moment (review I9, ACC-7.25). A
+    /// read of the form after a change of the document or the registry clears it; the read
+    /// again after a change of language keeps it.
+    message: Option<Said>,
+    /// What the last read of the form says (the document closed, the registry not ready, the
+    /// form's issues, why it could not be read), in the language of that read: a change of
+    /// language reads again. Shown while no event's message is.
+    read_message: Option<SharedString>,
     menu: Option<Entity<hbs_ui::menu::Menu>>,
     menu_tab: isize,
 }
@@ -390,9 +467,13 @@ impl BenchEditor {
                 DocumentEvent::SaveFailed {
                     id: changed, error, ..
                 } if *changed == id => {
-                    let lang = crate::model_language(this.look.read(cx).snapshot().language);
-                    this.message =
-                        Some(hbs_workspace::document_words::save_cause_text_in(lang, error).into());
+                    let error = error.clone();
+                    this.message = Some(Said::Both(said(|lang| {
+                        hbs_workspace::document_words::save_cause_text_in(
+                            crate::model_language(lang),
+                            &error,
+                        )
+                    })));
                     cx.notify();
                 }
                 _ => {}
@@ -423,8 +504,9 @@ impl BenchEditor {
                     t.set_empty_label(lang.label("No settings", "설정 항목 없음"), cx)
                 });
                 // The form's words (the drivers' pack states, the reasons of invalid values,
-                // its issues) are read in the window's language: read it again (FR-UXA-25).
-                editor.refresh(cx);
+                // its issues) are read in the window's language: read it again (FR-UXA-25). What
+                // an event said stays, drawn in the new language (review I9).
+                editor.read_form(cx);
             }
         })
         .detach();
@@ -447,6 +529,7 @@ impl BenchEditor {
             projection: Rc::new(()),
             seen,
             message: None,
+            read_message: None,
             menu: None,
             menu_tab: tab + 9,
         };
@@ -485,15 +568,21 @@ impl BenchEditor {
         })
         .detach();
     }
+    /// Reads the form again after a change of the document or the registry: what an event said
+    /// before it is cleared.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.message = None;
+        self.read_form(cx);
+    }
     /// Reads the form again. The rows and the chosen field stay until the new form is read: a
     /// value written does not empty the list or drop the choice (FR-UXA-42).
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    fn read_form(&mut self, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
         let epoch = Rc::new(());
         self.epoch = epoch.clone();
         let Some(doc) = self.documents.read(cx).snapshot(self.id) else {
             self.clear(cx);
-            self.message = Some(lang.label("Document closed", "문서가 닫힘").into());
+            self.read_message = Some(lang.label("Document closed", "문서가 닫힘").into());
             cx.notify();
             return;
         };
@@ -501,7 +590,7 @@ impl BenchEditor {
         let RegistryState::Ready(ready) = state.as_ref() else {
             self.clear(cx);
             // The words every settings view gives a registry not ready yet (FR-UXA-26).
-            self.message = Some(
+            self.read_message = Some(
                 lang.label(
                     "Unavailable (registry not ready)",
                     "쓸 수 없음(레지스트리 준비 중)",
@@ -537,7 +626,7 @@ impl BenchEditor {
                 }
                 match result {
                     Ok((form, local, rows, seen)) => {
-                        this.message =
+                        this.read_message =
                             (!form.issues.is_empty()).then(|| form.issues.join("\n").into());
                         let form = Arc::new(form);
                         this.form = Some(form.clone());
@@ -566,7 +655,7 @@ impl BenchEditor {
                     }
                     Err(e) => {
                         this.clear(cx);
-                        this.message = Some(e.into());
+                        this.read_message = Some(e.into());
                     }
                 }
                 cx.notify();
@@ -592,9 +681,17 @@ impl BenchEditor {
     pub fn selected(&self) -> Option<usize> {
         self.selected
     }
-    /// What the editor says now: a refusal, a reason or an issue of the read.
-    pub fn message(&self) -> Option<&SharedString> {
-        self.message.as_ref()
+    /// What the editor says now in the window's language: a refusal, a reason or an issue of
+    /// the read.
+    pub fn message(&self, cx: &App) -> Option<&str> {
+        self.message_in(self.look.read(cx).snapshot().language)
+    }
+    /// What the editor says in `lang`: what an event said, else what the last read says.
+    fn message_in(&self, lang: hbs_ui::UiLanguage) -> Option<&str> {
+        self.message
+            .as_ref()
+            .map(|said| said.text(lang))
+            .or(self.read_message.as_deref())
     }
     /// This PC's local layer of the bench as last read: the 「이 PC」 section (ADR 0057).
     pub fn local_section(&self) -> Option<&LocalSection> {
@@ -604,15 +701,16 @@ impl BenchEditor {
     pub fn local_selected(&self) -> Option<usize> {
         self.local_selected
     }
-    /// What the 「이 PC」 section says now: a refusal, why a write failed, or that it was saved.
-    pub fn local_message(&self) -> Option<&SharedString> {
-        self.local_message.as_ref()
+    /// What the 「이 PC」 section says now in the window's language: a refusal, why a write
+    /// failed, or that it was saved.
+    pub fn local_message(&self, cx: &App) -> Option<&str> {
+        let lang = self.look.read(cx).snapshot().language;
+        self.local_message.as_ref().map(|said| said.text(lang))
     }
     /// Chooses the row `index` of the 「이 PC」 section (Enter or a double press on its row):
     /// the value both layers make goes into the input, with the focus there while the section
     /// can be written. A local layer that cannot be used offers no row.
     pub fn select_local(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         let Some(section) = self.local.clone() else {
             return;
         };
@@ -625,10 +723,7 @@ impl BenchEditor {
         let result = self.input.update(cx, |input, cx| {
             input.set_value(row.value.as_deref().unwrap_or(""), window, cx)
         });
-        self.local_message = result.err().map(|e| {
-            let e = e.message_in(lang);
-            hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into()
-        });
+        self.local_message = result.err().map(|e| Said::Both(input_said(e)));
         if self.writable(cx) {
             window.focus(&self.input.focus_handle(cx), cx);
         }
@@ -646,22 +741,25 @@ impl BenchEditor {
     /// Why the 「이 PC」 section writes nothing now: the safety fields are read-only (the bench
     /// file's rule, FR-UXA-2), or the local layer's own document has unsaved edits (a write
     /// would pass them by).
-    fn local_unwritable(&self, path: &Path, cx: &App) -> Option<SharedString> {
-        let lang = self.look.read(cx).snapshot().language;
+    fn local_unwritable(&self, path: &Path, cx: &App) -> Option<Said> {
         let why = if !self.writable(cx) {
-            lang.label("Safety fields are read-only", "안전 항목 읽기 전용")
-                .to_owned()
+            unavailable_said(|lang| {
+                lang.label("Safety fields are read-only", "안전 항목 읽기 전용")
+                    .to_owned()
+            })
         } else if self.local_document(path, cx).is_some_and(|d| d.dirty) {
             use hbs_schema::language::StatusWord;
-            format!(
-                "{} · {}",
-                StatusWord::Unsaved.label_with(lang.labels()),
-                StatusWord::BenchLocalLayer.label_with(lang.labels())
-            )
+            unavailable_said(|lang| {
+                format!(
+                    "{} · {}",
+                    StatusWord::Unsaved.label_with(lang.labels()),
+                    StatusWord::BenchLocalLayer.label_with(lang.labels())
+                )
+            })
         } else {
             return None;
         };
-        Some(hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into())
+        Some(Said::Both(why))
     }
     /// Writes `value` as the chosen row's key into this PC's local layer (ADR 0057): an empty
     /// value removes the key (the bench file's value stays). The edit is made and checked on
@@ -686,19 +784,25 @@ impl BenchEditor {
             return;
         }
         let read = section.clone();
-        let edit = cx.background_spawn(async move { read.edit(index, &value, model) });
+        // The edit writes nothing: a refusal is made in both languages, kept and drawn in the
+        // window's language of the moment (review I9).
+        let edit = cx.background_spawn(async move {
+            in_both(model, |language| read.edit(index, &value, language))
+        });
         cx.spawn(async move |this, cx| {
             let edited = edit.await;
             let _ = this.update(cx, |this, cx| {
                 let bytes = match edited {
                     Ok(Some(bytes)) => bytes,
                     Ok(None) => {
-                        this.local_message = Some(lang.label("No change", "바뀐 것 없음").into());
+                        this.local_message = Some(Said::Both(said(|lang| {
+                            lang.label("No change", "바뀐 것 없음").to_owned()
+                        })));
                         cx.notify();
                         return;
                     }
-                    Err(why) => {
-                        this.local_message = Some(why.into());
+                    Err(refused) => {
+                        this.local_message = Some(Said::Both(refused));
                         cx.notify();
                         return;
                     }
@@ -724,31 +828,35 @@ impl BenchEditor {
     /// After a write of the 「이 PC」 section: its words, the open document of the layer read
     /// again, the section read again and the event.
     fn local_written(&mut self, path: &Path, written: Result<(), String>, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         use hbs_schema::language::StatusWord;
         match written {
             Ok(()) => {
-                let mut said = format!(
-                    "{} · {}",
-                    StatusWord::BenchLocalLayer.label_with(lang.labels()),
-                    StatusWord::Saved.label_with(lang.labels())
-                );
-                if let Some(document) = self.local_document(path, cx) {
-                    let reload = self.documents.update(cx, |d, cx| d.reload(document.id, cx));
-                    // Refused only while the document is being saved (or already closed): its
-                    // tab then shows the bytes it holds, and its own save compares the disk.
-                    if reload.is_err() {
+                // Refused only while the document is being saved (or already closed): its tab
+                // then shows the bytes it holds, and its own save compares the disk.
+                let unread = self.local_document(path, cx).is_some_and(|document| {
+                    self.documents
+                        .update(cx, |d, cx| d.reload(document.id, cx))
+                        .is_err()
+                });
+                self.local_message = Some(Said::Both(said(|lang| {
+                    let mut said = format!(
+                        "{} · {}",
+                        StatusWord::BenchLocalLayer.label_with(lang.labels()),
+                        StatusWord::Saved.label_with(lang.labels())
+                    );
+                    if unread {
                         said.push_str(lang.label(
                             " · Open document not read again",
                             " · 열린 문서를 다시 읽지 못함",
                         ));
                     }
-                }
-                self.local_message = Some(said.into());
+                    said
+                })));
                 cx.emit(BenchEditorEvent::LocalLayerWritten);
                 self.refresh(cx);
             }
-            Err(why) => self.local_message = Some(why.into()),
+            // `LocalSection::write` gives its cause in one language only: kept as made.
+            Err(why) => self.local_message = Some(Said::Once(why.into())),
         }
         cx.notify();
     }
@@ -756,7 +864,6 @@ impl BenchEditor {
     /// the input, or its words into a list, with the focus there; a row without a value of its
     /// own says so instead of doing nothing (FR-UXA-18, FR-UXA-42).
     pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         let Some(form) = self.form.clone() else {
             return;
         };
@@ -770,13 +877,13 @@ impl BenchEditor {
         self.local_selected = None;
         if f.kind.is_none() {
             self.menu = None;
-            self.message = Some(
+            self.message = Some(Said::Both(said(|lang| {
                 lang.label(
                     "Unavailable (this row holds no value to change)",
                     "쓸 수 없음(고칠 값이 없는 행)",
                 )
-                .into(),
-            );
+                .to_owned()
+            })));
             cx.notify();
             return;
         }
@@ -784,10 +891,7 @@ impl BenchEditor {
         let result = self.input.update(cx, |input, cx| {
             input.set_value(f.value.as_deref().unwrap_or(""), window, cx)
         });
-        self.message = result.err().map(|e| {
-            let e = e.message_in(lang);
-            hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into()
-        });
+        self.message = result.err().map(|e| Said::Both(input_said(e)));
         if self.writable(cx) {
             match &self.menu {
                 Some(menu) => window.focus(&menu.read(cx).focus_handle(), cx),
@@ -844,18 +948,17 @@ impl BenchEditor {
         }
     }
     pub fn apply(&mut self, value: String, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         let Some((form, index)) = self.form.clone().zip(self.selected) else {
             return;
         };
         if !self.writable(cx) || !self.current(&form, cx) {
-            self.message = Some(
+            self.message = Some(Said::Both(said(|lang| {
                 lang.label(
                     "Unavailable (safety fields are read-only or the document is stale)",
                     "쓸 수 없음(안전 항목 읽기 전용 또는 문서가 낡음)",
                 )
-                .into(),
-            );
+                .to_owned()
+            })));
             cx.notify();
             return;
         }
@@ -865,17 +968,18 @@ impl BenchEditor {
             let patch = work.await;
             let _ = this.update(cx, |this, cx| {
                 if !this.writable(cx) || !this.current(&form, cx) {
-                    this.message = Some(
+                    this.message = Some(Said::Both(said(|lang| {
                         lang.label(
                             "Unavailable (the edited bench or document changed)",
                             "쓸 수 없음(편집 중 벤치 또는 문서가 바뀜)",
                         )
-                        .into(),
-                    );
+                        .to_owned()
+                    })));
                     cx.notify();
                     return;
                 }
-                let result = patch.and_then(|p| {
+                // `BenchForm::edit` refuses in the form's one language: kept as made.
+                let result = patch.map_err(|why| Said::Once(why.into())).and_then(|p| {
                     this.documents
                         .update(cx, |d, cx| {
                             d.edit(
@@ -887,23 +991,25 @@ impl BenchEditor {
                             )
                         })
                         .map(|_| ())
-                        .map_err(|e| {
-                            hbs_workspace::edit_failure_text_in(
-                                &e,
-                                lang.select(
-                                    hbs_workspace::Language::English,
-                                    hbs_workspace::Language::Korean,
-                                ),
-                            )
-                            .to_owned()
-                        })
+                        .map_err(|e| Said::Both(edit_failure_said(e)))
                 });
-                this.message = result.err().map(Into::into);
+                this.message = result.err();
                 cx.notify();
             });
         })
         .detach();
     }
+}
+/// `편집 입력 · <why>` of an input that refused a value, in both languages.
+fn input_said(error: hbs_ui::InputError) -> LocalizedText {
+    said(|lang| {
+        let e = error.message_in(lang);
+        hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}")
+    })
+}
+/// Why an edit, an undo or a redo was refused, in both languages.
+fn edit_failure_said(error: hbs_workspace::EditFailure) -> LocalizedText {
+    said(|lang| hbs_workspace::edit_failure_text_in(&error, crate::model_language(lang)).to_owned())
 }
 impl Render for BenchEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -911,11 +1017,17 @@ impl Render for BenchEditor {
         let writable = self.writable(cx);
         let doc = self.documents.read(cx).snapshot(self.id);
         let mut controls = div().flex().flex_wrap();
-        let reasons = hbs_workspace::document_words::form_reasons_in(
-            crate::model_language(lang),
-            writable,
-            doc.as_deref(),
-        );
+        // Why each of undo, redo and save cannot act, in both languages: a press keeps what it
+        // says and it is drawn in the language of the moment (review I9).
+        let [english, korean] = [
+            hbs_workspace::Language::English,
+            hbs_workspace::Language::Korean,
+        ]
+        .map(|language| {
+            hbs_workspace::document_words::form_reasons_in(language, writable, doc.as_deref())
+        });
+        let reasons: [Option<(&'static str, &'static str)>; 3] =
+            std::array::from_fn(|i| english[i].zip(korean[i]));
         for (i, (id, label, reason)) in [
             ("bench-file", lang.label("Open file", "파일 열기"), None),
             ("bench-undo", lang.label("Undo", "되돌리기"), reasons[0]),
@@ -927,7 +1039,8 @@ impl Render for BenchEditor {
         {
             let entity = cx.weak_entity();
             // A button that cannot act is drawn disabled with why; a press says it (FR-UXA-18).
-            let unavailable = reason.map(|reason| {
+            let unavailable = reason.map(|(english, korean)| {
+                let reason = lang.select(english, korean);
                 SharedString::from(hbs_ui::ui_format!(
                     lang,
                     "Unavailable ({reason})",
@@ -936,16 +1049,17 @@ impl Render for BenchEditor {
             });
             controls = controls.child(
                 Button::new(id, label, &self.focus[i], self.look.clone())
-                    .unavailable(unavailable.clone())
+                    .unavailable(unavailable)
                     .on_activate(move |_, cx| {
-                        let unavailable = unavailable.clone();
                         let _ = entity.update(cx, |this, cx| {
                             if i == 0 {
                                 cx.emit(BenchEditorEvent::OpenFile(this.id));
                                 return;
                             }
-                            if let Some(reason) = unavailable {
-                                this.message = Some(reason);
+                            if let Some((english, korean)) = reason {
+                                this.message = Some(Said::Both(unavailable_said(|lang| {
+                                    lang.select(english, korean).to_owned()
+                                })));
                                 cx.notify();
                                 return;
                             }
@@ -953,34 +1067,18 @@ impl Render for BenchEditor {
                                 return;
                             }
                             let result = this.documents.update(cx, |d, cx| match i {
-                                1 => d.undo(this.id, cx).map(|_| ()).map_err(|e| {
-                                    hbs_workspace::edit_failure_text_in(
-                                        &e,
-                                        lang.select(
-                                            hbs_workspace::Language::English,
-                                            hbs_workspace::Language::Korean,
-                                        ),
-                                    )
-                                    .to_owned()
-                                }),
-                                2 => d.redo(this.id, cx).map(|_| ()).map_err(|e| {
-                                    hbs_workspace::edit_failure_text_in(
-                                        &e,
-                                        lang.select(
-                                            hbs_workspace::Language::English,
-                                            hbs_workspace::Language::Korean,
-                                        ),
-                                    )
-                                    .to_owned()
-                                }),
+                                1 => d.undo(this.id, cx).map(|_| ()).map_err(edit_failure_said),
+                                2 => d.redo(this.id, cx).map(|_| ()).map_err(edit_failure_said),
                                 _ => d.save(this.id, cx).map(|_| ()).map_err(|e| {
-                                    hbs_workspace::document_words::save_cause_text_in(
-                                        crate::model_language(lang),
-                                        &e,
-                                    )
+                                    said(|lang| {
+                                        hbs_workspace::document_words::save_cause_text_in(
+                                            crate::model_language(lang),
+                                            &e,
+                                        )
+                                    })
                                 }),
                             });
-                            this.message = result.err().map(Into::into);
+                            this.message = result.err().map(Said::Both);
                             cx.notify();
                         });
                     }),
@@ -991,7 +1089,8 @@ impl Render for BenchEditor {
         let bench = self.station.read(cx).snapshot();
         for (i, (action, id, label)) in page_actions(lang).into_iter().enumerate() {
             let entity = cx.weak_entity();
-            let unavailable = action.unavailable(&bench.bench).map(|reason| {
+            let why = action.unavailable(&bench.bench);
+            let unavailable = why.as_ref().map(|reason| {
                 let reason = reason.text(lang);
                 SharedString::from(hbs_ui::ui_format!(
                     lang,
@@ -1001,12 +1100,14 @@ impl Render for BenchEditor {
             });
             controls = controls.child(
                 Button::new(id, label, &self.focus[4 + i], self.look.clone())
-                    .unavailable(unavailable.clone())
+                    .unavailable(unavailable)
                     .on_activate(move |_, cx| {
-                        let unavailable = unavailable.clone();
+                        let why = why.clone();
                         let _ = entity.update(cx, |this, cx| {
-                            if let Some(reason) = unavailable {
-                                this.message = Some(reason);
+                            if let Some(reason) = why {
+                                this.message = Some(Said::Both(unavailable_said(|lang| {
+                                    reason.text(lang).to_owned()
+                                })));
                                 cx.notify();
                                 return;
                             }
@@ -1018,18 +1119,24 @@ impl Render for BenchEditor {
                     }),
             );
         }
-        let mut root = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(controls)
-            // As the DUT profile's view says it (FR-UXA-18).
-            .when(!writable, |v| {
-                v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
-            })
-            .children(self.message.clone())
-            .child(div().flex_1().min_h_0().child(self.tree.clone()))
-            .children(self.local_message.clone());
+        let mut root =
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(controls)
+                // As the DUT profile's view says it (FR-UXA-18).
+                .when(!writable, |v| {
+                    v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
+                })
+                .children(
+                    self.message_in(lang)
+                        .map(|text| hbs_ui::painted_text(SharedString::from(text.to_owned()))),
+                )
+                .child(div().flex_1().min_h_0().child(self.tree.clone()))
+                .children(self.local_message.as_ref().map(|said| {
+                    hbs_ui::painted_text(SharedString::from(said.text(lang).to_owned()))
+                }));
         // The chosen row of the 「이 PC」 section: its input and what the input takes.
         if let Some(row) = self
             .local

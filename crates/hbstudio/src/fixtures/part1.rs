@@ -55,8 +55,8 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
         (
             "편집",
             &[
-                ("실행 취소", Command("hbstudio.editor.undo")),
-                ("다시 실행", Command("hbstudio.editor.redo")),
+                ("되돌리기", Command("hbstudio.editor.undo")),
+                ("다시 하기", Command("hbstudio.editor.redo")),
                 ("잘라내기", Command("hbstudio.editor.cut")),
                 ("복사", Command("hbstudio.editor.copy")),
                 ("붙여넣기", Command("hbstudio.editor.paste")),
@@ -141,7 +141,7 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
                 ("모니터 열기", Command("hbstudio.panel.monitor")),
                 ("팩 관리자", Command("hbstudio.panel.packs")),
                 ("무장 유지", Command("hbstudio.bench.keep")),
-                ("무인 허가", Command("hbstudio.bench.permit")),
+                ("무인 실행 허가", Command("hbstudio.bench.permit")),
                 (
                     "통전 기록부 다시 읽기",
                     Command("hbstudio.bench.read_ledger"),
@@ -187,21 +187,18 @@ pub struct ChangedOnDisk {
 /// The changed-on-disk question. The titles are invented.
 pub fn expected_changed_on_disk() -> ChangedOnDisk {
     ChangedOnDisk {
-        title: "디스크의 파일이 바뀌었습니다",
-        detail: "다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있습니다. 덮어쓰면 디스크의 변경이 사라집니다.",
+        title: "디스크의 파일이 바뀜",
+        detail: "다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있다. 덮어쓰면 디스크의 변경이 사라진다.",
         choices: ["다시 읽기", "덮어쓰기", "취소"],
         reload: 0,
         overwrite: 1,
         initial: 2,
         cancel: 2,
         messages: vec![
-            (
-                "boot.hbt",
-                "'boot.hbt'이(가) 다른 프로그램에서 바뀌었습니다.",
-            ),
+            ("boot.hbt", "'boot.hbt' 파일이 다른 프로그램에서 바뀌었다."),
             (
                 "power cycle.hbt",
-                "'power cycle.hbt'이(가) 다른 프로그램에서 바뀌었습니다.",
+                "'power cycle.hbt' 파일이 다른 프로그램에서 바뀌었다.",
             ),
         ],
     }

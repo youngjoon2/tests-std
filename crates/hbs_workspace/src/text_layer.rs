@@ -169,34 +169,40 @@ pub(crate) const TOML_SYNTAX: DiagnosticKind = DiagnosticKind("toml-syntax");
 
 /// The finding of the parser's refusal of a TOML document (27.32 item 2): an error of the text
 /// layer at the range the parser names, its message the parser's own after the words of the
-/// command line (`TOML이 아니다` / `invalid TOML`). A parser that names no place, and bytes that
-/// are not UTF-8 (a document never is), put it at the start of the text. No fix.
+/// command line (`TOML이 아니다` / `invalid TOML`) and the parser's raw marker (`ux.md` 13.1). A
+/// parser that names no place, and bytes that are not UTF-8 (a document never is), put it at
+/// the start of the text. No fix.
 fn toml_syntax_finding(document: &TextDocument, error: &TomlError) -> Finding {
     let size = document.as_bytes().len();
-    let (range, detail) = match error {
+    let (range, text) = match error {
         TomlError::Syntax { range, detail, .. } => (
             range.map_or(ByteRange { start: 0, end: 0 }, |range| ByteRange {
                 start: range.start.min(size),
                 end: range.end.clamp(range.start.min(size), size),
             }),
-            detail.as_str(),
+            hbs_schema::human_text!(
+                |lang| "Invalid TOML: {}",
+                "TOML이 아니다: {}",
+                hbs_schema::language::RawSource::Parser.marked_in(lang, detail)
+            ),
         ),
         TomlError::InvalidUtf8 { valid_up_to } => {
             let at = (*valid_up_to).min(size);
-            (ByteRange { start: at, end: at }, "UTF-8")
+            (
+                ByteRange { start: at, end: at },
+                hbs_schema::human_text!("Invalid TOML: UTF-8", "TOML이 아니다: UTF-8"),
+            )
         }
     };
-    let text = hbs_schema::human_text!("Invalid TOML: {detail}", "TOML이 아니다: {detail}");
     Finding {
-        diagnostic: Diagnostic {
-            severity: Severity::Error,
-            layer: Layer::Syntax,
-            kind: TOML_SYNTAX,
+        diagnostic: Diagnostic::paired(
+            Severity::Error,
+            Layer::Syntax,
+            TOML_SYNTAX,
             range,
-            message: text.korean,
-            translation: Some((hbs_schema::language::Language::English, text.english.into())),
-            data: DiagnosticData::None,
-        },
+            text,
+            DiagnosticData::None,
+        ),
         layer: CheckLayer::Text,
         fix: FixState::NoFixFunction,
     }

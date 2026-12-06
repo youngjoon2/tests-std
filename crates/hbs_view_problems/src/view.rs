@@ -5,13 +5,14 @@ use crate::{
         project_header_in, project_refusal_text_in,
     },
     project_rows::ProjectRows,
-    rows::{Input, Rows},
+    rows::{Input, Rows, model_language},
 };
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Subscription,
     Window, div, prelude::*, px,
 };
 use hbs_schema::Severity;
+use hbs_schema::language::LocalizedText;
 use hbs_text::{ByteRange, Revision};
 use hbs_ui::tree::{Tree, TreeEvent, TreeRowFrame};
 use hbs_ui::{InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_scope};
@@ -186,22 +187,28 @@ pub struct ProblemsFrame {
     pub hidden: Option<usize>,
 }
 
+/// Why the panel could not do something, with its reason in both languages (review I9): the
+/// panel keeps the value and words it in the window's language of the moment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProblemsError {
-    Unavailable(SharedString),
+    Unavailable(LocalizedText),
 }
 
 impl ProblemsError {
-    fn label(&self, lang: hbs_ui::UiLanguage) -> String {
-        match self {
-            Self::Unavailable(reason) => hbs_schema::language::unavailable(
-                lang.select(
-                    hbs_schema::language::Language::English,
-                    hbs_schema::language::Language::Korean,
-                ),
-                reason,
-            ),
-        }
+    /// `쓸 수 없음(이유)` of a reason of the kit's words, `english` and `korean`.
+    pub(crate) fn unavailable(english: &str, korean: &str) -> Self {
+        Self::Unavailable(LocalizedText {
+            english: english.to_owned(),
+            korean: korean.to_owned(),
+        })
+    }
+    /// `쓸 수 없음(이유)` in both languages.
+    fn labels(&self) -> LocalizedText {
+        LocalizedText::render(|language| match self {
+            Self::Unavailable(reason) => {
+                hbs_schema::language::unavailable(language, reason.text(language))
+            }
+        })
     }
 }
 /// What the panel's line above the tree says: its icon and tone come from the kind, not from
@@ -211,6 +218,39 @@ enum MessageKind {
     Searching,
     Stale,
     Refusal,
+}
+
+/// The line above the open documents' tree, as a value (review I9): its words are made in the
+/// window's language when the frame is read or the panel painted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Message {
+    Searching,
+    Stale,
+    /// The rows could not be made; made again with the rows.
+    Refusal(LocalizedText),
+    /// Why a finding could not be reached: it stays when only the window's language changes.
+    Unreached(LocalizedText),
+}
+
+impl Message {
+    fn kind(&self) -> MessageKind {
+        match self {
+            Self::Searching => MessageKind::Searching,
+            Self::Stale => MessageKind::Stale,
+            Self::Refusal(_) | Self::Unreached(_) => MessageKind::Refusal,
+        }
+    }
+    fn text(&self, lang: hbs_ui::UiLanguage) -> SharedString {
+        match self {
+            Self::Searching => lang.label("Searching", "찾는 중").into(),
+            Self::Stale => hbs_schema::language::StatusWord::Stale
+                .label_with(lang.labels())
+                .into(),
+            Self::Refusal(text) | Self::Unreached(text) => {
+                text.text(model_language(lang)).to_owned().into()
+            }
+        }
+    }
 }
 
 /// What the panel asks of the assembly (package UXR-FLOW).
@@ -226,8 +266,8 @@ impl gpui::EventEmitter<ProblemsEvent> for ProblemsView {}
 pub struct ProblemsView {
     docked_tools: bool,
     lang: hbs_ui::UiLanguage,
-    /// The kind of `frame.message`, set with it.
-    message_kind: Option<MessageKind>,
+    /// The line above the open documents' tree; `frame.message` is made from it.
+    message: Option<Message>,
     services: ProblemsServices,
     appearance: Entity<UiAppearance>,
     tree: Entity<Tree>,
@@ -256,8 +296,8 @@ struct Project {
     generation: u64,
     /// The files of the rows shown; `None` before a report.
     files: Option<Arc<[crate::ProjectFileRecord]>>,
-    /// Why a finding could not be reached or the rows could not be made.
-    notice: Option<SharedString>,
+    /// Why a finding could not be reached or the rows could not be made, in both languages.
+    notice: Option<LocalizedText>,
     /// The numbered line request of the last finding gone to.
     request: Option<NavRequestId>,
     /// The focus of the header's buttons: the two scopes and the check.
@@ -303,7 +343,7 @@ pub fn create_problems(
                                 cx,
                             )
                         });
-                        v.prepare(cx);
+                        v.prepare_rows(true, cx);
                         v.prepare_project(cx);
                     }
                 },
@@ -384,7 +424,7 @@ pub fn create_problems(
         let mut view = ProblemsView {
             docked_tools: false,
             lang,
-            message_kind: Some(MessageKind::Searching),
+            message: Some(Message::Searching),
             services,
             appearance,
             tree,
@@ -396,7 +436,7 @@ pub fn create_problems(
                 scope: ProblemsScope::OpenDocuments,
                 files: None,
                 rows_built: None,
-                message: Some(lang.label("Searching", "찾는 중").into()),
+                message: None,
                 message_icon: None,
                 painted: Vec::new(),
                 project: ProjectFrame {
@@ -428,9 +468,8 @@ pub fn create_problems(
     })
 }
 impl ProblemsView {
-    fn set_message(&mut self, kind: MessageKind, text: impl Into<SharedString>) {
-        self.frame.message = Some(text.into());
-        self.message_kind = Some(kind);
+    fn set_message(&mut self, message: Message) {
+        self.message = Some(message);
     }
     pub fn services(&self) -> &ProblemsServices {
         &self.services
@@ -443,7 +482,8 @@ impl ProblemsView {
             frame.rows_built = Some(painted.constructed);
             frame.painted = painted.rows;
         }
-        frame.message_icon = self.message_kind.map(|kind| message_style(kind).0);
+        frame.message = self.message.as_ref().map(|m| m.text(self.lang));
+        frame.message_icon = self.message.as_ref().map(|m| message_style(m.kind()).0);
         frame.project = self.project_frame(cx);
         frame.hidden = frame.filter.is_on().then_some(self.hidden);
         frame
@@ -559,7 +599,8 @@ impl ProblemsView {
     /// while a check runs, or the refusal of the last request.
     fn project_message(&self) -> Option<(MessageKind, SharedString)> {
         if let Some(notice) = &self.project.notice {
-            return Some((MessageKind::Refusal, notice.clone()));
+            let text = notice.text(model_language(self.lang)).to_owned();
+            return Some((MessageKind::Refusal, text.into()));
         }
         match &self.project.snapshot.phase {
             ProjectCheckPhase::Running => Some((
@@ -598,7 +639,7 @@ impl ProblemsView {
         row: usize,
         cx: &mut Context<Self>,
     ) -> Result<(), ProblemsError> {
-        let missing = |en, ko| ProblemsError::Unavailable(self.lang.label(en, ko).into());
+        let missing = ProblemsError::unavailable;
         let record = self
             .project
             .rows
@@ -673,7 +714,7 @@ impl ProblemsView {
             && let Some((file, row)) = self.project.rows.finding(id)
             && let Err(e) = self.go_to_project(file, row, cx)
         {
-            self.project.notice = Some(e.label(self.lang).into());
+            self.project.notice = Some(e.labels());
             cx.notify();
         }
     }
@@ -694,7 +735,7 @@ impl ProblemsView {
         }
         self.project.request = None;
         if let Err(reason) = result {
-            self.project.notice = Some(reason.to_string().into());
+            self.project.notice = Some(reason.clone());
             cx.notify();
         }
     }
@@ -721,7 +762,7 @@ impl ProblemsView {
                 let rows = match prepared {
                     Ok(rows) => rows,
                     Err(reason) => {
-                        view.project.notice = Some(reason.label(view.lang).into());
+                        view.project.notice = Some(reason.labels());
                         ProjectRows::default()
                     }
                 };
@@ -757,13 +798,9 @@ impl ProblemsView {
             .as_ref()
             .is_some_and(|a| a.key.document != document)
         {
-            return Err(ProblemsError::Unavailable(
-                self.lang
-                    .label(
-                        "Analysis belongs to another document",
-                        "이 문서의 분석이 아님",
-                    )
-                    .into(),
+            return Err(ProblemsError::unavailable(
+                "Analysis belongs to another document",
+                "이 문서의 분석이 아님",
             ));
         }
         let snapshot = self
@@ -771,11 +808,7 @@ impl ProblemsView {
             .documents
             .read(cx)
             .snapshot(document)
-            .ok_or_else(|| {
-                ProblemsError::Unavailable(
-                    self.lang.label("Document is closed", "문서가 닫힘").into(),
-                )
-            })?;
+            .ok_or_else(|| ProblemsError::unavailable("Document closed", "문서가 닫힘"))?;
         let unsaved = self.services.analysis.read(cx).unsaved_inputs(document);
         let previous = self.inputs.iter_mut().find(|i| i.document.id == document);
         if analysis
@@ -812,19 +845,25 @@ impl ProblemsView {
         Ok(())
     }
     fn prepare(&mut self, cx: &mut Context<Self>) {
+        self.prepare_rows(false, cx)
+    }
+    /// Makes the open documents' rows again. With `relabel` (only the window's language
+    /// changed), why a finding could not be reached stays the line above the rows (review I9).
+    fn prepare_rows(&mut self, relabel: bool, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
         let lang = self.lang;
+        let kept = relabel && matches!(self.message, Some(Message::Unreached(_)));
         // The rows shown stay until the new ones are made: the panel does not blink to one line
         // at each keystroke, and `낡음` says what they are (FR-UXA-49).
         let had_files = self.frame.files.is_some();
-        if had_files || self.message_kind == Some(MessageKind::Stale) {
-            self.set_message(
-                MessageKind::Stale,
-                hbs_schema::language::StatusWord::Stale.label_with(lang.labels()),
-            );
-        } else {
-            self.set_message(MessageKind::Searching, lang.label("Searching", "찾는 중"));
+        if !kept {
+            let stale = had_files || self.message == Some(Message::Stale);
+            self.set_message(if stale {
+                Message::Stale
+            } else {
+                Message::Searching
+            });
         }
         cx.notify();
         let inputs = self.inputs.clone();
@@ -852,12 +891,12 @@ impl ProblemsView {
                         let retired = Rc::try_unwrap(old_rows).ok();
                         cx.background_spawn(async move { drop((old_files, retired)) })
                             .detach();
-                        view.frame.message = None;
-                        view.message_kind = None;
+                        if !kept {
+                            view.message = None;
+                        }
                     }
                     Err(reason) => {
-                        let text = reason.label(view.lang);
-                        view.set_message(MessageKind::Refusal, text);
+                        view.set_message(Message::Refusal(reason.labels()));
                         view.frame.files = None;
                         view.hidden = 0;
                         view.rows = Rc::new(Rows::default());
@@ -893,10 +932,7 @@ impl ProblemsView {
             AnalysisEvent::Stale { id } => {
                 if let Some(input) = self.inputs.iter_mut().find(|i| i.document.id == *id) {
                     input.now = self.services.analysis.read(cx).now(*id);
-                    self.set_message(
-                        MessageKind::Stale,
-                        hbs_schema::language::StatusWord::Stale.label_with(self.lang.labels()),
-                    );
+                    self.set_message(Message::Stale);
                     cx.notify();
                     self.prepare(cx);
                 }
@@ -960,8 +996,7 @@ impl ProblemsView {
             && let Some((document, row)) = self.rows.finding(id)
             && let Err(e) = self.go_to(document, row, cx)
         {
-            let text = e.label(self.lang);
-            self.set_message(MessageKind::Refusal, text);
+            self.set_message(Message::Unreached(e.labels()));
             cx.notify();
         }
     }
@@ -977,18 +1012,10 @@ impl ProblemsView {
             .iter()
             .find(|f| f.document == document)
             .ok_or_else(|| {
-                ProblemsError::Unavailable(
-                    self.lang
-                        .label("File could not be found", "파일을 찾을 수 없음")
-                        .into(),
-                )
+                ProblemsError::unavailable("File could not be found", "파일을 찾을 수 없음")
             })?;
         let finding = file.rows.get(row).ok_or_else(|| {
-            ProblemsError::Unavailable(
-                self.lang
-                    .label("Finding could not be found", "발견을 찾을 수 없음")
-                    .into(),
-            )
+            ProblemsError::unavailable("Finding could not be found", "발견을 찾을 수 없음")
         })?;
         let request = NavRequest {
             path: file.path.clone(),
@@ -1176,11 +1203,9 @@ impl Render for ProblemsView {
                 .flex()
                 .flex_col()
                 .children(
-                    self.frame
-                        .message
-                        .clone()
-                        .zip(self.message_kind)
-                        .and_then(|(label, kind)| status(label, kind)),
+                    self.message
+                        .as_ref()
+                        .and_then(|m| status(m.text(self.lang), m.kind())),
                 )
                 .when(self.frame.files.is_some(), |el| {
                     el.child(div().flex_1().min_h_0().child(self.tree.clone()))

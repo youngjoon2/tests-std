@@ -20,6 +20,7 @@ mod fx_ui2c;
 mod fx_ui2d;
 mod fx_ui2e;
 mod fx_ui3;
+mod language_change;
 mod navigation;
 mod painted_failures;
 mod slot_g;
@@ -235,7 +236,7 @@ fn open_compare_follow_edit_delete_and_limit_keep_korean_crlf_identity(cx: &mut 
     let keep = v.update(|_, cx| {
         cx.subscribe(&view, move |_, event: &ResultsEvent, _| {
             let ResultsEvent::Notice(s) = event;
-            ns.borrow_mut().push(s.to_string());
+            ns.borrow_mut().push(s.korean.clone());
         })
     });
     show(&mut v, &view, with_input(&path, old));
@@ -411,7 +412,14 @@ fn opening_an_earlier_result_link_does_not_undo_the_users_later_navigation(
     v.update(|_, cx| docs.update(cx, |d, cx| d.open(&paths[0], cx)))
         .unwrap();
     draw(&mut v);
-    probe.answer(calls[0].number, Err("앞선 탐색의 실패".into()), &mut v);
+    probe.answer(
+        calls[0].number,
+        Err(navigation::refused(
+            "An earlier navigation failed",
+            "앞선 탐색의 실패",
+        )),
+        &mut v,
+    );
     draw(&mut v);
     assert!(v.update(|_, cx| view.read(cx).frame().message.is_none()));
     assert_eq!(probe.requests.borrow().len(), 2);
@@ -527,7 +535,14 @@ fn a_record_path_uses_its_own_open_answer_and_forgets_the_alias_on_close(cx: &mu
         .unwrap();
     draw(&mut visual);
     assert!(visual.update(|_, cx| view.read(cx).frame().message.is_none()));
-    probe.answer(failed, Err("쓸 수 없음(열기 실패)".into()), &mut visual);
+    probe.answer(
+        failed,
+        Err(navigation::refused(
+            "Unavailable (open failed)",
+            "쓸 수 없음(열기 실패)",
+        )),
+        &mut visual,
+    );
     draw(&mut visual);
     assert_eq!(
         visual.update(|_, cx| view.read(cx).frame().message.unwrap().to_string()),
@@ -536,7 +551,14 @@ fn a_record_path_uses_its_own_open_answer_and_forgets_the_alias_on_close(cx: &mu
     go(&mut visual);
     let superseded = probe.requests.borrow()[3].number;
     show(&mut visual, &view, with_input(&other, old));
-    probe.answer(superseded, Err("이전 기록의 실패".into()), &mut visual);
+    probe.answer(
+        superseded,
+        Err(navigation::refused(
+            "A failure of the earlier record",
+            "이전 기록의 실패",
+        )),
+        &mut visual,
+    );
     draw(&mut visual);
     assert!(visual.update(|_, cx| view.read(cx).frame().message.is_none()));
     assert_eq!(probe.ordinary.get(), 0);

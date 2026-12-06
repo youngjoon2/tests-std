@@ -6,6 +6,7 @@ use gpui::{
     Subscription, Window, div, prelude::*,
 };
 use hbs_plan::{FieldLimit, WrittenArgument};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{Severity, Unit, Value, ValueType};
 use hbs_text::{LineId, Patch};
 use hbs_ui::{TextInput, UiAppearance, focus_handle, focus_scope};
@@ -117,13 +118,17 @@ pub struct CommandRowFrame {
     pub label: SharedString,
     pub icon: Option<hbs_ui::icons::Icon>,
 }
+/// Why the view could not do something, with its reason in both languages (review I9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandError {
-    Unavailable(SharedString),
+    Unavailable(LocalizedText),
 }
+/// What the view tells the assembly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandEvent {
-    Notice(SharedString),
+    /// `쓸 수 없음(이유)` in both languages (review I9): the notice follows the window's
+    /// language.
+    Notice(LocalizedText),
 }
 pub struct CommandView {
     pub(crate) services: CommandServices,
@@ -149,6 +154,9 @@ pub struct CommandView {
     pub(crate) busy: bool,
     pub(crate) pending: VecDeque<crate::interaction::Change>,
     pub(crate) patches: HashMap<usize, Arc<[Patch]>>,
+    /// The last notice in both languages: the message line says it in the view's language
+    /// until the state is said again (review I9).
+    notice: Option<LocalizedText>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_command(
@@ -183,7 +191,9 @@ pub fn create_command(
                 let language = appearance.read(cx).snapshot().language;
                 if view.language != language {
                     view.language = language;
-                    view.refresh_state();
+                    // Only the language changed: a notice stays, in the new language (review I9).
+                    view.say_state();
+                    view.frame.layer = view.layer_line();
                     if view.answer.is_some() {
                         // A refused value's reason is made again in the new language (FR-UXA-10).
                         let refused: Vec<_> = view
@@ -247,6 +257,7 @@ pub fn create_command(
             busy: false,
             pending: VecDeque::new(),
             patches: HashMap::new(),
+            notice: None,
             _subscriptions: subscriptions,
         };
         view.follow_selection(window, cx);
@@ -270,6 +281,7 @@ impl CommandView {
         let mut frame = self.frame.clone();
         let list = self.list.read(cx).frame();
         frame.rows_built = list.constructed;
+        frame.message = self.message_line();
         let painted = self.painted.borrow();
         frame.rows = (0..self.summary_prefix())
             .chain(list.painted.iter().map(|(i, _)| i + self.summary_prefix()))
@@ -305,10 +317,8 @@ impl CommandView {
             })
         {
             return self.refuse(
-                lang.label(
-                    "current text analysis required",
-                    "현재 텍스트 분석이 필요함",
-                ),
+                "current text analysis required",
+                "현재 텍스트 분석이 필요함",
                 cx,
             );
         }
@@ -322,7 +332,7 @@ impl CommandView {
         self.frame.request = Some(request);
         self.frame.key = Some(key);
         self.frame.state = DerivedState::Searching;
-        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
+        self.say(lang.label("Searching", "찾는 중").into());
         cx.notify();
         Ok(())
     }
@@ -352,7 +362,7 @@ impl CommandView {
         self.invalidate_keeping(same, cx);
         self.now = Some(now);
         self.frame.state = DerivedState::Searching;
-        self.frame.message = Some(lang.label("Searching", "찾는 중").into());
+        self.say(lang.label("Searching", "찾는 중").into());
         self.frame.key = Some(answer.key);
         self.frame.request = Some(answer.request);
         if let Err(error) = &answer.value {
@@ -372,7 +382,7 @@ impl CommandView {
                     )
                     .to_owned(),
             }));
-            self.frame.message = Some(
+            self.say(
                 self.frame
                     .state
                     .label_in(crate::model_language(lang))
@@ -436,7 +446,6 @@ impl CommandView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), CommandError> {
-        let lang = self.language;
         if let Some(analysis) = &analysis
             && (self
                 .selected
@@ -453,25 +462,7 @@ impl CommandView {
         })
         .detach();
         self.now = now;
-        self.frame.layer = self.analysis.as_ref().and_then(|a| match &a.layers[2] {
-            hbs_workspace::LayerState::Unavailable(reason)
-                if !matches!(reason, hbs_workspace::LayerReason::NotThisKind)
-                    && a.layers[..2]
-                        .iter()
-                        .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
-            {
-                Some(
-                    hbs_ui::ui_format!(
-                        lang,
-                        "DUT profile and bench: Unavailable ({})",
-                        "DUT 프로필과 벤치: 쓸 수 없음({})",
-                        hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
-                    )
-                    .into(),
-                )
-            }
-            _ => None,
-        });
+        self.frame.layer = self.layer_line();
         self.refresh_state();
         if self
             .answer
@@ -490,7 +481,54 @@ impl CommandView {
             .get(&index)
             .map(|mounted| mounted.input.clone())
     }
+    /// The line of the DUT profile and bench layer of the analysis, in the view's language.
+    fn layer_line(&self) -> Option<SharedString> {
+        let lang = self.language;
+        self.analysis.as_ref().and_then(|a| match &a.layers[2] {
+            hbs_workspace::LayerState::Unavailable(reason)
+                if !matches!(reason, hbs_workspace::LayerReason::NotThisKind)
+                    && a.layers[..2]
+                        .iter()
+                        .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
+            {
+                Some(
+                    hbs_ui::ui_format!(
+                        lang,
+                        "DUT profile and bench: Unavailable ({})",
+                        "DUT 프로필과 벤치: 쓸 수 없음({})",
+                        hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
+                    )
+                    .into(),
+                )
+            }
+            _ => None,
+        })
+    }
+    /// The message line says the state `text`; a notice goes.
+    pub(crate) fn say(&mut self, text: SharedString) {
+        self.frame.message = Some(text);
+        self.notice = None;
+    }
+    /// The message line in the view's language: the last notice, else the state.
+    fn message_line(&self) -> Option<SharedString> {
+        match &self.notice {
+            Some(notice) => Some(
+                notice
+                    .text(crate::model_language(self.language))
+                    .to_owned()
+                    .into(),
+            ),
+            None => self.frame.message.clone(),
+        }
+    }
+    /// The state again, and the message line says it; a notice goes.
     pub(crate) fn refresh_state(&mut self) {
+        self.notice = None;
+        self.say_state();
+    }
+    /// The state again in the view's language; the message line says it unless a notice is
+    /// there.
+    fn say_state(&mut self) {
         let lang = self.language;
         self.frame.state = crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
         if self
@@ -596,21 +634,39 @@ impl CommandView {
         })
         .detach();
     }
+    /// Refuses with a reason of the kit's words, `english` and `korean`.
     pub(crate) fn refuse<T>(
         &mut self,
-        reason: &str,
+        english: &str,
+        korean: &str,
         cx: &mut Context<Self>,
     ) -> Result<T, CommandError> {
-        let error = CommandError::Unavailable(reason.to_owned().into());
+        self.refuse_with(
+            LocalizedText {
+                english: english.to_owned(),
+                korean: korean.to_owned(),
+            },
+            cx,
+        )
+    }
+    /// Refuses with `reason`: the notice says it.
+    pub(crate) fn refuse_with<T>(
+        &mut self,
+        reason: LocalizedText,
+        cx: &mut Context<Self>,
+    ) -> Result<T, CommandError> {
+        let error = CommandError::Unavailable(reason);
         self.notice(error.clone(), cx);
         Err(error)
     }
+    /// `쓸 수 없음(이유)` of `error` in both languages: the message line until the state is
+    /// said again, and the assembly's notice.
     pub(crate) fn notice(&mut self, error: CommandError, cx: &mut Context<Self>) {
-        let lang = self.language;
         let CommandError::Unavailable(reason) = error;
-        let message: SharedString =
-            hbs_schema::language::unavailable(crate::model_language(lang), &reason).into();
-        self.frame.message = Some(message.clone());
+        let message = LocalizedText::render(|language| {
+            hbs_schema::language::unavailable(language, reason.text(language))
+        });
+        self.notice = Some(message.clone());
         cx.emit(CommandEvent::Notice(message));
         cx.notify();
     }
@@ -683,7 +739,7 @@ impl CommandView {
                         "이 버전이 모르는 값 {other:?}"
                     ))),
                 };
-                self.frame.message = Some(
+                self.say(
                     self.frame
                         .state
                         .label_in(crate::model_language(lang))
@@ -749,7 +805,7 @@ impl CommandView {
                 }
                 self.patches.clear();
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some(
+                self.say(
                     hbs_schema::language::StatusWord::Stale
                         .label_with(lang.labels())
                         .into(),
@@ -773,7 +829,7 @@ impl CommandView {
                 self.frame.state = DerivedState::Unavailable(Arc::from(
                     lang.label("Document closed", "문서가 닫힘"),
                 ));
-                self.frame.message = Some(
+                self.say(
                     self.frame
                         .state
                         .label_in(crate::model_language(lang))
@@ -826,9 +882,7 @@ impl Render for CommandView {
             })
             .flatten();
         let notice = self
-            .frame
-            .message
-            .clone()
+            .message_line()
             .filter(|m| m.as_ref() != label)
             .and_then(|s| {
                 hbs_ui::StatusLabel::new(

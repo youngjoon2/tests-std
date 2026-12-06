@@ -104,7 +104,7 @@ pub struct DiagramFrame {
     pub axis: Option<hbs_ui::lane::Axis>,
     pub axis_caption: Option<SharedString>,
     /// The plan replay's place in this document in the view's language (FX-REPLAY):
-    /// `계획 · 줄 n`, or `계획 · 낡음` for a stale replay. Its row is the one the shared
+    /// `계획 · n줄`, or `계획 · 낡음` for a stale replay. Its row is the one the shared
     /// selection highlights, as for a running position.
     pub position: Option<SharedString>,
 }
@@ -135,6 +135,9 @@ pub struct DiagramView {
     /// `frame.position` is the words in the view's language.
     plan_line: Option<LineId>,
     plan_words: Option<hbs_schema::language::LocalizedText>,
+    /// The document closed: the state and the message line say so in the window's language
+    /// of the moment (review I9).
+    document_closed: bool,
     frame: DiagramFrame,
     _subscriptions: Vec<Subscription>,
 }
@@ -367,6 +370,11 @@ pub fn create_diagram(
                             )
                         });
                         v.frame.position = plan_note(lang, v.plan_words.as_ref());
+                        if v.document_closed {
+                            v.say_closed(lang);
+                            cx.notify();
+                            return;
+                        }
                         let model = v.services.analysis.read(cx);
                         let analysis = model.snapshot(v.document);
                         let now = model.now(v.document);
@@ -407,6 +415,7 @@ pub fn create_diagram(
             selected: None,
             plan_line: None,
             plan_words: None,
+            document_closed: false,
             frame: DiagramFrame {
                 state: DerivedState::Searching,
                 key: None,
@@ -444,7 +453,7 @@ impl DiagramView {
         self.document
     }
     /// The plan replay's place in this document, from the host (FX-REPLAY; `hbs_debug.md`
-    /// 4.2): its `line` and the `words` the view shows (`계획 · 줄 n`). A stale replay has
+    /// 4.2): its `line` and the `words` the view shows (`계획 · n줄`). A stale replay has
     /// `words` (`계획 · 낡음`) and no `line`. `None` and `None`: no replay place here. The row
     /// is the one the shared selection highlights: the host selects the replay's line, as it
     /// does a running position's.
@@ -508,6 +517,15 @@ impl DiagramView {
         let layout = self.layout.take();
         cx.background_spawn(async move { drop((old, layout)) })
             .detach();
+    }
+    /// The state and the message line of a closed document, in `lang`.
+    fn say_closed(&mut self, lang: hbs_ui::UiLanguage) {
+        self.frame.state =
+            DerivedState::Unavailable(Arc::from(lang.label("Document closed", "문서가 닫힘")));
+        self.frame.message = Some(
+            lang.label("Unavailable (document closed)", "쓸 수 없음(문서가 닫힘)")
+                .into(),
+        );
     }
     pub fn set_analysis(
         &mut self,
@@ -894,13 +912,8 @@ impl DiagramView {
                 self.generation += 1;
                 self.reset(cx);
                 self.frame.key = None;
-                self.frame.state = DerivedState::Unavailable(Arc::from(
-                    lang.label("Document closed", "문서가 닫힘"),
-                ));
-                self.frame.message = Some(
-                    lang.label("Unavailable (document closed)", "쓸 수 없음(문서가 닫힘)")
-                        .into(),
-                );
+                self.document_closed = true;
+                self.say_closed(lang);
                 cx.notify();
             }
             _ => {}

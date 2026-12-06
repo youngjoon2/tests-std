@@ -245,14 +245,15 @@ impl Assembly {
             Some(bench) => {
                 let bench = bench.read(cx);
                 match bench.countdown() {
-                    Some(text) => {
-                        lines.push(StatusLine::new(StatusKind::IdleLimit, text, text.clone()));
+                    Some(countdown) => {
+                        let text = countdown.text_in(lang);
+                        lines.push(StatusLine::new(StatusKind::IdleLimit, &text, text.clone()));
                         targets.push(BENCH_PANEL);
                         match bench.idle_left(Instant::now()) {
                             Some(left) if left <= IDLE_LIMIT_WARNING => {
                                 if !self.flow.idle_warned {
                                     self.flow.idle_warned = true;
-                                    warn = Some(text.clone());
+                                    warn = Some(countdown);
                                 }
                             }
                             Some(_) => self.flow.idle_warned = false,
@@ -318,10 +319,12 @@ impl Assembly {
         if started {
             self.flash_if_inactive(cx);
         }
-        if let Some(text) = warn {
+        // The countdown of the moment as a value: the notice says it in either language and
+        // follows a language change (review I9).
+        if let Some(countdown) = warn {
             self.acting_notice(
                 NoticeLevel::Warning,
-                move |_| text.clone(),
+                move |lang| countdown.text_in(lang),
                 Some(NextAction::ShowBenchPanel),
                 cx,
             );

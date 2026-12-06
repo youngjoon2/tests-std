@@ -459,7 +459,7 @@ fn the_refusal_note_stands_at_the_right_end_of_the_strip(cx: &mut gpui::TestAppC
         .debug_bounds("text:A CSV file is made only when every line converts")
         .expect("the note");
     let title = w
-        .debug_bounds("text:1 lines of Unknown file have no CSV form")
+        .debug_bounds("text:1 line of Unknown file has no CSV form")
         .expect("the title");
     let strip = w.debug_bounds("format-note").expect("the note's place");
     assert!(

@@ -82,7 +82,9 @@ impl Grid {
                 (lang.label("Line", "줄"), Rem(3.)),
                 (lang.label("Reason", "이유"), Rem(12.)),
                 (lang.label("Detail", "세부"), Rem(18.)),
-                (lang.label("Original", "원문"), Flex),
+                // The refused line of the user's file as written (glossary 7.3: the source text,
+                // not `Original`).
+                (lang.label("Source text", "원문"), Flex),
             ]
         } else {
             &[

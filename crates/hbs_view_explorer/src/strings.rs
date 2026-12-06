@@ -19,7 +19,7 @@ pub const EXPLORER_NO_FOLDER: &str = "열린 폴더 없음";
 /// yet (`ux.md` 3: "답이 아직 오지 않았다").
 pub const EXPLORER_SCANNING: &str = "찾는 중";
 /// The first row of a snapshot whose scan stopped at its entry bound (plan 7.2 item 2).
-pub const EXPLORER_TRUNCATED: &str = "항목이 너무 많아 일부만 보입니다";
+pub const EXPLORER_TRUNCATED: &str = "항목이 너무 많아 일부만 보임";
 /// The placeholder of the tag filter field (`ux.md` 2.1.3).
 pub const EXPLORER_FILTER_PLACEHOLDER: &str = "태그로 거르기";
 /// The note of a test whose tags could not be read (`ux.md` 2.1.3 and 3).

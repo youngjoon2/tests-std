@@ -95,7 +95,7 @@ fn repeated_digests_read_once_but_keep_their_header_positions_and_error_paths() 
     let reopened = record(&folder).unwrap();
     assert!(
         matches!(reopened.input_text(&text), Err(ResultsError::Read { detail, .. })
-        if detail.text(hbs_schema::language::Language::Korean)==format!("입력 해시가 다름 · {} · sha256:d67e2e944994496c8d8ec76eed0cf9f09679448d584b532bebf941852a37f5ed",text.as_str()))
+        if detail.text(hbs_schema::language::Language::Korean)==format!("입력 다이제스트가 다름 · {} · sha256:d67e2e944994496c8d8ec76eed0cf9f09679448d584b532bebf941852a37f5ed",text.as_str()))
     );
     assert_eq!(found.input_text(&text).unwrap().unwrap().as_bytes(), b"abc");
     fs::remove_dir_all(root).unwrap();

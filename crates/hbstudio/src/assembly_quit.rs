@@ -37,9 +37,8 @@ impl Assembly {
     pub(super) fn window_event(&mut self, event: &WindowEvent, cx: &mut Context<Self>) {
         match event {
             WindowEvent::CloseConfirmed => self.begin_quit(cx),
-            WindowEvent::CloseCancelled {
-                reason: hbs_shell::CloseCancel::SafetyUnconfirmed { reason },
-            } => self.notice(crate::NoticeLevel::Error, reason.as_str().to_owned(), cx),
+            // `SafetyUnconfirmed`: the assembly gave the reason and made its notice in both
+            // languages when it ended the bench close (`finish_bench_close`).
             WindowEvent::CloseRequested | WindowEvent::CloseCancelled { .. } => {}
         }
     }
@@ -140,9 +139,11 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         let write = self.models.ui_state.read(cx).write_failure().cloned();
-        let text =
-            ui_state_save_failed_notice_in(self.parts.look().language, failure, write.as_ref());
-        self.notice(NoticeLevel::Error, text, cx);
+        self.translated_notice(
+            NoticeLevel::Error,
+            |lang| ui_state_save_failed_notice_in(lang, failure, write.as_ref()),
+            cx,
+        );
         if matches!(self.quit, QuitStep::Writing(_)) {
             self.quit = QuitStep::Idle;
             self.ui_state_failed = true;

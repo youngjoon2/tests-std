@@ -1232,8 +1232,8 @@ fn write_staging(members: &[Member<'_>], parent: &Path) -> Result<Staged, Archiv
         return Err(failed(
             parent,
             hbs_schema::human_text!(
-                "the staging place must be an absolute path without relative components",
-                "준비 자리는 상대 성분이 없는 절대 경로여야 한다"
+                "the staging folder must be an absolute path without relative components",
+                "준비 폴더는 상대 성분이 없는 절대 경로여야 한다"
             ),
         ));
     }

@@ -438,7 +438,7 @@ impl Layout {
         }
         hbs_ui::ui_format!(
             lang,
-            "Source · File {} · Bytes {}..{}",
+            "Source text · File {} · Bytes {}..{}",
             "원문 · 파일 {} · 바이트 {}..{}",
             source.file,
             source.range.start,
@@ -468,12 +468,15 @@ impl Layout {
                         hbs_plan::words::slot_unknown(*slot, crate::model_language(lang))
                     )),
                 },
-                ProjectedKind::ForEach { values, .. } => label.push_str(&hbs_ui::ui_format!(
-                    lang,
-                    " · {} values",
-                    " · 값 {}개",
-                    values.len()
-                )),
+                ProjectedKind::ForEach { values, .. } => {
+                    let count = values.len();
+                    let noun = hbs_ui::english_noun(count, "value", "values");
+                    label.push_str(&hbs_ui::ui_format!(
+                        lang,
+                        " · {count} {noun}",
+                        " · 값 {count}개"
+                    ));
+                }
                 _ => {}
             }
             let i = self.push(p.source, &p.step, label, foldable, parent);

@@ -55,7 +55,7 @@ fn a_run_ends_with_the_words_of_every_end(cx: &mut TestAppContext) {
                 "Port lost",
                 "Idle limit expired",
                 "Pause limit expired",
-                "Safe plan not stored",
+                "Safety plan not stored",
                 "Suspend",
                 "Identity mismatch",
                 "Run error",

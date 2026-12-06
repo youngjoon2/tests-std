@@ -49,7 +49,7 @@ pub fn edit_failure_text_in(
     match error {
         ReadOnlyCsv => lang.label("CSV source is read-only", "CSV 원문은 읽기 전용"),
         SafetyLocked => lang.label("Safety fields are read-only", SAFETY_READ_ONLY),
-        UnknownDocument => lang.label("Document is closed", "문서가 닫힘"),
+        UnknownDocument => lang.label("Document closed", "문서가 닫힘"),
         StaleBase { .. } => lang.label(
             "Current text analysis required",
             "현재 텍스트 분석이 필요함",
@@ -60,7 +60,7 @@ pub fn edit_failure_text_in(
             lang.label("Invalid source range", "원문 범위가 맞지 않음")
         }
         Text(hbs_text::EditError::Overlap { .. }) => {
-            lang.label("Source edits overlap", "원문 변경 범위가 겹침")
+            lang.label("Source text edits overlap", "원문 변경 범위가 겹침")
         }
         Text(hbs_text::EditError::InvalidLines { .. }) => {
             lang.label("Invalid line move", "원문 줄 이동 범위가 맞지 않음")

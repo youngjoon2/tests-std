@@ -178,8 +178,9 @@ fn usage_line(args: &[OsString]) -> &'static str {
 fn no_executable(language: hbs_schema::language::Language, text: &str) -> String {
     hbs_schema::human_format!(
         language,
-        "hbs: executable path unknown: OS raw text: {text}",
-        "hbs: 실행 파일의 경로를 알 수 없다: 운영체제 원문: {text}"
+        "hbs: executable path unknown: {}",
+        "hbs: 실행 파일의 경로를 알 수 없다: {}",
+        hbs_schema::language::RawSource::Os.marked_in(language, text)
     )
 }
 
@@ -198,9 +199,10 @@ fn no_user_place(language: hbs_schema::language::Language, error: &AppFolderErro
             detail,
         } => hbs_schema::human_format!(
             language,
-            "hbs: user pack location unknown: could not obtain {} folder ({code:#010x}): OS raw text: {detail}",
-            "hbs: 사용자 팩 자리를 알 수 없다: {} 폴더를 얻지 못했다({code:#010x}): 운영체제 원문: {detail}",
-            name(folder)
+            "hbs: user pack location unknown: could not obtain {} folder ({code:#010x}): {}",
+            "hbs: 사용자 팩 자리를 알 수 없다: {} 폴더를 얻지 못했다({code:#010x}): {}",
+            name(folder),
+            hbs_schema::language::RawSource::Os.marked_in(language, detail)
         ),
         AppFolderError::NoCall { folder } => hbs_schema::human_format!(
             language,

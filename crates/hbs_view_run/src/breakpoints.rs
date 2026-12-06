@@ -64,7 +64,7 @@ pub struct BreakpointListRow {
     pub target: BreakpointTarget,
     /// The gutter's mark of the row's line.
     pub mark: GutterMark,
-    /// The file and the line: `boot.hbt · 줄 17`, or the file alone for a lost breakpoint.
+    /// The file and the line: `boot.hbt · 17줄`, or the file alone for a lost breakpoint.
     pub place: SharedString,
     /// The line's text from its first non-blank character, at most [`LINE_TEXT_CHARS_MAX`]
     /// characters; empty for a lost breakpoint.
@@ -424,9 +424,10 @@ impl BreakpointList {
                 .collect();
             let more = files.len().saturating_sub(PROMPT_FILES_MAX);
             if more > 0 {
+                let noun = hbs_ui::english_noun(more, "file", "files");
                 parts.push(hbs_ui::ui_format!(
                     lang,
-                    "{more} more files",
+                    "{more} more {noun}",
                     "외 파일 {more}개"
                 ));
             }
@@ -439,9 +440,10 @@ impl BreakpointList {
                 "중단점 모두 지우기",
             )),
             [UiLanguage::English, UiLanguage::Korean].map(|lang| {
+                let noun = hbs_ui::english_noun(count, "breakpoint", "breakpoints");
                 SharedString::from(hbs_ui::ui_format!(
                     lang,
-                    "Remove all {count} breakpoints?",
+                    "Remove all {count} {noun}?",
                     "중단점 {count}개를 모두 지울까요?"
                 ))
             }),

@@ -44,7 +44,7 @@ fn the_subview_buttons_are_drawn_in_the_window_language(cx: &mut TestAppContext)
         assert_painted(&mut main, &script[index], &script[1 - index]);
     }
     open(&mut h, &scratch, "duts/ecu_a.dut.toml", NavTarget::Start);
-    let form = [["Source", "Settings fields"], ["원문", "설정 항목"]];
+    let form = [["Source text", "Settings fields"], ["원문", "설정 항목"]];
     for (index, (language, _)) in super::LANGUAGES.into_iter().enumerate().rev() {
         set_language(&mut h, language);
         let mut main = h.main_window();

@@ -8,6 +8,7 @@ use gpui::{
     Window, div, prelude::*,
 };
 use hbs_catalog::{PackEntry, PackPlace, PackState, RegistrySnapshot};
+use hbs_schema::language::{Language, LocalizedText};
 use hbs_station::{Known, PackAction, PackOperation as Op, PackReport, Station};
 use hbs_ui::{
     Button, InputTextStyle, TextInput, TextInputEvent, TruncatedLabel, UiAppearance,
@@ -159,10 +160,9 @@ pub struct PacksPanel {
     reasons: [Option<SharedString>; 5],
     next_prompt: u64,
     revision: u64,
-    message: Option<SharedString>,
-    /// The trust-record problem the message line shows, kept as a value so a language change
-    /// words it again at once rather than at the next registry event.
-    trust_shown: Option<hbs_workspace::StoreError>,
+    /// The message line in both languages, made at its event (review I9): drawn in the
+    /// window's language of the moment, so a language change leaves no line in the one before.
+    message: Option<LocalizedText>,
     after_reload: Option<(Option<PathBuf>, String)>,
     pending_read: Option<(u64, PackAction)>,
     confirmation: Option<PackConfirmation>,
@@ -360,7 +360,6 @@ impl PacksPanel {
         cx.observe(&look, move |panel, look, cx| {
             let language = look.read(cx).snapshot().language;
             if language != last {
-                let previous = last;
                 last = language;
                 panel.list.update(cx, |list, cx| {
                     list.set_empty_label(
@@ -379,12 +378,15 @@ impl PacksPanel {
                 }
                 if let Some(report) = panel.report.clone() {
                     panel.show_report((*report).clone(), cx);
-                }
-                // The trust-record line, if it is still the one shown, in the new language.
-                if let Some(problem) = &panel.trust_shown {
-                    let before = trust_line(previous, problem);
-                    if panel.message.as_ref() == Some(&before) {
-                        panel.message = Some(trust_line(language, problem));
+                } else if !panel.detail.borrow().is_empty() {
+                    // The registry's detail of the chosen pack, worded again (review I9).
+                    let chosen = panel
+                        .list
+                        .read(cx)
+                        .selected()
+                        .and_then(|i| panel.rows.borrow().get(i)?.pack);
+                    if let Some((index, place)) = chosen {
+                        panel.show_entry(panel.registry.clone(), index, place, cx);
                     }
                 }
                 panel.refresh_buttons(cx);
@@ -414,7 +416,6 @@ impl PacksPanel {
             next_prompt: 0,
             revision: 0,
             message: None,
-            trust_shown: None,
             after_reload: None,
             pending_read: None,
             confirmation: None,
@@ -453,7 +454,6 @@ impl PacksPanel {
             &self.list,
             w,
             |v, _, e: &ListSelection, w, cx| {
-                let lang = v.look.read(cx).snapshot().language;
                 let item = v.rows.borrow().get(e.index).and_then(|r| r.pack);
                 let path = item.and_then(|(i, place)| {
                     let pack = v.registry.as_ref()?.registry.packs().get(i)?;
@@ -462,10 +462,10 @@ impl PacksPanel {
                 v.invalidate(cx);
                 if let (Some(path), Some(c)) = (path, &v.controls) {
                     let Some(path) = path.to_str() else {
-                        v.message = Some(
+                        v.message = Some(said(|lang| {
                             lang.label("UTF-8 pack path required", "UTF-8 팩 경로 필요")
-                                .into(),
-                        );
+                                .into()
+                        }));
                         cx.notify();
                         return;
                     };
@@ -475,7 +475,7 @@ impl PacksPanel {
                         .update(cx, |f, cx| f.set_value(path, w, cx))
                         .and_then(|()| c.expected.update(cx, |f, cx| f.set_value("", w, cx)))
                     {
-                        v.message = Some(e.message_in(lang).into());
+                        v.message = Some(said(|lang| e.message_in(lang)));
                     }
                 }
                 // The chosen pack's detail at once, from the registry (FR-UXB-23): after the
@@ -489,7 +489,6 @@ impl PacksPanel {
         self.registry_event(&reg.read(cx).state(), w, cx);
     }
     fn registry_event(&mut self, s: &RegistryState, w: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.look.read(cx).snapshot().language;
         match s {
             RegistryState::Ready(r) => {
                 self.project = match r.project_file() {
@@ -511,7 +510,7 @@ impl PacksPanel {
                             .update(cx, |edit, cx| edit.set_value(&folder, w, cx))
                             .and_then(|()| c.expected.update(cx, |f, cx| f.set_value("", w, cx)))
                     {
-                        self.message = Some(e.message_in(lang).into());
+                        self.message = Some(said(|lang| e.message_in(lang)));
                         cx.notify();
                         return;
                     }
@@ -526,13 +525,8 @@ impl PacksPanel {
                         }
                     });
                 }
-                self.trust_shown = r.trust_problem().cloned();
                 if let Some(problem) = r.trust_problem() {
-                    let reason = problem.message_in(lang.select(
-                        hbs_schema::language::Language::English,
-                        hbs_schema::language::Language::Korean,
-                    ));
-                    self.message = Some(trust_text(lang, &reason));
+                    self.message = Some(said(|lang| trust_line(lang, problem)));
                     cx.notify();
                 }
             }
@@ -541,12 +535,15 @@ impl PacksPanel {
                 self.registry = None;
                 self.project = None;
                 self.list.update(cx, |l, cx| l.set_count(0, cx));
-                self.message = Some(match other {
-                    RegistryState::Loading { .. } => lang.label("Searching", "찾는 중").into(),
-                    _ => lang
-                        .label("Unknown registry state", "레지스트리 상태 알 수 없음")
-                        .into(),
-                });
+                let loading = matches!(other, RegistryState::Loading { .. });
+                self.message = Some(said(|lang| {
+                    if loading {
+                        lang.label("Searching", "찾는 중").into()
+                    } else {
+                        lang.label("Unknown registry state", "레지스트리 상태 알 수 없음")
+                            .into()
+                    }
+                }));
                 cx.notify();
             }
         }
@@ -693,12 +690,18 @@ fn entry_lines(
             .filter_map(|t| registry.type_by_id(t))
             .filter(|t| t.twin.is_some())
             .count();
+        let (types, drivers) = (p.types.len(), p.drivers.len());
+        let noun = hbs_ui::english_noun;
+        let (type_noun, driver_noun, command_noun, twin_noun) = (
+            noun(types, "type", "types"),
+            noun(drivers, "driver", "drivers"),
+            noun(commands, "command", "commands"),
+            noun(twins, "twin", "twins"),
+        );
         hbs_ui::ui_format!(
             lang,
-            "{} types · {} drivers · {commands} commands · {twins} twins",
-            "타입 {}개 · 드라이버 {}개 · 명령 {commands}개 · 쌍둥이 {twins}개",
-            p.types.len(),
-            p.drivers.len()
+            "{types} {type_noun} · {drivers} {driver_noun} · {commands} {command_noun} · {twins} {twin_noun}",
+            "타입 {types}개 · 드라이버 {drivers}개 · 명령 {commands}개 · 쌍둥이 {twins}개"
         )
     } else {
         lang.label(
@@ -841,11 +844,12 @@ fn entry_lines(
 /// pack does not contribute ` · 바깥 타입 <타입>(<공급 팩>)` / ` · outer type <type> (<pack>)`, the
 /// pack being the selected one that contributes it, or `선택된 팩 없음` / `no selected pack`.
 pub fn csv_map_text(lang: hbs_ui::UiLanguage, map: &hbs_catalog::CsvMapSummary) -> String {
+    let commands = map.commands;
+    let noun = hbs_ui::english_noun(commands, "command", "commands");
     let mut text = hbs_ui::ui_format!(
         lang,
-        "CSV map: {} commands",
-        "대응표: 명령 {}개",
-        map.commands
+        "CSV map: {commands} {noun}",
+        "대응표: 명령 {commands}개"
     );
     for (id, provider) in &map.outside {
         let provider = provider.as_ref().map_or_else(
@@ -861,22 +865,37 @@ pub fn csv_map_text(lang: hbs_ui::UiLanguage, map: &hbs_catalog::CsvMapSummary) 
     text
 }
 
-/// The message line of a trust record that cannot be read for `reason`, in `lang`.
-fn trust_text(lang: hbs_ui::UiLanguage, reason: &str) -> SharedString {
+/// The message line of a trust record that cannot be read, from the problem itself, in `lang`.
+fn trust_line(lang: hbs_ui::UiLanguage, problem: &hbs_workspace::StoreError) -> String {
+    let reason = problem.message_in(model_language(lang));
     hbs_ui::ui_format!(
         lang,
         "Cannot read the grant · {reason}",
         "허용 기록을 읽지 못함 · {reason}"
     )
-    .into()
 }
-/// The same line from the problem itself, in `lang`.
-fn trust_line(lang: hbs_ui::UiLanguage, problem: &hbs_workspace::StoreError) -> SharedString {
-    let model = lang.select(
-        hbs_schema::language::Language::English,
-        hbs_schema::language::Language::Korean,
-    );
-    trust_text(lang, &problem.message_in(model))
+/// The model's language of the kit's `lang`.
+fn model_language(lang: hbs_ui::UiLanguage) -> Language {
+    lang.select(Language::English, Language::Korean)
+}
+/// A message line in both languages, `make` in each (review I9, ACC-7.25): the panel keeps the
+/// pair and draws the half of the window's language of the moment.
+fn said(make: impl Fn(hbs_ui::UiLanguage) -> String) -> LocalizedText {
+    LocalizedText::render(|language| {
+        make(match language {
+            Language::English => hbs_ui::UiLanguage::English,
+            Language::Korean => hbs_ui::UiLanguage::Korean,
+        })
+    })
+}
+impl PacksPanel {
+    /// The message line in `lang` (an answer, a refusal with its reason, a wait), `None` while
+    /// there is none.
+    fn message_in(&self, lang: hbs_ui::UiLanguage) -> Option<&str> {
+        self.message
+            .as_ref()
+            .map(|message| message.text(model_language(lang)))
+    }
 }
 impl Focusable for PacksPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -916,7 +935,10 @@ impl Render for PacksPanel {
             .flex()
             .flex_col()
             .children(self.controls_view(cx))
-            .children(self.message.clone())
+            .children(
+                self.message_in(lang)
+                    .map(|text| hbs_ui::painted_text(SharedString::from(text.to_owned()))),
+            )
             .child(
                 div()
                     .flex_1()

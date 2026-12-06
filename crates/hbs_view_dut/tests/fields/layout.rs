@@ -217,3 +217,90 @@ fn a_long_profile_key_is_drawn_whole_and_short_keys_keep_the_mocks_column(
         }
     }
 }
+
+/// Review I9 (ACC-7.25): what the view said after a press of [Undo] that cannot act stays after
+/// the window's language changes and is drawn in the new language, the old words gone. Catches
+/// the view storing the message as a string of the event's language again, and the language
+/// observer's read of the fields clearing it (or putting the read's own words in its place).
+#[gpui::test]
+fn a_press_is_said_again_in_the_new_language(cx: &mut gpui::TestAppContext) {
+    let id = hbs_workspace::fixtures::snapshot_lf("").id;
+    let services = services(cx);
+    let (view, w) = cx.add_window_view(|window, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        DutView::new(services.clone(), id, appearance, 0, window, cx)
+    });
+    w.run_until_parked();
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let undo = w
+        .debug_bounds("dut-undo-label")
+        .unwrap_or_else(|| panic!("no undo button"));
+    w.simulate_click(undo.center(), gpui::Modifiers::none());
+    w.run_until_parked();
+    let korean = "쓸 수 없음(문서가 닫힘)";
+    let english = "Unavailable (document closed)";
+    assert_eq!(
+        w.update(|_, cx| view.read(cx).message(cx).map(str::to_owned)),
+        Some(korean.to_owned())
+    );
+    w.update(|_, cx| {
+        let look = view.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx));
+    });
+    w.run_until_parked();
+    assert_eq!(
+        w.update(|_, cx| view.read(cx).message(cx).map(str::to_owned)),
+        Some(english.to_owned())
+    );
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let painted = |w: &mut gpui::VisualTestContext, text: &str| {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        w.debug_bounds(selector).is_some()
+    };
+    assert!(painted(w, english), "{english}");
+    assert!(!painted(w, korean), "{korean}");
+}
+
+/// Review I9 (ACC-7.25): the new project wizard's refusal of a step stays after the window's
+/// language changes and is drawn in the new language, the old words gone. Catches the wizard
+/// keeping its status as a string of the event's language again.
+#[gpui::test]
+fn the_new_project_wizard_says_a_refusal_again_in_the_new_language(cx: &mut gpui::TestAppContext) {
+    let services = services(cx);
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/testkit/new-project-language");
+    let held = Rc::new(RefCell::new(None));
+    let slot = held.clone();
+    let (wizard, w) = cx.add_window_view(|window, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        *slot.borrow_mut() = Some(appearance.clone());
+        NewProjectWizard::new(services.registries.clone(), &folder, appearance, window, cx)
+    });
+    let Some(look) = held.borrow_mut().take() else {
+        panic!("no appearance")
+    };
+    w.run_until_parked();
+    w.update(|window, cx| wizard.update(cx, |s, cx| s.next(window, cx)));
+    w.run_until_parked();
+    let korean = "프로젝트 이름 · 쓸 수 없음(이름 형식: 글자, 숫자, _이고 숫자로 시작하지 않음)";
+    let english = "Project name · Unavailable (Invalid name: letters, digits and _, not starting with a digit)";
+    assert_eq!(
+        w.update(|_, cx| wizard.read(cx).message(cx).to_owned()),
+        korean
+    );
+    w.update(|_, cx| look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx)));
+    w.run_until_parked();
+    assert_eq!(
+        w.update(|_, cx| wizard.read(cx).message(cx).to_owned()),
+        english
+    );
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let painted = |w: &mut gpui::VisualTestContext, text: &str| {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        w.debug_bounds(selector).is_some()
+    };
+    assert!(painted(w, english), "{english}");
+    assert!(!painted(w, korean), "{korean}");
+}

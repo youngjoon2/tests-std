@@ -380,7 +380,7 @@ async fn deleting_the_selected_record_requires_the_second_choice_and_preserves_o
         });
         assert_eq!((spec.initial(), spec.cancel()), (0, 0));
         assert!(spec.detail().unwrap().contains(selected.to_str().unwrap()));
-        assert!(spec.detail().unwrap().contains(" B · "));
+        assert!(spec.detail().unwrap().contains("바이트 · "));
         if approve {
             editor::press(&mut h, "right");
         }

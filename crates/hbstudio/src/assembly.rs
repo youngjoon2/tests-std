@@ -621,8 +621,13 @@ impl Assembly {
             _subscriptions: subscriptions,
         };
         if let Err(error) = &assembly.folders {
-            let text = app_folders_notice_in(assembly.parts.look().language, error);
-            assembly.notice(NoticeLevel::Error, text, cx);
+            let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                .map(|lang| app_folders_notice_in(lang, error));
+            assembly.translated_notice(
+                NoticeLevel::Error,
+                |lang| lang.select(&english, &korean).clone(),
+                cx,
+            );
         }
         let snapshot = assembly.models.settings.read(cx).snapshot();
         assembly.status.settings = settings_status_in(assembly.parts.look().language, &snapshot);

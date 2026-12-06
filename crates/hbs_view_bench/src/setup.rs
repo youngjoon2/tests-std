@@ -12,11 +12,13 @@
 //! - Inventory is read-only, and a clue the system gave stays apart from the expected identity a
 //!   person types. The two files are composed by `BenchSetup::compose`, the same bytes as before.
 use super::BenchEditorServices;
+use crate::editor::{Said, in_both, said};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Render, SharedString,
     Subscription, Window, div, prelude::*,
 };
 use hbs_catalog::{SafeDecl, SafePosition};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{Name, TypeId, TypeName};
 use hbs_station::{BenchRequest, DiscoveryCandidate, DiscoveryQuery, SessionState, StationEvent};
 use hbs_ui::{
@@ -403,7 +405,9 @@ pub struct BenchSetupWizard {
     waiting: Option<(DiscoveryQuery, bool)>,
     /// The discovery answer the address picker was last given.
     found: Option<Arc<[DiscoveryCandidate]>>,
-    status: SharedString,
+    /// What the last step, discovery, press or save said, kept as said and drawn in the
+    /// window's language of the moment (review I9, ACC-7.25); `None` while nothing is said.
+    status: Option<Said>,
     added: SharedString,
     /// The Driver step's guidance while no debugger pack is installed for the chosen type
     /// ([`missing_debugger_pack`]); made with the step's offers.
@@ -415,17 +419,79 @@ pub struct BenchSetupWizard {
     body_scroll: gpui::ScrollHandle,
     body_bar: hbs_ui::scrollbar::Scrollbar,
 }
-/// One line per file: its path and its save state in the window's language.
-fn save_states(writer: &Entity<SetupWrite>, look: &UiAppearance, cx: &App) -> SharedString {
-    let lang = look.snapshot().language;
-    writer
-        .read(cx)
-        .states_in(crate::model_language(lang))
-        .into_iter()
-        .map(|(p, s)| format!("{} · {s}", p.display()))
-        .collect::<Vec<_>>()
-        .join("\n")
-        .into()
+/// One line per file: its path and its save state, in both languages.
+fn save_states(writer: &Entity<SetupWrite>, cx: &App) -> Said {
+    let writer = writer.read(cx);
+    Said::Both(LocalizedText::render(|language| {
+        writer
+            .states_in(language)
+            .into_iter()
+            .map(|(p, s)| format!("{} · {s}", p.display()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }))
+}
+/// [`refused`] in both languages, `reason` in each.
+fn refused_said(field: SetupField, reason: impl Fn(UiLanguage) -> String) -> LocalizedText {
+    said(|lang| refused(lang, field, &reason(lang)))
+}
+/// `Registry not ready` in both languages.
+fn registry_not_ready() -> LocalizedText {
+    said(|lang| {
+        lang.label("Registry not ready", "레지스트리 준비 안 됨")
+            .to_owned()
+    })
+}
+/// `Device type selection required` in both languages.
+fn type_required() -> LocalizedText {
+    said(|lang| {
+        lang.label("Device type selection required", "장비 타입 선택 필요")
+            .to_owned()
+    })
+}
+/// `Driver selection required` in both languages.
+fn driver_required() -> LocalizedText {
+    said(|lang| {
+        lang.label("Driver selection required", "드라이버 선택 필요")
+            .to_owned()
+    })
+}
+/// `Discovered address selection required` in both languages.
+fn address_required() -> LocalizedText {
+    said(|lang| {
+        lang.label(
+            "Discovered address selection required",
+            "탐색한 주소 선택 필요",
+        )
+        .to_owned()
+    })
+}
+/// `Conflicting connections or identities for the same device` in both languages.
+fn conflicting() -> LocalizedText {
+    said(|lang| {
+        lang.label(
+            "Conflicting connections or identities for the same device",
+            "같은 장비에 서로 다른 연결 또는 신원",
+        )
+        .to_owned()
+    })
+}
+/// `Stale registry` in both languages.
+fn stale_registry() -> Said {
+    Said::Both(said(|lang| {
+        lang.label("Stale registry", "레지스트리가 낡음").to_owned()
+    }))
+}
+/// `Invalid name · <field>` in both languages.
+fn invalid_name(field: SetupField) -> LocalizedText {
+    said(|lang| {
+        hbs_ui::ui_format!(
+            lang,
+            "Invalid name · {}",
+            "이름 형식 · {}",
+            field.label(lang)
+        )
+    })
 }
 /// `{field} · Unavailable ({reason})`: a value the step refuses, with why.
 fn refused(lang: UiLanguage, field: SetupField, reason: &str) -> String {
@@ -470,11 +536,9 @@ impl BenchSetupWizard {
             cx.notify();
         })
         .detach();
-        // The two files' save states follow a change of the screen language (UI-14).
-        cx.observe(&look, |this, look, cx| {
-            if let Some(writer) = this.writer.clone() {
-                this.status = save_states(&writer, look.read(cx), cx);
-            }
+        // The two files' save states, and whatever else the wizard said, follow a change of the
+        // screen language (UI-14, review I9): the status is kept in both languages.
+        cx.observe(&look, |this, _, cx| {
             for p in this.inputs.iter_mut().filter_map(|i| i.pick.as_mut()) {
                 p.offered = None;
             }
@@ -505,7 +569,7 @@ impl BenchSetupWizard {
             roles: vec![],
             waiting: None,
             found: None,
-            status: "".into(),
+            status: None,
             added: "".into(),
             debugger: None,
             writer: None,
@@ -548,8 +612,9 @@ impl BenchSetupWizard {
             let sub = cx.subscribe(&input, |w, _, event: &TextInputEvent, cx| match event {
                 TextInputEvent::Cancelled => cx.emit(SetupWizardEvent::Cancel),
                 TextInputEvent::Rejected(error) => w.input_rejected(*error, cx),
+                // The kit's words, in one language: kept as made.
                 TextInputEvent::RenderFailed(reason) => {
-                    w.status = reason.clone();
+                    w.status = Some(Said::Once(reason.clone()));
                     cx.notify();
                 }
                 TextInputEvent::Changed(_) | TextInputEvent::Confirmed(_) => {}
@@ -589,9 +654,13 @@ impl BenchSetupWizard {
             .as_ref()
             .map(|p| p.combo.clone())
     }
-    /// The status line: what the last step, discovery or save said.
-    pub fn message(&self) -> &str {
-        &self.status
+    /// The status line in the window's language: what the last step, discovery or save said.
+    pub fn message(&self, cx: &App) -> &str {
+        self.status_in(self.lang(cx))
+    }
+    /// The status line in `lang`; empty while nothing is said.
+    fn status_in(&self, lang: UiLanguage) -> &str {
+        self.status.as_ref().map_or("", |said| said.text(lang))
     }
     /// The chosen driver's declaration in the registry.
     fn driver(&self, ready: &RegistryReady) -> Option<BenchDriverFields> {
@@ -759,7 +828,6 @@ impl BenchSetupWizard {
     /// Gives `field`'s picker the offers that hold its text, unless it has them already.
     fn offer(&mut self, field: SetupField, cx: &mut Context<Self>) {
         let offers = self.offers(field, cx);
-        let lang = self.lang(cx);
         let Some(pick) = self.inputs[field as usize].pick.as_mut() else {
             return;
         };
@@ -779,14 +847,15 @@ impl BenchSetupWizard {
             Ok(taken) => pick.offered = taken.then_some((text, list)),
             Err(error) => {
                 pick.offered = None;
-                self.status = hbs_ui::ui_format!(
-                    lang,
-                    "List of names not shown · Candidate {} · {}",
-                    "이름 목록을 보일 수 없음 · 후보 {} · {}",
-                    error.index,
-                    error.kind.message()
-                )
-                .into();
+                self.status = Some(Said::Both(said(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "List of names not shown · Candidate {} · {}",
+                        "이름 목록을 보일 수 없음 · 후보 {} · {}",
+                        error.index,
+                        error.kind.message_in(lang)
+                    )
+                })));
             }
         }
     }
@@ -803,10 +872,10 @@ impl BenchSetupWizard {
         missing_debugger_pack(self.lang(cx), kind, &ready.snapshot().registry)
     }
     fn input_rejected(&mut self, error: InputError, cx: &mut Context<Self>) {
-        let lang = self.lang(cx);
-        let reason = error.message_in(lang);
-        self.status =
-            hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}").into();
+        self.status = Some(Said::Both(said(|lang| {
+            let reason = error.message_in(lang);
+            hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}")
+        })));
         cx.notify();
     }
     fn pick_event(
@@ -849,24 +918,21 @@ impl BenchSetupWizard {
                     self.input_rejected(error, cx);
                 }
                 if field == SetupField::Address {
-                    self.status = self
-                        .discovered(cx)
-                        .and_then(|found| {
-                            found
-                                .iter()
-                                .find(|c| c.address == id.as_ref())
-                                .map(|c| crate::found::clue(self.lang(cx), c))
-                        })
-                        .unwrap_or_default()
-                        .into();
+                    self.status = self.discovered(cx).and_then(|found| {
+                        found
+                            .iter()
+                            .find(|c| c.address == id.as_ref())
+                            .map(|c| Said::Both(said(|lang| crate::found::clue(lang, c))))
+                    });
                 }
                 cx.notify();
             }
             // Escape on a closed list: the field gives the key up, as a plain field does.
             ComboBoxEvent::Cancelled => cx.emit(SetupWizardEvent::Cancel),
             ComboBoxEvent::Rejected(error) => self.input_rejected(*error, cx),
+            // The kit's words, in one language: kept as made.
             ComboBoxEvent::RenderFailed(reason) => {
-                self.status = reason.clone();
+                self.status = Some(Said::Once(reason.clone()));
                 cx.notify();
             }
             ComboBoxEvent::Confirmed(_) | ComboBoxEvent::OpenChanged(_) => {}
@@ -883,14 +949,14 @@ impl BenchSetupWizard {
     }
     /// Goes back to an earlier step; what was typed stays.
     pub fn back_to(&mut self, step: SetupStep, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang(cx);
         if step > self.step {
-            self.status = lang
-                .label(
+            self.status = Some(Said::Both(said(|lang| {
+                lang.label(
                     "Unavailable (finish the steps before it first)",
                     "쓸 수 없음(앞 단계를 먼저 마쳐야 함)",
                 )
-                .into();
+                .to_owned()
+            })));
             cx.notify();
             return;
         }
@@ -900,124 +966,106 @@ impl BenchSetupWizard {
     /// says why not and stays. A TCP address, typed because the transport is not enumerated, is
     /// checked by the writer's own composition before the step is left.
     pub fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang(cx);
         let checked = match self.step {
             SetupStep::Type => self.check_type(cx),
             SetupStep::Driver => self.check_driver(cx),
             SetupStep::Address => self.check_address(cx),
             SetupStep::Identity => self.check_identity(cx),
-            SetupStep::Role => Err(lang
-                .label("Apply the role or save", "역할을 적용하거나 저장하세요")
-                .to_owned()),
+            SetupStep::Role => Err(said(|lang| {
+                lang.label("Apply the role or save", "역할을 적용하거나 저장하세요")
+                    .to_owned()
+            })),
         };
         match checked {
             Ok(Some(trial)) => self.leave_after(trial, window, cx),
             Ok(None) => {
                 if let Some(step) = self.step.after() {
-                    self.status = "".into();
+                    self.status = None;
                     self.show(step, window, cx);
                 }
             }
             Err(message) => {
-                self.status = message.into();
+                self.status = Some(Said::Both(message));
                 cx.notify();
             }
         }
     }
-    fn check_type(&mut self, cx: &App) -> Result<Option<BenchSetup>, String> {
-        let lang = self.lang(cx);
-        let ready = self
-            .ready(cx)
-            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
+    fn check_type(&mut self, cx: &App) -> Result<Option<BenchSetup>, LocalizedText> {
+        let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
         let text = self.value(SetupField::Type, cx);
         if text.is_empty() {
-            return Err(lang
-                .label("Device type selection required", "장비 타입 선택 필요")
-                .into());
+            return Err(type_required());
         }
         let id = TypeId::parse(text)
             .filter(|id| ready.snapshot().registry.type_by_id(id).is_some())
             .ok_or_else(|| {
-                refused(
-                    lang,
-                    SetupField::Type,
+                refused_said(SetupField::Type, |lang| {
                     lang.label(
                         "No type the registry declares",
                         "레지스트리가 선언한 타입이 아님",
-                    ),
-                )
+                    )
+                    .to_owned()
+                })
             })?;
         self.chosen.kind = Some(id);
         Ok(None)
     }
-    fn check_driver(&mut self, cx: &App) -> Result<Option<BenchSetup>, String> {
+    fn check_driver(&mut self, cx: &App) -> Result<Option<BenchSetup>, LocalizedText> {
         let lang = self.lang(cx);
-        let ready = self
-            .ready(cx)
-            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
-        let kind = self
-            .chosen
-            .kind
-            .as_ref()
-            .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
+        let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
+        let kind = self.chosen.kind.as_ref().ok_or_else(type_required)?;
         // No driver of the debugger type at all: no name can pass, and what is missing is a
         // pack (the guidance under the step says how to install one).
-        if let Some(missing) = missing_debugger_pack(lang, kind, &ready.snapshot().registry) {
-            return Err(refused(lang, SetupField::Driver, &missing.word));
+        if missing_debugger_pack(lang, kind, &ready.snapshot().registry).is_some() {
+            return Err(refused_said(SetupField::Driver, |lang| {
+                hbs_schema::language::StatusWord::NoDebuggerPack
+                    .label_with(lang.labels())
+                    .to_owned()
+            }));
         }
         let text = self.value(SetupField::Driver, cx);
         if text.is_empty() {
-            return Err(lang
-                .label("Driver selection required", "드라이버 선택 필요")
-                .into());
+            return Err(driver_required());
         }
         let driver = ready
             .bench_drivers()
             .iter()
             .find(|d| d.driver.as_str() == text && d.implements.contains(kind))
             .ok_or_else(|| {
-                refused(
-                    lang,
-                    SetupField::Driver,
+                refused_said(SetupField::Driver, |lang| {
                     lang.label(
                         "No driver declared for this type",
                         "이 타입을 구현한다고 선언한 드라이버가 아님",
-                    ),
-                )
+                    )
+                    .to_owned()
+                })
             })?;
         if !driver.selectable() {
-            return Err(refused(
-                lang,
-                SetupField::Driver,
-                driver.pack_status(crate::model_language(lang)),
-            ));
+            return Err(refused_said(SetupField::Driver, |lang| {
+                driver.pack_status(crate::model_language(lang)).to_owned()
+            }));
         }
         self.chosen.driver = Some(driver.driver.clone());
         Ok(None)
     }
-    fn check_transport(&self, cx: &App) -> Result<String, String> {
-        let lang = self.lang(cx);
-        let ready = self
-            .ready(cx)
-            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
-        let driver = self
-            .driver(&ready)
-            .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
+    fn check_transport(&self, cx: &App) -> Result<String, LocalizedText> {
+        let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
+        let driver = self.driver(&ready).ok_or_else(driver_required)?;
         let text = self.value(SetupField::Transport, cx);
         if text.is_empty() {
-            return Err(lang
-                .label("Transport selection required", "전송 선택 필요")
-                .into());
+            return Err(said(|lang| {
+                lang.label("Transport selection required", "전송 선택 필요")
+                    .to_owned()
+            }));
         }
         if !driver.transports.iter().any(|t| t.as_str() == text) {
-            return Err(refused(
-                lang,
-                SetupField::Transport,
+            return Err(refused_said(SetupField::Transport, |lang| {
                 lang.label(
                     "Transport not declared by the driver",
                     "드라이버에 선언되지 않은 전송",
-                ),
-            ));
+                )
+                .to_owned()
+            }));
         }
         Ok(text.to_owned())
     }
@@ -1025,27 +1073,20 @@ impl BenchSetupWizard {
     /// driver and that transport. An address of the transport `tcp` is typed, as before (the
     /// standard driver does not enumerate TCP), and goes through the writer's composition at the
     /// step (the trial's placeholder role and files are not kept).
-    fn check_address(&mut self, cx: &App) -> Result<Option<BenchSetup>, String> {
-        let lang = self.lang(cx);
+    fn check_address(&mut self, cx: &App) -> Result<Option<BenchSetup>, LocalizedText> {
         let transport = self.check_transport(cx)?;
         let address = self.value(SetupField::Address, cx).to_owned();
         if address.is_empty() {
-            return Err(lang
-                .label(
-                    "Discovered address selection required",
-                    "탐색한 주소 선택 필요",
-                )
-                .into());
+            return Err(address_required());
         }
         if address.split_once(':').map(|(t, _)| t) != Some(transport.as_str()) {
-            return Err(refused(
-                lang,
-                SetupField::Address,
+            return Err(refused_said(SetupField::Address, |lang| {
                 lang.label(
                     "Selected transport and address disagree",
                     "선택한 전송과 주소가 다름",
-                ),
-            ));
+                )
+                .to_owned()
+            }));
         }
         let tcp = transport == "tcp";
         if !tcp
@@ -1053,33 +1094,26 @@ impl BenchSetupWizard {
                 .discovered(cx)
                 .is_some_and(|found| found.iter().any(|c| c.address == address))
         {
-            return Err(refused(
-                lang,
-                SetupField::Address,
+            return Err(refused_said(SetupField::Address, |lang| {
                 lang.label(
                     "Not an address discovered for this driver and transport",
                     "이 드라이버와 전송으로 탐색한 주소가 아님",
-                ),
-            ));
+                )
+                .to_owned()
+            }));
         }
         self.chosen.transport = Some(transport);
         self.chosen.address = Some(address.clone());
         if !tcp {
             return Ok(None);
         }
-        let kind = self
-            .chosen
-            .kind
-            .clone()
-            .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
-        let driver = self
-            .chosen
-            .driver
-            .clone()
-            .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
+        let kind = self.chosen.kind.clone().ok_or_else(type_required)?;
+        let driver = self.chosen.driver.clone().ok_or_else(driver_required)?;
         // The trial's placeholder names are well formed, and nothing of the trial is kept.
         let (Some(device), Some(role)) = (Name::new("device"), Name::new("role")) else {
-            return Err(lang.label("Invalid name", "이름 형식").into());
+            return Err(said(|lang| {
+                lang.label("Invalid name", "이름 형식").to_owned()
+            }));
         };
         Ok(Some(trial(
             SetupDevice {
@@ -1092,18 +1126,9 @@ impl BenchSetupWizard {
             kind,
         )))
     }
-    fn check_identity(&mut self, cx: &App) -> Result<Option<BenchSetup>, String> {
-        let lang = self.lang(cx);
-        let name = |field: SetupField| {
-            Name::new(self.value(field, cx)).ok_or_else(|| {
-                hbs_ui::ui_format!(
-                    lang,
-                    "Invalid name · {}",
-                    "이름 형식 · {}",
-                    field.label(lang)
-                )
-            })
-        };
+    fn check_identity(&mut self, cx: &App) -> Result<Option<BenchSetup>, LocalizedText> {
+        let name =
+            |field: SetupField| Name::new(self.value(field, cx)).ok_or_else(|| invalid_name(field));
         let device = name(SetupField::Device)?;
         let mut expect = vec![];
         if !self.value(SetupField::IdentityKey, cx).is_empty()
@@ -1111,43 +1136,35 @@ impl BenchSetupWizard {
         {
             let value = self.value(SetupField::IdentityValue, cx);
             if value.is_empty() {
-                return Err(lang
-                    .label("Expected identity value required", "기대 신원 값 필요")
-                    .into());
+                return Err(said(|lang| {
+                    lang.label("Expected identity value required", "기대 신원 값 필요")
+                        .to_owned()
+                }));
             }
             let key = name(SetupField::IdentityKey)?;
             // A field the chosen driver's identity reply captures (FX-WIZ2).
-            let ready = self
-                .ready(cx)
-                .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
-            let driver = self
-                .chosen
-                .driver
-                .as_ref()
-                .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
+            let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
+            let driver = self.chosen.driver.as_ref().ok_or_else(driver_required)?;
             match ready.bench_driver_identity(driver) {
                 Some(fields) if fields.contains(&key) => {}
                 Some(_) => {
-                    return Err(refused(
-                        lang,
-                        SetupField::IdentityKey,
-                        &hbs_ui::ui_format!(
+                    return Err(refused_said(SetupField::IdentityKey, |lang| {
+                        hbs_ui::ui_format!(
                             lang,
                             "Identity field {} is not declared by the driver",
                             "드라이버가 선언하지 않은 신원 항목 {}",
                             key.as_str()
-                        ),
-                    ));
+                        )
+                    }));
                 }
                 None => {
-                    return Err(refused(
-                        lang,
-                        SetupField::IdentityKey,
+                    return Err(refused_said(SetupField::IdentityKey, |lang| {
                         lang.label(
                             "The driver declares no identity query",
                             "드라이버가 신원 질의를 선언하지 않음",
-                        ),
-                    ));
+                        )
+                        .to_owned()
+                    }));
                 }
             }
             expect.push((key, value.to_owned()));
@@ -1155,12 +1172,7 @@ impl BenchSetupWizard {
         let (Some(driver), Some(address)) =
             (self.chosen.driver.clone(), self.chosen.address.clone())
         else {
-            return Err(lang
-                .label(
-                    "Discovered address selection required",
-                    "탐색한 주소 선택 필요",
-                )
-                .into());
+            return Err(address_required());
         };
         let declaration = SetupDevice {
             name: device.clone(),
@@ -1173,12 +1185,7 @@ impl BenchSetupWizard {
             .iter()
             .any(|d| d.name == device && *d != declaration)
         {
-            return Err(lang
-                .label(
-                    "Conflicting connections or identities for the same device",
-                    "같은 장비에 서로 다른 연결 또는 신원",
-                )
-                .into());
+            return Err(conflicting());
         }
         self.chosen.device = Some(declaration);
         Ok(None)
@@ -1188,22 +1195,21 @@ impl BenchSetupWizard {
     fn leave_after(&mut self, trial: BenchSetup, window: &mut Window, cx: &mut Context<Self>) {
         let lang = self.lang(cx);
         let Some(ready) = self.ready(cx) else {
-            self.status = lang
-                .label("Registry not ready", "레지스트리 준비 안 됨")
-                .into();
+            self.status = Some(Said::Both(registry_not_ready()));
             cx.notify();
             return;
         };
         let generation = ready.snapshot().generation;
         let from = self.step;
+        // The composition's refusal in both languages (review I9).
         let job = cx.background_spawn(async move {
-            trial
-                .compose(&ready, crate::model_language(lang))
-                .map(|_| ())
+            in_both(crate::model_language(lang), |language| {
+                trial.compose(&ready, language).map(|_| ())
+            })
         });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
-        self.status = "".into();
+        self.status = None;
         cx.spawn_in(window, async move |this, cx| {
             let result = job.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -1214,18 +1220,18 @@ impl BenchSetupWizard {
                     .ready(cx)
                     .is_none_or(|r| r.snapshot().generation != generation)
                 {
-                    this.status = lang.label("Stale registry", "레지스트리가 낡음").into();
+                    this.status = Some(stale_registry());
                     cx.notify();
                     return;
                 }
                 match (result, from.after()) {
                     (Ok(()), Some(step)) => {
-                        this.status = "".into();
+                        this.status = None;
                         this.show(step, window, cx);
                     }
                     (Ok(()), None) => {}
                     (Err(e), _) => {
-                        this.status = e.into();
+                        this.status = Some(Said::Both(e));
                         cx.notify();
                     }
                 }
@@ -1236,14 +1242,13 @@ impl BenchSetupWizard {
     }
     /// [Discover addresses]: asks the engine for the chosen driver's addresses on the transport
     /// typed. Nothing is opened.
-    fn discover(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let lang = self.lang(cx);
+    fn discover(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         let transport = self.check_transport(cx)?;
         let driver = self
             .chosen
             .driver
             .as_ref()
-            .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?
+            .ok_or_else(driver_required)?
             .as_str()
             .to_owned();
         self.waiting = Some((DiscoveryQuery { driver, transport }, false));
@@ -1254,13 +1259,12 @@ impl BenchSetupWizard {
             self.services
                 .station
                 .update(cx, |s, cx| s.start_session(cx))
-                .map_err(|e| e.message_in(crate::model_language(lang)))?;
+                .map_err(|e| LocalizedText::render(|language| e.message_in(language)))?;
         }
         self.inventory_event(cx);
         Ok(())
     }
     fn inventory_event(&mut self, cx: &mut Context<Self>) {
-        let lang = self.lang(cx);
         // A new discovery answer, the wizard's or the panel's for the same query, changes the
         // addresses offered and the clues of the address chosen.
         let found = self.discovered(cx);
@@ -1278,8 +1282,9 @@ impl BenchSetupWizard {
         };
         let snap = self.services.station.read(cx).snapshot();
         if let SessionState::Ended(end) = &snap.session {
-            let model = crate::model_language(lang);
-            self.status = hbs_schema::language::unavailable(model, &end.message_in(model)).into();
+            self.status = Some(Said::Both(LocalizedText::render(|language| {
+                hbs_schema::language::unavailable(language, &end.message_in(language))
+            })));
             self.waiting = None;
             cx.notify();
             return;
@@ -1292,49 +1297,50 @@ impl BenchSetupWizard {
             match self.services.station.update(cx, |s, cx| {
                 s.request_bench(BenchRequest::Discover(query), cx)
             }) {
-                Ok(()) => self.status = lang.label("Searching", "찾는 중").into(),
+                Ok(()) => {
+                    self.status = Some(Said::Both(said(|lang| {
+                        lang.label("Searching", "찾는 중").to_owned()
+                    })))
+                }
                 Err(e) => {
                     self.waiting = None;
-                    self.status = e.message_in(crate::model_language(lang)).into();
+                    self.status = Some(Said::Both(LocalizedText::render(|language| {
+                        e.message_in(language)
+                    })));
                 }
             }
         } else if snap.bench.pending.is_none() {
             self.waiting = None;
-            if let Some((line, _, _)) = crate::found::Seen::of(&snap.bench).line(lang) {
-                self.status = line.into();
+            let seen = crate::found::Seen::of(&snap.bench);
+            let [english, korean] =
+                [UiLanguage::English, UiLanguage::Korean].map(|lang| seen.line(lang));
+            if let (Some((english, _, _)), Some((korean, _, _))) = (english, korean) {
+                self.status = Some(Said::Both(LocalizedText {
+                    english: english.to_string(),
+                    korean: korean.to_string(),
+                }));
             }
         }
         cx.notify();
     }
     /// [Apply role]: the role step's names checked against the declarations of the chosen type
     /// and driver, then the whole draft composed by the writer; nothing is written.
-    fn add(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+    fn add(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         let lang = self.lang(cx);
-        let ready = self
-            .ready(cx)
-            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
-        let name = |field: SetupField| {
-            Name::new(self.value(field, cx)).ok_or_else(|| {
-                hbs_ui::ui_format!(
-                    lang,
-                    "Invalid name · {}",
-                    "이름 형식 · {}",
-                    field.label(lang)
+        let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
+        let name =
+            |field: SetupField| Name::new(self.value(field, cx)).ok_or_else(|| invalid_name(field));
+        let declaration = self.chosen.device.clone().ok_or_else(|| {
+            said(|lang| {
+                lang.label(
+                    "Expected identity step required",
+                    "기대 신원 단계를 먼저 마쳐야 함",
                 )
+                .to_owned()
             })
-        };
-        let declaration = self.chosen.device.clone().ok_or(lang.label(
-            "Expected identity step required",
-            "기대 신원 단계를 먼저 마쳐야 함",
-        ))?;
-        let kind = self
-            .chosen
-            .kind
-            .clone()
-            .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
-        let driver = self
-            .driver(&ready)
-            .ok_or(lang.label("Driver selection required", "드라이버 선택 필요"))?;
+        })?;
+        let kind = self.chosen.kind.clone().ok_or_else(type_required)?;
+        let driver = self.driver(&ready).ok_or_else(driver_required)?;
         let role = name(SetupField::Role)?;
         // A channel the driver's descriptor declares, by its decimal name (FX-WIZ2): the wiring
         // `<device>.<channel>`; an endpoint is declared by no registry value.
@@ -1350,15 +1356,13 @@ impl BenchSetupWizard {
                     })
                 });
             if !declared {
-                return Err(refused(
-                    lang,
-                    SetupField::Route,
-                    &hbs_ui::ui_format!(
+                return Err(refused_said(SetupField::Route, |lang| {
+                    hbs_ui::ui_format!(
                         lang,
                         "Endpoint or channel {route} is not declared by the driver",
                         "드라이버가 선언하지 않은 끝점·채널 {route}"
-                    ),
-                ));
+                    )
+                }));
             }
             vec![route.to_owned()]
         };
@@ -1367,15 +1371,13 @@ impl BenchSetupWizard {
             let group = Name::new(group)
                 .filter(|g| driver.groups.contains(g))
                 .ok_or_else(|| {
-                    refused(
-                        lang,
-                        SetupField::Groups,
-                        &hbs_ui::ui_format!(
+                    refused_said(SetupField::Groups, |lang| {
+                        hbs_ui::ui_format!(
                             lang,
                             "Group {group} is not declared by the driver",
                             "드라이버가 선언하지 않은 그룹 {group}"
-                        ),
-                    )
+                        )
+                    })
                 })?;
             needs.push(group);
         }
@@ -1393,15 +1395,13 @@ impl BenchSetupWizard {
             let word = Name::new(safe)
                 .filter(|word| declared.iter().any(|p| p.word == *word))
                 .ok_or_else(|| {
-                    refused(
-                        lang,
-                        SetupField::Safe,
-                        &hbs_ui::ui_format!(
+                    refused_said(SetupField::Safe, |lang| {
+                        hbs_ui::ui_format!(
                             lang,
                             "Safe position {safe} is not declared by the type",
                             "타입이 선언하지 않은 안전 위치 {safe}"
-                        ),
-                    )
+                        )
+                    })
                 })?;
             Some(word)
         };
@@ -1426,15 +1426,13 @@ impl BenchSetupWizard {
             let limit_kind = Name::new(text)
                 .filter(|k| declared.contains(k))
                 .ok_or_else(|| {
-                    refused(
-                        lang,
-                        SetupField::LimitKind,
-                        &hbs_ui::ui_format!(
+                    refused_said(SetupField::LimitKind, |lang| {
+                        hbs_ui::ui_format!(
                             lang,
                             "Limit kind {text} is not declared by the type",
                             "타입이 선언하지 않은 한계 종류 {text}"
-                        ),
-                    )
+                        )
+                    })
                 })?;
             vec![SetupLimits {
                 kind: limit_kind,
@@ -1487,12 +1485,7 @@ impl BenchSetupWizard {
         let mut roles = self.roles.clone();
         if let Some(existing) = devices.iter().find(|d| d.name == declaration.name) {
             if *existing != declaration {
-                return Err(lang
-                    .label(
-                        "Conflicting connections or identities for the same device",
-                        "같은 장비에 서로 다른 연결 또는 신원",
-                    )
-                    .into());
+                return Err(conflicting());
             }
         } else {
             devices.push(declaration);
@@ -1509,10 +1502,12 @@ impl BenchSetupWizard {
             roles,
         };
         let generation = ready.snapshot().generation;
+        // The composition's refusal in both languages (review I9).
         let job = cx.background_spawn(async move {
-            candidate
-                .compose(&ready, crate::model_language(lang))
-                .map(|_| candidate)
+            in_both(crate::model_language(lang), |language| {
+                candidate.compose(&ready, language).map(|_| ())
+            })
+            .map(|()| candidate)
         });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
@@ -1526,7 +1521,7 @@ impl BenchSetupWizard {
                     .ready(cx)
                     .is_none_or(|r| r.snapshot().generation != generation)
                 {
-                    this.status = lang.label("Stale registry", "레지스트리가 낡음").into();
+                    this.status = Some(stale_registry());
                     cx.notify();
                     return;
                 }
@@ -1541,9 +1536,11 @@ impl BenchSetupWizard {
                             .collect::<Vec<_>>()
                             .join(", ")
                             .into();
-                        this.status = lang.label("Before save", "저장 전").into();
+                        this.status = Some(Said::Both(said(|lang| {
+                            lang.label("Before save", "저장 전").to_owned()
+                        })));
                     }
-                    Err(e) => this.status = e.into(),
+                    Err(e) => this.status = Some(Said::Both(e)),
                 }
                 cx.notify();
             });
@@ -1551,27 +1548,35 @@ impl BenchSetupWizard {
         .detach();
         Ok(())
     }
-    fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+    fn save(&mut self, cx: &mut Context<Self>) -> Result<(), LocalizedText> {
         let lang = self.lang(cx);
         if self.writer.is_some() {
-            return Err(lang
-                .label("Check document save state", "문서 저장 상태를 확인해야 함")
-                .into());
+            return Err(said(|lang| {
+                lang.label("Check document save state", "문서 저장 상태를 확인해야 함")
+                    .to_owned()
+            }));
         }
-        let ready = self
-            .ready(cx)
-            .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
+        let ready = self.ready(cx).ok_or_else(registry_not_ready)?;
         let draft = BenchSetup {
-            dut: Name::new(self.value(SetupField::Dut, cx))
-                .ok_or(lang.label("Invalid DUT name", "DUT 이름 형식"))?,
-            bench: Name::new(self.value(SetupField::Bench, cx))
-                .ok_or(lang.label("Invalid bench name", "벤치 이름 형식"))?,
+            dut: Name::new(self.value(SetupField::Dut, cx)).ok_or_else(|| {
+                said(|lang| lang.label("Invalid DUT name", "DUT 이름 형식").to_owned())
+            })?,
+            bench: Name::new(self.value(SetupField::Bench, cx)).ok_or_else(|| {
+                said(|lang| {
+                    lang.label("Invalid bench name", "벤치 이름 형식")
+                        .to_owned()
+                })
+            })?,
             devices: self.devices.clone(),
             roles: self.roles.clone(),
         };
         let generation = ready.snapshot().generation;
-        let job =
-            cx.background_spawn(async move { draft.compose(&ready, crate::model_language(lang)) });
+        // The files are composed in the window's language; a refusal in both (review I9).
+        let job = cx.background_spawn(async move {
+            in_both(crate::model_language(lang), |language| {
+                draft.compose(&ready, language)
+            })
+        });
         let epoch = Rc::new(());
         self.draft = epoch.clone();
         cx.spawn(async move |this, cx| {
@@ -1584,12 +1589,12 @@ impl BenchSetupWizard {
                     .ready(cx)
                     .is_none_or(|r| r.snapshot().generation != generation)
                 {
-                    this.status = lang.label("Stale registry", "레지스트리가 낡음").into();
+                    this.status = Some(stale_registry());
                     cx.notify();
                     return;
                 }
                 match result {
-                    Err(e) => this.status = e.into(),
+                    Err(e) => this.status = Some(Said::Both(e)),
                     Ok(texts) => {
                         let writer = cx.new(|cx| {
                             SetupWrite::new(
@@ -1600,7 +1605,7 @@ impl BenchSetupWizard {
                             )
                         });
                         cx.subscribe(&writer, |this, writer, event: &SetupWriteEvent, cx| {
-                            this.status = save_states(&writer, this.look.read(cx), cx);
+                            this.status = Some(save_states(&writer, cx));
                             if let SetupWriteEvent::Saved { dut, bench } = event {
                                 cx.emit(SetupWizardEvent::Saved {
                                     dut: dut.clone(),
@@ -1647,13 +1652,12 @@ impl BenchSetupWizard {
             }
         };
         if let Err(e) = result {
-            self.status = e.into();
+            self.status = Some(Said::Both(e));
         }
         cx.notify();
     }
-    /// Why `act` cannot act on the step on screen; `None` while it can.
-    fn act_reason(&self, act: Act, cx: &App) -> Option<&'static str> {
-        let lang = self.lang(cx);
+    /// Why `act` cannot act on the step on screen, in `lang`; `None` while it can.
+    fn act_reason(&self, act: Act, lang: UiLanguage, cx: &App) -> Option<&'static str> {
         let saving = self.writer.is_some();
         match act {
             Act::Back if self.step == SetupStep::Type => {
@@ -1844,7 +1848,7 @@ impl Render for BenchSetupWizard {
                 continue;
             }
             let this = cx.weak_entity();
-            let reason = self.act_reason(act, cx).map(|reason| {
+            let reason = self.act_reason(act, lang, cx).map(|reason| {
                 SharedString::from(hbs_ui::ui_format!(
                     lang,
                     "Unavailable ({reason})",
@@ -1878,14 +1882,17 @@ impl Render for BenchSetupWizard {
                 .on_activate(move |window, cx| {
                     let _ = this.update(cx, |w, cx| {
                         // A press of a button that cannot act says why (FR-UXA-18).
-                        if let Some(reason) = w.act_reason(act, cx) {
-                            let lang = w.lang(cx);
-                            w.status = hbs_ui::ui_format!(
-                                lang,
-                                "Unavailable ({reason})",
-                                "쓸 수 없음({reason})"
-                            )
-                            .into();
+                        let [english, korean] = [UiLanguage::English, UiLanguage::Korean]
+                            .map(|lang| w.act_reason(act, lang, cx));
+                        if let (Some(english), Some(korean)) = (english, korean) {
+                            w.status = Some(Said::Both(said(|lang| {
+                                let reason = lang.select(english, korean);
+                                hbs_ui::ui_format!(
+                                    lang,
+                                    "Unavailable ({reason})",
+                                    "쓸 수 없음({reason})"
+                                )
+                            })));
                             cx.notify();
                             return;
                         }
@@ -1922,7 +1929,9 @@ impl Render for BenchSetupWizard {
                 .text_size(gpui::px(style.metrics.secondary_size()))
                 .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                 .child(self.added.clone())
-                .child(hbs_ui::painted_text(self.status.clone())),
+                .child(hbs_ui::painted_text(SharedString::from(
+                    self.status_in(lang).to_owned(),
+                ))),
         )
         .right(buttons)
     }

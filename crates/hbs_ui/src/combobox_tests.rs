@@ -646,7 +646,13 @@ fn invalid_mixed_unicode_ranges_are_atomic_and_explain_the_cause() {
             .batch("", vec![ComboBoxCandidate::new("new", "new"), invalid])
             .unwrap_err();
         assert_eq!(error.index, 1);
-        assert!(error.kind.message().contains(reason), "{error}");
+        assert!(
+            error
+                .kind
+                .message_in(crate::UiLanguage::English)
+                .contains(reason),
+            "{error}"
+        );
         assert_eq!(f.active(), Some(0));
         assert_eq!(f.frame().rows[0].candidate, valid);
     }
@@ -656,7 +662,7 @@ fn invalid_mixed_unicode_ranges_are_atomic_and_explain_the_cause() {
         f.batch("stale", vec![invalid])
             .unwrap_err()
             .kind
-            .message()
+            .message_in(crate::UiLanguage::English)
             .contains("explanation")
     );
     assert_eq!(f.active(), Some(0));

@@ -96,7 +96,7 @@ fn every_run_state_has_its_words_and_one_icon_level() {
         (
             view(Phase::Ended, Some(refused)),
             "Run in progress · EXAMPLE0001",
-            "실행 중인 테스트가 있음 · EXAMPLE0001 · 엔진 원문 · hbs: 실행 중인 테스트가 있다",
+            "실행 중인 테스트가 있음 · EXAMPLE0001 · 엔진 원문: hbs: 실행 중인 테스트가 있다",
             RunTone::Error,
         ),
         (

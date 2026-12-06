@@ -127,9 +127,9 @@ impl ResultsView {
         cx: &mut Context<Self>,
     ) -> Result<(), ResultsViewError> {
         if let Some(reason) = self.action_reason(action) {
-            return Err(ResultsViewError::Unavailable(
-                reason.text(self.language).into(),
-            ));
+            return Err(ResultsViewError::Unavailable(crate::said(|lang| {
+                reason.text(lang).to_owned()
+            })));
         }
         if let Some(command) = action.command() {
             return self.record_command(command, cx);
@@ -181,7 +181,7 @@ impl ResultsView {
                 if v.generation == generation
                     && let Err(e) = v.perform(action, cx)
                 {
-                    v.notice(e.text_in(v.language), cx);
+                    v.notice(|lang| e.text_in(lang), cx);
                 }
             });
         })

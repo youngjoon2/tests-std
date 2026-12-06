@@ -177,7 +177,7 @@ fn step(h: &AppHarness, wizard: &Entity<NewProjectWizard>) -> NewProjectStep {
 }
 
 fn message(h: &AppHarness, wizard: &Entity<NewProjectWizard>) -> String {
-    h.cx.read(|cx| wizard.read(cx).message().to_owned())
+    h.cx.read(|cx| wizard.read(cx).message(cx).to_owned())
 }
 
 /// Every file under `folder` (not into folders) with its bytes, by name.

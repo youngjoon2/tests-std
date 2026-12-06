@@ -33,9 +33,13 @@ pub fn identity(panel: &mut PacksPanel, id: &str, w: &mut Window, cx: &mut Conte
 pub fn activate(panel: &mut PacksPanel, op: Op, cx: &mut Context<PacksPanel>) {
     panel.request(op, cx);
 }
-/// The message line the panel shows (an answer, a refusal with its reason, a wait).
-pub fn message(panel: &PacksPanel) -> Option<SharedString> {
-    panel.message.clone()
+/// The message line the panel shows (an answer, a refusal with its reason, a wait), in the
+/// panel's language now.
+pub fn message(panel: &PacksPanel, cx: &App) -> Option<SharedString> {
+    let lang = panel.look.read(cx).snapshot().language;
+    panel
+        .message_in(lang)
+        .map(|text| SharedString::from(text.to_owned()))
 }
 /// The labels of the rows the pack list shows, in its order (package AIC-F fix round 2: a test
 /// holds an AI operation's `list_packs` against them).

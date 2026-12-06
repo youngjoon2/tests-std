@@ -262,12 +262,10 @@ impl Assembly {
         name: hbs_schema::Name,
         cx: &mut Context<Self>,
     ) {
-        let answer = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        });
+        let answer = cx.prompt_for_paths(hbs_ui::path_window::open_one(
+            self.parts.look().language,
+            hbs_ui::path_window::PathChoice::File,
+        ));
         cx.spawn(async move |this, cx| {
             // The window's failure is said in the window's language: the platform's own text of
             // it is in one language and is not shown (FX-START report).
@@ -545,18 +543,20 @@ impl Assembly {
                 self.error_notice(NoticeLevel::Error, &error, cx);
             }
         } else {
-            let lang = crate::text::model_language(self.parts.look().language);
-            let reason = match &outcome.results {
-                Err(error) => {
-                    format!("{} · {}", outcome.message_in(lang), error.message_in(lang))
-                }
-                Ok(_) => format!(
-                    "{} · {}",
-                    outcome.message_in(lang),
-                    lang.label("No run record folder", "실행 기록 폴더가 없음")
-                ),
-            };
-            view.update(cx, |view, cx| view.show_unavailable(reason.into(), cx));
+            // In both languages: the panel says it in the window's language of the moment
+            // (review I9).
+            let reason =
+                hbs_schema::language::LocalizedText::render(|lang| match &outcome.results {
+                    Err(error) => {
+                        format!("{} · {}", outcome.message_in(lang), error.message_in(lang))
+                    }
+                    Ok(_) => format!(
+                        "{} · {}",
+                        outcome.message_in(lang),
+                        lang.label("No run record folder", "실행 기록 폴더가 없음")
+                    ),
+                });
+            view.update(cx, |view, cx| view.show_unavailable(reason, cx));
         }
     }
 

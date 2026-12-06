@@ -10,6 +10,8 @@ pub use fonts::{FontInstallError, install_fonts};
 pub use surface::{ButtonDepth, ButtonKind};
 pub mod clipboard;
 pub mod combobox;
+mod count_words;
+pub use count_words::english_noun;
 pub mod debug_display;
 pub mod editor;
 #[cfg(feature = "fixtures")]
@@ -28,6 +30,7 @@ pub mod list;
 pub mod menu;
 pub mod metrics;
 pub mod modal;
+pub mod path_window;
 pub mod picker;
 pub mod scrollbar;
 pub mod source_check;

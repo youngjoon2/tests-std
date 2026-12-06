@@ -202,7 +202,7 @@ fn a_link_goes_to_its_start_and_an_issue_row_does_nothing(cx: &mut TestAppContex
     h.set_state(ProjectState::Ready(Arc::clone(&snapshot)));
     let tree = h.tree_focus();
     h.focus(&tree);
-    assert_eq!(shown(&mut h), ["항목이 너무 많아 일부만 보입니다", "모음"]);
+    assert_eq!(shown(&mut h), ["항목이 너무 많아 일부만 보임", "모음"]);
     // The truncation row.
     assert!(!h.key("home"));
     assert!(!h.key("enter"));

@@ -45,7 +45,7 @@ fn copies() -> [(&'static str, &'static str, &'static str, Source); 18] {
         (
             "EXPLORER_TRUNCATED",
             EXPLORER_TRUNCATED,
-            "항목이 너무 많아 일부만 보입니다",
+            "항목이 너무 많아 일부만 보임",
             Source::Plan,
         ),
         (

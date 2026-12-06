@@ -243,12 +243,19 @@ fn a_toml_document_the_parser_refuses_is_not_toml(cx: &mut TestAppContext) {
         "{:?}",
         finding.diagnostic.range
     );
-    assert!(finding.diagnostic.message.starts_with("TOML이 아니다: "));
+    // The parser's message after the parser's raw marker in each language (`ux.md` 13.1,
+    // package UXR-L2).
+    assert!(
+        finding
+            .diagnostic
+            .message_in(hbs_schema::language::Language::Korean)
+            .starts_with("TOML이 아니다: 해석기 원문: ")
+    );
     assert!(
         finding
             .diagnostic
             .message_in(hbs_schema::language::Language::English)
-            .starts_with("Invalid TOML: ")
+            .starts_with("Invalid TOML: Parser raw text: ")
     );
     assert_eq!(finding.fix, hbs_workspace::FixState::NoFixFunction);
     scratch.finish();

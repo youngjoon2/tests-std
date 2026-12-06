@@ -438,7 +438,7 @@ fn the_this_pc_section_writes_the_local_layer_beside_the_bench(cx: &mut TestAppC
         visual.run_until_parked();
         visual.update(|_, cx| {
             assert_eq!(
-                editor.read(cx).local_message().map(|m| m.to_string()),
+                editor.read(cx).local_message(cx).map(|m| m.to_string()),
                 Some("쓸 수 없음(안전 항목 읽기 전용)".into())
             );
         });
@@ -464,7 +464,7 @@ fn the_this_pc_section_writes_the_local_layer_beside_the_bench(cx: &mut TestAppC
     assert_eq!(written.get(), 1);
     visual.update(|_, cx| {
         assert_eq!(
-            editor.read(cx).local_message().map(|m| m.to_string()),
+            editor.read(cx).local_message(cx).map(|m| m.to_string()),
             Some("벤치 로컬 층 · 저장됨".into())
         );
     });
@@ -518,7 +518,7 @@ fn the_this_pc_section_writes_the_local_layer_beside_the_bench(cx: &mut TestAppC
     visual.run_until_parked();
     visual.update(|_, cx| {
         assert_eq!(
-            editor.read(cx).local_message().map(|m| m.to_string()),
+            editor.read(cx).local_message(cx).map(|m| m.to_string()),
             Some("쓸 수 없음(저장 안 됨 · 벤치 로컬 층)".into())
         );
     });
@@ -572,4 +572,66 @@ fn a_broken_local_layer_is_shown_on_the_page_and_left_as_it_is(cx: &mut TestAppC
         fs::read_to_string(&beside).unwrap_or_default(),
         REFUSED_DRIVER
     );
+}
+
+/// Review I9 (ACC-7.25): what the bench page said after a press of [Undo] that cannot act, and
+/// what its 「이 PC」 section said after a value that changes nothing, stay after the window's
+/// language changes and are drawn in the new language, the old words gone. Catches the editor
+/// storing either message as a string of the event's language again, and the language
+/// observer's read of the form clearing the page's message.
+#[gpui::test]
+fn the_page_keeps_what_it_said_across_a_change_of_language(cx: &mut TestAppContext) {
+    use hbs_workspace::LocalKey;
+    let root = hbs_testkit::scratch_dir("lbg-said-language");
+    let bench = root.join("desk3.bench.toml");
+    let shared = "schema = 2\nname = \"desk3\"\n\n[device.fan]\ndriver = \"demo.fan_ascii\"\n";
+    fs::write(&bench, shared).unwrap_or_else(|e| panic!("{e}"));
+    let (mut visual, editor, _docs, _station) = page(cx, &root, &bench);
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    let undo = visual
+        .debug_bounds("bench-undo-label")
+        .unwrap_or_else(|| panic!("no undo button"));
+    visual.simulate_click(undo.center(), gpui::Modifiers::none());
+    visual.run_until_parked();
+    let address = local_row(&mut visual, &editor, "fan", LocalKey::Address);
+    visual.update(|w, cx| {
+        editor.update(cx, |e, cx| {
+            e.select_local(address, w, cx);
+            e.apply_local(String::new(), cx);
+        })
+    });
+    visual.run_until_parked();
+    let said = |visual: &mut VisualTestContext| {
+        visual.update(|_, cx| {
+            let e = editor.read(cx);
+            (
+                e.message(cx).map(str::to_owned),
+                e.local_message(cx).map(str::to_owned),
+            )
+        })
+    };
+    let korean = ["쓸 수 없음(되돌릴 편집 없음)", "바뀐 것 없음"];
+    let english = ["Unavailable (nothing to undo)", "No change"];
+    assert_eq!(
+        said(&mut visual),
+        (Some(korean[0].to_owned()), Some(korean[1].to_owned()))
+    );
+    visual.update(|_, cx| {
+        let look = editor.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx));
+    });
+    visual.run_until_parked();
+    assert_eq!(
+        said(&mut visual),
+        (Some(english[0].to_owned()), Some(english[1].to_owned()))
+    );
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    for text in english {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        assert!(visual.debug_bounds(selector).is_some(), "{selector}");
+    }
+    for text in korean {
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        assert!(visual.debug_bounds(selector).is_none(), "{selector}");
+    }
 }

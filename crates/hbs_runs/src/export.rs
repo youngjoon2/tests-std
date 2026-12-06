@@ -150,7 +150,7 @@ fn export_reason_in(lang: hbs_schema::language::Language, error: &ExportError) -
         ExportError::DigestMismatch { expected, actual } => hbs_schema::human_format!(
             lang,
             "input digest mismatch · expected {} · found {}",
-            "입력 해시 불일치 · 기대 {} · 읽음 {}",
+            "입력 다이제스트 불일치 · 기대 {} · 읽음 {}",
             expected.as_str(),
             actual.as_str()
         ),

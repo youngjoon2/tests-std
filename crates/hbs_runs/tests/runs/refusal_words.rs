@@ -48,8 +48,8 @@ fn cases() -> Vec<(&'static str, RunOutcome, &'static str, &'static str)> {
                     "hbs: 엔진 제어: 쓸 수 없음(테스트나 출력 부모 폴더가 비었다)",
                 ]),
             ),
-            "Engine detail · tests or output parent is empty · Engine text · hbs: Engine control: Unavailable (tests or output parent is empty)",
-            "엔진 세부 원문 · tests or output parent is empty · 엔진 원문 · hbs: 엔진 제어: 쓸 수 없음(테스트나 출력 부모 폴더가 비었다)",
+            "Engine raw text: tests or output parent is empty · Engine raw text: hbs: Engine control: Unavailable (tests or output parent is empty)",
+            "엔진 원문: tests or output parent is empty · 엔진 원문: hbs: 엔진 제어: 쓸 수 없음(테스트나 출력 부모 폴더가 비었다)",
         ),
         (
             "load with the engine's words",
@@ -64,8 +64,8 @@ fn cases() -> Vec<(&'static str, RunOutcome, &'static str, &'static str)> {
                     "hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words",
                 ]),
             ),
-            "Engine detail · EXAMPLE system words · Engine text · hbs: tests/example.hbt: could not read file: EXAMPLE system words",
-            "엔진 세부 원문 · EXAMPLE system words · 엔진 원문 · hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words",
+            "Engine raw text: EXAMPLE system words · Engine raw text: hbs: tests/example.hbt: could not read file: EXAMPLE system words",
+            "엔진 원문: EXAMPLE system words · 엔진 원문: hbs: tests/example.hbt: 파일을 읽지 못했다: EXAMPLE system words",
         ),
         (
             // The Korean window shows the words, not `message`: the two differ here only so that
@@ -78,8 +78,8 @@ fn cases() -> Vec<(&'static str, RunOutcome, &'static str, &'static str)> {
                 "EXAMPLE 엔진의 message",
                 Some(["EXAMPLE engine words", "EXAMPLE 엔진의 두 언어 글"]),
             ),
-            "Engine detail · invalid tag: fast run · Engine text · EXAMPLE engine words",
-            "엔진 세부 원문 · invalid tag: fast run · 엔진 원문 · EXAMPLE 엔진의 두 언어 글",
+            "Engine raw text: invalid tag: fast run · Engine raw text: EXAMPLE engine words",
+            "엔진 원문: invalid tag: fast run · 엔진 원문: EXAMPLE 엔진의 두 언어 글",
         ),
         (
             "digest mismatch without words",
@@ -93,7 +93,7 @@ fn cases() -> Vec<(&'static str, RunOutcome, &'static str, &'static str)> {
                 None,
             ),
             "Input digest mismatch · * · aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa / 5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc",
-            "입력 해시 불일치 · * · aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa / 5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc · 엔진 원문 · hbs: tests/s1_boot.hbt: 다이제스트가 다르다: 기대 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, 읽은 바이트 5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc",
+            "입력 다이제스트 불일치 · * · aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa / 5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc · 엔진 원문: hbs: tests/s1_boot.hbt: 다이제스트가 다르다: 기대 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, 읽은 바이트 5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc",
         ),
         (
             "busy without words",
@@ -105,7 +105,7 @@ fn cases() -> Vec<(&'static str, RunOutcome, &'static str, &'static str)> {
                 None,
             ),
             "Run in progress · EXAMPLE0001",
-            "실행 중인 테스트가 있음 · EXAMPLE0001 · 엔진 원문 · hbs: 실행 중인 테스트가 있다",
+            "실행 중인 테스트가 있음 · EXAMPLE0001 · 엔진 원문: hbs: 실행 중인 테스트가 있다",
         ),
         (
             // An engine of an earlier version sends no words for any kind.
@@ -117,8 +117,8 @@ fn cases() -> Vec<(&'static str, RunOutcome, &'static str, &'static str)> {
                 "hbs: 엔진 제어: 쓸 수 없음(입력 경로가 비었다)",
                 None,
             ),
-            "Engine detail · an input path is empty",
-            "엔진 세부 원문 · an input path is empty · 엔진 원문 · hbs: 엔진 제어: 쓸 수 없음(입력 경로가 비었다)",
+            "Engine raw text: an input path is empty",
+            "엔진 원문: an input path is empty · 엔진 원문: hbs: 엔진 제어: 쓸 수 없음(입력 경로가 비었다)",
         ),
     ]
 }
@@ -284,7 +284,7 @@ fn an_ends_engine_words_name_their_host_locations_by_their_places() {
     assert_eq!(
         mismatch.message_with_paths(Language::Korean, &place),
         format!(
-            r"입력 해시 불일치 · tests\a.hbt · {EXPECTED} / {ACTUAL} · 엔진 원문 · hbs: tests\a.hbt: 다이제스트가 다르다: 기대 {EXPECTED}, 읽은 바이트 {ACTUAL}"
+            r"입력 다이제스트 불일치 · tests\a.hbt · {EXPECTED} / {ACTUAL} · 엔진 원문: hbs: tests\a.hbt: 다이제스트가 다르다: 기대 {EXPECTED}, 읽은 바이트 {ACTUAL}"
         )
     );
     assert_eq!(
@@ -293,10 +293,10 @@ fn an_ends_engine_words_name_their_host_locations_by_their_places() {
     );
     assert_eq!(
         machine.message_with_paths(Language::English, &place),
-        r#"Engine detail · Machine(Io { file: "ROLE", operation: "read", detail: "EXAMPLE system text" }) · Engine text · ROLE: read: EXAMPLE system text"#
+        r#"Engine raw text: Machine(Io { file: "ROLE", operation: "read", detail: "EXAMPLE system text" }) · Engine raw text: ROLE: read: EXAMPLE system text"#
     );
     assert_eq!(
         read.message_with_paths(Language::Korean, &place),
-        r"엔진 세부 원문 · EXAMPLE system text · 엔진 원문 · hbs: duts\board.dut.toml: 파일을 읽지 못했다: EXAMPLE system text"
+        r"엔진 원문: EXAMPLE system text · 엔진 원문: hbs: duts\board.dut.toml: 파일을 읽지 못했다: EXAMPLE system text"
     );
 }

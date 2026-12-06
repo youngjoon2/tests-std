@@ -12,6 +12,7 @@ use gpui::{
     SharedString, Subscription, Window, div, prelude::*, px, relative,
 };
 use hbs_plan::{Projected, SourceMap};
+use hbs_schema::language::LocalizedText;
 use hbs_text::LineId;
 use hbs_ui::list::{ListSelection, VirtualList};
 use hbs_ui::tree::{Tree, TreeEvent, TreeSource};
@@ -109,13 +110,17 @@ pub enum MoveDirection {
     Up,
     Down,
 }
+/// Why the view could not do something, with its reason in both languages (review I9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepsError {
-    Unavailable(SharedString),
+    Unavailable(LocalizedText),
 }
+/// What the view tells the assembly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StepsEvent {
-    Notice(SharedString),
+    /// `쓸 수 없음(이유)` in both languages (review I9): the notice follows the window's
+    /// language.
+    Notice(LocalizedText),
 }
 
 pub struct AuthorCard(pub Option<LineId>);
@@ -198,6 +203,13 @@ pub struct StepsView {
     /// `frame.position` is the words in the view's language.
     plan_line: Option<LineId>,
     plan_words: Option<hbs_schema::language::LocalizedText>,
+    /// The last notice, in both languages: `frame.message` says it in the window's language
+    /// until the analysis state is said again (review I9).
+    notice: Option<LocalizedText>,
+    /// The generation of a remaking for the window's language only: the notice stays.
+    notice_kept: Option<u64>,
+    /// The document closed: the state says so in the window's language of the moment.
+    closed: bool,
     frame: StepsFrame,
     _subscriptions: Vec<Subscription>,
 }
@@ -277,7 +289,13 @@ pub fn create_steps(
                         v.lanes
                             .update(cx, |list, cx| list.set_empty_label(no_window(lang), cx));
                         v.frame.position = plan_note(lang, v.plan_words.as_ref());
-                        let _ = v.set_analysis(v.analysis.clone(), v.now, window, cx);
+                        if v.closed {
+                            v.say_closed(lang);
+                        } else {
+                            // Only the language changed: a notice stays (review I9).
+                            v.notice_kept = v.notice.is_some().then_some(v.generation + 1);
+                            let _ = v.set_analysis(v.analysis.clone(), v.now, window, cx);
+                        }
                     }
                 },
             ),
@@ -358,6 +376,9 @@ pub fn create_steps(
                 message: None,
                 position: None,
             },
+            notice: None,
+            notice_kept: None,
+            closed: false,
             _subscriptions: subscriptions,
         };
         let _ = view.set_analysis(published, now, window, cx);
@@ -391,7 +412,30 @@ impl StepsView {
         frame.rows = painted.rows.into();
         frame.card = self.selected_card();
         frame.lane_rows_built = self.lanes.read(cx).frame().constructed;
+        if let Some(notice) = &self.notice {
+            let lang = self.appearance.read(cx).snapshot().language;
+            frame.message = Some(notice.text(crate::model_language(lang)).to_owned().into());
+        }
         frame
+    }
+    /// The message line says the analysis state, `text`; a notice goes unless `keep`.
+    fn say_state(&mut self, text: SharedString, keep: bool) {
+        self.frame.message = Some(text);
+        if !keep {
+            self.notice = None;
+            self.notice_kept = None;
+        }
+    }
+    /// The state of a closed document, in `lang`.
+    fn say_closed(&mut self, lang: hbs_ui::UiLanguage) {
+        self.frame.state =
+            DerivedState::Unavailable(Arc::from(lang.label("document closed", "문서가 닫힘")));
+        let text = self
+            .frame
+            .state
+            .label_in(crate::model_language(lang))
+            .into();
+        self.say_state(text, true);
     }
     /// The lane pane's and the Timeline roles' vertical bars as last painted (BB3-UI F1): `None`
     /// while their rows fit (five lanes, four roles).
@@ -408,7 +452,7 @@ impl StepsView {
         &self.services
     }
     /// The plan replay's place in this document, from the host (FX-REPLAY; `hbs_debug.md`
-    /// 4.2): its `line` and the `words` the view shows (`계획 · 줄 n`). A stale replay has
+    /// 4.2): its `line` and the `words` the view shows (`계획 · n줄`). A stale replay has
     /// `words` (`계획 · 낡음`) and no `line`. `None` and `None`: no replay place here. The card
     /// is the one the shared selection highlights: the host selects the replay's line, as it
     /// does a running position's.
@@ -516,26 +560,25 @@ impl StepsView {
             .is_some_and(|analysis| analysis.key.document != self.document)
         {
             return self.refuse(
-                lang.label(
-                    "analysis belongs to a different document",
-                    "이 문서의 분석이 아님",
-                ),
+                "analysis belongs to a different document",
+                "이 문서의 분석이 아님",
                 cx,
             );
         }
         self.generation += 1;
+        let keep = self.notice_kept == Some(self.generation);
         self.now = now;
         self.frame.state = if analysis.is_none() || self.built.is_none() {
             DerivedState::Searching
         } else {
             DerivedState::Stale
         };
-        self.frame.message = Some(
-            self.frame
-                .state
-                .label_in(crate::model_language(lang))
-                .into(),
-        );
+        let text = self
+            .frame
+            .state
+            .label_in(crate::model_language(lang))
+            .into();
+        self.say_state(text, keep);
         self.frame.layer = analysis.as_ref().and_then(|a| match &a.layers[2] {
             hbs_workspace::LayerState::Unavailable(reason)
                 if a.layers[..2]
@@ -569,11 +612,10 @@ impl StepsView {
         let Some(snapshot) = snapshot.filter(|snapshot| snapshot.revision == analysis.key.revision)
         else {
             self.frame.state = DerivedState::Stale;
-            self.frame.message = Some(
-                hbs_schema::language::StatusWord::Stale
-                    .label_with(lang.labels())
-                    .into(),
-            );
+            let text = hbs_schema::language::StatusWord::Stale
+                .label_with(lang.labels())
+                .into();
+            self.say_state(text, keep);
             cx.notify();
             return Ok(());
         };
@@ -638,12 +680,12 @@ impl StepsView {
         self.frame.cards = prepared.built.cards.clone();
         self.frame.key = self.analysis.as_ref().map(|analysis| analysis.key);
         self.frame.state = crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
-        self.frame.message = Some(
-            self.frame
-                .state
-                .label_in(crate::model_language(lang))
-                .into(),
-        );
+        let text = self
+            .frame
+            .state
+            .label_in(crate::model_language(lang))
+            .into();
+        self.say_state(text, self.notice_kept == Some(generation));
         self.frame.highlighted = None;
         let old = (
             self.built.replace(prepared.built),
@@ -789,12 +831,11 @@ impl StepsView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), StepsError> {
-        let lang = self.appearance.read(cx).snapshot().language;
         let Some(snapshot) = self.services.documents.read(cx).snapshot(self.document) else {
-            return self.refuse(lang.label("document closed", "문서가 닫힘"), cx);
+            return self.refuse("document closed", "문서가 닫힘", cx);
         };
         if snapshot.text.line(line).is_none() {
-            return self.refuse(lang.label("no line to select", "선택할 줄이 없음"), cx);
+            return self.refuse("no line to select", "선택할 줄이 없음", cx);
         }
         self.frame.highlighted = Some(line);
         self.services.navigator.update(cx, |navigator, cx| {
@@ -820,7 +861,6 @@ impl StepsView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), StepsError> {
-        let lang = self.appearance.read(cx).snapshot().language;
         let valid = self
             .built
             .as_ref()
@@ -832,7 +872,7 @@ impl StepsView {
             })
             .unwrap_or(false);
         if !valid {
-            return self.refuse(lang.label("no step to fold", "접을 단계가 없음"), cx);
+            return self.refuse("no step to fold", "접을 단계가 없음", cx);
         }
         self.fold_changes
             .push_back(FoldChange::Set(vec![FoldKey::Line(line)], folded));
@@ -858,28 +898,22 @@ impl StepsView {
                 });
         if !current {
             return self.refuse(
-                lang.label(
-                    "current text analysis required",
-                    "현재 텍스트 분석이 필요함",
-                ),
+                "current text analysis required",
+                "현재 텍스트 분석이 필요함",
                 cx,
             );
         }
         let Some(analysis) = self.analysis.clone() else {
             return self.refuse(
-                lang.label(
-                    "current text analysis required",
-                    "현재 텍스트 분석이 필요함",
-                ),
+                "current text analysis required",
+                "현재 텍스트 분석이 필요함",
                 cx,
             );
         };
         let Some(script) = analysis.script.clone() else {
             return self.refuse(
-                lang.label(
-                    "current text analysis required",
-                    "현재 텍스트 분석이 필요함",
-                ),
+                "current text analysis required",
+                "현재 텍스트 분석이 필요함",
                 cx,
             );
         };
@@ -891,18 +925,15 @@ impl StepsView {
             .filter(|snapshot| snapshot.revision == analysis.key.revision)
         else {
             return self.refuse(
-                lang.label(
-                    "current text analysis required",
-                    "현재 텍스트 분석이 필요함",
-                ),
+                "current text analysis required",
+                "현재 텍스트 분석이 필요함",
                 cx,
             );
         };
         let cards = self.frame.cards.clone();
         let base = snapshot.revision;
         let task = cx.background_spawn(async move {
-            let plan =
-                crate::move_card::plan(lang, &snapshot.text, &script, &cards, line, direction)?;
+            let plan = crate::move_card::plan(&snapshot.text, &script, &cards, line, direction)?;
             // Where a line stands in the lines that move with the card; `None` outside them.
             let block = hbs_script::block_of(&snapshot.text, &script, line).ok();
             let place = |id: LineId| {
@@ -915,7 +946,7 @@ impl StepsView {
             let head = place(line);
             let places = |ids: &[LineId]| ids.iter().map(|&id| (id, place(id))).collect::<Vec<_>>();
             let reported = (places(&plan.reparented), places(&plan.reindented));
-            Ok::<_, String>((plan, head, reported))
+            Ok::<_, LocalizedText>((plan, head, reported))
         });
         cx.spawn(async move |view, cx| {
             let result = task.await;
@@ -972,15 +1003,14 @@ impl StepsView {
                             view.frame.reparented = plan.reparented.into();
                             view.frame.reindented = plan.reindented.into();
                             view.frame.state = DerivedState::Stale;
-                            view.frame.message = Some(
-                                hbs_schema::language::StatusWord::Stale
-                                    .label_with(lang.labels())
-                                    .into(),
-                            );
+                            let text = hbs_schema::language::StatusWord::Stale
+                                .label_with(lang.labels())
+                                .into();
+                            view.say_state(text, false);
                             cx.notify();
                         }
                         Err(error) => view.notice(
-                            StepsError::Unavailable(
+                            StepsError::Unavailable(crate::said(|lang| {
                                 hbs_ui::ui_format!(
                                     lang,
                                     "Document edit · {}",
@@ -990,13 +1020,12 @@ impl StepsView {
                                         crate::model_language(lang)
                                     )
                                 )
-                                .into(),
-                            ),
+                            })),
                             cx,
                         ),
                     }
                 }
-                Err(reason) => view.notice(StepsError::Unavailable(reason.into()), cx),
+                Err(reason) => view.notice(StepsError::Unavailable(reason), cx),
             })
             .ok();
         })
@@ -1033,22 +1062,32 @@ impl StepsView {
                 let _ = self.move_card(line, direction, window, cx);
             }
             None => {
-                let lang = self.appearance.read(cx).snapshot().language;
-                self.notice(StepsError::Unavailable(no_card_reason(lang).into()), cx);
+                self.notice(
+                    StepsError::Unavailable(crate::said(|lang| no_card_reason(lang).to_owned())),
+                    cx,
+                );
             }
         }
     }
+    /// `쓸 수 없음(이유)` of `error` in both languages: the message line, and the assembly's
+    /// notice.
     fn notice(&mut self, error: StepsError, cx: &mut Context<Self>) {
-        let lang = self.appearance.read(cx).snapshot().language;
         let StepsError::Unavailable(reason) = error;
-        let message: SharedString =
-            hbs_schema::language::unavailable(crate::model_language(lang), &reason).into();
-        self.frame.message = Some(message.clone());
+        let message = LocalizedText::render(|language| {
+            hbs_schema::language::unavailable(language, reason.text(language))
+        });
+        self.notice = Some(message.clone());
+        self.notice_kept = None;
         cx.emit(StepsEvent::Notice(message));
         cx.notify();
     }
-    fn refuse<T>(&mut self, reason: &str, cx: &mut Context<Self>) -> Result<T, StepsError> {
-        let error = StepsError::Unavailable(reason.to_owned().into());
+    fn refuse<T>(
+        &mut self,
+        english: &str,
+        korean: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<T, StepsError> {
+        let error = StepsError::Unavailable(crate::pair(english, korean));
         self.notice(error.clone(), cx);
         Err(error)
     }
@@ -1151,8 +1190,10 @@ impl StepsView {
             let id = self.source.rows[index].id.clone();
             let result = self.tree.update(cx, |tree, cx| tree.select(&id, cx));
             if let Err(error) = result {
-                let lang = self.appearance.read(cx).snapshot().language;
-                self.notice(StepsError::Unavailable(error.message_in(lang).into()), cx);
+                self.notice(
+                    StepsError::Unavailable(crate::said(|lang| error.message_in(lang))),
+                    cx,
+                );
             }
         }
         self.reveal_selection = false;
@@ -1175,12 +1216,12 @@ impl StepsView {
                 self.now = self.services.analysis.read(cx).now(*id);
                 self.frame.state =
                     crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
-                self.frame.message = Some(
-                    self.frame
-                        .state
-                        .label_in(crate::model_language(lang))
-                        .into(),
-                );
+                let text = self
+                    .frame
+                    .state
+                    .label_in(crate::model_language(lang))
+                    .into();
+                self.say_state(text, false);
                 cx.notify();
             }
             _ => {}
@@ -1203,11 +1244,10 @@ impl StepsView {
                     now.revision = snapshot.revision;
                 }
                 self.frame.state = DerivedState::Stale;
-                self.frame.message = Some(
-                    hbs_schema::language::StatusWord::Stale
-                        .label_with(lang.labels())
-                        .into(),
-                );
+                let text = hbs_schema::language::StatusWord::Stale
+                    .label_with(lang.labels())
+                    .into();
+                self.say_state(text, false);
                 cx.notify();
             }
             DocumentEvent::Closed { id } if *id == self.document => {
@@ -1215,15 +1255,9 @@ impl StepsView {
                 self.analysis = None;
                 self.now = None;
                 self.clear(cx);
-                self.frame.state = DerivedState::Unavailable(Arc::from(
-                    lang.label("document closed", "문서가 닫힘"),
-                ));
-                self.frame.message = Some(
-                    self.frame
-                        .state
-                        .label_in(crate::model_language(lang))
-                        .into(),
-                );
+                self.closed = true;
+                self.notice = None;
+                self.say_closed(lang);
                 cx.notify();
             }
             _ => {}
@@ -1250,9 +1284,10 @@ impl Render for StepsView {
         let badge =
             hbs_ui::StatusLabel::new(status.clone(), icon, tone, self.appearance.clone()).ok();
         let notice = self
-            .frame
-            .message
-            .clone()
+            .notice
+            .as_ref()
+            .map(|notice| notice.text(crate::model_language(lang)).to_owned().into())
+            .or_else(|| self.frame.message.clone())
             .filter(|message| *message != status);
         let note = |text: SharedString, icon, tone| {
             hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
@@ -2129,7 +2164,8 @@ fn line_list(lang: hbs_ui::UiLanguage, numbers: &[usize], count: usize) -> Strin
             .collect::<Vec<_>>()
             .join(", ")
     } else {
-        hbs_ui::ui_format!(lang, "{count} lines", "{count}개 줄")
+        let noun = hbs_ui::english_noun(count, "line", "lines");
+        hbs_ui::ui_format!(lang, "{count} {noun}", "{count}개 줄")
     }
 }
 
