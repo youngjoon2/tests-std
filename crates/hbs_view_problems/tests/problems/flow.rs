@@ -30,7 +30,9 @@ fn the_project_rows_put_each_finding_under_its_own_layer(cx: &mut gpui::TestAppC
     let layer = LAYERS[suite.rows[row].layer.index()].2;
     let tree = h.update(|v, _, _| v.project_tree());
     h.cx.update(|_, cx| {
-        let selected = tree.update(cx, |t, cx| t.select(&format!("project:8:finding:{row}"), cx));
+        let selected = tree.update(cx, |t, cx| {
+            t.select(&format!("project:8:finding:{row}"), cx)
+        });
         assert_eq!(selected, Ok(()));
     });
     h.draw();
@@ -112,21 +114,17 @@ fn the_filter_hides_findings_and_says_how_many(cx: &mut gpui::TestAppContext) {
     h.update(|v, _, cx| v.set_severity_shown(1, false, cx));
     h.draw();
     let filtered = frame(&mut h);
-    let warnings = filtered
-        .files
-        .as_ref()
-        .map_or(0, |f| {
-            f.iter()
-                .flat_map(|f| f.rows.iter())
-                .filter(|r| r.severity == hbs_schema::Severity::Warning)
-                .count()
-        });
+    let warnings = filtered.files.as_ref().map_or(0, |f| {
+        f.iter()
+            .flat_map(|f| f.rows.iter())
+            .filter(|r| r.severity == hbs_schema::Severity::Warning)
+            .count()
+    });
     assert!(warnings > 0);
     assert_eq!(filtered.hidden, Some(warnings));
     assert!(h.cx.debug_bounds("problems-filter-line").is_some());
-    let findings = |painted: &[hbs_ui::tree::TreeRowFrame]| {
-        painted.iter().filter(|r| r.depth == 2).count()
-    };
+    let findings =
+        |painted: &[hbs_ui::tree::TreeRowFrame]| painted.iter().filter(|r| r.depth == 2).count();
     assert_eq!(findings(&filtered.painted), total - warnings);
     let summaries_after: Vec<String> = filtered
         .painted
@@ -169,7 +167,9 @@ fn the_filter_hides_findings_and_says_how_many(cx: &mut gpui::TestAppContext) {
     let matching: usize = files
         .iter()
         .flat_map(|f| f.rows.iter())
-        .filter(|r| r.kind.contains("window-not-attached") || r.message.contains("window-not-attached"))
+        .filter(|r| {
+            r.kind.contains("window-not-attached") || r.message.contains("window-not-attached")
+        })
         .count();
     assert_eq!(project.hidden, Some(all - matching));
     assert!(h.cx.debug_bounds("problems-filter-line").is_some());

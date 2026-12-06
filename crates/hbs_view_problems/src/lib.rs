@@ -1,8 +1,8 @@
 //! The Problems panel for the documents being analyzed (contract 57), and the project check's
 //! section (package FX-PRJ).
+mod filter;
 #[cfg(test)]
 mod fixtures;
-mod filter;
 mod labels;
 mod project_labels;
 mod project_rows;

@@ -1284,11 +1284,12 @@ pub(super) fn availability(
         // The manual of the app folder (package UXR-FLOW): off with its reason without one.
         super::menu::MANUAL => match models.manual {
             Ok(_) => Availability::Available,
-            Err(absent) => match OneLine::bilingual(absent.phrase().english, absent.phrase().korean)
-            {
-                Some(reason) => Availability::Unavailable(reason),
-                None => Availability::Unavailable(fixed.no_engine.clone()),
-            },
+            Err(absent) => {
+                match OneLine::bilingual(absent.phrase().english, absent.phrase().korean) {
+                    Some(reason) => Availability::Unavailable(reason),
+                    None => Availability::Unavailable(fixed.no_engine.clone()),
+                }
+            }
         },
         // `SETTINGS_OPEN`, `COMMAND_OPEN_FOLDER`, `COMMAND_NEW_DOCUMENT`, `COMMAND_CLOSE_WINDOW`:
         // always (49.11, 49.19 reading 4).

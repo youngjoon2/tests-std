@@ -8,8 +8,8 @@
 //! `render`) and drawn as a virtual list of fixed-height rows.
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render,
-    SharedString, Window, div, prelude::*, px,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Render, SharedString,
+    Window, div, prelude::*, px,
 };
 use hbs_ui::{Button, StatusLabel, UiAppearance, metrics::Space, theme::Token};
 
@@ -142,7 +142,11 @@ impl NoticeList {
 
     /// Asks for the next action of the notice at `notice`; nothing for a notice without one.
     pub fn act(&mut self, notice: usize, cx: &mut Context<Self>) {
-        if self.notices.get(notice).is_some_and(|n| n.action().is_some()) {
+        if self
+            .notices
+            .get(notice)
+            .is_some_and(|n| n.action().is_some())
+        {
             cx.emit(NoticeListEvent::Act(notice));
         }
     }
@@ -165,83 +169,89 @@ impl Render for NoticeList {
         let metrics = style.metrics;
         let row_height = px(metrics.tree_row_height());
         // The list takes half the window's height, at least one row.
-        let height = (f32::from(window.viewport_size().height) * 0.5).max(metrics.tree_row_height());
+        let height =
+            (f32::from(window.viewport_size().height) * 0.5).max(metrics.tree_row_height());
         let close = cx.weak_entity();
-        let list = if self.rows.is_empty() {
-            style
-                .empty_state(lang.label("No notices", "알림 없음"))
-                .into_any_element()
-        } else {
-            gpui::uniform_list(
-                "notice-list",
-                self.rows.len(),
-                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                    let style = this.look.read(cx).snapshot();
-                    let lang = style.language;
-                    range
-                        .map(|i| {
-                            let row = &this.rows[i];
-                            let notice = row.notice;
-                            let mut line = div()
-                                .debug_selector(move || format!("notice-row-{i}"))
-                                .h(row_height)
-                                .flex()
-                                .items_center()
-                                .gap(style.metrics.gap(Space::Gap))
-                                .min_w_0();
-                            if row.line == 0 {
-                                let (icon, tone) = (row.level.kind().icon(), row.level.kind().tone());
-                                let words: SharedString = if row.text.is_empty() {
-                                    " ".into()
-                                } else {
-                                    row.text.clone()
-                                };
-                                line = line.children(
-                                    StatusLabel::new(words, icon, tone, this.look.clone())
-                                        .ok()
-                                        .map(|label| div().flex_1().min_w_0().child(label)),
-                                );
-                                let copy = cx.weak_entity();
-                                line = line.child(
-                                    Button::new(
-                                        ("notice-copy", notice),
-                                        lang.label("Copy", "복사"),
-                                        &this.copy[notice],
-                                        this.look.clone(),
-                                    )
-                                    .on_activate(move |_, cx| {
-                                        let _ = copy.update(cx, |list, cx| list.copy(notice, cx));
-                                    }),
-                                );
-                                if let Some(action) = this.notices[notice].action() {
-                                    let act = cx.weak_entity();
-                                    line = line.child(
-                                        Button::new(
-                                            ("notice-act", notice),
-                                            action.label_in(lang),
-                                            &this.act[notice],
-                                            this.look.clone(),
-                                        )
-                                        .on_activate(move |_, cx| {
-                                            let _ = act.update(cx, |list, cx| list.act(notice, cx));
-                                        }),
+        let list =
+            if self.rows.is_empty() {
+                style
+                    .empty_state(lang.label("No notices", "알림 없음"))
+                    .into_any_element()
+            } else {
+                gpui::uniform_list(
+                    "notice-list",
+                    self.rows.len(),
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let style = this.look.read(cx).snapshot();
+                        let lang = style.language;
+                        range
+                            .map(|i| {
+                                let row = &this.rows[i];
+                                let notice = row.notice;
+                                let mut line = div()
+                                    .debug_selector(move || format!("notice-row-{i}"))
+                                    .h(row_height)
+                                    .flex()
+                                    .items_center()
+                                    .gap(style.metrics.gap(Space::Gap))
+                                    .min_w_0();
+                                if row.line == 0 {
+                                    let (icon, tone) =
+                                        (row.level.kind().icon(), row.level.kind().tone());
+                                    let words: SharedString = if row.text.is_empty() {
+                                        " ".into()
+                                    } else {
+                                        row.text.clone()
+                                    };
+                                    line = line.children(
+                                        StatusLabel::new(words, icon, tone, this.look.clone())
+                                            .ok()
+                                            .map(|label| div().flex_1().min_w_0().child(label)),
                                     );
+                                    let copy = cx.weak_entity();
+                                    line =
+                                        line.child(
+                                            Button::new(
+                                                ("notice-copy", notice),
+                                                lang.label("Copy", "복사"),
+                                                &this.copy[notice],
+                                                this.look.clone(),
+                                            )
+                                            .on_activate(move |_, cx| {
+                                                let _ = copy
+                                                    .update(cx, |list, cx| list.copy(notice, cx));
+                                            }),
+                                        );
+                                    if let Some(action) = this.notices[notice].action() {
+                                        let act = cx.weak_entity();
+                                        line = line.child(
+                                            Button::new(
+                                                ("notice-act", notice),
+                                                action.label_in(lang),
+                                                &this.act[notice],
+                                                this.look.clone(),
+                                            )
+                                            .on_activate(move |_, cx| {
+                                                let _ =
+                                                    act.update(cx, |list, cx| list.act(notice, cx));
+                                            }),
+                                        );
+                                    }
+                                } else {
+                                    // A further line of the same notice, under its words.
+                                    line = line
+                                        .pl(style.metrics.gap(Space::Wide))
+                                        .child(hbs_ui::painted_text(row.text.clone()));
                                 }
-                            } else {
-                                // A further line of the same notice, under its words.
-                                line = line
-                                    .pl(style.metrics.gap(Space::Wide))
-                                    .child(hbs_ui::painted_text(row.text.clone()));
-                            }
-                            line
-                        })
-                        .collect::<Vec<_>>()
-                }),
-            )
-            .w_full()
-            .h(px(height))
-            .into_any_element()
-        };
+                                line
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .w_full()
+                .h(px(height))
+                .into_any_element()
+            };
         div()
             .debug_selector(|| "notice-list".into())
             .on_key_down(cx.listener(Self::key))

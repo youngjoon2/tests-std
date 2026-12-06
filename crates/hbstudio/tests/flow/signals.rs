@@ -125,7 +125,10 @@ fn the_idle_limit_stays_in_the_status_bar_with_the_bench_panel_closed(cx: &mut T
             .collect()
     });
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(notices[0].0.starts_with("유휴 한계까지 약 3"), "{notices:?}");
+    assert!(
+        notices[0].0.starts_with("유휴 한계까지 약 3"),
+        "{notices:?}"
+    );
     assert_eq!(notices[0].1, Some(NextAction::ShowBenchPanel));
     drop(h);
     scratch.finish();
@@ -139,7 +142,9 @@ fn the_pause_limit_is_a_status_line_that_goes_to_the_run_panel(cx: &mut TestAppC
     let runs = h.read(|a, _| a.models().runs().unwrap().clone());
     let mut snapshot = hbs_runs::fixtures::paused_debug(true);
     Arc::make_mut(snapshot.current.as_mut().unwrap()).debug_received = Some(Instant::now());
-    runs.update(&mut h.cx, |r, cx| hbs_runs::fixtures::publish(r, snapshot, cx));
+    runs.update(&mut h.cx, |r, cx| {
+        hbs_runs::fixtures::publish(r, snapshot, cx)
+    });
     h.settle();
     let shown = signals(&h);
     let pause: Vec<_> = shown
@@ -153,8 +158,12 @@ fn the_pause_limit_is_a_status_line_that_goes_to_the_run_panel(cx: &mut TestAppC
             .starts_with("벤치 일시 정지 중 · 장비 전원 공급 중 · 일시 정지 한계"),
         "{shown:?}"
     );
-    let at = shown.iter().position(|(kind, _)| *kind == StatusKind::PauseLimit).unwrap();
-    let selector: &'static str = Box::leak(format!("hbstudio-status-signals-line-{at}").into_boxed_str());
+    let at = shown
+        .iter()
+        .position(|(kind, _)| *kind == StatusKind::PauseLimit)
+        .unwrap();
+    let selector: &'static str =
+        Box::leak(format!("hbstudio-status-signals-line-{at}").into_boxed_str());
     press(&mut h, selector);
     assert_eq!(
         region(&h, Region::Bottom),
@@ -205,7 +214,9 @@ fn a_wait_for_a_person_is_counted_goes_to_its_panel_and_flashes_only_an_inactive
     h.main_window().update(|w, _| w.activate_window());
     h.settle();
     assert!(h.main_window().update(|w, _| w.is_window_active()));
-    runs.update(&mut h.cx, |r, cx| hbs_runs::fixtures::publish(r, asking(3), cx));
+    runs.update(&mut h.cx, |r, cx| {
+        hbs_runs::fixtures::publish(r, asking(3), cx)
+    });
     h.settle();
     let shown = signals(&h);
     let waiting: Vec<_> = shown
@@ -214,9 +225,17 @@ fn a_wait_for_a_person_is_counted_goes_to_its_panel_and_flashes_only_an_inactive
         .collect();
     assert_eq!(waiting.len(), 1, "{shown:?}");
     assert_eq!(waiting[0].1, "사람의 답을 기다림 · 1건");
-    assert_eq!(h.read(|a, _| a.taskbar_flashes()), 0, "the window is active");
-    let at = shown.iter().position(|(kind, _)| *kind == StatusKind::Waiting).unwrap();
-    let selector: &'static str = Box::leak(format!("hbstudio-status-signals-line-{at}").into_boxed_str());
+    assert_eq!(
+        h.read(|a, _| a.taskbar_flashes()),
+        0,
+        "the window is active"
+    );
+    let at = shown
+        .iter()
+        .position(|(kind, _)| *kind == StatusKind::Waiting)
+        .unwrap();
+    let selector: &'static str =
+        Box::leak(format!("hbstudio-status-signals-line-{at}").into_boxed_str());
     press(&mut h, selector);
     assert_eq!(
         region(&h, Region::Bottom),
@@ -235,13 +254,21 @@ fn a_wait_for_a_person_is_counted_goes_to_its_panel_and_flashes_only_an_inactive
         hbs_runs::fixtures::publish(r, hbs_runs::fixtures::running(), cx)
     });
     h.settle();
-    assert!(signals(&h).iter().all(|(kind, _)| *kind != StatusKind::Waiting));
+    assert!(
+        signals(&h)
+            .iter()
+            .all(|(kind, _)| *kind != StatusKind::Waiting)
+    );
     h.main_window().cx.deactivate_window();
-    runs.update(&mut h.cx, |r, cx| hbs_runs::fixtures::publish(r, asking(4), cx));
+    runs.update(&mut h.cx, |r, cx| {
+        hbs_runs::fixtures::publish(r, asking(4), cx)
+    });
     h.settle();
     assert_eq!(h.read(|a, _| a.taskbar_flashes()), 1);
     // The run ends while the window is inactive: one more.
-    runs.update(&mut h.cx, |r, cx| hbs_runs::fixtures::publish(r, hbs_runs::fixtures::ended(), cx));
+    runs.update(&mut h.cx, |r, cx| {
+        hbs_runs::fixtures::publish(r, hbs_runs::fixtures::ended(), cx)
+    });
     h.settle();
     assert_eq!(h.read(|a, _| a.taskbar_flashes()), 2);
     drop(h);

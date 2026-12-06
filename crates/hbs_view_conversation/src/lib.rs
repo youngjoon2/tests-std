@@ -1021,8 +1021,8 @@ impl Render for ConversationPanel {
                         self.appearance.clone(),
                     )
                     .on_activate(move |_, cx| {
-                        let _ =
-                            view.update(cx, |_, cx| cx.emit(ConversationAction::OpenApprovalSetting));
+                        let _ = view
+                            .update(cx, |_, cx| cx.emit(ConversationAction::OpenApprovalSetting));
                     }),
                 );
             }

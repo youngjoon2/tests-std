@@ -51,7 +51,11 @@ fn the_layer_without_a_dut_profile_opens_the_finder_and_picks_nothing(cx: &mut T
         "{:?}",
         overlay(&h)
     );
-    assert_eq!(dut(&h), None, "the only profile is not picked for the person");
+    assert_eq!(
+        dut(&h),
+        None,
+        "the only profile is not picked for the person"
+    );
     drop(h);
     scratch.finish();
 }
@@ -66,12 +70,8 @@ fn a_path_reason_and_setting_11_open_their_setting(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-flow-setting");
     scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let mut h = launch(cx, &scratch);
-    let (model, panel) = h.read(|a, _| {
-        (
-            a.models().assist().clone(),
-            a.conversation_panel().unwrap(),
-        )
-    });
+    let (model, panel) =
+        h.read(|a, _| (a.models().assist().clone(), a.conversation_panel().unwrap()));
     let setting = model.read_with(&h.cx, |m, _| {
         m.unavailable_agent(hbs_assist::Agent::Claude)
             .and_then(|why| why.setting)
@@ -92,7 +92,9 @@ fn a_path_reason_and_setting_11_open_their_setting(cx: &mut TestAppContext) {
     ] {
         h.update(|_, cx| panel.update(cx, |_, cx| cx.emit(action.clone())));
         h.settle();
-        let view = h.read(|a, _| a.settings_view()).expect("the settings window");
+        let view = h
+            .read(|a, _| a.settings_view())
+            .expect("the settings window");
         let frame = h.read(|_, cx| view.read(cx).frame(cx));
         assert_eq!(frame.query.as_ref(), label);
         assert!(frame.items.iter().any(|item| item.key == key), "{key:?}");
@@ -127,9 +129,8 @@ fn the_notice_lists_action_opens_the_file(cx: &mut TestAppContext) {
     });
     let mut main = h.main_window();
     let shell = shell(&h);
-    let ran = main.update(|w, cx| {
-        shell.update(cx, |s, cx| s.run_command("hbstudio.view.notices", w, cx))
-    });
+    let ran = main
+        .update(|w, cx| shell.update(cx, |s, cx| s.run_command("hbstudio.view.notices", w, cx)));
     assert_eq!(ran, Ok(()));
     h.settle();
     let list = h.read(|a, _| a.notice_list()).expect("the list");

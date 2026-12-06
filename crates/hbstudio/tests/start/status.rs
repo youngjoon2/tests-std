@@ -199,8 +199,11 @@ fn the_last_tab_closed_while_its_save_runs_empties_the_item_at_once(cx: &mut Tes
 #[gpui::test]
 fn pressing_the_message_item_opens_the_notice_list_and_marks_all_seen(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-message");
-    scratch.write(&scratch.settings_file(), b"language = 'ko'
-");
+    scratch.write(
+        &scratch.settings_file(),
+        b"language = 'ko'
+",
+    );
     let mut h = launch(cx, &scratch);
     for name in ["가.hbt", "나.hbt", "다.hbt"] {
         let path = scratch.project_path(name);
@@ -218,7 +221,9 @@ fn pressing_the_message_item_opens_the_notice_list_and_marks_all_seen(cx: &mut T
 
     let mut main = h.main_window();
     press_item(&mut main, "hbstudio-status-message");
-    let list = h.read(|assembly, _| assembly.notice_list()).expect("the list");
+    let list = h
+        .read(|assembly, _| assembly.notice_list())
+        .expect("the list");
     let shown: Vec<String> = main.update(|_, cx| {
         list.read(cx)
             .rows()
@@ -244,13 +249,14 @@ fn pressing_the_message_item_opens_the_notice_list_and_marks_all_seen(cx: &mut T
     assert_eq!(overlay(&h), None);
     // The command opens the list again with the same notices.
     let shell = super::shell(&h);
-    let ran = main.update(|w, cx| {
-        shell.update(cx, |s, cx| s.run_command("hbstudio.view.notices", w, cx))
-    });
+    let ran = main
+        .update(|w, cx| shell.update(cx, |s, cx| s.run_command("hbstudio.view.notices", w, cx)));
     assert_eq!(ran, Ok(()));
     h.settle();
     main.draw();
-    let again = h.read(|assembly, _| assembly.notice_list()).expect("the list again");
+    let again = h
+        .read(|assembly, _| assembly.notice_list())
+        .expect("the list again");
     assert_eq!(main.update(|_, cx| again.read(cx).rows().len()), 3);
     drop(main);
     drop(h);

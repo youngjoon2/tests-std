@@ -171,7 +171,6 @@ pub const MENU: [MenuSection; 7] = [
                 UiPhrase::new("Outline", "개요"),
                 MenuTarget::Command(crate::COMMAND_SHOW_OUTLINE),
             ),
-
             (
                 UiPhrase::new("Bench", "벤치"),
                 MenuTarget::Command(crate::COMMAND_SHOW_BENCH),
@@ -423,14 +422,8 @@ pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
             PALETTE,
             UiPhrase::new("View: Command palette", "보기: 명령 팔레트"),
         ),
-        (
-            NOTICES,
-            UiPhrase::new("View: Notices", "보기: 알림 목록"),
-        ),
-        (
-            MANUAL,
-            UiPhrase::new("Help: Manual", "도움말: 설명서"),
-        ),
+        (NOTICES, UiPhrase::new("View: Notices", "보기: 알림 목록")),
+        (MANUAL, UiPhrase::new("Help: Manual", "도움말: 설명서")),
         (
             KEYS,
             UiPhrase::new("Help: Keyboard shortcuts", "도움말: 키 목록"),

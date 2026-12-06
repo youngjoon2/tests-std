@@ -276,9 +276,11 @@ impl Assembly {
         }
         for (item, view) in &self.items {
             let item = *item;
-            subscriptions.push(cx.subscribe(view, move |this, _, event: &ItemActivated, cx| {
-                this.item_activated(item, event.line, cx)
-            }));
+            subscriptions.push(
+                cx.subscribe(view, move |this, _, event: &ItemActivated, cx| {
+                    this.item_activated(item, event.line, cx)
+                }),
+            );
         }
 
         if let Some(panel) = self.run_panel() {

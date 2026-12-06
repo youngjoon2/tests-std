@@ -89,7 +89,11 @@ fn the_guide_after_the_example_starts_each_step_and_closes(cx: &mut TestAppConte
             .active_panel
             .clone()
     });
-    assert_eq!(center.as_deref(), Some("hbstudio.panel.welcome"), "the guide is in front");
+    assert_eq!(
+        center.as_deref(),
+        Some("hbstudio.panel.welcome"),
+        "the guide is in front"
+    );
     let runs = h.read(|a, _| a.models().runs().unwrap().clone());
     for (step, debug) in [(GuideStep::Run, false), (GuideStep::Debug, true)] {
         h.update(|_, cx| welcome.update(cx, |_, cx| cx.emit(WelcomeGuide::Step(step))));
@@ -101,7 +105,10 @@ fn the_guide_after_the_example_starts_each_step_and_closes(cx: &mut TestAppConte
         );
         let frame = h.read(|a, cx| a.run_settings().unwrap().read(cx).frame());
         assert_eq!(frame.debug, debug);
-        assert!(runs.read_with(&h.cx, |r, _| r.snapshot().current.is_none()), "nothing runs");
+        assert!(
+            runs.read_with(&h.cx, |r, _| r.snapshot().current.is_none()),
+            "nothing runs"
+        );
         h.main_window().key("escape");
         h.settle();
     }
@@ -139,11 +146,14 @@ fn the_manual_opens_from_the_app_folder_or_says_why_not(cx: &mut TestAppContext)
     drop(h);
     let install = scratch.root().join("install");
     let engine = || {
-        AppInputs::new(Ok(scratch.folders().clone())).with_engine(
-            hbstudio::EnginePlace::new(install.join("hbs.exe")).unwrap(),
-        )
+        AppInputs::new(Ok(scratch.folders().clone()))
+            .with_engine(hbstudio::EnginePlace::new(install.join("hbs.exe")).unwrap())
     };
-    assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/manual/README.md").is_file());
+    assert!(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/manual/README.md")
+            .is_file()
+    );
     let mut h = AppHarness::start(cx, engine()).unwrap();
     h.settle();
     assert_eq!(

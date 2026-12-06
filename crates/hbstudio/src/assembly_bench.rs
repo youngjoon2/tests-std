@@ -634,11 +634,7 @@ impl Assembly {
                         Some(crate::NextAction::OpenFile(first)),
                         cx,
                     );
-                    self.operate_bench_failed(
-                        super::operate::BenchPress::Inspection,
-                        reason,
-                        cx,
-                    );
+                    self.operate_bench_failed(super::operate::BenchPress::Inspection, reason, cx);
                     return;
                 }
                 p.step = InspectStep::Sent;

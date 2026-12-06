@@ -51,7 +51,8 @@ pub const RECENT_HEADING: UiPhrase = UiPhrase::new("RECENT FOLDERS", "최근 폴
 pub struct WelcomeLanguage(pub hbs_ui::UiLanguage);
 
 /// The languages the page offers, in their order.
-pub const LANGUAGES: [hbs_ui::UiLanguage; 2] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
+pub const LANGUAGES: [hbs_ui::UiLanguage; 2] =
+    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
 
 /// A language's name in that language itself, whatever the window's (ADR 0070 B.5): `English`,
 /// `한국어`.
@@ -79,10 +80,9 @@ impl GuideStep {
                 "1. Run the example on the simulated bench.",
                 "1. 시뮬레이션 벤치에서 예제를 실행한다.",
             ),
-            Self::Results => language.label(
-                "2. Read the run's results.",
-                "2. 실행의 결과를 읽는다.",
-            ),
+            Self::Results => {
+                language.label("2. Read the run's results.", "2. 실행의 결과를 읽는다.")
+            }
             Self::Debug => language.label(
                 "3. Run it in debug and walk it step by step.",
                 "3. 디버그로 실행하고 한 걸음씩 걷는다.",
@@ -261,7 +261,9 @@ impl WelcomeView {
             .flex()
             .items_center()
             .gap(style.metrics.gap(hbs_ui::metrics::Space::Gap))
-            .child(painted_text(style.language.label("Display language", "화면 언어")))
+            .child(painted_text(
+                style.language.label("Display language", "화면 언어"),
+            ))
             .child(buttons)
     }
 

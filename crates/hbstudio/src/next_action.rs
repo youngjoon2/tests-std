@@ -26,9 +26,9 @@ impl NextAction {
     /// The words of the action's button, in `lang`.
     pub fn label_in(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
-            NextAction::PickDutProfile => {
-                lang.label("Choose DUT profile…", "DUT 프로필 고르기…").to_owned()
-            }
+            NextAction::PickDutProfile => lang
+                .label("Choose DUT profile…", "DUT 프로필 고르기…")
+                .to_owned(),
             NextAction::Setting(key) => {
                 let name = hbs_view_settings::settings_item(*key).label_in(lang);
                 hbs_ui::ui_format!(lang, "Open setting · {name}", "설정 열기 · {name}")
@@ -37,9 +37,9 @@ impl NextAction {
                 let name = file_name(path);
                 hbs_ui::ui_format!(lang, "Open {name}", "{name} 열기")
             }
-            NextAction::ShowBenchPanel => {
-                lang.label("Go to bench panel", "벤치 패널로 가기").to_owned()
-            }
+            NextAction::ShowBenchPanel => lang
+                .label("Go to bench panel", "벤치 패널로 가기")
+                .to_owned(),
         }
     }
 }

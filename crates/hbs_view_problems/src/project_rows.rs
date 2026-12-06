@@ -37,9 +37,19 @@ struct Note {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Note(usize),
-    Header { file: usize },
-    Layer { file: usize, layer: usize, header: usize },
-    Finding { file: usize, row: usize, layer: usize },
+    Header {
+        file: usize,
+    },
+    Layer {
+        file: usize,
+        layer: usize,
+        header: usize,
+    },
+    Finding {
+        file: usize,
+        row: usize,
+        layer: usize,
+    },
 }
 
 #[derive(Clone, Default)]
@@ -330,7 +340,9 @@ impl TreeSource for ProjectRows {
     fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
         let icon = match *self.kinds.get(index)? {
             Kind::Note(_) | Kind::Header { .. } => None,
-            Kind::Layer { file, layer, .. } => layer_icon(&self.files[file].layers.as_ref()?[layer]),
+            Kind::Layer { file, layer, .. } => {
+                layer_icon(&self.files[file].layers.as_ref()?[layer])
+            }
             Kind::Finding { file, row, .. } => {
                 let severity = self.files[file].rows.get(row)?.severity;
                 Some(

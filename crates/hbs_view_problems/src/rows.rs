@@ -603,7 +603,11 @@ pub(crate) fn needs_dut_profile(record: &LayerRecord) -> bool {
 
 /// The tooltip `text` of a layer summary with its next step when it has one (package UXR-FLOW):
 /// ` · 다음 할 일: DUT 프로필 고르기(Enter)`.
-pub(crate) fn with_next_step(lang: hbs_ui::UiLanguage, text: String, record: &LayerRecord) -> String {
+pub(crate) fn with_next_step(
+    lang: hbs_ui::UiLanguage,
+    text: String,
+    record: &LayerRecord,
+) -> String {
     if needs_dut_profile(record) {
         format!("{text}{}", lang.label(DUT_NEXT_STEP.0, DUT_NEXT_STEP.1))
     } else {

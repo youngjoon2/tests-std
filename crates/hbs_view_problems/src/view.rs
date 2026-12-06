@@ -286,24 +286,28 @@ pub fn create_problems(
             )
         });
         let subscriptions = vec![
-            cx.observe_in(&appearance, window, |v: &mut ProblemsView, a, window, cx| {
-                let lang = a.read(cx).snapshot().language;
-                if lang != v.lang {
-                    v.lang = lang;
-                    v.tree.update(cx, |t, cx| {
-                        t.set_empty_label(lang.label("No open documents", "열린 문서 없음"), cx)
-                    });
-                    let _ = v.filter_input.update(cx, |input, cx| {
-                        input.set_placeholder(
-                            lang.label(FILTER_PLACEHOLDER.0, FILTER_PLACEHOLDER.1),
-                            window,
-                            cx,
-                        )
-                    });
-                    v.prepare(cx);
-                    v.prepare_project(cx);
-                }
-            }),
+            cx.observe_in(
+                &appearance,
+                window,
+                |v: &mut ProblemsView, a, window, cx| {
+                    let lang = a.read(cx).snapshot().language;
+                    if lang != v.lang {
+                        v.lang = lang;
+                        v.tree.update(cx, |t, cx| {
+                            t.set_empty_label(lang.label("No open documents", "열린 문서 없음"), cx)
+                        });
+                        let _ = v.filter_input.update(cx, |input, cx| {
+                            input.set_placeholder(
+                                lang.label(FILTER_PLACEHOLDER.0, FILTER_PLACEHOLDER.1),
+                                window,
+                                cx,
+                            )
+                        });
+                        v.prepare(cx);
+                        v.prepare_project(cx);
+                    }
+                },
+            ),
             cx.subscribe_in(&tree, window, ProblemsView::tree_event),
             cx.subscribe_in(&services.analysis, window, ProblemsView::analysis_event),
             cx.subscribe_in(&services.documents, window, ProblemsView::document_event),
@@ -339,7 +343,13 @@ pub fn create_problems(
             hidden: 0,
         };
         let filter_input = cx.new(|cx| {
-            TextInput::new(appearance.clone(), InputTextStyle::Ui, tab_index, window, cx)
+            TextInput::new(
+                appearance.clone(),
+                InputTextStyle::Ui,
+                tab_index,
+                window,
+                cx,
+            )
         });
         // The placeholder is one line of the kit's words: it is never refused.
         let _ = filter_input.update(cx, |input, cx| {
@@ -698,9 +708,8 @@ impl ProblemsView {
         let collapsed = self.project.collapsed.clone();
         let filter = self.frame.filter.clone();
         cx.notify();
-        let task = cx.background_spawn(async move {
-            ProjectRows::new(&snapshot, lang, collapsed, &filter)
-        });
+        let task = cx
+            .background_spawn(async move { ProjectRows::new(&snapshot, lang, collapsed, &filter) });
         cx.spawn(async move |view, cx| {
             let prepared = task.await;
             view.update(cx, |view, cx| {
@@ -822,9 +831,8 @@ impl ProblemsView {
         let root = self.services.analysis.read(cx).project_root(cx);
         let collapsed = self.collapsed.clone();
         let filter = self.frame.filter.clone();
-        let task = cx.background_spawn(async move {
-            Rows::new(&inputs, lang, root, collapsed, &filter)
-        });
+        let task =
+            cx.background_spawn(async move { Rows::new(&inputs, lang, root, collapsed, &filter) });
         cx.spawn(async move |view, cx| {
             let prepared = task.await;
             view.update(cx, |view, cx| {

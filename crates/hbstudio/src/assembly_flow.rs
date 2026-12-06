@@ -74,7 +74,9 @@ impl ManualAbsent {
 
 /// The manual beside the engine `engine`, or why there is none: the file must be there; no
 /// other place is tried (no stand-in, AGENTS 2.7).
-pub(super) fn manual_in(engine: Option<&std::path::Path>) -> Result<std::sync::Arc<std::path::Path>, ManualAbsent> {
+pub(super) fn manual_in(
+    engine: Option<&std::path::Path>,
+) -> Result<std::sync::Arc<std::path::Path>, ManualAbsent> {
     let folder = engine
         .and_then(std::path::Path::parent)
         .ok_or(ManualAbsent::NoAppFolder)?;
@@ -226,9 +228,11 @@ impl Assembly {
             watched.push(cx.observe(&run, |this, _, cx| this.refresh_signals(cx)));
         }
         let assist = self.models.assist.clone();
-        watched.push(cx.subscribe(&assist, |this, _, _: &hbs_assist::AssistEvent, cx| {
-            this.refresh_signals(cx)
-        }));
+        watched.push(
+            cx.subscribe(&assist, |this, _, _: &hbs_assist::AssistEvent, cx| {
+                this.refresh_signals(cx)
+            }),
+        );
         self.flow.watched = watched;
         self.refresh_signals(cx);
     }
@@ -286,7 +290,10 @@ impl Assembly {
         let waits = waits_in(
             lang,
             person.as_ref().map(|person| person.heading.as_ref()),
-            operations.cards.iter().map(|card| (card.number, &card.state)),
+            operations
+                .cards
+                .iter()
+                .map(|card| (card.number, &card.state)),
             conversation
                 .permissions
                 .iter()
@@ -382,7 +389,11 @@ impl Assembly {
 
     /// A document's tab opened: the guide's example brings the welcome page with its guide to
     /// the front.
-    pub(super) fn guide_tab_opened(&mut self, id: hbs_workspace::DocumentId, cx: &mut Context<Self>) {
+    pub(super) fn guide_tab_opened(
+        &mut self,
+        id: hbs_workspace::DocumentId,
+        cx: &mut Context<Self>,
+    ) {
         let Some(guide) = self.flow.guide.clone().filter(|_| self.flow.guide_pending) else {
             return;
         };
