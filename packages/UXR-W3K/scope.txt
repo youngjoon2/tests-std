@@ -1,0 +1,18 @@
+# UXR-W3K: wave 3 group K (ADR 0072): opened record walk with rows and source lines following, walk from a verdict row
+base PENDING
+path crates/hbs_debug/**
+path crates/hbs_keymap/**
+path crates/hbs_shell/**
+path crates/hbs_runs/**
+path crates/hbs_view_results/**
+path crates/hbs_view_source/**
+path crates/hbstudio/**
+path docs/interfaces/hbs_debug.md
+path docs/interfaces/hbs_keymap.md
+path docs/interfaces/hbs_shell.md
+path docs/interfaces/hbs_runs.md
+path docs/interfaces/hbs_view_results.md
+path docs/interfaces/hbs_view_source.md
+path docs/interfaces/hbstudio.md
+crate hbs_cli
+crate hbs_view_run

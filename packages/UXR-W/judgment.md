@@ -125,3 +125,9 @@
 - 13(차례): 3단계 엔진 꾸러미(P3-N2 등)가 지금 돌지 않으므로 기다리지 않는다. 엔진·전송 묶음(H의 template, I, J, L의 readings, O)은 하나씩 별도 검토(안전 렌즈 H·I·O, 엔진 J)와 함께 돌리고, 겹치지 않는 K·M·N을 G 차선 둘에 나눈다. 3단계를 다시 시작할 때 P3-N2~N6의 지시는 이 물결이 바꾼 크레이트를 base로 한다.
 
 - main 4e740143(UXR-C4 병합, 문서만)의 전체 gate 첫 실행이 `hbs_testkit` `cases::unread::a_program_whose_stdout_is_full_does_not_end_its_write_while_it_runs`에서 실패(5.1 s, 일꾼 끝 코드 101, 사례 폴더 `target\testkit\case-11900-45`). 혼자 다시 돌리면 통과. 부하에 흔들리는 시험 후보(LOAD 무리)로 적는다. 전체 gate를 다시 돌린다.
+
+## 절차 바꿈 (소유자 2026-12-07 「1,2,3 진행」)
+
+- 인수: gate 정책을 바꾸지 않은 꾸러미는 보고·worktree·커밋 확인 뒤 main 사본 핵심 gate 없이 병합하고, 전체 gate PASS로 판정한다. 실패하면 그 꾸러미에 수정 회차(또는 고침 꾸러미)를 연다. push는 전체 gate PASS 뒤.
+- 범위 파일: 화면 크레이트를 고치는 꾸러미에 `crate hbs_cli`.
+- 크기: 물결 3은 ADR 0072의 묶음 하나가 꾸러미 하나(K, M, N, H, I, J, L, O 차례). 「너무 클 때」로 남는 것이 없게 지시를 좁힌다.
