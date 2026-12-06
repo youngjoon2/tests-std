@@ -30,18 +30,14 @@ impl Check {
         range: ByteRange,
         message: hbs_schema::language::LocalizedText,
     ) {
-        self.diagnostics.push(Diagnostic {
-            translation: Some((
-                hbs_schema::language::Language::Korean,
-                message.korean.into(),
-            )),
-            severity: Severity::Error,
-            layer: kind.layer(),
-            kind: DiagnosticKind(kind.as_str()),
+        self.diagnostics.push(Diagnostic::paired(
+            Severity::Error,
+            kind.layer(),
+            DiagnosticKind(kind.as_str()),
             range,
-            message: message.english,
-            data: DiagnosticData::None,
-        });
+            message,
+            DiagnosticData::None,
+        ));
     }
 
     fn member(

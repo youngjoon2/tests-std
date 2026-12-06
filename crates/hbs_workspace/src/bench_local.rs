@@ -259,7 +259,10 @@ impl LocalSection {
         hbs_files::prepare_save(path)
             .and_then(|target| hbs_files::save_file(target, bytes, baseline))
             .map_err(|failure| {
-                crate::document_words::save_cause_text_in(lang, &crate::disk::save_error(failure))
+                crate::document_words::save_cause_system_text_in(
+                    lang,
+                    &crate::disk::save_error(failure),
+                )
             })
     }
 }

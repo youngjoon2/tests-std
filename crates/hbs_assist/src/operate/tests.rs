@@ -1347,7 +1347,7 @@ fn a_new_file_proposal_is_a_review_row_that_its_analysis_makes_acceptable(cx: &m
     let energize = crate::proposal::Assessment {
         risks: vec![hbs_plan::impact::Impact {
             kind: hbs_plan::impact::ImpactKind::Energize,
-            subject: "main".into(),
+            subject: hbs_schema::language::LocalizedText::raw("main".to_owned()),
             before: None,
             after: None,
         }],
@@ -1475,7 +1475,7 @@ fn a_new_file_row_is_stale_until_its_next_analysis_and_shows_only_its_own(cx: &m
     let energize = Ok(Assessment {
         risks: vec![hbs_plan::impact::Impact {
             kind: hbs_plan::impact::ImpactKind::Energize,
-            subject: "main".into(),
+            subject: hbs_schema::language::LocalizedText::raw("main".to_owned()),
             before: None,
             after: None,
         }],

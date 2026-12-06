@@ -51,8 +51,9 @@ const PAIRED: [&str; 19] = [
 /// (`LocalizedText::same`), `LocalizedText::from` (`From<String>`, `From<&str>` named) and
 /// `translation: None`. An implicit `.into()` to a `LocalizedText` is not seen here (its type is
 /// not in the text). UXR-L1 and UXR-L2 compiled the crates without the doors to find those: the
-/// screen side has none left (UXR-L2 took away the `?` in `hbs_workspace/src/example.rs`);
-/// `hbs_assist`, outside UXR-L2, still turns a `String` into one by `.into()`.
+/// screen side has none left (UXR-L2 took away the `?` in `hbs_workspace/src/example.rs`,
+/// UXR-L3 the `.into()` of `hbs_assist/src/review_state.rs`). Since UXR-L3 the gate's API rule
+/// `one-text-doors` (`tools/policy/layers.json`) refuses the named doors outside `hbs_link` too.
 const DOORS: &[(&str, &str, &str, usize)] = &[("hbs_link", "command/process.rs", "::same(", 2)];
 
 /// The doors, as they are written.
@@ -347,6 +348,183 @@ fn the_one_text_doors_are_the_listed_places() {
     }
 }
 
+/// The places of `code` (comments and literals blanked, `code_only`) that make or change a
+/// finding by its fields: a struct literal or pattern of `Diagnostic` (`Diagnostic {` and
+/// `hbs_schema::Diagnostic {`, not a variant of another type such as `LinkEvent::Diagnostic {`
+/// nor `RefusedDiagnostic {`) and the field `translation` named at all. Each is its line.
+fn findings_by_fields(code: &str) -> Vec<usize> {
+    let line = |at: usize| code[..at].matches('\n').count() + 1;
+    let mut found = Vec::new();
+    // An unqualified `Diagnostic {` is `hbs_schema`'s only where the file imports it (an enum
+    // of the file may have a variant of that name, as `hbs_link`'s `LinkEvent` has).
+    let imported = code.match_indices("hbs_schema::").any(|(at, path)| {
+        let rest = &code[at + path.len()..];
+        let item = match rest.strip_prefix('{') {
+            Some(inside) => &inside[..inside.find(';').unwrap_or(inside.len())],
+            None => {
+                &rest[..rest
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .unwrap_or(rest.len())]
+            }
+        };
+        item.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|word| word == "Diagnostic")
+    });
+    for (at, _) in code.match_indices("Diagnostic") {
+        let before = &code[..at];
+        let joined = before
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let path = before.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == ':');
+        let qualifier = &before[path.len()..];
+        let ours = (qualifier.is_empty() && imported) || qualifier == "hbs_schema::";
+        // A type before a body is no literal: `-> Diagnostic {`, `impl Diagnostic {`.
+        let head = path.trim_end();
+        let a_type = head.ends_with("->")
+            || ["impl", "for", "struct"]
+                .iter()
+                .any(|word| head.ends_with(word));
+        if !joined
+            && ours
+            && !a_type
+            && code[at + "Diagnostic".len()..]
+                .trim_start()
+                .starts_with('{')
+        {
+            found.push(line(at));
+        }
+    }
+    for (at, _) in code.match_indices("translation") {
+        let bytes = code.as_bytes();
+        let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        let end = at + "translation".len();
+        if (at == 0 || !word(bytes[at - 1])) && (end == code.len() || !word(bytes[end])) {
+            found.push(line(at));
+        }
+    }
+    found.sort_unstable();
+    found
+}
+
+/// ACC-7.24, ADR 0070 B.3 (package UXR-L3): product code makes a finding only by
+/// `Diagnostic::paired` and changes its words only by `Diagnostic::reword`, so every finding it
+/// makes holds its words in both languages; a text from outside in a finding is carried as
+/// `LocalizedText::raw` or `raw_marked` makes it. No product code of any crate but
+/// `hbs_schema/src/diagnostic.rs` writes a `Diagnostic` literal or names its field
+/// `translation` (a finding in one text for both languages is `translation: None`, and the
+/// Korean in `message` with an English translation was the other form before).
+/// Catches: `Diagnostic { …, translation: None, … }` written again in `hbs_plan`, a
+/// `diagnostic.translation = Some((English, …))` beside a Korean `message` (`hbs_plan`'s
+/// `report_with` before), a list that reads `translation.is_some()` to tell a raw finding.
+#[test]
+fn product_code_makes_findings_only_in_both_languages() {
+    let mut faults = Vec::new();
+    for name in every_crate() {
+        for (file, source) in sources(&name) {
+            if name == "hbs_schema" && file == "diagnostic.rs" {
+                continue;
+            }
+            for line in findings_by_fields(&code_only(&source)) {
+                faults.push(format!("{name}/src/{file}:{line}"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// The forms of `hbs_workspace::document_words` that say the system's text without its raw
+/// marker (package UXR-L3: `system_text_in` and the `…_with` functions given it say it after
+/// the marker).
+const BARE_SYSTEM_TEXT: [&str; 7] = [
+    "io_text_in",
+    "open_error_text_in",
+    "save_cause_text_in",
+    "save_cause_text_with_paths",
+    "step_cause_text_in",
+    "step_cause_text_with_paths",
+    "create_failed_cause_in",
+];
+
+/// The product files that still show the system's text bare through those forms, by crate and
+/// file (from the crate's `src`): the views of other packages, whose tests hold the bare text
+/// (`ux.md` 1, 「시스템의 글」; UXR-L3's report asks for the package that changes them).
+const BARE_SYSTEM_TEXT_PLACES: &[(&str, &str)] = &[
+    ("hbs_view_bench", "editor.rs"),
+    ("hbs_view_dut", "lib.rs"),
+    ("hbs_view_problems", "project_labels.rs"),
+    ("hbs_view_run", "breakpoints.rs"),
+    ("hbs_view_run", "launch.rs"),
+    ("hbs_view_run", "settings.rs"),
+    ("hbs_view_settings", "text.rs"),
+    // The project file's fault after a layer's reason: `hbs_view_problems` and
+    // `hbs_view_source` hold its words in their tests.
+    ("hbs_workspace", "analysis.rs"),
+];
+
+/// The names `code` reaches through `document_words::`: the item after the path, or each item
+/// of a `use` group (`document_words::{a, b}`).
+fn document_words_names(code: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for (at, path) in code.match_indices("document_words::") {
+        let rest = code[at + path.len()..].trim_start();
+        let group = match rest.strip_prefix('{') {
+            Some(inside) => &inside[..inside.find('}').unwrap_or(inside.len())],
+            None => rest,
+        };
+        for item in group.split(',') {
+            let name: String = item
+                .trim()
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() {
+                names.push(name);
+            }
+            if !rest.starts_with('{') {
+                break;
+            }
+        }
+    }
+    names
+}
+
+/// `ux.md` 1 and 13.1 (package UXR-L3): a product text that holds the system's text shows it
+/// after the operating system's raw marker (`hbs_workspace::document_words::system_text_in`).
+/// The bare forms are reached only from the listed files of other packages' views.
+/// Catches: `io_text_in` called again in `hbstudio`'s notices, `hbs_workspace`'s own causes or
+/// the explorer, a view that starts to show the bare form, and a listed file that no longer
+/// does (the list is then shortened).
+#[test]
+fn the_systems_text_is_bare_only_in_the_listed_views() {
+    let mut found = Vec::new();
+    for name in every_crate() {
+        for (file, source) in sources(&name) {
+            if name == "hbs_workspace" && file == "document_words.rs" {
+                continue;
+            }
+            let reached = document_words_names(&code_only(&source));
+            if reached
+                .iter()
+                .any(|item| BARE_SYSTEM_TEXT.contains(&item.as_str()))
+            {
+                found.push((name.clone(), file.clone()));
+            }
+        }
+    }
+    let listed: Vec<(String, String)> = BARE_SYSTEM_TEXT_PLACES
+        .iter()
+        .map(|(name, file)| ((*name).to_owned(), (*file).to_owned()))
+        .collect();
+    assert_eq!(found, listed);
+    assert_eq!(
+        document_words_names(
+            "use x::document_words::{io_text_in, system_text_in};\nlet a = crate::document_words::save_cause_text_in(l, e);"
+        ),
+        ["io_text_in", "system_text_in", "save_cause_text_in"]
+    );
+}
+
 /// The crates of the screen side (`ux.md` 13.4, package UXR-L2): the models, the views, the
 /// kit, the shell and the app.
 fn screen_side(name: &str) -> bool {
@@ -436,27 +614,11 @@ const BOTH_LANGUAGES: &[(&str, &str)] = &[(
     "The transport broke while serving · 서빙 중에 전송이 끊김",
 )];
 
-/// Korean texts that keep a particle after a value because a hand reference outside this
-/// package fixes them letter by letter: `fixtures/s2/errors/boot.messages` (design 6.9's lines),
-/// and a test of `hbs_knowledge_mcp` for the unreadable profile. Each is a file and a piece of
-/// the literal. Changing them is a contract change of the reference (reported by UXR-L1).
-const PINNED: &[(&str, &str)] = &[
-    (
-        "hbs_script/src/kind.rs",
-        "윗줄 `{above}`가 끝난 뒤에 열린다",
-    ),
-    ("hbs_plan/src/message.rs", "`{name}`를 주는 것이 없다"),
-    ("hbs_plan/src/message.rs", "`{param}`은 {word}인데"),
-    ("hbs_plan/src/message.rs", "`{source}`은 사건이다"),
-    ("hbs_plan/src/message.rs", "`{source}`는 레벨이다"),
-    ("hbs_plan/src/message.rs", "`{symbol}`다."),
-    ("hbs_plan/src/head.rs", "`{profile}`을 읽지 못했다"),
-];
-
 /// ACC-7.23 (the source side) and ACC-7.27: a Korean literal of product code holds no English
 /// sentence, and is written by the rules of `ux.md` 13.3. Every crate is read but the ones
 /// `grammar::EXEMPT` names with its reason (package UXR-L2 widened it from the crates of UXR-L1
-/// to the screen side and the rest).
+/// to the screen side and the rest; UXR-L3 took `hbs_assist` in, and took away the hand list of
+/// the lines `fixtures/s2/errors/boot.messages` pinned with a particle after a value).
 /// Catches: a Korean template that took the English sentence back (or kept an English clause, as
 /// `ELF 형식이 아니다(바이트 52): the program header table …` did), a 합쇼체 ending (`…없습니다`,
 /// `…디버깅합니다`), a particle fixed after a value (`{name}이`, `` `{key}`를 ``), and a
@@ -485,10 +647,7 @@ fn the_korean_texts_hold_no_english_sentence_and_follow_the_grammar() {
                         faults.push(format!("{at}: two forms `{two}` in {}", literal.text));
                     }
                 }
-                let pinned = PINNED.iter().any(|(pinned_file, piece)| {
-                    format!("{name}/src/{file}") == *pinned_file && literal.text.contains(piece)
-                });
-                if let Some(particle) = particle_after_value(&literal.text).filter(|_| !pinned) {
+                if let Some(particle) = particle_after_value(&literal.text) {
                     faults.push(format!(
                         "{at}: particle `{particle}` after a value in {}",
                         literal.text
@@ -610,30 +769,77 @@ const OLD_MARKERS: &[&str] = &[
 /// is then not read from the declaration (`RawSource::marked_in`, `LocalizedText::raw_marked`).
 const TYPED_MARKERS: &[&str] = &["raw text:", "Raw text:", "원문:"];
 
-/// Crates whose product code still holds an old raw marker: outside package UXR-L2
-/// (`hbs_assist` is package LOAD-11's: its `통신 원문` / `Transport message`).
-const OLD_MARKER_OUTSIDE: &[&str] = &["hbs_assist"];
-
-/// The crates that read every marker from the declaration (package UXR-L2): the screen side but
-/// `hbs_assist`, and the crates of the command line and of the files it shows the words of.
+/// The crates that read every marker from the declaration: every crate the source checks read
+/// (`grammar::checked_crates`) but `hbs_schema`, which declares them. Package UXR-L2 began with
+/// the screen side and the command line; UXR-L3 added `hbs_assist`, the product drivers, the
+/// simulator host, the calc program, the transport, the PC store and `hbs_plan`. The crates of
+/// the named limit (`grammar::EXEMPT`) are not read.
 fn reads_markers(name: &str) -> bool {
-    (screen_side(name) && name != "hbs_assist")
-        || ["hbs_cli", "hbs_files", "hbs_engine_client"].contains(&name)
+    name != "hbs_schema"
+        && !WRITES_MARKERS.contains(&name)
+        && grammar::checked_crates()
+            .iter()
+            .any(|checked| checked == name)
+}
+
+/// Crates that write the marker words out because they cannot read the declaration: they do
+/// not depend on `hbs_schema` (`hbs_transport`: its manifest is a protected path, UXR-L3's
+/// report asks for the edge). Each of their literals that holds a marker word starts with a
+/// declared marker and `: ` (`the_markers_written_out_are_the_declared_words`).
+const WRITES_MARKERS: &[&str] = &["hbs_transport"];
+
+/// The senders of the raw marker, for the declared words.
+const RAW_SOURCES: [hbs_schema::language::RawSource; 7] = {
+    use hbs_schema::language::RawSource::*;
+    [Unnamed, Os, Device, Parser, Pack, Agent, Engine]
+};
+
+/// UXR-L3: a crate that writes a marker out writes the declared word of a sender, in either
+/// language, at the start of the literal and before `: `.
+/// Catches: `raw text: {text}` in `hbs_transport` (lower case, not the declared `Raw text`),
+/// `원문 · {text}`, a marker word of no sender.
+#[test]
+fn the_markers_written_out_are_the_declared_words() {
+    use hbs_schema::language::Language;
+    let declared: Vec<String> = RAW_SOURCES
+        .iter()
+        .flat_map(|source| {
+            [Language::English, Language::Korean]
+                .map(|language| format!("{}: ", source.word().text(language)))
+        })
+        .collect();
+    let written = |text: &str| {
+        !TYPED_MARKERS.iter().any(|marker| text.contains(marker))
+            || declared.iter().any(|word| text.starts_with(word.as_str()))
+    };
+    let mut faults = Vec::new();
+    for name in WRITES_MARKERS {
+        for (file, source) in sources(name) {
+            for literal in literals(&source) {
+                if !written(&literal.text) {
+                    faults.push(format!(
+                        "{name}/src/{file}:{}: {}",
+                        literal.line, literal.text
+                    ));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+    assert!(!written("raw text: {text}") && written("Raw text: {text}"));
+    assert!(written("운영체제 원문: {text}") && !written("통신 원문: {text}"));
 }
 
 /// ACC-7.26 and `ux.md` 13.1: on the screen and the command line the raw marker has one form,
-/// read from the declaration. No literal of the product code of any crate (but the listed ones)
-/// holds an old marker form, and no literal of the crates that read the markers types a marker
-/// word before its text.
-/// Catches: `OS message` or `Engine detail` written again, a marker typed into a template
-/// (`"… · 운영체제 원문: {detail}"`) instead of `RawSource::marked_in`.
+/// read from the declaration. No literal of the product code of any crate holds an old marker
+/// form, and no literal of the crates that read the markers types a marker word before its text.
+/// Catches: `OS message` or `Engine detail` written again, `통신 원문` back in `hbs_assist`, a
+/// marker typed into a template (`"… · 운영체제 원문: {detail}"` in a driver, `Parser raw text:`
+/// in `hbs_driver_std`'s TOML refusal) instead of `RawSource::marked_in`.
 #[test]
 fn no_old_raw_marker_stands_in_product_code() {
     let mut faults = Vec::new();
     for name in every_crate() {
-        if OLD_MARKER_OUTSIDE.contains(&name.as_str()) {
-            continue;
-        }
         let typed: &[&str] = if reads_markers(&name) {
             TYPED_MARKERS
         } else {
@@ -693,4 +899,10 @@ fn each_check_finds_its_fault_in_a_hand_made_line() {
         code_only("a(\"translation: None\"); // ::same(\nb"),
         "a( );  \nb"
     );
+    let made = "fn f() -> Diagnostic {\n    Diagnostic { message }\n}\nfn g() {\n    hbs_schema::Diagnostic {\n        translation: None,\n    };\n    LinkEvent::Diagnostic { bytes };\n    RefusedDiagnostic { x };\n    d.translation = t;\n    translations(x);\n    Diagnostic::paired(a);\n}\n";
+    let imported = format!("use hbs_schema::{{Diagnostic, Severity}};\n{made}");
+    assert_eq!(findings_by_fields(&imported), [3, 6, 7, 11]);
+    // Without the import an unqualified `Diagnostic {` is another type's (an enum variant).
+    let variant = "enum LinkEvent {\n    Diagnostic { bytes: Vec<u8> },\n}\n";
+    assert!(findings_by_fields(variant).is_empty());
 }

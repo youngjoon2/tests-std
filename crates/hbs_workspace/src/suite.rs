@@ -102,7 +102,7 @@ fn resolved(suite: &Path, written: &str) -> Result<Arc<Path>, LocalizedText> {
         let shown = path.display().to_string();
         let failure = crate::disk::io_failure(&error);
         LocalizedText::render(|lang| {
-            let cause = crate::document_words::io_text_in(lang, &failure);
+            let cause = crate::document_words::system_text_in(lang, &failure);
             hbs_schema::human_format!(
                 lang,
                 "{shown} · Path cannot be made absolute · {cause}",

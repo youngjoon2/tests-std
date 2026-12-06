@@ -165,7 +165,7 @@ mod tests {
     /// A finding whose words are one text in both languages, so that the line's form is what
     /// the tests below hold.
     fn finding(severity: Severity, kind: &'static str, start: usize) -> Diagnostic {
-        Diagnostic::raw(
+        Diagnostic::paired(
             severity,
             Layer::Binding,
             DiagnosticKind(kind),
@@ -173,7 +173,7 @@ mod tests {
                 start,
                 end: start + 1,
             },
-            "the message".to_owned(),
+            hbs_schema::language::LocalizedText::raw("the message".to_owned()),
             DiagnosticData::None,
         )
     }

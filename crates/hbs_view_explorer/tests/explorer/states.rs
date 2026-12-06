@@ -151,7 +151,9 @@ fn a_failed_root_is_one_row_with_the_reason(cx: &mut TestAppContext) {
         0,
         "없는 폴더",
         ExplorerRowKind::Issue,
-        Some("쓸 수 없음(읽지 못함: The system cannot find the path specified. (os error 3))"),
+        Some(
+            "쓸 수 없음(읽지 못함: 운영체제 원문: The system cannot find the path specified. (os error 3))",
+        ),
         Some(Icon::Warning),
     );
     let frame = h.frame();
@@ -294,7 +296,7 @@ fn the_view_follows_the_projects_events(cx: &mut TestAppContext) {
     };
     let note = match failure.message.trim() {
         "" => "쓸 수 없음(읽지 못함)".to_owned(),
-        text => format!("쓸 수 없음(읽지 못함: {text})"),
+        text => format!("쓸 수 없음(읽지 못함: 운영체제 원문: {text})"),
     };
     assert_eq!(
         parts(&h.frame()),

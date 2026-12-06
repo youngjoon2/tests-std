@@ -2,7 +2,7 @@
 //! to 4; `scenario-csv.md`, ADR 0038, 0056, 0066 and 0067).
 use std::collections::{BTreeMap, BTreeSet};
 
-use hbs_schema::language::{Language, LocalizedText};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{
     Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Severity, Tree, TreeKind, TreeTable,
     TypeId, TypeName,
@@ -210,15 +210,14 @@ pub const EXPECTED_MIN: &str = "expected_min";
 pub const EXPECTED_MAX: &str = "expected_max";
 
 pub fn csv_diagnostic(range: hbs_text::ByteRange, text: LocalizedText) -> Box<Diagnostic> {
-    Box::new(Diagnostic {
+    Box::new(Diagnostic::paired(
+        Severity::Error,
+        Layer::Binding,
+        DiagnosticKind("csv-map"),
         range,
-        severity: Severity::Error,
-        layer: Layer::Binding,
-        kind: DiagnosticKind("csv-map"),
-        data: DiagnosticData::None,
-        message: text.english,
-        translation: Some((Language::Korean, text.korean.into())),
-    })
+        text,
+        DiagnosticData::None,
+    ))
 }
 pub fn decode_csv_map(tree: &Tree) -> CsvMap {
     let root = &tree.root;

@@ -337,26 +337,12 @@ const ROWS: &[Row] = &[
 
 /// Banned forms that stay in crates outside package UXR-L2, by crate and form, each with why.
 /// A later package that changes the crate takes its line away.
-const ELSEWHERE: &[(&str, &str, &str)] = &[
-    (
-        "hbs_link",
-        "해시",
-        "named limit (judgment UXR-C1 1): the conformance preparation's Korean, changed with the \
+const ELSEWHERE: &[(&str, &str, &str)] = &[(
+    "hbs_link",
+    "해시",
+    "named limit (judgment UXR-C1 1): the conformance preparation's Korean, changed with the \
          language package after the stage-3 engine package",
-    ),
-    (
-        "hbs_machine_store",
-        "pack place",
-        "other package: the store codec's refusal of an unknown pack location, outside UXR-L2's \
-         crates (UXR-L1 paired the store)",
-    ),
-    (
-        "hbs_plan",
-        "자리표시자",
-        "other package: the descriptor template refusal of `hbs_plan`, outside UXR-L2's crates; \
-         glossary 7.2's row is new in UXR-L2",
-    ),
-];
+)];
 
 /// The forms of `row` that the pair or literal holds.
 fn banned_in(row: &Row, english: Option<&str>, text: &str) -> Vec<&'static str> {
@@ -447,6 +433,56 @@ fn no_banned_variant_stands_in_any_crate() {
             "{crate_name} no longer writes `{form}`: take its line out of ELSEWHERE"
         );
     }
+}
+
+/// Words that have one form on the screen without a row of `ux.md` 3's fixed vocabulary (package
+/// UXR-L3, judgment UXR-W on UXR-L2's requests 3 and 5): the English, its one Korean, and the
+/// Korean forms it does not take. The glossary's row for them is the documents' (UXR-L3's report).
+const ONE_FORM: &[(&str, &str, &[&str])] = &[
+    // A row or a radio item that is the one chosen: the run settings' and the explorer's.
+    ("Selected", "선택됨", &["고름"]),
+    // The welcome's guide after an example opened.
+    ("Next steps", "다음 단계", &["다음 걸음"]),
+];
+
+/// The fault of one pair against `ONE_FORM`, if any: a Korean form the word does not take. (An
+/// English word of the list may name another thing beside other Korean, as `hbs_view_diagram`'s
+/// `Selected` / `선택한 줄` names the selected line.)
+fn off_form(pair: &Pair) -> Option<String> {
+    ONE_FORM.iter().find_map(|(english, korean, other)| {
+        other.contains(&pair.korean.as_str()).then(|| {
+            format!(
+                "`{}` / `{}` beside the one form `{english}` / `{korean}`",
+                pair.english, pair.korean
+            )
+        })
+    })
+}
+
+/// UXR-L3: a word of `ONE_FORM` has its one form in every crate's product code, in both
+/// languages, and its other Korean forms are not written beside any English.
+/// Catches: the explorer's `Selected` / `고름` beside the run settings' `Selected` / `선택됨`,
+/// the welcome's `NEXT STEPS` / `다음 걸음` back.
+#[test]
+fn each_word_of_one_form_has_it_in_every_crate() {
+    let mut faults = Vec::new();
+    for name in every_crate() {
+        for (file, source) in sources(&name) {
+            for pair in pairs(&source) {
+                if let Some(fault) = off_form(&pair) {
+                    faults.push(format!("{name}/src/{file}:{}: {fault}", pair.line));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+    let hand = "fn f() {\n    a(\"Selected\", \"고름\");\n    b(\"NEXT STEPS\", \"다음 걸음\");\n    c(\"Selected\", \"선택됨\");\n    d(\"Chosen\", \"고름\");\n}\n";
+    let found: Vec<usize> = pairs(hand)
+        .iter()
+        .filter(|pair| off_form(pair).is_some())
+        .map(|pair| pair.line)
+        .collect();
+    assert_eq!(found, [2, 3, 5]);
 }
 
 /// The kept-form cells of the rows of one table of glossary chapter 7 (`### 7.2`, `### 7.3`):

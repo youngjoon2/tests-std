@@ -190,7 +190,7 @@ fn os_text_keeps_the_raw_marker_and_a_foreign_operation_stays_a_spelling() {
     );
     assert_eq!(
         foreign.description_in(false),
-        "`EXAMPLE tunnel write`: input/output failure · raw text: EXAMPLE tunnel words · 1 byte already transferred"
+        "`EXAMPLE tunnel write`: input/output failure · Raw text: EXAMPLE tunnel words · 1 byte already transferred"
     );
     foreign.transferred = 2;
     assert!(

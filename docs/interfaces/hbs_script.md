@@ -1378,3 +1378,8 @@ P3-C1 뒤의 단계(`update` 줄이 `unknown-keyword`이던 때)는 끝났다. �
 - `update` 줄은 동작 줄처럼 인자 줄과 창을 자식으로 받고(19.1절), 항목 줄이다. 창 아래와 `slot` 아래는 `child-not-allowed`다. 부모가 `update`인 `within`은 붙은 창이다(`window-not-attached`가 서지 않는다).
 - 토큰(핸들은 `Name`), 표준 꼴(동작 줄의 인자 꼴), 개요(항목 아님), `AddArgument`(받음), 삽입 규칙(항목 자리)이 `update`를 안다.
 - 시험: `tests/session_forms`(`tests/session_stage`를 바꿈): `the_session_file_reads_back_without_a_finding_and_is_in_the_standard_form`, `the_nodes_of_the_session_file_are_the_contracts`(줄마다 노드와 부모), `a_secret_reference_is_its_own_reference`, `the_refused_places_give_the_hand_findings`(`refused.diag`와 바이트로 같음), `the_tokens_and_the_outline_know_the_update_line`, `the_insertion_rules_and_the_arguments_take_the_update_line`. 속성 시험의 생성기(`tests/properties/trees.rs`)가 `update` 줄과 `$secret.diag_key`를 쓴다. `tests/surface`, `tests/s2_surface`의 키워드는 34개다.
+
+## 꾸러미 UXR-L3: 지적의 두 언어와 `window-not-attached`의 글
+
+- **지적은 `Diagnostic::paired`로 짓는다**(`hbs_schema.md`의 「UXR-L3」). `message`가 영어, `translation`이 한국어다. 앞에는 이 크레이트의 지적이 `message`에 한국어, `translation`에 영어를 두었다. `message_in(language)`으로 읽는 쪽은 같은 글을 얻는다.
+- **`window-not-attached`의 한국어**(설계 6.9절, `fixtures/s2/errors/boot.messages` 판 2): `` 이 `within`은 윗줄(`{위 줄의 머리}`)이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `{위 줄의 머리}`에서 세려면 한 단계 들여 써라. (빠른 수정) ``. 값 뒤의 받침에 따라 바뀌는 조사를 괄호로 비켰다(`ux.md` 13.3절). 앞에는 `` 윗줄 `{…}`가 끝난 뒤에 ``였다.

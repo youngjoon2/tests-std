@@ -63,7 +63,7 @@ fn the_document_item_shows_unsaved_saving_and_a_failed_save_in_that_order() {
             },
         }),
     });
-    let text = "저장하지 못함: 파일을 바꾸지 못함: 액세스가 거부되었습니다. · 남은 임시 파일 C:\\hbs-fixture\\.hbs-save-1-1.tmp: 시스템 오류 32";
+    let text = "저장하지 못함: 파일을 바꾸지 못함: 운영체제 원문: 액세스가 거부되었습니다. · 남은 임시 파일 C:\\hbs-fixture\\.hbs-save-1-1.tmp: 시스템 오류 32";
     assert_eq!(
         document_status(Some(&failed)),
         [

@@ -125,13 +125,13 @@ fn needs_hold_is_an_expect_without_for_on_a_level_by_range_or_order_in_a_window(
         .diagnostics()
         .iter()
         .filter(|found| found.kind.0 == "needs-hold")
-        .map(|found| found.message.as_str())
+        .map(|found| found.message_in(hbs_schema::language::Language::Korean))
         .collect();
     assert_eq!(
         words,
         [
-            "`main.voltage`는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for 1 s`나 `always`를 써라.",
-            "`main.current`는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for 1 s`나 `always`를 써라.",
+            "`main.voltage` 읽기는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for 1 s` 또는 `always`를 써라.",
+            "`main.current` 읽기는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for 1 s` 또는 `always`를 써라.",
         ]
     );
 }

@@ -36,5 +36,5 @@
 ## 꾸러미 UXR-FLOW: 화면 언어와 다음 걸음
 
 - **화면 언어.** 제목 아래 `화면 언어` / `Display language` 줄에 `LANGUAGES`의 차례로 나뉜 고르기 단추 둘이 있다. 단추의 글은 언어의 자기 이름이다(`language_name`: `English`, `한국어`, ADR 0070 B.5). 창의 언어인 단추가 눌려 있다. 누름은 `WelcomeLanguage(UiLanguage)`를 낸다. 뷰는 언어를 고르거나 저장하지 않는다: 조립이 설정 10을 쓴다.
-- **다음 걸음.** `set_guide(Some(파일 이름))`이면 제목 아래에 머리 `다음 걸음` / `NEXT STEPS`와 안내가 선다: `예제를 열었다 · {파일}`, 걸음 셋(`GuideStep::Run`, `Results`, `Debug`, 글은 `GuideStep::text`, 단추는 `button`: [실행…], [결과 보기], [디버그…]), [안내 닫기]. 단추는 `WelcomeGuide::Step(걸음)`과 `WelcomeGuide::Dismiss`를 낸다. 뷰는 실행을 시작하지 않는다. `guide()`가 보이는 안내의 파일이다.
+- **다음 단계.** `set_guide(Some(파일 이름))`이면 제목 아래에 머리 `다음 단계` / `Next steps`(`GUIDE_HEADING`. 꾸러미 UXR-L3가 `다음 걸음` / `NEXT STEPS`에서 고쳤다, 판정 UXR-W의 「UXR-L2」 3)와 안내가 선다: `예제를 열었다 · {파일}`, 걸음 셋(`GuideStep::Run`, `Results`, `Debug`, 글은 `GuideStep::text`, 단추는 `button`: [실행…], [결과 보기], [디버그…]), [안내 닫기]. 단추는 `WelcomeGuide::Step(걸음)`과 `WelcomeGuide::Dismiss`를 낸다. 뷰는 실행을 시작하지 않는다. `guide()`가 보이는 안내의 파일이다.
 - 시험: `hbstudio`의 `tests/flow/welcome.rs`.

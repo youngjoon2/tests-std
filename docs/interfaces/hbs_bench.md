@@ -1767,3 +1767,7 @@ TOML 1.0이고 `[driver.test_peer]` 아래다. 모르는 키는 `key-unknown`, 3
 - **발견의 짝.** 기술 파일 해석(`decode_descriptor`), RSP 가상 타깃 해석(`descriptor::rsp::decode_rsp_peer`), 템플릿 해석(`template::parse_template`)의 발견은 `Diagnostic::paired`로 짓는다(크레이트 안의 `descriptor::diagnostic(kind, range, LocalizedText)`). 영어 글(`message`)은 앞과 같고 한국어 글이 `translation`에 선다. 앞에는 `translation: None`(영어 하나)이었다. 발견의 종류, 층, 자리는 그대로다.
 - **한국어 글을 고침.** `BenchKind`의 한국어 글 몇과 벤치 파일·로컬 층의 글이 값 바로 뒤에 받침에 따른 조사를 두지 않게 바뀌었다(`ux.md` 13.3). 예: `` `safe_order` 목록이 비어 있다 ``, `` 한계의 `min` 값이 `max` 값보다 크다 ``, `bench: 이름이 공용 벤치 파일의 이름과 다르다. 공용 벤치 파일의 이름: <이름>`, `schema-unknown`의 `아는 번호: 1, 2`. 영어 글은 그대로다.
 - **시험.** `tests/descriptor_words/`: `the_checker_finds_english_prose_and_keeps_spellings_and_names`, `descriptor_findings_are_pairs_that_keep_their_english`, `rsp_peer_findings_are_pairs_that_keep_their_english`, `template_findings_are_pairs_that_keep_their_english`. 손으로 깨뜨린 기술 파일, 가상 타깃, 템플릿으로 실패 길을 돌고, 발견마다 영어가 앞의 글이고 한국어에 영어 문장이 없는지 본다.
+
+## 꾸러미 UXR-L3: 지적의 두 언어
+
+벤치와 DUT 프로필 복호의 지적(`read.rs`의 `Findings::add`, `add_words`)은 `Diagnostic::paired`로 짓는다(`hbs_schema.md`의 「UXR-L3」): `message`가 영어, `translation`이 한국어다. 앞에는 `message`에 한국어, `translation`에 영어를 두었다(UXR-L1 보고의 「`Findings`는 한국어를 `message`에 둔다」). 글은 같다.

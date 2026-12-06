@@ -421,18 +421,18 @@ impl PlainKind {
 /// ([`window_not_attached`]). It carries no data.
 pub(crate) fn diagnostic(plain: PlainKind, range: ByteRange) -> Diagnostic {
     let kind = plain.kind();
-    Diagnostic {
-        translation: Some((
-            hbs_schema::language::Language::English,
-            plain.phrase().english.into(),
-        )),
-        severity: kind.severity(),
-        layer: kind.layer(),
-        kind: DiagnosticKind(kind.as_str()),
+    let phrase = plain.phrase();
+    Diagnostic::paired(
+        kind.severity(),
+        kind.layer(),
+        DiagnosticKind(kind.as_str()),
         range,
-        message: plain.phrase().korean.to_owned(),
-        data: DiagnosticData::None,
-    }
+        hbs_schema::language::LocalizedText {
+            english: phrase.english.to_owned(),
+            korean: phrase.korean.to_owned(),
+        },
+        DiagnosticData::None,
+    )
 }
 
 /// `window-not-attached` with the sentence of design 6.9, which names the line above the
@@ -440,17 +440,17 @@ pub(crate) fn diagnostic(plain: PlainKind, range: ByteRange) -> Diagnostic {
 /// `fixtures/s2/errors/boot.messages` fixes (S2-C decisions 31 item 3, 42). It carries no data.
 pub(crate) fn window_not_attached(range: ByteRange, above: &str) -> Diagnostic {
     let kind = ScriptKind::WindowNotAttached;
-    Diagnostic {
-        translation: Some((hbs_schema::language::Language::English, format!("This within opens after `{above}` finishes. Intervening events are excluded. Indent the window to observe from `{above}`. (Quick fix)").into())),
-        severity: kind.severity(),
-        layer: kind.layer(),
-        kind: DiagnosticKind(kind.as_str()),
+    Diagnostic::paired(
+        kind.severity(),
+        kind.layer(),
+        DiagnosticKind(kind.as_str()),
         range,
-        message: format!(
-            "이 `within`은 윗줄 `{above}`가 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `{above}`에서 세려면 한 단계 들여 써라. (빠른 수정)"
+        hbs_schema::human_text!(
+            "This within opens after `{above}` finishes. Intervening events are excluded. Indent the window to observe from `{above}`. (Quick fix)",
+            "이 `within`은 윗줄(`{above}`)이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `{above}`에서 세려면 한 단계 들여 써라. (빠른 수정)"
         ),
-        data: DiagnosticData::None,
-    }
+        DiagnosticData::None,
+    )
 }
 
 #[cfg(test)]
@@ -651,14 +651,12 @@ mod tests {
             (found.layer, found.severity, found.kind.0, found.range),
             (plain.layer, plain.severity, "line-invalid", range)
         );
+        use hbs_schema::language::Language;
         assert_ne!(found.message, plain.message);
-        assert!(found.message.contains("작은따옴표"), "{}", found.message);
-        let english = found.translation.map(|(_, text)| text.to_string());
-        assert!(
-            english.is_some_and(|text| text.contains("single quotes")),
-            "{:?}",
-            found.message
-        );
+        let korean = found.message_in(Language::Korean);
+        assert!(korean.contains("작은따옴표"), "{korean}");
+        let english = found.message_in(Language::English);
+        assert!(english.contains("single quotes"), "{english}");
     }
 
     #[test]

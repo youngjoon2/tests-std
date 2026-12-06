@@ -7,6 +7,7 @@ use crate::{
 };
 use hbs_bench::{DutProfile, LimitLookup};
 use hbs_catalog::{Effects, Registry};
+use hbs_schema::language::LocalizedText;
 use hbs_schema::{EffectClass, Quantity, Severity, Value};
 use hbs_text::ByteRange;
 use std::cmp::Ordering;
@@ -35,7 +36,9 @@ pub struct ImpactSite {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Impact {
     pub kind: ImpactKind,
-    pub subject: String,
+    /// What the impact is about in both languages: the key or scope as the script names it
+    /// (`LocalizedText::raw`), with the product's words when it adds some (UXR-L3).
+    pub subject: LocalizedText,
     pub before: Option<ImpactSite>,
     pub after: Option<ImpactSite>,
 }
@@ -99,7 +102,7 @@ pub fn compare_plans(before: ImpactInput<'_>, after: ImpactInput<'_>) -> PlanImp
             if item.count > remaining {
                 findings.push(Impact {
                     kind: *kind,
-                    subject: key.clone(),
+                    subject: LocalizedText::raw(key.clone()),
                     before: seen.last().map(|x| x.site),
                     after: Some(item.site),
                 });
@@ -122,7 +125,7 @@ pub fn compare_plans(before: ImpactInput<'_>, after: ImpactInput<'_>) -> PlanImp
         if increased {
             findings.push(Impact {
                 kind: ImpactKind::Peak,
-                subject: key.clone(),
+                subject: LocalizedText::raw(key.clone()),
                 before: prior.map(|p| p.site),
                 after: Some(peak.site),
             });
@@ -154,7 +157,7 @@ pub fn compare_plans(before: ImpactInput<'_>, after: ImpactInput<'_>) -> PlanImp
             if remaining > 0 {
                 findings.push(Impact {
                     kind: ImpactKind::Observer,
-                    subject: key.clone(),
+                    subject: LocalizedText::raw(key.clone()),
                     before: Some(delay.site),
                     after: newer.first().map(|d| d.site),
                 });
@@ -165,7 +168,7 @@ pub fn compare_plans(before: ImpactInput<'_>, after: ImpactInput<'_>) -> PlanImp
         for delay in delays.iter().filter(|d| d.nanos.is_none()) {
             findings.push(Impact {
                 kind: ImpactKind::Observer,
-                subject: format!("{key} (unknown duration)"),
+                subject: hbs_schema::human_text!("{key} (unknown duration)", "{key}(시간 모름)"),
                 before: None,
                 after: Some(delay.site),
             });
@@ -200,7 +203,7 @@ pub fn compare_plans(before: ImpactInput<'_>, after: ImpactInput<'_>) -> PlanImp
         if prior.count != 0 {
             findings.push(Impact {
                 kind: ImpactKind::Observer,
-                subject: prior.scope.clone(),
+                subject: LocalizedText::raw(prior.scope.clone()),
                 before: Some(prior.site),
                 after: replacement,
             });

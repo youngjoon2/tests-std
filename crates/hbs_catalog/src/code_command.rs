@@ -63,12 +63,12 @@ pub struct CodeDeclaration {
 /// A finding whose words are the word the manifest wrote (a name, a symbol, a type word, an id):
 /// the pack's own text, as written, in both languages (`ux.md` 13.1).
 fn finding(range: ByteRange, kind: &'static str, text: &str) -> Box<Diagnostic> {
-    Box::new(Diagnostic::raw(
+    Box::new(Diagnostic::paired(
         Severity::Error,
         Layer::Binding,
         DiagnosticKind(kind),
         range,
-        text.to_owned(),
+        hbs_schema::language::LocalizedText::raw(text.to_owned()),
         DiagnosticData::None,
     ))
 }

@@ -98,15 +98,6 @@ const UNIT_NAMES: [(&str, &str); 42] = [
     ("H", "헨리"),
 ];
 
-/// `은` after a word whose last syllable ends in a consonant, `는` after any other.
-fn topic(word: &str) -> &'static str {
-    let closed = word.chars().last().is_some_and(|last| {
-        let code = u32::from(last);
-        (0xAC00..=0xD7A3).contains(&code) && (code - 0xAC00) % 28 != 0
-    });
-    if closed { "은" } else { "는" }
-}
-
 /// The sentence ending every finding the binding stops a line for without assuming anything.
 const NOTHING_ASSUMED: &str = "아무것도 가정하지 않았다.";
 
@@ -115,7 +106,7 @@ pub(crate) fn unresolved_type(name: &str) -> Wording {
     Wording {
         english: format!("No available pack provides {name}. Execution is unavailable."),
         korean: format!(
-            "쓸 수 있는 팩 가운데 `{name}`를 주는 것이 없다. 줄은 그대로 두고 실행은 거부한다."
+            "쓸 수 있는 팩 가운데 `{name}` 타입을 주는 것이 없다. 줄은 그대로 두고 실행은 거부한다."
         ),
     }
 }
@@ -151,7 +142,7 @@ pub(crate) fn unit_missing(
         format!("{location} requires a {dimension_name} quantity. {written} has no unit.");
     let mut text = match place {
         Some((owner, param)) => {
-            format!("{owner}의 `{param}`은 {word}인데 `{written}`에 단위가 없다.")
+            format!("{owner}의 `{param}` 인자는 {word}인데 `{written}`에 단위가 없다.")
         }
         None => format!("이 자리는 {word}인데 `{written}`에 단위가 없다."),
     };
@@ -162,7 +153,7 @@ pub(crate) fn unit_missing(
     });
     if let Some(base) = base {
         english.push_str(&format!(" Write {written}{}.", base.symbol));
-        text.push_str(&format!(" `{written}{}`라고 써라.", base.symbol));
+        text.push_str(&format!(" `{written}{}`처럼 써라.", base.symbol));
     }
     text.push(' ');
     text.push_str(NOTHING_ASSUMED);
@@ -195,7 +186,7 @@ pub(crate) fn unit_unknown_of(
             ),
         };
     }
-    let mut text = format!("`{word}`라는 단위는 없다.");
+    let mut text = format!("`{word}` 단위는 없다.");
     let mut english = format!("Unknown unit: {word}.");
     let lower = word.to_ascii_lowercase();
     let mut same: Vec<&str> = units
@@ -209,7 +200,7 @@ pub(crate) fn unit_unknown_of(
         && let Some((_, name)) = UNIT_NAMES.iter().find(|(known, _)| known == symbol)
     {
         english.push_str(&format!(" Did you mean {symbol}?"));
-        text.push_str(&format!(" {name}{} `{symbol}`다.", topic(name)));
+        text.push_str(&format!(" {name} 단위라면 `{symbol}` 기호를 써라."));
     }
     Wording {
         english,
@@ -243,7 +234,7 @@ pub(crate) fn unconverted(reason: hbs_script::UnconvertedReason) -> Wording {
 pub(crate) fn needs_window(source: &str) -> Wording {
     Wording {
         english: format!("{source} is an event. Use within under the action that caused it."),
-        korean: format!("`{source}`은 사건이다. 원인이 된 명령 아래의 `within`에 써라."),
+        korean: format!("`{source}` 읽기는 사건이다. 원인이 된 명령 아래의 `within`에 써라."),
     }
 }
 
@@ -257,7 +248,7 @@ pub(crate) fn always_on_event(source: &str) -> Wording {
             "{source} is an event. Only levels can be observed continuously with always."
         ),
         korean: format!(
-            "`{source}`은 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다."
+            "`{source}` 읽기는 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다."
         ),
     }
 }
@@ -272,7 +263,7 @@ pub(crate) fn needs_hold(source: &str, period: Nanos) -> Wording {
             nanos_text(hold)
         ),
         korean: format!(
-            "`{source}`는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for {}`나 `always`를 써라.",
+            "`{source}` 읽기는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for {}` 또는 `always`를 써라.",
             nanos_text(hold)
         ),
     }
@@ -379,25 +370,18 @@ pub(crate) fn dut_value_missing(
 mod tests {
     use hbs_schema::{Dimension, UnitTable};
 
-    use super::{count_word, topic, unit_missing, unit_unknown_of};
-
-    #[test]
-    fn the_particle_follows_the_last_syllable() {
-        assert_eq!(topic("밀리초"), "는");
-        assert_eq!(topic("옴"), "은");
-        assert_eq!(topic("켈빈"), "은");
-    }
+    use super::{count_word, unit_missing, unit_unknown_of};
 
     #[test]
     fn a_unit_word_of_another_case_is_suggested_only_when_one_unit_spells_it() {
         let units = UnitTable::product();
         assert_eq!(
             unit_unknown_of("Ms", &units, None).korean,
-            "`Ms`라는 단위는 없다. 밀리초는 `ms`다."
+            "`Ms` 단위는 없다. 밀리초 단위라면 `ms` 기호를 써라."
         );
         assert_eq!(
             unit_unknown_of("OHM", &units, None).korean,
-            "`OHM`라는 단위는 없다. 옴은 `ohm`다."
+            "`OHM` 단위는 없다. 옴 단위라면 `ohm` 기호를 써라."
         );
         assert_eq!(
             unit_unknown_of("Ms", &units, None).english,
@@ -414,11 +398,11 @@ mod tests {
         // `mohm` and `Mohm` both spell `MOHM`: no guess.
         assert_eq!(
             unit_unknown_of("MOHM", &units, None).korean,
-            "`MOHM`라는 단위는 없다."
+            "`MOHM` 단위는 없다."
         );
         assert_eq!(
             unit_unknown_of("Volt", &units, None).korean,
-            "`Volt`라는 단위는 없다."
+            "`Volt` 단위는 없다."
         );
     }
 
@@ -431,7 +415,7 @@ mod tests {
         );
         assert_eq!(
             unit_missing(None, &Dimension::Duration, "5", &units).korean,
-            "이 자리는 시간인데 `5`에 단위가 없다. `5s`라고 써라. 아무것도 가정하지 않았다."
+            "이 자리는 시간인데 `5`에 단위가 없다. `5s`처럼 써라. 아무것도 가정하지 않았다."
         );
     }
 

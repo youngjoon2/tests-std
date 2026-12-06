@@ -19,10 +19,20 @@ use std::path::Path;
 use gpui::SharedString;
 use hbs_shell::ShellError;
 use hbs_ui::modal::{ModalError, ModalSpec};
-use hbs_workspace::document_words::{NOT_OPEN, SAVE_RUNNING, step_cause_text_in};
-pub use hbs_workspace::document_words::{
-    UNKNOWN_VALUE, io_text_in, open_error_text_in, save_cause_text_in, unknown_text_in,
-};
+use hbs_workspace::document_words::{NOT_OPEN, SAVE_RUNNING};
+pub use hbs_workspace::document_words::{UNKNOWN_VALUE, system_text_in, unknown_text_in};
+
+/// Why a file could not be opened or read again, with the system's text after its raw marker
+/// (`hbs_workspace::document_words::open_error_text_with`, package UXR-L3).
+pub fn open_error_text_in(lang: hbs_schema::language::Language, error: &OpenError) -> String {
+    hbs_workspace::document_words::open_error_text_with(lang, error, system_text_in)
+}
+
+/// Why a save did not write, with the system's text after its raw marker
+/// (`hbs_workspace::document_words::save_cause_system_text_in`, package UXR-L3).
+pub fn save_cause_text_in(lang: hbs_schema::language::Language, error: &SaveError) -> String {
+    hbs_workspace::document_words::save_cause_system_text_in(lang, error)
+}
 use hbs_workspace::{
     CreateError, CreateFailure, FolderError, IoFailure, KnownFolder, OpenError, ProjectError,
     ReloadError, SaveError, UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateTextError,
@@ -115,8 +125,11 @@ pub fn create_failed_text_in(
     path: &Path,
     failure: &CreateFailure,
 ) -> String {
-    let cause =
-        hbs_workspace::document_words::create_failed_cause_in(model_language(lang), failure);
+    let cause = hbs_workspace::document_words::create_failed_cause_with(
+        model_language(lang),
+        failure,
+        system_text_in,
+    );
     hbs_ui::ui_format!(
         lang,
         "Could not create {}: {cause}",
@@ -156,10 +169,11 @@ pub(crate) fn save_error_text_with_paths(
         lang,
         "Could not save: {}",
         "{STATUS_SAVE_FAILED}: {}",
-        hbs_workspace::document_words::save_cause_text_with_paths(
+        hbs_workspace::document_words::save_cause_text_with(
             model_language(lang),
             error,
-            show
+            show,
+            system_text_in
         )
     )
 }
@@ -211,7 +225,7 @@ pub fn folder_failed_text_in(lang: hbs_ui::UiLanguage, path: &Path, failure: &Io
         "Could not open folder {}: {}",
         "폴더를 열지 못함: {}: {}",
         path.display(),
-        io_text_in(model_language(lang), failure)
+        system_text_in(model_language(lang), failure)
     )
 }
 
@@ -281,7 +295,7 @@ pub fn ui_state_load_text_in(lang: hbs_ui::UiLanguage, load: &UiStateLoad) -> Op
             lang,
             "Could not read window state: {}",
             "화면 상태를 읽지 못함: {}",
-            io_text_in(model_language(lang), failure)
+            system_text_in(model_language(lang), failure)
         )),
         UiStateLoad::Rejected {
             kept_as: Some(kept_as),
@@ -312,7 +326,7 @@ pub fn ui_state_save_failed_text_in(
     failure: &UiStateSaveFailure,
 ) -> String {
     let cause = match failure {
-        UiStateSaveFailure::Io(failure) => io_text_in(model_language(lang), failure),
+        UiStateSaveFailure::Io(failure) => system_text_in(model_language(lang), failure),
         UiStateSaveFailure::Text(UiStateTextError::PathNotUnicode(path)) => {
             hbs_ui::ui_format!(
                 lang,
@@ -374,7 +388,10 @@ pub(crate) fn app_folders_notice_in(lang: hbs_ui::UiLanguage, error: &FolderErro
         if message.is_empty() {
             text.push_str(&format!(" · {folder}"));
         } else {
-            text.push_str(&format!(" · {folder}: {message}"));
+            text.push_str(&format!(
+                " · {folder}: {}",
+                hbs_schema::language::RawSource::Os.marked_in(model_language(lang), message)
+            ));
         }
     }
     text
@@ -390,7 +407,10 @@ pub(crate) fn ui_state_load_notice_in(
 ) -> Option<String> {
     let mut text = ui_state_load_text_in(lang, load)?;
     if let (UiStateLoad::Rejected { kept_as: None, .. }, Some(failure)) = (load, kept_aside) {
-        text.push_str(&format!(" · {}", io_text_in(model_language(lang), failure)));
+        text.push_str(&format!(
+            " · {}",
+            system_text_in(model_language(lang), failure)
+        ));
     }
     Some(text)
 }
@@ -409,11 +429,13 @@ pub(crate) fn ui_state_save_failed_notice_in(
             lang,
             "Could not save window state: {}",
             "화면 상태를 저장하지 못함: {}",
-            step_cause_text_in(
+            hbs_workspace::document_words::step_cause_text_with(
                 model_language(lang),
                 write.step,
                 &write.failure,
-                write.leftover.as_ref()
+                write.leftover.as_ref(),
+                &|path| path.display().to_string(),
+                system_text_in
             )
         ),
         _ => ui_state_save_failed_text_in(lang, failure),

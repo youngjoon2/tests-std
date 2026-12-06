@@ -233,12 +233,17 @@ fn failure_note_names_the_reason_and_the_system_text() {
             &failure("Access is denied. (os error 5)")
         )
         .as_ref(),
-        "쓸 수 없음(읽지 못함: Access is denied. (os error 5))"
+        "쓸 수 없음(읽지 못함: 운영체제 원문: Access is denied. (os error 5))"
     );
     // Spaces around the system's text are not shown; without a text only the reason stays.
+    // The system's text stands after the OS raw marker of each language (package UXR-L3).
+    assert_eq!(
+        failure_note(hbs_ui::UiLanguage::English, &failure("denied")).as_ref(),
+        "Unavailable(Could not read: OS raw text: denied)"
+    );
     assert_eq!(
         failure_note(hbs_ui::UiLanguage::Korean, &failure("  잠긴 파일  ")).as_ref(),
-        "쓸 수 없음(읽지 못함: 잠긴 파일)"
+        "쓸 수 없음(읽지 못함: 운영체제 원문: 잠긴 파일)"
     );
     assert_eq!(
         failure_note(hbs_ui::UiLanguage::Korean, &failure("")).as_ref(),
@@ -258,7 +263,7 @@ fn issue_note_gives_each_entry_issue_its_words() {
             &EntryIssue::Unreadable(failure("denied"))
         )
         .as_ref(),
-        "쓸 수 없음(읽지 못함: denied)"
+        "쓸 수 없음(읽지 못함: 운영체제 원문: denied)"
     );
     assert_eq!(
         issue_note(
@@ -282,7 +287,7 @@ fn issue_note_gives_each_entry_issue_its_words() {
 fn open_error_note_gives_each_open_error_its_words() {
     assert_eq!(
         open_error_note(hbs_ui::UiLanguage::Korean, &OpenError::Io(failure("gone"))).as_ref(),
-        "쓸 수 없음(읽지 못함: gone)"
+        "쓸 수 없음(읽지 못함: 운영체제 원문: gone)"
     );
     assert_eq!(
         open_error_note(

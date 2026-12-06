@@ -40,21 +40,62 @@ fn layers_have_their_spellings() {
 
 /// `limit-exceeded` on bytes 30..33, with the limit it names.
 fn finding() -> Diagnostic {
-    Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: Layer::Binding,
-        kind: DiagnosticKind("limit-exceeded"),
-        range: ByteRange { start: 30, end: 33 },
-        message: "20 V is above rail.vbat.max (16 V)".to_owned(),
-        data: DiagnosticData::Limit(limit_note(
+    Diagnostic::paired(
+        Severity::Error,
+        Layer::Binding,
+        DiagnosticKind("limit-exceeded"),
+        ByteRange { start: 30, end: 33 },
+        hbs_schema::human_text!(
+            "20 V is above rail.vbat.max (16 V)",
+            "rail.vbat.max(16 V)를 넘는 값 20 V"
+        ),
+        DiagnosticData::Limit(limit_note(
             "rail.vbat.max",
             "voltage",
             volts(16, 0),
             volts(20, 0),
             "arg:voltage",
         )),
-    }
+    )
+}
+
+/// UXR-L3: a finding holds its words in both languages, the English in `message` and the
+/// Korean in `translation`, and `message_in` gives each; `reword` puts both in place of both;
+/// a text from outside the product is carried by its words' type, after its sender's raw
+/// marker in each language. Catches: a constructor that puts the Korean in `message` (the
+/// English screen would show Korean), a `reword` that leaves one language behind, and a raw
+/// finding whose marker is in one language for both.
+#[test]
+fn a_finding_holds_its_words_in_both_languages() {
+    use hbs_schema::language::{Language, LocalizedText, RawSource};
+    let mut found = finding();
+    assert_eq!(found.message, "20 V is above rail.vbat.max (16 V)");
+    assert_eq!(
+        found.message_in(Language::English),
+        "20 V is above rail.vbat.max (16 V)"
+    );
+    assert_eq!(
+        found.message_in(Language::Korean),
+        "rail.vbat.max(16 V)를 넘는 값 20 V"
+    );
+    found.reword(hbs_schema::human_text!("other words", "다른 글"));
+    assert_eq!(
+        [Language::English, Language::Korean].map(|l| found.message_in(l).to_owned()),
+        ["other words", "다른 글"]
+    );
+    assert_eq!(found, finding());
+    let parser = Diagnostic::paired(
+        Severity::Error,
+        Layer::Syntax,
+        DiagnosticKind("toml-syntax"),
+        ByteRange { start: 0, end: 1 },
+        LocalizedText::raw_marked(RawSource::Parser, "invalid key"),
+        DiagnosticData::None,
+    );
+    assert_eq!(
+        [Language::English, Language::Korean].map(|l| parser.message_in(l).to_owned()),
+        ["Parser raw text: invalid key", "해석기 원문: invalid key"]
+    );
 }
 
 #[test]
@@ -207,7 +248,6 @@ fn a_hint_has_its_spelling_and_is_a_severity_of_its_own() {
         assert_ne!(Severity::Hint.as_str(), other.as_str());
     }
     let hint = Diagnostic {
-        translation: None,
         severity: Severity::Hint,
         ..finding()
     };

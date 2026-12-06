@@ -15,7 +15,7 @@ mod decode;
 
 use hbs_files::{InputError, read_input};
 use hbs_schema::human_text;
-use hbs_schema::language::LocalizedText;
+use hbs_schema::language::{LocalizedText, RawSource};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -91,15 +91,21 @@ pub fn apply(bytes: &[u8], session: Session, program: &Path) -> Result<Session, 
 /// (`운영체제 원문`); the English keeps the bytes it had.
 pub fn describe(error: &FaultStartError) -> LocalizedText {
     match error {
-        FaultStartError::Program { detail } => human_text!(
-            "the path of this executable, beside which the fault plan is, is not known: {detail}",
-            "결함 계획이 곁에 있는 이 실행 파일의 경로를 알 수 없음 · 운영체제 원문: {detail}"
+        FaultStartError::Program { detail } => crate::text::raw_after(
+            format!(
+                "the path of this executable, beside which the fault plan is, is not known: {detail}"
+            ),
+            "결함 계획이 곁에 있는 이 실행 파일의 경로를 알 수 없음",
+            RawSource::Os,
+            &detail,
         ),
         FaultStartError::Read(InputError::Read { path, detail }) => {
             let path = path.display();
-            human_text!(
-                "{path}: the fault plan cannot be read: {detail}",
-                "{path}: 결함 계획을 읽을 수 없음 · 운영체제 원문: {detail}"
+            crate::text::raw_after(
+                format!("{path}: the fault plan cannot be read: {detail}"),
+                &format!("{path}: 결함 계획을 읽을 수 없음"),
+                RawSource::Os,
+                &detail,
             )
         }
         // `read_input` sets no limit; the arm says a limit's words should a limited read give

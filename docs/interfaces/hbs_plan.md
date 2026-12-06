@@ -676,7 +676,7 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 
 - 설계 6.9절에 없는 줄이 넷이다. `box`의 `role-undeclared`: `ecu_a`에 역할 `box`가 없다(4.1절의 규칙은 타입이 풀리지 않아도 역할을 따로 본다. 1단계의 결합도 그렇다). `left-held` 셋: 말뭉치의 `main.on`과 `ign.close`를 놓는 줄이 없다(위 규칙). 10행의 `main.set`은 단위가 없어 노드가 없지만 앞선 설정으로 센다(4.13.7절의 2): 11행에 `energize-unset`은 없다.
 - 14행의 줄(탭)은 스크립트의 `tab-in-line`만 받는다. 결합할 것이 남으면 `main.set voltage=12V limit=2A`이고 진단이 없다.
-- `boot.messages`는 설계 6.9절의 아홉 줄을 `hbs check`가 쓰는 꼴(`hbs_cli.md` 7.3절)로 담는다. 모두 `boot.hbt`의 줄이다(D-27 앞에는 `cycle.hbt`의 `dut-value-missing`을 더해 열 줄이었다). 첫 줄 `hbs-messages 1`, 그다음 줄마다 `<파일 이름>:<줄>:<칸> <심각도>[<종류>] <메시지>`(풀리지 않음은 `unresolved`만), 사이는 공백 하나, LF. 차례는 파일 안 위치의 차례다. 위치는 말뭉치 파일의 것이다(OD-25 (a)). 메시지는 6.9절의 글이고, 두 줄로 쓴 것은 공백 하나로 잇는다. `(빠른 수정)`도 글의 일부다.
+- `boot.messages`는 설계 6.9절의 아홉 줄을 `hbs check`가 쓰는 꼴(`hbs_cli.md` 7.3절)로 담는다. 모두 `boot.hbt`의 줄이다(D-27 앞에는 `cycle.hbt`의 `dut-value-missing`을 더해 열 줄이었다). 첫 줄 `hbs-messages 2`(계약 변경 UXR-L3가 1에서 올렸다. 아래 「UXR-L3」), 그다음 줄마다 `<파일 이름>:<줄>:<칸> <심각도>[<종류>] <메시지>`(풀리지 않음은 `unresolved`만), 사이는 공백 하나, LF. 차례는 파일 안 위치의 차례다. 위치는 말뭉치 파일의 것이다(OD-25 (a)). 메시지는 6.9절의 글이고, 두 줄로 쓴 것은 공백 하나로 잇는다. `(빠른 수정)`도 글의 일부다.
 - 위치와 글이 6.9절의 목록 그대로다. 6.9절의 목록이 처음에는 다른 위치를 적었고, 단계 끝 문서 손질(꾸러미 S2-D3)이 그것을 말뭉치에 맞췄다(OD-25 (a)).
 - 아홉 줄 가운데 셋(`tab-in-line`, `window-not-attached`, `orphan-indent`)은 `hbs_script`의 진단이다. 그 메시지도 이 파일이 고정한다(`hbs_script.md` 20절). `window-not-attached`의 글은 윗줄의 머리(`ign.close`)를 넣는다(15절의 95).
 
@@ -1063,7 +1063,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 | 종류 | 글 | 낱말이 온 곳 |
 |---|---|---|
-| `always-on-event` | ``` `<원천>`은 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다. ``` (`<원천>`은 쓴 그대로, 예: `uart.line`. 줄의 글을 얻지 못하는 자리에서는 앞 문장 없이 끝의 마침표도 없는 종류의 글) | 앞 문장은 `needs-window`의 꼴(설계 6.9절 "`uart.line`은 사건이다"). "레벨에만 쓴다"는 설계 6.5절의 `wait until`("레벨 조건에만 쓴다")과 이 크레이트의 `wait-until-event`의 글. "구간 내내 참"은 설계 6.6절의 `always C`. "사건은 순간이라 … 판정할 수 없다"는 결정 49절의 1이 이 꾸러미에 준 까닭 |
+| `always-on-event` | ``` `<원천>` 읽기는 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다. ``` (`<원천>`은 쓴 그대로, 예: `uart.line`. 줄의 글을 얻지 못하는 자리에서는 앞 문장 없이 끝의 마침표도 없는 종류의 글) | 앞 문장은 `needs-window`의 꼴(설계 6.9절 "`uart.line` 읽기는 사건이다", 계약 변경 UXR-L3). "레벨에만 쓴다"는 설계 6.5절의 `wait until`("레벨 조건에만 쓴다")과 이 크레이트의 `wait-until-event`의 글. "구간 내내 참"은 설계 6.6절의 `always C`. "사건은 순간이라 … 판정할 수 없다"는 결정 49절의 1이 이 꾸러미에 준 까닭 |
 
 - **이 크레이트 밖**(본문 2. 꾸러미 S2-C 결정 49절 뒤의 S2-N9c 문단이 범위를 넓혔다). `hbs_engine`의 시험 `tests/stage_two/streams.rs`의 `a_derived_reading_is_not_run_and_always_on_an_event_is_refused_by_the_planner`(옛 이름 `…_does_not_fit`)는 창 안 `always uart.line contains "OK"`에 계획기의 거부를 기대한다: `uart.line`의 범위에 선 `always-on-event` 하나이고 계획은 실행할 수 없다. 같은 시험의 파생 읽기 넷은 그대로다. 엔진의 맞춤(E9의 `ContextMismatch`, `hbs_engine.md` 3절의 4번)은 그대로 엔진의 방어로 남는다: `build`를 거친 계획은 그 꼴을 들지 않는다. `hbs_engine.md`의 16.27절의 16, 16.28절의 요청 2, 16.33절의 3과 그 시험 줄과 요청 1을 이 거부에 맞췄다.
 - **완성**(본문 2). 창 안 `always`와 `watch always`의 조건에서 `complete`는 레벨 읽기만 낸다(8절의 "조건의 읽기", 15절의 102). 표에 `levels_in_an_always_of_a_window`를 더했다. `completion_table`의 `an_always_in_a_window_offers_the_levels_only`가 그 경우를 선언과 대 보고, `binding::completion`의 `a_condition_offers_the_readings_its_line_may_read`가 조건의 줄마다(창 안의 `expect`, `never`, `let`, `always`, 테스트의 `watch never`, `watch always`, `expect`, `wait until`) 낸 읽기를 본다.
@@ -2041,3 +2041,14 @@ P3-C1 뒤의 단계(결합이 세션의 꼴을 묶지 않던 때)는 끝났다. 
   - `plan-refused.hbt`의 5번 줄 `start bus.log as log`는 36번 줄 `stop log`까지 34번 줄의 `wait 20 min`을 지나므로 `capture-lines-exceeded`가 하나 더 선다(`5:20`). `plan-refused.diag`에는 `big`의 것만 있다.
   - `session.hbt`의 그룹 `unlock_with`는 역할 인자 없이 `bus`를 부른다. 설계 6.8(그룹이 건드리는 역할은 전부 역할 인자다)대로 `role-unknown`(7번 줄)과 그 `call`의 `call-has-errors`(53번 줄)가 선다.
   - `session.hbt`의 `update hb` 아래 `within 1 s full`의 `always`는 지연이 없는 창(닻 `Action`)이라 `window-from-send` 경고(23번 줄)가 선다.
+
+## UXR-L3 · 값 뒤의 조사, 지적의 두 언어, 영향의 대상 (계약 변경 UXR-L3, ADR 0070)
+
+[ADR 0070](../adr/0070-ui-review-owner-answers-and-language-rule.md) B.3과 B.8, [`ux.md`](../spec/ux.md) 13.1절과 13.3절의 이 크레이트 몫이다.
+
+- **기준 파일의 글(4.13.3절).** `fixtures/s2/errors/boot.messages`의 판이 2다. 값(쓴 이름, 수) 바로 뒤의 받침에 따라 바뀌는 조사를 뺐다: 값 뒤에 낱말을 두거나(`` `acme.chamber` 타입을 ``, `` `limit` 인자는 ``, `` `uart.line` 읽기는 ``, `` `main.current` 읽기는 ``, `` `Ms` 단위는 ``, `` `ms` 기호를 ``), 받침과 무관한 꼴로 썼다(`` `2A`처럼 써라 ``, `` `expect … for 200 ms` 또는 `always`를 ``). 설계 6.9절이 같은 글이다. 같은 틀을 쓰는 이 크레이트의 글도 같이 바뀌었다: `always-on-event`(`` `<원천>` 읽기는 사건이다 ``), `unit-unknown`의 다른 경우(`` `{단위}` 단위는 없다. ``, 한 단위만 맞으면 `` {이름} 단위라면 `{기호}` 기호를 써라. ``, 전에는 이름 뒤의 조사를 받침으로 골랐다), `unit-missing`의 기본 단위(`` `5s`처럼 써라 ``), `dut-profile-unreadable`(``DUT 프로필 `<프로필>` 파일을 읽지 못했다: <이유>. 이 테스트는 이 줄의 다른 프로필로 돈다.``). 영어 글은 그대로다(`fixtures/s7/diagnostics/boot.en.messages`).
+- **지적은 두 언어다(`hbs_schema.md`의 「UXR-L3」).** 결합의 지적은 `Diagnostic::paired`로만 짓고 글을 바꿀 때는 `Diagnostic::reword`를 쓴다. `message`가 영어, `translation`이 한국어다. 전에는 `kind.rs`의 `finding`, `report_with`, `report_message`, `reword`와 기술 파일 검사(`descriptor/check.rs`, `descriptor/rsp.rs`)가 필드를 직접 썼고, 결합의 지적은 `message`에 한국어, `translation`에 영어를 두었다. 같음은 글을 견주지 않으므로 기준 계획은 그대로다. `fixtures`의 손 지적(`fixtures/parts.rs`, `checks.rs`)도 `paired`로 짓는다.
+- **들여올 파일을 읽지 못함.** `import-unreadable` 등의 읽기 세부는 선언의 표지 뒤에 선다(`RawSource::Unnamed`: `원문: <세부>` / `Raw text: <detail>`). 시스템의 글인지 닫힘의 한도 글인지 이 크레이트가 가리지 못해 이름 없는 표지다.
+- **자리표시.** 기술 파일 템플릿의 선언되지 않은 자리표시의 글은 `선언되지 않은 자리표시 {}`다(용어집 7.2절. 전에는 `자리표시자`).
+- **영향의 대상.** `Impact.subject`는 `LocalizedText`다(전에는 `String`). 열쇠와 범위의 이름은 스크립트가 쓴 그대로라 `LocalizedText::raw`이고, 길이를 모르는 기다림은 `{열쇠} (unknown duration)` / `{열쇠}(시간 모름)`이다. 검토의 위험 메모(`hbs_assist`)가 두 언어를 읽는다.
+- 시험: `tests/checks/`의 `the_corpus_findings_say_the_words_of_boot_messages`와 `boot_messages_are_the_ten_lines_of_design_6_9_at_the_findings_of_the_corpus`(판 2), `src/message.rs`의 단위 시험, `tests/impact/`(두 언어의 대상), `tests/scenarios/binding/` 의 글 시험. 값 뒤 조사의 원천 시험은 `hbs_cli`의 `tests/language_sources/`이고 그 손 목록 `PINNED`를 지웠다.

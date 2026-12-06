@@ -73,15 +73,22 @@ fn unavailable(lang: hbs_ui::UiLanguage, reason: &str, detail: Option<&str>) -> 
     }
 }
 
-/// The note of a root or a file that could not be read: `쓸 수 없음(읽지 못함: <the system's
-/// text>)`, or `쓸 수 없음(읽지 못함)` when the system gave no text. The text is shown, never
-/// read for meaning (`hbs_workspace.md` 2).
+/// The note of a root or a file that could not be read: `쓸 수 없음(읽지 못함: 운영체제 원문:
+/// <the system's text>)` (the system's text after its raw marker, `ux.md` 13.1, package UXR-L3;
+/// `시스템의 글 없음` for a failure no system gave, judgment J85), or `쓸 수 없음(읽지 못함)`
+/// when the failure has no text. The text is shown, never read for meaning (`hbs_workspace.md`
+/// 2).
 pub fn failure_note(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> SharedString {
-    let text = failure.message.trim();
+    let model = match lang {
+        hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
+    };
+    let text = (!failure.message.trim().is_empty())
+        .then(|| hbs_workspace::document_words::system_text_in(model, failure));
     unavailable(
         lang,
         lang.label("Could not read", EXPLORER_UNREADABLE),
-        (!text.is_empty()).then_some(text),
+        text.as_deref(),
     )
 }
 

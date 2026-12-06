@@ -288,11 +288,12 @@ pub fn extra_messages(group: &hbs_agent::conversation::ExtraGroup) -> Vec<HostMe
             EntryKind::Link => Caption::new("Link", "링크"),
             EntryKind::Other => Caption::new("Other entry", "기타 항목"),
         };
-        let mut raw = group.path.display().to_string();
-        if let Some(bytes) = entry.size {
-            raw.push_str(&format!(" · {bytes} B"));
-        }
-        messages.push(HostMessage::detail(label, &raw));
+        let path = group.path.display().to_string();
+        let size = entry.size;
+        messages.push(HostMessage::detail_in(label, |lang| match size {
+            Some(bytes) => format!("{path} · {}", hbs_schema::byte_size(lang, bytes)),
+            None => path.clone(),
+        }));
     }
     messages.extend(group.errors.iter().map(workspace_error));
     messages.extend(group.preparation_failure.iter().map(resync_error));
@@ -303,22 +304,13 @@ pub fn collected_proposal(
 ) -> Result<Option<crate::Proposal>, crate::proposal::ReviewRefusal> {
     use crate::proposal::ReviewRefusal;
     let (label, raw) = match document {
-        DocumentResult::InvalidUtf8 { size, excerpt } => (
-            Caption::new("Invalid UTF-8", "UTF-8 오류"),
-            format!(
-                "{size} B · {}",
-                excerpt
-                    .iter()
-                    .map(|b| format!("{b:02X}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            ),
-        ),
+        DocumentResult::InvalidUtf8 { size, excerpt } => {
+            return Err(ReviewRefusal::CopyNotUtf8 { size, excerpt });
+        }
         DocumentResult::Missing => (Caption::new("Copy missing", "사본 없음"), String::new()),
-        DocumentResult::TooLarge { size, limit } => (
-            Caption::new("Copy exceeds size limit", "사본 크기가 한도를 넘음"),
-            format!("{size} B / {limit} B"),
-        ),
+        DocumentResult::TooLarge { size, limit } => {
+            return Err(ReviewRefusal::CopyTooLarge { size, limit });
+        }
         // Its words may hold a fixed word of each language (`시스템의 글 없음`): the refusal
         // keeps the error, and its words are made in the language they are shown in.
         DocumentResult::Unreadable(e) => return Err(ReviewRefusal::Workspace(Box::new(e))),
@@ -677,7 +669,7 @@ mod display_tests {
             (
                 crate::Language::English,
                 [
-                    "File · example.txt · 0 B",
+                    "File · example.txt · 0 bytes",
                     "Linked file or directory · example.txt",
                     "Attachment changed · example.txt",
                 ],
@@ -685,7 +677,7 @@ mod display_tests {
             (
                 crate::Language::Korean,
                 [
-                    "파일 · example.txt · 0 B",
+                    "파일 · example.txt · 0바이트",
                     "링크된 파일 또는 폴더 · example.txt",
                     "첨부가 바뀜 · example.txt",
                 ],
@@ -704,11 +696,11 @@ mod display_tests {
         let shown = crate::refusal_message(&bad);
         assert_eq!(
             shown.text(crate::Language::English),
-            "Invalid UTF-8 · 3 B · FF 00"
+            "Invalid UTF-8 · 3 bytes · FF 00"
         );
         assert_eq!(
             shown.text(crate::Language::Korean),
-            "UTF-8 오류 · 3 B · FF 00"
+            "UTF-8 오류 · 3바이트 · FF 00"
         );
         let key = crate::proposal::ReviewRefusal::ProtectedKey(vec!["DUT".into(), "사용자".into()]);
         let shown = crate::refusal_message(&key).with_source("EXAMPLE");
@@ -728,6 +720,51 @@ mod display_tests {
     /// and in an unreadable copy's review row alike. Catches the error's own English (`entity
     /// not found`, an app's words) said where the system's text belongs, and the fixed word in
     /// one language only.
+    /// Package UXR-L3 (`ux.md` 13.2): a size is its bytes in each language's form, `1 byte` at
+    /// one, in the review row of a copy that is not UTF-8 or over the limit and in the left
+    /// entries of a workspace. Catches a bare `{n} B` back, `1 bytes`, and one language's form
+    /// in both.
+    #[test]
+    fn sizes_are_said_in_the_words_of_each_language() {
+        use crate::Language::{English, Korean};
+        let said = |document| {
+            let row = crate::refusal_message(&collected_proposal(document).unwrap_err());
+            [English, Korean].map(|lang| row.text(lang).to_owned())
+        };
+        assert_eq!(
+            said(DocumentResult::TooLarge { size: 1, limit: 2 }),
+            [
+                "Copy exceeds size limit · 1 byte · limit 2 bytes",
+                "사본 크기가 한도를 넘음 · 1바이트 · 한도 2바이트",
+            ]
+        );
+        assert_eq!(
+            said(DocumentResult::InvalidUtf8 {
+                size: 3,
+                excerpt: vec![0xff, 0x01],
+            }),
+            [
+                "Invalid UTF-8 · 3 bytes · FF 01",
+                "UTF-8 오류 · 3바이트 · FF 01"
+            ]
+        );
+        let group = hbs_agent::conversation::ExtraGroup {
+            path: PathBuf::from("left.txt"),
+            entries: vec![hbs_agent::ExtraEntry {
+                relative_path: PathBuf::from("left.txt"),
+                kind: hbs_agent::EntryKind::File,
+                size: Some(1),
+            }],
+            errors: Vec::new(),
+            preparation_failure: None,
+        };
+        let left = extra_messages(&group);
+        assert_eq!(
+            [English, Korean].map(|lang| left[0].text(lang).to_owned()),
+            ["File · left.txt · 1 byte", "파일 · left.txt · 1바이트"]
+        );
+    }
+
     #[test]
     fn a_workspace_failure_says_the_systems_text_or_no_system_text() {
         let path = PathBuf::from("example.txt");
@@ -749,8 +786,8 @@ mod display_tests {
         assert_eq!(
             words(&io(std::io::Error::from_raw_os_error(5))),
             [
-                format!("Workspace I/O error · example.txt · {system}"),
-                format!("작업 폴더 입출력 오류 · example.txt · {system}"),
+                format!("Workspace I/O error · example.txt · OS raw text: {system}"),
+                format!("작업 폴더 입출력 오류 · example.txt · 운영체제 원문: {system}"),
             ]
         );
         let rust = std::io::Error::from(std::io::ErrorKind::NotFound);

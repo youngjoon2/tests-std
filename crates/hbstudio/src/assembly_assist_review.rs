@@ -1471,9 +1471,11 @@ mod new_file_target {
             [
                 format!(
                     "Unavailable (analysis unavailable) · Could not check the path tests/a.hbt: \
-                     {system}"
+                     OS raw text: {system}"
                 ),
-                format!("쓸 수 없음(검사할 수 없음) · 경로를 확인하지 못함 tests/a.hbt: {system}"),
+                format!(
+                    "쓸 수 없음(검사할 수 없음) · 경로를 확인하지 못함 tests/a.hbt: 운영체제 원문: {system}"
+                ),
             ]
         );
         for word in &words {

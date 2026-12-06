@@ -2387,3 +2387,13 @@ CSV 초안 가져오기(ADR 0056)의 앱 몫이다. 변환 자체는 `hbs_plan::
 - **진단.** 이 크레이트가 짓는 지적(`dut-profile-unknown`, `profile-chain-unresolved`, 텍스트 층의 `toml-syntax`)은 `Diagnostic::paired`로 짓는다(앞에는 구조체 리터럴로 한국어를 `message`에, 영어를 `translation`에 두었다). `message_in`의 글은 같다. `message` 필드를 바로 읽으면 이제 영어다.
 - **원문 표지.** 표지는 `hbs_schema::language::RawSource`에서 읽는다. 텍스트 층의 TOML 해석기 글은 `해석기 원문` / `Parser raw text` 뒤다. 실행 입력의 import 읽기 실패(`ImportTarget::Unreadable`)의 세부는 시스템의 글이거나 읽는 쪽과 닫힘이 한 언어로 쓴 한도의 글이다. 타입이 어느 쪽인지 말하지 않아 낸 쪽을 이름 붙이지 않은 표지 `원문: {detail}` / `Raw text: {detail}` 뒤에 그대로 싣는다.
 - **시험.** `tests/analysis/text.rs`가 텍스트 층 지적의 두 언어 표지를 본다. `tests/derived/fu_lim.rs`, `tests/adopt/mod.rs`가 새 영어 표지 `OS raw text`를 본다.
+
+## 꾸러미 UXR-L3: 시스템의 글의 운영체제 표지
+
+[`ux.md`](../spec/ux.md) 1절의 「시스템의 글은 원문이다」와 13.1절의 이 크레이트 몫이다(판정 UXR-W의 「UXR-L2」 2).
+
+- **`document_words::system_text_in(lang, failure)`.** 제품의 글 안에 서는 시스템의 글이다: 운영체제의 오류 코드와 글이 있으면 `운영체제 원문: {앞뒤 공백을 지운 글}` / `OS raw text: {text}`(표지는 `hbs_schema::language::RawSource::Os`의 선언), 그 밖은 `io_text_in`과 같다(`시스템 오류 {code}`, `시스템의 글 없음`. 제품의 낱말이라 표지가 없다).
+- **`SystemWords`와 `…_with`.** `pub type SystemWords = fn(Language, &IoFailure) -> String`. 짜인 원인의 함수가 시스템의 글을 무엇으로 말할지 받는다: `open_error_text_with`, `save_cause_text_with(lang, error, show, system)`, `step_cause_text_with(lang, step, failure, leftover, show, system)`, `create_failed_cause_with`. `save_cause_system_text_in(lang, error)`은 `save_cause_text_with(…, system_text_in)`이다.
+- **표지 없는 꼴.** `io_text_in`, `open_error_text_in`, `save_cause_text_in`, `save_cause_text_with_paths`, `step_cause_text_in`, `step_cause_text_with_paths`, `create_failed_cause_in`은 그대로이고 `io_text_in`을 준 `…_with`다. 이 꾸러미의 범위 밖인 뷰(`hbs_view_bench` `editor.rs`, `hbs_view_dut` `lib.rs`, `hbs_view_problems` `project_labels.rs`, `hbs_view_run` `breakpoints.rs`·`launch.rs`·`settings.rs`, `hbs_view_settings` `text.rs`)와 그 시험이 표지 없는 글에 묶여 있어서다. 이 크레이트의 `analysis.rs`(층 이유 뒤의 프로젝트 파일 고장)도 표지 없는 꼴로 남았다: `hbs_view_problems`와 `hbs_view_source`의 시험이 그 글을 견준다. 그 뷰를 고치는 꾸러미가 `…_with(…, system_text_in)`으로 옮기고 이 꼴을 지운다. 그때까지 `hbs_cli`의 `tests/language_sources/`의 `the_systems_text_is_bare_only_in_the_listed_views`가 그 자리를 손 목록과 견준다(늘면 실패).
+- **이 크레이트가 짓는 글.** 표지 붙은 꼴로 바꿨다: 예제 만들기(`example.rs`), 만든 파일(`made.rs`), 새 프로젝트 자리(`new_project/place.rs`), 실행 묶음(`suite.rs`), 벤치 로컬 층 저장(`bench_local.rs`), 시나리오 파일 쓰기(`scenario_file.rs`), 설정 항목 쓰기(`setup_write.rs`).
+- 시험: `src/document_words.rs`의 `the_systems_text_is_marked_inside_a_product_text`(두 언어의 표지, 제품 낱말에는 표지 없음, 짜인 원인의 `…_with`와 옛 이름).

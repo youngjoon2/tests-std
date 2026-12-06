@@ -9,7 +9,7 @@ use hbs_driver_gdb::{
     session::{Error, Stopped},
 };
 use hbs_files::{ImageError, ImageFormat};
-use hbs_schema::language::LocalizedText;
+use hbs_schema::language::{LocalizedText, RawSource};
 use hbs_transport::{TransportError, TransportErrorKind};
 use hbs_wire::device::ErrorKind;
 
@@ -86,12 +86,17 @@ impl Fault {
                 error
                     .detail
                     .as_ref()
-                    .map(|detail| format!(" · 엔진 원문: {detail}"))
+                    .map(|detail| format!(" · {}", korean_raw(RawSource::Engine, detail)))
                     .unwrap_or_default()
             ),
         };
         kept_debug(format!("{:?}", self.clone().wire()), korean)
     }
+}
+/// `text` after the raw marker of `source` in Korean (`ux.md` 13.1), the marker read from its
+/// declaration: for a Korean half whose English half keeps the bytes records hold.
+fn korean_raw(source: RawSource, text: &str) -> String {
+    source.marked_in(hbs_schema::language::Language::Korean, text)
 }
 /// The boundary for a text the wire carries alone (a log line, a safety reason, the refused
 /// `initialize`): its English half.
@@ -180,7 +185,7 @@ pub fn transport_korean(error: &TransportError) -> String {
         text.push_str(" · 머리를 보냄");
     }
     if let Some(raw) = raw {
-        text.push_str(&format!(" · 원문: {raw}"));
+        text.push_str(&format!(" · {}", korean_raw(RawSource::Unnamed, raw)));
     }
     text
 }
@@ -221,7 +226,10 @@ pub fn image_korean(error: &ImageError) -> String {
 pub fn clock_korean(error: &AdapterError) -> String {
     match error {
         AdapterError::Clock { detail, .. } => {
-            format!("어댑터 시계를 읽지 못함 · 운영체제 원문: {detail}")
+            format!(
+                "어댑터 시계를 읽지 못함 · {}",
+                korean_raw(RawSource::Os, detail)
+            )
         }
         _ => "어댑터 시계를 읽지 못함".into(),
     }

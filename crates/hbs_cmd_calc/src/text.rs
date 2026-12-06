@@ -10,11 +10,30 @@
 //! records may hold; the Korean says the same in words (`ux.md` 13.2).
 
 use hbs_rpc::{EndReason, Id};
-use hbs_schema::language::{Language, LocalizedText};
+use hbs_schema::language::{Language, LocalizedText, RawSource};
 use hbs_schema::{Dimension, Value};
 use hbs_wire::WireError;
 
 /// The half of a paired text that leaves the process on the wire: a refusal's `detail`. The
+/// A failure whose English half is the text the console has always written and whose Korean
+/// half is `korean` and, after ` · `, `raw` behind the raw marker of `source` read from its
+/// declaration (`ux.md` 13.1, package UXR-L3): the system's message, the parser's or the
+/// engine side's text, outside the product's words.
+pub fn raw_after(
+    english: String,
+    korean: &str,
+    source: RawSource,
+    raw: &dyn std::fmt::Display,
+) -> LocalizedText {
+    LocalizedText {
+        english,
+        korean: format!(
+            "{korean} · {}",
+            source.marked_in(Language::Korean, &raw.to_string())
+        ),
+    }
+}
+
 /// English half, with the bytes it had before the texts were paired.
 pub fn on_wire(text: &LocalizedText) -> String {
     text.english.clone()
@@ -94,7 +113,9 @@ pub fn id_spelling(id: &Id) -> String {
 /// marker.
 pub fn end_reason_korean(reason: &EndReason) -> String {
     match reason {
-        EndReason::Fault(error) => format!("엔진 원문: {error}"),
+        EndReason::Fault(error) => {
+            RawSource::Engine.marked_in(Language::Korean, &error.to_string())
+        }
         EndReason::StdoutClosed => "표준 출력이 닫힘".to_owned(),
         EndReason::OwnerDropped => "연결을 가진 쪽이 사라짐".to_owned(),
         EndReason::InputClosed => "표준 입력이 끝남".to_owned(),

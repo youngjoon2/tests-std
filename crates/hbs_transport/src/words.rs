@@ -183,7 +183,7 @@ fn os_part(code: Option<i32>, text: &str, korean: bool) -> String {
             (true, true) => format!("운영체제 원문: {text}"),
             (true, false) => format!("OS raw text: {text}"),
             (false, true) => format!("원문: {text}"),
-            (false, false) => format!("raw text: {text}"),
+            (false, false) => format!("Raw text: {text}"),
         });
     }
     parts.join(" · ")

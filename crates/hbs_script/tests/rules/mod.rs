@@ -590,7 +590,7 @@ fn a_typed_line_has_one_finding_of_each_kind_that_holds() {
 fn a_window_not_attached_names_the_line_above_it() {
     let sentence = |above: &str| {
         format!(
-            "이 `within`은 윗줄 `{above}`가 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `{above}`에서 세려면 한 단계 들여 써라. (빠른 수정)"
+            "이 `within`은 윗줄(`{above}`)이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `{above}`에서 세려면 한 단계 들여 써라. (빠른 수정)"
         )
     };
     for (line, above) in [
@@ -607,7 +607,11 @@ fn a_window_not_attached_names_the_line_above_it() {
             [(3, "window-not-attached", "within 1 s")],
             "{line}"
         );
-        assert_eq!(script.diagnostics[0].message, sentence(above), "{line}");
+        assert_eq!(
+            script.diagnostics[0].message_in(hbs_schema::language::Language::Korean),
+            sentence(above),
+            "{line}"
+        );
     }
 }
 
@@ -1564,19 +1568,17 @@ fn an_import_path_in_double_quotes_names_its_cause() {
     let [quoted, other] = &script.diagnostics[..] else {
         panic!("{:?}", script.diagnostics);
     };
-    assert!(quoted.message.contains("작은따옴표"), "{}", quoted.message);
-    let english = quoted
-        .translation
-        .as_ref()
-        .map(|(_, text)| text.to_string());
+    use hbs_schema::language::Language::{English, Korean};
+    let korean = quoted.message_in(Korean);
+    assert!(korean.contains("작은따옴표"), "{korean}");
+    let english = quoted.message_in(English);
+    assert!(english.contains("single quotes"), "{english}");
+    assert_ne!(korean, other.message_in(Korean));
     assert!(
-        english
-            .as_deref()
-            .is_some_and(|text| text.contains("single quotes")),
-        "{english:?}"
+        !other.message_in(Korean).contains("작은따옴표"),
+        "{}",
+        other.message_in(Korean)
     );
-    assert_ne!(quoted.message, other.message);
-    assert!(!other.message.contains("작은따옴표"), "{}", other.message);
 }
 
 #[test]

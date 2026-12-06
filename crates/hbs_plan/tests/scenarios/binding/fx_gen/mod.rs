@@ -31,10 +31,8 @@ fn findings(
                 _ => None,
             };
             let english = diagnostic
-                .translation
-                .as_ref()
-                .map(|(_, text)| text.to_string())
-                .unwrap_or_default();
+                .message_in(hbs_schema::language::Language::English)
+                .to_owned();
             (
                 line_of(&file.document, diagnostic.range),
                 diagnostic.kind.0.to_owned(),

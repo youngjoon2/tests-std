@@ -6,7 +6,8 @@ use crate::{
     load::Loaded,
 };
 use hbs_adapter::{AdapterError, DeviceError, DriverOutput, OutputSender};
-use hbs_schema::{Name, Value, human_text, language::LocalizedText};
+use hbs_schema::language::{Language, LocalizedText, RawSource};
+use hbs_schema::{Name, Value, human_text};
 use hbs_transport::{Channel, TransportError, TransportErrorKind, memory::MemoryChannel};
 use hbs_wire::device::{self, ErrorKind, Outcome};
 use std::{
@@ -55,9 +56,10 @@ impl From<DeviceError> for Fault {
     fn from(error: DeviceError) -> Self {
         Fault {
             kind: error.kind,
-            detail: error
-                .detail
-                .map(|detail| human_text!("{detail}", "엔진 원문: {detail}")),
+            detail: error.detail.map(|detail| LocalizedText {
+                korean: korean_raw(RawSource::Engine, &detail),
+                english: detail,
+            }),
             received: error.received,
         }
     }
@@ -101,24 +103,45 @@ impl Fault {
 pub fn adapter_words(error: &AdapterError) -> LocalizedText {
     let korean = match error {
         AdapterError::Clock { code, detail } => match code {
-            Some(code) => format!("어댑터 시계 실패: 코드 {code} · 운영체제 원문: {detail}"),
-            None => format!("어댑터 시계 실패 · 엔진 원문: {detail}"),
+            Some(code) => format!(
+                "어댑터 시계 실패: 코드 {code} · {}",
+                korean_raw(RawSource::Os, detail)
+            ),
+            None => format!(
+                "어댑터 시계 실패 · {}",
+                korean_raw(RawSource::Engine, detail)
+            ),
         },
         AdapterError::InvalidLimits => "어댑터 한도가 맞지 않음".to_owned(),
         AdapterError::Protocol { detail } => {
-            format!("어댑터 프로토콜 실패 · 엔진 원문: {detail}")
+            format!(
+                "어댑터 프로토콜 실패 · {}",
+                korean_raw(RawSource::Engine, detail)
+            )
         }
-        AdapterError::Io { detail } => format!("어댑터 입출력 실패 · 엔진 원문: {detail}"),
+        AdapterError::Io { detail } => format!(
+            "어댑터 입출력 실패 · {}",
+            korean_raw(RawSource::Engine, detail)
+        ),
         AdapterError::Device(device) => format!(
-            "어댑터의 장비 오류 `{}` · 엔진 원문: {}",
+            "어댑터의 장비 오류 `{}` · {}",
             device.kind.as_str(),
-            device.detail.as_deref().unwrap_or_default()
+            korean_raw(
+                RawSource::Engine,
+                device.detail.as_deref().unwrap_or_default()
+            )
         ),
     };
     LocalizedText {
         english: format!("{error:?}"),
         korean,
     }
+}
+
+/// `text` after the raw marker of `source` in Korean (`ux.md` 13.1): the marker read from its
+/// declaration, for a Korean half whose English half keeps the bytes records hold.
+pub(crate) fn korean_raw(source: RawSource, text: &str) -> String {
+    source.marked_in(Language::Korean, text)
 }
 
 /// A value the wire codec refused: the English half keeps the `Debug` form records hold.
@@ -484,10 +507,13 @@ pub fn start(
         .map_err(|e| {
             error(
                 ErrorKind::Io,
-                human_text!(
-                    "device worker: {e}",
-                    "장비 작업 스레드를 띄우지 못함 · 운영체제 원문: {e}"
-                ),
+                LocalizedText {
+                    english: format!("device worker: {e}"),
+                    korean: format!(
+                        "장비 작업 스레드를 띄우지 못함 · {}",
+                        korean_raw(RawSource::Os, &e.to_string())
+                    ),
+                },
             )
         })?;
     Ok((handle, lines))

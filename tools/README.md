@@ -487,7 +487,8 @@ executable (the app folder does not hold it), and excepted from the API rule `sp
   `exempt` lists none (`hbs_rpc`, the last pre-pivot exception, has one target `tests\hbs_rpc.rs`
   since FU-TOOL).
 - `api`: the forbidden-API rules (next section). A rule may carry `testsFolder`: `scan` (as without
-  it) or `skip`, which leaves each crate's `tests\` folder out of that rule (only `invoke-path`);
+  it) or `skip`, which leaves each crate's `tests\` folder out of that rule (`invoke-path` and
+  `one-text-doors`);
   any other value fails `layers`.
 - `testBins.map`: `{ "crate": ["package with the bin or example"] }` for core-mode test runs; core
   mode builds the bins and examples of the listed packages (section "Gate stages").
@@ -635,6 +636,19 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   manifest, not its external ones). The manifests are protected paths, and `hbs_files`'s test
   `no_other_manifest_declares_a_decompression_crate` reads every crate's `Cargo.toml` and the
   workspace table for a decompression crate under any key.
+- **one-text-doors** (every crate except `hbs_schema` and `hbs_link`; each crate's `tests\` folder is
+  not read; ADR 0070 B.3, `docs\spec\ux.md` 13.1, `docs\interfaces\hbs_schema.md` "UXR-C1", package
+  UXR-L3): the one door that gives one text to both languages is `LocalizedText::raw`, for text
+  from outside the product. Forbidden: the doors that go away,
+  `hbs_schema::language::LocalizedText::same` and `hbs_schema::language::LocalizedText::from` (a
+  named `From`); a path through an alias of the type (`use ... LocalizedText as Words;
+  Words::same`) is resolved. Excepted: `hbs_schema`, which defines them, and `hbs_link`, the named
+  limit whose prose the language package after stage 3's engine packages pairs; that package then
+  deletes the doors and the exception. Not seen: an implicit `.into()` or `From::from` whose target
+  type is `LocalizedText` (the type is not in the text); `hbs_cli`'s test
+  `tests\language_sources\` counts the doors in product code. The `tests\` folders are left out
+  because a test may build a hand-made text either way; the `#[cfg(test)]` items of `src` are read.
+  Self-test case `api-one-text-doors`.
 - **Clippy, spawn** (type-resolved, every crate except `@spawn`): the root `clippy.toml` has a
   `# BEGIN spawn-ban` ... `# END spawn-ban` block with `disallowed-methods`
   (`std::process::Command::{new, spawn, output, status}`) and `disallowed-types`
@@ -653,9 +667,9 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   second line: a route that the scan misses still meets a type-resolved ban on the item itself.
 - **Tests are not exempt** from the API rules. The design gives no exemption: time-dependent cases are
   tested with an injected clock in the pure core (design 12), and process-level tests run under the
-  bounded supervisor of `hbs_testkit`, which takes a program and arguments, not a `Command`. The one
-  rule that leaves the `tests\` folders out is `invoke-path` (`testsFolder` `skip`, policy decision
-  38).
+  bounded supervisor of `hbs_testkit`, which takes a program and arguments, not a `Command`. The rules
+  that leave the `tests\` folders out are `invoke-path` (`testsFolder` `skip`, policy decision
+  38) and `one-text-doors` (package UXR-L3).
 
 What the scan still cannot see (each is backed as stated): a forbidden item reached through a type it
 cannot name, for example a `File` obtained elsewhere and written with `std::io::Write` (knowledge rule;

@@ -203,7 +203,7 @@ fn check_shows_the_corpus_findings_in_the_words_of_boot_messages() {
     }
     let layout = Layout::new();
     let corpus = layout.root.join(CORPUS);
-    let Some(messages) = BOOT_MESSAGES.strip_prefix("hbs-messages 1\n") else {
+    let Some(messages) = BOOT_MESSAGES.strip_prefix("hbs-messages 2\n") else {
         panic!("boot.messages has no version line");
     };
     let messages: Vec<&str> = messages.lines().collect();

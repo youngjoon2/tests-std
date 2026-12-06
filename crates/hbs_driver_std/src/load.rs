@@ -11,7 +11,7 @@ use hbs_catalog::{
 use hbs_files::{FoundPack, InputClass, InputError, InputFile};
 use hbs_schema::{
     Digest, UnitTable, human_text,
-    language::{Language, LocalizedText, Phrase},
+    language::{Language, LocalizedText, Phrase, RawSource},
 };
 use std::{
     ffi::OsString,
@@ -93,11 +93,12 @@ fn no_links(root: &Path, relative: &str) -> Result<PathBuf, LocalizedText> {
         if !part.is_empty() {
             path.push(part);
         }
-        let metadata = std::fs::symlink_metadata(&path).map_err(|e| {
-            human_text!(
-                "pack metadata: {e}",
-                "팩 경로의 메타데이터를 읽지 못함 · 운영체제 원문: {e}"
-            )
+        let metadata = std::fs::symlink_metadata(&path).map_err(|e| LocalizedText {
+            english: format!("pack metadata: {e}"),
+            korean: format!(
+                "팩 경로의 메타데이터를 읽지 못함 · {}",
+                crate::io::korean_raw(RawSource::Os, &e.to_string())
+            ),
         })?;
         if metadata.file_type().is_symlink() {
             return Err(human_text!(
@@ -139,8 +140,9 @@ fn place(start: usize, end: usize) -> String {
 fn syntax(file: &str, at: Option<(usize, usize)>, detail: &str) -> LocalizedText {
     let at = at.map(|(start, end)| place(start, end)).unwrap_or_default();
     human_text!(
-        "{file}: TOML syntax{at} · Parser raw text: {detail}",
-        "{file}: TOML 문법 오류{at} · 해석기 원문: {detail}"
+        |lang| "{file}: TOML syntax{at} · {}",
+        "{file}: TOML 문법 오류{at} · {}",
+        RawSource::Parser.marked_in(lang, detail)
     )
 }
 
@@ -182,9 +184,13 @@ fn unlisted(problems: &[PartProblem]) -> LocalizedText {
             PartProblem::Missing { file } => human_text!("{file}: missing", "{file}: 없음"),
             // The detail is the system's message, or the words of an exceeded input limit
             // that `hbs_files` gives this reader in English only.
-            PartProblem::Unreadable { file, detail } => {
-                human_text!("{file}: {detail}", "{file}: 읽지 못함 · 원문: {detail}")
-            }
+            PartProblem::Unreadable { file, detail } => LocalizedText {
+                english: format!("{file}: {detail}"),
+                korean: format!(
+                    "{file}: 읽지 못함 · {}",
+                    crate::io::korean_raw(RawSource::Unnamed, detail)
+                ),
+            },
             PartProblem::Linked { file } => human_text!(
                 "{file}: a link, not followed",
                 "{file}: 링크라서 따라가지 않음"

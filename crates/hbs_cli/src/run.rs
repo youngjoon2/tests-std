@@ -1396,12 +1396,12 @@ mod tests {
         let document = TextDocument::parse(b"uses supply main\nmain.set voltage=20V\n").unwrap();
         let input = Digest::new(&format!("sha256:{}", "c".repeat(64))).unwrap();
         let finding = |data: DiagnosticData| {
-            Diagnostic::raw(
+            Diagnostic::paired(
                 Severity::Error,
                 Layer::Binding,
                 DiagnosticKind("limit-exceeded"),
                 ByteRange { start: 34, end: 37 },
-                "the message".to_owned(),
+                hbs_schema::language::LocalizedText::raw("the message".to_owned()),
                 data,
             )
         };

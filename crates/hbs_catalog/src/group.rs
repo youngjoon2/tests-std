@@ -68,18 +68,14 @@ pub(crate) enum DefineError {
 impl DefineError {
     /// The finding of a `Value` as a diagnostic of this crate's kind and layer, at its range.
     pub(crate) fn diagnostic(range: ByteRange, fail: Fail) -> Diagnostic {
-        Diagnostic {
-            translation: Some((
-                hbs_schema::language::Language::English,
-                fail.message.english.into(),
-            )),
-            severity: Severity::Error,
-            layer: fail.kind.layer(),
-            kind: DiagnosticKind(fail.kind.as_str()),
+        Diagnostic::paired(
+            Severity::Error,
+            fail.kind.layer(),
+            DiagnosticKind(fail.kind.as_str()),
             range,
-            message: fail.message.korean,
-            data: DiagnosticData::None,
-        }
+            fail.message,
+            DiagnosticData::None,
+        )
     }
 }
 

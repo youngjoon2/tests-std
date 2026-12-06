@@ -142,17 +142,15 @@ impl Findings {
         });
         self.found
             .into_iter()
-            .map(|found| Diagnostic {
-                translation: Some((
-                    hbs_schema::language::Language::English,
-                    found.message.english.into(),
-                )),
-                severity: Severity::Error,
-                layer: found.kind.layer(),
-                kind: DiagnosticKind(found.kind.as_str()),
-                range: found.range,
-                message: found.message.korean,
-                data: DiagnosticData::None,
+            .map(|found| {
+                Diagnostic::paired(
+                    Severity::Error,
+                    found.kind.layer(),
+                    DiagnosticKind(found.kind.as_str()),
+                    found.range,
+                    found.message,
+                    DiagnosticData::None,
+                )
             })
             .collect()
     }

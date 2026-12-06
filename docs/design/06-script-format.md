@@ -317,22 +317,22 @@ group power_up
 ## 6.9 흔한 실수와 메시지
 
 ```
-boot.hbt:6:6    unresolved                 쓸 수 있는 팩 가운데 `acme.chamber`를 주는 것이 없다. 줄은 그대로 두고 실행은 거부한다.
-boot.hbt:10:32  error[unit-missing]        supply.set의 `limit`은 전류인데 `2`에 단위가 없다. `2A`라고 써라. 아무것도 가정하지 않았다.
-boot.hbt:12:10  error[needs-window]        `uart.line`은 사건이다. 원인이 된 명령 아래의 `within`에 써라.
-boot.hbt:13:12  error[unit-unknown]        `Ms`라는 단위는 없다. 밀리초는 `ms`다.
+boot.hbt:6:6    unresolved                 쓸 수 있는 팩 가운데 `acme.chamber` 타입을 주는 것이 없다. 줄은 그대로 두고 실행은 거부한다.
+boot.hbt:10:32  error[unit-missing]        supply.set의 `limit` 인자는 전류인데 `2`에 단위가 없다. `2A`처럼 써라. 아무것도 가정하지 않았다.
+boot.hbt:12:10  error[needs-window]        `uart.line` 읽기는 사건이다. 원인이 된 명령 아래의 `within`에 써라.
+boot.hbt:13:12  error[unit-unknown]        `Ms` 단위는 없다. 밀리초 단위라면 `ms` 기호를 써라.
 boot.hbt:14:11  error[tab-in-line]         토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)
-boot.hbt:16:3   warning[window-not-attached] 이 `within`은 윗줄 `ign.close`가 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다.
+boot.hbt:16:3   warning[window-not-attached] 이 `within`은 윗줄(`ign.close`)이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다.
                                            `ign.close`에서 세려면 한 단계 들여 써라. (빠른 수정)
-boot.hbt:17:5   warning[needs-hold]        `main.current`는 레벨이다. 범위를 한 번 스치기만 해도 통과한다.
-                                           `expect … for 200 ms`나 `always`를 써라.
+boot.hbt:17:5   warning[needs-hold]        `main.current` 읽기는 레벨이다. 범위를 한 번 스치기만 해도 통과한다.
+                                           `expect … for 200 ms` 또는 `always`를 써라.
 boot.hbt:20:7   error[orphan-indent]       이 줄이 속할 윗줄이 없다(윗줄이 주석이거나 오류다). 다른 블록에 붙이지 않았다.
 boot.hbt:21:20  error[path-needs-raw]      경로는 작은따옴표로 쓴다. "scripts\reset.cmm"의 `\r`은 줄바꿈으로 읽힌다.
 ```
 
 진단마다 파일:줄:칸(칸은 유니코드 스칼라 수), 바이트 범위, 고정된 종류 이름이 붙는다. 층은 구문, 구조, 결합 셋이다. "풀리지 않음"은 별도의 심각도다. 깨진 줄 하나에는 진단 하나를 내고 다음 줄에서 해석을 잇는다.
 
-위 목록은 2단계 계약의 오류 말뭉치 `fixtures\s2\errors\boot.hbt`가 내는 진단이다. 줄과 칸은 그 파일의 것이고 차례는 위치의 차례다. 글은 같은 폴더의 `boot.messages`가 글자 그대로 싣는다([hbs_script.md](../interfaces/hbs_script.md) 27.4절, [hbs_plan.md](../interfaces/hbs_plan.md) 4.13.3절).
+위 목록은 2단계 계약의 오류 말뭉치 `fixtures\s2\errors\boot.hbt`가 내는 진단이다. 줄과 칸은 그 파일의 것이고 차례는 위치의 차례다. 글은 같은 폴더의 `boot.messages`가 글자 그대로 싣는다([hbs_script.md](../interfaces/hbs_script.md) 27.4절, [hbs_plan.md](../interfaces/hbs_plan.md) 4.13.3절). 글은 [ux.md](../spec/ux.md) 13.3절의 조사 규칙을 따른다: 값(쓴 이름, 수) 바로 뒤에 받침에 따라 바뀌는 조사를 두지 않고, 값 뒤에 낱말(`타입`, `인자`, `읽기`, `단위`, `기호`)을 두거나 값을 괄호에 넣는다(계약 변경 UXR-L3, 판 2).
 
 같은 말뭉치의 `cycle.hbt`는 `duts ecu_a ecu_b`(6행)의 테스트에서 `$dut.var.alive_id`(10행)를 부른다. `ecu_b`는 `extends = "ecu_a"`이고 `[var]`은 키 단위로 합치므로 `ecu_b`는 `boot_banner`만 적고도 `ecu_a`의 `alive_id`를 물려받는다(판단 D-27, [14장](14-example.md)). 그래서 그 줄에는 진단이 없다. 판단 D-27 앞에는 `[var]`을 쓴 층이 물려받은 `[var]` 전체를 바꿔서 그 줄이 `error[dut-value-missing]`(DUT 프로필 `ecu_b`에 `var.alive_id`가 없다)이었다. 목록 프로필의 값이 정말 없으면 지금도 그 종류이고 글이 그 프로필의 이름을 든다.
 

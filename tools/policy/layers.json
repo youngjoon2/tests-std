@@ -428,6 +428,18 @@
       "paths": ["miniz_oxide", "flate2", "zune_inflate", "fdeflate", "zlib_rs"],
       "macros": [],
       "idents": []
+    },
+    {
+      "name": "one-text-doors",
+      "about": "ADR 0070 B.3, ux.md 13.1 and hbs_schema.md 'UXR-C1' (package UXR-L3, judgment UXR-W on UXR-L1 7 and UXR-L2 6): the one door that gives one text to both languages is LocalizedText::raw, for text from outside the product. The doors that go away, LocalizedText::same and the named From (LocalizedText::from), are refused in every crate but hbs_schema, which defines them, and hbs_link, the named limit whose prose the language package after stage 3's engine packages pairs (it then deletes the doors and this rule's exception). A path through an alias of the type (use ... LocalizedText as Words; Words::same) is resolved. Not seen: an implicit .into() or From::from whose target type is LocalizedText (the type is not in the text); hbs_cli's test tests/language_sources/ counts the doors in product code, and UXR-L1 to UXR-L3 compiled the crates without the From impls. Each crate's tests folder is not read (testsFolder skip): a test may build a hand-made text either way; the #[cfg(test)] items of src are read.",
+      "appliesTo": ["*"],
+      "except": ["hbs_schema", "hbs_link"],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "testsFolder": "skip",
+      "paths": ["hbs_schema::language::LocalizedText::same", "hbs_schema::language::LocalizedText::from"],
+      "macros": [],
+      "idents": []
     }
   ],
   "appFolder": {

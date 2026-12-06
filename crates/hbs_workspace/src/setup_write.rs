@@ -171,7 +171,11 @@ impl SetupWrite {
                     },
                 ) if p == request => FileState::Failed(
                     LocalizedText::render(|lang| {
-                        crate::document_words::create_failed_cause_in(lang, failure)
+                        crate::document_words::create_failed_cause_with(
+                            lang,
+                            failure,
+                            crate::document_words::system_text_in,
+                        )
                     }),
                     None,
                 ),
@@ -189,7 +193,7 @@ impl SetupWrite {
                     },
                 ) if p == id && r == revision => FileState::Failed(
                     LocalizedText::render(|lang| {
-                        crate::document_words::save_cause_text_in(lang, error)
+                        crate::document_words::save_cause_system_text_in(lang, error)
                     }),
                     Some((*p, *r)),
                 ),
@@ -300,7 +304,7 @@ impl SetupWrite {
                     Ok(r) => FileState::Writing(id, r),
                     Err(e) => FileState::Failed(
                         LocalizedText::render(|lang| {
-                            crate::document_words::save_cause_text_in(lang, &e)
+                            crate::document_words::save_cause_system_text_in(lang, &e)
                         }),
                         Some((id, revision)),
                     ),

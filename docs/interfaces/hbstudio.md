@@ -155,7 +155,7 @@ pub fn changed_on_disk_message_in(lang: UiLanguage, title: &str) -> String;
 pub const CHANGED_ON_DISK_RELOAD: usize = 0;  pub const CHANGED_ON_DISK_OVERWRITE: usize = 1;  pub const CHANGED_ON_DISK_CANCEL: usize = 2;
 pub const UNKNOWN_VALUE: &str;
 pub fn changed_on_disk_prompt(title: &str) -> Result<ModalSpec, ModalError>;
-pub fn io_text_in(lang: Language, failure: &IoFailure) -> String;  pub fn unknown_text_in(lang: Language, value: &impl Debug) -> String;   // Language: hbs_workspace의 다시 내보내기
+pub fn system_text_in(lang: Language, failure: &IoFailure) -> String;  pub fn unknown_text_in(lang: Language, value: &impl Debug) -> String;   // Language: hbs_workspace의 다시 내보내기. UXR-L3: io_text_in 대신 표지 붙은 system_text_in
 pub fn open_error_text_in(lang: Language, error: &OpenError) -> String;
 pub fn open_failed_text_in(lang: UiLanguage, path: &Path, error: &OpenError) -> String;  pub fn reload_failed_text_in(lang: UiLanguage, path: &Path, error: &OpenError) -> String;
 pub fn create_failed_text_in(lang: UiLanguage, path: &Path, failure: &CreateFailure) -> String;  pub fn create_refused_text_in(lang: UiLanguage, path: &Path, error: &CreateError) -> String;
@@ -1425,3 +1425,12 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **키 등록 실패의 글(리뷰 I8).** `KeysRefused::Kit`은 키트의 `KeymapReplaceError`를 들고 `text_in(lang)`이 그 짝의 창 언어 글을 쓴다(실행 중 키 파일 적용의 거절 알림 `키를 적용하지 못함: {원인}`). 창과 설정 앞의 시작 오류 `StartError::Keymap`(첫 등록과 키 표의 결함: `not an action id: …`, `not a key context: …`, 셸 표의 `the shell's table holds no action id: …`, 카탈로그 결함의 `Debug` 글)과 실행 중 등록을 잃고 앱이 끝날 때의 글(`KeysLost`, 표준 오류)은 영어 반쪽이다(`ux.md` 13.2: 설정을 읽기 전, 창이 없는 자리).
 - **문체와 조사(`ux.md` 13.3).** 디스크에서 바뀐 파일의 물음은 제목 `디스크의 파일이 바뀜`, 글 `'{title}' 파일이 다른 프로그램에서 바뀌었다.`, 덧붙임 `다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있다. 덮어쓰면 디스크의 변경이 사라진다.`이다(49.14의 `CHANGED_ON_DISK_*`, `changed_on_disk_message_in`). 화면 상태 파일을 받지 않음은 `화면 상태 파일을 쓰지 않음: {까닭}: 옮긴 자리 {새 경로}`다. 남은 제안과 다시 만들 사본의 본문, 벤치가 연결된 동안의 새 테스트 거절(`…새 문서는 먼저 물음`), 경로 창 경고, 통전 가능성 남은 채널, 배선 변경, 가져오기의 물음, AI 조작 카드의 `조작 카드 {n}: 이 답을 기다리지 않음`도 평서체와 명사형이다.
 - **영어의 수.** 남은 제안 `Proposed parts not accepted yet: {n}. …`, 다시 만들 사본 `… discards the proposed parts not yet reviewed ({n}). …`, 여러 파일 `{n} file`/`files` 같은 글은 1에서 단수다(`hbs_ui::english_noun`).
+
+## 꾸러미 UXR-L3: 알림의 시스템의 글에 운영체제 표지
+
+[`ux.md`](../spec/ux.md) 1절의 「시스템의 글은 원문이다」와 13.1절의 원문 표지를 49.14의 문구 함수에 넣었다(판정 UXR-W의 「UXR-L2」 2).
+
+- **원인의 글.** 49.14의 표에서 `io_text_in`이라 적은 자리는 이제 `system_text_in`(`hbs_workspace::document_words`)이다: 시스템의 글이 운영체제 표지 뒤에 선다, `운영체제 원문: {글}` / `OS raw text: {text}`. `시스템 오류 {code}`와 `시스템의 글 없음`은 제품의 낱말이라 표지가 없다. 닿는 글: 열기·다시 읽기의 원인(`open_error_text_in`), 만들기(`create_failed_text_in`), 저장의 걸음과 남은 임시 파일(`save_error_text_in`, `closed_save_failed_text_in`, `save_cause_text_in`), 폴더를 열지 못함(`folder_failed_text_in`), 화면 상태를 읽지·저장하지 못함과 그 둘째 원인, 앱 폴더의 둘째 원인(`{폴더}: 운영체제 원문: {글}`), 창의 문서 실패(`assembly_window.rs`).
+- **공개 표면.** `hbstudio::io_text_in`(작업공간의 다시 내보내기)은 없어지고 `system_text_in`이 그 자리다. `open_error_text_in`과 `save_cause_text_in`은 이제 이 크레이트의 함수로 표지 붙은 꼴을 준다(`hbs_workspace::document_words::open_error_text_with(…, system_text_in)`, `save_cause_system_text_in`). 같은 이름의 작업공간 함수는 표지 없는 꼴이고 다른 꾸러미의 뷰가 아직 쓴다(`hbs_workspace.md`의 「UXR-L3」).
+- **AI 조작의 경로 확인.** `assembly_operate_paths.rs`의 `경로를 확인하지 못함 {경로}: {까닭}`의 시스템의 글도 표지 뒤다(`운영체제 원문: {글}` / `OS raw text: {text}`).
+- 시험: `tests/surface/text.rs`의 `io_text_is_the_message_else_the_code_else_no_system_text`, `src/assembly_operate_paths.rs`의 `a_failure_names_the_argument_and_the_systems_text`. 앱 시험의 기대 글은 `tests/support`의 `io_text`(이제 `system_text_in`)로 짓는다.

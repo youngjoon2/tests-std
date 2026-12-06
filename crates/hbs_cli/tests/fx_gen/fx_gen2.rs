@@ -336,7 +336,7 @@ fn the_reason_of_an_unreadable_listed_profile_is_in_the_console_language() {
     assert!(english.contains("invalid TOML"), "{english}");
     let korean = check("ko");
     assert!(
-        korean.contains("DUT 프로필 `nova_b`을 읽지 못했다: "),
+        korean.contains("DUT 프로필 `nova_b` 파일을 읽지 못했다: "),
         "{korean}"
     );
     assert!(korean.contains("TOML이 아니다"), "{korean}");

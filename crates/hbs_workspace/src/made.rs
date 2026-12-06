@@ -18,7 +18,7 @@
 //!   (`Remaining folder {path}: {cause}` / `남은 폴더 {경로}: {원인}`).
 
 use crate::disk::io_failure;
-use crate::document_words::io_text_in;
+use crate::document_words::system_text_in;
 use hbs_schema::language::LocalizedText;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -126,7 +126,7 @@ pub(crate) fn failure(
                 " · Remaining file {}: {}",
                 " · 남은 파일 {}: {}",
                 file.path.display(),
-                io_text_in(lang, &io_failure(&file.cause))
+                system_text_in(lang, &io_failure(&file.cause))
             ));
         }
         if let Some((path, cause)) = folder {
@@ -135,7 +135,7 @@ pub(crate) fn failure(
                 " · Remaining folder {}: {}",
                 " · 남은 폴더 {}: {}",
                 path.display(),
-                io_text_in(lang, &io_failure(cause))
+                system_text_in(lang, &io_failure(cause))
             ));
         }
         text

@@ -277,12 +277,15 @@ fn inside(path: &[String], root: &[String]) -> bool {
 
 /// The cause a step that failed with `error` is said with, `[English, Korean]` (judgment J85):
 /// the operating system's own text when the system gave the error (its message and code, as
-/// the system writes it, the same in both). An error no system gave (the standard library's
-/// own, as for a name it refuses before it asks the system) has no system text, and its words
-/// are Rust's, never put where the system's text belongs: `시스템의 글 없음`.
+/// the system writes it, after the operating system's raw marker of each language, `ux.md`
+/// 13.1, package UXR-L3). An error no system gave (the standard library's own, as for a name it
+/// refuses before it asks the system) has no system text, and its words are Rust's, never put
+/// where the system's text belongs: `시스템의 글 없음`.
 fn system_text(error: &std::io::Error) -> [String; 2] {
+    use hbs_schema::language::{Language, RawSource};
     match error.raw_os_error() {
-        Some(_) => [error.to_string(), error.to_string()],
+        Some(_) => [Language::English, Language::Korean]
+            .map(|lang| RawSource::Os.marked_in(lang, &error.to_string())),
         None => ["No system text".to_owned(), "시스템의 글 없음".to_owned()],
     }
 }
@@ -678,7 +681,13 @@ mod tests {
     #[test]
     fn a_failure_names_the_argument_and_the_systems_text() {
         let error = std::io::Error::from_raw_os_error(5);
-        assert_eq!(system_text(&error), [error.to_string(), error.to_string()]);
+        assert_eq!(
+            system_text(&error),
+            [
+                format!("OS raw text: {error}"),
+                format!("운영체제 원문: {error}"),
+            ]
+        );
         assert_ne!(system_text(&error)[0], format!("{:?}", error.kind()));
         let rust = std::fs::canonicalize("C:\\EXAMPLE\u{0}").unwrap_err();
         assert!(rust.raw_os_error().is_none(), "{rust:?}");
@@ -830,7 +839,7 @@ mod tests {
         assert_eq!(
             words.en,
             format!(
-                "Could not check the path a.hbt: {}",
+                "Could not check the path a.hbt: OS raw text: {}",
                 std::io::Error::from_raw_os_error(5)
             )
         );

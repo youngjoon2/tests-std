@@ -59,7 +59,8 @@ fn the_changed_on_disk_question_has_its_words_answers_and_cancel() {
     assert!(changed_on_disk_prompt("").is_ok());
 }
 
-/// Catches a system cause that is dropped, padded, or replaced by the code while there is a
+/// Catches a system cause that is dropped, padded, said without its raw marker (package UXR-L3),
+/// or replaced by the code while there is a
 /// message, a cause that is empty when the system gave no message, and (judgment J85, package
 /// BB3-FIX-TAIL) a failure the system did not give said with the kind's spelling (`NotFound`)
 /// or with its own English instead of `시스템의 글 없음`.
@@ -67,7 +68,7 @@ fn the_changed_on_disk_question_has_its_words_answers_and_cancel() {
 fn io_text_is_the_message_else_the_code_else_no_system_text() {
     assert_eq!(
         io_text(&failure("  지정된 파일을 찾을 수 없습니다. \r\n", Some(2))),
-        "지정된 파일을 찾을 수 없습니다."
+        "운영체제 원문: 지정된 파일을 찾을 수 없습니다."
     );
     assert_eq!(io_text(&failure(" ", Some(2))), "시스템 오류 2");
     assert_eq!(io_text(&failure("", None)), "시스템의 글 없음");
@@ -84,7 +85,10 @@ fn open_and_reload_failures_name_the_path_and_the_cause() {
     let path = Path::new(FILE);
     let table = [
         (OpenError::NotAbsolute, "절대 경로가 아님"),
-        (OpenError::Io(failure("없음", Some(2))), "없음"),
+        (
+            OpenError::Io(failure("없음", Some(2))),
+            "운영체제 원문: 없음",
+        ),
         (
             OpenError::InvalidUtf8 {
                 valid_up_to: 22,
@@ -121,7 +125,10 @@ fn create_failures_name_the_path_and_the_cause() {
     let table = [
         (CreateFailure::Exists, "그 자리에 파일이나 폴더가 있음"),
         (CreateFailure::ParentMissing, "부모 폴더가 없음"),
-        (CreateFailure::Io(failure("거부", Some(5))), "거부"),
+        (
+            CreateFailure::Io(failure("거부", Some(5))),
+            "운영체제 원문: 거부",
+        ),
     ];
     for (failure, cause) in table {
         assert_eq!(
@@ -148,7 +155,7 @@ fn save_causes_name_the_step_the_cause_and_a_leftover() {
                 failure: failure("잠김", Some(33)),
                 leftover: None,
             },
-            "파일을 견주지 못함: 잠김",
+            "파일을 견주지 못함: 운영체제 원문: 잠김",
         ),
         (
             // A failure the system did not give (judgment J85): no system text.
@@ -176,7 +183,7 @@ fn save_causes_name_the_step_the_cause_and_a_leftover() {
                     failure: failure("사용 중", Some(32)),
                 }),
             },
-            r"파일을 바꾸지 못함: 거부 · 남은 임시 파일 C:\hbs-fixture\.hbs-save-7-2.tmp: 사용 중",
+            r"파일을 바꾸지 못함: 운영체제 원문: 거부 · 남은 임시 파일 C:\hbs-fixture\.hbs-save-7-2.tmp: 운영체제 원문: 사용 중",
         ),
     ];
     for (error, cause) in table {
@@ -209,7 +216,7 @@ fn folder_failures_name_the_path_and_the_cause() {
     );
     assert_eq!(
         folder_failed_text(root, &failure("없음", Some(3))),
-        r"폴더를 열지 못함: C:\hbs-fixture\프로젝트 폴더: 없음"
+        r"폴더를 열지 못함: C:\hbs-fixture\프로젝트 폴더: 운영체제 원문: 없음"
     );
     assert_eq!(
         app_folders_text(&FolderError::Unavailable {
@@ -277,7 +284,7 @@ fn ui_state_outcomes_are_notices_but_missing_and_loaded() {
     );
     assert_eq!(
         ui_state_load_text(&UiStateLoad::Unreadable(failure("잠김", Some(33)))).as_deref(),
-        Some("화면 상태를 읽지 못함: 잠김")
+        Some("화면 상태를 읽지 못함: 운영체제 원문: 잠김")
     );
     assert_eq!(
         ui_state_load_text(&UiStateLoad::NoFolder(FolderError::Unavailable {
@@ -293,7 +300,7 @@ fn ui_state_outcomes_are_notices_but_missing_and_loaded() {
             "디스크가 꽉 참",
             Some(112)
         ))),
-        "화면 상태를 저장하지 못함: 디스크가 꽉 참"
+        "화면 상태를 저장하지 못함: 운영체제 원문: 디스크가 꽉 참"
     );
     assert_eq!(
         ui_state_save_failed_text(&UiStateSaveFailure::Text(UiStateTextError::PathNotUnicode(

@@ -241,11 +241,14 @@ impl<'a> Binder<'a> {
                             kind.layer(),
                             hbs_schema::DiagnosticKind(kind.as_str()),
                             path.range,
-                            hbs_schema::human_text!(
-                                |lang| "{0}: {written}: raw text: {detail}",
-                                "{0}: {written}: 원문: {detail}",
-                                lang.text(phrase)
-                            ),
+                            hbs_schema::language::LocalizedText::render(|lang| {
+                                format!(
+                                    "{}: {written}: {}",
+                                    lang.text(phrase),
+                                    hbs_schema::language::RawSource::Unnamed
+                                        .marked_in(lang, detail)
+                                )
+                            }),
                             DiagnosticData::None,
                         );
                         self.findings.push(file, diagnostic);

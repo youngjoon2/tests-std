@@ -365,7 +365,8 @@ fn missing_keys_of_one_table_come_in_the_order_of_the_table_of_keys() {
     let decoded = case.decode();
     let names = ["`origin`", "`poll_period`", "`unit`", "`when`", "`value`"];
     for (diagnostic, name) in decoded.diagnostics.iter().zip(names) {
-        assert!(diagnostic.message.contains(name), "{}", diagnostic.message);
+        let korean = diagnostic.message_in(hbs_schema::language::Language::Korean);
+        assert!(korean.contains(name), "{korean}");
     }
 }
 

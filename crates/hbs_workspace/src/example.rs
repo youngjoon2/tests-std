@@ -102,7 +102,7 @@ fn system_cause(path: &Path, error: &std::io::Error) -> LocalizedText {
         format!(
             "{} · {}",
             path.display(),
-            crate::document_words::io_text_in(lang, &failure)
+            crate::document_words::system_text_in(lang, &failure)
         )
     })
 }
@@ -153,11 +153,19 @@ mod tests {
         let Err(error) = create_example(&parent, &FILES, &mut fail_third) else {
             panic!("the failed write was not reported");
         };
+        // The system's text stands after the OS raw marker of each language (UXR-L3).
         assert!(
-            error.english.ends_with(&format!("c.hbt · {}", disk_full())),
+            error
+                .english
+                .ends_with(&format!("c.hbt · OS raw text: {}", disk_full())),
             "{error:?}"
         );
-        assert_eq!(error.english, error.korean);
+        assert!(
+            error
+                .korean
+                .ends_with(&format!("c.hbt · 운영체제 원문: {}", disk_full())),
+            "{error:?}"
+        );
         assert!(names(&parent).is_empty());
         let made = match create_example(&parent, &FILES, &mut fill) {
             Ok(made) => made,
@@ -218,17 +226,19 @@ mod tests {
             panic!("the failed write was not reported");
         };
         let root = parent.join(EXAMPLE_FOLDER);
-        let cause = format!("b.toml · {}", io::Error::from_raw_os_error(5));
+        let denied = io::Error::from_raw_os_error(5);
         assert!(
-            error
-                .korean
-                .contains(&format!("{cause} · 남은 폴더 {}: ", root.display())),
+            error.korean.contains(&format!(
+                "b.toml · 운영체제 원문: {denied} · 남은 폴더 {}: ",
+                root.display()
+            )),
             "{error:?}"
         );
         assert!(
-            error
-                .english
-                .contains(&format!("{cause} · Remaining folder {}: ", root.display())),
+            error.english.contains(&format!(
+                "b.toml · OS raw text: {denied} · Remaining folder {}: ",
+                root.display()
+            )),
             "{error:?}"
         );
         // The file this call wrote is gone; the stray one stays with its folder.
@@ -271,7 +281,11 @@ mod tests {
             Ok(bytes) => assert_eq!(bytes, b"THEIRS"),
             Err(error) => panic!("the other writer's file is gone: {error}"),
         }
-        let cause = format!("c.hbt · {} · 남은 폴더 {}: ", disk_full(), root.display());
+        let cause = format!(
+            "c.hbt · 운영체제 원문: {} · 남은 폴더 {}: ",
+            disk_full(),
+            root.display()
+        );
         assert!(error.korean.contains(&cause), "{error:?}");
         assert!(!error.korean.contains("남은 파일"), "{error:?}");
         if let Err(error) = fs::remove_dir_all(&parent) {
@@ -301,11 +315,20 @@ mod tests {
             panic!("the failed write was not reported");
         };
         let b = root.join("b.toml");
-        for (text, file, folder) in [
-            (&error.korean, "남은 파일", "남은 폴더"),
-            (&error.english, "Remaining file", "Remaining folder"),
+        for (text, marker, file, folder) in [
+            (&error.korean, "운영체제 원문", "남은 파일", "남은 폴더"),
+            (
+                &error.english,
+                "OS raw text",
+                "Remaining file",
+                "Remaining folder",
+            ),
         ] {
-            let start = format!("{0} · {1} · {file} {0}: ", b.display(), disk_full());
+            let start = format!(
+                "{0} · {marker}: {1} · {file} {0}: ",
+                b.display(),
+                disk_full()
+            );
             assert!(text.starts_with(&start), "{text}");
             let folder = format!(" · {folder} {}: ", root.display());
             assert!(text.contains(&folder), "{text}");

@@ -16,7 +16,7 @@ mod template;
 #[path = "../tests/words/mod.rs"]
 mod words;
 mod worker;
-use hbs_schema::{human_text, language::LocalizedText};
+use hbs_schema::language::{Language, LocalizedText, RawSource};
 use hbs_wire::{
     Known,
     device::{ErrorData, ErrorKind, ErrorObject},
@@ -26,21 +26,26 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// A failed system call before the driver serves: `{what}: {system's text}` (the English half
+/// the console has always written) and the Korean words with the system's text after the OS raw
+/// marker (`ux.md` 13.1).
+fn os_failure(english: &str, korean: &str, error: &std::io::Error) -> LocalizedText {
+    LocalizedText {
+        english: format!("{english}: {error}"),
+        korean: format!(
+            "{korean} · {}",
+            RawSource::Os.marked_in(Language::Korean, &error.to_string())
+        ),
+    }
+}
+
 fn main() -> ExitCode {
     let loaded = (|| {
         let args = load::arguments(std::env::args_os().skip(1))?;
-        let root = std::env::current_dir().map_err(|e| {
-            human_text!(
-                "working directory: {e}",
-                "작업 폴더를 알 수 없음 · 운영체제 원문: {e}"
-            )
-        })?;
-        let executable = std::env::current_exe().map_err(|e| {
-            human_text!(
-                "executable path: {e}",
-                "실행 파일의 경로를 알 수 없음 · 운영체제 원문: {e}"
-            )
-        })?;
+        let root = std::env::current_dir()
+            .map_err(|e| os_failure("working directory", "작업 폴더를 알 수 없음", &e))?;
+        let executable = std::env::current_exe()
+            .map_err(|e| os_failure("executable path", "실행 파일의 경로를 알 수 없음", &e))?;
         load::load(args, &root, &executable)
     })();
     let loaded = match loaded {

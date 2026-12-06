@@ -261,6 +261,12 @@ $script:FixtureLayersJson = @'
       "paths": ["hbs_wire::device::Invoke"],
       "macros": [],
       "idents": ["into_parts"]
+    },
+    {
+      "name": "one-text-doors", "appliesTo": ["*"], "except": ["hbs_schema", "hbs_link"], "moduleImports": "resolve", "ffi": "allow", "testsFolder": "skip",
+      "paths": ["hbs_schema::language::LocalizedText::same", "hbs_schema::language::LocalizedText::from"],
+      "macros": [],
+      "idents": []
     }
   ],
   "testBins": { "map": {} }
@@ -4990,6 +4996,26 @@ function Test-ListCases {
     $scope = Write-Scope $dir @() -Permissive
     Assert-GateFail 'api-tests-folder-mode-unknown' (Invoke-FixtureGate 'api-tests-folder-mode-unknown' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
         "policy: api rule invoke-path has testsFolder 'sometimes'; it is 'skip' or 'scan'")
+
+    # API: the one-text doors (the fixture's one-text-doors, as the repository's, package UXR-L3):
+    # a door named by its path and through an alias of the type is refused outside the defining
+    # crate and the named limit hbs_link; a tests folder is not read
+    $dir = New-Case 'one-text-doors'
+    Add-Text (Join-Path $dir 'crates\hbs_schema\src\lib.rs') ("`npub mod language {`n    pub struct LocalizedText;`n`n    impl LocalizedText {`n" +
+        "        pub fn same(_text: String) -> Self {`n            LocalizedText`n        }`n    }`n}`n")
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub fn words() -> hbs_schema::language::LocalizedText {`n    hbs_schema::language::LocalizedText::same(String::new())`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_catalog\src\lib.rs') "`nuse hbs_schema::language::LocalizedText as Words;`n`npub fn said() -> Words {`n    Words::from(String::new())`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`npub fn kept() -> hbs_schema::language::LocalizedText {`n    hbs_schema::language::LocalizedText::same(String::new())`n}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_rpc\tests\rpc.rs') "#[test]`nfn hand_made() {`n    let _ = hbs_schema::language::LocalizedText::same(String::new());`n}`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'api-one-text-doors' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'api-one-text-doors' $result 'layers' @(
+        'hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: \[one-text-doors\] uses hbs_schema::language::LocalizedText::same \(forbidden: hbs_schema::language::LocalizedText::same\)',
+        'hbs_catalog: crates/hbs_catalog/src/lib\.rs:\d+: \[one-text-doors\] uses hbs_schema::language::LocalizedText::from \(forbidden: hbs_schema::language::LocalizedText::from\)')
+    Record 'api-one-text-doors-spares-the-limit-and-the-tests-folder' ($result.Text -notmatch 'hbs_link: crates/hbs_link/src/lib\.rs:\d+: \[one-text-doors\]' -and
+        $result.Text -notmatch 'crates/hbs_rpc/tests/' -and $result.Text -notmatch 'hbs_schema: crates/hbs_schema/src/lib\.rs:\d+: \[one-text-doors\]') (
+        'the named limit hbs_link, the defining crate hbs_schema or the tests folder of hbs_rpc was reported')
 
     # layers: one integration test target per crate (design 12 artifact policy); no crate is
     # exempt in the fixture policy

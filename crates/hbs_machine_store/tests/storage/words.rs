@@ -67,7 +67,7 @@ fn format_errors_of_a_broken_store_file_are_said_in_each_language() {
         ),
         (
             TRUST.replace("\"project\"", "\"elsewhere\""),
-            "unknown pack place elsewhere",
+            "unknown pack location elsewhere",
             "알 수 없는 팩 자리: elsewhere",
         ),
         (

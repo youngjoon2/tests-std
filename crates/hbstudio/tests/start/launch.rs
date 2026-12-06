@@ -152,7 +152,8 @@ fn unknown_app_folders_open_the_window_with_one_notice_and_the_settings_item_una
         notices(&h),
         [(
             NoticeLevel::Error,
-            "App folder unavailable: system error 5 · Roaming AppData: EXAMPLE 거부".to_owned()
+            "App folder unavailable: system error 5 · Roaming AppData: OS raw text: EXAMPLE 거부"
+                .to_owned()
         )]
     );
     let status = h.status();
