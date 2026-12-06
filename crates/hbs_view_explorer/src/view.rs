@@ -195,6 +195,13 @@ pub struct ExplorerView {
 
 impl EventEmitter<ExplorerEvent> for ExplorerView {}
 
+/// The kept row of the folder view's open root (`ExplorerView::expansion_rows`).
+const EXPANSION_ROOT: &str = "root";
+/// The start of a kept row of an open section of the test view.
+const EXPANSION_SECTION: &str = "section:";
+/// The start of a kept row of an expanded folder or test file.
+const EXPANSION_PATH: &str = "path:";
+
 impl ExplorerView {
     /// A view of the project's current state with an empty filter and nothing expanded. The
     /// filter field takes `tab_index` and the tree `tab_index + 1` (49.2). Does not fail (plan
@@ -393,6 +400,55 @@ impl ExplorerView {
         // The previous state may hold the last handle of a large snapshot.
         release(previous, cx);
         self.select_caret(cx);
+        cx.notify();
+    }
+
+    /// The expanded rows as the UI state keeps them (package UXR-WORK, `ux.md` 2.1.3 「펼침의
+    /// 저장」): `root` while the folder view's root is open, `section:<n>` for each open section
+    /// of the test view (`n` from 0 in the view's order), then `path:<relative path>` for each
+    /// expanded folder and test file in the order of the paths. At most `limit` rows; the rest
+    /// is not kept and stays collapsed when restored. A path that is not Unicode text is left
+    /// out. The filter's text and the selected row are not kept.
+    pub fn expansion_rows(&self, limit: usize) -> Vec<String> {
+        let mut rows = Vec::new();
+        if self.root_open {
+            rows.push(EXPANSION_ROOT.to_owned());
+        }
+        for (index, open) in self.sections.iter().enumerate() {
+            if *open {
+                rows.push(format!("{EXPANSION_SECTION}{index}"));
+            }
+        }
+        rows.extend(
+            self.expanded
+                .sorted()
+                .iter()
+                .filter_map(|path| path.to_str())
+                .map(|path| format!("{EXPANSION_PATH}{path}")),
+        );
+        rows.truncate(limit);
+        rows
+    }
+
+    /// Restores the expanded rows `rows` gives, as `expansion_rows` writes them (package
+    /// UXR-WORK): the folder view's root, the test view's sections and the expanded paths are
+    /// those and no other; a path the project does not have now has no row and stays so; a row
+    /// of another form is left out. The rows are built again.
+    pub fn restore_expansion(&mut self, rows: &[String], cx: &mut Context<Self>) {
+        self.root_open = rows.iter().any(|row| row == EXPANSION_ROOT);
+        for (index, open) in self.sections.iter_mut().enumerate() {
+            let name = format!("{EXPANSION_SECTION}{index}");
+            *open = rows.contains(&name);
+        }
+        let mut expanded = ExpandedSet::new();
+        for path in rows
+            .iter()
+            .filter_map(|row| row.strip_prefix(EXPANSION_PATH))
+        {
+            expanded.insert(Arc::from(Path::new(path)));
+        }
+        self.expanded = Arc::new(expanded);
+        self.start_build(cx);
         cx.notify();
     }
 

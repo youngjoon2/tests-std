@@ -1,5 +1,8 @@
 //! The UI state the app keeps between starts (contract 27 row a; S2-CG plan 4.2 "UI state",
 //! 4.3 items 35 and 36, OD-18): the shell's layout text, the recent folders and the session.
+//! Version 2 (package UXR-WORK, ADR 0071 decision 5) adds each open document's caret and
+//! scroll, the explorer's expanded rows of each folder and the panels' column widths; a file of
+//! another version, version 1 among them, is refused and kept aside as any refused file.
 //! One JSON file with a `version` member, decoded into typed structs that refuse unknown and
 //! repeated members (plan 9, check 9).
 //!
@@ -30,12 +33,51 @@ use crate::{
 pub const UI_STATE_FILE: &str = "ui-state.json";
 /// The largest UI state file that is read, in bytes ([ours]).
 pub const UI_STATE_MAX_BYTES: usize = 1 << 20;
-/// The version of the text; the `version` member holds it.
-pub const UI_STATE_VERSION: u32 = 1;
+/// The version of the text; the `version` member holds it (2 from package UXR-WORK).
+pub const UI_STATE_VERSION: u32 = 2;
 /// The most recent folders kept ([ours]).
 pub const RECENT_FOLDERS_MAX: usize = 10;
 /// The most open documents a session keeps ([ours]).
 pub const SESSION_TABS_MAX: usize = 64;
+/// The most folders whose explorer expansion is kept ([ours], package UXR-WORK): as many as
+/// the recent folders.
+pub const EXPANSION_FOLDERS_MAX: usize = RECENT_FOLDERS_MAX;
+/// The most expanded rows kept for one folder ([ours], package UXR-WORK); the explorer keeps
+/// the first ones and the rest stay collapsed.
+pub const EXPANDED_ROWS_MAX: usize = 512;
+/// The greatest column width kept, in DIP at the default UI size ([ours], package UXR-WORK).
+pub const COLUMN_WIDTH_MAX: u32 = 65_536;
+
+/// Where the caret and the scroll of an open document were at the last save (package UXR-WORK,
+/// `ux.md` 2.1.1 「캐럿과 스크롤의 복원」): lines and the column from 1, the column in Unicode
+/// scalars. Restored only when the text still has that place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentPlace {
+    pub path: Arc<Path>,
+    pub line: u32,
+    pub column: u32,
+    /// The first line the view showed.
+    pub top_line: u32,
+}
+
+/// The expanded rows of the explorer for one folder (package UXR-WORK, `ux.md` 2.1.3 「펼침의
+/// 저장」): the rows as the explorer names them, opaque here, at most `EXPANDED_ROWS_MAX`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeExpansion {
+    pub folder: Arc<Path>,
+    pub rows: Vec<String>,
+}
+
+/// The widths the person dragged a panel's columns to, in whole DIP at the default UI size, as
+/// the panels' own column widths are given (package UXR-WORK, `ux.md` 1): `None` for a column
+/// that keeps its first width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ColumnWidths {
+    /// The results panel's history column.
+    pub results_history: Option<u32>,
+    /// The run and debug panel's summary column.
+    pub run_summary: Option<u32>,
+}
 
 /// The open folder and its document tabs at the last save.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +92,9 @@ pub struct SessionState {
     /// most `PROJECT_CHOICES_MAX`. The member is written only when the list is not empty, and a
     /// text without it reads as an empty list.
     pub choices: Vec<ProjectChoices>,
+    /// The caret and the scroll of the open documents (package UXR-WORK), each path once, at
+    /// most `SESSION_TABS_MAX`.
+    pub places: Vec<DocumentPlace>,
 }
 
 /// Last acknowledged ACP choices for a provider. Identifiers and values are opaque peer text.
@@ -86,6 +131,11 @@ pub struct UiState {
     /// Most recent first, at most `RECENT_FOLDERS_MAX`, each folder once.
     pub recent_folders: Vec<Arc<Path>>,
     pub session: Option<SessionState>,
+    /// The explorer's expanded rows of each folder, most recent first, each folder once, at
+    /// most `EXPANSION_FOLDERS_MAX` (package UXR-WORK).
+    pub expansions: Vec<TreeExpansion>,
+    /// The panels' column widths (package UXR-WORK).
+    pub columns: ColumnWidths,
 }
 
 /// Why a UI state text was not taken.
@@ -93,12 +143,14 @@ pub struct UiState {
 pub enum UiStateFault {
     /// The text holds `size` bytes, more than `limit` (`UI_STATE_MAX_BYTES`).
     TooLarge { size: u64, limit: u64 },
-    /// The `version` member is not the number 1; `found` is its value as JSON text.
+    /// The `version` member is not the number `UI_STATE_VERSION`; `found` is its value as JSON
+    /// text.
     Version { found: Arc<str> },
-    /// Not one JSON object of the version-1 shape: not JSON or not UTF-8, a missing, repeated
-    /// or unknown member at any level, a member of the wrong type, more folders or tabs than
-    /// the bounds, a recent folder listed twice. `line` and `column` are where decoding
-    /// stopped, as `serde_json` counts them (line from 1, column in bytes from 1).
+    /// Not one JSON object of the version-2 shape: not JSON or not UTF-8, a missing, repeated
+    /// or unknown member at any level, a member of the wrong type, more folders, tabs, places,
+    /// expansions or rows than the bounds, a recent folder, a place's path or an expansion's
+    /// folder listed twice, a line or column of 0, a column width that is not a whole number
+    /// from 1 up to `COLUMN_WIDTH_MAX`. `line` and `column` are where decoding stopped, as `serde_json` counts them (line from 1, column in bytes from 1).
     Malformed { line: usize, column: usize },
 }
 
@@ -434,9 +486,10 @@ fn keep_aside(path: &Path) -> Result<Arc<Path>, IoFailure> {
 }
 
 /// The text of `state`: one line of JSON without a final line break, members in this order:
-/// `version` (1), `layout`, `layout_rejected`, `recent_folders`, `session` (`folder`, `open`,
-/// `active`, and `choices` when that list is not empty, FX-AUTH: `folder`, `dut`, `bench`,
-/// `target`). An absent value is `null`. The state is written as given: keeping the bounds is
+/// `version` (2), `layout`, `layout_rejected`, `recent_folders`, `session` (`folder`, `open`,
+/// `active`, `choices` when that list is not empty, FX-AUTH: `folder`, `dut`, `bench`,
+/// `target`; then `places`: `path`, `line`, `column`, `top_line`), `expansions` (`folder`,
+/// `rows`), `columns` (`results_history`, `run_summary`). An absent value is `null`. The state is written as given: keeping the bounds is
 /// the caller's duty, and a text over them is refused when it is read.
 pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
     let session = match &state.session {
@@ -461,9 +514,21 @@ pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
                     })
                 })
                 .collect::<Result<_, _>>()?,
+            places: session
+                .places
+                .iter()
+                .map(|place| {
+                    Ok(TextPlace {
+                        path: text_of(&place.path)?,
+                        line: place.line,
+                        column: place.column,
+                        top_line: place.top_line,
+                    })
+                })
+                .collect::<Result<_, _>>()?,
         }),
     };
-    let text = TextV1 {
+    let text = TextV2 {
         conversation_choices: (*state.conversation_choices).clone(),
         version: UI_STATE_VERSION,
         layout: state.layout.clone(),
@@ -474,6 +539,20 @@ pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
             .map(|path| text_of(path))
             .collect::<Result<_, _>>()?,
         session,
+        expansions: state
+            .expansions
+            .iter()
+            .map(|expansion| {
+                Ok(TextExpansion {
+                    folder: text_of(&expansion.folder)?,
+                    rows: expansion.rows.clone(),
+                })
+            })
+            .collect::<Result<_, _>>()?,
+        columns: TextColumns {
+            results_history: state.columns.results_history,
+            run_summary: state.columns.run_summary,
+        },
     };
     match serde_json::to_string(&text) {
         Ok(text) => Ok(text),
@@ -483,7 +562,7 @@ pub fn ui_state_to_text(state: &UiState) -> Result<String, UiStateTextError> {
 }
 
 /// The `UiState` of `bytes`. First the size, then the `version` member alone (a repeated
-/// `version` is refused here), then the whole text into the version-1 structs; every fault is
+/// `version` is refused here), then the whole text into the version-2 structs; every fault is
 /// a `UiStateFault`.
 pub fn ui_state_from_text(bytes: &[u8]) -> Result<UiState, UiStateFault> {
     if bytes.len() > UI_STATE_MAX_BYTES {
@@ -493,13 +572,13 @@ pub fn ui_state_from_text(bytes: &[u8]) -> Result<UiState, UiStateFault> {
         });
     }
     let probe: VersionProbe = serde_json::from_slice(bytes).map_err(|error| malformed(&error))?;
-    // The number 1 written as an integer; `1.0`, `"1"` and the rest are other versions.
+    // The number 2 written as an integer; `2.0`, `"2"`, `1` and the rest are other versions.
     if probe.version != UI_STATE_VERSION {
         return Err(UiStateFault::Version {
             found: probe.version.to_string().into(),
         });
     }
-    let text: TextV1 = serde_json::from_slice(bytes).map_err(|error| malformed(&error))?;
+    let text: TextV2 = serde_json::from_slice(bytes).map_err(|error| malformed(&error))?;
     Ok(UiState {
         conversation_choices: Box::new(text.conversation_choices),
         layout: text.layout,
@@ -519,7 +598,29 @@ pub fn ui_state_from_text(bytes: &[u8]) -> Result<UiState, UiStateFault> {
                     target: choice.target.map(TextTarget::target),
                 })
                 .collect(),
+            places: session
+                .places
+                .into_iter()
+                .map(|place| DocumentPlace {
+                    path: path_of(place.path),
+                    line: place.line,
+                    column: place.column,
+                    top_line: place.top_line,
+                })
+                .collect(),
         }),
+        expansions: text
+            .expansions
+            .into_iter()
+            .map(|expansion| TreeExpansion {
+                folder: path_of(expansion.folder),
+                rows: expansion.rows,
+            })
+            .collect(),
+        columns: ColumnWidths {
+            results_history: text.columns.results_history,
+            run_summary: text.columns.run_summary,
+        },
     })
 }
 
@@ -542,15 +643,47 @@ fn path_of(text: String) -> Arc<Path> {
 }
 
 /// The first pass: only `version`, in any JSON object. Other members are skipped here and
-/// checked by the second pass; a repeated `version` is refused here.
-#[derive(Deserialize)]
+/// checked by the second pass; a repeated `version` is refused here. Only an object is read:
+/// a derived struct would also take an array (`[2]`), which is no UI state of any version.
 struct VersionProbe {
     version: serde_json::Value,
 }
 
+impl<'de> Deserialize<'de> for VersionProbe {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Probe;
+        impl<'de> serde::de::Visitor<'de> for Probe {
+            type Value = VersionProbe;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a UI state object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<VersionProbe, A::Error> {
+                let mut version = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "version" {
+                        if version.is_some() {
+                            return Err(serde::de::Error::duplicate_field("version"));
+                        }
+                        version = Some(map.next_value::<serde_json::Value>()?);
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                version
+                    .map(|version| VersionProbe { version })
+                    .ok_or_else(|| serde::de::Error::missing_field("version"))
+            }
+        }
+        deserializer.deserialize_map(Probe)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TextV1 {
+struct TextV2 {
     #[serde(default, skip_serializing_if = "is_default")]
     conversation_choices: ConversationChoices,
     version: u32,
@@ -562,6 +695,42 @@ struct TextV1 {
     recent_folders: Vec<String>,
     #[serde(deserialize_with = "present")]
     session: Option<TextSession>,
+    /// Package UXR-WORK: written always, `[]` when nothing is kept.
+    #[serde(deserialize_with = "expansions")]
+    expansions: Vec<TextExpansion>,
+    columns: TextColumns,
+}
+
+/// One open document's caret and scroll (package UXR-WORK).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextPlace {
+    path: String,
+    #[serde(deserialize_with = "from_one")]
+    line: u32,
+    #[serde(deserialize_with = "from_one")]
+    column: u32,
+    #[serde(deserialize_with = "from_one")]
+    top_line: u32,
+}
+
+/// One folder's expanded rows (package UXR-WORK).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextExpansion {
+    folder: String,
+    #[serde(deserialize_with = "expanded_rows")]
+    rows: Vec<String>,
+}
+
+/// The column widths (package UXR-WORK): every member written, `null` for a first width.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextColumns {
+    #[serde(deserialize_with = "column_width")]
+    results_history: Option<u32>,
+    #[serde(deserialize_with = "column_width")]
+    run_summary: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -579,6 +748,9 @@ struct TextSession {
         deserialize_with = "project_choices"
     )]
     choices: Vec<TextChoices>,
+    /// Package UXR-WORK: written always, `[]` when there is none.
+    #[serde(deserialize_with = "document_places")]
+    places: Vec<TextPlace>,
 }
 
 /// One folder's last choices: every member written, `null` when nothing was chosen.
@@ -675,4 +847,75 @@ fn open_tabs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, 
         ));
     }
     Ok(open)
+}
+
+/// A line or a column, from 1.
+fn from_one<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = u32::deserialize(deserializer)?;
+    if value == 0 {
+        return Err(D::Error::custom("lines and columns count from 1"));
+    }
+    Ok(value)
+}
+
+/// `session.places`: at most `SESSION_TABS_MAX`, no path twice (the same `Path`).
+fn document_places<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<TextPlace>, D::Error> {
+    let places = Vec::<TextPlace>::deserialize(deserializer)?;
+    if places.len() > SESSION_TABS_MAX {
+        return Err(D::Error::invalid_length(
+            places.len(),
+            &"at most SESSION_TABS_MAX places",
+        ));
+    }
+    let mut seen = HashSet::new();
+    if !places
+        .iter()
+        .all(|place| seen.insert(Path::new(&place.path)))
+    {
+        return Err(D::Error::custom("a document's place is listed twice"));
+    }
+    Ok(places)
+}
+
+/// `expansions`: at most `EXPANSION_FOLDERS_MAX`, no folder twice (the same `Path`).
+fn expansions<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<TextExpansion>, D::Error> {
+    let expansions = Vec::<TextExpansion>::deserialize(deserializer)?;
+    if expansions.len() > EXPANSION_FOLDERS_MAX {
+        return Err(D::Error::invalid_length(
+            expansions.len(),
+            &"at most EXPANSION_FOLDERS_MAX folders",
+        ));
+    }
+    let mut seen = HashSet::new();
+    if !expansions
+        .iter()
+        .all(|expansion| seen.insert(Path::new(&expansion.folder)))
+    {
+        return Err(D::Error::custom("a folder's expansion is listed twice"));
+    }
+    Ok(expansions)
+}
+
+/// `expansions[].rows`: at most `EXPANDED_ROWS_MAX`.
+fn expanded_rows<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    let rows = Vec::<String>::deserialize(deserializer)?;
+    if rows.len() > EXPANDED_ROWS_MAX {
+        return Err(D::Error::invalid_length(
+            rows.len(),
+            &"at most EXPANDED_ROWS_MAX rows",
+        ));
+    }
+    Ok(rows)
+}
+
+/// A column width: `null`, or a whole number from 1 up to `COLUMN_WIDTH_MAX`. Written always:
+/// with `deserialize_with` a missing member is refused.
+fn column_width<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    let width = Option::<u32>::deserialize(deserializer)?;
+    if width.is_some_and(|width| width == 0 || width > COLUMN_WIDTH_MAX) {
+        return Err(D::Error::custom(
+            "a column width is from 1 to COLUMN_WIDTH_MAX",
+        ));
+    }
+    Ok(width)
 }

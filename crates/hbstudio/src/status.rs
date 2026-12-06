@@ -70,6 +70,9 @@ pub enum StatusKind {
     PauseLimit,
     /// The app waits for a person's answer (package UXR-FLOW).
     Waiting,
+    /// The active document's file changed on disk or is gone, as the window's activation found
+    /// (package UXR-WORK, `ux.md` 4.7).
+    ChangedOnDisk,
 }
 
 impl StatusKind {
@@ -89,7 +92,8 @@ impl StatusKind {
             | StatusKind::NoticeWarning
             | StatusKind::IdleLimit
             | StatusKind::PauseLimit
-            | StatusKind::Waiting => Icon::Warning,
+            | StatusKind::Waiting
+            | StatusKind::ChangedOnDisk => Icon::Warning,
         }
     }
 
@@ -107,7 +111,8 @@ impl StatusKind {
             | StatusKind::NoticeWarning
             | StatusKind::IdleLimit
             | StatusKind::PauseLimit
-            | StatusKind::Waiting => StatusTone::Warning,
+            | StatusKind::Waiting
+            | StatusKind::ChangedOnDisk => StatusTone::Warning,
         }
     }
 }

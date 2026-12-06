@@ -882,3 +882,10 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 - `reveal(NavTarget::Position { line, column, expect })`: 그 줄(과 칸)에 캐럿을 놓는다. 글에 없는 줄·칸은 알림 `TargetGone`(`가려는 자리가 글에 없음`)이고 캐럿은 움직이지 않는다. `expect`가 있고 그 줄의 글이 다르면 그 줄로 가고 알림 `SourceNotice::LineChanged`(`찾은 뒤에 바뀐 줄` / `Line changed since the search`)를 낸다.
 - 찾기 막대의 맞추기 규칙은 `hbs_workspace::literal_matches`로 옮겼다(프로젝트 찾기와 한 규칙). 이 크레이트의 `find.rs`는 없다. 동작은 그대로다.
 - 들여쓰기 안내선은 키트가 그린다(`hbs_ui.md`의 「꾸러미 UXR-NAV」). 원문 뷰는 들여쓰기 폭을 지금처럼 위젯의 옵션으로 준다.
+
+## 꾸러미 UXR-WORK: 캐럿과 스크롤의 자리 (ADR 0071의 결정 5, `ux.md` 2.1.1 「캐럿과 스크롤의 복원」)
+
+- `ViewPlace { line, column, top_line }`: 캐럿의 줄과 칸(1부터, 칸은 유니코드 scalar)과 보이는 곳의 첫 줄.
+- `SourceView::place(cx) -> Option<ViewPlace>`: 지금의 자리. 글이 없는 보기는 `None`이다. 조립이 UI 상태에 쓴다.
+- `SourceView::restore_place(place, window, cx) -> Result<bool, SourceViewError>`: 캐럿을 그 자리에 놓고 그 첫 줄을 처음에 보인다(`Ok(true)`). 캐럿의 자리나 첫 줄이 지금 글에 없으면 문서의 처음에 놓고 첫 줄을 처음에 보이며 `Ok(false)`다: 다른 자리를 짓지 않고 알림도 없다(`TargetGone`이 아니다). 포커스는 움직이지 않는다. 기다리던 테스트 드러내기는 버린다. 서비스가 모르는 문서는 `UnknownDocument`다.
+- 시험: 조립의 `tests/uxr_work`(다시 띄운 앱의 같은 자리, 짧아진 파일의 처음).

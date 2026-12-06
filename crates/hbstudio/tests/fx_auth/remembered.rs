@@ -32,7 +32,10 @@ fn write_state(scratch: &ScratchApp, folder: &Path, choices: Vec<ProjectChoices>
             open: Vec::new(),
             active: None,
             choices,
+            places: Vec::new(),
         }),
+        expansions: Vec::new(),
+        columns: Default::default(),
     };
     let text = ui_state_to_text(&state).unwrap();
     scratch.write(&scratch.ui_state_file(), text.as_bytes());

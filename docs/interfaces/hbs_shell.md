@@ -175,13 +175,13 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
 
 키맵 호출자는 모든 바인딩에 문맥을 두고 `install_keymap` 등 앱·뷰 등록을 마친 뒤 마지막에 `hbs_ui::install_text_input_keymap`을 호출한다. 보호 뒤의 등록·문맥 없는 등록은 금지다(T058 v2 결정 10, 접점 3의 IME 계약).
 
-## 창 배치 상태 값 — 판 1
+## 창 배치 상태 값 — 판 1 (판 2는 아래 「꾸러미 UXR-WORK」)
 
 `LayoutState`는 다음 값이다. 직렬화 형식이나 파일 위치를 결정하지 않는다.
 
 | 필드 | 형식·의미 |
 |---|---|
-| `version` | `u32`, 현재 1 |
+| `version` | `u32`, 현재 2(꾸러미 UXR-WORK. 판 2는 `places`를 더했다) |
 | `normal_bounds` | `Rect { x, y, width, height }`, 각각 유한한 `f32`, DIP |
 | `maximized` | `bool`, 최대화. 위 사각형은 되돌릴 위치·크기 |
 | `regions` | 고정 순서의 `[RegionState; 5]` |
@@ -1115,7 +1115,7 @@ impl Shell {
    `{"width_rem":n}`, `{"height_rem":n}`이다. 수는 다시 읽으면 같은 `f32`가 되는 가장 짧은 글이고
    정수에도 소수점이 붙는다(`1440.0`). `active_panel`은 글이나 `null`이다. ASCII가 아닌 글은 그대로
    쓴다. 유한하지 않은 수는 `null`로 쓰이고 그 글은 읽히지 않는다(`Malformed`). 셸의 상태는 언제나
-   유한하다. 손으로 쓴 예가 fixture `layout_text_v1()`이다.
+   유한하다. 손으로 쓴 예가 fixture `layout_text_v2()`이다(판 2, 꾸러미 UXR-WORK).
 2. **읽기.** `layout_from_text(text)`는 먼저 `version`만 읽는다. 글은 JSON 객체 하나여야 하고
    `version`이 꼭 한 번 있어야 한다. 그 값이 수 `1`이 아니면 `Version { found }`이다(`found`는 그 값의
    JSON 글: `2`, `"1"`, `1.0`, `null`). 그다음 글 전체를 판 1의 구조로 읽는다. 모든 멤버가 있어야
@@ -1205,7 +1205,7 @@ impl Shell {
 |---|---|---|
 | `expected_keymap()`(`keys.rs`) | `KEYMAP`의 열두 줄(계약 55 뒤에는 처음 열두 줄, 2단계의 키)과 근거. 새 줄: `Ctrl+P`는 `Evidence::Zed`(§9.9, `file_finder::Toggle`, `Workspace`), `Ctrl+,`는 `Evidence::ZedKeyTable { section: "3.2", heading, does: "설정 창", source }`(키, 동작, 출처 칸의 표. 동작 이름과 문맥이 없다) | `hbs_shell` |
 | `expected_close_window()`(`close_window.rs`) | 창 닫기 확인의 제목, 답 셋, 처음 답과 취소 답의 번호, 글이 드는 제목 수, 제목 하나, 여덟, 열하나의 글(`CloseWindow`) | `hbs_shell`, 조립 |
-| `layout_text_v1()`(`layout_text.rs`) | 손으로 쓴 판 1의 글과 그 `LayoutState`(`LayoutText`). 모든 영역이 기본값과 다르고 음수 좌표, 소수, 닫힌 영역, 없는 활성 패널, 한글 id를 담는다. 글은 옆의 자료 파일 `layout_text_v1.json`이다(한 줄, 끝에 줄바꿈 없음): `version`이 `tools/policy/wire-keys.txt`의 이름이라 `hbs_wire` 밖의 Rust 글자 리터럴은 그것을 JSON 키로 담을 수 없고, 자료 파일은 그 검사 밖이다 | `hbs_shell`, 조립의 재시작 시험 |
+| `layout_text_v2()`(`layout_text.rs`) | 손으로 쓴 판 2의 글(꾸러미 UXR-WORK가 판 1에서 고쳐 `places` 둘을 더함)과 그 `LayoutState`(`LayoutText`). 모든 영역이 기본값과 다르고 음수 좌표, 소수, 닫힌 영역, 없는 활성 패널, 한글 id를 담는다. 글은 옆의 자료 파일 `layout_text_v2.json`이다(한 줄, 끝에 줄바꿈 없음): `version`이 `tools/policy/wire-keys.txt`의 이름이라 `hbs_wire` 밖의 Rust 글자 리터럴은 그것을 JSON 키로 담을 수 없고, 자료 파일은 그 검사 밖이다 | `hbs_shell`, 조립의 재시작 시험 |
 | `expected_contract48_strings()`(`contract48.rs`) | 두 명령 id, `더 있음`, 찾기의 두 상한, 발췌의 상한(`Contract48Strings`) | `hbs_shell` |
 
 **시험 대상.**
@@ -2108,3 +2108,20 @@ View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축�
   - `Lines(Arc<[u32]>)`: 줄로 가기. 줄마다의 스칼라 수를 받는다. 검색어가 `{줄}`이나 `{줄}:{칸}`이고(`line_query`) 글에 그 자리가 있으면(`position_in`: 그 줄이 있고 칸이 줄의 스칼라 수 + 1 이하) 고를 수 있는 한 줄(`{n}줄, {c}칸` / `Ln {n}, Col {c}`, 칸이 없으면 `{n}줄`), 아니면 고를 수 없는 한 줄(검색어, 이유 `가려는 자리가 글에 없음` / `Navigation target missing from the document`). 빈 검색어는 줄이 없다(빈 문구). 가까운 자리로 깎지 않는다. 사양의 항목은 읽지 않는다.
 - 사건 `FinderEvent::ConfirmedAt { finder, item, at: FinderPosition { line, column } }`: 자리가 있는 고르기. 자리가 없으면 지금처럼 `Confirmed`다.
 - 시험: `tests/finder/mod.rs`의 「package UXR-NAV」 세 시험.
+
+## 꾸러미 UXR-WORK: 패널 옮기기, 영역 최대화, 배치 상태 판 2 (ADR 0071의 결정 5, `ux.md` 1 「패널 옮기기와 영역 최대화」)
+
+ADR 0071 「결과」의 「안고 가는 것」의 배치 상태의 꼴이 이 절이다. 위 「창 배치 상태 값 — 판 1」과 48.11의 글은 판 2로 읽는다: 판 2는 판 1에 `places` 하나를 더한 것이고, 그 밖의 멤버와 규칙은 그대로다.
+
+- **판 2.** `STATE_VERSION`은 2다. `LayoutState::places: Vec<PanelPlace>`(`PanelPlace { panel: String, region: Region }`)는 사람이 자기 등록 영역 밖으로 옮긴 패널마다 하나다. 자리가 없는 패널은 자기 영역에 있다. `validate`는 빈 id, 두 번 든 패널, 왼쪽·오른쪽·아래(`Region::MOVABLE`) 밖의 영역을 `StateError::PanelPlace(id)`로 거절한다(`패널 {id}의 자리 오류` / `Invalid place of panel {id}`). 거절된 값은 지금처럼 `RejectedState`이고 창은 기본 배치다.
+- **판 2의 글.** `layout_to_text`는 `regions` 뒤에 `places`를 늘 쓴다(옮긴 패널이 없으면 `[]`): 자리마다 `{"panel":…,"region":…}`이고 영역은 `left`, `center`, `right`, `bottom`, `auxiliary` 가운데 하나다. `layout_from_text`는 `version`이 수 `2`가 아니면 `Version { found }`다: **판 1의 글도 다른 판**이고 옮겨 읽지 않는다. 판 1의 글은 UI 상태 파일 판 1 안에만 있었고, 그 파일은 작업공간이 통째로 받지 않는다(`hbs_workspace.md`의 「꾸러미 UXR-WORK」). 손으로 쓴 예는 fixture `layout_text_v2()`(자료 파일 `layout_text_v2.json`)다.
+- **자리 고르기.** `Shell::new`는 등록 영역이 왼쪽·오른쪽·아래인 패널을 `places`가 가리키는 영역에 둔다. 그 밖은 지금처럼 자기 영역이나 옛 자리(`Panel::formerly_in`)다. 셸은 시작할 때 이번 실행에 없는 패널의 자리를 버린다(`ux.md` 1: 자리가 없는 패널은 처음 자리).
+- **옮기기.** `Shell::move_panel(id, to, window, cx) -> Result<(), ShellError>`. 패널은 `to`의 마지막 패널로 서고 보이며, 떠난 영역은 그 패널 전에 보이던 패널(없으면 첫 패널)을 보이거나 남은 패널이 없으면 닫힌다. 포커스가 그 패널의 보기 안에 있었으면 그대로 있고, 떠난 영역 자체에 있었으면 새 영역으로 간다. 상태 표시줄의 칸은 새로 지어지고 그 패널의 아이콘은 새 영역의 무리에 선다. `LayoutChanged` 하나가 난다. 최대화가 풀린다. 거절(아무것도 바뀌지 않음): 없는 id `UnknownPanel`, 겹침 층 `OverlayOpen`, 가운데·보조의 패널이나 옮길 수 없는 영역 `PanelNotMovable(id)`(`옮길 수 없는 패널: {id}`), 이미 있는 영역 `Unavailable { id: 그 옮기기 명령의 id, reason: 이미 이 영역에 있음 }`. `Shell::panel_region(id)`는 패널이 지금 있는 영역이다.
+- **더 보기.** 옮길 수 있는 패널의 더 보기는 자기 항목, 메뉴 묶음 뒤, `패널 닫기` 앞에 `왼쪽으로 옮기기` / `Move to the left`, `오른쪽으로 옮기기` / `Move to the right`, `아래로 옮기기` / `Move to the bottom`을 든다. 패널이 있는 영역의 항목은 `쓸 수 없음(이미 이 영역에 있음)`으로 꺼진다. 더 보기의 사건은 이제 패널의 자리가 아니라 id로 패널을 찾는다.
+- **영역 최대화.** 셸은 최대화한 영역 하나를 갖는다(`Shell::maximized_area()`). 배치 상태에 들지 않고 `LayoutChanged`도 없다: 다시 띄운 창은 보통 배치다. 최대화한 영역은 제목 표시줄과 상태 표시줄 사이 전부를 차지하고 다른 영역과 분할선은 그려지지 않는다. 그 영역들의 `Visibility`는 새 값 `BehindMaximized`다(공간 부족이 아니다: 상태 표시줄의 칸에 `공간 부족`이 붙지 않는다). 최대화한 영역의 머리(가운데는 띠의 끝)에 켜진 모양의 단추(`shell-maximized-button`, 제목은 그 명령의 제목)가 있어 누르면 되돌린다. 다른 영역의 패널을 보이는 `activate_panel`, 상태 표시줄의 그 패널 아이콘(최대화 뒤에 가려진 패널은 닫히지 않고 보인다), 최대화한 영역을 닫는 `set_open`, `move_panel`이 최대화를 푼다.
+- **포커스가 있는 영역.** 셸은 마지막으로 포커스를 받은 영역을 따로 기억한다. 포커스가 제목 표시줄이나 상태 표시줄로 가면 비고, 겹침 층은 그대로 둔다. 최대화와 옮기기는 이것으로 판단한다.
+- **명령.** `WORKBENCH_COMMANDS`(`AREA_MAXIMIZE` `hbstudio.area.maximize`, `PANEL_MOVE_LEFT`·`PANEL_MOVE_RIGHT`·`PANEL_MOVE_BOTTOM` `hbstudio.panel.move_*`, 제목은 `hbs_keymap.md` 12.5절)는 셸의 명령 넷(`SHELL_COMMANDS`)과 달리 등록한 쪽이 등록한다: 셸이 그 명령들을 자기 줄로 더하면 팔레트의 사례(fixture `palette_cases`)가 바뀐다. 가용성은 `workbench_availability(id, &CommandContext) -> Option<Availability>`(다른 id는 `None`), 실행은 `Shell::run_workbench_command(id, window, cx)`(그때 다시 묻고, 쓸 수 없으면 `Unavailable`, 모르는 id는 `UnknownCommand`)다. 이유: 옮길 패널이 없으면 `옮길 패널에 포커스 없음`, 같은 영역이면 `이미 이 영역에 있음`, 최대화한 영역이 없고 포커스가 있는 영역도 없으면 `최대화할 영역에 포커스 없음`(`UNAVAILABLE_NO_PANEL_FOCUS`, `UNAVAILABLE_SAME_REGION`, `UNAVAILABLE_NO_AREA_FOCUS`).
+- **`CommandContext`의 새 필드.** `focused_area`(포커스가 있는 영역, 그려진 동안), `movable_panel`(포커스가 있는 옮길 수 있는 패널과 그 영역), `maximized_area`. `Default`가 셋 다 `None`이다.
+- **fixture 접근.** `Shell::status_focus_for_test()`(기능 `fixtures`): 상태 표시줄 자체의 포커스.
+- **「안전 상태로」.** 자리는 바뀌지 않는다: 상태 표시줄의 첫 칸이고 어느 배치, 최대화에서도 그려지며 그 키는 뿌리의 묶음이다.
+- 시험: `tests/work/mod.rs`(옮기기와 다시 띄운 셸, 마지막 패널이 떠난 영역, 거절 다섯, 포커스의 패널을 옮기는 명령과 이유, 더 보기의 옮기기, 최대화와 상태 표시줄·「안전 상태로」·잠긴 키, 최대화 뒤의 아이콘, 자리의 검사와 판 1의 글), `tests/fixture/contract48.rs`·`tests/surface/contract48.rs`의 판 2 글, `tests/tabs/mod.rs`의 판 2.

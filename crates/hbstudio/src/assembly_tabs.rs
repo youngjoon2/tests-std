@@ -171,6 +171,8 @@ pub(super) enum Purpose {
     SettingsFile,
     /// `키: 키 파일 열기` (contract change KEY-C, `hbstudio.md` KEY-C 4).
     KeymapFile,
+    /// `탭: 닫은 탭 다시 열기` (package UXR-WORK): the caret where the tab had it.
+    Reopen(Option<hbs_view_source::ViewPlace>),
 }
 
 /// An open request that waits for its answer.
@@ -241,10 +243,16 @@ impl Assembly {
                 path,
                 error,
             } => self.open_failed(*request, path, error, cx),
-            DocumentEvent::Changed { id, .. } | DocumentEvent::Reloaded { id } => {
+            DocumentEvent::Changed { id, .. } => self.mark_dirty(*id, cx),
+            DocumentEvent::Reloaded { id } => {
+                // Read again: the disk's mark is gone (package UXR-WORK).
+                self.forget_disk_mark(*id, cx);
                 self.mark_dirty(*id, cx)
             }
-            DocumentEvent::Saved { id, .. } => self.saved(*id, cx),
+            DocumentEvent::Saved { id, .. } => {
+                self.forget_disk_mark(*id, cx);
+                self.saved(*id, cx)
+            }
             DocumentEvent::SaveFailed { id, error, .. } => self.save_failed(*id, error, cx),
             DocumentEvent::Closed { id } => {
                 if self.settings_document == Some(*id) {
@@ -301,8 +309,11 @@ impl Assembly {
             self.keymap_document = Some(id);
         }
         self.show_document(id, &opening.target, cx);
+        if let Purpose::Reopen(Some(place)) = opening.purpose {
+            self.restore_view_place(id, place, cx);
+        }
         if let Purpose::Session(path) = opening.purpose {
-            self.restored(path, id);
+            self.restored(path, id, cx);
             self.restore_next(cx);
         }
     }
@@ -1129,6 +1140,30 @@ impl Assembly {
         error: &SaveError,
         cx: &mut Context<Self>,
     ) {
+        self.ask_disk_question_or(id, tab, disk, Some(error), cx);
+    }
+
+    /// The changed-on-disk question of `파일: 디스크에서 다시 읽기` (package UXR-WORK): the
+    /// same question and answers as after a refused save; a question that cannot be shown now
+    /// is the shell's refusal as a notice.
+    pub(super) fn ask_disk_question(
+        &mut self,
+        id: DocumentId,
+        tab: &TabId,
+        disk: DiskVersion,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask_disk_question_or(id, tab, disk, None, cx);
+    }
+
+    fn ask_disk_question_or(
+        &mut self,
+        id: DocumentId,
+        tab: &TabId,
+        disk: DiskVersion,
+        error: Option<&SaveError>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(shell) = self.shell.clone() else {
             return;
         };
@@ -1143,11 +1178,13 @@ impl Assembly {
             return;
         };
         let Ok(spec) = changed_on_disk_prompt(&title) else {
-            self.translated_notice(
-                NoticeLevel::Error,
-                |lang| save_error_text_in(lang, error),
-                cx,
-            );
+            if let Some(error) = error {
+                self.translated_notice(
+                    NoticeLevel::Error,
+                    |lang| save_error_text_in(lang, error),
+                    cx,
+                );
+            }
             return;
         };
         let prompt: SharedString = format!("hbstudio.changed_on_disk.{}", self.next_prompt).into();
@@ -1168,9 +1205,15 @@ impl Assembly {
                     },
                 );
             }
-            Some(Err(_)) => self.translated_notice(
+            Some(Err(refused)) => self.translated_notice(
                 NoticeLevel::Error,
-                |lang| save_error_text_in(lang, error),
+                |lang| match error {
+                    Some(error) => save_error_text_in(lang, error),
+                    None => crate::text::command_failed_text(
+                        super::commands::command_title_in(super::work::FILE_RELOAD, lang),
+                        &refused.text_in(lang),
+                    ),
+                },
                 cx,
             ),
             None => {}
@@ -1247,6 +1290,9 @@ impl Assembly {
         let Some(id) = self.document_of(tab) else {
             return;
         };
+        // For `탭: 닫은 탭 다시 열기`, before the view is let go (package UXR-WORK).
+        self.keep_closed_tab(tab, cx);
+        self.disk_marks.remove(&id);
         self.tabs.remove(&id);
         self.parts.documents.borrow_mut().remove(tab);
         self.then_close.remove(&id);

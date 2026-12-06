@@ -12,7 +12,7 @@ use hbs_shell::{
     finder_more_reason,
     fixtures::{
         Evidence, expected_close_window, expected_contract48_strings, expected_keymap,
-        layout_text_v1,
+        layout_text_v2,
     },
 };
 use hbs_ui::{UiLanguage, UiPhrase};
@@ -276,15 +276,15 @@ fn preferred_text(preferred: PreferredSize) -> String {
 
 #[test]
 fn the_layout_text_is_one_line_with_each_member_once_per_place() {
-    let fixture = layout_text_v1();
+    let fixture = layout_text_v2();
     let text = fixture.text;
     // One line without a line break at the end: the bytes of the data file (`hbs_shell.md` 48.11).
     assert!(!text.contains(['\r', '\n']));
-    // The first member is the version, 1.
+    // The first member is the version, 2 (package UXR-WORK).
     let first = &text[1..text.find(',').unwrap()];
     let (name, value) = first.split_once(':').unwrap();
     assert!(text.starts_with('{'));
-    assert_eq!((name, value), ("\"version\"", "1"));
+    assert_eq!((name, value), ("\"version\"", "2"));
     assert_eq!(text.matches('{').count(), text.matches('}').count());
     for (member, times) in [
         ("version", 1),
@@ -294,6 +294,9 @@ fn the_layout_text_is_one_line_with_each_member_once_per_place() {
         ("open", 5),
         ("preferred", 5),
         ("active_panel", 5),
+        ("places", 1),
+        ("panel", 2),
+        ("region", 2),
     ]
     .into_iter()
     .chain(REGION_NAMES.map(|name| (name, 1)))
@@ -308,7 +311,7 @@ fn the_layout_text_is_one_line_with_each_member_once_per_place() {
 
 #[test]
 fn the_layout_text_says_what_its_state_holds() {
-    let fixture = layout_text_v1();
+    let fixture = layout_text_v2();
     let (text, state) = (fixture.text, &fixture.state);
     let bounds = state.normal_bounds;
     assert!(text.contains(&format!(
@@ -330,15 +333,32 @@ fn the_layout_text_says_what_its_state_holds() {
     }
     // Text other than ASCII is written as it is.
     assert!(text.contains("\"개요\""));
+    // The places in their order, each region in snake case (package UXR-WORK).
+    let places: Vec<String> = state
+        .places
+        .iter()
+        .map(|place| {
+            // The member's name is a wire field name: a JSON key in a literal is refused
+            // outside `hbs_wire` (`tools/policy/wire-keys.txt`), so it is put in as a value.
+            format!(
+                "{{\"panel\":\"{}\",\"{}\":\"{}\"}}",
+                place.panel,
+                "region",
+                format!("{:?}", place.region).to_lowercase()
+            )
+        })
+        .collect();
+    assert!(text.ends_with(&format!(",\"places\":[{}]}}", places.join(","))));
 }
 
 #[test]
 fn the_layout_state_is_valid_and_differs_from_the_default_in_every_region() {
-    let state = layout_text_v1().state;
+    let state = layout_text_v2().state;
     assert_eq!(state.validate(), Ok(()));
     let default = LayoutState::default();
     assert_ne!(state.normal_bounds, default.normal_bounds);
     assert_ne!(state.maximized, default.maximized);
+    assert_ne!(state.places, default.places);
     for region in Region::ALL {
         assert_ne!(
             state.regions[region.index()],

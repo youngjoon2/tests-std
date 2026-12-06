@@ -89,6 +89,10 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 3
         // UXR-NAV: the eight of group C (`hbs_keymap.md` 12.5).
         + 8
+        // UXR-WORK: the shell's workbench commands the assembly registers, and its own two
+        // (`탭: 닫은 탭 다시 열기`, `파일: 디스크에서 다시 읽기`; `assembly_work.rs`, not exported).
+        + hbs_shell::WORKBENCH_COMMANDS.len()
+        + 2
         + hbstudio::KEYMAP_COMMANDS.len() // The key commands of KEY-G1 (`hbstudio.md` KEY-C 4).
         + SHELL_COMMANDS.len();
     assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);

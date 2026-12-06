@@ -3398,3 +3398,10 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 ### 찾은 범위의 행
 
 - `TreeLabelStyle::Matched(Arc<[Range<usize>]>)`: 내용 글꼴로 그리고 주어진 바이트 범위를 `text.accent`로 칠한다(「찾기」 패널의 줄 행). 범위는 차례대로, 겹치지 않고, 글자 경계다.
+
+## 꾸러미 UXR-WORK: 문서 편집기의 첫 줄, 패널 안의 열 (ADR 0071의 결정 5, `ux.md` 1, 2.1.1)
+
+- `DocumentEditor::scroll_to_row(row, cx) -> Result<(), EditorError>`: 다음 그림에서 `row`(0부터)가 보이는 곳의 첫 행이 되게 넘긴다(글이 넘어가는 데까지). 글에 없는 행은 `PositionOutOfRange`이고 아무것도 넘기지 않는다. 캐럿은 그대로다. 그 뒤의 드러내기나 캐럿 이동이 이것을 바꾼다. 되살린 문서의 스크롤에 쓴다.
+- `DocumentEditor::top_row() -> usize`: 보이는 곳의 첫 행(0부터). 기다리는 `scroll_to_row`가 있으면 그 행이고, 아니면 마지막 그림이 처음 그린 행이며, 첫 그림 전에는 0이다.
+- `split::column_extent(width, min) -> SplitExtent`, `split::column_width_of(first_rem) -> u32`, `split::COLUMN_WIDTH_MAX`(65536): 패널 안의 열 뒤의 분할선(결과의 이력 열, 실행 패널의 요약 열). 폭은 기본 UI 크기의 DIP 정수이고, 분할선은 그 폭에서 `COLUMN_WIDTH_MAX`까지 끈다(`min` 아래로는 가지 않는다). 패널은 자리가 모자라면 열을 더 좁게 놓는다. 분할선은 지금의 `Splitter`(끌기와 방향 키)다.
+- 시험: 조립의 `tests/uxr_work`(열을 키로 옮긴 뒤 다시 띄움, 캐럿과 첫 줄의 왕복).

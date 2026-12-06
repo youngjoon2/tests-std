@@ -81,6 +81,10 @@ pub struct ResultsView {
     message: Option<LocalizedText>,
     message_icon: Icon,
     painted: Rc<RefCell<Painted>>,
+    /// The splitter after the history column and the width a person dragged it to, in DIP at
+    /// the default UI size (package UXR-WORK); `None` keeps the first width.
+    history_split: Entity<hbs_ui::split::Splitter>,
+    history_width: Option<u32>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_results(
@@ -246,6 +250,24 @@ pub fn create_results(
             cx.subscribe_in(&services.documents, window, ResultsView::document_event),
             cx.subscribe(&services.navigator, ResultsView::line_event),
         ];
+        let history_split = cx.new(|cx| {
+            hbs_ui::split::Splitter::new(
+                hbs_ui::split::SplitAxis::Horizontal,
+                hbs_ui::split::column_extent(HISTORY_WIDTH as u32, HISTORY_MIN_WIDTH),
+                appearance.clone(),
+                // After the record actions and the details (the places of `tab_index`).
+                tab_index + 3 + RecordAction::ALL.len() as isize,
+                cx,
+            )
+        });
+        let mut subs = subs;
+        subs.push(cx.subscribe(
+            &history_split,
+            |v: &mut ResultsView, _, changed: &hbs_ui::split::SplitChanged, cx| {
+                v.history_width = Some(hbs_ui::split::column_width_of(changed.first_rem));
+                cx.notify();
+            },
+        ));
         let state = services.runs.read(cx).snapshot().history.clone();
         let mut view = ResultsView {
             language: lang,
@@ -299,6 +321,8 @@ pub fn create_results(
                 marks: None,
             },
             painted: Rc::default(),
+            history_split,
+            history_width: None,
             _subscriptions: subs,
         };
         view.set_history(state, cx);
@@ -1208,7 +1232,10 @@ impl Render for ResultsView {
                 .child(
                     div()
                         .debug_selector(|| "results-history-column".to_string())
-                        .w(style.metrics.scaled_px(HISTORY_WIDTH))
+                        .map(|column| match self.history_width {
+                            Some(width) => column.w(hbs_ui::split::column_px(style.metrics, width)),
+                            None => column.w(style.metrics.scaled_px(HISTORY_WIDTH)),
+                        })
                         .max_w(gpui::relative(0.5))
                         .flex_shrink_0()
                         .min_w_0()
@@ -1216,10 +1243,16 @@ impl Render for ResultsView {
                         .flex_col()
                         .child(div().flex_1().min_h_0().child(self.history.clone())),
                 )
+                // The line between the columns is the splitter's (package UXR-WORK).
                 .child(
                     div()
-                        .border_l_1()
-                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                        .debug_selector(|| "results-history-split".to_string())
+                        .flex_shrink_0()
+                        .h_full()
+                        .child(self.history_split.clone()),
+                )
+                .child(
+                    div()
                         .flex_1()
                         .min_w_0()
                         .flex()
@@ -1385,6 +1418,34 @@ impl ResultsView {
 /// The history column's width at the default UI size (the mock's `.split`, 330): a column
 /// width, not a spacing step.
 const HISTORY_WIDTH: f32 = 330.;
+/// The least width a drag leaves the history column, at the default UI size (package
+/// UXR-WORK): a column width.
+const HISTORY_MIN_WIDTH: u32 = 120;
+
+impl ResultsView {
+    /// The width a person dragged the history column to, in DIP at the default UI size (package
+    /// UXR-WORK, `ux.md` 1); `None` while it has its first width.
+    pub fn history_width(&self) -> Option<u32> {
+        self.history_width
+    }
+
+    /// The splitter after the history column: a person drags it, or moves it with its keys.
+    pub fn history_split(&self) -> Entity<hbs_ui::split::Splitter> {
+        self.history_split.clone()
+    }
+
+    /// Gives the history column the width the UI state kept (package UXR-WORK); `None` is the
+    /// first width. A width below the least is the least.
+    pub fn set_history_width(&mut self, width: Option<u32>, cx: &mut Context<Self>) {
+        let width = width.map(|width| width.max(HISTORY_MIN_WIDTH));
+        self.history_width = width;
+        let extent =
+            hbs_ui::split::column_extent(width.unwrap_or(HISTORY_WIDTH as u32), HISTORY_MIN_WIDTH);
+        self.history_split
+            .update(cx, |split, cx| split.set_extent(extent, cx));
+        cx.notify();
+    }
+}
 
 #[cfg(test)]
 #[path = "../tests/results/history_selection.rs"]

@@ -136,7 +136,7 @@ pub use derived::PROFILE_CHAIN_UNRESOLVED;
 pub use display_words::{
     edit_failure_text_in, plan_skip_text_in, structural_edit_text_in, value_text_in,
 };
-pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
+pub use documents::{DOCUMENT_MAX_BYTES, DiskComparison, Documents, LINE_MAX_BYTES};
 /// The CSV draft of a test document in the app (ADR 0056, package CSVD-G).
 pub use draft::{
     ReconvertAnswer, ReconvertRefusal, Reconverted, UnconvertedLine, draft_label,
@@ -266,10 +266,11 @@ pub use settings::{
 };
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
 pub use ui_state::{
-    AgentChoices, ConversationChoices, RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState,
-    UI_STATE_FILE, UI_STATE_MAX_BYTES, UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault,
-    UiStateLoad, UiStateSaveFailure, UiStateStore, UiStateTextError, UiStateWriteFailure,
-    ui_state_from_text, ui_state_to_text,
+    AgentChoices, COLUMN_WIDTH_MAX, ColumnWidths, ConversationChoices, DocumentPlace,
+    EXPANDED_ROWS_MAX, EXPANSION_FOLDERS_MAX, RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState,
+    TreeExpansion, UI_STATE_FILE, UI_STATE_MAX_BYTES, UI_STATE_VERSION, UiState, UiStateEvent,
+    UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateStore, UiStateTextError,
+    UiStateWriteFailure, ui_state_from_text, ui_state_to_text,
 };
 pub use version::{DiskVersion, SaveMode};
 

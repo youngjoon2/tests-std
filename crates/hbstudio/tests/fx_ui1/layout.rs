@@ -25,6 +25,8 @@ fn a_refused_layout_keeps_the_welcome_panel_usable(cx: &mut TestAppContext) {
         layout_rejected: None,
         recent_folders: Vec::new(),
         session: None,
+        expansions: Vec::new(),
+        columns: Default::default(),
     };
     scratch.write(
         &scratch.ui_state_file(),

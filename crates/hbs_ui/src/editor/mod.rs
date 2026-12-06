@@ -1007,6 +1007,9 @@ enum Reveal {
     Range(Range<usize>),
     /// The caret, without margins (a drag).
     Pointer,
+    /// This row first in the viewport, as far as the text lets it scroll (package UXR-WORK:
+    /// the restored scroll of a document).
+    Top(usize),
 }
 
 /// The state of the find bar (46.11).
@@ -1441,6 +1444,30 @@ impl DocumentEditor {
         self.reveal = Some(Reveal::Range(range));
         cx.notify();
         Ok(())
+    }
+    /// Scrolls so that `row` (from 0) is the first row of the viewport at the next frame, as far
+    /// as the text scrolls (package UXR-WORK: the restored scroll of a document, `ux.md` 2.1.1).
+    /// A row the text does not have is `Err(PositionOutOfRange)` and nothing scrolls; the caret
+    /// stays where it is. A later reveal or caret move replaces it.
+    pub fn scroll_to_row(&mut self, row: usize, cx: &mut Context<Self>) -> Result<(), EditorError> {
+        if row >= text::total_rows(self.source.as_ref()) {
+            return Err(EditorError::PositionOutOfRange);
+        }
+        self.reveal = Some(Reveal::Top(row));
+        cx.notify();
+        Ok(())
+    }
+    /// The first row of the viewport (from 0): the one a pending `scroll_to_row` asked for, else
+    /// the one the last frame painted first; 0 before the first frame.
+    pub fn top_row(&self) -> usize {
+        if let Some(Reveal::Top(row)) = &self.reveal {
+            return *row;
+        }
+        let height = self.frame.row_height;
+        if height <= px(0.) {
+            return 0;
+        }
+        (self.frame.scroll.y / height).floor().max(0.) as usize
     }
     /// Does what the key of `action` does. A request the host refuses is reported as for the
     /// key, with `Rejected(Refused)`, and the call returns `Ok(())`.

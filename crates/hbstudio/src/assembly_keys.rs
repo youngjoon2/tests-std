@@ -334,32 +334,7 @@ fn context_named(name: &str) -> Result<KeyContext, String> {
 /// The commands of `hbs_keymap.md` 12.5 that the catalog declares and the wave's later packages
 /// register (group E; package UXR-TEST; package UXR-NAV registered group C): their titles from the contract's table, so that
 /// the Help key list names them and says they are not there yet, never shows a bare id.
-pub(super) const DECLARED_LATER: [(&str, UiPhrase); 9] = [
-    (
-        "hbstudio.area.maximize",
-        UiPhrase::new("View: Toggle maximized area", "보기: 영역 최대화 켜고 끄기"),
-    ),
-    (
-        "hbstudio.panel.move_left",
-        UiPhrase::new(
-            "View: Move panel to the left",
-            "보기: 패널을 왼쪽으로 옮기기",
-        ),
-    ),
-    (
-        "hbstudio.panel.move_right",
-        UiPhrase::new(
-            "View: Move panel to the right",
-            "보기: 패널을 오른쪽으로 옮기기",
-        ),
-    ),
-    (
-        "hbstudio.panel.move_bottom",
-        UiPhrase::new(
-            "View: Move panel to the bottom",
-            "보기: 패널을 아래로 옮기기",
-        ),
-    ),
+pub(super) const DECLARED_LATER: [(&str, UiPhrase); 3] = [
     (
         "shell.tab.switcher",
         UiPhrase::new("Tab: Tab switcher", "탭: 탭 전환기"),
@@ -369,16 +344,8 @@ pub(super) const DECLARED_LATER: [(&str, UiPhrase); 9] = [
         UiPhrase::new("Tab: Tab switcher (backward)", "탭: 탭 전환기(거꾸로)"),
     ),
     (
-        "hbstudio.tab.reopen_closed",
-        UiPhrase::new("Tab: Reopen closed tab", "탭: 닫은 탭 다시 열기"),
-    ),
-    (
         "shell.tab.close_others",
         UiPhrase::new("Tab: Close other tabs", "탭: 다른 탭 닫기"),
-    ),
-    (
-        "hbstudio.file.reload",
-        UiPhrase::new("File: Reload from disk", "파일: 디스크에서 다시 읽기"),
     ),
 ];
 

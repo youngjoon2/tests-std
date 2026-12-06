@@ -3,14 +3,16 @@
 //! state and wait for its answer, then close the documents and the windows and quit. Every
 //! wait ends on an event of the write itself; there is no timer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui::Context;
 use hbs_shell::{WindowEvent, layout_to_text};
 use hbs_text::Revision;
 use hbs_workspace::{
-    DocumentId, Documents, SESSION_TABS_MAX, SessionState, Stored, UiState, UiStateSaveFailure,
+    DocumentId, DocumentPlace, Documents, SESSION_TABS_MAX, SessionState, Stored, UiState,
+    UiStateSaveFailure,
 };
 
 use super::{Assembly, AssemblyEvent, folder_root};
@@ -189,16 +191,32 @@ impl Assembly {
         let state = self.models.project.read(cx).state();
         // The last choices of each project folder (FX-AUTH, 49.10.1), kept with the session.
         let choices = self.models.context.read(cx).remembered().to_vec();
+        // The open tabs with a file, in strip order, and the caret and scroll of each (package
+        // UXR-WORK).
+        let kept: Vec<(Arc<Path>, Option<DocumentPlace>)> = tabs
+            .iter()
+            .flat_map(|tabs| tabs.iter())
+            .filter_map(|info| {
+                let path = path_of(&info.id)?;
+                let place = self
+                    .source_view(&info.id)
+                    .and_then(|view| view.read(cx).place(cx))
+                    .map(|place| DocumentPlace {
+                        path: Arc::clone(&path),
+                        line: place.line,
+                        column: place.column,
+                        top_line: place.top_line,
+                    });
+                Some((path, place))
+            })
+            .take(SESSION_TABS_MAX)
+            .collect();
         let session = folder_root(&state).map(|folder| SessionState {
             folder: Arc::clone(folder),
-            open: tabs
-                .iter()
-                .flat_map(|tabs| tabs.iter())
-                .filter_map(|info| path_of(&info.id))
-                .take(SESSION_TABS_MAX)
-                .collect(),
+            open: kept.iter().map(|(path, _)| Arc::clone(path)).collect(),
             active: active.as_ref().and_then(path_of),
             choices,
+            places: unique_places(kept.iter().filter_map(|(_, place)| place.clone())),
         });
         UiState {
             conversation_choices: Box::new(self.assist.choices.clone()),
@@ -206,6 +224,8 @@ impl Assembly {
             layout_rejected: self.layout_rejected.clone(),
             recent_folders: self.recent_folders.clone(),
             session,
+            expansions: self.kept_expansions(cx),
+            columns: self.kept_columns(cx),
         }
     }
 }
@@ -218,4 +238,13 @@ fn edited_since(documents: &Documents, seen: &HashMap<DocumentId, Revision>) -> 
             .snapshot(id)
             .is_some_and(|snapshot| snapshot.dirty && seen.get(&id) != Some(&snapshot.revision))
     })
+}
+
+/// The places in their order, each path once (the first): a path open in two tabs keeps one
+/// place, as the text keeps each path once.
+fn unique_places(places: impl Iterator<Item = DocumentPlace>) -> Vec<DocumentPlace> {
+    let mut seen = HashSet::new();
+    places
+        .filter(|place| seen.insert(Arc::clone(&place.path)))
+        .collect()
 }

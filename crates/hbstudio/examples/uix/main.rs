@@ -106,6 +106,8 @@ impl Capture {
                 layout_rejected: None,
                 recent_folders: vec![Path::new(WELCOME_RECENT).into()],
                 session: None,
+                expansions: Vec::new(),
+                columns: Default::default(),
             };
             let text = hbs_workspace::ui_state_to_text(&state)
                 .map_err(|e| format!("Welcome scene state: {e:?}"))?;

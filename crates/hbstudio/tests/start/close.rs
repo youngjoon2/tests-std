@@ -170,6 +170,8 @@ fn closing_during_a_prior_layout_write_waits_for_the_final_session(cx: &mut Test
                     layout_rejected: None,
                     recent_folders: Vec::new(),
                     session: None,
+                    expansions: Vec::new(),
+                    columns: Default::default(),
                 },
                 cx,
             );

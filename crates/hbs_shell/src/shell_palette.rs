@@ -337,6 +337,13 @@ impl Shell {
                     .map(|p| p.id.clone())
             }),
             active_tab: self.active_tab.clone(),
+            focused_area: self
+                .area_focus
+                .filter(|area| self.layout.regions[area.index()].is_some()),
+            movable_panel: self
+                .movable_focused_panel()
+                .and_then(|id| self.panel_region(&id).map(|region| (id, region))),
+            maximized_area: self.maximized_area,
         }
     }
 

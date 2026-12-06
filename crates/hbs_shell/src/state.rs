@@ -1,7 +1,9 @@
 use gpui::{App, Bounds, Pixels, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
 use std::fmt;
 
-pub const STATE_VERSION: u32 = 1;
+/// The version of the layout state (contract 48; 2 from package UXR-WORK, which added the panel
+/// places). A state of another version is refused as a whole: no older version is read.
+pub const STATE_VERSION: u32 = 2;
 // T055/T009 native minimum and initial dimensions, in device-independent pixels.
 pub const NATIVE_MIN: [f32; 2] = [400., 320.];
 pub const INITIAL_SIZE: [f32; 2] = [1280., 800.];
@@ -26,8 +28,15 @@ impl Region {
         Self::Bottom,
         Self::Auxiliary,
     ];
+    /// The regions a panel can be moved between (`ux.md` 1 「패널 옮기기와 영역 최대화」): the
+    /// left, the right and the bottom. The center and the auxiliary region are not.
+    pub const MOVABLE: [Self; 3] = [Self::Left, Self::Right, Self::Bottom];
     pub const fn index(self) -> usize {
         self as usize
+    }
+    /// Whether a panel can be moved into or out of the region.
+    pub const fn is_movable(self) -> bool {
+        matches!(self, Self::Left | Self::Right | Self::Bottom)
     }
     pub const fn label_in(self, lang: hbs_ui::UiLanguage) -> &'static str {
         match self {
@@ -114,12 +123,22 @@ pub struct RegionState {
     pub preferred: PreferredSize,
     pub active_panel: Option<String>,
 }
+/// A panel the person moved out of the region it is registered in (package UXR-WORK, `ux.md`
+/// 1 「패널 옮기기와 영역 최대화」): the panel's id and the region it is in. A panel without a
+/// place is in its own region.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelPlace {
+    pub panel: String,
+    pub region: Region,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutState {
     pub version: u32,
     pub normal_bounds: Rect,
     pub maximized: bool,
     pub regions: [RegionState; 5],
+    /// The moved panels, each once, each in a movable region (`Region::MOVABLE`).
+    pub places: Vec<PanelPlace>,
 }
 impl Default for LayoutState {
     fn default() -> Self {
@@ -139,6 +158,7 @@ impl Default for LayoutState {
                 preferred,
                 active_panel: None,
             }),
+            places: Vec::new(),
         }
     }
 }
@@ -148,6 +168,8 @@ pub enum StateError {
     WindowBounds,
     RegionSize(Region),
     EmptyPanelId(Region),
+    /// A panel place whose id is empty or listed twice, or whose region is not movable.
+    PanelPlace(String),
 }
 impl StateError {
     pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> String {
@@ -182,6 +204,11 @@ impl StateError {
                 "{} 영역의 활성 패널 ID가 비어 있음",
                 region(r)
             ),
+            Self::PanelPlace(panel) => hbs_ui::ui_format!(
+                lang,
+                "Invalid place of panel {panel}",
+                "패널 {panel}의 자리 오류"
+            ),
         }
     }
 }
@@ -194,6 +221,7 @@ impl fmt::Display for StateError {
             }
             Self::RegionSize(r) => write!(f, "invalid preferred size for {r:?}"),
             Self::EmptyPanelId(r) => write!(f, "empty active panel ID for {r:?}"),
+            Self::PanelPlace(panel) => write!(f, "invalid place of panel {panel}"),
         }
     }
 }
@@ -229,6 +257,15 @@ impl LayoutState {
                 .is_some_and(|id| id.trim().is_empty())
             {
                 return Err(StateError::EmptyPanelId(r));
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for place in &self.places {
+            if place.panel.trim().is_empty()
+                || !place.region.is_movable()
+                || !seen.insert(place.panel.as_str())
+            {
+                return Err(StateError::PanelPlace(place.panel.clone()));
             }
         }
         Ok(())

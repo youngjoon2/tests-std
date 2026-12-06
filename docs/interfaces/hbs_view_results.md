@@ -273,3 +273,9 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - **좁은 이력 행.** 이력 행의 시험 파일 이름과 DUT 이름은 키트 트리의 `TreeLabelStyle::ShrinkingNames`로 그린다(`hbs_ui.md`의 「꾸러미 UXR-RUN2」): 좁으면 두 이름이 먼저 줄고(앞 글자와 말줄임표), 날짜, 시각, `UTC`, 원천 낱말은 온전하다. 전체는 행의 툴팁이다. 남은 한계: 기본 이력 열(330 DIP)에 판정 칩이 서면 고정 낱말이 자리를 거의 다 써서 두 이름은 최소 너비가 되고, 행의 자리가 끝의 DUT 이름을 가린다(툴팁에 있다). 위 「꾸러미 UXR-RUN」의 남은 것 셋(좁은 행, 한 줄 뜻, 기대·관측)은 이 꾸러미가 닫았다.
 - **줄이 `사라짐`일 때의 실패 키.** 위 「꾸러미 UXR-RUN」의 규칙 그대로이고 시험이 더해졌다.
 - 시험: `tests/results/uxr_run2.rs`의 `a_verdict_row_says_its_meaning_and_what_it_compared`, `the_next_failure_on_a_gone_line_selects_the_row_and_says_so`, `the_failures_only_tooltip_names_the_verdicts_it_keeps`, `a_narrow_history_row_shortens_its_names_first`.
+
+## 꾸러미 UXR-WORK: 이력 열의 폭 (ADR 0071의 결정 5, `ux.md` 1)
+
+- 이력 열과 행 열 사이의 선은 키트의 분할선(`hbs_ui::split`의 `column_extent`)이다: 끌거나 포커스를 두고 왼쪽·오른쪽 키로 이력 열의 폭을 바꾼다. 가장 좁은 폭은 기본 UI 크기의 120 DIP다(`HISTORY_MIN_WIDTH`, [출발점]). 끌기 전의 폭은 지금처럼 330 DIP이고 패널의 반을 넘지 않는다.
+- `ResultsView::history_width() -> Option<u32>`(끌지 않았으면 `None`), `set_history_width(Option<u32>, cx)`(UI 상태가 담은 폭. 가장 좁은 폭 아래는 그 폭), `history_split()`(분할선).
+- 시험: 조립의 `tests/uxr_work`(키로 옮긴 폭이 다시 띄운 앱에서 같음).

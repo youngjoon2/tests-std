@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "layout": null,
   "layout_rejected": null,
   "recent_folders": [],
@@ -7,6 +7,9 @@
     "folder": "C:\\hbs-fixture\\a",
     "open": [],
     "folder": "C:\\hbs-fixture\\b",
-    "active": null
-  }
+    "active": null,
+    "places": []
+  },
+  "expansions": [],
+  "columns": {"results_history": null, "run_summary": null}
 }

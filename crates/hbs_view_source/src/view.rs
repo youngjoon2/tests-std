@@ -628,6 +628,15 @@ fn byte_range(range: ByteRange) -> Range<usize> {
     range.start..range.end
 }
 
+/// Where a view's caret is and which line it shows first (package UXR-WORK): lines and the
+/// column from 1, the column in Unicode scalars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewPlace {
+    pub line: u32,
+    pub column: u32,
+    pub top_line: u32,
+}
+
 /// Where a reveal goes.
 enum Place {
     /// This range, chosen forward.
@@ -953,6 +962,68 @@ impl SourceView {
             Some(at) => Place::At(at..at),
             None => Place::Gone,
         }
+    }
+
+    /// Where the caret is and which line is shown first (package UXR-WORK, `ux.md` 2.1.1
+    /// 「캐럿과 스크롤의 복원」): the caret's line and column (from 1, the column in Unicode
+    /// scalars) and the first line of the viewport. `None` for a view without text.
+    pub fn place(&self, cx: &App) -> Option<ViewPlace> {
+        let held = self.held.borrow();
+        let text = held.as_ref()?.text.as_ref();
+        let editor = self.editor.read(cx);
+        let head = editor.selection().head;
+        let lines = text.lines();
+        let index = lines
+            .partition_point(|line| line.content.start <= head)
+            .checked_sub(1)?;
+        let line = lines.get(index)?;
+        let before = text
+            .as_str()
+            .get(line.content.start..head.min(line.content.end))?;
+        let column = before.chars().count() + 1;
+        let top = editor.top_row().min(lines.len().saturating_sub(1));
+        Some(ViewPlace {
+            line: u32::try_from(index + 1).ok()?,
+            column: u32::try_from(column).ok()?,
+            top_line: u32::try_from(top + 1).ok()?,
+        })
+    }
+
+    /// Puts the caret on `place` and shows its `top_line` first (package UXR-WORK, `ux.md`
+    /// 2.1.1 「캐럿과 스크롤의 복원」). A caret place or a top line the text does not have now
+    /// leaves the view at the start of the document: no other place is made up, and nothing is
+    /// said. `Ok(true)` when the place was restored, `Ok(false)` when the view went to the start.
+    /// Focus does not move.
+    pub fn restore_place(
+        &mut self,
+        place: ViewPlace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, SourceViewError> {
+        if !self.in_service(cx) {
+            return Err(SourceViewError::UnknownDocument);
+        }
+        let Some(held) = self.held.borrow().clone() else {
+            return Err(SourceViewError::UnknownDocument);
+        };
+        let text = held.text.as_ref();
+        let caret = position_place(text, place.line, Some(place.column));
+        let top = usize::try_from(place.top_line)
+            .ok()
+            .and_then(|line| line.checked_sub(1))
+            .filter(|top| *top < text.lines().len());
+        let (at, top, restored) = match (caret, top) {
+            (Some(at), Some(top)) => (at, top, true),
+            _ => (first_offset(text), 0, false),
+        };
+        self.editor
+            .update(cx, |editor, cx| {
+                editor.set_selection(Selection::caret(at), window, cx)?;
+                editor.scroll_to_row(top, cx)
+            })
+            .map_err(SourceViewError::Editor)?;
+        self.forget_pending();
+        Ok(restored)
     }
 
     /// Selects `place` forward (the anchor at the start, the caret at the end) and reveals

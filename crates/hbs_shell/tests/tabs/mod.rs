@@ -965,7 +965,7 @@ fn registered_center_panels_work_beside_document_tabs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_layout_state_stays_version_1_and_holds_no_document_tab_id(cx: &mut TestAppContext) {
+fn the_layout_state_is_version_2_and_holds_no_document_tab_id(cx: &mut TestAppContext) {
     let (mut h, _, _) = shell(cx, &[("p0", "첫 패널"), ("p1", "둘째 패널")], false);
     let shell = h.shell.clone();
     let layout = h.record::<Shell, LayoutChanged>(&shell);
@@ -978,7 +978,8 @@ fn the_layout_state_stays_version_1_and_holds_no_document_tab_id(cx: &mut TestAp
     h.draw();
     let state = h.read(|shell, _| shell.state());
     assert_eq!(state.version, STATE_VERSION);
-    assert_eq!(STATE_VERSION, 1);
+    // Version 2 from package UXR-WORK (the panel places); still no document tab.
+    assert_eq!(STATE_VERSION, 2);
     // The center keeps the panel that was active last while a document tab is active.
     assert_eq!(state.regions[CENTER].active_panel.as_deref(), Some("p1"));
     let ids = [a.id.as_str(), b.id.as_str()];

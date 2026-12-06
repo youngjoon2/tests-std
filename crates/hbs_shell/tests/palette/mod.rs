@@ -335,6 +335,8 @@ fn typed_text_filters_and_enter_runs_after_the_palette_closed_and_focus_is_back(
         [(
             CommandContext {
                 active_tab: Some(a.id.clone()),
+                // The document's view is in the center (package UXR-WORK).
+                focused_area: Some(hbs_shell::Region::Center),
                 ..Default::default()
             },
             true,

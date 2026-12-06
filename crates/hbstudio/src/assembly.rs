@@ -66,6 +66,8 @@ mod test_file;
 mod welcome;
 #[path = "assembly_window.rs"]
 mod window;
+#[path = "assembly_work.rs"]
+mod work;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -333,6 +335,13 @@ pub struct Assembly {
     ui_state_failed: bool,
     /// The layout text the shell refused, written back with every save (49.10).
     layout_rejected: Option<String>,
+    /// The explorer's expanded rows of each folder the UI state kept, most recent first
+    /// (package UXR-WORK); the open folder's are the explorer's own until the next save.
+    expansions: Vec<hbs_workspace::TreeExpansion>,
+    /// What the last look at the disk found for each open document (package UXR-WORK).
+    disk_marks: HashMap<DocumentId, work::DiskMark>,
+    /// The tabs closed in this run, the last closed last (package UXR-WORK).
+    closed_tabs: Vec<work::ClosedTab>,
     /// Most recent first, each once, at most `RECENT_FOLDERS_MAX` (49.10).
     recent_folders: Vec<Arc<Path>>,
     finder: FinderState,
@@ -622,6 +631,9 @@ impl Assembly {
             quit: QuitStep::Idle,
             ui_state_failed: false,
             layout_rejected: None,
+            expansions: Vec::new(),
+            disk_marks: HashMap::new(),
+            closed_tabs: Vec::new(),
             recent_folders: Vec::new(),
             finder: FinderState::default(),
             author: None,
@@ -780,6 +792,8 @@ impl Assembly {
             .update(cx, |project, cx| project.open_folder(root, cx))?;
         if before.as_deref() != Some(root) {
             self.leave_other_folder_choices(root, cx);
+            // The explorer's rows are the folder's it opens (package UXR-WORK).
+            self.switch_expansion(before.as_deref(), root, cx);
         }
         let root: Arc<Path> = Arc::from(root);
         self.recent_folders.retain(|folder| **folder != *root);
@@ -1029,7 +1043,17 @@ impl Assembly {
         let snapshot = self
             .active_document(cx)
             .and_then(|id| self.models.documents.read(cx).snapshot(id));
-        let lines = document_status_in(self.parts.look().language, snapshot.as_deref());
+        let lang = self.parts.look().language;
+        let mut lines = document_status_in(lang, snapshot.as_deref());
+        // The disk's change found when the window became active (package UXR-WORK).
+        if let Some(mark) = self.active_disk_mark(cx) {
+            let words = mark.words(lang);
+            lines.push(crate::status::StatusLine::new(
+                crate::StatusKind::ChangedOnDisk,
+                words,
+                words,
+            ));
+        }
         if lines != self.status.document {
             self.status.document = lines;
             self.show_item(Item::Document, cx);

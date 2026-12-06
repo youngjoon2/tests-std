@@ -55,3 +55,6 @@ mod surface;
 mod tabs;
 #[cfg(feature = "fixtures")]
 mod window;
+// Package UXR-WORK: panel moves and the maximized area.
+#[cfg(feature = "fixtures")]
+mod work;

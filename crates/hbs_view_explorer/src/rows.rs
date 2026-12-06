@@ -108,7 +108,8 @@ pub struct ExplorerRow {
 
 /// The folders and test files that are expanded while no tag filter is set, by their path
 /// relative to the root (`ProjectEntry::path`). A key is a path, not an entry index, so an
-/// expanded folder stays expanded across a rescan. Not persisted (`ux.md` 2.1.3).
+/// expanded folder stays expanded across a rescan. Kept in the UI state of each folder by the
+/// assembly (package UXR-WORK, `ux.md` 2.1.3 「펼침의 저장」, `ExplorerView::expansion_rows`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExpandedSet {
     paths: HashSet<Arc<Path>>,
@@ -143,6 +144,13 @@ impl ExpandedSet {
     /// Whether nothing is expanded.
     pub fn is_empty(&self) -> bool {
         self.paths.is_empty()
+    }
+
+    /// The expanded paths in their order as paths, for a kept list that reads the same each time.
+    pub fn sorted(&self) -> Vec<Arc<Path>> {
+        let mut paths: Vec<_> = self.paths.iter().cloned().collect();
+        paths.sort();
+        paths
     }
 }
 

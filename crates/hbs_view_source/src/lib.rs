@@ -51,7 +51,7 @@ pub use tables::{
     SEVERITY_LABELS, completion_menu_item_in, finding_mark_in, mark_style, offers_fix,
     quick_fix_menu_item_in, quick_fix_title_in, severity_label_in, token_kind,
 };
-pub use view::{AuthorLine, SourceView, SourceViewFrame};
+pub use view::{AuthorLine, SourceView, SourceViewFrame, ViewPlace};
 
 /// The indent width the view gives the widget until the first analysis of its document, and
 /// for an analysis without an indent unit (TOML files, files without an indented line): design
