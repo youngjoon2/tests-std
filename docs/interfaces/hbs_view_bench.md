@@ -245,5 +245,5 @@ Bench 구역은 벤치 파일, 아이콘을 붙인 상태, 통전 기록부 순�
 ## 꾸러미 UXR-RUN2: 벤치 다시 실행 확인의 「다시 돌릴 테스트」 줄 (`ux.md` 7 「실패한 것만 다시 실행」, 7.1 「벤치 다시 실행의 확인」)
 
 - `BenchRunRequest::rerun_line: Option<LocalizedText>`: 실패한 것만 다시 실행이 시작 앞에 말한 줄. `BenchRunSelection::Tests(names)`: 그 다시 실행이 고른 테스트의 이름들(테스트 파일 줄의 선택은 `테스트 {n}개` / `{n} tests`).
-- 줄의 차례: `벤치 · …`, `DUT 프로필 · …`, `테스트 파일 · {파일} · 테스트 {n}개`, 그 줄(창의 언어), 이름마다 `테스트 · {이름}` / `Test · {name}`(처음 `RERUN_NAMES_SHOWN`개, 나머지는 `외 {n}개` / `{n} more` 한 줄), `디버그 · …`. 새 줄은 글일 뿐이다: [시작]은 그대로 무장된 벤치에서만 켜지고, 창은 사람의 [시작]·[취소](Escape) 말고는 답하지 않는다.
+- 줄의 차례: `벤치 · …`, `DUT 프로필 · …`, `테스트 파일 · {파일} · 테스트 {n}개`, 그 줄(창의 언어), 이름마다 `테스트 · {이름}` / `Test · {name}`(처음 `RERUN_NAMES_SHOWN`개, 나머지는 `외 {n}개` / `{n} more` 한 줄), `디버그 · …`. 새 줄은 글일 뿐이다: [시작]은 그대로 무장된 벤치에서만 켜지고, 창은 사람의 [시작]과 [취소]·Escape 말고는 답하지 않는다.
 - 시험: `run_confirm.rs`의 `a_rerun_of_the_failed_tests_shows_its_line_and_names_and_still_waits`.
