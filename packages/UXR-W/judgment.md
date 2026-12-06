@@ -103,3 +103,8 @@
 ## UXR-NAV (2026-12-07)
 
 - 끝 c36ffda5(blocked: 남은 둘). 받아들여 병합한다. 요청: 1. 빠른 수정과 상태 표시줄 누르기는 UXR-FIN. 2. 후보 목록 머리를 찾기의 자리 문구로 둔 것: 받아들임. 3. 「찾기」 패널 낱말은 UXR-C3가 `ux.md`와 함께 본다.
+
+## UXR-WORK (2026-12-07)
+
+- 끝 12f81756(blocked: 탭 전환기 둘, 다른 탭 닫기). 받아들여 병합한다. 요청: 1. 남은 셋은 UXR-FIN. 2. 새 낱말은 메시지(고정 어휘 아님), UXR-C3가 `ux.md`에 적는다. 3. 툴팁 첫 줄에 잇는 꼴 받아들임.
+- 한 번의 패닉 「Shell을 고치는 중에 읽음」(`lang::commands::the_run_more_menu_gives_stop_and_rerun_the_buttons_reasons`): 실제 앱에서도 날 수 있는 재진입 결함일 수 있다. UXR-FIN이 원인을 찾아 고친다.

@@ -30,3 +30,9 @@
 ## 보고
 
 `common.md`의 「보고」대로다(worktree의 `target\uxr\report.md`, 쓰지 못하면 마지막 메시지). 마지막 줄 `REPORT UXR-FIN <커밋> gate=PASS|FAIL`.
+
+## 덧붙임 (UXR-WORK에서)
+
+10. **탭 전환기와 다른 탭 닫기.** `shell.tab.switcher`(Ctrl+Tab, 최근 사용 차례), `shell.tab.switcher_back`(Ctrl+Shift+Tab), `shell.tab.close_others`(Ctrl+Shift+Alt+T, 저장 안 된 탭은 창 닫기와 같은 「모두 저장」 확인). `ux.md` 2.1.1절과 ADR 0071 결정 5. Ctrl을 뗄 때의 확정이 창 없는 시험에서 안 되면 보고한다. Help 키 목록의 `아직 없음`이 모두 사라진다.
+11. **재진입 패닉.** UXR-WORK의 gate 한 번에서 `hbstudio` `lang::commands::the_run_more_menu_gives_stop_and_rerun_the_buttons_reasons`가 「Shell을 고치는 중에 읽음」으로 패닉했다(재현 안 됨). 어느 길이 셸을 고치는 동안 셸을 읽는지 찾고, 그 차례를 결정적으로 만드는 시험과 함께 고친다. 찾지 못하면 근거와 함께 보고한다.
+
