@@ -1279,8 +1279,10 @@ pub(crate) fn unserved(unread: u64, unknown: u64, uncredited: u64) -> Option<Str
 /// The answers `unsupported` to the adapter's requests that were refused before they were
 /// written while the connection was alive (21.9 item 6; S2-C decisions 51, C12).
 pub(crate) fn unanswered(count: u64) -> String {
+    // One in the singular (`ux.md` 13.3, package UXR-FIN2).
+    let noun = if count == 1 { "request" } else { "requests" };
     crate::console_format!(
-        "hbs: could not send unsupported responses to {count} adapter requests: refused before write",
+        "hbs: could not send unsupported responses to {count} adapter {noun}: refused before write",
         "hbs: 어댑터의 요청 {count}개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다"
     )
 }

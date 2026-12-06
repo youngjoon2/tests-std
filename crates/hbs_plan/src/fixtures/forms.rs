@@ -9,8 +9,8 @@
 use hbs_catalog::{CommandId, ReadingClass};
 use hbs_schema::fixtures::{celsius, decimal, digest, limit_note, name, type_id, type_name, unit};
 use hbs_schema::{
-    Diagnostic, DiagnosticData, Dimension, EffectClass, Quantity, ScopeSeg, Severity, SkipReason,
-    StepRef, Unit, Value, ValueType,
+    DiagnosticData, Dimension, EffectClass, Quantity, ScopeSeg, Severity, SkipReason, StepRef,
+    Unit, Value, ValueType,
 };
 use hbs_script::fixtures::{document_pass, line_id};
 use hbs_script::{CompareOp, OnFail};
@@ -521,9 +521,10 @@ pub fn plan_every_form() -> Plan {
         body: Vec::new(),
         teardown: Vec::new(),
     };
-    let profile_note = Diagnostic {
-        severity: Severity::Error,
-        data: DiagnosticData::Profile {
+    let mut profile_note = binding(
+        PlanKind::LimitExceeded,
+        ByteRange { start: 4, end: 9 },
+        DiagnosticData::Profile {
             profile: name("ecu_b"),
             limit: Some(limit_note(
                 "rail.vbat.max",
@@ -533,12 +534,8 @@ pub fn plan_every_form() -> Plan {
                 "arg:voltage",
             )),
         },
-        ..binding(
-            PlanKind::LimitExceeded,
-            ByteRange { start: 4, end: 9 },
-            DiagnosticData::None,
-        )
-    };
+    );
+    profile_note.severity = Severity::Error;
     Plan::assemble(PlanParts {
         files: vec![digest('a'), digest('b')],
         profile: None,

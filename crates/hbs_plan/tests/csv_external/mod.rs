@@ -276,7 +276,7 @@ fn a_map_entry_names_a_type_of_any_selected_pack() {
     let finding = |id: &str| {
         reg.problems().iter().any(|problem| {
             matches!(problem, RegistryProblem::Pack { folder, problem: hbs_catalog::PartProblem::Findings { diagnostics, .. }, .. }
-                if folder == "beta" && diagnostics.iter().any(|d| d.message.contains(id)))
+                if folder == "beta" && diagnostics.iter().any(|d| d.message_in(hbs_schema::language::Language::English).contains(id)))
         })
     };
     assert!(finding("gamma.none@1") && finding("alpha.fan@2"));

@@ -374,6 +374,7 @@ impl Shell {
             .position(id)
             .ok_or_else(|| TabError::UnknownTab(id.clone()))?;
         let dirty = self.documents[index].info.dirty;
+        self.others_saved(id, dirty, cx);
         let Some(entry) = self
             .pending_close
             .as_mut()
@@ -401,6 +402,8 @@ impl Shell {
     ) -> Result<(), TabError> {
         self.position(id)
             .ok_or_else(|| TabError::UnknownTab(id.clone()))?;
+        // A tab of a close of the other tabs whose save failed stays open (package UXR-FIN2).
+        self.pending_others.retain(|tab| tab != id);
         let asked = self
             .pending_close
             .as_ref()
@@ -437,6 +440,7 @@ impl Shell {
     /// A document tab closed. A tab of a pending close leaves it, and the rest is seen again:
     /// the close is confirmed if every tab left was reported saved (48.6, 5).
     pub(super) fn close_sees_closed(&mut self, id: &TabId, cx: &mut Context<Self>) {
+        self.pending_others.retain(|tab| tab != id);
         let Some(pending) = self.pending_close.as_mut() else {
             return;
         };

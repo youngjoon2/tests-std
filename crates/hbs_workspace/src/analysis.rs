@@ -1710,9 +1710,13 @@ fn project_file_cause(
                 "연 폴더의 경로에 .. 조각이 있음",
             ))
             .to_owned(),
-        ProjectFileFault::Search(FindProjectError::Read { path, detail }) => {
-            format!("{}: {detail}", show(path))
-        }
+        // The system's message after the operating system's raw marker (package UXR-FIN2,
+        // `ux.md` 13.1), as every system text is said.
+        ProjectFileFault::Search(FindProjectError::Read { path, detail }) => format!(
+            "{}: {}",
+            show(path),
+            hbs_schema::language::RawSource::Os.marked_in(language, detail)
+        ),
         ProjectFileFault::File { path, problem } => match problem {
             // The limit's own words in the screen's language, not the system's message
             // (package FU-LANG).
@@ -2105,7 +2109,7 @@ impl ReviewContext {
                         o.range == range
                             && o.kind == d.kind
                             && o.severity == d.severity
-                            && o.message == d.message
+                            && o.words() == d.words()
                     })
                 })
             })

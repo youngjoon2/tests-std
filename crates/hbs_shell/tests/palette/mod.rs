@@ -337,6 +337,9 @@ fn typed_text_filters_and_enter_runs_after_the_palette_closed_and_focus_is_back(
                 active_tab: Some(a.id.clone()),
                 // The document's view is in the center (package UXR-WORK).
                 focused_area: Some(hbs_shell::Region::Center),
+                // The strip holds a center panel and the tab (package UXR-FIN2).
+                strip_entries: 2,
+                document_tabs: 1,
                 ..Default::default()
             },
             true,

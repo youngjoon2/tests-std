@@ -6316,6 +6316,43 @@ pub const I: &str = keep!(include_str!("../../../docs/i.md"));
         'cargo test -j 2 -p hbs_ui -p hbs_shell -p hbs_wire --all-features', 'test shell_reads_ux \.\.\. ok',
         '(?m)every \.rs file scanned with its crate; 7 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
 
+    # run-time reads (policy entry runReads, package UXR-FIN2): hbs_wire's test reads
+    # docs/spec/glossary.md when it runs, which no compile-time read names. Declared in the policy,
+    # a change of that file alone selects hbs_wire as its reader and runs that test. Then three
+    # entries that fail layers: a crate whose source does not write the path (hbs_link), a file
+    # the tree does not hold, a crate that is no workspace crate.
+    $dir = New-Case 'run-reads'
+    Write-Text (Join-Path $dir 'docs\spec\glossary.md') "one`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\tests\glossary.rs') @'
+//! Reads the glossary when the test runs, not at compile time.
+#[test]
+fn the_glossary_is_read_when_the_test_runs() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text = std::fs::read_to_string(root.join("docs/spec/glossary.md")).expect("the glossary");
+    assert!(!text.is_empty());
+}
+'@
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    $declared = '"runReads": { "map": { "hbs_wire": ["docs/spec/glossary.md"] } },' + "`n  " + '"testBins": { "map": {} }'
+    Write-Text $policyFile ([IO.File]::ReadAllText($policyFile).Replace('"testBins": { "map": {} }', $declared))
+    Format-Case $dir
+    [void](Invoke-FixtureGit $dir @('add', '-A'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'a test that reads the glossary when it runs, declared'))
+    $runBase = (Invoke-FixtureGit $dir @('rev-parse', 'HEAD')).Trim()
+    Write-Text (Join-Path $dir 'docs\spec\glossary.md') "one`ntwo`n"
+    $scope = Write-Scope $dir @("base $runBase", 'path docs/**')
+    Assert-GatePass 'run-reads-select-the-declared-reader' (Invoke-FixtureGate 'run-reads' $dir @('-Mode', 'core', '-Scope', $scope)) @(
+        '(?m)^\[gate\] Run-time reads: 1 file\(s\) that the tests of 1 crate\(s\) read when they run \(policy entry runReads\)\r?$',
+        '(?m)^\[gate\] Selection: owners of changed files \[\]; crate entries \[\]; readers of changed files \[hbs_wire \(docs/spec/glossary\.md\)\]; unresolved readers \[\]\r?$',
+        'cargo test -j 2 -p hbs_wire --all-features', 'test the_glossary_is_read_when_the_test_runs \.\.\. ok')
+    $wrong = '"runReads": { "map": { "hbs_wire": ["docs/spec/glossary.md", "docs/spec/absent.md"], "hbs_link": ["docs/spec/glossary.md"], "hbs_none": ["docs/spec/glossary.md"] } },' + "`n  " + '"testBins": { "map": {} }'
+    Write-Text $policyFile ([IO.File]::ReadAllText($policyFile).Replace($declared, $wrong))
+    $scope = Write-Scope $dir @("base $runBase", 'path docs/**', 'protected tools/policy/layers.json')
+    Assert-GateFail 'run-reads-entries-that-do-not-hold' (Invoke-FixtureGate 'run-reads-wrong' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        "runReads: hbs_wire reads 'docs/spec/absent\.md', which is no file of the tree",
+        "runReads: no \.rs file of hbs_link names 'docs/spec/glossary\.md', the read the entry declares",
+        "runReads: 'hbs_none' is no workspace crate")
+
     # compile-time reads the scan cannot resolve (acceptance 3): an argument that is not one
     # string literal (concat!), a call in a macro_rules! body, a backslash, an absolute path and
     # one that leaves the repository (the last two under cfg(any()), never compiled). Each is

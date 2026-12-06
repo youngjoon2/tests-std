@@ -72,29 +72,41 @@ pub enum DiagnosticData {
 
 /// One finding on one byte range of one document.
 ///
-/// `==` compares severity, layer, kind, range and data. It does not compare `message`: the
+/// `==` compares severity, layer, kind, range and data. It does not compare the words: the
 /// wording is for people, and tests and reference plans never depend on it.
 ///
 /// The words of a finding are always in both languages (`ux.md` 13.1, package UXR-L3): product
 /// code makes a finding only by [`Diagnostic::paired`] and changes its words only by
-/// [`Diagnostic::reword`], so `message` is the English and `translation` the Korean. A text from
+/// [`Diagnostic::reword`], each given both languages as one [`LocalizedText`](crate::language::LocalizedText). A text from
 /// outside the product in a finding (a third-party parser's message, a word a pack wrote) is
 /// carried by the type of its words: [`LocalizedText::raw`](crate::language::LocalizedText::raw)
 /// or, after its sender's raw marker, [`LocalizedText::raw_marked`](crate::language::LocalizedText::raw_marked).
-/// No product code writes the fields: a finding with one text for both languages (`translation:
-/// None`) is only ever made by hand in a test (`hbs_cli`'s `tests/language_sources/` holds
-/// product code to it). The fields stay public for those tests.
+/// The words are private (package UXR-FIN2): no code outside this crate, tests and fixtures
+/// included, makes a finding as a literal or writes its words, so a finding cannot be made with
+/// the words of one language only. [`Diagnostic::message_in`] reads them. The facts (severity,
+/// layer, kind, range, data) stay public: readers compare and move them.
+///
+/// A literal outside this crate does not compile (catches the words made public again):
+///
+/// ```compile_fail,E0451
+/// use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
+/// let _ = Diagnostic {
+///     severity: Severity::Error,
+///     layer: Layer::Syntax,
+///     kind: DiagnosticKind("line-invalid"),
+///     range: hbs_text::ByteRange { start: 0, end: 1 },
+///     words: hbs_schema::language::LocalizedText::raw(String::new()),
+///     data: DiagnosticData::None,
+/// };
+/// ```
 #[derive(Clone, Debug)]
 pub struct Diagnostic {
     pub severity: Severity,
     pub layer: Layer,
     pub kind: DiagnosticKind,
     pub range: ByteRange,
-    /// The English words ([`Diagnostic::paired`]).
-    pub message: String,
-    /// The Korean words ([`Diagnostic::paired`]). A finding made by hand in a test may hold
-    /// another language here, or none.
-    pub translation: Option<(crate::language::Language, std::borrow::Cow<'static, str>)>,
+    /// The words in both languages ([`Diagnostic::paired`]).
+    words: crate::language::LocalizedText,
     pub data: DiagnosticData,
 }
 
@@ -115,30 +127,24 @@ impl Diagnostic {
             layer,
             kind,
             range,
-            message: text.english,
-            translation: Some((
-                crate::language::Language::Korean,
-                std::borrow::Cow::Owned(text.korean),
-            )),
+            words: text,
             data,
         }
     }
 
     /// Puts `text` in place of the finding's words, in both languages.
     pub fn reword(&mut self, text: crate::language::LocalizedText) {
-        self.message = text.english;
-        self.translation = Some((
-            crate::language::Language::Korean,
-            std::borrow::Cow::Owned(text.korean),
-        ));
+        self.words = text;
     }
 
-    /// The words in `language`: the translation when it is in that language, else `message`.
+    /// The words in `language`.
     pub fn message_in(&self, language: crate::language::Language) -> &str {
-        match &self.translation {
-            Some((for_language, text)) if *for_language == language => text,
-            _ => &self.message,
-        }
+        self.words.text(language)
+    }
+
+    /// The words in both languages.
+    pub fn words(&self) -> &crate::language::LocalizedText {
+        &self.words
     }
 }
 
@@ -146,12 +152,11 @@ impl PartialEq for Diagnostic {
     fn eq(&self, other: &Diagnostic) -> bool {
         // Every field is named, so a field added later cannot be left out unnoticed.
         let Diagnostic {
-            translation: _,
+            words: _,
             severity,
             layer,
             kind,
             range,
-            message: _,
             data,
         } = self;
         *severity == other.severity

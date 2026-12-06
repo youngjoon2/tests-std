@@ -9,6 +9,7 @@ use hbs_catalog::CatalogKind::{
     UnitUnknown, ValueType,
 };
 use hbs_schema::fixtures::TreeItem;
+use hbs_schema::language::Language;
 
 use crate::cases::{assert_found, blank, found, header, inline, pair, supply, text, texts};
 
@@ -115,7 +116,7 @@ fn the_required_keys_of_the_root_are_key_missing_on_the_whole_file() {
     let messages: Vec<&str> = decoded
         .diagnostics
         .iter()
-        .map(|d| d.message.as_str())
+        .map(|d| d.message_in(Language::English))
         .collect();
     for (message, key) in messages.iter().zip(["type", "per_channel", "safe", "twin"]) {
         assert!(message.contains(&format!("`{key}`")), "{message}");
@@ -151,7 +152,11 @@ fn when_without_otherwise_is_key_missing_of_otherwise() {
             case.line("[twin.reading.current]", "[twin.reading.current]"),
         )],
     );
-    assert!(decoded.diagnostics[0].message.contains("`otherwise`"));
+    assert!(
+        decoded.diagnostics[0]
+            .message_in(Language::English)
+            .contains("`otherwise`")
+    );
 }
 
 #[test]

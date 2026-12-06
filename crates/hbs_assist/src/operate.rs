@@ -53,8 +53,8 @@ pub use hbs_wire::operate::{
     BenchStart, DebugAction, LookSetting, OPERATIONS, OperationSpec, RecordFormat, RunTargetChoice,
     SettingInput, SimulationStart, spec_named,
 };
-pub use link::Link;
 pub(crate) use link::{Command, Delivery};
+pub use link::{Link, channel_end_in};
 use std::sync::Arc;
 
 /// One operation's card (4.1): its number in the conversation (from 1), the turn it came in,

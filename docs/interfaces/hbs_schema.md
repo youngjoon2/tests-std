@@ -155,13 +155,14 @@ pub struct DiagnosticKind(pub &'static str);                                // +
 #[non_exhaustive] pub enum DiagnosticData { None, Limit(LimitNote), Profile { profile: Name, limit: Option<LimitNote> },
     SafeOrder { profile: Name, role: Name }, File { input: Digest } }       // 뒤의 둘: 꾸러미 S2-C3의 수정 회차(14.3절)
 pub struct Diagnostic { pub severity: Severity, pub layer: Layer, pub kind: DiagnosticKind, pub range: ByteRange,
-    pub message: String, pub translation: Option<(Language, Cow<'static, str>)>, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: message를 견주지 않는다
-impl Diagnostic {                                                            // 꾸러미 UXR-L1, UXR-L3(9.2절)
+    words: LocalizedText, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: 글을 견주지 않는다. 글은 비공개(꾸러미 UXR-FIN2)
+impl Diagnostic {                                                            // 꾸러미 UXR-L1, UXR-L3, UXR-FIN2(9.2절)
     pub fn paired(severity: Severity, layer: Layer, kind: DiagnosticKind, range: ByteRange,
-        text: LocalizedText, data: DiagnosticData) -> Diagnostic;           // 지적을 짓는 하나의 문: message = 영어, translation = Some((Korean, 한국어))
+        text: LocalizedText, data: DiagnosticData) -> Diagnostic;           // 지적을 짓는 하나의 문: 두 언어의 글
     pub fn reword(&mut self, text: LocalizedText);                           // UXR-L3: 두 언어의 글을 함께 바꾼다
     pub fn message_in(&self, language: Language) -> &str;
-}                                                                            // 모양은 그대로다. 화면 쪽 제품 코드도 두 생성자로만 짓는다(꾸러미 UXR-L2, 9.2절)
+    pub fn words(&self) -> &LocalizedText;                                   // UXR-FIN2: 두 언어의 글 그대로
+}                                                                            // 이 크레이트 밖(시험, fixture 포함)에서는 리터럴로 짓지 못한다(9.2절)
 
 // 원문 표지(꾸러미 UXR-L2, 아래 「UXR-C1」의 「화면 쪽」)
 pub enum RawSource { Unnamed, Os, Device, Parser, Pack, Agent, Engine }    // language 모듈. + Copy, Hash
@@ -656,7 +657,8 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `kind`는 고정된 이름이다(`unit-missing`). 이름은 그 종류를 내는 크레이트의 계약이 정한다. 이 크레이트는 이름을 하나도 정하지 않는다.
 - `severity`: `Error`, `Warning`, `Unresolved`, `Hint`. "풀리지 않음"은 별도의 심각도다. `Hint`(힌트)는 알아 둘 것을 가리킨다(설계 5장: 벤더 고유 동작). 경고처럼 계획을 멈추지 않는다. 계획을 멈추는 것은 `Error`와 `Unresolved`뿐이다(계약 25). `layer`: `Syntax`(구문), `Structure`(구조), `Binding`(결합).
 - `data`는 타입 있는 덧붙임이다. `None`, `Limit(LimitNote)`, `Profile { profile, limit }`, `SafeOrder { profile, role }`, `File { input }`이다. `Profile`은 그 진단을 어느 DUT 프로필에 대어 찾았는지(그 실행의 프로필, 또는 `duts` 줄이 든 프로필)를 적고, 한계에 대한 진단이면 그 한계 주석을 함께 든다. `SafeOrder`는 그 프로필의 `safe_order`와 이름 하나다: 차례가 든 이름 가운데 프로필의 역할이 아닌 것, 또는 차례가 빠뜨린 역할. `File`은 같은 입력의 다른 파일을 그 다이제스트로 든다: 그 진단이 선 파일과 다르게 선언했고 그 선언이 서는 파일이다. 메시지는 같음에 들지 않으므로, 진단이 말하는 이름과 파일은 메시지가 아니라 이 데이터로 든다. 어느 종류가 이 데이터를 쓰는지는 그 종류를 내는 계약(25)이 정한다.
-- `==`는 `severity`, `layer`, `kind`, `range`, `data`를 견준다. `message`는 견주지 않는다. 그래서 시험과 기준 계획이 문구에 기대지 않는다.
+- `==`는 `severity`, `layer`, `kind`, `range`, `data`를 견준다. 글은 견주지 않는다. 그래서 시험과 기준 계획이 문구에 기대지 않는다.
+- **글의 모양(꾸러미 UXR-FIN2).** 글은 비공개 필드 `words: LocalizedText` 하나다. 짓는 문은 `paired`, 바꾸는 문은 `reword`, 읽는 문은 `message_in(language)`(그 언어의 글)과 `words()`(두 언어 그대로)다. 사실(`severity`, `layer`, `kind`, `range`, `data`)은 공개로 남는다: 읽는 쪽이 견주고 옮긴다(예: 범위를 고친 사본). 비공개 필드가 있으므로 이 크레이트 밖에서는 구조체 리터럴도 `..` 갱신 문법도 컴파일되지 않는다: 한 언어만의 지적과 필드로 지은 손 지적은 시험과 fixture에서도 지을 수 없다. 그것을 컴파일 실패 문서 시험(`Diagnostic`의 `compile_fail,E0451`)이 본다. 시험이 바꾼 지적이 필요하면 사본을 짓고 공개 필드를 고친다. 아래 「글의 두 생성자」, 「원문의 지적은 글의 타입이 든다」, 「모양의 결정」에서 `message`와 `translation`의 필드를 말하는 줄은 그 꾸러미 때의 모양이다.
 - `range`는 그것을 낸 문서 스냅샷에서만 뜻이 있다(`hbs_text.md`).
 - 파일 이름, 줄, 칸은 여기에 없다. 문서를 가진 쪽이 `range`에서 낸다.
 - **글의 두 생성자(꾸러미 UXR-L1, 「UXR-C1」).** 제품이 지은 지적은 `Diagnostic::paired`로 짓는다: 영어 글이 `message`, 한국어 글이 `translation`(`Some((Korean, …))`)이다. 밖에서 온 글(제3자 해석기의 메시지, 팩이 쓴 낱말 그대로)의 지적은 `Diagnostic::raw`로 짓는다: 그 글이 `message`이고 `translation`은 `None`이다. 두 생성자는 지적의 모양을 바꾸지 않는다: 필드는 그대로 공개이고, 화면 쪽 크레이트(`hbs_workspace`, 뷰의 시험)가 아직 필드로 지적을 짓고 읽는다. 그래서 `translation: None`과 원문은 아직 타입으로 갈리지 않는다. 화면 쪽이 생성자로 옮긴 뒤 원문의 표시를 타입에 넣는 일은 「UXR-C1」의 「언제까지」가 적은 꾸러미의 몫이다. 그때까지 제품 크레이트의 `translation: None`은 ACC-7.24의 시험(`hbs_cli`의 `tests/language_sources/`)이 세는 자리다.
@@ -1015,6 +1017,12 @@ impl ValueType { pub fn declaration(&self, units: &UnitTable) -> String; }   // 
 ## UXR-TEST · 새 상태 낱말 `기록 없음` (계약 변경 UXR-C2, ADR 0071)
 
 - `StatusWord::NoRecord` = `기록 없음` / `No record`. `ux.md` 3절 둘째 표의 같은 줄과 한 시험이 견준다. 탐색의 테스트 행에서 그 문맥의 기록이 없다는 것이고 판정이 아니다. 가용성의 이유로도 쓴다(`쓸 수 없음(기록 없음)`).
+
+## 꾸러미 UXR-FIN2: 지적의 글 필드를 닫음
+
+- **닫음.** 지적의 글은 비공개 필드 `words: LocalizedText`다(9.2절의 「글의 모양」). `message`와 `translation` 필드는 없다. `words()`를 더했다. 손 목록 `FIELD_BOUND_TESTS`와 시험 `only_the_listed_crates_make_findings_by_their_fields`, `product_code_makes_findings_only_in_both_languages`(그 검사 함수 `findings_by_fields`와 문 글 `translation: None`)는 지웠다: 컴파일이 막는다.
+- **옮긴 자리.** `hbs_bench`, `hbs_catalog`, `hbs_plan`(시험, `src/plan.rs`·`src/render.rs`·`src/fixtures/forms.rs`), `hbs_script`(시험, `src/kind.rs`의 시험), `hbs_schema`의 시험의 손 지적은 `paired`로 짓고 `..` 갱신 대신 사본의 공개 필드를 고친다. `.message`를 읽던 시험은 `message_in(Language::English)`를 읽는다. 제품 코드 넷: `hbs_plan` `descriptor/check.rs`(같은 범위·종류의 지적을 합칠 때 이제 두 언어 모두 `; `로 잇는다. 전에는 영어만 이었고 한국어는 첫 이유만 남았다), `hbs_plan` `value.rs`(그룹 파일 `param` 줄의 지적이 받은 지적의 글을 두 언어로 옮긴다. 전에는 영어만 옮겼다), `hbs_workspace` `analysis.rs`와 `analysis/review_delta.rs`(같은 지적인지 견줄 때 두 언어의 글을 견준다).
+- **시험.** `Diagnostic`의 문서 시험 `compile_fail,E0451`(밖에서 리터럴로 지으면 컴파일되지 않음. 변이: 글 필드를 `pub`으로 되돌리면 실패). `tests/diagnostic/`의 시험은 사본을 고쳐 같음을 본다(`with`).
 
 ## 꾸러미 UXR-FIN: 지적의 글 필드를 닫는 일의 남은 자리
 

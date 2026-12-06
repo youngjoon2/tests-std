@@ -340,15 +340,17 @@ impl Case {
 /// The finding a case expects: an error of `kind` on `range`, with the layer of section 5.2
 /// and no data. The message is not compared.
 pub fn found(kind: CatalogKind, range: ByteRange) -> Diagnostic {
-    Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: layer_of(kind),
-        kind: DiagnosticKind(kind.as_str()),
+    Diagnostic::paired(
+        Severity::Error,
+        layer_of(kind),
+        DiagnosticKind(kind.as_str()),
         range,
-        message: String::new(),
-        data: DiagnosticData::None,
-    }
+        hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        },
+        DiagnosticData::None,
+    )
 }
 
 /// The case gives no type and exactly these findings, in this order.

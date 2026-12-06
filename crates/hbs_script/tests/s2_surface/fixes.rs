@@ -258,23 +258,23 @@ fn a_finding_without_a_fix_and_a_finding_of_another_script_are_refused() {
         quick_fix(&document, &script, finding),
         Err(FixRefusal::NoFix)
     );
-    let elsewhere = Diagnostic {
-        range: range(finding.range.start + 1, finding.range.end),
-        ..finding.clone()
-    };
+    let mut elsewhere = finding.clone();
+    elsewhere.range = range(finding.range.start + 1, finding.range.end);
     assert_eq!(
         quick_fix(&document, &script, &elsewhere),
         Err(FixRefusal::NotOfThisDocument)
     );
-    let tab = Diagnostic {
-        translation: None,
-        severity: Severity::Error,
-        layer: Layer::Syntax,
-        kind: DiagnosticKind("tab-in-line"),
-        range: range(9, 10),
-        message: String::new(),
-        data: DiagnosticData::None,
-    };
+    let tab = Diagnostic::paired(
+        Severity::Error,
+        Layer::Syntax,
+        DiagnosticKind("tab-in-line"),
+        range(9, 10),
+        hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        },
+        DiagnosticData::None,
+    );
     assert_eq!(
         quick_fix(&document, &script, &tab),
         Err(FixRefusal::NotOfThisDocument)

@@ -437,8 +437,8 @@ mod review;
 mod series;
 mod settings;
 pub use panel::{
-    PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, StartEntry, StartReason,
-    action_reason, create_run_panel,
+    PanelTab, ProfileTests, RevealReview, RunPanel, RunStartBlock, ShowResults, StartEntry,
+    StartReasons, action_reason, create_run_panel,
 };
 pub use settings::{RunSettingsView, create_run_settings};
 /// Why a document has no run inputs, in the words of the run settings: the bench approval

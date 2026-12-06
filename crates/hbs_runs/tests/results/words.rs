@@ -588,10 +588,10 @@ fn the_slot_words_are_ux_3_s() {
 /// Package UXR-RUN2 (`ux.md` 7 「판정 행과 실패 훑기」): the one-line meaning of each verdict word
 /// is the glossary's (chapter 3, its 「한 줄 뜻」 column, read here from the glossary itself) in
 /// Korean, with an English pair of its own; the two suite reasons are the glossary's too, without
-/// the leading `…의 이유:` and the code marks. `미평가` of a line an end of the run cut has no
-/// meaning (the glossary's speaks of an earlier failure). Catches a meaning that drifted from the
-/// glossary, an English half left Korean or empty, and a stop's line told it did not run because of
-/// a failure.
+/// the leading `…의 이유:` and the code marks. `미평가` of a line an end of the run cut has the
+/// row 「미평가(끝의 낱말)」 (package UXR-FIN2), never the earlier failure's. Catches a meaning that
+/// drifted from the glossary, an English half left Korean or empty, a stop's line told it did not
+/// run because of a failure, and a cut line shown with no meaning.
 #[test]
 fn the_meanings_of_the_verdict_words_are_the_glossarys_in_both_languages() {
     use hbs_schema::{NotEvaluatedReason as N, SkipReason as S};
@@ -625,11 +625,27 @@ fn the_meanings_of_the_verdict_words_are_the_glossarys_in_both_languages() {
             "{verdict:?}: {english}"
         );
     }
-    for cut in [N::Stopped, N::SafetyRequested, N::PortLost, N::NoOperator] {
+    // A line an end of the run or an `operator` line without an answer cut has the row
+    // 「미평가(끝의 낱말)」 (contract tidy UXR-C3, package UXR-FIN2), without the code marks.
+    let cut_meaning = meaning_of("미평가(끝의 낱말)").replace('`', "");
+    for cut in [
+        N::Stopped,
+        N::SafetyRequested,
+        N::ControlLost,
+        N::PortLost,
+        N::IdleExpired,
+        N::NoOperator,
+        N::OperatorTimeout,
+    ] {
         assert_eq!(
             verdict_meaning_in(Korean, Verdict::NotEvaluated(cut)),
-            None,
+            Some(cut_meaning.as_str()),
             "{cut:?}"
+        );
+        let english = verdict_meaning_in(English, Verdict::NotEvaluated(cut)).unwrap_or_default();
+        assert!(
+            english.is_ascii() && english.contains("not because of an earlier failure"),
+            "{cut:?}: {english}"
         );
     }
     for (meaning, word, label) in [

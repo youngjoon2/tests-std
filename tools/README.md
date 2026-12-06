@@ -241,8 +241,9 @@ reads; the selection notes them), and the crates with an unresolved read (select
 line says how many reads of files outside their crate it checked and which crates it did not check.
 
 - **Selection (core).** The workspace crates that own changed files (longest crate directory prefix;
-  a crate at the tree root owns none), the readers of changed files and, when a changed file is not a
-  `.rs` file, the unresolved readers (both below), plus the scope's `crate` entries. A crate entry
+  a crate at the tree root owns none), the readers of changed files (at compile time and, declared,
+  at run time) and, when a changed file is not a `.rs` file, the unresolved readers (all below), plus
+  the scope's `crate` entries. A crate entry
   that is not a workspace member fails `layers`. The line names each group and, for each reader, the
   changed files it reads:
   `[gate] Selection: owners of changed files [hbs_ui]; crate entries []; readers of changed files [hbs_shell (docs/spec/ux.md)]; unresolved readers [hbs_wire]`.
@@ -269,6 +270,18 @@ line says how many reads of files outside their crate it checked and which crate
   **unresolved reader**,
   whenever a changed file is not a `.rs` file, and a note says so; when every changed file is a
   `.rs` file the note says why it is not selected. Rewriting the call with a literal path ends that.
+- **Run-time reads.** A test that reads a file of the tree when it runs (`std::fs::read_to_string`
+  of `docs/spec/glossary.md`, say) is no compile-time read: the scan does not see it, and a change
+  of that file alone would select no crate. The policy entry `runReads` of `policy\layers.json`
+  declares those files: `{ "map": { "<crate>": ["<tree path>", ...] } }`. A crate is then a
+  **reader** of each of its files, as above: core mode selects it when one of them changes (unless
+  the file is its own), and the selection line names it with the file. The layers stage checks
+  every entry and fails on a crate that is no workspace crate, a path that is no file of the tree,
+  and a path that none of the crate's scanned `.rs` files writes as it stands (the read the entry
+  declares names it; a path built from pieces does not count). It prints
+  `[gate] Run-time reads: <n> file(s) that the tests of <m> crate(s) read when they run (policy entry runReads)`.
+  No entry, no run-time reads. Today `hbs_cli` declares `docs/spec/glossary.md` (its language
+  sources test reads the glossary's tables; package UXR-FIN2).
 - **Executables for tests.** Full mode runs `cargo build --workspace --bins --all-features` before the
   tests (`cargo test --workspace` builds every example before it runs a test). Core mode builds the
   bins and the examples of the packages listed for the selected crates in `policy\layers.json` →
@@ -492,6 +505,9 @@ executable (the app folder does not hold it), and excepted from the API rule `sp
   any other value fails `layers`.
 - `testBins.map`: `{ "crate": ["package with the bin or example"] }` for core-mode test runs; core
   mode builds the bins and examples of the listed packages (section "Gate stages").
+- `runReads.map`: `{ "crate": ["tree path"] }`, the files a crate's tests read when they run; core
+  mode selects the crate when one of them changes (section "Gate stages", "Run-time reads"). The
+  entry is optional.
 - `appFolder`: `{ "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd", "manual": { "from":
   "docs/manual" }, "notices": { ... } }`. With it, `layers` checks in every mode that the two
   scripts lay out the app folder the code forms, the manual from the folder `manual.from` names and
@@ -1846,7 +1862,10 @@ through the gate a broken anchor failing `links` in core mode, two broken links 
 the fixed tree passing), the `invoke-path` rule (a crate's `src` fails, its `tests\` folder and an
 excepted crate do not; an unknown `testsFolder` value fails), two integration test targets in one
 crate failing `layers`, the core build of the bins and examples of the `testBins.map` packages (a
-test that needs another package's example passes when only its own crate is selected),
+test that needs another package's example passes when only its own crate is selected), the
+run-time reads of `runReads.map` (a change of a declared file alone selects its reader and runs
+its test; an entry for a crate whose source does not write the path, for a file the tree does not
+hold and for a crate that is no workspace crate each fail `layers`),
 and the format stage on `.cmd` files (lone LF, lone CR, LF in one line, a Hangul byte,
 `.CMD`, a `.cmd` under `tools/policy/`, a `.ps1` with CRLF; well-formed files pass), and the
 PowerShell catch clause rule of the format stage (a table of hand-written scripts for
@@ -2082,3 +2101,10 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     the review sees it). Texts are kept once by their bytes, so two MIT files that differ only in
     their copyright line are two texts. The list is checked in every mode, like the app folder
     (decision 39): `cargo tree` takes a few seconds and needs no build.
+43. Run-time reads (package UXR-FIN2, contract tidy UXR-C3 request 4). `hbs_cli`'s language sources
+    test reads the glossary when it runs, so a package that changed only the glossary did not
+    select it in core mode. A declaration in the policy (`runReads`) rather than a scan: a run-time
+    read is a path built at run time (`crates_folder().join("..").join(...)`), which no token scan
+    can resolve as `include_str!` can. The check that a crate's source writes each declared path
+    keeps a declaration from outliving its read; a read without a declaration is not found (the
+    full gate still tests every crate).

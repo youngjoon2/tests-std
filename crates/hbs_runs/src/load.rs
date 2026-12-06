@@ -190,7 +190,7 @@ fn attachment(folder: &Path, n: u64, source: Source, resource: &ResourceEvent) -
                     && count != items.len() as u64
                 {
                     issues.push(hbs_schema::human_text!(
-                        "Record declares {count} attachment lines, read {}",
+                        "Record declares attachment lines: {count}, read {}",
                         "기록의 첨부 줄 수 {count}, 읽은 수 {}",
                         items.len()
                     ));

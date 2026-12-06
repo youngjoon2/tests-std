@@ -248,6 +248,10 @@ impl Shell {
     /// why (contract change UXR-C2, `ux.md` 2.1.2: [`ShellNotice::KeyRefused`]); the palette
     /// lists such a command with the same reason.
     pub(super) fn command_key(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // While the tab switcher is shown its two keys move its active row (package UXR-FIN2).
+        if self.switcher_key(id, cx) {
+            return;
+        }
         if self.layer.is_some() {
             return;
         }
@@ -344,6 +348,8 @@ impl Shell {
                 .movable_focused_panel()
                 .and_then(|id| self.panel_region(&id).map(|region| (id, region))),
             maximized_area: self.maximized_area,
+            strip_entries: self.strip_len(),
+            document_tabs: self.documents.len(),
         }
     }
 
@@ -367,6 +373,24 @@ impl Shell {
                     .into(),
             ),
         }
+    }
+
+    /// [`Self::command_refusal`] in both languages, `[English, Korean]`, from one check of the
+    /// command: `None` while it can run (package UXR-FIN2: the run panel's head is given both).
+    pub fn command_refusals(&self, id: &str, cx: &App) -> Option<[SharedString; 2]> {
+        let reason = match self.find_command(id) {
+            Some(target) => match self.availability(target, cx) {
+                Availability::Available => return None,
+                Availability::Unavailable(reason) => {
+                    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                        .map(|lang| SharedString::from(reason.text_in(lang).to_owned()))
+                }
+            },
+            None => [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+                SharedString::from(ShellError::UnknownCommand(id.to_owned().into()).text_in(lang))
+            }),
+        };
+        Some(reason)
     }
 
     fn find_command(&self, id: &str) -> Option<Target> {

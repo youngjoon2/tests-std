@@ -93,6 +93,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         // (`탭: 닫은 탭 다시 열기`, `파일: 디스크에서 다시 읽기`; `assembly_work.rs`, not exported).
         + hbs_shell::WORKBENCH_COMMANDS.len()
         + 2
+        // UXR-FIN2: the shell's tab switcher both ways and the close of the other tabs.
+        + hbs_shell::TAB_COMMANDS.len()
         + hbstudio::KEYMAP_COMMANDS.len() // The key commands of KEY-G1 (`hbstudio.md` KEY-C 4).
         + SHELL_COMMANDS.len();
     assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);

@@ -621,7 +621,7 @@ fn a_first_build_with_a_project_file_problem_is_analysed_again(cx: &mut TestAppC
 
 /// The cause each kind of project file fault gives after the reason's words, in both languages
 /// (package FX-GEN-W, FX-UI1b request 2; `hbs_workspace.md` 27.40.1 item 5): the search's own
-/// words or the system's, the file's read error, its first error finding with its line and how
+/// words or the system's after the OS raw marker (package UXR-FIN2), the file's read error, its first error finding with its line and how
 /// many more. Catches: a fault shown without its cause, a cause in one language only, the
 /// words of another fault, an exceeded input limit in English or called the system's message
 /// (package FU-LANG).
@@ -667,8 +667,9 @@ fn each_project_file_fault_is_said_after_the_reason_in_both_languages() {
                 path: std::path::PathBuf::from(r"C:\hbs-fixture"),
                 detail: "access denied".to_owned(),
             }),
-            r"C:\hbs-fixture: access denied",
-            r"C:\hbs-fixture: access denied",
+            // The system's message after its raw marker (package UXR-FIN2).
+            r"C:\hbs-fixture: OS raw text: access denied",
+            r"C:\hbs-fixture: 운영체제 원문: access denied",
         ),
         (
             ProjectFileFault::File {

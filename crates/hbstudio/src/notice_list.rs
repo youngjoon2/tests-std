@@ -117,11 +117,13 @@ impl NoticeList {
             NOTICES_MAX
         );
         if self.dropped > 0 {
+            // One in the singular (`ux.md` 13.3, package UXR-FIN2).
+            let dropped = self.dropped;
+            let noun = if dropped == 1 { "notice" } else { "notices" };
             head.push_str(&hbs_ui::ui_format!(
                 lang,
-                " · {} discarded notices",
-                " · 버린 알림 {}건",
-                self.dropped
+                " · {dropped} discarded {noun}",
+                " · 버린 알림 {dropped}건"
             ));
         }
         head

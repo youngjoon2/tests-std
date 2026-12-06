@@ -55,6 +55,9 @@ mod surface;
 mod tabs;
 #[cfg(feature = "fixtures")]
 mod window;
+// Package UXR-FIN2: the tab switcher and the close of the other tabs.
+#[cfg(feature = "fixtures")]
+mod switcher;
 // Package UXR-WORK: panel moves and the maximized area.
 #[cfg(feature = "fixtures")]
 mod work;

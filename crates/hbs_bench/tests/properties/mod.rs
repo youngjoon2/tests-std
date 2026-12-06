@@ -19,6 +19,7 @@ use hbs_bench::{
     decode_bench, decode_dut_layer, decode_dut_profile, decode_manifest, decode_project,
     decode_sim_model, resolve_profile,
 };
+use hbs_schema::language::Language;
 use hbs_schema::{
     Decoded, Diagnostic, DiagnosticData, Layer, Severity, Tree, TreeEntry, TreeKind, TreeTable,
     TreeValue, UnitTable,
@@ -576,7 +577,11 @@ fn check_finding(finding: &Diagnostic, ranges: &[ByteRange]) -> Result<(), TestC
     prop_assert_eq!(finding.severity, *severity, "{:?}", finding);
     prop_assert_eq!(finding.layer, *layer, "{:?}", finding);
     prop_assert_eq!(&finding.data, &DiagnosticData::None, "{:?}", finding);
-    prop_assert!(!finding.message.is_empty(), "{:?}", finding);
+    prop_assert!(
+        !finding.message_in(Language::English).is_empty(),
+        "{:?}",
+        finding
+    );
     prop_assert!(
         ranges.contains(&finding.range),
         "a range that is no key, value or table of the tree: {:?}",

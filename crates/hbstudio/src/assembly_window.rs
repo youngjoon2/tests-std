@@ -360,7 +360,7 @@ impl Assembly {
         }
 
         // [실행] and [디버그] of the run panel's head run their commands as the keys do, through
-        // the shell's check; the panel asks the same check for their reasons (package UXR-RUN).
+        // the shell's check; the panel shows the same check's reasons (package UXR-RUN).
         if let Some(panel) = self.run_panel() {
             subscriptions.push(cx.subscribe(
                 &panel,
@@ -373,36 +373,27 @@ impl Assembly {
                     this.run_entry(id, cx);
                 },
             ));
-            let assembly = cx.weak_entity();
-            panel.update(cx, |panel, cx| {
-                panel.set_start_reason(
-                    std::rc::Rc::new(move |debug, lang, cx| {
-                        let id = if debug {
-                            super::direct::DEBUG_START
-                        } else {
-                            super::direct::RUN_WITHOUT_DEBUGGING
-                        };
-                        // Without the shell nothing can be judged yet: off, searching.
-                        let searching = || Some(lang.label("Searching", "찾는 중").into());
-                        let Some(assembly) = assembly.upgrade() else {
-                            return searching();
-                        };
-                        let Some(shell) = assembly.read(cx).shell.clone() else {
-                            return searching();
-                        };
-                        let reason = shell.read(cx).command_refusal(id, lang, cx)?;
-                        Some(
-                            hbs_ui::ui_format!(
-                                lang,
-                                "Unavailable ({reason})",
-                                "쓸 수 없음({reason})"
-                            )
-                            .into(),
-                        )
-                    }),
-                    cx,
-                )
-            });
+            // The judgment of the head's [실행] and [디버그] is given to the panel each time
+            // something it reads changed, never asked while the head draws (package UXR-FIN2): a
+            // frame can be drawn while the shell is in its own update.
+            subscriptions.push(cx.observe(&panel, |this, _, cx| this.give_start_reasons(cx)));
+            subscriptions.push(cx.observe(&shell, |this, _, cx| this.give_start_reasons(cx)));
+            subscriptions.push(cx.observe(&self.models.context().clone(), |this, _, cx| {
+                this.give_start_reasons(cx)
+            }));
+            subscriptions.push(cx.observe(&self.models.documents.clone(), |this, _, cx| {
+                this.give_start_reasons(cx)
+            }));
+            subscriptions.push(cx.observe(&self.models.station.clone(), |this, _, cx| {
+                this.give_start_reasons(cx)
+            }));
+            subscriptions.push(cx.observe(&self.models.runs.clone(), |this, _, cx| {
+                this.give_start_reasons(cx)
+            }));
+            if let Some(explorer) = self.explorer.clone() {
+                subscriptions
+                    .push(cx.observe(&explorer, |this, _, cx| this.give_start_reasons(cx)));
+            }
         }
         if let Some(panel) = self.run_panel() {
             subscriptions.push(cx.subscribe(&panel, |this, _, event, cx| match event {
@@ -467,6 +458,7 @@ impl Assembly {
         subscriptions.extend(self.remembered_choice_events(&shell, cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
+        self.give_start_reasons(cx);
         // The registered key table, for the keys the shell shows (contract change KEY-C).
         self.show_keys(cx);
         self.registry_inputs(cx);

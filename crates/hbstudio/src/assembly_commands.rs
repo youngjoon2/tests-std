@@ -162,6 +162,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         // Package UXR-WORK: the workbench's commands of the shell.
         .chain(super::work::COMMANDS)
         .chain(super::work::OWN_COMMANDS)
+        // Package UXR-FIN2: the tab switcher and the close of the other tabs of the shell.
+        .chain(super::work::TAB_COMMANDS)
         .chain(brk::COMMANDS_BRK)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)

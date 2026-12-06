@@ -327,6 +327,29 @@ pub(super) fn availability(
 }
 
 impl Assembly {
+    /// Gives the run panel the shell's judgment of its head's [실행] and [디버그], the reasons of
+    /// `실행: 디버그 없이 실행` and `디버그: 디버그 시작` as their keys and the palette say them
+    /// (package UXR-RUN). Called whenever something the judgment reads changed, outside any
+    /// drawing (package UXR-FIN2: the head never asks the shell while it draws). Without the
+    /// shell nothing is given: the head says `찾는 중`.
+    pub(super) fn give_start_reasons(&mut self, cx: &mut Context<Self>) {
+        let (Some(shell), Some(panel)) = (self.shell.clone(), self.run_panel()) else {
+            return;
+        };
+        let reasons = [RUN_WITHOUT_DEBUGGING, DEBUG_START].map(|id| {
+            let pair = shell.read(cx).command_refusals(id, cx)?;
+            Some([UiLanguage::English, UiLanguage::Korean].map(|lang| {
+                let reason = lang.select(&pair[0], &pair[1]);
+                gpui::SharedString::from(hbs_ui::ui_format!(
+                    lang,
+                    "Unavailable ({reason})",
+                    "쓸 수 없음({reason})"
+                ))
+            }))
+        });
+        panel.update(cx, |panel, cx| panel.set_start_reasons(reasons, cx));
+    }
+
     /// Runs a command of this file; `false` for another id. The shell asked its availability
     /// right before.
     pub(super) fn direct_command(

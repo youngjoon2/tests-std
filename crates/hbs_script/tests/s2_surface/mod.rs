@@ -164,15 +164,17 @@ fn the_edit_functions_answer_with_their_bodies() {
 "
     );
     assert_eq!(format(&document, &script), Ok(Vec::new()));
-    let foreign = Diagnostic {
-        translation: None,
-        severity: Severity::Warning,
-        layer: Layer::Structure,
-        kind: DiagnosticKind("window-not-attached"),
-        range: range(0, 6),
-        message: String::new(),
-        data: DiagnosticData::None,
-    };
+    let foreign = Diagnostic::paired(
+        Severity::Warning,
+        Layer::Structure,
+        DiagnosticKind("window-not-attached"),
+        range(0, 6),
+        hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        },
+        DiagnosticData::None,
+    );
     assert_eq!(
         quick_fix(&document, &script, &foreign),
         Err(FixRefusal::NotOfThisDocument)

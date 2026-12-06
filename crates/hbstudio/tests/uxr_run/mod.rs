@@ -121,7 +121,7 @@ fn entry_reason(h: &AppHarness, debug: bool) -> Option<String> {
     h.cx.read(|cx| {
         panel
             .read(cx)
-            .start_entry_reason(debug, hbs_ui::UiLanguage::Korean, cx)
+            .start_entry_reason(debug, hbs_ui::UiLanguage::Korean)
             .map(|reason| reason.to_string())
     })
 }

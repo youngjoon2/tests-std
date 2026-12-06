@@ -2,6 +2,7 @@
 //! where a text is written, and the findings a decoder must give. Nothing here is the code
 //! under test.
 
+use hbs_schema::language::Language;
 use hbs_schema::{
     Diagnostic, DiagnosticData, DiagnosticKind, Layer, Quantity, Severity, Tree, TreeEntry,
     TreeKind, TreeTable, TreeValue,
@@ -53,15 +54,17 @@ pub fn nth(text: &str, needle: &str, nth: usize) -> ByteRange {
 /// A finding of the decoders as the description document gives it: a kind spelled by hand,
 /// its severity, its layer, its range. The message is not compared.
 pub fn finding(kind: &'static str, severity: Severity, layer: Layer, at: ByteRange) -> Diagnostic {
-    Diagnostic {
-        translation: None,
+    Diagnostic::paired(
         severity,
         layer,
-        kind: DiagnosticKind(kind),
-        range: at,
-        message: String::new(),
-        data: DiagnosticData::None,
-    }
+        DiagnosticKind(kind),
+        at,
+        hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        },
+        DiagnosticData::None,
+    )
 }
 
 /// An error finding.
@@ -81,7 +84,7 @@ pub fn assert_findings(found: &[Diagnostic], expected: &[Diagnostic]) {
     }
     for one in found {
         assert!(
-            !one.message.is_empty(),
+            !one.message_in(Language::English).is_empty(),
             "a finding without a message: {one:?}"
         );
     }

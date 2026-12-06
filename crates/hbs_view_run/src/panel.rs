@@ -190,12 +190,12 @@ pub struct RunPanel {
     off_reasons: [Option<hbs_schema::language::LocalizedText>; 2],
     /// The direct start's entries in the head, [실행] and [디버그] (contract change UXR-C2,
     /// `ux.md` 7): their focus, the keys the host's table shows for their commands, and the
-    /// host's judgment of why each is off (`None` while it can start), asked when the head is
-    /// drawn. The panel does not judge a direct start: the active tab and the shell are the
-    /// host's.
+    /// host's judgment of why each is off (`None` while it can start), as the host last gave
+    /// it. The panel does not judge a direct start: the active tab and the shell are the
+    /// host's, and the host judges outside any drawing (package UXR-FIN2).
     start_focus: [FocusHandle; 2],
     start_keys: [Option<SharedString>; 2],
-    start_reason: Option<StartReason>,
+    start_reasons: Option<StartReasons>,
     /// The splitter after the summary column and the width a person dragged it to, in DIP at
     /// the default UI size (package UXR-WORK); `None` keeps the first width (the mock's share).
     summary_split: Entity<hbs_ui::split::Splitter>,
@@ -206,9 +206,15 @@ pub struct RunPanel {
     _subscriptions: Vec<Subscription>,
 }
 
-/// Why the direct start's entry cannot start now, as the host judges it (contract change UXR-C2):
-/// for `debug` or not, in the window's language, `쓸 수 없음(이유)`; `None` while it can.
-pub type StartReason = std::rc::Rc<dyn Fn(bool, hbs_ui::UiLanguage, &App) -> Option<SharedString>>;
+/// Why the direct start's entries `[run, debug]` cannot start now, as the host judged it
+/// (contract change UXR-C2): for each, the words its button shows, `쓸 수 없음(이유)`, in English
+/// and in Korean; `None` while it can. A value, judged by the host outside any drawing: the head
+/// reads it and asks nobody while it draws (package UXR-FIN2).
+pub type StartReasons = [Option<[SharedString; 2]>; 2];
+
+/// The DUT profiles of a run of several again, in their order, each with the names of its tests
+/// to run again ([`RunPanel::rerun_failed_series`], package UXR-FIN2).
+pub type ProfileTests = Vec<(Arc<std::path::Path>, Arc<[Arc<str>]>)>;
 
 /// The panel's places in the Tab order, after its own `tab_index` (FX-ASK3 F2): no two handles
 /// share one. The panel's own nine, [결과 보기], the breakpoint list and its three buttons, then
@@ -390,7 +396,7 @@ pub fn create_run_panel(
                 focus_handle(tab_index + PERSON_TAB + 5 + i as isize, cx)
             }),
             start_keys: [None, None],
-            start_reason: None,
+            start_reasons: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -517,10 +523,13 @@ impl RunPanel {
             cx.notify();
         }
     }
-    /// The host's judgment of the direct start's entries ([`StartReason`]).
-    pub fn set_start_reason(&mut self, reason: StartReason, cx: &mut Context<Self>) {
-        self.start_reason = Some(reason);
-        cx.notify();
+    /// The host's judgment of the direct start's entries ([`StartReasons`]), given again each
+    /// time something it reads changed. The same judgment again changes nothing.
+    pub fn set_start_reasons(&mut self, reasons: StartReasons, cx: &mut Context<Self>) {
+        if self.start_reasons.as_ref() != Some(&reasons) {
+            self.start_reasons = Some(reasons);
+            cx.notify();
+        }
     }
     /// Why the entry [실행] (`debug` false) or [디버그] (`debug` true) is off now, in `lang`, as
     /// the head draws it; `None` while it is on. Without the host's judgment the entry is off
@@ -529,10 +538,11 @@ impl RunPanel {
         &self,
         debug: bool,
         lang: hbs_ui::UiLanguage,
-        cx: &App,
     ) -> Option<SharedString> {
-        match &self.start_reason {
-            Some(reason) => reason(debug, lang, cx),
+        match &self.start_reasons {
+            Some(reasons) => reasons[usize::from(debug)]
+                .as_ref()
+                .map(|[english, korean]| lang.select(english.clone(), korean.clone())),
             None => Some(lang.label("Searching", "찾는 중").into()),
         }
     }
@@ -1006,6 +1016,35 @@ impl RunPanel {
         self.launch
             .update(cx, |l, cx| l.rerun(&last, &choices, Some(line), cx))
     }
+    /// The last run of several DUT profiles again with the failed tests of each profile's
+    /// record (package UXR-FIN2): `runs` are the profiles in their order, each with the names
+    /// of its tests to run again; the host leaves out a profile with none. The start judgment
+    /// first (a run in progress, an engine that cannot start one), then the launch's: each run
+    /// chooses its own profile, so the workspace's profile is not the last run's as
+    /// [마지막 실행 다시] wants it; the target must be the simulation.
+    pub fn rerun_failed_series(
+        &mut self,
+        runs: ProfileTests,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        if let Some(cause) = self.start_block(cx) {
+            return Err(RunPanelError::Unavailable(crate::words(|lang| {
+                cause.answer_in(lang)
+            })));
+        }
+        let last = self.snapshot.last.as_deref().cloned().ok_or_else(|| {
+            error(crate::words(|lang| {
+                lang.label("no previous run", "마지막 실행 없음")
+            }))
+        })?;
+        let choices = self.snapshot.last_choices.clone();
+        let runs = runs
+            .into_iter()
+            .map(|(profile, names)| (profile, RunScope::Tests(names)))
+            .collect();
+        self.launch
+            .update(cx, |l, cx| l.rerun_series(&last, &choices, runs, cx))
+    }
     /// The person's answer to the bench rerun confirmation the panel asked for
     /// ([`RunPanelEvent::BenchRerun`]; judgment J133, `hbs_view_run.md` KEY-C 2): `start` false
     /// ([취소], Escape) starts nothing and the panel is as before the rerun; `start` true ([시작])
@@ -1194,12 +1233,14 @@ struct RunTools {
 }
 impl Render for RunTools {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The host's judgment of the direct start's entries is asked here, while the panel is
-        // not being updated: it reads the panel's own start judgment.
-        let lang = self.panel.read(cx).appearance.read(cx).snapshot().language;
-        let reasons =
-            [false, true].map(|debug| self.panel.read(cx).start_entry_reason(debug, lang, cx));
-        self.panel.update(cx, |v, cx| v.toolbar(reasons, cx))
+        // The host's judgment of the direct start's entries is the value it last gave: nothing
+        // is asked while the head draws (package UXR-FIN2: a judgment asked here read the shell,
+        // which may be in its own update when a frame is drawn).
+        self.panel.update(cx, |v, cx| {
+            let lang = v.appearance.read(cx).snapshot().language;
+            let reasons = [false, true].map(|debug| v.start_entry_reason(debug, lang));
+            v.toolbar(reasons, cx)
+        })
     }
 }
 /// Why an action of the panel (its stop, its rerun, a debug control) cannot run now, as its
@@ -1845,11 +1886,11 @@ impl Render for RunPanel {
             .min_h_0()
             .flex()
             .flex_col()
-            // Undocked, the head cannot ask the host while the panel draws itself: the entries
-            // are off with `찾는 중` (the app docks the head, `header_tools`).
+            // Undocked, the head is drawn here with the host's last judgment (the app docks the
+            // head, `header_tools`).
             .when(!self.docked_tools, |body| {
-                let searching = || Some(SharedString::from(lang.label("Searching", "찾는 중")));
-                body.child(self.toolbar([searching(), searching()], cx))
+                let reasons = [false, true].map(|debug| self.start_entry_reason(debug, lang));
+                body.child(self.toolbar(reasons, cx))
             })
             .children(self.person_area(cx))
             .child(

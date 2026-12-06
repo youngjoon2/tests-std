@@ -120,7 +120,6 @@ fn hangul(text: &str) -> bool {
 fn check_pair(finding: &Diagnostic) {
     let english = finding.message_in(Language::English);
     let korean = finding.message_in(Language::Korean);
-    assert_eq!(english, finding.message, "{finding:?}");
     assert!(!hangul(english), "Korean in the English: {english}");
     assert_ne!(korean, english, "one text for both languages: {english}");
     assert!(hangul(korean), "no Korean words: {korean} ({english})");

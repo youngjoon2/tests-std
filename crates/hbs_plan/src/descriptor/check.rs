@@ -319,9 +319,15 @@ pub(super) fn validate(
     // One bad token can violate several rules; keep one diagnostic with all reasons.
     check.diagnostics.dedup_by(|later, earlier| {
         if later.range == earlier.range && later.kind == earlier.kind {
-            if later.message != earlier.message {
-                earlier.message.push_str("; ");
-                earlier.message.push_str(&later.message);
+            if later.words() != earlier.words() {
+                // Both languages: the reasons joined in each (package UXR-FIN2; the Korean was
+                // left with the first reason only when the words were fields).
+                let (first, then) = (earlier.words(), later.words());
+                let joined = hbs_schema::language::LocalizedText {
+                    english: format!("{}; {}", first.english, then.english),
+                    korean: format!("{}; {}", first.korean, then.korean),
+                };
+                earlier.reword(joined);
             }
             true
         } else {

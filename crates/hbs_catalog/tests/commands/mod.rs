@@ -11,6 +11,7 @@ use hbs_catalog::{
     GroupCommandError, Output, ReadingClass, Timing, group_command, member_commands,
 };
 use hbs_schema::fixtures::{name, type_name};
+use hbs_schema::language::Language;
 use hbs_schema::{EffectClass, Nanos, Origin};
 use hbs_text::TextDocument;
 
@@ -679,7 +680,10 @@ fn group_command_of_a_param_line_without_a_value_names_the_line_and_the_finding(
             value,
             "{text}"
         );
-        assert!(!diagnostic.message.is_empty(), "{text}");
+        assert!(
+            !diagnostic.message_in(Language::English).is_empty(),
+            "{text}"
+        );
     }
 }
 

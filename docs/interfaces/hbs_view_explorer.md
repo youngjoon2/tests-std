@@ -454,3 +454,9 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 - `ExplorerView::restore_expansion(rows, cx)`: `rows`가 말하는 뿌리, 구역, 경로만 펼친 채가 된다. 지금 프로젝트에 없는 경로는 행이 없어 그대로이고, 다른 꼴의 글은 빠진다. 행을 다시 짓는다.
 - `ExpandedSet::sorted()`: 펼친 경로를 경로의 차례로.
 - 조립이 폴더를 열 때(앞 폴더의 행을 담고 그 폴더의 담긴 행을 되살림)와 UI 상태를 쓸 때 부른다(`hbstudio.md`의 「꾸러미 UXR-WORK」). 시험: 조립의 `tests/uxr_work`.
+
+## 꾸러미 UXR-FIN2: 「찾기」 패널의 글, 고른 행의 알림
+
+- **글**(계약 정리 UXR-C3이 남긴 넷, `ux.md` 4.9 「패널의 글」). 줄 행의 줄 번호 영어는 `Line {n}`(13.3절의 꼴, 전에는 `Ln {n}`), 한국어는 `{n}줄` 그대로. 머리와 파일 행의 일치한 줄의 수는 한국어 `줄 {n}개`(전에는 `{n}줄`: 줄 번호와 같은 꼴이었다), 영어 `Lines: {n}` 그대로. 머리 아래의 `찾지 않은 테스트 파일 {n}개: 상한을 넘음`의 영어는 `Test files not searched: {n}, past the limit`(전에는 `{n} test files not searched…`, 1에서 복수). 빈 상태의 안내는 해요체 `찾은 것 없음 · 칸에 적고 Enter를 누르거나, 편집기의 이름에서 쓰는 곳을 찾으세요`.
+- **고른 행.** 트리의 고름(`TreeEvent::Selected`)은 지금처럼 아무것도 열지 않고 보기의 관찰자에게 알린다(`cx.notify`): 포커스가 탐색에 있는 동안 고른 행이 직행 시작의 범위라서, 조립이 실행 패널 머리의 판단을 다시 짓는다(`hbstudio.md`의 「꾸러미 UXR-FIN2」).
+- 시험: `hbs_cli`의 `tests/language_sources/grammar.rs`(수 앞의 명사, `1 test files`를 이제 잡는다), 조립의 `tests/uxr_fin2`.

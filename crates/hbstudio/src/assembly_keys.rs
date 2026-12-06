@@ -331,27 +331,6 @@ fn context_named(name: &str) -> Result<KeyContext, String> {
     KeyContext::from_name(name).ok_or_else(|| format!("not a key context: {name}"))
 }
 
-/// The commands of `hbs_keymap.md` 12.5 that the catalog declares and the wave's later packages
-/// register (group E; package UXR-TEST; package UXR-NAV registered group C): their titles from the contract's table, so that
-/// the Help key list names them and says they are not there yet, never shows a bare id.
-pub(super) const DECLARED_LATER: [(&str, UiPhrase); 3] = [
-    (
-        "shell.tab.switcher",
-        UiPhrase::new("Tab: Tab switcher", "탭: 탭 전환기"),
-    ),
-    (
-        "shell.tab.switcher_back",
-        UiPhrase::new("Tab: Tab switcher (backward)", "탭: 탭 전환기(거꾸로)"),
-    ),
-    (
-        "shell.tab.close_others",
-        UiPhrase::new("Tab: Close other tabs", "탭: 다른 탭 닫기"),
-    ),
-];
-
-/// What the Help key list says after the title of a command of [`DECLARED_LATER`].
-pub(super) const NOT_YET: UiPhrase = UiPhrase::new("not available yet", "아직 없음");
-
 /// One row of the Help key list: the action's title in both languages, the keys as the reader
 /// writes them and the source's word.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1177,20 +1156,9 @@ impl Assembly {
             .enumerate()
             .filter(|(at, _)| !beaten.contains(at))
             .map(|(_, binding)| {
-                let later = DECLARED_LATER
-                    .iter()
-                    .find(|(id, _)| *id == binding.action.as_str())
-                    .map(|(_, title)| *title);
-                let title = match (later, self.keys.titles.get(&binding.action)) {
-                    // A command its package registers later (package UXR-TEST): its title and
-                    // that it is not there yet; its key runs nothing until then.
-                    (Some(title), _) => [UiLanguage::English, UiLanguage::Korean].map(|lang| {
-                        SharedString::from(format!("{} · {}", title.text(lang), NOT_YET.text(lang)))
-                    }),
-                    (None, Some(title)) => [title.english, title.korean].map(SharedString::from),
-                    (None, None) => {
-                        [0, 1].map(|_| SharedString::from(binding.action.as_str().to_owned()))
-                    }
+                let title = match self.keys.titles.get(&binding.action) {
+                    Some(title) => [title.english, title.korean].map(SharedString::from),
+                    None => [0, 1].map(|_| SharedString::from(binding.action.as_str().to_owned())),
                 };
                 KeyListRow {
                     title,

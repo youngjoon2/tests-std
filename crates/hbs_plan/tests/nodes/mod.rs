@@ -336,35 +336,39 @@ fn the_diagnostics_are_the_warnings_of_always_and_the_limit_of_limit_static() {
                     end: line.node.range.start + "always".len(),
                 };
                 assert_eq!(document.text(keyword), Some("always"));
-                Diagnostic {
-                    translation: None,
-                    severity: Severity::Warning,
-                    layer: Layer::Binding,
-                    kind: DiagnosticKind(PlanKind::WindowFromSend.as_str()),
-                    range: keyword,
-                    message: String::new(),
-                    data: DiagnosticData::None,
-                }
+                Diagnostic::paired(
+                    Severity::Warning,
+                    Layer::Binding,
+                    DiagnosticKind(PlanKind::WindowFromSend.as_str()),
+                    keyword,
+                    hbs_schema::language::LocalizedText {
+                        english: String::new(),
+                        korean: String::new(),
+                    },
+                    DiagnosticData::None,
+                )
             })
             .collect();
         if scenario.id == "limit_static" {
             // Plan 1.3: `20V` is above `rail.vbat.max`.
             let (got, range) = argument(&lines, 5, "voltage");
-            expected.push(Diagnostic {
-                translation: None,
-                severity: Severity::Error,
-                layer: Layer::Binding,
-                kind: DiagnosticKind(PlanKind::LimitExceeded.as_str()),
+            expected.push(Diagnostic::paired(
+                Severity::Error,
+                Layer::Binding,
+                DiagnosticKind(PlanKind::LimitExceeded.as_str()),
                 range,
-                message: String::new(),
-                data: DiagnosticData::Limit(note(
+                hbs_schema::language::LocalizedText {
+                    english: String::new(),
+                    korean: String::new(),
+                },
+                DiagnosticData::Limit(note(
                     &(scenario.dut)(),
                     "voltage",
                     &got,
                     "arg:voltage",
                     false,
                 )),
-            });
+            ));
         }
         let plan = (scenario.plan)();
         // Equality of diagnostics does not look at the message.

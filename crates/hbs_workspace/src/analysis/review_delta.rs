@@ -97,7 +97,7 @@ pub(super) fn attribute(
                     !diagnostics(old, file).any(|o| {
                         o.range == range
                             && o.kind == d.kind
-                            && o.message == d.message
+                            && o.words() == d.words()
                             && o.severity == d.severity
                     })
                 })

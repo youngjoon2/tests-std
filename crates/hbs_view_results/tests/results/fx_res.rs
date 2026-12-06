@@ -694,3 +694,42 @@ fn a_history_rows_menu_holds_the_records_actions_with_their_buttons_reasons(
     assert!(pass.exists(), "nothing deleted before the answer");
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }
+
+/// Package UXR-FIN2 (contract tidy UXR-C3 6, a branch with no test): with a record of the
+/// history open, a history row's menu item 「삭제」 asks the deletion's confirmation, the one
+/// question the button asks, and deletes nothing by itself; `취소` keeps the record. Catches a
+/// menu deletion that ends in a refusal or a notice instead of the question, and one that
+/// deletes before the answer.
+#[gpui::test]
+fn a_history_rows_menu_deletion_asks_the_confirmation(cx: &mut TestAppContext) {
+    let root = hbs_testkit::scratch_dir("results-history-menu-delete");
+    let pass = super::fx_ui2e::record_folder(&root, "00000001", fixtures::STOPPED_RECORD);
+    let (mut v, view, services) = crate::support::open(cx);
+    v.update(|_, cx| {
+        services
+            .runs()
+            .update(cx, |r, cx| r.read_history(&root, cx))
+    })
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    draw(&mut v);
+    open_record(&mut v, &services, &pass);
+    let labels = v.update(|_, cx| view.read(cx).history_menu_labels());
+    assert_eq!(labels[4].1, None, "the deletion is on: {labels:?}");
+    let (asked, _watch) = prompts(&mut v, &view);
+    v.update(|_, cx| view.update(cx, |r, cx| r.history_menu_chosen(4, cx)));
+    v.run_until_parked();
+    draw(&mut v);
+    let prompt = asked.borrow_mut().pop().unwrap_or_else(|| {
+        panic!(
+            "the menu's deletion asked no confirmation: {}",
+            message(&mut v, &view)
+        )
+    });
+    assert!(asked.borrow().is_empty(), "one question");
+    assert!(pass.exists(), "nothing deleted before the answer");
+    let cancel = prompt.spec.cancel();
+    answer(&mut v, &view, &prompt.id, cancel);
+    v.run_until_parked();
+    assert!(pass.exists(), "취소 keeps the record");
+    fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
+}

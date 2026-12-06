@@ -150,13 +150,13 @@ fn the_panel_shows_each_state_and_its_rows_go_to_their_line(cx: &mut TestAppCont
     let found = h.frame();
     assert_eq!(
         found.head.as_deref(),
-        Some("프로젝트 찾기 · \".*\" · 1줄 · 파일 1개 · 현재")
+        Some("프로젝트 찾기 · \".*\" · 줄 1개 · 파일 1개 · 현재")
     );
     assert_eq!(found.state, None);
     assert_eq!(
         found.rows,
         [
-            (0, "a.hbt".into(), Some("디스크의 파일 · 1줄".into())),
+            (0, "a.hbt".into(), Some("디스크의 파일 · 줄 1개".into())),
             (1, "wait 1 s  # .* here".into(), Some("2줄".into())),
         ]
     );

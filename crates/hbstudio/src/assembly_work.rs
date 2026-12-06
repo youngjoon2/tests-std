@@ -22,10 +22,14 @@ use crate::text::command_failed_text;
 
 /// The workbench's commands the assembly registers, in registration order.
 pub(super) const COMMANDS: [(&str, UiPhrase); 4] = hbs_shell::WORKBENCH_COMMANDS;
+/// The shell's tab commands the assembly registers (package UXR-FIN2): the tab switcher both
+/// ways and the close of the other tabs.
+pub(super) const TAB_COMMANDS: [(&str, UiPhrase); 3] = hbs_shell::TAB_COMMANDS;
 
-/// Whether the workbench's command `id` can run now; `None` for another id.
+/// Whether the workbench's or the tab command `id` can run now; `None` for another id.
 pub(super) fn availability(id: &str, context: &CommandContext) -> Option<Availability> {
     hbs_shell::workbench_availability(id, context)
+        .or_else(|| hbs_shell::tab_availability(id, context))
 }
 
 impl Assembly {
@@ -101,23 +105,33 @@ impl Assembly {
         }
     }
 
-    /// Runs the workbench's command `id` through the shell; `false` for another id. A refusal
-    /// that comes after the palette's check (the shell changed meanwhile) is a notice.
+    /// Runs the workbench's or the tab command `id` through the shell; `false` for another
+    /// id. A refusal that comes after the palette's check (the shell changed meanwhile) is a
+    /// notice.
     pub(super) fn work_command(
         &mut self,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(&(id, _)) = COMMANDS.iter().find(|(command, _)| *command == id) else {
+        let Some(&(id, _)) = COMMANDS
+            .iter()
+            .chain(&TAB_COMMANDS)
+            .find(|(command, _)| *command == id)
+        else {
             return false;
         };
+        let tab = TAB_COMMANDS.iter().any(|(command, _)| *command == id);
         let Some(shell) = self.shell.clone() else {
             return true;
         };
-        if let Err(error) =
-            shell.update(cx, |shell, cx| shell.run_workbench_command(id, window, cx))
-        {
+        if let Err(error) = shell.update(cx, |shell, cx| {
+            if tab {
+                shell.run_tab_command(id, window, cx)
+            } else {
+                shell.run_workbench_command(id, window, cx)
+            }
+        }) {
             self.translated_notice(
                 NoticeLevel::Warning,
                 |lang| {

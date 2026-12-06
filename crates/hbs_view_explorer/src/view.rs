@@ -1181,11 +1181,15 @@ impl ExplorerView {
     }
 
     /// A tree event names a row of the source the tree has, which is `self.shown.source`. An
-    /// id that source does not know does nothing (49.8 item 3). A selection does nothing
-    /// (49.8 item 5).
+    /// id that source does not know does nothing (49.8 item 3). A selection opens nothing
+    /// (49.8 item 5); the view's observers are told, for the selected row is the direct start's
+    /// scope while the focus is here (package UXR-FIN2).
     fn tree_event(&mut self, _: Entity<Tree>, event: &TreeEvent, cx: &mut Context<Self>) {
         let (id, expand) = match event {
-            TreeEvent::Selected { .. } => return,
+            TreeEvent::Selected { .. } => {
+                cx.notify();
+                return;
+            }
             TreeEvent::ToggleRequested { id, expand } => (id, Some(*expand)),
             TreeEvent::Activated { id } => (id, None),
         };

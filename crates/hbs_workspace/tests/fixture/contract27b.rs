@@ -101,7 +101,12 @@ fn the_findings_are_the_parse_s_with_the_quick_fix_s_answer() {
     );
     for finding in example.done.findings.iter() {
         assert_eq!(finding.layer, CheckLayer::Text);
-        assert!(!finding.diagnostic.message.is_empty());
+        assert!(
+            !finding
+                .diagnostic
+                .message_in(hbs_schema::language::Language::English)
+                .is_empty()
+        );
         let answer = quick_fix(document, &script, &finding.diagnostic);
         match (&finding.fix, answer) {
             (FixState::Fix(patches), Ok(given)) => assert_eq!(**patches, *given),

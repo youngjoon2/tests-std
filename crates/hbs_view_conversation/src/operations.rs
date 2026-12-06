@@ -6,7 +6,7 @@
 
 use gpui::SharedString;
 use hbs_assist::operate::{
-    Approval, CardState, ChannelEnd, ChannelState, Grade, OPERATIONS, OperateSnapshot, Operation,
+    Approval, CardState, ChannelState, Grade, OPERATIONS, OperateSnapshot, Operation,
     OperationCard, Outcome, Refusal, SettingInput, Words,
 };
 use hbs_assist::{Caption, StatusWord};
@@ -396,26 +396,6 @@ pub(crate) fn dropped_text(language: UiLanguage, dropped: u64) -> String {
     )
 }
 
-/// Why the channel ended, in the words of `ux.md` 3 (`AI 조작 · 쓸 수 없음(이유)`): a protocol
-/// error names what was refused as received, a failed pipe gives the system's text after
-/// `통로가 닫힘: ` (`ux.md` 3, the phrase `통로가 닫힘`), and so does a panic of the model's
-/// channel thread its text (`hbs_assist.md`, 「통로의 답」).
-fn end_text(language: UiLanguage, end: &ChannelEnd) -> String {
-    let closed = language.label("channel closed", "통로가 닫힘");
-    match end {
-        ChannelEnd::Closed => closed.to_owned(),
-        ChannelEnd::TicketRefused => language
-            .label("channel authentication failed", "통로 인증 실패")
-            .to_owned(),
-        ChannelEnd::Protocol(name) => hbs_ui::ui_format!(
-            language,
-            "channel protocol error {name}",
-            "통로 규약 오류 {name}"
-        ),
-        ChannelEnd::Io(text) => format!("{closed}: {text}"),
-    }
-}
-
 /// One line under the panel's head: its words, its icon, and the operation its [거두기] takes
 /// off the conversation's allowed list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -442,7 +422,15 @@ pub(crate) fn head_lines(language: UiLanguage, snapshot: &OperateSnapshot) -> Ve
                 })
                 .to_owned(),
         ),
-        ChannelState::Ended(end) => Some(end_text(language, end)),
+        // The model's words of the end (package UXR-FIN2): a failed pipe's system text after the
+        // operating system's raw marker, as every channel error says it.
+        ChannelState::Ended(end) => Some(hbs_assist::operate::channel_end_in(
+            match language {
+                UiLanguage::English => hbs_assist::Language::English,
+                UiLanguage::Korean => hbs_assist::Language::Korean,
+            },
+            end,
+        )),
         ChannelState::NotOpened | ChannelState::AwaitingServer | ChannelState::Open { .. } => None,
     };
     if let Some(reason) = channel {

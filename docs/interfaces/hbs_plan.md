@@ -2066,3 +2066,8 @@ P3-C1 뒤의 단계(결합이 세션의 꼴을 묶지 않던 때)는 끝났다. 
 - `NameUse.declaration`: 그 줄이 이름을 선언한다(`group` 줄). 쓰는 곳이 아니다.
 - `declared_names(input, layers, file, use) -> Vec<DeclaredName>`: 그 자리에서 그 종류로 선언된 이름 전부, 선언의 차례. 그룹은 그 파일의 그룹, `import` 줄 차례의 들여온 파일의 그룹, 가까운 층부터의 `dut.` 절차(층의 들여온 파일 포함, 이름마다 한 번), 레지스트리의 팩 그룹. 그룹 안의 역할은 그 그룹의 역할 매개변수, 파일 수준의 역할은 프로필의 역할, `$dut.`은 프로필의 값(`DutProfile::values`)이다. 닮은 정도로 줄을 세우거나 고르지 않는다. `import`에는 후보가 없다.
 - 시험: `tests/declare/mod.rs`(손 파일과 `std` 레지스트리, 프로필 `ecu_a`).
+
+## 꾸러미 UXR-FIN2: 지적의 글을 두 언어로
+
+- 기술 파일 검사가 같은 범위·종류의 지적을 하나로 합칠 때(`descriptor/check.rs`) 이유들을 두 언어 모두 `; `로 잇는다(전에는 영어만 이었고 한국어는 첫 이유만 남았다). 그룹 파일 `param` 줄의 지적은 받은 지적의 글을 두 언어로 옮긴다(`value.rs`, 전에는 영어만). 지적의 글은 `Diagnostic::reword`와 `Diagnostic::words`로만 다룬다(`hbs_schema.md`의 「꾸러미 UXR-FIN2」).
+- 시험과 fixture의 손 지적은 `Diagnostic::paired`로 짓는다(`src/plan.rs`, `src/render.rs`, `src/fixtures/forms.rs`, `tests/`).

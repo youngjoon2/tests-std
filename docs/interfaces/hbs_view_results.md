@@ -279,3 +279,8 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - 이력 열과 행 열 사이의 선은 키트의 분할선(`hbs_ui::split`의 `column_extent`)이다: 끌거나 포커스를 두고 왼쪽·오른쪽 키로 이력 열의 폭을 바꾼다. 가장 좁은 폭은 기본 UI 크기의 120 DIP다(`HISTORY_MIN_WIDTH`, [출발점]). 끌기 전의 폭은 지금처럼 330 DIP이고 패널의 반을 넘지 않는다.
 - `ResultsView::history_width() -> Option<u32>`(끌지 않았으면 `None`), `set_history_width(Option<u32>, cx)`(UI 상태가 담은 폭. 가장 좁은 폭 아래는 그 폭), `history_split()`(분할선).
 - 시험: 조립의 `tests/uxr_work`(키로 옮긴 폭이 다시 띄운 앱에서 같음).
+
+## 꾸러미 UXR-FIN2: 끊긴 줄의 뜻
+
+- 실행의 끝이나 답을 받지 못한 `operator` 줄이 끊은 줄(`미평가(정지)`, `미평가(안전 상태로)`, `미평가(포트 상실)`, `미평가(운영자 없음)` 같은 것)의 행도 뜻풀이 줄을 보인다: `미평가: {용어집 3장 「미평가(끝의 낱말)」의 뜻}`(`hbs_runs::verdict_meaning_in`). 앞의 실패를 말하지 않는다. 이 판이 모르는 이유에는 지금처럼 뜻이 없다.
+- 시험: `tests/results/uxr_run2.rs`의 `a_line_an_end_cut_says_the_meaning_of_the_end_word`(두 언어, 툴팁의 마지막 줄). 시험 없던 갈래(계약 정리 UXR-C3의 6): `tests/results/fx_res.rs`의 `a_history_rows_menu_deletion_asks_the_confirmation`(이력 행 메뉴의 「삭제」가 단추와 같은 확인 하나를 묻고, 답 전에는 지우지 않으며, `취소`는 남김).

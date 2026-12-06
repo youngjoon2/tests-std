@@ -48,8 +48,9 @@ const PAIRED: [&str; 19] = [
 /// `hbs_wire`, `hbs_rpc`, `hbs_link`, `hbs_adapter`, `hbs_record`, `hbs_run_store`), which a
 /// later language package changes (`ux.md` 13.4); the screen side has none since package
 /// UXR-L2. The doors are written as the text that opens them: `::same(`
-/// (`LocalizedText::same`), `LocalizedText::from` (`From<String>`, `From<&str>` named) and
-/// `translation: None`. An implicit `.into()` to a `LocalizedText` is not seen here (its type is
+/// (`LocalizedText::same`) and `LocalizedText::from` (`From<String>`, `From<&str>` named); a
+/// finding in one text, `translation: None` before, cannot be written since package UXR-FIN2
+/// closed its words (`hbs_schema.md` 9.2). An implicit `.into()` to a `LocalizedText` is not seen here (its type is
 /// not in the text). UXR-L1 and UXR-L2 compiled the crates without the doors to find those: the
 /// screen side has none left (UXR-L2 took away the `?` in `hbs_workspace/src/example.rs`,
 /// UXR-L3 the `.into()` of `hbs_assist/src/review_state.rs`). Since UXR-L3 the gate's API rule
@@ -57,7 +58,7 @@ const PAIRED: [&str; 19] = [
 const DOORS: &[(&str, &str, &str, usize)] = &[("hbs_link", "command/process.rs", "::same(", 2)];
 
 /// The doors, as they are written.
-const DOOR_TEXTS: [&str; 3] = ["::same(", "LocalizedText::from", "translation: None"];
+const DOOR_TEXTS: [&str; 2] = ["::same(", "LocalizedText::from"];
 
 fn crates_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -329,9 +330,8 @@ fn code_only(source: &str) -> String {
 
 /// ACC-7.24: the places of the one-text doors in product code are the hand list, and none is in
 /// a crate of package UXR-L1 or on the screen side (package UXR-L2).
-/// Catches: a door used again in any crate (`LocalizedText::same`, a named `From`, a finding
-/// made with `translation: None`), or one taken away without the list (a later package then
-/// shortens the list).
+/// Catches: a door used again in any crate (`LocalizedText::same`, a named `From`), or one taken
+/// away without the list (a later package then shortens the list).
 #[test]
 fn the_one_text_doors_are_the_listed_places() {
     let found = doors_in_product_code();
@@ -346,151 +346,6 @@ fn the_one_text_doors_are_the_listed_places() {
             "{name}/src/{file} still opens the door {door}"
         );
     }
-}
-
-/// The places of `code` (comments and literals blanked, `code_only`) that make or change a
-/// finding by its fields: a struct literal or pattern of `Diagnostic` (`Diagnostic {` and
-/// `hbs_schema::Diagnostic {`, not a variant of another type such as `LinkEvent::Diagnostic {`
-/// nor `RefusedDiagnostic {`) and the field `translation` named at all. Each is its line.
-fn findings_by_fields(code: &str) -> Vec<usize> {
-    let line = |at: usize| code[..at].matches('\n').count() + 1;
-    let mut found = Vec::new();
-    // An unqualified `Diagnostic {` is `hbs_schema`'s only where the file imports it (an enum
-    // of the file may have a variant of that name, as `hbs_link`'s `LinkEvent` has).
-    let imported = code.match_indices("hbs_schema::").any(|(at, path)| {
-        let rest = &code[at + path.len()..];
-        let item = match rest.strip_prefix('{') {
-            Some(inside) => &inside[..inside.find(';').unwrap_or(inside.len())],
-            None => {
-                &rest[..rest
-                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                    .unwrap_or(rest.len())]
-            }
-        };
-        item.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .any(|word| word == "Diagnostic")
-    });
-    for (at, _) in code.match_indices("Diagnostic") {
-        let before = &code[..at];
-        let joined = before
-            .chars()
-            .next_back()
-            .is_some_and(|c| c.is_alphanumeric() || c == '_');
-        let path = before.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == ':');
-        let qualifier = &before[path.len()..];
-        let ours = (qualifier.is_empty() && imported) || qualifier == "hbs_schema::";
-        // A type before a body is no literal: `-> Diagnostic {`, `impl Diagnostic {`.
-        let head = path.trim_end();
-        let a_type = head.ends_with("->")
-            || ["impl", "for", "struct"]
-                .iter()
-                .any(|word| head.ends_with(word));
-        if !joined
-            && ours
-            && !a_type
-            && code[at + "Diagnostic".len()..]
-                .trim_start()
-                .starts_with('{')
-        {
-            found.push(line(at));
-        }
-    }
-    for (at, _) in code.match_indices("translation") {
-        let bytes = code.as_bytes();
-        let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
-        let end = at + "translation".len();
-        if (at == 0 || !word(bytes[at - 1])) && (end == code.len() || !word(bytes[end])) {
-            found.push(line(at));
-        }
-    }
-    found.sort_unstable();
-    found
-}
-
-/// ACC-7.24, ADR 0070 B.3 (package UXR-L3): product code makes a finding only by
-/// `Diagnostic::paired` and changes its words only by `Diagnostic::reword`, so every finding it
-/// makes holds its words in both languages; a text from outside in a finding is carried as
-/// `LocalizedText::raw` or `raw_marked` makes it. No product code of any crate but
-/// `hbs_schema/src/diagnostic.rs` writes a `Diagnostic` literal or names its field
-/// `translation` (a finding in one text for both languages is `translation: None`, and the
-/// Korean in `message` with an English translation was the other form before).
-/// Catches: `Diagnostic { …, translation: None, … }` written again in `hbs_plan`, a
-/// `diagnostic.translation = Some((English, …))` beside a Korean `message` (`hbs_plan`'s
-/// `report_with` before), a list that reads `translation.is_some()` to tell a raw finding.
-#[test]
-fn product_code_makes_findings_only_in_both_languages() {
-    let mut faults = Vec::new();
-    for name in every_crate() {
-        for (file, source) in sources(&name) {
-            if name == "hbs_schema" && file == "diagnostic.rs" {
-                continue;
-            }
-            for line in findings_by_fields(&code_only(&source)) {
-                faults.push(format!("{name}/src/{file}:{line}"));
-            }
-        }
-    }
-    assert!(faults.is_empty(), "{}", faults.join("\n"));
-}
-
-/// The crates whose tests still make or change a finding by its fields (a `Diagnostic` literal
-/// with `message` and `translation`): their test files are outside the paths of package UXR-FIN,
-/// which moved the tests and fixtures of the other crates to `Diagnostic::paired` and
-/// `Diagnostic::reword`. While a crate is listed the fields stay public (`hbs_schema.md` 9.2); a
-/// later package moves these and closes the fields.
-const FIELD_BOUND_TESTS: [&str; 4] = ["hbs_bench", "hbs_catalog", "hbs_plan", "hbs_script"];
-
-/// Every `.rs` file of `folder` and below, tests and fixtures included, in a stable order.
-fn every_rust_file(folder: &Path, found: &mut Vec<PathBuf>) {
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            every_rust_file(&path, found);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            found.push(path);
-        }
-    }
-}
-
-/// `hbs_schema.md` 9.2 (package UXR-FIN): the tests, fixtures and examples of every crate make
-/// a finding by `Diagnostic::paired` and change its words by `Diagnostic::reword`, as product code
-/// does, but the hand list of crates outside the package's paths; `hbs_schema`, which declares
-/// the fields, is not read. The list is exactly the crates that still do (it shrinks when one is
-/// moved).
-/// Catches: a hand finding written again as a literal with `translation: None` in a view's
-/// tests (`hbs_view_steps`, `hbs_view_command` before), `diagnostic.translation = …` in the app's
-/// tests (`hbstudio`'s `lang/source.rs` before), a Korean-only finding in `hbs_workspace`'s
-/// fixture, and a listed crate whose tests no longer do (the list is then shortened).
-#[test]
-fn only_the_listed_crates_make_findings_by_their_fields() {
-    let mut found: Vec<String> = Vec::new();
-    let mut places = Vec::new();
-    for name in every_crate() {
-        if name == "hbs_schema" {
-            continue;
-        }
-        let mut files = Vec::new();
-        every_rust_file(&crates_folder().join(&name), &mut files);
-        for path in files {
-            let source = std::fs::read_to_string(&path).unwrap();
-            let lines = findings_by_fields(&code_only(&source));
-            if lines.is_empty() {
-                continue;
-            }
-            if !found.contains(&name) {
-                found.push(name.clone());
-            }
-            if !FIELD_BOUND_TESTS.contains(&name.as_str()) {
-                places.push(format!("{}:{lines:?}", path.display()));
-            }
-        }
-    }
-    assert!(places.is_empty(), "{}", places.join("\n"));
-    assert_eq!(found, FIELD_BOUND_TESTS);
 }
 
 /// The forms of `hbs_workspace::document_words` that said the system's text without its raw
@@ -915,10 +770,4 @@ fn each_check_finds_its_fault_in_a_hand_made_line() {
         code_only("a(\"translation: None\"); // ::same(\nb"),
         "a( );  \nb"
     );
-    let made = "fn f() -> Diagnostic {\n    Diagnostic { message }\n}\nfn g() {\n    hbs_schema::Diagnostic {\n        translation: None,\n    };\n    LinkEvent::Diagnostic { bytes };\n    RefusedDiagnostic { x };\n    d.translation = t;\n    translations(x);\n    Diagnostic::paired(a);\n}\n";
-    let imported = format!("use hbs_schema::{{Diagnostic, Severity}};\n{made}");
-    assert_eq!(findings_by_fields(&imported), [3, 6, 7, 11]);
-    // Without the import an unqualified `Diagnostic {` is another type's (an enum variant).
-    let variant = "enum LinkEvent {\n    Diagnostic { bytes: Vec<u8> },\n}\n";
-    assert!(findings_by_fields(variant).is_empty());
 }

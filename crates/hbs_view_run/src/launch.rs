@@ -232,14 +232,36 @@ struct Opening {
     mode: Option<bool>,
     extras: Extras,
 }
+/// The words of a direct start that ended with no start request for `why` (`ux.md` 7 「준비 중의
+/// 바뀜」): `직행 시작이 시작 요청 없이 끝남 · {까닭}`.
+fn direct_ended(
+    english: &'static str,
+    korean: &'static str,
+) -> hbs_schema::language::LocalizedText {
+    crate::words(|lang| {
+        hbs_ui::ui_format!(
+            lang,
+            "The direct start ended with no start request · {}",
+            "직행 시작이 시작 요청 없이 끝남 · {}",
+            lang.label(english, korean)
+        )
+    })
+}
+
 /// A launch of several DUT profiles (judgment D-28): one run per profile, in order, each its own
 /// record. The workspace's DUT profile is each run's in turn (its analysis is the run's inputs)
-/// and is the first again at the end.
+/// and is `restore` again at the end.
 struct Series {
     profiles: Vec<Arc<Path>>,
     next: usize,
     files: Vec<Arc<Path>>,
-    scope: RunScope,
+    /// The tests each profile's run takes, by the profile's place: the same choice for every
+    /// profile, or each profile's own (the failed tests of its record again, package UXR-FIN2).
+    scopes: Vec<RunScope>,
+    /// The workspace's DUT profile again when the series ends or stops: the first profile of a
+    /// series the run settings chose, the profile chosen before a series that runs failed tests
+    /// again (package UXR-FIN2: that series may not start with it).
+    restore: Option<Arc<Path>>,
     mode: Option<bool>,
     extras: Extras,
 }
@@ -479,14 +501,7 @@ impl Launch {
             }
         };
         let (english, korean) = why?;
-        Some(crate::words(|lang| {
-            hbs_ui::ui_format!(
-                lang,
-                "The direct start ended with no start request · {}",
-                "직행 시작이 시작 요청 없이 끝남 · {}",
-                lang.label(english, korean)
-            )
-        }))
+        Some(direct_ended(english, korean))
     }
     /// Why the operation's start cannot run on `target`: another target than its own.
     fn wrong_target(
@@ -660,7 +675,7 @@ impl Launch {
         if let Some(series) = self.series.take() {
             let why = detail.clone();
             self.runs.update(cx, |runs, cx| runs.stop_series(why, cx));
-            self.choose_profile(series.profiles.first().cloned(), cx);
+            self.choose_profile(series.restore, cx);
         }
         let owned = std::mem::take(&mut self.owns_session);
         if self.generation.take().is_some()
@@ -769,10 +784,11 @@ impl Launch {
             self.runs
                 .update(cx, |runs, cx| runs.begin_series(profiles, cx));
             self.series = Some(Series {
+                scopes: vec![choice.scope; choice.profiles.len()],
+                restore: choice.profiles.first().cloned(),
                 profiles: choice.profiles,
                 next: 0,
                 files: choice.files,
-                scope: choice.scope,
                 mode: choice.mode,
                 extras,
             });
@@ -792,15 +808,13 @@ impl Launch {
         let Some(series) = &self.series else {
             return Ok(());
         };
-        let Some(profile) = series.profiles.get(series.next).cloned() else {
+        let (Some(profile), Some(scope)) = (
+            series.profiles.get(series.next).cloned(),
+            series.scopes.get(series.next).cloned(),
+        ) else {
             return Ok(());
         };
-        let (files, scope, mode, extras) = (
-            series.files.clone(),
-            series.scope.clone(),
-            series.mode,
-            series.extras.clone(),
-        );
+        let (files, mode, extras) = (series.files.clone(), series.mode, series.extras.clone());
         self.choose_profile(Some(profile), cx);
         self.prepare(files, scope, mode, extras, true, cx)
     }
@@ -1009,6 +1023,67 @@ impl Launch {
             true,
             cx,
         )
+    }
+    /// The last run of several DUT profiles again, each profile with its own tests (package
+    /// UXR-FIN2, `ux.md` 7 「실패한 것만 다시 실행」): `runs` are the profiles in their order, each
+    /// with the scope of its run; a profile with nothing to run again is not among them. It is a
+    /// series as the run settings start one, a simulation's only (a bench run takes one DUT
+    /// profile): with the workspace's target or the last run's on the bench nothing starts.
+    pub fn rerun_series(
+        &mut self,
+        request: &RunRequest,
+        choices: &RunChoices,
+        runs: Vec<(Arc<Path>, RunScope)>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        self.available(cx)?;
+        let context = self.context.read(cx).snapshot();
+        if matches!(request.target, hbs_runs::RunTarget::Bench { .. })
+            || context.target == Some(Target::Bench)
+        {
+            return Err(error(crate::words(|lang| {
+                lang.label(
+                    "a bench run takes one DUT profile",
+                    "벤치 실행은 DUT 프로필 하나로 돈다",
+                )
+            })));
+        }
+        // No target is chosen for the person (principle 7).
+        if context.target.is_none() {
+            return Err(error(crate::words(|lang| {
+                lang.label("no target selected", "대상을 고르지 않음")
+            })));
+        }
+        if runs.is_empty() || choices.suite.is_some() {
+            return Err(error(crate::words(|lang| {
+                lang.label("no test to run again", "다시 돌릴 테스트 없음")
+            })));
+        }
+        self.review_for_rerun = true;
+        let mut files = vec![request.file.path.clone()];
+        files.extend(choices.more.iter().map(|more| more.file.path.clone()));
+        let extras = Extras {
+            images: choices.images.clone(),
+            real_time: choices.real_time,
+            rerun: true,
+            suite: None,
+            direct: false,
+            rerun_line: None,
+        };
+        let (profiles, scopes): (Vec<Arc<Path>>, Vec<RunScope>) = runs.into_iter().unzip();
+        let shown: Arc<[Arc<Path>]> = profiles.iter().cloned().collect();
+        self.runs
+            .update(cx, |runs, cx| runs.begin_series(shown, cx));
+        self.series = Some(Series {
+            profiles,
+            next: 0,
+            files,
+            scopes,
+            restore: context.dut.clone(),
+            mode: None,
+            extras,
+        });
+        self.series_run(cx)
     }
     fn id(&self, path: &Path, cx: &Context<Self>) -> Option<DocumentId> {
         let docs = self.documents.read(cx);
@@ -1675,10 +1750,14 @@ impl Launch {
                                 && self.current_inputs(*doc, &now, cx))
                     });
                 if !unchanged {
-                    self.fail(
-                        crate::words(|lang| lang.label("Run inputs changed", "실행 입력이 바뀜")),
-                        cx,
-                    );
+                    // A direct start says it in its own words (`ux.md` 7 「준비 중의 바뀜」,
+                    // package UXR-FIN2): the inputs moved while its session started.
+                    let why = if self.direct.is_some() {
+                        direct_ended("run inputs changed", "실행 입력이 바뀜")
+                    } else {
+                        crate::words(|lang| lang.label("Run inputs changed", "실행 입력이 바뀜"))
+                    };
+                    self.fail(why, cx);
                     return;
                 }
                 let still_same = p.resolved.as_ref().map_or(p.mode.is_none(), |r| {
@@ -1988,10 +2067,7 @@ impl Launch {
                 .is_some_and(|o| o.cause == EndCause::Stopped);
             let more = self.series.as_mut().map(|series| {
                 series.next += 1;
-                (
-                    series.next < series.profiles.len(),
-                    series.profiles.first().cloned(),
-                )
+                (series.next < series.profiles.len(), series.restore.clone())
             });
             match more {
                 Some((true, _)) if !stopped => {
