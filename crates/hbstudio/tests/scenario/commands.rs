@@ -87,6 +87,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         // UXR-TEST: `실행: 커서의 테스트 실행`, `디버그: 커서의 테스트 디버그` and `실행: 실패한 것만
         // 다시 실행`.
         + 3
+        // UXR-NAV: the eight of group C (`hbs_keymap.md` 12.5).
+        + 8
         + hbstudio::KEYMAP_COMMANDS.len() // The key commands of KEY-G1 (`hbstudio.md` KEY-C 4).
         + SHELL_COMMANDS.len();
     assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);

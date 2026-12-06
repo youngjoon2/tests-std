@@ -3385,3 +3385,16 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 - **실행 표지의 툴팁.** `DocumentEditor::set_run_mark_tooltip(RunMarkTooltip)`(`Rc<dyn Fn(row, &App) -> Option<SharedString>>`): 주인이 표지의 툴팁 글을 준다. 포인터가 표지에 오면(마지막 paint의 표지 칸과 행) 위젯이 그 행의 글을 한 번 묻고, 표지 자리 위에 그 글을 툴팁으로 지닌 자리(`editor-run-marker-tip`)를 둔다. 포인터가 같은 표지에 머무는 동안 다시 묻지 않고, 표지를 떠나거나 주인의 답이 `None`이면 자리가 없다. 자리는 누르기를 받지 않는다(표지의 누르기는 그대로 위젯의 것). `hovered_run_mark()`가 지금의 (행, 글)이다. 위젯은 표지가 무엇을 하는지 모른다.
 - **이름부터 줄이는 트리 행.** `TreeLabelStyle::ShrinkingNames(Arc<[Range<usize>]>)`: 행의 글에서 준 바이트 범위들이 이름이다. 행이 좁으면 이름들이 먼저 앞 글자와 말줄임표까지 줄고(최소 너비 `NAME_LEAST_WIDTH_AT_14` 24 DIP를 크기에 맞춰), 그 사이의 글(고정 낱말, 시각, 상태 낱말)은 온전한 너비를 지킨다. 이름마다의 툴팁은 행의 툴팁(없으면 행의 글)이다. 범위가 차례대로가 아니거나 글자 경계가 아니거나 글 밖이면 글 하나로 그린다. 기록(`TreeRowFrame`)의 글은 그대로 행의 글이다.
 - 시험: `tests/editor/frame.rs`의 `a_run_markers_tooltip_is_the_owners_words_over_the_marker`, `tests/tree/uxr_run2.rs`의 `a_rows_names_give_their_room_and_its_fixed_words_keep_theirs`, 결과 보기의 `a_narrow_history_row_shortens_its_names_first`(`hbs_view_results.md`).
+
+## 꾸러미 UXR-NAV: 들여쓰기 안내선, 찾은 범위의 행 (계약 변경 UXR-C2, `ux.md` 4.6, 9, 4.9)
+
+### 46.31 들여쓰기 안내선
+
+- 토큰 둘: `Token::EditorIndentGuide`(`editor.indent_guide`, `border.variant`의 값), `Token::EditorIndentGuideActive`(`editor.indent_guide_active`, `border`의 값). One 테마에 없어 `ux.md` 9의 값 표가 그 값을 적는다. 참고서 표와 견주는 시험은 이 둘을 빼고 두 값이 그 토큰들의 값임을 본다(`NOT_IN_ONE`).
+- 편집기(`editor/guides.rs`): 줄의 들여쓰기는 머리의 빈칸과 탭의 칸 수다(탭은 `EDITOR_TAB_COLUMNS`의 다음 칸). 들여쓰기 폭(옵션의 `indent_width`)의 배수 가운데 줄의 들여쓰기보다 작은 칸마다 1 DIP 세로선이다. 빈 줄(공백뿐 포함)은 위와 아래의 글 있는 줄 가운데 얕은 쪽을 따른다(각 방향 `GUIDE_SCAN_ROWS` 200줄까지 찾고, 없으면 0). 캐럿 줄의 들여쓰기 바로 안쪽 단계의 선은 캐럿 줄 둘레의 그보다 깊은 줄들(같은 한도까지)에서 활성 토큰이다. 보이는 줄만 읽는다(PF-2). 글, 선택, 맞춤, 캐럿보다 먼저 그리고 누를 수 없다.
+- 프레임 기록 `EditorFrame::guides: Vec<EditorGuideFrame { row, column, bounds, active }>`(그린 줄만).
+- 시험: `editor::guides`의 단위 시험, `tests/editor/frame.rs`의 `indent_guides_follow_the_indent_and_the_caret_block`, `theme`의 두 값 표 시험.
+
+### 찾은 범위의 행
+
+- `TreeLabelStyle::Matched(Arc<[Range<usize>]>)`: 내용 글꼴로 그리고 주어진 바이트 범위를 `text.accent`로 칠한다(「찾기」 패널의 줄 행). 범위는 차례대로, 겹치지 않고, 글자 경계다.

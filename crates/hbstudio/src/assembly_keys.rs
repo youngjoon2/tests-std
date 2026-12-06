@@ -332,9 +332,9 @@ fn context_named(name: &str) -> Result<KeyContext, String> {
 }
 
 /// The commands of `hbs_keymap.md` 12.5 that the catalog declares and the wave's later packages
-/// register (groups C and E; package UXR-TEST): their titles from the contract's table, so that
+/// register (group E; package UXR-TEST; package UXR-NAV registered group C): their titles from the contract's table, so that
 /// the Help key list names them and says they are not there yet, never shows a bare id.
-pub(super) const DECLARED_LATER: [(&str, UiPhrase); 17] = [
+pub(super) const DECLARED_LATER: [(&str, UiPhrase); 9] = [
     (
         "hbstudio.area.maximize",
         UiPhrase::new("View: Toggle maximized area", "보기: 영역 최대화 켜고 끄기"),
@@ -359,38 +359,6 @@ pub(super) const DECLARED_LATER: [(&str, UiPhrase); 17] = [
             "View: Move panel to the bottom",
             "보기: 패널을 아래로 옮기기",
         ),
-    ),
-    (
-        "hbstudio.show.search",
-        UiPhrase::new("Search: Show search", "찾기: 찾기 보기"),
-    ),
-    (
-        "hbstudio.editor.go_to_declaration",
-        UiPhrase::new("Editor: Go to declaration", "편집기: 선언으로 가기"),
-    ),
-    (
-        "hbstudio.editor.find_references",
-        UiPhrase::new("Editor: Find references", "편집기: 쓰는 곳 찾기"),
-    ),
-    (
-        "hbstudio.project.find",
-        UiPhrase::new("Project: Find in project", "프로젝트: 프로젝트에서 찾기"),
-    ),
-    (
-        "hbstudio.editor.go_to_line",
-        UiPhrase::new("Editor: Go to line", "편집기: 줄로 가기"),
-    ),
-    (
-        "hbstudio.project.go_to_test",
-        UiPhrase::new("Project: Go to test", "프로젝트: 테스트로 가기"),
-    ),
-    (
-        "hbstudio.view.back",
-        UiPhrase::new("View: Go back", "보기: 뒤로"),
-    ),
-    (
-        "hbstudio.view.forward",
-        UiPhrase::new("View: Go forward", "보기: 앞으로"),
     ),
     (
         "shell.tab.switcher",

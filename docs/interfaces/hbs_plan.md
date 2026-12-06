@@ -2052,3 +2052,17 @@ P3-C1 뒤의 단계(결합이 세션의 꼴을 묶지 않던 때)는 끝났다. 
 - **자리표시.** 기술 파일 템플릿의 선언되지 않은 자리표시의 글은 `선언되지 않은 자리표시 {}`다(용어집 7.2절. 전에는 `자리표시자`).
 - **영향의 대상.** `Impact.subject`는 `LocalizedText`다(전에는 `String`). 열쇠와 범위의 이름은 스크립트가 쓴 그대로라 `LocalizedText::raw`이고, 길이를 모르는 기다림은 `{열쇠} (unknown duration)` / `{열쇠}(시간 모름)`이다. 검토의 위험 메모(`hbs_assist`)가 두 언어를 읽는다.
 - 시험: `tests/checks/`의 `the_corpus_findings_say_the_words_of_boot_messages`와 `boot_messages_are_the_ten_lines_of_design_6_9_at_the_findings_of_the_corpus`(판 2), `src/message.rs`의 단위 시험, `tests/impact/`(두 언어의 대상), `tests/scenarios/binding/` 의 글 시험. 값 뒤 조사의 원천 시험은 `hbs_cli`의 `tests/language_sources/`이고 그 손 목록 `PINNED`를 지웠다.
+## UXR-NAV · 이름과 선언 (꾸러미 UXR-NAV, 계약 변경 UXR-C2, ADR 0071의 결정 3, `ux.md` 4.9)
+
+선언으로 가기와 쓰는 곳 찾기가 묻는 결합의 답이다(`src/declare.rs`). 순수하고, 계획을 짓지 않으며, 결합기(`Binder`)의 이름 공간·절차 파일·팩 그룹 찾기를 그대로 쓴다.
+
+- `name_uses(input: &PlanInput, layers: ProcedureLayers, file: usize) -> Vec<NameUse>`: 파일 `file`의 이름 가운데 가는 선언이 있는 것을 바이트 차례로 든다. 종류(`NameKind`)는 넷이다: `call`이 부르는 그룹과 `group` 줄의 이름(`Group`; `call` 줄, `let`의 원천, `expect`·`always`·`never`·`watch`·`wait until`의 조건), 역할(`Role`; `uses` 줄, 동작, 원천, `start` 줄의 역할. `hbs_script::tokens`의 `Role` 토큰), `$dut.` 값(`DutValue`; 이름은 `$dut.` 뒤의 경로이고 범위도 그 경로다), `import` 줄의 경로(`Import`). 타입, 동사, 읽기, 단위, 키워드, 핸들, 코드 명령은 들지 않는다.
+- `NameUse.declared: Declared`:
+  - `Line { file, line, name }`: 입력 파일의 줄. 그룹은 결합기가 푼 `group` 줄(`dut.` 이름은 가까운 층부터의 절차 파일, `<팩>.<이름>`은 레지스트리의 그룹 명령과 `pack_groups`의 파일), 그룹 안의 역할은 그 그룹의 역할 매개변수의 `param` 줄(이름 `<그룹>.<매개변수>`). 역할 매개변수는 타입 낱말이 레지스트리의 장비 타입인 `param`이다.
+  - `Profile(ProfilePlace { item, keys })`: DUT 프로필의 항목과 그 파일의 뿌리에서의 키. 역할 `main`은 `role.main`의 `["role","main"]`, `$dut.rail.vbat.max`는 `rail.vbat`의 `["rail","vbat","max"]`, `$dut.role.main.rail.max`는 그 역할이 먹이는 레일의 같은 키, `$dut.var.x`는 `var.x`, `$dut.limit.n.min`은 `limit.n`, `$dut.image.app`은 `image`의 `["image","app"]`이다. 어느 층의 파일이 썼는지는 호출자가 `DutProfile::source_of(item)`으로 찾는다.
+  - `File { file }`: `import` 줄이 닿는 파일.
+  - `NeedsProfile`: 파일 수준의 역할, `$dut.` 값, `dut.` 그룹이고 입력에 DUT 프로필이 없다.
+  - `Unknown`: 결합이 풀지 못한다(선언이 없음, 같은 이름의 선언이 둘, 닿지 않는 `import`). 닮은 이름의 선언으로 대신하지 않는다. 파일 수준의 역할은 프로필이 선언했을 때만 풀린다.
+- `NameUse.declaration`: 그 줄이 이름을 선언한다(`group` 줄). 쓰는 곳이 아니다.
+- `declared_names(input, layers, file, use) -> Vec<DeclaredName>`: 그 자리에서 그 종류로 선언된 이름 전부, 선언의 차례. 그룹은 그 파일의 그룹, `import` 줄 차례의 들여온 파일의 그룹, 가까운 층부터의 `dut.` 절차(층의 들여온 파일 포함, 이름마다 한 번), 레지스트리의 팩 그룹. 그룹 안의 역할은 그 그룹의 역할 매개변수, 파일 수준의 역할은 프로필의 역할, `$dut.`은 프로필의 값(`DutProfile::values`)이다. 닮은 정도로 줄을 세우거나 고르지 않는다. `import`에는 후보가 없다.
+- 시험: `tests/declare/mod.rs`(손 파일과 `std` 레지스트리, 프로필 `ecu_a`).

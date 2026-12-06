@@ -49,6 +49,16 @@ pub enum NavTarget {
     /// A test by the name design 6.7 gives it; resolved by the view against a current
     /// analysis.
     Test(TestKey),
+    /// A line from 1 and a column from 1 in Unicode scalars (package UXR-NAV: 「줄로 가기」,
+    /// `이름:줄`, a line of the 「찾기」 panel, a place of the location history). A place the text
+    /// does not have is gone; nothing is cut to a nearer one. With `expect`, the line's text
+    /// was that when the place was found: a line that differs now is still gone to and said
+    /// (`ux.md` 4.9: `찾은 뒤에 바뀐 줄`).
+    Position {
+        line: u32,
+        column: Option<u32>,
+        expect: Option<Arc<str>>,
+    },
 }
 
 /// A request to open or activate the document at `path` and reveal `target`.

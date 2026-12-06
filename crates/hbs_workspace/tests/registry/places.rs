@@ -138,6 +138,16 @@ fn the_demo_project_gives_its_pack_group_file(cx: &mut TestAppContext) {
         Err(error) => panic!("the group file is text: {error:?}"),
     };
     let script = hbs_script::parse(&document);
+    // Package UXR-NAV: the file's path is its pack's folder with the listed file, a file there.
+    let path = ready
+        .pack_groups()
+        .first()
+        .and_then(|group| group.path.clone());
+    assert!(
+        path.as_deref()
+            .is_some_and(|path| path.ends_with("commands/fan.hbt") && path.is_file()),
+        "{path:?}"
+    );
     assert_eq!(
         **ready.pack_groups(),
         [PackGroupFile {
@@ -146,6 +156,7 @@ fn the_demo_project_gives_its_pack_group_file(cx: &mut TestAppContext) {
                 major: Some(1),
             },
             file: Arc::from("commands/fan.hbt"),
+            path,
             document: Arc::new(document),
             script: Arc::new(script),
             digest: digest_demo_spin_up(),

@@ -14,7 +14,8 @@
 use super::{Layer, LayerKind, Shell, palette::offer};
 use crate::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
-    FinderItem, FinderSpec, OneLine, ShellError, ShellNotice, finder_more_reason,
+    FinderItem, FinderQuery, FinderSpec, OneLine, ShellError, ShellNotice, finder_more_reason,
+    line_query, position_in, split_position,
 };
 use gpui::{
     AppContext, Context, Entity, EventEmitter, Focusable, SharedString, Subscription, Task, Window,
@@ -28,6 +29,39 @@ use std::{ops::Range, sync::Arc};
 const MORE_ROW: &str = "shell.finder.more";
 /// The id of the last row that says the registrant's list is cut.
 const INCOMPLETE_ROW: &str = "shell.finder.incomplete";
+/// The id of the one row of a 「줄로 가기」 finder (`FinderQuery::Lines`).
+const LINE_ROW: &str = "shell.finder.line";
+/// The reason of a 「줄로 가기」 row whose place is not in the text (`ux.md` 4.9).
+const NOT_IN_TEXT: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new(
+    "Navigation target missing from the document",
+    "가려는 자리가 글에 없음",
+);
+
+/// The rows of a 「줄로 가기」 finder for `query` over a text whose lines hold `lines` scalars
+/// (`ux.md` 4.9): none for an empty query; the place as one row when the text has it
+/// (`{n}줄, {c}칸`, `{n}줄`); else one row that cannot be chosen, `{query}` with the reason
+/// `가려는 자리가 글에 없음`, for a query that is no place as for a place the text does not have.
+/// Nothing is cut to a nearer place.
+pub(super) fn line_rows(query: &str, lines: &[u32], language: UiLanguage) -> Vec<PickerItem> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    match line_query(query).filter(|at| position_in(lines, *at)) {
+        Some(at) => {
+            let label = match at.column {
+                Some(column) => {
+                    hbs_ui::ui_format!(language, "Ln {}, Col {column}", "{}줄, {column}칸", at.line)
+                }
+                None => hbs_ui::ui_format!(language, "Ln {}", "{}줄", at.line),
+            };
+            vec![PickerItem::new(SharedString::new_static(LINE_ROW), label)]
+        }
+        None => vec![PickerItem {
+            disabled_reason: Some(NOT_IN_TEXT.text(language).into()),
+            ..PickerItem::new(SharedString::new_static(LINE_ROW), query.to_owned())
+        }],
+    }
+}
 
 impl EventEmitter<FinderEvent> for Shell {}
 
@@ -36,6 +70,8 @@ impl EventEmitter<FinderEvent> for Shell {}
 pub(super) struct FinderLayer {
     pub(super) id: FinderId,
     pub(super) picker: Entity<Picker>,
+    /// What the query says besides a name (package UXR-NAV).
+    query: FinderQuery,
     placeholder: OneLine,
     empty: OneLine,
     items: Arc<[FinderItem]>,
@@ -171,9 +207,17 @@ fn run_in_background(
     let incomplete = finder.incomplete.clone();
     let list = finder.list;
     let picker = finder.picker.clone();
+    let named = matches!(finder.query, FinderQuery::NamesAt);
     let work = cx.background_spawn({
         let query = query.clone();
-        async move { finder_rows(&items, &query, incomplete.as_ref(), language) }
+        async move {
+            let name = if named {
+                split_position(&query).0
+            } else {
+                &query
+            };
+            finder_rows(&items, name, incomplete.as_ref(), language)
+        }
     });
     finder.running = Some(cx.spawn(async move |shell, cx| {
         let rows = work.await;
@@ -196,6 +240,19 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), ShellError> {
+        self.open_finder_with(spec, FinderQuery::Names, window, cx)
+    }
+
+    /// [`Shell::open_finder`] whose query says `query` besides a name (package UXR-NAV): a
+    /// place after the name (`이름:줄`), or a place alone (「줄로 가기」). A choice with a place
+    /// is `FinderEvent::ConfirmedAt`.
+    pub fn open_finder_with(
+        &mut self,
+        spec: FinderSpec,
+        query: FinderQuery,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
         if self.layer.is_some() {
             return Err(ShellError::OverlayOpen);
         }
@@ -213,6 +270,7 @@ impl Shell {
         let finder = FinderLayer {
             id,
             picker,
+            query,
             placeholder,
             empty,
             items,
@@ -361,8 +419,15 @@ impl Shell {
         if finder.pending {
             return;
         }
-        if finder.items.len() <= FINDER_FOREGROUND_MAX {
-            let rows = finder_rows(&finder.items, &query, finder.incomplete.as_ref(), language);
+        if let FinderQuery::Lines(lines) = &finder.query {
+            let rows = line_rows(&query, lines, language);
+            offer(&finder.picker, &query, rows, cx);
+        } else if finder.items.len() <= FINDER_FOREGROUND_MAX {
+            let name = match finder.query {
+                FinderQuery::NamesAt => split_position(&query).0,
+                _ => &query,
+            };
+            let rows = finder_rows(&finder.items, name, finder.incomplete.as_ref(), language);
             offer(&finder.picker, &query, rows, cx);
         } else if finder.running.is_some() {
             finder.waiting = Some(query);
@@ -408,10 +473,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(finder) = self
+        let Some((finder, mode)) = self
             .shown_finder()
             .filter(|finder| finder.picker == *picker)
-            .map(|finder| finder.id.clone())
+            .map(|finder| (finder.id.clone(), finder.query.clone()))
         else {
             return;
         };
@@ -419,8 +484,17 @@ impl Shell {
             PickerEvent::QueryChanged(query) => self.answer_finder(query.clone(), cx),
             PickerEvent::Confirmed { id, .. } => {
                 let item = id.clone();
+                let query = picker.read(cx).input().read(cx).value().to_owned();
+                let at = match mode {
+                    FinderQuery::Names => None,
+                    FinderQuery::NamesAt => split_position(&query).1,
+                    FinderQuery::Lines(_) => line_query(&query),
+                };
                 self.close_layer(window, cx);
-                cx.emit(FinderEvent::Confirmed { finder, item });
+                cx.emit(match at {
+                    Some(at) => FinderEvent::ConfirmedAt { finder, item, at },
+                    None => FinderEvent::Confirmed { finder, item },
+                });
             }
             PickerEvent::Dismissed => self.dismiss_finder(window, cx),
             // The query field refused input or could not shape its text (48.8).

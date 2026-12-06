@@ -65,6 +65,10 @@ pub enum TreeLabelStyle {
     /// its whole width. Ordered, nonoverlapping ranges on character boundaries; the whole label
     /// is the tooltip of each name.
     ShrinkingNames(Arc<[std::ops::Range<usize>]>),
+    /// The code font with the given byte ranges of `TreeRow::label` in `text.accent`: the
+    /// matches of a search (package UXR-NAV, the 「찾기」 panel's line rows). Ordered,
+    /// nonoverlapping ranges on character boundaries.
+    Matched(Arc<[std::ops::Range<usize>]>),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1464,6 +1468,7 @@ impl Tree {
                 );
                 let label = match label_style {
                     TreeLabelStyle::Code(spans) => label.syntax(spans),
+                    TreeLabelStyle::Matched(ranges) => label.matched(ranges),
                     TreeLabelStyle::Description => label.secondary().color(Token::TextMuted),
                     TreeLabelStyle::Muted => label.color(Token::TextMuted),
                     TreeLabelStyle::MutedPrefix { bytes } => label.muted_prefix(bytes),

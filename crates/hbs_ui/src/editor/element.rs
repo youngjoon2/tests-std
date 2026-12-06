@@ -12,11 +12,11 @@
 //! height records that nothing was painted.
 use super::{
     DecorationsFrame, DocumentEditor, EDITOR_GUTTER_MIN_DIGITS, EDITOR_HSCROLL_MARGIN_COLUMNS,
-    EDITOR_SCROLL_MARGIN_ROWS, EditorAction, EditorFrame, EditorMarkFrame, EditorMatchFrame,
-    EditorRowFrame, FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH,
-    FIND_PREVIOUS_TOOLTIP, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
-    FIND_UNAVAILABLE_SEARCHING, FindStatus, REPLACE_ALL_BUTTON, REPLACE_BUTTON, Reveal,
-    find_count_text, layout::RowLayout, menu_view, strip, text,
+    EDITOR_SCROLL_MARGIN_ROWS, EditorAction, EditorFrame, EditorGuideFrame, EditorMarkFrame,
+    EditorMatchFrame, EditorRowFrame, FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP,
+    FIND_NO_MATCH, FIND_PREVIOUS_TOOLTIP, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH,
+    FIND_UNAVAILABLE_NO_QUERY, FIND_UNAVAILABLE_SEARCHING, FindStatus, REPLACE_ALL_BUTTON,
+    REPLACE_BUTTON, Reveal, find_count_text, layout::RowLayout, menu_view, strip, text,
 };
 use crate::debug_display::GutterMark;
 use crate::{
@@ -120,6 +120,8 @@ pub(super) struct Painting {
     text: Bounds<Pixels>,
     rows: Vec<PaintRow>,
     matches: Vec<(Bounds<Pixels>, bool)>,
+    /// The indent guides, each active or not (package UXR-NAV).
+    guides: Vec<(Bounds<Pixels>, bool)>,
     /// Contract 28: the underlines of the mark segments, with their colour.
     marks: Vec<(Bounds<Pixels>, Hsla)>,
     selection: Vec<Bounds<Pixels>>,
@@ -424,6 +426,37 @@ impl DocumentEditor {
             let clipped = bounds.intersect(&text_bounds);
             (clipped.size.width > px(0.) && clipped.size.height > px(0.)).then_some(clipped)
         };
+        // The indent guides of the painted rows (package UXR-NAV, `ux.md` 4.6): 1 DIP wide at
+        // each multiple of the indent width below the row's indent, the caret's block active.
+        let mut guides = Vec::new();
+        let mut guide_frames = Vec::new();
+        if let (Some(top_row), Some(bottom_row)) = (self.view.rows.first(), self.view.rows.last()) {
+            let width = usize::from(self.options.indent_width());
+            let row_text = |row: usize| text::row_text(source, row);
+            let indents =
+                super::guides::row_indents(top_row.row..bottom_row.row + 1, rows, row_text);
+            let active = super::guides::active_block(active_row, rows, width, row_text);
+            for (index, indent) in indents.iter().enumerate() {
+                let row = top_row.row + index;
+                let top = origin.y + rh * row as f32;
+                for column in super::guides::guide_columns(*indent, width) {
+                    let left = origin.x + metrics.space * column as f32;
+                    let Some(bounds) = clip(Bounds::new(point(left, top), size(px(1.), rh))) else {
+                        continue;
+                    };
+                    let on = active
+                        .as_ref()
+                        .is_some_and(|(at, block)| *at == column && block.contains(&row));
+                    guides.push((bounds, on));
+                    guide_frames.push(EditorGuideFrame {
+                        row,
+                        column,
+                        bounds,
+                        active: on,
+                    });
+                }
+            }
+        }
         // Selection, composition and matches over the rows of the viewport.
         let (selection, composition, caret) = match &self.composition {
             Some(composing) => {
@@ -539,6 +572,7 @@ impl DocumentEditor {
             selection: selection.clone(),
             composition: composition.clone(),
             matches: match_frames,
+            guides: guide_frames,
             focused: false,
             tokens,
             marks: mark_frames,
@@ -568,6 +602,7 @@ impl DocumentEditor {
             text: text_bounds,
             rows: paint_rows,
             matches,
+            guides,
             marks,
             selection,
             composition,
@@ -737,6 +772,7 @@ impl DocumentEditor {
             selection: Vec::new(),
             composition: Vec::new(),
             matches: Vec::new(),
+            guides: Vec::new(),
             focused: false,
             tokens: Vec::new(),
             marks: Vec::new(),
@@ -1000,6 +1036,17 @@ impl Element for EditorElement {
                 bounds: painting.text,
             }),
             |window| {
+                // Under the text, the matches and the selection: a guide touches no glyph.
+                for (bounds, active) in &painting.guides {
+                    window.paint_quad(fill(
+                        *bounds,
+                        theme.color(if *active {
+                            Token::EditorIndentGuideActive
+                        } else {
+                            Token::EditorIndentGuide
+                        }),
+                    ));
+                }
                 for (bounds, active) in &painting.matches {
                     window.paint_quad(fill(
                         *bounds,

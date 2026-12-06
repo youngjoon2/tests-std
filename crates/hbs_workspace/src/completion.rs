@@ -41,6 +41,19 @@ impl CompletionRequest {
     pub(crate) const fn from_raw(raw: u64) -> Self {
         Self(raw)
     }
+
+    /// The raw value, for the number of a request of another kind that shares the counter.
+    pub(crate) const fn raw(self) -> u64 {
+        self.0
+    }
+}
+
+/// What a request waiting for a parse asks: a completion (27.33) or a declaration (27.50,
+/// package UXR-NAV). Both are answered for the revision they name, the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ask {
+    Complete,
+    Declare,
 }
 
 /// The pack of the declaration a completion item names.
@@ -105,6 +118,7 @@ pub struct CompletionList {
 /// of `base`).
 #[derive(Clone, Debug)]
 pub(crate) struct Asked {
+    pub(crate) what: Ask,
     pub(crate) request: CompletionRequest,
     pub(crate) document: DocumentId,
     pub(crate) base: Revision,

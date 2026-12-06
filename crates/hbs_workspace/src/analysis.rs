@@ -27,7 +27,8 @@ use hbs_script::{FixRefusal, Script};
 use hbs_text::{ByteRange, LineId, Patch, Revision, TextDocument};
 
 use crate::beside::{Beside, Read};
-use crate::completion::{self, Asked, CompletionList, CompletionRequest};
+use crate::completion::{self, Ask, Asked, CompletionList, CompletionRequest};
+use crate::declaration::{DeclarationAnswer, DeclarationRequest};
 use crate::derived;
 use crate::project_check::ProjectCheck;
 use crate::registry::{
@@ -413,6 +414,8 @@ pub enum AnalysisEvent {
     },
     /// The answer to one `complete` request.
     Completions(Arc<CompletionList>),
+    /// The answer to one `declaration` request (package UXR-NAV).
+    Declaration(Arc<DeclarationAnswer>),
     /// The answer to a keyed, single-line form request (contract 27 part 4).
     Form(Arc<crate::FormAnswer>),
 }
@@ -448,6 +451,8 @@ pub struct Analysis {
     /// The check of every test file of the project, run on request over the same services
     /// (package FX-PRJ; `hbs_workspace.md` 27.32.1).
     project_check: Entity<ProjectCheck>,
+    /// The project search (package UXR-NAV, 27.51).
+    project_search: Entity<crate::ProjectSearch>,
 }
 
 /// What the current inputs make of a document: the key, and the reason when it binds against
@@ -890,6 +895,15 @@ impl Analysis {
                 cx,
             )
         });
+        let project_search = cx.new(|cx| {
+            crate::ProjectSearch::new(
+                documents.clone(),
+                project.clone(),
+                registries.clone(),
+                context.clone(),
+                cx,
+            )
+        });
         let inputs = project.read(cx).inputs();
         let registry = registries.read(cx).state();
         let snapshot = context.read(cx).snapshot();
@@ -922,6 +936,7 @@ impl Analysis {
             beside: Beside::new(inputs),
             dirty,
             project_check,
+            project_search,
         };
         for id in ids {
             analysis.track(id, cx);
@@ -943,6 +958,12 @@ impl Analysis {
     }
     pub fn project_check(&self) -> Entity<ProjectCheck> {
         self.project_check.clone()
+    }
+
+    /// The project search over the same services, which runs when it is asked to (package
+    /// UXR-NAV; `hbs_workspace.md` 27.51). The same entity for as long as the service lives.
+    pub fn project_search(&self) -> Entity<crate::ProjectSearch> {
+        self.project_search.clone()
     }
 
     /// The published analysis of `id`; `None`: not analysed yet (never "nothing found").
@@ -1039,6 +1060,34 @@ impl Analysis {
         offset: usize,
         cx: &mut Context<Self>,
     ) -> Result<CompletionRequest, AnalysisError> {
+        self.ask(Ask::Complete, id, base, offset, cx)
+    }
+
+    /// Asks where the name at `offset` of revision `base` of `id` is declared (contract change
+    /// UXR-C2, `ux.md` 4.9 「선언으로 가기」; package UXR-NAV, 27.50). The answer is one
+    /// `AnalysisEvent::Declaration` with the request, worked out the way a completion is (27.33
+    /// item 2): for `base`, also when the document changed or closed in between. A refused call
+    /// changes nothing and emits nothing.
+    pub fn declaration(
+        &mut self,
+        id: DocumentId,
+        base: Revision,
+        offset: usize,
+        cx: &mut Context<Self>,
+    ) -> Result<DeclarationRequest, AnalysisError> {
+        self.ask(Ask::Declare, id, base, offset, cx)
+            .map(|request| DeclarationRequest::from_raw(request.raw()))
+    }
+
+    /// Asks `what` at `offset` of revision `base` of `id`: a completion or a declaration.
+    fn ask(
+        &mut self,
+        what: Ask,
+        id: DocumentId,
+        base: Revision,
+        offset: usize,
+        cx: &mut Context<Self>,
+    ) -> Result<CompletionRequest, AnalysisError> {
         let Some(index) = self.index(id) else {
             return Err(AnalysisError::UnknownDocument);
         };
@@ -1058,6 +1107,7 @@ impl Analysis {
         let request = CompletionRequest::from_raw(self.next_request);
         self.next_request += 1;
         let asked = Asked {
+            what,
             request,
             document: id,
             base,
@@ -1519,6 +1569,22 @@ impl Analysis {
     fn answer(&mut self, asked: Asked, script: Option<Arc<Script>>, cx: &mut Context<Self>) {
         let beside = self.beside.clone();
         let generation = beside.generation();
+        if asked.what == Ask::Declare {
+            let working =
+                cx.background_spawn(
+                    async move { crate::declaration::answer(&asked, script, &beside) },
+                );
+            cx.spawn(async move |this, cx| -> Option<()> {
+                let (answer, read) = working.await;
+                this.update(cx, |this, cx| {
+                    this.beside.learn(generation, read);
+                    cx.emit(AnalysisEvent::Declaration(Arc::new(answer)));
+                })
+                .ok()
+            })
+            .detach();
+            return;
+        }
         let working =
             cx.background_spawn(async move { completion::answer(&asked, script, &beside) });
         // `update` answers `None` when the service was released before the answer was made.

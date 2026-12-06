@@ -81,6 +81,104 @@ pub struct FinderSpec {
     pub incomplete: Option<OneLine>,
 }
 
+/// A place in a text a query names: a line from 1 and a column from 1 in Unicode scalars
+/// (`ux.md` 2.1.2 「`이름:줄`」, 4.9 「줄로 가기」; package UXR-NAV).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FinderPosition {
+    pub line: u32,
+    pub column: Option<u32>,
+}
+
+/// What the query of a finder says besides a name (package UXR-NAV).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FinderQuery {
+    /// The query is a name, matched against the items (the finder of contract 48).
+    Names,
+    /// A query `이름:줄` or `이름:줄:칸` (the last `:` followed by a decimal number from 1)
+    /// matches its name part only, and the place goes with the chosen item
+    /// (`FinderEvent::ConfirmedAt`). A query whose last `:` is not followed by such a number is
+    /// a name whole (`ux.md` 2.1.2).
+    NamesAt,
+    /// 「줄로 가기」 (`ux.md` 4.9): the query is `{줄}` or `{줄}:{칸}` of a text whose lines hold
+    /// these numbers of Unicode scalars, in order. The one row is the place when the text has
+    /// it, else a row that cannot be chosen with the reason `가려는 자리가 글에 없음`; nothing is
+    /// cut to a nearer place. The items of the spec are not read.
+    Lines(Arc<[u32]>),
+}
+
+/// The query `query` of a [`FinderQuery::NamesAt`] finder as its name part and its place: `None`
+/// when it names no place, and the whole query is the name.
+pub fn split_position(query: &str) -> (&str, Option<FinderPosition>) {
+    let Some((head, last)) = query.rsplit_once(':') else {
+        return (query, None);
+    };
+    let Some(last) = number(last) else {
+        return (query, None);
+    };
+    match head.rsplit_once(':') {
+        Some((name, line)) => match number(line) {
+            Some(line) => (
+                name,
+                Some(FinderPosition {
+                    line,
+                    column: Some(last),
+                }),
+            ),
+            None => (
+                head,
+                Some(FinderPosition {
+                    line: last,
+                    column: None,
+                }),
+            ),
+        },
+        None => (
+            head,
+            Some(FinderPosition {
+                line: last,
+                column: None,
+            }),
+        ),
+    }
+}
+
+/// The place a 「줄로 가기」 query names: `{줄}` or `{줄}:{칸}`, decimal numbers from 1, nothing
+/// else; `None` for any other query.
+pub fn line_query(query: &str) -> Option<FinderPosition> {
+    match query.split_once(':') {
+        Some((line, column)) => Some(FinderPosition {
+            line: number(line)?,
+            column: Some(number(column)?),
+        }),
+        None => Some(FinderPosition {
+            line: number(query)?,
+            column: None,
+        }),
+    }
+}
+
+/// A decimal number from 1 written with ASCII digits only, that fits in `u32`.
+fn number(text: &str) -> Option<u32> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>().ok().filter(|value| *value >= 1)
+}
+
+/// Whether the text whose lines hold `lines` Unicode scalars has the place `at`: its line, and
+/// its column at most one past the line's last scalar (a caret place).
+pub fn position_in(lines: &[u32], at: FinderPosition) -> bool {
+    let Some(scalars) = usize::try_from(at.line)
+        .ok()
+        .and_then(|line| line.checked_sub(1))
+        .and_then(|index| lines.get(index))
+    else {
+        return false;
+    };
+    at.column
+        .is_none_or(|column| column <= scalars.saturating_add(1))
+}
+
 /// What a finder reports. Both come after the finder closed and focus went back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FinderEvent {
@@ -88,6 +186,13 @@ pub enum FinderEvent {
     Confirmed {
         finder: FinderId,
         item: SharedString,
+    },
+    /// The same, with the place the query named ([`FinderQuery::NamesAt`],
+    /// [`FinderQuery::Lines`]; package UXR-NAV).
+    ConfirmedAt {
+        finder: FinderId,
+        item: SharedString,
+        at: FinderPosition,
     },
     /// `escape`, the opening key or a press outside closed the finder without a choice.
     Dismissed { finder: FinderId },

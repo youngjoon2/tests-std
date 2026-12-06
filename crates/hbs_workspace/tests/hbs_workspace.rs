@@ -71,6 +71,8 @@ mod projection;
 #[cfg(feature = "fixtures")]
 mod registry;
 #[cfg(feature = "fixtures")]
+mod search;
+#[cfg(feature = "fixtures")]
 mod settings;
 #[cfg(feature = "fixtures")]
 mod settings_write;

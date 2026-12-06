@@ -131,6 +131,9 @@ pub struct PackGroupFile {
     pub id: CommandId,
     /// The file as the manifest lists it.
     pub file: Arc<str>,
+    /// The file's path: the pack's place and folder joined with `file` (package UXR-NAV: where
+    /// 「선언으로 가기」 opens a pack group). `None` for a file whose pack's place is not known.
+    pub path: Option<Arc<Path>>,
     pub document: Arc<TextDocument>,
     pub script: Arc<Script>,
     pub digest: Digest,
@@ -668,19 +671,26 @@ fn build(
         .trust_root()
         .and_then(|root| apply_trust(&mut parts, root, project_place.as_deref()).err())
         .map(Arc::new);
-    // The command files of the pack groups, kept before the parts are built (27.30 item 9).
+    // The command files of the pack groups, kept before the parts are built (27.30 item 9),
+    // each pack with its folder (package UXR-NAV: the path a declaration opens).
     let group_files: Vec<_> = parts
         .packs
         .iter()
         .filter_map(|pack| {
             let manifest = pack.manifest.as_ref()?;
+            let folder = match pack.place {
+                hbs_catalog::PackPlace::Product => places.product.as_deref(),
+                hbs_catalog::PackPlace::User => places.user.as_deref(),
+                hbs_catalog::PackPlace::Project => places.project.as_deref(),
+            }
+            .map(|place| place.join(&pack.folder));
             Some((
                 (
                     manifest.id.clone(),
                     manifest.version.clone(),
                     pack.digest.clone()?,
                 ),
-                pack.groups.clone(),
+                (pack.groups.clone(), folder),
             ))
         })
         .collect();
@@ -723,10 +733,13 @@ fn build(
     let selected_files: HashMap<_, _> = group_files
         .into_iter()
         .filter(|(identity, _)| selected_keys.contains(identity))
-        .flat_map(|((pack, _, _), parts)| {
-            parts
-                .into_iter()
-                .map(move |part| ((pack.clone(), part.id.clone()), part))
+        .flat_map(|((pack, _, _), (parts, folder))| {
+            parts.into_iter().map(move |part| {
+                let path = folder
+                    .as_ref()
+                    .map(|folder| Arc::from(folder.join(&part.file)));
+                ((pack.clone(), part.id.clone()), (part, path))
+            })
         })
         .collect();
     let pack_groups: Vec<_> = registry
@@ -740,8 +753,8 @@ fn build(
             let CommandOrigin::Pack(owner) = &command.origin else {
                 return None;
             };
-            let part = selected_files.get(&(owner.clone(), command.id.clone()))?;
-            pack_group_file(part)
+            let (part, path) = selected_files.get(&(owner.clone(), command.id.clone()))?;
+            pack_group_file(part, path.clone())
         })
         .collect();
     // A path that cannot be made canonical is no file a document is bound to, so no `Saved`
@@ -838,12 +851,13 @@ fn read_project_file(path: &Path) -> (ProjectFileState, Option<ProjectValue>) {
 
 /// The command file of a pack group, parsed (27.30 item 9). Its text is a `String`, so it is
 /// UTF-8 and the document is always made.
-fn pack_group_file(part: &GroupFilePart) -> Option<PackGroupFile> {
+fn pack_group_file(part: &GroupFilePart, path: Option<Arc<Path>>) -> Option<PackGroupFile> {
     let document = TextDocument::parse(part.text.as_bytes()).ok()?;
     let script = hbs_script::parse(&document);
     Some(PackGroupFile {
         id: part.id.clone(),
         file: Arc::from(part.file.as_str()),
+        path,
         document: Arc::new(document),
         script: Arc::new(script),
         digest: part.digest.clone(),

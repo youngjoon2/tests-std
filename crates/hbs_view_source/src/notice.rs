@@ -59,6 +59,9 @@ pub enum SourceNotice {
     /// A reveal named a line, a range or a test that is not in the text the view shows (a
     /// test: not in the current analysis of its text layer); the caret did not move.
     TargetGone,
+    /// A reveal of a line of the 「찾기」 panel went to that line and its text is not the one
+    /// found (package UXR-NAV, `ux.md` 4.9: `찾은 뒤에 바뀐 줄`).
+    LineChanged,
     /// An explicit request for completion (`ShowCompletions`, its key or its command) got no
     /// list: why (`hbs_view_source.md` 9.5). A completion a typed character asked for stays
     /// silent (`ux.md` 4.8). Contract row c2.
@@ -207,6 +210,9 @@ impl SourceNotice {
                     "Navigation target missing from the document",
                     NOTICE_TARGET_GONE,
                 )
+                .into(),
+            Self::LineChanged => lang
+                .label("Line changed since the search", "찾은 뒤에 바뀐 줄")
                 .into(),
             Self::CompletionUnavailable(why) => hbs_ui::ui_format!(
                 lang,

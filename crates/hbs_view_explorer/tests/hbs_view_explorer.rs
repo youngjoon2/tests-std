@@ -16,5 +16,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod explorer;
+mod search;
 mod support;
 mod surface;

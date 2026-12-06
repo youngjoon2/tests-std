@@ -9,7 +9,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AppContext, Context, SharedString, Window};
-use hbs_shell::{FILE_FINDER, FinderEvent, FinderItem, FinderSpec, OneLine, ShellError};
+use hbs_shell::{
+    FILE_FINDER, FinderEvent, FinderItem, FinderPosition, FinderQuery, FinderSpec, OneLine,
+    ShellError,
+};
 use hbs_workspace::{
     NavRequest, NavTarget, ProjectEvent, ProjectSnapshot, ProjectState, ScanState,
 };
@@ -313,7 +316,14 @@ impl Assembly {
         let Some(shell) = self.shell.clone() else {
             return;
         };
-        match shell.update(cx, |shell, cx| shell.open_finder(spec, window, cx)) {
+        // The file finder takes `이름:줄` (package UXR-NAV, `ux.md` 2.1.2).
+        let query = match kind {
+            FinderKind::File => FinderQuery::NamesAt,
+            FinderKind::Dut | FinderKind::Bench => FinderQuery::Names,
+        };
+        match shell.update(cx, |shell, cx| {
+            shell.open_finder_with(spec, query, window, cx)
+        }) {
             Ok(()) => self.finder.shown = Some(kind),
             Err(error) => self.translated_notice(
                 NoticeLevel::Warning,
@@ -383,9 +393,14 @@ impl Assembly {
     /// The finder's answer (49.12): a chosen file goes to its start through the navigator,
     /// so an open file's tab becomes active (49.4 item 2).
     pub(super) fn finder_event(&mut self, event: &FinderEvent, cx: &mut Context<Self>) {
-        let (finder, item) = match event {
-            FinderEvent::Confirmed { finder, item } => (finder, Some(item)),
-            FinderEvent::Dismissed { finder } => (finder, None),
+        // The finders of the navigation (package UXR-NAV).
+        if self.nav_finder_event(event, cx) {
+            return;
+        }
+        let (finder, item, at): (_, _, Option<FinderPosition>) = match event {
+            FinderEvent::Confirmed { finder, item } => (finder, Some(item), None),
+            FinderEvent::ConfirmedAt { finder, item, at } => (finder, Some(item), Some(*at)),
+            FinderEvent::Dismissed { finder } => (finder, None, None),
         };
         if *finder == self.fixed.recent_finder {
             if let Some(index) = item.and_then(|item| item.parse::<usize>().ok()) {
@@ -462,11 +477,20 @@ impl Assembly {
             FinderKind::Dut if *file_kind == Some(hbs_workspace::FileKind::DutProfile) => {
                 self.change_wiring(hbs_shell::ContextChoice::Dut, path, cx);
             }
+            // `이름:줄` goes to that place of the file opened; a place it does not have is said
+            // (`가려는 자리가 글에 없음`), never a nearer one (package UXR-NAV).
             FinderKind::File => self.models.navigator.update(cx, |navigator, cx| {
                 navigator.go_to(
                     NavRequest {
                         path,
-                        target: NavTarget::Start,
+                        target: match at {
+                            Some(at) => NavTarget::Position {
+                                line: at.line,
+                                column: at.column,
+                                expect: None,
+                            },
+                            None => NavTarget::Start,
+                        },
                     },
                     cx,
                 )

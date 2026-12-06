@@ -155,6 +155,11 @@ pub(crate) struct ProcedureFile {
 }
 
 impl ProcedureFile {
+    /// The file's path as read (package UXR-NAV: the place of a declaration in it).
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// The file as one file of a layer of `hbs_plan::ProfileProcedures`: its imports count from
     /// the layer's procedure file (`assemble` places them).
     fn source(&self) -> SourceFile<'_> {
