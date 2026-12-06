@@ -9,7 +9,7 @@ pub struct HostMessage {
     /// The index (`SettingKey::index`) of the setting a person changes to fix the reason
     /// (package UXR-FLOW: an agent path that is empty, missing or not a file); `None` when no
     /// setting fixes it.
-    pub setting: Option<usize>,
+    pub setting: Option<u8>,
 }
 impl HostMessage {
     pub fn render(make: impl Fn(Language) -> String) -> Self {
@@ -22,7 +22,7 @@ impl HostMessage {
         }
     }
     /// The message with the setting at `index` that fixes its reason.
-    pub fn with_setting(mut self, index: usize) -> Self {
+    pub fn with_setting(mut self, index: u8) -> Self {
         self.setting = Some(index);
         self
     }

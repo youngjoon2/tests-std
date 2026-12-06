@@ -453,10 +453,10 @@ impl Assembly {
                         _ => Caption::new("invalid agent path setting", "에이전트 경로 설정 오류"),
                     };
                     let message = HostMessage::new(why);
-                    Err(if fixable {
-                        message.with_setting(key.index())
-                    } else {
-                        message
+                    // A setting's index is a row of eleven: it fits a byte.
+                    Err(match u8::try_from(key.index()) {
+                        Ok(index) if fixable => message.with_setting(index),
+                        _ => message,
                     })
                 }
             }
@@ -638,7 +638,7 @@ impl Assembly {
             ConversationAction::OpenSetting(index) => {
                 if let Some(item) = hbs_view_settings::SETTINGS_ITEMS
                     .iter()
-                    .find(|item| item.key.index() == *index)
+                    .find(|item| item.key.index() == usize::from(*index))
                 {
                     self.next_action(&crate::NextAction::Setting(item.key), cx);
                 }

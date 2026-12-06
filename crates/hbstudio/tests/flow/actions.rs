@@ -76,11 +76,16 @@ fn a_path_reason_and_setting_11_open_their_setting(cx: &mut TestAppContext) {
         m.unavailable_agent(hbs_assist::Agent::Claude)
             .and_then(|why| why.setting)
     });
-    assert_eq!(setting, Some(SettingKey::ClaudePath.index()));
+    assert_eq!(
+        setting.map(usize::from),
+        Some(SettingKey::ClaudePath.index())
+    );
     let before = h.read(|a, cx| a.models().settings().read(cx).snapshot());
     for (action, key, label) in [
         (
-            hbs_view_conversation::ConversationAction::OpenSetting(SettingKey::ClaudePath.index()),
+            hbs_view_conversation::ConversationAction::OpenSetting(
+                u8::try_from(SettingKey::ClaudePath.index()).unwrap(),
+            ),
             SettingKey::ClaudePath,
             hbs_view_settings::settings_item(SettingKey::ClaudePath).label,
         ),

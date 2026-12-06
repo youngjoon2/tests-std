@@ -72,7 +72,7 @@ pub enum ConversationAction {
     RevokeAllowed(&'static str),
     /// [설정 열기] beside a reason a setting fixes (package UXR-FLOW): the assembly opens the
     /// settings window at the setting of that index (`SettingKey::index`). Nothing is changed.
-    OpenSetting(usize),
+    OpenSetting(u8),
     /// [설정 열기] on the line `AI 조작 · 승인 없이 진행(설정 11)` (package UXR-FLOW).
     OpenApprovalSetting,
 }

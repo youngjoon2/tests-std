@@ -256,4 +256,4 @@ impl Assist {
 
 ## 꾸러미 UXR-FLOW: 이유의 설정
 
-- `HostMessage::setting: Option<usize>`는 그 이유를 고치는 설정의 index(`SettingKey::index`)다. `with_setting(index)`가 붙인다. 조립이 에이전트 경로의 이유(비었음, 파일이 없음, 파일이 아님)에 붙이고, 대화 패널이 [설정 열기]로 보인다. 그 밖의 이유는 `None`이다.
+- `HostMessage::setting: Option<u8>`는 그 이유를 고치는 설정의 index(`SettingKey::index`)다. `with_setting(index)`가 붙인다. 조립이 에이전트 경로의 이유(비었음, 파일이 없음, 파일이 아님)에 붙이고, 대화 패널이 [설정 열기]로 보인다. 그 밖의 이유는 `None`이다.
