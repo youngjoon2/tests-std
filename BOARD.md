@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-08 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@a03dd733(UXR-DOC3, TEST-STORE, P3-N2T, P3-N2K, P3-N3W, 전체 gate PASS 12.0분, push함) | 도는 것: P3-C2A n1(세션 정지의 안전 계약, Fable), GATE-SLIM g2(되풀이 컴파일, Opus). 다음: 3단계의 시뮬레이터 호스트·엔진·기록 판 7, 소유자 확인(ACC-7.39, ACC-7.51), 작업 수(소유자 답)
+updated: 2026-12-08 | **UXR 물결 3 구현, gate 빠르게(소유자 「셋다 진행」)** | main@a03dd733(UXR-DOC3, TEST-STORE, P3-N2T, P3-N2K, P3-N3W, 전체 gate PASS 12.0분, push함) | 도는 것: P3-N2S n1(시뮬레이터 호스트의 세션), GATE-SLIM g2(되풀이 컴파일, Opus). 다음: 3단계의 시뮬레이터 호스트·엔진·기록 판 7, 소유자 확인(ACC-7.39, ACC-7.51), 작업 수(소유자 답)
 
 ## UXR 개선 (2026-12-06, 소유자 「모두 권장대로 진행해줘」)
 공통 `packages/UXR-W/common.md`(소유자의 답 넷: 물결 0~3, F5=디버그 시작, 창이 가려졌을 때 작업 표시줄 깜박임, 처음 화면은 왼쪽만). 원천 `packages/UXR/review.md`.

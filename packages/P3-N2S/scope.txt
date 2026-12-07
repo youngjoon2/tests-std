@@ -1,0 +1,10 @@
+# P3-N2S: the simulator host runs sessions and aggregates
+base 2bdadccc4d30c1764d9500f962f04d8f86129db6
+path crates/hbs_simhost/**
+path crates/hbs_sim/**
+path crates/hbs_cli/tests/language_sources/**
+path docs/interfaces/hbs_sim.md
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_wire.md
+crate hbs_simhost
+crate hbs_cli
