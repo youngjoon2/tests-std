@@ -418,8 +418,8 @@ fn toned_label(
 }
 mod breakpoints;
 pub use breakpoints::{
-    BreakpointAction, BreakpointList, BreakpointListEvent, BreakpointListRow, BreakpointPrompt,
-    LINE_TEXT_CHARS_MAX,
+    BreakpointAction, BreakpointHome, BreakpointList, BreakpointListEvent, BreakpointListRow,
+    BreakpointPrompt, LINE_TEXT_CHARS_MAX,
 };
 mod debug_controls;
 pub use debug_controls::DebugFrame;

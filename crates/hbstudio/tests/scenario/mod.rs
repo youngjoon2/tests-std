@@ -60,6 +60,7 @@ pub(crate) fn write_left_panel(scratch: &ScratchApp, left: &str) {
         session: None,
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     };
     let text = ui_state_to_text(&state).unwrap();
     scratch.write(&scratch.ui_state_file(), text.as_bytes());

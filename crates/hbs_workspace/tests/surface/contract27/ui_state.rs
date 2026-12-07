@@ -12,20 +12,23 @@ use std::sync::Arc;
 
 use gpui::EventEmitter;
 use hbs_workspace::{
-    COLUMN_WIDTH_MAX, ColumnWidths, DocumentPlace, EXPANDED_ROWS_MAX, EXPANSION_FOLDERS_MAX,
-    RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState, TreeExpansion, UI_STATE_FILE,
-    UI_STATE_MAX_BYTES, UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault, UiStateLoad,
-    UiStateSaveFailure, UiStateStore, UiStateTextError, ui_state_from_text, ui_state_to_text,
+    BREAKPOINT_FOLDERS_MAX, BREAKPOINT_TEXT_MAX, COLUMN_WIDTH_MAX, ColumnWidths, DocumentPlace,
+    EXPANDED_ROWS_MAX, EXPANSION_FOLDERS_MAX, FOLDER_BREAKPOINTS_MAX, FileBreakpoints,
+    FolderBreakpoints, KeptBreakpoint, RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState,
+    TreeExpansion, UI_STATE_FILE, UI_STATE_MAX_BYTES, UI_STATE_VERSION, UiState, UiStateEvent,
+    UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateStore, UiStateTextError,
+    ui_state_from_text, ui_state_to_text,
 };
 
 use super::{shared_between_threads, value};
 
-const V2: &str = include_str!("ui_state/v2.json");
-const V2_REORDERED: &str = include_str!("ui_state/v2_reordered.json");
-const V2_MINIMAL: &str = include_str!("ui_state/v2_minimal.json");
+const V3: &str = include_str!("ui_state/v3.json");
+const V3_REORDERED: &str = include_str!("ui_state/v3_reordered.json");
+const V3_MINIMAL: &str = include_str!("ui_state/v3_minimal.json");
 const VERSIONS: &str = include_str!("ui_state/versions.jsonl");
 const MALFORMED: &str = include_str!("ui_state/malformed.jsonl");
 const BOUNDS: &str = include_str!("ui_state/bounds.json");
+const BREAKPOINT_BOUNDS: &str = include_str!("ui_state/breakpoint_bounds.jsonl");
 const TOO_MANY_FOLDERS: &str = include_str!("ui_state/too_many_folders.json");
 const TOO_MANY_OPEN: &str = include_str!("ui_state/too_many_open.json");
 
@@ -35,10 +38,11 @@ fn path(text: &str) -> Arc<Path> {
     Arc::from(PathBuf::from(text))
 }
 
-/// The state of `ui_state/v2.json`, written by hand: version 2 (package UXR-WORK) with the
-/// carets and scrolls of both open documents, the expansions of two folders (one with no row)
-/// and one column width.
-fn state_v2() -> UiState {
+/// The state of `ui_state/v3.json`, written by hand: version 3 (package UXR-W3M) with the
+/// carets and scrolls of both open documents, the expansions of two folders (one with no row),
+/// one column width, and the kept breakpoints of two files of one folder (one turned off, one
+/// line text with quotes and a backslash, a path with a space and Korean).
+fn state_v3() -> UiState {
     let project = r"C:\hbs-fixture\프로젝트 폴더";
     let cycle = r"C:\hbs-fixture\프로젝트 폴더\tests\전원 시험\power cycle.hbt";
     UiState {
@@ -87,10 +91,34 @@ fn state_v2() -> UiState {
             results_history: Some(360),
             run_summary: None,
         },
+        breakpoints: vec![FolderBreakpoints {
+            folder: path(project),
+            files: vec![
+                FileBreakpoints {
+                    path: path(r"tests\boot.hbt"),
+                    breakpoints: vec![
+                        kept(7, "    psu.out on", true),
+                        kept(12, r#"  expect "끝" \ 그대로"#, false),
+                    ],
+                },
+                FileBreakpoints {
+                    path: path(r"tests\전원 시험\power cycle.hbt"),
+                    breakpoints: vec![kept(3, "call 전원", true)],
+                },
+            ],
+        }],
     }
 }
 
-/// The state of `ui_state/v2_minimal.json`.
+fn kept(line: u32, text: &str, on: bool) -> KeptBreakpoint {
+    KeptBreakpoint {
+        line,
+        text: Arc::from(text),
+        on,
+    }
+}
+
+/// The state of `ui_state/v3_minimal.json`.
 fn state_minimal() -> UiState {
     UiState {
         conversation_choices: Default::default(),
@@ -100,6 +128,7 @@ fn state_minimal() -> UiState {
         session: None,
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     }
 }
 
@@ -123,8 +152,12 @@ fn the_ui_state_constants() {
     assert_eq!(UI_STATE_MAX_BYTES, 1_048_576);
     assert_eq!(RECENT_FOLDERS_MAX, 10);
     assert_eq!(SESSION_TABS_MAX, 64);
-    // Package UXR-WORK: version 2 and the bounds of its new members.
-    assert_eq!(UI_STATE_VERSION, 2);
+    // Package UXR-WORK: the bounds of its new members; package UXR-W3M: version 3 and the
+    // bounds of the kept breakpoints.
+    assert_eq!(UI_STATE_VERSION, 3);
+    assert_eq!(BREAKPOINT_FOLDERS_MAX, 4);
+    assert_eq!(FOLDER_BREAKPOINTS_MAX, 128);
+    assert_eq!(BREAKPOINT_TEXT_MAX, 256);
     assert_eq!(EXPANSION_FOLDERS_MAX, RECENT_FOLDERS_MAX);
     assert_eq!(EXPANDED_ROWS_MAX, 512);
     assert_eq!(COLUMN_WIDTH_MAX, 65_536);
@@ -134,29 +167,29 @@ fn the_ui_state_constants() {
 /// escaped and non-ASCII text as it is: exactly the hand-written files.
 #[test]
 fn the_text_of_a_state_is_the_hand_written_text() {
-    assert_eq!(ui_state_to_text(&state_v2()).as_deref(), Ok(V2));
+    assert_eq!(ui_state_to_text(&state_v3()).as_deref(), Ok(V3));
     assert_eq!(
         ui_state_to_text(&state_minimal()).as_deref(),
-        Ok(V2_MINIMAL)
+        Ok(V3_MINIMAL)
     );
 }
 
 /// Reading takes the members in any order, with white space and CRLF line breaks.
 #[test]
 fn the_hand_written_texts_read_as_their_states() {
-    assert_eq!(ui_state_from_text(V2.as_bytes()), Ok(state_v2()));
-    assert_eq!(ui_state_from_text(V2_REORDERED.as_bytes()), Ok(state_v2()));
-    assert!(V2_REORDERED.contains("\r\n"));
+    assert_eq!(ui_state_from_text(V3.as_bytes()), Ok(state_v3()));
+    assert_eq!(ui_state_from_text(V3_REORDERED.as_bytes()), Ok(state_v3()));
+    assert!(V3_REORDERED.contains("\r\n"));
     assert_eq!(
-        ui_state_from_text(V2_MINIMAL.as_bytes()),
+        ui_state_from_text(V3_MINIMAL.as_bytes()),
         Ok(state_minimal())
     );
 }
 
 #[test]
 fn a_state_reads_back_from_its_text() {
-    let mut states = vec![state_v2(), state_minimal()];
-    let mut both = state_v2();
+    let mut states = vec![state_v3(), state_minimal()];
+    let mut both = state_v3();
     both.layout_rejected = Some("줄\n바꿈 \t탭 \u{3000} \\ \"끝\"".to_owned());
     both.session = Some(SessionState {
         folder: path(r"C:\hbs-fixture\p"),
@@ -173,8 +206,9 @@ fn a_state_reads_back_from_its_text() {
     }
 }
 
-/// A `version` that is not the number 2 is `Version` with its JSON text, whatever the rest:
-/// version 1, the shape before package UXR-WORK, too.
+/// A `version` that is not the number 3 is `Version` with its JSON text, whatever the rest:
+/// version 1, the shape before package UXR-WORK, and version 2, the shape before package
+/// UXR-W3M, too.
 #[test]
 fn another_version_is_refused_with_its_text() {
     let found: Vec<UiStateFault> = VERSIONS
@@ -188,8 +222,9 @@ fn another_version_is_refused_with_its_text() {
         found,
         [
             version("1"),
-            version("\"2\""),
-            version("2.0"),
+            version("2"),
+            version("\"3\""),
+            version("3.0"),
             version("null"),
             version("0")
         ]
@@ -202,9 +237,12 @@ fn another_version_is_refused_with_its_text() {
 #[test]
 fn a_text_of_another_shape_is_malformed() {
     let lines: Vec<&str> = MALFORMED.lines().collect();
-    // Package UXR-WORK added the last five: a place's line of 0, a place listed twice, a column
-    // width of 0, a folder's expansion listed twice, `columns` missing.
-    assert_eq!(lines.len(), 19);
+    // Package UXR-WORK added five: a place's line of 0, a place listed twice, a column width of
+    // 0, a folder's expansion listed twice, `columns` missing. Package UXR-W3M added the last
+    // ten: `breakpoints` missing, a breakpoint folder listed twice, a file of one folder listed
+    // twice, a line of 0, a path with a drive, with `..`, with `\`, a line text with a line
+    // break, `on` that is no boolean, an unknown member of a breakpoint.
+    assert_eq!(lines.len(), 29);
     for line in lines {
         assert!(
             matches!(
@@ -253,7 +291,7 @@ fn a_state_over_a_bound_is_written_and_refused_when_read() {
 /// decoding.
 #[test]
 fn a_text_over_the_size_bound_is_too_large() {
-    let mut at_limit = V2_MINIMAL.as_bytes().to_vec();
+    let mut at_limit = V3_MINIMAL.as_bytes().to_vec();
     at_limit.resize(UI_STATE_MAX_BYTES, b' ');
     assert_eq!(ui_state_from_text(&at_limit), Ok(state_minimal()));
     at_limit.push(b' ');
@@ -275,7 +313,7 @@ fn a_path_that_is_not_unicode_has_no_text() {
         u16::from(b'\\'),
         0xDC00,
     ])));
-    let mut state = state_v2();
+    let mut state = state_v3();
     state.recent_folders.push(Arc::clone(&odd));
     assert_eq!(
         ui_state_to_text(&state),
@@ -294,4 +332,42 @@ fn the_store_calls_have_their_listed_signatures() {
     let _: fn(&mut UiStateStore, &mut gpui::Context<UiStateStore>) = UiStateStore::load;
     let _: fn(&mut UiStateStore, UiState, &mut gpui::Context<UiStateStore>) = UiStateStore::save;
     let _: fn(&UiStateStore) -> bool = UiStateStore::idle;
+}
+
+/// Package UXR-W3M: four breakpoint folders, 128 breakpoints in a folder (over two files) and a
+/// line text of 256 bytes are taken; a fifth folder, a 129th breakpoint or a 257th byte is
+/// `Malformed`. The texts are the lines of `ui_state/breakpoint_bounds.jsonl`, taken and refused
+/// in turn.
+#[test]
+fn the_kept_breakpoints_are_bounded() {
+    let lines: Vec<&str> = BREAKPOINT_BOUNDS.lines().collect();
+    assert_eq!(lines.len(), 6);
+    for pair in lines.chunks(2) {
+        let taken = ui_state_from_text(pair[0].as_bytes());
+        assert!(taken.is_ok(), "{taken:?}");
+        assert!(matches!(
+            ui_state_from_text(pair[1].as_bytes()),
+            Err(UiStateFault::Malformed { line: 1, .. })
+        ));
+    }
+    let counted = |line: &str| match ui_state_from_text(line.as_bytes()) {
+        Ok(state) => (
+            state.breakpoints.len(),
+            state.breakpoints[0]
+                .files
+                .iter()
+                .map(|file| file.breakpoints.len())
+                .sum::<usize>(),
+        ),
+        Err(fault) => panic!("{fault:?}"),
+    };
+    assert_eq!(counted(lines[0]).0, BREAKPOINT_FOLDERS_MAX);
+    assert_eq!(counted(lines[2]).1, FOLDER_BREAKPOINTS_MAX);
+    match ui_state_from_text(lines[4].as_bytes()) {
+        Ok(state) => assert_eq!(
+            state.breakpoints[0].files[0].breakpoints[0].text.len(),
+            BREAKPOINT_TEXT_MAX
+        ),
+        Err(fault) => panic!("{fault:?}"),
+    }
 }

@@ -52,6 +52,9 @@ mod quit;
 mod register;
 #[path = "assembly_rerun_failed.rs"]
 mod rerun_failed;
+// The breakpoints the project keeps (package UXR-W3M, `ux.md` 7.2).
+#[path = "assembly_kept.rs"]
+mod kept;
 #[path = "assembly_run.rs"]
 mod run;
 #[path = "assembly_selection.rs"]
@@ -341,6 +344,11 @@ pub struct Assembly {
     /// The explorer's expanded rows of each folder the UI state kept, most recent first
     /// (package UXR-WORK); the open folder's are the explorer's own until the next save.
     expansions: Vec<hbs_workspace::TreeExpansion>,
+    /// The kept breakpoints of each folder (package UXR-W3M): the UI state's, then each folder's
+    /// as the documents held it when another folder opened, most recent first.
+    kept_breakpoints: Vec<hbs_workspace::FolderBreakpoints>,
+    /// The folder, as it was opened, whose breakpoints the documents keep now.
+    kept_folder: Option<Arc<Path>>,
     /// What the last look at the disk found for each open document (package UXR-WORK).
     disk_marks: HashMap<DocumentId, work::DiskMark>,
     /// The tabs closed in this run, the last closed last (package UXR-WORK).
@@ -635,6 +643,8 @@ impl Assembly {
             ui_state_failed: false,
             layout_rejected: None,
             expansions: Vec::new(),
+            kept_breakpoints: Vec::new(),
+            kept_folder: None,
             disk_marks: HashMap::new(),
             closed_tabs: Vec::new(),
             recent_folders: Vec::new(),

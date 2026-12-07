@@ -97,6 +97,8 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + hbs_shell::TAB_COMMANDS.len()
         // UXR-W3K: `결과: 여기서 기록 걷기` (`assembly_walk.rs`, not exported).
         + 1
+        // UXR-W3M: `중단점: 고른 중단점 켜고 끄기` (`src/commands_brk.rs`, not exported).
+        + 1
         + hbstudio::KEYMAP_COMMANDS.len() // The key commands of KEY-G1 (`hbstudio.md` KEY-C 4).
         + SHELL_COMMANDS.len();
     assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);

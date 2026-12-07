@@ -87,10 +87,14 @@ impl Assembly {
             let list = panel.read(cx).breakpoints();
             subs.push(cx.subscribe(
                 &list,
-                |this, _, e: &hbs_view_run::BreakpointListEvent, cx| {
-                    if let hbs_view_run::BreakpointListEvent::GoTo { document, line } = e {
+                |this, _, e: &hbs_view_run::BreakpointListEvent, cx| match e {
+                    hbs_view_run::BreakpointListEvent::GoTo { document, line } => {
                         this.go_to_breakpoint(*document, *line, cx);
                     }
+                    hbs_view_run::BreakpointListEvent::GoToFile { file, line, text } => {
+                        this.go_to_kept_breakpoint(file, *line, text.clone(), cx);
+                    }
+                    hbs_view_run::BreakpointListEvent::Notice(_) => {}
                 },
             ));
             subs.push(cx.subscribe(
@@ -456,6 +460,33 @@ impl Assembly {
                 let handle = view.focus_handle(cx);
                 window.focus(&handle, cx);
             });
+        }
+    }
+    /// Opens the file of a kept breakpoint whose document is not open (package UXR-W3M) with
+    /// the caret on its kept line, as a navigation does: the document takes its kept
+    /// breakpoints when it opens, and a line that no longer holds the kept text is said
+    /// (`가려는 자리가 글에 없음` or the changed line, `ux.md` 4.9), never a nearer one.
+    fn go_to_kept_breakpoint(
+        &mut self,
+        file: &std::path::Path,
+        line: u32,
+        text: std::sync::Arc<str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.live_line.supersede();
+        self.line_navigation.latest = None;
+        let target = hbs_workspace::NavTarget::Position {
+            line,
+            column: None,
+            expect: Some(text),
+        };
+        if let Err(error) = self.open(file, target, super::tabs::Purpose::Navigate, None, cx) {
+            let path: std::sync::Arc<std::path::Path> = std::sync::Arc::from(file);
+            self.translated_notice(
+                NoticeLevel::Error,
+                |lang| crate::text::open_failed_text_in(lang, &path, &error),
+                cx,
+            );
         }
     }
     /// Shows the breakpoint list's remove-all question in the shell; its answer goes back to the

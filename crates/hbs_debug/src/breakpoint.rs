@@ -12,6 +12,10 @@ use crate::error::DebugError;
 pub enum Breakpoint {
     /// Set on this line of the document.
     Set(LineId),
+    /// Set on this line of the document and turned off by the person (`중단점 꺼 둠` on the
+    /// screen). It is not cleared: it keeps its place in the order, never stops and is not
+    /// resolved (계약 변경 UXR-C4).
+    Off(LineId),
     /// Not reattached when the document was read again (`위치 잃음` on the screen). The id is
     /// the line it had before, in the earlier line lineage; it means nothing in the buffer of
     /// now. It stays until the person removes it.
@@ -20,9 +24,10 @@ pub enum Breakpoint {
 
 /// The breakpoints of one document, in the order they were put in.
 ///
-/// The caller keeps the set; it outlives replays and runs. All its `Set` lines are lines of one
-/// buffer: a [`LineId`] means nothing in another. No line holds two `Set` entries. The order is
-/// the order of insertion and never the value of an id (ids have no order).
+/// The caller keeps the set; it outlives replays and runs. All its `Set` and `Off` lines are
+/// lines of one buffer: a [`LineId`] means nothing in another. No line holds two entries of
+/// `Set` and `Off` together. The order is the order of insertion and never the value of an id
+/// (ids have no order); turning a breakpoint on or off keeps its place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Breakpoints {
     entries: Vec<Breakpoint>,
@@ -39,28 +44,72 @@ impl Breakpoints {
         &self.entries
     }
 
-    /// Whether a `Set` breakpoint is on `line`.
+    /// The place in the order of the `Set` or `Off` entry on `line`.
+    fn place(&self, line: LineId) -> Option<usize> {
+        self.entries.iter().position(
+            |entry| matches!(entry, Breakpoint::Set(at) | Breakpoint::Off(at) if *at == line),
+        )
+    }
+
+    /// Whether a `Set` or `Off` breakpoint is on `line`.
     pub fn contains(&self, line: LineId) -> bool {
+        self.place(line).is_some()
+    }
+
+    /// Whether a `Set` breakpoint (one that is on) is on `line`.
+    pub fn is_on(&self, line: LineId) -> bool {
         self.entries.contains(&Breakpoint::Set(line))
     }
 
     /// Puts a breakpoint on `line` at the end of the order and answers `true`. When the line
-    /// holds one already, nothing changes and the answer is `false`. A `Lost` entry with the same
-    /// id does not count: its id is of another lineage.
+    /// holds a `Set` one already, nothing changes and the answer is `false`; an `Off` one turns
+    /// on in its place and the answer is `true`. A `Lost` entry with the same id does not count:
+    /// its id is of another lineage.
     pub fn set(&mut self, line: LineId) -> bool {
-        if self.contains(line) {
-            return false;
+        match self.place(line) {
+            Some(at) => match self.entries[at] {
+                Breakpoint::Off(_) => {
+                    self.entries[at] = Breakpoint::Set(line);
+                    true
+                }
+                _ => false,
+            },
+            None => {
+                self.entries.push(Breakpoint::Set(line));
+                true
+            }
         }
-        self.entries.push(Breakpoint::Set(line));
-        true
     }
 
-    /// Takes the `Set` breakpoint off `line` and answers `true`; `false` when there is none. The
-    /// other entries keep their order. A `Lost` entry is not taken off by its id.
+    /// Takes the `Set` or `Off` breakpoint off `line` and answers `true`; `false` when there is
+    /// none. The other entries keep their order. A `Lost` entry is not taken off by its id.
     pub fn clear(&mut self, line: LineId) -> bool {
-        let before = self.entries.len();
-        self.entries.retain(|entry| *entry != Breakpoint::Set(line));
-        self.entries.len() != before
+        match self.place(line) {
+            Some(at) => {
+                self.entries.remove(at);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Turns the breakpoint on `line` on (`Set`) or off (`Off`) in its place and answers `true`
+    /// when it changed; `false` when the line holds none or it is so already. A `Lost` entry is
+    /// never turned on or off: its id is of another lineage.
+    pub fn set_enabled(&mut self, line: LineId, on: bool) -> bool {
+        let Some(at) = self.place(line) else {
+            return false;
+        };
+        let next = if on {
+            Breakpoint::Set(line)
+        } else {
+            Breakpoint::Off(line)
+        };
+        if self.entries[at] == next {
+            return false;
+        }
+        self.entries[at] = next;
+        true
     }
 
     /// Takes off the entry at `at` in [`entries`](Breakpoints::entries) and gives it back; `None`
@@ -117,6 +166,9 @@ pub enum Resolution {
     NotSettable(NotSettable),
     /// A lost breakpoint ([`Breakpoint::Lost`]): it has no line in the document of now.
     Lost,
+    /// A breakpoint turned off ([`Breakpoint::Off`]): it is not resolved and stops nowhere, and
+    /// whether its line could hold a breakpoint is not asked (it is when it is turned on).
+    Off,
 }
 
 spelled! {
@@ -160,6 +212,7 @@ pub(crate) fn resolve(
         .map(|&entry| {
             let resolution = match entry {
                 Breakpoint::Lost(_) => Resolution::Lost,
+                Breakpoint::Off(_) => Resolution::Off,
                 Breakpoint::Set(line) => index.resolve(
                     document.file,
                     line,
@@ -184,8 +237,9 @@ pub struct LineMapping {
 }
 
 /// The breakpoints of the document after it was read again: every entry in its order, a `Set`
-/// line that the mapping takes to a new line on that line, any other `Set` line `Lost` with its
-/// old id, a `Lost` entry as it was (section 3.3 of the description document).
+/// or `Off` line that the mapping takes to a new line on that line (still on or off), any other
+/// such line `Lost` with its old id, a `Lost` entry as it was (section 3.3 of the description
+/// document). When two entries go to one new line, the first stays.
 ///
 pub fn reattach(
     breakpoints: &Breakpoints,
@@ -200,12 +254,19 @@ pub fn reattach(
     let mut result = Breakpoints::new();
     for &entry in &breakpoints.entries {
         match entry {
-            Breakpoint::Set(old) => match links.get(&old).copied().flatten() {
-                Some(new) => {
-                    result.set(new);
+            Breakpoint::Set(old) | Breakpoint::Off(old) => {
+                match links.get(&old).copied().flatten() {
+                    Some(new) => {
+                        if !result.contains(new) {
+                            result.entries.push(match entry {
+                                Breakpoint::Off(_) => Breakpoint::Off(new),
+                                _ => Breakpoint::Set(new),
+                            });
+                        }
+                    }
+                    None => result.entries.push(Breakpoint::Lost(old)),
                 }
-                None => result.entries.push(Breakpoint::Lost(old)),
-            },
+            }
             Breakpoint::Lost(_) => result.entries.push(entry),
         }
     }

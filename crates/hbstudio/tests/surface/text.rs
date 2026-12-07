@@ -234,7 +234,7 @@ fn folder_failures_name_the_path_and_the_cause() {
 fn ui_state_outcomes_are_notices_but_missing_and_loaded() {
     assert_eq!(ui_state_load_text(&UiStateLoad::Missing), None);
     assert_eq!(
-        ui_state_load_text(&UiStateLoad::Loaded(hbs_workspace::UiState {
+        ui_state_load_text(&UiStateLoad::Loaded(Box::new(hbs_workspace::UiState {
             conversation_choices: Default::default(),
             layout: None,
             layout_rejected: None,
@@ -242,7 +242,8 @@ fn ui_state_outcomes_are_notices_but_missing_and_loaded() {
             session: None,
             expansions: Vec::new(),
             columns: Default::default(),
-        })),
+            breakpoints: Vec::new(),
+        }))),
         None
     );
     assert_eq!(

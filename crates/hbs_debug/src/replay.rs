@@ -71,7 +71,9 @@ impl Replay {
                 if let Breakpoint::Set(line) = breakpoint {
                     let nodes = match resolution {
                         Resolution::At { nodes } | Resolution::Moved { nodes, .. } => nodes,
-                        Resolution::NotSettable(_) | Resolution::Lost => continue,
+                        Resolution::NotSettable(_) | Resolution::Lost | Resolution::Off => {
+                            continue;
+                        }
                     };
                     for (at, entry) in index.entries.iter().enumerate() {
                         if breaks_at(entry) && nodes.contains(&entry.step) {

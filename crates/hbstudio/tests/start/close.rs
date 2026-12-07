@@ -172,6 +172,7 @@ fn closing_during_a_prior_layout_write_waits_for_the_final_session(cx: &mut Test
                     session: None,
                     expansions: Vec::new(),
                     columns: Default::default(),
+                    breakpoints: Vec::new(),
                 },
                 cx,
             );

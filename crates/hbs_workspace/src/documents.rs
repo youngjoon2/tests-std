@@ -1,5 +1,6 @@
 //! The entity that holds the open documents.
 
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,6 +36,14 @@ const FIRST_DOCUMENT: u64 = 2;
 /// The open documents of one workspace, as a gpui entity (RS-1).
 pub struct Documents {
     live_breakpoints: Option<Arc<crate::RunBreakpoints>>,
+    /// The canonical root of the open folder whose breakpoints this service keeps (package
+    /// UXR-W3M): a document whose file is below it keeps its breakpoints when it closes.
+    pub(crate) breakpoint_root: Option<Arc<Path>>,
+    /// The kept breakpoints of the files below `breakpoint_root`, by canonical file: all of a
+    /// file that is not open, and of an open one those that did not reattach when it opened.
+    pub(crate) kept: BTreeMap<PathBuf, Vec<crate::KeptBreakpoint>>,
+    /// Rises with every change of `kept`.
+    pub(crate) kept_version: u64,
     live_step: Option<Arc<hbs_schema::StepRef>>,
     /// The open documents, in the order of their first `Opened` or `Created` event.
     entries: Vec<Entry>,
@@ -53,6 +62,9 @@ pub struct Documents {
 struct Entry {
     debug_scope: hbs_plan::Selection,
     breakpoints: Arc<hbs_debug::Breakpoints>,
+    /// The line number and text each `Lost` entry of `breakpoints` had when a reload lost it, so
+    /// that it is kept with them when the document closes (package UXR-W3M).
+    lost_places: HashMap<hbs_text::LineId, crate::KeptBreakpoint>,
     /// What `snapshot` hands out; replaced, never changed, when the document changes.
     snapshot: Arc<DocumentSnapshot>,
     buffer: TextBuffer,
@@ -85,12 +97,16 @@ enum Step {
 impl EventEmitter<DocumentEvent> for Documents {}
 impl EventEmitter<crate::LiveLineChanged> for Documents {}
 impl EventEmitter<crate::BreakpointChange> for Documents {}
+impl EventEmitter<crate::KeptBreakpointsChanged> for Documents {}
 
 impl Documents {
     /// A service with no open document.
     pub fn new(_cx: &mut Context<Self>) -> Self {
         Documents {
             live_breakpoints: None,
+            breakpoint_root: None,
+            kept: BTreeMap::new(),
+            kept_version: 0,
             live_step: None,
             entries: Vec::new(),
             next_document: FIRST_DOCUMENT,
@@ -707,8 +723,12 @@ impl Documents {
         if self.entries[index].snapshot.saving.is_some() {
             return Err(CloseError::Saving);
         }
-        self.entries.remove(index);
+        let entry = self.entries.remove(index);
+        let kept = self.keep_closing(&entry);
         cx.emit(DocumentEvent::Closed { id });
+        if kept {
+            cx.emit(crate::KeptBreakpointsChanged);
+        }
         Ok(())
     }
 
@@ -825,6 +845,13 @@ impl Documents {
         };
         let id = self.add(path, file, document, true);
         cx.emit(DocumentEvent::Opened { request, id });
+        if let Some(revision) = self.reattach_kept(id) {
+            cx.emit(crate::BreakpointChange {
+                document: id,
+                revision,
+            });
+            cx.emit(crate::KeptBreakpointsChanged);
+        }
     }
 
     fn finish_create(
@@ -884,6 +911,7 @@ impl Documents {
         self.entries.push(Entry {
             debug_scope: hbs_plan::Selection::default(),
             breakpoints: Arc::default(),
+            lost_places: HashMap::new(),
             snapshot,
             buffer,
             file,
@@ -1001,7 +1029,7 @@ impl Documents {
                 return;
             }
         };
-        let Some((buffer, marks, span)) = prepared.0 else {
+        let Some((buffer, marks, span, lost)) = prepared.0 else {
             entry.known = Some(entry.buffer.snapshot());
             if entry.snapshot.dirty {
                 entry.snapshot = Arc::new(DocumentSnapshot {
@@ -1015,6 +1043,7 @@ impl Documents {
         let before = entry.snapshot.revision;
         entry.buffer = buffer;
         entry.breakpoints = marks;
+        entry.lost_places.extend(lost);
         entry.joinable = false;
         entry.known = Some(entry.buffer.snapshot());
         let snapshot = entry.record_change(before, ChangeCause::Reload, span);
@@ -1023,9 +1052,269 @@ impl Documents {
     }
 }
 
+/// The breakpoints the project keeps (package UXR-W3M, `ux.md` 7.2 「중단점의 유지와 켜고
+/// 끄기」; `hbs_workspace.md` 「꾸러미 UXR-W3M」).
+impl Documents {
+    /// The canonical root of the folder whose breakpoints this service keeps.
+    pub fn breakpoint_folder(&self) -> Option<&Arc<Path>> {
+        self.breakpoint_root.as_ref()
+    }
+
+    /// Makes `root` (a canonical folder; `None`: none) the folder whose breakpoints this service
+    /// keeps, with `kept` the kept breakpoints of its files (canonical files below `root`; the
+    /// others are left out). What was kept before is replaced: the caller took it with
+    /// [`Documents::folder_breakpoints`] first. Every open document below `root` takes its kept
+    /// breakpoints now by the strict rule (`ux.md` 7.2), and those that do not stand stay kept.
+    pub fn keep_breakpoints_of(
+        &mut self,
+        root: Option<Arc<Path>>,
+        kept: Vec<crate::KeptFile>,
+        cx: &mut Context<Self>,
+    ) {
+        self.kept.clear();
+        if let Some(root) = &root {
+            for file in kept {
+                if file.file.starts_with(root) && !file.breakpoints.is_empty() {
+                    self.kept
+                        .entry(file.file.to_path_buf())
+                        .or_default()
+                        .extend(file.breakpoints.iter().cloned());
+                }
+            }
+        }
+        self.breakpoint_root = root;
+        self.kept_version += 1;
+        for id in self.ids() {
+            if let Some(revision) = self.reattach_kept(id) {
+                cx.emit(crate::BreakpointChange {
+                    document: id,
+                    revision,
+                });
+            }
+        }
+        cx.emit(crate::KeptBreakpointsChanged);
+    }
+
+    /// The breakpoints of the kept folder as they would be kept now, by canonical file in path
+    /// order: an open document's set as its close keeps it, then its kept ones that did not
+    /// reattach, and the kept ones of the files that are not open. A file without one is left
+    /// out; without a kept folder there is none. Linear in the lines of the open documents that
+    /// hold a breakpoint: the quit order calls it once.
+    pub fn folder_breakpoints(&self) -> Vec<crate::KeptFile> {
+        let Some(root) = &self.breakpoint_root else {
+            return Vec::new();
+        };
+        let mut all: BTreeMap<PathBuf, Vec<crate::KeptBreakpoint>> = self.kept.clone();
+        for entry in &self.entries {
+            if !entry.file.starts_with(root) {
+                continue;
+            }
+            let mut kept = entry.kept_now();
+            if kept.is_empty() {
+                continue;
+            }
+            let file = all.entry(entry.file.clone()).or_default();
+            kept.append(file);
+            *file = kept;
+        }
+        all.into_iter()
+            .filter(|(_, kept)| !kept.is_empty())
+            .map(|(file, kept)| crate::KeptFile {
+                file: Arc::from(file),
+                breakpoints: kept.into(),
+            })
+            .collect()
+    }
+
+    /// The kept breakpoints, by canonical file in path order: all those of a file that is not
+    /// open, and of an open document those that did not reattach when it opened
+    /// ([`Documents::document_at`] tells which).
+    pub fn kept_files(&self) -> Vec<crate::KeptFile> {
+        self.kept
+            .iter()
+            .map(|(file, kept)| crate::KeptFile {
+                file: Arc::from(file.as_path()),
+                breakpoints: kept.as_slice().into(),
+            })
+            .collect()
+    }
+
+    /// The open document of the canonical file `file`, if there is one.
+    pub fn document_at(&self, file: &Path) -> Option<DocumentId> {
+        self.open_at(file)
+    }
+
+    /// Rises with every change of the kept breakpoints; a change made after it was read is
+    /// refused by the calls that take it.
+    pub fn kept_version(&self) -> u64 {
+        self.kept_version
+    }
+
+    /// Turns the breakpoint on `line` of document `id` on or off in its place (`Space` of the
+    /// list, its [켜기] / [끄기], the context menu; `ux.md` 7.2). Like F9 it makes no edit, undo
+    /// step or dirty bit, and one `BreakpointChange` follows. `NoLine`: the line holds no
+    /// breakpoint that can be turned on or off (none, or a lost one).
+    pub fn set_breakpoint_enabled(
+        &mut self,
+        id: DocumentId,
+        line: hbs_text::LineId,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), crate::BreakpointError> {
+        let i = self
+            .index(id)
+            .ok_or(crate::BreakpointError::UnknownDocument)?;
+        let entry = &mut self.entries[i];
+        if !entry.breakpoints.contains(line) {
+            return Err(crate::BreakpointError::NoLine);
+        }
+        if Arc::make_mut(&mut entry.breakpoints).set_enabled(line, on) {
+            cx.emit(crate::BreakpointChange {
+                document: id,
+                revision: entry.snapshot.revision,
+            });
+        }
+        Ok(())
+    }
+
+    /// Takes the kept breakpoint `at` of the canonical file `file` away, when the kept
+    /// breakpoints are still at `version` (what the person saw); `Stale` otherwise and nothing
+    /// changes. `NoLine`: there is no such kept breakpoint.
+    pub fn remove_kept_breakpoint(
+        &mut self,
+        file: &Path,
+        at: usize,
+        version: u64,
+        cx: &mut Context<Self>,
+    ) -> Result<(), crate::BreakpointError> {
+        self.change_kept(file, at, version, cx, |kept| {
+            kept.remove(at);
+        })
+    }
+
+    /// Turns the kept breakpoint `at` of the canonical file `file` on or off, when the kept
+    /// breakpoints are still at `version`; as [`Documents::remove_kept_breakpoint`].
+    pub fn set_kept_enabled(
+        &mut self,
+        file: &Path,
+        at: usize,
+        on: bool,
+        version: u64,
+        cx: &mut Context<Self>,
+    ) -> Result<(), crate::BreakpointError> {
+        self.change_kept(file, at, version, cx, |kept| kept[at].on = on)
+    }
+
+    /// Takes every kept breakpoint away, when they are still at `version`; `Stale` otherwise.
+    pub fn clear_kept_breakpoints(
+        &mut self,
+        version: u64,
+        cx: &mut Context<Self>,
+    ) -> Result<(), crate::BreakpointError> {
+        if version != self.kept_version {
+            return Err(crate::BreakpointError::Stale);
+        }
+        if !self.kept.is_empty() {
+            self.kept.clear();
+            self.kept_version += 1;
+            cx.emit(crate::KeptBreakpointsChanged);
+        }
+        Ok(())
+    }
+
+    fn change_kept(
+        &mut self,
+        file: &Path,
+        at: usize,
+        version: u64,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Vec<crate::KeptBreakpoint>),
+    ) -> Result<(), crate::BreakpointError> {
+        if version != self.kept_version {
+            return Err(crate::BreakpointError::Stale);
+        }
+        let kept = self
+            .kept
+            .get_mut(file)
+            .filter(|kept| at < kept.len())
+            .ok_or(crate::BreakpointError::NoLine)?;
+        change(kept);
+        if kept.is_empty() {
+            self.kept.remove(file);
+        }
+        self.kept_version += 1;
+        cx.emit(crate::KeptBreakpointsChanged);
+        Ok(())
+    }
+
+    /// The kept breakpoints of document `id`'s file reattached to it by the strict rule; those
+    /// that do not stand stay kept. The document's revision when a breakpoint or a kept one
+    /// changed; `None` when nothing did (no folder, a file outside it, nothing kept for it).
+    fn reattach_kept(&mut self, id: DocumentId) -> Option<Revision> {
+        let index = self.index(id)?;
+        let root = self.breakpoint_root.as_ref()?;
+        let entry = &mut self.entries[index];
+        if !entry.file.starts_with(root) {
+            return None;
+        }
+        let kept = self.kept.remove(&entry.file)?;
+        let mut set = (*entry.breakpoints).clone();
+        let lost = crate::breakpoints::kept::attach(&entry.snapshot.text, &mut set, kept);
+        if set != *entry.breakpoints {
+            entry.breakpoints = Arc::new(set);
+        }
+        if !lost.is_empty() {
+            self.kept.insert(entry.file.clone(), lost);
+        }
+        self.kept_version += 1;
+        Some(entry.snapshot.revision)
+    }
+
+    /// Keeps the breakpoints of a closing document when its file is below the kept folder: its
+    /// set first, then those that did not reattach. Whether the kept ones changed.
+    fn keep_closing(&mut self, entry: &Entry) -> bool {
+        let inside = self
+            .breakpoint_root
+            .as_ref()
+            .is_some_and(|root| entry.file.starts_with(root));
+        if !inside {
+            return self.kept.remove(&entry.file).is_some();
+        }
+        let mut kept = entry.kept_now();
+        if kept.is_empty() {
+            return false;
+        }
+        if let Some(lost) = self.kept.remove(&entry.file) {
+            kept.extend(lost);
+        }
+        self.kept.insert(entry.file.clone(), kept);
+        self.kept_version += 1;
+        true
+    }
+}
+
+impl Entry {
+    /// The document's set as the project keeps it (`kept::kept_of`).
+    fn kept_now(&self) -> Vec<crate::KeptBreakpoint> {
+        crate::breakpoints::kept::kept_of(
+            &self.breakpoints,
+            &self.snapshot.text,
+            self.known.as_deref(),
+            &self.lost_places,
+        )
+    }
+}
 /// All file-sized work is done off the UI thread. The caller installs the
 /// prepared history and marks together only if their base is still current.
-struct ReloadedText(Option<(TextBuffer, Arc<hbs_debug::Breakpoints>, ChangeSpan)>);
+struct ReloadedText(Option<Reloaded>);
+/// The fourth part is the line number and text, in the text before the reload, of each
+/// breakpoint the reload lost (package UXR-W3M).
+type Reloaded = (
+    TextBuffer,
+    Arc<hbs_debug::Breakpoints>,
+    ChangeSpan,
+    Vec<(hbs_text::LineId, crate::KeptBreakpoint)>,
+);
 impl ReloadedText {
     fn prepare(
         mut buffer: TextBuffer,
@@ -1042,8 +1331,9 @@ impl ReloadedText {
             text: document.as_str()[span.new.start..span.new.end].to_owned(),
         };
         buffer.apply(&[patch]).map_err(OpenError::Buffer)?;
-        let marks = crate::breakpoints::reload_marks(&current, &buffer.snapshot(), &marks);
-        Ok(Self(Some((buffer, marks, span))))
+        let after = crate::breakpoints::reload_marks(&current, &buffer.snapshot(), &marks);
+        let lost = crate::breakpoints::newly_lost(&current, &marks, &after);
+        Ok(Self(Some((buffer, after, span, lost))))
     }
 }
 

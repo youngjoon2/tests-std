@@ -318,3 +318,4 @@ fn no_project_file_uses_the_open_folder_and_keeps_the_test_revision(cx: &mut Tes
 
 mod breakpoints;
 mod fx_brk;
+mod uxr_w3m;

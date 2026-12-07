@@ -50,6 +50,7 @@ fn empty_state() -> UiState {
         session: None,
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     }
 }
 

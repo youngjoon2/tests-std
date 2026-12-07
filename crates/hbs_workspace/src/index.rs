@@ -267,6 +267,11 @@ impl ScanFiles {
         self.by_path.get(relative).copied()
     }
 
+    /// The canonical root.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The path of the file of an entry: the canonical root joined with its relative path.
     pub(crate) fn path_of(&self, entry: &Path) -> PathBuf {
         self.root.join(entry)

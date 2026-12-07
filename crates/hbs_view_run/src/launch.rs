@@ -155,6 +155,9 @@ pub(super) enum LaunchEvent {
     ConfirmBenchRerun(crate::BenchRerun),
     Started,
     Failed(hbs_schema::language::LocalizedText),
+    /// A fact the start says without failing: the breakpoints whose location is lost and so do
+    /// not stop (package UXR-W3M, `ux.md` 7.2 「닫힌 파일의 중단점」).
+    Notice(hbs_schema::language::LocalizedText),
     Idle,
 }
 /// What the run settings start (FX-START; FR-UXB-25, FR-GAP-10 (2), FR-GAP-14, FR-FNB-27,
@@ -232,6 +235,20 @@ struct Opening {
     mode: Option<bool>,
     extras: Extras,
 }
+/// The one line a debug start says when breakpoints of its input files are on and stand on no
+/// line (package UXR-W3M, `ux.md` 7.2): `위치를 잃은 중단점 {n}개는 멈추지 않음` /
+/// `{n} breakpoints whose location is lost will not stop` (singular for one).
+pub(crate) fn lost_breakpoints(count: usize) -> hbs_schema::language::LocalizedText {
+    crate::words(|lang| {
+        let noun = hbs_ui::english_noun(count, "breakpoint", "breakpoints");
+        hbs_ui::ui_format!(
+            lang,
+            "{count} {noun} whose location is lost will not stop",
+            "위치를 잃은 중단점 {count}개는 멈추지 않음"
+        )
+    })
+}
+
 /// The words of a direct start that ended with no start request for `why` (`ux.md` 7 「준비 중의
 /// 바뀜」): `직행 시작이 시작 요청 없이 끝남 · {까닭}`.
 fn direct_ended(
@@ -325,6 +342,7 @@ impl Launch {
             cx.subscribe(&s.runs, Self::runs_event),
             cx.subscribe(&s.documents, Self::doc_event),
             cx.subscribe(&s.documents, Self::breakpoint_event),
+            cx.subscribe(&s.documents, Self::kept_event),
             cx.subscribe(&s.analysis, Self::analysis_event),
         ];
         Self {
@@ -1329,7 +1347,11 @@ impl Launch {
                                 p.resolving = None;
                                 match result {
                                     Ok(resolved) => {
+                                        let lost = resolved.lost;
                                         p.resolved = Some(Arc::new(resolved));
+                                        if lost > 0 {
+                                            cx.emit(LaunchEvent::Notice(lost_breakpoints(lost)));
+                                        }
                                         let _ = this.advance(true, cx);
                                     }
                                     Err(e) => this.fail(
@@ -1896,6 +1918,8 @@ impl Launch {
                 sources: Default::default(),
                 steps: Vec::new(),
                 basis: l.accepted.basis.clone(),
+                kept: l.accepted.kept,
+                lost: l.accepted.lost,
             });
             self.documents
                 .update(cx, |d, cx| d.set_live_breakpoints(Some(pending), cx));
@@ -1912,6 +1936,19 @@ impl Launch {
                 .basis
                 .participates(self.documents.read(cx), change.document)
         {
+            l.changed = true;
+            self.replace_live(cx);
+        }
+    }
+    /// The kept breakpoints changed (package UXR-W3M): a kept one of a closed input file is
+    /// part of the run's set, so the set is sent again as after F9.
+    fn kept_event(
+        &mut self,
+        _: Entity<Documents>,
+        _: &hbs_workspace::KeptBreakpointsChanged,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(l) = &mut self.live {
             l.changed = true;
             self.replace_live(cx);
         }
@@ -1946,6 +1983,19 @@ impl Launch {
                     return None;
                 }
                 let set = match resolved {
+                    // The engine holds these very steps already (a document of the run opened
+                    // and took its kept breakpoints, package UXR-W3M): the new set is the one it
+                    // accepted, and no request is sent.
+                    Ok(r)
+                        if r.current(owner.documents.read(cx))
+                            && owner
+                                .live
+                                .as_ref()
+                                .is_some_and(|l| l.accepted.steps == r.steps) =>
+                    {
+                        owner.finish_marks(run, Some(Arc::new(r)), cx);
+                        return None;
+                    }
                     Ok(r) if r.current(owner.documents.read(cx)) => Arc::new(r),
                     Ok(_) => {
                         owner.finish_marks(run, None, cx);

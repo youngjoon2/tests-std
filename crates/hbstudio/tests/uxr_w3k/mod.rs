@@ -468,3 +468,46 @@ fn the_explorer_and_the_markers_draw_while_the_run_panel_is_in_its_update(cx: &m
     drop(h);
     scratch.finish();
 }
+
+/// Package UXR-W3M, the addendum of its brief (UXR-W3K's report, the judgment of UXR-W3K 2): the
+/// open walk steps to a line of another document while the focus is in the editor of the
+/// document that was in front. That document goes behind; the focus is in the editor of the one
+/// that came forward, not in the hidden one, so a typed letter changes the document that is seen
+/// and never the hidden one. Catches a step that gives the focus back to a hidden editor.
+#[gpui::test]
+fn a_walk_step_to_another_document_leaves_no_focus_in_a_hidden_editor(cx: &mut TestAppContext) {
+    let (scratch, mut h, folder) = launch(cx, "uxr-w3m-walk-focus");
+    let other_text = "# 다른 문서\n";
+    scratch.write(
+        &scratch.project_path("tests/other.hbt"),
+        other_text.as_bytes(),
+    );
+    show_results(&mut h, &folder, true);
+    press(&mut h, "f11");
+    assert_eq!(walk(&h), (Some(4), true));
+    let doc = document(&h, &scratch).unwrap_or_else(|| panic!("the walk opened the file"));
+    // The other document in front, the focus in its editor; the walk is still open.
+    let other = editor::open(&mut h, &scratch, "tests/other.hbt", NavTarget::Start);
+    editor::focus_view(&mut h, other);
+    assert_eq!(active_title(&h).as_deref(), Some("other.hbt"));
+    assert!(editor_focused(&mut h, other));
+    // F10 walks the record to line 6 of boot.hbt: its tab comes forward with the focus.
+    press(&mut h, "f10");
+    assert_eq!(walk(&h), (Some(6), true));
+    assert_eq!(active_title(&h).as_deref(), Some("boot.hbt"));
+    assert!(
+        !editor_focused(&mut h, other),
+        "a hidden editor holds the focus"
+    );
+    assert!(
+        editor_focused(&mut h, doc),
+        "the focus is not in the shown editor"
+    );
+    // A letter typed now goes to the document that is seen.
+    editor::type_scalars(&mut h, "x");
+    h.settle();
+    assert_eq!(editor::text(&h, other).as_str(), other_text);
+    assert!(editor::snapshot(&h, doc).dirty);
+    drop(h);
+    scratch.finish();
+}

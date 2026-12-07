@@ -15,6 +15,10 @@ use hbs_workspace::{CompletionItem, Finding, FixState, TokenClass, TomlTokenClas
 /// `hbs_view_source.md`, "원문의 문맥 메뉴"): it opens the scenario structure editor at the
 /// menu's line, as a press of the right button did before the menu.
 pub const CONTEXT_EDIT_STRUCTURE: UiPhrase = UiPhrase::new("Edit structure", "구조 편집");
+/// The context menu's item that turns the breakpoint of its line off, and the one that turns
+/// it on (package UXR-W3M, `ux.md` 7.2).
+pub const CONTEXT_BREAKPOINT_OFF: UiPhrase = UiPhrase::new("Disable breakpoint", "중단점 끄기");
+pub const CONTEXT_BREAKPOINT_ON: UiPhrase = UiPhrase::new("Enable breakpoint", "중단점 켜기");
 /// Why the structure item cannot be chosen: the document is no test file.
 pub const CONTEXT_NOT_A_TEST_FILE: UiPhrase =
     UiPhrase::new("not a test file", "테스트 파일이 아님");

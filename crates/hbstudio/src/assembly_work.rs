@@ -38,6 +38,10 @@ impl Assembly {
     /// before the session's folder opens.
     pub(super) fn restore_workbench(&mut self, state: &UiState, cx: &mut Context<Self>) {
         self.expansions = state.expansions.clone();
+        // The kept breakpoints (package UXR-W3M): the open folder's go to the documents once its
+        // scan placed its canonical root.
+        self.kept_breakpoints = state.breakpoints.clone();
+        self.follow_breakpoint_folder(cx);
         let ColumnWidths {
             results_history,
             run_summary,

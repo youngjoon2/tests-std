@@ -1,10 +1,11 @@
 {
-  "version": 2,
+  "version": 3,
   "layout": null,
-  "version": 2,
+  "version": 3,
   "layout_rejected": null,
   "recent_folders": [],
   "session": null,
   "expansions": [],
-  "columns": {"results_history": null, "run_summary": null}
+  "columns": {"results_history": null, "run_summary": null},
+  "breakpoints": []
 }

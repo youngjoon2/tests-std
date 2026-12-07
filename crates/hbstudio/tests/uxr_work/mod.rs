@@ -210,7 +210,7 @@ fn a_restarted_app_brings_back_the_panel_places_the_widths_the_carets_and_the_ro
     let scratch = ScratchApp::new("uxr-work-restart");
     let first = first_run(cx_a, &scratch);
     let saved = ui_state_from_text(&scratch.read(&scratch.ui_state_file()).unwrap()).unwrap();
-    assert_eq!(UI_STATE_VERSION, 2);
+    assert_eq!(UI_STATE_VERSION, 3);
     assert_eq!(saved.columns.results_history, first.columns.0);
     let b = relaunch(cx_b, &scratch);
     let shell = shell(&b);

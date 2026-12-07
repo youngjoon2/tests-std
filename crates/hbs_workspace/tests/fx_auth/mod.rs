@@ -78,6 +78,7 @@ fn choices_state() -> UiState {
         }),
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     }
 }
 

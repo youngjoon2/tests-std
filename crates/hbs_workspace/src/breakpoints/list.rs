@@ -61,13 +61,16 @@ impl BreakpointRow {
                     .copied()
                     .map(|entry| {
                         let row = match entry {
-                            Breakpoint::Set(line) => physical.get(&line).copied(),
+                            Breakpoint::Set(line) | Breakpoint::Off(line) => {
+                                physical.get(&line).copied()
+                            }
                             Breakpoint::Lost(_) => None,
                         };
-                        let target = if row.is_some() {
-                            BreakpointTarget::Pending
-                        } else {
-                            BreakpointTarget::Lost
+                        // A breakpoint turned off is never resolved: it waits for nothing.
+                        let target = match (row, entry) {
+                            (None, _) => BreakpointTarget::Lost,
+                            (Some(_), Breakpoint::Off(_)) => BreakpointTarget::Off,
+                            (Some(_), _) => BreakpointTarget::Pending,
                         };
                         BreakpointRow { entry, row, target }
                     })
@@ -163,6 +166,23 @@ impl Documents {
         }
     }
 
+    /// Blocking: the 0-based row each of `kept` stands on in the file `file` now, by the strict
+    /// rule (`ux.md` 7.2: line `n` holds the kept text), `None` for one that does not stand; the
+    /// failure of the read when the file cannot be read as a document (package UXR-W3M). Run it
+    /// on the background executor.
+    pub fn kept_lines(
+        file: &Path,
+        kept: &[crate::KeptBreakpoint],
+    ) -> Result<Vec<Option<usize>>, crate::OpenError> {
+        let text = crate::disk::read_document(file)?;
+        Ok(kept
+            .iter()
+            .map(|one| {
+                super::kept::stands_in(&text, one)
+                    .and_then(|_| usize::try_from(one.line.checked_sub(1)?).ok())
+            })
+            .collect())
+    }
     /// Blocking: whether the canonical path `file` lies inside `folder` once the file system
     /// resolved that (`Documents::document_file` is canonical; an open folder's root need not
     /// be). `Err`: the folder could not be resolved. Run it on the background executor.

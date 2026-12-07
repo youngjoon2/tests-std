@@ -203,6 +203,7 @@ fn the_center_layout_restore_error_is_in_the_window_language(cx: &mut TestAppCon
         session: None,
         expansions: Vec::new(),
         columns: Default::default(),
+        breakpoints: Vec::new(),
     };
     scratch.write(
         &scratch.ui_state_file(),

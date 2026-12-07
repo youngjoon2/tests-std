@@ -421,3 +421,13 @@ impl RunPanel {
 - **프로필 여럿의 실패만 다시(계약 변경 UXR-C2의 [요구], `ux.md` 7).** `RunPanel::rerun_failed_series(runs: Vec<(Arc<Path>, Arc<[Arc<str>]>)>, cx)`: 프로필마다 그 기록에서 다시 돌릴 테스트의 이름. 조립이 다시 돌릴 것이 없는 프로필을 뺀다. 먼저 패널의 시작 판단(진행 중인 실행, 엔진), 그다음 `Launch::rerun_series(request, choices, runs: Vec<(Arc<Path>, RunScope)>, cx)`: 마지막 실행이나 작업공간의 대상이 벤치면 `쓸 수 없음(벤치 실행은 DUT 프로필 하나로 돈다)`, 대상이 없으면 `쓸 수 없음(대상을 고르지 않음)`이고 아무것도 시작하지 않는다(벤치 다시 실행 확인도 열지 않는다). 그 밖에는 실행 설정이 고른 프로필 여럿과 같은 묶음이다: `Runs::begin_series(그 프로필들)`, 프로필마다 한 실행, 같은 세션, 그 실행의 파일·이미지·속도. 묶음은 프로필마다 자기 범위(`Series::scopes`)를 지니고, 끝나거나 멈추면 작업공간의 DUT 프로필은 `Series::restore`로 돌아간다: 실행 설정의 묶음은 첫 프로필(지금과 같음), 실패만 다시의 묶음은 다시 돌기 전의 작업공간 프로필.
 - **준비 중 바뀐 입력.** 직행 시작의 세션이 열리는 동안 실행 입력이 바뀌면 그 끝은 직행 시작의 글 `직행 시작이 시작 요청 없이 끝남 · 실행 입력이 바뀜`이다(`ux.md` 7 「준비 중의 바뀜」. 전에는 `실행 입력이 바뀜`만이었다).
 - 시험: 조립의 `tests/uxr_fin2`(머리를 셸의 고침 안에서 그림, 프로필 여럿의 실패만 다시와 벤치의 거절, 준비 중 벤치 연결·실행 입력의 바뀜).
+
+## 꾸러미 UXR-W3M: 프로젝트의 중단점 목록, 켜고 끄기, 위치를 잃은 중단점의 알림 (계약 변경 UXR-C4, ADR 0072의 묶음 M)
+
+- **행.** `BreakpointListRow`의 자리가 `home: BreakpointHome`이다: `Set { document, entry }`(열린 문서의 모음의 항목) 또는 `Kept { file, at, kept, document }`(작업공간이 지닌 남은 중단점, `hbs_workspace.md`의 「꾸러미 UXR-W3M」). `document()`, `off()`가 그 값을 읽는다. 열린 문서의 행(줄 차례, 위치 잃음은 끝), 그 문서의 붙지 않은 남은 것(`중단점 위치 잃음`, 남은 줄 번호와 글), 그 뒤에 열리지 않은 파일의 남은 것(정규 경로의 차례, 디스크의 글에 엄격한 규칙으로 읽어 서 있는 줄 차례, 서 있지 않은 것은 끝)이다. 열리지 않은 파일의 켜진 것은 표식 `●`이고 상태 낱말이 없다(`BreakpointTarget::Kept`: 실행이 쓸 때 풀린다), 꺼 둔 것은 `중단점 꺼 둠`과 빈 표식, 서 있지 않거나 파일을 읽지 못한 것은 `중단점 위치 잃음`이다.
+- **켜고 끄기.** 새 동작 `BreakpointAction::Toggle`: 목록의 `space`, 단추 [켜기] / [끄기](고른 행이 꺼져 있으면 [켜기]), 팔레트의 `중단점: 고른 중단점 켜고 끄기`. 열린 문서의 행은 `Documents::set_breakpoint_enabled`, 남은 행은 `set_kept_enabled`로 그 자리에서 바꾼다. 위치를 잃은 행은 `쓸 수 없음(중단점 위치 잃음)`이다. 단추는 넷이 되어 Tab의 자리가 하나 늘었다(`TAB_STOPS`).
+- **줄로 가기.** 열리지 않은 파일의 서 있는 행은 `BreakpointListEvent::GoToFile { file, line, text }`를 낸다(조립이 그 파일을 그 줄로 연다). 위치를 잃은 행은 그대로 거절이다.
+- **지우기와 모두 지우기.** 남은 행은 자리와 행을 지은 판으로 지운다. 모두 지우기의 물음은 꺼 둔 것과 남은 것도 세고, 답은 남은 것의 판이 그대로일 때만 열린 문서의 모음과 남은 것을 함께 지운다.
+- **실행 중.** 남은 것이 바뀌면(`KeptBreakpointsChanged`) 실행의 모음을 F9와 같은 길로 다시 보낸다. 다시 지은 모음의 노드가 엔진이 받은 것과 같으면(실행의 입력 파일이 열려 남은 것을 받았을 뿐) 요청을 보내지 않고 그것을 받은 모음으로 둔다.
+- **위치를 잃은 중단점의 알림.** 디버그 실행의 시작이 모음을 푼 뒤 `RunBreakpoints::lost`가 0보다 크면 패널이 알림 하나를 낸다: `위치를 잃은 중단점 {n}개는 멈추지 않음` / `{n} breakpoints whose location is lost will not stop`(1이면 `breakpoint`). 시작은 그대로 간다(`LaunchEvent::Notice`). 계획 재생은 이 알림을 내지 않는다(보고의 「계약과 다른 점」).
+- 시험: `tests/run/fx_brk.rs`의 `space_turns_the_selected_breakpoint_off_and_on_in_its_place`, `a_closed_files_kept_breakpoints_are_listed_and_turned_off`, `hbstudio`의 `tests/fx_brk/w3m.rs`, `tests/fx_brk/debug.rs`의 `a_closed_group_files_breakpoint_stops_and_one_turned_off_does_not`.

@@ -129,6 +129,8 @@ fn the_functions_and_tables_have_their_listed_signatures() {
     let _: fn(&mut Breakpoints, LineId) -> bool = Breakpoints::set;
     let _: fn(&mut Breakpoints, LineId) -> bool = Breakpoints::clear;
     let _: fn(&mut Breakpoints, usize) -> Option<Breakpoint> = Breakpoints::remove;
+    let _: fn(&Breakpoints, LineId) -> bool = Breakpoints::is_on;
+    let _: fn(&mut Breakpoints, LineId, bool) -> bool = Breakpoints::set_enabled;
 }
 
 /// The replay and the mirror have their listed signatures.
@@ -214,8 +216,9 @@ fn the_values_carry_their_listed_fields() {
         },
         Resolution::NotSettable(NotSettable::NotInPlan),
         Resolution::Lost,
+        Resolution::Off,
     ];
-    assert_eq!(resolutions.len(), 4);
+    assert_eq!(resolutions.len(), 5);
     let mapping = LineMapping {
         links: vec![(ids[0], Some(ids[1])), (ids[1], None)],
     };

@@ -513,14 +513,14 @@ impl Settings {
 // UI 상태(27.8)
 pub const UI_STATE_FILE: &str = "ui-state.json";
 pub const UI_STATE_MAX_BYTES: usize = 1 << 20;                  // [출발점]
-pub const UI_STATE_VERSION: u32 = 2; // 꾸러미 UXR-WORK
+pub const UI_STATE_VERSION: u32 = 3; // 꾸러미 UXR-WORK가 2, 꾸러미 UXR-W3M이 3
 pub const RECENT_FOLDERS_MAX: usize = 10;  pub const SESSION_TABS_MAX: usize = 64;   // [출발점]
 pub struct SessionState { pub folder: Arc<Path>, pub open: Vec<Arc<Path>>, pub active: Option<Arc<Path>> }
 pub struct UiState { pub layout: Option<String>, pub layout_rejected: Option<String>,
     pub recent_folders: Vec<Arc<Path>>, pub session: Option<SessionState> }          // + Send, Sync
 pub enum UiStateFault { TooLarge { size: u64, limit: u64 }, Version { found: Arc<str> }, Malformed { line: usize, column: usize } }
 pub enum UiStateTextError { PathNotUnicode(Arc<Path>) }
-pub enum UiStateLoad { NoFolder(FolderError), Missing, Loaded(UiState),
+pub enum UiStateLoad { NoFolder(FolderError), Missing, Loaded(Box<UiState>),
     Rejected { kept_as: Option<Arc<Path>>, reason: UiStateFault }, Unreadable(IoFailure) }
 pub enum UiStateSaveFailure { Io(IoFailure), Text(UiStateTextError) }
 pub enum UiStateEvent { Loaded(Arc<UiStateLoad>), Saved, SaveFailed(UiStateSaveFailure), SaveRefused }
@@ -2456,3 +2456,46 @@ ADR 0071 「결과」의 「안고 가는 것」의 UI 상태 파일의 꼴이 �
 - 열린 폴더 위로 프로젝트 파일을 찾다가 읽지 못한 이유(`FindProjectError::Read { path, detail }`, 층의 이유 「프로젝트 파일」)는 운영체제 원문 표지 뒤에 선다: `{경로}: 운영체제 원문: {글}` / `{path}: OS raw text: {text}`(`ux.md` 13.1. 전에는 표지가 없었다).
 - 검토의 바뀐 지적과 분석의 새 지적을 견줄 때(`analysis.rs`, `analysis/review_delta.rs`) 지적의 두 언어 글을 견준다(`Diagnostic::words`. 지적의 글은 이제 비공개다, `hbs_schema.md`의 「꾸러미 UXR-FIN2」).
 - 시험: `tests/derived/layers.rs`의 표지 붙은 두 언어.
+
+## 꾸러미 UXR-W3M: 프로젝트 단위의 중단점, 켜고 끄기, UI 상태 판 3 (계약 변경 UXR-C4, ADR 0072의 묶음 M)
+
+화면의 규칙은 `ux.md` 7.1절 「중단점 목록」과 7.2절 「중단점의 유지와 켜고 끄기」, 모음의 규칙은 `hbs_debug.md`의 「계약 변경 UXR-C4」와 「꾸러미 UXR-W3M」이다.
+
+```rust
+// breakpoints/kept.rs
+pub struct KeptBreakpoint { pub line: u32, pub text: Arc<str>, pub on: bool }       // 줄은 1부터, 글은 줄바꿈 없는 그 줄
+pub struct KeptFile { pub file: Arc<Path>, pub breakpoints: Arc<[KeptBreakpoint]> } // 정규 경로
+pub struct KeptBreakpointsChanged;                                                  // Documents의 사건
+// Documents
+pub fn breakpoint_folder(&self) -> Option<&Arc<Path>>;
+pub fn keep_breakpoints_of(&mut self, root: Option<Arc<Path>>, kept: Vec<KeptFile>, cx);
+pub fn folder_breakpoints(&self) -> Vec<KeptFile>;
+pub fn kept_files(&self) -> Vec<KeptFile>;
+pub fn document_at(&self, file: &Path) -> Option<DocumentId>;
+pub fn kept_version(&self) -> u64;
+pub fn set_breakpoint_enabled(&mut self, id: DocumentId, line: LineId, on: bool, cx) -> Result<(), BreakpointError>;
+pub fn remove_kept_breakpoint(&mut self, file: &Path, at: usize, version: u64, cx) -> Result<(), BreakpointError>;
+pub fn set_kept_enabled(&mut self, file: &Path, at: usize, on: bool, version: u64, cx) -> Result<(), BreakpointError>;
+pub fn clear_kept_breakpoints(&mut self, version: u64, cx) -> Result<(), BreakpointError>;
+pub fn kept_lines(file: &Path, kept: &[KeptBreakpoint]) -> Result<Vec<Option<usize>>, OpenError>; // 막는 함수
+// Project
+pub fn canonical_root(&self) -> Option<&Path>;
+// BreakpointTarget에 Off, Kept. BreakpointBasis::capture는 CapturedBreakpoints를 내고 resolve가 받는다.
+pub struct RunBreakpoints { /* 앞의 셋 */ pub kept: u64, pub lost: usize }
+// UI 상태 판 3
+pub const BREAKPOINT_FOLDERS_MAX: usize = 4;
+pub const FOLDER_BREAKPOINTS_MAX: usize = 128;
+pub const BREAKPOINT_TEXT_MAX: usize = 256;
+pub struct FolderBreakpoints { pub folder: Arc<Path>, pub files: Vec<FileBreakpoints> }
+pub struct FileBreakpoints { pub path: Arc<Path>, pub breakpoints: Vec<KeptBreakpoint> } // 폴더 안의 상대 경로
+pub struct UiState { /* 앞의 것 */ pub breakpoints: Vec<FolderBreakpoints> }
+```
+
+1. **지키는 폴더.** `Documents`는 한 폴더의 중단점을 지닌다(`keep_breakpoints_of`의 정규 경로 `root`). 조립이 연 폴더의 훑기가 정규 경로를 놓으면(`Project::canonical_root`) 그 폴더의 UI 상태 몫을 주고, 다른 폴더가 열리기 전에 앞 폴더의 것을 `folder_breakpoints`로 거둔다. 폴더가 없으면 아무것도 지니지 않는다.
+2. **닫을 때.** 그 폴더 안 문서의 탭이 닫히면 그 모음이 (줄 번호, 그 줄의 글, 켬·끔)으로 남는다. 줄은 그 파일에서 마지막으로 읽거나 쓴 글(`known`)에서 찾고, 저장하지 않은 줄이면 지금 글에서 찾는다(저장하지 않고 닫으면 파일에 그 줄이 없어 다시 열 때 `위치 잃음`이다). 다시 읽기가 잃은 중단점(`Breakpoint::Lost`)은 잃을 때의 줄 번호와 글로 남는다(`Entry::lost_places`). 폴더 밖 문서의 중단점은 열려 있는 동안만 있다.
+3. **열 때(엄격한 다시 붙이기).** 남은 것은 그 줄 번호의 줄이 그 글과 바이트까지 같을 때만 그 줄에 `set`(꺼 둔 것은 `set_enabled(…, false)`)으로 들어간다. 아니면 남은 채로 있다(`kept_files`가 그 파일의 것으로 주고, 화면은 `중단점 위치 잃음`과 남은 줄 번호와 글을 보인다). 닮은 줄이나 같은 글의 다른 줄로 옮기지 않는다. 그 줄에 중단점이 이미 있으면 그대로다.
+4. **켜고 끄기와 지우기.** `set_breakpoint_enabled`는 열린 문서의 모음의 그 줄을 그 자리에서 켜거나 끄고 `BreakpointChange` 하나를 낸다(F9처럼 편집·되돌리기·dirty가 없다). 남은 것은 자리(`at`)와 그것을 본 판(`kept_version`)으로 바꾸고 지우며, 판이 달라졌으면 `Stale`이고 아무것도 바뀌지 않는다. 남은 것이 바뀌면 `KeptBreakpointsChanged`다. `toggle_breakpoint`(F9)는 그대로 `clear` 아니면 `set`이라서 꺼 둔 줄에서는 지운다.
+5. **디버그 실행과 계획 재생.** `BreakpointBasis::capture`는 열린 입력 문서의 모음에 더해 열리지 않은 입력 파일(`RunInputs::script_paths`의 1번부터)의 켜진 남은 것을 잡는다. `resolve`(배경 실행기)는 그 파일을 읽어 계획의 다이제스트와 같은지 보고(다르면 `Stale`) 3의 규칙으로 붙여 `resolve_breakpoints`로 푼다. 꺼 둔 것은 엔진에 가지 않는다(`Resolution::Off`는 노드가 없다). 서 있지 않은 켜진 것의 수가 `RunBreakpoints::lost`다(열린 입력 문서의 `Lost`와 붙지 않은 켜진 남은 것, 닫힌 파일에서 붙지 않거나 읽지 못한 것). `current`는 남은 것의 판도 견준다.
+6. **목록의 몫.** `BreakpointTarget::Off`(꺼 둠: 풀지 않는다), `BreakpointTarget::Kept`(열리지 않은 파일의 켜진 것으로 그 줄에 서 있음: 실행이 쓸 때 풀린다). `BreakpointRow::shown`은 계획이 없을 때 꺼 둔 행을 `Off`로 보인다(확인을 기다리지 않는다). `kept_lines`는 열리지 않은 파일을 읽어 남은 것마다 서 있는 줄을 준다.
+7. **UI 상태 판 3.** `UI_STATE_VERSION`이 3이다. 판 2 이하의 파일은 27.8의 4대로 받지 않고 옆으로 옮기고 알린다. 새 멤버 `breakpoints`는 늘 쓰고 아무것도 없으면 `[]`다. 원소는 `folder`(연 폴더 그대로), `files`(원소는 `path`: 폴더 안의 상대 경로를 `/`로 이은 것, `breakpoints`: 원소는 `line`, `text`, `on`)의 차례다. 읽을 때 `Malformed`인 것: 폴더가 `BREAKPOINT_FOLDERS_MAX`보다 많음, 한 폴더가 두 번, 한 폴더의 중단점이 모든 파일을 합쳐 `FOLDER_BREAKPOINTS_MAX`보다 많음, 한 폴더 안에 한 파일이 두 번, 경로가 상대 경로가 아님(빈 마디, `.`, `..`, `\`, `:`), 줄이 0, 글이 `BREAKPOINT_TEXT_MAX` 바이트보다 길거나 줄바꿈을 지님, 모르는 멤버. 상한은 쓰는 쪽의 의무다(27.8의 2): 조립은 폴더마다 차례대로 128개까지, 글이 256 바이트 이하인 것만 쓴다. 그 밖의 중단점은 앱이 끝날 때까지만 있다(이름 붙은 한계, `hbstudio.md`의 「꾸러미 UXR-W3M」). 손으로 쓴 예가 시험의 자료 파일 `surface/contract27/ui_state/v3.json`이다.
+8. **시험.** `tests/run_inputs/uxr_w3m.rs`(닫고 다시 열기, 줄이 바뀐 파일의 `위치 잃음`과 옮기지 않음, 다시 읽기가 잃은 것의 줄과 글, 폴더 밖, 폴더의 중단점과 다시 붙이기, 켜고 끄기와 꺼 둔 줄의 F9, 닫힌 입력 파일의 남은 것이 디버그 실행의 노드가 되고 꺼 둔 것과 서 있지 않은 것은 되지 않음), `tests/surface/contract27/ui_state.rs`(판 3의 손 글, 판 1·2의 거절, 새 `Malformed` 열 줄, 세 상한), `tests/ui_state/mod.rs`(`a_version_2_file_is_kept_aside_since_version_3`: 판 2 파일이 옆으로 옮겨지고 그 바이트가 그대로이며 다음 저장이 판 3을 씀).

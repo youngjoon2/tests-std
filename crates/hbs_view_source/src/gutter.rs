@@ -116,7 +116,7 @@ impl SourceView {
             for bp in rows.iter() {
                 if let Some(origin) = bp.row {
                     let mark = match bp.target {
-                        BreakpointTarget::Here => GutterMark::Breakpoint,
+                        BreakpointTarget::Here | BreakpointTarget::Kept => GutterMark::Breakpoint,
                         BreakpointTarget::Moved { row } => {
                             marks.entry(row).or_insert(GutterMark::Breakpoint);
                             GutterMark::Relocated
@@ -125,7 +125,9 @@ impl SourceView {
                         BreakpointTarget::Cleanup | BreakpointTarget::Unavailable(_) => {
                             GutterMark::Unavailable
                         }
-                        BreakpointTarget::Lost => GutterMark::Unresolved,
+                        // The empty mark of a breakpoint turned off (`ux.md` 7.2); its word is in
+                        // the document group's breakpoint notice.
+                        BreakpointTarget::Lost | BreakpointTarget::Off => GutterMark::Unresolved,
                     };
                     marks.insert(origin, mark);
                 }

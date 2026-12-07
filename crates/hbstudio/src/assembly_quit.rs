@@ -226,6 +226,7 @@ impl Assembly {
             session,
             expansions: self.kept_expansions(cx),
             columns: self.kept_columns(cx),
+            breakpoints: self.kept_to_write(cx),
         }
     }
 }
