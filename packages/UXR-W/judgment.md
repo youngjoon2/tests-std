@@ -260,3 +260,7 @@
 - 전체 gate를 조용히 돌림(main 14f634db: GATE-DOC, UXR-T2, UXR-T3, UXR-DOC2).
 - main 14f634db(GATE-DOC, UXR-T2, UXR-T3, UXR-DOC2) 조용한 전체 gate PASS 12.2분(컴파일 약 330 s, 시험 283 s: `hbs_cli` 131 s, `hbstudio` 37 s), push함.
 - TEST-STORE: 시험이 자식에게 `USERPROFILE`을 주는 방법을 받아들임(`quality-rules.md` ST-7). 조건: 깨지면 소유자의 자리를 열기 앞에 시험이 멈춘다. 코드로 본 바로 쓰는 시험은 없고 읽는 시험이 있다.
+
+## UXR-DOC3 (2026-12-08)
+- 3422b561, 핵심 gate PASS, 문서만. 병합(전체 gate는 TEST-STORE와 함께). 글을 끝까지 읽지는 않았다. 요청 1의 둘과 남은 줄 둘은 경미한 후속 후보: 그 크레이트를 고치는 다음 꾸러미에 넣는다.
+- **UXR 물결 3 끝.** 남은 것은 소유자 확인(ACC-7.39, ACC-7.51)과 설명서의 사진.
