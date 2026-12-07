@@ -17,6 +17,7 @@ path docs/interfaces/hbs_record.md
 path docs/interfaces/hbs_rpc.md
 path docs/interfaces/hbs_sim.md
 path docs/architecture/interfaces.md
+path docs/architecture/quality-rules.md
 path fixtures/s15/bundle_e/**
 path fixtures/README.md
 crate hbs_wire
