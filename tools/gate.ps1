@@ -34,10 +34,13 @@
 # package outside the workspace (layers: path packages and #[path]/include! targets; clippy:
 # the compiler's dep-info). Clippy runs twice: non-test targets with every relied-on lint
 # forbidden (-F), then all targets with the unwrap family denied (tests may allow it) and the
-# disallowed-* lints still forbidden.
+# disallowed-* lints still forbidden. The first pass builds into a folder of its own below target\,
+# so that neither pass makes cargo check again what the other checked.
 # Fixture code (feature "fixtures", src\fixtures\) is reached only from tests\ and src\fixtures\,
 # no default feature, normal or build dependency or bin turns it on (layers), and full mode also
 # builds the executables with default features, judged by cargo's report of what it built (tests).
+# The executables the tests run are the ones of this run: cargo must report every one of them in a
+# build of this run before any test starts (tests, section "executables for the tests").
 # Paths and policy text are compared ordinally, never by culture (see "text comparison" below).
 # Policy, deny.toml, the scanner and hbs-gate.exe come from the repository that holds this script.
 # Every cargo step runs through tools\lib\tokens.ps1 (two shared build slots, four jobs, disk check,
@@ -2907,12 +2910,35 @@ $script:ForbiddenLints = @('clippy::disallowed_methods', 'clippy::disallowed_typ
 # Lints for production code: forbidden in the non-test pass, denied in the all-targets pass, so
 # tests (and only tests) may allow them.
 $script:ProductionLints = @('clippy::unwrap_used', 'clippy::expect_used', 'clippy::dbg_macro', 'clippy::todo')
+# The build folder of the non-test pass (from the tree's root). cargo keeps one result per crate and
+# build folder, and a result made with other clippy arguments is out of date: in one folder each pass
+# would make cargo check every crate again for the other. The all-targets pass builds into target\,
+# where the compiled-sources check reads its dep-info files.
+$script:NonTestTarget = 'target/clippy-non-test'
 
-function Invoke-GateClippy([string]$Label, [string[]]$Arguments, [string]$ProductionLevel, $MemberNames, $DepInfo, $Warnings) {
+function Get-ClippyMark([string[]]$Files) {
+    # A cfg name that stands for the tree's clippy configuration files, their paths and bytes. cargo
+    # checks a crate again when the clippy.toml it read changes or goes, but not when one is added
+    # nearer to the crate (clippy reads the nearest only): the old result would stand. Both passes
+    # carry this name in their clippy arguments, so any change of those files checks every crate again.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $lines = @(foreach ($path in @(Get-UniquePaths $Files)) {
+            if (-not (Test-In $path.Substring($path.LastIndexOf('/') + 1) @('clippy.toml', '.clippy.toml') -IgnoreCase)) { continue }
+            $full = Join-Path $script:TreeRoot $path.Replace('/', '\')
+            # A tracked file that was deleted is in the list and not on the disk.
+            if ([IO.File]::Exists($full)) { $path + ' ' + [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($full))) }
+        })
+        $all = [BitConverter]::ToString($sha.ComputeHash($script:Utf8.GetBytes($lines -join "`n")))
+    } finally { $sha.Dispose() }
+    return 'hbs_gate_clippy_files_' + $all.Replace('-', '').Substring(0, 16).ToLowerInvariant()
+}
+
+function Invoke-GateClippy([string]$Label, [string[]]$Arguments, [string]$ProductionLevel, [string]$Mark, $MemberNames, $DepInfo, $Warnings) {
     # Runs one clippy pass with JSON messages: prints every rendered diagnostic, collects the
-    # dep-info files of workspace artifacts and the warnings that -D warnings leaves (clippy
-    # configuration problems such as a path that does not resolve).
-    $lints = @('-D', 'warnings')
+    # dep-info files of workspace artifacts ($DepInfo, none when $null) and the warnings that
+    # -D warnings leaves (clippy configuration problems such as a path that does not resolve).
+    $lints = @('--cfg', $Mark, '-D', 'warnings')
     foreach ($lint in $script:ForbiddenLints) { $lints += @('-F', $lint) }
     foreach ($lint in $script:ProductionLints) { $lints += @($ProductionLevel, $lint) }
     Write-Host "[gate] Clippy pass: $Label"
@@ -2930,7 +2956,7 @@ function Invoke-GateClippy([string]$Label, [string[]]$Arguments, [string]$Produc
             if ($null -ne $name -and [string]$message.message.level -eq 'warning') {
                 $Warnings.Add("${name}: $(($rendered -split "`n")[0])")
             }
-        } elseif ($message.reason -eq 'compiler-artifact' -and $null -ne $name) {
+        } elseif ($message.reason -eq 'compiler-artifact' -and $null -ne $name -and $null -ne $DepInfo) {
             foreach ($file in @($message.filenames)) {
                 if (-not ([string]$file).EndsWith('.rmeta', $script:Ordinal)) { continue }
                 $stem = [IO.Path]::GetFileNameWithoutExtension([string]$file) -replace '^lib', ''
@@ -3008,21 +3034,44 @@ function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot, $Model, [string[
         Outside = $outside.Count; Unchecked = @($unchecked) }
 }
 
+# ---- builds judged by cargo's report --------------------------------------------------------
+
+function Invoke-ReportedBuild([string[]]$Arguments, $Model) {
+    # One cargo command that only builds, with --message-format=json: prints what the compilers say
+    # and returns the exit code and the workspace artifacts cargo reports (those it built, and those
+    # it found up to date with the sources). TestHarness: a target built as its own test.
+    $names = New-OrdinalTable
+    foreach ($member in $Model.Members) { $names[[string]$member.Package.id] = $member.Name }
+    $lines = @(Invoke-HbsCargo -Arguments ($Arguments + @('--message-format=json')) -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture -AllowFailure)
+    $code = $script:HbsCargoExitCode
+    $artifacts = @(foreach ($line in $lines) {
+        if (-not $line.StartsWith('{', $script:Ordinal)) { if ($line.Trim().Length -gt 0) { Write-Host $line }; continue }
+        $message = $line | ConvertFrom-Json
+        if ($message.reason -eq 'compiler-message') {
+            $rendered = [string]$message.message.rendered
+            if ($rendered) { Write-Host $rendered.TrimEnd() }
+            continue
+        }
+        if ($message.reason -ne 'compiler-artifact' -or -not $names.ContainsKey([string]$message.package_id)) { continue }
+        [pscustomobject]@{ Crate = $names[[string]$message.package_id]; Kinds = @($message.target.kind | ForEach-Object { [string]$_ }); Name = [string]$message.target.name
+            Features = @($message.features | ForEach-Object { [string]$_ }); TestHarness = [bool]$message.profile.test; Executable = [string]$message.executable }
+    })
+    return [pscustomobject]@{ Code = $code; Artifacts = $artifacts }
+}
+
 # ---- build without fixtures (full mode) -----------------------------------------------------
 
 function Invoke-DefaultFeatureBuild($Model) {
-    # After the all-features build: the executables once more with default features, which must
-    # leave the fixtures feature off (S1-C plan OD-24). Product code that builds only with fixture
-    # code fails here. What was built is taken from cargo's own report (--message-format=json):
-    # every bin target of the workspace must be among the artifacts (cargo skips, with exit 0, a
-    # bin whose required-features are off), and no workspace artifact may be built with a
-    # feature named fixtures. Runs second, so the time shown is what this build adds. The line
-    # before the build states only how it is asked for; whether fixtures stayed off is known
-    # only from that report, so it is printed after the build.
-    $names = New-OrdinalTable
+    # The executables with default features, which must leave the fixtures feature off (S1-C plan
+    # OD-24). Product code that builds only with fixture code fails here. What was built is taken
+    # from cargo's own report (Invoke-ReportedBuild): every bin target of the workspace must be among
+    # the artifacts (cargo skips, with exit 0, a bin whose required-features are off), and no
+    # workspace artifact may be built with a feature named fixtures. Runs before the builds for the
+    # tests, whose executables (all features) take the place of these. The line before the build
+    # states only how it is asked for; whether fixtures stayed off is known only from that report,
+    # so it is printed after the build.
     $expected = @()
     foreach ($member in $Model.Members) {
-        $names[[string]$member.Package.id] = $member.Name
         foreach ($target in $member.Package.targets) {
             if (-not (Test-In 'bin' @($target.kind))) { continue }
             $required = @()
@@ -3034,31 +3083,19 @@ function Invoke-DefaultFeatureBuild($Model) {
     if ($expected.Count -gt 0) { $listed = (@($expected | ForEach-Object { "$($_.Name) ($($_.Crate))" }) -join ', ') }
     Write-Host "[gate] Executables to build with default features (no --all-features): $listed"
     $started = Get-Date
-    $lines = @(Invoke-HbsCargo -Arguments @('build', '--workspace', '--bins', '--locked', '--message-format=json') `
-        -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture -AllowFailure)
-    $code = $script:HbsCargoExitCode
+    $build = Invoke-ReportedBuild @('build', '--workspace', '--bins', '--locked') $Model
     $built = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     $crates = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     $problems = @()
-    foreach ($line in $lines) {
-        if (-not $line.StartsWith('{', $script:Ordinal)) { if ($line.Trim().Length -gt 0) { Write-Host $line }; continue }
-        $message = $line | ConvertFrom-Json
-        if ($message.reason -eq 'compiler-message') {
-            $rendered = [string]$message.message.rendered
-            if ($rendered) { Write-Host $rendered.TrimEnd() }
-            continue
-        }
-        if ($message.reason -ne 'compiler-artifact' -or -not $names.ContainsKey([string]$message.package_id)) { continue }
-        $crate = $names[[string]$message.package_id]
-        [void]$crates.Add($crate)
-        $kinds = @($message.target.kind | ForEach-Object { [string]$_ })
-        if (Test-In 'bin' $kinds) { [void]$built.Add($crate + '|' + [string]$message.target.name) }
-        if (Test-In 'fixtures' @($message.features)) {
-            $problems += "$crate ($($kinds -join ', ') target $($message.target.name)) was built with the features [$(@($message.features) -join ', ')]; fixtures must stay off without --all-features"
+    foreach ($artifact in $build.Artifacts) {
+        [void]$crates.Add($artifact.Crate)
+        if (Test-In 'bin' $artifact.Kinds) { [void]$built.Add($artifact.Crate + '|' + $artifact.Name) }
+        if (Test-In 'fixtures' $artifact.Features) {
+            $problems += "$($artifact.Crate) ($($artifact.Kinds -join ', ') target $($artifact.Name)) was built with the features [$($artifact.Features -join ', ')]; fixtures must stay off without --all-features"
         }
     }
-    if ($code -ne 0) {
-        throw ("cargo build --workspace --bins --locked (default features, no --all-features) failed (exit $code): " +
+    if ($build.Code -ne 0) {
+        throw ("cargo build --workspace --bins --locked (default features, no --all-features) failed (exit $($build.Code)): " +
             'the executables must build without the fixtures feature; product code may not need fixture code (compiler errors above)')
     }
     foreach ($bin in $expected) {
@@ -3072,6 +3109,80 @@ function Invoke-DefaultFeatureBuild($Model) {
     }
     $seconds = ((Get-Date) - $started).TotalSeconds
     Write-Host ("[gate] Executables built with default features: {0}; {1} workspace crate(s) built, none with fixtures on; that build took {2:N1} s, a wait for a build slot included" -f $listed, $crates.Count, $seconds)
+}
+
+# ---- executables for the tests --------------------------------------------------------------
+# A test may run an executable of another package, which it finds in target\debug\ by name. cargo
+# does not know that: an executable left there by an earlier build, or by the default-feature build,
+# would do as well. So the gate names the executables the tests may run, has each one built with all
+# features, and lets the tests start only when cargo has reported every one of them in this run.
+
+function Get-TestExecutables($Model, $Policy, [string[]]$Crates, [bool]$Whole) {
+    # The executables the tests of $Crates may run: the bins and examples of the packages that
+    # testBins.map lists for them, and with $Whole (full mode) the bins of every crate of the
+    # workspace. ByTests: "cargo test" of $Crates builds it. It builds the bins of a package
+    # that has an integration test, and every example but one with "test = true", which it builds
+    # as a test only.
+    $listed = @()
+    foreach ($crate in $Crates) {
+        $entry = $Policy.testBins.map.PSObject.Properties[$crate]
+        if ($null -ne $entry) { $listed += @($entry.Value | ForEach-Object { [string]$_ }) }
+    }
+    $listed = @(Select-Distinct ([string[]]$listed))
+    $executables = @(foreach ($member in $Model.Members) {
+        $isListed = Test-In $member.Name $listed
+        if (-not $isListed -and -not $Whole) { continue }
+        $tested = Test-In $member.Name $Crates
+        $targets = @($member.Package.targets)
+        $hasTests = @($targets | Where-Object { (Test-In 'test' @($_.kind)) -and $_.test }).Count -gt 0
+        foreach ($target in $targets) {
+            if (Test-In 'bin' @($target.kind)) { $kind = 'bin'; $byTests = $tested -and $hasTests }
+            elseif ($isListed -and (Test-In 'example' @($target.kind))) { $kind = 'example'; $byTests = $tested -and -not $target.test }
+            else { continue }
+            [pscustomobject]@{ Crate = $member.Name; Kind = $kind; Name = [string]$target.name; ByTests = $byTests }
+        }
+    })
+    $problems = @(foreach ($name in $listed) {
+        if (@($executables | Where-Object { [string]::Equals($_.Crate, $name, $script:Ordinal) }).Count -eq 0) {
+            "testBins: '$name' is no workspace crate with a bin or an example"
+        }
+    })
+    if ($problems.Count -gt 0) { Stop-Gate $problems "$($problems.Count) wrong entry(s) in testBins.map of tools/policy/layers.json (listed above)" }
+    return ,$executables
+}
+
+function Invoke-TestBuild($Model, $Policy, [string[]]$Selection, [string[]]$Crates, [bool]$Whole) {
+    # Builds everything the tests of $Crates need, and no test starts: first the packages whose
+    # executables "cargo test" does not build, then the tests. Then every executable must be among
+    # the artifacts cargo reported in these two builds, and be there.
+    $executables = Get-TestExecutables $Model $Policy $Crates $Whole
+    $artifacts = @()
+    $apart = @(Select-Distinct ([string[]]@($executables | Where-Object { -not $_.ByTests } | ForEach-Object { $_.Crate })))
+    if ($apart.Count -gt 0) {
+        # Bins and examples: a test may run another package's example (hbs_view_bench runs the
+        # example approval_session of hbs_cli as its engine).
+        $arguments = @('build')
+        foreach ($crate in $apart) { $arguments += @('-p', $crate) }
+        $build = Invoke-ReportedBuild ($arguments + @('--bins', '--examples', '--all-features', '--locked')) $Model
+        if ($build.Code -ne 0) { throw "cargo build of the executables for the tests failed (exit $($build.Code); compiler errors above)" }
+        $artifacts += $build.Artifacts
+    }
+    $build = Invoke-ReportedBuild (@('test') + $Selection + @('--all-features', '--locked', '--no-run')) $Model
+    if ($build.Code -ne 0) { throw "cargo test --no-run (the build of the tests) failed (exit $($build.Code); compiler errors above)" }
+    $artifacts += $build.Artifacts
+    $problems = @(foreach ($needed in $executables) {
+        $reported = @($artifacts | Where-Object { -not $_.TestHarness -and $_.Executable.Length -gt 0 -and (Test-In $needed.Kind $_.Kinds) -and
+            [string]::Equals($_.Crate, $needed.Crate, $script:Ordinal) -and [string]::Equals($_.Name, $needed.Name, $script:Ordinal) })
+        if ($reported.Count -eq 0) {
+            "$($needed.Kind) $($needed.Name) ($($needed.Crate)): cargo reported no build of it in this run; one that lies in target\ is of another run or other features"
+        } elseif (-not [IO.File]::Exists($reported[-1].Executable)) {
+            "$($needed.Kind) $($needed.Name) ($($needed.Crate)): cargo reported $($reported[-1].Executable), which is not there"
+        }
+    })
+    if ($problems.Count -gt 0) { Stop-Gate $problems "$($problems.Count) executable(s) that the tests may run were not built in this run (listed above); no test was started" }
+    $note = ''
+    if ($apart.Count -gt 0) { $note = "; built apart from the tests: [$($apart -join ', ')]" }
+    Write-Host "[gate] Executables for the tests: $(@($executables).Count), each reported by cargo in this run with all features$note"
 }
 
 # ---- main -----------------------------------------------------------------------------------
@@ -3301,8 +3412,10 @@ try {
         if ($hasLib) { $nonTest = @('--lib') + $nonTest }
         $depInfo = New-Object 'Collections.Generic.List[object]'
         $warnings = New-Object 'Collections.Generic.List[string]'
-        Invoke-GateClippy 'non-test targets, unwrap family forbidden' ($selection + $nonTest) '-F' $memberById $depInfo $warnings
-        Invoke-GateClippy 'all targets' ($selection + @('--all-targets')) '-D' $memberById $depInfo $warnings
+        $clippyMark = Get-ClippyMark $files
+        Invoke-GateClippy 'non-test targets, unwrap family forbidden' ($selection + $nonTest + @('--target-dir', $script:NonTestTarget)) '-F' $clippyMark $memberById $null $warnings
+        # The compiled sources are read from this pass: it compiles every target the first one does.
+        Invoke-GateClippy 'all targets' ($selection + @('--all-targets')) '-D' $clippyMark $memberById $depInfo $warnings
         if ($warnings.Count -gt 0) { Stop-Gate @(Select-Distinct $warnings) "$($warnings.Count) clippy warning(s) left by -D warnings (listed above); the clippy configuration must be clean" }
         $compiled = Test-CompiledSources $depInfo ([string]$metadata.workspace_root) $model $files
         $problems = @($compiled.Errors) + @($compiled.ReadErrors)
@@ -3321,24 +3434,9 @@ try {
     if ($selection.Count -eq 0) {
         Write-Host '[gate] Tests: no crate selected'
     } else {
-        if ($Mode -eq 'full') {
-            [void](Invoke-GateCargo @('build', '--workspace', '--bins', '--all-features', '--locked'))
-            Invoke-DefaultFeatureBuild $model
-        } else {
-            $bins = @()
-            foreach ($crate in $selected) {
-                $entry = $policy.testBins.map.PSObject.Properties[$crate]
-                if ($null -ne $entry) { $bins += @($entry.Value) }
-            }
-            $bins = @(Select-Distinct ([string[]]$bins))
-            if ($bins.Count -gt 0) {
-                # Bins and examples: a test may run another package's example (hbs_view_bench runs
-                # the example approval_session of hbs_cli as its engine).
-                $binArgs = @('build')
-                foreach ($bin in $bins) { $binArgs += @('-p', $bin) }
-                [void](Invoke-GateCargo ($binArgs + @('--bins', '--examples', '--all-features', '--locked')))
-            }
-        }
+        # The default-feature build comes first: the executables it leaves are not the tests'.
+        if ($Mode -eq 'full') { Invoke-DefaultFeatureBuild $model }
+        Invoke-TestBuild $model $policy $selection @($selectedMembers | ForEach-Object { $_.Name }) ($Mode -eq 'full')
         [void](Invoke-GateCargo (@('test') + $selection + @('--all-features', '--locked')))
     }
 
