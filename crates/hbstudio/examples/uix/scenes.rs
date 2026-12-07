@@ -24,6 +24,9 @@ pub enum Scene {
     RunSettings,
     Debug,
     Results,
+    /// The open record walk of the rails record with its line in the source (package UXR-W3K,
+    /// ACC-7.51: the owner sees the source follow and the mark).
+    ResultsWalk,
     Bench,
     Wizard,
     Monitor,
@@ -36,7 +39,7 @@ pub enum Scene {
     Palette,
 }
 impl Scene {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Welcome,
         Self::Menu,
         Self::ViewMenu,
@@ -53,6 +56,7 @@ impl Scene {
         Self::RunSettings,
         Self::Debug,
         Self::Results,
+        Self::ResultsWalk,
         Self::Bench,
         Self::Wizard,
         Self::Monitor,
@@ -82,6 +86,7 @@ impl Scene {
             Self::RunSettings => "uc06-run-settings",
             Self::Debug => "uc07-debug",
             Self::Results => "uc08-results",
+            Self::ResultsWalk => "uc08-results-walk",
             Self::Bench => "uc09-bench",
             Self::Wizard => "uc09-setup",
             Self::Monitor => "uc10-monitor",
@@ -242,7 +247,7 @@ impl Scene {
                 w,
                 cx,
             ),
-            Self::Results => panel(hbstudio::PANEL_RESULTS, w, cx),
+            Self::Results | Self::ResultsWalk => panel(hbstudio::PANEL_RESULTS, w, cx),
             Self::Bench => panel("hbstudio.panel.bench", w, cx),
             Self::Wizard => command(hbstudio::COMMAND_BENCH_SETUP, w, cx),
             Self::Conversation | Self::Review => {
@@ -437,6 +442,22 @@ impl Scene {
                             && !row.evidence.is_empty()
                     })
             }
+            Self::ResultsWalk => {
+                // The walk stands at a line of `tests/rails.hbt` the source shows with the mark
+                // and `기록 · {n}줄`, the tab active (package UXR-W3K).
+                let results = app.results_view()?;
+                let frame = results.read(cx).frame();
+                let tab = app.shell()?.read(cx).active_tab()?;
+                let (line, words) = app.source_view(&tab)?.read(cx).plan_position();
+                let record = app.models().settings().read(cx).snapshot().language();
+                let record = record.label("Record · ", "기록 · ");
+                (panel(hbstudio::PANEL_RESULTS)
+                    && frame.walking
+                    && line.is_some()
+                    && words.is_some_and(|w| w.starts_with(record)))
+                .then_some(())?;
+                true
+            }
             Self::Bench => {
                 panel("hbstudio.panel.bench")
                     && app
@@ -498,7 +519,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn capture_matrix_has_100_default_and_76_zoomed_files() {
+    fn capture_matrix_has_104_default_and_76_zoomed_files() {
         let mut defaults = BTreeSet::new();
         let mut zoomed = BTreeSet::new();
         for scene in Scene::ALL {
@@ -517,11 +538,12 @@ mod tests {
                 }
             }
         }
-        // 25 scenes by default and 18 scenes at +4 in two languages and two themes, and the
+        // 26 scenes by default and 18 scenes at +4 in two languages and two themes, and the
         // source and bench scenes at -2 in two languages of One Dark. The monitor's open header
         // menu is a scene of its own (J96 10): before, its captures were written beside the
-        // matrix and left out of its count and the gallery.
-        assert_eq!((defaults.len(), zoomed.len()), (100, 18 * 4 + 2 * 2));
+        // matrix and left out of its count and the gallery. The record walk's scene (package
+        // UXR-W3K) has no zoom of its own.
+        assert_eq!((defaults.len(), zoomed.len()), (104, 18 * 4 + 2 * 2));
         assert!(defaults.is_disjoint(&zoomed));
         for file in [
             "uc04-csv-refused-en-dark-zoom+4",

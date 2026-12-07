@@ -128,6 +128,29 @@ pub struct ResultsFrame {
     pub marked: Arc<[Arc<Path>]>,
     /// The line that counts the marked records and their size; `None` without marks.
     pub marks: Option<SharedString>,
+    /// The record walk is open (contract change UXR-C4, package UXR-W3K, `ux.md` 7.2): the debug
+    /// keys walk it wherever the focus is, until it closes.
+    pub walking: bool,
+}
+/// Where the open record walk stands, for the host that shows its line in the source (package
+/// UXR-W3K, `ux.md` 7.2 「따라온다」): [`ResultsView::walk_target`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WalkTarget {
+    /// The number of the walk's moves so far: a target of another number is of another place,
+    /// and the words the host gives back for it ([`ResultsView::set_walk_link`]) name it.
+    pub moves: u64,
+    /// The record's line of the place: its file, the bytes the run read and the line's number;
+    /// why the line cannot be compared with a document (`쓸 수 없음`'s reason); `None` at a place
+    /// that is no line of a file (the record's start or end).
+    pub line: Option<Result<WalkLine, LocalizedText>>,
+}
+/// A line of a record as the run read it: the file's path, the file's bytes the record holds
+/// and the 1-based line number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WalkLine {
+    pub path: Arc<Path>,
+    pub recorded: Arc<hbs_text::TextDocument>,
+    pub line: u32,
 }
 /// Why the view could not do something. The reason of `Unavailable` is in both languages
 /// (review I9): the view keeps the value and words it in the window's language of the moment.

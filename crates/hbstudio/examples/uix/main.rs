@@ -76,6 +76,7 @@ impl Capture {
             Scene::CsvTable => "csv-demo",
             Scene::Problems => "problems-demo",
             Scene::Results => "results/bench-demo",
+            Scene::ResultsWalk => "results-walk/bench-demo",
             _ => "bench-demo",
         });
         if !project.join("tests/boot.hbt").is_file()
@@ -311,6 +312,38 @@ impl Capture {
             results
                 .update(cx, |view, cx| view.select_history_record(&folder, cx))
                 .map_err(|e| format!("Selecting the rails history row: {e:?}"))?;
+        }
+        if self.scene == Scene::ResultsWalk {
+            // The rails record, then two Step In of its walk (package UXR-W3K): the walk opens
+            // and its line follows in the source.
+            let folder = project.join(".hbstudio/runs").join(scenes::RESULTS_FOLDER);
+            // The row is chosen once the history shows it: asked again until it does.
+            let results = wait_for("the rails history row chosen", cx, |cx| {
+                main.update(cx, |_, w, cx| w.draw(cx).clear(cx)).ok()?;
+                let view = app.read(cx).results_view()?;
+                view.update(cx, |view, cx| view.select_history_record(&folder, cx))
+                    .ok()
+                    .map(|_| view)
+            })
+            .await?;
+            for step in 0..2 {
+                wait_for("the rails record's rows", cx, |cx| {
+                    main.update(cx, |_, w, cx| w.draw(cx).clear(cx)).ok()?;
+                    let view = app.read(cx).results_view()?;
+                    let view = view.read(cx);
+                    (view.frame().shown.is_some()
+                        && view
+                            .action_reason(hbs_view_results::RecordAction::StepIn)
+                            .is_none())
+                    .then_some(())
+                })
+                .await?;
+                results
+                    .update(cx, |view, cx| {
+                        view.perform(hbs_view_results::RecordAction::StepIn, cx)
+                    })
+                    .map_err(|e| format!("Step In {step} of the record walk: {e:?}"))?;
+            }
         }
         let window = wait_for(self.scene.name(), cx, |cx| {
             main.update(cx, |_, w, cx| w.draw(cx).clear(cx)).ok()?;

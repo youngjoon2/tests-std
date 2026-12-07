@@ -27,6 +27,7 @@ mod slot_g;
 mod started_by;
 mod suite_g;
 mod uxr_run2;
+mod uxr_w3k;
 use navigation::Probe;
 use std::{cell::RefCell, fs, path::Path, rc::Rc, sync::Arc};
 

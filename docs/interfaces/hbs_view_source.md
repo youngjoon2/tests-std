@@ -863,7 +863,7 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 
 - 장식을 지을 때(배경) 분석의 개요에서 깊이 0의 `test` 항목마다 지금 글의 행과 그 테스트의 `TestKey`를 모으고(`Decorated::runs`), 장식을 준 같은 세대에 위젯의 `DocumentEditor::set_run_marks`로 행을 준다. 위젯은 글에서 표지를 찾지 않는다. `.hbt`가 아닌 문서에는 표지가 없다.
 - 표지를 누르면(위젯의 `RunMarkerPressed`, 왼쪽 단추) 그 테스트의 `RunMarkerAction { test, action: MarkerAction::Run }`을 낸다. 오른쪽 단추는 그 줄의 처음에 메뉴 `실행`·`디버그`·`결과로 가기`를 연다(편집기의 문맥 메뉴 틀, `MenuPurpose::Context`). 보기는 아무것도 시작하지 않는다: 조립이 직행 시작으로 돈다.
-- 꺼진 이유는 조립이 `set_marker_judge(MarkerJudge)`로 준 판단이다(`MarkerJudgment { start, results }`, 두 언어). 직행 시작의 이유로 실행·디버그가, `기록 없음`으로 결과로 가기가 꺼진다. 꺼진 항목은 골라도 사건이 없다.
+- 꺼진 이유는 조립이 준 판단이다(`MarkerJudgment { start, results }`, 두 언어). 뒤에 바뀜(꾸러미 UXR-W3K, 끝의 절): 판단은 조립이 `set_marker_judgments(MarkerJudgments)`로 주는 값이다(전에는 `set_marker_judge(MarkerJudge)`의 클로저). 직행 시작의 이유로 실행·디버그가, `기록 없음`으로 결과로 가기가 꺼진다. 꺼진 항목은 골라도 사건이 없다.
 - 표면: `marker_rows(cx)`, `marker_test(row)`, `marker_menu_labels(test, cx)`, `choose_marker_item(test, index, cx)`, `press_marker(row, menu, cx)`.
 - 표지의 툴팁(동작의 이름과 꺼진 이유)은 꾸러미 UXR-RUN2가 위젯의 gutter에 자리를 만들어 그린다(아래 그 절).
 
@@ -874,7 +874,7 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
   - 좁으면 팩 이름과 층의 글이 먼저 줄고(앞 글자와 말줄임표, 전체는 툴팁), 팩의 설치 상태와 아이콘은 온전하다. 묶음은 그 최소 너비 아래로 줄지 않는다(셸의 칸도 같다): 그보다 좁으면 상태 표시줄이 가로로 넘긴다.
   - 계획 재생의 자리는 `ux.md` 1절의 넷에 없는 다섯째다. 도구 줄에 남기면 「경로, 보기 고르기, 실행만」을 어기므로 문서 묶음으로 옮겼다(보고의 「계약과 다른 점」).
   - 띠(`frame().strip()`)와 그 항목의 차례·글은 바뀌지 않았다.
-- **표지의 툴팁.** 뷰를 만들 때 위젯에 `set_run_mark_tooltip`으로 `marker_tooltip(row, cx)`를 준다: 표지가 있는 줄에서 `실행` / `Run`, 직행 시작이 꺼졌으면 `실행 · 쓸 수 없음({이유})` / `Run · Unavailable ({reason})`(조립의 판단 `MarkerJudge`의 이유). 위젯은 포인터가 표지에 올 때 한 번 묻고 그 자리에 툴팁을 둔다(`hbs_ui.md`의 「꾸러미 UXR-RUN2」).
+- **표지의 툴팁.** 뷰를 만들 때 위젯에 `set_run_mark_tooltip`으로 `marker_tooltip(row, cx)`를 준다: 표지가 있는 줄에서 `실행` / `Run`, 직행 시작이 꺼졌으면 `실행 · 쓸 수 없음({이유})` / `Run · Unavailable ({reason})`(조립의 판단의 이유. UXR-W3K부터 값 `MarkerJudgments`). 위젯은 포인터가 표지에 올 때 한 번 묻고 그 자리에 툴팁을 둔다(`hbs_ui.md`의 「꾸러미 UXR-RUN2」).
 - 시험: `tests/part2/strip.rs`의 세 시험(위 「도구 줄의 자리」), `tests/part2/fx_ui1b.rs`의 `the_breakpoints_note_is_a_label_in_the_windows_language`(시험의 창이 뷰 아래에 문서 묶음을 그린다), 조립의 `uxr_run::run2::the_toolbars_facts_stand_in_the_status_bars_document_group`, `fx_ui1b::chrome`의 두 시험.
 
 ## 꾸러미 UXR-NAV: 자리로 가기와 찾기의 규칙 (계약 변경 UXR-C2, `ux.md` 4.9)
@@ -893,4 +893,23 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 ## 꾸러미 UXR-FIN: 선언된 이름에서 고르기, 표지 툴팁의 새로 고침
 
 - **빠른 수정 `선언된 이름에서 고르기…` / `Choose from declared names…`**(`CHOOSE_DECLARED`, `ux.md` 4.9 「빠른 수정」). `FixState::ChooseDeclared(range)`인 지적은 수정을 보이고(`offers_fix`), 빠른 수정의 메뉴는 이 항목 하나다. 고르면 글이 그 분석의 판일 때 사건 `ChooseDeclaredName { revision, range }`를 낸다(낡았으면 수정의 낡음 알림). 호스트가 후보를 사람에게 보이고, 고른 이름으로 `replace_declared_name(revision, range, name, window, cx)`를 부른다: 글이 그 판이면 그 바이트만 이름으로 바꾸는 편집 하나(되돌리기 한 걸음), 아니면 낡음 알림이고 아무것도 고치지 않는다.
-- **`refresh_marker_tooltip(cx)`.** 실행 표지의 열린 툴팁의 글을 다시 묻는다(검토 UXR-RUN2 F2). 호스트가 표지의 판단이 읽는 것(실행 패널, 작업공간의 고름)이 바뀔 때 부른다.
+- **`refresh_marker_tooltip(cx)`.** 실행 표지의 열린 툴팁의 글을 다시 묻는다(검토 UXR-RUN2 F2). 호스트가 표지의 판단이 읽는 것(실행 패널, 작업공간의 고름)이 바뀔 때 부른다. 뒤에 바뀜(꾸러미 UXR-W3K): 없어졌다. 판단이 바뀐 값으로 오면 `set_marker_judgments`가 열린 툴팁을 다시 묻는다.
+
+## 꾸러미 UXR-W3K: 표지의 판단은 값이다, 기록 걷기의 자리 (UXR-FIN2의 요청 3, 계약 변경 UXR-C4)
+
+- **표지의 판단(재진입 패닉).** 앞의 `MarkerJudge`(조립의 클로저 `Fn(&TestKey, &App) -> MarkerJudgment`)와 `set_marker_judge`, `refresh_marker_tooltip`은 없다. 툴팁의 글과 메뉴의 항목을 물을 때 그 클로저가 실행 패널, 작업공간 문맥, 탐색의 표지, 프로젝트를 읽었고, 그 모델이 고쳐지는 동안 물으면 재진입 패닉이 난다. 또 `refresh_marker_tooltip`은 원문 뷰를 고치는 중에 위젯을 고쳤고 위젯은 툴팁의 글을 그 원문 뷰에서 읽었다(포인터가 표지 위에 있으면 패닉).
+- **값.**
+
+```rust
+pub struct MarkerJudgments {
+    pub start: Option<[SharedString; 2]>,      // 문서의 어느 테스트든 직행 시작이 꺼진 까닭(영어, 한국어)
+    pub no_record: [SharedString; 2],          // 기록이 없는 테스트의 `결과로 가기`가 꺼진 낱말(`기록 없음`)
+    pub recorded: Arc<HashSet<TestKey>>,       // 탐색의 표지가 기록을 지닌 테스트
+}
+impl MarkerJudgments { pub fn of(&self, test: &TestKey) -> MarkerJudgment; }
+impl SourceView { pub fn set_marker_judgments(&mut self, judgments: MarkerJudgments, cx: &mut Context<Self>); }
+```
+
+- 조립이 그 판단이 읽는 것이 바뀔 때마다, 그리고 원문 뷰를 만들 때 그리기 밖에서 준다(`hbstudio.md`의 「꾸러미 UXR-W3K」). 같은 값이면 아무것도 바뀌지 않는다. 다른 값이면 열린 표지 툴팁의 글을 이 갱신이 끝난 뒤에(`App::defer`) 다시 묻는다(위젯이 이 뷰에서 글을 읽기 때문이다). 판단이 아직 없으면 지금처럼 모든 항목을 청할 수 있고 조립이 시작 전에 다시 판단한다.
+- **기록 걷기의 자리.** `set_plan_position(line, words)`는 계획 재생의 자리와 열린 기록 걷기의 자리를 같은 칸에 받는다(`ux.md` 7.2: 계획 재생의 `계획 · {n}줄`과 같은 자리이고 둘이 함께 서지 않는다). 걷기의 글은 `기록 · {n}줄`, 옮겨진 줄이면 `기록 · {n}줄 · 옮겨짐`이고 gutter는 실행 중 위치와 같은 표식을 그 줄에 그린다. 상태 표시줄의 문서 묶음이 그 글을 보인다. 뷰의 표면은 바뀌지 않았다: 무엇을 주는지는 조립이 정한다.
+- 시험: 조립의 `tests/uxr_w3k`(실행 패널과 작업공간 문맥이 고쳐지는 동안 표지의 툴팁을 묻고, DUT 프로필을 고르면 다음 판단을 말한다. 걷기의 걸음마다 `plan_position`이 `기록 · {n}줄`이다).

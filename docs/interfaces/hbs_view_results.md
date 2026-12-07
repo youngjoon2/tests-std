@@ -284,3 +284,29 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 
 - 실행의 끝이나 답을 받지 못한 `operator` 줄이 끊은 줄(`미평가(정지)`, `미평가(안전 상태로)`, `미평가(포트 상실)`, `미평가(운영자 없음)` 같은 것)의 행도 뜻풀이 줄을 보인다: `미평가: {용어집 3장 「미평가(끝의 낱말)」의 뜻}`(`hbs_runs::verdict_meaning_in`). 앞의 실패를 말하지 않는다. 이 판이 모르는 이유에는 지금처럼 뜻이 없다.
 - 시험: `tests/results/uxr_run2.rs`의 `a_line_an_end_cut_says_the_meaning_of_the_end_word`(두 언어, 툴팁의 마지막 줄). 시험 없던 갈래(계약 정리 UXR-C3의 6): `tests/results/fx_res.rs`의 `a_history_rows_menu_deletion_asks_the_confirmation`(이력 행 메뉴의 「삭제」가 단추와 같은 확인 하나를 묻고, 답 전에는 지우지 않으며, `취소`는 남김).
+
+## 꾸러미 UXR-W3K: 열고 닫는 기록 걷기 (계약 변경 UXR-C4, ADR 0072의 묶음 K, `ux.md` 7.2 「기록 걷기」)
+
+- **열림.** 보기가 걷기를 지니고 그것이 열려 있는지를 안다(`walk_open()`, `ResultsFrame::walking`). 이 보기의 걷기 조작(걷기 띠의 단추, 그 팔레트 명령, 포커스가 이 보기에 있을 때 조립이 넘기는 디버그 키: 모두 `walk_record`)이 걷기를 열고, `여기서 기록 걷기`가 연다. 다른 기록을 보이면(고르기, 결과로 가기의 다른 기록, 삭제로 닫힘: `replace_record`) 닫힌다. `close_walk(cx)`는 호스트가 닫는 길이다(`Shift+F5`, 실행의 시작, 계획 재생 열기). 닫아도 자리는 그대로이고 다시 걷기 조작을 하면 그 자리에서 열린다.
+- **행이 따라온다.** 열린 걷기의 걸음마다(그리고 `여기서 기록 걷기`로 열 때) 그 자리의 줄의 기록 행이 골라지고 보이게 스크롤된다(접힌 부모를 편다). 그 줄의 첫 결과 행, 없으면 그 줄의 첫 원인 행, 없으면 그 사건을 판정으로 지닌 결과 행이다. 그 줄에 행이 없으면(판정하지 않은 줄) 고름은 그대로다. 실패만 보기에서 숨은 행은 골라지지 않는다.
+- **호스트에게 주는 자리.**
+
+```rust
+pub struct WalkTarget { pub moves: u64, pub line: Option<Result<WalkLine, LocalizedText>> }
+pub struct WalkLine { pub path: Arc<Path>, pub recorded: Arc<TextDocument>, pub line: u32 }
+impl ResultsView {
+    pub fn walk_open(&self) -> bool;
+    pub fn close_walk(&mut self, cx: &mut Context<Self>);
+    pub fn walk_target(&self) -> Option<WalkTarget>;                       // 닫혔거나 걸음을 찾는 중이면 None
+    pub fn set_walk_link(&mut self, moves: u64, words: Option<LocalizedText>, cx: &mut Context<Self>);
+    pub fn walk_from_reason(&self) -> Option<UiPhrase>;
+    pub fn walk_from_selected(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError>;
+    pub fn row_menu_labels(&self) -> Vec<(SharedString, Option<SharedString>)>;
+    pub fn row_menu_chosen(&mut self, index: usize, cx: &mut Context<Self>);
+}
+```
+
+- `moves`는 걷기가 움직이고 열리고 닫힌 수다. `line`은 그 자리의 기록 줄(파일, 실행이 읽은 바이트, 1부터의 줄 번호)이고, 기록이 그 파일을 정하지 못하면 `쓸 수 없음(이유)`(`기록의 원본 경로 없음`, `기록의 원본 바이트 없음`: [원본 줄]과 같은 판단), 파일의 줄이 아닌 자리(기록의 처음과 끝)면 `None`이다. 줄을 지어내지 않는다.
+- `set_walk_link`는 호스트가 지금 문서에서 그 줄을 찾은 결과의 낱말이다: `옮겨짐`, `사라짐`, 견줄 수 없으면 그 이유. `같음`이면 `None`이다. 위치 줄 끝에 ` · {낱말}`로 붙는다(`ux.md` 7.2: `사라짐`이면 원문은 움직이지 않고 걷기의 위치 줄이 그 낱말을 말한다). 다른 `moves`의 낱말은 버린다. 걸음마다 지난 낱말은 지워진다. 낱말은 두 언어의 짝이라 화면 언어가 바뀌면 따라 바뀐다.
+- **판정 행에서 연다.** `여기서 기록 걷기` / `Walk the record from here`(용어집 9장)는 고른 행의 줄의 자리에서 걷기를 연다: 그 행의 줄의 첫 자리(`RecordedWalk::index_at_step`), 없으면 그 판정 사건의 자리(`index_of_event`). 실패한 행이든 통과한 행이든 같다. 결과 행과 원인 행이 열 수 있다. 꺼진 까닭은 `고른 기록 없음`, `고른 기록 위치 없음`, `기록 위치를 찾는 중`, `고른 행 없음` / `no row selected`, `기록 걷기가 이 행의 줄에 서지 않음` / `the record walk does not stand at this row's line`(실행하지 않은 테스트의 행 같은 것)이다. 기록 행의 문맥 메뉴(트리의 `allow_menu`, `Shift+F10`과 오른쪽 단추)의 항목이 그 하나이고 꺼졌으면 `쓸 수 없음(이유)`가 붙는다. 팔레트의 `결과: 여기서 기록 걷기`는 조립이 등록한다(`hbstudio.md`의 「꾸러미 UXR-W3K」). 포커스는 부르는 쪽의 것이다.
+- 시험: `tests/results/uxr_w3k.rs`(걷기 조작이 열고 걸음마다 행이 골라지며, 프로젝트 밖 기록의 자리는 경로의 이유이고, 낱말은 그 자리에서만 말하고, 닫아도 자리가 남고, 행의 메뉴가 그 줄에서 열고, 다른 기록이 닫는다). 원문이 따라오는 것은 조립의 `tests/uxr_w3k`.

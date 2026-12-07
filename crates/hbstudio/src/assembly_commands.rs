@@ -164,6 +164,8 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(super::work::OWN_COMMANDS)
         // Package UXR-FIN2: the tab switcher and the close of the other tabs of the shell.
         .chain(super::work::TAB_COMMANDS)
+        // Package UXR-W3K: the record walk from a row of the results.
+        .chain(super::walk::COMMANDS)
         .chain(brk::COMMANDS_BRK)
         .chain(super::menu::added_commands())
         .chain(super::keys::KEYMAP_COMMANDS)
@@ -245,6 +247,9 @@ impl Assembly {
         }
         if id == super::rerun_failed::RERUN_FAILED {
             self.rerun_failed(cx);
+            return;
+        }
+        if self.walk_command(id, cx) {
             return;
         }
         if self.stage5_command(id, context, window, cx) {

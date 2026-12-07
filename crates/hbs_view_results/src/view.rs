@@ -46,6 +46,14 @@ pub struct ResultsView {
     base: Option<Items>,
     cursor: Option<hbs_runs::debug::RecordedWalk>,
     moving: bool,
+    /// The record walk is open (contract change UXR-C4, package UXR-W3K): a walk move of this
+    /// view or `여기서 기록 걷기` opens it, the host or another record closes it.
+    walk_open: bool,
+    /// The number of the walk's moves and of its openings and closings ([`crate::WalkTarget`]).
+    walk_moves: u64,
+    /// What the host said of the walk's line in the document now, for the place of that number
+    /// of moves: `옮겨짐`, `사라짐` or why it could not compare (`ux.md` 7.2 「따라온다」).
+    walk_link: Option<(u64, LocalizedText)>,
     removal: Option<(gpui::SharedString, hbs_runs::SelectedRemoval)>,
     /// The confirmation of the marked records' deletion (FX-RES): its prompt and its records.
     removals: Option<(gpui::SharedString, Vec<hbs_runs::SelectedRemoval>)>,
@@ -166,12 +174,15 @@ pub fn create_results(
             list
         });
         let rows = cx.new(|cx| {
-            Tree::new(
+            let mut tree = Tree::new(
                 lang.label("No record selected", "고른 기록 없음"),
                 appearance.clone(),
                 tab_index + 1,
                 cx,
-            )
+            );
+            // A record row's context menu: `여기서 기록 걷기` (package UXR-W3K, `ux.md` 7.2).
+            tree.allow_menu(cx);
+            tree
         });
         let export_menu = cx.new(|cx| {
             let entries = [
@@ -246,6 +257,19 @@ pub fn create_results(
                 },
             ),
             cx.subscribe_in(&rows, window, ResultsView::row_event),
+            cx.subscribe_in(
+                &rows,
+                window,
+                |v: &mut ResultsView, _, _: &TreeMenuRequested, window, cx| {
+                    v.open_row_menu(window, cx)
+                },
+            ),
+            cx.subscribe(
+                &rows,
+                |v: &mut ResultsView, _, chosen: &TreeMenuChosen, cx| {
+                    v.row_menu_chosen(chosen.index, cx)
+                },
+            ),
             cx.subscribe_in(&services.runs, window, ResultsView::run_event),
             cx.subscribe_in(&services.documents, window, ResultsView::document_event),
             cx.subscribe(&services.navigator, ResultsView::line_event),
@@ -285,6 +309,9 @@ pub fn create_results(
             base: None,
             cursor: None,
             moving: false,
+            walk_open: false,
+            walk_moves: 0,
+            walk_link: None,
             removal: None,
             removals: None,
             selecting_removal: false,
@@ -319,6 +346,7 @@ pub fn create_results(
                 failures_only: false,
                 marked: Arc::from([]),
                 marks: None,
+                walking: false,
             },
             painted: Rc::default(),
             history_split,
@@ -453,6 +481,14 @@ impl ResultsView {
         let Some(target) = target else {
             return;
         };
+        self.select_item(target, cx);
+        cx.notify();
+    }
+
+    /// Selects the record row of the item `target` and brings it into view, its parents
+    /// unfolded; `false` when the tree does not show it (only the failures are shown and it is
+    /// none).
+    pub(super) fn select_item(&mut self, target: usize, cx: &mut Context<Self>) -> bool {
         let id = self.rows_data.id_of(target);
         if self.rows_data.position(&id).is_none() {
             let mut items = (*self.rows_data).clone();
@@ -466,14 +502,14 @@ impl ResultsView {
             self.rows
                 .update(cx, |tree, cx| tree.set_source(self.rows_data.clone(), cx));
         }
-        if self
+        let selected = self
             .rows
             .update(cx, |tree, cx| tree.select(&id, cx))
-            .is_ok()
-        {
+            .is_ok();
+        if selected {
             self.row_selected = Some(target);
         }
-        cx.notify();
+        selected
     }
 
     pub fn history_tooltip(&self, index: usize) -> Option<gpui::SharedString> {
@@ -556,6 +592,10 @@ impl ResultsView {
     }
     fn replace_record(&mut self, record: Option<Arc<RunResults>>, cx: &mut Context<Self>) {
         self.moving = false;
+        // Another record, or none: its walk is closed (`ux.md` 7.2).
+        self.walk_open = false;
+        self.walk_moves += 1;
+        self.walk_link = None;
         self.removal = None;
         self.removals = None;
         self.selecting_removal = false;

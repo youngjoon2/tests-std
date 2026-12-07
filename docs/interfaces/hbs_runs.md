@@ -413,3 +413,10 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
 
 - `verdict_meaning_in(lang, Verdict::NotEvaluated(이유))`는 이유가 실행의 끝(`NotRunReason::of_cut_line`이 아는 것)이거나 답을 받지 못한 `operator`(`NoOperator`, `OperatorTimeout`)면 용어집 3장의 행 「미평가(끝의 낱말)」의 뜻이다(코드 표시 없이. 영어는 그 짝). 앞의 실패·오류는 지금처럼 「미평가(이유)」의 뜻이고, 모르는 이유는 `None`이다.
 - 시험: `tests/results/words.rs`의 `the_meanings_of_the_verdict_words_are_the_glossarys_in_both_languages`(끊긴 줄 일곱이 용어집의 그 행과 같음).
+
+## 꾸러미 UXR-W3K: 기록 걷기의 자리 찾기 (계약 변경 UXR-C4, `ux.md` 7.2 「판정 행에서 연다」)
+
+- `RecordedWalk::index_of_event(number) -> Option<usize>`: 기록 사건 `number`의 자리의 번호(`points()` 가운데). 자리는 기록의 차례이고 번호가 오르므로 이분 탐색이다. 걷기가 서지 않는 사건(정지, `not_run`, 끝 상태 같은 것)과 이 기록에 없는 번호는 `None`이다.
+- `RecordedWalk::index_at_step(step) -> Option<usize>`: 줄 `step`의 경계가 아닌 첫 자리. 반복을 포함한 `StepRef` 전체로 견준다. 테스트의 줄에서는 그 들어감(`ScopeStart`)이고 같은 줄의 나감(경계)이 아니다. 그 줄의 자리가 없으면 `None`이다.
+- 결과 보기의 `여기서 기록 걷기`가 행의 줄로 먼저, 그 판정 사건의 번호로 다음에 찾는다(`hbs_view_results.md`의 「꾸러미 UXR-W3K」). 둘 다 기록을 읽을 뿐이고 이웃한 자리로 답하지 않는다.
+- 시험: `tests/results/uxr_w3k.rs`(손 기록 `MIXED_RECORD`: 판정 사건 5의 자리를 번호와 줄로, 테스트 줄은 들어감, 정지 사건과 없는 줄은 `None`).

@@ -91,11 +91,9 @@ pub struct RowTarget {
 
 /// Why the row's direct start cannot start now, given by the assembly with both languages
 /// (`ux.md` 7 「직행 시작」: the row's buttons and menu items are off with the reason every entry
-/// of the direct start gives). `None` while it can.
+/// of the direct start gives). `None` while it can. A value the assembly judged outside any
+/// drawing ([`crate::ExplorerView::set_start_reason`], package UXR-W3K).
 pub type StartReason = Option<[SharedString; 2]>;
-
-/// The assembly's judgment of the rows' direct start ([`crate::ExplorerView::set_start_judge`]).
-pub type StartJudge = std::rc::Rc<dyn Fn(&gpui::App) -> StartReason>;
 
 pub(crate) fn pick(lang: UiLanguage, words: &[SharedString; 2]) -> SharedString {
     words[usize::from(lang == UiLanguage::Korean)].clone()

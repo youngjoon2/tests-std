@@ -79,7 +79,7 @@ use KeyPolicy::{ConfirmationFollows as Confirm, Free, NoKey};
 /// palette rows show when it has none of its own. The policy is the contract's word for the
 /// command, never read from its name. A command registered without a row here, or a row whose
 /// command is not registered, is a defect the tests catch.
-pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 133] = [
+pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 134] = [
     // Confirmation follows: the command opens a person's window first.
     ("shell.run.start", Confirm, None),
     ("hbstudio.run.bench_setup", Confirm, None),
@@ -157,6 +157,8 @@ pub const COMMAND_KEY_POLICIES: [(&str, KeyPolicy, Option<&str>); 133] = [
     ("hbstudio.results.failures_only", Free, None),
     ("hbstudio.results.previous_failure", Free, None),
     ("hbstudio.results.next_failure", Free, None),
+    // Package UXR-W3K (`hbs_keymap.md` 12.6): the record walk from a row only reads the record.
+    (super::walk::WALK_FROM_HERE, Free, None),
     // Free: files, documents, the project.
     ("hbstudio.project.open_folder", Free, None),
     ("hbstudio.project.rescan", Free, None),

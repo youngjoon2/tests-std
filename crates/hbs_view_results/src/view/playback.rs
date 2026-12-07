@@ -4,6 +4,7 @@ use crate::RecordAction;
 use hbs_runs::debug::{DebugCommand, RecordedLimit, RecordedPosition, RecordedWalk};
 use hbs_schema::{ScopeSeg, StepRef};
 use hbs_text::{LineLink, compare_lines};
+use hbs_ui::UiPhrase;
 use hbs_workspace::{Breakpoints, DocumentSnapshot};
 use std::collections::HashSet;
 
@@ -145,6 +146,12 @@ impl ResultsView {
     pub(super) fn update_position(&mut self) {
         let lang = self.language;
         let record = self.record.as_deref();
+        self.frame.walking = self.walk_open;
+        let link = self
+            .walk_link
+            .as_ref()
+            .filter(|(moves, _)| *moves == self.walk_moves)
+            .map(|(_, words)| words.text(crate::model_language(lang)).to_owned());
         self.frame.position = self
             .cursor
             .as_ref()
@@ -205,6 +212,11 @@ impl ResultsView {
             if let Some(line) = record.and_then(|r| r.let_line(p.number)) {
                 label.push_str(&format!(" · {}", words::binding(lang, line)));
             }
+            // The open walk's line in the document now, as the host found it (package UXR-W3K,
+            // `ux.md` 7.2): `옮겨짐`, `사라짐`, or why it could not be compared.
+            if let Some(link) = &link {
+                label.push_str(&format!(" · {link}"));
+            }
             Some(label.into())
         });
     }
@@ -246,6 +258,13 @@ impl ResultsView {
             .collect::<Vec<_>>();
         let aliases = self.aliases.clone();
         let g = self.generation;
+        // A walk move of this view opens the walk (contract change UXR-C4, `ux.md` 7.2): the
+        // debug keys then walk it wherever the focus goes.
+        if !self.walk_open {
+            self.walk_open = true;
+            self.walk_moves += 1;
+            self.update_position();
+        }
         let task = cx.background_spawn(async move {
             let moved = match step {
                 Walk::Advance(cmd) => {
@@ -287,8 +306,8 @@ impl ResultsView {
                 match next {
                     Ok(cursor) => {
                         this.cursor = Some(cursor);
-                        this.update_position();
                         this.message = None;
+                        this.walk_moved(cx);
                     }
                     Err(e) => this.notice_said(e, cx),
                 }
@@ -299,19 +318,12 @@ impl ResultsView {
         cx.notify();
         Ok(())
     }
-    pub fn follow_position(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
+    /// The file and the bytes the run read for the line `step` of the record shown.
+    fn recorded_file(
+        &self,
+        step: &StepRef,
+    ) -> Result<(Arc<Path>, Arc<hbs_text::TextDocument>), ResultsViewError> {
         let reason = ResultsViewError::unavailable;
-        let step = self
-            .frame
-            .position
-            .as_ref()
-            .and_then(|p| p.step.as_ref())
-            .ok_or_else(|| {
-                reason(
-                    "no source line at the selected record position",
-                    "고른 기록 위치에 원본 줄 없음",
-                )
-            })?;
         let record = self
             .record
             .as_ref()
@@ -336,6 +348,21 @@ impl ResultsView {
                     "기록의 원본 바이트 없음",
                 )
             })?;
+        Ok((path, bytes))
+    }
+    pub fn follow_position(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
+        let step = self
+            .frame
+            .position
+            .as_ref()
+            .and_then(|p| p.step.as_ref())
+            .ok_or_else(|| {
+                ResultsViewError::unavailable(
+                    "no source line at the selected record position",
+                    "고른 기록 위치에 원본 줄 없음",
+                )
+            })?;
+        let (path, bytes) = self.recorded_file(step)?;
         let number = self.services.navigator.update(cx, |nav, cx| {
             nav.request_line(path.clone(), bytes, step.line, cx)
         });
@@ -381,5 +408,174 @@ impl ResultsView {
     pub(super) fn position_line(&self) -> Option<gpui::SharedString> {
         self.frame.position.as_ref()?;
         self.frame.position_words.clone()
+    }
+}
+
+/// The selected record row has no row to walk from (package UXR-W3K).
+const NO_ROW: UiPhrase = UiPhrase::new("no row selected", "고른 행 없음");
+/// The selected row is no line the record walk stands at: an unrun test, a row of the
+/// record's head (package UXR-W3K).
+const NO_WALK_POINT: UiPhrase = UiPhrase::new(
+    "the record walk does not stand at this row's line",
+    "기록 걷기가 이 행의 줄에 서지 않음",
+);
+
+impl ResultsView {
+    /// Whether the record walk is open (contract change UXR-C4, `ux.md` 7.2): while it is, the
+    /// host gives this view the debug keys wherever the focus is.
+    pub fn walk_open(&self) -> bool {
+        self.walk_open
+    }
+    /// Closes the record walk (`ux.md` 7.2: `Shift+F5` with no run in progress, the start of a
+    /// run, the opening of a plan replay). Where it stood stays the record's position: a walk
+    /// move of this view opens it again from there. Nothing when it is closed.
+    pub fn close_walk(&mut self, cx: &mut Context<Self>) {
+        if !self.walk_open {
+            return;
+        }
+        self.walk_open = false;
+        self.walk_moves += 1;
+        self.walk_link = None;
+        self.update_position();
+        cx.notify();
+    }
+    /// Where the open walk stands, for the host that shows its line in the source; `None` while
+    /// the walk is closed or a move is being worked out.
+    pub fn walk_target(&self) -> Option<crate::WalkTarget> {
+        if !self.walk_open || self.moving {
+            return None;
+        }
+        let step = self.frame.position.as_ref().and_then(|p| p.step.as_ref());
+        let line = step.map(|step| {
+            self.recorded_file(step)
+                .map(|(path, recorded)| crate::WalkLine {
+                    path,
+                    recorded,
+                    line: step.line,
+                })
+                .map_err(|error| crate::said(|lang| error.text_in(lang)))
+        });
+        Some(crate::WalkTarget {
+            moves: self.walk_moves,
+            line,
+        })
+    }
+    /// What the host found of the walk's line in the document now, for the place of `moves`
+    /// ([`crate::WalkTarget::moves`]): the word `옮겨짐` or `사라짐`, or why it could not compare;
+    /// `None` for a line that is the same. The position line says it (`ux.md` 7.2). Words for
+    /// another place are dropped.
+    pub fn set_walk_link(
+        &mut self,
+        moves: u64,
+        words: Option<LocalizedText>,
+        cx: &mut Context<Self>,
+    ) {
+        if moves != self.walk_moves {
+            return;
+        }
+        let link = words.map(|words| (moves, words));
+        if self.walk_link != link {
+            self.walk_link = link;
+            self.update_position();
+            cx.notify();
+        }
+    }
+    /// Why `여기서 기록 걷기` cannot open the walk at the selected row now, in both languages;
+    /// `None` while it can (`ux.md` 7.2 「판정 행에서 연다」).
+    pub fn walk_from_reason(&self) -> Option<UiPhrase> {
+        if self.record.is_none() {
+            return Some(super::actions::NO_RECORD);
+        }
+        if self.cursor.is_none() {
+            return Some(super::actions::NO_POSITION);
+        }
+        if self.moving {
+            return Some(super::actions::MOVING);
+        }
+        match self.row_selected {
+            None => Some(NO_ROW),
+            Some(item) => self.walk_point_of(item).err(),
+        }
+    }
+    /// `여기서 기록 걷기` / `Walk the record from here` (contract change UXR-C4, `ux.md` 7.2): opens
+    /// the record walk at the line of the selected row, a failed verdict row or a passed one
+    /// alike, as the first move of a walk. The row stays selected; the focus is the caller's.
+    pub fn walk_from_selected(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
+        if let Some(reason) = self.walk_from_reason() {
+            return Err(ResultsViewError::Unavailable(crate::said(|lang| {
+                reason.text(lang).to_owned()
+            })));
+        }
+        let index = self
+            .row_selected
+            .ok_or(NO_ROW)
+            .and_then(|item| self.walk_point_of(item))
+            .map_err(|reason| {
+                ResultsViewError::Unavailable(crate::said(|lang| reason.text(lang).to_owned()))
+            })?;
+        if let Some(cursor) = self.cursor.as_mut() {
+            cursor.select(index);
+        }
+        self.walk_open = true;
+        self.message = None;
+        self.walk_moved(cx);
+        Ok(())
+    }
+    /// The walk's point at the line of the record row of item `item`: the first point at its
+    /// line, else the point of its verdict event.
+    fn walk_point_of(&self, item: usize) -> Result<usize, UiPhrase> {
+        let walk = self.cursor.as_ref().ok_or(super::actions::NO_POSITION)?;
+        let shown = self.frame.shown.as_ref().ok_or(super::actions::SEARCHING)?;
+        let item = self.rows_data.items.get(item).ok_or(NO_ROW)?;
+        let (step, events): (&StepRef, Vec<u64>) = match (item.result, item.cause) {
+            (Some(i), _) => {
+                let row = shown.rows.get(i).ok_or(NO_WALK_POINT)?;
+                (&row.step, row.evidence.iter().map(|e| e.number).collect())
+            }
+            (None, Some(i)) => (&shown.causes.get(i).ok_or(NO_WALK_POINT)?.step, Vec::new()),
+            (None, None) => return Err(NO_WALK_POINT),
+        };
+        walk.index_at_step(step)
+            .or_else(|| events.into_iter().find_map(|n| walk.index_of_event(n)))
+            .ok_or(NO_WALK_POINT)
+    }
+    /// The open walk moved (or opened at a row): the record's row of its line is selected and
+    /// brought into view (`ux.md` 7.2 「따라온다」), the words of the line the host found before
+    /// are dropped, and the position line is said again.
+    fn walk_moved(&mut self, cx: &mut Context<Self>) {
+        self.walk_moves += 1;
+        self.walk_link = None;
+        self.update_position();
+        if self.walk_open
+            && let Some(target) = self.walk_row()
+        {
+            self.select_item(target, cx);
+        }
+        cx.notify();
+    }
+    /// The item of the record row of the walk's place: the first result row of its line, else
+    /// the first cause row of its line, else the result row whose verdict is its event. `None`
+    /// when no row is of it (a line that judged nothing).
+    fn walk_row(&self) -> Option<usize> {
+        let point = self.cursor.as_ref()?.current()?;
+        let shown = self.frame.shown.as_ref()?;
+        let items = &self.rows_data.items;
+        let step = point.step.as_ref()?;
+        let of_result = |test: &dyn Fn(&crate::ResultRowRecord) -> bool| {
+            items.iter().position(|item| {
+                item.result
+                    .and_then(|i| shown.rows.get(i))
+                    .is_some_and(test)
+            })
+        };
+        of_result(&|row| row.step == *step)
+            .or_else(|| {
+                items.iter().position(|item| {
+                    item.cause
+                        .and_then(|i| shown.causes.get(i))
+                        .is_some_and(|row| row.step == *step)
+                })
+            })
+            .or_else(|| of_result(&|row| row.evidence.iter().any(|e| e.number == point.number)))
     }
 }

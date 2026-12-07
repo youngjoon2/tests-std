@@ -243,11 +243,15 @@ impl Assembly {
                 path,
                 error,
             } => self.open_failed(*request, path, error, cx),
-            DocumentEvent::Changed { id, .. } => self.mark_dirty(*id, cx),
+            DocumentEvent::Changed { id, .. } => {
+                self.mark_dirty(*id, cx);
+                self.walk_document_changed(*id, cx);
+            }
             DocumentEvent::Reloaded { id } => {
                 // Read again: the disk's mark is gone (package UXR-WORK).
                 self.forget_disk_mark(*id, cx);
-                self.mark_dirty(*id, cx)
+                self.mark_dirty(*id, cx);
+                self.walk_document_changed(*id, cx);
             }
             DocumentEvent::Saved { id, .. } => {
                 self.forget_disk_mark(*id, cx);
@@ -298,6 +302,9 @@ impl Assembly {
             self.match_recorded_line(line, id, cx);
             return;
         }
+        if self.walk_opened(request, id, cx) {
+            return;
+        }
         let opening = self.opens.remove(&request).unwrap_or(Opening {
             target: NavTarget::Start,
             purpose: Purpose::Navigate,
@@ -342,6 +349,9 @@ impl Assembly {
                 Err(super::nav_line::open_failed(path, error)),
                 cx,
             );
+            return;
+        }
+        if self.walk_open_failed(request, path, error, cx) {
             return;
         }
         let opening = self.opens.remove(&request);
@@ -771,25 +781,6 @@ impl Assembly {
                         },
                     ),
                 ];
-                let judge = self.marker_judge(id);
-                view.update(cx, |view, _| view.set_marker_judge(judge));
-                // The run markers' judgment reads the run panel's start judgment and the
-                // workspace's choices: when either changes, an open marker tooltip is asked again
-                // (review UXR-RUN2 F2, package UXR-FIN).
-                let refresh = |view: &Entity<hbs_view_source::SourceView>| {
-                    let view = view.downgrade();
-                    move |_: &mut Self, cx: &mut Context<Self>| {
-                        let _ = view.update(cx, |view, cx| view.refresh_marker_tooltip(cx));
-                    }
-                };
-                let on_context = refresh(&view);
-                subscriptions.push(cx.observe(&self.models.context, move |this, _, cx| {
-                    on_context(this, cx)
-                }));
-                if let Some(panel) = self.run_panel() {
-                    let on_panel = refresh(&view);
-                    subscriptions.push(cx.observe(&panel, move |this, _, cx| on_panel(this, cx)));
-                }
                 subscriptions.extend(form_events);
                 if let Some(view) = &steps {
                     subscriptions.push(cx.subscribe(
@@ -833,6 +824,9 @@ impl Assembly {
                     },
                 );
                 self.mark_draft(id, cx);
+                // The run markers' judgment, a value given now and each time something it
+                // reads changes (package UXR-W3K).
+                self.give_row_judgments(cx);
                 revealed.map_err(ShowFailed::View)
             }
             Some(Err(error)) => {
