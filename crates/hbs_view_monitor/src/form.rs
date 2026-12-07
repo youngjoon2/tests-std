@@ -237,7 +237,6 @@ pub(super) struct Controls {
     /// The effect class of the member the form would send, and its words (FR-UXB-18). `None`:
     /// the form names no declared member of the role's type.
     effect: Option<(names::Effect, SharedString)>,
-    last: Option<SharedString>,
     direct: Option<direct::Direct>,
     focus: [FocusHandle; 5],
     /// The monitor shows a simulation run's values and no bench is connected (FX-SIMMON).
@@ -287,7 +286,6 @@ impl Controls {
                 .into()),
             summary: None,
             effect: None,
-            last: None,
             direct: None,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab + 2 + i as isize, cx)),
             simulation: false,
@@ -480,6 +478,7 @@ fn draft(
         kind: Known::Known(f.kind),
         member,
         args: vec![],
+        values: None,
     };
     bench
         .manual_available(&req)
@@ -722,30 +721,13 @@ impl MonitorPanel {
             f.parameter_key = None;
             f.params.clear();
         }
-        f.last = b.last_manual.as_ref().map(|r| {
-            hbs_ui::ui_format!(
-                lang,
-                "Manual record · {} · Event {} · {}{}",
-                "수동 기록 · {} · 사건 {} · {}{}",
-                r.directory,
-                r.number,
-                match &r.outcome {
-                    Known::Known(v) => hbs_ui::debug_display::manual_outcome_in(lang, v.as_str()),
-                    Known::Unrecognized(raw) => format!(
-                        "{} {raw}",
-                        hbs_schema::language::StatusWord::ValueUnknownToThisVersion
-                            .label_with(lang.labels())
-                    ),
-                },
-                r.detail
-                    .as_ref()
-                    .map_or_else(String::new, |d| match &d.text {
-                        Some(t) => format!(" · {} · {t}", d.kind),
-                        None => format!(" · {}", d.kind),
-                    })
-            )
-            .into()
-        });
+        // The results of the connection's manual operations (UXR-C4). A simulation run's values
+        // are another session's: the results of a connection that is gone do not stand with them.
+        let manual_rows = if f.simulation {
+            Vec::new()
+        } else {
+            crate::results::rows(lang, &b.manual_results, &self.levels)
+        };
         // The pickers' names (FR-UXB-18): the roles the current connection observed, and the
         // members of the type it gives the role, with their effect classes.
         let obs = b.current_observation();
@@ -787,6 +769,7 @@ impl MonitorPanel {
                 )
             }));
         }
+        self.set_manual_rows(manual_rows, cx);
         cx.notify();
     }
     /// Entry for the shell's monitor header menu. The simulation reason is shared with Send.
@@ -958,8 +941,7 @@ impl MonitorPanel {
                     .text_size(gpui::px(style.metrics.secondary_size()))
                     .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                     .child(hbs_ui::painted_text(t))
-            }))
-            .children(f.last.clone());
+            }));
         if let Some(d) = &f.direct {
             body = body.child(d.element(&self.look, &f.focus[4], cx));
         }

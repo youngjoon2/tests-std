@@ -172,6 +172,7 @@ fn exercise(scenario: &str) {
                     kind: Known::Known(c::ManualKind::Invoke),
                     member: "start".into(),
                     args: vec![],
+                    values: None,
                 };
                 let denied = client.refused(c::Method::Manual, &request);
                 assert_eq!(
@@ -220,6 +221,7 @@ fn exercise(scenario: &str) {
                     kind: Known::Known(c::ManualKind::Read),
                     member: "speed".into(),
                     args: Vec::new(),
+                    values: None,
                 },
             );
             let waited = client.received(peer.take().unwrap(), 11);

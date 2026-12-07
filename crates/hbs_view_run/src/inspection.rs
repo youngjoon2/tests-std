@@ -713,7 +713,7 @@ fn observer_text(
 pub(super) fn monitor_of<'s>(
     run: &RunView,
     station: &'s StationSnapshot,
-) -> Option<&'s MonitorSnapshot> {
+) -> Option<&'s Arc<MonitorSnapshot>> {
     let of = match &run.request.target {
         RunTarget::Simulated => MonitorOf::Run {
             generation: run.generation,
@@ -722,7 +722,7 @@ pub(super) fn monitor_of<'s>(
         },
         RunTarget::Bench { session } => MonitorOf::Bench(*session),
     };
-    station.monitor_of(&of).map(Arc::as_ref)
+    station.monitor_of(&of)
 }
 
 fn reading_lines(
@@ -735,9 +735,7 @@ fn reading_lines(
 ) -> Vec<[SharedString; 5]> {
     let head = lang.label("Role reading", "역할 읽기");
     let monitor = monitor_of(run, station);
-    let readings = monitor
-        .map(MonitorSnapshot::last_readings)
-        .unwrap_or_default();
+    let readings = monitor.map(|m| m.last_readings()).unwrap_or_default();
     if readings.is_empty() {
         push(
             out,

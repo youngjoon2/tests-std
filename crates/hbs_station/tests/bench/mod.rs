@@ -190,6 +190,7 @@ fn a_manual_request_needs_a_current_position_and_a_lost_answer_never_changes_mea
         kind: Known::Known(ManualKind::Invoke),
         member: "set".into(),
         args: vec![],
+        values: None,
     };
     assert!(send(BenchRequest::Manual(Box::new(req.clone())), cx).is_err());
     req.kind = Known::Known(ManualKind::Read);
@@ -221,13 +222,18 @@ fn a_manual_request_needs_a_current_position_and_a_lost_answer_never_changes_mea
     let Some(BenchCall::Manual(actual, lost)) = port.next_call() else {
         panic!("manual read")
     };
-    assert_eq!(actual, req);
+    // UXR-C4: a read goes asking for the values it reads.
+    let sent = ManualRequest {
+        values: Some(true),
+        ..req.clone()
+    };
+    assert_eq!(actual, sent);
     drop(lost);
     cx.run_until_parked();
     let snapshot = station.read_with(cx, |s, _| s.snapshot());
     assert!(
         snapshot.bench.stale
-            && snapshot.bench.last_manual.is_none()
+            && snapshot.bench.manual_results.kept.is_empty()
             && snapshot.bench.monitor.batches.is_empty()
     );
     assert_eq!(
@@ -235,6 +241,182 @@ fn a_manual_request_needs_a_current_position_and_a_lost_answer_never_changes_mea
         Known::Known(BenchPhase::Disarmed)
     );
     assert!(port.next_call().is_none());
+}
+/// UXR-C4 (ACC-7.46): the station keeps each manual result with the request it answers, in the
+/// order the answers came. A read asks for its values and keeps those its answer held; a verb asks
+/// for none; a refused read and a `done` read whose answer held none keep none. The seventeenth
+/// answer drops the first and counts it; a lost answer adds nothing. Another connection of the
+/// same engine, and another engine session, begin empty lists, and an answer of the connection
+/// before stays out of the new one's. The slips: one last result, a result dropped unseen, the
+/// values of the read before kept for one without, the list of another connection shown, the
+/// verb asking.
+#[gpui::test]
+fn the_manual_results_of_a_connection_are_kept_in_their_order(cx: &mut TestAppContext) {
+    use hbs_engine_client::{ClockName, Nanos};
+    use hbs_schema::{Origin, Source, TimeInterval};
+    use hbs_station::monitor::{
+        MANUAL_RESULTS_KEPT, ManualAt, ManualCompletion, ManualKind, ManualRequest, ManualResult,
+        ManualTarget, MonitorReading,
+    };
+    let port = BenchBarrier::default();
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| attach_bench(s, 3, port.clone(), cx));
+    let connect = |session: u64, port: &BenchBarrier, cx: &mut TestAppContext| {
+        station
+            .update(cx, |s, cx| {
+                s.request_bench(BenchRequest::Connect(files()), cx)
+            })
+            .unwrap();
+        let Some(BenchCall::Connect(_, reply)) = port.next_call() else {
+            panic!("connect")
+        };
+        let mut observed = observation(session, BenchPhase::Armed);
+        observed.revision = Some(2);
+        reply.send(Ok(observed)).unwrap();
+        cx.run_until_parked();
+    };
+    let request = |kind: ManualKind, member: &str| ManualRequest {
+        session: 7,
+        revision: 2,
+        at: ManualAt::Idle {
+            output_parent: "example/runs".into(),
+        },
+        target: ManualTarget::Role("main".into()),
+        kind: Known::Known(kind),
+        member: member.into(),
+        args: vec![],
+        values: None,
+    };
+    let reading = MonitorReading {
+        role: "main".into(),
+        reading: "speed".into(),
+        field: "speed".into(),
+        value: Some(hbs_station::EvidenceValue::Integer(12)),
+        origin: Known::Known(Origin::Measured),
+        source: Known::Known(Source::Bench),
+        clock: Known::Known(ClockName::Engine),
+        interval: Some(TimeInterval {
+            earliest: Some(Nanos(1)),
+            latest: Nanos(2),
+        }),
+    };
+    let answer = |number: u64, outcome: ManualCompletion, readings| ManualResult {
+        session: 7,
+        directory: "example/runs/one".into(),
+        number,
+        outcome: Known::Known(outcome),
+        detail: None,
+        readings,
+    };
+    let call = |kind: ManualKind, member: &str, cx: &mut TestAppContext| {
+        station
+            .update(cx, |s, cx| {
+                s.request_bench(BenchRequest::Manual(Box::new(request(kind, member))), cx)
+            })
+            .unwrap();
+        let Some(BenchCall::Manual(sent, reply)) = port.next_call() else {
+            panic!("manual")
+        };
+        assert_eq!(
+            sent.values,
+            (kind == ManualKind::Read).then_some(true),
+            "{member}"
+        );
+        reply
+    };
+    let results = |cx: &mut TestAppContext| {
+        station.read_with(cx, |s, _| s.snapshot().bench.manual_results.clone())
+    };
+    connect(7, &port, cx);
+    for (kind, member, reply) in [
+        (
+            ManualKind::Read,
+            "speed",
+            answer(1, ManualCompletion::Done, Some(vec![reading.clone()])),
+        ),
+        (
+            ManualKind::Read,
+            "speed",
+            answer(2, ManualCompletion::DeviceRejected, None),
+        ),
+        (
+            ManualKind::Invoke,
+            "stop",
+            answer(3, ManualCompletion::Done, None),
+        ),
+        (
+            ManualKind::Read,
+            "speed",
+            answer(4, ManualCompletion::Done, None),
+        ),
+    ] {
+        call(kind, member, cx).send(Ok(reply)).unwrap();
+        cx.run_until_parked();
+    }
+    let kept: Vec<_> = results(cx)
+        .kept
+        .iter()
+        .map(|e| {
+            (
+                e.request.member.clone(),
+                e.result.number,
+                e.result.readings.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            ("speed".to_owned(), 1, Some(vec![reading.clone()])),
+            ("speed".to_owned(), 2, None),
+            ("stop".to_owned(), 3, None),
+            ("speed".to_owned(), 4, None),
+        ]
+    );
+    let seventeenth = MANUAL_RESULTS_KEPT as u64 + 1;
+    assert_eq!(seventeenth, 17);
+    for number in 5..=seventeenth {
+        assert_eq!(results(cx).dropped, 0, "{number}");
+        call(ManualKind::Read, "speed", cx)
+            .send(Ok(answer(number, ManualCompletion::Done, None)))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    let full = results(cx);
+    assert_eq!((full.kept.len(), full.dropped), (16, 1));
+    assert_eq!(
+        full.kept
+            .iter()
+            .map(|e| e.result.number)
+            .collect::<Vec<_>>(),
+        (2..=17).collect::<Vec<_>>()
+    );
+    // An answer of the connection before comes after another connection of the same engine.
+    let late = call(ManualKind::Read, "speed", cx);
+    station.update(cx, |s, cx| {
+        let mut state = (*s.snapshot()).clone();
+        state.bench.pending = None;
+        state.bench.connection = None;
+        hbs_station::fixtures::publish(s, state, cx);
+    });
+    connect(8, &port, cx);
+    assert_eq!(*results(cx), Default::default());
+    late.send(Ok(answer(
+        18,
+        ManualCompletion::Done,
+        Some(vec![reading.clone()]),
+    )))
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(*results(cx), Default::default());
+    // Another engine session.
+    station.update(cx, |s, cx| {
+        let mut state = (*s.snapshot()).clone();
+        state.bench.manual_results = full;
+        hbs_station::fixtures::publish(s, state, cx);
+        attach_bench(s, 4, BenchBarrier::default(), cx);
+    });
+    assert_eq!(*results(cx), Default::default());
 }
 #[gpui::test]
 fn a_close_from_previous_wiring_cannot_confirm_the_same_channel_on_its_replacement(

@@ -154,3 +154,15 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 
 - 간격과 높이는 키트의 이름 붙은 단계이고(`hbs_ui.md`의 「꾸러미 UXR-VIS」), 크레이트의 단위 시험 `dimension_literals`가 리터럴이 없음을 본다. 남은 치수는 이름 붙은 상수(폭, 목록·대화상자 높이, 표지의 모양)이고 그 시험의 예외 목록에 이유와 함께 있다.
 - 수동 조작 줄은 표의 글 열(시작선 더하기 칸의 Tight)에서 시작한다.
+
+## 꾸러미 UXR-W3L: 수동 결과의 목록 (계약 변경 UXR-C4, `ux.md` 7.2 「수동 결과」, ADR 0072의 묶음 L)
+
+- **자리.** 수동 줄(과 열린 수동 세션 한계의 폼) 아래의 가상 목록이다(`MonitorPanel::manual_list`). 행은 많아야 여섯 줄과 패널 높이의 30 %까지 보이고 나머지는 키트의 세로 막대로 넘긴다. 결과가 없으면 자리가 없다. 앞의 마지막 수동 기록 한 줄을 바꾼다.
+- **행**(`ManualRow`, `manual_rows()`). 새 결과가 위다. 열은 측정 표의 열과 같다.
+  - 결과의 줄: 요청(`읽기 · main.output`, `동사 · main.set · voltage 12 V`), 값 자리의 결과 낱말(`manual_outcome_in`)과 세부, 마지막 칸의 `사건 {n}`. 기록 폴더는 툴팁에 있다.
+  - 읽은 필드의 줄: 값, 출처, 원천(드라이버의 검증 수준), 시계와 구간이다. 측정 표의 행과 같은 함수가 짓는다(`series::reading_parts`, `clock_interval`). 값은 답의 `readings`뿐이다: 값이 없는 답에는 이 줄이 없다.
+  - `done`인 읽기의 답에 `readings`가 없으면 `알 수 없음(엔진이 읽은 값을 알리지 않음)` / `Unknown (the engine reported no values read)`, 필드가 없는 읽기면 `읽은 필드 없음` / `No fields read` 한 줄이다.
+  - 밀려난 결과가 있으면 마지막 줄이 `앞의 수동 결과 {n}건 · 기록에 있음` / `{n} earlier manual results · in the record`(1이면 단수)다.
+- 행의 툴팁과 Ctrl+C는 그 행의 온 글이다. 행이 바뀌면 고른 행이 풀린다.
+- **세션.** station의 지금 연결의 목록만 그린다. 시뮬레이션 실행의 값을 보이고 연결이 없으면 그리지 않는다.
+- 시험: `tests/results/mod.rs`의 `a_result_shows_its_request_outcome_event_and_only_the_values_it_read`, `the_results_past_the_bound_are_counted_in_one_line`, `the_panel_draws_the_results_of_the_connection_it_has`.

@@ -635,6 +635,9 @@ impl Live<'_> {
         if let Some(batch) = self.monitor.record(body, now, self.observing)? {
             self.env.mail.monitor(batch);
         }
+        if let Some(active) = &mut self.manual {
+            active.recorded(body);
+        }
         if let EventBody::Manual(m) = body
             && !matches!(m.outcome, hbs_record::ManualOutcome::Requested)
         {
@@ -650,7 +653,7 @@ impl Live<'_> {
                     "수동 결과의 기록 없음"
                 ))
             })?;
-            active.result = Some(super::manual::result(m, &active.directory, number)?);
+            active.complete(m, number)?;
         }
         if observation::record(&mut self.report, body) {
             self.publish()?;

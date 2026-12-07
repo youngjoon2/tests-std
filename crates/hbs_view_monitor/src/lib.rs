@@ -1,5 +1,6 @@
 //! Live observations and explicit manual requests for the selected generation.
 mod form;
+mod results;
 mod series;
 pub use form::{ManualFormFrame, MonitorPick, SIMULATION_SESSION, ScopeRequest, guard_effect};
 use gpui::{
@@ -12,6 +13,7 @@ use hbs_station::{
     monitor::{MonitorSession, MonitorSnapshot, RunMonitor, ShownMonitor},
 };
 use hbs_ui::{UiAppearance, debug_display::StripChart, list::VirtualList};
+pub use results::ManualRow;
 pub use series::Row;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -121,6 +123,10 @@ pub struct MonitorPanel {
     /// kit's vertical bar (BB3-UI F1, `ux.md` 4).
     details_scroll: gpui::ScrollHandle,
     details_bar: hbs_ui::scrollbar::Scrollbar,
+    /// The manual results of the bench connection (UXR-C4) and the list that draws them under
+    /// the manual line.
+    manual_rows: Rc<RefCell<Arc<[ManualRow]>>>,
+    manual_list: Entity<VirtualList>,
 }
 impl MonitorPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
@@ -189,6 +195,8 @@ impl MonitorPanel {
             list.set_scrollbar(true, cx);
             list
         });
+        let manual_rows = Rc::new(RefCell::new(Arc::<[ManualRow]>::default()));
+        let manual_list = manual_results_list(manual_rows.clone(), &look, tab + MANUAL_TAB, cx);
         cx.subscribe(&list, |_, _, _: &hbs_ui::list::ListSelection, cx| {
             cx.notify()
         })
@@ -240,7 +248,30 @@ impl MonitorPanel {
                 details_scroll.clone(),
             ),
             details_scroll,
+            manual_rows,
+            manual_list,
         }
+    }
+    /// The rows of the bench connection's manual results, as drawn under the manual line
+    /// (UXR-C4): the newest result first.
+    pub fn manual_rows(&self) -> Arc<[ManualRow]> {
+        self.manual_rows.borrow().clone()
+    }
+    /// The list that draws them.
+    pub fn manual_list(&self) -> Entity<VirtualList> {
+        self.manual_list.clone()
+    }
+    /// Other rows are other results or other words of them: no row stays chosen across them.
+    pub(crate) fn set_manual_rows(&mut self, rows: Vec<ManualRow>, cx: &mut Context<Self>) {
+        if **self.manual_rows.borrow() == *rows {
+            return;
+        }
+        let count = rows.len();
+        *self.manual_rows.borrow_mut() = rows.into();
+        self.manual_list.update(cx, |list, cx| {
+            list.clear_selection(cx);
+            list.set_count(count, cx);
+        });
     }
     /// What the composition knows of the simulation run it last started (FX-SIMMON): the
     /// monitor of that run draws strips from its plan's role types and names its state in its
@@ -387,11 +418,7 @@ impl MonitorPanel {
                     (None, None) => true,
                     _ => false,
                 }
-                && match (&old.last_manual, &bench.last_manual) {
-                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                    (None, None) => true,
-                    _ => false,
-                }
+                && Arc::ptr_eq(&old.manual_results, &bench.manual_results)
         });
         let shown = state.monitor();
         // Kept facts go once the monitor shows another run monitor than theirs.
@@ -689,7 +716,98 @@ impl Render for MonitorPanel {
                 }),
             )
             .children(self.controls(cx))
+            .children(self.manual_results(style))
     }
+}
+impl MonitorPanel {
+    /// The manual results under the manual line: at most [`MANUAL_ROWS_SHOWN`] rows and 30 % of
+    /// the panel high, more scroll with the kit's bar.
+    fn manual_results(&self, style: hbs_ui::UiStyle) -> Option<gpui::Div> {
+        let count = self.manual_rows.borrow().len();
+        (count != 0).then(|| {
+            div()
+                .debug_selector(|| "manual-results".into())
+                .flex_shrink_0()
+                .w_full()
+                .h(gpui::px(
+                    style.metrics.row_height() * count.min(MANUAL_ROWS_SHOWN) as f32,
+                ))
+                .max_h(gpui::relative(0.3))
+                .child(self.manual_list.clone())
+        })
+    }
+}
+
+/// The rows of the manual results drawn before they scroll. A code constant, not a setting.
+const MANUAL_ROWS_SHOWN: usize = 6;
+
+/// The manual results' place in the panel's Tab order, after the manual form's fields.
+const MANUAL_TAB: isize = 40;
+
+/// The list of the manual results: the readings table's columns without a strip, a row's whole
+/// words in its tooltip and on Ctrl+C.
+fn manual_results_list(
+    rows: Rc<RefCell<Arc<[ManualRow]>>>,
+    look: &Entity<UiAppearance>,
+    tab: isize,
+    cx: &mut Context<MonitorPanel>,
+) -> Entity<VirtualList> {
+    let (drawn, copied, row_look) = (rows.clone(), rows, look.clone());
+    cx.new(|cx| {
+        let mut list = VirtualList::new(
+            0,
+            SharedString::default(),
+            look.clone(),
+            tab,
+            move |i, style, _, _| {
+                let mut row = div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant));
+                let guard = drawn.borrow();
+                let Some(r) = guard.get(i) else {
+                    return row.into_any_element();
+                };
+                let cell = |id: usize, text: SharedString| {
+                    hbs_ui::TruncatedLabel::new(("manual-result", id), text, row_look.clone())
+                        .with_tooltip(r.label.clone())
+                };
+                match &r.cells {
+                    Some(cells) => {
+                        for (j, text) in cells.iter().enumerate() {
+                            let label = cell(i * 6 + j, text.clone());
+                            row = row.child(
+                                div()
+                                    .min_w_0()
+                                    .px(gpui::px(style.metrics.space()))
+                                    .w(gpui::relative(MONITOR_WIDTHS[j]))
+                                    .child(if r.value && j == 1 {
+                                        label.code()
+                                    } else {
+                                        label
+                                    }),
+                            );
+                        }
+                    }
+                    None => {
+                        row = row.child(
+                            div()
+                                .min_w_0()
+                                .px(gpui::px(style.metrics.space()))
+                                .child(cell(i * 6, r.label.clone())),
+                        );
+                    }
+                }
+                row.into_any_element()
+            },
+            cx,
+        );
+        list.set_scrollbar(true, cx);
+        list.set_copy_text(move |i, _| copied.borrow().get(i).map(|r| r.label.clone()));
+        list
+    })
 }
 
 /// The level readings of a bench connection's roles and the verification the engine's

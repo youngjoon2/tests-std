@@ -86,6 +86,7 @@ fn blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed()
                 "addr".into(),
                 hbs_wire::device::value_to_wire(&hbs_schema::Value::Address(4096)).unwrap(),
             )],
+            values: None,
         },
     );
     client.journal_line(&journal, "read_memory 0x1000 0 1", |s| {

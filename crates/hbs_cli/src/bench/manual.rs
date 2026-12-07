@@ -9,8 +9,8 @@ use super::{
 use crate::CliError;
 use hbs_record::{
     ArmingHeader, BenchHeader, BenchRefusalKind, DutRef, EventBody, Header, InputKind, InputRef,
-    LineOutcome, ManualEvent, ManualMember, ManualOutcome, PackUnit, PathKind, RoleRef, RunFlag,
-    Tool,
+    LineOutcome, ManualEvent, ManualMember, ManualOutcome, PackUnit, PathKind, ReadCause, RoleRef,
+    RunFlag, Tool,
 };
 use hbs_rpc::Id;
 use hbs_run_store::RunStore;
@@ -90,6 +90,40 @@ pub(super) struct Active {
     pub directory: String,
     pub store: Option<RunStore>,
     pub result: Option<c::ManualResult>,
+    /// UXR-C4: the request asked for the values it reads.
+    pub values: bool,
+    /// The values of the `read` event this request recorded, as they go on the wire: filled
+    /// when the event is recorded, so the answer holds what the record holds.
+    pub readings: Vec<c::MonitorReading>,
+}
+impl Active {
+    /// Keeps what a `read` event of this request recorded (`cause=manual`, outside a step), when
+    /// the request asked for it.
+    pub fn recorded(&mut self, body: &EventBody) {
+        if let EventBody::Read(read) = body
+            && self.values
+            && read.cause == ReadCause::Manual
+            && read.step.is_none()
+        {
+            self.readings = read
+                .values
+                .iter()
+                .map(|field| {
+                    crate::monitor::observed(&read.role, &read.reading, field, Source::Bench)
+                })
+                .collect();
+        }
+    }
+    /// The answer of this request, from its end's event `number` of the record. The values it
+    /// read are on a completed read's answer alone; an answer of any other outcome has none.
+    pub fn complete(&mut self, event: &ManualEvent, number: u64) -> Result<(), CliError> {
+        let mut answer = result(event, &self.directory, number)?;
+        if self.values && answer.outcome == Known::Known(c::ManualCompletion::Done) {
+            answer.readings = Some(std::mem::take(&mut self.readings));
+        }
+        self.result = Some(answer);
+        Ok(())
+    }
 }
 struct Idle {
     store: RunStore,
@@ -278,6 +312,8 @@ impl Prepared {
             directory,
             store,
             result: None,
+            values: self.request.values == Some(true),
+            readings: Vec::new(),
         });
         Ok(())
     }
@@ -518,11 +554,7 @@ impl Live<'_> {
         Ok(())
     }
 }
-pub(super) fn result(
-    event: &ManualEvent,
-    directory: &str,
-    number: u64,
-) -> Result<c::ManualResult, CliError> {
+fn result(event: &ManualEvent, directory: &str, number: u64) -> Result<c::ManualResult, CliError> {
     use c::ManualCompletion as M;
     let (outcome, detail) = match &event.outcome {
         ManualOutcome::Requested => {
@@ -556,5 +588,6 @@ pub(super) fn result(
         number,
         outcome: Known::Known(outcome),
         detail,
+        readings: None,
     })
 }

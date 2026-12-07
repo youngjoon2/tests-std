@@ -421,6 +421,7 @@ pub use breakpoints::{
     BreakpointAction, BreakpointHome, BreakpointList, BreakpointListEvent, BreakpointListRow,
     BreakpointPrompt, LINE_TEXT_CHARS_MAX,
 };
+mod console;
 mod debug_controls;
 pub use debug_controls::DebugFrame;
 mod person;

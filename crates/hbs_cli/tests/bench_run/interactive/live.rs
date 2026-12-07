@@ -94,6 +94,7 @@ fn at_halt(
         kind: Known::Known(kind),
         member: member.into(),
         args: Vec::new(),
+        values: None,
     }
 }
 
@@ -164,6 +165,7 @@ fn a_bench_halts_inspection_follows_the_calls_at_it_and_holds_only_this_runs_rea
             kind: Known::Known(c::ManualKind::Read),
             member: "state".into(),
             args: Vec::new(),
+            values: None,
         },
     );
     assert_eq!(before.outcome, Known::Known(c::ManualCompletion::Done));

@@ -55,6 +55,9 @@ pub struct ManualRequest {
     pub kind: Known<ManualKind>,
     pub member: String,
     pub args: Vec<(String, ArgValue)>,
+    /// UXR-C4: `Some(true)` asks a read's answer for the values it read
+    /// ([`ManualResult::readings`]). A verb's request carries none.
+    pub values: Option<bool>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManualResult {
@@ -63,6 +66,10 @@ pub struct ManualResult {
     pub number: u64,
     pub outcome: Known<ManualCompletion>,
     pub detail: Option<hbs_schema::Detail>,
+    /// UXR-C4: what the read the request asked the values of read, each field as the record's
+    /// `read` event of this request holds it. Only on a `done` answer; `None` when the request
+    /// did not ask.
+    pub readings: Option<Vec<MonitorReading>>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorReading {

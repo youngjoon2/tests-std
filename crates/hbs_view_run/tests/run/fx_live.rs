@@ -442,7 +442,7 @@ fn what_a_halt_lacks_is_said_and_a_bench_value_names_its_driver(cx: &mut TestApp
 #[gpui::test]
 fn the_next_run_of_an_id_shows_none_of_the_ended_runs_values(cx: &mut TestAppContext) {
     let drawn = |v: &mut VisualTestContext, line: &str| {
-        let selector = hbs_ui::text_selector(&format!("가상 · 120 ns · {line}"));
+        let selector = hbs_ui::text_selector(line);
         v.debug_bounds(Box::leak(selector.into_boxed_str()))
             .is_some()
     };

@@ -275,3 +275,9 @@ impl ClientError { pub fn detail_with(&self, lang: Language, places: Places<'_>)
 - **옮김.** `start_debug`가 `DebugStart::values`를 바꾸지 않고 보내고, 디버그 관찰과 `ClientEvent::Inspection`의 `bindings`·`stopped_by`를 그대로 넘긴다. 다시 내보냄: `BindingEntry`, `BindingKind`, `BindingState`, `MissingWhy`, `StopCause`, `StoppedBy`, `StoppedVerdict`, `ValueKind`(이름과 판정 줄의 값은 `ManualArgument`의 꼴이다).
 - **거절(원문을 가진 프로토콜 끝).** 위 「계약 변경 UXR-C4」의 셋 그대로다: `values`를 청하지 않은 시작의 들여다보기에 `bindings`나 `stopped_by`가 있음, 청한 시작의 들여다보기에 `bindings`가 없음, `at-failure`가 아닌 멈춤의 들여다보기에 `stopped_by`가 있음(관찰은 코덱이, 같은 토큰의 다시 보낸 들여다보기는 이 크레이트가 그 멈춤의 상태로 본다: `State::halt_at_failure`). `at-failure`에 `stopped_by`가 없는 것은 받는다.
 - **시험.** `tests/live`: `values.transcript`의 재생(일지가 대본의 요청 줄과 같음, 이름과 까닭이 호출자에게 감), 거절 셋, 까닭 없는 실패를 받음.
+
+## 꾸러미 UXR-W3L · 수동 읽기의 값 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 L)
+
+- **옮김.** `manual`이 요청의 `values`를 바꾸지 않고 보내고 답의 `readings`를 그대로 넘긴다.
+- **거절.** `values`가 `true`가 아닌 요청의 답에 `readings`가 있으면 원문을 가진 프로토콜 끝이다(`ProtocolFault::Unexpected`). `done`이 아닌 답의 `readings`는 코덱이 거절한다(`ProtocolFault::Body`). 동사에 실은 `values`는 코덱이 쓰지 않으므로 보내지 않고 `ProtocolFault::Body`다(세션은 그대로다). 청한 `done`의 답에 `readings`가 없는 것은 받는다: 모델이 값 모름으로 둔다.
+- **시험.** `tests/bench`의 `a_manual_reads_values_come_only_to_the_request_that_asked`: 손 기준 `fixtures/s16/control/manual-values.transcript`의 두 읽기에 이 세션의 악수와 끝을 붙인 대본(일지가 대본의 요청 줄과 같음), 보내지 않은 동사, 청하지 않은 답의 값이 세션을 끝냄.

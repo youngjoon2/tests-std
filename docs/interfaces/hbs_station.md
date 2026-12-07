@@ -319,3 +319,24 @@ impl Station { pub fn request_permits(&mut self, request: PermitRequest, cx) -> 
 - **다시 내보냄.** `PermitAction`, `PermitOperation`, `PermitReport`, `PermitDevice`, `ListedPermit`, `PERMIT_UNKNOWN`, 그리고 거부의 몸을 가르려는 `ErrorObject`, `ErrorData`, `ControlErrorKind`.
 - **고정물.** `fixtures::BenchCall::ManagePermit(PermitAction, BenchAnswer<PermitReport>)`(`BenchBarrier`).
 - **시험.** `tests/bench/permits.rs`: `only_the_engines_answer_changes_the_list_and_a_revoke_disarms_nothing`(읽기 전 `None`, `list`와 `revoke`의 몸, 기다리는 동안 목록 그대로와 둘째 요청의 거부, 답의 목록과 `revoked`, 무장한 벤치의 관찰·연결·발급 목록이 그대로), `a_refusal_or_a_lost_answer_is_kept_and_nothing_is_sent_again`(세션 없음, 시각 없는 답, `permit_unknown` 거부가 목록을 비우지 않음, 잃은 거두기를 다시 보내지 않음, 다음 답이 실패를 지움).
+
+## 꾸러미 UXR-W3L · 수동 결과의 목록과 콘솔의 보관 (계약 변경 UXR-C4의 구현, ADR 0072의 묶음 L)
+
+위 「계약 변경 UXR-C4」의 「수동 결과의 목록」과 「콘솔의 보관」을 넣었다.
+
+```rust
+pub const MANUAL_RESULTS_KEPT: usize = 16;
+pub struct ManualEntry { pub request: ManualRequest, pub result: ManualResult }      // 보낸 요청과 그 답
+pub struct ManualResults { pub kept: VecDeque<Arc<ManualEntry>>, pub dropped: u64 }  // 답이 온 차례
+// BenchSnapshot::manual_results: Arc<ManualResults>   (앞의 last_manual을 바꿈)
+// MonitorSnapshot::console_evicted: u64
+pub struct ConsoleLine<'a> { pub sequence: u64, pub at: Nanos, pub clock: &'a Known<ClockName>, pub device: Option<&'a str>, pub text: &'a str }
+impl MonitorSnapshot { pub fn console_lines(&self) -> impl Iterator<Item = ConsoleLine<'_>> }
+```
+
+- **자리.** 수동 결과는 `MonitorSnapshot`이 아니라 앞의 `last_manual`의 자리인 `BenchSnapshot`에 있다: 수동 조작은 벤치 연결에만 있고, 배치마다 바뀌는 모니터 스냅샷과 따로 바뀐다. 뜻은 계약 그대로다.
+- **청하기.** `request_bench`가 수동 읽기마다 `values`를 `true`로 싣는다(부르는 쪽이 준 값과 상관없이). 동사에는 싣지 않는다.
+- **목록.** 지금 연결의 답만 더한다. 열일곱째가 첫째를 밀어내고 `dropped`를 센다. 답을 잃은 요청은 더하지 않는다(지금처럼 `error`와 `stale`이다). 새 연결의 답과 새 엔진 세션이 빈 목록을 연다. 연결이 닫힌 뒤에는 다음 연결까지 남는다(모니터의 값과 같다).
+- **콘솔.** 배치가 보관 한도 밖으로 밀려날 때 그 배치의 줄 수를 `console_evicted`에 더한다. `missing_batches`, `reported_loss`와 합치지 않는다.
+- **다시 내보냄.** `monitor::ValueKind`.
+- **시험.** `tests/bench`의 `the_manual_results_of_a_connection_are_kept_in_their_order`, `tests/bench/revisions.rs`의 `monitor_history_distinguishes_transport_gaps_reported_loss_and_its_own_eviction`(백스물아홉째 배치, 줄의 차례와 배치의 사실).

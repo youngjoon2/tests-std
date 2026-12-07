@@ -19,6 +19,7 @@ fn request(
         kind: Known::Known(kind),
         member: member.into(),
         args: vec![],
+        values: None,
     }
 }
 fn evidence(
@@ -111,6 +112,12 @@ fn evidence(
     assert!(e.halted_token.is_none());
     record
 }
+/// UXR-C4 (ACC-7.46): the second read asks for its values. Its answer holds what the record's
+/// `read` event of that request holds (12 rpm, its origin, clock and interval; the first read of
+/// the connection was 10 rpm) with the bench as the source; the read that did not ask and the
+/// verbs' answers hold none; and the hand transcript's verb that asks is refused as no body of the
+/// method, nothing sent. The slips: the values of another read or none, a zero, values on an
+/// answer that did not ask, the verb taken.
 #[test]
 fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() {
     if support::supervised(
@@ -122,7 +129,10 @@ fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() 
     // The peer answers every request in full: the call deadline (5 s, the product's) bounds each
     // exchange, not the demo pack's 200 ms (package LOAD-6).
     case.patient_driver();
-    let peer = case.peer("manual.bytes", &[(7, b"10\n"), (18, b"STOPPED\n")]);
+    let peer = case.peer(
+        "manual.bytes",
+        &[(7, b"10\n"), (7, b"12\n"), (18, b"STOPPED\n")],
+    );
     let files = inputs(&case, case.bench(peer.port()));
     let root = case.folder.join("manual-runs");
     fs::create_dir(&root).unwrap();
@@ -138,6 +148,75 @@ fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() 
     assert_eq!(observed.outcome, Known::Known(Completion::Done));
     let observed_record = evidence(&observed, "cooler", "speed", false);
     assert!(observed_record.events.iter().any(|r|matches!(&r.body,EventBody::Read(s) if s.cause==ReadCause::Manual && s.step.is_none() && s.role.as_str()=="cooler" && s.reading.as_str()=="speed" && s.t.is_some() && s.values.len()==1)));
+    assert_eq!(observed.readings, None);
+    let valued: c::ManualResult = client.ok(
+        c::Method::Manual,
+        &c::ManualRequest {
+            values: Some(true),
+            ..read.clone()
+        },
+    );
+    let valued_record = evidence(&valued, "cooler", "speed", false);
+    let recorded: Vec<_> = valued_record
+        .events
+        .iter()
+        .filter_map(|e| match &e.body {
+            EventBody::Read(read) => Some(read),
+            _ => None,
+        })
+        .collect();
+    let [recorded] = recorded[..] else {
+        panic!("not one read: {recorded:?}")
+    };
+    assert_eq!(recorded.cause, ReadCause::Manual);
+    let [field] = &recorded.values[..] else {
+        panic!("not one field: {recorded:?}")
+    };
+    let Some([reading]) = valued.readings.as_deref() else {
+        panic!("not one value read: {valued:?}")
+    };
+    assert!(
+        matches!(&reading.value, Some(c::EvidenceValue::Quantity { value, unit })
+            if value.to_string() == "12" && unit == "rpm"),
+        "{reading:?}"
+    );
+    assert!(
+        matches!(&field.value, hbs_record::LineValue::Known(hbs_schema::Value::Quantity(q))
+            if q.value.to_string() == "12"),
+        "{field:?}"
+    );
+    assert_eq!(
+        *reading,
+        c::MonitorReading {
+            role: "cooler".into(),
+            reading: "speed".into(),
+            field: field.field.as_str().into(),
+            value: reading.value.clone(),
+            origin: Known::Known(field.origin),
+            source: Known::Known(Source::Bench),
+            clock: Known::Known(field.clock),
+            interval: Some(field.t),
+        }
+    );
+    // A verb asks for no values: the hand request is no body of the method.
+    let hand = include_str!("../../../../../fixtures/s16/control/manual-values.transcript")
+        .lines()
+        .nth(5)
+        .and_then(|line| line.strip_prefix("> "))
+        .unwrap();
+    let hand = Message::parse(hand.as_bytes()).unwrap();
+    let verb = client.send_raw(c::Method::Manual, hand.field("params").unwrap().get());
+    let verb = client.response(verb);
+    let refused = c::ErrorObject::decode(verb.field("error").unwrap())
+        .unwrap()
+        .value;
+    assert_eq!(
+        (refused.data.kind, refused.data.detail.as_deref()),
+        (
+            Known::Known(c::ErrorKind::InvalidRequest),
+            Some("invalid_body")
+        )
+    );
     let denied: c::ManualResult = client.ok(
         c::Method::Manual,
         &request(&open, &root, c::ManualKind::Invoke, "start"),
@@ -163,6 +242,7 @@ fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() 
         &request(&armed, &root, c::ManualKind::Invoke, "start"),
     );
     assert_eq!(started.outcome, Known::Known(Completion::Done));
+    assert_eq!((denied.readings, &started.readings), (None, &None));
     let mutation = evidence(&started, "cooler", "start", true);
     let events: Vec<_> = mutation
         .events
@@ -191,7 +271,7 @@ fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() 
             .filter_map(Result::ok)
             .filter(|entry| entry.path().join("run.jsonl").is_file())
             .count(),
-        3
+        4
     );
     let closed: c::BenchObservation = client.ok(
         c::Method::CloseBench,
@@ -206,7 +286,7 @@ fn manual_idle_read_and_write_use_a_pinned_record_and_only_the_admitted_bytes() 
     let bytes = fs::read_to_string(case.folder.join("manual.bytes")).unwrap();
     assert_eq!(
         bytes.lines().skip(1).collect::<Vec<_>>(),
-        ["ID?", "SPEED?", "START", "STOP", "STATE?"]
+        ["ID?", "SPEED?", "SPEED?", "START", "STOP", "STATE?"]
     );
 }
 
@@ -500,9 +580,13 @@ fn manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_ori
         let mut client = Client::open(&folder);
         let open: c::BenchObservation =
             client.ok(c::Method::Connect, &inputs(&case, case.bench(1)));
+        // Asked for its values: a read that did not end with the device's answer has none.
         let id = client.send(
             c::Method::Manual,
-            &request(&open, &root, c::ManualKind::Read, "speed"),
+            &c::ManualRequest {
+                values: Some(true),
+                ..request(&open, &root, c::ManualKind::Read, "speed")
+            },
         );
         client.journal_line(&log, "naming speed", |l| l.contains("speed"));
         let expected = match fault {
@@ -529,6 +613,7 @@ fn manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_ori
             };
             assert_eq!(result.outcome, Known::Known(want), "{fault}: {result:?}");
             assert!(result.detail.is_some(), "{result:?}");
+            assert_eq!(result.readings, None, "{fault}");
         }
         // The input ends while the bench is still connected (for `eof`, while the call goes).
         let ended = client.child.finish();

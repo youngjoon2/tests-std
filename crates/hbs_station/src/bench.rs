@@ -114,7 +114,8 @@ pub struct BenchSnapshot {
     pub permits: Arc<[IssuedPermit]>,
     pub observing: Option<u64>,
     pub monitor: Arc<monitor::MonitorSnapshot>,
-    pub last_manual: Option<Arc<monitor::ManualResult>>,
+    /// UXR-C4: the manual results of the current connection.
+    pub manual_results: Arc<monitor::ManualResults>,
     pub(super) halt: Option<(String, u64)>,
     /// The query of the last discovery request of this engine session (FX-WIZ): the driver
     /// and the transport `candidates` and `discovery_issues` answer. `None` before any.
@@ -512,7 +513,7 @@ impl BenchSnapshot {
                 monitor::MonitorSession::Bench(session),
             ));
             self.halt = None;
-            self.last_manual = None;
+            self.manual_results = Arc::default();
         }
         self.publish(report);
         if op == BenchOperation::Connect
@@ -602,9 +603,14 @@ impl Station {
     /// Accepts one request at a time. Safety may supersede an outstanding normal operation.
     pub fn request_bench(
         &mut self,
-        request: BenchRequest,
+        mut request: BenchRequest,
         cx: &mut Context<Self>,
     ) -> Result<(), StationError> {
+        // UXR-C4: every manual read asks for the values it reads; a verb has none to ask for.
+        if let BenchRequest::Manual(manual) = &mut request {
+            manual.values =
+                (manual.kind == Known::Known(monitor::ManualKind::Read)).then_some(true);
+        }
         if self.snapshot.session != SessionState::Ready {
             return Err(StationError::NoSession);
         }
@@ -739,7 +745,14 @@ impl Station {
                         if Some(answer.session) == requested_session
                             && data.connection == requested_session
                         {
-                            data.last_manual = Some(Arc::new(answer));
+                            if let BenchRequest::Manual(sent) = request {
+                                Arc::make_mut(&mut data.manual_results).push(
+                                    monitor::ManualEntry {
+                                        request: *sent,
+                                        result: answer,
+                                    },
+                                );
+                            }
                         } else {
                             data.stale = true;
                             data.error = Some(Arc::new(BenchFault::ReplySession {

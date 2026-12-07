@@ -1,7 +1,7 @@
 //! Bounded batches are shared across snapshots. Reception never opens a device.
 use crate::{BenchPhase, BenchSnapshot, StationError, StationSnapshot};
-use hbs_engine_client::{ClientEvent, DebugState, Known, Target};
-pub use hbs_engine_client::{ManualArgument, ManualCompletion, manual_argument};
+use hbs_engine_client::{ClientEvent, ClockName, DebugState, Known, Nanos, Target};
+pub use hbs_engine_client::{ManualArgument, ManualCompletion, ValueKind, manual_argument};
 pub use hbs_engine_client::{
     ManualAt, ManualBinding, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget,
     MonitorIssue, MonitorIssueKind, MonitorReading, MonitorSession, MonitorUpdate,
@@ -12,6 +12,9 @@ mod words;
 pub use verification::{BASE_CAPABILITY, BenchReading, bench_readings, capability_verification};
 pub use words::{ReadingText, reading_text_in, reading_text_parts_in, verification_level_in};
 const HISTORY_BATCHES: usize = 128;
+/// How many manual results of a bench connection the station keeps (UXR-C4) [출발점]: the oldest
+/// is dropped and counted; its event stays in the record. A code constant, not a setting.
+pub const MANUAL_RESULTS_KEPT: usize = 16;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MonitorSnapshot {
@@ -23,6 +26,9 @@ pub struct MonitorSnapshot {
     pub reported_loss: u64,
     /// Previously received batches evicted by this viewer's history bound.
     pub evicted: u64,
+    /// The console lines of those evicted batches (UXR-C4): lines received and no longer kept.
+    /// Never mixed with `missing_batches` and `reported_loss`, whose lines are not known.
+    pub console_evicted: u64,
     /// Which run monitor of the station this is (MON-FIX): the station numbers the run monitors
     /// it opens 1, 2, … in the order of their first batches, so two runs of one id (in two
     /// engine sessions, or one after the other in one) are two numbers. A bench connection's
@@ -58,6 +64,19 @@ impl MonitorSnapshot {
         }
         last.into_values().collect()
     }
+    /// The console lines of the kept batches, oldest first (UXR-C4): in the batches' order and,
+    /// within one, the lines' order, each with the facts of its batch.
+    pub fn console_lines(&self) -> impl Iterator<Item = ConsoleLine<'_>> {
+        self.batches.iter().flat_map(|batch| {
+            batch.console.iter().map(move |text| ConsoleLine {
+                sequence: batch.sequence,
+                at: batch.at,
+                clock: &batch.clock,
+                device: batch.device.as_deref(),
+                text,
+            })
+        })
+    }
     fn push(&mut self, next: Arc<MonitorUpdate>) -> bool {
         let current = self.batches.back().map_or(0, |b| b.sequence);
         if self.session.as_ref() != Some(&next.session) || next.sequence <= current {
@@ -68,11 +87,53 @@ impl MonitorSnapshot {
             .saturating_add(next.sequence - current - 1);
         self.reported_loss = self.reported_loss.saturating_add(next.lost);
         if self.batches.len() == HISTORY_BATCHES {
-            self.batches.pop_front();
+            let lines = self.batches.pop_front().map_or(0, |b| b.console.len());
             self.evicted = self.evicted.saturating_add(1);
+            self.console_evicted = self
+                .console_evicted
+                .saturating_add(u64::try_from(lines).unwrap_or(u64::MAX));
         }
         self.batches.push_back(next);
         true
+    }
+}
+
+/// One console line a monitor keeps ([`MonitorSnapshot::console_lines`]): the text as received,
+/// with its batch's sequence, the host's observation time of the batch on the clock it names (not
+/// the time the device wrote the line), and the device of a bench's batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConsoleLine<'a> {
+    pub sequence: u64,
+    pub at: Nanos,
+    pub clock: &'a Known<ClockName>,
+    pub device: Option<&'a str>,
+    pub text: &'a str,
+}
+
+/// One manual operation of a bench connection (UXR-C4): the request as it was sent and the
+/// engine's answer to it. A `done` read whose answer has no `readings` has values the station
+/// does not know; an answer of any other outcome has none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManualEntry {
+    pub request: ManualRequest,
+    pub result: ManualResult,
+}
+
+/// The manual results of the current bench connection in the order their answers came (UXR-C4):
+/// the last [`MANUAL_RESULTS_KEPT`], and how many older ones were dropped. A new connection
+/// begins an empty list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ManualResults {
+    pub kept: VecDeque<Arc<ManualEntry>>,
+    pub dropped: u64,
+}
+impl ManualResults {
+    pub(super) fn push(&mut self, entry: ManualEntry) {
+        if self.kept.len() == MANUAL_RESULTS_KEPT {
+            self.kept.pop_front();
+            self.dropped = self.dropped.saturating_add(1);
+        }
+        self.kept.push_back(Arc::new(entry));
     }
 }
 
@@ -384,6 +445,7 @@ mod language_tests {
             kind: Known::Known(ManualKind::Read),
             member: "speed".into(),
             args: vec![],
+            values: None,
         }
     }
 
