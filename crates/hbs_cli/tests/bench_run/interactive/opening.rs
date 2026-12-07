@@ -1,4 +1,5 @@
 use super::*;
+pub(super) use crate::support::method_of;
 use hbs_wire::device;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -34,13 +35,6 @@ pub(super) fn assert_first_failure(report: &c::BenchObservation, fault: Fault, d
         "{fault:?} {items:?}"
     );
 }
-pub(super) fn method_of(line: &str) -> Option<device::Method> {
-    let MessageKind::Request { method, .. } = Message::parse(line.as_bytes()).ok()?.kind else {
-        return None;
-    };
-    device::Method::parse(&method)
-}
-
 fn driver_fault(
     case: &Case,
     client: &mut Client,

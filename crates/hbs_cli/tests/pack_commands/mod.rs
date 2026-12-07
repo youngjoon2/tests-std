@@ -1,9 +1,7 @@
 #![cfg(test)]
-mod external;
+// `external.rs`, `rsp.rs` and `shipped.rs` are files of the module `ahead` (`ahead.rs`).
 mod hint;
 mod pkx;
-mod rsp;
-mod shipped;
 use super::support;
 use hbs_cli::{
     Install, PackEnableCode, PackEnableRequest, PackListCode, PackListRequest, pack_enable,
@@ -183,101 +181,4 @@ fn list_of_a_folder_that_is_not_there_is_refused_and_lists_nothing() {
     assert!(listed);
     assert!(out.contains("project demo"), "{out}");
     assert!(!store.as_path().exists());
-}
-
-#[test]
-fn bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start() {
-    hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
-    if support::supervised_alone(
-        "pack_commands::bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start",
-    ) {
-        return;
-    }
-    let root = support::case_folder();
-    let executable = support::install(&root.join("installed"), support::Simulator::Real);
-    fs::copy(
-        support::built("hbs-driver-std.exe"),
-        executable.with_file_name("hbs-driver-std.exe"),
-    )
-    .unwrap();
-    let install = Install::beside(&executable);
-    let project = root.join("confirmation-project");
-    support::copy_tree(&support::in_repository("fixtures/s3/demo"), &project);
-    let run = hbs_testkit::run_bounded(
-        &executable,
-        &[
-            "--lang".into(),
-            "ko".into(),
-            "pack".into(),
-            "enable".into(),
-            project.join(".hbstudio/packs/demo").into_os_string(),
-        ],
-        &root,
-        b"wrong\n",
-        support::PROGRAM,
-    );
-    assert_eq!(run.exit_code, Some(1));
-    assert!(
-        String::from_utf8(run.stdout)
-            .unwrap()
-            .contains("허용할 팩 id를 그대로 입력: demo")
-    );
-    for label in ["malformed", "wrong_sim", "code_adapter"] {
-        let folder = support::in_repository(&format!("fixtures/s3/conformance/{label}"));
-        let store = StoreRoot::new(root.join(label)).unwrap();
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let result = hbs_cli::pack_test(
-            &hbs_cli::PackTestRequest {
-                folder: folder.clone(),
-            },
-            &install,
-            &store,
-            &mut out,
-            &mut err,
-        );
-        let text = String::from_utf8(out).unwrap();
-        let errors = String::from_utf8(err).unwrap();
-        match label {
-            "malformed" => {
-                assert!(result.is_err());
-                assert!(errors.contains("template-syntax"), "{errors}");
-                assert!(!store.as_path().exists());
-            }
-            "wrong_sim" => {
-                assert_eq!(result, Ok(hbs_cli::PackTestCode::Failed));
-                assert!(
-                    text.contains("declared_base")
-                        && text.contains("sent=")
-                        && text.contains("received="),
-                    "{text}"
-                );
-            }
-            _ => {
-                assert!(matches!(
-                    result,
-                    Err(hbs_cli::CliError::Pack { ref detail,.. }) if detail.korean.contains("독립 적합성 상대 선언 없음") && detail.english.contains("no independent conformance peer declared")
-                ));
-                assert!(!store.as_path().exists());
-                let run = hbs_testkit::run_bounded(
-                    &executable,
-                    &[
-                        "--lang".into(),
-                        "ko".into(),
-                        "pack".into(),
-                        "test".into(),
-                        folder.into_os_string(),
-                    ],
-                    &root,
-                    b"",
-                    support::PROGRAM,
-                );
-                assert_eq!(run.exit_code, Some(2));
-                assert!(
-                    String::from_utf8(run.stderr)
-                        .unwrap()
-                        .contains("독립 적합성 상대 선언 없음")
-                );
-            }
-        }
-    }
 }

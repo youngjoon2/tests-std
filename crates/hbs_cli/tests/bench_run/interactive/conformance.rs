@@ -1,8 +1,18 @@
 //! Package UXR-W3O (ADR 0072 decision 4, ACC-7.50): `pack.manage`'s `test` over the resident
 //! engine. The drivers are the product's and the test peer's byte model over the conformance
 //! tunnel: no port, device or network is opened.
-use super::*;
+use crate::{
+    bench_run::Case,
+    support::{self, Client},
+};
 use hbs_cli::{PackTestCode, PackTestRequest, pack_test};
+use hbs_machine_store::read::StoreRoot;
+use hbs_rpc::{Message, MessageKind};
+use hbs_wire::{Known, control as c, device::Body};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 fn ask(operation: c::PackOperation, folder: &Path, expected: Option<c::PackPin>) -> c::PackAction {
     c::PackAction {
@@ -38,7 +48,7 @@ fn pack(case: &Case, source: &str) -> PathBuf {
 #[test]
 fn the_apps_conformance_test_finds_and_records_what_hbs_pack_test_does() {
     if support::supervised_alone(
-        "bench_run::interactive::conformance::the_apps_conformance_test_finds_and_records_what_hbs_pack_test_does",
+        "ahead::conformance::the_apps_conformance_test_finds_and_records_what_hbs_pack_test_does",
     ) {
         return;
     }
@@ -175,7 +185,7 @@ fn the_apps_conformance_test_finds_and_records_what_hbs_pack_test_does() {
 #[test]
 fn a_running_conformance_test_is_busy_for_packs_and_holds_back_no_safing() {
     if support::supervised_alone(
-        "bench_run::interactive::conformance::a_running_conformance_test_is_busy_for_packs_and_holds_back_no_safing",
+        "ahead::conformance::a_running_conformance_test_is_busy_for_packs_and_holds_back_no_safing",
     ) {
         return;
     }
@@ -234,7 +244,7 @@ fn a_running_conformance_test_is_busy_for_packs_and_holds_back_no_safing() {
 #[test]
 fn what_the_test_cannot_run_is_refused_with_its_reason() {
     if support::supervised(
-        "bench_run::interactive::conformance::what_the_test_cannot_run_is_refused_with_its_reason",
+        "ahead::conformance::what_the_test_cannot_run_is_refused_with_its_reason",
     ) {
         return;
     }
@@ -302,7 +312,7 @@ fn what_the_test_cannot_run_is_refused_with_its_reason() {
 #[test]
 fn a_session_ended_during_a_conformance_test_ends_before_the_test() {
     if support::supervised_alone(
-        "bench_run::interactive::conformance::a_session_ended_during_a_conformance_test_ends_before_the_test",
+        "ahead::conformance::a_session_ended_during_a_conformance_test_ends_before_the_test",
     ) {
         return;
     }
@@ -350,7 +360,7 @@ fn a_session_ended_during_a_conformance_test_ends_before_the_test() {
 #[test]
 fn the_programs_of_a_conformance_test_cut_by_the_sessions_end_end_too() {
     if support::supervised_alone(
-        "bench_run::interactive::conformance::the_programs_of_a_conformance_test_cut_by_the_sessions_end_end_too",
+        "ahead::conformance::the_programs_of_a_conformance_test_cut_by_the_sessions_end_end_too",
     ) {
         return;
     }
@@ -375,7 +385,7 @@ fn the_programs_of_a_conformance_test_cut_by_the_sessions_end_end_too() {
     client.journal_line(
         &hbs_testkit::peer::journal_path(simulator),
         "initialize",
-        |line| super::opening::method_of(line) == Some(hbs_wire::device::Method::Initialize),
+        |line| support::method_of(line) == Some(hbs_wire::device::Method::Initialize),
     );
     let programs = [case.install.driver_std(), simulator];
     let free = |program: &Path| fs::OpenOptions::new().write(true).open(program).is_ok();
@@ -396,7 +406,7 @@ fn the_programs_of_a_conformance_test_cut_by_the_sessions_end_end_too() {
 #[test]
 fn the_apps_conformance_test_opens_the_tunnel_and_nothing_else() {
     if support::supervised_alone(
-        "bench_run::interactive::conformance::the_apps_conformance_test_opens_the_tunnel_and_nothing_else",
+        "ahead::conformance::the_apps_conformance_test_opens_the_tunnel_and_nothing_else",
     ) {
         return;
     }

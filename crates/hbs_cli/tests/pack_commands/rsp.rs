@@ -5,9 +5,17 @@
 //! conformance tunnel only (no port, no address); a copy whose declared inputs leave the
 //! virtual target's memory where the twin's is not; the TRACE32 template, refused before
 //! anything starts.
-use super::*;
-use hbs_cli::{PackTestCode, PackTestRequest, pack_test};
-use std::path::{Path, PathBuf};
+use crate::support;
+use hbs_cli::{
+    Install, PackEnableCode, PackEnableRequest, PackTestCode, PackTestRequest, pack_enable,
+    pack_test,
+};
+use hbs_machine_store::read::StoreRoot;
+use std::{
+    fs,
+    io::Cursor,
+    path::{Path, PathBuf},
+};
 
 /// The RSP template in a project's pack place with the built driver beside it, allowed by the
 /// person: the folder of the pack.
@@ -73,7 +81,7 @@ fn the_rsp_template_matches_its_virtual_target_for_base_and_safety() {
     // driver that keeps the rules (the hand bytes, the declared order, a safety vector), or the
     // pass is reported as anything but "Matches own simulation".
     if support::supervised_alone(
-        "pack_commands::rsp::the_rsp_template_matches_its_virtual_target_for_base_and_safety",
+        "ahead::rsp::the_rsp_template_matches_its_virtual_target_for_base_and_safety",
     ) {
         return;
     }
@@ -119,7 +127,7 @@ fn a_copy_whose_given_write_overlaps_a_read_fails_the_independent_twin() {
     // virtual target's rather than the independent twin's, or the projection into the twin
     // follows the writes (the copy would pass on state the twin never had).
     if support::supervised_alone(
-        "pack_commands::rsp::a_copy_whose_given_write_overlaps_a_read_fails_the_independent_twin",
+        "ahead::rsp::a_copy_whose_given_write_overlaps_a_read_fails_the_independent_twin",
     ) {
         return;
     }
@@ -174,8 +182,8 @@ fn a_copy_whose_given_write_overlaps_a_read_fails_the_independent_twin() {
 fn the_trace32_template_is_refused_with_the_result_of_having_no_peer() {
     // Mutation: the refusal loses its result (Declared, the person's approval, no unattended
     // permit), names a reason from the driver, starts anything or writes a record.
-    if support::supervised_alone(
-        "pack_commands::rsp::the_trace32_template_is_refused_with_the_result_of_having_no_peer",
+    if support::supervised(
+        "ahead::rsp::the_trace32_template_is_refused_with_the_result_of_having_no_peer",
     ) {
         return;
     }

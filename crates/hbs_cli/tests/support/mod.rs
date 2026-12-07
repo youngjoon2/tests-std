@@ -15,7 +15,9 @@ use hbs_record::{Header, InputKind};
 use hbs_testkit::{Bounded, Limits, Role, run_bounded, supervise, supervise_alone};
 use hbs_wire::record::mask_header;
 
+mod control;
 mod lease;
+pub use control::{Client, OWNER_MARK, method_of};
 pub use lease::{HEARTBEAT, Lease};
 
 /// Hand-written response and journal fragments shared by the command process tests.
@@ -81,6 +83,21 @@ pub fn supervised_alone(name: &str) -> bool {
         hbs_cli::presentation::select(hbs_schema::language::Language::Korean),
         Ok(()),
         "Korean library transcript"
+    );
+    turn_alone(name)
+}
+
+/// The turn of [`supervised_alone`] without its console language, for a case that selects
+/// another in its worker.
+///
+/// The test is one of the module `ahead` (GATE-SPLIT): an alone turn waits until the supervised
+/// cases that run are over, and no other starts meanwhile, so an alone case elsewhere in the
+/// order of the names holds the whole process until the longest case beside it ends.
+pub fn turn_alone(name: &str) -> bool {
+    assert!(
+        name.starts_with("ahead::"),
+        "{name} runs alone: its file belongs to the module `ahead` (pack_commands/ahead.rs), or \
+         the other cases wait for it once more"
     );
     supervise_alone(name, LIMITS) == Role::Supervisor
 }
