@@ -219,6 +219,14 @@ pub(super) fn guide(inputs: Inputs<'_>) -> DriverGuide {
         )
     }));
     let no_project = inputs.no_project.map(|[en, ko]| pair(en, ko));
+    // One template request at a time: while one waits, no other row asks (the pack manager
+    // takes one pack request at a time).
+    let waiting = inputs
+        .placing
+        .values()
+        .any(|p| matches!(p, Placing::Waiting))
+        .then(|| pair("waiting for response", "응답 대기 중"));
+    let place_off = waiting.or_else(|| no_project.clone());
     match inputs.shelf {
         None => guide.notes.push(match inputs.registries.templates_place() {
             Some(_) => pair("Reading the shipped templates", "실린 템플릿을 읽는 중"),
@@ -289,13 +297,13 @@ pub(super) fn guide(inputs: Inputs<'_>) -> DriverGuide {
                             )
                         }),
                         action: place,
-                        off: no_project.clone(),
+                        off: place_off.clone(),
                     },
                     None => Made {
                         label,
                         detail: pair("Shipped template", "실린 템플릿"),
                         action: place,
-                        off: no_project.clone(),
+                        off: place_off.clone(),
                     },
                 });
             }

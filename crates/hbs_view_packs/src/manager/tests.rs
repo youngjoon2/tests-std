@@ -1565,6 +1565,34 @@ fn the_wizards_allow_entry_waits_for_the_typed_id_and_its_confirmation(cx: &mut 
                 .place_template(Arc::from(Path::new("C:/example/templates/scpi_supply")), cx)
                 .unwrap_err();
             assert_eq!(refused.korean, "요청 응답 대기 중");
+            // Fix round 1, F3: a template request that waits for the session is not
+            // overwritten by a second one, and the panel's own requests wait for it too.
+            p.busy = false;
+            p.pending_template = Some((
+                Arc::from(Path::new("C:/example/templates/scpi_supply")),
+                PackAction {
+                    operation: Known::Known(Op::Template),
+                    folder: "C:/example/templates/scpi_supply".into(),
+                    project: Some("C:/example/project".into()),
+                    interpreter: None,
+                    expected: None,
+                    confirmation: None,
+                    revoke: None,
+                    expected_digest: None,
+                },
+            ));
+            let refused = p
+                .place_template(Arc::from(Path::new("C:/example/templates/scpi_serial")), cx)
+                .unwrap_err();
+            assert_eq!(refused.korean, "요청 응답 대기 중");
+            assert_eq!(
+                p.pending_template.as_ref().map(|(f, _)| f.to_path_buf()),
+                Some(PathBuf::from("C:/example/templates/scpi_supply"))
+            );
+            assert_eq!(
+                p.action(Op::Inspect, KOREAN, cx).unwrap_err(),
+                "요청 응답 대기 중"
+            );
         })
     });
 }

@@ -404,3 +404,110 @@ fn the_close_question_is_the_shells_and_the_add_command_needs_the_chosen_files(
     drop(h);
     scratch.finish();
 }
+
+/// Fix round 1 (F1, F2, F4) through the assembly, with the wizard's events as its buttons send
+/// them. [Run preflight] while the saved bench is not the chosen one starts nothing and says
+/// why, the wizard staying. [Choose as bench] chooses the DUT profile and the bench file in one
+/// change (both, never one) and the wizard comes back with its preflight then of that bench. A
+/// wizard waiting off the layer (behind the pack manager) is not replaced by the add branch: it
+/// comes back, the same one with its values, and the notice says to close it first. Catches a
+/// preflight of another bench, a choice that changes one file of the two, and a wizard
+/// discarded without its close question.
+#[gpui::test]
+fn the_end_screen_checks_only_the_saved_bench_and_a_waiting_wizard_is_kept(
+    cx: &mut TestAppContext,
+) {
+    let scratch = ScratchApp::new("uxr-w3h-end");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    scratch.write(
+        &scratch.project_path("hbstudio.toml"),
+        b"schema = 1\n\n[type]\nsupply = 1\n",
+    );
+    let inputs = scratch
+        .inputs()
+        .with_pack_places(PackPlaceInputs::new(Arc::from(
+            hbs_workspace::fixtures::product_place().as_path(),
+        )));
+    let mut h = AppHarness::start(cx, inputs).unwrap();
+    h.settle();
+    h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
+        .unwrap();
+    h.settle();
+    let dut = scratch.project_path("board.dut.toml");
+    let bench = scratch.project_path("desk.bench.toml");
+    let other = scratch.project_path("other.bench.toml");
+    for path in [&dut, &bench, &other] {
+        scratch.write(
+            path,
+            include_bytes!("../../../../fixtures/s16/bench_wizard/add/before/desk.bench.toml"),
+        );
+    }
+    let context = h.read(|a, _| a.models().context().clone());
+    context.update(&mut h.cx, |c, cx| {
+        c.set(
+            Some(Arc::from(dut.as_path())),
+            Some(Arc::from(other.as_path())),
+            Some(hbs_workspace::Target::Bench),
+            cx,
+        )
+    });
+    h.settle();
+    run_title(&mut h, "벤치: 벤치 설정");
+    h.settle();
+    let wizard = h.read(|a, _| a.setup_wizard().unwrap());
+    // [Run preflight] while the saved bench is not chosen (here nothing was saved): nothing.
+    wizard.update(&mut h.cx, |_, cx| cx.emit(SetupWizardEvent::Preflight));
+    h.settle();
+    assert_eq!(overlay(&h).as_deref(), Some("dialog hbstudio.setup"));
+    let notice = h
+        .status()
+        .message
+        .map(|m| m.tooltip.to_string())
+        .unwrap_or_default();
+    assert!(notice.contains("저장한 벤치를 고르지 않음"), "{notice}");
+    // [Choose as bench]: both files in one change; the wizard back, knowing the choice.
+    wizard.update(&mut h.cx, |_, cx| {
+        cx.emit(SetupWizardEvent::ChooseBench {
+            dut: dut.clone(),
+            bench: bench.clone(),
+        })
+    });
+    h.settle();
+    let chosen = h.read(|_, cx| context.read(cx).snapshot());
+    assert_eq!(chosen.dut.as_deref(), Some(dut.as_path()));
+    assert_eq!(chosen.bench.as_deref(), Some(bench.as_path()));
+    assert_eq!(overlay(&h).as_deref(), Some("dialog hbstudio.setup"));
+    // The wizard waits behind the pack manager with a typed value; the add branch's command
+    // brings it back instead of a new one.
+    type_in(&mut h, &wizard, SetupField::Type, "supply@1");
+    wizard.update(&mut h.cx, |_, cx| {
+        cx.emit(SetupWizardEvent::OpenPackManager { pack: None })
+    });
+    h.settle();
+    assert_eq!(overlay(&h), None);
+    run_title(&mut h, "벤치: 장비 더하기…");
+    h.settle();
+    assert_eq!(overlay(&h).as_deref(), Some("dialog hbstudio.setup"));
+    let back = h.read(|a, _| a.setup_wizard().unwrap());
+    assert_eq!(back.entity_id(), wizard.entity_id());
+    assert_eq!(
+        h.read(|_, cx| back
+            .read(cx)
+            .input(SetupField::Type)
+            .read(cx)
+            .value()
+            .to_owned()),
+        "supply@1"
+    );
+    let notice = h
+        .status()
+        .message
+        .map(|m| m.tooltip.to_string())
+        .unwrap_or_default();
+    assert!(
+        notice.contains("열려 있는 벤치 설정을 먼저 닫아야 함"),
+        "{notice}"
+    );
+    drop(h);
+    scratch.finish();
+}

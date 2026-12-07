@@ -153,5 +153,6 @@ AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 �
 ## 꾸러미 UXR-W3H: 템플릿 요청과 허용의 입구 (계약 변경 UXR-C4의 「템플릿과 벤치 설정 마법사」)
 
 - **`place_template(folder) -> Result<(), LocalizedText>`.** `pack.manage`의 `template`(멤버는 `folder`와 `project`뿐)을 보낸다. 열린 프로젝트가 없으면 `열린 폴더 없음`, 답을 기다리는 요청이 있으면 `요청 응답 대기 중`으로 보내지 않는다. 세션이 없으면 검사처럼 세션을 열고 준비되면 보낸다. 답은 사건 `TemplateAnswer { folder, answer }`다: 둔 팩의 상태 낱말(`reported_state`, 두 언어), 또는 엔진의 거부(`detail_in`, 두 언어). 둔 뒤 레지스트리를 다시 읽는다. 두는 것은 허용이 아니고 이 패널의 검사 결과와 메시지를 바꾸지 않는다.
+- **한 번에 한 요청(수정 회차 1).** 세션을 기다리는 템플릿 요청이나 검사가 있으면 `place_template`은 `요청 응답 대기 중`으로 보내지 않고 기다리는 요청을 덮지 않는다. 기다리는 템플릿 요청이 있는 동안 패널의 다른 요청도 같은 이유로 꺼진다(`action`). 세션이 끝나면 기다리던 템플릿 요청은 `팩 요청을 처리할 엔진 연결 없음`으로 답한다.
 - **`allow_folder(folder, window)`.** 폴더 칸에 그 폴더를 넣고 인터프리터·기대 다이제스트·id 칸을 비운 뒤(칸의 바뀜 사건이 지나간 다음) 검사를 청한다. 그 폴더의 검사 결과가 보이면 메시지 `허용하려면 팩 id를 그대로 입력: {id}`와 사건 `AllowReady { folder }`다(조립이 `focus_identity`로 id 칸에 포커스를 준다). id를 치는 것, [허용], 확인 창은 이 패널의 것 그대로이고 사람이 한다. 다른 폴더의 검사 결과는 그 입구의 것이 아니다.
 - **시험.** `src/manager/tests.rs`의 `the_wizards_allow_entry_waits_for_the_typed_id_and_its_confirmation`, 조립의 `tests/uxr_w3h`(재생 상대에 간 `template`의 몸, 허용이 id와 확인 뒤에만 감).

@@ -645,6 +645,38 @@ fn wizard_writes_two_layers_in_the_new_order_after_read_only_discovery(cx: &mut 
             states(other)
         );
     }
+    // Fix round 1, F1: the end screen's [Run preflight] is of the saved bench only. While the
+    // status bar has another bench (or none) chosen it is off with that reason, [Choose as
+    // bench] the next thing to do; once the saved bench is chosen it is the bench panel's.
+    let other = rig.folder.join("other.bench.toml");
+    for chosen in [None, Some(other.as_path())] {
+        v.update(|_, cx| wizard.update(cx, |s, cx| s.set_chosen_bench(chosen.map(Arc::from), cx)));
+        let reason = v.update(|_, cx| {
+            wizard
+                .read(cx)
+                .act_reason(Act::Preflight, UiLanguage::Korean, cx)
+        });
+        assert_eq!(reason.as_deref(), Some("저장한 벤치를 고르지 않음"));
+    }
+    let saved = rig.folder.join("desk.bench.toml");
+    v.update(|_, cx| {
+        wizard.update(cx, |s, cx| {
+            s.set_chosen_bench(Some(Arc::from(saved.as_path())), cx)
+        })
+    });
+    let (reason, panel) = v.update(|_, cx| {
+        let snapshot = wizard.read(cx).services.station.read(cx).snapshot();
+        (
+            wizard
+                .read(cx)
+                .act_reason(Act::Preflight, UiLanguage::Korean, cx),
+            crate::BenchAction::Preflight
+                .unavailable(&snapshot.bench)
+                .map(|r| r.text(UiLanguage::Korean).to_owned()),
+        )
+    });
+    assert_eq!(reason, panel);
+    v.update(|_, cx| wizard.update(cx, |s, cx| s.set_chosen_bench(None, cx)));
     // After the save the steps stay: the end screen; going back is refused.
     v.update(|w, cx| wizard.update(cx, |s, cx| s.back_to(SetupStep::Type, w, cx)));
     assert_eq!(step(&mut v, &wizard), SetupStep::Files);
@@ -1124,6 +1156,11 @@ fn the_driver_step_lists_the_templates_of_the_type_and_asks_to_place_and_allow(
         v.update(|_, cx| wizard.read(cx).driver_rows(UiLanguage::Korean)),
         shipped("응답 대기 중", Some("place"))
     );
+    assert_eq!(message(&mut v, &wizard), "쓸 수 없음(응답 대기 중)");
+    // While one request waits, no other row asks (fix round 1, F3): the other template's
+    // button is off with the same reason and its press sends nothing.
+    v.update(|_, cx| wizard.update(cx, |s, cx| s.press_row(0, cx)));
+    assert!(events.borrow().is_empty());
     assert_eq!(message(&mut v, &wizard), "쓸 수 없음(응답 대기 중)");
     // A refusal: said on the row, and the press is offered again.
     v.update(|_, cx| {

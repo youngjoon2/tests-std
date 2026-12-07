@@ -555,7 +555,8 @@ impl PacksPanel {
     /// The action of `op` from the fields and the last report, or why it cannot be asked, in
     /// `lang`.
     fn action(&self, op: Op, lang: hbs_ui::UiLanguage, cx: &App) -> Result<PackAction, String> {
-        if self.busy {
+        // The wizard's template request that waits for the session is a request in flight too.
+        if self.busy || self.pending_template.is_some() {
             return Err(lang
                 .label("waiting for request response", "요청 응답 대기 중")
                 .into());

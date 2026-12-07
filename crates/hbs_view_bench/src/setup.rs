@@ -484,6 +484,9 @@ pub struct BenchSetupWizard {
     writer: Option<Entity<SetupWrite>>,
     /// The profile and shared layer a save wrote: the end screen's choices.
     saved: Option<(PathBuf, PathBuf)>,
+    /// The bench file the status bar has chosen, as the assembly last gave it: the end
+    /// screen's preflight is of the saved bench only once it is the chosen one.
+    chosen_bench: Option<Arc<Path>>,
     draft: Rc<()>,
     /// The body's scroll place and its vertical bar: a step whose rows are taller than the
     /// dialog's body scrolls it with the kit's bar (BB3-UI F1, `ux.md` 4).
@@ -668,6 +671,7 @@ impl BenchSetupWizard {
             preview: Preview::default(),
             writer: None,
             saved: None,
+            chosen_bench: None,
             draft: Rc::new(()),
             body_bar: hbs_ui::scrollbar::Scrollbar::new(
                 hbs_ui::scrollbar::ScrollAxis::Vertical,
@@ -779,6 +783,23 @@ impl BenchSetupWizard {
     /// Whether the files were saved (the end screen is on).
     pub fn saved(&self) -> bool {
         self.saved.is_some()
+    }
+    /// The shared layer a save wrote; `None` before a save.
+    pub fn saved_bench(&self) -> Option<&Path> {
+        self.saved.as_ref().map(|(_, bench)| bench.as_path())
+    }
+    /// The bench file the status bar has chosen now (the assembly gives it at the start and at
+    /// each change of the choice).
+    pub fn set_chosen_bench(&mut self, bench: Option<Arc<Path>>, cx: &mut Context<Self>) {
+        self.chosen_bench = bench;
+        cx.notify();
+    }
+    /// Whether the saved bench is the chosen one: the end screen's [Run preflight] checks the
+    /// bench it names, never another (`hbs_view_bench.md` 「꾸러미 UXR-W3H」).
+    fn saved_bench_chosen(&self) -> bool {
+        self.saved
+            .as_ref()
+            .is_some_and(|(_, bench)| self.chosen_bench.as_deref() == Some(bench.as_path()))
     }
     /// The driver step's rows in `lang`: the row's words, what it says of itself, and whether
     /// its button places a template, allows a pack, or none.
@@ -2147,6 +2168,10 @@ impl BenchSetupWizard {
             {
                 Some(writing())
             }
+            Act::Preflight if !self.saved_bench_chosen() => Some(
+                lang.label("the saved bench is not chosen", "저장한 벤치를 고르지 않음")
+                    .to_owned(),
+            ),
             Act::Preflight => {
                 let snapshot = self.services.station.read(cx).snapshot();
                 crate::BenchAction::Preflight
@@ -2479,6 +2504,8 @@ impl Render for BenchSetupWizard {
                 .kind(
                     if matches!(act, Act::Save)
                         || (matches!(act, Act::Next) && self.step != SetupStep::Files)
+                        // The next thing to do while the saved bench is not chosen.
+                        || (matches!(act, Act::ChooseBench) && !self.saved_bench_chosen())
                     {
                         hbs_ui::ButtonKind::Primary
                     } else {

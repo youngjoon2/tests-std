@@ -16,7 +16,7 @@ use super::Assembly;
 use super::register::Fixed;
 use crate::NoticeLevel;
 use gpui::{App, AppContext, Context, Entity, Subscription};
-use hbs_shell::{Availability, ContextChoice, OneLine};
+use hbs_shell::{Availability, OneLine};
 use hbs_ui::UiPhrase;
 use hbs_view_bench::{BenchEditorServices, BenchSetupWizard, SetupMode, SetupWizardEvent};
 use std::{path::Path, sync::Arc};
@@ -38,7 +38,10 @@ pub(super) struct SetupDialog {
     pub(super) view: Entity<BenchSetupWizard>,
     /// The close question or the pack manager's allow flow has its place.
     hidden: bool,
-    _events: Subscription,
+    /// Off the layer for the question of [Choose as bench]'s wiring change: back once it is
+    /// answered.
+    choosing: bool,
+    _events: [Subscription; 2],
 }
 
 /// Why `벤치: 장비 더하기…` cannot run now (`ux.md` 2.3): no bench file or DUT profile chosen, or
@@ -141,13 +144,25 @@ impl Assembly {
     /// wizard that waits behind the close question or the allow flow comes back instead.
     pub(super) fn open_setup(&mut self, mode: SetupMode, folder: &Path, cx: &mut Context<Self>) {
         if let Some(setup) = &self.setup {
-            if setup.hidden && setup.view.read(cx).mode() == &mode {
+            // A wizard that waits off the layer is never replaced: it comes back, and one of
+            // another branch says to close it first (its close asks before anything is lost).
+            let other = setup.view.read(cx).mode() != &mode;
+            if setup.hidden {
                 self.show_setup(cx);
-                return;
             }
-            if !setup.hidden {
-                return;
+            if other {
+                self.translated_notice(
+                    NoticeLevel::Warning,
+                    |lang| {
+                        lang.label(
+                            "Unavailable (close the open bench setup first)",
+                            "쓸 수 없음(열려 있는 벤치 설정을 먼저 닫아야 함)",
+                        )
+                    },
+                    cx,
+                );
             }
+            return;
         }
         let Some(registries) = self.models.registries().cloned() else {
             self.translated_notice(
@@ -181,10 +196,24 @@ impl Assembly {
                 let events = cx.subscribe(&view, |this, _, e: &SetupWizardEvent, cx| {
                     this.setup_event(e.clone(), cx)
                 });
+                // The end screen's preflight follows the status bar's choice of the bench.
+                let chosen = self.models.context.read(cx).snapshot().bench.clone();
+                view.update(cx, |w, cx| w.set_chosen_bench(chosen, cx));
+                let choices = cx.subscribe(
+                    &self.models.context,
+                    |this, _, e: &hbs_workspace::ContextEvent, cx| {
+                        let hbs_workspace::ContextEvent::Changed(snapshot) = e;
+                        if let Some(setup) = &this.setup {
+                            let bench = snapshot.bench.clone();
+                            setup.view.update(cx, |w, cx| w.set_chosen_bench(bench, cx));
+                        }
+                    },
+                );
                 self.setup = Some(SetupDialog {
                     view,
                     hidden: false,
-                    _events: events,
+                    choosing: false,
+                    _events: [events, choices],
                 });
             }
             Some(Err(e)) => self.error_notice(NoticeLevel::Error, &e, cx),
@@ -247,12 +276,37 @@ impl Assembly {
             SetupWizardEvent::Saved { .. } => {}
             SetupWizardEvent::PlaceTemplate { folder } => self.place_template(folder, cx),
             SetupWizardEvent::Allow { folder } => self.allow_pack(folder, cx),
+            // Both files in one change under the one wiring confirmation; the wizard steps off
+            // the layer for that question and comes back, its preflight then of this bench.
             SetupWizardEvent::ChooseBench { dut, bench } => {
-                self.close_setup(cx);
-                self.change_wiring(ContextChoice::Dut, Arc::from(dut), cx);
-                self.change_wiring(ContextChoice::Bench, Arc::from(bench), cx);
+                self.hide_setup(cx);
+                let asked = self.change_dut_and_bench(Arc::from(dut), Arc::from(bench), cx)
+                    && self.bench_change_waits();
+                match self.setup.as_mut() {
+                    Some(setup) if asked => setup.choosing = true,
+                    _ => self.show_setup(cx),
+                }
             }
+            // Only the saved bench, chosen: never another (the wizard's button is off until then).
             SetupWizardEvent::Preflight => {
+                let saved = self
+                    .setup
+                    .as_ref()
+                    .and_then(|s| s.view.read(cx).saved_bench().map(Path::to_path_buf));
+                let chosen = self.models.context.read(cx).snapshot().bench.clone();
+                if saved.is_none() || saved.as_deref() != chosen.as_deref() {
+                    self.translated_notice(
+                        NoticeLevel::Warning,
+                        |lang| {
+                            lang.label(
+                                "Run preflight · Unavailable (the saved bench is not chosen)",
+                                "사전 점검 시작 · 쓸 수 없음(저장한 벤치를 고르지 않음)",
+                            )
+                        },
+                        cx,
+                    );
+                    return;
+                }
                 self.close_setup(cx);
                 self.bench_command(hbs_view_bench::BenchAction::Preflight, cx);
             }
@@ -329,6 +383,17 @@ impl Assembly {
             self.show_setup(cx);
         }
         true
+    }
+
+    /// After the wiring change's question was answered: a wizard that waited behind it comes
+    /// back.
+    pub(super) fn after_wiring_question(&mut self, cx: &mut Context<Self>) {
+        if self.setup.as_ref().is_some_and(|s| s.choosing) {
+            if let Some(setup) = self.setup.as_mut() {
+                setup.choosing = false;
+            }
+            self.show_setup(cx);
+        }
     }
 
     /// After the pack manager's confirmation was answered: a wizard that waited behind the

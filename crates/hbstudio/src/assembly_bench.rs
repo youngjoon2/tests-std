@@ -1429,6 +1429,8 @@ impl Assembly {
             return true;
         }
         if self.selection_answer(id, choice, cx) {
+            // Package UXR-W3H: the setup wizard that waited behind it comes back.
+            self.after_wiring_question(cx);
             return true;
         }
         if id == LEFT_PROMPT {

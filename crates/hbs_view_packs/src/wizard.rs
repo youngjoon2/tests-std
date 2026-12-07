@@ -40,7 +40,9 @@ impl PacksPanel {
         folder: Arc<Path>,
         cx: &mut Context<Self>,
     ) -> Result<(), LocalizedText> {
-        if self.busy {
+        // One pack request at a time: a request that waits for the session (this one or the
+        // panel's inspection) is not overwritten, and the answer of one does not end the other.
+        if self.busy || self.pending_template.is_some() || self.pending_read.is_some() {
             return Err(both(|lang| {
                 lang.label("waiting for request response", "요청 응답 대기 중")
                     .into()
