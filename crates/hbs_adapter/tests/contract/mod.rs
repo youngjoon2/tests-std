@@ -14,7 +14,7 @@ const INTAKE_LINES: &str = include_str!("data/intake.lines");
 #[test]
 fn every_method_has_one_receive_class_and_one_independently_ordered_dispatch_slot() {
     // Mutation: a new method lacks a table row, kick shares invoke's priority, or credit is lossy.
-    use DispatchPriority::{Flow, Kick, Log, Normal, Safe};
+    use DispatchPriority::{Flow, Kick, Log, Normal, Safe, SessionStop};
     let expected = [
         (Method::Initialize, Intake::Normal, Normal),
         (Method::DeviceOpen, Intake::Normal, Normal),
@@ -35,6 +35,11 @@ fn every_method_has_one_receive_class_and_one_independently_ordered_dispatch_slo
         (Method::TunnelWrite, Intake::Normal, Normal),
         (Method::TunnelRead, Intake::Normal, Normal),
         (Method::DriverDiscover, Intake::Normal, Normal),
+        (Method::DeviceSessionStart, Intake::Normal, Normal),
+        (Method::DeviceSessionUpdate, Intake::Normal, Normal),
+        (Method::DeviceSessionRead, Intake::Normal, Normal),
+        (Method::DeviceSessionStop, Intake::Normal, SessionStop),
+        (Method::DeviceSessionEvent, Intake::Normal, Normal),
     ];
     assert_eq!(Method::ALL.len(), expected.len());
     for (actual, (method, receive, dispatch)) in Method::ALL.into_iter().zip(expected) {
@@ -42,7 +47,8 @@ fn every_method_has_one_receive_class_and_one_independently_ordered_dispatch_slo
         assert_eq!(intake(method), receive);
         assert_eq!(priority(method), dispatch);
     }
-    assert!(Safe < Kick && Kick < Flow && Flow < Normal && Normal < Log);
+    assert!(Safe < Kick && Kick < Flow && Flow < SessionStop);
+    assert!(SessionStop < Normal && Normal < Log);
 }
 
 #[test]

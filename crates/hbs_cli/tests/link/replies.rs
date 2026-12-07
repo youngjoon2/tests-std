@@ -415,6 +415,13 @@ value = \"output\"
                 | Method::TunnelWrite
                 | Method::TunnelRead
                 | Method::DriverDiscover => panic!("a stage-1 session has no bundle-C method"),
+                Method::DeviceSessionStart
+                | Method::DeviceSessionUpdate
+                | Method::DeviceSessionRead
+                | Method::DeviceSessionStop
+                | Method::DeviceSessionEvent => {
+                    panic!("a stage-1 session has no bundle-E method")
+                }
             }
         }
         assert!(calls.next().is_none(), "every invoke reply was seen");

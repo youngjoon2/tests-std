@@ -52,6 +52,12 @@ pub fn arg(call: &device::Invoke, name: &str, ty: ValueType) -> Result<Value, De
     if values.next().is_some() {
         return Err(failure(ErrorKind::Rejected, format!("duplicate {name}")));
     }
+    let value = value.value().ok_or_else(|| {
+        failure(
+            ErrorKind::Rejected,
+            format!("{name}: a secret's marker, not a value"),
+        )
+    })?;
     device::arg_from_wire(value, &ty, &UnitTable::product())
         .map_err(|e| failure(ErrorKind::Rejected, format!("{name}: {e:?}")))
 }

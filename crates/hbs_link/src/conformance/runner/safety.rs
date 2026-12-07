@@ -112,6 +112,7 @@ impl Run<'_> {
                         target: verb.as_str().into(),
                         delay_ms: (plan.len() * 2) as u64,
                         grace_ms,
+                        session_id: None,
                     });
                 }
             }
@@ -216,7 +217,7 @@ impl Run<'_> {
                 deadline_ms: LIMIT.as_millis() as u64,
             },
         )?;
-        let done: device::SafeDone = observe::result(&reply)?;
+        let done = observe::safe_done(&reply)?;
         if done.channels.len() != self.plan.len()
             || done
                 .channels

@@ -64,6 +64,7 @@ fn eof_finishes_all_eight_channels(test: &str, wanted: &str) {
                     target: "close".into(),
                     delay_ms: 0,
                     grace_ms: 0,
+                    session_id: None,
                 })
                 .collect(),
         };

@@ -51,7 +51,7 @@ RPC의 받는 칸은 Urgent/Normal/Lossy 셋이다. 보내는 Lane::Kick/Flow와
 | TunnelWrite | Normal | Normal | 드라이버→호스트의 손실 없는 바이트 |
 | TunnelRead | Normal | Normal | 호스트→드라이버 메모리 끝의 바이트 |
 
-표는 Method::ALL 18개를 빠짐없이 덮는다. 모르는 요청과 응답, 알려진 알림 메서드를 잘못 요청으로 보낸 메시지는 Normal이다. 모르는 알림은 Lossy다. safe를 알림으로 보내면 Normal이며 긴급 예약 칸을 차지하지 않는다. 분류가 잘못된 방향·봉투를 유효하게 만들지는 않는다. 본문·방향·종류를 검사한 뒤 잘못된 요청에 오류를 답하고, 잘못된 알림에는 답을 만들어 보내지 않는다.
+이 표, 9절의 `driver.discover`, 「P3-C2」의 표(묶음 E의 다섯)가 Method::ALL 24개를 빠짐없이 덮는다. 모르는 요청과 응답, 알려진 알림 메서드를 잘못 요청으로 보낸 메시지는 Normal이다. 모르는 알림은 Lossy다. safe를 알림으로 보내면 Normal이며 긴급 예약 칸을 차지하지 않는다. 분류가 잘못된 방향·봉투를 유효하게 만들지는 않는다. 본문·방향·종류를 검사한 뒤 잘못된 요청에 오류를 답하고, 잘못된 알림에는 답을 만들어 보내지 않는다.
 
 `RECEIVE_RESERVE=4`로 로그·stderr가 일반/긴급 마지막 네 칸을 차지하지 못한다. rpc의 추가 긴급 예약 칸도 그대로다. 일반 요청을 작업자에서 하나씩 끝낼 때까지 수신을 멈추면 안 된다. 별도 수신자는 bounded 분류 큐를 계속 채우고, 다음 작업을 고를 때 위 차례를 적용한다. 큐가 넘치면 손실 없이 연결 실패로 드러내고 EOF와 같은 안전 실행으로 간다. 로그 홍수 때문에 safe/cancel이 장비 IO 뒤에 묻히면 계약 위반이다.
 
@@ -204,7 +204,9 @@ GDB가 독립 상태 질의로 이미 정지한 대상을 확인하면 저장한
 
 ## P3-C2 · 묶음 E의 어댑터 몫 (계약 변경 P3-C2, ADR 0061 결정 6)
 
-[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)의 어댑터 런타임 몫이다. 몸과 철자는 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 엔진이 계획을 짓는 규칙은 [hbs_engine.md](hbs_engine.md)의 「P3-C2」다. 구현은 꾸러미 P3-N4이고 별도 검토를 받는다(안전). 이 꾸러미는 코드를 두지 않았다: `Method`에 갈래를 더하는 P3-N3과 한 차례로 이 크레이트의 표(`intake`, `priority`)와 `Device`의 콜백이 바뀐다.
+[ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)의 어댑터 런타임 몫이다. 몸과 철자는 [hbs_wire.md](hbs_wire.md)의 「P3-C2」, 엔진이 계획을 짓는 규칙은 [hbs_engine.md](hbs_engine.md)의 「P3-C2」다. 구현은 꾸러미 P3-N4이고 별도 검토를 받는다(안전). 꾸러미 P3-N3W가 `Method`의 갈래와 함께 아래 표(`intake`, `priority`의 `DispatchPriority::SessionStop`)를 넣었다. `Device`의 콜백과 세션 표는 아직 없다.
+
+- **지금(P3-N3W).** 런타임은 묶음 E를 읽고 돌리지 않는다. `device.session_start`는 `unsupported`(안전 전용 장치는 `rejected`), `device.session_update`·`read`·`stop`은 `rejected`(모르는 id)이고 드라이버에 닿지 않는다. 세션 항목이 든 계획은 `SavedPlans::store`가 통째로 거절한다(`unsupported`): 항목의 `target`은 동작이 아니고, 항목을 빼고 저장하면 멈추지 않을 세션을 멈춘다고 답한 것이 된다. 앞에 저장한 계획과 판이 그대로 남고 `device.safe`와 EOF는 그것을 실행한다. `artifact_dir`이 든 호출은 `unsupported`, 표지 인자가 든 호출은 `rejected`다. 시험: `plans::a_plan_that_stops_a_session_is_refused_and_the_stored_plan_runs`, `serving::every_request_of_a_session_is_refused_before_the_driver`, `serving::a_plan_that_stops_a_session_leaves_the_stored_plan_to_safe_and_eof`, `serving::a_call_with_a_folder_or_a_marker_does_not_reach_the_driver`. P3-N4가 이 거절을 아래 규칙으로 바꾼다.
 
 - **받는 칸과 처리 차례(2절에 더함).**
 

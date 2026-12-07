@@ -1,8 +1,10 @@
 //! Contract change P3-C2 (ADR 0061; `hbs_wire.md`, "P3-C2"): the hand bytes of bundle E checked
-//! against the rules they were written from, before package P3-N3 gives the bodies their codecs
-//! (fixtures rule 8: two hand forms of one thing are compared early). The transcripts keep the
-//! safety order of ADR 0061 decision 6, and every body of `variants.lines` has the members of the
-//! contract's tables in their order.
+//! against the rules they were written from (fixtures rule 8: two hand forms of one thing are
+//! compared early). The transcripts keep the safety order of ADR 0061 decision 6, and every body
+//! of `variants.lines` has the members of the contract's tables in their order. The codec of
+//! package P3-N3W against the same bytes is `codec`.
+
+mod codec;
 
 use serde_json::{Map, Value};
 

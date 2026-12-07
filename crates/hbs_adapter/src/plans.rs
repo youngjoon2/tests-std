@@ -141,6 +141,18 @@ impl SavedPlans {
         driver: &dyn Device,
     ) -> Result<SafePlanStored, AdapterError> {
         let index = self.index(&plan.device)?;
+        // A session entry stops a session, and this runtime holds none: its target is no verb to
+        // call, and a plan stored without it would leave the session running. The whole plan is
+        // refused, so the host does not start the session it was to stop (ADR 0061 decision 6).
+        if let Some(entry) = plan.plan.iter().find(|entry| entry.session_id.is_some()) {
+            return Err(rejected(
+                ErrorKind::Unsupported,
+                format!(
+                    "safe plan entry stops a session, which this adapter does not hold: {}",
+                    entry.target
+                ),
+            ));
+        }
         let opened = &self.devices[index];
         if opened
             .plan
@@ -325,6 +337,8 @@ impl SavedPlans {
                     device,
                     SafeDone {
                         channels: channels.into_iter().map(|(_, channel)| channel).collect(),
+                        // No stored plan has a session entry (`store`).
+                        sessions: None,
                     },
                 )
             })
@@ -351,6 +365,7 @@ mod tests {
             target: "off".into(),
             delay_ms: delay,
             grace_ms: grace,
+            session_id: None,
         };
         let entries = vec![item("a", 20, 500), item("b", 10, 1000)];
         assert_eq!(grace_for(&entries, "supply", Some("a")), 500);

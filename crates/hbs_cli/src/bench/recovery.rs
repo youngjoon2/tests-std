@@ -933,6 +933,7 @@ fn prepare<'a>(
                         target: a.target.as_str().into(),
                         delay_ms: a.delay_ms,
                         grace_ms: a.grace_ms,
+                        session_id: None,
                     },
                 ));
             }

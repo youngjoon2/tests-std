@@ -6,7 +6,8 @@ use hbs_bench::{
 };
 use hbs_catalog::{DeviceType, Param, ReadingClass, SafeDecl};
 use hbs_schema::{Name, Origin, UnitTable, Value, ValueType, human_text, language::LocalizedText};
-use hbs_wire::device::{ArgValue, Invoke, SafePlanEntry, ValueFault};
+use hbs_wire::device::{Invoke, SafePlanEntry, ValueFault};
+use hbs_wire::session::ArgSlot;
 
 #[derive(Clone)]
 pub struct Reply {
@@ -70,7 +71,7 @@ fn value_fault_korean(fault: &ValueFault) -> String {
 }
 
 fn arguments(
-    raw: &[(String, ArgValue)],
+    raw: &[(String, ArgSlot)],
     params: &[Param],
     units: &UnitTable,
 ) -> Result<Vec<(Name, Value)>, LocalizedText> {
@@ -87,7 +88,14 @@ fn arguments(
         .iter()
         .filter_map(
             |param| match raw.iter().find(|(key, _)| key == param.name.as_str()) {
-                Some((_, raw)) => Some(
+                Some((_, ArgSlot::Marker(_))) => {
+                    let name = param.name.as_str();
+                    Some(Err(human_text!(
+                        "argument {name}: a secret's marker, not a value",
+                        "인자 {name}: 값이 아니라 비밀의 표지"
+                    )))
+                }
+                Some((_, ArgSlot::Value(raw))) => Some(
                     hbs_wire::device::arg_from_wire(raw, &param.value_type, units)
                         .map(|value| (param.name.clone(), value))
                         .map_err(|e| LocalizedText {
@@ -306,6 +314,7 @@ pub fn safe(
             channel: Some(item.channel.clone()),
             args: Vec::new(),
             deadline_ms: 0,
+            artifact_dir: None,
         },
         target,
         unit,

@@ -350,7 +350,7 @@ impl Run<'_> {
         let args = self.parameters(&verb, &declaration.params, &[])?;
         let mut pending = self.begin_invoke(&verb, &args, 0)?;
         let called = self.driver.wait(&mut pending, true)?;
-        let done = observe::result::<device::Invoked>(&called)
+        let done = observe::invoked(&called)
             .is_ok_and(|answer| answer.outcome == Known::Known(device::Outcome::Done));
         let reading_args = self.parameters(&confirm.name, &confirm.params, &[])?;
         let mut pending = self.begin_invoke(&confirm.name, &reading_args, 0)?;

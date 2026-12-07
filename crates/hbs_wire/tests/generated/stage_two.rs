@@ -160,12 +160,15 @@ fn every_generated_value_is_spelled_and_read_back_as_itself_in_the_three_places(
             call: g.text(),
             verb: g.text(),
             channel: None,
-            args: vec![("v".to_owned(), arg)],
+            args: vec![("v".to_owned(), arg.into())],
             deadline_ms: g.u64(),
+            artifact_dir: None,
         });
         round_trip(&Invoked {
             outcome: Known::Known(Outcome::Done),
             values: vec![("v".to_owned(), out)],
+            basis: None,
+            artifacts: None,
         });
     }
 }
@@ -248,7 +251,7 @@ fn every_generated_bundle_b_body_and_value_with_as_is_read_back_as_written() {
         });
         let args = distinct(&mut g, 4)
             .into_iter()
-            .map(|name| (name, arg(&mut g)))
+            .map(|name| (name, arg(&mut g).into()))
             .collect();
         round_trip(&Invoke {
             device: g.text(),
@@ -258,6 +261,7 @@ fn every_generated_bundle_b_body_and_value_with_as_is_read_back_as_written() {
             channel: g.maybe(Gen::text),
             args,
             deadline_ms: g.u64(),
+            artifact_dir: None,
         });
         let values = distinct(&mut g, 4)
             .into_iter()
@@ -276,6 +280,8 @@ fn every_generated_bundle_b_body_and_value_with_as_is_read_back_as_written() {
         round_trip(&Invoked {
             outcome: Known::Known(Outcome::Done),
             values,
+            basis: None,
+            artifacts: None,
         });
     }
 }

@@ -151,6 +151,9 @@ fn every_reading_answer_holds_the_fields_units_words_and_origin_that_the_stage_t
                     else {
                         panic!("{}: {arg} is a parameter of {}", x.context, request.verb);
                     };
+                    let Some(value) = value.value() else {
+                        panic!("{}: {arg} is a marker", x.context);
+                    };
                     assert!(
                         arg_from_wire(value, &param.value_type, &units).is_ok(),
                         "{}: {arg}",

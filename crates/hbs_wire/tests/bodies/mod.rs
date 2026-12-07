@@ -305,6 +305,7 @@ fn the_variants_decode_into_the_values_they_spell() {
                 target: s("off"),
                 delay_ms: 0,
                 grace_ms: 0,
+                session_id: None,
             },
             SafePlanEntry {
                 endpoint: s("out1"),
@@ -312,6 +313,7 @@ fn the_variants_decode_into_the_values_they_spell() {
                 target: s("off"),
                 delay_ms: 100,
                 grace_ms: 50,
+                session_id: None,
             },
         ]
     );
@@ -334,7 +336,8 @@ fn the_variants_decode_into_the_values_they_spell() {
                         value: json("\"high\""),
                         unit: None,
                         kind: None,
-                    },
+                    }
+                    .into(),
                 ),
                 (
                     s("count"),
@@ -342,10 +345,12 @@ fn the_variants_decode_into_the_values_they_spell() {
                         value: json("\"3\""),
                         unit: None,
                         kind: None,
-                    },
+                    }
+                    .into(),
                 ),
             ],
             deadline_ms: 5000,
+            artifact_dir: None,
         }
     );
     let outcomes: Vec<Known<Outcome>> = (11..=14)
@@ -452,6 +457,8 @@ fn the_returned_values_keep_their_text_origin_time_and_clock() {
         Invoked {
             outcome: known(Outcome::Done),
             values: Vec::new(),
+            basis: None,
+            artifacts: None,
         }
     );
 }

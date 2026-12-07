@@ -151,7 +151,7 @@ fn open_modes_and_outcomes_are_closed_tables() {
 fn the_mask_lists_are_the_contracted_members() {
     assert_eq!(
         MASKED_TRANSCRIPT_FIELDS,
-        ["host.version", "adapter.version"]
+        ["host.version", "adapter.version", "artifact_dir"]
     );
     assert_eq!(
         MASKED_HEADER_FIELDS,

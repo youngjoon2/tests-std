@@ -252,6 +252,7 @@ fn invoke(endpoint: &str, verb: &str, channel: Option<&str>) -> device::Invoke {
         channel: channel.map(Into::into),
         args: Vec::new(),
         deadline_ms: 1000,
+        artifact_dir: None,
     }
 }
 

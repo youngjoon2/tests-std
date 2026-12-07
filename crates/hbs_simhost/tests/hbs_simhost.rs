@@ -35,6 +35,8 @@
 //!   row j3) cite, against the stage-2 `supply.type.toml` their runs give the simulator.
 //! - `faults`: contract 28 fault modes, strict file decoding, journals and EOF safety,
 //!   cancellation, credit and delayed safety plans through the process boundary.
+//! - `bundle_e`: what this host refuses of bundle E, which it does not run yet: every request of a
+//!   session, a safe plan with a session entry, a secret's marker and a folder for artifacts.
 
 #![expect(
     clippy::unwrap_used,
@@ -42,6 +44,7 @@
 )]
 
 mod bundle_b;
+mod bundle_e;
 mod ends;
 mod faults;
 mod premises;

@@ -26,6 +26,7 @@ use hbs_wire::command::{CommandOutput, ComputedValue, Finished, Method, Run};
 use hbs_wire::device::{
     self, Body, ErrorData, ErrorKind, ErrorObject, Initialize, Initialized, PeerInfo, value_to_wire,
 };
+use hbs_wire::session::ArgSlot;
 use hbs_wire::{Known, PROTOCOL, WireError};
 
 use crate::calc::{self, Refusal, Stop};
@@ -252,7 +253,23 @@ fn command(params: Option<&RawValue>) -> Result<Box<RawValue>, Refusal> {
             "calc 명령은 역할을 받지 않음"
         )));
     }
-    let finished = match calc::run(&run.command, &run.args) {
+    if run.artifact_dir.is_some() {
+        return Err(rejected(human_text!(
+            "a calc command makes no artifact",
+            "calc 명령은 아티팩트를 만들지 않음"
+        )));
+    }
+    let mut args = Vec::with_capacity(run.args.len());
+    for (name, arg) in run.args {
+        let ArgSlot::Value(value) = arg else {
+            return Err(rejected(human_text!(
+                "argument {name}: a secret's marker, not a value",
+                "인자 {name}: 값이 아니라 비밀의 표지"
+            )));
+        };
+        args.push((name, value));
+    }
+    let finished = match calc::run(&run.command, &args) {
         Ok(value) => {
             let spelled = value_to_wire(&value).map_err(|error| {
                 rejected(human_text!(
@@ -272,12 +289,14 @@ fn command(params: Option<&RawValue>) -> Result<Box<RawValue>, Refusal> {
                     }),
                 )],
                 detail: None,
+                artifacts: None,
             }
         }
         Err(Stop::Failed(failure)) => Finished {
             outcome: Known::Known(device::Outcome::Failed),
             outputs: Vec::new(),
             detail: Some(failure.word().to_owned()),
+            artifacts: None,
         },
         Err(Stop::Refused(refusal)) => return Err(refusal),
     };
@@ -375,8 +394,9 @@ fn note(text: &str) {
 #[cfg(test)]
 mod tests {
     use hbs_rpc::RawValue;
-    use hbs_wire::command::Method;
-    use hbs_wire::device::{Body, ErrorObject};
+    use hbs_wire::command::{Method, Run};
+    use hbs_wire::device::{Body, ErrorKind, ErrorObject};
+    use hbs_wire::session::{ArgSlot, SecretMarker};
 
     use super::{Session, dropped, error_body};
     use crate::text::check::no_english_prose;
@@ -416,6 +436,48 @@ mod tests {
             let body = error_body(&refusal).unwrap();
             let error = ErrorObject::decode(&body).unwrap().value;
             assert_eq!(error.data.detail.as_deref(), Some(english));
+        }
+    }
+
+    /// Package P3-N3W: a run with a folder for artifacts or with a secret's marker for an argument
+    /// is refused, in both languages. Catches the folder ignored, so that the command would seem
+    /// to have made no artifact, and a marker left out of a calculation.
+    #[test]
+    fn a_run_with_a_folder_or_a_marker_is_refused() {
+        let run = Run {
+            command: "calc.difference@1".to_owned(),
+            args: Vec::new(),
+            roles: Vec::new(),
+            deadline_ms: 1000,
+            artifact_dir: None,
+        };
+        let name = hbs_schema::Name::new("diag_key").unwrap();
+        let marker = ArgSlot::Marker(SecretMarker::Stored(name));
+        for (run, english) in [
+            (
+                Run {
+                    artifact_dir: Some(r"C:\EXAMPLE\cmd1".to_owned()),
+                    ..run.clone()
+                },
+                "a calc command makes no artifact",
+            ),
+            (
+                Run {
+                    args: vec![("a".to_owned(), marker)],
+                    ..run
+                },
+                "argument a: a secret's marker, not a value",
+            ),
+        ] {
+            let mut session = Session { greeted: true };
+            let params = run.encode().unwrap();
+            let refusal = session
+                .answer(Method::Run.as_str(), Some(&params))
+                .err()
+                .unwrap();
+            assert_eq!(refusal.kind, ErrorKind::Rejected);
+            assert_eq!(refusal.detail.english, english);
+            no_english_prose(&refusal.detail.korean);
         }
     }
 

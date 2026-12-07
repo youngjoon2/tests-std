@@ -63,6 +63,19 @@ fn understood<T: Body>(raw: &RawValue) -> Option<T> {
     received.unknown_fields.is_empty().then_some(received.value)
 }
 
+/// The result of a call with no member this host does not understand. An aggregate's basis and a
+/// call's artifacts answer what this host does not ask for yet (bundle E): nothing would read
+/// them, so a result that holds one is not understood.
+pub(crate) fn call_body(raw: &RawValue) -> Option<Invoked> {
+    understood::<Invoked>(raw).filter(|body| body.basis.is_none() && body.artifacts.is_none())
+}
+
+/// The result of `device.safe`, likewise: the plans this host stores name no session, so a
+/// result that answers for one is not understood as a whole (`hbs_wire.md`, "P3-C2").
+pub(crate) fn safe_body(raw: &RawValue) -> Option<SafeDone> {
+    understood::<SafeDone>(raw).filter(|body| body.sessions.is_none())
+}
+
 /// An error reply this version understands: a kind it knows, no unknown member, and no empty
 /// `detail` (a record cannot hold an empty text: `encode_line` refuses it; decision 12 of
 /// package S1-C, S1-12 2). `code` and `message` are not looked at: the meaning is `data.kind`.
@@ -358,7 +371,7 @@ pub fn safe_done(
     channel: &str,
 ) -> (ExchangeOutcome, Vec<SafeChannelResult>) {
     match member(message) {
-        Some(Member::Result(raw)) => match understood::<SafeDone>(raw) {
+        Some(Member::Result(raw)) => match safe_body(raw) {
             Some(body)
                 if body
                     .channels
@@ -399,7 +412,7 @@ pub fn session_safe(
     channels: &[(String, String)],
 ) -> (ExchangeOutcome, Vec<hbs_engine::SessionSafeResult>) {
     match member(message) {
-        Some(Member::Result(raw)) => match understood::<SafeDone>(raw) {
+        Some(Member::Result(raw)) => match safe_body(raw) {
             Some(body)
                 if each_once(&body.channels)
                     && body.channels.iter().all(|entry| {
@@ -485,7 +498,7 @@ pub fn invoked(
 ) -> CallReply {
     match member(message) {
         Some(Member::Result(raw)) => {
-            let Some(body) = understood::<Invoked>(raw) else {
+            let Some(body) = call_body(raw) else {
                 return call_unknown(message);
             };
             match body.outcome {

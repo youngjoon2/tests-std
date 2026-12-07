@@ -13,6 +13,7 @@
 //! their bodies (`hbs_wire.md` 17, 22).
 
 use crate::common::{Known, RawJson, Received, WireError};
+use crate::session::{self, ArgSlot, ArtifactReport, Basis, SafeSession};
 use crate::value::{self, Grammar, KindFault, Scalar};
 use crate::{json, mask, ratings};
 use hbs_schema::{
@@ -60,6 +61,16 @@ pub enum Method {
     TunnelWrite,
     TunnelRead,
     DriverDiscover,
+    /// Bundle E (`hbs_wire.md`, "P3-C2"): start a declared session.
+    DeviceSessionStart,
+    /// Bundle E: change a session's declared update arguments.
+    DeviceSessionUpdate,
+    /// Bundle E: a session's state and declared fields.
+    DeviceSessionRead,
+    /// Bundle E: stop a session.
+    DeviceSessionStop,
+    /// Bundle E: a session's state changed by itself (a notification from the adapter).
+    DeviceSessionEvent,
 }
 
 /// The send and receive class of a message on the `hbs_rpc` lanes (contract 20, widened by
@@ -93,8 +104,8 @@ pub enum MessageKind {
 
 impl Method {
     /// Every method, bundle A first, each bundle in the order of its protocol table
-    /// (`hbs_wire.md` 3 and 17.1).
-    pub const ALL: [Method; 19] = [
+    /// (`hbs_wire.md` 3, 17.1, 24.1, 30 and "P3-C2").
+    pub const ALL: [Method; 24] = [
         Method::Initialize,
         Method::DeviceOpen,
         Method::DeviceSafePlan,
@@ -114,6 +125,11 @@ impl Method {
         Method::TunnelWrite,
         Method::TunnelRead,
         Method::DriverDiscover,
+        Method::DeviceSessionStart,
+        Method::DeviceSessionUpdate,
+        Method::DeviceSessionRead,
+        Method::DeviceSessionStop,
+        Method::DeviceSessionEvent,
     ];
 
     /// The method name on the wire.
@@ -138,6 +154,11 @@ impl Method {
             Method::TunnelWrite => "tunnel.write",
             Method::TunnelRead => "tunnel.read",
             Method::DriverDiscover => "driver.discover",
+            Method::DeviceSessionStart => session::SESSION_START,
+            Method::DeviceSessionUpdate => session::SESSION_UPDATE,
+            Method::DeviceSessionRead => session::SESSION_READ,
+            Method::DeviceSessionStop => session::SESSION_STOP,
+            Method::DeviceSessionEvent => session::SESSION_EVENT,
         }
     }
 
@@ -163,17 +184,20 @@ impl Method {
         }
     }
 
-    /// Who writes the message: `device.event` and `log` come from the adapter, every other
-    /// method from the host.
+    /// Who writes the message: `device.event`, `log`, `tunnel.write` and
+    /// `device.session_event` come from the adapter, every other method from the host.
     pub fn direction(&self) -> Direction {
         match self {
-            Method::DeviceEvent | Method::Log | Method::TunnelWrite => Direction::AdapterToHost,
+            Method::DeviceEvent
+            | Method::Log
+            | Method::TunnelWrite
+            | Method::DeviceSessionEvent => Direction::AdapterToHost,
             _ => Direction::HostToAdapter,
         }
     }
 
-    /// `device.credit`, `device.event` and `log` are notifications; every other method is a
-    /// request.
+    /// `device.credit`, `device.event`, `log`, `device.cancel`, `device.kick`, the tunnel's two
+    /// and `device.session_event` are notifications; every other method is a request.
     pub fn kind(&self) -> MessageKind {
         match self {
             Method::DeviceCredit
@@ -182,7 +206,8 @@ impl Method {
             | Method::DeviceCancel
             | Method::DeviceKick
             | Method::TunnelWrite
-            | Method::TunnelRead => MessageKind::Notification,
+            | Method::TunnelRead
+            | Method::DeviceSessionEvent => MessageKind::Notification,
             _ => MessageKind::Request,
         }
     }
@@ -369,6 +394,11 @@ pub struct SafePlanEntry {
     pub delay_ms: u64,
     /// How long an uninterruptible action in progress may go on first.
     pub grace_ms: u64,
+    /// Bundle E: a session entry. The entry stops this session and `target` is the session's
+    /// declared name, not a verb; the host named the session (`r<n>`) and it may not have
+    /// started yet. `None` is a verb entry, as before. Whoever stores or executes a plan and
+    /// holds no session refuses a plan with such an entry.
+    pub session_id: Option<String>,
 }
 
 /// `device.safe_plan` params.
@@ -407,8 +437,11 @@ pub struct Invoke {
     /// A verb, or the name of a level reading (OD-2).
     pub verb: String,
     pub channel: Option<String>,
-    pub args: Vec<(String, ArgValue)>,
+    /// Each a value or, to the simulator only, the marker of a secret (bundle E).
+    pub args: Vec<(String, ArgSlot)>,
     pub deadline_ms: u64,
+    /// Bundle E: the absolute folder of the call's declared artifacts, to a bench adapter only.
+    pub artifact_dir: Option<String>,
 }
 
 /// `outcome` of `device.invoke`.
@@ -460,6 +493,10 @@ pub struct ValueOut {
 pub struct Invoked {
     pub outcome: Known<Outcome>,
     pub values: Vec<(String, ValueOut)>,
+    /// Bundle E: the basis of an aggregate reading's values.
+    pub basis: Option<Basis>,
+    /// Bundle E: the artifacts the call says it wrote into its `artifact_dir`.
+    pub artifacts: Option<Vec<ArtifactReport>>,
 }
 
 /// `device.safe` params.
@@ -482,7 +519,11 @@ pub struct SafeChannel {
 /// `device.safe` result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SafeDone {
+    /// One for each verb entry of the plan.
     pub channels: Vec<SafeChannel>,
+    /// Bundle E: one for each session entry of the plan, in the plan's order; `None` for a plan
+    /// without one.
+    pub sessions: Option<Vec<SafeSession>>,
 }
 
 /// `device.close` params.
@@ -1011,14 +1052,16 @@ pub fn ratings_to_wire(ratings: &[Rating]) -> Result<RawJson, WireError> {
 }
 
 /// Members of a message line that differ between runs and builds, written `*` in the
-/// reference transcripts: `params.host.version` of an `initialize` request and
-/// `result.adapter.version` of its result.
-pub const MASKED_TRANSCRIPT_FIELDS: [&str; 2] = ["host.version", "adapter.version"];
+/// reference transcripts: `params.host.version` of an `initialize` request,
+/// `result.adapter.version` of its result, and `params.artifact_dir` of a call that has a place
+/// for its artifacts (a folder of the run, `hbs_wire.md`, "P3-C2").
+pub const MASKED_TRANSCRIPT_FIELDS: [&str; 3] = ["host.version", "adapter.version", "artifact_dir"];
 
 /// One message line as written on the wire (no prefix, no line ending) with the members of
 /// [`MASKED_TRANSCRIPT_FIELDS`] written `*`: `params.host.version` when `method` is
-/// `initialize`, and `result.adapter.version` when `result.adapter` is an object with a
-/// `version`. Every other byte stays as it is, and every other line comes back unchanged. A
+/// `initialize`, `result.adapter.version` when `result.adapter` is an object with a `version`,
+/// and `params.artifact_dir` when `method` is `device.session_start`, `device.invoke` or
+/// `command.run`. Every other byte stays as it is, and every other line comes back unchanged. A
 /// line that is not one JSON object is [`WireError::NotObject`].
 pub fn mask_transcript_line(line: &str) -> Result<String, WireError> {
     mask::transcript_line(line)

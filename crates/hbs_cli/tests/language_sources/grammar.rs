@@ -175,6 +175,16 @@ const PLURAL_KEPT: &[(&str, &str, &str)] = &[
         "{count} entries, limit {limit}",
         "the count is above the limit, which is at least 1",
     ),
+    (
+        "hbs_sim/src/world/sessions.rs",
+        "as its `max_live` {1} lets",
+        "the verb of `max_live`, the bound before the value; no noun",
+    ),
+    (
+        "hbs_sim/src/world/sessions.rs",
+        "no session with the handle {0} runs",
+        "the verb of `session`; the value is a handle's number, no count",
+    ),
 ];
 
 /// One placeholder of a template: its name (before any `:`) and where its text ends.

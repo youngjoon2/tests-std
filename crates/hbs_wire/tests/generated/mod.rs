@@ -12,6 +12,7 @@
 //! kept as received, generated with drawn escapes and characters outside ASCII, and stands in
 //! the line as those bytes.
 
+mod bundle_e;
 mod stage_three;
 mod stage_two;
 
@@ -354,6 +355,7 @@ fn every_generated_body_is_read_back_as_written() {
                 target: g.text(),
                 delay_ms: g.u64(),
                 grace_ms: g.u64(),
+                session_id: None,
             }),
         });
         round_trip(&SafePlanStored { stored: g.u64() });
@@ -366,7 +368,7 @@ fn every_generated_body_is_read_back_as_written() {
                     unit: g.maybe(Gen::text),
                     kind: None,
                 };
-                (name, value)
+                (name, value.into())
             })
             .collect();
         round_trip(&Invoke {
@@ -377,6 +379,7 @@ fn every_generated_body_is_read_back_as_written() {
             channel: g.maybe(Gen::text),
             args,
             deadline_ms: g.u64(),
+            artifact_dir: None,
         });
         let values = distinct(&mut g, 4)
             .into_iter()
@@ -398,6 +401,8 @@ fn every_generated_body_is_read_back_as_written() {
                 Outcome::parse,
             ),
             values,
+            basis: None,
+            artifacts: None,
         });
         round_trip(&Safe {
             device: g.text(),
@@ -410,6 +415,7 @@ fn every_generated_body_is_read_back_as_written() {
                 channel: g.text(),
                 commanded: g.flag(),
             }),
+            sessions: None,
         });
         round_trip(&Close { device: g.text() });
         round_trip(&Empty {});

@@ -241,6 +241,7 @@ fn the_refused_shapes_of_the_variants_are_not_understood() {
             }),
         )],
         detail: Some("no_capture".to_owned()),
+        artifacts: None,
     };
     assert!(success_with_reason.encode().is_err());
 }

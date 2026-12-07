@@ -45,6 +45,33 @@ pub(super) fn result<T: Body>(message: &Message) -> Result<T, Said> {
     Ok(value.value)
 }
 
+/// A call's result. The conformance calls ask for no aggregate and no artifact, so a result that
+/// answers one is refused as a result with a member of no known meaning is.
+pub(super) fn invoked(message: &Message) -> Result<Invoked, Said> {
+    let body: Invoked = result(message)?;
+    if body.basis.is_some() || body.artifacts.is_some() {
+        return Err(human!(
+            "a basis or artifacts that were not asked for: {}",
+            "묻지 않은 근거나 아티팩트가 있다: {}",
+            message.raw()
+        ));
+    }
+    Ok(body)
+}
+
+/// The result of `device.safe`, whose stored plan names no session here.
+pub(super) fn safe_done(message: &Message) -> Result<device::SafeDone, Said> {
+    let body: device::SafeDone = result(message)?;
+    if body.sessions.is_some() {
+        return Err(human!(
+            "sessions that the stored plan does not hold: {}",
+            "저장한 계획에 없는 세션이 있다: {}",
+            message.raw()
+        ));
+    }
+    Ok(body)
+}
+
 pub(super) fn error(message: &Message) -> Result<ErrorKind, Said> {
     if !matches!(message.kind, MessageKind::Response { is_error: true, .. }) {
         return Err(human!(
@@ -96,7 +123,7 @@ pub(super) fn values(
     clock: ClockName,
     units: &UnitTable,
 ) -> Result<Vec<(Name, Value)>, Said> {
-    let body: Invoked = result(message)?;
+    let body = invoked(message)?;
     // A device's explicit refusal (a Modbus exception reply, an SLCAN BEL) is named apart.
     if body.outcome == Known::Known(Outcome::Rejected) {
         return Err(human!(
@@ -276,7 +303,33 @@ mod tests {
     use hbs_schema::{ClockName, Nanos, Origin, TimeInterval};
     use hbs_wire::Known;
 
-    use super::as_declared;
+    use super::{as_declared, invoked, safe_done};
+
+    /// Package P3-N3W: the hand answers of bundle E a conformance call does not ask for: a basis,
+    /// artifacts, and the sessions of a safe. Catches a driver that passes a vector while saying
+    /// what the vector did not look at.
+    #[test]
+    fn an_answer_of_bundle_e_that_no_vector_asks_for_is_refused() {
+        let lines = include_str!("../../../../fixtures/s15/bundle_e/session.transcript")
+            .lines()
+            .chain(include_str!("../../../../fixtures/s15/bundle_e/bench.transcript").lines());
+        let (mut plain, mut basis, mut artifacts, mut sessions) = (0, 0, 0, 0);
+        for line in lines.filter_map(|line| line.strip_prefix("< ")) {
+            let message = hbs_rpc::Message::parse(line.as_bytes()).unwrap();
+            if let Ok(body) = super::result::<hbs_wire::device::Invoked>(&message) {
+                let asked = body.basis.is_none() && body.artifacts.is_none();
+                assert_eq!(invoked(&message).is_ok(), asked, "{line}");
+                basis += usize::from(body.basis.is_some());
+                artifacts += usize::from(body.artifacts.is_some());
+                plain += usize::from(asked);
+            }
+            if super::result::<hbs_wire::device::SafeDone>(&message).is_ok() {
+                assert!(safe_done(&message).is_err(), "{line}");
+                sessions += 1;
+            }
+        }
+        assert_eq!((plain, basis, artifacts, sessions), (3, 2, 1, 2));
+    }
 
     const AT: TimeInterval = TimeInterval {
         earliest: Some(Nanos(1)),

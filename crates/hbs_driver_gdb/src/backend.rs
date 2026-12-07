@@ -1263,6 +1263,7 @@ mod tests {
             channel: Some("ep1".into()),
             args: Vec::new(),
             deadline_ms: 400,
+            artifact_dir: None,
         };
         let end = Instant::now() + margin;
         let error = backend.invoke(&call, end).unwrap_err();
@@ -1330,9 +1331,13 @@ mod tests {
             channel: Some("ep1".into()),
             args: args
                 .iter()
-                .map(|(name, value)| ((*name).to_owned(), device::value_to_wire(value).unwrap()))
+                .map(|(name, value)| {
+                    let value = device::value_to_wire(value).unwrap();
+                    ((*name).to_owned(), value.into())
+                })
                 .collect(),
             deadline_ms: 400,
+            artifact_dir: None,
         }
     }
     fn open_of(driver: &str, address: &str, mode: Known<device::OpenMode>) -> device::DeviceOpen {
@@ -1596,6 +1601,7 @@ mod tests {
             target: target.into(),
             delay_ms: 0,
             grace_ms: 0,
+            session_id: None,
         };
         let SafeItemOutcome::NotCommanded(reason) = backend.safe_item("d9", &item("halt"), end)
         else {

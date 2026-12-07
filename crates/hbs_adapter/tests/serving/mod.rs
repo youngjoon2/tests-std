@@ -3,6 +3,7 @@ use futures::{StreamExt, executor::block_on};
 use hbs_wire::{
     Known,
     device::{self, Body, ErrorKind, Method, OpenMode, SafeReasonKind},
+    session,
 };
 use support::*;
 
@@ -663,7 +664,8 @@ fn safe_only_refuses_a_read_with_arguments() {
             value: raw("true"),
             unit: None,
             kind: Some(Known::Known(device::ValueKind::Bool)),
-        },
+        }
+        .into(),
     ));
     let rejected =
         error(block_on(pending(&mut connection, Method::DeviceInvoke, &request)).unwrap());
@@ -671,6 +673,185 @@ fn safe_only_refuses_a_read_with_arguments() {
     let (code, journal, _, _) = finish(connection, events, journal);
     assert_eq!(code, 0);
     assert!(!journal.contains("invoke EXAMPLE1 c1"));
+}
+
+/// The four requests of a session of `device`, with their methods.
+fn session_requests(
+    connection: &mut hbs_rpc::Connection,
+    device: &str,
+) -> Vec<(Method, hbs_rpc::PendingResponse)> {
+    let device = || device.to_owned();
+    let (call, session_id) = (|| "c1".to_owned(), || "r1".to_owned());
+    let deadline_ms = 1000;
+    let mut all = Vec::new();
+    let method = Method::DeviceSessionStart;
+    let body = session::SessionStart {
+        device: device(),
+        endpoint: "supply".into(),
+        call: call(),
+        session: "profile".into(),
+        session_id: session_id(),
+        channel: Some("a".into()),
+        args: Vec::new(),
+        deadline_ms,
+        artifact_dir: None,
+    };
+    all.push((method, pending(connection, method, &body)));
+    let method = Method::DeviceSessionUpdate;
+    let body = session::SessionUpdate {
+        device: device(),
+        call: call(),
+        session_id: session_id(),
+        args: Vec::new(),
+        deadline_ms,
+    };
+    all.push((method, pending(connection, method, &body)));
+    let method = Method::DeviceSessionRead;
+    let body = session::SessionRead {
+        device: device(),
+        call: call(),
+        session_id: session_id(),
+        deadline_ms,
+    };
+    all.push((method, pending(connection, method, &body)));
+    let method = Method::DeviceSessionStop;
+    let body = session::SessionStop {
+        device: device(),
+        call: call(),
+        session_id: session_id(),
+        deadline_ms,
+    };
+    all.push((method, pending(connection, method, &body)));
+    all
+}
+
+/// Package P3-N3W: the runtime reads bundle E and runs none of it. A start is `unsupported` (no
+/// driver here declares a session), in a safe-only device `rejected`; an update, a read and a stop
+/// of a session it does not know are `rejected`, and so is each on a device that is not open and
+/// each whose params do not read. None reaches the driver. Catches a start answered `done`, a stop
+/// of nothing answered `stopped`, and a request left without an answer.
+#[test]
+fn every_request_of_a_session_is_refused_before_the_driver() {
+    if supervised("serving::every_request_of_a_session_is_refused_before_the_driver") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    open(&mut connection, "EXAMPLE2", OpenMode::SafeOnly);
+    for (device, started) in [
+        ("EXAMPLE1", ErrorKind::Unsupported),
+        ("EXAMPLE2", ErrorKind::Rejected),
+        ("EXAMPLE9", ErrorKind::Rejected),
+    ] {
+        for (method, reply) in session_requests(&mut connection, device) {
+            let expected = if method == Method::DeviceSessionStart {
+                started
+            } else {
+                ErrorKind::Rejected
+            };
+            let refused = error(block_on(reply).unwrap());
+            assert_eq!(
+                refused.data.kind,
+                Known::Known(expected),
+                "{device} {method:?}"
+            );
+            let empty = pending(&mut connection, method, &device::Empty {});
+            let refused = error(block_on(empty).unwrap());
+            assert_eq!(refused.data.kind, Known::Known(ErrorKind::Rejected));
+        }
+    }
+    // No safety plan was stored, and none was needed to refuse.
+    let (_, journal, _, _) = finish(connection, events, journal);
+    let calls: Vec<_> = journal
+        .lines()
+        .filter(|line| !line.starts_with("hbs-adapter-journal "))
+        .filter(|line| !line.starts_with("close ") && !line.starts_with("end "))
+        .collect();
+    assert_eq!(calls, ["open EXAMPLE1 normal", "open EXAMPLE2 safe_only"]);
+}
+
+/// A plan that stops a session, also by the name of a declared safety verb, is refused over the
+/// connection, and what runs on `device.safe` and on EOF is the plan stored before: channel `a`
+/// alone. Catches the entry run as a verb on channel `b` in either path, and a plan stored without
+/// its session.
+#[test]
+fn a_plan_that_stops_a_session_leaves_the_stored_plan_to_safe_and_eof() {
+    if supervised("serving::a_plan_that_stops_a_session_leaves_the_stored_plan_to_safe_and_eof") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let entry = |session: Option<&str>| device::SafePlanEntry {
+        endpoint: "supply".into(),
+        channel: "b".into(),
+        target: "off".into(),
+        delay_ms: 0,
+        grace_ms: 0,
+        session_id: session.map(str::to_owned),
+    };
+    for plan in [
+        vec![entry(Some("r1"))],
+        vec![entry(Some("r1")), entry(None)],
+    ] {
+        let body = device::SafePlan {
+            device: "EXAMPLE1".into(),
+            revision: 2,
+            plan,
+        };
+        let refused = pending(&mut connection, Method::DeviceSafePlan, &body);
+        let refused = error(block_on(refused).unwrap());
+        assert_eq!(refused.data.kind, Known::Known(ErrorKind::Unsupported));
+    }
+    let done: device::SafeDone = answer(
+        &mut connection,
+        Method::DeviceSafe,
+        &device::Safe {
+            device: "EXAMPLE1".into(),
+            deadline_ms: 1000,
+        },
+    );
+    assert_eq!((done.channels.len(), done.sessions), (1, None));
+    assert!(done.channels[0].commanded && done.channels[0].channel == "a");
+    let (code, journal, stderr, _) = finish(connection, events, journal);
+    assert_eq!(code, 0, "{stderr}");
+    let safety: Vec<_> = journal
+        .lines()
+        .filter(|line| line.starts_with("safe "))
+        .collect();
+    assert_eq!(safety, ["safe EXAMPLE1 a off", "safe EXAMPLE1 a off"]);
+}
+
+/// A call with a folder for artifacts (`unsupported`) or with a secret's marker in place of an
+/// argument (`rejected`) does not reach the driver. Catches the folder ignored, so that the call
+/// would seem to have made no artifact, and a marker handed to a driver as an argument.
+#[test]
+fn a_call_with_a_folder_or_a_marker_does_not_reach_the_driver() {
+    if supervised("serving::a_call_with_a_folder_or_a_marker_does_not_reach_the_driver") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let mut folder = call("state", 1000);
+    folder.artifact_dir = Some(r"C:\EXAMPLE\c1".into());
+    let mut marker = call("state", 1000);
+    let name = hbs_schema::Name::new("diag_key").unwrap();
+    marker.args.push((
+        "key".into(),
+        session::ArgSlot::Marker(session::SecretMarker::Stored(name)),
+    ));
+    for (request, kind) in [
+        (folder, ErrorKind::Unsupported),
+        (marker, ErrorKind::Rejected),
+    ] {
+        let refused = pending(&mut connection, Method::DeviceInvoke, &request);
+        let refused = error(block_on(refused).unwrap());
+        assert_eq!(refused.data.kind, Known::Known(kind), "{request:?}");
+    }
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(!journal.contains("invoke "), "{journal}");
 }
 
 #[test]

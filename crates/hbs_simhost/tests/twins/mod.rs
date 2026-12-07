@@ -154,6 +154,7 @@ fn plan_on(device: &str, revision: u64, targets: &[&str], channel: &str) -> Safe
                 target: (*target).to_owned(),
                 delay_ms: 0,
                 grace_ms: 0,
+                session_id: None,
             })
             .collect(),
     }
@@ -836,7 +837,10 @@ fn a_reading_takes_the_arguments_its_parameters_declare() {
     let _ = endpoints(&mut simulator, &["probe"]);
     let read32 = |args: Vec<(String, ArgValue)>| {
         let mut request = on_twin(call("d1", "read32", &[]));
-        request.args = args;
+        request.args = args
+            .into_iter()
+            .map(|(name, value)| (name, value.into()))
+            .collect();
         request
     };
     let addr = arg("addr", IDENTITY.0, ValueKind::Address);
@@ -848,7 +852,8 @@ fn a_reading_takes_the_arguments_its_parameters_declare() {
         assert_eq!(value.value.get(), format!("\"{expected}\""), "mask {mask}");
     }
     let mut state_with_mask = on_twin(call("d1", "state", &[]));
-    state_with_mask.args = vec![arg("mask", "255", ValueKind::Int)];
+    let (name, mask) = arg("mask", "255", ValueKind::Int);
+    state_with_mask.args = vec![(name, mask.into())];
     for (case, request) in [
         (
             "an argument that is not a parameter of the reading",

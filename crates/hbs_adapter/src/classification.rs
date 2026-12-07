@@ -8,6 +8,8 @@ pub enum DispatchPriority {
     Safe,
     Kick,
     Flow,
+    /// A session's stop: after safety and flow, before every other ordinary request.
+    SessionStop,
     Normal,
     Log,
 }
@@ -32,7 +34,12 @@ pub fn intake(method: Method) -> Intake {
         | Method::DeviceHealth
         | Method::TunnelWrite
         | Method::TunnelRead
-        | Method::DriverDiscover => Intake::Normal,
+        | Method::DriverDiscover
+        | Method::DeviceSessionStart
+        | Method::DeviceSessionUpdate
+        | Method::DeviceSessionRead
+        | Method::DeviceSessionStop
+        | Method::DeviceSessionEvent => Intake::Normal,
     }
 }
 
@@ -41,6 +48,7 @@ pub fn priority(method: Method) -> DispatchPriority {
         Method::DeviceSafe => DispatchPriority::Safe,
         Method::DeviceKick => DispatchPriority::Kick,
         Method::DeviceCredit | Method::DeviceCancel => DispatchPriority::Flow,
+        Method::DeviceSessionStop => DispatchPriority::SessionStop,
         Method::Log => DispatchPriority::Log,
         Method::Initialize
         | Method::DeviceOpen
@@ -55,7 +63,11 @@ pub fn priority(method: Method) -> DispatchPriority {
         | Method::DeviceHealth
         | Method::TunnelWrite
         | Method::TunnelRead
-        | Method::DriverDiscover => DispatchPriority::Normal,
+        | Method::DriverDiscover
+        | Method::DeviceSessionStart
+        | Method::DeviceSessionUpdate
+        | Method::DeviceSessionRead
+        | Method::DeviceSessionEvent => DispatchPriority::Normal,
     }
 }
 

@@ -67,7 +67,7 @@ pub mod device {
     pub struct SafePlanStored { pub stored: u64 }
     pub struct ArgValue { pub value: RawJson, pub unit: Option<String>, pub kind: Option<Known<ValueKind>> }   // 29b: value가 RawJson, kind
     pub struct Invoke { pub device: String, pub endpoint: String, pub call: String, pub verb: String, pub channel: Option<String>,
-        pub args: Vec<(String, ArgValue)>, pub deadline_ms: u64 }
+        pub args: Vec<(String, session::ArgSlot)>, pub deadline_ms: u64, pub artifact_dir: Option<String> }   // P3-N3W: ArgSlot, artifact_dir(「P3-C2」)
     pub enum Outcome { Done, Rejected, Failed }                                                  // + Copy, as_str, parse
     pub struct ValueOut { pub value: RawJson, pub unit: Option<String>, pub kind: Option<Known<ValueKind>>,   // 29b: kind
         pub origin: Known<Origin>, pub t: TimeInterval, pub clock: Known<ClockName> }
@@ -92,7 +92,7 @@ pub mod device {
     pub fn arg_from_wire(raw: &ArgValue, expected: &ValueType, units: &UnitTable) -> Result<Value, ValueFault>;   // 시뮬레이터: 받은 인자
     pub fn value_out_to_wire(value: &Value, origin: Origin, t: TimeInterval, clock: ClockName)
         -> Result<ValueOut, WireError>;                                                        // 시뮬레이터: 답할 값
-    pub const MASKED_TRANSCRIPT_FIELDS: [&str; 2] = ["host.version", "adapter.version"];
+    pub const MASKED_TRANSCRIPT_FIELDS: [&str; 3] = ["host.version", "adapter.version", "artifact_dir"];   // P3-N3W: artifact_dir(「P3-C2」)
     pub fn mask_transcript_line(line: &str) -> Result<String, WireError>;
     // 29b: 묶음 B(17.1절)
     pub struct Subscribe { pub device: String, pub endpoint: String, pub stream: String, pub channel: Option<String>, pub credit: u64 }
@@ -1812,7 +1812,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 [ADR 0061](../adr/0061-session-resources-aggregates-artifacts.md)과 [ADR 0062](../adr/0062-secrets-and-masking.md)의 전송 몫이다. 선언은 [hbs_catalog.md](hbs_catalog.md)의 「P3-C1」, 기록의 뜻과 접기는 [hbs_record.md](hbs_record.md)의 「기록 판 7」, 엔진의 규칙은 [hbs_engine.md](hbs_engine.md)의 「P3-C2」, 호스트의 몫은 [hbs_cli.md](hbs_cli.md), [hbs_link.md](hbs_link.md), [hbs_run_store.md](hbs_run_store.md), [hbs_adapter.md](hbs_adapter.md)의 「P3-C2」다.
 
-더하기만 한다. `PROTOCOL`(1)과 묶음 A~D의 요청·답·기록 줄은 바이트 그대로이고, 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다. 이 꾸러미(P3-C2)는 몸의 자료와 철자(`hbs_wire::session`, `hbs_wire::secret`, `hbs_record::version7`)를 두었다. 코덱(이 절의 몸과 앞 묶음에 더하는 멤버의 `Body`, `device::Method`의 갈래와 그것을 빠짐없이 짝짓는 `hbs_adapter`·호스트의 갈래, 가림 목록)은 꾸러미 P3-N3이 쓴다. `Method`에 지금 갈래를 더하면 이 크레이트 밖의 빠짐없는 `match`가 코덱 없는 갈래를 받는다(「SLOT-C」, 「P2-C」의 전례).
+더하기만 한다. `PROTOCOL`(1)과 묶음 A~D의 요청·답·기록 줄은 바이트 그대로이고, 새 멤버를 쓰지 않는 몸은 앞과 같은 바이트다. 꾸러미 P3-C2가 몸의 자료와 철자(`hbs_wire::session`, `hbs_wire::secret`, `hbs_record::version7`)를 두었고, 꾸러미 P3-N3W가 전송의 코덱(이 절의 몸과 앞 묶음에 더하는 멤버의 `Body`, `device::Method`의 갈래와 그것을 빠짐없이 짝짓는 `hbs_adapter`·호스트의 갈래, 가림 목록)을 썼다(아래 「구현 (꾸러미 P3-N3W)」). 기록 판 7의 줄(P3-N3R)과 가림의 본문 `redact`(P3-N4)는 아직 없다. 세션을 돌리는 어댑터, 시뮬레이터 호스트, 엔진도 아직 없다: 묶음 E를 받은 쪽은 거절한다.
 
 ### 묶음 E의 메서드
 
@@ -1824,7 +1824,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `device.session_stop` | 호스트 → 어댑터 | 요청 | Normal | `device, call, session_id, deadline_ms` (`SessionStop`) | `outcome, state, values?, artifacts?` |
 | `device.session_event` | 어댑터 → 호스트 | 알림 | Normal(손실 없음) | `device, session_id, seq, state, t, clock, detail?` (`SessionEvent`) | 답 없음 |
 
-- **차례와 칸.** `Method::ALL`의 뒤(`DriverDiscover` 다음)에 이 차례로 붙는다(P3-N3). 보내는 칸은 모두 Normal이다(`hbs_rpc`의 칸은 바뀌지 않는다). 어댑터의 처리 차례에서 `device.session_stop`은 `device.safe`와 kick, credit·cancel 다음, 다른 일반 요청보다 앞이다(`hbs_adapter.md`의 「P3-C2」). `device.session_event`는 호스트가 Normal로 받는 손실 없는 알림이다: `log`처럼 버리지 않는다.
+- **차례와 칸.** `Method::ALL`의 뒤(`DriverDiscover` 다음)에 이 차례로 붙었다(P3-N3W). 보내는 칸은 모두 Normal이다(`hbs_rpc`의 칸은 바뀌지 않는다). 어댑터의 처리 차례에서 `device.session_stop`은 `device.safe`와 kick, credit·cancel 다음, 다른 일반 요청보다 앞이다(`hbs_adapter.md`의 「P3-C2」). `device.session_event`는 호스트가 Normal로 받는 손실 없는 알림이다: `log`처럼 버리지 않는다.
 - **`session_id`.** 호스트가 짓는 이름이다: 엔진의 세션 일련 `r<n>`(`hbs_engine::resources::SessionSerial`). 그 일련은 엔진의 세션 하나(시뮬레이션 실행과 명령줄 벤치 실행은 그 실행 하나, 엔진 제어의 벤치 세션은 `bench.connect`부터 그 끝까지의 모든 실행과 수동 조작)에서 1부터 이어 세고 다시 쓰지 않는다. 그래서 한 어댑터 연결의 수명 안에서 한 이름은 한 세션만 가리킨다(수정 회차 1, 판정 J206의 F1: 실행마다 `r1`부터 세면 같은 벤치 세션의 둘째 실행이 앞 실행의 세션과 같은 이름을 쓴다). 엔진은 시작을 보내기 전에 그 세션의 정지를 안전 계획에 싣고 저장을 확인한다(ADR 0061 결정 6). 그래서 이름은 시작보다 먼저 있어야 한다. 초안(DRAFT-3 A3)의 「어댑터가 답에 `session_id`를 준다」를 이것으로 바꿨다. 1~`SESSION_ID_MAX`(64) 바이트의 글이고 빈 글과 더 긴 글은 읽기와 쓰기 모두 `WrongType { field: "session_id" }`다. 어댑터는 그 글을 해석하지 않는다. 어댑터가 표에 지닌 id(`hbs_adapter.md`의 「P3-C2」)의 두 번째 시작은 오류 `rejected`다(장비에 닿기 전). 이름이 겹치지 않게 하는 것은 호스트의 몫이고 어댑터의 거절은 그 어김을 드러낼 뿐이다.
 - **`session`과 `call`.** `session`은 그 끝점 타입이 선언한 세션 이름이다. `call`은 호출 일련(`c<n>`)이고 `device.cancel`이 그것을 부른다(24.1절). 세션의 시작, 갱신, 읽기, 정지는 모두 가드가 지난 호출이라 일련을 받는다.
 - **`args`.** `device.invoke`의 `args`와 같은 꼴과 철자다(4절, 4.1절). 시작은 줄이 쓴 인자에 계획이 채운 선언 기본값을 더한 것이고, 갱신은 바꾸는 인자만이다(세션의 `update`에 든 것). 비밀 인자와 표 인자의 꼴은 아래 「비밀」과 「표 인자」다.
@@ -1852,7 +1852,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `Invoked` | `basis?`, `artifacts?`(`values` 뒤, 이 차례) | 집계 읽기의 답은 `basis`를 지닌다. 아티팩트를 선언한 동작의 답은 `artifacts`를 지닐 수 있다 |
 | `command::Run` | `artifact_dir?`(`deadline_ms` 뒤) | 코드 명령이 아티팩트를 선언했을 때. 벤치와 시뮬레이션 모두다: 팩의 프로세스는 파일을 쓸 수 있다(설계 7장 「`host_only` 코드 명령이 내는 아티팩트는 시뮬레이션에서도 저장된다」) |
 | `command::Finished` | `artifacts?`(`detail?` 뒤) | |
-| 인자 하나(`args`의 값, 묶음 A·D·E) | 표지 꼴 `{"secret":…}`, `{"sensitive":…}` | 시뮬레이션 실행에만(아래 「비밀」). Rust는 `session::ArgSlot`이고 P3-N3이 `Invoke::args`, `command::Run::args`, 콜백의 `args`의 원소를 그것으로 바꾼다 |
+| 인자 하나(`args`의 값, 묶음 A·D·E) | 표지 꼴 `{"secret":…}`, `{"sensitive":…}` | 시뮬레이션 실행에만(아래 「비밀」). Rust는 `session::ArgSlot`이고 P3-N3W가 `Invoke::args`, `command::Run::args`, 콜백의 `args`의 원소를 그것으로 바꿨다 |
 
 - **세션 항목의 실행(어댑터).** 계획의 실행 차례(시작 지연, 연 차례, 항목 차례, `hbs_adapter.md` 3.1절)는 그대로다. 엔진은 한 장치의 계획에 세션 항목을 먼저 쓰고 동작 항목을 뒤에 쓴다. 그래서 세션이 먼저 멈춘다. 세션 항목은 그 id의 세션에 정지를 하고, 그 id가 이 프로세스에 없으면 아무것도 보내지 않는다.
 - **`sessions`의 받는 쪽(호스트, 수정 회차 1의 F4).** 계획에 세션 항목이 있었으면 `sessions`는 그 항목마다 하나, 계획 차례, 같은 `session_id`여야 한다. 멤버가 없거나, 수나 차례나 id가 다르거나, 모르는 상태 철자가 있는 답은 통째로 알아듣지 못함이다(채널을 두 번 든 답과 같은 규칙, `hbs_cli.md` 11.2절): 안전 요청의 결과는 `unknown`이고 원문이 기록된다. 계획에 세션 항목이 없었는데 `sessions`가 있어도 그렇다.
@@ -1895,7 +1895,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 ### 기록 판 7의 줄
 
-[hbs_record.md](hbs_record.md)의 「기록 판 7」의 바이트다. 쓰고 읽는 규칙은 8절 그대로이고 다음을 더한다(구현은 P3-N3).
+[hbs_record.md](hbs_record.md)의 「기록 판 7」의 바이트다. 쓰고 읽는 규칙은 8절 그대로이고 다음을 더한다(구현은 P3-N3R).
 
 - **`resource`.** 멤버의 차례: `k, n, step?, op, handle, reading?, session?, session_id?, args?, t?, at?, clock?, outcome, error?, refusal?, state?, values?, release?, path?, items?, detail?, redacted?, source`. 판 6의 멤버는 같은 차례 그대로라 세션이 없는 줄의 바이트는 그대로다. `session`은 `<역할>.<세션>`(시작에만), `t`는 호출의 엔진 시계 구간, `at`은 `ended`의 순간이다(둘은 함께 서지 않는다). `values`는 `read` 줄의 `values`와 같은 꼴이다.
 - **`artifact`(새 줄).** `k, n, step?, handle?, call, name, media, path, bytes?, digest?, reported?, outcome, detail?, redacted?, source`. `digest`와 `reported.digest`는 `sha256:`가 붙은 다이제스트다(기록의 다른 다이제스트와 같다). `reported`는 `{bytes, digest}`다.
@@ -1908,7 +1908,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 ### 가림 목록
 
-`MASKED_TRANSCRIPT_FIELDS`에 `artifact_dir`을 더한다(P3-N3): `device.session_start`, `device.invoke`, `command.run`의 params에서 그 값은 실행 폴더의 절대 경로라 실행마다 다르다. 손 대화록의 그 자리는 가린 `*`다. 표 인자의 경로는 이름 있는 멤버가 아니라서 목록이 아니라 자리 표시(`@TABLE@`)로 견준다(시험이 실제 경로를 자리 표시로 바꾼다, `@HASH@`의 전례).
+`MASKED_TRANSCRIPT_FIELDS`에 `artifact_dir`을 더했다(P3-N3W): `device.session_start`, `device.invoke`, `command.run`의 params에서 그 값은 실행 폴더의 절대 경로라 실행마다 다르다. 손 대화록의 그 자리는 가린 `*`다. 표 인자의 경로는 이름 있는 멤버가 아니라서 목록이 아니라 자리 표시(`@TABLE@`)로 견준다(시험이 실제 경로를 자리 표시로 바꾼다, `@HASH@`의 전례).
 
 ### 손 기준과 시험
 
@@ -1921,8 +1921,34 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 | `fixtures/s15/secret/redact.cases` | `hbs-redact 2` | 가림의 사례 열넷(값, 소문자·대문자 16진, 두 번, 긴 값 먼저, 왼쪽 먼저, 민감한 글 값, 민감한 `bytes` 값, 이스케이프된 꼴, 없음, 이미 있는 표지, 표지 글 안, 빈 값, 짧은 값) |
 
 - 이 꾸러미(P3-C2)의 시험: `src/session.rs`의 `the_method_names_of_bundle_e_are_the_contracts`, `src/secret.rs`의 `the_markers_are_the_contracts_and_the_redaction_is_a_skeleton`, `tests/bundle_e`(`the_transcripts_store_each_session_s_stop_before_its_start`: 시작 전에 그 세션 항목이 든 계획의 저장이 확인됨, 세션 항목이 동작 항목 앞, 판이 하나씩 오름, 끝난 세션이 다음 계획에 없음, 안전의 답의 `sessions`가 계획의 세션 항목과 같음. `the_events_and_the_places_keep_their_rules`: 사건은 알림이고 `seq`가 1부터 하나씩, 자리와 비밀의 값은 벤치에만. `the_variants_have_the_members_of_the_contract_in_its_order`: 몸마다 위 표의 멤버 차례, 거부하는 꼴은 이름의 규칙 하나만 어김), `tests/record7`(줄의 멤버 차례, 아티팩트 결과마다 지니는 멤버, 값이 서지 않음과 `redacted`의 수), `tests/secret_cases`(`the_hand_cases_are_what_the_rule_gives`: 규칙을 시험 안에서 다시 지어 사례마다 출력과 수가 같음, 결과에 찾는 꼴이 없음, 갈래마다 사례가 있음).
-- P3-N3의 시험: 위 표의 줄마다 읽고 같은 바이트로 쓰기(대화록은 `mask_transcript_line`과 자리 표시를 거쳐), 거부하는 꼴 다섯의 그 멤버 거부, 새 메서드의 방향·종류·칸, 앞 묶음의 손 대화록과 변형 줄이 그대로임, `v7.lines`의 줄마다의 왕복.
-- **정책.** `tools/policy/wire-fields.txt`에 메서드 이름 다섯과 멤버 이름 `session_id`, `artifact_dir`을 더했다(이 크레이트 밖의 Rust 글자 값으로 쓰지 않는다). 흔한 낱말인 `session`, `state`, `seq`, `basis`, `span`, `samples`, `lost`, `artifacts`, `bytes`, `sha256`, `digest`, `reported`, `sessions`, `secret`, `sensitive`, `secrets`, `store`, `names`, `redacted`, `media`, `at`은 주도 세션이 `wire-keys.txt`에서 다룬다.
+- P3-N3W의 시험(`tests/bundle_e/codec.rs`, `tests/generated/bundle_e.rs`): 위 표의 묶음 E의 줄마다 읽고 같은 바이트로 쓰기(대화록은 `mask_transcript_line`을 거쳐), 거부하는 꼴 다섯의 그 멤버 거부, 몸의 뜻, 새 메서드의 방향·종류·칸, 새 멤버가 없는 앞 묶음의 몸의 바이트, 새 멤버의 차례, 가림의 자리, 멤버 하나가 빠진 몸, 모르는 멤버와 철자, 잘린 줄, 이름과 꼴의 거부, 쓰지 않는 몸, 임의의 몸의 왕복. `v7.lines`의 줄마다의 왕복은 P3-N3R의 시험이다.
+- **정책.** `tools/policy/wire-fields.txt`에 메서드 이름 다섯과 멤버 이름 `session_id`, `artifact_dir`을 더했다(이 크레이트 밖의 Rust 글자 값으로 쓰지 않는다). 흔한 낱말 가운데 묶음 E가 쓰는 `basis`, `span`, `artifacts`, `sessions`, `secret`, `sensitive`는 P3-N3W가 `wire-keys.txt`에 더했다(`state`, `seq`, `samples`, `lost`, `bytes`, `sha256`은 이미 있었고 `session`은 5단계의 까닭대로 넣지 않는다). 기록 판 7만 쓰는 낱말(`secrets`, `store`, `names`, `redacted`, `media`)은 P3-N3R의 몫이다.
+
+### 구현 (꾸러미 P3-N3W)
+
+- **코드.** 메서드 다섯은 `device::Method`(`DeviceSessionStart`, `DeviceSessionUpdate`, `DeviceSessionRead`, `DeviceSessionStop`, `DeviceSessionEvent`), 몸의 자료는 `hbs_wire::session`, 코덱은 `src/bodies/session.rs`다. 앞 묶음의 구조체가 얻은 필드: `SafePlanEntry::session_id`, `SafeDone::sessions`, `Invoke::artifact_dir`, `Invoked::basis`·`artifacts`, `command::Run::artifact_dir`, `command::Finished::artifacts`(모두 `Option`이고 `None`이면 멤버가 없다). `ArgSlot::value`는 값이면 `Some`, 표지면 `None`이다. 표지의 타입 `SecretMarker`는 `hbs_wire::session`도 내보낸다.
+- **쓸 때의 거부.** `session_id`의 길이, 사건의 `seq` 0, `sha256`의 꼴, 한 배열의 같은 `name`은 쓸 때도 읽을 때와 같은 `WrongType`이다. 빈 `values`를 든 `SessionReply`는 `Unencodable`이다(`{}`로 쓰지 않는다). 받은 `{}`는 빈 목록으로 지닌다.
+- **표지.** 멤버 `secret`이 있는 인자를 먼저 본다: `secret`과 `sensitive`가 함께 있으면 `WrongType { field: "secret" }`다. 이름이 아닌 글, `<역할>.<읽기>`의 꼴이 아닌 글도 그 멤버의 `WrongType`이다.
+- **받는 쪽은 아직 모른다.** 새 멤버를 코덱이 읽게 되어 「모르는 멤버」의 거부가 더는 그것을 막지 않는다. 그래서 받는 쪽이 스스로 막는다.
+
+| 받는 쪽 | 받은 것 | 답 |
+|---|---|---|
+| 어댑터 런타임(`hbs_adapter`) | `device.session_start` | `unsupported`(안전 전용 장치는 `rejected`) |
+| | `device.session_update`, `read`, `stop` | `rejected`(모르는 `session_id`) |
+| | 세션 항목이 든 `device.safe_plan` | `unsupported`. 계획 전체를 받지 않고 앞에 저장한 계획이 남는다 |
+| | `artifact_dir`이 든 `device.invoke` | `unsupported` |
+| | 표지 인자가 든 `device.invoke` | `rejected` |
+| 시뮬레이터 호스트(`hbs_simhost`) | `device.session_start` | `unsupported` |
+| | `device.session_update`, `read`, `stop` | `rejected` |
+| | 세션 항목이 든 `device.safe_plan` | `rejected`. 계획 전체를 받지 않고 앞에 저장한 계획이 남는다 |
+| | `artifact_dir`이나 표지 인자가 든 `device.invoke` | `rejected` |
+| `calc` 팩(`hbs_cmd_calc`) | `artifact_dir`이나 표지 인자가 든 `command.run` | `rejected` |
+| 링크(`hbs_link`) | `sessions`가 든 `device.safe`의 답, `basis`나 `artifacts`가 든 `device.invoke`의 답 | 통째로 알아듣지 못함(원문) |
+| | `artifacts`가 든 `command.run`의 답 | 알아듣지 못함 |
+| | 표지 인자가 든 `host.invoke` 콜백 | `rejected`(`invalid_body`) |
+| | 호스트가 보내려는 세션 항목이 든 계획(`ControlRequest::SafePlan`) | 보내지 않고 오류 |
+
+- 열리지 않은 장치와 읽히지 않는 `params`는 지금처럼 `rejected`다. 세션 항목이 든 계획의 오류 종류는 코덱이 `session_id`를 몰랐을 때와 같다(어댑터 `unsupported`, 시뮬레이터 호스트 `rejected`).
 
 ## UXR-C4: 멈춤의 이름과 멈춘 까닭, 수동 읽기의 값, 허가, 팩의 템플릿·바뀐 파일·적합성 (계약 변경 UXR-C4, ADR 0072)
 

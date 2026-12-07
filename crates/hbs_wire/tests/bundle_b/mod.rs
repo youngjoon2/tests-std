@@ -804,6 +804,8 @@ fn invoked_with(value: ValueOut) -> Invoked {
     Invoked {
         outcome: Known::Known(Outcome::Done),
         values: vec![("count".to_owned(), value)],
+        basis: None,
+        artifacts: None,
     }
 }
 
@@ -814,8 +816,17 @@ fn invoke_with(arg: ArgValue) -> Invoke {
         call: "c1".to_owned(),
         verb: "write32".to_owned(),
         channel: Some("1".to_owned()),
-        args: vec![("count".to_owned(), arg)],
+        args: vec![("count".to_owned(), arg.into())],
         deadline_ms: 5000,
+        artifact_dir: None,
+    }
+}
+
+/// The argument at `at` of a call, which is a value.
+pub fn argument(call: &Invoke, at: usize) -> &ArgValue {
+    match call.args[at].1.value() {
+        Some(value) => value,
+        None => panic!("a marker: {call:?}"),
     }
 }
 
@@ -941,7 +952,7 @@ fn an_argument_value_is_a_json_string_or_a_bool_with_as() {
         Err(error) => panic!("{error:?}"),
     };
     assert_eq!(
-        received.value.args[0].1.value.get(),
+        argument(&received.value, 0).value.get(),
         r#""\u0032\/\u00e9\u001F""#
     );
     match received.value.encode() {

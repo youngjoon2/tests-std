@@ -42,10 +42,11 @@ pub(crate) fn run(launch: &Launch, now: Nanos) -> Result<Run, Fault> {
             .iter()
             .map(|(n, v)| {
                 device::value_to_wire(v)
-                    .map(|w| (n.as_str().into(), w))
+                    .map(|w| (n.as_str().into(), w.into()))
                     .map_err(|e| Fault::unencodable(&e))
             })
             .collect::<Result<_, _>>()?,
+        artifact_dir: None,
     })
 }
 pub(crate) fn callback<'a>(
@@ -100,6 +101,8 @@ pub(crate) fn invoked(reply: &CallReply) -> Result<device::Invoked, Fault> {
                     .map_err(|e| Fault::unencodable(&e))
             })
             .collect::<Result<_, _>>()?,
+        basis: None,
+        artifacts: None,
     })
 }
 pub(crate) fn lost(cause: UnknownCause, detail: String) -> CallReply {
@@ -362,6 +365,7 @@ mod tests {
                 outcome: Known::Known(Outcome::Done),
                 outputs: Vec::new(),
                 detail: None,
+                artifacts: None,
             },
             &Registry::new(Vec::new(), hbs_schema::UnitTable::product()).unwrap(),
             &[],
@@ -477,6 +481,7 @@ mod tests {
                 outcome: Known::Known(Outcome::Done),
                 outputs: vec![("value".to_owned(), value)],
                 detail: None,
+                artifacts: None,
             },
             &lab_registry(),
             &[],

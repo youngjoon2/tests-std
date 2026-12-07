@@ -512,9 +512,13 @@ mod tests {
             channel: Some("ep1".into()),
             args: args
                 .iter()
-                .map(|(name, value)| ((*name).to_owned(), device::value_to_wire(value).unwrap()))
+                .map(|(name, value)| {
+                    let value = device::value_to_wire(value).unwrap();
+                    ((*name).to_owned(), value.into())
+                })
                 .collect(),
             deadline_ms: 400,
+            artifact_dir: None,
         }
     }
 

@@ -17,6 +17,7 @@ use hbs_wire::device::{
     ArgValue, Body, Invoke, Invoked, ValueFault, ValueKind, ValueOut, arg_from_wire,
     value_from_wire, value_out_to_wire, value_to_wire,
 };
+use hbs_wire::session::ArgSlot;
 use hbs_wire::{Known, RawJson};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
@@ -702,8 +703,8 @@ fn received_arg(value: &str, unit: Option<&str>) -> ArgValue {
     };
     assert!(received.unknown_fields.is_empty(), "{request}");
     match received.value.args.into_iter().next() {
-        Some((_, arg)) => arg,
-        None => panic!("{request}: no argument"),
+        Some((_, ArgSlot::Value(arg))) => arg,
+        other => panic!("{request}: no argument's value: {other:?}"),
     }
 }
 
