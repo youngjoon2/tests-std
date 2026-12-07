@@ -7,10 +7,12 @@
 use std::cmp::Ordering;
 
 use hbs_catalog::Param;
-use hbs_schema::{Name, Rating, Value, human_text, language::LocalizedText};
+use hbs_schema::{Name, Rating, Value, ValueType, human_text, language::LocalizedText};
 
 use crate::error::SimError;
-use crate::expr::is_of_type;
+use crate::expr::{Expr, is_of_type};
+use crate::session::aggregate::ordering;
+use crate::session::check::SessionSetup;
 
 /// Why the arguments of a call of the verb or reading `member` are refused, or `None` when they
 /// fit (section 5.5, item 1): every argument names a parameter of the member once and holds a
@@ -24,6 +26,34 @@ pub(crate) fn refusal(
     uses: &[Name],
     args: &[(Name, Value)],
 ) -> Option<LocalizedText> {
+    refusal_by(member, params, uses, args, is_of_type)
+}
+
+/// Why the arguments of a start of the session `session` are refused, or `None` when they fit: a
+/// member's arguments, except that the twin does not look at the value of a secret parameter,
+/// only whether it is given (`hbs_sim.md`, "P3-C1").
+pub(crate) fn session_refusal(
+    session: &Name,
+    params: &[Param],
+    uses: &[Name],
+    args: &[(Name, Value)],
+) -> Option<LocalizedText> {
+    refusal_by(session, params, uses, args, is_taken)
+}
+
+/// Whether a session takes a value for a parameter of this type.
+fn is_taken(value: &Value, value_type: &ValueType) -> bool {
+    *value_type == ValueType::Secret || is_of_type(value, value_type)
+}
+
+/// [`refusal`] with `fits` for whether a value is one of its parameter's type.
+fn refusal_by(
+    member: &Name,
+    params: &[Param],
+    uses: &[Name],
+    args: &[(Name, Value)],
+    fits: impl Fn(&Value, &ValueType) -> bool,
+) -> Option<LocalizedText> {
     for (at, (arg, value)) in args.iter().enumerate() {
         let Some(param) = params.iter().find(|param| param.name == *arg) else {
             return Some(human_text!(
@@ -34,21 +64,13 @@ pub(crate) fn refusal(
             ));
         };
         if args.iter().take(at).any(|(earlier, _)| earlier == arg) {
-            return Some(human_text!(
-                "the argument `{0}` is given twice",
-                "`{0}` 인자를 두 번 주었다",
-                arg.as_str()
-            ));
+            return Some(given_twice(arg));
         }
         // The tables of sections 5.2 and 5.5: a quantity of its dimension, a word of its
         // list, or the value form of the type (an image is a path); a unit symbol has no value
         // in this world.
-        if !is_of_type(value, &param.value_type) {
-            return Some(human_text!(
-                "the value of the argument `{0}` does not fit its declared type",
-                "`{0}` 인자의 값이 선언된 타입에 맞지 않는다",
-                arg.as_str()
-            ));
+        if !fits(value, &param.value_type) {
+            return Some(not_of_type(arg));
         }
     }
     for param in params {
@@ -58,6 +80,90 @@ pub(crate) fn refusal(
                 "the argument `{0}` is missing",
                 "`{0}` 인자가 없다",
                 param.name.as_str()
+            ));
+        }
+    }
+    None
+}
+
+fn given_twice(arg: &Name) -> LocalizedText {
+    human_text!(
+        "the argument `{0}` is given twice",
+        "`{0}` 인자를 두 번 주었다",
+        arg.as_str()
+    )
+}
+
+fn not_of_type(arg: &Name) -> LocalizedText {
+    human_text!(
+        "the value of the argument `{0}` does not fit its declared type",
+        "`{0}` 인자의 값이 선언된 타입에 맞지 않는다",
+        arg.as_str()
+    )
+}
+
+/// Why the arguments of a start are refused by the ranges their parameters declare, or `None`
+/// when each is inside its own (`hbs_sim.md`, "P3-C1"). The ends belong to a range. Values are
+/// compared by number; a value that has no order with an end is not inside.
+pub(crate) fn range_refusal(
+    params: &[Param],
+    args: &[(Name, Value)],
+) -> Result<Option<LocalizedText>, SimError> {
+    for (arg, value) in args {
+        let Some((low, high)) = params
+            .iter()
+            .find(|param| param.name == *arg)
+            .and_then(|param| param.range.as_ref())
+        else {
+            continue;
+        };
+        let above = ordering(value, low)?.is_some_and(Ordering::is_ge);
+        let below = ordering(value, high)?.is_some_and(Ordering::is_le);
+        if !above || !below {
+            return Ok(Some(human_text!(
+                "the argument `{0}` is outside its declared range",
+                "`{0}` 인자가 선언된 범위 밖에 있다",
+                arg.as_str()
+            )));
+        }
+    }
+    Ok(None)
+}
+
+/// Why the arguments of an update of a session are refused, or `None` when they are taken
+/// (`hbs_sim.md`, "P3-C1"): every argument is one the session updates, given once, with a value
+/// of its type. What an update of the time a session lasts does to its end is not declared
+/// anywhere, so the twin does not take one rather than go on to the old end.
+pub(crate) fn update_refusal(
+    entry: &SessionSetup,
+    args: &[(Name, Value)],
+) -> Option<LocalizedText> {
+    let declared = &entry.declared;
+    for (at, (arg, value)) in args.iter().enumerate() {
+        let param = declared
+            .params
+            .iter()
+            .find(|param| param.name == *arg && declared.update.contains(arg));
+        let Some(param) = param else {
+            return Some(human_text!(
+                "`{0}` is no argument that `{1}` updates",
+                "`{0}` 인자는 `{1}` 세션이 갱신하는 인자가 아니다",
+                arg.as_str(),
+                declared.name.as_str()
+            ));
+        };
+        if args.iter().take(at).any(|(earlier, _)| earlier == arg) {
+            return Some(given_twice(arg));
+        }
+        if !is_taken(value, &param.value_type) {
+            return Some(not_of_type(arg));
+        }
+        if matches!(&entry.lasts, Some(Expr::Param(lasts)) if lasts == arg) {
+            return Some(human_text!(
+                "the twin does not model an update of `{0}`, the time `{1}` lasts",
+                "`{1}` 세션이 도는 시간인 `{0}` 인자의 갱신은 쌍둥이가 모형으로 갖지 않는다",
+                arg.as_str(),
+                declared.name.as_str()
             ));
         }
     }

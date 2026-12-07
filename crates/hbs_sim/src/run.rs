@@ -17,6 +17,7 @@ use crate::error::SimError;
 use crate::event::{TwinEvent, push_event};
 use crate::expr::{Expr, is_of_type, mismatch, unknown};
 use crate::reply::{TwinReply, TwinValue};
+use crate::session::live::Sessions;
 use crate::setup::{
     Effect, EmitSetup, FieldTest, ReadingSetup, RuleBody, RuleSetup, Setup, TwinSetup, VarTest,
     VerbSetup,
@@ -33,6 +34,8 @@ pub(crate) struct Live {
     /// The answers that wait for their instant, in the order the calls scheduled them (section
     /// 6.5). Never more than `MAX_PENDING_ANSWERS` when a call ends.
     pub(crate) answers: Vec<Waiting>,
+    /// The sessions (`hbs_sim.md`, "P3-C1").
+    pub(crate) sessions: Sessions,
 }
 
 /// An answer of an answer rule that waits for its instant (section 6.5).
@@ -238,7 +241,7 @@ impl Setup {
     /// table's entry at the key's value, the bitwise and of two integers. A key the table does
     /// not hold gives no value, and so does a mask with no value on one side. Both sides of a
     /// mask are evaluated.
-    fn evaluate(
+    pub(crate) fn evaluate(
         &self,
         standing: &Standing,
         twin: &TwinSetup,
@@ -285,7 +288,7 @@ impl Setup {
 
     /// The value of an expression of a place that reads no table (`set`, `put`, `after`): it
     /// always has one.
-    fn required(
+    pub(crate) fn required(
         &self,
         standing: &Standing,
         twin: &TwinSetup,
@@ -553,7 +556,7 @@ impl Setup {
 
     /// The event an `emit` of a twin produces at `at` (section 5.5, item 3): the fields that
     /// have a value, in the type of each field.
-    fn event(
+    pub(crate) fn event(
         &self,
         standing: &Standing,
         twin: &TwinSetup,
@@ -576,8 +579,8 @@ impl Setup {
     }
 
     /// The earliest change instant after `after` and not after `up_to` (sections 6.3, 6.4 and
-    /// 6.5): a waiting rule's activation, a waiting block or a waiting answer. An activation
-    /// beyond `u64` is never reached.
+    /// 6.5, and "P3-C1"): a waiting rule's activation, a waiting block, a waiting answer, or the
+    /// tick or the end of a session. An activation beyond `u64` is never reached.
     pub(crate) fn next_change(&self, live: &Live, after: Nanos, up_to: Nanos) -> Option<Nanos> {
         let activations =
             self.rules
@@ -592,6 +595,7 @@ impl Setup {
         activations
             .chain(blocks)
             .chain(answers)
+            .chain(live.sessions.changes())
             .filter(|at| after < *at && *at <= up_to)
             .min()
     }
@@ -647,7 +651,8 @@ impl Setup {
     /// `set`, `put`, `emit` and `later` on the state before the verb, then the `set`, the `put`
     /// in list order, the events at the current time, the blocks of this call in place of the
     /// ones this verb of this role scheduled before, and the rules settled at the current time;
-    /// then the answers of the model to this call (section 6.5).
+    /// then the answers of the model to this call (section 6.5), and the sessions this verb
+    /// stops ("P3-C1").
     /// A delay that is not above 0 or not a whole number of nanoseconds refuses the call and
     /// changes nothing; a block beyond `u64` is not scheduled, it is never reached.
     pub(crate) fn carry_out(
@@ -710,12 +715,14 @@ impl Setup {
         let now = live.now;
         self.settle(live, events, now)?;
         self.answer_call(live, events, twin, entry, args)?;
+        self.stop_by(live, twin, &entry.verb);
         Ok(TwinReply::Done { values: Vec::new() })
     }
 }
 
-/// A delay of a `later` block: a duration above 0 that is a whole number of nanoseconds.
-fn delay(value: &Value) -> Option<Nanos> {
+/// A delay of a `later` block, and the time of a session or of a window ("P3-C1"): a duration
+/// above 0 that is a whole number of nanoseconds.
+pub(crate) fn delay(value: &Value) -> Option<Nanos> {
     match value {
         Value::Quantity(quantity) => quantity.to_nanos().ok().filter(|nanos| nanos.0 > 0),
         _ => None,
@@ -740,7 +747,7 @@ fn role_state_mut<'a>(
 }
 
 /// Puts values into state variables of a twin, all at once.
-fn assign(
+pub(crate) fn assign(
     roles: &mut [RoleState],
     twin: &TwinSetup,
     values: Vec<(Name, Value)>,
@@ -832,7 +839,7 @@ pub(crate) fn placed(
 /// converted exactly to the field's unit (kept as it is in a field that declares no unit), a
 /// word of the field's list, or a value of the field's type. A word outside the list is not
 /// answered.
-fn in_field(role: &Name, field: &ReadingField, value: Value) -> Result<Value, SimError> {
+pub(crate) fn in_field(role: &Name, field: &ReadingField, value: Value) -> Result<Value, SimError> {
     match (&field.value_type, &field.unit, value) {
         (ValueType::Quantity(_), Some(unit), Value::Quantity(quantity)) => quantity
             .convert(unit)

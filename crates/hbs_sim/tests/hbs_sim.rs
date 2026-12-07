@@ -25,6 +25,9 @@
 //! pack this build ships (0.7.1, whose supply file is the one of 0.7.0), which reads its limit
 //! and trips on the current that flows (`shipped_supply`).
 //!
+//! And for contract change P3-C1 (package P3-N2T): the twin's sessions and aggregate primitives
+//! (`sessions`).
+//!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
@@ -48,7 +51,7 @@ mod reading_cases;
 mod refusals;
 mod s2_surface;
 mod scenarios;
-mod session_skeleton;
+mod sessions;
 mod settling;
 mod shipped_supply;
 mod start;
