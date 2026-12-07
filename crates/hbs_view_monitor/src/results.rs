@@ -65,10 +65,10 @@ fn note(label: String) -> ManualRow {
 fn result_rows(lang: UiLanguage, entry: &ManualEntry, levels: &Levels, out: &mut Vec<ManualRow>) {
     let (request, result) = (&entry.request, &entry.result);
     let asked = request_text(lang, entry);
-    let mut outcome = known(lang, &result.outcome, ManualCompletion::as_str);
-    if let Known::Known(word) = &result.outcome {
-        outcome = hbs_ui::debug_display::manual_outcome_in(lang, word.as_str());
-    }
+    let mut outcome = match &result.outcome {
+        Known::Known(v) => hbs_ui::debug_display::manual_outcome_in(lang, v.as_str()),
+        Known::Unrecognized(raw) => hbs_ui::debug_display::manual_outcome_in(lang, raw),
+    };
     if let Some(detail) = &result.detail {
         outcome.push_str(" · ");
         outcome.push_str(&detail.kind);

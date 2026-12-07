@@ -1653,7 +1653,7 @@ impl RunPanelError {
         "hbs_station::bench_reason_in(|_, ko| ko, reason)",
     ),
     (
-        "hbs_view_monitor/src/form.rs",
+        "hbs_view_monitor/src/results.rs",
         "hbs_ui::debug_display::manual_outcome_in(lang, v.as_str())",
         "hbs_ui::debug_display::manual_outcome_in(hbs_ui::UiLanguage::Korean, v.as_str())",
     ),
